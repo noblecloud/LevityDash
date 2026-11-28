@@ -198,3 +198,19 @@ def test_no_pictures_with_cache_off(dashboard, slot):
 	band._dwellTimer.stop()
 	band._advance()
 	assert band._animation is not None and not band._snapshots
+
+
+def test_saving_mid_step_keeps_the_cards_opaque(dashboard, slot):
+	"""A step hides each card behind a picture by setting its opacity to 0. `opacity` is a saved property, so a
+	dashboard saved during a move used to write 0 for every shown card and they came back invisible on the next
+	load - a whole row of the board that never draws again."""
+	band = make(slot, mode='step', transition='2s')
+	pump(dashboard.app, 0.3)
+	band._dwellTimer.stop()
+	band._advance()
+	shown = band.shown
+	assert shown and all(c.opacity() == 0.0 for c in shown)  # drawn from their pictures now
+	assert all(c.itemOpacity == 1.0 for c in shown), 'a save during a move would write the hidden value'
+	assert all('opacity' not in c.state for c in shown)  # 1.0 is the default, so nothing is written at all
+	band._stopClock()
+	assert all(c.opacity() == 1.0 for c in shown)

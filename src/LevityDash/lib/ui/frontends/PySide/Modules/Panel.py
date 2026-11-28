@@ -979,11 +979,22 @@ class Panel(_Panel, Stateful, tag='group'):
 	@StateProperty(key='opacity', default=1.0, allowNone=False, sortOrder=52)
 	def itemOpacity(self) -> float:
 		"""How opaque the item and everything in it is, 0 to 1. A mapping `{of, from, to}` makes it follow a value (see `ui/bound_number.py`)."""
+		return self.savedOpacity()
+
+	def savedOpacity(self) -> float:
+		"""The opacity a save should write, which is not always the one the item is drawn with.
+
+		A band slides a picture of a card while the real card waits behind it at opacity 0. That 0 belongs to the
+		move, not to the card: written into a dashboard it would bring the card back invisible on the next load.
+		The container holding the card may know the value to save instead, so ask it first.
+		"""
+		if (hook := getattr(self.parentItem(), 'opacityToSave', None)) is not None:
+			return hook(self)
 		return self.opacity()
 
 	@itemOpacity.state
 	def itemOpacity(self):
-		return self.numbers.current(self, 'opacity', self.opacity())
+		return self.numbers.current(self, 'opacity', self.savedOpacity())
 
 	@itemOpacity.setter
 	def itemOpacity(self, value: float | BoundNumber):
