@@ -252,7 +252,75 @@ def _sampleMilkyWay(l: np.ndarray, b: np.ndarray) -> np.ndarray:
 	return out
 
 
-def _milkyWay(size: tuple, lat: float, lon: float, when: datetime, strength: float) -> QImage:
+#: The illustrated Milky Way's colours (linear light): the cool outer haze, the body of the band and the warm bulge.
+ILLUSTRATED = {'haze': (0.10, 0.20, 0.55), 'body': (0.42, 0.55, 0.95), 'core': (1.0, 0.72, 0.50)}
+#: How bright the illustrated Milky Way is against the stars: a soft wash, never the photograph's glare.
+ILLUSTRATED_GAIN = 0.16
+
+
+def _hash(i: np.ndarray, j: np.ndarray, seed: int) -> np.ndarray:
+	"""A stable 0-1 number per lattice point."""
+	n = (i.astype(np.int64) * 374761393 + j.astype(np.int64) * 668265263 + seed * 2147483647) & 0xFFFFFFFF
+	n = ((n ^ (n >> 13)) * 1274126177) & 0xFFFFFFFF
+	return ((n ^ (n >> 16)) & 0xFFFF).astype(np.float32) / 65535.0
+
+
+def _noise(u: np.ndarray, v: np.ndarray, period: int, seed: int) -> np.ndarray:
+	"""Smooth value noise in 0-1, repeating every ``period`` lattice cells along ``u`` (so it wraps round the sky)."""
+	i0, j0 = np.floor(u).astype(np.int64), np.floor(v).astype(np.int64)
+	fu, fv = (u - i0).astype(np.float32), (v - j0).astype(np.float32)
+	fu, fv = fu * fu * (3 - 2 * fu), fv * fv * (3 - 2 * fv)
+	a, b = i0 % period, (i0 + 1) % period
+	top = _hash(a, j0, seed) * (1 - fu) + _hash(b, j0, seed) * fu
+	bottom = _hash(a, j0 + 1, seed) * (1 - fu) + _hash(b, j0 + 1, seed) * fu
+	return top * (1 - fv) + bottom * fv
+
+
+def _fbm(l: np.ndarray, b: np.ndarray, cell: float, octaves: int, seed: int) -> np.ndarray:
+	"""Cloudy noise in 0-1 over galactic longitude (wrapping) and latitude, ``cell`` degrees across at its coarsest."""
+	total, weight, amp, period = np.zeros(l.shape, dtype=np.float32), 0.0, 1.0, max(1, int(round(360.0 / cell)))
+	for octave in range(octaves):
+		total += amp * _noise((l % 360.0) / 360.0 * period, b / 360.0 * period, period, seed + octave)
+		weight, amp, period = weight + amp, amp * 0.5, period * 2
+	return total / weight
+
+
+def _smooth(x, low, high):
+	t = np.clip((x - low) / (high - low), 0.0, 1.0)
+	return t * t * (3 - 2 * t)
+
+
+def _illustratedMilkyWay(l: np.ndarray, b: np.ndarray) -> np.ndarray:
+	"""Linear RGB (3, ...) of a made-up Milky Way at galactic longitude and latitude in degrees: a soft band of blue
+	haze with a brighter body, clumped by noise and cut by the Great Rift, and a warm bulge. No photograph: it has the
+	real one's layout (centre towards Sagittarius, the Rift running up from it, thinner and fainter towards Perseus)
+	but is drawn the way an illustration would, as a few stacked, soft-edged layers rather than every faint grain."""
+	l = (l + 180.0) % 360.0 - 180.0
+	toward = np.exp(-(l / 70.0) ** 2)  # 1 at the centre, near 0 at the anticentre
+	wander = (_fbm(l, np.zeros_like(b), 40.0, 2, 3) - 0.5) * 9.0  # the band meanders a few degrees about the plane
+	clump = _fbm(l, b, 14.0, 4, 11)
+	edge = _fbm(l, b, 7.0, 3, 17)  # ragged edges: the band is wider and narrower in lumps
+	height = b - wander + (edge - 0.5) * 7.0
+	width = 4.5 + 6.5 * toward
+	density = np.exp(-(height / width) ** 2) * (0.30 + 0.70 * toward) * (0.30 + 1.3 * clump ** 1.5)
+	# the Great Rift: a long dark lane just off the plane from the centre out to Cygnus, in broken pieces
+	lane = b - 1.2 - wander * 0.6 - 0.05 * l + (_fbm(l, b, 10.0, 3, 5) - 0.5) * 4.0
+	rift = np.exp(-(lane / (0.9 + 1.4 * toward)) ** 2)
+	rift *= _smooth(l, -20.0, 0.0) * (1.0 - _smooth(l, 60.0, 90.0))
+	rift *= _smooth(_fbm(l, b, 8.0, 3, 29), 0.30, 0.55)
+	density *= 1.0 - 0.9 * rift
+	bulge = np.exp(-((l / 13.0) ** 2 + (b / 7.0) ** 2))
+	density = density + 0.9 * bulge * (1.0 - 0.6 * rift)
+	# layers: the density is cut into soft-edged tiers, so the band reads as a drawing, not a smear
+	haze = _smooth(density, 0.03, 0.40)
+	body = _smooth(density, 0.30, 0.75)
+	core = _smooth(density, 0.75, 1.30)
+	mix = lambda c: np.array(c, dtype=np.float32).reshape((3,) + (1,) * l.ndim)
+	out = mix(ILLUSTRATED['haze']) * haze[None] * 0.5 + mix(ILLUSTRATED['body']) * body[None] * 0.6 + mix(ILLUSTRATED['core']) * core[None] * 0.7
+	return out.astype(np.float32)
+
+
+def _milkyWay(size: tuple, lat: float, lon: float, when: datetime, strength: float, style: str = 'photo', gain: float = 1.0) -> QImage:
 	"""The Milky Way and the airglow, one pixel per logical pixel (the photograph has no finer detail than that on a
 	2x screen; it is drawn smoothly scaled)."""
 	w, h = size
@@ -262,10 +330,12 @@ def _milkyWay(size: tuple, lat: float, lon: float, when: datetime, strength: flo
 	ys = (np.arange(ny, dtype=np.float32) + 0.5 - ny / 2) / radius
 	x, y = np.meshgrid(xs, ys)
 	l, b, alt = skymap.galacticChart(lat, lon, when, x, y)
-	light = _sampleMilkyWay(l, b)
+	light = _illustratedMilkyWay(l, b) if style == 'illustrated' else _sampleMilkyWay(l, b)
+	if style == 'illustrated':
+		gain *= ILLUSTRATED_GAIN
 	edge = np.clip((MW_LATITUDE - np.abs(b)) / 8.0, 0, 1)  # the picture ends at |b| = 50, where there is nearly nothing left
 	air = 10 ** (-0.4 * _extinct(alt)) * np.clip(alt / 0.03, 0, 1)
-	light *= (edge * air * strength * MW_GAIN).astype(np.float32)[None]
+	light *= (edge * air * strength * MW_GAIN * gain).astype(np.float32)[None]
 	r = np.hypot(x, y)
 	glow = np.clip((r - 0.80) / 0.17, 0, 1) ** 2 * np.clip((1.0 - r) / 0.06, 0, 1) * 0.04 * (alt > 0)
 	light += _lin(tuple(int(c * 255) for c in AIRGLOW))[:, None, None] * glow[None].astype(np.float32)
@@ -290,8 +360,8 @@ class _Build(QRunnable):
 		self.done.finished.emit(self.key, (stars, milky))
 
 
-def _render(size, scale, lat, lon, when, limit, strength, aberration=ABERRATION):
-	return _stars(size, scale, lat, lon, when, limit, aberration), (_milkyWay(size, lat, lon, when, strength) if strength > 0.02 else None)
+def _render(size, scale, lat, lon, when, limit, strength, aberration=ABERRATION, style='photo', gain=1.0):
+	return _stars(size, scale, lat, lon, when, limit, aberration), (_milkyWay(size, lat, lon, when, strength, style, gain) if strength * gain > 0.02 else None)
 
 
 class StarLayer:
@@ -324,11 +394,13 @@ class StarLayer:
 		bucket = when.timestamp() if pinned else int(when.timestamp() // REFRESH)
 		moon = round(skymap.moonlight(lat, lon, when) * 4) / 4
 		limit = self.limit(base, elevation, haze, moon)
+		style = 'illustrated' if options.get('milky-way') == 'illustrated' else 'photo'
+		gain = max(0.0, min(4.0, float(options.get('milky-way-gain', 1.0))))
 		strength = 0.0 if options.get('milky-way') is False else min(1.0, max(0.0, (limit - 3.5) / 2.0))
 		scale = max(0.5, min(3.0, round(scale * 4) / 4))
-		key = (round(size.width()), round(size.height()), scale, limit, lat, lon, bucket, round(strength, 1), options.get('star-aberration', 1.0))
+		key = (round(size.width()), round(size.height()), scale, limit, lat, lon, bucket, round(strength, 1), options.get('star-aberration', 1.0), style, gain)
 		aberration = ABERRATION * float(options.get('star-aberration', 1.0))
-		args = ((round(size.width()), round(size.height())), scale, lat, lon, when, limit, round(strength, 1), aberration)
+		args = ((round(size.width()), round(size.height())), scale, lat, lon, when, limit, round(strength, 1), aberration, style, gain)
 		if self._built is None or self._built[0] != key:
 			if pinned:
 				self._built = (key, _render(*args))

@@ -184,3 +184,18 @@ def test_faint_stars_are_splatted_where_they_are():
 	starsky._dust(acc, np.array([5.5, 20.5, -9.0]), np.array([4.5, 12.5, 3.0]), np.ones((3, 3), dtype=np.float32), 0.6)
 	assert acc[0, 4, 5] == pytest.approx(1.0) and acc[1, 12, 20] == pytest.approx(1.0)
 	assert acc.sum() == pytest.approx(2 * acc[:, :10, :10].sum(), rel=0.01)  # two equal stars; the one off the picture adds nothing
+
+
+def test_the_illustrated_milky_way_is_procedural_and_dimmer_than_the_photograph():
+	import numpy as np
+	from LevityDash.lib.ui.colors import starsky
+	l, b = np.array([0.0, 0.0, 180.0, 90.0]), np.array([0.0, 40.0, 0.0, 0.0])
+	light = starsky._illustratedMilkyWay(l, b).sum(axis=0)
+	assert light[0] > 3 * light[2] > 0 and light[0] > 10 * light[1]  # centre brightest, anticentre fainter, none high above the plane
+	assert np.allclose(light, starsky._illustratedMilkyWay(l, b).sum(axis=0))  # no randomness between builds
+	assert np.allclose(starsky._illustratedMilkyWay(np.array([-180.0]), np.array([2.0])), starsky._illustratedMilkyWay(np.array([180.0]), np.array([2.0])), atol=1e-5)  # it wraps
+	assert backdrop.starOptions({'sky': True, 'stars': True, 'milky-way': 'illustrated', 'milky-way-gain': 0.5}) == {'milky-way': 'illustrated', 'milky-way-gain': 0.5}
+	photo = starsky._milkyWay((120, 80), 40.0, -75.0, __import__('datetime').datetime(2026, 8, 15, 4, tzinfo=__import__('datetime').timezone.utc), 1.0)
+	drawn = starsky._milkyWay((120, 80), 40.0, -75.0, __import__('datetime').datetime(2026, 8, 15, 4, tzinfo=__import__('datetime').timezone.utc), 1.0, 'illustrated')
+	mean = lambda image: np.frombuffer(image.constBits(), dtype=np.uint8).reshape(-1, 4)[:, :3].mean()
+	assert mean(drawn) < mean(photo)
