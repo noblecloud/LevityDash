@@ -193,7 +193,8 @@ def _stars(size: tuple, scale: float, lat: float, lon: float, when: datetime, li
 	bright = mag < BRIGHT
 	alt_of = lambda X, Y: math.pi / 2 - 2 * np.arctan(np.hypot((X - cx) / radius, (Y - cy) / radius))
 	for X, Y, m, s, c in zip(px[bright], py[bright], mag[bright], seen[bright], bv[bright]):
-		_splat(acc, X, Y, s, None, 1.0, scale, aberration=0.0 if crisp else aberration, centre=(cx, cy), bv=c, crisp=crisp)
+		# each star fades in over the last magnitude before the limit: as the sky darkens they arrive one by one, brightest first
+		_splat(acc, X, Y, s, None, float(np.clip(faintest - s, 0.0, 1.0)), scale, aberration=0.0 if crisp else aberration, centre=(cx, cy), bv=c, crisp=crisp)
 	faint = ~bright
 	fade = np.clip(faintest - seen[faint], 0.0, 1.0)  # the last magnitude before the cut fades out, so there is no edge
 	if crisp:  # an illustrator's sky: the fine dust thins out towards the horizon and is half as bright
@@ -384,10 +385,10 @@ class StarLayer:
 		self._done.finished.connect(self._finish)
 
 	def limit(self, base: float, elevation: Optional[float], haze: Optional[float], moon: float) -> float:
-		"""The faintest magnitude visible now: twilight, cloud and the moon each take faint stars away. Steps of half a magnitude."""
+		"""The faintest magnitude visible now: twilight, cloud and the moon each take faint stars away. Steps of a tenth of a magnitude, so each star arrives on its own (see ``_stars``)."""
 		cloud = min(1.0, max(0.0, haze)) if haze is not None else 0.0
 		limit = base - 3.5 * (1 - backdrop.twilight(elevation)) - 2.5 * cloud - 0.8 * moon
-		return round(max(1.0, limit) * 2) / 2
+		return round(max(1.0, limit) * 10) / 10
 
 	def pixmap(self, size: QRectF, scale: float, spec, elevation: Optional[float], haze: Optional[float], occlusion: Optional[QPainterPath] = None) -> Optional[QPixmap]:
 		base = backdrop.starLimit(spec)
