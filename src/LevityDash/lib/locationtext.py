@@ -18,7 +18,7 @@ UNKNOWN = 'Location not set'
 
 
 def formatCoordinates(lat: float, lon: float, places: int = 2) -> str:
-	"""`36.85°N 76.28°W`: hemisphere letters instead of signs, which read at a distance."""
+	"""`12.34°N 45.67°W`: hemisphere letters instead of signs, which read at a distance."""
 	ns = 'N' if lat >= 0 else 'S'
 	ew = 'E' if lon >= 0 else 'W'
 	return f'{abs(lat):.{places}f}°{ns} {abs(lon):.{places}f}°{ew}'
@@ -38,6 +38,6 @@ def configured() -> Optional[tuple[float, float]]:
 
 
 def describe(places: int = 2) -> str:
-	"""The configured place as `36.85°N 76.28°W`, or `UNKNOWN`."""
+	"""The configured place as `12.34°N 45.67°W`, or `UNKNOWN`."""
 	where = configured()
 	return UNKNOWN if where is None else formatCoordinates(*where, places=places)
