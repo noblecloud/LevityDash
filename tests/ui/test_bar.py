@@ -70,6 +70,25 @@ def test_bar_loads_and_draws(dashboard):
 	sandbox.scene().removeItem(sandbox)
 
 
+def test_a_bar_with_no_range_in_the_file_still_draws(dashboard):
+	"""`range` is a saved property: a percentage bar uses the default one, so a save writes no range at all and
+	nothing is decoded on load. Every reader of `_range` then raised, and the bar drew nothing - warning `Bar ...
+	not drawn: AttributeError("'Bar' object has no attribute '_range'")` on every repaint."""
+	sandbox = Panel(parent=dashboard.scene.base, geometry={'x': '0%', 'y': '0%', 'width': '60%', 'height': '20%'})
+	sandbox.state = {'items': [{
+		'type': 'realtime.bar', 'name': 'b', 'key': 'environment.clouds.cover.low',
+		'geometry': {'x': '0%', 'y': '0%', 'width': '100%', 'height': '100%'},
+		'display': {'fill': {'color': '#ff8a3d', 'weight': '100%'}, 'value-label': {'visible': False}},
+	}]}
+	dashboard.app.processEvents()
+	panel = next(c for c in sandbox.childPanels if isinstance(c, Realtime))
+	bar = panel.display
+	assert bar._range is not None
+	bar.value = 0.5
+	assert _ink(_paint(bar)) > 50
+	sandbox.scene().removeItem(sandbox)
+
+
 def test_fill_end_follows_the_value(dashboard):
 	sandbox, panel, bar = _bar(dashboard, {'fill': {'color': '#ff0000'}, 'value-label': {'visible': False}})
 	bar.value = 25.0

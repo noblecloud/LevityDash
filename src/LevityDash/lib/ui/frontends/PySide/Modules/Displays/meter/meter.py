@@ -638,6 +638,24 @@ class Meter(Display):
 	def range(self, value: GaugeRange):
 		self._range = value
 
+	@property
+	def _range(self) -> GaugeRange:
+		"""The meter always has a range, even when the dashboard never writes one.
+
+		`range` is a saved property, so a board that leaves it at the default (a percentage bar) writes nothing and no
+		value is ever decoded. Every reader of `_range` - the fill, the ticks, `value_scale` - would then raise
+		`AttributeError` before the first paint, and the bar drew nothing at all. The factory below covers the same
+		ground for a `range:` key that is present but empty.
+		"""
+		if (value := getattr(self, '_rangeValue', None)) is None:
+			value = GaugeRange(self)
+			self._rangeValue = value
+		return value
+
+	@_range.setter
+	def _range(self, value: GaugeRange):
+		self._rangeValue = value
+
 	@range.factory
 	def range(self) -> GaugeRange:
 		return GaugeRange(self)
