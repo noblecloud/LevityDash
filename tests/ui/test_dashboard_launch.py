@@ -249,8 +249,8 @@ def test_unknown_command_lists_the_known_ones(server, dashboard):
 	assert 'open' in reply['error']['message']
 
 
-# `close` and `workspace` are implemented (see tests/ui/test_workspace.py); these three are still names only.
-@pytest.mark.parametrize('command', ['list', 'focus', 'move'])
+# `close` and `workspace` are implemented (see tests/ui/test_workspace.py); these two are still names only.
+@pytest.mark.parametrize('command', ['list', 'move'])
 def test_the_reserved_commands_answer_not_implemented(server, dashboard, command):
 	reply = call(dashboard, {'cmd': command})
 	assert reply['ok'] is False
@@ -275,7 +275,7 @@ def test_the_cli_exits_with_the_code_from_the_reply(server, dashboard, tmp_path,
 	missing = tmp_path / 'not-here.levity'
 	assert run_pumping(dashboard, lambda: control.main(['open', str(missing)])) == 3
 	assert run_pumping(dashboard, lambda: control.main(['quit'])) == 4
-	assert run_pumping(dashboard, lambda: control.main(['focus'])) == 5
+	assert run_pumping(dashboard, lambda: control.main(['list'])) == 5
 	# The probe prints the reply for a script to read, whatever the exit status.
 	printed = capsys.readouterr().out
 	assert '"code": "not_found"' in printed

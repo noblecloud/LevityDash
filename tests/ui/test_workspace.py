@@ -619,3 +619,21 @@ def test_a_window_knows_its_place_in_the_workspace(tmp_path):
 	finally:
 		workspace.clear()
 	assert workspace.windowIndex() is None
+
+
+def test_primary_window_defaults_to_the_first_and_can_be_named():
+	from LevityDash.lib.ui.frontends.PySide import workspace
+	plain = workspace.parse({'windows': [{'id': 'a', 'dashboard': 'a.levity'}, {'id': 'b', 'dashboard': 'b.levity'}]})
+	assert plain.primaryWindow.id == 'a'
+	named = workspace.parse({'windows': [{'id': 'a', 'dashboard': 'a.levity'}, {'id': 'b', 'dashboard': 'b.levity', 'primary': True}]})
+	assert named.primaryWindow.id == 'b'
+	assert named.windows[1].asDict()['primary'] is True
+	assert 'primary' not in named.windows[0].asDict()
+
+
+def test_only_one_window_may_be_primary():
+	from LevityDash.lib.ui.frontends.PySide import workspace
+	with pytest.raises(workspace.WorkspaceError):
+		workspace.parse({'windows': [{'id': 'a', 'dashboard': 'a', 'primary': True}, {'id': 'b', 'dashboard': 'b', 'primary': True}]})
+	with pytest.raises(workspace.WorkspaceError):
+		workspace.parse({'windows': [{'id': 'a', 'dashboard': 'a', 'primary': 'yes'}]})

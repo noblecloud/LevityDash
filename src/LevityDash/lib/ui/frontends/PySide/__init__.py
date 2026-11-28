@@ -46,9 +46,10 @@ class LevityDashApp(QApplication):
 		connectSignal(self.aboutToQuit, self._finishWorkspace)
 		# `close` over the control socket closes this window, deferred past the reply the client is owed.
 		from PySide6.QtCore import QTimer
-		from .control import setCloseWindow
+		from .control import setCloseWindow, setFocusWindow
 
 		setCloseWindow(lambda: QTimer.singleShot(0, self.main_window.close))
+		setFocusWindow(lambda: QTimer.singleShot(0, self._bringForward))
 		from LevityDash.lib.config import userConfig
 		if userConfig.getOrSet('QtOptions', 'keepAwake', False, userConfig.getboolean):
 			from LevityDash.lib.utils.keepawake import startKeepAwake, stopKeepAwake
@@ -91,6 +92,14 @@ class LevityDashApp(QApplication):
 			workspace.saveFromWindow(self.main_window)
 		except Exception as e:  # noqa: BLE001 - a write-back that fails must never hold up quitting
 			qtLogger.warning(f'workspace geometry not written back: {e}')
+
+	def _bringForward(self):
+		"""Un-minimise, raise and activate the window: what `focus` does."""
+		window = self.main_window
+		if window.isMinimized():
+			window.showNormal()
+		window.raise_()
+		window.activateWindow()
 
 	def _startControlServer(self):
 		"""Own the local socket that lets `levitydash --dashboard PATH` show a file in this window.

@@ -15,6 +15,7 @@ The file lives in `<config>/workspaces/<name>.yaml`::
 	    screen: {name: "DELL U2720Q", fallback: primary}
 	    geometry: {x: 0, y: 0, width: 100%, height: 100%}   # fractions of that screen's availableGeometry
 	    mode: windowed                          # windowed | fullscreen | kiosk
+	    primary: true                           # optional, one at most: the window in front once all are up (default: first)
 
 Validation is strict: an unknown key is an error that names the key, never a silent default. `geometry`
 takes a fraction (`0.5`) or a percentage (`50%`) and defaults to the whole screen; `mode` defaults to
@@ -55,7 +56,7 @@ SUFFIXES = ('.yaml', '.yml')
 MODES = ('windowed', 'fullscreen', 'kiosk')
 
 _ROOT_KEYS = ('name', 'theme', 'windows')
-_WINDOW_KEYS = ('id', 'dashboard', 'screen', 'geometry', 'mode')
+_WINDOW_KEYS = ('id', 'dashboard', 'screen', 'geometry', 'mode', 'primary')
 _SCREEN_KEYS = ('name', 'fallback')
 _GEOMETRY_KEYS = ('x', 'y', 'width', 'height')
 
@@ -211,6 +212,8 @@ class Window:
 	geometry: Geometry | None = None
 	#: None means the file did not say, so nothing is passed on and the window is placed as usual.
 	mode: str | None = None
+	#: The window left in front once every window is up. At most one per file; window 1 when none says so.
+	primary: bool = False
 
 	@property
 	def modeName(self) -> str:
@@ -227,6 +230,8 @@ class Window:
 			data['geometry'] = self.geometry.asDict()
 		if self.mode is not None:
 			data['mode'] = self.mode
+		if self.primary:
+			data['primary'] = True
 		return data
 
 
@@ -239,6 +244,11 @@ class Workspace:
 	theme: str | None = None
 	#: The file this came from; None for a workspace built in memory from `--window`.
 	path: Path | None = None
+
+	@property
+	def primaryWindow(self) -> Window:
+		"""The window that ends up in front: the one marked `primary: true`, else the first."""
+		return next((window for window in self.windows if window.primary), self.windows[0])
 
 	def window(self, id: str | None) -> Window | None:
 		"""The entry `id` names, by exact id or by the socket-safe form of it."""
@@ -307,9 +317,13 @@ def _window(value, where: str) -> Window:
 	mode = data.get('mode')
 	if mode is not None and mode not in MODES:
 		raise WorkspaceError(f'{where}.mode is {mode!r}; write one of {", ".join(MODES)}', 'mode')
+	primary = data.get('primary', False)
+	if not isinstance(primary, bool):
+		raise WorkspaceError(f'{where}.primary must be true or false, not {primary!r}', 'primary')
 	return Window(
 		dashboard=dashboard,
 		id=id,
+		primary=primary,
 		screen=_screen(data['screen'], where) if 'screen' in data else None,
 		geometry=_geometry(data['geometry'], where) if 'geometry' in data else None,
 		mode=mode,
@@ -341,6 +355,8 @@ def parse(data: Any, *, name: str = '', path: Path | None = None) -> Workspace:
 			raise WorkspaceError(f'{where}: windows[{index}].id {window.id!r} is used twice; ids must be unique in one file', 'id')
 		seen.add(str(window.id))
 		windows.append(window)
+	if sum(window.primary for window in windows) > 1:
+		raise WorkspaceError(f'{where}: only one window may be primary: true', 'primary')
 	return Workspace(windows=windows, name=title or '', theme=theme, path=path)
 
 
@@ -646,6 +662,47 @@ def spawn(window: Window, *, python: str | None = None, workspacePath: str | Pat
 	return process
 
 
+#: Seconds to let the last window finish showing itself before the primary is brought forward.
+FOCUS_SETTLE = 4.0
+#: Seconds to wait for every child's control socket before giving up and focusing anyway.
+FOCUS_PATIENCE = 45.0
+
+
+def focusPrimary(active: Workspace, *, settle: float | None = None, patience: float | None = None) -> threading.Thread:
+	"""Bring the primary window forward once every window is up, on a thread of its own.
+
+	Each window is a process that activates itself as it opens, so whichever opens last ends up in front (and,
+	with a window per macOS Space, on screen). The process that spawned the children waits until each answers on
+	its control socket, lets them settle, then asks the primary to `focus`. Nothing here is fatal: a window that
+	never answers only delays the focus until `patience` runs out.
+	"""
+	from .control import primarySocketPath, request, socketPath
+
+	settle = FOCUS_SETTLE if settle is None else settle
+	patience = FOCUS_PATIENCE if patience is None else patience
+	primary = active.primaryWindow
+	first = active.windows[0]
+
+	def run():
+		deadline = time.monotonic() + patience
+		for window in active.windows[1:]:
+			path = socketPath(id=slug(window.id or Path(window.dashboard).stem))
+			while time.monotonic() < deadline:
+				reply = request({'cmd': 'ping'}, path=path, timeout=1.0, wait=0.0)
+				if reply is not None and reply.get('ok'):
+					break
+				time.sleep(0.5)
+		time.sleep(settle)
+		path = primarySocketPath() if primary is first else socketPath(id=slug(primary.id or Path(primary.dashboard).stem))
+		reply = request({'cmd': 'focus'}, path=path, timeout=3.0, wait=1.0)
+		if reply is None or not reply.get('ok'):
+			log(f'window {primary.id or primary.dashboard} could not be brought forward')
+
+	thread = threading.Thread(target=run, daemon=True, name='workspace-focus')
+	thread.start()
+	return thread
+
+
 def _watch(process: subprocess.Popen, id: str) -> None:
 	"""One line when a child exits; it is never restarted, so its geometry is simply not written again."""
 
@@ -759,7 +816,7 @@ def clear() -> None:
 __all__ = (
 	'Geometry', 'Launch', 'MODES', 'SUFFIXES', 'Screen', 'THEME_ENV', 'WORKSPACE_ENV', 'Window', 'Workspace', 'WorkspaceError',
 	'active', 'applyTheme', 'attachFromEnvironment', 'childArgv', 'childPid', 'children', 'chooseScreen', 'clear',
-	'closeChildren', 'dashboardPath', 'dashboardTheme', 'describe', 'directory', 'dump', 'fromPaths', 'launch', 'load',
+	'closeChildren', 'focusPrimary', 'dashboardPath', 'dashboardTheme', 'describe', 'directory', 'dump', 'fromPaths', 'launch', 'load',
 	'log', 'ownWindow', 'windowIndex', 'parse', 'parseGeometry', 'resolve', 'saveFromWindow', 'saveWindow', 'savesDirectory', 'setActive',
 	'setLaunch', 'setTheme', 'slug', 'spawn', 'themeFromEnvironment', 'themeName', 'write',
 )
