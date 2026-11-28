@@ -221,3 +221,16 @@ def test_stars_arrive_one_by_one_as_the_limit_falls():
 	counts = [lit(limit) for limit in (1.0, 1.5, 2.0, 2.5, 3.0, 4.0, 5.0)]
 	assert counts == sorted(counts) and counts[-1] > counts[0] and len(set(counts)) > 5  # a steady climb, no jumps of a whole batch
 	assert starsky.StarLayer().limit(5.5, -8.3, 0.0, 0.0) != starsky.StarLayer().limit(5.5, -8.0, 0.0, 0.0)
+
+
+def test_the_default_sky_is_crisp_with_no_milky_way(dashboard):
+	from PySide6.QtCore import QRectF
+	from LevityDash.lib.ui.colors import starsky
+	spec = {'sky': True, 'stars': True, 'star-time': '2026-12-12T04:00:00Z', 'star-place': [40.7, -74.0]}
+	layer = starsky.StarLayer()
+	layer.pixmap(QRectF(0, 0, 200, 150), 1.0, spec, -30, 0.0)
+	key, (stars, milky) = layer._built
+	assert milky is None
+	asked = starsky.StarLayer()
+	asked.pixmap(QRectF(0, 0, 200, 150), 1.0, dict(spec, **{'milky-way': True}), -30, 0.0)
+	assert asked._built[1][1] is not None
