@@ -376,6 +376,44 @@ def test_the_picker_switches_the_layer(dashboard, offline):
 		sandbox.delete()
 
 
+def test_coordinates_read_with_hemisphere_letters():
+	from LevityDash.lib import locationtext
+	assert locationtext.formatCoordinates(12.344, -45.678) == '12.34°N 45.68°W'
+	assert locationtext.formatCoordinates(-33.9, 151.2, places=1) == '33.9°S 151.2°E'
+
+
+def test_location_describes_the_config_or_says_it_is_not_set(monkeypatch):
+	from LevityDash.lib import locationtext
+	from LevityDash.lib.config import userConfig
+	monkeypatch.setattr(type(userConfig), 'loc', property(lambda self: (10.5, -20.25)))
+	monkeypatch.setattr(userConfig, 'locationKnown', True, raising=False)
+	assert locationtext.describe() == '10.50°N 20.25°W'
+	monkeypatch.setattr(userConfig, 'locationKnown', False, raising=False)
+	assert locationtext.describe() == locationtext.UNKNOWN
+
+
+def test_the_map_writes_its_centre_and_warns_when_it_has_none(dashboard, offline, monkeypatch, caplog):
+	from LevityDash.lib import locationtext
+	from LevityDash.lib.ui.frontends.PySide.Modules.Displays.weathermap import item as module
+	sandbox, item = _map(dashboard, layer='radar', lat=12.34, lon=-45.67)
+	try:
+		text, _, point = item._placeSpec(item.rect())
+		assert text == '12.34°N 45.67°W'
+		_, _, stamp = item._stampSpec(item.rect())
+		assert point.y() > stamp.y()
+		item.place = False
+		assert item._placeSpec(item.rect()) is None
+		item.place = True
+		item.lat = item.lon = None
+		monkeypatch.setattr(module, '_homeLocation', lambda: None)
+		with caplog.at_level('WARNING'):
+			assert item._center() == module._FALLBACK
+		assert item._placeText() == locationtext.UNKNOWN
+		assert any('no location' in record.getMessage() for record in caplog.records)
+	finally:
+		sandbox.delete()
+
+
 def test_place_names_are_drawn(dashboard, offline):
 	sandbox, item = _map(dashboard, layer='none')
 	try:

@@ -414,7 +414,9 @@ class CentralPanel(Panel, tag="dashboard"):
 				state = presets.expand(state)
 				self._usesPresets = state != self._written
 				# The theme's sizes (`$space_2`, `$type_value`) come first, so a `vars.yaml` or the file's own `vars:` can override one.
-				self._sharedVars = {**self._themeSizes(state), **loadSharedVariables(userConfig.userPath)}
+				# `$location` shows the configured place (`lib/locationtext.py`); a `vars.yaml` or `vars:` may override it.
+				from LevityDash.lib import locationtext
+				self._sharedVars = {'location': locationtext.describe(), **self._themeSizes(state), **loadSharedVariables(userConfig.userPath)}
 				state = resolveVariables(state, self._sharedVars)
 				# Loading consumes the dicts it is given, so the save keeps its own copies.
 				self._resolved = deepcopy(state)

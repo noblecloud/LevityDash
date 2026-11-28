@@ -125,15 +125,12 @@ def _windText(ms: float) -> str:
 
 
 def _homeLocation() -> Optional[tuple[float, float]]:
-	try:
-		from LevityDash.lib.config import userConfig
-		lat, lon = userConfig.loc
-		if getattr(userConfig, 'locationKnown', True) is False:
-			return None
-		return float(lat), float(lon)
-	except Exception as error:  # noqa: BLE001 - a map with no place still draws the world
-		log.debug(f'map: no location: {error!r}')
-		return None
+	"""`[Location]` from the config, the same source the weather plugins use, or None when it is unknown."""
+	from LevityDash.lib import locationtext
+	return locationtext.configured()
+
+
+_FALLBACK = (20.0, 0.0)
 
 
 class WeatherMap(Panel, tag='map'):
@@ -160,6 +157,7 @@ class WeatherMap(Panel, tag='map'):
 		self._legend = True
 		self._stamp = True
 		self._picker: tuple[str, ...] = ()
+		self._place = True
 		self._range: Optional[tuple[float, float]] = None
 		self._tiles: Optional[str] = None
 		self._paused = False
@@ -227,7 +225,16 @@ class WeatherMap(Panel, tag='map'):
 	def _center(self) -> tuple[float, float]:
 		if self._lat is not None and self._lon is not None:
 			return self._lat, self._lon
-		return _homeLocation() or (20.0, 0.0)
+		home = _homeLocation()
+		if home is None:
+			if not getattr(self, '_warnedNoHome', False):
+				self._warnedNoHome = True
+				log.warning(
+					'map: no location. [Location] latitude and longitude are not set in the config and the IP guess failed, '
+					'so the map is centred on the world. Set them, or give the map lat and lon.'
+				)
+			return _FALLBACK
+		return home
 
 	def _viewport(self) -> Optional[Viewport]:
 		rect = self.rect()
@@ -603,6 +610,15 @@ class WeatherMap(Panel, tag='map'):
 	def picker(self, value):
 		return list(_pickerLayers(value)) or None
 
+	@StateProperty(key='place', default=True, allowNone=False, after=refresh)
+	def place(self) -> bool:
+		"""Write the map's centre under the stamp (`36.85°N 76.28°W`, or `Location not set`), so a wrong place shows."""
+		return self._place
+
+	@place.setter
+	def place(self, value: bool):
+		self._place = bool(value)
+
 	@StateProperty(key='range', default=None, after=refresh)
 	def range(self) -> Optional[list]:
 		return None if self._range is None else list(self._range)
@@ -954,10 +970,40 @@ class WeatherMap(Panel, tag='map'):
 		font.setLetterSpacing(QFont.SpacingType.PercentageSpacing, 104)
 		return label, font, QPointF(rect.left() + margin, rect.top() + margin + QFontMetricsF(font).ascent())
 
+	def _placeText(self) -> str:
+		"""The map's centre as coordinates, or `Location not set` when it fell back to the world view."""
+		from LevityDash.lib import locationtext
+		if self._lat is not None and self._lon is not None:
+			return locationtext.formatCoordinates(self._lat, self._lon)
+		home = _homeLocation()
+		return locationtext.UNKNOWN if home is None else locationtext.formatCoordinates(*home)
+
+	def _placeSpec(self, rect: QRectF):
+		"""`(text, font, baseline point)` of the place line under the stamp, or None when it is off."""
+		if not self._place:
+			return None
+		_, stampFont, stampPoint = self._stampSpec(rect)
+		stampMetrics = QFontMetricsF(stampFont)
+		font = self._font(stampFont.pointSizeF()*0.72 if stampFont.pointSizeF() > 0 else stampFont.pixelSize()*0.72)
+		metrics = QFontMetricsF(font)
+		y = stampPoint.y() + stampMetrics.descent() + metrics.ascent() + stampMetrics.height()*0.15
+		return self._placeText(), font, QPointF(stampPoint.x(), y)
+
 	def _paintStamp(self, painter: QPainter, rect: QRectF):
 		label, font, point = self._stampSpec(rect)
 		painter.setFont(font)
 		self._text(painter, point, label, theme.active().color('text').QColor)
+		self._paintPlace(painter, rect)
+
+	def _paintPlace(self, painter: QPainter, rect: QRectF):
+		spec = self._placeSpec(rect)
+		if spec is None:
+			return
+		text, font, point = spec
+		from LevityDash.lib import locationtext
+		role = 'warn' if text == locationtext.UNKNOWN else 'muted'
+		painter.setFont(font)
+		self._text(painter, point, text, theme.active().color(role).QColor)
 
 	def _legendGeometry(self, rect: QRectF):
 		"""`(x, y, bar width, bar height, font size)` of the legend."""
@@ -998,6 +1044,8 @@ class WeatherMap(Panel, tag='map'):
 		if self._layer != 'none':
 			if self._stamp:
 				areas.append(textBox(*self._stampSpec(rect)))
+				if (place := self._placeSpec(rect)) is not None:
+					areas.append(textBox(*place))
 			if self._legend:
 				x, y, w, h, size = self._legendGeometry(rect)
 				pad = size*0.4

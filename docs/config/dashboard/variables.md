@@ -119,3 +119,14 @@ When you edit a dashboard in the app and save it, LevityDash keeps your variable
 - A value that you did not change is saved as the `$name` text.
 - A value that you changed in the app is saved as its new value. The `$name` text is gone for that value. Edit the file by hand if you want to use the variable again.
 - The `vars:` block is always saved.
+
+## Built-in variables
+
+`$location` is the place in `[Location]` in `config.toml`, as coordinates (`12.34°N 45.67°W`), or `Location not set` when the config has none and the guess from your IP address failed. Put it on a dashboard to see which place the weather is for:
+
+```yaml
+- type: text
+  text: $location
+```
+
+A `vars:` entry or `vars.yaml` named `location` takes its place.

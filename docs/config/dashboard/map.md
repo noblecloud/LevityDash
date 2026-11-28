@@ -28,10 +28,13 @@ A map with no `lat` and `lon` is centred on `[Location]`, and a dot marks that p
 | `speed` | `600` | Milliseconds a radar frame shows. The newest frame stays three times as long. |
 | `refresh` | `300` | Seconds between asking RainViewer for new radar pictures. |
 | `marker` | `true` | The dot at your `[Location]`. |
+| `place` | `true` | The map's centre as coordinates under the stamp (`12.34°N 45.67°W`). It reads `Location not set`, in the warning colour, when the config has no `[Location]` and the map fell back to the world view. A wrong place shows at a glance. |
 | `legend` | `true` | The colour scale, bottom left. |
 | `stamp` | `true` | The layer's name and time, top left. |
 | `range` | | `[low, high]`: the ends of the wind (m/s) or temperature (°C) scale. |
 | `tiles` | | A base map of your own: an XYZ URL with `{z}`, `{x}` and `{y}` in it. |
+
+Without `lat` and `lon` the map is centred on `[Location]` in `config.toml`, the same place the weather plugins use. When the config has none and the guess from your IP address fails, the map shows the whole world and logs a warning.
 
 A whole-screen map board ships as the template `WeatherMap.levity` (radar in the Dark Sky colours, with the picker), for a second window or display.
 
