@@ -371,3 +371,21 @@ def test_the_reply_version_bumped(server, dashboard):
 	reply = call(dashboard, {'cmd': 'ping'})
 	assert reply['v'] == 2
 	assert json.dumps(reply)  # a plain-JSON reply, as every client expects
+
+
+def test_window_n_of_a_workspace_serves_screenshots_on_the_next_port():
+	assert screenshotPort(8671, True, 1) == 8672
+	assert screenshotPort(8671, True, 2) == 8673
+	assert screenshotPort(8671, True, 0) == 0
+	assert screenshotPort(0, True, 1) == 0
+
+
+def test_screenshot_window_selector_takes_an_id_or_a_number():
+	from LevityDash.lib.ui.frontends.PySide.screenshot import windowNumber
+
+	ids = ['main', 'map']
+	assert windowNumber('map', ids) == 1
+	assert windowNumber('1', ids) == 0
+	assert windowNumber('2', ids) == 1
+	assert windowNumber('3', ids) is None
+	assert windowNumber('nope', ids) is None

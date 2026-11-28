@@ -145,18 +145,21 @@ class Geometry:
 		ax, ay, aw, ah = _rect(available)
 		aw = max(aw, 1)
 		ah = max(ah, 1)
-		return cls(
-			x=round((rx - ax) / aw, 6),
-			y=round((ry - ay) / ah, 6),
-			width=round(rw / aw, 6),
-			height=round(rh / ah, 6),
-		)
+		def share(value: float) -> float:
+			# A window may overhang its screen (a frame above the menu bar); the file only holds 0 to 1.
+			return round(min(1.0, max(0.0, value)), 6)
+
+		return cls(x=share((rx - ax) / aw), y=share((ry - ay) / ah), width=share(rw / aw), height=share(rh / ah))
 
 
 def _number(value: float) -> str:
 	"""A float without trailing zeros: 0.5 stays `0.5`, 1.0 becomes `1`."""
 	text = f'{value:.6f}'.rstrip('0').rstrip('.')
 	return text or '0'
+
+
+#: How far past 0 or 1 a geometry value may sit and still be read as that edge.
+_OVERHANG = 0.25
 
 
 def _fraction(value: Any, key: str, where: str) -> float:
@@ -174,6 +177,10 @@ def _fraction(value: Any, key: str, where: str) -> float:
 	if isinstance(value, bool) or not isinstance(value, (int, float)):
 		raise WorkspaceError(f'{where}: {key} must be a fraction (0.5) or a percentage ("50%"), not {original!r}', key)
 	number = float(value)
+	# A file an older build wrote can hold a window that overhung its screen a little (y -0.03, height 1.14):
+	# read that as the edge it means rather than refusing the whole workspace.
+	if -_OVERHANG <= number < 0 or 1 < number <= 1 + _OVERHANG:
+		number = min(1.0, max(0.0, number))
 	if not 0 <= number <= 1:
 		raise WorkspaceError(
 			f'{where}: {key} is {original!r}; write a fraction between 0 and 1, or a percentage such as "50%"', key
@@ -548,6 +555,16 @@ def active() -> Workspace | None:
 	return _ACTIVE
 
 
+def windowIndex() -> int | None:
+	"""Where this process's window sits in the workspace file (from 0), or None when no file describes it."""
+	if _ACTIVE is None or _LAUNCH is None or _LAUNCH.windowId is None:
+		return None
+	for index, window in enumerate(_ACTIVE.windows):
+		if window.id == _LAUNCH.windowId:
+			return index
+	return None
+
+
 def setLaunch(launch: Launch | None) -> None:
 	global _LAUNCH
 	_LAUNCH = launch
@@ -721,7 +738,10 @@ def saveFromWindow(window) -> bool:
 		log(f'{path} is gone; this window\'s geometry was not written back')
 		return False
 	try:
-		return saveWindow(path, _LAUNCH.windowId, screen=data.get('screen'), geometry=data.get('geometry'))
+		# A full-screen or kiosk window fills its screen whatever the file says: its frame is the system's, not the
+		# user's, so there is no geometry to remember.
+		geometry = None if data.get('mode') in ('fullscreen', 'kiosk') else data.get('geometry')
+		return saveWindow(path, _LAUNCH.windowId, screen=data.get('screen'), geometry=geometry)
 	except WorkspaceError as e:
 		log(f'{e}')
 		return False
@@ -740,6 +760,6 @@ __all__ = (
 	'Geometry', 'Launch', 'MODES', 'SUFFIXES', 'Screen', 'THEME_ENV', 'WORKSPACE_ENV', 'Window', 'Workspace', 'WorkspaceError',
 	'active', 'applyTheme', 'attachFromEnvironment', 'childArgv', 'childPid', 'children', 'chooseScreen', 'clear',
 	'closeChildren', 'dashboardPath', 'dashboardTheme', 'describe', 'directory', 'dump', 'fromPaths', 'launch', 'load',
-	'log', 'ownWindow', 'parse', 'parseGeometry', 'resolve', 'saveFromWindow', 'saveWindow', 'savesDirectory', 'setActive',
+	'log', 'ownWindow', 'windowIndex', 'parse', 'parseGeometry', 'resolve', 'saveFromWindow', 'saveWindow', 'savesDirectory', 'setActive',
 	'setLaunch', 'setTheme', 'slug', 'spawn', 'themeFromEnvironment', 'themeName', 'write',
 )

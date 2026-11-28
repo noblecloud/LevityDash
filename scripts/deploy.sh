@@ -3,7 +3,7 @@ set -euo pipefail
 
 # ─── Configuration ───────────────────────────────────────────────────────────
 # The room display. Override with DEPLOY_HOST if the ssh alias changes again.
-REMOTE_HOST="${DEPLOY_HOST:-LevityDashDisplay}"
+REMOTE_HOST="${DEPLOY_HOST:-levitydashdisplay}"
 REMOTE_CODE_DIR="~/Code"
 
 LOCAL_LEVITY="/Users/noblecloud/Code/LevityDash"
@@ -16,7 +16,7 @@ usage() {
   cat <<EOF
 Usage: deploy.sh [OPTIONS]
 
-Deploy LevityDash and UnitCorn to the room display (${DEPLOY_HOST:-LevityDashDisplay}) by pushing
+Deploy LevityDash and UnitCorn to the room display (${DEPLOY_HOST:-levitydashdisplay}) by pushing
 the current dev branch of each checkout over ssh. The checkouts there are real git repos with
 receive.denyCurrentBranch=updateInstead, so the push updates the working tree and a dirty tree
 refuses it (nothing is overwritten).

@@ -576,3 +576,46 @@ def test_without_a_workspace_theme_each_window_keeps_its_own(tmp_path):
 		assert theme.override() is None
 	finally:
 		theme.set_override(None)
+
+
+def test_a_window_that_overhung_its_screen_reads_as_the_edge(tmp_path):
+	path = tmp_path / 'desk.yaml'
+	path.write_text('windows:\n  - id: a\n    dashboard: a.levity\n    geometry: {x: 0, y: -0.0316, width: 1, height: 1.139}\n')
+	geometry = workspace.load(path).windows[0].geometry
+	assert (geometry.y, geometry.height) == (0.0, 1.0)
+
+
+def test_the_write_back_never_leaves_the_range_the_file_reads():
+	geometry = workspace.Geometry.fractions((0, -30, 1000, 1139), (0, 0, 1000, 1000))
+	assert (geometry.y, geometry.height) == (0.0, 1.0)
+
+
+def test_a_fullscreen_window_writes_no_geometry_back(tmp_path):
+	path = tmp_path / 'desk.yaml'
+	path.write_text(DESK)
+	active = workspace.load(path)
+	workspace.setActive(active)
+	workspace.setLaunch(workspace.Launch.fromWindow(active.windows[0]))
+
+	class Window:
+		def workspaceRecord(self):
+			return {'screen': 'DELL U2720Q', 'geometry': workspace.Geometry(0.1, 0.1, 0.5, 0.5), 'mode': 'fullscreen'}
+
+	try:
+		workspace.saveFromWindow(Window())
+	finally:
+		workspace.clear()
+	assert workspace.load(path).windows[0].geometry == workspace.Geometry(0, 0, 0.5, 1)
+
+
+def test_a_window_knows_its_place_in_the_workspace(tmp_path):
+	path = tmp_path / 'desk.yaml'
+	path.write_text(DESK)
+	active = workspace.load(path)
+	workspace.setActive(active)
+	try:
+		workspace.setLaunch(workspace.Launch.fromWindow(active.windows[1]))
+		assert workspace.windowIndex() == 1
+	finally:
+		workspace.clear()
+	assert workspace.windowIndex() is None

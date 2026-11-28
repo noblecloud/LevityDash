@@ -10,13 +10,17 @@ Off by default. Set this in the config, then restart::
 
 ``GET http://127.0.0.1:<port>/screenshot`` answers a PNG. Options: ``?mode=scene`` (default, ``QGraphicsScene.render``,
 no GL context involved; glow effects come out flat) or ``?mode=window`` (the real window, ``QWidget.grab``);
-``?scale=`` (0.1 to 4, default 1). ``GET /health`` answers 200. The server binds 127.0.0.1 only; reach it from another
+``?scale=`` (0.1 to 4, default 1). In a multi-window workspace, ``?window=`` picks the window: its id, or its
+position counting from 1 (``?window=2``). Window N of the file serves on ``port + N - 1`` and the first window's
+server forwards to it, so one port answers for every window. ``GET /health`` answers 200. The server binds 127.0.0.1 only; reach it from another
 machine with ``ssh host curl -s localhost:<port>/screenshot > out.png``.
 """
 from concurrent.futures import Future
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from threading import Thread
-from urllib.parse import parse_qs, urlparse
+from urllib.error import URLError
+from urllib.parse import parse_qs, urlencode, urlparse
+from urllib.request import urlopen
 
 from PySide6.QtCore import QBuffer, QByteArray, QObject, QRectF, Qt, Signal, Slot
 from PySide6.QtGui import QImage, QPainter
@@ -62,9 +66,24 @@ class _Grabber(QObject):
 		return bytes(data)
 
 
-def start(window, port: int) -> ThreadingHTTPServer:
-	"""Serve ``window`` on ``127.0.0.1:port`` from a daemon thread."""
+def windowNumber(selector: str, ids: list) -> int | None:
+	"""The 0-based place in the workspace that ``?window=`` names: a window id, or a number counting from 1."""
+	if selector in ids:
+		return ids.index(selector)
+	if selector.isdigit() and 1 <= int(selector) <= max(len(ids), 1):
+		return int(selector) - 1
+	return None
+
+
+def start(window, port: int, *, base: int | None = None, index: int = 0, ids: list | None = None) -> ThreadingHTTPServer:
+	"""Serve ``window`` on ``127.0.0.1:port`` from a daemon thread.
+
+	``base`` is the configured port (window 1's), ``index`` this window's place in the workspace (from 0) and
+	``ids`` the window ids in file order; they let a request for another window be forwarded to its server.
+	"""
 	grabber = _Grabber(window)
+	base = port if base is None else base
+	ids = ids or []
 
 	class Handler(BaseHTTPRequestHandler):
 		def log_message(self, *args):  # silence the per-request line
@@ -84,6 +103,17 @@ def start(window, port: int) -> ThreadingHTTPServer:
 			if url.path != '/screenshot':
 				return self._send(404, b'try /screenshot')
 			query = parse_qs(url.query)
+			selector = query.pop('window', [None])[0]
+			if selector is not None:
+				target = windowNumber(selector, [str(i) for i in ids])
+				if target is None:
+					return self._send(404, f'no window {selector!r}; the workspace has {", ".join(map(str, ids)) or "one"}'.encode())
+				if target != index:
+					try:
+						with urlopen(f'http://127.0.0.1:{base + target}/screenshot?{urlencode(query, doseq=True)}', timeout=25) as reply:
+							return self._send(200, reply.read(), 'image/png')
+					except (URLError, OSError) as e:
+						return self._send(502, f'window {selector} did not answer on port {base + target}: {e}'.encode())
 			mode = query.get('mode', ['scene'])[0]
 			try:
 				scale = min(4.0, max(0.1, float(query.get('scale', ['1'])[0])))
