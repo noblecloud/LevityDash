@@ -612,7 +612,7 @@ class WeatherMap(Panel, tag='map'):
 
 	@StateProperty(key='place', default=True, allowNone=False, after=refresh)
 	def place(self) -> bool:
-		"""Write the map's centre under the stamp (`36.85°N 76.28°W`, or `Location not set`), so a wrong place shows."""
+		"""Write the map's centre under the stamp (`12.34°N 45.67°W`, or `Location not set`), so a wrong place shows."""
 		return self._place
 
 	@place.setter
