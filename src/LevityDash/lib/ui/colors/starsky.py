@@ -259,6 +259,23 @@ def _sampleMilkyWay(l: np.ndarray, b: np.ndarray) -> np.ndarray:
 	return out
 
 
+#: The photograph is drawn at half strength by default, and softened (see ``_softened``).
+PHOTO_GAIN = 0.5
+
+
+def _softened(light: np.ndarray) -> np.ndarray:
+	"""The photograph with its heavy brown dust lanes lifted and its colour calmed: the dark lanes sat as black scars
+	across the glow and the brown was the ugliest part. The lanes keep a third of their depth and the colour is half way to
+	a cool grey, so the band reads as a soft glow with a little structure."""
+	shape = (3,) + (1,) * (light.ndim - 1)
+	luma = (light * np.array([0.3, 0.59, 0.11], dtype=np.float32).reshape(shape)).sum(axis=0, keepdims=True)
+	cool = luma * np.array([0.82, 0.92, 1.12], dtype=np.float32).reshape(shape)
+	calm = 0.5 * light + 0.5 * cool
+	floor = 0.4 * float(np.percentile(luma, 95))
+	lift = np.maximum(floor - luma, 0.0) * 0.66 * (luma > 0.08 * floor)  # light put back into the lanes (not into empty sky)
+	return (calm + lift * np.array([0.82, 0.92, 1.12], dtype=np.float32).reshape(shape)).astype(np.float32)
+
+
 #: The illustrated Milky Way's colours (linear light): the cool outer haze, the body of the band and the warm bulge.
 ILLUSTRATED = {'haze': (0.10, 0.20, 0.55), 'body': (0.42, 0.55, 0.95), 'core': (1.0, 0.72, 0.50)}
 #: How bright the illustrated Milky Way is against the stars: a soft wash, never the photograph's glare.
@@ -337,9 +354,10 @@ def _milkyWay(size: tuple, lat: float, lon: float, when: datetime, strength: flo
 	ys = (np.arange(ny, dtype=np.float32) + 0.5 - ny / 2) / radius
 	x, y = np.meshgrid(xs, ys)
 	l, b, alt = skymap.galacticChart(lat, lon, when, x, y)
-	light = _illustratedMilkyWay(l, b) if style == 'illustrated' else _sampleMilkyWay(l, b)
 	if style == 'illustrated':
-		gain *= ILLUSTRATED_GAIN
+		light, gain = _illustratedMilkyWay(l, b), gain * ILLUSTRATED_GAIN
+	else:
+		light, gain = _softened(_sampleMilkyWay(l, b)), gain * PHOTO_GAIN
 	edge = np.clip((MW_LATITUDE - np.abs(b)) / 8.0, 0, 1)  # the picture ends at |b| = 50, where there is nearly nothing left
 	air = 10 ** (-0.4 * _extinct(alt)) * np.clip(alt / 0.03, 0, 1)
 	light *= (edge * air * strength * MW_GAIN * gain).astype(np.float32)[None]
@@ -401,10 +419,13 @@ class StarLayer:
 		bucket = when.timestamp() if pinned else int(when.timestamp() // REFRESH)
 		moon = round(skymap.moonlight(lat, lon, when) * 4) / 4
 		limit = self.limit(base, elevation, haze, moon)
-		style = 'illustrated' if options.get('milky-way') == 'illustrated' else 'photo'
-		crisp = options.get('star-style') == 'crisp'
+		# The default sky is the clean one: crisp stars on the ground gradient, no Milky Way. `star-style: realistic` and
+		# `milky-way: true` (the photograph) or `milky-way: illustrated` bring back the rest.
+		milky = options.get('milky-way')
+		style = 'illustrated' if milky == 'illustrated' else 'photo'
+		crisp = options.get('star-style', 'crisp') != 'realistic'
 		gain = max(0.0, min(4.0, float(options.get('milky-way-gain', 1.0))))
-		strength = 0.0 if options.get('milky-way') is False else min(1.0, max(0.0, (limit - 3.5) / 2.0))
+		strength = 0.0 if milky in (None, False) else min(1.0, max(0.0, (limit - 3.5) / 2.0))
 		scale = max(0.5, min(3.0, round(scale * 4) / 4))
 		key = (round(size.width()), round(size.height()), scale, limit, lat, lon, bucket, round(strength, 1), options.get('star-aberration', 1.0), style, gain, crisp)
 		aberration = ABERRATION * float(options.get('star-aberration', 1.0))
