@@ -199,3 +199,14 @@ def test_the_illustrated_milky_way_is_procedural_and_dimmer_than_the_photograph(
 	drawn = starsky._milkyWay((120, 80), 40.0, -75.0, __import__('datetime').datetime(2026, 8, 15, 4, tzinfo=__import__('datetime').timezone.utc), 1.0, 'illustrated')
 	mean = lambda image: np.frombuffer(image.constBits(), dtype=np.uint8).reshape(-1, 4)[:, :3].mean()
 	assert mean(drawn) < mean(photo)
+
+
+def test_the_crisp_star_style_is_an_option_and_dims_the_horizon_dust():
+	import datetime as dt
+	import numpy as np
+	from LevityDash.lib.ui.colors import starsky
+	assert backdrop.starOptions({'sky': True, 'stars': True, 'star-style': 'crisp'}) == {'star-style': 'crisp'}
+	when = dt.datetime(2026, 8, 15, 4, tzinfo=dt.timezone.utc)
+	total = lambda image: np.frombuffer(image.constBits(), dtype=np.uint8).astype(np.float64).sum()
+	assert 0 < total(starsky._stars((200, 400), 1.0, 40.0, -75.0, when, 4.5, crisp=True)) < total(starsky._stars((200, 400), 1.0, 40.0, -75.0, when, 4.5))
+	assert starsky.StarLayer().limit(5.5, -12, 0.0, 0.0) > starsky.StarLayer().limit(5.5, -6, 0.0, 0.0) > starsky.StarLayer().limit(5.5, -1, 0.0, 0.0)  # more stars as it darkens
