@@ -92,7 +92,7 @@ def _fringe(acc, px, py, sigma, amp, aberration, centre, reach=4.0):
 		_gauss(acc, centre[0] + dx * k, centre[1] + dy * k, sigma, float(amp[channel]), reach, channel)
 
 
-def _splat(acc, px, py, mag, rgb, fade, scale, planet=False, aberration=0.0, centre=(0, 0), bv=None):
+def _splat(acc, px, py, mag, rgb, fade, scale, planet=False, aberration=0.0, centre=(0, 0), bv=None, crisp=False):
 	"""One bright star (or planet): a core, a faint skirt, a halo on the brightest and glints on the very brightest.
 	Its colour is ``rgb`` (0-255) or, for a star, its B-V index ``bv``, more saturated the brighter it is."""
 	flux = 10 ** (-0.4 * 0.45 * (mag - 1.5))
@@ -104,7 +104,9 @@ def _splat(acc, px, py, mag, rgb, fade, scale, planet=False, aberration=0.0, cen
 	tint = _lin(tuple(int(round(c + (255 - c) * whiteness)) for c in rgb))
 	tint = tint / tint.max()
 	_fringe(acc, px, py, size, tint * peak, aberration, centre)
-	_fringe(acc, px, py, size * 2.6, tint * peak * 0.10, aberration, centre)
+	_fringe(acc, px, py, size * 2.6, tint * peak * (0.05 if crisp else 0.10), aberration, centre)
+	if crisp:
+		return
 	if flux > 0.7:
 		_fringe(acc, px, py, size * 7.0, tint * peak * 0.035, aberration, centre, reach=3.0)
 	if mag < 0.3 and not planet:
@@ -175,7 +177,7 @@ def _dust(acc: np.ndarray, px: np.ndarray, py: np.ndarray, amp: np.ndarray, sigm
 		acc[channel] += np.bincount(index, weights=weight * amp[owner, channel], minlength=width * height).reshape(height, width).astype(np.float32)
 
 
-def _stars(size: tuple, scale: float, lat: float, lon: float, when: datetime, limit: float, aberration: float = ABERRATION) -> QImage:
+def _stars(size: tuple, scale: float, lat: float, lon: float, when: datetime, limit: float, aberration: float = ABERRATION, crisp: bool = False) -> QImage:
 	w, h = size
 	W, H = max(1, round(w * scale)), max(1, round(h * scale))
 	acc = np.zeros((3, H, W), dtype=np.float32)
@@ -189,10 +191,15 @@ def _stars(size: tuple, scale: float, lat: float, lon: float, when: datetime, li
 	keep = (px >= -margin) & (px <= W + margin) & (py >= -margin) & (py <= H + margin) & (seen <= faintest)
 	px, py, mag, bv, seen = px[keep], py[keep], mag[keep], bv[keep], seen[keep]
 	bright = mag < BRIGHT
+	alt_of = lambda X, Y: math.pi / 2 - 2 * np.arctan(np.hypot((X - cx) / radius, (Y - cy) / radius))
 	for X, Y, m, s, c in zip(px[bright], py[bright], mag[bright], seen[bright], bv[bright]):
-		_splat(acc, X, Y, s, None, 1.0, scale, aberration=aberration, centre=(cx, cy), bv=c)
+		# each star fades in over the last magnitude before the limit: as the sky darkens they arrive one by one, brightest first
+		_splat(acc, X, Y, s, None, float(np.clip(faintest - s, 0.0, 1.0)), scale, aberration=0.0 if crisp else aberration, centre=(cx, cy), bv=c, crisp=crisp)
 	faint = ~bright
 	fade = np.clip(faintest - seen[faint], 0.0, 1.0)  # the last magnitude before the cut fades out, so there is no edge
+	if crisp:  # an illustrator's sky: the fine dust thins out towards the horizon and is half as bright
+		height = np.clip(alt_of(px[faint], py[faint]) / (math.pi / 2), 0.0, 1.0)
+		fade = fade * 0.5 * height ** 1.5
 	amp = _tint(bv[faint], 0.45) * (_faintPeak(seen[faint]) * fade)[:, None]
 	_dust(acc, px[faint], py[faint], amp.astype(np.float32), 0.42 + 0.22 * scale)
 	for X, Y, m, name in skymap.planets(lat, lon, when):
@@ -360,8 +367,8 @@ class _Build(QRunnable):
 		self.done.finished.emit(self.key, (stars, milky))
 
 
-def _render(size, scale, lat, lon, when, limit, strength, aberration=ABERRATION, style='photo', gain=1.0):
-	return _stars(size, scale, lat, lon, when, limit, aberration), (_milkyWay(size, lat, lon, when, strength, style, gain) if strength * gain > 0.02 else None)
+def _render(size, scale, lat, lon, when, limit, strength, aberration=ABERRATION, style='photo', gain=1.0, crisp=False):
+	return _stars(size, scale, lat, lon, when, limit, aberration, crisp), (_milkyWay(size, lat, lon, when, strength, style, gain) if strength * gain > 0.02 else None)
 
 
 class StarLayer:
@@ -378,10 +385,10 @@ class StarLayer:
 		self._done.finished.connect(self._finish)
 
 	def limit(self, base: float, elevation: Optional[float], haze: Optional[float], moon: float) -> float:
-		"""The faintest magnitude visible now: twilight, cloud and the moon each take faint stars away. Steps of half a magnitude."""
+		"""The faintest magnitude visible now: twilight, cloud and the moon each take faint stars away. Steps of a tenth of a magnitude, so each star arrives on its own (see ``_stars``)."""
 		cloud = min(1.0, max(0.0, haze)) if haze is not None else 0.0
 		limit = base - 3.5 * (1 - backdrop.twilight(elevation)) - 2.5 * cloud - 0.8 * moon
-		return round(max(1.0, limit) * 2) / 2
+		return round(max(1.0, limit) * 10) / 10
 
 	def pixmap(self, size: QRectF, scale: float, spec, elevation: Optional[float], haze: Optional[float], occlusion: Optional[QPainterPath] = None) -> Optional[QPixmap]:
 		base = backdrop.starLimit(spec)
@@ -395,12 +402,13 @@ class StarLayer:
 		moon = round(skymap.moonlight(lat, lon, when) * 4) / 4
 		limit = self.limit(base, elevation, haze, moon)
 		style = 'illustrated' if options.get('milky-way') == 'illustrated' else 'photo'
+		crisp = options.get('star-style') == 'crisp'
 		gain = max(0.0, min(4.0, float(options.get('milky-way-gain', 1.0))))
 		strength = 0.0 if options.get('milky-way') is False else min(1.0, max(0.0, (limit - 3.5) / 2.0))
 		scale = max(0.5, min(3.0, round(scale * 4) / 4))
-		key = (round(size.width()), round(size.height()), scale, limit, lat, lon, bucket, round(strength, 1), options.get('star-aberration', 1.0), style, gain)
+		key = (round(size.width()), round(size.height()), scale, limit, lat, lon, bucket, round(strength, 1), options.get('star-aberration', 1.0), style, gain, crisp)
 		aberration = ABERRATION * float(options.get('star-aberration', 1.0))
-		args = ((round(size.width()), round(size.height())), scale, lat, lon, when, limit, round(strength, 1), aberration, style, gain)
+		args = ((round(size.width()), round(size.height())), scale, lat, lon, when, limit, round(strength, 1), aberration, style, gain, crisp)
 		if self._built is None or self._built[0] != key:
 			if pinned:
 				self._built = (key, _render(*args))
