@@ -223,6 +223,23 @@ def test_bound_bar_tick_and_label_sizes_follow_a_value(dashboard):
 		installStandIn(saved)
 
 
+def test_a_bar_with_no_range_takes_the_arriving_class_limits(dashboard):
+	"""A dashboard that writes no `range` (a percentage bar, the battery cards) gets one from the data's own
+	class. Built while the class was still unknown it defaulted to 0 to 100, where a 0.99 charge fills one
+	percent of the track; the class arrives with the first value and the range must follow it."""
+	from unitcorn.others import BatteryPercentage
+
+	sandbox, panel, bar = _bar(dashboard, {'fill': {'color': '#ff0000'}, 'value-label': {'visible': False}})
+	bar._rangeValue = None  # as if the file wrote no range at all
+	bar._valueClass = float
+	assert float(bar._range.round_to or 0) >= 0  # the default range exists before any value
+	bar.value = BatteryPercentage(0.99)
+	assert bar.valueClass is BatteryPercentage
+	assert float(bar._range.max) == pytest.approx(1.0)
+	assert bar._t(bar.value) == pytest.approx(0.99)
+	sandbox.scene().removeItem(sandbox)
+
+
 def test_a_bare_range_is_read_in_the_unit_of_the_value_class_that_arrives(dashboard):
 	"""`max: 100` on a 0-1 percentage (a battery) is 100%, not 100 whole units.
 
