@@ -191,3 +191,25 @@ def test_daily_radiation_sum_gets_a_unit():
 	value = item.getConvertFunc(None)(15.2)
 	assert float(value) == 15.2
 	assert 'MJ' in str(value)
+
+
+def test_the_daily_group_is_not_the_hourly_one():
+	# `grab` measured `timedelta - Day(1d)`, which unitcorn answers as `Day(86399d)`: the day-long series never
+	# won, `plugin.daily` returned the hourly series, and the daily forecast (sunrise, sunset, DAY MJ) was never
+	# fed to anything.
+	from datetime import timedelta
+	from LevityDash.lib.plugins.plugin import ObservationList
+	from LevityDash.lib.utils.shared import Period
+
+	class Stand:
+		def __init__(self, period):
+			self.period = period
+
+	hourly, daily, log = Stand(Period.Hour), Stand(timedelta(days=1)), Stand(timedelta(minutes=-60))
+	observations = ObservationList.__new__(ObservationList)
+	list.extend(observations, [log, hourly, daily])
+	observations.source = FakePlugin()
+
+	assert observations.grab(Period.Day) is daily
+	assert observations.grab(Period.Hour) is hourly
+	assert observations.grab(timedelta(days=1)) is daily
