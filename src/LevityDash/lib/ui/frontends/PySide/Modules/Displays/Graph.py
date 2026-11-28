@@ -5234,11 +5234,26 @@ class Figure(NonInteractivePanel, tag=...):
 
 	@StateProperty(key='figure', sortOrder=0)
 	def sharedKey(self) -> CategoryItem:
+		# The name the dashboard gave this figure wins over the one its keys spell out. Without that, a save wrote
+		# `temperatureDewpoint` for every figure plotted on the dew point - `sky` and `arrows` both came back under
+		# the same name as the temperature figure, and only one of the three could draw.
+		if (named := self.__dict__.get('_figureName')) is not None:
+			return named
 		keys = [i.key for i in self.plotData]
+		if not keys:
+			return CategoryItem('figure')  # asked before its plots are built
 		i = keys.pop()
 		for key in keys:
 			i = i & key
 		return i
+
+	@sharedKey.setter
+	def sharedKey(self, value: CategoryItem | str):
+		self._figureName = value if isinstance(value, CategoryItem) else CategoryItem(str(value))
+
+	@sharedKey.decode
+	def sharedKey(value) -> CategoryItem:
+		return value if isinstance(value, CategoryItem) else CategoryItem(str(value))
 
 	@sharedKey.encode
 	def sharedKey(value: CategoryItem):

@@ -63,6 +63,15 @@ class GaugeRange(StatefulGaugeItem):
 	_max: Measurement
 	valueClass: Type[Measurement]
 
+	#: True once a limit is set from anywhere but the class defaults: the dashboard wrote it, so it is adopted
+	#: into a later value class rather than rebuilt from it.
+	authored = False
+
+	#: A meter's range is written back with it. Without this the range was never dumped at all: a saved battery bar
+	#: lost `range: {min: 0, max: 100}` and came back on the unit's default 0 to 1 scale, with its zones (20, 50)
+	#: far off the end of the track.
+	savable = True
+
 	ranges = {
 		'inhg': MinMax(27, 31),
 		'mmhg': MinMax(730, 790),
@@ -167,6 +176,7 @@ class GaugeRange(StatefulGaugeItem):
 	def min(self, value: Measurement):
 		self._reset_cache()
 		self._min = value
+		self.authored = True
 
 	@min.decode
 	def min(self, value: str | int | float) -> Measurement:
@@ -209,6 +219,7 @@ class GaugeRange(StatefulGaugeItem):
 	def max(self, value: Measurement):
 		self._reset_cache()
 		self._max = value
+		self.authored = True
 
 	@max.decode
 	def max(self, value: str | int | float) -> Measurement:
@@ -605,8 +616,14 @@ class Meter(Display):
 		# A range written as bare numbers while the class was still unknown is a number in this
 		# class's own unit (`max: 100` is 100%): convert it now, or a 0-1 percentage never fills.
 		# Also when the class is unchanged: a bar sets it from its container before its range is read.
-		if (_range := getattr(self, '_range', None)) is not None:
-			_range.adoptValueClass(value)
+		if (having := getattr(self, '_rangeValue', None)) is not None:
+			if getattr(having, 'authored', False):
+				having.adoptValueClass(value)
+			else:
+				# Built before the data's class was known, so its limits came from the generic unit: a battery bar
+				# defaulted to 0 to 100 and a 0.99 charge filled one percent of the track. Rebuild it from the
+				# class that has now arrived.
+				self._rangeValue = None
 
 		if value is self._valueClass:
 			return
@@ -638,9 +655,41 @@ class Meter(Display):
 	def range(self, value: GaugeRange):
 		self._range = value
 
+	@property
+	def _range(self) -> GaugeRange:
+		"""The meter always has a range, even when the dashboard never writes one.
+
+		`range` is a saved property, so a board that leaves it at the default (a percentage bar) writes nothing and no
+		value is ever decoded. Every reader of `_range` - the fill, the ticks, `value_scale` - would then raise
+		`AttributeError` before the first paint, and the bar drew nothing at all. The factory below covers the same
+		ground for a `range:` key that is present but empty.
+		"""
+		if (value := getattr(self, '_rangeValue', None)) is None:
+			value = GaugeRange(self)
+			self._rangeValue = value
+		return value
+
+	@_range.setter
+	def _range(self, value: GaugeRange):
+		self._rangeValue = value
+		value.authored = True
+
 	@range.factory
 	def range(self) -> GaugeRange:
 		return GaugeRange(self)
+
+	@range.encode
+	def range(self, value: GaugeRange) -> dict:
+		"""Write the range as the numbers the dashboard would read back, in this meter's own class.
+
+		A range left out of the file is not the same meter: a saved battery bar came back with no range at all, took
+		the generic unit's 0 to 100, and a 0.99 charge filled one percent of the track. `GaugeRange`'s own state is
+		empty whenever its limits equal the class defaults, which is exactly when the omission is silent.
+		"""
+		spec = {'min': float(value.min), 'max': float(value.max)}
+		if getattr(value, '_wrap', False):
+			spec['wrap'] = True
+		return spec
 
 	@range.after
 	def range(self):

@@ -368,6 +368,16 @@ class Band(Panel, tag='band'):
 
 	# section settings
 
+	def opacityToSave(self, child: Panel) -> float:
+		"""The opacity a save should write for `child`: a snapshot holds the card at 0 while its picture slides.
+
+		The card's own opacity is the move's, not the card's. Without this, saving the dashboard during a step writes
+		`opacity: 0` into the file and every card in the band comes back invisible on the next load.
+		"""
+		if (snapshot := self._snapshots.get(child)) is not None:
+			return snapshot.savedOpacity
+		return child.opacity()
+
 	@StateProperty(default='step', allowNone=False, sortOrder=60)
 	def mode(self) -> str:
 		"""`step` moves a page at a time and rests between moves (`dwell`, `transition`, `step`); `continuous` scrolls smoothly like a marquee (`speed`, `fps`)."""
