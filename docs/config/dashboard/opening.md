@@ -106,6 +106,7 @@ windows:
     screen: {name: "DELL U2720Q", fallback: primary}
     geometry: {x: 0, y: 0, width: 50%, height: 100%}   # fractions of that screen's available area
     mode: windowed         # windowed | fullscreen | kiosk
+    primary: true          # optional, at most one: the window left in front once all are up (default: the first)
   - id: right
     dashboard: /Users/me/tower.levity
     screen: {name: "Side Monitor", fallback: primary}
@@ -122,6 +123,11 @@ Window 1 opens in the process you started; each remaining window is a child proc
 (`python -m LevityDash --new-instance --window-id <id> --dashboard <path>`, plus `--screen-name`, `--geometry`
 and `--mode` when the file gives them), so every window keeps its own control socket, as `--new-instance`
 already does. A child that exits is logged once and not restarted.
+
+Every window activates itself as it opens, so without help the last one to open ends up in front (with a
+window per macOS Space, that is the Space you land on). Once every child answers on its control socket and
+has had a few seconds to settle, window 1 sends `focus` to the **primary** window: the one marked
+`primary: true`, else the first. `focus` is also a control command (`levitydash focus`).
 
 `--window PATH` may be repeated to build an unsaved workspace in memory: one process per path, in the order
 given, with no ids and no geometry to remember. It cannot be combined with `--workspace`, and it is refused

@@ -270,6 +270,9 @@ def _openWorkspace(active) -> None:
 	print(f'levitydash: workspace {active.name!r}: window {first.id!r} here, {len(rest)} more window(s)', flush=True)
 	for window in rest:
 		workspace.spawn(window, workspacePath=active.path)
+	if rest:
+		# Every window activates itself as it opens, so the last one to open would be in front: put the primary there.
+		workspace.focusPrimary(active)
 
 
 def _workspaceEntry(args) -> None:
