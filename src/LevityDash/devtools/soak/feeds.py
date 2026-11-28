@@ -281,7 +281,10 @@ class FeedServer:
 		from aiohttp import web
 		if self._fault('openmeteo'):
 			return web.Response(status=500, text='injected fault')
-		return web.json_response(openMeteo(dict(request.query)))
+		# The plugin sends a list as repeated parameters (`hourly=a&hourly=b`), which the real API reads as one list;
+		# `dict(request.query)` keeps a single one of them and the feed served a one-column forecast.
+		query = {name: ','.join(request.query.getall(name)) for name in request.query}
+		return web.json_response(openMeteo(query))
 
 	async def _pirate(self, request):
 		from aiohttp import web
