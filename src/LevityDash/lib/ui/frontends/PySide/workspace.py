@@ -694,9 +694,21 @@ def focusPrimary(active: Workspace, *, settle: float | None = None, patience: fl
 				time.sleep(0.5)
 		time.sleep(settle)
 		path = primarySocketPath() if primary is first else socketPath(id=slug(primary.id or Path(primary.dashboard).stem))
-		reply = request({'cmd': 'focus'}, path=path, timeout=3.0, wait=1.0)
-		if reply is None or not reply.get('ok'):
-			log(f'window {primary.id or primary.dashboard} could not be brought forward')
+		# The primary may still be loading its dashboard, so its event loop (and socket) can be unavailable or
+		# busy for a while: keep asking until it answers, rather than giving up on the first miss.
+		deadline = time.monotonic() + patience
+		why = 'no answer'
+		while True:
+			reply = request({'cmd': 'focus'}, path=path, timeout=3.0, wait=1.0)
+			if reply is not None and reply.get('ok'):
+				return
+			if reply is not None:
+				failure = reply.get('error')
+				why = failure.get('message') if isinstance(failure, dict) else str(failure)
+			if time.monotonic() >= deadline:
+				break
+			time.sleep(2.0)
+		log(f'window {primary.id or primary.dashboard} could not be brought forward: {why}')
 
 	thread = threading.Thread(target=run, daemon=True, name='workspace-focus')
 	thread.start()
