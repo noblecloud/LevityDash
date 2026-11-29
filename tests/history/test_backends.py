@@ -196,5 +196,5 @@ def test_a_row_that_cannot_be_encoded_does_not_block_the_rows_behind_it():
 	b.flush(2)
 	b.write([Sample('P', 'log', 'good', time.time(), 1.0)])
 	b.flush(2)
-	assert 'good' in b.sent and len(b._queue) == 0
+	assert 'good' in b.sent and len(b._queue) == 0 and 'bad' not in b.sent
 	b.close()
