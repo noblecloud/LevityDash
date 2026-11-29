@@ -489,7 +489,7 @@ def board(rooms=INDOOR):
 			 # The unit is on the outer ring. The count is already in the corner, so no "in range" note.
 			 'legend': False,
 			 'geometry': g(x - 0.4, Y + py + CAP * 0.2, iw + 0.8, rows[1] - (Y + py + CAP * 0.2) - 0.1)},
-			*six(x, [('FLIGHT', 'aircraft.1.callsign', '$text', {'hint': 'AAL000', 'group': 'global.callsign'}),
+			*six(x, [('FLIGHT', 'aircraft.1.callsign', '$text', {'hint': 'AAL0000', 'group': 'global.callsign'}),
 			         ('NM', 'aircraft.1.distance', '$info', {'precision': 1, 'hint': '00.0'}),
 			         ('FT', 'aircraft.1.altitude', '$warn', {'hint': '00000'})], start=3)], fill=None, when='aircraft.active') | {'geometry': g(0, 0, 100, 100)},
 		nest('dayClock', whole, [

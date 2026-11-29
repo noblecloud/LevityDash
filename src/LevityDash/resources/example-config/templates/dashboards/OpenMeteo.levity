@@ -3960,7 +3960,7 @@ items:
           height: 100%
         items:
         - type: text
-          text: OVERHEAD · NM
+          text: OVERHEAD
           font: Barlow Condensed
           weight: SemiBold
           color: $info
@@ -4023,9 +4023,9 @@ items:
           legend: false
           geometry:
             x: -2.525%
-            y: 4.633%
+            y: 1.158%
             width: 105.051%
-            height: 78.378%
+            height: 81.853%
         - type: text
           text: FLIGHT
           font: Barlow Condensed
@@ -4062,7 +4062,7 @@ items:
                 right: 10%
                 top: 0
                 bottom: 0
-            format-hint: AAL000
+            format-hint: AAL0000
           geometry:
             x: 0.0%
             y: 90.734%
