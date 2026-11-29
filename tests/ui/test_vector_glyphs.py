@@ -244,3 +244,21 @@ def test_a_vector_icon_lays_out_where_a_font_icon_does(dashboard):
 		for box in (vector_box, font_box):
 			if box.scene() is not None:
 				box.scene().removeItem(box)
+
+
+def test_the_keyline_weather_set_covers_the_names_the_board_uses():
+	module = icons()
+	pack = module.packs()['kl']
+	assert pack.validate() == [], pack.validate()[:3]
+	assert pack.styles == ('stroke',)
+	for name in ('sun', 'cloud-sun-rain', 'cloud-moon-snow', 'cloud-sun-fog', 'tornado', 'hurricane', 'ellipsis'):
+		assert name in pack.names, f'kl: has no {name}'
+	# Weather Icons and forecast-io names resolve through the pack's aliases.
+	for alias, real in (('day-sunny', 'sun'), ('rain', 'cloud-rain-heavy'), ('night-alt-sleet', 'cloud-moon-sleet'), ('clear-day', 'sun')):
+		assert module.getIcon(f'kl:{alias}').name == real or module.getIcon(f'kl:{alias}').parts == module.getIcon(f'kl:{real}').parts, alias
+
+
+def test_a_dot_in_a_keyline_glyph_is_a_filled_part_not_an_empty_stroke():
+	module = icons()
+	icon = module.getIcon('kl:ellipsis')
+	assert icon.painterPath(48.0).boundingRect().width() > 20, 'three dots span the box'

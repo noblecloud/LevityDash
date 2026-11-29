@@ -12,6 +12,7 @@ LevityDash ships these packs.
 | `wiv:` | Weather Icons | vector, `0 0 30 30` | 219 |
 | `qw:` | QWeather Icons | vector, `0 0 16 16` | 507 |
 | `meteo:` | Meteocons (monochrome) | vector, `0 0 128 128` | 519 |
+| `kl:` | Levity Weather Vectors (Keyline Icons subset, plus drawn additions), stroke 2 | vector, `0 0 24 24` | 136 |
 | `vec:` | Levity Vectors (arrows, sun, moon, cloud, wind, compass, gauge) | vector, `0 0 24 24` | 16 |
 | `mxn:` | Meteocons (animated: SMIL, played by the item) | animated SVG, `0 0 128 128` | 475 |
 | `ph:` | Phosphor (`regular`) | vector, `0 0 256 256` | 1512 |
@@ -113,7 +114,7 @@ clear-day = [
 
 It reads paths and the basic shapes (`circle`, `ellipse`, `rect`, `line`, `polyline`, `polygon`), keeps each part's stroke and transform, turns `fill="white"` into a `cutout`, and drops gradients, masks, filters and clip paths with a warning. `--precision` rounds coordinates, which matters for a dense set: Meteocons' 519 glyphs are 1.3 MB at two decimals. A set with more than one `viewBox` is refused rather than drawn wrong.
 
-The shipped vector maps are generated this way: `wiv:` from weather-icons' own `svg/` folder, `qw:` from `qwd/Icons/icons`, `meteo:` from `@meteocons/svg-static` (monochrome).
+The shipped vector maps are generated this way: `wiv:` from weather-icons' own `svg/` folder, `qw:` from `qwd/Icons/icons`, `meteo:` from `@meteocons/svg-static` (monochrome). `kl:` is 126 icons of [Keyline Icons](https://keylineicons.com) (MIT, stroke style) plus 10 drawn in the same grid and stroke rules (`cloud-sun-snow`, `cloud-moon-snow`, `cloud-sun-sleet`, `cloud-moon-sleet`, `cloud-sun-fog`, `cloud-moon-fog`, `cloud-snow-wind`, `tornado`, `hurricane`, `ellipsis`). Its aliases accept Weather Icons and forecast-io names, so `kl:day-sunny`, `kl:rain` and `kl:clear-day` all answer.
 
 Provenance of the three vendored maps:
 
