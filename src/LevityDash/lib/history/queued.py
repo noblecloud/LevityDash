@@ -123,6 +123,10 @@ class QueuedBackend(HistoryBackend):
 					self._ready = True
 				self._send(batch)
 				self._ok()
+			except (TypeError, UnicodeError) as e:
+				# a row that cannot be encoded will never succeed: drop the batch instead of blocking every row behind it
+				log.error(f'{self.name}: dropped {len(batch)} rows that could not be encoded: {e}')
+				self._ok()
 			except Exception as e:  # noqa: BLE001
 				with self._cond:
 					self._queue.extendleft(reversed(batch))

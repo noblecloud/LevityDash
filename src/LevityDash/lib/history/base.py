@@ -36,6 +36,16 @@ def numberOf(value: Any) -> Optional[float]:
 	return None
 
 
+def _jsonSafe(value: Any, depth: int = 0) -> Any:
+	if depth > 32:
+		return str(value)
+	if isinstance(value, dict):
+		return {(k if isinstance(k, str) else str(k)): _jsonSafe(v, depth + 1) for k, v in value.items()}
+	if isinstance(value, (list, tuple, set, frozenset)):
+		return [_jsonSafe(v, depth + 1) for v in value]
+	return value
+
+
 @dataclass(slots=True)
 class Sample:
 	"""One value of one key of one plugin.
@@ -59,7 +69,12 @@ class Sample:
 			self.fetched = datetime.now(timezone.utc).timestamp()
 
 	def encoded(self) -> str:
-		return json.dumps(self.value, separators=(',', ':'))
+		"""The value as JSON text. Never raises: a dict keyed by something other than text (a `CategoryItem`, say) gets
+		its keys as `str`, and a value JSON has no type for becomes its `str`."""
+		try:
+			return json.dumps(self.value, separators=(',', ':'))
+		except (TypeError, ValueError):
+			return json.dumps(_jsonSafe(self.value), separators=(',', ':'), default=str)
 
 
 @dataclass(frozen=True, slots=True)
