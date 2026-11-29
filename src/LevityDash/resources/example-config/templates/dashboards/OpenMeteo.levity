@@ -4020,11 +4020,12 @@ items:
             color: $warn
           - at: 40000
             color: $info
+          legend: false
           geometry:
             x: -2.525%
-            y: 8.108%
+            y: 4.633%
             width: 105.051%
-            height: 73.745%
+            height: 78.378%
         - type: text
           text: FLIGHT
           font: Barlow Condensed

@@ -481,11 +481,14 @@ def board(rooms=INDOOR):
 	whole = (x, Y + py, iw, H - 2 * py)
 	cards['today'] = [{'type': 'switch', 'name': 'skyOrClock', 'hold': '2m', 'fade': '0.4s', 'geometry': g(*whole), 'items': [
 		nest('planes', whole, [
-			cap_('OVERHEAD · NM', g(x, Y + py, iw * 0.6, CAP), '$info'),
+			cap_('OVERHEAD', g(x, Y + py, iw * 0.6, CAP), '$info'),
 			num('aircraft.count', g(x + iw * 0.6, Y + py - 0.4, iw * 0.4, CAP + 0.8), '$info', weight='Bold', align='TopRight', hint='00'),
 			{'type': 'polar', 'name': 'radar', 'plot': 'radar', 'prefix': 'aircraft', 'slots': 15, 'max': 30, 'labels': 4, 'sweep': True,
 			 'rings': 3, 'accent': '$info', 'gradient': [{'at': 0, 'color': '$bad'}, {'at': 8000, 'color': '$warn'}, {'at': 40000, 'color': '$info'}],
-			 'geometry': body},
+			 # The disc is as tall as the card has room for: its top reaches up beside the short caption, its bottom to the readings.
+			 # The unit is on the outer ring. The count is already in the corner, so no "in range" note.
+			 'legend': False,
+			 'geometry': g(x - 0.4, Y + py + CAP * 0.2, iw + 0.8, rows[1] - (Y + py + CAP * 0.2) - 0.1)},
 			*six(x, [('FLIGHT', 'aircraft.1.callsign', '$text', {'hint': 'AAL000', 'group': 'global.callsign'}),
 			         ('NM', 'aircraft.1.distance', '$info', {'precision': 1, 'hint': '00.0'}),
 			         ('FT', 'aircraft.1.altitude', '$warn', {'hint': '00000'})], start=3)], fill=None, when='aircraft.active') | {'geometry': g(0, 0, 100, 100)},
