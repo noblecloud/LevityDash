@@ -681,6 +681,10 @@ class TimeFrameWindow(QObject):
 	@staticmethod
 	def __exportTimedelta(value: timedelta):
 		value = value.total_seconds()
+		if value < 0:
+			# offset and lookback are usually negative; every unit takes the sign
+			result = TimeFrameWindow._TimeFrameWindow__exportTimedelta(timedelta(seconds=-value))
+			return {unit: -amount for unit, amount in result.items()}
 		weeks = int(value/(60*60*24*7))
 		value -= weeks*60*60*24*7
 		days = int(value/(60*60*24))
