@@ -1163,6 +1163,10 @@ i.e. `%-d`.
 
 The characters used for strftime can be fairly difficult to remember so it is recommended to use this reference [strfti.me](https://www.strfti.me)
 
+Week and day of the year are plain strftime: `%V` is the ISO week (`48`), `%j` the day of the year (`333`), so `W%V · D%j` gives `W48 · D333`.
+
+Stardates are opt-in through an extra token: `%{stardate}` (or `%{stardate:2}` for two decimals, default one). It uses the TNG air-date convention, `(year - 1946) * 1000` plus the elapsed fraction of the year times 1000, so late November 2026 is about `80911.0`. Stardates have no canonical formula, so this is a fan convention. Use `%%{stardate}` for a literal.
+
 > [!TIP]
 > Use text filters to add ordinal suffixes to the day of the month
 

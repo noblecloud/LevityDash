@@ -71,6 +71,7 @@ from LevityDash.lib.ui.frontends.PySide.utils import (
 	modifyTransformValues, RendererScene, SoftShadow
 )
 from LevityDash.lib.ticks import formatTick, niceTicks
+from LevityDash.lib.utils.stardate import formatTime
 from LevityDash.lib.utils.data import AxisMetaData, DataTimeRange, findPeaksAndTroughs, gaussianKernel, TimeFrameWindow
 from LevityDash.lib.utils.shared import (
 	_Panel, camelCase, clamp, clearCacheAttr, closestStringInList, connectSignal, defer, disconnectSignal,
@@ -3723,7 +3724,7 @@ class TimestampLabel(GraphAnnotationText):
 			value = Hour(round(seconds / 3600))
 			return f'{value:+:shorten=False, plural=True}'
 		if self._value:
-			value = self.value.strftime(self.format or self.formatStrings[self.formatID])
+			value = formatTime(self.format or self.formatStrings[self.formatID], self.value)
 			if self.spread < timedelta(days=1):
 				value = value.lower()[:-1]
 			return value
