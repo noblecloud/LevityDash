@@ -4539,7 +4539,7 @@ items:
     items:
     - type: switch
       name: skyOrClock
-      hold: 2m
+      hold: 0s
       fade: 0.4s
       geometry:
         x: 6.579%
@@ -4604,7 +4604,7 @@ items:
           plot: radar
           prefix: aircraft
           slots: 15
-          max: 30
+          max: 10
           labels: 4
           sweep: true
           rings: 3
