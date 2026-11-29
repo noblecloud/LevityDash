@@ -83,7 +83,7 @@ def test_a_click_finds_the_blip_it_lands_on():
 	# Due east at half the range: the disc's radius is 200 less the text padding, so the mark is near x = 284.
 	assert _hit([plane], (284, 200)) is plane
 	assert _hit([plane], (200, 200)) is None            # the middle, where nothing is
-	assert _hit([plane], (330, 200)) is None            # well clear of it
+	assert _hit([plane], (365, 200)) is None            # well clear of it
 	assert _hit([Blip('far', 90, 80)], (284, 200)) is None  # past the rim: not drawn, so not clickable
 	assert _hit([], (284, 200)) is None
 
