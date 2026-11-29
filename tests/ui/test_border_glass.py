@@ -1,0 +1,50 @@
+"""`border: {glass: …}` paints a pane of glass (the ground behind the card, blurred) instead of a flat fill."""
+import pytest
+from PySide6.QtCore import Qt
+from PySide6.QtGui import QImage, QPainter
+from PySide6.QtWidgets import QStyleOptionGraphicsItem
+
+from tests.conftest import pump
+from LevityDash.lib.ui.frontends.PySide.Modules import Panel
+
+
+@pytest.fixture
+def box(dashboard):
+	item = Panel(parent=dashboard.scene.base, geometry={'x': '10%', 'y': '10%', 'width': '40%', 'height': '30%'})
+	yield item
+	if item.scene() is not None:
+		item.scene().removeItem(item)
+
+
+def border(dashboard, box, **state):
+	box.state = {'border': {'enabled': True, 'radius': '12%', 'weight': 0, **state}}
+	pump(dashboard.app, 0.2)
+	return box.borderProp
+
+
+def test_glass_sits_behind_the_content_and_draws_no_flat_fill(dashboard, box):
+	edge = border(dashboard, box, glass='liquid')
+	assert edge.glass.style == 'liquid'
+	assert edge.brush().style() == Qt.NoBrush and edge.pen().style() == Qt.NoPen
+	assert edge.flags() & edge.GraphicsItemFlag.ItemStacksBehindParent
+
+
+def test_a_bad_glass_is_none_and_it_survives_a_save(dashboard, box):
+	assert border(dashboard, box, glass='milk').glass is None
+	edge = border(dashboard, box, glass={'style': 'frost', 'blur': 0.1})
+	assert edge.state['glass'] == {'style': 'frost', 'blur': 0.1}
+	assert border(dashboard, box, glass='liquid').state['glass'] == 'liquid'
+
+
+def test_the_face_is_built_once_and_again_when_the_ground_changes(dashboard, box):
+	edge = border(dashboard, box, glass='frost')
+	image = QImage(dashboard.scene.sceneRect().size().toSize(), QImage.Format_ARGB32_Premultiplied)
+	painter = QPainter(image)
+	edge.paint(painter, QStyleOptionGraphicsItem())
+	first = edge._face
+	edge.paint(painter, QStyleOptionGraphicsItem())
+	assert edge._face is first
+	dashboard.scene.refreshBackdrop()
+	edge.paint(painter, QStyleOptionGraphicsItem())
+	painter.end()
+	assert edge._face is not first
