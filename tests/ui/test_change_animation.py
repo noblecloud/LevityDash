@@ -19,6 +19,8 @@ from LevityDash.lib.ui.value_change import ChangeSpec
 	({'style': 'fade', 'duration': '0.6s'}, 'fade', 0.6),
 	({'style': 'slide', 'duration': 1}, 'slide', 1.0),
 	(True, 'fade', value_change.DEFAULT_DURATION),
+	('drum', 'drum', 0.7),
+	('crossfade 200ms', 'crossfade', 0.2),
 ])
 def test_parse(written, style, seconds):
 	spec = value_change.parse(written)
@@ -34,6 +36,19 @@ def test_parse_off(written):
 def test_parse_rejects(written):
 	with pytest.raises(ValueError):
 		value_change.parse(written)
+
+
+def test_parse_stagger():
+	assert value_change.parse('blur stagger') == ChangeSpec('blur', 0.4, True)
+	assert value_change.parse('slide 600ms stagger') == ChangeSpec('slide', 0.6, True)
+	assert value_change.parse({'style': 'fade', 'stagger': True}) == ChangeSpec('fade', stagger=True)
+	assert value_change.parse('blur') == ChangeSpec('blur') and not value_change.parse('blur').stagger
+	for written in ('roll stagger', {'style': 'slide', 'stagger': 'yes'}):
+		with pytest.raises(ValueError):
+			value_change.parse(written)
+	for written in ('blur stagger', 'slide 600ms stagger', {'style': 'fade', 'duration': '1s', 'stagger': True}):
+		spec = value_change.parse(written)
+		assert value_change.parse(spec.encode()) == spec
 
 
 def test_encode_round_trips():
@@ -86,7 +101,7 @@ def change(dashboard, label, text):
 ADDED = {'glow': 3, 'shake': 0, 'blur': 5, 'delta': 0}  # delta's badge sits in the scene, over the card
 
 
-@pytest.mark.parametrize('style', ['fade', 'slide', 'flash', 'tint', 'roll', 'slot', 'count', 'pop', 'flip', 'glow', 'shake', 'delta', 'blur', 'wipe', 'typewriter', 'scramble'])
+@pytest.mark.parametrize('style', ['fade', 'slide', 'flash', 'tint', 'roll', 'slot', 'count', 'pop', 'flip', 'glow', 'shake', 'delta', 'blur', 'wipe', 'typewriter', 'scramble', 'drum', 'crossfade'])
 def test_change_runs_and_ends_clean(dashboard, sandbox, style):
 	label = labelIn(sandbox, '71°', **{'change-animation': f'{style} 200ms'})
 	settle(dashboard)
@@ -322,7 +337,7 @@ def test_typewriter_shows_characters_in_order(dashboard, sandbox):
 
 def test_typewriter_falls_back_to_a_wipe_without_glyphs(dashboard, sandbox, monkeypatch):
 	from LevityDash.lib.ui.frontends.PySide import valuechange
-	monkeypatch.setattr(valuechange, 'glyphs', lambda path: [])
+	monkeypatch.setattr(valuechange, 'glyphs', lambda path, expected=None: [])
 	label = labelIn(sandbox, '71°', **{'change-animation': 'typewriter 2s'})
 	settle(dashboard)
 	change(dashboard, label, '72°')
@@ -355,7 +370,7 @@ def test_scramble_changes_only_the_changed_characters(dashboard, sandbox):
 
 def test_scramble_falls_back_to_fade(dashboard, sandbox, monkeypatch):
 	from LevityDash.lib.ui.frontends.PySide import valuechange
-	monkeypatch.setattr(valuechange, 'glyphs', lambda path: [])
+	monkeypatch.setattr(valuechange, 'glyphs', lambda path, expected=None: [])
 	label = labelIn(sandbox, '71°', **{'change-animation': 'scramble 2s'})
 	settle(dashboard)
 	change(dashboard, label, '72°')
@@ -422,3 +437,74 @@ def test_count_falls_back_without_a_number(dashboard, sandbox):
 	effect = label.textBox._changeAnimator.effect
 	assert not effect.counting and not label.textBox.path().isEmpty()
 	label.textBox._changeAnimator.stop()
+
+
+@pytest.mark.parametrize('style', ['fade', 'slide', 'blur'])
+def test_stagger_runs_letter_by_letter_and_ends_clean(dashboard, sandbox, style):
+	label = labelIn(sandbox, '1,071°', **{'change-animation': f'{style} 2s stagger'})
+	settle(dashboard)
+	box = label.textBox
+	assert box._changeSpec == ChangeSpec(style, 2.0, True)
+	change(dashboard, label, '1,082°')
+	animator = box._changeAnimator
+	effect = animator.effect
+	assert effect.inner is None and len(effect.letters) == len('1,082°')
+	animator.animation.pause()
+	animator._frame(0.3)
+	early = [letter.opacity() for letter in effect.letters]
+	assert early[0] > early[-1]  # the first letter is further along than the last
+	animator._frame(1.0)
+	assert all(letter.opacity() == pytest.approx(1.0) for letter in effect.letters)
+	animator.stop()
+	assert box.childItems() == [] and box.path().elementCount() == effect.full.elementCount() > 0
+	assert box.opacity() == pytest.approx(1.0)
+
+
+def test_drum_tilts_the_changed_digits(dashboard, sandbox):
+	label = labelIn(sandbox, '1,071°', **{'change-animation': 'drum 2s'})
+	settle(dashboard)
+	box = label.textBox
+	change(dashboard, label, '1,082°')
+	animator = box._changeAnimator
+	effect = animator.effect
+	assert len(effect.columns) == 2
+	animator.animation.pause()
+	animator._frame(0.5)
+	_, outgoing, incoming = effect.columns[0]
+	assert not outgoing.transform().isIdentity() and not incoming.transform().isIdentity()
+	animator._frame(1.0)
+	assert incoming.pos().y() == pytest.approx(0.0, abs=1e-6) and incoming.transform().isIdentity()
+	animator.stop()
+	assert box.childItems() == []
+
+
+def test_crossfade_touches_only_the_changed_digit(dashboard, sandbox):
+	label = labelIn(sandbox, '72.4°', **{'change-animation': 'crossfade 2s'})
+	settle(dashboard)
+	box = label.textBox
+	change(dashboard, label, '72.9°')
+	animator = box._changeAnimator
+	effect = animator.effect
+	assert len(effect.columns) == 1
+	animator.animation.pause()
+	animator._frame(0.5)
+	_, outgoing, incoming = effect.columns[0]
+	assert outgoing.opacity() == pytest.approx(0.5) and incoming.opacity() == pytest.approx(0.5)
+	assert outgoing.pos().y() == 0 and incoming.pos().y() == 0
+	animator.stop()
+
+
+def test_glyphs_keep_a_point_apart_in_a_wide_font():
+	"""A narrow point can sit more than a quarter under a wide round neighbour; with the character count known it
+	must still be its own glyph, or the whole text rolls instead of the one digit that changed."""
+	import pathlib
+	from PySide6.QtGui import QFont, QFontDatabase, QPainterPath
+	from LevityDash.lib.ui.frontends.PySide.valuechange import glyphs
+	fonts = pathlib.Path(__file__).parents[2] / 'docs/design-references/showcase/fonts'
+	families = QFontDatabase.applicationFontFamilies(QFontDatabase.addApplicationFont(str(fonts / 'Unbounded-Light.ttf')))
+	font = QFont(families[0], 100)
+	path = QPainterPath()
+	path.addText(0, 0, font, '70.1°')
+	assert len(glyphs(path)) == 4  # the old split merges the point into the 0
+	assert len(glyphs(path, 5)) == 5
+	assert len(glyphs(path, 4)) == 4

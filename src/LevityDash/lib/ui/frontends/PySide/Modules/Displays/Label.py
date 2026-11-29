@@ -492,9 +492,9 @@ class Label(Panel, ColorMixin, tag='label'):
 		the text's top right, in `good` or `bad`; text with no number tints instead), `blur` (a numeric-text swap: the old
 		text fades out stretching, the new one settles in from a stretch and a little below), `wipe` (an edge sweeps left
 		to right, revealing the new text and wiping the old), `typewriter` (the new characters appear one at a time),
-		`scramble` (changed digits and letters decode through random ones) or `none` (the default). A time may follow,
+		`scramble` (changed digits and letters decode through random ones), `drum` (`roll` on a 3D drum: the digits tilt as they turn and land with a small overshoot), `crossfade` (only the changed digits fade, in place) or `none` (the default). `stagger` after `fade`, `slide` or `blur` runs it character by character. A time may follow,
 		`slide 500ms`, or write `{style: fade, duration: 0.6s}`; the default is 350ms (roll 600ms, slot 800ms, count 700ms, flip 500ms, pop 450ms,
-		tint 800ms, glow 900ms, shake 450ms, delta 1.2s, blur 400ms, wipe 500ms, typewriter 600ms, scramble 700ms) and the
+		tint 800ms, glow 900ms, shake 450ms, delta 1.2s, blur 400ms, wipe 500ms, typewriter 600ms, scramble 700ms, drum 700ms, crossfade 400ms) and the
 		most 2s. The first value after loading
 		never animates. Cascades through `shared:` like any label property, so
 		`shared.display.valueLabel.change-animation: slide` sets it for every reading below a container.
