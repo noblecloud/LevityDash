@@ -29,6 +29,8 @@ A map with no `lat` and `lon` is centred on `[Location]`, and a dot marks that p
 | `refresh` | `300` | Seconds between asking RainViewer for new radar pictures. |
 | `marker` | `true` | The dot at your `[Location]`. |
 | `place` | `true` | The map's centre as coordinates under the stamp (`12.34°N 45.67°W`). It reads `Location not set`, in the warning colour, when the config has no `[Location]` and the map fell back to the world view. A wrong place shows at a glance. |
+| `radius` | | Round the corners, in pixels or as a share of the shorter side (`4%`), so the map sits inside a rounded card. |
+| `hide-when-clear` | `false` | Radar only. Keep the map's card out of its band (or switch, or stack) until rain shows in the view, so the card is there only when it has something to show. Until the radar first answers, and while it cannot be reached, the view counts as clear. With no such container around it, the map itself hides. |
 | `legend` | `true` | The colour scale, bottom left. |
 | `stamp` | `true` | The layer's name and time, top left. |
 | `range` | | `[low, high]`: the ends of the wind (m/s) or temperature (°C) scale. |

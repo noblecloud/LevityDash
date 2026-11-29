@@ -538,3 +538,66 @@ def test_the_grid_falls_back_to_met_norway_when_open_meteo_refuses(monkeypatch):
 	grid = data.fetchFields(geo.Viewport(40.0, -88.0, 5, 800, 600).grid(3, 2))
 	assert grid.source == 'MET Norway' and grid.values['temperature'].shape == (2, 3)
 	assert (grid.values['temperature'] == 6.5).all()
+
+
+def test_echo_share_counts_only_the_part_of_a_tile_in_view():
+	from LevityDash.lib.ui.frontends.PySide.Modules.Displays.weathermap.geo import TileSpot
+	from LevityDash.lib.ui.frontends.PySide.Modules.Displays.weathermap.item import echoShare
+	wet = np.zeros((256, 256), np.float32)
+	wet[:, :128] = 0.5  # the left half rains
+	# the tile is 200 px on screen and hangs 100 px off the left of a 200 x 200 view: only its dry right half is in view
+	assert echoShare([(TileSpot(7, 0, 0, -100.0, 0.0, 200.0), wet)], 200, 200) == 0.0
+	assert echoShare([(TileSpot(7, 0, 0, 0.0, 0.0, 200.0), wet)], 200, 200) == pytest.approx(0.5)
+	assert echoShare([(TileSpot(7, 0, 0, 0.0, 0.0, 200.0), wet*0.01)], 200, 200) == 0.0  # too faint to count
+	assert echoShare([], 200, 200) == 0.0
+
+
+def _bandWithRadar(dashboard):
+	from LevityDash.lib.ui.frontends.PySide.Modules import Panel
+	sandbox = Panel(parent=dashboard.scene.base, geometry={'x': '0%', 'y': '0%', 'width': '60%', 'height': '30%'})
+	card = lambda name, extra: {'type': 'group', 'name': name, 'items': [extra]}
+	sandbox.state = {'items': [{
+		'type': 'band', 'name': 'cards', 'visible': 2, 'geometry': {'x': '0%', 'y': '0%', 'width': '100%', 'height': '100%'},
+		'items': [
+			card('first', {'type': 'text', 'text': 'A', 'geometry': {'x': '0%', 'y': '0%', 'width': '100%', 'height': '100%'}}),
+			card('radarCard', {'type': 'map', 'name': 'm', 'lat': 40.0, 'lon': -88.0, 'zoom': 5, 'animate': False, 'hide-when-clear': True,
+			                   'geometry': {'x': '0%', 'y': '0%', 'width': '100%', 'height': '100%'}}),
+		]}]}
+	dashboard.app.processEvents()
+	from LevityDash.lib.ui.frontends.PySide.Modules.Containers.Band import Band
+	band = next(c for c in sandbox.childPanels if isinstance(c, Band))
+	radarCard = band.choices[1]
+	return sandbox, band, radarCard
+
+
+def test_a_radar_card_joins_its_band_only_while_it_rains_in_view(dashboard, offline, monkeypatch):
+	sandbox, band, radarCard = _bandWithRadar(dashboard)
+	try:
+		_wait(dashboard, lambda: radarCard.condition.holds)  # the offline radar is wet everywhere
+		assert radarCard in band.shown and radarCard.isVisible()
+		from LevityDash.lib.ui.frontends.PySide.Modules.Displays.weathermap.item import WeatherMap
+		item = next(c for c in radarCard.childPanels if isinstance(c, WeatherMap))
+		item.layer = 'temperature'  # only radar can hide it
+		assert radarCard.condition.holds
+		item.layer = 'radar'
+		item._radar = {k: np.zeros_like(v) for k, v in item._radar.items()}  # now dry
+		item._judgeEcho()
+		assert not radarCard.condition.holds and radarCard not in band.shown and not radarCard.isVisible()
+		item.hideWhenClear = False
+		assert radarCard.condition.holds and radarCard in band.shown
+	finally:
+		sandbox.delete()
+
+
+def test_a_radar_card_stays_out_until_the_radar_answers(dashboard, monkeypatch):
+	from LevityDash.lib.ui.frontends.PySide.Modules.Displays.weathermap import data as mapdata
+	def down(*_, **__):
+		raise OSError('offline')
+	monkeypatch.setattr(mapdata, 'fetch', down)
+	monkeypatch.setattr(mapdata, 'radarFrames', down)
+	sandbox, band, radarCard = _bandWithRadar(dashboard)
+	try:
+		dashboard.app.processEvents()
+		assert not radarCard.condition.holds and band.shown == band.choices[:1]
+	finally:
+		sandbox.delete()

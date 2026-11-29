@@ -62,6 +62,21 @@ class PanelCondition:
 		self._sizeHolds = False
 		self._dataHolds = True
 		self._sizeSource: Any = None
+		self._blockers: set = set()
+
+	def block(self, owner: Any, blocked: bool = True) -> None:
+		"""Hold the panel out while `owner` says so, whatever `when:` says.
+
+		For a display that knows better than any key whether its card has something to show (a radar map with no
+		rain in view). Each owner blocks once; the panel holds again when none does. Nothing is saved.
+		"""
+		before = self.holds
+		if blocked:
+			self._blockers.add(owner)
+		else:
+			self._blockers.discard(owner)
+		if self.holds != before:
+			self._onChange()
 
 	@property
 	def spec(self) -> Any:
@@ -77,7 +92,7 @@ class PanelCondition:
 
 	@property
 	def holds(self) -> bool:
-		return self._holds
+		return self._holds and not self._blockers
 
 	def attach(self) -> None:
 		"""The panel entered a scene: open the source if one is wanted and not yet open."""
@@ -95,7 +110,8 @@ class PanelCondition:
 			holds = self._sizeHolds and holds
 		if holds != self._holds:
 			self._holds = holds
-			self._onChange()
+			if not self._blockers:
+				self._onChange()
 
 	def _measure(self) -> tuple:
 		"""The width and height the size condition reads: the window (the scene) or the parent item."""
