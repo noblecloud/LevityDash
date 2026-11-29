@@ -479,7 +479,7 @@ def board(rooms=INDOOR):
 	# otherwise the day's clock. Either way three readings sit under the picture.
 	body = g(x - 0.4, top, iw + 0.8, rows[1] - top - 0.4)
 	whole = (x, Y + py, iw, H - 2 * py)
-	cards['today'] = [{'type': 'switch', 'name': 'skyOrClock', 'hold': '2m', 'fade': '0.4s', 'geometry': g(*whole), 'items': [
+	cards['today'] = [{'type': 'switch', 'name': 'skyOrClock', 'hold': '0s', 'fade': '0.4s', 'geometry': g(*whole), 'items': [
 		nest('planes', whole, [
 			cap_('OVERHEAD', g(x, Y + py, iw * 0.6, CAP), '$info'),
 			num('aircraft.count', g(x + iw * 0.6, Y + py - 0.4, iw * 0.4, CAP + 0.8), '$info', weight='Bold', align='TopRight', hint='00'),

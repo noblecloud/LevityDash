@@ -592,6 +592,10 @@ class Aircraft(LifecyclePlugin, realtime=True, hourly=False, logged=False):
 			rows = []  # the feed has been dead long enough that what is on the slots is history: clear them
 		near = overhead((watched if watched is not None else rows) or [], self._number('trigger_radius', 10), self._number('trigger_altitude', 0))
 		active, self._lastNear = holdActive(near, now, self._lastNear, self._number('hold', 60))
+		if active != getattr(self, '_wasActive', None):
+			self._wasActive = active
+			nearest = min((row['distance'] for row in (watched if watched is not None else rows) or []), default=None)
+			log.info(f'Aircraft: active {"on" if active else "off"} ({near} near' + (f', nearest {nearest:.1f} nmi' if nearest is not None else '') + ')')
 		values = {'aircraft.near': near, 'aircraft.active': active} if rows is None else {
 			**slotValues(rows, self.slots, self._previous), 'aircraft.near': near, 'aircraft.active': active}
 		values['aircraft.nextCheck'] = round(self._next if self._next is not None else self.interval)

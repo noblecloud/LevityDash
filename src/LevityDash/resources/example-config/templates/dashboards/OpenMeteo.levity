@@ -3943,7 +3943,7 @@ items:
     items:
     - type: switch
       name: skyOrClock
-      hold: 2m
+      hold: 0s
       fade: 0.4s
       geometry:
         x: 6.579%
