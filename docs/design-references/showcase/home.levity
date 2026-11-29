@@ -2545,6 +2545,51 @@ items:
         strength: 0.8
       when: max(environment.precipitation.precipitation, 24h) > 0 or at(environment.precipitation.precipitation, 6h) > 0
     - type: group
+      name: radarCard
+      items:
+      - type: text
+        text: RADAR
+        font: Barlow Condensed
+        weight: SemiBold
+        color: $info
+        alignment: BottomLeft
+        geometry:
+          x: 6.579%
+          y: 6.102%
+          width: 86.842%
+          height: 5.085%
+        matchingGroup:
+          group: global.cap
+          matchAll: true
+        tracking: 0.16
+        format-hint: HEADING
+      - type: map
+        name: radar
+        layer: radar
+        scheme: darksky
+        zoom: 7
+        borders: 1.6
+        legend: false
+        place: false
+        radius: 4%
+        hide-when-clear: true
+        geometry:
+          x: 6.579%
+          y: 13.22%
+          width: 86.842%
+          height: 80.678%
+      border:
+        enabled: true
+        radius: 24px
+        fill:
+          color:
+            color: $surface
+            mix:
+              with: $info
+              by: 0.14
+          alpha: 0.62
+        weight: 0
+    - type: group
       name: pressureCard
       items:
       - type: text

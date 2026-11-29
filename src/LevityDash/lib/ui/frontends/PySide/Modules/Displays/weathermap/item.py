@@ -67,6 +67,11 @@ _SCHEMES = tuple(palette.SCHEMES)
 _FIELD_REFRESH = 1800.0
 _RETRY = 60.0
 _TILE_LIMIT = 320  #: tiles kept in memory, per kind
+#: `hide-when-clear`: echo at least this strong (0..1, a light shower) over at least this share of the view counts as rain.
+_ECHO_LEVEL = 0.05
+_ECHO_SHARE = 0.002
+#: The view a hidden map judges by before it has ever been laid out, in item pixels.
+_NOMINAL = (360.0, 300.0)
 
 
 def _oneOf(name: str, value, allowed: tuple):
@@ -158,6 +163,10 @@ class WeatherMap(Panel, tag='map'):
 		self._stamp = True
 		self._picker: tuple[str, ...] = ()
 		self._place = True
+		self._hideWhenClear = False
+		self._radius: Optional[str | float] = None
+		self._echo: Optional[bool] = None  #: rain in view, once known
+		self._lastSize: Optional[tuple[float, float]] = None
 		self._range: Optional[tuple[float, float]] = None
 		self._tiles: Optional[str] = None
 		self._paused = False
@@ -218,6 +227,9 @@ class WeatherMap(Panel, tag='map'):
 	def itemChange(self, change, value):
 		if change == QGraphicsItem.GraphicsItemChange.ItemVisibleHasChanged and value and self._ready:
 			self._reload()
+		elif change in (QGraphicsItem.GraphicsItemChange.ItemParentHasChanged, QGraphicsItem.GraphicsItemChange.ItemSceneHasChanged):
+			if self._hideWhenClear:
+				self._applyEcho()  # the card is found again: the map may have been made before its card was placed
 		return super().itemChange(change, value)
 
 	# -- view ---------------------------------------------------------------------------------
@@ -238,10 +250,14 @@ class WeatherMap(Panel, tag='map'):
 
 	def _viewport(self) -> Optional[Viewport]:
 		rect = self.rect()
-		if rect.width() < 8 or rect.height() < 8:
+		if rect.width() >= 8 and rect.height() >= 8:
+			width, height = self._lastSize = rect.width(), rect.height()
+		elif self._hideWhenClear:  # held out of its band before it was ever drawn: judge a card-sized view
+			width, height = self._lastSize or _NOMINAL
+		else:
 			return None
 		lat, lon = self._center()
-		return Viewport(lat, lon, self._zoom, rect.width(), rect.height())
+		return Viewport(lat, lon, self._zoom, width, height)
 
 	def _baseStyle(self) -> Optional[data.Basemap]:
 		"""The built-in base map to draw, or None for no map."""
@@ -344,10 +360,12 @@ class WeatherMap(Panel, tag='map'):
 			_remember(self._base, key, result)
 		elif kind == 'radar':
 			_remember(self._radar, key, result, limit=_TILE_LIMIT*2)
+			self._judgeEcho()
 		elif kind == 'index':
 			self._frames = result
 			self._framesAt = time.monotonic()
 			self._shown = len(self._frames) - 1
+			self._judgeEcho()
 			if (vp := self._viewport()) is not None:
 				self._askRadarTiles(vp)
 			self._schedule()
@@ -359,7 +377,7 @@ class WeatherMap(Panel, tag='map'):
 
 	def _tick(self):
 		"""Twice a minute: ask again for what is old or failed."""
-		if self.isVisible():
+		if self.isVisible() or self._hideWhenClear:  # a held-out map still looks for rain
 			self._reload()
 
 	# -- the loop -----------------------------------------------------------------------------
@@ -424,6 +442,8 @@ class WeatherMap(Panel, tag='map'):
 	def layer(self, value: str):
 		# a word is already "decoded" to the loader, so the decoder never sees a misspelling: check here too
 		self._layer = _oneOf('layer', str(value).lower(), _LAYERS)
+		if self._hideWhenClear:
+			self._applyEcho()
 
 	@layer.decode
 	def layer(self, value) -> str:
@@ -619,6 +639,74 @@ class WeatherMap(Panel, tag='map'):
 	def place(self, value: bool):
 		self._place = bool(value)
 
+	@StateProperty(key='radius', default=None, after=refresh)
+	def radius(self) -> Optional[str | float]:
+		"""Round the map's corners: pixels, or a share of its shorter side (`6%`), to sit inside a rounded card."""
+		return self._radius
+
+	@radius.setter
+	def radius(self, value):
+		self._radius = _radiusValue(value)
+
+	@radius.decode
+	def radius(self, value):
+		return _radiusValue(value)
+
+	def _cornerRadius(self, rect: QRectF) -> float:
+		value = self._radius
+		if value is None:
+			return 0.0
+		if isinstance(value, str):
+			return min(rect.width(), rect.height())*float(value.rstrip('%'))/100.0
+		return float(value)
+
+	@StateProperty(key='hide-when-clear', default=False, allowNone=False, sortOrder=60)
+	def hideWhenClear(self) -> bool:
+		"""Radar only: keep the map's card out of its band (or the map hidden) until rain shows in the view. No answer yet,
+		or a failed one, counts as clear."""
+		return self._hideWhenClear
+
+	@hideWhenClear.setter
+	def hideWhenClear(self, value: bool):
+		self._hideWhenClear = bool(value)
+		self._applyEcho()
+		if self._hideWhenClear:
+			self._reload()
+
+	def _card(self) -> Panel:
+		"""What `hide-when-clear` holds out: the map's card, the ancestor that sits in a band, switch or stack that closes
+		up around a hidden item; the map itself when there is none."""
+		item = self
+		while isinstance(parent := item.parentItem(), Panel):
+			if hasattr(parent, 'childConditionChanged') or hasattr(parent, '_reflowShown'):
+				return item
+			item = parent
+		return self
+
+	def _judgeEcho(self):
+		"""Whether the newest radar picture that has all its tiles shows rain in the view."""
+		if not self._hideWhenClear or self._layer != 'radar' or (vp := self._viewport()) is None:
+			return
+		spots = vp.tiles(data.RADAR_MAX_ZOOM)
+		frames = [f for f in self._frames if not f.forecast] or self._frames
+		for frame in reversed(frames):
+			if self._complete(frame, spots):
+				tiles = [(spot, self._radar[('radar', frame.time, *spot.key)]) for spot in spots]
+				echo = echoShare(tiles, vp.width, vp.height) >= _ECHO_SHARE
+				if echo != self._echo:
+					self._echo = echo
+					log.debug(f'map: {"rain" if echo else "no rain"} in view')
+					self._applyEcho()
+				return
+
+	def _applyEcho(self):
+		card = self._card()
+		blocked = self._hideWhenClear and self._layer == 'radar' and not self._echo
+		if (previous := getattr(self, '_blockedCard', None)) is not None and previous is not card:
+			previous.condition.block(self, False)
+		self._blockedCard = card
+		card.condition.block(self, blocked)
+
 	@StateProperty(key='range', default=None, after=refresh)
 	def range(self) -> Optional[list]:
 		return None if self._range is None else list(self._range)
@@ -749,8 +837,13 @@ class WeatherMap(Panel, tag='map'):
 			self._viewKey = (vp.width, vp.height)
 			QTimer.singleShot(0, self._reload)
 		painter.save()
-		painter.setClipRect(rect)
 		painter.setRenderHints(QPainter.RenderHint.SmoothPixmapTransform | QPainter.RenderHint.Antialiasing)
+		if (corner := self._cornerRadius(rect)) > 0:
+			rounded = QPainterPath()
+			rounded.addRoundedRect(rect, corner, corner)
+			painter.setClipPath(rounded)
+		else:
+			painter.setClipRect(rect)
 		base = self._baseStyle()
 		if base is not None:
 			for spot in vp.tiles(base.max_zoom):
@@ -1107,6 +1200,42 @@ class WeatherMap(Panel, tag='map'):
 
 
 _PICKER_NAMES = {'radar': 'Rain', 'temperature': 'Temp', 'wind': 'Wind', 'clouds': 'Cloud'}
+
+
+def _radiusValue(value) -> Optional[str | float]:
+	"""`None`, a number of pixels, or a percentage string; anything else is an error that says so."""
+	if value is None or value is False:
+		return None
+	if isinstance(value, (int, float)) and not isinstance(value, bool) and value >= 0:
+		return float(value)
+	text = str(value).strip()
+	try:
+		if text.endswith('%') and 0 <= float(text[:-1]) <= 50:
+			return text
+		if text.endswith('px'):
+			text = text[:-2]
+		if float(text) >= 0:
+			return float(text)
+	except ValueError:
+		pass
+	raise ValueError(f'map radius {value!r} must be pixels or a share such as 6%')
+
+
+def echoShare(tiles, width: float, height: float, level: float = _ECHO_LEVEL) -> float:
+	"""The share of a `width` x `height` view with echo at least `level`, from `(TileSpot, intensity)` pairs."""
+	seen = wet = 0
+	for spot, intensity in tiles:
+		n = intensity.shape[0]
+		scale = n/spot.size
+		x0, x1 = max(0.0, -spot.left)*scale, min(spot.size, width - spot.left)*scale
+		y0, y1 = max(0.0, -spot.top)*scale, min(spot.size, height - spot.top)*scale
+		x0, x1, y0, y1 = (int(max(0, min(n, round(v)))) for v in (x0, x1, y0, y1))
+		if x1 <= x0 or y1 <= y0:
+			continue
+		window = intensity[y0:y1, x0:x1]
+		seen += window.size
+		wet += int(np.count_nonzero(window >= level))
+	return wet/seen if seen else 0.0
 
 
 def _pickerLayers(value) -> tuple[str, ...]:
