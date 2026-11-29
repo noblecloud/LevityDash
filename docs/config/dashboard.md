@@ -1165,7 +1165,16 @@ The characters used for strftime can be fairly difficult to remember so it is re
 
 Week and day of the year are plain strftime: `%V` is the ISO week (`48`), `%j` the day of the year (`333`), so `W%V · D%j` gives `W48 · D333`.
 
-Stardates are opt-in through an extra token: `%{stardate}` (or `%{stardate:2}` for two decimals, default one). It uses the TNG air-date convention, `(year - 1946) * 1000` plus the elapsed fraction of the year times 1000, so late November 2026 is about `80911.0`. Stardates have no canonical formula, so this is a fan convention. Use `%%{stardate}` for a literal.
+Stardates are opt-in through an extra token: `%{stardate}`, optionally `%{stardate:style}` and/or a decimal count (`%{stardate:2}`, `%{stardate:canon:0}`). They have no canonical formula, so these are fan conventions:
+
+| Style | Looks like | Formula |
+|---|---|---|
+| `tng` (default) | `80911.0` | `(year - 1946) * 1000` + year fraction × 1000 (TNG air-date) |
+| `canon` | `-296089.0` | `(year - 2323) * 1000` + year fraction × 1000 (in-universe anchor, 2364 = 41000) |
+| `kelvin` | `2026.333` | year and zero-padded day of year, like the 2009 films |
+| `iso` | `2611.29` | compact `YYMM.DD` of the date, purely cosmetic |
+
+Use `%%{stardate}` for a literal.
 
 > [!TIP]
 > Use text filters to add ordinal suffixes to the day of the month

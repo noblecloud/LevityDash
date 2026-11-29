@@ -20,3 +20,12 @@ def test_format_tokens():
 	assert formatTime('W%V D%j', when) == 'W48 D333'
 	assert formatTime('%%{stardate}', when) == '%{stardate}'
 	assert formatTime('%-I:%M', when) == '12:00'
+
+
+def test_styles():
+	when = datetime(2026, 11, 29, 12)
+	assert formatTime('%{stardate:canon}', when) == '-296089.0'
+	assert formatTime('%{stardate:canon:0}', when) == '-296089'
+	assert formatTime('%{stardate:kelvin}', when) == '2026.333'
+	assert formatTime('%{stardate:iso}', when) == '2611.29'
+	assert formatTime('%{stardate:TNG:2}', when) == '80910.96'
