@@ -1126,7 +1126,7 @@ class RecordedObservationValue(ObservationValue):
 			log.error(f'Error converting value {rawValue.value} to {self.convertFunc} for {self.key}', exc_info=e)
 			return None
 		value = localizeValue(value)
-		if value:
+		if value is not None:  # a reading of 0 is a reading: `if value` dropped every zero from the history
 			return ArchivedObservationValue(origin=self, value=value, rawValue=rawValue, sourceUnitValue=sourceUnitValue)
 		return None
 

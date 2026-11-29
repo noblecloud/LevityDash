@@ -173,3 +173,12 @@ def test_rest_uses_the_stored_response_only_until_it_has_had_a_good_one(db):
 	assert messages and 'could not be fetched' in messages[0]
 	REST._REST__rememberData(plugin, endpoint, {'hourly': [3]})
 	assert REST._REST__storedData(plugin, endpoint) is None  # a good fetch this run: no stale fallback
+
+
+def test_a_reading_of_zero_is_snapshotted():
+	"""``aircraft.active``, ``near`` and ``count`` are 0 most of the day; a falsy check dropped them from the history."""
+	from LevityDash.lib.plugins.builtin.Aircraft import Aircraft
+	plugin = Aircraft()
+	plugin.publishRows([])
+	stored = {str(key) for key, _ in plugin.realtime.archived.items()}
+	assert {'aircraft.active', 'aircraft.near', 'aircraft.count'} <= stored
