@@ -41,6 +41,15 @@ A name that is not in the pack you asked for is an error tile, not a crash. The 
 
 Lookup results are cached per pack, so an item that redraws often does not reload a font or resolve a name again.
 
+## Drawing the weather names with another pack
+
+`[Icons] prefer = kl` in `config.toml` (or `LEVITY_ICON_PREFER=kl` in the environment) draws any `wi:`, `wiv:` or `mdi:` glyph with that pack when it has the name, or a name that stands for it. A forecast row, a plugin's condition icons, and a dashboard's `wi:sunrise` or `mdi:weather-sunset-up` all follow, with no change to the dashboard or the plugin. A name the preferred pack does not know stays with the pack that was asked for. Other prefixes (`fa:`, `kl:`, `meteo:` ...) are never swapped. It is off by default.
+
+```toml
+[Icons]
+prefer = "kl"
+```
+
 ## A pack is data
 
 A pack is one TOML file in `resources/icons/maps/`. Your own packs go in the `icons/maps` folder of your configuration folder, which is read first, so your file wins over a shipped pack with the same prefix.
