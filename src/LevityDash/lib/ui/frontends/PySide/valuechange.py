@@ -958,6 +958,129 @@ class _Count(_Fade):
 			item.setPath(self.full)
 
 
+#: `drum`: how far a digit tilts at the edge of the drum, in degrees, and how far the landing overshoots.
+DRUM_TILT, DRUM_OVERSHOOT = 70.0, 1.2
+
+
+class _Drum(_Roll):
+	"""A 3D drum: the changed digits roll like `roll`, and each also tilts about its horizontal axis as it turns, so
+	the old digit curves away over the top of the drum and the new one curves in, settling with a small overshoot."""
+
+	def begin(self):
+		super().begin()
+		self.stagger = getattr(self, 'stagger', 0.0)
+		self.leave = QEasingCurve(QEasingCurve.Type.InOutCubic)
+		self.land = QEasingCurve(QEasingCurve.Type.OutBack)
+		self.land.setOvershoot(DRUM_OVERSHOOT)
+		self.drums = []
+		for delay, outgoing, incoming in self.columns:
+			out = None if outgoing is None else (outgoing.transform(), outgoing.path().boundingRect().center())
+			if out is not None:
+				out = (out[0], out[0].map(out[1]))
+			inn = None if incoming is None else incoming.path().boundingRect().center()
+			self.drums.append((out, inn))
+
+	@staticmethod
+	def tilted(angle: float, centre: QPointF) -> QTransform:
+		t = QTransform()
+		t.translate(centre.x(), centre.y())
+		t.rotate(angle, Qt.Axis.XAxis)
+		t.translate(-centre.x(), -centre.y())
+		return t
+
+	def frame(self, t):
+		span = 1.0 - self.stagger
+		for (delay, outgoing, incoming), (out, inn) in zip(self.columns, self.drums):
+			local = _clamp((t - delay) / span) if span > 0 else 1.0
+			q = self.leave.valueForProgress(local)
+			b = self.land.valueForProgress(local)
+			if outgoing is not None:
+				outgoing.setPos(0, -self.travel * q)
+				base, centre = out
+				outgoing.setTransform(base * self.tilted(DRUM_TILT * self.sign * q, centre))
+				outgoing.setOpacity(1.0 - _smooth(_clamp((q - 0.3) / 0.7)))
+			if incoming is not None:
+				incoming.setPos(0, self.travel * (1.0 - b))
+				incoming.setTransform(self.tilted(-DRUM_TILT * self.sign * (1.0 - b), inn))
+				incoming.setOpacity(_smooth(_clamp(local * 2.5)))
+
+
+class _Crossfade(_Roll):
+	"""Only the characters that changed fade, each in its own place and all at once; the rest stay still."""
+
+	def begin(self):
+		super().begin()
+		self.columns = [(0.0, o, i) for _, o, i in self.columns]
+		self.stagger = 0.0
+
+	def frame(self, t):
+		k = _smooth(t)
+		for _, outgoing, incoming in self.columns:
+			if outgoing is not None:
+				outgoing.setOpacity(1.0 - k)
+			if incoming is not None:
+				incoming.setOpacity(k)
+
+
+#: `stagger`: how much of the duration the starts of the first and last character are spread over, and how far
+#: a `slide` or `blur` letter travels (shares of its height) and stretches.
+STAGGER_SPREAD, STAGGER_RISE, STAGGER_STRETCH = 0.5, 0.5, 0.15
+
+
+class _Staggered(_Delegating):
+	"""`fade`, `slide` or `blur` run character by character, left to right: the old text leaves at once and each
+	new character arrives a little after the one before it."""
+	fallback = _Fade
+	mode = 'fade'
+
+	def usable(self) -> bool:
+		self.parts = glyphs(self.item.path())
+		return bool(self.parts) and len(self.parts) == len([c for c in self.text if not c.isspace()])
+
+	def build(self):
+		item, before = self.item, self.before
+		self.hideOutline()
+		root = self.root()
+		self.old = _child(root, before.path, before.brush, before.pen)
+		self.old.setTransform(self.oldToNew())
+		self.letters = [_child(root, part.path, item.brush(), item.pen()) for part in self.parts]
+		for letter in self.letters:
+			letter.setOpacity(0.0)
+		self.centres = [part.path.boundingRect().center() for part in self.parts]
+		self.height = self.full.boundingRect().height()
+		self.curve = _motionCurve()
+		count = len(self.letters)
+		self.step = STAGGER_SPREAD / max(1, count - 1)
+		self.span = 1.0 - (STAGGER_SPREAD if count > 1 else 0.0)
+		self.draw(0.0)
+
+	def draw(self, t: float):
+		self.old.setOpacity(max(0.0, 1.0 - t / 0.25))
+		for i, (letter, centre) in enumerate(zip(self.letters, self.centres)):
+			local = _clamp((t - i * self.step) / self.span)
+			p = self.curve.valueForProgress(local)
+			letter.setOpacity(_smooth(_clamp(local * 2.5)))
+			if self.mode == 'fade':
+				continue
+			shape = QTransform()
+			shape.translate(0, self.sign * self.height * STAGGER_RISE * (1.0 - p) * (0.2 if self.mode == 'blur' else 1.0))
+			if self.mode == 'blur':
+				shape.translate(centre.x(), centre.y())
+				shape.scale(1, 1.0 + STAGGER_STRETCH * (1.0 - p))
+				shape.translate(-centre.x(), -centre.y())
+			letter.setTransform(shape)
+
+
+class _StaggeredSlide(_Staggered):
+	fallback = _Slide
+	mode = 'slide'
+
+
+class _StaggeredBlur(_Staggered):
+	fallback = _Blur
+	mode = 'blur'
+
+
 EFFECTS = {
 	'fade': _Fade,
 	'slide': _Slide,
@@ -975,7 +1098,15 @@ EFFECTS = {
 	'scramble': _Scramble,
 	'slot': _Slot,
 	'count': _Count,
+	'drum': _Drum,
+	'crossfade': _Crossfade,
 }
+
+#: `stagger` swaps these styles for their character-by-character versions.
+STAGGERED = {'fade': _Staggered, 'slide': _StaggeredSlide, 'blur': _StaggeredBlur}
+
+#: What a style falls back to when the text is warped and cannot be split into columns.
+WARP_FALLBACK = {'roll': 'slide', 'slot': 'slide', 'drum': 'slide', 'crossfade': 'fade'}
 
 
 class ChangeAnimator:
@@ -1006,11 +1137,12 @@ class ChangeAnimator:
 		if not isValid(item) or before.path.isEmpty():
 			return
 		style = spec.style
-		if style in ('roll', 'slot') and getattr(item, '_warpActive', False):
-			style = 'slide'
+		if getattr(item, '_warpActive', False):
+			style = WARP_FALLBACK.get(style, style)
 		if style == 'delta' and deltaText(before.text, text) is None:
 			style = 'tint'
-		effect = EFFECTS[style](item, before, text, spec)
+		effect = (STAGGERED.get(style) if spec.stagger else None) or EFFECTS[style]
+		effect = effect(item, before, text, spec)
 		effect.begin()
 		self.effect = effect
 		animation = QVariantAnimation()

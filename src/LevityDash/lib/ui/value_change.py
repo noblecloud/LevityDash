@@ -26,7 +26,14 @@ Styles:
 - ``scramble``: a decode: each changed digit or letter shows random ones that settle, left to right, into the new
   character; text it cannot split into characters fades instead.
 
-Written as a style name, a style and a time (``slide 500ms``), or ``{style: slide, duration: 0.5s}``.
+- ``drum``: a 3D drum: like ``roll``, but each changed digit also tilts about its horizontal axis as it turns, so
+  it seems to curve away and back, and the new one settles with a small spring overshoot.
+- ``crossfade``: only the digits that changed fade into the new ones, each in its own place; the rest do not move.
+
+``stagger`` after the style (``blur stagger``, ``slide 600ms stagger``) makes ``fade``, ``slide`` and ``blur`` run
+character by character, left to right, instead of on the whole text.
+
+Written as a style name, a style and a time (``slide 500ms``), or ``{style: slide, duration: 0.5s, stagger: true}``.
 """
 from __future__ import annotations
 
@@ -34,15 +41,17 @@ import re
 from dataclasses import dataclass
 from typing import Any, Optional
 
-__all__ = ('STYLES', 'DEFAULT_DURATION', 'DURATIONS', 'ChangeSpec', 'defaultDuration', 'parse', 'direction', 'number', 'decimals', 'deltaText')
+__all__ = ('STYLES', 'STAGGERABLE', 'DEFAULT_DURATION', 'DURATIONS', 'ChangeSpec', 'defaultDuration', 'parse', 'direction', 'number', 'decimals', 'deltaText')
 
 STYLES = ('none', 'fade', 'slide', 'flash', 'tint', 'roll', 'slot', 'count', 'pop', 'flip', 'glow', 'shake',
-          'delta', 'blur', 'wipe', 'typewriter', 'scramble')
+          'delta', 'blur', 'wipe', 'typewriter', 'scramble', 'drum', 'crossfade')
+#: The styles `stagger` can run character by character.
+STAGGERABLE = ('fade', 'slide', 'blur')
 DEFAULT_DURATION = 0.35
 #: A style's time when the dashboard gives none: the ones with more to see take a little longer.
 DURATIONS = {'roll': 0.6, 'slot': 0.8, 'count': 0.7, 'pop': 0.45, 'flip': 0.5, 'tint': 0.8,
              'glow': 0.9, 'shake': 0.45, 'delta': 1.2, 'blur': 0.4,
-             'wipe': 0.5, 'typewriter': 0.6, 'scramble': 0.7}
+             'wipe': 0.5, 'typewriter': 0.6, 'scramble': 0.7, 'drum': 0.7, 'crossfade': 0.4}
 #: Longest a change may take: a value that changes every second must have settled before the next one.
 MAX_DURATION = 2.0
 
@@ -54,6 +63,7 @@ _NUMBER = re.compile(r'[-−]?\d+(?:\.\d+)?')
 class ChangeSpec:
 	style: str
 	duration: float = None
+	stagger: bool = False
 
 	def __post_init__(self):
 		if self.duration is None:
@@ -64,9 +74,14 @@ class ChangeSpec:
 		return int(round(self.duration * 1000))
 
 	def encode(self) -> str | dict:
-		if self.duration == defaultDuration(self.style):
+		if self.duration == defaultDuration(self.style) and not self.stagger:
 			return self.style
-		return {'style': self.style, 'duration': f'{round(self.duration * 1000)}ms'}
+		out = {'style': self.style}
+		if self.duration != defaultDuration(self.style):
+			out['duration'] = f'{round(self.duration * 1000)}ms'
+		if self.stagger:
+			out['stagger'] = True
+		return out
 
 
 def defaultDuration(style: str) -> float:
@@ -94,16 +109,21 @@ def parse(value: Any) -> Optional[ChangeSpec]:
 	if isinstance(value, ChangeSpec):
 		return None if value.style == 'none' else value
 	duration: Any = None
+	stagger = False
 	if isinstance(value, dict):
-		unknown = set(value) - {'style', 'duration'}
+		unknown = set(value) - {'style', 'duration', 'stagger'}
 		if unknown:
-			raise ValueError(f'change-animation takes style and duration, not {", ".join(sorted(map(str, unknown)))}')
-		style, duration = value.get('style', 'fade'), value.get('duration')
+			raise ValueError(f'change-animation takes style, duration and stagger, not {", ".join(sorted(map(str, unknown)))}')
+		style, duration, stagger = value.get('style', 'fade'), value.get('duration'), value.get('stagger', False)
+		if not isinstance(stagger, bool):
+			raise ValueError(f'change-animation stagger must be true or false, not {stagger!r}')
 	elif value is True:
 		style = 'fade'
 	elif isinstance(value, str):
-		style, _, duration = value.strip().partition(' ')
-		duration = duration.strip() or None
+		words = value.strip().split()
+		if words and words[-1].lower() == 'stagger' and len(words) > 1:
+			stagger, words = True, words[:-1]
+		style, duration = (words[0], ' '.join(words[1:]) or None) if words else ('', None)
 	else:
 		raise ValueError(f'change-animation must be {", ".join(STYLES)}, not {value!r}')
 	style = str(style).strip().lower()
@@ -111,7 +131,9 @@ def parse(value: Any) -> Optional[ChangeSpec]:
 		raise ValueError(f'change-animation must be {", ".join(STYLES)}, not {style!r}')
 	if style == 'none':
 		return None
-	return ChangeSpec(style, None if duration is None else _seconds(duration))
+	if stagger and style not in STAGGERABLE:
+		raise ValueError(f'change-animation stagger goes with {", ".join(STAGGERABLE)}, not {style!r}')
+	return ChangeSpec(style, None if duration is None else _seconds(duration), stagger)
 
 
 def number(text: Optional[str]) -> Optional[float]:
