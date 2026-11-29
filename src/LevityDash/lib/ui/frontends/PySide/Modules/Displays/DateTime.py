@@ -17,6 +17,7 @@ from LevityDash.lib.ui.frontends.PySide.Modules.Displays.Text import ScaleType, 
 from LevityDash.lib.ui.frontends.PySide.Modules.Menus import TimeContextMenu
 from LevityDash.lib.ui.frontends.PySide.Modules.Panel import Panel
 from LevityDash.lib.ui.frontends.PySide.utils import itemLoader
+from LevityDash.lib.utils.stardate import formatTime
 from LevityDash.lib.utils.shared import connectSignal, disconnectSignal, levenshtein, Now
 
 __all__ = ['ClockComponent', 'Clock']
@@ -50,7 +51,10 @@ class ClockComponent(Label, tag=...):
 
 		def _format_value_func(self, *args, **kwargs) -> str:
 			offset = self.parent.offsetSeconds
-			return (datetime.now().astimezone() + timedelta(seconds=offset)).strftime(self.parent.format) if offset else strftime(self.parent.format)
+			format = self.parent.format
+			if '%{' in format:
+				return formatTime(format, datetime.now().astimezone() + timedelta(seconds=offset))
+			return (datetime.now().astimezone() + timedelta(seconds=offset)).strftime(format) if offset else strftime(format)
 
 	TextBox = ClockTextBox
 
