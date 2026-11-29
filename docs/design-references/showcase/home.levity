@@ -4604,7 +4604,7 @@ items:
           plot: radar
           prefix: aircraft
           slots: 15
-          max: 30
+          max: 10
           labels: 4
           sweep: true
           rings: 3
