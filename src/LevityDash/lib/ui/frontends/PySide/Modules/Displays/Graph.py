@@ -4046,6 +4046,7 @@ class DayAnnotations(Surface, Stateful, tag=...):
 
 	@enabled.setter
 	def enabled(self, value: bool):
+		self._configured = True
 		self.setVisible(value)
 		self.setEnabled(value)
 
@@ -4166,6 +4167,8 @@ class CurrentTimeIndicator(QGraphicsLineItem, Stateful, tag=...):
 		self.prep_init(stateful_parent=graph, stateful_key='indicator')
 		self.state = self.add_defaults_to_state(kwargs)
 		self._configured = False
+		# An indicator nobody configured: a small graph gets a quiet one.
+		self.setOpacity(getattr(graph, 'indicatorOpacity', 1.0))
 
 	def updatePath(self, rect = None):
 		self.setLine(0, 0, 0, (rect or self.parentItem().rect()).height())
@@ -4177,6 +4180,12 @@ class CurrentTimeIndicator(QGraphicsLineItem, Stateful, tag=...):
 	def updateAppearance(self):
 		color = self.color
 		self.setPen(QPen(color.QColor, self.weight_px))
+
+	def paint(self, painter, option, widget=None):
+		# A graph of readings only up to now has nothing ahead of the line to tell apart from the past.
+		if getattr(self.graph, 'historyOnly', False):
+			return
+		super().paint(painter, option, widget)
 
 	def set_time_method(self, func: Callable):
 		if func is None:
@@ -4195,6 +4204,7 @@ class CurrentTimeIndicator(QGraphicsLineItem, Stateful, tag=...):
 
 	@enabled.setter
 	def enabled(self, value: bool):
+		self._configured = True
 		self.setVisible(value)
 		self.setEnabled(value)
 
@@ -4228,6 +4238,7 @@ class CurrentTimeIndicator(QGraphicsLineItem, Stateful, tag=...):
 
 	@_opacity.setter
 	def _opacity(self, value: float):
+		self._configured = True
 		self.setOpacity(value)
 
 	@StateProperty(key='weight', default=Size.Width(1, absolute=True), after=updateAppearance)
@@ -4236,6 +4247,7 @@ class CurrentTimeIndicator(QGraphicsLineItem, Stateful, tag=...):
 
 	@weight.setter
 	def weight(self, value: Dimension | Length):
+		self._configured = True
 		self._weight = value
 
 	@weight.decode
@@ -4444,12 +4456,20 @@ class GraphPanel(Panel, tag='graph'):
 			# and syncDisplay never ran again and the plot drifted off the graph.
 			startTimerSafe(self.syncTimer)
 
+	@property
+	def historyOnly(self) -> bool:
+		"""True for a mini graph whose series all end at about now: no forecast, so no now line and no empty space ahead."""
+		return False
+
 	@defer
 	def syncDisplay(self):
 		t = min(
 			self.timeframe.displayPosition,
 			min((figure.figureMinStart for figure in self.figures), default=self.timeframe.displayPosition)
 		)
+		if self.historyOnly:
+			# end the window at now, on the right edge
+			t = min(t, self.timeframe.start - self.timeframe.range)
 		self.proxy.snapToTime(t)
 		self.leftTime = t
 		self._notifyAxis()
@@ -4752,6 +4772,7 @@ class GraphPanel(Panel, tag='graph'):
 
 class MiniGraph(GraphPanel, tag='mini-graph'):
 	_scrollable = False
+	indicatorOpacity = 0.3
 
 	__defaults__ = {
 		'scrollable':  False,
@@ -4792,6 +4813,17 @@ class MiniGraph(GraphPanel, tag='mini-graph'):
 	@StateProperty(default=__defaults__['annotations'])
 	def annotations(self) -> DayAnnotations:
 		pass
+
+	@property
+	def historyOnly(self) -> bool:
+		ends = [
+			item.timeframe.max
+			for figure in self.figures for item in figure.plotData
+			if item.hasData
+		]
+		if not ends:
+			return False
+		return max(ends) <= self.timeframe.start + timedelta(minutes=15)
 
 
 class GraphProxy(QGraphicsItemGroup):
