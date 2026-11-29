@@ -76,13 +76,36 @@ class Glyph(NamedTuple):
 	path: QPainterPath
 
 
-def glyphs(path: QPainterPath) -> list[Glyph]:
+#: How much of the narrower contour a neighbour may overlap before the two count as one glyph, tried in order.
+OVERLAPS = (0.25, 0.5, 0.75, 0.95)
+
+
+def glyphs(path: QPainterPath, expected: Optional[int] = None) -> list[Glyph]:
 	"""The outline split into one path per drawn character, left to right.
 
 	A text outline is a list of contours. Contours whose horizontal extents overlap by more than a quarter of the
 	narrower one belong to one glyph (the hole of an 8, the dot of an i, the parts of a %); glyphs side by side
 	barely overlap, if at all. A space draws nothing, so it has no glyph.
+
+	Tight tracking or a wide round font can push a narrow glyph (a point, a small decimal) under its neighbour by
+	more than a quarter. When `expected` (how many characters the text has) is given and the split gives fewer, the
+	overlap needed to merge is raised step by step until the count fits, so the point stays its own glyph.
 	"""
+	subs = _contours(path)
+	pieces = sorted(((p.boundingRect(), p) for p in subs if not p.isEmpty()), key=lambda rp: rp[0].left())
+	first = _cluster(pieces, OVERLAPS[0], path.fillRule())
+	if expected is None or len(first) >= expected:
+		return first
+	for limit in OVERLAPS[1:]:
+		found = _cluster(pieces, limit, path.fillRule())
+		if len(found) == expected:
+			return found
+		if len(found) > expected:
+			break
+	return first
+
+
+def _contours(path: QPainterPath) -> list[QPainterPath]:
 	subs: list[QPainterPath] = []
 	current = None
 	types = QPainterPath.ElementType
@@ -104,18 +127,21 @@ def glyphs(path: QPainterPath) -> list[Glyph]:
 			i += 3
 		else:
 			i += 1
-	pieces = sorted(((p.boundingRect(), p) for p in subs if not p.isEmpty()), key=lambda rp: rp[0].left())
+	return subs
+
+
+def _cluster(pieces, limit: float, fillRule) -> list[Glyph]:
 	clusters: list[list] = []
 	for rect, piece in pieces:
 		if clusters:
 			last = clusters[-1]
 			overlap = last[0].right() - rect.left()
-			if overlap > 0.25 * min(rect.width(), last[0].width()):
+			if overlap > limit * min(rect.width(), last[0].width()):
 				last[0] = last[0].united(rect)
 				last[1].addPath(piece)
 				continue
 		merged = QPainterPath()
-		merged.setFillRule(path.fillRule())
+		merged.setFillRule(fillRule)
 		merged.addPath(piece)
 		clusters.append([QRectF(rect), merged])
 	return [Glyph(rect, p) for rect, p in clusters]
@@ -322,9 +348,9 @@ class _Roll(_Effect):
 		item, before = self.item, self.before
 		self.full = QPainterPath(item.path())
 		mapping = self.oldToNew()
-		old, new = glyphs(before.path), glyphs(self.full)
 		oldChars = [c for c in before.text if not c.isspace()]
 		newChars = [c for c in self.text if not c.isspace()]
+		old, new = glyphs(before.path, len(oldChars)), glyphs(self.full, len(newChars))
 		if len(old) == len(oldChars) and len(new) == len(newChars):
 			pairs = self._pairs(old, oldChars, new, newChars)
 		else:
@@ -688,7 +714,7 @@ class _Typewriter(_Delegating):
 	OUT, IN = 0.15, 0.12
 
 	def usable(self) -> bool:
-		self.parts = glyphs(self.item.path())
+		self.parts = glyphs(self.item.path(), len([c for c in self.text if not c.isspace()]))
 		return bool(self.parts) and len(self.parts) == len([c for c in self.text if not c.isspace()])
 
 	def build(self):
@@ -726,10 +752,10 @@ class _Scramble(_Delegating):
 	DIGITS, UPPER = '0123456789', 'ABCDEFGHIJKLMNOPQRSTUVWXYZ'
 
 	def usable(self) -> bool:
-		self.old = glyphs(self.before.path)
-		self.new = glyphs(self.item.path())
 		self.oldChars = [c for c in self.before.text if not c.isspace()]
 		self.newChars = [c for c in self.text if not c.isspace()]
+		self.old = glyphs(self.before.path, len(self.oldChars))
+		self.new = glyphs(self.item.path(), len(self.newChars))
 		return bool(self.new) and len(self.old) == len(self.oldChars) and len(self.new) == len(self.newChars)
 
 	def pool(self, char: str) -> Optional[str]:
@@ -1034,7 +1060,7 @@ class _Staggered(_Delegating):
 	mode = 'fade'
 
 	def usable(self) -> bool:
-		self.parts = glyphs(self.item.path())
+		self.parts = glyphs(self.item.path(), len([c for c in self.text if not c.isspace()]))
 		return bool(self.parts) and len(self.parts) == len([c for c in self.text if not c.isspace()])
 
 	def build(self):

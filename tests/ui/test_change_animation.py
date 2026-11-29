@@ -337,7 +337,7 @@ def test_typewriter_shows_characters_in_order(dashboard, sandbox):
 
 def test_typewriter_falls_back_to_a_wipe_without_glyphs(dashboard, sandbox, monkeypatch):
 	from LevityDash.lib.ui.frontends.PySide import valuechange
-	monkeypatch.setattr(valuechange, 'glyphs', lambda path: [])
+	monkeypatch.setattr(valuechange, 'glyphs', lambda path, expected=None: [])
 	label = labelIn(sandbox, '71°', **{'change-animation': 'typewriter 2s'})
 	settle(dashboard)
 	change(dashboard, label, '72°')
@@ -370,7 +370,7 @@ def test_scramble_changes_only_the_changed_characters(dashboard, sandbox):
 
 def test_scramble_falls_back_to_fade(dashboard, sandbox, monkeypatch):
 	from LevityDash.lib.ui.frontends.PySide import valuechange
-	monkeypatch.setattr(valuechange, 'glyphs', lambda path: [])
+	monkeypatch.setattr(valuechange, 'glyphs', lambda path, expected=None: [])
 	label = labelIn(sandbox, '71°', **{'change-animation': 'scramble 2s'})
 	settle(dashboard)
 	change(dashboard, label, '72°')
@@ -492,3 +492,19 @@ def test_crossfade_touches_only_the_changed_digit(dashboard, sandbox):
 	assert outgoing.opacity() == pytest.approx(0.5) and incoming.opacity() == pytest.approx(0.5)
 	assert outgoing.pos().y() == 0 and incoming.pos().y() == 0
 	animator.stop()
+
+
+def test_glyphs_keep_a_point_apart_in_a_wide_font():
+	"""A narrow point can sit more than a quarter under a wide round neighbour; with the character count known it
+	must still be its own glyph, or the whole text rolls instead of the one digit that changed."""
+	import pathlib
+	from PySide6.QtGui import QFont, QFontDatabase, QPainterPath
+	from LevityDash.lib.ui.frontends.PySide.valuechange import glyphs
+	fonts = pathlib.Path(__file__).parents[2] / 'docs/design-references/showcase/fonts'
+	families = QFontDatabase.applicationFontFamilies(QFontDatabase.addApplicationFont(str(fonts / 'Unbounded-Light.ttf')))
+	font = QFont(families[0], 100)
+	path = QPainterPath()
+	path.addText(0, 0, font, '70.1°')
+	assert len(glyphs(path)) == 4  # the old split merges the point into the 0
+	assert len(glyphs(path, 5)) == 5
+	assert len(glyphs(path, 4)) == 4
