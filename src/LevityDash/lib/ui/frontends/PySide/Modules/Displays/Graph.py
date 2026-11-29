@@ -2321,35 +2321,48 @@ def ribbonPath(xs: np.ndarray, ys: np.ndarray, widths: np.ndarray) -> QPainterPa
 	return path
 
 
-def pinText(value: Any, config: Mapping) -> tuple[str, Optional[QFont]]:
-	"""What to draw for one pinned value: text, and the icon font it needs (None for plain text)."""
+def pinChoice(value: Any, config: Mapping) -> tuple[str, Optional[QFont], Any]:
+	"""What to draw for one pinned value: text, the icon font it needs (None for plain text), and a vector icon.
+
+	A vector glyph (`kl:`, `vec:`, `meteo:` ...) has no character, so it comes back as the third item with empty text.
+	"""
 	from LevityDash.lib.ui.icons import getIcon, Icon
 
 	def resolve(name: str):
 		if re.fullmatch(r'[a-z]+:[\w-]+', name):
 			try:
 				icon = getIcon(name)
-				return icon.unicode, QFont(icon.font)
+				if getattr(icon, 'isVector', False):
+					return '', None, icon
+				return icon.unicode, QFont(icon.font), None
 			except Exception:
 				pass
-		return name, None
+		return name, None, None
 
 	if isinstance(value, Icon):
-		return value.unicode, QFont(value.font)
+		if getattr(value, 'isVector', False):
+			return '', None, value
+		return value.unicode, QFont(value.font), None
 	# A comparison gives True or False; `true` is how YAML 1.2 keys it.
 	names = (str(value), str(value).lower()) if isinstance(value, (bool, np.bool_)) else (str(value),)
 	if (name := next((n for n in names if n in config['map']), None)) is not None:
 		return resolve(config['map'][name])
 	if config['map'] and not config['steps']:
-		return '', None  # a value the map does not name has no mark
+		return '', None, None  # a value the map does not name has no mark
 	if config['steps']:
 		try:
 			number = float(value)
 		except (TypeError, ValueError):
-			return str(value), None
+			return str(value), None, None
 		reached = [row for row in config['steps'] if row[0] <= number]
-		return resolve(reached[-1][1]) if reached else ('', None)
+		return resolve(reached[-1][1]) if reached else ('', None, None)
 	return resolve(str(value))
+
+
+def pinText(value: Any, config: Mapping) -> tuple[str, Optional[QFont]]:
+	"""What to draw for one pinned value: text, and the icon font it needs (None for plain text)."""
+	text, font, _ = pinChoice(value, config)
+	return text, font
 
 
 def pinSizePx(config: Mapping, dpi: float) -> float:
@@ -2387,7 +2400,18 @@ def pinPath(times: np.ndarray, xs: np.ndarray, ys: np.ndarray, pinTimes: np.ndar
 				angle = float(value) + config['rotate']
 			except (TypeError, ValueError):
 				continue
-		text, font = pinText(config['glyph'] if config['glyph'] else value, config)
+		text, font, vector = pinChoice(config['glyph'] if config['glyph'] else value, config)
+		if vector is not None:
+			# Path data, not a character: the glyph's square box centred on the pin, turned about its middle.
+			below = -1 if (config.get('only') and way > 0) else 1
+			y = rowY if rowY is not None else float(np.interp(t, times, ys)) + below * config['offset'] * size
+			place = QTransform().translate(x, y)
+			if angle is not None:
+				place.rotate(angle)
+			place.translate(-size / 2, -size / 2)
+			path.addPath(place.map(vector.painterPath(size)))
+			lastX = x
+			continue
 		if not text:
 			continue
 		font = font or QFont(QApplication.font())

@@ -756,6 +756,46 @@ def _missing(name: str) -> IconNotFound:
 	return IconNotFound(f'No glyph named {name!r}{hint}')
 
 
+#: Packs whose names the `[Icons] prefer` setting may stand in for: the weather vocabularies
+#: a plugin or an old dashboard writes. UI glyphs (`fa:`) and a pack asked for by a
+#: dashboard that means it (`kl:`, `meteo:`, `tb:`) are left alone.
+_PREFER_OVER = ('wi', 'wiv', 'mdi')
+
+
+def _preferred_prefix() -> str:
+	"""The pack named by `[Icons] prefer` (or `LEVITY_ICON_PREFER`), `''` when none is set."""
+	value = os.environ.get('LEVITY_ICON_PREFER')
+	if value is None:
+		try:
+			from LevityDash.lib.config import userConfig
+			value = userConfig.get('Icons', 'prefer', fallback='')
+		except Exception:
+			value = ''
+	return (value or '').strip().rstrip(':')
+
+
+def _preferred(prefix: str, glyph: str, style: Optional[str]) -> Optional[Icon]:
+	"""`wi:rain` drawn by the preferred pack, when it has that name or an alias for it.
+
+	Opt-in: nothing happens unless `[Icons] prefer` names a pack, and a name the pack does
+	not know stays with the pack that was asked for, so a swap never produces an error tile.
+	"""
+	if prefix not in _PREFER_OVER:
+		return None
+	wanted = _preferred_prefix()
+	if not wanted or wanted == prefix:
+		return None
+	pack = IconPack.get(wanted)
+	if pack is None:
+		return None
+	if not pack.hasName(glyph):
+		return None
+	try:
+		return pack.getIcon(glyph, None)
+	except (IconNotFound, KeyError):
+		return None
+
+
 def getIcon(name: str, style: Optional[str] = None) -> Icon:
 	"""`fa:solid`, `wi:day-sunny`, or a bare `day-sunny` found in any pack."""
 	if isinstance(name, Icon):
@@ -769,7 +809,10 @@ def getIcon(name: str, style: Optional[str] = None) -> Icon:
 		raw = raw[5:].strip()
 	if ':' in raw:
 		prefix, glyph = raw.split(':', 1)
-		return _pack(prefix.strip()).getIcon(glyph.strip(), style)
+		prefix, glyph = prefix.strip(), glyph.strip()
+		if (preferred := _preferred(prefix, glyph, style)) is not None:
+			return preferred
+		return _pack(prefix).getIcon(glyph, style)
 	if not raw:
 		raise IconNotFound('An empty string is not an icon name')
 
