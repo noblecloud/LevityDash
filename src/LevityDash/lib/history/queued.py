@@ -123,6 +123,17 @@ class QueuedBackend(HistoryBackend):
 					self._ready = True
 				self._send(batch)
 				self._ok()
+			except (TypeError, UnicodeError) as e:
+				# `Sample.encoded` already turns odd keys and types into text, so this is a last resort: send the rows
+				# one at a time and drop only the ones that still fail, so the rest of the batch is kept
+				dropped = 0
+				for sample in batch:
+					try:
+						self._send([sample])
+					except (TypeError, UnicodeError):
+						dropped += 1
+				log.error(f'{self.name}: dropped {dropped} of {len(batch)} rows that could not be encoded: {e}')
+				self._ok()
 			except Exception as e:  # noqa: BLE001
 				with self._cond:
 					self._queue.extendleft(reversed(batch))

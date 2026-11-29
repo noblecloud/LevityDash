@@ -162,3 +162,39 @@ def test_a_server_that_is_down_never_raises_and_keeps_the_rows(make):
 	assert backend.latest('P', 'log') is None
 	assert len(backend._queue) + backend._inflight >= 1
 	backend._stop = True
+
+
+class _Key(tuple):
+	"""Stands in for a CategoryItem: a tuple subclass that JSON cannot use as a dict key."""
+
+	def __str__(self):
+		return '.'.join(self)
+
+
+def test_a_value_keyed_by_something_other_than_text_still_encodes():
+	s = Sample('P', 'raw', 'k', time.time(), {_Key(('a', 'b')): 1, 'x': {_Key(('c',)): [_Key(('d',))]}})
+	assert '"a.b":1' in s.encoded() and '"c"' in s.encoded()
+
+
+def test_a_row_that_cannot_be_encoded_does_not_block_the_rows_behind_it():
+	from LevityDash.lib.history.queued import QueuedBackend
+
+	class Bad(QueuedBackend):
+		sent = []
+
+		def _prepare(self):
+			pass
+
+		def _send(self, batch):
+			for sample in batch:
+				if sample.key == 'bad':
+					raise TypeError('keys must be str')
+			self.sent.extend(s.key for s in batch)
+
+	b = Bad('http://x')
+	b.write([Sample('P', 'log', 'bad', time.time(), 1.0)])
+	b.flush(2)
+	b.write([Sample('P', 'log', 'good', time.time(), 1.0)])
+	b.flush(2)
+	assert 'good' in b.sent and len(b._queue) == 0 and 'bad' not in b.sent
+	b.close()
