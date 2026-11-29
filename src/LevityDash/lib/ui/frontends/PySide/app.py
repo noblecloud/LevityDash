@@ -20,7 +20,7 @@ from PySide6.QtCore import (
 	QByteArray, QEvent, QMimeData, QObject, QPointF, QRect, QRectF, QSize, Qt, QThread, QTimer, QUrl, Signal, Slot
 )
 from PySide6.QtGui import (
-	QColor, QCursor, QDesktopServices, QDrag, QFont, QIcon, QPainter, QPainterPath, QPixmapCache, QScreen, QShowEvent,
+	QColor, QCursor, QDesktopServices, QDrag, QFont, QIcon, QImage, QPainter, QPainterPath, QPixmapCache, QScreen, QShowEvent,
 	QSurfaceFormat, QTransform, QPixmap, QAction, QActionGroup
 )
 from PySide6.QtOpenGLWidgets import QOpenGLWidget
@@ -250,7 +250,44 @@ class LevityScene(RendererScene):
 			self._backdropValue = value
 			self.refreshBackdrop()
 
+	@property
+	def glassBorders(self):
+		"""Borders drawn as glass (`border.glass`): they rebuild their face when the ground changes."""
+		if getattr(self, '_glassBorders', None) is None:
+			import weakref
+			self._glassBorders = weakref.WeakSet()
+		return self._glassBorders
+
+	@property
+	def groundVersion(self) -> int:
+		return getattr(self, '_groundVersion', 0)
+
+	def groundArray(self, scale: float = 1.0):
+		"""The ground (colour, gradient and stars, without any item) as an H x W x 3 float array at `scale`, for glass faces. Kept until the ground changes."""
+		import numpy as np
+		key = (self.groundVersion, scale, self.sceneRect().getRect())
+		cache = getattr(self, '_groundArray', None)
+		if cache is None or cache[0] != key:
+			rect = self.sceneRect()
+			image = QImage(max(1, round(rect.width()*scale)), max(1, round(rect.height()*scale)), QImage.Format_RGBA8888)
+			image.fill(Qt.black)
+			painter = QPainter(image)
+			painter.scale(scale, scale)
+			painter.translate(-rect.topLeft())
+			self.drawBackground(painter, rect)
+			painter.end()
+			raw = np.frombuffer(image.constBits(), np.uint8).reshape(image.height(), image.bytesPerLine()//4, 4)[:, :image.width(), :3]
+			self._groundArray = cache = (key, raw.astype(np.float32)/255)
+		return cache[1]
+
 	def refreshBackdrop(self):
+		self._groundVersion = self.groundVersion + 1
+		self._groundArray = None
+		for border in list(self.glassBorders):
+			try:
+				border.update()
+			except RuntimeError:  # deleted while the dashboard reloads
+				self.glassBorders.discard(border)
 		self._backdropCache = None
 		self._occluders = None
 		self.invalidate(self.sceneRect(), QGraphicsScene.SceneLayer.BackgroundLayer)

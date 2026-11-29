@@ -1,0 +1,20 @@
+# Glass cards: `border.glass` makes a card's face a pane of glass over the dashboard's ground (frost, or liquid with a bent rim).
+# Only the ground is behind the glass, so give the dashboard a ground worth looking through (here the live sky).
+# Render: render_dashboard.py OUT.png --levity THIS --scenario hot-clear-day
+background: sky
+items:
+  - type: grid
+    name: glass
+    spacing: 3%
+    geometry: {x: 3%, y: 4%, width: 94%, height: 92%}
+    grid: {columns: [1fr, 1fr, 1fr], rows: [1fr, 1fr]}
+    shared:
+      title: {matchingGroup: {group: glassTitle@glass, matchAll: true}}
+      display: {valueLabel: {matchingGroup: {group: glassValue@glass, matchAll: true}}}
+    items:
+      - {type: realtime.text, key: environment.temperature.temperature, title: Frost, border: {enabled: true, radius: 12%, weight: 0, glass: frost}}
+      - {type: realtime.text, key: environment.humidity.humidity, title: Liquid, border: {enabled: true, radius: 12%, weight: 0, glass: liquid}}
+      - {type: realtime.text, key: environment.pressure.pressure, title: Clear, border: {enabled: true, radius: 12%, weight: 0, glass: {style: liquid, tint-amount: 0.05, blur: 0.02, refraction: 0.3}}}
+      - {type: realtime.text, key: environment.wind.speed.speed, title: Deep frost, border: {enabled: true, radius: 12%, weight: 0, glass: {style: frost, tint: '#0a1a30', tint-amount: 0.5, blur: 0.07}}}
+      - {type: realtime.text, key: environment.light.uvi, title: Strong lens, border: {enabled: true, radius: 12%, weight: 0, glass: {style: liquid, refraction: 0.4}}}
+      - {type: realtime.text, key: environment.temperature.dewpoint, title: Flat (no glass), border: {enabled: true, radius: 12%, weight: 0, fill: '#ffffff22'}}

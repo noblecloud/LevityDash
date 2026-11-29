@@ -20,7 +20,7 @@ from math import prod
 from PySide6.QtCore import (
 	QByteArray, QMargins, QMimeData, QPoint, QPointF, QRect, QRectF, QSize, QSizeF, Qt, QThread, QTimer, Signal, Slot
 )
-from PySide6.QtGui import QBrush, QColor, QDrag, QFocusEvent, QPainter, QPainterPath, QPen, QPixmap, QTransform
+from PySide6.QtGui import QBrush, QColor, QDrag, QFocusEvent, QImage, QPainter, QPainterPath, QPen, QPixmap, QTransform
 from PySide6.QtWidgets import (
 	QApplication, QFileDialog, QGraphicsItem, QGraphicsItemGroup, QGraphicsPathItem, QGraphicsSceneDragDropEvent,
 	QGraphicsSceneMouseEvent, QStyleOptionGraphicsItem
@@ -36,6 +36,7 @@ from LevityDash.lib.layout.anchor import Anchor, place as place_anchor
 from LevityDash.lib.ui.Groups import SizeGroup
 from LevityDash.lib.ui.bound_number import BoundNumber, NumberSlots, decodeNumber
 from LevityDash.lib.ui.colors import Color
+from LevityDash.lib.ui.glass import Glass
 from LevityDash.lib.ui.Geometry import (
 	AlignmentFlag, Dimension, DimensionType, Edge, Geometry, LocationFlag, Margins, Padding, parseSize, polygon_area, Position, Size,
 	size_px, PositionLiteral
@@ -140,11 +141,46 @@ class Border(QGraphicsPathItem, Stateful, tag=...):
 		pen.setWidthF(weight)
 		pen.setColor(color.QColor)
 		fill = getattr(self, '_fill', None)
-		filled = fill is not None and self.edges == LocationFlag.Edges
+		glassed = self._glassed()
+		filled = (fill is not None or glassed) and self.edges == LocationFlag.Edges
 		self.setPen(Qt.NoPen if filled and weight <= 0 else pen)
-		self.setBrush(fill.QColor if filled else Qt.NoBrush)
+		self.setBrush(fill.QColor if fill is not None and not glassed and self.edges == LocationFlag.Edges else Qt.NoBrush)
 		# a fill sits behind what the parent holds; a line sits on top, as before
 		self.setFlag(self.GraphicsItemFlag.ItemStacksBehindParent, filled)
+		self._face = None
+		self.update()
+
+	def _glassed(self) -> bool:
+		return getattr(self, '_glass', None) is not None and self.edges == LocationFlag.Edges
+
+	def paint(self, painter, option, widget=None):
+		if self._glassed():
+			self._paintGlass(painter)
+		super().paint(painter, option, widget)
+
+	def _paintGlass(self, painter) -> None:
+		"""The face of the card: the scene's ground behind it, blurred and bent (`lib/ui/glass.py`), drawn as one image.
+		Built again only when the card's size, place, style or the ground changes."""
+		scene = self.scene()
+		if scene is None or not hasattr(scene, "groundArray"):
+			return
+		scene.glassBorders.add(self)
+		rect = self.path().boundingRect()
+		scale = round(painter.worldTransform().m11()*(painter.device().devicePixelRatioF() if painter.device() else 1.0), 2) or 1.0
+		origin = self.mapToScene(rect.topLeft())
+		key = (rect.width(), rect.height(), round(origin.x()), round(origin.y()), scale, self._glass.key(), self.radius_px(rect), scene.groundVersion)
+		face = getattr(self, '_face', None)
+		if face is None or face[0] != key:
+			from LevityDash.lib.ui import glass as glassFaces
+			import numpy as np
+			ground = scene.groundArray(scale)
+			w, h = max(1, round(rect.width()*scale)), max(1, round(rect.height()*scale))
+			x, y = round((origin.x() - scene.sceneRect().x())*scale), round((origin.y() - scene.sceneRect().y())*scale)
+			pixels = np.ascontiguousarray((glassFaces.render(ground, x, y, w, h, self.radius_px(rect)*scale, self._glass)*255 + .5).astype(np.uint8))
+			image = QImage(pixels.data, w, h, w*4, QImage.Format_RGBA8888).copy()
+			image.setDevicePixelRatio(scale)
+			face = self._face = (key, image)
+		painter.drawImage(rect.topLeft(), face[1])
 
 	@StateProperty(default=LocationFlag.Edges, allowNone=False, after=updatePath)
 	def edges(self) -> LocationFlag:
@@ -418,6 +454,45 @@ class Border(QGraphicsPathItem, Stateful, tag=...):
 		except Exception:
 			log.error(f'{value!r} is not a valid border fill. Using no fill.')
 			return None
+
+	@StateProperty(default=None, allowNone=True, after=updatePen)
+	def glass(self) -> Glass | None:
+		"""Makes the border a pane of glass over the dashboard's ground: `frost` or `liquid`, on all edges, following `radius`.
+
+		The ground behind the card is blurred and stained; `liquid` also bends it inward at the edge, splits the colours a little and
+		lights the rim from the top left. Only the ground is behind the glass, not other cards. Sizes are shares of the card's shorter side.
+		A mapping takes `style`, `tint` (a colour), `tint-amount` (0 to 1), `blur`, `refraction` and `shine`. With `weight: 0` there is no line.
+
+		Example Config
+		--------------
+		```yaml
+		border: {enabled: true, radius: 14%, weight: 0, glass: liquid}
+		border: {enabled: true, radius: 14%, weight: 0, glass: {style: frost, tint: '#0a1a30', tint-amount: 0.35, blur: 0.06}}
+		```
+		"""
+		return getattr(self, '_glass', None)
+
+	@glass.setter
+	def glass(self, value):
+		self._glass = value
+
+	@glass.decode
+	def glass(self, value):
+		from LevityDash.lib.ui import glass as glassFaces
+		try:
+			return glassFaces.decode(value)
+		except (ValueError, TypeError) as error:
+			log.error(f'{error}. Using no glass.')
+			return None
+
+	@glass.encode
+	def glass(self, value):
+		if value is None:
+			return None
+		default = type(value)()
+		changed = {k: v for k, v in (('tint', list(value.tint)), ('tint-amount', value.tintAmount), ('blur', value.blur), ('refraction', value.refraction), ('shine', value.shine))
+		           if getattr(default, {'tint-amount': 'tintAmount'}.get(k, k)) != (tuple(v) if k == 'tint' else v)}
+		return value.style if not changed else {'style': value.style, **changed}
 
 	@StateProperty(default=False, allowNone=False)
 	def enabled(self) -> bool:
