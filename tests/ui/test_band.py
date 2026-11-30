@@ -214,3 +214,43 @@ def test_saving_mid_step_keeps_the_cards_opaque(dashboard, slot):
 	assert all('opacity' not in c.state for c in shown)  # 1.0 is the default, so nothing is written at all
 	band._stopClock()
 	assert all(c.opacity() == 1.0 for c in shown)
+
+
+class _Wheel:
+	def __init__(self, delta):
+		self._delta, self.accepted = delta, False
+
+	def delta(self):
+		return self._delta
+
+	def accept(self):
+		self.accepted = True
+
+	def ignore(self):
+		self.accepted = False
+
+
+def test_swipe_moves_the_cards_and_settles_on_one(dashboard, slot):
+	band = make(slot, mode='step', gap='0%')
+	pump(dashboard.app, 0.3)
+	stride = band._stride() * band._length() * band._deviceScale()
+	event = _Wheel(-stride * 0.6)  # fingers drag the content left by 0.6 of a card
+	band.wheelEvent(event)
+	assert event.accepted
+	assert band.position == pytest.approx(0.6, abs=0.01)  # follows the gesture, not a whole page
+	pump(dashboard.app, 0.8)
+	assert band.position == pytest.approx(1.0)  # settled on the next card
+	assert not band._swiping
+
+
+def test_small_swipe_falls_back_and_hidden_cards_reachable(dashboard, slot):
+	band = make(slot, count=6, mode='step', gap='0%')
+	pump(dashboard.app, 0.3)
+	stride = band._stride() * band._length() * band._deviceScale()
+	band.wheelEvent(_Wheel(-stride * 0.1))
+	pump(dashboard.app, 0.8)
+	assert band.position == pytest.approx(0.0, abs=0.01)
+	for _ in range(3):
+		band.wheelEvent(_Wheel(-stride * 1.0))
+	pump(dashboard.app, 0.8)
+	assert band.position == pytest.approx(3.0)

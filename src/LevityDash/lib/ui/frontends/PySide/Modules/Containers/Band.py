@@ -16,6 +16,8 @@
       ...
 ```
 
+A swipe on the trackpad (or the wheel) moves the cards with it, and they settle on a whole item when it stops.
+
 Every item is as long as `(band - gaps) / visible` and as wide as the band is tall (or the other way round when the
 band scrolls up or down). The items sit in a ring: the one that leaves one end comes in at the other, so the wrap has no
 seam. A band needs at least `visible + 1` items to scroll; with fewer it shows them in a row and stands still.
@@ -50,6 +52,9 @@ log = guiLog.getChild(__name__)
 
 MODES = {'step': 'step', 'piecewise': 'step', 'page': 'step', 'pages': 'step',
          'continuous': 'continuous', 'marquee': 'continuous', 'smooth': 'continuous'}
+SWIPE_IDLE_MS = 140      # no wheel event for this long: the swipe, and its momentum, are over
+SWIPE_SETTLE_MS = 260    # the glide onto a whole item
+SWIPE_BIAS = 0.35        # a swipe that gets this far past an item carries on to the next one
 DIRECTIONS = ('left', 'right', 'up', 'down')
 
 
@@ -91,6 +96,11 @@ class Band(Panel, tag='band'):
 		self._frameTimer.timeout.connect(self._frame)
 		self._animation: Optional[QVariantAnimation] = None
 		self._snapshots: dict = {}
+		self._swiping = False
+		self._swipeDirection = 0.0
+		self._swipeTimer = QTimer()
+		self._swipeTimer.setSingleShot(True)
+		self._swipeTimer.timeout.connect(self._swipeEnded)
 		super().__init__(*args, **kwargs)
 		self.setFlag(QGraphicsItem.GraphicsItemFlag.ItemClipsChildrenToShape, True)
 
@@ -253,6 +263,74 @@ class Band(Panel, tag='band'):
 			animation.start()
 		except Exception:
 			log.exception('band could not step; stopping it')
+
+	# section swipe
+
+	def wheelEvent(self, event) -> None:
+		"""A trackpad swipe or the wheel moves the cards with the fingers, a fraction of an item at a time.
+
+		The clock waits while the swipe (and the momentum after it) lasts; a moment after the last event the ring
+		settles on a whole item in the direction it was going, then the clock carries on from there.
+		"""
+		if not self.running or not self.isVisible():
+			super().wheelEvent(event)
+			return
+		delta = float(event.delta() if hasattr(event, 'delta') else event.angleDelta().y())
+		if not delta:
+			event.accept()
+			return
+		stride = self._stride() * self._length() * self._deviceScale()
+		if stride <= 0:
+			super().wheelEvent(event)
+			return
+		if not self._swiping:
+			self._beginSwipe()
+		step = -self.sign * delta / stride
+		self._swipeDirection = 1.0 if step > 0 else -1.0
+		self.place((self._position + step) % len(self.shown))
+		self._swipeTimer.start(SWIPE_IDLE_MS)
+		event.accept()
+
+	def _beginSwipe(self) -> None:
+		"""Stop the clock where it is, without settling, and slide pictures of the cards instead of repainting them."""
+		self._swiping = True
+		self._dwellTimer.stop()
+		self._frameTimer.stop()
+		animation, self._animation = self._animation, None
+		if animation is not None:
+			animation.stop()
+		if self._mode == 'step':
+			self._freeze()
+
+	def _swipeEnded(self) -> None:
+		if not self._swiping:
+			return
+		if self._mode == 'continuous' or not self.shown:
+			self._swiping = False
+			self._restart()
+			return
+		count = len(self.shown)
+		target = float(round(self._position + SWIPE_BIAS * self._swipeDirection))
+		start = self._position
+		if abs(target - start) < 1e-3:
+			self._swiping = False
+			self._arrive(target % count)
+			return
+		animation = QVariantAnimation()
+		animation.setStartValue(float(start))
+		animation.setEndValue(float(target))
+		animation.setDuration(SWIPE_SETTLE_MS)
+		animation.setEasingCurve(QEasingCurve.Type.OutCubic)
+		animation.valueChanged.connect(lambda value: self.place(float(value) % count))
+		animation.finished.connect(self._swipeSettled(target % count))
+		self._animation = animation
+		animation.start()
+
+	def _swipeSettled(self, position: float):
+		def settled() -> None:
+			self._swiping = False
+			self._arrive(position)
+		return settled
 
 	def _arrive(self, position: float) -> None:
 		self._animation = None
