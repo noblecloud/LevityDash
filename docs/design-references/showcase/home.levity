@@ -2573,6 +2573,7 @@ items:
         place: false
         radius: 4%
         hide-when-clear: true
+        smooth: flow
         geometry:
           x: 6.579%
           y: 13.22%

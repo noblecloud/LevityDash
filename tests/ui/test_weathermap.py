@@ -601,3 +601,96 @@ def test_a_radar_card_stays_out_until_the_radar_answers(dashboard, monkeypatch):
 		assert not radarCard.condition.holds and band.shown == band.choices[:1]
 	finally:
 		sandbox.delete()
+
+
+# -- smooth radar (motion.py) ---------------------------------------------------------------------------------------
+
+from LevityDash.lib.ui.frontends.PySide.Modules.Displays.weathermap import motion  # noqa: E402
+
+
+def _blob(shape, cy, cx, radius=40.0):
+	y, x = np.mgrid[0:shape[0], 0:shape[1]]
+	return np.clip(1 - np.hypot(y - cy, x - cx)/radius, 0, 1).astype(np.float32)
+
+
+def test_flow_finds_how_far_the_rain_moved():
+	a, b = _blob((256, 256), 100, 100), _blob((256, 256), 106, 116)
+	flow = motion.estimateFlow(a, b)
+	dy, dx = flow[100, 100]
+	assert abs(dy - 6) <= 3 and abs(dx - 16) <= 3
+
+
+def test_no_rain_is_no_motion():
+	flow = motion.estimateFlow(np.zeros((128, 128), np.float32), np.zeros((128, 128), np.float32))
+	assert flow.shape == (128, 128, 2) and not flow.any()
+
+
+def test_a_picture_between_puts_the_storm_part_way_along_and_keeps_it_whole():
+	a, b = _blob((256, 256), 100, 100), _blob((256, 256), 100, 120)
+	middle = motion.inBetween(a, b, 3, 'flow')[1].astype(float)/255  # t = 1/2
+	cy, cx = np.unravel_index(middle.argmax(), middle.shape)
+	assert abs(cy - 100) <= 2 and abs(cx - 110) <= 2
+	assert middle.max() > 0.9  # moved, not two half-strength ghosts
+	faded = motion.inBetween(a, b, 3, 'fade')[1].astype(float)/255
+	assert faded.max() < 0.75
+
+
+def test_in_between_pictures_are_the_colour_tables_index():
+	a, b = np.full((8, 8), 0.2, np.float32), np.full((8, 8), 0.6, np.float32)
+	pictures = motion.inBetween(a, b, 3, 'fade')
+	assert [p.dtype for p in pictures] == [np.uint8]*3
+	assert [int(p[0, 0]) for p in pictures] == [int(v*255 + 0.5) for v in (0.3, 0.4, 0.5)]
+	assert motion.inBetween(a, b, 3, 'off') == [] and motion.inBetween(a, b, 0) == []
+
+
+def test_a_mosaic_puts_each_tile_in_its_place_and_leaves_gaps_clear():
+	one, two = np.full((4, 4), 0.5, np.float32), np.full((4, 4), 1.0, np.float32)
+	whole, origin = motion.mosaic([(3, 7, one), (4, 8, two)], 4)
+	assert origin == (3, 7) and whole.shape == (8, 8)
+	assert whole[0, 0] == 0.5 and whole[7, 7] == 1.0 and whole[0, 7] == 0 and whole[7, 0] == 0
+
+
+@pytest.mark.parametrize('bad', ['wobble', 3])
+def test_smooth_takes_off_fade_or_flow(dashboard, offline, bad):
+	sandbox, item = _map(dashboard, layer='radar')
+	try:
+		item.smooth = True
+		assert item.smooth == 'flow'
+		item.smooth = 'Fade'
+		assert item.smooth == 'fade'
+		with pytest.raises(ValueError):
+			item.smooth = bad
+	finally:
+		sandbox.delete()
+
+
+def test_the_loop_plays_pictures_between_frames_once_they_are_made(dashboard, offline):
+	sandbox, item = _map(dashboard, layer='radar', speed=400, smooth='flow', **{'smooth-steps': 3})
+	try:
+		_wait(dashboard, lambda: len(item._frames) == 3)
+		_wait(dashboard, lambda: all(item._complete(f, item._viewport().tiles(7)) for f in item._frames))
+		vp = item._viewport()
+		_wait(dashboard, lambda: item._tweensFor(0, vp) is not None and item._tweensFor(1, vp) is not None, timeout=10)
+		pictures, rect = item._tweensFor(0, vp)
+		assert len(pictures) == 3 and rect[2] > 0 and rect[3] > 0
+		subs = set()
+		_wait(dashboard, lambda: subs.add(item._sub) or subs >= {0, 1, 2, 3}, timeout=8)
+		item._paused = True
+		item._schedule()
+		item._shown, item._sub = 0, 2
+		assert item._betweenImage(vp) is not None
+		image = _grab(item)
+		assert image.pixelColor(image.width()//2, image.height()//2).alpha() > 0
+	finally:
+		sandbox.delete()
+
+
+def test_no_pictures_are_made_when_smooth_is_off(dashboard, offline):
+	sandbox, item = _map(dashboard, layer='radar', speed=50)
+	try:
+		_wait(dashboard, lambda: len(item._frames) == 3)
+		_wait(dashboard, lambda: all(item._complete(f, item._viewport().tiles(7)) for f in item._frames))
+		dashboard.app.processEvents()
+		assert item._tweens == {} and item._tweenAsked is None
+	finally:
+		sandbox.delete()
