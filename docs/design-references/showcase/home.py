@@ -31,7 +31,7 @@ def radarCard():
 	x, iw = 2 + px, CW - 2 * px
 	top = Y + py + CAP + 0.6  # noqa: F405
 	radar = {'type': 'map', 'name': 'radar', 'layer': 'radar', 'scheme': 'darksky', 'zoom': 7, 'borders': 1.6, 'legend': False,
-	         'place': False, 'radius': '4%', 'hide-when-clear': True, 'geometry': g(x, top, iw, Y + H - py - top)}  # noqa: F405
+	         'place': False, 'radius': '4%', 'hide-when-clear': True, 'smooth': 'flow', 'geometry': g(x, top, iw, Y + H - py - top)}  # noqa: F405
 	fill = {'color': {'color': '$surface', 'mix': {'with': '$info', 'by': 0.14}}, 'alpha': 0.62}
 	card = nest('radarCard', (2, Y, CW, H), [cap_('RADAR', g(x, Y + py, iw, CAP), '$info'), radar], fill=fill)  # noqa: F405
 	del card['geometry']  # the band places its cards
@@ -44,7 +44,21 @@ def board():
 	slots = band['items']
 	after = next((i + 1 for i, slot in enumerate(slots) if slot.get('name') == 'rainCard'), len(slots))
 	slots.insert(after, radarCard())
+	raise_(doc)
 	return doc
+
+
+def raise_(node, look='rim'):
+	"""Every filled card gets `border.raised` (Neal's pick, 11-30), so the cards stand off the sky."""
+	if isinstance(node, dict):
+		border = node.get('border')
+		if isinstance(border, dict) and border.get('enabled') and border.get('fill') and 'raised' not in border:
+			border['raised'] = look
+		for value in node.values():
+			raise_(value, look)
+	elif isinstance(node, list):
+		for value in node:
+			raise_(value, look)
 
 
 if __name__ == '__main__':

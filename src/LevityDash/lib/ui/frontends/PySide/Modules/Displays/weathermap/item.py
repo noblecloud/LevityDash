@@ -14,6 +14,8 @@
   opacity: 0.9                # of the data layer; left out: 0.92 for radar, 0.74 for the fields
   animate: true               # radar: loop the last two hours; false shows the latest picture
   speed: 600                  # radar: milliseconds a frame shows (the newest one stays three times as long)
+  smooth: flow                # radar: off | fade | flow; pictures between the 10 minute frames (flow moves the rain)
+  smooth-steps: 7             # radar: how many pictures between two frames
   refresh: 300                # radar: seconds between asking for new pictures
   marker: true                # a dot where [Location] is
   legend: true                # the colour scale, bottom left
@@ -33,11 +35,17 @@ The base map is Esri's grey canvas, read as sea and land and tinted with the the
 so it sits in the dashboard instead of on it. Click the map to pause or resume the radar loop. Tiles are cached on disk.
 Free services, no keys; their terms ask for credit, which is printed small in the corner.
 
-Geometry lives in `geo.py`, the sources in `data.py`, colour in `palette.py`, spline smoothing in `field.py` and thread
-handling in `loader.py`; this file reads the settings and paints.
+`smooth: flow` works out how the rain moved between each pair of frames and makes `smooth-steps` pictures that carry
+it along that path (`motion.py`), so the loop glides instead of jumping. They are made once per pair, one pair at a
+time on a worker, and kept as one byte a pixel; playing the loop only draws them. A new frame every 10 minutes
+costs one new pair. `fade` blends without moving, for a slower machine.
+
+Geometry lives in `geo.py`, the sources in `data.py`, colour in `palette.py`, spline smoothing in `field.py`, the
+in-between pictures in `motion.py` and thread handling in `loader.py`; this file reads the settings and paints.
 """
 from __future__ import annotations
 
+import math
 import time
 from datetime import datetime
 from typing import Optional
@@ -51,7 +59,7 @@ from LevityDash.lib.log import LevityPluginLog
 from LevityDash.lib.stateful import StateProperty
 from LevityDash.lib.ui.colors import theme
 from LevityDash.lib.ui.frontends.PySide.Modules.Panel import Panel
-from LevityDash.lib.ui.frontends.PySide.Modules.Displays.weathermap import data, palette
+from LevityDash.lib.ui.frontends.PySide.Modules.Displays.weathermap import data, motion, palette
 from LevityDash.lib.ui.frontends.PySide.Modules.Displays.weathermap.field import upsample, wrapDegrees
 from LevityDash.lib.ui.frontends.PySide.Modules.Displays.weathermap.geo import Viewport
 from LevityDash.lib.ui.frontends.PySide.Modules.Displays.weathermap.loader import Loader, toArray, toImage
@@ -170,6 +178,9 @@ class WeatherMap(Panel, tag='map'):
 		self._range: Optional[tuple[float, float]] = None
 		self._tiles: Optional[str] = None
 		self._paused = False
+		self._smooth = 'off'
+		self._smoothSteps = 7
+		self._sub = 0  #: which in-between picture after `_shown` is up; 0 is the frame itself
 		# data
 		self._frames: list[data.Frame] = []
 		self._framesAt = 0.0
@@ -178,6 +189,10 @@ class WeatherMap(Panel, tag='map'):
 		self._tint: dict = {}
 		self._radar: dict = {}  #: echo strength per tile, 0..1 floats
 		self._radarImages: dict = {}  #: those painted in the scheme
+		self._tweens: dict = {}  #: (from, to, view, mode, steps) -> ([one byte a pixel, ...], (x, y, w, h))
+		self._tweenAsked = None  #: the pair being made now; one at a time keeps the burst small
+		self._tweenImage: Optional[tuple] = None  #: (key, index, scheme, QImage): the one on screen
+		self._colorTables: dict = {}
 		self._fieldGrid: Optional[data.FieldGrid] = None
 		self._fieldKey = None
 		self._fieldAt = 0.0
@@ -296,6 +311,7 @@ class WeatherMap(Panel, tag='map'):
 		if self._layer == 'radar':
 			self._askFrames()
 			self._askRadarTiles(vp)
+			self._askTweens(vp)
 			self._schedule()
 		elif self._layer in ('temperature', 'wind', 'clouds'):
 			self._askFields(vp)
@@ -342,10 +358,71 @@ class WeatherMap(Panel, tag='map'):
 		self._fieldKey = key
 		self._loader.request(('fields',), lambda: data.fetchFields(points, ttl=_FIELD_REFRESH/2), self._arrived)
 
+	def _smoothing(self) -> bool:
+		return self._smooth != 'off' and self._layer == 'radar' and self._animate and self._smoothSteps > 0
+
+	def _tweenKey(self, index: int, vp: Viewport):
+		"""The in-between pictures from frame `index` to the next, for this view and these settings."""
+		if not 0 <= index < len(self._frames) - 1:
+			return None
+		view = (round(vp.lat, 4), round(vp.lon, 4), round(vp.zoom, 3), round(vp.width), round(vp.height))
+		return 'tween', self._frames[index].time, self._frames[index + 1].time, view, self._smooth, self._smoothSteps
+
+	def _radarView(self, vp: Viewport, frame: data.Frame) -> Optional[tuple[np.ndarray, tuple]]:
+		"""The frame's echo strength over the view as one array, and the item rect it covers. None while a tile is missing."""
+		spots = vp.tiles(data.RADAR_MAX_ZOOM)
+		if not spots:
+			return None
+		size = spots[0].size
+		left, top = min(s.left for s in spots), min(s.top for s in spots)
+		tiles = []
+		for spot in spots:
+			values = self._radar.get(('radar', frame.time, *spot.key))
+			if values is None:
+				return None
+			tiles.append((round((spot.left - left)/size), round((spot.top - top)/size), values))
+		tile = int(tiles[0][2].shape[0])
+		whole, _ = motion.mosaic(tiles, tile)
+		k = tile/size  # array pixels per item pixel
+		x0, y0 = max(0, int(math.floor(-left*k))), max(0, int(math.floor(-top*k)))
+		x1, y1 = min(whole.shape[1], int(math.ceil((vp.width - left)*k))), min(whole.shape[0], int(math.ceil((vp.height - top)*k)))
+		if x1 - x0 < 2 or y1 - y0 < 2:
+			return None
+		rect = (left + x0/k, top + y0/k, (x1 - x0)/k, (y1 - y0)/k)
+		return np.ascontiguousarray(whole[y0:y1, x0:x1]), rect
+
+	def _askTweens(self, vp: Optional[Viewport] = None):
+		"""Start making the in-between pictures of the newest pair that has none, if nothing is being made now.
+		Only while the map is on screen: a map held out of its band waits until it shows."""
+		if self._tweenAsked is not None or not self._smoothing() or not self._ready or self._loader is None or not self.isVisible():
+			return
+		vp = vp or self._viewport()
+		if vp is None:
+			return
+		for index in range(len(self._frames) - 2, -1, -1):
+			key = self._tweenKey(index, vp)
+			if key is None or key in self._tweens or not self._due(key):
+				continue
+			early = self._radarView(vp, self._frames[index])
+			late = early and self._radarView(vp, self._frames[index + 1])
+			if not late:
+				continue
+			(a, rect), (b, _) = early, late
+			steps, mode = self._smoothSteps, self._smooth
+			if self._loader.request(key, lambda a=a, b=b: (motion.inBetween(a, b, steps, mode), rect), self._arrived):
+				self._tweenAsked = key
+			return
+
+	def _tweensFor(self, index: int, vp: Viewport) -> Optional[tuple]:
+		key = self._tweenKey(index, vp) if self._smoothing() else None
+		return None if key is None else self._tweens.get(key)
+
 	# -- answers ------------------------------------------------------------------------------
 
 	def _arrived(self, key, result, error):
 		kind = key[0]
+		if kind == 'tween' and key == self._tweenAsked:
+			self._tweenAsked = None
 		if error is not None:
 			self._failed[key] = time.monotonic()
 			if kind not in self._warned:  # once per kind: a tile that 404s must not fill the log
@@ -358,9 +435,14 @@ class WeatherMap(Panel, tag='map'):
 		self._failed.pop(key, None)
 		if kind in ('base', 'labels'):
 			_remember(self._base, key, result)
+		elif kind == 'tween':
+			_remember(self._tweens, key, result, limit=max(24, 2*len(self._frames)))
+			self._askTweens()
+			return  # nothing on screen changes until the loop reaches it
 		elif kind == 'radar':
 			_remember(self._radar, key, result, limit=_TILE_LIMIT*2)
 			self._judgeEcho()
+			self._askTweens()
 		elif kind == 'index':
 			self._frames = result
 			self._framesAt = time.monotonic()
@@ -400,14 +482,25 @@ class WeatherMap(Panel, tag='map'):
 			return
 		spots = vp.tiles(data.RADAR_MAX_ZOOM)
 		count = len(self._frames)
+		between = self._tweensFor(self._shown, vp)
+		if between is not None and self._sub < len(between[0]) and self._complete(self._frames[self._shown], spots):
+			self._sub += 1  # the next picture between this frame and the one after
+			self.update()
+			self._stepper.start(max(16, int(self._speed/(len(between[0]) + 1))))
+			return
+		self._sub = 0
 		for hop in range(1, count + 1):  # the next picture that has all its tiles
 			index = (self._shown + hop) % count
 			if self._complete(self._frames[index], spots):
 				self._shown = index
 				break
 		self.update()
-		last = self._shown == count - 1
-		self._stepper.start(self._speed*3 if last else self._speed)
+		if self._shown == count - 1:
+			self._stepper.start(self._speed*3)
+		elif (ahead := self._tweensFor(self._shown, vp)) is not None:
+			self._stepper.start(max(16, int(self._speed/(len(ahead[0]) + 1))))
+		else:
+			self._stepper.start(self._speed)
 
 	def mousePressEvent(self, mouseEvent):
 		if mouseEvent.button() == Qt.MouseButton.LeftButton and self.pickAt(mouseEvent.pos()):
@@ -580,6 +673,42 @@ class WeatherMap(Panel, tag='map'):
 	@speed.decode
 	def speed(self, value) -> int:
 		return max(50, min(10_000, int(value)))
+
+	@StateProperty(key='smooth', default='off', allowNone=False, after=_reload)
+	def smooth(self) -> str:
+		"""Radar: `flow` makes pictures between the 10 minute frames that move the rain along its path, `fade` blends
+		them without moving, `off` steps from frame to frame. Made once per pair of frames, on a worker."""
+		return self._smooth
+
+	@smooth.setter
+	def smooth(self, value: str):
+		self._smooth = self._smoothValue(value)
+		self._sub = 0
+		self._tweenImage = None
+
+	@smooth.decode
+	def smooth(self, value) -> str:
+		return self._smoothValue(value)
+
+	@staticmethod
+	def _smoothValue(value) -> str:
+		if isinstance(value, bool):
+			return 'flow' if value else 'off'
+		return _oneOf('smooth', str(value).strip().lower(), motion.MODES)
+
+	@StateProperty(key='smooth-steps', default=7, allowNone=False, after=_reload)
+	def smoothSteps(self) -> int:
+		"""Radar: how many pictures `smooth` puts between two frames, 1 to 30. Each one shows `speed / (steps + 1)` ms."""
+		return self._smoothSteps
+
+	@smoothSteps.setter
+	def smoothSteps(self, value: int):
+		self._smoothSteps = value
+		self._sub = 0
+
+	@smoothSteps.decode
+	def smoothSteps(self, value) -> int:
+		return max(1, min(30, int(value)))
 
 	@StateProperty(key='refresh', default=300.0, allowNone=False, after=_reload)
 	def refreshSeconds(self) -> float:
@@ -876,6 +1005,9 @@ class WeatherMap(Panel, tag='map'):
 
 	def _paintLayer(self, painter: QPainter, vp: Viewport, rect: QRectF):
 		if self._layer == 'radar':
+			if self._sub and (image := self._betweenImage(vp)) is not None:
+				painter.drawImage(QRectF(*image[0]), image[1])
+				return
 			frame = self._currentFrame(vp)
 			if frame is None:
 				return
@@ -900,6 +1032,30 @@ class WeatherMap(Panel, tag='map'):
 			image = toImage(palette.colorize(intensity, palette.lut(palette.precipRamp(self._scheme))))
 			_remember(self._radarImages, cached, image, limit=_TILE_LIMIT*2)
 		return image
+
+	def _colorTable(self) -> list[int]:
+		"""The scheme's rain colours as a Qt colour table (`#AARRGGBB` ints), index = strength*255."""
+		table = self._colorTables.get(self._scheme)
+		if table is None:
+			rgba = palette.lut(palette.precipRamp(self._scheme)).astype(np.uint32)
+			table = self._colorTables[self._scheme] = [int(v) for v in (rgba[:, 3] << 24) | (rgba[:, 0] << 16) | (rgba[:, 1] << 8) | rgba[:, 2]]
+		return table
+
+	def _betweenImage(self, vp: Viewport) -> Optional[tuple]:
+		"""`(rect, QImage)` for the in-between picture on screen, or None (draw the frame)."""
+		key = self._tweenKey(self._shown, vp) if self._smoothing() else None
+		between = None if key is None else self._tweens.get(key)
+		if between is None or not 0 < self._sub <= len(between[0]):
+			return None
+		index = self._sub - 1
+		held = self._tweenImage
+		if held is None or held[:3] != (key, index, self._scheme):
+			values = np.ascontiguousarray(between[0][index])
+			h, w = values.shape
+			image = QImage(values.data, w, h, w, QImage.Format.Format_Indexed8).copy()
+			image.setColorTable(self._colorTable())
+			held = self._tweenImage = (key, index, self._scheme, image)
+		return between[1], held[3]
 
 	def _currentFrame(self, vp: Viewport) -> Optional[data.Frame]:
 		if not self._frames:
