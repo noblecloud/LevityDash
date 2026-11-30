@@ -312,3 +312,29 @@ def test_a_plane_past_radius_but_inside_the_trigger_still_makes_it_active(monkey
 	plugin._lastNear = None
 	plugin.publishRows([])  # without the wider list nothing is near
 	assert sent[-1]['aircraft.near'] == 0
+
+
+def test_a_quiet_sky_still_publishes_every_poll():
+	"""The watchdog counts a publish only when a value changes; ``aircraft.checked`` keeps an idle plugin alive."""
+	import time
+	from datetime import timedelta
+	plugin = Aircraft()
+	hits = []
+	plugin.publisher.connectSlot(lambda data: hits.append(1))
+	plugin.publishRows([])
+	first = len(hits)
+	time.sleep(2.5)
+	plugin.publishRows([])
+	assert len(hits) > first, 'a second poll with the same empty sky must still count as a publish'
+	assert plugin.refreshPeriod == timedelta(seconds=plugin.interval)
+
+
+def test_a_failed_fetch_does_not_touch_the_heartbeat(monkeypatch):
+	import time
+	plugin = Aircraft()
+	plugin.publishRows([])
+	stamp = int(plugin.realtime[next(k for k in plugin.realtime.keys() if str(k) == 'aircraft.checked')].value)
+	time.sleep(2.5)
+	plugin.publishRows(None)
+	again = int(plugin.realtime[next(k for k in plugin.realtime.keys() if str(k) == 'aircraft.checked')].value)
+	assert again == stamp
