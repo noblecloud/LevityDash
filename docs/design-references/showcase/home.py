@@ -31,7 +31,7 @@ def radarCard():
 	x, iw = 2 + px, CW - 2 * px
 	top = Y + py + CAP + 0.6  # noqa: F405
 	radar = {'type': 'map', 'name': 'radar', 'layer': 'radar', 'scheme': 'darksky', 'zoom': 7, 'borders': 1.6, 'legend': False,
-	         'place': False, 'radius': '4%', 'hide-when-clear': True, 'geometry': g(x, top, iw, Y + H - py - top)}  # noqa: F405
+	         'place': False, 'radius': '4%', 'hide-when-clear': True, 'smooth': 'flow', 'geometry': g(x, top, iw, Y + H - py - top)}  # noqa: F405
 	fill = {'color': {'color': '$surface', 'mix': {'with': '$info', 'by': 0.14}}, 'alpha': 0.62}
 	card = nest('radarCard', (2, Y, CW, H), [cap_('RADAR', g(x, Y + py, iw, CAP), '$info'), radar], fill=fill)  # noqa: F405
 	del card['geometry']  # the band places its cards

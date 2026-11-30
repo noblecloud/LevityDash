@@ -26,6 +26,8 @@ A map with no `lat` and `lon` is centred on `[Location]`, and a dot marks that p
 | `opacity` | `0.92` radar, `0.74` fields | How solid the data layer is, `0` to `1`. |
 | `animate` | `true` | Radar loops through the last two hours. `false` shows the newest picture. Click the map to pause. |
 | `speed` | `600` | Milliseconds a radar frame shows. The newest frame stays three times as long. |
+| `smooth` | `off` | Radar only. `flow` puts pictures between the 10 minute frames that carry the rain along the way it moved, so the loop glides instead of jumping. `fade` blends the frames without moving anything, for a slow machine. The pictures are made once for each pair of frames, one pair at a time on a worker thread, and kept, so playing the loop only draws them: a new frame every 10 minutes costs one new pair (about a third of a second on a laptop). Rain that starts or stops between two frames fades in or out. |
+| `smooth-steps` | `7` | Radar only. How many pictures `smooth` puts between two frames, 1 to 30. Each shows `speed / (steps + 1)` milliseconds, so the loop takes as long as before. |
 | `refresh` | `300` | Seconds between asking RainViewer for new radar pictures. |
 | `marker` | `true` | The dot at your `[Location]`. |
 | `place` | `true` | The map's centre as coordinates under the stamp (`12.34°N 45.67°W`). It reads `Location not set`, in the warning colour, when the config has no `[Location]` and the map fell back to the world view. A wrong place shows at a glance. |
