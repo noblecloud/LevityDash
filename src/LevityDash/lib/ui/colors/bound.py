@@ -8,6 +8,7 @@ colour written in it, so nothing else about the item changes::
 	color: $accent                                                          # one colour
 	color: {scale: $temperature, of: environment.temperature.feelsLike}     # the colour of a reading
 	color: {scale: $load, of: system.cpu.load, fallback: $muted}            # $muted until there is a value
+	color: {scale: {0: $good, 30: $warn, 35: $bad}, of: environment.wind.gust, step: true}   # hard thresholds, no blending
 
 ``of`` is read as a ``.levity`` value source (``lib/valuesource.py``), so it may be an expression, and a scale
 with unit stops (``{32°F: ..., 99°F: ...}``) places each stop by reading, whatever unit the value is in. A scale
@@ -25,7 +26,7 @@ from LevityDash.lib.ui.colors.gradient import Gradient
 
 __all__ = ('BoundColor', 'ColorSlots', 'LiveColor', 'decodeColor', 'isBound')
 
-KEYS = frozenset({'scale', 'of', 'fallback'})
+KEYS = frozenset({'scale', 'of', 'fallback', 'step'})
 
 
 def isBound(spec: Any) -> bool:
@@ -36,7 +37,7 @@ def isBound(spec: Any) -> bool:
 class BoundColor:
 	"""The decoded form of a bound colour: where the value comes from and how it becomes a colour."""
 
-	__slots__ = ('spec', 'of', 'gradient', 'fallback')
+	__slots__ = ('spec', 'of', 'gradient', 'fallback', 'step')
 
 	def __init__(self, spec: Mapping):
 		unknown = set(spec) - KEYS
@@ -51,6 +52,8 @@ class BoundColor:
 		if isinstance(scale, str) and not _theme.is_token(scale) and scale not in Gradient.__presets__ and scale not in _theme.active().names('scales'):
 			raise ValueError(f'unknown scale {scale!r}; Gradient would quietly pick the closest preset')
 		self.gradient = Gradient.decode(scale)
+		# `step: true`: hard thresholds. The colour of the last stop at or below the value, with no blending between stops.
+		self.step = bool(spec.get('step', False))
 		self.fallback = Color.decode(spec['fallback']) if spec.get('fallback') is not None else None
 
 	def place(self, value: Any):
@@ -76,6 +79,15 @@ class BoundColor:
 		if (placed := self.place(value)) is None:
 			return None
 		gradient, number = placed
+		if self.step:
+			stops = sorted(gradient.as_list, key=lambda item: float(item.value))
+			if not stops:
+				return None
+			chosen = stops[0]
+			for stop in stops:
+				if float(stop.value) <= number:
+					chosen = stop
+			return chosen.color
 		return gradient.get_color_for_value(number)
 
 	resolve = colorFor

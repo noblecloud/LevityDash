@@ -1,0 +1,30 @@
+# The highest contrast we can give: pure black and white, saturated data colours. For a dim room or poor eyesight.
+name: contrast
+mode: dark
+extends: default
+
+colors:
+  background: '#000000'
+  surface: '#0c0c0c'
+  text: '#ffffff'
+  muted: '#ffffff'
+  faint: '#d6d6d6'
+  rule: '#7a7a7a'
+  accent: '#ffe600'
+  good: '#00ff6a'
+  warn: '#ffe600'
+  bad: '#ff4d4d'
+  info: '#4dc3ff'
+  series-1: '#ffe600'
+  series-2: '#4dc3ff'
+  series-3: '#00ff6a'
+  series-4: '#ff4d4d'
+  series-5: '#ff9a1f'
+  series-6: '#d58aff'
+  needle-glow: '#000000'
+  moon: '#ffffff'
+  moon-shade: '#1c1d1f'
+  moon-glow: '#ffffff'
+
+scales:
+  sky: {0: '#000000', 1: '#000000'}

@@ -44,6 +44,7 @@ from LevityDash.lib.ui.fonts import monospaceFont, system_default_font
 from LevityDash.lib.ui.frontends.PySide import qtLogger as guiLog
 from LevityDash.lib.ui.frontends.PySide.Modules import SizeGroup
 from LevityDash.lib.ui.frontends.PySide.Modules.ThemeMenu import ThemeMenu
+from LevityDash.lib.ui.frontends.PySide.Modules.DensityMenu import DensityMenu
 from LevityDash.lib.ui.frontends.PySide.utils import (
 	applyThemeToPalette, colorPalette, RendererScene, ViewScale
 )
@@ -312,6 +313,21 @@ class LevityScene(RendererScene):
 	def drawBackground(self, painter, rect):
 		painter.fillRect(rect, self.backdrop())
 		self._drawStars(painter, rect)
+
+	_nightDim = 0.0
+
+	def setNightDim(self, amount: float):
+		"""Take this share of the light off the whole dashboard (night mode, `lib/ui/nightmode.py`). 0 draws nothing."""
+		amount = min(0.9, max(0.0, float(amount)))
+		if abs(amount - self._nightDim) < 0.005:
+			return
+		self._nightDim = amount
+		self.update()
+
+	def drawForeground(self, painter, rect):
+		super().drawForeground(painter, rect)
+		if self._nightDim > 0:
+			painter.fillRect(rect, QColor(0, 0, 0, round(255 * self._nightDim)))
 
 	def _starOcclusion(self) -> QPainterPath:
 		"""Everything on the scene that hides stars (`occludes-stars`, and a moon by default), in scene coordinates."""
@@ -1660,6 +1676,7 @@ class LevityMainWindow(QMainWindow):
 		dashboardMenu.addAction(printState)
 		dashboardMenu.addAction(showStatusBar)
 		dashboardMenu.addMenu(ThemeMenu(self, self.view.graphicsScene.base))
+		dashboardMenu.addMenu(DensityMenu(self, self.view.graphicsScene.base))
 
 		clearCacheAction = QAction('Clear Pixmap Cache', self)
 		clearCacheAction.setStatusTip('Clear the cache')

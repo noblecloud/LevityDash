@@ -86,14 +86,15 @@ def audit(theme) -> list[str]:
 	return found
 
 
-_checked: set[int] = set()
+_checked: dict[int, object] = {}
 
 
 def check_theme(theme, log) -> list[str]:
 	"""`audit` a theme once and log each finding as a warning that names the theme."""
 	if id(theme) in _checked:
 		return []
-	_checked.add(id(theme))
+	# Keep the theme itself: an id alone is reused once a theme is collected, and the next theme would count as checked.
+	_checked[id(theme)] = theme
 	found = audit(theme)
 	for message in found:
 		log.warning(f'theme {theme.name!r}: {message}')

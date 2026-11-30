@@ -181,6 +181,49 @@ class CentralPanel(Panel, tag="dashboard"):
 		self.theme = previous
 		return False
 
+	_night: Any = None
+	_nightMode = None
+
+	@StateProperty(default=None, allowNone=True, sortOrder=-1)
+	def night(self) -> bool | dict | None:
+		"""Switch to a night theme and dim after dark: `night: true`, or `{theme: ember, dim: 0.35, sun: [0, -8]}`, or by the clock `{from: '22:00', to: '06:30'}`. `lib/ui/nightmode.py`"""
+		return self._night
+
+	@night.setter
+	def night(self, value):
+		self._night = value
+		if self._nightMode is not None:
+			self._nightMode.stop()
+			self._nightMode.deleteLater()
+			self._nightMode = None
+		if value:
+			from LevityDash.lib.ui import nightmode
+			from .NightMode import NightMode
+			self._nightMode = NightMode(self, nightmode.decode(value, theme.decode(self._theme)))
+
+	@night.decode
+	def night(self, value):
+		from LevityDash.lib.ui import nightmode
+		nightmode.decode(value)  # raises with the reason for a bad one
+		return value
+
+	_density: Any = None
+
+	@StateProperty(default=None, allowNone=True, sortOrder=-1)
+	def density(self) -> str | None:
+		"""How much room type and spacing get: a name from the theme's `densities:` (`room` for reading across a room, `near` for up close). Unset, the theme's `sizes:` are used as they are. `density.select(name)` at run time wins over this. `lib/ui/density.py`"""
+		return self._density
+
+	@density.setter
+	def density(self, value: str | None):
+		self._density = value
+
+	@density.decode
+	def density(self, value):
+		if value is not None and not isinstance(value, str):
+			raise ValueError(f'density is a name such as room or near, not {value!r}')
+		return value
+
 	_background: Any = None
 
 	@StateProperty(key='background', default=None, allowNone=True, sortOrder=-1)
@@ -372,12 +415,25 @@ class CentralPanel(Panel, tag="dashboard"):
 
 	@staticmethod
 	def _themeSizes(state) -> dict:
-		"""The size tokens of the theme the dashboard asks for. A theme that cannot be read gives none; the load reports it when it activates the theme."""
+		"""The variables a theme gives a dashboard: its size tokens (with the chosen density laid over them) and its card styles (`$card`).
+
+		A theme that cannot be read gives none; the load reports it when it activates the theme.
+		"""
 		try:
+			from LevityDash.lib.ui import density
 			spec = state.get('theme') if isinstance(state, dict) else None
-			return theme.decode(spec).sizes() if not theme.override() else theme.override().sizes()
+			chosen = theme.forced() or theme.decode(spec)
+			name = density.choose(state.get('density') if isinstance(state, dict) else None, userConfig.get('Display', 'density', fallback=None))
+			return {**chosen.cards(), **density.sizes(chosen, name)}
 		except Exception:
 			return {}
+
+	def setDensity(self, name: str | None):
+		"""Choose a density for now and build the dashboard again from its file (sizes are read once, as a theme's tokens are)."""
+		from LevityDash.lib.ui import density
+		if density.select(name):
+			self.clear()
+			self.reload()
 
 	def _load(self, path: Path | EasyPathFile | None = None, interactive: bool = True):
 		"""Load a dashboard file.
@@ -399,6 +455,8 @@ class CentralPanel(Panel, tag="dashboard"):
 			QMessageBox.critical(self.window, "Error", message)
 			return
 		name = path.name
+		from LevityDash.lib.ui.colors import wallpaper
+		wallpaper.searchFolders[:] = [path.parent, userConfig.userPath.path / 'images']
 		self.scene().view.parentWidget().setWindowTitle(f"Levity Dashboard - {name}")
 		log.debug(f"Loading dashboard from {str(path)}")
 

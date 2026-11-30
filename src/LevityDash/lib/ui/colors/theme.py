@@ -50,7 +50,12 @@ from LevityDash.lib.ui import UILogger
 log = UILogger.getChild('Theme')
 
 #: Token groups a theme file holds.
-GROUPS = ('colors', 'fonts', 'scales', 'sizes', 'glyphs')
+GROUPS = ('colors', 'fonts', 'scales', 'sizes', 'glyphs', 'cards')
+
+#: Settings of a theme that are not tokens: `motion` (how things move), `densities` (size steps per density, see
+#: `lib/ui/density.py`) and `night` (the dim variant, see `lib/ui/nightmode.py`). Each is a mapping; a theme that
+#: leaves one out, or a key of it, takes it from the theme it extends.
+SECTIONS = ('motion', 'densities', 'night')
 
 #: Keys of a colour modifier mapping, beside ``color``.
 MODIFIERS = frozenset({'alpha', 'lighten', 'darken', 'chroma', 'hue-shift', 'mix'})
@@ -65,8 +70,10 @@ STANDARD_TOKENS: dict[str, tuple[str, ...]] = {
 		'needle-glow', 'moon', 'moon-shade', 'moon-glow',
 	),
 	'fonts':  ('display', 'mono', 'body'),
-	'scales': ('load', 'temperature', 'sky', 'sky-top', 'sky-horizon'),
+	'scales': ('load', 'temperature', 'humidity', 'wind', 'pressure', 'uv', 'cloud', 'precip', 'aqi', 'sky', 'sky-top', 'sky-horizon'),
 	# Names use underscores, not hyphens: a size is spliced into a dashboard as a variable, and a bare `$name` there stops at a hyphen.
+	# Card styles: border mappings a dashboard writes as `border: $card`. Names use underscores for the same reason sizes do.
+	'cards':  ('card', 'card_glass', 'card_raised'),
 	'sizes':  ('unit', 'type_caption', 'type_label', 'type_value', 'type_head', 'type_hero',
 	           'space_1', 'space_2', 'space_3', 'space_4', 'space_5', 'space_6'),
 }
@@ -96,9 +103,9 @@ def is_modifier_spec(value: Any) -> bool:
 class Theme:
 	"""A parsed theme. Raw token values are kept as written; ``resolve`` turns one into something ``Color`` reads."""
 
-	__slots__ = ('name', 'mode', 'extends', 'tokens', 'source', 'parent')
+	__slots__ = ('name', 'mode', 'extends', 'tokens', 'source', 'parent', 'sections')
 
-	def __init__(self, name: str, mode: str = 'dark', extends: Optional[str] = None, tokens: Optional[dict[str, dict]] = None, source: str = '', parent: Optional['Theme'] = None):
+	def __init__(self, name: str, mode: str = 'dark', extends: Optional[str] = None, tokens: Optional[dict[str, dict]] = None, source: str = '', parent: Optional['Theme'] = None, sections: Optional[dict[str, dict]] = None):
 		if mode not in ('dark', 'light'):
 			raise ThemeError(f'theme {name!r}: mode is dark or light, not {mode!r}')
 		self.name = name
@@ -107,16 +114,17 @@ class Theme:
 		self.tokens = {group: dict((tokens or {}).get(group) or {}) for group in GROUPS}
 		self.source = source
 		self.parent = parent
+		self.sections = {section: dict((sections or {}).get(section) or {}) for section in SECTIONS}
 
 	@classmethod
 	def decode(cls, data: dict, name: str = 'inline', source: str = '') -> 'Theme':
-		unknown = set(data) - {'name', 'mode', 'extends', *GROUPS}
+		unknown = set(data) - {'name', 'mode', 'extends', *GROUPS, *SECTIONS}
 		if unknown:
-			raise ThemeError(f'theme {name!r}: unknown keys {sorted(map(str, unknown))}; expected name, mode, extends, {", ".join(GROUPS)}')
+			raise ThemeError(f'theme {name!r}: unknown keys {sorted(map(str, unknown))}; expected name, mode, extends, {", ".join(GROUPS + SECTIONS)}')
 		extends = data.get('extends')
 		parent = None if extends is None and name == DEFAULT_NAME else load(extends or DEFAULT_NAME)
 		mode = data.get('mode') or (parent.mode if parent else 'dark')
-		return cls(data.get('name') or name, mode, extends, {g: data.get(g) for g in GROUPS}, source, parent)
+		return cls(data.get('name') or name, mode, extends, {g: data.get(g) for g in GROUPS}, source, parent, {k: data.get(k) for k in SECTIONS})
 
 	def __repr__(self):
 		return f'Theme({self.name!r}, {self.mode})'
@@ -147,6 +155,16 @@ class Theme:
 				found |= set(theme.tokens[g])
 			theme = theme.parent
 		return found
+
+	def section(self, name: str) -> dict:
+		"""A theme setting that is not a token (`motion`, `densities`, `night`): this theme's keys over the ones it extends."""
+		merged = dict(self.parent.section(name)) if self.parent else {}
+		merged.update(self.sections[name])
+		return merged
+
+	def cards(self) -> dict[str, Any]:
+		"""Every card style of this theme and the ones it extends, as written (`$tokens` inside stay for the colour engine)."""
+		return {name: deepcopy(self.lookup('cards', name)) for name in sorted(self.names('cards'))}
 
 	# Section: resolving
 
@@ -320,6 +338,7 @@ def decode(spec: Any) -> Theme:
 
 _active: Optional[Theme] = None
 _override: Optional[Theme] = None
+_night: Optional[Theme] = None
 _listeners: list[Callable[[Theme], None] | WeakMethod] = []
 _inline: dict[str, Theme] = {}
 
@@ -344,7 +363,7 @@ def on_change(callback: Callable[[Theme], None], call_now: bool = True):
 def activate(spec: Any = None) -> Theme:
 	"""Make a theme the active one. An override from ``set_override`` wins over ``spec``."""
 	global _active
-	theme = _override or decode(spec)
+	theme = _override or _night or decode(spec)
 	if theme is not _active:
 		_active = theme
 		for listener in list(_listeners):
@@ -371,6 +390,18 @@ def override() -> Optional[Theme]:
 	return _override
 
 
+def set_night(spec: Any = None) -> Optional[Theme]:
+	"""Show a night theme in place of the dashboard's (``lib/ui/nightmode.py``). A theme forced with ``set_override`` still wins. ``None`` ends the night."""
+	global _night
+	_night = decode(spec) if spec is not None else None
+	return activate(None)
+
+
+def forced() -> Optional[Theme]:
+	"""The theme in force over the dashboard's own: a forced one, else the night theme."""
+	return _override or _night
+
+
 def color(token: str):
 	"""A ``Color`` for a token of the active theme."""
 	return active().color(token)
@@ -382,14 +413,15 @@ def font(token: str) -> str:
 
 def reset():
 	"""Back to the default theme with no override. For tests."""
-	global _active, _override
+	global _active, _override, _night
 	_override = None
+	_night = None
 	_cache.clear()
 	_inline.clear()
 	activate(None)
 
 
 __all__ = (
-	'DEFAULT_NAME', 'GROUPS', 'MODIFIERS', 'STANDARD_TOKENS', 'Theme', 'ThemeError', 'activate', 'active', 'add_search_path',
-	'available', 'color', 'decode', 'font', 'is_modifier_spec', 'is_token', 'load', 'on_change', 'override', 'reset', 'set_override', 'token_name',
+	'DEFAULT_NAME', 'GROUPS', 'MODIFIERS', 'SECTIONS', 'STANDARD_TOKENS', 'Theme', 'ThemeError', 'activate', 'active', 'add_search_path',
+	'available', 'color', 'decode', 'font', 'is_modifier_spec', 'is_token', 'forced', 'load', 'on_change', 'override', 'reset', 'set_night', 'set_override', 'token_name',
 )

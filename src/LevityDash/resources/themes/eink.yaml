@@ -1,0 +1,41 @@
+# Dark ink on warm paper, no gradients to speak of: reads like an e-paper display.
+name: eink
+mode: light
+extends: default
+
+colors:
+  background: '#efece4'
+  surface: '#e4e0d6'
+  text: '#141414'
+  muted: '#2e2e2e'
+  faint: '#575757'
+  rule: '#a8a49a'
+  accent: '#141414'
+  good: '#2d6a3e'
+  warn: '#7a5a00'
+  bad: '#9c1c1c'
+  info: '#1f4f8f'
+  series-1: '#141414'
+  series-2: '#1f4f8f'
+  series-3: '#2d6a3e'
+  series-4: '#8a4b00'
+  series-5: '#7a2a7a'
+  series-6: '#6b6b6b'
+  needle-glow: '#efece4'
+  moon: '#141414'
+  moon-shade: '#cfcabd'
+  moon-glow: {color: $text, alpha: 0.2}
+
+scales:
+  load: {0: '#2d6a3e', 60: '#7a5a00', 85: '#9c1c1c'}
+  temperature: {0°F: '#1f4f8f', 70°F: '#141414', 100°F: '#9c1c1c'}
+  sky: {0: '#efece4', 1: '#efece4'}
+
+motion:
+  change: none
+  duration: 0
+
+# Flat, square-ish, no shadows: ink on paper.
+cards:
+  card: {enabled: true, radius: 2%, weight: 1, color: $rule, fill: $surface, corners: round}
+  card_raised: {enabled: true, radius: 2%, weight: 1, color: $rule, fill: $surface, corners: round}
