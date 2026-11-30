@@ -175,6 +175,7 @@ graft/
 .memmy/
 openspec/
 opencode.jsonc
+.hermes/
 
 # render_diff.py captures and their diff images — regenerable, machine-local
 .render-diff/
