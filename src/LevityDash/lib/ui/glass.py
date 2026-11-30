@@ -81,23 +81,27 @@ def boxBlur(a: np.ndarray, radius: float) -> np.ndarray:
 	return a
 
 
-def roundedRectDistance(w: int, h: int, radius: float) -> np.ndarray:
-	"""Signed distance to a rounded rectangle, negative inside."""
+def roundedRectDistance(w: int, h: int, radius: float, squircle: bool = False) -> np.ndarray:
+	"""Signed distance to a rounded rectangle, negative inside. `squircle` swaps the circle at each corner for a flatter curve (about the shape of `corners.py`)."""
+	if squircle:
+		radius = min(radius*1.25, min(w, h)/2)
 	ys, xs = np.mgrid[0:h, 0:w].astype(np.float32)
 	xs += .5
 	ys += .5
 	qx = np.abs(xs - w / 2) - (w / 2 - radius)
 	qy = np.abs(ys - h / 2) - (h / 2 - radius)
-	return np.hypot(np.maximum(qx, 0), np.maximum(qy, 0)) + np.minimum(np.maximum(qx, qy), 0) - radius
+	ox, oy = np.maximum(qx, 0), np.maximum(qy, 0)
+	outer = np.power(ox**4 + oy**4, .25) if squircle else np.hypot(ox, oy)
+	return outer + np.minimum(np.maximum(qx, qy), 0) - radius
 
 
-def render(ground: np.ndarray, x: int, y: int, w: int, h: int, radius: float, glass: Glass) -> np.ndarray:
+def render(ground: np.ndarray, x: int, y: int, w: int, h: int, radius: float, glass: Glass, squircle: bool = False) -> np.ndarray:
 	"""The face of a ``w`` by ``h`` card whose top left is at ``x, y`` on ``ground`` (H x W x 3 floats, 0..1). Returns H x W x 4 straight RGBA."""
 	short = min(w, h)
 	rad = min(radius, short / 2)
 	GH, GW = ground.shape[:2]
 	tint = np.array(glass.tint, np.float32)
-	sdf = roundedRectDistance(w, h, rad)
+	sdf = roundedRectDistance(w, h, rad, squircle)
 	mask = np.clip(.5 - sdf, 0, 1)[..., None]
 
 	pad = int(.25 * short)

@@ -49,3 +49,27 @@ def test_size_is_a_share_of_the_short_side():
 	a = glass.render(small, 10, 10, 60, 40, 6, glass.decode('liquid'))
 	b = glass.render(large, 20, 20, 120, 80, 12, glass.decode('liquid'))
 	assert np.abs(b[::2, ::2] - a).mean() < 0.03
+
+
+def test_raised_decode_and_round_trip():
+	pytest.importorskip('PySide6')
+	from LevityDash.lib.ui import raised
+	assert raised.decode(None) is None and raised.decode('off') is None
+	assert raised.decode('classic') == raised.PRESETS['classic']
+	custom = raised.decode({'shadow': 0.3, 'edge': 0.2})
+	assert custom.shadow == 0.3 and custom.edge == 0.2 and custom.highlight == 0
+	assert raised.decode(raised.encode(custom)) == custom and raised.encode(raised.PRESETS['soft']) == 'soft'
+	for bad in ('shiny', {'glow': 1}, {'edge': -1}, 4):
+		with pytest.raises((ValueError, TypeError)):
+			raised.decode(bad)
+
+
+def test_corner_shapes_decode_and_squircle_mask_differs_from_round():
+	from LevityDash.lib.ui import corners
+	import numpy as np
+	assert corners.decode('Squircle') == 'squircle' and corners.decode('rounded') == 'round'
+	with pytest.raises(ValueError):
+		corners.decode('blob')
+	a, b = glass.roundedRectDistance(100, 80, 20), glass.roundedRectDistance(100, 80, 20, True)
+	assert a.shape == b.shape and not np.allclose(a, b)
+	assert a[40, 50] == pytest.approx(b[40, 50])        # the middle is the same
