@@ -121,6 +121,7 @@ def _forget() -> None:
 	"""Close the process's store so the next call opens the backend again. For tests."""
 	global _store
 	stopRecorder()
+	_seriesCache.clear()
 	with _storeLock:
 		if _store is not None:
 			_store.close()
@@ -292,6 +293,50 @@ def restoreLog(plugin: Any) -> int:
 	except Exception:
 		log.exception(f'{getattr(plugin, "name", plugin)}: the saved history could not be restored; it starts empty')
 		return 0
+
+
+#: How long a read series is reused, and what is kept: `(plugin, key text) -> (read at, since, points)`.
+_SERIES_TTL = 60.0
+_seriesCache: Dict[Tuple[str, str], Tuple[float, float, List[Tuple[datetime, Any]]]] = {}
+_seriesLock = threading.Lock()
+
+
+def readSeries(plugin: Any, key: Any, since: datetime, until: Optional[datetime] = None) -> List[Tuple[datetime, Any]]:
+	"""The stored values of one key of `plugin` as `(time, measurement)`, oldest first, from the log and the realtime
+	snapshots both (a plugin that keeps no log has only the snapshots).
+
+	What the plugin's own series has lost to a restart: the window functions of an expression read it for the part of
+	their window before the first live reading. Never raises; `[]` when history is off or holds nothing.
+	"""
+	try:
+		from LevityDash.lib.plugins.categories import CategoryItem
+		store = historyStore()
+		if store is None:
+			return []
+		text = str(key).split(':')[-1]  # the stored key has no source in front
+		name = plugin.name
+		since_ts = toTimestamp(since)
+		with _seriesLock:
+			cached = _seriesCache.get((name, text))
+		if cached is None or cached[1] > since_ts or monotonic() - cached[0] > _SERIES_TTL:
+			rows: Dict[float, Any] = {}
+			for stream in (LOG, REALTIME):
+				for sample in store.backend.read(name, stream, since, None, text):
+					rows.setdefault(sample.ts, sample.value)
+			points = []
+			for ts, stored in sorted(rows.items()):
+				if (entry := _archivedEntry(plugin, fromTimestamp(ts), {text: stored})) is None:
+					continue
+				if (item := entry.get(CategoryItem(text))) is not None:
+					points.append((fromTimestamp(ts), item.value))
+			cached = (monotonic(), min(since_ts, cached[1]) if cached else since_ts, points)
+			with _seriesLock:
+				_seriesCache[(name, text)] = cached
+		end = toTimestamp(until) if until is not None else float('inf')
+		return [(t, v) for t, v in cached[2] if since_ts <= toTimestamp(t) <= end]
+	except Exception:
+		log.debug(f'{getattr(plugin, "name", plugin)}: the stored series of {key} could not be read', exc_info=True)
+		return []
 
 
 class _Origin:

@@ -182,3 +182,25 @@ def test_a_reading_of_zero_is_snapshotted():
 	plugin.publishRows([])
 	stored = {str(key) for key, _ in plugin.realtime.archived.items()}
 	assert {'aircraft.active', 'aircraft.near', 'aircraft.count'} <= stored
+
+
+def test_a_window_still_sees_the_history_a_restart_emptied(db, monkeypatch):
+	"""`max(key, 24h)` reads what was stored before the first live reading (a plugin with no log never gets it back)."""
+	from LevityDash.lib.plugins.computed import _SnapshotResolver
+	plugin = _plugin(monkeypatch)
+	earlier = datetime.now(timezone.utc) - timedelta(hours=8)
+	history.recordLog(plugin, plugin.realtime.archived.items(), when=earlier)
+	history._forget()
+	again = _plugin(monkeypatch)  # a restart: the plugin's own series has nothing for the window
+
+	class Empty:
+		_source = again
+
+		def __len__(self):
+			return 0
+
+	series = Empty()
+	resolver = _SnapshotResolver({}, {KEY: series})
+	now = datetime.now(timezone.utc)
+	points = resolver.series(KEY, now - timedelta(hours=24), now)
+	assert any(abs((t - earlier).total_seconds()) < 301 for t, _ in points)
