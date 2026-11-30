@@ -57,6 +57,7 @@ from PySide6.QtCore import QObject, Qt, QTimer, Signal, Slot
 
 from LevityDash import LevityDashboard
 from LevityDash.lib.log import LevityPluginLog
+from LevityDash.lib.plugins import history
 from LevityDash.lib.plugins.categories import CategoryItem
 from LevityDash.lib.plugins.expressions import Expression, ExpressionError, Missing, PlacedKey
 from LevityDash.lib.plugins.places import identitiesAt
@@ -173,10 +174,17 @@ class _SnapshotResolver:
 
 	def series(self, key: CategoryItem, start: datetime, end: datetime) -> Optional[Sequence[Tuple[datetime, Any]]]:
 		timeseries = self._series.get(key)
-		if timeseries is None or len(timeseries) == 0:
+		if timeseries is None:
 			return None
 		# A recorded reading with no entry yet answers NoValue (a bare object()); a max over it would publish that.
-		return [(item.timestamp, value) for item in timeseries[start:end] if (value := item.value) is not NoValue]
+		live = [(item.timestamp, value) for item in timeseries[start:end] if (value := item.value) is not NoValue] if len(timeseries) else []
+		# A restart empties the plugin's own series, and a plugin without a log never gets it back: read what the
+		# history stored before the first live reading, so `max(rain, 24h)` still sees last night's rain.
+		earliest = min((t for t, _ in live), default=end)
+		if earliest > start and (plugin := getattr(timeseries, '_source', None)) is not None and hasattr(plugin, 'name'):
+			stored = [(t, v) for t, v in history.readSeries(plugin, key, start, earliest) if t < earliest]
+			live = stored + live
+		return live or None
 
 	def at(self, key: CategoryItem, when: datetime) -> Any:
 		timeseries = self._series.get(key)
