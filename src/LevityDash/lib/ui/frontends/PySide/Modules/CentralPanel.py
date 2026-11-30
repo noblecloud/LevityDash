@@ -455,6 +455,8 @@ class CentralPanel(Panel, tag="dashboard"):
 			QMessageBox.critical(self.window, "Error", message)
 			return
 		name = path.name
+		from LevityDash.lib.ui.colors import wallpaper
+		wallpaper.searchFolders[:] = [path.parent, userConfig.userPath.path / 'images']
 		self.scene().view.parentWidget().setWindowTitle(f"Levity Dashboard - {name}")
 		log.debug(f"Loading dashboard from {str(path)}")
 
