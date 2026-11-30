@@ -43,3 +43,24 @@ def test_both_modes_answer_a_png(dashboard):
 			assert body[:8] == b'\x89PNG\r\n\x1a\n'
 	finally:
 		server.shutdown()
+
+
+def test_graphs_answers_json(dashboard):
+	import json
+	from LevityDash.lib.ui.frontends.PySide.screenshot import start
+	port = _free_port()
+	server = start(dashboard.app.main_window, port)
+	try:
+		out = []
+		t = threading.Thread(target=_get, args=(port, '/graphs', out))
+		t.start()
+		while t.is_alive():
+			pump(dashboard.app, 0.05)
+		status, body = out[0]
+		assert status == 200, body
+		graphs = json.loads(body)
+		assert isinstance(graphs, list)
+		for graph in graphs:
+			assert 'rect' in graph and 'figures' in graph
+	finally:
+		server.shutdown()

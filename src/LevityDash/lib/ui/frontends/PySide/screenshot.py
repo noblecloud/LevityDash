@@ -12,9 +12,12 @@ Off by default. Set this in the config, then restart::
 no GL context involved; glow effects come out flat) or ``?mode=window`` (the real window, ``QWidget.grab``);
 ``?scale=`` (0.1 to 4, default 1). In a multi-window workspace, ``?window=`` picks the window: its id, or its
 position counting from 1 (``?window=2``). Window N of the file serves on ``port + N - 1`` and the first window's
-server forwards to it, so one port answers for every window. ``GET /health`` answers 200. The server binds 127.0.0.1 only; reach it from another
+server forwards to it, so one port answers for every window. ``GET /graphs`` answers JSON about every graph in the window as the running process computed it
+(rects, margins, each figure's value range and plot data, the scene transform): what to read when a graph draws somewhere
+a screenshot says it should not. ``GET /health`` answers 200. The server binds 127.0.0.1 only; reach it from another
 machine with ``ssh host curl -s localhost:<port>/screenshot > out.png``.
 """
+import json
 from concurrent.futures import Future
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from threading import Thread
@@ -39,9 +42,12 @@ class _Grabber(QObject):
 	def _grab(self, job):
 		future, mode, scale = job
 		try:
-			future.set_result(self.png(mode, scale))
+			future.set_result(self.graphs() if mode == 'graphs' else self.png(mode, scale))
 		except Exception as e:  # noqa: BLE001 - the caller reports it as a 500
 			future.set_exception(e)
+
+	def graphs(self) -> bytes:
+		return json.dumps(describeGraphs(self.window.view.scene()), indent=1, default=str).encode()
 
 	def png(self, mode: str, scale: float) -> bytes:
 		if mode == 'window':
@@ -64,6 +70,70 @@ class _Grabber(QObject):
 		image.save(buffer, 'PNG')
 		buffer.close()
 		return bytes(data)
+
+
+def _rect(rect) -> list:
+	return [round(rect.x(), 2), round(rect.y(), 2), round(rect.width(), 2), round(rect.height(), 2)]
+
+
+def _safe(call, default=None):
+	try:
+		return call()
+	except Exception as e:  # noqa: BLE001 - one field that cannot be read must not hide the others
+		return f'{type(e).__name__}: {e}'
+
+
+def describeGraphs(scene) -> list:
+	"""What every graph of ``scene`` computed: its rect and margins, and for each figure its rect, margins, value range and plots.
+
+	Built for the GUI thread. A field that raises is reported as the error, so the rest still comes back.
+	"""
+	import numpy as np
+	from LevityDash.lib.ui.frontends.PySide.Modules.Displays.Graph import GraphPanel
+
+	out = []
+	for graph in scene.items():
+		if not isinstance(graph, GraphPanel):
+			continue
+		view = scene.views()[0] if scene.views() else None
+		info = {
+			'name':        _safe(lambda: graph.name),
+			'type':        type(graph).__name__,
+			'rect':        _safe(lambda: _rect(graph.rect())),
+			'scene':       _safe(lambda: _rect(graph.sceneBoundingRect())),
+			'margins':     _safe(lambda: [str(m) for m in graph.margins]),
+			'configured':  _safe(lambda: [str(m) for m in graph._configuredMargins] if getattr(graph, '_configuredMargins', None) else None),
+			'timeframe':   _safe(lambda: [str(graph.timeframe.start), str(graph.timeframe.end)]),
+			'proxyPos':    _safe(lambda: [graph.proxy.pos().x(), graph.proxy.pos().y()]),
+			'view':        _safe(lambda: [view.width(), view.height(), view.devicePixelRatioF()] if view else None),
+			'sceneRect':   _safe(lambda: _rect(scene.sceneRect())),
+			'figures':     [],
+		}
+		for figure in _safe(lambda: list(graph.figures), []) or []:
+			fig = {
+				'name':       _safe(lambda: figure.name),
+				'rect':       _safe(lambda: _rect(figure.rect())),
+				'frameRect':  _safe(lambda: _rect(figure.frameRect)),
+				'marginRect': _safe(lambda: _rect(figure.marginRect)),
+				'pos':        _safe(lambda: [figure.pos().x(), figure.pos().y()]),
+				'margins':    _safe(lambda: [str(m) for m in figure.margins]),
+				'range':      _safe(lambda: [float(figure.dataValueRange.min), float(figure.dataValueRange.max)]),
+				'limits':     _safe(lambda: [figure.lowerLimit, figure.upperLimit]),
+				'plots':      [],
+			}
+			for plot in _safe(lambda: list(figure.plotData), []) or []:
+				def stats():
+					data = plot.data
+					y = np.asarray(data[1], dtype=float)
+					return {'n': int(y.size), 'min': float(np.nanmin(y)) if y.size else None, 'max': float(np.nanmax(y)) if y.size else None}
+				fig['plots'].append({
+					'key':     _safe(lambda: str(plot.key)),
+					'data':    _safe(stats),
+					'graphic': _safe(lambda: _rect(plot.graphic.sceneBoundingRect())),
+				})
+			info['figures'].append(fig)
+		out.append(info)
+	return out
 
 
 def windowNumber(selector: str, ids: list) -> int | None:
@@ -100,8 +170,8 @@ def start(window, port: int, *, base: int | None = None, index: int = 0, ids: li
 			url = urlparse(self.path)
 			if url.path == '/health':
 				return self._send(200, b'ok')
-			if url.path != '/screenshot':
-				return self._send(404, b'try /screenshot')
+			if url.path not in ('/screenshot', '/graphs'):
+				return self._send(404, b'try /screenshot or /graphs')
 			query = parse_qs(url.query)
 			selector = query.pop('window', [None])[0]
 			if selector is not None:
@@ -114,6 +184,13 @@ def start(window, port: int, *, base: int | None = None, index: int = 0, ids: li
 							return self._send(200, reply.read(), 'image/png')
 					except (URLError, OSError) as e:
 						return self._send(502, f'window {selector} did not answer on port {base + target}: {e}'.encode())
+			if url.path == '/graphs':
+				future: Future = Future()
+				grabber.requested.emit((future, 'graphs', 1.0))
+				try:
+					return self._send(200, future.result(timeout=20), 'application/json')
+				except Exception as e:  # noqa: BLE001
+					return self._send(500, f'{type(e).__name__}: {e}'.encode())
 			mode = query.get('mode', ['scene'])[0]
 			try:
 				scale = min(4.0, max(0.1, float(query.get('scale', ['1'])[0])))
