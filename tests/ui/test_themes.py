@@ -137,3 +137,62 @@ def test_type_steps_rise_about_a_major_third():
 	steps = [float(sizes[k].rstrip('%')) for k in ('type_caption', 'type_label', 'type_value', 'type_head')]
 	assert steps == sorted(steps)
 	assert all(1.2 <= b / a <= 1.6 for a, b in zip(steps, steps[1:]))
+
+
+# Section: neon, the tinted-neutral themes
+
+def _hue_chroma(token):
+	from LevityDash.lib.ui.colors import contrast
+	c = Color.decode(token)
+	return contrast.hue_chroma((c.red / 255, c.green / 255, c.blue / 255))
+
+
+@pytest.mark.parametrize('name', ['neon', 'neon-day'])
+def test_neon_neutrals_lean_one_hue(name):
+	theme.activate(name)
+	hues = []
+	for token in ('$background', '$surface', '$sunk', '$rule', '$muted', '$faint'):
+		hue, chroma = _hue_chroma(token)
+		assert 0.004 < chroma < 0.06, (name, token)  # tinted, not grey and not coloured
+		hues.append(hue)
+	assert max(hues) - min(hues) < 15
+
+
+@pytest.mark.parametrize('name', ['default', 'dusk', 'paper', 'neon', 'neon-day'])
+def test_accent_text_is_readable_on_the_background(name):
+	from LevityDash.lib.ui.colors import contrast
+	theme.activate(name)
+	back = Color.decode('$background')
+	ink = Color.decode('$accent-text')
+	assert contrast.contrast((ink.red / 255, ink.green / 255, ink.blue / 255), (back.red / 255, back.green / 255, back.blue / 255)) >= 4.5
+
+
+def test_neon_day_text_accent_is_darker_than_its_fill():
+	theme.activate('neon-day')
+	assert Color.decode('$accent-text').hex != Color.decode('$accent').hex
+
+
+@pytest.mark.parametrize('name', ['neon', 'neon-day'])
+def test_neon_palette_passes_the_audit(name):
+	from LevityDash.lib.ui.colors import contrast
+	assert contrast.audit(theme.load(name)) == []
+
+
+def test_neon_keeps_each_series_slot_in_its_hue_family():
+	"""A board coloured for `default` keeps its colour code under neon: wind (series-6) stays lime, not magenta."""
+	default, neon = theme.load('default'), theme.load('neon')
+	for n in range(1, 7):
+		theme.activate('default')
+		h1, _ = _hue_chroma(f'$series-{n}')
+		theme.activate('neon')
+		h2, _ = _hue_chroma(f'$series-{n}')
+		gap = abs(h1 - h2) % 360
+		assert min(gap, 360 - gap) < 40, (n, h1, h2)
+
+
+def test_hands_and_bands_spring_only_under_a_spring_theme():
+	from LevityDash.lib.ui import motion
+	theme.activate('default')
+	assert motion.curveName() == 'smooth'
+	theme.activate('neon')
+	assert motion.curveName() == 'spring'

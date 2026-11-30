@@ -64,7 +64,7 @@ MODIFIERS = frozenset({'alpha', 'lighten', 'darken', 'chroma', 'hue-shift', 'mix
 #: leaves one out takes it from the theme it extends.
 STANDARD_TOKENS: dict[str, tuple[str, ...]] = {
 	'colors': (
-		'background', 'surface', 'text', 'muted', 'faint', 'rule', 'accent',
+		'background', 'surface', 'sunk', 'text', 'muted', 'faint', 'rule', 'accent', 'accent-text', 'on-accent',
 		'good', 'warn', 'bad', 'info',
 		'series-1', 'series-2', 'series-3', 'series-4', 'series-5', 'series-6',
 		'needle-glow', 'moon', 'moon-shade', 'moon-glow',

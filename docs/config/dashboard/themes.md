@@ -94,7 +94,7 @@ Every theme defines these tokens.
 
 | Group | Tokens |
 |-------|--------|
-| Colors | `background` `surface` `text` `muted` `faint` `rule` `accent` `good` `warn` `bad` `info` `series-1` to `series-6` |
+| Colors | `background` `surface` `sunk` `text` `muted` `faint` `rule` `accent` `accent-text` `on-accent` `good` `warn` `bad` `info` `series-1` to `series-6` |
 | Fonts | `display` `mono` `body` |
 | Gradients | `load` `temperature` |
 | Sizes | `unit` `type_caption` `type_label` `type_value` `type_head` `type_hero` `space_1` to `space_6` |
@@ -102,7 +102,8 @@ Every theme defines these tokens.
 - `background` is behind the whole dashboard. `surface` is the face of a card.
 - `text` is for values. `muted` is for titles and captions. `faint` is for units and tick marks.
 - `rule` is for dividers, gauge tracks, and axes.
-- `accent` is the one color that draws the eye.
+- `accent` is the one color that draws the eye. `accent-text` is the accent used as ink on `background`: the same color in a dark theme, a darker one in a light theme, where the bright fill is too pale to read. `on-accent` is ink on a solid accent fill.
+- `sunk` is a recess: the well a gauge sits in, or the plate behind a group of cards.
 - `good`, `warn`, and `bad` are for data that has a state.
 - `series-1` to `series-6` are for graph lines, in the order a dashboard uses them.
 - `display` is for titles and labels. `mono` is for numbers that line up. `body` is for everything else.
@@ -265,7 +266,7 @@ Lightness, chroma, and hue use the Oklch color space. Mixing uses Oklab. You can
 
 ## Shipped themes
 
-`default` (white on black, how it always looked), `dusk`, `paper` (light), `neon` (bright cyan on violet-black, spring motion, rolling numbers), `mono` (greys and one cool accent), `contrast` (the highest contrast we can give), `eink` (dark ink on warm paper, no animation), `ember` (reds and ambers only, for [night mode](#night-mode)) and `glass` (dusk with frosted glass cards). Add your own in `<config>/themes/`.
+`default` (white on black, how it always looked), `dusk`, `paper` (light), `neon` (bright cyan on indigo-tinted darks, spring motion, rolling numbers; each `series-N` keeps the hue it has in `default`, so wind stays lime), `neon-day` (the light version of `neon`), `mono` (greys and one cool accent), `contrast` (the highest contrast we can give), `eink` (dark ink on warm paper, no animation), `ember` (reds and ambers only, for [night mode](#night-mode)) and `glass` (dusk with frosted glass cards). Add your own in `<config>/themes/`.
 
 ## Card styles
 
@@ -332,6 +333,12 @@ motion:
 ```
 
 A text that writes `change-animation:` itself, even `none`, keeps its own. `default` has no `change`, so nothing animates unless a dashboard or theme asks.
+
+With `curve: spring`, a gauge hand with an `animate` time and a [band](/config/dashboard/band.md) with a `transition` time also settle with a small overshoot. With `smooth` they ease in and out as before.
+
+### Tinted neutrals
+
+Pure greys look dead beside a coloured sky. `neon` takes every neutral from one hue (272, indigo) at low Oklch chroma, so the ground, cards, rules and text lean the same way. A theme of your own can do the same: pick one hue, keep chroma between 0.01 and 0.05, and step the lightness.
 
 ## A picture as the ground
 
