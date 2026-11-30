@@ -181,6 +181,23 @@ class CentralPanel(Panel, tag="dashboard"):
 		self.theme = previous
 		return False
 
+	_density: Any = None
+
+	@StateProperty(default=None, allowNone=True, sortOrder=-1)
+	def density(self) -> str | None:
+		"""How much room type and spacing get: a name from the theme's `densities:` (`room` for reading across a room, `near` for up close). Unset, the theme's `sizes:` are used as they are. `density.select(name)` at run time wins over this. `lib/ui/density.py`"""
+		return self._density
+
+	@density.setter
+	def density(self, value: str | None):
+		self._density = value
+
+	@density.decode
+	def density(self, value):
+		if value is not None and not isinstance(value, str):
+			raise ValueError(f'density is a name such as room or near, not {value!r}')
+		return value
+
 	_background: Any = None
 
 	@StateProperty(key='background', default=None, allowNone=True, sortOrder=-1)
@@ -372,12 +389,25 @@ class CentralPanel(Panel, tag="dashboard"):
 
 	@staticmethod
 	def _themeSizes(state) -> dict:
-		"""The size tokens of the theme the dashboard asks for. A theme that cannot be read gives none; the load reports it when it activates the theme."""
+		"""The variables a theme gives a dashboard: its size tokens (with the chosen density laid over them) and its card styles (`$card`).
+
+		A theme that cannot be read gives none; the load reports it when it activates the theme.
+		"""
 		try:
+			from LevityDash.lib.ui import density
 			spec = state.get('theme') if isinstance(state, dict) else None
-			return theme.decode(spec).sizes() if not theme.override() else theme.override().sizes()
+			chosen = theme.override() or theme.decode(spec)
+			name = density.choose(state.get('density') if isinstance(state, dict) else None, userConfig.get('Display', 'density', fallback=None))
+			return {**chosen.cards(), **density.sizes(chosen, name)}
 		except Exception:
 			return {}
+
+	def setDensity(self, name: str | None):
+		"""Choose a density for now and build the dashboard again from its file (sizes are read once, as a theme's tokens are)."""
+		from LevityDash.lib.ui import density
+		if density.select(name):
+			self.clear()
+			self.reload()
 
 	def _load(self, path: Path | EasyPathFile | None = None, interactive: bool = True):
 		"""Load a dashboard file.

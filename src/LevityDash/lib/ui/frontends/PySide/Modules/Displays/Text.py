@@ -579,6 +579,8 @@ class Text(QGraphicsPathItem):
 	# -- change-animation (lib/ui/value_change.py, frontends/PySide/valuechange.py) --
 
 	_changeSpec = None
+	#: True once a dashboard wrote `change-animation:` (even `none`): the theme's `motion.change` then does not apply.
+	_changeExplicit = False
 	_changeAnimator = None
 	_builtText: Optional[str] = None
 	_shownTransform: Optional[QTransform] = None
@@ -588,8 +590,16 @@ class Text(QGraphicsPathItem):
 	def setChangeAnimation(self, spec):
 		"""How the text moves when the value it shows changes: a `ChangeSpec`, or `None` to replace it at once."""
 		self._changeSpec = spec
+		self._changeExplicit = True
 		if spec is None and (animator := self._changeAnimator) is not None:
 			animator.stop()
+
+	def _effectiveChange(self):
+		"""The change animation in force: the text's own, or the theme's `motion.change` when the text says nothing."""
+		if self._changeSpec is not None or self._changeExplicit:
+			return self._changeSpec
+		from LevityDash.lib.ui import motion
+		return motion.defaultChange()
 
 	def _changeBefore(self):
 		"""The look to animate away from, or `None` when a change now should not animate."""
@@ -616,12 +626,15 @@ class Text(QGraphicsPathItem):
 
 	def _startPendingChange(self):
 		pending, self._pendingChange = self._pendingChange, None
-		if pending is None or self._changeSpec is None:
+		if pending is None:
+			return
+		spec = self._effectiveChange()
+		if spec is None:
 			return
 		from LevityDash.lib.ui.frontends.PySide.valuechange import ChangeAnimator
 		if (animator := self._changeAnimator) is None:
 			animator = self._changeAnimator = ChangeAnimator(self)
-		animator.start(self._changeSpec, *pending)
+		animator.start(spec, *pending)
 
 	def _applyInk(self):
 		"""Brush and pen from the fill colour and `outline`. With no outline the glyphs are filled and
@@ -1014,7 +1027,7 @@ class Text(QGraphicsPathItem):
 
 		self.setTransform(transform)
 		self._applyWarp()
-		if self._changeSpec is not None:
+		if self._effectiveChange() is not None:
 			# updateTransform starts from identity, so the look a change animates away from is kept here
 			self._shownTransform = QTransform(self.transform())
 			if self._pendingChange is not None:
@@ -1667,7 +1680,7 @@ class Text(QGraphicsPathItem):
 				group.mark_dirty()
 
 	def _update_path(self, /, update_others: bool = False) -> QRectF:
-		before = self._changeBefore() if self._changeSpec is not None else None
+		before = self._changeBefore() if self._effectiveChange() is not None else None
 		self.resetTransform()
 		self._pickAlternate()
 		font = self.font()

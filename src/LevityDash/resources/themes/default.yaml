@@ -70,3 +70,22 @@ sizes:
   space_4: 6mm
   space_5: 8mm
   space_6: 12mm
+
+# Card styles: border mappings. A dashboard writes `border: $card` and swapping the theme restyles every card that does.
+# Same keys as a `border:` in a dashboard. Names use underscores (they are spliced in as variables). A dashboard that
+# never writes one of these looks exactly as before.
+cards:
+  card: {enabled: true, radius: 8%, weight: 0, fill: $surface}
+  card_glass: {enabled: true, radius: 12%, weight: 0, glass: frost}
+
+# Density: size tokens that replace `sizes` while a density is chosen (`density: room` in a dashboard, `[Display] density`,
+# or the Dashboard > Density menu). With none chosen nothing changes. `room` is for reading across a room: larger
+# numbers, looser spacing. `near` is for standing in front of the screen: denser. See `lib/ui/density.py`.
+densities:
+  room: {type_caption: 95%, type_value: 145%, type_head: 190%, type_hero: 480%, space_1: 2mm, space_2: 3mm, space_3: 6mm, space_4: 9mm, space_5: 12mm, space_6: 16mm}
+  near: {type_caption: 75%, type_value: 115%, type_head: 140%, type_hero: 320%, space_1: 0.75mm, space_2: 1.5mm, space_3: 3mm, space_4: 4.5mm, space_5: 6mm, space_6: 9mm}
+
+# How things move. `curve`: smooth or spring. `change`: the change-animation for any text that sets none of its own
+# (default none: nothing animates unless asked). `duration`: a factor on every change animation's time.
+motion:
+  curve: smooth

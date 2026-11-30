@@ -1,0 +1,15 @@
+# Dusk with frosted glass cards over a gradient ground. Opt-in: it only changes dashboards that write `border: $card`.
+name: glass
+mode: dark
+extends: dusk
+
+colors:
+  background: '#0b1020'
+  surface: {color: '#ffffff', alpha: 0.06}
+
+scales:
+  sky: {0: '#0b1020', 0.5: '#16204a', 1: '#3a2a5e'}
+
+cards:
+  card: {enabled: true, radius: 14%, weight: 0, glass: frost}
+  card_glass: {enabled: true, radius: 14%, weight: 0, glass: liquid}

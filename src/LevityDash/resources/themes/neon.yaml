@@ -1,0 +1,36 @@
+# Bright neon on a deep violet-black: cyan leads, magenta is held back for the last data colour.
+name: neon
+mode: dark
+extends: default
+
+colors:
+  background: '#07060f'
+  surface: '#120f24'
+  text: '#f4f1ff'
+  muted: '#cdc7ee'
+  faint: '#9a93c4'
+  rule: '#2c2650'
+  accent: '#00e5ff'
+  good: '#39ff88'
+  warn: '#ffd60a'
+  bad: '#ff3b6b'
+  info: '#4da3ff'
+  series-1: '#00e5ff'
+  series-2: '#39ff88'
+  series-3: '#ffd60a'
+  series-4: '#9b6bff'
+  series-5: '#ff8a2b'
+  series-6: '#ff3b9a'
+  needle-glow: '#00e5ff'
+  moon: $text
+  moon-shade: '#1a1535'
+  moon-glow: {color: $accent, alpha: 0.7}
+
+scales:
+  load: {0: $good, 60: $warn, 85: $bad}
+  temperature: {0°F: '#4da3ff', 45°F: '#00e5ff', 70°F: '#f4f1ff', 85°F: '#ffd60a', 100°F: '#ff3b6b'}
+  sky: {0: '#05040c', 0.6: '#0d0a1f', 1: '#1d1038'}
+
+motion:
+  curve: spring
+  change: roll

@@ -1174,7 +1174,8 @@ class ChangeAnimator:
 		animation = QVariantAnimation()
 		animation.setStartValue(0.0)
 		animation.setEndValue(1.0)
-		animation.setDuration(spec.ms)
+		from LevityDash.lib.ui import motion
+		animation.setDuration(max(1, int(spec.ms * motion.durationScale())))
 		animation.valueChanged.connect(self._frame)
 		animation.finished.connect(self.stop)
 		self.animation = animation

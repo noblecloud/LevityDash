@@ -44,6 +44,7 @@ from LevityDash.lib.ui.fonts import monospaceFont, system_default_font
 from LevityDash.lib.ui.frontends.PySide import qtLogger as guiLog
 from LevityDash.lib.ui.frontends.PySide.Modules import SizeGroup
 from LevityDash.lib.ui.frontends.PySide.Modules.ThemeMenu import ThemeMenu
+from LevityDash.lib.ui.frontends.PySide.Modules.DensityMenu import DensityMenu
 from LevityDash.lib.ui.frontends.PySide.utils import (
 	applyThemeToPalette, colorPalette, RendererScene, ViewScale
 )
@@ -1660,6 +1661,7 @@ class LevityMainWindow(QMainWindow):
 		dashboardMenu.addAction(printState)
 		dashboardMenu.addAction(showStatusBar)
 		dashboardMenu.addMenu(ThemeMenu(self, self.view.graphicsScene.base))
+		dashboardMenu.addMenu(DensityMenu(self, self.view.graphicsScene.base))
 
 		clearCacheAction = QAction('Clear Pixmap Cache', self)
 		clearCacheAction.setStatusTip('Clear the cache')
