@@ -10,6 +10,7 @@ from dataclasses import dataclass
 from typing import Any
 
 import numpy as np
+from LevityDash.lib.ui import corners as corner
 from PySide6.QtCore import QRectF, Qt
 from PySide6.QtGui import QColor, QImage, QLinearGradient, QPainter, QPainterPath, QPen
 
@@ -74,7 +75,7 @@ def _blur(a: np.ndarray, radius: float) -> np.ndarray:
 	return a
 
 
-def shadowImage(width: float, height: float, radius: float, style: Raised, scale: float = 1.0) -> tuple[QImage, float]:
+def shadowImage(width: float, height: float, radius: float, style: Raised, scale: float = 1.0, corners: str = 'squircle') -> tuple[QImage, float]:
 	"""The shadow as an image the size of the card plus a margin, and that margin in scene units. Draw it at the card's top left minus the margin."""
 	short = min(width, height)
 	margin = (style.shadowBlur*2 + style.shadowOffset)*short
@@ -85,7 +86,9 @@ def shadowImage(width: float, height: float, radius: float, style: Raised, scale
 	painter.setRenderHint(QPainter.Antialiasing)
 	painter.setPen(Qt.NoPen)
 	painter.setBrush(QColor(255, 255, 255))
-	painter.drawRoundedRect(QRectF(margin*scale, (margin + style.shadowOffset*short)*scale, width*scale, height*scale), radius*scale, radius*scale)
+	shape = QPainterPath()
+	corner.addCard(shape, QRectF(margin*scale, (margin + style.shadowOffset*short)*scale, width*scale, height*scale), radius*scale, corners)
+	painter.drawPath(shape)
 	painter.end()
 	raw = np.frombuffer(mask.constBits(), np.uint8).reshape(h, mask.bytesPerLine())[:, :w].astype(np.float32)/255
 	alpha = np.ascontiguousarray((np.clip(_blur(raw, style.shadowBlur*short*scale), 0, 1)*style.shadow*255 + .5).astype(np.uint8))
@@ -96,12 +99,12 @@ def shadowImage(width: float, height: float, radius: float, style: Raised, scale
 	return image, margin
 
 
-def paintFace(painter: QPainter, rect: QRectF, radius: float, style: Raised) -> None:
+def paintFace(painter: QPainter, rect: QRectF, radius: float, style: Raised, corners: str = 'squircle') -> None:
 	short = min(rect.width(), rect.height())
 	painter.save()
 	painter.setRenderHint(QPainter.Antialiasing)
 	path = QPainterPath()
-	path.addRoundedRect(rect, radius, radius)
+	corner.addCard(path, rect, radius, corners)
 	if style.gradient > 0:
 		grad = QLinearGradient(rect.topLeft(), rect.bottomLeft())
 		grad.setColorAt(0, QColor(255, 255, 255, round(70*style.gradient)))
@@ -112,7 +115,7 @@ def paintFace(painter: QPainter, rect: QRectF, radius: float, style: Raised) -> 
 	if style.highlight > 0:                   # a line just inside the top edge, brightest across the middle, gone at the corners
 		inset = hair*1.2
 		line = QPainterPath()
-		line.addRoundedRect(rect.adjusted(inset, inset, -inset, -inset), max(0.0, radius - inset), max(0.0, radius - inset))
+		corner.addCard(line, rect.adjusted(inset, inset, -inset, -inset), max(0.0, radius - inset), corners)
 		grad = QLinearGradient(rect.topLeft(), rect.bottomLeft())
 		grad.setColorAt(0, QColor(255, 255, 255, round(200*style.highlight)))
 		grad.setColorAt(min(0.5, 3*radius/rect.height()), QColor(255, 255, 255, 0))
@@ -126,5 +129,7 @@ def paintFace(painter: QPainter, rect: QRectF, radius: float, style: Raised) -> 
 	if style.edge > 0:
 		painter.setPen(QPen(QColor(0, 0, 0, round(150*style.edge)), hair))
 		painter.setBrush(Qt.NoBrush)
-		painter.drawRoundedRect(rect.adjusted(hair/2, hair/2, -hair/2, -hair/2), radius, radius)
+		edge = QPainterPath()
+		corner.addCard(edge, rect.adjusted(hair/2, hair/2, -hair/2, -hair/2), radius, corners)
+		painter.drawPath(edge)
 	painter.restore()

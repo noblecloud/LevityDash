@@ -62,3 +62,14 @@ def test_raised_decode_and_round_trip():
 	for bad in ('shiny', {'glow': 1}, {'edge': -1}, 4):
 		with pytest.raises((ValueError, TypeError)):
 			raised.decode(bad)
+
+
+def test_corner_shapes_decode_and_squircle_mask_differs_from_round():
+	from LevityDash.lib.ui import corners
+	import numpy as np
+	assert corners.decode('Squircle') == 'squircle' and corners.decode('rounded') == 'round'
+	with pytest.raises(ValueError):
+		corners.decode('blob')
+	a, b = glass.roundedRectDistance(100, 80, 20), glass.roundedRectDistance(100, 80, 20, True)
+	assert a.shape == b.shape and not np.allclose(a, b)
+	assert a[40, 50] == pytest.approx(b[40, 50])        # the middle is the same

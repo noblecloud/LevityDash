@@ -38,6 +38,7 @@ from LevityDash.lib.ui.bound_number import BoundNumber, NumberSlots, decodeNumbe
 from LevityDash.lib.ui.colors import Color
 from LevityDash.lib.ui.glass import Glass
 from LevityDash.lib.ui.raised import Raised
+from LevityDash.lib.ui import corners as cornerShapes
 from LevityDash.lib.ui.Geometry import (
 	AlignmentFlag, Dimension, DimensionType, Edge, Geometry, LocationFlag, Margins, Padding, parseSize, polygon_area, Position, Size,
 	size_px, PositionLiteral
@@ -96,10 +97,7 @@ class Border(QGraphicsPathItem, Stateful, tag=...):
 		size = self.size
 		edges = self.edges
 		if edges == LocationFlag.Edges:
-			if radius := self.radius_px(rect):
-				path.addRoundedRect(rect, radius, radius)
-			else:
-				path.addRect(rect)
+			cornerShapes.addCard(path, rect, self.radius_px(rect), self.corners)
 		elif edges == LocationFlag.Center:
 			pass
 		else:
@@ -185,10 +183,10 @@ class Border(QGraphicsPathItem, Stateful, tag=...):
 		from LevityDash.lib.ui import raised as raisedFaces
 		rect = self.path().boundingRect()
 		scale = round(painter.worldTransform().m11()*(painter.device().devicePixelRatioF() if painter.device() else 1.0), 2) or 1.0
-		key = (rect.width(), rect.height(), scale, style, self.radius_px(rect))
+		key = (rect.width(), rect.height(), scale, style, self.radius_px(rect), self.corners)
 		cache = getattr(self, '_shadow', None)
 		if cache is None or cache[0] != key:
-			image, margin = raisedFaces.shadowImage(rect.width(), rect.height(), self.radius_px(rect), style, scale)
+			image, margin = raisedFaces.shadowImage(rect.width(), rect.height(), self.radius_px(rect), style, scale, self.corners)
 			cache = self._shadow = (key, image, margin)
 		painter.drawImage(rect.topLeft() - QPointF(cache[2], cache[2]), cache[1])
 
@@ -197,7 +195,7 @@ class Border(QGraphicsPathItem, Stateful, tag=...):
 		from LevityDash.lib.ui import raised as raisedFaces
 		style = self._raisedStyle
 		rect = self.path().boundingRect()
-		raisedFaces.paintFace(painter, rect, self.radius_px(rect), style)
+		raisedFaces.paintFace(painter, rect, self.radius_px(rect), style, self.corners)
 
 	def _paintGlass(self, painter) -> None:
 		"""The face of the card: the scene's ground behind it, blurred and bent (`lib/ui/glass.py`), drawn as one image.
@@ -209,7 +207,7 @@ class Border(QGraphicsPathItem, Stateful, tag=...):
 		rect = self.path().boundingRect()
 		scale = round(painter.worldTransform().m11()*(painter.device().devicePixelRatioF() if painter.device() else 1.0), 2) or 1.0
 		origin = self.mapToScene(rect.topLeft())
-		key = (rect.width(), rect.height(), round(origin.x()), round(origin.y()), scale, self._glass.key(), self.radius_px(rect), scene.groundVersion)
+		key = (rect.width(), rect.height(), round(origin.x()), round(origin.y()), scale, self._glass.key(), self.radius_px(rect), self.corners, scene.groundVersion)
 		face = getattr(self, '_face', None)
 		if face is None or face[0] != key:
 			from LevityDash.lib.ui import glass as glassFaces
@@ -217,7 +215,7 @@ class Border(QGraphicsPathItem, Stateful, tag=...):
 			ground = scene.groundArray(scale)
 			w, h = max(1, round(rect.width()*scale)), max(1, round(rect.height()*scale))
 			x, y = round((origin.x() - scene.sceneRect().x())*scale), round((origin.y() - scene.sceneRect().y())*scale)
-			pixels = np.ascontiguousarray((glassFaces.render(ground, x, y, w, h, self.radius_px(rect)*scale, self._glass)*255 + .5).astype(np.uint8))
+			pixels = np.ascontiguousarray((glassFaces.render(ground, x, y, w, h, self.radius_px(rect)*scale, self._glass, self.corners == 'squircle')*255 + .5).astype(np.uint8))
 			image = QImage(pixels.data, w, h, w*4, QImage.Format_RGBA8888).copy()
 			image.setDevicePixelRatio(scale)
 			face = self._face = (key, image)
@@ -317,6 +315,29 @@ class Border(QGraphicsPathItem, Stateful, tag=...):
 			log.error(f'{value!r} is not a valid border radius (a number, 12px or 8%). Using 0.')
 			return '0'
 		return text
+
+	@StateProperty(default='squircle', allowNone=False, after=updatePath)
+	def corners(self) -> str:
+		"""The shape of the corners when the border is on all edges and has a `radius`: `squircle` (continuous curvature, as on
+		Apple's cards; the default) or `round` (a plain circular arc). Fill, glass, raised and the shadow all follow it.
+
+		Example Config
+		--------------
+		corners: round
+		"""
+		return getattr(self, '_corners', 'squircle')
+
+	@corners.setter
+	def corners(self, value: str):
+		self._corners = value
+
+	@corners.decode
+	def corners(self, value) -> str:
+		try:
+			return cornerShapes.decode(value)
+		except ValueError as e:
+			log.error(f'{e}. Using squircle.')
+			return 'squircle'
 
 	def radius_px(self, rect) -> float:
 		"""The radius in pixels for `rect`, never more than half its shorter side."""
