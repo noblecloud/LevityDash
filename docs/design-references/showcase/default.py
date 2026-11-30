@@ -266,6 +266,14 @@ BEAMS = {
 # is forecast in the next six hours (no data counts as no rain, so it also stays out when the key is missing).
 WHEN = {'rain': f'max({PR}, 24h) > 0 or at({PR}, 6h) > 0'}
 
+# Rain totals: the last day's (the window is the number of hours, change it to taste) and the latest event's, which
+# starts with the first measurable rain after a dry gap and ends once it has stayed dry for RAIN_GAP (a rain gauge's
+# usual rule). Both are summed from the rain rate's history, in inches like the rest of the card.
+RAIN_WINDOW_HOURS, RAIN_GAP = 24, '6h'
+RAIN_WINDOW = f"to(sum({PR}, {RAIN_WINDOW_HOURS}h), 'in')"
+RAIN_EVENT = f"to(event({PR}, {RAIN_GAP}), 'in')"
+
+
 
 def board(rooms=INDOOR):
 	B = [clock()]
@@ -386,16 +394,16 @@ def board(rooms=INDOOR):
 	x = X[1] + px
 	cards['rain'] = [
 		cap_('RAIN · INCHES', g(x, Y + py, iw, CAP), '$info'),
-		hero('environment.precipitation.rainDaily', x, 9.6, '$info', precision=2, hint='0.00'),
-		text('today', g(x + 9.8, top + 5.4, 6, 2.6), font='$body', weight='Light', italic=True, color='$faint', align='BottomLeft'),
+		hero(RAIN_EVENT, x, 9.6, '$info', precision=2, hint='0.00'),
+		text('event', g(x + 9.8, top + 5.4, 6, 2.6), font='$body', weight='Light', italic=True, color='$faint', align='BottomLeft'),
 		capsules(mini(PR, g(x, pic, iw, 4), color='$info', hours=24, lo=0, hi=0.4, kind='bar', top='4%', bottom='0%', opacity=1, glow=GLOW,
 		              smooth=False)),
-		*six(x, [('NOW', PR, '$info', {'precision': 2, 'hint': '0.00'}),
+		*six(x, [('24 H', RAIN_WINDOW, '$info', {'precision': 2, 'hint': '0.00'}),
+		         ('TODAY', 'environment.precipitation.rainDaily', '$series-4', {'precision': 2, 'hint': '0.00'}),
+		         ('NOW', PR, '$info', {'precision': 2, 'hint': '0.00'}),
 		         ('PEAK', f'max({PR}, today)', '$series-4', {'precision': 2, 'hint': '0.00'}),
 		         ('+3 H', f'at({PR}, 3h)', '$muted', {'precision': 2, 'hint': '0.00'}),
-		         ('+6 H', f'at({PR}, 6h)', '$muted', {'precision': 2, 'hint': '0.00'}),
-		         ('+12 H', f'at({PR}, 12h)', '$muted', {'precision': 2, 'hint': '0.00'}),
-		         ('LOW CLD', f'{C}.low', '$faint', {'hint': '000', 'fmt': {'unit_symbol': False}})]),
+		         ('+6 H', f'at({PR}, 6h)', '$muted', {'precision': 2, 'hint': '0.00'})]),
 	]
 	x = X[2] + px
 	trend = lambda s, color, when=None: {**text(s, g(0, 0, 100, 100), font=LABEL, weight='SemiBold', color=color, tracking=0.2, align='CenterLeft'),

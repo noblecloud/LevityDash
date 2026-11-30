@@ -549,3 +549,48 @@ def test_at_of_an_expression_reports_each_key_as_a_point():
 def test_at_of_an_expression_still_needs_an_offset():
 	with pytest.raises(ExpressionError):
 		Expression.parse(f'at({TEMP} - {DEW})')
+
+
+# -- sum() and event(): a rain rate added up -------------------------------------
+
+RATE = 'environment.precipitation.precipitation'
+
+
+def _rain(*mm):
+	return hourly(*[wu.Precipitation.Hourly(Millimeter(v)) for v in mm], start=NOW - timedelta(hours=len(mm)))
+
+
+def test_sum_adds_a_rate_over_the_window():
+	# hourly readings 1, 2, 3 mm/hr over the last hours: 6 mm
+	resolver = FakeResolver(series={RATE: _rain(*([0] * 21), 1, 2, 3)})
+	result = Expression.parse(f'sum({RATE}, 24h)').evaluate(resolver, NOW + timedelta(hours=0))
+	assert float(result) == pytest.approx(6.0)
+
+
+def test_sum_without_readings_is_missing():
+	assert Expression.parse(f'sum({RATE}, 24h)').evaluate(FakeResolver(), NOW) is Missing
+
+
+def test_event_totals_only_the_latest_event():
+	earlier = [0.5] * 3 + [0] * 8                # an event, then eight dry hours (over the 6h gap)
+	latest = [0] * 2 + [2, 1, 0, 1, 0, 0]        # a lull of one hour inside the event does not end it
+	resolver = FakeResolver(series={RATE: _rain(*(earlier + latest))})
+	now = NOW
+	result = Expression.parse(f'event({RATE}, 6h)').evaluate(resolver, now)
+	assert float(result) == pytest.approx(4.0)
+
+
+def test_event_is_zero_when_it_has_not_rained():
+	resolver = FakeResolver(series={RATE: _rain(*([0] * 10))})
+	now = NOW
+	assert float(Expression.parse(f'event({RATE}, 6h)').evaluate(resolver, now)) == 0
+
+
+def test_event_reads_three_days_back():
+	assert next(iter(Expression.parse(f'event({RATE}, 6h)').series)).window.span == timedelta(days=3)
+
+
+@pytest.mark.parametrize('text', [f'event({RATE}, today)', f'event({RATE})', f'sum({RATE})', f'sum(1, 24h)'])
+def test_sum_and_event_reject_bad_arguments(text):
+	with pytest.raises(ExpressionError):
+		Expression.parse(text)
