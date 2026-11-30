@@ -2162,7 +2162,7 @@ items:
         tracking: 0.16
         format-hint: HEADING
       - type: realtime.text
-        key: environment.precipitation.rainDaily
+        key: to(event(environment.precipitation.precipitation, 6h), 'in')
         title: false
         alignment: BottomLeft
         display:
@@ -2194,7 +2194,7 @@ items:
           top: 0
           bottom: 0
       - type: text
-        text: today
+        text: event
         font: $body
         weight: Light
         color: $faint
@@ -2243,7 +2243,7 @@ items:
           min: 0
           max: 0.4
       - type: text
-        text: NOW
+        text: 24 H
         font: Barlow Condensed
         weight: SemiBold
         color: $faint
@@ -2259,7 +2259,7 @@ items:
         tracking: 0.16
         format-hint: HEADING
       - type: realtime.text
-        key: environment.precipitation.precipitation
+        key: to(sum(environment.precipitation.precipitation, 24h), 'in')
         title: false
         alignment: BottomLeft
         display:
@@ -2290,7 +2290,7 @@ items:
           top: 0
           bottom: 0
       - type: text
-        text: PEAK
+        text: TODAY
         font: Barlow Condensed
         weight: SemiBold
         color: $faint
@@ -2306,7 +2306,7 @@ items:
         tracking: 0.16
         format-hint: HEADING
       - type: realtime.text
-        key: max(environment.precipitation.precipitation, today)
+        key: environment.precipitation.rainDaily
         title: false
         alignment: BottomLeft
         display:
@@ -2337,7 +2337,7 @@ items:
           top: 0
           bottom: 0
       - type: text
-        text: +3 H
+        text: NOW
         font: Barlow Condensed
         weight: SemiBold
         color: $faint
@@ -2345,6 +2345,100 @@ items:
         geometry:
           x: 66.299%
           y: 60.339%
+          width: 27.122%
+          height: 5.085%
+        matchingGroup:
+          group: global.cap
+          matchAll: true
+        tracking: 0.16
+        format-hint: HEADING
+      - type: realtime.text
+        key: environment.precipitation.precipitation
+        title: false
+        alignment: BottomLeft
+        display:
+          unitPosition: Hidden
+          precision: 2
+          valueLabel:
+            color: $info
+            font: $mono
+            weight: Regular
+            matchingGroup:
+              group: global.detail
+              matchAll: true
+            alignment: BottomLeft
+            margins:
+              left: 0
+              right: 10%
+              top: 0
+              bottom: 0
+          format-hint: '0.00'
+        geometry:
+          x: 66.299%
+          y: 66.78%
+          width: 27.122%
+          height: 12.203%
+        margins:
+          left: 0
+          right: 0
+          top: 0
+          bottom: 0
+      - type: text
+        text: PEAK
+        font: Barlow Condensed
+        weight: SemiBold
+        color: $faint
+        alignment: BottomLeft
+        geometry:
+          x: 6.579%
+          y: 79.322%
+          width: 27.122%
+          height: 5.085%
+        matchingGroup:
+          group: global.cap
+          matchAll: true
+        tracking: 0.16
+        format-hint: HEADING
+      - type: realtime.text
+        key: max(environment.precipitation.precipitation, today)
+        title: false
+        alignment: BottomLeft
+        display:
+          unitPosition: Hidden
+          precision: 2
+          valueLabel:
+            color: $series-4
+            font: $mono
+            weight: Regular
+            matchingGroup:
+              group: global.detail
+              matchAll: true
+            alignment: BottomLeft
+            margins:
+              left: 0
+              right: 10%
+              top: 0
+              bottom: 0
+          format-hint: '0.00'
+        geometry:
+          x: 6.579%
+          y: 85.763%
+          width: 27.122%
+          height: 12.203%
+        margins:
+          left: 0
+          right: 0
+          top: 0
+          bottom: 0
+      - type: text
+        text: +3 H
+        font: Barlow Condensed
+        weight: SemiBold
+        color: $faint
+        alignment: BottomLeft
+        geometry:
+          x: 36.442%
+          y: 79.322%
           width: 27.122%
           height: 5.085%
         matchingGroup:
@@ -2374,8 +2468,8 @@ items:
               bottom: 0
           format-hint: '0.00'
         geometry:
-          x: 66.299%
-          y: 66.78%
+          x: 36.442%
+          y: 85.763%
           width: 27.122%
           height: 12.203%
         margins:
@@ -2390,7 +2484,7 @@ items:
         color: $faint
         alignment: BottomLeft
         geometry:
-          x: 6.579%
+          x: 66.299%
           y: 79.322%
           width: 27.122%
           height: 5.085%
@@ -2420,102 +2514,6 @@ items:
               top: 0
               bottom: 0
           format-hint: '0.00'
-        geometry:
-          x: 6.579%
-          y: 85.763%
-          width: 27.122%
-          height: 12.203%
-        margins:
-          left: 0
-          right: 0
-          top: 0
-          bottom: 0
-      - type: text
-        text: +12 H
-        font: Barlow Condensed
-        weight: SemiBold
-        color: $faint
-        alignment: BottomLeft
-        geometry:
-          x: 36.442%
-          y: 79.322%
-          width: 27.122%
-          height: 5.085%
-        matchingGroup:
-          group: global.cap
-          matchAll: true
-        tracking: 0.16
-        format-hint: HEADING
-      - type: realtime.text
-        key: at(environment.precipitation.precipitation, 12h)
-        title: false
-        alignment: BottomLeft
-        display:
-          unitPosition: Hidden
-          precision: 2
-          valueLabel:
-            color: $muted
-            font: $mono
-            weight: Regular
-            matchingGroup:
-              group: global.detail
-              matchAll: true
-            alignment: BottomLeft
-            margins:
-              left: 0
-              right: 10%
-              top: 0
-              bottom: 0
-          format-hint: '0.00'
-        geometry:
-          x: 36.442%
-          y: 85.763%
-          width: 27.122%
-          height: 12.203%
-        margins:
-          left: 0
-          right: 0
-          top: 0
-          bottom: 0
-      - type: text
-        text: LOW CLD
-        font: Barlow Condensed
-        weight: SemiBold
-        color: $faint
-        alignment: BottomLeft
-        geometry:
-          x: 66.299%
-          y: 79.322%
-          width: 27.122%
-          height: 5.085%
-        matchingGroup:
-          group: global.cap
-          matchAll: true
-        tracking: 0.16
-        format-hint: HEADING
-      - type: realtime.text
-        key: environment.clouds.cover.low
-        title: false
-        alignment: BottomLeft
-        display:
-          unitPosition: Hidden
-          precision: 0
-          valueLabel:
-            color: $faint
-            font: $mono
-            weight: Regular
-            matchingGroup:
-              group: global.detail
-              matchAll: true
-            alignment: BottomLeft
-            margins:
-              left: 0
-              right: 10%
-              top: 0
-              bottom: 0
-          format-hint: '000'
-          format:
-            unit_symbol: false
         geometry:
           x: 66.299%
           y: 85.763%
