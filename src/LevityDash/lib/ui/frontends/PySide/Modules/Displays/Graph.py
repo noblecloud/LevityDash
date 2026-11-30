@@ -5245,9 +5245,31 @@ class Figure(NonInteractivePanel, tag=...):
 		xScale = self.graph.width()
 		yScale = self.graph.height()
 		transform.scale(xScale, yScale)
-		margins = self.margins + self.graph.margins if True else self.margins
-		marginTransform = margins.asTransform()
+		marginTransform = self._marginTransform()
 		return transform * marginTransform * self.graph.transform()
+
+	def _marginTransform(self) -> QTransform:
+		"""Where the figure's margins and the graph's leave room for the plots, in the graph's own pixels.
+
+		A margin written as a share is a share of the *graph*, not of whatever size this figure's rect has at the
+		moment: on the display the figures' rects were still 0 high when the plots were first placed (a window
+		with a device pixel ratio of 2), every share came out 0 px, and the plots were squeezed against the graph's
+		top edge with their icons and labels cut off. Margins in absolute units are read as before.
+		"""
+		combined = self.margins + self.graph.margins
+		height = float(self.graph.height())
+		if height <= 0:
+			return combined.asTransform()
+
+		def edge(margins: Margins, side: str) -> float:
+			part = getattr(margins, side)
+			if part.absolute:
+				return float(getattr(margins, 'absolute' + side.capitalize()))
+			return float(part.value) * height
+
+		top = edge(self.margins, 'top') + edge(self.graph.margins, 'top')
+		bottom = edge(self.margins, 'bottom') + edge(self.graph.margins, 'bottom')
+		return QTransform().translate(combined.absoluteLeft, top).scale(combined.relativeHorizontalSpan, round(1 - (top + bottom) / height, 3))
 
 	def refresh(self):
 		for plot in self.plotData:
