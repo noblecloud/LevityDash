@@ -60,7 +60,9 @@ or by default the distance a ``speed_cap`` knot aircraft covers in one idle inte
 ``gap / closing speed``, where the closing speed is its ground speed times the cosine of the angle between its track
 and its bearing, and the next fetch is a quarter of that time away, clamped between ``fast_interval`` and
 ``interval``. A jet 6 miles out closing head-on is polled in seconds; a plane crossing your view changes nothing.
-``aircraft.nextCheck`` publishes the wait it chose, in seconds, and ``aircraft.approaching`` how many are in the
+``aircraft.checked`` is the time of the last good fetch (it changes on every poll, so the watchdog sees a quiet sky as
+publishing). Each change of ``active`` is logged as a warning with the nearest distance, so it shows at the usual
+log level. ``aircraft.nextCheck`` publishes the wait it chose, in seconds, and ``aircraft.approaching`` how many are in the
 watch ring but outside ``radius``, so an empty radar can still say that something is on its way. ``adaptive = False``
 polls at ``interval`` always.
 
@@ -89,7 +91,7 @@ import os
 import time
 import urllib.request
 from concurrent.futures import ThreadPoolExecutor
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import Any, Dict, List, Optional
 
 from LevityDash.lib.config import userConfig
@@ -134,6 +136,7 @@ AIRCRAFT_KEYS: Dict[str, dict] = {
 	'aircraft.active': dict(unit='int', title='Aircraft overhead (hold)'),
 	'aircraft.nextCheck': dict(unit='int', title='Next check (s)'),
 	'aircraft.approaching': dict(unit='int', title='Aircraft inbound (outside range)'),
+	'aircraft.checked': dict(unit='int', title='Last good fetch (epoch s)'),
 }
 for _n in range(1, SLOTS_MAX + 1):
 	AIRCRAFT_KEYS.update({
@@ -469,6 +472,11 @@ class Aircraft(LifecyclePlugin, realtime=True, hourly=False, logged=False):
 			return default
 
 	@property
+	def refreshPeriod(self) -> timedelta:
+		"""What the watchdog may expect: a fetch every ``interval`` at the slowest."""
+		return timedelta(seconds=self.interval)
+
+	@property
 	def source(self) -> str:
 		return self._get('source', 'adsb.fi') or 'adsb.fi'
 
@@ -586,6 +594,11 @@ class Aircraft(LifecyclePlugin, realtime=True, hourly=False, logged=False):
 		judged.sort(key=lambda row: row['distance'])
 		return judged
 
+	def _logActive(self, active: int, near: int, rows: Optional[List[Dict[str, Any]]]) -> None:
+		"""One warning line each time ``active`` turns on or off, with the nearest distance, so the log shows it."""
+		nearest = min((row['distance'] for row in rows or []), default=None)
+		log.warning(f'Aircraft: active {"on" if active else "off"} ({near} near' + (f', nearest {nearest:.1f} nmi' if nearest is not None else '') + ')')
+
 	def publishRows(self, rows: Optional[List[Dict[str, Any]]], watched: Optional[List[Dict[str, Any]]] = None) -> None:
 		"""Publish a reading. ``None`` is a failed fetch: the slots stay as they were and only ``active`` is brought up to date.
 
@@ -599,13 +612,20 @@ class Aircraft(LifecyclePlugin, realtime=True, hourly=False, logged=False):
 		near = overhead((watched if watched is not None else rows) or [], self._number('trigger_radius', 10), self._number('trigger_altitude', 0))
 		active, self._lastNear = holdActive(near, now, self._lastNear, self._number('hold', 60))
 		if active != getattr(self, '_wasActive', None):
+			first = getattr(self, '_wasActive', None) is None
 			self._wasActive = active
-			nearest = min((row['distance'] for row in (watched if watched is not None else rows) or []), default=None)
-			log.info(f'Aircraft: active {"on" if active else "off"} ({near} near' + (f', nearest {nearest:.1f} nmi' if nearest is not None else '') + ')')
+			if first and not active:
+				pass  # the first reading is quiet: nothing to report
+			else:
+				self._logActive(active, near, watched if watched is not None else rows)
 		values = {'aircraft.near': near, 'aircraft.active': active} if rows is None else {
 			**slotValues(rows, self.slots, self._previous), 'aircraft.near': near, 'aircraft.active': active}
 		values['aircraft.nextCheck'] = round(self._next if self._next is not None else self.interval)
 		values['aircraft.approaching'] = self._approaching
+		if rows is not None:
+			# Changes on every good fetch, so a quiet sky still counts as publishing: the watchdog only sees a value
+			# that changes, and an idle reading is the same one poll after poll.
+			values['aircraft.checked'] = int(time.time())
 		if rows is not None:
 			self._previous = min(len(rows), self.slots)
 		realtime = {'time': int(datetime.now().timestamp())}
