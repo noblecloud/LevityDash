@@ -44,7 +44,21 @@ def board():
 	slots = band['items']
 	after = next((i + 1 for i, slot in enumerate(slots) if slot.get('name') == 'rainCard'), len(slots))
 	slots.insert(after, radarCard())
+	raise_(doc)
 	return doc
+
+
+def raise_(node, look='rim'):
+	"""Every filled card gets `border.raised` (Neal's pick, 11-30), so the cards stand off the sky."""
+	if isinstance(node, dict):
+		border = node.get('border')
+		if isinstance(border, dict) and border.get('enabled') and border.get('fill') and 'raised' not in border:
+			border['raised'] = look
+		for value in node.values():
+			raise_(value, look)
+	elif isinstance(node, list):
+		for value in node:
+			raise_(value, look)
 
 
 if __name__ == '__main__':
