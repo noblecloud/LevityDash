@@ -1,6 +1,6 @@
 # Opening a dashboard
 
-LevityDash shows one dashboard at a time, named by `[Display] dashboard` in `config.ini` (a file in
+LevityDash shows one dashboard at a time, named by `[Display] dashboard` in `config.toml` (a file in
 `<config>/saves/dashboards/`). The other ways to open a file — one run, a handoff to the running window, a
 second window — open it without touching that setting.
 
@@ -99,13 +99,14 @@ shows, the monitor it goes on and where. It lives in `<config>/workspaces/<name>
 
 ```yaml
 name: desk                 # optional, defaults to the file's stem
-theme: dusk                # optional: the one theme the whole layout uses
+theme: dusk                # optional: force this theme on every window; without it each window follows its dashboard
 windows:
   - id: main               # stable, unique in the file; it is the window's control socket id
     dashboard: home.levity # <config>/saves/dashboards, then the current directory, or absolute
     screen: {name: "DELL U2720Q", fallback: primary}
     geometry: {x: 0, y: 0, width: 50%, height: 100%}   # fractions of that screen's available area
     mode: windowed         # windowed | fullscreen | kiosk
+    primary: true          # optional, at most one: the window left in front once all are up (default: the first)
   - id: right
     dashboard: /Users/me/tower.levity
     screen: {name: "Side Monitor", fallback: primary}
@@ -123,11 +124,16 @@ Window 1 opens in the process you started; each remaining window is a child proc
 and `--mode` when the file gives them), so every window keeps its own control socket, as `--new-instance`
 already does. A child that exits is logged once and not restarted.
 
+Every window activates itself as it opens, so without help the last one to open ends up in front (with a
+window per macOS Space, that is the Space you land on). Once every child answers on its control socket and
+has had a few seconds to settle, window 1 sends `focus` to the **primary** window: the one marked
+`primary: true`, else the first. `focus` is also a control command (`levitydash focus`).
+
 `--window PATH` may be repeated to build an unsaved workspace in memory: one process per path, in the order
 given, with no ids and no geometry to remember. It cannot be combined with `--workspace`, and it is refused
 (`bad_request`, exit 4) rather than guessed at.
 
-`[Display] workspace` in `config.ini` names a workspace to open when no flag says otherwise. It is only a
+`[Display] workspace` in `config.toml` names a workspace to open when no flag says otherwise. It is only a
 default: `--dashboard`, `--window` or `--workspace` all win over it, and `[Display] dashboard` still means the
 single window you get with no flags at all.
 
@@ -159,9 +165,10 @@ three seconds for them; a window that does not answer is left running and named 
 
 ### Theme
 
-A layout has one theme, never one per window and never one per focus. `theme:` in the file wins; without one,
-the first window's dashboard theme wins. A window whose dashboard names a different theme logs one line —
-`paper theme ignored: the workspace uses dusk` — and uses the layout's.
+A window never changes theme on focus. `theme:` in the file is forced on every window; a window whose dashboard
+names a different theme logs one line — `paper theme ignored: the workspace uses dusk` — and uses the layout's.
+Without `theme:` in the file, each window uses the theme its own dashboard names, so a board written for its own
+theme (one that uses a token only that theme defines) renders correctly beside the others.
 
 ### Asking who is there
 

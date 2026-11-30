@@ -9,6 +9,7 @@ A dashboard writes it as a root key, ``background:``, beside ``theme:``::
 	background: '#101820'                 # a raw colour
 	background: {0: '#0b1020', 1: '#2a1f3d'}     # a gradient written in place
 	background: {gradient: $sky, angle: 160}     # with a direction
+	background: {image: hills.jpg, blur: 0.02, dim: 0.3}   # a picture, blurred and dimmed (see ``wallpaper.py``)
 
 A ground can follow a reading. ``by`` is a key or an expression, ``top`` and ``bottom`` are scales of the theme (or
 stops written in place) that are read at the reading's value, and the ground is the gradient between the two colours::
@@ -53,9 +54,10 @@ DEFAULT_ANGLE = 180.0
 class Backdrop:
 	"""A resolved ground: ``color`` for a flat one, or ``stops`` (position 0-1, ``QColor``) with an ``angle``."""
 
-	__slots__ = ('color', 'stops', 'angle', 'space')
+	__slots__ = ('color', 'stops', 'angle', 'space', 'wallpaper')
 
-	def __init__(self, color: Optional[QColor] = None, stops: tuple = (), angle: float = DEFAULT_ANGLE, space: str = 'srgb'):
+	def __init__(self, color: Optional[QColor] = None, stops: tuple = (), angle: float = DEFAULT_ANGLE, space: str = 'srgb', wallpaper=None):
+		self.wallpaper = wallpaper
 		self.color = color
 		self.stops = stops
 		self.angle = angle
@@ -63,13 +65,16 @@ class Backdrop:
 
 	@property
 	def flat(self) -> bool:
-		return not self.stops
+		return not self.stops and self.wallpaper is None
+
+	def _wallpaperKey(self):
+		return self.wallpaper.key() if self.wallpaper is not None else None
 
 	def __eq__(self, other):
-		return isinstance(other, Backdrop) and (self.color, self.stops, self.angle, self.space) == (other.color, other.stops, other.angle, other.space)
+		return isinstance(other, Backdrop) and (self.color, self.stops, self.angle, self.space, self._wallpaperKey()) == (other.color, other.stops, other.angle, other.space, other._wallpaperKey())
 
 	def __hash__(self):
-		return hash((self.color.rgba() if self.color else None, tuple((p, c.rgba()) for p, c in self.stops), self.angle, self.space))
+		return hash((self.color.rgba() if self.color else None, tuple((p, c.rgba()) for p, c in self.stops), self.angle, self.space, self._wallpaperKey()))
 
 	def __repr__(self):
 		if self.flat:
@@ -78,6 +83,15 @@ class Backdrop:
 
 	def brush(self, rect: QRectF) -> QBrush:
 		"""A brush that paints the ground over ``rect`` (scene coordinates)."""
+		if self.wallpaper is not None:
+			from PySide6.QtGui import QGuiApplication, QTransform
+			screen = QGuiApplication.primaryScreen()
+			scale = min(2.0, max(1.0, screen.devicePixelRatio() if screen else 1.0))
+			from PySide6.QtCore import QSize
+			image = self.wallpaper.render(QSize(max(1, round(rect.width() * scale)), max(1, round(rect.height() * scale))))
+			brush = QBrush(image)
+			brush.setTransform(QTransform.fromTranslate(rect.x(), rect.y()).scale(1 / scale, 1 / scale))
+			return brush
 		if self.flat:
 			return QBrush(self.color)
 		return QBrush(linearGradient(rect, self.angle, self.stops, self.space))
@@ -105,7 +119,7 @@ def _gradient(spec: Any, angle: float) -> Backdrop:
 	return Backdrop(stops=stops, angle=angle, space=getattr(gradient, 'space', 'srgb'))
 
 
-FOLLOW_KEYS = frozenset({'by', 'top', 'bottom', 'angle', 'haze', 'haze-strength', 'stars', 'star-time', 'star-place', 'milky-way', 'star-aberration'})
+FOLLOW_KEYS = frozenset({'by', 'top', 'bottom', 'angle', 'haze', 'haze-strength', 'stars', 'star-time', 'star-place', 'milky-way', 'milky-way-gain', 'star-style', 'star-aberration'})
 HAZE_STRENGTH = 0.8
 
 #: What ``background: sky`` stands for: the sun's height, the theme's two sky scales, greyed by cloud cover.
@@ -209,6 +223,9 @@ def decode(spec: Any = None, active: Optional[_theme.Theme] = None, value: Optio
 	spec = normalize(spec)
 	if isinstance(spec, dict) and 'by' in spec:
 		return _follow(spec, value, active, haze)
+	if isinstance(spec, dict) and 'image' in spec:
+		from LevityDash.lib.ui.colors.wallpaper import Wallpaper
+		return Backdrop(color=active.color('background').QColor, wallpaper=Wallpaper(spec, active))
 	if isinstance(spec, dict) and 'gradient' in spec:
 		unknown = set(spec) - {'gradient', 'angle'}
 		if unknown:
@@ -260,7 +277,7 @@ def starOptions(spec: Any) -> dict:
 	"""``star-time`` (an ISO instant that pins the sky, for renders and tests) and ``star-place`` (``[lat, lon]``,
 	default the configured location) of a ground that has stars."""
 	spec = normalize(spec)
-	return {k: spec[k] for k in ('star-time', 'star-place', 'milky-way', 'star-aberration') if isinstance(spec, dict) and k in spec}
+	return {k: spec[k] for k in ('star-time', 'star-place', 'milky-way', 'milky-way-gain', 'star-style', 'star-aberration') if isinstance(spec, dict) and k in spec}
 
 
 def twilight(elevation: Optional[float]) -> float:

@@ -8,13 +8,14 @@ what `[Display] dashboard` means; `[Display] workspace` may name one to open whe
 The file lives in `<config>/workspaces/<name>.yaml`::
 
 	name: desk                                  # optional; the file's stem by default
-	theme: night                                # optional; the one theme the whole layout uses
+	theme: night                                # optional; forced on every window, else each follows its dashboard
 	windows:
 	  - id: main                                # stable, unique in the file; the window's control socket id
 	    dashboard: home.levity                  # <config>/saves/dashboards, then cwd, or absolute
 	    screen: {name: "DELL U2720Q", fallback: primary}
 	    geometry: {x: 0, y: 0, width: 100%, height: 100%}   # fractions of that screen's availableGeometry
 	    mode: windowed                          # windowed | fullscreen | kiosk
+	    primary: true                           # optional, one at most: the window in front once all are up (default: first)
 
 Validation is strict: an unknown key is an error that names the key, never a silent default. `geometry`
 takes a fraction (`0.5`) or a percentage (`50%`) and defaults to the whole screen; `mode` defaults to
@@ -55,7 +56,7 @@ SUFFIXES = ('.yaml', '.yml')
 MODES = ('windowed', 'fullscreen', 'kiosk')
 
 _ROOT_KEYS = ('name', 'theme', 'windows')
-_WINDOW_KEYS = ('id', 'dashboard', 'screen', 'geometry', 'mode')
+_WINDOW_KEYS = ('id', 'dashboard', 'screen', 'geometry', 'mode', 'primary')
 _SCREEN_KEYS = ('name', 'fallback')
 _GEOMETRY_KEYS = ('x', 'y', 'width', 'height')
 
@@ -145,18 +146,21 @@ class Geometry:
 		ax, ay, aw, ah = _rect(available)
 		aw = max(aw, 1)
 		ah = max(ah, 1)
-		return cls(
-			x=round((rx - ax) / aw, 6),
-			y=round((ry - ay) / ah, 6),
-			width=round(rw / aw, 6),
-			height=round(rh / ah, 6),
-		)
+		def share(value: float) -> float:
+			# A window may overhang its screen (a frame above the menu bar); the file only holds 0 to 1.
+			return round(min(1.0, max(0.0, value)), 6)
+
+		return cls(x=share((rx - ax) / aw), y=share((ry - ay) / ah), width=share(rw / aw), height=share(rh / ah))
 
 
 def _number(value: float) -> str:
 	"""A float without trailing zeros: 0.5 stays `0.5`, 1.0 becomes `1`."""
 	text = f'{value:.6f}'.rstrip('0').rstrip('.')
 	return text or '0'
+
+
+#: How far past 0 or 1 a geometry value may sit and still be read as that edge.
+_OVERHANG = 0.25
 
 
 def _fraction(value: Any, key: str, where: str) -> float:
@@ -174,6 +178,10 @@ def _fraction(value: Any, key: str, where: str) -> float:
 	if isinstance(value, bool) or not isinstance(value, (int, float)):
 		raise WorkspaceError(f'{where}: {key} must be a fraction (0.5) or a percentage ("50%"), not {original!r}', key)
 	number = float(value)
+	# A file an older build wrote can hold a window that overhung its screen a little (y -0.03, height 1.14):
+	# read that as the edge it means rather than refusing the whole workspace.
+	if -_OVERHANG <= number < 0 or 1 < number <= 1 + _OVERHANG:
+		number = min(1.0, max(0.0, number))
 	if not 0 <= number <= 1:
 		raise WorkspaceError(
 			f'{where}: {key} is {original!r}; write a fraction between 0 and 1, or a percentage such as "50%"', key
@@ -204,6 +212,8 @@ class Window:
 	geometry: Geometry | None = None
 	#: None means the file did not say, so nothing is passed on and the window is placed as usual.
 	mode: str | None = None
+	#: The window left in front once every window is up. At most one per file; window 1 when none says so.
+	primary: bool = False
 
 	@property
 	def modeName(self) -> str:
@@ -220,6 +230,8 @@ class Window:
 			data['geometry'] = self.geometry.asDict()
 		if self.mode is not None:
 			data['mode'] = self.mode
+		if self.primary:
+			data['primary'] = True
 		return data
 
 
@@ -232,6 +244,11 @@ class Workspace:
 	theme: str | None = None
 	#: The file this came from; None for a workspace built in memory from `--window`.
 	path: Path | None = None
+
+	@property
+	def primaryWindow(self) -> Window:
+		"""The window that ends up in front: the one marked `primary: true`, else the first."""
+		return next((window for window in self.windows if window.primary), self.windows[0])
 
 	def window(self, id: str | None) -> Window | None:
 		"""The entry `id` names, by exact id or by the socket-safe form of it."""
@@ -300,9 +317,13 @@ def _window(value, where: str) -> Window:
 	mode = data.get('mode')
 	if mode is not None and mode not in MODES:
 		raise WorkspaceError(f'{where}.mode is {mode!r}; write one of {", ".join(MODES)}', 'mode')
+	primary = data.get('primary', False)
+	if not isinstance(primary, bool):
+		raise WorkspaceError(f'{where}.primary must be true or false, not {primary!r}', 'primary')
 	return Window(
 		dashboard=dashboard,
 		id=id,
+		primary=primary,
 		screen=_screen(data['screen'], where) if 'screen' in data else None,
 		geometry=_geometry(data['geometry'], where) if 'geometry' in data else None,
 		mode=mode,
@@ -334,6 +355,8 @@ def parse(data: Any, *, name: str = '', path: Path | None = None) -> Workspace:
 			raise WorkspaceError(f'{where}: windows[{index}].id {window.id!r} is used twice; ids must be unique in one file', 'id')
 		seen.add(str(window.id))
 		windows.append(window)
+	if sum(window.primary for window in windows) > 1:
+		raise WorkspaceError(f'{where}: only one window may be primary: true', 'primary')
 	return Workspace(windows=windows, name=title or '', theme=theme, path=path)
 
 
@@ -548,6 +571,16 @@ def active() -> Workspace | None:
 	return _ACTIVE
 
 
+def windowIndex() -> int | None:
+	"""Where this process's window sits in the workspace file (from 0), or None when no file describes it."""
+	if _ACTIVE is None or _LAUNCH is None or _LAUNCH.windowId is None:
+		return None
+	for index, window in enumerate(_ACTIVE.windows):
+		if window.id == _LAUNCH.windowId:
+			return index
+	return None
+
+
 def setLaunch(launch: Launch | None) -> None:
 	global _LAUNCH
 	_LAUNCH = launch
@@ -558,7 +591,7 @@ def launch() -> Launch | None:
 
 
 def setTheme(name: str | None) -> None:
-	"""The one theme this layout uses: the file's, else window 1's dashboard's."""
+	"""The theme the workspace file forces on every window, or None to let each window follow its own dashboard."""
 	global _THEME
 	_THEME = name or None
 
@@ -627,6 +660,59 @@ def spawn(window: Window, *, python: str | None = None, workspacePath: str | Pat
 	log(f'window {window.id or window.dashboard} started as pid {process.pid}')
 	_watch(process, window.id or window.dashboard)
 	return process
+
+
+#: Seconds to let the last window finish showing itself before the primary is brought forward.
+FOCUS_SETTLE = 4.0
+#: Seconds to wait for every child's control socket before giving up and focusing anyway.
+FOCUS_PATIENCE = 45.0
+
+
+def focusPrimary(active: Workspace, *, settle: float | None = None, patience: float | None = None) -> threading.Thread:
+	"""Bring the primary window forward once every window is up, on a thread of its own.
+
+	Each window is a process that activates itself as it opens, so whichever opens last ends up in front (and,
+	with a window per macOS Space, on screen). The process that spawned the children waits until each answers on
+	its control socket, lets them settle, then asks the primary to `focus`. Nothing here is fatal: a window that
+	never answers only delays the focus until `patience` runs out.
+	"""
+	from .control import primarySocketPath, request, socketPath
+
+	settle = FOCUS_SETTLE if settle is None else settle
+	patience = FOCUS_PATIENCE if patience is None else patience
+	primary = active.primaryWindow
+	first = active.windows[0]
+
+	def run():
+		deadline = time.monotonic() + patience
+		for window in active.windows[1:]:
+			path = socketPath(id=slug(window.id or Path(window.dashboard).stem))
+			while time.monotonic() < deadline:
+				reply = request({'cmd': 'ping'}, path=path, timeout=1.0, wait=0.0)
+				if reply is not None and reply.get('ok'):
+					break
+				time.sleep(0.5)
+		time.sleep(settle)
+		path = primarySocketPath() if primary is first else socketPath(id=slug(primary.id or Path(primary.dashboard).stem))
+		# The primary may still be loading its dashboard, so its event loop (and socket) can be unavailable or
+		# busy for a while: keep asking until it answers, rather than giving up on the first miss.
+		deadline = time.monotonic() + patience
+		why = 'no answer'
+		while True:
+			reply = request({'cmd': 'focus'}, path=path, timeout=3.0, wait=1.0)
+			if reply is not None and reply.get('ok'):
+				return
+			if reply is not None:
+				failure = reply.get('error')
+				why = failure.get('message') if isinstance(failure, dict) else str(failure)
+			if time.monotonic() >= deadline:
+				break
+			time.sleep(2.0)
+		log(f'window {primary.id or primary.dashboard} could not be brought forward: {why}')
+
+	thread = threading.Thread(target=run, daemon=True, name='workspace-focus')
+	thread.start()
+	return thread
 
 
 def _watch(process: subprocess.Popen, id: str) -> None:
@@ -721,7 +807,10 @@ def saveFromWindow(window) -> bool:
 		log(f'{path} is gone; this window\'s geometry was not written back')
 		return False
 	try:
-		return saveWindow(path, _LAUNCH.windowId, screen=data.get('screen'), geometry=data.get('geometry'))
+		# A full-screen or kiosk window fills its screen whatever the file says: its frame is the system's, not the
+		# user's, so there is no geometry to remember.
+		geometry = None if data.get('mode') in ('fullscreen', 'kiosk') else data.get('geometry')
+		return saveWindow(path, _LAUNCH.windowId, screen=data.get('screen'), geometry=geometry)
 	except WorkspaceError as e:
 		log(f'{e}')
 		return False
@@ -739,7 +828,7 @@ def clear() -> None:
 __all__ = (
 	'Geometry', 'Launch', 'MODES', 'SUFFIXES', 'Screen', 'THEME_ENV', 'WORKSPACE_ENV', 'Window', 'Workspace', 'WorkspaceError',
 	'active', 'applyTheme', 'attachFromEnvironment', 'childArgv', 'childPid', 'children', 'chooseScreen', 'clear',
-	'closeChildren', 'dashboardPath', 'dashboardTheme', 'describe', 'directory', 'dump', 'fromPaths', 'launch', 'load',
-	'log', 'ownWindow', 'parse', 'parseGeometry', 'resolve', 'saveFromWindow', 'saveWindow', 'savesDirectory', 'setActive',
+	'closeChildren', 'focusPrimary', 'dashboardPath', 'dashboardTheme', 'describe', 'directory', 'dump', 'fromPaths', 'launch', 'load',
+	'log', 'ownWindow', 'windowIndex', 'parse', 'parseGeometry', 'resolve', 'saveFromWindow', 'saveWindow', 'savesDirectory', 'setActive',
 	'setLaunch', 'setTheme', 'slug', 'spawn', 'themeFromEnvironment', 'themeName', 'write',
 )

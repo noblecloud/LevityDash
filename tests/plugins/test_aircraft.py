@@ -48,7 +48,7 @@ def test_slots_fill_nearest_first_and_blank_the_ones_that_emptied():
 	assert 'aircraft.3.callsign' not in out
 	gone = slotValues(rows[:1], slots=3, previous=2)
 	assert gone['aircraft.2.callsign'] == '' and gone['aircraft.2.distance'] == 0
-	assert 'aircraft.3.callsign' not in gone
+	assert 'aircraft.3.callsign' not in gone and gone['aircraft.2.path'] == ''
 	assert slotValues(rows * 30, slots=99)['aircraft.count'] == 60 and f'aircraft.{SLOTS_MAX + 1}.callsign' not in slotValues(rows * 30, slots=99)
 
 
@@ -74,7 +74,7 @@ def test_feed_urls():
 
 def test_the_default_source_is_adsb_fi():
 	defaults = Aircraft.__defaultConfig__
-	assert isinstance(defaults, str) and 'source = adsb.fi' in defaults
+	assert isinstance(defaults, str) and 'source = "adsb.fi"' in defaults
 
 
 def test_a_capped_feed_waits_for_its_own_reset():
@@ -195,3 +195,65 @@ def test_a_long_path_is_decimated_but_keeps_both_ends():
 	points = decodePath(encodePath(fixes, now, points=20))
 	assert len(points) <= 21, 'at most the cap, plus the newest fix'
 	assert points[0][0] == pytest.approx(1200) and points[-1][1] == pytest.approx(120)
+
+
+def test_a_reset_given_as_an_epoch_time_is_a_wait_not_a_day():
+	import time
+
+	class Epoch(Exception):
+		headers = {'x-ratelimit-reset': str(int(time.time()) + 120)}
+
+	class EpochMs(Exception):
+		headers = {'x-ratelimit-reset': str(int(time.time() * 1000) + 120000)}
+
+	assert 100 <= retryDelay(Epoch(), 10) <= 125
+	assert 100 <= retryDelay(EpochMs(), 10) <= 125
+
+
+def _bare(monkeypatch=None):
+	"""An Aircraft with no schema or dashboard, enough to call ``_fetch`` and ``publishRows``."""
+	plugin = Aircraft.__new__(Aircraft)
+	plugin._pool = None
+	plugin._failed, plugin._failures, plugin._failureLogged = None, 0, 0.0
+	return plugin
+
+
+def test_a_fetch_that_never_answers_is_given_up_on(monkeypatch):
+	import asyncio
+	import threading
+	from LevityDash.lib.plugins.builtin import Aircraft as module
+
+	release = threading.Event()
+	monkeypatch.setattr(module, 'fetch', lambda url, timeout=10.0: release.wait(30))
+	monkeypatch.setattr(module, 'FETCH_TIMEOUT', 0.2)
+	plugin = _bare()
+	try:
+		with pytest.raises(TimeoutError, match='no answer'):
+			asyncio.run(plugin._fetch('http://x'))
+	finally:
+		release.set()
+		plugin._pool.shutdown(wait=False)
+
+
+def test_a_plane_past_radius_but_inside_the_trigger_still_makes_it_active(monkeypatch):
+	from types import SimpleNamespace
+	from LevityDash.lib.plugins.builtin import Aircraft as module
+
+	sent = []
+	monkeypatch.setattr(module, 'LevityDatagram', lambda realtime, **kwargs: realtime)
+	plugin = _bare()
+	plugin._previous, plugin._lastNear, plugin._next, plugin._approaching, plugin._lastGood = 0, None, 5, 0, None
+	plugin._scenarioKeys = set()
+	plugin._sourceKeys = {key: key for key in AIRCRAFT_KEYS}
+	plugin.schema = SimpleNamespace(dataMaps={'realtime': None})
+	monkeypatch.setattr(Aircraft, 'realtime', property(lambda self: SimpleNamespace(update=sent.append)))
+	monkeypatch.setattr(plugin, '_number', lambda name, default: {'trigger_radius': 7.3, 'trigger_altitude': 0, 'hold': 60}.get(name, default), raising=False)
+	monkeypatch.setattr(Aircraft, 'slots', property(lambda self: 20))
+	monkeypatch.setattr(Aircraft, 'interval', property(lambda self: 60.0))
+
+	outside = {'distance': 6.0, 'altitude': 3000}  # beyond radius 4.2, inside the trigger 7.3
+	plugin.publishRows([], watched=[outside])
+	assert sent[-1]['aircraft.active'] == 1 and sent[-1]['aircraft.near'] == 1
+	plugin._lastNear = None
+	plugin.publishRows([])  # without the wider list nothing is near
+	assert sent[-1]['aircraft.near'] == 0

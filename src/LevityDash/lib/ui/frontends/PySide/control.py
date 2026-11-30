@@ -76,6 +76,9 @@ _REGISTERED: dict[str, dict] = {}
 #: reply is written before the socket goes away.
 _CLOSE_WINDOW: Callable[[], None] | None = None
 
+#: Installed by the app: brings its window to the front. Deferred, like `_CLOSE_WINDOW`.
+_FOCUS_WINDOW: Callable[[], None] | None = None
+
 
 class ControlError(Exception):
 	"""A request that cannot be carried out, reported to the client instead of raised at it."""
@@ -104,6 +107,12 @@ def setCloseWindow(callback: Callable[[], None] | None) -> None:
 	"""Install what `close` closes: the app's own window, deferred past the reply."""
 	global _CLOSE_WINDOW
 	_CLOSE_WINDOW = callback
+
+
+def setFocusWindow(callback: Callable[[], None] | None) -> None:
+	"""Install what `focus` does: raise and activate the app's own window."""
+	global _FOCUS_WINDOW
+	_FOCUS_WINDOW = callback
 
 
 def ownWindowId() -> str:
@@ -357,6 +366,14 @@ def _close(payload: dict) -> dict:
 	return {'ok': True, 'closed': target}
 
 
+def _focus(payload: dict) -> dict:
+	"""Bring this window to the front (and its Space, where the system has them)."""
+	if _FOCUS_WINDOW is None:
+		raise ControlError('no dashboard window is open', 'not_found')
+	_FOCUS_WINDOW()
+	return {'ok': True, 'focused': ownWindowId()}
+
+
 def _ownRecord() -> dict:
 	"""This window's screen, geometry and mode, as the app describes them (`workspaceRecord`)."""
 	from LevityDash import LevityDashboard
@@ -435,7 +452,7 @@ COMMANDS: dict[str, Callable[[dict], dict]] = {
 	'close': _close,
 	'workspace': _workspace,
 	'list': _reserved('list'),
-	'focus': _reserved('focus'),
+	'focus': _focus,
 	'move': _reserved('move'),
 }
 

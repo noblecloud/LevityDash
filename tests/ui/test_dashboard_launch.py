@@ -249,8 +249,8 @@ def test_unknown_command_lists_the_known_ones(server, dashboard):
 	assert 'open' in reply['error']['message']
 
 
-# `close` and `workspace` are implemented (see tests/ui/test_workspace.py); these three are still names only.
-@pytest.mark.parametrize('command', ['list', 'focus', 'move'])
+# `close` and `workspace` are implemented (see tests/ui/test_workspace.py); these two are still names only.
+@pytest.mark.parametrize('command', ['list', 'move'])
 def test_the_reserved_commands_answer_not_implemented(server, dashboard, command):
 	reply = call(dashboard, {'cmd': command})
 	assert reply['ok'] is False
@@ -275,7 +275,7 @@ def test_the_cli_exits_with_the_code_from_the_reply(server, dashboard, tmp_path,
 	missing = tmp_path / 'not-here.levity'
 	assert run_pumping(dashboard, lambda: control.main(['open', str(missing)])) == 3
 	assert run_pumping(dashboard, lambda: control.main(['quit'])) == 4
-	assert run_pumping(dashboard, lambda: control.main(['focus'])) == 5
+	assert run_pumping(dashboard, lambda: control.main(['list'])) == 5
 	# The probe prints the reply for a script to read, whatever the exit status.
 	printed = capsys.readouterr().out
 	assert '"code": "not_found"' in printed
@@ -371,3 +371,21 @@ def test_the_reply_version_bumped(server, dashboard):
 	reply = call(dashboard, {'cmd': 'ping'})
 	assert reply['v'] == 2
 	assert json.dumps(reply)  # a plain-JSON reply, as every client expects
+
+
+def test_window_n_of_a_workspace_serves_screenshots_on_the_next_port():
+	assert screenshotPort(8671, True, 1) == 8672
+	assert screenshotPort(8671, True, 2) == 8673
+	assert screenshotPort(8671, True, 0) == 0
+	assert screenshotPort(0, True, 1) == 0
+
+
+def test_screenshot_window_selector_takes_an_id_or_a_number():
+	from LevityDash.lib.ui.frontends.PySide.screenshot import windowNumber
+
+	ids = ['main', 'map']
+	assert windowNumber('map', ids) == 1
+	assert windowNumber('1', ids) == 0
+	assert windowNumber('2', ids) == 1
+	assert windowNumber('3', ids) is None
+	assert windowNumber('nope', ids) is None

@@ -64,31 +64,33 @@ class ObservationList(list):
 	def __hash__(self):
 		return hash(self.source.name)
 
+	@staticmethod
+	def _asTimedelta(period) -> timedelta:
+		"""A period as a plain `timedelta`. `timedelta - Day(1d)` is `Day(86399d)` (the seconds are read as days),
+		so a day-long series was never the nearest to a day and `plugin.daily` answered with the hourly one."""
+		if isinstance(period, timedelta):
+			return period
+		if isinstance(period, Period):
+			period = period.value
+		if isinstance(period, Time):
+			return period.timedelta
+		return timedelta(seconds=float(period))
+
 	@lru_cache(maxsize=12)
 	def grab(self, value: timedelta | Period | int | float | Time, sensitivity: timedelta = timedelta(minutes=5), timeseriesOnly: bool = False) -> Optional[ObservationDict]:
-		if not isinstance(value, timedelta):
-			if isinstance(value, Time):
-				value = value.timedelta
-			elif isinstance(value, int | float):
-				value = timedelta(seconds=value)
-			elif isinstance(value, Period):
-				value = value.value
+		value = self._asTimedelta(value)
 
 		if isinstance(sensitivity, int):
 			sensitivity = timedelta(seconds=sensitivity)
-		if isinstance(sensitivity, Period):
-			sensitivity = sensitivity.value
+		sensitivity = self._asTimedelta(sensitivity)
 
 		selection = [obs for obs in self if isinstance(obs, ObservationTimeSeries)] if timeseriesOnly else self
 		if selection:
-			grabbed = selection[min(range(len(selection)), key=lambda i: abs(selection[i].period - value))]
+			grabbed = selection[min(range(len(selection)), key=lambda i: abs(self._asTimedelta(selection[i].period) - value))]
 
 			low = value - sensitivity
 			high = value + sensitivity
-			grabbedPeriod = grabbed.period
-			if isinstance(grabbedPeriod, Period):
-				grabbedPeriod = grabbedPeriod.value
-			if low <= grabbedPeriod <= high:
+			if low <= self._asTimedelta(grabbed.period) <= high:
 				return grabbed
 			else:
 				return None
@@ -431,17 +433,17 @@ class Plugin(metaclass=PluginMeta):
 
 		The file is named for the class, as `getConfig` looks for it: `cls.name` is a property on a plugin
 		(Govee names each instance after its device), so on the class it is a property object and gave files
-		called `<property object at 0x...>.ini`.
+		called `<property object at 0x...>.toml`.
 		"""
 		if destination is None:
-			destination = EasyPathFile(pluginConfig.userPluginsDir.path / f'{cls.__name__}.ini', make=True)
+			destination = EasyPathFile(pluginConfig.userPluginsDir.path / f'{cls.__name__}.toml', make=True)
 		elif isinstance(destination, str | Path):
 			destination = EasyPath(destination)
 
 		if not destination.parent in pluginConfig.userPluginsDir:
 			destination = pluginConfig.userPluginsDir / destination
 		if not isinstance(destination, EasyPathFile):
-			destination /= f'{cls.__name__}.ini'
+			destination /= f'{cls.__name__}.toml'
 
 		config = cls.__defaultConfig__
 		if isinstance(config, Path) and config.exists() and config.is_file() and config.endswith('.ini'):
@@ -457,14 +459,19 @@ class Plugin(metaclass=PluginMeta):
 
 	@classmethod
 	def getConfig(cls, plugin: 'Plugin'):
-		ns = SimpleNamespace(file=f'{cls.__name__}.ini')
+		ns = SimpleNamespace(file=f'{cls.__name__}.toml', legacy=f'{cls.__name__}.ini')
 
 		# Look in the userPlugins directory for config files.
-		# Plugin configs can either be in userPlugins/PluginName/config.ini or userPlugins/PluginName.ini
+		# Plugin configs can either be in userPlugins/PluginName/config.toml or userPlugins/PluginName.toml.
+		# An .ini is only left there when it could not be moved to TOML (see lib/configfile.py).
 		match pluginConfig.userPluginsDir.asDict(depth=2):
-			case {cls.__name__: {'config.ini': file}} if file.stat().st_size:
+			case {cls.__name__: {'config.toml': file}} if file.stat().st_size:
 				return PluginConfig(path=file.path, plugin=plugin)
 			case {ns.file: file} if file.stat().st_size:
+				return PluginConfig(path=file.path, plugin=plugin)
+			case {cls.__name__: {'config.ini': file}} if file.stat().st_size:
+				return PluginConfig(path=file.path, plugin=plugin)
+			case {ns.legacy: file} if file.stat().st_size:
 				return PluginConfig(path=file.path, plugin=plugin)
 		try:
 			return cls.getDefaultConfig(plugin)

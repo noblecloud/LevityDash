@@ -83,7 +83,7 @@ def test_a_click_finds_the_blip_it_lands_on():
 	# Due east at half the range: the disc's radius is 200 less the text padding, so the mark is near x = 284.
 	assert _hit([plane], (284, 200)) is plane
 	assert _hit([plane], (200, 200)) is None            # the middle, where nothing is
-	assert _hit([plane], (330, 200)) is None            # well clear of it
+	assert _hit([plane], (365, 200)) is None            # well clear of it
 	assert _hit([Blip('far', 90, 80)], (284, 200)) is None  # past the rim: not drawn, so not clickable
 	assert _hit([], (284, 200)) is None
 
@@ -275,3 +275,12 @@ def test_the_radar_reads_its_trails_out_of_the_published_paths():
 	assert Polar.radarPaths(panel) == [[(30.0, 10.0, 4.0), (0.0, 20.0, 3.0)]]
 	panel._radarValues.clear()
 	assert Polar.radarPaths(panel) == []
+
+
+def test_a_blanked_slot_is_not_a_blip():
+	"""A slot the plugin has blanked (distance 0) stays off the scope even if its old callsign is still there."""
+	from LevityDash.lib.ui.frontends.PySide.Modules.Displays.polar.item import Polar
+	polar = Polar.__new__(Polar)
+	polar._slots = 2
+	polar._radarValues = {('count', None): 1, ('callsign', 1): 'AAL1', ('distance', 1): 0, ('bearing', 1): 0}
+	assert polar._blips() == []

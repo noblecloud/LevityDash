@@ -46,3 +46,29 @@ def test_pins_take_an_at_height_and_strip_is_a_plot_kind():
 		assert plotClassFor({'type': name}) is StripPlot
 	assert StripPlot._rowAt == 0.5 and StripPlot._drawsLine is False
 	assert LinePlot._rowAt is None and LinePlot._drawsLine is True
+
+
+def test_pin_map_takes_comparisons_and_drops_unnamed_values():
+	from LevityDash.lib.ui.frontends.PySide.Modules.Displays.Graph import PIN_DEFAULTS, pinText
+
+	config = {**PIN_DEFAULTS, 'map': {'true': 'storm'}}
+	assert pinText(True, config)[0] == 'storm'
+	assert pinText(False, config)[0] == ''
+
+
+def test_a_vector_pin_is_drawn_as_a_path_and_turns_about_its_middle():
+	import numpy as np
+	from LevityDash.lib.ui.frontends.PySide.Modules.Displays.Graph import PIN_DEFAULTS, pinChoice, pinPath
+
+	text, font, vector = pinChoice('kl:cloud-rain', PIN_DEFAULTS)
+	assert text == '' and font is None and getattr(vector, 'isVector', False)
+
+	times = np.array([0.0, 100.0])
+	xs = np.array([0.0, 400.0])
+	ys = np.array([150.0, 150.0])
+	pins = (np.array([50.0]), [0.0])
+	flat = pinPath(times, xs, ys, *pins, {**PIN_DEFAULTS, 'glyph': 'kl:arrow-up', 'size': 20, 'offset': 0.0}, 96.0)
+	turned = pinPath(times, xs, ys, *pins, {**PIN_DEFAULTS, 'glyph': 'kl:arrow-up', 'size': 20, 'offset': 0.0, 'rotate': 0.0}, 96.0)
+	assert not flat.isEmpty(), 'a vector glyph reaches the plot'
+	assert abs(flat.boundingRect().center().x() - 200.0) < 1.5 and abs(flat.boundingRect().center().y() - 150.0) < 1.5
+	assert turned.boundingRect().center().x() == pytest.approx(200.0, abs=1.5), 'turning keeps the glyph on its pin'

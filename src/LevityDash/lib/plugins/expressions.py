@@ -197,10 +197,16 @@ _DAYS = {_TODAY: 0, _YESTERDAY: -1}
 _DAY_NAMES = {day: name for name, day in _DAYS.items()}
 _RESERVED_NAMES = frozenset({_TODAY, _YESTERDAY, _VALUE})
 
-_WINDOW_FUNCTIONS = frozenset({'min', 'max', 'avg'})
+_WINDOW_FUNCTIONS = frozenset({'min', 'max', 'avg', 'sum', 'event'})
 #: Functions that can take keys at a place, and the one that counts them.
 _AGGREGATES = frozenset({'min', 'max', 'avg', 'count'})
-_FUNCTIONS = frozenset({'min', 'max', 'avg', 'count', 'at', 'abs', 'to'})
+_FUNCTIONS = frozenset({'min', 'max', 'avg', 'count', 'at', 'abs', 'to', 'sum', 'event'})
+#: How far back `event()` looks for the start of the event it totals.
+EVENT_LOOKBACK = timedelta(days=3)
+#: A rate under this (mm/hr) is a dry reading, for `event()`: forecast services publish traces of 0.001.
+EVENT_MEASURABLE_MM_HR = 0.01
+#: The most one reading is taken to cover when it is summed, so a gap in the log is not filled with rain.
+SUM_MAX_STEP = timedelta(hours=2)
 #: Other names for a function. ``mean`` is the plain word for ``avg``.
 _ALIASES = {'mean': 'avg'}
 
@@ -558,6 +564,13 @@ def _windowOf(node: ast.AST, placeholders: Mapping[str, Any]) -> Optional[Window
 	return None
 
 
+def _seriesWindow(node: ast.Call, placeholders: Mapping[str, Any]) -> Optional[Window]:
+	"""The window a call reads its series over: the second argument, or for `event(key, gap)` the lookback."""
+	if node.func.id == 'event':
+		return Window(EVENT_LOOKBACK)
+	return _windowOf(node.args[1], placeholders)
+
+
 def _isAtExpression(node: ast.AST, placeholders: Mapping[str, Any]) -> bool:
 	"""``at(expression, offset)``: a calculation worked out as it would have been at that time."""
 	return (isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id == 'at'
@@ -570,6 +583,10 @@ def _isWindowCall(node: ast.Call, placeholders: Mapping[str, Any]) -> bool:
 	if name == 'at':
 		# `at(key, offset)`; any other first argument is a whole expression read at that time (`_atTime`)
 		return bool(node.args) and _isKey(node.args[0], placeholders)
+	if name == 'event':
+		return len(node.args) == 2 and _durationOf(node.args[1], placeholders) is not None
+	if name == 'sum':
+		return len(node.args) == 2 and _windowOf(node.args[1], placeholders) is not None
 	return name in _WINDOW_FUNCTIONS and len(node.args) == 2 and _windowOf(node.args[1], placeholders) is not None
 
 
@@ -589,6 +606,12 @@ def _checkCall(name: str, args: Sequence[ast.AST], placeholders: Mapping[str, An
 		case 'abs':
 			if len(args) != 1:
 				raise ExpressionError(f'{text!r}: abs() takes one argument')
+		case 'sum':
+			if len(args) != 2 or not _isKey(args[0], placeholders) or _windowOf(args[1], placeholders) is None:
+				raise ExpressionError(f'{text!r}: sum() takes a rate key and a window, like sum(a.b, 24h)')
+		case 'event':
+			if len(args) != 2 or not _isKey(args[0], placeholders) or _durationOf(args[1], placeholders) is None:
+				raise ExpressionError(f'{text!r}: event() takes a rate key and the dry gap that ends an event, like event(a.b, 6h)')
 		case 'avg':
 			if len(args) == 2 and _windowOf(args[1], placeholders) is not None:
 				if not _isKey(args[0], placeholders):
@@ -627,7 +650,7 @@ def _inputs(tree: ast.AST, placeholders: Mapping[str, Any], text: str):
 			if node.func.id == 'at':
 				points.add(PointInput(key, _durationOf(node.args[1], placeholders)))
 			else:
-				series.add(SeriesInput(key, _windowOf(node.args[1], placeholders)))
+				series.add(SeriesInput(key, _seriesWindow(node, placeholders)))
 	usesValue = False
 	for node in ast.walk(tree):
 		if _isKey(node, placeholders) and id(node) not in windowed:
@@ -910,6 +933,36 @@ class _Evaluator:
 		except (TypeError, ValueError) as e:
 			raise ExpressionError(f'{self.text!r}: {e}') from e
 
+	def _accumulate(self, name: str, points, end: datetime, gap: Optional[timedelta]) -> Any:
+		"""`sum` and `event`: a rate series added up into an amount. Each reading covers the time to the next one
+		(the last one to the end of the window), never more than `SUM_MAX_STEP`, so a rate of 2 mm/hr over an hour is 2 mm.
+
+		`event` totals only the most recent rain event: readings above `EVENT_MEASURABLE_MM_HR`, joined while the dry
+		stretch between them is shorter than `gap`. It is 0 when the lookback has no rain and Missing with no readings."""
+		readings = sorted(((t, v) for t, v in points or () if v is not None), key=lambda p: p[0])
+		if not readings:
+			return Missing
+		spans = []
+		for i, (t, _) in enumerate(readings):
+			nxt = readings[i + 1][0] if i + 1 < len(readings) else end
+			step = nxt - t
+			if i + 1 == len(readings) and i:
+				step = min(step, t - readings[i - 1][0])  # the last reading covers what the one before did, not the wait for the next
+			spans.append(min(max(step, timedelta(0)), SUM_MAX_STEP))
+		amounts = [v * _asTime(span) for (_, v), span in zip(readings, spans)]
+		if name == 'sum':
+			return sum(amounts[1:], amounts[0])
+		dry = wu.Precipitation.Hourly(wu.Length.Millimeter(EVENT_MEASURABLE_MM_HR))
+		wet = [i for i, (_, v) in enumerate(readings) if v > dry]
+		if not wet:
+			return amounts[0] * 0
+		first = last = wet[-1]
+		for i in reversed(wet[:-1]):
+			if readings[first][0] - (readings[i][0] + spans[i]) >= gap:
+				break
+			first = i
+		return sum(amounts[first + 1:last + 1], amounts[first])
+
 	def _call(self, node: ast.Call) -> Any:
 		name = node.func.id
 		args = node.args
@@ -924,8 +977,10 @@ class _Evaluator:
 			if name == 'at':
 				offset = _durationOf(args[1], self.placeholders)
 				return self._present(self.resolver.at(key, self.now + offset))
-			start, end = _windowOf(args[1], self.placeholders).bounds(self.now)
+			start, end = _seriesWindow(node, self.placeholders).bounds(self.now)
 			points = self.resolver.series(key, start, end)
+			if name in ('sum', 'event'):
+				return self._accumulate(name, points, end, _durationOf(args[1], self.placeholders) if name == 'event' else None)
 			values = [v for _, v in points or () if v is not None]
 			if not values:
 				return Missing

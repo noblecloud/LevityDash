@@ -33,7 +33,7 @@ import math
 import time
 from typing import Any, List, Optional
 
-from PySide6.QtCore import QTimer, QVariantAnimation
+from PySide6.QtCore import QEasingCurve, QTimer, QVariantAnimation
 from PySide6.QtGui import QTransform
 from PySide6.QtWidgets import QGraphicsItem
 
@@ -245,7 +245,7 @@ class Band(Panel, tag='band'):
 			animation.setStartValue(float(start))
 			animation.setEndValue(float(end))
 			animation.setDuration(int(self._transition * 1000))
-			animation.setEasingCurve(motion.curve())
+			animation.setEasingCurve(motion.curve() if motion.curveName() == 'spring' else QEasingCurve(QEasingCurve.Type.InOutCubic))
 			animation.valueChanged.connect(lambda value: self.place(float(value) % count))
 			animation.finished.connect(lambda: self._arrive(end % count))
 			self._animation = animation
@@ -367,6 +367,16 @@ class Band(Panel, tag='band'):
 		self._restart()
 
 	# section settings
+
+	def opacityToSave(self, child: Panel) -> float:
+		"""The opacity a save should write for `child`: a snapshot holds the card at 0 while its picture slides.
+
+		The card's own opacity is the move's, not the card's. Without this, saving the dashboard during a step writes
+		`opacity: 0` into the file and every card in the band comes back invisible on the next load.
+		"""
+		if (snapshot := self._snapshots.get(child)) is not None:
+			return snapshot.savedOpacity
+		return child.opacity()
 
 	@StateProperty(default='step', allowNone=False, sortOrder=60)
 	def mode(self) -> str:

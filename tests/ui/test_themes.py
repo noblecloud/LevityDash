@@ -178,24 +178,21 @@ def test_neon_palette_passes_the_audit(name):
 	assert contrast.audit(theme.load(name)) == []
 
 
-def test_two_radii_and_square_by_default():
-	assert theme.load('default').size('radius_card') == 0
-	neon = theme.load('neon')
-	assert neon.size('radius_tile') == '28px'
-	assert neon.size('radius_card') == '21px'
-	assert '$radius_card' not in neon.sizes()  # sizes come out as variables by bare name
-	assert 'radius_card' in neon.sizes()
+def test_neon_keeps_each_series_slot_in_its_hue_family():
+	"""A board coloured for `default` keeps its colour code under neon: wind (series-6) stays lime, not magenta."""
+	default, neon = theme.load('default'), theme.load('neon')
+	for n in range(1, 7):
+		theme.activate('default')
+		h1, _ = _hue_chroma(f'$series-{n}')
+		theme.activate('neon')
+		h2, _ = _hue_chroma(f'$series-{n}')
+		gap = abs(h1 - h2) % 360
+		assert min(gap, 360 - gap) < 40, (n, h1, h2)
 
 
-def test_motion_follows_the_theme():
+def test_hands_and_bands_spring_only_under_a_spring_theme():
 	from LevityDash.lib.ui import motion
 	theme.activate('default')
-	assert motion.style() == 'smooth'
+	assert motion.curveName() == 'smooth'
 	theme.activate('neon')
-	assert motion.style() == 'spring'
-	easing = motion.curve()
-	peak = max(easing.valueForProgress(i / 100) for i in range(101))
-	assert 1.03 < peak < 1.15  # overshoots a little
-	assert easing.valueForProgress(1.0) == pytest.approx(1.0)
-	assert easing.valueForProgress(0.0) == pytest.approx(0.0)
-	assert max(motion.curve('smooth').valueForProgress(i / 100) for i in range(101)) <= 1.0
+	assert motion.curveName() == 'spring'

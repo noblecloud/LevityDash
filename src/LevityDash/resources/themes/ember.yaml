@@ -1,0 +1,32 @@
+# A night theme: warm reds and ambers only, no blue light, dim. What the day theme becomes after dark (`night:` in a theme).
+name: ember
+mode: dark
+extends: default
+
+colors:
+  background: '#060302'
+  surface: '#120907'
+  text: '#ffc58f'
+  muted: '#e0a070'
+  faint: '#b07a52'
+  rule: '#3a1f14'
+  accent: '#ff7a2f'
+  good: '#e0b24a'
+  warn: '#ff9a3c'
+  bad: '#ff4a3a'
+  info: '#d98a5a'
+  series-1: '#e17366'
+  series-2: '#dc7b40'
+  series-3: '#cd8817'
+  series-4: '#b59500'
+  series-5: '#94a22a'
+  series-6: '#6bac53'
+  needle-glow: '#000000'
+  moon: '#ffc58f'
+  moon-shade: '#1a0d09'
+  moon-glow: {color: $accent, alpha: 0.4}
+
+scales:
+  load: {0: $good, 60: $warn, 85: $bad}
+  temperature: {0°F: '#d98a5a', 70°F: '#ffc58f', 100°F: '#ff4a3a'}
+  sky: {0: '#060302', 1: '#060302'}

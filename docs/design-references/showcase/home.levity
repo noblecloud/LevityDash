@@ -647,7 +647,7 @@ items:
       y: 4.7%
       width: 2.6%
       height: 3.6%
-    icon: wi:sunrise
+    icon: mdi:weather-sunset-up
   - type: text
     text: x
     font: $display
@@ -659,7 +659,7 @@ items:
       y: 12.3%
       width: 2.6%
       height: 3.6%
-    icon: wi:sunset
+    icon: mdi:weather-sunset-down
   - type: text
     text: SUNSET
     font: Barlow Condensed
@@ -2142,6 +2142,7 @@ items:
               by: 0.14
           alpha: 0.62
         weight: 0
+        raised: rim
     - type: group
       name: rainCard
       items:
@@ -2162,7 +2163,7 @@ items:
         tracking: 0.16
         format-hint: HEADING
       - type: realtime.text
-        key: environment.precipitation.rainDaily
+        key: to(event(environment.precipitation.precipitation, 6h), 'in')
         title: false
         alignment: BottomLeft
         display:
@@ -2194,7 +2195,7 @@ items:
           top: 0
           bottom: 0
       - type: text
-        text: today
+        text: event
         font: $body
         weight: Light
         color: $faint
@@ -2243,7 +2244,7 @@ items:
           min: 0
           max: 0.4
       - type: text
-        text: NOW
+        text: 24 H
         font: Barlow Condensed
         weight: SemiBold
         color: $faint
@@ -2259,7 +2260,7 @@ items:
         tracking: 0.16
         format-hint: HEADING
       - type: realtime.text
-        key: environment.precipitation.precipitation
+        key: to(sum(environment.precipitation.precipitation, 24h), 'in')
         title: false
         alignment: BottomLeft
         display:
@@ -2290,7 +2291,7 @@ items:
           top: 0
           bottom: 0
       - type: text
-        text: PEAK
+        text: TODAY
         font: Barlow Condensed
         weight: SemiBold
         color: $faint
@@ -2306,7 +2307,7 @@ items:
         tracking: 0.16
         format-hint: HEADING
       - type: realtime.text
-        key: max(environment.precipitation.precipitation, today)
+        key: environment.precipitation.rainDaily
         title: false
         alignment: BottomLeft
         display:
@@ -2337,7 +2338,7 @@ items:
           top: 0
           bottom: 0
       - type: text
-        text: +3 H
+        text: NOW
         font: Barlow Condensed
         weight: SemiBold
         color: $faint
@@ -2345,6 +2346,100 @@ items:
         geometry:
           x: 66.299%
           y: 60.339%
+          width: 27.122%
+          height: 5.085%
+        matchingGroup:
+          group: global.cap
+          matchAll: true
+        tracking: 0.16
+        format-hint: HEADING
+      - type: realtime.text
+        key: environment.precipitation.precipitation
+        title: false
+        alignment: BottomLeft
+        display:
+          unitPosition: Hidden
+          precision: 2
+          valueLabel:
+            color: $info
+            font: $mono
+            weight: Regular
+            matchingGroup:
+              group: global.detail
+              matchAll: true
+            alignment: BottomLeft
+            margins:
+              left: 0
+              right: 10%
+              top: 0
+              bottom: 0
+          format-hint: '0.00'
+        geometry:
+          x: 66.299%
+          y: 66.78%
+          width: 27.122%
+          height: 12.203%
+        margins:
+          left: 0
+          right: 0
+          top: 0
+          bottom: 0
+      - type: text
+        text: PEAK
+        font: Barlow Condensed
+        weight: SemiBold
+        color: $faint
+        alignment: BottomLeft
+        geometry:
+          x: 6.579%
+          y: 79.322%
+          width: 27.122%
+          height: 5.085%
+        matchingGroup:
+          group: global.cap
+          matchAll: true
+        tracking: 0.16
+        format-hint: HEADING
+      - type: realtime.text
+        key: max(environment.precipitation.precipitation, today)
+        title: false
+        alignment: BottomLeft
+        display:
+          unitPosition: Hidden
+          precision: 2
+          valueLabel:
+            color: $series-4
+            font: $mono
+            weight: Regular
+            matchingGroup:
+              group: global.detail
+              matchAll: true
+            alignment: BottomLeft
+            margins:
+              left: 0
+              right: 10%
+              top: 0
+              bottom: 0
+          format-hint: '0.00'
+        geometry:
+          x: 6.579%
+          y: 85.763%
+          width: 27.122%
+          height: 12.203%
+        margins:
+          left: 0
+          right: 0
+          top: 0
+          bottom: 0
+      - type: text
+        text: +3 H
+        font: Barlow Condensed
+        weight: SemiBold
+        color: $faint
+        alignment: BottomLeft
+        geometry:
+          x: 36.442%
+          y: 79.322%
           width: 27.122%
           height: 5.085%
         matchingGroup:
@@ -2374,8 +2469,8 @@ items:
               bottom: 0
           format-hint: '0.00'
         geometry:
-          x: 66.299%
-          y: 66.78%
+          x: 36.442%
+          y: 85.763%
           width: 27.122%
           height: 12.203%
         margins:
@@ -2390,7 +2485,7 @@ items:
         color: $faint
         alignment: BottomLeft
         geometry:
-          x: 6.579%
+          x: 66.299%
           y: 79.322%
           width: 27.122%
           height: 5.085%
@@ -2421,102 +2516,6 @@ items:
               bottom: 0
           format-hint: '0.00'
         geometry:
-          x: 6.579%
-          y: 85.763%
-          width: 27.122%
-          height: 12.203%
-        margins:
-          left: 0
-          right: 0
-          top: 0
-          bottom: 0
-      - type: text
-        text: +12 H
-        font: Barlow Condensed
-        weight: SemiBold
-        color: $faint
-        alignment: BottomLeft
-        geometry:
-          x: 36.442%
-          y: 79.322%
-          width: 27.122%
-          height: 5.085%
-        matchingGroup:
-          group: global.cap
-          matchAll: true
-        tracking: 0.16
-        format-hint: HEADING
-      - type: realtime.text
-        key: at(environment.precipitation.precipitation, 12h)
-        title: false
-        alignment: BottomLeft
-        display:
-          unitPosition: Hidden
-          precision: 2
-          valueLabel:
-            color: $muted
-            font: $mono
-            weight: Regular
-            matchingGroup:
-              group: global.detail
-              matchAll: true
-            alignment: BottomLeft
-            margins:
-              left: 0
-              right: 10%
-              top: 0
-              bottom: 0
-          format-hint: '0.00'
-        geometry:
-          x: 36.442%
-          y: 85.763%
-          width: 27.122%
-          height: 12.203%
-        margins:
-          left: 0
-          right: 0
-          top: 0
-          bottom: 0
-      - type: text
-        text: LOW CLD
-        font: Barlow Condensed
-        weight: SemiBold
-        color: $faint
-        alignment: BottomLeft
-        geometry:
-          x: 66.299%
-          y: 79.322%
-          width: 27.122%
-          height: 5.085%
-        matchingGroup:
-          group: global.cap
-          matchAll: true
-        tracking: 0.16
-        format-hint: HEADING
-      - type: realtime.text
-        key: environment.clouds.cover.low
-        title: false
-        alignment: BottomLeft
-        display:
-          unitPosition: Hidden
-          precision: 0
-          valueLabel:
-            color: $faint
-            font: $mono
-            weight: Regular
-            matchingGroup:
-              group: global.detail
-              matchAll: true
-            alignment: BottomLeft
-            margins:
-              left: 0
-              right: 10%
-              top: 0
-              bottom: 0
-          format-hint: '000'
-          format:
-            unit_symbol: false
-        geometry:
           x: 66.299%
           y: 85.763%
           width: 27.122%
@@ -2537,6 +2536,7 @@ items:
               by: 0.14
           alpha: 0.62
         weight: 0
+        raised: rim
       beam:
         size: line
         variant: ocean
@@ -2544,6 +2544,53 @@ items:
         radius: 24
         strength: 0.8
       when: max(environment.precipitation.precipitation, 24h) > 0 or at(environment.precipitation.precipitation, 6h) > 0
+    - type: group
+      name: radarCard
+      items:
+      - type: text
+        text: RADAR
+        font: Barlow Condensed
+        weight: SemiBold
+        color: $info
+        alignment: BottomLeft
+        geometry:
+          x: 6.579%
+          y: 6.102%
+          width: 86.842%
+          height: 5.085%
+        matchingGroup:
+          group: global.cap
+          matchAll: true
+        tracking: 0.16
+        format-hint: HEADING
+      - type: map
+        name: radar
+        layer: radar
+        scheme: darksky
+        zoom: 7
+        borders: 1.6
+        legend: false
+        place: false
+        radius: 4%
+        hide-when-clear: true
+        smooth: flow
+        geometry:
+          x: 6.579%
+          y: 13.22%
+          width: 86.842%
+          height: 80.678%
+      border:
+        enabled: true
+        radius: 24px
+        fill:
+          color:
+            color: $surface
+            mix:
+              with: $info
+              by: 0.14
+          alpha: 0.62
+        weight: 0
+        raised: rim
     - type: group
       name: pressureCard
       items:
@@ -2972,6 +3019,7 @@ items:
               by: 0.14
           alpha: 0.62
         weight: 0
+        raised: rim
     - type: group
       name: skyCard
       items:
@@ -3472,6 +3520,7 @@ items:
               by: 0.14
           alpha: 0.62
         weight: 0
+        raised: rim
     - type: group
       name: soilCard
       items:
@@ -4027,6 +4076,7 @@ items:
               by: 0.14
           alpha: 0.62
         weight: 0
+        raised: rim
     - type: group
       name: lightCard
       items:
@@ -4484,6 +4534,7 @@ items:
               by: 0.14
           alpha: 0.62
         weight: 0
+        raised: rim
   - type: group
     name: todayCard
     geometry:
@@ -4494,7 +4545,7 @@ items:
     items:
     - type: switch
       name: skyOrClock
-      hold: 2m
+      hold: 0s
       fade: 0.4s
       geometry:
         x: 6.579%
@@ -4511,7 +4562,7 @@ items:
           height: 100%
         items:
         - type: text
-          text: OVERHEAD · NM
+          text: OVERHEAD
           font: Barlow Condensed
           weight: SemiBold
           color: $info
@@ -4559,7 +4610,7 @@ items:
           plot: radar
           prefix: aircraft
           slots: 15
-          max: 30
+          max: 10
           labels: 4
           sweep: true
           rings: 3
@@ -4571,11 +4622,12 @@ items:
             color: $warn
           - at: 40000
             color: $info
+          legend: false
           geometry:
             x: -2.525%
-            y: 8.108%
+            y: 1.158%
             width: 105.051%
-            height: 73.745%
+            height: 81.853%
         - type: text
           text: FLIGHT
           font: Barlow Condensed
@@ -4612,7 +4664,7 @@ items:
                 right: 10%
                 top: 0
                 bottom: 0
-            format-hint: AAL000
+            format-hint: AAL0000
           geometry:
             x: 0.0%
             y: 90.734%
@@ -4906,6 +4958,7 @@ items:
             by: 0.14
         alpha: 0.62
       weight: 0
+      raised: rim
     beam:
       size: md
       variant: colorful

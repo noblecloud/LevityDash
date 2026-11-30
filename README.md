@@ -46,7 +46,7 @@ cd LevityDash
 poetry install --without dev
 ```
 
-The `dev` dependency group expects a sibling checkout of the unitcorn repo, formerly WeatherUnits (`../WeatherUnits`), for library development; `--without dev` skips it and uses the released unitcorn from PyPI.
+The `dev` dependency group expects a sibling checkout of the UnitCorn repo (`../unitcorn`), for library development; `--without dev` skips it and uses the released unitcorn from PyPI.
 
 ## Running
 
@@ -92,7 +92,7 @@ See the [documentation site](https://levitydash.app) for configuration, plugin s
 - Editable Margins for text modules
 - Resizable graph figures
 - Custom, value mapped, gradients for figure items
-- Your own comfort range (`[Comfort] low = 55°F, high = 72°F` in `config.ini`): every temperature gradient is neutral across it
+- Your own comfort range (`[Comfort]` `low = "55°F"`, `high = "72°F"` in `config.toml`): every temperature gradient is neutral across it
 - Text filters (i.e. lower, title, upper, digit to ordinal, etc.)
 
 ## Current Modules

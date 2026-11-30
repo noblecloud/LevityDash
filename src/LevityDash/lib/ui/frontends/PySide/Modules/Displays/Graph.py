@@ -71,6 +71,7 @@ from LevityDash.lib.ui.frontends.PySide.utils import (
 	modifyTransformValues, RendererScene, SoftShadow
 )
 from LevityDash.lib.ticks import formatTick, niceTicks
+from LevityDash.lib.utils.stardate import formatTime
 from LevityDash.lib.utils.data import AxisMetaData, DataTimeRange, findPeaksAndTroughs, gaussianKernel, TimeFrameWindow
 from LevityDash.lib.utils.shared import (
 	_Panel, camelCase, clamp, clearCacheAttr, closestStringInList, connectSignal, defer, disconnectSignal,
@@ -1977,7 +1978,7 @@ class LinePlot(Plot):
 		`size` is pixels (or `5mm`); `offset` is in sizes, negative above the line; `spacing` is the least
 		gap between marks in sizes. An icon value draws as its glyph. Other values need `steps`
 		(`[[0, wi:day-sunny], [0.05, wi:showers], [0.3, wi:rain]]`: a number takes the last row it reaches)
-		or `map` (`{0: 'wi:day-sunny'}`: exact values); with neither, the value prints as text.
+		or `map` (`{0: 'wi:day-sunny'}`: exact values; a value it leaves out gets no mark); with neither, the value prints as text.
 		`at` (0 bottom to 1 top of the figure) sets every mark at that height instead of on the line,
 		which makes a row of glyphs: a condition timeline. A `strip` plot draws only that row.
 		`only: peaks | troughs | extremes` puts pins only where the line turns (a turn must stand out by
@@ -2320,31 +2321,48 @@ def ribbonPath(xs: np.ndarray, ys: np.ndarray, widths: np.ndarray) -> QPainterPa
 	return path
 
 
-def pinText(value: Any, config: Mapping) -> tuple[str, Optional[QFont]]:
-	"""What to draw for one pinned value: text, and the icon font it needs (None for plain text)."""
+def pinChoice(value: Any, config: Mapping) -> tuple[str, Optional[QFont], Any]:
+	"""What to draw for one pinned value: text, the icon font it needs (None for plain text), and a vector icon.
+
+	A vector glyph (`kl:`, `vec:`, `meteo:` ...) has no character, so it comes back as the third item with empty text.
+	"""
 	from LevityDash.lib.ui.icons import getIcon, Icon
 
 	def resolve(name: str):
 		if re.fullmatch(r'[a-z]+:[\w-]+', name):
 			try:
 				icon = getIcon(name)
-				return icon.unicode, QFont(icon.font)
+				if getattr(icon, 'isVector', False):
+					return '', None, icon
+				return icon.unicode, QFont(icon.font), None
 			except Exception:
 				pass
-		return name, None
+		return name, None, None
 
 	if isinstance(value, Icon):
-		return value.unicode, QFont(value.font)
-	if str(value) in config['map']:
-		return resolve(config['map'][str(value)])
+		if getattr(value, 'isVector', False):
+			return '', None, value
+		return value.unicode, QFont(value.font), None
+	# A comparison gives True or False; `true` is how YAML 1.2 keys it.
+	names = (str(value), str(value).lower()) if isinstance(value, (bool, np.bool_)) else (str(value),)
+	if (name := next((n for n in names if n in config['map']), None)) is not None:
+		return resolve(config['map'][name])
+	if config['map'] and not config['steps']:
+		return '', None, None  # a value the map does not name has no mark
 	if config['steps']:
 		try:
 			number = float(value)
 		except (TypeError, ValueError):
-			return str(value), None
+			return str(value), None, None
 		reached = [row for row in config['steps'] if row[0] <= number]
-		return resolve(reached[-1][1]) if reached else ('', None)
+		return resolve(reached[-1][1]) if reached else ('', None, None)
 	return resolve(str(value))
+
+
+def pinText(value: Any, config: Mapping) -> tuple[str, Optional[QFont]]:
+	"""What to draw for one pinned value: text, and the icon font it needs (None for plain text)."""
+	text, font, _ = pinChoice(value, config)
+	return text, font
 
 
 def pinSizePx(config: Mapping, dpi: float) -> float:
@@ -2382,7 +2400,18 @@ def pinPath(times: np.ndarray, xs: np.ndarray, ys: np.ndarray, pinTimes: np.ndar
 				angle = float(value) + config['rotate']
 			except (TypeError, ValueError):
 				continue
-		text, font = pinText(config['glyph'] if config['glyph'] else value, config)
+		text, font, vector = pinChoice(config['glyph'] if config['glyph'] else value, config)
+		if vector is not None:
+			# Path data, not a character: the glyph's square box centred on the pin, turned about its middle.
+			below = -1 if (config.get('only') and way > 0) else 1
+			y = rowY if rowY is not None else float(np.interp(t, times, ys)) + below * config['offset'] * size
+			place = QTransform().translate(x, y)
+			if angle is not None:
+				place.rotate(angle)
+			place.translate(-size / 2, -size / 2)
+			path.addPath(place.map(vector.painterPath(size)))
+			lastX = x
+			continue
 		if not text:
 			continue
 		font = font or QFont(QApplication.font())
@@ -3719,7 +3748,7 @@ class TimestampLabel(GraphAnnotationText):
 			value = Hour(round(seconds / 3600))
 			return f'{value:+:shorten=False, plural=True}'
 		if self._value:
-			value = self.value.strftime(self.format or self.formatStrings[self.formatID])
+			value = formatTime(self.format or self.formatStrings[self.formatID], self.value)
 			if self.spread < timedelta(days=1):
 				value = value.lower()[:-1]
 			return value
@@ -4017,6 +4046,7 @@ class DayAnnotations(Surface, Stateful, tag=...):
 
 	@enabled.setter
 	def enabled(self, value: bool):
+		self._configured = True
 		self.setVisible(value)
 		self.setEnabled(value)
 
@@ -4137,6 +4167,8 @@ class CurrentTimeIndicator(QGraphicsLineItem, Stateful, tag=...):
 		self.prep_init(stateful_parent=graph, stateful_key='indicator')
 		self.state = self.add_defaults_to_state(kwargs)
 		self._configured = False
+		# An indicator nobody configured: a small graph gets a quiet one.
+		self.setOpacity(getattr(graph, 'indicatorOpacity', 1.0))
 
 	def updatePath(self, rect = None):
 		self.setLine(0, 0, 0, (rect or self.parentItem().rect()).height())
@@ -4148,6 +4180,12 @@ class CurrentTimeIndicator(QGraphicsLineItem, Stateful, tag=...):
 	def updateAppearance(self):
 		color = self.color
 		self.setPen(QPen(color.QColor, self.weight_px))
+
+	def paint(self, painter, option, widget=None):
+		# A graph of readings only up to now has nothing ahead of the line to tell apart from the past.
+		if getattr(self.graph, 'historyOnly', False):
+			return
+		super().paint(painter, option, widget)
 
 	def set_time_method(self, func: Callable):
 		if func is None:
@@ -4166,6 +4204,7 @@ class CurrentTimeIndicator(QGraphicsLineItem, Stateful, tag=...):
 
 	@enabled.setter
 	def enabled(self, value: bool):
+		self._configured = True
 		self.setVisible(value)
 		self.setEnabled(value)
 
@@ -4199,6 +4238,7 @@ class CurrentTimeIndicator(QGraphicsLineItem, Stateful, tag=...):
 
 	@_opacity.setter
 	def _opacity(self, value: float):
+		self._configured = True
 		self.setOpacity(value)
 
 	@StateProperty(key='weight', default=Size.Width(1, absolute=True), after=updateAppearance)
@@ -4207,6 +4247,7 @@ class CurrentTimeIndicator(QGraphicsLineItem, Stateful, tag=...):
 
 	@weight.setter
 	def weight(self, value: Dimension | Length):
+		self._configured = True
 		self._weight = value
 
 	@weight.decode
@@ -4415,12 +4456,20 @@ class GraphPanel(Panel, tag='graph'):
 			# and syncDisplay never ran again and the plot drifted off the graph.
 			startTimerSafe(self.syncTimer)
 
+	@property
+	def historyOnly(self) -> bool:
+		"""True for a mini graph whose series all end at about now: no forecast, so no now line and no empty space ahead."""
+		return False
+
 	@defer
 	def syncDisplay(self):
 		t = min(
 			self.timeframe.displayPosition,
 			min((figure.figureMinStart for figure in self.figures), default=self.timeframe.displayPosition)
 		)
+		if self.historyOnly:
+			# end the window at now, on the right edge
+			t = min(t, self.timeframe.start - self.timeframe.range)
 		self.proxy.snapToTime(t)
 		self.leftTime = t
 		self._notifyAxis()
@@ -4723,6 +4772,7 @@ class GraphPanel(Panel, tag='graph'):
 
 class MiniGraph(GraphPanel, tag='mini-graph'):
 	_scrollable = False
+	indicatorOpacity = 0.3
 
 	__defaults__ = {
 		'scrollable':  False,
@@ -4763,6 +4813,17 @@ class MiniGraph(GraphPanel, tag='mini-graph'):
 	@StateProperty(default=__defaults__['annotations'])
 	def annotations(self) -> DayAnnotations:
 		pass
+
+	@property
+	def historyOnly(self) -> bool:
+		ends = [
+			item.timeframe.max
+			for figure in self.figures for item in figure.plotData
+			if item.hasData
+		]
+		if not ends:
+			return False
+		return max(ends) <= self.timeframe.start + timedelta(minutes=15)
 
 
 class GraphProxy(QGraphicsItemGroup):
@@ -5230,11 +5291,26 @@ class Figure(NonInteractivePanel, tag=...):
 
 	@StateProperty(key='figure', sortOrder=0)
 	def sharedKey(self) -> CategoryItem:
+		# The name the dashboard gave this figure wins over the one its keys spell out. Without that, a save wrote
+		# `temperatureDewpoint` for every figure plotted on the dew point - `sky` and `arrows` both came back under
+		# the same name as the temperature figure, and only one of the three could draw.
+		if (named := self.__dict__.get('_figureName')) is not None:
+			return named
 		keys = [i.key for i in self.plotData]
+		if not keys:
+			return CategoryItem('figure')  # asked before its plots are built
 		i = keys.pop()
 		for key in keys:
 			i = i & key
 		return i
+
+	@sharedKey.setter
+	def sharedKey(self, value: CategoryItem | str):
+		self._figureName = value if isinstance(value, CategoryItem) else CategoryItem(str(value))
+
+	@sharedKey.decode
+	def sharedKey(value) -> CategoryItem:
+		return value if isinstance(value, CategoryItem) else CategoryItem(str(value))
 
 	@sharedKey.encode
 	def sharedKey(value: CategoryItem):

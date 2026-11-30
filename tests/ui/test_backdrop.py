@@ -184,3 +184,53 @@ def test_faint_stars_are_splatted_where_they_are():
 	starsky._dust(acc, np.array([5.5, 20.5, -9.0]), np.array([4.5, 12.5, 3.0]), np.ones((3, 3), dtype=np.float32), 0.6)
 	assert acc[0, 4, 5] == pytest.approx(1.0) and acc[1, 12, 20] == pytest.approx(1.0)
 	assert acc.sum() == pytest.approx(2 * acc[:, :10, :10].sum(), rel=0.01)  # two equal stars; the one off the picture adds nothing
+
+
+def test_the_illustrated_milky_way_is_procedural_and_dimmer_than_the_photograph():
+	import numpy as np
+	from LevityDash.lib.ui.colors import starsky
+	l, b = np.array([0.0, 0.0, 180.0, 90.0]), np.array([0.0, 40.0, 0.0, 0.0])
+	light = starsky._illustratedMilkyWay(l, b).sum(axis=0)
+	assert light[0] > 3 * light[2] > 0 and light[0] > 10 * light[1]  # centre brightest, anticentre fainter, none high above the plane
+	assert np.allclose(light, starsky._illustratedMilkyWay(l, b).sum(axis=0))  # no randomness between builds
+	assert np.allclose(starsky._illustratedMilkyWay(np.array([-180.0]), np.array([2.0])), starsky._illustratedMilkyWay(np.array([180.0]), np.array([2.0])), atol=1e-5)  # it wraps
+	assert backdrop.starOptions({'sky': True, 'stars': True, 'milky-way': 'illustrated', 'milky-way-gain': 0.5}) == {'milky-way': 'illustrated', 'milky-way-gain': 0.5}
+	photo = starsky._milkyWay((120, 80), 40.0, -75.0, __import__('datetime').datetime(2026, 8, 15, 4, tzinfo=__import__('datetime').timezone.utc), 1.0)
+	drawn = starsky._milkyWay((120, 80), 40.0, -75.0, __import__('datetime').datetime(2026, 8, 15, 4, tzinfo=__import__('datetime').timezone.utc), 1.0, 'illustrated')
+	mean = lambda image: np.frombuffer(image.constBits(), dtype=np.uint8).reshape(-1, 4)[:, :3].mean()
+	assert mean(drawn) < mean(photo)
+
+
+def test_the_crisp_star_style_is_an_option_and_dims_the_horizon_dust():
+	import datetime as dt
+	import numpy as np
+	from LevityDash.lib.ui.colors import starsky
+	assert backdrop.starOptions({'sky': True, 'stars': True, 'star-style': 'crisp'}) == {'star-style': 'crisp'}
+	when = dt.datetime(2026, 8, 15, 4, tzinfo=dt.timezone.utc)
+	total = lambda image: np.frombuffer(image.constBits(), dtype=np.uint8).astype(np.float64).sum()
+	assert 0 < total(starsky._stars((200, 400), 1.0, 40.0, -75.0, when, 4.5, crisp=True)) < total(starsky._stars((200, 400), 1.0, 40.0, -75.0, when, 4.5))
+	assert starsky.StarLayer().limit(5.5, -12, 0.0, 0.0) > starsky.StarLayer().limit(5.5, -6, 0.0, 0.0) > starsky.StarLayer().limit(5.5, -1, 0.0, 0.0)  # more stars as it darkens
+
+
+def test_stars_arrive_one_by_one_as_the_limit_falls():
+	import datetime as dt
+	import numpy as np
+	from LevityDash.lib.ui.colors import starsky
+	when = dt.datetime(2026, 8, 15, 4, tzinfo=dt.timezone.utc)
+	lit = lambda limit: int((np.frombuffer(starsky._stars((300, 200), 1.0, 40.0, -75.0, when, limit).constBits(), dtype=np.uint8).reshape(-1, 4)[:, 3] > 8).sum())
+	counts = [lit(limit) for limit in (1.0, 1.5, 2.0, 2.5, 3.0, 4.0, 5.0)]
+	assert counts == sorted(counts) and counts[-1] > counts[0] and len(set(counts)) > 5  # a steady climb, no jumps of a whole batch
+	assert starsky.StarLayer().limit(5.5, -8.3, 0.0, 0.0) != starsky.StarLayer().limit(5.5, -8.0, 0.0, 0.0)
+
+
+def test_the_default_sky_is_crisp_with_no_milky_way(dashboard):
+	from PySide6.QtCore import QRectF
+	from LevityDash.lib.ui.colors import starsky
+	spec = {'sky': True, 'stars': True, 'star-time': '2026-12-12T04:00:00Z', 'star-place': [40.7, -74.0]}
+	layer = starsky.StarLayer()
+	layer.pixmap(QRectF(0, 0, 200, 150), 1.0, spec, -30, 0.0)
+	key, (stars, milky) = layer._built
+	assert milky is None
+	asked = starsky.StarLayer()
+	asked.pixmap(QRectF(0, 0, 200, 150), 1.0, dict(spec, **{'milky-way': True}), -30, 0.0)
+	assert asked._built[1][1] is not None

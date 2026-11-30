@@ -29,6 +29,7 @@ starts, watches and reaps them.
 import argparse
 import asyncio
 import configparser
+import tomllib
 import os
 import signal
 import sys
@@ -42,6 +43,8 @@ import watchfiles
 from aiohttp import web
 
 from qolkit.hotkeys import CTRL_R, HotkeyListener
+
+from LevityDash.devtools.history_server import readHistoryConfig, serverCommand
 
 __all__ = ['cli']
 
@@ -78,12 +81,16 @@ def readBackendConfig() -> Dict[str, str]:
 	try:
 		from appdirs import AppDirs
 		configDir = Path(AppDirs(appname='LevityDash', appauthor='LevityDash.app').user_config_dir)
-		parser = configparser.ConfigParser()
-		parser.read(configDir / 'config.ini')
-		if parser.has_section('Backend'):
-			for key in ('mode', 'host', 'port'):
-				if parser.has_option('Backend', key):
-					found[key] = parser.get('Backend', key)
+		if (configDir / 'config.toml').is_file():
+			with open(configDir / 'config.toml', 'rb') as file:
+				backend = tomllib.load(file).get('Backend', {})
+		else:  # a config from before TOML that has not been opened since
+			parser = configparser.ConfigParser()
+			parser.read(configDir / 'config.ini')
+			backend = dict(parser['Backend']) if parser.has_section('Backend') else {}
+		for key in ('mode', 'host', 'port'):
+			if key in backend:
+				found[key] = str(backend[key])
 	except Exception as e:  # noqa: BLE001 - a missing/damaged config must not stop the launcher
 		print(f'[run] could not read config ({e}); assuming mode=remote on {found["host"]}:{found["port"]}')
 	# An explicit environment override outranks the file, as it does in the app.
@@ -176,6 +183,10 @@ class Child:
 		self.logMaxBytes = logMaxBytes
 		self.logBackups = logBackups
 		self._pump: Optional[asyncio.Task] = None
+		#: The process group this child leads. The frontend of a workspace starts one process per extra window; they
+		#: belong to the same group, so a crash of the first window can be cleaned up as a unit instead of leaving the
+		#: others running to be duplicated by the restart.
+		self.pgid: Optional[int] = None
 
 	@property
 	def is_alive(self) -> bool:
@@ -186,14 +197,18 @@ class Child:
 		return self.proc.pid if self.is_alive else None
 
 	async def start(self) -> None:
+		# Anything left over from the last run (a workspace's other windows) goes before a new run starts.
+		await self.reapGroup()
+		group = {'start_new_session': True} if os.name == 'posix' else {}
 		if self.logPath is None:
-			self.proc = await asyncio.create_subprocess_exec(*self.argv, cwd=str(self.cwd), env=self.env)
+			self.proc = await asyncio.create_subprocess_exec(*self.argv, cwd=str(self.cwd), env=self.env, **group)
 		else:
 			self.proc = await asyncio.create_subprocess_exec(
 				*self.argv, cwd=str(self.cwd), env=self.env,
-				stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.STDOUT,
+				stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.STDOUT, **group,
 			)
 			self._pump = asyncio.create_task(self._pumpOutput(self.proc))
+		self.pgid = self.proc.pid if group else None
 		self.started_at = time.monotonic()
 		print(f'[run] {self.name} started (pid={self.proc.pid})'
 		      + (f' -> {self.logPath}' if self.logPath else ''))
@@ -224,8 +239,42 @@ class Child:
 		finally:
 			log.close()
 
+	def _groupAlive(self) -> bool:
+		if self.pgid is None:
+			return False
+		try:
+			os.killpg(self.pgid, 0)
+		except (ProcessLookupError, PermissionError):
+			return False
+		return True
+
+	async def reapGroup(self, grace: float = 3.0) -> None:
+		"""End whatever is still running in this child's process group.
+
+		A workspace's extra windows are processes of their own that the first window started. When that first
+		window dies they are orphaned, and restarting it would open a second copy of each. The group is asked to
+		stop, then killed after `grace` seconds.
+		"""
+		if not self._groupAlive():
+			return
+		print(f'[run] {self.name}: ending leftover processes of its group')
+		try:
+			os.killpg(self.pgid, signal.SIGTERM)
+		except ProcessLookupError:
+			return
+		deadline = time.monotonic() + grace
+		while self._groupAlive() and time.monotonic() < deadline:
+			await asyncio.sleep(0.1)
+		if self._groupAlive():
+			try:
+				os.killpg(self.pgid, signal.SIGKILL)
+			except ProcessLookupError:
+				pass
+		self.pgid = None
+
 	async def stop(self, timeout: float = 10.0) -> None:
 		if not self.is_alive:
+			await self.reapGroup()
 			return
 		# The backend's SIGTERM handler needs ~500ms to notice plus a further
 		# teardown budget for plugins and the wire server; the frontend has to
@@ -237,6 +286,8 @@ class Child:
 			print(f'[run] {self.name} ignored SIGTERM after {timeout:.0f}s - killing')
 			self.proc.kill()
 			await self.proc.wait()
+		# The first window asks its own children to close on the way out; this takes what did not.
+		await self.reapGroup()
 
 	async def restart(self) -> None:
 		await self.stop()
@@ -316,6 +367,9 @@ class Runner:
 		self.children: List[Child] = []
 		self.backendChild: Optional[Child] = None
 		self.frontendChild: Optional[Child] = None
+		#: The history database. Started first, left alone by a restart (a file change must not stop it) and stopped last.
+		self.historyChild: Optional[Child] = None
+		self.historyServer = None
 		#: Held for the length of a deliberate restart. Without it the
 		#: supervise loop sees the frontend stopped mid-restart, calls it a
 		#: crash, and starts it again before the backend is back - so a single
@@ -328,6 +382,14 @@ class Runner:
 			print(f'[run] mode={self.mode}: the frontend runs plugins itself, so no separate backend')
 		logDir = None if args.no_capture else Path(args.log_dir).expanduser()
 		maxBytes = int(args.log_max_mb * 1024 * 1024)
+		if not args.no_history:
+			server, why = serverCommand(readHistoryConfig())
+			if server is None:
+				print(f'[run] no history database to start: {why}')
+			else:
+				self.historyServer = server
+				self.historyChild = Child('history', server.argv, REPO_ROOT, logDir=logDir, logMaxBytes=maxBytes, logBackups=args.log_backups)
+				self.children.append(self.historyChild)
 		if wantBackend:
 			self.backendChild = Child('backend', [sys.executable, '-m', 'LevityDash.backend'],
 			                          REPO_ROOT, logDir=logDir, logMaxBytes=maxBytes, logBackups=args.log_backups)
@@ -337,7 +399,17 @@ class Runner:
 			                           REPO_ROOT, logDir=logDir, logMaxBytes=maxBytes, logBackups=args.log_backups)
 			self.children.append(self.frontendChild)
 
+	async def startHistory(self) -> None:
+		"""Start the database and wait for it, so the plugins' first read of saved history finds it."""
+		if self.historyChild is None:
+			return
+		await self.historyChild.start()
+		server = self.historyServer
+		if not await waitForPort(server.host, server.port, timeout=self.args.backend_timeout):
+			print(f'[run] the history database never listened on {server.host}:{server.port} - the app falls back to its file')
+
 	async def startAll(self) -> None:
+		await self.startHistory()
 		if self.backendChild is not None:
 			await self.backendChild.start()
 			if not await waitForPort(self.host, self.port, timeout=self.args.backend_timeout):
@@ -423,7 +495,7 @@ class Runner:
 
 	async def stopAll(self) -> None:
 		# Frontend first, for the same reason as a restart.
-		for child in (self.frontendChild, self.backendChild):
+		for child in (self.frontendChild, self.backendChild, self.historyChild):
 			if child is not None:
 				await child.stop()
 
@@ -431,7 +503,7 @@ class Runner:
 async def _run(args: argparse.Namespace) -> None:
 	backend = readBackendConfig()
 	runner = Runner(args, backend)
-	if not runner.children:
+	if runner.backendChild is None and runner.frontendChild is None:
 		print('[run] nothing to supervise (--no-backend and --no-frontend)')
 		return
 
@@ -520,6 +592,7 @@ def _build_arg_parser() -> argparse.ArgumentParser:
 		'--no-capture', action='store_true',
 		help="Let children write straight to this terminal without capturing to a file",
 	)
+	parser.add_argument('--no-history', action='store_true', help='Do not start the history database ([History] in the config)')
 	parser.add_argument('--no-backend', action='store_true', help='Supervise only the frontend')
 	parser.add_argument('--no-frontend', action='store_true', help='Supervise only the backend')
 	parser.add_argument(

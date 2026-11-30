@@ -59,15 +59,13 @@ items:
 
 <!-- panels:end -->
 
-LevityDash includes five themes:
+LevityDash includes three themes:
 
 | Name | Look |
 |------|------|
 | `default` | White on black. The original look. |
 | `dusk` | Light text on a cool, dark blue. One warm accent. |
 | `paper` | Dark ink on warm paper. A light theme. |
-| `neon` | Bright cyan on indigo-tinted darks, a deeper sky, a springy needle. Every colour slot keeps its hue family, so a board made for `default` keeps its colour code. |
-| `neon-day` | The light version of `neon`. |
 
 To change the theme, edit the file and press `Ctrl+R`. A theme change needs a reload.
 
@@ -99,7 +97,7 @@ Every theme defines these tokens.
 | Colors | `background` `surface` `sunk` `text` `muted` `faint` `rule` `accent` `accent-text` `on-accent` `good` `warn` `bad` `info` `series-1` to `series-6` |
 | Fonts | `display` `mono` `body` |
 | Gradients | `load` `temperature` |
-| Sizes | `unit` `type_caption` `type_label` `type_value` `type_head` `type_hero` `space_1` to `space_6` `radius_tile` `radius_card` `motion` |
+| Sizes | `unit` `type_caption` `type_label` `type_value` `type_head` `type_hero` `space_1` to `space_6` |
 
 - `background` is behind the whole dashboard. `surface` is the face of a card.
 - `text` is for values. `muted` is for titles and captions. `faint` is for units and tick marks.
@@ -110,7 +108,7 @@ Every theme defines these tokens.
 - `series-1` to `series-6` are for graph lines, in the order a dashboard uses them.
 - `display` is for titles and labels. `mono` is for numbers that line up. `body` is for everything else.
 - `load` is for a value from 0 to 100. `temperature` has stops pinned to °F. The stops follow the reading when the data is in °C.
-- `temperature` is also your [comfort range](#comfort-range): set `[Comfort]` in `config.ini` and its neutral band moves.
+- `temperature` is also your [comfort range](#comfort-range): set `[Comfort]` in `config.toml` and its neutral band moves.
 
 - The sizes are a type scale and a spacing scale. See [Sizes](#sizes).
 
@@ -140,9 +138,6 @@ items:
 | `type_head` | `160%` | The words that name a panel. |
 | `type_hero` | `400%` | The one number a panel is about. |
 | `space_1` to `space_6` | `1mm` `2mm` `4mm` `6mm` `8mm` `12mm` | Inside a cell, between cells, between panels, the outer margin. |
-| `radius_tile` | `0` | Corner radius of a panel that holds cards. |
-| `radius_card` | `0` | Corner radius of a card inside a tile. Smaller than the tile, so the corners nest. |
-| `motion` | `smooth` | How a needle or a carousel settles: `smooth` or `spring`. |
 
 The type steps are percentages of the label size, about 1.25 apart. They set the ratio between roles where a size is written as a percentage. A text item that fits its box is sized by its [size group](/config/dashboard/size-groups.md), not by these.
 
@@ -155,16 +150,6 @@ theme:
     space_3: 5mm
     type_head: 180%
 ```
-
-### Corners and motion
-
-Two radii are enough: one for a tile and a smaller one for the cards in it. Write them as a variable on a border, `border: {enabled: true, edges: all, radius: $radius_card, fill: $surface, weight: 0}`. The shipped themes other than `neon` leave both at `0`, so square corners stay square.
-
-`motion: spring` makes a hand and a [band](/config/dashboard/band.md) leave quickly, pass the new value by a few percent and settle on it, the curve `cubic-bezier(0.34, 1.56, 0.64, 1)`. `smooth` eases in and out and does not overshoot. The hand still ends exactly on the value. A hand with an `animate` time and a band with a `transition` time follow the theme.
-
-### Tinted neutrals
-
-Pure greys look dead beside a coloured sky. `neon` takes every neutral from one hue (272, indigo) at low Oklch chroma, so the ground, cards, rules and text lean the same way. A theme of your own can do the same: pick one hue, keep chroma between 0.01 and 0.05, and step the lightness.
 
 ## Change a few tokens for one dashboard
 
@@ -191,7 +176,7 @@ items:
 background: {by: astronomy.sun.elevation, top: $sky-top, bottom: $sky-horizon, haze: environment.clouds.cover.cover}
 ```
 
-Any dashboard can take the whole thing, sun and cloud, with one line, `background: sky`. Change a setting with `background: {sky: true, angle: 170}`, or leave cloud out with `haze: false`; any key below overrides its default. `stars: true` puts the real night sky over it. The stars are the HYG database (`resources/data/stars.npy`, every star to magnitude 8, about 41,000), projected for your `[Location]` latitude and longitude and the time now: the whole sky seen from below, north up and east to the left, so the constellations are the right shape and turn through the night. Each star's brightness comes from its magnitude and its tint from its B-V colour, drawn at your screen's own pixel density: the bright ones as a tight core with a faint skirt (brightness follows the star's flux through a tone curve, so most are pinpricks and a few stand out), with a halo and faint diffraction spikes on the brightest and a touch of lateral chromatic aberration (red parts from blue, more towards the corners, like a lens; `star-aberration: 0` removes it, `2` doubles it), and the faint ones as the fine dust a long exposure picks up. Stars low in the sky are dimmed by the air they shine through (by airmass), so the faint ones thin out towards the horizon. Venus, Mars, Jupiter, Saturn and Mercury are drawn when they are up. Behind them is the Milky Way, sampled from a photograph of the whole galaxy (NASA's Deep Star Maps, built from ESA's Gaia star counts) at the place each pixel looks at, so the dust lanes, the Great Rift, the Sagittarius star clouds and the Magellanic Clouds are where they really are, plus a trace of airglow on the horizon; it shows in a dark sky, fades under cloud, moon and twilight, and `milky-way: false` turns it off. Stars show as the sun passes -3 degrees and all are out by -12; faint ones come first to go in twilight, under cloud (`haze`) and in moonlight (the moon's phase and height). Low stars are dimmed. `stars: 4.5` sets the naked-eye limit (`true` is 5.5; 6 is a dark country sky); stars up to 2.5 magnitudes fainter are drawn as dust, down to 8. `star-time` (an ISO instant) pins the sky for a render, and `star-place: [lat, lon]` pins the place. The sky is rebuilt on a worker thread every five minutes (the old one stays up until the new one is ready) (it turns a quarter of a degree a minute) and when the light changes by half a magnitude; a repaint in between is one blit, so it costs almost nothing on a slow display. Stars are not drawn behind a `moon` item (its whole disc, so a see-through dark side shows sky, not stars), nor behind any item that says `occludes-stars: true` (its whole box; `occludes-stars: false` on a moon lets them show). Sky data and credits: `resources/data/NOTICE.md`. Building the sky takes about a second of numpy on a 2x screen, on a worker thread. The ground repaints when the sun moves half a degree, about every two minutes, so it costs almost nothing on a slow display.
+Any dashboard can take the whole thing, sun and cloud, with one line, `background: sky`. Change a setting with `background: {sky: true, angle: 170}`, or leave cloud out with `haze: false`; any key below overrides its default. `stars: true` puts the real night sky over it, drawn as a clean wallpaper-style sky by default: crisp dots, no Milky Way, each star fading in on its own as it darkens. For the old photographic look set `star-style: realistic` (halos, spikes, colour fringe) and `milky-way: true`; the Milky Way is off unless you ask for it. The stars are the HYG database (`resources/data/stars.npy`, every star to magnitude 8, about 41,000), projected for your `[Location]` latitude and longitude and the time now: the whole sky seen from below, north up and east to the left, so the constellations are the right shape and turn through the night. Each star's brightness comes from its magnitude and its tint from its B-V colour, drawn at your screen's own pixel density: the bright ones as a tight core with a faint skirt (brightness follows the star's flux through a tone curve, so most are pinpricks and a few stand out), with a halo and faint diffraction spikes on the brightest and a touch of lateral chromatic aberration (red parts from blue, more towards the corners, like a lens; `star-aberration: 0` removes it, `2` doubles it), and the faint ones as the fine dust a long exposure picks up. Stars low in the sky are dimmed by the air they shine through (by airmass), so the faint ones thin out towards the horizon. Venus, Mars, Jupiter, Saturn and Mercury are drawn when they are up. Behind them is the Milky Way, sampled from a photograph of the whole galaxy (NASA's Deep Star Maps, built from ESA's Gaia star counts) at the place each pixel looks at, so the dust lanes, the Great Rift, the Sagittarius star clouds and the Magellanic Clouds are where they really are, plus a trace of airglow on the horizon; it shows in a dark sky, fades under cloud, moon and twilight, and `milky-way: true` (the NASA photograph, softened and drawn at half strength) or `milky-way: illustrated` turn it on, `milky-way: false` (the default) leaves it off, `milky-way: illustrated` swaps the photograph for a drawn one (soft blue layers with a warm bulge and the Great Rift, made by noise in galactic coordinates, so the same band in the same place, no photo and much dimmer), and `star-style: crisp` (the default; `realistic` is the other) draws the stars as plain crisp dots (no halos, spikes or colour fringe, the fine dust thinning towards the horizon) for a clean illustrated look; with `milky-way: false` and a smooth blue gradient it is a dynamic-wallpaper sky. `milky-way-gain: 0.5` scales how bright either one is (`1` is the default; the photograph is bright, try `0.4`). Stars show as the sun passes -3 degrees and all are out by -12; faint ones come first to go in twilight, under cloud (`haze`) and in moonlight (the moon's phase and height). Low stars are dimmed. `stars: 4.5` sets the naked-eye limit (`true` is 5.5; 6 is a dark country sky); stars up to 2.5 magnitudes fainter are drawn as dust, down to 8. `star-time` (an ISO instant) pins the sky for a render, and `star-place: [lat, lon]` pins the place. The sky is rebuilt on a worker thread every five minutes (the old one stays up until the new one is ready) (it turns a quarter of a degree a minute) and when the light changes by a tenth of a magnitude (each star fades in on its own over its last magnitude before the limit, so as it darkens the brightest come out first and the faint ones one by one, not the whole sky at once); a repaint in between is one blit, so it costs almost nothing on a slow display. Stars are not drawn behind a `moon` item (its whole disc, so a see-through dark side shows sky, not stars), nor behind any item that says `occludes-stars: true` (its whole box; `occludes-stars: false` on a moon lets them show). Sky data and credits: `resources/data/NOTICE.md`. Building the sky takes about a second of numpy on a 2x screen, on a worker thread. The ground repaints when the sun moves half a degree, about every two minutes, so it costs almost nothing on a slow display.
 
 `by` is the key. `top` and `bottom` are scale tokens, or stops written in place. `angle` is optional (CSS degrees, default 180). `haze` is a second key, cloud cover as a percentage (a plain number is read as a share from 0 to 1). Cloud takes colour out of the sky: `haze-strength` (default `0.8`) is the share of chroma removed at 100 %, at the same lightness. A value past the first or last stop takes that stop's colour. Until the key has a value, the ground is the theme's `background`.
 
@@ -279,9 +264,111 @@ muted: {color: $text, alpha: 0.65}
 
 Lightness, chroma, and hue use the Oklch color space. Mixing uses Oklab. You can use a modifier in a theme file and on an item in a dashboard.
 
+## Shipped themes
+
+`default` (white on black, how it always looked), `dusk`, `paper` (light), `neon` (bright cyan on indigo-tinted darks, spring motion, rolling numbers; each `series-N` keeps the hue it has in `default`, so wind stays lime), `neon-day` (the light version of `neon`), `mono` (greys and one cool accent), `contrast` (the highest contrast we can give), `eink` (dark ink on warm paper, no animation), `ember` (reds and ambers only, for [night mode](#night-mode)) and `glass` (dusk with frosted glass cards). Add your own in `<config>/themes/`.
+
+## Card styles
+
+A theme can hold border styles under `cards:`. A dashboard writes `border: $card` and the theme decides what a card looks like; swap the theme and every card that uses it changes. A dashboard that does not write `$card` is not touched.
+
+```yaml
+# in a theme
+cards:
+  card: {enabled: true, radius: 14%, weight: 0, glass: frost}
+  card_glass: {enabled: true, radius: 14%, weight: 0, glass: liquid}
+```
+
+```yaml
+# in a dashboard
+- type: group
+  border: $card
+```
+
+A card style takes every key a `border:` takes. Names use underscores, like sizes. `default` defines `card` (a flat filled card), `card_glass` and `card_raised` (a soft lift). A card style may set `corners` (`squircle` or `round`) and `raised` as any border does.
+
+## Density
+
+A theme's `densities:` names sets of size tokens that replace `sizes:` while that density is chosen. `default` has `room` (read across a room: bigger numbers, looser spacing) and `near` (up close: denser). Nothing changes until one is chosen.
+
+```yaml
+density: near          # root of the dashboard
+```
+
+or `density = "room"` under `[Display]` in `config.toml`, or **Dashboard > Density** for this run. The choice, strongest first: the menu (or code calling `density.select(name)`), the dashboard, the config. A change builds the dashboard again, as a theme change does.
+
+Density reaches what is written with the size tokens (`$space_3`, `$type_head`). Text that fits its box is sized by its [size group](/config/dashboard/size-groups.md) as before.
+
+The choice lives in `lib/ui/density.py`, which has no Qt in it, so anything can change it: `density.select('near')` when someone walks up and `density.select(None)` when they leave. `density.follow(lambda: sensor.near, hold=20)` does the holding for a plugin. Nothing in the app calls them yet.
+
+## Night mode
+
+`night:` at the root of a dashboard switches to a night theme and dims the dashboard after dark.
+
+```yaml
+night: true                      # ember theme, 25% dim, by the sun
+night:
+  theme: ember
+  dim: 0.35                      # 0 to 0.9
+  sun: [0, -8]                   # sun height where the dimming starts and where it is complete
+```
+
+By the clock instead of the sun:
+
+```yaml
+night: {from: '22:00', to: '06:30', fade: 30}
+```
+
+The dim follows how dark it is, so the screen darkens through twilight. The theme switches once, when it is more than half night, and the dashboard is built again. A theme can carry defaults for its own night in a `night:` section (`theme`, `dim`, `sun`), which the dashboard's `night:` overrides. The sun's height is `astronomy.sun.elevation`, from the Astronomy plugin. A theme forced with `--theme` or the menu for this run is left alone.
+
+## Motion
+
+A theme's `motion:` sets how things move.
+
+```yaml
+motion:
+  curve: spring        # smooth (default) or spring
+  change: roll         # change-animation for any text that does not set its own
+  duration: 1          # a factor on every change animation's time; 0 turns them off
+```
+
+A text that writes `change-animation:` itself, even `none`, keeps its own. `default` has no `change`, so nothing animates unless a dashboard or theme asks.
+
+With `curve: spring`, a gauge hand with an `animate` time and a [band](/config/dashboard/band.md) with a `transition` time also settle with a small overshoot. With `smooth` they ease in and out as before.
+
+### Tinted neutrals
+
+Pure greys look dead beside a coloured sky. `neon` takes every neutral from one hue (272, indigo) at low Oklch chroma, so the ground, cards, rules and text lean the same way. A theme of your own can do the same: pick one hue, keep chroma between 0.01 and 0.05, and step the lightness.
+
+## A picture as the ground
+
+`background:` takes an image. It is resized to the dashboard, then blurred, tinted and dimmed.
+
+```yaml
+background:
+  image: hills.jpg          # absolute, ~, or in the dashboard's folder or the config's images/ folder
+  fit: cover                # cover, contain or stretch
+  blur: 0.02                # share of the shorter side
+  dim: 0.3                  # black over it, 0 to 1
+  tint: $accent
+  tint-amount: 0.2
+  fallback: $background     # while the file is missing, and behind `contain`
+```
+
+Glass cards blur the ground behind them, so a wallpaper behind `glass` cards is the usual pair.
+
 ## Colour a reading by its value
 
-A `color:` may name a scale and a value, and then it follows the value. See [bindings](/config/dashboard/bindings.md).
+A `color:` may name a scale and a value, and then it follows the value, for any key, not only temperature. See [bindings](/config/dashboard/bindings.md).
+
+Themes have a scale for common quantities, so a dashboard writes the name and a theme recolours it: `$humidity`, `$wind`, `$pressure`, `$uv`, `$cloud`, `$precip`, `$aqi`, as well as `$temperature` and `$load`.
+
+```yaml
+color: {scale: $humidity, of: environment.humidity.humidity}
+color: {scale: {0: $good, 30: $warn, 35: $bad}, of: environment.wind.gust, step: true}   # hard thresholds
+```
+
+`step: true` gives the colour of the last stop at or below the value, with no blending between stops.
 
 ## What a theme does not change yet
 
@@ -300,12 +387,12 @@ poetry run python src/LevityDash/devtools/render_dashboard.py out.png \
 
 ## Comfort Range
 
-The `temperature` scale is neutral, plain white in the default theme, across a band of comfortable temperatures. That band is yours to set. In `config.ini`:
+The `temperature` scale is neutral, plain white in the default theme, across a band of comfortable temperatures. That band is yours to set. In `config.toml`:
 
-```ini
+```toml
 [Comfort]
-low = 55°F
-high = 72°F
+low = "55°F"
+high = "72°F"
 ```
 
 Everything that reads the scale follows it: `gradient: $temperature`, `gradient: TemperatureGradient`, `color: {scale: $temperature, of: ...}` and `fill-gradient: {scale: $temperature, ...}`. A dashboard needs no change. The scale stretches to the range you give, and the cold and hot stops keep their distance from its edges: every stop below the band moves with `low`, every stop above it with `high`. A theme that writes its own `temperature` scale is shifted the same way, taking 12 to 22 °C as its neutral band; a gradient written in place, not through the scale, does not move.

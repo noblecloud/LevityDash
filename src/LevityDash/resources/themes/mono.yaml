@@ -1,0 +1,32 @@
+# Greys only, with one cool accent. For a screen that should not compete with the room.
+name: mono
+mode: dark
+extends: default
+
+colors:
+  background: '#0a0a0a'
+  surface: '#161616'
+  text: '#f2f2f2'
+  muted: '#c8c8c8'
+  faint: '#8f8f8f'
+  rule: '#333333'
+  accent: '#9ec5ff'
+  good: '#d9d9d9'
+  warn: '#bdbdbd'
+  bad: '#ffffff'
+  info: '#9ec5ff'
+  series-1: '#f2f2f2'
+  series-2: '#9ec5ff'
+  series-3: '#bdbdbd'
+  series-4: '#7d7d7d'
+  series-5: '#d9c9a8'
+  series-6: '#5f5f5f'
+  needle-glow: '#000000'
+  moon: $text
+  moon-shade: '#1a1a1a'
+  moon-glow: {color: $text, alpha: 0.5}
+
+scales:
+  load: {0: '#8f8f8f', 60: '#d9d9d9', 85: '#ffffff'}
+  temperature: {0°F: '#9ec5ff', 70°F: '#f2f2f2', 100°F: '#ffffff'}
+  sky: {0: '#0a0a0a', 1: '#0a0a0a'}

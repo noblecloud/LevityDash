@@ -19,10 +19,10 @@ Slot 1 is the nearest. A panel binds to a slot and never to an aircraft, so the 
 as with the Host plugin's process table. A slot nobody fills has an empty callsign, which is how a display tells
 an empty slot from a plane on the same bearing as the last. ``plot: radar`` of ``type: polar`` reads these.
 
-**It is off until you turn it on.** Set this in ``<config dir>/plugins/Aircraft.ini``, then restart:
+**It is off until you turn it on.** Set this in ``<config dir>/plugins/Aircraft.toml``, then restart:
 
 	[plugin]
-	enabled = True
+	enabled = true
 
 	[Aircraft]
 	source = adsb.fi
@@ -45,7 +45,8 @@ an empty slot from a plane on the same bearing as the last. ``plot: radar`` of `
 ``trigger_radius`` is the distance in nautical miles that counts as overhead for ``aircraft.near`` and
 ``aircraft.active``, ``trigger_altitude`` a ceiling in feet (0 for none) and ``hold`` the seconds ``active`` stays 1
 after the last plane leaves. ``max_altitude`` (feet, 0 for none) leaves out aircraft above it, so high airliners do
-not show; ``military = True`` keeps military aircraft (ADS-B ``dbFlags``) at any altitude.
+not show; ``military = True`` keeps military aircraft (ADS-B ``dbFlags``) at any altitude. ``trigger_radius`` may be
+larger than ``radius``: ``active`` then comes on while a plane is still outside the scope, before it reaches it.
 
 **The poll rate follows what is coming.** ``interval`` is the longest wait, the idle cadence, and ``fast_interval``
 the shortest, used while a plane is inside ``radius``. Each fetch reads a wider ring than ``radius`` — ``lookout``,
@@ -72,7 +73,8 @@ spends the whole day's cap inside two hours and then reads 429 until the window 
 answers 403 until the project has been cleared with them by email. When a feed does answer 429, the next try waits
 for the reset it names rather than ``interval``, so a capped feed recovers on its own.
 
-The public feeds are community run and carry no promise; the plugin logs a failed fetch once and keeps trying.
+The public feeds are community run and carry no promise; the plugin logs a failed fetch once (and again every ten minutes while it keeps failing) and keeps trying; a fetch
+that has not answered in 20 seconds is given up on, so one stuck request cannot stall the poll.
 A scenario that defines a key wins over it, so renders stay repeatable.
 """
 import asyncio
@@ -81,6 +83,7 @@ import math
 import os
 import time
 import urllib.request
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
 from typing import Any, Dict, List, Optional
 
@@ -114,6 +117,8 @@ PUBLISHED_FIELDS = (
 #: How long a path is remembered per aircraft (seconds; 20 minutes by default), and the least time it must span
 #: before any judgement. ``[Aircraft] path_window`` sets the first, so the trail can be as long as you like.
 PATH_WINDOW = 1200.0
+#: Seconds one fetch may take, whatever it is stuck in, before the loop gives up on it and tries again.
+FETCH_TIMEOUT = 20.0
 PATH_MIN_SPAN = 20.0
 #: The most points one aircraft's trail carries: the remembered path is decimated evenly to this many.
 TRAIL_POINTS = 40
@@ -221,7 +226,7 @@ def slotValues(rows: List[Dict[str, Any]], slots: int, previous: int = 0) -> Dic
 			for field in ('callsign', 'type', 'registration', 'category', 'path'):
 				out[f'aircraft.{n}.{field}'] = rows[n - 1].get(field, '')
 		elif n <= previous:
-			for field in ('callsign', 'type', 'registration', 'category'):
+			for field in ('callsign', 'type', 'registration', 'category', 'path'):
 				out[f'aircraft.{n}.{field}'] = ''
 			for field in ('bearing', 'distance', 'altitude', 'speed', 'climb', 'heading', 'straight', 'eta'):
 				out[f'aircraft.{n}.{field}'] = 0
@@ -391,6 +396,10 @@ def retryDelay(error: BaseException, default: float) -> float:
 				seconds = float(str(value).strip())
 			except (TypeError, ValueError):
 				continue
+			if seconds > 1e12:  # a reset given as epoch milliseconds
+				seconds = seconds / 1000.0 - time.time()
+			elif seconds > 1e9:  # ... or as an epoch time, not a wait
+				seconds -= time.time()
 			return min(86400.0, max(default, seconds))
 	return default
 
@@ -402,39 +411,45 @@ class Aircraft(LifecyclePlugin, realtime=True, hourly=False, logged=False):
 
 	__defaultConfig__ = """
 	[plugin]
-	enabled = False
+	enabled = false
 
 	[Aircraft]
-	source = adsb.fi
+	source = "adsb.fi"
 	radius = 50
 	interval = 60
 	fast_interval = 5
-	adaptive = True
+	adaptive = true
 	lookout = 0
 	speed_cap = 500
 	straightness = 0
 	path_window = 1200
 	trail_points = 40
 	slots = 20
-	ground = False
+	ground = false
 	trigger_radius = 10
 	trigger_altitude = 0
 	max_altitude = 0
-	military = True
+	military = true
 	hold = 60
-	latitude =
-	longitude =
+	latitude = ""
+	longitude = ""
 	"""
 
 	def __init__(self):
 		self.schema, self._sourceKeys = buildSchema({'keys': {k: dict(v) for k, v in AIRCRAFT_KEYS.items()}}, epoch=True)
 		super().__init__()
 		self._previous = 0
+		self._lastGood: Optional[float] = None
 		self._lastNear: Optional[float] = None
 		self._next: Optional[float] = None
 		self._approaching = 0
 		self._paths: Dict[str, List[tuple]] = {}
 		self._failed: Optional[str] = None
+		self._failures = 0
+		self._failureLogged = 0.0
+		# Its own threads: a fetch stuck in name resolution (which the socket timeout does not cover) must not hold
+		# the loop or the threads other plugins share.
+		self._pool: Optional[ThreadPoolExecutor] = None
 		self._scenarioKeys = set()
 		if os.environ.get(ENV_VAR, '').strip():
 			try:
@@ -565,11 +580,22 @@ class Aircraft(LifecyclePlugin, realtime=True, hourly=False, logged=False):
 		judged.sort(key=lambda row: row['distance'])
 		return judged
 
-	def publishRows(self, rows: Optional[List[Dict[str, Any]]]) -> None:
-		"""Publish a reading. ``None`` is a failed fetch: the slots stay as they were and only ``active`` is brought up to date."""
+	def publishRows(self, rows: Optional[List[Dict[str, Any]]], watched: Optional[List[Dict[str, Any]]] = None) -> None:
+		"""Publish a reading. ``None`` is a failed fetch: the slots stay as they were and only ``active`` is brought up to date.
+
+		``watched`` is every aircraft the feed answered with, out to the lookout ring; ``near`` and ``active`` count
+		those, so ``trigger_radius`` can be larger than ``radius`` (the slots only ever hold what is inside ``radius``)."""
 		now = time.monotonic()
-		near = overhead(rows or [], self._number('trigger_radius', 10), self._number('trigger_altitude', 0))
+		if rows is not None:
+			self._lastGood = now
+		elif self._previous and self._lastGood is not None and now - self._lastGood > max(60.0, 3 * self.interval):
+			rows = []  # the feed has been dead long enough that what is on the slots is history: clear them
+		near = overhead((watched if watched is not None else rows) or [], self._number('trigger_radius', 10), self._number('trigger_altitude', 0))
 		active, self._lastNear = holdActive(near, now, self._lastNear, self._number('hold', 60))
+		if active != getattr(self, '_wasActive', None):
+			self._wasActive = active
+			nearest = min((row['distance'] for row in (watched if watched is not None else rows) or []), default=None)
+			log.info(f'Aircraft: active {"on" if active else "off"} ({near} near' + (f', nearest {nearest:.1f} nmi' if nearest is not None else '') + ')')
 		values = {'aircraft.near': near, 'aircraft.active': active} if rows is None else {
 			**slotValues(rows, self.slots, self._previous), 'aircraft.near': near, 'aircraft.active': active}
 		values['aircraft.nextCheck'] = round(self._next if self._next is not None else self.interval)
@@ -583,11 +609,33 @@ class Aircraft(LifecyclePlugin, realtime=True, hourly=False, logged=False):
 		datagram = LevityDatagram(realtime, schema=self.schema, dataMap=self.schema.dataMaps['realtime'], static=False)
 		self.realtime.update(datagram)
 
+	async def _fetch(self, url: str) -> dict:
+		"""``fetch`` on this plugin's own threads, given up on after ``FETCH_TIMEOUT`` whatever it is stuck in."""
+		if self._pool is None:
+			self._pool = ThreadPoolExecutor(max_workers=4, thread_name_prefix='Aircraft-fetch')
+		future = asyncio.get_running_loop().run_in_executor(self._pool, fetch, url)
+		try:
+			return await asyncio.wait_for(future, FETCH_TIMEOUT)
+		except asyncio.TimeoutError:
+			raise TimeoutError(f'no answer from the feed in {FETCH_TIMEOUT:.0f} s') from None
+
+	def _reportFailure(self, error: BaseException, delay: float) -> None:
+		"""Log a failed fetch: at once when it is new, then a reminder every ten minutes while it repeats."""
+		now = time.monotonic()
+		self._failures += 1
+		if self._failed != str(error):
+			self._failed = str(error)
+			self._failureLogged = now
+			log.error(f'Aircraft: fetch failed: {error}; trying again in {delay:.0f} s')
+		elif now - self._failureLogged > 600:
+			self._failureLogged = now
+			log.warning(f'Aircraft: still failing ({self._failures} fetches in a row): {error}')
+
 	async def publish(self) -> None:
 		lat, lon = self.location
-		watch = max(self.radius, self.lookout)
+		watch = max(self.radius, self.lookout, self._number('trigger_radius', 10))
 		url = feedUrl(self.source, lat, lon, watch)
-		data = await asyncio.to_thread(fetch, url)
+		data = await self._fetch(url)
 		seen = parseAircraft(data, lat, lon, watch, self.ground,
 			self._number('max_altitude', 0), self._get('military', 'True').lower() in ('1', 'true', 'yes', 'on'))
 		rows = self._judged(seen, time.monotonic())
@@ -595,10 +643,11 @@ class Aircraft(LifecyclePlugin, realtime=True, hourly=False, logged=False):
 		if self.adaptive:
 			self._next = nextInterval(rows, self.radius, self.interval, self.fastInterval)
 		self._approaching = sum(1 for row in rows if row['distance'] > self.radius)
-		self.publishRows([row for row in rows if row['distance'] <= self.radius])
+		self.publishRows([row for row in rows if row['distance'] <= self.radius], watched=rows)
 		if self._failed:
-			log.info('Aircraft: the feed is back')
+			log.info(f'Aircraft: the feed is back after {self._failures} failed fetches')
 			self._failed = None
+			self._failures = 0
 
 	async def onStart(self) -> None:
 		self._ticker = asyncio.ensure_future(self._tick())
@@ -612,10 +661,8 @@ class Aircraft(LifecyclePlugin, realtime=True, hourly=False, logged=False):
 			except asyncio.CancelledError:
 				raise
 			except Exception as e:
-				if self._failed != str(e):  # say it once, not every interval
-					self._failed = str(e)
-					log.error(f'Aircraft: fetch failed: {e}')
 				delay = retryDelay(e, delay)  # a capped feed names its own reset
+				self._reportFailure(e, delay)
 				self.publishRows(None)  # a dead feed must not leave `active` stuck on
 			await asyncio.sleep(delay)
 
@@ -623,6 +670,9 @@ class Aircraft(LifecyclePlugin, realtime=True, hourly=False, logged=False):
 		ticker = getattr(self, '_ticker', None)
 		if ticker is not None:
 			ticker.cancel()
+		pool, self._pool = self._pool, None  # a restart makes a new one
+		if pool is not None:
+			pool.shutdown(wait=False, cancel_futures=True)
 
 
 __plugin__ = Aircraft

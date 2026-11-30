@@ -38,7 +38,7 @@ class Blip:
 # text: ROOM (ring distances and the cardinals, read across the room) and DETAIL (callsigns, intercardinals, the count,
 # read standing in front of it).
 _ROOM, _DETAIL = 1.2, 0.92
-_BLIP = 0.1  # a silhouette's half-size, as a share of the radius
+_BLIP = 0.115  # a silhouette's half-size, as a share of the radius
 
 
 def _fontPx(rect: QRectF) -> float:
@@ -79,7 +79,7 @@ def hitBlip(rect: QRectF, blips: Sequence[Blip], top: float, pos: QPointF, slack
 	if not blips or top <= 0:
 		return None
 	fontPx = _fontPx(rect)
-	cx, cy, radius = plotCircle(rect, fontPx * 1.9)
+	cx, cy, radius = plotCircle(rect, fontPx * 1.6)
 	if radius < 12:
 		return None
 	reach = _blipHalf(radius) * 2 + slack
@@ -171,7 +171,7 @@ def _radarCompass(painter: QPainter, look: Look, cx: float, cy: float, radius: f
 		name = compassName(degrees, points)
 		cardinal = len(name) == 1
 		font = _font(look.display, fontPx * (_ROOM if cardinal else _DETAIL * 0.85), bold=True)
-		x, y = polarPoint(cx, cy, radius + fontPx * (1.0 if cardinal else 0.85), degrees)
+		x, y = polarPoint(cx, cy, radius + fontPx * (0.85 if cardinal else 0.75), degrees)
 		_text(painter, name, x, y, look.text if cardinal else _alpha(look.text, 0.75), font)
 
 
@@ -180,7 +180,7 @@ def _radarRingLabels(
 	unit: str, avoid: Sequence[tuple[float, float]],
 ) -> None:
 	"""Ring distances in bold at room size, set on the rings between two spokes, in whichever quadrant has the
-	fewest blips near its labels (so they are not buried)."""
+	fewest blips near its labels (so they are not buried), the outermost carrying the unit."""
 	if not values:
 		return
 	font = _font(look.mono, fontPx, bold=True)
@@ -195,7 +195,7 @@ def _radarRingLabels(
 	# Between spokes (which run every 30 degrees), so a label never sits on a spoke.
 	degrees = min((15.0 + 30.0 * i for i in range(12)), key=lambda d: (round(crowd(d), 2), abs(d - 195.0)))
 	for value in values:
-		text = f'{value:g}'
+		text = f'{value:g}' + (f' {unit}' if value == values[-1] and unit else '')
 		metrics = QFontMetricsF(font)
 		w, h = metrics.horizontalAdvance(text) + fontPx * 0.5, metrics.height() * 0.95
 		# one on the rim is pulled inside it, so it does not cover the compass letters just beyond
@@ -221,7 +221,7 @@ def drawRadar(
 	with age. ``top`` is the distance of the rim. ``sweep`` is the sweep line's bearing in degrees, or None for no sweep: a
 	wedge of light that trails it and brightens the blips it has just passed."""
 	fontPx = _fontPx(rect)
-	cx, cy, radius = plotCircle(rect, fontPx * 1.9)
+	cx, cy, radius = plotCircle(rect, fontPx * 1.6)
 	if radius < 12 or top <= 0:
 		return
 	toRadius = lambda value: radius * min(value / top, 1.0)

@@ -1,0 +1,6 @@
+[plugin]
+enabled = true
+
+[Host]
+interval = 5
+top = 6

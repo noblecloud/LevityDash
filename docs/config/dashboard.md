@@ -67,6 +67,7 @@ The current properties are:
 <div class="multi-column">
 
 - realtime[.text|.gauge|.bar]
+- map (see [Weather maps](dashboard/map.md))
 - text / label
 - group
 - titled-group
@@ -464,22 +465,23 @@ This property is used to override the string used for sizing/alignment. If you l
 For example, wind speed frequently changes between 0 and some non-zero float causing the text to constantly resize.
 To fix this, `format-hint` can be set to `'10.0'`.  Note, the quotes are required, without the quotes, the value will be interpreted as a float and the decimal will be dropped.  Since this string will be used to determine the size of the text, it is important that the string is the same length as the longest string that will be displayed.
 
-#### <div class=mono>number-align: end | decimal | char:X | nth:N | special:N </div>
+#### <div class=mono>number-align: end | decimal | char:X | nth:N | special:N | match:REGEX </div>
 
 Lines a column of values up on the number and not on the whole string. Without it a `72.4°` and a `44%` in one column end at the same edge, so their digits do not line up.
 
 - `decimal` puts every decimal point on one vertical line. A value with no point is treated as if the point sat just after its last digit, so `44%` and `0` line up with `72.4°` on the digits to the left of the point.
 - `end` right-aligns the digits. Everything after the last digit (the unit, a `%`, a `°`) hangs to the right.
 
-Three modes let you pick the anchor yourself, as the character the line runs through (CSS `text-align: "."` is the model). The anchor starts on the line, so the text before it sits to the left and the anchor and everything after it hang to the right:
+Four modes let you pick the anchor yourself, as the character the line runs through (CSS `text-align: "."` is the model). The anchor starts on the line, so the text before it sits to the left and the anchor and everything after it hang to the right:
 
 | value | anchors on |
 | --- | --- |
 | `char:X` | the first `X` (`char::` for a colon, `char:%`); `char:X@2` the second, `char:X@-1` the last |
 | `nth:N` | the Nth character, 1 is the first; `nth:-1` the last one |
 | `special:N` | the Nth special character: not a digit, a letter or a space (so `.` `,` `:` `/` `%` `°`); a leading sign does not count; `special:-1` the last |
+| `match:REGEX` | the start of the first match of a regular expression; `match:REGEX@N` the Nth match, `@-1` the last. `match:\d+@2` anchors on the second run of digits, `match:[A-Z]@-1` on the last capital. Empty matches are skipped, and the `@N` is read off the end so the pattern may contain `@` |
 
-A value without the anchor falls back to `end` (cut after its last digit), so a `44%` still lines up in a column of `72.4°` under `special:1`, and a value with no digit and no anchor keeps its plain placement. A mapping works too: `{char: ':', occurrence: 2}`, `{nth: 3}`, `{special: -1}`. Each value is measured in its own font, so the anchors still meet when `font-axes` or `heat-weight` give the values different weights, and with `decimal-scale` small digits. The anchors are lined up across everything in the column, so a `special:1` label next to a `special:1` label in the same stack and size group shares the x.
+A value without the anchor falls back to `end` (cut after its last digit), so a `44%` still lines up in a column of `72.4°` under `special:1`, and a value with no digit and no anchor keeps its plain placement. A mapping works too: `{char: ':', occurrence: 2}`, `{nth: 3}`, `{special: -1}`, `{match: '\d+', occurrence: 2}`. Each value is measured in its own font, so the anchors still meet when `font-axes` or `heat-weight` give the values different weights, and with `decimal-scale` small digits. The anchors are lined up across everything in the column, so a `special:1` label next to a `special:1` label in the same stack and size group shares the x.
 
 The text is never changed: nothing is padded and no decimals are added, so `0` stays `0` and `0.0` stays `0.0`. A value with no digit (a compass point such as `WSW`) is not a number and keeps its normal alignment.
 
@@ -498,6 +500,42 @@ The column is as wide as the widest head plus the widest tail in it, and the tex
 #### <div class=mono>tabular: bool </div>
 
 Digits of one width (CSS `font-variant-numeric: tabular-nums`). Implied by `number-align`. The bundled Nunito, Roboto and Roboto Mono already set every digit to one width, so it only matters for a font that does not.
+
+#### <div class=mono>change-animation: none | fade | slide | flash | tint | roll | slot | count | pop | flip | glow | shake | delta | blur | wipe | typewriter | scramble | drum | crossfade </div>
+
+How the text moves when the value it shows changes. Off (`none`) unless a dashboard asks.
+
+- `fade`: the old text fades out while the new one fades in.
+- `slide`: the old text leaves and the new one arrives a short way along the vertical: upward when the number rose, downward when it fell (a text with no number goes up). With the theme's `motion: spring` it passes its place a little and settles.
+- `flash`: the new text shows at once and glows in the theme's `accent` for a moment.
+- `tint`: like `flash`, in the theme's `good` when the number rose and `bad` when it fell (a stock ticker).
+- `roll`: an odometer. Only the characters that changed move, each rolling in a column of its own, up when the number rose and down when it fell; `99` to `100` keeps the columns lined up from the right. A warped label slides instead.
+- `slot`: a slot machine. Like `roll`, but a changed digit spins through the digits in between before it lands (5 to 9 passes 6, 7, 8; a fall counts down; 9 to 2 wraps through 0 and 1), slowing onto the final one. A sign or a letter rolls.
+- `count`: a count-up. The number runs from the old value to the new one (71.0, 71.1, ... 72.0) with the decimals of the new text and the unit around it. Text with no number fades.
+- `pop`: the new text springs in from a little smaller while the old one fades.
+- `flip`: a split-flap board. The old text folds away about its middle and the new one folds down into place.
+- `glow`: a soft halo in the theme's `accent` swells around the new text over the first third, then fades. Drawn as a few stroked copies of the outline behind the text, not a blur.
+- `shake`: the new text shows at once and shakes sideways a few times, shrinking, for an alert.
+- `delta`: the new text shows at once and a small badge with the difference (`+3`, `−0.4`, in the new text's decimal places) floats up from its top right corner and fades, in `good` when the number rose and `bad` when it fell. Text with no number tints instead.
+- `blur`: an Apple-style numeric swap. The old text fades out stretching a little, the new one fades in from a stretch and a little below and settles with the theme's `motion` curve; faint offset copies suggest motion blur.
+- `wipe`: an edge sweeps left to right; the new text shows behind it and the old text is wiped away by it.
+- `typewriter`: the new characters appear one at a time, left to right, each fading in; a long string is spread over the duration. Text it cannot split into characters wipes instead.
+- `scramble`: a decode. Each changed digit or letter shows random ones (digits for a digit, letters for a letter) that settle, left to right, into the new character; the unchanged ones stay put. Text it cannot split into characters fades instead.
+- `drum`: a 3D drum. Like `roll`, but each changed digit also tilts about its horizontal axis as it turns, so it seems to curve away over the top and back in, and the new one settles with a small spring overshoot. A warped label slides instead.
+- `crossfade`: only the digits that changed fade into the new ones, each where it stands, so `72.4` to `72.9` touches only the last digit. A warped label fades instead.
+
+Write `stagger` after the style (`blur stagger`, `slide 600ms stagger`, or `stagger: true` in the long form) and `fade`, `slide` or `blur` run character by character, left to right, instead of on the whole text; the old text leaves at once. Text it cannot split into characters runs the plain style. No other style takes `stagger`.
+
+A time may follow the style (`slide 500ms`), or write `{style: fade, duration: 0.6s}`. The default is 350ms (roll 600ms, slot 800ms, count 700ms, flip 500ms, pop 450ms, tint 800ms, glow 900ms, shake 450ms, delta 1.2s, blur 400ms, wipe 500ms, typewriter 600ms, scramble 700ms, drum 700ms, crossfade 400ms), the most 2s. The first value after a load never animates, nor does a change from or to the `-` placeholder. Set it for every reading in a container through `shared:`:
+
+```yaml
+shared:
+  display:
+    valueLabel:
+      change-animation: slide
+```
+
+Only the changed item repaints while it runs, and only for its duration, so a dashboard whose values change once a minute pays nothing between changes. `LEVITY_CHANGE_ANIMATION=0` in the environment turns every change animation off (for an A/B on a slow display).
 
 #### <div class=mono>convertTo: str </div>
 
@@ -1128,6 +1166,19 @@ The format string, defined by the `format` property, uses the [standard strftime
 i.e. `%-d`.
 
 The characters used for strftime can be fairly difficult to remember so it is recommended to use this reference [strfti.me](https://www.strfti.me)
+
+Week and day of the year are plain strftime: `%V` is the ISO week (`48`), `%j` the day of the year (`333`), so `W%V · D%j` gives `W48 · D333`.
+
+Stardates are opt-in through an extra token: `%{stardate}`, optionally `%{stardate:style}` and/or a decimal count (`%{stardate:2}`, `%{stardate:canon:0}`). They have no canonical formula, so these are fan conventions:
+
+| Style | Looks like | Formula |
+|---|---|---|
+| `tng` (default) | `80911.0` | `(year - 1946) * 1000` + year fraction × 1000 (TNG air-date) |
+| `canon` | `-296089.0` | `(year - 2323) * 1000` + year fraction × 1000 (in-universe anchor, 2364 = 41000) |
+| `kelvin` | `2026.333` | year and zero-padded day of year, like the 2009 films |
+| `iso` | `2611.29` | compact `YYMM.DD` of the date, purely cosmetic |
+
+Use `%%{stardate}` for a literal.
 
 > [!TIP]
 > Use text filters to add ordinal suffixes to the day of the month

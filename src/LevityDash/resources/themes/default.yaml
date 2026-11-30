@@ -44,6 +44,15 @@ fonts:
 scales:
   load: {0: $good, 60: $warn, 85: $bad}
   temperature: TemperatureGradient
+  # One scale per quantity, so a bound colour reads `{scale: $humidity, of: <any key>}` and a theme recolours it by redefining it.
+  # Each starts as the preset dashboards already use by name, so nothing changes until a theme says so.
+  humidity: HumidityGradient
+  wind: WindSpeedGradient
+  pressure: PressureGradient
+  uv: UVIndexGradient
+  cloud: CloudCoverGradient
+  precip: PrecipitationRateGradient
+  aqi: {0: $good, 50: $good, 100: $warn, 150: '#ff8a3d', 200: $bad}
   # The dashboard's ground as a gradient. Flat here, so a dashboard that writes `background: $sky` looks the same as without it.
   sky: {0: $background, 1: $background}
   # The ground that follows the sun: `background: {by: astronomy.sun.elevation, top: $sky-top, bottom: $sky-horizon}`.
@@ -73,8 +82,23 @@ sizes:
   space_4: 6mm
   space_5: 8mm
   space_6: 12mm
-  radius_tile: 0          # corner radius of a panel that holds other cards
-  radius_card: 0          # corner radius of a card inside it (smaller than the tile). 0 is square, as always
-  # How a hand or a carousel settles after its value changes: `smooth` eases in and out and stops on the value
-  # (the original look); `spring` eases out with a small overshoot and settles, like a physical needle.
-  motion: smooth
+
+# Card styles: border mappings. A dashboard writes `border: $card` and swapping the theme restyles every card that does.
+# Same keys as a `border:` in a dashboard. Names use underscores (they are spliced in as variables). A dashboard that
+# never writes one of these looks exactly as before.
+cards:
+  card: {enabled: true, radius: 8%, weight: 0, fill: $surface, corners: squircle}
+  card_glass: {enabled: true, radius: 12%, weight: 0, glass: frost, corners: squircle}
+  card_raised: {enabled: true, radius: 8%, weight: 0, fill: $surface, corners: squircle, raised: soft}
+
+# Density: size tokens that replace `sizes` while a density is chosen (`density: room` in a dashboard, `[Display] density`,
+# or the Dashboard > Density menu). With none chosen nothing changes. `room` is for reading across a room: larger
+# numbers, looser spacing. `near` is for standing in front of the screen: denser. See `lib/ui/density.py`.
+densities:
+  room: {type_caption: 95%, type_value: 145%, type_head: 190%, type_hero: 480%, space_1: 2mm, space_2: 3mm, space_3: 6mm, space_4: 9mm, space_5: 12mm, space_6: 16mm}
+  near: {type_caption: 75%, type_value: 115%, type_head: 140%, type_hero: 320%, space_1: 0.75mm, space_2: 1.5mm, space_3: 3mm, space_4: 4.5mm, space_5: 6mm, space_6: 9mm}
+
+# How things move. `curve`: smooth or spring. `change`: the change-animation for any text that sets none of its own
+# (default none: nothing animates unless asked). `duration`: a factor on every change animation's time.
+motion:
+  curve: smooth

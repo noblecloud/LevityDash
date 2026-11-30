@@ -20,7 +20,7 @@ from math import prod
 from PySide6.QtCore import (
 	QByteArray, QMargins, QMimeData, QPoint, QPointF, QRect, QRectF, QSize, QSizeF, Qt, QThread, QTimer, Signal, Slot
 )
-from PySide6.QtGui import QBrush, QColor, QDrag, QFocusEvent, QPainter, QPainterPath, QPen, QPixmap, QTransform
+from PySide6.QtGui import QBrush, QColor, QDrag, QFocusEvent, QImage, QPainter, QPainterPath, QPen, QPixmap, QTransform
 from PySide6.QtWidgets import (
 	QApplication, QFileDialog, QGraphicsItem, QGraphicsItemGroup, QGraphicsPathItem, QGraphicsSceneDragDropEvent,
 	QGraphicsSceneMouseEvent, QStyleOptionGraphicsItem
@@ -36,6 +36,9 @@ from LevityDash.lib.layout.anchor import Anchor, place as place_anchor
 from LevityDash.lib.ui.Groups import SizeGroup
 from LevityDash.lib.ui.bound_number import BoundNumber, NumberSlots, decodeNumber
 from LevityDash.lib.ui.colors import Color
+from LevityDash.lib.ui.glass import Glass
+from LevityDash.lib.ui.raised import Raised
+from LevityDash.lib.ui import corners as cornerShapes
 from LevityDash.lib.ui.Geometry import (
 	AlignmentFlag, Dimension, DimensionType, Edge, Geometry, LocationFlag, Margins, Padding, parseSize, polygon_area, Position, Size,
 	size_px, PositionLiteral
@@ -94,10 +97,7 @@ class Border(QGraphicsPathItem, Stateful, tag=...):
 		size = self.size
 		edges = self.edges
 		if edges == LocationFlag.Edges:
-			if radius := self.radius_px(rect):
-				path.addRoundedRect(rect, radius, radius)
-			else:
-				path.addRect(rect)
+			cornerShapes.addCard(path, rect, self.radius_px(rect), self.corners)
 		elif edges == LocationFlag.Center:
 			pass
 		else:
@@ -140,11 +140,86 @@ class Border(QGraphicsPathItem, Stateful, tag=...):
 		pen.setWidthF(weight)
 		pen.setColor(color.QColor)
 		fill = getattr(self, '_fill', None)
-		filled = fill is not None and self.edges == LocationFlag.Edges
+		glassed = self._glassed()
+		filled = (fill is not None or glassed) and self.edges == LocationFlag.Edges
 		self.setPen(Qt.NoPen if filled and weight <= 0 else pen)
-		self.setBrush(fill.QColor if filled else Qt.NoBrush)
+		self.setBrush(fill.QColor if fill is not None and not glassed and self.edges == LocationFlag.Edges else Qt.NoBrush)
 		# a fill sits behind what the parent holds; a line sits on top, as before
 		self.setFlag(self.GraphicsItemFlag.ItemStacksBehindParent, filled)
+		self._face = None
+		self.update()
+
+	def _glassed(self) -> bool:
+		return getattr(self, '_glass', None) is not None and self.edges == LocationFlag.Edges
+
+	def _raised(self) -> bool:
+		return getattr(self, '_raisedStyle', None) is not None and self.edges == LocationFlag.Edges and (getattr(self, '_fill', None) is not None or self._glassed())
+
+	def boundingRect(self):
+		rect = super().boundingRect()
+		if self._raised():
+			style = self._raisedStyle
+			if style.shadow > 0:
+				short = min(rect.width(), rect.height())
+				reach = (style.shadowBlur*2 + style.shadowOffset)*short
+				rect = rect.adjusted(-reach, -reach, reach, reach)
+		return rect
+
+	def paint(self, painter, option, widget=None):
+		raised = self._raised()
+		if raised:
+			self._paintShadow(painter)
+		if self._glassed():
+			self._paintGlass(painter)
+		super().paint(painter, option, widget)
+		if raised:
+			self._paintRaised(painter)
+
+	def _paintShadow(self, painter) -> None:
+		"""A soft shadow under the card, cached as one image (see `lib/ui/raised.py`)."""
+		style = self._raisedStyle
+		if style.shadow <= 0:
+			return
+		from LevityDash.lib.ui import raised as raisedFaces
+		rect = self.path().boundingRect()
+		scale = round(painter.worldTransform().m11()*(painter.device().devicePixelRatioF() if painter.device() else 1.0), 2) or 1.0
+		key = (rect.width(), rect.height(), scale, style, self.radius_px(rect), self.corners)
+		cache = getattr(self, '_shadow', None)
+		if cache is None or cache[0] != key:
+			image, margin = raisedFaces.shadowImage(rect.width(), rect.height(), self.radius_px(rect), style, scale, self.corners)
+			cache = self._shadow = (key, image, margin)
+		painter.drawImage(rect.topLeft() - QPointF(cache[2], cache[2]), cache[1])
+
+	def _paintRaised(self, painter) -> None:
+		"""Over the fill: a lighter top fading to darker below, a bright line just inside the top edge, a hairline edge."""
+		from LevityDash.lib.ui import raised as raisedFaces
+		style = self._raisedStyle
+		rect = self.path().boundingRect()
+		raisedFaces.paintFace(painter, rect, self.radius_px(rect), style, self.corners)
+
+	def _paintGlass(self, painter) -> None:
+		"""The face of the card: the scene's ground behind it, blurred and bent (`lib/ui/glass.py`), drawn as one image.
+		Built again only when the card's size, place, style or the ground changes."""
+		scene = self.scene()
+		if scene is None or not hasattr(scene, "groundArray"):
+			return
+		scene.glassBorders.add(self)
+		rect = self.path().boundingRect()
+		scale = round(painter.worldTransform().m11()*(painter.device().devicePixelRatioF() if painter.device() else 1.0), 2) or 1.0
+		origin = self.mapToScene(rect.topLeft())
+		key = (rect.width(), rect.height(), round(origin.x()), round(origin.y()), scale, self._glass.key(), self.radius_px(rect), self.corners, scene.groundVersion)
+		face = getattr(self, '_face', None)
+		if face is None or face[0] != key:
+			from LevityDash.lib.ui import glass as glassFaces
+			import numpy as np
+			ground = scene.groundArray(scale)
+			w, h = max(1, round(rect.width()*scale)), max(1, round(rect.height()*scale))
+			x, y = round((origin.x() - scene.sceneRect().x())*scale), round((origin.y() - scene.sceneRect().y())*scale)
+			pixels = np.ascontiguousarray((glassFaces.render(ground, x, y, w, h, self.radius_px(rect)*scale, self._glass, self.corners == 'squircle')*255 + .5).astype(np.uint8))
+			image = QImage(pixels.data, w, h, w*4, QImage.Format_RGBA8888).copy()
+			image.setDevicePixelRatio(scale)
+			face = self._face = (key, image)
+		painter.drawImage(rect.topLeft(), face[1])
 
 	@StateProperty(default=LocationFlag.Edges, allowNone=False, after=updatePath)
 	def edges(self) -> LocationFlag:
@@ -240,6 +315,29 @@ class Border(QGraphicsPathItem, Stateful, tag=...):
 			log.error(f'{value!r} is not a valid border radius (a number, 12px or 8%). Using 0.')
 			return '0'
 		return text
+
+	@StateProperty(default='squircle', allowNone=False, after=updatePath)
+	def corners(self) -> str:
+		"""The shape of the corners when the border is on all edges and has a `radius`: `squircle` (continuous curvature, as on
+		Apple's cards; the default) or `round` (a plain circular arc). Fill, glass, raised and the shadow all follow it.
+
+		Example Config
+		--------------
+		corners: round
+		"""
+		return getattr(self, '_corners', 'squircle')
+
+	@corners.setter
+	def corners(self, value: str):
+		self._corners = value
+
+	@corners.decode
+	def corners(self, value) -> str:
+		try:
+			return cornerShapes.decode(value)
+		except ValueError as e:
+			log.error(f'{e}. Using squircle.')
+			return 'squircle'
 
 	def radius_px(self, rect) -> float:
 		"""The radius in pixels for `rect`, never more than half its shorter side."""
@@ -419,9 +517,84 @@ class Border(QGraphicsPathItem, Stateful, tag=...):
 			log.error(f'{value!r} is not a valid border fill. Using no fill.')
 			return None
 
+	@StateProperty(default=None, allowNone=True, after=updatePen)
+	def glass(self) -> Glass | None:
+		"""Makes the border a pane of glass over the dashboard's ground: `frost` or `liquid`, on all edges, following `radius`.
+
+		The ground behind the card is blurred and stained; `liquid` also bends it inward at the edge, splits the colours a little and
+		lights the rim from the top left. Only the ground is behind the glass, not other cards. Sizes are shares of the card's shorter side.
+		A mapping takes `style`, `tint` (a colour), `tint-amount` (0 to 1), `blur`, `refraction` and `shine`. With `weight: 0` there is no line.
+
+		Example Config
+		--------------
+		```yaml
+		border: {enabled: true, radius: 14%, weight: 0, glass: liquid}
+		border: {enabled: true, radius: 14%, weight: 0, glass: {style: frost, tint: '#0a1a30', tint-amount: 0.35, blur: 0.06}}
+		```
+		"""
+		return getattr(self, '_glass', None)
+
+	@glass.setter
+	def glass(self, value):
+		self._glass = value
+
+	@glass.decode
+	def glass(self, value):
+		from LevityDash.lib.ui import glass as glassFaces
+		try:
+			return glassFaces.decode(value)
+		except (ValueError, TypeError) as error:
+			log.error(f'{error}. Using no glass.')
+			return None
+
+	@glass.encode
+	def glass(self, value):
+		if value is None:
+			return None
+		default = type(value)()
+		changed = {k: v for k, v in (('tint', list(value.tint)), ('tint-amount', value.tintAmount), ('blur', value.blur), ('refraction', value.refraction), ('shine', value.shine))
+		           if getattr(default, {'tint-amount': 'tintAmount'}.get(k, k)) != (tuple(v) if k == 'tint' else v)}
+		return value.style if not changed else {'style': value.style, **changed}
+
+	@StateProperty(default=None, allowNone=True, after=updatePen)
+	def raised(self) -> Raised | None:
+		"""Lifts a card with a fill (or glass) off the ground: a soft shadow below, a lighter top fading to darker, a bright line inside the top edge and a hairline edge.
+
+		`soft`, `classic` (all four, the look before macOS Big Sur) or `rim` (edge and top line, no shadow); or a mapping with `shadow`, `shadow-blur`,
+		`shadow-offset`, `gradient`, `highlight` and `edge` (each 0 to 1 except the two shadow sizes, which are shares of the card's shorter side).
+		Only on a border on all edges that has a `fill` or `glass`.
+
+		Example Config
+		--------------
+		```yaml
+		border: {enabled: true, radius: 12%, weight: 0, fill: '#ffffff22', raised: classic}
+		```
+		"""
+		return getattr(self, '_raisedStyle', None)
+
+	@raised.setter
+	def raised(self, value):
+		self._raisedStyle = value
+
+	@raised.decode
+	def raised(self, value):
+		from LevityDash.lib.ui import raised as raisedFaces
+		try:
+			return raisedFaces.decode(value)
+		except (ValueError, TypeError) as error:
+			log.error(f'{error}. Using no raised look.')
+			return None
+
+	@raised.encode
+	def raised(self, value):
+		from LevityDash.lib.ui import raised as raisedFaces
+		return None if value is None else raisedFaces.encode(value)
+
 	@StateProperty(default=False, allowNone=False)
 	def enabled(self) -> bool:
-		return self.isEnabled() and self.isVisible()
+		# Its own switch, not the scene's: `isVisible()` is false for a border whose card is hidden (`when:`, a radar with
+		# no rain), and a save then wrote the card without its border, so it came back flat after the next start.
+		return self.isEnabled() and self.isVisibleTo(self.parentItem())
 
 	@enabled.setter
 	def enabled(self, value: bool):
@@ -979,11 +1152,22 @@ class Panel(_Panel, Stateful, tag='group'):
 	@StateProperty(key='opacity', default=1.0, allowNone=False, sortOrder=52)
 	def itemOpacity(self) -> float:
 		"""How opaque the item and everything in it is, 0 to 1. A mapping `{of, from, to}` makes it follow a value (see `ui/bound_number.py`)."""
+		return self.savedOpacity()
+
+	def savedOpacity(self) -> float:
+		"""The opacity a save should write, which is not always the one the item is drawn with.
+
+		A band slides a picture of a card while the real card waits behind it at opacity 0. That 0 belongs to the
+		move, not to the card: written into a dashboard it would bring the card back invisible on the next load.
+		The container holding the card may know the value to save instead, so ask it first.
+		"""
+		if (hook := getattr(self.parentItem(), 'opacityToSave', None)) is not None:
+			return hook(self)
 		return self.opacity()
 
 	@itemOpacity.state
 	def itemOpacity(self):
-		return self.numbers.current(self, 'opacity', self.opacity())
+		return self.numbers.current(self, 'opacity', self.savedOpacity())
 
 	@itemOpacity.setter
 	def itemOpacity(self, value: float | BoundNumber):

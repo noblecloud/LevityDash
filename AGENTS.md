@@ -25,10 +25,14 @@ One word per idea, in docs, UI strings and new code. The class `Panel`, `Central
 - **When you're done: push your branch and stop there.** `git push origin <branch-name>` — this lands the branch in the maintainer's local repo without touching their checked-out `dev` (pushing to whatever branch they currently have checked out is refused by git itself, by design; pushing any other branch name always works). **Never merge into `dev` yourself, under any circumstances, even locally.** The maintainer (or Claude, when asked) reviews your branch with `git log`/`git diff` and merges it into `dev` themselves — that review step is the entire point of this setup.
 - **Stay inside the task's stated scope.** Several task briefs explicitly call out what NOT to touch (usually because that code is tracked separately, or because it's mid-refactor elsewhere). Respect those boundaries even if you notice something else that looks wrong nearby — flag it instead of fixing it.
 
+## Config
+
+Config is TOML: `config.toml`, `plugins/plugins.toml`, `plugins/<Plugin>.toml` (`lib/configfile.py` reads, writes and migrates them). `LevityConfig` is still a `ConfigParser` in memory, so `getOrSet`, `getboolean` and `userConfig['Section']['key']` work as before. An older `.ini` is converted on first start and kept as `.ini.bak`. Never write `.ini` in new code or docs.
+
 ## Commands
 
 ```sh
-poetry install                          # install deps (has local dev dep: ../WeatherUnits)
+poetry install                          # install deps (has local dev dep: ../unitcorn)
 poetry run LevityDash                   # run desktop app (mode=live by default)
 poetry run LevityDash --dashboard PATH  # show one dashboard file; the configured dashboard is left alone
                                         # (if the app is already open, the file is handed to that window)
@@ -60,7 +64,7 @@ src/
                                see "Schema engine" below, or docs/reviews/schema-pipeline.md
     lib/plugins/builtin/       OpenMeteo, PirateWeather, WeatherFlow, Govee (BLE),
                                OpenWeatherMap, Host (psutil vitals + top
-                               processes; off until Host.ini enables it)
+                               processes; off until Host.toml enables it)
     lib/wire/                  backend/frontend split wire protocol — see "Wire
                                protocol" below
     lib/ui/frontends/PySide/   the Qt frontend (app.py, Modules/Displays/…)
@@ -272,3 +276,7 @@ A dashboard picks one colour theme and writes `$tokens` instead of raw values. `
 - **A `Color` from a token keeps the name** (`str()` gives `$accent`), so saving writes the token back. `Color.role('text')` is a shared live colour retargeted in place when the theme changes; `Color.text`/`Color.default`, Text, dividers, the Graph line and the view background use it. Use it for class-level defaults; never hard-code `#ffffff` for "the text colour".
 - **Qt palette**: the theme also fills the dashboard's `QPalette` (`applyThemeToPalette`: background, text, surface, faint, rule, accent), set on the dashboard viewport only. The QApplication and window chrome keep the system palette.
 - Beam `theme: auto` (the default) follows the theme's `mode`. Not themed yet: the needle's dark glow, the moon, any colour still literal in code.
+
+## History (saved data)
+
+`lib/history/` stores everything the plugins pull: `HistoryBackend` (`base.py`) is the interface, with `InfluxDBBackend` (default, InfluxDB 3 Core), `QuestDBBackend` and `SQLiteBackend` (the fallback when a server is unreachable at start). The server backends speak plain HTTP (line protocol in, SQL out) through `QueuedBackend`, so there is no client dependency and a plugin never waits on a write. `lib/plugins/history.py` is what plugins call: the log (restored at start), realtime snapshots of plugins without a log, and `raw` responses (`REST.getData` falls back to the stored body when the first fetch of a run fails). `devtools/history_server.py` turns `[History]` into the `influxdb3 serve` command the supervisor keeps running (stopped last, never restarted by a file change). Settings are read in one place, `history.settings()`. Server tests run when `LEVITYDASH_TEST_INFLUXDB=host:port` / `LEVITYDASH_TEST_QUESTDB=host:port` name a server. Docs: `docs/config/plugins.md` (Saved history). ⚠️ `datetime` here may be LevityDash's shim subclass: use `hasattr(x, 'timestamp')`, not `isinstance(x, datetime)`.

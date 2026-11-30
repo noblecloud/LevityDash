@@ -10,13 +10,15 @@ def isNewInstance() -> bool:
 	return bool(getattr(getattr(LevityDashboard, 'parsed_args', None), 'new_instance', False))
 
 
-def screenshotPort(port: int, newInstance: bool) -> int:
-	"""The port the debug screenshot server may use: a second instance gets none.
+def screenshotPort(port: int, newInstance: bool, index: int | None = None) -> int:
+	"""The port the debug screenshot server may use.
 
-	`--new-instance` drops the server rather than picking another port: nobody can guess which port the
-	second window took, and the server is a debug aid for a window nobody is looking at.
+	A second instance gets none, unless it is window `index` (counting from 0) of a workspace: that one takes
+	`port + index`, a port anyone can work out, and the first window's server forwards `?window=` to it.
 	"""
-	return 0 if newInstance else port
+	if not newInstance:
+		return port
+	return port + index if port and index else 0
 
 
 class LevityDashApp(QApplication):
@@ -44,9 +46,10 @@ class LevityDashApp(QApplication):
 		connectSignal(self.aboutToQuit, self._finishWorkspace)
 		# `close` over the control socket closes this window, deferred past the reply the client is owed.
 		from PySide6.QtCore import QTimer
-		from .control import setCloseWindow
+		from .control import setCloseWindow, setFocusWindow
 
 		setCloseWindow(lambda: QTimer.singleShot(0, self.main_window.close))
+		setFocusWindow(lambda: QTimer.singleShot(0, self._bringForward))
 		from LevityDash.lib.config import userConfig
 		if userConfig.getOrSet('QtOptions', 'keepAwake', False, userConfig.getboolean):
 			from LevityDash.lib.utils.keepawake import startKeepAwake, stopKeepAwake
@@ -90,6 +93,14 @@ class LevityDashApp(QApplication):
 		except Exception as e:  # noqa: BLE001 - a write-back that fails must never hold up quitting
 			qtLogger.warning(f'workspace geometry not written back: {e}')
 
+	def _bringForward(self):
+		"""Un-minimise, raise and activate the window: what `focus` does."""
+		window = self.main_window
+		if window.isMinimized():
+			window.showNormal()
+		window.raise_()
+		window.activateWindow()
+
 	def _startControlServer(self):
 		"""Own the local socket that lets `levitydash --dashboard PATH` show a file in this window.
 
@@ -112,12 +123,17 @@ class LevityDashApp(QApplication):
 		try:
 			port = int(userConfig.getOrSet('Debug', 'screenshot-port', 0, userConfig.getint))
 			newInstance = isNewInstance()
-			if port and newInstance:
+			from . import workspace
+			index = workspace.windowIndex()
+			base = port
+			if port and newInstance and not index:
 				qtLogger.warning(f'screenshots: not started in a second instance - port {port} stays the first window\'s')
-			port = screenshotPort(port, newInstance)
+			port = screenshotPort(port, newInstance, index)
 			if port:
 				from .screenshot import start
-				self._screenshotServer = start(self.main_window, port)
+				active = workspace.active()
+				ids = [window.id for window in active.windows] if active is not None else []
+				self._screenshotServer = start(self.main_window, port, base=base, index=index or 0, ids=ids)
 				qtLogger.warning(f'screenshots: http://127.0.0.1:{port}/screenshot')
 		except Exception as e:  # noqa: BLE001 - a debug aid must never stop the display
 			qtLogger.error(f'screenshot server not started: {e}')

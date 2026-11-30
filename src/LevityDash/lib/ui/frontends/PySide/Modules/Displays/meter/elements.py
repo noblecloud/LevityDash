@@ -24,7 +24,7 @@ from typing import TYPE_CHECKING, Any, Callable, Dict, Iterator, Optional, Seque
 
 from numpy import ceil, cos, pi, radians, sin, sqrt
 from PySide6.QtCore import (
-	QPoint, QPointF, QPropertyAnimation, QRectF, QSizeF, QTimer, QVariantAnimation, Signal,
+	QEasingCurve, QPoint, QPointF, QPropertyAnimation, QRectF, QSizeF, QTimer, QVariantAnimation, Signal,
 )
 from PySide6.QtGui import (
 	QBrush, QColor, QFont, QFontMetricsF, QGradient, QPainter, QPainterPath, QPainterPathStroker, QPen, QPolygonF,
@@ -3072,7 +3072,7 @@ class Needle(GlowMixin, StatefulGaugePathItem):
 		self._stopAnimation()
 		animation = QVariantAnimation()
 		animation.setDuration(int(ms))
-		animation.setEasingCurve(motion.curve())
+		animation.setEasingCurve(motion.curve() if motion.curveName() == 'spring' else QEasingCurve(QEasingCurve.Type.InOutCubic))
 		animation.setStartValue(float(shown))
 		animation.setEndValue(float(destination))
 		animation.valueChanged.connect(self._onAnimated)

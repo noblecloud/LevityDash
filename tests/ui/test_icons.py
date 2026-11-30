@@ -137,3 +137,20 @@ def test_a_user_map_joins_the_registry(tmp_path, monkeypatch):
 	finally:
 		monkeypatch.undo()
 		module.discover(force=True)
+
+
+def test_prefer_swaps_weather_names_to_another_pack_only_when_asked(monkeypatch):
+	module = icons()
+	monkeypatch.delenv('LEVITY_ICON_PREFER', raising=False)
+	assert module.getIcon('wi:rain').iconPack.prefix == 'wi', 'nothing changes by default'
+	monkeypatch.setenv('LEVITY_ICON_PREFER', 'kl')
+	rain = module.getIcon('wi:rain')
+	assert rain.iconPack.prefix == 'kl' and rain.name == 'cloud-rain-heavy'
+	assert module.getIcon('mdi:weather-sunset-up').name == 'sunrise'
+	assert module.getIcon('wi:direction-up').name == 'arrow-up'
+	# A name the preferred pack has no word for stays where it was asked, and other packs are left alone.
+	assert module.getIcon('wi:tsunami').iconPack.prefix == 'wi'
+	assert module.getIcon('fa:star').iconPack.prefix == 'fa'
+	assert module.getIcon('kl:sun').iconPack.prefix == 'kl'
+	monkeypatch.setenv('LEVITY_ICON_PREFER', 'nonesuch')
+	assert module.getIcon('wi:rain').iconPack.prefix == 'wi', 'an unknown pack is ignored, not an error'
