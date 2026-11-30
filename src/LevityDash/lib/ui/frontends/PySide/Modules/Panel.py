@@ -496,7 +496,9 @@ class Border(QGraphicsPathItem, Stateful, tag=...):
 
 	@StateProperty(default=False, allowNone=False)
 	def enabled(self) -> bool:
-		return self.isEnabled() and self.isVisible()
+		# Its own switch, not the scene's: `isVisible()` is false for a border whose card is hidden (`when:`, a radar with
+		# no rain), and a save then wrote the card without its border, so it came back flat after the next start.
+		return self.isEnabled() and self.isVisibleTo(self.parentItem())
 
 	@enabled.setter
 	def enabled(self, value: bool):
