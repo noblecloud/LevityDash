@@ -70,7 +70,7 @@ STANDARD_TOKENS: dict[str, tuple[str, ...]] = {
 		'needle-glow', 'moon', 'moon-shade', 'moon-glow',
 	),
 	'fonts':  ('display', 'mono', 'body'),
-	'scales': ('load', 'temperature', 'sky', 'sky-top', 'sky-horizon'),
+	'scales': ('load', 'temperature', 'humidity', 'wind', 'pressure', 'uv', 'cloud', 'precip', 'aqi', 'sky', 'sky-top', 'sky-horizon'),
 	# Names use underscores, not hyphens: a size is spliced into a dashboard as a variable, and a bare `$name` there stops at a hyphen.
 	# Card styles: border mappings a dashboard writes as `border: $card`. Names use underscores for the same reason sizes do.
 	'cards':  ('card', 'card_glass'),

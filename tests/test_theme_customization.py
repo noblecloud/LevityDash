@@ -86,3 +86,22 @@ def test_motion_settings_follow_the_active_theme():
 	theme.activate('eink')
 	assert motion.defaultChange() is None
 	assert motion.durationScale() == 0
+
+
+def test_a_quantity_scale_is_a_theme_token_and_can_be_recoloured():
+	from LevityDash.lib.ui.colors.gradient import Gradient
+	for name in ('humidity', 'wind', 'pressure', 'uv', 'cloud', 'precip', 'aqi'):
+		assert len(Gradient.decode(f'${name}').as_list) >= 2, name
+	custom = theme.Theme.decode({'extends': 'default', 'scales': {'humidity': {0: '#000000', 100: '#ffffff'}}})
+	theme.activate(custom)
+	assert len(Gradient.decode('$humidity').as_list) == 2
+
+
+def test_step_colours_do_not_blend():
+	from LevityDash.lib.ui.colors.bound import BoundColor
+	bound = BoundColor({'scale': {0: '#00ff00', 30: '#ffff00', 35: '#ff0000'}, 'of': 'x', 'step': True})
+	assert bound.colorFor(10).QColor.name() == '#00ff00'
+	assert bound.colorFor(30).QColor.name() == '#ffff00'
+	assert bound.colorFor(34.9).QColor.name() == '#ffff00'
+	assert bound.colorFor(99).QColor.name() == '#ff0000'
+	assert BoundColor({'scale': {0: '#00ff00', 30: '#ffff00'}, 'of': 'x'}).colorFor(15).QColor.name() not in ('#00ff00', '#ffff00')
