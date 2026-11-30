@@ -37,6 +37,7 @@ from LevityDash.lib.ui.Groups import SizeGroup
 from LevityDash.lib.ui.bound_number import BoundNumber, NumberSlots, decodeNumber
 from LevityDash.lib.ui.colors import Color
 from LevityDash.lib.ui.glass import Glass
+from LevityDash.lib.ui.raised import Raised
 from LevityDash.lib.ui.Geometry import (
 	AlignmentFlag, Dimension, DimensionType, Edge, Geometry, LocationFlag, Margins, Padding, parseSize, polygon_area, Position, Size,
 	size_px, PositionLiteral
@@ -153,10 +154,50 @@ class Border(QGraphicsPathItem, Stateful, tag=...):
 	def _glassed(self) -> bool:
 		return getattr(self, '_glass', None) is not None and self.edges == LocationFlag.Edges
 
+	def _raised(self) -> bool:
+		return getattr(self, '_raisedStyle', None) is not None and self.edges == LocationFlag.Edges and (getattr(self, '_fill', None) is not None or self._glassed())
+
+	def boundingRect(self):
+		rect = super().boundingRect()
+		if self._raised():
+			style = self._raisedStyle
+			if style.shadow > 0:
+				short = min(rect.width(), rect.height())
+				reach = (style.shadowBlur*2 + style.shadowOffset)*short
+				rect = rect.adjusted(-reach, -reach, reach, reach)
+		return rect
+
 	def paint(self, painter, option, widget=None):
+		raised = self._raised()
+		if raised:
+			self._paintShadow(painter)
 		if self._glassed():
 			self._paintGlass(painter)
 		super().paint(painter, option, widget)
+		if raised:
+			self._paintRaised(painter)
+
+	def _paintShadow(self, painter) -> None:
+		"""A soft shadow under the card, cached as one image (see `lib/ui/raised.py`)."""
+		style = self._raisedStyle
+		if style.shadow <= 0:
+			return
+		from LevityDash.lib.ui import raised as raisedFaces
+		rect = self.path().boundingRect()
+		scale = round(painter.worldTransform().m11()*(painter.device().devicePixelRatioF() if painter.device() else 1.0), 2) or 1.0
+		key = (rect.width(), rect.height(), scale, style, self.radius_px(rect))
+		cache = getattr(self, '_shadow', None)
+		if cache is None or cache[0] != key:
+			image, margin = raisedFaces.shadowImage(rect.width(), rect.height(), self.radius_px(rect), style, scale)
+			cache = self._shadow = (key, image, margin)
+		painter.drawImage(rect.topLeft() - QPointF(cache[2], cache[2]), cache[1])
+
+	def _paintRaised(self, painter) -> None:
+		"""Over the fill: a lighter top fading to darker below, a bright line just inside the top edge, a hairline edge."""
+		from LevityDash.lib.ui import raised as raisedFaces
+		style = self._raisedStyle
+		rect = self.path().boundingRect()
+		raisedFaces.paintFace(painter, rect, self.radius_px(rect), style)
 
 	def _paintGlass(self, painter) -> None:
 		"""The face of the card: the scene's ground behind it, blurred and bent (`lib/ui/glass.py`), drawn as one image.
@@ -493,6 +534,40 @@ class Border(QGraphicsPathItem, Stateful, tag=...):
 		changed = {k: v for k, v in (('tint', list(value.tint)), ('tint-amount', value.tintAmount), ('blur', value.blur), ('refraction', value.refraction), ('shine', value.shine))
 		           if getattr(default, {'tint-amount': 'tintAmount'}.get(k, k)) != (tuple(v) if k == 'tint' else v)}
 		return value.style if not changed else {'style': value.style, **changed}
+
+	@StateProperty(default=None, allowNone=True, after=updatePen)
+	def raised(self) -> Raised | None:
+		"""Lifts a card with a fill (or glass) off the ground: a soft shadow below, a lighter top fading to darker, a bright line inside the top edge and a hairline edge.
+
+		`soft`, `classic` (all four, the look before macOS Big Sur) or `rim` (edge and top line, no shadow); or a mapping with `shadow`, `shadow-blur`,
+		`shadow-offset`, `gradient`, `highlight` and `edge` (each 0 to 1 except the two shadow sizes, which are shares of the card's shorter side).
+		Only on a border on all edges that has a `fill` or `glass`.
+
+		Example Config
+		--------------
+		```yaml
+		border: {enabled: true, radius: 12%, weight: 0, fill: '#ffffff22', raised: classic}
+		```
+		"""
+		return getattr(self, '_raisedStyle', None)
+
+	@raised.setter
+	def raised(self, value):
+		self._raisedStyle = value
+
+	@raised.decode
+	def raised(self, value):
+		from LevityDash.lib.ui import raised as raisedFaces
+		try:
+			return raisedFaces.decode(value)
+		except (ValueError, TypeError) as error:
+			log.error(f'{error}. Using no raised look.')
+			return None
+
+	@raised.encode
+	def raised(self, value):
+		from LevityDash.lib.ui import raised as raisedFaces
+		return None if value is None else raisedFaces.encode(value)
 
 	@StateProperty(default=False, allowNone=False)
 	def enabled(self) -> bool:

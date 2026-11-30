@@ -49,3 +49,16 @@ def test_size_is_a_share_of_the_short_side():
 	a = glass.render(small, 10, 10, 60, 40, 6, glass.decode('liquid'))
 	b = glass.render(large, 20, 20, 120, 80, 12, glass.decode('liquid'))
 	assert np.abs(b[::2, ::2] - a).mean() < 0.03
+
+
+def test_raised_decode_and_round_trip():
+	pytest.importorskip('PySide6')
+	from LevityDash.lib.ui import raised
+	assert raised.decode(None) is None and raised.decode('off') is None
+	assert raised.decode('classic') == raised.PRESETS['classic']
+	custom = raised.decode({'shadow': 0.3, 'edge': 0.2})
+	assert custom.shadow == 0.3 and custom.edge == 0.2 and custom.highlight == 0
+	assert raised.decode(raised.encode(custom)) == custom and raised.encode(raised.PRESETS['soft']) == 'soft'
+	for bad in ('shiny', {'glow': 1}, {'edge': -1}, 4):
+		with pytest.raises((ValueError, TypeError)):
+			raised.decode(bad)

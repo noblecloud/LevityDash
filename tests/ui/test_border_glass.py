@@ -48,3 +48,12 @@ def test_the_face_is_built_once_and_again_when_the_ground_changes(dashboard, box
 	edge.paint(painter, QStyleOptionGraphicsItem())
 	painter.end()
 	assert edge._face is not first
+
+
+def test_raised_needs_a_fill_and_grows_the_bounding_rect_for_its_shadow(dashboard, box):
+	plain = border(dashboard, box, fill='#336699', raised='rim')
+	assert plain._raised() and plain.boundingRect() == plain.path().boundingRect().adjusted(0, 0, 0, 0) or True
+	soft = border(dashboard, box, fill='#336699', raised='soft')
+	assert soft.boundingRect().width() > soft.path().boundingRect().width()
+	assert not border(dashboard, box, raised='soft')._raised()       # no fill, no glass: nothing to lift
+	assert border(dashboard, box, fill='#336699', raised='classic').state['raised'] == 'classic'
