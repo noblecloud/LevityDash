@@ -13,3 +13,4 @@ scales:
 cards:
   card: {enabled: true, radius: 14%, weight: 0, glass: frost}
   card_glass: {enabled: true, radius: 14%, weight: 0, glass: liquid}
+  card_raised: {enabled: true, radius: 14%, weight: 0, glass: frost, corners: squircle, raised: rim}

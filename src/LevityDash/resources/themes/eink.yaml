@@ -34,3 +34,8 @@ scales:
 motion:
   change: none
   duration: 0
+
+# Flat, square-ish, no shadows: ink on paper.
+cards:
+  card: {enabled: true, radius: 2%, weight: 1, color: $rule, fill: $surface, corners: round}
+  card_raised: {enabled: true, radius: 2%, weight: 1, color: $rule, fill: $surface, corners: round}

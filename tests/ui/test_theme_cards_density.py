@@ -76,3 +76,13 @@ def test_night_by_the_clock_dims_and_switches_the_theme(central, dashboard, tmp_
 	central._load(path, interactive=False)
 	pump(dashboard.app, 0.3)
 	assert dashboard.scene._nightDim == 0 and theme.forced() is None
+
+
+def test_raised_and_corners_come_through_a_card_style(central, dashboard, tmp_path):
+	path = tmp_path / 'raised.levity'
+	path.write_text(FILE.format(theme='default', density='null').replace('$card', '$card_raised'))
+	central._load(path, interactive=False)
+	pump(dashboard.app, 0.3)
+	card = central.childPanels[0]
+	assert card.borderProp.raised is not None
+	assert card.borderProp.corners == 'squircle'

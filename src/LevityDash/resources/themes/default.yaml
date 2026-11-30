@@ -84,8 +84,9 @@ sizes:
 # Same keys as a `border:` in a dashboard. Names use underscores (they are spliced in as variables). A dashboard that
 # never writes one of these looks exactly as before.
 cards:
-  card: {enabled: true, radius: 8%, weight: 0, fill: $surface}
-  card_glass: {enabled: true, radius: 12%, weight: 0, glass: frost}
+  card: {enabled: true, radius: 8%, weight: 0, fill: $surface, corners: squircle}
+  card_glass: {enabled: true, radius: 12%, weight: 0, glass: frost, corners: squircle}
+  card_raised: {enabled: true, radius: 8%, weight: 0, fill: $surface, corners: squircle, raised: soft}
 
 # Density: size tokens that replace `sizes` while a density is chosen (`density: room` in a dashboard, `[Display] density`,
 # or the Dashboard > Density menu). With none chosen nothing changes. `room` is for reading across a room: larger

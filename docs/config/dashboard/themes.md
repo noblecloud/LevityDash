@@ -284,7 +284,7 @@ cards:
   border: $card
 ```
 
-A card style takes every key a `border:` takes. Names use underscores, like sizes. `default` defines `card` (a flat filled card) and `card_glass`.
+A card style takes every key a `border:` takes. Names use underscores, like sizes. `default` defines `card` (a flat filled card), `card_glass` and `card_raised` (a soft lift). A card style may set `corners` (`squircle` or `round`) and `raised` as any border does.
 
 ## Density
 
