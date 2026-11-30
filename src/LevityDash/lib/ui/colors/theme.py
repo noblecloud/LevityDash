@@ -338,6 +338,7 @@ def decode(spec: Any) -> Theme:
 
 _active: Optional[Theme] = None
 _override: Optional[Theme] = None
+_night: Optional[Theme] = None
 _listeners: list[Callable[[Theme], None] | WeakMethod] = []
 _inline: dict[str, Theme] = {}
 
@@ -362,7 +363,7 @@ def on_change(callback: Callable[[Theme], None], call_now: bool = True):
 def activate(spec: Any = None) -> Theme:
 	"""Make a theme the active one. An override from ``set_override`` wins over ``spec``."""
 	global _active
-	theme = _override or decode(spec)
+	theme = _override or _night or decode(spec)
 	if theme is not _active:
 		_active = theme
 		for listener in list(_listeners):
@@ -389,6 +390,18 @@ def override() -> Optional[Theme]:
 	return _override
 
 
+def set_night(spec: Any = None) -> Optional[Theme]:
+	"""Show a night theme in place of the dashboard's (``lib/ui/nightmode.py``). A theme forced with ``set_override`` still wins. ``None`` ends the night."""
+	global _night
+	_night = decode(spec) if spec is not None else None
+	return activate(None)
+
+
+def forced() -> Optional[Theme]:
+	"""The theme in force over the dashboard's own: a forced one, else the night theme."""
+	return _override or _night
+
+
 def color(token: str):
 	"""A ``Color`` for a token of the active theme."""
 	return active().color(token)
@@ -400,8 +413,9 @@ def font(token: str) -> str:
 
 def reset():
 	"""Back to the default theme with no override. For tests."""
-	global _active, _override
+	global _active, _override, _night
 	_override = None
+	_night = None
 	_cache.clear()
 	_inline.clear()
 	activate(None)
@@ -409,5 +423,5 @@ def reset():
 
 __all__ = (
 	'DEFAULT_NAME', 'GROUPS', 'MODIFIERS', 'SECTIONS', 'STANDARD_TOKENS', 'Theme', 'ThemeError', 'activate', 'active', 'add_search_path',
-	'available', 'color', 'decode', 'font', 'is_modifier_spec', 'is_token', 'load', 'on_change', 'override', 'reset', 'set_override', 'token_name',
+	'available', 'color', 'decode', 'font', 'is_modifier_spec', 'is_token', 'forced', 'load', 'on_change', 'override', 'reset', 'set_night', 'set_override', 'token_name',
 )

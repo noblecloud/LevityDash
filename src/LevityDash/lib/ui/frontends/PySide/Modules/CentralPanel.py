@@ -181,6 +181,32 @@ class CentralPanel(Panel, tag="dashboard"):
 		self.theme = previous
 		return False
 
+	_night: Any = None
+	_nightMode = None
+
+	@StateProperty(default=None, allowNone=True, sortOrder=-1)
+	def night(self) -> bool | dict | None:
+		"""Switch to a night theme and dim after dark: `night: true`, or `{theme: ember, dim: 0.35, sun: [0, -8]}`, or by the clock `{from: '22:00', to: '06:30'}`. `lib/ui/nightmode.py`"""
+		return self._night
+
+	@night.setter
+	def night(self, value):
+		self._night = value
+		if self._nightMode is not None:
+			self._nightMode.stop()
+			self._nightMode.deleteLater()
+			self._nightMode = None
+		if value:
+			from LevityDash.lib.ui import nightmode
+			from .NightMode import NightMode
+			self._nightMode = NightMode(self, nightmode.decode(value, theme.decode(self._theme)))
+
+	@night.decode
+	def night(self, value):
+		from LevityDash.lib.ui import nightmode
+		nightmode.decode(value)  # raises with the reason for a bad one
+		return value
+
 	_density: Any = None
 
 	@StateProperty(default=None, allowNone=True, sortOrder=-1)
@@ -396,7 +422,7 @@ class CentralPanel(Panel, tag="dashboard"):
 		try:
 			from LevityDash.lib.ui import density
 			spec = state.get('theme') if isinstance(state, dict) else None
-			chosen = theme.override() or theme.decode(spec)
+			chosen = theme.forced() or theme.decode(spec)
 			name = density.choose(state.get('density') if isinstance(state, dict) else None, userConfig.get('Display', 'density', fallback=None))
 			return {**chosen.cards(), **density.sizes(chosen, name)}
 		except Exception:

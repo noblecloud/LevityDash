@@ -52,3 +52,27 @@ def test_density_comes_from_the_file_and_select_wins(central, dashboard, tmp_pat
 	density.select('room')
 	load(central, dashboard, tmp_path, theme='default', density='near')
 	assert central._sharedVars['space_3'] == '6mm'
+
+
+NIGHT = """\
+night: {spec}
+items:
+  - type: group
+    geometry: {{x: 10%, y: 10%, width: 40%, height: 30%}}
+    items: []
+"""
+
+
+def test_night_by_the_clock_dims_and_switches_the_theme(central, dashboard, tmp_path):
+	path = tmp_path / 'night.levity'
+	path.write_text(NIGHT.format(spec="{from: '00:00', to: '23:59', fade: 0, dim: 0.4}"))
+	central._load(path, interactive=False)
+	pump(dashboard.app, 1.0)
+	assert theme.forced() is not None and theme.forced().name == 'ember'
+	assert dashboard.scene._nightDim == pytest.approx(0.4)
+	# a dashboard without `night:` ends it
+	path.write_text(NIGHT.format(spec='null'))
+	theme.set_night(None)
+	central._load(path, interactive=False)
+	pump(dashboard.app, 0.3)
+	assert dashboard.scene._nightDim == 0 and theme.forced() is None

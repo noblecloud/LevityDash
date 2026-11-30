@@ -314,6 +314,21 @@ class LevityScene(RendererScene):
 		painter.fillRect(rect, self.backdrop())
 		self._drawStars(painter, rect)
 
+	_nightDim = 0.0
+
+	def setNightDim(self, amount: float):
+		"""Take this share of the light off the whole dashboard (night mode, `lib/ui/nightmode.py`). 0 draws nothing."""
+		amount = min(0.9, max(0.0, float(amount)))
+		if abs(amount - self._nightDim) < 0.005:
+			return
+		self._nightDim = amount
+		self.update()
+
+	def drawForeground(self, painter, rect):
+		super().drawForeground(painter, rect)
+		if self._nightDim > 0:
+			painter.fillRect(rect, QColor(0, 0, 0, round(255 * self._nightDim)))
+
 	def _starOcclusion(self) -> QPainterPath:
 		"""Everything on the scene that hides stars (`occludes-stars`, and a moon by default), in scene coordinates."""
 		items = getattr(self, '_occluders', None)
