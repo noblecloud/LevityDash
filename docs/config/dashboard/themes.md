@@ -263,9 +263,105 @@ muted: {color: $text, alpha: 0.65}
 
 Lightness, chroma, and hue use the Oklch color space. Mixing uses Oklab. You can use a modifier in a theme file and on an item in a dashboard.
 
+## Shipped themes
+
+`default` (white on black, how it always looked), `dusk`, `paper` (light), `neon` (bright cyan on violet-black, spring motion, rolling numbers), `mono` (greys and one cool accent), `contrast` (the highest contrast we can give), `eink` (dark ink on warm paper, no animation), `ember` (reds and ambers only, for [night mode](#night-mode)) and `glass` (dusk with frosted glass cards). Add your own in `<config>/themes/`.
+
+## Card styles
+
+A theme can hold border styles under `cards:`. A dashboard writes `border: $card` and the theme decides what a card looks like; swap the theme and every card that uses it changes. A dashboard that does not write `$card` is not touched.
+
+```yaml
+# in a theme
+cards:
+  card: {enabled: true, radius: 14%, weight: 0, glass: frost}
+  card_glass: {enabled: true, radius: 14%, weight: 0, glass: liquid}
+```
+
+```yaml
+# in a dashboard
+- type: group
+  border: $card
+```
+
+A card style takes every key a `border:` takes. Names use underscores, like sizes. `default` defines `card` (a flat filled card) and `card_glass`.
+
+## Density
+
+A theme's `densities:` names sets of size tokens that replace `sizes:` while that density is chosen. `default` has `room` (read across a room: bigger numbers, looser spacing) and `near` (up close: denser). Nothing changes until one is chosen.
+
+```yaml
+density: near          # root of the dashboard
+```
+
+or `density = "room"` under `[Display]` in `config.toml`, or **Dashboard > Density** for this run. The choice, strongest first: the menu (or code calling `density.select(name)`), the dashboard, the config. A change builds the dashboard again, as a theme change does.
+
+Density reaches what is written with the size tokens (`$space_3`, `$type_head`). Text that fits its box is sized by its [size group](/config/dashboard/size-groups.md) as before.
+
+The choice lives in `lib/ui/density.py`, which has no Qt in it, so anything can change it: `density.select('near')` when someone walks up and `density.select(None)` when they leave. `density.follow(lambda: sensor.near, hold=20)` does the holding for a plugin. Nothing in the app calls them yet.
+
+## Night mode
+
+`night:` at the root of a dashboard switches to a night theme and dims the dashboard after dark.
+
+```yaml
+night: true                      # ember theme, 25% dim, by the sun
+night:
+  theme: ember
+  dim: 0.35                      # 0 to 0.9
+  sun: [0, -8]                   # sun height where the dimming starts and where it is complete
+```
+
+By the clock instead of the sun:
+
+```yaml
+night: {from: '22:00', to: '06:30', fade: 30}
+```
+
+The dim follows how dark it is, so the screen darkens through twilight. The theme switches once, when it is more than half night, and the dashboard is built again. A theme can carry defaults for its own night in a `night:` section (`theme`, `dim`, `sun`), which the dashboard's `night:` overrides. The sun's height is `astronomy.sun.elevation`, from the Astronomy plugin. A theme forced with `--theme` or the menu for this run is left alone.
+
+## Motion
+
+A theme's `motion:` sets how things move.
+
+```yaml
+motion:
+  curve: spring        # smooth (default) or spring
+  change: roll         # change-animation for any text that does not set its own
+  duration: 1          # a factor on every change animation's time; 0 turns them off
+```
+
+A text that writes `change-animation:` itself, even `none`, keeps its own. `default` has no `change`, so nothing animates unless a dashboard or theme asks.
+
+## A picture as the ground
+
+`background:` takes an image. It is resized to the dashboard, then blurred, tinted and dimmed.
+
+```yaml
+background:
+  image: hills.jpg          # absolute, ~, or in the dashboard's folder or the config's images/ folder
+  fit: cover                # cover, contain or stretch
+  blur: 0.02                # share of the shorter side
+  dim: 0.3                  # black over it, 0 to 1
+  tint: $accent
+  tint-amount: 0.2
+  fallback: $background     # while the file is missing, and behind `contain`
+```
+
+Glass cards blur the ground behind them, so a wallpaper behind `glass` cards is the usual pair.
+
 ## Colour a reading by its value
 
-A `color:` may name a scale and a value, and then it follows the value. See [bindings](/config/dashboard/bindings.md).
+A `color:` may name a scale and a value, and then it follows the value, for any key, not only temperature. See [bindings](/config/dashboard/bindings.md).
+
+Themes have a scale for common quantities, so a dashboard writes the name and a theme recolours it: `$humidity`, `$wind`, `$pressure`, `$uv`, `$cloud`, `$precip`, `$aqi`, as well as `$temperature` and `$load`.
+
+```yaml
+color: {scale: $humidity, of: environment.humidity.humidity}
+color: {scale: {0: $good, 30: $warn, 35: $bad}, of: environment.wind.gust, step: true}   # hard thresholds
+```
+
+`step: true` gives the colour of the last stop at or below the value, with no blending between stops.
 
 ## What a theme does not change yet
 
