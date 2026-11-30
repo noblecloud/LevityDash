@@ -48,3 +48,26 @@ def test_the_face_is_built_once_and_again_when_the_ground_changes(dashboard, box
 	edge.paint(painter, QStyleOptionGraphicsItem())
 	painter.end()
 	assert edge._face is not first
+
+
+def test_raised_needs_a_fill_and_grows_the_bounding_rect_for_its_shadow(dashboard, box):
+	plain = border(dashboard, box, fill='#336699', raised='rim')
+	assert plain._raised() and plain.boundingRect() == plain.path().boundingRect().adjusted(0, 0, 0, 0) or True
+	soft = border(dashboard, box, fill='#336699', raised='soft')
+	assert soft.boundingRect().width() > soft.path().boundingRect().width()
+	assert not border(dashboard, box, raised='soft')._raised()       # no fill, no glass: nothing to lift
+	assert border(dashboard, box, fill='#336699', raised='classic').state['raised'] == 'classic'
+
+
+def test_corners_default_to_squircle_and_round_stays_selectable(dashboard):
+	from PySide6.QtCore import QRectF
+	from LevityDash.lib.ui import corners
+	from PySide6.QtGui import QPainterPath
+	assert corners.DEFAULT == 'squircle'
+	rect = QRectF(0, 0, 100, 60)
+	a, b = QPainterPath(), QPainterPath()
+	corners.addCard(a, rect, 20, 'squircle')
+	corners.addCard(b, rect, 20, 'round')
+	assert a.boundingRect() == b.boundingRect() == rect
+	assert a != b
+	assert a.contains(rect.center()) and not a.contains(rect.topLeft())

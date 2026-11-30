@@ -2142,6 +2142,7 @@ items:
               by: 0.14
           alpha: 0.62
         weight: 0
+        raised: rim
     - type: group
       name: rainCard
       items:
@@ -2537,6 +2538,7 @@ items:
               by: 0.14
           alpha: 0.62
         weight: 0
+        raised: rim
       beam:
         size: line
         variant: ocean
@@ -2573,6 +2575,7 @@ items:
         place: false
         radius: 4%
         hide-when-clear: true
+        smooth: flow
         geometry:
           x: 6.579%
           y: 13.22%
@@ -2589,6 +2592,7 @@ items:
               by: 0.14
           alpha: 0.62
         weight: 0
+        raised: rim
     - type: group
       name: pressureCard
       items:
@@ -3017,6 +3021,7 @@ items:
               by: 0.14
           alpha: 0.62
         weight: 0
+        raised: rim
     - type: group
       name: skyCard
       items:
@@ -3517,6 +3522,7 @@ items:
               by: 0.14
           alpha: 0.62
         weight: 0
+        raised: rim
     - type: group
       name: soilCard
       items:
@@ -4072,6 +4078,7 @@ items:
               by: 0.14
           alpha: 0.62
         weight: 0
+        raised: rim
     - type: group
       name: lightCard
       items:
@@ -4529,6 +4536,7 @@ items:
               by: 0.14
           alpha: 0.62
         weight: 0
+        raised: rim
   - type: group
     name: todayCard
     geometry:
@@ -4952,6 +4960,7 @@ items:
             by: 0.14
         alpha: 0.62
       weight: 0
+      raised: rim
     beam:
       size: md
       variant: colorful
