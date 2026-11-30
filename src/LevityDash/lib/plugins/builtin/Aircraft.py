@@ -48,6 +48,11 @@ after the last plane leaves. ``max_altitude`` (feet, 0 for none) leaves out airc
 not show; ``military = True`` keeps military aircraft (ADS-B ``dbFlags``) at any altitude. ``trigger_radius`` may be
 larger than ``radius``: ``active`` then comes on while a plane is still outside the scope, before it reaches it.
 
+``straightness`` (percent, 0 for off) leaves out a path that bends more than that, so a helicopter holding a pattern
+is not timed as inbound traffic. It only judges what is outside ``radius``: an aircraft already inside the scope is
+always published, however it flies, and the filter trims only the watch ring, ``aircraft.approaching`` and the
+arrival estimate.
+
 **The poll rate follows what is coming.** ``interval`` is the longest wait, the idle cadence, and ``fast_interval``
 the shortest, used while a plane is inside ``radius``. Each fetch reads a wider ring than ``radius`` — ``lookout``,
 or by default the distance a ``speed_cap`` knot aircraft covers in one idle interval (500 knots for 60 seconds is
@@ -552,8 +557,9 @@ class Aircraft(LifecyclePlugin, realtime=True, hourly=False, logged=False):
 
 	def _judged(self, rows: List[Dict[str, Any]], now: float) -> List[Dict[str, Any]]:
 		"""Rows with the path read out of them: heading and speed from the trajectory, its straightness, and the time
-		until it reaches ``radius``. Aircraft whose path bends more than ``straightness`` (percent) are dropped, once
-		their path is long enough to judge."""
+		until it reaches ``radius``. A path outside ``radius`` that bends more than ``straightness`` (percent) is
+		dropped, once it is long enough to judge; an aircraft inside ``radius`` is never dropped for its path shape,
+		since its position is a fact and the filter exists to keep local traffic out of the arrival estimate."""
 		paths = self._remember(rows, now)
 		floor = self._number('straightness', 0) / 100.0
 		judged = []
@@ -567,8 +573,8 @@ class Aircraft(LifecyclePlugin, realtime=True, hourly=False, logged=False):
 			straight = pathStraightness(points)
 			row['straight'] = 0 if straight is None else round(straight * 100)
 			row['path'] = encodePath(points, now, int(self._number('trail_points', TRAIL_POINTS)))
-			if floor > 0 and straight is not None and straight < floor:
-				continue  # a path that bends this much is local traffic, not a transit
+			if floor > 0 and straight is not None and straight < floor and row['distance'] > self.radius:
+				continue  # a path that bends this much is local traffic, not a transit: only trims the watch ring
 			closing = closingSpeed(row)
 			if row['distance'] <= self.radius:
 				row['eta'] = 0

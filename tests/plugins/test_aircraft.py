@@ -167,6 +167,61 @@ def test_a_straight_transit_scores_high_and_a_circuit_scores_low():
 	assert pathStraightness([]) is None
 
 
+def _judging(monkeypatch, *, radius=10.0, straightness=50.0):
+	"""A bare Aircraft with only what ``_judged`` reads: a path memory, its numbers, and a radius."""
+	plugin = Aircraft.__new__(Aircraft)
+	plugin._paths = {}
+	settings = {'straightness': straightness, 'path_window': 1200.0, 'trail_points': 40.0}
+	monkeypatch.setattr(plugin, '_number', lambda name, default: settings.get(name, default), raising=False)
+	monkeypatch.setattr(Aircraft, 'radius', property(lambda self: radius))
+	return plugin
+
+
+def _orbit(distance, callsign='N12345', polls=6):
+	"""One poll per 30 s of a left-hand orbit at ``distance`` nmi: a quarter turn each poll."""
+	return [
+		{'hex': callsign, 'callsign': callsign, 'distance': distance, 'bearing': (90 * i) % 360,
+		 'altitude': 2000, 'speed': 100, 'heading': (90 * i + 90) % 360, 'climb': 0}
+		for i in range(polls)
+	]
+
+
+def _judge_all(plugin, rows):
+	judged = []
+	for i, row in enumerate(rows):
+		judged = plugin._judged([row], i * 30.0)
+	return judged
+
+
+def test_a_circling_aircraft_inside_the_radius_is_never_hidden_by_the_path_filter(monkeypatch):
+	plugin = _judging(monkeypatch, radius=10.0, straightness=50)
+	judged = _judge_all(plugin, _orbit(3.0))
+	assert judged, 'inside the radius its position is a fact: the radar must draw it, however it flies'
+	assert judged[0]['straight'] < 50, 'the orbit really is below the floor'
+	published = slotValues(judged, 5)
+	assert published['aircraft.count'] == 1 and published['aircraft.1.callsign'] == 'N12345'
+	assert published['aircraft.1.path'], 'its trail is still published with it'
+
+
+def test_the_path_filter_still_drops_a_bending_approach_outside_the_radius(monkeypatch):
+	plugin = _judging(monkeypatch, radius=10.0, straightness=50)
+	assert _judge_all(plugin, _orbit(30.0)) == []
+
+
+def test_a_straight_approach_outside_the_radius_is_still_kept(monkeypatch):
+	plugin = _judging(monkeypatch, radius=10.0, straightness=50)
+	rows = [{'hex': 'TRANSIT', 'callsign': 'TRANSIT', 'distance': 30.0 - i, 'bearing': 0.0,
+	         'altitude': 2000, 'speed': 100, 'heading': 180, 'climb': 0} for i in range(4)]
+	assert _judge_all(plugin, rows), 'the filter trims bending paths, not every approach'
+
+
+def test_with_the_filter_off_a_bending_path_is_kept_inside_and_outside(monkeypatch):
+	plugin = _judging(monkeypatch, radius=10.0, straightness=0)
+	assert _judge_all(plugin, _orbit(3.0))
+	plugin = _judging(monkeypatch, radius=10.0, straightness=0)
+	assert _judge_all(plugin, _orbit(30.0))
+
+
 def test_the_heading_comes_from_the_path_not_from_one_jittery_fix():
 	# Due north of you, 10 nmi out, closing 2 nmi a minute: southbound at 120 kt. The middle fix jitters off to
 	# bearing 20, which must not move the answer.
