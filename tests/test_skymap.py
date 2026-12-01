@@ -107,3 +107,31 @@ def test_galactic_chart_puts_the_galactic_centre_low_in_the_south_on_a_summer_ni
 	l, b, alt = skymap.galacticChart(40.7, -74.0, when, np.zeros_like(ys), ys)
 	nearest = np.argmin(np.hypot((l + 180) % 360 - 180, b))
 	assert math.degrees(alt[nearest]) == pytest.approx(20, abs=6)
+
+
+def test_the_view_looks_south_with_east_on_the_left_and_inverts():
+	az0, tilt = math.pi, math.radians(30)
+	x, y = skymap.viewChart(tilt, math.pi, az0, tilt)  # the middle of the picture
+	assert (x, y) == pytest.approx((0, 0), abs=1e-9)
+	east = skymap.viewChart(tilt, math.radians(135), az0, tilt)[0]
+	west = skymap.viewChart(tilt, math.radians(225), az0, tilt)[0]
+	assert east < 0 < west
+	assert skymap.viewChart(math.radians(60), math.pi, az0, tilt)[1] < 0  # higher is up
+	for alt, az in ((0.3, 2.5), (0.9, 3.9), (0.05, math.pi)):
+		x, y = skymap.viewChart(alt, az, az0, tilt)
+		back = skymap.viewUnchart(x, y, az0, tilt)
+		assert back == pytest.approx((alt, az), abs=1e-9)
+
+
+def test_a_hundred_degree_view_shows_the_stars_a_south_facing_sky_has():
+	view = (math.pi, math.radians(25))
+	x, y, mag, _ = skymap.project(37.4, -76.5, WHEN, 3.0, view)
+	assert len(mag) > 30 and (np.abs(x) < 5).all()
+
+
+def test_the_moon_has_a_phase_a_size_and_a_side_facing_the_sun():
+	found = skymap.moon(37.4, -76.5, datetime(2026, 12, 17, 0, 0, tzinfo=timezone.utc), (math.pi, math.radians(25)))
+	assert found is not None and 0.3 < found['phase'] < 0.7
+	assert found['radius'] == pytest.approx(math.radians(0.26), rel=0.1)
+	assert math.hypot(*found['toward']) == pytest.approx(1.0)
+	assert skymap.moon(37.4, -76.5, datetime(2026, 12, 17, 15, 0, tzinfo=timezone.utc)) is None

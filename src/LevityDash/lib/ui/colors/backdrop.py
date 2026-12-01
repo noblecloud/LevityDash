@@ -119,7 +119,7 @@ def _gradient(spec: Any, angle: float) -> Backdrop:
 	return Backdrop(stops=stops, angle=angle, space=getattr(gradient, 'space', 'srgb'))
 
 
-FOLLOW_KEYS = frozenset({'by', 'top', 'bottom', 'angle', 'haze', 'haze-strength', 'stars', 'star-time', 'star-place', 'milky-way', 'milky-way-gain', 'star-style', 'star-aberration'})
+FOLLOW_KEYS = frozenset({'by', 'top', 'bottom', 'angle', 'haze', 'haze-strength', 'stars', 'star-time', 'star-place', 'milky-way', 'milky-way-gain', 'star-style', 'star-aberration', 'star-view', 'star-fov', 'star-moon'})
 HAZE_STRENGTH = 0.8
 
 #: What ``background: sky`` stands for: the sun's height, the theme's two sky scales, greyed by cloud cover.
@@ -277,7 +277,7 @@ def starOptions(spec: Any) -> dict:
 	"""``star-time`` (an ISO instant that pins the sky, for renders and tests) and ``star-place`` (``[lat, lon]``,
 	default the configured location) of a ground that has stars."""
 	spec = normalize(spec)
-	return {k: spec[k] for k in ('star-time', 'star-place', 'milky-way', 'milky-way-gain', 'star-style', 'star-aberration') if isinstance(spec, dict) and k in spec}
+	return {k: spec[k] for k in ('star-time', 'star-place', 'milky-way', 'milky-way-gain', 'star-style', 'star-aberration', 'star-view', 'star-fov', 'star-moon') if isinstance(spec, dict) and k in spec}
 
 
 def twilight(elevation: Optional[float]) -> float:
@@ -291,7 +291,7 @@ def twilight(elevation: Optional[float]) -> float:
 def starAlpha(elevation: Optional[float], haze: Optional[float] = None) -> float:
 	"""How visible the star layer is, 0 to 1: none while the sun is up, full in the dark, thinned by cloud."""
 	cloud = min(1.0, max(0.0, haze)) if haze is not None else 0.0
-	return twilight(elevation) * (1.0 - 0.85 * cloud)
+	return twilight(elevation) * (1.0 - 0.45 * cloud)
 
 
 __all__ = ('starLimit', 'starOptions', 'starAlpha', 'twilight', 'STAR_LIMIT', 'BACKDROP_SCALE', 'Backdrop', 'DEFAULT_ANGLE', 'SKY', 'decode', 'follows', 'hazeKey', 'linearGradient', 'normalize')
