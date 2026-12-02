@@ -87,15 +87,49 @@ def unchart(x, y, lat: float, lst: float) -> tuple:
 	return lst - hour, dec, alt
 
 
+def _camera(azimuth: float, altitude: float) -> tuple:
+	"""The unit vectors (east, north, up) of ``right``, ``up`` and ``forward`` for a camera looking at ``azimuth`` (from
+	north through east) and tilted up by ``altitude``, both in radians."""
+	sz, cz, sa, ca = math.sin(azimuth), math.cos(azimuth), math.sin(altitude), math.cos(altitude)
+	return (cz, -sz, 0.0), (-sa * sz, -sa * cz, ca), (ca * sz, ca * cz, sa)
+
+
+def viewChart(alt, az, azimuth: float, altitude: float) -> tuple:
+	"""A sky position as a camera looking at ``azimuth`` and ``altitude`` (radians) sees it: stereographic about the
+	middle of the picture (so shapes stay true across a wide view), x to the right and y down, one unit a radian near the
+	middle. Facing south, east is on the left and the horizon runs along the bottom."""
+	right, up, forward = _camera(azimuth, altitude)
+	ca = np.cos(alt)
+	e, n, u = ca * np.sin(az), ca * np.cos(az), np.sin(alt)
+	cx = e * right[0] + n * right[1] + u * right[2]
+	cy = e * up[0] + n * up[1] + u * up[2]
+	cz = e * forward[0] + n * forward[1] + u * forward[2]
+	k = 2.0 / np.maximum(1.0 + cz, 1e-6)
+	return cx * k, -cy * k
+
+
+def viewUnchart(x, y, azimuth: float, altitude: float) -> tuple:
+	"""The inverse of :func:`viewChart`: ``(altitude, azimuth)`` in radians at points of the picture."""
+	right, up, forward = _camera(azimuth, altitude)
+	r2 = x * x + y * y
+	cz = (4.0 - r2) / (4.0 + r2)
+	k = 1.0 + cz
+	cx, cy = x * k / 2.0, -y * k / 2.0
+	e = cx * right[0] + cy * up[0] + cz * forward[0]
+	n = cx * right[1] + cy * up[1] + cz * forward[1]
+	u = cx * right[2] + cy * up[2] + cz * forward[2]
+	return np.arcsin(np.clip(u, -1, 1)), np.arctan2(e, n) % (2 * math.pi)
+
+
 def airmass(alt):
 	"""How much air the light crosses at altitude ``alt`` (radians), 1 at the zenith, about 38 at the horizon (Kasten and Young)."""
 	h = np.degrees(np.maximum(alt, 0.0))
 	return 1.0 / (np.sin(np.radians(h)) + 0.50572 * (h + 6.07995) ** -1.6364)
 
 
-def project(lat: float, lon: float, when: Optional[datetime] = None, limit: float = DEFAULT_LIMIT) -> tuple:
+def project(lat: float, lon: float, when: Optional[datetime] = None, limit: float = DEFAULT_LIMIT, view: Optional[tuple] = None) -> tuple:
 	"""Every star of magnitude ``limit`` or brighter that is above the horizon, as arrays ``(x, y, V, B-V)`` on
-	:func:`chart`, brightest first."""
+	:func:`chart` (or on :func:`viewChart` when ``view`` is given), brightest first."""
 	when = when or datetime.now(timezone.utc)
 	lst, phi = localSiderealTime(when, lon), math.radians(lat)
 	years = (julianDay(when) - J2000_JD) / 365.25
@@ -104,12 +138,15 @@ def project(lat: float, lon: float, when: Optional[datetime] = None, limit: floa
 	ra, dec = _precess(ra[:n], dec[:n], years)
 	alt, az = horizontal(ra, dec, lst, phi)
 	up = alt > -0.02
+	if view is not None:
+		x, y = viewChart(alt[up], az[up], *view)
+		return x, y, mag[:n][up], bv[:n][up]
 	x, y = chart(alt[up], az[up])
 	return x, y, mag[:n][up], bv[:n][up]
 
 
-def planets(lat: float, lon: float, when: Optional[datetime] = None) -> list:
-	"""The naked-eye planets above the horizon as ``(x, y, magnitude, name)`` on :func:`chart`."""
+def planets(lat: float, lon: float, when: Optional[datetime] = None, view: Optional[tuple] = None) -> list:
+	"""The naked-eye planets above the horizon as ``(x, y, magnitude, name)`` on :func:`chart` (:func:`viewChart` with ``view``)."""
 	import ephem
 	when = when or datetime.now(timezone.utc)
 	observer = ephem.Observer()
@@ -119,9 +156,29 @@ def planets(lat: float, lon: float, when: Optional[datetime] = None) -> list:
 	for body in (ephem.Venus(), ephem.Mars(), ephem.Jupiter(), ephem.Saturn(), ephem.Mercury()):
 		body.compute(observer)
 		if float(body.alt) > 0:
-			x, y = chart(float(body.alt), float(body.az))
-			out.append((x, y, float(body.mag), body.name))
+			x, y = viewChart(float(body.alt), float(body.az), *view) if view is not None else chart(float(body.alt), float(body.az))
+			out.append((float(x), float(y), float(body.mag), body.name))
 	return out
+
+
+def moon(lat: float, lon: float, when: Optional[datetime] = None, view: Optional[tuple] = None) -> Optional[dict]:
+	"""The moon as the sky shows it, or ``None`` when it is down: its place on the chart (``x``, ``y``), its altitude and
+	``radius`` (radians), the lit share (``phase``, 0 to 1) and ``toward``, the screen direction ``(dx, dy)`` of the sun from
+	the moon, which is where the bright edge faces."""
+	import ephem
+	when = when or datetime.now(timezone.utc)
+	observer = ephem.Observer()
+	observer.lat, observer.lon, observer.pressure = str(lat), str(lon), 0
+	observer.date = when.astimezone(timezone.utc).replace(tzinfo=None) if when.tzinfo else when
+	moon, sun = ephem.Moon(observer), ephem.Sun(observer)
+	if float(moon.alt) <= -0.02:
+		return None
+	place = lambda body: viewChart(float(body.alt), float(body.az), *view) if view is not None else chart(float(body.alt), float(body.az))
+	mx, my = place(moon)
+	sx, sy = place(sun)
+	dx, dy = float(sx - mx), float(sy - my)
+	length = math.hypot(dx, dy) or 1.0
+	return {'x': float(mx), 'y': float(my), 'alt': float(moon.alt), 'radius': math.radians(float(moon.size) / 7200.0), 'phase': float(moon.phase) / 100.0, 'toward': (dx / length, dy / length)}
 
 
 def moonlight(lat: float, lon: float, when: Optional[datetime] = None) -> float:
@@ -175,13 +232,20 @@ def galactic(ra, dec):
 	return (L_NCP - np.arctan2(y, x)) % (2 * math.pi), np.arcsin(np.clip(sinb, -1, 1))
 
 
-def galacticChart(lat: float, lon: float, when: Optional[datetime], x, y) -> tuple:
+def galacticChart(lat: float, lon: float, when: Optional[datetime], x, y, view: Optional[tuple] = None) -> tuple:
 	"""Galactic longitude and latitude (degrees) and altitude (radians) at points of the chart (arrays ``x``, ``y`` as
 	:func:`chart` gives), for looking the Milky Way up in a map of it."""
 	when = when or datetime.now(timezone.utc)
-	ra, dec, alt = unchart(x, y, math.radians(lat), localSiderealTime(when, lon))
+	if view is not None:
+		alt, az = viewUnchart(x, y, *view)
+		phi = math.radians(lat)
+		dec = np.arcsin(np.clip(math.sin(phi) * np.sin(alt) + math.cos(phi) * np.cos(alt) * np.cos(az), -1, 1))
+		hour = np.arctan2(-np.cos(alt) * np.sin(az), math.cos(phi) * np.sin(alt) - math.sin(phi) * np.cos(alt) * np.cos(az))
+		ra = localSiderealTime(when, lon) - hour
+	else:
+		ra, dec, alt = unchart(x, y, math.radians(lat), localSiderealTime(when, lon))
 	l, b = galactic(ra, dec)
 	return np.degrees(l), np.degrees(b), alt
 
 
-__all__ = ('airmass', 'galactic', 'galacticChart', 'catalog', 'chart', 'color', 'flux', 'horizontal', 'julianDay', 'kelvin', 'localSiderealTime', 'moonlight', 'planets', 'project', 'unchart', 'DEFAULT_LIMIT', 'FAINTEST')
+__all__ = ('airmass', 'galactic', 'galacticChart', 'catalog', 'chart', 'color', 'flux', 'horizontal', 'julianDay', 'kelvin', 'localSiderealTime', 'moon', 'moonlight', 'viewChart', 'viewUnchart', 'planets', 'project', 'unchart', 'DEFAULT_LIMIT', 'FAINTEST')

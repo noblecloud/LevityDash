@@ -33,9 +33,11 @@ from LevityDash.lib.ui.colors import backdrop
 REFRESH = 300
 PLANET_COLORS = {'Venus': (255, 248, 230), 'Mars': (255, 170, 120), 'Jupiter': (255, 240, 215), 'Saturn': (250, 232, 190), 'Mercury': (235, 235, 235)}
 #: Photographic tone curve: the exposure and the gamma the light is encoded with.
-EXPOSURE, ENCODE = 2.4, 0.78
+EXPOSURE, ENCODE = 3.2, 0.74
 #: Stars brighter than this are drawn one by one (core, skirt, halo, aberration); fainter ones in one vectorised pass.
 BRIGHT = 4.5
+#: The default view: facing south, this many degrees across. ``star-view: all-sky`` is the whole dome overhead instead.
+VIEW_AZIMUTH, VIEW_FOV = 180.0, 100.0
 #: Magnitudes lost per airmass: low stars dim (and the faint ones vanish) in the thick air near the horizon.
 EXTINCTION = 0.28
 AIRGLOW = (0.40, 0.75, 0.62)
@@ -177,21 +179,64 @@ def _dust(acc: np.ndarray, px: np.ndarray, py: np.ndarray, amp: np.ndarray, sigm
 		acc[channel] += np.bincount(index, weights=weight * amp[owner, channel], minlength=width * height).reshape(height, width).astype(np.float32)
 
 
-def _stars(size: tuple, scale: float, lat: float, lon: float, when: datetime, limit: float, aberration: float = ABERRATION, crisp: bool = False) -> QImage:
+def _frame(w: float, h: float, view: Optional[tuple]) -> tuple:
+	"""``(radius, camera, altitude)`` for a picture ``w`` by ``h``: ``radius`` pixels to a unit of the chart,
+	``camera`` the ``(azimuth, tilt)`` the chart is looked at from in radians (``None``: the whole sky about the zenith)
+	and ``altitude`` a function from chart points to altitude in radians. ``view`` is ``(azimuth, fov)`` in degrees: the
+	camera looks that way across ``fov`` degrees and is tilted up just far enough that the horizon runs along the bottom."""
+	if view is None:
+		return max(w, h) * 0.62, None, lambda x, y: math.pi / 2 - 2 * np.arctan(np.hypot(x, y))
+	azimuth, fov = math.radians(view[0]), math.radians(view[1])
+	radius = (w / 2) / (2 * math.tan(fov / 4))
+	tilt = min(math.radians(75), 2 * math.atan(0.46 * (h / 2) / radius))
+	camera = (azimuth, tilt)
+	return radius, camera, lambda x, y: skymap.viewUnchart(x, y, *camera)[0]
+
+
+def _moon(acc: np.ndarray, px: float, py: float, radius: float, phase: float, toward: tuple, fade: float = 1.0) -> None:
+	"""The moon: a lit ball whose bright side faces the sun (``toward``, a screen direction), the lit share ``phase``, a
+	faint earthshine on the rest and a soft glow round it. ``radius`` is in device pixels."""
+	R = max(radius, 1.0)
+	cosI = float(np.clip(2 * phase - 1, -1, 1))  # cos of the phase angle: full moon 1, new -1
+	sinI = math.sqrt(1 - cosI * cosI)
+	n = int(math.ceil(R + 3))
+	height, width = acc.shape[1:]
+	x0, x1, y0, y1 = max(0, int(px) - n), min(width, int(px) + n + 1), max(0, int(py) - n), min(height, int(py) + n + 1)
+	if x0 >= x1 or y0 >= y1:
+		return
+	X = (np.arange(x0, x1, dtype=np.float32) + 0.5 - px)[None, :]
+	Y = (np.arange(y0, y1, dtype=np.float32) + 0.5 - py)[:, None]
+	dist = np.hypot(X, Y)
+	cover = np.clip(R + 0.5 - dist, 0.0, 1.0)
+	u = (X * toward[0] + Y * toward[1]) / R  # along the sun's direction
+	v = (-X * toward[1] + Y * toward[0]) / R
+	r2 = np.clip(u * u + v * v, 0.0, 1.0)
+	w = np.sqrt(1.0 - r2)
+	lit = np.clip((u * sinI + w * cosI) * 6.0 + 0.5, 0.0, 1.0)  # a soft terminator
+	body = (0.02 + 0.98 * lit) * (0.82 + 0.18 * w) * cover
+	tint = _lin((255, 246, 228))
+	acc[:, y0:y1, x0:x1] += (tint[:, None, None] * body[None]) * fade * 1.15
+	glow = phase ** 1.5 * fade
+	_gauss(acc, px, py, R * 2.2, tint * 0.10 * glow, reach=4.0)
+	_gauss(acc, px, py, R * 7.0, tint * 0.025 * glow, reach=3.0)
+
+
+def _stars(size: tuple, scale: float, lat: float, lon: float, when: datetime, limit: float, aberration: float = ABERRATION, crisp: bool = False, view: Optional[tuple] = None, moon: bool = True) -> QImage:
 	w, h = size
 	W, H = max(1, round(w * scale)), max(1, round(h * scale))
 	acc = np.zeros((3, H, W), dtype=np.float32)
-	radius, cx, cy = max(W, H) * 0.62, W / 2, H / 2
+	radius, camera, altitude = _frame(W, H, view)
+	cx, cy = W / 2, H / 2
 	margin = 14 * scale
 	faintest = min(skymap.FAINTEST, limit + 2.5)
-	x, y, mag, bv = skymap.project(lat, lon, when, faintest)
+	x, y, mag, bv = skymap.project(lat, lon, when, faintest, camera)
 	px, py = cx + x * radius, cy + y * radius
-	alt = math.pi / 2 - 2 * np.arctan(np.hypot(x, y))
+	alt = altitude(x, y)
 	seen = mag + _extinct(alt)
 	keep = (px >= -margin) & (px <= W + margin) & (py >= -margin) & (py <= H + margin) & (seen <= faintest)
 	px, py, mag, bv, seen = px[keep], py[keep], mag[keep], bv[keep], seen[keep]
 	bright = mag < BRIGHT
-	alt_of = lambda X, Y: math.pi / 2 - 2 * np.arctan(np.hypot((X - cx) / radius, (Y - cy) / radius))
+	alt_of = lambda X, Y: altitude((X - cx) / radius, (Y - cy) / radius)
 	for X, Y, m, s, c in zip(px[bright], py[bright], mag[bright], seen[bright], bv[bright]):
 		# each star fades in over the last magnitude before the limit: as the sky darkens they arrive one by one, brightest first
 		_splat(acc, X, Y, s, None, float(np.clip(faintest - s, 0.0, 1.0)), scale, aberration=0.0 if crisp else aberration, centre=(cx, cy), bv=c, crisp=crisp)
@@ -199,14 +244,21 @@ def _stars(size: tuple, scale: float, lat: float, lon: float, when: datetime, li
 	fade = np.clip(faintest - seen[faint], 0.0, 1.0)  # the last magnitude before the cut fades out, so there is no edge
 	if crisp:  # an illustrator's sky: the fine dust thins out towards the horizon and is half as bright
 		height = np.clip(alt_of(px[faint], py[faint]) / (math.pi / 2), 0.0, 1.0)
-		fade = fade * 0.5 * height ** 1.5
+		fade = fade * 1.0 * (0.25 + 0.75 * height ** 0.8)
 	amp = _tint(bv[faint], 0.45) * (_faintPeak(seen[faint]) * fade)[:, None]
 	_dust(acc, px[faint], py[faint], amp.astype(np.float32), 0.42 + 0.22 * scale)
-	for X, Y, m, name in skymap.planets(lat, lon, when):
+	for X, Y, m, name in skymap.planets(lat, lon, when, camera):
 		PX, PY = cx + X * radius, cy + Y * radius
 		if -margin <= PX <= W + margin and -margin <= PY <= H + margin:
-			alt = math.pi / 2 - 2 * math.atan(math.hypot(X, Y))
+			alt = float(altitude(X, Y))
 			_splat(acc, PX, PY, m + float(_extinct(alt)), PLANET_COLORS.get(name, (255, 255, 255)), 1.0, scale, planet=True, aberration=aberration, centre=(cx, cy))
+	if moon:
+		found = skymap.moon(lat, lon, when, camera)
+		if found is not None:
+			MX, MY = cx + found['x'] * radius, cy + found['y'] * radius
+			if -margin * 4 <= MX <= W + margin * 4 and -margin * 4 <= MY <= H + margin * 4:
+				# true size, but never smaller than a small disc: at a wide view half a degree is a handful of pixels
+				_moon(acc, MX, MY, max(found['radius'] * radius, 8.0 * scale), found['phase'], found['toward'], float(10 ** (-0.4 * _extinct(found['alt']) * 0.3)))
 	light = (1.0 - np.exp(-EXPOSURE * acc)) ** ENCODE
 	return _pack(light, light.max(axis=0))
 
@@ -344,16 +396,16 @@ def _illustratedMilkyWay(l: np.ndarray, b: np.ndarray) -> np.ndarray:
 	return out.astype(np.float32)
 
 
-def _milkyWay(size: tuple, lat: float, lon: float, when: datetime, strength: float, style: str = 'photo', gain: float = 1.0) -> QImage:
+def _milkyWay(size: tuple, lat: float, lon: float, when: datetime, strength: float, style: str = 'photo', gain: float = 1.0, view: Optional[tuple] = None) -> QImage:
 	"""The Milky Way and the airglow, one pixel per logical pixel (the photograph has no finer detail than that on a
 	2x screen; it is drawn smoothly scaled)."""
 	w, h = size
 	nx, ny = max(8, int(w)), max(8, int(h))
-	radius = max(nx, ny) * 0.62
+	radius, camera, _ = _frame(nx, ny, view)
 	xs = (np.arange(nx, dtype=np.float32) + 0.5 - nx / 2) / radius
 	ys = (np.arange(ny, dtype=np.float32) + 0.5 - ny / 2) / radius
 	x, y = np.meshgrid(xs, ys)
-	l, b, alt = skymap.galacticChart(lat, lon, when, x, y)
+	l, b, alt = skymap.galacticChart(lat, lon, when, x, y, camera)
 	if style == 'illustrated':
 		light, gain = _illustratedMilkyWay(l, b), gain * ILLUSTRATED_GAIN
 	else:
@@ -362,7 +414,10 @@ def _milkyWay(size: tuple, lat: float, lon: float, when: datetime, strength: flo
 	air = 10 ** (-0.4 * _extinct(alt)) * np.clip(alt / 0.03, 0, 1)
 	light *= (edge * air * strength * MW_GAIN * gain).astype(np.float32)[None]
 	r = np.hypot(x, y)
-	glow = np.clip((r - 0.80) / 0.17, 0, 1) ** 2 * np.clip((1.0 - r) / 0.06, 0, 1) * 0.04 * (alt > 0)
+	if camera is None:
+		glow = np.clip((r - 0.80) / 0.17, 0, 1) ** 2 * np.clip((1.0 - r) / 0.06, 0, 1) * 0.04 * (alt > 0)
+	else:  # the glow of the air along the horizon
+		glow = np.clip(1.0 - alt / 0.12, 0, 1) ** 2 * 0.04 * (alt > 0)
 	light += _lin(tuple(int(c * 255) for c in AIRGLOW))[:, None, None] * glow[None].astype(np.float32)
 	light = (1.0 - np.exp(-EXPOSURE * light)) ** ENCODE
 	return _pack(light, light.max(axis=0), dither=True)
@@ -385,8 +440,8 @@ class _Build(QRunnable):
 		self.done.finished.emit(self.key, (stars, milky))
 
 
-def _render(size, scale, lat, lon, when, limit, strength, aberration=ABERRATION, style='photo', gain=1.0, crisp=False):
-	return _stars(size, scale, lat, lon, when, limit, aberration, crisp), (_milkyWay(size, lat, lon, when, strength, style, gain) if strength * gain > 0.02 else None)
+def _render(size, scale, lat, lon, when, limit, strength, aberration=ABERRATION, style='photo', gain=1.0, crisp=False, view=None, moon=True):
+	return _stars(size, scale, lat, lon, when, limit, aberration, crisp, view, moon), (_milkyWay(size, lat, lon, when, strength, style, gain, view) if strength * gain > 0.02 else None)
 
 
 class StarLayer:
@@ -405,7 +460,7 @@ class StarLayer:
 	def limit(self, base: float, elevation: Optional[float], haze: Optional[float], moon: float) -> float:
 		"""The faintest magnitude visible now: twilight, cloud and the moon each take faint stars away. Steps of a tenth of a magnitude, so each star arrives on its own (see ``_stars``)."""
 		cloud = min(1.0, max(0.0, haze)) if haze is not None else 0.0
-		limit = base - 3.5 * (1 - backdrop.twilight(elevation)) - 2.5 * cloud - 0.8 * moon
+		limit = base - 3.5 * (1 - backdrop.twilight(elevation)) - 1.2 * cloud - 0.8 * moon
 		return round(max(1.0, limit) * 10) / 10
 
 	def pixmap(self, size: QRectF, scale: float, spec, elevation: Optional[float], haze: Optional[float], occlusion: Optional[QPainterPath] = None) -> Optional[QPixmap]:
@@ -426,10 +481,12 @@ class StarLayer:
 		crisp = options.get('star-style', 'crisp') != 'realistic'
 		gain = max(0.0, min(4.0, float(options.get('milky-way-gain', 1.0))))
 		strength = 0.0 if milky in (None, False) else min(1.0, max(0.0, (limit - 3.5) / 2.0))
+		view = _view(options)
+		moonOn = options.get('star-moon', True) not in (False, 'false', 'off')
 		scale = max(0.5, min(3.0, round(scale * 4) / 4))
-		key = (round(size.width()), round(size.height()), scale, limit, lat, lon, bucket, round(strength, 1), options.get('star-aberration', 1.0), style, gain, crisp)
+		key = (round(size.width()), round(size.height()), scale, limit, lat, lon, bucket, round(strength, 1), options.get('star-aberration', 1.0), style, gain, crisp, view, moonOn)
 		aberration = ABERRATION * float(options.get('star-aberration', 1.0))
-		args = ((round(size.width()), round(size.height())), scale, lat, lon, when, limit, round(strength, 1), aberration, style, gain, crisp)
+		args = ((round(size.width()), round(size.height())), scale, lat, lon, when, limit, round(strength, 1), aberration, style, gain, crisp, view, moonOn)
 		if self._built is None or self._built[0] != key:
 			if pinned:
 				self._built = (key, _render(*args))
@@ -482,6 +539,22 @@ class StarLayer:
 			painter.drawPath(occlusion.translated(-size.left(), -size.top()))
 		painter.end()
 		return pixmap
+
+
+def _view(options: dict) -> Optional[tuple]:
+	"""``(azimuth, fov)`` in degrees of the picture, or ``None`` for the whole sky. The default faces south across 100
+	degrees; ``star-view: all-sky`` is the dome overhead, ``star-view: north`` (or ``east``, ``west``, or a bearing) turns
+	it, ``star-fov`` sets the width."""
+	look = options.get('star-view', 'south')
+	if look in (False, None) or str(look).lower() in ('all-sky', 'allsky', 'sky', 'dome', 'zenith'):
+		return None
+	names = {'north': 0.0, 'east': 90.0, 'south': 180.0, 'west': 270.0}
+	try:
+		azimuth = names[str(look).lower()] if str(look).lower() in names else float(look)
+		fov = max(30.0, min(170.0, float(options.get('star-fov', VIEW_FOV))))
+	except (TypeError, ValueError):
+		azimuth, fov = VIEW_AZIMUTH, VIEW_FOV
+	return round(azimuth % 360.0, 1), round(fov, 1)
 
 
 def _place(options: dict) -> tuple:
