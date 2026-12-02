@@ -33,7 +33,7 @@ from LevityDash.lib.ui.colors import backdrop
 REFRESH = 300
 PLANET_COLORS = {'Venus': (255, 248, 230), 'Mars': (255, 170, 120), 'Jupiter': (255, 240, 215), 'Saturn': (250, 232, 190), 'Mercury': (235, 235, 235)}
 #: Photographic tone curve: the exposure and the gamma the light is encoded with.
-EXPOSURE, ENCODE = 3.2, 0.74
+EXPOSURE, ENCODE = 3.8, 0.74
 #: Stars brighter than this are drawn one by one (core, skirt, halo, aberration); fainter ones in one vectorised pass.
 BRIGHT = 4.5
 #: The default view: facing south, this many degrees across. ``star-view: all-sky`` is the whole dome overhead instead.
@@ -244,7 +244,7 @@ def _stars(size: tuple, scale: float, lat: float, lon: float, when: datetime, li
 	fade = np.clip(faintest - seen[faint], 0.0, 1.0)  # the last magnitude before the cut fades out, so there is no edge
 	if crisp:  # an illustrator's sky: the fine dust thins out towards the horizon and is half as bright
 		height = np.clip(alt_of(px[faint], py[faint]) / (math.pi / 2), 0.0, 1.0)
-		fade = fade * 1.0 * (0.25 + 0.75 * height ** 0.8)
+		fade = fade * 1.25 * (0.25 + 0.75 * height ** 0.8)
 	amp = _tint(bv[faint], 0.45) * (_faintPeak(seen[faint]) * fade)[:, None]
 	_dust(acc, px[faint], py[faint], amp.astype(np.float32), 0.42 + 0.22 * scale)
 	for X, Y, m, name in skymap.planets(lat, lon, when, camera):
