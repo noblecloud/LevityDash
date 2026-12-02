@@ -100,6 +100,9 @@ def _splat(acc, px, py, mag, rgb, fade, scale, planet=False, aberration=0.0, cen
 	flux = 10 ** (-0.4 * 0.45 * (mag - 1.5))
 	peak = min(flux, 6.0) * fade * (1.0 + 0.25 * (planet))
 	size = (0.7 + 0.3 * scale) * (0.5 + 0.16 * max(0.0, 3.5 - mag)) * (0.88 + 0.24 * _jitter(px, py))
+	if planet:  # a planet is a small, steady, crisp dot, not a star's blown-out blob: Venus must not swallow its neighbours
+		size = (1.2 + 0.5 * scale) * (1.0 + 0.05 * max(0.0, -mag))
+		peak = min(flux, 2.0) * fade
 	whiteness = 0.40 - 0.22 * min(1.0, flux)
 	if rgb is None:
 		rgb = skymap.color(float(skymap.kelvin(bv)), 0.0)
@@ -213,12 +216,12 @@ def _moon(acc: np.ndarray, px: float, py: float, radius: float, phase: float, to
 	r2 = np.clip(u * u + v * v, 0.0, 1.0)
 	w = np.sqrt(1.0 - r2)
 	lit = np.clip((u * sinI + w * cosI) * 6.0 + 0.5, 0.0, 1.0)  # a soft terminator
-	body = (0.02 + 0.98 * lit) * (0.82 + 0.18 * w) * cover
+	body = (0.008 + 0.992 * lit) * (0.82 + 0.18 * w) * cover
 	tint = _lin((255, 246, 228))
 	acc[:, y0:y1, x0:x1] += (tint[:, None, None] * body[None]) * fade * 1.15
 	glow = phase ** 1.5 * fade
-	_gauss(acc, px, py, R * 2.2, tint * 0.10 * glow, reach=4.0)
-	_gauss(acc, px, py, R * 7.0, tint * 0.025 * glow, reach=3.0)
+	_gauss(acc, px, py, R * 2.2, tint * 0.05 * glow, reach=4.0)
+	_gauss(acc, px, py, R * 6.0, tint * 0.012 * glow, reach=3.0)
 
 
 def _stars(size: tuple, scale: float, lat: float, lon: float, when: datetime, limit: float, aberration: float = ABERRATION, crisp: bool = False, view: Optional[tuple] = None, moon: bool = True) -> QImage:
@@ -257,8 +260,8 @@ def _stars(size: tuple, scale: float, lat: float, lon: float, when: datetime, li
 		if found is not None:
 			MX, MY = cx + found['x'] * radius, cy + found['y'] * radius
 			if -margin * 4 <= MX <= W + margin * 4 and -margin * 4 <= MY <= H + margin * 4:
-				# true size, but never smaller than a small disc: at a wide view half a degree is a handful of pixels
-				_moon(acc, MX, MY, max(found['radius'] * radius, 8.0 * scale), found['phase'], found['toward'], float(10 ** (-0.4 * _extinct(found['alt']) * 0.3)))
+				# bigger than true, as a star tracker draws it: about 1% of the width in radius, or half a degree is a handful of pixels
+				_moon(acc, MX, MY, max(found['radius'] * radius, 0.011 * W), found['phase'], found['toward'], float(10 ** (-0.4 * _extinct(found['alt']) * 0.3)))
 	light = (1.0 - np.exp(-EXPOSURE * acc)) ** ENCODE
 	return _pack(light, light.max(axis=0))
 
