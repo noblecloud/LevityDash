@@ -196,6 +196,16 @@ def _frame(w: float, h: float, view: Optional[tuple]) -> tuple:
 	return radius, camera, lambda x, y: skymap.viewUnchart(x, y, *camera)[0]
 
 
+def _visible(mag: float, sun: Optional[float]) -> float:
+	"""How much of its light a body of magnitude ``mag`` keeps when the sun stands ``sun`` degrees up: the moon and
+	bright planets stay in the dawn and dusk sky (Venus well into the morning), fainter ones go as the sky brightens."""
+	if sun is None or sun <= -3.0:
+		return 1.0
+	reach = float(np.clip(6.0 + 3.0 * (-mag), 4.0, 24.0))  # the sun's height at which the body is gone
+	floor = 0.35 if mag < -9 else 0.0  # the moon stays up all day, faint against the blue
+	return float(max(floor, np.clip((reach - sun) / (reach + 3.0), 0.0, 1.0)))
+
+
 def _moon(acc: np.ndarray, px: float, py: float, radius: float, phase: float, toward: tuple, fade: float = 1.0) -> None:
 	"""The moon: a lit ball whose bright side faces the sun (``toward``, a screen direction), the lit share ``phase``, a
 	faint earthshine on the rest and a soft glow round it. ``radius`` is in device pixels."""
@@ -224,7 +234,7 @@ def _moon(acc: np.ndarray, px: float, py: float, radius: float, phase: float, to
 	_gauss(acc, px, py, R * 6.0, tint * 0.012 * glow, reach=3.0)
 
 
-def _stars(size: tuple, scale: float, lat: float, lon: float, when: datetime, limit: float, aberration: float = ABERRATION, crisp: bool = False, view: Optional[tuple] = None, moon: bool = True) -> QImage:
+def _stars(size: tuple, scale: float, lat: float, lon: float, when: datetime, limit: float, aberration: float = ABERRATION, crisp: bool = False, view: Optional[tuple] = None, moon: bool = True, dark: float = 1.0, sun: Optional[float] = None) -> QImage:
 	w, h = size
 	W, H = max(1, round(w * scale)), max(1, round(h * scale))
 	acc = np.zeros((3, H, W), dtype=np.float32)
@@ -250,18 +260,19 @@ def _stars(size: tuple, scale: float, lat: float, lon: float, when: datetime, li
 		fade = fade * 1.25 * (0.25 + 0.75 * height ** 0.8)
 	amp = _tint(bv[faint], 0.45) * (_faintPeak(seen[faint]) * fade)[:, None]
 	_dust(acc, px[faint], py[faint], amp.astype(np.float32), 0.42 + 0.22 * scale)
+	acc *= dark  # the stars go with the daylight; the moon and bright planets below stay (see ``_visible``)
 	for X, Y, m, name in skymap.planets(lat, lon, when, camera):
 		PX, PY = cx + X * radius, cy + Y * radius
 		if -margin <= PX <= W + margin and -margin <= PY <= H + margin:
 			alt = float(altitude(X, Y))
-			_splat(acc, PX, PY, m + float(_extinct(alt)), PLANET_COLORS.get(name, (255, 255, 255)), 1.0, scale, planet=True, aberration=aberration, centre=(cx, cy))
+			_splat(acc, PX, PY, m + float(_extinct(alt)), PLANET_COLORS.get(name, (255, 255, 255)), _visible(m, sun), scale, planet=True, aberration=aberration, centre=(cx, cy))
 	if moon:
 		found = skymap.moon(lat, lon, when, camera)
 		if found is not None:
 			MX, MY = cx + found['x'] * radius, cy + found['y'] * radius
 			if -margin * 4 <= MX <= W + margin * 4 and -margin * 4 <= MY <= H + margin * 4:
 				# bigger than true, as a star tracker draws it: about 1% of the width in radius, or half a degree is a handful of pixels
-				_moon(acc, MX, MY, max(found['radius'] * radius, 0.011 * W), found['phase'], found['toward'], float(10 ** (-0.4 * _extinct(found['alt']) * 0.3)))
+				_moon(acc, MX, MY, max(found['radius'] * radius, 0.011 * W), found['phase'], found['toward'], float(10 ** (-0.4 * _extinct(found['alt']) * 0.3)) * _visible(-12.0, sun))
 	light = (1.0 - np.exp(-EXPOSURE * acc)) ** ENCODE
 	return _pack(light, light.max(axis=0))
 
@@ -443,8 +454,8 @@ class _Build(QRunnable):
 		self.done.finished.emit(self.key, (stars, milky))
 
 
-def _render(size, scale, lat, lon, when, limit, strength, aberration=ABERRATION, style='photo', gain=1.0, crisp=False, view=None, moon=True):
-	return _stars(size, scale, lat, lon, when, limit, aberration, crisp, view, moon), (_milkyWay(size, lat, lon, when, strength, style, gain, view) if strength * gain > 0.02 else None)
+def _render(size, scale, lat, lon, when, limit, strength, aberration=ABERRATION, style='photo', gain=1.0, crisp=False, view=None, moon=True, dark=1.0, sun=None):
+	return _stars(size, scale, lat, lon, when, limit, aberration, crisp, view, moon, dark, sun), (_milkyWay(size, lat, lon, when, strength, style, gain, view) if strength * gain > 0.02 else None)
 
 
 class StarLayer:
@@ -485,11 +496,13 @@ class StarLayer:
 		gain = max(0.0, min(4.0, float(options.get('milky-way-gain', 1.0))))
 		strength = 0.0 if milky in (None, False) else min(1.0, max(0.0, (limit - 3.5) / 2.0))
 		view = _view(options)
+		dark = 1.0 if elevation is None else round(backdrop.twilight(elevation), 2)
+		sun = round(elevation) if elevation is not None else None
 		moonOn = options.get('star-moon', True) not in (False, 'false', 'off')
 		scale = max(0.5, min(3.0, round(scale * 4) / 4))
-		key = (round(size.width()), round(size.height()), scale, limit, lat, lon, bucket, round(strength, 1), options.get('star-aberration', 1.0), style, gain, crisp, view, moonOn)
+		key = (round(size.width()), round(size.height()), scale, limit, lat, lon, bucket, round(strength, 1), options.get('star-aberration', 1.0), style, gain, crisp, view, moonOn, dark, sun)
 		aberration = ABERRATION * float(options.get('star-aberration', 1.0))
-		args = ((round(size.width()), round(size.height())), scale, lat, lon, when, limit, round(strength, 1), aberration, style, gain, crisp, view, moonOn)
+		args = ((round(size.width()), round(size.height())), scale, lat, lon, when, limit, round(strength, 1), aberration, style, gain, crisp, view, moonOn, dark, sun)
 		if self._built is None or self._built[0] != key:
 			if pinned:
 				self._built = (key, _render(*args))

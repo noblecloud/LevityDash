@@ -152,6 +152,7 @@ class LevityScene(RendererScene):
 	#: plugin thread repaints on the GUI thread.
 	backdropReading = Signal(object)
 	backdropHaze = Signal(object)
+	backdropInput = Signal(str, object)
 	preventCollisions = False
 	editingMode = False
 	frozen: bool
@@ -175,6 +176,9 @@ class LevityScene(RendererScene):
 		self._backdropHaze = None
 		self._backdropBinding = None
 		self._hazeBinding = None
+		self._sunsetBindings = []
+		self._sunsetInputs = {}
+		self.backdropInput.connect(self._setBackdropInput)
 		self.backdropReading.connect(self._setBackdropReading)
 		self.backdropHaze.connect(self._setBackdropHaze)
 		theme.on_change(self._themeChanged, call_now=False)
@@ -195,6 +199,8 @@ class LevityScene(RendererScene):
 			self._bindBackdrop(follow)
 		if (haze := backdrop.hazeKey(value)) is not None:
 			self._bindHaze(haze)
+		for name, key in backdrop.sunsetKeys(value).items():
+			self._bindSunset(name, key)
 		self._starTimerFor(value)
 		self.refreshBackdrop()
 
@@ -221,7 +227,27 @@ class LevityScene(RendererScene):
 		if (source := openValueSource(key, 'background haze', 'the sky is drawn clear')) is not None:
 			self._hazeBinding = Binding(source, lambda reading: self.backdropHaze.emit(reading))
 
+	def _bindSunset(self, name: str, key: str) -> None:
+		"""Watch one input of the sunset mood (cloud layers, humidity, air quality); a key nothing publishes is left out."""
+		from LevityDash.lib.stateful import Binding
+		from LevityDash.lib.valuesource import openValueSource
+		if (source := openValueSource(key, f'background sunset {name}', 'the sunset keeps its default colours')) is not None:
+			self._sunsetBindings.append(Binding(source, lambda reading, name=name: self.backdropInput.emit(name, reading)))
+
+	def _setBackdropInput(self, name: str, reading) -> None:
+		try:
+			value = float(getattr(reading, 'value', reading))
+		except (TypeError, ValueError):
+			return
+		if self._sunsetInputs.get(name) != value:
+			self._sunsetInputs[name] = value
+			self.refreshBackdrop()
+
 	def _unbindBackdrop(self) -> None:
+		for binding in self._sunsetBindings:
+			binding.unlink()
+		self._sunsetBindings = []
+		self._sunsetInputs = {}
 		if self._backdropBinding is not None:
 			self._backdropBinding.unlink()
 			self._backdropBinding = None
@@ -300,10 +326,10 @@ class LevityScene(RendererScene):
 
 	def backdrop(self):
 		"""The resolved ground, kept until the spec, the theme or the scene size changes."""
-		key = (id(theme.active()), self._backdropSpec is None or repr(self._backdropSpec), self.sceneRect().getRect(), self._backdropValue, self._backdropHaze)
+		key = (id(theme.active()), self._backdropSpec is None or repr(self._backdropSpec), self.sceneRect().getRect(), self._backdropValue, self._backdropHaze, backdrop.sunsetMood(self._sunsetInputs))
 		if self._backdropCache is None or self._backdropCache[0] != key:
 			try:
-				ground = backdrop.decode(self._backdropSpec, value=self._backdropValue, haze=self._backdropHaze)
+				ground = backdrop.decode(self._backdropSpec, value=self._backdropValue, haze=self._backdropHaze, mood=backdrop.sunsetMood(self._sunsetInputs))
 			except Exception as error:
 				guiLog.error(f'background {self._backdropSpec!r}: {error}. Using the theme ground.')
 				ground = backdrop.decode(None)
@@ -347,7 +373,7 @@ class LevityScene(RendererScene):
 		One blit of a pixmap that is rebuilt every few minutes."""
 		if backdrop.starLimit(self._backdropSpec) is None:
 			return
-		alpha = backdrop.starAlpha(self._backdropValue, self._backdropHaze)
+		alpha = backdrop.skyAlpha(self._backdropValue, self._backdropHaze)
 		if alpha < 0.01:
 			return
 		from LevityDash.lib.ui.colors.starsky import StarLayer

@@ -38,6 +38,7 @@ scales:
   # The sun-following ground (`background: sky`), deeper and more saturated than `default` so the neon reads against
   # it: indigo night, a magenta dusk on the horizon, a deep blue day. Still dark enough for light text at every height.
   sky-top: {-18: '#020308', -12: '#04061a', -6: '#0b0c33', -2: '#170f45', 0: '#1a1a5a', 6: '#13246a', 20: '#0e2a74', 60: '#0b2a7c'}
+  sky-mid: {-18: '#03040f', -12: '#070824', -6: '#1b0f48', -2: '#3a1560', 0: '#6a2a80', 6: '#2f3a8c', 20: '#17389a', 60: '#123a96'}
   sky-horizon: {-18: '#05061a', -12: '#0a0b2a', -6: '#28134e', -2: '#5e1a66', 0: '#9a2f6a', 6: '#4f3a86', 20: '#1f4b98', 60: '#2659ac'}
 
 motion:
