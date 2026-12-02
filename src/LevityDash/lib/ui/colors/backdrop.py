@@ -57,7 +57,7 @@ class Backdrop:
 
 	__slots__ = ('color', 'stops', 'angle', 'space', 'wallpaper')
 
-	def __init__(self, color: Optional[QColor] = None, stops: tuple = (), angle: float = DEFAULT_ANGLE, space: str = 'srgb', wallpaper=None):
+	def __init__(self, color: Optional[QColor] = None, stops: tuple = (), angle: float = DEFAULT_ANGLE, space: str = 'oklab', wallpaper=None):
 		self.wallpaper = wallpaper
 		self.color = color
 		self.stops = stops
@@ -98,7 +98,7 @@ class Backdrop:
 		return QBrush(linearGradient(rect, self.angle, self.stops, self.space))
 
 
-def linearGradient(rect: QRectF, angle: float, stops, space: str = 'srgb') -> QLinearGradient:
+def linearGradient(rect: QRectF, angle: float, stops, space: str = 'oklab') -> QLinearGradient:
 	"""A gradient across ``rect`` in the CSS direction ``angle``, long enough that the corners reach the end stops."""
 	radians = math.radians(angle)
 	dx, dy = math.sin(radians), -math.cos(radians)
@@ -117,7 +117,7 @@ def _gradient(spec: Any, angle: float) -> Backdrop:
 	values = [float(item.value) for item in items]
 	low, span = min(values), (max(values) - min(values)) or 1.0
 	stops = tuple(sorted(((v - low) / span, item.color.QColor) for v, item in zip(values, items)))
-	return Backdrop(stops=stops, angle=angle, space=getattr(gradient, 'space', 'srgb'))
+	return Backdrop(stops=stops, angle=angle, space=getattr(gradient, 'space', 'oklab'))
 
 
 FOLLOW_KEYS = frozenset({'by', 'top', 'bottom', 'angle', 'haze', 'haze-strength', 'stars', 'star-time', 'star-place', 'milky-way', 'milky-way-gain', 'star-style', 'star-aberration', 'star-view', 'star-fov', 'star-moon', 'middle', 'sunset'})

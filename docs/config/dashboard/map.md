@@ -54,7 +54,7 @@ If a service cannot be reached the map keeps what it has and asks again a minute
 
 ## The colours
 
-The palettes are written in Oklch, so the middle of every ramp stays vivid instead of going grey the way an sRGB mix does (`lib/.../weathermap/palette.py`).
+The palettes are written in Oklch and mixed in Oklab, so a ramp goes straight from one colour to the next: vivid in the middle, no detour through every hue and no grey sag as in an sRGB mix (`lib/.../weathermap/palette.py`).
 
 `scheme:` picks the rain and temperature colours. In every scheme light rain is almost see-through and heavy rain nearly solid.
 

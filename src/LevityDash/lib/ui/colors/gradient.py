@@ -115,7 +115,7 @@ class MappedGradientValue:
 		return dumper.represent_mapping(cls.__name__, {'value': value, 'colors': data.color})
 
 
-def setStops(gradient, stops, space: str = 'srgb') -> None:
+def setStops(gradient, stops, space: str = 'oklab') -> None:
 	"""Add ``(position, QColor)`` stops to a Qt gradient. ``space='oklab'`` adds stops between them that mix in Oklab."""
 	if space == 'oklab' and len(stops) > 1:
 		pairs = [(p, (c.redF(), c.greenF(), c.blueF(), c.alphaF())) for p, c in stops]
@@ -128,7 +128,7 @@ def setStops(gradient, stops, space: str = 'srgb') -> None:
 
 class Gradient(dict[str, MappedGradientValue[GradientValueType]]):
 	#: How Qt gradients built from this one mix between stops: ``srgb`` (Qt's own) or ``oklab``.
-	space: str = 'srgb'
+	space: str = 'oklab'
 	__types__: ClassVar[Dict[Type, Type]] = {}
 	__presets__: ClassVar[Dict[str, 'Gradient']] = {}
 	__item__: ClassVar[Type] = MappedGradientValue[float]
@@ -143,7 +143,7 @@ class Gradient(dict[str, MappedGradientValue[GradientValueType]]):
 		def __genGradient(self):
 			T = self.localized
 			locations = (T - T.min())/np.ptp(T)
-			setStops(self, [(float(p), v.color.QColor) for p, v in zip(locations, self.activeStops)], getattr(self.values, 'space', 'srgb'))
+			setStops(self, [(float(p), v.color.QColor) for p, v in zip(locations, self.activeStops)], getattr(self.values, 'space', 'oklab'))
 
 		@cached_property
 		def activeStops(self) -> list:
@@ -518,7 +518,7 @@ class Gradient(dict[str, MappedGradientValue[GradientValueType]]):
 		``emission`` runs every stop colour through the emissive display chain (see ``Color.decode``).
 		"""
 		data = dict(data)
-		space = str(data.pop('space', 'srgb')).lower()
+		space = str(data.pop('space', 'oklab')).lower()
 		if space not in ('srgb', 'oklab'):
 			raise ValueError(f'gradient space must be srgb or oklab, not {space!r}')
 		if (emission := data.pop('emission', None)) not in (None, False):
