@@ -234,3 +234,15 @@ def test_a_plugin_keeps_its_two_url_sets_apart():
 	assert isinstance(plugin.airUrls, OpenMeteoAirURLs) and hasattr(plugin.airUrls, 'air_quality')
 	assert isinstance(plugin.urls, OpenMeteoURLs) and hasattr(plugin.urls, 'forecast')
 	assert plugin.urls is not plugin.airUrls
+
+
+def test_every_requested_air_quality_value_has_a_key():
+	"""Each hourly parameter asked of the air quality service must map to a key, or every refresh warns that it skipped one."""
+	from LevityDash.lib.plugins.builtin.OpenMeteo import air_quality_params
+	response = {'hourly': {'time': ['2026-12-01T18:00'], **{name: [1.0] for name in air_quality_params}}}
+	schema = make_schema()
+	dg = LevityDatagram(response, schema=schema, dataMap=schema.dataMaps.get('air_quality', {}))
+	keys = {str(k) for k in dg['hourly'][0].keys()}
+	for gas in ('carbonMonoxide', 'nitrogenDioxide', 'sulphurDioxide', 'ozone'):
+		assert f'environment.airQuality.{gas}' in keys
+	assert len([k for k in keys if k.startswith('environment.airQuality.')]) == len(air_quality_params)
