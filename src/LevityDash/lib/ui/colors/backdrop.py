@@ -130,7 +130,7 @@ SKY = {
 	'middle': '$sky-mid',
 	'bottom': '$sky-horizon',
 	'haze': 'environment.clouds.cover.cover',
-	'sunset': {'high': 'environment.clouds.cover.high', 'mid': 'environment.clouds.cover.mid', 'low': 'environment.clouds.cover.low', 'humidity': 'environment.humidity.humidity', 'aqi': 'environment.airQuality.index'},
+	'sunset': {'high': 'environment.clouds.cover.high', 'mid': 'environment.clouds.cover.mid', 'low': 'environment.clouds.cover.low', 'humidity': 'environment.humidity.humidity', 'aqi': 'environment.airQuality.index', 'pm25': 'environment.airQuality.pm25', 'aerosol': 'environment.airQuality.aerosol'},
 }
 
 

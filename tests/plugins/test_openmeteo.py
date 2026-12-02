@@ -213,3 +213,11 @@ def test_the_daily_group_is_not_the_hourly_one():
 	assert observations.grab(Period.Day) is daily
 	assert observations.grab(Period.Hour) is hourly
 	assert observations.grab(timedelta(days=1)) is daily
+
+
+def test_air_quality_response_resolves_to_air_keys():
+	response = {'hourly': {'time': ['2026-12-01T18:00'], 'pm2_5': [8.5], 'pm10': [12.0], 'aerosol_optical_depth': [0.12], 'dust': [3.0], 'us_aqi': [41]}}
+	schema = make_schema()
+	dg = LevityDatagram(response, schema=schema, dataMap=schema.dataMaps.get('air_quality', {}))
+	keys = {str(k) for k in dg['hourly'][0].keys()}
+	assert {'environment.airQuality.index', 'environment.airQuality.pm25', 'environment.airQuality.pm10', 'environment.airQuality.aerosol', 'environment.airQuality.dust'} <= keys

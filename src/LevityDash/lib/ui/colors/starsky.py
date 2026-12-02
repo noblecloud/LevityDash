@@ -37,7 +37,7 @@ EXPOSURE, ENCODE = 3.8, 0.74
 #: Stars brighter than this are drawn one by one (core, skirt, halo, aberration); fainter ones in one vectorised pass.
 BRIGHT = 4.5
 #: The default view: facing south, this many degrees across. ``star-view: all-sky`` is the whole dome overhead instead.
-VIEW_AZIMUTH, VIEW_FOV = 180.0, 100.0
+VIEW_AZIMUTH, VIEW_FOV = 180.0, 120.0
 #: Magnitudes lost per airmass: low stars dim (and the faint ones vanish) in the thick air near the horizon.
 EXTINCTION = 0.28
 AIRGLOW = (0.40, 0.75, 0.62)
@@ -558,7 +558,7 @@ class StarLayer:
 
 
 def _view(options: dict) -> Optional[tuple]:
-	"""``(azimuth, fov)`` in degrees of the picture, or ``None`` for the whole sky. The default faces south across 100
+	"""``(azimuth, fov)`` in degrees of the picture, or ``None`` for the whole sky. The default faces south across 120
 	degrees; ``star-view: all-sky`` is the dome overhead, ``star-view: north`` (or ``east``, ``west``, or a bearing) turns
 	it, ``star-fov`` sets the width."""
 	look = options.get('star-view', 'south')
