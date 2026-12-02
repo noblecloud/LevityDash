@@ -94,6 +94,17 @@ def _fringe(acc, px, py, sigma, amp, aberration, centre, reach=4.0):
 		_gauss(acc, centre[0] + dx * k, centre[1] + dy * k, sigma, float(amp[channel]), reach, channel)
 
 
+#: One bloom for everything bright (stars, planets, the moon): a skirt of 2.6 and a halo of 7 core widths, this share of the core's peak.
+BLOOM_SKIRT, BLOOM_HALO = 0.045, 0.012
+
+
+def _bloom(acc, px, py, size, tint, peak, aberration=0.0, centre=(0, 0), wide=True) -> None:
+	"""The glow round a bright body, the same law for all: widths follow the core's ``size``, light follows its ``peak``."""
+	_fringe(acc, px, py, size * 2.6, tint * peak * BLOOM_SKIRT, aberration, centre)
+	if wide:
+		_fringe(acc, px, py, size * 7.0, tint * peak * BLOOM_HALO, aberration, centre, reach=3.0)
+
+
 def _splat(acc, px, py, mag, rgb, fade, scale, planet=False, aberration=0.0, centre=(0, 0), bv=None, crisp=False):
 	"""One bright star (or planet): a core, a faint skirt, a halo on the brightest and glints on the very brightest.
 	Its colour is ``rgb`` (0-255) or, for a star, its B-V index ``bv``, more saturated the brighter it is."""
@@ -109,11 +120,9 @@ def _splat(acc, px, py, mag, rgb, fade, scale, planet=False, aberration=0.0, cen
 	tint = _lin(tuple(int(round(c + (255 - c) * whiteness)) for c in rgb))
 	tint = tint / tint.max()
 	_fringe(acc, px, py, size, tint * peak, aberration, centre)
-	_fringe(acc, px, py, size * 2.6, tint * peak * (0.05 if crisp else 0.10), aberration, centre)
+	_bloom(acc, px, py, size, tint, peak, aberration, centre, wide=not crisp and flux > 0.7)
 	if crisp:
 		return
-	if flux > 0.7:
-		_fringe(acc, px, py, size * 7.0, tint * peak * 0.035, aberration, centre, reach=3.0)
 	if mag < 0.3 and not planet:
 		_glints(acc, px, py, size, tint * peak * 0.05)
 
@@ -229,9 +238,8 @@ def _moon(acc: np.ndarray, px: float, py: float, radius: float, phase: float, to
 	body = (0.008 + 0.992 * lit) * (0.82 + 0.18 * w) * cover
 	tint = _lin((255, 246, 228))
 	acc[:, y0:y1, x0:x1] += (tint[:, None, None] * body[None]) * fade * 1.15
-	glow = phase ** 1.5 * fade
-	_gauss(acc, px, py, R * 2.2, tint * 0.05 * glow, reach=4.0)
-	_gauss(acc, px, py, R * 6.0, tint * 0.012 * glow, reach=3.0)
+	# the same bloom as a planet's, on the moon's scale: a core width of about a third of the disc, light by the lit share
+	_bloom(acc, px, py, R * 0.35, tint / tint.max(), 2.0 * max(phase, 0.08) * fade)
 
 
 def _stars(size: tuple, scale: float, lat: float, lon: float, when: datetime, limit: float, aberration: float = ABERRATION, crisp: bool = False, view: Optional[tuple] = None, moon: bool = True, dark: float = 1.0, sun: Optional[float] = None) -> QImage:
