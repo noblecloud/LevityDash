@@ -2,8 +2,10 @@
 
 Qt-free (numpy only), so the maths is testable without a display. Every ramp is a short list of
 stops `(t, L, C, h, alpha)` in Oklch: lightness, chroma, hue in degrees and opacity at position
-`t` in 0..1. Between stops `L`, `C` and alpha mix straight and the hue turns the short way round, so
-a ramp stays vivid through the middle where an sRGB mix would go muddy. `lut()` bakes a ramp into
+`t` in 0..1. Stops are written in Oklch because lightness, chroma and hue are easy to reason about, but
+between them the colour mixes in Oklab (a straight line through L, a, b) and alpha mixes straight. A hue
+turn would sweep through every hue on the way and paint a rainbow; the Oklab line takes the direct route, so
+blue to yellow passes through a soft neutral instead of green, and a ramp stays smooth and vivid. `lut()` bakes a ramp into
 `(256, 4)` straight-alpha bytes, and `colorize()` pushes a field of values through one.
 
 The look is original: light things are airy and nearly see-through, heavy things are saturated and
@@ -12,6 +14,7 @@ top). The lightness is chosen to sit on a dark sky and on a pale one.
 """
 from __future__ import annotations
 
+import math
 from functools import lru_cache
 from typing import Optional, Sequence
 
@@ -63,8 +66,8 @@ PRECIP_DARKSKY: tuple[Stop, ...] = (
 	(0.03, 0.82, 0.080, 240, 0.42),
 	(0.16, 0.74, 0.125, 248, 0.66),
 	(0.34, 0.64, 0.165, 256, 0.80),
-	(0.55, 0.52, 0.195, 266, 0.89),
-	(0.58, 0.88, 0.170, 98, 0.92),
+	(0.50, 0.54, 0.190, 266, 0.88),
+	(0.62, 0.86, 0.170, 98, 0.92),
 	(0.76, 0.77, 0.175, 62, 0.94),
 	(0.88, 0.64, 0.215, 32, 0.96),
 	(1.00, 0.56, 0.225, 12, 0.98),
@@ -111,9 +114,17 @@ def precipRamp(scheme: str = 'darksky') -> tuple[Stop, ...]:
 
 
 
-def _mix_hue(a: float, b: float, f: float) -> float:
-	delta = ((b - a + 180.0) % 360.0) - 180.0
-	return (a + delta*f) % 360.0
+def _oklab(stop: Stop) -> tuple[float, float, float]:
+	_, L, C, h, _ = stop
+	rad = math.radians(h)
+	return L, C*math.cos(rad), C*math.sin(rad)
+
+
+def _gamut(L: float, a: float, b: float) -> tuple[float, float, float]:
+	"""Oklab as encoded sRGB; out of gamut, the chroma is lowered (hue and lightness kept) rather than clipped."""
+	C = math.hypot(a, b)
+	h = math.degrees(math.atan2(b, a)) % 360.0
+	return oklch_srgb(L, C, h)
 
 
 def ramp(stops: Sequence[Stop], t: float) -> tuple[float, float, float, float]:
@@ -124,14 +135,12 @@ def ramp(stops: Sequence[Stop], t: float) -> tuple[float, float, float, float]:
 		if t <= high[0]:
 			span = (high[0] - low[0]) or 1.0
 			f = (t - low[0])/span
-			L = low[1] + (high[1] - low[1])*f
-			C = low[2] + (high[2] - low[2])*f
-			h = _mix_hue(low[3], high[3], f)
+			lab = [x + (y - x)*f for x, y in zip(_oklab(low), _oklab(high))]
 			a = low[4] + (high[4] - low[4])*f
-			r, g, b = oklch_srgb(L, C, h)
+			r, g, b = _gamut(*lab)
 			return r, g, b, a
 	last = stops[-1]
-	r, g, b = oklch_srgb(last[1], last[2], last[3])
+	r, g, b = _gamut(*_oklab(last))
 	return r, g, b, last[4]
 
 
@@ -169,30 +178,31 @@ def colorize(values: np.ndarray, table: np.ndarray, lo: float = 0.0, hi: float =
 
 # -- temperature ------------------------------------------------------------------------------------------------
 
+#: Opaque enough (0.9+) that the colour reads as itself: a translucent yellow over a dark basemap mixes to olive.
 #: `(°C on the built-in scale, L, C, h, alpha)`. The two stops at the comfort band's edges slide with `[Comfort]`
 #: (`comfort.shift`), so the quiet middle of the map is always the range you call comfortable.
 _TEMPERATURE: tuple[tuple[float, float, float, float, float], ...] = (
-	(-30.0, 0.60, 0.200, 300, 0.86),
-	(-15.0, 0.62, 0.200, 270, 0.86),
-	(-2.0, 0.74, 0.150, 225, 0.84),
-	(comfort.DEFAULT_LOW, 0.84, 0.120, 175, 0.74),
-	(comfort.DEFAULT_HIGH, 0.88, 0.150, 120, 0.74),
-	(30.0, 0.82, 0.190, 75, 0.84),
-	(37.0, 0.70, 0.240, 38, 0.88),
+	(-30.0, 0.60, 0.200, 300, 0.90),
+	(-15.0, 0.62, 0.200, 270, 0.90),
+	(-2.0, 0.74, 0.150, 225, 0.90),
+	(comfort.DEFAULT_LOW, 0.84, 0.120, 175, 0.90),
+	(comfort.DEFAULT_HIGH, 0.88, 0.150, 120, 0.90),
+	(30.0, 0.82, 0.190, 75, 0.90),
+	(37.0, 0.70, 0.240, 38, 0.90),
 	(45.0, 0.62, 0.260, 8, 0.90),
 	(52.0, 0.58, 0.240, 340, 0.92),
 )
 
 #: The temperature map of Dark Sky and the weather apps: purple frost, blue cold, green and yellow mild, red heat.
 _TEMPERATURE_VIVID: tuple[tuple[float, float, float, float, float], ...] = (
-	(-30.0, 0.50, 0.180, 305, 0.86),
-	(-15.0, 0.52, 0.200, 275, 0.86),
-	(-2.0, 0.66, 0.170, 245, 0.84),
-	(6.0, 0.78, 0.120, 205, 0.80),
-	(comfort.DEFAULT_LOW, 0.82, 0.150, 160, 0.78),
-	(comfort.DEFAULT_HIGH, 0.90, 0.170, 108, 0.78),
-	(28.0, 0.80, 0.170, 70, 0.84),
-	(34.0, 0.68, 0.210, 42, 0.88),
+	(-30.0, 0.50, 0.180, 305, 0.90),
+	(-15.0, 0.52, 0.200, 275, 0.90),
+	(-2.0, 0.66, 0.170, 245, 0.90),
+	(6.0, 0.78, 0.120, 205, 0.90),
+	(comfort.DEFAULT_LOW, 0.82, 0.150, 160, 0.90),
+	(comfort.DEFAULT_HIGH, 0.90, 0.170, 108, 0.90),
+	(28.0, 0.80, 0.170, 70, 0.90),
+	(34.0, 0.68, 0.210, 42, 0.90),
 	(42.0, 0.58, 0.230, 25, 0.90),
 	(52.0, 0.46, 0.190, 15, 0.92),
 )

@@ -1,5 +1,6 @@
 """The dashboard's ground: a flat colour or a gradient, from `background:` or the theme."""
 import pytest
+from PySide6.QtGui import QColor
 from PySide6.QtCore import QPointF, QRectF, Qt
 
 from LevityDash.lib.ui.colors import backdrop, theme
@@ -33,8 +34,8 @@ def test_stops_are_stretched_over_the_board():
 
 def test_angle_sets_the_direction():
 	rect = QRectF(0, 0, 200, 100)
-	down = backdrop.linearGradient(rect, backdrop.decode({'gradient': {0: '#000', 1: '#fff'}}).angle, [(0, Qt.black), (1, Qt.white)])
-	right = backdrop.linearGradient(rect, backdrop.decode({'gradient': {0: '#000', 1: '#fff'}, 'angle': 90}).angle, [(0, Qt.black), (1, Qt.white)])
+	down = backdrop.linearGradient(rect, backdrop.decode({'gradient': {0: '#000', 1: '#fff'}}).angle, [(0, QColor(0, 0, 0)), (1, QColor(255, 255, 255))])
+	right = backdrop.linearGradient(rect, backdrop.decode({'gradient': {0: '#000', 1: '#fff'}, 'angle': 90}).angle, [(0, QColor(0, 0, 0)), (1, QColor(255, 255, 255))])
 	assert down.start().x() == pytest.approx(down.finalStop().x()) and down.start().y() < down.finalStop().y()
 	assert right.start().y() == pytest.approx(right.finalStop().y()) and right.start().x() < right.finalStop().x()
 

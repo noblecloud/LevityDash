@@ -63,7 +63,8 @@ def test_oklab_mix_is_not_grey():
 
 def test_gradient_space_option():
 	from LevityDash.lib.ui.colors import Gradient
-	assert Gradient.decode({0: '#0000ff', 100: '#ffff00'}).space == 'srgb'
+	assert Gradient.decode({0: '#0000ff', 100: '#ffff00'}).space == 'oklab'
+	assert Gradient.decode({'space': 'srgb', 0: '#0000ff', 100: '#ffff00'}).space == 'srgb'
 	assert Gradient.decode({'space': 'oklab', 0: '#0000ff', 100: '#ffff00'}).space == 'oklab'
 	with pytest.raises(ValueError):
 		Gradient.decode({'space': 'lab', 0: '#0000ff'})

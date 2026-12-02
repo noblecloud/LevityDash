@@ -106,10 +106,13 @@ def test_the_schemes_differ_and_an_unknown_one_falls_back_to_dark_sky():
 	assert palette.precipRamp('nope') == palette.precipRamp('darksky')
 
 
-def test_hue_turns_the_short_way():
-	assert palette._mix_hue(350, 10, 0.5) == pytest.approx(0)
-	assert palette._mix_hue(10, 350, 0.5) == pytest.approx(0)
-	assert palette._mix_hue(100, 200, 0.5) == pytest.approx(150)
+def test_ramps_mix_in_oklab_without_sweeping_the_hues():
+	# blue to yellow goes straight through a soft neutral (Oklab), not round through cyan and green (an Oklch hue turn)
+	stops = ((0.0, 0.55, 0.19, 266, 1.0), (1.0, 0.88, 0.17, 98, 1.0))
+	r, g, b, _ = palette.ramp(stops, 0.5)
+	assert abs(r - b) < 0.2 and g > 0.5 and max(r, g, b) - min(r, g, b) < 0.4
+	# lightness never leaves the span of its stops
+	assert all(0.0 <= c <= 1.0 for c in palette.ramp(stops, 0.3)[:3])
 
 
 def test_colorize_makes_nan_clear_and_scales_opacity():
