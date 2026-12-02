@@ -1,4 +1,7 @@
 """The dashboard's ground: a flat colour or a gradient, from `background:` or the theme."""
+import math
+
+import numpy as np
 import pytest
 from PySide6.QtGui import QColor
 from PySide6.QtCore import QPointF, QRectF, Qt
@@ -264,3 +267,40 @@ def test_the_mood_moves_the_horizon_colour_only_near_the_horizon_sun():
 		return backdrop.decode(spec, value=sun, mood=mood).stops[-1][1].name()
 	assert bottom(vivid, 0) != bottom(dull, 0)
 	assert bottom(vivid, 40) == bottom(dull, 40) and bottom(vivid, -30) == bottom(dull, -30)
+
+
+def _moonLight(phase=1.0, toward=(1.0, 0.0), north=(0.0, -1.0), alt=math.radians(50), stars=0.0, size=240, radius=100):
+	from LevityDash.lib.ui.colors import starsky
+	acc = np.full((3, size, size), stars, dtype=np.float32)
+	starsky._moon(acc, size / 2, size / 2, radius, phase, toward, 1.0, north, (0.0, 0.0), alt)
+	return (1.0 - np.exp(-starsky.EXPOSURE * acc)) ** starsky.ENCODE
+
+
+def test_the_moon_is_a_textured_near_white_face_with_soft_grey_maria():
+	from LevityDash.lib.ui.colors import starsky
+	assert starsky._moonTexture() is not None
+	light = _moonLight()
+	face = light[:, 40:200, 40:200].mean(axis=0)
+	assert 0.6 < face.mean() < 0.95  # bright, not blown out
+	assert 0.05 < np.percentile(face, 95) - np.percentile(face, 5) < 0.35  # maria show, softly
+	r, g, b = (light[c, 120, 120] for c in range(3))
+	assert r >= g >= b and r - b < 0.12  # a hint of warmth, not yellow
+
+
+def test_the_moon_is_turned_so_its_north_is_where_the_sky_says():
+	# the northern maria (Imbrium, Serenitatis) are darker than the southern highlands (Tycho): north up, the top is darker
+	up = _moonLight(north=(0.0, -1.0)).mean(axis=0)
+	down = _moonLight(north=(0.0, 1.0)).mean(axis=0)
+	assert up[60:110, 60:180].mean() < up[130:180, 60:180].mean()
+	assert down[60:110, 60:180].mean() > down[130:180, 60:180].mean()
+
+
+def test_the_moon_hides_the_stars_behind_it_and_earthshine_only_lights_a_crescent():
+	from LevityDash.lib.ui.colors import starsky
+	crescent = _moonLight(phase=0.08, stars=0.5)
+	half = _moonLight(phase=0.5, stars=0.5)
+	sky = (1.0 - math.exp(-starsky.EXPOSURE * 0.5)) ** starsky.ENCODE
+	dark = (60, 120)  # on the disc, on the side away from the sun (the sun is to the right)
+	assert crescent[:, dark[1], dark[0]].max() < sky * 0.5  # the stars are gone behind it
+	assert crescent[:, dark[1], dark[0]].max() > half[:, dark[1], dark[0]].max() + 0.01  # earthshine on the crescent only
+	assert half[:, 5, 5].max() == pytest.approx(sky, abs=0.02)  # off the disc nothing changes

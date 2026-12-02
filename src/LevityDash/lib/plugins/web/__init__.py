@@ -129,14 +129,16 @@ class URLs(metaclass=URLsMeta):
 		return self.base
 
 	def __get__(self, instance, owner):
-		if instance in self.__instances:
-			return self.__instances[instance]
+		# one URLs per (descriptor, plugin): a plugin may hold several (a second host), and they must not share an entry
+		key = (id(self), instance)
+		if key in self.__instances:
+			return self.__instances[key]
 		new = type(self)(plugin=instance)
-		self.__instances[instance] = new
+		self.__instances[key] = new
 		return new
 
 	def __set__(self, instance, value):
-		self.__instances[instance] = value
+		self.__instances[(id(self), instance)] = value
 
 	# def __getattribute__(self, key):
 	# 	if not key.startswith('__') and key in self.__dict__:

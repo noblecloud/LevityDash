@@ -221,3 +221,16 @@ def test_air_quality_response_resolves_to_air_keys():
 	dg = LevityDatagram(response, schema=schema, dataMap=schema.dataMaps.get('air_quality', {}))
 	keys = {str(k) for k in dg['hourly'][0].keys()}
 	assert {'environment.airQuality.index', 'environment.airQuality.pm25', 'environment.airQuality.pm10', 'environment.airQuality.aerosol', 'environment.airQuality.dust'} <= keys
+
+
+def test_a_plugin_keeps_its_two_url_sets_apart():
+	"""The forecast and air-quality URLs are separate descriptors on one plugin; they once shared one cache entry, so
+	whichever was read first answered for both (``'OpenMeteoURLs' object has no attribute 'air_quality'``)."""
+	from LevityDash.lib.plugins.builtin.OpenMeteo import OpenMeteo, OpenMeteoAirURLs, OpenMeteoURLs
+	for order in ((OpenMeteo.urls, OpenMeteo.airUrls), (OpenMeteo.airUrls, OpenMeteo.urls)):
+		assert isinstance(OpenMeteo.urls, OpenMeteoURLs)
+		assert isinstance(OpenMeteo.airUrls, OpenMeteoAirURLs)
+	plugin = object.__new__(OpenMeteo)
+	assert isinstance(plugin.airUrls, OpenMeteoAirURLs) and hasattr(plugin.airUrls, 'air_quality')
+	assert isinstance(plugin.urls, OpenMeteoURLs) and hasattr(plugin.urls, 'forecast')
+	assert plugin.urls is not plugin.airUrls

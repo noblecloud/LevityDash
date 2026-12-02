@@ -135,3 +135,13 @@ def test_the_moon_has_a_phase_a_size_and_a_side_facing_the_sun():
 	assert found['radius'] == pytest.approx(math.radians(0.26), rel=0.1)
 	assert math.hypot(*found['toward']) == pytest.approx(1.0)
 	assert skymap.moon(37.4, -76.5, datetime(2026, 12, 17, 15, 0, tzinfo=timezone.utc)) is None
+
+
+def test_the_moon_knows_which_way_its_north_points_and_how_it_librates():
+	found = skymap.moon(40.7, -74.0, WHEN, (math.pi, 0.5))
+	assert found is not None
+	assert math.hypot(*found['north']) == pytest.approx(1.0, abs=1e-6)
+	# from the northern hemisphere, facing south with the moon high, lunar north points up the screen (y down), tilted
+	assert found['north'][1] < -0.5
+	b, l = found['libration']
+	assert abs(math.degrees(b)) < 8 and abs(math.degrees(l)) < 9

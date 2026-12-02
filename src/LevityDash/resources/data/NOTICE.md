@@ -16,3 +16,11 @@ The Milky Way from **Deep Star Maps 2020**, NASA/Goddard Space Flight Center Sci
 (`milkyway_2020_4k_gal.exr`) was cropped to galactic latitude +50 to -50 degrees and written as an 8-bit JPEG with an
 asinh stretch (`MW_STRETCH`, `MW_TOP` in `lib/ui/colors/starsky.py` undo it). NASA imagery is not copyrighted; ESA
 Gaia data is used under its terms of use with the credit above.
+
+## moon.npz
+
+The moon from NASA's **CGI Moon Kit**, NASA/Goddard Space Flight Center Scientific Visualization Studio
+(https://svs.gsfc.nasa.gov/4720): the LRO/LROC colour mosaic (`lroc_color_2k.jpg`) and the LRO/LOLA elevation map
+(`ldem_4.tif`). Both were reprojected to an azimuthal-equidistant picture about the sub-Earth point, 105 degrees out,
+the colour turned into an illustrated albedo and the elevation band-passed to the scale of big craters
+(`devtools/make_moon_texture.py`). NASA imagery is not copyrighted.
