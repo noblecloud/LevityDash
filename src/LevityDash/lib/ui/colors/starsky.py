@@ -215,9 +215,56 @@ def _visible(mag: float, sun: Optional[float]) -> float:
 	return float(max(floor, np.clip((reach - sun) / (reach + 3.0), 0.0, 1.0)))
 
 
-def _moon(acc: np.ndarray, px: float, py: float, radius: float, phase: float, toward: tuple, fade: float = 1.0) -> None:
-	"""The moon: a lit ball whose bright side faces the sun (``toward``, a screen direction), the lit share ``phase``, a
-	faint earthshine on the rest and a soft glow round it. ``radius`` is in device pixels."""
+MOON_TEXTURE = Path(__file__).resolve().parents[3] / 'resources' / 'data' / 'moon.npz'
+MOON_RADIUS_KM = 1737.4
+#: The moon as the eye sees it: a bright, near-white face (``MOON_BASE`` plus ``MOON_CONTRAST`` times the albedo, so the
+#: maria are a soft grey), a hint of warmth, and crater relief (``MOON_RELIEF``) only where the light grazes.
+MOON_BASE, MOON_CONTRAST, MOON_RELIEF = 0.70, 0.20, 14.0
+MOON_TINT, MOON_DUSK = (1.0, 0.965, 0.90), (1.0, 0.84, 0.68)  # warm enough that the night blue added over it leaves it neutral
+EARTHSHINE = (0.12 * 0.62, 0.12 * 0.70, 0.12 * 0.86)
+
+
+@lru_cache(maxsize=1)
+def _moonTexture() -> Optional[tuple]:
+	"""``(albedo, height, reach)``: the near side as an azimuthal-equidistant picture about the sub-Earth point
+	(``devtools/make_moon_texture.py``), albedo 0-1, height in km, ``reach`` its radius in radians."""
+	try:
+		with np.load(MOON_TEXTURE) as data:
+			return data['albedo'].astype(np.float32) / 255.0, data['height'].astype(np.float32), math.radians(float(data['reach']))
+	except Exception:  # a missing or broken file leaves a plain lit ball
+		return None
+
+
+def _moonSample(image: np.ndarray, reach: float, lat: np.ndarray, lon: np.ndarray) -> np.ndarray:
+	"""Bilinear lookup of selenographic ``lat``/``lon`` (radians) in an azimuthal-equidistant ``image``."""
+	from scipy import ndimage
+	n = image.shape[0]
+	rho = np.arccos(np.clip(np.cos(lat) * np.cos(lon), -1.0, 1.0))
+	bearing = np.arctan2(np.cos(lat) * np.sin(lon), np.sin(lat))
+	r = rho / reach * (n / 2)
+	return ndimage.map_coordinates(image, [n / 2 - r * np.cos(bearing) - 0.5, n / 2 + r * np.sin(bearing) - 0.5], order=1, mode='nearest')
+
+
+def _untone(display: np.ndarray) -> np.ndarray:
+	"""The light that the tone curve (EXPOSURE, ENCODE) turns into ``display``, so the moon lands on the screen at the
+	values it was designed at."""
+	return -np.log(1.0 - np.clip(display, 0.0, 0.985) ** (1.0 / ENCODE)) / EXPOSURE
+
+
+def _turn(x, y, z, libration: tuple) -> tuple:
+	"""From the view (x lunar east, y lunar north, z towards us) into the moon's own frame: tip by the libration in
+	latitude, then turn by the one in longitude, so z lands on the selenographic point facing us."""
+	b, l = libration
+	y1, z1 = y * math.cos(b) + z * math.sin(b), -y * math.sin(b) + z * math.cos(b)
+	return x * math.cos(l) + z1 * math.sin(l), y1, -x * math.sin(l) + z1 * math.cos(l)
+
+
+def _moon(acc: np.ndarray, px: float, py: float, radius: float, phase: float, toward: tuple, fade: float = 1.0,
+          north: tuple = (0.0, -1.0), libration: tuple = (0.0, 0.0), alt: float = math.pi / 2) -> None:
+	"""The moon as an illustration on a lit sphere: the NASA albedo and LOLA relief (``moon.npz``) turned to show lunar
+	``north`` (a screen direction) and the ``libration`` (radians) facing us, lit from ``toward`` (the sun's screen
+	direction) with the lit share ``phase``. Stars behind the disc are hidden; the dark side lets the sky through with a
+	faint earthshine that only a crescent shows; low down the air dims and warms it. ``radius`` is in device pixels."""
 	R = max(radius, 1.0)
 	cosI = float(np.clip(2 * phase - 1, -1, 1))  # cos of the phase angle: full moon 1, new -1
 	sinI = math.sqrt(1 - cosI * cosI)
@@ -226,20 +273,49 @@ def _moon(acc: np.ndarray, px: float, py: float, radius: float, phase: float, to
 	x0, x1, y0, y1 = max(0, int(px) - n), min(width, int(px) + n + 1), max(0, int(py) - n), min(height, int(py) + n + 1)
 	if x0 >= x1 or y0 >= y1:
 		return
-	X = (np.arange(x0, x1, dtype=np.float32) + 0.5 - px)[None, :]
-	Y = (np.arange(y0, y1, dtype=np.float32) + 0.5 - py)[:, None]
-	dist = np.hypot(X, Y)
-	cover = np.clip(R + 0.5 - dist, 0.0, 1.0)
-	u = (X * toward[0] + Y * toward[1]) / R  # along the sun's direction
-	v = (-X * toward[1] + Y * toward[0]) / R
-	r2 = np.clip(u * u + v * v, 0.0, 1.0)
-	w = np.sqrt(1.0 - r2)
-	lit = np.clip((u * sinI + w * cosI) * 6.0 + 0.5, 0.0, 1.0)  # a soft terminator
-	body = (0.008 + 0.992 * lit) * (0.82 + 0.18 * w) * cover
-	tint = _lin((255, 246, 228))
-	acc[:, y0:y1, x0:x1] += (tint[:, None, None] * body[None]) * fade * 1.15
+	X = (np.arange(x0, x1, dtype=np.float32) + 0.5 - px)[None, :] / R
+	Y = (np.arange(y0, y1, dtype=np.float32) + 0.5 - py)[:, None] / R
+	cover = np.clip((1.0 - np.hypot(X, Y)) * R + 0.5, 0.0, 1.0)
+	acc[:, y0:y1, x0:x1] *= 1.0 - cover  # the moon stands in front of the stars
+	nx, ny = north
+	ex, ey = -ny, nx  # lunar east: on the right when north is up (we see the near side, not a mirror)
+	vx, vy = X * ex + Y * ey, X * nx + Y * ny
+	vz = np.sqrt(np.clip(1.0 - vx * vx - vy * vy, 0.0, 1.0))
+	te, tn = toward[0] * ex + toward[1] * ey, toward[0] * nx + toward[1] * ny
+	bx, by, bz = _turn(vx, vy, vz, libration)
+	L = _turn(sinI * te, sinI * tn, cosI, libration)
+	lat, lon = np.arcsin(np.clip(by, -1.0, 1.0)), np.arctan2(bx, bz)
+	ball = bx * L[0] + by * L[1] + bz * L[2]
+	lit = np.clip(ball * 10.0 + 0.55, 0.0, 1.0)  # a crisp but not hard terminator
+	texture = _moonTexture()
+	if texture is not None:
+		albedo, relief, reach = texture
+		a = _moonSample(albedo, reach, lat, lon)
+		# slopes from the height either side, east and north, as km of rise over km of ground
+		d = 1.5 * reach / relief.shape[0]
+		coslat = np.maximum(np.cos(lat), 0.15)
+		slopeE = (_moonSample(relief, reach, lat, lon + d / coslat) - _moonSample(relief, reach, lat, lon - d / coslat)) / (2 * d * MOON_RADIUS_KM) * MOON_RELIEF
+		slopeN = (_moonSample(relief, reach, lat + d, lon) - _moonSample(relief, reach, lat - d, lon)) / (2 * d * MOON_RADIUS_KM) * MOON_RELIEF
+		sl, cl, so, co = np.sin(lat), np.cos(lat), np.sin(lon), np.cos(lon)
+		mx = bx - slopeE * co + slopeN * sl * so
+		my = by - slopeN * cl
+		mz = bz + slopeE * so + slopeN * sl * co
+		local = (mx * L[0] + my * L[1] + mz * L[2]) / np.sqrt(mx * mx + my * my + mz * mz)
+		grazing = np.exp(-np.clip(ball, 0.0, 1.0) / 0.25) * vz  # relief shows only where the light skims the ground
+		rel = (local - ball) * grazing
+	else:
+		a, rel = np.full_like(ball, 0.6), 0.0
+	face = (MOON_BASE + MOON_CONTRAST * a) * (0.86 + 0.14 * np.sqrt(np.clip(ball, 0.0, 1.0)) + 0.7 * rel)
+	dusk = math.exp(-max(math.degrees(alt), 0.0) / 6.0)  # low down the air warms it
+	tint = np.array([t + (w - t) * dusk for t, w in zip(MOON_TINT, MOON_DUSK)], dtype=np.float32)
+	display = (face * lit * cover)[None] * tint[:, None, None] * fade
+	# earthshine: the eye only finds it beside a thin crescent
+	shine = max(0.0, 1.0 - phase / 0.4) ** 2 * (0.7 + 0.3 * a) * (1.0 - lit) * cover * fade
+	display = display + shine[None] * np.array(EARTHSHINE, dtype=np.float32)[:, None, None]
+	acc[:, y0:y1, x0:x1] += _untone(display)
 	# the same bloom as a planet's, on the moon's scale: a core width of about a third of the disc, light by the lit share
-	_bloom(acc, px, py, R * 0.35, tint / tint.max(), 2.0 * max(phase, 0.08) * fade)
+	# (small in light: the tone curve lifts faint light a lot, so 0.1 here is a halo of a few percent on the screen)
+	_bloom(acc, px, py, R * 0.35, tint / tint.max(), 0.1 * max(phase, 0.08) * fade)
 
 
 def _stars(size: tuple, scale: float, lat: float, lon: float, when: datetime, limit: float, aberration: float = ABERRATION, crisp: bool = False, view: Optional[tuple] = None, moon: bool = True, dark: float = 1.0, sun: Optional[float] = None) -> QImage:
@@ -280,7 +356,7 @@ def _stars(size: tuple, scale: float, lat: float, lon: float, when: datetime, li
 			MX, MY = cx + found['x'] * radius, cy + found['y'] * radius
 			if -margin * 4 <= MX <= W + margin * 4 and -margin * 4 <= MY <= H + margin * 4:
 				# bigger than true, as a star tracker draws it: about 1% of the width in radius, or half a degree is a handful of pixels
-				_moon(acc, MX, MY, max(found['radius'] * radius, 0.011 * W), found['phase'], found['toward'], float(10 ** (-0.4 * _extinct(found['alt']) * 0.3)) * _visible(-12.0, sun))
+				_moon(acc, MX, MY, max(found['radius'] * radius, 0.011 * W), found['phase'], found['toward'], float(10 ** (-0.4 * _extinct(found['alt']) * 0.3)) * _visible(-12.0, sun), found.get('north', (0.0, -1.0)), found.get('libration', (0.0, 0.0)), found['alt'])
 	light = (1.0 - np.exp(-EXPOSURE * acc)) ** ENCODE
 	return _pack(light, light.max(axis=0))
 

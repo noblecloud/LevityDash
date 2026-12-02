@@ -164,7 +164,8 @@ def planets(lat: float, lon: float, when: Optional[datetime] = None, view: Optio
 def moon(lat: float, lon: float, when: Optional[datetime] = None, view: Optional[tuple] = None) -> Optional[dict]:
 	"""The moon as the sky shows it, or ``None`` when it is down: its place on the chart (``x``, ``y``), its altitude and
 	``radius`` (radians), the lit share (``phase``, 0 to 1) and ``toward``, the screen direction ``(dx, dy)`` of the sun from
-	the moon, which is where the bright edge faces."""
+	the moon, which is where the bright edge faces, ``north`` the screen direction of the moon's north pole and
+	``libration`` the selenographic ``(latitude, longitude)`` facing us, in radians."""
 	import ephem
 	when = when or datetime.now(timezone.utc)
 	observer = ephem.Observer()
@@ -178,7 +179,26 @@ def moon(lat: float, lon: float, when: Optional[datetime] = None, view: Optional
 	sx, sy = place(sun)
 	dx, dy = float(sx - mx), float(sy - my)
 	length = math.hypot(dx, dy) or 1.0
-	return {'x': float(mx), 'y': float(my), 'alt': float(moon.alt), 'radius': math.radians(float(moon.size) / 7200.0), 'phase': float(moon.phase) / 100.0, 'toward': (dx / length, dy / length)}
+	# lunar north on the screen: a point a little way from the moon towards the lunar pole (IAU, J2000), charted
+	pole = _unit(math.radians(269.9949), math.radians(66.5392))
+	here = _unit(float(moon.a_ra), float(moon.a_dec))
+	step = pole - here * float(np.dot(pole, here))
+	step = here + step / (np.linalg.norm(step) or 1.0) * math.radians(0.5)
+	mark = ephem.FixedBody()
+	mark._ra, mark._dec, mark._epoch = math.atan2(step[1], step[0]) % (2 * math.pi), math.asin(step[2] / np.linalg.norm(step)), ephem.J2000
+	mark.compute(observer)
+	nx, ny = place(mark)
+	nx, ny = float(nx - mx), float(ny - my)
+	reach = math.hypot(nx, ny) or 1.0
+	return {
+		'x': float(mx), 'y': float(my), 'alt': float(moon.alt), 'radius': math.radians(float(moon.size) / 7200.0),
+		'phase': float(moon.phase) / 100.0, 'toward': (dx / length, dy / length), 'north': (nx / reach, ny / reach),
+		'libration': (float(moon.libration_lat), float(moon.libration_long)),
+	}
+
+
+def _unit(ra: float, dec: float) -> np.ndarray:
+	return np.array([math.cos(dec) * math.cos(ra), math.cos(dec) * math.sin(ra), math.sin(dec)])
 
 
 def moonlight(lat: float, lon: float, when: Optional[datetime] = None) -> float:
