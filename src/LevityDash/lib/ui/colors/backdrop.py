@@ -17,6 +17,7 @@ stops written in place) that are read at the reading's value, and the ground is 
 	background:
 	  by: astronomy.sun.elevation     # the sun's height in degrees
 	  top: $sky-top                   # the colour overhead at that height
+	  middle: $sky-mid                # optional: a colour between them (the violet band over the horizon glow)
 	  bottom: $sky-horizon            # the colour at the horizon at that height
 	  angle: 180                      # optional, as above
 
@@ -119,15 +120,17 @@ def _gradient(spec: Any, angle: float) -> Backdrop:
 	return Backdrop(stops=stops, angle=angle, space=getattr(gradient, 'space', 'srgb'))
 
 
-FOLLOW_KEYS = frozenset({'by', 'top', 'bottom', 'angle', 'haze', 'haze-strength', 'stars', 'star-time', 'star-place', 'milky-way', 'milky-way-gain', 'star-style', 'star-aberration', 'star-view', 'star-fov', 'star-moon'})
+FOLLOW_KEYS = frozenset({'by', 'top', 'bottom', 'angle', 'haze', 'haze-strength', 'stars', 'star-time', 'star-place', 'milky-way', 'milky-way-gain', 'star-style', 'star-aberration', 'star-view', 'star-fov', 'star-moon', 'middle', 'sunset'})
 HAZE_STRENGTH = 0.8
 
 #: What ``background: sky`` stands for: the sun's height, the theme's two sky scales, greyed by cloud cover.
 SKY = {
 	'by': 'astronomy.sun.elevation',
 	'top': '$sky-top',
+	'middle': '$sky-mid',
 	'bottom': '$sky-horizon',
 	'haze': 'environment.clouds.cover.cover',
+	'sunset': {'high': 'environment.clouds.cover.high', 'mid': 'environment.clouds.cover.mid', 'low': 'environment.clouds.cover.low', 'humidity': 'environment.humidity.humidity', 'aqi': 'environment.airQuality.index', 'pm25': 'environment.airQuality.pm25', 'aerosol': 'environment.airQuality.aerosol'},
 }
 
 
@@ -161,6 +164,14 @@ def follows(spec: Any) -> Optional[str]:
 	return None
 
 
+def sunsetKeys(spec: Any) -> dict:
+	"""The ``sunset:`` of a following ground: input name to the key or expression it reads (``{}`` for none)."""
+	spec = normalize(spec)
+	if isinstance(spec, dict) and 'by' in spec and isinstance(spec.get('sunset'), dict):
+		return {str(k): v for k, v in spec['sunset'].items() if isinstance(v, str) and v.strip()}
+	return {}
+
+
 def hazeKey(spec: Any) -> Optional[str]:
 	"""The key or expression a following ground's ``haze`` reads (cloud cover, a percentage), or ``None``."""
 	spec = normalize(spec)
@@ -168,6 +179,57 @@ def hazeKey(spec: Any) -> Optional[str]:
 		haze = spec.get('haze')
 		return haze if isinstance(haze, str) and haze.strip() else None
 	return None
+
+
+def _share(value: Any) -> Optional[float]:
+	"""A cloud cover or humidity reading as a share, 0 to 1 (a percentage reads as that), or ``None``."""
+	try:
+		v = float(value)
+	except (TypeError, ValueError):
+		return None
+	return min(1.0, max(0.0, v / 100.0 if v > 1.0 else v))
+
+
+def sunsetMood(inputs: dict) -> Optional[tuple]:
+	"""How vivid and how red today's dawn and dusk are, from the weather and the air: ``(vivid, warm, pink)``, or ``None``
+	when nothing is known (the default colours stand).
+
+	``inputs`` may hold ``high``, ``mid``, ``low`` (cloud cover shares or percentages), ``humidity``, and the air: ``aqi``
+	(US index), ``pm25`` (ug/m3) or ``aerosol`` (aerosol optical depth). Real skies: broken high and middle cloud lit from
+	below is the drama (``pink`` rises with it), a clear sky is plain, thick low cloud or wet air mutes everything; a little
+	smoke or dust (moderate pollution) scatters the blue away and makes the sun redder (``warm``), a lot turns it a dim
+	brown. ``vivid`` multiplies the colour strength (about 0.5 to 1.5); ``warm`` and ``pink`` are 0 to 1."""
+	high, mid, low = (_share(inputs.get(k)) for k in ('high', 'mid', 'low'))
+	humidity = _share(inputs.get('humidity'))
+	air = []
+	for key, scale in (('aqi', 150.0), ('pm25', 55.0), ('aerosol', 0.8)):
+		try:
+			air.append(min(1.0, max(0.0, float(inputs[key]) / scale)))
+		except (KeyError, TypeError, ValueError):
+			pass
+	if high is None and mid is None and low is None and humidity is None and not air:
+		return None
+	up = max(v for v in (high, mid, 0.0) if v is not None)  # the cloud a sunset lights from below
+	floor = min(1.0, (low or 0.0) * 1.3)
+	drama = 0.45 + 0.55 * max(0.0, 1.0 - abs(up - 0.5) / 0.5) * (1.0 - floor) - 0.4 * max(0.0, (low or 0.0) - 0.5) / 0.5
+	if humidity is not None and humidity > 0.8:
+		drama -= 0.25 * (humidity - 0.8) / 0.2
+	pollution = max(air) if air else 0.0
+	drama += 0.18 * math.sin(math.pi * min(1.0, pollution / 0.7)) if pollution < 0.7 else -0.35 * (pollution - 0.7) / 0.3
+	warm = min(1.0, pollution * 1.4)
+	vivid = 0.55 + 0.9 * min(1.0, max(0.0, drama))
+	return round(vivid, 2), round(warm, 2), round(min(1.0, up * 1.3) if up else 0.0, 2)
+
+
+def _mooded(color: QColor, mood: tuple, weight: float, rotate: float) -> QColor:
+	"""``color`` with its colour strength scaled by the mood's ``vivid`` and its hue turned ``rotate`` degrees (towards red
+	is negative), both by ``weight`` (1 at the horizon sun, fading to 0 by day and night)."""
+	L, a, b = srgb_to_oklab((color.redF(), color.greenF(), color.blueF()))
+	k = 1.0 + (mood[0] - 1.0) * weight
+	angle = math.radians(rotate * weight)
+	a, b = k * (a * math.cos(angle) - b * math.sin(angle)), k * (a * math.sin(angle) + b * math.cos(angle))
+	out = oklab_to_srgb((L, a, b))
+	return QColor.fromRgbF(*(min(1.0, max(0.0, c)) for c in out), color.alphaF())
 
 
 def _hazed(color: QColor, share: float) -> QColor:
@@ -195,7 +257,7 @@ def _sample(spec: Any, value: float) -> QColor:
 	return items[-1].color.QColor
 
 
-def _follow(spec: dict, value: Optional[float], active: _theme.Theme, haze: Optional[float] = None) -> Backdrop:
+def _follow(spec: dict, value: Optional[float], active: _theme.Theme, haze: Optional[float] = None, mood: Optional[tuple] = None) -> Backdrop:
 	unknown = set(spec) - FOLLOW_KEYS
 	if unknown:
 		raise _theme.ThemeError(f'background: unknown keys {sorted(map(str, unknown))}; expected {", ".join(sorted(FOLLOW_KEYS))}')
@@ -206,13 +268,23 @@ def _follow(spec: dict, value: Optional[float], active: _theme.Theme, haze: Opti
 		return Backdrop(color=active.color('background').QColor)
 	angle = float(spec.get('angle', DEFAULT_ANGLE))
 	top, bottom = _sample(spec['top'], value), _sample(spec['bottom'], value)
+	middle = _sample(spec['middle'], value) if spec.get('middle') else None
+	if mood is not None and value is not None:
+		weight = math.exp(-(value / 7.0) ** 2)  # strongest with the sun on the horizon, gone an hour or so either side
+		if weight > 0.01:
+			top = _mooded(top, mood, weight * 0.4, 0.0)
+			middle = _mooded(middle, mood, weight, 14.0 * mood[2] - 6.0 * mood[1]) if middle is not None else None  # pink with high cloud
+			bottom = _mooded(bottom, mood, weight, -26.0 * mood[1] + 4.0 * (1.0 - mood[2]))  # smoke and dust turn it red, a clear sky gold
 	share = min(1.0, max(0.0, haze)) * float(spec.get('haze-strength', HAZE_STRENGTH)) if haze is not None else 0.0
 	if share > 0:
 		top, bottom = _hazed(top, share), _hazed(bottom, share)
+		middle = _hazed(middle, share) if middle is not None else None
+	if middle is not None:  # a band between them, so dawn and dusk read as violet over orange, not one smear
+		return Backdrop(stops=((0.0, top), (0.6, middle), (1.0, bottom)), angle=angle, space='oklab')
 	return Backdrop(stops=((0.0, top), (1.0, bottom)), angle=angle, space='oklab')
 
 
-def decode(spec: Any = None, active: Optional[_theme.Theme] = None, value: Optional[float] = None, haze: Optional[float] = None) -> Backdrop:
+def decode(spec: Any = None, active: Optional[_theme.Theme] = None, value: Optional[float] = None, haze: Optional[float] = None, mood: Optional[tuple] = None) -> Backdrop:
 	"""The ground a ``background:`` value names, read against ``active`` (default: the active theme).
 
 	``value`` is the current reading of a ground that follows one (``by:``); ``None`` until it has one.
@@ -222,7 +294,7 @@ def decode(spec: Any = None, active: Optional[_theme.Theme] = None, value: Optio
 	angle = DEFAULT_ANGLE
 	spec = normalize(spec)
 	if isinstance(spec, dict) and 'by' in spec:
-		return _follow(spec, value, active, haze)
+		return _follow(spec, value, active, haze, mood)
 	if isinstance(spec, dict) and 'image' in spec:
 		from LevityDash.lib.ui.colors.wallpaper import Wallpaper
 		return Backdrop(color=active.color('background').QColor, wallpaper=Wallpaper(spec, active))
@@ -288,10 +360,19 @@ def twilight(elevation: Optional[float]) -> float:
 	return t * t * (3 - 2 * t)
 
 
+def skyAlpha(elevation: Optional[float], haze: Optional[float] = None) -> float:
+	"""How visible the sky layer is as a whole, 0 to 1: it is drawn by day too, because the moon and bright planets
+	show then (the stars thin out inside the layer, by ``twilight``), and thinned a little by cloud."""
+	if elevation is None:
+		return 0.0
+	cloud = min(1.0, max(0.0, haze)) if haze is not None else 0.0
+	return 1.0 - 0.45 * cloud
+
+
 def starAlpha(elevation: Optional[float], haze: Optional[float] = None) -> float:
 	"""How visible the star layer is, 0 to 1: none while the sun is up, full in the dark, thinned by cloud."""
 	cloud = min(1.0, max(0.0, haze)) if haze is not None else 0.0
 	return twilight(elevation) * (1.0 - 0.45 * cloud)
 
 
-__all__ = ('starLimit', 'starOptions', 'starAlpha', 'twilight', 'STAR_LIMIT', 'BACKDROP_SCALE', 'Backdrop', 'DEFAULT_ANGLE', 'SKY', 'decode', 'follows', 'hazeKey', 'linearGradient', 'normalize')
+__all__ = ('starLimit', 'starOptions', 'starAlpha', 'skyAlpha', 'sunsetKeys', 'sunsetMood', 'twilight', 'STAR_LIMIT', 'BACKDROP_SCALE', 'Backdrop', 'DEFAULT_ANGLE', 'SKY', 'decode', 'follows', 'hazeKey', 'linearGradient', 'normalize')

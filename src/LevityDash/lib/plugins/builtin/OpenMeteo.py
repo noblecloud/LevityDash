@@ -109,6 +109,46 @@ schema = {
 		'dataKey':     'environment.condition.weatherCode',
 		'aliases':     '@condition',
 	},
+	'environment.airQuality.index':                 {
+		'type':           'AQI',
+		'sourceUnit':     'int',
+		'title':          'Air Quality Index',
+		'description':    'US air quality index',
+		'sourceKey':      'us_aqi',
+		'timeseriesOnly': True,
+	},
+	'environment.airQuality.pm25':                  {
+		'type':           'WeatherCode',
+		'sourceUnit':     'int',
+		'title':          'PM2.5',
+		'description':    'Fine particles, micrograms per cubic metre',
+		'sourceKey':      'pm2_5',
+		'timeseriesOnly': True,
+	},
+	'environment.airQuality.pm10':                  {
+		'type':           'WeatherCode',
+		'sourceUnit':     'int',
+		'title':          'PM10',
+		'description':    'Coarse particles, micrograms per cubic metre',
+		'sourceKey':      'pm10',
+		'timeseriesOnly': True,
+	},
+	'environment.airQuality.aerosol':               {
+		'type':           'WeatherCode',
+		'sourceUnit':     'int',
+		'title':          'Aerosol optical depth',
+		'description':    'How much smoke, dust and haze the whole air column holds (0 clear, 1 thick)',
+		'sourceKey':      'aerosol_optical_depth',
+		'timeseriesOnly': True,
+	},
+	'environment.airQuality.dust':                  {
+		'type':           'WeatherCode',
+		'sourceUnit':     'int',
+		'title':          'Dust',
+		'description':    'Dust, micrograms per cubic metre',
+		'sourceKey':      'dust',
+		'timeseriesOnly': True,
+	},
 	'environment.humidity.humidity':                {
 		'type':        'humidity',
 		'sourceUnit':  '%',
@@ -564,7 +604,7 @@ schema = {
 		**_zoneKwargs(),
 		tsk.metaData:  '@timestamp',
 	},
-	'dataMaps':                                     {'forecast': {'daily': 'daily', 'hourly': 'hourly'}},
+	'dataMaps':                                     {'forecast': {'daily': 'daily', 'hourly': 'hourly'}, 'air_quality': {'hourly': 'hourly'}},
 	'aliases':                                      {
 		'@conditionIcon': {k: v['icon'] for k, v in WMOCodes.items()},
 		'@condition':     {k: v['description'] for k, v in WMOCodes.items()},
@@ -641,8 +681,7 @@ air_quality_params = [
 	'ozone',
 	'aerosol_optical_depth',
 	'dust',
-	'uv_index',
-	'uv_index_clear_sky',
+	'us_aqi',
 ]
 air_quality_eu_only_params = [
 	'alder_pollen',
@@ -664,11 +703,17 @@ class OpenMeteoURLs(URLs, base='api.open-meteo.com/v1'):
 		'past_days': 1, 'forecast_days': 16,
 	}
 	forecast = Endpoint(url='forecast', params={'hourly': allParams, 'daily': dailyParams})
-	air_quality = Endpoint(url='https://air-quality-api.open-meteo.com/v1/', params={'hourly': air_quality_params})
+
+
+class OpenMeteoAirURLs(URLs, base='air-quality-api.open-meteo.com/v1'):
+	# The air quality service is a sibling host. Its forecast reaches 7 days at most.
+	params = {'latitude': userConfig.lat, 'longitude': userConfig.lon, 'timezone': str(_requestZone), 'past_days': 1, 'forecast_days': 4}
+	air_quality = Endpoint(url='air-quality', params={'hourly': air_quality_params})
 
 
 class OpenMeteo(REST, realtime=False, hourly=True, daily=True, recorded=True):
 	urls = OpenMeteoURLs()
+	airUrls = OpenMeteoAirURLs()
 	schema = schema
 	name = 'OpenMeteo'
 	sourcePriority = 10
@@ -748,6 +793,17 @@ class OpenMeteo(REST, realtime=False, hourly=True, daily=True, recorded=True):
 		data['source'] = [self.name, self.urls.forecast]
 		self.loop.create_task(self.hourly.asyncUpdate(data))
 		self.loop.create_task(self.daily.asyncUpdate(data))
+		await self.getAirQuality()
+
+	async def getAirQuality(self):
+		"""Particles and aerosol for the same place, which colour dawn and dusk. A failure here never costs the forecast."""
+		try:
+			data = await self.getData(self.airUrls.air_quality)
+		except Exception as e:
+			self.pluginLog.warning(f'OpenMeteo: no air quality received ({type(e).__name__}: {e})')
+			return
+		data['source'] = [self.name, self.airUrls.air_quality]
+		self.loop.create_task(self.hourly.asyncUpdate(data))
 
 
 __plugin__ = OpenMeteo

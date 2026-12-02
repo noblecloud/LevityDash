@@ -58,7 +58,8 @@ scales:
   # The ground that follows the sun: `background: {by: astronomy.sun.elevation, top: $sky-top, bottom: $sky-horizon}`.
   # Stops are the sun's height in degrees. Both stay dark enough for light text at every height; a theme may recolour them.
   sky-top: {-18: '#03050b', -12: '#060a18', -6: '#0e1530', -2: '#1b1b45', 0: '#1f2d5c', 6: '#173a73', 20: '#0f3a7a', 60: '#0b3470'}
-  sky-horizon: {-18: '#070a14', -12: '#0d1426', -6: '#2a2347', -2: '#6b2f4f', 0: '#b4573a', 6: '#a77a52', 20: '#3f78ad', 60: '#4a86bd'}
+  sky-mid: {-18: '#050813', -12: '#0b1124', -6: '#2c2152', -2: '#5b2f6c', 0: '#7c3b73', 4: '#5a5f99', 12: '#2f5f9e', 30: '#1e5da6', 60: '#1a58a0'}
+  sky-horizon: {-18: '#070a14', -12: '#0d1426', -6: '#3a2850', -2: '#9a3f55', 0: '#e0682f', 3: '#e8964a', 8: '#c8905a', 20: '#4a7fb4', 60: '#4a86bd'}
 
 # Sizes: a type scale and a spacing scale, written in a dashboard as variables (`$type_value`, `$space_3`).
 # A theme gives the whole board one set of steps instead of each board repeating its own numbers.

@@ -234,3 +234,32 @@ def test_the_default_sky_is_crisp_with_no_milky_way(dashboard):
 	asked = starsky.StarLayer()
 	asked.pixmap(QRectF(0, 0, 200, 150), 1.0, dict(spec, **{'milky-way': True}), -30, 0.0)
 	assert asked._built[1][1] is not None
+
+
+def test_the_moon_and_bright_planets_outlast_the_stars_in_the_morning():
+	from LevityDash.lib.ui.colors import starsky
+	assert backdrop.skyAlpha(20) > 0.5 and backdrop.skyAlpha(None) == 0
+	assert backdrop.twilight(5) == 0  # no stars in daylight, but:
+	assert starsky._visible(-4.5, 5) > 0.5 > starsky._visible(0.5, 5) and starsky._visible(-12.0, 30) > 0
+	assert starsky._visible(-4.5, -10) == 1.0
+
+
+def test_sunsets_differ_with_the_weather_and_the_air():
+	plain = backdrop.sunsetMood({'high': 0, 'mid': 0, 'low': 0, 'humidity': 50})
+	broken = backdrop.sunsetMood({'high': 55, 'mid': 40, 'low': 5, 'humidity': 55})
+	grey = backdrop.sunsetMood({'high': 20, 'mid': 60, 'low': 95, 'humidity': 92})
+	smoke = backdrop.sunsetMood({'high': 0, 'mid': 0, 'low': 0, 'aqi': 90})
+	choked = backdrop.sunsetMood({'high': 0, 'mid': 0, 'low': 0, 'aqi': 190})
+	assert backdrop.sunsetMood({}) is None
+	assert broken[0] > plain[0] > grey[0] and broken[2] > plain[2]
+	assert smoke[1] > plain[1] and smoke[0] > plain[0] > choked[0]
+	assert backdrop.sunsetKeys('sky')['low'] == 'environment.clouds.cover.low'
+
+
+def test_the_mood_moves_the_horizon_colour_only_near_the_horizon_sun():
+	spec = {'sky': True, 'stars': True}
+	vivid, dull = (0.55, 0.0, 0.0), (1.45, 0.5, 0.8)
+	def bottom(mood, sun):
+		return backdrop.decode(spec, value=sun, mood=mood).stops[-1][1].name()
+	assert bottom(vivid, 0) != bottom(dull, 0)
+	assert bottom(vivid, 40) == bottom(dull, 40) and bottom(vivid, -30) == bottom(dull, -30)
