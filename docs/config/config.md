@@ -285,11 +285,11 @@ How bright the sky is drawn: the stars, planets and moon, with their glows.
 
 ```toml
 [Sky]
-luminosity = 2.0
+luminosity = 1.0
 ```
 
 ### <div class=mono>luminosity</div>
 
-A multiplier on the light of the stars and planets before the sky is tone-mapped once, at the end. `1` is the earlier, dimmer look; the default is `2`. Raise it for a more brilliant sky (`4`, `8`, up to `20`) or lower it down to `0.1`. A dashboard can override it with `star-luminosity:` next to its other `star-*` options. Restart (or `Ctrl+R`) after a change.
+A multiplier on the light of the stars and planets before the sky is tone-mapped once, at the end. `1` is the plain look and the default. Raise it for a more brilliant sky (`2`, `4`, up to `20`) or lower it down to `0.1`. A dashboard can override it with `star-luminosity:` next to its other `star-*` options. Restart (or `Ctrl+R`) after a change.
 
 Higher is brighter, not bigger: a star's core stays a pixel or two across and Venus stays a dot, because the multiplier is on the light and the tone curve's shoulder absorbs the extra brightness. The glow round a bright body widens a little, and more of the faint dust clears the threshold, so the sky fills in rather than washing out. The moon's face is drawn at a fixed brightness and does not change with the setting.
