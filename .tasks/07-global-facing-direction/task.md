@@ -1,14 +1,14 @@
 ---
-status: IN_PROGRESS
+status: DONE
 priority: normal
 depends_on: []
 finishes_after: []
 assignee: null
-claimed_by: noblecloud
-claimed_at: "2026-12-03T20:44:58Z"
+claimed_by: null
+claimed_at: null
 claimed_session: null
 created: "2026-12-02T17:14:00Z"
-updated: "2026-12-03T20:44:58Z"
+updated: "2026-12-03T22:31:32Z"
 ---
 
 # Add a global facing-direction for direction-dependent items
