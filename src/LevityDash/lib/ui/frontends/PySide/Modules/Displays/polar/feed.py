@@ -65,6 +65,11 @@ class SeriesFeed(QObject):
 				return
 		self._timeseries = timeseries
 		self.changed()
+		# A plot built before the log was restored has only live points; this adds the stored ones for the window,
+		# off the UI thread (idempotent, and a no-op in mode=remote).
+		backfill = getattr(container, 'backfillInBackground', None)
+		if backfill is not None:
+			backfill()
 
 	@Slot()
 	def changed(self, *args):

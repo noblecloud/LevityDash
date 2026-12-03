@@ -8,6 +8,9 @@ docstring and `[History]` in the config). This module is what plugins call, and 
   `restore` days (two by default, the length the log keeps) are read back when the plugins start.
 - **Realtime snapshots** (`realtime` stream) of every plugin that has no log (aircraft, host vitals, ...), written by a
   recorder thread every few minutes, so what any plugin showed stays queryable.
+- **Forecast rows** (`hourly`, `daily`, `minutely` streams): the rows of a forecast endpoint that are already in the
+  past, per key, as each fetch arrives. A plugin that has no log and no realtime source (OpenMeteo) keeps no history
+  at all otherwise, and its graphs would start empty after a restart.
 - **Responses** (`raw` stream): the body of every REST response, as fetched, once per `raw-every` minutes per endpoint.
   `latestRaw` hands the newest back, and `REST.getData` uses it when the network is down at start-up, so a display
   that boots before its wifi still shows the last forecast.
@@ -15,6 +18,9 @@ docstring and `[History]` in the config). This module is what plugins call, and 
 - Only the log is put back into a plugin. The current value of a key is not restored: the realtime layer stamps a
   late value with the time it arrives, so a restored reading would look fresh. A value from the log keeps its own
   time, so a graph shows it where it belongs and the freshness check sees how old it is.
+- A graph's series is not a log entry: it merges every source of its key. `readSeries` therefore reads all of a
+  key's streams, so a graph can be seeded from history (`MeasurementTimeSeries.backfill`) even when the plugin's own
+  log holds nothing (a forecast-only plugin) or the graph was built before the log was restored.
 - Nothing here raises into a plugin. A backend that cannot be reached is logged once and the plugins run without history.
 - `LEVITYDASH_HISTORY=off` turns it off, `LEVITYDASH_HISTORY_DB` names a SQLite file, `LEVITYDASH_HISTORY_BACKEND` picks a backend.
 
@@ -33,8 +39,8 @@ from LevityDash.lib import history as backends
 from LevityDash.lib.history import Extent, HistoryBackend, Sample, fromTimestamp, toTimestamp
 
 __all__ = [
-	'HistoryStore', 'KEEP_FOR', 'WRITE_EVERY', 'historyStore', 'recordLog', 'restoreLog', 'recordRealtime', 'recordRaw',
-	'latestRaw', 'extentOf', 'startRecorder', 'stopRecorder',
+	'HistoryStore', 'KEEP_FOR', 'WRITE_EVERY', 'historyStore', 'recordLog', 'restoreLog', 'recordRealtime', 'recordTimeseries',
+	'recordRaw', 'latestRaw', 'extentOf', 'readSeries', 'restoreSince', 'startRecorder', 'stopRecorder',
 ]
 
 log = logging.getLogger('LevityDash.history')
@@ -47,6 +53,12 @@ WRITE_EVERY = timedelta(minutes=1)
 MAX_RAW_BYTES = 2 * 1024 * 1024
 
 LOG, REALTIME, RAW = 'log', 'realtime', 'raw'
+HOURLY, DAILY, MINUTELY = 'hourly', 'daily', 'minutely'
+#: The streams a forecast's rows are kept in, one per period.
+SERIES_STREAMS = (HOURLY, DAILY, MINUTELY)
+#: What a graph is seeded from. The log is not here: it goes back into the plugin itself (`restoreLog`), and reading
+#: it again would draw every restored reading twice.
+RESTORE_STREAMS = (REALTIME, *SERIES_STREAMS)
 
 
 class HistoryStore:
@@ -188,6 +200,77 @@ def recordRealtime(plugin: Any, when: Optional[datetime] = None) -> int:
 	return _record(plugin, archive, when, REALTIME, timedelta(minutes=store.settings.snapshotEvery))
 
 
+def recordTimeseries(observation: Any, keys: Optional[Iterable[Any]] = None) -> int:
+	"""Store the rows of a forecast endpoint that are already in the past, per key, in the stream for its period.
+
+	`observation` is an `ObservationTimeSeries` (the hourly, daily or minutely endpoint of a plugin) just updated.
+	Only rows at or before now are kept: a forecast for tomorrow is not history, and keeping it would put invented
+	values where a graph draws what happened. Returns how many values were written. Never raises.
+	"""
+	try:
+		from LevityDash.lib.history import Sample
+		store = historyStore()
+		if store is None or not store.settings.snapshots:
+			return 0
+		stream = _seriesStream(getattr(observation, 'period', None))
+		if stream is None:
+			return 0
+		plugin = getattr(observation, 'source', None)
+		name = getattr(plugin, 'name', None)
+		if name is None:
+			return 0
+		if not store.due(name, stream, timedelta(minutes=store.settings.snapshotEvery)):
+			return 0
+		now_ts = datetime.now(timezone.utc).timestamp()
+		texts = None if keys is None else {str(key) for key in keys}
+		samples = []
+		for row in list(observation.timeseries.values()):
+			when = row
+			try:
+				when = row.timestamp
+				ts = toTimestamp(when)
+			except Exception:
+				try:
+					ts = toTimestamp(getattr(when, 'value', when))
+				except Exception:
+					continue
+			if ts > now_ts:
+				continue  # a forecast hour: not history
+			for key, value in row.items():
+				text = str(key)
+				if texts is not None and text not in texts:
+					continue
+				encoded = getattr(value, 'rawValue', value)
+				encoded = _encodeValue(getattr(encoded, 'value', encoded))
+				if encoded is None:
+					continue
+				samples.append(Sample(name, stream, text, ts, encoded))
+		if not samples:
+			return 0
+		store.put(samples)
+		return len(samples)
+	except Exception:
+		log.debug(f'{getattr(observation, "source", observation)}: the forecast rows could not be recorded', exc_info=True)
+		return 0
+
+
+def _seriesStream(period: Any) -> Optional[str]:
+	"""The stream a row of an endpoint belongs in, by its period; None for a period that is not a forecast."""
+	try:
+		hours = abs(period.total_seconds()) / 3600
+	except Exception:
+		return None
+	if hours <= 0:
+		return None
+	if hours <= 0.1:
+		return MINUTELY
+	if hours <= 6:
+		return HOURLY
+	if hours <= 48:
+		return DAILY
+	return None
+
+
 def recordRaw(plugin: Any, name: str, body: Any) -> bool:
 	"""Keep a response body (JSON-safe) of `plugin`'s endpoint `name`. At most one every `raw-every` minutes."""
 	try:
@@ -288,6 +371,14 @@ def restoreLog(plugin: Any) -> int:
 		restored = [entry for entry in (_archivedEntry(plugin, when, values) for when, values in entries) if entry is not None]
 		if restored:
 			plugin.log.update({'data': restored})
+			# Tell the plugin's own publisher as well. A graph or a polar plot was built before this ran, and its
+			# series took its sources when the log had no key at all; without this nothing would make it look again,
+			# and the restored history would stay invisible until some unrelated reading moved it.
+			try:
+				keys = {key for entry in restored for key in entry.keys()}
+				plugin.publisher.publish(*keys)
+			except Exception:
+				log.debug(f'{plugin.name}: the restored keys could not be announced', exc_info=True)
 		log.info(f'{plugin.name}: restored {len(restored)} history entries')
 		return len(restored)
 	except Exception:
@@ -295,18 +386,34 @@ def restoreLog(plugin: Any) -> int:
 		return 0
 
 
-#: How long a read series is reused, and what is kept: `(plugin, key text) -> (read at, since, points)`.
+#: How long a read series is reused, and what is kept: `((id(plugin), plugin name), key text) -> (read at, since,
+#: points)`. Keyed by the plugin object, not its name alone: a patrol restart builds a new plugin with the same name,
+#: whose series starts empty and must not be handed the old one's points.
 _SERIES_TTL = 60.0
-_seriesCache: Dict[Tuple[str, str], Tuple[float, float, List[Tuple[datetime, Any]]]] = {}
+_seriesCache: Dict[Tuple[Tuple[int, str], str, Optional[Tuple[str, ...]]], Tuple[float, float, List[Tuple[datetime, Any]]]] = {}
 _seriesLock = threading.Lock()
 
 
-def readSeries(plugin: Any, key: Any, since: datetime, until: Optional[datetime] = None) -> List[Tuple[datetime, Any]]:
-	"""The stored values of one key of `plugin` as `(time, measurement)`, oldest first, from the log and the realtime
-	snapshots both (a plugin that keeps no log has only the snapshots).
+def restoreSince() -> Optional[datetime]:
+	"""The start of the window a restart reads back: `[History] restore` days before now, or None when history is off."""
+	store = historyStore()
+	if store is None:
+		return None
+	return datetime.now(timezone.utc) - timedelta(days=store.settings.restore)
+
+
+def readSeries(
+	plugin: Any, key: Any, since: datetime, until: Optional[datetime] = None,
+	streams: Optional[Iterable[str]] = None,
+) -> List[Tuple[datetime, Any]]:
+	"""The stored values of one key of `plugin` as `(time, measurement)`, oldest first, from the log, the realtime
+	snapshots and the past rows of the forecast endpoints all (a plugin that keeps no log has only the snapshots).
 
 	What the plugin's own series has lost to a restart: the window functions of an expression read it for the part of
-	their window before the first live reading. Never raises; `[]` when history is off or holds nothing.
+	their window before the first live reading, and a graph is seeded with it (`MeasurementTimeSeries.backfill`,
+	which passes `streams` to leave the log out). Where the streams disagree about one moment, what the plugin
+	recorded itself wins over a forecast row, and of two forecast rows the one fetched last wins. Never raises;
+	`[]` when history is off or holds nothing.
 	"""
 	try:
 		from LevityDash.lib.plugins.categories import CategoryItem
@@ -315,23 +422,31 @@ def readSeries(plugin: Any, key: Any, since: datetime, until: Optional[datetime]
 			return []
 		text = str(key).split(':')[-1]  # the stored key has no source in front
 		name = plugin.name
+		owner = (id(plugin), name)
+		wanted = None if streams is None else tuple(streams)
 		since_ts = toTimestamp(since)
 		with _seriesLock:
-			cached = _seriesCache.get((name, text))
+			cached = _seriesCache.get((owner, text, wanted))
 		if cached is None or cached[1] > since_ts or monotonic() - cached[0] > _SERIES_TTL:
-			rows: Dict[float, Any] = {}
-			for stream in (LOG, REALTIME):
+			# (priority, fetched): a recorded reading beats a forecast row, and the newest forecast wins.
+			rows: Dict[float, Tuple[int, float, Any]] = {}
+			order = ((LOG, 3), (REALTIME, 2), *((stream, 1) for stream in SERIES_STREAMS))
+			for stream, priority in order:
+				if wanted is not None and stream not in wanted:
+					continue
 				for sample in store.backend.read(name, stream, since, None, text):
-					rows.setdefault(sample.ts, sample.value)
+					seen = rows.get(sample.ts)
+					if seen is None or (priority, sample.fetched) > seen[:2]:
+						rows[sample.ts] = (priority, sample.fetched, sample.value)
 			points = []
-			for ts, stored in sorted(rows.items()):
+			for ts, (_, _, stored) in sorted(rows.items()):
 				if (entry := _archivedEntry(plugin, fromTimestamp(ts), {text: stored})) is None:
 					continue
 				if (item := entry.get(CategoryItem(text))) is not None:
 					points.append((fromTimestamp(ts), item.value))
 			cached = (monotonic(), min(since_ts, cached[1]) if cached else since_ts, points)
 			with _seriesLock:
-				_seriesCache[(name, text)] = cached
+				_seriesCache[(owner, text, wanted)] = cached
 		end = toTimestamp(until) if until is not None else float('inf')
 		return [(t, v) for t, v in cached[2] if since_ts <= toTimestamp(t) <= end]
 	except Exception:

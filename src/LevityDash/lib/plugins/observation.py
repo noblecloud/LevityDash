@@ -1953,6 +1953,12 @@ class ObservationTimeSeries(ObservationDict, published=True):
 			for key in keys_to_publish:
 				self[key].refresh()
 			self.accumulator.publish(*keys_to_publish)
+		if not isinstance(self, (ObservationLog, ObservationRealtime)):
+			try:
+				from LevityDash.lib.plugins import history as _history
+				_history.recordTimeseries(self, keys)
+			except Exception:
+				log.debug(f'{self!s}: the forecast rows could not be recorded', exc_info=True)
 
 	def __missing__(self, key):
 		if key in self.__knownKeys or key in self.source.schema:
@@ -2283,6 +2289,8 @@ class MeasurementTimeSeries(OrderedDict):
 		self.__lastHash = 0
 		self.__references = set()
 		self.__nullValue = None
+		self.__storedPoints: Optional[List[TimeSeriesItem]] = None
+		self.__storedLock = RLock()
 		self.__dataLock = RLock()
 		self._source = source
 		self.key = key
@@ -2354,6 +2362,47 @@ class MeasurementTimeSeries(OrderedDict):
 		self.__references.add(reference)
 		if isinstance(reference, MeasurementTimeSeries):
 			self.signals.connectReference(reference.signals)
+
+	def backfill(self, since: datetime = None, until: datetime = None) -> int:
+		"""Seed this series with what history holds for its key, once, and return how many points it added.
+
+		Only a series over a whole plugin is filled this way (a graph's or a polar plot's): the series of one
+		observation already *is* that observation's history. `update` merges the stored points in behind the first
+		live reading, and drops any stored point that a live one already stands for, so a restart never draws the
+		same moment twice. Never raises: an unreachable or slow backend leaves the series as it was.
+		"""
+		if not self.isMultiSource:
+			return 0
+		with self.__storedLock:
+			if self.__storedPoints is not None:
+				return 0
+		from LevityDash.lib.plugins import history
+		try:
+			since = since or history.restoreSince()
+			points = [] if since is None else history.readSeries(
+				self._source, self._key, since, until, streams=history.RESTORE_STREAMS,
+			)
+		except Exception:
+			log.debug(f'{self}: the stored points could not be read', exc_info=True)
+			points = []
+		items = [TimeSeriesItem(value, when.astimezone(LOCAL_TIMEZONE)) for when, value in points if value is not None]
+		with self.__storedLock:
+			self.__storedPoints = items
+		if items:
+			self.log.info(f'{self.sourceName}: restored {len(items)} stored points of {self._key.name} from history')
+		return len(items)
+
+	def __withStored(self, items: List[TimeSeriesItem]) -> List[TimeSeriesItem]:
+		"""(stored points, then the live ones), oldest first.
+
+		The stored points are the realtime snapshots and the past forecast rows only - the log is restored into the
+		plugin itself and arrives through `items` - so a moment is never drawn twice.
+		"""
+		with self.__storedLock:
+			stored = self.__storedPoints
+		if not stored:
+			return items
+		return sorted([*stored, *items], key=lambda item: item.timestamp)
 
 	def refresh(self, callback: Callable = None) -> None:
 		self.__clearCache()
@@ -2459,7 +2508,7 @@ class MeasurementTimeSeries(OrderedDict):
 			with self.__dataLock:
 				self.clear()
 				log.verbose(f'{self} cleared with length {len(self)}', verbosity=5)
-				for item in items:
+				for item in self.__withStored(items):
 					self[item.timestamp] = item
 				thisHash = self.__valuesHash()
 			log.verbose(
@@ -2486,6 +2535,13 @@ class MeasurementTimeSeries(OrderedDict):
 		log.verbose(f'{self} refreshing sources', verbosity=3)
 		for item in sources:
 			if isinstance(item, MeasurementTimeSeries):
+				# A source can gain its key after this series was built - the log is restored after the graphs are
+				# loaded - so the reference is registered on every pull, not only in __init__.
+				item.addReference(self)
+				try:
+					item._source.add_subscribed_item(self._key)
+				except Exception:
+					pass
 				item.refresh()
 				log.verbose(f'{self} refreshed {item.source.dataName} source', verbosity=4)
 
@@ -2866,6 +2922,33 @@ class Container:
 	def __clearCache(self):
 		clearCacheAttr(self, 'nowFromTimeseries', 'hourly', 'daily')
 
+	def backfill(self) -> int:
+		"""Seed this key's series with the stored history and return how many points it added.
+
+		Called on a worker thread (see `backfillInBackground`): it reads the history backend, which may be a server
+		across the network. A graph or a polar plot that was drawn before the log was restored calls this so its
+		visible window keeps what the last run pulled, instead of starting empty.
+		"""
+		series = self.timeseries
+		if series is None:
+			return 0
+		count = series.backfill()
+		series.update()
+		return count
+
+	def backfillInBackground(self, callback: Callable = None) -> None:
+		"""Run `backfill` on the plugin's worker pool; `callback` runs when it is done. Never raises.
+
+		Off the UI thread on purpose: a backend that is slow or down must not hold up the launch or the paint. The
+		series shows live data as it arrives, with or without the stored points.
+		"""
+		try:
+			pool = self.source.thread_pool
+			on_finish = pool.prepare_worker(callback).start if callback is not None else None
+			pool.run_threaded_process(self.backfill, on_finish=on_finish, direct=True)
+		except Exception:
+			log.debug(f'{self.log_repr}: the history backfill could not be scheduled', exc_info=True)
+
 	def prepare_for_ts_connection(self, request: Request):
 		threadPool = self.source.thread_pool
 		log.verbose(f'Preparing for timeseries connection: {self.key}')
@@ -2881,8 +2964,10 @@ class Container:
 				log.error(f'⚠️Failed to call callback for {request.requester}: {e}')
 
 		response_worker = threadPool.prepare_worker(request.callback)
+		# `backfill` reads the stored history for the window before the first live reading and then updates the
+		# series, so the first paint after a restart already has the past in it.
 		action_worker = threadPool.run_threaded_process(
-			self.timeseries.update, on_finish=response_worker.start, direct=True
+			self.backfill, on_finish=response_worker.start, direct=True
 		)
 
 		# worker = threadPool.run_threaded_process(
