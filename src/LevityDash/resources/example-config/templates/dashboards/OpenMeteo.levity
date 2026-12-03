@@ -112,10 +112,10 @@ items:
         tracking: -0.04
         font-axes:
           range:
-          - 20°F
+          - -10°F
           - 95°F
           wght:
-          - 500
+          - 300
           - 800
           ROND:
           - 0
@@ -178,10 +178,10 @@ items:
           matchAll: true
         font-axes:
           range:
-          - 20°F
+          - -10°F
           - 95°F
           wght:
-          - 500
+          - 300
           - 800
           ROND:
           - 0
@@ -241,10 +241,10 @@ items:
           matchAll: true
         font-axes:
           range:
-          - 20°F
+          - -10°F
           - 95°F
           wght:
-          - 500
+          - 300
           - 800
           ROND:
           - 0
@@ -973,10 +973,10 @@ items:
         tracking: -0.02
         font-axes:
           range:
-          - 20°F
+          - -10°F
           - 95°F
           wght:
-          - 500
+          - 300
           - 800
           ROND:
           - 0
