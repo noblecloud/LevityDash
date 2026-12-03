@@ -1,14 +1,14 @@
 ---
-status: IN_PROGRESS
+status: DONE
 priority: high
 depends_on: []
 finishes_after: []
 assignee: null
-claimed_by: noblecloud
-claimed_at: "2026-12-03T13:09:01Z"
+claimed_by: null
+claimed_at: null
 claimed_session: null
 created: "2026-12-03T12:55:00Z"
-updated: "2026-12-03T13:09:01Z"
+updated: "2026-12-03T13:56:06Z"
 ---
 
 # Finish the brighter sky: white star cores, a solid moon, no giant Venus
@@ -51,3 +51,8 @@ Goal (Neal): stars, planets and moon much brighter and brilliant in the sky, cri
 - [ ] luminosity 1 looks like the pre-#398 look or brighter, and higher values grow brightness more than blob size.
 - [ ] `starsky` tests green; `docs/config/config.md` `[Sky] luminosity` matches the final meaning.
 - [ ] Push the branch and stop (Neal/Claude merges once green).
+
+## Notes
+
+- 2026-12-03, noblecloud: Diagnosis 2026-12-03 (Neal + Blask): the regression is compositing, not brightness. (1) _stars returns _pack(light, light.max(axis=0)) — alpha IS luminance, premultiplied, so glow is semi-transparent paint and at sunrise mixes to grey haze; luminosity raises opacity, not light. (2) lines 365-366 whiten by max channel after the tone curve, including planet bloom — Venus's skirt crosses 0.3 and becomes a disc. (3) the moon is inverse-toned (_untone), re-toned at 368, screened at 369, then globally whitened — double tone mapping pins the face at clipping. (4) _compose draws the Milky Way SourceOver and adds stars with CompositionMode_Plus in 8-bit display space, so layers clip before a shared tone curve and plateau to white. Fix the pipeline: one linear buffer, one tone map, coverage-derived alpha, hue-preserving shoulder. Live display config: [Sky] luminosity = 5.0.
+- 2026-12-03, noblecloud: Prior art (Neal): ~/Code/color_sphere/demo.html displayColor() lines 381-394 — ACES filmic curve applied to luminance only, one scalar for all channels, gamma 1/2.2. Preserves hue/chroma through highlights; starsky's per-channel (1-exp(-E*acc))**ENCODE plus max-channel white-pull is the defect. Same project AGENTS.md line 44: full additive glow sums to white; keep source-over in the segment colour, additive only for one capped bloom pass.
