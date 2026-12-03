@@ -20,15 +20,22 @@ Also the receive side of the timeseries-over-wire milestone:
 ``handle_ts_request`` answers a 'ts_request' (arrives on WireServer's asyncio
 thread, see server.py's ``on_request`` hook). Resolving ``Plugin``/
 ``Container`` must happen on the Qt main thread, and the potentially-slow
-``MeasurementTimeSeries.update()`` (always a full rebuild) must not block
-either the Qt thread or the asyncio thread — so this mirrors
-``Container.prepare_for_ts_connection``'s own thread-pool pattern
-(observation.py) exactly, adding one hop each direction:
+``Container.backfill`` + ``MeasurementTimeSeries.update()`` (a history read
+plus a full rebuild) must not block either the Qt thread or the asyncio thread
+— so this mirrors ``Container.prepare_for_ts_connection``'s own thread-pool
+pattern (observation.py) exactly, adding one hop each direction:
 asyncio thread -> Qt thread (via ``_QtInvoker``, same queued-signal idiom as
 remote.py's ``_GuiMarshal``) to do the lookup and submit the thread-pool
 worker, then worker thread -> asyncio thread (via
 ``loop.call_soon_threadsafe``, safe to call from any foreign thread) once the
 rebuild finishes.
+
+The backfill is what makes a mode=remote graph show the past: a
+``MeasurementTimeSeries`` over a plugin is empty after a restart until its
+stored history is read into it, and the frontend's series is a copy of what
+this backend answers (see ``RemoteContainer.prepare_for_ts_connection``). The
+live path seeds the same way through ``Container.backfillInBackground``
+(Graph.connectTimeseries).
 """
 import asyncio
 from datetime import datetime, timedelta
@@ -253,8 +260,36 @@ class RemoteBackend:
 				response = encode_ts_response(request_id=request_id, source=source, key=key_str, ok=False, error=repr(e))
 			finish(response)
 
+		def rebuild() -> None:
+			"""Seed the key's stored past, then rebuild its series.
+
+			On the worker thread: ``Container.backfill`` reads the history
+			backend (possibly a server across the network) and then calls
+			``timeseries.update()`` itself. A series over one observation
+			already *is* that observation's history, so only a whole-plugin
+			series (the one a graph or polar plot draws) needs seeding - the
+			same call the live path makes through
+			``Container.backfillInBackground`` (Graph.connectTimeseries).
+			Without it a mode=remote graph only ever held what the plugin
+			still had after a restart, so it began at "now" with no past;
+			the idempotent backfill is a no-op once the stored points are
+			loaded.
+			"""
+			backfill = getattr(container, 'backfill', None)
+			if backfill is None:
+				timeseries.update()
+				return
+			try:
+				count = backfill()
+			except Exception:
+				log.warning(f'{source}:{key_str}: the stored history could not be seeded; serving the live series only', exc_info=True)
+				timeseries.update()
+				return
+			if count:
+				log.info(f'{source}:{key_str}: seeded {count} stored points from history for the wire')
+
 		try:
-			plugin.thread_pool.run_threaded_process(timeseries.update, on_finish=on_finish, direct=True)
+			plugin.thread_pool.run_threaded_process(rebuild, on_finish=on_finish, direct=True)
 		except Exception as e:
 			finish(encode_ts_response(request_id=request_id, source=source, key=key_str, ok=False, error=repr(e)))
 
