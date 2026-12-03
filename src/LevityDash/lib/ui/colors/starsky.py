@@ -6,6 +6,11 @@ glints, with a touch of lateral chromatic aberration; the tens of thousands of f
 long exposure shows) are one vectorised pass of tiny Gaussians. Brightness follows each star's flux through a tone
 curve, dimmed by the air it shines through near the horizon, and colour follows its B-V index.
 
+Everything — stars, planets, the moon — is drawn into one linear buffer and tone-mapped once at the end (an ACES
+shoulder on the luminance, its one scalar on all three channels, so colour survives and a bright core goes white by
+being bright rather than by being painted over). The image's alpha is a draw mask, not a brightness, and the layer is
+composited as added light: glow over a bright dawn ground is light, not a grey sheet.
+
 Under them is the Milky Way, sampled from a photograph of the whole galaxy (NASA's Deep Star Maps, built from ESA's Gaia
 star counts; ``resources/data/milkyway.jpg``, galactic coordinates) at the place each pixel looks at, so the dust lanes,
 the Rift, the bright Sagittarius clouds and the Magellanic Clouds are where they are in the real sky, plus a trace of
@@ -32,8 +37,13 @@ from LevityDash.lib.ui.colors import backdrop
 #: How often the sky is redrawn as it turns (it moves a quarter of a degree a minute).
 REFRESH = 300
 PLANET_COLORS = {'Venus': (255, 248, 230), 'Mars': (255, 170, 120), 'Jupiter': (255, 240, 215), 'Saturn': (250, 232, 190), 'Mercury': (235, 235, 235)}
-#: Photographic tone curve: the exposure and the gamma the light is encoded with.
-EXPOSURE, ENCODE = 6.5, 0.74
+#: Photographic tone curve: the exposure (how much light full display is) and the gamma the display is encoded with. The
+#: curve is ACES': it runs on the pixel's *luminance* and the one scalar it gives is applied to all three channels, so the
+#: colour ratios (the hue) survive; a per-channel curve would bleach every bright body to white, which is what a separate
+#: "whitening" pass used to make worse.
+EXPOSURE, GAMMA = 2.4, 2.2
+#: Linear luminance (Rec. 709), the one channel the tone curve's knee is measured on.
+LUMA = np.array([0.2126, 0.7152, 0.0722], dtype=np.float32).reshape(3, 1, 1)
 #: Stars brighter than this are drawn one by one (core, skirt, halo, aberration); fainter ones in one vectorised pass.
 BRIGHT = 4.5
 #: The default view: facing south, this many degrees across. ``star-view: all-sky`` is the whole dome overhead instead.
@@ -53,6 +63,18 @@ MW_GAIN = 1.0
 
 def _lin(rgb) -> np.ndarray:
 	return (np.asarray(rgb, dtype=np.float32) / 255.0) ** 2.2
+
+
+def _tone(light: np.ndarray) -> np.ndarray:
+	"""Linear light to the display (0-1), once, at the end of the build: exposure, the ACES shoulder on the luminance,
+	that one scalar on every channel (so a warm star's core goes white by being bright, not by being painted over), and
+	the display gamma. Bright light keeps rising instead of flattening to a plate, so a body stays a dot."""
+	x = light * EXPOSURE
+	l = np.maximum((x * LUMA).sum(axis=0, keepdims=True), 0.0)
+	shoulder = l * (2.51 * l + 0.03) / (l * (2.43 * l + 0.59) + 0.14)
+	scaled = x * (shoulder / np.maximum(l, 1e-5))
+	top = np.maximum(scaled.max(axis=0, keepdims=True), 1.0)  # only a body brighter than display white is normalised
+	return np.clip(scaled / top, 0.0, 1.0) ** (1.0 / GAMMA)
 
 
 def _jitter(x: float, y: float) -> float:
@@ -94,8 +116,11 @@ def _fringe(acc, px, py, sigma, amp, aberration, centre, reach=4.0):
 		_gauss(acc, centre[0] + dx * k, centre[1] + dy * k, sigma, float(amp[channel]), reach, channel)
 
 
-#: One bloom for everything bright (stars, planets, the moon): a skirt of 2.6 and a halo of 7 core widths, this share of the core's peak.
-BLOOM_SKIRT, BLOOM_HALO = 0.045, 0.012
+#: One bloom for everything bright (stars, planets, the moon): a skirt of 2.6 and a halo of 7 core widths round the core,
+#: this share of the core's peak. Small, because the brightness setting multiplies light: at the top of the range this is
+#: still a glow a few pixels wide, not a disc. The layer's alpha is a coverage mask (see ``_spot``), so glow is added
+#: light, never a semi-transparent grey painted over the ground.
+BLOOM_SKIRT, BLOOM_HALO = 0.020, 0.004
 
 
 def _bloom(acc, px, py, size, tint, peak, aberration=0.0, centre=(0, 0), wide=True) -> None:
@@ -105,26 +130,42 @@ def _bloom(acc, px, py, size, tint, peak, aberration=0.0, centre=(0, 0), wide=Tr
 		_fringe(acc, px, py, size * 7.0, tint * peak * BLOOM_HALO, aberration, centre, reach=3.0)
 
 
-def _splat(acc, px, py, mag, rgb, fade, scale, planet=False, aberration=0.0, centre=(0, 0), bv=None, crisp=False):
+def _spot(cover: np.ndarray, px: float, py: float, sigma: float, amp: float) -> None:
+	"""Mark the pixels a body covers. Alpha is this draw mask, not the light: a faint halo must not be a see-through
+	sheet over the ground (that is what turned glow into grey haze at dawn)."""
+	_gauss(cover, px, py, sigma, amp, channel=0)
+
+
+#: A planet's core is a fixed, small, crisp dot: its radius never follows its brightness, so Venus cannot swallow its
+#: neighbours however high the brightness setting goes. Logical pixels (multiplied by the screen scale).
+PLANET_CORE, PLANET_CORE_MAX = 1.15, 1.9
+
+
+def _splat(light, cover, px, py, mag, rgb, fade, scale, planet=False, aberration=0.0, centre=(0, 0), bv=None, crisp=False):
 	"""One bright star (or planet): a core, a faint skirt, a halo on the brightest and glints on the very brightest.
 	Its colour is ``rgb`` (0-255) or, for a star, its B-V index ``bv``, more saturated the brighter it is."""
 	flux = 10 ** (-0.4 * 0.45 * (mag - 1.5))
 	peak = min(flux, 6.0) * fade * (1.0 + 0.25 * (planet))
 	size = (0.7 + 0.3 * scale) * (0.5 + 0.16 * max(0.0, 3.5 - mag)) * (0.88 + 0.24 * _jitter(px, py))
+	size = min(size, 1.35 * scale)  # a star's core keeps a pixel or two whatever its brightness
 	if planet:  # a planet is a small, steady, crisp dot, not a star's blown-out blob: Venus must not swallow its neighbours
-		size = (1.2 + 0.5 * scale) * (1.0 + 0.05 * max(0.0, -mag))
+		size = min(PLANET_CORE_MAX * scale, PLANET_CORE * scale * (1.0 + 0.03 * max(0.0, -mag)))
 		peak = min(flux, 3.0) * fade
 	whiteness = 0.40 - 0.22 * min(1.0, flux)
 	if rgb is None:
 		rgb = skymap.color(float(skymap.kelvin(bv)), 0.0)
 	tint = _lin(tuple(int(round(c + (255 - c) * whiteness)) for c in rgb))
 	tint = tint / tint.max()
-	_fringe(acc, px, py, size, tint * peak, aberration, centre)
-	_bloom(acc, px, py, size, tint, peak, aberration, centre, wide=not crisp and flux > 0.7)
+	_fringe(light, px, py, size, tint * peak, aberration, centre)
+	_bloom(light, px, py, size, tint, peak, aberration, centre, wide=not crisp and flux > 0.7)
+	_spot(cover, px, py, size, 1.0)
+	_spot(cover, px, py, size * 2.6, 0.45)
+	if not crisp and flux > 0.7:
+		_spot(cover, px, py, size * 7.0, 0.18)
 	if crisp:
 		return
 	if mag < 0.3 and not planet:
-		_glints(acc, px, py, size, tint * peak * 0.05)
+		_glints(light, px, py, size, tint * peak * 0.05)
 
 
 def _glints(acc, px, py, size, amp) -> None:
@@ -170,7 +211,7 @@ def _faintPeak(mag):
 	return _peak(BRIGHT) * 10 ** (-0.4 * 0.9 * (np.asarray(mag) - BRIGHT))
 
 
-def _dust(acc: np.ndarray, px: np.ndarray, py: np.ndarray, amp: np.ndarray, sigma: float) -> None:
+def _dust(acc: np.ndarray, px: np.ndarray, py: np.ndarray, amp: np.ndarray, sigma: float, cover: Optional[np.ndarray] = None) -> None:
 	"""Add many small Gaussians at once: ``amp`` is (N, 3) peak light, positions in device pixels."""
 	if not len(px):
 		return
@@ -189,6 +230,8 @@ def _dust(acc: np.ndarray, px: np.ndarray, py: np.ndarray, amp: np.ndarray, sigm
 	index, weight, owner = np.concatenate(index), np.concatenate(weight), np.concatenate(owner)
 	for channel in range(3):
 		acc[channel] += np.bincount(index, weights=weight * amp[owner, channel], minlength=width * height).reshape(height, width).astype(np.float32)
+	if cover is not None:  # a mote is drawn where it lands, whatever its light
+		cover[0] += np.bincount(index, weights=weight, minlength=width * height).reshape(height, width).astype(np.float32)
 
 
 def _frame(w: float, h: float, view: Optional[tuple]) -> tuple:
@@ -218,9 +261,9 @@ def _visible(mag: float, sun: Optional[float]) -> float:
 MOON_TEXTURE = Path(__file__).resolve().parents[3] / 'resources' / 'data' / 'moon.npz'
 MOON_RADIUS_KM = 1737.4
 #: The moon as the eye sees it: a bright, near-white face (``MOON_BASE`` plus ``MOON_CONTRAST`` times the albedo, so the
-#: maria are a soft grey), a hint of warmth, and crater relief (``MOON_RELIEF``) only where the light grazes.
-MOON_BASE, MOON_CONTRAST, MOON_RELIEF = 0.82, 0.14, 14.0
-MOON_TINT, MOON_DUSK = (1.0, 0.965, 0.90), (1.0, 0.84, 0.68)  # warm enough that the night blue added over it leaves it neutral
+#: maria are a soft grey), neutral colour, and crater relief (``MOON_RELIEF``) only where the light grazes.
+MOON_BASE, MOON_CONTRAST, MOON_RELIEF = 0.72, 0.26, 5.0
+MOON_TINT, MOON_DUSK = (1.0, 0.995, 0.985), (1.0, 0.90, 0.80)  # white; the air warms it only low down
 EARTHSHINE = (0.12 * 0.62, 0.12 * 0.70, 0.12 * 0.86)
 
 
@@ -246,9 +289,18 @@ def _moonSample(image: np.ndarray, reach: float, lat: np.ndarray, lon: np.ndarra
 
 
 def _untone(display: np.ndarray) -> np.ndarray:
-	"""The light that the tone curve (EXPOSURE, ENCODE) turns into ``display``, so the moon lands on the screen at the
-	values it was designed at."""
-	return -np.log(1.0 - np.clip(display, 0.0, 0.985) ** (1.0 / ENCODE)) / EXPOSURE
+	"""The light that ``_tone`` turns into ``display``, so the moon lands on the screen at the values it was designed at.
+	The curve has no closed-form inverse on the display side, so a cached grey ramp is inverted once (the moon's face is
+	a near-neutral colour; the tint rides along)."""
+	ramp = _untoneRamp()
+	return np.interp(np.clip(display, 0.0, 0.999), ramp[0], ramp[1]).astype(np.float32)
+
+
+@lru_cache(maxsize=1)
+def _untoneRamp() -> tuple:
+	light = np.exp(np.linspace(math.log(1e-6), math.log(64.0), 4096)).astype(np.float32)
+	grey = _tone(np.repeat(light[None, :, None], 3, axis=0))[0, :, 0]
+	return grey, light
 
 
 def _turn(x, y, z, libration: tuple) -> tuple:
@@ -259,24 +311,27 @@ def _turn(x, y, z, libration: tuple) -> tuple:
 	return x * math.cos(l) + z1 * math.sin(l), y1, -x * math.sin(l) + z1 * math.cos(l)
 
 
-def _moon(acc: np.ndarray, px: float, py: float, radius: float, phase: float, toward: tuple, fade: float = 1.0,
+def _moon(light: np.ndarray, cover: np.ndarray, px: float, py: float, radius: float, phase: float, toward: tuple, fade: float = 1.0,
           north: tuple = (0.0, -1.0), libration: tuple = (0.0, 0.0), alt: float = math.pi / 2, luminosity: float = 1.0) -> None:
 	"""The moon as an illustration on a lit sphere: the NASA albedo and LOLA relief (``moon.npz``) turned to show lunar
 	``north`` (a screen direction) and the ``libration`` (radians) facing us, lit from ``toward`` (the sun's screen
 	direction) with the lit share ``phase``. Stars behind the disc are hidden; the dark side lets the sky through with a
-	faint earthshine that only a crescent shows; low down the air dims and warms it. ``radius`` is in device pixels."""
+	faint earthshine that only a crescent shows; low down the air dims and warms it. ``radius`` is in device pixels.
+	The face is designed in display values and is put back into linear light, so the one tone map at the end lands it
+	exactly there — the brightness setting does not wash it out."""
 	R = max(radius, 1.0)
 	cosI = float(np.clip(2 * phase - 1, -1, 1))  # cos of the phase angle: full moon 1, new -1
 	sinI = math.sqrt(1 - cosI * cosI)
 	n = int(math.ceil(R + 3))
-	height, width = acc.shape[1:]
+	height, width = light.shape[1:]
 	x0, x1, y0, y1 = max(0, int(px) - n), min(width, int(px) + n + 1), max(0, int(py) - n), min(height, int(py) + n + 1)
 	if x0 >= x1 or y0 >= y1:
 		return
 	X = (np.arange(x0, x1, dtype=np.float32) + 0.5 - px)[None, :] / R
 	Y = (np.arange(y0, y1, dtype=np.float32) + 0.5 - py)[:, None] / R
-	cover = np.clip((1.0 - np.hypot(X, Y)) * R + 0.5, 0.0, 1.0)
-	acc[:, y0:y1, x0:x1] *= 1.0 - cover  # the moon stands in front of the stars
+	disk = np.clip((1.0 - np.hypot(X, Y)) * R + 0.5, 0.0, 1.0)
+	light[:, y0:y1, x0:x1] *= 1.0 - disk  # the moon stands in front of the stars
+	cover[:, y0:y1, x0:x1] = np.maximum(cover[:, y0:y1, x0:x1], disk)  # a solid body, not a see-through wash
 	nx, ny = north
 	ex, ey = -ny, nx  # lunar east: on the right when north is up (we see the near side, not a mirror)
 	vx, vy = X * ex + Y * ey, X * nx + Y * ny
@@ -286,7 +341,8 @@ def _moon(acc: np.ndarray, px: float, py: float, radius: float, phase: float, to
 	L = _turn(sinI * te, sinI * tn, cosI, libration)
 	lat, lon = np.arcsin(np.clip(by, -1.0, 1.0)), np.arctan2(bx, bz)
 	ball = bx * L[0] + by * L[1] + bz * L[2]
-	lit = np.clip(ball * 10.0 + 0.55, 0.0, 1.0)  # a crisp but not hard terminator
+	lit = np.clip(ball * 8.0 + 0.5, 0.0, 1.0)  # a crisp but not hard terminator
+	lit = lit * lit * (3.0 - 2.0 * lit)
 	texture = _moonTexture()
 	if texture is not None:
 		albedo, relief, reach = texture
@@ -305,24 +361,25 @@ def _moon(acc: np.ndarray, px: float, py: float, radius: float, phase: float, to
 		rel = (local - ball) * grazing
 	else:
 		a, rel = np.full_like(ball, 0.6), 0.0
-	face = (MOON_BASE + MOON_CONTRAST * a) * (0.86 + 0.14 * np.sqrt(np.clip(ball, 0.0, 1.0)) + 0.7 * rel)
+	face = (MOON_BASE + MOON_CONTRAST * a) * (0.94 + 0.06 * np.sqrt(np.clip(ball, 0.0, 1.0)) + 0.25 * rel)
 	dusk = math.exp(-max(math.degrees(alt), 0.0) / 6.0)  # low down the air warms it
 	tint = np.array([t + (w - t) * dusk for t, w in zip(MOON_TINT, MOON_DUSK)], dtype=np.float32)
-	display = (face * lit * cover)[None] * tint[:, None, None] * fade
+	display = (face * lit * disk)[None] * tint[:, None, None] * fade
 	# earthshine: the eye only finds it beside a thin crescent
-	shine = max(0.0, 1.0 - phase / 0.4) ** 2 * (0.7 + 0.3 * a) * (1.0 - lit) * cover * fade
+	shine = max(0.0, 1.0 - phase / 0.4) ** 2 * (0.7 + 0.3 * a) * (1.0 - lit) * disk * fade
 	display = display + shine[None] * np.array(EARTHSHINE, dtype=np.float32)[:, None, None]
-	acc[:, y0:y1, x0:x1] += _untone(display)
+	light[:, y0:y1, x0:x1] += _untone(display)
 	# the same bloom as a planet's, on the moon's scale: a core width of about a third of the disc, light by the lit share
-	# (small in light: the tone curve lifts faint light a lot, so 0.1 here is a halo of a few percent on the screen)
-	_bloom(acc, px, py, R * 0.35, tint / tint.max(), 0.25 * luminosity * max(phase, 0.08) * fade)
+	# (small in light: the tone curve lifts faint light a lot, so this is a halo of a few percent on the screen). It follows
+	# the brightness setting only weakly — the disc's own face does not move at all.
+	_bloom(light, px, py, R * 0.35, tint / tint.max(), 0.25 * luminosity ** 0.25 * max(phase, 0.08) * fade)
 
 
 def _stars(size: tuple, scale: float, lat: float, lon: float, when: datetime, limit: float, aberration: float = ABERRATION, crisp: bool = False, view: Optional[tuple] = None, moon: bool = True, dark: float = 1.0, sun: Optional[float] = None, luminosity: float = 1.0) -> QImage:
 	w, h = size
 	W, H = max(1, round(w * scale)), max(1, round(h * scale))
-	acc = np.zeros((3, H, W), dtype=np.float32)
-	disc = np.zeros_like(acc)  # the moon is drawn on its own: its face is designed at screen values, so the brightness setting must not wash it out
+	light = np.zeros((3, H, W), dtype=np.float32)  # every body's light, in one linear buffer
+	cover = np.zeros((1, H, W), dtype=np.float32)  # what is drawn there: the layer's alpha, never its brightness
 	radius, camera, altitude = _frame(W, H, view)
 	cx, cy = W / 2, H / 2
 	margin = 14 * scale
@@ -337,37 +394,31 @@ def _stars(size: tuple, scale: float, lat: float, lon: float, when: datetime, li
 	alt_of = lambda X, Y: altitude((X - cx) / radius, (Y - cy) / radius)
 	for X, Y, m, s, c in zip(px[bright], py[bright], mag[bright], seen[bright], bv[bright]):
 		# each star fades in over the last magnitude before the limit: as the sky darkens they arrive one by one, brightest first
-		_splat(acc, X, Y, s, None, float(np.clip(faintest - s, 0.0, 1.0)), scale, aberration=0.0 if crisp else aberration, centre=(cx, cy), bv=c, crisp=crisp)
+		_splat(light, cover, X, Y, s, None, float(np.clip(faintest - s, 0.0, 1.0)), scale, aberration=0.0 if crisp else aberration, centre=(cx, cy), bv=c, crisp=crisp)
 	faint = ~bright
 	fade = np.clip(faintest - seen[faint], 0.0, 1.0)  # the last magnitude before the cut fades out, so there is no edge
-	if crisp:  # an illustrator's sky: the fine dust thins out towards the horizon and is half as bright
+	if crisp:  # an illustrator's sky: the fine dust thins out towards the horizon and is a little brighter than the real one
 		height = np.clip(alt_of(px[faint], py[faint]) / (math.pi / 2), 0.0, 1.0)
-		fade = fade * 1.8 * (0.25 + 0.75 * height ** 0.8)
+		fade = fade * 1.5 * (0.25 + 0.75 * height ** 0.8)
 	amp = _tint(bv[faint], 0.45) * (_faintPeak(seen[faint]) * fade)[:, None]
-	_dust(acc, px[faint], py[faint], amp.astype(np.float32), 0.42 + 0.22 * scale)
-	acc *= dark  # the stars go with the daylight; the moon and bright planets below stay (see ``_visible``)
+	_dust(light, px[faint], py[faint], amp.astype(np.float32), 0.42 + 0.22 * scale, cover)
+	light *= dark  # the stars go with the daylight; the moon and bright planets below stay (see ``_visible``)
 	for X, Y, m, name in skymap.planets(lat, lon, when, camera):
 		PX, PY = cx + X * radius, cy + Y * radius
 		if -margin <= PX <= W + margin and -margin <= PY <= H + margin:
 			alt = float(altitude(X, Y))
-			_splat(acc, PX, PY, m + float(_extinct(alt)), PLANET_COLORS.get(name, (255, 255, 255)), _visible(m, sun), scale, planet=True, aberration=aberration, centre=(cx, cy))
+			_splat(light, cover, PX, PY, m + float(_extinct(alt)), PLANET_COLORS.get(name, (255, 255, 255)), _visible(m, sun), scale, planet=True, aberration=aberration, centre=(cx, cy))
+	# The brightness setting: one multiplier on the light, before the one tone map, so it raises brightness (and, in the
+	# skirt, a few pixels of glow) rather than growing every body.
+	light *= luminosity
 	if moon:
 		found = skymap.moon(lat, lon, when, camera)
 		if found is not None:
 			MX, MY = cx + found['x'] * radius, cy + found['y'] * radius
 			if -margin * 4 <= MX <= W + margin * 4 and -margin * 4 <= MY <= H + margin * 4:
 				# bigger than true, as a star tracker draws it: about 1% of the width in radius, or half a degree is a handful of pixels
-				_moon(disc, MX, MY, max(found['radius'] * radius, 0.011 * W), found['phase'], found['toward'], float(10 ** (-0.4 * _extinct(found['alt']) * 0.3)) * _visible(-12.0, sun), found.get('north', (0.0, -1.0)), found.get('libration', (0.0, 0.0)), found['alt'], luminosity)
-	acc *= luminosity  # the sky's brightness setting, before the tone curve
-	light = (1.0 - np.exp(-EXPOSURE * acc)) ** ENCODE
-	# A bright core is white, not tinted and not see-through: past a third of full brightness every channel is pulled to 1,
-	# so a star's centre (and a planet's) is solid white and the colour stays in its fainter rim.
-	white = np.clip((light.max(axis=0) - 0.3) / 0.55, 0.0, 1.0)
-	light = light + (1.0 - light) * white[None]
-	if disc.any():
-		face = (1.0 - np.exp(-EXPOSURE * disc)) ** ENCODE
-		light = light + face - light * face  # the moon over the stars: light adds, it never lets them show through
-	return _pack(light, light.max(axis=0))
+				_moon(light, cover, MX, MY, max(found['radius'] * radius, 0.011 * W), found['phase'], found['toward'], float(10 ** (-0.4 * _extinct(found['alt']) * 0.3)) * _visible(-12.0, sun), found.get('north', (0.0, -1.0)), found.get('libration', (0.0, 0.0)), found['alt'], luminosity)
+	return _pack(_tone(light), cover[0])
 
 
 def _pack(rgb: np.ndarray, alpha: np.ndarray, dither: bool = False) -> QImage:
@@ -526,7 +577,7 @@ def _milkyWay(size: tuple, lat: float, lon: float, when: datetime, strength: flo
 	else:  # the glow of the air along the horizon
 		glow = np.clip(1.0 - alt / 0.12, 0, 1) ** 2 * 0.04 * (alt > 0)
 	light += _lin(tuple(int(c * 255) for c in AIRGLOW))[:, None, None] * glow[None].astype(np.float32)
-	light = (1.0 - np.exp(-EXPOSURE * light)) ** ENCODE
+	light = _tone(light)
 	return _pack(light, light.max(axis=0), dither=True)
 
 
