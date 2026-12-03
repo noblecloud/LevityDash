@@ -33,7 +33,7 @@ from LevityDash.lib.ui.colors import backdrop
 REFRESH = 300
 PLANET_COLORS = {'Venus': (255, 248, 230), 'Mars': (255, 170, 120), 'Jupiter': (255, 240, 215), 'Saturn': (250, 232, 190), 'Mercury': (235, 235, 235)}
 #: Photographic tone curve: the exposure and the gamma the light is encoded with.
-EXPOSURE, ENCODE = 3.8, 0.74
+EXPOSURE, ENCODE = 6.5, 0.74
 #: Stars brighter than this are drawn one by one (core, skirt, halo, aberration); fainter ones in one vectorised pass.
 BRIGHT = 4.5
 #: The default view: facing south, this many degrees across. ``star-view: all-sky`` is the whole dome overhead instead.
@@ -113,7 +113,7 @@ def _splat(acc, px, py, mag, rgb, fade, scale, planet=False, aberration=0.0, cen
 	size = (0.7 + 0.3 * scale) * (0.5 + 0.16 * max(0.0, 3.5 - mag)) * (0.88 + 0.24 * _jitter(px, py))
 	if planet:  # a planet is a small, steady, crisp dot, not a star's blown-out blob: Venus must not swallow its neighbours
 		size = (1.2 + 0.5 * scale) * (1.0 + 0.05 * max(0.0, -mag))
-		peak = min(flux, 2.0) * fade
+		peak = min(flux, 3.0) * fade
 	whiteness = 0.40 - 0.22 * min(1.0, flux)
 	if rgb is None:
 		rgb = skymap.color(float(skymap.kelvin(bv)), 0.0)
@@ -211,7 +211,7 @@ def _visible(mag: float, sun: Optional[float]) -> float:
 	if sun is None or sun <= -3.0:
 		return 1.0
 	reach = float(np.clip(6.0 + 3.0 * (-mag), 4.0, 24.0))  # the sun's height at which the body is gone
-	floor = 0.35 if mag < -9 else 0.0  # the moon stays up all day, faint against the blue
+	floor = 0.6 if mag < -9 else 0.0  # the moon stays up all day, faint against the blue
 	return float(max(floor, np.clip((reach - sun) / (reach + 3.0), 0.0, 1.0)))
 
 
@@ -315,7 +315,7 @@ def _moon(acc: np.ndarray, px: float, py: float, radius: float, phase: float, to
 	acc[:, y0:y1, x0:x1] += _untone(display)
 	# the same bloom as a planet's, on the moon's scale: a core width of about a third of the disc, light by the lit share
 	# (small in light: the tone curve lifts faint light a lot, so 0.1 here is a halo of a few percent on the screen)
-	_bloom(acc, px, py, R * 0.35, tint / tint.max(), 0.1 * max(phase, 0.08) * fade)
+	_bloom(acc, px, py, R * 0.35, tint / tint.max(), 0.25 * max(phase, 0.08) * fade)
 
 
 def _stars(size: tuple, scale: float, lat: float, lon: float, when: datetime, limit: float, aberration: float = ABERRATION, crisp: bool = False, view: Optional[tuple] = None, moon: bool = True, dark: float = 1.0, sun: Optional[float] = None) -> QImage:
@@ -341,7 +341,7 @@ def _stars(size: tuple, scale: float, lat: float, lon: float, when: datetime, li
 	fade = np.clip(faintest - seen[faint], 0.0, 1.0)  # the last magnitude before the cut fades out, so there is no edge
 	if crisp:  # an illustrator's sky: the fine dust thins out towards the horizon and is half as bright
 		height = np.clip(alt_of(px[faint], py[faint]) / (math.pi / 2), 0.0, 1.0)
-		fade = fade * 1.25 * (0.25 + 0.75 * height ** 0.8)
+		fade = fade * 1.8 * (0.25 + 0.75 * height ** 0.8)
 	amp = _tint(bv[faint], 0.45) * (_faintPeak(seen[faint]) * fade)[:, None]
 	_dust(acc, px[faint], py[faint], amp.astype(np.float32), 0.42 + 0.22 * scale)
 	acc *= dark  # the stars go with the daylight; the moon and bright planets below stay (see ``_visible``)
