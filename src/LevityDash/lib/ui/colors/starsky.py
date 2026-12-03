@@ -32,7 +32,10 @@ from PySide6.QtCore import QObject, QRectF, QRunnable, QThreadPool, Qt, Signal
 from PySide6.QtGui import QImage, QPainter, QPainterPath, QPixmap
 
 from LevityDash.lib import skymap
+from LevityDash.lib.log import LevityLogger
 from LevityDash.lib.ui.colors import backdrop
+
+_skyLog = LevityLogger.getChild('Sky')
 
 #: How often the sky is redrawn as it turns (it moves a quarter of a degree a minute).
 REFRESH = 300
@@ -726,20 +729,42 @@ def _luminosity(options: dict) -> float:
 		return DEFAULT_LUMINOSITY
 
 
-def _view(options: dict) -> Optional[tuple]:
-	"""``(azimuth, fov)`` in degrees of the picture, or ``None`` for the whole sky. The default faces south across 120
-	degrees; ``star-view: all-sky`` is the dome overhead, ``star-view: north`` (or ``east``, ``west``, or a bearing) turns
-	it, ``star-fov`` sets the width."""
-	look = options.get('star-view', 'south')
-	if look in (False, None) or str(look).lower() in ('all-sky', 'allsky', 'sky', 'dome', 'zenith'):
-		return None
-	names = {'north': 0.0, 'east': 90.0, 'south': 180.0, 'west': 270.0}
+_UNSET = object()
+
+
+def _fov(options: dict) -> float:
 	try:
-		azimuth = names[str(look).lower()] if str(look).lower() in names else float(look)
-		fov = max(30.0, min(170.0, float(options.get('star-fov', VIEW_FOV))))
+		return max(30.0, min(170.0, float(options.get('star-fov', VIEW_FOV))))
 	except (TypeError, ValueError):
-		azimuth, fov = VIEW_AZIMUTH, VIEW_FOV
-	return round(azimuth % 360.0, 1), round(fov, 1)
+		return VIEW_FOV
+
+
+def _view(options: dict) -> Optional[tuple]:
+	"""``(azimuth, fov)`` in degrees of the picture, or ``None`` for the whole sky.
+
+	The direction is the dashboard's ``star-view`` (``north``, ``east``, ``south``, ``west``, a bearing or a compass
+	point), then its ``facing``, then ``[Sky] facing``, then ``[Display] facing-direction`` in config.toml; unset
+	everywhere it faces south across 120 degrees, as it always has. ``star-view: all-sky`` is the dome overhead, and
+	``star-fov`` sets the width. `lib/facing.py` holds the order; this reads the sky's two levels and the picture.
+	"""
+	from LevityDash.lib import facing
+	look = options.get('star-view', _UNSET)
+	if look is _UNSET:
+		# Nothing on the dashboard: the display's direction decides, and south when nobody set one.
+		try:
+			azimuth = facing.resolveFacing(options, facing.skyFacing(), default=VIEW_AZIMUTH)
+		except facing.FacingError as error:
+			_skyLog.error(f'{error}; the sky faces south')
+			azimuth = VIEW_AZIMUTH
+		return round((azimuth if azimuth is not None else VIEW_AZIMUTH) % 360.0, 1), round(_fov(options), 1)
+	if look is False or look is None or str(look).casefold() in ('all-sky', 'allsky', 'sky', 'dome', 'zenith'):
+		return None
+	try:
+		azimuth = facing.parseFacing(look, 'star-view')
+	except facing.FacingError as error:
+		_skyLog.error(f'{error}; the sky faces south')
+		azimuth = VIEW_AZIMUTH
+	return round((azimuth if azimuth is not None else VIEW_AZIMUTH) % 360.0, 1), round(_fov(options), 1)
 
 
 def _place(options: dict) -> tuple:

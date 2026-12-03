@@ -139,6 +139,9 @@ class _FakeRadar:
 	def radarTop(self):
 		return 50.0
 
+	def radarFacing(self):
+		return 0.0
+
 	def selectRadarSlot(self, slot):
 		self.selected = slot
 
@@ -284,3 +287,79 @@ def test_a_blanked_slot_is_not_a_blip():
 	polar._slots = 2
 	polar._radarValues = {('count', None): 1, ('callsign', 1): 'AAL1', ('distance', 1): 0, ('bearing', 1): 0}
 	assert polar._blips() == []
+
+
+def test_facing_puts_that_bearing_at_the_top():
+	"""A radar drawn facing south has a plane to the south at the top and one to the north at the bottom."""
+	from LevityDash.lib.ui.frontends.PySide.Modules.Displays.polar.radar import plotted
+
+	assert plotted(180, 180) == 0.0 and plotted(0, 180) == 180.0
+	assert plotted(90, 0) == 90.0 and plotted(10, 0) == 10.0
+	assert plotted(350, 20) == 330.0
+
+
+def _centre_of_change(image, empty):
+	changed = [(x, y) for x in range(0, 400) for y in range(0, 400) if image.pixel(x, y) != empty.pixel(x, y)]
+	assert changed
+	xs, ys = [x for x, _ in changed], [y for _, y in changed]
+	return sum(xs) / len(xs), sum(ys) / len(ys)
+
+
+def _blip_centre(image):
+	"""Where the blip's own colour (#ff00ff, what `_grab` paints every altitude) is, ignoring rings, labels and text."""
+	xs, ys = [], []
+	for x in range(400):
+		for y in range(400):
+			pixel = image.pixel(x, y)
+			if (pixel >> 16) & 0xff > 200 and (pixel >> 8) & 0xff < 60 and pixel & 0xff > 200:
+				xs.append(x)
+				ys.append(y)
+	assert xs, 'the blip is painted'
+	return sum(xs) / len(xs), sum(ys) / len(ys)
+
+
+def test_a_south_facing_radar_draws_a_southern_blip_at_the_top():
+	south = [Blip('S', 180, 25)]
+	ux, uy = _blip_centre(_grab(south, legend=False))
+	tx, ty = _blip_centre(_grab(south, legend=False, facing=180))
+	assert abs(ux - 200) < 8 and uy > 250, 'north up: due south is at the bottom'
+	assert abs(tx - 200) < 8 and ty < 150, 'facing south: due south is at the top'
+
+
+def test_a_click_finds_the_blip_where_the_facing_put_it():
+	from PySide6.QtCore import QPointF, QRectF
+	from LevityDash.lib.ui.frontends.PySide.Modules.Displays.polar import radar
+
+	rect = QRectF(0, 0, 400, 400)
+	blip = Blip('S', 180, 25, slot=1)
+	top = QPointF(200, 120)     # upper middle
+	bottom = QPointF(200, 280)  # lower middle
+	assert radar.hitBlip(rect, [blip], 50, bottom, facing=0) is blip
+	assert radar.hitBlip(rect, [blip], 50, top, facing=0) is None
+	assert radar.hitBlip(rect, [blip], 50, top, facing=180) is blip
+
+
+def test_the_radar_takes_the_items_facing_then_the_plugins_then_the_global(monkeypatch):
+	"""`facing:` on the item > `[Aircraft] facing` > `[Display] facing-direction`; nothing set is north up."""
+	from LevityDash.lib import facing
+	from LevityDash.lib.ui.frontends.PySide.Modules.Displays.polar.item import Polar
+
+	polar = Polar.__new__(Polar)
+	polar._facing = None
+	polar._facingDeg = None
+	polar._facingWarned = False
+	polar.stateName = 'radar'
+	monkeypatch.setattr(facing, 'configuredFacing', lambda config=None: 'W')
+	monkeypatch.setattr(polar, '_pluginFacing', lambda: None, raising=False)
+	assert polar.radarFacing() == 270.0
+	monkeypatch.setattr(polar, '_pluginFacing', lambda: 'S', raising=False)
+	polar._facingDeg = None
+	assert polar.radarFacing() == 180.0
+	polar._facing = facing.parseFacing('NE')
+	polar._facingDeg = None
+	assert polar.radarFacing() == 45.0
+	monkeypatch.setattr(polar, '_pluginFacing', lambda: None, raising=False)
+	monkeypatch.setattr(facing, 'configuredFacing', lambda config=None: None)
+	polar._facing = None
+	polar._facingDeg = None
+	assert polar.radarFacing() == 0.0, 'nothing set: north up, as the radar always was'

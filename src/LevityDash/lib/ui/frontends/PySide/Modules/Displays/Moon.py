@@ -1,3 +1,4 @@
+import math
 from datetime import datetime, timedelta, timezone
 from functools import cached_property
 from typing import Iterable, Tuple, TYPE_CHECKING
@@ -13,13 +14,15 @@ from LevityDash.lib.ui.colors import Color, theme
 from LevityDash.lib.ui.frontends.PySide.utils import colorPalette
 from LevityDash.lib.ui.frontends.PySide.Modules.Panel import Panel
 from LevityDash.lib.ui.Geometry import Alignment, AlignmentFlag
-from LevityDash.lib.moonorientation import brightLimbFromZenith
+from LevityDash.lib import facing as facingLib, skymap
+from LevityDash.lib.moonorientation import brightLimbFromZenith, moonPosition
 from LevityDash.lib.utils.shared import now
 from LevityDash.lib.stateful import StateProperty
 from LevityDash.lib.config import userConfig
 from LevityDash.lib.ui import UILogger
 from unitcorn import Angle, Time, Percentage
 
+log = UILogger.getChild('Moon')
 
 __all__ = ["Moon"]
 
@@ -198,6 +201,7 @@ class Moon(Panel, tag="moon"):
 	def __init__(self, *args, **kwargs):
 		self.__phase = 0
 		self.__rotate = True
+		self._facing: float | None = None
 		self.lat, self.lon = userConfig.loc
 		self._date = datetime.now(userConfig.tz)
 		self.refreshData()
@@ -374,11 +378,44 @@ class Moon(Panel, tag="moon"):
 	def rotate(self, value: bool):
 		self.__rotate = value
 
+	@StateProperty(key='facing', default=None, after=redrawMoon)
+	def facing(self) -> float | None:
+		"""The compass bearing of the sky picture this Moon sits in, or None.
+
+		None leaves the disc as it has always been drawn: the Moon as the eye sees it, zenith up. A bearing turns it
+		by the picture's roll at the Moon's own place in the sky, so its north agrees with a sky picture facing that
+		way; the item's setting wins over the sky's, which wins over `[Display] facing-direction` (`lib/facing.py`).
+		"""
+		return self._facing
+
+	@facing.setter
+	def facing(self, value: float | None):
+		self._facing = value
+
+	@facing.decode
+	def facing(self, value) -> float | None:
+		return facingLib.parseFacing(value, 'facing')
+
+	def pictureRoll(self) -> float:
+		"""How far the sky picture the display shows is turned at the Moon: degrees clockwise, 0 when no facing is set."""
+		try:
+			bearing = facingLib.resolveFacing(self._facing, facingLib.skyFacing(), default=None)
+		except facingLib.FacingError as error:
+			log.error(f'moon: {error}; drawing it zenith up')
+			return 0.0
+		if bearing is None:
+			return 0.0
+		altitude, azimuth = moonPosition(self.lat, self.lon, self._date)
+		rect = self.rect()
+		tilt = skymap.viewTilt(rect.width(), rect.height(), 120.0)  # the sky picture's default width
+		return skymap.screenRoll(altitude, azimuth, math.radians(bearing), tilt)
+
 	def getAngle(self) -> float:
 		"""
 		Clockwise rotation, in degrees, for the lit shape so the Moon looks as it does in the sky
 		to an observer at the configured location (zenith up, facing the Moon).
 		The shape is drawn lit on the right when waxing and on the left when waning.
+		With a `facing` set the disc is turned with the sky picture, so its north agrees with it.
 		"""
 
 		if not self.__rotate:
@@ -386,7 +423,7 @@ class Moon(Panel, tag="moon"):
 
 		litSide = -brightLimbFromZenith(self.lat, self.lon, self._date)
 		drawnSide = 90 if self._phase < 180 else 270
-		return (litSide - drawnSide)%360
+		return (litSide + self.pictureRoll() - drawnSide)%360
 
 	@staticmethod
 	def deg2dms(dd: float) -> Tuple[float, float, float]:

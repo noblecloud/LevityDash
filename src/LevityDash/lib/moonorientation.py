@@ -16,7 +16,7 @@ from math import atan2, cos, degrees, radians, sin, tan
 
 import ephem
 
-__all__ = ['brightLimbAngle', 'parallacticAngle', 'brightLimbFromZenith', 'moonIllumination']
+__all__ = ['brightLimbAngle', 'parallacticAngle', 'brightLimbFromZenith', 'moonIllumination', 'moonPosition']
 
 
 def _observer(lat: float, lon: float, when: datetime) -> ephem.Observer:
@@ -64,6 +64,15 @@ def brightLimbFromZenith(lat: float, lon: float, when: datetime) -> float:
 	when the Moon is in the south), 270 = lit side to the right. [0, 360)
 	"""
 	return (brightLimbAngle(lat, lon, when) - parallacticAngle(lat, lon, when))%360
+
+
+def moonPosition(lat: float, lon: float, when: datetime) -> tuple[float, float]:
+	"""``(altitude, azimuth)`` in radians, azimuth from north through east, of the Moon from the place and time.
+
+	Used to turn a Moon drawn apart from the sky picture by the picture's roll (`skymap.screenRoll`).
+	"""
+	_, moon, _ = _sunMoon(lat, lon, when)
+	return float(moon.alt), float(moon.az)
 
 
 def moonIllumination(lat: float, lon: float, when: datetime) -> float:

@@ -308,3 +308,36 @@ def test_the_moon_hides_the_stars_behind_it_and_earthshine_only_lights_a_crescen
 	halfBlue = float(half[2, dark[1], dark[0]] - half[0, dark[1], dark[0]])
 	assert crescentBlue > 0.005 > halfBlue
 	assert half[:, 5, 5].max() == pytest.approx(sky, abs=0.02)  # off the disc nothing changes
+
+
+def test_the_sky_faces_south_unless_a_direction_is_set():
+	from LevityDash.lib.ui.colors import starsky
+	assert starsky._view({'stars': True}) == (180.0, 120.0)
+
+
+def test_star_view_still_names_the_direction():
+	from LevityDash.lib.ui.colors import starsky
+	assert starsky._view({'star-view': 'north'}) == (0.0, 120.0)
+	assert starsky._view({'star-view': 'E', 'star-fov': 90}) == (90.0, 90.0)
+	assert starsky._view({'star-view': 250}) == (250.0, 120.0)
+	assert starsky._view({'star-view': 'all-sky'}) is None
+	assert starsky._view({'star-view': None}) is None
+
+
+def test_a_facing_turns_the_sky_and_star_view_still_wins():
+	from LevityDash.lib.ui.colors import starsky
+	assert starsky._view({'stars': True, 'facing': 'W'}) == (270.0, 120.0)
+	assert starsky._view({'stars': True, 'facing': 'N', 'star-view': 'E'}) == (90.0, 120.0)
+	assert backdrop.starOptions({'sky': True, 'stars': True, 'facing': 'NNE'}) == {'facing': 'NNE'}
+
+
+def test_the_sky_takes_its_section_then_the_global(monkeypatch):
+	from LevityDash.lib import facing
+	from LevityDash.lib.ui.colors import starsky
+	monkeypatch.setattr(facing, 'configuredFacing', lambda config=None: 'SSW')
+	assert starsky._view({'stars': True}) == (202.5, 120.0)
+	monkeypatch.setattr(facing, 'skyFacing', lambda config=None: 'ENE')
+	assert starsky._view({'stars': True}) == (67.5, 120.0)
+	monkeypatch.setattr(facing, 'skyFacing', lambda config=None: 'nowhere')
+	monkeypatch.setattr(facing, 'configuredFacing', lambda config=None: None)
+	assert starsky._view({'stars': True}) == (180.0, 120.0)  # unreadable: reported, and the sky faces south

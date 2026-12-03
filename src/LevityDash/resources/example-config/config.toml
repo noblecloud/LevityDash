@@ -14,6 +14,11 @@ display = "smallest"
 width = "8.56in"
 height = "5.35in"
 liveUpdateTimedeltas = true
+# The compass direction the screen looks toward, for every picture that depends on it: the sky, the Moon's tilt and
+# the aircraft radar. Degrees clockwise from north ("180") or a compass point ("S", "SSW"). Unset, each item keeps
+# its own default (the sky faces south, the radar is north up). A plugin overrides this ([Aircraft] facing, [Sky]
+# facing) and an item's own `facing:` overrides both.
+# facing-direction = "S"
 
 # Your comfort range: the temperatures that feel neutral to you. The temperature scale is plain white across it
 # and every gradient that uses the scale (forecast line, outdoor temperature fill) follows it.
@@ -33,6 +38,13 @@ liveUpdateTimedeltas = true
 # restore = 2            # days read back into the plugins at start
 # raw = true             # keep the body of every fetched response
 # enabled = true         # false keeps nothing
+
+[Sky]
+# The sky picture's own direction: overrides [Display] facing-direction for the stars, the Milky Way and the Moon,
+# and a dashboard's `background: {facing: ...}` or an item's `facing:` wins over it.
+# facing = "S"
+# How bright the stars, planets and Moon are drawn: 1 is the plain look, 0.1 to 20.
+# luminosity = 1
 
 [QtOptions]
 openGL = true

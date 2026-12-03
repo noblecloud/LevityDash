@@ -145,3 +145,18 @@ def test_the_moon_knows_which_way_its_north_points_and_how_it_librates():
 	assert found['north'][1] < -0.5
 	b, l = found['libration']
 	assert abs(math.degrees(b)) < 8 and abs(math.degrees(l)) < 9
+
+
+def test_the_picture_is_upright_where_the_camera_looks_and_upside_down_behind_it():
+	r = math.radians
+	for alt in (10.0, 30.0, 60.0):
+		assert skymap.screenRoll(r(alt), r(180), r(180), r(20)) == pytest.approx(0.0, abs=0.2)
+		assert skymap.screenRoll(r(alt), r(0), r(180), r(20)) == pytest.approx(180.0, abs=0.2)
+	# Turning the picture turns its up with it: a point due east is upright on an east-facing picture.
+	assert skymap.screenRoll(r(40), r(90), r(90), r(20)) == pytest.approx(0.0, abs=0.2)
+
+
+def test_the_roll_is_the_same_shape_as_the_tilt_the_picture_is_framed_with():
+	tilt = skymap.viewTilt(400, 400, 120)
+	assert 0.5 < tilt < math.radians(75)
+	assert skymap.viewTilt(400, 400, 0) == 0.0 or skymap.viewTilt(400, 0, 120) == 0.0

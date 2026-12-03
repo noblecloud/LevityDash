@@ -41,6 +41,7 @@ an empty slot from a plane on the same bearing as the last. ``plot: radar`` of `
 	max_altitude = 0
 	military = True
 	hold = 60
+	facing = ""
 
 ``trigger_radius`` is the distance in nautical miles that counts as overhead for ``aircraft.near`` and
 ``aircraft.active``, ``trigger_altitude`` a ceiling in feet (0 for none) and ``hold`` the seconds ``active`` stays 1
@@ -65,6 +66,11 @@ publishing). Each change of ``active`` is logged as a warning with the nearest d
 log level. ``aircraft.nextCheck`` publishes the wait it chose, in seconds, and ``aircraft.approaching`` how many are in the
 watch ring but outside ``radius``, so an empty radar can still say that something is on its way. ``adaptive = False``
 polls at ``interval`` always.
+
+``facing`` is the compass bearing a radar draws at the top: ``180`` or ``S`` puts south up, so the scope reads the
+way the screen looks (``[Display] facing-direction`` in config.toml is the display-wide version, and a radar item's
+own ``facing:`` wins over both). Blank leaves the radar north up, as it has always been. Anything that is not a
+bearing or a compass point is reported, not ignored.
 
 ``source`` is one of the public community feeds, ``adsb.fi`` (the default), ``adsb.lol`` or ``airplanes.live``, or
 the URL of your own receiver's ``aircraft.json`` (dump1090, readsb, tar1090: ``http://pi.local:8080/data/aircraft.json``).
@@ -439,6 +445,7 @@ class Aircraft(LifecyclePlugin, realtime=True, hourly=False, logged=False):
 	max_altitude = 0
 	military = true
 	hold = 60
+	facing = ""
 	latitude = ""
 	longitude = ""
 	"""
@@ -486,6 +493,16 @@ class Aircraft(LifecyclePlugin, realtime=True, hourly=False, logged=False):
 			return max(1.0, float(self._get('radius', '50')))
 		except ValueError:
 			return 50.0
+
+	@property
+	def facing(self) -> Optional[str]:
+		"""``[Aircraft] facing``: the bearing a radar draws at the top, or None for north up.
+
+		Degrees clockwise from north (``180``) or a compass point (``S``). A dashboard's radar item may override it with
+		its own ``facing:``, and ``[Display] facing-direction`` in config.toml sets it for every direction-dependent
+		item when this is unset; see `lib/facing.py`. Left unset, the radar is north up as it always was.
+		"""
+		return self._get('facing', '') or None
 
 	@property
 	def slots(self) -> int:

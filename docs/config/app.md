@@ -65,6 +65,27 @@ When ```True```, the dashboard is display-only: no resize or margin handles are 
 
 `--locked` / `--unlocked` on the command line and `LEVITY_LOCKED=1` in the environment override the config, in that order. `Ctrl+Alt+L` (Dashboard ▸ Locked) toggles it while running; the dashboard rebuilds, because the mode is applied as items are built.
 
+### <div class=mono>facing-direction</div>
+
+The compass direction the screen looks toward, for every picture whose content depends on it: the sky (stars, the
+Milky Way and the Moon), the Moon's tilt, and the aircraft radar. Degrees clockwise from north (`"0"` is north,
+`"180"` south) or a compass point: `N`, `NNE`, `NE` … `SSW`, or written out (`north`, `south-west`). Unset, every
+item keeps its own default: the sky faces south across 120 degrees and the radar is north up.
+
+A radar draws the resolved bearing at the top of the disc — `facing-direction = "S"` puts south up — and its compass
+letters, spokes and trails turn with it while staying upright. The sky turns that way and the Moon's north is
+rotated to agree with it. A setting that is not a bearing or a compass point is reported in the log by name, never
+quietly ignored.
+
+Precedence, most specific first: the item's own `facing:` (a dashboard's `background: {facing: …}` for the sky) >
+the plugin's setting (`[Aircraft] facing`, or `[Sky] facing` for the sky) > this key. The resolver lives in
+`lib/facing.py`.
+
+```toml
+[Display]
+facing-direction = "SSW"
+```
+
 ### <div class=mono>display</div>
 
 Which screen the window opens on, for multi-monitor setups. Accepts:
