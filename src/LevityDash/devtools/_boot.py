@@ -409,6 +409,16 @@ def shutdown(dashboard) -> None:
 	except Exception as e:  # noqa: BLE001 - the render is done; do not fail it over teardown
 		print(f'plugin shutdown: {type(e).__name__}: {e}', file=sys.stderr)
 
+	# Then stop the view from painting at all, while the GUI thread still
+	# exists. Left to the interpreter, the items go as Python frees them - some
+	# after the view is gone, some while Qt is still painting it - and that
+	# window is the SIGSEGV in `QGraphicsRectItemWrapper::boundingRect`.
+	try:
+		from LevityDash.lib.ui.frontends.PySide import itemLifetime
+		itemLifetime.detachView(dashboard.app.main_window.view)
+	except Exception as e:  # noqa: BLE001 - see above
+		print(f'scene shutdown: {type(e).__name__}: {e}', file=sys.stderr)
+
 
 def pump(app, seconds: float) -> None:
 	"""Run the event loop for a while without blocking on exec()."""

@@ -18,7 +18,7 @@ from LevityDash.lib.utils import (
 	clearCacheAttr, datetimeDiff, Infix, LOCAL_TIMEZONE, makeNumerical, Numeric, plural,
 	timedeltaToDict, utilLog as log
 )
-from LevityDash.lib.utils.shared import startTimerSafe
+from LevityDash.lib.utils.shared import callOnMainThread, isMainThread, startTimerSafe
 
 if TYPE_CHECKING:
 	from LevityDash.lib.plugins.observation import TimeAwareValue
@@ -316,6 +316,25 @@ def _rainSpan(plots) -> float | None:
 		return None
 
 
+def _delayTimer(owner: QObject, slot: Callable, interval: int = 500) -> QTimer | None:
+	"""``owner``'s single-shot delay timer, built on the GUI thread on first use.
+
+	A QTimer belongs to the thread that creates it. These objects (a figure's
+	axis metadata, a graph's timeframe window) are first reached from plugin
+	worker threads as well as the GUI thread: a value update runs the figure's
+	axis maths. A timer built on a worker can never fire - that thread runs no
+	event loop - and warns "Timers cannot be stopped from another thread" when
+	it is destroyed on the GUI thread, which is the flood at teardown. Created
+	here, on the GUI thread; returns None when the caller must queue instead.
+	"""
+	timer = owner.__dict__.get('_delayTimer')
+	if timer is None:
+		if not isMainThread():
+			return None
+		timer = owner._delayTimer = QTimer(owner, singleShot=True, interval=interval, timeout=slot)
+	return timer
+
+
 class AxisMetaData(QObject):
 	changed = Signal(Axis)
 	min: Numeric
@@ -328,7 +347,8 @@ class AxisMetaData(QObject):
 	def __init__(self, link: 'Figure'):
 		super().__init__()
 		self._link = link
-		self.__delayTimer = QTimer(singleShot=True, interval=500, timeout=self.__emitChanged)
+		# No timer here: see _delayTimer - this object is reached from plugin
+		# worker threads as well as the GUI thread.
 
 	@property
 	def __actualMin(self) -> Numeric:
@@ -396,7 +416,11 @@ f"""The range for {self._link.log_repr} is 0.  This can be remedied by setting t
 
 	def emitChanged(self):
 		# value updates arrive on plugin worker threads; see startTimerSafe
-		startTimerSafe(self.__delayTimer)
+		timer = _delayTimer(self, self.__emitChanged)
+		if timer is None:  # called on a worker: build and start it on the GUI thread
+			callOnMainThread(self.emitChanged)
+			return
+		startTimerSafe(timer)
 
 	def __emitChanged(self):
 		self.changed.emit(Axis.Vertical)
@@ -536,7 +560,8 @@ class TimeFrameWindow(QObject):
 		"""
 		super(TimeFrameWindow, self).__init__()
 
-		self.__delayTimer = QTimer(singleShot=True, interval=500, timeout=self.__emitChanged)
+		# No timer here: see _delayTimer - this object is reached from plugin
+		# worker threads as well as the GUI thread.
 
 		self.offset = offset
 		self.lookback = lookback
@@ -632,7 +657,7 @@ class TimeFrameWindow(QObject):
 				value = timedelta(hours=1)
 			self.__clearCache()
 			self._range = value
-			startTimerSafe(self.__delayTimer)
+			self.delayedEmit()
 
 	@property
 	def rangeSeconds(self) -> int:
@@ -726,7 +751,11 @@ class TimeFrameWindow(QObject):
 		self.__clearCache()
 
 	def delayedEmit(self):
-		startTimerSafe(self.__delayTimer)
+		timer = _delayTimer(self, self.__emitChanged)
+		if timer is None:  # called on a worker: build and start it on the GUI thread
+			callOnMainThread(self.delayedEmit)
+			return
+		startTimerSafe(timer)
 
 	def __emitChanged(self):
 		self.changed.emit(Axis.Horizontal)
