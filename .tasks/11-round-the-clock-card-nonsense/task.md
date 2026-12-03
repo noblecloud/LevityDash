@@ -1,14 +1,14 @@
 ---
-status: TODO
+status: IN_PROGRESS
 priority: high
 depends_on: [04-graph-backfill-from-history]
 finishes_after: []
 assignee: null
-claimed_by: null
-claimed_at: null
+claimed_by: noblecloud
+claimed_at: "2026-12-03T20:45:04Z"
 claimed_session: null
 created: "2026-12-02T17:25:00Z"
-updated: "2026-12-02T17:25:00Z"
+updated: "2026-12-03T20:45:04Z"
 ---
 
 # Fix the 'round the clock' card sometimes making no sense

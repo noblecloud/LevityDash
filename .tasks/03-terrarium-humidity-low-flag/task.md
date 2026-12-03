@@ -1,14 +1,14 @@
 ---
-status: TODO
+status: IN_PROGRESS
 priority: normal
 depends_on: [02-mini-graph-humidity-overlay]
 finishes_after: []
 assignee: null
-claimed_by: null
-claimed_at: null
+claimed_by: noblecloud
+claimed_at: "2026-12-03T20:45:04Z"
 claimed_session: null
 created: "2026-12-02T15:12:00Z"
-updated: "2026-12-02T15:12:00Z"
+updated: "2026-12-03T20:45:04Z"
 ---
 
 # Terrarium humidity gets its own colour, flagging 'too low, water it'
