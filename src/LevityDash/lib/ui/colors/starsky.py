@@ -138,7 +138,7 @@ def _spot(cover: np.ndarray, px: float, py: float, sigma: float, amp: float) -> 
 
 #: A planet's core is a fixed, small, crisp dot: its radius never follows its brightness, so Venus cannot swallow its
 #: neighbours however high the brightness setting goes. Logical pixels (multiplied by the screen scale).
-PLANET_CORE, PLANET_CORE_MAX = 1.15, 1.9
+PLANET_CORE, PLANET_CORE_MAX = 0.95, 1.6
 
 
 def _splat(light, cover, px, py, mag, rgb, fade, scale, planet=False, aberration=0.0, centre=(0, 0), bv=None, crisp=False):
@@ -150,14 +150,14 @@ def _splat(light, cover, px, py, mag, rgb, fade, scale, planet=False, aberration
 	size = min(size, 1.35 * scale)  # a star's core keeps a pixel or two whatever its brightness
 	if planet:  # a planet is a small, steady, crisp dot, not a star's blown-out blob: Venus must not swallow its neighbours
 		size = min(PLANET_CORE_MAX * scale, PLANET_CORE * scale * (1.0 + 0.03 * max(0.0, -mag)))
-		peak = min(flux, 3.0) * fade
+		peak = min(flux, 2.0) * fade
 	whiteness = 0.40 - 0.22 * min(1.0, flux)
 	if rgb is None:
 		rgb = skymap.color(float(skymap.kelvin(bv)), 0.0)
 	tint = _lin(tuple(int(round(c + (255 - c) * whiteness)) for c in rgb))
 	tint = tint / tint.max()
 	_fringe(light, px, py, size, tint * peak, aberration, centre)
-	_bloom(light, px, py, size, tint, peak, aberration, centre, wide=not crisp and flux > 0.7)
+	_bloom(light, px, py, size, tint, peak * (0.5 if planet else 1.0), aberration, centre, wide=not crisp and flux > 0.7)
 	_spot(cover, px, py, size, 1.0)
 	_spot(cover, px, py, size * 2.6, 0.45)
 	if not crisp and flux > 0.7:
