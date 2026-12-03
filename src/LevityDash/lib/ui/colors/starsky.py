@@ -375,7 +375,7 @@ def _moon(light: np.ndarray, cover: np.ndarray, px: float, py: float, radius: fl
 	_bloom(light, px, py, R * 0.35, tint / tint.max(), 0.25 * luminosity ** 0.25 * max(phase, 0.08) * fade)
 
 
-def _stars(size: tuple, scale: float, lat: float, lon: float, when: datetime, limit: float, aberration: float = ABERRATION, crisp: bool = False, view: Optional[tuple] = None, moon: bool = True, dark: float = 1.0, sun: Optional[float] = None, luminosity: float = 1.0) -> QImage:
+def _stars(size: tuple, scale: float, lat: float, lon: float, when: datetime, limit: float, aberration: float = ABERRATION, crisp: bool = False, view: Optional[tuple] = None, moon: bool = True, dark: float = 1.0, sun: Optional[float] = None, luminosity: float = 1.0, haze: Optional[float] = None) -> QImage:
 	w, h = size
 	W, H = max(1, round(w * scale)), max(1, round(h * scale))
 	light = np.zeros((3, H, W), dtype=np.float32)  # every body's light, in one linear buffer
@@ -418,6 +418,11 @@ def _stars(size: tuple, scale: float, lat: float, lon: float, when: datetime, li
 			if -margin * 4 <= MX <= W + margin * 4 and -margin * 4 <= MY <= H + margin * 4:
 				# bigger than true, as a star tracker draws it: about 1% of the width in radius, or half a degree is a handful of pixels
 				_moon(light, cover, MX, MY, max(found['radius'] * radius, 0.011 * W), found['phase'], found['toward'], float(10 ** (-0.4 * _extinct(found['alt']) * 0.3)) * _visible(-12.0, sun), found.get('north', (0.0, -1.0)), found.get('libration', (0.0, 0.0)), found['alt'], luminosity)
+	# Cloud thins the light from inside, in linear light — the layer is never faded out as a transparency: its alpha is
+	# coverage, so an opacity there would veil the ground instead of taking light away.
+	cloud = min(1.0, max(0.0, haze)) if haze is not None else 0.0
+	if cloud:
+		light *= 1.0 - 0.45 * cloud
 	return _pack(_tone(light), cover[0])
 
 
@@ -598,8 +603,8 @@ class _Build(QRunnable):
 		self.done.finished.emit(self.key, (stars, milky))
 
 
-def _render(size, scale, lat, lon, when, limit, strength, aberration=ABERRATION, style='photo', gain=1.0, crisp=False, view=None, moon=True, dark=1.0, sun=None, luminosity=1.0):
-	return _stars(size, scale, lat, lon, when, limit, aberration, crisp, view, moon, dark, sun, luminosity), (_milkyWay(size, lat, lon, when, strength, style, gain, view) if strength * gain > 0.02 else None)
+def _render(size, scale, lat, lon, when, limit, strength, aberration=ABERRATION, style='photo', gain=1.0, crisp=False, view=None, moon=True, dark=1.0, sun=None, luminosity=1.0, haze=None):
+	return _stars(size, scale, lat, lon, when, limit, aberration, crisp, view, moon, dark, sun, luminosity, haze), (_milkyWay(size, lat, lon, when, strength, style, gain, view) if strength * gain > 0.02 else None)
 
 
 class StarLayer:
@@ -645,9 +650,9 @@ class StarLayer:
 		moonOn = options.get('star-moon', True) not in (False, 'false', 'off')
 		luminosity = _luminosity(options)
 		scale = max(0.5, min(3.0, round(scale * 4) / 4))
-		key = (round(size.width()), round(size.height()), scale, limit, lat, lon, bucket, round(strength, 1), options.get('star-aberration', 1.0), style, gain, crisp, view, moonOn, dark, sun, luminosity)
+		key = (round(size.width()), round(size.height()), scale, limit, lat, lon, bucket, round(strength, 1), options.get('star-aberration', 1.0), style, gain, crisp, view, moonOn, dark, sun, luminosity, None if haze is None else round(haze, 2))
 		aberration = ABERRATION * float(options.get('star-aberration', 1.0))
-		args = ((round(size.width()), round(size.height())), scale, lat, lon, when, limit, round(strength, 1), aberration, style, gain, crisp, view, moonOn, dark, sun, luminosity)
+		args = ((round(size.width()), round(size.height())), scale, lat, lon, when, limit, round(strength, 1), aberration, style, gain, crisp, view, moonOn, dark, sun, luminosity, haze)
 		if self._built is None or self._built[0] != key:
 			if pinned:
 				self._built = (key, _render(*args))

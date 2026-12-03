@@ -361,12 +361,9 @@ def twilight(elevation: Optional[float]) -> float:
 
 
 def skyAlpha(elevation: Optional[float], haze: Optional[float] = None) -> float:
-	"""How visible the sky layer is as a whole, 0 to 1: it is drawn by day too, because the moon and bright planets
-	show then (the stars thin out inside the layer, by ``twilight``), and thinned a little by cloud."""
-	if elevation is None:
-		return 0.0
-	cloud = min(1.0, max(0.0, haze)) if haze is not None else 0.0
-	return 1.0 - 0.45 * cloud
+	"""Whether the sky layer draws at all: 1 with a reading, 0 without. It is light, not a transparency — cloud and
+	twilight thin the layer from inside (the star limit and the light itself), never by fading it out."""
+	return 0.0 if elevation is None else 1.0
 
 
 def starAlpha(elevation: Optional[float], haze: Optional[float] = None) -> float:
