@@ -3193,9 +3193,9 @@ items:
         timeframe:
           hours: 24
           lookback:
-            hours: 0
+            hours: 48
           offset:
-            hours: 0
+            hours: -24
         annotations:
           dayLabels:
             enabled: false
@@ -3208,17 +3208,15 @@ items:
         figures:
         - figure: fig8
           margins:
-            top: 6%
+            top: 8%
             bottom: 0%
-          environment.clouds.cover.cover:
-            plot:
-              type: plot
-              weight: 0.35
-              opacity: 0.7
-              fill:
-                opacity: 0.25
-                fade: true
-              color: $muted
+          layers:
+          - key: environment.clouds.cover.low
+            color: $info
+          - key: environment.clouds.cover.mid
+            color: $muted
+          - key: environment.clouds.cover.high
+            color: $faint
           min: 0
           max: 1
       - type: text
@@ -3596,18 +3594,17 @@ items:
         figures:
         - figure: fig9
           margins:
-            top: 10%
+            top: 8%
             bottom: 0%
-          environment.soil.temperature.temperature:
-            plot:
-              type: plot
-              weight: 0.5
-              opacity: 0.6
-              fill:
-                opacity: 0.3
-                fade: true
-              color: $good
-              glow: *id001
+          layers:
+          - key: environment.soil.temperature.temperature
+            color: $good
+          - key: environment.soil.temperature.6cm
+            color: $info
+          - key: environment.soil.temperature.18cm
+            color: $muted
+          - key: environment.soil.temperature.54cm
+            color: $faint
       - type: text
         text: '1'
         font: $mono
@@ -4186,61 +4183,39 @@ items:
           lines:
             enabled: false
         indicator:
-          opacity: 0
+          color: $text
+          opacity: 0.45
         figures:
-        - figure: fig10
+        - figure: heights
           margins:
-            top: 8%
+            top: 6%
             bottom: 0%
-          environment.light.irradiance.diffuse:
+          min: -18
+          max: 90
+          rule:
+            at: 0
+            color: $faint
+            opacity: 0.5
+            weight: 0.3
+          astronomy.sun.altitude:
+            series: sun-altitude
             plot:
               type: plot
-              weight: 0.35
-              opacity: 0.6
-              fill:
-                opacity: 0.2
-                fade: true
-              color: $muted
-          min: 0
-          max: 1000
-      - type: mini-graph
-        geometry:
-          x: 4.274%
-          y: 45.085%
-          width: 91.453%
-          height: 13.559%
-        timeframe:
-          hours: 24
-          lookback:
-            hours: 48
-          offset:
-            hours: -24
-        annotations:
-          dayLabels:
-            enabled: false
-          hourLabels:
-            enabled: false
-          lines:
-            enabled: false
-        indicator:
-          opacity: 0
-        figures:
-        - figure: fig11
-          margins:
-            top: 8%
-            bottom: 0%
-          environment.light.irradiance.direct:
-            plot:
-              type: plot
-              weight: 0.5
-              opacity: 0.6
-              fill:
-                opacity: 0.3
-                fade: true
               color: $warn
+              weight: 0.55
+              fill:
+                opacity: 0.18
+                fade: true
               glow: *id001
-          min: 0
-          max: 1000
+          astronomy.moon.altitude:
+            series: moon-altitude
+            plot:
+              type: plot
+              color: $accent
+              weight: 0.4
+              fill:
+                opacity: 0.12
+                fade: true
       - type: text
         text: DIRECT
         font: Barlow Condensed

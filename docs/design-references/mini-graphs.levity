@@ -1,0 +1,95 @@
+# The mini graphs the bands cards use, at card size: a series that fits its figure, a cascade of layers, and
+# two computed heights. Real keys only, theme tokens only, so a theme picked from the menu recolours all of it.
+#
+# The cascade is for a quantity measured at several levels (cloud at three heights, soil at four depths): each
+# layer sits 10% of the plot higher than the one below it and behind it, so a set that sits at zero still reads
+# as three or four layers instead of one line on the floor.
+#
+# The heights are not keys and need no history: `series: sun-altitude` / `moon-altitude` are sampled across the
+# window from the configured place (see lib/altitudes.py), `rule:` draws the horizon at 0 degrees.
+#
+# Render: render_dashboard.py OUT.png --levity docs/design-references/mini-graphs.levity \
+#           --seed src/LevityDash/devtools/design-seed \
+#           --scenario docs/design-references/showcase/scenarios/default.yaml \
+#           --size 1200x720 --scale 2 --freeze-time 2026-06-21T09:20:00
+theme: default
+items:
+  - type: group
+    geometry: {x: 0%, y: 0%, width: 100%, height: 100%}
+    items:
+      # ---------------------------------------------------------------- wind: the whole plot, no label row
+      - type: mini-graph
+        name: wind
+        geometry: {x: 2%, y: 3%, width: 46%, height: 44%}
+        timeframe: {hours: 24, lookback: {hours: 48}, offset: {hours: -24}}
+        annotations:
+          dayLabels: {enabled: false}
+          hourLabels: {enabled: false}
+          lines: {enabled: false}
+        indicator: {color: $text, opacity: 0.45}
+        figures:
+          - figure: wind
+            margins: {top: 8%, bottom: 0%}
+            min: 0
+            environment.wind.speed.speed:
+              plot: {type: plot, color: $series-6, weight: 0.55, fill: {opacity: 0.18, fade: true}}
+      # ---------------------------------------------------------------- what is up: the sun and moon's height
+      - type: mini-graph
+        name: heights
+        geometry: {x: 52%, y: 3%, width: 46%, height: 44%}
+        # A day either side of now, so the now marker sits inside the window rather than on its edge.
+        timeframe: {hours: 24, lookback: {hours: 48}, offset: {hours: -18}}
+        annotations:
+          dayLabels: {enabled: false}
+          hourLabels: {enabled: false}
+          lines: {enabled: false}
+        indicator: {color: $text, opacity: 0.45}
+        figures:
+          - figure: heights
+            margins: {top: 6%, bottom: 0%}
+            min: -18
+            max: 90
+            rule: {at: 0, color: $faint, opacity: 0.5, weight: 0.3}
+            astronomy.sun.altitude:
+              series: sun-altitude
+              plot: {type: plot, color: $warn, weight: 0.55, fill: {opacity: 0.18, fade: true}}
+            astronomy.moon.altitude:
+              series: moon-altitude
+              plot: {type: plot, color: $accent, weight: 0.4, fill: {opacity: 0.12, fade: true}}
+      # ---------------------------------------------------------------- cloud, three heights, one cascade
+      - type: mini-graph
+        name: cloud
+        geometry: {x: 2%, y: 52%, width: 46%, height: 44%}
+        timeframe: {hours: 24, lookback: {hours: 48}, offset: {hours: -24}}
+        annotations:
+          dayLabels: {enabled: false}
+          hourLabels: {enabled: false}
+          lines: {enabled: false}
+        indicator: {color: $text, opacity: 0.45}
+        figures:
+          - figure: cover
+            margins: {top: 8%, bottom: 0%}
+            min: 0
+            max: 1
+            layers:
+              - {key: environment.clouds.cover.low, color: $info}
+              - {key: environment.clouds.cover.mid, color: $muted}
+              - {key: environment.clouds.cover.high, color: $faint}
+      # ---------------------------------------------------------------- soil, four depths, one cascade
+      - type: mini-graph
+        name: soil
+        geometry: {x: 52%, y: 52%, width: 46%, height: 44%}
+        timeframe: {hours: 24, lookback: {hours: 48}, offset: {hours: -24}}
+        annotations:
+          dayLabels: {enabled: false}
+          hourLabels: {enabled: false}
+          lines: {enabled: false}
+        indicator: {color: $text, opacity: 0.45}
+        figures:
+          - figure: soil
+            margins: {top: 8%, bottom: 0%}
+            layers:
+              - {key: environment.soil.temperature.temperature, color: $good}
+              - {key: environment.soil.temperature.6cm, color: $info}
+              - {key: environment.soil.temperature.18cm, color: $muted}
+              - {key: environment.soil.temperature.54cm, color: $faint}

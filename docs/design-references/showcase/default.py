@@ -441,7 +441,9 @@ def board(rooms=INDOOR):
 			cap_(name[0], g(px_ - 0.3, top + HERO - 1.6, 2.4, CAP), group='global.layer', align='Center', tracking=0, **{'format-hint': 'M'}),
 		]
 	cards['sky'] += [
-		mini(f'{C}.cover', g(x, pic, iw, 4), color='$muted', hours=24, lo=0, hi=1, top='6%', bottom='0%', opacity=0.7, fill=0.25, weight=0.35),
+		mini(f'{C}.cover', g(x, pic, iw, 4), hours=24, lo=0, hi=1, past=True, top='8%', bottom='0%',
+		     layers=[{'key': f'{C}.low', 'color': '$info'}, {'key': f'{C}.mid', 'color': '$muted'},
+		             {'key': f'{C}.high', 'color': '$faint'}]),
 		*six(x, [('RH', 'environment.humidity.humidity', '$info', {'hint': '00%', 'unit': 'Inline'}),
 		         ('DEW', 'environment.temperature.dewpoint', '$good', {'hint': '00°', 'unit': 'Inline'}),
 		         ('VPD', 'environment.pressure.vaporPressureDeficit', '$good', {'precision': 2, 'hint': '0.00', 'fmt': {'unit_symbol': False}}),
@@ -457,8 +459,11 @@ def board(rooms=INDOOR):
 	cards['soil'] = [
 		cap_('SOIL · °F', g(x, Y + py, 7.6, CAP), '$good'),
 		hero(f'{S}.temperature.temperature', x, 7.6, '$good', unit='Inline', hint='00°'),
-		mini(f'{S}.temperature.temperature', g(x, pic, 7.2, 4), color='$good', hours=24, past=True, top='10%', bottom='0%', fill=0.3, weight=0.5,
-		     glow=GLOW),
+		mini(f'{S}.temperature.temperature', g(x, pic, 7.2, 4), hours=24, past=True, top='8%', bottom='0%',
+		     layers=[{'key': f'{S}.temperature.temperature', 'color': '$good'},
+		             {'key': f'{S}.temperature.6cm', 'color': '$info'},
+		             {'key': f'{S}.temperature.18cm', 'color': '$muted'},
+		             {'key': f'{S}.temperature.54cm', 'color': '$faint'}]),
 		# Wetness by depth, top to bottom, like a core pulled out of the bed.
 		*[item for n, (cm, k) in enumerate(depths) for item in (
 			text(cm, g(x + 8.2, Y + py + n * rowH, 1.6, rowH), font='$mono', color='$faint', align='CenterRight', group='global.depth'),
@@ -475,10 +480,18 @@ def board(rooms=INDOOR):
 		cap_('LIGHT · W/M²', g(x, Y + py, iw, CAP), '$warn'),
 		hero(f'{L}.irradiance.irradiance', x, 9, '$warn', hint='000'),
 		ring(f'{L}.irradiance.irradiance', g(x + iw - 6.4, Y + 1.2, 6.4, 10.4), 0, 1000, '$warn', weight='12%', glow=GLOW),
-		mini(f'{L}.irradiance.diffuse', g(x, pic, iw, 4), color='$muted', hours=24, past=True, lo=0, hi=1000, top='8%', bottom='0%', opacity=0.6,
-		     fill=0.2, weight=0.35),
-		mini(f'{L}.irradiance.direct', g(x, pic, iw, 4), color='$warn', hours=24, past=True, lo=0, hi=1000, top='8%', bottom='0%', fill=0.3, weight=0.5,
-		     glow=GLOW),
+		# What is up, rather than how bright: the sun's and the moon's height over the window. No key and no
+		# history - the plot samples them from the clock and the configured place (see lib/altitudes.py).
+		{'type': 'mini-graph', 'geometry': g(x, pic, iw, 4),
+		 'timeframe': {'hours': 24, 'lookback': {'hours': 48}, 'offset': {'hours': -24}},
+		 'annotations': {'dayLabels': {'enabled': False}, 'hourLabels': {'enabled': False}, 'lines': {'enabled': False}},
+		 'indicator': {'color': '$text', 'opacity': 0.45},
+		 'figures': [{'figure': 'heights', 'margins': {'top': '6%', 'bottom': '0%'}, 'min': -18, 'max': 90,
+		              'rule': {'at': 0, 'color': '$faint', 'opacity': 0.5, 'weight': 0.3},
+		              'astronomy.sun.altitude': {'series': 'sun-altitude',
+		                                         'plot': {'type': 'plot', 'color': '$warn', 'weight': 0.55, 'fill': {'opacity': 0.18, 'fade': True}, 'glow': GLOW}},
+		              'astronomy.moon.altitude': {'series': 'moon-altitude',
+		                                          'plot': {'type': 'plot', 'color': '$accent', 'weight': 0.4, 'fill': {'opacity': 0.12, 'fade': True}}}}]},
 		*six(x, [('DIRECT', f'{L}.irradiance.direct', '$warn', {'hint': '000'}),
 		         ('DIFFUSE', f'{L}.irradiance.diffuse', '$muted', {'hint': '000'}),
 		         ('DAY MJ', f'{L}.irradiance.daily', '$accent', {'precision': 1, 'hint': '00.0'}),

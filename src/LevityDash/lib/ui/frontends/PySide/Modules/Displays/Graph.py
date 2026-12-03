@@ -440,6 +440,12 @@ class GraphItemData(Stateful, tag=...):
 		clearCacheAttr(self, 'data', 'list', 'smoothed', 'dataTransform')
 
 	def refresh(self):
+		if self.computedSeries is not None:
+			# Nothing pushes these values: the window has moved, so sample it again.
+			self.__clearCache()
+			self.__clearAxis(Axis.Both)
+			self.graphic.onDataChange()
+			return
 		if self.container is None:
 			return
 		if not self.hasData:
@@ -709,6 +715,9 @@ class GraphItemData(Stateful, tag=...):
 		# TODO: Rename this property to 'container' and add a new property 'timeseries'
 		# TODO: Figure out why windSpeed is not being set
 
+		if self.computedSeries is not None:
+			# A computed series has no container to find: it is sampled when it is drawn.
+			return
 		if container is None:
 			LevityDashboard.dispatcher.notifyWhenKeyAdded(self.key, self.setContainer)
 			return
@@ -767,6 +776,19 @@ class GraphItemData(Stateful, tag=...):
 				self.connectTimeseries(fallbackContainer)
 
 
+	@StateProperty(key='series', default=None, allowNone=True)
+	def computedSeries(self) -> Optional[str]:
+		"""A computed series drawn in place of a key: `series: sun-altitude` or `moon-altitude`.
+
+		The plot needs no container and no history: the series is sampled across the graph's own window
+		when it is drawn (`lib/altitudes.py`), from the configured place. `key` still names the plot.
+		"""
+		return getattr(self, '_computedSeries', None)
+
+	@computedSeries.setter
+	def computedSeries(self, value):
+		self._computedSeries = None if value in (None, False, '') else str(value)
+
 	@StateProperty(default=5, allowNone=False, after=refresh)
 	def resolution(self) -> int:
 		"""The number of points per pixel to use when drawing the graph."""
@@ -785,6 +807,8 @@ class GraphItemData(Stateful, tag=...):
 
 	@property
 	def hasData(self):
+		if self.computedSeries is not None:
+			return bool(len(self.list))
 		if self.__connectedContainer is None:
 			return False
 		try:
@@ -1090,12 +1114,33 @@ class GraphItemData(Stateful, tag=...):
 
 	@cached_property
 	def list(self):
+		if (series := self.computedSeries) is not None:
+			return self._computedList(series)
 		if self.useTestData:
 			return TestData.generate_random_rainstorm_rate()
 		end = self.graph.timeframe.end + timedelta(hours=1) if not self.graph.scrollable else None
 		if self.hasDataAvalible and len(sliced := self.timeseries[self.graph.timeframe.historicalStart:end]):
 			return sliced
 		return []
+
+	#: How many points a computed series is sampled to across its window. One per ~3 px of a wide graph.
+	SERIES_SAMPLES = 96
+
+	def _computedList(self, series: str) -> list:
+		"""Sample a computed series (the sun's or moon's height) across the graph's own window."""
+		frame = self.graph.timeframe
+		start, end = frame.historicalStart, frame.end
+		span = max((end - start).total_seconds(), 60)
+		step = timedelta(seconds=max(span / self.SERIES_SAMPLES, 60))
+		try:
+			from LevityDash.lib.altitudes import altitudeSeries
+			from LevityDash.lib.config import userConfig
+			lat, lon = float(userConfig.lat), float(userConfig.lon)
+			samples = altitudeSeries(series, start, end, step, lat, lon)
+		except Exception as e:
+			log.warning(f'{self.log_repr}: no {series} to draw: {e}')
+			return []
+		return [TimeSeriesItem(value, timestamp) for timestamp, value in samples]
 
 	@cached_property
 	def data(self) -> np.array:
@@ -1184,6 +1229,8 @@ class GraphItemData(Stateful, tag=...):
 
 	@property
 	def dataType(self) -> Type[Measurement] | Type[float] | None:
+		if self.computedSeries is not None:
+			return float
 		return type(self.timeseries.first.value) if self.hasData else None
 
 	def pos_px_to_value(self, x: QPoint | QPointF | int | float | datetime | timedelta) -> TimeSeriesItem | None:
@@ -5179,6 +5226,56 @@ class GraphProxy(QGraphicsItemGroup):
 Y_AXIS_DEFAULTS = {'side': 'left', 'ticks': 4, 'format': None, 'size': 12, 'color': None, 'grid': False, 'inset': 4}
 
 
+class FigureRule(QGraphicsLineItem):
+	"""A faint line across a figure at one value: a horizon at zero degrees, a zero line under a trace.
+
+	The figure's `rule:` holds its settings and saves them; this item only draws. Its height comes from the
+	figure's own value range, so it moves with the axis like the plots do.
+	"""
+
+	def __init__(self, figure: 'Figure', config: Mapping):
+		super().__init__(figure.graph)
+		self.figure = figure
+		self.config = dict(config)
+		self.setAcceptedMouseButtons(Qt.NoButton)
+		self.setZValue(figure.zValue() + 1)
+		figure.axisTransformed.connectSlot(self.refresh)
+		figure.dataValueRange.changed.connect(self.refresh)
+		self.refresh()
+
+	def configure(self, config: Mapping):
+		self.config = dict(config)
+		self.refresh()
+
+	def release(self):
+		figure = self.figure
+		figure.axisTransformed.disconnectSlot(self.refresh)
+		with suppress(RuntimeError, TypeError):
+			figure.dataValueRange.changed.disconnect(self.refresh)
+		if self.scene() is not None:
+			self.scene().removeItem(self)
+
+	def onAxisChange(self, *_):
+		self.refresh()
+
+	def refresh(self, *_):
+		figure = self.figure
+		try:
+			if not figure.plots:
+				raise ValueError('no plots')
+			low, span = figure.dataValueRange.min, figure.dataValueRange.range
+		except ValueError:
+			self.setLine(QLineF())
+			return
+		share = (float(self.config['at']) - low) / (span or 1)
+		y = figure.figureTransform.map(QPointF(0, share)).y()
+		rect = QRectF(figure.graph.rect())
+		self.setLine(QLineF(rect.left(), y, rect.right(), y))
+		colour = QColor(Color.decode(self.config.get('color') or '$faint').QColor)
+		colour.setAlphaF(colour.alphaF() * clamp(float(self.config.get('opacity', 0.35)), 0.0, 1.0))
+		self.setPen(QPen(colour, float(self.config.get('weight', 0.3))))
+
+
 class YAxisLabels(QGraphicsItem):
 	"""Round values down one edge of a figure, at the height each stands at on the plot.
 
@@ -5585,6 +5682,43 @@ class Figure(NonInteractivePanel, tag=...):
 		if value is None:
 			return None
 		return {k: v for k, v in value.items() if v != Y_AXIS_DEFAULTS.get(k)} or True
+
+	@StateProperty(key='rule', default=None, allowNone=True, sortOrder=-3)
+	def rule(self) -> Optional[dict]:
+		"""One faint line across the figure at a value: `{at: 0, color: $faint, opacity: 0.35, weight: 0.3}`.
+
+		A horizon on an altitude graph, a zero line under a trace. `at` is in the figure's own units; the
+		line follows the axis. `color` defaults to a faint theme colour, `opacity` to 0.35, `weight` to 0.3.
+		"""
+		return getattr(self, '_rule', None)
+
+	@rule.setter
+	def rule(self, value):
+		self._rule = value
+		item = getattr(self, '_ruleItem', None)
+		if not value:
+			if item is not None:
+				item.release()
+				self._ruleItem = None
+		elif item is None:
+			self._ruleItem = FigureRule(self, value)
+		else:
+			item.configure(value)
+
+	@rule.decode
+	def rule(value) -> Optional[dict]:
+		if value in (None, False):
+			return None
+		if isinstance(value, (int, float)) and not isinstance(value, bool):
+			value = {'at': value}
+		if not isinstance(value, Mapping) or 'at' not in value:
+			raise ValueError(f'rule takes a value or a mapping with `at`, not {value!r}')
+		return {
+			'at':      float(value['at']),
+			'color':   value.get('color', '$faint'),
+			'opacity': clamp(float(value.get('opacity', 0.35)), 0.0, 1.0),
+			'weight':  clamp(float(value.get('weight', 0.3)), 0.1, 10.0),
+		}
 
 	@StateProperty(key='max', sortOrder=-2, default=inf)
 	def upperLimit(self) -> float:
