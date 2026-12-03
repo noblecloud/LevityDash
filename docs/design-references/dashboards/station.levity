@@ -311,7 +311,8 @@ items:
           type: realtime.text
           key: indoor.humidity.humidity#terrarium
           title: false
-          display: {font: Nunito, unitPosition: Inline, precision: 0, valueLabel: {color: $info}}
+          # Teal, not the bedroom's blue, and orange under 60%: a terrarium has a floor to water it up to.
+          display: {font: Nunito, unitPosition: Inline, precision: 0, valueLabel: {color: {scale: {0: $accent, 60%: $good}, of: indoor.humidity.humidity#terrarium, step: true}}}
           geometry: {x: 32%, y: 0%, width: 30%, height: 58%}
         graph:
           preset: sparkline

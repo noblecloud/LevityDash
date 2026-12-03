@@ -65,7 +65,7 @@ items:
       props: {title: Grow tent, title_color: $leaf, id: tent, temp_min: 64, temp_max: 86, humid_color: $info}
     - preset: climate-card
       name: terrarium
-      props: {title: Terrarium, title_color: $moss, id: terrarium, temp_min: 68, temp_max: 86, humid_min: 0.5, humid_color: $good}
+      props: {title: Terrarium, title_color: $moss, id: terrarium, temp_min: 68, temp_max: 86, humid_min: 0.5, humid_color: $good, humid_low: 60%, humid_low_color: $accent}
     - preset: climate-card
       name: bog
       props: {title: Carnivorous bog, title_color: $bloom, id: bog, temp_min: 64, temp_max: 84, humid_min: 0.4, humid_color: $bloom}

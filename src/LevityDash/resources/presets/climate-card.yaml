@@ -20,6 +20,8 @@ props:
   temp_max: {default: 90, type: number, doc: "Top of the temperature graph"}
   humid_min: {default: 0, type: number, doc: "Share at the start of the humidity ring, 0 to 1 (a gauge reads humidity as a share)"}
   humid_max: {default: 1, type: number, doc: "Share at the end of the humidity ring, 0 to 1"}
+  humid_low: {default: '0%', type: text, doc: "Humidity below which it is too dry to live in, as a percentage like 60% (the way the ring reads it); 0% never flags, so a room looks as it did"}
+  humid_low_color: {default: $humid_color, type: color, doc: "Colour of the ring, the reading and the droplet below that humidity; the humidity colour by default"}
   overlay: {default: 'indoor.humidity.humidity#$id', type: key, doc: "The thin second series behind the temperature, on a scale of its own; null for none"}
   overlay_color: {default: $humid_color, type: color, doc: "Colour of that second series, both readings of it"}
   secondary: {default: null, type: key, doc: "A thin series on the temperature scale instead (the dew point is in degrees); null for none"}
@@ -66,8 +68,23 @@ template:
       props:
         key: 'indoor.humidity.humidity#$id'
         title: Humidity
-        color: $humid_color
-        text_color: $humid_color
+        # A hard stop at the floor: `step` takes the last stop at or below the reading, so the stop under every
+        # share (-1) carries the dry colour and the floor carries the humidity colour. With the default floor of 0
+        # nothing reaches the dry stop, and the two colours are the same anyway: a room with no floor is unchanged.
+        color:
+          scale:
+            - {at: -1, color: $humid_low_color}
+            - {at: $humid_low, color: $humid_color}
+          of: 'indoor.humidity.humidity#$id'
+          step: true
+        text_color:
+          scale:
+            - {at: -1, color: $humid_low_color}
+            - {at: $humid_low, color: $humid_color}
+          of: 'indoor.humidity.humidity#$id'
+          step: true
+        flag_when: 'indoor.humidity.humidity#$id < $humid_low'
+        flag_color: $humid_low_color
         min: $humid_min
         max: $humid_max
         weight: 7%

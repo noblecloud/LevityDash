@@ -102,3 +102,47 @@ def test_a_climate_card_with_both_series_off_has_the_graph_it_always_had():
 	figures = _figures(item)
 	assert len(figures) == 1 and list(figures[0]) == ['figure', 'min', 'max', 'indoor.temperature.temperature#bedroom']
 
+
+def _ring_colour(props: dict):
+	"""The humidity ring's colour, decoded: a bound colour when it follows a value."""
+	from LevityDash.lib.ui.colors.bound import decodeColor
+
+	item = presets.expand([{'preset': 'climate-card', 'props': props}])[0]
+	spec = next(node['fill']['color'] for node in _walk(item) if isinstance(node, dict) and 'fill' in node and 'color' in node['fill'])
+	return decodeColor(spec)
+
+
+def _droplet(props: dict) -> dict:
+	item = presets.expand([{'preset': 'climate-card', 'props': props}])[0]
+	return next(node for node in _walk(item) if isinstance(node, dict) and node.get('icon') == 'mdi:water-alert')
+
+
+def test_a_room_with_no_floor_keeps_one_colour_at_every_humidity():
+	"""The default floor is 0%, so no reading is under it: a room that never sets one looks exactly as it did."""
+	from unitcorn import Humidity
+
+	colour = _ring_colour({'humid_color': '#14e3c0', 'humid_low_color': '#ff9124'})
+	assert colour.colorFor(Humidity(20)).hex == colour.colorFor(Humidity(80)).hex == '#14e3c0'
+
+
+def test_a_terrarium_below_its_floor_flags_and_at_or_above_it_does_not():
+	from unitcorn import Humidity
+
+	colour = _ring_colour({'humid_low': '60%', 'humid_low_color': '#ff9124', 'humid_color': '#14e3c0'})
+	assert colour.colorFor(Humidity(48)).hex == '#ff9124'
+	assert colour.colorFor(Humidity(60)).hex == '#14e3c0', 'the floor itself is not dry'
+	assert colour.colorFor(Humidity(72)).hex == '#14e3c0'
+
+
+def test_the_droplet_is_the_second_cue_and_follows_the_same_floor():
+	"""Colour alone is one signal; the droplet is a shape, and it reads the same floor."""
+	from LevityDash.lib.plugins.expressions import Expression
+
+	droplet = _droplet({'id': 'terrarium', 'humid_low': '60%'})
+	assert droplet['when'] == 'indoor.humidity.humidity#terrarium < 60%'
+	assert Expression.parse(droplet['when']) is not None
+
+
+def test_a_room_with_no_floor_never_shows_the_droplet():
+	assert _droplet({'id': 'bedroom'})['when'] == 'indoor.humidity.humidity#bedroom < 0%'
+
