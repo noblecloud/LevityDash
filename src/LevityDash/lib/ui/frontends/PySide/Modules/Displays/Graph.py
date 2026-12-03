@@ -328,6 +328,13 @@ class GraphItemData(Stateful, tag=...):
 				log.verbose(f'GraphItem {self.key.name} connected to {self.__connectedTimeseries}', verbosity=1)
 			else:
 				log.warning(f'GraphItem {self.key.name} failed to connect to {container}')
+		if connected:
+			# The graph was built before the log was restored, so its series starts with the live readings only.
+			# Seed it with what history holds, on the plugin's worker pool: the window keeps the last run's data
+			# and a slow backend never holds up the paint. Idempotent and a no-op in mode=remote.
+			backfill = getattr(container, 'backfillInBackground', None)
+			if backfill is not None:
+				backfill()
 		return connected
 
 	def disconnectTimeseries(self) -> bool:

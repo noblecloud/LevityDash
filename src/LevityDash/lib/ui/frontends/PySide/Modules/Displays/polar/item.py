@@ -872,15 +872,18 @@ class Polar(Panel, tag='polar'):
 
 	def _paintClock(self, painter, look, rect):
 		series = self._windowed(self._series('value'))
-		if not len(series):
-			return
-		lo = self._min if self._min is not None else min(series.values)
-		hi = self._max if self._max is not None else max(series.values)
-		pad = (hi - lo) * 0.05 or 1.0
-		if self._min is None:
-			lo -= pad
-		if self._max is None:
-			hi += pad
+		if len(series):
+			lo = self._min if self._min is not None else min(series.values)
+			hi = self._max if self._max is not None else max(series.values)
+			pad = (hi - lo) * 0.05 or 1.0
+			if self._min is None:
+				lo -= pad
+			if self._max is None:
+				hi += pad
+		else:
+			# No hours to draw yet (a restart before the history is back, or a key that has never had one):
+			# the face still appears, with the current value in it, rather than the card going blank.
+			lo, hi = 0.0, 1.0
 		colorFor = self._colorFor(look, series, lo, hi) if self._gradient is not None else None
 		draw.drawClock(
 			painter, look, rect, series.times, series.values, series.unit, self._span, self._top,

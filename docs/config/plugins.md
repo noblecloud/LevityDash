@@ -77,8 +77,10 @@ What is kept, all in one table keyed by plugin, stream and key:
 
 - **The log** of every plugin that has one (WeatherFlow and Govee), about once a minute. The last two days (`restore`) are read back when the plugins start, so graphs are not empty while the plugins warm up.
 - **Snapshots** of every other plugin's current values (aircraft, host vitals and so on), every few minutes.
+- **The past hours of every forecast** (hourly, daily and minutely endpoints), per key, as each fetch arrives. A plugin with neither a log nor a snapshot (OpenMeteo) would otherwise keep nothing per key, and its graphs would start empty after a restart. An hour still ahead is not kept: history is what happened, not what was predicted.
 - **Responses**: the body of each REST response (forecasts, ...) as fetched, once every 15 minutes per endpoint. If a forecast cannot be fetched after a start, the stored one is used until a fetch succeeds.
 - Only the log goes back into a plugin. The current value of a key is not restored, so a value that is hours old never looks fresh. A restored value keeps the time it was recorded, and shows in your current unit settings.
+- A graph or a polar plot fills its window from the stored snapshots and past forecast rows when it connects, on a worker thread, so the past is there on the first paint and a slow database never holds up the launch. The log is not read twice: it is restored into the plugin itself, and the restore tells the graph the key has arrived.
 
 ```toml
 [History]
