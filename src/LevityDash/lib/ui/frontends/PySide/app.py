@@ -385,10 +385,9 @@ class LevityScene(RendererScene):
 		if pixmap is None:
 			return
 		painter.save()
-		painter.setOpacity(painter.opacity() * alpha)
 		# Starlight is emitted light: it adds to the ground, it does not paint over it. SourceOver here is what turned a
-		# faint halo into a grey smudge at dawn (a semi-transparent dark sheet over a bright ground) — see the star layer's
-		# coverage alpha, which is a draw mask, not a brightness.
+		# faint halo into a grey smudge at dawn (a semi-transparent dark sheet over a bright ground). The layer's alpha is
+		# coverage, and cloud thins the light inside the layer — the opacity is never used to fade the sky out.
 		painter.setCompositionMode(QPainter.CompositionMode.CompositionMode_Plus)
 		painter.drawPixmap(scene.topLeft(), pixmap)
 		painter.restore()
