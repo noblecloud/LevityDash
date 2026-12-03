@@ -116,6 +116,40 @@ def _uniqueByTime(arr: np.ndarray) -> np.ndarray:
 	return arr[np.append(arr[1:, 0] != arr[:-1, 0], True)]
 
 
+DENSE_SAMPLES_PER_POINT = 4
+"""How many source samples per drawing point make a series `dense`. Below this, a resampled line follows the
+data closely; above it, averaging (or sampling) between the samples throws away every peak that falls between
+two drawing points, so the extremes are kept instead."""
+
+
+def envelope(x: np.ndarray, y: np.ndarray, period: float) -> tuple[np.ndarray, np.ndarray]:
+	"""One point per extreme in each `period`-wide bucket, in time order.
+
+	x must be sorted, one sample per time. Each bucket contributes its lowest and its highest sample (one
+	point when they are the same), so a dense series keeps its gusts and spikes instead of being averaged
+	into a straight line, and a plot of it reads as a band between them.
+	"""
+	x = np.asarray(x, dtype=float)
+	y = np.asarray(y, dtype=float)
+	outX, outY = [], []
+	begin, n = 0, len(x)
+	while begin < n:
+		end = max(int(np.searchsorted(x, x[begin] + period, side='right')), begin + 1)
+		segment = y[begin:end]
+		low, high = int(np.argmin(segment)), int(np.argmax(segment))
+		if low == high:
+			orders = (low,)
+		elif low < high:
+			orders = (low, high)
+		else:
+			orders = (high, low)
+		for index in orders:
+			outX.append(x[begin + index])
+			outY.append(y[begin + index])
+		begin = end
+	return np.asarray(outX, dtype=float), np.asarray(outY, dtype=float)
+
+
 def _isPlainKey(text: str) -> bool:
 	"""True for a bare key, False for an expression over keys (or for text that parses as neither)."""
 	try:
@@ -1077,16 +1111,24 @@ class GraphItemData(Stateful, tag=...):
 
 		resolution = self.resolution
 
-		# Interpolate
+		# Resample
 
 		# Bars sit on the source's own samples: resampling would turn one hour into dozens of slivers.
 		raw = getattr(getattr(self, '_graphic', None), 'wantsRawData', False)
 
-		if self.interpolate and len(x) > 5 and not raw:
+		newPeriod = int(round(self.graph.secondsPerPixel * resolution))
+
+		# A source far denser than the plot (a 3-second station on a day-wide graph) is not resampled:
+		# interpolating one point per 5 pixels and smoothing it draws the average, which flattens gusts
+		# and spikes into a straight line. Keep each drawing point's extremes instead (see `_envelope`).
+		drawingPoints = max(int((x[-1] - x[0]) / max(newPeriod, 1)), 1)
+		dense = len(x) >= DENSE_SAMPLES_PER_POINT * drawingPoints
+		if dense and not raw:
+			x, y = envelope(x, y, newPeriod)
+
+		if self.interpolate and len(x) > 5 and not raw and not dense:
 
 			# create new period for the given resolution
-
-			newPeriod = int(round(self.graph.secondsPerPixel * resolution))
 
 			x_interp = np.arange(arr[0][0], arr[-1][0], newPeriod)
 			interp_type = self._interpolation_type
@@ -1103,8 +1145,8 @@ class GraphItemData(Stateful, tag=...):
 			x = x_interp
 			y = interpField(x_interp)
 
-		# Smooth
-		if self.smooth and len(x) > 5 and not raw:
+		# Smooth. Not an envelope: smoothing its peaks down is exactly what it exists to prevent.
+		if self.smooth and len(x) > 5 and not raw and not dense:
 			smooth_type = self.smoothingType
 			strength = self.smoothingStrength
 			dpi = getDPI(self.graph.scene().view.screen())
@@ -3887,10 +3929,47 @@ class HourLabels(AnnotationLabels[TimestampLabel]):
 	def labelPadding(self) -> float:
 		return 1.25
 
+	#: The margin side this label group reserved on the graph, and both vertical margins as they were before: the
+	#: side it lays itself out into, and the opposite one it clears. Labels are laid out into the margin they ask
+	#: for; a group that is switched off must give that margin back, or a disabled label set keeps stealing a
+	#: strip of every plot.
+	_reservedMargin: Optional[tuple[str, tuple[object, object]]] = None
+
+	def _releaseMargin(self):
+		"""Put back the graph margins this group reserved, if it reserved them."""
+		if (reserved := getattr(self, '_reservedMargin', None)) is None:
+			return
+		side, (own, opposite) = reserved
+		self._reservedMargin = None
+		other = 'top' if side == 'bottom' else 'bottom'
+		setattr(self.graph.margins, side, copy(own))
+		setattr(self.graph.margins, other, copy(opposite))
+
+	def _reserveMargin(self, side: str, size: float):
+		"""Move the graph's `side` margin out to `size` pixels, and remember both vertical margins as they were."""
+		other = 'top' if side == 'bottom' else 'bottom'
+		if (reserved := getattr(self, '_reservedMargin', None)) is None:
+			previous = (copy(getattr(self.graph.margins, side)), copy(getattr(self.graph.margins, other)))
+			self._reservedMargin = (side, previous)
+		elif reserved[0] != side:
+			# The group moved from one edge to the other: hand the first side back first.
+			self._releaseMargin()
+			previous = (copy(getattr(self.graph.margins, side)), copy(getattr(self.graph.margins, other)))
+			self._reservedMargin = (side, previous)
+		setattr(self.graph.margins, 'absolute' + side.capitalize(), size)
+		setattr(self.graph.margins, other, 0)
+
 	def refresh(self):
 		if not self.enabled:
 			for i in self:
 				i.hide()
+			# Nothing is drawn in the margin: do not measure labels into it and do not reserve it. This
+			# used to run anyway, so every graph whose labels were switched off still lost a strip of its
+			# plot to them - a fixed ~30 px, which is 41% of a 72 px card sparkline and made a varying
+			# series read as a flat line squeezed into the top half (see
+			# .tasks/10-wind-mini-graph-flat).
+			self._releaseMargin()
+			return
 		if not self:
 			spread = timedelta(hours=1)
 			s = now().replace(minute=0, second=0, microsecond=0)
@@ -3933,13 +4012,12 @@ class HourLabels(AnnotationLabels[TimestampLabel]):
 		if self.position is DisplayPosition.Bottom:
 			bottomMargin = graphRect.bottom() - r.top()
 			offset = graphRect.bottom() - r.bottom()
-			self.graph.margins.absoluteBottom = bottomMargin + abs(offset) + 5
-			self.graph.margins.top = 0
+			# The margin this group lays itself into; the opposite one is cleared inside (see `_reserveMargin`).
+			self._reserveMargin('bottom', bottomMargin + abs(offset) + 5)
 		elif self.position is DisplayPosition.Top:
 			topMargin = r.bottom() - graphRect.top()
 			offset = r.top() - graphRect.top()
-			self.graph.margins.absoluteTop = topMargin + abs(offset) + 5
-			self.graph.margins.bottom = 0
+			self._reserveMargin('top', topMargin + abs(offset) + 5)
 
 	@property
 	def span(self):

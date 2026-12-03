@@ -335,6 +335,25 @@ def _delayTimer(owner: QObject, slot: Callable, interval: int = 500) -> QTimer |
 	return timer
 
 
+WIND_SPAN_MPH = 6.0
+"""A wind speed figure with no `max` of its own spans at least this many miles an hour: a calm day's wobble
+is not stretched over the whole figure, and a windy one is not squashed by a fixed ceiling."""
+
+
+def _windSpan(plots) -> float | None:
+	"""The least a wind speed axis spans, in the unit its plots hold, or None for any other data."""
+	try:
+		from unitcorn import Length, Time
+		from unitcorn.derived.wind import Wind
+		sample = next(i.timeseries.first.value for i in plots if i.hasData)
+		if not isinstance(sample, Wind):
+			return None
+		span = type(sample)(type(sample.numerator)(Length.Mile(WIND_SPAN_MPH)), type(sample.denominator)(Time.Hour(1)))
+		return float(span)
+	except Exception:
+		return None
+
+
 class AxisMetaData(QObject):
 	changed = Signal(Axis)
 	min: Numeric
@@ -383,8 +402,14 @@ class AxisMetaData(QObject):
 		if plots := self._link.plots:
 			value = max(max(i.data[1]) for i in plots)
 			value = max([value, *(a for i in plots if (a := _anchor(i)) is not None)])
-			if self._link.upperLimit is inf and (span := _rainSpan(plots)) is not None:
-				value = max(value, span)
+			if self._link.upperLimit is inf:
+				# A figure that sets no `max` fits the data, with a floor on how tight that fit may be:
+				# a trace of rain never fills the figure, and a calm day's wind is not magnified.
+				if (span := _rainSpan(plots)) is not None:
+					value = max(value, span)
+				elif (span := _windSpan(plots)) is not None:
+					floor = self._link.lowerLimit if isfinite(self._link.lowerLimit) else 0
+					value = max(value, floor + span)
 		else:
 			value = self.__limits[1]
 		value = min(self._link.upperLimit, value)
