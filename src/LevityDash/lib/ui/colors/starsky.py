@@ -318,7 +318,7 @@ def _moon(acc: np.ndarray, px: float, py: float, radius: float, phase: float, to
 	_bloom(acc, px, py, R * 0.35, tint / tint.max(), 0.25 * max(phase, 0.08) * fade)
 
 
-def _stars(size: tuple, scale: float, lat: float, lon: float, when: datetime, limit: float, aberration: float = ABERRATION, crisp: bool = False, view: Optional[tuple] = None, moon: bool = True, dark: float = 1.0, sun: Optional[float] = None) -> QImage:
+def _stars(size: tuple, scale: float, lat: float, lon: float, when: datetime, limit: float, aberration: float = ABERRATION, crisp: bool = False, view: Optional[tuple] = None, moon: bool = True, dark: float = 1.0, sun: Optional[float] = None, luminosity: float = 1.0) -> QImage:
 	w, h = size
 	W, H = max(1, round(w * scale)), max(1, round(h * scale))
 	acc = np.zeros((3, H, W), dtype=np.float32)
@@ -357,6 +357,7 @@ def _stars(size: tuple, scale: float, lat: float, lon: float, when: datetime, li
 			if -margin * 4 <= MX <= W + margin * 4 and -margin * 4 <= MY <= H + margin * 4:
 				# bigger than true, as a star tracker draws it: about 1% of the width in radius, or half a degree is a handful of pixels
 				_moon(acc, MX, MY, max(found['radius'] * radius, 0.011 * W), found['phase'], found['toward'], float(10 ** (-0.4 * _extinct(found['alt']) * 0.3)) * _visible(-12.0, sun), found.get('north', (0.0, -1.0)), found.get('libration', (0.0, 0.0)), found['alt'])
+	acc *= luminosity  # the sky's brightness setting, before the tone curve so stars, planets, glows and the moon all follow
 	light = (1.0 - np.exp(-EXPOSURE * acc)) ** ENCODE
 	return _pack(light, light.max(axis=0))
 
@@ -538,8 +539,8 @@ class _Build(QRunnable):
 		self.done.finished.emit(self.key, (stars, milky))
 
 
-def _render(size, scale, lat, lon, when, limit, strength, aberration=ABERRATION, style='photo', gain=1.0, crisp=False, view=None, moon=True, dark=1.0, sun=None):
-	return _stars(size, scale, lat, lon, when, limit, aberration, crisp, view, moon, dark, sun), (_milkyWay(size, lat, lon, when, strength, style, gain, view) if strength * gain > 0.02 else None)
+def _render(size, scale, lat, lon, when, limit, strength, aberration=ABERRATION, style='photo', gain=1.0, crisp=False, view=None, moon=True, dark=1.0, sun=None, luminosity=1.0):
+	return _stars(size, scale, lat, lon, when, limit, aberration, crisp, view, moon, dark, sun, luminosity), (_milkyWay(size, lat, lon, when, strength, style, gain, view) if strength * gain > 0.02 else None)
 
 
 class StarLayer:
@@ -583,10 +584,11 @@ class StarLayer:
 		dark = 1.0 if elevation is None else round(backdrop.twilight(elevation), 2)
 		sun = round(elevation) if elevation is not None else None
 		moonOn = options.get('star-moon', True) not in (False, 'false', 'off')
+		luminosity = _luminosity(options)
 		scale = max(0.5, min(3.0, round(scale * 4) / 4))
-		key = (round(size.width()), round(size.height()), scale, limit, lat, lon, bucket, round(strength, 1), options.get('star-aberration', 1.0), style, gain, crisp, view, moonOn, dark, sun)
+		key = (round(size.width()), round(size.height()), scale, limit, lat, lon, bucket, round(strength, 1), options.get('star-aberration', 1.0), style, gain, crisp, view, moonOn, dark, sun, luminosity)
 		aberration = ABERRATION * float(options.get('star-aberration', 1.0))
-		args = ((round(size.width()), round(size.height())), scale, lat, lon, when, limit, round(strength, 1), aberration, style, gain, crisp, view, moonOn, dark, sun)
+		args = ((round(size.width()), round(size.height())), scale, lat, lon, when, limit, round(strength, 1), aberration, style, gain, crisp, view, moonOn, dark, sun, luminosity)
 		if self._built is None or self._built[0] != key:
 			if pinned:
 				self._built = (key, _render(*args))
@@ -639,6 +641,25 @@ class StarLayer:
 			painter.drawPath(occlusion.translated(-size.left(), -size.top()))
 		painter.end()
 		return pixmap
+
+
+#: ``[Sky] luminosity`` in config.toml: how bright the stars, planets and moon are drawn. 1 is the old look, the default is
+#: twice that; a dashboard's ``star-luminosity`` overrides it. Anything from 0.1 to 20.
+DEFAULT_LUMINOSITY = 2.0
+
+
+def _luminosity(options: dict) -> float:
+	value = options.get('star-luminosity')
+	if value is None:
+		try:
+			from LevityDash.lib.config import userConfig
+			value = userConfig.get('Sky', 'luminosity', fallback=None)
+		except Exception:
+			value = None
+	try:
+		return round(max(0.1, min(20.0, float(value))), 2) if value not in (None, '') else DEFAULT_LUMINOSITY
+	except (TypeError, ValueError):
+		return DEFAULT_LUMINOSITY
 
 
 def _view(options: dict) -> Optional[tuple]:
