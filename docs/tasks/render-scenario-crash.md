@@ -2,6 +2,20 @@
 
 **Status: open, needs a fix or a finer bisect.** Suggested branch: `fix/scenario-render-segv`.
 
+**Update 2026-12-03 — the scenario flag is not the cause.** Nine macOS crash reports from that
+day all show the same stack, and it is a Python-wrapper lifetime bug, not the CLI path:
+
+```
+QGraphicsView::paintEvent → QGraphicsItemPrivate::effectiveBoundingRect
+  → QGraphicsRectItemWrapper::boundingRect() → Shiboken getOverride
+    → _Py_Dealloc → method_dealloc → func_dealloc → SIGSEGV at 0x0
+```
+
+Every `Panel` is a `QGraphicsRectItem` subclass with a Python `boundingRect`, so a Panel's
+Python wrapper is being deallocated while Qt still paints it. `--scenario` only creates more
+items, which raises the hit rate. Full evidence, reproducer and the fix brief live in
+`.tasks/14-panel-wrapper-uaf/task.md`. Treat that task as the owner of this bug.
+
 ## What happens
 
 Rendering a *real* dashboard (the seeded user config, all panels) with `--scenario`
