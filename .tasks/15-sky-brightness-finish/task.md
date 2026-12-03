@@ -1,15 +1,14 @@
-version: 2
 ---
-status: TODO
+status: IN_PROGRESS
 priority: high
 depends_on: []
 finishes_after: []
 assignee: null
-claimed_by: null
-claimed_at: null
+claimed_by: noblecloud
+claimed_at: "2026-12-03T13:09:01Z"
 claimed_session: null
 created: "2026-12-03T12:55:00Z"
-updated: "2026-12-03T12:55:00Z"
+updated: "2026-12-03T13:09:01Z"
 ---
 
 # Finish the brighter sky: white star cores, a solid moon, no giant Venus
