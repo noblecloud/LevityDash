@@ -219,7 +219,7 @@ MOON_TEXTURE = Path(__file__).resolve().parents[3] / 'resources' / 'data' / 'moo
 MOON_RADIUS_KM = 1737.4
 #: The moon as the eye sees it: a bright, near-white face (``MOON_BASE`` plus ``MOON_CONTRAST`` times the albedo, so the
 #: maria are a soft grey), a hint of warmth, and crater relief (``MOON_RELIEF``) only where the light grazes.
-MOON_BASE, MOON_CONTRAST, MOON_RELIEF = 0.70, 0.20, 14.0
+MOON_BASE, MOON_CONTRAST, MOON_RELIEF = 0.82, 0.14, 14.0
 MOON_TINT, MOON_DUSK = (1.0, 0.965, 0.90), (1.0, 0.84, 0.68)  # warm enough that the night blue added over it leaves it neutral
 EARTHSHINE = (0.12 * 0.62, 0.12 * 0.70, 0.12 * 0.86)
 
@@ -260,7 +260,7 @@ def _turn(x, y, z, libration: tuple) -> tuple:
 
 
 def _moon(acc: np.ndarray, px: float, py: float, radius: float, phase: float, toward: tuple, fade: float = 1.0,
-          north: tuple = (0.0, -1.0), libration: tuple = (0.0, 0.0), alt: float = math.pi / 2) -> None:
+          north: tuple = (0.0, -1.0), libration: tuple = (0.0, 0.0), alt: float = math.pi / 2, luminosity: float = 1.0) -> None:
 	"""The moon as an illustration on a lit sphere: the NASA albedo and LOLA relief (``moon.npz``) turned to show lunar
 	``north`` (a screen direction) and the ``libration`` (radians) facing us, lit from ``toward`` (the sun's screen
 	direction) with the lit share ``phase``. Stars behind the disc are hidden; the dark side lets the sky through with a
@@ -315,13 +315,14 @@ def _moon(acc: np.ndarray, px: float, py: float, radius: float, phase: float, to
 	acc[:, y0:y1, x0:x1] += _untone(display)
 	# the same bloom as a planet's, on the moon's scale: a core width of about a third of the disc, light by the lit share
 	# (small in light: the tone curve lifts faint light a lot, so 0.1 here is a halo of a few percent on the screen)
-	_bloom(acc, px, py, R * 0.35, tint / tint.max(), 0.25 * max(phase, 0.08) * fade)
+	_bloom(acc, px, py, R * 0.35, tint / tint.max(), 0.25 * luminosity * max(phase, 0.08) * fade)
 
 
 def _stars(size: tuple, scale: float, lat: float, lon: float, when: datetime, limit: float, aberration: float = ABERRATION, crisp: bool = False, view: Optional[tuple] = None, moon: bool = True, dark: float = 1.0, sun: Optional[float] = None, luminosity: float = 1.0) -> QImage:
 	w, h = size
 	W, H = max(1, round(w * scale)), max(1, round(h * scale))
 	acc = np.zeros((3, H, W), dtype=np.float32)
+	disc = np.zeros_like(acc)  # the moon is drawn on its own: its face is designed at screen values, so the brightness setting must not wash it out
 	radius, camera, altitude = _frame(W, H, view)
 	cx, cy = W / 2, H / 2
 	margin = 14 * scale
@@ -356,9 +357,16 @@ def _stars(size: tuple, scale: float, lat: float, lon: float, when: datetime, li
 			MX, MY = cx + found['x'] * radius, cy + found['y'] * radius
 			if -margin * 4 <= MX <= W + margin * 4 and -margin * 4 <= MY <= H + margin * 4:
 				# bigger than true, as a star tracker draws it: about 1% of the width in radius, or half a degree is a handful of pixels
-				_moon(acc, MX, MY, max(found['radius'] * radius, 0.011 * W), found['phase'], found['toward'], float(10 ** (-0.4 * _extinct(found['alt']) * 0.3)) * _visible(-12.0, sun), found.get('north', (0.0, -1.0)), found.get('libration', (0.0, 0.0)), found['alt'])
-	acc *= luminosity  # the sky's brightness setting, before the tone curve so stars, planets, glows and the moon all follow
+				_moon(disc, MX, MY, max(found['radius'] * radius, 0.011 * W), found['phase'], found['toward'], float(10 ** (-0.4 * _extinct(found['alt']) * 0.3)) * _visible(-12.0, sun), found.get('north', (0.0, -1.0)), found.get('libration', (0.0, 0.0)), found['alt'], luminosity)
+	acc *= luminosity  # the sky's brightness setting, before the tone curve
 	light = (1.0 - np.exp(-EXPOSURE * acc)) ** ENCODE
+	# A bright core is white, not tinted and not see-through: past a third of full brightness every channel is pulled to 1,
+	# so a star's centre (and a planet's) is solid white and the colour stays in its fainter rim.
+	white = np.clip((light.max(axis=0) - 0.3) / 0.55, 0.0, 1.0)
+	light = light + (1.0 - light) * white[None]
+	if disc.any():
+		face = (1.0 - np.exp(-EXPOSURE * disc)) ** ENCODE
+		light = light + face - light * face  # the moon over the stars: light adds, it never lets them show through
 	return _pack(light, light.max(axis=0))
 
 
