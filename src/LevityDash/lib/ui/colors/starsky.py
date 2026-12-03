@@ -702,9 +702,9 @@ class StarLayer:
 		return pixmap
 
 
-#: ``[Sky] luminosity`` in config.toml: how bright the stars, planets and moon are drawn. 1 is the old look, the default is
-#: twice that; a dashboard's ``star-luminosity`` overrides it. Anything from 0.1 to 20.
-DEFAULT_LUMINOSITY = 2.0
+#: ``[Sky] luminosity`` in config.toml: how bright the stars, planets and moon are drawn. 1 is the plain look and the
+#: default; a dashboard's ``star-luminosity`` overrides it. Anything from 0.1 to 20.
+DEFAULT_LUMINOSITY = 1.0
 
 
 def _luminosity(options: dict) -> float:
