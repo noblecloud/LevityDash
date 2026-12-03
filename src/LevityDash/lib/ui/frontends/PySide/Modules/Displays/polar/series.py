@@ -5,7 +5,7 @@ evaluates an expression once per sample time, which is how `key: temperature - d
 whole series where a computed key (one value, no history) cannot.
 """
 from bisect import bisect_left, bisect_right
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import Any, Mapping, Optional, Sequence, Tuple
 
 import unitcorn as wu
@@ -13,7 +13,7 @@ import unitcorn as wu
 from LevityDash.lib.plugins.categories import CategoryItem
 from LevityDash.lib.plugins.expressions import Expression, Missing
 
-__all__ = ['Series', 'derive', 'number']
+__all__ = ['Series', 'derive', 'gapSize', 'number', 'runs']
 
 
 def number(value) -> Optional[float]:
@@ -110,3 +110,40 @@ def derive(expression: Expression, inputs: Mapping[CategoryItem, Series], now: d
 		raw.append(result)
 	current = evaluate(now)
 	return Series(times, values, unit, None if current is Missing else number(current), cls, raw)
+
+
+#: The shortest hole a clock face treats as missing data, whatever the sampling rate.
+MIN_GAP = timedelta(minutes=15)
+
+
+def gapSize(times: Sequence[datetime]) -> timedelta:
+	"""How long a hole between two samples has to be to count as missing rather than as the sampling rate.
+
+	1.75 times the median spacing, so five-minute logger samples and hourly forecast rows both draw as one
+	continuous line, and a hole in either - an hour of logger samples gone, three forecast hours gone - is a hole.
+	"""
+	gaps = sorted(
+		(b - a for a, b in zip(times, times[1:]) if b > a),
+		key=lambda d: d.total_seconds(),
+	)
+	if not gaps:
+		return MIN_GAP
+	return max(gaps[len(gaps) // 2] * 1.75, MIN_GAP)
+
+
+def runs(times: Sequence[datetime], gap: Optional[timedelta] = None) -> list[tuple[int, int]]:
+	"""The index ranges of `times` joined by no hole bigger than `gap`, in order.
+
+	A clock face draws each range on its own: a missing hour is a gap in the line, never a straight
+	chord or a smoothed curve drawn through it, and never a value invented for the hour.
+	"""
+	if not times:
+		return []
+	gap = gap or gapSize(times)
+	spans, start = [], 0
+	for i, (before, when) in enumerate(zip(times, times[1:]), start=1):
+		if when - before > gap:
+			spans.append((start, i - 1))
+			start = i
+	spans.append((start, len(times) - 1))
+	return spans

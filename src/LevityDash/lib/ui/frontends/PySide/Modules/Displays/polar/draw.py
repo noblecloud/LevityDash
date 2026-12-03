@@ -17,6 +17,7 @@ from PySide6.QtGui import QBrush, QColor, QFont, QFontMetricsF, QPainter, QPaint
 from LevityDash.lib.ui.frontends.PySide.Modules.Displays.polar.geometry import (
 	RoseData, bezierThrough, carouselMarks, clockAngle, compassName, niceStep, polarPoint, timeOfDay,
 )
+from LevityDash.lib.ui.frontends.PySide.Modules.Displays.polar.series import runs
 
 __all__ = ['Look', 'drawCarousel', 'drawClock', 'drawRose', 'drawTrail', 'plotCircle', 'rampColor']
 
@@ -356,26 +357,20 @@ def drawClock(
 	painter.setBrush(Qt.BrushStyle.NoBrush)
 	painter.setPen(QPen(look.rule, max(1.0, R * 0.005)))
 	painter.drawEllipse(QPointF(cx, cy), hole, hole)
-	_rings(painter, look, cx, cy, R, ringValues, radius)
+	if values:
+		_rings(painter, look, cx, cy, R, ringValues, radius)
 
 	points = []
 	for when, value in zip(times, values):
 		x, y = polarPoint(cx, cy, radius(value), clockAngle(timeOfDay(when), span, top))
 		points.append((x, y))
+	# Each run of hours with no hole in it is drawn on its own: a missing hour is a gap, never a straight
+	# chord or a smoothed curve through data the card does not have.
+	groups = [points[start:stop + 1] for start, stop in runs(times)]
 	covered = (times[-1] - times[0]).total_seconds() / 3600 if len(times) > 1 else 0
-	closed = len(points) >= 3 and covered >= span * 0.9
-	curve = QPainterPath(QPointF(*points[0])) if points else QPainterPath()
-	if len(points) >= 2:
-		if smooth:
-			for c1, c2, end in bezierThrough(points, closed=closed):
-				curve.cubicTo(QPointF(*c1), QPointF(*c2), QPointF(*end))
-		else:
-			for x, y in points[1:]:
-				curve.lineTo(x, y)
-			if closed:
-				curve.lineTo(*points[0])
+	closed = len(groups) == 1 and len(points) >= 3 and covered >= span * 0.9
 
-	if points:
+	if groups:
 		# A value-keyed gradient colours the line and the area by distance from the centre, so a warm hour reads warm.
 		if colorFor is not None:
 			shade = QRadialGradient(QPointF(cx, cy), R)
@@ -390,23 +385,39 @@ def drawClock(
 		else:
 			line = QBrush(look.accent)
 			fill = QBrush(_alpha(look.accent, 0.22))
-		area = QPainterPath(curve)
-		if not closed:
-			area.lineTo(cx, cy)
-			area.closeSubpath()
 		disc = QPainterPath()
 		disc.addEllipse(QPointF(cx, cy), hole, hole)
-		painter.setPen(Qt.PenStyle.NoPen)
-		painter.setBrush(fill)
-		painter.drawPath(area.subtracted(disc))
 		pen = QPen(line, max(2.0, R * 0.018))
 		pen.setCapStyle(Qt.PenCapStyle.RoundCap)
 		pen.setJoinStyle(Qt.PenJoinStyle.RoundJoin)
-		painter.setPen(pen)
-		painter.setBrush(Qt.BrushStyle.NoBrush)
-		painter.drawPath(curve)
+		for group in groups:
+			curve = QPainterPath(QPointF(*group[0]))
+			if len(group) >= 2:
+				if smooth:
+					for c1, c2, end in bezierThrough(group, closed=closed):
+						curve.cubicTo(QPointF(*c1), QPointF(*c2), QPointF(*end))
+				else:
+					for x, y in group[1:]:
+						curve.lineTo(x, y)
+					if closed:
+						curve.lineTo(*group[0])
+				area = QPainterPath(curve)
+				if not closed:
+					area.lineTo(cx, cy)
+					area.closeSubpath()
+				painter.setPen(Qt.PenStyle.NoPen)
+				painter.setBrush(fill)
+				painter.drawPath(area.subtracted(disc))
+			painter.setPen(pen)
+			painter.setBrush(line if len(group) == 1 else Qt.BrushStyle.NoBrush)
+			if len(group) >= 2:
+				painter.drawPath(curve)
+			else:
+				# A lone hour has no line to belong to: mark it where it is.
+				painter.drawEllipse(QPointF(*group[0]), R * 0.014, R * 0.014)
 
-	_ringLabels(painter, look, cx, cy, ringValues, radius, lambda v: f'{_format(v)}', fontPx * 0.72, 3.5)
+	if values:
+		_ringLabels(painter, look, cx, cy, ringValues, radius, lambda v: f'{_format(v)}', fontPx * 0.72, 3.5)
 
 	# The highest and lowest hours, written where they happen.
 	if marks and values:
