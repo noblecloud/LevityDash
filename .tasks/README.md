@@ -2,6 +2,8 @@
 
 AgentTasks v2 tree (https://agenttasks.dev/docs/spec). Drop this `.tasks/` directory into the root of noblecloud/LevityDash on a branch off `dev` (or use `tasks` from @speekl/tasks with `-C`).
 
+Task 15 (finish the brighter sky: white cores, solid moon, no giant Venus) added 12-03, urgent: do it first.
+
 Task 07 (global facing-direction) added 12-02 later in the day.
 
 Tasks 08-11 (bands-card mini graph feedback) added 12-02: 08 layered cascade (cloud cover, soil temp), 09 sun/moon altitude instead of light level, 10 flat wind graph, 11 round-the-clock card (depends on 04). Pressure mini graph stays as is. Task 12 (wind polar restyle and readable labels; shares the engine with the clock card) added too. Task 13 (aircraft basemap: coast/borders/roads, vector, cached, offline-safe) also added.
