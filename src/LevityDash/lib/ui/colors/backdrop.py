@@ -326,12 +326,13 @@ def _isColorTuple(spec) -> bool:
 
 #: Stars begin to show at this sun height (degrees, civil twilight) and are all out at ``STAR_FULL``.
 STAR_FULL, STAR_FIRST = -12.0, -3.0
-#: The magnitude ``stars: true`` draws to.
-STAR_LIMIT = 5.5
+#: The magnitude ``stars: true`` draws to. 4.5 is the naked-eye limit; the tone curve now draws
+#: faint stars honestly, so a darker limit (5.5, 6) reads as a field of dust rather than a sky.
+STAR_LIMIT = 4.5
 
 
 def starLimit(spec: Any) -> Optional[float]:
-	"""The faintest magnitude a ground's ``stars:`` draws (``true`` is 5.5, a number is the limit), or ``None`` for no stars.
+	"""The faintest magnitude a ground's ``stars:`` draws (``true`` is 4.5, a number is the limit), or ``None`` for no stars.
 
 	Only a ground that follows a reading has stars: the reading is the sun's height."""
 	spec = normalize(spec)
