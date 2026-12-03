@@ -1,11 +1,18 @@
 # A small graph with no labels, for the shape of the last hours: pressure falling, a room's day. One or two
-# series on one scale; `plot` and `plot2` are the plot settings, as for a graph.
-doc: Small unlabelled graph of one or two series
+# series on one scale, or a second series on a scale of its own (`overlay`) when the two readings are different
+# things: a room's humidity against its temperature has no shared axis, so it gets its own normalized one.
+# `plot` and `plot2` are the plot settings, as for a graph.
+doc: Small unlabelled graph of one or two series, or a second on its own scale
 props:
   key: {default: environment.temperature.temperature, type: key, doc: "The series"}
   plot: {default: {type: plot, gradient: TemperatureGradient, weight: 0.5}, doc: "How the series is drawn"}
   key2: {default: null, type: key, doc: "A second series on the same scale; drawn after the first"}
   plot2: {default: {type: plot, color: '#8b8f98', weight: 0.25}, doc: "How the second series is drawn"}
+  overlay: {default: null, type: key, doc: "A series of its own, in its own figure and scale (a humidity, whose percent is no temperature); null for none"}
+  overlay_name: {default: null, type: text, doc: "Name of the overlay's scale; unset takes the overlay key's own name"}
+  overlay_plot: {default: {type: plot, color: $info, weight: 0.35, opacity: 0.5}, doc: "How the overlay is drawn: thin and see-through by default"}
+  overlay_min: {default: null, type: number, doc: "Bottom of the overlay's scale; unset fits its own data"}
+  overlay_max: {default: null, type: number, doc: "Top of the overlay's scale; unset fits its own data"}
   hours: {default: 24, type: number, min: 1, doc: "How far back it looks"}
   figure: {default: temperature, type: text, doc: "Name of the scale"}
   min: {default: null, type: number, doc: "Bottom of the scale; unset fits the data"}
@@ -26,3 +33,8 @@ template:
       max: $max
       $key: {plot: $plot}
       $key2: {plot: $plot2}
+    # Dropped whole when `overlay` is unset: figure and plot key both go, so the mapping and then the list entry do.
+    - figure: $overlay_name
+      min: $overlay_min
+      max: $overlay_max
+      $overlay: {plot: $overlay_plot}

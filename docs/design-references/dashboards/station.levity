@@ -287,6 +287,8 @@ items:
             plot: {type: plot, color: '#8b8f98', weight: 0.25, dashPattern: '2, 3'}
             key2: indoor.temperature.temperature#bedroom
             plot2: {type: plot, gradient: TemperatureGradient, weight: 0.5}
+            overlay: indoor.humidity.humidity#bedroom
+            overlay_plot: {type: plot, color: $info, weight: 0.35, opacity: 0.5}
         items:
         - {type: realtime.text, key: indoor.humidity.humidity#bedroom, title: {text: Humid}, display: {precision: 0, valueLabel: {color: $info}}}
         - {type: realtime.text, key: indoor.temperature.dewpoint#bedroom, title: {text: Dew pt}, display: {precision: 0, valueLabel: {color: $good}}}
@@ -309,26 +311,19 @@ items:
           type: realtime.text
           key: indoor.humidity.humidity#terrarium
           title: false
-          display: {font: Nunito, unitPosition: Inline, precision: 0, valueLabel: {color: $info}}
+          # Teal, not the bedroom's blue, and orange under 60%: a terrarium has a floor to water it up to.
+          display: {font: Nunito, unitPosition: Inline, precision: 0, valueLabel: {color: {scale: {0: $accent, 60%: $good}, of: indoor.humidity.humidity#terrarium, step: true}}}
           geometry: {x: 32%, y: 0%, width: 30%, height: 58%}
         graph:
-          type: mini-graph
-          timeframe: {hours: 24}
-          annotations:
-            dayLabels: {enabled: false}
-            hourLabels: {enabled: false}
-          indicator: {color: white, opacity: 0.3}
-          margins: {top: 8%, bottom: 8%}
-          figures:
-          - figure: humidity
-            indoor.humidity.humidity#terrarium:
-              plot: {type: plot, color: '#1a8cff', weight: 0.4}
-          - figure: temperature
+          preset: sparkline
+          geometry: {x: 64%, y: 0%, width: 36%, height: 58%}
+          props:
+            key: indoor.temperature.temperature#terrarium
             min: 70
             max: 90
-            indoor.temperature.temperature#terrarium:
-              plot: {type: plot, gradient: TemperatureGradient, weight: 0.5}
-          geometry: {x: 64%, y: 0%, width: 36%, height: 58%}
+            plot: {type: plot, gradient: TemperatureGradient, weight: 0.5}
+            overlay: indoor.humidity.humidity#terrarium
+            overlay_plot: {type: plot, color: $good, weight: 0.35, opacity: 0.5}
         items:
         - {type: realtime.text, key: indoor.temperature.dewpoint#terrarium, title: {text: Dew pt}, display: {precision: 0, valueLabel: {color: $good}}}
         - {type: realtime.text, key: indoor.temperature.heatIndex#terrarium, title: {text: Heat idx}, display: {precision: 0}}

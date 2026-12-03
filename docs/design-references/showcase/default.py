@@ -115,11 +115,13 @@ def data(rooms=INDOOR, name='default'):
 
 
 # Temperatures in Allo, whose weight and roundness follow the reading: hot comes out heavy and round, cold lean and
-# sharp. Never under 500 at the cold end (no hairlines on the display). Allo has tabular figures, so columns still line up.
+# sharp. The floor is 300, not 500: 500 is Allo's Medium and made every cold reading look the same, so nothing below
+# the old 20°F end ever thinned. 300 (Light) is the thinnest that still reads across the room - 100 (Thin) is a
+# hairline. The range reaches below zero so a winter reading is on the scale instead of clamped flat to its cold end.
 TEMP_FONT = 'Allo Variable'
 
 
-def tempAxes(lo=500, hi=800, low='20°F', high='95°F', corner=True):
+def tempAxes(lo=300, hi=800, low='-10°F', high='95°F', corner=True):
 	"""`corner` rounds the strokes as it warms."""
 	axes = {'range': [low, high], 'wght': [lo, hi], 'ROND': [0, 100], 'opsz': 32}
 	if corner:
@@ -284,7 +286,7 @@ def board(rooms=INDOOR):
 	B += [
 		cap_('OUTSIDE', g(x, 2.8, 12, CAP), '$accent'),
 		num(T, g(x, 4.6, 15.4, 15.6), {'scale': '$temperature', 'of': T}, unit='Inline', hint='00°', weight='Black', tracking=-0.04, font=TEMP_FONT,
-		    **tempAxes(500, 800), **{'fill-gradient': {'scale': '$temperature', 'of': T, 'spread': '5°F', 'angle': 180}}),
+		    **tempAxes(), **{'fill-gradient': {'scale': '$temperature', 'of': T, 'spread': '5°F', 'angle': 180}}),
 		cap_('HIGH', g(x + 16.6, 2.8, 7, CAP)),
 		num('environment.temperature.high', g(x + 16.6, 5.5, 8, 5.8), '$bad', hint='00', weight='Bold', group='global.room',
 		    fmt={'unit_symbol': False}, font=TEMP_FONT, **tempAxes()),

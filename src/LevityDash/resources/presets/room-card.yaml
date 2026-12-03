@@ -1,7 +1,8 @@
 # One room as a card: its name, the temperature as the hero, a day graph beside it and a row of small
 # readings under both. A second hero (a terrarium's humidity) goes in `extra`; the graph is any item, a
-# `sparkline` use for one or two series on one scale, or a mini-graph with its own figures. For a room whose
-# sensor is named by an identity, write the key with it: `indoor.temperature.temperature#bedroom`.
+# `sparkline` use for one or two series on one scale (its `overlay` puts a humidity on a scale of its own,
+# under the temperature), or a mini-graph with its own figures. For a room whose sensor is named by an
+# identity, write the key with it: `indoor.temperature.temperature#bedroom`.
 doc: "A room: temperature hero, a day graph and a row of readings"
 props:
   title: {default: Room, type: text, doc: The room's name}

@@ -3,6 +3,11 @@
 # day's range as a 2x2 block under it; beside it a ring of the humidity with its own low and the battery. `id` is the identity the sensor
 # goes by (`tent` for `indoor.temperature.temperature#tent`). The two scales are the part of the range that matters
 # for what lives there: a terrarium 70 to 90 °F, a fruiting chamber 60 to 75.
+#
+# The graph carries a second series: `overlay` (the humidity by default) is drawn thin on its own normalized scale,
+# because a humidity share and a temperature have no shared axis. For the dew point instead, clear `overlay` and set
+# `secondary` to `indoor.temperature.dewpoint#$id`: it is in degrees, so it belongs on the temperature axis. Both off
+# is `overlay: null, secondary: null`, and the card looks exactly as it did.
 doc: "A room or chamber: temperature over its day, humidity ring, dew point, gap to it, range"
 props:
   title: {default: Room, type: text, doc: "The name on top"}
@@ -15,6 +20,11 @@ props:
   temp_max: {default: 90, type: number, doc: "Top of the temperature graph"}
   humid_min: {default: 0, type: number, doc: "Share at the start of the humidity ring, 0 to 1 (a gauge reads humidity as a share)"}
   humid_max: {default: 1, type: number, doc: "Share at the end of the humidity ring, 0 to 1"}
+  humid_low: {default: '0%', type: text, doc: "Humidity below which it is too dry to live in, as a percentage like 60% (the way the ring reads it); 0% never flags, so a room looks as it did"}
+  humid_low_color: {default: $humid_color, type: color, doc: "Colour of the ring, the reading and the droplet below that humidity; the humidity colour by default"}
+  overlay: {default: 'indoor.humidity.humidity#$id', type: key, doc: "The thin second series behind the temperature, on a scale of its own; null for none"}
+  overlay_color: {default: $humid_color, type: color, doc: "Colour of that second series, both readings of it"}
+  secondary: {default: null, type: key, doc: "A thin series on the temperature scale instead (the dew point is in degrees); null for none"}
 template:
   type: group
   items:
@@ -32,6 +42,10 @@ template:
         color: $color
         min: $temp_min
         max: $temp_max
+        overlay: $overlay
+        overlay_plot: {type: plot, color: $overlay_color, weight: 0.35, opacity: 0.5}
+        key2: $secondary
+        plot2: {type: plot, color: $overlay_color, weight: 0.35, opacity: 0.5}
         hero_box: {x: 0%, y: 0%, width: 62%, height: 55%}
         graph_box: {x: 0%, y: 8%, width: 100%, height: 92%}
         list_box: {x: 0%, y: 100%, width: 100%, height: 0%}
@@ -54,8 +68,23 @@ template:
       props:
         key: 'indoor.humidity.humidity#$id'
         title: Humidity
-        color: $humid_color
-        text_color: $humid_color
+        # A hard stop at the floor: `step` takes the last stop at or below the reading, so the stop under every
+        # share (-1) carries the dry colour and the floor carries the humidity colour. With the default floor of 0
+        # nothing reaches the dry stop, and the two colours are the same anyway: a room with no floor is unchanged.
+        color:
+          scale:
+            - {at: -1, color: $humid_low_color}
+            - {at: $humid_low, color: $humid_color}
+          of: 'indoor.humidity.humidity#$id'
+          step: true
+        text_color:
+          scale:
+            - {at: -1, color: $humid_low_color}
+            - {at: $humid_low, color: $humid_color}
+          of: 'indoor.humidity.humidity#$id'
+          step: true
+        flag_when: 'indoor.humidity.humidity#$id < $humid_low'
+        flag_color: $humid_low_color
         min: $humid_min
         max: $humid_max
         weight: 7%

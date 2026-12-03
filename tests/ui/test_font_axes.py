@@ -1,6 +1,9 @@
 """`font-axes`: a label's variable-font axes follow the value it shows."""
+from pathlib import Path
+
 import pytest
-from PySide6.QtGui import QFont
+import yaml
+from PySide6.QtGui import QFont, QFontMetricsF
 from PySide6.QtTest import QTest
 
 from LevityDash.lib.ui.font_axes import FontAxes, decodeFontAxes
@@ -9,6 +12,65 @@ from LevityDash.lib.ui.frontends.PySide.Modules.Displays.Text import Text
 from unitcorn.temperature import Temperature
 
 SPEC = {'range': ['20°F', '95°F'], 'wght': [500, 800], 'ROND': [0, 100]}
+ROOT = Path(__file__).resolve().parents[2]
+TEMPLATE = ROOT / 'src/LevityDash/resources/example-config/templates/dashboards/OpenMeteo.levity'
+
+
+def _shipped_axes() -> FontAxes:
+	"""The `font-axes` the shipped temperature template writes on its readings."""
+	def walk(node):
+		if isinstance(node, dict):
+			if 'font-axes' in node:
+				yield node['font-axes']
+			for value in node.values():
+				yield from walk(value)
+		elif isinstance(node, list):
+			for value in node:
+				yield from walk(value)
+
+	specs = list(walk(yaml.safe_load(TEMPLATE.read_text())))
+	assert specs, 'the template no longer sets font-axes on its readings'
+	return FontAxes(specs[0])
+
+
+def test_the_shipped_temperature_axes_thin_out_steadily_through_the_cold_half():
+	"""The look Neal asked for: hot heavy and round, cold lean and sharp, with every cold reading on the scale.
+
+	The old range began at 20°F with `wght` 500 (Allo's Medium), so every reading at or below freezing was drawn at
+	one fixed, medium weight - cold never thinned, and -10°F and 10°F were the same number twice.
+	"""
+	axes = _shipped_axes()
+	span = [-10, 0, 10, 32, 50, 70, 90]
+	got = [axes.resolve(Temperature.Fahrenheit(v)) for v in span]
+	for axis in ('wght', 'ROND', 'corner'):
+		values = [reading[axis] for reading in got]
+		assert values == sorted(values), f'{axis} falls as it warms: {values}'
+		assert len(set(values)) == len(values), f'{axis} is flat between two cold readings (clamped): {values}'
+	assert got[0]['wght'] <= 400, f"the cold end is not thin: {got[0]['wght']}"
+	assert got[-1]['wght'] >= 700, f"the hot end is not heavy: {got[-1]['wght']}"
+	assert got[0]['corner'] == 0 and got[-1]['corner'] > 0.03, 'roundness must go from none to visible'
+
+
+def test_a_reading_below_the_range_still_clamps_at_its_ends():
+	axes = _shipped_axes()
+	cold, bit_colder = axes.resolve(Temperature.Fahrenheit(-10)), axes.resolve(Temperature.Fahrenheit(-40))
+	assert cold == bit_colder
+	assert axes.resolve(Temperature.Fahrenheit(0))['wght'] > cold['wght']
+
+
+def test_the_cold_end_is_light_but_not_a_hairline(dashboard):
+	"""Neal's rule: no hairline numbers. Allo's Thin (100) is one; the shipped floor must stay well above it."""
+	floor = _shipped_axes().resolve(Temperature.Fahrenheit(-40))['wght']
+	assert floor >= 250, f'the cold end is {floor}, close to Allo’s 100 hairline'
+
+	def stem(weight: float) -> float:
+		font = QFont('Allo Variable')
+		font.setPixelSize(200)
+		font.setVariableAxis(QFont.Tag('wght'), weight)
+		return QFontMetricsF(font).tightBoundingRect('I').width()
+
+	assert stem(floor) >= 2.5 * stem(100), f'a {floor} stem is {stem(floor)}, a hairline is {stem(100)}'
+	assert stem(floor) / 200 >= 0.05, 'the thin end is under a twentieth of an em and would not read across a room'
 
 
 def test_ends_and_middle():
