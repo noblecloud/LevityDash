@@ -83,6 +83,14 @@ sizes:
   space_4: 6mm
   space_5: 8mm
   space_6: 12mm
+  # The three margins a board is built from, one name each: the window edge to its first card (`margin_outer`), the
+  # gap between cards (`margin_gap`) and a card's edge to its content (`margin_inner`). They are ordinary size
+  # tokens, so a dashboard writes `padding: $margin_outer`, `spacing: $margin_gap`, `margins: {left: $margin_inner}`
+  # and a density moves all three at once (`room` puts back the looser spacing boards had before they were tightened,
+  # `near` takes it down further). Keep them relative (mm or %), never pixels.
+  margin_outer: 0.8mm
+  margin_gap: 1mm
+  margin_inner: 2mm
 
 # Card styles: border mappings. A dashboard writes `border: $card` and swapping the theme restyles every card that does.
 # Same keys as a `border:` in a dashboard. Names use underscores (they are spliced in as variables). A dashboard that
@@ -96,8 +104,8 @@ cards:
 # or the Dashboard > Density menu). With none chosen nothing changes. `room` is for reading across a room: larger
 # numbers, looser spacing. `near` is for standing in front of the screen: denser. See `lib/ui/density.py`.
 densities:
-  room: {type_caption: 95%, type_value: 145%, type_head: 190%, type_hero: 480%, space_1: 2mm, space_2: 3mm, space_3: 6mm, space_4: 9mm, space_5: 12mm, space_6: 16mm}
-  near: {type_caption: 75%, type_value: 115%, type_head: 140%, type_hero: 320%, space_1: 0.75mm, space_2: 1.5mm, space_3: 3mm, space_4: 4.5mm, space_5: 6mm, space_6: 9mm}
+  room: {type_caption: 95%, type_value: 145%, type_head: 190%, type_hero: 480%, space_1: 2mm, space_2: 3mm, space_3: 6mm, space_4: 9mm, space_5: 12mm, space_6: 16mm, margin_outer: 1.5mm, margin_gap: 2mm, margin_inner: 4mm}
+  near: {type_caption: 75%, type_value: 115%, type_head: 140%, type_hero: 320%, space_1: 0.75mm, space_2: 1.5mm, space_3: 3mm, space_4: 4.5mm, space_5: 6mm, space_6: 9mm, margin_outer: 0.5mm, margin_gap: 0.6mm, margin_inner: 1.2mm}
 
 # How things move. `curve`: smooth or spring. `change`: the change-animation for any text that sets none of its own
 # (default none: nothing animates unless asked). `duration`: a factor on every change animation's time.

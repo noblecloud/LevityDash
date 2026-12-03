@@ -170,3 +170,36 @@ def test_a_property_used_as_a_key_must_be_text(library):
 def test_an_item_keeps_its_children_for_last(library):
 	use = {'preset': 'dial', 'name': 'a', 'geometry': {'x': 0}}
 	assert list(presets.expand([use])[0])[-1] == 'items', 'an item takes its own geometry and settings before its children are built'
+
+
+def test_no_shipped_preset_writes_a_pixel_margin():
+	"""Sizes in a preset are relative (%, mm), never pixels: the theme's `margin_*` tokens move them with a density."""
+	import yaml
+	from pathlib import Path
+	from LevityDash import LevityDashboard
+
+	root = Path(LevityDashboard.resources) / 'presets'
+	bad = []
+	for path in sorted(root.glob('*.yaml')):
+		def walk(node):
+			if isinstance(node, dict):
+				for key, value in node.items():
+					if key == 'margins':
+						leaves = value.values() if isinstance(value, dict) else [value]
+						bad.extend(f'{path.name}: margins {leaf!r}' for leaf in leaves if isinstance(leaf, str) and leaf.strip().endswith('px'))
+					walk(value)
+			elif isinstance(node, list):
+				for item in node:
+					walk(item)
+		walk(yaml.safe_load(path.read_text()))
+	assert not bad, bad
+
+
+def test_a_preset_margin_may_name_a_theme_token():
+	import yaml
+	from pathlib import Path
+	from LevityDash import LevityDashboard
+
+	clock = yaml.safe_load((Path(LevityDashboard.resources) / 'presets' / 'clock.yaml').read_text())
+	leaves = [m['left'] for m in (child.get('margins') or {} for child in clock['template']['items']) if 'left' in m]
+	assert leaves == ['$margin_inner']

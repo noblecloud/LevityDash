@@ -75,7 +75,8 @@ STANDARD_TOKENS: dict[str, tuple[str, ...]] = {
 	# Card styles: border mappings a dashboard writes as `border: $card`. Names use underscores for the same reason sizes do.
 	'cards':  ('card', 'card_glass', 'card_raised'),
 	'sizes':  ('unit', 'type_caption', 'type_label', 'type_value', 'type_head', 'type_hero',
-	           'space_1', 'space_2', 'space_3', 'space_4', 'space_5', 'space_6'),
+	           'space_1', 'space_2', 'space_3', 'space_4', 'space_5', 'space_6',
+	           'margin_outer', 'margin_gap', 'margin_inner'),
 }
 
 DEFAULT_NAME = 'default'
