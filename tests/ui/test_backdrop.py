@@ -271,9 +271,10 @@ def test_the_mood_moves_the_horizon_colour_only_near_the_horizon_sun():
 
 def _moonLight(phase=1.0, toward=(1.0, 0.0), north=(0.0, -1.0), alt=math.radians(50), stars=0.0, size=240, radius=100):
 	from LevityDash.lib.ui.colors import starsky
-	acc = np.full((3, size, size), stars, dtype=np.float32)
-	starsky._moon(acc, size / 2, size / 2, radius, phase, toward, 1.0, north, (0.0, 0.0), alt)
-	return (1.0 - np.exp(-starsky.EXPOSURE * acc)) ** starsky.ENCODE
+	light = np.full((3, size, size), stars, dtype=np.float32)
+	cover = np.zeros((1, size, size), dtype=np.float32)
+	starsky._moon(light, cover, size / 2, size / 2, radius, phase, toward, 1.0, north, (0.0, 0.0), alt)
+	return starsky._tone(light)
 
 
 def test_the_moon_is_a_textured_near_white_face_with_soft_grey_maria():
@@ -299,8 +300,11 @@ def test_the_moon_hides_the_stars_behind_it_and_earthshine_only_lights_a_crescen
 	from LevityDash.lib.ui.colors import starsky
 	crescent = _moonLight(phase=0.08, stars=0.5)
 	half = _moonLight(phase=0.5, stars=0.5)
-	sky = (1.0 - math.exp(-starsky.EXPOSURE * 0.5)) ** starsky.ENCODE
+	sky = float(starsky._tone(np.full((3, 1, 1), 0.5, dtype=np.float32))[0, 0, 0])
 	dark = (60, 120)  # on the disc, on the side away from the sun (the sun is to the right)
 	assert crescent[:, dark[1], dark[0]].max() < sky * 0.5  # the stars are gone behind it
-	assert crescent[:, dark[1], dark[0]].max() > half[:, dark[1], dark[0]].max() + 0.01  # earthshine on the crescent only
+	# earthshine is the blue of the earth, not just a brightening: only the crescent's dark side has it
+	crescentBlue = float(crescent[2, dark[1], dark[0]] - crescent[0, dark[1], dark[0]])
+	halfBlue = float(half[2, dark[1], dark[0]] - half[0, dark[1], dark[0]])
+	assert crescentBlue > 0.005 > halfBlue
 	assert half[:, 5, 5].max() == pytest.approx(sky, abs=0.02)  # off the disc nothing changes
