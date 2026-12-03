@@ -1259,6 +1259,8 @@ class Plot(GlowMixin, QGraphicsPixmapItem, Stateful):
 	"""
 	_shape: QPainterPath
 	_shape_normal: QPainterPath
+	#: A cascade layer's offset up the plot, as a share of its height (see `cascade`); None is a plain line.
+	_cascadeOffset: Optional[float] = None
 
 	_dashPattern: list[int]
 	_type: PathType
@@ -1671,7 +1673,7 @@ class Plot(GlowMixin, QGraphicsPixmapItem, Stateful):
 
 	@property
 	def translated_mapped_path(self):
-		path = self.mapped_path
+		path = self.cascadePath(self.mapped_path)
 		padding = self.img_padding
 		path.translate(-path.elementAt(0).x, 0)
 		path.translate(padding.width() / 2, padding.height() / 2)
@@ -1686,8 +1688,61 @@ class Plot(GlowMixin, QGraphicsPixmapItem, Stateful):
 
 	def path(self) -> QPainterPath:
 		if self.data.hasData:
-			return self.mapped_path
+			return self.cascadePath(self.mapped_path)
 		return QPainterPath()
+
+	# Section .cascade
+	@StateProperty(key='cascade', default=None, allowNone=True, after=updateAppearance)
+	def cascade(self) -> Optional[float]:
+		"""This line's place in a cascade of layers over one scale, as a share of the plot height.
+
+		`0.12` (or `12%`) lifts the layer's zero line 12% of the plot height above the bottom and squeezes
+		its range into what is left, so several layers of one quantity — cloud at three heights, soil at
+		four depths — read as separate bands even when they all sit at zero. Write `0` (or leave it out) for
+		the bottom layer. A cascade layer also fades toward transparent as its values fall to zero, so an
+		empty layer stays behind the filled one below it.
+		"""
+		return self._cascadeOffset
+
+	@cascade.setter
+	def cascade(self, value):
+		self._cascadeOffset = value
+
+	@cascade.decode
+	def cascade(value) -> Optional[float]:
+		if value is None or value is False:  # `0` is a layer: the bottom one
+			return None
+		text = str(value).strip()
+		share = float(text[:-1]) / 100 if text.endswith('%') else float(text)
+		return clamp(share, 0.0, 0.9)
+
+	def cascadePath(self, path: QPainterPath) -> QPainterPath:
+		"""Shift a path up to its cascade level: its zero line rises, its top stays where it was.
+
+		The line is scaled about the top of the figure's margins, so a layer at `0.12` draws in the top 88%
+		of the plot with its zero line 12% up. Nothing leaves the figure, so no layer is clipped.
+		"""
+		if (offset := self.cascade) is None or not offset:
+			return path
+		top = self.figure.marginRect.top()
+		transform = QTransform()
+		transform.translate(0, top)
+		transform.scale(1, 1 - offset)
+		transform.translate(0, -top)
+		return transform.map(path)
+
+	def cascadeAlpha(self) -> float:
+		"""How strongly a cascade layer draws: 1 when it fills its share of the scale, 0.2 when it sits at zero."""
+		offset = self.cascade
+		if offset is None or not self.data.hasData:
+			return 1.0
+		values = self.data.data[1]
+		span = self.figure.dataValueRange.range or 1
+		try:
+			level = float(np.mean(np.abs(values)) / span)
+		except (TypeError, ValueError, ZeroDivisionError):
+			return 1.0
+		return clamp(0.2 + 0.8 * min(level, 1.0), 0.0, 1.0)
 
 	def split_path(self, single_path: QPainterPath) -> List[QPainterPath]:
 		start = single_path.elementAt(0)
@@ -1919,7 +1974,12 @@ class Plot(GlowMixin, QGraphicsPixmapItem, Stateful):
 
 		pen = self.pen()
 		pen.setWidthF(weight)
-		path = self.mapped_path
+		if (alpha := self.cascadeAlpha()) < 1:
+			# An empty cascade layer sits behind the one below it: its line thins out with its values.
+			colour = QColor(pen.color())
+			colour.setAlphaF(colour.alphaF() * alpha)
+			pen.setColor(colour)
+		path = self.cascadePath(self.mapped_path)
 
 		path.translate(-path.elementAt(0).x, 0)
 		path.translate(padding.width() / 2, padding.height() / 2)
@@ -2135,7 +2195,7 @@ class LinePlot(Plot):
 		extras = {}
 		if self._fillSpec and self.data.hasData and self._drawsLine:
 			extras['fill'] = self._fillPath(path)
-			extras['fillOpacity'] = self._fillSpec['opacity']
+			extras['fillOpacity'] = self._fillSpec['opacity'] * self.cascadeAlpha()
 			extras['fillFade'] = self._fillSpec.get('fade', False)
 		if not self.data.hasData or not (self._thickness or self._pins):
 			return extras
@@ -4761,7 +4821,7 @@ class GraphPanel(Panel, tag='graph'):
 					Figure(graph=self, surface=self.proxy, **figureState)
 				case [Figure(name=ns.figure) as fig, *_]:
 					existing.remove(fig)
-					fig.state = figureState
+					fig.state = Figure.expandLayers(figureState)
 				case [*_]:
 					fig = sorted(
 						existing,
@@ -4769,7 +4829,7 @@ class GraphPanel(Panel, tag='graph'):
 						reverse=True
 					)[0]
 					existing.remove(fig)
-					fig.state = figureState
+					fig.state = Figure.expandLayers(figureState)
 				case _:
 					pass
 
@@ -5239,7 +5299,7 @@ class Figure(NonInteractivePanel, tag=...):
 		self.axisTransformed = AxisSignal(self)
 		super(Figure, self).__init__(parent=graph)
 
-		self.state = kwargs
+		self.state = self.expandLayers(kwargs)
 		self.setFlag(QGraphicsItem.ItemClipsChildrenToShape, not True)
 		self.setFlag(QGraphicsItem.ItemClipsToShape, not True)
 
@@ -5372,6 +5432,55 @@ class Figure(NonInteractivePanel, tag=...):
 	@opacity.setter
 	def opacity(self, value):
 		self.setOpacity(value)
+
+	CASCADE_STEP = 0.10
+	"""How far each cascade layer sits above the one below it, as a share of the plot height, unless the layer says."""
+
+	@classmethod
+	def expandLayers(cls, state) -> dict:
+		"""A figure state with `layers:` turned into the plots it describes.
+
+		`layers` is a spelling, not a property: it is expanded here, once, before the figure reads its state.
+		An empty or absent list is dropped, so a preset that always writes `layers:` costs nothing.
+		"""
+		if not isinstance(state, Mapping) or 'layers' not in state:
+			return state
+		layers = state['layers']
+		state = {k: v for k, v in state.items() if k != 'layers'}
+		if layers:
+			# The figure's plots are written at its own level (that is what `items` unwraps to), so the
+			# layers join them there rather than under an `items:` key.
+			state.update(cls._layersToItems(layers))
+		return state
+
+	@classmethod
+	def _layersToItems(cls, layers: list) -> dict:
+		"""The plots a `layers:` list describes, keyed by key, bottom layer first.
+
+		The list is written bottom first (the reading order of a stack). The figure builds its plots from the end
+		of this mapping (see `items`), so the top layer is added first and ends up behind: an empty one fades under
+		the fill of the layer below instead of washing over it.
+		"""
+		items = {}
+		for index, layer in enumerate(layers):
+			if not isinstance(layer, Mapping) or 'key' not in layer:
+				raise ValueError(f'a layer needs a key, not {layer!r}')
+			key = str(layer['key'])
+			plot = dict(layer.get('plot') or {})
+			plot.setdefault('type', 'plot')
+			plot.setdefault('weight', layer.get('weight', 0.45))
+			plot.setdefault('opacity', layer.get('opacity', 0.85))
+			fill = layer.get('fill', {'opacity': 0.22, 'fade': True})
+			if fill:
+				plot.setdefault('fill', fill)
+			if (colour := layer.get('color') or layer.get('gradient')) is not None:
+				plot.setdefault('gradient' if layer.get('gradient') else 'color', colour)
+			plot['cascade'] = layer.get('offset', round(index * cls.CASCADE_STEP, 3))
+			entry = {k: v for k, v in layer.items() if k not in ('key', 'color', 'gradient', 'offset', 'weight', 'opacity', 'fill')}
+			entry.pop('z', None)  # where a layer sits is the cascade's business, not the file's
+			entry['plot'] = plot
+			items[key] = entry
+		return items
 
 	@StateProperty(unwrap=True, sortOrder=-1, sort=True, sortKey=lambda item: item[1].z)
 	def items(self) -> Dict[CategoryItem, GraphItemData] | dict:
@@ -5612,8 +5721,9 @@ class Figure(NonInteractivePanel, tag=...):
 
 		item = cls(parent=self, key=key, **kwargs)
 
-		# item.setZValue(max([i.zValue() for i in self.plotData], default=-1) + 1)
-		item.z = len(self.plotData)
+		# A figure that says where a line sits (`layers:`) keeps its order; otherwise each line joins on top.
+		if 'z' not in kwargs:
+			item.z = len(self.plotData)
 		self.plotData.append(item)
 		return item
 
