@@ -61,7 +61,8 @@ class RadarPopover(QGraphicsItem):
 			mouseEvent.ignore()
 			return
 		area = self.radarArea()
-		hit = radar.hitBlip(area, self._source.radarBlips(), self._source.radarTop(), mouseEvent.pos())
+		hit = radar.hitBlip(area, self._source.radarBlips(), self._source.radarTop(), mouseEvent.pos(),
+			facing=self._source.radarFacing())
 		if hit is None:
 			self.close()
 		else:

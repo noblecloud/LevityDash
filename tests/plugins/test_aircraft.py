@@ -338,3 +338,14 @@ def test_a_failed_fetch_does_not_touch_the_heartbeat(monkeypatch):
 	plugin.publishRows(None)
 	again = int(plugin.realtime[next(k for k in plugin.realtime.keys() if str(k) == 'aircraft.checked')].value)
 	assert again == stamp
+
+
+def test_the_facing_setting_is_the_aircraft_section_and_unset_is_none(monkeypatch):
+	"""`[Aircraft] facing` is the plugin level of `lib/facing.py`: a compass point or degrees, blank for unset."""
+	plugin = Aircraft.__new__(Aircraft)
+	monkeypatch.setattr(plugin, '_get', lambda name, default: {'facing': 'SSW'}.get(name, default), raising=False)
+	assert plugin.facing == 'SSW'
+	monkeypatch.setattr(plugin, '_get', lambda name, default: default, raising=False)
+	assert plugin.facing is None
+	monkeypatch.setattr(plugin, '_get', lambda name, default: '180', raising=False)
+	assert plugin.facing == '180'

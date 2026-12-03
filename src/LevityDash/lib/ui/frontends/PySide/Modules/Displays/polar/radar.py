@@ -17,7 +17,7 @@ from LevityDash.lib.ui.frontends.PySide.Modules.Displays.polar.draw import (
 from LevityDash.lib.ui.frontends.PySide.Modules.Displays.polar import glyphs as glyphSet
 from LevityDash.lib.ui.frontends.PySide.Modules.Displays.polar.geometry import compassName, niceStep, polarPoint
 
-__all__ = ['Blip', 'drawRadar', 'ringValues', 'label']
+__all__ = ['Blip', 'drawRadar', 'label', 'plotted', 'ringValues']
 
 
 @dataclass(frozen=True)
@@ -41,6 +41,16 @@ _ROOM, _DETAIL = 1.2, 0.92
 _BLIP = 0.115  # a silhouette's half-size, as a share of the radius
 
 
+def plotted(degrees: float, facing: float = 0.0) -> float:
+	"""Where a compass bearing lands on a plot whose ``facing`` is at the top: ``facing`` up, everything else round it.
+
+	Unrotated (``facing`` 0) this is the bearing itself, which is the radar's old north-up picture. A facing of 180 (a
+	south-facing display) puts south at the top, so a plane to the south moves to the top of the disc and the compass
+	letters turn with it — they stay upright, because only their position is turned.
+	"""
+	return (float(degrees) - float(facing)) % 360.0
+
+
 def _fontPx(rect: QRectF) -> float:
 	return max(9.0, min(rect.width(), rect.height()) / 22)
 
@@ -50,7 +60,7 @@ def _blipHalf(radius: float, glyphSize: float = 1.0, glyphScale: float = 1.0) ->
 
 
 def _drawPaths(painter: QPainter, look: Look, cx: float, cy: float, radius: float, top: float,
-		paths: Sequence[Sequence[tuple]]) -> None:
+		paths: Sequence[Sequence[tuple]], facing: float = 0.0) -> None:
 	"""A line through each trail, oldest to newest, fading out with age. Points beyond the rim are left off."""
 	for points in paths:
 		if len(points) < 2:
@@ -62,7 +72,7 @@ def _drawPaths(painter: QPainter, look: Look, cx: float, cy: float, radius: floa
 			if distance > top:
 				last = None
 				continue
-			point = QPointF(*polarPoint(cx, cy, radius * min(distance / top, 1.0), bearing))
+			point = QPointF(*polarPoint(cx, cy, radius * min(distance / top, 1.0), plotted(bearing, facing)))
 			if last is not None:
 				fade = 1.0 - min(1.0, max(0.0, age / oldest))  # newest is 1, oldest is 0
 				painter.setPen(QPen(_alpha(look.accent, 0.12 + 0.55 * fade), max(1.0, radius * 0.006)))
@@ -70,11 +80,13 @@ def _drawPaths(painter: QPainter, look: Look, cx: float, cy: float, radius: floa
 			last = point
 
 
-def hitBlip(rect: QRectF, blips: Sequence[Blip], top: float, pos: QPointF, slack: float = 12.0) -> Optional[Blip]:
+def hitBlip(rect: QRectF, blips: Sequence[Blip], top: float, pos: QPointF, slack: float = 12.0,
+		facing: float = 0.0) -> Optional[Blip]:
 	"""The blip under ``pos`` in the same coordinates ``drawRadar`` paints, or None.
 
 	The reach is a silhouette's own half-size plus ``slack``, so a small mark is still comfortable to hit; a blip
 	beyond the rim is not drawn and not returned. Where two share the point, the one nearest the pointer wins.
+	``facing`` must be the one the radar was drawn with, or a click lands on the wrong side of the disc.
 	"""
 	if not blips or top <= 0:
 		return None
@@ -87,7 +99,7 @@ def hitBlip(rect: QRectF, blips: Sequence[Blip], top: float, pos: QPointF, slack
 	for blip in blips:
 		if blip.distance > top:
 			continue
-		x, y = polarPoint(cx, cy, radius * min(blip.distance / top, 1.0), blip.bearing)
+		x, y = polarPoint(cx, cy, radius * min(blip.distance / top, 1.0), plotted(blip.bearing, facing))
 		gap = math.hypot(pos.x() - x, pos.y() - y)
 		if gap <= reach and gap < nearest:
 			found, nearest = blip, gap
@@ -96,6 +108,7 @@ def hitBlip(rect: QRectF, blips: Sequence[Blip], top: float, pos: QPointF, slack
 
 def drawPopover(
 	painter: QPainter, look: Look, rect: QRectF, blip: Blip, rows: Sequence[tuple[str, str]], top: float,
+	facing: float = 0.0,
 ) -> QRectF:
 	"""A panel beside ``blip``: its name in bold, then ``rows`` of ``(label, value)``, kept inside ``rect``.
 
@@ -115,7 +128,7 @@ def drawPopover(
 	height = titleMetrics.height() + lineHeight * len(rows) + pad * 1.6
 
 	cx, cy, radius = plotCircle(rect, _fontPx(rect) * 2.1)
-	x, y = polarPoint(cx, cy, radius * min(blip.distance / top, 1.0) if top > 0 else 0.0, blip.bearing)
+	x, y = polarPoint(cx, cy, radius * min(blip.distance / top, 1.0) if top > 0 else 0.0, plotted(blip.bearing, facing))
 	left = x + fontPx * 1.6
 	if left + width > rect.right() - 2:
 		left = x - fontPx * 1.6 - width
@@ -156,28 +169,34 @@ def _radarRings(painter: QPainter, look: Look, cx: float, cy: float, outer: floa
 		painter.drawEllipse(QPointF(cx, cy), radius, radius)
 
 
-def _radarSpokes(painter: QPainter, look: Look, cx: float, cy: float, outer: float, count: int) -> None:
+def _radarSpokes(painter: QPainter, look: Look, cx: float, cy: float, outer: float, count: int,
+		facing: float = 0.0) -> None:
 	"""Spokes: the four cardinals stronger than the rest, all weaker than the rings."""
 	for i in range(count):
 		cardinal = i % (count // 4) == 0
 		painter.setPen(QPen(_alpha(look.accent, 0.3 if cardinal else 0.14), max(1.0, outer * (0.005 if cardinal else 0.003))))
-		painter.drawLine(QPointF(cx, cy), QPointF(*polarPoint(cx, cy, outer, i * 360 / count)))
+		painter.drawLine(QPointF(cx, cy), QPointF(*polarPoint(cx, cy, outer, plotted(i * 360 / count, facing))))
 
 
-def _radarCompass(painter: QPainter, look: Look, cx: float, cy: float, radius: float, points: int, fontPx: float) -> None:
-	"""Compass letters round the rim: the cardinals at room size and bold, the rest at detail size, all legible."""
+def _radarCompass(painter: QPainter, look: Look, cx: float, cy: float, radius: float, points: int, fontPx: float,
+		facing: float = 0.0) -> None:
+	"""Compass letters round the rim: the cardinals at room size and bold, the rest at detail size, all legible.
+
+	The letters keep their own bearings (``N`` stays ``N``), only where they sit turns with ``facing``, so a
+	south-facing radar has ``S`` at the top.
+	"""
 	for i in range(points):
 		degrees = i * 360 / points
 		name = compassName(degrees, points)
 		cardinal = len(name) == 1
 		font = _font(look.display, fontPx * (_ROOM if cardinal else _DETAIL * 0.85), bold=True)
-		x, y = polarPoint(cx, cy, radius + fontPx * (0.85 if cardinal else 0.75), degrees)
+		x, y = polarPoint(cx, cy, radius + fontPx * (0.85 if cardinal else 0.75), plotted(degrees, facing))
 		_text(painter, name, x, y, look.text if cardinal else _alpha(look.text, 0.75), font)
 
 
 def _radarRingLabels(
 	painter: QPainter, look: Look, cx: float, cy: float, radius: float, values, toRadius, fontPx: float,
-	unit: str, avoid: Sequence[tuple[float, float]],
+	unit: str, avoid: Sequence[tuple[float, float]], facing: float = 0.0,
 ) -> None:
 	"""Ring distances in bold at room size, set on the rings between two spokes, in whichever quadrant has the
 	fewest blips near its labels (so they are not buried), the outermost carrying the unit."""
@@ -193,7 +212,8 @@ def _radarRingLabels(
 		)
 
 	# Between spokes (which run every 30 degrees), so a label never sits on a spoke.
-	degrees = min((15.0 + 30.0 * i for i in range(12)), key=lambda d: (round(crowd(d), 2), abs(d - 195.0)))
+	candidates = [plotted(15.0 + 30.0 * i, facing) for i in range(12)]
+	degrees = min(candidates, key=lambda d: (round(crowd(d), 2), abs(d - plotted(195.0, facing))))
 	for value in values:
 		text = f'{value:g}' + (f' {unit}' if value == values[-1] and unit else '')
 		metrics = QFontMetricsF(font)
@@ -211,7 +231,7 @@ def drawRadar(
 	painter: QPainter, look: Look, rect: QRectF, blips: Sequence[Blip], top: float, rings: int, compass: int,
 	colorFor: Callable[[float], QColor], labels: int, altitudes: bool = True, sweep: Optional[float] = None,
 	unit: str = 'nmi', legend: bool = True, glyphs: bool = True, glyphScale: float = 1.0,
-	paths: Optional[Sequence[Sequence[tuple]]] = None,
+	paths: Optional[Sequence[Sequence[tuple]]] = None, facing: float = 0.0,
 ) -> None:
 	"""The disc, rings, spokes and compass, then the blips nearest first, the nearest ``labels`` named.
 
@@ -219,7 +239,11 @@ def drawRadar(
 	a tail. ``glyphScale`` multiplies the silhouette, so a dashboard can ask for larger traffic than the radius alone
 	gives. ``paths`` are the trails, each ``(age, bearing, distance)`` oldest first, painted under the blips and fading
 	with age. ``top`` is the distance of the rim. ``sweep`` is the sweep line's bearing in degrees, or None for no sweep: a
-	wedge of light that trails it and brightens the blips it has just passed."""
+	wedge of light that trails it and brightens the blips it has just passed.
+
+	``facing`` is the compass bearing drawn at the top (0, the default, is north up as it always was). Everything that
+	has a bearing turns with it: the blips, the trails, the sweep, the spokes, the compass letters and the ring labels
+	(which keep their own bearings; only where they sit moves). Glyphs and text stay upright."""
 	fontPx = _fontPx(rect)
 	cx, cy, radius = plotCircle(rect, fontPx * 1.6)
 	if radius < 12 or top <= 0:
@@ -236,15 +260,16 @@ def drawRadar(
 	painter.drawEllipse(QPointF(cx, cy), radius, radius)
 
 	values = ringValues(top, rings)
-	_radarSpokes(painter, look, cx, cy, radius, 12)
+	_radarSpokes(painter, look, cx, cy, radius, 12, facing)
 	_radarRings(painter, look, cx, cy, radius, values, toRadius)
 	painter.setPen(QPen(_alpha(look.accent, 0.8), max(1.5, radius * 0.006)))
 	painter.setBrush(Qt.BrushStyle.NoBrush)
 	painter.drawEllipse(QPointF(cx, cy), radius, radius)
-	_radarCompass(painter, look, cx, cy, radius, compass, fontPx)
+	_radarCompass(painter, look, cx, cy, radius, compass, fontPx, facing)
 
 	if sweep is not None:
-		wedge = QConicalGradient(QPointF(cx, cy), _qtAngle(sweep) + 0.0)
+		turn = plotted(sweep, facing)
+		wedge = QConicalGradient(QPointF(cx, cy), _qtAngle(turn) + 0.0)
 		# QConicalGradient runs anticlockwise from its angle, so the trail (behind a clockwise sweep) is 0 to 0.12.
 		wedge.setColorAt(0.0, _alpha(look.accent, 0.38))
 		wedge.setColorAt(0.12, _alpha(look.accent, 0.0))
@@ -253,16 +278,16 @@ def drawRadar(
 		painter.setBrush(QBrush(wedge))
 		painter.drawEllipse(QPointF(cx, cy), radius, radius)
 		painter.setPen(QPen(_alpha(look.accent, 0.9), max(1.0, radius * 0.005)))
-		painter.drawLine(QPointF(cx, cy), QPointF(*polarPoint(cx, cy, radius, sweep)))
+		painter.drawLine(QPointF(cx, cy), QPointF(*polarPoint(cx, cy, radius, turn)))
 
 	if paths:
-		_drawPaths(painter, look, cx, cy, radius, top, paths)
+		_drawPaths(painter, look, cx, cy, radius, top, paths, facing)
 
 	# Blips, farthest first so the near ones sit on top. A blip beyond the rim is not drawn.
 	drawn = [b for b in sorted(blips, key=lambda b: -b.distance) if b.distance <= top]
 	tail = radius * 0.07
 	for blip in drawn:
-		x, y = polarPoint(cx, cy, toRadius(blip.distance), blip.bearing)
+		x, y = polarPoint(cx, cy, toRadius(blip.distance), plotted(blip.bearing, facing))
 		color = colorFor(blip.altitude)
 		if glyphs:
 			glyph = glyphSet.classify(blip.kind, blip.category)
@@ -273,14 +298,15 @@ def drawRadar(
 			painter.setPen(Qt.PenStyle.NoPen)
 			painter.setBrush(QBrush(halo))
 			painter.drawEllipse(QPointF(x, y), half * 2.2, half * 2.2)
-			turn = QTransform().translate(x, y).rotate(blip.heading if blip.speed > 0 else 0.0).scale(half * 2, half * 2)
+			# The silhouette points the way it flies: its heading, turned with the plot.
+			turn = QTransform().translate(x, y).rotate(plotted(blip.heading, facing) if blip.speed > 0 else 0.0).scale(half * 2, half * 2)
 			painter.setPen(QPen(QColor(0, 0, 0, 235), max(1.0, half * 0.1), Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap, Qt.PenJoinStyle.RoundJoin))
 			painter.setBrush(color)
 			painter.drawPath(turn.map(glyphSet.path(glyph.shape)))
 			continue
 		if blip.speed > 0:
 			length = tail * (0.6 + min(blip.speed, 600) / 600)
-			ex, ey = polarPoint(x, y, length, blip.heading)
+			ex, ey = polarPoint(x, y, length, plotted(blip.heading, facing))
 			painter.setPen(QPen(_alpha(color, 0.9), max(1.2, radius * 0.007), Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))
 			painter.drawLine(QPointF(x, y), QPointF(ex, ey))
 		size = max(2.5, radius * 0.016)
@@ -296,7 +322,7 @@ def drawRadar(
 	# Names, nearest first. Each tries the right of its blip, then the left, above, below; one that fits nowhere
 	# clear of the blips and the names already written is dropped.
 	taken: list[QRectF] = [
-		QRectF(*polarPoint(cx, cy, toRadius(b.distance), b.bearing), 0, 0).adjusted(-half, -half, half, half)
+		QRectF(*polarPoint(cx, cy, toRadius(b.distance), plotted(b.bearing, facing)), 0, 0).adjusted(-half, -half, half, half)
 		for b in drawn for half in [_blipHalf(radius, glyphSet.classify(b.kind, b.category).size if glyphs else 0.3, glyphScale)]
 	]
 	if labels > 0:
@@ -305,7 +331,7 @@ def drawRadar(
 		gap = fontPx * 0.25
 		bounds = QRectF(rect).adjusted(0, 0, 0, -fontPx * 1.6)
 		for blip in sorted(drawn, key=lambda b: b.distance)[:labels]:
-			x, y = polarPoint(cx, cy, toRadius(blip.distance), blip.bearing)
+			x, y = polarPoint(cx, cy, toRadius(blip.distance), plotted(blip.bearing, facing))
 			half = _blipHalf(radius, glyphSet.classify(blip.kind, blip.category).size if glyphs else 0.3, glyphScale)
 			name, altitude = blip.name, ''
 			if altitudes and blip.altitude > 0:
@@ -332,8 +358,8 @@ def drawRadar(
 				break
 
 	_radarRingLabels(painter, look, cx, cy, radius, values, toRadius, fontPx * _ROOM, unit, [
-		polarPoint(cx, cy, toRadius(b.distance), b.bearing) for b in drawn
-	])
+		polarPoint(cx, cy, toRadius(b.distance), plotted(b.bearing, facing)) for b in drawn
+	], facing)
 
 	# You, in the middle.
 	painter.setPen(QPen(look.text, max(1.0, radius * 0.005)))

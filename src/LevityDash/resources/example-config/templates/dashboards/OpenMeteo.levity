@@ -1149,14 +1149,14 @@ items:
     name: cards
     mode: step
     visible: 4
-    gap: 1.567%
+    gap: 1.035%
     dwell: 12s
     transition: 900ms
     step: 1
     geometry:
-      x: 2.0%
+      x: 1.2%
       y: 68.5%
-      width: 76.56%
+      width: 77.28%
       height: 29.5%
     items:
     - type: group
@@ -1169,9 +1169,9 @@ items:
         color: $series-6
         alignment: BottomLeft
         geometry:
-          x: 6.579%
-          y: 6.102%
-          width: 86.842%
+          x: 4.274%
+          y: 4.068%
+          width: 91.453%
           height: 5.085%
         matchingGroup:
           group: global.cap
@@ -1201,9 +1201,9 @@ items:
               bottom: 0
           format-hint: '00'
         geometry:
-          x: 6.579%
-          y: 13.22%
-          width: 42.763%
+          x: 4.274%
+          y: 11.186%
+          width: 41.667%
           height: 30.508%
         margins:
           left: 0
@@ -1221,15 +1221,15 @@ items:
         compass: 4
         gradient: WindSpeedGradient
         geometry:
-          x: 49.342%
+          x: 45.94%
           y: 2.034%
-          width: 47.149%
+          width: 45.94%
           height: 42.712%
       - type: mini-graph
         geometry:
-          x: 6.579%
+          x: 4.274%
           y: 45.085%
-          width: 86.842%
+          width: 91.453%
           height: 13.559%
         timeframe:
           hours: 24
@@ -1263,9 +1263,9 @@ items:
           min: 0
       - type: mini-graph
         geometry:
-          x: 6.579%
+          x: 4.274%
           y: 45.085%
-          width: 86.842%
+          width: 91.453%
           height: 13.559%
         timeframe:
           hours: 24
@@ -1305,9 +1305,9 @@ items:
         color: $faint
         alignment: BottomLeft
         geometry:
-          x: 6.579%
+          x: 4.274%
           y: 60.339%
-          width: 27.122%
+          width: 28.702%
           height: 5.085%
         matchingGroup:
           group: global.cap
@@ -1336,9 +1336,9 @@ items:
               bottom: 0
           format-hint: '00'
         geometry:
-          x: 6.579%
+          x: 4.274%
           y: 66.78%
-          width: 27.122%
+          width: 28.702%
           height: 12.203%
         margins:
           left: 0
@@ -1352,9 +1352,9 @@ items:
         color: $faint
         alignment: BottomLeft
         geometry:
-          x: 36.442%
+          x: 35.646%
           y: 60.339%
-          width: 27.122%
+          width: 28.702%
           height: 5.085%
         matchingGroup:
           group: global.cap
@@ -1383,9 +1383,9 @@ items:
               bottom: 0
           format-hint: '00'
         geometry:
-          x: 36.442%
+          x: 35.646%
           y: 66.78%
-          width: 27.122%
+          width: 28.702%
           height: 12.203%
         margins:
           left: 0
@@ -1399,9 +1399,9 @@ items:
         color: $faint
         alignment: BottomLeft
         geometry:
-          x: 66.299%
+          x: 67.025%
           y: 60.339%
-          width: 27.122%
+          width: 28.702%
           height: 5.085%
         matchingGroup:
           group: global.cap
@@ -1430,9 +1430,9 @@ items:
               bottom: 0
           format-hint: SSW
         geometry:
-          x: 66.299%
+          x: 67.025%
           y: 66.78%
-          width: 27.122%
+          width: 28.702%
           height: 12.203%
         margins:
           left: 0
@@ -1446,9 +1446,9 @@ items:
         color: $faint
         alignment: BottomLeft
         geometry:
-          x: 6.579%
+          x: 4.274%
           y: 79.322%
-          width: 27.122%
+          width: 28.702%
           height: 5.085%
         matchingGroup:
           group: global.cap
@@ -1477,9 +1477,9 @@ items:
               bottom: 0
           format-hint: '00'
         geometry:
-          x: 6.579%
+          x: 4.274%
           y: 85.763%
-          width: 27.122%
+          width: 28.702%
           height: 12.203%
         margins:
           left: 0
@@ -1493,9 +1493,9 @@ items:
         color: $faint
         alignment: BottomLeft
         geometry:
-          x: 36.442%
+          x: 35.646%
           y: 79.322%
-          width: 27.122%
+          width: 28.702%
           height: 5.085%
         matchingGroup:
           group: global.cap
@@ -1524,9 +1524,9 @@ items:
               bottom: 0
           format-hint: '00'
         geometry:
-          x: 36.442%
+          x: 35.646%
           y: 85.763%
-          width: 27.122%
+          width: 28.702%
           height: 12.203%
         margins:
           left: 0
@@ -1540,9 +1540,9 @@ items:
         color: $faint
         alignment: BottomLeft
         geometry:
-          x: 66.299%
+          x: 67.025%
           y: 79.322%
-          width: 27.122%
+          width: 28.702%
           height: 5.085%
         matchingGroup:
           group: global.cap
@@ -1571,9 +1571,9 @@ items:
               bottom: 0
           format-hint: '00'
         geometry:
-          x: 66.299%
+          x: 67.025%
           y: 85.763%
-          width: 27.122%
+          width: 28.702%
           height: 12.203%
         margins:
           left: 0
@@ -1601,9 +1601,9 @@ items:
         color: $info
         alignment: BottomLeft
         geometry:
-          x: 6.579%
-          y: 6.102%
-          width: 86.842%
+          x: 4.274%
+          y: 4.068%
+          width: 91.453%
           height: 5.085%
         matchingGroup:
           group: global.cap
@@ -1633,9 +1633,9 @@ items:
               bottom: 0
           format-hint: '0.00'
         geometry:
-          x: 6.579%
-          y: 13.22%
-          width: 52.632%
+          x: 4.274%
+          y: 11.186%
+          width: 51.282%
           height: 30.508%
         margins:
           left: 0
@@ -1649,16 +1649,16 @@ items:
         color: $faint
         alignment: BottomLeft
         geometry:
-          x: 60.307%
-          y: 31.525%
-          width: 32.895%
+          x: 56.624%
+          y: 29.492%
+          width: 32.051%
           height: 8.814%
         italic: true
       - type: mini-graph
         geometry:
-          x: 6.579%
+          x: 4.274%
           y: 45.085%
-          width: 86.842%
+          width: 91.453%
           height: 13.559%
         timeframe:
           hours: 24
@@ -1698,9 +1698,9 @@ items:
         color: $faint
         alignment: BottomLeft
         geometry:
-          x: 6.579%
+          x: 4.274%
           y: 60.339%
-          width: 27.122%
+          width: 28.702%
           height: 5.085%
         matchingGroup:
           group: global.cap
@@ -1729,9 +1729,9 @@ items:
               bottom: 0
           format-hint: '0.00'
         geometry:
-          x: 6.579%
+          x: 4.274%
           y: 66.78%
-          width: 27.122%
+          width: 28.702%
           height: 12.203%
         margins:
           left: 0
@@ -1745,9 +1745,9 @@ items:
         color: $faint
         alignment: BottomLeft
         geometry:
-          x: 36.442%
+          x: 35.646%
           y: 60.339%
-          width: 27.122%
+          width: 28.702%
           height: 5.085%
         matchingGroup:
           group: global.cap
@@ -1776,9 +1776,9 @@ items:
               bottom: 0
           format-hint: '0.00'
         geometry:
-          x: 36.442%
+          x: 35.646%
           y: 66.78%
-          width: 27.122%
+          width: 28.702%
           height: 12.203%
         margins:
           left: 0
@@ -1792,9 +1792,9 @@ items:
         color: $faint
         alignment: BottomLeft
         geometry:
-          x: 66.299%
+          x: 67.025%
           y: 60.339%
-          width: 27.122%
+          width: 28.702%
           height: 5.085%
         matchingGroup:
           group: global.cap
@@ -1823,9 +1823,9 @@ items:
               bottom: 0
           format-hint: '0.00'
         geometry:
-          x: 66.299%
+          x: 67.025%
           y: 66.78%
-          width: 27.122%
+          width: 28.702%
           height: 12.203%
         margins:
           left: 0
@@ -1839,9 +1839,9 @@ items:
         color: $faint
         alignment: BottomLeft
         geometry:
-          x: 6.579%
+          x: 4.274%
           y: 79.322%
-          width: 27.122%
+          width: 28.702%
           height: 5.085%
         matchingGroup:
           group: global.cap
@@ -1870,9 +1870,9 @@ items:
               bottom: 0
           format-hint: '0.00'
         geometry:
-          x: 6.579%
+          x: 4.274%
           y: 85.763%
-          width: 27.122%
+          width: 28.702%
           height: 12.203%
         margins:
           left: 0
@@ -1886,9 +1886,9 @@ items:
         color: $faint
         alignment: BottomLeft
         geometry:
-          x: 36.442%
+          x: 35.646%
           y: 79.322%
-          width: 27.122%
+          width: 28.702%
           height: 5.085%
         matchingGroup:
           group: global.cap
@@ -1917,9 +1917,9 @@ items:
               bottom: 0
           format-hint: '0.00'
         geometry:
-          x: 36.442%
+          x: 35.646%
           y: 85.763%
-          width: 27.122%
+          width: 28.702%
           height: 12.203%
         margins:
           left: 0
@@ -1933,9 +1933,9 @@ items:
         color: $faint
         alignment: BottomLeft
         geometry:
-          x: 66.299%
+          x: 67.025%
           y: 79.322%
-          width: 27.122%
+          width: 28.702%
           height: 5.085%
         matchingGroup:
           group: global.cap
@@ -1964,9 +1964,9 @@ items:
               bottom: 0
           format-hint: '0.00'
         geometry:
-          x: 66.299%
+          x: 67.025%
           y: 85.763%
-          width: 27.122%
+          width: 28.702%
           height: 12.203%
         margins:
           left: 0
@@ -2001,9 +2001,9 @@ items:
         color: $series-4
         alignment: BottomLeft
         geometry:
-          x: 6.579%
-          y: 6.102%
-          width: 86.842%
+          x: 4.274%
+          y: 4.068%
+          width: 91.453%
           height: 5.085%
         matchingGroup:
           group: global.cap
@@ -2012,9 +2012,9 @@ items:
         format-hint: HEADING
       - type: mini-graph
         geometry:
-          x: 6.579%
-          y: 13.22%
-          width: 86.842%
+          x: 4.274%
+          y: 11.186%
+          width: 91.453%
           height: 30.508%
         timeframe:
           hours: 24
@@ -2069,9 +2069,9 @@ items:
               bottom: 0
           format-hint: '00.00'
         geometry:
-          x: 6.579%
-          y: 13.22%
-          width: 86.842%
+          x: 4.274%
+          y: 11.186%
+          width: 91.453%
           height: 30.508%
         margins:
           left: 0
@@ -2083,9 +2083,9 @@ items:
         hold: 10m
         fade: 0.4s
         geometry:
-          x: 6.579%
+          x: 4.274%
           y: 47.119%
-          width: 86.842%
+          width: 91.453%
           height: 9.492%
         items:
         - type: text
@@ -2133,9 +2133,9 @@ items:
         color: $faint
         alignment: BottomLeft
         geometry:
-          x: 6.579%
+          x: 4.274%
           y: 60.339%
-          width: 27.122%
+          width: 28.702%
           height: 5.085%
         matchingGroup:
           group: global.cap
@@ -2164,9 +2164,9 @@ items:
               bottom: 0
           format-hint: '-0.00'
         geometry:
-          x: 6.579%
+          x: 4.274%
           y: 66.78%
-          width: 27.122%
+          width: 28.702%
           height: 12.203%
         margins:
           left: 0
@@ -2180,9 +2180,9 @@ items:
         color: $faint
         alignment: BottomLeft
         geometry:
-          x: 36.442%
+          x: 35.646%
           y: 60.339%
-          width: 27.122%
+          width: 28.702%
           height: 5.085%
         matchingGroup:
           group: global.cap
@@ -2211,9 +2211,9 @@ items:
               bottom: 0
           format-hint: '-0.00'
         geometry:
-          x: 36.442%
+          x: 35.646%
           y: 66.78%
-          width: 27.122%
+          width: 28.702%
           height: 12.203%
         margins:
           left: 0
@@ -2227,9 +2227,9 @@ items:
         color: $faint
         alignment: BottomLeft
         geometry:
-          x: 66.299%
+          x: 67.025%
           y: 60.339%
-          width: 27.122%
+          width: 28.702%
           height: 5.085%
         matchingGroup:
           group: global.cap
@@ -2258,9 +2258,9 @@ items:
               bottom: 0
           format-hint: '00.00'
         geometry:
-          x: 66.299%
+          x: 67.025%
           y: 66.78%
-          width: 27.122%
+          width: 28.702%
           height: 12.203%
         margins:
           left: 0
@@ -2274,9 +2274,9 @@ items:
         color: $faint
         alignment: BottomLeft
         geometry:
-          x: 6.579%
+          x: 4.274%
           y: 79.322%
-          width: 27.122%
+          width: 28.702%
           height: 5.085%
         matchingGroup:
           group: global.cap
@@ -2305,9 +2305,9 @@ items:
               bottom: 0
           format-hint: '00.00'
         geometry:
-          x: 6.579%
+          x: 4.274%
           y: 85.763%
-          width: 27.122%
+          width: 28.702%
           height: 12.203%
         margins:
           left: 0
@@ -2321,9 +2321,9 @@ items:
         color: $faint
         alignment: BottomLeft
         geometry:
-          x: 36.442%
+          x: 35.646%
           y: 79.322%
-          width: 27.122%
+          width: 28.702%
           height: 5.085%
         matchingGroup:
           group: global.cap
@@ -2352,9 +2352,9 @@ items:
               bottom: 0
           format-hint: '00.00'
         geometry:
-          x: 36.442%
+          x: 35.646%
           y: 85.763%
-          width: 27.122%
+          width: 28.702%
           height: 12.203%
         margins:
           left: 0
@@ -2368,9 +2368,9 @@ items:
         color: $faint
         alignment: BottomLeft
         geometry:
-          x: 66.299%
+          x: 67.025%
           y: 79.322%
-          width: 27.122%
+          width: 28.702%
           height: 5.085%
         matchingGroup:
           group: global.cap
@@ -2399,9 +2399,9 @@ items:
               bottom: 0
           format-hint: '00.00'
         geometry:
-          x: 66.299%
+          x: 67.025%
           y: 85.763%
-          width: 27.122%
+          width: 28.702%
           height: 12.203%
         margins:
           left: 0
@@ -2429,9 +2429,9 @@ items:
         color: $muted
         alignment: BottomLeft
         geometry:
-          x: 6.579%
-          y: 6.102%
-          width: 86.842%
+          x: 4.274%
+          y: 4.068%
+          width: 91.453%
           height: 5.085%
         matchingGroup:
           group: global.cap
@@ -2463,9 +2463,9 @@ items:
           format:
             unit_symbol: false
         geometry:
-          x: 6.579%
-          y: 13.22%
-          width: 46.053%
+          x: 4.274%
+          y: 11.186%
+          width: 44.872%
           height: 30.508%
         margins:
           left: 0
@@ -2476,9 +2476,9 @@ items:
         key: environment.clouds.cover.low
         title: false
         geometry:
-          x: 58.114%
-          y: 13.22%
-          width: 9.868%
+          x: 54.487%
+          y: 11.186%
+          width: 9.615%
           height: 23.729%
         display:
           range:
@@ -2500,9 +2500,9 @@ items:
         color: $faint
         alignment: Center
         geometry:
-          x: 56.469%
-          y: 38.305%
-          width: 13.158%
+          x: 52.885%
+          y: 36.271%
+          width: 12.821%
           height: 5.085%
         matchingGroup:
           group: global.layer
@@ -2513,9 +2513,9 @@ items:
         key: environment.clouds.cover.mid
         title: false
         geometry:
-          x: 71.272%
-          y: 13.22%
-          width: 9.868%
+          x: 67.308%
+          y: 11.186%
+          width: 9.615%
           height: 23.729%
         display:
           range:
@@ -2537,9 +2537,9 @@ items:
         color: $faint
         alignment: Center
         geometry:
-          x: 69.627%
-          y: 38.305%
-          width: 13.158%
+          x: 65.705%
+          y: 36.271%
+          width: 12.821%
           height: 5.085%
         matchingGroup:
           group: global.layer
@@ -2550,9 +2550,9 @@ items:
         key: environment.clouds.cover.high
         title: false
         geometry:
-          x: 84.43%
-          y: 13.22%
-          width: 9.868%
+          x: 80.128%
+          y: 11.186%
+          width: 9.615%
           height: 23.729%
         display:
           range:
@@ -2574,9 +2574,9 @@ items:
         color: $faint
         alignment: Center
         geometry:
-          x: 82.785%
-          y: 38.305%
-          width: 13.158%
+          x: 78.526%
+          y: 36.271%
+          width: 12.821%
           height: 5.085%
         matchingGroup:
           group: global.layer
@@ -2585,9 +2585,9 @@ items:
         format-hint: M
       - type: mini-graph
         geometry:
-          x: 6.579%
+          x: 4.274%
           y: 45.085%
-          width: 86.842%
+          width: 91.453%
           height: 13.559%
         timeframe:
           hours: 24
@@ -2627,9 +2627,9 @@ items:
         color: $faint
         alignment: BottomLeft
         geometry:
-          x: 6.579%
+          x: 4.274%
           y: 60.339%
-          width: 27.122%
+          width: 28.702%
           height: 5.085%
         matchingGroup:
           group: global.cap
@@ -2658,9 +2658,9 @@ items:
               bottom: 0
           format-hint: 00%
         geometry:
-          x: 6.579%
+          x: 4.274%
           y: 66.78%
-          width: 27.122%
+          width: 28.702%
           height: 12.203%
         margins:
           left: 0
@@ -2674,9 +2674,9 @@ items:
         color: $faint
         alignment: BottomLeft
         geometry:
-          x: 36.442%
+          x: 35.646%
           y: 60.339%
-          width: 27.122%
+          width: 28.702%
           height: 5.085%
         matchingGroup:
           group: global.cap
@@ -2705,9 +2705,9 @@ items:
               bottom: 0
           format-hint: 00°
         geometry:
-          x: 36.442%
+          x: 35.646%
           y: 66.78%
-          width: 27.122%
+          width: 28.702%
           height: 12.203%
         margins:
           left: 0
@@ -2721,9 +2721,9 @@ items:
         color: $faint
         alignment: BottomLeft
         geometry:
-          x: 66.299%
+          x: 67.025%
           y: 60.339%
-          width: 27.122%
+          width: 28.702%
           height: 5.085%
         matchingGroup:
           group: global.cap
@@ -2754,9 +2754,9 @@ items:
           format:
             unit_symbol: false
         geometry:
-          x: 66.299%
+          x: 67.025%
           y: 66.78%
-          width: 27.122%
+          width: 28.702%
           height: 12.203%
         margins:
           left: 0
@@ -2770,9 +2770,9 @@ items:
         color: $faint
         alignment: BottomLeft
         geometry:
-          x: 6.579%
+          x: 4.274%
           y: 79.322%
-          width: 27.122%
+          width: 28.702%
           height: 5.085%
         matchingGroup:
           group: global.cap
@@ -2803,9 +2803,9 @@ items:
           format:
             unit_symbol: false
         geometry:
-          x: 6.579%
+          x: 4.274%
           y: 85.763%
-          width: 27.122%
+          width: 28.702%
           height: 12.203%
         margins:
           left: 0
@@ -2819,9 +2819,9 @@ items:
         color: $faint
         alignment: BottomLeft
         geometry:
-          x: 36.442%
+          x: 35.646%
           y: 79.322%
-          width: 27.122%
+          width: 28.702%
           height: 5.085%
         matchingGroup:
           group: global.cap
@@ -2852,9 +2852,9 @@ items:
           format:
             unit_symbol: false
         geometry:
-          x: 36.442%
+          x: 35.646%
           y: 85.763%
-          width: 27.122%
+          width: 28.702%
           height: 12.203%
         margins:
           left: 0
@@ -2868,9 +2868,9 @@ items:
         color: $faint
         alignment: BottomLeft
         geometry:
-          x: 66.299%
+          x: 67.025%
           y: 79.322%
-          width: 27.122%
+          width: 28.702%
           height: 5.085%
         matchingGroup:
           group: global.cap
@@ -2899,9 +2899,9 @@ items:
               bottom: 0
           format-hint: 00%
         geometry:
-          x: 66.299%
+          x: 67.025%
           y: 85.763%
-          width: 27.122%
+          width: 28.702%
           height: 12.203%
         margins:
           left: 0
@@ -2929,9 +2929,9 @@ items:
         color: $good
         alignment: BottomLeft
         geometry:
-          x: 6.579%
-          y: 6.102%
-          width: 41.667%
+          x: 4.274%
+          y: 4.068%
+          width: 40.598%
           height: 5.085%
         matchingGroup:
           group: global.cap
@@ -2961,9 +2961,9 @@ items:
               bottom: 0
           format-hint: 00°
         geometry:
-          x: 6.579%
-          y: 13.22%
-          width: 41.667%
+          x: 4.274%
+          y: 11.186%
+          width: 40.598%
           height: 30.508%
         margins:
           left: 0
@@ -2972,9 +2972,9 @@ items:
           bottom: 0
       - type: mini-graph
         geometry:
-          x: 6.579%
+          x: 4.274%
           y: 45.085%
-          width: 39.474%
+          width: 38.462%
           height: 13.559%
         timeframe:
           hours: 24
@@ -3013,10 +3013,10 @@ items:
         color: $faint
         alignment: CenterRight
         geometry:
-          x: 51.535%
-          y: 6.102%
-          width: 8.772%
-          height: 10.508%
+          x: 48.077%
+          y: 4.068%
+          width: 8.547%
+          height: 10.915%
         matchingGroup:
           group: global.depth
           matchAll: true
@@ -3024,10 +3024,10 @@ items:
         key: environment.soil.moisture.moisture
         title: false
         geometry:
-          x: 62.5%
-          y: 8.729%
-          width: 30.921%
-          height: 5.254%
+          x: 58.761%
+          y: 6.797%
+          width: 36.966%
+          height: 5.458%
         display:
           range:
             min: 0
@@ -3048,10 +3048,10 @@ items:
         color: $faint
         alignment: CenterRight
         geometry:
-          x: 51.535%
-          y: 16.61%
-          width: 8.772%
-          height: 10.508%
+          x: 48.077%
+          y: 14.983%
+          width: 8.547%
+          height: 10.915%
         matchingGroup:
           group: global.depth
           matchAll: true
@@ -3059,10 +3059,10 @@ items:
         key: environment.soil.moisture.1-3cm
         title: false
         geometry:
-          x: 62.5%
-          y: 19.237%
-          width: 30.921%
-          height: 5.254%
+          x: 58.761%
+          y: 17.712%
+          width: 36.966%
+          height: 5.458%
         display:
           range:
             min: 0
@@ -3083,10 +3083,10 @@ items:
         color: $faint
         alignment: CenterRight
         geometry:
-          x: 51.535%
-          y: 27.119%
-          width: 8.772%
-          height: 10.508%
+          x: 48.077%
+          y: 25.898%
+          width: 8.547%
+          height: 10.915%
         matchingGroup:
           group: global.depth
           matchAll: true
@@ -3094,10 +3094,10 @@ items:
         key: environment.soil.moisture.3-9cm
         title: false
         geometry:
-          x: 62.5%
-          y: 29.746%
-          width: 30.921%
-          height: 5.254%
+          x: 58.761%
+          y: 28.627%
+          width: 36.966%
+          height: 5.458%
         display:
           range:
             min: 0
@@ -3118,10 +3118,10 @@ items:
         color: $faint
         alignment: CenterRight
         geometry:
-          x: 51.535%
-          y: 37.627%
-          width: 8.772%
-          height: 10.508%
+          x: 48.077%
+          y: 36.814%
+          width: 8.547%
+          height: 10.915%
         matchingGroup:
           group: global.depth
           matchAll: true
@@ -3129,10 +3129,10 @@ items:
         key: environment.soil.moisture.9-27cm
         title: false
         geometry:
-          x: 62.5%
-          y: 40.254%
-          width: 30.921%
-          height: 5.254%
+          x: 58.761%
+          y: 39.542%
+          width: 36.966%
+          height: 5.458%
         display:
           range:
             min: 0
@@ -3153,10 +3153,10 @@ items:
         color: $faint
         alignment: CenterRight
         geometry:
-          x: 51.535%
-          y: 48.136%
-          width: 8.772%
-          height: 10.508%
+          x: 48.077%
+          y: 47.729%
+          width: 8.547%
+          height: 10.915%
         matchingGroup:
           group: global.depth
           matchAll: true
@@ -3164,10 +3164,10 @@ items:
         key: environment.soil.moisture.27-81cm
         title: false
         geometry:
-          x: 62.5%
-          y: 50.763%
-          width: 30.921%
-          height: 5.254%
+          x: 58.761%
+          y: 50.458%
+          width: 36.966%
+          height: 5.458%
         display:
           range:
             min: 0
@@ -3188,9 +3188,9 @@ items:
         color: $faint
         alignment: BottomLeft
         geometry:
-          x: 6.579%
+          x: 4.274%
           y: 60.339%
-          width: 27.122%
+          width: 28.702%
           height: 5.085%
         matchingGroup:
           group: global.cap
@@ -3219,9 +3219,9 @@ items:
               bottom: 0
           format-hint: 00°
         geometry:
-          x: 6.579%
+          x: 4.274%
           y: 66.78%
-          width: 27.122%
+          width: 28.702%
           height: 12.203%
         margins:
           left: 0
@@ -3235,9 +3235,9 @@ items:
         color: $faint
         alignment: BottomLeft
         geometry:
-          x: 36.442%
+          x: 35.646%
           y: 60.339%
-          width: 27.122%
+          width: 28.702%
           height: 5.085%
         matchingGroup:
           group: global.cap
@@ -3266,9 +3266,9 @@ items:
               bottom: 0
           format-hint: 00°
         geometry:
-          x: 36.442%
+          x: 35.646%
           y: 66.78%
-          width: 27.122%
+          width: 28.702%
           height: 12.203%
         margins:
           left: 0
@@ -3282,9 +3282,9 @@ items:
         color: $faint
         alignment: BottomLeft
         geometry:
-          x: 66.299%
+          x: 67.025%
           y: 60.339%
-          width: 27.122%
+          width: 28.702%
           height: 5.085%
         matchingGroup:
           group: global.cap
@@ -3313,9 +3313,9 @@ items:
               bottom: 0
           format-hint: 00°
         geometry:
-          x: 66.299%
+          x: 67.025%
           y: 66.78%
-          width: 27.122%
+          width: 28.702%
           height: 12.203%
         margins:
           left: 0
@@ -3329,9 +3329,9 @@ items:
         color: $faint
         alignment: BottomLeft
         geometry:
-          x: 6.579%
+          x: 4.274%
           y: 79.322%
-          width: 27.122%
+          width: 28.702%
           height: 5.085%
         matchingGroup:
           group: global.cap
@@ -3360,9 +3360,9 @@ items:
               bottom: 0
           format-hint: 00%
         geometry:
-          x: 6.579%
+          x: 4.274%
           y: 85.763%
-          width: 27.122%
+          width: 28.702%
           height: 12.203%
         margins:
           left: 0
@@ -3376,9 +3376,9 @@ items:
         color: $faint
         alignment: BottomLeft
         geometry:
-          x: 36.442%
+          x: 35.646%
           y: 79.322%
-          width: 27.122%
+          width: 28.702%
           height: 5.085%
         matchingGroup:
           group: global.cap
@@ -3407,9 +3407,9 @@ items:
               bottom: 0
           format-hint: 00%
         geometry:
-          x: 36.442%
+          x: 35.646%
           y: 85.763%
-          width: 27.122%
+          width: 28.702%
           height: 12.203%
         margins:
           left: 0
@@ -3423,9 +3423,9 @@ items:
         color: $faint
         alignment: BottomLeft
         geometry:
-          x: 66.299%
+          x: 67.025%
           y: 79.322%
-          width: 27.122%
+          width: 28.702%
           height: 5.085%
         matchingGroup:
           group: global.cap
@@ -3454,9 +3454,9 @@ items:
               bottom: 0
           format-hint: 00°
         geometry:
-          x: 66.299%
+          x: 67.025%
           y: 85.763%
-          width: 27.122%
+          width: 28.702%
           height: 12.203%
         margins:
           left: 0
@@ -3484,9 +3484,9 @@ items:
         color: $warn
         alignment: BottomLeft
         geometry:
-          x: 6.579%
-          y: 6.102%
-          width: 86.842%
+          x: 4.274%
+          y: 4.068%
+          width: 91.453%
           height: 5.085%
         matchingGroup:
           group: global.cap
@@ -3516,9 +3516,9 @@ items:
               bottom: 0
           format-hint: '000'
         geometry:
-          x: 6.579%
-          y: 13.22%
-          width: 49.342%
+          x: 4.274%
+          y: 11.186%
+          width: 48.077%
           height: 30.508%
         margins:
           left: 0
@@ -3529,9 +3529,9 @@ items:
         key: environment.light.irradiance.irradiance
         title: false
         geometry:
-          x: 58.333%
+          x: 61.538%
           y: 4.068%
-          width: 35.088%
+          width: 34.188%
           height: 35.254%
         display:
           radius: 96%
@@ -3565,9 +3565,9 @@ items:
             visible: false
       - type: mini-graph
         geometry:
-          x: 6.579%
+          x: 4.274%
           y: 45.085%
-          width: 86.842%
+          width: 91.453%
           height: 13.559%
         timeframe:
           hours: 24
@@ -3602,9 +3602,9 @@ items:
           max: 1000
       - type: mini-graph
         geometry:
-          x: 6.579%
+          x: 4.274%
           y: 45.085%
-          width: 86.842%
+          width: 91.453%
           height: 13.559%
         timeframe:
           hours: 24
@@ -3645,9 +3645,9 @@ items:
         color: $faint
         alignment: BottomLeft
         geometry:
-          x: 6.579%
+          x: 4.274%
           y: 60.339%
-          width: 27.122%
+          width: 28.702%
           height: 5.085%
         matchingGroup:
           group: global.cap
@@ -3676,9 +3676,9 @@ items:
               bottom: 0
           format-hint: '000'
         geometry:
-          x: 6.579%
+          x: 4.274%
           y: 66.78%
-          width: 27.122%
+          width: 28.702%
           height: 12.203%
         margins:
           left: 0
@@ -3692,9 +3692,9 @@ items:
         color: $faint
         alignment: BottomLeft
         geometry:
-          x: 36.442%
+          x: 35.646%
           y: 60.339%
-          width: 27.122%
+          width: 28.702%
           height: 5.085%
         matchingGroup:
           group: global.cap
@@ -3723,9 +3723,9 @@ items:
               bottom: 0
           format-hint: '000'
         geometry:
-          x: 36.442%
+          x: 35.646%
           y: 66.78%
-          width: 27.122%
+          width: 28.702%
           height: 12.203%
         margins:
           left: 0
@@ -3739,9 +3739,9 @@ items:
         color: $faint
         alignment: BottomLeft
         geometry:
-          x: 66.299%
+          x: 67.025%
           y: 60.339%
-          width: 27.122%
+          width: 28.702%
           height: 5.085%
         matchingGroup:
           group: global.cap
@@ -3770,9 +3770,9 @@ items:
               bottom: 0
           format-hint: '00.0'
         geometry:
-          x: 66.299%
+          x: 67.025%
           y: 66.78%
-          width: 27.122%
+          width: 28.702%
           height: 12.203%
         margins:
           left: 0
@@ -3786,9 +3786,9 @@ items:
         color: $faint
         alignment: BottomLeft
         geometry:
-          x: 6.579%
+          x: 4.274%
           y: 79.322%
-          width: 27.122%
+          width: 28.702%
           height: 5.085%
         matchingGroup:
           group: global.cap
@@ -3817,9 +3817,9 @@ items:
               bottom: 0
           format-hint: '000'
         geometry:
-          x: 6.579%
+          x: 4.274%
           y: 85.763%
-          width: 27.122%
+          width: 28.702%
           height: 12.203%
         margins:
           left: 0
@@ -3833,9 +3833,9 @@ items:
         color: $faint
         alignment: BottomLeft
         geometry:
-          x: 36.442%
+          x: 35.646%
           y: 79.322%
-          width: 27.122%
+          width: 28.702%
           height: 5.085%
         matchingGroup:
           group: global.cap
@@ -3864,9 +3864,9 @@ items:
               bottom: 0
           format-hint: '000'
         geometry:
-          x: 36.442%
+          x: 35.646%
           y: 85.763%
-          width: 27.122%
+          width: 28.702%
           height: 12.203%
         margins:
           left: 0
@@ -3880,9 +3880,9 @@ items:
         color: $faint
         alignment: BottomLeft
         geometry:
-          x: 66.299%
+          x: 67.025%
           y: 79.322%
-          width: 27.122%
+          width: 28.702%
           height: 5.085%
         matchingGroup:
           group: global.cap
@@ -3911,9 +3911,9 @@ items:
               bottom: 0
           format-hint: '000'
         geometry:
-          x: 66.299%
+          x: 67.025%
           y: 85.763%
-          width: 27.122%
+          width: 28.702%
           height: 12.203%
         margins:
           left: 0
@@ -3934,9 +3934,9 @@ items:
   - type: group
     name: todayCard
     geometry:
-      x: 79.76%
+      x: 79.28%
       y: 68.5%
-      width: 18.24%
+      width: 18.72%
       height: 29.5%
     items:
     - type: switch
@@ -3944,10 +3944,10 @@ items:
       hold: 0s
       fade: 0.4s
       geometry:
-        x: 6.579%
-        y: 6.102%
-        width: 86.842%
-        height: 87.797%
+        x: 4.274%
+        y: 4.068%
+        width: 91.453%
+        height: 91.864%
       items:
       - type: group
         name: planes
@@ -3967,7 +3967,7 @@ items:
             x: 0.0%
             y: 0.0%
             width: 60.0%
-            height: 5.792%
+            height: 5.535%
           matchingGroup:
             group: global.cap
             matchAll: true
@@ -3993,9 +3993,9 @@ items:
             format-hint: '00'
           geometry:
             x: 60.0%
-            y: -1.544%
+            y: -1.476%
             width: 40.0%
-            height: 8.88%
+            height: 8.487%
           margins:
             left: 0
             right: 0
@@ -4020,10 +4020,10 @@ items:
             color: $info
           legend: false
           geometry:
-            x: -2.525%
-            y: 1.158%
-            width: 105.051%
-            height: 81.853%
+            x: -2.336%
+            y: 1.107%
+            width: 104.673%
+            height: 80.443%
         - type: text
           text: FLIGHT
           font: Barlow Condensed
@@ -4032,9 +4032,9 @@ items:
           alignment: BottomLeft
           geometry:
             x: 0.0%
-            y: 83.398%
-            width: 31.231%
-            height: 5.792%
+            y: 81.919%
+            width: 31.384%
+            height: 5.535%
           matchingGroup:
             group: global.cap
             matchAll: true
@@ -4063,9 +4063,9 @@ items:
             format-hint: AAL0000
           geometry:
             x: 0.0%
-            y: 90.734%
-            width: 31.231%
-            height: 13.9%
+            y: 88.93%
+            width: 31.384%
+            height: 13.284%
           margins:
             left: 0
             right: 0
@@ -4078,10 +4078,10 @@ items:
           color: $faint
           alignment: BottomLeft
           geometry:
-            x: 34.388%
-            y: 83.398%
-            width: 31.231%
-            height: 5.792%
+            x: 34.305%
+            y: 81.919%
+            width: 31.384%
+            height: 5.535%
           matchingGroup:
             group: global.cap
             matchAll: true
@@ -4109,10 +4109,10 @@ items:
                 bottom: 0
             format-hint: '00.0'
           geometry:
-            x: 34.388%
-            y: 90.734%
-            width: 31.231%
-            height: 13.9%
+            x: 34.305%
+            y: 88.93%
+            width: 31.384%
+            height: 13.284%
           margins:
             left: 0
             right: 0
@@ -4125,10 +4125,10 @@ items:
           color: $faint
           alignment: BottomLeft
           geometry:
-            x: 68.769%
-            y: 83.398%
-            width: 31.231%
-            height: 5.792%
+            x: 68.616%
+            y: 81.919%
+            width: 31.384%
+            height: 5.535%
           matchingGroup:
             group: global.cap
             matchAll: true
@@ -4156,10 +4156,10 @@ items:
                 bottom: 0
             format-hint: '00000'
           geometry:
-            x: 68.769%
-            y: 90.734%
-            width: 31.231%
-            height: 13.9%
+            x: 68.616%
+            y: 88.93%
+            width: 31.384%
+            height: 13.284%
           margins:
             left: 0
             right: 0
@@ -4184,7 +4184,7 @@ items:
             x: 0.0%
             y: 0.0%
             width: 100.0%
-            height: 5.792%
+            height: 5.535%
           matchingGroup:
             group: global.cap
             matchAll: true
@@ -4198,10 +4198,10 @@ items:
           gradient: $temperature
           marks: false
           geometry:
-            x: -2.525%
-            y: 8.108%
-            width: 105.051%
-            height: 73.745%
+            x: -2.336%
+            y: 7.749%
+            width: 104.673%
+            height: 72.694%
         - type: text
           text: −24 H
           font: Barlow Condensed
@@ -4210,9 +4210,9 @@ items:
           alignment: BottomLeft
           geometry:
             x: 0.0%
-            y: 83.398%
-            width: 31.231%
-            height: 5.792%
+            y: 81.919%
+            width: 31.384%
+            height: 5.535%
           matchingGroup:
             group: global.cap
             matchAll: true
@@ -4241,9 +4241,9 @@ items:
             format-hint: 00°
           geometry:
             x: 0.0%
-            y: 90.734%
-            width: 31.231%
-            height: 13.9%
+            y: 88.93%
+            width: 31.384%
+            height: 13.284%
           margins:
             left: 0
             right: 0
@@ -4256,10 +4256,10 @@ items:
           color: $faint
           alignment: BottomLeft
           geometry:
-            x: 34.388%
-            y: 83.398%
-            width: 31.231%
-            height: 5.792%
+            x: 34.305%
+            y: 81.919%
+            width: 31.384%
+            height: 5.535%
           matchingGroup:
             group: global.cap
             matchAll: true
@@ -4287,10 +4287,10 @@ items:
                 bottom: 0
             format-hint: 00°
           geometry:
-            x: 34.388%
-            y: 90.734%
-            width: 31.231%
-            height: 13.9%
+            x: 34.305%
+            y: 88.93%
+            width: 31.384%
+            height: 13.284%
           margins:
             left: 0
             right: 0
@@ -4303,10 +4303,10 @@ items:
           color: $faint
           alignment: BottomLeft
           geometry:
-            x: 68.769%
-            y: 83.398%
-            width: 31.231%
-            height: 5.792%
+            x: 68.616%
+            y: 81.919%
+            width: 31.384%
+            height: 5.535%
           matchingGroup:
             group: global.cap
             matchAll: true
@@ -4334,10 +4334,10 @@ items:
                 bottom: 0
             format-hint: 00°
           geometry:
-            x: 68.769%
-            y: 90.734%
-            width: 31.231%
-            height: 13.9%
+            x: 68.616%
+            y: 88.93%
+            width: 31.384%
+            height: 13.284%
           margins:
             left: 0
             right: 0

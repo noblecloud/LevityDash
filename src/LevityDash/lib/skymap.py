@@ -121,6 +121,26 @@ def viewUnchart(x, y, azimuth: float, altitude: float) -> tuple:
 	return np.arcsin(np.clip(u, -1, 1)), np.arctan2(e, n) % (2 * math.pi)
 
 
+def viewTilt(width: float, height: float, fov: float) -> float:
+	"""The camera's tilt for a picture ``width`` by ``height`` across ``fov`` degrees: up just far enough that the
+	horizon runs along the bottom. The same rule `lib/ui/colors/starsky.py` frames its picture with."""
+	radius = (width / 2) / (2 * math.tan(math.radians(fov) / 4)) if fov > 0 else 0.0
+	return min(math.radians(75), 2 * math.atan(0.46 * (height / 2) / radius)) if radius > 0 and height > 0 else 0.0
+
+
+def screenRoll(alt, az, azimuth: float, altitude: float) -> float:
+	"""How far the picture's up is turned from the sky's own up at ``(alt, az)``: degrees clockwise, ``[0, 360)``.
+
+	Zero on the meridian the camera looks along (the picture's up is the zenith there) and 180 when the camera looks
+	the opposite way, so a body drawn on a north-facing picture is upside down. Text and discs that are drawn apart
+	from the sky picture use it to keep their north where the picture puts it.
+	"""
+	x, y = viewChart(alt, az, azimuth, altitude)
+	step = 1e-4
+	x2, y2 = viewChart(alt + step, az, azimuth, altitude)
+	return math.degrees(math.atan2(x2 - x, -(y2 - y))) % 360.0
+
+
 def airmass(alt):
 	"""How much air the light crosses at altitude ``alt`` (radians), 1 at the zenith, about 38 at the horizon (Kasten and Young)."""
 	h = np.degrees(np.maximum(alt, 0.0))

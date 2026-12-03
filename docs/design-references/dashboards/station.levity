@@ -34,8 +34,8 @@ items:
 - type: stack
   name: main
   defaultType: group
-  padding: 1.5mm
-  spacing: 2mm
+  padding: $margin_outer
+  spacing: $margin_gap
   dividers: {enabled: true, opacity: 60%, size: 98%}
   items:
 
@@ -44,7 +44,7 @@ items:
     name: now
     direction: Horizontal
     size: 40%
-    spacing: 2.5mm
+    spacing: $margin_gap
     dividers: {enabled: true, opacity: 60%, size: 90%}
     shared:
       display:
@@ -262,7 +262,7 @@ items:
     name: rooms
     direction: Horizontal
     size: 23%
-    spacing: 2.5mm
+    spacing: $margin_gap
     dividers: {enabled: true, opacity: 60%, size: 90%}
     shared:
       display:
@@ -438,7 +438,7 @@ items:
   - type: stack
     name: day
     direction: Horizontal
-    spacing: 2.5mm
+    spacing: $margin_gap
     dividers: {enabled: true, opacity: 60%, size: 90%}
     items:
     - type: graph

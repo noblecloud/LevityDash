@@ -19,7 +19,7 @@ template:
       x: 0%
       y: 0%
     margins:
-      left: 10px
+      left: $margin_inner
   - format: '%-I:%M'
     alignment: CenterRight
     geometry:
@@ -28,7 +28,7 @@ template:
       x: 1.2%
       y: 27%
     margins:
-      right: 10px
+      right: $margin_inner
   - type: moon
     geometry:
       height: 45%

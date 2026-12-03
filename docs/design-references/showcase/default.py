@@ -351,15 +351,17 @@ def board(rooms=INDOOR):
 			 PR: {'plot': {'type': 'bar', 'color': '$info', 'width': 0.62, 'radius': 0.5, 'glow': GLOW}, 'smooth': False}},
 		]})
 	# ------------------------------------------------------------ indoors
-	top, height, gap = 28.5, 37, 2.2
+	top, height, gap = 28.5, 37, 1.4
 	each = (height - gap * (len(rooms) - 1)) / len(rooms)
 	for i, (caption, sfx, color) in enumerate(rooms):
 		B += room(caption, sfx, color, 72.5, top + i * (each + gap), 25.5, each, i)
 	# ------------------------------------------------------------ five cards
 	# Each card: a caption, the hero at room size, a picture of its last or next day, and six readings at detail size.
-	Y, H, CW, GAP = 68.5, 29.5, 18.24, 1.2
-	X = [2 + i * (CW + GAP) for i in range(5)]
-	px, py = 1.2, 1.8
+	# The three margins, tightened (see the theme's `margin_*` tokens): 1.2% of the board between cards, 0.8% and
+	# 1.2% from a card's edge to its content, and 1.2% from the window edge to the first card.
+	Y, H, CW, GAP = 68.5, 29.5, 18.72, 0.8
+	X = [1.2 + i * (CW + GAP) for i in range(5)]
+	px, py = 0.8, 1.2
 	iw = CW - 2 * px
 	HERO = 9
 	top = Y + py + CAP + 0.6

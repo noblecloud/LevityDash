@@ -107,6 +107,26 @@ An item that shows a number reports its size from its **format hint**, the wides
 - `flex: {basis: auto}` starts the item at that width (row) or height (column) and then applies `grow` and `shrink`. Default `grow` with `basis: auto` is 0.
 - In a grid, an `auto`, `min-content` or `max-content` track is as wide as its widest hinted item, taking the item's height as one even row of the grid.
 
+## Margins, and the three spacing tokens
+
+A board's white space comes in three layers, and each has a name in the theme's `sizes:` so that a density
+(`density: room`, `density: near`, or the Dashboard > Density menu) moves all three at once:
+
+| Layer | Token | Default | What it is |
+| --- | --- | --- | --- |
+| outer | `$margin_outer` | `0.8mm` | the window edge to the first card |
+| gap | `$margin_gap` | `1mm` | between cards |
+| inner | `$margin_inner` | `2mm` | a card's edge to its content |
+
+They are ordinary size tokens, so they go wherever a length goes: `padding: $margin_outer` on the board's stack,
+`spacing: $margin_gap` on the container that lays the cards out, `margins: {left: $margin_inner}` on an item, or
+`margins: 2%` when a share of the item is wanted instead. `density: room` puts the looser spacing back
+(`1.5mm` / `2mm` / `4mm`) and `density: near` takes it down (`0.5mm` / `0.6mm` / `1.2mm`), which is the hook a
+presence sensor needs later: nothing else has to change.
+
+A preset or a dashboard must write these as lengths or shares, never pixels — a pixel inset does not follow the
+display's size or its density.
+
 ## Dividers
 
 `dividers: {enabled: true}` draws a line in the middle of the gap between neighbours, as in a plain stack: between columns in a row, between rows in a column, and both in a grid. `dividers.size` shortens the lines.

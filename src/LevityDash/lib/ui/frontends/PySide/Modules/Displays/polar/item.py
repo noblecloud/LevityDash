@@ -43,6 +43,7 @@
   glyphs: true                # a silhouette of each aircraft's kind, turned to its heading; false for dots
   glyph-scale: 1              # a multiplier on the silhouette's size, so the traffic reads from across a room
   trail: true                 # draw `prefix.N.path` as a line behind each blip, fading with age
+  facing: S                   # the bearing drawn at the top; unset follows the plugin, then the display's
 ```
 
 Click a blip to open its details (type, category, altitude, speed, heading, distance, bearing), and click it again
@@ -50,12 +51,18 @@ to close them. Click the radar's empty sky to open the whole radar larger, over 
 blips, filling the screen, with the details panel available there too. Click outside the disc, or the empty sky
 inside it, to close that. The radar keeps no state of its own: the next slot ranking moves the panel with the plane.
 
-A radar puts each thing at its bearing from you (north up) and its distance from the middle, out to `max`. It
+A radar puts each thing at its bearing from you and its distance from the middle, out to `max`; north is up unless
+`facing` says otherwise (see below). It
 reads current values, not series: for each slot `N` of `prefix` the keys `prefix.N.bearing`, `.distance`, `.altitude`,
 `.heading`, `.speed`, `.callsign`, `.type` and `.category`, with `prefix.count` saying how many slots are filled (the `Aircraft`
 plugin publishes exactly these). The colour follows altitude through `gradient` (or the theme's cool-to-hot
 ramp), the short tail follows heading and speed. `legend: false` drops the count in the corner and `altitudes: false`
 the flight level after each name.
+
+`facing` is the compass bearing the radar draws at the top — a number clockwise from north or a compass point
+(`S`, `SSW`). Unset, it follows the plugin's own setting (`[Aircraft] facing`) and then `[Display] facing-direction`
+in config.toml, so the scope reads the way the screen looks; unset everywhere is north up. `lib/facing.py` holds the
+order for every direction-dependent item.
 
 To show the radar only while something is overhead, give the item `when: aircraft.active` (the Aircraft plugin holds it
 on for `hold` seconds after the last plane leaves, so the radar does not blink); `when: aircraft.near > 0` is the same
@@ -74,12 +81,13 @@ file reads the settings, owns the feeds and chooses what to hand to the painter.
 """
 import time
 from datetime import datetime, timedelta
-from typing import Optional
+from typing import Any, Optional
 
 from PySide6.QtCore import QEasingCurve, QRectF, Qt, QTimer, QVariantAnimation
 from PySide6.QtGui import QColor, QPainter
 from PySide6.QtWidgets import QGraphicsItem
 
+from LevityDash.lib import facing as facingLib
 from LevityDash.lib.log import LevityPluginLog
 from LevityDash.lib.plugins.expressions import Expression, ExpressionError
 from LevityDash.lib.stateful import StateProperty
@@ -159,6 +167,9 @@ class Polar(Panel, tag='polar'):
 		self._source = None
 		self._sourceText = None
 		self._prefix = 'aircraft'
+		self._facing: Optional[float] = None
+		self._facingDeg: Optional[float] = None
+		self._facingWarned = False
 		self._slots = 20
 		self._labels = 6
 		self._ceiling = 40000.0
@@ -190,6 +201,8 @@ class Polar(Panel, tag='polar'):
 		return False
 
 	def refresh(self):
+		# A changed `facing`, or a changed plugin or global setting, is read again on the next paint.
+		self._facingDeg = None
 		self.update()
 
 	def _changed(self):
@@ -414,6 +427,24 @@ class Polar(Panel, tag='polar'):
 		if not text:
 			raise ValueError('prefix is the start of the keys a radar reads, like aircraft')
 		return text
+
+	@StateProperty(key='facing', default=None, after=refresh)
+	def facing(self) -> Optional[float]:
+		"""The compass bearing drawn at the top of this radar, in degrees clockwise from north, or None.
+
+		None follows the plugin's own ``facing`` (``[Aircraft] facing``) and then ``[Display] facing-direction`` in
+		config.toml; see `lib/facing.py`. Unset everywhere is north up, the radar's long-standing picture.
+		"""
+		return self._facing
+
+	@facing.setter
+	def facing(self, value: Optional[float]):
+		self._facing = value
+
+	@facing.decode
+	def facing(self, value) -> Optional[float]:
+		# Parsed when the dashboard loads, so a compass point that is not one is reported then, not on every paint.
+		return facingLib.parseFacing(value, 'facing')
 
 	@StateProperty(key='slots', default=20, allowNone=False, after=_connect)
 	def slots(self) -> int:
@@ -747,6 +778,31 @@ class Polar(Panel, tag='polar'):
 		rows.append(('Bearing', f'{blip.bearing:,.0f}°'))
 		return rows
 
+	def _pluginFacing(self) -> Any:
+		"""The ``facing`` a plugin for this radar's prefix publishes, if it has one (the Aircraft plugin does)."""
+		try:
+			from LevityDash import LevityDashboard
+			plugin = LevityDashboard.plugins.get(self._prefix.capitalize())
+		except Exception:  # noqa: BLE001 - no plugins yet (a render, a test): the item and the global still apply
+			return None
+		return getattr(plugin, 'facing', None)
+
+	def radarFacing(self) -> float:
+		"""The bearing drawn at the top of the radar: this item's `facing`, else the plugin's, else the global.
+
+		See `lib/facing.py` for the precedence. An unreadable setting is logged once and the radar stays north up,
+		rather than silently ignoring a typo for ever.
+		"""
+		if self._facingDeg is None:
+			try:
+				self._facingDeg = facingLib.resolveFacing(self._facing, self._pluginFacing(), default=0.0) or 0.0
+			except facingLib.FacingError as error:
+				if not self._facingWarned:
+					self._facingWarned = True
+					log.error(f'radar {self.stateName or "polar"}: {error}; drawing north up')
+				self._facingDeg = 0.0
+		return self._facingDeg
+
 	def drawRadarInto(self, painter: QPainter, rect: QRectF) -> None:
 		"""Paint the radar into ``rect``: what the panel draws, and what the enlarged popover draws, so they agree."""
 		look = self._look()
@@ -759,13 +815,13 @@ class Polar(Panel, tag='polar'):
 		radar.drawRadar(
 			painter, look, rect, blips, top, self._rings, self._compass, colorFor, self._labels, self._levels,
 			sweep, legend=self._legend, glyphs=self._glyphs, glyphScale=self._glyphScale,
-			paths=self.radarPaths() if self._trail else None,
+			paths=self.radarPaths() if self._trail else None, facing=self.radarFacing(),
 		)
 		selected = next((blip for blip in blips if blip.slot == self._selected), None)
 		if selected is None:
 			self._selected = None
 		else:
-			radar.drawPopover(painter, look, rect, selected, self._popoverRows(selected), top)
+			radar.drawPopover(painter, look, rect, selected, self._popoverRows(selected), top, self.radarFacing())
 
 	def radarBlips(self) -> list:
 		"""The blips a click can land on, in the order the panel draws them."""

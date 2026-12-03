@@ -86,3 +86,52 @@ def test_raised_and_corners_come_through_a_card_style(central, dashboard, tmp_pa
 	card = central.childPanels[0]
 	assert card.borderProp.raised is not None
 	assert card.borderProp.corners == 'squircle'
+
+
+def test_the_three_margins_are_size_tokens_every_theme_has():
+	"""`margin_outer` / `margin_gap` / `margin_inner`: the window edge, between cards, and a card's inside."""
+	for name in ('default', 'dusk', 'neon', 'paper', 'glass', 'ember'):
+		defined = theme.decode(name).sizes()
+		assert {'margin_outer', 'margin_gap', 'margin_inner'} <= set(defined), name
+	base = theme.decode('default').sizes()
+	assert (base['margin_outer'], base['margin_gap'], base['margin_inner']) == ('0.8mm', '1mm', '2mm')
+
+
+def test_a_density_moves_the_three_margins_with_the_type():
+	"""The knob a presence switch will turn later: `room` puts the looser spacing back, `near` takes it further down."""
+	room = density.sizes('default', 'room')
+	near = density.sizes('default', 'near')
+	assert (room['margin_outer'], room['margin_gap'], room['margin_inner']) == ('1.5mm', '2mm', '4mm')
+	assert (near['margin_outer'], near['margin_gap'], near['margin_inner']) == ('0.5mm', '0.6mm', '1.2mm')
+	assert density.sizes('default', None)['margin_outer'] == '0.8mm'
+
+
+MARGINS = """\
+items:
+  - type: stack
+    name: board
+    direction: vertical
+    geometry: {x: 1.2%, y: 1.2%, width: 97.6%, height: 97.6%}
+    padding: $margin_outer
+    spacing: $margin_gap
+    items:
+      - type: group
+        geometry: {width: 100%, height: 50%}
+        items:
+          - type: text
+            text: a
+            margins: {left: $margin_inner}
+            geometry: {x: 0%, y: 0%, width: 100%, height: 100%}
+"""
+
+
+def test_a_board_can_write_the_three_margins_as_tokens(central, dashboard, tmp_path):
+	path = tmp_path / 'margins.levity'
+	path.write_text(MARGINS)
+	central._load(path, interactive=False)
+	pump(dashboard.app, 0.3)
+	assert central._sharedVars['margin_outer'] == '0.8mm'
+	board = central.childPanels[0]
+	assert board.padding.absoluteTop > 0 and board.spacing is not None
+	label = board.childPanels[0].childPanels[0]
+	assert label.margins.absoluteLeft > 0
