@@ -13,6 +13,13 @@ props:
   unit_position: {default: Inline, type: text, doc: "Where the unit goes: Inline, FloatUnder, Hidden"}
   hint: {default: null, type: text, doc: "The widest the reading gets, such as 0.00, so the text fits its box"}
   line: {default: {type: plot, gradient: TemperatureGradient, weight: 0.8}, doc: "How the series is drawn"}
+  key2: {default: null, type: key, doc: "A second series on the same scale as the reading; null for none"}
+  plot2: {default: {type: plot, color: '#8b8f98', weight: 0.25}, doc: "How that second series is drawn"}
+  overlay: {default: null, type: key, doc: "A second series on a scale of its own, drawn thin under the reading; null for none"}
+  overlay_name: {default: null, type: text, doc: "Name of the overlay's scale; unset takes its key's name"}
+  overlay_plot: {default: {type: plot, color: $info, weight: 0.35, opacity: 0.5}, doc: "How the overlay is drawn"}
+  overlay_min: {default: null, type: number, doc: "Bottom of the overlay's scale; unset fits its own data"}
+  overlay_max: {default: null, type: number, doc: "Top of the overlay's scale; unset fits its own data"}
   hours: {default: 24, type: number, min: 1, doc: "How far back the graph looks"}
   figure: {default: temperature, type: text, doc: "Name of the graph's scale"}
   min: {default: null, type: number, doc: "Bottom of the graph's scale; unset fits the data"}
@@ -26,7 +33,9 @@ template:
   items:
     - preset: sparkline
       geometry: $graph_box
-      props: {key: $key, plot: $line, hours: $hours, figure: $figure, min: $min, max: $max, top: 12%, bottom: 12%}
+      props: {key: $key, plot: $line, hours: $hours, figure: $figure, min: $min, max: $max, top: 12%, bottom: 12%,
+              key2: $key2, plot2: $plot2,
+              overlay: $overlay, overlay_name: $overlay_name, overlay_plot: $overlay_plot, overlay_min: $overlay_min, overlay_max: $overlay_max}
     - type: realtime.text
       key: $key
       title: $title
