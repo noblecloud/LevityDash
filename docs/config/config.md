@@ -279,3 +279,15 @@ temperature = { precision = 0, max = 3, unitSpacer = false, shorten = false, kSe
 ```
 
 LevityDash reads `[Units]` when it starts. A length such as a rain caption is then shown in the same unit on every start, and the first paint already uses it.
+## Sky
+
+How bright the sky is drawn: the stars, planets and moon, with their glows.
+
+```toml
+[Sky]
+luminosity = 2.0
+```
+
+### <div class=mono>luminosity</div>
+
+A multiplier on the light of everything in the sky before it is tone-mapped. `1` is the earlier, dimmer look; the default is `2`. Raise it for a more brilliant sky (`4`, `8`, up to `20`) or lower it down to `0.1`. A dashboard can override it with `star-luminosity:` next to its other `star-*` options. Restart (or `Ctrl+R`) after a change.
