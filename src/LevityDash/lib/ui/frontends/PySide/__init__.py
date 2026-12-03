@@ -43,6 +43,11 @@ class LevityDashApp(QApplication):
 		QApplication.setOrganizationName('LevityDash')
 		QApplication.setOrganizationDomain('LevityDash.app')
 		connectSignal(self.aboutToQuit, LevityDashboard.plugins.stop)
+		# Last, once the plugins have stopped writing to them: stop the view
+		# painting while the view still exists. The items are Python objects,
+		# freed by refcount in whatever order the interpreter reaches them; a
+		# paint delivered into that window is the SIGSEGV at shutdown.
+		connectSignal(self.aboutToQuit, self._detachView)
 		connectSignal(self.aboutToQuit, self._finishWorkspace)
 		# `close` over the control socket closes this window, deferred past the reply the client is owed.
 		from PySide6.QtCore import QTimer
@@ -76,6 +81,18 @@ class LevityDashApp(QApplication):
 		self._startScreenshotServer()
 		self._startControlServer()
 		return self.exec_()
+
+	def _detachView(self):
+		"""Stop the view painting before the app goes.
+
+		Qt paints what the view holds; the interpreter frees the items behind
+		it in an order Qt never chose. A paint delivered into that window is the
+		SIGSEGV at shutdown, so the view is detached from the scene while the
+		view itself is still intact. Nothing is deleted here - the view never
+		owned the scene.
+		"""
+		from . import itemLifetime
+		itemLifetime.detachView(getattr(self.main_window, 'view', None))
 
 	def _finishWorkspace(self):
 		"""On quit: write this window's geometry back, and, as the primary, ask the windows it started to close.

@@ -1950,6 +1950,24 @@ class Worker(Generic[Self], _BaseWorker, QtCore.QRunnable):
 	_debug: bool = False
 	current_thread: Callable[[], QThread] = QThread.currentThread
 
+	@staticmethod
+	def describe(_fn: Callable) -> str:
+		"""A worker's callable, named without formatting its owner.
+
+		``repr(fn)`` on a bound method formats ``fn.__self__``, and for every
+		graph render worker that is a live scene item: rich's repr of one walks
+		its geometry, rebuilds the figure's transform and builds the axis
+		metadata (a QObject holding a QTimer) - on the worker thread, where
+		that timer can never fire and where destroying it later on the GUI
+		thread warns "Timers cannot be stopped from another thread". A name is
+		all the log line needs, and it is safe to build on any thread.
+		"""
+		owner = getattr(_fn, '__self__', None)
+		name = getattr(_fn, '__qualname__', None) or getattr(_fn, '__name__', None)
+		if name is None:
+			return type(_fn).__name__
+		return f'{type(owner).__name__}.{name}' if owner is not None else name
+
 	def __init__(self: Self, fn, *args, **kwargs):
 		super().__init__()
 		self.status = Worker.Status.Idle
@@ -2019,7 +2037,7 @@ class Worker(Generic[Self], _BaseWorker, QtCore.QRunnable):
 	def run(self):
 		self.status = Worker.Status.Running
 		"""Initialise the runner function with passed args, kwargs."""
-		utilLog.verbose(f'Running {self.fn!r} in thread: {self.current_thread()}', verbosity=5)
+		utilLog.verbose(f'Running {self.describe(self.fn)} in thread: {self.current_thread()}', verbosity=5)
 		# if QApplication.instance().thread() is self.signals.thread():
 		# 	self.signals.moveToThread(QApplication.instance().thread())
 		try:
@@ -2051,7 +2069,7 @@ class Worker(Generic[Self], _BaseWorker, QtCore.QRunnable):
 				signals = self.signals
 				signals.moveToThread(mainThread())
 				signals.finished.emit()
-			utilLog.verbose(f'Finished {self.fn!s} in thread', verbosity=5)
+			utilLog.verbose(f'Finished {self.describe(self.fn)} in thread', verbosity=5)
 
 	def cancel(self):
 		if self.status is Worker.Status.Running:

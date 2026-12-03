@@ -66,6 +66,7 @@ from LevityDash.lib.ui.frontends.PySide.Modules.Handles.MarginHandles import Fig
 from LevityDash.lib.ui.frontends.PySide.Modules.Handles.Timeframe import GraphZoom
 from LevityDash.lib.ui.frontends.PySide.Modules.Menus import BaseContextMenu, SourceMenu
 from LevityDash.lib.ui.frontends.PySide.Modules.Panel import NonInteractivePanel, Panel
+from LevityDash.lib.ui.frontends.PySide import itemLifetime
 from LevityDash.lib.ui.frontends.PySide.utils import (
 	addCrosshair, colorPalette, DebugPaint, DisplayType, EffectPainter, GraphicsItemSignals,
 	modifyTransformValues, RendererScene, SoftShadow
@@ -505,9 +506,7 @@ class GraphItemData(Stateful, tag=...):
 		old = self._graphic
 		with suppress(RuntimeError, TypeError):
 			self._figure.signals.clicked.disconnect(old.showToolTip)
-		old.setParentItem(None)
-		if (scene := old.scene()) is not None:
-			scene.removeItem(old)
+		itemLifetime.dispose(old)
 		self._graphic = cls(self)
 		self._graphic.setParentItem(self._figure)
 		clearCacheAttr(self, 'data', 'dataTransform')
@@ -539,9 +538,7 @@ class GraphItemData(Stateful, tag=...):
 			if labels.surface.parentItem() is None:
 				labels.surface.setParentItem(self.figure)
 		else:
-			scene = self.figure.scene()
-			labels.surface.setParentItem(None)
-			scene.removeItem(labels.surface)
+			itemLifetime.dispose(labels.surface)
 
 	@StateProperty(default=True, allowNone=False, after=refresh)
 	def interpolate(self) -> bool:
@@ -1268,13 +1265,16 @@ class Plot(GlowMixin, QGraphicsPixmapItem, Stateful):
 		return f'{self.__class__.__name__}({self.data.key})'
 
 	def __rich_repr__(self, **kwargs):
-		path = self.path()
-		pathLen = path.elementCount()
-		# yield the size of the pixmap in megabytes
+		# A repr must not compute anything: it runs wherever the object happens
+		# to be formatted, including on a render worker (a log line), and
+		# `path()` rebuilds the figure's transform and axis metadata - a QObject
+		# holding a QTimer, on the wrong thread. Report the path only when it is
+		# already built, and only ask for the bounds on the GUI thread.
 		yield 'pixmap_size', f'{prod(self.pixmap().size().toTuple()) * 4 / 1024 / 1024:g} MB'
+		path = self.__dict__.get('mapped_path') if isMainThread() else None
 		# elementAt() on an empty path reads out of bounds and segfaults, and a
 		# plot with no data yet (precipitation at zero) has an empty path
-		if pathLen:
+		if path is not None and (pathLen := path.elementCount()):
 			yield 'minX', f'{path.elementAt(0).x:g}'
 			yield 'maxX', f'{path.elementAt(pathLen - 1).x:g}'
 			yield 'minY', f'{path.elementAt(0).y:g}'
@@ -3636,8 +3636,10 @@ class HourLines(QGraphicsItemGroup):
 			pass
 		if current > expected:
 			for item in self.childItems()[expected:]:
-				item.setParentItem(None)
 				self.removeFromGroup(item)
+				# Unparenting alone left these lines as top-level items still in
+				# the scene, painting a stale grid; dispose takes them out of it.
+				itemLifetime.dispose(item)
 			return
 		if current < expected:
 			for h in self.lines[current:]:
@@ -5065,8 +5067,7 @@ class YAxisLabels(QGraphicsItem):
 		figure.axisTransformed.disconnectSlot(self.onAxisChange)
 		with suppress(RuntimeError, TypeError):
 			figure.dataValueRange.changed.disconnect(self.onAxisChange)
-		if self.scene() is not None:
-			self.scene().removeItem(self)
+		itemLifetime.dispose(self)
 
 	def onAxisChange(self, *_):
 		self.prepareGeometryChange()
@@ -5553,9 +5554,7 @@ class Figure(NonInteractivePanel, tag=...):
 		# too. Re-adding is safe - the figure setter reparents immediately after
 		# calling this, which puts it back.
 		if (graphic := getattr(item, '_graphic', None)) is not None:
-			graphic.setParentItem(None)
-			if (scene := graphic.scene()) is not None:
-				scene.removeItem(graphic)
+			itemLifetime.dispose(graphic)
 
 	def ensureFramed(self):
 		self.setPos(self.clampPoint(self.pos()))

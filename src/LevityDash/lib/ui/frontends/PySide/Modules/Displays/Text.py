@@ -22,6 +22,7 @@ from LevityDash.lib.ui import numberalign
 from LevityDash.lib.ui.follow import ValueFollower
 from LevityDash.lib.ui.fonts import defaultFont, FontWeight, getFontFamily
 from LevityDash.lib.ui.frontends.PySide.utils import addCrosshair, addRect, colorPalette, DebugPaint, addPath, move_shape_into_rect, rect_to_shape, add_corner_at_point
+from LevityDash.lib.ui.frontends.PySide import itemLifetime
 from LevityDash.lib.ui.icons import fa as FontAwesome, Icon
 from LevityDash.lib.utils.shared import _Panel, ActionPool, ClosestMatchEnumMeta, defer, now, TextFilter, block_pools
 from LevityDash.lib.log import debug as DEBUG
@@ -449,9 +450,7 @@ class Text(QGraphicsPathItem):
 		the item's bounds (the body path already defines the box).
 		"""
 		for child in self.__dict__.pop('_partItems', ()):
-			child.setParentItem(None)
-			if child.scene() is not None:
-				child.scene().removeItem(child)
+			itemLifetime.dispose(child)
 		if not roles or self._glyphColorMode == 'mono':
 			return
 		icon = self._vectorGlyph()
@@ -519,9 +518,7 @@ class Text(QGraphicsPathItem):
 			timer.stop()
 			timer.deleteLater()
 		if (item := self.__dict__.pop('_svgItem', None)) is not None:
-			item.setParentItem(None)
-			if item.scene() is not None:
-				item.scene().removeItem(item)
+			itemLifetime.dispose(item)
 
 	def _glyphBox(self, font: QFont) -> QRectF:
 		"""Where a vector glyph sits against the baseline: square, a cap height tall, above it."""

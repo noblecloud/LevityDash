@@ -54,6 +54,7 @@ from .Handles.Resize import ResizeHandles
 from .Menus import BaseContextMenu
 from .beam.item import PanelBeam
 from .condition import PanelCondition
+from .. import itemLifetime
 from ..utils import colorPalette, GeometryManaged, GeometryManager, GraphicsItemSignals, itemLoader, selectionPen
 
 if TYPE_CHECKING:
@@ -2450,14 +2451,17 @@ class Panel(_Panel, Stateful, tag='group'):
 	def delete(self):
 		if (slots := self.__dict__.get('_numberSlots')) is not None:
 			slots.releaseAll()
+		# Nothing here may drop the last reference to a child directly: a
+		# Python-owned item is deleted the instant it does, and delete() runs
+		# from paint-driven work (a display rebuilding itself) as well as from
+		# menus. `dispose` takes each item out of the scene now and frees it on
+		# the next event-loop turn - see itemLifetime.
 		for item in self.childItems():
 			if hasattr(item, 'delete'):
 				item.delete()
 			else:
-				item.setParentItem(None)
-				self.scene().removeItem(item)
-		if self.scene() is not None:
-			self.scene().removeItem(self)
+				itemLifetime.dispose(item)
+		itemLifetime.dispose(self)
 
 	def wheelEvent(self, event) -> None:
 		if self.acceptsWheelEvents:
@@ -2477,9 +2481,11 @@ class Panel(_Panel, Stateful, tag='group'):
 		self.marginHandles.setFocus()
 
 	def clear(self):
-		items = [child for child in self.childPanels]
-		for item in items:
-			self.scene().removeItem(item)
+		# `dispose`, not `removeItem`: the child is dropped by this method's
+		# caller, and a Python-owned item must not be freed while a paint may
+		# still be walking the scene (see itemLifetime).
+		for item in list(self.childPanels):
+			itemLifetime.dispose(item)
 
 
 class NonInteractivePanel(Panel):

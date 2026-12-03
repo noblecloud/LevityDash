@@ -18,6 +18,7 @@ from PySide6.QtWidgets import (
 from yaml import Dumper, SafeDumper
 
 from LevityDash.lib.log import debug
+from LevityDash.lib.ui.frontends.PySide import itemLifetime
 from LevityDash.lib.plugins.categories import CategoryItem
 from LevityDash.lib.stateful import Stateful
 from LevityDash.lib.ui.colors import Color
@@ -489,9 +490,10 @@ def itemLoader(parent: 'Panel', unsortedItems: list[dict], existing: list = None
 
 	# Whatever no loader claimed: a type that vanished from the file entirely,
 	# or an item within a type that no incoming entry matched. A real delete,
-	# not a hide - matches every loader's previous per-type teardown.
+	# not a hide - matches every loader's previous per-type teardown. Through
+	# `dispose` so the freed item cannot be one a paint pass is still holding.
 	for leftover in existing:
-		leftover.scene().removeItem(leftover)
+		itemLifetime.dispose(leftover)
 
 	return newItems
 
@@ -501,7 +503,7 @@ def _errorTile(parent, childrenBefore: set, item: dict, error: Exception):
 	from LevityDash.lib.ui.frontends.PySide.Modules.ErrorTile import ErrorTile
 	for child in parent.childItems():
 		if child not in childrenBefore and child.scene() is not None:
-			child.scene().removeItem(child)
+			itemLifetime.dispose(child)
 	message = (str(error).strip().splitlines() or [type(error).__name__])[0]
 	label = f"{item.get('type', 'group')}" + (f" {item['key']}" if isinstance(item, dict) and isinstance(item.get('key'), str) else '')
 	geometry = item.get('geometry') if isinstance(item, dict) else None
