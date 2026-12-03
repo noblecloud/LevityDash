@@ -1,14 +1,14 @@
 ---
-status: IN_PROGRESS
+status: DONE
 priority: normal
 depends_on: []
 finishes_after: []
 assignee: null
-claimed_by: noblecloud
-claimed_at: "2026-12-03T20:44:57Z"
+claimed_by: null
+claimed_at: null
 claimed_session: null
 created: "2026-12-02T15:12:00Z"
-updated: "2026-12-03T20:44:57Z"
+updated: "2026-12-03T22:21:55Z"
 ---
 
 # Indoor (Bedroom) and Terrarium mini graphs overlay humidity or dew point
