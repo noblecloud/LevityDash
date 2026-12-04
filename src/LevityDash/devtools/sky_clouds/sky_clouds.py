@@ -281,6 +281,9 @@ def main(argv=None):
 				app.processEvents()
 				sky.grabFramebuffer()
 			img = sky.grabFramebuffer()
+			# GL readback comes bottom-up: flip it, or the saved sky is upside down (the app draws through Canvas
+			# Painter and is not affected).
+			img = img.mirrored(False, True)
 			img.save(str(out / f'{i:04d}.png'))
 			state['i'] = i + 1
 			QTimer.singleShot(0, step)
