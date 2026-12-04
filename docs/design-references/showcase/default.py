@@ -117,11 +117,12 @@ def data(rooms=INDOOR, name='default'):
 # Temperatures in Allo, whose weight and roundness follow the reading: hot comes out heavy and round, cold lean and
 # sharp. The floor is 300, not 500: 500 is Allo's Medium and made every cold reading look the same, so nothing below
 # the old 20°F end ever thinned. 300 (Light) is the thinnest that still reads across the room - 100 (Thin) is a
-# hairline. The range reaches below zero so a winter reading is on the scale instead of clamped flat to its cold end.
+# hairline. The cold end is freezing: 32°F is fully sharp (ROND 0, 300) and anything colder clamps there, so the
+# whole comfort span above it does the work.
 TEMP_FONT = 'Allo Variable'
 
 
-def tempAxes(lo=300, hi=800, low='-10°F', high='95°F', corner=True):
+def tempAxes(lo=300, hi=800, low='32°F', high='95°F', corner=True):
 	"""`corner` rounds the strokes as it warms."""
 	axes = {'range': [low, high], 'wght': [lo, hi], 'ROND': [0, 100], 'opsz': 32}
 	if corner:

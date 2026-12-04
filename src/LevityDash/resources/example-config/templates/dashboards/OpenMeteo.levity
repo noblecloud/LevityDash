@@ -112,7 +112,7 @@ items:
         tracking: -0.04
         font-axes:
           range:
-          - -10°F
+          - 32°F
           - 95°F
           wght:
           - 300
@@ -178,7 +178,7 @@ items:
           matchAll: true
         font-axes:
           range:
-          - -10°F
+          - 32°F
           - 95°F
           wght:
           - 300
@@ -241,7 +241,7 @@ items:
           matchAll: true
         font-axes:
           range:
-          - -10°F
+          - 32°F
           - 95°F
           wght:
           - 300
@@ -973,7 +973,7 @@ items:
         tracking: -0.02
         font-axes:
           range:
-          - -10°F
+          - 32°F
           - 95°F
           wght:
           - 300
