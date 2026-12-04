@@ -1,7 +1,11 @@
 """Standalone volumetric cloud sky (spike, dev only): one Canvas Painter custom brush, no dashboard.
 
-	python sky_clouds.py [--cover 0.5] [--cirrus 0.4] [--sun-az -20] [--sun-el 35] [--wind 60] [--speed 1]
-	                     [--storm 0] [--steps 48] [--scale 0.5] [--frames N --fps 12 --out DIR]
+	python sky_clouds.py [--low 0.5 --low-type cumulus] [--mid 0 --mid-type altocumulus] [--high 0.2 --high-type cirrus]
+	                     [--sun-az -25] [--sun-el 32] [--wind 70] [--speed 1] [--storm 0] [--scale 0.5]
+	                     [--frames N --step-seconds 1 --out DIR]
+
+Layers and types: low = cumulus | stratocumulus | stratus | cumulonimbus, mid = altocumulus | altostratus,
+high = cirrus | cirrostratus | cirrocumulus. Cover per layer matches the forecast's cloud cover low/mid/high.
 
 The sky draws into an offscreen canvas at --scale of the window (half resolution by default) and is
 scaled up, the usual trick for volumetric clouds. Needs clouds.frag.qsb (see build_shaders.py) and
@@ -23,6 +27,11 @@ from PySide6.QtWidgets import QApplication
 
 HERE = pathlib.Path(__file__).parent
 
+#: Cloud types per layer, in the order the shader numbers them.
+LOW = ('cumulus', 'stratocumulus', 'stratus', 'cumulonimbus')
+MID = ('altocumulus', 'altostratus')
+HIGH = ('cirrus', 'cirrostratus', 'cirrocumulus')
+
 
 class CloudSky(QCanvasPainterWidget):
 
@@ -31,7 +40,6 @@ class CloudSky(QCanvasPainterWidget):
 		self.o = options
 		self.brush = QCanvasCustomBrush()
 		self.brush.setFragmentShader(str(HERE / 'clouds.frag.qsb'))
-		self.brush.setAnimationRunning(options.frames == 0)
 		self.clock = 0.0
 		self._canvas = None
 		self._image = None
@@ -52,12 +60,10 @@ class CloudSky(QCanvasPainterWidget):
 	def setUniforms(self):
 		o = self.o
 		w, h = self._pixels.width(), self._pixels.height()
-		self.brush.setData1(QVector4D(w, h, o.cover, o.cirrus))
+		self.brush.setData1(QVector4D(w, h, o.fov, o.pitch))
 		self.brush.setData2(QVector4D(math.radians(o.sun_az), math.radians(o.sun_el), math.radians(o.wind), o.wind_speed))
-		self.brush.setData3(QVector4D(o.storm, o.steps, o.fov, o.pitch))
-		# In --frames mode iTime does not run; the time offset (data4.w) carries the clock instead.
-		speed = o.speed if o.frames == 0 else 0.0
-		self.brush.setData4(QVector4D(speed, o.exposure, o.seed, self.clock))
+		self.brush.setData3(QVector4D(o.low, o.mid, o.high, o.storm))
+		self.brush.setData4(QVector4D(LOW.index(o.low_type), MID.index(o.mid_type), HIGH.index(o.high_type), self.clock))
 
 	def prePaint(self, painter):
 		self._ensureCanvas(painter)
@@ -77,24 +83,28 @@ class CloudSky(QCanvasPainterWidget):
 			self._image = painter.addImage(self._canvas)
 		painter.drawImage(self._image, QRectF(0, 0, self.width(), self.height()))
 		if self.o.frames == 0:
+			now = time.monotonic()
+			self.clock += (now - getattr(self, '_last', now)) * self.o.speed
+			self._last = now
 			self.update()
 
 
 def options(argv=None):
 	p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-	p.add_argument('--cover', type=float, default=0.5, help='cumulus cover 0..1')
-	p.add_argument('--cirrus', type=float, default=0.4, help='cirrus cover 0..1')
+	p.add_argument('--low', type=float, default=0.5, help='low cloud cover 0..1')
+	p.add_argument('--low-type', choices=LOW, default='cumulus')
+	p.add_argument('--mid', type=float, default=0.0, help='mid cloud cover 0..1')
+	p.add_argument('--mid-type', choices=MID, default='altocumulus')
+	p.add_argument('--high', type=float, default=0.2, help='high cloud cover 0..1')
+	p.add_argument('--high-type', choices=HIGH, default='cirrus')
 	p.add_argument('--sun-az', type=float, default=-25.0, help='sun azimuth from the view direction, degrees')
 	p.add_argument('--sun-el', type=float, default=32.0, help='sun elevation, degrees')
 	p.add_argument('--wind', type=float, default=70.0, help='wind direction, degrees')
 	p.add_argument('--wind-speed', type=float, default=1.0)
 	p.add_argument('--speed', type=float, default=1.0, help='time multiplier')
 	p.add_argument('--storm', type=float, default=0.0)
-	p.add_argument('--steps', type=int, default=48)
 	p.add_argument('--fov', type=float, default=70.0)
-	p.add_argument('--pitch', type=float, default=22.0)
-	p.add_argument('--exposure', type=float, default=1.0)
-	p.add_argument('--seed', type=float, default=1.0)
+	p.add_argument('--pitch', type=float, default=40.0)
 	p.add_argument('--scale', type=float, default=0.5, help='render resolution as a share of the window')
 	p.add_argument('--size', default='1280x800')
 	p.add_argument('--frames', type=int, default=0)
