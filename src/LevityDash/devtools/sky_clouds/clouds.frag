@@ -212,9 +212,9 @@ float density(vec3 p, Layer L, bool cheap) {
             float streak = fbm(vec3(w.x * 1.6, q.y * 3.0, w.y * 3.0) + vec3(0.0, 0.0, T * 0.02), cheap ? 2 : 4);
             veil = veilShape * smoothstep(0.55, 0.8, streak) * 0.07 * wisp;
         }
-        d = clamp((hmax - hb) * 5.0, 0.0, 1.0) * smoothstep(0.0, 0.03, hb);
+        d = clamp((hmax - hb) * 4.0, 0.0, 1.0) * smoothstep(0.0, 0.05, hb);
         if (d <= 0.0) return veil;
-        d = remap(d, (1.0 - billow(q * 0.9, cheap ? 1 : 3)) * 0.55, 1.0, 0.0, 1.0);
+        d = remap(d, (1.0 - billow(q * 0.9, cheap ? 1 : 3)) * 0.45, 1.0, 0.0, 1.0);
         if (!cheap && d > 0.0) {
             // Finer lumps on the surface (two more scales), then torn, wispy edges.
             d = remap(d, (1.0 - billow(q * 3.2, 2)) * 0.42, 1.0, 0.0, 1.0);
@@ -358,17 +358,22 @@ void main()
     float mu = dot(vrd, sunDir);
     float sunAngle = acos(clamp(mu, -1.0, 1.0));
     float day = smoothstep(-0.10, 0.15, sunDir.y);
+    // Low sun: the light crosses more air, so it reddens and the sky near it warms.
+    float golden = 1.0 - smoothstep(0.03, 0.35, sunDir.y);
+    vec3 sunTint = mix(vec3(1.0, 0.95, 0.86), vec3(1.0, 0.55, 0.28), golden);
 
     // Sky.
     float el = clamp(vrd.y, 0.0, 1.0);
     vec3 sky = mix(vec3(0.60, 0.74, 0.90), vec3(0.10, 0.27, 0.62), pow(el, 0.5));
     sky += vec3(1.0, 0.85, 0.65) * pow(max(mu, 0.0), 6.0) * 0.30;
     sky = mix(sky, vec3(0.38, 0.42, 0.48) * (0.75 + 0.35 * el), storm * 0.9);
+    sky = mix(sky, mix(vec3(0.98, 0.62, 0.42), vec3(0.30, 0.36, 0.62), pow(el, 0.4)) * (0.55 + 0.6 * pow(max(mu, 0.0), 3.0)), golden * (1.0 - storm));
     sky *= mix(0.06, 1.0, day);
     vec3 col = sky;
     // Draw the high sheet and the two raymarched layers far to near, so any camera height composites right.
-    vec3 sunCol = vec3(1.0, 0.95, 0.86) * mix(7.5, 1.4, storm) * day;
+    vec3 sunCol = sunTint * mix(7.5, 1.4, storm) * day;
     vec3 ambTop = mix(vec3(0.52, 0.64, 0.88), vec3(0.42, 0.46, 0.52), storm) * mix(0.05, 1.0, day);
+    ambTop = mix(ambTop, vec3(0.45, 0.40, 0.55) * mix(0.05, 1.0, day), golden * (1.0 - storm));
     vec3 ambBot = ambTop * vec3(0.80, 0.83, 0.90);
     float phase = mix(hg(mu, 0.6) * 0.6 + hg(mu, -0.25) * 0.4, 1.0 / PI4, storm);
     const float HIGH_ALT = 9.0;
@@ -414,7 +419,7 @@ void main()
         } else if (highKind == 2) {
             // Cirrocumulus: fine ripples of tiny grains.
             vec2 r = w * vec2(1.2, 1.2);
-            float grain = billow(vec3(r * 2.2, 1.0), 2);
+            float grain = billow(vec3(r * 5.0, 1.0), 2);
             float ripple = 0.5 + 0.5 * sin(r.y * 9.0 + fbm(vec3(r * 0.6, 3.0), 2) * 14.0);
             float patches = smoothstep(1.0 - highCover, 1.0, fbm(vec3(w * 0.15, 2.0), 3) / 0.7);
             m = smoothstep(0.55, 0.8, grain * (0.75 + 0.35 * ripple)) * patches * fade * 0.9;
@@ -426,7 +431,7 @@ void main()
             float c = fbm(vec3(q.xy + warp * 0.9, q.z + T * 0.003) * vec3(1.0, 3.5, 1.0), 5);
             m = smoothstep(0.62 - 0.22 * highCover, 0.82, c) * highCover * fade;
         }
-        vec3 cc = vec3(0.98, 0.98, 1.0) * (0.85 + 2.0 * pow(max(mu, 0.0), 8.0)) * mix(0.08, 1.0, day);
+        vec3 cc = mix(vec3(0.98, 0.98, 1.0), vec3(1.0, 0.62, 0.52), golden * (1.0 - storm)) * (0.85 + 2.0 * pow(max(mu, 0.0), 8.0)) * mix(0.08, 1.0, day);
         float a = clamp(m * 0.8, 0.0, 1.0);
         col = mix(col, cc, a);
         transmit *= 1.0 - a * 0.5;
