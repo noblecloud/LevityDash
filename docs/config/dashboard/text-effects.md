@@ -111,6 +111,18 @@ text-effect:
 
 Keep the goo `depth` small so the digits stay legible: at 0.07 the 4's hole fills and neighbours fuse. A cream face with a cool grey-blue shade and a dark blue shadow reads as milk; pure white and black read as plastic.
 
+## Trying it
+
+The text effect lab is a dev-only window for playing with these numbers and copying the result out:
+
+```sh
+poetry run python src/LevityDash/devtools/text_effect_lab.py
+```
+
+It draws a real label on a gradient ground (the dusky `milk-clock` ground by default; a toggle for the live sky, a light or a dark ground) and edits it through the label's own properties, so the preview is what a dashboard gets. On the right: the text and its font (`wght`, `ROND`, `corner`, `tracking`, colour); the effects list (add, remove, reorder; each entry shows only the controls its style reads); the light (a fake sun swept through a day, the facing direction, the moon or no light, or the real sky); and the change animation, with a button that changes the value so it plays. *Presets* starts from the shipped looks in [`text-effects.levity`](https://github.com/noblecloud/LevityDash/blob/dev/docs/design-references/text-effects.levity) or the `milk-clock` preset.
+
+*Copy code* puts the `text-effect:` (and `font-axes`, `change-animation`) YAML on the clipboard with only what differs from the defaults; *Save as…* writes a one-label `.levity`; *Save PNG (2x)* writes the preview at twice its size in full colour. It runs on its own stage and reads no user config.
+
 ## Notes
 
 - A label can have a `text-effect` and a `change-animation` at the same time.

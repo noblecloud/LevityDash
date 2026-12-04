@@ -1,0 +1,1194 @@
+#!/usr/bin/env python
+"""Dev-only: the text effect lab - one real label, a live control for every `text-effect` setting.
+
+The effects in `lib/ui/text_effect.py` (a sun-cast shadow, emboss, bevel, extrude, gooey letters) have many numbers
+that are hard to feel from YAML. This window draws a real `Label` on its own stage and edits it through the label's
+own properties, so what you see is what a dashboard gets.
+
+    poetry run python src/LevityDash/devtools/text_effect_lab.py
+
+Left: the preview - the label on a gradient ground (the dusky milk-clock ground by default; the live sky, a light or a
+dark ground can be chosen). Right: the controls.
+
+- Text: the text, `now` (a live clock), the font, `wght` and `ROND` (font-axes), `corner`, `tracking` and the colour.
+- Effects: a list that stacks, like `text-effect: [goo, bevel, shadow]`; add, remove and reorder. Each entry shows only
+  the controls its style reads. A `goo` draws the `bevel` and `shadow` that follow it from its blob.
+- Light: a fake sun through a day (`lib/light.override`), the facing direction, the moon or no light, or the real sky.
+- Change animation: every style of `lib/ui/value_change.py`, its duration, and a button that changes the value so it plays.
+- Presets: the shipped looks from `text-effects.levity` and the `milk-clock` preset.
+- Copy code / Save as write the `text-effect:` (and `font-axes`, `change-animation`) YAML with only what differs from the
+  defaults; Save PNG writes the preview at 2x in full colour.
+
+Not a `pyproject` entry point on purpose, like the Studio: an entry point imports `LevityDash` first, which builds the
+config object at import time. `_studio_env.prepare()` (below, only when run as a program) points every LevityDash
+directory at a throwaway temp dir before that import, so the lab never reads or writes the real config.
+
+⚠️ Two Qt rules this window obeys (both learned in the Studio, see CLAUDE.md): never delete or rebuild a scene item
+inside its own event (the preview is rebuilt on a 0 ms timer and Python references are kept), and debounce slider drags
+(60 ms; 400 ms or on release for a `goo` with wobble, which rebuilds ten frames a time).
+"""
+import argparse
+import math
+import signal
+import sys
+from datetime import datetime
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+if __name__ == '__main__':
+	# Before the first LevityDash import: keep the lab off the real config (see _studio_env.py).
+	import _studio_env
+	_studio_env.prepare()
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent.parent))
+
+import yaml
+from PySide6.QtCore import QRectF, QSize, Qt, QTimer
+from PySide6.QtGui import QColor, QImage, QPainter, QPen
+from PySide6.QtWidgets import (
+	QApplication, QButtonGroup, QCheckBox, QColorDialog, QComboBox, QFileDialog, QFrame, QGraphicsRectItem,
+	QGraphicsView, QGridLayout, QGroupBox, QHBoxLayout, QLabel, QLineEdit, QMenu, QPushButton, QRadioButton,
+	QScrollArea, QSlider, QSplitter, QTabWidget, QToolButton, QVBoxLayout, QWidget,
+)
+
+from LevityDash.devtools._studio_stage import StudioScene, StudioStage, DATA_PRESETS
+from LevityDash.lib import facing as facinglib, light as lightlib
+from LevityDash.lib.ui import text_effect
+from LevityDash.lib.ui.text_effect import DEFAULT_DEPTH, DEFAULT_SOFTNESS, STYLES as EFFECT_STYLES
+from LevityDash.lib.ui.value_change import STYLES as CHANGE_STYLES, ChangeSpec, defaultDuration
+from LevityDash.lib.ui.colors import backdrop as backdroplib
+from LevityDash.lib.ui.colors.color import Color
+from LevityDash.lib.ui.frontends.PySide.Modules.Displays.Label import Label
+from LevityDash.lib.ui.frontends.PySide import texteffect as fx
+from LevityDash.lib.ui.fonts import defaultFont
+from LevityDash.lib.ui.font_axes import FontAxes
+
+#: The preview's real size in pixels (Save PNG writes it at twice this).
+STAGE = (760, 440)
+#: How long input must be quiet before the label is rebuilt.
+SETTLE_MS = 60
+#: A `goo` with wobble builds ten frames a time: wait longer, and only on release while dragging.
+GOO_SETTLE_MS = 400
+
+#: The styles the list can add, in the order the docs list them.
+STYLES = tuple(s for s in EFFECT_STYLES if s != 'none')
+
+#: Grounds: the dusky one is `docs/design-references/milk-clock.levity`.
+GROUNDS = {
+	'dusk':  {'gradient': {0.0: '#2b3a55', 1.0: '#5b6f8f'}, 'angle': 170},
+	'light': {'gradient': {0.0: '#dbe1ea', 1.0: '#a9b6c9'}, 'angle': 170},
+	'dark':  {'gradient': {0.0: '#0c1018', 1.0: '#232b3a'}, 'angle': 170},
+}
+GROUND_NAMES = (('dusk', 'Dusk'), ('sky', 'Sky'), ('light', 'Light'), ('dark', 'Dark'))
+
+#: The shipped looks: `text-effects.levity`'s cells and the `milk-clock` preset.
+PRESETS = {
+	'Plain text': {'text': '72°', 'effects': []},
+	'Shadow (sun)': {'text': '72°', 'effects': [{'style': 'shadow'}]},
+	'Shadow, low sun': {'text': '72°', 'effects': [{'style': 'shadow', 'depth': 0.1, 'light': 'custom', 'azimuth': 100, 'altitude': 8}]},
+	'Emboss': {'text': '72°', 'effects': [{'style': 'emboss'}]},
+	'Deboss': {'text': '72°', 'effects': [{'style': 'deboss'}]},
+	'Bevel': {'text': '72°', 'effects': [{'style': 'bevel'}]},
+	'Extrude': {'text': '72°', 'effects': [{'style': 'extrude'}]},
+	'Extrude, sun': {'text': '72°', 'effects': [{'style': 'extrude', 'light': 'sun'}]},
+	'Goo': {'text': 'Goo', 'tracking': -0.06, 'effects': [{'style': 'goo', 'depth': 0.1}]},
+	'Milk clock': {
+		'text': '4:30', 'color': '#fbf7ec', 'tracking': -0.03, 'wght': 900, 'rond': 100, 'corner': 0.05,
+		'change': {'style': 'goo', 'duration': 0.9},
+		'effects': [
+			{'style': 'goo', 'depth': 0.035},
+			{'style': 'bevel', 'depth': 0.04, 'color': '#8f98b0', 'strength': 0.9},
+			{'style': 'shadow', 'depth': 0.2, 'softness': 0.09, 'color': '#0c1424'},
+		],
+	},
+}
+
+#: A short list the change-value button cycles through.
+VALUES = ('4:30', '7:05', '11:40', '2:15', '9:58')
+
+
+# Section: helpers
+
+def _default_row(style: str) -> dict:
+	"""One effect entry, with only what the style's controls start from."""
+	row = {'style': style, 'depth': DEFAULT_DEPTH[style], 'softness': DEFAULT_SOFTNESS, 'strength': 1.0,
+	       'color': None, 'light': 'sun' if style == 'shadow' else 'top-left', 'azimuth': 100, 'altitude': 8,
+	       'wobble': 0.0, 'wobbleSpeed': 0.0, 'wobbleSize': 0.3}
+	return row
+
+
+def _light_value(style: str, row: dict):
+	"""The `light` a dashboard should hold for the row, or None for the style's own default."""
+	choice = row.get('light')
+	if choice == 'custom':
+		return {'azimuth': round(float(row.get('azimuth', 100)), 1), 'altitude': round(float(row.get('altitude', 8)), 1)}
+	if choice == 'sun':
+		return None if style == 'shadow' else 'sun'
+	if choice == 'top-left':
+		return 'top-left' if style == 'shadow' else None
+	return choice  # top, top-right
+
+
+def _effect(row: dict) -> 'text_effect.TextEffect':
+	style = row['style']
+	kwargs = {'depth': round(float(row.get('depth', DEFAULT_DEPTH[style])), 4)}
+	if style == 'shadow':
+		kwargs['softness'] = round(float(row.get('softness', DEFAULT_SOFTNESS)), 4)
+	if abs(float(row.get('strength', 1.0)) - 1.0) > 1e-9:
+		kwargs['strength'] = round(float(row['strength']), 3)
+	if row.get('color'):
+		kwargs['color'] = row['color']
+	if (light := _light_value(style, row)) is not None:
+		kwargs['light'] = light
+	if style == 'goo':
+		kwargs['wobble'] = round(float(row.get('wobble', 0.0)), 4)
+		kwargs['wobbleSize'] = round(float(row.get('wobbleSize', 0.3)), 4)
+		kwargs['wobbleSpeed'] = round(float(row.get('wobbleSpeed', 0.0)), 2)
+	return text_effect.TextEffect(style, **kwargs)
+
+
+def _smooth(x: float) -> float:
+	x = 0.0 if x < 0 else 1.0 if x > 1 else x
+	return x * x * (3 - 2 * x)
+
+
+def _fake_light(hour: float, body: str) -> lightlib.Light:
+	"""A stand-in sun: east at 6, 60 degrees at noon, west at 18 (see `lib/light.py`'s real one)."""
+	if body == 'none':
+		return lightlib.Light(0.0, 0.0, 0.0, 'none')
+	if body == 'moon':
+		return lightlib.Light(200.0, 35.0, 0.35, 'moon')
+	t = (hour - 6.0) / 12.0
+	altitude = 60.0 * math.sin(math.pi * t) if 0.0 <= t <= 1.0 else -20.0
+	azimuth = 90.0 + 180.0 * t
+	return lightlib.Light(azimuth % 360.0, altitude, _smooth((altitude + 4.0) / 8.0), 'sun')
+
+
+def _value_label(text: str) -> QLabel:
+	label = QLabel(text)
+	label.setMinimumWidth(52)
+	label.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
+	font = label.font()
+	font.setStyleHint(font.StyleHint.Monospace)
+	label.setFont(font)
+	return label
+
+
+def _slider(parent, low: float, high: float, steps: int, value: float) -> QSlider:
+	slider = QSlider(Qt.Orientation.Horizontal, parent)
+	slider.setRange(0, steps)
+	slider.setValue(int(round((float(value) - low) / (high - low) * steps)))
+	return slider
+
+
+# Section: the preview
+
+class PreviewView(QGraphicsView):
+	"""The stage on a dark ground, fitted into the window."""
+
+	def __init__(self):
+		super().__init__()
+		self.setBackgroundBrush(QColor('#080a0e'))
+		self.setFrameShape(QFrame.Shape.NoFrame)
+		self.setRenderHints(QPainter.RenderHint.Antialiasing | QPainter.RenderHint.TextAntialiasing | QPainter.RenderHint.SmoothPixmapTransform)
+		self.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+		self.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+		self.setDragMode(QGraphicsView.DragMode.NoDrag)
+		self.setMinimumSize(420, 300)
+
+	def resizeEvent(self, event):
+		super().resizeEvent(event)
+		self.fit()
+
+	def fit(self):
+		scene = self.scene()
+		if scene is None:
+			return
+		self.fitInView(scene.sceneRect(), Qt.AspectRatioMode.KeepAspectRatio)
+
+
+# Section: one entry of the effects list
+
+class EffectRow(QGroupBox):
+	"""The controls one effect entry reads. A style's controls it does not read are not built at all."""
+
+	def __init__(self, lab: 'TextEffectLab', index: int, spec: dict):
+		super().__init__(f'Effect {index + 1}')
+		self.lab = lab
+		self.index = index
+		self.spec = spec
+		self.fields: dict[str, QWidget] = {}
+
+		outer = QVBoxLayout(self)
+		outer.setContentsMargins(8, 6, 8, 8)
+		head = QHBoxLayout()
+		self.styleBox = QComboBox()
+		self.styleBox.addItems(STYLES)
+		self.styleBox.setCurrentText(spec['style'])
+		self.styleBox.setToolTip('What this entry draws')
+		self.styleBox.currentTextChanged.connect(self._styleChanged)
+		head.addWidget(self.styleBox, 1)
+		for text, tip, slot in (('↑', 'Move up the stack', self._up), ('↓', 'Move down the stack', self._down), ('✕', 'Remove this effect', self._remove)):
+			button = QPushButton(text)
+			button.setFixedWidth(28)
+			button.setToolTip(tip)
+			button.clicked.connect(slot)
+			head.addWidget(button)
+		outer.addLayout(head)
+
+		form = QGridLayout()
+		form.setContentsMargins(0, 4, 0, 0)
+		form.setHorizontalSpacing(8)
+		form.setVerticalSpacing(4)
+		outer.addLayout(form)
+		row = 0
+		style = spec['style']
+
+		self.fields['depth'] = self._number(form, row, 'depth', 'depth', 0.0, 0.5, 500, spec.get('depth', DEFAULT_DEPTH[style]), 4,
+		                                    'How far the effect reaches, a share of the text height')
+		row += 1
+		if style == 'shadow':
+			self.fields['softness'] = self._number(form, row, 'softness', 'softness', 0.0, 0.5, 500, spec.get('softness', DEFAULT_SOFTNESS), 4,
+			                                        'How blurred the shadow is, a share of the text height')
+			row += 1
+		self.fields['strength'] = self._number(form, row, 'strength', 'strength', 0.0, 1.0, 100, spec.get('strength', 1.0), 2,
+		                                      'How visible the effect is')
+		row += 1
+		self.fields['color'] = self._colour(form, row)
+		row += 1
+		self.fields['light'] = self._light(form, row)
+		row += 1
+		self.customBox = self._customLight(form, row)
+		self.customBox.setVisible(spec.get('light') == 'custom')
+		row += 1
+		if style == 'goo':
+			self.fields['wobble'] = self._number(form, row, 'wobble', 'wobble', 0.0, 0.3, 100, spec.get('wobble', 0.0), 3,
+			                                      'How far the blob edge wobbles, a share of the text height')
+			row += 1
+			self.fields['wobbleSize'] = self._number(form, row, 'wobble-size', 'wobbleSize', 0.05, 2.0, 195, spec.get('wobbleSize', 0.3), 3,
+			                                          'The size of one ripple of the edge, a share of the text height')
+			row += 1
+			self.fields['wobbleSpeed'] = self._number(form, row, 'wobble-speed', 'wobbleSpeed', 0.0, 4.0, 40, spec.get('wobbleSpeed', 0.0), 1,
+			                                           'Ripples a second; 0 holds the edge still')
+			row += 1
+		form.setColumnStretch(1, 1)
+
+	# -- controls --
+
+	def _number(self, form: QGridLayout, row: int, name: str, key: str, low: float, high: float, steps: int, value: float, digits: int, tip: str) -> QSlider:
+		label = QLabel(name)
+		label.setToolTip(tip)
+		slider = _slider(self, low, high, steps, value)
+		slider.setToolTip(tip)
+		shown = _value_label(f'{float(value):.{digits}f}')
+
+		def moved(i: int):
+			number = low + (high - low) * i / steps
+			shown.setText(f'{number:.{digits}f}')
+			self.spec[key] = number
+			self.lab.effectEdited(self.index)
+
+		slider.valueChanged.connect(moved)
+		slider.sliderReleased.connect(self.lab.applyNow)
+		form.addWidget(label, row, 0)
+		form.addWidget(slider, row, 1)
+		form.addWidget(shown, row, 2)
+		return slider
+
+	def _colour(self, form: QGridLayout, row: int) -> QLineEdit:
+		label = QLabel('color')
+		label.setToolTip('The shadow, the dark side, or the extruded side; empty for the style\'s own')
+		edit = QLineEdit(self.spec.get('color') or '')
+		edit.setPlaceholderText('default')
+		edit.setToolTip(label.toolTip())
+
+		def edited(text: str):
+			value = text.strip()
+			if not value:
+				self.spec['color'] = None
+			elif QColor(value).isValid():
+				self.spec['color'] = value
+			else:
+				return
+			edit.setStyleSheet('')
+			self.lab.effectEdited(self.index)
+
+		edit.textEdited.connect(edited)
+		picker = QPushButton('Pick…')
+		picker.setFixedWidth(52)
+		picker.clicked.connect(lambda: self._pickColour(edit))
+		form.addWidget(label, row, 0)
+		form.addWidget(edit, row, 1)
+		form.addWidget(picker, row, 2)
+		return edit
+
+	def _pickColour(self, edit: QLineEdit):
+		start = QColor(edit.text()) if QColor(edit.text()).isValid() else QColor('#000000')
+		colour = QColorDialog.getColor(start, self, 'Effect colour')
+		if colour.isValid():
+			edit.setText(colour.name())
+			self.spec['color'] = colour.name()
+			self.lab.effectEdited(self.index)
+
+	def _light(self, form: QGridLayout, row: int) -> QComboBox:
+		label = QLabel('light')
+		label.setToolTip('Where the light comes from; sun is the real one, or the fake sun of the Light tab')
+		box = QComboBox()
+		box.addItems(('sun', 'top', 'top-left', 'top-right', 'custom'))
+		box.setCurrentText(self.spec.get('light') or ('sun' if self.spec['style'] == 'shadow' else 'top-left'))
+		box.setToolTip(label.toolTip())
+		box.currentTextChanged.connect(self._lightChanged)
+		form.addWidget(label, row, 0)
+		form.addWidget(box, row, 1)
+		return box
+
+	def _customLight(self, form: QGridLayout, row: int) -> QWidget:
+		box = QWidget()
+		grid = QVBoxLayout(box)
+		grid.setContentsMargins(0, 0, 0, 0)
+		az = _slider(box, 0.0, 360.0, 360, self.spec.get('azimuth', 100))
+		alt = _slider(box, 0.0, 90.0, 90, self.spec.get('altitude', 8))
+		azShown, altShown = _value_label(f'{self.spec.get("azimuth", 100):.0f}°'), _value_label(f'{self.spec.get("altitude", 8):.0f}°')
+
+		def moved(which: str, low: float, high: float, steps: int, shown: QLabel):
+			def change(i: int):
+				number = low + (high - low) * i / steps
+				shown.setText(f'{number:.0f}°')
+				self.spec[which] = number
+				self.spec['light'] = 'custom'
+				self.lab.effectEdited(self.index)
+			return change
+
+		az.valueChanged.connect(moved('azimuth', 0.0, 360.0, 360, azShown))
+		alt.valueChanged.connect(moved('altitude', 0.0, 90.0, 90, altShown))
+		for slider in (az, alt):
+			slider.sliderReleased.connect(self.lab.applyNow)
+		for name, slider, shown in (('azimuth', az, azShown), ('altitude', alt, altShown)):
+			line = QHBoxLayout()
+			line.addWidget(QLabel(name))
+			line.addWidget(slider, 1)
+			line.addWidget(shown)
+			grid.addLayout(line)
+		form.addWidget(box, row, 0, 1, 3)
+		return box
+
+	def _lightChanged(self, choice: str):
+		self.spec['light'] = choice
+		self.customBox.setVisible(choice == 'custom')
+		self.lab.effectEdited(self.index)
+
+	# -- list actions --
+
+	def _styleChanged(self, style: str):
+		self.lab.effectStyleChanged(self.index, style)
+
+	def _up(self):
+		self.lab.moveEffect(self.index, -1)
+
+	def _down(self):
+		self.lab.moveEffect(self.index, 1)
+
+	def _remove(self):
+		self.lab.removeEffect(self.index)
+
+
+# Section: the window
+
+class TextEffectLab(QWidget):
+	"""Preview on the left, every control on the right."""
+
+	def __init__(self):
+		super().__init__()
+		self.setWindowTitle('Text effect lab')
+		self.resize(1300, 880)
+
+		self.state = {
+			'text': '4:30', 'font': 'Allo Variable', 'wght': 900, 'rond': 100, 'corner': 0.05, 'tracking': -0.03,
+			'color': '#fbf7ec', 'effects': [], 'change': {'style': 'goo', 'duration': 0.9},
+			'ground': 'dusk', 'hour': 9.5, 'lightBody': 'sun', 'facing': 180.0,
+		}
+		self.state['effects'] = [dict(row) for row in PRESETS['Milk clock']['effects']]
+		self._facingDefault = facinglib.configuredFacing
+		self._clock = False
+		self._valueIndex = 0
+		self._closed = False
+
+		self.view = PreviewView()
+		self.scene = StudioScene(self.view)
+		self.scene.setSceneRect(QRectF(0, 0, *STAGE))
+		self.view.setScene(self.scene)
+
+		self.ground = QGraphicsRectItem(self.scene.sceneRect())
+		self.ground.setPen(QPen(Qt.PenStyle.NoPen))
+		self.ground.setZValue(-100)
+		self.ground.setAcceptedMouseButtons(Qt.MouseButton.NoButton)
+		self.scene.addItem(self.ground)
+
+		self.stage = StudioStage(self.scene, DATA_PRESETS['Generic 0-100'])
+		self.stage.setRect(self.scene.sceneRect())
+		self.stage.resizeHandles.setVisible(False)
+		self.stage.resizeHandles.setEnabled(False)
+		from statekit.actions import ActionPool
+		with self.stage.action_pool:
+			self.label = Label(parent=self.stage, geometry={'x': 0, 'y': 0, 'width': 1, 'height': 1, 'fillParent': True},
+			                   text=self.state['text'], font=self.state['font'], alignment='Center', color=self.state['color'],
+			                   margins=('6%', '6%', '6%', '6%'))
+		self._lockLabel()
+
+		# Light: a fake sun the light tab pins, and a facing the shadow follows.
+		facinglib.configuredFacing = lambda config=None: float(self.state['facing'])
+
+		self.applyTimer = QTimer(self, singleShot=True, interval=SETTLE_MS, timeout=self._applyEffects)
+		self.textTimer = QTimer(self, singleShot=True, interval=SETTLE_MS, timeout=self._applyText)
+		self.fontTimer = QTimer(self, singleShot=True, interval=SETTLE_MS, timeout=self._applyFont)
+		self.rebuildTimer = QTimer(self, singleShot=True, interval=0, timeout=self._rebuildEffectRows)
+		self.lightTimer = QTimer(self, singleShot=True, interval=0, timeout=self._refreshLight)
+		self.clockTimer = QTimer(self, interval=1000, timeout=self._tickClock)
+
+		self._buildChrome()
+		self._drawGround()
+		self._syncControls()
+		self._rebuildEffectRows()
+		self._applyFont()
+		self._applyEffects()
+		self._applyChange()
+		self._refreshLight()
+		self._updateLightReadout()
+		self.view.fit()
+
+	# -- chrome --
+
+	def _lockLabel(self):
+		"""Turn off the dashboard's own drag and resize handles: the lab never edits geometry."""
+		flags = self.label.GraphicsItemFlag
+		self.label.setFlag(flags.ItemIsMovable, False)
+		self.label.setFlag(flags.ItemIsSelectable, False)
+		self.label.setFlag(flags.ItemIsFocusable, False)
+		self.label.setAcceptHoverEvents(False)
+		self.label.resizeHandles.setEnabled(False)
+		self.label.resizeHandles.setVisible(False)
+		self.label.marginHandles.setEnabled(False)
+		self.label.marginHandles.setVisible(False)
+
+	def _buildChrome(self):
+		outer = QHBoxLayout(self)
+		outer.setContentsMargins(0, 0, 0, 0)
+		split = QSplitter(Qt.Orientation.Horizontal)
+		outer.addWidget(split)
+		split.addWidget(self.view)
+
+		side = QWidget()
+		side.setMinimumWidth(430)
+		side.setMaximumWidth(560)
+		box = QVBoxLayout(side)
+		box.setContentsMargins(8, 8, 8, 8)
+		box.setSpacing(6)
+
+		bar = QHBoxLayout()
+		self.presets = QToolButton()
+		self.presets.setText('Presets')
+		self.presets.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
+		menu = QMenu(self.presets)
+		for name in PRESETS:
+			menu.addAction(name, lambda name=name: self.loadPreset(name))
+		self.presets.setMenu(menu)
+		bar.addWidget(self.presets)
+		reset = QPushButton('Reset')
+		reset.setToolTip('Back to the milk-clock look')
+		reset.clicked.connect(lambda: self.loadPreset('Milk clock'))
+		bar.addWidget(reset)
+		bar.addStretch(1)
+		box.addLayout(bar)
+		box.addWidget(self._groundPanel())
+
+		self.tabs = QTabWidget()
+		self.tabs.addTab(self._textTab(), 'Text')
+		self.tabs.addTab(self._effectsTab(), 'Effects')
+		self.tabs.addTab(self._lightTab(), 'Light')
+		self.tabs.addTab(self._motionTab(), 'Motion')
+		self.tabs.addTab(self._outputTab(), 'Output')
+		box.addWidget(self.tabs, 1)
+
+		self.status = QLabel('')
+		self.status.setWordWrap(True)
+		box.addWidget(self.status)
+		split.addWidget(side)
+		split.setStretchFactor(0, 1)
+		split.setStretchFactor(1, 0)
+		split.setSizes([820, 480])
+
+	# -- tabs --
+
+	def _scrolled(self, inner: QWidget) -> QScrollArea:
+		area = QScrollArea()
+		area.setWidgetResizable(True)
+		area.setFrameShape(QFrame.Shape.NoFrame)
+		area.setWidget(inner)
+		return area
+
+	def _textTab(self) -> QWidget:
+		page = QWidget()
+		page.setLayout(QVBoxLayout())
+		page.layout().setContentsMargins(2, 2, 2, 2)
+
+		group = QGroupBox('Text')
+		form = QGridLayout(group)
+		self.textEdit = QLineEdit(self.state['text'])
+		self.textEdit.setToolTip('The label\'s text; the change animation plays when it changes')
+		self.textEdit.textEdited.connect(self._textEdited)
+		form.addWidget(QLabel('text'), 0, 0)
+		form.addWidget(self.textEdit, 0, 1, 1, 2)
+		self.nowCheck = QCheckBox('now (a live clock)')
+		self.nowCheck.toggled.connect(self._nowToggled)
+		form.addWidget(self.nowCheck, 1, 1, 1, 2)
+		self.fontBox = QComboBox()
+		self.fontBox.setEditable(True)
+		families = ['Allo Variable', 'Barlow Condensed', 'Nunito', 'Roboto', 'Roboto Mono']
+		self.fontBox.addItems(families)
+		self.fontBox.setCurrentText(self.state['font'])
+		self.fontBox.currentTextChanged.connect(self._fontChanged)
+		form.addWidget(QLabel('font'), 2, 0)
+		form.addWidget(self.fontBox, 2, 1, 1, 2)
+		page.layout().addWidget(group)
+
+		group = QGroupBox('Font axes')
+		form = QGridLayout(group)
+		self.wght = self._labSlider(form, 0, 'wght', 100.0, 900.0, 800, self.state['wght'], 0, 'The font\'s weight axis')
+		self.rond = self._labSlider(form, 1, 'ROND', 0.0, 100.0, 100, self.state['rond'], 0, 'The font\'s roundness axis (Allo)')
+		self.corner = self._labSlider(form, 2, 'corner', 0.0, 0.1, 100, self.state['corner'], 3, 'Radius every convex corner is rounded to, in em')
+		for slider in (self.wght, self.rond, self.corner):
+			slider.valueChanged.connect(self._fontEdited)
+		page.layout().addWidget(group)
+
+		group = QGroupBox('Shape and colour')
+		form = QGridLayout(group)
+		self.tracking = self._labSlider(form, 0, 'tracking', -0.1, 0.3, 400, self.state['tracking'], 3, 'Space between letters, in em')
+		self.tracking.valueChanged.connect(self._fontEdited)
+		self.colourEdit = QLineEdit(self.state['color'])
+		self.colourEdit.textEdited.connect(self._colourEdited)
+		pick = QPushButton('Pick…')
+		pick.clicked.connect(self._pickColour)
+		self.swatch = QLabel()
+		self.swatch.setFixedSize(22, 18)
+		form.addWidget(QLabel('color'), 1, 0)
+		form.addWidget(self.colourEdit, 1, 1)
+		line = QHBoxLayout()
+		line.addWidget(self.swatch)
+		line.addWidget(pick)
+		line.addStretch(1)
+		form.addLayout(line, 1, 2)
+		page.layout().addWidget(group)
+		page.layout().addStretch(1)
+		self._paintSwatch()
+		return self._scrolled(page)
+
+	def _effectsTab(self) -> QWidget:
+		page = QWidget()
+		box = QVBoxLayout(page)
+		box.setContentsMargins(2, 2, 2, 2)
+		box.setSpacing(6)
+		intro = QLabel('The list stacks like `text-effect: [goo, bevel, shadow]`. A `goo` draws the bevel and shadow that follow it from its blob.')
+		intro.setWordWrap(True)
+		intro.setStyleSheet('color: palette(mid);')
+		box.addWidget(intro)
+
+		self.effectsHost = QWidget()
+		self.effectsLayout = QVBoxLayout(self.effectsHost)
+		self.effectsLayout.setContentsMargins(0, 0, 0, 0)
+		self.effectsLayout.setSpacing(6)
+		self.effectsLayout.addStretch(1)
+		box.addWidget(self.effectsHost, 1)
+		self.effectRows: list[EffectRow] = []
+
+		add = QPushButton('+ Add effect')
+		add.clicked.connect(lambda: self.addEffect())
+		box.addWidget(add, 0, Qt.AlignmentFlag.AlignLeft)
+		return page
+
+	def _lightTab(self) -> QWidget:
+		page = QWidget()
+		box = QVBoxLayout(page)
+		box.setContentsMargins(2, 2, 2, 2)
+		group = QGroupBox('Light')
+		form = QGridLayout(group)
+
+		self.lightMode = QComboBox()
+		self.lightMode.addItems(('Sun (time of day)', 'Moon', 'No light', 'Real sky'))
+		self.lightMode.setCurrentText('Sun (time of day)')
+		self.lightMode.currentTextChanged.connect(self._lightModeChanged)
+		form.addWidget(QLabel('source'), 0, 0)
+		form.addWidget(self.lightMode, 0, 1, 1, 2)
+
+		self.hour = self._labSlider(form, 1, 'time of day', 0.0, 24.0, 96, self.state['hour'], 2, 'A fake sun swept through a day, so the shadow can be watched')
+		self.hour.valueChanged.connect(self._syntheticLightChanged)
+		self.facing = self._labSlider(form, 2, 'facing', 0.0, 360.0, 360, self.state['facing'], 0, 'The compass direction the screen looks toward')
+		self.facing.valueChanged.connect(self._facingChanged)
+		self.lightReadout = QLabel('')
+		self.lightReadout.setWordWrap(True)
+		self.lightReadout.setStyleSheet('color: palette(mid);')
+		form.addWidget(self.lightReadout, 3, 0, 1, 3)
+		reset = QPushButton('Reset to the real sky')
+		reset.clicked.connect(self._realSky)
+		form.addWidget(reset, 4, 0, 1, 3)
+		box.addWidget(group)
+		hint = QLabel('A shadow follows the light (`lib/light.py`); the other styles are lit from the top left unless they say `light: sun`.')
+		hint.setWordWrap(True)
+		hint.setStyleSheet('color: palette(mid);')
+		box.addWidget(hint)
+		box.addStretch(1)
+		return self._scrolled(page)
+
+	def _motionTab(self) -> QWidget:
+		page = QWidget()
+		box = QVBoxLayout(page)
+		box.setContentsMargins(2, 2, 2, 2)
+		group = QGroupBox('Change animation')
+		form = QGridLayout(group)
+		self.changeStyle = QComboBox()
+		self.changeStyle.addItems(CHANGE_STYLES)
+		self.changeStyle.setCurrentText(self.state['change']['style'])
+		self.changeStyle.currentTextChanged.connect(self._changeEdited)
+		form.addWidget(QLabel('style'), 0, 0)
+		form.addWidget(self.changeStyle, 0, 1, 1, 2)
+		self.duration = self._labSlider(form, 1, 'duration', 0.1, 2.0, 190, self.state['change']['duration'], 2, 'How long the change takes')
+		self.duration.valueChanged.connect(self._changeEdited)
+		box.addWidget(group)
+
+		row = QHBoxLayout()
+		self.changeButton = QPushButton('Change value')
+		self.changeButton.setToolTip('Show the next value so the animation plays')
+		self.changeButton.clicked.connect(self.changeValue)
+		row.addWidget(self.changeButton)
+		self.autoCheck = QCheckBox('every 3 s')
+		self.autoCheck.toggled.connect(self._autoChanged)
+		row.addWidget(self.autoCheck)
+		row.addStretch(1)
+		box.addLayout(row)
+		self.autoTimer = QTimer(self, interval=3000, timeout=self.changeValue)
+
+		hint = QLabel('A change animation needs the text to change: the button (or `now`) does that. `goo` melts the old text into the new one.')
+		hint.setWordWrap(True)
+		hint.setStyleSheet('color: palette(mid);')
+		box.addWidget(hint)
+		box.addStretch(1)
+		return self._scrolled(page)
+
+	def _outputTab(self) -> QWidget:
+		page = QWidget()
+		box = QVBoxLayout(page)
+		box.setContentsMargins(2, 2, 2, 2)
+		box.setSpacing(6)
+		row = QHBoxLayout()
+		copy = QPushButton('Copy code')
+		copy.setToolTip('The `text-effect` (and `font-axes`, `change-animation`) YAML, only what differs from the defaults')
+		copy.clicked.connect(self.copyCode)
+		row.addWidget(copy)
+		save = QPushButton('Save as…')
+		save.setToolTip('Write a one-label .levity')
+		save.clicked.connect(self.saveAs)
+		row.addWidget(save)
+		png = QPushButton('Save PNG (2x)')
+		png.setToolTip('The preview at twice its size, full colour')
+		png.clicked.connect(self.savePng)
+		row.addWidget(png)
+		row.addStretch(1)
+		box.addLayout(row)
+		self.previewCode = QLineEdit()
+		self.previewCode.setReadOnly(True)
+		self.previewCode.setPlaceholderText('the YAML Copy code copies')
+		box.addWidget(self.previewCode)
+		self.yamlView = QLabel('')
+		self.yamlView.setWordWrap(True)
+		self.yamlView.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+		self.yamlView.setStyleSheet('font-family: monospace; font-size: 11px; color: palette(text);')
+		self.yamlView.setAlignment(Qt.AlignmentFlag.AlignTop | Qt.AlignmentFlag.AlignLeft)
+		scroll = QScrollArea()
+		scroll.setWidgetResizable(True)
+		scroll.setFrameShape(QFrame.Shape.StyledPanel)
+		scroll.setWidget(self.yamlView)
+		box.addWidget(scroll, 1)
+		return page
+
+	# -- small control helpers --
+
+	def _labSlider(self, form: QGridLayout, row: int, name: str, low: float, high: float, steps: int, value: float, digits: int, tip: str) -> QSlider:
+		label = QLabel(name)
+		label.setToolTip(tip)
+		slider = _slider(self, low, high, steps, value)
+		slider.setToolTip(tip)
+		shown = _value_label(f'{float(value):.{digits}f}')
+		slider.valueChanged.connect(lambda i: shown.setText(f'{low + (high - low) * i / steps:.{digits}f}'))
+		slider.sliderReleased.connect(self.applyControl)
+		self.sliderValues = getattr(self, 'sliderValues', {})
+		self.sliderValues[name] = (shown, low, high, steps, digits)
+		form.addWidget(label, row, 0)
+		form.addWidget(slider, row, 1)
+		form.addWidget(shown, row, 2)
+		return slider
+
+	def _syncSliderLabels(self):
+		"""The numbers beside the sliders, after a preset set them with their signals blocked."""
+		for name, (shown, low, high, steps, digits) in getattr(self, 'sliderValues', {}).items():
+			slider = {'wght': 'wght', 'ROND': 'rond', 'corner': 'corner', 'tracking': 'tracking',
+			          'time of day': 'hour', 'facing': 'facing', 'duration': 'duration'}[name]
+			shown.setText(f'{self._sliderValue(getattr(self, slider), low, high):.{digits}f}')
+
+	def applyControl(self):
+		"""A lab slider came up: apply its setting once, now (a goo with wobble only rebuilds here)."""
+		self.fontTimer.start(0)
+		self.lightTimer.start(0)
+
+	def _sliderValue(self, slider: QSlider, low: float, high: float) -> float:
+		return low + (high - low) * slider.value() / slider.maximum()
+
+	# -- state changes: text, font, colour --
+
+	def _delay(self) -> int:
+		goo = any(row['style'] == 'goo' and row.get('wobbleSpeed', 0) for row in self.state['effects'])
+		return GOO_SETTLE_MS if goo else SETTLE_MS
+
+	def _textEdited(self, text: str):
+		self.state['text'] = text
+		self.textTimer.start(self._delay())
+
+	def setText(self, text: str):
+		"""Set the text from code (a test, or the presets)."""
+		self.state['text'] = text
+		self.textEdit.setText(text)
+		self._applyText()
+
+	def _applyText(self):
+		if self._closed or self.label is None:
+			return
+		# Through the text box's value, the path a reading takes: assigning `label.text` (its StateProperty) also runs
+		# the property's after-hook, which builds the path a second time - and the second build ends the change
+		# animation the first one just started.
+		if self.label.text != self.state['text']:
+			self.label.textBox.value = self.state['text']
+		self._updateOutput()
+
+	def _fontEdited(self):
+		self.fontTimer.start(self._delay())
+
+	def _fontChanged(self, family: str):
+		self.state['font'] = family
+		self.fontTimer.start(self._delay())
+
+	def _colourEdited(self, text: str):
+		value = text.strip()
+		if not QColor(value).isValid():
+			self.colourEdit.setStyleSheet('border: 1px solid #c33;')
+			return
+		self.colourEdit.setStyleSheet('')
+		self.state['color'] = value
+		self._paintSwatch()
+		self.label.color = Color(value)
+		self._updateOutput()
+
+	def _pickColour(self):
+		start = QColor(self.state['color']) if QColor(self.state['color']).isValid() else QColor('#ffffff')
+		colour = QColorDialog.getColor(start, self, 'Text colour')
+		if colour.isValid():
+			self.colourEdit.setText(colour.name())
+			self._colourEdited(colour.name())
+
+	def _paintSwatch(self):
+		colour = QColor(self.state['color'])
+		self.swatch.setStyleSheet(f'background: {colour.name()}; border: 1px solid #888;')
+
+	def _applyFont(self):
+		if self._closed:
+			return
+		wght = int(round(self._sliderValue(self.wght, 100, 900)))
+		rond = int(round(self._sliderValue(self.rond, 0, 100)))
+		corner = round(self._sliderValue(self.corner, 0.0, 0.1), 3)
+		tracking = round(self._sliderValue(self.tracking, -0.1, 0.3), 3)
+		self.state.update(wght=wght, rond=rond, corner=corner, tracking=tracking)
+		if self.label.fontFamily != self.state['font']:
+			self.label.fontFamily = self.state['font']
+		spec = {'wght': wght, 'ROND': rond}
+		if corner > 0:
+			spec['corner'] = corner
+		# A static text has no number, so `font-axes` resolves to its fallback: repeat the settings there, or
+		# `wght`, `ROND` and `corner` would not reach a label like this one (`lib/ui/font_axes.py`).
+		spec['fallback'] = {k: v for k, v in spec.items()}
+		self.label.fontAxes = FontAxes(spec)
+		self.label.tracking = tracking
+		self._updateOutput()
+
+	# -- effects --
+
+	def _scheduleApply(self, delay: int | None = None):
+		self.applyTimer.start(self._delay() if delay is None else delay)
+
+	def effectEdited(self, index: int):
+		self._scheduleApply(self._delay())
+
+	def applyNow(self):
+		"""A slider came up: apply at once (still outside the event, on the 0 ms timer)."""
+		self.applyTimer.start(0)
+
+	def _applyEffects(self):
+		if self._closed or self.label is None:
+			return
+		try:
+			effects = tuple(_effect(row) for row in self.state['effects'])
+		except (ValueError, KeyError) as error:
+			self.status.setText(f'{type(error).__name__}: {error}')
+			return
+		self.label.textEffect = effects or None
+		summary = ', '.join(e.style for e in effects) or 'none'
+		self.status.setText(f'{len(effects)} effect{"s" if len(effects) != 1 else ""}: {summary}')
+		self._updateOutput()
+
+	def _scheduleEffectRebuild(self):
+		self.rebuildTimer.start(0)
+
+	def _rebuildEffectRows(self):
+		if self._closed:
+			return
+		for row in self.effectRows:
+			self.effectsLayout.removeWidget(row)
+			row.setParent(None)
+			row.deleteLater()
+		self.effectRows = []
+		for index, spec in enumerate(self.state['effects']):
+			row = EffectRow(self, index, spec)
+			self.effectsLayout.insertWidget(index, row)
+			self.effectRows.append(row)
+
+	def addEffect(self, style: str = 'shadow'):
+		self.state['effects'].append(_default_row(style))
+		self._scheduleEffectRebuild()
+		self._scheduleApply(SETTLE_MS)
+
+	def removeEffect(self, index: int):
+		if 0 <= index < len(self.state['effects']):
+			del self.state['effects'][index]
+			self._scheduleEffectRebuild()
+			self._scheduleApply(SETTLE_MS)
+
+	def moveEffect(self, index: int, delta: int):
+		effects = self.state['effects']
+		target = index + delta
+		if 0 <= index < len(effects) and 0 <= target < len(effects):
+			effects[index], effects[target] = effects[target], effects[index]
+			self._scheduleEffectRebuild()
+			self._scheduleApply(SETTLE_MS)
+
+	def effectStyleChanged(self, index: int, style: str):
+		spec = self.state['effects'][index]
+		spec['style'] = style
+		spec['depth'] = DEFAULT_DEPTH[style]
+		spec.setdefault('softness', DEFAULT_SOFTNESS)
+		if spec.get('light') in (None, 'custom'):
+			spec['light'] = 'sun' if style == 'shadow' else 'top-left'
+		self._scheduleEffectRebuild()
+		self._scheduleApply(SETTLE_MS)
+
+	# -- light --
+
+	def _lightModeChanged(self, text: str):
+		self.state['lightBody'] = {'Sun (time of day)': 'sun', 'Moon': 'moon', 'No light': 'none', 'Real sky': 'real'}[text]
+		self.hour.setEnabled(text == 'Sun (time of day)')
+		self._refreshLight()
+		self._updateOutput()
+
+	def _syntheticLightChanged(self):
+		if self.state['lightBody'] == 'real':
+			return
+		self.lightTimer.start(0)
+
+	def _facingChanged(self):
+		value = self._sliderValue(self.facing, 0.0, 360.0)
+		self.state['facing'] = value
+		self.lightTimer.start(0)
+
+	def _realSky(self):
+		self.lightMode.setCurrentText('Real sky')
+
+	def _refreshLight(self):
+		"""Pin the fake light (or go back to the sky) and repaint every effect that follows it."""
+		if self._closed:
+			return
+		body = self.state['lightBody']
+		if body == 'real':
+			lightlib.override(None)
+			light = lightlib.current()
+		else:
+			light = _fake_light(self._sliderValue(self.hour, 0.0, 24.0), body)
+			lightlib.override(light)
+		self.state['hour'] = self._sliderValue(self.hour, 0.0, 24.0)
+		self.state['facing'] = self._sliderValue(self.facing, 0.0, 360.0)
+		QTimer.singleShot(0, fx.refreshAll)
+		if self.state['ground'] == 'sky':
+			self._drawGround(light)
+		self._updateLightReadout(light)
+		self._updateOutput()
+
+	def _updateLightReadout(self, light=None):
+		if self._closed or not hasattr(self, 'lightReadout'):
+			return
+		light = light or lightlib.current()
+		self.lightReadout.setText(f'light: {light.body} · azimuth {light.azimuth:.0f}° · altitude {light.altitude:.0f}° · strength {light.strength:.2f}'
+		                          f'   (facing {self.state["facing"]:.0f}°)')
+
+	# -- change animation --
+
+	def _changeEdited(self):
+		style = self.changeStyle.currentText()
+		duration = round(self._sliderValue(self.duration, 0.1, 2.0), 2)
+		self.state['change'] = {'style': style, 'duration': duration}
+		self._applyChange()
+		self._updateOutput()
+
+	def _applyChange(self):
+		if self._closed:
+			return
+		style, duration = self.state['change']['style'], self.state['change']['duration']
+		if style == 'none':
+			self.label.changeAnimation = None
+		else:
+			self.label.changeAnimation = ChangeSpec(style, duration)
+
+	def _autoChanged(self, on: bool):
+		if on:
+			self.autoTimer.start()
+		else:
+			self.autoTimer.stop()
+
+	def changeValue(self):
+		"""Show another value, so the change animation plays."""
+		values = [v for v in VALUES if v != self.state['text']] or list(VALUES)
+		self._valueIndex += 1
+		self.setText(values[self._valueIndex % len(values)])
+
+	def _nowToggled(self, on: bool):
+		self._clock = on
+		self.textEdit.setEnabled(not on)
+		if on:
+			self._tickClock()
+			self.clockTimer.start()
+		else:
+			self.clockTimer.stop()
+
+	def _tickClock(self):
+		text = datetime.now().strftime('%-I:%M')
+		self.state['text'] = text
+		self.textEdit.setText(text)
+		if self.label.text != text:
+			self.label.textBox.value = text
+		self._updateOutput()
+
+	# -- presets --
+
+	def loadPreset(self, name: str):
+		preset = PRESETS[name]
+		merged = {'text': '4:30', 'font': 'Allo Variable', 'wght': 900, 'rond': 100, 'corner': 0.05,
+		          'tracking': -0.03, 'color': '#fbf7ec', 'change': {'style': 'none', 'duration': defaultDuration('none')}}
+		merged.update(preset)
+		self.state.update(merged)
+		self.state['effects'] = [dict(row) for row in merged['effects']]
+		self.nowCheck.blockSignals(True)
+		self.nowCheck.setChecked(False)
+		self.nowCheck.blockSignals(False)
+		self._clock = False
+		self.clockTimer.stop()
+		self.textEdit.setEnabled(True)
+		self._syncControls()
+		self._scheduleEffectRebuild()
+		self.textTimer.start(0)
+		self.fontTimer.start(0)
+		self._applyEffects()
+		self._applyChange()
+		self.status.setText(f'Preset: {name}' if name else '')
+
+	def _syncControls(self):
+		widgets = [self.textEdit, self.fontBox, self.wght, self.rond, self.corner, self.tracking, self.colourEdit,
+		           self.changeStyle, self.duration, self.hour, self.facing, self.lightMode]
+		for widget in widgets:
+			widget.blockSignals(True)
+		self.textEdit.setText(self.state['text'])
+		self.fontBox.setCurrentText(self.state['font'])
+		self.wght.setValue(int(round((self.state['wght'] - 100) / 800 * 800)))
+		self.rond.setValue(int(round(self.state['rond'])))
+		self.corner.setValue(int(round(self.state['corner'] / 0.1 * 100)))
+		self.tracking.setValue(int(round((self.state['tracking'] + 0.1) / 0.4 * 400)))
+		self.colourEdit.setText(self.state['color'])
+		self.changeStyle.setCurrentText(self.state['change']['style'])
+		self.duration.setValue(int(round((self.state['change']['duration'] - 0.1) / 1.9 * 190)))
+		self.hour.setValue(int(round(self.state['hour'] / 24 * 96)))
+		self.facing.setValue(int(round(self.state['facing'])))
+		self.lightMode.setCurrentText({'sun': 'Sun (time of day)', 'moon': 'Moon', 'none': 'No light', 'real': 'Real sky'}[self.state['lightBody']])
+		for widget in widgets:
+			widget.blockSignals(False)
+		self.hour.setEnabled(self.state['lightBody'] == 'sun')
+		self._syncSliderLabels()
+		self._paintSwatch()
+		self._syncGroundButtons()
+
+	# -- ground --
+
+	def _groundPanel(self) -> QGroupBox:
+		box = QGroupBox('Ground')
+		row = QHBoxLayout(box)
+		row.setContentsMargins(8, 4, 8, 4)
+		self.groundBox = QButtonGroup(box)
+		self.groundButtons = {}
+		for name, label in GROUND_NAMES:
+			button = QRadioButton(label)
+			button.setChecked(name == self.state['ground'])
+			button.toggled.connect(lambda on, name=name: self.setGround(name) if on else None)
+			self.groundBox.addButton(button)
+			self.groundButtons[name] = button
+			row.addWidget(button)
+		row.addStretch(1)
+		return box
+
+	def _groundButtons(self):
+		if not hasattr(self, 'groundButtons'):
+			return
+		for name, button in self.groundButtons.items():
+			button.blockSignals(True)
+			button.setChecked(name == self.state['ground'])
+			button.blockSignals(False)
+
+	def _syncGroundButtons(self):
+		self._groundButtons()
+
+	def _drawGround(self, light=None):
+		if self.state['ground'] == 'sky':
+			elevation = (light.altitude if light is not None else (lightlib.current().altitude if lightlib.current().body == 'sun' else -10.0))
+			backdrop = backdroplib.decode('sky', value=elevation)
+		else:
+			backdrop = backdroplib.decode(GROUNDS[self.state['ground']])
+		self.ground.setBrush(backdrop.brush(self.scene.sceneRect()))
+
+	def setGround(self, name: str):
+		self.state['ground'] = name
+		self._drawGround()
+		self._groundButtons()
+
+	# -- output --
+
+	def _labelItem(self) -> dict:
+		item = {'type': 'text', 'text': self.state['text']}
+		if self.state['font'] and self.state['font'] != defaultFont.family():
+			item['font'] = self.state['font']
+		if (self.state['wght'], self.state['rond'], self.state['corner']) != (400, 0, 0):
+			axes = {'wght': self.state['wght'], 'ROND': self.state['rond']}
+			if self.state['corner']:
+				axes['corner'] = self.state['corner']
+			axes['fallback'] = {k: v for k, v in axes.items()}
+			item['font-axes'] = axes
+		if self.state['tracking']:
+			item['tracking'] = self.state['tracking']
+		if self.state['color']:
+			item['color'] = self.state['color']
+		item['geometry'] = {'x': '6%', 'y': '6%', 'width': '88%', 'height': '88%'}
+		if self.state['effects']:
+			encoded = [_effect(row).encode() for row in self.state['effects']]
+			item['text-effect'] = encoded[0] if len(encoded) == 1 else encoded
+		change = self.state['change']
+		if change['style'] != 'none':
+			item['change-animation'] = ChangeSpec(change['style'], change['duration']).encode()
+		return item
+
+	def _background(self):
+		if self.state['ground'] == 'sky':
+			return 'sky'
+		return dict(GROUNDS[self.state['ground']])
+
+	def exportLevity(self) -> str:
+		"""The one-label dashboard: the label, its effect, and the ground it was designed on."""
+		document = {'background': self._background(), 'items': [self._labelItem()]}
+		body = yaml.safe_dump(document, sort_keys=False, allow_unicode=True, default_flow_style=False)
+		header = ('# Made with the text effect lab (devtools/text_effect_lab.py).\n'
+		          '# Open the file, or paste the item under items:. `font-axes` repeats the axes in `fallback` so a\n'
+		          '# static text (no number to map) still gets wght, ROND and corner.\n')
+		return header + body
+
+	def _updateOutput(self):
+		if self._closed or not hasattr(self, 'yamlView'):
+			return
+		try:
+			text = self.exportLevity()
+		except Exception as error:  # noqa: BLE001 - a control mid-edit must not take the window down
+			self.yamlView.setText(f'{type(error).__name__}: {error}')
+			return
+		self.yamlView.setText(text)
+		self.yamlView.adjustSize()
+
+	def copyCode(self):
+		text = self.exportLevity()
+		QApplication.clipboard().setText(text)
+		self.status.setText(f'Copied {len(text.splitlines())} lines of YAML to the clipboard')
+
+	def saveAs(self):
+		name, _ = QFileDialog.getSaveFileName(self, 'Save the label as', 'text-effect.levity', 'Levity (*.levity)')
+		if name:
+			Path(name).write_text(self.exportLevity(), encoding='utf-8')
+			self.status.setText(f'Saved {name}')
+
+	def grabPreview(self, scale: float = 1.0) -> QImage:
+		"""The stage as an image, at `scale` times its size. Full colour, never quantized."""
+		rect = self.scene.sceneRect()
+		size = QSize(max(1, round(rect.width() * scale)), max(1, round(rect.height() * scale)))
+		image = QImage(size, QImage.Format.Format_ARGB32)
+		image.fill(QColor('#000000'))
+		painter = QPainter(image)
+		painter.setRenderHints(QPainter.RenderHint.Antialiasing | QPainter.RenderHint.TextAntialiasing | QPainter.RenderHint.SmoothPixmapTransform)
+		self.scene.render(painter, QRectF(image.rect()), rect)
+		painter.end()
+		return image
+
+	def savePng(self):
+		name, _ = QFileDialog.getSaveFileName(self, 'Save the preview as', 'text-effect.png', 'PNG (*.png)')
+		if name:
+			image = self.grabPreview(2.0)
+			if image.save(name, 'PNG'):
+				self.status.setText(f'Saved {name} at {image.width()}x{image.height()} (2x, full colour)')
+			else:
+				self.status.setText(f'Could not write {name}')
+
+	# -- life --
+
+	def closeEvent(self, event):
+		self.shutdown()
+		super().closeEvent(event)
+
+	def shutdown(self):
+		"""Drop the pinned light and facing and stop the timers (the lab is a one-process tool)."""
+		if self._closed:
+			return
+		self._closed = True
+		for timer in (self.applyTimer, self.textTimer, self.fontTimer, self.rebuildTimer, self.lightTimer, self.clockTimer, self.autoTimer):
+			timer.stop()
+		facinglib.configuredFacing = self._facingDefault
+		lightlib.override(None)
+
+
+# Section: program
+
+def main(argv=None) -> int:
+	parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+	parser.add_argument('--stage', default='760x440', help='the preview size in pixels (default 760x440)')
+	args = parser.parse_args(argv)
+	global STAGE
+	if 'x' in args.stage:
+		w, h = args.stage.lower().split('x', 1)
+		STAGE = (max(160, int(w)), max(120, int(h)))
+	app = QApplication.instance() or QApplication(sys.argv)
+	app.setStyle('Fusion')
+	window = TextEffectLab()
+	window.show()
+	app.lastWindowClosed.connect(app.quit)
+	signal.signal(signal.SIGTERM, lambda *_: app.quit())
+	signal.signal(signal.SIGINT, lambda *_: app.quit())
+	wake = QTimer()
+	wake.start(200)
+	wake.timeout.connect(lambda: None)
+	return app.exec()
+
+
+if __name__ == '__main__':
+	raise SystemExit(main())
