@@ -361,7 +361,7 @@ class TextEffectLayer:
 		letters = np.frombuffer(image.constBits(), np.uint8).reshape(hh, image.bytesPerLine())[:, :w].astype(np.float32) / 255
 		from scipy.ndimage import distance_transform_edt
 		reach = max(1.0, effect.depth * h * scale)       # how far the glow reaches past the letters
-		soft = max(0.75, effect.edge * h * scale * 0.06)  # the gradient's own width, fixed: merge moves it out, not wider
+		fade = 1.0 + effect.edge * 4.0                  # edge tones the gradient down: 1 linear, 5 hugs the letters
 		inside = distance_transform_edt(letters > 0.5)  # distance in, from the edge of the letters
 		outside = distance_transform_edt(letters <= 0.5)  # distance out, from the edge of the letters
 		ink = self._ink()
@@ -373,10 +373,10 @@ class TextEffectLayer:
 			# letters pulled in by half the reach, so the one control both grows the glow and thins the core, and the
 			# shape keeps the text's own size instead of fading away.
 			wob = 0.0 if field is None else field(index)
-			# The glow is a band outside the letters: solid until `soft` from its outer end, then eased to nothing.
-			# The core is the inside only, eroded by half the reach, so raising `merge` thins the letters as it grows
-			# the glow around them instead of the halo filling them back in.
-			halo = np.clip((reach - (outside - wob)) / soft, 0.0, 1.0) * (letters <= 0.5)
+			# The glow fades from the letters out to `reach`, so `merge` stretches that gradient outward and `edge`
+			# decides how fast it dies (higher is dimmer through the band). The core is the inside only, eroded by
+			# `erode`, so the letters stay at their own size and the halo never fills them back in.
+			halo = np.power(np.clip((reach - (outside - wob)) / reach, 0.0, 1.0), fade) * (letters <= 0.5)
 			core = np.clip((inside - effect.erode * h * scale) + 0.5, 0.0, 1.0)
 			blob = np.maximum(halo, core)
 			rgb = np.empty((hh, w, 3), np.float32)
