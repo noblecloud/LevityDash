@@ -246,28 +246,11 @@ class EffectRow(QGroupBox):
 		row = 0
 		style = spec['style']
 
-		self.fields['depth'] = self._number(form, row, 'depth', 'depth', 0.0, 0.5, 500, spec.get('depth', DEFAULT_DEPTH[style]), 4,
-		                                    'How far the effect reaches, a share of the text height')
-		row += 1
-		if style == 'bevel':
-			self.fields['spread'] = self._number(form, row, 'spread', 'spread', 0.0, 0.5, 500, spec.get('spread', 0.0), 4,
-			                                        'How large and soft the shading is, a share of the text height')
-			row += 1
-		if style == 'shadow':
-			self.fields['softness'] = self._number(form, row, 'softness', 'softness', 0.0, 0.5, 500, spec.get('softness', DEFAULT_SOFTNESS), 4,
-			                                        'How blurred the shadow is, a share of the text height')
-			row += 1
-		self.fields['strength'] = self._number(form, row, 'strength', 'strength', 0.0, 3.0, 100, spec.get('strength', 1.0), 2,
-		                                      'How visible the effect is')
-		row += 1
-		self.fields['color'] = self._colour(form, row)
-		row += 1
-		self.fields['light'] = self._light(form, row)
-		row += 1
-		self.customBox = self._customLight(form, row)
-		self.customBox.setVisible(spec.get('light') == 'custom')
-		row += 1
 		if style == 'goo':
+			# Goo is a shape, not lighting: its own knobs only (the ink is the label's own colour).
+			self.fields['depth'] = self._number(form, row, 'depth', 'depth', 0.0, 0.5, 500, spec.get('depth', DEFAULT_DEPTH[style]), 4,
+			                                    'How far the blob spreads past the letters, a share of the text height')
+			row += 1
 			self.fields['wobble'] = self._number(form, row, 'wobble', 'wobble', 0.0, 0.3, 100, spec.get('wobble', 0.0), 3,
 			                                      'How far the blob edge wobbles, a share of the text height')
 			row += 1
@@ -276,6 +259,28 @@ class EffectRow(QGroupBox):
 			row += 1
 			self.fields['wobbleSpeed'] = self._number(form, row, 'wobble-speed', 'wobbleSpeed', 0.0, 4.0, 40, spec.get('wobbleSpeed', 0.0), 1,
 			                                           'Ripples a second; 0 holds the edge still')
+			row += 1
+		else:
+			self.fields['depth'] = self._number(form, row, 'depth', 'depth', 0.0, 0.5, 500, spec.get('depth', DEFAULT_DEPTH[style]), 4,
+			                                    'How far the effect reaches, a share of the text height')
+			row += 1
+			if style == 'bevel':
+				self.fields['spread'] = self._number(form, row, 'spread', 'spread', 0.0, 0.5, 500, spec.get('spread', 0.0), 4,
+				                                        'How large and soft the shading is, a share of the text height')
+				row += 1
+			if style == 'shadow':
+				self.fields['softness'] = self._number(form, row, 'softness', 'softness', 0.0, 0.5, 500, spec.get('softness', DEFAULT_SOFTNESS), 4,
+				                                        'How blurred the shadow is, a share of the text height')
+				row += 1
+			self.fields['strength'] = self._number(form, row, 'strength', 'strength', 0.0, 3.0, 100, spec.get('strength', 1.0), 2,
+			                                      'How visible the effect is')
+			row += 1
+			self.fields['color'] = self._colour(form, row)
+			row += 1
+			self.fields['light'] = self._light(form, row)
+			row += 1
+			self.customBox = self._customLight(form, row)
+			self.customBox.setVisible(spec.get('light') == 'custom')
 			row += 1
 		form.setColumnStretch(1, 1)
 
