@@ -45,6 +45,7 @@ line under the centre value to be read up close.
   rings: 4
   labels: 6                   # name this many of the nearest; 0 for none
   ceiling: 40000              # altitude that takes the last colour of the gradient (feet)
+  max-altitude: 10000         # leave out anything above this (feet; military still shows); 0 or absent for none
   sweep: true                 # a sweep line turning once every 8 seconds
   glyphs: true                # a silhouette of each aircraft's kind, turned to its heading; false for dots
   glyph-scale: 1              # a multiplier on the silhouette's size, so the traffic reads from across a room
@@ -118,7 +119,7 @@ from LevityDash.lib.ui.frontends.PySide.Modules.Displays.weathermap.loader impor
 from LevityDash.lib.utils.shared import now as localNow
 
 #: What a radar reads from each slot, and whether it is text.
-_RADAR_FIELDS = {'callsign': True, 'type': True, 'category': True, 'bearing': False, 'distance': False, 'altitude': False, 'heading': False, 'speed': False, 'path': True}
+_RADAR_FIELDS = {'callsign': True, 'type': True, 'category': True, 'bearing': False, 'distance': False, 'altitude': False, 'heading': False, 'speed': False, 'path': True, 'military': False}
 _SWEEP_SECONDS = 8.0
 
 __all__ = ['Polar']
@@ -126,6 +127,13 @@ __all__ = ['Polar']
 log = LevityPluginLog.getChild('Polar')
 
 _PLOTS = ('rose', 'trail', 'clock', 'carousel', 'radar')
+
+
+def _aboveLimit(values: dict, slot: int, limit: float) -> bool:
+	"""True for a radar slot above `limit` feet (0 for none), unless the slot is military."""
+	if limit <= 0:
+		return False
+	return (values.get(('altitude', slot)) or 0) > limit and not values.get(('military', slot))
 
 
 def _oneOf(name: str, value, allowed: tuple):
@@ -189,6 +197,7 @@ class Polar(Panel, tag='polar'):
 		self._slots = 20
 		self._labels = 6
 		self._ceiling = 40000.0
+		self._maxAltitude = 0.0
 		self._sweep = False
 		self._levels = True
 		self._glyphs = True
@@ -516,6 +525,22 @@ class Polar(Panel, tag='polar'):
 			raise ValueError(f'ceiling is above zero, not {value}')
 		return value
 
+	@StateProperty(key='max-altitude', default=0.0, allowNone=False, after=refresh)
+	def maxAltitude(self) -> float:
+		"""Blips above this altitude (feet) are left out of this radar only; 0 for none. Military ones always show."""
+		return self._maxAltitude
+
+	@maxAltitude.setter
+	def maxAltitude(self, value: float):
+		self._maxAltitude = value
+
+	@maxAltitude.decode
+	def maxAltitude(self, value) -> float:
+		value = float(value or 0)
+		if value < 0:
+			raise ValueError(f'max-altitude is 0 or more, not {value}')
+		return value
+
 	@StateProperty(key='sweep', default=False, allowNone=False, after=_connect)
 	def sweep(self) -> bool:
 		return self._sweep
@@ -822,6 +847,8 @@ class Polar(Panel, tag='polar'):
 			bearing = values.get(('bearing', n))
 			if distance is None or bearing is None or distance <= 0 or (count is not None and n > count) or name == '':
 				continue
+			if _aboveLimit(self._radarValues, n, getattr(self, '_maxAltitude', 0.0)):
+				continue
 			blips.append(radar.Blip(
 				name or '?', bearing, distance, values.get(('altitude', n), 0.0),
 				values.get(('heading', n), 0.0), values.get(('speed', n), 0.0),
@@ -995,7 +1022,7 @@ class Polar(Panel, tag='polar'):
 		paths = []
 		for n in range(1, self._slots + 1):
 			text = self._radarValues.get(('path', n))
-			if not text:
+			if not text or _aboveLimit(self._radarValues, n, getattr(self, '_maxAltitude', 0.0)):
 				continue
 			points = decodePath(str(text))
 			if len(points) > 1:

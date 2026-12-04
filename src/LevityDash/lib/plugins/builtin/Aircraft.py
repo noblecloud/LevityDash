@@ -45,8 +45,10 @@ an empty slot from a plane on the same bearing as the last. ``plot: radar`` of `
 
 ``trigger_radius`` is the distance in nautical miles that counts as overhead for ``aircraft.near`` and
 ``aircraft.active``, ``trigger_altitude`` a ceiling in feet (0 for none) and ``hold`` the seconds ``active`` stays 1
-after the last plane leaves. ``max_altitude`` (feet, 0 for none) leaves out aircraft above it, so high airliners do
-not show; ``military = True`` keeps military aircraft (ADS-B ``dbFlags``) at any altitude. ``trigger_radius`` may be
+after the last plane leaves. ``max_altitude`` (feet, 0 for none) leaves out aircraft above it for *everything* that
+reads the plugin, the sky's contrails included; to keep high airliners off the radar only, leave it at 0 and give the
+radar item ``max-altitude:`` instead. ``military = True`` keeps military aircraft (ADS-B ``dbFlags``, published as
+``aircraft.N.military``) at any altitude. ``trigger_radius`` may be
 larger than ``radius``: ``active`` then comes on while a plane is still outside the scope, before it reaches it.
 
 ``straightness`` (percent, 0 for off) leaves out a path that bends more than that, so a helicopter holding a pattern
@@ -125,7 +127,7 @@ RADIUS_MAX = 250
 #: The fields a row publishes. Anything else in a row (``hex``, ``straight``, ``eta``) is for the plugin's own use.
 PUBLISHED_FIELDS = (
 	'callsign', 'type', 'registration', 'category', 'bearing', 'distance', 'altitude', 'speed', 'climb', 'heading',
-	'straight', 'eta', 'path',
+	'straight', 'eta', 'path', 'military',
 )
 #: How long a path is remembered per aircraft (seconds; 20 minutes by default), and the least time it must span
 #: before any judgement. ``[Aircraft] path_window`` sets the first, so the trail can be as long as you like.
@@ -159,6 +161,7 @@ for _n in range(1, SLOTS_MAX + 1):
 		f'aircraft.{_n}.straight': dict(unit='int', title='Path straightness (%)'),
 		f'aircraft.{_n}.path': dict(unit='str', title='Path'),
 		f'aircraft.{_n}.eta': dict(unit='int', title='Arrival (s)'),
+		f'aircraft.{_n}.military': dict(unit='int', title='Military (1 or 0)'),
 	})
 
 
@@ -202,10 +205,10 @@ def parseAircraft(data: dict, lat: float, lon: float, radius: float, ground: boo
 		bearing, distance = bearingDistance(lat, lon, acLat, acLon)
 		if distance > radius:
 			continue
+		isMilitary = bool(int(_number(ac.get('dbFlags')) or 0) & 1)
 		if maxAltitude > 0 and not onGround:
-			isMilitary = military and bool(int(_number(ac.get('dbFlags')) or 0) & 1)
 			height = _number(altitude) or _number(ac.get('alt_geom')) or 0
-			if height > maxAltitude and not isMilitary:
+			if height > maxAltitude and not (military and isMilitary):
 				continue
 		climb = _number(ac.get('baro_rate', ac.get('geom_rate', ac.get('vert_rate'))))
 		rows.append({
@@ -220,6 +223,7 @@ def parseAircraft(data: dict, lat: float, lon: float, radius: float, ground: boo
 			'speed': round(_number(ac.get('gs')) or 0),
 			'climb': round(climb or 0),
 			'heading': round(_number(ac.get('track', ac.get('true_heading'))) or 0),
+			'military': int(isMilitary),
 		})
 	rows.sort(key=lambda row: row['distance'])
 	return rows
@@ -242,7 +246,7 @@ def slotValues(rows: List[Dict[str, Any]], slots: int, previous: int = 0) -> Dic
 		elif n <= previous:
 			for field in ('callsign', 'type', 'registration', 'category', 'path'):
 				out[f'aircraft.{n}.{field}'] = ''
-			for field in ('bearing', 'distance', 'altitude', 'speed', 'climb', 'heading', 'straight', 'eta'):
+			for field in ('bearing', 'distance', 'altitude', 'speed', 'climb', 'heading', 'straight', 'eta', 'military'):
 				out[f'aircraft.{n}.{field}'] = 0
 	return out
 

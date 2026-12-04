@@ -150,7 +150,9 @@ def test_max_altitude_drops_high_aircraft_but_keeps_military():
 	assert {r['callsign'] for r in rows} == {'LOW', 'MIL'}
 	rows = parseAircraft({'ac': [low, jet, mil]}, *HOME, radius=50, maxAltitude=10000, military=False)
 	assert {r['callsign'] for r in rows} == {'LOW'}
-	assert len(parseAircraft({'ac': [low, jet, mil]}, *HOME, radius=50)) == 3
+	rows = parseAircraft({'ac': [low, jet, mil]}, *HOME, radius=50)
+	assert len(rows) == 3
+	assert {r['callsign']: r['military'] for r in rows} == {'LOW': 0, 'JET': 0, 'MIL': 1}
 
 
 def test_a_straight_transit_scores_high_and_a_circuit_scores_low():
