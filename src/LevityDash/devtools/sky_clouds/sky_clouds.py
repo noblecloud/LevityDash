@@ -234,7 +234,7 @@ def options(argv=None):
 	p.add_argument('--flights', type=int, default=0, help='made-up aircraft leaving contrails (0 = none)')
 	p.add_argument('--flight-period', type=float, default=90.0, help='seconds between passes of each aircraft')
 	p.add_argument('--contrail-life', type=float, default=-1, help='seconds a contrail lasts; -1 = from altitude and --humidity')
-	p.add_argument('--humidity', type=float, default=0.5, help='upper-air humidity 0..1 (ice saturation): longer contrails')
+	p.add_argument('--humidity', type=float, default=0.25, help='upper-air humidity 0..1 (ice saturation): longer contrails')
 	p.add_argument('--scale', type=float, default=0.5, help='render resolution as a share of the window')
 	p.add_argument('--size', default='1280x800')
 	p.add_argument('--frames', type=int, default=0)

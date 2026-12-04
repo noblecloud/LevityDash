@@ -43,4 +43,4 @@ def persistence(altitude_km: float, humid: float = 0.5) -> float:
 	if altitude_km < 7.5:
 		return 0.0
 	cold = min(1.0, (altitude_km - 7.5) / 3.5)
-	return (15.0 + 165.0 * cold) * (0.4 + 3.6 * humid ** 2)
+	return (8.0 + 100.0 * cold) * (0.3 + 6.0 * humid ** 2)

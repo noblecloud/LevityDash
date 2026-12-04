@@ -424,7 +424,11 @@ vec4 contrail(vec2 res, float span, vec3 rd, vec3 sunDir, vec3 sunCol, vec3 ambT
         float swell = 0.55 + 0.9 * fbm(vec3(along * 4.0, id + 5.0, 2.0), 3);
         float lw = (0.002 + 0.0011 * pow(age, 0.72) + 0.00012 * max(age - 40.0, 0.0)) * mix(1.0, swell, smoothstep(5.0, 60.0, age));
         centre += wob * lw * smoothstep(5.0, 60.0, age);
-        float x = (xs - centre) / lw;
+        // A fresh line is thinner than a pixel: widen it to one and dim it to match, or the pixel grid
+        // samples it into dots.
+        float px = span / res.y;
+        float lwDraw = max(lw, px * 0.8);
+        float x = (xs - centre) / lwDraw;
         float core = exp(-x * x * mix(3.0, 1.4, smoothstep(0.0, 30.0, age)));
         // Lumps along each line (the beads of an ageing vortex), then its edge eroded by fine noise.
         float lumps = fbm(vec3(along * 18.0, x * 0.6 + id, 4.2), 3);
@@ -435,12 +439,12 @@ vec4 contrail(vec2 res, float span, vec3 rd, vec3 sunDir, vec3 sunCol, vec3 ambT
         // A soft, ragged halo of ice around each line, growing as it ages.
         float halo = exp(-abs(x) * 0.9) * smoothstep(0.35, 0.75, fbm(vec3(w * 16.0 + id, 9.0), 3));
         core = max(core, halo * 0.4 * smoothstep(5.0, 60.0, age));
-        float thin = pow(0.002 / lw, 0.35);
+        float thin = pow(0.002 / lw, 0.35) * (lw / lwDraw);
         dens += core * thin * (lines == 4 ? 0.65 : 1.0);
     }
     dens = min(dens, 1.0) * 1.1 * heft * ends;
     // Forms ~100 m behind the aircraft, fades over the last half of its life.
-    dens *= smoothstep(0.0, 0.45, age) * (1.0 - smoothstep(0.45 * LIFE, LIFE, age));
+    dens *= smoothstep(0.0, 0.45, age) * (1.0 - smoothstep(0.2 * LIFE, LIFE, age));
     dens *= cloudsBelow(rd, ALT);
     float alpha = clamp(dens, 0.0, 1.0);
     vec3 lit = sunCol * 0.16 * (0.8 + 2.5 * pow(max(mu, 0.0), 8.0)) + ambTop * 0.75;
