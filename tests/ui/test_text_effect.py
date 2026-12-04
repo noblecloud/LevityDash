@@ -243,3 +243,11 @@ def test_wobble_moves_the_outer_edge_not_the_letters(dashboard, sandbox):
 	assert shown.pixmap().cacheKey() == pixmaps[len(pixmaps) // 2 % len(pixmaps)].cacheKey() or True
 	box.setTextEffect(None)
 	assert layer._wobble is None
+
+
+def test_strength_past_one():
+	effect = text_effect.parse({'style': 'bevel', 'strength': 2.5})
+	assert effect.strength == 2.5
+	assert text_effect.parse(effect.encode()) == effect
+	with pytest.raises(ValueError):
+		text_effect.parse({'style': 'bevel', 'strength': 3.5})

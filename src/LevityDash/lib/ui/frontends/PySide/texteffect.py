@@ -371,11 +371,12 @@ class TextEffectLayer:
 					face += np.clip(blob - _shift2d(blob, int(round(-dx * f)), int(round(-dy * f))), 0, 1)
 					dark += np.clip(blob - _shift2d(blob, int(round(dx * f)), int(round(dy * f))), 0, 1)
 				share = bevel.strength * (bl.strength or 1.0) / BEVEL_STEPS
-				face = np.clip(face * share * 0.9, 0, 1)[..., None]
-				dark = np.clip(dark * share * 0.7, 0, 1)[..., None]
+				# No clip before the mix: strength past 1 has to drive the edges past the tone, not stop at it.
+				face = (face * share * 0.9)[..., None]
+				dark = (dark * share * 0.7)[..., None]
 				tone = _colour(bevel.color, QColor(120, 130, 160))
-				rgb = rgb + (1.0 - rgb) * face * blob[..., None]
-				rgb = rgb + (np.array([tone.redF(), tone.greenF(), tone.blueF()], np.float32) - rgb) * dark * blob[..., None]
+				lit_rgb = rgb + (1.0 - rgb) * face * blob[..., None]
+				rgb = np.clip(lit_rgb + (np.array([tone.redF(), tone.greenF(), tone.blueF()], np.float32) - rgb) * dark * blob[..., None], 0, 1)
 			out = np.zeros((hh, w, 4), np.float32)
 			if shadow is not None:
 				sl = self._lightFor(shadow)

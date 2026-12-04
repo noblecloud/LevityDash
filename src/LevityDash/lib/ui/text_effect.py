@@ -23,8 +23,8 @@ Keys: ``style``; ``depth`` (how far the effect reaches, as a share of the text's
 default); ``softness`` (``shadow`` only, the blur as a share of the height); ``light`` (``sun``, ``top``, ``top-left``,
 ``top-right`` or ``{azimuth, altitude}``; ``shadow`` defaults to ``sun``, the others to ``top-left``); ``wobble``, ``wobble-size`` and ``wobble-speed`` (``goo`` only: how far the blob's outer edge wobbles, how big the
 ripples are (both shares of the height) and how many wobbles a second; the letters themselves stay put); ``color`` (the
-shadow, the dark side or the extruded side; black or a darker tone of the text when unset); ``strength`` (0 to 1,
-how visible, default 1). Sizes are always shares of the text's height, never pixels.
+shadow, the dark side or the extruded side; black or a darker tone of the text when unset); ``strength`` (0 to 3,
+how visible, default 1; past 1 it overdrives the lit and dark edges). Sizes are always shares of the text's height, never pixels.
 """
 from __future__ import annotations
 
@@ -129,7 +129,7 @@ def parse(value: Any) -> Optional[TextEffect]:
 		if 'softness' in value:
 			fields['softness'] = _share(value['softness'], 'softness', 0.5)
 		if 'strength' in value:
-			fields['strength'] = _share(value['strength'], 'strength')
+			fields['strength'] = _share(value['strength'], 'strength', top=3.0)
 		if 'wobble' in value:
 			fields['wobble'] = _share(value['wobble'], 'wobble', 0.3)
 		if 'wobble-size' in value:

@@ -251,7 +251,7 @@ class EffectRow(QGroupBox):
 			self.fields['softness'] = self._number(form, row, 'softness', 'softness', 0.0, 0.5, 500, spec.get('softness', DEFAULT_SOFTNESS), 4,
 			                                        'How blurred the shadow is, a share of the text height')
 			row += 1
-		self.fields['strength'] = self._number(form, row, 'strength', 'strength', 0.0, 1.0, 100, spec.get('strength', 1.0), 2,
+		self.fields['strength'] = self._number(form, row, 'strength', 'strength', 0.0, 3.0, 100, spec.get('strength', 1.0), 2,
 		                                      'How visible the effect is')
 		row += 1
 		self.fields['color'] = self._colour(form, row)
