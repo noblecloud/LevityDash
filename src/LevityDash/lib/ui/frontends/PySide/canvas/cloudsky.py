@@ -89,6 +89,20 @@ def settings() -> dict:
 	return values
 
 
+def coverShare(value) -> float:
+	"""A cloud cover as a share 0..1: a reading already in shares stays as it is, a percentage is divided by 100.
+
+	The forecast's cover keys arrive as shares (0.33 for 33%: the wire keeps the unit's own value), while a
+	hand-written number is a percentage. Dividing a share by 100 again made every sky look clear.
+	"""
+	try:
+		number = float(value)
+	except (TypeError, ValueError):
+		return 0.0
+	number = max(0.0, number)
+	return number if number <= 1.0 else min(1.0, number / 100.0)
+
+
 def _number(value):
 	try:
 		return float(getattr(value, 'value', value))
@@ -321,7 +335,7 @@ class CloudSkyLayer(QCanvasPainterWidget):
 
 	def _types(self, mode):
 		i = self.inputs
-		low, mid, high = (max(0.0, min(1.0, (i[k] or 0) / 100.0)) for k in ('low', 'mid', 'high'))
+		low, mid, high = (coverShare(i[k]) for k in ('low', 'mid', 'high'))
 		lowType, midType, highType, storm = cloudTypes(low, mid, high, i.get('code'))
 		return lowType + 4 * midType + 8 * highType + 100 * mode, (low, mid, high, storm)
 
