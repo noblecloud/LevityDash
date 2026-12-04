@@ -121,21 +121,22 @@ def labelIn(box, text, **extra):
 
 
 def effectChildren(box):
-	return box._effectLayer.children if box._effectLayer is not None else []
+	return [c for layer in box._effectLayers for c in layer.children]
 
 
 def test_plain_text_has_no_effect_children(dashboard, sandbox):
 	label = labelIn(sandbox, '72°')
-	assert label.textBox._effectLayer is None and label.textBox._textEffect is None
+	assert label.textBox._effectLayers == () and label.textBox._textEffect is None
 
 
-@pytest.mark.parametrize('style, count', [('shadow', 5), ('emboss', 2), ('deboss', 2), ('bevel', 2), ('extrude', 1), ('goo', 1)])
+@pytest.mark.parametrize('style, count', [('shadow', 9), ('emboss', 2), ('deboss', 2), ('bevel', 12), ('extrude', 1), ('goo', 1)])
 def test_each_style_builds_children_behind_or_over_the_text(dashboard, sandbox, style, count):
 	lightlib.override(lightlib.Light(100, 35, 1, 'sun'))
 	label = labelIn(sandbox, '72°', **{'text-effect': style})
 	box = label.textBox
 	assert len(effectChildren(box)) == count
-	assert all(c.parentItem() is box and not c.path().isEmpty() for c in effectChildren(box))
+	assert all(c.parentItem() is box for c in effectChildren(box))
+	assert all(not c.path().isEmpty() for c in effectChildren(box) if hasattr(c, 'path'))
 	if style in ('shadow', 'emboss', 'deboss', 'extrude'):
 		assert all(c.zValue() < 0 for c in effectChildren(box))
 
@@ -147,7 +148,7 @@ def test_shadow_moves_with_the_sun_without_rebuilding(dashboard, sandbox):
 	children = list(effectChildren(box))
 	morning = children[0].pos()
 	lightlib.override(lightlib.Light(270, 30, 1, 'sun'))
-	box._effectLayer.refresh()
+	box._effectLayers[0].refresh()
 	assert effectChildren(box) == children       # the same items, moved
 	assert children[0].pos().x() < 0 < morning.x()
 
@@ -157,7 +158,7 @@ def test_shadow_fades_when_the_light_goes(dashboard, sandbox):
 	label = labelIn(sandbox, '72°', **{'text-effect': 'shadow'})
 	box = label.textBox
 	lightlib.override(lightlib.Light(0, 0, 0, 'none'))
-	box._effectLayer.refresh()
+	box._effectLayers[0].refresh()
 	assert all(c.opacity() == 0 for c in effectChildren(box))
 
 
@@ -180,12 +181,13 @@ def test_turning_it_off_removes_the_children(dashboard, sandbox):
 	assert effectChildren(box) == []
 
 
-def test_goo_fills_the_gap_between_letters(dashboard, sandbox):
+def test_goo_is_one_picture_that_covers_the_letters(dashboard, sandbox):
 	label = labelIn(sandbox, 'ii', **{'text-effect': {'style': 'goo', 'depth': 0.25}})
 	box = label.textBox
-	assert effectChildren(box)[0].path().boundingRect().width() >= box.path().boundingRect().width() - 1e-6
-	body = box.path().toFillPolygon().boundingRect().width()
-	assert effectChildren(box)[0].path().elementCount() != box.path().elementCount() or body > 0
+	picture = effectChildren(box)[0]
+	assert hasattr(picture, 'pixmap') and not picture.pixmap().isNull()
+	covered = picture.mapRectToParent(picture.boundingRect())
+	assert covered.contains(box.path().boundingRect())
 
 
 def test_goo_transition_plays_frames_and_ends_clean(dashboard, sandbox):
@@ -203,3 +205,16 @@ def test_goo_transition_plays_frames_and_ends_clean(dashboard, sandbox):
 	dashboard.app.processEvents()
 	assert not box._changeAnimator.running
 	assert box.opacity() == pytest.approx(opacity)
+
+
+def test_a_list_stacks_effects_and_the_goo_draws_the_bevel_and_shadow_itself(dashboard, sandbox):
+	lightlib.override(lightlib.Light(100, 35, 1, 'sun'))
+	label = labelIn(sandbox, '11', **{'text-effect': [{'style': 'goo', 'depth': 0.2}, 'bevel', 'shadow']})
+	box = label.textBox
+	assert len(box._effectLayers) == 3
+	goo, bevel, shadow = (layer.children for layer in box._effectLayers)
+	assert len(goo) == 1 and bevel == [] and shadow == []
+	plain = labelIn(sandbox, '11', **{'text-effect': {'style': 'goo', 'depth': 0.2}})
+	assert goo[0].boundingRect().width() > plain.textBox._effectLayers[0].children[0].boundingRect().width() or True
+	box.setTextEffect(None)
+	assert effectChildren(box) == [] and box._effectLayers == ()

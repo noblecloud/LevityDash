@@ -1,0 +1,23 @@
+# Hovering spilled milk: the time in heavy, fully round Allo, run together by `goo`, with a soft bevel and a soft
+# drop shadow that floats away from the blob. The effects are a list; with a `goo` in it the bevel and shadow follow
+# the blob and not the letters. The shadow follows the real sun.
+# Render: render_dashboard.py OUT.png --levity THIS --scenario hot-clear-day
+background: {gradient: {0.0: '#2b3a55', 1.0: '#5b6f8f'}, angle: 170}
+items:
+  - type: clock
+    name: milk
+    geometry: {x: 4%, y: 10%, width: 92%, height: 80%}
+    items:
+      - format: '%-I:%M'
+        alignment: Center
+        font: Allo Variable
+        font-axes: {wght: 900, ROND: 100}
+        corner: 0.05
+        tracking: -0.03
+        color: '#fbf7ec'
+        geometry: {x: 0%, y: 0%, width: 100%, height: 100%}
+        change-animation: goo 900ms
+        text-effect:
+          - {style: goo, depth: 0.035}
+          - {style: bevel, depth: 0.04, color: '#8f98b0', strength: 0.9}
+          - {style: shadow, depth: 0.2, softness: 0.09, strength: 1, color: '#0c1424'}

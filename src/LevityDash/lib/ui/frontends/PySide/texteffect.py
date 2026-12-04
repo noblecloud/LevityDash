@@ -30,9 +30,15 @@ REFRESH_MS = 60_000
 #: A rebuilt look waits until the light has turned this many degrees.
 TURN_DEGREES = 4.0
 #: Layers a soft shadow is made of (the core and the wider, fainter ones around it).
-SHADOW_LAYERS = 5
+SHADOW_LAYERS = 9
 #: Copies a 3D extrusion is swept from.
 EXTRUDE_STEPS = 6
+#: Nested strips a soft bevel is made of.
+BEVEL_STEPS = 6
+#: The blob of a `goo` is the letters blurred and cut here: a little under half keeps thin strokes whole.
+GOO_CUT, GOO_GAIN = 0.4, 40.0
+#: Pixels the picture of a `goo` may have.
+MAX_GOO_PIXELS = 160_000
 
 _layers: 'weakref.WeakSet[TextEffectLayer]' = weakref.WeakSet()
 _timer: Optional[QTimer] = None
@@ -75,6 +81,7 @@ class TextEffectLayer:
 		self.item = item
 		self.effect: Optional[TextEffect] = None
 		self.children: list[QGraphicsPathItem] = []
+		self.stack: tuple = ()
 		self._built: Optional[tuple] = None  # (light azimuth, altitude) a sun-following look was built for
 
 	# -- what the light is --
@@ -146,13 +153,16 @@ class TextEffectLayer:
 		if effect is None or not isValid(item) or item.path().isEmpty():
 			return
 		path = item.path()
-		h = path.boundingRect().height()
+		h = item.path().boundingRect().height()
 		if h <= 0:
 			return
-		light = self._light()
-		if effect.usesSun:
+		light = self._stackLight()
+		if effect.usesSun or (effect.style == 'goo' and any(e.usesSun for e in self.stack)):
 			_layers.add(self)
 			_ensureTimer()
+		goo = next((e for e in self.stack if e.style == 'goo'), None)
+		if goo is not None and effect is not goo and effect.style in ('bevel', 'shadow'):
+			return  # the goo draws these two itself, from its own blob
 		getattr(self, f'_build_{effect.style}')(path, h, light)
 		self._built = (round(light.azimuth), round(light.altitude))
 
@@ -198,16 +208,20 @@ class TextEffectLayer:
 		self._build_emboss(path, h, light, pressed=True)
 
 	def _build_bevel(self, path: QPainterPath, h: float, light: lightlib.Light) -> None:
+		"""A bevel of nested steps: each step is the strip of the face within `k/BEVEL_STEPS` of the edge toward (lit)
+		or away from (shade) the light, so the strips pile up toward the edge and the light fades smoothly inward."""
 		effect = self.effect
 		toward = self._toward(light, h)
-		lit = path.subtracted(path.translated(-toward.x(), -toward.y()))
-		shade = path.subtracted(path.translated(toward.x(), toward.y()))
 		bright = QColor(255, 255, 255)
-		bright.setAlphaF(0.6 * effect.strength)
+		bright.setAlphaF(min(1.0, 0.9 * effect.strength / BEVEL_STEPS * 1.6))
 		dark = _colour(effect.color, QColor(0, 0, 0))
-		dark.setAlphaF(min(1.0, 0.45 * effect.strength))
-		self._child(lit, QBrush(bright), z=0.1, opacity=light.strength or 1.0)
-		self._child(shade, QBrush(dark), z=0.1, opacity=light.strength or 1.0)
+		dark.setAlphaF(min(1.0, 0.7 * effect.strength / BEVEL_STEPS * 1.6))
+		for k in range(1, BEVEL_STEPS + 1):
+			f = k / BEVEL_STEPS
+			lit = path.subtracted(path.translated(-toward.x() * f, -toward.y() * f))
+			shade = path.subtracted(path.translated(toward.x() * f, toward.y() * f))
+			self._child(lit, QBrush(bright), z=0.1, opacity=light.strength or 1.0)
+			self._child(shade, QBrush(dark), z=0.1, opacity=light.strength or 1.0)
 
 	def _build_extrude(self, path: QPainterPath, h: float, light: lightlib.Light) -> None:
 		effect = self.effect
@@ -221,15 +235,102 @@ class TextEffectLayer:
 		self._child(swept, QBrush(side), z=-1.0)
 
 	def _build_goo(self, path: QPainterPath, h: float, light: lightlib.Light) -> None:
-		r = self.effect.depth * h
-		stroker = QPainterPathStroker()
-		stroker.setWidth(2 * r)
-		stroker.setJoinStyle(Qt.PenJoinStyle.RoundJoin)
-		stroker.setCapStyle(Qt.PenCapStyle.RoundCap)
-		grown = path.united(stroker.createStroke(path))
-		closed = grown.subtracted(stroker.createStroke(grown))
-		if not closed.isEmpty():
-			self._child(closed.united(path), QBrush(self.item.brush() if self.item.brush().style() != Qt.BrushStyle.NoBrush else QBrush(self._ink())), z=0.05)
+		"""Gooey letters, drawn as one picture: the letters are blurred and cut at a threshold, which runs near shapes
+		together into rounded blobs (the same cut `change-animation: goo` uses, so a change melts into this shape). A
+		`bevel` and a `shadow` in the same list are drawn into this picture from the blob: a soft 3D edge from the
+		height of the blurred blob, and a shadow of the whole blob that floats away from it."""
+		import numpy as np
+		from PySide6.QtGui import QImage, QPainter, QPixmap
+		from PySide6.QtWidgets import QGraphicsPixmapItem
+		from LevityDash.lib.ui.raised import _blur
+
+		effect = self.effect
+		item = self.item
+		bevel = next((e for e in self.stack if e.style == 'bevel'), None)
+		shadow = next((e for e in self.stack if e.style == 'shadow'), None)
+		rect = path.boundingRect()
+		offset = QPointF(0, 0)
+		reach = 0.0
+		if shadow is not None:
+			self.effect, saved = shadow, self.effect
+			offset = self._offset(self._lightFor(shadow), h)
+			self.effect = saved
+			reach = max(abs(offset.x()), abs(offset.y())) + shadow.softness * h * 2.5
+		pad = max(effect.depth * h * 2.5, reach, 0.05 * h)
+		box = rect.adjusted(-pad, -pad, pad, pad)
+		scale = 1.0
+		if (scene := item.scene()) is not None and scene.views():
+			t = item.deviceTransform(scene.views()[0].viewportTransform())
+			scale = math.hypot(t.m11(), t.m12()) or 1.0
+		scale = min(scale, math.sqrt(MAX_GOO_PIXELS / max(box.width() * box.height(), 1e-6)))
+		w, hh = max(2, math.ceil(box.width() * scale)), max(2, math.ceil(box.height() * scale))
+		image = QImage(w, hh, QImage.Format.Format_Alpha8)
+		image.fill(0)
+		painter = QPainter(image)
+		painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+		painter.scale(scale, scale)
+		painter.translate(-box.left(), -box.top())
+		painter.setPen(Qt.PenStyle.NoPen)
+		painter.setBrush(QColor(255, 255, 255))
+		painter.drawPath(path)
+		painter.end()
+		letters = np.frombuffer(image.constBits(), np.uint8).reshape(hh, image.bytesPerLine())[:, :w].astype(np.float32) / 255
+		radius = max(1.0, effect.depth * h * scale * 1.4)
+		blob = np.clip((_blur(letters, radius) - GOO_CUT) * GOO_GAIN + 0.5, 0, 1)
+		blob = np.maximum(blob, letters)
+		ink = self._ink()
+		rgb = np.empty((hh, w, 3), np.float32)
+		rgb[:] = (ink.redF(), ink.greenF(), ink.blueF())
+		if bevel is not None:
+			bl = self._lightFor(bevel)
+			dx, dy = _unit(*self._lean(bl))          # the way a shadow falls; the light is the other way
+			height = _blur(blob, max(1.0, bevel.depth * h * scale))
+			gy, gx = np.gradient(height)
+			k = 3.0 * max(1.0, bevel.depth * h * scale)
+			lit = np.clip((gx * dx + gy * dy) * k, -1, 1)   # gradient points inward: facing the light is along the fall
+			face = np.clip(lit, 0, 1)[..., None] * bevel.strength * (bl.strength or 1.0)
+			dark = np.clip(-lit, 0, 1)[..., None] * bevel.strength * (bl.strength or 1.0)
+			tone = _colour(bevel.color, QColor(120, 130, 160))
+			rgb = rgb + (1.0 - rgb) * face * 0.9
+			rgb = rgb + (np.array([tone.redF(), tone.greenF(), tone.blueF()], np.float32) - rgb) * dark * 0.8
+		alpha = blob
+		out = np.zeros((hh, w, 4), np.float32)
+		if shadow is not None:
+			sl = self._lightFor(shadow)
+			sx, sy = round(offset.x() * scale), round(offset.y() * scale)
+			moved = np.roll(np.roll(blob, sy, axis=0), sx, axis=1)
+			cast = _blur(moved, max(1.0, shadow.softness * h * scale)) * min(1.0, 0.8 * shadow.strength * sl.strength)
+			sc = _colour(shadow.color, QColor(0, 0, 0))
+			out[..., 0], out[..., 1], out[..., 2] = sc.redF() * cast, sc.greenF() * cast, sc.blueF() * cast
+			out[..., 3] = cast
+		inv = 1.0 - alpha
+		out[..., :3] = rgb * alpha[..., None] + out[..., :3] * inv[..., None]
+		out[..., 3] = alpha + out[..., 3] * inv
+		rgba = (np.clip(out, 0, 1) * 255 + .5).astype(np.uint8)
+		picture = QImage(rgba.data, w, hh, w * 4, QImage.Format.Format_RGBA8888_Premultiplied).copy()
+		shown = QGraphicsPixmapItem(QPixmap.fromImage(picture), item)
+		shown.setTransformationMode(Qt.TransformationMode.SmoothTransformation)
+		shown.setPos(box.topLeft())
+		shown.setScale(1.0 / scale)
+		shown.setZValue(0.05)
+		shown.setAcceptedMouseButtons(Qt.MouseButton.NoButton)
+		self.children.append(shown)
+		self._gooLight = (self._lightFor(shadow or bevel or effect))
+
+	def _stackLight(self) -> lightlib.Light:
+		"""The light this layer follows: a `goo` follows the light of the shadow or bevel it draws."""
+		if self.effect.style == 'goo':
+			other = next((e for e in self.stack if e.style == 'shadow'), None) or next((e for e in self.stack if e.style == 'bevel'), None)
+			if other is not None:
+				return self._lightFor(other)
+		return self._light()
+
+	def _lightFor(self, effect: TextEffect) -> lightlib.Light:
+		saved, self.effect = self.effect, effect
+		try:
+			return self._light()
+		finally:
+			self.effect = saved
 
 	# -- following the light --
 
@@ -239,7 +340,7 @@ class TextEffectLayer:
 		effect, item = self.effect, self.item
 		if effect is None or not isValid(item):
 			return
-		light = self._light()
+		light = self._stackLight()
 		if effect.style == 'shadow':
 			h = item.path().boundingRect().height()
 			offset = self._offset(light, h)

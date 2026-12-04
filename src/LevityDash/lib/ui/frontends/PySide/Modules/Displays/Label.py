@@ -515,7 +515,7 @@ class Label(Panel, ColorMixin, tag='label'):
 		return value.encode() if isinstance(value, ChangeSpec) else value
 
 	@StateProperty(key='text-effect', default=None, allowNone=True)
-	def textEffect(self) -> TextEffect | None:
+	def textEffect(self) -> tuple[TextEffect, ...] | None:
 		"""A lit look for the letters, drawn from their outline (opt-in; plain text is the default): `shadow` (a soft drop
 		shadow thrown by the real sun above the `[Location]`: long and sideways at sunrise and sunset, short and straight
 		down at noon, a faint one from the moon at night, none in the dark; `[Display] facing-direction` says which way
@@ -523,21 +523,24 @@ class Label(Panel, ColorMixin, tag='label'):
 		with rounded blobs). A depth may follow, `shadow 0.08`, or write `{style: extrude, depth: 0.12, light: top-left,
 		color: "#334", softness: 0.05, strength: 1}`. Every size is a share of the text's height. `light` is `sun`,
 		`top`, `top-left`, `top-right` or `{azimuth, altitude}`: a shadow follows the sun unless told otherwise, the other
-		looks are lit from the top left unless `light: sun`. Cascades through `shared:` like any label property."""
+		looks are lit from the top left unless `light: sun`. A list stacks several, `[goo, bevel, shadow]`; with a `goo` in it the others follow the blob. Cascades through `shared:` like any label property."""
 		return self.textBox._textEffect
 
 	@textEffect.setter
-	def textEffect(self, value: TextEffect | None):
+	def textEffect(self, value: tuple[TextEffect, ...] | None):
 		self.textBox.setTextEffect(value)
 
 	@textEffect.decode
-	def textEffect(self, value) -> TextEffect | None:
+	def textEffect(self, value) -> tuple[TextEffect, ...] | None:
 		from LevityDash.lib.ui import text_effect
-		return text_effect.parse(value)
+		return text_effect.parseAll(value) or None
 
 	@textEffect.encode
 	def textEffect(self, value):
-		return value.encode() if isinstance(value, TextEffect) else value
+		if isinstance(value, tuple):
+			encoded = [e.encode() for e in value]
+			return encoded[0] if len(encoded) == 1 else encoded
+		return value
 
 	@StateProperty(key='italic', default=False, dependencies={'geometry', 'text'})
 	def italic(self) -> bool:

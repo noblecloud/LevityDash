@@ -576,23 +576,30 @@ class Text(QGraphicsPathItem):
 	# -- text-effect (lib/ui/text_effect.py, frontends/PySide/texteffect.py) --
 
 	_textEffect = None
-	_effectLayer = None
+	_effectLayers = ()
 
 	def setTextEffect(self, effect):
-		"""A lit look for the letters (a sun-cast shadow, emboss, bevel, extrude, goo), or `None` for plain text."""
+		"""Lit looks for the letters (a sun-cast shadow, emboss, bevel, extrude, goo; a tuple stacks them), or `None`."""
+		if isinstance(effect, tuple) and not effect:
+			effect = None
 		self._textEffect = effect
 		self._applyTextEffect()
 
 	def _applyTextEffect(self):
-		layer = self._effectLayer
-		if self._textEffect is None:
-			if layer is not None:
-				layer.set(None)
-			return
-		if layer is None:
-			from LevityDash.lib.ui.frontends.PySide.texteffect import TextEffectLayer
-			layer = self._effectLayer = TextEffectLayer(self)
-		layer.set(self._textEffect)
+		from LevityDash.lib.ui.frontends.PySide.texteffect import TextEffectLayer
+		effects = self._textEffect or ()
+		if not isinstance(effects, tuple):
+			effects = (effects,)
+		layers = list(self._effectLayers)
+		while len(layers) > len(effects):
+			layers.pop().set(None)
+		while len(layers) < len(effects):
+			layers.append(TextEffectLayer(self))
+		self._effectLayers = tuple(layers)
+		goo = next((e for e in effects if e.style == 'goo'), None)
+		for layer, effect in zip(layers, effects):
+			layer.stack = effects
+			layer.set(effect)
 
 	# -- change-animation (lib/ui/value_change.py, frontends/PySide/valuechange.py) --
 

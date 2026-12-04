@@ -16,6 +16,9 @@ Written as a style name, a style and a depth (``shadow 0.08``), or a mapping::
 	text-effect: shadow
 	text-effect: {style: extrude, depth: 0.12, light: top-left, color: "#334"}
 
+A list stacks several (``[goo, bevel, shadow]``): when one of them is ``goo`` the others are built from the gooey
+shape, so a bevel and a shadow follow the blob and not the letters.
+
 Keys: ``style``; ``depth`` (how far the effect reaches, as a share of the text's height; every style has its own
 default); ``softness`` (``shadow`` only, the blur as a share of the height); ``light`` (``sun``, ``top``, ``top-left``,
 ``top-right`` or ``{azimuth, altitude}``; ``shadow`` defaults to ``sun``, the others to ``top-left``); ``color`` (the
@@ -28,7 +31,7 @@ import re
 from dataclasses import dataclass
 from typing import Any, Optional
 
-__all__ = ['STYLES', 'DEFAULT_DEPTH', 'TextEffect', 'parse']
+__all__ = ['STYLES', 'DEFAULT_DEPTH', 'TextEffect', 'parse', 'parseAll']
 
 STYLES = ('none', 'shadow', 'emboss', 'deboss', 'bevel', 'extrude', 'goo')
 #: How far each style reaches, as a share of the text's height.
@@ -82,6 +85,14 @@ def _share(value: Any, name: str, top: float = 1.0) -> float:
 	if not 0 <= number <= top:
 		raise ValueError(f'text-effect {name} must be between 0 and {top:g}, not {value!r}')
 	return number
+
+
+def parseAll(value: Any) -> tuple[TextEffect, ...]:
+	"""The effects a dashboard wrote: one, or a list stacked in order (``[goo, bevel, shadow]``). Empty for none."""
+	if isinstance(value, (list, tuple)):
+		return tuple(effect for item in value if (effect := parse(item)) is not None)
+	effect = parse(value)
+	return (effect,) if effect is not None else ()
 
 
 def parse(value: Any) -> Optional[TextEffect]:
