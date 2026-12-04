@@ -383,6 +383,12 @@ class TextEffectLayer:
 			halo = np.power(t, fade)
 			core = np.clip((inside - effect.erode * h * scale) + 0.5, 0.0, 1.0)
 			blob = np.maximum(halo, core)
+			# A finish over the assembled picture: blur the whole thing, then cut it. The blur is what runs nearby
+			# shapes together; the cut decides where the fused edge lands, and the core is laid back over the result
+			# so the picture can never thin away.
+			softened = _blur(blob, max(1.0, reach * 0.6))
+			blob = np.clip((softened - effect.cut) / effect.range, 0.0, 1.0)
+			blob = np.maximum(blob, core)
 			rgb = np.empty((hh, w, 3), np.float32)
 			rgb[:] = (ink.redF(), ink.greenF(), ink.blueF())
 			if bevel is not None:

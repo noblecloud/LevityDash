@@ -113,7 +113,7 @@ def _default_row(style: str) -> dict:
 	"""One effect entry, with only what the style's controls start from."""
 	row = {'style': style, 'depth': DEFAULT_DEPTH[style], 'softness': DEFAULT_SOFTNESS, 'strength': 1.0,
 	       'color': None, 'light': 'sun' if style == 'shadow' else 'top-left', 'azimuth': 100, 'altitude': 8,
-	       'wobble': 0.0, 'wobbleSpeed': 0.0, 'wobbleSize': 0.3, 'edge': 0.5, 'erode': 0.03, 'cut': 0.0, 'range': 1.0}
+	       'wobble': 0.0, 'wobbleSpeed': 0.0, 'wobbleSize': 0.3, 'edge': 0.5, 'erode': 0.03, 'cut': 0.6, 'range': 0.2}
 	return row
 
 
@@ -145,8 +145,8 @@ def _effect(row: dict) -> 'text_effect.TextEffect':
 	if style == 'goo':
 		kwargs['edge'] = round(float(row.get('edge', 0.5)), 3)
 		kwargs['erode'] = round(float(row.get('erode', 0.03)), 4)
-		kwargs['cut'] = round(float(row.get('cut', 0.0)), 3)
-		kwargs['range'] = round(float(row.get('range', 1.0)), 3)
+		kwargs['cut'] = round(float(row.get('cut', 0.6)), 3)
+		kwargs['range'] = round(float(row.get('range', 0.2)), 3)
 		kwargs['wobble'] = round(float(row.get('wobble', 0.0)), 4)
 		kwargs['wobbleSize'] = round(float(row.get('wobbleSize', 0.3)), 4)
 		kwargs['wobbleSpeed'] = round(float(row.get('wobbleSpeed', 0.0)), 2)
@@ -258,10 +258,10 @@ class EffectRow(QGroupBox):
 			self.fields['erode'] = self._number(form, row, 'erode', 'erode', 0.0, 0.3, 300, spec.get('erode', 0.03), 3,
 			                                    'How far the solid core pulls in from the letters, a share of the text height')
 			row += 1
-			self.fields['cut'] = self._number(form, row, 'cut', 'cut', 0.0, 1.0, 100, spec.get('cut', 0.0), 2,
+			self.fields['cut'] = self._number(form, row, 'cut', 'cut', 0.0, 1.0, 100, spec.get('cut', 0.6), 2,
 			                                  'Where the glow ramp starts, a share of its span: 0 at the core')
 			row += 1
-			self.fields['range'] = self._number(form, row, 'range', 'range', 0.01, 1.0, 100, spec.get('range', 1.0), 2,
+			self.fields['range'] = self._number(form, row, 'range', 'range', 0.01, 1.0, 100, spec.get('range', 0.2), 2,
 			                                    'How much of the span the ramp takes: 1 is the whole way out')
 			row += 1
 			self.fields['edge'] = self._number(form, row, 'edge', 'edge', 0.0, 1.0, 100, spec.get('edge', 0.5), 2,

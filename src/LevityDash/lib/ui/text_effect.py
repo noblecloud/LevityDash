@@ -55,8 +55,8 @@ class TextEffect:
 	wobbleSpeed: float = 0.0   # goo only: wobbles per second; 0 is a frozen, irregular edge
 	wobbleSize: float = 0.3    # goo only: the size of one ripple of the edge, a share of the text height
 	edge: float = 0.5          # goo only: 0 a melting, soft edge; 1 a crisp cut edge
-	cut: float = 0.0          # goo only: where the glow ramp starts, 0-1 of its span
-	range: float = 1.0        # goo only: how much of that span the ramp takes, 0-1
+	cut: float = 0.6          # goo only: the finish cut through the blurred picture, 0-1
+	range: float = 0.2        # goo only: how narrow the finish cut is, 0-1
 	erode: float = 0.03       # goo only: how far the solid core pulls in from the letters, a share of the height
 
 	def __post_init__(self):
@@ -89,9 +89,9 @@ class TextEffect:
 			out['wobble-size'] = self.wobbleSize
 		if self.edge != 0.5:
 			out['edge'] = self.edge
-		if self.cut:
+		if self.cut != 0.6:
 			out['cut'] = self.cut
-		if self.range != 1.0:
+		if self.range != 0.2:
 			out['range'] = self.range
 		if self.erode != 0.03:
 			out['erode'] = self.erode
