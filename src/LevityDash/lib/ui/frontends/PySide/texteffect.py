@@ -214,7 +214,16 @@ class TextEffectLayer:
 		if effect is None or not isValid(item) or item.path().isEmpty():
 			return
 		path = item.path()
-		h = item.path().boundingRect().height()
+		# `corner` fattens the glyphs with a wide pen at paint time, so `path()` is the lightened skeleton: an effect
+		# built from it sits inside the painted letters (a goo that blooms inward, the text showing around it).
+		# Stroke the path by that pen first, so every effect follows the silhouette the reader actually sees.
+		if (width := getattr(item, '_cornerWidth', 0.0)) > 0:
+			stroker = QPainterPathStroker()
+			stroker.setWidth(width)
+			stroker.setJoinStyle(Qt.PenJoinStyle.RoundJoin)
+			stroker.setCapStyle(Qt.PenCapStyle.RoundCap)
+			path = path.united(stroker.createStroke(path))
+		h = path.boundingRect().height()
 		if h <= 0:
 			return
 		light = self._stackLight()
