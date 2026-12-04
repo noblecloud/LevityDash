@@ -260,6 +260,34 @@ def test_timeseries_values_without_measurement_or_fallback_stays_untyped():
 	assert payload['unit'] is None
 
 
+def test_timeseries_values_convert_stored_base_units_into_the_board_unit():
+	# Stored history rows come back in the plugin's base unit (Celsius) while the live points are Fahrenheit.
+	# Encoding them as one class without converting drew a 2.45 C point as 2.45 F: a dip to freezing in the
+	# middle of a mild night.
+	t = datetime(2026, 12, 4, 6, tzinfo=timezone.utc)
+	items = [
+		_item(wu.Temperature.Celsius(2.45), t),
+		_item(wu.Temperature.Celsius(2.73), t),
+		_item(wu.Temperature.Fahrenheit(36.4), t),
+	]
+	payload = json.loads(json.dumps(encode_timeseries_values(items)))
+	assert payload['cls'] == 'Fahrenheit'
+	assert abs(payload['values'][0] - 36.41) < 0.05
+	decoded = decode_timeseries_values(payload)
+	assert isinstance(decoded[0][1], wu.Temperature.Fahrenheit)
+	assert abs(float(decoded[0][1]) - 36.41) < 0.05
+
+
+def test_timeseries_values_fallback_sets_the_unit_of_a_stored_only_window():
+	# A window entirely in the past has only Celsius stored points; the container's current Fahrenheit reading
+	# still decides the batch unit, so the past converts and the board's axis stays in Fahrenheit.
+	t = datetime(2026, 12, 4, 6, tzinfo=timezone.utc)
+	items = [_item(wu.Temperature.Celsius(2.45), t)]
+	payload = json.loads(json.dumps(encode_timeseries_values(items, fallback=wu.Temperature.Fahrenheit(36.4))))
+	assert payload['cls'] == 'Fahrenheit'
+	assert abs(payload['values'][0] - 36.41) < 0.05
+
+
 def test_empty_timeseries_encodes_to_none():
 	assert encode_timeseries_values([]) is None
 	assert decode_timeseries_values(None) == []

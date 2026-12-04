@@ -261,19 +261,34 @@ def encode_timeseries_values(items: Sequence[Any], fallback: Any = None) -> Opti
 	from stored floats)."""
 	if not items:
 		return None
-	# A series can mix stored history points (plain floats, from MeasurementTimeSeries.backfill) with live
-	# observation points (a Measurement): resolving the class from the first item alone would see a float and send
-	# cls=None for the whole batch, so every consumer lost its unit. Scan for the first Measurement instead. A
-	# series built entirely from floats has no unit to recover here and stays untyped.
-	first_value = next((item.value for item in items if isinstance(item.value, Measurement)), None)
-	if first_value is None:
-		first_value = fallback if isinstance(fallback, Measurement) else items[0].value
+	# The batch unit is the unit the board shows, so prefer the container's current reading (the backend passes it as
+	# `fallback`), then the newest Measurement in the batch (live points are appended after the backfilled past),
+	# then the first item. Stored history points come back in the plugin's base unit, so picking the oldest would
+	# encode a Celsius past as if it were the board's Fahrenheit.
+	measurements = [item.value for item in items if isinstance(item.value, Measurement)]
+	if isinstance(fallback, Measurement):
+		first_value = fallback
+	elif measurements:
+		first_value = measurements[-1]
+	else:
+		first_value = items[0].value
 	is_measurement = isinstance(first_value, Measurement)
 	timestamps = []
 	values = []
 	for item in items:
 		timestamps.append(item.timestamp.astimezone(timezone.utc).timestamp())
-		values.append(float(item.value))
+		value = item.value
+		# A backfilled series mixes units: stored history numbers come back as the plugin's base-unit
+		# measurement (Celsius for temperature) while the live points are in the unit the board shows. The
+		# batch is encoded as one class, so each point is converted into that class's unit first - otherwise
+		# a 2.45 C point is read as 2.45 F and the graph dips to freezing in the middle of a mild night.
+		if is_measurement and isinstance(value, Measurement) and type(value) is not type(first_value):
+			try:
+				factor, offset = first_value.get_conversion(type(value))
+				value = float(value) * factor + offset
+			except Exception:
+				value = float(value)
+		values.append(float(value))
 	payload = {
 		'v': WIRE_VERSION,
 		'unit': getattr(first_value, 'unit', None) if is_measurement else None,
