@@ -218,6 +218,8 @@ def _cached(url: str, path: Path, ttl: float, fetcher: Optional[Callable], now: 
 			return path.read_bytes()
 		except OSError:
 			raise
+	if not body:
+		raise OSError(f'{url} answered with nothing')
 	_write(path, body)
 	return body
 
@@ -349,6 +351,8 @@ def _overpassQuery(bounds: tuple[float, float, float, float], classes: Sequence[
 def _parseRoads(body: bytes, classes: Sequence[str]) -> list[Line]:
 	"""Overpass's `out geom` ways as road lines, only the classes asked for."""
 	document = json.loads(body)
+	if 'elements' not in document:
+		raise ValueError(document.get('remark') or 'Overpass answered without elements')
 	lines = []
 	for element in document.get('elements') or []:
 		highway = (element.get('tags') or {}).get('highway')

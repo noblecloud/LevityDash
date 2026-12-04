@@ -124,6 +124,20 @@ def test_roads_are_parsed_by_class_and_cached_for_the_week(tmp_path):
 	assert len(calls) == before
 
 
+def test_an_overpass_error_is_not_cached_as_an_empty_map(tmp_path):
+	basemap.clearMemoryCache()
+	real = _fetcher([])
+
+	def fetch(url, data=None):
+		if 'overpass' in url:
+			return json.dumps({'remark': 'runtime error: the queue is full'}).encode()
+		return real(url, data)
+
+	data = basemap.load((0.0, 0.0), 10.0, 'roads', directory=tmp_path, fetcher=fetch)
+	assert [line for line in data.lines if line.kind == 'road'] == []
+	assert not list((tmp_path/'roads').glob('*.json')), 'a failed query is a miss, not an empty map kept for a week'
+
+
 def test_an_offline_start_is_an_empty_map_not_an_error(tmp_path):
 	def offline(url, data=None):
 		raise OSError('no network')

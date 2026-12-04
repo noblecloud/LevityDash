@@ -885,8 +885,8 @@ class Polar(Panel, tag='polar'):
 		if radius < 12 or top <= 0:
 			return
 		key = (
-			round(center[0], 4), round(center[1], 4), round(float(top), 4), self._basemap, round(radius, 1),
-			self._basemapStyleKey(look),
+			round(center[0], 4), round(center[1], 4), round(float(top), 4), self._basemap,
+			round(radius/8.0)*8.0, self._basemapStyleKey(look),
 		)
 		if key == self._basemapKey:
 			return
