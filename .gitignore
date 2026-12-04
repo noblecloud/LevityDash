@@ -172,6 +172,8 @@ graft/
 
 # agent/tooling caches — regenerable, machine-local
 .codegraph/
+# a basemap vector cache pointed into the tree with LEVITY_BASEMAP_CACHE
+.basemap-cache/
 .memmy/
 openspec/
 opencode.jsonc

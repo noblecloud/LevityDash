@@ -857,6 +857,7 @@ Tag: `polar`  ·  class `Polar`
 | `glyphs` | `True` |  |
 | `glyph-scale` | `1.0` |  |
 | `trail` | `True` |  |
+| `basemap` | `'off'` | `off` \| `outline` \| `roads`: land, coast and borders, and optionally the major roads, under a radar. |
 | `altitudes` | `True` |  |
 | `window` | `'today'` |  |
 | `sectors` | `16` |  |

@@ -4614,6 +4614,7 @@ items:
           labels: 4
           sweep: true
           rings: 3
+          basemap: outline
           accent: $info
           gradient:
           - at: 0
