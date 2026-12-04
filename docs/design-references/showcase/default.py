@@ -122,7 +122,7 @@ def data(rooms=INDOOR, name='default'):
 TEMP_FONT = 'Allo Variable'
 
 
-def tempAxes(lo=300, hi=800, low='32°F', high='95°F', corner=True):
+def tempAxes(lo=200, hi=900, low='32°F', high='95°F', corner=True):
 	"""`corner` rounds the strokes as it warms."""
 	axes = {'range': [low, high], 'wght': [lo, hi], 'ROND': [0, 100], 'opsz': 32}
 	if corner:
