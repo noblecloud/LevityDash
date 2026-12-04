@@ -387,7 +387,9 @@ vec4 contrail(vec2 res, float span, vec3 rd, vec3 sunDir, vec3 sunCol, vec3 ambT
     float fb = data1.z - fa * 4096.0;
     vec2 f = fragCoord;
     vec2 ab = b - a;
-    float s = clamp(dot(f - a, ab) / max(dot(ab, ab), 1e-3), 0.0, 1.0);
+    float s0 = dot(f - a, ab) / max(dot(ab, ab), 1e-3);
+    float s = clamp(s0, 0.0, 1.0);
+    float ends = 1.0 - smoothstep(0.0, 0.02, s0 - 1.0);  // no round cap at the old end
     vec2 side = f - (a + ab * s);
     float across = length(side) / res.y * span;  // km
     float sgn = sign(ab.x * side.y - ab.y * side.x);
@@ -398,53 +400,45 @@ vec4 contrail(vec2 res, float span, vec3 rd, vec3 sunDir, vec3 sunCol, vec3 ambT
     vec2 w = P.xz + WINDV * T * 0.03;
     // Two parallel lines, one from each side of the aircraft (the wingtip vortices keep them apart). Each
     // spreads with age and they drift slowly apart, so they blur into one band only late in the trail.
-    float old = smoothstep(15.0, 120.0, age);
-    // An old trail is no tube: its middle wanders, its width breathes along the length, its edges erode
-    // into wisps, and ice falling out of it is sheared into a skirt of streaks on one side.
     vec2 dir = normalize(vec2(ab.x, -ab.y));
     float along = dot(w, dir);
-    float xs = across * sgn - (fbm(vec3(along * 0.9, 2.0, 0.0), 3) - 0.5) * 0.22 * old;
-    float hw = (0.003 + 0.0032 * pow(age, 0.75)) * mix(1.0, 0.45 + 1.1 * fbm(vec3(along * 1.4, 3.0, 0.0), 3), old);
-    // The exhaust starts as one line per engine (engines spread along ~0.7 of the span), and is wound
-    // into the two wingtip vortices, pi/4 of the span apart, within the first ~15 s.
-    float vortex = WINGSPAN * 0.785 * 0.5 + 0.00015 * age;
+    float xs = across * sgn;
+    // The exhaust starts as one line per engine (engines along ~0.7 of the span) and is wound into the two
+    // wingtip vortices, pi/4 of the span apart, within ~15 s. From then on each vortex line is its own
+    // cloud: it puffs out on its own (its own width, wobble and lumps), and the two drift slowly apart, so
+    // the trail stays two lines with sky between them rather than one band spreading as a whole.
     float roll = smoothstep(0.0, 15.0, age);
-    float base = 0.0;
-    float sharp = mix(4.0, 1.6, smoothstep(0.0, 20.0, age));
-    if (ENGINES >= 3 && roll < 1.0) {
-        float inner = WINGSPAN * 0.13, outer = WINGSPAN * 0.3;
-        for (int e = 0; e < 4; e++) {
-            float pos = (e < 2 ? inner : outer) * (e % 2 == 0 ? 1.0 : -1.0);
-            pos = mix(pos, vortex * sign(pos), roll);
-            float x = (xs - pos) / hw;
-            base += exp(-x * x * sharp);
-        }
-        base = min(base, 1.0);
-    } else {
-        float pos = ENGINES == 1 ? mix(0.0, vortex, roll) : mix(WINGSPAN * 0.15, vortex, roll);
-        float x1 = (xs - pos) / hw, x2 = (xs + pos) / hw;
-        base = min(1.0, exp(-x1 * x1 * sharp) + exp(-x2 * x2 * sharp));
-    }
-    float split = vortex;
-    // Bigger aircraft burn more fuel: a denser trail. Thinner air higher up: a fainter one.
+    float gap = WINGSPAN * 0.785 * 0.5 + 0.00035 * age;
     float heft = mix(0.75, 1.15, smoothstep(20.0, 70.0, WINGSPAN * 1000.0)) * mix(1.1, 0.85, smoothstep(9.0, 12.5, ALT));
-    float n = fbm(vec3(w * 7.0, 1.7), 4);
-    float k = 0.7 * smoothstep(1.0, 40.0, age) + 0.25 * smoothstep(0.5 * LIFE, LIFE, age);
-    float prof = clamp((base - (1.0 - n) * k) / max(1.0 - (1.0 - n) * k, 0.05), 0.0, 1.0);
-    float skirtX = max(xs - split, 0.0) / (hw * 4.0);
-    float streak = smoothstep(0.42, 0.75, fbm(vec3(along * 22.0, xs * 3.0, 5.0), 3));
-    float skirt = exp(-skirtX * 1.5) * step(0.0, xs) * streak * 0.45 * old * smoothstep(0.0, 0.3, skirtX * 4.0);
-    prof = max(prof, skirt);
-    // Along the trail: knots a few tens of metres apart (the beaded look of a fresh trail), then patches
-    // and gaps hundreds of metres long as it ages, so it never reads as an even tube.
-    float knots = fbm(vec3(along * 25.0, xs * 40.0, 4.2), 3);
-    float patches = fbm(vec3(along * 2.5, 0.0, 7.0), 4);
-    float tex = mix(1.0, mix(0.7, 1.15, knots), smoothstep(0.5, 15.0, age))
-              * mix(1.0, smoothstep(0.2, 0.75, patches) * 1.3, smoothstep(5.0, 90.0, age));
-    // A ragged, faint fringe of ice around the core.
-    float fringe = exp(-max(abs(xs) - split, 0.0) / (hw * 2.5)) * smoothstep(0.5, 0.8, fbm(vec3(w * 14.0, 9.0), 3));
-    prof = max(prof, fringe * 0.35 * smoothstep(3.0, 40.0, age));
-    float dens = 1.15 * heft * pow(0.006 / max(hw, 0.006), 0.3) * prof * tex;
+    float erode = 0.6 * smoothstep(5.0, 90.0, age) + 0.35 * smoothstep(0.5 * LIFE, LIFE, age);
+    int lines = (ENGINES >= 3 && roll < 1.0) ? 4 : 2;
+    float dens = 0.0;
+    for (int e = 0; e < 4; e++) {
+        if (e >= lines) break;
+        float side = (e % 2 == 0) ? 1.0 : -1.0;
+        float id = float(e % 2) * 17.3;  // the two vortex lines differ; engine lines on one side share
+        float start = lines == 4 ? (e < 2 ? 0.13 : 0.3) * WINGSPAN : (ENGINES == 1 ? 0.0 : 0.15 * WINGSPAN);
+        float centre = side * mix(start, gap, roll);
+        // Each line wobbles and swells along its length with its own noise.
+        float wob = (fbm(vec3(along * 3.0, id, 1.0), 3) - 0.5) * 0.9;
+        float swell = 0.55 + 0.9 * fbm(vec3(along * 4.0, id + 5.0, 2.0), 3);
+        float lw = (0.002 + 0.0011 * pow(age, 0.72) + 0.00012 * max(age - 40.0, 0.0)) * mix(1.0, swell, smoothstep(5.0, 60.0, age));
+        centre += wob * lw * smoothstep(5.0, 60.0, age);
+        float x = (xs - centre) / lw;
+        float core = exp(-x * x * mix(3.0, 1.4, smoothstep(0.0, 30.0, age)));
+        // Lumps along each line (the beads of an ageing vortex), then its edge eroded by fine noise.
+        float lumps = fbm(vec3(along * 18.0, x * 0.6 + id, 4.2), 3);
+        core *= mix(1.0, 0.65 + 0.6 * lumps, smoothstep(3.0, 40.0, age));
+        float n = fbm(vec3(w * 9.0 + id, 1.7), 4);
+        float k = erode * (1.0 - n);
+        core = clamp((core - k) / max(1.0 - k, 0.05), 0.0, 1.0);
+        // A soft, ragged halo of ice around each line, growing as it ages.
+        float halo = exp(-abs(x) * 0.9) * smoothstep(0.35, 0.75, fbm(vec3(w * 16.0 + id, 9.0), 3));
+        core = max(core, halo * 0.4 * smoothstep(5.0, 60.0, age));
+        float thin = pow(0.002 / lw, 0.35);
+        dens += core * thin * (lines == 4 ? 0.65 : 1.0);
+    }
+    dens = min(dens, 1.0) * 1.1 * heft * ends;
     // Forms ~100 m behind the aircraft, fades over the last half of its life.
     dens *= smoothstep(0.0, 0.45, age) * (1.0 - smoothstep(0.45 * LIFE, LIFE, age));
     dens *= cloudsBelow(rd, ALT);

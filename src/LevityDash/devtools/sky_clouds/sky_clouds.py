@@ -142,7 +142,7 @@ class CloudSky(QCanvasPainterWidget):
 				self.brush.setData2(QVector4D(math.radians(o.sun_az), math.radians(o.sun_el), math.radians(o.wind),
 					min(4095, round(life)) * 1000 + round(o.wind_speed * 100)))
 				self.brush.setData4(QVector4D(self._types(1) + 1000 * min(engines, 8) + 10000 * round(span_m), pack(a), pack(b), self.clock))
-				widest = (span_m / 1000 * 0.4 + 0.00015 * ageB + 2.2 * (0.003 + 0.0032 * ageB ** 0.75) + 0.05) / o.span * h
+				widest = (span_m / 1000 * 0.4 + 0.00035 * ageB + 7.0 * (0.002 + 0.0011 * ageB ** 0.72 + 0.00012 * max(ageB - 40, 0))) / o.span * h
 				painter.setLineWidth(max(6.0, widest * 2.0 + 4.0))
 				painter.setStrokeStyle(self.brush)
 				painter.beginPath()
@@ -202,7 +202,7 @@ class Flight:
 				# Pass close to the centre of the view, entering from well outside it.
 				off = r.uniform(-0.7, 0.7) * self.reach
 				mid = (self.centre[0] - d[1] * off, self.centre[1] + d[0] * off)
-				enter = (mid[0] - d[0] * self.reach * 1.6, mid[1] - d[1] * self.reach * 1.6)
+				enter = (mid[0] - d[0] * self.reach * 3.0, mid[1] - d[1] * self.reach * 3.0)
 				flown = clock - start
 				head = (enter[0] + d[0] * self.SPEED * flown, enter[1] + d[1] * self.SPEED * flown)
 				type_, alt = r.choice(self.TRAFFIC)
