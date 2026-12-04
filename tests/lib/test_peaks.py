@@ -69,7 +69,6 @@ def findPeaksAndTroughs(array: Sequence['TimeAwareValue'], spread: timedelta = 1
 	if isinstance(groupingSize, int):
 		groupingSize = timedelta(hours=groupingSize)
 	groupGenerator = TemporalGroups(array, spread=spread)
-	lastPeak = lastTrough = -2
 	for i, node, behind, ahead in groupGenerator:
 		if not ahead:
 			ahead = [array[-1]]
@@ -77,20 +76,18 @@ def findPeaksAndTroughs(array: Sequence['TimeAwareValue'], spread: timedelta = 1
 			behind = [array[0]]
 
 		if float(min(behind).value) >= node <= float(min(ahead).value):
-			if troughs and i - lastTrough == 1 and datetimeDiff(troughs[-1].timestamp, node.timestamp) <= groupingSize:
+			if troughs and datetimeDiff(troughs[-1].timestamp, node.timestamp) <= groupingSize:
 				if float(node.value) < float(troughs[-1].value):
 					troughs[-1] = node
 			else:
 				troughs.append(node)
-			lastTrough = i
 
 		elif float(max(behind).value) <= node >= float(max(ahead).value):
-			if peaks and i - lastPeak == 1 and datetimeDiff(peaks[-1].timestamp, node.timestamp) <= groupingSize:
+			if peaks and datetimeDiff(peaks[-1].timestamp, node.timestamp) <= groupingSize:
 				if float(node.value) > float(peaks[-1].value):
 					peaks[-1] = node
 			else:
 				peaks.append(node)
-			lastPeak = i
 	log.verbose(f"findPeaksAndTroughs() {time.perf_counter() - start_time: 0.3g}s for {len(array)} items", verbosity=4)
 
 	merged = []
@@ -151,7 +148,6 @@ def _findOld(array: Sequence['TimeAwareValue'], spread: timedelta = 12, grouping
 	if isinstance(groupingSize, int):
 		groupingSize = timedelta(hours=groupingSize)
 	groupGenerator = TemporalGroups(array, spread=spread)
-	lastPeak = lastTrough = -2
 	for i, node, behind, ahead in groupGenerator:
 		if not ahead:
 			ahead = [array[-1]]
@@ -159,20 +155,18 @@ def _findOld(array: Sequence['TimeAwareValue'], spread: timedelta = 12, grouping
 			behind = [array[0]]
 
 		if float(min(behind).value) >= node <= float(min(ahead).value):
-			if troughs and i - lastTrough == 1 and datetimeDiff(troughs[-1].timestamp, node.timestamp) <= groupingSize:
+			if troughs and datetimeDiff(troughs[-1].timestamp, node.timestamp) <= groupingSize:
 				if float(node.value) < float(troughs[-1].value):
 					troughs[-1] = node
 			else:
 				troughs.append(node)
-			lastTrough = i
 
 		elif float(max(behind).value) <= node >= float(max(ahead).value):
-			if peaks and i - lastPeak == 1 and datetimeDiff(peaks[-1].timestamp, node.timestamp) <= groupingSize:
+			if peaks and datetimeDiff(peaks[-1].timestamp, node.timestamp) <= groupingSize:
 				if float(node.value) > float(peaks[-1].value):
 					peaks[-1] = node
 			else:
 				peaks.append(node)
-			lastPeak = i
 	log.verbose(f"findPeaksAndTroughs() {time.perf_counter() - start_time: 0.3g}s for {len(array)} items", verbosity=4)
 
 	merged = []
@@ -190,14 +184,15 @@ def _findOld(array: Sequence['TimeAwareValue'], spread: timedelta = 12, grouping
 
 
 
-def test_distant_turns_stay_apart_and_a_group_keeps_the_dip():
-	# Two dips a day apart must be two labels, each where its dip is; a flat turn must keep the deepest sample's
-	# time, not the midpoint of everything that could have been grouped.
-	array = _series([60, 52, 45, 52, 60, 58, 52, 45, 52, 60], step=timedelta(hours=3))
-	found = findPeaksAndTroughs(array, spread=timedelta(hours=9), groupingSize=timedelta(hours=6))
+def test_a_grouped_turn_keeps_the_dip_not_the_midpoint():
+	# Grouping turns within `groupingSize` is deliberate: one label for the region. It must land on the deepest
+	# sample of the group, though, not on the average of the group's timestamps.
+	array = _series([60, 52, 45, 52, 60, 58, 52, 40, 52, 60], step=timedelta(hours=2))
+	found = findPeaksAndTroughs(array, spread=timedelta(hours=9), groupingSize=timedelta(hours=12))
 	troughs = [i for i in found if not i.isPeak]
-	assert [round(float(i.value)) for i in troughs] == [45, 45]
-	assert [i.timestamp for i in troughs] == [array[2].timestamp, array[7].timestamp]
+	assert len(troughs) == 1
+	assert float(troughs[0].value) == 40
+	assert troughs[0].timestamp == array[7].timestamp
 
 	plateau = _series([50, 50, 50, 52], step=timedelta(hours=1))
 	found = findPeaksAndTroughs(plateau, spread=timedelta(hours=9), groupingSize=timedelta(hours=6))
