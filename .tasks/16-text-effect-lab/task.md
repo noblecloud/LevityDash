@@ -1,5 +1,5 @@
 ---
-status: OPEN
+status: DONE
 priority: low
 depends_on: []
 finishes_after: []
