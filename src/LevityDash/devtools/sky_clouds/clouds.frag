@@ -8,7 +8,7 @@ QC_INCLUDE "customfrag.glsl"
 //   high (thin sheet): 0 cirrus, 1 cirrostratus, 2 cirrocumulus
 // Plus sun glow, 22 degree halo and lens ghosts. Time comes from the host (data4.w), not iTime.
 //
-// data1 = (width px, height px, wispiness 0..2, view: round(altitude km * 10) * 1000 + pitch deg + 100)
+// data1 = (width px, height px, wispiness 0..2, view: round(span km * 10) * 1000 + tilt deg + 100)
 // data2 = (sun azimuth rad from the view direction, sun elevation rad, wind direction rad, wind speed)
 // data3 = (low cover, mid cover, high cover, storm 0..1)
 // data4 = (low type, mid type, high type, time s)
@@ -111,7 +111,7 @@ Layer layerFor(int which) {
         if (k == 1) { L.base = 0.9; L.top = 1.9; L.cell = 0.35; }
         else if (k == 2) { L.base = 0.5; L.top = 1.1; L.cell = 0.12; L.extinction = 7.0; L.grey = 0.35; }
         else if (k == 3) { L.base = 1.0; L.top = 9.0; L.cell = 0.10; L.extinction = 11.0; L.grey = 0.7; }
-        else { L.kind = 0; L.base = 1.4; L.top = 7.0; L.cell = 0.18; }
+        else { L.kind = 0; L.base = 1.4; L.top = 4.6; L.cell = 0.16; }
     } else {
         int k = int(data4.y + 0.5);
         L.cover = data3.y;
@@ -190,16 +190,21 @@ float cumulusShape(vec3 p, float base, float cover, float towerTop) {
 float density(vec3 p, Layer L, bool cheap) {
     float h = (p.y - L.base) / (L.top - L.base);
     if (h < 0.0 || h > 1.0) return 0.0;
-    float cov = L.kind == 0 ? 0.0 : coverage(p.xz, L);
-    if (L.kind != 0 && cov <= 0.0) return 0.0;
+    float cov = coverage(p.xz, L);
+    if (cov <= 0.0) return 0.0;
     vec3 q = p + vec3(WINDV.x, 0.0, WINDV.y) * T * 0.05 + vec3(0.0, -T * 0.01, 0.0);
     float d;
     if (L.kind == 0) {
-        // Cumulus: 3D heaps (cumulusShape), their surface broken into cauliflower lumps by billow noise.
-        float shape = cumulusShape(p + vec3(WINDV.x, 0.0, WINDV.y) * T * 0.02, L.base, L.cover, L.top - L.base);
-        if (shape <= 0.0) return 0.0;
-        d = clamp(shape * 2.2, 0.0, 1.0);
-        d = remap(d, (1.0 - billow(q * 2.6, cheap || FAR > 0.5 ? 2 : 4)) * 0.7, 1.0, 0.0, 1.0);
+        // Cumulus: big masses from the coverage field. Each mass is a dome whose height follows the field
+        // (some low, some tall), with a flat, slightly ragged base; two scales of billow noise break the
+        // surface into the heaped, cauliflower lumps that catch the sun.
+        float tower = mix(0.35, 1.0, smoothstep(0.25, 0.75, fbm(vec3(p.xz * 0.06 + L.offset, 9.0), 2)));
+        float hb = h - 0.02 * (fbm(vec3(p.xz * 0.8, 4.0), 2) - 0.5);
+        float hmax = pow(cov, 0.6) * tower;
+        d = clamp((hmax - hb) * 5.0, 0.0, 1.0) * smoothstep(0.0, 0.03, hb);
+        if (d <= 0.0) return 0.0;
+        d = remap(d, (1.0 - billow(q * 0.9, cheap ? 1 : 3)) * 0.55, 1.0, 0.0, 1.0);
+        if (!cheap && d > 0.0) d = remap(d, (1.0 - billow(q * 3.2, 2)) * 0.3, 1.0, 0.0, 1.0);
         if (!cheap && d > 0.0) d = erode(d, q, h, cov, 1.0);
     } else if (L.kind == 1) {
         // Stratocumulus: a lumpy, mostly joined deck with darker gaps between rolls.
@@ -317,31 +322,36 @@ void main()
 
     vec2 uv = (fragCoord - 0.5 * res) / res.y;
     uv.y = -uv.y;
-    float fov = tan(radians(70.0) * 0.5) * 2.0;
-    float alt = floor(data1.w / 1000.0) / 10.0;
-    float pitch = radians(mod(data1.w, 1000.0) - 100.0);
-    RO = vec3(0.0, alt, 0.0);
-    vec3 fwd = vec3(0.0, sin(pitch), cos(pitch));
-    vec3 up = vec3(0.0, cos(pitch), -sin(pitch));
+    // Orthographic camera looking up through the layers: parallel rays, so no horizon and no vanishing
+    // point; the sky reads as a flat window, as a dashboard background should. `tilt` leans the view from
+    // the zenith so cloud sides show; `span` is the width of sky across the screen height, in km.
+    float span = floor(data1.w / 1000.0) / 10.0;
+    float tilt = radians(mod(data1.w, 1000.0) - 100.0);
+    vec3 fwd = vec3(0.0, cos(tilt), sin(tilt));
+    vec3 up = vec3(0.0, -sin(tilt), cos(tilt));
     vec3 right = vec3(1.0, 0.0, 0.0);
-    vec3 rd = normalize(fwd + (uv.x * right + uv.y * up) * fov);
-
+    vec3 rd = fwd;
+    RO = (uv.x * right + uv.y * up) * span;
+    // A virtual perspective ray only for sky colour, sun glow, halo and phase, so they sit in the frame.
+    float fov = tan(radians(70.0) * 0.5) * 2.0;
+    vec3 vrd = normalize(fwd + (uv.x * right + uv.y * up) * fov);
+    float alt = RO.y;
     vec3 sunDir = normalize(vec3(sin(data2.x) * cos(data2.y), sin(data2.y), cos(data2.x) * cos(data2.y)));
-    float mu = dot(rd, sunDir);
+    float mu = dot(vrd, sunDir);
     float sunAngle = acos(clamp(mu, -1.0, 1.0));
     float day = smoothstep(-0.10, 0.15, sunDir.y);
 
     // Sky.
-    float el = abs(rd.y);  // below the horizon (camera in the air) the sky simply continues: no ground, no haze
+    float el = clamp(vrd.y, 0.0, 1.0);
     vec3 sky = mix(vec3(0.60, 0.74, 0.90), vec3(0.10, 0.27, 0.62), pow(el, 0.5));
     sky += vec3(1.0, 0.85, 0.65) * pow(max(mu, 0.0), 6.0) * 0.30;
     sky = mix(sky, vec3(0.38, 0.42, 0.48) * (0.75 + 0.35 * el), storm * 0.9);
     sky *= mix(0.06, 1.0, day);
     vec3 col = sky;
     // Draw the high sheet and the two raymarched layers far to near, so any camera height composites right.
-    vec3 sunCol = vec3(1.0, 0.95, 0.86) * mix(5.0, 1.4, storm) * day;
-    vec3 ambTop = mix(vec3(0.60, 0.72, 0.95), vec3(0.42, 0.46, 0.52), storm) * mix(0.05, 1.0, day);
-    vec3 ambBot = ambTop * vec3(0.72, 0.75, 0.82);
+    vec3 sunCol = vec3(1.0, 0.95, 0.86) * mix(7.5, 1.4, storm) * day;
+    vec3 ambTop = mix(vec3(0.52, 0.64, 0.88), vec3(0.42, 0.46, 0.52), storm) * mix(0.05, 1.0, day);
+    vec3 ambBot = ambTop * vec3(0.80, 0.83, 0.90);
     float phase = mix(hg(mu, 0.6) * 0.6 + hg(mu, -0.25) * 0.4, 1.0 / PI4, storm);
     const float HIGH_ALT = 9.0;
     Layer mid = layerFor(1);
@@ -407,7 +417,7 @@ void main()
     }
 
     // Sun disc, glow, 22-degree halo and lens ghosts, dimmed by the clouds in front.
-    float vis = day * (1.0 - storm) * transmit * smoothstep(-0.02, 0.01, rd.y + 0.02 * float(alt <= 0.0));
+    float vis = day * (1.0 - storm) * transmit;
     col += vec3(1.0, 0.95, 0.85) * (exp(-sunAngle * sunAngle * 9000.0) * 6.0 + exp(-sunAngle * 18.0) * 0.45) * vis;
     float haloK = vis * (0.3 + highCover * (highKind == 1 ? 3.0 : 1.0));
     float r22 = 0.3840;

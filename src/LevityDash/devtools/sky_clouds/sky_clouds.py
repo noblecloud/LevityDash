@@ -62,7 +62,7 @@ class CloudSky(QCanvasPainterWidget):
 	def setUniforms(self):
 		o = self.o
 		w, h = self._pixels.width(), self._pixels.height()
-		self.brush.setData1(QVector4D(w, h, o.wisp, round(o.altitude * 10) * 1000 + max(-89.0, min(89.0, o.pitch)) + 100))
+		self.brush.setData1(QVector4D(w, h, o.wisp, round(o.span * 10) * 1000 + max(0.0, min(80.0, o.tilt)) + 100))
 		self.brush.setData2(QVector4D(math.radians(o.sun_az), math.radians(o.sun_el), math.radians(o.wind), o.wind_speed))
 		self.brush.setData3(QVector4D(o.low, o.mid, o.high, o.storm))
 		self.brush.setData4(QVector4D(LOW.index(o.low_type), MID.index(o.mid_type), HIGH.index(o.high_type), self.clock))
@@ -98,7 +98,7 @@ class CloudSky(QCanvasPainterWidget):
 
 def options(argv=None):
 	p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-	p.add_argument('--low', type=float, default=0.5, help='low cloud cover 0..1')
+	p.add_argument('--low', type=float, default=0.6, help='low cloud cover 0..1')
 	p.add_argument('--low-type', choices=LOW, default='cumulus')
 	p.add_argument('--mid', type=float, default=0.0, help='mid cloud cover 0..1')
 	p.add_argument('--mid-type', choices=MID, default='altocumulus')
@@ -110,11 +110,11 @@ def options(argv=None):
 	p.add_argument('--wind-speed', type=float, default=1.0)
 	p.add_argument('--speed', type=float, default=1.0, help='time multiplier')
 	p.add_argument('--storm', type=float, default=0.0)
-	p.add_argument('--altitude', type=float, default=0.0, help='camera height, km (0 = on the ground; 2.5 = among the low clouds)')
+	p.add_argument('--span', type=float, default=5.0, help='km of sky across the screen height (smaller = bigger clouds)')
+	p.add_argument('--tilt', type=float, default=30.0, help='view leaned from straight up, degrees (shows cloud sides)')
 	p.add_argument('--accumulate', type=float, default=0.25, help='share of each new frame blended over the last (1 = no accumulation)')
 	p.add_argument('--passes', type=int, default=10, help='--frames mode: accumulation passes per saved frame')
 	p.add_argument('--wisp', type=float, default=1.0, help='wispiness of cloud edges 0..2')
-	p.add_argument('--pitch', type=float, default=40.0)
 	p.add_argument('--scale', type=float, default=0.5, help='render resolution as a share of the window')
 	p.add_argument('--size', default='1280x800')
 	p.add_argument('--frames', type=int, default=0)
