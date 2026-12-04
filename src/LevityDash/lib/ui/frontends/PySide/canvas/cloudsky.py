@@ -13,7 +13,7 @@ light from the sun's elevation and its azimuth relative to ``[Sky] facing``. The
 the window (half by default) into a canvas that keeps its contents, each frame blended over the last
 (``clouds-accumulate``), so the march's jitter averages into smooth edges; ``clouds-fps`` frames a second.
 
-Settings, all under ``[Sky]``: ``clouds`` (off), ``clouds-fps`` (0.25, one frame every four seconds), ``clouds-drift`` (0.02, how fast they move: a
+Settings, all under ``[Sky]``: ``clouds`` (off), ``clouds-fps`` (0.1, one frame every ten seconds), ``clouds-drift`` (0.01, how fast they move: a
 share of real time), ``clouds-scale`` (0.2, of the screen: the march is cheap and the sky is soft anyway), ``clouds-span`` (km of
 sky across the screen height, 5), ``clouds-tilt`` (degrees the view leans from straight up, 25), ``clouds-wisp``
 (1.3), ``clouds-accumulate`` (0.3), ``contrails`` (on), ``contrail-reach`` (km from you to the edge of the view,
@@ -47,8 +47,8 @@ HIGH = ('cirrus', 'cirrostratus', 'cirrocumulus')
 COVER_GAIN = 0.45
 
 DEFAULTS = {
-	'clouds-fps': 0.25, 'clouds-drift': 0.02, 'clouds-scale': 0.2, 'clouds-span': 5.0, 'clouds-tilt': 25.0, 'clouds-wisp': 1.3,
-	'clouds-accumulate': 0.25, 'contrail-reach': 40.0, 'contrail-humidity': 0.3,
+	'clouds-fps': 0.1, 'clouds-drift': 0.01, 'clouds-scale': 0.2, 'clouds-span': 5.0, 'clouds-tilt': 25.0, 'clouds-wisp': 1.3,
+	'clouds-accumulate': 0.3, 'contrail-reach': 40.0, 'contrail-humidity': 0.3,
 }
 
 #: Keys the sky follows. A key nothing publishes reads as None and leaves the default.
