@@ -130,11 +130,13 @@ class CloudSky(QCanvasPainterWidget):
 				tail = (head[0] - d[0] * Flight.SPEED * span + dx * span, head[1] - d[1] * Flight.SPEED * span + dz * span)
 				a = self.project(*head, w, h)
 				b = self.project(*tail, w, h)
-				lifeA, lifeB = 0.0, span / o.contrail_life
-				self.brush.setData1(QVector4D(w, h, round(lifeA * 4095) * 4096 + round(lifeB * 4095), self._view_code()))
+				ageB = min(4095, round(span))
+				self.brush.setData1(QVector4D(w, h, ageB, self._view_code()))
+				self.brush.setData2(QVector4D(math.radians(o.sun_az), math.radians(o.sun_el), math.radians(o.wind),
+					round(o.contrail_life) * 1000 + round(o.wind_speed * 100)))
 				self.brush.setData4(QVector4D(self._types(1), pack(a), pack(b), self.clock))
-				widest = (0.010 + 0.30 * lifeB ** 0.6) / o.span * h
-				painter.setLineWidth(max(4.0, widest * 2.6))
+				widest = (0.028 + 0.0002 * ageB + 2.2 * (0.006 + 0.0012 * ageB ** 0.85) + 0.05) / o.span * h
+				painter.setLineWidth(max(6.0, widest * 2.0 + 4.0))
 				painter.setStrokeStyle(self.brush)
 				painter.beginPath()
 				painter.moveTo(*a)

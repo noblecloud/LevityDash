@@ -14,9 +14,9 @@ QC_INCLUDE "customfrag.glsl"
 // data4 = (low type + 4 * mid type + 8 * high type + 100 * mode, a, b, time s)
 //
 // Mode 0 draws the sky. Mode 1 draws one straight contrail segment as a stroke over it: data4.y and .z are
-// its ends in pixels ((x + 1024) * 4096 + y + 1024, head first), data1.z the share of the trail's life at
-// each end (head * 4096 + tail, each 0..4095). The clouds below the contrail are marched cheaply so they
-// hide it.
+// its ends in pixels ((x + 1024) * 4096 + y + 1024, head first), data1.z the seconds since the aircraft
+// passed each end (head * 4096 + tail), data2.w the contrail life and wind (life s * 1000 + speed * 100).
+// The clouds below the contrail are marched cheaply so they // hide it.
 
 float hash13(vec3 p) {
     p = fract(p * 0.1031);
@@ -88,6 +88,7 @@ const float PI4 = 12.5663706;
 
 float T;
 float WISP;
+float LIFE;
 int MODE, LOWK, MIDK, HIGHK;
 vec2 WINDV;
 vec3 RO;  // camera position, km (y = altitude)
@@ -382,36 +383,49 @@ vec4 contrail(vec2 res, float span, vec3 rd, vec3 sunDir, vec3 sunCol, vec3 ambT
     const float ALT = 10.6;
     vec2 a = unpackPx(data4.y), b = unpackPx(data4.z);
     float fa = floor(data1.z / 4096.0);
-    float fb = (data1.z - fa * 4096.0) / 4095.0;
-    fa /= 4095.0;
+    float fb = data1.z - fa * 4096.0;
     vec2 f = fragCoord;
     vec2 ab = b - a;
     float s = clamp(dot(f - a, ab) / max(dot(ab, ab), 1e-3), 0.0, 1.0);
     vec2 side = f - (a + ab * s);
     float across = length(side) / res.y * span;  // km
     float sgn = sign(ab.x * side.y - ab.y * side.x);
-    float life = mix(fa, fb, s);
-    if (life >= 1.0) return vec4(0.0);
+    float age = mix(fa, fb, s);  // seconds since the aircraft passed this point
+    if (age >= LIFE) return vec4(0.0);
     float t = (ALT - RO.y) / rd.y;
     vec3 P = RO + rd * t;
     vec2 w = P.xz + WINDV * T * 0.03;
-    // Width grows with age (sqrt, as turbulent spread does); two engine lines merge early on.
-    float age = life;
-    float hw = 0.010 + 0.30 * pow(age, 0.6);
-    float split = 0.022 * (1.0 - smoothstep(0.0, 0.05, age));
-    float x1 = (across * sgn - split) / hw, x2 = (across * sgn + split) / hw;
-    float prof = split > 0.0 ? 0.5 * (exp(-x1 * x1 * 3.0) + exp(-x2 * x2 * 3.0)) * 1.4 : exp(-x1 * x1 * 3.0);
-    prof = min(prof, 1.0);
-    // Ragged edge: noise pushes the profile in and out more as the trail ages.
-    float edge = fbm(vec3(w * 3.0, 1.7), 3);
-    prof *= smoothstep(0.0, 0.35, prof + (edge - 0.5) * 0.9 * smoothstep(0.02, 0.4, age));
-    // Lumps along the trail (the beaded look of an older contrail) and fibres down the wind.
-    float lumps = fbm(vec3(w * 9.0, 4.2), 3);
-    float fib = fbm(vec3(w.x * 2.0, w.y * 14.0, 6.0), 3);
-    float tex = mix(1.0, smoothstep(0.25, 0.75, lumps) * mix(0.6, 1.0, fib), smoothstep(0.03, 0.35, age));
-    float dens = 0.9 * pow(0.010 / hw, 0.45) * prof * tex;
-    // Forms ~100 m behind the aircraft, fades over the last third of its life.
-    dens *= smoothstep(0.0, 0.004, age) * (1.0 - smoothstep(0.6, 1.0, life));
+    // Two parallel lines, one from each side of the aircraft (the wingtip vortices keep them apart). Each
+    // spreads with age and they drift slowly apart, so they blur into one band only late in the trail.
+    float old = smoothstep(15.0, 120.0, age);
+    // An old trail is no tube: its middle wanders, its width breathes along the length, its edges erode
+    // into wisps, and ice falling out of it is sheared into a skirt of streaks on one side.
+    vec2 dir = normalize(vec2(ab.x, -ab.y));
+    float along = dot(w, dir);
+    float xs = across * sgn - (fbm(vec3(along * 0.9, 2.0, 0.0), 3) - 0.5) * 0.22 * old;
+    float hw = (0.006 + 0.0012 * pow(age, 0.85)) * mix(1.0, 0.45 + 1.1 * fbm(vec3(along * 1.4, 3.0, 0.0), 3), old);
+    float split = 0.028 + 0.0002 * age;
+    float x1 = (xs - split) / hw, x2 = (xs + split) / hw;
+    float base = min(1.0, exp(-x1 * x1 * 1.6) + exp(-x2 * x2 * 1.6));
+    float n = fbm(vec3(w * 7.0, 1.7), 4);
+    float k = 0.7 * smoothstep(1.0, 40.0, age);
+    float prof = clamp((base - (1.0 - n) * k) / max(1.0 - (1.0 - n) * k, 0.05), 0.0, 1.0);
+    float skirtX = max(xs - split, 0.0) / (hw * 4.0);
+    float streak = smoothstep(0.42, 0.75, fbm(vec3(along * 22.0, xs * 3.0, 5.0), 3));
+    float skirt = exp(-skirtX * 1.5) * step(0.0, xs) * streak * 0.45 * old * smoothstep(0.0, 0.3, skirtX * 4.0);
+    prof = max(prof, skirt);
+    // Along the trail: knots a few tens of metres apart (the beaded look of a fresh trail), then patches
+    // and gaps hundreds of metres long as it ages, so it never reads as an even tube.
+    float knots = fbm(vec3(along * 25.0, xs * 6.0, 4.2), 3);
+    float patches = fbm(vec3(along * 2.5, 0.0, 7.0), 4);
+    float tex = mix(1.0, mix(0.55, 1.25, knots), smoothstep(0.5, 15.0, age))
+              * mix(1.0, smoothstep(0.2, 0.75, patches) * 1.3, smoothstep(5.0, 90.0, age));
+    // A ragged, faint fringe of ice around the core.
+    float fringe = exp(-max(abs(xs) - split, 0.0) / (hw * 2.5)) * smoothstep(0.5, 0.8, fbm(vec3(w * 14.0, 9.0), 3));
+    prof = max(prof, fringe * 0.35 * smoothstep(3.0, 40.0, age));
+    float dens = 0.85 * pow(0.006 / max(hw, 0.006), 0.5) * prof * tex;
+    // Forms ~100 m behind the aircraft, fades over the last half of its life.
+    dens *= smoothstep(0.0, 0.45, age) * (1.0 - smoothstep(0.45 * LIFE, LIFE, age));
     dens *= cloudsBelow(rd, ALT);
     float alpha = clamp(dens, 0.0, 1.0);
     vec3 lit = sunCol * 0.16 * (0.8 + 2.5 * pow(max(mu, 0.0), 8.0)) + ambTop * 0.75;
@@ -430,7 +444,10 @@ void main()
     MIDK = (pk / 4) % 2;
     HIGHK = (pk / 8) % 4;
     WISP = MODE == 0 ? data1.z : 0.0;
-    WINDV = vec2(cos(data2.z), sin(data2.z)) * (0.3 + data2.w);
+    // In contrail mode data2.w also carries the contrail life: life s * 1000 + wind speed * 100.
+    float windSpeed = MODE == 1 ? mod(data2.w, 1000.0) / 100.0 : data2.w;
+    LIFE = floor(data2.w / 1000.0);
+    WINDV = vec2(cos(data2.z), sin(data2.z)) * (0.3 + windSpeed);
     float storm = data3.w;
     int highKind = HIGHK;
     float highCover = data3.z;
