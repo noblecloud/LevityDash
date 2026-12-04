@@ -201,11 +201,29 @@ float density(vec3 p, Layer L, bool cheap) {
         float tower = mix(0.35, 1.0, smoothstep(0.25, 0.75, fbm(vec3(p.xz * 0.06 + L.offset, 9.0), 2)));
         float hb = h - 0.02 * (fbm(vec3(p.xz * 0.8, 4.0), 2) - 0.5);
         float hmax = pow(cov, 0.6) * tower;
+        float wisp = data1.z;
+        // A thin veil around each mass: an inflated dome filled with wind-stretched streaks. Low density,
+        // so it reads as translucent wisps torn off the edges rather than more solid cloud.
+        float veilShape = clamp((hmax + 0.06 - hb) * 4.0, 0.0, 1.0) * smoothstep(0.0, 0.05, hb);
+        float veil = 0.0;
+        if (veilShape > 0.0 && wisp > 0.0) {
+            float ca = data2.z;
+            vec2 w = mat2(cos(ca), -sin(ca), sin(ca), cos(ca)) * q.xz;
+            float streak = fbm(vec3(w.x * 1.6, q.y * 3.0, w.y * 3.0) + vec3(0.0, 0.0, T * 0.02), cheap ? 2 : 4);
+            veil = veilShape * smoothstep(0.55, 0.8, streak) * 0.07 * wisp;
+        }
         d = clamp((hmax - hb) * 5.0, 0.0, 1.0) * smoothstep(0.0, 0.03, hb);
-        if (d <= 0.0) return 0.0;
+        if (d <= 0.0) return veil;
         d = remap(d, (1.0 - billow(q * 0.9, cheap ? 1 : 3)) * 0.55, 1.0, 0.0, 1.0);
-        if (!cheap && d > 0.0) d = remap(d, (1.0 - billow(q * 3.2, 2)) * 0.3, 1.0, 0.0, 1.0);
-        if (!cheap && d > 0.0) d = erode(d, q, h, cov, 1.0);
+        if (!cheap && d > 0.0) {
+            // Finer lumps on the surface (two more scales), then torn, wispy edges.
+            d = remap(d, (1.0 - billow(q * 3.2, 2)) * 0.42, 1.0, 0.0, 1.0);
+            d = remap(d, (1.0 - billow(q * 7.0, 1)) * 0.1, 1.0, 0.0, 1.0);
+            d = erode(d, q, h, cov, 1.0);
+            // Texture inside: denser and thinner patches, so light and shadow break up across the face.
+            d *= mix(0.55, 1.0, fbm(q * 5.0, 3));
+        }
+        d = max(d, veil);
     } else if (L.kind == 1) {
         // Stratocumulus: a lumpy, mostly joined deck with darker gaps between rolls.
         d = smoothstep(0.0, 0.25, cov) * smoothstep(0.0, 0.15, h) * smoothstep(1.0, 0.55, h);

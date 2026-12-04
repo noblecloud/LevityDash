@@ -114,7 +114,7 @@ def options(argv=None):
 	p.add_argument('--tilt', type=float, default=30.0, help='view leaned from straight up, degrees (shows cloud sides)')
 	p.add_argument('--accumulate', type=float, default=0.25, help='share of each new frame blended over the last (1 = no accumulation)')
 	p.add_argument('--passes', type=int, default=10, help='--frames mode: accumulation passes per saved frame')
-	p.add_argument('--wisp', type=float, default=1.0, help='wispiness of cloud edges 0..2')
+	p.add_argument('--wisp', type=float, default=1.3, help='wispiness of cloud edges 0..2')
 	p.add_argument('--scale', type=float, default=0.5, help='render resolution as a share of the window')
 	p.add_argument('--size', default='1280x800')
 	p.add_argument('--frames', type=int, default=0)
