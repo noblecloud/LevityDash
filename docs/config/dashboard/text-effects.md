@@ -39,6 +39,7 @@ text-effect: {style: extrude, depth: 0.12, light: top-left, color: "#334"}
 | `spread` | `bevel` only: how large and soft the shading is, a share of the text height (0, a crisp edge). |
 | `strength` | 0 to 3: how visible it is (1); past 1 the lit and dark edges overdrive. |
 | `color` | The shadow, the dark side of an emboss or bevel, or the extruded side. Black, or a darker tone of the text, when unset. |
+| `erode` | `goo` only: how far the solid core pulls in from the letters, as a share of the text height (0.03). Raise it to open a gap between the core and the glow; independent of `depth`. |
 | `wobble` | `goo` only: how far the blob's outer edge wobbles, as a share of the text height (0, smooth). The letters themselves never move: only the goo around them. |
 | `wobble-size` | `goo` only: the size of one ripple of the edge, as a share of the text height (0.3). Small is fizzy, large is a slow swell. |
 | `wobble-speed` | `goo` only: wobbles per second, 0 to 4 (0). At 0 the edge is irregular but still; above 0 it ripples. |

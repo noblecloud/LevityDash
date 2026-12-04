@@ -359,22 +359,26 @@ class TextEffectLayer:
 		painter.drawPath(path)
 		painter.end()
 		letters = np.frombuffer(image.constBits(), np.uint8).reshape(hh, image.bytesPerLine())[:, :w].astype(np.float32) / 255
-		radius = max(1.0, effect.depth * h * scale * 1.4)
-		base = _blur(letters, radius)
+		from scipy.ndimage import distance_transform_edt
+		reach = max(1.0, effect.depth * h * scale)       # how far the glow reaches past the letters
+		soft = max(0.75, effect.edge * h * scale * 0.06)  # the gradient's own width, fixed: merge moves it out, not wider
+		inside = distance_transform_edt(letters > 0.5)  # distance in, from the edge of the letters
+		outside = distance_transform_edt(letters <= 0.5)  # distance out, from the edge of the letters
 		ink = self._ink()
 		frames = WOBBLE_FRAMES if effect.wobble and effect.wobbleSpeed else 1
-		field = _wobbleField(hh, w, effect.wobble * h * scale / (radius * 2.5), frames, effect.wobbleSize * h * scale) if effect.wobble else None
+		field = _wobbleField(hh, w, effect.wobble * h * scale, frames, effect.wobbleSize * h * scale) if effect.wobble else None
 		pixmaps = []
 		for index in range(frames):
-			shifted = base if field is None else base + field(index)
-			# `edge` sets how hard the blur becomes the blob: 0.5 is the old 40 (a soft melt), 1 a crisp cut.
-			gain = GOO_GAIN ** (effect.edge / 0.5)
-			blob = np.clip((shifted - effect.cut) * gain + 0.5, 0, 1)
-			blob = np.maximum(blob, letters)       # only the outer edge moves: the letters themselves never do
-			# The union puts the sharp silhouette back inside the blob, so every corner the blur rounded off reappeared
-			# crisp (the original text showing inside the goo). A last blur of a fraction of the same radius softens
-			# that edge; the interior stays solid.
-			blob = _blur(blob, max(0.6, radius * 0.12))
+			# A glow, not a blur: solid out to `reach - soft`, then eased to nothing at `reach`. The core is the same
+			# letters pulled in by half the reach, so the one control both grows the glow and thins the core, and the
+			# shape keeps the text's own size instead of fading away.
+			wob = 0.0 if field is None else field(index)
+			# The glow is a band outside the letters: solid until `soft` from its outer end, then eased to nothing.
+			# The core is the inside only, eroded by half the reach, so raising `merge` thins the letters as it grows
+			# the glow around them instead of the halo filling them back in.
+			halo = np.clip((reach - (outside - wob)) / soft, 0.0, 1.0) * (letters <= 0.5)
+			core = np.clip((inside - effect.erode * h * scale) + 0.5, 0.0, 1.0)
+			blob = np.maximum(halo, core)
 			rgb = np.empty((hh, w, 3), np.float32)
 			rgb[:] = (ink.redF(), ink.greenF(), ink.blueF())
 			if bevel is not None:
