@@ -1,0 +1,5 @@
+# The `milk-clock` preset as a card on a dusky ground. Render: render_dashboard.py OUT.png --levity THIS --scenario hot-clear-day
+background: {gradient: {0.0: '#2b3a55', 1.0: '#5b6f8f'}, angle: 170}
+items:
+  - preset: milk-clock
+    geometry: {x: 20%, y: 25%, width: 60%, height: 50%}

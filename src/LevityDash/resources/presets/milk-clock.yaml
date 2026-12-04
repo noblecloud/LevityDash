@@ -1,0 +1,26 @@
+# The time as hovering spilled milk: heavy, fully round Allo run together into one cream blob (`goo`) with a soft
+# 3D edge (`bevel`) and a soft drop shadow (`shadow`, thrown by the real sun) that floats away from it.
+doc: The time as hovering spilled milk, with a soft bevel and a sun-cast drop shadow
+props:
+  format: {default: '%-I:%M', doc: strftime format of the time}
+  color: {default: '#fbf7ec', doc: The milk}
+  goo: {type: number, default: 0.035, min: 0, max: 0.2, doc: 'How far the letters run together (a share of the text height)'}
+  shade: {default: '#8f98b0', doc: The colour of the shaded side of the bevel}
+template:
+  type: clock
+  geometry: {x: 0%, y: 0%, width: 100%, height: 100%}
+  border: {enabled: true, radius: 8%, weight: 0, fill: '#2b3a5588'}
+  items:
+    - format: $format
+      alignment: Center
+      font: Allo Variable
+      font-axes: {wght: 900, ROND: 100}
+      corner: 0.05
+      tracking: -0.03
+      color: $color
+      geometry: {x: 6%, y: 12%, width: 88%, height: 76%}
+      change-animation: goo 900ms
+      text-effect:
+        - {style: goo, depth: $goo}
+        - {style: bevel, depth: 0.04, color: $shade, strength: 0.9}
+        - {style: shadow, depth: 0.2, softness: 0.09, strength: 1, color: '#0c1424'}
