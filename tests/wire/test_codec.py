@@ -226,6 +226,40 @@ def test_timeseries_values_unit_and_cls_appear_once_not_per_point():
 	assert len(payload['timestamps']) == len(payload['values']) == 3
 
 
+def test_timeseries_values_find_the_class_past_leading_floats():
+	# A backfilled series starts with stored-history floats and ends with live
+	# Measurements. The class has to come from any Measurement in the batch, not
+	# from items[0], or the whole response goes out untyped and every consumer
+	# loses its unit (graph labels printed raw floats over the display).
+	t = datetime(2026, 12, 4, 6, tzinfo=timezone.utc)
+	items = [_item(61.0, t), _item(62.0, t), _item(wu.Temperature.Fahrenheit(63.0), t)]
+	payload = json.loads(json.dumps(encode_timeseries_values(items)))
+	assert payload['cls'] == 'Fahrenheit'
+	decoded = decode_timeseries_values(payload)
+	assert isinstance(decoded[0][1], wu.Temperature.Fahrenheit)
+	assert float(decoded[0][1]) == 61.0
+
+
+def test_timeseries_values_fallback_types_an_all_float_series():
+	# A window entirely in the past has no Measurement at all; the container's
+	# current reading is the unit hint.
+	t = datetime(2026, 12, 4, 6, tzinfo=timezone.utc)
+	items = [_item(61.0, t), _item(62.0, t)]
+	payload = json.loads(json.dumps(encode_timeseries_values(items, fallback=wu.Temperature.Fahrenheit(60.0))))
+	assert payload['cls'] == 'Fahrenheit'
+	decoded = decode_timeseries_values(payload)
+	assert isinstance(decoded[1][1], wu.Temperature.Fahrenheit)
+	assert float(decoded[1][1]) == 62.0
+
+
+def test_timeseries_values_without_measurement_or_fallback_stays_untyped():
+	t = datetime(2026, 12, 4, 6, tzinfo=timezone.utc)
+	payload = encode_timeseries_values([_item(61.0, t)])
+	assert payload is not None
+	assert payload['cls'] is None
+	assert payload['unit'] is None
+
+
 def test_empty_timeseries_encodes_to_none():
 	assert encode_timeseries_values([]) is None
 	assert decode_timeseries_values(None) == []

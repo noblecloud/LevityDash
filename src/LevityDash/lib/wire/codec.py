@@ -249,17 +249,25 @@ def _restoreMetadata(measurement: Measurement, payload: dict) -> Measurement:
 	return measurement
 
 
-def encode_timeseries_values(items: Sequence[Any]) -> Optional[dict]:
+def encode_timeseries_values(items: Sequence[Any], fallback: Any = None) -> Optional[dict]:
 	"""Encode a full timeseries as columnar arrays (timestamps chosen, values
-	chosen) with `unit`/`cls` resolved ONCE from the first item, not repeated
-	per point like encode_measurement would - a series is homogeneous, and
-	that's the entire point of this shape over reusing encode_measurement per
-	item. `items` is any sequence of objects exposing `.value`/`.timestamp`
+	chosen) with `unit`/`cls` resolved ONCE from the first Measurement, not
+	repeated per point like encode_measurement would - a series is homogeneous,
+	and that's the entire point of this shape over reusing encode_measurement
+	per item. `items` is any sequence of objects exposing `.value`/`.timestamp`
 	(TimeSeriesItem duck-typing - this module doesn't import observation.py,
-	same layering as everything else here)."""
+	same layering as everything else here). `fallback` is a Measurement to take
+	the unit and class from when no item carries one (a series rebuilt only
+	from stored floats)."""
 	if not items:
 		return None
-	first_value = items[0].value
+	# A series can mix stored history points (plain floats, from MeasurementTimeSeries.backfill) with live
+	# observation points (a Measurement): resolving the class from the first item alone would see a float and send
+	# cls=None for the whole batch, so every consumer lost its unit. Scan for the first Measurement instead. A
+	# series built entirely from floats has no unit to recover here and stays untyped.
+	first_value = next((item.value for item in items if isinstance(item.value, Measurement)), None)
+	if first_value is None:
+		first_value = fallback if isinstance(fallback, Measurement) else items[0].value
 	is_measurement = isinstance(first_value, Measurement)
 	timestamps = []
 	values = []

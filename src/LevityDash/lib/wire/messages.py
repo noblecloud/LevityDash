@@ -152,7 +152,7 @@ def build_ts_request(*, source: str, key: str, min_period: Optional[timedelta], 
 	}
 
 
-def encode_ts_response(*, request_id: str, source: str, key: str, ok: bool, items: Optional[Sequence[Any]] = None, error: Optional[str] = None) -> dict:
+def encode_ts_response(*, request_id: str, source: str, key: str, ok: bool, items: Optional[Sequence[Any]] = None, error: Optional[str] = None, fallback: Any = None) -> dict:
 	"""Build the matching 'ts_response' - same `id` as the request it answers,
 	so the client can correlate it (see client.py's pending-futures map)."""
 	return {
@@ -163,7 +163,7 @@ def encode_ts_response(*, request_id: str, source: str, key: str, ok: bool, item
 		'error': error,
 		'source': source,
 		'key': key,
-		'timeseries': encode_timeseries_values(items) if (ok and items is not None) else None,
+		'timeseries': encode_timeseries_values(items, fallback=fallback) if (ok and items is not None) else None,
 	}
 
 

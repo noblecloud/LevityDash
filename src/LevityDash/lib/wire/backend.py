@@ -255,7 +255,24 @@ class RemoteBackend:
 			# direct=True below (confirmed against Worker.run(), shared.py).
 			try:
 				items = timeseries[start:end]
-				response = encode_ts_response(request_id=request_id, source=source, key=key_str, ok=True, items=items)
+				# The series' stored history points are bare floats; without a Measurement among the live
+				# points (a restart, or a window entirely in the past) the payload would go out untyped and
+				# every consumer would lose its unit. The container's current reading carries the class, so
+				# send it as the fallback and the frontend still gets Unitcorn values.
+				fallback = None
+				try:
+					from unitcorn import Measurement as _Measurement
+					for candidate in (getattr(container, 'value', None), getattr(container, 'now', None)):
+						if isinstance(candidate, _Measurement):
+							fallback = candidate
+							break
+						inner = getattr(candidate, 'value', None)
+						if isinstance(inner, _Measurement):
+							fallback = inner
+							break
+				except Exception:
+					fallback = None
+				response = encode_ts_response(request_id=request_id, source=source, key=key_str, ok=True, items=items, fallback=fallback)
 			except Exception as e:
 				response = encode_ts_response(request_id=request_id, source=source, key=key_str, ok=False, error=repr(e))
 			finish(response)
