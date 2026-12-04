@@ -1102,22 +1102,28 @@ def findPeaksAndTroughs(array: Sequence['TimeAwareValue'], spread: timedelta = 1
 		groupingSize = timedelta(hours=groupingSize)
 	spreadSeconds = spread.total_seconds() if isinstance(spread, timedelta) else float(spread)
 	windows = neighbourExtrema([float(i.value) for i in array], [i.timestamp.timestamp() for i in array], spreadSeconds)
-	for index, (node, (minBehind, maxBehind, minAhead, maxAhead)) in enumerate(zip(array, windows)):
+	peak_flat = False
+	trough_flat = False
+	for node, (minBehind, maxBehind, minAhead, maxAhead) in zip(array, windows):
 		value = float(node.value)
 		if minBehind >= value <= minAhead:
 			if troughs and datetimeDiff(troughs[-1].timestamp, node.timestamp) <= groupingSize:
-				# A group is one label: keep the sample that is actually the turn (its value and its time). Merging
-				# with `+=` averaged the timestamps, so the label sat halfway between the group's ends.
-				if value < float(troughs[-1].value):
-					troughs[-1] = node
+				troughs[-1] += node
+				trough_flat = True
 			else:
+				if trough_flat:
+					troughs[-1] = troughs[-1].flattened
+					trough_flat = False
 				troughs.append(node)
 
 		elif maxBehind <= value >= maxAhead:
 			if peaks and datetimeDiff(peaks[-1].timestamp, node.timestamp) <= groupingSize:
-				if value > float(peaks[-1].value):
-					peaks[-1] = node
+				peaks[-1] += node
+				peak_flat = True
 			else:
+				if peak_flat:
+					peaks[-1] = peaks[-1].flattened
+					peak_flat = False
 				peaks.append(node)
 	log.verbose(f"findPeaksAndTroughs() {time.perf_counter() - start_time: 0.3g}s for {len(array)} items", verbosity=4)
 

@@ -69,6 +69,8 @@ def findPeaksAndTroughs(array: Sequence['TimeAwareValue'], spread: timedelta = 1
 	if isinstance(groupingSize, int):
 		groupingSize = timedelta(hours=groupingSize)
 	groupGenerator = TemporalGroups(array, spread=spread)
+	peak_flat = False
+	trough_flat = False
 	for i, node, behind, ahead in groupGenerator:
 		if not ahead:
 			ahead = [array[-1]]
@@ -77,16 +79,22 @@ def findPeaksAndTroughs(array: Sequence['TimeAwareValue'], spread: timedelta = 1
 
 		if float(min(behind).value) >= node <= float(min(ahead).value):
 			if troughs and datetimeDiff(troughs[-1].timestamp, node.timestamp) <= groupingSize:
-				if float(node.value) < float(troughs[-1].value):
-					troughs[-1] = node
+				troughs[-1] += node
+				trough_flat = True
 			else:
+				if trough_flat:
+					troughs[-1] = troughs[-1].flattened
+					trough_flat = False
 				troughs.append(node)
 
 		elif float(max(behind).value) <= node >= float(max(ahead).value):
 			if peaks and datetimeDiff(peaks[-1].timestamp, node.timestamp) <= groupingSize:
-				if float(node.value) > float(peaks[-1].value):
-					peaks[-1] = node
+				peaks[-1] += node
+				peak_flat = True
 			else:
+				if peak_flat:
+					peaks[-1] = peaks[-1].flattened
+					peak_flat = False
 				peaks.append(node)
 	log.verbose(f"findPeaksAndTroughs() {time.perf_counter() - start_time: 0.3g}s for {len(array)} items", verbosity=4)
 
@@ -148,6 +156,8 @@ def _findOld(array: Sequence['TimeAwareValue'], spread: timedelta = 12, grouping
 	if isinstance(groupingSize, int):
 		groupingSize = timedelta(hours=groupingSize)
 	groupGenerator = TemporalGroups(array, spread=spread)
+	peak_flat = False
+	trough_flat = False
 	for i, node, behind, ahead in groupGenerator:
 		if not ahead:
 			ahead = [array[-1]]
@@ -156,16 +166,22 @@ def _findOld(array: Sequence['TimeAwareValue'], spread: timedelta = 12, grouping
 
 		if float(min(behind).value) >= node <= float(min(ahead).value):
 			if troughs and datetimeDiff(troughs[-1].timestamp, node.timestamp) <= groupingSize:
-				if float(node.value) < float(troughs[-1].value):
-					troughs[-1] = node
+				troughs[-1] += node
+				trough_flat = True
 			else:
+				if trough_flat:
+					troughs[-1] = troughs[-1].flattened
+					trough_flat = False
 				troughs.append(node)
 
 		elif float(max(behind).value) <= node >= float(max(ahead).value):
 			if peaks and datetimeDiff(peaks[-1].timestamp, node.timestamp) <= groupingSize:
-				if float(node.value) > float(peaks[-1].value):
-					peaks[-1] = node
+				peaks[-1] += node
+				peak_flat = True
 			else:
+				if peak_flat:
+					peaks[-1] = peaks[-1].flattened
+					peak_flat = False
 				peaks.append(node)
 	log.verbose(f"findPeaksAndTroughs() {time.perf_counter() - start_time: 0.3g}s for {len(array)} items", verbosity=4)
 
@@ -184,18 +200,18 @@ def _findOld(array: Sequence['TimeAwareValue'], spread: timedelta = 12, grouping
 
 
 
-def test_a_grouped_turn_keeps_the_dip_not_the_midpoint():
-	# Grouping turns within `groupingSize` is deliberate: one label for the region. It must land on the deepest
-	# sample of the group, though, not on the average of the group's timestamps.
-	array = _series([60, 52, 45, 52, 60, 58, 52, 40, 52, 60], step=timedelta(hours=2))
-	found = findPeaksAndTroughs(array, spread=timedelta(hours=9), groupingSize=timedelta(hours=12))
+def test_twin_dips_merge_at_their_midpoint_and_distant_ones_do_not():
+	# The grouping window is for a flat bottom or two dips of the same night: they merge into one label between
+	# them. Dips a few hours apart are separate labels.
+	apart = _series([60, 45, 52, 45, 60], step=timedelta(hours=1))  # two equal dips, two hours apart
+	found = findPeaksAndTroughs(apart, spread=timedelta(hours=9), groupingSize=timedelta(hours=1.5))
 	troughs = [i for i in found if not i.isPeak]
-	assert len(troughs) == 1
-	assert float(troughs[0].value) == 40
-	assert troughs[0].timestamp == array[7].timestamp
+	assert len(troughs) == 2
+	assert [i.timestamp for i in troughs] == [apart[1].timestamp, apart[3].timestamp]
 
-	plateau = _series([50, 50, 50, 52], step=timedelta(hours=1))
-	found = findPeaksAndTroughs(plateau, spread=timedelta(hours=9), groupingSize=timedelta(hours=6))
+	close = _series([60, 45, 52, 45, 60], step=timedelta(minutes=30))  # the same pair, an hour apart
+	found = findPeaksAndTroughs(close, spread=timedelta(hours=9), groupingSize=timedelta(hours=1.5))
 	troughs = [i for i in found if not i.isPeak]
 	assert len(troughs) == 1
-	assert troughs[0].timestamp == plateau[0].timestamp  # a flat minimum is labelled once, at its first sample
+	assert float(troughs[0].value) == pytest.approx(45)
+	assert close[1].timestamp < troughs[0].timestamp < close[3].timestamp  # one label, between the two dips

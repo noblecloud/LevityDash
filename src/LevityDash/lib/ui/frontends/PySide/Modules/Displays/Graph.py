@@ -856,7 +856,10 @@ class GraphItemData(Stateful, tag=...):
 
 	def refreshPeaksAndTroughs(self, callback: Callable[[], Tuple[list, list]]):
 		UILogger.verbose(f'GraphItem({self.key.name}): Calculating peaks and troughs')
-		h = self.graph.timeframe.hours / 5
+		# Two turns merge into one label only when they are close: a flat bottom, or twin dips of the same night.
+		# `hours / 5` was 14 h on a three-day graph, so it merged a turn with another one a half-day away and
+		# placed the label halfway between them.
+		h = min(1.5, self.graph.timeframe.hours / 5)
 		result = findPeaksAndTroughs(self.smoothed, spread=timedelta(hours=9), groupingSize=timedelta(hours=h))
 		callback(result)
 
