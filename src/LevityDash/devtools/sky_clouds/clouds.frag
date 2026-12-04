@@ -8,7 +8,7 @@ QC_INCLUDE "customfrag.glsl"
 //   high (thin sheet): 0 cirrus, 1 cirrostratus, 2 cirrocumulus
 // Plus sun glow, 22 degree halo and lens ghosts. Time comes from the host (data4.w), not iTime.
 //
-// data1 = (width px, height px, field of view deg, view pitch deg)
+// data1 = (width px, height px, wispiness 0..2, view: round(altitude km * 10) * 1000 + pitch deg + 100)
 // data2 = (sun azimuth rad from the view direction, sun elevation rad, wind direction rad, wind speed)
 // data3 = (low cover, mid cover, high cover, storm 0..1)
 // data4 = (low type, mid type, high type, time s)
@@ -54,6 +54,22 @@ float billow(vec3 p, int octaves) {
     return t / n;
 }
 
+// Worley (cellular) noise, inverted so cell centres are 1: round, packed lumps.
+float worley(vec3 p) {
+    vec3 i = floor(p);
+    vec3 f = fract(p);
+    float best = 1.0;
+    for (int z = -1; z <= 1; z++)
+    for (int y = -1; y <= 1; y++)
+    for (int x = -1; x <= 1; x++) {
+        vec3 o = vec3(x, y, z);
+        vec3 c = o + vec3(hash13(i + o), hash13(i + o + 19.1), hash13(i + o + 47.3));
+        vec3 dd = c - f;
+        best = min(best, dot(dd, dd));
+    }
+    return 1.0 - sqrt(best);
+}
+
 float remap(float v, float l0, float h0, float l1, float h1) {
     return l1 + (clamp(v, l0, h0) - l0) / (h0 - l0) * (h1 - l1);
 }
@@ -67,6 +83,7 @@ const float PI4 = 12.5663706;
 
 float T;
 vec2 WINDV;
+vec3 RO;  // camera position, km (y = altitude)
 
 // One raymarched layer: altitude slab, cover, type and the size of its cloud cells.
 struct Layer {
@@ -113,6 +130,24 @@ float coverage(vec2 xz, Layer L) {
     return remap(c, 1.0 - L.cover, 1.0, 0.0, 1.0);
 }
 
+// Edge detail in the manner of Nubis and bevy_atmos (MIT/Apache, technique only): Worley fbm erodes the
+// thin edges; it is inverted with height (wispy underneath, billowy on top), its sample point is pushed
+// along a flow field so edges tear into strands, and a fringe term thins the outermost shell into wisps.
+float erode(float d, vec3 q, float h, float cov, float scale) {
+    float wisp = data1.z;
+    float deck = smoothstep(0.5, 0.9, cov) * 0.6;
+    vec2 flow = vec2(fbm(vec3(q.xz * 0.33, 1.3), 2), fbm(vec3(q.xz * 0.33 + 7.7, 4.1), 2)) * 2.0 - 1.0;
+    vec3 qd = q + vec3(flow.x, 0.0, flow.y) * (1.0 - h * 0.6) * (0.06 + 0.25 * wisp);
+    qd *= scale;
+    float dfbm = worley(qd * 4.0) * 0.625 + worley(qd * 8.0) * 0.25 + vnoise(qd * 24.0) * 0.125;
+    float modifier = mix(dfbm, 1.0 - dfbm, clamp(h * 6.0, 0.0, 1.0));
+    d = clamp(remap(d, modifier * (0.35 + 0.2 * wisp) * (1.0 - 0.8 * deck), 1.0, 0.0, 1.0), 0.0, 1.0);
+    const float sharp = 2.8;
+    float fringe = 1.0 - smoothstep(0.0, 0.5 / sharp, d);
+    float strands = smoothstep(0.42, 0.62, modifier);
+    return clamp(d - fringe * strands * wisp * 0.7 / sharp * (1.0 - 0.8 * deck), 0.0, 1.0);
+}
+
 float density(vec3 p, Layer L, bool cheap) {
     float h = (p.y - L.base) / (L.top - L.base);
     if (h < 0.0 || h > 1.0) return 0.0;
@@ -123,16 +158,16 @@ float density(vec3 p, Layer L, bool cheap) {
     if (L.kind == 0) {
         // Cumulus: tower height follows the local coverage, flat base, rounded tops.
         float top = mix(0.25, 1.0, cov);
-        d = smoothstep(0.0, 0.35, cov) * smoothstep(0.0, 0.08, h) * smoothstep(top, top * 0.45, h);
+        d = smoothstep(0.0, 0.7, cov) * smoothstep(0.0, 0.08, h) * smoothstep(top, top * 0.35, h);
         if (d <= 0.0) return 0.0;
-        d = remap(d, (1.0 - billow(q * 1.7, cheap ? 2 : 4)) * 0.9, 1.0, 0.0, 1.0);
-        if (!cheap && d > 0.0) d = remap(d, (1.0 - billow(q * 7.0, 2)) * 0.35 * (1.0 - h * 0.5), 1.0, 0.0, 1.0);
+        d = remap(d, (1.0 - billow(q * 1.7, cheap ? 2 : 4)) * 0.75, 1.0, 0.0, 1.0);
+        if (!cheap && d > 0.0) d = erode(d, q, h, cov, 1.0);
     } else if (L.kind == 1) {
         // Stratocumulus: a lumpy, mostly joined deck with darker gaps between rolls.
         d = smoothstep(0.0, 0.25, cov) * smoothstep(0.0, 0.15, h) * smoothstep(1.0, 0.55, h);
         if (d <= 0.0) return 0.0;
         d = remap(d, (1.0 - billow(q * vec3(1.1, 1.6, 2.2), cheap ? 2 : 3)) * 0.8, 1.0, 0.0, 1.0);
-        if (!cheap && d > 0.0) d = remap(d, (1.0 - billow(q * 5.0, 2)) * 0.25, 1.0, 0.0, 1.0);
+        if (!cheap && d > 0.0) d = erode(d, q, h, cov, 1.0);
     } else if (L.kind == 2) {
         // Stratus: a soft, nearly featureless grey sheet.
         d = smoothstep(0.0, 0.5, cov) * smoothstep(0.0, 0.25, h) * smoothstep(1.0, 0.4, h);
@@ -146,14 +181,15 @@ float density(vec3 p, Layer L, bool cheap) {
         d = max(body, anvil * 0.8);
         if (d <= 0.0) return 0.0;
         d = remap(d, (1.0 - billow(q * vec3(0.9, 0.6, 0.9), cheap ? 2 : 4)) * 0.85, 1.0, 0.0, 1.0);
-        if (!cheap && d > 0.0) d = remap(d, (1.0 - billow(q * 5.0, 2)) * 0.3, 1.0, 0.0, 1.0);
+        if (!cheap && d > 0.0) d = erode(d, q, h, cov, 0.7);
     } else if (L.kind == 4) {
         // Altocumulus: rows of small puffs ("mackerel sky").
         vec3 r = q * vec3(3.0, 3.0, 3.0);
         r.x += 0.6 * sin(q.z * 2.5);
-        d = smoothstep(0.0, 0.3, cov) * smoothstep(0.0, 0.3, h) * smoothstep(1.0, 0.6, h);
+        d = smoothstep(0.0, 0.6, cov) * smoothstep(0.0, 0.3, h) * smoothstep(1.0, 0.5, h);
         if (d <= 0.0) return 0.0;
-        d = remap(d, (1.0 - billow(r, cheap ? 2 : 3)) * 1.05, 1.0, 0.0, 1.0);
+        d = remap(d, (1.0 - billow(r, cheap ? 2 : 3)) * 0.8, 1.0, 0.0, 1.0);
+        if (!cheap && d > 0.0) d = erode(d, q, h, cov, 2.5);
     } else {
         // Altostratus: a thin, grey-blue veil the sun shows through as through ground glass.
         d = smoothstep(0.0, 0.6, cov) * smoothstep(0.0, 0.3, h) * smoothstep(1.0, 0.5, h);
@@ -163,20 +199,30 @@ float density(vec3 p, Layer L, bool cheap) {
     return clamp(d, 0.0, 1.0);
 }
 
-// Raymarch one layer from below; returns colour added, updates transmittance.
+// Where the view ray is inside a layer's altitude slab, from any camera height. x > y means no hit.
+vec2 slab(vec3 rd, float base, float top) {
+    float y = RO.y;
+    if (abs(rd.y) < 1e-4) return (y >= base && y <= top) ? vec2(0.0, 80.0) : vec2(1.0, 0.0);
+    float a = (base - y) / rd.y, b = (top - y) / rd.y;
+    float t0 = max(min(a, b), 0.0), t1 = max(a, b);
+    return vec2(t0, t1);
+}
+
+// Raymarch one layer; returns colour added, updates transmittance.
 vec3 march(vec3 rd, Layer L, int steps, float mu, vec3 sunDir, vec3 sunCol, vec3 ambTop, vec3 ambBot, float phase, inout float transmit) {
     vec3 acc = vec3(0.0);
-    if (L.cover <= 0.0 || rd.y <= 0.02) return acc;
-    float t0 = L.base / rd.y;
-    float t1 = min(L.top / rd.y, t0 + (L.kind == 3 ? 70.0 : 30.0));
-    if (t0 > 80.0) return acc;
+    if (L.cover <= 0.0) return acc;
+    vec2 span = slab(rd, L.base, L.top);
+    float t0 = span.x;
+    if (span.x >= span.y || t0 > 80.0) return acc;
+    float t1 = min(span.y, t0 + (L.kind == 3 ? 70.0 : 30.0));
     float dt = (t1 - t0) / float(steps);
     float jitter = hash13(vec3(fragCoord, L.base * 7.0));
     float before = transmit;
     for (int i = 0; i < 96; i++) {
         if (i >= steps) break;
         float t = t0 + (float(i) + jitter) * dt;
-        vec3 p = rd * t;
+        vec3 p = RO + rd * t;
         float d = density(p, L, false);
         if (d > 0.002) {
             float od = 0.0;
@@ -220,8 +266,10 @@ void main()
 
     vec2 uv = (fragCoord - 0.5 * res) / res.y;
     uv.y = -uv.y;
-    float fov = tan(radians(data1.z) * 0.5) * 2.0;
-    float pitch = radians(data1.w);
+    float fov = tan(radians(70.0) * 0.5) * 2.0;
+    float alt = floor(data1.w / 1000.0) / 10.0;
+    float pitch = radians(mod(data1.w, 1000.0) - 100.0);
+    RO = vec3(0.0, alt, 0.0);
     vec3 fwd = vec3(0.0, sin(pitch), cos(pitch));
     vec3 up = vec3(0.0, cos(pitch), -sin(pitch));
     vec3 right = vec3(1.0, 0.0, 0.0);
@@ -239,20 +287,62 @@ void main()
     sky = mix(sky, vec3(0.38, 0.42, 0.48) * (0.75 + 0.35 * el), storm * 0.9);
     sky *= mix(0.06, 1.0, day);
     vec3 col = sky;
+    // Ground below the horizon (seen when the camera is up in the air): fields, lit by the sun, hazed with distance.
+    if (rd.y < 0.0 && alt > 0.0) {
+        float tg = alt / -rd.y;
+        vec2 g = RO.xz + rd.xz * tg;
+        float f = fbm(vec3(g * 0.25, 2.0), 4);
+        vec3 land = mix(vec3(0.10, 0.16, 0.09), vec3(0.24, 0.27, 0.15), smoothstep(0.35, 0.65, f));
+        land = mix(land, vec3(0.08, 0.14, 0.22), smoothstep(0.62, 0.66, fbm(vec3(g * 0.07, 5.0), 3)));
+        land *= (0.25 + 0.9 * max(sunDir.y, 0.0)) * mix(0.06, 1.0, day);
+        vec3 horizonHaze = mix(vec3(0.62, 0.72, 0.84), vec3(0.40, 0.44, 0.50), storm) * mix(0.06, 1.0, day);
+        col = mix(horizonHaze, land, exp(-tg * 0.03));
+    }
 
-    // High layer: a thin sheet at ~9 km, drawn first (furthest away).
+    // Draw the high sheet and the two raymarched layers far to near, so any camera height composites right.
+    vec3 sunCol = vec3(1.0, 0.95, 0.86) * mix(5.0, 1.4, storm) * day;
+    vec3 ambTop = mix(vec3(0.60, 0.72, 0.95), vec3(0.42, 0.46, 0.52), storm) * mix(0.05, 1.0, day);
+    vec3 ambBot = ambTop * vec3(0.72, 0.75, 0.82);
+    float phase = mix(hg(mu, 0.6) * 0.6 + hg(mu, -0.25) * 0.4, 1.0 / PI4, storm);
+    const float HIGH_ALT = 9.0;
+    Layer mid = layerFor(1);
+    Layer low = layerFor(0);
+    float dist[3];
+    float tHigh = (HIGH_ALT - alt) / rd.y;
+    dist[0] = (highCover > 0.0 && tHigh > 0.0 && abs(rd.y) > 0.01) ? tHigh : -1.0;
+    vec2 sm = slab(rd, mid.base, mid.top);
+    dist[1] = (mid.cover > 0.0 && sm.x < sm.y) ? sm.x : -1.0;
+    vec2 sl = slab(rd, low.base, low.top);
+    dist[2] = (low.cover > 0.0 && sl.x < sl.y) ? sl.x : -1.0;
+    float transmit = 1.0;
     float veil = 0.0;
-    if (highCover > 0.0 && rd.y > 0.01) {
-        vec2 pc = rd.xz / rd.y * 9.0;
+    for (int pass = 0; pass < 3; pass++) {
+        int pick = -1;
+        float far = -0.5;
+        for (int j = 0; j < 3; j++) if (dist[j] > far) { far = dist[j]; pick = j; }
+        if (pick < 0) break;
+        dist[pick] = -1.0;
+        if (pick == 1) {
+            float t = 1.0;
+            vec3 c = march(rd, mid, 24, mu, sunDir, sunCol, ambTop, ambBot, phase, t);
+            col = col * t + c; transmit *= t;
+        } else if (pick == 2) {
+            float t = 1.0;
+            vec3 c = march(rd, low, low.kind == 3 ? 64 : 40, mu, sunDir, sunCol, ambTop, ambBot, phase, t);
+            col = col * t + c; transmit *= t;
+        } else {
+    // High layer: a thin sheet at ~9 km.
+    {
+        vec2 pc = RO.xz + rd.xz * tHigh;
         float ca = data2.z;
         mat2 rot = mat2(cos(ca), -sin(ca), sin(ca), cos(ca));
         vec2 w = rot * pc + vec2(T * 0.01 * (0.3 + data2.w), 0.0);
         float m;
-        float fade = smoothstep(0.08, 0.45, rd.y);
+        float fade = smoothstep(0.08, 0.45, abs(rd.y));
         if (highKind == 1) {
             // Cirrostratus: smooth milky veil (the classic halo cloud).
             float c = fbm(vec3(w * 0.08, 7.0 + T * 0.002), 4);
-            m = highCover * (0.25 + 0.35 * smoothstep(0.3, 0.7, c)) * smoothstep(0.02, 0.3, rd.y);
+            m = highCover * (0.25 + 0.35 * smoothstep(0.3, 0.7, c)) * smoothstep(0.02, 0.3, abs(rd.y));
             veil = m;
         } else if (highKind == 2) {
             // Cirrocumulus: fine ripples of tiny grains.
@@ -270,26 +360,15 @@ void main()
             m = smoothstep(0.62 - 0.22 * highCover, 0.82, c) * highCover * fade;
         }
         vec3 cc = vec3(0.98, 0.98, 1.0) * (0.85 + 2.0 * pow(max(mu, 0.0), 8.0)) * mix(0.08, 1.0, day);
-        col = mix(col, cc, clamp(m * 0.8, 0.0, 1.0));
+        float a = clamp(m * 0.8, 0.0, 1.0);
+        col = mix(col, cc, a);
+        transmit *= 1.0 - a * 0.5;
+    }
+        }
     }
 
-    // Mid then low layer, raymarched. Mid is behind low, so it is drawn first and dimmed by low.
-    vec3 sunCol = vec3(1.0, 0.95, 0.86) * mix(5.0, 1.4, storm) * day;
-    vec3 ambTop = mix(vec3(0.60, 0.72, 0.95), vec3(0.42, 0.46, 0.52), storm) * mix(0.05, 1.0, day);
-    vec3 ambBot = ambTop * vec3(0.72, 0.75, 0.82);
-    float phase = mix(hg(mu, 0.6) * 0.6 + hg(mu, -0.25) * 0.4, 1.0 / PI4, storm);
-
-    float tMid = 1.0;
-    vec3 midCol = march(rd, layerFor(1), 24, mu, sunDir, sunCol, ambTop, ambBot, phase, tMid);
-    col = col * tMid + midCol;
-    Layer low = layerFor(0);
-    float tLow = 1.0;
-    vec3 lowCol = march(rd, low, low.kind == 3 ? 64 : 40, mu, sunDir, sunCol, ambTop, ambBot, phase, tLow);
-    col = col * tLow + lowCol;
-    float transmit = tMid * tLow;
-
     // Sun disc, glow, 22-degree halo and lens ghosts, dimmed by the clouds in front.
-    float vis = day * (1.0 - storm) * transmit;
+    float vis = day * (1.0 - storm) * transmit * smoothstep(-0.02, 0.01, rd.y + 0.02 * float(alt <= 0.0));
     col += vec3(1.0, 0.95, 0.85) * (exp(-sunAngle * sunAngle * 9000.0) * 6.0 + exp(-sunAngle * 18.0) * 0.45) * vis;
     float haloK = vis * (0.3 + highCover * (highKind == 1 ? 3.0 : 1.0));
     float r22 = 0.3840;
