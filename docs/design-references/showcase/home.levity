@@ -61,29 +61,6 @@ items:
         y: 27%
       margins:
         right: 10px
-      font: Allo Variable
-      font-axes:
-        wght: 900
-        ROND: 100
-        fallback:
-          wght: 900
-          ROND: 100
-          corner: 0.05
-      tracking: -0.03
-      color: '#fbf7ec'
-      change-animation: goo 900ms
-      text-effect:
-      - style: goo
-        depth: 0.035
-      - style: bevel
-        depth: 0.04
-        color: '#8f98b0'
-        strength: 0.9
-      - style: shadow
-        depth: 0.2
-        softness: 0.09
-        strength: 1
-        color: '#0c1424'
     - type: moon
       geometry:
         height: 45%
