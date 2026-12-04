@@ -122,6 +122,8 @@ class TextEffectLayer:
 		child.setBrush(brush)
 		child.setPen(pen if pen is not None else QPen(Qt.PenStyle.NoPen))
 		child.setZValue(z)
+		if z < 0:
+			child.setFlag(QGraphicsItem.GraphicsItemFlag.ItemStacksBehindParent, True)
 		child.setOpacity(opacity)
 		child.setAcceptedMouseButtons(Qt.MouseButton.NoButton)
 		child.setAcceptHoverEvents(False)

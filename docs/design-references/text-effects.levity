@@ -1,0 +1,51 @@
+# Text effects: `text-effect` on a label (shadow from the real sun, emboss, deboss, bevel, extrude, goo).
+# The shadow follows the sun above [Location]; the render below pins nothing, so it shows the sun at the time you render.
+# Render: render_dashboard.py OUT.png --levity THIS --scenario hot-clear-day
+background: sky
+items:
+  - type: grid
+    name: fx
+    spacing: 3%
+    geometry: {x: 3%, y: 4%, width: 94%, height: 92%}
+    grid: {columns: [1fr, 1fr, 1fr, 1fr], rows: [1fr, 1fr]}
+    items:
+      - type: group
+        border: {enabled: true, radius: 10%, weight: 0, fill: '#ffffff18'}
+        items:
+          - {type: text, text: "shadow (sun)", alignment: Center, geometry: {x: 0%, y: 6%, width: 100%, height: 18%}, color: $muted}
+          - {type: text, text: "72\u00b0", alignment: Center, color: '#f4f6fb', geometry: {x: 6%, y: 30%, width: 88%, height: 56%}, text-effect: "shadow"}
+      - type: group
+        border: {enabled: true, radius: 10%, weight: 0, fill: '#ffffff18'}
+        items:
+          - {type: text, text: "shadow, low sun", alignment: Center, geometry: {x: 0%, y: 6%, width: 100%, height: 18%}, color: $muted}
+          - {type: text, text: "72\u00b0", alignment: Center, color: '#f4f6fb', geometry: {x: 6%, y: 30%, width: 88%, height: 56%}, text-effect: {"style": "shadow", "depth": 0.1, "light": {"azimuth": 100, "altitude": 8}}}
+      - type: group
+        border: {enabled: true, radius: 10%, weight: 0, fill: '#ffffff18'}
+        items:
+          - {type: text, text: "emboss", alignment: Center, geometry: {x: 0%, y: 6%, width: 100%, height: 18%}, color: $muted}
+          - {type: text, text: "72\u00b0", alignment: Center, color: '#f4f6fb', geometry: {x: 6%, y: 30%, width: 88%, height: 56%}, text-effect: "emboss"}
+      - type: group
+        border: {enabled: true, radius: 10%, weight: 0, fill: '#ffffff18'}
+        items:
+          - {type: text, text: "deboss", alignment: Center, geometry: {x: 0%, y: 6%, width: 100%, height: 18%}, color: $muted}
+          - {type: text, text: "72\u00b0", alignment: Center, color: '#f4f6fb', geometry: {x: 6%, y: 30%, width: 88%, height: 56%}, text-effect: "deboss"}
+      - type: group
+        border: {enabled: true, radius: 10%, weight: 0, fill: '#ffffff18'}
+        items:
+          - {type: text, text: "bevel", alignment: Center, geometry: {x: 0%, y: 6%, width: 100%, height: 18%}, color: $muted}
+          - {type: text, text: "72\u00b0", alignment: Center, color: '#f4f6fb', geometry: {x: 6%, y: 30%, width: 88%, height: 56%}, text-effect: "bevel"}
+      - type: group
+        border: {enabled: true, radius: 10%, weight: 0, fill: '#ffffff18'}
+        items:
+          - {type: text, text: "extrude", alignment: Center, geometry: {x: 0%, y: 6%, width: 100%, height: 18%}, color: $muted}
+          - {type: text, text: "72\u00b0", alignment: Center, color: '#f4f6fb', geometry: {x: 6%, y: 30%, width: 88%, height: 56%}, text-effect: "extrude"}
+      - type: group
+        border: {enabled: true, radius: 10%, weight: 0, fill: '#ffffff18'}
+        items:
+          - {type: text, text: "extrude, sun", alignment: Center, geometry: {x: 0%, y: 6%, width: 100%, height: 18%}, color: $muted}
+          - {type: text, text: "72\u00b0", alignment: Center, color: '#f4f6fb', geometry: {x: 6%, y: 30%, width: 88%, height: 56%}, text-effect: {"style": "extrude", "light": "sun"}}
+      - type: group
+        border: {enabled: true, radius: 10%, weight: 0, fill: '#ffffff18'}
+        items:
+          - {type: text, text: "goo", alignment: Center, geometry: {x: 0%, y: 6%, width: 100%, height: 18%}, color: $muted}
+          - {type: text, text: "Goo", tracking: -0.06, alignment: Center, color: '#f4f6fb', geometry: {x: 6%, y: 30%, width: 88%, height: 56%}, text-effect: {"style": "goo", "depth": 0.1}}
