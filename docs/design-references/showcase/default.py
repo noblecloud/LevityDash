@@ -194,8 +194,17 @@ def clock():
 		 'geometry': {'height': '27%', 'width': '100%', 'x': '0%', 'y': '0%'}, 'margins': {'left': '10px'}},
 		# Time and am/pm are both bottom-aligned in boxes that end at one edge, with descender-free hints, so they share a baseline.
 		# The hint sizes the time for its widest form, so it does not grow at 1:00 and shrink at 10:00.
+		# The time is the one milk label on the board: heavy, fully round Allo run together by `goo`, with a soft
+		# bevel and the sun-cast shadow (the milk-clock preset's stack, applied to the clock's own time item).
 		{'format': '%-I:%M', 'alignment': 'BottomRight', 'format-hint': '10:00',
-		 'geometry': {'height': '73%', 'width': '80%', 'x': '1.2%', 'y': '27%'}, 'margins': {'right': '10px'}},
+		 'geometry': {'height': '73%', 'width': '80%', 'x': '1.2%', 'y': '27%'}, 'margins': {'right': '10px'},
+		 'font': 'Allo Variable', 'font-axes': {'wght': 900, 'ROND': 100}, 'corner': 0.05, 'tracking': -0.03,
+		 'color': '#fbf7ec', 'change-animation': 'goo 900ms',
+		 'text-effect': [
+			 {'style': 'goo', 'depth': 0.035},
+			 {'style': 'bevel', 'depth': 0.04, 'color': '#8f98b0', 'strength': 0.9},
+			 {'style': 'shadow', 'depth': 0.2, 'softness': 0.09, 'strength': 1, 'color': '#0c1424'},
+		 ]},
 		{'type': 'moon', 'geometry': {'height': '45%', 'width': '18.8%', 'x': '81.2%', 'y': '27%'}, 'glowStrength': 0, 'interval': {'minutes': 20}},
 		{'format': '%p', 'filters': ['Lower'], 'alignment': 'BottomLeft', 'format-hint': 'am', 'geometry': {'height': '29.6%', 'width': '18.8%', 'x': '81.2%', 'y': '70.4%'}},
 	]}
