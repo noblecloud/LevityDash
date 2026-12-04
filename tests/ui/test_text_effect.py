@@ -251,3 +251,11 @@ def test_strength_past_one():
 	assert text_effect.parse(effect.encode()) == effect
 	with pytest.raises(ValueError):
 		text_effect.parse({'style': 'bevel', 'strength': 3.5})
+
+
+def test_bevel_spread_round_trips():
+	effect = text_effect.parse({'style': 'bevel', 'spread': 0.12})
+	assert effect.spread == 0.12
+	assert text_effect.parse(effect.encode()) == effect
+	with pytest.raises(ValueError):
+		text_effect.parse({'style': 'bevel', 'spread': 0.6})

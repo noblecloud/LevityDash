@@ -36,6 +36,7 @@ text-effect: {style: extrude, depth: 0.12, light: top-left, color: "#334"}
 | `style` | One of the styles above. |
 | `depth` | How far the effect reaches, as a share of the text's height. Every style has its own default (shadow 0.07, emboss 0.03, bevel 0.035, extrude 0.14, goo 0.06). |
 | `softness` | `shadow` only: how blurred it is, as a share of the text's height (0.05). |
+| `spread` | `bevel` only: how large and soft the shading is, a share of the text height (0, a crisp edge). |
 | `strength` | 0 to 3: how visible it is (1); past 1 the lit and dark edges overdrive. |
 | `color` | The shadow, the dark side of an emboss or bevel, or the extruded side. Black, or a darker tone of the text, when unset. |
 | `wobble` | `goo` only: how far the blob's outer edge wobbles, as a share of the text height (0, smooth). The letters themselves never move: only the goo around them. |

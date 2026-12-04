@@ -286,12 +286,22 @@ class TextEffectLayer:
 		bright.setAlphaF(min(1.0, 0.9 * effect.strength / BEVEL_STEPS * 1.6))
 		dark = _colour(effect.color, QColor(0, 0, 0))
 		dark.setAlphaF(min(1.0, 0.7 * effect.strength / BEVEL_STEPS * 1.6))
+		feather = effect.spread * h
 		for k in range(1, BEVEL_STEPS + 1):
 			f = k / BEVEL_STEPS
 			lit = path.subtracted(path.translated(-toward.x() * f, -toward.y() * f))
 			shade = path.subtracted(path.translated(toward.x() * f, toward.y() * f))
-			self._child(lit, QBrush(bright), z=0.1, opacity=light.strength or 1.0)
-			self._child(shade, QBrush(dark), z=0.1, opacity=light.strength or 1.0)
+			litPen = shadePen = None
+			if feather > 0.5:
+				# A soft outline of each strip spreads the shading: larger and softer, same place.
+				soft = QColor(bright)
+				soft.setAlphaF(bright.alphaF() * 0.5)
+				litPen = QPen(soft, feather, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap, Qt.PenJoinStyle.RoundJoin)
+				softDark = QColor(dark)
+				softDark.setAlphaF(dark.alphaF() * 0.5)
+				shadePen = QPen(softDark, feather, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap, Qt.PenJoinStyle.RoundJoin)
+			self._child(lit, QBrush(bright), pen=litPen, z=0.1, opacity=light.strength or 1.0)
+			self._child(shade, QBrush(dark), pen=shadePen, z=0.1, opacity=light.strength or 1.0)
 
 	def _build_extrude(self, path: QPainterPath, h: float, light: lightlib.Light) -> None:
 		effect = self.effect
@@ -370,6 +380,11 @@ class TextEffectLayer:
 					f = step * k / BEVEL_STEPS
 					face += np.clip(blob - _shift2d(blob, int(round(-dx * f)), int(round(-dy * f))), 0, 1)
 					dark += np.clip(blob - _shift2d(blob, int(round(dx * f)), int(round(dy * f))), 0, 1)
+				if (spread := getattr(bevel, 'spread', 0.0) * h * scale) > 0.5:
+					# `spread`: how large and soft the shading is. Blurring the strips' sum widens the gradient
+					# without moving where it starts (that is `depth`).
+					face = _blur(face, spread)
+					dark = _blur(dark, spread)
 				share = bevel.strength * (bl.strength or 1.0) / BEVEL_STEPS
 				# No clip before the mix: strength past 1 has to drive the edges past the tone, not stop at it.
 				face = (face * share * 0.9)[..., None]

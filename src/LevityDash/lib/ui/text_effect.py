@@ -23,7 +23,8 @@ Keys: ``style``; ``depth`` (how far the effect reaches, as a share of the text's
 default); ``softness`` (``shadow`` only, the blur as a share of the height); ``light`` (``sun``, ``top``, ``top-left``,
 ``top-right`` or ``{azimuth, altitude}``; ``shadow`` defaults to ``sun``, the others to ``top-left``); ``wobble``, ``wobble-size`` and ``wobble-speed`` (``goo`` only: how far the blob's outer edge wobbles, how big the
 ripples are (both shares of the height) and how many wobbles a second; the letters themselves stay put); ``color`` (the
-shadow, the dark side or the extruded side; black or a darker tone of the text when unset); ``strength`` (0 to 3,
+shadow, the dark side or the extruded side; black or a darker tone of the text when unset); ``spread`` (``bevel``
+only: how large and soft its shading is, a share of the height; 0 is a crisp edge); ``strength`` (0 to 3,
 how visible, default 1; past 1 it overdrives the lit and dark edges). Sizes are always shares of the text's height, never pixels.
 """
 from __future__ import annotations
@@ -38,7 +39,7 @@ STYLES = ('none', 'shadow', 'emboss', 'deboss', 'bevel', 'extrude', 'goo')
 #: How far each style reaches, as a share of the text's height.
 DEFAULT_DEPTH = {'shadow': 0.07, 'emboss': 0.03, 'deboss': 0.03, 'bevel': 0.035, 'extrude': 0.14, 'goo': 0.06}
 DEFAULT_SOFTNESS = 0.05
-_KEYS = {'style', 'depth', 'softness', 'light', 'color', 'strength', 'wobble', 'wobble-speed', 'wobble-size'}
+_KEYS = {'style', 'depth', 'softness', 'spread', 'light', 'color', 'strength', 'wobble', 'wobble-speed', 'wobble-size'}
 
 
 @dataclass(frozen=True)
@@ -49,6 +50,7 @@ class TextEffect:
 	light: Any = None        # None: the style's own (the sun for a shadow, top-left otherwise)
 	color: Any = None
 	strength: float = 1.0
+	spread: float = 0.0        # bevel only: how large and soft the shading is, a share of the text height
 	wobble: float = 0.0        # goo only: how far the blob's outer edge wobbles, a share of the text height
 	wobbleSpeed: float = 0.0   # goo only: wobbles per second; 0 is a frozen, irregular edge
 	wobbleSize: float = 0.3    # goo only: the size of one ripple of the edge, a share of the text height
@@ -73,6 +75,8 @@ class TextEffect:
 				out[key] = getattr(self, key)
 		if self.strength != 1.0:
 			out['strength'] = self.strength
+		if self.spread:
+			out['spread'] = self.spread
 		if self.wobble:
 			out['wobble'] = self.wobble
 		if self.wobbleSpeed:
@@ -130,6 +134,8 @@ def parse(value: Any) -> Optional[TextEffect]:
 			fields['softness'] = _share(value['softness'], 'softness', 0.5)
 		if 'strength' in value:
 			fields['strength'] = _share(value['strength'], 'strength', top=3.0)
+		if 'spread' in value:
+			fields['spread'] = _share(value['spread'], 'spread', 0.5)
 		if 'wobble' in value:
 			fields['wobble'] = _share(value['wobble'], 'wobble', 0.3)
 		if 'wobble-size' in value:

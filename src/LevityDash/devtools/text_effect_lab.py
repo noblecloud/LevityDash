@@ -136,6 +136,8 @@ def _effect(row: dict) -> 'text_effect.TextEffect':
 		kwargs['softness'] = round(float(row.get('softness', DEFAULT_SOFTNESS)), 4)
 	if abs(float(row.get('strength', 1.0)) - 1.0) > 1e-9:
 		kwargs['strength'] = round(float(row['strength']), 3)
+	if float(row.get('spread', 0.0)):
+		kwargs['spread'] = round(float(row['spread']), 4)
 	if row.get('color'):
 		kwargs['color'] = row['color']
 	if (light := _light_value(style, row)) is not None:
@@ -247,6 +249,10 @@ class EffectRow(QGroupBox):
 		self.fields['depth'] = self._number(form, row, 'depth', 'depth', 0.0, 0.5, 500, spec.get('depth', DEFAULT_DEPTH[style]), 4,
 		                                    'How far the effect reaches, a share of the text height')
 		row += 1
+		if style == 'bevel':
+			self.fields['spread'] = self._number(form, row, 'spread', 'spread', 0.0, 0.5, 500, spec.get('spread', 0.0), 4,
+			                                        'How large and soft the shading is, a share of the text height')
+			row += 1
 		if style == 'shadow':
 			self.fields['softness'] = self._number(form, row, 'softness', 'softness', 0.0, 0.5, 500, spec.get('softness', DEFAULT_SOFTNESS), 4,
 			                                        'How blurred the shadow is, a share of the text height')
