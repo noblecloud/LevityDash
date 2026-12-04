@@ -1,0 +1,181 @@
+"""The text effect lab: a control changes the picture, the effects stack and reorder, a style shows only the
+controls it reads, the exported YAML reads back to the same look, and Save PNG is 2x full colour.
+
+The lab draws a real `Label` on its own stage (no dashboard, no plugin, no user config), so these run the same
+window a person does, offscreen.
+"""
+import os
+import time
+
+import pytest
+
+pytest.importorskip('PySide6')
+
+import LevityDash  # noqa: F401  builds the QApplication
+import yaml
+from PySide6.QtCore import Qt
+from PySide6.QtGui import QImage
+from PySide6.QtTest import QTest
+from PySide6.QtWidgets import QApplication  # noqa: E402
+
+from LevityDash.devtools import text_effect_lab as lab  # noqa: E402
+from LevityDash.lib.ui import text_effect  # noqa: E402
+from LevityDash.lib.ui.font_axes import FontAxes  # noqa: E402
+
+
+def _pump(seconds: float = 0.4) -> None:
+	end = time.monotonic() + seconds
+	while time.monotonic() < end:
+		QApplication.processEvents()
+		time.sleep(0.005)
+
+
+@pytest.fixture
+def window():
+	window = lab.TextEffectLab()
+	window.show()
+	_pump()
+	yield window
+	window.shutdown()
+	window.close()
+
+
+def _pixels(image: QImage) -> bytes:
+	return bytes(image.constBits())
+
+
+def test_typing_in_the_text_control_changes_the_picture(window):
+	before = _pixels(window.grabPreview())
+	window.textEdit.selectAll()
+	QTest.keyClicks(window.textEdit, '72')
+	_pump()
+	assert window.state['text'] == '72'
+	assert _pixels(window.grabPreview()) != before
+
+
+def test_the_effects_list_stacks_reorders_and_shows_only_the_controls_a_style_reads(window):
+	window.loadPreset('Milk clock')
+	_pump()
+	assert [row.spec['style'] for row in window.effectRows] == ['goo', 'bevel', 'shadow']
+	assert 'wobble' in window.effectRows[0].fields and 'softness' not in window.effectRows[0].fields
+	assert 'softness' in window.effectRows[2].fields and 'wobble' not in window.effectRows[2].fields
+
+	window.effectRows[2]._up()  # the shadow above the bevel
+	_pump()
+	assert [row.spec['style'] for row in window.effectRows] == ['goo', 'shadow', 'bevel']
+	assert [effect.style for effect in window.label.textEffect] == ['goo', 'shadow', 'bevel']
+
+	window.effectRows[1].styleBox.setCurrentText('emboss')
+	_pump()
+	assert 'softness' not in window.effectRows[1].fields
+	assert [effect.style for effect in window.label.textEffect] == ['goo', 'emboss', 'bevel']
+
+	window.addEffect('extrude')
+	_pump()
+	assert [effect.style for effect in window.label.textEffect] == ['goo', 'emboss', 'bevel', 'extrude']
+	window.removeEffect(1)
+	_pump()
+	assert [effect.style for effect in window.label.textEffect] == ['goo', 'bevel', 'extrude']
+
+
+def test_the_fake_sun_moves_the_shadow(window):
+	before = _pixels(window.grabPreview())
+	window.hour.setValue(int(18 / 24 * window.hour.maximum()))
+	_pump()
+	assert _pixels(window.grabPreview()) != before
+	assert window.lightReadout.text().startswith('light: sun')
+
+
+def test_a_ground_choice_repaints_the_stage(window):
+	before = _pixels(window.grabPreview())
+	window.setGround('light')
+	_pump()
+	assert window.state['ground'] == 'light'
+	assert _pixels(window.grabPreview()) != before
+
+
+def test_the_change_value_button_plays_the_goo_transition(window):
+	window.loadPreset('Milk clock')
+	_pump()
+	window.changeValue()
+	_pump(0.05)
+	animator = window.label.textBox._changeAnimator
+	assert animator is not None and animator.running
+	assert window.label.text != '4:30'
+
+
+def test_now_shows_a_live_clock(window):
+	window.nowCheck.setChecked(True)
+	_pump(0.1)
+	assert not window.textEdit.isEnabled()
+	assert window.label.text.strip()
+	assert ':' in window.label.text
+	window.nowCheck.setChecked(False)
+	assert window.textEdit.isEnabled()
+
+
+def test_the_export_reads_back_to_the_same_look(window):
+	window.loadPreset('Milk clock')
+	_pump()
+	document = yaml.safe_load(window.exportLevity())
+	item = dict(document['items'][0])
+	assert item['type'] == 'text'
+	effects = text_effect.parseAll(item['text-effect'])
+	assert [effect.encode() for effect in effects] == [effect.encode() for effect in window.label.textEffect]
+	assert FontAxes(item['font-axes']).spec == window.label.fontAxes.spec
+	# only what differs from the defaults
+	assert 'softness' not in item['text-effect'][0]
+	assert item['text-effect'][1] == {'style': 'bevel', 'depth': 0.04, 'color': '#8f98b0', 'strength': 0.9}
+
+	# and the same properties a dashboard reads build the same label
+	from PySide6.QtCore import QRectF
+	from PySide6.QtWidgets import QGraphicsView
+	from LevityDash.devtools._studio_stage import DATA_PRESETS, StudioScene, StudioStage
+	from LevityDash.lib.ui.frontends.PySide.Modules.Displays.Label import Label
+
+	view = QGraphicsView()
+	scene = StudioScene(view)
+	view.setScene(scene)
+	scene.setSceneRect(QRectF(0, 0, *lab.STAGE))
+	stage = StudioStage(scene, DATA_PRESETS['Generic 0-100'])
+	stage.setRect(scene.sceneRect())
+	item.pop('type')
+	with stage.action_pool:
+		other = Label(parent=stage, **item)
+	_pump(0.2)
+	try:
+		assert other.text == '4:30'
+		assert [effect.encode() for effect in other.textEffect] == [effect.encode() for effect in window.label.textEffect]
+		assert other.fontAxes.spec == window.label.fontAxes.spec
+	finally:
+		scene.removeItem(stage)
+
+
+def test_plain_text_exports_no_effect_and_no_change_animation(window):
+	window.loadPreset('Plain text')
+	_pump()
+	item = yaml.safe_load(window.exportLevity())['items'][0]
+	assert 'text-effect' not in item
+	assert 'change-animation' not in item
+
+
+def test_save_png_is_twice_the_stage_and_full_colour(window, tmp_path):
+	image = window.grabPreview(2.0)
+	assert (image.width(), image.height()) == (lab.STAGE[0] * 2, lab.STAGE[1] * 2)
+	assert image.format() == QImage.Format.Format_ARGB32
+	out = tmp_path / 'preview.png'
+	assert image.save(str(out), 'PNG')
+	back = QImage(str(out))
+	assert (back.width(), back.height()) == (image.width(), image.height())
+	assert back.format() != QImage.Format.Format_Indexed8
+
+
+def test_a_rebuild_shows_a_busy_state_and_then_ready(window):
+	# The effect stack rebuilds the label's path (a goo with wobble is ten frames), so the window has to say it is
+	# working before it blocks the loop, and clear that when the picture is current.
+	window.loadPreset('Milk clock')
+	assert 'Rendering' in window.status.text()
+	assert window.renderBar.isVisible()
+	_pump(1.0)
+	assert window.status.text().startswith('Ready'), window.status.text()
+	assert not window.renderBar.isVisible()

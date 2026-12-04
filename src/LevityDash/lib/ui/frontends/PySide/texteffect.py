@@ -12,6 +12,7 @@ real light (`light: sun`); with a fixed light they are built once with the text.
 from __future__ import annotations
 
 import math
+import time
 import weakref
 from typing import Optional
 
@@ -30,11 +31,21 @@ REFRESH_MS = 60_000
 #: A rebuilt look waits until the light has turned this many degrees.
 TURN_DEGREES = 4.0
 #: Layers a soft shadow is made of (the core and the wider, fainter ones around it).
-SHADOW_LAYERS = 5
+SHADOW_LAYERS = 9
 #: Copies a 3D extrusion is swept from.
 EXTRUDE_STEPS = 6
+#: Nested strips a soft bevel is made of.
+BEVEL_STEPS = 6
+#: The blob of a `goo` is the letters blurred and cut here: a little under half keeps thin strokes whole.
+GOO_CUT, GOO_GAIN = 0.4, 40.0
+#: Frames in the loop of a wobbling `goo`, and how often the picture is swapped.
+WOBBLE_FRAMES, WOBBLE_TICK_MS = 10, 66
+#: Pixels the picture of a `goo` may have.
+MAX_GOO_PIXELS = 160_000
 
 _layers: 'weakref.WeakSet[TextEffectLayer]' = weakref.WeakSet()
+_wobblers: 'weakref.WeakSet[TextEffectLayer]' = weakref.WeakSet()
+_wobbleTimer: Optional[QTimer] = None
 _timer: Optional[QTimer] = None
 
 
@@ -56,6 +67,47 @@ def _ensureTimer() -> None:
 		_timer.start()
 
 
+def _ensureWobbleTimer() -> None:
+	global _wobbleTimer
+	if _wobbleTimer is None:
+		_wobbleTimer = QTimer()
+		_wobbleTimer.setInterval(WOBBLE_TICK_MS)
+		_wobbleTimer.timeout.connect(_tickWobblers)
+		_wobbleTimer.start()
+
+
+def _tickWobblers() -> None:
+	now = time.monotonic()
+	for layer in list(_wobblers):
+		try:
+			layer.tickWobble(now)
+		except RuntimeError:  # the item is already gone
+			_wobblers.discard(layer)
+
+
+def _wobbleField(rows: int, cols: int, amount: float, frames: int, size: float):
+	"""A function of the frame number giving a smooth noise field in about -amount..amount that loops: a few travelling
+	waves (about `size` pixels from crest to crest) of different directions and sizes, each an whole number of cycles over the loop, so the last frame runs
+	into the first."""
+	import numpy as np
+	rng = np.random.default_rng(7)
+	y, x = np.mgrid[0:rows, 0:cols].astype(np.float32)
+	waves = []
+	for k in range(5):
+		angle = rng.uniform(0, 2 * math.pi)
+		wavelength = max(4.0, size * rng.uniform(0.6, 1.5))
+		phase = rng.uniform(0, 2 * math.pi)
+		waves.append((math.cos(angle) * 2 * math.pi / wavelength, math.sin(angle) * 2 * math.pi / wavelength, phase, 1 + k % 2 * (1 if k % 4 else -2) or 1))
+	space = [kx * x + ky * y + ph for kx, ky, ph, _ in waves]
+	def field(index: int):
+		t = 2 * math.pi * index / frames
+		total = np.zeros((rows, cols), np.float32)
+		for wave, base in zip(waves, space):
+			total += np.sin(base + wave[3] * t)
+		return total * (amount / len(waves))
+	return field
+
+
 def _colour(value, fallback: QColor) -> QColor:
 	if value is None:
 		return QColor(fallback)
@@ -68,6 +120,18 @@ def _unit(dx: float, dy: float) -> tuple[float, float]:
 	return dx / n, dy / n
 
 
+def _shift2d(a, sx: int, sy: int):
+	"""`a` moved by (sx, sy) with zero fill: the raster twin of `path.translated`."""
+	import numpy as np
+	out = np.zeros_like(a)
+	h, w = a.shape[:2]
+	xs0, xs1 = max(0, sx), min(w, w + sx)
+	ys0, ys1 = max(0, sy), min(h, h + sy)
+	if xs1 > xs0 and ys1 > ys0:
+		out[ys0:ys1, xs0:xs1] = a[ys0 - sy:ys1 - sy, xs0 - sx:xs1 - sx]
+	return out
+
+
 class TextEffectLayer:
 	"""The children one text item has for its effect. Owned by the item; rebuilt when the outline changes."""
 
@@ -75,6 +139,8 @@ class TextEffectLayer:
 		self.item = item
 		self.effect: Optional[TextEffect] = None
 		self.children: list[QGraphicsPathItem] = []
+		self.stack: tuple = ()
+		self._wobble = None
 		self._built: Optional[tuple] = None  # (light azimuth, altitude) a sun-following look was built for
 
 	# -- what the light is --
@@ -122,6 +188,8 @@ class TextEffectLayer:
 		child.setBrush(brush)
 		child.setPen(pen if pen is not None else QPen(Qt.PenStyle.NoPen))
 		child.setZValue(z)
+		if z < 0:
+			child.setFlag(QGraphicsItem.GraphicsItemFlag.ItemStacksBehindParent, True)
 		child.setOpacity(opacity)
 		child.setAcceptedMouseButtons(Qt.MouseButton.NoButton)
 		child.setAcceptHoverEvents(False)
@@ -140,17 +208,22 @@ class TextEffectLayer:
 	def rebuild(self) -> None:
 		self.clear()
 		_layers.discard(self)
+		_wobblers.discard(self)
+		self._wobble = None
 		effect, item = self.effect, self.item
 		if effect is None or not isValid(item) or item.path().isEmpty():
 			return
 		path = item.path()
-		h = path.boundingRect().height()
+		h = item.path().boundingRect().height()
 		if h <= 0:
 			return
-		light = self._light()
-		if effect.usesSun:
+		light = self._stackLight()
+		if effect.usesSun or (effect.style == 'goo' and any(e.usesSun for e in self.stack)):
 			_layers.add(self)
 			_ensureTimer()
+		goo = next((e for e in self.stack if e.style == 'goo'), None)
+		if goo is not None and effect is not goo and effect.style in ('bevel', 'shadow'):
+			return  # the goo draws these two itself, from its own blob
 		getattr(self, f'_build_{effect.style}')(path, h, light)
 		self._built = (round(light.azimuth), round(light.altitude))
 
@@ -196,16 +269,20 @@ class TextEffectLayer:
 		self._build_emboss(path, h, light, pressed=True)
 
 	def _build_bevel(self, path: QPainterPath, h: float, light: lightlib.Light) -> None:
+		"""A bevel of nested steps: each step is the strip of the face within `k/BEVEL_STEPS` of the edge toward (lit)
+		or away from (shade) the light, so the strips pile up toward the edge and the light fades smoothly inward."""
 		effect = self.effect
 		toward = self._toward(light, h)
-		lit = path.subtracted(path.translated(-toward.x(), -toward.y()))
-		shade = path.subtracted(path.translated(toward.x(), toward.y()))
 		bright = QColor(255, 255, 255)
-		bright.setAlphaF(0.6 * effect.strength)
+		bright.setAlphaF(min(1.0, 0.9 * effect.strength / BEVEL_STEPS * 1.6))
 		dark = _colour(effect.color, QColor(0, 0, 0))
-		dark.setAlphaF(min(1.0, 0.45 * effect.strength))
-		self._child(lit, QBrush(bright), z=0.1, opacity=light.strength or 1.0)
-		self._child(shade, QBrush(dark), z=0.1, opacity=light.strength or 1.0)
+		dark.setAlphaF(min(1.0, 0.7 * effect.strength / BEVEL_STEPS * 1.6))
+		for k in range(1, BEVEL_STEPS + 1):
+			f = k / BEVEL_STEPS
+			lit = path.subtracted(path.translated(-toward.x() * f, -toward.y() * f))
+			shade = path.subtracted(path.translated(toward.x() * f, toward.y() * f))
+			self._child(lit, QBrush(bright), z=0.1, opacity=light.strength or 1.0)
+			self._child(shade, QBrush(dark), z=0.1, opacity=light.strength or 1.0)
 
 	def _build_extrude(self, path: QPainterPath, h: float, light: lightlib.Light) -> None:
 		effect = self.effect
@@ -219,15 +296,125 @@ class TextEffectLayer:
 		self._child(swept, QBrush(side), z=-1.0)
 
 	def _build_goo(self, path: QPainterPath, h: float, light: lightlib.Light) -> None:
-		r = self.effect.depth * h
-		stroker = QPainterPathStroker()
-		stroker.setWidth(2 * r)
-		stroker.setJoinStyle(Qt.PenJoinStyle.RoundJoin)
-		stroker.setCapStyle(Qt.PenCapStyle.RoundCap)
-		grown = path.united(stroker.createStroke(path))
-		closed = grown.subtracted(stroker.createStroke(grown))
-		if not closed.isEmpty():
-			self._child(closed.united(path), QBrush(self.item.brush() if self.item.brush().style() != Qt.BrushStyle.NoBrush else QBrush(self._ink())), z=0.05)
+		"""Gooey letters, drawn as one picture: the letters are blurred and cut at a threshold, which runs near shapes
+		together into rounded blobs (the same cut `change-animation: goo` uses, so a change melts into this shape). A
+		`bevel` and a `shadow` in the same list are drawn into this picture from the blob: a soft 3D edge from the
+		height of the blurred blob, and a shadow of the whole blob that floats away from it."""
+		import numpy as np
+		from PySide6.QtGui import QImage, QPainter, QPixmap
+		from PySide6.QtWidgets import QGraphicsPixmapItem
+		from LevityDash.lib.ui.raised import _blur
+
+		effect = self.effect
+		item = self.item
+		bevel = next((e for e in self.stack if e.style == 'bevel'), None)
+		shadow = next((e for e in self.stack if e.style == 'shadow'), None)
+		rect = path.boundingRect()
+		offset = QPointF(0, 0)
+		reach = 0.0
+		if shadow is not None:
+			self.effect, saved = shadow, self.effect
+			offset = self._offset(self._lightFor(shadow), h)
+			self.effect = saved
+			reach = max(abs(offset.x()), abs(offset.y())) + shadow.softness * h * 2.5
+		pad = max(effect.depth * h * 2.5, reach, 0.05 * h)
+		box = rect.adjusted(-pad, -pad, pad, pad)
+		scale = 1.0
+		if (scene := item.scene()) is not None and scene.views():
+			t = item.deviceTransform(scene.views()[0].viewportTransform())
+			scale = math.hypot(t.m11(), t.m12()) or 1.0
+		scale = min(scale, math.sqrt(MAX_GOO_PIXELS / max(box.width() * box.height(), 1e-6)))
+		w, hh = max(2, math.ceil(box.width() * scale)), max(2, math.ceil(box.height() * scale))
+		image = QImage(w, hh, QImage.Format.Format_Alpha8)
+		image.fill(0)
+		painter = QPainter(image)
+		painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+		painter.scale(scale, scale)
+		painter.translate(-box.left(), -box.top())
+		painter.setPen(Qt.PenStyle.NoPen)
+		painter.setBrush(QColor(255, 255, 255))
+		painter.drawPath(path)
+		painter.end()
+		letters = np.frombuffer(image.constBits(), np.uint8).reshape(hh, image.bytesPerLine())[:, :w].astype(np.float32) / 255
+		radius = max(1.0, effect.depth * h * scale * 1.4)
+		base = _blur(letters, radius)
+		ink = self._ink()
+		frames = WOBBLE_FRAMES if effect.wobble and effect.wobbleSpeed else 1
+		field = _wobbleField(hh, w, effect.wobble * h * scale / (radius * 2.5), frames, effect.wobbleSize * h * scale) if effect.wobble else None
+		pixmaps = []
+		for index in range(frames):
+			shifted = base if field is None else base + field(index)
+			blob = np.clip((shifted - GOO_CUT) * GOO_GAIN + 0.5, 0, 1)
+			blob = np.maximum(blob, letters)       # only the outer edge moves: the letters themselves never do
+			rgb = np.empty((hh, w, 3), np.float32)
+			rgb[:] = (ink.redF(), ink.greenF(), ink.blueF())
+			if bevel is not None:
+				# The same nested strips a flat `bevel` draws (inside the face, piling up toward the edge), taken from
+				# the goo blob's own mask: the bevel rides on top of the goo shape instead of shading the gradient of
+				# its blur, which put a band outside the letters and read as a second, offset copy of the text.
+				bl = self._lightFor(bevel)
+				dx, dy = _unit(*self._lean(bl))
+				face = np.zeros((hh, w), np.float32)
+				dark = np.zeros((hh, w), np.float32)
+				step = max(0.75, bevel.depth * h * scale)
+				for k in range(1, BEVEL_STEPS + 1):
+					f = step * k / BEVEL_STEPS
+					face += np.clip(blob - _shift2d(blob, int(round(-dx * f)), int(round(-dy * f))), 0, 1)
+					dark += np.clip(blob - _shift2d(blob, int(round(dx * f)), int(round(dy * f))), 0, 1)
+				share = bevel.strength * (bl.strength or 1.0) / BEVEL_STEPS
+				face = np.clip(face * share * 0.9, 0, 1)[..., None]
+				dark = np.clip(dark * share * 0.7, 0, 1)[..., None]
+				tone = _colour(bevel.color, QColor(120, 130, 160))
+				rgb = rgb + (1.0 - rgb) * face * blob[..., None]
+				rgb = rgb + (np.array([tone.redF(), tone.greenF(), tone.blueF()], np.float32) - rgb) * dark * blob[..., None]
+			out = np.zeros((hh, w, 4), np.float32)
+			if shadow is not None:
+				sl = self._lightFor(shadow)
+				sx, sy = round(offset.x() * scale), round(offset.y() * scale)
+				moved = np.roll(np.roll(blob, sy, axis=0), sx, axis=1)
+				cast = _blur(moved, max(1.0, shadow.softness * h * scale)) * min(1.0, 0.8 * shadow.strength * sl.strength)
+				sc = _colour(shadow.color, QColor(0, 0, 0))
+				out[..., 0], out[..., 1], out[..., 2] = sc.redF() * cast, sc.greenF() * cast, sc.blueF() * cast
+				out[..., 3] = cast
+			inv = 1.0 - blob
+			out[..., :3] = rgb * blob[..., None] + out[..., :3] * inv[..., None]
+			out[..., 3] = blob + out[..., 3] * inv
+			rgba = (np.clip(out, 0, 1) * 255 + .5).astype(np.uint8)
+			picture = QImage(rgba.data, w, hh, w * 4, QImage.Format.Format_RGBA8888_Premultiplied).copy()
+			pixmaps.append(QPixmap.fromImage(picture))
+		shown = QGraphicsPixmapItem(pixmaps[0], item)
+		shown.setTransformationMode(Qt.TransformationMode.SmoothTransformation)
+		shown.setPos(box.topLeft())
+		shown.setScale(1.0 / scale)
+		shown.setZValue(0.05)
+		shown.setAcceptedMouseButtons(Qt.MouseButton.NoButton)
+		self.children.append(shown)
+		self._wobble = (shown, pixmaps, effect.wobbleSpeed) if len(pixmaps) > 1 else None
+		if self._wobble is not None:
+			_wobblers.add(self)
+			_ensureWobbleTimer()
+
+	def tickWobble(self, now: float) -> None:
+		wobble = self._wobble
+		if wobble is None or not isValid(wobble[0]):
+			return
+		shown, pixmaps, speed = wobble
+		shown.setPixmap(pixmaps[int(now * speed * len(pixmaps)) % len(pixmaps)])
+
+	def _stackLight(self) -> lightlib.Light:
+		"""The light this layer follows: a `goo` follows the light of the shadow or bevel it draws."""
+		if self.effect.style == 'goo':
+			other = next((e for e in self.stack if e.style == 'shadow'), None) or next((e for e in self.stack if e.style == 'bevel'), None)
+			if other is not None:
+				return self._lightFor(other)
+		return self._light()
+
+	def _lightFor(self, effect: TextEffect) -> lightlib.Light:
+		saved, self.effect = self.effect, effect
+		try:
+			return self._light()
+		finally:
+			self.effect = saved
 
 	# -- following the light --
 
@@ -237,7 +424,7 @@ class TextEffectLayer:
 		effect, item = self.effect, self.item
 		if effect is None or not isValid(item):
 			return
-		light = self._light()
+		light = self._stackLight()
 		if effect.style == 'shadow':
 			h = item.path().boundingRect().height()
 			offset = self._offset(light, h)

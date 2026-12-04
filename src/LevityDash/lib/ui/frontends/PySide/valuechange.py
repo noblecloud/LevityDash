@@ -1116,7 +1116,7 @@ class _Goo(_Effect):
 	MAX_PIXELS = 120_000
 	#: The blur at its widest, as a share of the text's height.
 	BLUR = 0.09
-	GAIN = 12.0
+	GAIN = 40.0
 
 	def begin(self):
 		import numpy as np
