@@ -13,7 +13,8 @@ QC_INCLUDE "customfrag.glsl"
 // data3 = (low cover, mid cover, high cover, storm 0..1)
 // data4 = (low type + 4 * mid type + 8 * high type + 100 * mode, a, b, time s)
 //
-// Mode 0 draws the sky. Mode 1 draws one straight contrail segment as a stroke over it: data4.y and .z are
+// Mode 0 draws the sky; mode 2 only the clouds, premultiplied over nothing (the app draws its own sky under
+// them). Mode 1 draws one straight contrail segment as a stroke over it: data4.y and .z are
 // its ends in pixels ((x + 1024) * 4096 + y + 1024, head first), data1.z the seconds since the aircraft
 // passed each end (head * 4096 + tail), data2.w the contrail life and wind (life s * 1000 + speed * 100).
 // The clouds below the contrail are marched cheaply so they // hide it.
@@ -506,7 +507,10 @@ void main()
     sky = mix(sky, vec3(0.38, 0.42, 0.48) * (0.75 + 0.35 * el), storm * 0.9);
     sky = mix(sky, mix(vec3(0.98, 0.62, 0.42), vec3(0.30, 0.36, 0.62), pow(el, 0.4)) * (0.55 + 0.6 * pow(max(mu, 0.0), 3.0)), golden * (1.0 - storm));
     sky *= mix(0.06, 1.0, day);
-    vec3 col = sky;
+    // Mode 2 draws only the clouds, premultiplied over nothing, for the app's own sky to show through.
+    bool overlay = MODE == 2;
+    vec3 col = overlay ? vec3(0.0) : sky;
+    float cover = 0.0;
     // Draw the high sheet and the two raymarched layers far to near, so any camera height composites right.
     vec3 sunCol = sunTint * mix(7.5, 1.4, storm) * day;
     vec3 ambTop = mix(vec3(0.52, 0.64, 0.88), vec3(0.42, 0.46, 0.52), storm) * mix(0.05, 1.0, day);
@@ -528,6 +532,7 @@ void main()
     vec2 sl = slab(rd, low.base, low.top);
     dist[2] = (low.cover > 0.0 && sl.x < sl.y) ? sl.x : -1.0;
     float transmit = 1.0;
+    float transmitLow = 1.0;  // the raymarched layers only (the high sheet keeps its own cover)
     float veil = 0.0;
     for (int pass = 0; pass < 3; pass++) {
         int pick = -1;
@@ -538,11 +543,11 @@ void main()
         if (pick == 1) {
             float t = 1.0;
             vec3 c = march(rd, mid, 48, mu, sunDir, sunCol, ambTop, ambBot, phase, t);
-            col = col * t + c; transmit *= t;
+            col = col * t + c; transmit *= t; transmitLow *= t;
         } else if (pick == 2) {
             float t = 1.0;
             vec3 c = march(rd, low, low.kind == 3 || low.kind == 0 ? 64 : 40, mu, sunDir, sunCol, ambTop, ambBot, phase, t);
-            col = col * t + c; transmit *= t;
+            col = col * t + c; transmit *= t; transmitLow *= t;
         } else {
     // High layer: a thin sheet at ~9 km.
     {
@@ -589,11 +594,20 @@ void main()
         vec3 cc = mix(vec3(0.98, 0.98, 1.0), vec3(1.0, 0.62, 0.52), golden * (1.0 - storm)) * (0.85 + 2.0 * pow(max(mu, 0.0), 8.0)) * mix(0.08, 1.0, day);
         float a = clamp(m * 0.8, 0.0, 1.0);
         col = mix(col, cc, a);
+        cover = cover * (1.0 - a) + a;
         transmit *= 1.0 - a * 0.5;
     }
         }
     }
 
+    if (overlay) {
+        cover = 1.0 - (1.0 - cover) * transmitLow;
+        vec3 c = col / max(cover, 1e-4);
+        c = vec3(1.0) - exp(-c * 1.4);
+        c = pow(c, vec3(1.0 / 1.1));
+        fragColor = vec4(c * cover, cover) * globalAlpha;
+        return;
+    }
     // Sun disc, glow, 22-degree halo and lens ghosts, dimmed by the clouds in front.
     float vis = day * (1.0 - storm) * transmit;
     col += vec3(1.0, 0.95, 0.85) * (exp(-sunAngle * sunAngle * 9000.0) * 6.0 + exp(-sunAngle * 18.0) * 0.45) * vis;

@@ -175,7 +175,14 @@ def _prepareRenderer():
 			name = userConfig.get('QtOptions', 'renderer', fallback='qpainter')
 		except Exception:  # noqa: BLE001 - a config problem shows up later, where it is reported properly
 			name = 'qpainter'
-	if str(name).strip().lower() == 'canvas':
+	clouds = os.environ.get('LEVITY_CLOUDS')
+	if clouds is None:
+		try:
+			from LevityDash.lib.config import userConfig
+			clouds = userConfig.get('Sky', 'clouds', fallback=None)
+		except Exception:  # noqa: BLE001
+			clouds = None
+	if str(name).strip().lower() == 'canvas' or str(clouds).strip().lower() in ('1', 'true', 'yes', 'on'):
 		os.environ.setdefault('QT_WIDGETS_RHI', '1')
 
 

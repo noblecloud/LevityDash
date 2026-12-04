@@ -13,9 +13,11 @@ import sys
 import tempfile
 
 HERE = pathlib.Path(__file__).parent
+#: Where the app loads the shader from (the cloud sky layer, `canvas/cloudsky.py`).
+SHADERS = HERE.parents[1] / 'lib' / 'ui' / 'frontends' / 'PySide' / 'canvas' / 'shaders'
 
 
-def build(includes: pathlib.Path, source: pathlib.Path = HERE / 'clouds.frag'):
+def build(includes: pathlib.Path, source: pathlib.Path = SHADERS / 'clouds.frag'):
 	text = source.read_text()
 	text = re.sub(r'QC_INCLUDE\s+"([^"]+)"', lambda m: (includes / m.group(1)).read_text(), text)
 	with tempfile.TemporaryDirectory() as tmp:

@@ -1,0 +1,463 @@
+"""Volumetric clouds and contrails over the dashboard's own sky: ``[Sky] clouds = true`` in config.toml.
+
+A `QCanvasPainterWidget` under the (transparent, input-only) view, like the canvas renderer's layer, but it
+draws only the sky: the scene's ground (`LevityScene.backdrop`, its colour, gradient and sunset mood), raymarched
+clouds over it from one Canvas Painter custom brush (`shaders/clouds.frag`, mode 2: clouds only, premultiplied),
+the stars on top at full resolution, and a contrail behind each aircraft the Aircraft plugin publishes. The
+items are still drawn by the view with QPainter, so nothing else about the dashboard changes, and turning it
+off (``clouds = false``, or ``LEVITY_CLOUDS=0``) is the old sky exactly.
+
+The clouds follow the forecast: cover per layer from ``environment.clouds.cover.low|mid|high``, the type from the
+cover and the weather code (thunder builds cumulonimbus, a low overcast is stratus), the drift from the wind, the
+light from the sun's elevation and its azimuth relative to ``[Sky] facing``. They are drawn at ``clouds-scale`` of
+the window (half by default) into a canvas that keeps its contents, each frame blended over the last
+(``clouds-accumulate``), so the march's jitter averages into smooth edges; ``clouds-fps`` frames a second.
+
+Settings, all under ``[Sky]``: ``clouds`` (off), ``clouds-fps`` (8), ``clouds-scale`` (0.5), ``clouds-span`` (km of
+sky across the screen height, 5), ``clouds-tilt`` (degrees the view leans from straight up, 25), ``clouds-wisp``
+(1.3), ``clouds-accumulate`` (0.3), ``contrails`` (on), ``contrail-reach`` (km from you to the edge of the view,
+40: aircraft positions are scaled into the window, widths are not), ``contrail-humidity`` (0..1, how close the
+upper air is to ice saturation: how long a contrail lasts, 0.3).
+"""
+import math
+import os
+import pathlib
+import time
+
+from PySide6.QtCanvasPainter import QCanvasCustomBrush, QCanvasOffscreenCanvas, QCanvasPainter, QCanvasPainterWidget
+from PySide6.QtCore import QRectF, QSize, Qt, QTimer
+from PySide6.QtGui import QImage, QPainter, QVector4D
+
+from LevityDash.lib.ui.frontends.PySide import qtLogger
+
+__all__ = ['CloudSkyLayer', 'settings']
+
+log = qtLogger.getChild('Clouds')
+
+SHADER = pathlib.Path(__file__).parent / 'shaders' / 'clouds.frag.qsb'
+
+#: Cloud types per layer, in the order the shader numbers them.
+LOW = ('cumulus', 'stratocumulus', 'stratus', 'cumulonimbus')
+MID = ('altocumulus', 'altostratus')
+HIGH = ('cirrus', 'cirrostratus', 'cirrocumulus')
+
+DEFAULTS = {
+	'clouds-fps': 8.0, 'clouds-scale': 0.5, 'clouds-span': 5.0, 'clouds-tilt': 25.0, 'clouds-wisp': 1.3,
+	'clouds-accumulate': 0.3, 'contrail-reach': 40.0, 'contrail-humidity': 0.3,
+}
+
+#: Keys the sky follows. A key nothing publishes reads as None and leaves the default.
+KEYS = {
+	'low': 'environment.clouds.cover.low',
+	'mid': 'environment.clouds.cover.mid',
+	'high': 'environment.clouds.cover.high',
+	'code': 'environment.condition.weatherCode',
+	'windDirection': 'environment.wind.direction.direction',
+	'windSpeed': 'environment.wind.speed.speed',
+	'sun': 'astronomy.sun.elevation',
+}
+#: Aircraft slots read for contrails.
+SLOTS = 10
+SLOT_FIELDS = ('path', 'type', 'category', 'altitude', 'heading', 'speed')
+
+
+def _config():
+	from LevityDash.lib.config import userConfig
+	return userConfig
+
+
+def _flag(text, default=False) -> bool:
+	if text is None:
+		return default
+	return str(text).strip().lower() in ('1', 'true', 'yes', 'on')
+
+
+def settings() -> dict:
+	values = dict(DEFAULTS)
+	try:
+		config = _config()
+		for name, default in DEFAULTS.items():
+			raw = config.get('Sky', name, fallback=None)
+			if raw not in (None, ''):
+				try:
+					values[name] = float(raw)
+				except ValueError:
+					log.warning(f'[Sky] {name} = {raw!r} is not a number; using {default}')
+		values['contrails'] = _flag(config.get('Sky', 'contrails', fallback=None), True)
+	except Exception:  # noqa: BLE001 - no config: defaults
+		values['contrails'] = True
+	return values
+
+
+def _number(value):
+	try:
+		return float(getattr(value, 'value', value))
+	except (TypeError, ValueError):
+		return None
+
+
+def cloudTypes(low: float, mid: float, high: float, code) -> tuple[int, int, int, float]:
+	"""(low type, mid type, high type, storm 0..1) from the cover (0..1 each) and the WMO weather code."""
+	code = int(code) if code is not None else 0
+	storm = 1.0 if code >= 95 else 0.6 if code in (65, 67, 75, 82, 86) else 0.35 if code >= 51 else 0.0
+	if code >= 95:
+		lowType = LOW.index('cumulonimbus')
+	elif low > 0.85 or code in (45, 48):
+		lowType = LOW.index('stratus')
+	elif low > 0.55:
+		lowType = LOW.index('stratocumulus')
+	else:
+		lowType = LOW.index('cumulus')
+	midType = MID.index('altostratus') if mid > 0.7 else MID.index('altocumulus')
+	highType = HIGH.index('cirrostratus') if high > 0.8 else HIGH.index('cirrus')
+	return lowType, midType, highType, storm
+
+
+def sunAzimuth() -> float | None:
+	"""The sun's azimuth in degrees from north, at the configured location, or None."""
+	try:
+		import ephem
+		from datetime import datetime, timezone
+		config = _config()
+		observer = ephem.Observer()
+		observer.lat, observer.lon = str(float(config.lat)), str(float(config.lon))
+		observer.pressure = 0
+		observer.date = datetime.now(timezone.utc).replace(tzinfo=None)
+		return math.degrees(float(ephem.Sun(observer).az))
+	except Exception:  # noqa: BLE001 - no location: the sun stays where the default puts it
+		return None
+
+
+def facingDegrees() -> float:
+	try:
+		from LevityDash.lib import facing
+		value = facing.resolveFacing(None, facing.skyFacing(), default=180.0)
+		return 180.0 if value is None else float(value)
+	except Exception:  # noqa: BLE001
+		return 180.0
+
+
+def _emissive(image: QImage) -> QImage:
+	"""Starlight is added to the sky (`LevityScene._drawStars` paints with Plus); Canvas Painter only has SourceOver.
+	Give each pixel an alpha equal to its brightest channel, so SourceOver adds nearly the same light rather than
+	painting the faded stars as dark dots."""
+	try:
+		import numpy as np
+	except ImportError:
+		return image
+	image = image.convertToFormat(QImage.Format.Format_RGBA8888_Premultiplied)
+	view = np.frombuffer(image.bits(), np.uint8).reshape(image.height(), image.bytesPerLine() // 4, 4)
+	rgb = view[:, :image.width(), :3]
+	view[:, :image.width(), 3] = rgb.max(axis=2)
+	return image
+
+
+class CloudSkyLayer(QCanvasPainterWidget):
+	"""The sky under the view: ground, clouds, stars, contrails. See the module docstring."""
+
+	def __init__(self, view, parent=None):
+		super().__init__(parent)
+		self.view = view
+		self.o = settings()
+		self.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
+		self.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+		self.brush = QCanvasCustomBrush()
+		self.brush.setFragmentShader(str(SHADER))
+		self._accum = self._scratch = None
+		self._accumImage = self._scratchImage = None
+		self._pixels = QSize()
+		self._fresh = True
+		self._ground = None  # (key, QCanvasImage)
+		self._groundPending = None  # (key, QImage) made on the GUI thread, uploaded in prePaint
+		self._stars = None
+		self._starsPending = None
+		self._started = time.monotonic()
+		self.clock = 0.0
+		self.inputs = {'low': 0.3, 'mid': 0.0, 'high': 0.1, 'code': 0, 'windDirection': 270.0, 'windSpeed': 8.0, 'sun': 40.0}
+		self.sunAz = 180.0
+		self.facing = facingDegrees()
+		self._sources = {}
+		self._slots = {}
+		self._pathSeen = {}
+		self.frameSeconds = []
+		self._timer = QTimer(self)
+		self._timer.setInterval(max(20, round(1000 / max(0.5, self.o['clouds-fps']))))
+		self._timer.timeout.connect(self.update)
+		self._inputsTimer = QTimer(self)
+		self._inputsTimer.setInterval(5000)
+		self._inputsTimer.timeout.connect(self.readInputs)
+
+	# -- wiring -------------------------------------------------------------------------------------------------
+
+	def bind(self):
+		scene = self.view.scene()
+		if scene is None:
+			return
+		scene.skyLayer = self
+		self._open()
+		self.readInputs()
+		self._timer.start()
+		self._inputsTimer.start()
+
+	def _open(self):
+		if self._sources:
+			return
+		try:
+			from LevityDash.lib.valuesource import openValueSource
+		except Exception as error:  # noqa: BLE001
+			log.warning(f'clouds cannot read the forecast ({error}); they keep their defaults')
+			return
+		for name, key in KEYS.items():
+			self._sources[name] = openValueSource(key, f'cloud sky {name}', 'the clouds keep their default')
+		if self.o.get('contrails'):
+			for n in range(1, SLOTS + 1):
+				for field in SLOT_FIELDS:
+					self._slots[(n, field)] = openValueSource(f'aircraft.{n}.{field}', 'cloud sky contrail', 'no contrail')
+
+	def readInputs(self):
+		"""Poll the forecast and the aircraft on the GUI thread (a few times a minute is plenty for the sky)."""
+		for name, source in self._sources.items():
+			if source is None:
+				continue
+			try:
+				value = source.get()
+			except Exception:  # noqa: BLE001 - a key with no value yet
+				continue
+			if (number := _number(value)) is not None:
+				self.inputs[name] = number
+		if (az := sunAzimuth()) is not None:
+			self.sunAz = az
+		self._readAircraft()
+
+	def _readAircraft(self):
+		now = time.monotonic()
+		planes = []
+		for n in range(1, SLOTS + 1):
+			row = {}
+			for field in SLOT_FIELDS:
+				source = self._slots.get((n, field))
+				try:
+					value = source.get() if source is not None else None
+				except Exception:  # noqa: BLE001
+					value = None
+				row[field] = getattr(value, 'value', value)
+			path = str(row.get('path') or '')
+			if not path:
+				continue
+			# Ages in the path are as of when it was published: note when we first saw this one.
+			seen = self._pathSeen.get(n)
+			if seen is None or seen[0] != path:
+				self._pathSeen[n] = seen = (path, now)
+			row['seen'] = seen[1]
+			planes.append(row)
+		self.planes = planes
+
+	planes = ()
+
+	def resizeEvent(self, event):
+		super().resizeEvent(event)
+		self._fresh = True
+
+	# -- drawing ------------------------------------------------------------------------------------------------
+
+	def _ensureCanvases(self, painter):
+		ratio = self.devicePixelRatioF() * max(0.1, min(1.0, self.o['clouds-scale']))
+		pixels = QSize(max(1, round(self.width() * ratio)), max(1, round(self.height() * ratio)))
+		if self._accum is not None and pixels == self._pixels:
+			return
+		for canvas in (self._accum, self._scratch):
+			if canvas is not None:
+				painter.destroyCanvas(canvas)
+		self._accum = painter.createCanvas(pixels, 1, QCanvasOffscreenCanvas.Flag.PreserveContents)
+		self._scratch = painter.createCanvas(pixels, 1, QCanvasOffscreenCanvas.Flag(0))
+		self._accumImage = self._scratchImage = None
+		self._pixels = pixels
+		self._fresh = True
+		self._ground = None
+
+	def _groundImages(self, painter):
+		"""The scene's ground at the cloud resolution and its stars at full resolution, remade when it changes."""
+		scene = self.view.scene()
+		if scene is None:
+			return
+		rect = scene.sceneRect()
+		key = (scene.groundVersion, self._pixels.width(), self._pixels.height(), rect.getRect(), self.width(), self.height())
+		if self._ground is not None and self._ground[0] == key:
+			return
+		ground = QImage(self._pixels, QImage.Format.Format_RGBA8888_Premultiplied)
+		ground.fill(Qt.GlobalColor.black)
+		p = QPainter(ground)
+		p.scale(self._pixels.width() / max(1.0, rect.width()), self._pixels.height() / max(1.0, rect.height()))
+		p.translate(-rect.topLeft())
+		p.fillRect(rect, scene.backdrop())
+		p.end()
+		ratio = self.devicePixelRatioF()
+		stars = QImage(max(1, round(self.width() * ratio)), max(1, round(self.height() * ratio)), QImage.Format.Format_RGBA8888_Premultiplied)
+		stars.fill(Qt.GlobalColor.transparent)
+		p = QPainter(stars)
+		p.scale(stars.width() / max(1.0, rect.width()), stars.height() / max(1.0, rect.height()))
+		p.translate(-rect.topLeft())
+		try:
+			scene._drawStars(p, rect)
+		except Exception as error:  # noqa: BLE001 - the stars are a nicety; never take the sky down
+			log.debug(f'stars: {error!r}')
+		p.end()
+		stars = _emissive(stars)
+		for old in (self._ground, self._stars):
+			if old is not None:
+				painter.removeImage(old[1])
+		self._ground = (key, painter.addImage(ground))
+		self._stars = (key, painter.addImage(stars))
+
+	def _view(self):
+		tilt = math.radians(max(0.0, min(80.0, self.o['clouds-tilt'])))
+		return (0.0, math.cos(tilt), math.sin(tilt)), (0.0, -math.sin(tilt), math.cos(tilt))
+
+	def _viewCode(self, altitude=None):
+		code = round(self.o['clouds-span'] * 10) * 1000 + max(0.0, min(80.0, self.o['clouds-tilt'])) + 100
+		if altitude is not None:
+			code += round(altitude * 10) * 100000
+		return code
+
+	def _types(self, mode):
+		i = self.inputs
+		low, mid, high = (max(0.0, min(1.0, (i[k] or 0) / 100.0)) for k in ('low', 'mid', 'high'))
+		lowType, midType, highType, storm = cloudTypes(low, mid, high, i.get('code'))
+		return lowType + 4 * midType + 8 * highType + 100 * mode, (low, mid, high, storm)
+
+	def _windRelative(self):
+		"""Where the wind blows to, in degrees clockwise from the way the view faces (the forecast gives where from)."""
+		return ((self.inputs.get('windDirection') or 0.0) + 180.0 - self.facing) % 360.0
+
+	def _windAngle(self):
+		"""The shader's wind angle: its clouds move against `WINDV = (cos, sin)` in (x right, z up the screen)."""
+		return math.radians(-90.0 - self._windRelative())
+
+	def _windSpeed(self):
+		return max(0.0, min(3.0, (self.inputs.get('windSpeed') or 0.0) / 12.0))
+
+	def _setSky(self, w, h, mode=2):
+		packed, (low, mid, high, storm) = self._types(mode)
+		sunAz = math.radians(((self.sunAz - self.facing) + 180.0) % 360.0 - 180.0)
+		sunEl = math.radians(self.inputs.get('sun') or 0.0)
+		wind = self._windAngle()
+		self.brush.setData1(QVector4D(w, h, self.o['clouds-wisp'], self._viewCode()))
+		self.brush.setData2(QVector4D(sunAz, sunEl, wind, self._windSpeed()))
+		self.brush.setData3(QVector4D(low, mid, high, storm))
+		self.brush.setData4(QVector4D(packed, 0, 0, self.clock))
+
+	def prePaint(self, painter):
+		started = time.perf_counter()
+		self.clock = time.monotonic() - self._started
+		self._ensureCanvases(painter)
+		self._groundImages(painter)
+		w, h = self._pixels.width(), self._pixels.height()
+		rect = QRectF(0, 0, w, h)
+		if self._scratchImage is None:
+			self._scratchImage = painter.addImage(self._scratch)
+			self._accumImage = painter.addImage(self._accum)
+		# One opaque frame of ground plus clouds, then blended over the kept frames: a lerp, because the frame is opaque.
+		self.beginCanvasPainting(self._scratch)
+		painter.resetTransform()
+		painter.setGlobalAlpha(1.0)
+		if self._ground is not None:
+			painter.drawImage(self._ground[1], rect)
+		self._setSky(w, h, 2)
+		painter.setFillStyle(self.brush)
+		painter.fillRect(rect)
+		self.endCanvasPainting()
+		self.beginCanvasPainting(self._accum)
+		painter.resetTransform()
+		painter.setGlobalAlpha(1.0 if self._fresh else max(0.05, min(1.0, self.o['clouds-accumulate'])))
+		self._fresh = False
+		painter.drawImage(self._scratchImage, rect)
+		self.endCanvasPainting()
+		self._prepSeconds = time.perf_counter() - started
+
+	def paint(self, painter):
+		started = time.perf_counter()
+		if self._accumImage is None:
+			return
+		w, h = self.width(), self.height()
+		painter.drawImage(self._accumImage, QRectF(0, 0, w, h))
+		if self._stars is not None:
+			painter.drawImage(self._stars[1], QRectF(0, 0, w, h))
+		if self.o.get('contrails'):
+			try:
+				self.paintContrails(painter, w, h)
+			except Exception as error:  # noqa: BLE001 - a bad path must not take the sky down
+				log.debug(f'contrails: {error!r}')
+		self.frameSeconds = (self.frameSeconds + [getattr(self, '_prepSeconds', 0.0) + time.perf_counter() - started])[-120:]
+
+	# -- contrails ----------------------------------------------------------------------------------------------
+
+	def _toWindow(self, bearing, distanceNm, altitude, w, h):
+		"""A point `distanceNm` along `bearing` from you, at `altitude` km, to widget pixels: scaled into the window so
+		`contrail-reach` km lands at the edge, centred on the point straight overhead."""
+		span = self.o['clouds-span']
+		k = (span * 0.5) / max(1.0, self.o['contrail-reach'])
+		rel = math.radians(bearing - self.facing)
+		d = distanceNm * 1.852 * k
+		x, z = d * math.sin(rel), d * math.cos(rel)
+		_, up = self._view()
+		u = x / span
+		v = z * up[2] / span  # the centre of the view is the point overhead, so its own height drops out
+		return u * h + 0.5 * w, -v * h + 0.5 * h
+
+	def paintContrails(self, painter, w, h):
+		from LevityDash.lib.airframes import airframe, persistence
+		from LevityDash.lib.plugins.builtin.Aircraft import decodePath
+		now = time.monotonic()
+		pack = lambda p: min(4095, max(0, round(p[0] + 1024))) * 4096 + min(4095, max(0, round(p[1] + 1024)))
+		k = (self.o['clouds-span'] * 0.5) / max(1.0, self.o['contrail-reach'])
+		wind = self._windSpeed()
+		windRad = self._windAngle()
+		toward = math.radians(self._windRelative())
+		# The trail drifts downwind as the clouds do (`WINDV * 0.03` km/s in the shader), scaled into the window.
+		drift = 0.03 * (0.3 + wind)
+		dx, dz = math.sin(toward) * drift, math.cos(toward) * drift
+		painter.save()
+		painter.setLineCap(QCanvasPainter.LineCap.Butt)
+		for plane in self.planes:
+			altitudeFt = _number(plane.get('altitude')) or 0.0
+			altitude = altitudeFt * 0.0003048
+			life = persistence(altitude, self.o['contrail-humidity'])
+			if life <= 0:
+				continue
+			span_m, engines = airframe(str(plane.get('type') or ''), str(plane.get('category') or ''))
+			since = now - plane['seen']
+			points = [(age + since, bearing, dist) for age, bearing, dist in decodePath(plane['path'])]
+			if not points:
+				continue
+			# Extend to where the aircraft is now, from its heading and speed.
+			heading, knots = _number(plane.get('heading')), _number(plane.get('speed'))
+			newest = points[-1]
+			pixels = []
+			for age, bearing, dist in points:
+				px = self._toWindow(bearing, dist, altitude, w, h)
+				# Drift since that point was laid down (screen y is down, the shader's z is up).
+				pixels.append((age, (px[0] + dx * age / self.o['clouds-span'] * h, px[1] - dz * age / self.o['clouds-span'] * h)))
+			if heading is not None and knots:
+				ahead = knots * 0.000514 * newest[0] * k  # km in the window
+				rel = math.radians(heading - self.facing)
+				_, up = self._view()
+				hx, hy = pixels[-1][1]
+				pixels.append((0.0, (hx + ahead * math.sin(rel) / self.o['clouds-span'] * h, hy - ahead * math.cos(rel) * up[2] / self.o['clouds-span'] * h)))
+			for (ageB, b), (ageA, a) in zip(pixels, pixels[1:]):
+				if ageA >= life or abs(a[0] - b[0]) + abs(a[1] - b[1]) < 0.5:
+					continue
+				ageB = min(ageB, life)
+				self.brush.setData1(QVector4D(w, h, min(4095, round(ageA)) * 4096 + min(4095, round(ageB)), self._viewCode(min(13.5, max(7.0, altitude)))))
+				self.brush.setData2(QVector4D(math.radians(((self.sunAz - self.facing) + 180.0) % 360.0 - 180.0), math.radians(self.inputs.get('sun') or 0.0), windRad,
+					min(4095, round(life)) * 1000 + round(wind * 100)))
+				packed, (low, mid, high, storm) = self._types(1)
+				self.brush.setData3(QVector4D(low, mid, high, storm))
+				self.brush.setData4(QVector4D(packed + 1000 * min(engines, 8) + 10000 * round(span_m), pack(a), pack(b), self.clock))
+				width = (span_m / 1000 * 0.4 + 0.00035 * ageB + 7.0 * (0.002 + 0.0011 * ageB ** 0.72 + 0.00012 * max(ageB - 40, 0))) / self.o['clouds-span'] * h
+				painter.setLineWidth(max(6.0, width * 2.0 + 4.0))
+				painter.setStrokeStyle(self.brush)
+				painter.beginPath()
+				painter.moveTo(*a)
+				painter.lineTo(*b)
+				painter.stroke()
+		painter.restore()

@@ -19,7 +19,6 @@ import random
 import sys
 import time
 
-from airframes import airframe, persistence
 
 os.environ.setdefault('QT_WIDGETS_RHI', '1')
 
@@ -29,6 +28,19 @@ from PySide6.QtGui import QVector4D
 from PySide6.QtWidgets import QApplication
 
 HERE = pathlib.Path(__file__).parent
+SHADERS = HERE.parents[1] / 'lib' / 'ui' / 'frontends' / 'PySide' / 'canvas' / 'shaders'
+
+
+def _airframes():
+	"""lib/airframes.py by path: importing it through the package would build the app's config first."""
+	import importlib.util
+	spec = importlib.util.spec_from_file_location('airframes', HERE.parents[1] / 'lib' / 'airframes.py')
+	module = importlib.util.module_from_spec(spec)
+	spec.loader.exec_module(module)
+	return module.airframe, module.persistence
+
+
+airframe, persistence = _airframes()
 
 #: Cloud types per layer, in the order the shader numbers them.
 LOW = ('cumulus', 'stratocumulus', 'stratus', 'cumulonimbus')
@@ -42,7 +54,7 @@ class CloudSky(QCanvasPainterWidget):
 		super().__init__()
 		self.o = options
 		self.brush = QCanvasCustomBrush()
-		self.brush.setFragmentShader(str(HERE / 'clouds.frag.qsb'))
+		self.brush.setFragmentShader(str(SHADERS / 'clouds.frag.qsb'))
 		self.clock = 0.0
 		self._canvas = None
 		self._image = None

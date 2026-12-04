@@ -6,7 +6,7 @@ never loads it. Canvas Painter is GPLv3/commercial; keep it an optional import.
 """
 from functools import cache
 
-__all__ = ['available', 'wanted']
+__all__ = ['available', 'wanted', 'cloudsWanted']
 
 
 @cache
@@ -25,5 +25,25 @@ def wanted(name: str) -> bool:
 	if not available():
 		from LevityDash.lib.ui.frontends.PySide import qtLogger
 		qtLogger.warning('renderer = canvas needs PySide6 6.11+ (QtCanvasPainter); using QPainter')
+		return False
+	return True
+
+
+def cloudsWanted() -> bool:
+	"""`LEVITY_CLOUDS` (1/0) or `[Sky] clouds` in config.toml: the cloud sky layer (`cloudsky.py`) under the view.
+	Read before the QApplication exists too (`_prepareRenderer`), since the layer needs QT_WIDGETS_RHI."""
+	import os
+	env = os.environ.get('LEVITY_CLOUDS')
+	if env is None:
+		try:
+			from LevityDash.lib.config import userConfig
+			env = userConfig.get('Sky', 'clouds', fallback=None)
+		except Exception:  # noqa: BLE001 - no config yet: off
+			env = None
+	if env is None or str(env).strip().lower() not in ('1', 'true', 'yes', 'on'):
+		return False
+	if not available():
+		from LevityDash.lib.ui.frontends.PySide import qtLogger
+		qtLogger.warning('[Sky] clouds needs PySide6 6.11+ (QtCanvasPainter); the sky is drawn without them')
 		return False
 	return True

@@ -301,7 +301,11 @@ class LevityScene(RendererScene):
 			painter = QPainter(image)
 			painter.scale(scale, scale)
 			painter.translate(-rect.topLeft())
-			self.drawBackground(painter, rect)
+			self._paintingGround = True
+			try:
+				self.drawBackground(painter, rect)
+			finally:
+				self._paintingGround = False
 			painter.end()
 			raw = np.frombuffer(image.constBits(), np.uint8).reshape(image.height(), image.bytesPerLine()//4, 4)[:, :image.width(), :3]
 			self._groundArray = cache = (key, raw.astype(np.float32)/255)
@@ -336,7 +340,13 @@ class LevityScene(RendererScene):
 			self._backdropCache = (key, ground, ground.brush(self.sceneRect()))
 		return self._backdropCache[2]
 
+	#: The cloud sky layer under the view (`canvas/cloudsky.py`, `[Sky] clouds`), which draws the ground itself.
+	skyLayer = None
+	_paintingGround = False
+
 	def drawBackground(self, painter, rect):
+		if self.skyLayer is not None and not self._paintingGround:
+			return  # the cloud sky layer underneath draws the ground, the clouds and the stars
 		painter.fillRect(rect, self.backdrop())
 		self._drawStars(painter, rect)
 
@@ -510,6 +520,11 @@ class LevitySceneView(QGraphicsView):
 		self.gpuRenderer = 'skia' if skiaTier.wanted(renderer) else 'canvas' if canvas.wanted(renderer) else None
 		self.canvasMode = self.gpuRenderer is not None
 		if self.canvasMode:
+			opengl = False
+		# `[Sky] clouds`: a cloud sky layer under this view (canvas/cloudsky.py). The view must be a plain, translucent
+		# QPainter viewport to show it, so no OpenGL viewport.
+		self.cloudSky = not self.canvasMode and canvas.cloudsWanted()
+		if self.cloudSky:
 			opengl = False
 		QApplication.instance().resizeFinished = self.resizeFinished
 
@@ -1318,8 +1333,11 @@ class LevityMainWindow(QMainWindow):
 			self.updateMenuBar('show')
 
 	def _wrapForCanvas(self, view):
-		"""In canvas or skia mode stack the GPU layer under the (transparent, input-only) view; otherwise the view itself."""
+		"""In canvas or skia mode stack the GPU layer under the (transparent, input-only) view; with `[Sky] clouds`
+		the cloud sky layer goes under it instead (the view still draws the items); otherwise the view itself."""
 		if not view.canvasMode:
+			if getattr(view, 'cloudSky', False):
+				return self._wrapForClouds(view)
 			return view
 		if view.gpuRenderer == 'skia':
 			from LevityDash.lib.ui.frontends.PySide.skia.layer import SkiaSceneLayer as Layer
@@ -1337,6 +1355,21 @@ class LevityMainWindow(QMainWindow):
 		grid.addWidget(self.canvasLayer, 0, 0)
 		grid.addWidget(view, 0, 0)
 		self.canvasLayer.bind()
+		return holder
+
+	def _wrapForClouds(self, view):
+		from LevityDash.lib.ui.frontends.PySide.canvas.cloudsky import CloudSkyLayer
+		holder = QWidget(self)
+		grid = QGridLayout(holder)
+		grid.setContentsMargins(0, 0, 0, 0)
+		self.skyLayer = CloudSkyLayer(view, holder)
+		view.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
+		view.viewport().setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
+		view.viewport().setAutoFillBackground(False)
+		view.setBackgroundBrush(Qt.BrushStyle.NoBrush)
+		grid.addWidget(self.skyLayer, 0, 0)
+		grid.addWidget(view, 0, 0)
+		self.skyLayer.bind()
 		return holder
 
 	def workspaceRecord(self) -> dict:
