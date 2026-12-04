@@ -89,7 +89,8 @@ const float PI4 = 12.5663706;
 float T;
 float WISP;
 float LIFE;
-int MODE, LOWK, MIDK, HIGHK;
+int MODE, LOWK, MIDK, HIGHK, ENGINES;
+float WINGSPAN, CALT;
 vec2 WINDV;
 vec3 RO;  // camera position, km (y = altitude)
 float FAR;  // 0 near .. 1 far: drops fine detail that would only alias into grain at a distance
@@ -380,7 +381,7 @@ vec2 unpackPx(float v) {
 // then spreads into a soft band; lumps and fibres grow along it as it ages, and it fades at the end of its
 // life. Noise is in world space and drifts with the wind, like the trail itself.
 vec4 contrail(vec2 res, float span, vec3 rd, vec3 sunDir, vec3 sunCol, vec3 ambTop, float mu, float golden, float day) {
-    const float ALT = 10.6;
+    float ALT = CALT;
     vec2 a = unpackPx(data4.y), b = unpackPx(data4.z);
     float fa = floor(data1.z / 4096.0);
     float fb = data1.z - fa * 4096.0;
@@ -403,12 +404,32 @@ vec4 contrail(vec2 res, float span, vec3 rd, vec3 sunDir, vec3 sunCol, vec3 ambT
     vec2 dir = normalize(vec2(ab.x, -ab.y));
     float along = dot(w, dir);
     float xs = across * sgn - (fbm(vec3(along * 0.9, 2.0, 0.0), 3) - 0.5) * 0.22 * old;
-    float hw = (0.006 + 0.0012 * pow(age, 0.85)) * mix(1.0, 0.45 + 1.1 * fbm(vec3(along * 1.4, 3.0, 0.0), 3), old);
-    float split = 0.028 + 0.0002 * age;
-    float x1 = (xs - split) / hw, x2 = (xs + split) / hw;
-    float base = min(1.0, exp(-x1 * x1 * 1.6) + exp(-x2 * x2 * 1.6));
+    float hw = (0.003 + 0.0032 * pow(age, 0.75)) * mix(1.0, 0.45 + 1.1 * fbm(vec3(along * 1.4, 3.0, 0.0), 3), old);
+    // The exhaust starts as one line per engine (engines spread along ~0.7 of the span), and is wound
+    // into the two wingtip vortices, pi/4 of the span apart, within the first ~15 s.
+    float vortex = WINGSPAN * 0.785 * 0.5 + 0.00015 * age;
+    float roll = smoothstep(0.0, 15.0, age);
+    float base = 0.0;
+    float sharp = mix(4.0, 1.6, smoothstep(0.0, 20.0, age));
+    if (ENGINES >= 3 && roll < 1.0) {
+        float inner = WINGSPAN * 0.13, outer = WINGSPAN * 0.3;
+        for (int e = 0; e < 4; e++) {
+            float pos = (e < 2 ? inner : outer) * (e % 2 == 0 ? 1.0 : -1.0);
+            pos = mix(pos, vortex * sign(pos), roll);
+            float x = (xs - pos) / hw;
+            base += exp(-x * x * sharp);
+        }
+        base = min(base, 1.0);
+    } else {
+        float pos = ENGINES == 1 ? mix(0.0, vortex, roll) : mix(WINGSPAN * 0.15, vortex, roll);
+        float x1 = (xs - pos) / hw, x2 = (xs + pos) / hw;
+        base = min(1.0, exp(-x1 * x1 * sharp) + exp(-x2 * x2 * sharp));
+    }
+    float split = vortex;
+    // Bigger aircraft burn more fuel: a denser trail. Thinner air higher up: a fainter one.
+    float heft = mix(0.75, 1.15, smoothstep(20.0, 70.0, WINGSPAN * 1000.0)) * mix(1.1, 0.85, smoothstep(9.0, 12.5, ALT));
     float n = fbm(vec3(w * 7.0, 1.7), 4);
-    float k = 0.7 * smoothstep(1.0, 40.0, age);
+    float k = 0.7 * smoothstep(1.0, 40.0, age) + 0.25 * smoothstep(0.5 * LIFE, LIFE, age);
     float prof = clamp((base - (1.0 - n) * k) / max(1.0 - (1.0 - n) * k, 0.05), 0.0, 1.0);
     float skirtX = max(xs - split, 0.0) / (hw * 4.0);
     float streak = smoothstep(0.42, 0.75, fbm(vec3(along * 22.0, xs * 3.0, 5.0), 3));
@@ -416,14 +437,14 @@ vec4 contrail(vec2 res, float span, vec3 rd, vec3 sunDir, vec3 sunCol, vec3 ambT
     prof = max(prof, skirt);
     // Along the trail: knots a few tens of metres apart (the beaded look of a fresh trail), then patches
     // and gaps hundreds of metres long as it ages, so it never reads as an even tube.
-    float knots = fbm(vec3(along * 25.0, xs * 6.0, 4.2), 3);
+    float knots = fbm(vec3(along * 25.0, xs * 40.0, 4.2), 3);
     float patches = fbm(vec3(along * 2.5, 0.0, 7.0), 4);
-    float tex = mix(1.0, mix(0.55, 1.25, knots), smoothstep(0.5, 15.0, age))
+    float tex = mix(1.0, mix(0.7, 1.15, knots), smoothstep(0.5, 15.0, age))
               * mix(1.0, smoothstep(0.2, 0.75, patches) * 1.3, smoothstep(5.0, 90.0, age));
     // A ragged, faint fringe of ice around the core.
     float fringe = exp(-max(abs(xs) - split, 0.0) / (hw * 2.5)) * smoothstep(0.5, 0.8, fbm(vec3(w * 14.0, 9.0), 3));
     prof = max(prof, fringe * 0.35 * smoothstep(3.0, 40.0, age));
-    float dens = 0.85 * pow(0.006 / max(hw, 0.006), 0.5) * prof * tex;
+    float dens = 1.15 * heft * pow(0.006 / max(hw, 0.006), 0.3) * prof * tex;
     // Forms ~100 m behind the aircraft, fades over the last half of its life.
     dens *= smoothstep(0.0, 0.45, age) * (1.0 - smoothstep(0.45 * LIFE, LIFE, age));
     dens *= cloudsBelow(rd, ALT);
@@ -439,10 +460,14 @@ void main()
     vec2 res = data1.xy;
     T = data4.w;
     int pk = int(data4.x + 0.5);
-    MODE = pk / 100;
+    MODE = (pk / 100) % 10;
+    ENGINES = max(1, (pk / 1000) % 10);
+    WINGSPAN = float(pk / 10000) / 1000.0;  // km
+    CALT = floor(data1.w / 100000.0) / 10.0;  // contrail altitude, km
+    float view = mod(data1.w, 100000.0);
     LOWK = pk % 4;
-    MIDK = (pk / 4) % 2;
-    HIGHK = (pk / 8) % 4;
+    MIDK = (pk % 100 / 4) % 2;
+    HIGHK = (pk % 100 / 8) % 4;
     WISP = MODE == 0 ? data1.z : 0.0;
     // In contrail mode data2.w also carries the contrail life: life s * 1000 + wind speed * 100.
     float windSpeed = MODE == 1 ? mod(data2.w, 1000.0) / 100.0 : data2.w;
@@ -457,8 +482,8 @@ void main()
     // Orthographic camera looking up through the layers: parallel rays, so no horizon and no vanishing
     // point; the sky reads as a flat window, as a dashboard background should. `tilt` leans the view from
     // the zenith so cloud sides show; `span` is the width of sky across the screen height, in km.
-    float span = floor(data1.w / 1000.0) / 10.0;
-    float tilt = radians(mod(data1.w, 1000.0) - 100.0);
+    float span = floor(view / 1000.0) / 10.0;
+    float tilt = radians(mod(view, 1000.0) - 100.0);
     vec3 fwd = vec3(0.0, cos(tilt), sin(tilt));
     vec3 up = vec3(0.0, -sin(tilt), cos(tilt));
     vec3 right = vec3(1.0, 0.0, 0.0);

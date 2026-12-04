@@ -19,6 +19,8 @@ import random
 import sys
 import time
 
+from airframes import airframe, persistence
+
 os.environ.setdefault('QT_WIDGETS_RHI', '1')
 
 from PySide6.QtCanvasPainter import QCanvasCustomBrush, QCanvasOffscreenCanvas, QCanvasPainter, QCanvasPainterWidget
@@ -114,7 +116,7 @@ class CloudSky(QCanvasPainterWidget):
 
 	def paintContrails(self, painter):
 		o = self.o
-		if not o.flights or o.contrail_life <= 0:
+		if not o.flights or o.contrail_life == 0:
 			return
 		w, h = self.width(), self.height()
 		drift = -0.03 * (0.3 + o.wind_speed)
@@ -123,19 +125,24 @@ class CloudSky(QCanvasPainterWidget):
 		painter.save()
 		painter.setLineCap(QCanvasPainter.LineCap.Round)
 		for f in self.flights():
-			for head, d, flown in f.passes(self.clock, o.contrail_life):
+			for head, d, flown, type_, alt in f.passes(self.clock, 4000):
+				span_m, engines = airframe(type_)
+				life = persistence(alt, o.humidity) if o.contrail_life < 0 else o.contrail_life
+				if life <= 0 or flown - min(flown, life) > life:
+					continue
+				self.ALT = alt
 				# Every point of the trail drifts with the wind for as long as it has existed; with a steady
 				# wind the trail stays straight, so one segment from the head to the oldest living point.
-				span = min(flown, o.contrail_life)
+				span = min(flown, life)
 				tail = (head[0] - d[0] * Flight.SPEED * span + dx * span, head[1] - d[1] * Flight.SPEED * span + dz * span)
 				a = self.project(*head, w, h)
 				b = self.project(*tail, w, h)
 				ageB = min(4095, round(span))
-				self.brush.setData1(QVector4D(w, h, ageB, self._view_code()))
+				self.brush.setData1(QVector4D(w, h, ageB, round(alt * 10) * 100000 + self._view_code()))
 				self.brush.setData2(QVector4D(math.radians(o.sun_az), math.radians(o.sun_el), math.radians(o.wind),
-					round(o.contrail_life) * 1000 + round(o.wind_speed * 100)))
-				self.brush.setData4(QVector4D(self._types(1), pack(a), pack(b), self.clock))
-				widest = (0.028 + 0.0002 * ageB + 2.2 * (0.006 + 0.0012 * ageB ** 0.85) + 0.05) / o.span * h
+					min(4095, round(life)) * 1000 + round(o.wind_speed * 100)))
+				self.brush.setData4(QVector4D(self._types(1) + 1000 * min(engines, 8) + 10000 * round(span_m), pack(a), pack(b), self.clock))
+				widest = (span_m / 1000 * 0.4 + 0.00015 * ageB + 2.2 * (0.003 + 0.0032 * ageB ** 0.75) + 0.05) / o.span * h
 				painter.setLineWidth(max(6.0, widest * 2.0 + 4.0))
 				painter.setStrokeStyle(self.brush)
 				painter.beginPath()
@@ -143,6 +150,7 @@ class CloudSky(QCanvasPainterWidget):
 				painter.lineTo(*b)
 				painter.stroke()
 		painter.restore()
+		self.ALT = 10.6
 		self.setUniforms()
 
 	def _view_code(self):
@@ -170,6 +178,10 @@ class Flight:
 	"""
 	SPEED = 0.23  # km/s, a jet at cruise
 
+	#: Made-up traffic: (type, cruise km), weighted towards what crosses the US East Coast.
+	TRAFFIC = [('B738', 11.3), ('A20N', 10.7), ('E75L', 10.4), ('B789', 12.0), ('A321', 11.0), ('B77W', 10.1),
+		('A388', 11.6), ('B744', 10.9), ('CRJ9', 9.8), ('C17', 8.8), ('B738', 7.0), ('A333', 11.9)]
+
 	def __init__(self, seed, period, centre, reach):
 		self.seed, self.period, self.centre, self.reach = seed, period, centre, reach
 
@@ -193,7 +205,9 @@ class Flight:
 				enter = (mid[0] - d[0] * self.reach * 1.6, mid[1] - d[1] * self.reach * 1.6)
 				flown = clock - start
 				head = (enter[0] + d[0] * self.SPEED * flown, enter[1] + d[1] * self.SPEED * flown)
-				out.append((head, d, flown))
+				type_, alt = r.choice(self.TRAFFIC)
+				alt += r.uniform(-0.3, 0.3)
+				out.append((head, d, flown, type_, alt))
 			k -= 1
 		return out
 
@@ -219,7 +233,8 @@ def options(argv=None):
 	p.add_argument('--wisp', type=float, default=1.3, help='wispiness of cloud edges 0..2')
 	p.add_argument('--flights', type=int, default=0, help='made-up aircraft leaving contrails (0 = none)')
 	p.add_argument('--flight-period', type=float, default=90.0, help='seconds between passes of each aircraft')
-	p.add_argument('--contrail-life', type=float, default=240.0, help='seconds a contrail lasts (dry air: ~20, humid: 600+)')
+	p.add_argument('--contrail-life', type=float, default=-1, help='seconds a contrail lasts; -1 = from altitude and --humidity')
+	p.add_argument('--humidity', type=float, default=0.5, help='upper-air humidity 0..1 (ice saturation): longer contrails')
 	p.add_argument('--scale', type=float, default=0.5, help='render resolution as a share of the window')
 	p.add_argument('--size', default='1280x800')
 	p.add_argument('--frames', type=int, default=0)
