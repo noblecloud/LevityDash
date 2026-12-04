@@ -44,6 +44,7 @@ class CloudSky(QCanvasPainterWidget):
 		self._canvas = None
 		self._image = None
 		self._pixels = QSize()
+		self._fresh = True
 		self.drawSeconds = []
 
 	def _ensureCanvas(self, painter):
@@ -56,6 +57,7 @@ class CloudSky(QCanvasPainterWidget):
 		self._canvas = painter.createCanvas(pixels, 1, QCanvasOffscreenCanvas.Flag.PreserveContents)
 		self._image = None
 		self._pixels = pixels
+		self._fresh = True
 
 	def setUniforms(self):
 		o = self.o
@@ -69,8 +71,13 @@ class CloudSky(QCanvasPainterWidget):
 		self._ensureCanvas(painter)
 		self.setUniforms()
 		started = time.perf_counter()
+		# Temporal accumulation: the canvas keeps its contents, so each frame is blended over the last at
+		# --accumulate opacity. The march jitter changes every frame, so the grain averages out into smooth,
+		# fine edges (what bevy_atmos and Nubis do with reprojection). The first frame is drawn opaque.
 		self.beginCanvasPainting(self._canvas)
 		painter.resetTransform()
+		painter.setGlobalAlpha(1.0 if self._fresh else self.o.accumulate)
+		self._fresh = False
 		painter.setFillStyle(self.brush)
 		painter.fillRect(QRectF(0, 0, self._pixels.width(), self._pixels.height()))
 		self.endCanvasPainting()
@@ -104,6 +111,8 @@ def options(argv=None):
 	p.add_argument('--speed', type=float, default=1.0, help='time multiplier')
 	p.add_argument('--storm', type=float, default=0.0)
 	p.add_argument('--altitude', type=float, default=0.0, help='camera height, km (0 = on the ground; 2.5 = among the low clouds)')
+	p.add_argument('--accumulate', type=float, default=0.25, help='share of each new frame blended over the last (1 = no accumulation)')
+	p.add_argument('--passes', type=int, default=10, help='--frames mode: accumulation passes per saved frame')
 	p.add_argument('--wisp', type=float, default=1.0, help='wispiness of cloud edges 0..2')
 	p.add_argument('--pitch', type=float, default=40.0)
 	p.add_argument('--scale', type=float, default=0.5, help='render resolution as a share of the window')
@@ -134,9 +143,11 @@ def main(argv=None):
 				print(f'mean record {1000 * sum(sky.drawSeconds) / max(1, len(sky.drawSeconds)):.2f} ms (CPU side only)')
 				app.quit()
 				return
-			sky.clock = i * o.step_seconds
-			sky.update()
-			app.processEvents()
+			for k in range(o.passes):
+				sky.clock = i * o.step_seconds + k * 1e-3
+				sky.update()
+				app.processEvents()
+				sky.grabFramebuffer()
 			img = sky.grabFramebuffer()
 			img.save(str(out / f'{i:04d}.png'))
 			state['i'] = i + 1

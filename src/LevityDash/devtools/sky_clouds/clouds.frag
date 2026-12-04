@@ -84,6 +84,7 @@ const float PI4 = 12.5663706;
 float T;
 vec2 WINDV;
 vec3 RO;  // camera position, km (y = altitude)
+float FAR;  // 0 near .. 1 far: drops fine detail that would only alias into grain at a distance
 
 // One raymarched layer: altitude slab, cover, type and the size of its cloud cells.
 struct Layer {
@@ -110,7 +111,7 @@ Layer layerFor(int which) {
         if (k == 1) { L.base = 0.9; L.top = 1.9; L.cell = 0.35; }
         else if (k == 2) { L.base = 0.5; L.top = 1.1; L.cell = 0.12; L.extinction = 7.0; L.grey = 0.35; }
         else if (k == 3) { L.base = 1.0; L.top = 9.0; L.cell = 0.10; L.extinction = 11.0; L.grey = 0.7; }
-        else { L.kind = 0; L.base = 1.5; L.top = 3.3; L.cell = 0.22; }
+        else { L.kind = 0; L.base = 1.4; L.top = 7.0; L.cell = 0.18; }
     } else {
         int k = int(data4.y + 0.5);
         L.cover = data3.y;
@@ -148,19 +149,57 @@ float erode(float d, vec3 q, float h, float cov, float scale) {
     return clamp(d - fringe * strands * wisp * 0.7 / sharp * (1.0 - 0.8 * deck), 0.0, 1.0);
 }
 
+// Cumulus as real 3D heaps: the sky is cut into cells, and a cell holds a cloud when its hash is under the
+// cover. A cloud is a flat-based main bubble with a few smaller bubbles stacked on its shoulders and top,
+// so it reads round from below, from the side and from above. Returns 0..1 (1 deep inside).
+const float CU_CELL = 2.6;  // km between cloud centres
+float cumulusShape(vec3 p, float base, float cover, float towerTop) {
+    vec2 g = p.xz / CU_CELL;
+    vec2 gi = floor(g);
+    float best = 0.0;
+    for (int y = -1; y <= 1; y++)
+    for (int x = -1; x <= 1; x++) {
+        vec2 c = gi + vec2(x, y);
+        float present = hash13(vec3(c, 3.1));
+        if (present > cover) continue;
+        vec3 h = vec3(hash13(vec3(c, 7.7)), hash13(vec3(c, 11.3)), hash13(vec3(c, 17.9)));
+        float r = mix(0.25, 1.0, h.z * h.z) * CU_CELL * 0.5 * mix(0.8, 1.25, cover);
+        float grow = mix(0.25, 0.65, pow(hash13(vec3(c, 23.5)), 1.5)) * towerTop;  // how tall this one gets
+        vec2 cxz = (c + 0.1 + 0.8 * h.xy) * CU_CELL;
+        vec3 ctr = vec3(cxz.x, base, cxz.y);
+        vec3 d = p - ctr;
+        if (dot(d.xz, d.xz) > (r * 2.0) * (r * 2.0)) continue;
+        // Main body: wide ellipsoid sitting on the base.
+        float body = 1.0 - length(d / vec3(r * 1.25, max(grow * 0.55, r * 0.7), r * 1.25));
+        float v = body;
+        // Bubbles stacked up the middle and out on the shoulders.
+        for (int k = 0; k < 6; k++) {
+            float fk = float(k);
+            vec3 hk = vec3(hash13(vec3(c, 31.0 + fk)), hash13(vec3(c, 41.0 + fk)), hash13(vec3(c, 51.0 + fk)));
+            float up = mix(0.2, 0.95, (fk + hk.z) / 6.0) * grow;
+            vec3 off = vec3((hk.x - 0.5) * r * 1.7, up, (hk.y - 0.5) * r * 1.7);
+            float br = r * mix(0.35, 0.75, hk.z) * mix(1.0, 0.6, fk / 5.0);
+            v = max(v, 1.0 - length(d - off) / br);
+        }
+        best = max(best, v);
+    }
+    // Flat base.
+    return best * smoothstep(base, base + 0.06, p.y);
+}
+
 float density(vec3 p, Layer L, bool cheap) {
     float h = (p.y - L.base) / (L.top - L.base);
     if (h < 0.0 || h > 1.0) return 0.0;
-    float cov = coverage(p.xz, L);
-    if (cov <= 0.0) return 0.0;
+    float cov = L.kind == 0 ? 0.0 : coverage(p.xz, L);
+    if (L.kind != 0 && cov <= 0.0) return 0.0;
     vec3 q = p + vec3(WINDV.x, 0.0, WINDV.y) * T * 0.05 + vec3(0.0, -T * 0.01, 0.0);
     float d;
     if (L.kind == 0) {
-        // Cumulus: tower height follows the local coverage, flat base, rounded tops.
-        float top = mix(0.25, 1.0, cov);
-        d = smoothstep(0.0, 0.7, cov) * smoothstep(0.0, 0.08, h) * smoothstep(top, top * 0.35, h);
-        if (d <= 0.0) return 0.0;
-        d = remap(d, (1.0 - billow(q * 1.7, cheap ? 2 : 4)) * 0.75, 1.0, 0.0, 1.0);
+        // Cumulus: 3D heaps (cumulusShape), their surface broken into cauliflower lumps by billow noise.
+        float shape = cumulusShape(p + vec3(WINDV.x, 0.0, WINDV.y) * T * 0.02, L.base, L.cover, L.top - L.base);
+        if (shape <= 0.0) return 0.0;
+        d = clamp(shape * 2.2, 0.0, 1.0);
+        d = remap(d, (1.0 - billow(q * 2.6, cheap || FAR > 0.5 ? 2 : 4)) * 0.7, 1.0, 0.0, 1.0);
         if (!cheap && d > 0.0) d = erode(d, q, h, cov, 1.0);
     } else if (L.kind == 1) {
         // Stratocumulus: a lumpy, mostly joined deck with darker gaps between rolls.
@@ -216,14 +255,22 @@ vec3 march(vec3 rd, Layer L, int steps, float mu, vec3 sunDir, vec3 sunCol, vec3
     float t0 = span.x;
     if (span.x >= span.y || t0 > 80.0) return acc;
     float t1 = min(span.y, t0 + (L.kind == 3 ? 70.0 : 30.0));
-    float dt = (t1 - t0) / float(steps);
-    float jitter = hash13(vec3(fragCoord, L.base * 7.0));
+    // Steps no longer than ~300 m so small clouds are not stepped over; empty air is crossed at double stride.
+    float dt = clamp((t1 - t0) / float(steps), 0.04, 0.15);
+    // Interleaved gradient noise, rotated every frame by the golden ratio: an even spread of start offsets
+    // that temporal accumulation averages away (the bevy_atmos choice; a plain hash leaves banding).
+    float ign = fract(52.9829189 * fract(dot(fragCoord, vec2(0.06711056, 0.00583715))));
+    float jitter = fract(ign + floor(fract(T * 61.7) * 64.0) * 0.6180339887 + L.base * 0.37);
     float before = transmit;
-    for (int i = 0; i < 96; i++) {
-        if (i >= steps) break;
-        float t = t0 + (float(i) + jitter) * dt;
+    float t = t0 + jitter * dt;
+    bool coarse = true;
+    for (int i = 0; i < 320; i++) {
+        if (t > t1) break;
         vec3 p = RO + rd * t;
-        float d = density(p, L, false);
+        FAR = smoothstep(3.0, 14.0, t);
+        float d = density(p, L, FAR > 0.85);
+        // Crossing empty air at a coarse stride: on the first hit, step back and come in at the fine stride.
+        if (d > 0.002 && coarse) { coarse = false; t -= dt * 1.5; continue; }
         if (d > 0.002) {
             float od = 0.0;
             float ls = 0.12 * (L.top - L.base) / 1.8;
@@ -246,10 +293,14 @@ vec3 march(vec3 rd, Layer L, int steps, float mu, vec3 sunDir, vec3 sunCol, vec3
             acc += transmit * Ls * (1.0 - s);
             transmit *= s;
             if (transmit < 0.01) break;
+            t += dt;
+        } else {
+            t += coarse ? dt * 3.0 : dt;
+            if (!coarse && d <= 0.0) coarse = true;
         }
     }
     // Far clouds fade into the horizon haze.
-    float haze = exp(-t0 * 0.025);
+    float haze = exp(-t0 * 0.012);
     float gained = before - transmit;
     transmit = before - gained * haze;
     return acc * haze;
@@ -281,24 +332,12 @@ void main()
     float day = smoothstep(-0.10, 0.15, sunDir.y);
 
     // Sky.
-    float el = max(rd.y, 0.0);
+    float el = abs(rd.y);  // below the horizon (camera in the air) the sky simply continues: no ground, no haze
     vec3 sky = mix(vec3(0.60, 0.74, 0.90), vec3(0.10, 0.27, 0.62), pow(el, 0.5));
     sky += vec3(1.0, 0.85, 0.65) * pow(max(mu, 0.0), 6.0) * 0.30;
     sky = mix(sky, vec3(0.38, 0.42, 0.48) * (0.75 + 0.35 * el), storm * 0.9);
     sky *= mix(0.06, 1.0, day);
     vec3 col = sky;
-    // Ground below the horizon (seen when the camera is up in the air): fields, lit by the sun, hazed with distance.
-    if (rd.y < 0.0 && alt > 0.0) {
-        float tg = alt / -rd.y;
-        vec2 g = RO.xz + rd.xz * tg;
-        float f = fbm(vec3(g * 0.25, 2.0), 4);
-        vec3 land = mix(vec3(0.10, 0.16, 0.09), vec3(0.24, 0.27, 0.15), smoothstep(0.35, 0.65, f));
-        land = mix(land, vec3(0.08, 0.14, 0.22), smoothstep(0.62, 0.66, fbm(vec3(g * 0.07, 5.0), 3)));
-        land *= (0.25 + 0.9 * max(sunDir.y, 0.0)) * mix(0.06, 1.0, day);
-        vec3 horizonHaze = mix(vec3(0.62, 0.72, 0.84), vec3(0.40, 0.44, 0.50), storm) * mix(0.06, 1.0, day);
-        col = mix(horizonHaze, land, exp(-tg * 0.03));
-    }
-
     // Draw the high sheet and the two raymarched layers far to near, so any camera height composites right.
     vec3 sunCol = vec3(1.0, 0.95, 0.86) * mix(5.0, 1.4, storm) * day;
     vec3 ambTop = mix(vec3(0.60, 0.72, 0.95), vec3(0.42, 0.46, 0.52), storm) * mix(0.05, 1.0, day);
@@ -328,7 +367,7 @@ void main()
             col = col * t + c; transmit *= t;
         } else if (pick == 2) {
             float t = 1.0;
-            vec3 c = march(rd, low, low.kind == 3 ? 64 : 40, mu, sunDir, sunCol, ambTop, ambBot, phase, t);
+            vec3 c = march(rd, low, low.kind == 3 || low.kind == 0 ? 64 : 40, mu, sunDir, sunCol, ambTop, ambBot, phase, t);
             col = col * t + c; transmit *= t;
         } else {
     // High layer: a thin sheet at ~9 km.
