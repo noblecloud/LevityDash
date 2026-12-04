@@ -31,6 +31,7 @@ import argparse
 import math
 import signal
 import sys
+import time
 from datetime import datetime
 from pathlib import Path
 
@@ -47,7 +48,7 @@ from PySide6.QtGui import QColor, QImage, QPainter, QPen
 from PySide6.QtWidgets import (
 	QApplication, QButtonGroup, QCheckBox, QColorDialog, QComboBox, QFileDialog, QFrame, QGraphicsRectItem,
 	QGraphicsView, QGridLayout, QGroupBox, QHBoxLayout, QLabel, QLineEdit, QMenu, QPushButton, QRadioButton,
-	QScrollArea, QSlider, QSplitter, QTabWidget, QToolButton, QVBoxLayout, QWidget,
+	QProgressBar, QScrollArea, QSlider, QSplitter, QTabWidget, QToolButton, QVBoxLayout, QWidget,
 )
 
 from LevityDash.devtools._studio_stage import StudioScene, StudioStage, DATA_PRESETS
@@ -411,6 +412,8 @@ class TextEffectLab(QWidget):
 		self._clock = False
 		self._valueIndex = 0
 		self._closed = False
+		self._rendering = 0
+		self._renderStarted = 0.0
 
 		self.view = PreviewView()
 		self.scene = StudioScene(self.view)
@@ -508,6 +511,12 @@ class TextEffectLab(QWidget):
 		self.tabs.addTab(self._outputTab(), 'Output')
 		box.addWidget(self.tabs, 1)
 
+		self.renderBar = QProgressBar(self)
+		self.renderBar.setRange(0, 0)
+		self.renderBar.setTextVisible(False)
+		self.renderBar.setMaximumHeight(8)
+		self.renderBar.hide()
+		box.addWidget(self.renderBar)
 		self.status = QLabel('')
 		self.status.setWordWrap(True)
 		box.addWidget(self.status)
@@ -759,12 +768,20 @@ class TextEffectLab(QWidget):
 	def _applyText(self):
 		if self._closed or self.label is None:
 			return
+		self._beginRender('text')
+		QTimer.singleShot(0, self._applyTextNow)
+
+	def _applyTextNow(self):
+		if self._closed or self.label is None:
+			self._endRender()
+			return
 		# Through the text box's value, the path a reading takes: assigning `label.text` (its StateProperty) also runs
 		# the property's after-hook, which builds the path a second time - and the second build ends the change
 		# animation the first one just started.
 		if self.label.text != self.state['text']:
 			self.label.textBox.value = self.state['text']
 		self._updateOutput()
+		self._endRender('text')
 
 	def _fontEdited(self):
 		self.fontTimer.start(self._delay())
@@ -798,6 +815,13 @@ class TextEffectLab(QWidget):
 	def _applyFont(self):
 		if self._closed:
 			return
+		self._beginRender('font')
+		QTimer.singleShot(0, self._applyFontNow)
+
+	def _applyFontNow(self):
+		if self._closed or self.label is None:
+			self._endRender()
+			return
 		wght = int(round(self._sliderValue(self.wght, 100, 900)))
 		rond = int(round(self._sliderValue(self.rond, 0, 100)))
 		corner = round(self._sliderValue(self.corner, 0.0, 0.1), 3)
@@ -814,6 +838,27 @@ class TextEffectLab(QWidget):
 		self.label.fontAxes = FontAxes(spec)
 		self.label.tracking = tracking
 		self._updateOutput()
+		self._endRender(f'wght {wght} · ROND {rond}')
+
+	# -- render status --
+
+	def _beginRender(self, message: str) -> None:
+		"""Show that a rebuild is running before it blocks the loop, and keep a count for overlapping ones."""
+		self._rendering += 1
+		self._renderStarted = time.monotonic()
+		if hasattr(self, 'renderBar'):
+			self.renderBar.show()
+			self.status.setText(f'Rendering… {message}')
+
+	def _endRender(self, message: str = '') -> None:
+		self._rendering = max(0, self._rendering - 1)
+		if self._rendering:
+			return
+		elapsed = (time.monotonic() - self._renderStarted) * 1000.0
+		if hasattr(self, 'renderBar'):
+			self.renderBar.hide()
+		stamp = datetime.now().strftime('%-I:%M:%S')
+		self.status.setText(f'Ready · {message + " · " if message else ""}{elapsed:.0f} ms · {stamp}')
 
 	# -- effects --
 
@@ -828,17 +873,27 @@ class TextEffectLab(QWidget):
 		self.applyTimer.start(0)
 
 	def _applyEffects(self):
+		"""Effects rebuild the label's path (a `goo` with wobble is ten frames), so the busy state paints first."""
 		if self._closed or self.label is None:
+			return
+		self._beginRender('effects')
+		QTimer.singleShot(0, self._applyEffectsNow)
+
+	def _applyEffectsNow(self):
+		if self._closed or self.label is None:
+			self._endRender()
 			return
 		try:
 			effects = tuple(_effect(row) for row in self.state['effects'])
 		except (ValueError, KeyError) as error:
+			self.renderBar.hide() if hasattr(self, 'renderBar') else None
+			self._rendering = max(0, self._rendering - 1)
 			self.status.setText(f'{type(error).__name__}: {error}')
 			return
 		self.label.textEffect = effects or None
 		summary = ', '.join(e.style for e in effects) or 'none'
-		self.status.setText(f'{len(effects)} effect{"s" if len(effects) != 1 else ""}: {summary}')
 		self._updateOutput()
+		self._endRender(f'{len(effects)} effect{"s" if len(effects) != 1 else ""}: {summary}')
 
 	def _scheduleEffectRebuild(self):
 		self.rebuildTimer.start(0)
@@ -982,6 +1037,14 @@ class TextEffectLab(QWidget):
 	# -- presets --
 
 	def loadPreset(self, name: str):
+		# The heavy part paints the busy state first: a preset swaps font, axes and the whole effect stack at once.
+		self._beginRender(f'preset {name}')
+		QTimer.singleShot(0, lambda: self._loadPresetNow(name))
+
+	def _loadPresetNow(self, name: str):
+		if self._closed:
+			self._endRender()
+			return
 		preset = PRESETS[name]
 		merged = {'text': '4:30', 'font': 'Allo Variable', 'wght': 900, 'rond': 100, 'corner': 0.05,
 		          'tracking': -0.03, 'color': '#fbf7ec', 'change': {'style': 'none', 'duration': defaultDuration('none')}}
@@ -1000,7 +1063,7 @@ class TextEffectLab(QWidget):
 		self.fontTimer.start(0)
 		self._applyEffects()
 		self._applyChange()
-		self.status.setText(f'Preset: {name}' if name else '')
+		self._endRender(f'preset {name}')
 
 	def _syncControls(self):
 		widgets = [self.textEdit, self.fontBox, self.wght, self.rond, self.corner, self.tracking, self.colourEdit,

@@ -168,3 +168,14 @@ def test_save_png_is_twice_the_stage_and_full_colour(window, tmp_path):
 	back = QImage(str(out))
 	assert (back.width(), back.height()) == (image.width(), image.height())
 	assert back.format() != QImage.Format.Format_Indexed8
+
+
+def test_a_rebuild_shows_a_busy_state_and_then_ready(window):
+	# The effect stack rebuilds the label's path (a goo with wobble is ten frames), so the window has to say it is
+	# working before it blocks the loop, and clear that when the picture is current.
+	window.loadPreset('Milk clock')
+	assert 'Rendering' in window.status.text()
+	assert window.renderBar.isVisible()
+	_pump(1.0)
+	assert window.status.text().startswith('Ready'), window.status.text()
+	assert not window.renderBar.isVisible()
