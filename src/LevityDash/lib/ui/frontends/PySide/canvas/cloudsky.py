@@ -13,7 +13,8 @@ light from the sun's elevation and its azimuth relative to ``[Sky] facing``. The
 the window (half by default) into a canvas that keeps its contents, each frame blended over the last
 (``clouds-accumulate``), so the march's jitter averages into smooth edges; ``clouds-fps`` frames a second.
 
-Settings, all under ``[Sky]``: ``clouds`` (off), ``clouds-fps`` (8), ``clouds-scale`` (0.5), ``clouds-span`` (km of
+Settings, all under ``[Sky]``: ``clouds`` (off), ``clouds-fps`` (3), ``clouds-drift`` (0.2, how fast they move: a
+share of real time), ``clouds-scale`` (0.5), ``clouds-span`` (km of
 sky across the screen height, 5), ``clouds-tilt`` (degrees the view leans from straight up, 25), ``clouds-wisp``
 (1.3), ``clouds-accumulate`` (0.3), ``contrails`` (on), ``contrail-reach`` (km from you to the edge of the view,
 40: aircraft positions are scaled into the window, widths are not), ``contrail-humidity`` (0..1, how close the
@@ -42,7 +43,7 @@ MID = ('altocumulus', 'altostratus')
 HIGH = ('cirrus', 'cirrostratus', 'cirrocumulus')
 
 DEFAULTS = {
-	'clouds-fps': 8.0, 'clouds-scale': 0.5, 'clouds-span': 5.0, 'clouds-tilt': 25.0, 'clouds-wisp': 1.3,
+	'clouds-fps': 3.0, 'clouds-drift': 0.2, 'clouds-scale': 0.5, 'clouds-span': 5.0, 'clouds-tilt': 25.0, 'clouds-wisp': 1.3,
 	'clouds-accumulate': 0.3, 'contrail-reach': 40.0, 'contrail-humidity': 0.3,
 }
 
@@ -362,7 +363,9 @@ class CloudSkyLayer(QCanvasPainterWidget):
 
 	def prePaint(self, painter):
 		started = time.perf_counter()
-		self.clock = time.monotonic() - self._started
+		# A sky that crawls: the shader's clock is a share of real time, so the drift is barely noticeable and the
+		# noise does not churn.
+		self.clock = (time.monotonic() - self._started) * max(0.0, self.o['clouds-drift'])
 		self._ensureCanvases(painter)
 		self._groundImages(painter)
 		w, h = self._pixels.width(), self._pixels.height()
