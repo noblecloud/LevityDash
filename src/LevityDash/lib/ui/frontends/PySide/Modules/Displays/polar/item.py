@@ -10,7 +10,13 @@
   rings: 4                    # about this many value rings
   max: 30                     # outer ring: percent of time (rose), speed (trail), value (clock)
   gradient: WindSpeedGradient # colours by speed (rose, trail) or by value (clock)
+  style: plain                # plain | vivid: vivid adds a soft glow under the petals and the trail
+  facing: S                   # the bearing drawn at the top (rose and trail; the radar has it too)
 ```
+
+Every label on the plots is sized as a share of the plot's radius, so it is the same card at any
+size: the cardinals and ring values are set to be read across a room, the hour stamps and the small
+line under the centre value to be read up close.
 
 ```yaml
 - type: polar
@@ -181,6 +187,7 @@ class Polar(Panel, tag='polar'):
 		self._selected: Optional[int] = None
 		self._overlay = None
 		self._sweepTimer = None
+		self._style = 'plain'
 		self._radarSources: list = []
 		self._radarValues: dict = {}
 		self._feeds: dict[str, object] = {}
@@ -430,10 +437,11 @@ class Polar(Panel, tag='polar'):
 
 	@StateProperty(key='facing', default=None, after=refresh)
 	def facing(self) -> Optional[float]:
-		"""The compass bearing drawn at the top of this radar, in degrees clockwise from north, or None.
+		"""The compass bearing drawn at the top of this plot, in degrees clockwise from north, or None.
 
 		None follows the plugin's own ``facing`` (``[Aircraft] facing``) and then ``[Display] facing-direction`` in
-		config.toml; see `lib/facing.py`. Unset everywhere is north up, the radar's long-standing picture.
+		config.toml; see `lib/facing.py`. Unset everywhere is north up, the radar's long-standing picture. The rose
+		and the trail read it too: ``facing: 180`` puts south at the top and turns the petals and the letters with it.
 		"""
 		return self._facing
 
@@ -693,6 +701,19 @@ class Polar(Panel, tag='polar'):
 	def legend(self, value: bool):
 		self._legend = bool(value)
 
+	@StateProperty(key='style', default='plain', allowNone=False, after=refresh)
+	def style(self) -> str:
+		"""``plain`` (the quiet default) or ``vivid`` (a soft glow under the petals and the trail)."""
+		return self._style
+
+	@style.setter
+	def style(self, value: str):
+		self._style = value
+
+	@style.decode
+	def style(self, value) -> str:
+		return _oneOf('style', str(value).lower(), ('plain', 'vivid'))
+
 	@StateProperty(key='marks', default=True, allowNone=False, after=refresh)
 	def marks(self) -> bool:
 		return self._marks
@@ -708,7 +729,7 @@ class Polar(Panel, tag='polar'):
 		accent = self._accent.QColor if self._accent is not None else active.color('accent').QColor
 		return draw.Look(
 			text=active.color('text').QColor, muted=active.color('muted').QColor, faint=active.color('faint').QColor,
-			rule=active.color('rule').QColor, accent=accent,
+			rule=active.color('rule').QColor, accent=accent, background=active.color('background').QColor,
 			display=active.font('display'), mono=active.font('mono'),
 			ramp=tuple(active.color(t).QColor for t in ('info', 'good', 'warn', 'bad')),
 		)
@@ -793,9 +814,20 @@ class Polar(Panel, tag='polar'):
 		See `lib/facing.py` for the precedence. An unreadable setting is logged once and the radar stays north up,
 		rather than silently ignoring a typo for ever.
 		"""
+		return self.facingDegrees()
+
+	def facingDegrees(self) -> float:
+		"""The bearing drawn at the top of this plot, in degrees clockwise from north (0 is north up).
+
+		Every direction-dependent plot reads its orientation from here — the radar, and the rose and
+		trail — so `facing` means the same thing everywhere. The order is `lib/facing.py`'s: the item's
+		own `facing`, then the plugin's setting (only the Aircraft plugin has one), then
+		``[Display] facing-direction``.
+		"""
 		if self._facingDeg is None:
+			plugin = self._pluginFacing() if getattr(self, '_plot', 'radar') == 'radar' else None
 			try:
-				self._facingDeg = facingLib.resolveFacing(self._facing, self._pluginFacing(), default=0.0) or 0.0
+				self._facingDeg = facingLib.resolveFacing(self._facing, plugin, default=0.0) or 0.0
 			except facingLib.FacingError as error:
 				if not self._facingWarned:
 					self._facingWarned = True
@@ -911,6 +943,7 @@ class Polar(Panel, tag='polar'):
 		draw.drawRose(
 			painter, look, rect, rose, binColors, speedSeries.unit, self._max, self._rings, self._compass,
 			self._series('direction').now, self._legend,
+			currentSpeed=speedSeries.now, facing=self.facingDegrees(), style=self._style,
 		)
 
 	def _paintTrail(self, painter, look, rect):
@@ -924,6 +957,7 @@ class Polar(Panel, tag='polar'):
 		draw.drawTrail(
 			painter, look, rect, times, directions, speeds, speedSeries.unit, colorFor, self._max, self._rings,
 			self._compass, self._stamps,
+			currentSpeed=speedSeries.now, facing=self.facingDegrees(), style=self._style,
 		)
 
 	def _paintClock(self, painter, look, rect):
