@@ -23,6 +23,7 @@ from LevityDash.lib.ui.frontends.PySide.utils import addRect, DebugPaint
 from LevityDash.lib.ui.Geometry import Alignment, AlignmentFlag, Geometry, parseSize, Position, Size, Margins
 from LevityDash.lib.ui.fill_gradient import decodeFillGradient, FillGradient
 from LevityDash.lib.ui.font_axes import decodeFontAxes, FontAxes
+from LevityDash.lib.ui.text_effect import TextEffect
 from LevityDash.lib.ui.value_change import ChangeSpec, parse as parseChange
 from LevityDash.lib.ui.icons import getIcon, Icon
 from LevityDash.lib.utils import clearCacheAttr
@@ -512,6 +513,31 @@ class Label(Panel, ColorMixin, tag='label'):
 	@changeAnimation.encode
 	def changeAnimation(self, value):
 		return value.encode() if isinstance(value, ChangeSpec) else value
+
+	@StateProperty(key='text-effect', default=None, allowNone=True)
+	def textEffect(self) -> TextEffect | None:
+		"""A lit look for the letters, drawn from their outline (opt-in; plain text is the default): `shadow` (a soft drop
+		shadow thrown by the real sun above the `[Location]`: long and sideways at sunrise and sunset, short and straight
+		down at noon, a faint one from the moon at night, none in the dark; `[Display] facing-direction` says which way
+		the screen looks), `emboss`, `deboss`, `bevel`, `extrude` (solid 3D letters) or `goo` (gaps between letters fill in
+		with rounded blobs). A depth may follow, `shadow 0.08`, or write `{style: extrude, depth: 0.12, light: top-left,
+		color: "#334", softness: 0.05, strength: 1}`. Every size is a share of the text's height. `light` is `sun`,
+		`top`, `top-left`, `top-right` or `{azimuth, altitude}`: a shadow follows the sun unless told otherwise, the other
+		looks are lit from the top left unless `light: sun`. Cascades through `shared:` like any label property."""
+		return self.textBox._textEffect
+
+	@textEffect.setter
+	def textEffect(self, value: TextEffect | None):
+		self.textBox.setTextEffect(value)
+
+	@textEffect.decode
+	def textEffect(self, value) -> TextEffect | None:
+		from LevityDash.lib.ui import text_effect
+		return text_effect.parse(value)
+
+	@textEffect.encode
+	def textEffect(self, value):
+		return value.encode() if isinstance(value, TextEffect) else value
 
 	@StateProperty(key='italic', default=False, dependencies={'geometry', 'text'})
 	def italic(self) -> bool:

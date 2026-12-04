@@ -1,0 +1,124 @@
+"""`text-effect` on a label: a lit look for the letters, drawn from the outline and not from a bitmap. Qt-free.
+
+Styles:
+
+- ``shadow``: a soft drop shadow thrown by the real sun (`lib/light.py`): it falls away from the sun, long and
+  sideways when the sun is low, short and straight down at noon, and follows it through the day. At night the moon
+  throws a faint one; with no light there is no shadow.
+- ``emboss``: the letters stand out of the surface: a bright edge on the lit side and a dark one opposite.
+- ``deboss``: the same, pressed in (an engraving).
+- ``bevel``: the letters have a chamfered edge, lit on the side toward the light and dark on the other.
+- ``extrude``: solid 3D letters: the face is extruded away from the light, with a darker side.
+- ``goo``: gooey letters: the gaps between neighbouring letters fill in with rounded blobs where they are close.
+
+Written as a style name, a style and a depth (``shadow 0.08``), or a mapping::
+
+	text-effect: shadow
+	text-effect: {style: extrude, depth: 0.12, light: top-left, color: "#334"}
+
+Keys: ``style``; ``depth`` (how far the effect reaches, as a share of the text's height; every style has its own
+default); ``softness`` (``shadow`` only, the blur as a share of the height); ``light`` (``sun``, ``top``, ``top-left``,
+``top-right`` or ``{azimuth, altitude}``; ``shadow`` defaults to ``sun``, the others to ``top-left``); ``color`` (the
+shadow, the dark side or the extruded side; black or a darker tone of the text when unset); ``strength`` (0 to 1,
+how visible, default 1). Sizes are always shares of the text's height, never pixels.
+"""
+from __future__ import annotations
+
+import re
+from dataclasses import dataclass
+from typing import Any, Optional
+
+__all__ = ['STYLES', 'DEFAULT_DEPTH', 'TextEffect', 'parse']
+
+STYLES = ('none', 'shadow', 'emboss', 'deboss', 'bevel', 'extrude', 'goo')
+#: How far each style reaches, as a share of the text's height.
+DEFAULT_DEPTH = {'shadow': 0.07, 'emboss': 0.03, 'deboss': 0.03, 'bevel': 0.035, 'extrude': 0.14, 'goo': 0.06}
+DEFAULT_SOFTNESS = 0.05
+_KEYS = {'style', 'depth', 'softness', 'light', 'color', 'strength'}
+
+
+@dataclass(frozen=True)
+class TextEffect:
+	style: str
+	depth: float = None
+	softness: float = DEFAULT_SOFTNESS
+	light: Any = None        # None: the style's own (the sun for a shadow, top-left otherwise)
+	color: Any = None
+	strength: float = 1.0
+
+	def __post_init__(self):
+		if self.depth is None:
+			object.__setattr__(self, 'depth', DEFAULT_DEPTH[self.style])
+
+	@property
+	def usesSun(self) -> bool:
+		"""True when the picture follows the real light, so it has to be refreshed as the sun moves."""
+		return self.light == 'sun' or (self.light is None and self.style == 'shadow')
+
+	def encode(self) -> str | dict:
+		out = {'style': self.style}
+		if self.depth != DEFAULT_DEPTH[self.style]:
+			out['depth'] = self.depth
+		if self.softness != DEFAULT_SOFTNESS:
+			out['softness'] = self.softness
+		for key in ('light', 'color'):
+			if getattr(self, key) is not None:
+				out[key] = getattr(self, key)
+		if self.strength != 1.0:
+			out['strength'] = self.strength
+		return self.style if len(out) == 1 else out
+
+
+def _share(value: Any, name: str, top: float = 1.0) -> float:
+	if isinstance(value, bool) or not isinstance(value, (int, float, str)):
+		raise ValueError(f'text-effect {name} must be a number, not {value!r}')
+	text = str(value).strip()
+	if text.endswith('%'):
+		number = float(text[:-1]) / 100
+	elif re.search(r'[a-z]', text, re.I):
+		raise ValueError(f'text-effect {name} is a share of the text height (0.05 or 5%), never a size in pixels: {value!r}')
+	else:
+		number = float(text)
+	if not 0 <= number <= top:
+		raise ValueError(f'text-effect {name} must be between 0 and {top:g}, not {value!r}')
+	return number
+
+
+def parse(value: Any) -> Optional[TextEffect]:
+	"""An effect from what a dashboard wrote, or ``None`` for no effect. Raises ``ValueError`` with the reason."""
+	if value is None or value is False:
+		return None
+	if isinstance(value, TextEffect):
+		return value
+	fields: dict = {}
+	if isinstance(value, str):
+		words = value.strip().split()
+		style = words[0].lower() if words else ''
+		if len(words) > 2:
+			raise ValueError(f'text-effect is a style and a depth, like "shadow 0.08", not {value!r}')
+		if len(words) == 2:
+			fields['depth'] = _share(words[1], 'depth', 0.5)
+	elif isinstance(value, dict):
+		unknown = set(value) - _KEYS
+		if unknown:
+			raise ValueError(f'text-effect takes {", ".join(sorted(_KEYS))}, not {", ".join(sorted(map(str, unknown)))}')
+		style = str(value.get('style', '')).strip().lower()
+		if 'depth' in value:
+			fields['depth'] = _share(value['depth'], 'depth', 0.5)
+		if 'softness' in value:
+			fields['softness'] = _share(value['softness'], 'softness', 0.5)
+		if 'strength' in value:
+			fields['strength'] = _share(value['strength'], 'strength')
+		if value.get('color') is not None:
+			fields['color'] = value['color']
+		if value.get('light') is not None:
+			from LevityDash.lib import light as lightlib
+			lightlib.parse(value['light'])  # raises for a light that does not exist
+			fields['light'] = value['light']
+	else:
+		raise ValueError(f'text-effect must be {", ".join(STYLES)}, not {value!r}')
+	if style not in STYLES:
+		raise ValueError(f'text-effect must be {", ".join(STYLES)}, not {style!r}')
+	if style == 'none':
+		return None
+	return TextEffect(style, **fields)

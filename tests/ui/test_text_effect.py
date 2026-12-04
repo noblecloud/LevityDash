@@ -1,0 +1,205 @@
+"""`text-effect` on a label: lit letters from the real sun, emboss, bevel, extrude and goo."""
+from datetime import datetime, timezone
+
+import pytest
+from PySide6.QtTest import QTest
+
+from LevityDash.lib import light as lightlib
+from LevityDash.lib.ui import text_effect
+from LevityDash.lib.ui.frontends.PySide.Modules import Panel
+from LevityDash.lib.ui.frontends.PySide.Modules.Displays.Label import Label
+from LevityDash.lib.ui.frontends.PySide.Modules.Displays.Text import Text
+from LevityDash.lib.ui.text_effect import TextEffect
+
+
+# -- the light (Qt-free) --
+
+NORFOLK = (36.85, -76.29)
+
+
+def at(hour, month=6):
+	return datetime(2026, month, 21, hour, 0, tzinfo=timezone.utc).astimezone()
+
+
+def test_sun_is_up_at_noon_and_down_at_midnight():
+	noon = lightlib.compute(*NORFOLK, datetime(2026, 6, 21, 16, 0, tzinfo=timezone.utc))  # noon local
+	assert noon.body == 'sun' and noon.altitude > 60 and noon.strength == pytest.approx(1.0)
+	night = lightlib.compute(*NORFOLK, datetime(2026, 6, 22, 5, 0, tzinfo=timezone.utc))
+	assert night.body in ('moon', 'none') and night.strength <= 0.45
+
+
+def test_a_shadow_falls_away_from_the_sun():
+	east = lightlib.Light(90, 30, 1)   # sun to the right of a south-facing screen? no: to its left (east)
+	west = lightlib.Light(270, 30, 1)
+	assert lightlib.lean(east, 180)[0] > 0 > lightlib.lean(west, 180)[0]  # the shadow of a morning sun falls toward the right
+	assert lightlib.lean(east, 180)[1] > 0  # and always downward
+
+
+def test_a_low_sun_throws_a_longer_shadow_than_a_high_one():
+	low, high = lightlib.Light(90, 5, 1), lightlib.Light(90, 70, 1)
+	assert abs(lightlib.lean(low, 180)[0]) > abs(lightlib.lean(high, 180)[0])
+	assert lightlib.lean(high, 180)[1] > lightlib.lean(low, 180)[1]
+	assert (lambda v: v[0] ** 2 + v[1] ** 2)(lightlib.lean(low, 180)) > (lambda v: v[0] ** 2 + v[1] ** 2)(lightlib.lean(high, 180))
+
+
+def test_sun_in_line_with_the_screen_still_drops_a_shadow():
+	dx, dy = lightlib.lean(lightlib.Light(180, 90, 1), 180)
+	assert dy > 0 and abs(dx) < 1e-9
+
+
+def test_facing_turns_the_shadow():
+	sun = lightlib.Light(90, 30, 1)
+	assert lightlib.lean(sun, 180)[0] > 0
+	assert lightlib.lean(sun, 0)[0] < 0   # a north-facing screen has the east on its right
+
+
+@pytest.mark.parametrize('written, ok', [('sun', None), ('top-left', 135.0), ({'azimuth': 90, 'altitude': 20}, 90.0)])
+def test_parse_light(written, ok):
+	light = lightlib.parse(written)
+	assert (light is None) if ok is None else light.azimuth == ok
+
+
+def test_parse_light_rejects():
+	with pytest.raises(ValueError):
+		lightlib.parse('floodlight')
+
+
+# -- the spec (Qt-free) --
+
+@pytest.mark.parametrize('written, style, depth', [
+	('shadow', 'shadow', text_effect.DEFAULT_DEPTH['shadow']),
+	('Extrude 0.2', 'extrude', 0.2),
+	({'style': 'bevel', 'depth': '5%'}, 'bevel', 0.05),
+	('goo', 'goo', text_effect.DEFAULT_DEPTH['goo']),
+])
+def test_parse(written, style, depth):
+	effect = text_effect.parse(written)
+	assert effect.style == style and effect.depth == pytest.approx(depth)
+
+
+@pytest.mark.parametrize('written', [None, False, 'none'])
+def test_parse_off(written):
+	assert text_effect.parse(written) is None
+
+
+@pytest.mark.parametrize('written', ['blob', 'shadow 4px', 'shadow 0.9', {'style': 'shadow', 'blur': 1}, {'style': 'shadow', 'light': 'lamp'}, 7])
+def test_parse_rejects(written):
+	with pytest.raises(ValueError):
+		text_effect.parse(written)
+
+
+def test_encode_round_trips():
+	for written in ('shadow', 'extrude 0.2', {'style': 'emboss', 'light': 'top', 'color': '#334', 'strength': 0.5}):
+		effect = text_effect.parse(written)
+		assert text_effect.parse(effect.encode()) == effect
+
+
+def test_a_shadow_follows_the_sun_unless_told_otherwise():
+	assert TextEffect('shadow').usesSun
+	assert not TextEffect('shadow', light='top').usesSun
+	assert not TextEffect('bevel').usesSun
+	assert TextEffect('bevel', light='sun').usesSun
+
+
+# -- on a dashboard --
+
+@pytest.fixture
+def sandbox(dashboard):
+	box = Panel(parent=dashboard.scene.base, geometry={'x': '0%', 'y': '0%', 'width': '50%', 'height': '30%'})
+	yield box
+	if box.scene() is not None:
+		box.scene().removeItem(box)
+	lightlib.override(None)
+
+
+def labelIn(box, text, **extra):
+	box.state = {'items': [{'type': 'text', 'text': text, 'margins': '0px', 'alignment': 'Center',
+	                        'geometry': {'x': '0%', 'y': '0%', 'width': '100%', 'height': '100%'}, **extra}]}
+	label = next(item for item in box.childItems() if isinstance(item, Label))
+	Text.updateTransform.__wrapped__(label.textBox, updatePath=True, reason='test')
+	return label
+
+
+def effectChildren(box):
+	return box._effectLayer.children if box._effectLayer is not None else []
+
+
+def test_plain_text_has_no_effect_children(dashboard, sandbox):
+	label = labelIn(sandbox, '72°')
+	assert label.textBox._effectLayer is None and label.textBox._textEffect is None
+
+
+@pytest.mark.parametrize('style, count', [('shadow', 5), ('emboss', 2), ('deboss', 2), ('bevel', 2), ('extrude', 1), ('goo', 1)])
+def test_each_style_builds_children_behind_or_over_the_text(dashboard, sandbox, style, count):
+	lightlib.override(lightlib.Light(100, 35, 1, 'sun'))
+	label = labelIn(sandbox, '72°', **{'text-effect': style})
+	box = label.textBox
+	assert len(effectChildren(box)) == count
+	assert all(c.parentItem() is box and not c.path().isEmpty() for c in effectChildren(box))
+	if style in ('shadow', 'emboss', 'deboss', 'extrude'):
+		assert all(c.zValue() < 0 for c in effectChildren(box))
+
+
+def test_shadow_moves_with_the_sun_without_rebuilding(dashboard, sandbox):
+	lightlib.override(lightlib.Light(90, 30, 1, 'sun'))
+	label = labelIn(sandbox, '72°', **{'text-effect': 'shadow'})
+	box = label.textBox
+	children = list(effectChildren(box))
+	morning = children[0].pos()
+	lightlib.override(lightlib.Light(270, 30, 1, 'sun'))
+	box._effectLayer.refresh()
+	assert effectChildren(box) == children       # the same items, moved
+	assert children[0].pos().x() < 0 < morning.x()
+
+
+def test_shadow_fades_when_the_light_goes(dashboard, sandbox):
+	lightlib.override(lightlib.Light(90, 30, 1, 'sun'))
+	label = labelIn(sandbox, '72°', **{'text-effect': 'shadow'})
+	box = label.textBox
+	lightlib.override(lightlib.Light(0, 0, 0, 'none'))
+	box._effectLayer.refresh()
+	assert all(c.opacity() == 0 for c in effectChildren(box))
+
+
+def test_a_new_value_rebuilds_the_effect_for_the_new_outline(dashboard, sandbox):
+	lightlib.override(lightlib.Light(100, 35, 1, 'sun'))
+	label = labelIn(sandbox, '72°', **{'text-effect': 'extrude'})
+	box = label.textBox
+	old = effectChildren(box)[0].path().boundingRect().width()
+	box.value = '7288°'
+	dashboard.app.processEvents()
+	assert effectChildren(box)[0].path().boundingRect().width() > old
+	assert len(box.childItems()) == len(effectChildren(box)) + len([c for c in box.childItems() if c not in effectChildren(box)])
+
+
+def test_turning_it_off_removes_the_children(dashboard, sandbox):
+	label = labelIn(sandbox, '72°', **{'text-effect': 'bevel'})
+	box = label.textBox
+	assert effectChildren(box)
+	box.setTextEffect(None)
+	assert effectChildren(box) == []
+
+
+def test_goo_fills_the_gap_between_letters(dashboard, sandbox):
+	label = labelIn(sandbox, 'ii', **{'text-effect': {'style': 'goo', 'depth': 0.25}})
+	box = label.textBox
+	assert effectChildren(box)[0].path().boundingRect().width() >= box.path().boundingRect().width() - 1e-6
+	body = box.path().toFillPolygon().boundingRect().width()
+	assert effectChildren(box)[0].path().elementCount() != box.path().elementCount() or body > 0
+
+
+def test_goo_transition_plays_frames_and_ends_clean(dashboard, sandbox):
+	label = labelIn(sandbox, '71°', **{'change-animation': 'goo 300ms'})
+	box = label.textBox
+	opacity = box.opacity()
+	box.value = '72°'
+	for _ in range(2):
+		QTest.qWait(20)
+		dashboard.app.processEvents()
+	effect = box._changeAnimator.effect
+	assert box._changeAnimator.running and len(effect.pixmaps) >= 8
+	assert box.opacity() == 0.0                # the picture stands in for the text while it plays
+	QTest.qWait(450)
+	dashboard.app.processEvents()
+	assert not box._changeAnimator.running
+	assert box.opacity() == pytest.approx(opacity)

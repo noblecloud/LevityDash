@@ -101,7 +101,7 @@ def change(dashboard, label, text):
 ADDED = {'glow': 3, 'shake': 0, 'blur': 5, 'delta': 0}  # delta's badge sits in the scene, over the card
 
 
-@pytest.mark.parametrize('style', ['fade', 'slide', 'flash', 'tint', 'roll', 'slot', 'count', 'pop', 'flip', 'glow', 'shake', 'delta', 'blur', 'wipe', 'typewriter', 'scramble', 'drum', 'crossfade'])
+@pytest.mark.parametrize('style', ['fade', 'slide', 'flash', 'tint', 'roll', 'slot', 'count', 'pop', 'flip', 'glow', 'shake', 'delta', 'blur', 'wipe', 'typewriter', 'scramble', 'drum', 'crossfade', 'goo'])
 def test_change_runs_and_ends_clean(dashboard, sandbox, style):
 	label = labelIn(sandbox, '71°', **{'change-animation': f'{style} 200ms'})
 	settle(dashboard)

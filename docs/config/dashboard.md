@@ -501,7 +501,7 @@ The column is as wide as the widest head plus the widest tail in it, and the tex
 
 Digits of one width (CSS `font-variant-numeric: tabular-nums`). Implied by `number-align`. The bundled Nunito, Roboto and Roboto Mono already set every digit to one width, so it only matters for a font that does not.
 
-#### <div class=mono>change-animation: none | fade | slide | flash | tint | roll | slot | count | pop | flip | glow | shake | delta | blur | wipe | typewriter | scramble | drum | crossfade </div>
+#### <div class=mono>change-animation: none | fade | slide | flash | tint | roll | slot | count | pop | flip | glow | shake | delta | blur | wipe | typewriter | scramble | drum | crossfade | goo </div>
 
 How the text moves when the value it shows changes. Off (`none`) unless a dashboard asks.
 
@@ -523,10 +523,11 @@ How the text moves when the value it shows changes. Off (`none`) unless a dashbo
 - `scramble`: a decode. Each changed digit or letter shows random ones (digits for a digit, letters for a letter) that settle, left to right, into the new character; the unchanged ones stay put. Text it cannot split into characters fades instead.
 - `drum`: a 3D drum. Like `roll`, but each changed digit also tilts about its horizontal axis as it turns, so it seems to curve away over the top and back in, and the new one settles with a small spring overshoot. A warped label slides instead.
 - `crossfade`: only the digits that changed fade into the new ones, each where it stands, so `72.4` to `72.9` touches only the last digit. A warped label fades instead.
+- `goo`: a gooey (metaball) change: the old and new text melt into rounded blobs that run together and settle into the new text. It is drawn from a few small pictures made when the change starts, so it costs nothing per frame.
 
 Write `stagger` after the style (`blur stagger`, `slide 600ms stagger`, or `stagger: true` in the long form) and `fade`, `slide` or `blur` run character by character, left to right, instead of on the whole text; the old text leaves at once. Text it cannot split into characters runs the plain style. No other style takes `stagger`.
 
-A time may follow the style (`slide 500ms`), or write `{style: fade, duration: 0.6s}`. The default is 350ms (roll 600ms, slot 800ms, count 700ms, flip 500ms, pop 450ms, tint 800ms, glow 900ms, shake 450ms, delta 1.2s, blur 400ms, wipe 500ms, typewriter 600ms, scramble 700ms, drum 700ms, crossfade 400ms), the most 2s. The first value after a load never animates, nor does a change from or to the `-` placeholder. Set it for every reading in a container through `shared:`:
+A time may follow the style (`slide 500ms`), or write `{style: fade, duration: 0.6s}`. The default is 350ms (roll 600ms, slot 800ms, count 700ms, flip 500ms, pop 450ms, tint 800ms, glow 900ms, shake 450ms, delta 1.2s, blur 400ms, wipe 500ms, typewriter 600ms, scramble 700ms, drum 700ms, crossfade 400ms, goo 800ms), the most 2s. The first value after a load never animates, nor does a change from or to the `-` placeholder. Set it for every reading in a container through `shared:`:
 
 ```yaml
 shared:
@@ -536,6 +537,25 @@ shared:
 ```
 
 Only the changed item repaints while it runs, and only for its duration, so a dashboard whose values change once a minute pays nothing between changes. `LEVITY_CHANGE_ANIMATION=0` in the environment turns every change animation off (for an A/B on a slow display).
+
+
+#### <div class=mono>text-effect: none | shadow | emboss | deboss | bevel | extrude | goo </div>
+
+A lit look for the letters, drawn from their outline (opt-in; plain text is the default). Everything is a share of the text's height, never pixels, and nothing is re-rendered per frame.
+
+- `shadow`: a soft drop shadow thrown by the **real sun** above your `[Location]`. It falls away from the sun: long and sideways at sunrise and sunset, short and straight down at noon, and it swings through the day. At night the moon throws a faint one, scaled by how much of it is lit; with no light there is no shadow. `[Display] facing-direction` says which way the screen looks, so a sun to the right of that direction throws its shadow to the left.
+- `emboss` and `deboss`: the letters stand out of, or are pressed into, the surface, with a bright edge toward the light and a dark one away from it.
+- `bevel`: a chamfered edge, lit on the side toward the light and dark on the other.
+- `extrude`: solid 3D letters, extruded away from the light with a darker side.
+- `goo`: the gaps between neighbouring letters fill in with rounded blobs.
+
+A depth may follow (`shadow 0.08`), or write a mapping:
+
+```yaml
+text-effect: {style: extrude, depth: 0.12, light: top-left, color: "#334"}
+```
+
+`depth` is how far the effect reaches (each style has its own default), `softness` is the blur of a `shadow`, `strength` (0 to 1) how visible it is, and `color` the shadow, dark side or extruded side. `light` is `sun`, `top`, `top-left`, `top-right` or `{azimuth: 120, altitude: 30}` (degrees): a `shadow` follows the sun unless told otherwise, the other looks are lit from the top left unless you say `light: sun`. A shadow follows the sun by moving, once a minute, which is free; a sun-lit `emboss`, `bevel` or `extrude` is rebuilt when the light has turned 4 degrees. Cascades through `shared:` like any label property.
 
 #### <div class=mono>convertTo: str </div>
 

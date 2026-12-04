@@ -1107,6 +1107,96 @@ class _StaggeredBlur(_Staggered):
 	mode = 'blur'
 
 
+class _Goo(_Effect):
+	"""A metaball change. The old and the new outline are drawn as two masks; each frame mixes them, blurs the mix and
+	cuts it at a threshold, which is what makes nearby shapes run together into rounded blobs. All frames are made up
+	front (a few small `numpy` blurs), so playing them is one pixmap swap per tick."""
+
+	#: Pixels a picture may have, so a huge label stays cheap; it is scaled up smoothly past that.
+	MAX_PIXELS = 120_000
+	#: The blur at its widest, as a share of the text's height.
+	BLUR = 0.09
+	GAIN = 12.0
+
+	def begin(self):
+		import numpy as np
+		from PySide6.QtGui import QImage, QPainter, QPixmap
+		from PySide6.QtWidgets import QGraphicsPixmapItem
+		from LevityDash.lib.ui.raised import _blur
+
+		item = self.item
+		old = self.oldToNew().map(self.before.path)
+		new = item.path()
+		rect = old.boundingRect().united(new.boundingRect())
+		height = max(new.boundingRect().height(), old.boundingRect().height(), 1e-6)
+		pad = self.BLUR * height * 1.5
+		rect = rect.adjusted(-pad, -pad, pad, pad)
+		scale = 1.0
+		if (scene := item.scene()) is not None and scene.views():
+			view = scene.views()[0]
+			t = item.deviceTransform(view.viewportTransform())
+			scale = math.hypot(t.m11(), t.m12()) or 1.0
+		scale = min(scale, math.sqrt(self.MAX_PIXELS / max(rect.width() * rect.height(), 1e-6)))
+		w, h = max(2, math.ceil(rect.width() * scale)), max(2, math.ceil(rect.height() * scale))
+
+		def mask(path):
+			image = QImage(w, h, QImage.Format.Format_Alpha8)
+			image.fill(0)
+			painter = QPainter(image)
+			painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+			painter.scale(scale, scale)
+			painter.translate(-rect.left(), -rect.top())
+			painter.setPen(Qt.PenStyle.NoPen)
+			painter.setBrush(QColor(255, 255, 255))
+			painter.drawPath(path)
+			painter.end()
+			raw = np.frombuffer(image.constBits(), np.uint8).reshape(h, image.bytesPerLine())[:, :w]
+			return raw.astype(np.float32) / 255
+
+		a, b = mask(old), mask(new)
+		brush = item.brush() if item.brush().style() != Qt.BrushStyle.NoBrush else QBrush(item.pen().color())
+		colour = brush.color()
+		rgb = np.array([colour.red(), colour.green(), colour.blue()], np.float32) / 255
+		frames = max(8, min(16, int(self.spec.duration * 24)))
+		radius = self.BLUR * height * scale
+		self.pixmaps = []
+		for i in range(frames):
+			t = i / (frames - 1)
+			k = _smooth(t)
+			if i == 0:
+				alpha = a
+			elif i == frames - 1:
+				alpha = b
+			else:
+				mix = a * (1 - k) + b * k
+				blurred = _blur(mix, max(1.0, radius * math.sin(math.pi * t)))
+				cut = 0.3 * max(1 - k, k)
+				alpha = np.clip((blurred - cut) * self.GAIN + 0.5, 0, 1)
+			total = alpha * colour.alphaF()
+			rgba = np.zeros((h, w, 4), np.uint8)
+			rgba[..., :3] = (rgb * total[..., None] * 255 + .5).astype(np.uint8)  # premultiplied
+			rgba[..., 3] = (total * 255 + .5).astype(np.uint8)
+			image = QImage(rgba.data, w, h, w * 4, QImage.Format.Format_RGBA8888_Premultiplied).copy()
+			self.pixmaps.append(QPixmap.fromImage(image))
+		self.shown = QGraphicsPixmapItem(self.pixmaps[0], item)
+		self.shown.setTransformationMode(Qt.TransformationMode.SmoothTransformation)
+		self.shown.setOffset(0, 0)
+		self.shown.setPos(rect.topLeft())
+		self.shown.setScale(1.0 / scale)
+		self.shown.setFlag(QGraphicsItem.GraphicsItemFlag.ItemIgnoresParentOpacity, True)
+		self.shown.setOpacity(self.opacity)
+		self.shown.setAcceptedMouseButtons(Qt.MouseButton.NoButton)
+		self.children.append(self.shown)
+		self.index = 0
+		item.setOpacity(0.0)
+
+	def frame(self, t):
+		index = min(len(self.pixmaps) - 1, int(t * len(self.pixmaps)))
+		if index != self.index:
+			self.index = index
+			self.shown.setPixmap(self.pixmaps[index])
+
+
 EFFECTS = {
 	'fade': _Fade,
 	'slide': _Slide,
@@ -1125,6 +1215,7 @@ EFFECTS = {
 	'slot': _Slot,
 	'count': _Count,
 	'drum': _Drum,
+	'goo': _Goo,
 	'crossfade': _Crossfade,
 }
 

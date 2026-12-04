@@ -573,6 +573,27 @@ class Text(QGraphicsPathItem):
 		self._outline = value or None
 		self._applyInk()
 
+	# -- text-effect (lib/ui/text_effect.py, frontends/PySide/texteffect.py) --
+
+	_textEffect = None
+	_effectLayer = None
+
+	def setTextEffect(self, effect):
+		"""A lit look for the letters (a sun-cast shadow, emboss, bevel, extrude, goo), or `None` for plain text."""
+		self._textEffect = effect
+		self._applyTextEffect()
+
+	def _applyTextEffect(self):
+		layer = self._effectLayer
+		if self._textEffect is None:
+			if layer is not None:
+				layer.set(None)
+			return
+		if layer is None:
+			from LevityDash.lib.ui.frontends.PySide.texteffect import TextEffectLayer
+			layer = self._effectLayer = TextEffectLayer(self)
+		layer.set(self._textEffect)
+
 	# -- change-animation (lib/ui/value_change.py, frontends/PySide/valuechange.py) --
 
 	_changeSpec = None
@@ -1965,6 +1986,8 @@ class Text(QGraphicsPathItem):
 		self.setPath(path.simplified() if self._outline else path)
 		parts, offset = self.__dict__.pop('_pendingParts', ({}, None))
 		self._applyVectorParts(parts, offset)
+		if self._textEffect is not None:
+			self._applyTextEffect()
 		if (animated := self.__dict__.pop('_pendingAnimated', None)) is not None:
 			self._applyAnimatedGlyph(*animated)
 		else:
