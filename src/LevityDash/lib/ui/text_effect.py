@@ -39,7 +39,7 @@ STYLES = ('none', 'shadow', 'emboss', 'deboss', 'bevel', 'extrude', 'goo')
 #: How far each style reaches, as a share of the text's height.
 DEFAULT_DEPTH = {'shadow': 0.07, 'emboss': 0.03, 'deboss': 0.03, 'bevel': 0.035, 'extrude': 0.14, 'goo': 0.06}
 DEFAULT_SOFTNESS = 0.05
-_KEYS = {'style', 'depth', 'softness', 'spread', 'light', 'color', 'strength', 'wobble', 'wobble-speed', 'wobble-size', 'edge', 'cut', 'erode'}
+_KEYS = {'style', 'depth', 'softness', 'spread', 'light', 'color', 'strength', 'wobble', 'wobble-speed', 'wobble-size', 'edge', 'cut', 'range', 'erode'}
 
 
 @dataclass(frozen=True)
@@ -55,7 +55,8 @@ class TextEffect:
 	wobbleSpeed: float = 0.0   # goo only: wobbles per second; 0 is a frozen, irregular edge
 	wobbleSize: float = 0.3    # goo only: the size of one ripple of the edge, a share of the text height
 	edge: float = 0.5          # goo only: 0 a melting, soft edge; 1 a crisp cut edge
-	cut: float = 0.4          # goo only: kept for files that set it; the glow model no longer cuts
+	cut: float = 0.0          # goo only: where the glow ramp starts, 0-1 of its span
+	range: float = 1.0        # goo only: how much of that span the ramp takes, 0-1
 	erode: float = 0.03       # goo only: how far the solid core pulls in from the letters, a share of the height
 
 	def __post_init__(self):
@@ -88,8 +89,10 @@ class TextEffect:
 			out['wobble-size'] = self.wobbleSize
 		if self.edge != 0.5:
 			out['edge'] = self.edge
-		if self.cut != 0.4:
+		if self.cut:
 			out['cut'] = self.cut
+		if self.range != 1.0:
+			out['range'] = self.range
 		if self.erode != 0.03:
 			out['erode'] = self.erode
 		return self.style if len(out) == 1 else out
@@ -157,6 +160,10 @@ def parse(value: Any) -> Optional[TextEffect]:
 			fields['cut'] = _share(value['cut'], 'cut')
 		if 'erode' in value:
 			fields['erode'] = _share(value['erode'], 'erode', 0.5)
+		if 'range' in value:
+			fields['range'] = _share(value['range'], 'range')
+			if fields['range'] <= 0:
+				raise ValueError('text-effect range must be above 0')
 		if 'wobble-speed' in value:
 			speed = value['wobble-speed']
 			if isinstance(speed, bool) or not isinstance(speed, (int, float)) or not 0 <= speed <= 4:

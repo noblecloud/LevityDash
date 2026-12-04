@@ -378,7 +378,9 @@ class TextEffectLayer:
 			# The glow fades from the letters out to `reach`, so `merge` stretches that gradient outward and `edge`
 			# decides how fast it dies (higher is dimmer through the band). The core is the inside only, eroded by
 			# `erode`, so the letters stay at their own size and the halo never fills them back in.
-			halo = np.power(np.clip((span - (fromCore - wob)) / span, 0.0, 1.0), fade)
+			t = np.clip((span - (fromCore - wob)) / span, 0.0, 1.0)
+			t = np.clip((t - effect.cut) / effect.range, 0.0, 1.0)  # cut and range move and shape the ramp
+			halo = np.power(t, fade)
 			core = np.clip((inside - effect.erode * h * scale) + 0.5, 0.0, 1.0)
 			blob = np.maximum(halo, core)
 			rgb = np.empty((hh, w, 3), np.float32)

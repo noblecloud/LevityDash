@@ -58,7 +58,7 @@ def test_the_effects_list_stacks_reorders_and_shows_only_the_controls_a_style_re
 	_pump()
 	assert [row.spec['style'] for row in window.effectRows] == ['goo', 'bevel', 'shadow']
 	goo = window.effectRows[0].fields
-	assert set(goo) == {'depth', 'erode', 'edge', 'strength', 'wobble', 'wobbleSize', 'wobbleSpeed'}  # goo is a shape; it draws no light or colour
+	assert set(goo) == {'depth', 'erode', 'edge', 'cut', 'range', 'strength', 'wobble', 'wobbleSize', 'wobbleSpeed'}  # goo is a shape; it draws no light or colour
 	assert 'color' not in goo and 'light' not in goo
 	assert 'wobble' in window.effectRows[0].fields and 'softness' not in window.effectRows[0].fields
 	bevel = window.effectRows[1].fields
