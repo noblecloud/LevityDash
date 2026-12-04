@@ -65,7 +65,10 @@ items:
       font-axes:
         wght: 900
         ROND: 100
-      corner: 0.05
+        fallback:
+          wght: 900
+          ROND: 100
+          corner: 0.05
       tracking: -0.03
       color: '#fbf7ec'
       change-animation: goo 900ms

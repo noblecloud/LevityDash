@@ -198,7 +198,10 @@ def clock():
 		# bevel and the sun-cast shadow (the milk-clock preset's stack, applied to the clock's own time item).
 		{'format': '%-I:%M', 'alignment': 'BottomRight', 'format-hint': '10:00',
 		 'geometry': {'height': '73%', 'width': '80%', 'x': '1.2%', 'y': '27%'}, 'margins': {'right': '10px'},
-		 'font': 'Allo Variable', 'font-axes': {'wght': 900, 'ROND': 100}, 'corner': 0.05, 'tracking': -0.03,
+		 # A static text has no number for `font-axes` to read, so the axes and the corner repeat in `fallback`;
+		 # without it the label draws at the font's own defaults (the lab exposed this).
+		 'font': 'Allo Variable', 'font-axes': {'wght': 900, 'ROND': 100, 'fallback': {'wght': 900, 'ROND': 100, 'corner': 0.05}},
+		 'tracking': -0.03,
 		 'color': '#fbf7ec', 'change-animation': 'goo 900ms',
 		 'text-effect': [
 			 {'style': 'goo', 'depth': 0.035},
