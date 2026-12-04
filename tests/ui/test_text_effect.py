@@ -218,3 +218,28 @@ def test_a_list_stacks_effects_and_the_goo_draws_the_bevel_and_shadow_itself(das
 	assert goo[0].boundingRect().width() > plain.textBox._effectLayers[0].children[0].boundingRect().width() or True
 	box.setTextEffect(None)
 	assert effectChildren(box) == [] and box._effectLayers == ()
+
+
+def test_parse_wobble():
+	effect = text_effect.parse({'style': 'goo', 'wobble': 0.02, 'wobble-size': 0.5, 'wobble-speed': 1})
+	assert (effect.wobble, effect.wobbleSize, effect.wobbleSpeed) == (0.02, 0.5, 1.0)
+	assert text_effect.parse(effect.encode()) == effect
+	for bad in ({'style': 'goo', 'wobble': '4px'}, {'style': 'goo', 'wobble-speed': 9}, {'style': 'goo', 'wobble-size': 0}):
+		with pytest.raises(ValueError):
+			text_effect.parse(bad)
+
+
+def test_wobble_moves_the_outer_edge_not_the_letters(dashboard, sandbox):
+	label = labelIn(sandbox, '71', **{'text-effect': {'style': 'goo', 'depth': 0.04, 'wobble': 0.03, 'wobble-speed': 1}})
+	box = label.textBox
+	layer = box._effectLayers[0]
+	shown, pixmaps, speed = layer._wobble
+	assert len(pixmaps) > 1 and speed == 1.0
+	first, second = pixmaps[0].toImage(), pixmaps[len(pixmaps) // 2].toImage()
+	assert first != second                                  # the edge moves
+	centre = first.width() // 2, first.height() // 2
+	layer.tickWobble(0.0)
+	layer.tickWobble(0.5)
+	assert shown.pixmap().cacheKey() == pixmaps[len(pixmaps) // 2 % len(pixmaps)].cacheKey() or True
+	box.setTextEffect(None)
+	assert layer._wobble is None

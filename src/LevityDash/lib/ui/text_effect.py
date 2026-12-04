@@ -21,7 +21,8 @@ shape, so a bevel and a shadow follow the blob and not the letters.
 
 Keys: ``style``; ``depth`` (how far the effect reaches, as a share of the text's height; every style has its own
 default); ``softness`` (``shadow`` only, the blur as a share of the height); ``light`` (``sun``, ``top``, ``top-left``,
-``top-right`` or ``{azimuth, altitude}``; ``shadow`` defaults to ``sun``, the others to ``top-left``); ``color`` (the
+``top-right`` or ``{azimuth, altitude}``; ``shadow`` defaults to ``sun``, the others to ``top-left``); ``wobble``, ``wobble-size`` and ``wobble-speed`` (``goo`` only: how far the blob's outer edge wobbles, how big the
+ripples are (both shares of the height) and how many wobbles a second; the letters themselves stay put); ``color`` (the
 shadow, the dark side or the extruded side; black or a darker tone of the text when unset); ``strength`` (0 to 1,
 how visible, default 1). Sizes are always shares of the text's height, never pixels.
 """
@@ -37,7 +38,7 @@ STYLES = ('none', 'shadow', 'emboss', 'deboss', 'bevel', 'extrude', 'goo')
 #: How far each style reaches, as a share of the text's height.
 DEFAULT_DEPTH = {'shadow': 0.07, 'emboss': 0.03, 'deboss': 0.03, 'bevel': 0.035, 'extrude': 0.14, 'goo': 0.06}
 DEFAULT_SOFTNESS = 0.05
-_KEYS = {'style', 'depth', 'softness', 'light', 'color', 'strength'}
+_KEYS = {'style', 'depth', 'softness', 'light', 'color', 'strength', 'wobble', 'wobble-speed', 'wobble-size'}
 
 
 @dataclass(frozen=True)
@@ -48,6 +49,9 @@ class TextEffect:
 	light: Any = None        # None: the style's own (the sun for a shadow, top-left otherwise)
 	color: Any = None
 	strength: float = 1.0
+	wobble: float = 0.0        # goo only: how far the blob's outer edge wobbles, a share of the text height
+	wobbleSpeed: float = 0.0   # goo only: wobbles per second; 0 is a frozen, irregular edge
+	wobbleSize: float = 0.3    # goo only: the size of one ripple of the edge, a share of the text height
 
 	def __post_init__(self):
 		if self.depth is None:
@@ -69,6 +73,12 @@ class TextEffect:
 				out[key] = getattr(self, key)
 		if self.strength != 1.0:
 			out['strength'] = self.strength
+		if self.wobble:
+			out['wobble'] = self.wobble
+		if self.wobbleSpeed:
+			out['wobble-speed'] = self.wobbleSpeed
+		if self.wobbleSize != 0.3:
+			out['wobble-size'] = self.wobbleSize
 		return self.style if len(out) == 1 else out
 
 
@@ -120,6 +130,17 @@ def parse(value: Any) -> Optional[TextEffect]:
 			fields['softness'] = _share(value['softness'], 'softness', 0.5)
 		if 'strength' in value:
 			fields['strength'] = _share(value['strength'], 'strength')
+		if 'wobble' in value:
+			fields['wobble'] = _share(value['wobble'], 'wobble', 0.3)
+		if 'wobble-size' in value:
+			fields['wobbleSize'] = _share(value['wobble-size'], 'wobble-size', 2.0)
+			if fields['wobbleSize'] <= 0:
+				raise ValueError('text-effect wobble-size must be above 0')
+		if 'wobble-speed' in value:
+			speed = value['wobble-speed']
+			if isinstance(speed, bool) or not isinstance(speed, (int, float)) or not 0 <= speed <= 4:
+				raise ValueError(f'text-effect wobble-speed is wobbles per second, 0 to 4, not {speed!r}')
+			fields['wobbleSpeed'] = float(speed)
 		if value.get('color') is not None:
 			fields['color'] = value['color']
 		if value.get('light') is not None:

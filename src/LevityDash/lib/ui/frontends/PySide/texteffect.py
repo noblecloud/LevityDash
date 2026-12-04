@@ -12,6 +12,7 @@ real light (`light: sun`); with a fixed light they are built once with the text.
 from __future__ import annotations
 
 import math
+import time
 import weakref
 from typing import Optional
 
@@ -37,10 +38,14 @@ EXTRUDE_STEPS = 6
 BEVEL_STEPS = 6
 #: The blob of a `goo` is the letters blurred and cut here: a little under half keeps thin strokes whole.
 GOO_CUT, GOO_GAIN = 0.4, 40.0
+#: Frames in the loop of a wobbling `goo`, and how often the picture is swapped.
+WOBBLE_FRAMES, WOBBLE_TICK_MS = 10, 66
 #: Pixels the picture of a `goo` may have.
 MAX_GOO_PIXELS = 160_000
 
 _layers: 'weakref.WeakSet[TextEffectLayer]' = weakref.WeakSet()
+_wobblers: 'weakref.WeakSet[TextEffectLayer]' = weakref.WeakSet()
+_wobbleTimer: Optional[QTimer] = None
 _timer: Optional[QTimer] = None
 
 
@@ -60,6 +65,47 @@ def _ensureTimer() -> None:
 		_timer.setInterval(REFRESH_MS)
 		_timer.timeout.connect(refreshAll)
 		_timer.start()
+
+
+def _ensureWobbleTimer() -> None:
+	global _wobbleTimer
+	if _wobbleTimer is None:
+		_wobbleTimer = QTimer()
+		_wobbleTimer.setInterval(WOBBLE_TICK_MS)
+		_wobbleTimer.timeout.connect(_tickWobblers)
+		_wobbleTimer.start()
+
+
+def _tickWobblers() -> None:
+	now = time.monotonic()
+	for layer in list(_wobblers):
+		try:
+			layer.tickWobble(now)
+		except RuntimeError:  # the item is already gone
+			_wobblers.discard(layer)
+
+
+def _wobbleField(rows: int, cols: int, amount: float, frames: int, size: float):
+	"""A function of the frame number giving a smooth noise field in about -amount..amount that loops: a few travelling
+	waves (about `size` pixels from crest to crest) of different directions and sizes, each an whole number of cycles over the loop, so the last frame runs
+	into the first."""
+	import numpy as np
+	rng = np.random.default_rng(7)
+	y, x = np.mgrid[0:rows, 0:cols].astype(np.float32)
+	waves = []
+	for k in range(5):
+		angle = rng.uniform(0, 2 * math.pi)
+		wavelength = max(4.0, size * rng.uniform(0.6, 1.5))
+		phase = rng.uniform(0, 2 * math.pi)
+		waves.append((math.cos(angle) * 2 * math.pi / wavelength, math.sin(angle) * 2 * math.pi / wavelength, phase, 1 + k % 2 * (1 if k % 4 else -2) or 1))
+	space = [kx * x + ky * y + ph for kx, ky, ph, _ in waves]
+	def field(index: int):
+		t = 2 * math.pi * index / frames
+		total = np.zeros((rows, cols), np.float32)
+		for wave, base in zip(waves, space):
+			total += np.sin(base + wave[3] * t)
+		return total * (amount / len(waves))
+	return field
 
 
 def _colour(value, fallback: QColor) -> QColor:
@@ -82,6 +128,7 @@ class TextEffectLayer:
 		self.effect: Optional[TextEffect] = None
 		self.children: list[QGraphicsPathItem] = []
 		self.stack: tuple = ()
+		self._wobble = None
 		self._built: Optional[tuple] = None  # (light azimuth, altitude) a sun-following look was built for
 
 	# -- what the light is --
@@ -149,6 +196,8 @@ class TextEffectLayer:
 	def rebuild(self) -> None:
 		self.clear()
 		_layers.discard(self)
+		_wobblers.discard(self)
+		self._wobble = None
 		effect, item = self.effect, self.item
 		if effect is None or not isValid(item) or item.path().isEmpty():
 			return
@@ -276,46 +325,62 @@ class TextEffectLayer:
 		painter.end()
 		letters = np.frombuffer(image.constBits(), np.uint8).reshape(hh, image.bytesPerLine())[:, :w].astype(np.float32) / 255
 		radius = max(1.0, effect.depth * h * scale * 1.4)
-		blob = np.clip((_blur(letters, radius) - GOO_CUT) * GOO_GAIN + 0.5, 0, 1)
-		blob = np.maximum(blob, letters)
+		base = _blur(letters, radius)
 		ink = self._ink()
-		rgb = np.empty((hh, w, 3), np.float32)
-		rgb[:] = (ink.redF(), ink.greenF(), ink.blueF())
-		if bevel is not None:
-			bl = self._lightFor(bevel)
-			dx, dy = _unit(*self._lean(bl))          # the way a shadow falls; the light is the other way
-			height = _blur(blob, max(1.0, bevel.depth * h * scale))
-			gy, gx = np.gradient(height)
-			k = 3.0 * max(1.0, bevel.depth * h * scale)
-			lit = np.clip((gx * dx + gy * dy) * k, -1, 1)   # gradient points inward: facing the light is along the fall
-			face = np.clip(lit, 0, 1)[..., None] * bevel.strength * (bl.strength or 1.0)
-			dark = np.clip(-lit, 0, 1)[..., None] * bevel.strength * (bl.strength or 1.0)
-			tone = _colour(bevel.color, QColor(120, 130, 160))
-			rgb = rgb + (1.0 - rgb) * face * 0.9
-			rgb = rgb + (np.array([tone.redF(), tone.greenF(), tone.blueF()], np.float32) - rgb) * dark * 0.8
-		alpha = blob
-		out = np.zeros((hh, w, 4), np.float32)
-		if shadow is not None:
-			sl = self._lightFor(shadow)
-			sx, sy = round(offset.x() * scale), round(offset.y() * scale)
-			moved = np.roll(np.roll(blob, sy, axis=0), sx, axis=1)
-			cast = _blur(moved, max(1.0, shadow.softness * h * scale)) * min(1.0, 0.8 * shadow.strength * sl.strength)
-			sc = _colour(shadow.color, QColor(0, 0, 0))
-			out[..., 0], out[..., 1], out[..., 2] = sc.redF() * cast, sc.greenF() * cast, sc.blueF() * cast
-			out[..., 3] = cast
-		inv = 1.0 - alpha
-		out[..., :3] = rgb * alpha[..., None] + out[..., :3] * inv[..., None]
-		out[..., 3] = alpha + out[..., 3] * inv
-		rgba = (np.clip(out, 0, 1) * 255 + .5).astype(np.uint8)
-		picture = QImage(rgba.data, w, hh, w * 4, QImage.Format.Format_RGBA8888_Premultiplied).copy()
-		shown = QGraphicsPixmapItem(QPixmap.fromImage(picture), item)
+		frames = WOBBLE_FRAMES if effect.wobble and effect.wobbleSpeed else 1
+		field = _wobbleField(hh, w, effect.wobble * h * scale / (radius * 2.5), frames, effect.wobbleSize * h * scale) if effect.wobble else None
+		pixmaps = []
+		for index in range(frames):
+			shifted = base if field is None else base + field(index)
+			blob = np.clip((shifted - GOO_CUT) * GOO_GAIN + 0.5, 0, 1)
+			blob = np.maximum(blob, letters)       # only the outer edge moves: the letters themselves never do
+			rgb = np.empty((hh, w, 3), np.float32)
+			rgb[:] = (ink.redF(), ink.greenF(), ink.blueF())
+			if bevel is not None:
+				bl = self._lightFor(bevel)
+				dx, dy = _unit(*self._lean(bl))          # the way a shadow falls; the light is the other way
+				height = _blur(blob, max(1.0, bevel.depth * h * scale))
+				gy, gx = np.gradient(height)
+				k = 3.0 * max(1.0, bevel.depth * h * scale)
+				lit = np.clip((gx * dx + gy * dy) * k, -1, 1)   # gradient points inward: facing the light is along the fall
+				face = np.clip(lit, 0, 1)[..., None] * bevel.strength * (bl.strength or 1.0)
+				dark = np.clip(-lit, 0, 1)[..., None] * bevel.strength * (bl.strength or 1.0)
+				tone = _colour(bevel.color, QColor(120, 130, 160))
+				rgb = rgb + (1.0 - rgb) * face * 0.9
+				rgb = rgb + (np.array([tone.redF(), tone.greenF(), tone.blueF()], np.float32) - rgb) * dark * 0.8
+			out = np.zeros((hh, w, 4), np.float32)
+			if shadow is not None:
+				sl = self._lightFor(shadow)
+				sx, sy = round(offset.x() * scale), round(offset.y() * scale)
+				moved = np.roll(np.roll(blob, sy, axis=0), sx, axis=1)
+				cast = _blur(moved, max(1.0, shadow.softness * h * scale)) * min(1.0, 0.8 * shadow.strength * sl.strength)
+				sc = _colour(shadow.color, QColor(0, 0, 0))
+				out[..., 0], out[..., 1], out[..., 2] = sc.redF() * cast, sc.greenF() * cast, sc.blueF() * cast
+				out[..., 3] = cast
+			inv = 1.0 - blob
+			out[..., :3] = rgb * blob[..., None] + out[..., :3] * inv[..., None]
+			out[..., 3] = blob + out[..., 3] * inv
+			rgba = (np.clip(out, 0, 1) * 255 + .5).astype(np.uint8)
+			picture = QImage(rgba.data, w, hh, w * 4, QImage.Format.Format_RGBA8888_Premultiplied).copy()
+			pixmaps.append(QPixmap.fromImage(picture))
+		shown = QGraphicsPixmapItem(pixmaps[0], item)
 		shown.setTransformationMode(Qt.TransformationMode.SmoothTransformation)
 		shown.setPos(box.topLeft())
 		shown.setScale(1.0 / scale)
 		shown.setZValue(0.05)
 		shown.setAcceptedMouseButtons(Qt.MouseButton.NoButton)
 		self.children.append(shown)
-		self._gooLight = (self._lightFor(shadow or bevel or effect))
+		self._wobble = (shown, pixmaps, effect.wobbleSpeed) if len(pixmaps) > 1 else None
+		if self._wobble is not None:
+			_wobblers.add(self)
+			_ensureWobbleTimer()
+
+	def tickWobble(self, now: float) -> None:
+		wobble = self._wobble
+		if wobble is None or not isValid(wobble[0]):
+			return
+		shown, pixmaps, speed = wobble
+		shown.setPixmap(pixmaps[int(now * speed * len(pixmaps)) % len(pixmaps)])
 
 	def _stackLight(self) -> lightlib.Light:
 		"""The light this layer follows: a `goo` follows the light of the shadow or bevel it draws."""

@@ -38,6 +38,9 @@ text-effect: {style: extrude, depth: 0.12, light: top-left, color: "#334"}
 | `softness` | `shadow` only: how blurred it is, as a share of the text's height (0.05). |
 | `strength` | 0 to 1: how visible it is (1). |
 | `color` | The shadow, the dark side of an emboss or bevel, or the extruded side. Black, or a darker tone of the text, when unset. |
+| `wobble` | `goo` only: how far the blob's outer edge wobbles, as a share of the text height (0, smooth). The letters themselves never move: only the goo around them. |
+| `wobble-size` | `goo` only: the size of one ripple of the edge, as a share of the text height (0.3). Small is fizzy, large is a slow swell. |
+| `wobble-speed` | `goo` only: wobbles per second, 0 to 4 (0). At 0 the edge is irregular but still; above 0 it ripples. |
 | `light` | Where the light comes from: `sun`, `top`, `top-left`, `top-right` or `{azimuth: 120, altitude: 30}` in degrees. A `shadow` follows the sun unless told otherwise; the other styles are lit from the top left unless you write `light: sun`. |
 
 Every size is a share of the text's height, never pixels, so a label looks the same at any size. A size written in pixels is rejected. The property cascades through `shared:` like any label property.
@@ -80,6 +83,8 @@ Nothing here uses `paint()` in Python or a `QGraphicsEffect`, so a dashboard ful
 3. The letters are laid back over the blob, so a stroke is never thinner than the font draws it.
 
 A `bevel` in the same list is shaded from this blob: blur the blob into a height field, take its gradient, and light it from the light's direction. Where the surface tilts toward the light it is mixed toward white, away from it toward `color`. The blur radius is the bevel's `depth`, so a bigger depth is a rounder, softer edge. A `shadow` is the blob moved along the shadow direction and blurred, composited under it, so it floats clear of the blob like a hovering drop.
+
+**Wobble.** `wobble` adds a smooth noise field to the blurred mask before the cut, so the threshold contour, which is the blob's outer edge, ripples. The field is a handful of travelling sine waves of different directions, each with a whole number of cycles over the loop, so it repeats seamlessly. `wobble-size` is the wavelength, `wobble` the amplitude (as a shift of the cut, scaled by the blur radius so it moves the edge by about that share of the height). The letters are laid back over the blob after the cut, so wobble can only move the edge outward from them. With `wobble-speed` above 0, ten frames of the loop are made up front (so a build costs ten times more) and one timer swaps the pictures at about 15 per second; with it at 0 there is one frame and no timer.
 
 The result is one pixmap item, so a minute change is one picture swap. A vector version (stroking the outline out and back, a morphological closing) was tried first and abandoned: Qt's path booleans leave thin strings between letters where two strokes overlap, and it took tens of seconds to build a clock.
 
