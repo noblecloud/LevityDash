@@ -113,7 +113,7 @@ def _default_row(style: str) -> dict:
 	"""One effect entry, with only what the style's controls start from."""
 	row = {'style': style, 'depth': DEFAULT_DEPTH[style], 'softness': DEFAULT_SOFTNESS, 'strength': 1.0,
 	       'color': None, 'light': 'sun' if style == 'shadow' else 'top-left', 'azimuth': 100, 'altitude': 8,
-	       'wobble': 0.0, 'wobbleSpeed': 0.0, 'wobbleSize': 0.3, 'edge': 0.5}
+	       'wobble': 0.0, 'wobbleSpeed': 0.0, 'wobbleSize': 0.3, 'edge': 0.5, 'cut': 0.4}
 	return row
 
 
@@ -144,6 +144,7 @@ def _effect(row: dict) -> 'text_effect.TextEffect':
 		kwargs['light'] = light
 	if style == 'goo':
 		kwargs['edge'] = round(float(row.get('edge', 0.5)), 3)
+		kwargs['cut'] = round(float(row.get('cut', 0.4)), 3)
 		kwargs['wobble'] = round(float(row.get('wobble', 0.0)), 4)
 		kwargs['wobbleSize'] = round(float(row.get('wobbleSize', 0.3)), 4)
 		kwargs['wobbleSpeed'] = round(float(row.get('wobbleSpeed', 0.0)), 2)
@@ -249,11 +250,17 @@ class EffectRow(QGroupBox):
 
 		if style == 'goo':
 			# Goo is a shape, not lighting: its own knobs only (the ink is the label's own colour).
-			self.fields['depth'] = self._number(form, row, 'depth', 'depth', 0.0, 0.5, 500, spec.get('depth', DEFAULT_DEPTH[style]), 4,
-			                                    'How far the blob spreads past the letters, a share of the text height')
+			self.fields['depth'] = self._number(form, row, 'merge', 'depth', 0.0, 0.5, 500, spec.get('depth', DEFAULT_DEPTH[style]), 4,
+			                                    'How far the blob spreads past the letters (the merge distance), a share of the text height')
+			row += 1
+			self.fields['cut'] = self._number(form, row, 'cut', 'cut', 0.0, 0.9, 100, spec.get('cut', 0.4), 2,
+			                                  'Where the blurred edge becomes the blob: high eats the letters, low leaves haze')
 			row += 1
 			self.fields['edge'] = self._number(form, row, 'edge', 'edge', 0.0, 1.0, 100, spec.get('edge', 0.5), 2,
 			                                  'How hard the blur becomes the blob: 0 melts, 1 cuts')
+			row += 1
+			self.fields['strength'] = self._number(form, row, 'strength', 'strength', 0.0, 1.0, 100, spec.get('strength', 1.0), 2,
+			                                      'The blob opacity: below 1 the background shows through')
 			row += 1
 			self.fields['wobble'] = self._number(form, row, 'wobble', 'wobble', 0.0, 0.3, 100, spec.get('wobble', 0.0), 3,
 			                                      'How far the blob edge wobbles, a share of the text height')

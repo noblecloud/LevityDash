@@ -369,8 +369,12 @@ class TextEffectLayer:
 			shifted = base if field is None else base + field(index)
 			# `edge` sets how hard the blur becomes the blob: 0.5 is the old 40 (a soft melt), 1 a crisp cut.
 			gain = GOO_GAIN ** (effect.edge / 0.5)
-			blob = np.clip((shifted - GOO_CUT) * gain + 0.5, 0, 1)
+			blob = np.clip((shifted - effect.cut) * gain + 0.5, 0, 1)
 			blob = np.maximum(blob, letters)       # only the outer edge moves: the letters themselves never do
+			# The union puts the sharp silhouette back inside the blob, so every corner the blur rounded off reappeared
+			# crisp (the original text showing inside the goo). A last blur of a fraction of the same radius softens
+			# that edge; the interior stays solid.
+			blob = _blur(blob, max(0.6, radius * 0.12))
 			rgb = np.empty((hh, w, 3), np.float32)
 			rgb[:] = (ink.redF(), ink.greenF(), ink.blueF())
 			if bevel is not None:
@@ -410,6 +414,11 @@ class TextEffectLayer:
 			inv = 1.0 - blob
 			out[..., :3] = rgb * blob[..., None] + out[..., :3] * inv[..., None]
 			out[..., 3] = blob + out[..., 3] * inv
+			if effect.strength != 1.0:
+				# `strength` is the blob's opacity: below 1 it lets the dashboard background through, as one picture.
+				a = max(0.0, min(1.0, effect.strength))
+				out[..., :3] *= a
+				out[..., 3] *= a
 			rgba = (np.clip(out, 0, 1) * 255 + .5).astype(np.uint8)
 			picture = QImage(rgba.data, w, hh, w * 4, QImage.Format.Format_RGBA8888_Premultiplied).copy()
 			pixmaps.append(QPixmap.fromImage(picture))
