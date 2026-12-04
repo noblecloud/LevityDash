@@ -40,7 +40,7 @@ live path seeds the same way through ``Container.backfillInBackground``
 import asyncio
 from datetime import datetime, timedelta
 from time import monotonic
-from typing import Awaitable, Callable, Dict, Optional, TYPE_CHECKING
+from typing import Any, Awaitable, Callable, Dict, Optional, TYPE_CHECKING
 
 from PySide6.QtCore import QObject, Qt, Signal, Slot
 
@@ -82,6 +82,38 @@ class _QtInvoker(QObject):
 
 	def invoke(self, fn: Callable):
 		self._invoke.emit(fn)
+
+
+def _bucketStep(series: Any) -> Optional[timedelta]:
+	"""The series' own cadence as a positive timedelta, or None.
+
+	A multi-source `MeasurementTimeSeries.period` is the forecast endpoint's period (the hourly one), which is
+	the spacing a graph draws: slicing with it averages the dense stored snapshots into the same uniform grid
+	the forecast rows already sit on. The period arrives as a unitcorn `Time` measurement (`Hour(1)`), which
+	carries its own `timedelta`.
+	"""
+	try:
+		period = series.period
+	except Exception:
+		return None
+	step = None
+	if isinstance(period, timedelta):
+		step = period
+	else:
+		carried = getattr(period, 'timedelta', None)
+		if isinstance(carried, timedelta):
+			step = carried
+		elif callable(getattr(period, 'total_seconds', None)):
+			try:
+				step = timedelta(seconds=float(period.total_seconds()))
+			except Exception:
+				step = None
+		elif isinstance(period, (int, float)) and not isinstance(period, bool):
+			step = timedelta(seconds=float(period))
+	if step is None:
+		return None
+	step = abs(step)
+	return step or None
 
 
 class RemoteBackend:
@@ -254,7 +286,10 @@ class RemoteBackend:
 			# Off the Qt main thread - a thread-pool worker thread, per
 			# direct=True below (confirmed against Worker.run(), shared.py).
 			try:
-				items = timeseries[start:end]
+				step = _bucketStep(timeseries)
+				# One point per forecast bucket, so a backfilled series reaches the frontend uniform instead of
+				# carrying minute snapshots next to hourly rows.
+				items = timeseries[start:end:step] if step is not None else timeseries[start:end]
 				# The series' stored history points are bare floats; without a Measurement among the live
 				# points (a restart, or a window entirely in the past) the payload would go out untyped and
 				# every consumer would lose its unit. The container's current reading carries the class, so

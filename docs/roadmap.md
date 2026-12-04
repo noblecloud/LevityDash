@@ -213,3 +213,4 @@ Triaged from `_planned-features.md`, grouped by area. ~~Struck~~ items are alrea
 - **sortedcontainers for MeasurementTimeSeries** — superseded by the split (series ownership moves backend).
 - **Font shortlist, rich color list, sidekick** — raw notes preserved in `_planned-features.md`.
 - **"Replace indoor temperature with wind box"** — dashboard-specific note, not a feature.
+- **Density-aware line smoothing (future, with ML forecast mashups)** — a series is bucketed to one cadence today (the forecast period carried by `MeasurementTimeSeries.period`). When custom mashups combine sources that keep different periods, smoothing has to come from the local point density instead, so a dense stretch and a sparse one read as one line.

@@ -121,10 +121,22 @@ def test_ts_response_carries_the_stored_past(db, monkeypatch):
 
 	times = [when for when, _ in points]
 	for when in written:
-		assert _has_near(times, when), f'the stored reading of {when} did not reach the wire'
-	# The past, not only the one live value: the oldest answered point is the oldest stored one.
-	assert times[0] <= written[0] + timedelta(minutes=1)
-	assert len(points) >= len(written) + 1, 'the live reading should be merged in front of the stored past'
+		# The reading lands in the hour bucket that contains it, so the tolerance is one bucket, not one minute.
+		assert _has_near(times, when, tolerance=timedelta(hours=1)), f'the stored reading of {when} did not reach the wire'
+	# The past, not only the one live value: the oldest answered point is the oldest stored one (to the
+	# bucket its reading fell in).
+	assert times[0] <= written[0] + timedelta(hours=1)
+
+	# One point per forecast bucket: the dense stored snapshots are averaged onto the same uniform grid the
+	# forecast rows sit on, rather than reaching the graph at their own cadence.
+	from LevityDash.lib.wire.backend import _bucketStep
+	step = _bucketStep(container.timeseries)
+	assert isinstance(step, timedelta)
+	seconds = int(step.total_seconds())
+	assert all(int(t.timestamp()) % seconds == 0 for t in times), 'a bucket is stamped with its edge, not the mean of its readings'
+	gaps = {(b - a).total_seconds() for a, b in zip(times, times[1:])}
+	assert all(gap % seconds == 0 for gap in gaps), f'buckets are off the grid: gaps {sorted(gaps)} for a {step} period'
+	assert len(points) <= 9, f'a 7-hour window at {step} should be about 8 points, got {len(points)}'
 
 	# A second request reuses the seeded series instead of re-reading history.
 	reads = []
@@ -138,7 +150,7 @@ def test_ts_response_carries_the_stored_past(db, monkeypatch):
 	ok, again, error = decode_ts_response(_request(plugin))
 	assert ok, error
 	for when in written:
-		assert _has_near([when for when, _ in again], when), 'the second response lost the stored past'
+		assert _has_near([when for when, _ in again], when, tolerance=timedelta(hours=1)), 'the second response lost the stored past'
 	assert not reads, 'the stored points are read once and kept, not re-read on every request'
 
 

@@ -2703,10 +2703,22 @@ class MeasurementTimeSeries(OrderedDict):
 
 	@lru_cache(maxsize=16)
 	def __reshaped(self, step: timedelta, start: int, stop: int = None, lastHash: int = 0) -> List[TimeSeriesItem]:
+		"""The slice averaged into fixed buckets of `step`, one point per bucket.
+
+		Each bucket is stamped with its own edge (`round(timestamp / step) * step`), never the mean of the
+		readings inside it: a graph draws a uniform series, and a mean timestamp shifts every bucket by
+		however the samples happened to fall. Stored snapshots arrive every couple of minutes and forecast
+		rows hourly; bucketed at the forecast's own period they read as one series.
+		"""
 		values = self.__getSlice(start, stop, lastHash)
-		values = groupby(values, key=lambda x: round(x.timestamp.timestamp() / step.total_seconds()))
-		values = [TimeSeriesItem.average(group) for _, group in values]
-		return values
+		seconds = step.total_seconds()
+		groups = groupby(values, key=lambda x: round(x.timestamp.timestamp() / seconds))
+		reshaped = []
+		for bucket, group in groups:
+			item = TimeSeriesItem.average(group)
+			edge = datetime.fromtimestamp(bucket * seconds, tz=_timezones.utc).astimezone(LOCAL_TIMEZONE)
+			reshaped.append(TimeSeriesItem(item.value, edge))
+		return reshaped
 
 	def getSlice(self, key: HashSlice, truncate_at: int = 0) -> List[TimeSeriesItem]:
 		start = round((key.start or self.first.timestamp).timestamp())
