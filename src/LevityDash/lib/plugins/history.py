@@ -470,6 +470,23 @@ class _Origin:
 		self.sourceUnitValue = raw
 
 
+def _restoredValue(metadata: Any, source: Any, stored: Any) -> Any:
+	"""A stored number in the unit the board shows, built the way a live reading is.
+
+	The log keeps the plugin's raw source value (Celsius for temperature) with no unit attached. A live
+	reading is converted twice on its way to the scene: `metadata.getConvertFunc` turns the source number
+	into a unitcorn measurement, and `localizeValue` converts that measurement to the unit the user's config
+	prefers. A restored value has to take the same path or it comes back as a bare float in the source unit
+	and mixes with live readings on a graph (a 2.45 C point drawn as 2.45 F).
+	"""
+	from LevityDash.lib.plugins.utils import localizeValue
+	if getattr(metadata, 'hasAliases', False):
+		# An alias (a condition icon, a compass point) is stored already mapped; mapping it again would be wrong.
+		return stored
+	value = metadata.getConvertFunc(source)(stored)
+	return localizeValue(value)
+
+
 def _archivedEntry(plugin: Any, when: datetime, values: Dict[str, Any]):
 	from LevityDash.lib.plugins.categories import CategoryItem
 	from LevityDash.lib.plugins.observation import ArchivedObservation, ArchivedObservationValue
@@ -485,7 +502,12 @@ def _archivedEntry(plugin: Any, when: datetime, values: Dict[str, Any]):
 			metadata = plugin.schema.getUnitMetaData(key, plugin)
 			if metadata is None:
 				continue
-			items[key] = ArchivedObservationValue(_Origin(value, metadata, plugin.realtime, when))
+			try:
+				converted = _restoredValue(metadata, plugin.realtime, value)
+			except Exception:
+				converted = value
+			origin = _Origin(value, metadata, plugin.realtime, when)
+			items[key] = ArchivedObservationValue(origin, value=converted, rawValue=origin.rawValue, sourceUnitValue=converted)
 		except Exception:
 			log.debug(f'{plugin.name}: {text} could not be restored', exc_info=True)
 	if not items:
