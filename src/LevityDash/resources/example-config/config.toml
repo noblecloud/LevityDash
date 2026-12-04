@@ -45,6 +45,14 @@ liveUpdateTimedeltas = true
 # facing = "S"
 # How bright the stars, planets and Moon are drawn: 1 is the plain look, 0.1 to 20.
 # luminosity = 1
+# Volumetric clouds from the forecast, and contrails from the Aircraft plugin, drawn under the dashboard with Qt
+# Canvas Painter (PySide6 6.11+). Off by default; also LEVITY_CLOUDS=1. Turns the OpenGL viewport off.
+# clouds = false
+# clouds-fps = 8
+# clouds-scale = 0.5
+# contrails = true
+# contrail-reach = 40
+# contrail-humidity = 0.3
 
 [QtOptions]
 openGL = true
