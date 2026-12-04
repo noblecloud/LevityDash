@@ -289,6 +289,21 @@ def test_a_blanked_slot_is_not_a_blip():
 	assert polar._blips() == []
 
 
+def test_max_altitude_leaves_high_slots_off_this_radar_only_but_keeps_military():
+	from LevityDash.lib.ui.frontends.PySide.Modules.Displays.polar.item import Polar
+	polar = Polar.__new__(Polar)
+	polar._slots = 3
+	polar._maxAltitude = 10000.0
+	polar._radarValues = {('count', None): 3}
+	for n, (name, altitude, military) in enumerate([('LOW', 3000, 0), ('JET', 36000, 0), ('MIL', 36000, 1)], 1):
+		polar._radarValues.update({('callsign', n): name, ('distance', n): 5.0, ('bearing', n): 90.0,
+			('altitude', n): altitude, ('military', n): military, ('path', n): '30:10.0:4.0;0:20.0:3.0'})
+	assert [b.name for b in polar._blips()] == ['LOW', 'MIL']
+	assert len(Polar.radarPaths(polar)) == 2
+	polar._maxAltitude = 0.0
+	assert len(polar._blips()) == 3
+
+
 def test_facing_puts_that_bearing_at_the_top():
 	"""A radar drawn facing south has a plane to the south at the top and one to the north at the bottom."""
 	from LevityDash.lib.ui.frontends.PySide.Modules.Displays.polar.radar import plotted
