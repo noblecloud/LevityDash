@@ -39,7 +39,7 @@ STYLES = ('none', 'shadow', 'emboss', 'deboss', 'bevel', 'extrude', 'goo')
 #: How far each style reaches, as a share of the text's height.
 DEFAULT_DEPTH = {'shadow': 0.07, 'emboss': 0.03, 'deboss': 0.03, 'bevel': 0.035, 'extrude': 0.14, 'goo': 0.06}
 DEFAULT_SOFTNESS = 0.05
-_KEYS = {'style', 'depth', 'softness', 'spread', 'light', 'color', 'strength', 'wobble', 'wobble-speed', 'wobble-size'}
+_KEYS = {'style', 'depth', 'softness', 'spread', 'light', 'color', 'strength', 'wobble', 'wobble-speed', 'wobble-size', 'edge'}
 
 
 @dataclass(frozen=True)
@@ -54,6 +54,7 @@ class TextEffect:
 	wobble: float = 0.0        # goo only: how far the blob's outer edge wobbles, a share of the text height
 	wobbleSpeed: float = 0.0   # goo only: wobbles per second; 0 is a frozen, irregular edge
 	wobbleSize: float = 0.3    # goo only: the size of one ripple of the edge, a share of the text height
+	edge: float = 0.5          # goo only: 0 a melting, soft edge; 1 a crisp cut edge
 
 	def __post_init__(self):
 		if self.depth is None:
@@ -83,6 +84,8 @@ class TextEffect:
 			out['wobble-speed'] = self.wobbleSpeed
 		if self.wobbleSize != 0.3:
 			out['wobble-size'] = self.wobbleSize
+		if self.edge != 0.5:
+			out['edge'] = self.edge
 		return self.style if len(out) == 1 else out
 
 
@@ -142,6 +145,8 @@ def parse(value: Any) -> Optional[TextEffect]:
 			fields['wobbleSize'] = _share(value['wobble-size'], 'wobble-size', 2.0)
 			if fields['wobbleSize'] <= 0:
 				raise ValueError('text-effect wobble-size must be above 0')
+		if 'edge' in value:
+			fields['edge'] = _share(value['edge'], 'edge')
 		if 'wobble-speed' in value:
 			speed = value['wobble-speed']
 			if isinstance(speed, bool) or not isinstance(speed, (int, float)) or not 0 <= speed <= 4:

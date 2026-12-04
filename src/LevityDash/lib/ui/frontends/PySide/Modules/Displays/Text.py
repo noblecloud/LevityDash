@@ -577,6 +577,10 @@ class Text(QGraphicsPathItem):
 
 	_textEffect = None
 	_effectLayers = ()
+	#: A goo picture is the silhouette: the item stops painting its own glyphs (`_applyInk`) and the picture takes
+	#: this ink, so no sharp letter can show beside or through a soft goo edge.
+	_gooInk = False
+	_effectInk = None
 
 	def setTextEffect(self, effect):
 		"""Lit looks for the letters (a sun-cast shadow, emboss, bevel, extrude, goo; a tuple stacks them), or `None`."""
@@ -597,6 +601,9 @@ class Text(QGraphicsPathItem):
 			layers.append(TextEffectLayer(self))
 		self._effectLayers = tuple(layers)
 		goo = next((e for e in effects if e.style == 'goo'), None)
+		if (goo is not None) != self._gooInk:
+			self._gooInk = goo is not None
+			self._applyInk()
 		for layer, effect in zip(layers, effects):
 			layer.stack = effects
 			layer.set(effect)
@@ -663,7 +670,7 @@ class Text(QGraphicsPathItem):
 
 	def _applyInk(self):
 		"""Brush and pen from the fill colour and `outline`. With no outline the glyphs are filled and
-		there is no pen, as before."""
+		there is no pen, as before. Under a goo the item paints nothing: the goo picture draws the letters."""
 		brush = self._gradientBrush or self._fillBrush
 		if brush is None:
 			# A vector pack may name the theme token its glyphs are drawn in (`[pack.colors] body = "$accent"`);
@@ -674,19 +681,23 @@ class Text(QGraphicsPathItem):
 			brush = QBrush(Color.role(token).QColor if token else Color.text.QColor)
 		outline = self._outline
 		if not outline:
-			if self._cornerWidth > 0:
-				self.setPen(QPen(brush, self._cornerWidth, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
-			else:
-				self.setPen(QPen(Qt.NoPen))
-			self.setBrush(brush)
+			pen = QPen(brush, self._cornerWidth, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin) if self._cornerWidth > 0 else QPen(Qt.NoPen)
+			fill = brush
+		else:
+			color = outline.get('color')
+			pen = QPen(color.QColor if color is not None else brush.color(), float(outline.get('weight', 1.5)))
+			# Device pixels: the path is scaled to fit its box, and the line must not scale with it.
+			pen.setCosmetic(True)
+			pen.setJoinStyle(Qt.RoundJoin)
+			fill = brush if outline.get('fill', False) else QBrush(Qt.NoBrush)
+		if self._gooInk:
+			self._effectInk = fill.color() if fill.style() != Qt.BrushStyle.NoBrush else pen.color()
+			self.setPen(QPen(Qt.NoPen))
+			self.setBrush(QBrush(Qt.NoBrush))
 			return
-		color = outline.get('color')
-		pen = QPen(color.QColor if color is not None else brush.color(), float(outline.get('weight', 1.5)))
-		# Device pixels: the path is scaled to fit its box, and the line must not scale with it.
-		pen.setCosmetic(True)
-		pen.setJoinStyle(Qt.RoundJoin)
+		self._effectInk = None
 		self.setPen(pen)
-		self.setBrush(brush if outline.get('fill', False) else QBrush(Qt.NoBrush))
+		self.setBrush(fill)
 
 	def setTabular(self, value: bool):
 		self._tabular = bool(value)

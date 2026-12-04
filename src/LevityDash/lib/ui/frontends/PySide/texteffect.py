@@ -37,7 +37,8 @@ EXTRUDE_STEPS = 6
 #: Nested strips a soft bevel is made of.
 BEVEL_STEPS = 6
 #: The blob of a `goo` is the letters blurred and cut here: a little under half keeps thin strokes whole.
-GOO_CUT, GOO_GAIN = 0.4, 40.0
+GOO_CUT = 0.4
+GOO_GAIN = 40.0  # the default, at `edge: 0.5`
 #: Frames in the loop of a wobbling `goo`, and how often the picture is swapped.
 WOBBLE_FRAMES, WOBBLE_TICK_MS = 10, 66
 #: Pixels the picture of a `goo` may have.
@@ -200,6 +201,9 @@ class TextEffectLayer:
 
 	def _ink(self) -> QColor:
 		item = self.item
+		ink = getattr(item, '_effectInk', None)
+		if ink is not None:
+			return QColor(ink)  # a goo item paints nothing itself; it stored the colour for this picture
 		brush = item.brush()
 		if brush.style() != Qt.BrushStyle.NoBrush:
 			return brush.color()
@@ -363,7 +367,9 @@ class TextEffectLayer:
 		pixmaps = []
 		for index in range(frames):
 			shifted = base if field is None else base + field(index)
-			blob = np.clip((shifted - GOO_CUT) * GOO_GAIN + 0.5, 0, 1)
+			# `edge` sets how hard the blur becomes the blob: 0.5 is the old 40 (a soft melt), 1 a crisp cut.
+			gain = GOO_GAIN ** (effect.edge / 0.5)
+			blob = np.clip((shifted - GOO_CUT) * gain + 0.5, 0, 1)
 			blob = np.maximum(blob, letters)       # only the outer edge moves: the letters themselves never do
 			rgb = np.empty((hh, w, 3), np.float32)
 			rgb[:] = (ink.redF(), ink.greenF(), ink.blueF())
