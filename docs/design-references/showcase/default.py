@@ -497,7 +497,7 @@ def board(rooms=INDOOR):
 			cap_('OVERHEAD', g(x, Y + py, iw * 0.6, CAP), '$info'),
 			num('aircraft.count', g(x + iw * 0.6, Y + py - 0.4, iw * 0.4, CAP + 0.8), '$info', weight='Bold', align='TopRight', hint='00'),
 			{'type': 'polar', 'name': 'radar', 'plot': 'radar', 'prefix': 'aircraft', 'slots': 15, 'max': 10, 'labels': 4, 'sweep': True,
-			 'rings': 3, 'accent': '$info', 'gradient': [{'at': 0, 'color': '$bad'}, {'at': 8000, 'color': '$warn'}, {'at': 40000, 'color': '$info'}],
+			 'rings': 3, 'basemap': 'outline', 'accent': '$info', 'gradient': [{'at': 0, 'color': '$bad'}, {'at': 8000, 'color': '$warn'}, {'at': 40000, 'color': '$info'}],
 			 # The disc is as tall as the card has room for: its top reaches up beside the short caption, its bottom to the readings.
 			 # The unit is on the outer ring. The count is already in the corner, so no "in range" note.
 			 'legend': False,

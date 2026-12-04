@@ -24,3 +24,27 @@ The moon from NASA's **CGI Moon Kit**, NASA/Goddard Space Flight Center Scientif
 (`ldem_4.tif`). Both were reprojected to an azimuthal-equidistant picture about the sub-Earth point, 105 degrees out,
 the colour turned into an illustrated albedo and the elevation band-passed to the scale of big craters
 (`devtools/make_moon_texture.py`). NASA imagery is not copyrighted.
+
+# Radar basemap
+
+The aircraft radar's optional basemap (`plot: radar`, `basemap:` in a polar item) draws vector data fetched at run
+time and cached under the user cache directory. No map data is committed to this repository, and no coordinates of a
+real display are recorded here.
+
+## Natural Earth
+
+Land, coastline and admin-0/admin-1 boundary lines are **Natural Earth** 1:10m vectors, from
+https://www.naturalearthdata.com/ (mirrored as GeoJSON by the `nvkelso/natural-earth-vector` project,
+https://github.com/nvkelso/natural-earth-vector). Natural Earth is in the **public domain**: no permission is needed
+and no credit is required, though "Made with Natural Earth" is the customary acknowledgement.
+
+## OpenStreetMap
+
+The `roads` level fetches major roads (motorway, trunk, primary and, at close range, secondary) from the
+**OpenStreetMap** Overpass API. OpenStreetMap data is © OpenStreetMap contributors and is made available under the
+**Open Database License (ODbL) 1.0**, https://www.openstreetmap.org/copyright. The radar prints
+"© OpenStreetMap contributors" small in the corner whenever a road is drawn. The fetched ways are stored as geometry
+in the user's own cache, not redistributed with this application.
+
+Requests send a named `User-Agent` (`LevityDash-basemap/1.0`), fetch once per radar centre and range, and refresh at
+most weekly. `LEVITY_BASEMAP_CACHE` moves the cache for a test or a read-only home.

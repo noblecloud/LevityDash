@@ -44,6 +44,7 @@
   glyph-scale: 1              # a multiplier on the silhouette's size, so the traffic reads from across a room
   trail: true                 # draw `prefix.N.path` as a line behind each blip, fading with age
   facing: S                   # the bearing drawn at the top; unset follows the plugin, then the display's
+  basemap: outline            # off | outline | roads: coast, land and borders, and optionally the major roads
 ```
 
 Click a blip to open its details (type, category, altitude, speed, heading, distance, bearing), and click it again
@@ -64,6 +65,13 @@ the flight level after each name.
 in config.toml, so the scope reads the way the screen looks; unset everywhere is north up. `lib/facing.py` holds the
 order for every direction-dependent item.
 
+`basemap` draws the ground under the blips, centred on the same `[Location]` the radar is and out to `max`: `off`
+(the default) leaves the radar as it was, `outline` draws land, coasts and borders, and `roads` adds the major roads.
+Natural Earth is public domain; the roads are OpenStreetMap (ODbL), credited in the corner when they are shown.
+The vectors are fetched once on a worker, cached in the user cache directory (`LEVITY_BASEMAP_CACHE` overrides it)
+and refreshed weekly, so launch never waits; with no cache and no network the radar simply draws bare. Stroke widths
+and colours are shares of the plot radius and theme tokens, so it follows the card and the theme.
+
 To show the radar only while something is overhead, give the item `when: aircraft.active` (the Aircraft plugin holds it
 on for `hold` seconds after the last plane leaves, so the radar does not blink); `when: aircraft.near > 0` is the same
 without the hold, and `when: aircraft.count > 0` any plane in range.
@@ -79,6 +87,7 @@ It is evaluated at every sample time (`series.derive`), because a computed key h
 history. A time where an input has no sample yet is left out. Maths lives in `geometry.py` and the painting in `draw.py`; this
 file reads the settings, owns the feeds and chooses what to hand to the painter.
 """
+import math
 import time
 from datetime import datetime, timedelta
 from typing import Any, Optional
@@ -94,11 +103,12 @@ from LevityDash.lib.stateful import StateProperty
 from LevityDash.lib.ui.colors import Color, Gradient, theme
 from LevityDash.lib.ui.frontends.PySide.utils import cacheItem
 from LevityDash.lib.ui.frontends.PySide.Modules.Panel import Panel
-from LevityDash.lib.ui.frontends.PySide.Modules.Displays.polar import draw, radar
+from LevityDash.lib.ui.frontends.PySide.Modules.Displays.polar import basemap, basemap_paint, draw, radar
 from LevityDash.lib.ui.frontends.PySide.Modules.Displays.polar.feed import Series, openCurrent, openFeed, openValue
 from LevityDash.lib.ui.frontends.PySide.Modules.Displays.polar.geometry import (
 	parseWindow, roseBins, windowBounds,
 )
+from LevityDash.lib.ui.frontends.PySide.Modules.Displays.weathermap.loader import Loader
 from LevityDash.lib.utils.shared import now as localNow
 
 #: What a radar reads from each slot, and whether it is text.
@@ -178,6 +188,14 @@ class Polar(Panel, tag='polar'):
 		self._glyphs = True
 		self._glyphScale = 1.0
 		self._trail = True
+		self._basemap = 'off'
+		self._basemapImage = None
+		self._basemapCredit = None
+		self._basemapKey = None
+		self._basemapTried = None
+		self._basemapAt = 0.0
+		self._basemapLoader = None
+		self._basemapWarned = False
 		self._selected: Optional[int] = None
 		self._overlay = None
 		self._sweepTimer = None
@@ -187,6 +205,7 @@ class Polar(Panel, tag='polar'):
 		self._feedText: dict[str, str] = {}
 		super().__init__(*args, **kwargs)
 		self.setFlag(QGraphicsItem.GraphicsItemFlag.ItemHasNoContents, False)
+		self._basemapLoader = Loader(workers=1)
 		# A clock face's hand moves; a minute is coarse enough and the timer is made on the GUI thread.
 		self._clock = QTimer(interval=60_000)
 		self._clock.timeout.connect(self.update)
@@ -343,6 +362,10 @@ class Polar(Panel, tag='polar'):
 			self._sweepTimer = None
 		self._dropRadar()
 		self._radarWanted = None
+		if self._basemapLoader is not None:
+			self._basemapLoader.close()
+			self._basemapLoader = None
+		self._basemapImage = None
 		if self._slide is not None:
 			self._slide.stop()
 		self._dropSource()
@@ -520,6 +543,28 @@ class Polar(Panel, tag='polar'):
 	@trail.setter
 	def trail(self, value: bool):
 		self._trail = bool(value)
+
+	def _basemapChanged(self):
+		self._basemapImage = None
+		self._basemapCredit = None
+		self._basemapKey = None
+		self._basemapTried = None
+		self.update()
+		if self._overlay is not None:
+			self._overlay.update()
+
+	@StateProperty(key='basemap', default='off', allowNone=False, after=_basemapChanged)
+	def basemap(self) -> str:
+		"""What to draw under the radar: ``off`` (nothing), ``outline`` (land, coast, borders) or ``roads``."""
+		return self._basemap
+
+	@basemap.setter
+	def basemap(self, value: str):
+		self._basemap = value
+
+	@basemap.decode
+	def basemap(self, value) -> str:
+		return _oneOf('basemap', str(value).strip().lower(), basemap.BASEMAP_MODES)
 
 	@StateProperty(key='altitudes', default=True, allowNone=False, after=refresh)
 	def altitudes(self) -> bool:
@@ -803,9 +848,90 @@ class Polar(Panel, tag='polar'):
 				self._facingDeg = 0.0
 		return self._facingDeg
 
+	def _basemapCenter(self) -> Optional[tuple[float, float]]:
+		"""The radar's centre: the plugin's location, else `[Location]`. None when neither is known."""
+		try:
+			from LevityDash import LevityDashboard
+			plugin = LevityDashboard.plugins.get(self._prefix.capitalize())
+		except Exception:  # noqa: BLE001 - no plugins yet (a render, a test); the configured location still applies
+			plugin = None
+		try:
+			location = getattr(plugin, 'location', None)
+		except Exception:  # noqa: BLE001 - a plugin with no usable location must not break the paint
+			location = None
+		if location:
+			try:
+				lat, lon = float(location[0]), float(location[1])
+			except (TypeError, ValueError, IndexError):
+				pass
+			else:
+				if math.isfinite(lat) and math.isfinite(lon):
+					return lat, lon
+		from LevityDash.lib import locationtext
+		return locationtext.configured()
+
+	def _basemapStyleKey(self, look: draw.Look) -> tuple[int, int]:
+		return look.muted.rgba(), look.faint.rgba()
+
+	def _ensureBasemap(self, rect: QRectF, look: draw.Look) -> None:
+		"""Ask a worker for the basemap this view needs, if it is not already here or in flight. Never blocks."""
+		center = self._basemapCenter() if self._basemap != 'off' and self._plot == 'radar' else None
+		if center is None:
+			self._basemapImage = None
+			self._basemapKey = None
+			return
+		top = self.radarTop()
+		_, _, radius = radar.plotCircleFor(rect)
+		if radius < 12 or top <= 0:
+			return
+		key = (
+			round(center[0], 4), round(center[1], 4), round(float(top), 4), self._basemap, round(radius, 1),
+			self._basemapStyleKey(look),
+		)
+		if key == self._basemapKey:
+			return
+		loader = self._basemapLoader
+		if loader is None or loader.busy(key):
+			return
+		# A failed fetch (offline at launch) is retried in an hour, not on every sweep repaint.
+		if key == self._basemapTried and time.monotonic() - self._basemapAt < 3600.0:
+			return
+		self._basemapKey = key
+		self._basemapTried = key
+		self._basemapAt = time.monotonic()
+		style = basemap_paint.styleFor(look)
+		latitude, longitude, range_, mode, _, _ = key
+
+		def job():
+			data = basemap.load((latitude, longitude), range_, mode)
+			if data.isEmpty:
+				return None, ''
+			return basemap_paint.render(radius, data, (latitude, longitude), range_, style), data.attribution
+
+		loader.request(key, job, self._basemapArrived)
+
+	def _basemapArrived(self, key, result, error) -> None:
+		"""A worker's basemap, on the GUI thread. A stale view's picture is dropped, and a failure is silent."""
+		if key != self._basemapKey:
+			return
+		if error is not None:
+			self._basemapImage = None
+			self._basemapCredit = None
+		else:
+			self._basemapImage, self._basemapCredit = result or (None, '')
+		self.update()
+		if self._overlay is not None:
+			self._overlay.update()
+
 	def drawRadarInto(self, painter: QPainter, rect: QRectF) -> None:
 		"""Paint the radar into ``rect``: what the panel draws, and what the enlarged popover draws, so they agree."""
 		look = self._look()
+		try:
+			self._ensureBasemap(rect, look)
+		except Exception as error:  # noqa: BLE001 - a map problem must never stop the radar painting
+			if not self._basemapWarned:
+				self._basemapWarned = True
+				log.debug(f'radar {self.stateName or "polar"}: basemap unavailable: {error!r}')
 		blips = self.radarBlips()
 		top = self.radarTop()
 		colorFor = self._colorFor(look, Series(), 0.0, self._ceiling)
@@ -816,6 +942,7 @@ class Polar(Panel, tag='polar'):
 			painter, look, rect, blips, top, self._rings, self._compass, colorFor, self._labels, self._levels,
 			sweep, legend=self._legend, glyphs=self._glyphs, glyphScale=self._glyphScale,
 			paths=self.radarPaths() if self._trail else None, facing=self.radarFacing(),
+			basemap=self._basemapImage, basemapCredit=self._basemapCredit,
 		)
 		selected = next((blip for blip in blips if blip.slot == self._selected), None)
 		if selected is None:

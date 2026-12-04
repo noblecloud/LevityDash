@@ -9,7 +9,7 @@ from dataclasses import dataclass
 from typing import Callable, Optional, Sequence
 
 from PySide6.QtCore import QPointF, QRectF, Qt
-from PySide6.QtGui import QBrush, QColor, QConicalGradient, QFontMetricsF, QPainter, QPainterPath, QPen, QRadialGradient, QTransform
+from PySide6.QtGui import QBrush, QColor, QConicalGradient, QFontMetricsF, QImage, QPainter, QPainterPath, QPen, QRadialGradient, QTransform
 
 from LevityDash.lib.ui.frontends.PySide.Modules.Displays.polar.draw import (
 	Look, _alpha, _font, _haloText, _text, _qtAngle, plotCircle,
@@ -17,7 +17,7 @@ from LevityDash.lib.ui.frontends.PySide.Modules.Displays.polar.draw import (
 from LevityDash.lib.ui.frontends.PySide.Modules.Displays.polar import glyphs as glyphSet
 from LevityDash.lib.ui.frontends.PySide.Modules.Displays.polar.geometry import compassName, niceStep, polarPoint
 
-__all__ = ['Blip', 'drawRadar', 'label', 'plotted', 'ringValues']
+__all__ = ['Blip', 'drawRadar', 'label', 'plotCircleFor', 'plotted', 'ringValues']
 
 
 @dataclass(frozen=True)
@@ -57,6 +57,11 @@ def _fontPx(rect: QRectF) -> float:
 
 def _blipHalf(radius: float, glyphSize: float = 1.0, glyphScale: float = 1.0) -> float:
 	return max(8.0, radius * _BLIP) * glyphSize * glyphScale
+
+
+def plotCircleFor(rect: QRectF) -> tuple[float, float, float]:
+	"""The centre and radius `drawRadar` paints in, so a basemap can be made for exactly that disc."""
+	return plotCircle(rect, _fontPx(rect) * 1.6)
 
 
 def _drawPaths(painter: QPainter, look: Look, cx: float, cy: float, radius: float, top: float,
@@ -232,6 +237,7 @@ def drawRadar(
 	colorFor: Callable[[float], QColor], labels: int, altitudes: bool = True, sweep: Optional[float] = None,
 	unit: str = 'nmi', legend: bool = True, glyphs: bool = True, glyphScale: float = 1.0,
 	paths: Optional[Sequence[Sequence[tuple]]] = None, facing: float = 0.0,
+	basemap: Optional[QImage] = None, basemapCredit: Optional[str] = None,
 ) -> None:
 	"""The disc, rings, spokes and compass, then the blips nearest first, the nearest ``labels`` named.
 
@@ -243,7 +249,11 @@ def drawRadar(
 
 	``facing`` is the compass bearing drawn at the top (0, the default, is north up as it always was). Everything that
 	has a bearing turns with it: the blips, the trails, the sweep, the spokes, the compass letters and the ring labels
-	(which keep their own bearings; only where they sit moves). Glyphs and text stay upright."""
+	(which keep their own bearings; only where they sit moves). Glyphs and text stay upright.
+
+	``basemap`` is a transparent, north-up picture of the plot's diameter (see `basemap_paint.render`), drawn under
+	the spokes and rings and turned with ``facing``, so the coast means what the blips mean. ``basemapCredit`` prints
+	the source small in the corner, for the one source whose licence asks for it on screen."""
 	fontPx = _fontPx(rect)
 	cx, cy, radius = plotCircle(rect, fontPx * 1.6)
 	if radius < 12 or top <= 0:
@@ -258,6 +268,18 @@ def drawRadar(
 	painter.setPen(Qt.PenStyle.NoPen)
 	painter.setBrush(QBrush(glow))
 	painter.drawEllipse(QPointF(cx, cy), radius, radius)
+
+	if basemap is not None and not basemap.isNull():
+		# The image is north up and already clipped to its own disc; only where north sits turns with `facing`.
+		painter.save()
+		painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform, True)
+		if facing:
+			painter.translate(cx, cy)
+			painter.rotate(-float(facing))
+			painter.translate(-cx, -cy)
+		# Drawn at the plot's diameter, so a picture made for the previous size still lines up while a new one is made.
+		painter.drawImage(QRectF(cx - radius, cy - radius, radius*2.0, radius*2.0), basemap)
+		painter.restore()
 
 	values = ringValues(top, rings)
 	_radarSpokes(painter, look, cx, cy, radius, 12, facing)
@@ -369,3 +391,9 @@ def drawRadar(
 	if legend:
 		note = f'{len(blips)} in range · {unit}'
 		_text(painter, note, rect.left() + fontPx * 0.4, rect.bottom() - fontPx * 0.8, look.text, _font(look.mono, fontPx * 1.05, bold=True), 'left')
+
+	if basemapCredit and basemap is not None and not basemap.isNull():
+		_text(
+			painter, basemapCredit, rect.right() - fontPx * 0.4, rect.bottom() - fontPx * 0.8, _alpha(look.muted, 0.65),
+			_font(look.mono, fontPx * 0.75), 'right',
+		)
