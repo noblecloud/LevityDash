@@ -363,7 +363,9 @@ class TextEffectLayer:
 		reach = max(1.0, effect.depth * h * scale)       # how far the glow reaches past the letters
 		fade = 1.0 + effect.edge * 4.0                  # edge tones the gradient down: 1 linear, 5 hugs the letters
 		inside = distance_transform_edt(letters > 0.5)  # distance in, from the edge of the letters
-		outside = distance_transform_edt(letters <= 0.5)  # distance out, from the edge of the letters
+		coreMask = (letters > 0.5) & (inside > effect.erode * h * scale)  # the solid core, eroded
+		fromCore = distance_transform_edt(~coreMask)    # distance out, from the edge of the core
+		span = effect.erode * h * scale + reach          # the glow starts on the core and ends a `reach` past the text
 		ink = self._ink()
 		frames = WOBBLE_FRAMES if effect.wobble and effect.wobbleSpeed else 1
 		field = _wobbleField(hh, w, effect.wobble * h * scale, frames, effect.wobbleSize * h * scale) if effect.wobble else None
@@ -376,7 +378,7 @@ class TextEffectLayer:
 			# The glow fades from the letters out to `reach`, so `merge` stretches that gradient outward and `edge`
 			# decides how fast it dies (higher is dimmer through the band). The core is the inside only, eroded by
 			# `erode`, so the letters stay at their own size and the halo never fills them back in.
-			halo = np.power(np.clip((reach - (outside - wob)) / reach, 0.0, 1.0), fade) * (letters <= 0.5)
+			halo = np.power(np.clip((span - (fromCore - wob)) / span, 0.0, 1.0), fade)
 			core = np.clip((inside - effect.erode * h * scale) + 0.5, 0.0, 1.0)
 			blob = np.maximum(halo, core)
 			rgb = np.empty((hh, w, 3), np.float32)
