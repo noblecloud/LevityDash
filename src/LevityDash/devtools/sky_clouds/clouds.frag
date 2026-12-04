@@ -11,7 +11,12 @@ QC_INCLUDE "customfrag.glsl"
 // data1 = (width px, height px, wispiness 0..2, view: round(span km * 10) * 1000 + tilt deg + 100)
 // data2 = (sun azimuth rad from the view direction, sun elevation rad, wind direction rad, wind speed)
 // data3 = (low cover, mid cover, high cover, storm 0..1)
-// data4 = (low type, mid type, high type, time s)
+// data4 = (low type + 4 * mid type + 8 * high type + 100 * mode, a, b, time s)
+//
+// Mode 0 draws the sky. Mode 1 draws one straight contrail segment as a stroke over it: data4.y and .z are
+// its ends in pixels ((x + 1024) * 4096 + y + 1024, head first), data1.z the share of the trail's life at
+// each end (head * 4096 + tail, each 0..4095). The clouds below the contrail are marched cheaply so they
+// hide it.
 
 float hash13(vec3 p) {
     p = fract(p * 0.1031);
@@ -82,6 +87,8 @@ float hg(float c, float g) {
 const float PI4 = 12.5663706;
 
 float T;
+float WISP;
+int MODE, LOWK, MIDK, HIGHK;
 vec2 WINDV;
 vec3 RO;  // camera position, km (y = altitude)
 float FAR;  // 0 near .. 1 far: drops fine detail that would only alias into grain at a distance
@@ -102,7 +109,7 @@ Layer layerFor(int which) {
     Layer L;
     float storm = data3.w;
     if (which == 0) {
-        int k = int(data4.x + 0.5);
+        int k = LOWK;
         L.cover = data3.x;
         L.offset = vec2(13.7, 41.3);
         L.kind = k;
@@ -113,7 +120,7 @@ Layer layerFor(int which) {
         else if (k == 3) { L.base = 1.0; L.top = 9.0; L.cell = 0.10; L.extinction = 11.0; L.grey = 0.7; }
         else { L.kind = 0; L.base = 1.4; L.top = 4.6; L.cell = 0.16; }
     } else {
-        int k = int(data4.y + 0.5);
+        int k = MIDK;
         L.cover = data3.y;
         L.offset = vec2(71.1, 5.9);
         L.kind = k == 1 ? 5 : 4;
@@ -135,7 +142,7 @@ float coverage(vec2 xz, Layer L) {
 // thin edges; it is inverted with height (wispy underneath, billowy on top), its sample point is pushed
 // along a flow field so edges tear into strands, and a fringe term thins the outermost shell into wisps.
 float erode(float d, vec3 q, float h, float cov, float scale) {
-    float wisp = data1.z;
+    float wisp = WISP;
     float deck = smoothstep(0.5, 0.9, cov) * 0.6;
     vec2 flow = vec2(fbm(vec3(q.xz * 0.33, 1.3), 2), fbm(vec3(q.xz * 0.33 + 7.7, 4.1), 2)) * 2.0 - 1.0;
     vec3 qd = q + vec3(flow.x, 0.0, flow.y) * (1.0 - h * 0.6) * (0.06 + 0.25 * wisp);
@@ -201,7 +208,7 @@ float density(vec3 p, Layer L, bool cheap) {
         float tower = mix(0.35, 1.0, smoothstep(0.25, 0.75, fbm(vec3(p.xz * 0.06 + L.offset, 9.0), 2)));
         float hb = h - 0.02 * (fbm(vec3(p.xz * 0.8, 4.0), 2) - 0.5);
         float hmax = pow(cov, 0.6) * tower;
-        float wisp = data1.z;
+        float wisp = WISP;
         // A thin veil around each mass: an inflated dome filled with wind-stretched streaks. Low density,
         // so it reads as translucent wisps torn off the edges rather than more solid cloud.
         float veilShape = clamp((hmax + 0.06 - hb) * 4.0, 0.0, 1.0) * smoothstep(0.0, 0.05, hb);
@@ -345,13 +352,87 @@ vec3 march(vec3 rd, Layer L, int steps, float mu, vec3 sunDir, vec3 sunCol, vec3
     return acc * haze;
 }
 
+// Transmittance of the low and mid layers between the camera and altitude `top`, cheaply (no jitter, so
+// it does not flicker without accumulation).
+float cloudsBelow(vec3 rd, float top) {
+    float od = 0.0;
+    for (int w = 0; w < 2; w++) {
+        Layer L = layerFor(w);
+        if (L.cover <= 0.0) continue;
+        vec2 s = slab(rd, L.base, min(L.top, top));
+        if (s.x >= s.y) continue;
+        float dt = (s.y - s.x) / 14.0;
+        for (int i = 0; i < 14; i++) {
+            vec3 p = RO + rd * (s.x + (float(i) + 0.5) * dt);
+            od += density(p, L, true) * L.extinction * dt;
+        }
+    }
+    return exp(-od);
+}
+
+vec2 unpackPx(float v) {
+    float a = floor(v / 4096.0);
+    return vec2(a, v - a * 4096.0) - 1024.0;
+}
+
+// One contrail segment. A fresh trail is two thin bright lines (the engines) that merge within seconds,
+// then spreads into a soft band; lumps and fibres grow along it as it ages, and it fades at the end of its
+// life. Noise is in world space and drifts with the wind, like the trail itself.
+vec4 contrail(vec2 res, float span, vec3 rd, vec3 sunDir, vec3 sunCol, vec3 ambTop, float mu, float golden, float day) {
+    const float ALT = 10.6;
+    vec2 a = unpackPx(data4.y), b = unpackPx(data4.z);
+    float fa = floor(data1.z / 4096.0);
+    float fb = (data1.z - fa * 4096.0) / 4095.0;
+    fa /= 4095.0;
+    vec2 f = fragCoord;
+    vec2 ab = b - a;
+    float s = clamp(dot(f - a, ab) / max(dot(ab, ab), 1e-3), 0.0, 1.0);
+    vec2 side = f - (a + ab * s);
+    float across = length(side) / res.y * span;  // km
+    float sgn = sign(ab.x * side.y - ab.y * side.x);
+    float life = mix(fa, fb, s);
+    if (life >= 1.0) return vec4(0.0);
+    float t = (ALT - RO.y) / rd.y;
+    vec3 P = RO + rd * t;
+    vec2 w = P.xz + WINDV * T * 0.03;
+    // Width grows with age (sqrt, as turbulent spread does); two engine lines merge early on.
+    float age = life;
+    float hw = 0.010 + 0.30 * pow(age, 0.6);
+    float split = 0.022 * (1.0 - smoothstep(0.0, 0.05, age));
+    float x1 = (across * sgn - split) / hw, x2 = (across * sgn + split) / hw;
+    float prof = split > 0.0 ? 0.5 * (exp(-x1 * x1 * 3.0) + exp(-x2 * x2 * 3.0)) * 1.4 : exp(-x1 * x1 * 3.0);
+    prof = min(prof, 1.0);
+    // Ragged edge: noise pushes the profile in and out more as the trail ages.
+    float edge = fbm(vec3(w * 3.0, 1.7), 3);
+    prof *= smoothstep(0.0, 0.35, prof + (edge - 0.5) * 0.9 * smoothstep(0.02, 0.4, age));
+    // Lumps along the trail (the beaded look of an older contrail) and fibres down the wind.
+    float lumps = fbm(vec3(w * 9.0, 4.2), 3);
+    float fib = fbm(vec3(w.x * 2.0, w.y * 14.0, 6.0), 3);
+    float tex = mix(1.0, smoothstep(0.25, 0.75, lumps) * mix(0.6, 1.0, fib), smoothstep(0.03, 0.35, age));
+    float dens = 0.9 * pow(0.010 / hw, 0.45) * prof * tex;
+    // Forms ~100 m behind the aircraft, fades over the last third of its life.
+    dens *= smoothstep(0.0, 0.004, age) * (1.0 - smoothstep(0.6, 1.0, life));
+    dens *= cloudsBelow(rd, ALT);
+    float alpha = clamp(dens, 0.0, 1.0);
+    vec3 lit = sunCol * 0.16 * (0.8 + 2.5 * pow(max(mu, 0.0), 8.0)) + ambTop * 0.75;
+    vec3 c = vec3(1.0) - exp(-lit * 1.4);
+    c = pow(c, vec3(1.0 / 1.1));
+    return vec4(c * alpha, alpha);
+}
+
 void main()
 {
     vec2 res = data1.xy;
     T = data4.w;
+    int pk = int(data4.x + 0.5);
+    MODE = pk / 100;
+    LOWK = pk % 4;
+    MIDK = (pk / 4) % 2;
+    HIGHK = (pk / 8) % 4;
+    WISP = MODE == 0 ? data1.z : 0.0;
     WINDV = vec2(cos(data2.z), sin(data2.z)) * (0.3 + data2.w);
     float storm = data3.w;
-    int highKind = int(data4.z + 0.5);
+    int highKind = HIGHK;
     float highCover = data3.z;
 
     vec2 uv = (fragCoord - 0.5 * res) / res.y;
@@ -393,6 +474,10 @@ void main()
     vec3 ambBot = ambTop * vec3(0.80, 0.83, 0.90);
     float phase = mix(hg(mu, 0.6) * 0.6 + hg(mu, -0.25) * 0.4, 1.0 / PI4, storm);
     const float HIGH_ALT = 9.0;
+    if (MODE == 1) {
+        fragColor = contrail(res, span, rd, sunDir, sunCol, ambTop, mu, golden, day) * globalAlpha;
+        return;
+    }
     Layer mid = layerFor(1);
     Layer low = layerFor(0);
     float dist[3];

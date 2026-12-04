@@ -15,12 +15,13 @@ import argparse
 import math
 import os
 import pathlib
+import random
 import sys
 import time
 
 os.environ.setdefault('QT_WIDGETS_RHI', '1')
 
-from PySide6.QtCanvasPainter import QCanvasCustomBrush, QCanvasOffscreenCanvas, QCanvasPainterWidget
+from PySide6.QtCanvasPainter import QCanvasCustomBrush, QCanvasOffscreenCanvas, QCanvasPainter, QCanvasPainterWidget
 from PySide6.QtCore import QRectF, QSize, QTimer
 from PySide6.QtGui import QVector4D
 from PySide6.QtWidgets import QApplication
@@ -65,7 +66,11 @@ class CloudSky(QCanvasPainterWidget):
 		self.brush.setData1(QVector4D(w, h, o.wisp, round(o.span * 10) * 1000 + max(0.0, min(80.0, o.tilt)) + 100))
 		self.brush.setData2(QVector4D(math.radians(o.sun_az), math.radians(o.sun_el), math.radians(o.wind), o.wind_speed))
 		self.brush.setData3(QVector4D(o.low, o.mid, o.high, o.storm))
-		self.brush.setData4(QVector4D(LOW.index(o.low_type), MID.index(o.mid_type), HIGH.index(o.high_type), self.clock))
+		self.brush.setData4(QVector4D(self._types(), 0, 0, self.clock))
+
+	def _types(self, mode=0):
+		o = self.o
+		return LOW.index(o.low_type) + 4 * MID.index(o.mid_type) + 8 * HIGH.index(o.high_type) + 100 * mode
 
 	def prePaint(self, painter):
 		self._ensureCanvas(painter)
@@ -83,17 +88,112 @@ class CloudSky(QCanvasPainterWidget):
 		self.endCanvasPainting()
 		self.drawSeconds.append(time.perf_counter() - started)
 
+	ALT = 10.6  # km, contrail height (matches the shader)
+
+	def _view(self):
+		tilt = math.radians(max(0.0, min(80.0, self.o.tilt)))
+		fwd = (0.0, math.cos(tilt), math.sin(tilt))
+		up = (0.0, -math.sin(tilt), math.cos(tilt))
+		return fwd, up
+
+	def project(self, x, z, w, h):
+		"""World point at contrail height to widget pixels: the inverse of the shader's window camera."""
+		_, up = self._view()
+		p = (x, self.ALT, z)
+		u = p[0] / self.o.span
+		v = (p[1] * up[1] + p[2] * up[2]) / self.o.span
+		return u * h + 0.5 * w, -v * h + 0.5 * h
+
+	def flights(self):
+		if not hasattr(self, '_flights'):
+			fwd, _ = self._view()
+			centre = (0.0, self.ALT * fwd[2] / fwd[1])
+			reach = self.o.span * 1.2
+			self._flights = [Flight(i + 1, self.o.flight_period, centre, reach) for i in range(self.o.flights)]
+		return self._flights
+
+	def paintContrails(self, painter):
+		o = self.o
+		if not o.flights or o.contrail_life <= 0:
+			return
+		w, h = self.width(), self.height()
+		drift = -0.03 * (0.3 + o.wind_speed)
+		dx, dz = math.cos(math.radians(o.wind)) * drift, math.sin(math.radians(o.wind)) * drift
+		pack = lambda p: (min(4095, max(0, round(p[0] + 1024)))) * 4096 + min(4095, max(0, round(p[1] + 1024)))
+		painter.save()
+		painter.setLineCap(QCanvasPainter.LineCap.Round)
+		for f in self.flights():
+			for head, d, flown in f.passes(self.clock, o.contrail_life):
+				# Every point of the trail drifts with the wind for as long as it has existed; with a steady
+				# wind the trail stays straight, so one segment from the head to the oldest living point.
+				span = min(flown, o.contrail_life)
+				tail = (head[0] - d[0] * Flight.SPEED * span + dx * span, head[1] - d[1] * Flight.SPEED * span + dz * span)
+				a = self.project(*head, w, h)
+				b = self.project(*tail, w, h)
+				lifeA, lifeB = 0.0, span / o.contrail_life
+				self.brush.setData1(QVector4D(w, h, round(lifeA * 4095) * 4096 + round(lifeB * 4095), self._view_code()))
+				self.brush.setData4(QVector4D(self._types(1), pack(a), pack(b), self.clock))
+				widest = (0.010 + 0.30 * lifeB ** 0.6) / o.span * h
+				painter.setLineWidth(max(4.0, widest * 2.6))
+				painter.setStrokeStyle(self.brush)
+				painter.beginPath()
+				painter.moveTo(*a)
+				painter.lineTo(*b)
+				painter.stroke()
+		painter.restore()
+		self.setUniforms()
+
+	def _view_code(self):
+		return round(self.o.span * 10) * 1000 + max(0.0, min(80.0, self.o.tilt)) + 100
+
 	def paint(self, painter):
 		if self._canvas is None:
 			return
 		if self._image is None:
 			self._image = painter.addImage(self._canvas)
 		painter.drawImage(self._image, QRectF(0, 0, self.width(), self.height()))
+		self.paintContrails(painter)
 		if self.o.frames == 0:
 			now = time.monotonic()
 			self.clock += (now - getattr(self, '_last', now)) * self.o.speed
 			self._last = now
 			self.update()
+
+
+class Flight:
+	"""A made-up aircraft crossing the view at cruise height, again every `period` seconds on a new heading.
+
+	The real ones will come from the Aircraft plugin (`aircraft.N.path`: age, bearing, distance); this
+	stands in with the same shape of data: where the aircraft was, how long ago.
+	"""
+	SPEED = 0.23  # km/s, a jet at cruise
+
+	def __init__(self, seed, period, centre, reach):
+		self.seed, self.period, self.centre, self.reach = seed, period, centre, reach
+
+	def passes(self, clock, life):
+		"""(head xz, unit heading, seconds since the trail started) for each pass whose trail is still alive."""
+		rng = random.Random
+		phase = rng(self.seed).uniform(0, self.period)
+		k = math.floor((clock - phase) / self.period)
+		out = []
+		while True:
+			start = phase + k * self.period
+			if clock - start > life + self.period:
+				break
+			if start <= clock:
+				r = rng(self.seed * 1000 + k)
+				heading = r.uniform(0, 2 * math.pi)
+				d = (math.cos(heading), math.sin(heading))
+				# Pass close to the centre of the view, entering from well outside it.
+				off = r.uniform(-0.7, 0.7) * self.reach
+				mid = (self.centre[0] - d[1] * off, self.centre[1] + d[0] * off)
+				enter = (mid[0] - d[0] * self.reach * 1.6, mid[1] - d[1] * self.reach * 1.6)
+				flown = clock - start
+				head = (enter[0] + d[0] * self.SPEED * flown, enter[1] + d[1] * self.SPEED * flown)
+				out.append((head, d, flown))
+			k -= 1
+		return out
 
 
 def options(argv=None):
@@ -115,6 +215,9 @@ def options(argv=None):
 	p.add_argument('--accumulate', type=float, default=0.25, help='share of each new frame blended over the last (1 = no accumulation)')
 	p.add_argument('--passes', type=int, default=10, help='--frames mode: accumulation passes per saved frame')
 	p.add_argument('--wisp', type=float, default=1.3, help='wispiness of cloud edges 0..2')
+	p.add_argument('--flights', type=int, default=0, help='made-up aircraft leaving contrails (0 = none)')
+	p.add_argument('--flight-period', type=float, default=90.0, help='seconds between passes of each aircraft')
+	p.add_argument('--contrail-life', type=float, default=240.0, help='seconds a contrail lasts (dry air: ~20, humid: 600+)')
 	p.add_argument('--scale', type=float, default=0.5, help='render resolution as a share of the window')
 	p.add_argument('--size', default='1280x800')
 	p.add_argument('--frames', type=int, default=0)
