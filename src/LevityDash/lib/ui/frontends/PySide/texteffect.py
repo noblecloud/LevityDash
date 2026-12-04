@@ -339,12 +339,16 @@ class TextEffectLayer:
 			if bevel is not None:
 				bl = self._lightFor(bevel)
 				dx, dy = _unit(*self._lean(bl))          # the way a shadow falls; the light is the other way
-				height = _blur(blob, max(1.0, bevel.depth * h * scale))
+				band = max(1.0, bevel.depth * h * scale * 2.0)
+				height = _blur(blob, band)
 				gy, gx = np.gradient(height)
-				k = 3.0 * max(1.0, bevel.depth * h * scale)
+				k = 1.4 * band
 				lit = np.clip((gx * dx + gy * dy) * k, -1, 1)   # gradient points inward: facing the light is along the fall
-				face = np.clip(lit, 0, 1)[..., None] * bevel.strength * (bl.strength or 1.0)
-				dark = np.clip(-lit, 0, 1)[..., None] * bevel.strength * (bl.strength or 1.0)
+				# A rounded surface, not an inner outline: the raw gradient saturates in a hairline at the edge, which
+				# reads as a second thin glyph inside the blob. Smoothstep spreads it across the whole band.
+				smooth = lit * lit * (3.0 - 2.0 * np.abs(lit))
+				face = np.clip(smooth, 0, 1)[..., None] * bevel.strength * (bl.strength or 1.0)
+				dark = np.clip(-smooth, 0, 1)[..., None] * bevel.strength * (bl.strength or 1.0)
 				tone = _colour(bevel.color, QColor(120, 130, 160))
 				rgb = rgb + (1.0 - rgb) * face * 0.9
 				rgb = rgb + (np.array([tone.redF(), tone.greenF(), tone.blueF()], np.float32) - rgb) * dark * 0.8
