@@ -541,21 +541,7 @@ Only the changed item repaints while it runs, and only for its duration, so a da
 
 #### <div class=mono>text-effect: none | shadow | emboss | deboss | bevel | extrude | goo </div>
 
-A lit look for the letters, drawn from their outline (opt-in; plain text is the default). Everything is a share of the text's height, never pixels, and nothing is re-rendered per frame.
-
-- `shadow`: a soft drop shadow thrown by the **real sun** above your `[Location]`. It falls away from the sun: long and sideways at sunrise and sunset, short and straight down at noon, and it swings through the day. At night the moon throws a faint one, scaled by how much of it is lit; with no light there is no shadow. `[Display] facing-direction` says which way the screen looks, so a sun to the right of that direction throws its shadow to the left.
-- `emboss` and `deboss`: the letters stand out of, or are pressed into, the surface, with a bright edge toward the light and a dark one away from it.
-- `bevel`: a chamfered edge, lit on the side toward the light and dark on the other.
-- `extrude`: solid 3D letters, extruded away from the light with a darker side.
-- `goo`: the gaps between neighbouring letters fill in with rounded blobs.
-
-A depth may follow (`shadow 0.08`), or write a mapping:
-
-```yaml
-text-effect: {style: extrude, depth: 0.12, light: top-left, color: "#334"}
-```
-
-`depth` is how far the effect reaches (each style has its own default), `softness` is the blur of a `shadow`, `strength` (0 to 1) how visible it is, and `color` the shadow, dark side or extruded side. `light` is `sun`, `top`, `top-left`, `top-right` or `{azimuth: 120, altitude: 30}` (degrees): a `shadow` follows the sun unless told otherwise, the other looks are lit from the top left unless you say `light: sun`. A shadow follows the sun by moving, once a minute, which is free; a sun-lit `emboss`, `bevel` or `extrude` is rebuilt when the light has turned 4 degrees. Cascades through `shared:` like any label property.
+A lit look for the letters: a drop shadow thrown by the real sun, emboss, bevel, 3D extrusion or gooey letters. Opt-in; a list stacks several (`[goo, bevel, shadow]`). Every size is a share of the text's height. See [Text effects](config/dashboard/text-effects.md) for the styles, keys, how the sun is used and how each is drawn.
 
 #### <div class=mono>convertTo: str </div>
 
