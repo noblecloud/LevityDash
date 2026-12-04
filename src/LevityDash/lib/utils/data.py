@@ -1102,29 +1102,27 @@ def findPeaksAndTroughs(array: Sequence['TimeAwareValue'], spread: timedelta = 1
 		groupingSize = timedelta(hours=groupingSize)
 	spreadSeconds = spread.total_seconds() if isinstance(spread, timedelta) else float(spread)
 	windows = neighbourExtrema([float(i.value) for i in array], [i.timestamp.timestamp() for i in array], spreadSeconds)
-	peak_flat = False
-	trough_flat = False
-	for node, (minBehind, maxBehind, minAhead, maxAhead) in zip(array, windows):
+	lastPeak = lastTrough = -2
+	for index, (node, (minBehind, maxBehind, minAhead, maxAhead)) in enumerate(zip(array, windows)):
 		value = float(node.value)
+		# Only neighbouring samples of one flat turn group together. Grouping any two turns inside `groupingSize`
+		# merged distinct dips hours apart and averaged their timestamps, so a label sat halfway between the
+		# turn and the dip it belonged to (the history's dense samples made that join look arbitrary).
 		if minBehind >= value <= minAhead:
-			if troughs and datetimeDiff(troughs[-1].timestamp, node.timestamp) <= groupingSize:
-				troughs[-1] += node
-				trough_flat = True
+			if troughs and index - lastTrough == 1 and datetimeDiff(troughs[-1].timestamp, node.timestamp) <= groupingSize:
+				if value < float(troughs[-1].value):
+					troughs[-1] = node
 			else:
-				if trough_flat:
-					troughs[-1] = troughs[-1].flattened
-					trough_flat = False
 				troughs.append(node)
+			lastTrough = index
 
 		elif maxBehind <= value >= maxAhead:
-			if peaks and datetimeDiff(peaks[-1].timestamp, node.timestamp) <= groupingSize:
-				peaks[-1] += node
-				peak_flat = True
+			if peaks and index - lastPeak == 1 and datetimeDiff(peaks[-1].timestamp, node.timestamp) <= groupingSize:
+				if value > float(peaks[-1].value):
+					peaks[-1] = node
 			else:
-				if peak_flat:
-					peaks[-1] = peaks[-1].flattened
-					peak_flat = False
 				peaks.append(node)
+			lastPeak = index
 	log.verbose(f"findPeaksAndTroughs() {time.perf_counter() - start_time: 0.3g}s for {len(array)} items", verbosity=4)
 
 	merged = []
