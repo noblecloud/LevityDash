@@ -39,7 +39,7 @@ STYLES = ('none', 'shadow', 'emboss', 'deboss', 'bevel', 'extrude', 'goo')
 #: How far each style reaches, as a share of the text's height.
 DEFAULT_DEPTH = {'shadow': 0.07, 'emboss': 0.03, 'deboss': 0.03, 'bevel': 0.035, 'extrude': 0.14, 'goo': 0.06}
 DEFAULT_SOFTNESS = 0.05
-_KEYS = {'style', 'depth', 'softness', 'spread', 'light', 'color', 'strength', 'wobble', 'wobble-speed', 'wobble-size', 'edge', 'cut', 'range', 'erode'}
+_KEYS = {'style', 'depth', 'softness', 'spread', 'light', 'color', 'strength', 'wobble', 'wobble-speed', 'wobble-size', 'edge', 'cut', 'range', 'blur', 'erode'}
 
 
 @dataclass(frozen=True)
@@ -57,6 +57,7 @@ class TextEffect:
 	edge: float = 0.5          # goo only: 0 a melting, soft edge; 1 a crisp cut edge
 	cut: float = 0.6          # goo only: the finish cut through the blurred picture, 0-1
 	range: float = 0.2        # goo only: how narrow the finish cut is, 0-1
+	blur: float = 0.0         # goo only: the finish blur, a share of the text height; 0 follows `depth`
 	erode: float = 0.03       # goo only: how far the solid core pulls in from the letters, a share of the height
 
 	def __post_init__(self):
@@ -93,6 +94,8 @@ class TextEffect:
 			out['cut'] = self.cut
 		if self.range != 0.2:
 			out['range'] = self.range
+		if self.blur:
+			out['blur'] = self.blur
 		if self.erode != 0.03:
 			out['erode'] = self.erode
 		return self.style if len(out) == 1 else out
@@ -164,6 +167,8 @@ def parse(value: Any) -> Optional[TextEffect]:
 			fields['range'] = _share(value['range'], 'range')
 			if fields['range'] <= 0:
 				raise ValueError('text-effect range must be above 0')
+		if 'blur' in value:
+			fields['blur'] = _share(value['blur'], 'blur', 0.2)
 		if 'wobble-speed' in value:
 			speed = value['wobble-speed']
 			if isinstance(speed, bool) or not isinstance(speed, (int, float)) or not 0 <= speed <= 4:

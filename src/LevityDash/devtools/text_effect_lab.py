@@ -113,7 +113,7 @@ def _default_row(style: str) -> dict:
 	"""One effect entry, with only what the style's controls start from."""
 	row = {'style': style, 'depth': DEFAULT_DEPTH[style], 'softness': DEFAULT_SOFTNESS, 'strength': 1.0,
 	       'color': None, 'light': 'sun' if style == 'shadow' else 'top-left', 'azimuth': 100, 'altitude': 8,
-	       'wobble': 0.0, 'wobbleSpeed': 0.0, 'wobbleSize': 0.3, 'edge': 0.5, 'erode': 0.03, 'cut': 0.6, 'range': 0.2}
+	       'wobble': 0.0, 'wobbleSpeed': 0.0, 'wobbleSize': 0.3, 'edge': 0.5, 'erode': 0.03, 'cut': 0.6, 'range': 0.2, 'blur': 0.0}
 	return row
 
 
@@ -147,6 +147,7 @@ def _effect(row: dict) -> 'text_effect.TextEffect':
 		kwargs['erode'] = round(float(row.get('erode', 0.03)), 4)
 		kwargs['cut'] = round(float(row.get('cut', 0.6)), 3)
 		kwargs['range'] = round(float(row.get('range', 0.2)), 3)
+		kwargs['blur'] = round(float(row.get('blur', 0.0)), 4)
 		kwargs['wobble'] = round(float(row.get('wobble', 0.0)), 4)
 		kwargs['wobbleSize'] = round(float(row.get('wobbleSize', 0.3)), 4)
 		kwargs['wobbleSpeed'] = round(float(row.get('wobbleSpeed', 0.0)), 2)
@@ -266,6 +267,9 @@ class EffectRow(QGroupBox):
 			row += 1
 			self.fields['edge'] = self._number(form, row, 'edge', 'edge', 0.0, 1.0, 100, spec.get('edge', 0.5), 2,
 			                                  'How hard the blur becomes the blob: 0 melts, 1 cuts')
+			row += 1
+			self.fields['blur'] = self._number(form, row, 'blur', 'blur', 0.0, 0.2, 200, spec.get('blur', 0.0), 3,
+			                                    'The finish blur, a share of the text height; 0 follows merge')
 			row += 1
 			self.fields['strength'] = self._number(form, row, 'strength', 'strength', 0.0, 1.0, 100, spec.get('strength', 1.0), 2,
 			                                      'The blob opacity: below 1 the background shows through')
