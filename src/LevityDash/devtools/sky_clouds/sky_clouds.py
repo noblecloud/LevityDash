@@ -80,7 +80,8 @@ class CloudSky(QCanvasPainterWidget):
 		self.brush.setData1(QVector4D(w, h, o.wisp, round(o.span * 10) * 1000 + max(0.0, min(80.0, o.tilt)) + 100))
 		self.brush.setData2(QVector4D(math.radians(o.sun_az), math.radians(o.sun_el), math.radians(o.wind), o.wind_speed))
 		self.brush.setData3(QVector4D(o.low, o.mid, o.high, o.storm))
-		self.brush.setData4(QVector4D(self._types(), 0, 0, self.clock))
+		clear = max(0.0, min(0.49, getattr(o, 'clear', 0.0)))
+		self.brush.setData4(QVector4D(self._types(), clear, clear * 0.6, self.clock))
 
 	def _types(self, mode=0):
 		o = self.o
@@ -238,6 +239,7 @@ def options(argv=None):
 	p.add_argument('--wind-speed', type=float, default=1.0)
 	p.add_argument('--speed', type=float, default=1.0, help='time multiplier')
 	p.add_argument('--storm', type=float, default=0.0)
+	p.add_argument('--clear', type=float, default=0.15, help='radius around the camera kept clear, share of screen height')
 	p.add_argument('--span', type=float, default=5.0, help='km of sky across the screen height (smaller = bigger clouds)')
 	p.add_argument('--tilt', type=float, default=30.0, help='view leaned from straight up, degrees (shows cloud sides)')
 	p.add_argument('--accumulate', type=float, default=0.25, help='share of each new frame blended over the last (1 = no accumulation)')

@@ -108,6 +108,8 @@ struct Layer {
     float grey;   // share of sunlight a thick, flat deck passes to its underside
 };
 
+float CLEAR = 1.0;  // 0 at the camera, 1 outside the clear window (set in main)
+
 Layer layerFor(int which) {
     Layer L;
     float storm = data3.w;
@@ -474,18 +476,17 @@ void main()
     WINDV = vec2(cos(data2.z), sin(data2.z)) * (0.3 + windSpeed);
     float storm = data3.w;
     int highKind = HIGHK;
-    float highCover = data3.z;
 
     vec2 uv = (fragCoord - 0.5 * res) / res.y;
     uv.y = -uv.y;
-    // A clear window around the camera: clouds thin out towards the middle of the view (mode 2 only; contrail
-    // strokes carry their end points in data4.yz).
-    float clearK = 1.0;
-    if (MODE == 2 && data4.y > 0.0) {
+    // A clear window around the camera: clouds thin out towards the middle of the view. Contrail strokes carry
+    // their end points in data4.yz, so they keep the full deck (mode 1).
+    if ((MODE == 0 || MODE == 2) && data4.y > 0.0) {
         float clearR = data4.y;
         float clearFade = max(0.02, data4.z);
-        clearK = smoothstep(clearR, clearR + clearFade, length(uv));
+        CLEAR = smoothstep(clearR, clearR + clearFade, length(uv));
     }
+    float highCover = data3.z * CLEAR;
     // Orthographic camera looking up through the layers: parallel rays, so no horizon and no vanishing
     // point; the sky reads as a flat window, as a dashboard background should. `tilt` leans the view from
     // the zenith so cloud sides show; `span` is the width of sky across the screen height, in km.
@@ -613,7 +614,6 @@ void main()
         vec3 c = col / max(cover, 1e-4);
         c = vec3(1.0) - exp(-c * 1.4);
         c = pow(c, vec3(1.0 / 1.1));
-        cover *= clearK;
         fragColor = vec4(c * cover, cover) * globalAlpha;
         return;
     }
