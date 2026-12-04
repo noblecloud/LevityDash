@@ -118,7 +118,7 @@ Layer layerFor(int which) {
         L.offset = vec2(71.1, 5.9);
         L.kind = k == 1 ? 5 : 4;
         L.grey = k == 1 ? 0.6 : 1.0;
-        if (L.kind == 4) { L.base = 3.8; L.top = 4.5; L.cell = 0.9; L.extinction = 8.0; }
+        if (L.kind == 4) { L.base = 3.4; L.top = 5.6; L.cell = 0.9; L.extinction = 8.0; }
         else { L.base = 3.6; L.top = 5.2; L.cell = 0.15; L.extinction = 2.5; }
     }
     L.extinction *= mix(1.0, 1.6, storm);
@@ -226,10 +226,16 @@ float density(vec3 p, Layer L, bool cheap) {
         d = max(d, veil);
     } else if (L.kind == 1) {
         // Stratocumulus: a lumpy, mostly joined deck with darker gaps between rolls.
-        d = smoothstep(0.0, 0.25, cov) * smoothstep(0.0, 0.15, h) * smoothstep(1.0, 0.55, h);
+        // Domed rolls: each lump has its own height, so the deck has lit tops and shaded troughs.
+        float roll = (1.0 - billow(q * vec3(1.1, 1.6, 2.2), cheap ? 2 : 3)) * smoothstep(0.0, 0.35, cov);
+        float hb = h - 0.05 * (fbm(q * 2.5, 2) - 0.5);
+        d = clamp((roll * 1.25 - 0.05 - hb * 0.85) * 3.5, 0.0, 1.0) * smoothstep(0.0, 0.08, hb);
         if (d <= 0.0) return 0.0;
-        d = remap(d, (1.0 - billow(q * vec3(1.1, 1.6, 2.2), cheap ? 2 : 3)) * 0.8, 1.0, 0.0, 1.0);
-        if (!cheap && d > 0.0) d = erode(d, q, h, cov, 1.0);
+        if (!cheap) {
+            d = remap(d, (1.0 - billow(q * 6.0, 2)) * 0.35, 1.0, 0.0, 1.0);
+            if (d > 0.0) d = erode(d, q, h, cov, 1.0);
+            d *= mix(0.5, 1.0, fbm(q * 5.0, 3));
+        }
     } else if (L.kind == 2) {
         // Stratus: a soft, nearly featureless grey sheet.
         d = smoothstep(0.0, 0.5, cov) * smoothstep(0.0, 0.25, h) * smoothstep(1.0, 0.4, h);
@@ -248,10 +254,20 @@ float density(vec3 p, Layer L, bool cheap) {
         // Altocumulus: rows of small puffs ("mackerel sky").
         vec3 r = q * vec3(3.0, 3.0, 3.0);
         r.x += 0.6 * sin(q.z * 2.5);
-        d = smoothstep(0.0, 0.6, cov) * smoothstep(0.0, 0.3, h) * smoothstep(1.0, 0.5, h);
+        // Each puff is a dome: its own height from the lumps, so tops catch the sun and bases shade.
+        // Depth: the puffs sit at different heights in a thick slab (a slow field lifts whole groups),
+        // so near puffs overlap and shade the ones behind. A fractal mask clumps them into fields.
+        float lift = smoothstep(0.25, 0.75, fbm(vec3(q.xz * 0.35, 21.0), 3)) * 0.55;
+        float clump = smoothstep(0.3, 0.65, fbm(vec3(q.xz * 0.18 + 3.0, 31.0), 4));
+        float puff = (1.0 - billow(r, cheap ? 2 : 3)) * smoothstep(0.0, 0.6, cov) * mix(0.55, 1.15, clump);
+        float hb = (h - lift) / 0.45 - 0.1 * (fbm(r * 2.0, 2) - 0.5);
+        d = clamp((puff * 1.35 - 0.05 - hb * 0.9) * 4.0, 0.0, 1.0) * smoothstep(0.0, 0.08, hb);
         if (d <= 0.0) return 0.0;
-        d = remap(d, (1.0 - billow(r, cheap ? 2 : 3)) * 0.8, 1.0, 0.0, 1.0);
-        if (!cheap && d > 0.0) d = erode(d, q, h, cov, 2.5);
+        if (!cheap) {
+            d = remap(d, (1.0 - billow(q * 9.0, 2)) * 0.35, 1.0, 0.0, 1.0);
+            if (d > 0.0) d = erode(d, q, h, cov, 2.5);
+            d *= mix(0.5, 1.0, fbm(q * 8.0, 2));
+        }
     } else {
         // Altostratus: a thin, grey-blue veil the sun shows through as through ground glass.
         d = smoothstep(0.0, 0.6, cov) * smoothstep(0.0, 0.3, h) * smoothstep(1.0, 0.5, h);
@@ -396,7 +412,7 @@ void main()
         dist[pick] = -1.0;
         if (pick == 1) {
             float t = 1.0;
-            vec3 c = march(rd, mid, 24, mu, sunDir, sunCol, ambTop, ambBot, phase, t);
+            vec3 c = march(rd, mid, 48, mu, sunDir, sunCol, ambTop, ambBot, phase, t);
             col = col * t + c; transmit *= t;
         } else if (pick == 2) {
             float t = 1.0;
@@ -419,17 +435,31 @@ void main()
         } else if (highKind == 2) {
             // Cirrocumulus: fine ripples of tiny grains.
             vec2 r = w * vec2(1.2, 1.2);
-            float grain = billow(vec3(r * 5.0, 1.0), 2);
+            float grain = worley(vec3(r * 4.0, 1.0)) * 0.75 + vnoise(vec3(r * 12.0, 3.0)) * 0.25;
             float ripple = 0.5 + 0.5 * sin(r.y * 9.0 + fbm(vec3(r * 0.6, 3.0), 2) * 14.0);
             float patches = smoothstep(1.0 - highCover, 1.0, fbm(vec3(w * 0.15, 2.0), 3) / 0.7);
-            m = smoothstep(0.55, 0.8, grain * (0.75 + 0.35 * ripple)) * patches * fade * 0.9;
+            // Secondary fractal density mask: domain-warped, so the sheet breaks into drifting
+            // islands and clear lanes of different sizes instead of covering evenly.
+            vec2 mw = w * 0.05 + (vec2(fbm(vec3(w * 0.03, 11.0), 3), fbm(vec3(w * 0.03, 17.0), 3)) - 0.5) * 2.5;
+            float mask = fbm(vec3(mw, 5.0 + T * 0.001), 5);
+            float cut = mix(0.6, 0.4, highCover);
+            float dens = smoothstep(cut - 0.06, cut + 0.14, mask);
+            // Thin the grains toward each island's edge rather than cutting them off.
+            float g = smoothstep(mix(0.9, 0.42, dens), 0.8, grain * (0.75 + 0.35 * ripple));
+            m = g * patches * dens * fade * 0.9;
         } else {
             // Cirrus: wind-stretched, warped streaks.
             vec2 s = w * vec2(0.12, 0.5);
             vec3 q = vec3(s, 3.0);
             vec2 warp = vec2(fbm(q * 1.7, 3), fbm(q * 1.7 + 5.2, 3)) - 0.5;
-            float c = fbm(vec3(q.xy + warp * 0.9, q.z + T * 0.003) * vec3(1.0, 3.5, 1.0), 5);
-            m = smoothstep(0.62 - 0.22 * highCover, 0.82, c) * highCover * fade;
+            float c = fbm(vec3(q.xy + warp * 0.6, q.z + T * 0.003) * vec3(1.0, 3.5, 1.0), 5);
+            m = smoothstep(0.60 - 0.22 * highCover, 0.90, c) * highCover * fade;
+            // Fine fibres along the wind, a frayed falling edge, and a breakup mask so bands come and go.
+            vec2 fw = w + warp * 3.0;
+            float fib = fbm(vec3(fw.x * 0.35, fw.y * 9.0, 4.0), 4);
+            float fray = fbm(vec3(fw.x * 1.5, fw.y * 4.0, 8.0), 3);
+            float brk = smoothstep(0.3, 0.6, fbm(vec3(w * 0.04, 13.0 + T * 0.001), 4));
+            m *= mix(0.25, 1.15, smoothstep(0.35, 0.7, fib)) * mix(0.6, 1.0, fray) * mix(0.15, 1.0, brk) * 1.3;
         }
         vec3 cc = mix(vec3(0.98, 0.98, 1.0), vec3(1.0, 0.62, 0.52), golden * (1.0 - storm)) * (0.85 + 2.0 * pow(max(mu, 0.0), 8.0)) * mix(0.08, 1.0, day);
         float a = clamp(m * 0.8, 0.0, 1.0);
