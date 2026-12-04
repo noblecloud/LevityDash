@@ -1,0 +1,30 @@
+"""Build clouds.frag into clouds.frag.qsb (what qt_add_custom_brush_shaders does, without CMake).
+
+Canvas Painter's build step replaces `QC_INCLUDE "customfrag.glsl"` with the declarations of the brush
+interface, then runs qsb. PySide6 ships qsb but not that header, so pass its path (it is in the
+qtcanvaspainter sources, tools/qcshadergen/shader_includes/customfrag.glsl, GPL-3.0 with the Qt exception).
+
+	python build_shaders.py /path/to/shader_includes
+"""
+import pathlib
+import re
+import subprocess
+import sys
+import tempfile
+
+HERE = pathlib.Path(__file__).parent
+
+
+def build(includes: pathlib.Path, source: pathlib.Path = HERE / 'clouds.frag'):
+	text = source.read_text()
+	text = re.sub(r'QC_INCLUDE\s+"([^"]+)"', lambda m: (includes / m.group(1)).read_text(), text)
+	with tempfile.TemporaryDirectory() as tmp:
+		expanded = pathlib.Path(tmp) / source.name
+		expanded.write_text(text)
+		out = source.with_suffix(source.suffix + '.qsb')
+		subprocess.run(['pyside6-qsb', '--glsl', '300es,150,130', '--hlsl', '50', '--msl', '12', '-o', str(out), str(expanded)], check=True)
+	return out
+
+
+if __name__ == '__main__':
+	print(build(pathlib.Path(sys.argv[1])))
