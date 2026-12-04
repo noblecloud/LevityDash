@@ -42,6 +42,10 @@ LOW = ('cumulus', 'stratocumulus', 'stratus', 'cumulonimbus')
 MID = ('altocumulus', 'altostratus')
 HIGH = ('cirrus', 'cirrostratus', 'cirrocumulus')
 
+#: The shader's coverage field crosses its threshold late: a 33% forecast reads as almost clear, so the cover
+#: is lifted by this power before it reaches the shader (0 -> 0, 1 -> 1, 0.33 -> 0.6).
+COVER_GAIN = 0.45
+
 DEFAULTS = {
 	'clouds-fps': 3.0, 'clouds-drift': 0.2, 'clouds-scale': 0.5, 'clouds-span': 5.0, 'clouds-tilt': 25.0, 'clouds-wisp': 1.3,
 	'clouds-accumulate': 0.3, 'contrail-reach': 40.0, 'contrail-humidity': 0.3,
@@ -102,6 +106,11 @@ def coverShare(value) -> float:
 		return 0.0
 	number = max(0.0, number)
 	return number if number <= 1.0 else min(1.0, number / 100.0)
+
+
+def shaderCover(value) -> float:
+	"""A cover as the shader should hear it: what the forecast says, lifted so a partly clouded sky reads as one."""
+	return coverShare(value) ** COVER_GAIN
 
 
 def _number(value):
@@ -336,7 +345,7 @@ class CloudSkyLayer(QCanvasPainterWidget):
 
 	def _types(self, mode):
 		i = self.inputs
-		low, mid, high = (coverShare(i[k]) for k in ('low', 'mid', 'high'))
+		low, mid, high = (shaderCover(i[k]) for k in ('low', 'mid', 'high'))
 		lowType, midType, highType, storm = cloudTypes(low, mid, high, i.get('code'))
 		return lowType + 4 * midType + 8 * highType + 100 * mode, (low, mid, high, storm)
 
