@@ -157,7 +157,7 @@ A figure's items are the data keys written as mapping keys. Worked examples: `do
 
 - `clock`: cells (`ClockComponent`) with `format` (strftime, e.g. `%-I:%M`) and `offset` (`3h`, `-90min`). Presets: `clock`, `presets/polar-clock`.
 - `moon`: `glow`, `glowStrength`, `interval`, `rotate` (tilt as seen at your latitude), `alignment`.
-- `polar`: `plot: rose | trail | clock | carousel`, `direction`, `speed`, `key`, `window`, `sectors`, `rings`, `compass`, `span`, `top`, `view`, `gradient`, `accent`, `smooth`, `stamps`, `legend`, `marks`. Examples: `presets/polar-*.levity` (rose, trail, clock, spread, carousel), `polar-dashboard.levity`.
+- `polar`: `plot: rose | trail | clock | carousel`, `direction`, `speed`, `key`, `window`, `sectors`, `rings`, `compass`, `span`, `top`, `view`, `gradient`, `accent`, `smooth`, `stamps`, `legend`, `marks`, `style` (`plain` or `vivid`), `facing`. Every label is sized from the plot's radius, so the card reads the same at any size. Examples: `presets/polar-*.levity` (rose, trail, clock, spread, carousel), `polar-dashboard.levity`.
 
 ## 10. Looking at the result
 
@@ -872,6 +872,7 @@ Tag: `polar`  ·  class `Polar`
 | `smooth` | `True` |  |
 | `stamps` | `6` |  |
 | `legend` | `True` |  |
+| `style` | `'plain'` |  |
 | `marks` | `True` |  |
 
 <!-- /GENERATED:other -->

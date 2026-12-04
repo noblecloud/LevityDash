@@ -5,6 +5,9 @@ plain numbers and the colours as a `Look`, so none of this reads a plugin, a the
 dashboard; `item.py` does that and hands the results over. Angles are degrees clockwise from the
 top (see `geometry`); Qt's own arcs run anticlockwise from three o'clock, which is why `_qtAngle`
 exists and nothing else converts.
+
+Type is sized from the plot's radius (`labels`), never in pixels, so one card reads the same in a
+Studio preview and on a display across the room.
 """
 import math
 from dataclasses import dataclass, field
@@ -17,11 +20,12 @@ from PySide6.QtGui import QBrush, QColor, QFont, QFontMetricsF, QPainter, QPaint
 from LevityDash.lib.ui.frontends.PySide.Modules.Displays.polar.geometry import (
 	RoseData, bezierThrough, carouselMarks, clockAngle, compassName, niceStep, polarPoint, timeOfDay,
 )
+from LevityDash.lib.ui.frontends.PySide.Modules.Displays.polar.labels import (
+	compassLabels, compassRadius, labelSizes, ringLabelAngle, ringLabelRadius,
+)
 from LevityDash.lib.ui.frontends.PySide.Modules.Displays.polar.series import runs
 
 __all__ = ['Look', 'drawCarousel', 'drawClock', 'drawRose', 'drawTrail', 'plotCircle', 'rampColor']
-
-_LABEL_ANGLE = 11.25  # degrees right of the top, in the gap between a rose's first two petals, where ring values sit
 
 
 @dataclass
@@ -35,6 +39,11 @@ class Look:
 	display: str = 'Roboto'
 	mono: str = 'Roboto Mono'
 	ramp: Sequence[QColor] = field(default_factory=tuple)
+	background: Optional[QColor] = None
+
+	def ground(self, alpha: float = 1.0) -> QColor:
+		"""The colour things are knocked out against: the dashboard's ground, or black when a caller gave none."""
+		return _alpha(self.background if self.background is not None else QColor(0, 0, 0), alpha)
 
 
 def _qtAngle(degrees: float) -> float:
@@ -48,9 +57,19 @@ def _alpha(color: QColor, alpha: float) -> QColor:
 	return out
 
 
+def _blend(a: QColor, b: QColor, t: float) -> QColor:
+	"""``t`` of the way from ``a`` to ``b`` in sRGB, opaque: a grid that follows the theme but reads."""
+	t = max(0.0, min(1.0, t))
+	return QColor.fromRgbF(
+		a.redF() + (b.redF() - a.redF()) * t,
+		a.greenF() + (b.greenF() - a.greenF()) * t,
+		a.blueF() + (b.blueF() - a.blueF()) * t,
+	)
+
+
 def _font(family: str, pixels: float, bold: bool = False) -> QFont:
 	font = QFont(family)
-	font.setPixelSize(max(6, round(pixels)))
+	font.setPixelSize(max(1, round(pixels)))
 	font.setBold(bold)
 	return font
 
@@ -114,7 +133,7 @@ def _haloText(painter: QPainter, text: str, x: float, y: float, color: QColor, f
 	path = QPainterPath()
 	path.addText(left, y + (metrics.ascent() - metrics.descent()) / 2, font, text)
 	painter.setBrush(Qt.BrushStyle.NoBrush)
-	painter.setPen(QPen(QColor(0, 0, 0, 235), font.pixelSize() * 0.3, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap, Qt.PenJoinStyle.RoundJoin))
+	painter.setPen(QPen(QColor(0, 0, 0, 240), font.pixelSize() * 0.32, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap, Qt.PenJoinStyle.RoundJoin))
 	painter.drawPath(path)
 	painter.setPen(Qt.PenStyle.NoPen)
 	painter.setBrush(color)
@@ -125,42 +144,88 @@ def _rings(
 	painter: QPainter, look: Look, cx: float, cy: float, outer: float,
 	values: Sequence[float], toRadius: Callable[[float], float],
 ) -> None:
-	"""Concentric rings at ``values``."""
-	painter.setPen(QPen(look.rule, max(1.0, outer * 0.004)))
+	"""Concentric rings at ``values``: visible from a few steps back, never a hairline."""
+	painter.setPen(QPen(_blend(look.rule, look.muted, 0.35), max(1.5, outer * 0.006)))
 	painter.setBrush(Qt.BrushStyle.NoBrush)
 	for value in values:
 		radius = toRadius(value)
 		painter.drawEllipse(QPointF(cx, cy), radius, radius)
 
 
+def _rim(painter: QPainter, look: Look, cx: float, cy: float, radius: float, accent: bool = False) -> None:
+	"""The edge of the plot, so the plot has a shape instead of fading into the card."""
+	colour = look.accent if accent else _blend(look.rule, look.muted, 0.45)
+	painter.setPen(QPen(colour, max(1.5, radius * 0.007)))
+	painter.setBrush(Qt.BrushStyle.NoBrush)
+	painter.drawEllipse(QPointF(cx, cy), radius, radius)
+
+
 def _ringLabels(
-	painter: QPainter, look: Look, cx: float, cy: float, values: Sequence[float], toRadius: Callable[[float], float],
-	label: Callable[[float], str], fontPx: float, degrees: float = _LABEL_ANGLE,
+	painter: QPainter, look: Look, cx: float, cy: float, radius: float,
+	values: Sequence[float], toRadius: Callable[[float], float],
+	label: Callable[[float], str], size: float, degrees: float,
 ) -> None:
-	"""The ring values, written last so a petal or a line never covers one."""
-	font = _font(look.mono, fontPx)
+	"""The ring values on one spoke, bold with a halo, written last so a petal or a line never covers one."""
+	font = _font(look.mono, size, bold=True)
 	for value in values:
-		x, y = polarPoint(cx, cy, toRadius(value), degrees)
-		_haloText(painter, label(value), x, y, look.faint, font)
+		x, y = polarPoint(cx, cy, ringLabelRadius(radius, toRadius(value), size), degrees)
+		_haloText(painter, label(value), x, y, look.text, font)
 
 
 def _spokes(painter: QPainter, look: Look, cx: float, cy: float, inner: float, outer: float, count: int) -> None:
-	painter.setPen(QPen(_alpha(look.rule, 0.7), max(1.0, outer * 0.003)))
+	painter.setPen(QPen(_alpha(_blend(look.rule, look.muted, 0.2), 0.9), max(1.0, outer * 0.004)))
 	for i in range(count):
 		a = polarPoint(cx, cy, inner, i * 360 / count)
 		b = polarPoint(cx, cy, outer, i * 360 / count)
 		painter.drawLine(QPointF(*a), QPointF(*b))
 
 
-def _compass(painter: QPainter, look: Look, cx: float, cy: float, radius: float, points: int, fontPx: float) -> None:
-	"""Compass letters around the rim: the four cardinals bright, the rest faint."""
-	for i in range(points):
-		degrees = i * 360 / points
-		name = compassName(degrees, points)
-		cardinal = len(name) == 1
-		font = _font(look.display, fontPx * (1.0 if cardinal else 0.72), bold=cardinal)
-		x, y = polarPoint(cx, cy, radius + fontPx * (0.95 if cardinal else 0.8), degrees)
-		_text(painter, name, x, y, look.text if cardinal else look.faint, font)
+def _compass(painter: QPainter, look: Look, cx: float, cy: float, radius: float, points: int, facing: float = 0.0) -> None:
+	"""Compass letters round the rim: all bright, the cardinals larger and bolder so the two axes read first."""
+	for mark in compassLabels(cx, cy, radius, points, facing):
+		_text(painter, mark.text, mark.x, mark.y, look.text, _font(look.display, mark.size, bold=True))
+
+
+def _centreReadout(
+	painter: QPainter, look: Look, cx: float, cy: float, hub: float,
+	value: Optional[float], unit: str, bearing: Optional[float], sizes,
+) -> None:
+	"""A calm well in the middle: the current value and the bearing it comes from, with the ground knocked out.
+
+	The value and its unit share one line, sized from the radius, so the number a room reads is a number with
+	its unit and not a number with a caption. The bearing sits under it, small enough to stay second.
+	"""
+	if value is None and bearing is None:
+		return
+	painter.setPen(Qt.PenStyle.NoPen)
+	painter.setBrush(look.ground(0.92))
+	painter.drawEllipse(QPointF(cx, cy), hub, hub)
+	if value is None:
+		# Nothing but a bearing: the readout is the direction itself.
+		assert bearing is not None
+		line = f'{round(bearing % 360):d}° {compassName(bearing, 16)}'
+		_text(painter, line, cx, cy, look.text, _font(look.display, sizes.direction, bold=True))
+		return
+	number = _format(value)
+	if len(number) > 3:
+		number = f'{value:.0f}'
+	suffix = _suffix(unit).strip()
+	valueFont = _font(look.mono, sizes.value, bold=True)
+	unitFont = _font(look.display, sizes.direction)
+	gap = sizes.direction * 0.35 if suffix else 0.0
+	numberWidth = QFontMetricsF(valueFont).horizontalAdvance(number)
+	total = numberWidth + gap + (QFontMetricsF(unitFont).horizontalAdvance(suffix) if suffix else 0.0)
+	top = cy - (sizes.direction * 0.55 if bearing is not None else 0.0)
+	left = cx - total / 2
+	_text(painter, number, left, top, look.text, valueFont, 'left')
+	if suffix:
+		# The unit rides the number's lower half, so the pair reads as one reading.
+		_text(painter, suffix, left + numberWidth + gap, top + sizes.value * 0.24, look.muted, unitFont, 'left')
+	if bearing is not None:
+		_text(
+			painter, f'{round(bearing % 360):d}° {compassName(bearing, 16)}',
+			cx, top + sizes.value * 0.78, look.muted, _font(look.display, sizes.direction * 0.9),
+		)
 
 
 def _legend(
@@ -170,13 +235,13 @@ def _legend(
 	font = _font(look.mono, fontPx)
 	if title:
 		_text(painter, title, left, top, look.muted, _font(look.display, fontPx), 'left')
-	row = fontPx * 1.5
+	row = fontPx * 1.55
 	for i, (text, color) in enumerate(zip(labels, colors)):
 		y = top + row * (i + 1.2)
 		painter.setPen(Qt.PenStyle.NoPen)
 		painter.setBrush(color)
 		painter.drawRoundedRect(QRectF(left, y - fontPx * 0.45, fontPx * 1.1, fontPx * 0.9), fontPx * 0.2, fontPx * 0.2)
-		_text(painter, text, left + fontPx * 1.6, y, look.muted, font, 'left')
+		_text(painter, text, left + fontPx * 1.6, y, look.text, font, 'left')
 
 
 def _format(value: float) -> str:
@@ -187,20 +252,56 @@ def _suffix(unit: str) -> str:
 	return {'f': '°', 'c': '°', 'º': '°', '%': '%'}.get(unit, f' {unit}' if unit else '')
 
 
+def _quietSpoke(points: Sequence[tuple[float, float]], cx: float, cy: float, radius: float, spokes: int) -> float:
+	"""The gap between two spokes with the fewest of ``points`` near it, for the ring values to live in.
+
+	A clock's line can run anywhere; its ring values cannot. The default is the top-right gap (where the
+	rose and trail always put theirs), and a gap only wins when it is measurably quieter, so a plain day
+	keeps the familiar angle. The caller passes the high and low labels rather than the line itself: a
+	closed contour has a point near every spoke, and it is the writing that the ring values must miss.
+	"""
+	step = 360.0 / max(1, spokes)
+	default = step / 2
+	if not points:
+		return default
+	best = None
+	for i in range(spokes):
+		degrees = default + i * step
+		probes = [polarPoint(cx, cy, radius * f, degrees) for f in (0.45, 0.65, 0.85, 1.0)]
+		clearance = min((math.hypot(px - x, py - y) for px, py in probes for x, y in points), default=radius)
+		key = (-round(clearance / max(radius, 1.0) * 24), abs(((degrees - default + 180) % 360) - 180))
+		if best is None or key < best[0]:
+			best = (key, degrees)
+	return best[1] if best is not None else default
+
+
+def _plot(rect: QRectF) -> tuple[float, float, float]:
+	"""Centre and radius of a plot that leaves room for the compass letters just outside the rim."""
+	pad = min(rect.width(), rect.height()) * 0.14
+	return plotCircle(rect, pad)
+
+
 # Wind rose ---------------------------------------------------------------------------------
 
 
 def drawRose(
 	painter: QPainter, look: Look, rect: QRectF, rose: RoseData, binColors: Sequence[QColor], unit: str,
 	ringMax: Optional[float], rings: int, compass: int, current: Optional[float], legend: bool = True,
+	currentSpeed: Optional[float] = None, facing: float = 0.0, style: str = 'plain',
 ) -> None:
-	"""Stacked petals: how often the wind came from each direction, split by how hard it blew."""
+	"""Stacked petals: how often the wind came from each direction, split by how hard it blew.
+
+	``current`` and ``currentSpeed`` are the wind now, written in the middle. ``facing`` is the
+	bearing drawn at the top. ``style`` is ``plain`` or ``vivid``; only `vivid` adds the glow, so the
+	quiet default stays the default.
+	"""
 	painter.setRenderHint(QPainter.RenderHint.Antialiasing)
-	fontPx = max(8.0, min(rect.width(), rect.height()) * 0.045)
-	showLegend = legend and rect.width() > rect.height() * 1.3
-	plot = QRectF(rect.left(), rect.top(), rect.width() - (fontPx * 7 if showLegend else 0), rect.height())
-	cx, cy, R = plotCircle(plot, fontPx * 2.6)
-	hub = R * 0.06
+	showLegend = legend and rect.width() > rect.height() * 1.25
+	plot = QRectF(rect.left(), rect.top(), rect.width() - (rect.width() * 0.2 if showLegend else 0), rect.height())
+	cx, cy, R = _plot(plot)
+	sizes = labelSizes(R)
+	hub = R * 0.20
+	vivid = style == 'vivid'
 
 	peak = rose.peak * 100
 	top = ringMax if ringMax else niceStep(peak, rings) * math.ceil(max(peak, 1e-6) / niceStep(peak, rings))
@@ -216,6 +317,7 @@ def drawRose(
 
 	width = 360 / rose.sectors
 	span = width * 0.8
+	dominant = rose.dominant
 	for sector, row in enumerate(rose.share):
 		start = rose.sectorAngle(sector) - span / 2
 		cumulative = 0.0
@@ -224,31 +326,45 @@ def drawRose(
 				continue
 			inner = radius(cumulative * 100) if cumulative else hub
 			cumulative += share
-			path = _sector(cx, cy, inner + (0 if cumulative == share else R * 0.004), radius(cumulative * 100), start, span)
-			painter.setPen(QPen(QColor(0, 0, 0, 120), max(0.5, R * 0.003)))
-			painter.setBrush(binColors[min(bin, len(binColors) - 1)])
+			outer = max(inner, radius(cumulative * 100) - R * 0.006)
+			path = _sector(cx, cy, inner, outer, start, span)
+			colour = binColors[min(bin, len(binColors) - 1)]
+			# A soft halo under the petal is the opt-in look; plain keeps the fill and its dark seams.
+			if vivid:
+				glow = _alpha(colour, 0.16 if sector == dominant else 0.09)
+				painter.setPen(QPen(glow, R * 0.055, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap, Qt.PenJoinStyle.RoundJoin))
+				painter.setBrush(Qt.BrushStyle.NoBrush)
+				painter.drawPath(path)
+			painter.setPen(QPen(look.ground(0.85), max(1.0, R * 0.005)))
+			painter.setBrush(colour)
 			painter.drawPath(path)
 
-	# The centre dot is the share of calm: it has no direction, so it sits where every direction meets.
-	painter.setPen(Qt.PenStyle.NoPen)
-	painter.setBrush(_alpha(look.faint, 0.55 + 0.45 * min(1.0, rose.calm * 4)))
-	painter.drawEllipse(QPointF(cx, cy), hub, hub)
-
-	_ringLabels(painter, look, cx, cy, values, radius, lambda v: f'{_format(v)}%', fontPx * 0.7)
-	_compass(painter, look, cx, cy, R, compass, fontPx)
-
+	# The current direction: an arrow just inside the rim, tip inwards, with a stem so it reads as a
+	# pointer rather than a stray fleck where a petal happens to be the same colour.
 	if current is not None:
-		# Where the wind is from right now: a pointer on the rim, tip inwards.
-		tip = polarPoint(cx, cy, R * 0.9, current)
-		left = polarPoint(cx, cy, R * 1.0, current - 3.5)
-		right = polarPoint(cx, cy, R * 1.0, current + 3.5)
-		pointer = QPainterPath(QPointF(*tip))
-		pointer.lineTo(QPointF(*left))
-		pointer.lineTo(QPointF(*right))
-		pointer.closeSubpath()
-		painter.setPen(Qt.PenStyle.NoPen)
-		painter.setBrush(look.accent)
-		painter.drawPath(pointer)
+		turn = (current - facing) % 360.0
+		stemStart = QPointF(*polarPoint(cx, cy, R * 0.74, turn))
+		stemEnd = QPointF(*polarPoint(cx, cy, R * 0.94, turn))
+		painter.setPen(QPen(look.ground(0.9), R * 0.020, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))
+		painter.drawLine(stemStart, stemEnd)
+		painter.setPen(QPen(look.accent, R * 0.012, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))
+		painter.drawLine(stemStart, stemEnd)
+		tip = polarPoint(cx, cy, R * 0.90, turn)
+		left = polarPoint(cx, cy, R * 0.995, turn - 2.6)
+		right = polarPoint(cx, cy, R * 0.995, turn + 2.6)
+		arrow = QPainterPath(QPointF(*tip))
+		arrow.lineTo(QPointF(*left))
+		arrow.lineTo(QPointF(*right))
+		arrow.closeSubpath()
+		painter.setPen(QPen(look.ground(0.9), max(1.0, R * 0.007)))
+		# White on the rim, not the accent: the petal under the current bearing is often the accent's own hue.
+		painter.setBrush(look.text)
+		painter.drawPath(arrow)
+
+	_rim(painter, look, cx, cy, R, accent=vivid)
+	_ringLabels(painter, look, cx, cy, R, values, radius, lambda v: f'{_format(v)}%', sizes.ring, ringLabelAngle(rose.sectors))
+	_compass(painter, look, cx, cy, R, compass, facing)
+	_centreReadout(painter, look, cx, cy, hub, currentSpeed, unit, current, sizes)
 
 	if showLegend:
 		edges = rose.edges
@@ -256,7 +372,7 @@ def drawRose(
 			f'{_format(edges[i])}–{_format(edges[i + 1])}' if i + 1 < len(edges) else f'{_format(edges[i])}+'
 			for i in range(len(edges))
 		]
-		_legend(painter, look, plot.right() + fontPx * 0.8, cy - R, labels, list(binColors)[:len(labels)], unit, fontPx * 0.85)
+		_legend(painter, look, plot.right() + R * 0.10, cy - R * 0.55, labels, list(binColors)[:len(labels)], unit, sizes.detail)
 
 
 # Wind trail --------------------------------------------------------------------------------
@@ -266,11 +382,14 @@ def drawTrail(
 	painter: QPainter, look: Look, rect: QRectF,
 	times: Sequence[datetime], directions: Sequence[float], speeds: Sequence[float], unit: str,
 	colorFor: Callable[[float], QColor], ringMax: Optional[float], rings: int, compass: int, stamps: int,
+	currentSpeed: Optional[float] = None, facing: float = 0.0, style: str = 'plain',
 ) -> None:
 	"""Where the wind has pointed, oldest to newest: angle is the direction, distance from the centre the speed."""
 	painter.setRenderHint(QPainter.RenderHint.Antialiasing)
-	fontPx = max(8.0, min(rect.width(), rect.height()) * 0.045)
-	cx, cy, R = plotCircle(rect, fontPx * 2.6)
+	cx, cy, R = _plot(rect)
+	sizes = labelSizes(R)
+	hub = R * 0.19
+	vivid = style == 'vivid'
 	top = ringMax or (niceStep(max(speeds, default=1.0), rings) * math.ceil(max(max(speeds, default=1.0), 1e-6) / niceStep(max(speeds, default=1.0), rings)))
 	step = niceStep(top, rings)
 	values = [step * i for i in range(1, int(round(top / step)) + 1)]
@@ -281,43 +400,55 @@ def drawTrail(
 
 	_spokes(painter, look, cx, cy, 0, R, 16 if compass >= 8 else 8)
 	_rings(painter, look, cx, cy, R, values, radius)
-	_compass(painter, look, cx, cy, R, compass, fontPx)
 
 	count = len(speeds)
 	if not count:
+		_rim(painter, look, cx, cy, R)
+		_compass(painter, look, cx, cy, R, compass, facing)
+		_ringLabels(painter, look, cx, cy, R, values, radius, lambda v: f'{_format(v)}', sizes.ring, ringLabelAngle(16 if compass >= 8 else 8))
 		return
-	points = [polarPoint(cx, cy, radius(s), d) for d, s in zip(directions, speeds)]
+	points = [polarPoint(cx, cy, radius(s), (d - facing) % 360.0) for d, s in zip(directions, speeds)]
 	painter.setBrush(Qt.BrushStyle.NoBrush)
 	for i in range(1, count):
 		age = i / (count - 1)
-		color = _alpha(colorFor(speeds[i]), 0.18 + 0.82 * age)
-		pen = QPen(color, R * (0.008 + 0.018 * age))
+		colour = colorFor(speeds[i])
+		if vivid:
+			pen = QPen(_alpha(colour, 0.10 + 0.14 * age), R * (0.035 + 0.035 * age))
+			pen.setCapStyle(Qt.PenCapStyle.RoundCap)
+			painter.setPen(pen)
+			painter.drawLine(QPointF(*points[i - 1]), QPointF(*points[i]))
+		pen = QPen(_alpha(colour, 0.28 + 0.72 * age), R * (0.010 + 0.020 * age))
 		pen.setCapStyle(Qt.PenCapStyle.RoundCap)
 		painter.setPen(pen)
 		painter.drawLine(QPointF(*points[i - 1]), QPointF(*points[i]))
-	stampFont = _font(look.mono, fontPx * 0.7)
+	stampFont = _font(look.mono, sizes.detail, bold=True)
 	for i, (x, y) in enumerate(points):
 		age = i / max(1, count - 1)
-		dot = R * (0.012 + 0.014 * age)
+		dot = R * (0.014 + 0.016 * age)
 		painter.setPen(Qt.PenStyle.NoPen)
 		painter.setBrush(_alpha(colorFor(speeds[i]), 0.35 + 0.65 * age))
 		painter.drawEllipse(QPointF(x, y), dot, dot)
 		when = times[i]
 		if stamps and when.minute == 0 and when.hour % stamps == 0 and i != count - 1:
-			away = polarPoint(0, 0, 1, directions[i])
-			_text(painter, f'{when.hour}h', x + away[0] * fontPx * 1.1, y + away[1] * fontPx * 1.1, look.muted, stampFont)
+			away = polarPoint(0, 0, 1, (directions[i] - facing) % 360.0)
+			_haloText(
+				painter, f'{when.hour}h', x + away[0] * sizes.detail * 1.6, y + away[1] * sizes.detail * 1.6,
+				_alpha(look.text, 0.85), stampFont,
+			)
 
-	_ringLabels(painter, look, cx, cy, values, radius, lambda v: f'{_format(v)}', fontPx * 0.7, 22.5)
+	_rim(painter, look, cx, cy, R, accent=vivid)
+	_ringLabels(painter, look, cx, cy, R, values, radius, lambda v: f'{_format(v)}', sizes.ring, ringLabelAngle(16 if compass >= 8 else 8))
+	_compass(painter, look, cx, cy, R, compass, facing)
+
+	# Where the wind is now: a hand from the middle to the newest point, and that point picked out.
 	x, y = points[-1]
 	painter.setBrush(Qt.BrushStyle.NoBrush)
-	painter.setPen(QPen(look.accent, R * 0.012))
+	painter.setPen(QPen(_alpha(look.accent, 0.85), R * 0.012))
 	painter.drawLine(QPointF(cx, cy), QPointF(x, y))
 	painter.setBrush(look.accent)
-	painter.setPen(QPen(QColor(0, 0, 0, 200), R * 0.008))
-	painter.drawEllipse(QPointF(x, y), R * 0.04, R * 0.04)
-	painter.setPen(Qt.PenStyle.NoPen)
-	painter.setBrush(look.accent)
-	painter.drawEllipse(QPointF(cx, cy), R * 0.02, R * 0.02)
+	painter.setPen(QPen(look.ground(0.9), R * 0.008))
+	painter.drawEllipse(QPointF(x, y), R * 0.045, R * 0.045)
+	_centreReadout(painter, look, cx, cy, hub, currentSpeed, unit, directions[-1] if directions else None, sizes)
 
 
 # 24 hour clock -----------------------------------------------------------------------------
@@ -331,9 +462,9 @@ def drawClock(
 ) -> None:
 	"""A value over a day, wrapped round a clock face: angle is the time of day, distance from the centre the value."""
 	painter.setRenderHint(QPainter.RenderHint.Antialiasing)
-	fontPx = max(8.0, min(rect.width(), rect.height()) * 0.05)
-	cx, cy, R = plotCircle(rect, fontPx * 1.9)
-	hole = R * 0.34
+	cx, cy, R = _plot(rect)
+	sizes = labelSizes(R)
+	hole = R * 0.32
 
 	if hi <= lo:
 		hi = lo + 1
@@ -344,18 +475,22 @@ def drawClock(
 	def radius(value: float) -> float:
 		return hole + (R - hole) * max(0.0, min(1.0, (value - lo) / (hi - lo)))
 
-	# Hour spokes and their numbers.
+	# Hour spokes and their numbers, all on one circle just outside the rim.
 	every = 3 if span == 24 else 1
+	spokes = span // every
 	for h in range(0, span, every):
 		degrees = clockAngle(h, span, top)
-		painter.setPen(QPen(_alpha(look.rule, 0.8 if h % (6 if span == 24 else 3) == 0 else 0.45), max(1.0, R * 0.003)))
-		painter.drawLine(QPointF(*polarPoint(cx, cy, hole, degrees)), QPointF(*polarPoint(cx, cy, R, degrees)))
-		x, y = polarPoint(cx, cy, R + fontPx * 0.95, degrees)
 		strong = h % (6 if span == 24 else 3) == 0
+		painter.setPen(QPen(_alpha(look.rule, 0.9 if strong else 0.5), max(1.0, R * 0.004)))
+		painter.drawLine(QPointF(*polarPoint(cx, cy, hole, degrees)), QPointF(*polarPoint(cx, cy, R, degrees)))
+		x, y = polarPoint(cx, cy, compassRadius(R), degrees)
 		label = str(h if span == 24 else (h or 12))
-		_text(painter, label, x, y, look.text if strong else look.faint, _font(look.display, fontPx * (1.0 if strong else 0.8), bold=strong))
+		_text(
+			painter, label, x, y, look.text if strong else _alpha(look.text, 0.82),
+			_font(look.display, sizes.cardinal * 0.8 if strong else sizes.point * 0.85, bold=True),
+		)
 	painter.setBrush(Qt.BrushStyle.NoBrush)
-	painter.setPen(QPen(look.rule, max(1.0, R * 0.005)))
+	painter.setPen(QPen(_alpha(look.rule, 1.0), max(1.5, R * 0.006)))
 	painter.drawEllipse(QPointF(cx, cy), hole, hole)
 	if values:
 		_rings(painter, look, cx, cy, R, ringValues, radius)
@@ -387,7 +522,7 @@ def drawClock(
 			fill = QBrush(_alpha(look.accent, 0.22))
 		disc = QPainterPath()
 		disc.addEllipse(QPointF(cx, cy), hole, hole)
-		pen = QPen(line, max(2.0, R * 0.018))
+		pen = QPen(line, max(2.0, R * 0.022))
 		pen.setCapStyle(Qt.PenCapStyle.RoundCap)
 		pen.setJoinStyle(Qt.PenJoinStyle.RoundJoin)
 		for group in groups:
@@ -414,21 +549,34 @@ def drawClock(
 				painter.drawPath(curve)
 			else:
 				# A lone hour has no line to belong to: mark it where it is.
-				painter.drawEllipse(QPointF(*group[0]), R * 0.014, R * 0.014)
+				painter.drawEllipse(QPointF(*group[0]), R * 0.016, R * 0.016)
 
-	if values:
-		_ringLabels(painter, look, cx, cy, ringValues, radius, lambda v: f'{_format(v)}', fontPx * 0.72, 3.5)
-
-	# The highest and lowest hours, written where they happen.
+	_rim(painter, look, cx, cy, R)
+	# Where the high and low values get written, chosen before the ring values are placed so the two
+	# label sets can keep out of each other's way.
+	placement = []
 	if marks and values:
 		for pick in (max, min):
 			i = values.index(pick(values))
-			x, y = points[i]
-			painter.setPen(QPen(QColor(0, 0, 0, 200), R * 0.006))
-			painter.setBrush(look.text)
-			painter.drawEllipse(QPointF(x, y), R * 0.022, R * 0.022)
-			away = polarPoint(0, 0, 1, clockAngle(timeOfDay(times[i]), span, top))
-			_haloText(painter, f'{_format(values[i])}{_suffix(unit)}', x + away[0] * fontPx * 1.5, y + away[1] * fontPx * 1.5, look.text, _font(look.mono, fontPx * 0.9, bold=True))
+			degrees = clockAngle(timeOfDay(times[i]), span, top)
+			labelRadius = min(radius(values[i]) + sizes.ring * 1.55, R - sizes.ring * 0.9)
+			lx, ly = polarPoint(cx, cy, labelRadius, degrees)
+			placement.append((i, f'{_format(values[i])}{_suffix(unit)}', lx, ly))
+	if values:
+		angle = _quietSpoke([(x, y) for _, _, x, y in placement], cx, cy, R, spokes) if placement else ringLabelAngle(spokes)
+		_ringLabels(
+			painter, look, cx, cy, R, ringValues, radius,
+			lambda v: f'{_format(v)}{_suffix(unit) if v == ringValues[-1] else ""}', sizes.ring, angle,
+		)
+
+	# The highest and lowest hours, written where they happen, pulled inside the rim so they cannot
+	# collide with the hour numbers hung just beyond it.
+	for i, text, lx, ly in placement:
+		x, y = points[i]
+		painter.setPen(QPen(look.ground(0.9), R * 0.007))
+		painter.setBrush(look.text)
+		painter.drawEllipse(QPointF(x, y), R * 0.024, R * 0.024)
+		_haloText(painter, text, lx, ly, look.text, _font(look.mono, sizes.ring * 0.9, bold=True))
 
 	# Now: a hand to the rim and a bright dot where the value is.
 	if now is not None:
@@ -437,15 +585,16 @@ def drawClock(
 		painter.drawLine(QPointF(*polarPoint(cx, cy, hole, degrees)), QPointF(*polarPoint(cx, cy, R, degrees)))
 		if current is not None:
 			x, y = polarPoint(cx, cy, radius(current), degrees)
-			painter.setPen(QPen(QColor(0, 0, 0, 220), R * 0.01))
+			painter.setPen(QPen(look.ground(0.9), R * 0.012))
 			painter.setBrush(look.accent if colorFor is None else colorFor(current))
-			painter.drawEllipse(QPointF(x, y), R * 0.04, R * 0.04)
+			painter.drawEllipse(QPointF(x, y), R * 0.042, R * 0.042)
 
 	if current is not None:
-		_text(painter, f'{_format(current)}{_suffix(unit)}', cx, cy, look.text, _font(look.mono, hole * 0.62, bold=True))
+		_text(painter, f'{_format(current)}{_suffix(unit)}', cx, cy, look.text, _font(look.mono, sizes.value * 1.25, bold=True))
 
 
 # Carousel ----------------------------------------------------------------------------------
+
 
 def drawCarousel(
 	painter: QPainter, look: Look, rect: QRectF, shown: Optional[float], view: float, points: int, readout: bool = True,

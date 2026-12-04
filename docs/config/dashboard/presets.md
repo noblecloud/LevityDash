@@ -86,7 +86,7 @@ These are in the app's `presets` folder. Copy one into your own `presets` folder
 | `range-bar` | A bar from today's low to its high with a marker for now, and a Low, Now, High row | `key`, `low`, `high`, `min`, `max`, `interval`, `gradient` |
 | `hour-column` | One hour of an hourly table: temperature, feels, rain chance, rate, gust | `label`, `offset`, `headGroup` |
 | `bar-stack` | A vertical stack of bars, for readout-bars that share a scale | `items`, `spacing` |
-| `polar-card` | A titled polar plot: rose, trail or clock | `title`, `plot`, `direction`, `speed`, `key`, `window` |
+| `polar-card` | A titled polar plot: rose, trail or clock | `title`, `plot`, `direction`, `speed`, `key`, `window`, `style`, `facing` |
 | `alert-strip` | A wide, short panel: a word, the reading behind it and context readings | `headline`, `color`, `key`, `items` |
 | `climate-card` | One room or chamber: temperature over its day, a humidity ring, dew point, gap, range | `title`, `id`, `temp_min`, `temp_max`, `humid_min`, `humid_max` |
 | `zone-dial`, `readout-bar`, `hero-readings` | A zoned dial, a captioned bar, a titled panel of four readings | See the files |

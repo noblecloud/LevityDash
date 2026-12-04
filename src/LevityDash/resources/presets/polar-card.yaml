@@ -12,6 +12,8 @@ props:
   key: {default: environment.temperature.temperature, type: key, doc: "The value round the clock (clock)"}
   window: {default: today, type: text, doc: "How much history it draws: today, 24h, 3d"}
   legend: {default: false, type: bool, doc: "Draw the legend of colours"}
+  style: {default: plain, type: text, doc: "plain, or vivid for a soft glow under the petals and the trail"}
+  facing: {default: '', type: text, doc: "Bearing drawn at the top (N, S, 180); empty is north up"}
   gradient:
     default:
       - {at: 0, color: '#1a8cff'}
@@ -36,5 +38,7 @@ template:
       key: $key
       window: $window
       legend: $legend
+      style: $style
+      facing: $facing
       gradient: $gradient
       geometry: {x: 0%, y: 8%, width: 100%, height: 92%}
