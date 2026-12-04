@@ -120,6 +120,18 @@ def _unit(dx: float, dy: float) -> tuple[float, float]:
 	return dx / n, dy / n
 
 
+def _shift2d(a, sx: int, sy: int):
+	"""`a` moved by (sx, sy) with zero fill: the raster twin of `path.translated`."""
+	import numpy as np
+	out = np.zeros_like(a)
+	h, w = a.shape[:2]
+	xs0, xs1 = max(0, sx), min(w, w + sx)
+	ys0, ys1 = max(0, sy), min(h, h + sy)
+	if xs1 > xs0 and ys1 > ys0:
+		out[ys0:ys1, xs0:xs1] = a[ys0 - sy:ys1 - sy, xs0 - sx:xs1 - sx]
+	return out
+
+
 class TextEffectLayer:
 	"""The children one text item has for its effect. Owned by the item; rebuilt when the outline changes."""
 
@@ -337,21 +349,24 @@ class TextEffectLayer:
 			rgb = np.empty((hh, w, 3), np.float32)
 			rgb[:] = (ink.redF(), ink.greenF(), ink.blueF())
 			if bevel is not None:
+				# The same nested strips a flat `bevel` draws (inside the face, piling up toward the edge), taken from
+				# the goo blob's own mask: the bevel rides on top of the goo shape instead of shading the gradient of
+				# its blur, which put a band outside the letters and read as a second, offset copy of the text.
 				bl = self._lightFor(bevel)
-				dx, dy = _unit(*self._lean(bl))          # the way a shadow falls; the light is the other way
-				band = max(1.0, bevel.depth * h * scale * 2.0)
-				height = _blur(blob, band)
-				gy, gx = np.gradient(height)
-				k = 1.4 * band
-				lit = np.clip((gx * dx + gy * dy) * k, -1, 1)   # gradient points inward: facing the light is along the fall
-				# A rounded surface, not an inner outline: the raw gradient saturates in a hairline at the edge, which
-				# reads as a second thin glyph inside the blob. Smoothstep spreads it across the whole band.
-				smooth = lit * lit * (3.0 - 2.0 * np.abs(lit))
-				face = np.clip(smooth, 0, 1)[..., None] * bevel.strength * (bl.strength or 1.0)
-				dark = np.clip(-smooth, 0, 1)[..., None] * bevel.strength * (bl.strength or 1.0)
+				dx, dy = _unit(*self._lean(bl))
+				face = np.zeros((hh, w), np.float32)
+				dark = np.zeros((hh, w), np.float32)
+				step = max(0.75, bevel.depth * h * scale)
+				for k in range(1, BEVEL_STEPS + 1):
+					f = step * k / BEVEL_STEPS
+					face += np.clip(blob - _shift2d(blob, int(round(-dx * f)), int(round(-dy * f))), 0, 1)
+					dark += np.clip(blob - _shift2d(blob, int(round(dx * f)), int(round(dy * f))), 0, 1)
+				share = bevel.strength * (bl.strength or 1.0) / BEVEL_STEPS
+				face = np.clip(face * share * 0.9, 0, 1)[..., None]
+				dark = np.clip(dark * share * 0.7, 0, 1)[..., None]
 				tone = _colour(bevel.color, QColor(120, 130, 160))
-				rgb = rgb + (1.0 - rgb) * face * 0.9
-				rgb = rgb + (np.array([tone.redF(), tone.greenF(), tone.blueF()], np.float32) - rgb) * dark * 0.8
+				rgb = rgb + (1.0 - rgb) * face * blob[..., None]
+				rgb = rgb + (np.array([tone.redF(), tone.greenF(), tone.blueF()], np.float32) - rgb) * dark * blob[..., None]
 			out = np.zeros((hh, w, 4), np.float32)
 			if shadow is not None:
 				sl = self._lightFor(shadow)
