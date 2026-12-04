@@ -124,7 +124,9 @@ TEMP_FONT = 'Allo Variable'
 
 def tempAxes(lo=200, hi=900, low='32°F', high='95°F', corner=True):
 	"""`corner` rounds the strokes as it warms."""
-	axes = {'range': [low, high], 'wght': [lo, hi], 'ROND': [0, 100], 'opsz': 32}
+	# The weight reaches its ends over a wider span than rounding does: cool days already read lean, and only real
+	# heat gets the heaviest face (at 65°F this is about 9% less ink than the same ends over 32–95°F).
+	axes = {'range': [low, high], 'wght': {'from': lo, 'to': hi, 'range': ['32°F', '120°F']}, 'ROND': [0, 100], 'opsz': 32}
 	if corner:
 		axes['corner'] = [0, 0.05]
 	return {'font-axes': axes}
