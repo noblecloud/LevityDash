@@ -1,5 +1,5 @@
 ---
-status: TODO
+status: DONE
 priority: normal
 depends_on: []
 finishes_after: []
