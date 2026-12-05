@@ -4013,6 +4013,13 @@ class DayLabels(HourLabels):
 		label.setFlag(QGraphicsItem.ItemSendsScenePositionChanges, False)
 		return label
 
+	def _set_fill_brush(self, brushes):
+		# The group refills every label's brush when the theme or the axis changes; that would fill the cutout in
+		# again, so the outline is re-applied after it, every time.
+		super(DayLabels, self)._set_fill_brush(brushes)
+		for label in self:
+			label.setOutline({'weight': 2.0})
+
 	def refresh(self):
 		if not self.enabled:
 			for i in self:
