@@ -119,6 +119,21 @@ void main() {
 
     float grey = dot(shown, LUMA);
     shown = clamp(mix(vec3(grey), shown, data3.w), 0.0, 1.0);
+    // Chromatic aberration across the whole pane, not only where the rim bends: red and blue are read a little
+    // apart along the radius from the centre, strongest at the edges and nothing at the very middle.
+    if (data3.z > 0.0) {
+        vec2 radial = fragCoord - centre;
+        float span = max(1.0, length(radial));
+        vec2 shift = radial / span * data3.z * min(halfSize.x, halfSize.y) * 0.006 * smoothstep(0.0, 0.25, span / max(halfSize.x, halfSize.y));
+        vec2 size2 = abs(data1.xy);
+        vec2 rp = base + shift, bp = base - shift;
+        if (data1.y < 0.0) {
+            rp.y = size2.y - rp.y;
+            bp.y = size2.y - bp.y;
+        }
+        shown.r = texture(tex, rp / size2).r;
+        shown.b = texture(tex, bp / size2).b;
+    }
     shown = mix(shown, unpackTint(data4.w), data4.y);
 
     // A hairline edge, and a faint light along the top and bottom of the rim (as macOS lights its glass).
