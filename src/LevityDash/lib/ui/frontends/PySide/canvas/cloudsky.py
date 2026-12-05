@@ -460,7 +460,7 @@ class CloudSkyLayer(QCanvasPainterWidget):
 		cards = []
 		for border in list(getattr(scene, '_glassBorders', ()) or ()):
 			try:
-				glass = getattr(border, '_glass', None)
+				glass = border.glassFace() if hasattr(border, 'glassFace') else getattr(border, '_glass', None)
 				if border.scene() is not scene or not border.isVisible() or not self.drawsGlass(glass) or not border._glassed():
 					continue
 				local = border.path().boundingRect()

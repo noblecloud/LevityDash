@@ -205,6 +205,22 @@ class Border(QGraphicsPathItem, Stateful, tag=...):
 			gen = self._groundGen = getattr(self.scene(), '_skyGeneration', 0)
 		return gen
 
+	def glassFace(self) -> 'Glass | None':
+		"""The glass this card shows, tinted with its own fill when the glass names no tint.
+
+		A card's fill colour stays the card's colour when it becomes glass: a `glass` written without `tint` takes the
+		border's `fill` colour and its alpha as `tint-amount`, so turning a tinted card into glass keeps the tint.
+		"""
+		glass = getattr(self, '_glass', None)
+		fill = getattr(self, '_fill', None)
+		if glass is None or fill is None:
+			return glass
+		if glass.tint != (1.0, 1.0, 1.0):
+			return glass
+		from dataclasses import replace
+		color = fill.QColor
+		return replace(glass, tint=(color.redF(), color.greenF(), color.blueF()), tintAmount=color.alphaF())
+
 	def _paintGlass(self, painter) -> None:
 		"""The face of the card: the scene's ground behind it, blurred and bent (`lib/ui/glass.py`), drawn as one image.
 		Built again only when the card's size, place, style or the ground changes."""
@@ -213,12 +229,12 @@ class Border(QGraphicsPathItem, Stateful, tag=...):
 			return
 		scene.glassBorders.add(self)
 		layer = getattr(scene, 'skyLayer', None)
-		if layer is not None and hasattr(layer, 'drawsGlass') and layer.drawsGlass(self._glass):
+		if layer is not None and hasattr(layer, 'drawsGlass') and layer.drawsGlass(self.glassFace()):
 			return  # the cloud sky layer under the view draws this card's face on the GPU, every frame
 		rect = self.path().boundingRect()
 		scale = round(painter.worldTransform().m11()*(painter.device().devicePixelRatioF() if painter.device() else 1.0), 2) or 1.0
 		origin = self.mapToScene(rect.topLeft())
-		key = (rect.width(), rect.height(), round(origin.x()), round(origin.y()), scale, self._glass.key(), self.radius_px(rect), self.corners, scene.groundVersion, self._groundGeneration())
+		key = (rect.width(), rect.height(), round(origin.x()), round(origin.y()), scale, (self.glassFace() or self._glass).key(), self.radius_px(rect), self.corners, scene.groundVersion, self._groundGeneration())
 		face = getattr(self, '_face', None)
 		if face is None or face[0] != key:
 			from LevityDash.lib.ui import glass as glassFaces
@@ -226,7 +242,7 @@ class Border(QGraphicsPathItem, Stateful, tag=...):
 			ground = scene.groundArray(scale)
 			w, h = max(1, round(rect.width()*scale)), max(1, round(rect.height()*scale))
 			x, y = round((origin.x() - scene.sceneRect().x())*scale), round((origin.y() - scene.sceneRect().y())*scale)
-			pixels = np.ascontiguousarray((glassFaces.render(ground, x, y, w, h, self.radius_px(rect)*scale, self._glass, self.corners == 'squircle')*255 + .5).astype(np.uint8))
+			pixels = np.ascontiguousarray((glassFaces.render(ground, x, y, w, h, self.radius_px(rect)*scale, self.glassFace(), self.corners == 'squircle')*255 + .5).astype(np.uint8))
 			image = QImage(pixels.data, w, h, w*4, QImage.Format_RGBA8888).copy()
 			image.setDevicePixelRatio(scale)
 			face = self._face = (key, image)
