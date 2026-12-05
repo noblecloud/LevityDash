@@ -344,6 +344,19 @@ class Band(Panel, tag='band'):
 		views = scene.views() if scene is not None else []
 		return max((view.devicePixelRatioF() * view.transform().m11() for view in views), default=1.0) or 1.0
 
+	@staticmethod
+	def _hasGlass(item) -> bool:
+		"""Whether `item` or anything below it is a glass card: its face is drawn by the cloud sky layer behind the
+		scene, so a picture of it would come out with no face at all."""
+		glassed = getattr(item, '_glassed', None)
+		if callable(glassed):
+			try:
+				if glassed():
+					return True
+			except Exception:
+				pass
+		return any(Band._hasGlass(child) for child in item.childItems())
+
 	def _freeze(self) -> None:
 		"""Before a step: draw each item once and slide the pictures, so a frame is a few blits instead of
 		repainting every item in every card. An item that cannot be drawn this way (it has an effect) moves live."""
@@ -352,6 +365,8 @@ class Band(Panel, tag='band'):
 			return
 		scale = self._deviceScale()
 		for child in self.shown:
+			if self._hasGlass(child):
+				continue  # its face is painted by the sky layer, so it must move live
 			try:
 				drawn = renderSubtree(child, scale)
 			except Exception:

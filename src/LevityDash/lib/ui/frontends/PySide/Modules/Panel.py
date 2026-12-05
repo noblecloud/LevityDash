@@ -219,7 +219,8 @@ class Border(QGraphicsPathItem, Stateful, tag=...):
 			return glass
 		from dataclasses import replace
 		color = fill.QColor
-		return replace(glass, tint=(color.redF(), color.greenF(), color.blueF()), tintAmount=color.alphaF())
+		amount = glass.tintAmount if glass.tintAmount != 0.22 else color.alphaF()  # an explicit amount wins
+		return replace(glass, tint=(color.redF(), color.greenF(), color.blueF()), tintAmount=amount)
 
 	def _paintGlass(self, painter) -> None:
 		"""The face of the card: the scene's ground behind it, blurred and bent (`lib/ui/glass.py`), drawn as one image.
