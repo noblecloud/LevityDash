@@ -3984,6 +3984,17 @@ class HourLabels(AnnotationLabels[TimestampLabel]):
 
 
 # Section Day Labels
+def _applyDayCutout(label) -> None:
+	"""A day name as a die-cut hole in the dashboard: the glyphs are a shallow backing tone (a little lighter than
+	the sky) and a small bevel, lit from below, leaves the top inner edges in shadow, so the cut reads as depth
+	rather than as a drawn word."""
+	from PySide6.QtGui import QBrush, QColor
+	from LevityDash.lib.ui.text_effect import TextEffect
+	label.setOutline(None)
+	label.setBrush(QBrush(QColor(255, 255, 255, 34)))
+	label.setTextEffect(TextEffect('bevel', depth=0.02, strength=0.75, color='#000000', light='bottom'))
+
+
 class DayLabels(HourLabels):
 	__defaults__ = {
 		'position': DisplayPosition.Top,
@@ -4006,19 +4017,17 @@ class DayLabels(HourLabels):
 		kwargs['scaleToFit'] = True
 		kwargs['format'] = '%a'
 		label = TimestampLabel(labelGroup=self, data=self, spread=self.spread, **kwargs)
-		# A cutout, not a filled word: the day name is a hollow line of its own colour, so the sky and the plot read
-		# through it like a stencil knocked out of the graph.
-		label.setOutline({'weight': 2.0})
+		_applyDayCutout(label)
 		# label.setFlag(QGraphicsItem.ItemSendsGeometryChanges, False)
 		label.setFlag(QGraphicsItem.ItemSendsScenePositionChanges, False)
 		return label
 
 	def _set_fill_brush(self, brushes):
 		# The group refills every label's brush when the theme or the axis changes; that would fill the cutout in
-		# again, so the outline is re-applied after it, every time.
+		# again, so the cutout is re-applied after it, every time.
 		super(DayLabels, self)._set_fill_brush(brushes)
 		for label in self:
-			label.setOutline({'weight': 2.0})
+			_applyDayCutout(label)
 
 	def refresh(self):
 		if not self.enabled:
