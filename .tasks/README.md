@@ -6,7 +6,7 @@ Task 15 (finish the brighter sky: white cores, solid moon, no giant Venus) added
 
 Task 07 (global facing-direction) added 12-02 later in the day.
 
-Tasks 08-11 (bands-card mini graph feedback) added 12-02: 08 layered cascade (cloud cover, soil temp), 09 sun/moon altitude instead of light level, 10 flat wind graph, 11 round-the-clock card (depends on 04). Pressure mini graph stays as is. Task 12 (wind polar restyle and readable labels; shares the engine with the clock card) added too. Task 13 (aircraft basemap: coast/borders/roads, vector, cached, offline-safe) also added.
+Tasks 08-11 (bands-card mini graph feedback) added 12-02: 08 layered cascade (cloud cover, soil temp), 09 sun/moon altitude instead of light level, 10 flat wind graph, 11 round-the-clock card (depends on 04). Pressure mini graph stays as is. Task 12 (wind polar restyle and readable labels; shares the engine with the clock card) added too. Task 13 (aircraft basemap: coast/borders/roads, vector, cached, offline-safe) also added. Task 14 (aircraft owner on label, optional ignore list) added later, after 13.
 
 Task 16 (text effect lab applet) added 12-04: planned, not started, low priority.
 
