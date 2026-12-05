@@ -3991,8 +3991,8 @@ def _applyDayCutout(label) -> None:
 	from PySide6.QtGui import QBrush, QColor
 	from LevityDash.lib.ui.text_effect import TextEffect
 	label.setOutline(None)
-	label.setBrush(QBrush(QColor(255, 255, 255, 34)))
-	label.setTextEffect(TextEffect('bevel', depth=0.02, strength=0.75, color='#000000', light='bottom'))
+	label.setBrush(QBrush(QColor(255, 255, 255, 64)))
+	label.setTextEffect(TextEffect('bevel', depth=0.025, strength=1.0, color='#000000', light='bottom'))
 
 
 class DayLabels(HourLabels):
