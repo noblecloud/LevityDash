@@ -24,7 +24,7 @@ STYLES = ('frost', 'liquid')
 class Glass:
 	style: str = 'frost'
 	tint: tuple[float, float, float] = (0.04, 0.07, 0.13)   # what the pane is stained with
-	tintAmount: float = 0.26                                  # 0 clear .. 1 solid tint
+	tintAmount: float = 0.20                                  # 0 clear .. 1 solid tint
 	blur: float = 0.045                                       # share of the short side (the blur radius)
 	refraction: float = 0.20                                  # share of the short side the rim pushes the ground inward (liquid)
 	shine: float = 1.0                                        # strength of the rim and sheen
