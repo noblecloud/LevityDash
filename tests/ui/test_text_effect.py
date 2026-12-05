@@ -378,3 +378,24 @@ def test_goo_surface_and_models_build(dashboard, sandbox):
 		label = labelIn(sandbox, '8:', **{'text-effect': spec})
 		children = effectChildren(label.textBox)
 		assert len(children) == 1 and not children[0].pixmap().isNull()
+
+
+def test_a_goo_label_changes_in_its_own_lit_ink_never_black(dashboard, sandbox):
+	"""With `text-effect: goo` the item paints no glyphs (its brush is empty), so the change animation must take the
+	goo's ink and pipeline: before 12-05 its frames came out black."""
+	import numpy as np
+	label = labelIn(sandbox, '71°', **{'color': '#fbf7ec', 'change-animation': 'goo 600ms',
+	                                   'text-effect': [{'style': 'goo', 'spread': 0.012}, {'style': 'bevel'}]})
+	box = label.textBox
+	box.value = '72°'
+	for _ in range(3):
+		QTest.qWait(60)
+		dashboard.app.processEvents()
+	effect = box._changeAnimator.effect
+	image = effect.shown.pixmap().toImage().convertToFormat(effect.shown.pixmap().toImage().Format.Format_RGBA8888)
+	rgba = np.frombuffer(image.constBits(), np.uint8).reshape(image.height(), image.bytesPerLine())[:, :image.width() * 4].reshape(image.height(), image.width(), 4)
+	solid = rgba[rgba[..., 3] > 250]
+	assert len(solid) and solid[..., :3].mean() > 180   # cream, lit; not black
+	QTest.qWait(700)
+	dashboard.app.processEvents()
+	assert not box._changeAnimator.running
