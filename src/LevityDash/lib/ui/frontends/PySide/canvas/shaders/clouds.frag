@@ -339,7 +339,17 @@ vec3 march(vec3 rd, Layer L, int steps, float mu, vec3 sunDir, vec3 sunCol, vec3
                 a *= 0.5; b *= 0.35; c *= 0.5;
             }
             Ls *= mix(0.55, 1.0, 1.0 - exp(-d * 6.0)) * L.grey;
-            Ls += mix(ambBot, ambTop, h) * (0.55 + 0.45 * h) * mix(0.75, 1.0, L.grey);
+            // Crease occlusion (after cloud-surfing, MIT): one coarse density probe a little towards the viewer
+            // and up. Dense there means cloud on several sides, a fold between lumps: its sky light dims to a
+            // blue-grey. Thin there means a bulge: it keeps its light and catches a brighter rim of sun.
+            float occ = 1.0;
+            if (L.kind != 2 && L.kind != 5) {
+                float po = 0.16 * (L.top - L.base);
+                float dB = density(p - rd * po + vec3(0.0, po * 0.4, 0.0), L, true);
+                occ = max(exp(-dB * 2.2), 0.28);
+                Ls *= mix(0.62, 1.15, occ);
+            }
+            Ls += mix(ambBot, ambTop, h) * (0.55 + 0.45 * h) * mix(0.75, 1.0, L.grey) * occ;
             float s = exp(-d * L.extinction * dt);
             acc += transmit * Ls * (1.0 - s);
             transmit *= s;
