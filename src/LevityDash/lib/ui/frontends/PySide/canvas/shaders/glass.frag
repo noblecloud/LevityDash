@@ -80,11 +80,10 @@ void main() {
     float turn = min(max(radius, depth), min(halfSize.x, halfSize.y));
     vec2 o = outward(p, halfSize, turn, e);
     float x = clamp(-edge / depth, 0.0, 1.0);
-    // The rim pulls the ground in from further inside, falling as (1-x)^2 (1 + (1-x)) to nothing at the
-    // bevel's inner edge: the lines bend smoothly into the rim and pile up there, rather than one line being
-    // smeared along it. `bend` 1 is the most (half the bevel at the rim's own pixel, before the curve).
+    // The bend is the system's own (Glisse's shader): a point `x` of the way in from the rim shows what is
+    // `bend * (1 - sqrt((2 - x) * x))` further in, so the whole bevel bends, not just its outer lip.
     float u = 1.0 - x;
-    float pull = 0.48 * min(data3.y, depth) * u * u * (1.0 + u);
+    float pull = min(data3.y, depth) * (1.0 - sqrt((2.0 - x) * x));
     // In a corner every pixel pulls toward the same point and the ground gathers into a bright pillow there;
     // split into colours it reads as a rainbow blob, so the corners keep their colour together.
     vec2 q = abs(p) - halfSize + turn;
@@ -124,7 +123,7 @@ void main() {
     if (data3.z > 0.0) {
         vec2 radial = fragCoord - centre;
         float span = max(1.0, length(radial));
-        vec2 shift = radial / span * data3.z * min(halfSize.x, halfSize.y) * 0.006 * smoothstep(0.0, 0.25, span / max(halfSize.x, halfSize.y));
+        vec2 shift = radial / span * data3.z * min(halfSize.x, halfSize.y) * 0.02 * smoothstep(0.0, 0.08, span / max(halfSize.x, halfSize.y));
         vec2 size2 = abs(data1.xy);
         vec2 rp = base + shift, bp = base - shift;
         if (data1.y < 0.0) {
