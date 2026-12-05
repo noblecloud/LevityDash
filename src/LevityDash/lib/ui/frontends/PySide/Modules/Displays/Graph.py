@@ -1209,8 +1209,11 @@ class SunShadow(SoftShadow):
 		light = lightlib.current()
 		dx, dy = lightlib.lean(light)
 		height = owner.boundingRect().height() if owner is not None else 0.0
-		reach = (height or 1.0) * 0.03
+		reach = (height or 1.0) * 0.05
 		self.setOffset(dx * reach, dy * reach)
+		# The blur is the shadow's own size, so it follows the reach: a low sun throws a wide, far shadow, a high
+		# sun a tight one. Fixed at 60 it only ever read as an even halo, which is why the old shadow looked harsh.
+		self.setBlurRadius(max(18.0, min(60.0, reach * 1.6)))
 		color = QColor(0, 0, 0)
 		color.setAlphaF(min(0.7, 0.45 * max(0.25, light.strength)))
 		self.setColor(color)
