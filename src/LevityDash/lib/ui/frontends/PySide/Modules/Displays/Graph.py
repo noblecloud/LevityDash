@@ -1196,7 +1196,27 @@ class PlotTip(QToolTip):
 
 
 Effect = TypeVar('Effect', bound=QGraphicsEffect)
-PlotShadow = SoftShadow
+
+
+class SunShadow(SoftShadow):
+	"""The plot's drop shadow, pointed away from the real sun. It is built fresh for every bake, so it reads the
+	light as it is then: a low sun throws the shadow long and sideways, a high one drops it short, and it fades
+	with the light's strength (a moonlit night keeps a soft one rather than none)."""
+
+	def __init__(self, owner=None, *args, **kwargs):
+		super().__init__(owner=owner, *args, **kwargs)
+		from LevityDash.lib import light as lightlib
+		light = lightlib.current()
+		dx, dy = lightlib.lean(light)
+		height = owner.boundingRect().height() if owner is not None else 0.0
+		reach = (height or 1.0) * 0.03
+		self.setOffset(dx * reach, dy * reach)
+		color = QColor(0, 0, 0)
+		color.setAlphaF(min(0.7, 0.45 * max(0.25, light.strength)))
+		self.setColor(color)
+
+
+PlotShadow = SunShadow
 
 _shadow_renderer_scene: Optional['RendererScene'] = None
 
