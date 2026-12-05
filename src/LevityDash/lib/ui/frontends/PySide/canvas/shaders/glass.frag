@@ -123,9 +123,10 @@ void main() {
 
     // A hairline edge, and a faint light along the top and bottom of the rim (as macOS lights its glass).
     if (haze > 0.0) {
-        // A milky haze, thickest at the rim and toward the top, fading to clear in the middle.
+        // A haze in the card's own tint (not white), thickest at the rim and toward the top and fading to clear in
+        // the middle, so a tinted card hazes in its own colour.
         float top = clamp(0.5 - p.y / data2.y, 0.0, 1.0);
-        shown = mix(shown, vec3(1.0), haze * (0.06 + 0.30 * u * u + 0.10 * top));
+        shown = mix(shown, unpackTint(data4.w), haze * (0.06 + 0.30 * u * u + 0.10 * top));
     }
     if (shine > 0.0) {
         // Specular light: a bright line hugging the rim, fading inward over a few pixels, brightest where the
