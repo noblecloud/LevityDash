@@ -3984,15 +3984,29 @@ class HourLabels(AnnotationLabels[TimestampLabel]):
 
 
 # Section Day Labels
-def _applyDayCutout(label) -> None:
-	"""A day name as a die-cut hole in the dashboard: the glyphs are a shallow backing tone (a little lighter than
-	the sky) and a small bevel, lit from below, leaves the top inner edges in shadow, so the cut reads as depth
-	rather than as a drawn word."""
-	from PySide6.QtGui import QBrush, QColor
-	from LevityDash.lib.ui.text_effect import TextEffect
-	label.setOutline(None)
-	label.setBrush(QBrush(QColor(255, 255, 255, 64)))
-	label.setTextEffect(TextEffect('bevel', depth=0.025, strength=1.0, color='#000000', light='bottom'))
+class DayLabel(TimestampLabel):
+	"""A day name as a die-cut hole in the dashboard, not a word drawn on it.
+
+	The glyph is filled with a shallow backing tone; inside its top edge a dark sliver is the shadow the surface
+	casts into the hole, and inside its bottom edge a light sliver is the cut edge catching the light. Both slivers
+	are the letter path minus the same path nudged a pixel or two, so they follow every curve of the glyph.
+	"""
+
+	cutout = 0.02  # the sliver's width, a share of the glyph height
+
+	def paint(self, painter: 'QPainter', option, widget=None):
+		path = self.path()
+		if path.isEmpty():
+			return
+		painter.save()
+		painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+		painter.fillPath(path, QBrush(QColor(255, 255, 255, 72)))
+		depth = max(1.0, path.boundingRect().height() * self.cutout)
+		dark = path.subtracted(path.translated(0.0, depth))
+		painter.fillPath(dark, QBrush(QColor(0, 0, 0, 170)))
+		light = path.subtracted(path.translated(0.0, -depth))
+		painter.fillPath(light, QBrush(QColor(255, 255, 255, 90)))
+		painter.restore()
 
 
 class DayLabels(HourLabels):
@@ -4016,18 +4030,14 @@ class DayLabels(HourLabels):
 			kwargs['value'] = now()
 		kwargs['scaleToFit'] = True
 		kwargs['format'] = '%a'
-		label = TimestampLabel(labelGroup=self, data=self, spread=self.spread, **kwargs)
-		_applyDayCutout(label)
+		label = DayLabel(labelGroup=self, data=self, spread=self.spread, **kwargs)
 		# label.setFlag(QGraphicsItem.ItemSendsGeometryChanges, False)
 		label.setFlag(QGraphicsItem.ItemSendsScenePositionChanges, False)
 		return label
 
 	def _set_fill_brush(self, brushes):
-		# The group refills every label's brush when the theme or the axis changes; that would fill the cutout in
-		# again, so the cutout is re-applied after it, every time.
-		super(DayLabels, self)._set_fill_brush(brushes)
-		for label in self:
-			_applyDayCutout(label)
+		# The cutout paints itself, so a group refill has nothing to do here.
+		return
 
 	def refresh(self):
 		if not self.enabled:
