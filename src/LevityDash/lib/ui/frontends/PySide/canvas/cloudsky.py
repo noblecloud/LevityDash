@@ -525,7 +525,8 @@ class CloudSkyLayer(QCanvasPainterWidget):
 		cards = self._glassCards()
 		if not getattr(self, '_glassLogged', False):
 			self._glassLogged = True
-			borders = getattr(self.scene(), '_glassBorders', None) if self.scene() is not None else None
+			scene = self.view.scene()
+			borders = getattr(scene, '_glassBorders', None) if scene is not None else None
 			log.warning(f'glass: brush={self.glassBrush is not None} borders={None if borders is None else len(borders)} cards={len(cards or [])}')
 		if not cards:
 			return
