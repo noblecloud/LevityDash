@@ -39,19 +39,39 @@ text-effect: {style: extrude, depth: 0.12, light: top-left, color: "#334"}
 | `spread` | `bevel` only: how large and soft the shading is, a share of the text height (0, a crisp edge). |
 | `strength` | 0 to 3: how visible it is (1); past 1 the lit and dark edges overdrive. |
 | `color` | The shadow, the dark side of an emboss or bevel, or the extruded side. Black, or a darker tone of the text, when unset. |
-| `erode` | `goo` only: how far the solid core pulls in from the letters, as a share of the text height (0.03). Raise it to open a gap between the core and the glow; independent of `depth`. |
-| `wobble` | `goo` only: how far the blob's outer edge wobbles, as a share of the text height (0, smooth). The letters themselves never move: only the goo around them. |
-| `wobble-size` | `goo` only: the size of one ripple of the edge, as a share of the text height (0.3). Small is fizzy, large is a slow swell. |
-| `wobble-speed` | `goo` only: wobbles per second, 0 to 4 (0). At 0 the edge is irregular but still; above 0 it ripples. |
-| `liquidity` | `goo` only, 0 to 1 (0.5): how readily the letters flow together. Low is stiff: the goo hugs the letters. High is runny: it pools across gaps and fills in thin strokes. It sets where the finish cut lands. |
-| `viscosity` | `goo` only, 0 to 1 (0.5): how thick the liquid is. Low is watery: crisp edge, thin necks between letters, lively wobble. High is syrup: round, soft, thick, and the wobble is small and slow. It sets the width of the cut, the size of the smoothing and the wobble. |
-| `spread` | `goo`: how far the liquid reaches past the letters, a share of the text height; `depth` when not set. (`bevel`: how soft its shading is.) |
-| `blur` | `goo` only: the width of the smoothing, a share of the text height. Unset, it follows `spread` and `viscosity`. |
-| `blur-shape` | `goo` only: the kernel of the smoothing: `box` (flat, quick, squarer bridges), `tent`, `gaussian` (soft, the default) or `exponential` (long tails: letters far apart still pull on each other, so it bridges wider gaps and looks the most like liquid). |
-| `blur-aspect` | `goo` only, 0.25 to 4 (1): the smoothing's height over its width. Above 1 the liquid pools downward like a drip, below 1 it spreads sideways. |
-| `smooth` | `goo` only: a last softening of the edge after the cut, a share of the text height (0). |
-| `erode`, `edge`, `cut`, `range` | `goo` only, the finer controls the three above are built from. `erode`: how far the solid core pulls in from the letters. `edge`: how fast the halo dies off. `cut` and `range`: where the finish cut lands and how wide it is; when set they override `liquidity` and `viscosity`. |
 | `light` | Where the light comes from: `sun`, `top`, `top-left`, `top-right` or `{azimuth: 120, altitude: 30}` in degrees. A `shadow` follows the sun unless told otherwise; the other styles are lit from the top left unless you write `light: sun`. |
+
+### Goo properties
+
+Grouped as the lab groups them, in the order the picture is built. Every size is a share of the text height.
+
+| Property | |
+|---|---|
+| `model` | `field` (default): every part of the letters pulls, the pulls add up (metaballs), so parts join only where they are close and keep their own shape where they are not. `ramp`: the first goo, one ramp out from the nearest letter, blurred and cut; it reads `edge`, `cut` and `range`. |
+| `spread` | How far the liquid reaches past the letters (`depth` when unset). In the field model this is exact: a lone stroke grows by this much. |
+| `liquidity` | 0 to 1 (0.5): how readily the letters flow together. Sets `merge` (field) or the cut (ramp). |
+| `viscosity` | 0 to 1 (0.5): watery to syrup. Sets `round` (field) or the cut width and blur (ramp), and slows and shrinks the wobble. |
+| `merge` | Field: the falloff length of each part's pull. Two parts closer than about 1.4 × `merge` run together. Unset: 0.004 + 0.03 × liquidity. |
+| `round` | Field: how much corners round off and necks fill in (a blur of the distance field). Unset: 0.004 + 0.03 × viscosity. |
+| `erode` | The eroded core (0.03): the letters are pulled in by this much before they pull on each other, then grown back. Corners round by this much, and the core is laid back over the result so nothing thins away. |
+| `edge`, `cut`, `range` | Ramp only: how hard the ramp dies off, and where and how wide it and the finish are cut (one knob for both; auto from liquidity and viscosity). |
+| `blur` | The finish blur, then a threshold. Field: 0 is off. Ramp: unset follows spread and viscosity. |
+| `blur-shape` | The finish blur's kernel: `box`, `tent`, `gaussian` (default) or `exponential` (long tails, bridges wider gaps). |
+| `blur-aspect` | 0.25 to 4 (1): the blur's height over its width. Above 1 it pools downward like a drip. |
+| `finish-cut` | Field: where the threshold after the finish blur cuts, 0 to 1 (0.5). Lower keeps more of the blurred liquid: fatter and more joined. |
+| `finish-range` | Field: how wide that threshold is (0.04). Small is a crisp edge, large keeps the blur soft. |
+| `smooth` | A last softening of the edge after the cut (0). |
+| `supersample` | 1 to 4 (2): the picture is built this many times finer and scaled down, for a clean edge. 3 and 4 are slower. |
+| `shading` | With a `bevel` in the list: `surface` (default), a rounded height field lit with real normals; `strips`, the flat bevel's nested strips. |
+| `dome` | Surface: how far in from the edge the surface curves. Unset: 2.5 × the bevel's `depth`. |
+| `relief` | Surface, 0.05 to 2 (0.6): how high the dome stands for its width. Low is a soft pillow, high a steep round edge. |
+| `gloss` | Surface, 0 to 2 (0): a specular highlight where the surface faces halfway between the light and you. Shows best on a coloured ink; a near-white ink has nowhere brighter to go. |
+| `shine` | Surface, 0 to 1 (0.6): how tight the highlight is, from broad satin to a pin-point. |
+| `rim` | Surface, 0 to 2 (0): light where the surface turns away at the edge, as a liquid glows at its rim. |
+| `ambient` | Surface, 0 to 1 (0): lifts the shaded side. |
+| `strength` | 0 to 1: the blob's opacity. |
+| `wobble`, `wobble-size`, `wobble-speed`, `wobble-frames` | How far the liquid's outer edge wobbles, the size of a ripple, ripples a second, and pictures in the loop (10). The letters never move, only the liquid past them. |
+
 
 Every size is a share of the text's height, never pixels, so a label looks the same at any size. A size written in pixels is rejected. The property cascades through `shared:` like any label property.
 
@@ -69,7 +89,7 @@ A list stacks effects, drawn in order:
 
 ```yaml
 text-effect:
-  - {style: goo, depth: 0.035}
+  - {style: goo, spread: 0.012}
   - {style: bevel, depth: 0.04, color: '#8f98b0'}
   - {style: shadow, depth: 0.2, softness: 0.09}
 ```
@@ -86,15 +106,22 @@ Nothing here uses `paint()` in Python or a `QGraphicsEffect`, so a dashboard ful
 - `bevel` is six nested strips: each is the part of the letters within a distance of the edge toward (lit) or away from (shaded) the light, found by subtracting the outline moved toward the light from itself. The strips pile up at the edge, so the light fades smoothly inward.
 - `extrude` sweeps the outline along the shadow direction in six steps.
 
-**Goo.** Gooey letters are a *metaball*: blur a mask of the letters and cut it at a threshold, and shapes that are close run together into rounded blobs. It is done in `numpy` on one picture the size of the text, made when the text is built:
+**Goo.** One picture, made in `numpy`/`scipy` when the text is built (capped at 160,000 pixels before supersampling):
 
-1. The letters are drawn into an 8 bit mask at the display's pixel scale (capped at 160,000 pixels).
-2. The mask is blurred and cut a little under 0.5, with a steep gain (the edge is only about 1/40 of the intensity wide, so it stays crisp). The cut is under half so thin strokes keep their weight.
-3. The letters are laid back over the blob, so a stroke is never thinner than the font draws it.
+1. The letters are drawn into a mask at `supersample` × the display's pixel scale.
+2. **The eroded core.** The letters are pulled in by `erode` (a distance transform, keeping what is deeper than that).
+3. **The field** (`model: field`). Each connected part of the core gets its own signed distance field *dᵢ*, and the parts are joined with an exponential smooth minimum, *−k·log Σ exp(−dᵢ/k)* with *k* = `merge`. That is a sum of falloffs, one per part: a part alone keeps its exact shape (its own term is the whole sum), and two parts' pulls add up only where they are close, which is where a neck forms. It is computed from the nearest part outward so it never overflows, and each part's distance only in its box plus 12·*k*, past which its pull is under e⁻¹².
+4. `round` blurs that distance field: convex corners pull in, concave ones and necks fill.
+5. The field is grown back by `erode + spread`, the wobble added in the band outside the letters only, and turned into coverage with a one-pixel anti-aliased edge.
+6. **The finish** (optional, `blur` > 0): the coverage is blurred with the chosen kernel and cut again at `finish-cut` ± `finish-range`/2. This is the classic "blur then threshold" goo filter, with its own knob.
+7. The eroded core grown back (the letters, with rounded corners) is laid over the result with `max`, so the picture can never thin away.
+8. **The surface.** The distance in from the blob's edge becomes a height: a quarter circle `dome` wide and `relief` × `dome` high, softened so the middle of a stroke has no crease. Its normals are lit by the bevel's light: diffuse (mixed toward white facing the light and toward the bevel's `color` away from it, by the bevel's `strength`), Blinn-Phong specular (`gloss`, `shine`) and a Fresnel-like rim (`rim`).
+9. A `shadow` is the blob moved along the shadow direction and blurred, composited under it.
+10. The picture is averaged back down by `supersample` (it is premultiplied, so a plain mean is right) and shown as one pixmap item.
 
-A `bevel` in the same list is shaded from this blob: blur the blob into a height field, take its gradient, and light it from the light's direction. Where the surface tilts toward the light it is mixed toward white, away from it toward `color`. The blur radius is the bevel's `depth`, so a bigger depth is a rounder, softer edge. A `shadow` is the blob moved along the shadow direction and blurred, composited under it, so it floats clear of the blob like a hovering drop.
+The `ramp` model replaces 3 to 5 with the first goo: a linear ramp out from the eroded core to `erode + spread`, moved by `cut`/`range` and shaped by `edge`, then always blurred and cut with the same `cut`/`range`. Because the ramp and the finish share one cut, they cannot be tuned apart; that and the nearest-letter ramp (letters do not add up, so a bridge is only blur) are why the field model replaced it.
 
-**Wobble.** `wobble` adds a smooth noise field to the blurred mask before the cut, so the threshold contour, which is the blob's outer edge, ripples. The field is a handful of travelling sine waves of different directions, each with a whole number of cycles over the loop, so it repeats seamlessly. `wobble-size` is the wavelength, `wobble` the amplitude (as a shift of the cut, scaled by the blur radius so it moves the edge by about that share of the height). The letters are laid back over the blob after the cut, so wobble can only move the edge outward from them. With `wobble-speed` above 0, ten frames of the loop are made up front (so a build costs ten times more) and one timer swaps the pictures at about 15 per second; with it at 0 there is one frame and no timer.
+**Wobble.** `wobble` adds a smooth noise field to the distance field in the band outside the letters, so the blob's outer edge ripples. The field is a handful of travelling sine waves of different directions, each with a whole number of cycles over the loop, so it repeats seamlessly. `wobble-size` is the wavelength, `wobble` the amplitude (as a shift of the cut, scaled by the blur radius so it moves the edge by about that share of the height). The letters are laid back over the blob after the cut, so wobble can only move the edge outward from them. With `wobble-speed` above 0, `wobble-frames` frames of the loop are made up front (so a build costs ten times more) and one timer swaps the pictures at about 15 per second; with it at 0 there is one frame and no timer.
 
 The result is one pixmap item, so a minute change is one picture swap. A vector version (stroking the outline out and back, a morphological closing) was tried first and abandoned: Qt's path booleans leave thin strings between letters where two strokes overlap, and it took tens of seconds to build a clock.
 
@@ -102,7 +129,7 @@ The result is one pixmap item, so a minute change is one picture swap. A vector 
 
 `change-animation: goo` uses the same technique to move between two texts. At the start of a change, the old and new text are drawn into two masks. For each of 8 to 16 frames the masks are mixed (`old * (1 - k) + new * k`), blurred (the blur grows to a peak in the middle and back to nothing), and cut at `0.3 * max(1 - k, k)`: the threshold follows whichever text is stronger, so neither vanishes while the other is still weak. The first and last frames are the plain masks, so the change starts and ends exactly on the text. Every frame is made up front as a pixmap; playing it is one `setPixmap` per tick. With `text-effect: goo` the final blob and the last frame of the transition share one threshold, so the text settles into the same shape.
 
-Tuning lives at the top of `texteffect.py` (`GOO_CUT`, `GOO_GAIN`, `MAX_GOO_PIXELS`) and in `_Goo` in `valuechange.py` (`BLUR`, `GAIN`). A higher gain is a harder edge; a lower cut is fatter blobs.
+Tuning lives at the top of `texteffect.py` (`MAX_GOO_PIXELS`) and in `_Goo` in `valuechange.py` (`BLUR`, `GAIN`). A higher gain is a harder edge; a lower cut is fatter blobs.
 
 ## Making milk
 
@@ -114,12 +141,12 @@ font-axes: {wght: 900, ROND: 100}   # heavy and fully round
 corner: 0.05
 color: '#fbf7ec'                    # cream, not white
 text-effect:
-  - {style: goo, depth: 0.035}
-  - {style: bevel, depth: 0.04, color: '#8f98b0'}
+  - {style: goo, spread: 0.012}
+  - {style: bevel, depth: 0.04, color: '#8f98b0', strength: 0.9}
   - {style: shadow, depth: 0.2, softness: 0.09, color: '#0c1424'}
 ```
 
-Keep the goo `depth` small so the digits stay legible: at 0.07 the 4's hole fills and neighbours fuse. A cream face with a cool grey-blue shade and a dark blue shadow reads as milk; pure white and black read as plastic.
+Keep the goo `spread` small so the digits stay legible: past about 0.03 the 4's hole fills and neighbours fuse. For milk that pools, raise `liquidity` (or `merge`) rather than `spread`. For a glossy liquid, use a coloured ink with `gloss: 0.8`; a near-white ink cannot show a highlight. A cream face with a cool grey-blue shade and a dark blue shadow reads as milk; pure white and black read as plastic.
 
 ## Trying it
 

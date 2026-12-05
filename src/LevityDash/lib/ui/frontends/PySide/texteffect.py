@@ -36,9 +36,6 @@ SHADOW_LAYERS = 9
 EXTRUDE_STEPS = 6
 #: Nested strips a soft bevel is made of.
 BEVEL_STEPS = 6
-#: The blob of a `goo` is the letters blurred and cut here: a little under half keeps thin strokes whole.
-GOO_CUT = 0.4
-GOO_GAIN = 40.0  # the default, at `edge: 0.5`
 #: Frames in the loop of a wobbling `goo`, and how often the picture is swapped.
 WOBBLE_FRAMES, WOBBLE_TICK_MS = 10, 66
 #: Pixels the picture of a `goo` may have.
@@ -133,6 +130,80 @@ def _smooth2d(a, radius: float, shape: str = 'gaussian', aspect: float = 1.0):
 	from scipy.ndimage import convolve1d
 	out = convolve1d(a, _kernel(shape, radius), axis=1, mode='constant')
 	return convolve1d(out, _kernel(shape, max(0.5, radius * aspect)), axis=0, mode='constant')
+
+
+def _signed(mask):
+	"""The signed distance to the edge of `mask` in pixels: negative inside, positive outside. The edge runs between
+	pixel centres, so a pixel next to it is half a pixel away, not one."""
+	import numpy as np
+	from scipy.ndimage import distance_transform_edt
+	return np.where(mask, 0.5 - distance_transform_edt(mask), distance_transform_edt(~mask) - 0.5)
+
+
+def _gooField(letters, effect: TextEffect, px: float):
+	"""The `field` model. Every connected part of the eroded letters gets a signed distance field d_i and the parts are
+	joined with an exponential smooth minimum, -k·log(Σ exp(-d_i/k)): a sum of falloffs, so a part alone keeps its
+	exact shape and two parts join only where their pulls add up (closer than about 1.4·`merge`). That field is
+	rounded (`round` blurs the distance, so corners round off and necks fill), grown back by `erode` plus `spread`,
+	and its outer band wobbles. Returns a function of the wobble field giving (blob, core) in 0..1."""
+	import numpy as np
+	from scipy.ndimage import distance_transform_edt, find_objects, gaussian_filter, label
+	solid = letters > 0.5
+	inside = distance_transform_edt(solid)
+	erode = effect.erode * px
+	core = solid & (inside > erode)
+	parts, count = label(core, structure=np.ones((3, 3), bool))
+	k = max(0.25, effect.gooMerge * px)
+	if count:
+		# A stable log-sum-exp: measured from the nearest part (`nearest`), whose own term is exactly 1, so the other
+		# parts only ever pull the edge outward and a part alone keeps its exact shape. Each part's distance is
+		# taken in its box plus `reach`, past which its pull is under exp(-12).
+		nearest = _signed(core)
+		reach = k * 12.0 + 2.0
+		total = np.zeros(letters.shape, np.float64)
+		H, W = letters.shape
+		for index, where in enumerate(find_objects(parts), start=1):
+			if where is None:
+				continue
+			y0, y1 = max(0, int(where[0].start - reach)), min(H, int(where[0].stop + reach))
+			x0, x1 = max(0, int(where[1].start - reach)), min(W, int(where[1].stop + reach))
+			d = _signed(parts[y0:y1, x0:x1] == index)
+			total[y0:y1, x0:x1] += np.exp(-np.clip(d - nearest[y0:y1, x0:x1], 0.0, 40.0 * k) / k)
+		sdf = nearest - k * np.log(np.maximum(total, 1.0))
+	else:   # every stroke thinner than `erode`: keep the letters themselves
+		sdf = _signed(solid)
+	sdf = sdf.astype(np.float32)
+	if (r := effect.gooRound * px) > 0.3:
+		sdf = gaussian_filter(sdf, r)
+	opened = np.clip(0.5 - (sdf - erode), 0.0, 1.0)     # the eroded core grown back: the letters, opened
+	grow = erode + effect.gooReach * px
+	outside = distance_transform_edt(~solid)
+	band = np.clip(outside / max(1.0, 0.5 * grow), 0.0, 1.0)  # the wobble moves the liquid, never the letters
+
+	def shape(wob):
+		blob = np.clip(0.5 - (sdf - grow - wob * band), 0.0, 1.0)
+		return np.maximum(blob, opened), opened
+	return shape
+
+
+def _gooRamp(letters, effect: TextEffect, px: float):
+	"""The `ramp` model (the first goo): a ramp out from the eroded core to `erode + spread`, moved by `cut`, `range`
+	and shaped by `edge`, with the core laid over it. The caller blurs and cuts it with the same `cut`/`range`."""
+	import numpy as np
+	from scipy.ndimage import distance_transform_edt
+	reach = max(1.0, effect.gooReach * px)
+	fade = 1.0 + effect.edge * 4.0
+	inside = distance_transform_edt(letters > 0.5)
+	coreMask = (letters > 0.5) & (inside > effect.erode * px)
+	fromCore = distance_transform_edt(~coreMask)
+	span = effect.erode * px + reach
+	core = np.clip((inside - effect.erode * px) + 0.5, 0.0, 1.0)
+
+	def shape(wob):
+		t = np.clip((span - (fromCore - wob)) / span, 0.0, 1.0)
+		t = np.clip((t - effect.gooCut) / effect.gooRange, 0.0, 1.0)
+		return np.maximum(np.power(t, fade), core), core
+	return shape
 
 
 def _colour(value, fallback: QColor) -> QColor:
@@ -345,10 +416,14 @@ class TextEffectLayer:
 		self._child(swept, QBrush(side), z=-1.0)
 
 	def _build_goo(self, path: QPainterPath, h: float, light: lightlib.Light) -> None:
-		"""Gooey letters, drawn as one picture: the letters are blurred and cut at a threshold, which runs near shapes
-		together into rounded blobs (the same cut `change-animation: goo` uses, so a change melts into this shape). A
-		`bevel` and a `shadow` in the same list are drawn into this picture from the blob: a soft 3D edge from the
-		height of the blurred blob, and a shadow of the whole blob that floats away from it."""
+		"""Gooey letters, drawn as one picture (the docs have the whole recipe: `docs/config/dashboard/text-effects.md`).
+
+		The shape (`model`): `field` gives every part of the letters a pull that falls off with distance and sums them,
+		so parts join where they are close and keep their own shape where they are not (metaballs); `ramp` is the
+		older single ramp out from the nearest letter. Either way an optional finish `blur` and its own threshold
+		follow, the eroded core is laid back so nothing thins away, and the picture is built `supersample` times
+		finer and scaled down. A `bevel` and a `shadow` in the same list are drawn into this picture from the blob:
+		lit as a rounded surface (`shading: surface`) or as the flat bevel's strips, and a shadow of the whole blob."""
 		import numpy as np
 		from PySide6.QtGui import QImage, QPainter, QPixmap
 		from PySide6.QtWidgets import QGraphicsPixmapItem
@@ -366,90 +441,61 @@ class TextEffectLayer:
 			offset = self._offset(self._lightFor(shadow), h)
 			self.effect = saved
 			reach = max(abs(offset.x()), abs(offset.y())) + shadow.softness * h * 2.5
-		pad = max(effect.gooReach * h * 2.5, reach, 0.05 * h)
+		grow = effect.gooReach + (effect.gooMerge + effect.gooRound + effect.erode if effect.model == 'field' else 0.0) + effect.blur
+		pad = max(grow * h * 2.0 + effect.wobble * h, reach, 0.05 * h)
 		box = rect.adjusted(-pad, -pad, pad, pad)
 		scale = 1.0
 		if (scene := item.scene()) is not None and scene.views():
 			t = item.deviceTransform(scene.views()[0].viewportTransform())
 			scale = math.hypot(t.m11(), t.m12()) or 1.0
 		scale = min(scale, math.sqrt(MAX_GOO_PIXELS / max(box.width() * box.height(), 1e-6)))
+		ss = max(1, int(effect.supersample))
 		w, hh = max(2, math.ceil(box.width() * scale)), max(2, math.ceil(box.height() * scale))
-		image = QImage(w, hh, QImage.Format.Format_Alpha8)
+		W, H = w * ss, hh * ss
+		px = h * scale * ss                              # one share of the text height, in picture pixels
+		image = QImage(W, H, QImage.Format.Format_Alpha8)
 		image.fill(0)
 		painter = QPainter(image)
 		painter.setRenderHint(QPainter.RenderHint.Antialiasing)
-		painter.scale(scale, scale)
+		painter.scale(scale * ss, scale * ss)
 		painter.translate(-box.left(), -box.top())
 		painter.setPen(Qt.PenStyle.NoPen)
 		painter.setBrush(QColor(255, 255, 255))
 		painter.drawPath(path)
 		painter.end()
-		letters = np.frombuffer(image.constBits(), np.uint8).reshape(hh, image.bytesPerLine())[:, :w].astype(np.float32) / 255
-		from scipy.ndimage import distance_transform_edt
-		reach = max(1.0, effect.gooReach * h * scale)    # how far the glow reaches past the letters
-		fade = 1.0 + effect.edge * 4.0                  # edge tones the gradient down: 1 linear, 5 hugs the letters
-		inside = distance_transform_edt(letters > 0.5)  # distance in, from the edge of the letters
-		coreMask = (letters > 0.5) & (inside > effect.erode * h * scale)  # the solid core, eroded
-		fromCore = distance_transform_edt(~coreMask)    # distance out, from the edge of the core
-		span = effect.erode * h * scale + reach          # the glow starts on the core and ends a `reach` past the text
+		letters = np.frombuffer(image.constBits(), np.uint8).reshape(H, image.bytesPerLine())[:, :W].astype(np.float32) / 255
+		shape = _gooField(letters, effect, px) if effect.model == 'field' else _gooRamp(letters, effect, px)
 		ink = self._ink()
-		frames = WOBBLE_FRAMES if effect.wobble and effect.wobbleSpeed else 1
-		field = _wobbleField(hh, w, effect.gooWobble * h * scale, frames, effect.wobbleSize * h * scale) if effect.wobble else None
+		frames = max(2, effect.wobbleFrames) if effect.wobble and effect.wobbleSpeed else 1
+		field = _wobbleField(H, W, effect.gooWobble * px, frames, effect.wobbleSize * px) if effect.wobble else None
+		surface = bevel is not None and effect.shading == 'surface' or effect.gloss > 0 or effect.rim > 0
 		pixmaps = []
 		for index in range(frames):
-			# A glow, not a blur: solid out to `reach - soft`, then eased to nothing at `reach`. The core is the same
-			# letters pulled in by half the reach, so the one control both grows the glow and thins the core, and the
-			# shape keeps the text's own size instead of fading away.
-			wob = 0.0 if field is None else field(index)
-			# The glow fades from the letters out to `reach`, so `merge` stretches that gradient outward and `edge`
-			# decides how fast it dies (higher is dimmer through the band). The core is the inside only, eroded by
-			# `erode`, so the letters stay at their own size and the halo never fills them back in.
-			t = np.clip((span - (fromCore - wob)) / span, 0.0, 1.0)
-			t = np.clip((t - effect.gooCut) / effect.gooRange, 0.0, 1.0)  # cut and range move and shape the ramp
-			halo = np.power(t, fade)
-			core = np.clip((inside - effect.erode * h * scale) + 0.5, 0.0, 1.0)
-			blob = np.maximum(halo, core)
-			# A finish over the assembled picture: blur the whole thing, then cut it. The blur is what runs nearby
-			# shapes together; the cut decides where the fused edge lands, and the core is laid back over the result
-			# so the picture can never thin away.
-			softened = _smooth2d(blob, max(1.0, effect.gooBlur * h * scale), effect.blurShape, effect.blurAspect)
-			blob = np.clip((softened - effect.gooCut) / effect.gooRange, 0.0, 1.0)
-			blob = np.maximum(blob, core)
-			if effect.smooth > 0 and effect.smooth * h * scale > 0.5:
-				blob = np.maximum(_smooth2d(blob, effect.smooth * h * scale, 'gaussian', 1.0), core)  # a last softening of the edge
-			rgb = np.empty((hh, w, 3), np.float32)
+			blob, core = shape(0.0 if field is None else field(index))
+			# A finish over the assembled picture: blur it, then cut it. The blur runs nearby shapes together; the
+			# cut decides where the fused edge lands; the eroded core is laid back so the picture can never thin away.
+			if effect.model == 'field':
+				if effect.blur > 0:
+					softened = _smooth2d(blob, max(1.0, effect.blur * px), effect.blurShape, effect.blurAspect)
+					low = effect.finishCut - effect.finishRange / 2
+					blob = np.maximum(np.clip((softened - low) / effect.finishRange, 0.0, 1.0), core)
+			else:
+				softened = _smooth2d(blob, max(1.0, effect.gooBlur * px), effect.blurShape, effect.blurAspect)
+				blob = np.maximum(np.clip((softened - effect.gooCut) / effect.gooRange, 0.0, 1.0), core)
+			if effect.smooth > 0 and effect.smooth * px > 0.5:
+				blob = np.maximum(_smooth2d(blob, effect.smooth * px, 'gaussian', 1.0), core)  # a last softening of the edge
+			rgb = np.empty((H, W, 3), np.float32)
 			rgb[:] = (ink.redF(), ink.greenF(), ink.blueF())
-			if bevel is not None:
-				# The same nested strips a flat `bevel` draws (inside the face, piling up toward the edge), taken from
-				# the goo blob's own mask: the bevel rides on top of the goo shape instead of shading the gradient of
-				# its blur, which put a band outside the letters and read as a second, offset copy of the text.
-				bl = self._lightFor(bevel)
-				dx, dy = _unit(*self._lean(bl))
-				face = np.zeros((hh, w), np.float32)
-				dark = np.zeros((hh, w), np.float32)
-				step = max(0.75, bevel.depth * h * scale)
-				for k in range(1, BEVEL_STEPS + 1):
-					f = step * k / BEVEL_STEPS
-					face += np.clip(blob - _shift2d(blob, int(round(-dx * f)), int(round(-dy * f))), 0, 1)
-					dark += np.clip(blob - _shift2d(blob, int(round(dx * f)), int(round(dy * f))), 0, 1)
-				if (spread := getattr(bevel, 'spread', 0.0) * h * scale) > 0.5:
-					# `spread`: how large and soft the shading is. Blurring the strips' sum widens the gradient
-					# without moving where it starts (that is `depth`).
-					face = _blur(face, spread)
-					dark = _blur(dark, spread)
-				share = bevel.strength * (bl.strength or 1.0) / BEVEL_STEPS
-				# No clip before the mix: strength past 1 has to drive the edges past the tone, not stop at it.
-				face = (face * share * 0.9)[..., None]
-				dark = (dark * share * 0.7)[..., None]
-				tone = _colour(bevel.color, QColor(120, 130, 160))
-				lit_rgb = rgb + (1.0 - rgb) * face * blob[..., None]
-				rgb = np.clip(lit_rgb + (np.array([tone.redF(), tone.greenF(), tone.blueF()], np.float32) - rgb) * dark * blob[..., None], 0, 1)
-			out = np.zeros((hh, w, 4), np.float32)
+			if surface:
+				rgb = self._gooSurface(rgb, blob, effect, bevel, px)
+			elif bevel is not None:
+				rgb = self._gooStrips(rgb, blob, bevel, px)
+			out = np.zeros((H, W, 4), np.float32)
 			if shadow is not None:
 				sl = self._lightFor(shadow)
-				sx, sy = round(offset.x() * scale), round(offset.y() * scale)
-				moved = np.roll(np.roll(blob, sy, axis=0), sx, axis=1)
-				cast = _blur(moved, max(1.0, shadow.softness * h * scale)) * min(1.0, 0.8 * shadow.strength * sl.strength)
+				sx, sy = round(offset.x() * scale * ss), round(offset.y() * scale * ss)
+				moved = _shift2d(blob, sx, sy)
+				cast = _blur(moved, max(1.0, shadow.softness * px)) * min(1.0, 0.8 * shadow.strength * sl.strength)
 				sc = _colour(shadow.color, QColor(0, 0, 0))
 				out[..., 0], out[..., 1], out[..., 2] = sc.redF() * cast, sc.greenF() * cast, sc.blueF() * cast
 				out[..., 3] = cast
@@ -458,9 +504,9 @@ class TextEffectLayer:
 			out[..., 3] = blob + out[..., 3] * inv
 			if effect.strength != 1.0:
 				# `strength` is the blob's opacity: below 1 it lets the dashboard background through, as one picture.
-				a = max(0.0, min(1.0, effect.strength))
-				out[..., :3] *= a
-				out[..., 3] *= a
+				out *= max(0.0, min(1.0, effect.strength))
+			if ss > 1:   # premultiplied, so a plain average is the right downsample
+				out = out.reshape(hh, ss, w, ss, 4).mean(axis=(1, 3))
 			rgba = (np.clip(out, 0, 1) * 255 + .5).astype(np.uint8)
 			picture = QImage(rgba.data, w, hh, w * 4, QImage.Format.Format_RGBA8888_Premultiplied).copy()
 			pixmaps.append(QPixmap.fromImage(picture))
@@ -475,6 +521,76 @@ class TextEffectLayer:
 		if self._wobble is not None:
 			_wobblers.add(self)
 			_ensureWobbleTimer()
+
+	def _gooLightVector(self, effect: TextEffect):
+		"""The unit vector toward the light, in picture coordinates (x right, y down, z out of the screen)."""
+		light = self._lightFor(effect)
+		dx, dy = _unit(*self._lean(light))
+		alt = math.radians(max(5.0, min(85.0, light.altitude if light.body == 'fixed' else max(light.altitude, 20.0))))
+		return -dx * math.cos(alt), -dy * math.cos(alt), math.sin(alt), (light.strength or 1.0)
+
+	def _gooSurface(self, rgb, blob, effect: TextEffect, bevel: Optional[TextEffect], px: float):
+		"""Light the blob as a rounded surface: a height field that rises over `dome` from the edge on a quarter
+		circle, its normals lit by the bevel's light (or the goo's own): diffuse shading (the bevel's `strength`, its
+		`color` the shaded tone), a specular highlight (`gloss`, `shine`) and light at the rim (`rim`)."""
+		import numpy as np
+		from scipy.ndimage import distance_transform_edt, gaussian_filter
+		dome = (effect.dome if effect.dome is not None else 2.5 * (bevel.depth if bevel is not None else 0.04)) * px
+		dome = max(1.5, dome)
+		inside = distance_transform_edt(blob > 0.5) + (blob - 0.5).clip(-0.5, 0.5)   # sub-pixel from the soft edge
+		u = np.clip(inside / dome, 0.0, 1.0)
+		z = effect.relief * dome * np.sqrt(np.clip(1.0 - (1.0 - u) ** 2, 0.0, 1.0))
+		soft = 0.12 * dome + (bevel.spread * px if bevel is not None else 0.0)
+		if soft > 0.3:
+			z = gaussian_filter(z, soft)   # takes the crease off the middle of each stroke
+		gy, gx = np.gradient(z)
+		norm = np.sqrt(gx * gx + gy * gy + 1.0)
+		nx, ny, nz = -gx / norm, -gy / norm, 1.0 / norm
+		lx, ly, lz, strength = self._gooLightVector(bevel if bevel is not None else effect)
+		lambert = nx * lx + ny * ly + nz * lz
+		shade = (lambert - lz)          # 0 on the flat top, above it toward the light, below it away
+		amount = (bevel.strength if bevel is not None else 1.0) * strength
+		lit = np.clip(shade / max(1e-3, 1.0 - lz), 0.0, 1.0) * amount
+		dark = np.clip(-shade / (lz + 0.35), 0.0, 1.0) * amount * (1.0 - effect.ambient)
+		tone = _colour(bevel.color if bevel is not None else None, QColor(120, 130, 160))
+		toneRGB = np.array([tone.redF(), tone.greenF(), tone.blueF()], np.float32)
+		out = rgb + (1.0 - rgb) * (0.6 * lit)[..., None]
+		out = out + (toneRGB - out) * (0.85 * dark)[..., None]
+		if effect.gloss > 0:
+			hx, hy, hz = lx, ly, lz + 1.0
+			hn = math.sqrt(hx * hx + hy * hy + hz * hz)
+			ndoth = np.clip((nx * hx + ny * hy + nz * hz) / hn, 0.0, 1.0)
+			power = 4.0 + 300.0 * effect.shine ** 2
+			spec = effect.gloss * strength * ndoth ** power * (0.5 + 0.5 * effect.shine)
+			out = out + (1.0 - out) * np.clip(spec, 0.0, 1.0)[..., None]
+		if effect.rim > 0:
+			fresnel = (1.0 - nz) ** 3
+			out = out + (1.0 - out) * np.clip(effect.rim * fresnel, 0.0, 1.0)[..., None]
+		return np.clip(out, 0.0, 1.0).astype(np.float32)
+
+	def _gooStrips(self, rgb, blob, bevel: TextEffect, px: float):
+		"""The flat bevel's nested strips, taken from the goo blob's own mask (`shading: strips`)."""
+		import numpy as np
+		from LevityDash.lib.ui.raised import _blur
+		H, W = blob.shape
+		bl = self._lightFor(bevel)
+		dx, dy = _unit(*self._lean(bl))
+		face = np.zeros((H, W), np.float32)
+		dark = np.zeros((H, W), np.float32)
+		step = max(0.75, bevel.depth * px)
+		for k in range(1, BEVEL_STEPS + 1):
+			f = step * k / BEVEL_STEPS
+			face += np.clip(blob - _shift2d(blob, int(round(-dx * f)), int(round(-dy * f))), 0, 1)
+			dark += np.clip(blob - _shift2d(blob, int(round(dx * f)), int(round(dy * f))), 0, 1)
+		if (spread := bevel.spread * px) > 0.5:
+			face = _blur(face, spread)
+			dark = _blur(dark, spread)
+		share = bevel.strength * (bl.strength or 1.0) / BEVEL_STEPS
+		face = (face * share * 0.9)[..., None]
+		dark = (dark * share * 0.7)[..., None]
+		tone = _colour(bevel.color, QColor(120, 130, 160))
+		lit_rgb = rgb + (1.0 - rgb) * face * blob[..., None]
+		return np.clip(lit_rgb + (np.array([tone.redF(), tone.greenF(), tone.blueF()], np.float32) - rgb) * dark * blob[..., None], 0, 1)
 
 	def tickWobble(self, now: float) -> None:
 		wobble = self._wobble

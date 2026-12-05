@@ -24,7 +24,14 @@ default); ``softness`` (``shadow`` only, the blur as a share of the height); ``l
 ``top-right`` or ``{azimuth, altitude}``; ``shadow`` defaults to ``sun``, the others to ``top-left``); ``wobble``, ``wobble-size`` and ``wobble-speed`` (``goo`` only: how far the blob's outer edge wobbles, how big the
 ripples are (both shares of the height) and how many wobbles a second; the letters themselves stay put); ``color`` (the
 shadow, the dark side or the extruded side; black or a darker tone of the text when unset); ``spread`` (``bevel``
-only: how large and soft its shading is, a share of the height; 0 is a crisp edge); ``liquidity`` (``goo``, 0 to 1: how readily the letters flow together), ``viscosity`` (``goo``, 0 to 1: watery and crisp to thick, round and sluggish), ``spread`` (``goo``: how far the liquid reaches past the letters; ``depth`` when unset), ``blur`` / ``blur-shape`` (box, tent, gaussian or exponential) / ``blur-aspect`` (``goo``: the finish blur's size, kernel and height over width) and ``smooth`` (``goo``: a last softening of the edge); ``strength`` (0 to 3,
+only: how large and soft its shading is, a share of the height; 0 is a crisp edge); ``liquidity`` (``goo``, 0 to 1: how readily the letters flow together), ``viscosity`` (``goo``, 0 to 1: watery and crisp to thick, round and sluggish), ``spread`` (``goo``: how far the liquid reaches past the letters; ``depth`` when unset), ``blur`` / ``blur-shape`` (box, tent, gaussian or exponential) / ``blur-aspect`` (``goo``: the finish blur's size, kernel and height over width) and ``smooth`` (``goo``: a last softening of the edge);
+``model`` (``goo``: ``field``, the default, sums a pull from every part of the letters like metaballs, so parts join only
+where they are close; ``ramp`` is the older nearest-letter ramp, blurred and cut with ``cut``/``range``/``edge``);
+``merge`` and ``round`` (``goo`` field: how far apart parts still join, and how much corners and necks round off;
+``liquidity`` and ``viscosity`` set them when unset); ``finish-cut`` and ``finish-range`` (``goo`` field: the threshold
+after the finish ``blur``, its own knob); ``supersample`` (``goo``: 1 to 4, built finer and scaled down);
+``shading``, ``gloss``, ``shine``, ``rim``, ``ambient``, ``dome``, ``relief`` (``goo`` lit as a rounded surface, see the docs);
+``wobble-frames``; ``strength`` (0 to 3,
 how visible, default 1; past 1 it overdrives the lit and dark edges). Sizes are always shares of the text's height, never pixels.
 """
 from __future__ import annotations
@@ -33,7 +40,7 @@ import re
 from dataclasses import dataclass
 from typing import Any, Optional
 
-__all__ = ['BLUR_SHAPES', 'STYLES', 'DEFAULT_DEPTH', 'TextEffect', 'parse', 'parseAll']
+__all__ = ['BLUR_SHAPES', 'GOO_MODELS', 'GOO_SHADINGS', 'STYLES', 'DEFAULT_DEPTH', 'TextEffect', 'parse', 'parseAll']
 
 STYLES = ('none', 'shadow', 'emboss', 'deboss', 'bevel', 'extrude', 'goo')
 #: How far each style reaches, as a share of the text's height.
@@ -41,7 +48,15 @@ DEFAULT_DEPTH = {'shadow': 0.07, 'emboss': 0.03, 'deboss': 0.03, 'bevel': 0.035,
 DEFAULT_SOFTNESS = 0.05
 #: The kernels the goo's finish blur can use.
 BLUR_SHAPES = ('box', 'tent', 'gaussian', 'exponential')
-_KEYS = {'style', 'depth', 'softness', 'spread', 'light', 'color', 'strength', 'wobble', 'wobble-speed', 'wobble-size', 'edge', 'cut', 'range', 'blur', 'erode', 'liquidity', 'viscosity', 'blur-shape', 'blur-aspect', 'smooth'}
+#: How the goo's shape is made: `field` sums a falloff from every part of the letters (metaballs), `ramp` is the older
+#: single ramp from the nearest letter, blurred and cut.
+GOO_MODELS = ('field', 'ramp')
+#: How a goo with a bevel is lit: `surface` from a rounded height field (diffuse, gloss, rim), `strips` the flat bevel's
+#: nested strips.
+GOO_SHADINGS = ('surface', 'strips')
+_KEYS = {'style', 'depth', 'softness', 'spread', 'light', 'color', 'strength', 'wobble', 'wobble-speed', 'wobble-size', 'edge', 'cut', 'range', 'blur', 'erode', 'liquidity', 'viscosity', 'blur-shape', 'blur-aspect', 'smooth',
+         'model', 'merge', 'round', 'finish-cut', 'finish-range', 'supersample', 'shading', 'gloss', 'shine', 'rim', 'ambient',
+         'dome', 'relief', 'wobble-frames'}
 
 
 @dataclass(frozen=True)
@@ -66,6 +81,20 @@ class TextEffect:
 	blurShape: str = 'gaussian'  # goo only: the kernel of the finish blur: box, tent, gaussian or exponential
 	blurAspect: float = 1.0   # goo only: the finish blur's height over its width: above 1 it pools downward like a drip
 	smooth: float = 0.0       # goo only: a last softening of the edge after the cut, a share of the text height
+	model: str = 'field'      # goo only: field (metaballs: every part of the letters pulls) or ramp (the older nearest-letter ramp)
+	merge: Optional[float] = None   # goo field: how far apart two parts still flow together, a share of the height; None follows `liquidity`
+	round: Optional[float] = None   # goo field: how much corners and necks are rounded, a share of the height; None follows `viscosity`
+	finishCut: float = 0.5    # goo field: where the threshold after the finish `blur` cuts, 0-1 (lower keeps more)
+	finishRange: float = 0.04  # goo field: how wide that threshold is, 0-1 (small is a crisp edge, large a soft one)
+	supersample: int = 2      # goo: the picture is built this many times finer and scaled down, for a clean edge
+	shading: str = 'surface'  # goo with a bevel: surface (a rounded height field, lit) or strips (the flat bevel's strips)
+	gloss: float = 0.0        # goo surface: the specular highlight's strength, 0-2
+	shine: float = 0.6        # goo surface: how tight the highlight is, 0 broad and satin to 1 a pin-point
+	rim: float = 0.0          # goo surface: light at the rounded edge (as when a liquid glows at its rim), 0-2
+	ambient: float = 0.0      # goo surface: lifts the shaded side, 0-1
+	relief: float = 0.6       # goo surface: how high the dome stands for its width, 0.1 nearly flat to 2 steep
+	dome: Optional[float] = None  # goo surface: how far in from the edge the surface curves, a share of the height; None is the bevel's depth
+	wobbleFrames: int = 10    # goo: pictures in one wobble loop
 
 	def __post_init__(self):
 		if self.depth is None:
@@ -94,6 +123,16 @@ class TextEffect:
 	@property
 	def gooBlur(self) -> float:
 		return self.blur if self.blur > 0 else self.gooReach * 0.6 * (0.4 + 1.2 * self.viscosity)
+
+	@property
+	def gooMerge(self) -> float:
+		"""Field model: the falloff length of each part's pull; two parts closer than about 1.4 of it join."""
+		return self.merge if self.merge is not None else 0.004 + 0.03 * self.liquidity
+
+	@property
+	def gooRound(self) -> float:
+		"""Field model: the softening of the shape's distance field: corners round off and necks thicken."""
+		return self.round if self.round is not None else 0.004 + 0.03 * self.viscosity
 
 	@property
 	def gooWobble(self) -> float:
@@ -143,6 +182,12 @@ class TextEffect:
 			out['blur'] = self.blur
 		if self.erode != 0.03:
 			out['erode'] = self.erode
+		for key, attr, default in (('model', 'model', 'field'), ('merge', 'merge', None), ('round', 'round', None),
+		                           ('finish-cut', 'finishCut', 0.5), ('finish-range', 'finishRange', 0.04), ('supersample', 'supersample', 2),
+		                           ('shading', 'shading', 'surface'), ('gloss', 'gloss', 0.0), ('shine', 'shine', 0.6), ('rim', 'rim', 0.0),
+		                           ('ambient', 'ambient', 0.0), ('dome', 'dome', None), ('relief', 'relief', 0.6), ('wobble-frames', 'wobbleFrames', 10)):
+			if self.style == 'goo' and getattr(self, attr) != default:
+				out[key] = getattr(self, attr)
 		return self.style if len(out) == 1 else out
 
 
@@ -219,6 +264,26 @@ def parse(value: Any) -> Optional[TextEffect]:
 				fields[attr] = _share(value[key], key)
 		if 'smooth' in value:
 			fields['smooth'] = _share(value['smooth'], 'smooth', 0.2)
+		for key, attr, top in (('merge', 'merge', 0.5), ('round', 'round', 0.2), ('finish-cut', 'finishCut', 1.0), ('finish-range', 'finishRange', 1.0),
+		                       ('gloss', 'gloss', 2.0), ('shine', 'shine', 1.0), ('rim', 'rim', 2.0), ('ambient', 'ambient', 1.0), ('dome', 'dome', 0.5), ('relief', 'relief', 2.0)):
+			if key in value:
+				fields[attr] = _share(value[key], key, top)
+		if 'relief' in fields and fields['relief'] < 0.05:
+			raise ValueError('text-effect relief must be at least 0.05')
+		if fields.get('finishRange', 1) <= 0:
+			raise ValueError('text-effect finish-range must be above 0')
+		for key, attr, options in (('model', 'model', GOO_MODELS), ('shading', 'shading', GOO_SHADINGS)):
+			if key in value:
+				choice = str(value[key]).strip().lower()
+				if choice not in options:
+					raise ValueError(f'text-effect {key} must be {", ".join(options)}, not {value[key]!r}')
+				fields[attr] = choice
+		for key, attr, low, high in (('supersample', 'supersample', 1, 4), ('wobble-frames', 'wobbleFrames', 2, 40)):
+			if key in value:
+				number = value[key]
+				if isinstance(number, bool) or not isinstance(number, (int, float)) or int(number) != number or not low <= number <= high:
+					raise ValueError(f'text-effect {key} must be a whole number from {low} to {high}, not {number!r}')
+				fields[attr] = int(number)
 		if 'blur-aspect' in value:
 			aspect = value['blur-aspect']
 			if isinstance(aspect, bool) or not isinstance(aspect, (int, float)) or not 0.25 <= aspect <= 4:
