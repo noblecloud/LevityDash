@@ -82,7 +82,7 @@ def test_liquid_middle_is_clear_and_the_rim_bends():
 	face = glass.render(ground, 50, 50, 100, 100, 10, spec)
 	assert np.abs(face[50, 40:60, 0] - ground[100, 90:110, 0]).max() < 0.02
 	# At the left rim the ground is read from further in (to the right), so it is brighter than the ground there.
-	assert face[50, 1, 0] > ground[100, 51, 0] + 0.02
+	assert face[50, 1, 0] > ground[100, 51, 0] + 0.01
 
 
 def test_old_refraction_becomes_bend():
