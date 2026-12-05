@@ -4008,7 +4008,7 @@ class DayLabels(HourLabels):
 		label = TimestampLabel(labelGroup=self, data=self, spread=self.spread, **kwargs)
 		# A cutout, not a filled word: the day name is a hollow line of its own colour, so the sky and the plot read
 		# through it like a stencil knocked out of the graph.
-		label.outline = {'weight': 2.0}
+		label.setOutline({'weight': 2.0})
 		# label.setFlag(QGraphicsItem.ItemSendsGeometryChanges, False)
 		label.setFlag(QGraphicsItem.ItemSendsScenePositionChanges, False)
 		return label
