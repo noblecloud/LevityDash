@@ -204,6 +204,8 @@ class CloudSkyLayer(QCanvasPainterWidget):
 		self._glassTimer.timeout.connect(self._checkGlass)
 		self._accum = self._scratch = None
 		self._accumImage = self._scratchImage = None
+		self._glassSrc = None
+		self._glassSrcImage = None
 		self._pixels = QSize()
 		self._fresh = True
 		self._ground = None  # (key, QCanvasImage)
@@ -307,12 +309,13 @@ class CloudSkyLayer(QCanvasPainterWidget):
 		pixels = QSize(max(1, round(self.width() * ratio)), max(1, round(self.height() * ratio)))
 		if self._accum is not None and pixels == self._pixels:
 			return
-		for canvas in (self._accum, self._scratch):
+		for canvas in (self._accum, self._scratch, self._glassSrc):
 			if canvas is not None:
 				painter.destroyCanvas(canvas)
 		self._accum = painter.createCanvas(pixels, 1, QCanvasOffscreenCanvas.Flag.PreserveContents)
 		self._scratch = painter.createCanvas(pixels, 1, QCanvasOffscreenCanvas.Flag(0))
-		self._accumImage = self._scratchImage = None
+		self._glassSrc = painter.createCanvas(pixels, 1, QCanvasOffscreenCanvas.Flag(0))
+		self._accumImage = self._scratchImage = self._glassSrcImage = None
 		self._pixels = pixels
 		self._fresh = True
 		self._ground = None
@@ -490,6 +493,25 @@ class CloudSkyLayer(QCanvasPainterWidget):
 		except Exception:
 			return False
 
+	def _composeGlassSource(self, painter, w, h) -> None:
+		"""The picture glass reads: the kept sky plus the stars, which are drawn after it.
+
+		The shader samples one texture, and the stars live in their own image drawn on top of the accumulated sky, so
+		without this a pane looked through the clouds but not through the stars.
+		"""
+		if self._glassSrc is None or self._accumImage is None:
+			return
+		if self._glassSrcImage is None:
+			self._glassSrcImage = painter.addImage(self._glassSrc)
+		rect = QRectF(0, 0, w, h)
+		self.beginCanvasPainting(self._glassSrc)
+		painter.resetTransform()
+		painter.setGlobalAlpha(1.0)
+		painter.drawImage(self._accumImage, rect)
+		if self._stars is not None:
+			painter.drawImage(self._stars[1], rect)
+		self.endCanvasPainting()
+
 	def paintGlass(self, painter, w, h):
 		"""Each liquid glass card's face, from the kept sky picture (the image pattern is the shader's `tex`)."""
 		if self._accumImage is None:
@@ -503,7 +525,7 @@ class CloudSkyLayer(QCanvasPainterWidget):
 			short = min(cw, ch)
 			r, g, b = (max(0, min(255, round(c * 255))) for c in glass.tint)
 			painter.setGlobalAlpha(max(0.0, min(1.0, opacity)))
-			painter.setFillStyle(QCanvasImagePattern(self._accumImage, 0.0, 0.0, float(w), float(h)))
+			painter.setFillStyle(QCanvasImagePattern(self._glassSrcImage or self._accumImage, 0.0, 0.0, float(w), float(h)))
 			self.glassBrush.setData1(QVector4D(w, -h if self._skyFlipped() else h, x, y))
 			self.glassBrush.setData2(QVector4D(cw, ch, radius, round(max(.25, glass.zoom) * 1000) * 8 + exponent))
 			self.glassBrush.setData3(QVector4D(glass.depth * short, glass.bend * glass.depth * short, glass.dispersion, glass.saturate))
@@ -548,6 +570,7 @@ class CloudSkyLayer(QCanvasPainterWidget):
 				log.debug(f'contrails: {error!r}')
 		if self.glassBrush is not None:
 			try:
+				self._composeGlassSource(painter, w, h)
 				self.paintGlass(painter, w, h)
 			except Exception as error:  # noqa: BLE001 - glass must not take the sky down
 				log.debug(f'glass: {error!r}')
