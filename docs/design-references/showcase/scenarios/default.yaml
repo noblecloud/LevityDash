@@ -157,11 +157,11 @@ keys:
     iconType: glyph
     aliases: '@conditionIcon'
   environment.light.sunrise:
-    value: 1782048360
+    value: 1782033960
     unit: epoch
     type: datetime
   environment.light.sunset:
-    value: 1782102660
+    value: 1782088260
     unit: epoch
     type: datetime
   astronomy.sun.hour:

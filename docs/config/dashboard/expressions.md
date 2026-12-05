@@ -115,6 +115,8 @@ A value that picks between two keys. This shows the gust when the gust is more t
 | `avg(key, window)` | The average value of the key in the window. |
 | `sum(key, window)` | A rate key added up over the window, as an amount: `sum(environment.precipitation.precipitation, 24h)` is the rain of the last day. Each reading counts for the time to the next one (at most 2 hours). |
 | `event(key, gap)` | The amount of the latest event of a rate key, such as a rain event: it starts with the first measurable reading (over 0.01 mm/hr) after a dry stretch, and ends once the key has stayed dry for `gap`. It looks back 3 days and is 0 when it did not rain in them. `event(environment.precipitation.precipitation, 6h)` is the rain since the current or most recent storm began; 6 hours is the usual gauge rule. |
+| `event_age(key, gap)` | How long ago that event began, as a time (`9.2 hr`, or minutes under an hour). Missing when it did not rain in the last 3 days. |
+| `event_length(key, gap)` | How long that event lasted, from its first reading to its last wet one (or to now while it is still raining). Missing when it did not rain. |
 | `at(key, offset)` | The value of the key at a time, counted from now. `-3h` is three hours ago. `3h` is three hours ahead. |
 | `at(expression, offset)` | A calculation as it was, or will be, at that time: every key in it is read at the offset. `at(indoor.temperature.temperature - environment.temperature.temperature, -3h)` is the gap between inside and outside three hours ago. |
 | `min(a, b, ...)` | The lowest of two or more values. |

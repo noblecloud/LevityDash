@@ -594,3 +594,19 @@ def test_event_reads_three_days_back():
 def test_sum_and_event_reject_bad_arguments(text):
 	with pytest.raises(ExpressionError):
 		Expression.parse(text)
+
+
+def test_event_age_and_length_say_when_it_began_and_how_long_it_rained():
+	earlier = [0.5] * 3 + [0] * 8                 # an older event, over the 6h gap before the latest
+	latest = [0] * 2 + [2, 1, 0, 1, 0, 0]         # the latest: rain from hour 13 to 16, a lull inside it
+	resolver = FakeResolver(series={RATE: _rain(*(earlier + latest))})  # 19 hourly readings ending an hour before NOW
+	age = float(Expression.parse(f'event_age({RATE}, 6h)').evaluate(resolver, NOW))
+	length = float(Expression.parse(f'event_length({RATE}, 6h)').evaluate(resolver, NOW))
+	assert age == pytest.approx(6.0)               # began six hours before now
+	assert length == pytest.approx(4.0)            # rain at 13:00, 14:00, 16:00, each covering an hour: 13:00 to 17:00
+	assert str(Expression.parse(f'event_age({RATE}, 6h)').evaluate(resolver, NOW)).endswith('hr')
+
+
+def test_event_age_is_missing_when_it_has_not_rained():
+	resolver = FakeResolver(series={RATE: _rain(*([0] * 10))})
+	assert Expression.parse(f'event_age({RATE}, 6h)').evaluate(resolver, NOW) is Missing
