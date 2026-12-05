@@ -1,61 +1,271 @@
 # Glass cards: `border.glass` makes a card's face a pane of glass over the dashboard's ground (frost, or liquid with a bent rim).
+# Each card is a group with the glass border and its reading inset 8%, so the text sits clear of the rim.
 # Only the ground is behind the glass, so give the dashboard a ground worth looking through (here the live sky), and leave
 # gaps between the cards so the sky reads as one picture behind them.
 # Render: glass_over_clouds.py OUT.png --levity THIS --scenario glass-sky   (render_dashboard.py draws no clouds)
 background: sky
 items:
-  # The hero: the default liquid glass, large.
+- type: group
+  geometry:
+    x: 4%
+    y: 6%
+    width: 42%
+    height: 56%
+  border:
+    enabled: true
+    radius: 14%
+    weight: 0
+    glass: liquid
+  items:
   - type: realtime.text
     key: environment.temperature.temperature
-    title: {text: Liquid, size: 0.13, matchingGroup: {group: global.glassTitle, matchAll: true}}
-    geometry: {x: 4%, y: 6%, width: 42%, height: 56%}
-    display: {precision: 0, valueLabel: {matchingGroup: {group: global.glassHero, matchAll: true}}}
-    border: {enabled: true, radius: 14%, weight: 0, glass: liquid}
-  # The variants, two by two.
+    title:
+      text: Liquid
+      size: 0.13
+      matchingGroup:
+        group: global.glassTitle
+        matchAll: true
+    display:
+      precision: 0
+      valueLabel:
+        matchingGroup:
+          group: global.glassHero
+          matchAll: true
+    geometry:
+      x: 8%
+      y: 8%
+      width: 84%
+      height: 84%
+- type: group
+  name: variants
+  geometry:
+    x: 50%
+    y: 6%
+    width: 46%
+    height: 56%
+  items:
   - type: group
-    name: variants
-    geometry: {x: 50%, y: 6%, width: 46%, height: 56%}
+    geometry:
+      x: 0%
+      y: 0%
+      width: 47%
+      height: 46%
+    border:
+      enabled: true
+      radius: 18%
+      weight: 0
+      glass:
+        style: liquid
+        blur: 0.076
+        tint: '#282828'
+        tint-amount: 0.62
     items:
-      - type: realtime.text
-        key: environment.humidity.humidity
-        title: {text: Regular, size: 0.13, matchingGroup: {group: global.glassTitle, matchAll: true}}
-        geometry: {x: 0%, y: 0%, width: 47%, height: 46%}
-        display: {valueLabel: {matchingGroup: {group: global.glassValue, matchAll: true}}}
-        border: {enabled: true, radius: 18%, weight: 0, glass: {style: liquid, blur: 0.076, tint: '#282828', tint-amount: 0.62}}
-      - type: realtime.text
-        key: environment.wind.speed.speed
-        title: {text: Dimmed, size: 0.13, matchingGroup: {group: global.glassTitle, matchAll: true}}
-        geometry: {x: 53%, y: 0%, width: 47%, height: 46%}
-        display: {valueLabel: {matchingGroup: {group: global.glassValue, matchAll: true}}}
-        border: {enabled: true, radius: 18%, weight: 0, glass: {style: liquid, blur: 0.014, tint: '#282828', tint-amount: 0.5}}
-      - type: realtime.text
-        key: environment.light.uvi
-        title: {text: Thin bevel, size: 0.13, matchingGroup: {group: global.glassTitle, matchAll: true}}
-        geometry: {x: 0%, y: 54%, width: 47%, height: 46%}
-        display: {valueLabel: {matchingGroup: {group: global.glassValue, matchAll: true}}}
-        border: {enabled: true, radius: 18%, weight: 0, glass: {style: liquid, depth: 0.15}}
-      - type: realtime.text
-        key: environment.temperature.dewpoint
-        title: {text: Frost, size: 0.13, matchingGroup: {group: global.glassTitle, matchAll: true}}
-        geometry: {x: 53%, y: 54%, width: 47%, height: 46%}
-        display: {precision: 0, valueLabel: {matchingGroup: {group: global.glassValue, matchAll: true}}}
-        border: {enabled: true, radius: 18%, weight: 0, glass: frost}
-  # A strip along the bottom: thick haze, no haze, and a flat card to compare.
+    - type: realtime.text
+      key: environment.humidity.humidity
+      title:
+        text: Regular
+        size: 0.13
+        matchingGroup:
+          group: global.glassTitle
+          matchAll: true
+      display:
+        valueLabel:
+          matchingGroup:
+            group: global.glassValue
+            matchAll: true
+      geometry:
+        x: 8%
+        y: 8%
+        width: 84%
+        height: 84%
+  - type: group
+    geometry:
+      x: 53%
+      y: 0%
+      width: 47%
+      height: 46%
+    border:
+      enabled: true
+      radius: 18%
+      weight: 0
+      glass:
+        style: liquid
+        blur: 0.014
+        tint: '#282828'
+        tint-amount: 0.5
+    items:
+    - type: realtime.text
+      key: environment.wind.speed.speed
+      title:
+        text: Dimmed
+        size: 0.13
+        matchingGroup:
+          group: global.glassTitle
+          matchAll: true
+      display:
+        valueLabel:
+          matchingGroup:
+            group: global.glassValue
+            matchAll: true
+      geometry:
+        x: 8%
+        y: 8%
+        width: 84%
+        height: 84%
+  - type: group
+    geometry:
+      x: 0%
+      y: 54%
+      width: 47%
+      height: 46%
+    border:
+      enabled: true
+      radius: 18%
+      weight: 0
+      glass:
+        style: liquid
+        depth: 0.15
+    items:
+    - type: realtime.text
+      key: environment.light.uvi
+      title:
+        text: Thin bevel
+        size: 0.13
+        matchingGroup:
+          group: global.glassTitle
+          matchAll: true
+      display:
+        valueLabel:
+          matchingGroup:
+            group: global.glassValue
+            matchAll: true
+      geometry:
+        x: 8%
+        y: 8%
+        width: 84%
+        height: 84%
+  - type: group
+    geometry:
+      x: 53%
+      y: 54%
+      width: 47%
+      height: 46%
+    border:
+      enabled: true
+      radius: 18%
+      weight: 0
+      glass: frost
+    items:
+    - type: realtime.text
+      key: environment.temperature.dewpoint
+      title:
+        text: Frost
+        size: 0.13
+        matchingGroup:
+          group: global.glassTitle
+          matchAll: true
+      display:
+        precision: 0
+        valueLabel:
+          matchingGroup:
+            group: global.glassValue
+            matchAll: true
+      geometry:
+        x: 8%
+        y: 8%
+        width: 84%
+        height: 84%
+- type: group
+  geometry:
+    x: 4%
+    y: 68%
+    width: 28%
+    height: 26%
+  border:
+    enabled: true
+    radius: 30%
+    weight: 0
+    glass:
+      style: liquid
+      haze: 1
+  items:
   - type: realtime.text
     key: environment.pressure.pressure
-    title: {text: Hazy, size: 0.13, matchingGroup: {group: global.glassTitle, matchAll: true}}
-    geometry: {x: 4%, y: 68%, width: 28%, height: 26%}
-    display: {valueLabel: {matchingGroup: {group: global.glassStrip, matchAll: true}}}
-    border: {enabled: true, radius: 30%, weight: 0, glass: {style: liquid, haze: 1}}
+    title:
+      text: Hazy
+      size: 0.13
+      matchingGroup:
+        group: global.glassTitle
+        matchAll: true
+    display:
+      valueLabel:
+        matchingGroup:
+          group: global.glassStrip
+          matchAll: true
+    geometry:
+      x: 8%
+      y: 8%
+      width: 84%
+      height: 84%
+- type: group
+  geometry:
+    x: 36%
+    y: 68%
+    width: 28%
+    height: 26%
+  border:
+    enabled: true
+    radius: 30%
+    weight: 0
+    glass:
+      style: liquid
+      haze: 0
+  items:
   - type: realtime.text
     key: environment.clouds.cover.cover
-    title: {text: Clear, size: 0.13, matchingGroup: {group: global.glassTitle, matchAll: true}}
-    geometry: {x: 36%, y: 68%, width: 28%, height: 26%}
-    display: {valueLabel: {matchingGroup: {group: global.glassStrip, matchAll: true}}}
-    border: {enabled: true, radius: 30%, weight: 0, glass: {style: liquid, haze: 0}}
+    title:
+      text: Clear
+      size: 0.13
+      matchingGroup:
+        group: global.glassTitle
+        matchAll: true
+    display:
+      valueLabel:
+        matchingGroup:
+          group: global.glassStrip
+          matchAll: true
+    geometry:
+      x: 8%
+      y: 8%
+      width: 84%
+      height: 84%
+- type: group
+  geometry:
+    x: 68%
+    y: 68%
+    width: 28%
+    height: 26%
+  border:
+    enabled: true
+    radius: 30%
+    weight: 0
+    fill: '#ffffff1f'
+  items:
   - type: realtime.text
     key: environment.wind.direction.direction
-    title: {text: Flat, size: 0.13, matchingGroup: {group: global.glassTitle, matchAll: true}}
-    geometry: {x: 68%, y: 68%, width: 28%, height: 26%}
-    display: {valueLabel: {matchingGroup: {group: global.glassStrip, matchAll: true}}}
-    border: {enabled: true, radius: 30%, weight: 0, fill: '#ffffff1f'}
+    title:
+      text: Flat
+      size: 0.13
+      matchingGroup:
+        group: global.glassTitle
+        matchAll: true
+    display:
+      valueLabel:
+        matchingGroup:
+          group: global.glassStrip
+          matchAll: true
+    geometry:
+      x: 8%
+      y: 8%
+      width: 84%
+      height: 84%

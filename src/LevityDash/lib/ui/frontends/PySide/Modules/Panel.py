@@ -574,6 +574,9 @@ class Border(QGraphicsPathItem, Stateful, tag=...):
 	def glass(self, value):
 		from LevityDash.lib.ui import glass as glassFaces
 		try:
+			if isinstance(value, dict) and 'tint' in value and not (isinstance(value['tint'], str) and value['tint'].startswith('#')):
+				# A theme token or a colour mapping ({color: $surface, mix: ...}), as a fill takes: resolve it here.
+				value = {**value, 'tint': Color(value['tint']).QColor.name()}
 			return glassFaces.decode(value)
 		except (ValueError, TypeError) as error:
 			log.error(f'{error}. Using no glass.')

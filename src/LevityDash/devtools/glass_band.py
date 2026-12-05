@@ -1,8 +1,7 @@
 """Turn the cards of a dashboard's bottom band (the group named `cards`) into liquid glass.
 
-Usage: python glass_band.py DASHBOARD.levity [--clear] [--dry-run]
-Default is liquid glass darkened a little (so light text stays readable over a bright overcast sky); --clear is the
-plain liquid default.
+Usage: python glass_band.py DASHBOARD.levity [--dry-run]
+Each card becomes hazy liquid glass tinted with its own fill colour (Neal 12-05).
 Writes a backup beside the file first (DASHBOARD.levity.bak-glass-<time>). Only the `border` of each card in the band
 changes: `fill` and `raised` go, `glass` comes in; radius, corners and everything else stay.
 """
@@ -27,18 +26,29 @@ def find(node, name):
 
 def main():
 	path = Path(sys.argv[1])
-	style = 'liquid' if '--clear' in sys.argv else {'style': 'liquid', 'tint': '#161a24', 'tint-amount': 0.45, 'blur': 0.012, 'haze': 0.3}
 	doc = yaml.safe_load(path.read_text())
 	band = find(doc, 'cards')
 	if band is None:
 		raise SystemExit('no item named "cards" in ' + str(path))
 	changed = []
-	for card in band.get('items', []):
+	cards = list(band.get('items', []))
+	today = find(doc, 'todayCard')  # the overhead/sky card at the right end of the band
+	if today is not None and today not in cards:
+		cards.append(today)
+	for card in cards:
 		border = card.get('border') if isinstance(card, dict) else None
 		if isinstance(border, dict) and border.get('enabled'):
-			border.pop('fill', None)
+			fill = border.pop('fill', None)
 			border.pop('raised', None)
-			border['glass'] = style
+			# Hazy liquid glass stained with the card's own colour, as strongly as the fill was laid on.
+			glass = {'style': 'liquid', 'haze': 1}
+			if isinstance(fill, dict) and fill.get('color') is not None:
+				glass['tint'] = fill['color']
+				glass['tint-amount'] = round(float(fill.get('alpha', 0.6)) * 0.8, 2)
+			elif isinstance(fill, str):
+				glass['tint'] = fill
+				glass['tint-amount'] = 0.5
+			border['glass'] = glass
 			border.setdefault('weight', 0)
 			changed.append(card.get('name') or card.get('type'))
 	print('glass on', len(changed), 'cards:', ', '.join(map(str, changed)))
