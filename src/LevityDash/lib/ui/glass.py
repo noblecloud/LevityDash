@@ -21,7 +21,7 @@ __all__ = ('Glass', 'decode', 'render', 'STYLES')
 STYLES = ('frost', 'liquid')
 
 #: What liquid glass starts from where its mapping says nothing.
-LIQUID = {'tint': (1.0, 1.0, 1.0), 'tintAmount': 0.22, 'blur': 0.003}
+LIQUID = {'tint': (1.0, 1.0, 1.0), 'tintAmount': 0.22, 'blur': 0.003, 'haze': 0.5}
 
 
 @dataclass(frozen=True)
@@ -37,9 +37,10 @@ class Glass:
 	dispersion: float = 0.6                                   # liquid: how much further red bends than blue
 	saturate: float = 1.5                                     # liquid: colour boost of what shows through, as Apple's glass does
 	zoom: float = 1.06                                         # liquid: over 1 the whole pane magnifies a little, as a lens
+	haze: float = 0.0                                         # liquid: milky haze, thickest at the rim and the top, fading to clear inside
 
 	def key(self) -> tuple:
-		return (self.style, self.tint, self.tintAmount, self.blur, self.refraction, self.shine, self.depth, self.bend, self.dispersion, self.saturate, self.zoom)
+		return (self.style, self.tint, self.tintAmount, self.blur, self.refraction, self.shine, self.depth, self.bend, self.dispersion, self.saturate, self.zoom, self.haze)
 
 
 def decode(value: Any) -> Glass | None:
@@ -60,7 +61,7 @@ def decode(value: Any) -> Glass | None:
 	if 'tint' in value:
 		fields['tint'] = _rgb(value['tint'])
 	for key, name in (('tint-amount', 'tintAmount'), ('blur', 'blur'), ('refraction', 'refraction'), ('shine', 'shine'),
-			('depth', 'depth'), ('bend', 'bend'), ('dispersion', 'dispersion'), ('saturate', 'saturate'), ('zoom', 'zoom')):
+			('depth', 'depth'), ('bend', 'bend'), ('dispersion', 'dispersion'), ('saturate', 'saturate'), ('zoom', 'zoom'), ('haze', 'haze')):
 		if key in value:
 			number = float(value[key])
 			if number < 0:
@@ -200,7 +201,24 @@ def _liquid(big, pad, w, h, rad, sdf, glass: Glass, short, squircle):
 	out = np.clip(grey + (out - grey) * glass.saturate, 0, 1)
 	amount = glass.tintAmount
 	out = out * (1 - amount) + np.array(glass.tint, np.float32) * amount
+	if glass.haze > 0:
+		# A milky haze, thickest at the rim and toward the top, fading to clear in the middle.
+		top = np.clip(.5 - fy / h, 0, 1)
+		mist = (glass.haze * (.06 + .30 * u * u + .10 * top))[..., None]
+		out = out * (1 - mist) + mist
 	if glass.shine > 0:
+		# Specular light: a bright line hugging the rim, fading inward over a few pixels, brightest where the rim faces
+		# a key light from the upper left (a weaker one from the lower right), as macOS lights its glass.
+		rx, ry = np.abs(fx) - w / 2 + rad, np.abs(fy) - h / 2 + rad
+		inCorner = (rx > 0) & (ry > 0)
+		rl = np.maximum(np.hypot(rx, ry), 1e-4)
+		nx = np.where(inCorner, np.sign(fx) * rx / rl, np.where(rx > ry, np.sign(fx), 0))
+		ny = np.where(inCorner, np.sign(fy) * ry / rl, np.where(rx > ry, 0, np.sign(fy)))
+		band = np.exp(np.minimum(sdf, 0) / max(1.5, .014 * short))
+		k = np.hypot(1, 1.1)
+		facing = np.maximum((-nx - 1.1 * ny) / k, 0) ** 2 * .9 + np.maximum((nx + 1.1 * ny) / k, 0) ** 2 * .35 + .12
+		lit = np.clip(band * facing * glass.shine, 0, 1)[..., None]
+		out = out * (1 - lit) + lit
 		# A hairline edge, and a faint light along the top and bottom of the rim (as macOS lights its glass).
 		line = np.clip(1 + sdf / 1.25, 0, 1)
 		lit = (line * (.08 + .13 * oy**2) * glass.shine)[..., None]

@@ -41,7 +41,7 @@ def main() -> int:
 		pump(app, args.wait)
 		from PySide6.QtCore import QTimer
 		layer = getattr(dashboard.scene, 'skyLayer', None)
-		print('sky layer', layer, 'frames', getattr(layer, 'frameId', None), 'glass cards', len(dashboard.scene.glassBorders))
+		print('sky layer', layer, 'frames', getattr(layer, 'frameId', None), 'glass cards', len(dashboard.scene.glassBorders), [(round(c[1]), round(c[0]), c[6].haze, c[6].depth) for c in layer._glassCards()] if layer else None)
 		pump(app, 1.0)
 		image = app.primaryScreen().grabWindow(0)
 		image.save(args.out)

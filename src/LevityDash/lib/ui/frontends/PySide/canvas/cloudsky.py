@@ -481,6 +481,15 @@ class CloudSkyLayer(QCanvasPainterWidget):
 			self._glassRects = rects
 			self.update()
 
+	def _skyFlipped(self) -> bool:
+		"""Whether the kept sky picture is stored bottom up (an offscreen canvas on OpenGL; not on Metal or D3D), so the
+		glass shader, which reads the raw texture, must flip it."""
+		try:
+			rhi = self.rhi()
+			return bool(rhi.isYUpInFramebuffer()) if rhi is not None else False
+		except Exception:
+			return False
+
 	def paintGlass(self, painter, w, h):
 		"""Each liquid glass card's face, from the kept sky picture (the image pattern is the shader's `tex`)."""
 		if self._accumImage is None:
@@ -495,10 +504,10 @@ class CloudSkyLayer(QCanvasPainterWidget):
 			r, g, b = (max(0, min(255, round(c * 255))) for c in glass.tint)
 			painter.setGlobalAlpha(max(0.0, min(1.0, opacity)))
 			painter.setFillStyle(QCanvasImagePattern(self._accumImage, 0.0, 0.0, float(w), float(h)))
-			self.glassBrush.setData1(QVector4D(w, h, x, y))
+			self.glassBrush.setData1(QVector4D(w, -h if self._skyFlipped() else h, x, y))
 			self.glassBrush.setData2(QVector4D(cw, ch, radius, round(max(.25, glass.zoom) * 1000) * 8 + exponent))
 			self.glassBrush.setData3(QVector4D(glass.depth * short, glass.bend * glass.depth * short, glass.dispersion, glass.saturate))
-			self.glassBrush.setData4(QVector4D(glass.blur * short * .5, glass.tintAmount, glass.shine, r * 65536 + g * 256 + b))
+			self.glassBrush.setData4(QVector4D(glass.blur * short * .5, glass.tintAmount, round(glass.haze * 100) * 100 + min(glass.shine, 99.0), r * 65536 + g * 256 + b))
 			painter.setFillStyle(self.glassBrush)
 			painter.fillRect(QRectF(x - 1, y - 1, cw + 2, ch + 2))
 		painter.restore()

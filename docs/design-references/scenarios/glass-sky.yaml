@@ -1,0 +1,50 @@
+# A mild afternoon under broken cloud: something worth looking through glass at.
+# Used by glass.levity (render it with devtools/glass_over_clouds.py, which draws the cloud sky).
+name: glass-sky
+description: Mild, broken cumulus with some cirrus above, light breeze.
+keys:
+  environment.temperature.temperature:
+    value: 68
+    unit: f
+    series: [55, 54, 53, 53, 52, 52, 53, 56, 59, 62, 64, 66, 67, 68, 68, 67, 66, 64, 62, 60, 59, 58, 57, 56]
+  environment.temperature.dewpoint:
+    value: 51
+    unit: f
+  environment.humidity.humidity:
+    value: 54
+    unit: '%'
+  environment.pressure.pressure:
+    value: 1018
+    unit: hPa
+  environment.wind.speed.speed:
+    value: 9
+    unit: [mi, hr]
+    type: wind
+  environment.wind.direction.direction:
+    value: 250
+    unit: º
+    type: direction
+  environment.clouds.cover.cover:
+    value: 55
+    unit: '%c'
+    type: cloudcover
+  environment.clouds.cover.low:
+    value: 45
+    unit: '%c'
+    type: cloudcover
+  environment.clouds.cover.mid:
+    value: 20
+    unit: '%c'
+    type: cloudcover
+  environment.clouds.cover.high:
+    value: 35
+    unit: '%c'
+    type: cloudcover
+  environment.condition.weatherCode:
+    value: 2
+    unit: WeatherCode
+  environment.light.uvi:
+    value: 4
+    unit: uvi
+    type: index
+    title: UV Index
