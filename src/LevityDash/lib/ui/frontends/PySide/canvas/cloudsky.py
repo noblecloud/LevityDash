@@ -200,7 +200,7 @@ class CloudSkyLayer(QCanvasPainterWidget):
 			self.glassBrush.setFragmentShader(str(GLASS_SHADER))
 		self._glassRects = ()
 		self._glassTimer = QTimer(self)
-		self._glassTimer.setInterval(500)
+		self._glassTimer.setInterval(120)
 		self._glassTimer.timeout.connect(self._checkGlass)
 		self._accum = self._scratch = None
 		self._accumImage = self._scratchImage = None
