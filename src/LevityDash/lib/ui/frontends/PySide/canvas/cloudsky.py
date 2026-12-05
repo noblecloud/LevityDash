@@ -509,7 +509,12 @@ class CloudSkyLayer(QCanvasPainterWidget):
 		painter.setGlobalAlpha(1.0)
 		painter.drawImage(self._accumImage, rect)
 		if self._stars is not None:
+			# The source canvas is at cloud resolution, so a one-pixel star would be averaged away: add the stars
+			# twice with a plus blend, which keeps their light after the downscale.
+			painter.setCompositionMode(QPainter.CompositionMode.CompositionMode_Plus)
 			painter.drawImage(self._stars[1], rect)
+			painter.drawImage(self._stars[1], rect)
+			painter.setCompositionMode(QPainter.CompositionMode.CompositionMode_SourceOver)
 		self.endCanvasPainting()
 
 	def paintGlass(self, painter, w, h):
