@@ -666,6 +666,13 @@ class Border(QGraphicsPathItem, Stateful, tag=...):
 					connectSignal(sig, self.updatePath)
 				else:
 					disconnectSignal(sig, self.updatePath)
+		elif change is self.GraphicsItemChange.ItemScenePositionHasChanged and self._glassed():
+			# The face is painted by the sky layer behind the scene: moving the card has to redraw that layer, or
+			# the glass stays where the card was while the card slides out from under it.
+			scene = self.scene()
+			layer = getattr(scene, 'skyLayer', None) if scene is not None else None
+			if layer is not None:
+				layer.update()
 		return super().itemChange(change, value)
 
 
