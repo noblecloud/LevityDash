@@ -523,6 +523,10 @@ class CloudSkyLayer(QCanvasPainterWidget):
 		if self._accumImage is None:
 			return
 		cards = self._glassCards()
+		if not getattr(self, '_glassLogged', False):
+			self._glassLogged = True
+			borders = getattr(self.scene(), '_glassBorders', None) if self.scene() is not None else None
+			log.warning(f'glass: brush={self.glassBrush is not None} borders={None if borders is None else len(borders)} cards={len(cards or [])}')
 		if not cards:
 			return
 		painter.save()
