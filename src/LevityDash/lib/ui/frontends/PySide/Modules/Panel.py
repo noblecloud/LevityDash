@@ -229,8 +229,8 @@ class Border(QGraphicsPathItem, Stateful, tag=...):
 		# visible instead of being stained and blurred away under a sky that is mostly dark.
 		night = 1.0 - strength
 		amount *= 1.0 - 0.75 * night
-		haze = glass.haze * (1.0 - 0.6 * night)
-		blur = glass.blur * (1.0 - 0.75 * night)
+		haze = glass.haze * strength      # no haze at all after dark
+		blur = glass.blur * strength      # and no blur: a night pane is clear glass
 		return replace(glass, tint=(color.redF() * dim, color.greenF() * dim, color.blueF() * dim), tintAmount=amount,
 		               shine=glass.shine * (0.4 + 0.6 * strength), haze=haze, blur=blur)
 
