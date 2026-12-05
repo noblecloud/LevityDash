@@ -279,6 +279,8 @@ WHEN = {'rain': f'max({PR}, 24h) > 0 or at({PR}, 6h) > 0'}
 RAIN_WINDOW_HOURS, RAIN_GAP = 24, '6h'
 RAIN_WINDOW = f"to(sum({PR}, {RAIN_WINDOW_HOURS}h), 'in')"
 RAIN_EVENT = f"to(event({PR}, {RAIN_GAP}), 'in')"
+RAIN_AGE = f"event_age({PR}, {RAIN_GAP})"
+RAIN_LENGTH = f"event_length({PR}, {RAIN_GAP})"
 
 
 
@@ -404,7 +406,8 @@ def board(rooms=INDOOR):
 	cards['rain'] = [
 		cap_('RAIN · INCHES', g(x, Y + py, iw, CAP), '$info'),
 		hero(RAIN_EVENT, x, 9.6, '$info', precision=2, hint='0.00'),
-		text('event', g(x + 9.8, top + 5.4, 6, 2.6), font='$body', weight='Light', italic=True, color='$faint', align='BottomLeft'),
+		*tile('BEGAN', RAIN_AGE, x + 9.8, top + 0.4, 6.4, '$faint'),
+		*tile('LASTED', RAIN_LENGTH, x + 9.8, top + 4.8, 6.4, '$faint'),
 		capsules(mini(PR, g(x, pic, iw, 4), color='$info', hours=24, lo=0, hi=0.4, kind='bar', top='4%', bottom='0%', opacity=1, glow=GLOW,
 		              smooth=False)),
 		*six(x, [('24 H', RAIN_WINDOW, '$info', {'precision': 2, 'hint': '0.00'}),
