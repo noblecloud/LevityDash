@@ -63,7 +63,9 @@ void main() {
     vec2 halfSize = data2.xy * 0.5;
     vec2 p = fragCoord - (data1.zw + halfSize);
     float radius = min(data2.z, min(halfSize.x, halfSize.y));
-    float e = data2.w;
+    // data2.w packs the corner exponent (2 or 4) and the zoom in thousandths: zoom * 1000 * 8 + exponent.
+    float e = mod(data2.w, 8.0);
+    float zoom = max(0.25, floor(data2.w / 8.0) / 1000.0);
     float edge = roundedBox(p, halfSize, radius, e);
     float cover = clamp(0.5 - edge, 0.0, 1.0);
     if (cover <= 0.0) {
@@ -72,11 +74,21 @@ void main() {
     }
     float depth = max(2.0, data3.x);
     float frost = data4.x;
-    vec2 o = outward(p, halfSize, min(max(radius, depth), min(halfSize.x, halfSize.y)), e);
+    float turn = min(max(radius, depth), min(halfSize.x, halfSize.y));
+    vec2 o = outward(p, halfSize, turn, e);
     float x = clamp(-edge / depth, 0.0, 1.0);
-    float pull = data3.y * (1.0 - sqrt(max((2.0 - x) * x, 0.0)));
-    vec2 base = fragCoord - o * pull;
-    vec2 spread = o * pull * 0.2 * data3.z;
+    // The rim pulls the ground in from further inside, falling as (1-x)^2 (1 + (1-x)) to nothing at the
+    // bevel's inner edge: the lines bend smoothly into the rim and pile up there, rather than one line being
+    // smeared along it. `bend` 1 is the most (half the bevel at the rim's own pixel, before the curve).
+    float u = 1.0 - x;
+    float pull = 0.48 * min(data3.y, depth) * u * u * (1.0 + u);
+    // In a corner every pixel pulls toward the same point and the ground gathers into a bright pillow there;
+    // split into colours it reads as a rainbow blob, so the corners keep their colour together.
+    vec2 q = abs(p) - halfSize + turn;
+    float into = smoothstep(0.0, 0.5 * turn, min(q.x, q.y));
+    vec2 centre = data1.zw + halfSize;
+    vec2 base = centre + (fragCoord - centre) / zoom - o * pull;
+    vec2 spread = o * pull * 0.08 * data3.z * (1.0 - into);
 
     vec3 shown;
     if (dot(spread, spread) < 0.04) {

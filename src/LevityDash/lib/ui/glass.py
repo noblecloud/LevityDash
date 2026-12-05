@@ -32,11 +32,11 @@ class Glass:
 	blur: float = 0.045                                       # share of the short side (the blur radius)
 	refraction: float = 0.20                                  # share of the short side the rim pushes the ground inward (liquid)
 	shine: float = 1.0                                        # strength of the rim and sheen
-	depth: float = 0.086                                      # liquid: width of the bevel that bends, share of the short side
-	bend: float = 1.0                                         # liquid: how far the very rim reaches inward, times the bevel width
+	depth: float = 0.35                                       # liquid: width of the bevel that bends, share of the short side
+	bend: float = 1.0                                         # liquid: how hard the rim pulls, 0 to 1 (1 the most it can without folding)
 	dispersion: float = 0.6                                   # liquid: how much further red bends than blue
 	saturate: float = 1.5                                     # liquid: colour boost of what shows through, as Apple's glass does
-	zoom: float = 1.0                                         # liquid: under 1 the middle shows a little more than it covers
+	zoom: float = 1.06                                         # liquid: over 1 the whole pane magnifies a little, as a lens
 
 	def key(self) -> tuple:
 		return (self.style, self.tint, self.tintAmount, self.blur, self.refraction, self.shine, self.depth, self.bend, self.dispersion, self.saturate, self.zoom)
@@ -185,11 +185,15 @@ def _liquid(big, pad, w, h, rad, sdf, glass: Glass, short, squircle):
 	x = np.clip(-sdf / depth, 0, 1)
 	zoom = max(.25, glass.zoom)
 	cx, cy = pad + w / 2 + fx / zoom - .5, pad + h / 2 + fy / zoom - .5
-	x2 = np.clip((2 - x) * x, 0, 1)
-	pull = glass.bend * depth * (1 - np.sqrt(x2))
+	u = 1 - x
+	pull = .48 * min(glass.bend, 1.0) * depth * u * u * (1 + u)
+	# In a corner every pixel pulls toward the same point and the ground gathers into a bright pillow there; split
+	# into colours it reads as a rainbow blob, so the corners keep their colour together.
+	t = np.clip(np.minimum(qx, qy) / (.5 * turn), 0, 1)
+	into = t * t * (3 - 2 * t)
 	channels = []
 	for channel, k in enumerate((1.0, 0.0, -1.0)):
-		reach = pull * (1 + .2 * glass.dispersion * k)
+		reach = pull * (1 + .08 * glass.dispersion * k * (1 - into))
 		channels.append(_bilinear(soft[..., channel:channel + 1], cx - ox * reach, cy - oy * reach)[..., 0])
 	out = np.stack(channels, axis=-1)
 	grey = (out @ np.array((.2126, .7152, .0722), np.float32))[..., None]

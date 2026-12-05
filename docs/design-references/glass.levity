@@ -16,5 +16,5 @@ items:
       - {type: realtime.text, key: environment.humidity.humidity, title: Liquid (clear), border: {enabled: true, radius: 12%, weight: 0, glass: liquid}}
       - {type: realtime.text, key: environment.pressure.pressure, title: Liquid (regular), border: {enabled: true, radius: 12%, weight: 0, glass: {style: liquid, blur: 0.076, tint: '#282828', tint-amount: 0.62}}}
       - {type: realtime.text, key: environment.wind.speed.speed, title: Liquid (dimmed), border: {enabled: true, radius: 12%, weight: 0, glass: {style: liquid, blur: 0.014, tint: '#282828', tint-amount: 0.62}}}
-      - {type: realtime.text, key: environment.light.uvi, title: Liquid (deep bevel), border: {enabled: true, radius: 12%, weight: 0, glass: {style: liquid, depth: 0.2}}}
+      - {type: realtime.text, key: environment.light.uvi, title: Liquid (thin bevel), border: {enabled: true, radius: 12%, weight: 0, glass: {style: liquid, depth: 0.15}}}
       - {type: realtime.text, key: environment.temperature.dewpoint, title: Flat (no glass), border: {enabled: true, radius: 12%, weight: 0, fill: '#ffffff22'}}
