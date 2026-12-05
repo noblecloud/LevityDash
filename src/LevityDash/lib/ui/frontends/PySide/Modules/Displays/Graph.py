@@ -57,6 +57,7 @@ from LevityDash.lib.ui.Geometry import (
 )
 from LevityDash.lib.ui.colors import Color, Gradient
 from LevityDash.lib.ui.glow import GlowMixin, paintGlow
+from LevityDash.lib.ui.progressiveblur import ProgressiveBlur, ProgressiveBlurEffect
 from LevityDash.lib.ui.frontends.PySide import UILogger
 from LevityDash.lib.ui.frontends.PySide.Modules.Displays import Surface, GraphItem
 from LevityDash.lib.ui.frontends.PySide.Modules.Displays import Text
@@ -4434,6 +4435,31 @@ class GraphPanel(Panel, tag='graph'):
 	@annotations.update
 	def annotations(self, value):
 		self.annotations.state = value
+
+	@StateProperty(key='progressive-blur', default=None, allowNone=True)
+	def progressiveBlur(self) -> 'ProgressiveBlur | None':
+		"""The graph blurs more and more toward one side, as when a full-width strip passes behind a card: ``true`` or ``{from, to, radius, dim, edge}``. Off by default. See `lib/ui/progressiveblur.py`."""
+		return getattr(self, '_progressiveBlur', None)
+
+	@progressiveBlur.setter
+	def progressiveBlur(self, value):
+		self._progressiveBlur = value
+		effect = self.graphicsEffect()
+		if value is None:
+			if isinstance(effect, ProgressiveBlurEffect):
+				self.setGraphicsEffect(None)
+		elif isinstance(effect, ProgressiveBlurEffect):
+			effect.setSetting(value)
+		else:
+			self.setGraphicsEffect(ProgressiveBlurEffect(value))
+
+	@progressiveBlur.decode
+	def progressiveBlur(self, value):
+		return ProgressiveBlur.decode(value)
+
+	@progressiveBlur.encode
+	def progressiveBlur(self, value):
+		return None if value is None else value.encode()
 
 	@StateProperty(default=True)
 	def scrollable(self) -> bool:
