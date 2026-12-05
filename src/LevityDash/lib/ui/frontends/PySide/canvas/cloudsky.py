@@ -22,14 +22,16 @@ sky across the screen height, 5), ``clouds-tilt`` (degrees the view leans from s
 upper air is to ice saturation: how long a contrail lasts, 0.3), ``glass-refresh`` (seconds between the times glass
 cards look at the sky again, 30).
 
-Glass cards (`border.glass`) refract this layer: `snapshot()` is the sky as drawn, clouds, stars and contrails.
+Liquid glass cards (`border.glass: liquid`) are drawn here, on the GPU, every frame (`paintGlass`, `shaders/glass.frag`):
+each reads the kept sky picture as its texture, so the clouds bend through the rim as they drift, and the view's own
+border paints nothing for them (`drawsGlass`). Frost cards still use the CPU face over `snapshot()`.
 """
 import math
 import os
 import pathlib
 import time
 
-from PySide6.QtCanvasPainter import QCanvasCustomBrush, QCanvasOffscreenCanvas, QCanvasPainter, QCanvasPainterWidget
+from PySide6.QtCanvasPainter import QCanvasCustomBrush, QCanvasImagePattern, QCanvasOffscreenCanvas, QCanvasPainter, QCanvasPainterWidget
 from PySide6.QtCore import QRectF, QSize, Qt, QTimer
 from PySide6.QtGui import QImage, QPainter, QVector4D
 
@@ -40,6 +42,7 @@ __all__ = ['CloudSkyLayer', 'settings']
 log = qtLogger.getChild('Clouds')
 
 SHADER = pathlib.Path(__file__).parent / 'shaders' / 'clouds.frag.qsb'
+GLASS_SHADER = pathlib.Path(__file__).parent / 'shaders' / 'glass.frag.qsb'
 
 #: Cloud types per layer, in the order the shader numbers them.
 LOW = ('cumulus', 'stratocumulus', 'stratus', 'cumulonimbus')
@@ -191,6 +194,14 @@ class CloudSkyLayer(QCanvasPainterWidget):
 		self.setFocusPolicy(Qt.FocusPolicy.NoFocus)
 		self.brush = QCanvasCustomBrush()
 		self.brush.setFragmentShader(str(SHADER))
+		self.glassBrush = None
+		if GLASS_SHADER.exists():
+			self.glassBrush = QCanvasCustomBrush()
+			self.glassBrush.setFragmentShader(str(GLASS_SHADER))
+		self._glassRects = ()
+		self._glassTimer = QTimer(self)
+		self._glassTimer.setInterval(500)
+		self._glassTimer.timeout.connect(self._checkGlass)
 		self._accum = self._scratch = None
 		self._accumImage = self._scratchImage = None
 		self._pixels = QSize()
@@ -227,6 +238,8 @@ class CloudSkyLayer(QCanvasPainterWidget):
 		self.readInputs()
 		self._timer.start()
 		self._inputsTimer.start()
+		if self.glassBrush is not None:
+			self._glassTimer.start()
 
 	def _open(self):
 		if self._sources:
@@ -437,6 +450,59 @@ class CloudSkyLayer(QCanvasPainterWidget):
 		self._glassAt = now + max(1.0, self.o.get('glass-refresh', 30.0))
 		QTimer.singleShot(0, scene.skyChanged)
 
+	def drawsGlass(self, glass) -> bool:
+		"""Whether this layer draws a card of this glass (liquid, with the shader built), so the view's border paints nothing."""
+		return self.glassBrush is not None and glass is not None and glass.style == 'liquid'
+
+	def _glassCards(self):
+		"""(rect in this widget, radius, exponent, glass) of every liquid glass card the view shows, top to bottom."""
+		scene = self.view.scene()
+		cards = []
+		for border in list(getattr(scene, '_glassBorders', ()) or ()):
+			try:
+				glass = getattr(border, '_glass', None)
+				if border.scene() is not scene or not border.isVisible() or not self.drawsGlass(glass) or not border._glassed():
+					continue
+				local = border.path().boundingRect()
+				rect = self.view.mapFromScene(border.mapToScene(local)).boundingRect()
+				scale = self.view.transform().m11() * border.sceneTransform().m11()
+				radius = border.radius_px(local) * scale
+				# Opacity of the card and everything above it: a card fading out takes its glass with it.
+				cards.append((rect.x(), rect.y(), rect.width(), rect.height(), radius, 4.0 if border.corners == 'squircle' else 2.0, glass, border.effectiveOpacity()))
+			except RuntimeError:
+				continue
+		cards.sort(key=lambda c: (c[1], c[0]))
+		return cards
+
+	def _checkGlass(self):
+		"""Cards move, appear and hide without this layer hearing of it: compare twice a second and repaint on a change."""
+		rects = tuple((c[0], c[1], c[2], c[3], round(c[4], 1), c[5], c[6].key(), round(c[7], 2)) for c in self._glassCards())
+		if rects != self._glassRects:
+			self._glassRects = rects
+			self.update()
+
+	def paintGlass(self, painter, w, h):
+		"""Each liquid glass card's face, from the kept sky picture (the image pattern is the shader's `tex`)."""
+		if self._accumImage is None:
+			return
+		cards = self._glassCards()
+		if not cards:
+			return
+		painter.save()
+		painter.resetTransform()
+		for x, y, cw, ch, radius, exponent, glass, opacity in cards:
+			short = min(cw, ch)
+			r, g, b = (max(0, min(255, round(c * 255))) for c in glass.tint)
+			painter.setGlobalAlpha(max(0.0, min(1.0, opacity)))
+			painter.setFillStyle(QCanvasImagePattern(self._accumImage, 0.0, 0.0, float(w), float(h)))
+			self.glassBrush.setData1(QVector4D(w, h, x, y))
+			self.glassBrush.setData2(QVector4D(cw, ch, radius, exponent))
+			self.glassBrush.setData3(QVector4D(glass.depth * short, glass.bend * glass.depth * short, glass.dispersion, glass.saturate))
+			self.glassBrush.setData4(QVector4D(glass.blur * short * .5, glass.tintAmount, glass.shine, r * 65536 + g * 256 + b))
+			painter.setFillStyle(self.glassBrush)
+			painter.fillRect(QRectF(x - 1, y - 1, cw + 2, ch + 2))
+		painter.restore()
+
 	def snapshot(self, width, height):
 		"""The sky as it is drawn now (ground, clouds, stars, contrails) as a QImage of `width` x `height`, or None before the first frame.
 		Kept per frame, since reading the framebuffer back is a GPU stall."""
@@ -471,6 +537,11 @@ class CloudSkyLayer(QCanvasPainterWidget):
 				self.paintContrails(painter, w, h)
 			except Exception as error:  # noqa: BLE001 - a bad path must not take the sky down
 				log.debug(f'contrails: {error!r}')
+		if self.glassBrush is not None:
+			try:
+				self.paintGlass(painter, w, h)
+			except Exception as error:  # noqa: BLE001 - glass must not take the sky down
+				log.debug(f'glass: {error!r}')
 		self.frameSeconds = (self.frameSeconds + [getattr(self, '_prepSeconds', 0.0) + time.perf_counter() - started])[-120:]
 
 	# -- contrails ----------------------------------------------------------------------------------------------

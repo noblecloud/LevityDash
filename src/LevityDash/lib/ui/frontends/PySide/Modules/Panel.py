@@ -212,6 +212,9 @@ class Border(QGraphicsPathItem, Stateful, tag=...):
 		if scene is None or not hasattr(scene, "groundArray"):
 			return
 		scene.glassBorders.add(self)
+		layer = getattr(scene, 'skyLayer', None)
+		if layer is not None and hasattr(layer, 'drawsGlass') and layer.drawsGlass(self._glass):
+			return  # the cloud sky layer under the view draws this card's face on the GPU, every frame
 		rect = self.path().boundingRect()
 		scale = round(painter.worldTransform().m11()*(painter.device().devicePixelRatioF() if painter.device() else 1.0), 2) or 1.0
 		origin = self.mapToScene(rect.topLeft())
