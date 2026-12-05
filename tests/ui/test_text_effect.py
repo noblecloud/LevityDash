@@ -259,3 +259,122 @@ def test_bevel_spread_round_trips():
 	assert text_effect.parse(effect.encode()) == effect
 	with pytest.raises(ValueError):
 		text_effect.parse({'style': 'bevel', 'spread': 0.6})
+
+
+def test_goo_physics_keys_round_trip_and_resolve():
+	effect = text_effect.parse({'style': 'goo', 'liquidity': 0.8, 'viscosity': 0.2, 'spread': 0.1, 'blur-shape': 'exponential', 'blur-aspect': 2, 'smooth': 0.01})
+	assert (effect.liquidity, effect.viscosity, effect.gooReach, effect.blurShape, effect.blurAspect, effect.smooth) == (0.8, 0.2, 0.1, 'exponential', 2.0, 0.01)
+	assert text_effect.parse(effect.encode()) == effect
+	for bad in ({'style': 'goo', 'blur-shape': 'sinc'}, {'style': 'goo', 'blur-aspect': 9}, {'style': 'goo', 'liquidity': 2}, {'style': 'goo', 'smooth': '3px'}):
+		with pytest.raises(ValueError):
+			text_effect.parse(bad)
+
+
+def test_liquidity_moves_the_cut_and_viscosity_the_width_without_fighting():
+	stiff, runny = TextEffect('goo', liquidity=0.1), TextEffect('goo', liquidity=0.9)
+	assert runny.gooCut < stiff.gooCut                      # runnier lets more through
+	thin, thick = TextEffect('goo', viscosity=0.0, wobble=0.05, wobbleSpeed=1.0), TextEffect('goo', viscosity=1.0, wobble=0.05, wobbleSpeed=1.0)
+	assert thick.gooRange > thin.gooRange and thick.gooBlur > thin.gooBlur
+	assert thick.gooWobble < thin.gooWobble and thick.gooWobbleSpeed < thin.gooWobbleSpeed
+	# the middle of the cut moves only a little with viscosity (a thick liquid clings: its level eases down by 0.3 across the range)
+	assert abs((thin.gooCut + thin.gooRange / 2) - (thick.gooCut + thick.gooRange / 2)) < 0.35
+	assert TextEffect('goo', cut=0.3, range=0.1).gooCut == 0.3  # an explicit cut still wins
+
+
+def test_blur_kernels_are_normalised_and_the_aspect_stretches_down():
+	import numpy as np
+	from LevityDash.lib.ui.frontends.PySide.texteffect import _kernel, _smooth2d
+	for shape in text_effect.BLUR_SHAPES:
+		assert _kernel(shape, 6.0).sum() == pytest.approx(1.0, abs=1e-4)
+	dot = np.zeros((81, 81), np.float32)
+	dot[40, 40] = 1.0
+	tall = _smooth2d(dot, 4.0, 'gaussian', 2.0)
+	spots = np.argwhere(tall > 1e-3)
+	assert np.ptp(spots[:, 0]) > np.ptp(spots[:, 1])
+
+
+def test_goo_with_each_kernel_builds_a_picture(dashboard, sandbox):
+	for shape in text_effect.BLUR_SHAPES:
+		label = labelIn(sandbox, '8', **{'text-effect': {'style': 'goo', 'blur-shape': shape, 'liquidity': 0.8, 'viscosity': 0.9, 'smooth': 0.01}})
+		assert len(effectChildren(label.textBox)) == 1
+
+
+# -- goo v3: the field model, its own finish threshold, the lit surface --
+
+def _bars(gap: int, width: int = 20):
+	import numpy as np
+	m = np.zeros((120, 200), np.float32)
+	m[20:100, 40:40 + width] = 1
+	m[20:100, 40 + width + gap:40 + 2 * width + gap] = 1
+	return m
+
+
+def test_field_model_keeps_a_lone_part_at_its_shape_plus_spread():
+	from LevityDash.lib.ui.frontends.PySide.texteffect import _gooField
+	import numpy as np
+	m = np.zeros((120, 120), np.float32)
+	m[20:100, 40:70] = 1
+	effect = TextEffect('goo', spread=0.05, merge=0.03, round=0.001)   # px 100: 5 px past the letters
+	blob, core = _gooField(m, effect, 100.0)(0.0)
+	width = int((blob[60] > 0.5).sum())
+	assert width == 30 + 2 * 5
+	assert (core[60] > 0.5).sum() == 30   # the eroded core grown back is the letters themselves
+
+
+def test_field_model_joins_parts_only_when_they_are_close():
+	from LevityDash.lib.ui.frontends.PySide.texteffect import _gooField
+	effect = TextEffect('goo', spread=0.001, merge=0.05, round=0.001, erode=0.0)   # k = 5 px: joins under about 7 px
+	near, _ = _gooField(_bars(4), effect, 100.0)(0.0)
+	far, _ = _gooField(_bars(20), effect, 100.0)(0.0)
+	assert near[60, 40 + 20 + 2] > 0.5     # the gap between close bars fills
+	assert far[60, 40 + 20 + 10] < 0.5     # a wide gap stays open
+	assert near[10, 40 + 20 + 2] < 0.5     # but not above the bars: the neck stays between them
+
+
+def test_liquidity_drives_merge_and_viscosity_round_unless_set():
+	assert TextEffect('goo', liquidity=1.0).gooMerge > TextEffect('goo', liquidity=0.0).gooMerge
+	assert TextEffect('goo', viscosity=1.0).gooRound > TextEffect('goo', viscosity=0.0).gooRound
+	assert TextEffect('goo', merge=0.2, liquidity=0.0).gooMerge == 0.2
+	assert TextEffect('goo', round=0.1).gooRound == 0.1
+
+
+def test_goo_v3_keys_round_trip():
+	written = {'style': 'goo', 'model': 'ramp', 'merge': 0.05, 'round': 0.02, 'finish-cut': 0.3, 'finish-range': 0.1, 'supersample': 3,
+	           'shading': 'strips', 'gloss': 0.8, 'shine': 0.4, 'rim': 0.5, 'ambient': 0.2, 'dome': 0.1, 'relief': 1.2, 'wobble-frames': 16}
+	effect = text_effect.parse(written)
+	assert (effect.model, effect.finishCut, effect.supersample, effect.wobbleFrames, effect.relief) == ('ramp', 0.3, 3, 16, 1.2)
+	assert effect.encode() == written
+	assert text_effect.parse('goo').encode() == 'goo'   # the defaults write nothing
+
+
+@pytest.mark.parametrize('written', [
+	{'style': 'goo', 'model': 'soup'}, {'style': 'goo', 'shading': 'chrome'}, {'style': 'goo', 'supersample': 0},
+	{'style': 'goo', 'supersample': 1.5}, {'style': 'goo', 'finish-range': 0}, {'style': 'goo', 'gloss': 3},
+	{'style': 'goo', 'relief': 0}, {'style': 'goo', 'wobble-frames': 1}, {'style': 'goo', 'merge': '4px'},
+])
+def test_goo_v3_rejects(written):
+	with pytest.raises(ValueError):
+		text_effect.parse(written)
+
+
+def test_the_finish_cut_is_its_own_knob():
+	"""A lower finish cut keeps more of the blurred liquid; the shape before the blur does not move with it."""
+	import numpy as np
+	from LevityDash.lib.ui.frontends.PySide.texteffect import _smooth2d
+	m = _bars(10)
+	soft = _smooth2d(m, 6.0)
+	def cut(c, r=0.04):
+		return np.clip((soft - (c - r / 2)) / r, 0, 1).sum()
+	assert cut(0.2) > cut(0.5) > cut(0.8)
+
+
+def test_goo_surface_and_models_build(dashboard, sandbox):
+	for spec in (
+		[{'style': 'goo', 'gloss': 1.0, 'rim': 0.5}, {'style': 'bevel'}, {'style': 'shadow'}],
+		[{'style': 'goo', 'shading': 'strips'}, {'style': 'bevel'}],
+		[{'style': 'goo', 'model': 'ramp', 'supersample': 1}],
+		[{'style': 'goo', 'blur': 0.04, 'finish-cut': 0.3, 'finish-range': 0.2, 'supersample': 3}],
+	):
+		label = labelIn(sandbox, '8:', **{'text-effect': spec})
+		children = effectChildren(label.textBox)
+		assert len(children) == 1 and not children[0].pixmap().isNull()

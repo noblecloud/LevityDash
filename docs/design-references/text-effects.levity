@@ -48,4 +48,4 @@ items:
         border: {enabled: true, radius: 10%, weight: 0, fill: '#ffffff18'}
         items:
           - {type: text, text: "goo", alignment: Center, geometry: {x: 0%, y: 6%, width: 100%, height: 18%}, color: $muted}
-          - {type: text, text: "Goo", tracking: -0.06, alignment: Center, color: '#f4f6fb', geometry: {x: 6%, y: 30%, width: 88%, height: 56%}, text-effect: {"style": "goo", "depth": 0.1}}
+          - {type: text, text: "Goo", tracking: -0.06, alignment: Center, color: '#f4f6fb', geometry: {x: 6%, y: 30%, width: 88%, height: 56%}, text-effect: {"style": "goo", "spread": 0.02, "liquidity": 1, "viscosity": 0.7}}

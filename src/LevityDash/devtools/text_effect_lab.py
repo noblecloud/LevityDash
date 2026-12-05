@@ -91,12 +91,20 @@ PRESETS = {
 	'Bevel': {'text': '72°', 'effects': [{'style': 'bevel'}]},
 	'Extrude': {'text': '72°', 'effects': [{'style': 'extrude'}]},
 	'Extrude, sun': {'text': '72°', 'effects': [{'style': 'extrude', 'light': 'sun'}]},
-	'Goo': {'text': 'Goo', 'tracking': -0.06, 'effects': [{'style': 'goo', 'depth': 0.1}]},
+	'Goo': {'text': 'Goo', 'tracking': -0.06, 'effects': [{'style': 'goo', 'spread': 0.02, 'liquidity': 1.0, 'viscosity': 0.7}]},
+	'Liquid glass goo': {
+		'text': 'Goo', 'tracking': -0.06, 'color': '#7fd0ff',
+		'effects': [
+			{'style': 'goo', 'spread': 0.02, 'liquidity': 1.0, 'viscosity': 0.7, 'gloss': 0.8, 'shine': 0.6},
+			{'style': 'bevel', 'depth': 0.04},
+			{'style': 'shadow', 'depth': 0.15, 'softness': 0.08, 'color': '#0c1424'},
+		],
+	},
 	'Milk clock': {
 		'text': '4:30', 'color': '#fbf7ec', 'tracking': -0.03, 'wght': 900, 'rond': 100, 'corner': 0.05,
 		'change': {'style': 'goo', 'duration': 0.9},
 		'effects': [
-			{'style': 'goo', 'depth': 0.035},
+			{'style': 'goo', 'spread': 0.012},
 			{'style': 'bevel', 'depth': 0.04, 'color': '#8f98b0', 'strength': 0.9},
 			{'style': 'shadow', 'depth': 0.2, 'softness': 0.09, 'color': '#0c1424'},
 		],
@@ -113,7 +121,11 @@ def _default_row(style: str) -> dict:
 	"""One effect entry, with only what the style's controls start from."""
 	row = {'style': style, 'depth': DEFAULT_DEPTH[style], 'softness': DEFAULT_SOFTNESS, 'strength': 1.0,
 	       'color': None, 'light': 'sun' if style == 'shadow' else 'top-left', 'azimuth': 100, 'altitude': 8,
-	       'wobble': 0.0, 'wobbleSpeed': 0.0, 'wobbleSize': 0.3, 'edge': 0.5, 'erode': 0.03, 'cut': 0.6, 'range': 0.2, 'blur': 0.0}
+	       'wobble': 0.0, 'wobbleSpeed': 0.0, 'wobbleSize': 0.3, 'edge': 0.5, 'erode': 0.03, 'cut': 0.0, 'range': 0.0, 'blur': 0.0,
+	       'spread': DEFAULT_DEPTH['goo'] if style == 'goo' else 0.0, 'liquidity': 0.5, 'viscosity': 0.5,
+	       'blurShape': 'gaussian', 'blurAspect': 1.0, 'smooth': 0.0,
+	       'model': 'field', 'merge': 0.0, 'round': 0.0, 'finishCut': 0.5, 'finishRange': 0.04, 'supersample': 2,
+	       'shading': 'surface', 'gloss': 0.0, 'shine': 0.6, 'rim': 0.0, 'ambient': 0.0, 'dome': 0.0, 'relief': 0.6, 'wobbleFrames': 10}
 	return row
 
 
@@ -143,14 +155,33 @@ def _effect(row: dict) -> 'text_effect.TextEffect':
 	if (light := _light_value(style, row)) is not None:
 		kwargs['light'] = light
 	if style == 'goo':
+		spread = round(float(row.get('spread') or row.get('depth') or DEFAULT_DEPTH['goo']), 4)
+		kwargs['depth'] = kwargs['spread'] = spread
 		kwargs['edge'] = round(float(row.get('edge', 0.5)), 3)
 		kwargs['erode'] = round(float(row.get('erode', 0.03)), 4)
-		kwargs['cut'] = round(float(row.get('cut', 0.6)), 3)
-		kwargs['range'] = round(float(row.get('range', 0.2)), 3)
+		for key in ('cut', 'range'):                     # 0 is "auto": follow liquidity / viscosity
+			if float(row.get(key) or 0.0) > 0:
+				kwargs[key] = round(float(row[key]), 3)
 		kwargs['blur'] = round(float(row.get('blur', 0.0)), 4)
+		kwargs['liquidity'] = round(float(row.get('liquidity', 0.5)), 3)
+		kwargs['viscosity'] = round(float(row.get('viscosity', 0.5)), 3)
+		kwargs['blurShape'] = row.get('blurShape', 'gaussian')
+		kwargs['blurAspect'] = round(float(row.get('blurAspect', 1.0)), 3)
+		kwargs['smooth'] = round(float(row.get('smooth', 0.0)), 4)
 		kwargs['wobble'] = round(float(row.get('wobble', 0.0)), 4)
 		kwargs['wobbleSize'] = round(float(row.get('wobbleSize', 0.3)), 4)
 		kwargs['wobbleSpeed'] = round(float(row.get('wobbleSpeed', 0.0)), 2)
+		kwargs['model'] = row.get('model', 'field')
+		kwargs['shading'] = row.get('shading', 'surface')
+		for key in ('merge', 'round', 'dome'):           # 0 is "auto": follow liquidity / viscosity / the bevel
+			if float(row.get(key) or 0.0) > 0:
+				kwargs[key] = round(float(row[key]), 4)
+		for key, default in (('finishCut', 0.5), ('finishRange', 0.04), ('gloss', 0.0), ('shine', 0.6), ('rim', 0.0), ('ambient', 0.0), ('relief', 0.6)):
+			kwargs[key] = round(float(row.get(key, default)), 3)
+		kwargs['finishRange'] = max(0.005, kwargs['finishRange'])
+		kwargs['relief'] = max(0.05, kwargs['relief'])
+		kwargs['supersample'] = int(round(float(row.get('supersample', 2))))
+		kwargs['wobbleFrames'] = int(round(float(row.get('wobbleFrames', 10))))
 	return text_effect.TextEffect(style, **kwargs)
 
 
@@ -252,37 +283,89 @@ class EffectRow(QGroupBox):
 		style = spec['style']
 
 		if style == 'goo':
-			# Goo is a shape, not lighting: its own knobs only (the ink is the label's own colour).
-			self.fields['depth'] = self._number(form, row, 'merge', 'depth', 0.0, 0.5, 500, spec.get('depth', DEFAULT_DEPTH[style]), 4,
-			                                    'How far the blob spreads past the letters (the merge distance), a share of the text height')
+			# Every goo setting, grouped as the picture is built: the shape, the finish (blur and its threshold), the
+			# surface it is lit as, then the look. Controls the chosen model does not read are left out.
+			spec.setdefault('spread', spec.get('depth', DEFAULT_DEPTH[style]))
+			field = spec.get('model', 'field') == 'field'
+			number = self._number
+
+			def head(text: str):
+				nonlocal row
+				label = QLabel(f'<b>{text}</b>')
+				form.addWidget(label, row, 0, 1, 3)
+				row += 1
+
+			def numbers(rows):
+				nonlocal row
+				for name, key, low, high, steps, digits, auto, tip in rows:
+					default = 0.0 if auto else _default_row('goo').get(key, 0.0)
+					self.fields[key] = number(form, row, name, key, low, high, steps, spec.get(key, default), digits, tip, auto=auto)
+					row += 1
+
+			head('Shape')
+			self.fields['model'] = self._choice(form, row, 'model', 'model', ('field', 'ramp'), spec.get('model', 'field'),
+			                                    'field: every part of the letters pulls and the pulls add up (metaballs), so parts join only where close; '
+			                                    'ramp: the first goo, one ramp from the nearest letter, blurred and cut', rebuild=True)
 			row += 1
-			self.fields['erode'] = self._number(form, row, 'erode', 'erode', 0.0, 0.3, 300, spec.get('erode', 0.03), 3,
-			                                    'How far the solid core pulls in from the letters, a share of the text height')
+			numbers((
+				('spread', 'spread', 0.0, 0.5, 500, 4, False, 'How far the liquid reaches past the letters, a share of the text height'),
+				('liquidity', 'liquidity', 0.0, 1.0, 100, 2, False, 'How readily the letters flow together: 0 stiff, they hug their shapes; 1 runny, they pool across gaps'),
+				('viscosity', 'viscosity', 0.0, 1.0, 100, 2, False, 'How thick it is: 0 watery (crisp, thin necks, lively wobble); 1 syrup (round, soft, sluggish)'),
+			))
+			if field:
+				numbers((
+					('merge', 'merge', 0.0, 0.3, 300, 3, True, 'How far apart two parts still flow together, a share of the height (they join under about 1.4x this); auto follows liquidity'),
+					('round', 'round', 0.0, 0.2, 200, 3, True, 'How much corners round off and necks fill in, a share of the height; auto follows viscosity'),
+				))
+			numbers((('erode', 'erode', 0.0, 0.3, 300, 3, False, 'The eroded core: how far in from the letters the solid core starts, a share of the height. '
+			          'The liquid grows from it, so corners round by this much; the core is laid back over the result so nothing thins away'),))
+			if not field:
+				numbers((
+					('edge', 'edge', 0.0, 1.0, 100, 2, False, 'How hard the glow ramp dies off: 0 melts, 1 cuts'),
+					('cut', 'cut', 0.0, 1.0, 100, 2, True, 'Where the ramp and the finish threshold cut (one knob for both in this model); auto follows liquidity'),
+					('range', 'range', 0.0, 1.0, 100, 2, True, 'How wide the cut is; auto follows viscosity'),
+				))
+			head('Finish: blur, then threshold')
+			numbers((('blur', 'blur', 0.0, 0.2, 200, 3, 'off' if field else True,
+			          'The finish blur, a share of the height; then the picture is cut again. ' + ('0 is off' if field else 'auto follows spread and viscosity')),))
+			self.fields['blurShape'] = self._choice(form, row, 'blur shape', 'blurShape', ('box', 'tent', 'gaussian', 'exponential'), spec.get('blurShape', 'gaussian'),
+			                                        'The smoothing kernel: box is flat and quick, tent linear, gaussian soft, exponential has long tails so far letters still pull together')
 			row += 1
-			self.fields['cut'] = self._number(form, row, 'cut', 'cut', 0.0, 1.0, 100, spec.get('cut', 0.6), 2,
-			                                  'Where the glow ramp starts, a share of its span: 0 at the core')
+			numbers((('blur aspect', 'blurAspect', 0.25, 4.0, 150, 2, False, 'The blur height over its width: above 1 the liquid pools downward like a drip, below 1 it spreads sideways'),))
+			if field:
+				numbers((
+					('finish cut', 'finishCut', 0.0, 1.0, 100, 2, False, 'Where the threshold after the blur cuts: lower keeps more of the blurred liquid (fatter, more joined), higher less'),
+					('finish range', 'finishRange', 0.0, 1.0, 200, 3, False, 'How wide that threshold is: small is a crisp edge, large keeps the blur soft'),
+				))
+			numbers((
+				('smooth', 'smooth', 0.0, 0.2, 200, 3, False, 'A last softening of the edge after the cut, a share of the text height'),
+				('supersample', 'supersample', 1.0, 4.0, 3, 0, False, 'Build the picture this many times finer and scale it down, for a clean edge (slower)'),
+			))
+			head('Surface (lit by the bevel below, or this light)')
+			self.fields['shading'] = self._choice(form, row, 'shading', 'shading', ('surface', 'strips'), spec.get('shading', 'surface'),
+			                                      'surface: a rounded height field lit with real normals; strips: the flat bevel\'s nested strips')
 			row += 1
-			self.fields['range'] = self._number(form, row, 'range', 'range', 0.01, 1.0, 100, spec.get('range', 0.2), 2,
-			                                    'How much of the span the ramp takes: 1 is the whole way out')
+			self.fields['light'] = self._light(form, row)
 			row += 1
-			self.fields['edge'] = self._number(form, row, 'edge', 'edge', 0.0, 1.0, 100, spec.get('edge', 0.5), 2,
-			                                  'How hard the blur becomes the blob: 0 melts, 1 cuts')
+			self.customBox = self._customLight(form, row)
+			self.customBox.setVisible(spec.get('light') == 'custom')
 			row += 1
-			self.fields['blur'] = self._number(form, row, 'blur', 'blur', 0.0, 0.2, 200, spec.get('blur', 0.0), 3,
-			                                    'The finish blur, a share of the text height; 0 follows merge')
-			row += 1
-			self.fields['strength'] = self._number(form, row, 'strength', 'strength', 0.0, 1.0, 100, spec.get('strength', 1.0), 2,
-			                                      'The blob opacity: below 1 the background shows through')
-			row += 1
-			self.fields['wobble'] = self._number(form, row, 'wobble', 'wobble', 0.0, 0.3, 100, spec.get('wobble', 0.0), 3,
-			                                      'How far the blob edge wobbles, a share of the text height')
-			row += 1
-			self.fields['wobbleSize'] = self._number(form, row, 'wobble-size', 'wobbleSize', 0.05, 2.0, 195, spec.get('wobbleSize', 0.3), 3,
-			                                          'The size of one ripple of the edge, a share of the text height')
-			row += 1
-			self.fields['wobbleSpeed'] = self._number(form, row, 'wobble-speed', 'wobbleSpeed', 0.0, 4.0, 40, spec.get('wobbleSpeed', 0.0), 1,
-			                                           'Ripples a second; 0 holds the edge still')
-			row += 1
+			numbers((
+				('dome', 'dome', 0.0, 0.3, 300, 3, True, 'How far in from the edge the surface curves, a share of the height; auto is the bevel depth'),
+				('relief', 'relief', 0.05, 2.0, 195, 2, False, 'How high the dome stands for its width: low is a soft pillow, high a steep, round edge'),
+				('gloss', 'gloss', 0.0, 2.0, 200, 2, False, 'The specular highlight: a wet shine where the surface faces between the light and you'),
+				('shine', 'shine', 0.0, 1.0, 100, 2, False, 'How tight the highlight is: 0 broad and satin, 1 a pin-point'),
+				('rim', 'rim', 0.0, 2.0, 200, 2, False, 'Light at the rounded rim, as a liquid glows at its edge'),
+				('ambient', 'ambient', 0.0, 1.0, 100, 2, False, 'Lifts the shaded side'),
+			))
+			head('Look')
+			numbers((
+				('strength', 'strength', 0.0, 1.0, 100, 2, False, 'The blob opacity: below 1 the background shows through'),
+				('wobble', 'wobble', 0.0, 0.3, 100, 3, False, 'How far the liquid edge wobbles, a share of the text height (thick liquid wobbles less); the letters stay put'),
+				('wobble-size', 'wobbleSize', 0.05, 2.0, 195, 3, False, 'The size of one ripple of the edge, a share of the text height'),
+				('wobble-speed', 'wobbleSpeed', 0.0, 4.0, 40, 1, False, 'Ripples a second; 0 holds the edge still (thick liquid moves slower)'),
+				('wobble-frames', 'wobbleFrames', 2.0, 30.0, 28, 0, False, 'Pictures in one wobble loop: more is smoother and slower to build'),
+			))
 		else:
 			self.fields['depth'] = self._number(form, row, 'depth', 'depth', 0.0, 0.5, 500, spec.get('depth', DEFAULT_DEPTH[style]), 4,
 			                                    'How far the effect reaches, a share of the text height')
@@ -309,16 +392,17 @@ class EffectRow(QGroupBox):
 
 	# -- controls --
 
-	def _number(self, form: QGridLayout, row: int, name: str, key: str, low: float, high: float, steps: int, value: float, digits: int, tip: str) -> QSlider:
+	def _number(self, form: QGridLayout, row: int, name: str, key: str, low: float, high: float, steps: int, value: float, digits: int, tip: str, auto: bool | str = False) -> QSlider:
 		label = QLabel(name)
 		label.setToolTip(tip)
 		slider = _slider(self, low, high, steps, value)
 		slider.setToolTip(tip)
-		shown = _value_label(f'{float(value):.{digits}f}')
+		zero = auto if isinstance(auto, str) else 'auto'   # what 0 means: `auto`, or a word such as `off`
+		shown = _value_label(zero if auto and not float(value) else f'{float(value):.{digits}f}')
 
 		def moved(i: int):
 			number = low + (high - low) * i / steps
-			shown.setText(f'{number:.{digits}f}')
+			shown.setText(zero if auto and i == 0 else f'{number:.{digits}f}')
 			self.spec[key] = number
 			self.lab.effectEdited(self.index)
 
@@ -328,6 +412,25 @@ class EffectRow(QGroupBox):
 		form.addWidget(slider, row, 1)
 		form.addWidget(shown, row, 2)
 		return slider
+
+	def _choice(self, form: QGridLayout, row: int, name: str, key: str, options: tuple, value: str, tip: str, rebuild: bool = False) -> QComboBox:
+		label = QLabel(name)
+		label.setToolTip(tip)
+		box = QComboBox()
+		box.addItems(options)
+		box.setCurrentText(value)
+		box.setToolTip(tip)
+
+		def chosen(text: str):
+			self.spec[key] = text
+			if rebuild:   # the controls depend on it: build this entry again, outside the combo's own signal
+				QTimer.singleShot(0, self.lab._scheduleEffectRebuild)
+			self.lab.effectEdited(self.index)
+
+		box.currentTextChanged.connect(chosen)
+		form.addWidget(label, row, 0)
+		form.addWidget(box, row, 1)
+		return box
 
 	def _colour(self, form: QGridLayout, row: int) -> QLineEdit:
 		label = QLabel('color')
@@ -1092,6 +1195,8 @@ class TextEffectLab(QWidget):
 		self.clockTimer.stop()
 		self.textEdit.setEnabled(True)
 		self._syncControls()
+		self.label.color = Color(self.state['color'])   # a preset brings its own ink
+		self._paintSwatch()
 		self._scheduleEffectRebuild()
 		self.textTimer.start(0)
 		self.fontTimer.start(0)

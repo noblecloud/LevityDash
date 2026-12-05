@@ -315,14 +315,16 @@ vec3 march(vec3 rd, Layer L, int steps, float mu, vec3 sunDir, vec3 sunCol, vec3
     float before = transmit;
     float t = t0 + jitter * dt;
     bool coarse = true;
+    int empty = 0;
     for (int i = 0; i < 320; i++) {
         if (t > t1) break;
         vec3 p = RO + rd * t;
         FAR = smoothstep(3.0, 14.0, t);
         float d = density(p, L, FAR > 0.85);
         // Crossing empty air at a coarse stride: on the first hit, step back and come in at the fine stride.
-        if (d > 0.002 && coarse) { coarse = false; t -= dt * 1.5; continue; }
+        if (d > 0.002 && coarse) { coarse = false; empty = 0; t = max(t0, t - dt * 2.5); continue; }
         if (d > 0.002) {
+            empty = 0;
             float od = 0.0;
             float ls = 0.12 * (L.top - L.base) / 1.8;
             vec3 lp = p;
@@ -339,7 +341,17 @@ vec3 march(vec3 rd, Layer L, int steps, float mu, vec3 sunDir, vec3 sunCol, vec3
                 a *= 0.5; b *= 0.35; c *= 0.5;
             }
             Ls *= mix(0.55, 1.0, 1.0 - exp(-d * 6.0)) * L.grey;
-            Ls += mix(ambBot, ambTop, h) * (0.55 + 0.45 * h) * mix(0.75, 1.0, L.grey);
+            // Crease occlusion (after cloud-surfing, MIT): one coarse density probe a little towards the viewer
+            // and up. Dense there means cloud on several sides, a fold between lumps: its sky light dims to a
+            // blue-grey. Thin there means a bulge: it keeps its light and catches a brighter rim of sun.
+            float occ = 1.0;
+            if (L.kind != 2 && L.kind != 5) {
+                float po = 0.16 * (L.top - L.base);
+                float dB = density(p - rd * po + vec3(0.0, po * 0.4, 0.0), L, true);
+                occ = max(exp(-dB * 2.2), 0.28);
+                Ls *= mix(0.62, 1.15, occ);
+            }
+            Ls += mix(ambBot, ambTop, h) * (0.55 + 0.45 * h) * mix(0.75, 1.0, L.grey) * occ;
             float s = exp(-d * L.extinction * dt);
             acc += transmit * Ls * (1.0 - s);
             transmit *= s;
@@ -347,7 +359,9 @@ vec3 march(vec3 rd, Layer L, int steps, float mu, vec3 sunDir, vec3 sunCol, vec3
             t += dt;
         } else {
             t += coarse ? dt * 3.0 : dt;
-            if (!coarse && d <= 0.0) coarse = true;
+            // Back to the coarse stride only after a run of empty fine samples: one empty sample inside an
+            // eroded cloud used to send the ray striding over the thin shell beyond it, leaving pinholes.
+            if (!coarse && d <= 0.0 && ++empty >= 4) coarse = true;
         }
     }
     // Far clouds fade into the horizon haze.

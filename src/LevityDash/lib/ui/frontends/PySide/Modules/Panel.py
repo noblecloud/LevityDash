@@ -198,6 +198,13 @@ class Border(QGraphicsPathItem, Stateful, tag=...):
 		rect = self.path().boundingRect()
 		raisedFaces.paintFace(painter, rect, self.radius_px(rect), style, self.corners)
 
+	def _groundGeneration(self) -> int:
+		"""Which look at the cloud sky this card has: the scene moves it on one card at a time (`LevityScene.skyChanged`)."""
+		gen = getattr(self, '_groundGen', None)
+		if gen is None:
+			gen = self._groundGen = getattr(self.scene(), '_skyGeneration', 0)
+		return gen
+
 	def _paintGlass(self, painter) -> None:
 		"""The face of the card: the scene's ground behind it, blurred and bent (`lib/ui/glass.py`), drawn as one image.
 		Built again only when the card's size, place, style or the ground changes."""
@@ -205,10 +212,13 @@ class Border(QGraphicsPathItem, Stateful, tag=...):
 		if scene is None or not hasattr(scene, "groundArray"):
 			return
 		scene.glassBorders.add(self)
+		layer = getattr(scene, 'skyLayer', None)
+		if layer is not None and hasattr(layer, 'drawsGlass') and layer.drawsGlass(self._glass):
+			return  # the cloud sky layer under the view draws this card's face on the GPU, every frame
 		rect = self.path().boundingRect()
 		scale = round(painter.worldTransform().m11()*(painter.device().devicePixelRatioF() if painter.device() else 1.0), 2) or 1.0
 		origin = self.mapToScene(rect.topLeft())
-		key = (rect.width(), rect.height(), round(origin.x()), round(origin.y()), scale, self._glass.key(), self.radius_px(rect), self.corners, scene.groundVersion)
+		key = (rect.width(), rect.height(), round(origin.x()), round(origin.y()), scale, self._glass.key(), self.radius_px(rect), self.corners, scene.groundVersion, self._groundGeneration())
 		face = getattr(self, '_face', None)
 		if face is None or face[0] != key:
 			from LevityDash.lib.ui import glass as glassFaces
@@ -522,14 +532,18 @@ class Border(QGraphicsPathItem, Stateful, tag=...):
 	def glass(self) -> Glass | None:
 		"""Makes the border a pane of glass over the dashboard's ground: `frost` or `liquid`, on all edges, following `radius`.
 
-		The ground behind the card is blurred and stained; `liquid` also bends it inward at the edge, splits the colours a little and
-		lights the rim from the top left. Only the ground is behind the glass, not other cards. Sizes are shares of the card's shorter side.
-		A mapping takes `style`, `tint` (a colour), `tint-amount` (0 to 1), `blur`, `refraction` and `shine`. With `weight: 0` there is no line.
+		`frost` blurs and stains the ground behind the card. `liquid` is Apple's liquid glass: a clear middle, saturated, and a rounded
+		bevel at the rim that bends the ground through it as real glass would (most at the very edge), red, green and blue a little
+		apart, with a thin rim lit from the top left. Only the ground (with `[Sky] clouds`, the clouds) is behind the glass, not other
+		cards. Sizes are shares of the card's shorter side. A mapping takes `style`, `tint` (a colour), `tint-amount` (0 to 1), `blur`
+		and `shine`; liquid also `depth` (bevel width, 0.16), `bend` (how far the rim reaches in, times the bevel, 0.8), `dispersion`
+		(0.5), `saturate` (1.5) and `zoom` (1). The old `refraction` is read as a `bend`. With `weight: 0` there is no line.
 
 		Example Config
 		--------------
 		```yaml
 		border: {enabled: true, radius: 14%, weight: 0, glass: liquid}
+		border: {enabled: true, radius: 14%, weight: 0, glass: {style: liquid, depth: 0.3, tint-amount: 0.05}}
 		border: {enabled: true, radius: 14%, weight: 0, glass: {style: frost, tint: '#0a1a30', tint-amount: 0.35, blur: 0.06}}
 		```
 		"""
@@ -553,7 +567,8 @@ class Border(QGraphicsPathItem, Stateful, tag=...):
 		if value is None:
 			return None
 		default = type(value)()
-		changed = {k: v for k, v in (('tint', list(value.tint)), ('tint-amount', value.tintAmount), ('blur', value.blur), ('refraction', value.refraction), ('shine', value.shine))
+		changed = {k: v for k, v in (('tint', list(value.tint)), ('tint-amount', value.tintAmount), ('blur', value.blur), ('shine', value.shine),
+		           ('depth', value.depth), ('bend', value.bend), ('dispersion', value.dispersion), ('saturate', value.saturate), ('zoom', value.zoom))
 		           if getattr(default, {'tint-amount': 'tintAmount'}.get(k, k)) != (tuple(v) if k == 'tint' else v)}
 		return value.style if not changed else {'style': value.style, **changed}
 
