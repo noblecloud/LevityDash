@@ -501,12 +501,12 @@ class CloudSkyLayer(QCanvasPainterWidget):
 		"""A white rule over the sky: the glass bends it, so a bevel can be judged against a straight line."""
 		painter.save()
 		painter.resetTransform()
-		painter.setFillStyle(QColor(255, 255, 255, 90))
+		painter.setFillStyle(QColor(255, 255, 255, 210))
 		for x in range(0, int(w), 40):
 			painter.fillRect(QRectF(x, 0, 1, h))
 		for y in range(0, int(h), 40):
 			painter.fillRect(QRectF(0, y, w, 1))
-		painter.setFillStyle(QColor(255, 255, 255, 160))
+		painter.setFillStyle(QColor(255, 255, 255, 255))
 		for x in range(0, int(w), 200):
 			painter.fillRect(QRectF(x, 0, 2, h))
 		for y in range(0, int(h), 200):
