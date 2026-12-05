@@ -414,3 +414,16 @@ def test_a_hovering_goo_bobs_over_a_shadow_that_stays_put(dashboard, sandbox):
 		lifts.add(round(layer.hoverLift(), 3))
 		assert under.pos() == ground                  # the shadow stays on the ground
 	assert len(lifts) > 1 and min(lifts) > 0          # always in the air, and bobbing
+
+
+def test_a_hovering_goo_only_moves_when_it_has_travelled_a_fraction_of_a_pixel(dashboard, sandbox):
+	from LevityDash.lib.ui.frontends.PySide import texteffect
+	label = labelIn(sandbox, '4:30', **{'text-effect': [{'style': 'goo', 'float': 0.04, 'float-period': 6}, {'style': 'shadow'}]})
+	layer = next(l for l in label.textBox._effectLayers if l.effect.style == 'goo')
+	shown = layer._hover[0]
+	moves = []
+	original = shown.setPos
+	shown.setPos = lambda *a: (moves.append(a), original(*a))
+	for i in range(150):                      # six seconds of ticks, one bob
+		layer.tickWobble(i * texteffect.WOBBLE_TICK_MS / 1000)
+	assert 0 < len(moves) < 150 * 0.6         # far fewer moves than ticks

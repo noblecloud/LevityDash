@@ -42,6 +42,8 @@ WOBBLE_FRAMES, WOBBLE_TICK_MS = 10, 40
 MAX_GOO_PIXELS = 160_000
 #: Pixels one frame of a goo change animation may have: it is seen only in motion, so it trades detail for time.
 TRANSITION_PIXELS = 70_000
+#: A hovering goo moves once it has travelled this many device pixels.
+HOVER_STEP_PX = 0.25
 
 _layers: 'weakref.WeakSet[TextEffectLayer]' = weakref.WeakSet()
 _wobblers: 'weakref.WeakSet[TextEffectLayer]' = weakref.WeakSet()
@@ -462,7 +464,7 @@ class TextEffectLayer:
 		shown = self._gooItem(ctx, pixmaps[0], self.item)
 		self.children.append(shown)
 		if hover:
-			self._hover = (shown, under, ctx.box.topLeft(), effect.hover * h, effect.hoverPeriod, ctx.shadow is not None)
+			self._hover = [shown, under, ctx.box.topLeft(), effect.hover * h, effect.hoverPeriod, ctx.scale, None]
 			self._placeHover(time.monotonic())
 		self._wobble = (shown, pixmaps, effect.gooWobbleSpeed) if len(pixmaps) > 1 else None
 		if self._wobble is not None or hover:
@@ -720,12 +722,18 @@ class TextEffectLayer:
 	def _placeHover(self, now: float) -> None:
 		"""Lift the blob over its shadow: it rides between 0.6 and 1 of `float` above the ground on a slow sine, and
 		the shadow under it fades a little as it rises, as a real one would soften."""
-		shown, under, rest, height, period, cast = self._hover
+		shown, under, rest, height, period, scale, last = self._hover
 		if not isValid(shown):
 			self._hover = None
 			return
 		lift = 0.8 + 0.2 * math.sin(2 * math.pi * now / period)
-		shown.setPos(rest.x(), rest.y() - height * lift)
+		y = rest.y() - height * lift
+		# Move only when the blob has travelled a quarter of a device pixel: the bob is slow and a couple of pixels
+		# tall, so most ticks would repaint the same picture (on the display that cost a quarter of a core).
+		if last is not None and abs(y - last) * scale < HOVER_STEP_PX:
+			return
+		self._hover[6] = y
+		shown.setPos(rest.x(), y)
 		if isValid(under):
 			under.setOpacity(1.15 - 0.45 * lift)
 
