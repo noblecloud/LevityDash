@@ -435,6 +435,9 @@ class CloudSkyLayer(QCanvasPainterWidget):
 		self._fresh = False
 		painter.drawImage(self._scratchImage, rect)
 		self.endCanvasPainting()
+		# The picture the glass shader samples: the kept sky plus the stars (the stars are drawn on top of it, in
+		# their own image, so a pane would otherwise show clouds through but no stars).
+		self._composeGlassSource(painter, w, h)
 		self._prepSeconds = time.perf_counter() - started
 		self.frameId += 1
 		self._noteFrame(now)
@@ -575,7 +578,6 @@ class CloudSkyLayer(QCanvasPainterWidget):
 				log.debug(f'contrails: {error!r}')
 		if self.glassBrush is not None:
 			try:
-				self._composeGlassSource(painter, w, h)
 				self.paintGlass(painter, w, h)
 			except Exception as error:  # noqa: BLE001 - glass must not take the sky down
 				log.debug(f'glass: {error!r}')
