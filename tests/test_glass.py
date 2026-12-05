@@ -73,3 +73,17 @@ def test_corner_shapes_decode_and_squircle_mask_differs_from_round():
 	a, b = glass.roundedRectDistance(100, 80, 20), glass.roundedRectDistance(100, 80, 20, True)
 	assert a.shape == b.shape and not np.allclose(a, b)
 	assert a[40, 50] == pytest.approx(b[40, 50])        # the middle is the same
+
+
+def test_liquid_middle_is_clear_and_the_rim_bends():
+	"""Liquid glass shows the ground as it is in the flat middle and bends it only in the bevel at the rim."""
+	ground = np.tile(np.linspace(0, 1, 200, dtype=np.float32)[None, :, None], (200, 1, 3))
+	spec = glass.Glass(style='liquid', tintAmount=0, saturate=1, shine=0, blur=0.001, dispersion=0)
+	face = glass.render(ground, 50, 50, 100, 100, 10, spec)
+	assert np.abs(face[50, 40:60, 0] - ground[100, 90:110, 0]).max() < 0.02
+	# At the left rim the ground is read from further in (to the right), so it is brighter than the ground there.
+	assert face[50, 1, 0] > ground[100, 51, 0] + 0.02
+
+
+def test_old_refraction_becomes_bend():
+	assert glass.decode({'style': 'liquid', 'refraction': 0.32}).bend == pytest.approx(0.32 / glass.Glass.depth)

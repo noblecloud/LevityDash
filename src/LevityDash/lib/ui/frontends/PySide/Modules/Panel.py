@@ -529,14 +529,18 @@ class Border(QGraphicsPathItem, Stateful, tag=...):
 	def glass(self) -> Glass | None:
 		"""Makes the border a pane of glass over the dashboard's ground: `frost` or `liquid`, on all edges, following `radius`.
 
-		The ground behind the card is blurred and stained; `liquid` also bends it inward at the edge, splits the colours a little and
-		lights the rim from the top left. Only the ground is behind the glass, not other cards. Sizes are shares of the card's shorter side.
-		A mapping takes `style`, `tint` (a colour), `tint-amount` (0 to 1), `blur`, `refraction` and `shine`. With `weight: 0` there is no line.
+		`frost` blurs and stains the ground behind the card. `liquid` is Apple's liquid glass: a clear middle, saturated, and a rounded
+		bevel at the rim that bends the ground through it as real glass would (most at the very edge), red, green and blue a little
+		apart, with a thin rim lit from the top left. Only the ground (with `[Sky] clouds`, the clouds) is behind the glass, not other
+		cards. Sizes are shares of the card's shorter side. A mapping takes `style`, `tint` (a colour), `tint-amount` (0 to 1), `blur`
+		and `shine`; liquid also `depth` (bevel width, 0.16), `bend` (how far the rim reaches in, times the bevel, 0.8), `dispersion`
+		(0.5), `saturate` (1.5) and `zoom` (1). The old `refraction` is read as a `bend`. With `weight: 0` there is no line.
 
 		Example Config
 		--------------
 		```yaml
 		border: {enabled: true, radius: 14%, weight: 0, glass: liquid}
+		border: {enabled: true, radius: 14%, weight: 0, glass: {style: liquid, depth: 0.3, tint-amount: 0.05}}
 		border: {enabled: true, radius: 14%, weight: 0, glass: {style: frost, tint: '#0a1a30', tint-amount: 0.35, blur: 0.06}}
 		```
 		"""
@@ -560,7 +564,8 @@ class Border(QGraphicsPathItem, Stateful, tag=...):
 		if value is None:
 			return None
 		default = type(value)()
-		changed = {k: v for k, v in (('tint', list(value.tint)), ('tint-amount', value.tintAmount), ('blur', value.blur), ('refraction', value.refraction), ('shine', value.shine))
+		changed = {k: v for k, v in (('tint', list(value.tint)), ('tint-amount', value.tintAmount), ('blur', value.blur), ('shine', value.shine),
+		           ('depth', value.depth), ('bend', value.bend), ('dispersion', value.dispersion), ('saturate', value.saturate), ('zoom', value.zoom))
 		           if getattr(default, {'tint-amount': 'tintAmount'}.get(k, k)) != (tuple(v) if k == 'tint' else v)}
 		return value.style if not changed else {'style': value.style, **changed}
 
