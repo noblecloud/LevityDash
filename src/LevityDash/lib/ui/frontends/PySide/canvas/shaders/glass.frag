@@ -123,7 +123,7 @@ void main() {
     if (data3.z > 0.0) {
         vec2 radial = fragCoord - centre;
         float span = max(1.0, length(radial));
-        vec2 shift = radial / span * data3.z * min(halfSize.x, halfSize.y) * 0.03 * smoothstep(0.0, 0.08, span / max(halfSize.x, halfSize.y));
+        vec2 shift = radial / span * data3.z * min(halfSize.x, halfSize.y) * 0.009 * smoothstep(0.0, 0.08, span / max(halfSize.x, halfSize.y));
         vec2 size2 = abs(data1.xy);
         vec2 rp = base + shift, bp = base - shift;
         if (data1.y < 0.0) {
