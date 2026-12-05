@@ -340,7 +340,8 @@ def test_liquidity_drives_merge_and_viscosity_round_unless_set():
 
 def test_goo_v3_keys_round_trip():
 	written = {'style': 'goo', 'model': 'ramp', 'merge': 0.05, 'round': 0.02, 'finish-cut': 0.3, 'finish-range': 0.1, 'supersample': 3,
-	           'shading': 'strips', 'gloss': 0.8, 'shine': 0.4, 'rim': 0.5, 'ambient': 0.2, 'dome': 0.1, 'relief': 1.2, 'wobble-frames': 16}
+	           'shading': 'strips', 'gloss': 0.8, 'shine': 0.4, 'rim': 0.5, 'ambient': 0.2, 'dome': 0.1, 'relief': 1.2, 'wobble-frames': 16,
+	           'float': 0.05, 'float-period': 8.0}
 	effect = text_effect.parse(written)
 	assert (effect.model, effect.finishCut, effect.supersample, effect.wobbleFrames, effect.relief) == ('ramp', 0.3, 3, 16, 1.2)
 	assert effect.encode() == written
@@ -399,3 +400,30 @@ def test_a_goo_label_changes_in_its_own_lit_ink_never_black(dashboard, sandbox):
 	QTest.qWait(700)
 	dashboard.app.processEvents()
 	assert not box._changeAnimator.running
+
+
+def test_a_hovering_goo_bobs_over_a_shadow_that_stays_put(dashboard, sandbox):
+	import time
+	label = labelIn(sandbox, '4:30', **{'text-effect': [{'style': 'goo', 'float': 0.06, 'float-period': 2}, {'style': 'bevel'}, {'style': 'shadow'}]})
+	layer = next(l for l in label.textBox._effectLayers if l.effect.style == 'goo')
+	shown, under = layer._hover[0], layer._hover[1]
+	ground = under.pos()
+	lifts = set()
+	for t in (0.0, 0.5, 1.0, 1.5):
+		layer.tickWobble(t)
+		lifts.add(round(layer.hoverLift(), 3))
+		assert under.pos() == ground                  # the shadow stays on the ground
+	assert len(lifts) > 1 and min(lifts) > 0          # always in the air, and bobbing
+
+
+def test_a_hovering_goo_only_moves_when_it_has_travelled_a_fraction_of_a_pixel(dashboard, sandbox):
+	from LevityDash.lib.ui.frontends.PySide import texteffect
+	label = labelIn(sandbox, '4:30', **{'text-effect': [{'style': 'goo', 'float': 0.04, 'float-period': 6}, {'style': 'shadow'}]})
+	layer = next(l for l in label.textBox._effectLayers if l.effect.style == 'goo')
+	shown = layer._hover[0]
+	moves = []
+	original = shown.setPos
+	shown.setPos = lambda *a: (moves.append(a), original(*a))
+	for i in range(150):                      # six seconds of ticks, one bob
+		layer.tickWobble(i * texteffect.WOBBLE_TICK_MS / 1000)
+	assert 0 < len(moves) < 150 * 0.6         # far fewer moves than ticks

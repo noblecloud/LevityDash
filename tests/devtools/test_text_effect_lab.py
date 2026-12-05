@@ -61,7 +61,7 @@ def test_the_effects_list_stacks_reorders_and_shows_only_the_controls_a_style_re
 	# every goo setting has a control; the field model's, not the ramp's
 	assert set(goo) == {'model', 'spread', 'liquidity', 'viscosity', 'merge', 'round', 'erode', 'blur', 'blurShape', 'blurAspect',
 	                    'finishCut', 'finishRange', 'smooth', 'supersample', 'shading', 'light', 'dome', 'relief', 'gloss', 'shine',
-	                    'rim', 'ambient', 'strength', 'wobble', 'wobbleSize', 'wobbleSpeed', 'wobbleFrames'}
+	                    'rim', 'ambient', 'strength', 'wobble', 'wobbleSize', 'wobbleSpeed', 'wobbleFrames', 'hover', 'hoverPeriod'}
 	assert 'color' not in goo   # the ink is the label's own colour
 	assert 'wobble' in window.effectRows[0].fields and 'softness' not in window.effectRows[0].fields
 	window.effectRows[0].fields['model'].setCurrentText('ramp')   # the controls follow the model

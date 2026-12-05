@@ -36,12 +36,14 @@ SHADOW_LAYERS = 9
 EXTRUDE_STEPS = 6
 #: Nested strips a soft bevel is made of.
 BEVEL_STEPS = 6
-#: Frames in the loop of a wobbling `goo`, and how often the picture is swapped.
-WOBBLE_FRAMES, WOBBLE_TICK_MS = 10, 66
+#: Frames in the loop of a wobbling `goo`, and how often the picture is swapped (and a hovering one moved).
+WOBBLE_FRAMES, WOBBLE_TICK_MS = 10, 40
 #: Pixels the picture of a `goo` may have.
 MAX_GOO_PIXELS = 160_000
 #: Pixels one frame of a goo change animation may have: it is seen only in motion, so it trades detail for time.
 TRANSITION_PIXELS = 70_000
+#: A hovering goo moves once it has travelled this many device pixels.
+HOVER_STEP_PX = 0.25
 
 _layers: 'weakref.WeakSet[TextEffectLayer]' = weakref.WeakSet()
 _wobblers: 'weakref.WeakSet[TextEffectLayer]' = weakref.WeakSet()
@@ -241,6 +243,7 @@ class TextEffectLayer:
 		self.children: list[QGraphicsPathItem] = []
 		self.stack: tuple = ()
 		self._wobble = None
+		self._hover = None
 		self._built: Optional[tuple] = None  # (light azimuth, altitude) a sun-following look was built for
 
 	# -- what the light is --
@@ -313,6 +316,7 @@ class TextEffectLayer:
 		_layers.discard(self)
 		_wobblers.discard(self)
 		self._wobble = None
+		self._hover = None
 		effect, item = self.effect, self.item
 		if effect is None or not isValid(item) or item.path().isEmpty():
 			return
@@ -440,14 +444,30 @@ class TextEffectLayer:
 		shape = _gooField(letters, effect, ctx.px) if effect.model == 'field' else _gooRamp(letters, effect, ctx.px)
 		frames = max(2, effect.wobbleFrames) if effect.wobble and effect.wobbleSpeed else 1
 		field = _wobbleField(ctx.H, ctx.W, effect.gooWobble * ctx.px, frames, effect.wobbleSize * ctx.px) if effect.wobble else None
-		pixmaps = []
+		hover = effect.hover > 0
+		pixmaps, ground = [], None
 		for index in range(frames):
 			blob, core = shape(0.0 if field is None else field(index))
-			pixmaps.append(self._gooPicture(ctx, self._gooFinish(ctx, blob, core)))
+			blob = self._gooFinish(ctx, blob, core)
+			if hover:   # the shadow stays on the ground as its own picture (from the still frame) and the blob bobs over it
+				body, cast = self._gooPicture(ctx, blob, split=True)
+				ground = cast if ground is None else ground
+				pixmaps.append(body)
+			else:
+				pixmaps.append(self._gooPicture(ctx, blob))
+		self._hover = None
+		if hover:
+			under = self._gooItem(ctx, ground, self.item)
+			under.setZValue(-0.5)
+			under.setFlag(QGraphicsItem.GraphicsItemFlag.ItemStacksBehindParent, True)
+			self.children.append(under)
 		shown = self._gooItem(ctx, pixmaps[0], self.item)
 		self.children.append(shown)
+		if hover:
+			self._hover = [shown, under, ctx.box.topLeft(), effect.hover * h, effect.hoverPeriod, ctx.scale, None]
+			self._placeHover(time.monotonic())
 		self._wobble = (shown, pixmaps, effect.gooWobbleSpeed) if len(pixmaps) > 1 else None
-		if self._wobble is not None:
+		if self._wobble is not None or hover:
 			_wobblers.add(self)
 			_ensureWobbleTimer()
 
@@ -519,7 +539,7 @@ class TextEffectLayer:
 			blob = np.maximum(_smooth2d(blob, effect.smooth * px, 'gaussian', 1.0), core)  # a last softening of the edge
 		return blob
 
-	def _gooPicture(self, ctx, blob):
+	def _gooPicture(self, ctx, blob, split: bool = False):
 		"""One finished picture of a goo blob: its ink lit as a surface (or the bevel's strips), the shadow cast under
 		it, the opacity, then averaged back down from the supersampled size."""
 		import numpy as np
@@ -541,6 +561,9 @@ class TextEffectLayer:
 			sc = _colour(shadow.color, QColor(0, 0, 0))
 			out[..., 0], out[..., 1], out[..., 2] = sc.redF() * cast, sc.greenF() * cast, sc.blueF() * cast
 			out[..., 3] = cast
+		if split:   # the shadow as a picture of its own, so the blob can hover over it
+			ground = self._gooPixmap(ctx, out)
+			out = np.zeros((H, W, 4), np.float32)
 		inv = 1.0 - blob
 		out[..., :3] = rgb * blob[..., None] + out[..., :3] * inv[..., None]
 		out[..., 3] = blob + out[..., 3] * inv
@@ -548,6 +571,13 @@ class TextEffectLayer:
 		if alpha != 1.0:
 			# `strength` is the blob's opacity: below 1 it lets the dashboard background through, as one picture.
 			out *= alpha
+		body = self._gooPixmap(ctx, out)
+		return (body, ground) if split else body
+
+	@staticmethod
+	def _gooPixmap(ctx, out):
+		import numpy as np
+		from PySide6.QtGui import QImage, QPixmap
 		if ctx.ss > 1:   # premultiplied, so a plain average is the right downsample
 			out = out.reshape(ctx.hh, ctx.ss, ctx.w, ctx.ss, 4).mean(axis=(1, 3))
 		rgba = (np.clip(out, 0, 1) * 255 + .5).astype(np.uint8)
@@ -599,9 +629,15 @@ class TextEffectLayer:
 			else:
 				blurred = _blur(a * (1 - k) + b * k, max(1.0, radius * math.sin(math.pi * t)))
 				blob = np.clip((blurred - 0.3 * max(1 - k, k)) * 40.0 + 0.5, 0, 1)
-			return self._gooPicture(ctx, blob)
+			return self._gooPicture(ctx, blob, split=effect.hover > 0)
 
 		return picture, ctx
+
+	def hoverLift(self) -> float:
+		"""How far the hovering blob is lifted now, in the text's units (0 when it does not hover)."""
+		if self._hover is None or not isValid(self._hover[0]):
+			return 0.0
+		return self._hover[2].y() - self._hover[0].pos().y()
 
 	def _gooLightVector(self, effect: TextEffect):
 		"""The unit vector toward the light, in picture coordinates (x right, y down, z out of the screen)."""
@@ -675,10 +711,31 @@ class TextEffectLayer:
 
 	def tickWobble(self, now: float) -> None:
 		wobble = self._wobble
-		if wobble is None or not isValid(wobble[0]):
+		if wobble is not None and isValid(wobble[0]):
+			shown, pixmaps, speed = wobble
+			index = int(now * speed * len(pixmaps)) % len(pixmaps)
+			if shown.pixmap().cacheKey() != pixmaps[index].cacheKey():
+				shown.setPixmap(pixmaps[index])
+		if self._hover is not None:
+			self._placeHover(now)
+
+	def _placeHover(self, now: float) -> None:
+		"""Lift the blob over its shadow: it rides between 0.6 and 1 of `float` above the ground on a slow sine, and
+		the shadow under it fades a little as it rises, as a real one would soften."""
+		shown, under, rest, height, period, scale, last = self._hover
+		if not isValid(shown):
+			self._hover = None
 			return
-		shown, pixmaps, speed = wobble
-		shown.setPixmap(pixmaps[int(now * speed * len(pixmaps)) % len(pixmaps)])
+		lift = 0.8 + 0.2 * math.sin(2 * math.pi * now / period)
+		y = rest.y() - height * lift
+		# Move only when the blob has travelled a quarter of a device pixel: the bob is slow and a couple of pixels
+		# tall, so most ticks would repaint the same picture (on the display that cost a quarter of a core).
+		if last is not None and abs(y - last) * scale < HOVER_STEP_PX:
+			return
+		self._hover[6] = y
+		shown.setPos(rest.x(), y)
+		if isValid(under):
+			under.setOpacity(1.15 - 0.45 * lift)
 
 	def _stackLight(self) -> lightlib.Light:
 		"""The light this layer follows: a `goo` follows the light of the shadow or bevel it draws."""

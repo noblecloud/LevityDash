@@ -566,7 +566,8 @@ class Border(QGraphicsPathItem, Stateful, tag=...):
 	def glass(self, value):
 		if value is None:
 			return None
-		default = type(value)()
+		from LevityDash.lib.ui import glass as glassFaces
+		default = glassFaces.decode(value.style)
 		changed = {k: v for k, v in (('tint', list(value.tint)), ('tint-amount', value.tintAmount), ('blur', value.blur), ('shine', value.shine),
 		           ('depth', value.depth), ('bend', value.bend), ('dispersion', value.dispersion), ('saturate', value.saturate), ('zoom', value.zoom))
 		           if getattr(default, {'tint-amount': 'tintAmount'}.get(k, k)) != (tuple(v) if k == 'tint' else v)}

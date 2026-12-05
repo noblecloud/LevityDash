@@ -13,8 +13,8 @@ items:
       display: {valueLabel: {matchingGroup: {group: glassValue@glass, matchAll: true}}}
     items:
       - {type: realtime.text, key: environment.temperature.temperature, title: Frost, border: {enabled: true, radius: 12%, weight: 0, glass: frost}}
-      - {type: realtime.text, key: environment.humidity.humidity, title: Liquid, border: {enabled: true, radius: 12%, weight: 0, glass: liquid}}
-      - {type: realtime.text, key: environment.pressure.pressure, title: Clear liquid, border: {enabled: true, radius: 12%, weight: 0, glass: {style: liquid, tint-amount: 0.05, blur: 0.01}}}
-      - {type: realtime.text, key: environment.wind.speed.speed, title: Deep frost, border: {enabled: true, radius: 12%, weight: 0, glass: {style: frost, tint: '#0a1a30', tint-amount: 0.5, blur: 0.07}}}
-      - {type: realtime.text, key: environment.light.uvi, title: Deep bevel, border: {enabled: true, radius: 12%, weight: 0, glass: {style: liquid, depth: 0.3, bend: 1.0}}}
+      - {type: realtime.text, key: environment.humidity.humidity, title: Liquid (clear), border: {enabled: true, radius: 12%, weight: 0, glass: liquid}}
+      - {type: realtime.text, key: environment.pressure.pressure, title: Liquid (regular), border: {enabled: true, radius: 12%, weight: 0, glass: {style: liquid, blur: 0.076, tint: '#282828', tint-amount: 0.62}}}
+      - {type: realtime.text, key: environment.wind.speed.speed, title: Liquid (dimmed), border: {enabled: true, radius: 12%, weight: 0, glass: {style: liquid, blur: 0.014, tint: '#282828', tint-amount: 0.62}}}
+      - {type: realtime.text, key: environment.light.uvi, title: Liquid (thin bevel), border: {enabled: true, radius: 12%, weight: 0, glass: {style: liquid, depth: 0.15}}}
       - {type: realtime.text, key: environment.temperature.dewpoint, title: Flat (no glass), border: {enabled: true, radius: 12%, weight: 0, fill: '#ffffff22'}}

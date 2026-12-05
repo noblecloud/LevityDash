@@ -4,11 +4,10 @@ QC_INCLUDE "customfrag.glsl"
 
 // Liquid glass over the cloud sky: one card's face, drawn by the cloud layer (`cloudsky.py`) every frame, over its
 // own picture of the sky, which the host sets as the fill's image pattern just before this brush (so it is `tex`).
-// The technique is Apple's as described by Glisse (github.com/0kzh/glisse), liquid-dom
-// (github.com/AndrewPrifer/liquid-dom) and kube.io/blog/liquid-glass-css-svg (all MIT; no code copied):
-// a clear, saturated middle; a rounded bevel at the rim whose height is a convex squircle, through which a ray
-// straight down is bent by Snell's law and lands further in (most at the very rim), one index per colour; a thin rim
-// lit from the upper left with an echo lower right; a reflection of what is just outside, where it is brighter.
+// Matched against Glisse (github.com/0kzh/glisse, MIT; its "clear" glass on a dark page, measured 12-05): the middle
+// shows the sky as it is, saturated 1.5x and washed with 12% white; a bevel `depth` wide at the rim shows what is
+// further in, by a circle's profile, `bend * (1 - sqrt((2 - x) x))`, the colours read in seven steps along the bend
+// so they fringe; a hairline edge and a faint light along the top and bottom.
 //
 // All lengths are in the layer's logical pixels.
 // data1 = (layer width, layer height, card left, card top)
@@ -37,17 +36,6 @@ vec2 outward(vec2 p, vec2 halfSize, float turn, float e) {
     return q.x > q.y ? vec2(sign(p.x), 0.0) : vec2(0.0, sign(p.y));
 }
 
-// How far in a ray lands after the bevel at x (0 rim .. 1 flat), in bevel widths.
-float bendOf(float x, float ior, float base) {
-    float u = 1.0 - clamp(x, 0.0, 1.0);
-    float inside = max(1.0 - u * u * u * u, 1e-4);
-    float height = sqrt(inside);
-    float slope = 2.0 * u * u * u / sqrt(inside);
-    float incident = atan(slope);
-    float refracted = asin(clamp(sin(incident) / ior, -1.0, 1.0));
-    return tan(incident - refracted) * (base + height);
-}
-
 // The sky at a point, softened over a disc of `radius`.
 vec3 sky(vec2 point, float radius) {
     vec2 size = data1.xy;
@@ -66,18 +54,18 @@ vec3 sky(vec2 point, float radius) {
 }
 
 vec3 unpackTint(float packed) {
-    float v = floor(packed + 0.5);
-    float r = floor(v / 65536.0);
-    float g = floor((v - r * 65536.0) / 256.0);
-    float b = v - r * 65536.0 - g * 256.0;
-    return vec3(r, g, b) / 255.0;
+    // In integers: float division puts 16777215 / 65536 at 256.0.
+    uint v = uint(packed + 0.5);
+    return vec3(float((v >> 16u) & 255u), float((v >> 8u) & 255u), float(v & 255u)) / 255.0;
 }
 
 void main() {
     vec2 halfSize = data2.xy * 0.5;
     vec2 p = fragCoord - (data1.zw + halfSize);
     float radius = min(data2.z, min(halfSize.x, halfSize.y));
-    float e = data2.w;
+    // data2.w packs the corner exponent (2 or 4) and the zoom in thousandths: zoom * 1000 * 8 + exponent.
+    float e = mod(data2.w, 8.0);
+    float zoom = max(0.25, floor(data2.w / 8.0) / 1000.0);
     float edge = roundedBox(p, halfSize, radius, e);
     float cover = clamp(0.5 - edge, 0.0, 1.0);
     if (cover <= 0.0) {
@@ -85,39 +73,52 @@ void main() {
         return;
     }
     float depth = max(2.0, data3.x);
-    float bend = data3.y;
-    float spread = 0.06 * data3.z;
     float frost = data4.x;
-    vec2 o = outward(p, halfSize, min(max(radius, depth), min(halfSize.x, halfSize.y)), e);
+    float turn = min(max(radius, depth), min(halfSize.x, halfSize.y));
+    vec2 o = outward(p, halfSize, turn, e);
     float x = clamp(-edge / depth, 0.0, 1.0);
-    float norm = bendOf(0.004, 1.5, 0.35);
+    // The rim pulls the ground in from further inside, falling as (1-x)^2 (1 + (1-x)) to nothing at the
+    // bevel's inner edge: the lines bend smoothly into the rim and pile up there, rather than one line being
+    // smeared along it. `bend` 1 is the most (half the bevel at the rim's own pixel, before the curve).
+    float u = 1.0 - x;
+    float pull = 0.48 * min(data3.y, depth) * u * u * (1.0 + u);
+    // In a corner every pixel pulls toward the same point and the ground gathers into a bright pillow there;
+    // split into colours it reads as a rainbow blob, so the corners keep their colour together.
+    vec2 q = abs(p) - halfSize + turn;
+    float into = smoothstep(0.0, 0.5 * turn, min(q.x, q.y));
+    vec2 centre = data1.zw + halfSize;
+    vec2 base = centre + (fragCoord - centre) / zoom - o * pull;
+    vec2 spread = o * pull * 0.08 * data3.z * (1.0 - into);
 
     vec3 shown;
-    shown.r = sky(fragCoord - o * bendOf(x, 1.5 + spread, 0.35) / norm * bend, frost).r;
-    shown.g = sky(fragCoord - o * bendOf(x, 1.5, 0.35) / norm * bend, frost).g;
-    shown.b = sky(fragCoord - o * bendOf(x, 1.5 - spread, 0.35) / norm * bend, frost).b;
+    if (dot(spread, spread) < 0.04) {
+        shown = sky(base, frost);
+    } else {
+        // Read as softly as the readings are apart, so the colours run into each other and don't band.
+        float wide = max(frost, length(spread) / 3.0);
+        vec3 a = sky(base + spread, wide);
+        vec3 b = sky(base + spread * 0.6667, wide);
+        vec3 c = sky(base + spread * 0.3333, wide);
+        vec3 d = sky(base, wide);
+        vec3 f = sky(base - spread * 0.3333, wide);
+        vec3 g = sky(base - spread * 0.6667, wide);
+        vec3 h = sky(base - spread, wide);
+        shown = vec3((a.r + b.r * 0.6667 + c.r * 0.3333) * 0.5,
+                     (b.g * 0.3333 + c.g * 0.6667 + d.g + f.g * 0.6667 + g.g * 0.3333) / 3.0,
+                     (f.b * 0.3333 + g.b * 0.6667 + h.b) * 0.5);
+    }
 
     float grey = dot(shown, LUMA);
     shown = clamp(mix(vec3(grey), shown, data3.w), 0.0, 1.0);
     shown = mix(shown, unpackTint(data4.w), data4.y);
 
+    // A hairline edge, and a faint light along the top and bottom of the rim (as macOS lights its glass).
     float shine = data4.z;
     if (shine > 0.0) {
-        float inward = max(-edge, 0.0);
-        float band = max(1.5, 0.012 * min(data2.x, data2.y));
-        float rim = clamp(1.0 - (inward - band), 0.0, 1.0);
-        float facing = dot(o, KEY);
-        float progress = clamp(inward / band, 0.0, 1.0);
-        float strength = clamp(pow(max(facing, 0.0), 2.0) * (0.9 - 0.5 * progress * progress)
-                             + pow(max(-facing, 0.0), 2.0) * (0.45 - 0.3 * progress * progress), 0.0, 1.0) * rim * shine;
-        // What is just outside the rim, reflected, where it is bright and what shows through is dark.
-        vec3 reflected = sky(fragCoord + o * 0.04 * min(data2.x, data2.y), frost);
-        float presence = clamp((dot(reflected, LUMA) - 0.2) / 0.65, 0.0, 1.0);
-        float accept = 1.0 - clamp((dot(shown, LUMA) - 0.35) / 0.5, 0.0, 1.0);
-        shown = mix(shown, reflected, strength * presence * accept);
-        shown += vec3(strength * 0.6);
-        // A faint sheen inside the whole bevel, brightest facing the light: the glass has thickness.
-        shown += vec3((1.0 - x) * (1.0 - x) * max(facing, 0.0) * 0.10 * shine);
+        float line = clamp(1.0 + edge / 1.25, 0.0, 1.0);
+        float along = abs(o.y);
+        float lit = line * (0.08 + 0.13 * along * along) * shine;
+        shown = mix(shown, vec3(1.0), lit);
     }
     shown = clamp(shown, 0.0, 1.0);
     float alpha = cover * globalAlpha * clipMask();

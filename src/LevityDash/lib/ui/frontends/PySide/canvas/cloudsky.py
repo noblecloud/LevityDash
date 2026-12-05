@@ -496,7 +496,7 @@ class CloudSkyLayer(QCanvasPainterWidget):
 			painter.setGlobalAlpha(max(0.0, min(1.0, opacity)))
 			painter.setFillStyle(QCanvasImagePattern(self._accumImage, 0.0, 0.0, float(w), float(h)))
 			self.glassBrush.setData1(QVector4D(w, h, x, y))
-			self.glassBrush.setData2(QVector4D(cw, ch, radius, exponent))
+			self.glassBrush.setData2(QVector4D(cw, ch, radius, round(max(.25, glass.zoom) * 1000) * 8 + exponent))
 			self.glassBrush.setData3(QVector4D(glass.depth * short, glass.bend * glass.depth * short, glass.dispersion, glass.saturate))
 			self.glassBrush.setData4(QVector4D(glass.blur * short * .5, glass.tintAmount, glass.shine, r * 65536 + g * 256 + b))
 			painter.setFillStyle(self.glassBrush)

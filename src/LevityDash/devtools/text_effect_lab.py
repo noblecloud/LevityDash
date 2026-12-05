@@ -125,7 +125,7 @@ def _default_row(style: str) -> dict:
 	       'spread': DEFAULT_DEPTH['goo'] if style == 'goo' else 0.0, 'liquidity': 0.5, 'viscosity': 0.5,
 	       'blurShape': 'gaussian', 'blurAspect': 1.0, 'smooth': 0.0,
 	       'model': 'field', 'merge': 0.0, 'round': 0.0, 'finishCut': 0.5, 'finishRange': 0.04, 'supersample': 2,
-	       'shading': 'surface', 'gloss': 0.0, 'shine': 0.6, 'rim': 0.0, 'ambient': 0.0, 'dome': 0.0, 'relief': 0.6, 'wobbleFrames': 10}
+	       'shading': 'surface', 'gloss': 0.0, 'shine': 0.6, 'rim': 0.0, 'ambient': 0.0, 'dome': 0.0, 'relief': 0.6, 'wobbleFrames': 10, 'hover': 0.0, 'hoverPeriod': 6.0}
 	return row
 
 
@@ -182,6 +182,8 @@ def _effect(row: dict) -> 'text_effect.TextEffect':
 		kwargs['relief'] = max(0.05, kwargs['relief'])
 		kwargs['supersample'] = int(round(float(row.get('supersample', 2))))
 		kwargs['wobbleFrames'] = int(round(float(row.get('wobbleFrames', 10))))
+		kwargs['hover'] = round(float(row.get('hover', 0.0)), 4)
+		kwargs['hoverPeriod'] = round(max(1.0, float(row.get('hoverPeriod', 6.0))), 1)
 	return text_effect.TextEffect(style, **kwargs)
 
 
@@ -365,6 +367,8 @@ class EffectRow(QGroupBox):
 				('wobble-size', 'wobbleSize', 0.05, 2.0, 195, 3, False, 'The size of one ripple of the edge, a share of the text height'),
 				('wobble-speed', 'wobbleSpeed', 0.0, 4.0, 40, 1, False, 'Ripples a second; 0 holds the edge still (thick liquid moves slower)'),
 				('wobble-frames', 'wobbleFrames', 2.0, 30.0, 28, 0, False, 'Pictures in one wobble loop: more is smoother and slower to build'),
+				('float', 'hover', 0.0, 0.3, 300, 3, False, 'How high the blob hovers and bobs over its shadow, a share of the height; the shadow stays on the ground'),
+				('float period', 'hoverPeriod', 1.0, 30.0, 58, 1, False, 'Seconds for one slow bob up and down'),
 			))
 		else:
 			self.fields['depth'] = self._number(form, row, 'depth', 'depth', 0.0, 0.5, 500, spec.get('depth', DEFAULT_DEPTH[style]), 4,

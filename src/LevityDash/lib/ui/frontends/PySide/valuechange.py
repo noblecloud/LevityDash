@@ -1136,8 +1136,19 @@ class _Goo(_Effect):
 			if built is not None:
 				self._make, ctx = built
 				self.pixmaps = [None] * frames
-				self.pixmaps[0] = self._make(0)
+				self.grounds = [None] * frames
+				first = self._make(0)
+				self.under = None
+				if isinstance(first, tuple):   # a hovering goo: the blob melts in the air over its own shadow
+					self.pixmaps[0], self.grounds[0] = first
+					self.under = layer._gooItem(ctx, self.grounds[0], item)
+					self.under.setFlag(QGraphicsItem.GraphicsItemFlag.ItemIgnoresParentOpacity, True)
+					self.under.setOpacity(self.opacity)
+					self.children.append(self.under)
+				else:
+					self.pixmaps[0] = first
 				self.shown = layer._gooItem(ctx, self.pixmaps[0], item)
+				self.shown.moveBy(0, -layer.hoverLift())
 				self.shown.setFlag(QGraphicsItem.GraphicsItemFlag.ItemIgnoresParentOpacity, True)
 				self.shown.setOpacity(self.opacity)
 				self.children.append(self.shown)
@@ -1212,8 +1223,14 @@ class _Goo(_Effect):
 		if index != self.index:
 			self.index = index
 			if self.pixmaps[index] is None:   # a lit goo frame, made the first time it is shown
-				self.pixmaps[index] = self._make(index)
+				made = self._make(index)
+				if isinstance(made, tuple):
+					self.pixmaps[index], self.grounds[index] = made
+				else:
+					self.pixmaps[index] = made
 			self.shown.setPixmap(self.pixmaps[index])
+			if getattr(self, 'under', None) is not None and self.grounds[index] is not None:
+				self.under.setPixmap(self.grounds[index])
 
 
 EFFECTS = {
