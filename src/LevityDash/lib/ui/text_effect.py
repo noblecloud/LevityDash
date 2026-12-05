@@ -31,7 +31,8 @@ where they are close; ``ramp`` is the older nearest-letter ramp, blurred and cut
 ``liquidity`` and ``viscosity`` set them when unset); ``finish-cut`` and ``finish-range`` (``goo`` field: the threshold
 after the finish ``blur``, its own knob); ``supersample`` (``goo``: 1 to 4, built finer and scaled down);
 ``shading``, ``gloss``, ``shine``, ``rim``, ``ambient``, ``dome``, ``relief`` (``goo`` lit as a rounded surface, see the docs);
-``wobble-frames``; ``strength`` (0 to 3,
+``wobble-frames``; ``float`` and ``float-period`` (``goo``: the blob hovers and slowly bobs over its shadow, which
+stays on the ground and fades a little as the blob rises); ``strength`` (0 to 3,
 how visible, default 1; past 1 it overdrives the lit and dark edges). Sizes are always shares of the text's height, never pixels.
 """
 from __future__ import annotations
@@ -56,7 +57,7 @@ GOO_MODELS = ('field', 'ramp')
 GOO_SHADINGS = ('surface', 'strips')
 _KEYS = {'style', 'depth', 'softness', 'spread', 'light', 'color', 'strength', 'wobble', 'wobble-speed', 'wobble-size', 'edge', 'cut', 'range', 'blur', 'erode', 'liquidity', 'viscosity', 'blur-shape', 'blur-aspect', 'smooth',
          'model', 'merge', 'round', 'finish-cut', 'finish-range', 'supersample', 'shading', 'gloss', 'shine', 'rim', 'ambient',
-         'dome', 'relief', 'wobble-frames'}
+         'dome', 'relief', 'wobble-frames', 'float', 'float-period'}
 
 
 @dataclass(frozen=True)
@@ -95,6 +96,8 @@ class TextEffect:
 	relief: float = 0.6       # goo surface: how high the dome stands for its width, 0.1 nearly flat to 2 steep
 	dome: Optional[float] = None  # goo surface: how far in from the edge the surface curves, a share of the height; None is the bevel's depth
 	wobbleFrames: int = 10    # goo: pictures in one wobble loop
+	hover: float = 0.0        # goo, written `float`: how high the blob hovers and bobs over its shadow, a share of the height; 0 sits still
+	hoverPeriod: float = 6.0  # goo, written `float-period`: seconds for one bob up and down
 
 	def __post_init__(self):
 		if self.depth is None:
@@ -185,7 +188,8 @@ class TextEffect:
 		for key, attr, default in (('model', 'model', 'field'), ('merge', 'merge', None), ('round', 'round', None),
 		                           ('finish-cut', 'finishCut', 0.5), ('finish-range', 'finishRange', 0.04), ('supersample', 'supersample', 2),
 		                           ('shading', 'shading', 'surface'), ('gloss', 'gloss', 0.0), ('shine', 'shine', 0.6), ('rim', 'rim', 0.0),
-		                           ('ambient', 'ambient', 0.0), ('dome', 'dome', None), ('relief', 'relief', 0.6), ('wobble-frames', 'wobbleFrames', 10)):
+		                           ('ambient', 'ambient', 0.0), ('dome', 'dome', None), ('relief', 'relief', 0.6), ('wobble-frames', 'wobbleFrames', 10),
+		                           ('float', 'hover', 0.0), ('float-period', 'hoverPeriod', 6.0)):
 			if self.style == 'goo' and getattr(self, attr) != default:
 				out[key] = getattr(self, attr)
 		return self.style if len(out) == 1 else out
@@ -265,9 +269,14 @@ def parse(value: Any) -> Optional[TextEffect]:
 		if 'smooth' in value:
 			fields['smooth'] = _share(value['smooth'], 'smooth', 0.2)
 		for key, attr, top in (('merge', 'merge', 0.5), ('round', 'round', 0.2), ('finish-cut', 'finishCut', 1.0), ('finish-range', 'finishRange', 1.0),
-		                       ('gloss', 'gloss', 2.0), ('shine', 'shine', 1.0), ('rim', 'rim', 2.0), ('ambient', 'ambient', 1.0), ('dome', 'dome', 0.5), ('relief', 'relief', 2.0)):
+		                       ('gloss', 'gloss', 2.0), ('shine', 'shine', 1.0), ('rim', 'rim', 2.0), ('ambient', 'ambient', 1.0), ('dome', 'dome', 0.5), ('relief', 'relief', 2.0), ('float', 'hover', 0.3)):
 			if key in value:
 				fields[attr] = _share(value[key], key, top)
+		if 'float-period' in value:
+			period = value['float-period']
+			if isinstance(period, bool) or not isinstance(period, (int, float)) or not 1 <= period <= 30:
+				raise ValueError(f'text-effect float-period is seconds for one bob, 1 to 30, not {period!r}')
+			fields['hoverPeriod'] = float(period)
 		if 'relief' in fields and fields['relief'] < 0.05:
 			raise ValueError('text-effect relief must be at least 0.05')
 		if fields.get('finishRange', 1) <= 0:
