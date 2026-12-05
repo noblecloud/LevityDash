@@ -109,6 +109,32 @@ def _wobbleField(rows: int, cols: int, amount: float, frames: int, size: float):
 	return field
 
 
+def _kernel(shape: str, radius: float):
+	"""A normalised 1D smoothing kernel whose spread (standard deviation) is about `radius` pixels."""
+	import numpy as np
+	if shape == 'box':
+		half = max(1, round(radius * 1.7))
+		k = np.ones(2 * half + 1)
+	elif shape == 'tent':
+		half = max(1, round(radius * 2.4))
+		k = half + 1 - np.abs(np.arange(-half, half + 1))
+	elif shape == 'exponential':   # heavy tails: far letters still pull on each other, the way a real liquid does
+		half = max(2, round(radius * 4.2))
+		k = np.exp(-np.abs(np.arange(-half, half + 1)) / (radius * 0.7))
+	else:
+		half = max(2, round(radius * 3))
+		k = np.exp(-0.5 * (np.arange(-half, half + 1) / radius) ** 2)
+	return (k / k.sum()).astype(np.float32)
+
+
+def _smooth2d(a, radius: float, shape: str = 'gaussian', aspect: float = 1.0):
+	"""Blur `a` with the given kernel; `aspect` is the height over the width of the blur, so above 1 the picture is
+	smeared downward (a drip) and below 1 sideways. `radius` is the width's spread in pixels."""
+	from scipy.ndimage import convolve1d
+	out = convolve1d(a, _kernel(shape, radius), axis=1, mode='constant')
+	return convolve1d(out, _kernel(shape, max(0.5, radius * aspect)), axis=0, mode='constant')
+
+
 def _colour(value, fallback: QColor) -> QColor:
 	if value is None:
 		return QColor(fallback)
@@ -340,7 +366,7 @@ class TextEffectLayer:
 			offset = self._offset(self._lightFor(shadow), h)
 			self.effect = saved
 			reach = max(abs(offset.x()), abs(offset.y())) + shadow.softness * h * 2.5
-		pad = max(effect.depth * h * 2.5, reach, 0.05 * h)
+		pad = max(effect.gooReach * h * 2.5, reach, 0.05 * h)
 		box = rect.adjusted(-pad, -pad, pad, pad)
 		scale = 1.0
 		if (scene := item.scene()) is not None and scene.views():
@@ -360,7 +386,7 @@ class TextEffectLayer:
 		painter.end()
 		letters = np.frombuffer(image.constBits(), np.uint8).reshape(hh, image.bytesPerLine())[:, :w].astype(np.float32) / 255
 		from scipy.ndimage import distance_transform_edt
-		reach = max(1.0, effect.depth * h * scale)       # how far the glow reaches past the letters
+		reach = max(1.0, effect.gooReach * h * scale)    # how far the glow reaches past the letters
 		fade = 1.0 + effect.edge * 4.0                  # edge tones the gradient down: 1 linear, 5 hugs the letters
 		inside = distance_transform_edt(letters > 0.5)  # distance in, from the edge of the letters
 		coreMask = (letters > 0.5) & (inside > effect.erode * h * scale)  # the solid core, eroded
@@ -368,7 +394,7 @@ class TextEffectLayer:
 		span = effect.erode * h * scale + reach          # the glow starts on the core and ends a `reach` past the text
 		ink = self._ink()
 		frames = WOBBLE_FRAMES if effect.wobble and effect.wobbleSpeed else 1
-		field = _wobbleField(hh, w, effect.wobble * h * scale, frames, effect.wobbleSize * h * scale) if effect.wobble else None
+		field = _wobbleField(hh, w, effect.gooWobble * h * scale, frames, effect.wobbleSize * h * scale) if effect.wobble else None
 		pixmaps = []
 		for index in range(frames):
 			# A glow, not a blur: solid out to `reach - soft`, then eased to nothing at `reach`. The core is the same
@@ -379,17 +405,18 @@ class TextEffectLayer:
 			# decides how fast it dies (higher is dimmer through the band). The core is the inside only, eroded by
 			# `erode`, so the letters stay at their own size and the halo never fills them back in.
 			t = np.clip((span - (fromCore - wob)) / span, 0.0, 1.0)
-			t = np.clip((t - effect.cut) / effect.range, 0.0, 1.0)  # cut and range move and shape the ramp
+			t = np.clip((t - effect.gooCut) / effect.gooRange, 0.0, 1.0)  # cut and range move and shape the ramp
 			halo = np.power(t, fade)
 			core = np.clip((inside - effect.erode * h * scale) + 0.5, 0.0, 1.0)
 			blob = np.maximum(halo, core)
 			# A finish over the assembled picture: blur the whole thing, then cut it. The blur is what runs nearby
 			# shapes together; the cut decides where the fused edge lands, and the core is laid back over the result
 			# so the picture can never thin away.
-			blurRadius = (effect.blur if effect.blur > 0 else effect.depth * 0.6) * h * scale
-			softened = _blur(blob, max(1.0, blurRadius))
-			blob = np.clip((softened - effect.cut) / effect.range, 0.0, 1.0)
+			softened = _smooth2d(blob, max(1.0, effect.gooBlur * h * scale), effect.blurShape, effect.blurAspect)
+			blob = np.clip((softened - effect.gooCut) / effect.gooRange, 0.0, 1.0)
 			blob = np.maximum(blob, core)
+			if effect.smooth > 0 and effect.smooth * h * scale > 0.5:
+				blob = np.maximum(_smooth2d(blob, effect.smooth * h * scale, 'gaussian', 1.0), core)  # a last softening of the edge
 			rgb = np.empty((hh, w, 3), np.float32)
 			rgb[:] = (ink.redF(), ink.greenF(), ink.blueF())
 			if bevel is not None:
@@ -444,7 +471,7 @@ class TextEffectLayer:
 		shown.setZValue(0.05)
 		shown.setAcceptedMouseButtons(Qt.MouseButton.NoButton)
 		self.children.append(shown)
-		self._wobble = (shown, pixmaps, effect.wobbleSpeed) if len(pixmaps) > 1 else None
+		self._wobble = (shown, pixmaps, effect.gooWobbleSpeed) if len(pixmaps) > 1 else None
 		if self._wobble is not None:
 			_wobblers.add(self)
 			_ensureWobbleTimer()

@@ -24,7 +24,7 @@ default); ``softness`` (``shadow`` only, the blur as a share of the height); ``l
 ``top-right`` or ``{azimuth, altitude}``; ``shadow`` defaults to ``sun``, the others to ``top-left``); ``wobble``, ``wobble-size`` and ``wobble-speed`` (``goo`` only: how far the blob's outer edge wobbles, how big the
 ripples are (both shares of the height) and how many wobbles a second; the letters themselves stay put); ``color`` (the
 shadow, the dark side or the extruded side; black or a darker tone of the text when unset); ``spread`` (``bevel``
-only: how large and soft its shading is, a share of the height; 0 is a crisp edge); ``strength`` (0 to 3,
+only: how large and soft its shading is, a share of the height; 0 is a crisp edge); ``liquidity`` (``goo``, 0 to 1: how readily the letters flow together), ``viscosity`` (``goo``, 0 to 1: watery and crisp to thick, round and sluggish), ``spread`` (``goo``: how far the liquid reaches past the letters; ``depth`` when unset), ``blur`` / ``blur-shape`` (box, tent, gaussian or exponential) / ``blur-aspect`` (``goo``: the finish blur's size, kernel and height over width) and ``smooth`` (``goo``: a last softening of the edge); ``strength`` (0 to 3,
 how visible, default 1; past 1 it overdrives the lit and dark edges). Sizes are always shares of the text's height, never pixels.
 """
 from __future__ import annotations
@@ -33,13 +33,15 @@ import re
 from dataclasses import dataclass
 from typing import Any, Optional
 
-__all__ = ['STYLES', 'DEFAULT_DEPTH', 'TextEffect', 'parse', 'parseAll']
+__all__ = ['BLUR_SHAPES', 'STYLES', 'DEFAULT_DEPTH', 'TextEffect', 'parse', 'parseAll']
 
 STYLES = ('none', 'shadow', 'emboss', 'deboss', 'bevel', 'extrude', 'goo')
 #: How far each style reaches, as a share of the text's height.
 DEFAULT_DEPTH = {'shadow': 0.07, 'emboss': 0.03, 'deboss': 0.03, 'bevel': 0.035, 'extrude': 0.14, 'goo': 0.06}
 DEFAULT_SOFTNESS = 0.05
-_KEYS = {'style', 'depth', 'softness', 'spread', 'light', 'color', 'strength', 'wobble', 'wobble-speed', 'wobble-size', 'edge', 'cut', 'range', 'blur', 'erode'}
+#: The kernels the goo's finish blur can use.
+BLUR_SHAPES = ('box', 'tent', 'gaussian', 'exponential')
+_KEYS = {'style', 'depth', 'softness', 'spread', 'light', 'color', 'strength', 'wobble', 'wobble-speed', 'wobble-size', 'edge', 'cut', 'range', 'blur', 'erode', 'liquidity', 'viscosity', 'blur-shape', 'blur-aspect', 'smooth'}
 
 
 @dataclass(frozen=True)
@@ -55,14 +57,53 @@ class TextEffect:
 	wobbleSpeed: float = 0.0   # goo only: wobbles per second; 0 is a frozen, irregular edge
 	wobbleSize: float = 0.3    # goo only: the size of one ripple of the edge, a share of the text height
 	edge: float = 0.5          # goo only: 0 a melting, soft edge; 1 a crisp cut edge
-	cut: float = 0.6          # goo only: the finish cut through the blurred picture, 0-1
-	range: float = 0.2        # goo only: how narrow the finish cut is, 0-1
+	cut: Optional[float] = None    # goo only: the finish cut through the blurred picture, 0-1; None follows `liquidity`
+	range: Optional[float] = None  # goo only: how narrow the finish cut is, 0-1; None follows `viscosity`
 	blur: float = 0.0         # goo only: the finish blur, a share of the text height; 0 follows `depth`
 	erode: float = 0.03       # goo only: how far the solid core pulls in from the letters, a share of the height
+	liquidity: float = 0.5    # goo only: how readily the letters flow together, 0 stiff (they hug their shapes) to 1 runny
+	viscosity: float = 0.5    # goo only: how thick it is, 0 watery (crisp, thin necks, lively) to 1 syrup (round, soft, sluggish)
+	blurShape: str = 'gaussian'  # goo only: the kernel of the finish blur: box, tent, gaussian or exponential
+	blurAspect: float = 1.0   # goo only: the finish blur's height over its width: above 1 it pools downward like a drip
+	smooth: float = 0.0       # goo only: a last softening of the edge after the cut, a share of the text height
 
 	def __post_init__(self):
 		if self.depth is None:
 			object.__setattr__(self, 'depth', DEFAULT_DEPTH[self.style])
+
+	# -- what the goo's three physical controls come to (an explicit `cut`, `range` or `blur` wins) --
+
+	@property
+	def gooReach(self) -> float:
+		"""How far the liquid reaches past the letters, a share of the height: `spread`, else `depth`."""
+		return self.spread if self.style == 'goo' and self.spread > 0 else self.depth
+
+	@property
+	def gooCut(self) -> float:
+		"""Where the finish cut starts. Liquidity moves the level of the contour (the middle of the cut) and viscosity
+		only how wide the cut is around it, so the two do not change each other's volume."""
+		if self.cut is not None:
+			return self.cut
+		# thick liquid clings: a wider blur thins a stroke's peak, so the level eases down with viscosity to keep it whole
+		return max(0.0, 1.0 - 0.6 * self.liquidity - 0.3 * (self.viscosity - 0.5) - self.gooRange / 2)
+
+	@property
+	def gooRange(self) -> float:
+		return self.range if self.range is not None else 0.1 + 0.2 * self.viscosity
+
+	@property
+	def gooBlur(self) -> float:
+		return self.blur if self.blur > 0 else self.gooReach * 0.6 * (0.4 + 1.2 * self.viscosity)
+
+	@property
+	def gooWobble(self) -> float:
+		"""The wobble's amplitude: thick liquid ripples less."""
+		return self.wobble * (1.3 - 0.6 * self.viscosity)
+
+	@property
+	def gooWobbleSpeed(self) -> float:
+		"""The wobble's speed: thick liquid moves slower."""
+		return self.wobbleSpeed * (1.5 - self.viscosity)
 
 	@property
 	def usesSun(self) -> bool:
@@ -90,10 +131,14 @@ class TextEffect:
 			out['wobble-size'] = self.wobbleSize
 		if self.edge != 0.5:
 			out['edge'] = self.edge
-		if self.cut != 0.6:
+		if self.cut is not None:
 			out['cut'] = self.cut
-		if self.range != 0.2:
+		if self.range is not None:
 			out['range'] = self.range
+		for key, attr, default in (('liquidity', 'liquidity', 0.5), ('viscosity', 'viscosity', 0.5), ('blur-shape', 'blurShape', 'gaussian'),
+		                           ('blur-aspect', 'blurAspect', 1.0), ('smooth', 'smooth', 0.0)):
+			if getattr(self, attr) != default:
+				out[key] = getattr(self, attr)
 		if self.blur:
 			out['blur'] = self.blur
 		if self.erode != 0.03:
@@ -169,6 +214,21 @@ def parse(value: Any) -> Optional[TextEffect]:
 				raise ValueError('text-effect range must be above 0')
 		if 'blur' in value:
 			fields['blur'] = _share(value['blur'], 'blur', 0.2)
+		for key, attr in (('liquidity', 'liquidity'), ('viscosity', 'viscosity')):
+			if key in value:
+				fields[attr] = _share(value[key], key)
+		if 'smooth' in value:
+			fields['smooth'] = _share(value['smooth'], 'smooth', 0.2)
+		if 'blur-aspect' in value:
+			aspect = value['blur-aspect']
+			if isinstance(aspect, bool) or not isinstance(aspect, (int, float)) or not 0.25 <= aspect <= 4:
+				raise ValueError(f'text-effect blur-aspect is the blur\'s height over its width, 0.25 to 4, not {aspect!r}')
+			fields['blurAspect'] = float(aspect)
+		if 'blur-shape' in value:
+			shape = str(value['blur-shape']).strip().lower()
+			if shape not in BLUR_SHAPES:
+				raise ValueError(f'text-effect blur-shape must be {", ".join(BLUR_SHAPES)}, not {value["blur-shape"]!r}')
+			fields['blurShape'] = shape
 		if 'wobble-speed' in value:
 			speed = value['wobble-speed']
 			if isinstance(speed, bool) or not isinstance(speed, (int, float)) or not 0 <= speed <= 4:

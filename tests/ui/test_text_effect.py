@@ -259,3 +259,41 @@ def test_bevel_spread_round_trips():
 	assert text_effect.parse(effect.encode()) == effect
 	with pytest.raises(ValueError):
 		text_effect.parse({'style': 'bevel', 'spread': 0.6})
+
+
+def test_goo_physics_keys_round_trip_and_resolve():
+	effect = text_effect.parse({'style': 'goo', 'liquidity': 0.8, 'viscosity': 0.2, 'spread': 0.1, 'blur-shape': 'exponential', 'blur-aspect': 2, 'smooth': 0.01})
+	assert (effect.liquidity, effect.viscosity, effect.gooReach, effect.blurShape, effect.blurAspect, effect.smooth) == (0.8, 0.2, 0.1, 'exponential', 2.0, 0.01)
+	assert text_effect.parse(effect.encode()) == effect
+	for bad in ({'style': 'goo', 'blur-shape': 'sinc'}, {'style': 'goo', 'blur-aspect': 9}, {'style': 'goo', 'liquidity': 2}, {'style': 'goo', 'smooth': '3px'}):
+		with pytest.raises(ValueError):
+			text_effect.parse(bad)
+
+
+def test_liquidity_moves_the_cut_and_viscosity_the_width_without_fighting():
+	stiff, runny = TextEffect('goo', liquidity=0.1), TextEffect('goo', liquidity=0.9)
+	assert runny.gooCut < stiff.gooCut                      # runnier lets more through
+	thin, thick = TextEffect('goo', viscosity=0.0, wobble=0.05, wobbleSpeed=1.0), TextEffect('goo', viscosity=1.0, wobble=0.05, wobbleSpeed=1.0)
+	assert thick.gooRange > thin.gooRange and thick.gooBlur > thin.gooBlur
+	assert thick.gooWobble < thin.gooWobble and thick.gooWobbleSpeed < thin.gooWobbleSpeed
+	# the middle of the cut moves only a little with viscosity (a thick liquid clings: its level eases down by 0.3 across the range)
+	assert abs((thin.gooCut + thin.gooRange / 2) - (thick.gooCut + thick.gooRange / 2)) < 0.35
+	assert TextEffect('goo', cut=0.3, range=0.1).gooCut == 0.3  # an explicit cut still wins
+
+
+def test_blur_kernels_are_normalised_and_the_aspect_stretches_down():
+	import numpy as np
+	from LevityDash.lib.ui.frontends.PySide.texteffect import _kernel, _smooth2d
+	for shape in text_effect.BLUR_SHAPES:
+		assert _kernel(shape, 6.0).sum() == pytest.approx(1.0, abs=1e-4)
+	dot = np.zeros((81, 81), np.float32)
+	dot[40, 40] = 1.0
+	tall = _smooth2d(dot, 4.0, 'gaussian', 2.0)
+	spots = np.argwhere(tall > 1e-3)
+	assert np.ptp(spots[:, 0]) > np.ptp(spots[:, 1])
+
+
+def test_goo_with_each_kernel_builds_a_picture(dashboard, sandbox):
+	for shape in text_effect.BLUR_SHAPES:
+		label = labelIn(sandbox, '8', **{'text-effect': {'style': 'goo', 'blur-shape': shape, 'liquidity': 0.8, 'viscosity': 0.9, 'smooth': 0.01}})
+		assert len(effectChildren(label.textBox)) == 1

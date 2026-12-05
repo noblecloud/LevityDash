@@ -43,6 +43,14 @@ text-effect: {style: extrude, depth: 0.12, light: top-left, color: "#334"}
 | `wobble` | `goo` only: how far the blob's outer edge wobbles, as a share of the text height (0, smooth). The letters themselves never move: only the goo around them. |
 | `wobble-size` | `goo` only: the size of one ripple of the edge, as a share of the text height (0.3). Small is fizzy, large is a slow swell. |
 | `wobble-speed` | `goo` only: wobbles per second, 0 to 4 (0). At 0 the edge is irregular but still; above 0 it ripples. |
+| `liquidity` | `goo` only, 0 to 1 (0.5): how readily the letters flow together. Low is stiff: the goo hugs the letters. High is runny: it pools across gaps and fills in thin strokes. It sets where the finish cut lands. |
+| `viscosity` | `goo` only, 0 to 1 (0.5): how thick the liquid is. Low is watery: crisp edge, thin necks between letters, lively wobble. High is syrup: round, soft, thick, and the wobble is small and slow. It sets the width of the cut, the size of the smoothing and the wobble. |
+| `spread` | `goo`: how far the liquid reaches past the letters, a share of the text height; `depth` when not set. (`bevel`: how soft its shading is.) |
+| `blur` | `goo` only: the width of the smoothing, a share of the text height. Unset, it follows `spread` and `viscosity`. |
+| `blur-shape` | `goo` only: the kernel of the smoothing: `box` (flat, quick, squarer bridges), `tent`, `gaussian` (soft, the default) or `exponential` (long tails: letters far apart still pull on each other, so it bridges wider gaps and looks the most like liquid). |
+| `blur-aspect` | `goo` only, 0.25 to 4 (1): the smoothing's height over its width. Above 1 the liquid pools downward like a drip, below 1 it spreads sideways. |
+| `smooth` | `goo` only: a last softening of the edge after the cut, a share of the text height (0). |
+| `erode`, `edge`, `cut`, `range` | `goo` only, the finer controls the three above are built from. `erode`: how far the solid core pulls in from the letters. `edge`: how fast the halo dies off. `cut` and `range`: where the finish cut lands and how wide it is; when set they override `liquidity` and `viscosity`. |
 | `light` | Where the light comes from: `sun`, `top`, `top-left`, `top-right` or `{azimuth: 120, altitude: 30}` in degrees. A `shadow` follows the sun unless told otherwise; the other styles are lit from the top left unless you write `light: sun`. |
 
 Every size is a share of the text's height, never pixels, so a label looks the same at any size. A size written in pixels is rejected. The property cascades through `shared:` like any label property.

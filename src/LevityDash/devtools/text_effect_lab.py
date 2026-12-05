@@ -113,7 +113,9 @@ def _default_row(style: str) -> dict:
 	"""One effect entry, with only what the style's controls start from."""
 	row = {'style': style, 'depth': DEFAULT_DEPTH[style], 'softness': DEFAULT_SOFTNESS, 'strength': 1.0,
 	       'color': None, 'light': 'sun' if style == 'shadow' else 'top-left', 'azimuth': 100, 'altitude': 8,
-	       'wobble': 0.0, 'wobbleSpeed': 0.0, 'wobbleSize': 0.3, 'edge': 0.5, 'erode': 0.03, 'cut': 0.6, 'range': 0.2, 'blur': 0.0}
+	       'wobble': 0.0, 'wobbleSpeed': 0.0, 'wobbleSize': 0.3, 'edge': 0.5, 'erode': 0.03, 'cut': 0.0, 'range': 0.0, 'blur': 0.0,
+	       'spread': DEFAULT_DEPTH['goo'] if style == 'goo' else 0.0, 'liquidity': 0.5, 'viscosity': 0.5,
+	       'blurShape': 'gaussian', 'blurAspect': 1.0, 'smooth': 0.0}
 	return row
 
 
@@ -143,11 +145,19 @@ def _effect(row: dict) -> 'text_effect.TextEffect':
 	if (light := _light_value(style, row)) is not None:
 		kwargs['light'] = light
 	if style == 'goo':
+		spread = round(float(row.get('spread') or row.get('depth') or DEFAULT_DEPTH['goo']), 4)
+		kwargs['depth'] = kwargs['spread'] = spread
 		kwargs['edge'] = round(float(row.get('edge', 0.5)), 3)
 		kwargs['erode'] = round(float(row.get('erode', 0.03)), 4)
-		kwargs['cut'] = round(float(row.get('cut', 0.6)), 3)
-		kwargs['range'] = round(float(row.get('range', 0.2)), 3)
+		for key in ('cut', 'range'):                     # 0 is "auto": follow liquidity / viscosity
+			if float(row.get(key) or 0.0) > 0:
+				kwargs[key] = round(float(row[key]), 3)
 		kwargs['blur'] = round(float(row.get('blur', 0.0)), 4)
+		kwargs['liquidity'] = round(float(row.get('liquidity', 0.5)), 3)
+		kwargs['viscosity'] = round(float(row.get('viscosity', 0.5)), 3)
+		kwargs['blurShape'] = row.get('blurShape', 'gaussian')
+		kwargs['blurAspect'] = round(float(row.get('blurAspect', 1.0)), 3)
+		kwargs['smooth'] = round(float(row.get('smooth', 0.0)), 4)
 		kwargs['wobble'] = round(float(row.get('wobble', 0.0)), 4)
 		kwargs['wobbleSize'] = round(float(row.get('wobbleSize', 0.3)), 4)
 		kwargs['wobbleSpeed'] = round(float(row.get('wobbleSpeed', 0.0)), 2)
@@ -252,36 +262,47 @@ class EffectRow(QGroupBox):
 		style = spec['style']
 
 		if style == 'goo':
-			# Goo is a shape, not lighting: its own knobs only (the ink is the label's own colour).
-			self.fields['depth'] = self._number(form, row, 'merge', 'depth', 0.0, 0.5, 500, spec.get('depth', DEFAULT_DEPTH[style]), 4,
-			                                    'How far the blob spreads past the letters (the merge distance), a share of the text height')
+			# Goo is a shape, not lighting: its own knobs only (the ink is the label's own colour). Three physical
+			# controls first, then how the picture is smoothed, then the finer ones they are built from.
+			spec.setdefault('spread', spec.get('depth', DEFAULT_DEPTH[style]))
+			number = self._number
+			rows = (
+				('spread', 'spread', 0.0, 0.5, 500, 4, False, 'How far the liquid reaches past the letters, a share of the text height'),
+				('liquidity', 'liquidity', 0.0, 1.0, 100, 2, False, 'How readily the letters flow together: 0 stiff, they hug their shapes; 1 runny, they pool across gaps'),
+				('viscosity', 'viscosity', 0.0, 1.0, 100, 2, False, 'How thick it is: 0 watery (crisp, thin necks, lively wobble); 1 syrup (round, soft, sluggish)'),
+				('blur', 'blur', 0.0, 0.2, 200, 3, True, 'How wide the smoothing is, a share of the text height; auto follows spread and viscosity'),
+			)
+			for name, key, low, high, steps, digits, auto, tip in rows:
+				self.fields[key] = number(form, row, name, key, low, high, steps, spec.get(key, 0.0), digits, tip, auto=auto)
+				row += 1
+			self.fields['blurShape'] = self._choice(form, row, 'blur shape', 'blurShape', ('box', 'tent', 'gaussian', 'exponential'), spec.get('blurShape', 'gaussian'),
+			                                        'The smoothing kernel: box is flat and quick, tent linear, gaussian soft, exponential has long tails so far letters still pull together')
 			row += 1
-			self.fields['erode'] = self._number(form, row, 'erode', 'erode', 0.0, 0.3, 300, spec.get('erode', 0.03), 3,
-			                                    'How far the solid core pulls in from the letters, a share of the text height')
+			self.fields['blurAspect'] = number(form, row, 'blur aspect', 'blurAspect', 0.25, 4.0, 150, spec.get('blurAspect', 1.0), 2,
+			                                   'The blur height over its width: above 1 the liquid pools downward like a drip, below 1 it spreads sideways')
 			row += 1
-			self.fields['cut'] = self._number(form, row, 'cut', 'cut', 0.0, 1.0, 100, spec.get('cut', 0.6), 2,
-			                                  'Where the glow ramp starts, a share of its span: 0 at the core')
+			self.fields['smooth'] = number(form, row, 'smooth', 'smooth', 0.0, 0.2, 200, spec.get('smooth', 0.0), 3,
+			                               'A last softening of the edge after the cut, a share of the text height')
 			row += 1
-			self.fields['range'] = self._number(form, row, 'range', 'range', 0.01, 1.0, 100, spec.get('range', 0.2), 2,
-			                                    'How much of the span the ramp takes: 1 is the whole way out')
+			for name, key, low, high, steps, digits, auto, tip in (
+				('erode', 'erode', 0.0, 0.3, 300, 3, False, 'How far the solid core pulls in from the letters, a share of the text height'),
+				('edge', 'edge', 0.0, 1.0, 100, 2, False, 'How hard the glow ramp dies off: 0 melts, 1 cuts'),
+				('cut', 'cut', 0.0, 1.0, 100, 2, True, 'Where the finish cut lands; auto follows liquidity'),
+				('range', 'range', 0.0, 1.0, 100, 2, True, 'How narrow the finish cut is; auto follows viscosity'),
+			):
+				self.fields[key] = number(form, row, name, key, low, high, steps, spec.get(key, 0.0 if auto else 0.5), digits, tip, auto=auto)
+				row += 1
+			self.fields['strength'] = number(form, row, 'strength', 'strength', 0.0, 1.0, 100, spec.get('strength', 1.0), 2,
+			                                 'The blob opacity: below 1 the background shows through')
 			row += 1
-			self.fields['edge'] = self._number(form, row, 'edge', 'edge', 0.0, 1.0, 100, spec.get('edge', 0.5), 2,
-			                                  'How hard the blur becomes the blob: 0 melts, 1 cuts')
+			self.fields['wobble'] = number(form, row, 'wobble', 'wobble', 0.0, 0.3, 100, spec.get('wobble', 0.0), 3,
+			                               'How far the blob edge wobbles, a share of the text height (thick liquid wobbles less)')
 			row += 1
-			self.fields['blur'] = self._number(form, row, 'blur', 'blur', 0.0, 0.2, 200, spec.get('blur', 0.0), 3,
-			                                    'The finish blur, a share of the text height; 0 follows merge')
+			self.fields['wobbleSize'] = number(form, row, 'wobble-size', 'wobbleSize', 0.05, 2.0, 195, spec.get('wobbleSize', 0.3), 3,
+			                                   'The size of one ripple of the edge, a share of the text height')
 			row += 1
-			self.fields['strength'] = self._number(form, row, 'strength', 'strength', 0.0, 1.0, 100, spec.get('strength', 1.0), 2,
-			                                      'The blob opacity: below 1 the background shows through')
-			row += 1
-			self.fields['wobble'] = self._number(form, row, 'wobble', 'wobble', 0.0, 0.3, 100, spec.get('wobble', 0.0), 3,
-			                                      'How far the blob edge wobbles, a share of the text height')
-			row += 1
-			self.fields['wobbleSize'] = self._number(form, row, 'wobble-size', 'wobbleSize', 0.05, 2.0, 195, spec.get('wobbleSize', 0.3), 3,
-			                                          'The size of one ripple of the edge, a share of the text height')
-			row += 1
-			self.fields['wobbleSpeed'] = self._number(form, row, 'wobble-speed', 'wobbleSpeed', 0.0, 4.0, 40, spec.get('wobbleSpeed', 0.0), 1,
-			                                           'Ripples a second; 0 holds the edge still')
+			self.fields['wobbleSpeed'] = number(form, row, 'wobble-speed', 'wobbleSpeed', 0.0, 4.0, 40, spec.get('wobbleSpeed', 0.0), 1,
+			                                    'Ripples a second; 0 holds the edge still (thick liquid moves slower)')
 			row += 1
 		else:
 			self.fields['depth'] = self._number(form, row, 'depth', 'depth', 0.0, 0.5, 500, spec.get('depth', DEFAULT_DEPTH[style]), 4,
@@ -309,16 +330,16 @@ class EffectRow(QGroupBox):
 
 	# -- controls --
 
-	def _number(self, form: QGridLayout, row: int, name: str, key: str, low: float, high: float, steps: int, value: float, digits: int, tip: str) -> QSlider:
+	def _number(self, form: QGridLayout, row: int, name: str, key: str, low: float, high: float, steps: int, value: float, digits: int, tip: str, auto: bool = False) -> QSlider:
 		label = QLabel(name)
 		label.setToolTip(tip)
 		slider = _slider(self, low, high, steps, value)
 		slider.setToolTip(tip)
-		shown = _value_label(f'{float(value):.{digits}f}')
+		shown = _value_label('auto' if auto and not float(value) else f'{float(value):.{digits}f}')
 
 		def moved(i: int):
 			number = low + (high - low) * i / steps
-			shown.setText(f'{number:.{digits}f}')
+			shown.setText('auto' if auto and i == 0 else f'{number:.{digits}f}')
 			self.spec[key] = number
 			self.lab.effectEdited(self.index)
 
@@ -328,6 +349,23 @@ class EffectRow(QGroupBox):
 		form.addWidget(slider, row, 1)
 		form.addWidget(shown, row, 2)
 		return slider
+
+	def _choice(self, form: QGridLayout, row: int, name: str, key: str, options: tuple, value: str, tip: str) -> QComboBox:
+		label = QLabel(name)
+		label.setToolTip(tip)
+		box = QComboBox()
+		box.addItems(options)
+		box.setCurrentText(value)
+		box.setToolTip(tip)
+
+		def chosen(text: str):
+			self.spec[key] = text
+			self.lab.effectEdited(self.index)
+
+		box.currentTextChanged.connect(chosen)
+		form.addWidget(label, row, 0)
+		form.addWidget(box, row, 1)
+		return box
 
 	def _colour(self, form: QGridLayout, row: int) -> QLineEdit:
 		label = QLabel('color')
