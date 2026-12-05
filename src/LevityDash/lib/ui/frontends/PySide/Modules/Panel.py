@@ -218,9 +218,15 @@ class Border(QGraphicsPathItem, Stateful, tag=...):
 		if glass.tint != (1.0, 1.0, 1.0):
 			return glass
 		from dataclasses import replace
+		from LevityDash.lib import light as lightlib
 		color = fill.QColor
 		amount = glass.tintAmount if glass.tintAmount != 0.22 else color.alphaF()  # an explicit amount wins
-		return replace(glass, tint=(color.redF(), color.greenF(), color.blueF()), tintAmount=amount)
+		# Glass follows the light: at night the pane is stained darker and its rim shines less, so a card that reads
+		# well under a bright sky does not glow at midnight.
+		strength = max(0.0, min(1.0, lightlib.current().strength))
+		dim = 0.35 + 0.65 * strength
+		return replace(glass, tint=(color.redF() * dim, color.greenF() * dim, color.blueF() * dim), tintAmount=amount,
+		               shine=glass.shine * (0.4 + 0.6 * strength))
 
 	def _paintGlass(self, painter) -> None:
 		"""The face of the card: the scene's ground behind it, blurred and bent (`lib/ui/glass.py`), drawn as one image.
