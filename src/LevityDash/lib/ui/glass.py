@@ -20,6 +20,9 @@ __all__ = ('Glass', 'decode', 'render', 'STYLES')
 
 STYLES = ('frost', 'liquid')
 
+#: What liquid glass starts from where its mapping says nothing.
+LIQUID = {'tint': (1.0, 1.0, 1.0), 'tintAmount': 0.22, 'blur': 0.003}
+
 
 @dataclass(frozen=True)
 class Glass:
@@ -29,9 +32,9 @@ class Glass:
 	blur: float = 0.045                                       # share of the short side (the blur radius)
 	refraction: float = 0.20                                  # share of the short side the rim pushes the ground inward (liquid)
 	shine: float = 1.0                                        # strength of the rim and sheen
-	depth: float = 0.16                                       # liquid: width of the bevel that bends, share of the short side
-	bend: float = 0.8                                         # liquid: how far the very rim reaches inward, times the bevel width
-	dispersion: float = 0.5                                   # liquid: how much further red bends than blue
+	depth: float = 0.086                                      # liquid: width of the bevel that bends, share of the short side
+	bend: float = 1.0                                         # liquid: how far the very rim reaches inward, times the bevel width
+	dispersion: float = 0.6                                   # liquid: how much further red bends than blue
 	saturate: float = 1.5                                     # liquid: colour boost of what shows through, as Apple's glass does
 	zoom: float = 1.0                                         # liquid: under 1 the middle shows a little more than it covers
 
@@ -52,7 +55,8 @@ def decode(value: Any) -> Glass | None:
 	style = str(value.get('style', 'frost')).casefold()
 	if style not in STYLES:
 		raise ValueError(f'glass style {style!r} is not one of {", ".join(STYLES)}')
-	fields = {}
+	# Liquid starts from Glisse's "clear" glass on a dark page (measured 12-05): barely frosted, washed with white (12% in its shader and 12% more from its CSS background).
+	fields = dict(LIQUID) if style == 'liquid' else {}
 	if 'tint' in value:
 		fields['tint'] = _rgb(value['tint'])
 	for key, name in (('tint-amount', 'tintAmount'), ('blur', 'blur'), ('refraction', 'refraction'), ('shine', 'shine'),
@@ -152,22 +156,6 @@ def _bilinear(image: np.ndarray, xs: np.ndarray, ys: np.ndarray) -> np.ndarray:
 KEY = np.array((-0.7071, -0.7071), np.float32)
 
 
-def _profile(x: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
-	"""The bevel's height (0 at the rim, 1 where it meets the flat) and its slope, a convex squircle (after liquid-dom, MIT)."""
-	u = 1 - np.clip(x, 0, 1)
-	inside = np.maximum(1 - u**4, 1e-4)
-	return np.sqrt(inside), 2 * u**3 / np.sqrt(inside)
-
-
-def _bendOf(x: np.ndarray, ior: float, base: float) -> np.ndarray:
-	"""How far in a ray straight down lands after passing through the bevel at `x` (0 rim .. 1 flat), in bevel widths:
-	Snell's law over the profile's slope, times how much glass is under it."""
-	height, slope = _profile(x)
-	incident = np.arctan(slope)
-	refracted = np.arcsin(np.clip(np.sin(incident) / max(ior, 1.0001), -1, 1))
-	return np.tan(incident - refracted) * (base + height)
-
-
 def _liquid(big, pad, w, h, rad, sdf, glass: Glass, short, squircle):
 	"""Liquid glass, as Apple's is built (after Glisse, github.com/0kzh/glisse, and liquid-dom,
 	github.com/AndrewPrifer/liquid-dom, both MIT; the technique, not their code).
@@ -197,33 +185,20 @@ def _liquid(big, pad, w, h, rad, sdf, glass: Glass, short, squircle):
 	x = np.clip(-sdf / depth, 0, 1)
 	zoom = max(.25, glass.zoom)
 	cx, cy = pad + w / 2 + fx / zoom - .5, pad + h / 2 + fy / zoom - .5
-	ior, spread = 1.5, .06 * glass.dispersion
-	norm = float(_bendOf(np.array([.004]), ior, .35)[0])
+	x2 = np.clip((2 - x) * x, 0, 1)
+	pull = glass.bend * depth * (1 - np.sqrt(x2))
 	channels = []
-	for channel, index in enumerate((ior + spread, ior, ior - spread)):
-		pull = _bendOf(x, index, .35) / norm * glass.bend * depth
-		channels.append(_bilinear(soft[..., channel:channel + 1], cx - ox * pull, cy - oy * pull)[..., 0])
+	for channel, k in enumerate((1.0, 0.0, -1.0)):
+		reach = pull * (1 + .2 * glass.dispersion * k)
+		channels.append(_bilinear(soft[..., channel:channel + 1], cx - ox * reach, cy - oy * reach)[..., 0])
 	out = np.stack(channels, axis=-1)
 	grey = (out @ np.array((.2126, .7152, .0722), np.float32))[..., None]
 	out = np.clip(grey + (out - grey) * glass.saturate, 0, 1)
 	amount = glass.tintAmount
 	out = out * (1 - amount) + np.array(glass.tint, np.float32) * amount
 	if glass.shine > 0:
-		band = max(1.5, .012 * short)                               # the lit rim's width
-		inward = np.clip(-sdf, 0, None)
-		rim = np.clip(1 - (inward - band) / 1.0, 0, 1) * np.clip(.5 - sdf, 0, 1)
-		# A reflection of the ground just outside the rim, shown where it is bright and what is refracted is dark.
-		reflected = _bilinear(soft, pad + xs + ox * .04 * short, pad + ys + oy * .04 * short)
-		luma = np.array((.2126, .7152, .0722), np.float32)
-		presence = np.clip((reflected @ luma - .2) / .65, 0, 1)
-		accept = 1 - np.clip((out @ luma - .35) / .5, 0, 1)
-		facing = ox * KEY[0] + oy * KEY[1]
-		progress = np.clip(inward / band, 0, 1)
-		strength = np.clip(np.maximum(facing, 0) ** 2 * (.9 - .5 * progress**2) + np.maximum(-facing, 0) ** 2 * (.45 - .3 * progress**2), 0, 1) * rim * glass.shine
-		edge = (strength * presence * accept)[..., None]
-		out = out * (1 - edge) + reflected * edge
-		out = out + (strength * .6)[..., None]
-		# A faint sheen inside the whole bevel, brightest facing the light: the glass has thickness.
-		sheen = (1 - x) ** 2 * np.maximum(facing, 0) * .10 * glass.shine
-		out = out + sheen[..., None]
+		# A hairline edge, and a faint light along the top and bottom of the rim (as macOS lights its glass).
+		line = np.clip(1 + sdf / 1.25, 0, 1)
+		lit = (line * (.08 + .13 * oy**2) * glass.shine)[..., None]
+		out = out * (1 - lit) + lit
 	return out
