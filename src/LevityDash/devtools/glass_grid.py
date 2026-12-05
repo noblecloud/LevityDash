@@ -32,12 +32,12 @@ def glassFaces():
 
 
 def grid(width, height):
-	"""The drawing-board ground: white, a fine grey rule, a red line every 150 across and a blue one down."""
-	image = np.ones((height, width, 3), dtype=np.float32)
-	image[::30, :, :] = (0.79, 0.82, 0.86)
-	image[:, ::30, :] = (0.79, 0.82, 0.86)
-	image[::150, :, :] = (0.91, 0.31, 0.23)
-	image[:, ::150, :] = (0.18, 0.50, 0.82)
+	"""The drawing-board ground: black, a fine white rule, a brighter one every fifth square."""
+	image = np.zeros((height, width, 3), dtype=np.float32)
+	image[::30, :, :] = 0.55
+	image[:, ::30, :] = 0.55
+	image[::150, :, :] = 1.0
+	image[:, ::150, :] = 1.0
 	return image
 
 
@@ -53,10 +53,11 @@ def main():
 	out = np.ones((H, W, 4), dtype=np.float32)
 	out[:, :, :3] = ground
 	out[:, :, 3] = 1.0
-	cards = (
-		('day, deep', 40, 120, 340, 420, 40, replace(base, depth=0.9, bend=1.0, dispersion=0.7, tint=(0.42, 0.47, 0.52), tintAmount=0.9, haze=0.6)),
-		('night, deep', 430, 120, 340, 420, 40, replace(base, depth=0.9, bend=1.0, dispersion=0.7, tint=(0.16, 0.19, 0.23), tintAmount=0.25, haze=0.0, blur=0.0, shine=0.4)),
-		('day, shallow', 820, 120, 340, 420, 40, replace(base, depth=0.35, bend=1.0, dispersion=0.7, tint=(0.42, 0.47, 0.52), tintAmount=0.9, haze=0.6)),
+	depths = (0.05, 0.10, 0.15, 0.25, 0.35, 0.9)
+	cards = tuple(
+		(f'depth {depth:g}', 24 + index * 192, 90, 180, 380, 24,
+		 replace(base, depth=depth, bend=1.0, dispersion=0.4, tint=(0.16, 0.19, 0.23), tintAmount=0.25, haze=0.0, blur=0.0, shine=0.4))
+		for index, depth in enumerate(depths)
 	)
 	for name, x, y, cw, ch, radius, glass in cards:
 		card = faces.render(ground, x, y, cw, ch, radius, glass, True)

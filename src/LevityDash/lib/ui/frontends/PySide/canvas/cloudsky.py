@@ -33,7 +33,7 @@ import time
 
 from PySide6.QtCanvasPainter import QCanvasCustomBrush, QCanvasImagePattern, QCanvasOffscreenCanvas, QCanvasPainter, QCanvasPainterWidget
 from PySide6.QtCore import QRectF, QSize, Qt, QTimer
-from PySide6.QtGui import QImage, QPainter, QVector4D
+from PySide6.QtGui import QColor, QImage, QPainter, QVector4D
 
 from LevityDash.lib.ui.frontends.PySide import qtLogger
 
@@ -56,6 +56,7 @@ COVER_GAIN = 0.45
 DEFAULTS = {
 	'clouds-fps': 0.1, 'clouds-drift': 0.01, 'clouds-clear': 0.15, 'clouds-scale': 0.2, 'clouds-span': 5.0, 'clouds-tilt': 25.0, 'clouds-wisp': 1.3,
 	'clouds-accumulate': 0.3, 'contrail-reach': 40.0, 'contrail-humidity': 0.3, 'glass-refresh': 30.0,
+	'grid': False,  # a white rule on the sky, to see what the glass bends (dev aid)
 }
 
 #: Keys the sky follows. A key nothing publishes reads as None and leaves the default.
@@ -496,6 +497,22 @@ class CloudSkyLayer(QCanvasPainterWidget):
 		except Exception:
 			return False
 
+	def paintGrid(self, painter, w, h) -> None:
+		"""A white rule over the sky: the glass bends it, so a bevel can be judged against a straight line."""
+		painter.save()
+		painter.resetTransform()
+		painter.setFillStyle(QColor(255, 255, 255, 90))
+		for x in range(0, int(w), 40):
+			painter.fillRect(QRectF(x, 0, 1, h))
+		for y in range(0, int(h), 40):
+			painter.fillRect(QRectF(0, y, w, 1))
+		painter.setFillStyle(QColor(255, 255, 255, 160))
+		for x in range(0, int(w), 200):
+			painter.fillRect(QRectF(x, 0, 2, h))
+		for y in range(0, int(h), 200):
+			painter.fillRect(QRectF(0, y, w, 2))
+		painter.restore()
+
 	def _composeGlassSource(self, painter, w, h) -> None:
 		"""The picture glass reads: the kept sky plus the stars, which are drawn after it.
 
@@ -579,6 +596,8 @@ class CloudSkyLayer(QCanvasPainterWidget):
 				self.paintContrails(painter, w, h)
 			except Exception as error:  # noqa: BLE001 - a bad path must not take the sky down
 				log.debug(f'contrails: {error!r}')
+		if self.o.get('grid'):
+			self.paintGrid(painter, w, h)
 		if self.glassBrush is not None:
 			try:
 				self.paintGlass(painter, w, h)
