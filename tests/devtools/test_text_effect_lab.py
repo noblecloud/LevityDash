@@ -58,9 +58,17 @@ def test_the_effects_list_stacks_reorders_and_shows_only_the_controls_a_style_re
 	_pump()
 	assert [row.spec['style'] for row in window.effectRows] == ['goo', 'bevel', 'shadow']
 	goo = window.effectRows[0].fields
-	assert set(goo) == {'spread', 'liquidity', 'viscosity', 'blur', 'blurShape', 'blurAspect', 'smooth', 'erode', 'edge', 'cut', 'range', 'strength', 'wobble', 'wobbleSize', 'wobbleSpeed'}  # goo is a shape; it draws no light or colour
-	assert 'color' not in goo and 'light' not in goo
+	# every goo setting has a control; the field model's, not the ramp's
+	assert set(goo) == {'model', 'spread', 'liquidity', 'viscosity', 'merge', 'round', 'erode', 'blur', 'blurShape', 'blurAspect',
+	                    'finishCut', 'finishRange', 'smooth', 'supersample', 'shading', 'light', 'dome', 'relief', 'gloss', 'shine',
+	                    'rim', 'ambient', 'strength', 'wobble', 'wobbleSize', 'wobbleSpeed', 'wobbleFrames'}
+	assert 'color' not in goo   # the ink is the label's own colour
 	assert 'wobble' in window.effectRows[0].fields and 'softness' not in window.effectRows[0].fields
+	window.effectRows[0].fields['model'].setCurrentText('ramp')   # the controls follow the model
+	_pump()
+	goo = window.effectRows[0].fields
+	assert {'edge', 'cut', 'range'} <= set(goo) and not {'merge', 'round', 'finishCut', 'finishRange'} & set(goo)
+	assert window.label.textEffect[0].model == 'ramp'
 	bevel = window.effectRows[1].fields
 	assert 'spread' in bevel and 'light' in bevel and 'wobble' not in bevel
 	assert 'softness' in window.effectRows[2].fields and 'wobble' not in window.effectRows[2].fields
@@ -101,7 +109,7 @@ def test_a_ground_choice_repaints_the_stage(window):
 
 def test_the_change_value_button_plays_the_goo_transition(window):
 	window.loadPreset('Milk clock')
-	_pump()
+	_pump(1.5)   # the lit goo takes a few tenths of a second to build; let the preset settle first
 	window.changeValue()
 	_pump(0.05)
 	animator = window.label.textBox._changeAnimator
