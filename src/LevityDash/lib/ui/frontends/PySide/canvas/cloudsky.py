@@ -579,6 +579,9 @@ class CloudSkyLayer(QCanvasPainterWidget):
 				self.paintGlass(painter, w, h)
 			except Exception as error:  # noqa: BLE001 - glass must not take the sky down
 				log.debug(f'glass: {error!r}')
+				if not getattr(self, '_glassWarned', False):
+					self._glassWarned = True
+					log.warning(f'glass face failed: {error!r}')
 		self.frameSeconds = (self.frameSeconds + [getattr(self, '_prepSeconds', 0.0) + time.perf_counter() - started])[-120:]
 
 	# -- contrails ----------------------------------------------------------------------------------------------
