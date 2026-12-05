@@ -10,7 +10,8 @@ QC_INCLUDE "customfrag.glsl"
 // so they fringe; a hairline edge and a faint light along the top and bottom.
 //
 // All lengths are in the layer's logical pixels.
-// data1 = (layer width, layer height, card left, card top)
+// data1 = (layer width, layer height, card left, card top); a negative height means the sky picture is stored
+// bottom up (an offscreen canvas on OpenGL), so it is read flipped.
 // data2 = (card width, card height, corner radius, corner exponent: 2 round, 4 squircle)
 // data3 = (bevel depth, bend at the rim, dispersion, saturation)
 // data4 = (frost radius, tint amount, shine, tint as r*65536 + g*256 + b, each 0..255)
@@ -38,7 +39,9 @@ vec2 outward(vec2 p, vec2 halfSize, float turn, float e) {
 
 // The sky at a point, softened over a disc of `radius`.
 vec3 sky(vec2 point, float radius) {
-    vec2 size = data1.xy;
+    vec2 size = abs(data1.xy);
+    if (data1.y < 0.0)
+        point.y = size.y - point.y;
     vec3 sum = texture(tex, point / size).rgb * 2.0;
     if (radius < 0.5)
         return sum * 0.5;
@@ -61,7 +64,7 @@ vec3 unpackTint(float packed) {
 
 void main() {
     vec2 halfSize = data2.xy * 0.5;
-    vec2 p = fragCoord - (data1.zw + halfSize);
+    vec2 p = fragCoord - (data1.zw + halfSize);  // card space; data1.xy only sizes the sky
     float radius = min(data2.z, min(halfSize.x, halfSize.y));
     // data2.w packs the corner exponent (2 or 4) and the zoom in thousandths: zoom * 1000 * 8 + exponent.
     float e = mod(data2.w, 8.0);
@@ -90,6 +93,12 @@ void main() {
     vec2 base = centre + (fragCoord - centre) / zoom - o * pull;
     vec2 spread = o * pull * 0.08 * data3.z * (1.0 - into);
 
+    // data4.z packs the shine and the haze in hundredths: haze * 100 * 100 + shine.
+    float haze = floor(data4.z / 100.0) / 100.0;
+    float shine = mod(data4.z, 100.0);
+    // The haze also softens the rim, so the bent lines fade into it rather than ending sharp.
+    frost = frost + haze * depth * 0.12 * u * u;
+
     vec3 shown;
     if (dot(spread, spread) < 0.04) {
         shown = sky(base, frost);
@@ -113,8 +122,19 @@ void main() {
     shown = mix(shown, unpackTint(data4.w), data4.y);
 
     // A hairline edge, and a faint light along the top and bottom of the rim (as macOS lights its glass).
-    float shine = data4.z;
+    if (haze > 0.0) {
+        // A milky haze, thickest at the rim and toward the top, fading to clear in the middle.
+        float top = clamp(0.5 - p.y / data2.y, 0.0, 1.0);
+        shown = mix(shown, vec3(1.0), haze * (0.06 + 0.30 * u * u + 0.10 * top));
+    }
     if (shine > 0.0) {
+        // Specular light: a bright line hugging the rim, fading inward over a few pixels, brightest where the
+        // rim faces a key light from the upper left (a weaker one from the lower right), as macOS lights its glass.
+        vec2 rimN = outward(p, halfSize, max(radius, 1.0), e);
+        float band = exp(edge / max(1.5, 0.014 * min(data2.x, data2.y)));
+        float facing = pow(max(dot(rimN, normalize(vec2(-1.0, -1.1))), 0.0), 2.0) * 0.9
+                     + pow(max(dot(rimN, normalize(vec2(1.0, 1.1))), 0.0), 2.0) * 0.35 + 0.12;
+        shown = mix(shown, vec3(1.0), clamp(band * facing * shine * cover, 0.0, 1.0));
         float line = clamp(1.0 + edge / 1.25, 0.0, 1.0);
         float along = abs(o.y);
         float lit = line * (0.08 + 0.13 * along * along) * shine;

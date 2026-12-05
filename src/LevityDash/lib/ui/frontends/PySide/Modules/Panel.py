@@ -536,8 +536,9 @@ class Border(QGraphicsPathItem, Stateful, tag=...):
 		bevel at the rim that bends the ground through it as real glass would (most at the very edge), red, green and blue a little
 		apart, with a thin rim lit from the top left. Only the ground (with `[Sky] clouds`, the clouds) is behind the glass, not other
 		cards. Sizes are shares of the card's shorter side. A mapping takes `style`, `tint` (a colour), `tint-amount` (0 to 1), `blur`
-		and `shine`; liquid also `depth` (bevel width, 0.16), `bend` (how far the rim reaches in, times the bevel, 0.8), `dispersion`
-		(0.5), `saturate` (1.5) and `zoom` (1). The old `refraction` is read as a `bend`. With `weight: 0` there is no line.
+		and `shine`; liquid also `depth` (bevel width, 0.35), `bend` (how hard the rim pulls, 0 to 1, 1), `dispersion` (0.6),
+		`saturate` (1.5), `zoom` (the whole pane magnified, 1.06) and `haze` (a milky haze, thickest at the rim and the top and fading
+		to clear in the middle, 0.5). The old `refraction` is read as a `bend`. With `weight: 0` there is no line.
 
 		Example Config
 		--------------
@@ -569,7 +570,7 @@ class Border(QGraphicsPathItem, Stateful, tag=...):
 		from LevityDash.lib.ui import glass as glassFaces
 		default = glassFaces.decode(value.style)
 		changed = {k: v for k, v in (('tint', list(value.tint)), ('tint-amount', value.tintAmount), ('blur', value.blur), ('shine', value.shine),
-		           ('depth', value.depth), ('bend', value.bend), ('dispersion', value.dispersion), ('saturate', value.saturate), ('zoom', value.zoom))
+		           ('depth', value.depth), ('bend', value.bend), ('dispersion', value.dispersion), ('saturate', value.saturate), ('zoom', value.zoom), ('haze', value.haze))
 		           if getattr(default, {'tint-amount': 'tintAmount'}.get(k, k)) != (tuple(v) if k == 'tint' else v)}
 		return value.style if not changed else {'style': value.style, **changed}
 
