@@ -198,6 +198,13 @@ class Border(QGraphicsPathItem, Stateful, tag=...):
 		rect = self.path().boundingRect()
 		raisedFaces.paintFace(painter, rect, self.radius_px(rect), style, self.corners)
 
+	def _groundGeneration(self) -> int:
+		"""Which look at the cloud sky this card has: the scene moves it on one card at a time (`LevityScene.skyChanged`)."""
+		gen = getattr(self, '_groundGen', None)
+		if gen is None:
+			gen = self._groundGen = getattr(self.scene(), '_skyGeneration', 0)
+		return gen
+
 	def _paintGlass(self, painter) -> None:
 		"""The face of the card: the scene's ground behind it, blurred and bent (`lib/ui/glass.py`), drawn as one image.
 		Built again only when the card's size, place, style or the ground changes."""
@@ -208,7 +215,7 @@ class Border(QGraphicsPathItem, Stateful, tag=...):
 		rect = self.path().boundingRect()
 		scale = round(painter.worldTransform().m11()*(painter.device().devicePixelRatioF() if painter.device() else 1.0), 2) or 1.0
 		origin = self.mapToScene(rect.topLeft())
-		key = (rect.width(), rect.height(), round(origin.x()), round(origin.y()), scale, self._glass.key(), self.radius_px(rect), self.corners, scene.groundVersion)
+		key = (rect.width(), rect.height(), round(origin.x()), round(origin.y()), scale, self._glass.key(), self.radius_px(rect), self.corners, scene.groundVersion, self._groundGeneration())
 		face = getattr(self, '_face', None)
 		if face is None or face[0] != key:
 			from LevityDash.lib.ui import glass as glassFaces

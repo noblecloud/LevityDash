@@ -105,11 +105,11 @@ keys:
     value: 1
     type: WeatherCode
   astronomy.sun.rise:
-    value: 1781961720
+    value: 1781947320
     unit: epoch
     type: datetime
   astronomy.sun.set:
-    value: 1782017880
+    value: 1782003480
     unit: epoch
     type: datetime
   astronomy.sun.hour:

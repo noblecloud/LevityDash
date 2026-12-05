@@ -1655,17 +1655,97 @@ items:
           top: 0
           bottom: 0
       - type: text
-        text: event
-        font: $body
-        weight: Light
+        text: BEGAN
+        font: Barlow Condensed
+        weight: SemiBold
         color: $faint
         alignment: BottomLeft
         geometry:
           x: 56.624%
-          y: 29.492%
-          width: 32.051%
-          height: 8.814%
-        italic: true
+          y: 12.542%
+          width: 34.188%
+          height: 5.085%
+        matchingGroup:
+          group: global.cap
+          matchAll: true
+        tracking: 0.16
+        format-hint: HEADING
+      - type: realtime.text
+        key: event_age(environment.precipitation.precipitation, 6h)
+        title: false
+        alignment: BottomLeft
+        display:
+          unitPosition: Hidden
+          precision: 0
+          valueLabel:
+            color: $faint
+            font: $mono
+            weight: Regular
+            matchingGroup:
+              group: global.detail
+              matchAll: true
+            alignment: BottomLeft
+            margins:
+              left: 0
+              right: 10%
+              top: 0
+              bottom: 0
+        geometry:
+          x: 56.624%
+          y: 18.983%
+          width: 34.188%
+          height: 12.203%
+        margins:
+          left: 0
+          right: 0
+          top: 0
+          bottom: 0
+      - type: text
+        text: LASTED
+        font: Barlow Condensed
+        weight: SemiBold
+        color: $faint
+        alignment: BottomLeft
+        geometry:
+          x: 56.624%
+          y: 27.458%
+          width: 34.188%
+          height: 5.085%
+        matchingGroup:
+          group: global.cap
+          matchAll: true
+        tracking: 0.16
+        format-hint: HEADING
+      - type: realtime.text
+        key: event_length(environment.precipitation.precipitation, 6h)
+        title: false
+        alignment: BottomLeft
+        display:
+          unitPosition: Hidden
+          precision: 0
+          valueLabel:
+            color: $faint
+            font: $mono
+            weight: Regular
+            matchingGroup:
+              group: global.detail
+              matchAll: true
+            alignment: BottomLeft
+            margins:
+              left: 0
+              right: 10%
+              top: 0
+              bottom: 0
+        geometry:
+          x: 56.624%
+          y: 33.898%
+          width: 34.188%
+          height: 12.203%
+        margins:
+          left: 0
+          right: 0
+          top: 0
+          bottom: 0
       - type: mini-graph
         geometry:
           x: 4.274%

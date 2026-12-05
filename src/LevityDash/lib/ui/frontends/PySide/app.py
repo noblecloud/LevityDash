@@ -290,13 +290,27 @@ class LevityScene(RendererScene):
 		return getattr(self, '_groundVersion', 0)
 
 	def groundArray(self, scale: float = 1.0):
-		"""The ground (colour, gradient and stars, without any item) as an H x W x 3 float array at `scale`, for glass faces. Kept until the ground changes."""
+		"""What is behind a glass card as an H x W x 3 float array at `scale`. Kept until the ground, or the sky, changes.
+
+		With the cloud sky layer (`[Sky] clouds`) that is the sky as drawn, clouds, stars and contrails included;
+		otherwise the ground (colour, gradient and stars, without any item)."""
 		import numpy as np
-		key = (self.groundVersion, scale, self.sceneRect().getRect())
+		rect = self.sceneRect()
+		size = (max(1, round(rect.width()*scale)), max(1, round(rect.height()*scale)))
+		layer = getattr(self, 'skyLayer', None)
+		sky = layer.snapshot(*size) if layer is not None and hasattr(layer, 'snapshot') else None
+		key = (self.groundVersion, getattr(layer, 'frameId', 0) if sky is not None else None, scale, rect.getRect())
 		cache = getattr(self, '_groundArray', None)
+		if sky is not None:
+			# Not rebuilt for every cloud frame: a frame is held until `skyChanged` moves the generation on.
+			generation = self._skyGeneration
+			key = (self.groundVersion, generation, scale, rect.getRect())
+			if cache is None or cache[0] != key:
+				raw = np.frombuffer(sky.constBits(), np.uint8).reshape(sky.height(), sky.bytesPerLine()//4, 4)[:, :sky.width(), :3]
+				self._groundArray = cache = (key, raw.astype(np.float32)/255)
+			return cache[1]
 		if cache is None or cache[0] != key:
-			rect = self.sceneRect()
-			image = QImage(max(1, round(rect.width()*scale)), max(1, round(rect.height()*scale)), QImage.Format_RGBA8888)
+			image = QImage(*size, QImage.Format_RGBA8888)
 			image.fill(Qt.black)
 			painter = QPainter(image)
 			painter.scale(scale, scale)
@@ -310,6 +324,32 @@ class LevityScene(RendererScene):
 			raw = np.frombuffer(image.constBits(), np.uint8).reshape(image.height(), image.bytesPerLine()//4, 4)[:, :image.width(), :3]
 			self._groundArray = cache = (key, raw.astype(np.float32)/255)
 		return cache[1]
+
+	_skyGeneration = 0
+
+	def skyChanged(self):
+		"""The cloud layer has a new picture. Glass cards look at it one at a time, a few hundred ms apart, so no frame pays for them all."""
+		self._skyGeneration += 1
+		self._groundArray = None
+		queue = [b for b in list(self.glassBorders)]
+		queue.sort(key=lambda b: (b.mapToScene(0, 0).y(), b.mapToScene(0, 0).x()) if b.scene() is self else (0, 0))
+		self._glassQueue = queue
+		self._glassStep()
+
+	def _glassStep(self):
+		queue = getattr(self, '_glassQueue', None)
+		while queue:
+			border = queue.pop(0)
+			try:
+				if border.scene() is not self or not border.isVisible():
+					continue
+				border._groundGen = self._skyGeneration
+				border.update()
+			except RuntimeError:
+				continue
+			from PySide6.QtCore import QTimer
+			QTimer.singleShot(250, self._glassStep)
+			return
 
 	def refreshBackdrop(self):
 		self._groundVersion = self.groundVersion + 1
