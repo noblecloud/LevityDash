@@ -231,8 +231,9 @@ class Border(QGraphicsPathItem, Stateful, tag=...):
 		amount *= 1.0 - 0.75 * night
 		haze = glass.haze * strength      # no haze at all after dark
 		blur = glass.blur * strength      # and no blur: a night pane is clear glass
+		dispersion = glass.dispersion * night  # the fringe is a night thing: by day the clouds make it noise
 		return replace(glass, tint=(color.redF() * dim, color.greenF() * dim, color.blueF() * dim), tintAmount=amount,
-		               shine=glass.shine * (0.4 + 0.6 * strength), haze=haze, blur=blur)
+		               shine=glass.shine * (0.4 + 0.6 * strength), haze=haze, blur=blur, dispersion=dispersion)
 
 	def _paintGlass(self, painter) -> None:
 		"""The face of the card: the scene's ground behind it, blurred and bent (`lib/ui/glass.py`), drawn as one image.
