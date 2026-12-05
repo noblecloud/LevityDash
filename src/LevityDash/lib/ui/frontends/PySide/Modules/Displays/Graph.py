@@ -4451,7 +4451,7 @@ class GraphPanel(Panel, tag='graph'):
 		elif isinstance(effect, ProgressiveBlurEffect):
 			effect.setSetting(value)
 		else:
-			self.setGraphicsEffect(ProgressiveBlurEffect(value))
+			self.setGraphicsEffect(ProgressiveBlurEffect(value, owner=self))
 
 	@progressiveBlur.decode
 	def progressiveBlur(self, value):

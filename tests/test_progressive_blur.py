@@ -30,3 +30,17 @@ def test_blend_keeps_sharp_side():
 	out = blend(img, ProgressiveBlur(start=0.5, end=1.0, radius=0.1))
 	assert out.pixelColor(10, 5) == img.pixelColor(10, 5)
 	assert out.pixelColor(190, 5).red() not in (0, 255)
+
+
+def test_under_places_ramp_before_edge():
+	got = ProgressiveBlur.decode({'under': ['bedroom', 'terrarium'], 'lead': '4%', 'ramp': '10%'})
+	assert got.under == ('bedroom', 'terrarium')
+	placed = got.at(0.7)
+	assert abs(placed.start - 0.66) < 1e-9 and abs(placed.end - 0.76) < 1e-9
+	assert ProgressiveBlur.decode(got.encode()) == got
+
+
+def test_saturate_range():
+	assert ProgressiveBlur.decode({'saturate': 1.5}).saturate == 1.5
+	with pytest.raises(ValueError):
+		ProgressiveBlur.decode({'saturate': 9})
