@@ -1127,6 +1127,23 @@ class _Goo(_Effect):
 		item = self.item
 		old = self.oldToNew().map(self.before.path)
 		new = item.path()
+		frames = max(8, min(16, int(self.spec.duration * 24)))
+		# A label with `text-effect: goo` melts its own lit goo: every frame comes from that goo's pipeline, so the
+		# change runs milk into milk. (Its item paints no glyphs, so its brush is empty and flat frames came out black.)
+		layer = next((l for l in getattr(item, '_effectLayers', ()) if l.effect is not None and l.effect.style == 'goo'), None)
+		if layer is not None:
+			built = layer.gooTransition(layer.silhouette(old), layer.silhouette(new), frames, self.BLUR)
+			if built is not None:
+				self._make, ctx = built
+				self.pixmaps = [None] * frames
+				self.pixmaps[0] = self._make(0)
+				self.shown = layer._gooItem(ctx, self.pixmaps[0], item)
+				self.shown.setFlag(QGraphicsItem.GraphicsItemFlag.ItemIgnoresParentOpacity, True)
+				self.shown.setOpacity(self.opacity)
+				self.children.append(self.shown)
+				self.index = 0
+				item.setOpacity(0.0)
+				return
 		rect = old.boundingRect().united(new.boundingRect())
 		height = max(new.boundingRect().height(), old.boundingRect().height(), 1e-6)
 		pad = self.BLUR * height * 1.5
@@ -1154,10 +1171,10 @@ class _Goo(_Effect):
 			return raw.astype(np.float32) / 255
 
 		a, b = mask(old), mask(new)
+		ink = getattr(item, '_effectInk', None)
 		brush = item.brush() if item.brush().style() != Qt.BrushStyle.NoBrush else QBrush(item.pen().color())
-		colour = brush.color()
+		colour = QColor(ink) if ink is not None else brush.color()
 		rgb = np.array([colour.red(), colour.green(), colour.blue()], np.float32) / 255
-		frames = max(8, min(16, int(self.spec.duration * 24)))
 		radius = self.BLUR * height * scale
 		self.pixmaps = []
 		for i in range(frames):
@@ -1194,6 +1211,8 @@ class _Goo(_Effect):
 		index = min(len(self.pixmaps) - 1, int(t * len(self.pixmaps)))
 		if index != self.index:
 			self.index = index
+			if self.pixmaps[index] is None:   # a lit goo frame, made the first time it is shown
+				self.pixmaps[index] = self._make(index)
 			self.shown.setPixmap(self.pixmaps[index])
 
 

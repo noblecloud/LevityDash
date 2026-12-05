@@ -40,6 +40,8 @@ BEVEL_STEPS = 6
 WOBBLE_FRAMES, WOBBLE_TICK_MS = 10, 66
 #: Pixels the picture of a `goo` may have.
 MAX_GOO_PIXELS = 160_000
+#: Pixels one frame of a goo change animation may have: it is seen only in motion, so it trades detail for time.
+TRANSITION_PIXELS = 70_000
 
 _layers: 'weakref.WeakSet[TextEffectLayer]' = weakref.WeakSet()
 _wobblers: 'weakref.WeakSet[TextEffectLayer]' = weakref.WeakSet()
@@ -314,16 +316,7 @@ class TextEffectLayer:
 		effect, item = self.effect, self.item
 		if effect is None or not isValid(item) or item.path().isEmpty():
 			return
-		path = item.path()
-		# `corner` fattens the glyphs with a wide pen at paint time, so `path()` is the lightened skeleton: an effect
-		# built from it sits inside the painted letters (a goo that blooms inward, the text showing around it).
-		# Stroke the path by that pen first, so every effect follows the silhouette the reader actually sees.
-		if (width := getattr(item, '_cornerWidth', 0.0)) > 0:
-			stroker = QPainterPathStroker()
-			stroker.setWidth(width)
-			stroker.setJoinStyle(Qt.PenJoinStyle.RoundJoin)
-			stroker.setCapStyle(Qt.PenCapStyle.RoundCap)
-			path = path.united(stroker.createStroke(path))
+		path = self.silhouette(item.path())
 		h = path.boundingRect().height()
 		if h <= 0:
 			return
@@ -336,6 +329,18 @@ class TextEffectLayer:
 			return  # the goo draws these two itself, from its own blob
 		getattr(self, f'_build_{effect.style}')(path, h, light)
 		self._built = (round(light.azimuth), round(light.altitude))
+
+	def silhouette(self, path: QPainterPath) -> QPainterPath:
+		"""The outline the reader sees. `corner` fattens the glyphs with a wide pen at paint time, so `path()` is the
+		lightened skeleton: an effect built from it sits inside the painted letters (a goo that blooms inward, the text
+		showing around it). Stroke the path by that pen first, so every effect follows the real silhouette."""
+		if (width := getattr(self.item, '_cornerWidth', 0.0)) > 0:
+			stroker = QPainterPathStroker()
+			stroker.setWidth(width)
+			stroker.setJoinStyle(Qt.PenJoinStyle.RoundJoin)
+			stroker.setCapStyle(Qt.PenCapStyle.RoundCap)
+			path = path.united(stroker.createStroke(path))
+		return path
 
 	def _build_shadow(self, path: QPainterPath, h: float, light: lightlib.Light) -> None:
 		effect = self.effect
@@ -430,10 +435,38 @@ class TextEffectLayer:
 		from LevityDash.lib.ui.raised import _blur
 
 		effect = self.effect
+		ctx = self._gooContext(path, h)
+		letters = ctx.mask(path)
+		shape = _gooField(letters, effect, ctx.px) if effect.model == 'field' else _gooRamp(letters, effect, ctx.px)
+		frames = max(2, effect.wobbleFrames) if effect.wobble and effect.wobbleSpeed else 1
+		field = _wobbleField(ctx.H, ctx.W, effect.gooWobble * ctx.px, frames, effect.wobbleSize * ctx.px) if effect.wobble else None
+		pixmaps = []
+		for index in range(frames):
+			blob, core = shape(0.0 if field is None else field(index))
+			pixmaps.append(self._gooPicture(ctx, self._gooFinish(ctx, blob, core)))
+		shown = self._gooItem(ctx, pixmaps[0], self.item)
+		self.children.append(shown)
+		self._wobble = (shown, pixmaps, effect.gooWobbleSpeed) if len(pixmaps) > 1 else None
+		if self._wobble is not None:
+			_wobblers.add(self)
+			_ensureWobbleTimer()
+
+	def _gooContext(self, path: QPainterPath, h: float, extra: Optional[QPainterPath] = None, supersample: Optional[int] = None,
+	                maxPixels: int = None):
+		"""Where the goo picture sits and how fine it is: the text's box padded for the liquid and the shadow (and
+		`extra`, another outline it must also hold, for a change animation), the device scale, and a `mask(path)`
+		that draws an outline into it. `supersample` overrides the effect's own."""
+		from types import SimpleNamespace
+		import numpy as np
+		from PySide6.QtGui import QImage, QPainter
+
+		effect = self.effect
 		item = self.item
 		bevel = next((e for e in self.stack if e.style == 'bevel'), None)
 		shadow = next((e for e in self.stack if e.style == 'shadow'), None)
 		rect = path.boundingRect()
+		if extra is not None:
+			rect = rect.united(extra.boundingRect())
 		offset = QPointF(0, 0)
 		reach = 0.0
 		if shadow is not None:
@@ -442,85 +475,133 @@ class TextEffectLayer:
 			self.effect = saved
 			reach = max(abs(offset.x()), abs(offset.y())) + shadow.softness * h * 2.5
 		grow = effect.gooReach + (effect.gooMerge + effect.gooRound + effect.erode if effect.model == 'field' else 0.0) + effect.blur
-		pad = max(grow * h * 2.0 + effect.wobble * h, reach, 0.05 * h)
+		pad = max(grow * h * 2.0 + effect.wobble * h, reach, 0.12 * h)
 		box = rect.adjusted(-pad, -pad, pad, pad)
 		scale = 1.0
 		if (scene := item.scene()) is not None and scene.views():
 			t = item.deviceTransform(scene.views()[0].viewportTransform())
 			scale = math.hypot(t.m11(), t.m12()) or 1.0
-		scale = min(scale, math.sqrt(MAX_GOO_PIXELS / max(box.width() * box.height(), 1e-6)))
-		ss = max(1, int(effect.supersample))
+		scale = min(scale, math.sqrt((maxPixels or MAX_GOO_PIXELS) / max(box.width() * box.height(), 1e-6)))
+		ss = max(1, int(effect.supersample if supersample is None else supersample))
 		w, hh = max(2, math.ceil(box.width() * scale)), max(2, math.ceil(box.height() * scale))
 		W, H = w * ss, hh * ss
-		px = h * scale * ss                              # one share of the text height, in picture pixels
-		image = QImage(W, H, QImage.Format.Format_Alpha8)
-		image.fill(0)
-		painter = QPainter(image)
-		painter.setRenderHint(QPainter.RenderHint.Antialiasing)
-		painter.scale(scale * ss, scale * ss)
-		painter.translate(-box.left(), -box.top())
-		painter.setPen(Qt.PenStyle.NoPen)
-		painter.setBrush(QColor(255, 255, 255))
-		painter.drawPath(path)
-		painter.end()
-		letters = np.frombuffer(image.constBits(), np.uint8).reshape(H, image.bytesPerLine())[:, :W].astype(np.float32) / 255
-		shape = _gooField(letters, effect, px) if effect.model == 'field' else _gooRamp(letters, effect, px)
-		ink = self._ink()
-		frames = max(2, effect.wobbleFrames) if effect.wobble and effect.wobbleSpeed else 1
-		field = _wobbleField(H, W, effect.gooWobble * px, frames, effect.wobbleSize * px) if effect.wobble else None
-		surface = bevel is not None and effect.shading == 'surface' or effect.gloss > 0 or effect.rim > 0
-		pixmaps = []
-		for index in range(frames):
-			blob, core = shape(0.0 if field is None else field(index))
-			# A finish over the assembled picture: blur it, then cut it. The blur runs nearby shapes together; the
-			# cut decides where the fused edge lands; the eroded core is laid back so the picture can never thin away.
-			if effect.model == 'field':
-				if effect.blur > 0:
-					softened = _smooth2d(blob, max(1.0, effect.blur * px), effect.blurShape, effect.blurAspect)
-					low = effect.finishCut - effect.finishRange / 2
-					blob = np.maximum(np.clip((softened - low) / effect.finishRange, 0.0, 1.0), core)
-			else:
-				softened = _smooth2d(blob, max(1.0, effect.gooBlur * px), effect.blurShape, effect.blurAspect)
-				blob = np.maximum(np.clip((softened - effect.gooCut) / effect.gooRange, 0.0, 1.0), core)
-			if effect.smooth > 0 and effect.smooth * px > 0.5:
-				blob = np.maximum(_smooth2d(blob, effect.smooth * px, 'gaussian', 1.0), core)  # a last softening of the edge
-			rgb = np.empty((H, W, 3), np.float32)
-			rgb[:] = (ink.redF(), ink.greenF(), ink.blueF())
-			if surface:
-				rgb = self._gooSurface(rgb, blob, effect, bevel, px)
-			elif bevel is not None:
-				rgb = self._gooStrips(rgb, blob, bevel, px)
-			out = np.zeros((H, W, 4), np.float32)
-			if shadow is not None:
-				sl = self._lightFor(shadow)
-				sx, sy = round(offset.x() * scale * ss), round(offset.y() * scale * ss)
-				moved = _shift2d(blob, sx, sy)
-				cast = _blur(moved, max(1.0, shadow.softness * px)) * min(1.0, 0.8 * shadow.strength * sl.strength)
-				sc = _colour(shadow.color, QColor(0, 0, 0))
-				out[..., 0], out[..., 1], out[..., 2] = sc.redF() * cast, sc.greenF() * cast, sc.blueF() * cast
-				out[..., 3] = cast
-			inv = 1.0 - blob
-			out[..., :3] = rgb * blob[..., None] + out[..., :3] * inv[..., None]
-			out[..., 3] = blob + out[..., 3] * inv
-			if effect.strength != 1.0:
-				# `strength` is the blob's opacity: below 1 it lets the dashboard background through, as one picture.
-				out *= max(0.0, min(1.0, effect.strength))
-			if ss > 1:   # premultiplied, so a plain average is the right downsample
-				out = out.reshape(hh, ss, w, ss, 4).mean(axis=(1, 3))
-			rgba = (np.clip(out, 0, 1) * 255 + .5).astype(np.uint8)
-			picture = QImage(rgba.data, w, hh, w * 4, QImage.Format.Format_RGBA8888_Premultiplied).copy()
-			pixmaps.append(QPixmap.fromImage(picture))
-		shown = QGraphicsPixmapItem(pixmaps[0], item)
+
+		def mask(outline: QPainterPath):
+			image = QImage(W, H, QImage.Format.Format_Alpha8)
+			image.fill(0)
+			painter = QPainter(image)
+			painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+			painter.scale(scale * ss, scale * ss)
+			painter.translate(-box.left(), -box.top())
+			painter.setPen(Qt.PenStyle.NoPen)
+			painter.setBrush(QColor(255, 255, 255))
+			painter.drawPath(outline)
+			painter.end()
+			return np.frombuffer(image.constBits(), np.uint8).reshape(H, image.bytesPerLine())[:, :W].astype(np.float32) / 255
+
+		return SimpleNamespace(effect=effect, bevel=bevel, shadow=shadow, offset=offset, box=box, scale=scale, ss=ss,
+		                       w=w, hh=hh, W=W, H=H, px=h * scale * ss, h=h, mask=mask, ink=self._ink())
+
+	def _gooFinish(self, ctx, blob, core):
+		"""The finish over the assembled shape: blur it, then cut it. The blur runs nearby shapes together; the cut
+		decides where the fused edge lands; the eroded core is laid back so the picture can never thin away."""
+		import numpy as np
+		effect, px = ctx.effect, ctx.px
+		if effect.model == 'field':
+			if effect.blur > 0:
+				softened = _smooth2d(blob, max(1.0, effect.blur * px), effect.blurShape, effect.blurAspect)
+				low = effect.finishCut - effect.finishRange / 2
+				blob = np.maximum(np.clip((softened - low) / effect.finishRange, 0.0, 1.0), core)
+		else:
+			softened = _smooth2d(blob, max(1.0, effect.gooBlur * px), effect.blurShape, effect.blurAspect)
+			blob = np.maximum(np.clip((softened - effect.gooCut) / effect.gooRange, 0.0, 1.0), core)
+		if effect.smooth > 0 and effect.smooth * px > 0.5:
+			blob = np.maximum(_smooth2d(blob, effect.smooth * px, 'gaussian', 1.0), core)  # a last softening of the edge
+		return blob
+
+	def _gooPicture(self, ctx, blob):
+		"""One finished picture of a goo blob: its ink lit as a surface (or the bevel's strips), the shadow cast under
+		it, the opacity, then averaged back down from the supersampled size."""
+		import numpy as np
+		from PySide6.QtGui import QImage, QPixmap
+		from LevityDash.lib.ui.raised import _blur
+		effect, bevel, shadow, ink, px = ctx.effect, ctx.bevel, ctx.shadow, ctx.ink, ctx.px
+		H, W = blob.shape
+		rgb = np.empty((H, W, 3), np.float32)
+		rgb[:] = (ink.redF(), ink.greenF(), ink.blueF())
+		if bevel is not None and effect.shading == 'surface' or effect.gloss > 0 or effect.rim > 0:
+			rgb = self._gooSurface(rgb, blob, effect, bevel, px)
+		elif bevel is not None:
+			rgb = self._gooStrips(rgb, blob, bevel, px)
+		out = np.zeros((H, W, 4), np.float32)
+		if shadow is not None:
+			sl = self._lightFor(shadow)
+			sx, sy = round(ctx.offset.x() * ctx.scale * ctx.ss), round(ctx.offset.y() * ctx.scale * ctx.ss)
+			cast = _blur(_shift2d(blob, sx, sy), max(1.0, shadow.softness * px)) * min(1.0, 0.8 * shadow.strength * sl.strength)
+			sc = _colour(shadow.color, QColor(0, 0, 0))
+			out[..., 0], out[..., 1], out[..., 2] = sc.redF() * cast, sc.greenF() * cast, sc.blueF() * cast
+			out[..., 3] = cast
+		inv = 1.0 - blob
+		out[..., :3] = rgb * blob[..., None] + out[..., :3] * inv[..., None]
+		out[..., 3] = blob + out[..., 3] * inv
+		alpha = max(0.0, min(1.0, effect.strength)) * ink.alphaF()
+		if alpha != 1.0:
+			# `strength` is the blob's opacity: below 1 it lets the dashboard background through, as one picture.
+			out *= alpha
+		if ctx.ss > 1:   # premultiplied, so a plain average is the right downsample
+			out = out.reshape(ctx.hh, ctx.ss, ctx.w, ctx.ss, 4).mean(axis=(1, 3))
+		rgba = (np.clip(out, 0, 1) * 255 + .5).astype(np.uint8)
+		picture = QImage(rgba.data, ctx.w, ctx.hh, ctx.w * 4, QImage.Format.Format_RGBA8888_Premultiplied).copy()
+		return QPixmap.fromImage(picture)
+
+	@staticmethod
+	def _gooItem(ctx, pixmap, parent):
+		from PySide6.QtWidgets import QGraphicsPixmapItem
+		shown = QGraphicsPixmapItem(pixmap, parent)
 		shown.setTransformationMode(Qt.TransformationMode.SmoothTransformation)
-		shown.setPos(box.topLeft())
-		shown.setScale(1.0 / scale)
+		shown.setPos(ctx.box.topLeft())
+		shown.setScale(1.0 / ctx.scale)
 		shown.setZValue(0.05)
 		shown.setAcceptedMouseButtons(Qt.MouseButton.NoButton)
-		self.children.append(shown)
-		self._wobble = (shown, pixmaps, effect.gooWobbleSpeed) if len(pixmaps) > 1 else None
-		if self._wobble is not None:
-			_wobblers.add(self)
-			_ensureWobbleTimer()
+		return shown
+
+	def gooTransition(self, old: QPainterPath, new: QPainterPath, frames: int, blur: float):
+		"""The pictures of a `change-animation: goo` for this goo: both outlines are made into this goo's own shape,
+		mixed frame by frame, blurred (widest in the middle) and cut, and every frame is finished and lit exactly as
+		the goo is, so the change melts milk into milk instead of flat letters. Returns (picture, context), where
+		`picture(i)` makes frame i (0 to frames - 1) when it is first needed, or None if this layer is not a goo.
+		Only the two shapes are made up front; a frame costs a few tens of milliseconds, at supersample 1 and
+		`TRANSITION_PIXELS`, since it is seen only in motion."""
+		import numpy as np
+		from LevityDash.lib.ui.raised import _blur
+		effect = self.effect
+		if effect is None or effect.style != 'goo' or new.isEmpty():
+			return None
+		h = max(new.boundingRect().height(), old.boundingRect().height(), 1e-6)
+		ctx = self._gooContext(new, h, extra=old, supersample=1, maxPixels=TRANSITION_PIXELS)
+
+		def shaped(path):
+			letters = ctx.mask(path)
+			shape = _gooField(letters, effect, ctx.px) if effect.model == 'field' else _gooRamp(letters, effect, ctx.px)
+			blob, core = shape(0.0)
+			return self._gooFinish(ctx, blob, core)
+
+		a, b = shaped(old), shaped(new)
+		radius = blur * h * ctx.scale
+
+		def picture(i: int):
+			t = i / (frames - 1)
+			k = t * t * (3 - 2 * t)
+			if i == 0:
+				blob = a
+			elif i == frames - 1:
+				blob = b
+			else:
+				blurred = _blur(a * (1 - k) + b * k, max(1.0, radius * math.sin(math.pi * t)))
+				blob = np.clip((blurred - 0.3 * max(1 - k, k)) * 40.0 + 0.5, 0, 1)
+			return self._gooPicture(ctx, blob)
+
+		return picture, ctx
 
 	def _gooLightVector(self, effect: TextEffect):
 		"""The unit vector toward the light, in picture coordinates (x right, y down, z out of the screen)."""
