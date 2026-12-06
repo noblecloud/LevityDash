@@ -5,7 +5,7 @@ from enum import Enum
 from functools import cached_property, partial
 from os import environ
 from types import SimpleNamespace
-from typing import Callable, ClassVar, Dict, List, Optional, overload, Protocol, runtime_checkable, Tuple, Type, Union, Iterable
+from typing import Any, Callable, ClassVar, Dict, List, Optional, overload, Protocol, runtime_checkable, Tuple, Type, Union, Iterable
 
 import numpy as np
 from PySide6 import QtCore
@@ -145,6 +145,20 @@ def _bestMatch(existing: list, geometry, tiebreak: Callable = None):
 	return sorted(existing, key=lambda p: (p.geometry.scoreSimilarity(geometry), tiebreak(p)))[0]
 
 
+def _named(existing: list, item) -> Optional[Any]:
+	"""The one live item whose `name:` is the incoming item's, or None.
+
+	A name is a label the author chose, so it is the best answer to "which live item is this edit of": it survives a
+	move, a resize and a reorder, where geometry and position cannot tell two similar items apart. Needs exactly one
+	candidate; two items sharing a name fall back to the geometry rules.
+	"""
+	name = item.get('name') if isinstance(item, dict) else None
+	if not isinstance(name, str) or not name.strip():
+		return None
+	found = [i for i in existing if getattr(i, '_stateName', None) == name]
+	return found[0] if len(found) == 1 else None
+
+
 def loadGraphs(parent, items, parentItems, **kwargs):
 	global itemCount
 	GraphType = kwargs.get('type', None)
@@ -163,6 +177,9 @@ def loadGraphs(parent, items, parentItems, **kwargs):
 		figures = getattr(ns, 'figures', None)
 
 		match existing:
+			case [*_] if (named := _named(existing, item)) is not None:
+				_claim(existing, parentItems, named)
+				named.state = item
 			case [graph]:
 				_claim(existing, parentItems, graph)
 				graph.state = item
@@ -215,6 +232,13 @@ def loadRealtime(parent, items, parentItems, **kwargs):
 			ns.key = matchKey
 		geometry = _geometry(ns)
 		match existing:
+			case [*_] if (named := _named(existing, item)) is not None:
+				_claim(existing, parentItems, named)
+				named.state = item
+				if placed is not None:
+					named.rememberPlace(*placed)
+				if timed is not None:
+					named.rememberPeriod(*timed)
 			case []:
 				item = Realtime(parent=parent, **item, cacheInitArgs=True)
 				if placed is not None:
@@ -266,6 +290,9 @@ def loadClock(parent, items, parentItems, **kwargs):
 		geometry = _geometry(ns)
 		format_ = getattr(ns, 'format', None)
 		match existing:
+			case [*_] if (named := _named(existing, item)) is not None:
+				_claim(existing, parentItems, named)
+				named.state = item
 			case [clock]:
 				_claim(existing, parentItems, clock)
 				clock.state = item
@@ -300,6 +327,9 @@ def loadPanels(parent, items, parentItems, panelType, **kwargs) -> List[Stateful
 		ns = SimpleNamespace(**item)
 		geometry = _geometry(ns)
 		match existing:
+			case [*_] if (named := _named(existing, item)) is not None:
+				_claim(existing, parentItems, named)
+				named.state = item
 			case [panel]:
 				_claim(existing, parentItems, panel)
 				panel.state = item
@@ -338,6 +368,9 @@ def loadStacks(parent, items, parentItems, valueStack, grid=False, **kwargs):
 		ns = SimpleNamespace(**item)
 		geometry = _geometry(ns)
 		match existing:
+			case [*_] if (named := _named(existing, item)) is not None:
+				_claim(existing, parentItems, named)
+				named.state = item
 			case [panel]:
 				_claim(existing, parentItems, panel)
 				panel.state = item
@@ -373,6 +406,9 @@ def loadLabels(parent, items, parentItems, **kwargs):
 		geometry = _geometry(ns)
 		text = getattr(ns, 'text', None)
 		match existing:
+			case [*_] if (named := _named(existing, item)) is not None:
+				_claim(existing, parentItems, named)
+				named.state = item
 			case [label]:
 				_claim(existing, parentItems, label)
 				label.state = item
@@ -411,6 +447,9 @@ def loadMoon(parent, items, parentItems, **kwargs):
 		ns = SimpleNamespace(**item)
 		geometry = _geometry(ns)
 		match existing:
+			case [*_] if (named := _named(existing, item)) is not None:
+				_claim(existing, parentItems, named)
+				named.state = item
 			case [moon]:
 				_claim(existing, parentItems, moon)
 				moon.state = item

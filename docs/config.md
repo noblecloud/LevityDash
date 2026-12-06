@@ -62,6 +62,10 @@ The file name or path of the default dashboard.
 
 The frontend that Levity will use. Currently, only Qt (PySide6) is supported — supporting more frontends is a core goal of the [roadmap](/roadmap.md).
 
+#### <div class=mono>live-reload:</div>
+
+Off by default. When `true`, the running app applies edits as you save them, with no restart: the open dashboard, `vars.yaml`, your `themes/` and `presets/`, and `config.toml` itself. See [Live reload](development/live-reload.md). Read at start.
+
 #### <div class=mono>fullscreen:</div>
 
 When ```True```, Levity will run in fullscreen mode.
