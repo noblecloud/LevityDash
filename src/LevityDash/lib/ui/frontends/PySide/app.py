@@ -596,7 +596,9 @@ class LevitySceneView(QGraphicsView):
 		LevityDashboard.load_dashboard = self.load
 		self.lastEventTime = perf_counter()
 		super(LevitySceneView, self).__init__(*args, **kwargs)
-		opengl = userConfig.getOrSet('QtOptions', 'openGL', True, userConfig.getboolean)
+		# OpenGL measured slower than raster on both Macs tried (an M2 Pro and the wall's Intel, 12-06), so the
+		# default here is raster on macOS; elsewhere the setting, and its old default, are unchanged.
+		opengl = userConfig.getOrSet('QtOptions', 'openGL', sys.platform != 'darwin', userConfig.getboolean)
 		# 'canvas' draws the scene on the GPU with Qt Canvas Painter (a layer under this view, see
 		# canvas/); this view then only handles input. Optional: falls back to QPainter with a warning.
 		# 'skia' does the same with Skia on OpenGL (skia/), which has real blur and every blend mode.
@@ -648,6 +650,8 @@ class LevitySceneView(QGraphicsView):
 		self.graphicsScene = LevityScene(self)
 		self.setScene(self.graphicsScene)
 		LevityDashboard.scene = self.graphicsScene
+		from LevityDash.lib.ui.frontends.PySide import dirtyprobe
+		self.dirtyProbe = dirtyprobe.install(self)
 		self.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
 		self.setVerticalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
 		self.setResizeAnchor(QGraphicsView.ViewportAnchor.AnchorUnderMouse)
