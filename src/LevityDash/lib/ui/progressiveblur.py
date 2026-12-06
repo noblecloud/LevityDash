@@ -28,7 +28,7 @@ from PySide6.QtWidgets import QGraphicsEffect
 __all__ = ('ProgressiveBlur', 'ProgressiveBlurEffect')
 
 EDGES = ('left', 'right', 'top', 'bottom')
-_KEYS = ('from', 'to', 'radius', 'dim', 'saturate', 'edge', 'under', 'lead', 'ramp')
+_KEYS = ('from', 'to', 'radius', 'dim', 'saturate', 'aberration', 'edge', 'under', 'lead', 'ramp')
 
 
 def _share(value: Any, name: str) -> float:
@@ -49,6 +49,7 @@ class ProgressiveBlur:
 	radius: float = 0.025
 	dim: float = 1.0
 	saturate: float = 1.0          # colour boost where fully blurred, as liquid glass has (glass.py's `saturate`, 1.5)
+	aberration: float = 0.0       # chromatic aberration: red and blue pulled apart by this share of the length at full blur
 	edge: str = 'left'
 	under: tuple[str, ...] = ()   # sibling item names: the blur follows their near edge instead of `from`/`to`
 	lead: float = 0.035           # with `under`: how far before their edge the blur starts, share of the item's length
@@ -94,6 +95,8 @@ class ProgressiveBlur:
 			if not 0 <= number <= 4:
 				raise ValueError(f'progressive-blur saturate is 0 to 4, not {value["saturate"]!r}')
 			out = replace(out, saturate=number)
+		if 'aberration' in value:
+			out = replace(out, aberration=_share(value['aberration'], 'aberration'))
 		for key in ('lead', 'ramp'):
 			if key in value:
 				out = replace(out, **{key: _share(value[key], key)})
@@ -111,7 +114,7 @@ class ProgressiveBlur:
 			return True
 		d = ProgressiveBlur()
 		out = {}
-		for key, name in (('from', 'start'), ('to', 'end'), ('radius', 'radius'), ('dim', 'dim'), ('saturate', 'saturate'), ('edge', 'edge'), ('under', 'under'), ('lead', 'lead'), ('ramp', 'ramp')):
+		for key, name in (('from', 'start'), ('to', 'end'), ('radius', 'radius'), ('dim', 'dim'), ('saturate', 'saturate'), ('aberration', 'aberration'), ('edge', 'edge'), ('under', 'under'), ('lead', 'lead'), ('ramp', 'ramp')):
 			if getattr(self, name) != getattr(d, name):
 				out[key] = list(getattr(self, name)) if name == 'under' else getattr(self, name)
 		return out
@@ -137,12 +140,16 @@ def blurLevels(image: QImage, count: int) -> list[QImage]:
 	return out
 
 
-def blend(image: QImage, setting: ProgressiveBlur, dpr: float = 1.0) -> QImage:
-	"""``image`` (premultiplied ARGB, device pixels) blurred progressively as ``setting`` says."""
+def blend(image: QImage, setting: ProgressiveBlur, pad: int = 0) -> QImage:
+	"""``image`` (premultiplied ARGB, device pixels) blurred progressively as ``setting`` says.
+
+	``pad`` is how many pixels of empty margin the picture has on every side around the item itself: the ramp and the
+	radius are laid out over the item, so the blur can spill past the item's edge into the margin instead of stopping at it."""
 	horizontal = setting.edge in ('left', 'right')
 	reverse = setting.edge in ('right', 'bottom')
 	w, h = image.width(), image.height()
-	length = w if horizontal else h
+	whole = w if horizontal else h
+	length = whole - 2 * pad           # the item itself
 	radiusPx = setting.radius * length
 	# Level k blurs over about 2**k pixels, so the last level reaches the radius.
 	count = max(2, ceil(log2(max(2.0, radiusPx))) + 1)
@@ -150,6 +157,7 @@ def blend(image: QImage, setting: ProgressiveBlur, dpr: float = 1.0) -> QImage:
 	n = len(levels)
 
 	a, b = (1 - setting.end, 1 - setting.start) if reverse else (setting.start, setting.end)
+	a, b = (pad + a * length) / whole, (pad + b * length) / whole   # as shares of the padded picture
 
 	out = QImage(w, h, QImage.Format_ARGB32_Premultiplied)
 	out.fill(Qt.transparent)
@@ -161,7 +169,7 @@ def blend(image: QImage, setting: ProgressiveBlur, dpr: float = 1.0) -> QImage:
 		lp = QPainter(layer)
 		lp.drawImage(0, 0, level)
 		lp.setCompositionMode(QPainter.CompositionMode_DestinationIn)
-		grad = QLinearGradient(0, 0, length if horizontal else 0, 0 if horizontal else length)
+		grad = QLinearGradient(0, 0, whole if horizontal else 0, 0 if horizontal else whole)
 		stops = _tent(k, n, a, b, reverse)
 		for pos, alpha in stops:
 			grad.setColorAt(pos, QColor(0, 0, 0, round(alpha * 255)))
@@ -171,7 +179,7 @@ def blend(image: QImage, setting: ProgressiveBlur, dpr: float = 1.0) -> QImage:
 		p.drawImage(0, 0, layer)
 	if setting.dim < 1:
 		p.setCompositionMode(QPainter.CompositionMode_DestinationIn)
-		grad = QLinearGradient(0, 0, length if horizontal else 0, 0 if horizontal else length)
+		grad = QLinearGradient(0, 0, whole if horizontal else 0, 0 if horizontal else whole)
 		lo, hi = (a, b)
 		near, far = (1.0, setting.dim)
 		if reverse:
@@ -186,13 +194,13 @@ def blend(image: QImage, setting: ProgressiveBlur, dpr: float = 1.0) -> QImage:
 			grad.setColorAt(1, QColor(0, 0, 0, round(far * 255)))
 		p.fillRect(0, 0, w, h, grad)
 	p.end()
-	if setting.saturate != 1:
-		_saturate(out, setting, a, b, horizontal, reverse)
+	if setting.saturate != 1 or setting.aberration:
+		_finish(out, setting, a, b, length, pad, horizontal, reverse)
 	return out
 
 
-def _saturate(image: QImage, setting: ProgressiveBlur, a: float, b: float, horizontal: bool, reverse: bool):
-	"""Boost colour in place, by nothing before the ramp up to `saturate` at its end, as liquid glass does to what it shows."""
+def _finish(image: QImage, setting: ProgressiveBlur, a: float, b: float, length: int, pad: int, horizontal: bool, reverse: bool):
+	"""What glass does to what it shows, in place and growing along the ramp: saturate colour and pull red and blue apart (chromatic aberration)."""
 	import numpy as np
 	w, h = image.width(), image.height()
 	view = np.frombuffer(image.bits(), np.uint8, count=image.sizeInBytes()).reshape(h, image.bytesPerLine())[:, :w * 4].reshape(h, w, 4)
@@ -201,44 +209,60 @@ def _saturate(image: QImage, setting: ProgressiveBlur, a: float, b: float, horiz
 	pos = (np.arange(n, dtype=np.float32) + .5) / n
 	t = np.clip((pos - a) / max(b - a, 1e-6), 0, 1)
 	if reverse:
-		t = 1 - np.clip((pos - a) / max(b - a, 1e-6), 0, 1)
-	k = 1 + (setting.saturate - 1) * t
-	k = k[None, :, None] if horizontal else k[:, None, None]
+		t = 1 - t
+	across = (lambda v: v[None, :]) if horizontal else (lambda v: v[:, None])
+	T = np.broadcast_to(across(t), (h, w))
+	cols = np.broadcast_to(np.arange(w, dtype=np.float32)[None, :], (h, w))
+	rows = np.broadcast_to(np.arange(h, dtype=np.float32)[:, None], (h, w))
+
+	def shifted(img, dx):
+		"""``img`` sampled `dx` pixels to the side (linear), edges clamped."""
+		x = np.clip(cols + dx, 0, w - 1)
+		x0 = np.floor(x).astype(np.int32)
+		x1 = np.minimum(x0 + 1, w - 1)
+		f = (x - x0)[..., None]
+		y = rows.astype(np.int32)
+		return img[y, x0] * (1 - f) + img[y, x1] * f
+
 	rgb, alpha = px[..., :3], px[..., 3:4]  # BGRA premultiplied
-	grey = rgb @ np.array([.0722, .7152, .2126], np.float32)
-	rgb = grey[..., None] + (rgb - grey[..., None]) * k
+	if setting.saturate != 1:
+		k = (1 + (setting.saturate - 1) * T)[..., None]
+		grey = rgb @ np.array([.0722, .7152, .2126], np.float32)
+		rgb = grey[..., None] + (rgb - grey[..., None]) * k
+	if setting.aberration:
+		d = setting.aberration * length * T
+		blue = shifted(rgb[..., 0:1].repeat(3, axis=2), -d)[..., 0]
+		red = shifted(rgb[..., 2:3].repeat(3, axis=2), d)[..., 0]
+		rgb = np.stack([blue, rgb[..., 1], red], axis=-1)
 	view[..., :3] = np.clip(rgb, 0, alpha).astype(np.uint8)
+	view[..., 3] = np.clip(alpha[..., 0], 0, 255).astype(np.uint8)
+
+
+def _ease(u: float) -> float:
+	"""Smoothstep: the blur creeps in and eases out, with no visible start or end."""
+	return u * u * (3 - 2 * u)
 
 
 def _tent(k: int, n: int, a: float, b: float, reverse: bool) -> list[tuple[float, float]]:
-	"""Gradient stops (position 0..1 along the item, weight 0..1) for level ``k`` of ``n``."""
-	def pos(j):
-		t = j / (n - 1)
-		return (b - (b - a) * t) if reverse else (a + (b - a) * t)
+	"""Gradient stops (position 0..1 along the picture, weight 0..1) for level ``k`` of ``n``.
 
-	stops: list[tuple[float, float]] = []
-	if k == 0:
-		# Sharp level: full up to the ramp's start, easing out to level 1.
-		if reverse:
-			stops = [(pos(1), 0.0), (pos(0), 1.0), (1.0, 1.0)]
-		else:
-			stops = [(0.0, 1.0), (pos(0), 1.0), (pos(1), 0.0)]
-	elif k == n - 1:
-		if reverse:
-			stops = [(0.0, 1.0), (pos(k), 1.0), (pos(k - 1), 0.0)]
-		else:
-			stops = [(pos(k - 1), 0.0), (pos(k), 1.0), (1.0, 1.0)]
-	else:
-		pts = sorted([(pos(k - 1), 0.0), (pos(k), 1.0), (pos(k + 1), 0.0)])
-		stops = pts
-	stops = sorted((min(1.0, max(0.0, p)), v) for p, v in stops)
-	# Qt holds the colour flat outside the first and last stop, so pad both ends to span 0..1.
-	outer = 1.0 if k in (0, n - 1) else 0.0
-	if stops[0][0] > 0:
-		stops.insert(0, (0.0, stops[0][1] if k == 0 and not reverse or k == n - 1 and reverse else 0.0))
-	if stops[-1][0] < 1:
-		stops.append((1.0, stops[-1][1] if k == n - 1 and not reverse or k == 0 and reverse else 0.0))
-	return stops
+	Level k is the one wanted where the eased ramp is at k/(n-1); its weight falls off linearly a level either side, so the
+	weights always add to 1. The sharp level holds before the ramp and the last holds after it."""
+	steps = 6 * (n - 1)
+	stops = [(0.0, 0.0)]
+	for i in range(steps + 1):
+		u = i / steps
+		x = a + (b - a) * u
+		v = _ease(1 - u if reverse else u) * (n - 1)
+		weight = max(0.0, 1 - abs(v - k))
+		stops.append((x, weight))
+	stops.append((1.0, 0.0))
+	first, last = (0, n - 1) if not reverse else (n - 1, 0)
+	if k == first:
+		stops[0] = (0.0, 1.0)
+	if k == last:
+		stops[-1] = (1.0, 1.0)
+	return sorted(stops, key=lambda t: t[0])
 
 
 class ProgressiveBlurEffect(QGraphicsEffect):
@@ -262,8 +286,19 @@ class ProgressiveBlurEffect(QGraphicsEffect):
 			self.updateBoundingRect()
 			self.update()
 
+	def _margin(self) -> float:
+		"""Logical pixels the blur may spill past the item on every side."""
+		owner = self._owner
+		if owner is None:
+			return 0.0
+		r = owner.rect()
+		length = r.width() if self._setting.edge in ('left', 'right') else r.height()
+		spill = self._setting.radius * length * 1.5 + self._setting.aberration * length
+		return max(0.0, spill)
+
 	def boundingRectFor(self, rect):
-		return rect
+		m = self._margin()
+		return rect.adjusted(-m, -m, m, m)
 
 	def sourceChanged(self, flags):
 		self._cache = None
@@ -276,20 +311,26 @@ class ProgressiveBlurEffect(QGraphicsEffect):
 		setting = self._placed()
 		# Where the item itself lands on the device. The source picture can be far larger (a graph's scrolling proxy
 		# holds days beyond the clip), so the blur is laid out over, and only drawn in, the item's own rect.
-		box = transform.mapRect(self._owner.rect()).toAlignedRect() if self._owner is not None else None
+		margin = self._margin()
+		box = transform.mapRect(self._owner.rect().adjusted(-margin, -margin, margin, margin)).toAlignedRect() if self._owner is not None else None
 		key = (round(transform.m11(), 4), round(transform.m22(), 4), round(transform.dx(), 2), round(transform.dy(), 2), setting)
 		if self._cache is None or self._key != key:
 			pixmap, offset = self._grab()
 			if pixmap.isNull():
 				return
 			image = pixmap.toImage().convertToFormat(QImage.Format_ARGB32_Premultiplied)
+			pad = 0
 			if box is not None:
-				local = box.translated(-offset).intersected(image.rect())
-				if local.isEmpty():
-					return
-				image = image.copy(local)
-				offset = local.topLeft() + offset
-			self._cache = blend(image, setting)
+				# Cut the picture to the item plus its margin (the source of a scrolling graph is far wider), and where the
+				# source stops short of the margin, add empty room, so the blur has space to spread into.
+				canvas = QImage(box.size(), QImage.Format_ARGB32_Premultiplied)
+				canvas.fill(Qt.transparent)
+				cp = QPainter(canvas)
+				cp.drawImage(offset - box.topLeft(), image)
+				cp.end()
+				image, offset = canvas, box.topLeft()
+				pad = int(round(transform.m11() * margin)) if setting.edge in ('left', 'right') else int(round(transform.m22() * margin))
+			self._cache = blend(image, setting, pad)
 			self._offset = offset
 			self._key = key
 		painter.save()
@@ -322,5 +363,5 @@ class ProgressiveBlurEffect(QGraphicsEffect):
 
 	def _grab(self):
 		offset = QPoint()
-		pixmap = self.sourcePixmap(Qt.DeviceCoordinates, offset, QGraphicsEffect.NoPad)
+		pixmap = self.sourcePixmap(Qt.DeviceCoordinates, offset, QGraphicsEffect.NoPad)  # the item and its children, as clipped
 		return pixmap, offset
