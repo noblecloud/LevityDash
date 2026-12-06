@@ -17,7 +17,7 @@ from dataclasses import dataclass
 from datetime import datetime, timezone
 from typing import Optional
 
-__all__ = ['Light', 'SkyLight', 'FIXED', 'current', 'override', 'lean', 'fixed', 'parse', 'sky', 'tint', 'reach', 'soften', 'surface']
+__all__ = ['Light', 'SkyLight', 'FIXED', 'current', 'override', 'lean', 'fixed', 'parse', 'sky', 'tint', 'reach', 'soften', 'surface', 'setSky', 'overcast', 'shadowStrength']
 
 #: How long a light is reused. The sun moves a quarter of a degree a minute: more often is wasted work.
 MAX_AGE = 30.0
@@ -209,13 +209,47 @@ def reach(light: Light) -> float:
 	return 0.45 + 1.15 * low ** 1.3
 
 
+# -- how much of the light is direct: a clear sky throws sharp shadows, an overcast one almost none --
+
+_sky: dict = {'direct': None, 'diffuse': None, 'cover': None}
+
+
+def setSky(direct: Optional[float] = None, diffuse: Optional[float] = None, cover: Optional[float] = None) -> None:
+	"""What the forecast says about the sky now: ``direct`` and ``diffuse`` irradiance (W/m², OpenMeteo's
+	``environment.light.irradiance.direct|diffuse``) and the cloud ``cover`` (0-1 or a percentage). Any may be None."""
+	if cover is not None and cover > 1.0:
+		cover = cover / 100.0
+	_sky.update(direct=direct, diffuse=diffuse, cover=cover)
+
+
+def overcast() -> float:
+	"""How diffuse the light is, 0 (clear: sharp shadows) to 1 (overcast: none). From the share of the sunlight that
+	comes diffuse when the forecast has both irradiances and the sun gives enough of them to tell; else from the cloud
+	cover, which counts only once it is well over half."""
+	direct, diffuse, cover = _sky['direct'], _sky['diffuse'], _sky['cover']
+	if direct is not None and diffuse is not None and direct + diffuse > 25.0:
+		share = diffuse / (direct + diffuse)          # about 0.15 on a clear day, 1 under thick cloud
+		return max(0.0, min(1.0, (share - 0.2) / 0.7))
+	if cover is not None:
+		return max(0.0, min(1.0, (cover - 0.4) / 0.55)) ** 1.3
+	return 0.0
+
+
+def shadowStrength(light: Light) -> float:
+	"""How dark a shadow is for this light: its strength, and under an overcast sky almost nothing."""
+	if light.body == 'fixed':
+		return light.strength
+	return light.strength * (1.0 - 0.88 * overcast())
+
+
 def soften(light: Light) -> float:
 	"""How much softer a shadow is than its `softness` says: a low sun's light comes through more air and a longer
-	shadow spreads more, so up to 2.6 times at the horizon, 1 overhead; the moon's is a little softer again."""
+	shadow spreads more, so up to 2.6 times at the horizon, 1 overhead; the moon's is a little softer again, and an
+	overcast sky spreads it up to four times more."""
 	if light.body == 'fixed':
 		return 1.0
 	low = 1.0 - math.sin(math.radians(max(0.0, min(90.0, light.altitude))))
-	return (1.0 + 1.6 * low ** 2) * (1.25 if light.body == 'moon' else 1.0)
+	return (1.0 + 1.6 * low ** 2) * (1.25 if light.body == 'moon' else 1.0) * (1.0 + 3.0 * overcast())
 
 
 def surface(light: Light) -> Light:

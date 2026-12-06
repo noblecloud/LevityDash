@@ -19,7 +19,7 @@ height), ``clouds-scale`` (0.2, of the screen: the march is cheap and the sky is
 sky across the screen height, 5), ``clouds-tilt`` (degrees the view leans from straight up, 25), ``clouds-wisp``
 (1.3), ``clouds-accumulate`` (0.3), ``contrails`` (on), ``contrail-reach`` (km from you to the edge of the view,
 40: aircraft positions are scaled into the window, widths are not), ``contrail-humidity`` (0..1, how close the
-upper air is to ice saturation: how long a contrail lasts, 0.3), ``glass-refresh`` (seconds between the times glass
+upper air is to ice saturation: how long a contrail lasts, 0.3), ``contrail-fps`` (4, how often trails move while there are any; fewer when a frame is costly), ``glass-refresh`` (seconds between the times glass
 cards look at the sky again, 30).
 
 Liquid glass cards (`border.glass: liquid`) are drawn here, on the GPU, every frame (`paintGlass`, `shaders/glass.frag`):
@@ -57,7 +57,7 @@ COVER_GAIN = 0.45
 
 DEFAULTS = {
 	'clouds-fps': 0.1, 'clouds-drift': 0.01, 'clouds-clear': 0.15, 'clouds-scale': 0.2, 'clouds-span': 5.0, 'clouds-tilt': 25.0, 'clouds-wisp': 1.3,
-	'clouds-accumulate': 0.3, 'contrail-reach': 40.0, 'contrail-humidity': 0.3, 'contrail-drift': 1.0, 'glass-refresh': 30.0,
+	'clouds-accumulate': 0.3, 'contrail-reach': 40.0, 'contrail-humidity': 0.3, 'contrail-drift': 1.0, 'contrail-fps': 4.0, 'glass-refresh': 30.0,
 	'grid': False,  # a white rule on the sky, to see what the glass bends (dev aid)
 	'gpu-glass': False,  # draw liquid faces with the shader (off: the CPU face in lib/ui/glass.py paints them)
 }
@@ -206,6 +206,11 @@ def setGlassUniforms(brush, layerW, layerH, x, y, cw, ch, radius, exponent, glas
 	brush.setData4(QVector4D(glass.blur, amount * 8192 + round(angle * 1000), haze * 4096 + shine, r * 65536 + g * 256 + b))
 
 
+def _smooth01(x: float) -> float:
+	x = max(0.0, min(1.0, x))
+	return x * x * (3 - 2 * x)
+
+
 class CloudSky(QObject):
 	"""The sky itself: ground, clouds, stars, contrails and the GPU glass faces. See the module docstring.
 
@@ -256,6 +261,11 @@ class CloudSky(QObject):
 		self._timer = QTimer(self)
 		self._timer.setInterval(max(20, round(1000 / max(0.01, self.o['clouds-fps']))))
 		self._timer.timeout.connect(self.update)
+		# Contrails move every frame while there are any: the cloud frame (one every ten seconds) moved them in jumps.
+		# A repaint between cloud frames only blits the kept clouds and strokes the trails, so this is cheap.
+		self._trailTimer = QTimer(self)
+		self._trailTimer.setInterval(max(20, round(1000 / max(1.0, self.o.get('contrail-fps', 15.0)))))
+		self._trailTimer.timeout.connect(self._trailTick)
 		self._inputsTimer = QTimer(self)
 		self._inputsTimer.setInterval(5000)
 		self._inputsTimer.timeout.connect(self.readInputs)
@@ -270,6 +280,19 @@ class CloudSky(QObject):
 
 	def devicePixelRatioF(self):
 		return self.widget.devicePixelRatioF() if self.widget is not None else 1.0
+
+	def _trailTick(self):
+		"""A trail frame, unless the layer is expensive here: a frame that costs more than a quarter of the gap
+		between trail frames is skipped (on the 2014 display a whole-window frame is ~250 ms, and 15 a second
+		made band slides choppy, 12-06), so trails never take more than ~25% of the GUI thread."""
+		recent = self.frameSeconds[-5:]
+		if recent:
+			cost = sorted(recent)[len(recent) // 2]
+			now = time.monotonic()
+			if now - getattr(self, '_trailAt', 0.0) < 4.0 * cost:
+				return
+			self._trailAt = now
+		self.update()
 
 	def update(self):
 		if self.widget is not None:
@@ -362,6 +385,11 @@ class CloudSky(QObject):
 			row['seen'] = seen[1]
 			planes.append(row)
 		self.planes = planes
+		if planes and self.o.get('contrails'):
+			if not self._trailTimer.isActive():
+				self._trailTimer.start()
+		elif self._trailTimer.isActive():
+			self._trailTimer.stop()
 
 	planes = ()
 
@@ -459,6 +487,9 @@ class CloudSky(QObject):
 		self.brush.setData2(QVector4D(sunAz, sunEl, wind, self._windSpeed()))
 		self.brush.setData3(QVector4D(low, mid, high, storm))
 		clear = max(0.0, min(0.49, self.o.get('clouds-clear', 0.0)))
+		# The window closes as the sky fills: a hole in an overcast deck reads as a void (Neal, 12-06). Full
+		# window up to half cover, none at 90%, judged on the thickest layer.
+		clear *= 1.0 - _smooth01((max(low, mid, high) - 0.5) / 0.4)
 		self.brush.setData4(QVector4D(packed, clear, clear * 0.6, self.clock))
 
 	def prePaint(self, widget, painter):
@@ -806,8 +837,10 @@ class CloudSky(QObject):
 		wind = self._windSpeed()
 		windRad = self._windAngle()
 		toward = math.radians(self._windRelative())
-		# The trail drifts downwind as the clouds do (`WINDV * 0.03` km/s in the shader), scaled into the window.
-		drift = 0.03 * (0.3 + wind) * self.o['contrail-drift']
+		# The trail drifts downwind as the clouds do (`WINDV * 0.03` km/s in the shader), scaled into the window by
+		# the same `k` as the aircraft positions. Without `k` the trail drifted 16 times too fast against the plane
+		# laying it (40 km reach), so it bent into a curve behind the plane and raced off the screen (Neal, 12-06).
+		drift = 0.03 * (0.3 + wind) * self.o['contrail-drift'] * k
 		dx, dz = math.sin(toward) * drift, math.cos(toward) * drift
 		painter.save()
 		painter.setLineCap(QCanvasPainter.LineCap.Butt)

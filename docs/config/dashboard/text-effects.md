@@ -80,6 +80,9 @@ Every size is a share of the text's height, never pixels, so a label looks the s
 
 ## The sun
 
+An overcast sky spreads the light: with OpenMeteo's `environment.light.irradiance.direct` and `.diffuse` the share of diffuse light decides it (else `environment.clouds.cover.cover`, once well over half), and shadows grow up to four times softer and fade to almost nothing (`lib/light.overcast`).
+
+
 A `shadow` falls away from the real sun above your `[Location]`: long and sideways at sunrise and sunset, short and straight down at noon, and it swings through the day. At night the moon throws a faint one, scaled by how much of it is lit. With both down there is no light and the shadow fades out. The sun is faded in over the last few degrees of twilight, so it does not snap.
 
 `[Display] facing-direction` (see [Application configuration](../app.md)) says which compass direction the screen looks toward, south if unset. A sun to the right of that direction lights the text from the right, so the shadow falls left. With the sun in line with the screen the shadow still drops a little downward, so it never disappears. A fixed `light` ignores the time and the facing direction.

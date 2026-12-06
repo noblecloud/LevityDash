@@ -2,7 +2,7 @@
 """Dev-only: draw a whole dashboard with the QPainter and the Qt Canvas Painter renderers and compare.
 
     xvfb-run -a python src/LevityDash/devtools/canvas_dashboard.py OUT_DIR DASH.levity [DASH2.levity ...] \\
-        [--scenario hot-clear-day] [--size 1800x1090]
+        [--scenario hot-clear-day] [--size 1800x1090] [--scale 2]
 
 Boots the real windowed app on the Fixture scenario with `LEVITY_RENDERER=canvas`, so the
 `CanvasSceneLayer` is the thing that paints. Writes `<name>-qt.png`, `<name>-canvas.png` and
@@ -64,10 +64,10 @@ def one(args):
 		print(f'{name}: canvasMode={view.canvasMode} layer={layer is not None}')
 		scene = dashboard.scene
 		rect = scene.sceneRect()
-		qt = render_image(scene, rect, 1.0)
+		qt = render_image(scene, rect, args.scale)
 		t = time.perf_counter()
 		for _ in range(5):
-			render_image(scene, rect, 1.0)
+			render_image(scene, rect, args.scale)
 		qtMs = (time.perf_counter() - t) / 5 * 1000
 		out = Path(args.out)
 		out.mkdir(parents=True, exist_ok=True)
@@ -81,10 +81,13 @@ def one(args):
 		layer.recordSeconds.clear()
 		layer.frames.clear()
 		for _ in range(5):
+			layer._dirty = None  # a bare update() records nothing: ask for a full frame so the time is real
 			layer.update()
 			pump(app, 0.15)
 		img = layer.grabFramebuffer()
 		img.save(str(out / f'{name}-canvas.png'))
+		img.setDevicePixelRatio(1.0)  # else the side-by-side draws it at 1/ratio size
+		qt.setDevicePixelRatio(1.0)
 		side = QImage(qt.width() + img.width() + 8, max(qt.height(), img.height()), QImage.Format.Format_RGB32)
 		side.fill(QColor('#888'))
 		p = QPainter(side)
@@ -93,6 +96,14 @@ def one(args):
 		p.end()
 		side.save(str(out / f'{name}-side.png'))
 		r = layer.report
+		from shiboken6 import getCppPointer
+		from LevityDash.lib.ui.frontends.PySide.canvas.effects import clipsToCurve
+		clipped = []
+		for i in scene.items():
+			if getCppPointer(i)[0] in layer.clipItems or clipsToCurve(i):
+				b = i.sceneBoundingRect()
+				clipped.append(f'{type(i).__name__}:{getattr(i, "name", "") or ""} {b.width():.0f}x{b.height():.0f} kids={len(i.childItems())}')
+		print(f'   curved-clip picture items: {len(clipped)} {clipped[:10]}')
 		for area, n, sec in layer.frames[:12]:
 			print(f'   frame: area {area:10.0f}  items {n:5d}  {sec * 1000:6.1f} ms')
 		ef = getattr(layer, "effects", None)
@@ -115,6 +126,7 @@ def main():
 	ap.add_argument('--scenario')
 	ap.add_argument('--seed')
 	ap.add_argument('--size', default='1800x1090')
+	ap.add_argument('--scale', type=float, default=1.0, help='device pixel ratio (sets QT_SCALE_FACTOR), 2 for a Retina display')
 	ap.add_argument('--settle', type=float, default=5.0)
 	ap.add_argument('--one', action='store_true', help=argparse.SUPPRESS)
 	a = ap.parse_args()
@@ -123,11 +135,11 @@ def main():
 		return one(a)
 	rc = 0
 	for path in a.levity:
-		cmd = [sys.executable, str(Path(__file__).resolve()), a.out, path, '--one', '--size', a.size, '--settle', str(a.settle)]
+		cmd = [sys.executable, str(Path(__file__).resolve()), a.out, path, '--one', '--size', a.size, '--settle', str(a.settle), '--scale', str(a.scale)]
 		for flag in ('scenario', 'seed'):
 			if getattr(a, flag):
 				cmd += [f'--{flag}', getattr(a, flag)]
-		rc |= subprocess.call(cmd)
+		rc |= subprocess.call(cmd, env={**os.environ, 'QT_SCALE_FACTOR': str(a.scale)} if a.scale != 1.0 else None)
 	return rc
 
 

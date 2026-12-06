@@ -108,6 +108,52 @@ class EffectCache:
 		return pic
 
 
+	def clipPicture(self, item, base: QTransform):
+		"""The picture of `item` and its subtree painted with a real `QPainter`, which clips to a shape exactly (Canvas
+		Painter clips to rectangles only), for the view transform `base`; or None."""
+		key = ('clip',) + _key(item, base)
+		held = self._pictures.get(key)
+		if key in self._pictures and (held is None or not held.stale):
+			self.hits += 1
+			return held
+		t0 = time.perf_counter()
+		try:
+			pic = _buildClip(item, base)
+		except Exception:  # noqa: BLE001
+			log.exception('Canvas clip picture failed')
+			pic = None
+		self.seconds += time.perf_counter() - t0
+		if len(self._pictures) >= MAX_ENTRIES:
+			self._pictures.clear()
+		self._pictures[key] = pic
+		self.built += 1
+		return pic
+
+
+def isRectPath(path) -> bool:
+	"""True when `path` is one plain rectangle (what `addRect` makes): the only clip Canvas Painter can do."""
+	n = path.elementCount()
+	if n == 0:
+		return True
+	if n > 6:
+		return False
+	for i in range(n):
+		if path.elementAt(i).type == path.ElementType.CurveToElement:
+			return False
+	return True
+
+
+def hasCurves(path) -> bool:
+	"""True when `path` has a curve: a rounded or elliptical shape. (A stroked rectangle's outline is a polygon and counts as a rectangle.)"""
+	return any(path.elementAt(i).type == path.ElementType.CurveToElement for i in range(path.elementCount()))
+
+
+def clipsToCurve(item) -> bool:
+	"""True when `item` clips itself or its children to a shape with curves."""
+	flags = item.flags()
+	return bool(flags & (_CLIPS_CHILDREN | _CLIPS_SELF)) and hasCurves(item.shape())
+
+
 def _isProgressive(effect) -> bool:
 	return type(effect).__name__ == 'ProgressiveBlurEffect'
 
@@ -209,6 +255,19 @@ def _scratchRender(source: QImage, make, offset: QPoint):
 	p.end()
 	scene.removeItem(item)
 	return out, offset + rect.topLeft()
+
+
+def _buildClip(item, base: QTransform):
+	if item.flags() & _CLIPS_CHILDREN:  # children show only inside the shape
+		rect = item.boundingRect().united(item.shape().boundingRect())
+	else:
+		rect = item.boundingRect().united(item.childrenBoundingRect())
+	if rect.isEmpty():
+		return None
+	image, origin = _sourceImage(item, None, base, rect)
+	if image is None:
+		return None
+	return EffectPicture(image, origin, base.inverted()[0].mapRect(QRectF(origin.x(), origin.y(), image.width(), image.height())))
 
 
 def _build(item, effect, base: QTransform, reuse=None):

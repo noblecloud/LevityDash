@@ -1117,6 +1117,8 @@ class _Goo(_Effect):
 	#: The blur at its widest, as a share of the text's height.
 	BLUR = 0.09
 	GAIN = 40.0
+	#: The liquid's movement (`lib/ui/liquidmorph.MORPHS`); each liquid change style is this class with another.
+	MORPH = 'goo'
 
 	def begin(self):
 		import numpy as np
@@ -1132,7 +1134,7 @@ class _Goo(_Effect):
 		# change runs milk into milk. (Its item paints no glyphs, so its brush is empty and flat frames came out black.)
 		layer = next((l for l in getattr(item, '_effectLayers', ()) if l.effect is not None and l.effect.style == 'goo'), None)
 		if layer is not None:
-			built = layer.gooTransition(layer.silhouette(old), layer.silhouette(new), frames, self.BLUR)
+			built = layer.gooTransition(layer.silhouette(old), layer.silhouette(new), frames, self.BLUR, self.MORPH)
 			if built is not None:
 				self._make, ctx = built
 				self.pixmaps = [None] * frames
@@ -1205,20 +1207,11 @@ class _Goo(_Effect):
 		brush = item.brush() if item.brush().style() != Qt.BrushStyle.NoBrush else QBrush(item.pen().color())
 		colour = QColor(ink) if ink is not None else brush.color()
 		rgb = np.array([colour.red(), colour.green(), colour.blue()], np.float32) / 255
-		radius = self.BLUR * height * scale
+		from LevityDash.lib.ui.liquidmorph import Morph
+		shapes = Morph(self.MORPH, a, b, height * scale, self.BLUR)
 		self.pixmaps = []
 		for i in range(frames):
-			t = i / (frames - 1)
-			k = _smooth(t)
-			if i == 0:
-				alpha = a
-			elif i == frames - 1:
-				alpha = b
-			else:
-				mix = a * (1 - k) + b * k
-				blurred = _blur(mix, max(1.0, radius * math.sin(math.pi * t)))
-				cut = 0.3 * max(1 - k, k)
-				alpha = np.clip((blurred - cut) * self.GAIN + 0.5, 0, 1)
+			alpha = shapes.shape(i / (frames - 1))
 			total = alpha * colour.alphaF()
 			rgba = np.zeros((h, w, 4), np.uint8)
 			rgba[..., :3] = (rgb * total[..., None] * 255 + .5).astype(np.uint8)  # premultiplied
@@ -1293,6 +1286,11 @@ EFFECTS = {
 	'count': _Count,
 	'drum': _Drum,
 	'goo': _Goo,
+	'blob': type('_Blob', (_Goo,), {'MORPH': 'blob'}),
+	'morph': type('_Morph', (_Goo,), {'MORPH': 'morph'}),
+	'drip': type('_Drip', (_Goo,), {'MORPH': 'drip'}),
+	'fill': type('_Fill', (_Goo,), {'MORPH': 'fill'}),
+	'boil': type('_Boil', (_Goo,), {'MORPH': 'boil'}),
 	'crossfade': _Crossfade,
 }
 

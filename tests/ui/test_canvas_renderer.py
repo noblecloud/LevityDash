@@ -183,3 +183,84 @@ def test_effect_picture_progressive_blur_and_opacity():
 	blur = ProgressiveBlurEffect(ProgressiveBlur.decode({'edge': 'bottom', 'radius': 0.05}), owner=item)
 	item.setGraphicsEffect(blur)
 	assert cache.picture(item, blur, QTransform()) is not None
+
+
+def test_clip_shapes_are_told_apart():
+	pytest.importorskip('PySide6.QtCanvasPainter')
+	from PySide6.QtCore import QRectF
+	from PySide6.QtGui import QPainterPath
+	from LevityDash.lib.ui.frontends.PySide.canvas.effects import hasCurves, isRectPath
+	rect, rounded, holed = QPainterPath(), QPainterPath(), QPainterPath()
+	rect.addRect(QRectF(0, 0, 10, 10))
+	rounded.addRoundedRect(QRectF(0, 0, 10, 10), 3, 3)
+	holed.addRect(QRectF(0, 0, 10, 10))
+	hole = QPainterPath()
+	hole.addRect(QRectF(2, 2, 3, 3))
+	holed = holed.subtracted(hole)
+	assert isRectPath(rect) and not hasCurves(rect)
+	assert not isRectPath(rounded) and hasCurves(rounded)
+	assert not isRectPath(holed)
+
+
+def test_clipped_item_is_painted_into_a_picture_with_the_exact_clip(qtbot=None):
+	pytest.importorskip('PySide6.QtCanvasPainter')
+	from PySide6.QtCore import QRectF, Qt
+	from PySide6.QtGui import QColor, QPainterPath, QTransform
+	from PySide6.QtWidgets import QGraphicsItem, QGraphicsPathItem, QGraphicsRectItem, QGraphicsScene
+	from LevityDash.lib.ui.frontends.PySide.canvas.effects import EffectCache, clipsToCurve
+
+	scene = QGraphicsScene(0, 0, 100, 100)
+	clipper = QGraphicsPathItem()
+	path = QPainterPath()
+	path.addEllipse(QRectF(0, 0, 80, 80))
+	clipper.setPath(path)
+	clipper.setFlag(QGraphicsItem.GraphicsItemFlag.ItemClipsChildrenToShape)
+	scene.addItem(clipper)
+	child = QGraphicsRectItem(QRectF(0, 0, 80, 80), clipper)
+	child.setBrush(QColor('red'))
+	child.setPen(Qt.PenStyle.NoPen)
+	assert clipsToCurve(clipper) and not clipsToCurve(child)
+	picture = EffectCache().clipPicture(clipper, QTransform.fromScale(2, 2))
+	assert picture is not None
+	image = picture.image
+	assert image.width() >= 160
+	assert image.pixelColor(80, 80).alpha() == 255  # the middle
+	assert image.pixelColor(2, 2).alpha() == 0  # the corner the circle cuts off
+
+
+def test_shim_pie_chord_arc_are_drawn_not_missing():
+	from PySide6.QtCore import QRectF
+	shim, _ = _shim()
+	shim.drawPie(QRectF(0, 0, 40, 40), 30 * 16, 120 * 16)
+	shim.drawPie(0, 0, 40, 40, 0, 90 * 16)
+	shim.drawChord(QRectF(0, 0, 40, 40), 0, 180 * 16)
+	shim.drawArc(QRectF(0, 0, 40, 40), 0, 180 * 16)
+	assert not shim.report.missing
+
+
+def test_shim_world_transform_leaves_out_the_device_pixel_ratio():
+	pytest.importorskip('PySide6.QtCanvasPainter')
+	from PySide6.QtGui import QTransform
+	from LevityDash.lib.ui.frontends.PySide.canvas.shim import CanvasPainterShim
+	shim = CanvasPainterShim(_Recorder(), ratio=2.0)
+	shim.setTransform(QTransform.fromScale(1.5, 1.5))
+	assert shim.transform().m11() == 1.5  # callers multiply by devicePixelRatioF themselves
+	assert shim._world.m11() == 3.0
+	shim.resetTransform()
+	assert shim.transform().isIdentity()
+
+
+def test_conical_gradient_runs_the_other_way_round():
+	"""Qt's runs counter-clockwise from degrees; Canvas Painter's clockwise from radians, so the angle and the stops turn over."""
+	from math import radians
+	import pytest
+	pytest.importorskip('PySide6.QtCanvasPainter')
+	from PySide6.QtCore import QPointF
+	from PySide6.QtGui import QBrush, QColor, QConicalGradient
+	shim, _ = _shim()
+	g = QConicalGradient(QPointF(5, 5), 30.0)
+	g.setColorAt(0.0, QColor('red'))
+	g.setColorAt(0.25, QColor('blue'))
+	out = shim._paintBrush(QBrush(g))
+	assert out.startAngle() == pytest.approx(-radians(30.0))
+	assert sorted(round(s[0], 3) for s in [(st.position if hasattr(st, 'position') else st[0],) for st in out.stops()]) == [0.75, 1.0]
