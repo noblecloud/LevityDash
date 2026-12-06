@@ -136,8 +136,13 @@ def child(args):
 		window = app.main_window
 		view = window.view
 		resizeScene(app, parseSize(args.size))
+		pump(app, 1.5)  # the scene follows the view on a later turn: without this it stayed 70 px short and the GPU layer drew it stretched
 		scene = dashboard.scene
 		rect = scene.sceneRect()
+		want = parseSize(args.size)
+		if (round(rect.width()), round(rect.height())) != want:
+			result['error'] = f'scene is {rect.width():.0f}x{rect.height():.0f}, wanted {want[0]}x{want[1]}'
+			return 1
 		# Nothing may move after this point: beams on their own clock, switches, animations, graph plots.
 		try:
 			from LevityDash.lib.ui.frontends.PySide.Modules.beam.pulse_driver import PulseDriver
@@ -157,6 +162,8 @@ def child(args):
 		result['items'] = len(scene.items())
 		layer = getattr(view, 'canvasLayer', None)
 		result['mode'] = f'canvasMode={view.canvasMode} gpu={getattr(view, "gpuRenderer", None)}'
+
+		result['geometry'] = f'window {window.width()}x{window.height()} view {view.width()}x{view.height()} viewport {view.viewport().width()}x{view.viewport().height()} scene {rect.width():.0f}x{rect.height():.0f} layer {getattr(layer, "width", lambda: 0)()}x{getattr(layer, "height", lambda: 0)()} dpr {view.devicePixelRatioF()}'
 
 		def reference():
 			return render_image(scene, rect, args.scale)
