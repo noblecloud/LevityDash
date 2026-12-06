@@ -19,7 +19,7 @@ height), ``clouds-scale`` (0.2, of the screen: the march is cheap and the sky is
 sky across the screen height, 5), ``clouds-tilt`` (degrees the view leans from straight up, 25), ``clouds-wisp``
 (1.3), ``clouds-accumulate`` (0.3), ``contrails`` (on), ``contrail-reach`` (km from you to the edge of the view,
 40: aircraft positions are scaled into the window, widths are not), ``contrail-humidity`` (0..1, how close the
-upper air is to ice saturation: how long a contrail lasts, 0.3), ``contrail-fps`` (15, how often trails move while there are any), ``glass-refresh`` (seconds between the times glass
+upper air is to ice saturation: how long a contrail lasts, 0.3), ``contrail-fps`` (4, how often trails move while there are any; fewer when a frame is costly), ``glass-refresh`` (seconds between the times glass
 cards look at the sky again, 30).
 
 Liquid glass cards (`border.glass: liquid`) are drawn here, on the GPU, every frame (`paintGlass`, `shaders/glass.frag`):
@@ -57,7 +57,7 @@ COVER_GAIN = 0.45
 
 DEFAULTS = {
 	'clouds-fps': 0.1, 'clouds-drift': 0.01, 'clouds-clear': 0.15, 'clouds-scale': 0.2, 'clouds-span': 5.0, 'clouds-tilt': 25.0, 'clouds-wisp': 1.3,
-	'clouds-accumulate': 0.3, 'contrail-reach': 40.0, 'contrail-humidity': 0.3, 'contrail-drift': 1.0, 'contrail-fps': 15.0, 'glass-refresh': 30.0,
+	'clouds-accumulate': 0.3, 'contrail-reach': 40.0, 'contrail-humidity': 0.3, 'contrail-drift': 1.0, 'contrail-fps': 4.0, 'glass-refresh': 30.0,
 	'grid': False,  # a white rule on the sky, to see what the glass bends (dev aid)
 	'gpu-glass': False,  # draw liquid faces with the shader (off: the CPU face in lib/ui/glass.py paints them)
 }
@@ -265,7 +265,7 @@ class CloudSky(QObject):
 		# A repaint between cloud frames only blits the kept clouds and strokes the trails, so this is cheap.
 		self._trailTimer = QTimer(self)
 		self._trailTimer.setInterval(max(20, round(1000 / max(1.0, self.o.get('contrail-fps', 15.0)))))
-		self._trailTimer.timeout.connect(self.update)
+		self._trailTimer.timeout.connect(self._trailTick)
 		self._inputsTimer = QTimer(self)
 		self._inputsTimer.setInterval(5000)
 		self._inputsTimer.timeout.connect(self.readInputs)
@@ -280,6 +280,19 @@ class CloudSky(QObject):
 
 	def devicePixelRatioF(self):
 		return self.widget.devicePixelRatioF() if self.widget is not None else 1.0
+
+	def _trailTick(self):
+		"""A trail frame, unless the layer is expensive here: a frame that costs more than a quarter of the gap
+		between trail frames is skipped (on the 2014 display a whole-window frame is ~250 ms, and 15 a second
+		made band slides choppy, 12-06), so trails never take more than ~25% of the GUI thread."""
+		recent = self.frameSeconds[-5:]
+		if recent:
+			cost = sorted(recent)[len(recent) // 2]
+			now = time.monotonic()
+			if now - getattr(self, '_trailAt', 0.0) < 4.0 * cost:
+				return
+			self._trailAt = now
+		self.update()
 
 	def update(self):
 		if self.widget is not None:
