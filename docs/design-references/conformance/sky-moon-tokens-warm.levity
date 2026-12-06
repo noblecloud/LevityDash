@@ -1,0 +1,85 @@
+# Conformance: Moon tokens: moon #ffd9a0 (lit face), moon-shade violet at 0.9 alpha, moon-glow orange.
+# Render: render_dashboard.py OUT.png --levity THIS --scenario hot-clear-day --size 1800x1100 --freeze-time 2026-12-06T22:00:00 --settle 8
+theme:
+  extends: default
+  colors:
+    moon: '#ffd9a0'
+    moon-shade: {color: '#3a1f5e', alpha: 0.9}
+    moon-glow: '#ff9124'
+items:
+- type: group
+  geometry: {x: 0.500%, y: 0.500%, width: 32.733%, height: 49.300%}
+  items:
+  - type: text
+    text: moon, phase now
+    alignment: CenterLeft
+    color: $muted
+    font: $mono
+    geometry: {x: 2.000%, y: 0.500%, width: 96.000%, height: 8.000%}
+  - type: moon
+    geometry: {x: 0.000%, y: 9.000%, width: 100.000%, height: 91.000%}
+  border: {enabled: true, color: $rule, weight: 1, radius: 0}
+- type: group
+  geometry: {x: 33.633%, y: 0.500%, width: 32.733%, height: 49.300%}
+  items:
+  - type: text
+    text: glowStrength 0.6
+    alignment: CenterLeft
+    color: $muted
+    font: $mono
+    geometry: {x: 2.000%, y: 0.500%, width: 96.000%, height: 8.000%}
+  - type: moon
+    glowStrength: 0.6
+    geometry: {x: 0.000%, y: 9.000%, width: 100.000%, height: 91.000%}
+  border: {enabled: true, color: $rule, weight: 1, radius: 0}
+- type: group
+  geometry: {x: 66.767%, y: 0.500%, width: 32.733%, height: 49.300%}
+  items:
+  - type: text
+    text: glow false
+    alignment: CenterLeft
+    color: $muted
+    font: $mono
+    geometry: {x: 2.000%, y: 0.500%, width: 96.000%, height: 8.000%}
+  - type: moon
+    glow: false
+    geometry: {x: 0.000%, y: 9.000%, width: 100.000%, height: 91.000%}
+  border: {enabled: true, color: $rule, weight: 1, radius: 0}
+- type: group
+  geometry: {x: 0.500%, y: 50.200%, width: 32.733%, height: 49.300%}
+  items:
+  - type: text
+    text: rotate false
+    alignment: CenterLeft
+    color: $muted
+    font: $mono
+    geometry: {x: 2.000%, y: 0.500%, width: 96.000%, height: 8.000%}
+  - type: moon
+    rotate: false
+    geometry: {x: 0.000%, y: 9.000%, width: 100.000%, height: 91.000%}
+  border: {enabled: true, color: $rule, weight: 1, radius: 0}
+- type: group
+  geometry: {x: 33.633%, y: 50.200%, width: 32.733%, height: 49.300%}
+  items:
+  - type: text
+    text: facing S
+    alignment: CenterLeft
+    color: $muted
+    font: $mono
+    geometry: {x: 2.000%, y: 0.500%, width: 96.000%, height: 8.000%}
+  - type: moon
+    facing: S
+    geometry: {x: 0.000%, y: 9.000%, width: 100.000%, height: 91.000%}
+  border: {enabled: true, color: $rule, weight: 1, radius: 0}
+- type: group
+  geometry: {x: 66.767%, y: 50.200%, width: 32.733%, height: 49.300%}
+  items:
+  - type: text
+    text: size 60%
+    alignment: CenterLeft
+    color: $muted
+    font: $mono
+    geometry: {x: 2.000%, y: 0.500%, width: 96.000%, height: 8.000%}
+  - type: moon
+    geometry: {x: 0.000%, y: 9.000%, width: 100.000%, height: 91.000%}
+  border: {enabled: true, color: $rule, weight: 1, radius: 0}

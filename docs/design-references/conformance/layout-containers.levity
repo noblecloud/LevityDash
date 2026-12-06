@@ -1,0 +1,1217 @@
+# Conformance: containers: group, titled-group, value-stack, switch (when/default/fade/cycle), split (orientation, ratio, nested), band (step/continuous, direction, visible, gap, page, cache), table preset (every property), preset metric-tile. Scenario house-day provides indoor keys.
+# Render: render_dashboard.py OUT.png --levity THIS --scenario house-day --size 1800x1100 --freeze-time 2026-12-06T15:00:00 --settle 6
+items:
+- type: group
+  geometry: {x: 0.500%, y: 0.500%, width: 16.167%, height: 16.167%}
+  items:
+  - type: text
+    text: group with 2 children
+    alignment: CenterLeft
+    color: $muted
+    font: $mono
+    geometry: {x: 2.000%, y: 0.500%, width: 96.000%, height: 8.000%}
+  - type: group
+    items:
+    - type: text
+      text: a
+      border: {enabled: true, edges: all}
+      alignment: Center
+      text-height: 3.5mm
+      geometry: {x: 5.000%, y: 5.000%, width: 40.000%, height: 90.000%}
+    - type: text
+      text: b
+      border: {enabled: true, edges: all}
+      alignment: Center
+      text-height: 3.5mm
+      geometry: {x: 55.000%, y: 5.000%, width: 40.000%, height: 90.000%}
+    geometry: {x: 0.000%, y: 9.000%, width: 100.000%, height: 91.000%}
+  border: {enabled: true, color: $rule, weight: 1, radius: 0}
+- type: group
+  geometry: {x: 17.067%, y: 0.500%, width: 16.167%, height: 16.167%}
+  items:
+  - type: text
+    text: group nested + border radius
+    alignment: CenterLeft
+    color: $muted
+    font: $mono
+    geometry: {x: 2.000%, y: 0.500%, width: 96.000%, height: 8.000%}
+  - type: group
+    border: {enabled: true, radius: 10%, weight: 2}
+    items:
+    - type: group
+      geometry: {x: 10.000%, y: 10.000%, width: 80.000%, height: 80.000%}
+      border: {enabled: true, radius: 20%, weight: 1}
+      items:
+      - type: text
+        text: inner
+        border: {enabled: true, edges: all}
+        alignment: Center
+        text-height: 3.5mm
+        geometry: {x: 10.000%, y: 10.000%, width: 80.000%, height: 80.000%}
+    geometry: {x: 0.000%, y: 9.000%, width: 100.000%, height: 91.000%}
+  border: {enabled: true, color: $rule, weight: 1, radius: 0}
+- type: group
+  geometry: {x: 33.633%, y: 0.500%, width: 16.167%, height: 16.167%}
+  items:
+  - type: text
+    text: 'titled-group: title text, height'
+    alignment: CenterLeft
+    color: $muted
+    font: $mono
+    geometry: {x: 2.000%, y: 0.500%, width: 96.000%, height: 8.000%}
+  - type: titled-group
+    title: {text: Cloud, height: 0.55cm}
+    items:
+    - type: value-stack
+      spacing: 0.6mm
+      items:
+      - environment.temperature.temperature:
+          title: {text: Temp}
+      - environment.humidity.humidity:
+          title: {text: Humidity}
+      - environment.pressure.pressure:
+          title: {text: Pressure}
+    geometry: {x: 0.000%, y: 9.000%, width: 100.000%, height: 91.000%}
+  border: {enabled: true, color: $rule, weight: 1, radius: 0}
+- type: group
+  geometry: {x: 50.200%, y: 0.500%, width: 16.167%, height: 16.167%}
+  items:
+  - type: text
+    text: titled-group + stack
+    alignment: CenterLeft
+    color: $muted
+    font: $mono
+    geometry: {x: 2.000%, y: 0.500%, width: 96.000%, height: 8.000%}
+  - type: titled-group
+    title: {text: Readings, height: 0.8cm}
+    items:
+    - type: stack
+      direction: horizontal
+      items:
+      - type: realtime.text
+        key: environment.temperature.temperature
+        title: {text: Temp}
+        border: {enabled: true, edges: all}
+      - type: realtime.text
+        key: environment.humidity.humidity
+        title: {text: Humid}
+        border: {enabled: true, edges: all}
+      - type: realtime.text
+        key: environment.pressure.pressure
+        title: {text: Press}
+        border: {enabled: true, edges: all}
+    geometry: {x: 0.000%, y: 9.000%, width: 100.000%, height: 91.000%}
+  border: {enabled: true, color: $rule, weight: 1, radius: 0}
+- type: group
+  geometry: {x: 66.767%, y: 0.500%, width: 16.167%, height: 16.167%}
+  items:
+  - type: text
+    text: value-stack default
+    alignment: CenterLeft
+    color: $muted
+    font: $mono
+    geometry: {x: 2.000%, y: 0.500%, width: 96.000%, height: 8.000%}
+  - type: value-stack
+    spacing: 0.6mm
+    items:
+    - environment.temperature.temperature:
+        title: {text: Temp}
+    - environment.humidity.humidity:
+        title: {text: Humidity}
+    - environment.pressure.pressure:
+        title: {text: Pressure}
+    geometry: {x: 0.000%, y: 9.000%, width: 100.000%, height: 91.000%}
+  border: {enabled: true, color: $rule, weight: 1, radius: 0}
+- type: group
+  geometry: {x: 83.333%, y: 0.500%, width: 16.167%, height: 16.167%}
+  items:
+  - type: text
+    text: value-stack label-size + alignments
+    alignment: CenterLeft
+    color: $muted
+    font: $mono
+    geometry: {x: 2.000%, y: 0.500%, width: 96.000%, height: 8.000%}
+  - type: value-stack
+    spacing: 0.6mm
+    items:
+    - environment.temperature.temperature:
+        title: {text: Temp}
+    - environment.humidity.humidity:
+        title: {text: Humidity}
+    - environment.pressure.pressure:
+        title: {text: Pressure}
+    label-size: 30%
+    labelAlignment: Left
+    valueAlignment: Right
+    geometry: {x: 0.000%, y: 9.000%, width: 100.000%, height: 91.000%}
+  border: {enabled: true, color: $rule, weight: 1, radius: 0}
+- type: group
+  geometry: {x: 0.500%, y: 17.067%, width: 16.167%, height: 16.167%}
+  items:
+  - type: text
+    text: 'switch: first true when (humid>50%)'
+    alignment: CenterLeft
+    color: $muted
+    font: $mono
+    geometry: {x: 2.000%, y: 0.500%, width: 96.000%, height: 8.000%}
+  - type: switch
+    items:
+    - type: group
+      when: environment.temperature.temperature > 200°F
+      items:
+      - type: text
+        text: temp>200
+        border: {enabled: true, edges: all}
+        alignment: Center
+        text-height: 3.5mm
+        geometry: {x: 5.000%, y: 5.000%, width: 90.000%, height: 90.000%}
+    - type: group
+      when: environment.humidity.humidity > 50%
+      items:
+      - type: text
+        text: humidity<50 (shown)
+        border: {enabled: true, edges: all}
+        alignment: Center
+        text-height: 3.5mm
+        geometry: {x: 5.000%, y: 5.000%, width: 90.000%, height: 90.000%}
+    - type: group
+      items:
+      - type: text
+        text: default
+        border: {enabled: true, edges: all}
+        alignment: Center
+        text-height: 3.5mm
+        geometry: {x: 5.000%, y: 5.000%, width: 90.000%, height: 90.000%}
+    hold: 0
+    fade: 0
+    geometry: {x: 0.000%, y: 9.000%, width: 100.000%, height: 91.000%}
+  border: {enabled: true, color: $rule, weight: 1, radius: 0}
+- type: group
+  geometry: {x: 17.067%, y: 17.067%, width: 16.167%, height: 16.167%}
+  items:
+  - type: text
+    text: switch fade 0.3, hold 0
+    alignment: CenterLeft
+    color: $muted
+    font: $mono
+    geometry: {x: 2.000%, y: 0.500%, width: 96.000%, height: 8.000%}
+  - type: switch
+    items:
+    - type: group
+      when: environment.temperature.temperature > 200°F
+      items:
+      - type: text
+        text: temp>200
+        border: {enabled: true, edges: all}
+        alignment: Center
+        text-height: 3.5mm
+        geometry: {x: 5.000%, y: 5.000%, width: 90.000%, height: 90.000%}
+    - type: group
+      when: environment.humidity.humidity > 50%
+      items:
+      - type: text
+        text: humidity<50 (shown)
+        border: {enabled: true, edges: all}
+        alignment: Center
+        text-height: 3.5mm
+        geometry: {x: 5.000%, y: 5.000%, width: 90.000%, height: 90.000%}
+    - type: group
+      items:
+      - type: text
+        text: default
+        border: {enabled: true, edges: all}
+        alignment: Center
+        text-height: 3.5mm
+        geometry: {x: 5.000%, y: 5.000%, width: 90.000%, height: 90.000%}
+    hold: 0
+    fade: 0.3
+    geometry: {x: 0.000%, y: 9.000%, width: 100.000%, height: 91.000%}
+  border: {enabled: true, color: $rule, weight: 1, radius: 0}
+- type: group
+  geometry: {x: 33.633%, y: 17.067%, width: 16.167%, height: 16.167%}
+  items:
+  - type: text
+    text: switch cycle 5s (two always-true)
+    alignment: CenterLeft
+    color: $muted
+    font: $mono
+    geometry: {x: 2.000%, y: 0.500%, width: 96.000%, height: 8.000%}
+  - type: switch
+    cycle: 5
+    hold: 0
+    fade: 0
+    items:
+    - type: group
+      items:
+      - type: text
+        text: one
+        border: {enabled: true, edges: all}
+        alignment: Center
+        text-height: 3.5mm
+        geometry: {x: 5.000%, y: 5.000%, width: 90.000%, height: 90.000%}
+    - type: group
+      items:
+      - type: text
+        text: two
+        border: {enabled: true, edges: all}
+        alignment: Center
+        text-height: 3.5mm
+        geometry: {x: 5.000%, y: 5.000%, width: 90.000%, height: 90.000%}
+    geometry: {x: 0.000%, y: 9.000%, width: 100.000%, height: 91.000%}
+  border: {enabled: true, color: $rule, weight: 1, radius: 0}
+- type: group
+  geometry: {x: 50.200%, y: 17.067%, width: 16.167%, height: 16.167%}
+  items:
+  - type: text
+    text: split horizontal ratio 0.5
+    alignment: CenterLeft
+    color: $muted
+    font: $mono
+    geometry: {x: 2.000%, y: 0.500%, width: 96.000%, height: 8.000%}
+  - type: split
+    items:
+    - type: stack
+      direction: vertical
+      items:
+      - type: group
+        border: {enabled: true, radius: 8%, fill: '#2a4a6a', weight: 1}
+        items:
+        - type: text
+          text: top1
+          text-height: 4mm
+          alignment: Center
+          geometry: {x: 0.000%, y: 0.000%, width: 100.000%, height: 100.000%}
+      - type: group
+        border: {enabled: true, radius: 8%, fill: '#4a2a6a', weight: 1}
+        items:
+        - type: text
+          text: top2
+          text-height: 4mm
+          alignment: Center
+          geometry: {x: 0.000%, y: 0.000%, width: 100.000%, height: 100.000%}
+    - type: stack
+      direction: vertical
+      items:
+      - type: group
+        border: {enabled: true, radius: 8%, fill: '#2a4a6a', weight: 1}
+        items:
+        - type: text
+          text: bot1
+          text-height: 4mm
+          alignment: Center
+          geometry: {x: 0.000%, y: 0.000%, width: 100.000%, height: 100.000%}
+      - type: group
+        border: {enabled: true, radius: 8%, fill: '#4a2a6a', weight: 1}
+        items:
+        - type: text
+          text: bot2
+          text-height: 4mm
+          alignment: Center
+          geometry: {x: 0.000%, y: 0.000%, width: 100.000%, height: 100.000%}
+    geometry: {x: 0.000%, y: 9.000%, width: 100.000%, height: 91.000%}
+  border: {enabled: true, color: $rule, weight: 1, radius: 0}
+- type: group
+  geometry: {x: 66.767%, y: 17.067%, width: 16.167%, height: 16.167%}
+  items:
+  - type: text
+    text: split vertical ratio 0.3
+    alignment: CenterLeft
+    color: $muted
+    font: $mono
+    geometry: {x: 2.000%, y: 0.500%, width: 96.000%, height: 8.000%}
+  - type: split
+    orientation: vertical
+    ratio: 0.3
+    items:
+    - type: group
+      name: null
+      border: {enabled: true, radius: 8%, fill: '#2a4a6a', weight: 1}
+      items:
+      - type: text
+        text: L 30%
+        text-height: 4mm
+        alignment: Center
+        geometry: {x: 0.000%, y: 0.000%, width: 100.000%, height: 100.000%}
+    - type: group
+      name: null
+      border: {enabled: true, radius: 8%, fill: '#6a2a4a', weight: 1}
+      items:
+      - type: text
+        text: R 70%
+        text-height: 4mm
+        alignment: Center
+        geometry: {x: 0.000%, y: 0.000%, width: 100.000%, height: 100.000%}
+    geometry: {x: 0.000%, y: 9.000%, width: 100.000%, height: 91.000%}
+  border: {enabled: true, color: $rule, weight: 1, radius: 0}
+- type: group
+  geometry: {x: 83.333%, y: 17.067%, width: 16.167%, height: 16.167%}
+  items:
+  - type: text
+    text: split ratio 40% + nested
+    alignment: CenterLeft
+    color: $muted
+    font: $mono
+    geometry: {x: 2.000%, y: 0.500%, width: 96.000%, height: 8.000%}
+  - type: split
+    orientation: vertical
+    ratio: 40%
+    items:
+    - type: group
+      name: null
+      border: {enabled: true, radius: 8%, fill: '#2a4a6a', weight: 1}
+      items:
+      - type: text
+        text: A
+        text-height: 4mm
+        alignment: Center
+        geometry: {x: 0.000%, y: 0.000%, width: 100.000%, height: 100.000%}
+    - type: split
+      items:
+      - type: group
+        name: null
+        border: {enabled: true, radius: 8%, fill: '#4a2a6a', weight: 1}
+        items:
+        - type: text
+          text: B
+          text-height: 4mm
+          alignment: Center
+          geometry: {x: 0.000%, y: 0.000%, width: 100.000%, height: 100.000%}
+      - type: group
+        name: null
+        border: {enabled: true, radius: 8%, fill: '#2a6a4a', weight: 1}
+        items:
+        - type: text
+          text: C
+          text-height: 4mm
+          alignment: Center
+          geometry: {x: 0.000%, y: 0.000%, width: 100.000%, height: 100.000%}
+    geometry: {x: 0.000%, y: 9.000%, width: 100.000%, height: 91.000%}
+  border: {enabled: true, color: $rule, weight: 1, radius: 0}
+- type: group
+  geometry: {x: 0.500%, y: 33.633%, width: 16.167%, height: 16.167%}
+  items:
+  - type: text
+    text: split ratio 0 (second fills)
+    alignment: CenterLeft
+    color: $muted
+    font: $mono
+    geometry: {x: 2.000%, y: 0.500%, width: 96.000%, height: 8.000%}
+  - type: split
+    ratio: 0
+    items:
+    - type: group
+      name: null
+      border: {enabled: true, radius: 8%, fill: '#2a4a6a', weight: 1}
+      items:
+      - type: text
+        text: hidden
+        text-height: 4mm
+        alignment: Center
+        geometry: {x: 0.000%, y: 0.000%, width: 100.000%, height: 100.000%}
+    - type: group
+      name: null
+      border: {enabled: true, radius: 8%, fill: '#6a2a4a', weight: 1}
+      items:
+      - type: text
+        text: fills
+        text-height: 4mm
+        alignment: Center
+        geometry: {x: 0.000%, y: 0.000%, width: 100.000%, height: 100.000%}
+    geometry: {x: 0.000%, y: 9.000%, width: 100.000%, height: 91.000%}
+  border: {enabled: true, color: $rule, weight: 1, radius: 0}
+- type: group
+  geometry: {x: 17.067%, y: 33.633%, width: 16.167%, height: 16.167%}
+  items:
+  - type: text
+    text: split ratio 1 (first fills)
+    alignment: CenterLeft
+    color: $muted
+    font: $mono
+    geometry: {x: 2.000%, y: 0.500%, width: 96.000%, height: 8.000%}
+  - type: split
+    ratio: 1
+    items:
+    - type: group
+      name: null
+      border: {enabled: true, radius: 8%, fill: '#2a4a6a', weight: 1}
+      items:
+      - type: text
+        text: fills
+        text-height: 4mm
+        alignment: Center
+        geometry: {x: 0.000%, y: 0.000%, width: 100.000%, height: 100.000%}
+    - type: group
+      name: null
+      border: {enabled: true, radius: 8%, fill: '#6a2a4a', weight: 1}
+      items:
+      - type: text
+        text: hidden
+        text-height: 4mm
+        alignment: Center
+        geometry: {x: 0.000%, y: 0.000%, width: 100.000%, height: 100.000%}
+    geometry: {x: 0.000%, y: 9.000%, width: 100.000%, height: 91.000%}
+  border: {enabled: true, color: $rule, weight: 1, radius: 0}
+- type: group
+  geometry: {x: 33.633%, y: 33.633%, width: 16.167%, height: 16.167%}
+  items:
+  - type: text
+    text: band step visible 3 gap 2%
+    alignment: CenterLeft
+    color: $muted
+    font: $mono
+    geometry: {x: 2.000%, y: 0.500%, width: 96.000%, height: 8.000%}
+  - type: band
+    items:
+    - type: group
+      border: {enabled: true, radius: 8%, fill: '#2a4a6a', weight: 1}
+      items:
+      - type: text
+        text: c1
+        text-height: 4mm
+        alignment: Center
+        geometry: {x: 0.000%, y: 0.000%, width: 100.000%, height: 100.000%}
+    - type: group
+      border: {enabled: true, radius: 8%, fill: '#4a2a6a', weight: 1}
+      items:
+      - type: text
+        text: c2
+        text-height: 4mm
+        alignment: Center
+        geometry: {x: 0.000%, y: 0.000%, width: 100.000%, height: 100.000%}
+    - type: group
+      border: {enabled: true, radius: 8%, fill: '#2a6a4a', weight: 1}
+      items:
+      - type: text
+        text: c3
+        text-height: 4mm
+        alignment: Center
+        geometry: {x: 0.000%, y: 0.000%, width: 100.000%, height: 100.000%}
+    - type: group
+      border: {enabled: true, radius: 8%, fill: '#6a4a2a', weight: 1}
+      items:
+      - type: text
+        text: c4
+        text-height: 4mm
+        alignment: Center
+        geometry: {x: 0.000%, y: 0.000%, width: 100.000%, height: 100.000%}
+    - type: group
+      border: {enabled: true, radius: 8%, fill: '#6a2a4a', weight: 1}
+      items:
+      - type: text
+        text: c5
+        text-height: 4mm
+        alignment: Center
+        geometry: {x: 0.000%, y: 0.000%, width: 100.000%, height: 100.000%}
+    - type: group
+      border: {enabled: true, radius: 8%, fill: '#2a6a6a', weight: 1}
+      items:
+      - type: text
+        text: c6
+        text-height: 4mm
+        alignment: Center
+        geometry: {x: 0.000%, y: 0.000%, width: 100.000%, height: 100.000%}
+    mode: step
+    visible: 3
+    gap: 2%
+    dwell: 3s
+    transition: 500ms
+    geometry: {x: 0.000%, y: 9.000%, width: 100.000%, height: 91.000%}
+  border: {enabled: true, color: $rule, weight: 1, radius: 0}
+- type: group
+  geometry: {x: 50.200%, y: 33.633%, width: 16.167%, height: 16.167%}
+  items:
+  - type: text
+    text: band visible 2.5 (peek)
+    alignment: CenterLeft
+    color: $muted
+    font: $mono
+    geometry: {x: 2.000%, y: 0.500%, width: 96.000%, height: 8.000%}
+  - type: band
+    items:
+    - type: group
+      border: {enabled: true, radius: 8%, fill: '#2a4a6a', weight: 1}
+      items:
+      - type: text
+        text: c1
+        text-height: 4mm
+        alignment: Center
+        geometry: {x: 0.000%, y: 0.000%, width: 100.000%, height: 100.000%}
+    - type: group
+      border: {enabled: true, radius: 8%, fill: '#4a2a6a', weight: 1}
+      items:
+      - type: text
+        text: c2
+        text-height: 4mm
+        alignment: Center
+        geometry: {x: 0.000%, y: 0.000%, width: 100.000%, height: 100.000%}
+    - type: group
+      border: {enabled: true, radius: 8%, fill: '#2a6a4a', weight: 1}
+      items:
+      - type: text
+        text: c3
+        text-height: 4mm
+        alignment: Center
+        geometry: {x: 0.000%, y: 0.000%, width: 100.000%, height: 100.000%}
+    - type: group
+      border: {enabled: true, radius: 8%, fill: '#6a4a2a', weight: 1}
+      items:
+      - type: text
+        text: c4
+        text-height: 4mm
+        alignment: Center
+        geometry: {x: 0.000%, y: 0.000%, width: 100.000%, height: 100.000%}
+    - type: group
+      border: {enabled: true, radius: 8%, fill: '#6a2a4a', weight: 1}
+      items:
+      - type: text
+        text: c5
+        text-height: 4mm
+        alignment: Center
+        geometry: {x: 0.000%, y: 0.000%, width: 100.000%, height: 100.000%}
+    - type: group
+      border: {enabled: true, radius: 8%, fill: '#2a6a6a', weight: 1}
+      items:
+      - type: text
+        text: c6
+        text-height: 4mm
+        alignment: Center
+        geometry: {x: 0.000%, y: 0.000%, width: 100.000%, height: 100.000%}
+    visible: 2.5
+    gap: 1%
+    geometry: {x: 0.000%, y: 9.000%, width: 100.000%, height: 91.000%}
+  border: {enabled: true, color: $rule, weight: 1, radius: 0}
+- type: group
+  geometry: {x: 66.767%, y: 33.633%, width: 16.167%, height: 16.167%}
+  items:
+  - type: text
+    text: 'band step: page'
+    alignment: CenterLeft
+    color: $muted
+    font: $mono
+    geometry: {x: 2.000%, y: 0.500%, width: 96.000%, height: 8.000%}
+  - type: band
+    items:
+    - type: group
+      border: {enabled: true, radius: 8%, fill: '#2a4a6a', weight: 1}
+      items:
+      - type: text
+        text: c1
+        text-height: 4mm
+        alignment: Center
+        geometry: {x: 0.000%, y: 0.000%, width: 100.000%, height: 100.000%}
+    - type: group
+      border: {enabled: true, radius: 8%, fill: '#4a2a6a', weight: 1}
+      items:
+      - type: text
+        text: c2
+        text-height: 4mm
+        alignment: Center
+        geometry: {x: 0.000%, y: 0.000%, width: 100.000%, height: 100.000%}
+    - type: group
+      border: {enabled: true, radius: 8%, fill: '#2a6a4a', weight: 1}
+      items:
+      - type: text
+        text: c3
+        text-height: 4mm
+        alignment: Center
+        geometry: {x: 0.000%, y: 0.000%, width: 100.000%, height: 100.000%}
+    - type: group
+      border: {enabled: true, radius: 8%, fill: '#6a4a2a', weight: 1}
+      items:
+      - type: text
+        text: c4
+        text-height: 4mm
+        alignment: Center
+        geometry: {x: 0.000%, y: 0.000%, width: 100.000%, height: 100.000%}
+    - type: group
+      border: {enabled: true, radius: 8%, fill: '#6a2a4a', weight: 1}
+      items:
+      - type: text
+        text: c5
+        text-height: 4mm
+        alignment: Center
+        geometry: {x: 0.000%, y: 0.000%, width: 100.000%, height: 100.000%}
+    - type: group
+      border: {enabled: true, radius: 8%, fill: '#2a6a6a', weight: 1}
+      items:
+      - type: text
+        text: c6
+        text-height: 4mm
+        alignment: Center
+        geometry: {x: 0.000%, y: 0.000%, width: 100.000%, height: 100.000%}
+    visible: 3
+    step: page
+    dwell: 4s
+    geometry: {x: 0.000%, y: 9.000%, width: 100.000%, height: 91.000%}
+  border: {enabled: true, color: $rule, weight: 1, radius: 0}
+- type: group
+  geometry: {x: 83.333%, y: 33.633%, width: 16.167%, height: 16.167%}
+  items:
+  - type: text
+    text: band continuous speed 0.5
+    alignment: CenterLeft
+    color: $muted
+    font: $mono
+    geometry: {x: 2.000%, y: 0.500%, width: 96.000%, height: 8.000%}
+  - type: band
+    items:
+    - type: group
+      border: {enabled: true, radius: 8%, fill: '#2a4a6a', weight: 1}
+      items:
+      - type: text
+        text: c1
+        text-height: 4mm
+        alignment: Center
+        geometry: {x: 0.000%, y: 0.000%, width: 100.000%, height: 100.000%}
+    - type: group
+      border: {enabled: true, radius: 8%, fill: '#4a2a6a', weight: 1}
+      items:
+      - type: text
+        text: c2
+        text-height: 4mm
+        alignment: Center
+        geometry: {x: 0.000%, y: 0.000%, width: 100.000%, height: 100.000%}
+    - type: group
+      border: {enabled: true, radius: 8%, fill: '#2a6a4a', weight: 1}
+      items:
+      - type: text
+        text: c3
+        text-height: 4mm
+        alignment: Center
+        geometry: {x: 0.000%, y: 0.000%, width: 100.000%, height: 100.000%}
+    - type: group
+      border: {enabled: true, radius: 8%, fill: '#6a4a2a', weight: 1}
+      items:
+      - type: text
+        text: c4
+        text-height: 4mm
+        alignment: Center
+        geometry: {x: 0.000%, y: 0.000%, width: 100.000%, height: 100.000%}
+    - type: group
+      border: {enabled: true, radius: 8%, fill: '#6a2a4a', weight: 1}
+      items:
+      - type: text
+        text: c5
+        text-height: 4mm
+        alignment: Center
+        geometry: {x: 0.000%, y: 0.000%, width: 100.000%, height: 100.000%}
+    - type: group
+      border: {enabled: true, radius: 8%, fill: '#2a6a6a', weight: 1}
+      items:
+      - type: text
+        text: c6
+        text-height: 4mm
+        alignment: Center
+        geometry: {x: 0.000%, y: 0.000%, width: 100.000%, height: 100.000%}
+    mode: continuous
+    visible: 3
+    speed: 0.5
+    geometry: {x: 0.000%, y: 9.000%, width: 100.000%, height: 91.000%}
+  border: {enabled: true, color: $rule, weight: 1, radius: 0}
+- type: group
+  geometry: {x: 0.500%, y: 50.200%, width: 16.167%, height: 16.167%}
+  items:
+  - type: text
+    text: band direction right
+    alignment: CenterLeft
+    color: $muted
+    font: $mono
+    geometry: {x: 2.000%, y: 0.500%, width: 96.000%, height: 8.000%}
+  - type: band
+    items:
+    - type: group
+      border: {enabled: true, radius: 8%, fill: '#2a4a6a', weight: 1}
+      items:
+      - type: text
+        text: c1
+        text-height: 4mm
+        alignment: Center
+        geometry: {x: 0.000%, y: 0.000%, width: 100.000%, height: 100.000%}
+    - type: group
+      border: {enabled: true, radius: 8%, fill: '#4a2a6a', weight: 1}
+      items:
+      - type: text
+        text: c2
+        text-height: 4mm
+        alignment: Center
+        geometry: {x: 0.000%, y: 0.000%, width: 100.000%, height: 100.000%}
+    - type: group
+      border: {enabled: true, radius: 8%, fill: '#2a6a4a', weight: 1}
+      items:
+      - type: text
+        text: c3
+        text-height: 4mm
+        alignment: Center
+        geometry: {x: 0.000%, y: 0.000%, width: 100.000%, height: 100.000%}
+    - type: group
+      border: {enabled: true, radius: 8%, fill: '#6a4a2a', weight: 1}
+      items:
+      - type: text
+        text: c4
+        text-height: 4mm
+        alignment: Center
+        geometry: {x: 0.000%, y: 0.000%, width: 100.000%, height: 100.000%}
+    - type: group
+      border: {enabled: true, radius: 8%, fill: '#6a2a4a', weight: 1}
+      items:
+      - type: text
+        text: c5
+        text-height: 4mm
+        alignment: Center
+        geometry: {x: 0.000%, y: 0.000%, width: 100.000%, height: 100.000%}
+    - type: group
+      border: {enabled: true, radius: 8%, fill: '#2a6a6a', weight: 1}
+      items:
+      - type: text
+        text: c6
+        text-height: 4mm
+        alignment: Center
+        geometry: {x: 0.000%, y: 0.000%, width: 100.000%, height: 100.000%}
+    direction: right
+    visible: 3
+    geometry: {x: 0.000%, y: 9.000%, width: 100.000%, height: 91.000%}
+  border: {enabled: true, color: $rule, weight: 1, radius: 0}
+- type: group
+  geometry: {x: 17.067%, y: 50.200%, width: 16.167%, height: 16.167%}
+  items:
+  - type: text
+    text: band direction up (vertical)
+    alignment: CenterLeft
+    color: $muted
+    font: $mono
+    geometry: {x: 2.000%, y: 0.500%, width: 96.000%, height: 8.000%}
+  - type: band
+    items:
+    - type: group
+      border: {enabled: true, radius: 8%, fill: '#2a4a6a', weight: 1}
+      items:
+      - type: text
+        text: c1
+        text-height: 4mm
+        alignment: Center
+        geometry: {x: 0.000%, y: 0.000%, width: 100.000%, height: 100.000%}
+    - type: group
+      border: {enabled: true, radius: 8%, fill: '#4a2a6a', weight: 1}
+      items:
+      - type: text
+        text: c2
+        text-height: 4mm
+        alignment: Center
+        geometry: {x: 0.000%, y: 0.000%, width: 100.000%, height: 100.000%}
+    - type: group
+      border: {enabled: true, radius: 8%, fill: '#2a6a4a', weight: 1}
+      items:
+      - type: text
+        text: c3
+        text-height: 4mm
+        alignment: Center
+        geometry: {x: 0.000%, y: 0.000%, width: 100.000%, height: 100.000%}
+    - type: group
+      border: {enabled: true, radius: 8%, fill: '#6a4a2a', weight: 1}
+      items:
+      - type: text
+        text: c4
+        text-height: 4mm
+        alignment: Center
+        geometry: {x: 0.000%, y: 0.000%, width: 100.000%, height: 100.000%}
+    - type: group
+      border: {enabled: true, radius: 8%, fill: '#6a2a4a', weight: 1}
+      items:
+      - type: text
+        text: c5
+        text-height: 4mm
+        alignment: Center
+        geometry: {x: 0.000%, y: 0.000%, width: 100.000%, height: 100.000%}
+    - type: group
+      border: {enabled: true, radius: 8%, fill: '#2a6a6a', weight: 1}
+      items:
+      - type: text
+        text: c6
+        text-height: 4mm
+        alignment: Center
+        geometry: {x: 0.000%, y: 0.000%, width: 100.000%, height: 100.000%}
+    direction: up
+    visible: 3
+    geometry: {x: 0.000%, y: 9.000%, width: 100.000%, height: 91.000%}
+  border: {enabled: true, color: $rule, weight: 1, radius: 0}
+- type: group
+  geometry: {x: 33.633%, y: 50.200%, width: 16.167%, height: 16.167%}
+  items:
+  - type: text
+    text: band direction down continuous
+    alignment: CenterLeft
+    color: $muted
+    font: $mono
+    geometry: {x: 2.000%, y: 0.500%, width: 96.000%, height: 8.000%}
+  - type: band
+    items:
+    - type: group
+      border: {enabled: true, radius: 8%, fill: '#2a4a6a', weight: 1}
+      items:
+      - type: text
+        text: c1
+        text-height: 4mm
+        alignment: Center
+        geometry: {x: 0.000%, y: 0.000%, width: 100.000%, height: 100.000%}
+    - type: group
+      border: {enabled: true, radius: 8%, fill: '#4a2a6a', weight: 1}
+      items:
+      - type: text
+        text: c2
+        text-height: 4mm
+        alignment: Center
+        geometry: {x: 0.000%, y: 0.000%, width: 100.000%, height: 100.000%}
+    - type: group
+      border: {enabled: true, radius: 8%, fill: '#2a6a4a', weight: 1}
+      items:
+      - type: text
+        text: c3
+        text-height: 4mm
+        alignment: Center
+        geometry: {x: 0.000%, y: 0.000%, width: 100.000%, height: 100.000%}
+    - type: group
+      border: {enabled: true, radius: 8%, fill: '#6a4a2a', weight: 1}
+      items:
+      - type: text
+        text: c4
+        text-height: 4mm
+        alignment: Center
+        geometry: {x: 0.000%, y: 0.000%, width: 100.000%, height: 100.000%}
+    - type: group
+      border: {enabled: true, radius: 8%, fill: '#6a2a4a', weight: 1}
+      items:
+      - type: text
+        text: c5
+        text-height: 4mm
+        alignment: Center
+        geometry: {x: 0.000%, y: 0.000%, width: 100.000%, height: 100.000%}
+    - type: group
+      border: {enabled: true, radius: 8%, fill: '#2a6a6a', weight: 1}
+      items:
+      - type: text
+        text: c6
+        text-height: 4mm
+        alignment: Center
+        geometry: {x: 0.000%, y: 0.000%, width: 100.000%, height: 100.000%}
+    direction: down
+    mode: continuous
+    visible: 3
+    speed: 0.3
+    geometry: {x: 0.000%, y: 9.000%, width: 100.000%, height: 91.000%}
+  border: {enabled: true, color: $rule, weight: 1, radius: 0}
+- type: group
+  geometry: {x: 50.200%, y: 50.200%, width: 16.167%, height: 16.167%}
+  items:
+  - type: text
+    text: band fewer items than visible (static)
+    alignment: CenterLeft
+    color: $muted
+    font: $mono
+    geometry: {x: 2.000%, y: 0.500%, width: 96.000%, height: 8.000%}
+  - type: band
+    items:
+    - type: group
+      border: {enabled: true, radius: 8%, fill: '#2a4a6a', weight: 1}
+      items:
+      - type: text
+        text: c1
+        text-height: 4mm
+        alignment: Center
+        geometry: {x: 0.000%, y: 0.000%, width: 100.000%, height: 100.000%}
+    - type: group
+      border: {enabled: true, radius: 8%, fill: '#4a2a6a', weight: 1}
+      items:
+      - type: text
+        text: c2
+        text-height: 4mm
+        alignment: Center
+        geometry: {x: 0.000%, y: 0.000%, width: 100.000%, height: 100.000%}
+    visible: 3
+    geometry: {x: 0.000%, y: 9.000%, width: 100.000%, height: 91.000%}
+  border: {enabled: true, color: $rule, weight: 1, radius: 0}
+- type: group
+  geometry: {x: 66.767%, y: 50.200%, width: 16.167%, height: 16.167%}
+  items:
+  - type: text
+    text: band cache false, fps 10
+    alignment: CenterLeft
+    color: $muted
+    font: $mono
+    geometry: {x: 2.000%, y: 0.500%, width: 96.000%, height: 8.000%}
+  - type: band
+    items:
+    - type: group
+      border: {enabled: true, radius: 8%, fill: '#2a4a6a', weight: 1}
+      items:
+      - type: text
+        text: c1
+        text-height: 4mm
+        alignment: Center
+        geometry: {x: 0.000%, y: 0.000%, width: 100.000%, height: 100.000%}
+    - type: group
+      border: {enabled: true, radius: 8%, fill: '#4a2a6a', weight: 1}
+      items:
+      - type: text
+        text: c2
+        text-height: 4mm
+        alignment: Center
+        geometry: {x: 0.000%, y: 0.000%, width: 100.000%, height: 100.000%}
+    - type: group
+      border: {enabled: true, radius: 8%, fill: '#2a6a4a', weight: 1}
+      items:
+      - type: text
+        text: c3
+        text-height: 4mm
+        alignment: Center
+        geometry: {x: 0.000%, y: 0.000%, width: 100.000%, height: 100.000%}
+    - type: group
+      border: {enabled: true, radius: 8%, fill: '#6a4a2a', weight: 1}
+      items:
+      - type: text
+        text: c4
+        text-height: 4mm
+        alignment: Center
+        geometry: {x: 0.000%, y: 0.000%, width: 100.000%, height: 100.000%}
+    - type: group
+      border: {enabled: true, radius: 8%, fill: '#6a2a4a', weight: 1}
+      items:
+      - type: text
+        text: c5
+        text-height: 4mm
+        alignment: Center
+        geometry: {x: 0.000%, y: 0.000%, width: 100.000%, height: 100.000%}
+    - type: group
+      border: {enabled: true, radius: 8%, fill: '#2a6a6a', weight: 1}
+      items:
+      - type: text
+        text: c6
+        text-height: 4mm
+        alignment: Center
+        geometry: {x: 0.000%, y: 0.000%, width: 100.000%, height: 100.000%}
+    mode: continuous
+    cache: false
+    fps: 10
+    geometry: {x: 0.000%, y: 9.000%, width: 100.000%, height: 91.000%}
+  border: {enabled: true, color: $rule, weight: 1, radius: 0}
+- type: group
+  geometry: {x: 83.333%, y: 50.200%, width: 16.167%, height: 16.167%}
+  items:
+  - type: text
+    text: 'band item with when: false (leaves ring)'
+    alignment: CenterLeft
+    color: $muted
+    font: $mono
+    geometry: {x: 2.000%, y: 0.500%, width: 96.000%, height: 8.000%}
+  - type: band
+    items:
+    - type: group
+      border: {enabled: true, radius: 8%, fill: '#2a4a6a', weight: 1}
+      items:
+      - type: text
+        text: c1
+        text-height: 4mm
+        alignment: Center
+        geometry: {x: 0.000%, y: 0.000%, width: 100.000%, height: 100.000%}
+    - type: group
+      border: {enabled: true, radius: 8%, fill: '#4a2a6a', weight: 1}
+      items:
+      - type: text
+        text: c2
+        text-height: 4mm
+        alignment: Center
+        geometry: {x: 0.000%, y: 0.000%, width: 100.000%, height: 100.000%}
+    - type: group
+      border: {enabled: true, radius: 8%, fill: '#2a6a4a', weight: 1}
+      items:
+      - type: text
+        text: c3
+        text-height: 4mm
+        alignment: Center
+        geometry: {x: 0.000%, y: 0.000%, width: 100.000%, height: 100.000%}
+    - type: group
+      name: null
+      border: {enabled: true, radius: 8%, fill: '#2a4a6a', weight: 1}
+      items:
+      - type: text
+        text: hidden
+        text-height: 4mm
+        alignment: Center
+        geometry: {x: 0.000%, y: 0.000%, width: 100.000%, height: 100.000%}
+      when: nonexistent.key.value
+    - type: group
+      border: {enabled: true, radius: 8%, fill: '#2a4a6a', weight: 1}
+      items:
+      - type: text
+        text: d1
+        text-height: 4mm
+        alignment: Center
+        geometry: {x: 0.000%, y: 0.000%, width: 100.000%, height: 100.000%}
+    - type: group
+      border: {enabled: true, radius: 8%, fill: '#4a2a6a', weight: 1}
+      items:
+      - type: text
+        text: d2
+        text-height: 4mm
+        alignment: Center
+        geometry: {x: 0.000%, y: 0.000%, width: 100.000%, height: 100.000%}
+    visible: 3
+    geometry: {x: 0.000%, y: 9.000%, width: 100.000%, height: 91.000%}
+  border: {enabled: true, color: $rule, weight: 1, radius: 0}
+- type: group
+  geometry: {x: 0.500%, y: 66.767%, width: 16.167%, height: 16.167%}
+  items:
+  - type: text
+    text: table basic
+    alignment: CenterLeft
+    color: $muted
+    font: $mono
+    geometry: {x: 2.000%, y: 0.500%, width: 96.000%, height: 8.000%}
+  - preset: table
+    props:
+      columns:
+      - {head: Temp, unit: °F, key: 'indoor.temperature.temperature#{row}', precision: 1}
+      - {head: Humid, unit: '%', key: 'indoor.humidity.humidity#{row}'}
+      rows:
+      - {label: Bedroom, row: bedroom}
+      - {label: Office, row: office}
+    geometry: {x: 0.000%, y: 9.000%, width: 100.000%, height: 91.000%}
+  border: {enabled: true, color: $rule, weight: 1, radius: 0}
+- type: group
+  geometry: {x: 17.067%, y: 66.767%, width: 16.167%, height: 16.167%}
+  items:
+  - type: text
+    text: table labelWidth/headHeight/gutter
+    alignment: CenterLeft
+    color: $muted
+    font: $mono
+    geometry: {x: 2.000%, y: 0.500%, width: 96.000%, height: 8.000%}
+  - preset: table
+    props:
+      columns:
+      - {head: Temp, unit: °F, key: 'indoor.temperature.temperature#{row}', precision: 1}
+      - {head: Humid, unit: '%', key: 'indoor.humidity.humidity#{row}'}
+      rows:
+      - {label: Bedroom, row: bedroom}
+      - {label: Office, row: office}
+      labelWidth: 30%
+      headHeight: 25%
+      gutter: 4mm
+      rowGap: 2mm
+    geometry: {x: 0.000%, y: 9.000%, width: 100.000%, height: 91.000%}
+  border: {enabled: true, color: $rule, weight: 1, radius: 0}
+- type: group
+  geometry: {x: 33.633%, y: 66.767%, width: 16.167%, height: 16.167%}
+  items:
+  - type: text
+    text: table alignment Left, numberAlign end
+    alignment: CenterLeft
+    color: $muted
+    font: $mono
+    geometry: {x: 2.000%, y: 0.500%, width: 96.000%, height: 8.000%}
+  - preset: table
+    props:
+      columns:
+      - {head: Temp, unit: °F, key: 'indoor.temperature.temperature#{row}', precision: 1}
+      - {head: Humid, unit: '%', key: 'indoor.humidity.humidity#{row}'}
+      rows:
+      - {label: Bedroom, row: bedroom}
+      - {label: Office, row: office}
+      alignment: Left
+      numberAlign: end
+    geometry: {x: 0.000%, y: 9.000%, width: 100.000%, height: 91.000%}
+  border: {enabled: true, color: $rule, weight: 1, radius: 0}
+- type: group
+  geometry: {x: 50.200%, y: 66.767%, width: 16.167%, height: 16.167%}
+  items:
+  - type: text
+    text: table alignment Right, dividers
+    alignment: CenterLeft
+    color: $muted
+    font: $mono
+    geometry: {x: 2.000%, y: 0.500%, width: 96.000%, height: 8.000%}
+  - preset: table
+    props:
+      columns:
+      - {head: Temp, unit: °F, key: 'indoor.temperature.temperature#{row}', precision: 1}
+      - {head: Humid, unit: '%', key: 'indoor.humidity.humidity#{row}'}
+      rows:
+      - {label: Bedroom, row: bedroom}
+      - {label: Office, row: office}
+      alignment: Right
+      dividers: {enabled: true}
+    geometry: {x: 0.000%, y: 9.000%, width: 100.000%, height: 91.000%}
+  border: {enabled: true, color: $rule, weight: 1, radius: 0}
+- type: group
+  geometry: {x: 66.767%, y: 66.767%, width: 16.167%, height: 16.167%}
+  items:
+  - type: text
+    text: table row keys override, empty cell
+    alignment: CenterLeft
+    color: $muted
+    font: $mono
+    geometry: {x: 2.000%, y: 0.500%, width: 96.000%, height: 8.000%}
+  - preset: table
+    props:
+      columns:
+      - {head: Temp, unit: °F, key: 'indoor.temperature.temperature#{row}', precision: 1}
+      - {head: Humid, unit: '%', key: 'indoor.humidity.humidity#{row}'}
+      rows:
+      - label: Custom
+        keys: [indoor.temperature.temperature#bedroom, null]
+      - {label: Office, row: office}
+    geometry: {x: 0.000%, y: 9.000%, width: 100.000%, height: 91.000%}
+  border: {enabled: true, color: $rule, weight: 1, radius: 0}
+- type: group
+  geometry: {x: 83.333%, y: 66.767%, width: 16.167%, height: 16.167%}
+  items:
+  - type: text
+    text: table 3 columns, hint, color, format
+    alignment: CenterLeft
+    color: $muted
+    font: $mono
+    geometry: {x: 2.000%, y: 0.500%, width: 96.000%, height: 8.000%}
+  - preset: table
+    props:
+      columns:
+      - {head: T, unit: °F, key: 'indoor.temperature.temperature#{row}', precision: 0, hint: '000', color: '#ff9124'}
+      - {head: Dew, unit: °F, key: 'indoor.temperature.dewpoint#{row}', precision: 1}
+      - {head: RH, unit: '%', key: 'indoor.humidity.humidity#{row}', format: '{:.0f}'}
+      rows:
+      - {label: Bedroom, row: bedroom}
+      - {label: Office, row: office}
+    geometry: {x: 0.000%, y: 9.000%, width: 100.000%, height: 91.000%}
+  border: {enabled: true, color: $rule, weight: 1, radius: 0}
+- type: group
+  geometry: {x: 0.500%, y: 83.333%, width: 16.167%, height: 16.167%}
+  items:
+  - type: text
+    text: table textHeight, fonts
+    alignment: CenterLeft
+    color: $muted
+    font: $mono
+    geometry: {x: 2.000%, y: 0.500%, width: 96.000%, height: 8.000%}
+  - preset: table
+    props:
+      columns:
+      - {head: Temp, unit: °F, key: 'indoor.temperature.temperature#{row}', precision: 1}
+      - {head: Humid, unit: '%', key: 'indoor.humidity.humidity#{row}'}
+      rows:
+      - {label: Bedroom, row: bedroom}
+      - {label: Office, row: office}
+      textHeight: 4.5mm
+      font: Roboto Mono
+      labelFont: Nunito
+    geometry: {x: 0.000%, y: 9.000%, width: 100.000%, height: 91.000%}
+  border: {enabled: true, color: $rule, weight: 1, radius: 0}
+- type: group
+  geometry: {x: 17.067%, y: 83.333%, width: 16.167%, height: 16.167%}
+  items:
+  - type: text
+    text: preset metric-tile
+    alignment: CenterLeft
+    color: $muted
+    font: $mono
+    geometry: {x: 2.000%, y: 0.500%, width: 96.000%, height: 8.000%}
+  - preset: metric-tile
+    geometry: {x: 0.000%, y: 9.000%, width: 100.000%, height: 91.000%}
+  border: {enabled: true, color: $rule, weight: 1, radius: 0}

@@ -1,0 +1,618 @@
+# Conformance: glass cards over a wallpaper: frost and liquid with every mapping key (style tint tint-amount blur shine depth bend dispersion saturate zoom haze refraction rain), raised and radius combinations. Rain draws only when the scenario has precipitation.
+# Render: render_dashboard.py OUT.png --levity THIS --scenario hot-clear-day --size 1800x1100 --freeze-time 2026-12-06T15:00:00 --settle 6
+background: {image: /home/user/LevityDash/docs/design-references/conformance/sky-wallpaper.jpg, fit: cover, dim: 0.1}
+items:
+- type: group
+  geometry: {x: 0.500%, y: 0.500%, width: 13.800%, height: 19.480%}
+  items:
+  - type: text
+    text: frost
+    alignment: CenterLeft
+    color: $muted
+    font: $mono
+    geometry: {x: 2.000%, y: 0.500%, width: 96.000%, height: 8.000%}
+  - type: group
+    items:
+    - type: realtime.text
+      key: environment.temperature.temperature
+      title: {text: ''}
+      geometry: {x: 8.000%, y: 8.000%, width: 84.000%, height: 84.000%}
+    border: {enabled: true, radius: 14%, weight: 0, glass: frost}
+    geometry: {x: 10.000%, y: 16.000%, width: 80.000%, height: 78.000%}
+- type: group
+  geometry: {x: 14.700%, y: 0.500%, width: 13.800%, height: 19.480%}
+  items:
+  - type: text
+    text: liquid
+    alignment: CenterLeft
+    color: $muted
+    font: $mono
+    geometry: {x: 2.000%, y: 0.500%, width: 96.000%, height: 8.000%}
+  - type: group
+    items:
+    - type: realtime.text
+      key: environment.temperature.temperature
+      title: {text: ''}
+      geometry: {x: 8.000%, y: 8.000%, width: 84.000%, height: 84.000%}
+    border: {enabled: true, radius: 14%, weight: 0, glass: liquid}
+    geometry: {x: 10.000%, y: 16.000%, width: 80.000%, height: 78.000%}
+- type: group
+  geometry: {x: 28.900%, y: 0.500%, width: 13.800%, height: 19.480%}
+  items:
+  - type: text
+    text: frost tint dark .35
+    alignment: CenterLeft
+    color: $muted
+    font: $mono
+    geometry: {x: 2.000%, y: 0.500%, width: 96.000%, height: 8.000%}
+  - type: group
+    items:
+    - type: realtime.text
+      key: environment.temperature.temperature
+      title: {text: ''}
+      geometry: {x: 8.000%, y: 8.000%, width: 84.000%, height: 84.000%}
+    border:
+      enabled: true
+      radius: 14%
+      weight: 0
+      glass: {style: frost, tint: '#0a1a30', tint-amount: 0.35, blur: 0.06}
+    geometry: {x: 10.000%, y: 16.000%, width: 80.000%, height: 78.000%}
+- type: group
+  geometry: {x: 43.100%, y: 0.500%, width: 13.800%, height: 19.480%}
+  items:
+  - type: text
+    text: frost blur 0.2
+    alignment: CenterLeft
+    color: $muted
+    font: $mono
+    geometry: {x: 2.000%, y: 0.500%, width: 96.000%, height: 8.000%}
+  - type: group
+    items:
+    - type: realtime.text
+      key: environment.temperature.temperature
+      title: {text: ''}
+      geometry: {x: 8.000%, y: 8.000%, width: 84.000%, height: 84.000%}
+    border:
+      enabled: true
+      radius: 14%
+      weight: 0
+      glass: {style: frost, blur: 0.2}
+    geometry: {x: 10.000%, y: 16.000%, width: 80.000%, height: 78.000%}
+- type: group
+  geometry: {x: 57.300%, y: 0.500%, width: 13.800%, height: 19.480%}
+  items:
+  - type: text
+    text: frost blur 0
+    alignment: CenterLeft
+    color: $muted
+    font: $mono
+    geometry: {x: 2.000%, y: 0.500%, width: 96.000%, height: 8.000%}
+  - type: group
+    items:
+    - type: realtime.text
+      key: environment.temperature.temperature
+      title: {text: ''}
+      geometry: {x: 8.000%, y: 8.000%, width: 84.000%, height: 84.000%}
+    border:
+      enabled: true
+      radius: 14%
+      weight: 0
+      glass: {style: frost, blur: 0}
+    geometry: {x: 10.000%, y: 16.000%, width: 80.000%, height: 78.000%}
+- type: group
+  geometry: {x: 71.500%, y: 0.500%, width: 13.800%, height: 19.480%}
+  items:
+  - type: text
+    text: frost shine 1
+    alignment: CenterLeft
+    color: $muted
+    font: $mono
+    geometry: {x: 2.000%, y: 0.500%, width: 96.000%, height: 8.000%}
+  - type: group
+    items:
+    - type: realtime.text
+      key: environment.temperature.temperature
+      title: {text: ''}
+      geometry: {x: 8.000%, y: 8.000%, width: 84.000%, height: 84.000%}
+    border:
+      enabled: true
+      radius: 14%
+      weight: 0
+      glass: {style: frost, shine: 1.0}
+    geometry: {x: 10.000%, y: 16.000%, width: 80.000%, height: 78.000%}
+- type: group
+  geometry: {x: 85.700%, y: 0.500%, width: 13.800%, height: 19.480%}
+  items:
+  - type: text
+    text: 'frost tint #ff2bd6 .5'
+    alignment: CenterLeft
+    color: $muted
+    font: $mono
+    geometry: {x: 2.000%, y: 0.500%, width: 96.000%, height: 8.000%}
+  - type: group
+    items:
+    - type: realtime.text
+      key: environment.temperature.temperature
+      title: {text: ''}
+      geometry: {x: 8.000%, y: 8.000%, width: 84.000%, height: 84.000%}
+    border:
+      enabled: true
+      radius: 14%
+      weight: 0
+      glass: {style: frost, tint: '#ff2bd6', tint-amount: 0.5}
+    geometry: {x: 10.000%, y: 16.000%, width: 80.000%, height: 78.000%}
+- type: group
+  geometry: {x: 0.500%, y: 20.380%, width: 13.800%, height: 19.480%}
+  items:
+  - type: text
+    text: 'liquid regular {blur .076 tint #282828 .62}'
+    alignment: CenterLeft
+    color: $muted
+    font: $mono
+    geometry: {x: 2.000%, y: 0.500%, width: 96.000%, height: 8.000%}
+  - type: group
+    items:
+    - type: realtime.text
+      key: environment.temperature.temperature
+      title: {text: ''}
+      geometry: {x: 8.000%, y: 8.000%, width: 84.000%, height: 84.000%}
+    border:
+      enabled: true
+      radius: 14%
+      weight: 0
+      glass: {style: liquid, blur: 0.076, tint: '#282828', tint-amount: 0.62}
+    geometry: {x: 10.000%, y: 16.000%, width: 80.000%, height: 78.000%}
+- type: group
+  geometry: {x: 14.700%, y: 20.380%, width: 13.800%, height: 19.480%}
+  items:
+  - type: text
+    text: liquid depth 0.2
+    alignment: CenterLeft
+    color: $muted
+    font: $mono
+    geometry: {x: 2.000%, y: 0.500%, width: 96.000%, height: 8.000%}
+  - type: group
+    items:
+    - type: realtime.text
+      key: environment.temperature.temperature
+      title: {text: ''}
+      geometry: {x: 8.000%, y: 8.000%, width: 84.000%, height: 84.000%}
+    border:
+      enabled: true
+      radius: 14%
+      weight: 0
+      glass: {style: liquid, depth: 0.2}
+    geometry: {x: 10.000%, y: 16.000%, width: 80.000%, height: 78.000%}
+- type: group
+  geometry: {x: 28.900%, y: 20.380%, width: 13.800%, height: 19.480%}
+  items:
+  - type: text
+    text: liquid depth 0.5
+    alignment: CenterLeft
+    color: $muted
+    font: $mono
+    geometry: {x: 2.000%, y: 0.500%, width: 96.000%, height: 8.000%}
+  - type: group
+    items:
+    - type: realtime.text
+      key: environment.temperature.temperature
+      title: {text: ''}
+      geometry: {x: 8.000%, y: 8.000%, width: 84.000%, height: 84.000%}
+    border:
+      enabled: true
+      radius: 14%
+      weight: 0
+      glass: {style: liquid, depth: 0.5}
+    geometry: {x: 10.000%, y: 16.000%, width: 80.000%, height: 78.000%}
+- type: group
+  geometry: {x: 43.100%, y: 20.380%, width: 13.800%, height: 19.480%}
+  items:
+  - type: text
+    text: liquid bend 0.2
+    alignment: CenterLeft
+    color: $muted
+    font: $mono
+    geometry: {x: 2.000%, y: 0.500%, width: 96.000%, height: 8.000%}
+  - type: group
+    items:
+    - type: realtime.text
+      key: environment.temperature.temperature
+      title: {text: ''}
+      geometry: {x: 8.000%, y: 8.000%, width: 84.000%, height: 84.000%}
+    border:
+      enabled: true
+      radius: 14%
+      weight: 0
+      glass: {style: liquid, bend: 0.2}
+    geometry: {x: 10.000%, y: 16.000%, width: 80.000%, height: 78.000%}
+- type: group
+  geometry: {x: 57.300%, y: 20.380%, width: 13.800%, height: 19.480%}
+  items:
+  - type: text
+    text: liquid bend 1
+    alignment: CenterLeft
+    color: $muted
+    font: $mono
+    geometry: {x: 2.000%, y: 0.500%, width: 96.000%, height: 8.000%}
+  - type: group
+    items:
+    - type: realtime.text
+      key: environment.temperature.temperature
+      title: {text: ''}
+      geometry: {x: 8.000%, y: 8.000%, width: 84.000%, height: 84.000%}
+    border:
+      enabled: true
+      radius: 14%
+      weight: 0
+      glass: {style: liquid, bend: 1.0}
+    geometry: {x: 10.000%, y: 16.000%, width: 80.000%, height: 78.000%}
+- type: group
+  geometry: {x: 71.500%, y: 20.380%, width: 13.800%, height: 19.480%}
+  items:
+  - type: text
+    text: liquid dispersion 0
+    alignment: CenterLeft
+    color: $muted
+    font: $mono
+    geometry: {x: 2.000%, y: 0.500%, width: 96.000%, height: 8.000%}
+  - type: group
+    items:
+    - type: realtime.text
+      key: environment.temperature.temperature
+      title: {text: ''}
+      geometry: {x: 8.000%, y: 8.000%, width: 84.000%, height: 84.000%}
+    border:
+      enabled: true
+      radius: 14%
+      weight: 0
+      glass: {style: liquid, dispersion: 0.0}
+    geometry: {x: 10.000%, y: 16.000%, width: 80.000%, height: 78.000%}
+- type: group
+  geometry: {x: 85.700%, y: 20.380%, width: 13.800%, height: 19.480%}
+  items:
+  - type: text
+    text: liquid dispersion 1.5
+    alignment: CenterLeft
+    color: $muted
+    font: $mono
+    geometry: {x: 2.000%, y: 0.500%, width: 96.000%, height: 8.000%}
+  - type: group
+    items:
+    - type: realtime.text
+      key: environment.temperature.temperature
+      title: {text: ''}
+      geometry: {x: 8.000%, y: 8.000%, width: 84.000%, height: 84.000%}
+    border:
+      enabled: true
+      radius: 14%
+      weight: 0
+      glass: {style: liquid, dispersion: 1.5}
+    geometry: {x: 10.000%, y: 16.000%, width: 80.000%, height: 78.000%}
+- type: group
+  geometry: {x: 0.500%, y: 40.260%, width: 13.800%, height: 19.480%}
+  items:
+  - type: text
+    text: liquid saturate 3
+    alignment: CenterLeft
+    color: $muted
+    font: $mono
+    geometry: {x: 2.000%, y: 0.500%, width: 96.000%, height: 8.000%}
+  - type: group
+    items:
+    - type: realtime.text
+      key: environment.temperature.temperature
+      title: {text: ''}
+      geometry: {x: 8.000%, y: 8.000%, width: 84.000%, height: 84.000%}
+    border:
+      enabled: true
+      radius: 14%
+      weight: 0
+      glass: {style: liquid, saturate: 3.0}
+    geometry: {x: 10.000%, y: 16.000%, width: 80.000%, height: 78.000%}
+- type: group
+  geometry: {x: 14.700%, y: 40.260%, width: 13.800%, height: 19.480%}
+  items:
+  - type: text
+    text: liquid zoom 1.0
+    alignment: CenterLeft
+    color: $muted
+    font: $mono
+    geometry: {x: 2.000%, y: 0.500%, width: 96.000%, height: 8.000%}
+  - type: group
+    items:
+    - type: realtime.text
+      key: environment.temperature.temperature
+      title: {text: ''}
+      geometry: {x: 8.000%, y: 8.000%, width: 84.000%, height: 84.000%}
+    border:
+      enabled: true
+      radius: 14%
+      weight: 0
+      glass: {style: liquid, zoom: 1.0}
+    geometry: {x: 10.000%, y: 16.000%, width: 80.000%, height: 78.000%}
+- type: group
+  geometry: {x: 28.900%, y: 40.260%, width: 13.800%, height: 19.480%}
+  items:
+  - type: text
+    text: liquid zoom 1.3
+    alignment: CenterLeft
+    color: $muted
+    font: $mono
+    geometry: {x: 2.000%, y: 0.500%, width: 96.000%, height: 8.000%}
+  - type: group
+    items:
+    - type: realtime.text
+      key: environment.temperature.temperature
+      title: {text: ''}
+      geometry: {x: 8.000%, y: 8.000%, width: 84.000%, height: 84.000%}
+    border:
+      enabled: true
+      radius: 14%
+      weight: 0
+      glass: {style: liquid, zoom: 1.3}
+    geometry: {x: 10.000%, y: 16.000%, width: 80.000%, height: 78.000%}
+- type: group
+  geometry: {x: 43.100%, y: 40.260%, width: 13.800%, height: 19.480%}
+  items:
+  - type: text
+    text: liquid haze 0.5
+    alignment: CenterLeft
+    color: $muted
+    font: $mono
+    geometry: {x: 2.000%, y: 0.500%, width: 96.000%, height: 8.000%}
+  - type: group
+    items:
+    - type: realtime.text
+      key: environment.temperature.temperature
+      title: {text: ''}
+      geometry: {x: 8.000%, y: 8.000%, width: 84.000%, height: 84.000%}
+    border:
+      enabled: true
+      radius: 14%
+      weight: 0
+      glass: {style: liquid, haze: 0.5}
+    geometry: {x: 10.000%, y: 16.000%, width: 80.000%, height: 78.000%}
+- type: group
+  geometry: {x: 57.300%, y: 40.260%, width: 13.800%, height: 19.480%}
+  items:
+  - type: text
+    text: 'liquid tint-amount .3 tint #4cc3ff'
+    alignment: CenterLeft
+    color: $muted
+    font: $mono
+    geometry: {x: 2.000%, y: 0.500%, width: 96.000%, height: 8.000%}
+  - type: group
+    items:
+    - type: realtime.text
+      key: environment.temperature.temperature
+      title: {text: ''}
+      geometry: {x: 8.000%, y: 8.000%, width: 84.000%, height: 84.000%}
+    border:
+      enabled: true
+      radius: 14%
+      weight: 0
+      glass: {style: liquid, tint: '#4cc3ff', tint-amount: 0.3}
+    geometry: {x: 10.000%, y: 16.000%, width: 80.000%, height: 78.000%}
+- type: group
+  geometry: {x: 71.500%, y: 40.260%, width: 13.800%, height: 19.480%}
+  items:
+  - type: text
+    text: liquid shine 1
+    alignment: CenterLeft
+    color: $muted
+    font: $mono
+    geometry: {x: 2.000%, y: 0.500%, width: 96.000%, height: 8.000%}
+  - type: group
+    items:
+    - type: realtime.text
+      key: environment.temperature.temperature
+      title: {text: ''}
+      geometry: {x: 8.000%, y: 8.000%, width: 84.000%, height: 84.000%}
+    border:
+      enabled: true
+      radius: 14%
+      weight: 0
+      glass: {style: liquid, shine: 1.0}
+    geometry: {x: 10.000%, y: 16.000%, width: 80.000%, height: 78.000%}
+- type: group
+  geometry: {x: 85.700%, y: 40.260%, width: 13.800%, height: 19.480%}
+  items:
+  - type: text
+    text: liquid refraction 0.5 (old name)
+    alignment: CenterLeft
+    color: $muted
+    font: $mono
+    geometry: {x: 2.000%, y: 0.500%, width: 96.000%, height: 8.000%}
+  - type: group
+    items:
+    - type: realtime.text
+      key: environment.temperature.temperature
+      title: {text: ''}
+      geometry: {x: 8.000%, y: 8.000%, width: 84.000%, height: 84.000%}
+    border:
+      enabled: true
+      radius: 14%
+      weight: 0
+      glass: {style: liquid, refraction: 0.5}
+    geometry: {x: 10.000%, y: 16.000%, width: 80.000%, height: 78.000%}
+- type: group
+  geometry: {x: 0.500%, y: 60.140%, width: 13.800%, height: 19.480%}
+  items:
+  - type: text
+    text: liquid rain 0.6
+    alignment: CenterLeft
+    color: $muted
+    font: $mono
+    geometry: {x: 2.000%, y: 0.500%, width: 96.000%, height: 8.000%}
+  - type: group
+    items:
+    - type: realtime.text
+      key: environment.temperature.temperature
+      title: {text: ''}
+      geometry: {x: 8.000%, y: 8.000%, width: 84.000%, height: 84.000%}
+    border:
+      enabled: true
+      radius: 14%
+      weight: 0
+      glass: {style: liquid, rain: 0.6}
+    geometry: {x: 10.000%, y: 16.000%, width: 80.000%, height: 78.000%}
+- type: group
+  geometry: {x: 14.700%, y: 60.140%, width: 13.800%, height: 19.480%}
+  items:
+  - type: text
+    text: frost rain auto (precipitation key)
+    alignment: CenterLeft
+    color: $muted
+    font: $mono
+    geometry: {x: 2.000%, y: 0.500%, width: 96.000%, height: 8.000%}
+  - type: group
+    items:
+    - type: realtime.text
+      key: environment.temperature.temperature
+      title: {text: ''}
+      geometry: {x: 8.000%, y: 8.000%, width: 84.000%, height: 84.000%}
+    border:
+      enabled: true
+      radius: 14%
+      weight: 0
+      glass: {style: frost, rain: auto}
+    geometry: {x: 10.000%, y: 16.000%, width: 80.000%, height: 78.000%}
+- type: group
+  geometry: {x: 28.900%, y: 60.140%, width: 13.800%, height: 19.480%}
+  items:
+  - type: text
+    text: liquid rain 1.0 + raised soft
+    alignment: CenterLeft
+    color: $muted
+    font: $mono
+    geometry: {x: 2.000%, y: 0.500%, width: 96.000%, height: 8.000%}
+  - type: group
+    items:
+    - type: realtime.text
+      key: environment.temperature.temperature
+      title: {text: ''}
+      geometry: {x: 8.000%, y: 8.000%, width: 84.000%, height: 84.000%}
+    border:
+      enabled: true
+      radius: 14%
+      weight: 0
+      glass: {style: liquid, rain: 1.0}
+    geometry: {x: 10.000%, y: 16.000%, width: 80.000%, height: 78.000%}
+- type: group
+  geometry: {x: 43.100%, y: 60.140%, width: 13.800%, height: 19.480%}
+  items:
+  - type: text
+    text: glass + raised soft
+    alignment: CenterLeft
+    color: $muted
+    font: $mono
+    geometry: {x: 2.000%, y: 0.500%, width: 96.000%, height: 8.000%}
+  - type: group
+    items:
+    - type: realtime.text
+      key: environment.temperature.temperature
+      title: {text: ''}
+      geometry: {x: 8.000%, y: 8.000%, width: 84.000%, height: 84.000%}
+    border: {enabled: true, radius: 14%, weight: 0, glass: frost, raised: soft}
+    geometry: {x: 10.000%, y: 16.000%, width: 80.000%, height: 78.000%}
+- type: group
+  geometry: {x: 57.300%, y: 60.140%, width: 13.800%, height: 19.480%}
+  items:
+  - type: text
+    text: glass + raised classic
+    alignment: CenterLeft
+    color: $muted
+    font: $mono
+    geometry: {x: 2.000%, y: 0.500%, width: 96.000%, height: 8.000%}
+  - type: group
+    items:
+    - type: realtime.text
+      key: environment.temperature.temperature
+      title: {text: ''}
+      geometry: {x: 8.000%, y: 8.000%, width: 84.000%, height: 84.000%}
+    border: {enabled: true, radius: 14%, weight: 0, glass: frost, raised: classic}
+    geometry: {x: 10.000%, y: 16.000%, width: 80.000%, height: 78.000%}
+- type: group
+  geometry: {x: 71.500%, y: 60.140%, width: 13.800%, height: 19.480%}
+  items:
+  - type: text
+    text: glass + raised rim
+    alignment: CenterLeft
+    color: $muted
+    font: $mono
+    geometry: {x: 2.000%, y: 0.500%, width: 96.000%, height: 8.000%}
+  - type: group
+    items:
+    - type: realtime.text
+      key: environment.temperature.temperature
+      title: {text: ''}
+      geometry: {x: 8.000%, y: 8.000%, width: 84.000%, height: 84.000%}
+    border: {enabled: true, radius: 14%, weight: 0, glass: frost, raised: rim}
+    geometry: {x: 10.000%, y: 16.000%, width: 80.000%, height: 78.000%}
+- type: group
+  geometry: {x: 85.700%, y: 60.140%, width: 13.800%, height: 19.480%}
+  items:
+  - type: text
+    text: glass radius 50% (circle)
+    alignment: CenterLeft
+    color: $muted
+    font: $mono
+    geometry: {x: 2.000%, y: 0.500%, width: 96.000%, height: 8.000%}
+  - type: group
+    items:
+    - type: realtime.text
+      key: environment.temperature.temperature
+      title: {text: ''}
+      geometry: {x: 8.000%, y: 8.000%, width: 84.000%, height: 84.000%}
+    border: {enabled: true, radius: 50%, weight: 0, glass: liquid}
+    geometry: {x: 10.000%, y: 16.000%, width: 80.000%, height: 78.000%}
+- type: group
+  geometry: {x: 0.500%, y: 80.020%, width: 13.800%, height: 19.480%}
+  items:
+  - type: text
+    text: glass corners round
+    alignment: CenterLeft
+    color: $muted
+    font: $mono
+    geometry: {x: 2.000%, y: 0.500%, width: 96.000%, height: 8.000%}
+  - type: group
+    items:
+    - type: realtime.text
+      key: environment.temperature.temperature
+      title: {text: ''}
+      geometry: {x: 8.000%, y: 8.000%, width: 84.000%, height: 84.000%}
+    border: {enabled: true, radius: 30%, weight: 0, glass: liquid, corners: round}
+    geometry: {x: 10.000%, y: 16.000%, width: 80.000%, height: 78.000%}
+- type: group
+  geometry: {x: 14.700%, y: 80.020%, width: 13.800%, height: 19.480%}
+  items:
+  - type: text
+    text: glass + line weight 2
+    alignment: CenterLeft
+    color: $muted
+    font: $mono
+    geometry: {x: 2.000%, y: 0.500%, width: 96.000%, height: 8.000%}
+  - type: group
+    items:
+    - type: realtime.text
+      key: environment.temperature.temperature
+      title: {text: ''}
+      geometry: {x: 8.000%, y: 8.000%, width: 84.000%, height: 84.000%}
+    border: {enabled: true, radius: 12%, weight: 2, glass: frost}
+    geometry: {x: 10.000%, y: 16.000%, width: 80.000%, height: 78.000%}
+- type: group
+  geometry: {x: 28.900%, y: 80.020%, width: 13.800%, height: 19.480%}
+  items:
+  - type: text
+    text: glass on stacked cards (no card-in-card)
+    alignment: CenterLeft
+    color: $muted
+    font: $mono
+    geometry: {x: 2.000%, y: 0.500%, width: 96.000%, height: 8.000%}
+  - type: group
+    border: {enabled: true, radius: 12%, weight: 0, glass: frost}
+    items:
+    - type: group
+      geometry: {x: 15.000%, y: 15.000%, width: 70.000%, height: 70.000%}
+      border: {enabled: true, radius: 12%, weight: 0, glass: liquid}
+    geometry: {x: 10.000%, y: 16.000%, width: 80.000%, height: 78.000%}

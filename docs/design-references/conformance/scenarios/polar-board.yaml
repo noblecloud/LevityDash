@@ -1,0 +1,671 @@
+name: polar-board
+description: polar-day series plus aircraft-near slots with trails (paths) and two military slots
+keys:
+  environment.temperature.dewpoint:
+    value: 52
+    unit: f
+    series:
+    - 47
+    - 47
+    - 46
+    - 46
+    - 46
+    - 45
+    - 45
+    - 46
+    - 47
+    - 48
+    - 49
+    - 49
+    - 50
+    - 50
+    - 51
+    - 52
+    - 52
+    - 52
+    - 52
+    - 51
+    - 50
+    - 50
+    - 49
+    - 48
+  environment.temperature.temperature:
+    value: 69
+    unit: f
+    series:
+    - 52
+    - 51
+    - 50
+    - 49
+    - 48
+    - 48
+    - 49
+    - 52
+    - 56
+    - 60
+    - 64
+    - 67
+    - 69
+    - 70
+    - 71
+    - 71
+    - 70
+    - 68
+    - 64
+    - 60
+    - 57
+    - 55
+    - 54
+    - 53
+  environment.wind.direction.direction:
+    value: 188
+    unit: "\xBA"
+    type: direction
+    series:
+    - 318
+    - 322
+    - 330
+    - 338
+    - 345
+    - 352
+    - 4
+    - 12
+    - 20
+    - 34
+    - 52
+    - 78
+    - 102
+    - 126
+    - 148
+    - 164
+    - 176
+    - 184
+    - 190
+    - 196
+    - 204
+    - 214
+    - 226
+    - 236
+  environment.wind.speed.speed:
+    value: 17
+    unit:
+    - mi
+    - hr
+    type: wind
+    series:
+    - 4
+    - 3
+    - 3
+    - 5
+    - 6
+    - 8
+    - 9
+    - 10
+    - 9
+    - 8
+    - 7
+    - 9
+    - 12
+    - 15
+    - 18
+    - 21
+    - 22
+    - 19
+    - 16
+    - 14
+    - 11
+    - 9
+    - 7
+    - 6
+  aircraft.near:
+    value: 3
+    unit: int
+    title: Aircraft overhead
+  aircraft.active:
+    value: 1
+    unit: int
+    title: Aircraft overhead (hold)
+  aircraft.count:
+    value: 15
+    unit: int
+    title: Aircraft in range
+  aircraft.1.callsign:
+    value: N172SP
+    unit: str
+  aircraft.1.type:
+    value: C172
+    unit: str
+  aircraft.1.registration:
+    value: N172SP
+    unit: str
+  aircraft.1.category:
+    value: A1
+    unit: str
+  aircraft.1.bearing:
+    value: 203
+    unit: int
+  aircraft.1.distance:
+    value: 6.1
+    unit: int
+  aircraft.1.altitude:
+    value: 2500
+    unit: int
+  aircraft.1.speed:
+    value: 96
+    unit: int
+  aircraft.1.climb:
+    value: 0
+    unit: int
+  aircraft.1.heading:
+    value: 52
+    unit: int
+  aircraft.2.callsign:
+    value: UAL1432
+    unit: str
+  aircraft.2.type:
+    value: B739
+    unit: str
+  aircraft.2.registration:
+    value: N37408
+    unit: str
+  aircraft.2.category:
+    value: A3
+    unit: str
+  aircraft.2.bearing:
+    value: 12
+    unit: int
+  aircraft.2.distance:
+    value: 8.4
+    unit: int
+  aircraft.2.altitude:
+    value: 3200
+    unit: int
+  aircraft.2.speed:
+    value: 182
+    unit: int
+  aircraft.2.climb:
+    value: -720
+    unit: int
+  aircraft.2.heading:
+    value: 196
+    unit: int
+  aircraft.3.callsign:
+    value: NKS339
+    unit: str
+  aircraft.3.type:
+    value: A20N
+    unit: str
+  aircraft.3.registration:
+    value: N915NK
+    unit: str
+  aircraft.3.category:
+    value: A3
+    unit: str
+  aircraft.3.bearing:
+    value: 332
+    unit: int
+  aircraft.3.distance:
+    value: 9.2
+    unit: int
+  aircraft.3.altitude:
+    value: 4600
+    unit: int
+  aircraft.3.speed:
+    value: 214
+    unit: int
+  aircraft.3.climb:
+    value: 2900
+    unit: int
+  aircraft.3.heading:
+    value: 350
+    unit: int
+  aircraft.4.callsign:
+    value: AAL519
+    unit: str
+  aircraft.4.type:
+    value: A320
+    unit: str
+  aircraft.4.registration:
+    value: N124US
+    unit: str
+  aircraft.4.category:
+    value: A3
+    unit: str
+  aircraft.4.bearing:
+    value: 131
+    unit: int
+  aircraft.4.distance:
+    value: 11.7
+    unit: int
+  aircraft.4.altitude:
+    value: 2100
+    unit: int
+  aircraft.4.speed:
+    value: 162
+    unit: int
+  aircraft.4.climb:
+    value: -640
+    unit: int
+  aircraft.4.heading:
+    value: 312
+    unit: int
+  aircraft.5.callsign:
+    value: DAL871
+    unit: str
+  aircraft.5.type:
+    value: A321
+    unit: str
+  aircraft.5.registration:
+    value: N378DN
+    unit: str
+  aircraft.5.category:
+    value: A3
+    unit: str
+  aircraft.5.bearing:
+    value: 48
+    unit: int
+  aircraft.5.distance:
+    value: 14.9
+    unit: int
+  aircraft.5.altitude:
+    value: 7800
+    unit: int
+  aircraft.5.speed:
+    value: 251
+    unit: int
+  aircraft.5.climb:
+    value: -1400
+    unit: int
+  aircraft.5.heading:
+    value: 224
+    unit: int
+  aircraft.6.callsign:
+    value: RPA4521
+    unit: str
+  aircraft.6.type:
+    value: E75L
+    unit: str
+  aircraft.6.registration:
+    value: N412YX
+    unit: str
+  aircraft.6.category:
+    value: A3
+    unit: str
+  aircraft.6.bearing:
+    value: 251
+    unit: int
+  aircraft.6.distance:
+    value: 17.8
+    unit: int
+  aircraft.6.altitude:
+    value: 9800
+    unit: int
+  aircraft.6.speed:
+    value: 288
+    unit: int
+  aircraft.6.climb:
+    value: 1800
+    unit: int
+  aircraft.6.heading:
+    value: 64
+    unit: int
+  aircraft.7.callsign:
+    value: N911LF
+    unit: str
+  aircraft.7.type:
+    value: EC35
+    unit: str
+  aircraft.7.registration:
+    value: N911LF
+    unit: str
+  aircraft.7.category:
+    value: A7
+    unit: str
+  aircraft.7.bearing:
+    value: 160
+    unit: int
+  aircraft.7.distance:
+    value: 19.4
+    unit: int
+  aircraft.7.altitude:
+    value: 1500
+    unit: int
+  aircraft.7.speed:
+    value: 118
+    unit: int
+  aircraft.7.climb:
+    value: 0
+    unit: int
+  aircraft.7.heading:
+    value: 330
+    unit: int
+  aircraft.8.callsign:
+    value: SWA2210
+    unit: str
+  aircraft.8.type:
+    value: B738
+    unit: str
+  aircraft.8.registration:
+    value: N8671D
+    unit: str
+  aircraft.8.category:
+    value: A3
+    unit: str
+  aircraft.8.bearing:
+    value: 95
+    unit: int
+  aircraft.8.distance:
+    value: 21.3
+    unit: int
+  aircraft.8.altitude:
+    value: 14000
+    unit: int
+  aircraft.8.speed:
+    value: 310
+    unit: int
+  aircraft.8.climb:
+    value: -900
+    unit: int
+  aircraft.8.heading:
+    value: 271
+    unit: int
+  aircraft.9.callsign:
+    value: EDV5120
+    unit: str
+  aircraft.9.type:
+    value: CRJ9
+    unit: str
+  aircraft.9.registration:
+    value: N602LR
+    unit: str
+  aircraft.9.category:
+    value: A3
+    unit: str
+  aircraft.9.bearing:
+    value: 277
+    unit: int
+  aircraft.9.distance:
+    value: 26.4
+    unit: int
+  aircraft.9.altitude:
+    value: 18000
+    unit: int
+  aircraft.9.speed:
+    value: 372
+    unit: int
+  aircraft.9.climb:
+    value: 2200
+    unit: int
+  aircraft.9.heading:
+    value: 118
+    unit: int
+  aircraft.10.callsign:
+    value: PDT6032
+    unit: str
+  aircraft.10.type:
+    value: AT72
+    unit: str
+  aircraft.10.registration:
+    value: N411PD
+    unit: str
+  aircraft.10.category:
+    value: A3
+    unit: str
+  aircraft.10.bearing:
+    value: 189
+    unit: int
+  aircraft.10.distance:
+    value: 28.8
+    unit: int
+  aircraft.10.altitude:
+    value: 15000
+    unit: int
+  aircraft.10.speed:
+    value: 260
+    unit: int
+  aircraft.10.climb:
+    value: 0
+    unit: int
+  aircraft.10.heading:
+    value: 25
+    unit: int
+  aircraft.11.callsign:
+    value: JBU628
+    unit: str
+  aircraft.11.type:
+    value: A320
+    unit: str
+  aircraft.11.registration:
+    value: N821JB
+    unit: str
+  aircraft.11.category:
+    value: A3
+    unit: str
+  aircraft.11.bearing:
+    value: 168
+    unit: int
+  aircraft.11.distance:
+    value: 30.2
+    unit: int
+  aircraft.11.altitude:
+    value: 24000
+    unit: int
+  aircraft.11.speed:
+    value: 398
+    unit: int
+  aircraft.11.climb:
+    value: 0
+    unit: int
+  aircraft.11.heading:
+    value: 7
+    unit: int
+  aircraft.12.callsign:
+    value: AAL100
+    unit: str
+  aircraft.12.type:
+    value: B77W
+    unit: str
+  aircraft.12.registration:
+    value: N735AT
+    unit: str
+  aircraft.12.category:
+    value: A5
+    unit: str
+  aircraft.12.bearing:
+    value: 352
+    unit: int
+  aircraft.12.distance:
+    value: 33.7
+    unit: int
+  aircraft.12.altitude:
+    value: 38000
+    unit: int
+  aircraft.12.speed:
+    value: 467
+    unit: int
+  aircraft.12.climb:
+    value: 0
+    unit: int
+  aircraft.12.heading:
+    value: 172
+    unit: int
+  aircraft.13.callsign:
+    value: FDX1180
+    unit: str
+  aircraft.13.type:
+    value: B763
+    unit: str
+  aircraft.13.registration:
+    value: N296FE
+    unit: str
+  aircraft.13.category:
+    value: A4
+    unit: str
+  aircraft.13.bearing:
+    value: 229
+    unit: int
+  aircraft.13.distance:
+    value: 38.6
+    unit: int
+  aircraft.13.altitude:
+    value: 31000
+    unit: int
+  aircraft.13.speed:
+    value: 452
+    unit: int
+  aircraft.13.climb:
+    value: 0
+    unit: int
+  aircraft.13.heading:
+    value: 88
+    unit: int
+  aircraft.14.callsign:
+    value: LXJ451
+    unit: str
+  aircraft.14.type:
+    value: GLF4
+    unit: str
+  aircraft.14.registration:
+    value: N451LX
+    unit: str
+  aircraft.14.category:
+    value: A3
+    unit: str
+  aircraft.14.bearing:
+    value: 72
+    unit: int
+  aircraft.14.distance:
+    value: 41.0
+    unit: int
+  aircraft.14.altitude:
+    value: 41000
+    unit: int
+  aircraft.14.speed:
+    value: 498
+    unit: int
+  aircraft.14.climb:
+    value: 0
+    unit: int
+  aircraft.14.heading:
+    value: 255
+    unit: int
+  aircraft.15.callsign:
+    value: UPS944
+    unit: str
+  aircraft.15.type:
+    value: B748
+    unit: str
+  aircraft.15.registration:
+    value: N610UP
+    unit: str
+  aircraft.15.category:
+    value: A5
+    unit: str
+  aircraft.15.bearing:
+    value: 304
+    unit: int
+  aircraft.15.distance:
+    value: 44.9
+    unit: int
+  aircraft.15.altitude:
+    value: 36000
+    unit: int
+  aircraft.15.speed:
+    value: 478
+    unit: int
+  aircraft.15.climb:
+    value: 0
+    unit: int
+  aircraft.15.heading:
+    value: 141
+    unit: int
+  aircraft.1.path:
+    value: 1100:225.4:25.67;900:224.3:22.03;700:222.8:18.41;500:220.5:14.80;300:216.7:11.23;100:209.6:7.75;0:203.0:6.10
+    unit: str
+  aircraft.1.military:
+    value: 0
+    unit: int
+  aircraft.2.path:
+    value: 1100:14.8:28.55;900:14.7:24.89;700:14.4:21.22;500:14.1:17.56;300:13.6:13.89;100:12.7:10.23;0:12.0:8.40
+    unit: str
+  aircraft.2.military:
+    value: 0
+    unit: int
+  aircraft.3.path:
+    value: 1100:184.0:11.77;900:190.1:8.26;700:204.8:4.98;500:251.7:2.87;300:308.8:4.32;100:327.7:7.48;0:332.0:9.20
+    unit: str
+  aircraft.3.military:
+    value: 0
+    unit: int
+  aircraft.4.path:
+    value: 1100:131.6:31.87;900:131.6:28.20;700:131.5:24.53;500:131.4:20.87;300:131.3:17.20;100:131.1:13.53;0:131.0:11.70
+    unit: str
+  aircraft.4.military:
+    value: 1
+    unit: int
+  aircraft.5.path:
+    value: 1100:45.7:35.05;900:45.9:31.38;700:46.1:27.72;500:46.5:24.05;300:46.9:20.39;100:47.6:16.73;0:48.0:14.90
+    unit: str
+  aircraft.5.military:
+    value: 0
+    unit: int
+  aircraft.6.path:
+    value: 1100:247.3:37.90;900:247.6:34.24;700:248.1:30.58;500:248.6:26.92;300:249.3:23.27;100:250.3:19.62;0:251.0:17.80
+    unit: str
+  aircraft.6.military:
+    value: 0
+    unit: int
+  aircraft.7.path:
+    value: 1100:154.9:39.42;900:155.4:35.76;700:156.0:32.12;500:156.8:28.47;300:157.8:24.83;100:159.1:21.21;0:160.0:19.40
+    unit: str
+  aircraft.7.military:
+    value: 0
+    unit: int
+  aircraft.8.path:
+    value: 1100:93.1:41.44;900:93.3:37.78;700:93.5:34.11;500:93.8:30.45;300:94.2:26.79;100:94.7:23.13;0:95.0:21.30
+    unit: str
+  aircraft.8.military:
+    value: 0
+    unit: int
+  aircraft.9.path:
+    value: 1100:286.1:45.80;900:285.1:42.22;700:283.8:38.66;500:282.4:35.11;300:280.6:31.60;100:278.3:28.12;0:277.0:26.40
+    unit: str
+  aircraft.9.military:
+    value: 1
+    unit: int
+  aircraft.10.path:
+    value: 1100:195.6:48.51;900:194.8:44.89;700:193.9:41.29;500:192.8:37.70;300:191.5:34.12;100:189.9:30.57;0:189.0:28.80
+    unit: str
+  aircraft.10.military:
+    value: 0
+    unit: int
+  aircraft.11.path:
+    value: 1100:175.6:49.70;900:174.7:46.12;700:173.6:42.54;500:172.4:38.98;300:170.9:35.45;100:169.1:31.94;0:168.0:30.20
+    unit: str
+  aircraft.11.military:
+    value: 0
+    unit: int
+  aircraft.12.path:
+    value: 1100:352.0:53.87;900:352.0:50.20;700:352.0:46.53;500:352.0:42.87;300:352.0:39.20;100:352.0:35.53;0:352.0:33.70
+    unit: str
+  aircraft.12.military:
+    value: 0
+    unit: int
+  aircraft.13.path:
+    value: 1100:242.2:55.74;900:240.4:52.46;700:238.4:49.24;500:236.2:46.09;300:233.6:43.01;100:230.7:40.04;0:229.0:38.60
+    unit: str
+  aircraft.13.military:
+    value: 0
+    unit: int
+  aircraft.14.path:
+    value: 1100:73.0:61.15;900:72.9:57.48;700:72.7:53.82;500:72.5:50.16;300:72.4:46.49;100:72.1:42.83;0:72.0:41.00
+    unit: str
+  aircraft.14.military:
+    value: 0
+    unit: int
+  aircraft.15.path:
+    value: 1100:309.2:64.46;900:308.5:60.87;700:307.8:57.30;500:306.9:53.73;300:305.8:50.19;100:304.7:46.66;0:304.0:44.90
+    unit: str
+  aircraft.15.military:
+    value: 0
+    unit: int

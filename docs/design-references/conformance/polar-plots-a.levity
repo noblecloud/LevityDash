@@ -1,0 +1,475 @@
+# Conformance: polar rose / trail / clock, every plot option (window, sectors, rings, min/max, gradient, accent, style, facing, span, top, smooth, stamps, legend, marks, compass, expression keys).
+# Scenario: scenarios/polar-board.yaml (polar-day series). Render 1800x1100.
+# Render: render_dashboard.py OUT.png --levity THIS --scenario polar-board --size 1800x1100 --freeze-time 2026-12-06T15:00:00 --settle 8
+theme: default
+items:
+- type: group
+  geometry: {x: 0.500%, y: 0.500%, width: 13.800%, height: 24.450%}
+  items:
+  - type: text
+    text: rose defaults
+    alignment: CenterLeft
+    color: $muted
+    font: $mono
+    geometry: {x: 2.000%, y: 0.500%, width: 96.000%, height: 8.000%}
+  - type: polar
+    plot: rose
+    direction: environment.wind.direction.direction
+    speed: environment.wind.speed.speed
+    geometry: {x: 0.000%, y: 9.000%, width: 100.000%, height: 91.000%}
+  border: {enabled: true, color: $rule, weight: 1, radius: 0}
+- type: group
+  geometry: {x: 14.700%, y: 0.500%, width: 13.800%, height: 24.450%}
+  items:
+  - type: text
+    text: rose sectors 8
+    alignment: CenterLeft
+    color: $muted
+    font: $mono
+    geometry: {x: 2.000%, y: 0.500%, width: 96.000%, height: 8.000%}
+  - type: polar
+    plot: rose
+    direction: environment.wind.direction.direction
+    speed: environment.wind.speed.speed
+    sectors: 8
+    geometry: {x: 0.000%, y: 9.000%, width: 100.000%, height: 91.000%}
+  border: {enabled: true, color: $rule, weight: 1, radius: 0}
+- type: group
+  geometry: {x: 28.900%, y: 0.500%, width: 13.800%, height: 24.450%}
+  items:
+  - type: text
+    text: rose sectors 32
+    alignment: CenterLeft
+    color: $muted
+    font: $mono
+    geometry: {x: 2.000%, y: 0.500%, width: 96.000%, height: 8.000%}
+  - type: polar
+    plot: rose
+    direction: environment.wind.direction.direction
+    speed: environment.wind.speed.speed
+    sectors: 32
+    geometry: {x: 0.000%, y: 9.000%, width: 100.000%, height: 91.000%}
+  border: {enabled: true, color: $rule, weight: 1, radius: 0}
+- type: group
+  geometry: {x: 43.100%, y: 0.500%, width: 13.800%, height: 24.450%}
+  items:
+  - type: text
+    text: rose rings 2, max 40
+    alignment: CenterLeft
+    color: $muted
+    font: $mono
+    geometry: {x: 2.000%, y: 0.500%, width: 96.000%, height: 8.000%}
+  - type: polar
+    plot: rose
+    direction: environment.wind.direction.direction
+    speed: environment.wind.speed.speed
+    rings: 2
+    max: 40
+    geometry: {x: 0.000%, y: 9.000%, width: 100.000%, height: 91.000%}
+  border: {enabled: true, color: $rule, weight: 1, radius: 0}
+- type: group
+  geometry: {x: 57.300%, y: 0.500%, width: 13.800%, height: 24.450%}
+  items:
+  - type: text
+    text: rose style vivid + gradient
+    alignment: CenterLeft
+    color: $muted
+    font: $mono
+    geometry: {x: 2.000%, y: 0.500%, width: 96.000%, height: 8.000%}
+  - type: polar
+    plot: rose
+    direction: environment.wind.direction.direction
+    speed: environment.wind.speed.speed
+    style: vivid
+    gradient:
+    - {at: 0, color: '#1a8cff'}
+    - {at: 8, color: '#14e3c0'}
+    - {at: 14, color: '#ffd400'}
+    - {at: 20, color: '#ff9124'}
+    - {at: 28, color: '#ff3048'}
+    geometry: {x: 0.000%, y: 9.000%, width: 100.000%, height: 91.000%}
+  border: {enabled: true, color: $rule, weight: 1, radius: 0}
+- type: group
+  geometry: {x: 71.500%, y: 0.500%, width: 13.800%, height: 24.450%}
+  items:
+  - type: text
+    text: rose facing S, legend false
+    alignment: CenterLeft
+    color: $muted
+    font: $mono
+    geometry: {x: 2.000%, y: 0.500%, width: 96.000%, height: 8.000%}
+  - type: polar
+    plot: rose
+    direction: environment.wind.direction.direction
+    speed: environment.wind.speed.speed
+    facing: S
+    legend: false
+    geometry: {x: 0.000%, y: 9.000%, width: 100.000%, height: 91.000%}
+  border: {enabled: true, color: $rule, weight: 1, radius: 0}
+- type: group
+  geometry: {x: 85.700%, y: 0.500%, width: 13.800%, height: 24.450%}
+  items:
+  - type: text
+    text: rose window 24h
+    alignment: CenterLeft
+    color: $muted
+    font: $mono
+    geometry: {x: 2.000%, y: 0.500%, width: 96.000%, height: 8.000%}
+  - type: polar
+    plot: rose
+    direction: environment.wind.direction.direction
+    speed: environment.wind.speed.speed
+    window: 24h
+    geometry: {x: 0.000%, y: 9.000%, width: 100.000%, height: 91.000%}
+  border: {enabled: true, color: $rule, weight: 1, radius: 0}
+- type: group
+  geometry: {x: 0.500%, y: 25.350%, width: 13.800%, height: 24.450%}
+  items:
+  - type: text
+    text: rose window 3d, rings 6
+    alignment: CenterLeft
+    color: $muted
+    font: $mono
+    geometry: {x: 2.000%, y: 0.500%, width: 96.000%, height: 8.000%}
+  - type: polar
+    plot: rose
+    direction: environment.wind.direction.direction
+    speed: environment.wind.speed.speed
+    window: 3d
+    rings: 6
+    geometry: {x: 0.000%, y: 9.000%, width: 100.000%, height: 91.000%}
+  border: {enabled: true, color: $rule, weight: 1, radius: 0}
+- type: group
+  geometry: {x: 14.700%, y: 25.350%, width: 13.800%, height: 24.450%}
+  items:
+  - type: text
+    text: rose accent (no gradient)
+    alignment: CenterLeft
+    color: $muted
+    font: $mono
+    geometry: {x: 2.000%, y: 0.500%, width: 96.000%, height: 8.000%}
+  - type: polar
+    plot: rose
+    direction: environment.wind.direction.direction
+    speed: environment.wind.speed.speed
+    accent: '#ff2bd6'
+    geometry: {x: 0.000%, y: 9.000%, width: 100.000%, height: 91.000%}
+  border: {enabled: true, color: $rule, weight: 1, radius: 0}
+- type: group
+  geometry: {x: 28.900%, y: 25.350%, width: 13.800%, height: 24.450%}
+  items:
+  - type: text
+    text: rose facing 90, sectors 12
+    alignment: CenterLeft
+    color: $muted
+    font: $mono
+    geometry: {x: 2.000%, y: 0.500%, width: 96.000%, height: 8.000%}
+  - type: polar
+    plot: rose
+    direction: environment.wind.direction.direction
+    speed: environment.wind.speed.speed
+    facing: 90
+    sectors: 12
+    gradient:
+    - {at: 0, color: '#1a8cff'}
+    - {at: 8, color: '#14e3c0'}
+    - {at: 14, color: '#ffd400'}
+    - {at: 20, color: '#ff9124'}
+    - {at: 28, color: '#ff3048'}
+    geometry: {x: 0.000%, y: 9.000%, width: 100.000%, height: 91.000%}
+  border: {enabled: true, color: $rule, weight: 1, radius: 0}
+- type: group
+  geometry: {x: 43.100%, y: 25.350%, width: 13.800%, height: 24.450%}
+  items:
+  - type: text
+    text: rose window +24h
+    alignment: CenterLeft
+    color: $muted
+    font: $mono
+    geometry: {x: 2.000%, y: 0.500%, width: 96.000%, height: 8.000%}
+  - type: polar
+    plot: rose
+    direction: environment.wind.direction.direction
+    speed: environment.wind.speed.speed
+    window: +24h
+    geometry: {x: 0.000%, y: 9.000%, width: 100.000%, height: 91.000%}
+  border: {enabled: true, color: $rule, weight: 1, radius: 0}
+- type: group
+  geometry: {x: 57.300%, y: 25.350%, width: 13.800%, height: 24.450%}
+  items:
+  - type: text
+    text: rose max 10 (clipped petals)
+    alignment: CenterLeft
+    color: $muted
+    font: $mono
+    geometry: {x: 2.000%, y: 0.500%, width: 96.000%, height: 8.000%}
+  - type: polar
+    plot: rose
+    direction: environment.wind.direction.direction
+    speed: environment.wind.speed.speed
+    max: 10
+    geometry: {x: 0.000%, y: 9.000%, width: 100.000%, height: 91.000%}
+  border: {enabled: true, color: $rule, weight: 1, radius: 0}
+- type: group
+  geometry: {x: 71.500%, y: 25.350%, width: 13.800%, height: 24.450%}
+  items:
+  - type: text
+    text: trail defaults
+    alignment: CenterLeft
+    color: $muted
+    font: $mono
+    geometry: {x: 2.000%, y: 0.500%, width: 96.000%, height: 8.000%}
+  - type: polar
+    plot: trail
+    direction: environment.wind.direction.direction
+    speed: environment.wind.speed.speed
+    geometry: {x: 0.000%, y: 9.000%, width: 100.000%, height: 91.000%}
+  border: {enabled: true, color: $rule, weight: 1, radius: 0}
+- type: group
+  geometry: {x: 85.700%, y: 25.350%, width: 13.800%, height: 24.450%}
+  items:
+  - type: text
+    text: trail vivid + gradient
+    alignment: CenterLeft
+    color: $muted
+    font: $mono
+    geometry: {x: 2.000%, y: 0.500%, width: 96.000%, height: 8.000%}
+  - type: polar
+    plot: trail
+    direction: environment.wind.direction.direction
+    speed: environment.wind.speed.speed
+    style: vivid
+    gradient:
+    - {at: 0, color: '#1a8cff'}
+    - {at: 8, color: '#14e3c0'}
+    - {at: 14, color: '#ffd400'}
+    - {at: 20, color: '#ff9124'}
+    - {at: 28, color: '#ff3048'}
+    geometry: {x: 0.000%, y: 9.000%, width: 100.000%, height: 91.000%}
+  border: {enabled: true, color: $rule, weight: 1, radius: 0}
+- type: group
+  geometry: {x: 0.500%, y: 50.200%, width: 13.800%, height: 24.450%}
+  items:
+  - type: text
+    text: trail facing S
+    alignment: CenterLeft
+    color: $muted
+    font: $mono
+    geometry: {x: 2.000%, y: 0.500%, width: 96.000%, height: 8.000%}
+  - type: polar
+    plot: trail
+    direction: environment.wind.direction.direction
+    speed: environment.wind.speed.speed
+    facing: S
+    geometry: {x: 0.000%, y: 9.000%, width: 100.000%, height: 91.000%}
+  border: {enabled: true, color: $rule, weight: 1, radius: 0}
+- type: group
+  geometry: {x: 14.700%, y: 50.200%, width: 13.800%, height: 24.450%}
+  items:
+  - type: text
+    text: trail window 24h, max 25
+    alignment: CenterLeft
+    color: $muted
+    font: $mono
+    geometry: {x: 2.000%, y: 0.500%, width: 96.000%, height: 8.000%}
+  - type: polar
+    plot: trail
+    direction: environment.wind.direction.direction
+    speed: environment.wind.speed.speed
+    window: 24h
+    max: 25
+    geometry: {x: 0.000%, y: 9.000%, width: 100.000%, height: 91.000%}
+  border: {enabled: true, color: $rule, weight: 1, radius: 0}
+- type: group
+  geometry: {x: 28.900%, y: 50.200%, width: 13.800%, height: 24.450%}
+  items:
+  - type: text
+    text: trail window 3d, rings 2
+    alignment: CenterLeft
+    color: $muted
+    font: $mono
+    geometry: {x: 2.000%, y: 0.500%, width: 96.000%, height: 8.000%}
+  - type: polar
+    plot: trail
+    direction: environment.wind.direction.direction
+    speed: environment.wind.speed.speed
+    window: 3d
+    rings: 2
+    geometry: {x: 0.000%, y: 9.000%, width: 100.000%, height: 91.000%}
+  border: {enabled: true, color: $rule, weight: 1, radius: 0}
+- type: group
+  geometry: {x: 43.100%, y: 50.200%, width: 13.800%, height: 24.450%}
+  items:
+  - type: text
+    text: trail legend false, marks false
+    alignment: CenterLeft
+    color: $muted
+    font: $mono
+    geometry: {x: 2.000%, y: 0.500%, width: 96.000%, height: 8.000%}
+  - type: polar
+    plot: trail
+    direction: environment.wind.direction.direction
+    speed: environment.wind.speed.speed
+    legend: false
+    marks: false
+    geometry: {x: 0.000%, y: 9.000%, width: 100.000%, height: 91.000%}
+  border: {enabled: true, color: $rule, weight: 1, radius: 0}
+- type: group
+  geometry: {x: 57.300%, y: 50.200%, width: 13.800%, height: 24.450%}
+  items:
+  - type: text
+    text: trail smooth false
+    alignment: CenterLeft
+    color: $muted
+    font: $mono
+    geometry: {x: 2.000%, y: 0.500%, width: 96.000%, height: 8.000%}
+  - type: polar
+    plot: trail
+    direction: environment.wind.direction.direction
+    speed: environment.wind.speed.speed
+    smooth: false
+    geometry: {x: 0.000%, y: 9.000%, width: 100.000%, height: 91.000%}
+  border: {enabled: true, color: $rule, weight: 1, radius: 0}
+- type: group
+  geometry: {x: 71.500%, y: 50.200%, width: 13.800%, height: 24.450%}
+  items:
+  - type: text
+    text: trail accent, facing 270
+    alignment: CenterLeft
+    color: $muted
+    font: $mono
+    geometry: {x: 2.000%, y: 0.500%, width: 96.000%, height: 8.000%}
+  - type: polar
+    plot: trail
+    direction: environment.wind.direction.direction
+    speed: environment.wind.speed.speed
+    accent: '#00f0ff'
+    facing: 270
+    geometry: {x: 0.000%, y: 9.000%, width: 100.000%, height: 91.000%}
+  border: {enabled: true, color: $rule, weight: 1, radius: 0}
+- type: group
+  geometry: {x: 85.700%, y: 50.200%, width: 13.800%, height: 24.450%}
+  items:
+  - type: text
+    text: trail stamps 12
+    alignment: CenterLeft
+    color: $muted
+    font: $mono
+    geometry: {x: 2.000%, y: 0.500%, width: 96.000%, height: 8.000%}
+  - type: polar
+    plot: trail
+    direction: environment.wind.direction.direction
+    speed: environment.wind.speed.speed
+    stamps: 12
+    geometry: {x: 0.000%, y: 9.000%, width: 100.000%, height: 91.000%}
+  border: {enabled: true, color: $rule, weight: 1, radius: 0}
+- type: group
+  geometry: {x: 0.500%, y: 75.050%, width: 13.800%, height: 24.450%}
+  items:
+  - type: text
+    text: trail speed = max(speed, 12)
+    alignment: CenterLeft
+    color: $muted
+    font: $mono
+    geometry: {x: 2.000%, y: 0.500%, width: 96.000%, height: 8.000%}
+  - type: polar
+    plot: trail
+    direction: environment.wind.direction.direction
+    speed: max(environment.wind.speed.speed, 12)
+    geometry: {x: 0.000%, y: 9.000%, width: 100.000%, height: 91.000%}
+  border: {enabled: true, color: $rule, weight: 1, radius: 0}
+- type: group
+  geometry: {x: 14.700%, y: 75.050%, width: 13.800%, height: 24.450%}
+  items:
+  - type: text
+    text: trail window +24h
+    alignment: CenterLeft
+    color: $muted
+    font: $mono
+    geometry: {x: 2.000%, y: 0.500%, width: 96.000%, height: 8.000%}
+  - type: polar
+    plot: trail
+    direction: environment.wind.direction.direction
+    speed: environment.wind.speed.speed
+    window: +24h
+    geometry: {x: 0.000%, y: 9.000%, width: 100.000%, height: 91.000%}
+  border: {enabled: true, color: $rule, weight: 1, radius: 0}
+- type: group
+  geometry: {x: 28.900%, y: 75.050%, width: 13.800%, height: 24.450%}
+  items:
+  - type: text
+    text: trail compass 16
+    alignment: CenterLeft
+    color: $muted
+    font: $mono
+    geometry: {x: 2.000%, y: 0.500%, width: 96.000%, height: 8.000%}
+  - type: polar
+    plot: trail
+    direction: environment.wind.direction.direction
+    speed: environment.wind.speed.speed
+    compass: 16
+    geometry: {x: 0.000%, y: 9.000%, width: 100.000%, height: 91.000%}
+  border: {enabled: true, color: $rule, weight: 1, radius: 0}
+- type: group
+  geometry: {x: 43.100%, y: 75.050%, width: 13.800%, height: 24.450%}
+  items:
+  - type: text
+    text: clock defaults
+    alignment: CenterLeft
+    color: $muted
+    font: $mono
+    geometry: {x: 2.000%, y: 0.500%, width: 96.000%, height: 8.000%}
+  - type: polar
+    plot: clock
+    key: environment.temperature.temperature
+    geometry: {x: 0.000%, y: 9.000%, width: 100.000%, height: 91.000%}
+  border: {enabled: true, color: $rule, weight: 1, radius: 0}
+- type: group
+  geometry: {x: 57.300%, y: 75.050%, width: 13.800%, height: 24.450%}
+  items:
+  - type: text
+    text: clock span 12
+    alignment: CenterLeft
+    color: $muted
+    font: $mono
+    geometry: {x: 2.000%, y: 0.500%, width: 96.000%, height: 8.000%}
+  - type: polar
+    plot: clock
+    key: environment.temperature.temperature
+    span: 12
+    geometry: {x: 0.000%, y: 9.000%, width: 100.000%, height: 91.000%}
+  border: {enabled: true, color: $rule, weight: 1, radius: 0}
+- type: group
+  geometry: {x: 71.500%, y: 75.050%, width: 13.800%, height: 24.450%}
+  items:
+  - type: text
+    text: clock top midnight
+    alignment: CenterLeft
+    color: $muted
+    font: $mono
+    geometry: {x: 2.000%, y: 0.500%, width: 96.000%, height: 8.000%}
+  - type: polar
+    plot: clock
+    key: environment.temperature.temperature
+    top: midnight
+    geometry: {x: 0.000%, y: 9.000%, width: 100.000%, height: 91.000%}
+  border: {enabled: true, color: $rule, weight: 1, radius: 0}
+- type: group
+  geometry: {x: 85.700%, y: 75.050%, width: 13.800%, height: 24.450%}
+  items:
+  - type: text
+    text: clock gradient (°F stops)
+    alignment: CenterLeft
+    color: $muted
+    font: $mono
+    geometry: {x: 2.000%, y: 0.500%, width: 96.000%, height: 8.000%}
+  - type: polar
+    plot: clock
+    key: environment.temperature.temperature
+    gradient:
+    - {at: 48°F, color: '#7a5cff'}
+    - {at: 58°F, color: '#14e3c0'}
+    - {at: 66°F, color: '#ffd400'}
+    - {at: 72°F, color: '#ff3048'}
+    geometry: {x: 0.000%, y: 9.000%, width: 100.000%, height: 91.000%}
+  border: {enabled: true, color: $rule, weight: 1, radius: 0}

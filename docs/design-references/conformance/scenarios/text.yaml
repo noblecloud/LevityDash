@@ -1,0 +1,64 @@
+# Made-up readings for the text conformance boards (docs/design-references/conformance/text-*.levity).
+# Chosen so one board can show a hot, a cold, a negative, a zero, a trace and a missing reading side by side.
+# Render: render_dashboard.py OUT.png --levity text-X.levity --scenario docs/design-references/conformance/scenarios/text.yaml
+# `environment.temperature.heatIndex` is left out on purpose: the boards read it to show a placeholder.
+name: text
+description: 'Hot 99.6, mild 72.4, cold 9.5, below zero -13.25, dry zero rain, trace rain, 0.1 percent cloud, UV 10; no heat index.'
+keys:
+  environment.temperature.temperature:
+    value: 72.4
+    unit: f
+  environment.temperature.feelsLike:
+    value: 99.6
+    unit: f
+  environment.temperature.dewpoint:
+    value: 9.5
+    unit: f
+  environment.temperature.high:
+    value: 101
+    unit: f
+  environment.temperature.low:
+    value: -13.25
+    unit: f
+  environment.humidity.humidity:
+    value: 44
+    unit: '%'
+  environment.pressure.pressure:
+    value: 29.98
+    unit: inHg
+  environment.wind.speed.speed:
+    value: 7.9
+    unit: [mi, hr]
+    type: wind
+  environment.wind.speed.gust:
+    value: 13.7
+    unit: [mi, hr]
+    type: wind
+  environment.wind.direction.direction:
+    value: 215
+    unit: º
+    type: direction
+  environment.clouds.cover.cover:
+    value: 0.1
+    unit: '%c'
+    type: cloudCover
+  environment.precipitation.precipitation:
+    value: 0
+    unit: [mm, hr]
+    type: precipitationHourly
+    title: Rain zero
+  environment.precipitation.max:
+    value: 0.1
+    unit: [mm, hr]
+    type: precipitationRate
+    title: Rain trace
+  environment.precipitation.rate:
+    value: 0.5
+    unit: [mm, hr]
+    type: precipitationRate
+    title: Rain light
+  environment.light.uvi:
+    value: 10
+    unit: uvi
+    type: index
+    title: UV Index
