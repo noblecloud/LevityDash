@@ -387,6 +387,9 @@ class CloudSkyLayer(QCanvasPainterWidget):
 		packed, (low, mid, high, storm) = self._types(mode)
 		sunAz = math.radians(((self.sunAz - self.facing) + 180.0) % 360.0 - 180.0)
 		sunEl = math.radians(self.inputs.get('sun') or 0.0)
+		if abs((self.inputs.get('sun') or 0.0) - getattr(self, '_loggedEl', 999.0)) > 1.0:
+			self._loggedEl = self.inputs.get('sun') or 0.0
+			log.warning(f'sky sun elevation {self._loggedEl:.1f} deg ({math.degrees(sunEl):.1f} rad)')
 		wind = self._windAngle()
 		self.brush.setData1(QVector4D(w, h, self.o['clouds-wisp'], self._viewCode()))
 		self.brush.setData2(QVector4D(sunAz, sunEl, wind, self._windSpeed()))
