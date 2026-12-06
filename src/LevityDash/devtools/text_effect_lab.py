@@ -16,7 +16,8 @@ dark ground can be chosen). Right: the controls.
 - Light: a fake sun through a day (`lib/light.override`), the facing direction, the moon or no light, or the real sky.
 - Change animation: every style of `lib/ui/value_change.py`, its duration, and a button that changes the value so it plays.
 - Presets: the shipped looks from `text-effects.levity` and the `milk-clock` preset, plus more liquids (honey,
-  chocolate, bubblegum, slime, silver, lava), a hovering milk, retro 3D and a far shadow.
+  chocolate, bubblegum, slime, silver, lava, strawberry milk, matcha, caramel, red enamel, black ink, blue gel,
+  marshmallow, grape jelly), a hovering milk, retro 3D and a far shadow.
 - Copy code / Save as write the `text-effect:` (and `font-axes`, `change-animation`) YAML with only what differs from the
   defaults; Save PNG writes the preview at 2x in full colour.
 
@@ -81,6 +82,16 @@ GROUNDS = {
 	'dark':  {'gradient': {0.0: '#0c1018', 1.0: '#232b3a'}, 'angle': 170},
 }
 GROUND_NAMES = (('dusk', 'Dusk'), ('sky', 'Sky'), ('light', 'Light'), ('dark', 'Dark'))
+
+def _liquid(color: str, shade: str, spread=0.018, liq=0.7, visc=0.8, gloss=0.7, shine=0.6, drop='#0c1424', depth=0.05,
+            duration=0.9, **goo) -> dict:
+	"""A liquid preset: a lit `goo` in `color`, a bevel in the darker `shade` and a soft drop shadow."""
+	return {'color': color, 'change': {'style': 'goo', 'duration': duration}, 'effects': [
+		{'style': 'goo', 'spread': spread, 'liquidity': liq, 'viscosity': visc, 'gloss': gloss, 'shine': shine, **goo},
+		{'style': 'bevel', 'depth': depth, 'color': shade},
+		{'style': 'shadow', 'depth': 0.18, 'softness': 0.09, 'color': drop},
+	]}
+
 
 #: The shipped looks (`text-effects.levity`'s cells and the `milk-clock` preset), then more liquids and a few more
 #: shapes of the other styles.
@@ -172,6 +183,14 @@ PRESETS = {
 			{'style': 'shadow', 'depth': 0.1, 'softness': 0.12, 'color': '#1a0400'},
 		],
 	},
+	'Strawberry milk': _liquid('#ffc2cf', '#b8647a', spread=0.012, gloss=0.2, shine=0.4, hover=0.04),
+	'Matcha latte': _liquid('#bcd68a', '#5d7a37', spread=0.016, liq=0.8, visc=0.8, gloss=0.35, shine=0.35, relief=0.9),
+	'Caramel': _liquid('#c8751c', '#5a2a00', spread=0.016, liq=0.7, visc=0.9, gloss=1.1, shine=0.75, drop='#1c0e00', blur=0.016, blurAspect=3.5, rim=0.5, duration=1.6),
+	'Red enamel': _liquid('#d8182b', '#4d0008', spread=0.018, liq=0.7, visc=0.7, gloss=1.4, shine=0.85, rim=0.35),
+	'Black ink': _liquid('#141824', '#000000', spread=0.02, liq=1.0, visc=0.3, gloss=1.2, shine=0.85, rim=0.7),
+	'Blue gel': _liquid('#3fa9f5cc', '#0b4f8f', spread=0.022, liq=0.8, visc=0.8, gloss=1.5, shine=0.8, rim=1.0, relief=1.2, depth=0.07),
+	'Marshmallow': _liquid('#fff1f4', '#c79aa8', spread=0.028, liq=0.4, visc=1.0, gloss=0.15, shine=0.2, ambient=0.3, relief=1.3, dome=0.1, depth=0.08),
+	'Grape jelly': _liquid('#7b3fc4', '#2a0a55', spread=0.022, liq=0.7, visc=0.85, gloss=1.2, shine=0.75, rim=0.8, wobble=0.01, wobbleSize=0.5, wobbleSpeed=0.6),
 	'Retro 3D': {
 		'text': '4:30', 'color': '#ffd447',
 		'effects': [{'style': 'extrude', 'depth': 0.14, 'color': '#d1495b'}],
