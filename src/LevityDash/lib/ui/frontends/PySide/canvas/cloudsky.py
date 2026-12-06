@@ -364,6 +364,9 @@ class CloudSky(QObject):
 
 	def resized(self):
 		self._fresh = True
+		# The picture frost glass refracts was composed (and read back) at the old size, and is kept for `glass-refresh`
+		# seconds: a window that grew from its first small size left the cards looking at a stale, black frame (12-06).
+		self._glassAt = 0.0
 
 	# -- drawing ------------------------------------------------------------------------------------------------
 
