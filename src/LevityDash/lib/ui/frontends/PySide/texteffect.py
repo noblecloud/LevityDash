@@ -542,8 +542,14 @@ class TextEffectLayer:
 	def _gooPicture(self, ctx, blob, split: bool = False):
 		"""One finished picture of a goo blob: its ink lit as a surface (or the bevel's strips), the shadow cast under
 		it, the opacity, then averaged back down from the supersampled size."""
+		body, ground = self._gooArrays(ctx, blob, split)
+		body = self._gooPixmap(ctx, body)
+		return (body, self._gooPixmap(ctx, ground)) if split else body
+
+	def _gooArrays(self, ctx, blob, split: bool = False):
+		"""The numpy half of `_gooPicture`: (body, ground or None) as float RGBA arrays. Touches no Qt object that
+		is not already read, so a change animation can make its frames on a worker thread."""
 		import numpy as np
-		from PySide6.QtGui import QImage, QPixmap
 		from LevityDash.lib.ui.raised import _blur
 		effect, bevel, shadow, ink, px = ctx.effect, ctx.bevel, ctx.shadow, ctx.ink, ctx.px
 		H, W = blob.shape
@@ -561,8 +567,9 @@ class TextEffectLayer:
 			sc = _colour(shadow.color, QColor(0, 0, 0))
 			out[..., 0], out[..., 1], out[..., 2] = sc.redF() * cast, sc.greenF() * cast, sc.blueF() * cast
 			out[..., 3] = cast
+		ground = None
 		if split:   # the shadow as a picture of its own, so the blob can hover over it
-			ground = self._gooPixmap(ctx, out)
+			ground = out
 			out = np.zeros((H, W, 4), np.float32)
 		inv = 1.0 - blob
 		out[..., :3] = rgb * blob[..., None] + out[..., :3] * inv[..., None]
@@ -571,8 +578,7 @@ class TextEffectLayer:
 		if alpha != 1.0:
 			# `strength` is the blob's opacity: below 1 it lets the dashboard background through, as one picture.
 			out *= alpha
-		body = self._gooPixmap(ctx, out)
-		return (body, ground) if split else body
+		return out, ground
 
 	@staticmethod
 	def _gooPixmap(ctx, out):
@@ -631,6 +637,25 @@ class TextEffectLayer:
 				blob = np.clip((blurred - 0.3 * max(1 - k, k)) * 40.0 + 0.5, 0, 1)
 			return self._gooPicture(ctx, blob, split=effect.hover > 0)
 
+		def arrays(i: int):
+			"""Frame i as arrays (`_gooArrays`), for a worker thread; `picture.pixmaps(arrays)` finishes it on the GUI thread."""
+			t = i / (frames - 1)
+			k = t * t * (3 - 2 * t)
+			if i == 0:
+				blob = a
+			elif i == frames - 1:
+				blob = b
+			else:
+				blurred = _blur(a * (1 - k) + b * k, max(1.0, radius * math.sin(math.pi * t)))
+				blob = np.clip((blurred - 0.3 * max(1 - k, k)) * 40.0 + 0.5, 0, 1)
+			return self._gooArrays(ctx, blob, split=effect.hover > 0)
+
+		def pixmaps(made):
+			body, ground = made
+			body = self._gooPixmap(ctx, body)
+			return (body, self._gooPixmap(ctx, ground)) if ground is not None else body
+
+		picture.arrays, picture.pixmaps = arrays, pixmaps
 		return picture, ctx
 
 	def hoverLift(self) -> float:
