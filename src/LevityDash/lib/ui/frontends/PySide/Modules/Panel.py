@@ -61,6 +61,9 @@ if TYPE_CHECKING:
 	from LevityDash.lib.ui.frontends.PySide.Modules.Displays.Text import Text
 
 
+GLASS_DAY_STRENGTH = 0.66
+
+
 class _GlassFaces:
 	"""One worker thread that builds glass faces (numpy, off the GUI thread) and hands each back on the GUI thread.
 
@@ -291,7 +294,8 @@ class Border(QGraphicsPathItem, Stateful, tag=...):
 		from dataclasses import replace
 		from LevityDash.lib import light as lightlib
 		light = lightlib.current()
-		strength = round(max(0.0, min(1.0, light.strength)) * 20) / 20
+		# Full daylight counts as 0.66 (Neal's pick, 12-06): the pane never goes all the way to its daytime look.
+		strength = round(max(0.0, min(GLASS_DAY_STRENGTH, light.strength)) * 20) / 20
 		toward = glass.light
 		if light.body != 'fixed':
 			from LevityDash.lib import facing as facinglib
