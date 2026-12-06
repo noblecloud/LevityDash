@@ -176,7 +176,7 @@ def _liquid(big, pad, w, h, rad, sdf, glass: Glass, short, squircle, collect: Op
 	# lose their arc once the inset passes the corner radius, and every contour deeper than that is a sharp
 	# rectangle: that corner is the diagonal crease the bend used to fold. With the radius kept at the bevel width
 	# every contour stays an arc, and the slight blur removes the C0 kink where an arc meets a side.
-	sdf = boxBlur(roundedRectDistance(w, h, min(max(rad, depth), min(w, h) / 2), squircle).astype(np.float32), 1.5)
+	smoothField = boxBlur(sdf.astype(np.float32), 1.5)  # only for the normals: the true boundary keeps the bevel's shape
 	soft = boxBlur(big, max(1.0, glass.blur * short * .5))
 	ys, xs = np.mgrid[0:h, 0:w].astype(np.float32)
 	fx, fy = xs + .5 - w / 2, ys + .5 - h / 2
@@ -184,20 +184,21 @@ def _liquid(big, pad, w, h, rad, sdf, glass: Glass, short, squircle, collect: Op
 	# joining one side's normal to the corner's left a hard diagonal seam that the bend then folded like a crease.
 	turn = min(max(rad, depth), min(w, h) / 2)
 	qx, qy = np.abs(fx) - w / 2 + turn, np.abs(fy) - h / 2 + turn
-	gy, gx = np.gradient(sdf)
+	x = boxBlur(np.clip(-sdf / depth, 0, 1).astype(np.float32), max(1.5, depth * .22))  # the kink in the height map, smoothed
+	gy, gx = np.gradient(-x)  # the way up the smoothed bevel: continuous through every corner
 	length = np.maximum(np.hypot(gx, gy), 1e-6)
 	ox = (gx / length).astype(np.float32)
 	oy = (gy / length).astype(np.float32)
-	x = np.clip(-sdf / depth, 0, 1)
 	zoom = max(.25, glass.zoom)
 	u = 1 - x
 	# How hard the bevel squeezes the ground in: the reach is a full `bend` of the bevel at the rim, so raising it
 	# thickens the effect without widening the bevel.
 	pull = 1.15 * min(glass.bend, 1.0) * depth * u * u * (1 + u)
-	# In a corner every pixel pulls toward the same point and the ground gathers into a bright pillow there; split
-	# into colours it reads as a rainbow blob, so the corners keep their colour together.
+	# A corner bends hardest: two sides meet there, so the ground is dragged from both. Split into colours the same
+	# gather reads as a rainbow blob, so the corner keeps its colour together while its bend grows.
 	t = np.clip(np.minimum(qx, qy) / (.5 * turn), 0, 1)
 	into = t * t * (3 - 2 * t)
+	pull = pull * (1.0 + 0.55 * into)
 	channels = []
 	# The bevel is the clear part of the pane and the flat middle is the frosted part: the magnified ground inside the
 	# bevel is read from the sharp picture, and the frost fades in as the surface flattens out. Sampling the blurred
@@ -206,7 +207,7 @@ def _liquid(big, pad, w, h, rad, sdf, glass: Glass, short, squircle, collect: Op
 	uvs = []
 	for channel, k in enumerate((1.0, 0.0, -1.0)):
 		# Each colour has its own magnification, so the flat middle fringes too, not only where the rim pulls.
-		zk = zoom * (1.0 + .03 * glass.dispersion * k)
+		zk = zoom * (1.0 + .03 * glass.dispersion * k * (1.0 - into))
 		cx, cy = pad + w / 2 + fx / zk - .5, pad + h / 2 + fy / zk - .5
 		reach = pull * (1 + .08 * glass.dispersion * k * (1 - into))
 		sx, sy = cx - ox * reach, cy - oy * reach
