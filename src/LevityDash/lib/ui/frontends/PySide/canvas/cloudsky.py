@@ -271,6 +271,9 @@ class CloudSkyLayer(QCanvasPainterWidget):
 				continue
 			if (number := _number(value)) is not None:
 				self.inputs[name] = number
+				if name == 'sun' and abs(number - getattr(self, '_loggedRaw', 999.0)) > 1.0:
+					self._loggedRaw = number
+					log.warning(f'sun reading raw {value!r} -> {number:.2f}')
 		if (az := sunAzimuth()) is not None:
 			self.sunAz = az
 		self._readAircraft()
