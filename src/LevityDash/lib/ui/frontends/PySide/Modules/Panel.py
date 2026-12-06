@@ -228,7 +228,7 @@ class Border(QGraphicsPathItem, Stateful, tag=...):
 		# Night is clearer: the pane keeps less tint, less haze and a sharper ground, so the stars behind it stay
 		# visible instead of being stained and blurred away under a sky that is mostly dark.
 		night = 1.0 - strength
-		amount *= 1.0 - 0.75 * night
+		amount *= 1.0 - 0.88 * night  # at night the middle is nearly clear, so the stars show through it
 		haze = glass.haze * strength      # no haze at all after dark
 		blur = glass.blur * strength      # and no blur: a night pane is clear glass
 		dispersion = glass.dispersion * night  # the fringe is a night thing: by day the clouds make it noise

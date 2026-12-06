@@ -195,18 +195,26 @@ def _liquid(big, pad, w, h, rad, sdf, glass: Glass, short, squircle):
 	t = np.clip(np.minimum(qx, qy) / (.5 * turn), 0, 1)
 	into = t * t * (3 - 2 * t)
 	channels = []
+	# The bevel is the clear part of the pane and the flat middle is the frosted part: the magnified ground inside the
+	# bevel is read from the sharp picture, and the frost fades in as the surface flattens out. Sampling the blurred
+	# picture everywhere made a wide bevel look milky instead of like a lens.
+	frost = x
 	for channel, k in enumerate((1.0, 0.0, -1.0)):
 		reach = pull * (1 + .08 * glass.dispersion * k * (1 - into))
-		channels.append(_bilinear(soft[..., channel:channel + 1], cx - ox * reach, cy - oy * reach)[..., 0])
+		sx, sy = cx - ox * reach, cy - oy * reach
+		sharp = _bilinear(big[..., channel:channel + 1], sx, sy)[..., 0]
+		fuzzy = _bilinear(soft[..., channel:channel + 1], sx, sy)[..., 0]
+		channels.append(sharp * (1 - frost) + fuzzy * frost)
 	out = np.stack(channels, axis=-1)
 	grey = (out @ np.array((.2126, .7152, .0722), np.float32))[..., None]
 	out = np.clip(grey + (out - grey) * glass.saturate, 0, 1)
-	amount = glass.tintAmount
-	out = out * (1 - amount) + np.array(glass.tint, np.float32) * amount
+	amount = glass.tintAmount * (0.35 + 0.65 * x)  # the rim stays clearer than the middle
+	out = out * (1 - amount[..., None]) + np.array(glass.tint, np.float32) * amount[..., None]
 	if glass.haze > 0:
-		# A milky haze, thickest at the rim and toward the top, fading to clear in the middle.
+		# A milky haze over the flat middle and toward the top; the bevel keeps clear, so what it magnifies is not
+		# washed out at the very place the eye is drawn to.
 		top = np.clip(.5 - fy / h, 0, 1)
-		mist = (glass.haze * (.06 + .30 * u * u + .10 * top))[..., None]
+		mist = (glass.haze * (.06 * x * x + .30 * x * x + .10 * top * x))[..., None]
 		out = out * (1 - mist) + mist
 	if glass.shine > 0:
 		# Specular light: a bright line hugging the rim, fading inward over a few pixels, brightest where the rim faces
