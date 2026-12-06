@@ -39,7 +39,9 @@ _skyLog = LevityLogger.getChild('Sky')
 
 #: How often the sky is redrawn as it turns (it moves a quarter of a degree a minute).
 REFRESH = 300
-PLANET_COLORS = {'Venus': (255, 248, 230), 'Mars': (255, 170, 120), 'Jupiter': (255, 240, 215), 'Saturn': (250, 232, 190), 'Mercury': (235, 235, 235)}
+#: Naked-eye colours: Venus white with a trace of cream, Mars ruddy orange, Jupiter cream, Saturn pale gold. Already as pale as the eye
+#: sees them, so a planet is not whitened again the way a star is (see ``_splat``).
+PLANET_COLORS = {'Venus': (255, 248, 228), 'Mars': (255, 135, 85), 'Jupiter': (255, 226, 180), 'Saturn': (250, 222, 165), 'Mercury': (236, 232, 222)}
 #: Photographic tone curve: the exposure (how much light full display is) and the gamma the display is encoded with. The
 #: curve is ACES': it runs on the pixel's *luminance* and the one scalar it gives is applied to all three channels, so the
 #: colour ratios (the hue) survive; a per-channel curve would bleach every bright body to white, which is what a separate
@@ -154,7 +156,7 @@ def _splat(light, cover, px, py, mag, rgb, fade, scale, planet=False, aberration
 	if planet:  # a planet is a small, steady, crisp dot, not a star's blown-out blob: Venus must not swallow its neighbours
 		size = min(PLANET_CORE_MAX * scale, PLANET_CORE * scale * (1.0 + 0.03 * max(0.0, -mag)))
 		peak = min(flux, 2.0) * fade
-	whiteness = 0.40 - 0.22 * min(1.0, flux)
+	whiteness = 0.06 if planet else 0.40 - 0.22 * min(1.0, flux)
 	if rgb is None:
 		rgb = skymap.color(float(skymap.kelvin(bv)), 0.0)
 	tint = _lin(tuple(int(round(c + (255 - c) * whiteness)) for c in rgb))
