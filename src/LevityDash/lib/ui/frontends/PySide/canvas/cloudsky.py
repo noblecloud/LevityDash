@@ -93,6 +93,8 @@ def settings() -> dict:
 	try:
 		config = _config()
 		for name, default in DEFAULTS.items():
+			if isinstance(default, bool):
+				continue  # switches are read below; `gpu-glass = true` used to warn that true is not a number
 			raw = config.get('Sky', name, fallback=None)
 			if raw not in (None, ''):
 				try:
