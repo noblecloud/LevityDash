@@ -321,6 +321,15 @@ class SkiaPainterShim:
 		if style in (Qt.BrushStyle.LinearGradientPattern, Qt.BrushStyle.RadialGradientPattern, Qt.BrushStyle.ConicalGradientPattern):
 			p.setShader(self._shader(brush))
 			p.setAlphaf(self._opacity)
+		elif style == Qt.BrushStyle.TexturePattern and not brush.textureImage().isNull():
+			image = brush.textureImage()
+			t = brush.transform()
+			ratio = image.devicePixelRatio() or 1.0
+			# Image pixels -> logical (device ratio) -> the brush transform.
+			m = skia.Matrix.MakeAll(t.m11() / ratio, t.m21() / ratio, t.dx(), t.m12() / ratio, t.m22() / ratio, t.dy(), t.m13(), t.m23(), t.m33())
+			sampling = skia.SamplingOptions(skia.FilterMode.kLinear, skia.MipmapMode.kLinear)
+			p.setShader(self._skImage(image).makeShader(skia.TileMode.kRepeat, skia.TileMode.kRepeat, sampling, m))
+			p.setAlphaf(self._opacity)
 		else:
 			if style != Qt.BrushStyle.SolidPattern:
 				self.report.lossy[f'brush style {style.name} drawn solid'] += 1

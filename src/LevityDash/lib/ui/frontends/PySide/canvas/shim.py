@@ -17,7 +17,7 @@ from math import degrees, radians
 
 from shiboken6 import getCppPointer
 from PySide6.QtCanvasPainter import (
-	QCanvasBoxShadow, QCanvasConicalGradient, QCanvasLinearGradient, QCanvasPainter, QCanvasPath, QCanvasRadialGradient,
+	QCanvasBoxShadow, QCanvasConicalGradient, QCanvasImagePattern, QCanvasLinearGradient, QCanvasPainter, QCanvasPath, QCanvasRadialGradient,
 )
 from PySide6.QtCore import QLineF, QPointF, QRect, QRectF, Qt
 from PySide6.QtGui import (
@@ -368,6 +368,15 @@ class CanvasPainterShim:
 			for stop in stops:
 				cg.setColorAt(1.0 - stop[0] if style == Qt.BrushStyle.ConicalGradientPattern else stop[0], stop[1])
 			return cg
+		if style == Qt.BrushStyle.TexturePattern:
+			image = brush.textureImage()
+			ci = self._canvasImage(image)
+			if ci is not None:
+				# The picture sits where the brush transform puts its pixel grid (the wallpaper's is a translation and a
+				# shrink by the device ratio), so the pattern is the mapped image rectangle.
+				ratio = image.devicePixelRatio() or 1.0
+				box = brush.transform().mapRect(QRectF(0, 0, image.width() / ratio, image.height() / ratio))
+				return QCanvasImagePattern(ci, box.x(), box.y(), box.width(), box.height())
 		self.report.lossy[f'brush style {style.name} (texture or pattern) drawn solid'] += 1
 		return QColor(brush.color())
 
