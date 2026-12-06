@@ -568,11 +568,23 @@ class CloudSky(QObject):
 		return cards
 
 	def _checkGlass(self):
-		"""Cards move, appear and hide without this layer hearing of it: compare twice a second and repaint on a change."""
+		"""Cards move, appear and hide without this layer hearing of it: compare twice a second and repaint the cards
+		that changed. The area is the cards that came or went, not the window: a whole-window frame of this layer is
+		~250 ms on the wall, a few cards is a fraction of that."""
 		rects = tuple((c[0], c[1], c[2], c[3], round(c[4], 1), c[5], c[6].key(), round(c[7], 2), c[8].getRect()) for c in self._glassCards())
-		if rects != self._glassRects:
-			self._glassRects = rects
+		if rects == self._glassRects:
+			return
+		before = {r[:4] for r in self._glassRects}
+		after = {r[:4] for r in rects}
+		self._glassRects = rects
+		changed = before ^ after or after or before
+		area = QRectF()
+		for x, y, w, h in changed:
+			area = area.united(QRectF(x, y, w, h))
+		if self.widget is None or area.isEmpty():
 			self.update()
+		else:
+			self.widget.update(area.toAlignedRect().adjusted(-2, -2, 2, 2))
 
 	def _skyFlipped(self) -> bool:
 		"""Whether the kept sky picture is stored bottom up (an offscreen canvas on OpenGL; not on Metal or D3D), so the
