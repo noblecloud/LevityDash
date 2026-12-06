@@ -120,3 +120,66 @@ def test_gradient_stops_are_cut_to_what_canvas_holds():
 	assert out[0] == stops[0] and out[-1] == stops[-1]
 	assert [s[0] for s in out] == sorted(s[0] for s in out)
 	assert reduceStops(stops[:5]) == stops[:5]
+
+
+def _pixelsAbove(image, level=8):
+	from PySide6.QtGui import qAlpha
+	return sum(1 for y in range(image.height()) for x in range(image.width()) if qAlpha(image.pixel(x, y)) > level)
+
+
+def test_effect_picture_follows_the_glyphs():
+	"""A drop shadow on text is the text's own shape blurred, not a box, and it is kept until a region touches it."""
+	pytest.importorskip('PySide6.QtCanvasPainter')
+	from PySide6.QtCore import QRectF
+	from PySide6.QtGui import QColor, QFont, QTransform
+	from PySide6.QtWidgets import QGraphicsDropShadowEffect, QGraphicsScene, QGraphicsSimpleTextItem
+	from LevityDash.lib.ui.frontends.PySide.canvas.effects import EffectCache
+
+	scene = QGraphicsScene()
+	item = QGraphicsSimpleTextItem('l')
+	item.setFont(QFont('Sans', 40))
+	item.setBrush(QColor('white'))
+	effect = QGraphicsDropShadowEffect()
+	effect.setBlurRadius(6)
+	effect.setOffset(0, 0)
+	effect.setColor(QColor('black'))
+	item.setGraphicsEffect(effect)
+	scene.addItem(item)
+	cache = EffectCache()
+	picture = cache.picture(item, effect, QTransform())
+	assert picture is not None
+	box = item.boundingRect()
+	# A shadow of a thin letter 'l' reaches past its box by the blur and is far thinner than the padded box.
+	assert picture.image.width() > box.width() + 4
+	assert _pixelsAbove(picture.image) < 0.6 * picture.image.width() * picture.image.height()
+	assert cache.picture(item, effect, QTransform()) is picture
+	assert cache.hits == 1
+	cache.invalidate([QRectF(-1000, -1000, 5, 5)])
+	assert cache.picture(item, effect, QTransform()) is picture and not picture.stale
+	cache.invalidate([item.sceneBoundingRect()])
+	assert picture.stale
+	assert cache.picture(item, effect, QTransform()) is picture  # painted again, came out the same: the effect is not rerun
+	assert not picture.stale
+
+
+def test_effect_picture_progressive_blur_and_opacity():
+	pytest.importorskip('PySide6.QtCanvasPainter')
+	from PySide6.QtGui import QBrush, QColor, QTransform
+	from PySide6.QtWidgets import QGraphicsOpacityEffect, QGraphicsRectItem, QGraphicsScene
+	from LevityDash.lib.ui.frontends.PySide.canvas.effects import EffectCache
+	from LevityDash.lib.ui.progressiveblur import ProgressiveBlur, ProgressiveBlurEffect
+	from PySide6.QtGui import qAlpha
+
+	scene = QGraphicsScene()
+	item = QGraphicsRectItem(0, 0, 80, 40)
+	item.setBrush(QBrush(QColor('white')))
+	scene.addItem(item)
+	cache = EffectCache()
+	opacity = QGraphicsOpacityEffect()
+	opacity.setOpacity(0.5)
+	item.setGraphicsEffect(opacity)
+	picture = cache.picture(item, opacity, QTransform())
+	assert abs(qAlpha(picture.image.pixel(40, 20)) - 128) <= 2
+	blur = ProgressiveBlurEffect(ProgressiveBlur.decode({'edge': 'bottom', 'radius': 0.05}), owner=item)
+	item.setGraphicsEffect(blur)
+	assert cache.picture(item, blur, QTransform()) is not None

@@ -39,12 +39,13 @@ _NO_CONTENTS = QGraphicsItem.GraphicsItemFlag.ItemHasNoContents
 class EffectPicture:
 	"""The picture an effect made: `image` (device pixels, premultiplied) with its top left at `origin` on the device,
 	and `area` (scene units) that, when touched by a change, makes it stale."""
-	__slots__ = ('image', 'origin', 'area', 'source', 'stale')
+	__slots__ = ('image', 'origin', 'area', 'source', 'sourceOrigin', 'stale')
 
-	def __init__(self, image: QImage, origin: QPoint, area: QRectF, source: QImage = None):
+	def __init__(self, image: QImage, origin: QPoint, area: QRectF, source: QImage = None, sourceOrigin: QPoint = None):
 		#: The picture of the item itself that the effect was made from: after a change the item is painted again
 		#: and, when it came out the same, the effect (the costly part) is not run again.
 		self.source = source
+		self.sourceOrigin = sourceOrigin
 		self.stale = False
 		self.image = image
 		self.origin = origin
@@ -218,7 +219,7 @@ def _build(item, effect, base: QTransform, reuse=None):
 		image, origin = _sourceImage(item, effect, base, rect)
 		if image is None:
 			return None
-		if reuse is not None and reuse.origin == origin and reuse.source == image:
+		if reuse is not None and reuse.sourceOrigin == origin and reuse.source == image:
 			reuse.stale = False
 			return reuse
 		s = _scale(item.sceneTransform() * base)
@@ -242,12 +243,12 @@ def _build(item, effect, base: QTransform, reuse=None):
 		out, at = _scratchRender(image, make, origin)
 		if out is None:
 			return None
-		return EffectPicture(out, at, base.inverted()[0].mapRect(QRectF(at.x(), at.y(), out.width(), out.height())), image)
+		return EffectPicture(out, at, base.inverted()[0].mapRect(QRectF(at.x(), at.y(), out.width(), out.height())), image, origin)
 	if isinstance(effect, QGraphicsOpacityEffect):
 		image, origin = _sourceImage(item, effect, base, rect)
 		if image is None:
 			return None
-		if reuse is not None and reuse.origin == origin and reuse.source == image:
+		if reuse is not None and reuse.sourceOrigin == origin and reuse.source == image:
 			reuse.stale = False
 			return reuse
 		opacity = effect.opacity()
@@ -257,13 +258,13 @@ def _build(item, effect, base: QTransform, reuse=None):
 		p.setOpacity(opacity)
 		p.drawImage(0, 0, image)
 		p.end()
-		return EffectPicture(out, origin, base.inverted()[0].mapRect(QRectF(origin.x(), origin.y(), out.width(), out.height())), image)
+		return EffectPicture(out, origin, base.inverted()[0].mapRect(QRectF(origin.x(), origin.y(), out.width(), out.height())), image, origin)
 	if _isProgressive(effect):
 		from LevityDash.lib.ui.progressiveblur import blend
 		image, origin = _sourceImage(item, effect, base, rect)
 		if image is None:
 			return None
-		if reuse is not None and reuse.origin == origin and reuse.source == image:
+		if reuse is not None and reuse.sourceOrigin == origin and reuse.source == image:
 			reuse.stale = False
 			return reuse
 		setting = effect._placed()
@@ -272,5 +273,5 @@ def _build(item, effect, base: QTransform, reuse=None):
 		horizontal = setting.edge in ('left', 'right')
 		pad = int(round((toDevice.m11() if horizontal else toDevice.m22()) * effect._margin()))
 		out = blend(image, setting, pad)
-		return EffectPicture(out, origin, base.inverted()[0].mapRect(QRectF(origin.x(), origin.y(), out.width(), out.height())), image)
+		return EffectPicture(out, origin, base.inverted()[0].mapRect(QRectF(origin.x(), origin.y(), out.width(), out.height())), image, origin)
 	return None
