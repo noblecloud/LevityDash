@@ -10,7 +10,7 @@ props:
   wobble: {type: number, default: 0, min: 0, max: 0.3, doc: 'How far the blob edge wobbles (a share of the text height); 0 is smooth'}
   wobbleSize: {type: number, default: 0.3, min: 0.05, max: 2, doc: 'How big the ripples of the edge are (a share of the text height)'}
   wobbleSpeed: {type: number, default: 0, min: 0, max: 4, doc: 'Wobbles per second; 0 holds the edge still'}
-  shade: {default: '#8f98b0', doc: The colour of the shaded side of the bevel}
+  shade: {default: '#4d5568', doc: The colour of the shaded side of the bevel}
 template:
   type: clock
   geometry: {x: 0%, y: 0%, width: 100%, height: 100%}
