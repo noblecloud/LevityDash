@@ -55,8 +55,36 @@ _wobbleTimer: Optional[QTimer] = None
 _timer: Optional[QTimer] = None
 
 
+#: The forecast keys that say how diffuse the light is (`lib/light.setSky`).
+SKY_KEYS = {'direct': 'environment.light.irradiance.direct', 'diffuse': 'environment.light.irradiance.diffuse',
+            'cover': 'environment.clouds.cover.cover'}
+_skySources: Optional[dict] = None
+
+
+def readSky() -> None:
+	"""Tell `lib/light` what the forecast says about the cloud now, so shadows soften and fade under overcast."""
+	global _skySources
+	if _skySources is None:
+		_skySources = {}
+		try:
+			from LevityDash.lib.valuesource import openValueSource
+			for name, key in SKY_KEYS.items():
+				_skySources[name] = openValueSource(key, f'text shadow {name}', 'shadows stay as clear-sky ones')
+		except Exception:  # noqa: BLE001 - no data layer (a lab, a test): clear sky
+			pass
+	values = {}
+	for name, source in _skySources.items():
+		try:
+			value = source.get() if source is not None else None
+			values[name] = float(getattr(value, 'value', value)) if value is not None else None
+		except Exception:  # noqa: BLE001 - a key with no value yet
+			values[name] = None
+	lightlib.setSky(**values)
+
+
 def refreshAll() -> None:
 	"""Look at the light again and update every effect that follows it."""
+	readSky()
 	for layer in list(_layers):
 		try:
 			layer.refresh()
@@ -378,7 +406,7 @@ class TextEffectLayer:
 			if k:
 				pen = QPen(layer, 2 * soft * k / (SHADOW_LAYERS - 1))
 				pen.setJoinStyle(Qt.PenJoinStyle.RoundJoin)
-			self._child(path, QBrush(layer), pen, -1.0, offset, light.strength)
+			self._child(path, QBrush(layer), pen, -1.0, offset, lightlib.shadowStrength(light))
 
 	def _offset(self, light: lightlib.Light, h: float) -> QPointF:
 		"""Where a shadow sits: away from the light, longer as the sun gets lower (`lib/light.reach`)."""
@@ -587,7 +615,7 @@ class TextEffectLayer:
 		if shadow is not None:
 			sl = self._lightFor(shadow)
 			sx, sy = round(ctx.offset.x() * ctx.scale * ctx.ss), round(ctx.offset.y() * ctx.scale * ctx.ss)
-			cast = _blur(_shift2d(blob, sx, sy), max(1.0, ctx.soft * px)) * min(1.0, 0.8 * shadow.strength * sl.strength)
+			cast = _blur(_shift2d(blob, sx, sy), max(1.0, ctx.soft * px)) * min(1.0, 0.8 * shadow.strength * lightlib.shadowStrength(sl))
 			sc = _colour(shadow.color, QColor(0, 0, 0))
 			out[..., 0], out[..., 1], out[..., 2] = sc.redF() * cast, sc.greenF() * cast, sc.blueF() * cast
 			out[..., 3] = cast
@@ -625,15 +653,14 @@ class TextEffectLayer:
 		shown.setAcceptedMouseButtons(Qt.MouseButton.NoButton)
 		return shown
 
-	def gooTransition(self, old: QPainterPath, new: QPainterPath, frames: int, blur: float):
-		"""The pictures of a `change-animation: goo` for this goo: both outlines are made into this goo's own shape,
-		mixed frame by frame, blurred (widest in the middle) and cut, and every frame is finished and lit exactly as
-		the goo is, so the change melts milk into milk instead of flat letters. Returns (picture, context), where
-		`picture(i)` makes frame i (0 to frames - 1) when it is first needed, or None if this layer is not a goo.
-		Only the two shapes are made up front; a frame costs a few tens of milliseconds, at supersample 1 and
-		`TRANSITION_PIXELS`, since it is seen only in motion."""
-		import numpy as np
-		from LevityDash.lib.ui.raised import _blur
+	def gooTransition(self, old: QPainterPath, new: QPainterPath, frames: int, blur: float, morph: str = 'goo'):
+		"""The pictures of a liquid change animation for this goo: both outlines are made into this goo's own shape, a
+		`lib/ui/liquidmorph.Morph` (`goo`, `blob`, `morph`, `drip`, `fill`, `boil`) gives the shape at each moment,
+		and every frame is finished and lit exactly as the goo is, so the change melts milk into milk. Returns
+		(picture, context), where `picture(i)` makes frame i (0 to frames - 1), or None if this layer is not a goo.
+		A frame costs a few tens of milliseconds, at supersample 1 and `TRANSITION_PIXELS`, since it is seen only in
+		motion; `picture.arrays` makes one off the GUI thread."""
+		from LevityDash.lib.ui.liquidmorph import Morph
 		effect = self.effect
 		if effect is None or effect.style != 'goo' or new.isEmpty():
 			return None
@@ -646,33 +673,14 @@ class TextEffectLayer:
 			blob, core = shape(0.0)
 			return self._gooFinish(ctx, blob, core)
 
-		a, b = shaped(old), shaped(new)
-		radius = blur * h * ctx.scale
+		shapes = Morph(morph, shaped(old), shaped(new), ctx.px, blur)
 
 		def picture(i: int):
-			t = i / (frames - 1)
-			k = t * t * (3 - 2 * t)
-			if i == 0:
-				blob = a
-			elif i == frames - 1:
-				blob = b
-			else:
-				blurred = _blur(a * (1 - k) + b * k, max(1.0, radius * math.sin(math.pi * t)))
-				blob = np.clip((blurred - 0.3 * max(1 - k, k)) * 40.0 + 0.5, 0, 1)
-			return self._gooPicture(ctx, blob, split=effect.hover > 0)
+			return self._gooPicture(ctx, shapes.shape(i / (frames - 1)), split=effect.hover > 0)
 
 		def arrays(i: int):
 			"""Frame i as arrays (`_gooArrays`), for a worker thread; `picture.pixmaps(arrays)` finishes it on the GUI thread."""
-			t = i / (frames - 1)
-			k = t * t * (3 - 2 * t)
-			if i == 0:
-				blob = a
-			elif i == frames - 1:
-				blob = b
-			else:
-				blurred = _blur(a * (1 - k) + b * k, max(1.0, radius * math.sin(math.pi * t)))
-				blob = np.clip((blurred - 0.3 * max(1 - k, k)) * 40.0 + 0.5, 0, 1)
-			return self._gooArrays(ctx, blob, split=effect.hover > 0)
+			return self._gooArrays(ctx, shapes.shape(i / (frames - 1)), split=effect.hover > 0)
 
 		def pixmaps(made):
 			body, ground = made
@@ -849,7 +857,7 @@ class TextEffectLayer:
 			for child in self.children:
 				if isValid(child):
 					child.setPos(offset)
-					child.setOpacity(light.strength)
+					child.setOpacity(lightlib.shadowStrength(light))
 			return
 		turned = math.hypot(key[0] - built[0], key[1] - built[1]) >= TURN_DEGREES
 		recoloured = max(abs(x - y) for x, y in zip(key[2], built[2])) >= TINT_STEP

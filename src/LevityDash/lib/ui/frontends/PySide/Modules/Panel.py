@@ -144,7 +144,9 @@ class _GlassFaces:
 			ground, x, y, w, h, radius, glass, squircle, scale = job
 			try:
 				pixels = np.ascontiguousarray((glassFaces.render(ground, x, y, w, h, radius, glass, squircle)*255 + .5).astype(np.uint8))
-				image = QImage(pixels.data, w, h, w*4, QImage.Format_RGBA8888).copy()  # a QImage is safe off the GUI thread
+				# Premultiplied here, off the GUI thread: a straight-alpha image is converted on every draw, which is
+				# every frame of a slide for every card. (A QImage is safe off the GUI thread.)
+				image = QImage(pixels.data, w, h, w*4, QImage.Format_RGBA8888).convertToFormat(QImage.Format_ARGB32_Premultiplied)
 				image.setDevicePixelRatio(scale)
 			except Exception as error:  # noqa: BLE001 - one bad face must not stop the worker
 				log.warning(f'glass face failed: {error!r}')
@@ -402,7 +404,7 @@ class Border(QGraphicsPathItem, Stateful, tag=...):
 		except Exception:  # noqa: BLE001 - a face is a nicety, never take the card down
 			pass
 
-	def prepareFace(self) -> None:
+	def prepareFace(self, dropStale: bool = False) -> None:
 		"""Build the face for where this card is right now, at once (no settle wait): a band calls this with the card
 		placed where a step will land it (`Band._prepareFaces`), so the face is ready when it gets there."""
 		scene = self.scene()
@@ -420,6 +422,10 @@ class Border(QGraphicsPathItem, Stateful, tag=...):
 		face = getattr(self, '_face', None)
 		if face is not None and face[0] == key:
 			return
+		if not self._onScene(scene, rect, origin):
+			return  # not on show there (`_submitFace` would refuse it too)
+		if dropStale and face is not None:
+			self._face = None
 		self._faceWanted = (key, rect, origin, scale, glass)
 		self._submitFace()
 
@@ -577,11 +583,14 @@ class Border(QGraphicsPathItem, Stateful, tag=...):
 
 	@staticmethod
 	def _onScene(scene, rect, origin) -> bool:
-		"""Whether most of a card at `origin` (scene) is inside the scene, so the sky behind it is really there."""
+		"""Whether any of a card at `origin` (scene) is inside the scene. A card wholly off it (a band card waiting its
+		turn) has no sky behind it to build a face from. A card partly off the edge does: it must keep getting faces,
+		or with `[Sky] gpu-glass` it has no face to carry through a band step (the right-hand cards lost their glass
+		for the length of every slide, Neal 12-06)."""
 		from PySide6.QtCore import QRectF
 		box = QRectF(origin, rect.size())
 		inside = box.intersected(scene.sceneRect())
-		return box.width() * box.height() > 0 and inside.width() * inside.height() >= 0.9 * box.width() * box.height()
+		return inside.width() > 0.5 and inside.height() > 0.5
 
 	def _receiveFace(self, key, image) -> None:
 		"""A face is ready (GUI thread). Keep it unless the card asked for another since."""

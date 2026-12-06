@@ -30,3 +30,20 @@ def test_a_surface_light_never_goes_flat():
 	assert dusk.azimuth == 260 and dusk.altitude >= 12 and dusk.strength >= 0.6
 	pinned = lightlib.fixed('top')
 	assert lightlib.surface(pinned) is pinned
+
+
+def test_an_overcast_sky_fades_and_spreads_shadows():
+	sun = Light(180, 40, 1, 'sun')
+	try:
+		lightlib.setSky(direct=600, diffuse=100)
+		clear = (lightlib.shadowStrength(sun), lightlib.soften(sun))
+		lightlib.setSky(direct=20, diffuse=180)
+		grey = (lightlib.shadowStrength(sun), lightlib.soften(sun))
+		assert clear[0] > 0.95 and grey[0] < 0.25
+		assert grey[1] > 3 * clear[1]
+		lightlib.setSky(cover=95)                 # no irradiance: the cover alone
+		assert lightlib.overcast() > 0.8
+		lightlib.setSky(cover=30)
+		assert lightlib.overcast() == 0.0
+	finally:
+		lightlib.setSky()
