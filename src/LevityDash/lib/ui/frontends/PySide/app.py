@@ -294,7 +294,11 @@ class LevityScene(RendererScene):
 
 		With the cloud sky layer (`[Sky] clouds`) that is the sky as drawn, clouds, stars and contrails included;
 		otherwise the ground (colour, gradient and stars, without any item)."""
+		import os
+		import time
 		import numpy as np
+		_debug = os.environ.get('LEVITY_GLASS_DEBUG', '')
+		_t0 = time.perf_counter()
 		rect = self.sceneRect()
 		size = (max(1, round(rect.width()*scale)), max(1, round(rect.height()*scale)))
 		layer = getattr(self, 'skyLayer', None)
@@ -306,8 +310,12 @@ class LevityScene(RendererScene):
 			generation = self._skyGeneration
 			key = (self.groundVersion, generation, scale, rect.getRect())
 			if cache is None or cache[0] != key:
+				_t1 = time.perf_counter()
 				raw = np.frombuffer(sky.constBits(), np.uint8).reshape(sky.height(), sky.bytesPerLine()//4, 4)[:, :sky.width(), :3]
+				_t2 = time.perf_counter()
 				ground = raw.astype(np.float32)/255
+				if _debug:
+					print(f'[ground] {size[0]}x{size[1]} readback {(_t2 - _t0) * 1000:.0f} ms, float {(_t2 - _t0) * 1000:.0f}->{(time.perf_counter() - _t1) * 1000:.0f} ms, total {(time.perf_counter() - _t0) * 1000:.0f} ms', flush=True)
 				if layer is not None and hasattr(layer, 'applyGrid'):
 					layer.applyGrid(ground, scale)
 				self._groundArray = cache = (key, ground)

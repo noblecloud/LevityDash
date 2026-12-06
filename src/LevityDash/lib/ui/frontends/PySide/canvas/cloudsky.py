@@ -723,7 +723,11 @@ class CloudSky(QObject):
 			return self._snap[1]
 		try:
 			if self.framebufferIsSky:
+				import os
+				_t = time.perf_counter()
 				image = self.widget.grabFramebuffer()
+				if os.environ.get('LEVITY_GLASS_DEBUG', ''):
+					print(f'[ground] framebuffer grab {width}x{height}: {(time.perf_counter() - _t) * 1000:.0f} ms', flush=True)
 			else:
 				# Read back from the sky's own canvas, so the items are not in it; None until the first one arrives.
 				image = self._grabbed
