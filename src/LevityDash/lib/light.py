@@ -17,7 +17,7 @@ from dataclasses import dataclass
 from datetime import datetime, timezone
 from typing import Optional
 
-__all__ = ['Light', 'SkyLight', 'FIXED', 'current', 'override', 'lean', 'fixed', 'parse', 'sky']
+__all__ = ['Light', 'SkyLight', 'FIXED', 'current', 'override', 'lean', 'fixed', 'parse', 'sky', 'tint', 'reach', 'soften', 'surface']
 
 #: How long a light is reused. The sun moves a quarter of a degree a minute: more often is wasted work.
 MAX_AGE = 30.0
@@ -185,3 +185,45 @@ def sky(light: Optional[Light] = None) -> SkyLight:
 	if light.body == 'moon' and level < 0.5:
 		key = _mix((0.78, 0.84, 1.0), key, level * 2)  # moonlight is sunlight, but the eye reads it cool and silver
 	return SkyLight(_hue(key), _hue(ambient), round(level, 3))
+
+
+# -- how the light looks on a lit thing (text effects): from the same sky colour as the clouds and glass --
+
+def tint(light: Light) -> tuple[float, float, float]:
+	"""The colour a lit surface takes, 0-1 RGB, from :func:`sky`: warm orange for a low sun, near white by day, cool
+	silver under the moon, and the dome's cool blue in the dark, dimmer at night. A fixed light is white."""
+	if light.body == 'fixed':
+		return (1.0, 1.0, 1.0)
+	look = sky(light)
+	colour = look.key if light.body == 'moon' else _mix(look.ambient, look.key, look.level)
+	dim = 0.62 + 0.38 * look.level
+	return tuple(round(c * dim, 3) for c in colour)
+
+
+def reach(light: Light) -> float:
+	"""How long a shadow is for its `depth`: 1.6 times at the horizon, 0.45 with the sun overhead. A fixed light keeps
+	the length :func:`lean` gives it."""
+	if light.body == 'fixed':
+		return math.hypot(*lean(light))
+	low = 1.0 - math.sin(math.radians(max(0.0, min(90.0, light.altitude))))
+	return 0.45 + 1.15 * low ** 1.3
+
+
+def soften(light: Light) -> float:
+	"""How much softer a shadow is than its `softness` says: a low sun's light comes through more air and a longer
+	shadow spreads more, so up to 2.6 times at the horizon, 1 overhead; the moon's is a little softer again."""
+	if light.body == 'fixed':
+		return 1.0
+	low = 1.0 - math.sin(math.radians(max(0.0, min(90.0, light.altitude))))
+	return (1.0 + 1.6 * low ** 2) * (1.25 if light.body == 'moon' else 1.0)
+
+
+def surface(light: Light) -> Light:
+	"""The light for a lit surface (a bevel, an emboss, a goo) rather than a shadow: the sun's or the moon's direction,
+	but never so faint that the shape stops reading, and top-left in the dark."""
+	if light.body == 'fixed':
+		return light
+	if light.body == 'none':
+		az, alt = FIXED['top-left']
+		return Light(az, alt, 0.6, 'fixed')
+	return Light(light.azimuth, max(light.altitude, 12.0), max(0.6, light.strength), light.body)

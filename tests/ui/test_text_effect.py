@@ -94,10 +94,11 @@ def test_encode_round_trips():
 		assert text_effect.parse(effect.encode()) == effect
 
 
-def test_a_shadow_follows_the_sun_unless_told_otherwise():
+def test_every_effect_follows_the_sun_unless_told_otherwise():
 	assert TextEffect('shadow').usesSun
 	assert not TextEffect('shadow', light='top').usesSun
-	assert not TextEffect('bevel').usesSun
+	assert TextEffect('bevel').usesSun                # Neal 12-06: everything reacts to the sun a little
+	assert not TextEffect('bevel', light='top-left').usesSun
 	assert TextEffect('bevel', light='sun').usesSun
 
 
@@ -447,3 +448,28 @@ def test_a_goo_core_glows_in_the_middle_and_keeps_the_ink_at_the_edge():
 	assert edge[1] < 0.3                            # still red at the edge
 	off = text_effect.parse({'style': 'goo', 'core': '#ffd23f', 'core-amount': 0})
 	assert off.coreAmount == 0
+
+
+def test_a_low_sun_throws_a_longer_softer_shadow(dashboard, sandbox):
+	import math
+	lightlib.override(lightlib.Light(180, 60, 1, 'sun'))
+	label = labelIn(sandbox, '72°', **{'text-effect': 'shadow'})
+	layer = label.textBox._effectLayers[0]
+	high = layer.children[0].pos()
+	highPen = layer.children[-1].pen().widthF()
+	lightlib.override(lightlib.Light(180, 6, 1, 'sun'))
+	layer.refresh()                                  # softer by a step: built again
+	low = layer.children[0].pos()
+	assert math.hypot(low.x(), low.y()) > 2 * math.hypot(high.x(), high.y())
+	assert layer.children[-1].pen().widthF() > 1.5 * highPen
+
+
+def test_a_bevel_takes_the_colour_of_a_low_sun(dashboard, sandbox):
+	lightlib.override(lightlib.Light(100, 3, 1, 'sun'))
+	label = labelIn(sandbox, '72°', **{'text-effect': 'bevel'})
+	lit = label.textBox._effectLayers[0].children[0].brush().color()
+	assert lit.redF() > lit.blueF() + 0.2               # warm, not white
+	lightlib.override(lightlib.Light(180, 60, 1, 'sun'))
+	label.textBox._effectLayers[0].refresh()             # recoloured: built again
+	noon = label.textBox._effectLayers[0].children[0].brush().color()
+	assert noon.redF() - noon.blueF() < lit.redF() - lit.blueF() - 0.2   # near white by day
