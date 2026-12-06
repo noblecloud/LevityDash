@@ -178,10 +178,16 @@ void main() {
 
     float grey = dot(shown, LUMA);
     shown = clamp(vec3(grey) + (shown - vec3(grey)) * saturation, 0.0, 1.0);
-    shown = mix(shown, tint, tintAmount * (0.35 + 0.65 * x));
+    // The bevel stays clearest, the colour is densest just inside it and thins toward the middle (`_liquid`).
+    float inner = exp(min(sdf, 0.0) / (0.18 * shortSide));
+    shown = mix(shown, tint, tintAmount * ((1.0 - x) * 0.4 + x * (0.45 + 0.55 * inner)));
+    // Lit a little from the light's side, falling off away from it.
+    float side = dot(f, normalize(light)) / (0.5 * length(card));
+    shown = clamp(shown * (1.0 + 0.10 * side) + 0.04 * max(side, 0.0), 0.0, 1.0);
     if (haze > 0.0) {
+        // A faint grey veil (smoky), a little more toward the top.
         float top = clamp(0.5 - f.y / card.y, 0.0, 1.0);
-        shown = mix(shown, vec3(1.0), haze * (0.36 * x * x + 0.10 * top * x));
+        shown = mix(shown, vec3(0.62), haze * (0.16 * x * x + 0.10 * top * x));
     }
     if (shine > 0.0) {
         vec2 rr = abs(f) - half2 + rad;
