@@ -12,7 +12,7 @@ from __future__ import annotations
 
 import math
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, Optional
 
 import numpy as np
 
@@ -110,7 +110,8 @@ def roundedRectDistance(w: int, h: int, radius: float, squircle: bool = False) -
 	return outer + np.minimum(np.maximum(qx, qy), 0) - radius
 
 
-def render(ground: np.ndarray, x: int, y: int, w: int, h: int, radius: float, glass: Glass, squircle: bool = False) -> np.ndarray:
+def render(ground: np.ndarray, x: int, y: int, w: int, h: int, radius: float, glass: Glass, squircle: bool = False,
+           collect: Optional[dict] = None) -> np.ndarray:
 	"""The face of a ``w`` by ``h`` card whose top left is at ``x, y`` on ``ground`` (H x W x 3 floats, 0..1). Returns H x W x 4 straight RGBA."""
 	short = min(w, h)
 	rad = min(radius, short / 2)
@@ -130,6 +131,9 @@ def render(ground: np.ndarray, x: int, y: int, w: int, h: int, radius: float, gl
 	inside = np.clip(-sdf, 0, 1e9)
 	amount = glass.tintAmount
 
+	if collect is not None:
+		collect.update(ground=ground, big=big, sdf=sdf, mask=mask)
+
 	if glass.style == 'frost':
 		out = blurred * (1 - amount) + tint * amount
 		out = 1.12 * (out - .5) + .53
@@ -137,7 +141,7 @@ def render(ground: np.ndarray, x: int, y: int, w: int, h: int, radius: float, gl
 		top = np.linspace(1, 0, h, dtype=np.float32)[:, None]
 		out = out + (rim * (.18 + .30 * top) * glass.shine)[..., None]
 	else:
-		out = _liquid(big, pad, w, h, rad, sdf, glass, short, squircle)
+		out = _liquid(big, pad, w, h, rad, sdf, glass, short, squircle, collect)
 	return np.concatenate([np.clip(out, 0, 1), mask], axis=-1).astype(np.float32)
 
 
@@ -157,7 +161,7 @@ def _bilinear(image: np.ndarray, xs: np.ndarray, ys: np.ndarray) -> np.ndarray:
 KEY = np.array((-0.7071, -0.7071), np.float32)
 
 
-def _liquid(big, pad, w, h, rad, sdf, glass: Glass, short, squircle):
+def _liquid(big, pad, w, h, rad, sdf, glass: Glass, short, squircle, collect: Optional[dict] = None):
 	"""Liquid glass, as Apple's is built (after Glisse, github.com/0kzh/glisse, and liquid-dom,
 	github.com/AndrewPrifer/liquid-dom, both MIT; the technique, not their code).
 
@@ -208,6 +212,8 @@ def _liquid(big, pad, w, h, rad, sdf, glass: Glass, short, squircle):
 		fuzzy = _bilinear(soft[..., channel:channel + 1], sx, sy)[..., 0]
 		channels.append(sharp * (1 - frost) + fuzzy * frost)
 	out = np.stack(channels, axis=-1)
+	if collect is not None:
+		collect.update(bevel=x, pull=pull, red=channels[0], green=channels[1], blue=channels[2])
 	grey = (out @ np.array((.2126, .7152, .0722), np.float32))[..., None]
 	out = np.clip(grey + (out - grey) * glass.saturate, 0, 1)
 	amount = glass.tintAmount * (0.35 + 0.65 * x)  # the rim stays clearer than the middle
@@ -235,4 +241,6 @@ def _liquid(big, pad, w, h, rad, sdf, glass: Glass, short, squircle):
 		line = np.clip(1 + sdf / 1.25, 0, 1)
 		lit = (line * (.08 + .13 * oy**2) * glass.shine)[..., None]
 		out = out * (1 - lit) + lit
+	if collect is not None:
+		collect['face'] = out
 	return out
