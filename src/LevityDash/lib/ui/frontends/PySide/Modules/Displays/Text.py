@@ -1720,6 +1720,11 @@ class Text(QGraphicsPathItem):
 				group.mark_dirty()
 
 	def _update_path(self, /, update_others: bool = False) -> QRectF:
+		if type(self).__name__.startswith('Clock'):
+			try:
+				log.warning(f'clock text update: {text!r} spec={self._effectiveChange()!r} old={self._builtText!r}')
+			except Exception:  # noqa: BLE001 - a diagnostic must never take an update with it
+				pass
 		before = self._changeBefore() if self._effectiveChange() is not None else None
 		self.resetTransform()
 		self._pickAlternate()
