@@ -97,6 +97,7 @@ def settings() -> dict:
 				except ValueError:
 					log.warning(f'[Sky] {name} = {raw!r} is not a number; using {default}')
 		values['contrails'] = _flag(config.get('Sky', 'contrails', fallback=None), True)
+		values['grid'] = _flag(config.get('Sky', 'grid', fallback=None), False)
 	except Exception:  # noqa: BLE001 - no config: defaults
 		values['contrails'] = True
 	return values
