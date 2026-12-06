@@ -19,9 +19,9 @@ template:
     - format: $format
       alignment: Center
       font: Allo Variable
-      font-axes: {wght: 900, ROND: 100}
+      font-axes: {wght: 700, ROND: 100}
       corner: 0.05
-      tracking: -0.03
+      tracking: -0.02
       color: $color
       geometry: {x: 6%, y: 12%, width: 88%, height: 76%}
       change-animation: goo 900ms
