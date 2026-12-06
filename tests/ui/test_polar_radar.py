@@ -378,3 +378,30 @@ def test_the_radar_takes_the_items_facing_then_the_plugins_then_the_global(monke
 	polar._facing = None
 	polar._facingDeg = None
 	assert polar.radarFacing() == 0.0, 'nothing set: north up, as the radar always was'
+
+
+def test_the_layers_round_a_sweep_paint_the_same_radar():
+	"""A sweeping radar is painted as three layers (under, sweep, over): together they are the one-piece picture."""
+	from PySide6.QtCore import QRectF
+	from PySide6.QtGui import QColor, QImage, QPainter
+	from LevityDash.lib.ui.frontends.PySide.Modules.Displays.polar import draw, radar
+
+	look = draw.Look(*(QColor(c) for c in ('#ffffff', '#88ccff', '#999999', '#00ffcc', '#223344')))
+	blips = [Blip(f'A{i}', i * 37 % 360, 2 + i * 4, kind='B738', altitude=3000 + i * 500, heading=i * 40, speed=200) for i in range(10)]
+	rect = QRectF(0, 0, 400, 400)
+	args = (look, rect, blips, 50, 4, 8, lambda alt: QColor('#ff00ff'), 4)
+
+	def grab(paint):
+		image = QImage(400, 400, QImage.Format.Format_ARGB32)
+		image.fill(QColor('black'))
+		painter = QPainter(image)
+		painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+		paint(painter)
+		painter.end()
+		return image
+
+	whole = grab(lambda p: radar.drawRadar(p, *args, sweep=100.0))
+	layered = grab(lambda p: (radar.drawRadar(p, *args, part='under'), radar.drawSweep(p, look, rect, 100.0), radar.drawRadar(p, *args, part='over')))
+	assert whole == layered
+	box = radar.sweepBounds(rect, 100.0)
+	assert rect.adjusted(-10, -10, 10, 10).contains(box) and box.width() < rect.width() * 0.7, 'a turn repaints a slice, not the disc'
