@@ -57,6 +57,7 @@ DEFAULTS = {
 	'clouds-fps': 0.1, 'clouds-drift': 0.01, 'clouds-clear': 0.15, 'clouds-scale': 0.2, 'clouds-span': 5.0, 'clouds-tilt': 25.0, 'clouds-wisp': 1.3,
 	'clouds-accumulate': 0.3, 'contrail-reach': 40.0, 'contrail-humidity': 0.3, 'glass-refresh': 30.0,
 	'grid': False,  # a white rule on the sky, to see what the glass bends (dev aid)
+	'gpu-glass': False,  # draw liquid faces with the shader (off: the CPU face in lib/ui/glass.py paints them)
 }
 
 #: Keys the sky follows. A key nothing publishes reads as None and leaves the default.
@@ -98,6 +99,7 @@ def settings() -> dict:
 					log.warning(f'[Sky] {name} = {raw!r} is not a number; using {default}')
 		values['contrails'] = _flag(config.get('Sky', 'contrails', fallback=None), True)
 		values['grid'] = _flag(config.get('Sky', 'grid', fallback=None), False)
+		values['gpu-glass'] = _flag(config.get('Sky', 'gpu-glass', fallback=None), False)
 	except Exception:  # noqa: BLE001 - no config: defaults
 		values['contrails'] = True
 	return values
@@ -242,8 +244,8 @@ class CloudSkyLayer(QCanvasPainterWidget):
 		self.readInputs()
 		self._timer.start()
 		self._inputsTimer.start()
-		if self.glassBrush is not None:
-			self._glassTimer.start()
+		if self.glassBrush is not None and self.o.get('gpu-glass'):
+			self._glassTimer.start()  # only the GPU faces need the layer to follow the cards
 
 	def _open(self):
 		if self._sources:
@@ -468,7 +470,7 @@ class CloudSkyLayer(QCanvasPainterWidget):
 
 	def drawsGlass(self, glass) -> bool:
 		"""Whether this layer draws a card of this glass (liquid, with the shader built), so the view's border paints nothing."""
-		return self.glassBrush is not None and glass is not None and glass.style == 'liquid'
+		return bool(self.o.get('gpu-glass')) and self.glassBrush is not None and glass is not None and glass.style == 'liquid'
 
 	def _glassCards(self):
 		"""(rect in this widget, radius, exponent, glass) of every liquid glass card the view shows, top to bottom."""
@@ -621,7 +623,7 @@ class CloudSkyLayer(QCanvasPainterWidget):
 				log.debug(f'contrails: {error!r}')
 		if self.o.get('grid'):
 			self.paintGrid(painter, w, h)
-		if self.glassBrush is not None:
+		if self.glassBrush is not None and self.o.get('gpu-glass'):
 			try:
 				self.paintGlass(painter, w, h)
 			except Exception as error:  # noqa: BLE001 - glass must not take the sky down

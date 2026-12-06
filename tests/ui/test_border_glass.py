@@ -36,16 +36,26 @@ def test_a_bad_glass_is_none_and_it_survives_a_save(dashboard, box):
 	assert border(dashboard, box, glass='liquid').state['glass'] == 'liquid'
 
 
-def test_the_face_is_built_once_and_again_when_the_ground_changes(dashboard, box):
+def test_the_face_is_built_once_off_the_gui_thread_and_again_when_the_ground_changes(dashboard, box):
 	edge = border(dashboard, box, glass='frost')
 	image = QImage(dashboard.scene.sceneRect().size().toSize(), QImage.Format_ARGB32_Premultiplied)
 	painter = QPainter(image)
-	edge.paint(painter, QStyleOptionGraphicsItem())
+
+	def settle():
+		for _ in range(100):
+			pump(dashboard.app, 0.05)
+			if getattr(edge, '_faceWanted', None) is None and getattr(edge, '_face', None) is not None:
+				return
+
+	edge.paint(painter, QStyleOptionGraphicsItem())  # asks the worker; draws nothing yet
+	settle()
 	first = edge._face
+	assert first is not None
 	edge.paint(painter, QStyleOptionGraphicsItem())
-	assert edge._face is first
+	assert edge._face is first and getattr(edge, '_faceWanted', None) is None  # same key: no new request
 	dashboard.scene.refreshBackdrop()
 	edge.paint(painter, QStyleOptionGraphicsItem())
+	settle()
 	painter.end()
 	assert edge._face is not first
 

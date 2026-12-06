@@ -92,7 +92,11 @@ def boxBlur(a: np.ndarray, radius: float) -> np.ndarray:
 			pad[axis] = (r + 1, r)
 			total = np.cumsum(np.pad(a, pad, mode='edge'), axis=axis, dtype=np.float64)
 			n = a.shape[axis]
-			a = ((np.take(total, np.arange(2 * r + 1, 2 * r + 1 + n), axis=axis) - np.take(total, np.arange(0, n), axis=axis)) / (2 * r + 1)).astype(np.float32)
+			hi = [slice(None)] * a.ndim
+			lo = [slice(None)] * a.ndim
+			hi[axis] = slice(2 * r + 1, 2 * r + 1 + n)  # slices are views; `np.take` with an index array copied both
+			lo[axis] = slice(0, n)
+			a = ((total[tuple(hi)] - total[tuple(lo)]) * (1.0 / (2 * r + 1))).astype(np.float32)
 	return a
 
 
@@ -127,7 +131,6 @@ def render(ground: np.ndarray, x: int, y: int, w: int, h: int, radius: float, gl
 	sub = ground[y0:y1, x0:x1, :3]
 	big[:] = np.pad(sub, ((y0 - (y - pad), (y + h + pad) - y1), (x0 - (x - pad), (x + w + pad) - x1), (0, 0)), mode='symmetric')
 	oy = ox = pad
-	blurred = boxBlur(big, glass.blur * short)[oy:oy + h, ox:ox + w]
 	inside = np.clip(-sdf, 0, 1e9)
 	amount = glass.tintAmount
 
@@ -135,6 +138,7 @@ def render(ground: np.ndarray, x: int, y: int, w: int, h: int, radius: float, gl
 		collect.update(ground=ground, big=big, sdf=sdf, mask=mask)
 
 	if glass.style == 'frost':
+		blurred = boxBlur(big, glass.blur * short)[oy:oy + h, ox:ox + w]  # liquid blurs its own way, so only frost pays for this
 		out = blurred * (1 - amount) + tint * amount
 		out = 1.12 * (out - .5) + .53
 		rim = np.exp(-inside / (.008 * short))
@@ -161,6 +165,52 @@ def _bilinear(image: np.ndarray, xs: np.ndarray, ys: np.ndarray) -> np.ndarray:
 KEY = np.array((-0.7071, -0.7071), np.float32)
 
 
+_GEOMETRY: dict = {}
+
+
+def _geometry(w, h, rad, squircle, depth, short, sdf):
+	"""Everything about a liquid face that depends only on the card's shape, not on the picture behind it: built once
+	per (size, radius, corners, bevel) and kept, so a face rebuilt for a new sky only pays for the sampling."""
+	key = (w, h, round(rad, 2), squircle, round(depth, 2))
+	hit = _GEOMETRY.get(key)
+	if hit is not None:
+		return hit
+	ys, xs = np.mgrid[0:h, 0:w].astype(np.float32)
+	fx, fy = xs + .5 - w / 2, ys + .5 - h / 2
+	# The way in from the rim is the gradient of the smoothed bevel height: it turns smoothly through every corner,
+	# where joining one side's normal to the corner's left a hard diagonal seam that the bend then folded like a crease.
+	turn = min(max(rad, depth), min(w, h) / 2)
+	qx, qy = np.abs(fx) - w / 2 + turn, np.abs(fy) - h / 2 + turn
+	x = boxBlur(np.clip(-sdf / depth, 0, 1).astype(np.float32), max(1.5, depth * .22))  # the kink in the height map, smoothed
+	gy, gx = np.gradient(-x)
+	length = np.maximum(np.hypot(gx, gy), 1e-6)
+	ox = (gx / length).astype(np.float32)
+	oy = (gy / length).astype(np.float32)
+	# A corner bends hardest; `into` is how far into a corner a pixel is.
+	t = np.clip(np.minimum(qx, qy) / (.5 * turn), 0, 1)
+	into = t * t * (3 - 2 * t)
+	# Specular light: a bright line hugging the rim, fading inward over a few pixels, brightest where the rim faces a
+	# key light from the upper left (a weaker one from the lower right), as macOS lights its glass.
+	rx, ry = np.abs(fx) - w / 2 + rad, np.abs(fy) - h / 2 + rad
+	inCorner = (rx > 0) & (ry > 0)
+	rl = np.maximum(np.hypot(rx, ry), 1e-4)
+	nx = np.where(inCorner, np.sign(fx) * rx / rl, np.where(rx > ry, np.sign(fx), 0))
+	ny = np.where(inCorner, np.sign(fy) * ry / rl, np.where(rx > ry, 0, np.sign(fy)))
+	band = np.exp(np.minimum(sdf, 0) / max(1.5, .014 * short))
+	k = np.hypot(1, 1.1)
+	facing = np.maximum((-nx - 1.1 * ny) / k, 0) ** 2 * .9 + np.maximum((nx + 1.1 * ny) / k, 0) ** 2 * .35 + .12
+	rimLight = (band * facing).astype(np.float32)
+	hairline = (np.clip(1 + sdf / 1.25, 0, 1) * (.08 + .13 * oy**2)).astype(np.float32)
+	hit = (fx, fy, qx, qy, turn, x, ox, oy, into, rimLight, hairline)
+	for a in hit:
+		if isinstance(a, np.ndarray):
+			a.setflags(write=False)
+	if len(_GEOMETRY) > 32:
+		_GEOMETRY.clear()
+	_GEOMETRY[key] = hit
+	return hit
+
+
 def _liquid(big, pad, w, h, rad, sdf, glass: Glass, short, squircle, collect: Optional[dict] = None):
 	"""Liquid glass, as Apple's is built (after Glisse, github.com/0kzh/glisse, and liquid-dom,
 	github.com/AndrewPrifer/liquid-dom, both MIT; the technique, not their code).
@@ -176,19 +226,8 @@ def _liquid(big, pad, w, h, rad, sdf, glass: Glass, short, squircle, collect: Op
 	# lose their arc once the inset passes the corner radius, and every contour deeper than that is a sharp
 	# rectangle: that corner is the diagonal crease the bend used to fold. With the radius kept at the bevel width
 	# every contour stays an arc, and the slight blur removes the C0 kink where an arc meets a side.
-	smoothField = boxBlur(sdf.astype(np.float32), 1.5)  # only for the normals: the true boundary keeps the bevel's shape
+	fx, fy, qx, qy, turn, x, ox, oy, into, rimLight, hairline = _geometry(w, h, rad, squircle, depth, short, sdf)
 	soft = boxBlur(big, max(1.0, glass.blur * short * .5))
-	ys, xs = np.mgrid[0:h, 0:w].astype(np.float32)
-	fx, fy = xs + .5 - w / 2, ys + .5 - h / 2
-	# The way in from the rim is the distance field's own gradient: it turns smoothly through every corner, where
-	# joining one side's normal to the corner's left a hard diagonal seam that the bend then folded like a crease.
-	turn = min(max(rad, depth), min(w, h) / 2)
-	qx, qy = np.abs(fx) - w / 2 + turn, np.abs(fy) - h / 2 + turn
-	x = boxBlur(np.clip(-sdf / depth, 0, 1).astype(np.float32), max(1.5, depth * .22))  # the kink in the height map, smoothed
-	gy, gx = np.gradient(-x)  # the way up the smoothed bevel: continuous through every corner
-	length = np.maximum(np.hypot(gx, gy), 1e-6)
-	ox = (gx / length).astype(np.float32)
-	oy = (gy / length).astype(np.float32)
 	zoom = max(.25, glass.zoom)
 	u = 1 - x
 	# How hard the bevel squeezes the ground in: the reach is a full `bend` of the bevel at the rim, so raising it
@@ -196,8 +235,6 @@ def _liquid(big, pad, w, h, rad, sdf, glass: Glass, short, squircle, collect: Op
 	pull = 1.5 * min(glass.bend, 1.0) * depth * u * u * (1 + u)
 	# A corner bends hardest: two sides meet there, so the ground is dragged from both. Split into colours the same
 	# gather reads as a rainbow blob, so the corner keeps its colour together while its bend grows.
-	t = np.clip(np.minimum(qx, qy) / (.5 * turn), 0, 1)
-	into = t * t * (3 - 2 * t)
 	pull = pull * (1.0 + 0.55 * into)
 	channels = []
 	# The bevel is the clear part of the pane and the flat middle is the frosted part: the magnified ground inside the
@@ -232,21 +269,11 @@ def _liquid(big, pad, w, h, rad, sdf, glass: Glass, short, squircle, collect: Op
 		mist = (glass.haze * (.06 * x * x + .30 * x * x + .10 * top * x))[..., None]
 		out = out * (1 - mist) + mist
 	if glass.shine > 0:
-		# Specular light: a bright line hugging the rim, fading inward over a few pixels, brightest where the rim faces
-		# a key light from the upper left (a weaker one from the lower right), as macOS lights its glass.
-		rx, ry = np.abs(fx) - w / 2 + rad, np.abs(fy) - h / 2 + rad
-		inCorner = (rx > 0) & (ry > 0)
-		rl = np.maximum(np.hypot(rx, ry), 1e-4)
-		nx = np.where(inCorner, np.sign(fx) * rx / rl, np.where(rx > ry, np.sign(fx), 0))
-		ny = np.where(inCorner, np.sign(fy) * ry / rl, np.where(rx > ry, 0, np.sign(fy)))
-		band = np.exp(np.minimum(sdf, 0) / max(1.5, .014 * short))
-		k = np.hypot(1, 1.1)
-		facing = np.maximum((-nx - 1.1 * ny) / k, 0) ** 2 * .9 + np.maximum((nx + 1.1 * ny) / k, 0) ** 2 * .35 + .12
-		lit = np.clip(band * facing * glass.shine, 0, 1)[..., None]
+		# Specular light (a bright line hugging the rim, brightest where it faces an upper-left key light) and a
+		# hairline edge with a faint light along the top and bottom: both are geometry only, see `_geometry`.
+		lit = np.clip(rimLight * glass.shine, 0, 1)[..., None]
 		out = out * (1 - lit) + lit
-		# A hairline edge, and a faint light along the top and bottom of the rim (as macOS lights its glass).
-		line = np.clip(1 + sdf / 1.25, 0, 1)
-		lit = (line * (.08 + .13 * oy**2) * glass.shine)[..., None]
+		lit = (hairline * glass.shine)[..., None]
 		out = out * (1 - lit) + lit
 	if collect is not None:
 		collect['face'] = out

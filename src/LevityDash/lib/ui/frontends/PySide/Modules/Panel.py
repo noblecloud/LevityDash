@@ -61,6 +61,74 @@ if TYPE_CHECKING:
 	from LevityDash.lib.ui.frontends.PySide.Modules.Displays.Text import Text
 
 
+class _GlassFaces:
+	"""One worker thread that builds glass faces (numpy, off the GUI thread) and hands each back on the GUI thread.
+
+	One thread, so faces queue instead of taking every core from the display; a card that asks again while its last
+	request is still waiting replaces it, so a burst of requests builds only the newest.
+	"""
+
+	def __init__(self):
+		import threading
+		from PySide6.QtCore import QObject, Signal
+
+		class _Relay(QObject):
+			done = Signal(object, object, object)
+
+		self._relay = _Relay()  # made on the GUI thread, so `done` is delivered there
+		self._relay.done.connect(self._deliver)
+		self._lock = threading.Lock()
+		self._pending = {}  # border -> (key, job), newest wins
+		self._wake = threading.Event()
+		threading.Thread(target=self._run, name='glass-faces', daemon=True).start()
+
+	def submit(self, border, key, job) -> None:
+		with self._lock:
+			self._pending[border] = (key, job)
+		self._wake.set()
+
+	def _run(self) -> None:
+		from LevityDash.lib.ui import glass as glassFaces
+		import numpy as np
+		while True:
+			self._wake.wait()
+			with self._lock:
+				if not self._pending:
+					self._wake.clear()
+					continue
+				border, (key, job) = next(iter(self._pending.items()))
+				del self._pending[border]
+			ground, x, y, w, h, radius, glass, squircle, scale = job
+			try:
+				pixels = np.ascontiguousarray((glassFaces.render(ground, x, y, w, h, radius, glass, squircle)*255 + .5).astype(np.uint8))
+				image = QImage(pixels.data, w, h, w*4, QImage.Format_RGBA8888).copy()  # a QImage is safe off the GUI thread
+				image.setDevicePixelRatio(scale)
+			except Exception as error:  # noqa: BLE001 - one bad face must not stop the worker
+				log.warning(f'glass face failed: {error!r}')
+				continue
+			try:
+				self._relay.done.emit(border, key, image)
+			except RuntimeError:  # the application went away (tests make a new one): this worker is done
+				return
+
+	def _deliver(self, border, key, image) -> None:
+		try:
+			border._receiveFace(key, image)
+		except RuntimeError:  # the card was deleted while its face was being built
+			pass
+
+
+_glassFacesWorker = None
+
+
+def _glassFaces() -> _GlassFaces:
+	global _glassFacesWorker
+	import shiboken6
+	if _glassFacesWorker is None or not shiboken6.isValid(_glassFacesWorker._relay):
+		_glassFacesWorker = _GlassFaces()
+	return _glassFacesWorker
+
+
 class Border(QGraphicsPathItem, Stateful, tag=...):
 	_offset: Size.Height = Size.Height(0, absolute=True)
 
@@ -223,7 +291,8 @@ class Border(QGraphicsPathItem, Stateful, tag=...):
 		amount = glass.tintAmount if glass.tintAmount != 0.22 else color.alphaF()  # an explicit amount wins
 		# Glass follows the light: at night the pane is stained darker and its rim shines less, so a card that reads
 		# well under a bright sky does not glow at midnight.
-		strength = max(0.0, min(1.0, lightlib.current().strength))
+		# In steps of 0.05: the light moves every few seconds at dusk, and each step rebuilds every card's face.
+		strength = round(max(0.0, min(1.0, lightlib.current().strength)) * 20) / 20
 		dim = 0.35 + 0.65 * strength
 		# Night is clearer: the pane keeps less tint, less haze and a sharper ground, so the stars behind it stay
 		# visible instead of being stained and blurred away under a sky that is mostly dark.
@@ -237,29 +306,67 @@ class Border(QGraphicsPathItem, Stateful, tag=...):
 
 	def _paintGlass(self, painter) -> None:
 		"""The face of the card: the scene's ground behind it, blurred and bent (`lib/ui/glass.py`), drawn as one image.
-		Built again only when the card's size, place, style or the ground changes."""
+
+		A face costs 50 to 650 ms of numpy (liquid at Retina scale is the slow end), so it is never built in a paint:
+		the paint asks `_glassFaces` for one on a worker thread and draws the last face it has meanwhile. A card that
+		is moving (a band step, a slide) keeps its old face until it has been still for `FACE_SETTLE_MS`, so a step
+		costs no rebuilds at all, only one per card once it lands.
+		"""
 		scene = self.scene()
 		if scene is None or not hasattr(scene, "groundArray"):
 			return
 		scene.glassBorders.add(self)
-		# A custom brush does not bind an image pattern to its `tex` sampler (the canvas API offers no way to), so the
-		# GPU glass drew a flat fill of nothing over the sky. The CPU face is the one that actually refracts.
+		layer = getattr(scene, 'skyLayer', None)
+		if layer is not None and hasattr(layer, 'drawsGlass') and layer.drawsGlass(self._glass):
+			return  # `[Sky] gpu-glass`: the cloud sky layer under the view draws this card's face
 		rect = self.path().boundingRect()
 		scale = round(painter.worldTransform().m11()*(painter.device().devicePixelRatioF() if painter.device() else 1.0), 2) or 1.0
 		origin = self.mapToScene(rect.topLeft())
-		key = (rect.width(), rect.height(), round(origin.x()), round(origin.y()), scale, (self.glassFace() or self._glass).key(), self.radius_px(rect), self.corners, scene.groundVersion, self._groundGeneration())
+		glass = self.glassFace() or self._glass
+		key = (rect.width(), rect.height(), round(origin.x()), round(origin.y()), scale, glass.key(), self.radius_px(rect), self.corners, scene.groundVersion, self._groundGeneration())
 		face = getattr(self, '_face', None)
 		if face is None or face[0] != key:
-			from LevityDash.lib.ui import glass as glassFaces
-			import numpy as np
-			ground = scene.groundArray(scale)
-			w, h = max(1, round(rect.width()*scale)), max(1, round(rect.height()*scale))
-			x, y = round((origin.x() - scene.sceneRect().x())*scale), round((origin.y() - scene.sceneRect().y())*scale)
-			pixels = np.ascontiguousarray((glassFaces.render(ground, x, y, w, h, self.radius_px(rect)*scale, self.glassFace(), self.corners == 'squircle')*255 + .5).astype(np.uint8))
-			image = QImage(pixels.data, w, h, w*4, QImage.Format_RGBA8888).copy()
-			image.setDevicePixelRatio(scale)
-			face = self._face = (key, image)
-		painter.drawImage(rect.topLeft(), face[1])
+			self._requestFace(key, rect, origin, scale, glass)
+		if face is not None:
+			painter.drawImage(rect.topLeft(), face[1])
+
+	FACE_SETTLE_MS = 300
+
+	def _requestFace(self, key, rect, origin, scale, glass) -> None:
+		"""Build this card's face for `key` on the face worker, once the card has stopped moving."""
+		if getattr(self, '_faceWanted', None) is not None and self._faceWanted[0] == key:
+			return  # already asked for exactly this
+		self._faceWanted = (key, rect, origin, scale, glass)
+		timer = getattr(self, '_faceTimer', None)
+		if timer is None:
+			from PySide6.QtCore import QTimer
+			timer = self._faceTimer = QTimer()
+			timer.setSingleShot(True)
+			timer.timeout.connect(self._submitFace)
+		old = getattr(self, '_face', None)
+		# Only the place changed (the card is moving): wait for it to settle. Anything else: build now.
+		moved = old is not None and old[0][:2] == key[:2] and old[0][4:] == key[4:]
+		timer.start(self.FACE_SETTLE_MS if moved else 0)
+
+	def _submitFace(self) -> None:
+		wanted = getattr(self, '_faceWanted', None)
+		scene = self.scene()
+		if wanted is None or scene is None or not hasattr(scene, 'groundArray'):
+			return
+		key, rect, origin, scale, glass = wanted
+		ground = scene.groundArray(scale)  # read here, on the GUI thread; the worker only gets plain numpy
+		w, h = max(1, round(rect.width()*scale)), max(1, round(rect.height()*scale))
+		x, y = round((origin.x() - scene.sceneRect().x())*scale), round((origin.y() - scene.sceneRect().y())*scale)
+		job = (ground, x, y, w, h, self.radius_px(rect)*scale, glass, self.corners == 'squircle', scale)
+		_glassFaces().submit(self, key, job)
+
+	def _receiveFace(self, key, image) -> None:
+		"""A face is ready (GUI thread). Keep it unless the card asked for another since."""
+		wanted = getattr(self, '_faceWanted', None)
+		if wanted is not None and wanted[0] == key:
+			self._faceWanted = None
+		self._face = (key, image)
+		self.update()
 
 	@StateProperty(default=LocationFlag.Edges, allowNone=False, after=updatePath)
 	def edges(self) -> LocationFlag:
@@ -683,11 +790,11 @@ class Border(QGraphicsPathItem, Stateful, tag=...):
 				else:
 					disconnectSignal(sig, self.updatePath)
 		elif change is self.GraphicsItemChange.ItemScenePositionHasChanged and self._glassed():
-			# The face is painted by the sky layer behind the scene: moving the card has to redraw that layer, or
-			# the glass stays where the card was while the card slides out from under it.
+			# With `[Sky] gpu-glass` the face is painted by the sky layer behind the scene: moving the card has to
+			# redraw that layer, or the glass stays where the card was while the card slides out from under it.
 			scene = self.scene()
 			layer = getattr(scene, 'skyLayer', None) if scene is not None else None
-			if layer is not None:
+			if layer is not None and layer.drawsGlass(self._glass):
 				layer.update()
 		return super().itemChange(change, value)
 
