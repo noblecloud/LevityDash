@@ -245,20 +245,33 @@ class CanvasPainterShim:
 
 	# Section: transforms
 
+	@property
+	def _ratioTransform(self) -> QTransform:
+		r = self._device._ratio
+		return QTransform.fromScale(r, r)
+
+	@property
+	def viewTransform(self) -> QTransform:
+		"""What the view applies to the scene: `base` without the device pixel ratio."""
+		return self.base * self._ratioTransform.inverted()[0]
+
 	def setTransform(self, transform, combine=False):
-		self._world = QTransform(self._world) * transform if combine else QTransform(transform) * self.base
+		"""Like `QPainter.setWorldTransform`: `transform` maps to logical (view) pixels; the device pixel ratio is the shim's."""
+		transform = QTransform(transform)
+		self._world = (transform * self.transform() if combine else transform) * self._ratioTransform
 		self.canvas.setTransform(self._world)
 
 	setWorldTransform = setTransform
 
 	def transform(self):
-		return QTransform(self._world)
+		"""The world transform as QPainter reports it: the view's, without the device pixel ratio (callers multiply by `device().devicePixelRatioF()` themselves)."""
+		return self._world * self._ratioTransform.inverted()[0]
 
 	worldTransform = transform
 
 	def resetTransform(self):
-		self._world = QTransform()
-		self.canvas.resetTransform()
+		self._world = self._ratioTransform
+		self.canvas.setTransform(self._world)
 
 	def translate(self, *args):
 		if len(args) == 1:
@@ -1133,7 +1146,7 @@ def _paintScene(scene, shim: CanvasPainterShim, background: QColor = None, rect:
 			canvas.restore()
 			continue
 		shim._applyClip()
-		shim.setTransform(item.sceneTransform())
+		shim.setTransform(item.sceneTransform() * shim.viewTransform)
 		effect = item.graphicsEffect()
 		if root is not None:
 			if effect is not None and effect.isEnabled() and shim.effects.supports(effect):

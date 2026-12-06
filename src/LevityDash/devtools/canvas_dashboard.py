@@ -2,7 +2,7 @@
 """Dev-only: draw a whole dashboard with the QPainter and the Qt Canvas Painter renderers and compare.
 
     xvfb-run -a python src/LevityDash/devtools/canvas_dashboard.py OUT_DIR DASH.levity [DASH2.levity ...] \\
-        [--scenario hot-clear-day] [--size 1800x1090]
+        [--scenario hot-clear-day] [--size 1800x1090] [--scale 2]
 
 Boots the real windowed app on the Fixture scenario with `LEVITY_RENDERER=canvas`, so the
 `CanvasSceneLayer` is the thing that paints. Writes `<name>-qt.png`, `<name>-canvas.png` and
@@ -64,10 +64,10 @@ def one(args):
 		print(f'{name}: canvasMode={view.canvasMode} layer={layer is not None}')
 		scene = dashboard.scene
 		rect = scene.sceneRect()
-		qt = render_image(scene, rect, 1.0)
+		qt = render_image(scene, rect, args.scale)
 		t = time.perf_counter()
 		for _ in range(5):
-			render_image(scene, rect, 1.0)
+			render_image(scene, rect, args.scale)
 		qtMs = (time.perf_counter() - t) / 5 * 1000
 		out = Path(args.out)
 		out.mkdir(parents=True, exist_ok=True)
@@ -115,6 +115,7 @@ def main():
 	ap.add_argument('--scenario')
 	ap.add_argument('--seed')
 	ap.add_argument('--size', default='1800x1090')
+	ap.add_argument('--scale', type=float, default=1.0, help='device pixel ratio (sets QT_SCALE_FACTOR), 2 for a Retina display')
 	ap.add_argument('--settle', type=float, default=5.0)
 	ap.add_argument('--one', action='store_true', help=argparse.SUPPRESS)
 	a = ap.parse_args()
@@ -123,11 +124,11 @@ def main():
 		return one(a)
 	rc = 0
 	for path in a.levity:
-		cmd = [sys.executable, str(Path(__file__).resolve()), a.out, path, '--one', '--size', a.size, '--settle', str(a.settle)]
+		cmd = [sys.executable, str(Path(__file__).resolve()), a.out, path, '--one', '--size', a.size, '--settle', str(a.settle), '--scale', str(a.scale)]
 		for flag in ('scenario', 'seed'):
 			if getattr(a, flag):
 				cmd += [f'--{flag}', getattr(a, flag)]
-		rc |= subprocess.call(cmd)
+		rc |= subprocess.call(cmd, env={**os.environ, 'QT_SCALE_FACTOR': str(a.scale)} if a.scale != 1.0 else None)
 	return rc
 
 

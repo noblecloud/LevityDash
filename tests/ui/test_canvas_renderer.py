@@ -236,3 +236,15 @@ def test_shim_pie_chord_arc_are_drawn_not_missing():
 	shim.drawChord(QRectF(0, 0, 40, 40), 0, 180 * 16)
 	shim.drawArc(QRectF(0, 0, 40, 40), 0, 180 * 16)
 	assert not shim.report.missing
+
+
+def test_shim_world_transform_leaves_out_the_device_pixel_ratio():
+	pytest.importorskip('PySide6.QtCanvasPainter')
+	from PySide6.QtGui import QTransform
+	from LevityDash.lib.ui.frontends.PySide.canvas.shim import CanvasPainterShim
+	shim = CanvasPainterShim(_Recorder(), ratio=2.0)
+	shim.setTransform(QTransform.fromScale(1.5, 1.5))
+	assert shim.transform().m11() == 1.5  # callers multiply by devicePixelRatioF themselves
+	assert shim._world.m11() == 3.0
+	shim.resetTransform()
+	assert shim.transform().isIdentity()
