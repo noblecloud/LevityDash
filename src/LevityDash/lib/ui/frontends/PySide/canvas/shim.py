@@ -401,22 +401,44 @@ class CanvasPainterShim:
 					self.cache.clear()
 				self.cache.setdefault(key, []).append((QPainterPath(path), c))
 			return c
-		elements = [path.elementAt(i) for i in range(n)]
-		contours = []  # [first element index, signed area]
-		for i, e in enumerate(elements):
-			if e.isMoveTo():
-				contours.append([i, 0.0, e.x, e.y, e.x, e.y])  # start index, area, first x/y, previous x/y
-			else:
-				cur = contours[-1]
-				cur[1] += cur[4] * e.y - e.x * cur[5]
-				cur[4], cur[5] = e.x, e.y
-		for cur in contours:  # close each contour for the area
-			cur[1] += cur[4] * cur[3] - cur[2] * cur[5]
+		def scan(path):
+			elements = [path.elementAt(i) for i in range(path.elementCount())]
+			contours = []  # [first element index, signed area]
+			for i, e in enumerate(elements):
+				if e.isMoveTo():
+					contours.append([i, 0.0, e.x, e.y, e.x, e.y])  # start index, area, first x/y, previous x/y
+				else:
+					cur = contours[-1]
+					cur[1] += cur[4] * e.y - e.x * cur[5]
+					cur[4], cur[5] = e.x, e.y
+			for cur in contours:  # close each contour for the area
+				cur[1] += cur[4] * cur[3] - cur[2] * cur[5]
+			return elements, contours
+		elements, contours = scan(path)
 		solidSign = 1.0
 		if len(contours) > 1:
 			biggest = max(contours, key=lambda k: abs(k[1]))
 			solidSign = 1.0 if biggest[1] >= 0 else -1.0
 		starts = {k[0]: (k[1] * solidSign) < 0 for k in contours}
+		if any(starts.values()):
+			# Qt's non-zero rule fills a contour wound the other way too unless something else encloses it: the back
+			# cloud of an outlined weather glyph is such a piece, drawn opposite to the front one and standing clear of it.
+			# Only an enclosed contour of the opposite winding is a hole.
+			polygons = path.toSubpathPolygons(QTransform())
+			if len(polygons) == len(contours):
+				for index, k in enumerate(contours):
+					if starts[k[0]]:
+						pts = polygons[index]
+						if len(pts) < 2:
+							continue
+						probe = QPointF((pts[0].x() + pts[1].x()) / 2, (pts[0].y() + pts[1].y()) / 2)
+						inside = any(
+							j != index and (contours[j][1] * solidSign) > 0 and polygons[j].containsPoint(probe, Qt.FillRule.WindingFill)
+							for j in range(len(contours))
+						)
+						if not inside:
+							starts[k[0]] = False
+							self.report.lossy['opposite-wound contour outside every solid kept solid'] += 1
 		i = 0
 		while i < n:
 			e = elements[i]
