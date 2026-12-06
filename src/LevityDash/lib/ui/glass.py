@@ -185,7 +185,6 @@ def _liquid(big, pad, w, h, rad, sdf, glass: Glass, short, squircle):
 	oy = np.where(corner, np.sign(fy) * ty / length, np.where(qx > qy, 0, np.sign(fy))).astype(np.float32)
 	x = np.clip(-sdf / depth, 0, 1)
 	zoom = max(.25, glass.zoom)
-	cx, cy = pad + w / 2 + fx / zoom - .5, pad + h / 2 + fy / zoom - .5
 	u = 1 - x
 	# How hard the bevel squeezes the ground in: the reach is a full `bend` of the bevel at the rim, so raising it
 	# thickens the effect without widening the bevel.
@@ -200,6 +199,9 @@ def _liquid(big, pad, w, h, rad, sdf, glass: Glass, short, squircle):
 	# picture everywhere made a wide bevel look milky instead of like a lens.
 	frost = x
 	for channel, k in enumerate((1.0, 0.0, -1.0)):
+		# Each colour has its own magnification, so the flat middle fringes too, not only where the rim pulls.
+		zk = zoom * (1.0 + .03 * glass.dispersion * k)
+		cx, cy = pad + w / 2 + fx / zk - .5, pad + h / 2 + fy / zk - .5
 		reach = pull * (1 + .08 * glass.dispersion * k * (1 - into))
 		sx, sy = cx - ox * reach, cy - oy * reach
 		sharp = _bilinear(big[..., channel:channel + 1], sx, sy)[..., 0]
