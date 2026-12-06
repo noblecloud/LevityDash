@@ -887,6 +887,11 @@ class CanvasPainterShim:
 	#: `ui/glow.paintGlow` draws its stacked strokes instead.
 	blurGlow = False
 
+	#: A fill is given the renderer's whole one pixel anti-alias fringe however thin it is, so a sliver narrower than a
+	#: pixel (a crescent's horn) shows as a full pixel hairline instead of fading out. A display that draws such a
+	#: shape checks this and tapers it with opacity (`Moon.MoonFront.paint`).
+	thinFillFringe = True
+
 	def __getattr__(self, name):
 		# Only reached for a name the shim does not define. A real `QPainter` method it lacks is counted (once per name in
 		# the log) and does nothing. Anything else is an attribute probe (`getattr(painter, 'blurGlow', False)`): raise, so the
