@@ -294,7 +294,11 @@ class LevityScene(RendererScene):
 
 		With the cloud sky layer (`[Sky] clouds`) that is the sky as drawn, clouds, stars and contrails included;
 		otherwise the ground (colour, gradient and stars, without any item)."""
+		import os
+		import time
 		import numpy as np
+		_debug = os.environ.get('LEVITY_GLASS_DEBUG', '')
+		_t0 = time.perf_counter()
 		rect = self.sceneRect()
 		size = (max(1, round(rect.width()*scale)), max(1, round(rect.height()*scale)))
 		layer = getattr(self, 'skyLayer', None)
@@ -306,8 +310,12 @@ class LevityScene(RendererScene):
 			generation = self._skyGeneration
 			key = (self.groundVersion, generation, scale, rect.getRect())
 			if cache is None or cache[0] != key:
+				_t1 = time.perf_counter()
 				raw = np.frombuffer(sky.constBits(), np.uint8).reshape(sky.height(), sky.bytesPerLine()//4, 4)[:, :sky.width(), :3]
+				_t2 = time.perf_counter()
 				ground = raw.astype(np.float32)/255
+				if _debug:
+					print(f'[ground] {size[0]}x{size[1]} readback {(_t2 - _t0) * 1000:.0f} ms, float {(_t2 - _t0) * 1000:.0f}->{(time.perf_counter() - _t1) * 1000:.0f} ms, total {(time.perf_counter() - _t0) * 1000:.0f} ms', flush=True)
 				if layer is not None and hasattr(layer, 'applyGrid'):
 					layer.applyGrid(ground, scale)
 				self._groundArray = cache = (key, ground)
@@ -364,6 +372,13 @@ class LevityScene(RendererScene):
 		queue = [b for b in list(self.glassBorders)]
 		queue.sort(key=lambda b: (b.mapToScene(0, 0).y(), b.mapToScene(0, 0).x()) if b.scene() is self else (0, 0))
 		self._glassQueue = queue
+		for border in queue:
+			try:
+				# A picture the card can carry through a band step, when the sky layer is drawing its face
+				# (`Border.glassHeld`): built here, on a worker, rather than in the middle of a slide.
+				border.carriedFace()
+			except Exception:  # noqa: BLE001 - a face is a nicety, never break the sky
+				pass
 		self._glassStep()
 
 	def _glassStep(self):
@@ -596,7 +611,9 @@ class LevitySceneView(QGraphicsView):
 		LevityDashboard.load_dashboard = self.load
 		self.lastEventTime = perf_counter()
 		super(LevitySceneView, self).__init__(*args, **kwargs)
-		opengl = userConfig.getOrSet('QtOptions', 'openGL', True, userConfig.getboolean)
+		# OpenGL measured slower than raster on both Macs tried (an M2 Pro and the wall's Intel, 12-06), so the
+		# default here is raster on macOS; elsewhere the setting, and its old default, are unchanged.
+		opengl = userConfig.getOrSet('QtOptions', 'openGL', sys.platform != 'darwin', userConfig.getboolean)
 		# 'canvas' draws the scene on the GPU with Qt Canvas Painter (a layer under this view, see
 		# canvas/); this view then only handles input. Optional: falls back to QPainter with a warning.
 		# 'skia' does the same with Skia on OpenGL (skia/), which has real blur and every blend mode.
@@ -648,6 +665,9 @@ class LevitySceneView(QGraphicsView):
 		self.graphicsScene = LevityScene(self)
 		self.setScene(self.graphicsScene)
 		LevityDashboard.scene = self.graphicsScene
+		from LevityDash.lib.ui.frontends.PySide import dirtyprobe, pacing
+		self.dirtyProbe = dirtyprobe.install(self)
+		self.pacingProbe = pacing.install(self)
 		self.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
 		self.setVerticalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
 		self.setResizeAnchor(QGraphicsView.ViewportAnchor.AnchorUnderMouse)

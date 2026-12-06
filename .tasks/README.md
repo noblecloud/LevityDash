@@ -12,3 +12,5 @@ Task 16 (text effect lab applet) added 12-04: planned, not started, low priority
 
 Suggested order: 04 (backfill bug), 11, 10, 01, 02 then 03 (depends on 02), 08, 09, 12, 06, 05, 07, 13 (13 after 07, since both touch the radar). 02/03 and 05/06 touch the same presets; do them sequentially. File pointers come from a skim of `dev` at 866ee5e; verify line numbers.
 Note: the repo also has its own `docs/tasks/` brief convention (AGENTS.md); these follow AgentTasks v2 as Neal asked.
+
+Task 17 (display performance fix plan, measure-then-fix, from the 12-06 display profile) added 12-06: high priority.

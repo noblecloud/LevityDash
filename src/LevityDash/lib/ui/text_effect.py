@@ -153,7 +153,7 @@ class TextEffect:
 	@property
 	def usesSun(self) -> bool:
 		"""True when the picture follows the real light, so it has to be refreshed as the sun moves."""
-		return self.light == 'sun' or (self.light is None and self.style == 'shadow')
+		return self.light in (None, 'sun')   # unset is the sun for every style: everything reacts to it a little
 
 	def encode(self) -> str | dict:
 		out = {'style': self.style}

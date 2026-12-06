@@ -390,7 +390,7 @@ VALUES = ('4:30', '7:05', '11:40', '2:15', '9:58')
 def _default_row(style: str) -> dict:
 	"""One effect entry, with only what the style's controls start from."""
 	row = {'style': style, 'depth': DEFAULT_DEPTH[style], 'softness': DEFAULT_SOFTNESS, 'strength': 1.0,
-	       'color': None, 'light': 'sun' if style == 'shadow' else 'top-left', 'azimuth': 100, 'altitude': 8,
+	       'color': None, 'light': 'sun', 'azimuth': 100, 'altitude': 8,
 	       'wobble': 0.0, 'wobbleSpeed': 0.0, 'wobbleSize': 0.3, 'edge': 0.5, 'erode': 0.03, 'cut': 0.0, 'range': 0.0, 'blur': 0.0,
 	       'spread': DEFAULT_DEPTH['goo'] if style == 'goo' else 0.0, 'liquidity': 0.5, 'viscosity': 0.5,
 	       'blurShape': 'gaussian', 'blurAspect': 1.0, 'smooth': 0.0,
@@ -405,11 +405,9 @@ def _light_value(style: str, row: dict):
 	choice = row.get('light')
 	if choice == 'custom':
 		return {'azimuth': round(float(row.get('azimuth', 100)), 1), 'altitude': round(float(row.get('altitude', 8)), 1)}
-	if choice == 'sun':
-		return None if style == 'shadow' else 'sun'
-	if choice == 'top-left':
-		return 'top-left' if style == 'shadow' else None
-	return choice  # top, top-right
+	if choice in (None, 'sun'):
+		return None   # every style follows the sun unless told otherwise
+	return choice  # top, top-left, top-right
 
 
 def _effect(row: dict) -> 'text_effect.TextEffect':
@@ -760,7 +758,7 @@ class EffectRow(QGroupBox):
 		label.setToolTip('Where the light comes from; sun is the real one, or the fake sun of the Light tab')
 		box = QComboBox()
 		box.addItems(('sun', 'top', 'top-left', 'top-right', 'custom'))
-		box.setCurrentText(self.spec.get('light') or ('sun' if self.spec['style'] == 'shadow' else 'top-left'))
+		box.setCurrentText(self.spec.get('light') or 'sun')
 		box.setToolTip(label.toolTip())
 		box.currentTextChanged.connect(self._lightChanged)
 		form.addWidget(label, row, 0)
@@ -1370,7 +1368,7 @@ class TextEffectLab(QWidget):
 		spec['depth'] = DEFAULT_DEPTH[style]
 		spec.setdefault('softness', DEFAULT_SOFTNESS)
 		if spec.get('light') in (None, 'custom'):
-			spec['light'] = 'sun' if style == 'shadow' else 'top-left'
+			spec['light'] = 'sun'
 		self._scheduleEffectRebuild()
 		self._scheduleApply(SETTLE_MS)
 
