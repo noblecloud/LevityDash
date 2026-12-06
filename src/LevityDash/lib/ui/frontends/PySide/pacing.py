@@ -1,0 +1,156 @@
+"""How often the display actually gets a frame, and what asks for it.
+
+    LEVITY_PACING=120 LevityDash          # seconds; one line a second on stdout
+
+Per second it prints how many paints arrived, how many change-animation frames and goo wobble ticks were
+asked for, and how long those frames took. A choppy animation on a display whose paints are cheap is a
+pacing question, not a paint-cost one: either the driver ticks slower than the eye needs, or the frame it
+asks for costs more than the gap it has.
+
+Diagnostic only, off unless the variable is set; every hook is wrapped and unwrapped at the end.
+"""
+from __future__ import annotations
+
+import os
+import time
+from typing import Optional
+
+__all__ = ('install',)
+
+
+def _say(line: str) -> None:
+	try:
+		print(line, flush=True)
+	except Exception:  # noqa: BLE001
+		pass
+
+
+class _Pacing:
+	def __init__(self, view, seconds: float):
+		self.view = view
+		self.seconds = seconds
+		self.started = time.monotonic()
+		self.paints: list = []
+		self.frames: list = []
+		self.frameTimes: list = []
+		self.wobbles: int = 0
+		self._timer = None
+		self._restore: list = []
+		self._lastPaints: list = []
+
+	def wrap(self) -> None:
+		from LevityDash.lib.ui.frontends.PySide import texteffect, valuechange
+
+		pacing = self
+
+		log = getattr(self.view, 'frameLog', None)
+		if log is not None:
+			base = log.paint
+
+			def paint(started, duration, share):
+				try:
+					pacing.paints.append(time.perf_counter())
+				except Exception:  # noqa: BLE001
+					pass
+				return base(started, duration, share)
+
+			log.paint = paint
+			self._restore.append(lambda: setattr(log, 'paint', base))
+		else:
+			# No `LEVITY_FRAME_LOG`: the view paints only through `frameLog`, so a stub counts the paints.
+			class paintCounter:
+				def paint(self, started, duration, share):
+					try:
+						pacing.paints.append(time.perf_counter())
+					except Exception:  # noqa: BLE001
+						pass
+			self.view.frameLog = paintCounter()
+			self._restore.append(lambda: setattr(self.view, 'frameLog', None))
+
+		frame = valuechange.ChangeAnimator._frame
+
+		def frameWrapped(animator, t):
+			started = time.perf_counter()
+			try:
+				return frame(animator, t)
+			finally:
+				try:
+					pacing.frames.append(started)
+					pacing.frameTimes.append(time.perf_counter() - started)
+				except Exception:  # noqa: BLE001
+					pass
+
+		valuechange.ChangeAnimator._frame = frameWrapped
+		self._restore.append(lambda: setattr(valuechange.ChangeAnimator, '_frame', frame))
+
+		tick = texteffect._tickWobblers
+
+		def wobbleWrapped():
+			try:
+				pacing.wobbles += 1
+			except Exception:  # noqa: BLE001
+				pass
+			return tick()
+
+		texteffect._tickWobblers = wobbleWrapped
+		self._restore.append(lambda: setattr(texteffect, '_tickWobblers', tick))
+
+	def start(self) -> None:
+		from PySide6.QtCore import QTimer
+		self.wrap()
+		self._timer = QTimer(self.view)
+		self._timer.setInterval(1000)
+		self._timer.timeout.connect(self.report)
+		self._timer.start()
+		_say(f'[pacing] {self.seconds:.0f} s, one line a second')
+
+	def report(self) -> None:
+		try:
+			now = time.monotonic()
+			paints, self.paints = self.paints, []
+			frames, self.frames = self.frames, []
+			times, self.frameTimes = self.frameTimes, []
+			wobbles, self.wobbles = self.wobbles, 0
+			gaps = [b - a for a, b in zip(paints, paints[1:])]
+			gap = f'{sorted(gaps)[len(gaps)//2] * 1000:5.1f}' if gaps else '    -'
+			worst = f'{max(times) * 1000:6.1f}' if times else '     -'
+			mean = f'{sum(times) / len(times) * 1000:6.1f}' if times else '     -'
+			_say(f'[pacing] t={now - self.started:5.0f}s paints {len(paints):3d} gap {gap} ms | '
+			     f'anim frames {len(frames):3d} mean {mean} worst {worst} ms | wobble {wobbles:3d}')
+			if now - self.started >= self.seconds:
+				self.finish()
+		except Exception as error:  # noqa: BLE001
+			_say(f'[pacing] report failed: {error!r}')
+
+	def finish(self) -> None:
+		try:
+			if self._timer is not None:
+				self._timer.stop()
+				self._timer = None
+			for restore in self._restore:
+				try:
+					restore()
+				except Exception:  # noqa: BLE001
+					pass
+			self._restore = []
+			_say('[pacing] done')
+		except Exception:  # noqa: BLE001
+			pass
+
+
+def install(view) -> Optional[_Pacing]:
+	"""Arm the pacing probe when `LEVITY_PACING` names a duration in seconds."""
+	raw = os.environ.get('LEVITY_PACING', '').strip()
+	if not raw:
+		return None
+	try:
+		seconds = float(raw)
+	except ValueError:
+		seconds = 60.0
+	try:
+		pacing = _Pacing(view, seconds)
+		pacing.start()
+		return pacing
+	except Exception as error:  # noqa: BLE001
+		_say(f'[pacing] could not arm: {error!r}')
+		return None

@@ -650,8 +650,9 @@ class LevitySceneView(QGraphicsView):
 		self.graphicsScene = LevityScene(self)
 		self.setScene(self.graphicsScene)
 		LevityDashboard.scene = self.graphicsScene
-		from LevityDash.lib.ui.frontends.PySide import dirtyprobe
+		from LevityDash.lib.ui.frontends.PySide import dirtyprobe, pacing
 		self.dirtyProbe = dirtyprobe.install(self)
+		self.pacingProbe = pacing.install(self)
 		self.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
 		self.setVerticalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
 		self.setResizeAnchor(QGraphicsView.ViewportAnchor.AnchorUnderMouse)
