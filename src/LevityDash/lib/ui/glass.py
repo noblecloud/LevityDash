@@ -193,7 +193,7 @@ def _liquid(big, pad, w, h, rad, sdf, glass: Glass, short, squircle, collect: Op
 	u = 1 - x
 	# How hard the bevel squeezes the ground in: the reach is a full `bend` of the bevel at the rim, so raising it
 	# thickens the effect without widening the bevel.
-	pull = 1.15 * min(glass.bend, 1.0) * depth * u * u * (1 + u)
+	pull = 1.5 * min(glass.bend, 1.0) * depth * u * u * (1 + u)
 	# A corner bends hardest: two sides meet there, so the ground is dragged from both. Split into colours the same
 	# gather reads as a rainbow blob, so the corner keeps its colour together while its bend grows.
 	t = np.clip(np.minimum(qx, qy) / (.5 * turn), 0, 1)
