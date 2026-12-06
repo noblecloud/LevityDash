@@ -23,7 +23,7 @@ from LevityDash.lib.ui.follow import ValueFollower
 from LevityDash.lib.ui.fonts import defaultFont, FontWeight, getFontFamily
 from LevityDash.lib.ui.frontends.PySide.utils import addCrosshair, addRect, colorPalette, DebugPaint, addPath, move_shape_into_rect, rect_to_shape, add_corner_at_point
 from LevityDash.lib.ui.frontends.PySide import itemLifetime
-from LevityDash.lib.ui.icons import fa as FontAwesome, Icon
+from LevityDash.lib.ui.icons import fa as FontAwesome, Icon, placeholderIcon
 from LevityDash.lib.utils.shared import _Panel, ActionPool, ClosestMatchEnumMeta, defer, now, TextFilter, block_pools
 from LevityDash.lib.log import debug as DEBUG
 from LevityDash.lib.ui.frontends.PySide.Modules.Displays.curvetext import WarpSpec, arcFit, warp_path
@@ -60,7 +60,7 @@ class Text(QGraphicsPathItem):
 
 	__alignment: Alignment
 	__modifier: Optional[dict]
-	__defaultIcon = FontAwesome.getIcon('ellipsis', 'solid')
+	__defaultIcon = placeholderIcon()
 	__defaultText = '-'
 
 	_defaultIconFromParent: Icon | None
