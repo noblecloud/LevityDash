@@ -342,7 +342,7 @@ class CanvasPainterShim:
 		self.report.lossy[f'brush style {style.name} (texture or pattern) drawn solid'] += 1
 		return QColor(brush.color())
 
-	def _applyStroke(self):
+	def _applyStroke(self, dashed=False):
 		pen = self._pen
 		if pen.style() == Qt.PenStyle.NoPen:
 			return False
@@ -356,7 +356,7 @@ class CanvasPainterShim:
 		c.setLineCap(_CAP.get(pen.capStyle(), QCanvasPainter.LineCap.Butt))
 		c.setLineJoin(_JOIN.get(pen.joinStyle(), QCanvasPainter.LineJoin.Miter))
 		c.setMiterLimit(pen.miterLimit())
-		if pen.style() not in (Qt.PenStyle.SolidLine, Qt.PenStyle.NoPen):
+		if not dashed and pen.style() not in (Qt.PenStyle.SolidLine, Qt.PenStyle.NoPen):
 			self.report.lossy[f'pen style {pen.style().name} on a shape drawn solid'] += 1
 		return True
 
@@ -440,7 +440,7 @@ class CanvasPainterShim:
 			self.cache.setdefault(key, []).append((QPainterPath(path), c))
 		return c
 
-	def _drawCanvasPath(self, cpath: QCanvasPath, fill: bool, stroke: bool, brush=None, evenOdd=False, bounds=None):
+	def _drawCanvasPath(self, cpath: QCanvasPath, fill: bool, stroke: bool, brush=None, evenOdd=False, bounds=None, dashed=False):
 		c = self.canvas
 		self._bounds = bounds
 		self.report.calls['paths drawn'] += 1
@@ -449,35 +449,94 @@ class CanvasPainterShim:
 		if fill and self._applyFill(brush):
 			c.setFillRule(QCanvasPainter.FillRule.EvenOdd if evenOdd else QCanvasPainter.FillRule.NonZero)
 			c.fill()
-		if stroke and self._applyStroke():
+		if stroke and self._applyStroke(dashed):
 			c.stroke()
 
 	def _dashed(self) -> bool:
 		return self._pen.style() not in (Qt.PenStyle.SolidLine, Qt.PenStyle.NoPen) and self._pen.brush().style() != Qt.BrushStyle.NoBrush
 
-	def _strokeOutline(self, path: QPainterPath) -> QPainterPath:
-		"""The dashed stroke of `path` as a filled outline; Canvas Painter has no line dash."""
+	def _dashPath(self, path: QPainterPath) -> QPainterPath:
+		"""The dashes of `path` under the current pen, as open sub-paths to stroke with the pen's width and caps.
+
+		Canvas Painter has no line dash. Filling the dashes' outline (`QPainterPathStroker`) was tried first and drew
+		hairline dashes too bright: a fill of a 0.8 px wide shape gets the renderer's whole one pixel anti-alias fringe,
+		while a stroke thinner than a pixel is faded by its width. Stroking the dash segments keeps that rule.
+		"""
 		pen = self._pen
 		key = None
-		if self.cache is not None:  # the stroker is the dashed path's whole cost, and the same path comes back every frame
+		if self.cache is not None:  # the same path comes back every frame
 			b = path.boundingRect()
-			key = ('stroke', path.elementCount(), b.x(), b.y(), b.width(), b.height(), pen.widthF(), int(pen.style().value), tuple(pen.dashPattern()), pen.dashOffset(), int(pen.capStyle().value), int(pen.joinStyle().value))
+			key = ('dash2', path.elementCount(), b.x(), b.y(), b.width(), b.height(), pen.widthF(), int(pen.style().value), tuple(pen.dashPattern()), pen.dashOffset())
 			for other, hit in self.cache.get(key, ()):
 				if other == path:
 					return hit
-		stroker = QPainterPathStroker(pen)
-		if pen.widthF() <= 0:
-			stroker.setWidth(1.0)
-		outline = stroker.createStroke(path)
+		# QPainter counts the dash pattern in pen widths, but a pen thinner than a pixel dashes as if it were one pixel wide
+		# (a 0.46 px grid line with [3, 3] shows 3 px on, 3 px off).
+		unit = max(pen.widthF(), 1.0)
+		pattern = [max(0.0, v) * unit for v in pen.dashPattern()] or [unit]
+		if len(pattern) % 2:
+			pattern += pattern
+		total = sum(pattern)
+		out = QPainterPath()
+		if total > 1e-6:
+			for polygon in path.toSubpathPolygons(QTransform()):
+				pts = [(p.x(), p.y()) for p in polygon]
+				if len(pts) < 2:
+					continue
+				# Where in the pattern the contour starts.
+				phase = (pen.dashOffset() * unit) % total
+				i = 0
+				while phase >= pattern[i] and phase > 0:
+					phase -= pattern[i]
+					i = (i + 1) % len(pattern)
+				left = pattern[i] - phase  # what is left of the current dash or gap
+				on = i % 2 == 0
+				current = None
+				for (x0, y0), (x1, y1) in zip(pts, pts[1:]):
+					length = ((x1 - x0) ** 2 + (y1 - y0) ** 2) ** 0.5
+					if length <= 0:
+						continue
+					ux, uy = (x1 - x0) / length, (y1 - y0) / length
+					at = 0.0
+					while at < length:
+						step = min(left, length - at)
+						if on:
+							if current is None:
+								current = QPainterPath(QPointF(x0 + ux * at, y0 + uy * at))
+							end = max(step, 1e-3) if step <= 0 else step
+							current.lineTo(x0 + ux * (at + end), y0 + uy * (at + end))
+						at += step
+						left -= step
+						if left <= 1e-9:
+							if on and current is not None:
+								out.addPath(current)
+								current = None
+							i = (i + 1) % len(pattern)
+							on = not on
+							left = pattern[i]
+							if left <= 1e-9 and on:  # a zero-length dash (a dot): a speck for the cap to grow
+								current = QPainterPath(QPointF(x0 + ux * at, y0 + uy * at))
+								current.lineTo(x0 + ux * at + ux * 1e-3, y0 + uy * at + uy * 1e-3)
+								out.addPath(current)
+								current = None
+								i = (i + 1) % len(pattern)
+								on = False
+								left = pattern[i]
+					# a dash that continues over the corner stays one sub-path (`current` is kept)
+				if on and current is not None:
+					out.addPath(current)
 		if key is not None:
-			self.cache.setdefault(key, []).append((QPainterPath(path), outline))
-		return outline
+			self.cache.setdefault(key, []).append((QPainterPath(path), out))
+		return out
+
+	def _strokeDashes(self, path: QPainterPath):
+		self._drawCanvasPath(self._toCanvasPath(self._dashPath(path), holes=True), False, True, bounds=path.boundingRect(), dashed=True)
 
 	def drawPath(self, path):
 		if self._dashed():
 			self._drawCanvasPath(self._toCanvasPath(path), True, False, evenOdd=path.fillRule() == Qt.FillRule.OddEvenFill)
-			self._drawCanvasPath(self._toCanvasPath(self._strokeOutline(path)), True, False, self._pen.brush(), bounds=path.boundingRect())
-			self.report.lossy['dashed stroke drawn as filled outline'] += 1
+			self._strokeDashes(path)
+			self.report.lossy['dashed stroke drawn as stroked dashes'] += 1
 			return
 		unfilled = self._brush.style() == Qt.BrushStyle.NoBrush  # nothing to wind, so the native conversion is exact
 		self._drawCanvasPath(self._toCanvasPath(path, holes=not unfilled), True, True, evenOdd=path.fillRule() == Qt.FillRule.OddEvenFill, bounds=path.boundingRect())
@@ -491,8 +550,8 @@ class CanvasPainterShim:
 		old = self._pen
 		self._pen = pen if isinstance(pen, QPen) else QPen(pen)
 		if self._dashed():
-			self._drawCanvasPath(self._toCanvasPath(self._strokeOutline(path)), True, False, self._pen.brush(), bounds=path.boundingRect())
-			self.report.lossy['dashed stroke drawn as filled outline'] += 1
+			self._strokeDashes(path)
+			self.report.lossy['dashed stroke drawn as stroked dashes'] += 1
 		else:
 			self._drawCanvasPath(self._toCanvasPath(path, holes=False), False, True, bounds=path.boundingRect())
 		self._pen = old
