@@ -58,6 +58,11 @@ DEFAULT_BACKEND_PORT = 8667
 #: rather than as a one-off failure, and its restart is backed off.
 HEALTHY_RUN_S = 20.0
 
+#: Consecutive short-run failures after which a child is left down for a human.
+#: A crash loop should not restart all night: it fills the log, heats the box and
+#: buries the one line that explains it. ``POST /retry`` (or Ctrl+R) tries again.
+MAX_FAILURES = 5
+
 #: A child's .out file rolls over at this size, keeping this many older files.
 #: Before 2026-10 it never rolled: lambda's backend.out reached 318 MB.
 LOG_MAX_BYTES = 10 * 1024 * 1024
@@ -172,6 +177,8 @@ class Child:
 		self.restarts: int = 0
 		#: Consecutive restarts where the child died before HEALTHY_RUN_S.
 		self.failures: int = 0
+		#: Set when `failures` reached the limit: the supervisor stops trying until a human asks again.
+		self.gave_up: bool = False
 		#: Where this child's own stdout/stderr is kept. Without it a child's
 		#: output only ever reaches the terminal the supervisor was started
 		#: from, which is how a dashboard that fails to build has stayed
@@ -294,6 +301,11 @@ class Child:
 		await self.start()
 		self.restarts += 1
 
+	def reset(self) -> None:
+		"""Forget a crash loop, so the next start is a fresh attempt."""
+		self.failures = 0
+		self.gave_up = False
+
 	def noteExit(self) -> float:
 		"""Record an unexpected exit and return how long to wait before retrying."""
 		if time.monotonic() - self.started_at >= HEALTHY_RUN_S:
@@ -324,7 +336,7 @@ async def waitForPort(host: str, port: int, timeout: float = 30.0) -> bool:
 	return False
 
 
-def _make_status_app(state: SupervisorState, children: List[Child]) -> web.Application:
+def _make_status_app(state: SupervisorState, children: List[Child], retry=None) -> web.Application:
 	app = web.Application()
 
 	async def health(_request: web.Request) -> web.Response:
@@ -340,14 +352,26 @@ def _make_status_app(state: SupervisorState, children: List[Child]) -> web.Appli
 		payload['children'] = {
 			c.name: {
 				'pid': c.pid, 'alive': c.is_alive, 'restarts': c.restarts,
-				'failures': c.failures, 'log': str(c.logPath) if c.logPath else None,
+				'failures': c.failures, 'gave_up': c.gave_up, 'log': str(c.logPath) if c.logPath else None,
 			}
 			for c in children
 		}
 		return web.json_response(payload)
 
+	async def retryNow(_request: web.Request) -> web.Response:
+		"""A human asking a child the supervisor gave up on to try once more."""
+		if retry is None:
+			return web.json_response({'status': 'no retry available'}, status=503)
+		for child in children:
+			child.reset()
+		job = retry()
+		if job is not None:
+			asyncio.create_task(job)
+		return web.json_response({'status': 'retrying', 'children': [c.name for c in children]}, status=202)
+
 	app.router.add_get('/health', health)
 	app.router.add_get('/status', status)
+	app.router.add_post('/retry', retryNow)
 	return app
 
 
@@ -449,7 +473,7 @@ class Runner:
 		while not stop_event.is_set():
 			await asyncio.sleep(1.0)
 			for child in self.children:
-				if child.is_alive or stop_event.is_set():
+				if child.is_alive or stop_event.is_set() or child.gave_up:
 					continue
 				if self._restartLock.locked():
 					# A deliberate restart is mid-flight; this child is meant
@@ -457,6 +481,12 @@ class Runner:
 					continue
 				code = child.proc.returncode if child.proc is not None else None
 				delay = child.noteExit()
+				if child.failures >= getattr(self.args, 'max_restarts', MAX_FAILURES):
+					child.gave_up = True
+					state.state = 'failed'
+					print(f'[run] {child.name} failed {child.failures} times in a row - not restarting it. '
+					      f'POST /retry or press Ctrl+R to try again')
+					continue
 				if delay:
 					print(f'[run] {child.name} exited ({code}) after a short run - retrying in {delay:.0f}s')
 					state.state = 'degraded'
@@ -512,7 +542,8 @@ async def _run(args: argparse.Namespace) -> None:
 		debounce_ms=args.debounce_ms, watch_paths=watch_paths, mode=runner.mode,
 	)
 
-	status_app = _make_status_app(state, runner.children)
+	retry_bridge: List = []
+	status_app = _make_status_app(state, runner.children, lambda: retry_bridge[0]() if retry_bridge else None)
 	web_runner = web.AppRunner(status_app)
 	await web_runner.setup()
 	site = web.TCPSite(web_runner, args.host, args.port)
@@ -533,7 +564,11 @@ async def _run(args: argparse.Namespace) -> None:
 	loop = asyncio.get_running_loop()
 
 	async def manualRestart() -> None:
+		for child in runner.children:
+			child.reset()  # a human asking is a fresh attempt, even after a crash loop
 		await runner.restartAll('Ctrl+R', state)
+
+	retry_bridge.append(manualRestart)
 
 	# The hotkey callback runs on the reader thread, so hop back to the loop
 	# rather than touching subprocesses from off-thread.
@@ -593,6 +628,10 @@ def _build_arg_parser() -> argparse.ArgumentParser:
 		help="Let children write straight to this terminal without capturing to a file",
 	)
 	parser.add_argument('--no-history', action='store_true', help='Do not start the history database ([History] in the config)')
+	parser.add_argument(
+		'--max-restarts', type=int, default=MAX_FAILURES,
+		help='Consecutive short-run failures before a child is left down for POST /retry or Ctrl+R',
+	)
 	parser.add_argument('--no-backend', action='store_true', help='Supervise only the frontend')
 	parser.add_argument('--no-frontend', action='store_true', help='Supervise only the backend')
 	parser.add_argument(
