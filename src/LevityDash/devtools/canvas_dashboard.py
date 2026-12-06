@@ -81,10 +81,13 @@ def one(args):
 		layer.recordSeconds.clear()
 		layer.frames.clear()
 		for _ in range(5):
+			layer._dirty = None  # a bare update() records nothing: ask for a full frame so the time is real
 			layer.update()
 			pump(app, 0.15)
 		img = layer.grabFramebuffer()
 		img.save(str(out / f'{name}-canvas.png'))
+		img.setDevicePixelRatio(1.0)  # else the side-by-side draws it at 1/ratio size
+		qt.setDevicePixelRatio(1.0)
 		side = QImage(qt.width() + img.width() + 8, max(qt.height(), img.height()), QImage.Format.Format_RGB32)
 		side.fill(QColor('#888'))
 		p = QPainter(side)
@@ -93,6 +96,14 @@ def one(args):
 		p.end()
 		side.save(str(out / f'{name}-side.png'))
 		r = layer.report
+		from shiboken6 import getCppPointer
+		from LevityDash.lib.ui.frontends.PySide.canvas.effects import clipsToCurve
+		clipped = []
+		for i in scene.items():
+			if getCppPointer(i)[0] in layer.clipItems or clipsToCurve(i):
+				b = i.sceneBoundingRect()
+				clipped.append(f'{type(i).__name__}:{getattr(i, "name", "") or ""} {b.width():.0f}x{b.height():.0f} kids={len(i.childItems())}')
+		print(f'   curved-clip picture items: {len(clipped)} {clipped[:10]}')
 		for area, n, sec in layer.frames[:12]:
 			print(f'   frame: area {area:10.0f}  items {n:5d}  {sec * 1000:6.1f} ms')
 		ef = getattr(layer, "effects", None)

@@ -248,3 +248,19 @@ def test_shim_world_transform_leaves_out_the_device_pixel_ratio():
 	assert shim._world.m11() == 3.0
 	shim.resetTransform()
 	assert shim.transform().isIdentity()
+
+
+def test_conical_gradient_runs_the_other_way_round():
+	"""Qt's runs counter-clockwise from degrees; Canvas Painter's clockwise from radians, so the angle and the stops turn over."""
+	from math import radians
+	import pytest
+	pytest.importorskip('PySide6.QtCanvasPainter')
+	from PySide6.QtCore import QPointF
+	from PySide6.QtGui import QBrush, QColor, QConicalGradient
+	shim, _ = _shim()
+	g = QConicalGradient(QPointF(5, 5), 30.0)
+	g.setColorAt(0.0, QColor('red'))
+	g.setColorAt(0.25, QColor('blue'))
+	out = shim._paintBrush(QBrush(g))
+	assert out.startAngle() == pytest.approx(-radians(30.0))
+	assert sorted(round(s[0], 3) for s in [(st.position if hasattr(st, 'position') else st[0],) for st in out.stops()]) == [0.75, 1.0]

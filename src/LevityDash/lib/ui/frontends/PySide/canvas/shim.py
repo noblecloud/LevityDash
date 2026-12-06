@@ -13,7 +13,7 @@ import logging
 import time
 from collections import Counter
 from contextlib import contextmanager
-from math import degrees
+from math import degrees, radians
 
 from shiboken6 import getCppPointer
 from PySide6.QtCanvasPainter import (
@@ -359,13 +359,14 @@ class CanvasPainterShim:
 				if g.focalPoint() != g.center():
 					self.report.lossy['radial gradient focal point ignored'] += 1
 			else:
-				cg = QCanvasConicalGradient(at(g.center()), g.angle())
+				# Qt's runs counter-clockwise from `angle` in degrees; Canvas Painter's runs clockwise from `startAngle` in radians.
+				cg = QCanvasConicalGradient(at(g.center()), -radians(g.angle()))
 			stops = g.stops()
 			if len(stops) > MAX_STOPS:
 				self.report.lossy[f'gradient with {len(stops)} stops cut to {MAX_STOPS}'] += 1
 				stops = reduceStops(stops, MAX_STOPS)
 			for stop in stops:
-				cg.setColorAt(stop[0], stop[1])
+				cg.setColorAt(1.0 - stop[0] if style == Qt.BrushStyle.ConicalGradientPattern else stop[0], stop[1])
 			return cg
 		self.report.lossy[f'brush style {style.name} (texture or pattern) drawn solid'] += 1
 		return QColor(brush.color())
