@@ -60,7 +60,6 @@ class Text(QGraphicsPathItem):
 
 	__alignment: Alignment
 	__modifier: Optional[dict]
-	__defaultIcon = placeholderIcon()
 	__defaultText = '-'
 
 	_defaultIconFromParent: Icon | None
@@ -1580,6 +1579,11 @@ class Text(QGraphicsPathItem):
 	def _defaultIconFromParent(self) -> Icon | None:
 		return getattr(self.parentItem(), 'defaultIcon', None)
 
+	@classmethod
+	def placeholder(cls) -> Icon:
+		"""The glyph shown while there is no value. Override in a subclass, or set `[Icons] placeholder`."""
+		return placeholderIcon()
+
 	@cached_property
 	def _defaultTextFromParent(self) -> str | None:
 		return getattr(self.parentItem(), 'defaultText', None)
@@ -1591,7 +1595,7 @@ class Text(QGraphicsPathItem):
 		        self._defaultText or
 		        self._defaultIcon or
 		        self.__defaultText or
-		        self.__defaultIcon)
+		        self.placeholder())
 
 	def set_formatting_func(self, func: Callable[[Any], str]):
 		self._format_value_func = func
@@ -1666,13 +1670,13 @@ class Text(QGraphicsPathItem):
 		value = self.value
 		value = subValue if (subValue := getattr(value, 'value', None)) is not None else value
 		if value is None and self.text is None and self._defaultText is None:
-			return self._defaultIcon or self.__defaultIcon
+			return self._defaultIcon or self.placeholder()
 		return icon if isinstance(icon := value, Icon) and self._textAccessor is None else None
 
 	@property
 	def isIcon(self) -> bool:
 		value = self.icon
-		return (value is not self.__defaultIcon or self.text is None) and isinstance(value, Icon)
+		return (value is not self.placeholder() or self.text is None) and isinstance(value, Icon)
 
 	def setValueAccessor(self, accessor: Callable[[], Any] | None):
 		self._valueAccessor = accessor

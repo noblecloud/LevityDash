@@ -932,20 +932,63 @@ mdi = IconPack.__icon_packs__.get('mdi') or _MissingPack('mdi', 'mdi6.toml is mi
 wi = IconPack.__icon_packs__.get('wi') or _MissingPack('wi', 'weather.toml is missing')
 
 
-def placeholderIcon() -> Icon:
-	"""The glyph a value shows while it has none yet (the three dots).
+def builtinPlaceholder() -> Icon:
+	"""The hard-coded "nothing loaded yet" glyph: the three dots as path data (`kl:ellipsis`).
 
-	Drawn from path data (`kl:ellipsis`), so it needs no character in any font and cannot
-	come out as a missing-glyph box under a theme's own font. Font Awesome's character is
-	the fallback when the `kl` pack is not installed.
+	Path data needs no character in any font, so it cannot come out as a missing-glyph
+	box. Font Awesome's character is the last resort when the `kl` pack is not installed.
+	Replace this function (`icons.builtinPlaceholder = ...`) to change the fallback itself.
 	"""
 	try:
 		return _pack('kl').getIcon('ellipsis')
 	except Exception:  # noqa: BLE001 - any failure falls back to the font glyph
 		return fa.getIcon('ellipsis', 'solid')
 
+
+def placeholderIcon() -> Icon:
+	if _placeholderCache:
+		return _placeholderCache[0]
+	icon = _resolvePlaceholder()
+	_placeholderCache[:] = [icon]
+	return icon
+
+
+def resetPlaceholder() -> None:
+	"""Forget the resolved placeholder, so the next lookup reads `[Icons] placeholder` again."""
+	_placeholderCache.clear()
+
+
+def _resolvePlaceholder() -> Icon:
+	"""The glyph a value shows while it has none yet.
+
+	Customisable: `[Icons] placeholder = "mdi:dots-horizontal"` (or `LEVITY_ICON_PLACEHOLDER`)
+	names any icon `getIcon` accepts. A name that does not resolve is logged once and the
+	hard-coded `builtinPlaceholder()` is used. A label may also set its own `defaultIcon`.
+	"""
+	value = os.environ.get('LEVITY_ICON_PLACEHOLDER')
+	if value is None:
+		try:
+			from LevityDash.lib.config import userConfig
+			value = userConfig.get('Icons', 'placeholder', fallback='')
+		except Exception:  # noqa: BLE001
+			value = ''
+	value = (value or '').strip().strip('"\'')
+	if value:
+		try:
+			return getIcon(value)
+		except Exception as error:  # noqa: BLE001
+			if value not in _placeholderWarned:
+				_placeholderWarned.add(value)
+				log.warning(f'[Icons] placeholder {value!r} is not an icon ({error}); using the built-in one')
+	return builtinPlaceholder()
+
+
+_placeholderWarned: set = set()
+_placeholderCache: list = []
+
+
 __all__ = [
-	'placeholderIcon',
+	'placeholderIcon', 'builtinPlaceholder', 'resetPlaceholder',
 	'fa', 'mdi', 'wi', 'getIcon', 'packs', 'discover',
 	'Icon', 'IconPack', 'IconError', 'IconNotFound', 'IconPackNotFound', 'FontNotFoundError',
 ]

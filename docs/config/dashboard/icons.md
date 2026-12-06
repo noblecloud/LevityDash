@@ -45,6 +45,8 @@ Lookup results are cached per pack, so an item that redraws often does not reloa
 
 `[Icons] prefer = kl` in `config.toml` (or `LEVITY_ICON_PREFER=kl` in the environment) draws any `wi:`, `wiv:` or `mdi:` glyph with that pack when it has the name, or a name that stands for it. A forecast row, a plugin's condition icons, and a dashboard's `wi:sunrise` or `mdi:weather-sunset-up` all follow, with no change to the dashboard or the plugin. A name the preferred pack does not know stays with the pack that was asked for. Other prefixes (`fa:`, `kl:`, `meteo:` ...) are never swapped. It is off by default.
 
+`[Icons] placeholder = "mdi:dots-horizontal"` (or `LEVITY_ICON_PLACEHOLDER`) sets the glyph a value shows before it has one. Any name `getIcon` accepts works; a bad name is logged once and the built-in glyph is used. The built-in is `kl:ellipsis` drawn from path data (so it never shows as a missing-character box), with Font Awesome's character as a last resort; it lives in `icons.builtinPlaceholder()`, which can be replaced. A text item can also override `Text.placeholder()`, or a label can set its own `defaultIcon`.
+
 ```toml
 [Icons]
 prefer = "kl"
