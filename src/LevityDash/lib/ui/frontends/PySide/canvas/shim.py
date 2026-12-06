@@ -19,7 +19,7 @@ from shiboken6 import getCppPointer
 from PySide6.QtCanvasPainter import (
 	QCanvasBoxShadow, QCanvasConicalGradient, QCanvasLinearGradient, QCanvasPainter, QCanvasPath, QCanvasRadialGradient,
 )
-from PySide6.QtCore import QLineF, QPointF, QRectF, Qt
+from PySide6.QtCore import QLineF, QPointF, QRect, QRectF, Qt
 from PySide6.QtGui import (
 	QBrush, QColor, QFont, QPainterPathStroker, QFontMetricsF, QGradient, QImage, QPainter, QPainterPath, QPen, QPixmap, QPolygonF, QTransform,
 )
@@ -120,6 +120,8 @@ class CanvasPainterShim:
 		self._device = _Device(ratio)
 		self._pen = QPen(Qt.PenStyle.NoPen)
 		self._brush = QBrush(Qt.BrushStyle.NoBrush)
+		#: Bounds of the shape being filled, for a gradient in `ObjectBoundingMode` (its points are shares of them).
+		self._bounds = None
 		self._font = QFont()
 		self._opacity = 1.0
 		self._mode = QPainter.CompositionMode.CompositionMode_SourceOver
@@ -310,14 +312,23 @@ class CanvasPainterShim:
 			return QColor(brush.color())
 		if style in (Qt.BrushStyle.LinearGradientPattern, Qt.BrushStyle.RadialGradientPattern, Qt.BrushStyle.ConicalGradientPattern):
 			g = brush.gradient()
+			# `ObjectBoundingMode` points are shares of the shape's bounds (a text fill-gradient is one); read as pixels
+			# the whole ramp lands on the first pixel and the shape shows a hard split.
+			box = self._bounds if g.coordinateMode() == QGradient.CoordinateMode.ObjectBoundingMode and self._bounds is not None else None
+			if box is not None:
+				def at(p):
+					return QPointF(box.x() + p.x() * box.width(), box.y() + p.y() * box.height())
+			else:
+				def at(p):
+					return p
 			if style == Qt.BrushStyle.LinearGradientPattern:
-				cg = QCanvasLinearGradient(g.start(), g.finalStop())
+				cg = QCanvasLinearGradient(at(g.start()), at(g.finalStop()))
 			elif style == Qt.BrushStyle.RadialGradientPattern:
-				cg = QCanvasRadialGradient(g.center(), 0.0, g.radius())
+				cg = QCanvasRadialGradient(at(g.center()), 0.0, g.radius() * (max(box.width(), box.height()) if box is not None else 1.0))
 				if g.focalPoint() != g.center():
 					self.report.lossy['radial gradient focal point ignored'] += 1
 			else:
-				cg = QCanvasConicalGradient(g.center(), g.angle())
+				cg = QCanvasConicalGradient(at(g.center()), g.angle())
 			stops = g.stops()
 			if len(stops) > MAX_STOPS:
 				self.report.lossy[f'gradient with {len(stops)} stops cut to {MAX_STOPS}'] += 1
@@ -426,8 +437,9 @@ class CanvasPainterShim:
 			self.cache.setdefault(key, []).append((QPainterPath(path), c))
 		return c
 
-	def _drawCanvasPath(self, cpath: QCanvasPath, fill: bool, stroke: bool, brush=None, evenOdd=False):
+	def _drawCanvasPath(self, cpath: QCanvasPath, fill: bool, stroke: bool, brush=None, evenOdd=False, bounds=None):
 		c = self.canvas
+		self._bounds = bounds
 		self.report.calls['paths drawn'] += 1
 		c.beginPath()
 		c.addPath(cpath)
@@ -461,25 +473,25 @@ class CanvasPainterShim:
 	def drawPath(self, path):
 		if self._dashed():
 			self._drawCanvasPath(self._toCanvasPath(path), True, False, evenOdd=path.fillRule() == Qt.FillRule.OddEvenFill)
-			self._drawCanvasPath(self._toCanvasPath(self._strokeOutline(path)), True, False, self._pen.brush())
+			self._drawCanvasPath(self._toCanvasPath(self._strokeOutline(path)), True, False, self._pen.brush(), bounds=path.boundingRect())
 			self.report.lossy['dashed stroke drawn as filled outline'] += 1
 			return
 		unfilled = self._brush.style() == Qt.BrushStyle.NoBrush  # nothing to wind, so the native conversion is exact
-		self._drawCanvasPath(self._toCanvasPath(path, holes=not unfilled), True, True, evenOdd=path.fillRule() == Qt.FillRule.OddEvenFill)
+		self._drawCanvasPath(self._toCanvasPath(path, holes=not unfilled), True, True, evenOdd=path.fillRule() == Qt.FillRule.OddEvenFill, bounds=path.boundingRect())
 
 	def fillPath(self, path, brush):
 		if not isinstance(brush, QBrush):
 			brush = QBrush(brush)
-		self._drawCanvasPath(self._toCanvasPath(path), True, False, brush, path.fillRule() == Qt.FillRule.OddEvenFill)
+		self._drawCanvasPath(self._toCanvasPath(path), True, False, brush, path.fillRule() == Qt.FillRule.OddEvenFill, bounds=path.boundingRect())
 
 	def strokePath(self, path, pen):
 		old = self._pen
 		self._pen = pen if isinstance(pen, QPen) else QPen(pen)
 		if self._dashed():
-			self._drawCanvasPath(self._toCanvasPath(self._strokeOutline(path)), True, False, self._pen.brush())
+			self._drawCanvasPath(self._toCanvasPath(self._strokeOutline(path)), True, False, self._pen.brush(), bounds=path.boundingRect())
 			self.report.lossy['dashed stroke drawn as filled outline'] += 1
 		else:
-			self._drawCanvasPath(self._toCanvasPath(path, holes=False), False, True)
+			self._drawCanvasPath(self._toCanvasPath(path, holes=False), False, True, bounds=path.boundingRect())
 		self._pen = old
 
 	def _shape(self, build, qpath=None):
@@ -488,6 +500,7 @@ class CanvasPainterShim:
 			qpath(path)
 			return self.drawPath(path)
 		c = self.canvas
+		self._bounds = None
 		c.beginPath()
 		build(c)
 		if self._applyFill():
@@ -577,6 +590,7 @@ class CanvasPainterShim:
 		elif brush is not None and not isinstance(brush, QBrush):
 			brush = QBrush(brush)
 		c = self.canvas
+		self._bounds = QRectF(rect)
 		if self._applyFill(brush):
 			c.fillRect(QRectF(rect))
 
@@ -587,6 +601,7 @@ class CanvasPainterShim:
 
 	def drawText(self, *args):
 		c = self.canvas
+		self._bounds = QRectF(args[0]) if len(args) >= 3 and isinstance(args[0], (QRectF, QRect)) else None
 		self.report.calls['text drawn'] += 1
 		if not self._applyFill(QBrush(self._pen.color())):
 			return
