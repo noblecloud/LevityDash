@@ -103,3 +103,13 @@ def test_a_moving_card_shows_the_sky_behind_it_now_not_its_old_face(dashboard, b
 	pic, scale = dashboard.scene.blurredGround()
 	assert not pic.isNull() and scale > 0
 	painter.end()
+
+
+def test_rain_draws_drops_over_the_glass(dashboard, box):
+	edge = border(dashboard, box, glass={'style': 'frost', 'rain': 0.8})
+	image = QImage(dashboard.scene.sceneRect().size().toSize(), QImage.Format_ARGB32_Premultiplied)
+	painter = QPainter(image)
+	edge.paint(painter, QStyleOptionGraphicsItem())
+	painter.end()
+	assert len(edge._rainPane.drops) > 0 and edge._rainImages is not None
+	assert edge._rainTimer.isActive()
