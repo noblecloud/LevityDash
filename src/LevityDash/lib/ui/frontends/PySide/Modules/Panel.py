@@ -2108,7 +2108,8 @@ class Panel(_Panel, Stateful, tag='group'):
 				condition.detach()
 		elif change == QGraphicsItem.ItemSceneHasChanged:
 			clearCacheAttr(value, 'panels')
-			self._registerGlass()
+			if (register := getattr(self, '_registerGlass', None)) is not None:
+				register()  # a container has no glass of its own
 			if value is not None and (condition := self.__dict__.get('_whenCondition')) is not None:
 				condition.attach()
 
