@@ -310,6 +310,11 @@ class TextEffectLayer:
 		child.setOpacity(opacity)
 		child.setAcceptedMouseButtons(Qt.MouseButton.NoButton)
 		child.setAcceptHoverEvents(False)
+		# A look is built once and then sits still, but every repaint of the card it is on stroked and filled its
+		# glyph outlines again (a 9-layer shadow and a 6-strip bevel at device resolution is most of a frame on the
+		# wall display). A cached copy is blitted instead; a rebuild makes a new item, so a changed look is never stale.
+		from LevityDash.lib.ui.frontends.PySide.utils import cacheItem
+		cacheItem(child)
 		if pos is not None:
 			child.setPos(pos)
 		self.children.append(child)

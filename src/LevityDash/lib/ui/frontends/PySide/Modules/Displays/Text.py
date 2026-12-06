@@ -412,9 +412,10 @@ class Text(QGraphicsPathItem):
 			font.setVariableAxis(QFont.Tag('wght'), max(1.0, weight - self._cornerLighten * 2 * em / rate))
 
 	def _applyCorner(self, font: QFont):
-		"""`font-axes: {corner}`: round the convex corners of the outlines by drawing them with a round-join pen
-		as wide as twice the radius (the font having been lightened to match, `_cornerWeight`). Robust where a path
-		boolean is not, and a font's own `ROND` is left to do what it can."""
+		"""`font-axes: {corner}`: round the convex corners of the outlines. The rounding is added to the glyph path
+		itself (`_bakeCorner`), once per text change: a wide round pen on the item restroked every glyph outline on
+		every repaint, which was most of a frame on the wall display. A font whose boolean fails keeps the pen
+		(`_cornerBaked` stays False there)."""
 		em = self._cornerEm()
 		small_runs = em > 0 and (self._decimalRatio(font) is not None or self.tailRun() is not None)
 		self._cornerBake = em if small_runs else 0.0
@@ -423,8 +424,40 @@ class Text(QGraphicsPathItem):
 			self._cornerWidth = width
 			self._applyInk()
 
+	def _bakeCorner(self, path: QPainterPath) -> QPainterPath:
+		"""The round-join outline of `path` united with it, at the corner width: what the pen drew, as a fill.
+
+		The stroker's outline and the glyphs are added under `WindingFill`, so overlapping contours fill as one
+		shape (the same trick `_addRun` uses for the small runs). A path boolean over some fonts is unreliable: when
+		the union comes back empty or wild the pen is left to draw it, which is why the pen path still exists.
+		"""
+		try:
+			stroker = QPainterPathStroker()
+			stroker.setJoinStyle(Qt.RoundJoin)
+			stroker.setCapStyle(Qt.RoundCap)
+			stroker.setWidth(self._cornerWidth)
+			outline = stroker.createStroke(path)
+			if outline.isEmpty():
+				raise ValueError('empty outline')
+			baked = QPainterPath()
+			baked.setFillRule(Qt.WindingFill)
+			baked.addPath(path)
+			baked.addPath(outline)
+			box, plain = baked.boundingRect(), path.boundingRect()
+			if not (box.isValid() and box.width() < plain.width() * 4 + 8 and box.height() < plain.height() * 4 + 8):
+				raise ValueError(f'union {box} against {plain}')
+		except Exception:  # noqa: BLE001 - a font that cannot be united keeps the pen
+			self._cornerBaked = False
+		else:
+			self._cornerBaked = True
+			path = baked
+		self._applyInk()
+		return path
+
 	_cornerWidth: float = 0.0
 	_cornerBake: float = 0.0
+	#: True while the corner rounding is part of `path()`; the pen is then dropped, and a repaint fills one path.
+	_cornerBaked: bool = False
 
 	def _vectorGlyph(self):
 		"""The item's icon when it is drawn from path data rather than a font character."""
@@ -686,7 +719,7 @@ class Text(QGraphicsPathItem):
 			brush = QBrush(Color.role(token).QColor if token else Color.text.QColor)
 		outline = self._outline
 		if not outline:
-			pen = QPen(brush, self._cornerWidth, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin) if self._cornerWidth > 0 else QPen(Qt.NoPen)
+			pen = QPen(brush, self._cornerWidth, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin) if self._cornerWidth > 0 and not self._cornerBaked else QPen(Qt.NoPen)
 			fill = brush
 		else:
 			color = outline.get('color')
@@ -2006,7 +2039,14 @@ class Text(QGraphicsPathItem):
 		self._sizeHintRect = newTextRect
 		self._fmt_rect = fmt_hint_rect
 		# An outline follows every contour, and a font may build a glyph from overlapping ones: merge them first.
-		self.setPath(path.simplified() if self._outline else path)
+		if self._outline:
+			path = path.simplified()
+		# `font-axes: {corner}`: the rounding is part of the path from here, so painting is a fill and never a
+		# restroked outline; a failed union leaves `_cornerBaked` False and the pen draws it as before.
+		self._cornerBaked = False
+		if self._cornerWidth > 0:
+			path = self._bakeCorner(path)
+		self.setPath(path)
 		parts, offset = self.__dict__.pop('_pendingParts', ({}, None))
 		self._applyVectorParts(parts, offset)
 		if self._textEffect is not None:
