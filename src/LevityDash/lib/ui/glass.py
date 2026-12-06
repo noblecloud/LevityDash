@@ -172,6 +172,9 @@ def _liquid(big, pad, w, h, rad, sdf, glass: Glass, short, squircle, collect: Op
 	tinted. At the rim the glass also reflects what is just outside it where that is brighter than what it refracts,
 	and catches a key light from the upper left and its echo from the lower right in a thin band."""
 	depth = max(2.0, glass.depth * short)
+	# A rounded rectangle's distance field is only C0 where an edge meets a corner arc: the bevel contours kink
+	# along the 45 degrees between them, which the bend folds into a visible crease. A little blur makes it smooth.
+	sdf = boxBlur(sdf.astype(np.float32), 1.5)
 	soft = boxBlur(big, max(1.0, glass.blur * short * .5))
 	ys, xs = np.mgrid[0:h, 0:w].astype(np.float32)
 	fx, fy = xs + .5 - w / 2, ys + .5 - h / 2
