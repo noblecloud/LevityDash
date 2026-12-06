@@ -177,13 +177,17 @@ class MinuteProgress(QGraphicsPathItem):
 		self.setBrush(Qt.BrushStyle.NoBrush)
 		self.inset = inset
 		self.radius = radius
-		self._timer = QTimer(self)
+		self._timer = QTimer()  # a graphics item is not a QObject: the timer is held, not parented
 		self._timer.setInterval(40)  # ~25 frames a second: a sweep this slow needs no more
 		self._timer.timeout.connect(self.tick)
 		self._timer.start()
 		self.tick()
 
 	def tick(self) -> None:
+		parent = self.parentItem()
+		if parent is None or parent.scene() is None:
+			self._timer.stop()
+			return
 		now = datetime.now()
 		fraction = (now.second + now.microsecond / 1e6) / 60.0
 		rect = self.parentItem().boundingRect().adjusted(self.inset, self.inset, -self.inset, -self.inset)
