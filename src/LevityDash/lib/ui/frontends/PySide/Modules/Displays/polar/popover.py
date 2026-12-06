@@ -38,6 +38,14 @@ class RadarPopover(QGraphicsItem):
 			base = QRectF(source.rect())
 		self._base = base
 		self.setPos(base.topLeft())
+		# It covers the whole scene, so every repaint anywhere under it used to run the radar's paint again: from a
+		# cached picture it is a blit. With a sweep, the sweep and the blips are layers of their own (`RadarPart`).
+		from LevityDash.lib.ui.frontends.PySide.utils import cacheItem
+		cacheItem(self)
+		self._radarParts: tuple = ()
+		if getattr(source, '_sweep', False):
+			from LevityDash.lib.ui.frontends.PySide.Modules.Displays.polar.item import makeRadarParts
+			self._radarParts = makeRadarParts(self, source, self.radarArea)
 
 	def boundingRect(self) -> QRectF:
 		return QRectF(0, 0, self._base.width(), self._base.height())
@@ -54,7 +62,15 @@ class RadarPopover(QGraphicsItem):
 		painter.setPen(Qt.PenStyle.NoPen)
 		painter.setBrush(QColor(0, 0, 0, 205))
 		painter.drawRect(rect)
-		self._source.drawRadarInto(painter, self.radarArea())
+		if self._radarParts:
+			self._source.drawRadarInto(painter, self.radarArea(), 'under')
+		else:
+			self._source.drawRadarInto(painter, self.radarArea())
+
+	def update(self, *args) -> None:
+		super().update(*args)
+		for part in self._radarParts:
+			part.refresh()
 
 	def mousePressEvent(self, mouseEvent) -> None:
 		if mouseEvent.button() != Qt.MouseButton.LeftButton:
