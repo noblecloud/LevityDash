@@ -192,3 +192,10 @@ def test_a_rebuild_shows_a_busy_state_and_then_ready(window):
 	_pump(1.0)
 	assert window.status.text().startswith('Ready'), window.status.text()
 	assert not window.renderBar.isVisible()
+
+
+@pytest.mark.parametrize('name', list(lab.PRESETS))
+def test_every_preset_builds_the_effects_it_lists(window, name):
+	window.loadPreset(name)
+	_pump()
+	assert [effect.style for effect in window.label.textEffect or ()] == [row['style'] for row in lab.PRESETS[name]['effects']]
