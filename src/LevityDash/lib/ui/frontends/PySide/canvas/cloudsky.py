@@ -57,7 +57,7 @@ COVER_GAIN = 0.45
 
 DEFAULTS = {
 	'clouds-fps': 0.1, 'clouds-drift': 0.01, 'clouds-clear': 0.15, 'clouds-scale': 0.2, 'clouds-span': 5.0, 'clouds-tilt': 25.0, 'clouds-wisp': 1.3,
-	'clouds-accumulate': 0.3, 'contrail-reach': 40.0, 'contrail-humidity': 0.3, 'glass-refresh': 30.0,
+	'clouds-accumulate': 0.3, 'contrail-reach': 40.0, 'contrail-humidity': 0.3, 'contrail-drift': 1.0, 'glass-refresh': 30.0,
 	'grid': False,  # a white rule on the sky, to see what the glass bends (dev aid)
 	'gpu-glass': False,  # draw liquid faces with the shader (off: the CPU face in lib/ui/glass.py paints them)
 }
@@ -791,7 +791,7 @@ class CloudSky(QObject):
 		windRad = self._windAngle()
 		toward = math.radians(self._windRelative())
 		# The trail drifts downwind as the clouds do (`WINDV * 0.03` km/s in the shader), scaled into the window.
-		drift = 0.03 * (0.3 + wind)
+		drift = 0.03 * (0.3 + wind) * self.o['contrail-drift']
 		dx, dz = math.sin(toward) * drift, math.cos(toward) * drift
 		painter.save()
 		painter.setLineCap(QCanvasPainter.LineCap.Butt)
@@ -826,7 +826,7 @@ class CloudSky(QObject):
 				ageB = min(ageB, life)
 				self.brush.setData1(QVector4D(w, h, min(4095, round(ageA)) * 4096 + min(4095, round(ageB)), self._viewCode(min(13.5, max(7.0, altitude)))))
 				self.brush.setData2(QVector4D(math.radians(((self.sunAz - self.facing) + 180.0) % 360.0 - 180.0), math.radians(self.inputs.get('sun') or 0.0), windRad,
-					min(4095, round(life)) * 1000 + round(wind * 100)))
+					min(4095, round(life)) * 1000 + round(min(3.0, wind * self.o['contrail-drift']) * 100)))
 				packed, (low, mid, high, storm) = self._types(1)
 				self.brush.setData3(QVector4D(low, mid, high, storm))
 				self.brush.setData4(QVector4D(packed + 1000 * min(engines, 8) + 10000 * round(span_m), pack(a), pack(b), self.clock))
