@@ -43,6 +43,10 @@ class RadarPopover(QGraphicsItem):
 		from LevityDash.lib.ui.frontends.PySide.utils import cacheItem
 		cacheItem(self)
 		self._radarParts: tuple = ()
+		# Beams under it would keep repainting a dashboard nobody can see: they wait until it closes.
+		from LevityDash.lib.ui.frontends.PySide.Modules.beam.pulse_driver import PulseDriver
+		PulseDriver.shared().hold(self)
+		self._holding = True
 		if getattr(source, '_sweep', False):
 			from LevityDash.lib.ui.frontends.PySide.Modules.Displays.polar.item import makeRadarParts
 			self._radarParts = makeRadarParts(self, source, self.radarArea)
@@ -88,6 +92,10 @@ class RadarPopover(QGraphicsItem):
 
 	def close(self) -> None:
 		"""Take the popover out of the scene; the panel drops its reference to it."""
+		if getattr(self, '_holding', False):
+			self._holding = False
+			from LevityDash.lib.ui.frontends.PySide.Modules.beam.pulse_driver import PulseDriver
+			PulseDriver.shared().release(self)
 		scene = self.scene()
 		if scene is not None:
 			scene.removeItem(self)
