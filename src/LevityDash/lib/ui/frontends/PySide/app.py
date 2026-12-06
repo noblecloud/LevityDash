@@ -364,6 +364,13 @@ class LevityScene(RendererScene):
 		queue = [b for b in list(self.glassBorders)]
 		queue.sort(key=lambda b: (b.mapToScene(0, 0).y(), b.mapToScene(0, 0).x()) if b.scene() is self else (0, 0))
 		self._glassQueue = queue
+		for border in queue:
+			try:
+				# A picture the card can carry through a band step, when the sky layer is drawing its face
+				# (`Border.glassHeld`): built here, on a worker, rather than in the middle of a slide.
+				border.carriedFace()
+			except Exception:  # noqa: BLE001 - a face is a nicety, never break the sky
+				pass
 		self._glassStep()
 
 	def _glassStep(self):

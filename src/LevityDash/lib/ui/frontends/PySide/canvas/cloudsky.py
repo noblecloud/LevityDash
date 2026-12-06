@@ -544,6 +544,8 @@ class CloudSky(QObject):
 				glass = border.glassFace() if hasattr(border, 'glassFace') else getattr(border, '_glass', None)
 				if border.scene() is not scene or not border.isVisible() or not self.drawsGlass(glass) or not border._glassed():
 					continue
+				if hasattr(border, 'glassHeld') and border.glassHeld():
+					continue  # its band is mid-step and the card carries its own face for the length of it
 				local = border.path().boundingRect()
 				rect = self.view.mapFromScene(border.mapToScene(local)).boundingRect()
 				# A card scrolled out of a band (or anything that clips its children) is still visible to Qt, only

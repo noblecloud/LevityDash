@@ -99,6 +99,7 @@ class Band(Panel, tag='band'):
 		self._liveGlass: set = set()  # glass cards that move live during a step
 		self._stepCached: list = []  # items given a cache for the length of a step
 		self._swiping = False
+		self._stepping = False  # a step is under way: see `glassHeld` on a border
 		self._swipeDirection = 0.0
 		self._swipeTimer = QTimer()
 		self._swipeTimer.setSingleShot(True)
@@ -189,9 +190,11 @@ class Band(Panel, tag='band'):
 			child.setTransform(transform)
 			if child in self._liveGlass:
 				moved = True
-		if moved:
+		if moved and not self._stepping:
 			# A glass card's face is drawn by the sky layer behind the scene (`[Sky] gpu-glass`): it has to be told
-			# every frame, or the face follows the card a few times a second and the slide shows two frames.
+			# every frame, or the face follows the card a few times a second and the slide shows two frames. Not
+			# during a step: there the card carries its own face (`Border.glassHeld`), and a layer frame per slide
+			# frame is a whole-window composite (250 ms on the wall) that left a step with four frames in 2.5 s.
 			layer = getattr(self.scene(), 'skyLayer', None)
 			if layer is not None:
 				layer.update()
@@ -230,6 +233,7 @@ class Band(Panel, tag='band'):
 		self._dwellTimer.stop()
 		self._frameTimer.stop()
 		animation, self._animation = self._animation, None
+		self._stepping = False
 		if animation is not None:
 			animation.stop()
 			# A move cut short (an item's `when:` changed, the band was hidden, the dashboard reloaded)
@@ -262,6 +266,9 @@ class Band(Panel, tag='band'):
 			if self._transition <= 0:
 				self._arrive(end % count)
 				return
+			# A glass card cannot be drawn into a picture while the sky layer draws its face, so a step moves it
+			# live: the border then paints the face it carries instead (see `Border.glassHeld`), for its length.
+			self._stepping = True
 			animation = QVariantAnimation()
 			animation.setStartValue(float(start))
 			animation.setEndValue(float(end))
@@ -273,6 +280,7 @@ class Band(Panel, tag='band'):
 			self._freeze()
 			animation.start()
 		except Exception:
+			self._stepping = False
 			log.exception('band could not step; stopping it')
 
 	# section swipe
@@ -345,6 +353,7 @@ class Band(Panel, tag='band'):
 
 	def _arrive(self, position: float) -> None:
 		self._animation = None
+		self._stepping = False  # the cards land with the layer's own faces again
 		self._thaw()
 		self.place(position)
 		self._dwellTimer.start(int(max(self._dwell, 0.05) * 1000))
@@ -376,7 +385,7 @@ class Band(Panel, tag='band'):
 			return
 		scale = self._deviceScale()
 		for child in self.shown:
-			if self._hasGlass(child):
+			if self._hasGlass(child) and not self._stepping:
 				# Its face is painted by the sky layer, so it moves live; its contents move as cached pictures
 				# (a translation of a device-coordinate cache is a blit), so a frame does not repaint every text.
 				self._liveGlass.add(child)
