@@ -37,6 +37,9 @@ class _Pacing:
 		self.band: list = []
 		self.bandTimes: list = []
 		self.steps: list = []
+		self.trace: bool = os.environ.get('LEVITY_PACING_STEPS', '').strip() not in ('', '0')
+		self.events: list = []
+		self.stepStart = 0.0
 		self._timer = None
 		self._restore: list = []
 		self._lastPaints: list = []
@@ -53,6 +56,8 @@ class _Pacing:
 			def paint(started, duration, share):
 				try:
 					pacing.paints.append(time.perf_counter())
+					if pacing.trace:
+						pacing.events.append(('paint', started, f'{duration * 1000:.0f}ms {share * 100:.0f}%'))
 				except Exception:  # noqa: BLE001
 					pass
 				return base(started, duration, share)
@@ -65,6 +70,8 @@ class _Pacing:
 				def paint(self, started, duration, share):
 					try:
 						pacing.paints.append(time.perf_counter())
+						if pacing.trace:
+							pacing.events.append(('paint', started, f'{duration * 1000:.0f}ms {share * 100:.0f}%'))
 					except Exception:  # noqa: BLE001
 						pass
 			self.view.frameLog = paintCounter()
@@ -113,11 +120,43 @@ class _Pacing:
 					try:
 						pacing.band.append(time.perf_counter())
 						pacing.bandTimes.append(time.perf_counter() - started)
+						if pacing.trace:
+							pacing.events.append(('place', started, f'{(time.perf_counter() - started) * 1000:.1f}'))
 					except Exception:  # noqa: BLE001
 						pass
 
 			Band.place = placeWrapped
 			self._restore.append(lambda: setattr(Band, 'place', place))
+
+			advance, arrive = Band._advance, Band._arrive
+
+			def advanceWrapped(band):
+				try:
+					pacing.stepStart = time.perf_counter()
+					if pacing.trace:
+						pacing.events = [('advance', pacing.stepStart, '')]
+				except Exception:  # noqa: BLE001
+					pass
+				return advance(band)
+
+			def arriveWrapped(band, position):
+				try:
+					happened = time.perf_counter()
+					pacing.events.append(('arrive', happened, ''))
+				except Exception:  # noqa: BLE001
+					happened = None
+				try:
+					return arrive(band, position)
+				finally:
+					try:
+						pacing.traceStep(happened)
+					except Exception:  # noqa: BLE001
+						pass
+
+			Band._advance = advanceWrapped
+			Band._arrive = arriveWrapped
+			self._restore.append(lambda: setattr(Band, '_advance', advance))
+			self._restore.append(lambda: setattr(Band, '_arrive', arrive))
 
 			for name in ('_freeze', '_thaw'):
 				base = getattr(Band, name)
@@ -129,6 +168,8 @@ class _Pacing:
 					finally:
 						try:
 							pacing.steps.append((_name, time.perf_counter() - started))
+							if pacing.trace:
+								pacing.events.append((_name, started, f'{(time.perf_counter() - started) * 1000:.1f}'))
 						except Exception:  # noqa: BLE001
 							pass
 
@@ -152,6 +193,23 @@ class _Pacing:
 		self._timer.timeout.connect(self.report)
 		self._timer.start()
 		_say(f'[pacing] {self.seconds:.0f} s, one line a second')
+
+	def traceStep(self, ended=None) -> None:
+		"""One band step, in order: what the GUI thread was doing and how long each gap ran between paints."""
+		if not self.trace:
+			return
+		events, self.events = [e for e in self.events if e[1] >= self.stepStart], []
+		if not events:
+			return
+		start = self.stepStart or events[0][1]
+		finish = ended if ended is not None else events[-1][1]
+		events.sort(key=lambda event: event[1])
+		parts, last = [], start
+		for index, (name, at, detail) in enumerate(events[:32]):
+			parts.append(f'{name} +{(at - last) * 1000:.0f}' + (f'({detail})' if detail else ''))
+			last = at
+		biggest = max(((b[1] - a[1]) * 1000, b[0]) for a, b in zip(events, events[1:])) if len(events) > 1 else (0.0, '-')
+		_say(f'[step] {(finish - start) * 1000:.0f} ms, worst interval {biggest[0]:.0f} before {biggest[1]} | ' + ' '.join(parts))
 
 	def report(self) -> None:
 		try:
