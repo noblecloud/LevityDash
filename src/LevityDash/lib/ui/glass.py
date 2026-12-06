@@ -11,7 +11,7 @@ lit rim and a reflection of what is just outside (see `_liquid`).
 from __future__ import annotations
 
 import math
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any, Optional
 
 import numpy as np
@@ -39,6 +39,7 @@ class Glass:
 	zoom: float = 1.06                                         # liquid: over 1 the whole pane magnifies a little, as a lens
 	light: tuple[float, float] = (-0.672, -0.740)              # screen direction toward the light (y down); the rim facing it shines. Set from the sun by the card
 	haze: float = 0.0                                         # liquid: milky haze, thickest at the rim and the top, fading to clear inside
+	rain: Any = field(default=None, compare=False)            # rain on the pane (`lib/ui/rainglass.py`): None, 'auto' (the live rain rate) or a fixed 0..1; not part of the face
 
 	def key(self) -> tuple:
 		return (self.style, self.tint, self.tintAmount, self.blur, self.refraction, self.shine, self.depth, self.bend, self.dispersion, self.saturate, self.zoom, self.haze, self.light)
@@ -68,6 +69,15 @@ def decode(value: Any) -> Glass | None:
 			if number < 0:
 				raise ValueError(f'glass {key} cannot be negative')
 			fields[name] = number
+	if value.get('rain') not in (None, False, 'off', 'none'):
+		rain = value['rain']
+		if rain is True or str(rain).casefold() == 'auto':
+			fields['rain'] = 'auto'
+		else:
+			number = float(rain)
+			if not 0 <= number <= 1:
+				raise ValueError('glass rain is auto or a number from 0 to 1')
+			fields['rain'] = number
 	if style == 'liquid' and 'refraction' in fields and 'bend' not in fields:
 		# The old knob, how far in the rim reached as a share of the short side, as the bevel's own bend.
 		fields['bend'] = fields['refraction'] / fields.get('depth', Glass.depth)

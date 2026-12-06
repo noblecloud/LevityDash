@@ -328,6 +328,33 @@ class LevityScene(RendererScene):
 			self._groundArray = cache = (key, raw.astype(np.float32)/255)
 		return cache[1]
 
+	BLURRED_STEP = 4  # the stand-in face is read from a quarter-size copy: it is blurred anyway
+
+	def blurredGround(self):
+		"""(QImage, scale) of the ground behind glass, blurred at quarter size: what a moving glass card shows while
+		its real face (lens, rim, at its new place) is being built. Cropping it is one `drawImage`, so a card can
+		slide over the sky without dragging the old patch of sky along (Neal, 12-06)."""
+		import numpy as np
+		cache = getattr(self, '_groundArray', None)
+		key = (self.groundVersion, self._skyGeneration, None if cache is None else cache[0])
+		kept = getattr(self, '_blurredGround', None)
+		if kept is not None and kept[0] == key:
+			return kept[1], kept[2]
+		if cache is None:
+			self.groundArray(1.0)
+			cache = self._groundArray
+		ground = cache[1]
+		scale = ground.shape[1] / max(1.0, self.sceneRect().width())
+		from LevityDash.lib.ui.glass import boxBlur
+		small = boxBlur(np.ascontiguousarray(ground[::self.BLURRED_STEP, ::self.BLURRED_STEP]), 4)
+		h, w = small.shape[:2]
+		pixels = np.empty((h, w, 4), np.uint8)
+		pixels[..., :3] = np.clip(small * 255, 0, 255)
+		pixels[..., 3] = 255
+		image = QImage(pixels.data, w, h, w*4, QImage.Format_RGBA8888).copy()
+		self._blurredGround = (key, image, scale / self.BLURRED_STEP)
+		return image, scale / self.BLURRED_STEP
+
 	_skyGeneration = 0
 
 	def skyChanged(self):

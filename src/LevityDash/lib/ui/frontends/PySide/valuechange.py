@@ -1154,6 +1154,25 @@ class _Goo(_Effect):
 				self.children.append(self.shown)
 				self.index = 0
 				item.setOpacity(0.0)
+				# Each lit frame costs tens of ms (more on the display's 2014 CPU): made in the paint it stalled every
+				# other animation and the melt itself jumped (Neal, 12-06). Make them on a thread, in order; a frame
+				# not ready yet keeps the last one shown.
+				self._ready = {}
+				arrays = getattr(self._make, 'arrays', None)
+				if arrays is not None:
+					import threading
+					stop = self._stop = threading.Event()
+					ready = self._ready
+
+					def work():
+						for i in range(1, frames):
+							if stop.is_set():
+								return
+							try:
+								ready[i] = arrays(i)
+							except Exception:  # noqa: BLE001 - the frame is then made on demand as before
+								return
+					threading.Thread(target=work, name='goo-frames', daemon=True).start()
 				return
 		rect = old.boundingRect().united(new.boundingRect())
 		height = max(new.boundingRect().height(), old.boundingRect().height(), 1e-6)
@@ -1218,10 +1237,32 @@ class _Goo(_Effect):
 		self.index = 0
 		item.setOpacity(0.0)
 
+	def end(self):
+		stop = getattr(self, '_stop', None)
+		if stop is not None:
+			stop.set()  # the worker making frames stops after the one it is on
+		super().end()
+
 	def frame(self, t):
 		index = min(len(self.pixmaps) - 1, int(t * len(self.pixmaps)))
 		if index != self.index:
 			self.index = index
+			if self.pixmaps[index] is None and getattr(self, '_stop', None) is not None:
+				made = self._ready.pop(index, None)
+				if made is None:
+					# Not made yet: show the latest that is, rather than stall the GUI thread for it.
+					back = next((j for j in range(index, -1, -1) if self.pixmaps[j] is not None or j in self._ready), None)
+					if back is None or back == self.index:
+						return
+					index = self.index = back
+					if self.pixmaps[back] is None:
+						made = self._ready.pop(back)
+				if made is not None:
+					made = self._make.pixmaps(made)
+					if isinstance(made, tuple):
+						self.pixmaps[index], self.grounds[index] = made
+					else:
+						self.pixmaps[index] = made
 			if self.pixmaps[index] is None:   # a lit goo frame, made the first time it is shown
 				made = self._make(index)
 				if isinstance(made, tuple):

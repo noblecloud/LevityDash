@@ -17,6 +17,7 @@ from uuid import UUID, uuid4
 from warnings import WarningMessage, warn
 
 from math import prod
+import time
 from PySide6.QtCore import (
 	QByteArray, QMargins, QMimeData, QPoint, QPointF, QRect, QRectF, QSize, QSizeF, Qt, QThread, QTimer, Signal, Slot
 )
@@ -63,6 +64,44 @@ if TYPE_CHECKING:
 
 GLASS_DAY_STRENGTH = 0.66
 GLASS_DAY_BLUR = 0.035  # by day the middle frosts (share of the short side), by night it clears
+
+
+def _rgbaImage(pixels) -> QImage:
+	"""A straight-alpha H x W x 4 uint8 array as a QImage (copied, so the array may go)."""
+	h, w = pixels.shape[:2]
+	return QImage(pixels.data, w, h, w*4, QImage.Format_RGBA8888).copy()
+
+
+_rain = {'value': 0.0, 'binding': None, 'tried': False}
+
+#: The key `glass: {rain: auto}` follows: the hour's rain, as OpenMeteo publishes it.
+RAIN_KEY = 'environment.precipitation.precipitation'
+
+
+def rainIntensity() -> float:
+	"""0..1 from the live rain rate (`rainglass.fromRate`), one value source shared by every card."""
+	if not _rain['tried']:
+		_rain['tried'] = True
+		try:
+			from LevityDash.lib.stateful import Binding
+			from LevityDash.lib.valuesource import openValueSource
+			from LevityDash.lib.ui import rainglass
+			source = openValueSource(RAIN_KEY, 'glass rain', 'rain on glass stays dry until the rain rate is known')
+			if source is not None:
+				def read(reading):
+					value = getattr(reading, 'value', reading)
+					try:
+						rate = float(value)
+					except (TypeError, ValueError):
+						return
+					unit = str(getattr(value, 'unit', '') or '')
+					if 'in' in unit:
+						rate *= 25.4
+					_rain['value'] = rainglass.fromRate(rate)
+				_rain['binding'] = Binding(source, read)
+		except Exception:  # noqa: BLE001 - no rain is the safe answer
+			log.debug('glass rain could not follow the rain rate', exc_info=True)
+	return _rain['value']
 
 
 class _GlassFaces:
@@ -332,18 +371,99 @@ class Border(QGraphicsPathItem, Stateful, tag=...):
 			return
 		scene.glassBorders.add(self)
 		layer = getattr(scene, 'skyLayer', None)
-		if layer is not None and hasattr(layer, 'drawsGlass') and layer.drawsGlass(self._glass):
-			return  # `[Sky] gpu-glass`: the cloud sky layer under the view draws this card's face
 		rect = self.path().boundingRect()
 		scale = round(painter.worldTransform().m11()*(painter.device().devicePixelRatioF() if painter.device() else 1.0), 2) or 1.0
 		origin = self.mapToScene(rect.topLeft())
+		if layer is not None and hasattr(layer, 'drawsGlass') and layer.drawsGlass(self._glass):
+			self._paintRain(painter, scene, rect, origin, scale)
+			return  # `[Sky] gpu-glass`: the cloud sky layer under the view draws this card's face
 		glass = self.glassFace() or self._glass
 		key = (rect.width(), rect.height(), round(origin.x()), round(origin.y()), scale, glass.key(), self.radius_px(rect), self.corners, scene.groundVersion, self._groundGeneration())
 		face = getattr(self, '_face', None)
 		if face is None or face[0] != key:
 			self._requestFace(key, rect, origin, scale, glass)
-		if face is not None:
+		if face is not None and face[0] == key:
 			painter.drawImage(rect.topLeft(), face[1])
+		else:
+			# Moving, or waiting for the face at the new place: the old face would carry the old patch of sky along
+			# with the card. Show the sky that is really behind it now, blurred and stained, until the face lands.
+			self._paintStandIn(painter, scene, rect, glass)
+		self._paintRain(painter, scene, rect, origin, scale)
+
+	RAIN_TICK_MS = 125
+
+	def _paintRain(self, painter, scene, rect, origin, scale) -> None:
+		"""Rain on the pane (`glass: {rain: auto | 0..1}`, `lib/ui/rainglass.py`): drops that land, merge and run.
+
+		Resting drops are drawn into one picture that is kept until one lands or merges (`Pane.restVersion`); only the
+		runners and their wiped trails are drawn on every tick, so a card in steady rain costs a few ms a second."""
+		glass = getattr(self, '_glass', None)
+		if glass is None or glass.rain is None:
+			return
+		from LevityDash.lib.ui import rainglass
+		import numpy as np
+		intensity = rainIntensity() if glass.rain == 'auto' else float(glass.rain)
+		w, h = rect.width(), rect.height()
+		pane = getattr(self, '_rainPane', None)
+		if pane is None or (pane.width, pane.height) != (w, h):
+			pane = self._rainPane = rainglass.Pane(w, h, seed=id(self) & 0xffff)
+			if intensity > 0:
+				pane.warm(30, intensity)
+			self._rainImages = None
+		now = time.monotonic()
+		last = getattr(self, '_rainStepped', None)
+		if last is None or now - last >= self.RAIN_TICK_MS / 1000:
+			pane.step(0.0 if last is None else now - last, intensity)
+			self._rainStepped = now
+		if not len(pane.drops) and not pane.trails:
+			return
+		try:
+			ground = scene.groundArray(scale)
+		except Exception:  # noqa: BLE001
+			return
+		x, y = round((origin.x() - scene.sceneRect().x())*scale), round((origin.y() - scene.sceneRect().y())*scale)
+		pw, ph = max(1, round(w*scale)), max(1, round(h*scale))
+		behind = ground[max(0, y):max(0, y)+ph, max(0, x):max(0, x)+pw]
+		if behind.shape[0] != ph or behind.shape[1] != pw:
+			behind = np.pad(behind, ((0, ph - behind.shape[0]), (0, pw - behind.shape[1]), (0, 0)), mode='edge') if behind.size else np.zeros((ph, pw, 3), np.float32)
+		images = getattr(self, '_rainImages', None)
+		restKey = (pane.restVersion, pw, ph, x, y, getattr(scene, 'groundVersion', 0))
+		if images is None or images[0] != restKey:
+			images = self._rainImages = (restKey, _rgbaImage(rainglass.paint(pane, behind, scale, 'rest')))
+		moving = _rgbaImage(rainglass.paint(pane, behind, scale, 'moving'))
+		painter.save()
+		painter.setClipPath(self.path(), Qt.ClipOperation.IntersectClip)
+		painter.drawImage(rect, images[1])
+		painter.drawImage(rect, moving)
+		painter.restore()
+		timer = getattr(self, '_rainTimer', None)
+		if timer is None:
+			from PySide6.QtCore import QTimer
+			timer = self._rainTimer = QTimer()
+			timer.setSingleShot(True)
+			timer.timeout.connect(self.update)
+		if not timer.isActive():
+			timer.start(self.RAIN_TICK_MS)
+
+	def _paintStandIn(self, painter, scene, rect, glass) -> None:
+		try:
+			image, gscale = scene.blurredGround()
+		except Exception:  # noqa: BLE001 - nothing to show is better than a broken paint
+			log.debug('glass stand-in failed', exc_info=True)
+			return
+		from PySide6.QtCore import QRectF
+		sceneRect = self.mapRectToScene(rect)
+		origin = scene.sceneRect().topLeft()
+		source = QRectF((sceneRect.x() - origin.x())*gscale, (sceneRect.y() - origin.y())*gscale, sceneRect.width()*gscale, sceneRect.height()*gscale)
+		painter.save()
+		painter.setClipPath(self.path(), Qt.ClipOperation.IntersectClip)
+		painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform, True)
+		painter.drawImage(rect, image, source)
+		r, g, b = (max(0, min(255, round(c*255))) for c in glass.tint)
+		painter.fillRect(rect, QColor(r, g, b, max(0, min(255, round(glass.tintAmount*255)))))
+		if glass.haze > 0:
+			painter.fillRect(rect, QColor(158, 158, 158, max(0, min(255, round(glass.haze*.08*255)))))
+		painter.restore()
 
 	FACE_SETTLE_MS = 300
 

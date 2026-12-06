@@ -96,6 +96,8 @@ class Band(Panel, tag='band'):
 		self._frameTimer.timeout.connect(self._frame)
 		self._animation: Optional[QVariantAnimation] = None
 		self._snapshots: dict = {}
+		self._liveGlass: set = set()  # glass cards that move live during a step
+		self._stepCached: list = []  # items given a cache for the length of a step
 		self._swiping = False
 		self._swipeDirection = 0.0
 		self._swipeTimer = QTimer()
@@ -173,6 +175,7 @@ class Band(Panel, tag='band'):
 		stride = self._stride() * length
 		moving = scrolls(count, self._visible)
 		where = slots(count, self._position, self.sign) if moving else list(range(count))
+		moved = False
 		for index, child in enumerate(children):
 			# Each item was laid out at its place in the file; a hidden one before it leaves a gap to close.
 			delta = round((where[index] - every.index(child)) * stride, 2)
@@ -184,6 +187,14 @@ class Band(Panel, tag='band'):
 				continue
 			self._applied[child] = delta
 			child.setTransform(transform)
+			if child in self._liveGlass:
+				moved = True
+		if moved:
+			# A glass card's face is drawn by the sky layer behind the scene (`[Sky] gpu-glass`): it has to be told
+			# every frame, or the face follows the card a few times a second and the slide shows two frames.
+			layer = getattr(self.scene(), 'skyLayer', None)
+			if layer is not None:
+				layer.update()
 
 	def afterSurface(self):
 		"""The band was sized or moved: translations are in pixels, so work them out again for the new length."""
@@ -366,7 +377,14 @@ class Band(Panel, tag='band'):
 		scale = self._deviceScale()
 		for child in self.shown:
 			if self._hasGlass(child):
-				continue  # its face is painted by the sky layer, so it must move live
+				# Its face is painted by the sky layer, so it moves live; its contents move as cached pictures
+				# (a translation of a device-coordinate cache is a blit), so a frame does not repaint every text.
+				self._liveGlass.add(child)
+				for item in [child, *self._descendants(child)]:
+					if item.cacheMode() == QGraphicsItem.CacheMode.NoCache and item.graphicsEffect() is None:
+						item.setCacheMode(QGraphicsItem.CacheMode.DeviceCoordinateCache)
+						self._stepCached.append(item)
+				continue
 			try:
 				drawn = renderSubtree(child, scale)
 			except Exception:
@@ -375,8 +393,21 @@ class Band(Panel, tag='band'):
 			if drawn is not None:
 				self._snapshots[child] = Snapshot(child, *drawn)
 
+	@staticmethod
+	def _descendants(item):
+		for child in item.childItems():
+			yield child
+			yield from Band._descendants(child)
+
 	def _thaw(self) -> None:
 		"""Put the real items back where the pictures were."""
+		cached, self._stepCached = self._stepCached, []
+		for item in cached:
+			try:
+				item.setCacheMode(QGraphicsItem.CacheMode.NoCache)
+			except RuntimeError:
+				pass  # deleted meanwhile
+		self._liveGlass = set()
 		if not self._snapshots:
 			return
 		snapshots, self._snapshots = self._snapshots, {}

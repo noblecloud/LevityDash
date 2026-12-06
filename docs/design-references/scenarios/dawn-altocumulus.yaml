@@ -1,0 +1,35 @@
+# Just after sunrise under a broken-to-overcast altocumulus deck (Neal's sky, 12-06 7:19 AM): to check that dawn
+# clouds come out grey with lit gaps, not dark blobs. Render with devtools/glass_over_clouds.py.
+name: dawn-altocumulus
+description: Sun 2 degrees up, 84% cloud, mostly mid-level altocumulus.
+keys:
+  astronomy.sun.elevation:
+    value: 2
+    unit: º
+  environment.clouds.cover.cover:
+    value: 84
+    unit: '%c'
+    type: cloudcover
+  environment.clouds.cover.low:
+    value: 30
+    unit: '%c'
+    type: cloudcover
+  environment.clouds.cover.mid:
+    value: 80
+    unit: '%c'
+    type: cloudcover
+  environment.clouds.cover.high:
+    value: 0
+    unit: '%c'
+    type: cloudcover
+  environment.condition.weatherCode:
+    value: 3
+    unit: int
+  environment.wind.speed.speed:
+    value: 6
+    unit: [mi, hr]
+    type: wind
+  environment.wind.direction.direction:
+    value: 90
+    unit: º
+    type: direction
