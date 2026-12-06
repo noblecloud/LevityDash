@@ -192,3 +192,22 @@ def test_a_rebuild_shows_a_busy_state_and_then_ready(window):
 	_pump(1.0)
 	assert window.status.text().startswith('Ready'), window.status.text()
 	assert not window.renderBar.isVisible()
+
+
+def test_every_preset_is_in_the_menu_and_builds_a_valid_effect():
+	listed = [name for _, names in lab.PRESET_MENU for name in names]
+	assert sorted(listed) == sorted(lab.PRESETS), 'every preset sits in one Presets submenu'
+	assert len(listed) == len(set(listed))
+	for name, preset in lab.PRESETS.items():
+		for row in preset['effects']:
+			effect = lab._effect(row)                      # the lab's own row -> TextEffect
+			assert text_effect.parse(effect.encode()) == effect, name
+		if 'ground' in preset:
+			assert preset['ground'] in lab.GROUNDS, name
+
+
+def test_a_preset_can_bring_its_ground(window):
+	window.loadPreset('Letterpress')
+	_pump(1.5)
+	assert window.state['ground'] == 'light'
+	assert window.state['font'] == 'Roboto'
