@@ -117,6 +117,40 @@ def _uniqueByTime(arr: np.ndarray) -> np.ndarray:
 	return arr[np.append(arr[1:, 0] != arr[:-1, 0], True)]
 
 
+DENSE_SAMPLES_PER_POINT = 4
+"""How many source samples per drawing point make a series `dense`. Below this, a resampled line follows the
+data closely; above it, averaging (or sampling) between the samples throws away every peak that falls between
+two drawing points, so the extremes are kept instead."""
+
+
+def envelope(x: np.ndarray, y: np.ndarray, period: float) -> tuple[np.ndarray, np.ndarray]:
+	"""One point per extreme in each `period`-wide bucket, in time order.
+
+	x must be sorted, one sample per time. Each bucket contributes its lowest and its highest sample (one
+	point when they are the same), so a dense series keeps its gusts and spikes instead of being averaged
+	into a straight line, and a plot of it reads as a band between them.
+	"""
+	x = np.asarray(x, dtype=float)
+	y = np.asarray(y, dtype=float)
+	outX, outY = [], []
+	begin, n = 0, len(x)
+	while begin < n:
+		end = max(int(np.searchsorted(x, x[begin] + period, side='right')), begin + 1)
+		segment = y[begin:end]
+		low, high = int(np.argmin(segment)), int(np.argmax(segment))
+		if low == high:
+			orders = (low,)
+		elif low < high:
+			orders = (low, high)
+		else:
+			orders = (high, low)
+		for index in orders:
+			outX.append(x[begin + index])
+			outY.append(y[begin + index])
+		begin = end
+	return np.asarray(outX, dtype=float), np.asarray(outY, dtype=float)
+
+
 def _isPlainKey(text: str) -> bool:
 	"""True for a bare key, False for an expression over keys (or for text that parses as neither)."""
 	try:
@@ -407,6 +441,12 @@ class GraphItemData(Stateful, tag=...):
 		clearCacheAttr(self, 'data', 'list', 'smoothed', 'dataTransform')
 
 	def refresh(self):
+		if self.computedSeries is not None:
+			# Nothing pushes these values: the window has moved, so sample it again.
+			self.__clearCache()
+			self.__clearAxis(Axis.Both)
+			self.graphic.onDataChange()
+			return
 		if self.container is None:
 			return
 		if not self.hasData:
@@ -676,6 +716,9 @@ class GraphItemData(Stateful, tag=...):
 		# TODO: Rename this property to 'container' and add a new property 'timeseries'
 		# TODO: Figure out why windSpeed is not being set
 
+		if self.computedSeries is not None:
+			# A computed series has no container to find: it is sampled when it is drawn.
+			return
 		if container is None:
 			LevityDashboard.dispatcher.notifyWhenKeyAdded(self.key, self.setContainer)
 			return
@@ -734,6 +777,19 @@ class GraphItemData(Stateful, tag=...):
 				self.connectTimeseries(fallbackContainer)
 
 
+	@StateProperty(key='series', default=None, allowNone=True)
+	def computedSeries(self) -> Optional[str]:
+		"""A computed series drawn in place of a key: `series: sun-altitude` or `moon-altitude`.
+
+		The plot needs no container and no history: the series is sampled across the graph's own window
+		when it is drawn (`lib/altitudes.py`), from the configured place. `key` still names the plot.
+		"""
+		return getattr(self, '_computedSeries', None)
+
+	@computedSeries.setter
+	def computedSeries(self, value):
+		self._computedSeries = None if value in (None, False, '') else str(value)
+
 	@StateProperty(default=5, allowNone=False, after=refresh)
 	def resolution(self) -> int:
 		"""The number of points per pixel to use when drawing the graph."""
@@ -752,6 +808,8 @@ class GraphItemData(Stateful, tag=...):
 
 	@property
 	def hasData(self):
+		if self.computedSeries is not None:
+			return bool(len(self.list))
 		if self.__connectedContainer is None:
 			return False
 		try:
@@ -1060,12 +1118,33 @@ class GraphItemData(Stateful, tag=...):
 
 	@cached_property
 	def list(self):
+		if (series := self.computedSeries) is not None:
+			return self._computedList(series)
 		if self.useTestData:
 			return TestData.generate_random_rainstorm_rate()
 		end = self.graph.timeframe.end + timedelta(hours=1) if not self.graph.scrollable else None
 		if self.hasDataAvalible and len(sliced := self.timeseries[self.graph.timeframe.historicalStart:end]):
 			return sliced
 		return []
+
+	#: How many points a computed series is sampled to across its window. One per ~3 px of a wide graph.
+	SERIES_SAMPLES = 96
+
+	def _computedList(self, series: str) -> list:
+		"""Sample a computed series (the sun's or moon's height) across the graph's own window."""
+		frame = self.graph.timeframe
+		start, end = frame.historicalStart, frame.end
+		span = max((end - start).total_seconds(), 60)
+		step = timedelta(seconds=max(span / self.SERIES_SAMPLES, 60))
+		try:
+			from LevityDash.lib.altitudes import altitudeSeries
+			from LevityDash.lib.config import userConfig
+			lat, lon = float(userConfig.lat), float(userConfig.lon)
+			samples = altitudeSeries(series, start, end, step, lat, lon)
+		except Exception as e:
+			log.warning(f'{self.log_repr}: no {series} to draw: {e}')
+			return []
+		return [TimeSeriesItem(value, timestamp) for timestamp, value in samples]
 
 	@cached_property
 	def data(self) -> np.array:
@@ -1081,16 +1160,24 @@ class GraphItemData(Stateful, tag=...):
 
 		resolution = self.resolution
 
-		# Interpolate
+		# Resample
 
 		# Bars sit on the source's own samples: resampling would turn one hour into dozens of slivers.
 		raw = getattr(getattr(self, '_graphic', None), 'wantsRawData', False)
 
-		if self.interpolate and len(x) > 5 and not raw:
+		newPeriod = int(round(self.graph.secondsPerPixel * resolution))
+
+		# A source far denser than the plot (a 3-second station on a day-wide graph) is not resampled:
+		# interpolating one point per 5 pixels and smoothing it draws the average, which flattens gusts
+		# and spikes into a straight line. Keep each drawing point's extremes instead (see `_envelope`).
+		drawingPoints = max(int((x[-1] - x[0]) / max(newPeriod, 1)), 1)
+		dense = len(x) >= DENSE_SAMPLES_PER_POINT * drawingPoints
+		if dense and not raw:
+			x, y = envelope(x, y, newPeriod)
+
+		if self.interpolate and len(x) > 5 and not raw and not dense:
 
 			# create new period for the given resolution
-
-			newPeriod = int(round(self.graph.secondsPerPixel * resolution))
 
 			x_interp = np.arange(arr[0][0], arr[-1][0], newPeriod)
 			interp_type = self._interpolation_type
@@ -1107,8 +1194,8 @@ class GraphItemData(Stateful, tag=...):
 			x = x_interp
 			y = interpField(x_interp)
 
-		# Smooth
-		if self.smooth and len(x) > 5 and not raw:
+		# Smooth. Not an envelope: smoothing its peaks down is exactly what it exists to prevent.
+		if self.smooth and len(x) > 5 and not raw and not dense:
 			smooth_type = self.smoothingType
 			strength = self.smoothingStrength
 			dpi = getDPI(self.graph.scene().view.screen())
@@ -1146,6 +1233,8 @@ class GraphItemData(Stateful, tag=...):
 
 	@property
 	def dataType(self) -> Type[Measurement] | Type[float] | None:
+		if self.computedSeries is not None:
+			return float
 		return type(self.timeseries.first.value) if self.hasData else None
 
 	def pos_px_to_value(self, x: QPoint | QPointF | int | float | datetime | timedelta) -> TimeSeriesItem | None:
@@ -1244,6 +1333,8 @@ class Plot(GlowMixin, QGraphicsPixmapItem, Stateful):
 	"""
 	_shape: QPainterPath
 	_shape_normal: QPainterPath
+	#: A cascade layer's offset up the plot, as a share of its height (see `cascade`); None is a plain line.
+	_cascadeOffset: Optional[float] = None
 
 	_dashPattern: list[int]
 	_type: PathType
@@ -1656,7 +1747,7 @@ class Plot(GlowMixin, QGraphicsPixmapItem, Stateful):
 
 	@property
 	def translated_mapped_path(self):
-		path = self.mapped_path
+		path = self.cascadePath(self.mapped_path)
 		padding = self.img_padding
 		path.translate(-path.elementAt(0).x, 0)
 		path.translate(padding.width() / 2, padding.height() / 2)
@@ -1671,8 +1762,61 @@ class Plot(GlowMixin, QGraphicsPixmapItem, Stateful):
 
 	def path(self) -> QPainterPath:
 		if self.data.hasData:
-			return self.mapped_path
+			return self.cascadePath(self.mapped_path)
 		return QPainterPath()
+
+	# Section .cascade
+	@StateProperty(key='cascade', default=None, allowNone=True, after=updateAppearance)
+	def cascade(self) -> Optional[float]:
+		"""This line's place in a cascade of layers over one scale, as a share of the plot height.
+
+		`0.12` (or `12%`) lifts the layer's zero line 12% of the plot height above the bottom and squeezes
+		its range into what is left, so several layers of one quantity — cloud at three heights, soil at
+		four depths — read as separate bands even when they all sit at zero. Write `0` (or leave it out) for
+		the bottom layer. A cascade layer also fades toward transparent as its values fall to zero, so an
+		empty layer stays behind the filled one below it.
+		"""
+		return self._cascadeOffset
+
+	@cascade.setter
+	def cascade(self, value):
+		self._cascadeOffset = value
+
+	@cascade.decode
+	def cascade(value) -> Optional[float]:
+		if value is None or value is False:  # `0` is a layer: the bottom one
+			return None
+		text = str(value).strip()
+		share = float(text[:-1]) / 100 if text.endswith('%') else float(text)
+		return clamp(share, 0.0, 0.9)
+
+	def cascadePath(self, path: QPainterPath) -> QPainterPath:
+		"""Shift a path up to its cascade level: its zero line rises, its top stays where it was.
+
+		The line is scaled about the top of the figure's margins, so a layer at `0.12` draws in the top 88%
+		of the plot with its zero line 12% up. Nothing leaves the figure, so no layer is clipped.
+		"""
+		if (offset := self.cascade) is None or not offset:
+			return path
+		top = self.figure.marginRect.top()
+		transform = QTransform()
+		transform.translate(0, top)
+		transform.scale(1, 1 - offset)
+		transform.translate(0, -top)
+		return transform.map(path)
+
+	def cascadeAlpha(self) -> float:
+		"""How strongly a cascade layer draws: 1 when it fills its share of the scale, 0.2 when it sits at zero."""
+		offset = self.cascade
+		if offset is None or not self.data.hasData:
+			return 1.0
+		values = self.data.data[1]
+		span = self.figure.dataValueRange.range or 1
+		try:
+			level = float(np.mean(np.abs(values)) / span)
+		except (TypeError, ValueError, ZeroDivisionError):
+			return 1.0
+		return clamp(0.2 + 0.8 * min(level, 1.0), 0.0, 1.0)
 
 	def split_path(self, single_path: QPainterPath) -> List[QPainterPath]:
 		start = single_path.elementAt(0)
@@ -1904,7 +2048,12 @@ class Plot(GlowMixin, QGraphicsPixmapItem, Stateful):
 
 		pen = self.pen()
 		pen.setWidthF(weight)
-		path = self.mapped_path
+		if (alpha := self.cascadeAlpha()) < 1:
+			# An empty cascade layer sits behind the one below it: its line thins out with its values.
+			colour = QColor(pen.color())
+			colour.setAlphaF(colour.alphaF() * alpha)
+			pen.setColor(colour)
+		path = self.cascadePath(self.mapped_path)
 
 		path.translate(-path.elementAt(0).x, 0)
 		path.translate(padding.width() / 2, padding.height() / 2)
@@ -2120,7 +2269,7 @@ class LinePlot(Plot):
 		extras = {}
 		if self._fillSpec and self.data.hasData and self._drawsLine:
 			extras['fill'] = self._fillPath(path)
-			extras['fillOpacity'] = self._fillSpec['opacity']
+			extras['fillOpacity'] = self._fillSpec['opacity'] * self.cascadeAlpha()
 			extras['fillFade'] = self._fillSpec.get('fade', False)
 		if not self.data.hasData or not (self._thickness or self._pins):
 			return extras
@@ -3914,10 +4063,47 @@ class HourLabels(AnnotationLabels[TimestampLabel]):
 	def labelPadding(self) -> float:
 		return 1.25
 
+	#: The margin side this label group reserved on the graph, and both vertical margins as they were before: the
+	#: side it lays itself out into, and the opposite one it clears. Labels are laid out into the margin they ask
+	#: for; a group that is switched off must give that margin back, or a disabled label set keeps stealing a
+	#: strip of every plot.
+	_reservedMargin: Optional[tuple[str, tuple[object, object]]] = None
+
+	def _releaseMargin(self):
+		"""Put back the graph margins this group reserved, if it reserved them."""
+		if (reserved := getattr(self, '_reservedMargin', None)) is None:
+			return
+		side, (own, opposite) = reserved
+		self._reservedMargin = None
+		other = 'top' if side == 'bottom' else 'bottom'
+		setattr(self.graph.margins, side, copy(own))
+		setattr(self.graph.margins, other, copy(opposite))
+
+	def _reserveMargin(self, side: str, size: float):
+		"""Move the graph's `side` margin out to `size` pixels, and remember both vertical margins as they were."""
+		other = 'top' if side == 'bottom' else 'bottom'
+		if (reserved := getattr(self, '_reservedMargin', None)) is None:
+			previous = (copy(getattr(self.graph.margins, side)), copy(getattr(self.graph.margins, other)))
+			self._reservedMargin = (side, previous)
+		elif reserved[0] != side:
+			# The group moved from one edge to the other: hand the first side back first.
+			self._releaseMargin()
+			previous = (copy(getattr(self.graph.margins, side)), copy(getattr(self.graph.margins, other)))
+			self._reservedMargin = (side, previous)
+		setattr(self.graph.margins, 'absolute' + side.capitalize(), size)
+		setattr(self.graph.margins, other, 0)
+
 	def refresh(self):
 		if not self.enabled:
 			for i in self:
 				i.hide()
+			# Nothing is drawn in the margin: do not measure labels into it and do not reserve it. This
+			# used to run anyway, so every graph whose labels were switched off still lost a strip of its
+			# plot to them - a fixed ~30 px, which is 41% of a 72 px card sparkline and made a varying
+			# series read as a flat line squeezed into the top half (see
+			# .tasks/10-wind-mini-graph-flat).
+			self._releaseMargin()
+			return
 		if not self:
 			spread = timedelta(hours=1)
 			s = now().replace(minute=0, second=0, microsecond=0)
@@ -3960,13 +4146,12 @@ class HourLabels(AnnotationLabels[TimestampLabel]):
 		if self.position is DisplayPosition.Bottom:
 			bottomMargin = graphRect.bottom() - r.top()
 			offset = graphRect.bottom() - r.bottom()
-			self.graph.margins.absoluteBottom = bottomMargin + abs(offset) + 5
-			self.graph.margins.top = 0
+			# The margin this group lays itself into; the opposite one is cleared inside (see `_reserveMargin`).
+			self._reserveMargin('bottom', bottomMargin + abs(offset) + 5)
 		elif self.position is DisplayPosition.Top:
 			topMargin = r.bottom() - graphRect.top()
 			offset = r.top() - graphRect.top()
-			self.graph.margins.absoluteTop = topMargin + abs(offset) + 5
-			self.graph.margins.bottom = 0
+			self._reserveMargin('top', topMargin + abs(offset) + 5)
 
 	@property
 	def span(self):
@@ -4770,7 +4955,7 @@ class GraphPanel(Panel, tag='graph'):
 					Figure(graph=self, surface=self.proxy, **figureState)
 				case [Figure(name=ns.figure) as fig, *_]:
 					existing.remove(fig)
-					fig.state = figureState
+					fig.state = Figure.expandLayers(figureState)
 				case [*_]:
 					fig = sorted(
 						existing,
@@ -4778,7 +4963,7 @@ class GraphPanel(Panel, tag='graph'):
 						reverse=True
 					)[0]
 					existing.remove(fig)
-					fig.state = figureState
+					fig.state = Figure.expandLayers(figureState)
 				case _:
 					pass
 
@@ -5128,6 +5313,56 @@ class GraphProxy(QGraphicsItemGroup):
 Y_AXIS_DEFAULTS = {'side': 'left', 'ticks': 4, 'format': None, 'size': 12, 'color': None, 'grid': False, 'inset': 4}
 
 
+class FigureRule(QGraphicsLineItem):
+	"""A faint line across a figure at one value: a horizon at zero degrees, a zero line under a trace.
+
+	The figure's `rule:` holds its settings and saves them; this item only draws. Its height comes from the
+	figure's own value range, so it moves with the axis like the plots do.
+	"""
+
+	def __init__(self, figure: 'Figure', config: Mapping):
+		super().__init__(figure.graph)
+		self.figure = figure
+		self.config = dict(config)
+		self.setAcceptedMouseButtons(Qt.NoButton)
+		self.setZValue(figure.zValue() + 1)
+		figure.axisTransformed.connectSlot(self.refresh)
+		figure.dataValueRange.changed.connect(self.refresh)
+		self.refresh()
+
+	def configure(self, config: Mapping):
+		self.config = dict(config)
+		self.refresh()
+
+	def release(self):
+		figure = self.figure
+		figure.axisTransformed.disconnectSlot(self.refresh)
+		with suppress(RuntimeError, TypeError):
+			figure.dataValueRange.changed.disconnect(self.refresh)
+		if self.scene() is not None:
+			self.scene().removeItem(self)
+
+	def onAxisChange(self, *_):
+		self.refresh()
+
+	def refresh(self, *_):
+		figure = self.figure
+		try:
+			if not figure.plots:
+				raise ValueError('no plots')
+			low, span = figure.dataValueRange.min, figure.dataValueRange.range
+		except ValueError:
+			self.setLine(QLineF())
+			return
+		share = (float(self.config['at']) - low) / (span or 1)
+		y = figure.figureTransform.map(QPointF(0, share)).y()
+		rect = QRectF(figure.graph.rect())
+		self.setLine(QLineF(rect.left(), y, rect.right(), y))
+		colour = QColor(Color.decode(self.config.get('color') or '$faint').QColor)
+		colour.setAlphaF(colour.alphaF() * clamp(float(self.config.get('opacity', 0.35)), 0.0, 1.0))
+		self.setPen(QPen(colour, float(self.config.get('weight', 0.3))))
+
+
 class YAxisLabels(QGraphicsItem):
 	"""Round values down one edge of a figure, at the height each stands at on the plot.
 
@@ -5248,7 +5483,7 @@ class Figure(NonInteractivePanel, tag=...):
 		self.axisTransformed = AxisSignal(self)
 		super(Figure, self).__init__(parent=graph)
 
-		self.state = kwargs
+		self.state = self.expandLayers(kwargs)
 		self.setFlag(QGraphicsItem.ItemClipsChildrenToShape, not True)
 		self.setFlag(QGraphicsItem.ItemClipsToShape, not True)
 
@@ -5382,6 +5617,55 @@ class Figure(NonInteractivePanel, tag=...):
 	def opacity(self, value):
 		self.setOpacity(value)
 
+	CASCADE_STEP = 0.10
+	"""How far each cascade layer sits above the one below it, as a share of the plot height, unless the layer says."""
+
+	@classmethod
+	def expandLayers(cls, state) -> dict:
+		"""A figure state with `layers:` turned into the plots it describes.
+
+		`layers` is a spelling, not a property: it is expanded here, once, before the figure reads its state.
+		An empty or absent list is dropped, so a preset that always writes `layers:` costs nothing.
+		"""
+		if not isinstance(state, Mapping) or 'layers' not in state:
+			return state
+		layers = state['layers']
+		state = {k: v for k, v in state.items() if k != 'layers'}
+		if layers:
+			# The figure's plots are written at its own level (that is what `items` unwraps to), so the
+			# layers join them there rather than under an `items:` key.
+			state.update(cls._layersToItems(layers))
+		return state
+
+	@classmethod
+	def _layersToItems(cls, layers: list) -> dict:
+		"""The plots a `layers:` list describes, keyed by key, bottom layer first.
+
+		The list is written bottom first (the reading order of a stack). The figure builds its plots from the end
+		of this mapping (see `items`), so the top layer is added first and ends up behind: an empty one fades under
+		the fill of the layer below instead of washing over it.
+		"""
+		items = {}
+		for index, layer in enumerate(layers):
+			if not isinstance(layer, Mapping) or 'key' not in layer:
+				raise ValueError(f'a layer needs a key, not {layer!r}')
+			key = str(layer['key'])
+			plot = dict(layer.get('plot') or {})
+			plot.setdefault('type', 'plot')
+			plot.setdefault('weight', layer.get('weight', 0.45))
+			plot.setdefault('opacity', layer.get('opacity', 0.85))
+			fill = layer.get('fill', {'opacity': 0.22, 'fade': True})
+			if fill:
+				plot.setdefault('fill', fill)
+			if (colour := layer.get('color') or layer.get('gradient')) is not None:
+				plot.setdefault('gradient' if layer.get('gradient') else 'color', colour)
+			plot['cascade'] = layer.get('offset', round(index * cls.CASCADE_STEP, 3))
+			entry = {k: v for k, v in layer.items() if k not in ('key', 'color', 'gradient', 'offset', 'weight', 'opacity', 'fill')}
+			entry.pop('z', None)  # where a layer sits is the cascade's business, not the file's
+			entry['plot'] = plot
+			items[key] = entry
+		return items
+
 	@StateProperty(unwrap=True, sortOrder=-1, sort=True, sortKey=lambda item: item[1].z)
 	def items(self) -> Dict[CategoryItem, GraphItemData] | dict:
 		return {plot.key: plot for plot in reversed(self.plotData)}
@@ -5485,6 +5769,43 @@ class Figure(NonInteractivePanel, tag=...):
 		if value is None:
 			return None
 		return {k: v for k, v in value.items() if v != Y_AXIS_DEFAULTS.get(k)} or True
+
+	@StateProperty(key='rule', default=None, allowNone=True, sortOrder=-3)
+	def rule(self) -> Optional[dict]:
+		"""One faint line across the figure at a value: `{at: 0, color: $faint, opacity: 0.35, weight: 0.3}`.
+
+		A horizon on an altitude graph, a zero line under a trace. `at` is in the figure's own units; the
+		line follows the axis. `color` defaults to a faint theme colour, `opacity` to 0.35, `weight` to 0.3.
+		"""
+		return getattr(self, '_rule', None)
+
+	@rule.setter
+	def rule(self, value):
+		self._rule = value
+		item = getattr(self, '_ruleItem', None)
+		if not value:
+			if item is not None:
+				item.release()
+				self._ruleItem = None
+		elif item is None:
+			self._ruleItem = FigureRule(self, value)
+		else:
+			item.configure(value)
+
+	@rule.decode
+	def rule(value) -> Optional[dict]:
+		if value in (None, False):
+			return None
+		if isinstance(value, (int, float)) and not isinstance(value, bool):
+			value = {'at': value}
+		if not isinstance(value, Mapping) or 'at' not in value:
+			raise ValueError(f'rule takes a value or a mapping with `at`, not {value!r}')
+		return {
+			'at':      float(value['at']),
+			'color':   value.get('color', '$faint'),
+			'opacity': clamp(float(value.get('opacity', 0.35)), 0.0, 1.0),
+			'weight':  clamp(float(value.get('weight', 0.3)), 0.1, 10.0),
+		}
 
 	@StateProperty(key='max', sortOrder=-2, default=inf)
 	def upperLimit(self) -> float:
@@ -5621,8 +5942,9 @@ class Figure(NonInteractivePanel, tag=...):
 
 		item = cls(parent=self, key=key, **kwargs)
 
-		# item.setZValue(max([i.zValue() for i in self.plotData], default=-1) + 1)
-		item.z = len(self.plotData)
+		# A figure that says where a line sits (`layers:`) keeps its order; otherwise each line joins on top.
+		if 'z' not in kwargs:
+			item.z = len(self.plotData)
 		self.plotData.append(item)
 		return item
 
