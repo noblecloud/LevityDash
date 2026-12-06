@@ -29,6 +29,7 @@
 		- [Studio](config/dashboard/studio.md)
 	- [Plugins](config/plugins.md ':id=plugin-config')
 - [Development](development.md)
+  - [Live reload](development/live-reload.md)
   - [Bug Reports](development/issues.md)
   - [Change Logs](development/changelogs.md)
   - [Roadmap](roadmap.md)

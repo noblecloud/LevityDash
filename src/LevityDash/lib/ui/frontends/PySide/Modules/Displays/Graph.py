@@ -4002,10 +4002,16 @@ class DayLabel(TimestampLabel):
 		painter.save()
 		painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
 		painter.fillPath(path, QBrush(QColor(255, 255, 255, 72)))
-		depth = max(1.0, path.boundingRect().height() * self.cutout)
-		dark = path.subtracted(path.translated(0.0, depth))
+		# The slivers are path booleans (a few ms per label): made once per glyph path, not on every repaint.
+		cached = getattr(self, '_cutCache', None)
+		if cached is not None and cached[0] == path:
+			dark, light = cached[1], cached[2]
+		else:
+			depth = max(1.0, path.boundingRect().height() * self.cutout)
+			dark = path.subtracted(path.translated(0.0, depth))
+			light = path.subtracted(path.translated(0.0, -depth))
+			self._cutCache = (QPainterPath(path), dark, light)
 		painter.fillPath(dark, QBrush(QColor(0, 0, 0, 170)))
-		light = path.subtracted(path.translated(0.0, -depth))
 		painter.fillPath(light, QBrush(QColor(255, 255, 255, 90)))
 		painter.restore()
 

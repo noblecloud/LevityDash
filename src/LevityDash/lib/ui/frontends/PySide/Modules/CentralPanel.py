@@ -17,7 +17,7 @@ from LevityDash.lib.config import userConfig
 from LevityDash.lib.EasyPath import EasyPathFile
 from LevityDash.lib.log import debug
 from LevityDash.lib.stateful import StatefulDumper, StateProperty
-from LevityDash.lib import presets
+from LevityDash.lib import livereload, presets
 from LevityDash.lib.variables import loadSharedVariables, resolveVariables, retemplate, variableDefinitions
 from LevityDash.lib.ui.colors import theme
 from LevityDash.lib.ui.frontends.PySide.Modules.Menus import CentralPanelContextMenu
@@ -435,11 +435,31 @@ class CentralPanel(Panel, tag="dashboard"):
 			self.clear()
 			self.reload()
 
-	def _load(self, path: Path | EasyPathFile | None = None, interactive: bool = True):
+	def _parse(self, text: str) -> dict:
+		"""Everything a load reads from the text of a dashboard, without touching the scene or `self`.
+
+		Raises `yaml.YAMLError` for a file that does not parse. A live reload runs this first, so a typo never
+		reaches the board; `_load` uses the same product, so the check and the load cannot disagree.
+		"""
+		loader = type(self).__loader__(YAMLPreprocessor(text))
+		state = loader.get_data()
+		if state is None:
+			raise yaml.YAMLError("Failed to load dashboard")
+		written = deepcopy(state)
+		state = presets.expand(state)
+		usesPresets = state != written
+		from LevityDash.lib import locationtext
+		sharedVars = {'location': locationtext.describe(), **self._themeSizes(state), **loadSharedVariables(userConfig.userPath)}
+		state = resolveVariables(state, sharedVars)
+		return {'state': state, 'written': written, 'usesPresets': usesPresets, 'sharedVars': sharedVars, 'resolved': deepcopy(state)}
+
+	def _load(self, path: Path | EasyPathFile | None = None, interactive: bool = True, text: str | None = None):
 		"""Load a dashboard file.
 
 		`interactive=False` is for a caller that has no user in front of it (the control socket): a missing
 		file raises instead of opening a modal box that nothing would ever close.
+		`text` loads that text as if it were the file's (the last good checkpoint, or text a live reload has
+		already read and checked).
 		"""
 		if isinstance(path, EasyPathFile):
 			path = path.path
@@ -460,29 +480,37 @@ class CentralPanel(Panel, tag="dashboard"):
 		self.scene().view.parentWidget().setWindowTitle(f"Levity Dashboard - {name}")
 		log.debug(f"Loading dashboard from {str(path)}")
 
+		self._loadFailed = False
+		fromCheckpoint = False
 		try:
-			with open(path, 'r', encoding='utf-8') as f:
-				loader = type(self).__loader__(YAMLPreprocessor(f.read()))
-				state = loader.get_data()
-				if state is None:
-					raise yaml.YAMLError("Failed to load dashboard")
-				# Kept so a save can write the `$name` text back (see `_save`).
-				self._vars = None
-				self._written = deepcopy(state)
-				state = presets.expand(state)
-				self._usesPresets = state != self._written
-				# The theme's sizes (`$space_2`, `$type_value`) come first, so a `vars.yaml` or the file's own `vars:` can override one.
-				# `$location` shows the configured place (`lib/locationtext.py`); a `vars.yaml` or `vars:` may override it.
-				from LevityDash.lib import locationtext
-				self._sharedVars = {'location': locationtext.describe(), **self._themeSizes(state), **loadSharedVariables(userConfig.userPath)}
-				state = resolveVariables(state, self._sharedVars)
-				# Loading consumes the dicts it is given, so the save keeps its own copies.
-				self._resolved = deepcopy(state)
+			try:
+				if text is None:
+					text = path.read_text(encoding='utf-8')
+				parsed = self._parse(text)
+			except yaml.YAMLError as error:
+				# A file that will not parse never replaces a board that is up. With nothing built yet (start-up)
+				# the last file that did build is shown instead, and the log says so.
+				checkpoint = None if self.childPanels else self._checkpoints().load(path)
+				if checkpoint is None:
+					raise
+				log.error(f"{path.name} does not parse ({error}); showing the last good copy of it instead")
+				text, fromCheckpoint = checkpoint.text, True
+				parsed = self._parse(text)
+			# Kept so a save can write the `$name` text back (see `_save`).
+			self._vars = None
+			self._written = parsed['written']
+			state = parsed['state']
+			self._usesPresets = parsed['usesPresets']
+			self._sharedVars = parsed['sharedVars']
+			# Loading consumes the dicts it is given, so the save keeps its own copies.
+			self._resolved = parsed['resolved']
 		except yaml.YAMLError as error:
 			log.exception(f"Error loading dashboard: {path}\n{error}")
 			if interactive:
 				QMessageBox.critical(self.window, "Error", f"Error loading dashboard: {path}\n{error}")
 			raise error
+		self._loadedText = text
+		self._loadedFromCheckpoint = fromCheckpoint
 
 		if self.filePath is None or self.loadedFile != path:
 			self.filePath = EasyPathFile(path)
@@ -517,6 +545,7 @@ class CentralPanel(Panel, tag="dashboard"):
 				f"Cause below.",
 				exc_info=error,
 			)
+			self._loadFailed = True
 			self.scene().view.status = 'Load Failed'
 			self.scene().view.loadingFinished.emit()
 			if debug:
@@ -528,6 +557,80 @@ class CentralPanel(Panel, tag="dashboard"):
 		self.scene().view.loadingFinished.emit()
 		self._registerWithPrimary()
 		log.debug(f'Loading Time: {Time.Second(perf_counter() - start):.2f}')
+		if not fromCheckpoint and not self._errorTiles():
+			self._rememberGood(path, text)
+
+	# ------------------------------------------------------------ live reload
+
+	_loadFailed = False
+	_loadedText: str | None = None
+	_loadedFromCheckpoint = False
+
+	@staticmethod
+	def _checkpoints() -> livereload.CheckpointStore:
+		return livereload.CheckpointStore(LevityDashboard.paths.cache / 'compiled')
+
+	def _errorTiles(self) -> int:
+		from .ErrorTile import ErrorTile
+		return sum(isinstance(i, ErrorTile) for i in self.scene().items())
+
+	def _rememberGood(self, path: Path, text: str) -> None:
+		"""Keep the text of a file that built cleanly, with its table of items, as the fallback for the next failure."""
+		try:
+			self._checkpoints().save(path, text, self._written)
+		except Exception:  # noqa: BLE001 - a missing fallback is never worth a failed load
+			log.debug('could not write the dashboard checkpoint', exc_info=True)
+
+	def liveReload(self, force: bool = False) -> livereload.Change | None:
+		"""Apply the dashboard file as it is now, but only if it is a change and only if it holds up.
+
+		The text is read once it has stopped changing and parsed before the board is touched. If the build then
+		leaves failures that were not there before (a failed load, a new error tile), the last good text is built
+		again and the log says what was wrong. `force` applies even when the text is the one on screen (something it
+		is built from changed). Returns what changed in the item table, or None when nothing was
+		applied (unchanged, unreadable, rejected, or rolled back).
+		"""
+		path = self._path(self.filePath)
+		if path is None:
+			return None
+		try:
+			text = livereload.readStable(path)
+		except livereload.ReloadError as error:
+			log.error(f'Live reload skipped: {error}')
+			return None
+		if text is None or (text == self._loadedText and not force):
+			return None
+		try:
+			parsed = self._parse(text)
+		except Exception as error:  # noqa: BLE001 - whatever is wrong with the file, the board stays as it is
+			log.error(f'Live reload rejected: {path.name} does not parse ({_firstLine(error)}); the board keeps showing the last good version')
+			self._loadedText = text  # said once per save, not once per check
+			return None
+		before = livereload.index(self._written) if self._written is not None else []
+		tilesBefore = self._errorTiles()
+		previous = self._loadedText
+		try:
+			self._load(path, interactive=False, text=text)
+		except Exception:  # noqa: BLE001
+			log.exception('Live reload raised while building')
+			self._loadFailed = True
+		if self._loadFailed or self._errorTiles() > tilesBefore:
+			good = previous if previous is not None else getattr(self._checkpoints().load(path), 'text', None)
+			problem = 'the build failed' if self._loadFailed else f'{self._errorTiles() - tilesBefore} item(s) failed to build'
+			if good is None:
+				log.error(f'Live reload: {problem} and there is no earlier version to go back to')
+				return None
+			log.error(f'Live reload rolled back: {problem}. Fix {path.name}; the board is back on the last good version')
+			self.clear()
+			try:
+				self._load(path, interactive=False, text=good)
+			except Exception:  # noqa: BLE001
+				log.exception('Live reload could not rebuild the last good version')
+			self._loadedText = text  # the bad text is known and not tried again until it changes
+			return None
+		change = livereload.diff(before, livereload.index(self._written))
+		log.info(f'Live reload: {path.name}, {livereload.describe(change)}')
+		return change
 
 	def _registerWithPrimary(self) -> None:
 		"""A `--new-instance` window keeps the first instance's `status` true about what this one shows.
@@ -607,6 +710,10 @@ def YAMLPreprocessor(data):
 	else:
 		data = re.sub(*colorPreprocessIn, data, 0, re.MULTILINE)
 		return data
+
+
+def _firstLine(error: BaseException) -> str:
+	return (str(error).strip().splitlines() or [type(error).__name__])[0]
 
 
 class DebugException(RuntimeError):

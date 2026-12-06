@@ -208,9 +208,27 @@ PRESETS = {
 	'Lava lamp': {
 		'text': '72°', 'font': 'Nunito', 'wght': 900, 'tracking': -0.06, 'color': '#ff6b3d',
 		'effects': [
-			{'style': 'goo', 'spread': 0.02, 'liquidity': 0.7, 'viscosity': 0.8, 'gloss': 1.0, 'shine': 0.75, 'rim': 0.6, 'wobble': 0.01, 'wobbleSize': 0.5, 'wobbleSpeed': 0.25},
+			{'style': 'goo', 'spread': 0.02, 'liquidity': 0.7, 'viscosity': 0.8, 'gloss': 1.0, 'shine': 0.75, 'rim': 0.6, 'wobble': 0.01, 'wobbleSize': 0.5, 'wobbleSpeed': 0.25, 'core': '#ffd23f', 'coreDepth': 0.14},
 			{'style': 'bevel', 'depth': 0.04, 'color': '#8a1c2b'},
 			{'style': 'shadow', 'depth': 0.12, 'softness': 0.08, 'color': '#1a0400'},
+		],
+	},
+	'Lava lamp, red': {
+		'text': 'Goo', 'font': 'Nunito', 'wght': 900, 'tracking': -0.06, 'color': '#b3122e', 'ground': 'dark',
+		'effects': [
+			{'style': 'goo', 'spread': 0.022, 'liquidity': 0.8, 'viscosity': 0.8, 'gloss': 0.9, 'shine': 0.6, 'rim': 0.3,
+			 'core': '#ff9a3c', 'coreDepth': 0.14, 'wobble': 0.01, 'wobbleSize': 0.5, 'wobbleSpeed': 0.25},
+			{'style': 'bevel', 'depth': 0.04, 'color': '#3d0410'},
+			{'style': 'shadow', 'depth': 0.12, 'softness': 0.1, 'color': '#0a0004'},
+		],
+	},
+	'Lava lamp, violet': {
+		'text': 'Goo', 'font': 'Nunito', 'wght': 900, 'tracking': -0.06, 'color': '#5b1f9e', 'ground': 'dark',
+		'effects': [
+			{'style': 'goo', 'spread': 0.022, 'liquidity': 0.8, 'viscosity': 0.8, 'gloss': 0.9, 'shine': 0.6, 'rim': 0.3,
+			 'core': '#ff7ad9', 'coreDepth': 0.14, 'wobble': 0.01, 'wobbleSize': 0.5, 'wobbleSpeed': 0.25},
+			{'style': 'bevel', 'depth': 0.04, 'color': '#1e0638'},
+			{'style': 'shadow', 'depth': 0.12, 'softness': 0.1, 'color': '#06010c'},
 		],
 	},
 	'Slime': {
@@ -359,7 +377,7 @@ PRESET_MENU = (
 	('Pressed and raised', ('Letterpress', 'LCD readout', 'Stamped metal', 'Gold bevel', 'Soft bevel')),
 	('Extrude', ('Retro block', 'Neon slab', 'Sundial')),
 	('Goo', ('Mercury', 'Honey', 'Chocolate', 'Candy', 'Caramel', 'Maple syrup', 'Cherry syrup', 'Grape jelly', 'Mint', 'Blue raspberry',
-	         'Molten gold', 'Ink', 'Tar', 'Lava lamp', 'Slime', 'Bubble letters', 'Matte clay', 'Floating milk',
+	         'Molten gold', 'Ink', 'Tar', 'Lava lamp', 'Lava lamp, red', 'Lava lamp, violet', 'Slime', 'Bubble letters', 'Matte clay', 'Floating milk',
 	         'Strawberry milk', 'Matcha latte', 'Red enamel', 'Marshmallow')),
 )
 
@@ -377,7 +395,8 @@ def _default_row(style: str) -> dict:
 	       'spread': DEFAULT_DEPTH['goo'] if style == 'goo' else 0.0, 'liquidity': 0.5, 'viscosity': 0.5,
 	       'blurShape': 'gaussian', 'blurAspect': 1.0, 'smooth': 0.0,
 	       'model': 'field', 'merge': 0.0, 'round': 0.0, 'finishCut': 0.5, 'finishRange': 0.04, 'supersample': 2,
-	       'shading': 'surface', 'gloss': 0.0, 'shine': 0.6, 'rim': 0.0, 'ambient': 0.0, 'dome': 0.0, 'relief': 0.6, 'wobbleFrames': 10, 'hover': 0.0, 'hoverPeriod': 6.0}
+	       'shading': 'surface', 'gloss': 0.0, 'shine': 0.6, 'rim': 0.0, 'ambient': 0.0, 'dome': 0.0, 'relief': 0.6, 'wobbleFrames': 10, 'hover': 0.0, 'hoverPeriod': 6.0,
+	       'core': None, 'coreDepth': 0.14, 'coreAmount': 1.0}
 	return row
 
 
@@ -436,6 +455,10 @@ def _effect(row: dict) -> 'text_effect.TextEffect':
 		kwargs['wobbleFrames'] = int(round(float(row.get('wobbleFrames', 10))))
 		kwargs['hover'] = round(float(row.get('hover', 0.0)), 4)
 		kwargs['hoverPeriod'] = round(max(1.0, float(row.get('hoverPeriod', 6.0))), 1)
+		if row.get('core'):
+			kwargs['core'] = row['core']
+		kwargs['coreDepth'] = round(max(0.005, float(row.get('coreDepth', 0.14))), 4)
+		kwargs['coreAmount'] = round(float(row.get('coreAmount', 1.0)), 3)
 	return text_effect.TextEffect(style, **kwargs)
 
 
@@ -612,6 +635,14 @@ class EffectRow(QGroupBox):
 				('rim', 'rim', 0.0, 2.0, 200, 2, False, 'Light at the rounded rim, as a liquid glows at its edge'),
 				('ambient', 'ambient', 0.0, 1.0, 100, 2, False, 'Lifts the shaded side'),
 			))
+			head('Core glow (a lava lamp: the middle toward this colour, the edges keep the ink)')
+			self.fields['core'] = self._colour(form, row, 'core', 'core', 'The colour the middle of the liquid glows toward; empty for none', 'none')
+			row += 1
+			numbers((
+				('core depth', 'coreDepth', 0.005, 0.3, 295, 3, False, 'How far in from the edge the core colour is reached, a share of the height: '
+				 'small is a thin dark rim, large a slow fade where only thick joins reach the core'),
+				('core amount', 'coreAmount', 0.0, 1.0, 100, 2, False, 'How far toward the core colour the middle goes'),
+			))
 			head('Look')
 			numbers((
 				('strength', 'strength', 0.0, 1.0, 100, 2, False, 'The blob opacity: below 1 the background shows through'),
@@ -688,19 +719,20 @@ class EffectRow(QGroupBox):
 		form.addWidget(box, row, 1)
 		return box
 
-	def _colour(self, form: QGridLayout, row: int) -> QLineEdit:
-		label = QLabel('color')
-		label.setToolTip('The shadow, the dark side, or the extruded side; empty for the style\'s own')
-		edit = QLineEdit(self.spec.get('color') or '')
-		edit.setPlaceholderText('default')
+	def _colour(self, form: QGridLayout, row: int, key: str = 'color', name: str = 'color',
+	            tip: str = 'The shadow, the dark side, or the extruded side; empty for the style\'s own', empty: str = 'default') -> QLineEdit:
+		label = QLabel(name)
+		label.setToolTip(tip)
+		edit = QLineEdit(self.spec.get(key) or '')
+		edit.setPlaceholderText(empty)
 		edit.setToolTip(label.toolTip())
 
 		def edited(text: str):
 			value = text.strip()
 			if not value:
-				self.spec['color'] = None
+				self.spec[key] = None
 			elif QColor(value).isValid():
-				self.spec['color'] = value
+				self.spec[key] = value
 			else:
 				return
 			edit.setStyleSheet('')
@@ -709,18 +741,18 @@ class EffectRow(QGroupBox):
 		edit.textEdited.connect(edited)
 		picker = QPushButton('Pick…')
 		picker.setFixedWidth(52)
-		picker.clicked.connect(lambda: self._pickColour(edit))
+		picker.clicked.connect(lambda: self._pickColour(edit, key))
 		form.addWidget(label, row, 0)
 		form.addWidget(edit, row, 1)
 		form.addWidget(picker, row, 2)
 		return edit
 
-	def _pickColour(self, edit: QLineEdit):
+	def _pickColour(self, edit: QLineEdit, key: str = 'color'):
 		start = QColor(edit.text()) if QColor(edit.text()).isValid() else QColor('#000000')
 		colour = QColorDialog.getColor(start, self, 'Effect colour')
 		if colour.isValid():
 			edit.setText(colour.name())
-			self.spec['color'] = colour.name()
+			self.spec[key] = colour.name()
 			self.lab.effectEdited(self.index)
 
 	def _light(self, form: QGridLayout, row: int) -> QComboBox:

@@ -794,6 +794,8 @@ class LevitySceneView(QGraphicsView):
 
 	def load(self):
 		self.graphicsScene.base.loadDefault()
+		from .Modules import LiveReload
+		LiveReload.install(self.graphicsScene.base)
 
 	@property
 	def dpi(self):
