@@ -50,6 +50,33 @@ _COMPOSE = {
 }
 
 
+#: Canvas Painter's gradients hold 16 colour stops; `setColorAt` past that is refused, and the shader then reads past
+#: its table as horizontal streaks (a ground with 33 stops painted the lower half of the home board in stripes).
+MAX_STOPS = 16
+
+
+def reduceStops(stops, limit: int = MAX_STOPS):
+	"""`limit` of `stops` ((position, QColor) pairs) that best keep the ramp: both ends, then repeatedly the stop the
+	straight-line ramp through the kept ones is furthest from (in RGBA)."""
+	stops = sorted(stops, key=lambda s: s[0])
+	if len(stops) <= limit:
+		return list(stops)
+	colours = [tuple(c.getRgbF()) for _, c in stops]
+	keep = {0, len(stops) - 1}
+
+	def error(i):
+		lo = max(k for k in keep if k <= i)
+		hi = min(k for k in keep if k >= i)
+		if lo == hi:
+			return 0.0
+		t = (stops[i][0] - stops[lo][0]) / ((stops[hi][0] - stops[lo][0]) or 1.0)
+		return max(abs(colours[i][c] - (colours[lo][c] + (colours[hi][c] - colours[lo][c]) * t)) for c in range(4))
+
+	while len(keep) < limit:
+		keep.add(max((i for i in range(len(stops)) if i not in keep), key=error))
+	return [stops[i] for i in sorted(keep)]
+
+
 class Report:
 	"""What the shim could not do exactly, and how often."""
 
@@ -285,7 +312,11 @@ class CanvasPainterShim:
 					self.report.lossy['radial gradient focal point ignored'] += 1
 			else:
 				cg = QCanvasConicalGradient(g.center(), g.angle())
-			for stop in g.stops():
+			stops = g.stops()
+			if len(stops) > MAX_STOPS:
+				self.report.lossy[f'gradient with {len(stops)} stops cut to {MAX_STOPS}'] += 1
+				stops = reduceStops(stops, MAX_STOPS)
+			for stop in stops:
 				cg.setColorAt(stop[0], stop[1])
 			return cg
 		self.report.lossy[f'brush style {style.name} (texture or pattern) drawn solid'] += 1

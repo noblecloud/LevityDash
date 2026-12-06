@@ -108,3 +108,15 @@ def test_shim_draw_image_overloads():
 	assert rec.drawn[2] == (QRectF(4, 5, 10, 8), QRectF(1, 2, 10, 8))
 	assert rec.drawn[3] == rec.drawn[2]
 	assert not shim.report.missing
+
+
+def test_gradient_stops_are_cut_to_what_canvas_holds():
+	pytest.importorskip('PySide6.QtCanvasPainter')
+	from PySide6.QtGui import QColor
+	from LevityDash.lib.ui.frontends.PySide.canvas.shim import MAX_STOPS, reduceStops
+	stops = [(i / 32, QColor.fromRgbF(i / 32, (i % 2) * 0.01, 1 - i / 32)) for i in range(33)]
+	out = reduceStops(stops)
+	assert len(out) == MAX_STOPS
+	assert out[0] == stops[0] and out[-1] == stops[-1]
+	assert [s[0] for s in out] == sorted(s[0] for s in out)
+	assert reduceStops(stops[:5]) == stops[:5]
