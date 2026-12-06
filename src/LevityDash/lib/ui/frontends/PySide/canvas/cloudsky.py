@@ -206,6 +206,11 @@ def setGlassUniforms(brush, layerW, layerH, x, y, cw, ch, radius, exponent, glas
 	brush.setData4(QVector4D(glass.blur, amount * 8192 + round(angle * 1000), haze * 4096 + shine, r * 65536 + g * 256 + b))
 
 
+def _smooth01(x: float) -> float:
+	x = max(0.0, min(1.0, x))
+	return x * x * (3 - 2 * x)
+
+
 class CloudSky(QObject):
 	"""The sky itself: ground, clouds, stars, contrails and the GPU glass faces. See the module docstring.
 
@@ -459,6 +464,9 @@ class CloudSky(QObject):
 		self.brush.setData2(QVector4D(sunAz, sunEl, wind, self._windSpeed()))
 		self.brush.setData3(QVector4D(low, mid, high, storm))
 		clear = max(0.0, min(0.49, self.o.get('clouds-clear', 0.0)))
+		# The window closes as the sky fills: a hole in an overcast deck reads as a void (Neal, 12-06). Full
+		# window up to half cover, none at 90%, judged on the thickest layer.
+		clear *= 1.0 - _smooth01((max(low, mid, high) - 0.5) / 0.4)
 		self.brush.setData4(QVector4D(packed, clear, clear * 0.6, self.clock))
 
 	def prePaint(self, widget, painter):
