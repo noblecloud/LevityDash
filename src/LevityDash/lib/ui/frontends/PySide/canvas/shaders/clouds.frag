@@ -330,7 +330,10 @@ vec3 march(vec3 rd, Layer L, int steps, float mu, vec3 sunDir, vec3 sunCol, vec3
             empty = 0;
             float od = 0.0;
             float ls = 0.12 * (L.top - L.base) / 1.8;
-            vec3 lp = p;
+            // The light ray starts at a jittered place too: with a low sun its fixed steps lie almost flat across
+            // the layer and printed the same lumps' shadows as diagonal streaks (Neal, 12-06 "weird dark folds").
+            float lj = fract(jitter * 1.618 + float(i) * 0.38196);
+            vec3 lp = p - sunDir * ls * lj;
             for (int k = 0; k < 5; k++) {
                 lp += sunDir * ls;
                 od += density(lp, L, true) * ls;
