@@ -41,7 +41,7 @@ from PySide6.QtWidgets import QGraphicsItem
 
 from LevityDash.lib.stateful import DefaultGroup, StateProperty
 from LevityDash.lib.ui import UILogger as guiLog, motion
-from LevityDash.lib.ui.frontends.PySide.Modules.Panel import Panel
+from LevityDash.lib.ui.frontends.PySide.Modules.Panel import Panel, _glassFaces
 from LevityDash.lib.ui.frontends.PySide.Modules.condition import parseSeconds
 from LevityDash.lib.ui.frontends.PySide.snapshot import Snapshot, renderSubtree
 from LevityDash.lib.ui.frontends.PySide.utils import itemLoader
@@ -72,6 +72,15 @@ def scrolls(count: int, visible: float) -> bool:
 	return count - 1 >= visible and count > 1
 
 
+def _pauseFaces(seconds: float) -> None:
+	"""Hold the glass face worker for `seconds` (0: let it go now)."""
+	try:
+		worker = _glassFaces()
+		worker.pause(seconds) if seconds > 0 else worker.resume()
+	except Exception:  # noqa: BLE001 - faces are a nicety
+		pass
+
+
 class Band(Panel, tag='band'):
 	_mode: str = 'step'
 	_visible: float = 3.0
@@ -92,6 +101,13 @@ class Band(Panel, tag='band'):
 		self._dwellTimer = QTimer()
 		self._dwellTimer.setSingleShot(True)
 		self._dwellTimer.timeout.connect(self._advance)
+		# Shortly before a step the pictures it will slide are drawn while nothing moves (`_preRender`), so the slide
+		# does not start with a 60-160 ms draw (the wall's stutter right before each slide).
+		self._preTimer = QTimer()
+		self._preTimer.setSingleShot(True)
+		self._preTimer.timeout.connect(self._preRender)
+		self._ready: dict = {}
+		self._readyKey = None
 		self._frameTimer = QTimer()
 		self._frameTimer.timeout.connect(self._frame)
 		self._animation: Optional[QVariantAnimation] = None
@@ -228,9 +244,70 @@ class Band(Panel, tag='band'):
 			if self._speed > 0:
 				self._frameTimer.start(max(1, int(1000 / max(self._fps, 1.0))))
 		else:
-			self._dwellTimer.start(int(max(self._dwell, 0.05) * 1000))
+			self._startDwell()
+
+	def _startDwell(self) -> None:
+		self._dwellTimer.start(int(max(self._dwell, 0.05) * 1000))
+		if self._cache and self._dwell > 1.5 and self._transition > 0:
+			self._preTimer.start(int((self._dwell - self.PRE_RENDER_S) * 1000))
+
+	PRE_RENDER_S = 0.7
+
+	def _nextStep(self):
+		count = len(self.shown)
+		step = self._stepSize if self._stepSize else max(1.0, math.floor(self._visible))
+		start = self._position
+		return count, start, start + step * self.sign
+
+	def _preRender(self) -> None:
+		"""Draw the pictures the next step will slide, now, while the band is still."""
+		self._dropReady()
+		if self._animation is not None or self._stepping or not self._wanted() or self.scene() is None:
+			return
+		try:
+			count, start, end = self._nextStep()
+			if count == 0:
+				return
+			scale = self._deviceScale()
+			only = self._onShowAt(start % count) | self._onShowAt(end % count)
+			# Drawn as the step will draw them: a glass card paints the face it carries (`Border.glassHeld`), not the
+			# nothing it paints while the sky layer draws its face.
+			self._stepping = True
+			try:
+				for child in only:
+					drawn = renderSubtree(child, scale)
+					if drawn is not None:
+						self._ready[child] = drawn
+			finally:
+				self._stepping = False
+			self._readyKey = (round(start, 4), scale)
+			self.scene().changed.connect(self._readyChanged)
+		except Exception:  # noqa: BLE001 - the step draws them itself then
+			log.debug('band could not draw ahead', exc_info=True)
+			self._dropReady()
+
+	def _readyChanged(self, regions) -> None:
+		"""Something repainted while the pictures wait: a card it touched is drawn again at the step."""
+		for child in list(self._ready):
+			try:
+				box = child.sceneBoundingRect()
+			except RuntimeError:
+				self._ready.pop(child, None)
+				continue
+			if any(box.intersects(region) for region in regions):
+				self._ready.pop(child, None)
+
+	def _dropReady(self) -> None:
+		if self._readyKey is not None:
+			try:
+				self.scene().changed.disconnect(self._readyChanged)
+			except Exception:  # noqa: BLE001 - not connected, or no scene
+				pass
+		self._ready, self._readyKey = {}, None
 
 	def _stopClock(self) -> None:
+		self._preTimer.stop()
+		self._dropReady()
 		self._dwellTimer.stop()
 		self._frameTimer.stop()
 		animation, self._animation = self._animation, None
@@ -258,7 +335,7 @@ class Band(Panel, tag='band'):
 
 	def _advance(self) -> None:
 		if not self._wanted():
-			self._dwellTimer.start(int(max(self._dwell, 0.05) * 1000))  # look again later; costs nothing
+			self._startDwell()  # look again later; costs nothing
 			return
 		try:
 			count = len(self.shown)
@@ -279,7 +356,11 @@ class Band(Panel, tag='band'):
 			animation.finished.connect(lambda: self._arrive(end % count))
 			self._animation = animation
 			self._prepareFaces(end % count)
-			self._freeze()
+			# Only the cards on show at either end of the step are drawn into pictures (the step is at most a screen
+			# wide): the rest are off screen the whole way, move live and cost nothing. Drawing all of them was half
+			# the 60-160 ms `_freeze` the wall paid right before each slide.
+			self._freeze(only=self._onShowAt(start % count) | self._onShowAt(end % count))
+			_pauseFaces(self._transition + 0.2)  # a face build takes the GIL in stretches: not during the slide
 			animation.start()
 		except Exception:
 			self._stepping = False
@@ -354,11 +435,12 @@ class Band(Panel, tag='band'):
 		return settled
 
 	def _arrive(self, position: float) -> None:
+		_pauseFaces(0)
 		self._animation = None
 		self._stepping = False  # the cards land with the layer's own faces again
 		self._thaw()
 		self.place(position)
-		self._dwellTimer.start(int(max(self._dwell, 0.05) * 1000))
+		self._startDwell()
 		# Once this step's faces have landed, build the faces the next step brings in from off screen, at the place they
 		# will land: they then slide in already wearing them instead of a stale face or the plain stand-in.
 		QTimer.singleShot(int(min(4.0, max(0.5, self._dwell / 3)) * 1000), self._prepareAhead)
@@ -370,15 +452,15 @@ class Band(Panel, tag='band'):
 		if count == 0:
 			return
 		step = self._stepSize if self._stepSize else max(1.0, math.floor(self._visible))
-		self._prepareFaces((self._position + step * self.sign) % count, offScreenOnly=True)
+		self._prepareFaces((self._position + step * self.sign) % count, ahead=True)
 
-	def _prepareFaces(self, position: float, offScreenOnly: bool = False) -> None:
+	def _prepareFaces(self, position: float, ahead: bool = False) -> None:
 		"""Ask each glass card that will be on show at `position` for its face there.
 
 		A face is built on a worker in a few hundred ms (seconds for a whole band on the wall), and used to be asked
 		for only after the card landed and sat still: for a second or more after every step the cards showed the face
 		from where they came from, then changed one by one. A step calls this as it starts; `_prepareAhead` calls it
-		well before, for the cards still off screen (`offScreenOnly`: a card on show keeps the face for where it is).
+		well before (`ahead`: the faces are only kept, and a card on show keeps the face for where it is until it lands).
 		A card coming in whose face is from somewhere else (built minutes ago under another sky, or from the smeared
 		edge of the picture) drops it for the stand-in (`Border._paintStandIn`) rather than slide in a different shade.
 		"""
@@ -395,10 +477,8 @@ class Band(Panel, tag='band'):
 		try:
 			self.place(position)
 			for item in borders:
-				if offScreenOnly and item not in offScreen:
-					continue
 				try:
-					item.prepareFace(dropStale=item in offScreen)
+					item.prepareFace(dropStale=item in offScreen and not ahead, ahead=ahead)
 				except Exception:  # noqa: BLE001 - a face is a nicety, never take the band down
 					log.debug('glass face could not be prepared', exc_info=True)
 		finally:
@@ -440,14 +520,42 @@ class Band(Panel, tag='band'):
 				pass
 		return any(Band._hasGlass(child) for child in item.childItems())
 
-	def _freeze(self) -> None:
+	def _onShowAt(self, position: float) -> set:
+		"""The items that are (even partly) inside the band with it at `position`. Worked out, not placed: moving the
+		items there and back marks them changed, which threw away the pictures drawn ahead (`_preRender`)."""
+		every = self.choices
+		children = [child for child in every if child.condition.holds]
+		count = len(children)
+		if count == 0:
+			return set()
+		stride = self._stride() * self._length()
+		moving = scrolls(count, self._visible)
+		where = slots(count, position, self.sign) if moving else list(range(count))
+		area = self.sceneBoundingRect()
+		shown = set()
+		for index, child in enumerate(children):
+			delta = round((where[index] - every.index(child)) * stride, 2) - child.transform().dx() - child.transform().dy()
+			box = child.sceneBoundingRect().translated(0.0, delta) if self.vertical else child.sceneBoundingRect().translated(delta, 0.0)
+			if box.intersects(area):
+				shown.add(child)
+		return shown
+
+	def _freeze(self, only: Optional[set] = None) -> None:
 		"""Before a step: draw each item once and slide the pictures, so a frame is a few blits instead of
-		repainting every item in every card. An item that cannot be drawn this way (it has an effect) moves live."""
+		repainting every item in every card. An item that cannot be drawn this way (it has an effect) moves live,
+		and so does one not in `only` (given: the items on show at some point of the step)."""
 		self._thaw()
+		ready = self._ready if self._readyKey == (round(self._position, 4), self._deviceScale()) else {}
+		self._dropReady()
 		if not self._cache:
 			return
 		scale = self._deviceScale()
 		for child in self.shown:
+			if only is not None and child not in only:
+				continue
+			if child in ready and self._stepping:
+				self._snapshots[child] = Snapshot(child, *ready[child])
+				continue
 			if self._hasGlass(child) and not self._stepping:
 				# Its face is painted by the sky layer, so it moves live; its contents move as cached pictures
 				# (a translation of a device-coordinate cache is a blit), so a frame does not repaint every text.
