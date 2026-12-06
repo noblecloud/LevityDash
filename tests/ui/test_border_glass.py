@@ -81,3 +81,25 @@ def test_corners_default_to_squircle_and_round_stays_selectable(dashboard):
 	assert a.boundingRect() == b.boundingRect() == rect
 	assert a != b
 	assert a.contains(rect.center()) and not a.contains(rect.topLeft())
+
+
+def test_a_moving_card_shows_the_sky_behind_it_now_not_its_old_face(dashboard, box):
+	"""Neal 12-06: after a slide the face lagged and dragged the old patch of sky along. While the face for the new
+	place is pending, the card paints the blurred ground at where it is now (`_paintStandIn`)."""
+	edge = border(dashboard, box, glass='frost')
+	image = QImage(dashboard.scene.sceneRect().size().toSize(), QImage.Format_ARGB32_Premultiplied)
+	painter = QPainter(image)
+	edge.paint(painter, QStyleOptionGraphicsItem())
+	for _ in range(100):
+		pump(dashboard.app, 0.05)
+		if getattr(edge, '_face', None) is not None and getattr(edge, '_faceWanted', None) is None:
+			break
+	calls = []
+	original = edge._paintStandIn
+	edge._paintStandIn = lambda *a: (calls.append(a), original(*a))
+	box.setPos(box.pos().x() + 40, box.pos().y())
+	edge.paint(painter, QStyleOptionGraphicsItem())
+	assert calls, 'a moved card must not draw the face built for its old place'
+	pic, scale = dashboard.scene.blurredGround()
+	assert not pic.isNull() and scale > 0
+	painter.end()

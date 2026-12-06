@@ -342,8 +342,32 @@ class Border(QGraphicsPathItem, Stateful, tag=...):
 		face = getattr(self, '_face', None)
 		if face is None or face[0] != key:
 			self._requestFace(key, rect, origin, scale, glass)
-		if face is not None:
+		if face is not None and face[0] == key:
 			painter.drawImage(rect.topLeft(), face[1])
+		else:
+			# Moving, or waiting for the face at the new place: the old face would carry the old patch of sky along
+			# with the card. Show the sky that is really behind it now, blurred and stained, until the face lands.
+			self._paintStandIn(painter, scene, rect, glass)
+
+	def _paintStandIn(self, painter, scene, rect, glass) -> None:
+		try:
+			image, gscale = scene.blurredGround()
+		except Exception:  # noqa: BLE001 - nothing to show is better than a broken paint
+			log.debug('glass stand-in failed', exc_info=True)
+			return
+		from PySide6.QtCore import QRectF
+		sceneRect = self.mapRectToScene(rect)
+		origin = scene.sceneRect().topLeft()
+		source = QRectF((sceneRect.x() - origin.x())*gscale, (sceneRect.y() - origin.y())*gscale, sceneRect.width()*gscale, sceneRect.height()*gscale)
+		painter.save()
+		painter.setClipPath(self.path(), Qt.ClipOperation.IntersectClip)
+		painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform, True)
+		painter.drawImage(rect, image, source)
+		r, g, b = (max(0, min(255, round(c*255))) for c in glass.tint)
+		painter.fillRect(rect, QColor(r, g, b, max(0, min(255, round(glass.tintAmount*255)))))
+		if glass.haze > 0:
+			painter.fillRect(rect, QColor(158, 158, 158, max(0, min(255, round(glass.haze*.08*255)))))
+		painter.restore()
 
 	FACE_SETTLE_MS = 300
 
