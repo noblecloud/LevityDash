@@ -271,7 +271,9 @@ def _liquid(big, pad, w, h, rad, sdf, glass: Glass, short, squircle, collect: Op
 		# A milky haze over the flat middle and toward the top; the bevel keeps clear, so what it magnifies is not
 		# washed out at the very place the eye is drawn to.
 		top = np.clip(.5 - fy / h, 0, 1)
-		mist = (glass.haze * (.06 * x * x + .30 * x * x + .10 * top * x))[..., None]
+		# Light: the middle is frosted (blur) rather than whitened. A third of the old wash laid white over the whole
+		# middle and read as a fuzzy white square (Neal, 12-06); now a faint veil, a little more toward the top.
+		mist = (glass.haze * (.05 * x * x + .07 * top * x))[..., None]
 		out = out * (1 - mist) + mist
 	if glass.shine > 0:
 		# Specular light (a bright line hugging the rim, brightest where it faces an upper-left key light) and a

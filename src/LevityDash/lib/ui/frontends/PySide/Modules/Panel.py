@@ -62,6 +62,7 @@ if TYPE_CHECKING:
 
 
 GLASS_DAY_STRENGTH = 0.66
+GLASS_DAY_BLUR = 0.02  # by day the middle frosts (share of the short side), by night it clears
 
 
 class _GlassFaces:
@@ -315,7 +316,7 @@ class Border(QGraphicsPathItem, Stateful, tag=...):
 			amount = glass.tintAmount if glass.tintAmount != 0.22 else color.alphaF()  # an explicit amount wins
 		night = 1.0 - strength
 		return replace(glass, tint=tint, tintAmount=amount * (1.0 - 0.55 * night),
-		               shine=glass.shine * (0.4 + 0.6 * strength), haze=glass.haze * strength, blur=glass.blur * strength,
+		               shine=glass.shine * (0.4 + 0.6 * strength), haze=glass.haze * strength, blur=(glass.blur + GLASS_DAY_BLUR) * strength / GLASS_DAY_STRENGTH,
 		               dispersion=glass.dispersion * night, light=toward)
 
 	def _paintGlass(self, painter) -> None:
