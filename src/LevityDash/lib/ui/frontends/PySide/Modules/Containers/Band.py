@@ -359,42 +359,48 @@ class Band(Panel, tag='band'):
 		self._thaw()
 		self.place(position)
 		self._dwellTimer.start(int(max(self._dwell, 0.05) * 1000))
+		# Once this step's faces have landed, build the faces the next step brings in from off screen, at the place they
+		# will land: they then slide in already wearing them instead of a stale face or the plain stand-in.
+		QTimer.singleShot(int(min(4.0, max(0.5, self._dwell / 3)) * 1000), self._prepareAhead)
 
-	def _prepareFaces(self, position: float) -> None:
-		"""Ask each glass card that will be on show at `position` for its face there, now, as the step starts.
+	def _prepareAhead(self) -> None:
+		if self._animation is not None or self._stepping or not self.running or self.scene() is None:
+			return
+		count = len(self.shown)
+		if count == 0:
+			return
+		step = self._stepSize if self._stepSize else max(1.0, math.floor(self._visible))
+		self._prepareFaces((self._position + step * self.sign) % count, offScreenOnly=True)
+
+	def _prepareFaces(self, position: float, offScreenOnly: bool = False) -> None:
+		"""Ask each glass card that will be on show at `position` for its face there.
 
 		A face is built on a worker in a few hundred ms (seconds for a whole band on the wall), and used to be asked
 		for only after the card landed and sat still: for a second or more after every step the cards showed the face
-		from where they came from, then changed (darker or lighter) one by one. Built during the slide, each lands
-		with the face for its new place.
+		from where they came from, then changed one by one. A step calls this as it starts; `_prepareAhead` calls it
+		well before, for the cards still off screen (`offScreenOnly`: a card on show keeps the face for where it is).
+		A card coming in whose face is from somewhere else (built minutes ago under another sky, or from the smeared
+		edge of the picture) drops it for the stand-in (`Border._paintStandIn`) rather than slide in a different shade.
 		"""
 		scene = self.scene()
 		if scene is None or not hasattr(scene, 'groundArray'):
 			return
 		before = self._position
-		# A card coming in from off screen still holds the face from wherever it was last shown, minutes ago and under
-		# another sky: it slid in a different shade, then changed once its new face landed. It shows the blurred sky
-		# behind it instead (`Border._paintStandIn`) until the face built here arrives.
-		for child in self.shown:
-			for item in [child, *self._descendants(child)]:
-				if getattr(item, '_face', None) is not None and hasattr(item, '_onScene'):
-					rect = item.path().boundingRect()
-					if not item._onScene(scene, rect, item.mapToScene(rect.topLeft())):
-						item._face = None
+		borders = [item for child in self.shown for item in [child, *self._descendants(child)] if hasattr(item, 'prepareFace')]
+		offScreen = set()
+		for item in borders:
+			rect = item.path().boundingRect()
+			if not item._onScene(scene, rect, item.mapToScene(rect.topLeft())):
+				offScreen.add(item)
 		try:
 			self.place(position)
-			area = self.sceneBoundingRect()
-			for child in self.shown:
-				if not child.sceneBoundingRect().intersects(area):
+			for item in borders:
+				if offScreenOnly and item not in offScreen:
 					continue
-				for item in [child, *self._descendants(child)]:
-					prepare = getattr(item, 'prepareFace', None)
-					if prepare is None:
-						continue
-					try:
-						prepare()
-					except Exception:  # noqa: BLE001 - a face is a nicety, never take the band down
-						log.debug('glass face could not be prepared', exc_info=True)
+				try:
+					item.prepareFace(dropStale=item in offScreen)
+				except Exception:  # noqa: BLE001 - a face is a nicety, never take the band down
+					log.debug('glass face could not be prepared', exc_info=True)
 		finally:
 			self.place(before)
 
@@ -421,11 +427,6 @@ class Band(Panel, tag='band'):
 		views = scene.views() if scene is not None else []
 		return max((view.devicePixelRatioF() * view.transform().m11() for view in views), default=1.0) or 1.0
 
-	def _layerDrawsGlass(self) -> bool:
-		"""Whether the cloud sky layer draws the glass faces (`[Sky] gpu-glass`), rather than each border."""
-		layer = getattr(self.scene(), 'skyLayer', None)
-		return bool(layer is not None and getattr(layer, 'glassBrush', None) is not None and getattr(layer, 'o', {}).get('gpu-glass'))
-
 	@staticmethod
 	def _hasGlass(item) -> bool:
 		"""Whether `item` or anything below it is a glass card: its face is drawn by the cloud sky layer behind the
@@ -446,14 +447,10 @@ class Band(Panel, tag='band'):
 		if not self._cache:
 			return
 		scale = self._deviceScale()
-		layerGlass = self._layerDrawsGlass()
 		for child in self.shown:
-			if self._hasGlass(child) and not (self._stepping and layerGlass):
-				# A glass card moves live, its contents as cached pictures (a translation of a device-coordinate cache
-				# is a blit), so a frame does not repaint every text. The face is one image the border blits, and a
-				# card coming into view picks up the face built for where it lands as soon as it arrives
-				# (`_prepareFaces`); a picture taken now would carry a face from off screen. Only when the sky layer
-				# draws the faces (`[Sky] gpu-glass`) does a step slide pictures: see `Border.glassHeld`.
+			if self._hasGlass(child) and not self._stepping:
+				# Its face is painted by the sky layer, so it moves live; its contents move as cached pictures
+				# (a translation of a device-coordinate cache is a blit), so a frame does not repaint every text.
 				self._liveGlass.add(child)
 				for item in [child, *self._descendants(child)]:
 					if item.cacheMode() == QGraphicsItem.CacheMode.NoCache and item.graphicsEffect() is None:
