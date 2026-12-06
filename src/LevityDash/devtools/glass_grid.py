@@ -64,7 +64,7 @@ def main():
 		for index, (name, tint) in enumerate(zip(names, tints))
 	)
 	for name, x, y, cw, ch, radius, glass in cards:
-		card = faces.render(ground, x, y, cw, ch, radius, glass, True)
+		card = faces.render(ground, x, y, cw, ch, radius, glass, False)
 		region = out[y:y + ch, x:x + cw]
 		alpha = card[:, :, 3:4]
 		region[:, :, :3] = card[:, :, :3] * alpha + region[:, :, :3] * (1.0 - alpha)
