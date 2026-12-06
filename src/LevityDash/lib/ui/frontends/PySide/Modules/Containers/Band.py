@@ -220,6 +220,7 @@ class Band(Panel, tag='band'):
 		self._stopClock()
 		self.place(self._position if self.running else 0.0)
 		self._cacheChildren(self._cache and self._mode == 'continuous' and self.running)
+		self._warmCarriedFaces()
 		if not self._wanted():
 			return
 		if self._mode == 'continuous':
@@ -357,6 +358,23 @@ class Band(Panel, tag='band'):
 		self._thaw()
 		self.place(position)
 		self._dwellTimer.start(int(max(self._dwell, 0.05) * 1000))
+
+	def _warmCarriedFaces(self) -> None:
+		"""Ask each card's border for the face it carries through a step, now rather than mid-slide.
+
+		Building one reads the sky back, a GPU stall of a second or more the first time on the wall, so the first
+		one must land while the dashboard is loading and never inside a step. Once a card has a face this asks for
+		nothing (`Border.carriedFace`).
+		"""
+		for child in self.shown:
+			for item in [child, *self._descendants(child)]:
+				warm = getattr(item, 'carriedFace', None)
+				if warm is None:
+					continue
+				try:
+					warm()
+				except Exception:  # noqa: BLE001 - a face is a nicety, never take the band down
+					pass
 
 	def _deviceScale(self) -> float:
 		"""Device pixels per scene unit on the sharpest view showing this band."""
