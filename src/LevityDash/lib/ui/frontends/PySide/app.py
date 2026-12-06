@@ -578,7 +578,8 @@ class LevitySceneView(QGraphicsView):
 			opengl = False
 		# `[Sky] clouds`: a cloud sky layer under this view (canvas/cloudsky.py). The view must be a plain, translucent
 		# QPainter viewport to show it, so no OpenGL viewport.
-		self.cloudSky = not self.canvasMode and canvas.cloudsWanted()
+		# With the canvas renderer the sky joins the scene layer (one widget draws the whole frame); skia has no sky.
+		self.cloudSky = self.gpuRenderer != 'skia' and canvas.cloudsWanted()
 		if self.cloudSky:
 			opengl = False
 		QApplication.instance().resizeFinished = self.resizeFinished
@@ -1405,7 +1406,14 @@ class LevityMainWindow(QMainWindow):
 		holder = QWidget(self)
 		grid = QGridLayout(holder)
 		grid.setContentsMargins(0, 0, 0, 0)
-		self.canvasLayer = Layer(view, holder)
+		if view.gpuRenderer == 'canvas' and getattr(view, 'cloudSky', False):
+			# One QCanvasPainterWidget draws the whole frame: the sky (ground, clouds, stars, contrails), liquid glass
+			# faces, then the items. The scene finds the sky as `scene.skyLayer` (`CloudSky.bind`).
+			from LevityDash.lib.ui.frontends.PySide.canvas.cloudsky import CloudSky
+			self.canvasLayer = Layer(view, holder, sky=CloudSky(view, holder))
+			self.skyLayer = self.canvasLayer.sky
+		else:
+			self.canvasLayer = Layer(view, holder)
 		view.canvasLayer = self.canvasLayer
 		view.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
 		view.viewport().setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)

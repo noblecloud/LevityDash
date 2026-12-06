@@ -471,7 +471,9 @@ class CloudSky(QObject):
 			w, h = self._pixels.width(), self._pixels.height()
 			rect = QRectF(0, 0, w, h)
 			if self._accumImage is not None:
-				self.beginCanvasPainting(self._accum)
+				# Into the scratch canvas, which the next frame redraws whole: drawing the kept picture onto itself read
+				# and wrote one texture in a pass (Qt warned on every repaint, and a merged frame repaints often).
+				self.beginCanvasPainting(self._scratch)
 				painter.resetTransform()
 				painter.setGlobalAlpha(1.0)
 				painter.drawImage(self._accumImage, rect)
@@ -519,6 +521,8 @@ class CloudSky(QObject):
 		if scene is None or not getattr(scene, '_glassBorders', None):
 			return
 		self._glassAt = now + max(1.0, self.o.get('glass-refresh', 30.0))
+		if not self.framebufferIsSky:
+			return  # `_composeSnapshot` ran for this frame; the picture's arrival (`_grabDone`) tells the scene
 		QTimer.singleShot(0, scene.skyChanged)
 
 	def drawsGlass(self, glass) -> bool:
@@ -657,14 +661,14 @@ class CloudSky(QObject):
 		"""Draw the whole sky (clouds, stars, contrails) into a canvas of its own at device resolution, for `snapshot`.
 		Only when a frost card wants it, and only on a new frame."""
 		scene = self.view.scene()
-		if self.framebufferIsSky or scene is None or not getattr(scene, '_glassBorders', None):
+		if self.framebufferIsSky or scene is None or not getattr(scene, '_glassBorders', None) or time.monotonic() < self._glassAt:
 			return
 		ratio = self.devicePixelRatioF()
 		pixels = QSize(max(1, round(self.width() * ratio)), max(1, round(self.height() * ratio)))
 		if self._composed is None or pixels != self._composedPixels:
 			if self._composed is not None:
 				painter.destroyCanvas(self._composed)
-			self._composed = painter.createCanvas(pixels, 1, QCanvasOffscreenCanvas.Flag(0))
+			self._composed = painter.createCanvas(pixels, 1, QCanvasOffscreenCanvas.Flag.PreserveContents)
 			self._composedPixels = pixels
 		self.beginCanvasPainting(self._composed)
 		painter.resetClipping()
@@ -675,25 +679,46 @@ class CloudSky(QObject):
 		painter.resetTransform()
 		self.endCanvasPainting()
 		self._composedFrame = self.frameId
+		# The read-back is asynchronous and must not run inside a paint: ask for it as soon as the frame is done.
+		if not self._grabPending:
+			self._grabPending = True
+			QTimer.singleShot(0, self._requestGrab)
 
 	_composedFrame = -1
+	_grabPending = False
+	_grabbed = None
+
+	def _requestGrab(self):
+		try:
+			self.widget.grabCanvas(self._composed, self, self._grabDone)
+		except Exception as error:  # noqa: BLE001 - glass falls back to the plain ground
+			self._grabPending = False
+			log.debug(f'snapshot grab: {error!r}')
+
+	def _grabDone(self, image):
+		self._grabPending = False
+		if image is None or image.isNull():
+			return
+		self._grabbed = image.convertToFormat(QImage.Format.Format_RGBA8888)
+		self._snap = None
+		scene = self.view.scene()
+		if scene is not None and getattr(scene, '_glassBorders', None):
+			scene.skyChanged()  # the cards look at this picture now
 
 	def snapshot(self, width, height):
 		"""The sky as it is drawn now (ground, clouds, stars, contrails) as a QImage of `width` x `height`, or None before the first frame.
 		Kept per frame, since reading the framebuffer back is a GPU stall."""
 		if self._accumImage is None or self.frameId == 0:
 			return None
-		key = (self.frameId, width, height)
+		key = (self.frameId if self.framebufferIsSky else id(self._grabbed), width, height)
 		if self._snap is not None and self._snap[0] == key:
 			return self._snap[1]
 		try:
 			if self.framebufferIsSky:
 				image = self.widget.grabFramebuffer()
-			elif self._composed is not None and self._composedFrame == self.frameId:
-				image = self.widget.grabCanvas(self._composed)
 			else:
-				self.update()  # composed on the next new frame; until then the glass keeps the plain ground
-				return None
+				# Read back from the sky's own canvas, so the items are not in it; None until the first one arrives.
+				image = self._grabbed
 		except Exception as error:  # noqa: BLE001 - glass falls back to the plain ground
 			log.debug(f'snapshot: {error!r}')
 			return None

@@ -1,7 +1,7 @@
 """The widget that draws the dashboard scene with Qt Canvas Painter, underneath a transparent view."""
 import time
 
-from PySide6.QtCanvasPainter import QCanvasOffscreenCanvas, QCanvasPainterWidget
+from PySide6.QtCanvasPainter import QCanvasOffscreenCanvas, QCanvasPainter, QCanvasPainterWidget
 from PySide6.QtCore import QRectF, QSize, Qt
 from PySide6.QtGui import QTransform
 
@@ -25,9 +25,16 @@ class CanvasSceneLayer(QCanvasPainterWidget):
 	nothing in this mode. The view's own transform (`fitInView`) is applied when recording.
 	"""
 
-	def __init__(self, view, parent=None):
+	def __init__(self, view, parent=None, sky=None):
 		super().__init__(parent)
 		self.view = view
+		#: A `CloudSky` (`[Sky] clouds`): ground, clouds, stars and contrails are drawn first, then the glass
+		#: faces, then the items. Its frames and the items' dirty regions are independent: a cloud frame records
+		#: no item, and an item change does not march the clouds.
+		self.sky = sky
+		if sky is not None:
+			sky.widget = self
+			sky.framebufferIsSky = False
 		self.report = Report()
 		#: Seconds the Python side spent recording each of the last frames.
 		self.recordSeconds = []
@@ -53,6 +60,8 @@ class CanvasSceneLayer(QCanvasPainterWidget):
 			return
 		self._connected = scene
 		scene.changed.connect(self._sceneChanged)
+		if self.sky is not None:
+			self.sky.bind()
 
 	def invalidate(self):
 		"""Repaint the whole scene on the next frame."""
@@ -71,6 +80,8 @@ class CanvasSceneLayer(QCanvasPainterWidget):
 
 	def resizeEvent(self, event):
 		super().resizeEvent(event)
+		if self.sky is not None:
+			self.sky.resized()
 		self.invalidate()
 
 	def _ensureCanvas(self, painter, ratio):
@@ -86,6 +97,8 @@ class CanvasSceneLayer(QCanvasPainterWidget):
 		return True
 
 	def prePaint(self, painter):
+		if self.sky is not None:
+			self.sky.prePaint(self, painter)
 		scene = self.view.scene()
 		if scene is None:
 			return
@@ -133,8 +146,17 @@ class CanvasSceneLayer(QCanvasPainterWidget):
 		del self.recordSeconds[:-120]
 
 	def paint(self, painter):
+		if self.sky is not None:
+			started = time.perf_counter()
+			w, h = self.width(), self.height()
+			if self.sky._accumImage is not None:
+				self.sky.paintSky(painter, w, h)
+				self.sky.paintGlassFaces(painter, w, h)
+			self.sky.noteFramePainted(started)
 		if self._canvas is None:
 			return
 		if self._image is None:
-			self._image = painter.addImage(self._canvas)
+			# The canvas holds premultiplied colour; over a sky (not an opaque ground) it must be drawn as such, or a
+			# translucent fill is multiplied by its alpha twice.
+			self._image = painter.addImage(self._canvas, QCanvasPainter.ImageFlag.Premultiplied) if self.sky is not None else painter.addImage(self._canvas)
 		painter.drawImage(self._image, QRectF(0, 0, self.width(), self.height()))
