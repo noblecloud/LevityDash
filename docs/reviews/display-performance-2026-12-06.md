@@ -41,11 +41,15 @@ Pass bar in `.tasks/17-display-performance/task.md` (paint mean < 25 ms, lag p95
    Orca does the same step in 11–20 place frames; the wall manages 2–5. `place`, `_freeze` and
    `_thaw` are all cheap (1–9 ms) on both machines.
 
-   Work on `perf/display-17` (not yet merged at the time of writing): `6c98aec6` a card carries
-   its face through a band step, `c58da04e` a step warms the faces it will carry while the board
-   loads, `af5ccc77` the glass layer repaints the cards that changed rather than the window. The
-   probes behind the numbers (`LEVITY_PACING`, `LEVITY_PACING_STACKS`, `LEVITY_DIRTY_PROBE`) are
-   env-gated and off by default.
+   Work on `perf/display-17` (not yet merged): `6c98aec6` a card carries its face through a band
+   step, `c58da04e` a step warms the faces it will carry while the board loads, `af5ccc77` the
+   glass layer repaints the cards that changed rather than the window, `5f5e8e3b` and `7b3f7dce`
+   the step trace and read-back probes. With those, a steady step is ~13–14 `place` frames in
+   ~970 ms with 1–30 ms gaps and a worst of 108–136 ms — close to the target, not inside it. The
+   first step after a load is still 1–2.5 s (cold faces), and one run showed an unexplained ~2 s
+   interval mid-step, which is why the branch was left unmerged. The probes
+   (`LEVITY_PACING`, `LEVITY_PACING_STEPS`, `LEVITY_DIRTY_PROBE`, `LEVITY_GLASS_DEBUG`,
+   `LEVITY_CLOUDS`, `LEVITY_GPU_GLASS`) are env-gated and off by default.
 
 ## Other behaviour changes
 
