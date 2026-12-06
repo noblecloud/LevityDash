@@ -1,0 +1,276 @@
+"""`QGraphicsEffect`s for the Canvas Painter tier, done on the CPU and kept as pictures.
+
+Canvas Painter has no per-item effect. An item with an effect (a drop shadow behind text, a blur, the moon's glow, the
+graph's progressive blur) is painted here with a real `QPainter` into a device-resolution `QImage` (the item and its
+children, as a `QGraphicsEffect` source would be), the effect is applied to that picture, and the shim draws the result
+in place of the item's subtree. The picture is kept in `EffectCache` and thrown away when a `scene.changed` region
+touches it or the view's scale moves, so a still frame costs one `drawImage`.
+
+Qt's own effect code does the blurring: `QGraphicsDropShadowEffect` and `QGraphicsBlurEffect` run on a scratch scene
+holding the source picture, `ProgressiveBlurEffect` uses its own `blend`.
+"""
+import logging
+import time
+from math import sqrt
+
+from PySide6.QtCore import QPoint, QPointF, QRectF, Qt
+from PySide6.QtGui import QImage, QPainter, QPixmap, QTransform
+from PySide6.QtWidgets import (
+	QGraphicsBlurEffect, QGraphicsDropShadowEffect, QGraphicsItem, QGraphicsOpacityEffect, QGraphicsPixmapItem, QGraphicsScene,
+	QStyleOptionGraphicsItem,
+)
+from shiboken6 import getCppPointer
+
+log = logging.getLogger(__name__)
+
+__all__ = ['EffectCache', 'EffectPicture']
+
+#: Most pixels of one effect picture (a full-HD frame is 2 M). Bigger items keep the shim's old approximation.
+MAX_PIXELS = 6_000_000
+#: Pictures kept at once.
+MAX_ENTRIES = 256
+
+_CLIPS_CHILDREN = QGraphicsItem.GraphicsItemFlag.ItemClipsChildrenToShape
+_CLIPS_SELF = QGraphicsItem.GraphicsItemFlag.ItemClipsToShape
+_BEHIND = QGraphicsItem.GraphicsItemFlag.ItemStacksBehindParent
+_NO_CONTENTS = QGraphicsItem.GraphicsItemFlag.ItemHasNoContents
+
+
+class EffectPicture:
+	"""The picture an effect made: `image` (device pixels, premultiplied) with its top left at `origin` on the device,
+	and `area` (scene units) that, when touched by a change, makes it stale."""
+	__slots__ = ('image', 'origin', 'area', 'source', 'stale')
+
+	def __init__(self, image: QImage, origin: QPoint, area: QRectF, source: QImage = None):
+		#: The picture of the item itself that the effect was made from: after a change the item is painted again
+		#: and, when it came out the same, the effect (the costly part) is not run again.
+		self.source = source
+		self.stale = False
+		self.image = image
+		self.origin = origin
+		self.area = area
+
+
+def _key(item, base: QTransform):
+	return (getCppPointer(item)[0], round(base.m11(), 4), round(base.m22(), 4), round(base.dx(), 2), round(base.dy(), 2))
+
+
+def _scale(transform: QTransform) -> float:
+	return sqrt(abs(transform.determinant())) or 1.0
+
+
+class EffectCache:
+	"""Effect pictures by (item, view transform). `None` is remembered too: an item the effect code cannot do."""
+
+	def __init__(self):
+		self._pictures = {}
+		self.built = 0
+		self.seconds = 0.0
+		self.sourceSeconds = 0.0
+		self.hits = 0
+
+	def clear(self):
+		self._pictures.clear()
+
+	def __len__(self):
+		return len(self._pictures)
+
+	def invalidate(self, regions):
+		"""Drop the pictures whose area a changed scene region touches."""
+		if not self._pictures:
+			return
+		for pic in self._pictures.values():
+			if pic is not None and not pic.stale and any(pic.area.intersects(r) for r in regions):
+				pic.stale = True
+
+	def supports(self, effect) -> bool:
+		return isinstance(effect, (QGraphicsDropShadowEffect, QGraphicsBlurEffect, QGraphicsOpacityEffect)) or _isProgressive(effect)
+
+	def picture(self, item, effect, base: QTransform):
+		"""The effect picture of `item` for the view transform `base` (scene to device), or None."""
+		key = _key(item, base)
+		held = self._pictures.get(key)
+		if key in self._pictures and (held is None or not held.stale):
+			self.hits += 1
+			return held
+		t0 = time.perf_counter()
+		try:
+			pic = _build(item, effect, base, held)
+		except Exception:  # noqa: BLE001 - a broken effect must not take the frame down
+			log.exception('Canvas effect picture failed')
+			pic = None
+		self.seconds += time.perf_counter() - t0
+		if len(self._pictures) >= MAX_ENTRIES:
+			self._pictures.clear()
+		self._pictures[key] = pic
+		self.built += pic is not held
+		return pic
+
+
+def _isProgressive(effect) -> bool:
+	return type(effect).__name__ == 'ProgressiveBlurEffect'
+
+
+# Section: the source picture
+
+def _sourceRect(item, effect) -> QRectF:
+	"""The item and its children, in the item's coordinates."""
+	if _isProgressive(effect):  # a graph's scrolling proxy is far wider than the graph: only its rect (and the spill) counts
+		m = effect._margin()
+		return item.rect().adjusted(-m, -m, m, m)
+	return item.boundingRect().united(item.childrenBoundingRect())
+
+
+def _paintTree(p: QPainter, item, toImage: QTransform, rootOpacity: float, cache: 'EffectCache', option, top: bool = True):
+	"""Paint `item` and its descendants into `p`, `toImage` taking scene to picture pixels."""
+	if not item.isVisible():
+		return
+	own = item.effectiveOpacity()
+	if own <= 0:
+		return
+	effect = None if top else item.graphicsEffect()
+	if effect is not None and (not effect.isEnabled() or not cache.supports(effect)):
+		effect = None
+	p.save()
+	try:
+		p.setTransform(item.sceneTransform() * toImage)
+		if item.flags() & _CLIPS_SELF:
+			p.setClipPath(item.shape(), Qt.ClipOperation.IntersectClip)
+		if effect is not None:
+			# A nested effect: its picture replaces the subtree. Local to this picture, so not cached across frames.
+			pic = _build(item, effect, toImage)
+			if pic is not None:
+				p.setTransform(QTransform())
+				p.setOpacity(own / (rootOpacity or 1.0))
+				p.drawImage(pic.origin, pic.image)
+				return
+		p.setOpacity(own / (rootOpacity or 1.0))
+		if not item.flags() & _NO_CONTENTS:
+			option.rect = item.boundingRect().toRect()
+			option.exposedRect = item.boundingRect()
+			try:
+				item.paint(p, option, None)
+			except Exception:  # noqa: BLE001
+				log.debug('paint failed inside an effect source', exc_info=True)
+		children = item.childItems()
+		behind = [c for c in children if c.flags() & _BEHIND]
+		front = [c for c in children if not c.flags() & _BEHIND]
+		for c in behind:
+			_paintTree(p, c, toImage, rootOpacity, cache, option, False)
+		if item.flags() & _CLIPS_CHILDREN:
+			p.setClipPath(item.shape(), Qt.ClipOperation.IntersectClip)
+		for c in front:
+			_paintTree(p, c, toImage, rootOpacity, cache, option, False)
+	finally:
+		p.restore()
+
+
+def _sourceImage(item, effect, base: QTransform, rect: QRectF):
+	"""(image, device origin) of the item's subtree over `rect` (item coordinates), at the device resolution."""
+	toDevice = item.sceneTransform() * base
+	box = toDevice.mapRect(rect).toAlignedRect()
+	if box.isEmpty() or box.width() * box.height() > MAX_PIXELS:
+		return None, None
+	image = QImage(box.size(), QImage.Format.Format_ARGB32_Premultiplied)
+	image.fill(Qt.GlobalColor.transparent)
+	p = QPainter(image)
+	p.setRenderHints(QPainter.RenderHint.Antialiasing | QPainter.RenderHint.TextAntialiasing | QPainter.RenderHint.SmoothPixmapTransform)
+	toImage = base * QTransform.fromTranslate(-box.x(), -box.y())
+	option = QStyleOptionGraphicsItem()
+	# The root's own opacity is applied when the picture is drawn, so inside it counts as 1.
+	_paintTree(p, item, toImage, item.effectiveOpacity(), _nestedCache, option, True)
+	p.end()
+	return image, box.topLeft()
+
+
+#: Nested effects (an effect inside an effect's source) are built on the spot; this cache only carries the type checks.
+_nestedCache = EffectCache()
+
+
+# Section: applying an effect
+
+def _scratchRender(source: QImage, make, offset: QPoint):
+	"""`source` run through the Qt effect `make()` returns, on a scratch scene (Qt's own blur, exactly)."""
+	scene = QGraphicsScene()
+	item = QGraphicsPixmapItem(QPixmap.fromImage(source))
+	effect = make()
+	item.setGraphicsEffect(effect)
+	scene.addItem(item)
+	rect = effect.boundingRectFor(QRectF(0, 0, source.width(), source.height())).toAlignedRect()
+	if rect.width() * rect.height() > MAX_PIXELS * 2:
+		return None, None
+	scene.setSceneRect(QRectF(rect))
+	out = QImage(rect.size(), QImage.Format.Format_ARGB32_Premultiplied)
+	out.fill(Qt.GlobalColor.transparent)
+	p = QPainter(out)
+	p.setRenderHints(QPainter.RenderHint.Antialiasing | QPainter.RenderHint.SmoothPixmapTransform)
+	scene.render(p, QRectF(0, 0, rect.width(), rect.height()), QRectF(rect))
+	p.end()
+	scene.removeItem(item)
+	return out, offset + rect.topLeft()
+
+
+def _build(item, effect, base: QTransform, reuse=None):
+	rect = _sourceRect(item, effect)
+	if rect.isEmpty():
+		return None
+	if isinstance(effect, QGraphicsDropShadowEffect) or isinstance(effect, QGraphicsBlurEffect):
+		image, origin = _sourceImage(item, effect, base, rect)
+		if image is None:
+			return None
+		if reuse is not None and reuse.origin == origin and reuse.source == image:
+			reuse.stale = False
+			return reuse
+		s = _scale(item.sceneTransform() * base)
+		if isinstance(effect, QGraphicsDropShadowEffect):
+			blur, off, color = effect.blurRadius() * s, effect.offset() * s, effect.color()
+
+			def make():
+				e = QGraphicsDropShadowEffect()
+				e.setBlurRadius(blur)
+				e.setOffset(off)
+				e.setColor(color)
+				return e
+		else:
+			blur, hints = effect.blurRadius() * s, effect.blurHints()
+
+			def make():
+				e = QGraphicsBlurEffect()
+				e.setBlurRadius(blur)
+				e.setBlurHints(hints)
+				return e
+		out, at = _scratchRender(image, make, origin)
+		if out is None:
+			return None
+		return EffectPicture(out, at, base.inverted()[0].mapRect(QRectF(at.x(), at.y(), out.width(), out.height())), image)
+	if isinstance(effect, QGraphicsOpacityEffect):
+		image, origin = _sourceImage(item, effect, base, rect)
+		if image is None:
+			return None
+		if reuse is not None and reuse.origin == origin and reuse.source == image:
+			reuse.stale = False
+			return reuse
+		opacity = effect.opacity()
+		out = QImage(image.size(), QImage.Format.Format_ARGB32_Premultiplied)
+		out.fill(Qt.GlobalColor.transparent)
+		p = QPainter(out)
+		p.setOpacity(opacity)
+		p.drawImage(0, 0, image)
+		p.end()
+		return EffectPicture(out, origin, base.inverted()[0].mapRect(QRectF(origin.x(), origin.y(), out.width(), out.height())), image)
+	if _isProgressive(effect):
+		from LevityDash.lib.ui.progressiveblur import blend
+		image, origin = _sourceImage(item, effect, base, rect)
+		if image is None:
+			return None
+		if reuse is not None and reuse.origin == origin and reuse.source == image:
+			reuse.stale = False
+			return reuse
+		setting = effect._placed()
+		s = _scale(item.sceneTransform() * base)
+		toDevice = item.sceneTransform() * base
+		horizontal = setting.edge in ('left', 'right')
+		pad = int(round((toDevice.m11() if horizontal else toDevice.m22()) * effect._margin()))
+		out = blend(image, setting, pad)
+		return EffectPicture(out, origin, base.inverted()[0].mapRect(QRectF(origin.x(), origin.y(), out.width(), out.height())), image)
+	return None

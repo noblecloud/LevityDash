@@ -5,6 +5,7 @@ from PySide6.QtCanvasPainter import QCanvasOffscreenCanvas, QCanvasPainter, QCan
 from PySide6.QtCore import QRectF, QSize, Qt
 from PySide6.QtGui import QTransform
 
+from .effects import EffectCache
 from .shim import CanvasPainterShim, Report, paintScene
 
 __all__ = ['CanvasSceneLayer']
@@ -53,6 +54,8 @@ class CanvasSceneLayer(QCanvasPainterWidget):
 		self.pathCache = {}
 		#: Pictures of the ground kept across frames (`CanvasPainterShim.ground`): the star layer, as Canvas Painter holds it.
 		self.groundImages = {}
+		#: Effect pictures (`effects.EffectCache`) kept across frames, dropped when a changed region touches them.
+		self.effects = EffectCache()
 
 	def bind(self):
 		scene = self.view.scene()
@@ -66,9 +69,12 @@ class CanvasSceneLayer(QCanvasPainterWidget):
 	def invalidate(self):
 		"""Repaint the whole scene on the next frame."""
 		self._dirty = None
+		self.effects.clear()
 		self.update()
 
 	def _sceneChanged(self, regions=None):
+		if regions:
+			self.effects.invalidate(regions)
 		if self._dirty is None:
 			self.update()
 			return
@@ -140,6 +146,7 @@ class CanvasSceneLayer(QCanvasPainterWidget):
 		shim = CanvasPainterShim(painter, self.report, ratio)
 		shim.cache = self.pathCache
 		shim.ground = self.groundImages
+		shim.effects = self.effects
 		ground = None if getattr(scene, 'skyLayer', None) is not None else scene.backdrop()  # the cloud layer draws its own
 		painted = paintScene(scene, shim, ground, scene.sceneRect(), region if region is not None else None)
 		self.frames.append((region.width() * region.height() if region is not None else -1.0, painted, time.perf_counter() - started))

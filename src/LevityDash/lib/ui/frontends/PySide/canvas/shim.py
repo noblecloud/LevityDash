@@ -30,6 +30,7 @@ from PySide6.QtWidgets import (
 
 log = logging.getLogger(__name__)
 
+from .effects import EffectCache
 from .emissive import emissive
 
 __all__ = ['CanvasPainterShim', 'Report', 'paintScene']
@@ -137,6 +138,8 @@ class CanvasPainterShim:
 		self.cache = None
 		self._images = {}
 		self._seen = set()
+		#: Effect pictures (`effects.EffectCache`) kept between frames; set by the layer.
+		self.effects = EffectCache()
 
 	# Section: state
 
@@ -854,6 +857,21 @@ def _effectBehind(item, effect, shim: CanvasPainterShim):
 	shim.report.lossy['drop shadow drawn as a box shadow'] += 1
 
 
+def _effectRoot(item, shim: CanvasPainterShim, cache: dict):
+	"""The outermost item at or above `item` whose effect the shim draws as a picture, or None."""
+	key = getCppPointer(item)[0]
+	if key in cache:
+		return cache[key]
+	parent = item.parentItem()
+	root = _effectRoot(parent, shim, cache) if parent is not None else None
+	if root is None:
+		effect = item.graphicsEffect()
+		if effect is not None and effect.isEnabled() and shim.effects.supports(effect) and shim.effects.picture(item, effect, shim.base) is not None:
+			root = item
+	cache[key] = root
+	return root
+
+
 def _paintStars(scene, shim: CanvasPainterShim, rect: QRectF):
 	"""The star layer over the ground (`LevityScene._drawStars`, which adds it with Plus; Canvas has no Plus, so the
 	picture gets an alpha from its brightest channel, `emissive`). The converted picture is kept in `shim.ground`."""
@@ -914,8 +932,20 @@ def _paintScene(scene, shim: CanvasPainterShim, background: QColor = None, rect:
 	option = QStyleOptionGraphicsItem()
 	painted = 0
 	clips = {}
+	roots = {}
+	done = set()
 	for item in items:
-		if not item.isVisible() or item.flags() & QGraphicsItem.GraphicsItemFlag.ItemHasNoContents:
+		# An item under an effect is drawn as part of the effect's picture, once, where the first of them turns up.
+		root = _effectRoot(item, shim, roots)
+		if root is not None:
+			key = getCppPointer(root)[0]
+			if key in done:
+				continue
+			done.add(key)
+			item = root
+			if not item.isVisible():
+				continue
+		elif not item.isVisible() or item.flags() & QGraphicsItem.GraphicsItemFlag.ItemHasNoContents:
 			continue
 		opacity = item.effectiveOpacity()
 		if opacity <= 0:
@@ -942,6 +972,16 @@ def _paintScene(scene, shim: CanvasPainterShim, background: QColor = None, rect:
 		shim._applyClip()
 		shim.setTransform(item.sceneTransform())
 		effect = item.graphicsEffect()
+		if root is not None:
+			picture = shim.effects.picture(item, effect, shim.base)
+			canvas.setTransform(QTransform())
+			image = shim._canvasImage(picture.image)
+			if image is not None:
+				canvas.drawImage(image, QRectF(picture.origin.x(), picture.origin.y(), picture.image.width(), picture.image.height()))
+			shim.report.lossy[f'{type(effect).__name__} drawn as a cached CPU image'] += 1
+			painted += 1
+			canvas.restore()
+			continue
 		if effect is not None and effect.isEnabled():
 			_effectBehind(item, effect, shim)
 		try:

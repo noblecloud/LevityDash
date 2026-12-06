@@ -75,6 +75,9 @@ def one(args):
 		if layer is None:
 			return 1
 		layer.report.clear()
+		if getattr(layer, "effects", None) is not None:
+			layer.effects.built = layer.effects.hits = 0
+			layer.effects.seconds = 0.0
 		layer.recordSeconds.clear()
 		layer.frames.clear()
 		for _ in range(5):
@@ -92,6 +95,9 @@ def one(args):
 		r = layer.report
 		for area, n, sec in layer.frames[:12]:
 			print(f'   frame: area {area:10.0f}  items {n:5d}  {sec * 1000:6.1f} ms')
+		ef = getattr(layer, "effects", None)
+		if ef is not None:
+			print(f"   effects: built {ef.built} hits {ef.hits} cached {len(ef)} spent {ef.seconds*1000:.0f} ms")
 		print(f'{name}: items {len(scene.items())}  Qt {qtMs:.1f} ms  canvas record {statistics.median(layer.recordSeconds or [float("nan")]) * 1000:.1f} ms  mean diff {meanDiff(qt, img):.1f}/255  canvas {img.width()}x{img.height()}')
 		for k, n in r.lossy.most_common(8):
 			print(f'   lossy   {n // 5:5d}/frame  {k}')
