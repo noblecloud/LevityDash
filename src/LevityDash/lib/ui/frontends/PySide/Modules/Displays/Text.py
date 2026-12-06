@@ -133,6 +133,11 @@ class Text(QGraphicsPathItem):
 
 		super(Text, self).__init__(parent=None)
 		self.setPen(QPen(Qt.NoPen))
+		# Glyph outlines are filled (and, with `font-axes: {corner}`, stroked with a wide round pen) by Qt's raster
+		# engine on every repaint that touches them: on the wall display that was most of each frame. Cached at device
+		# resolution, a repaint caused by something else is a blit; setPath/setPen/setBrush all drop the cache.
+		from LevityDash.lib.ui.frontends.PySide.utils import cacheItem
+		cacheItem(self)
 		self.signals = TextItemSignals()
 
 		self.signals.transformed.connect(self.__transformSlot)
