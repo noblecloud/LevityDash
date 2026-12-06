@@ -1,5 +1,5 @@
 ---
-status: TODO
+status: DONE
 priority: high
 depends_on: []
 finishes_after: []
@@ -8,8 +8,9 @@ claimed_by: null
 claimed_at: null
 claimed_session: null
 created: "2026-12-06T13:15:00Z"
-updated: "2026-12-06T13:15:00Z"
+updated: "2026-12-06T15:37:54Z"
 ---
+
 # Display performance: fix plan for Blask (2026-12-06)
 
 Goal: the wall display (MacBookPro11,3, i7-4850HQ, Retina 2880x1800, macOS 15) runs the home board smoothly. Before this
