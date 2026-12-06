@@ -9,6 +9,7 @@ a `QPainter` method the shim lacks).
 
 Import this module only after `available()` (see `__init__`): it needs `PySide6.QtCanvasPainter`.
 """
+import logging
 import time
 from collections import Counter
 from contextlib import contextmanager
@@ -26,6 +27,8 @@ from PySide6.QtWidgets import (
 	QAbstractGraphicsShapeItem, QGraphicsDropShadowEffect, QGraphicsEllipseItem, QGraphicsItem, QGraphicsLineItem, QGraphicsPathItem, QGraphicsPixmapItem, QGraphicsPolygonItem,
 	QGraphicsRectItem, QGraphicsSimpleTextItem, QStyleOptionGraphicsItem,
 )
+
+log = logging.getLogger(__name__)
 
 __all__ = ['CanvasPainterShim', 'Report', 'paintScene']
 
@@ -610,10 +613,18 @@ class CanvasPainterShim:
 			self.canvas.removeImage(self._images.pop(key))
 		self._seen.clear()
 
+	#: A GPU painter that blurs a glow in one pass (`glowPath`) says so with this; the shim has no such pass yet, so
+	#: `ui/glow.paintGlow` draws its stacked strokes instead.
+	blurGlow = False
+
 	def __getattr__(self, name):
-		# A `QPainter` method the shim does not have: count it, and do nothing.
-		if name.startswith('__'):
+		# Only reached for a name the shim does not define. A real `QPainter` method it lacks is counted (once per name in
+		# the log) and does nothing. Anything else is an attribute probe (`getattr(painter, 'blurGlow', False)`): raise, so the
+		# default applies instead of a truthy no-op.
+		if name.startswith('_') or not hasattr(QPainter, name):
 			raise AttributeError(name)
+		if name not in self.report.missing:
+			log.warning(f'Canvas shim: QPainter.{name} is not implemented and is ignored')
 		self.report.missing[name] += 1
 		return lambda *a, **k: None
 
