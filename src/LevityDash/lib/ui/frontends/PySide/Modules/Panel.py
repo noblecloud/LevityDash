@@ -387,11 +387,14 @@ class Border(QGraphicsPathItem, Stateful, tag=...):
 		face = getattr(self, '_face', None)
 		if face is None or face[0] != key:
 			self._requestFace(key, rect, origin, scale, glass)
-		if face is not None and face[0] == key:
+		if face is not None:
+			# The last face is used even at a moved or changed key: a card that slides would otherwise drop to the
+			# plain stand-in and its glass would blink out mid-step, then pop back when the new face landed. The
+			# face carries the sky from where it was built, which for a step of a few hundred pixels is unnoticed,
+			# and the real one replaces it as soon as it arrives (11-06, the band's glass blinking).
 			painter.drawImage(rect.topLeft(), face[1])
 		else:
-			# Moving, or waiting for the face at the new place: the old face would carry the old patch of sky along
-			# with the card. Show the sky that is really behind it now, blurred and stained, until the face lands.
+			# No face yet at all: show the sky that is really behind it, blurred and stained, until the first lands.
 			self._paintStandIn(painter, scene, rect, glass)
 		self._paintRain(painter, scene, rect, origin, scale)
 
