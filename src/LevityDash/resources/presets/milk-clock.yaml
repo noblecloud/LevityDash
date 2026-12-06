@@ -27,5 +27,5 @@ template:
       change-animation: goo 900ms
       text-effect:
         - {style: goo, spread: $goo, liquidity: $liquidity, gloss: $gloss, wobble: $wobble, wobble-size: $wobbleSize, wobble-speed: $wobbleSpeed}
-        - {style: bevel, depth: 0.04, color: $shade, strength: 0.9}
+        - {style: bevel, depth: 0.085, color: $shade, strength: 1}
         - {style: shadow, depth: 0.2, softness: 0.09, strength: 1, color: '#0c1424'}
