@@ -36,6 +36,7 @@ class _Pacing:
 		self.wobbles: int = 0
 		self.band: list = []
 		self.bandTimes: list = []
+		self.steps: list = []
 		self._timer = None
 		self._restore: list = []
 		self._lastPaints: list = []
@@ -118,6 +119,22 @@ class _Pacing:
 			Band.place = placeWrapped
 			self._restore.append(lambda: setattr(Band, 'place', place))
 
+			for name in ('_freeze', '_thaw'):
+				base = getattr(Band, name)
+
+				def timed(band, *args, _base=base, _name=name):
+					started = time.perf_counter()
+					try:
+						return _base(band, *args)
+					finally:
+						try:
+							pacing.steps.append((_name, time.perf_counter() - started))
+						except Exception:  # noqa: BLE001
+							pass
+
+				setattr(Band, name, timed)
+				self._restore.append(lambda _name=name, _base=base: setattr(Band, _name, _base))
+
 	def start(self) -> None:
 		from PySide6.QtCore import QTimer
 		self.wrap()
@@ -136,6 +153,7 @@ class _Pacing:
 			wobbles, self.wobbles = self.wobbles, 0
 			band, self.band = self.band, []
 			bandTimes, self.bandTimes = self.bandTimes, []
+			steps, self.steps = self.steps, []
 			gaps = [b - a for a, b in zip(paints, paints[1:])]
 			slowest = f'{max(gaps) * 1000:6.1f}' if gaps else '     -'
 			gap = f'{sorted(gaps)[len(gaps)//2] * 1000:5.1f}' if gaps else '    -'
@@ -144,7 +162,8 @@ class _Pacing:
 			_say(f'[pacing] t={now - self.started:5.0f}s paints {len(paints):3d} gap {gap} worst {slowest} ms | '
 			     f'anim frames {len(frames):3d} mean {mean} worst {worst} ms | band {len(band):3d} '
 			     f'mean {(sum(bandTimes) / len(bandTimes) * 1000) if bandTimes else 0:5.1f} '
-			     f'worst {(max(bandTimes) * 1000) if bandTimes else 0:6.1f} ms | wobble {wobbles:3d}')
+			     f'worst {(max(bandTimes) * 1000) if bandTimes else 0:6.1f} ms | wobble {wobbles:3d}'
+			     + ''.join(f' | {name} {ms * 1000:.0f} ms' for name, ms in steps))
 			if now - self.started >= self.seconds:
 				self.finish()
 		except Exception as error:  # noqa: BLE001
