@@ -30,7 +30,7 @@ from PySide6.QtWidgets import (
 
 log = logging.getLogger(__name__)
 
-from .effects import EffectCache
+from .effects import EffectCache, clipsToCurve, isRectPath
 from .emissive import emissive
 
 __all__ = ['CanvasPainterShim', 'Report', 'paintScene']
@@ -140,6 +140,12 @@ class CanvasPainterShim:
 		self._seen = set()
 		#: Effect pictures (`effects.EffectCache`) kept between frames; set by the layer.
 		self.effects = EffectCache()
+		#: Items (C++ pointers) found to call `setClipPath` with a shape that is not a rectangle: drawn as CPU pictures.
+		self.clipItems = set()
+		#: Scene rectangles the walk wants repainted once it is over (an item that just moved to the picture route).
+		self.redraw = []
+		#: The item whose `paint` is running.
+		self._item = None
 
 	# Section: state
 
@@ -291,6 +297,15 @@ class CanvasPainterShim:
 		self._applyClip()
 
 	def setClipPath(self, path, op=Qt.ClipOperation.ReplaceClip):
+		item = self._item
+		if item is not None and not isRectPath(path):
+			# Canvas Painter clips to rectangles. The item is painted with a real QPainter into a picture from the next
+			# frame on (`_pictureRoot`), where this clip is exact; this frame keeps the bounds, and the item's place is redrawn.
+			key = getCppPointer(item)[0]
+			if key not in self.clipItems:
+				self.clipItems.add(key)
+				self.redraw.append(item.sceneBoundingRect())
+				self.report.lossy['setClipPath: item moved to the CPU picture route'] += 1
 		self.report.lossy['setClipPath -> clip to bounding rect'] += 1
 		self._clipTo(path.boundingRect(), op)
 
@@ -939,7 +954,7 @@ def _effectBehind(item, effect, shim: CanvasPainterShim):
 
 
 def _effectRoot(item, shim: CanvasPainterShim, cache: dict):
-	"""The outermost item at or above `item` whose effect the shim draws as a picture, or None."""
+	"""The outermost item at or above `item` that the shim draws as a picture (an effect, or a clip to a curved shape), or None."""
 	key = getCppPointer(item)[0]
 	if key in cache:
 		return cache[key]
@@ -948,6 +963,8 @@ def _effectRoot(item, shim: CanvasPainterShim, cache: dict):
 	if root is None:
 		effect = item.graphicsEffect()
 		if effect is not None and effect.isEnabled() and shim.effects.supports(effect) and shim.effects.picture(item, effect, shim.base) is not None:
+			root = item
+		elif (key in shim.clipItems or clipsToCurve(item)) and shim.effects.clipPicture(item, shim.base) is not None:
 			root = item
 	cache[key] = root
 	return root
@@ -1054,17 +1071,21 @@ def _paintScene(scene, shim: CanvasPainterShim, background: QColor = None, rect:
 		shim.setTransform(item.sceneTransform())
 		effect = item.graphicsEffect()
 		if root is not None:
-			picture = shim.effects.picture(item, effect, shim.base)
+			if effect is not None and effect.isEnabled() and shim.effects.supports(effect):
+				picture = shim.effects.picture(item, effect, shim.base) or shim.effects.clipPicture(item, shim.base)
+			else:
+				picture, effect = shim.effects.clipPicture(item, shim.base), None
 			canvas.setTransform(QTransform())
 			image = shim._canvasImage(picture.image)
 			if image is not None:
 				canvas.drawImage(image, QRectF(picture.origin.x(), picture.origin.y(), picture.image.width(), picture.image.height()))
-			shim.report.lossy[f'{type(effect).__name__} drawn as a cached CPU image'] += 1
+			shim.report.lossy[f'{type(effect).__name__} drawn as a cached CPU image' if effect is not None else 'clip path drawn as a cached CPU image'] += 1
 			painted += 1
 			canvas.restore()
 			continue
 		if effect is not None and effect.isEnabled():
 			_effectBehind(item, effect, shim)
+		shim._item = item
 		try:
 			if _pythonPaint(item):
 				option.rect = item.boundingRect().toRect()
@@ -1077,6 +1098,7 @@ def _paintScene(scene, shim: CanvasPainterShim, background: QColor = None, rect:
 		except Exception as e:  # noqa: BLE001 - the spike reports what breaks instead of stopping
 			shim.report.missing[f'{type(item).__name__}.paint raised {type(e).__name__}: {str(e)[:60]}'] += 1
 		finally:
+			shim._item = None
 			canvas.restore()
 	_paintNightDim(scene, shim, region if region is not None else rect, regionDevice)
 	shim._clip = None

@@ -183,3 +183,46 @@ def test_effect_picture_progressive_blur_and_opacity():
 	blur = ProgressiveBlurEffect(ProgressiveBlur.decode({'edge': 'bottom', 'radius': 0.05}), owner=item)
 	item.setGraphicsEffect(blur)
 	assert cache.picture(item, blur, QTransform()) is not None
+
+
+def test_clip_shapes_are_told_apart():
+	pytest.importorskip('PySide6.QtCanvasPainter')
+	from PySide6.QtCore import QRectF
+	from PySide6.QtGui import QPainterPath
+	from LevityDash.lib.ui.frontends.PySide.canvas.effects import hasCurves, isRectPath
+	rect, rounded, holed = QPainterPath(), QPainterPath(), QPainterPath()
+	rect.addRect(QRectF(0, 0, 10, 10))
+	rounded.addRoundedRect(QRectF(0, 0, 10, 10), 3, 3)
+	holed.addRect(QRectF(0, 0, 10, 10))
+	hole = QPainterPath()
+	hole.addRect(QRectF(2, 2, 3, 3))
+	holed = holed.subtracted(hole)
+	assert isRectPath(rect) and not hasCurves(rect)
+	assert not isRectPath(rounded) and hasCurves(rounded)
+	assert not isRectPath(holed)
+
+
+def test_clipped_item_is_painted_into_a_picture_with_the_exact_clip(qtbot=None):
+	pytest.importorskip('PySide6.QtCanvasPainter')
+	from PySide6.QtCore import QRectF, Qt
+	from PySide6.QtGui import QColor, QPainterPath, QTransform
+	from PySide6.QtWidgets import QGraphicsItem, QGraphicsPathItem, QGraphicsRectItem, QGraphicsScene
+	from LevityDash.lib.ui.frontends.PySide.canvas.effects import EffectCache, clipsToCurve
+
+	scene = QGraphicsScene(0, 0, 100, 100)
+	clipper = QGraphicsPathItem()
+	path = QPainterPath()
+	path.addEllipse(QRectF(0, 0, 80, 80))
+	clipper.setPath(path)
+	clipper.setFlag(QGraphicsItem.GraphicsItemFlag.ItemClipsChildrenToShape)
+	scene.addItem(clipper)
+	child = QGraphicsRectItem(QRectF(0, 0, 80, 80), clipper)
+	child.setBrush(QColor('red'))
+	child.setPen(Qt.PenStyle.NoPen)
+	assert clipsToCurve(clipper) and not clipsToCurve(child)
+	picture = EffectCache().clipPicture(clipper, QTransform.fromScale(2, 2))
+	assert picture is not None
+	image = picture.image
+	assert image.width() >= 160
+	assert image.pixelColor(80, 80).alpha() == 255  # the middle
+	assert image.pixelColor(2, 2).alpha() == 0  # the corner the circle cuts off

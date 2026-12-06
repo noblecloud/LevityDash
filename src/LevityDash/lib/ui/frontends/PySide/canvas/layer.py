@@ -56,6 +56,8 @@ class CanvasSceneLayer(QCanvasPainterWidget):
 		self.groundImages = {}
 		#: Effect pictures (`effects.EffectCache`) kept across frames, dropped when a changed region touches them.
 		self.effects = EffectCache()
+		#: Items found to clip to a curved shape while painting (`CanvasPainterShim.clipItems`): drawn as CPU pictures from then on.
+		self.clipItems = set()
 
 	def bind(self):
 		scene = self.view.scene()
@@ -147,12 +149,17 @@ class CanvasSceneLayer(QCanvasPainterWidget):
 		shim.cache = self.pathCache
 		shim.ground = self.groundImages
 		shim.effects = self.effects
+		shim.clipItems = self.clipItems
 		ground = None if getattr(scene, 'skyLayer', None) is not None else scene.backdrop()  # the cloud layer draws its own
 		painted = paintScene(scene, shim, ground, scene.sceneRect(), region if region is not None else None)
 		self.frames.append((region.width() * region.height() if region is not None else -1.0, painted, time.perf_counter() - started))
 		del self.frames[:-120]
 		painter.resetClipping()
 		self.endCanvasPainting()
+		if shim.redraw:  # items that just moved to the picture route: draw their place again
+			for r in shim.redraw:
+				self._dirty = self._dirty.united(r.adjusted(-_PAD, -_PAD, _PAD, _PAD)) if not self._dirty.isNull() else r.adjusted(-_PAD, -_PAD, _PAD, _PAD)
+			self.update()
 		self.recordSeconds.append(time.perf_counter() - started)
 		del self.recordSeconds[:-120]
 
