@@ -544,6 +544,8 @@ class CloudSky(QObject):
 				glass = border.glassFace() if hasattr(border, 'glassFace') else getattr(border, '_glass', None)
 				if border.scene() is not scene or not border.isVisible() or not self.drawsGlass(glass) or not border._glassed():
 					continue
+				if hasattr(border, 'glassHeld') and border.glassHeld():
+					continue  # its band is mid-step and the card carries its own face for the length of it
 				local = border.path().boundingRect()
 				rect = self.view.mapFromScene(border.mapToScene(local)).boundingRect()
 				# A card scrolled out of a band (or anything that clips its children) is still visible to Qt, only
@@ -566,11 +568,23 @@ class CloudSky(QObject):
 		return cards
 
 	def _checkGlass(self):
-		"""Cards move, appear and hide without this layer hearing of it: compare twice a second and repaint on a change."""
+		"""Cards move, appear and hide without this layer hearing of it: compare twice a second and repaint the cards
+		that changed. The area is the cards that came or went, not the window: a whole-window frame of this layer is
+		~250 ms on the wall, a few cards is a fraction of that."""
 		rects = tuple((c[0], c[1], c[2], c[3], round(c[4], 1), c[5], c[6].key(), round(c[7], 2), c[8].getRect()) for c in self._glassCards())
-		if rects != self._glassRects:
-			self._glassRects = rects
+		if rects == self._glassRects:
+			return
+		before = {r[:4] for r in self._glassRects}
+		after = {r[:4] for r in rects}
+		self._glassRects = rects
+		changed = before ^ after or after or before
+		area = QRectF()
+		for x, y, w, h in changed:
+			area = area.united(QRectF(x, y, w, h))
+		if self.widget is None or area.isEmpty():
 			self.update()
+		else:
+			self.widget.update(area.toAlignedRect().adjusted(-2, -2, 2, 2))
 
 	def _skyFlipped(self) -> bool:
 		"""Whether the kept sky picture is stored bottom up (an offscreen canvas on OpenGL; not on Metal or D3D), so the
@@ -721,7 +735,11 @@ class CloudSky(QObject):
 			return self._snap[1]
 		try:
 			if self.framebufferIsSky:
+				import os
+				_t = time.perf_counter()
 				image = self.widget.grabFramebuffer()
+				if os.environ.get('LEVITY_GLASS_DEBUG', ''):
+					print(f'[ground] framebuffer grab {width}x{height}: {(time.perf_counter() - _t) * 1000:.0f} ms', flush=True)
 			else:
 				# Read back from the sky's own canvas, so the items are not in it; None until the first one arrives.
 				image = self._grabbed

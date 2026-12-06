@@ -363,6 +363,45 @@ class Border(QGraphicsPathItem, Stateful, tag=...):
 		               shine=glass.shine * (0.4 + 0.6 * strength), haze=glass.haze * strength, blur=(glass.blur + GLASS_DAY_BLUR) * strength / GLASS_DAY_STRENGTH,
 		               dispersion=glass.dispersion * night, light=toward)
 
+	def glassHeld(self) -> bool:
+		"""Whether a band this card sits in is mid-step, so its face has to travel with it.
+
+		A liquid face drawn by the sky layer has to be drawn again wherever the card goes, and on the wall that is
+		a whole-window composite (about 250 ms): a 0.9 s slide only got four frames and the display froze for
+		seconds between them. While a step lasts the layer leaves this card's face alone and the border paints the
+		picture it already has (`carriedFace`), which slides with the card at the cost of one blit.
+		"""
+		parent = self.parentItem()
+		while parent is not None:
+			if getattr(parent, '_stepping', False):
+				return True
+			parent = parent.parentItem()
+		return False
+
+	def _faceKey(self, rect, origin, scale, glass):
+		"""What a face is a picture of: the card's box, where it is, the scale, and the sky and glass it shows."""
+		return (rect.width(), rect.height(), round(origin.x()), round(origin.y()), scale, glass.key(), self.radius_px(rect), self.corners,
+		        getattr(self.scene(), 'groundVersion', 0), self._groundGeneration())
+
+	def carriedFace(self) -> None:
+		"""Ask the worker for the face this card would carry through a band step, unless it has one already.
+
+		Only `[Sky] gpu-glass` needs this: the layer draws the face, so a card has no picture of its own to slide
+		with. One build per card, on a worker thread, and never shown while the layer is drawing the real face.
+		"""
+		try:
+			scene = self.scene()
+			if scene is None or not hasattr(scene, 'groundArray') or getattr(self, '_face', None) is not None:
+				return
+			rect = self.path().boundingRect()
+			origin = self.mapToScene(rect.topLeft())
+			view = (scene.views() or [None])[0]
+			scale = round((view.transform().m11() if view is not None else 1.0) * (view.devicePixelRatioF() if view is not None else 1.0), 2) or 1.0
+			glass = self.glassFace() or self._glass
+			self._requestFace(self._faceKey(rect, origin, scale, glass), rect, origin, scale, glass)
+		except Exception:  # noqa: BLE001 - a face is a nicety, never take the card down
+			pass
+
 	def _paintGlass(self, painter) -> None:
 		"""The face of the card: the scene's ground behind it, blurred and bent (`lib/ui/glass.py`), drawn as one image.
 
@@ -379,13 +418,20 @@ class Border(QGraphicsPathItem, Stateful, tag=...):
 		rect = self.path().boundingRect()
 		scale = round(painter.worldTransform().m11()*(painter.device().devicePixelRatioF() if painter.device() else 1.0), 2) or 1.0
 		origin = self.mapToScene(rect.topLeft())
-		if layer is not None and hasattr(layer, 'drawsGlass') and layer.drawsGlass(self._glass):
+		held = self.glassHeld()
+		if layer is not None and hasattr(layer, 'drawsGlass') and layer.drawsGlass(self._glass) and not held:
 			self._paintRain(painter, scene, rect, origin, scale)
 			return  # `[Sky] gpu-glass`: the cloud sky layer under the view draws this card's face
 		glass = self.glassFace() or self._glass
-		key = (rect.width(), rect.height(), round(origin.x()), round(origin.y()), scale, glass.key(), self.radius_px(rect), self.corners, scene.groundVersion, self._groundGeneration())
+		key = self._faceKey(rect, origin, scale, glass)
 		face = getattr(self, '_face', None)
-		if face is None or face[0] != key:
+		if face is None:
+			# Nothing to carry yet: ask once. A held card's key changes every frame of the step, so ask only when
+			# no build is already in flight, or the worker would be handed one job a frame.
+			if not held or getattr(self, '_faceWanted', None) is None:
+				self._requestFace(key, rect, origin, scale, glass)
+		elif face[0] != key and not held:
+			# A held card keeps the face it has for the length of the step: it is the same sky, a slide away.
 			self._requestFace(key, rect, origin, scale, glass)
 		if face is not None:
 			# The last face is used even at a moved or changed key: a card that slides would otherwise drop to the
