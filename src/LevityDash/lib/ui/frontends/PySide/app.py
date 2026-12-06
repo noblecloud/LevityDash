@@ -307,7 +307,10 @@ class LevityScene(RendererScene):
 			key = (self.groundVersion, generation, scale, rect.getRect())
 			if cache is None or cache[0] != key:
 				raw = np.frombuffer(sky.constBits(), np.uint8).reshape(sky.height(), sky.bytesPerLine()//4, 4)[:, :sky.width(), :3]
-				self._groundArray = cache = (key, raw.astype(np.float32)/255)
+				ground = raw.astype(np.float32)/255
+				if layer is not None and hasattr(layer, 'applyGrid'):
+					layer.applyGrid(ground, scale)
+				self._groundArray = cache = (key, ground)
 			return cache[1]
 		if cache is None or cache[0] != key:
 			image = QImage(*size, QImage.Format_RGBA8888)

@@ -498,21 +498,35 @@ class CloudSkyLayer(QCanvasPainterWidget):
 		except Exception:
 			return False
 
+	GRID = 20
+	GRID_MAJOR = 100
+
 	def paintGrid(self, painter, w, h) -> None:
 		"""A white rule over the sky: the glass bends it, so a bevel can be judged against a straight line."""
 		painter.save()
 		painter.resetTransform()
-		painter.setFillStyle(QColor(255, 255, 255, 210))
-		for x in range(0, int(w), 40):
+		painter.setFillStyle(QColor(255, 255, 255, 150))
+		for x in range(0, int(w), self.GRID):
 			painter.fillRect(QRectF(x, 0, 1, h))
-		for y in range(0, int(h), 40):
+		for y in range(0, int(h), self.GRID):
 			painter.fillRect(QRectF(0, y, w, 1))
-		painter.setFillStyle(QColor(255, 255, 255, 255))
-		for x in range(0, int(w), 200):
+		painter.setFillStyle(QColor(255, 255, 255, 230))
+		for x in range(0, int(w), self.GRID_MAJOR):
 			painter.fillRect(QRectF(x, 0, 2, h))
-		for y in range(0, int(h), 200):
+		for y in range(0, int(h), self.GRID_MAJOR):
 			painter.fillRect(QRectF(0, y, w, 2))
 		painter.restore()
+
+	def applyGrid(self, ground, scale: float = 1.0) -> None:
+		"""Draw the same rule into the ground the glass cards sample, so the bevel bends the lines, not just the sky."""
+		if not self.o.get('grid'):
+			return
+		step = max(1, round(self.GRID * scale))
+		major = max(step, round(self.GRID_MAJOR * scale))
+		ground[:, ::step, :] = ground[:, ::step, :] * 0.4 + 0.6
+		ground[::step, :, :] = ground[::step, :, :] * 0.4 + 0.6
+		ground[:, ::major, :] = 0.98
+		ground[::major, :, :] = 0.98
 
 	def _composeGlassSource(self, painter, w, h) -> None:
 		"""The picture glass reads: the kept sky plus the stars, which are drawn after it.
