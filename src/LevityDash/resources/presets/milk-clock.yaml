@@ -4,7 +4,7 @@ doc: The time as hovering spilled milk, with a soft bevel and a sun-cast drop sh
 props:
   format: {default: '%-I:%M', doc: strftime format of the time}
   color: {default: '#fbf7ec', doc: The milk}
-  goo: {type: number, default: 0.03, min: 0, max: 0.2, doc: 'How far the milk spreads past the letters (a share of the text height)'}
+  goo: {type: number, default: 0.055, min: 0, max: 0.2, doc: 'How far the milk spreads past the letters (a share of the text height)'}
   liquidity: {type: number, default: 0.5, min: 0, max: 1, doc: 'How readily the letters flow together: 0 stiff, 1 runny'}
   gloss: {type: number, default: 0, min: 0, max: 2, doc: 'A wet highlight on the milk; 0 is matte'}
   wobble: {type: number, default: 0, min: 0, max: 0.3, doc: 'How far the blob edge wobbles (a share of the text height); 0 is smooth'}
