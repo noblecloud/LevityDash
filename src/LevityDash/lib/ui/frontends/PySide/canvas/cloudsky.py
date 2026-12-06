@@ -34,6 +34,7 @@ import time
 from PySide6.QtCanvasPainter import QCanvasCustomBrush, QCanvasImagePattern, QCanvasOffscreenCanvas, QCanvasPainter, QCanvasPainterWidget
 from PySide6.QtCore import QRectF, QSize, Qt, QTimer
 from PySide6.QtGui import QColor, QImage, QPainter, QVector4D
+from PySide6.QtWidgets import QGraphicsItem
 
 from LevityDash.lib.ui.frontends.PySide import qtLogger
 
@@ -499,10 +500,20 @@ class CloudSkyLayer(QCanvasPainterWidget):
 					continue
 				local = border.path().boundingRect()
 				rect = self.view.mapFromScene(border.mapToScene(local)).boundingRect()
+				# A card scrolled out of a band (or anything that clips its children) is still visible to Qt, only
+				# clipped: the view hides it, so this layer must too (Neal saw stray faces behind the band, 12-06).
+				clip = QRectF(rect)
+				parent = border.parentItem()
+				while parent is not None:
+					if parent.flags() & QGraphicsItem.GraphicsItemFlag.ItemClipsChildrenToShape:
+						clip = clip.intersected(QRectF(self.view.mapFromScene(parent.mapToScene(parent.boundingRect())).boundingRect()))
+					parent = parent.parentItem()
+				if clip.width() < 1 or clip.height() < 1:
+					continue
 				scale = self.view.transform().m11() * border.sceneTransform().m11()
 				radius = border.radius_px(local) * scale
 				# Opacity of the card and everything above it: a card fading out takes its glass with it.
-				cards.append((rect.x(), rect.y(), rect.width(), rect.height(), radius, 4.0 if border.corners == 'squircle' else 2.0, glass, border.effectiveOpacity()))
+				cards.append((rect.x(), rect.y(), rect.width(), rect.height(), radius, 4.0 if border.corners == 'squircle' else 2.0, glass, border.effectiveOpacity(), clip))
 			except RuntimeError:
 				continue
 		cards.sort(key=lambda c: (c[1], c[0]))
@@ -510,7 +521,7 @@ class CloudSkyLayer(QCanvasPainterWidget):
 
 	def _checkGlass(self):
 		"""Cards move, appear and hide without this layer hearing of it: compare twice a second and repaint on a change."""
-		rects = tuple((c[0], c[1], c[2], c[3], round(c[4], 1), c[5], c[6].key(), round(c[7], 2)) for c in self._glassCards())
+		rects = tuple((c[0], c[1], c[2], c[3], round(c[4], 1), c[5], c[6].key(), round(c[7], 2), c[8].getRect()) for c in self._glassCards())
 		if rects != self._glassRects:
 			self._glassRects = rects
 			self.update()
@@ -590,7 +601,8 @@ class CloudSkyLayer(QCanvasPainterWidget):
 			return
 		painter.save()
 		painter.resetTransform()
-		for x, y, cw, ch, radius, exponent, glass, opacity in cards:
+		for x, y, cw, ch, radius, exponent, glass, opacity, clip in cards:
+			painter.setClipRect(clip)
 			short = min(cw, ch)
 			r, g, b = (max(0, min(255, round(c * 255))) for c in glass.tint)
 			painter.setGlobalAlpha(max(0.0, min(1.0, opacity)))
@@ -601,6 +613,7 @@ class CloudSkyLayer(QCanvasPainterWidget):
 			self.glassBrush.setData4(QVector4D(glass.blur * short * .5, glass.tintAmount, round(glass.haze * 100) * 100 + min(glass.shine, 99.0), r * 65536 + g * 256 + b))
 			painter.setFillStyle(self.glassBrush)
 			painter.fillRect(QRectF(x - 1, y - 1, cw + 2, ch + 2))
+		painter.resetClipping()  # Canvas Painter's clip outlives restore()
 		painter.restore()
 
 	def snapshot(self, width, height):

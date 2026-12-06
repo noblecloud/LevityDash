@@ -61,6 +61,10 @@ if TYPE_CHECKING:
 	from LevityDash.lib.ui.frontends.PySide.Modules.Displays.Text import Text
 
 
+GLASS_DAY_STRENGTH = 0.66
+GLASS_DAY_BLUR = 0.035  # by day the middle frosts (share of the short side), by night it clears
+
+
 class _GlassFaces:
 	"""One worker thread that builds glass faces (numpy, off the GUI thread) and hands each back on the GUI thread.
 
@@ -291,7 +295,8 @@ class Border(QGraphicsPathItem, Stateful, tag=...):
 		from dataclasses import replace
 		from LevityDash.lib import light as lightlib
 		light = lightlib.current()
-		strength = round(max(0.0, min(1.0, light.strength)) * 20) / 20
+		# Full daylight counts as 0.66 (Neal's pick, 12-06): the pane never goes all the way to its daytime look.
+		strength = round(max(0.0, min(GLASS_DAY_STRENGTH, light.strength)) * 20) / 20
 		toward = glass.light
 		if light.body != 'fixed':
 			from LevityDash.lib import facing as facinglib
@@ -311,7 +316,7 @@ class Border(QGraphicsPathItem, Stateful, tag=...):
 			amount = glass.tintAmount if glass.tintAmount != 0.22 else color.alphaF()  # an explicit amount wins
 		night = 1.0 - strength
 		return replace(glass, tint=tint, tintAmount=amount * (1.0 - 0.55 * night),
-		               shine=glass.shine * (0.4 + 0.6 * strength), haze=glass.haze * strength, blur=glass.blur * strength,
+		               shine=glass.shine * (0.4 + 0.6 * strength), haze=glass.haze * strength, blur=(glass.blur + GLASS_DAY_BLUR) * strength / GLASS_DAY_STRENGTH,
 		               dispersion=glass.dispersion * night, light=toward)
 
 	def _paintGlass(self, painter) -> None:

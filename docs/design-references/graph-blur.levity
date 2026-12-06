@@ -770,7 +770,7 @@ items:
   - type: graph
     name: forecast
     # Runs the whole width of the board; under the indoor cards (from 72.5%) it blurs more and more.
-    progressive-blur: {under: [bedroom, terrarium], lead: 3.6%, ramp: 8%, radius: 2.5%, saturate: 1.5}
+    progressive-blur: {under: [bedroom, terrarium], lead: 7.6%, ramp: 23.6%, radius: 2.5%, saturate: 1.5, aberration: 0.35%}
     geometry:
       x: 1.5%
       y: 28.5%

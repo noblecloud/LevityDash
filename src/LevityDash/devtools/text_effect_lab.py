@@ -15,7 +15,8 @@ dark ground can be chosen). Right: the controls.
   the controls its style reads. A `goo` draws the `bevel` and `shadow` that follow it from its blob.
 - Light: a fake sun through a day (`lib/light.override`), the facing direction, the moon or no light, or the real sky.
 - Change animation: every style of `lib/ui/value_change.py`, its duration, and a button that changes the value so it plays.
-- Presets: the shipped looks from `text-effects.levity` and the `milk-clock` preset.
+- Presets: the shipped looks from `text-effects.levity` and the `milk-clock` preset, then more in submenus (shadows,
+  pressed and raised, extrude, goo liquids, a floating milk). A preset may pick its ground.
 - Copy code / Save as write the `text-effect:` (and `font-axes`, `change-animation`) YAML with only what differs from the
   defaults; Save PNG writes the preview at 2x in full colour.
 
@@ -81,7 +82,7 @@ GROUNDS = {
 }
 GROUND_NAMES = (('dusk', 'Dusk'), ('sky', 'Sky'), ('light', 'Light'), ('dark', 'Dark'))
 
-#: The shipped looks: `text-effects.levity`'s cells and the `milk-clock` preset.
+#: The shipped looks (`text-effects.levity`'s cells and the `milk-clock` preset), then more to start from.
 PRESETS = {
 	'Plain text': {'text': '72°', 'effects': []},
 	'Shadow (sun)': {'text': '72°', 'effects': [{'style': 'shadow'}]},
@@ -109,7 +110,258 @@ PRESETS = {
 			{'style': 'shadow', 'depth': 0.2, 'softness': 0.09, 'color': '#0c1424'},
 		],
 	},
+	# Shadows
+	'Long shadow': {
+		'text': '72°', 'font': 'Barlow Condensed', 'wght': 700, 'tracking': 0.0, 'color': '#ffd27a',
+		'effects': [{'style': 'shadow', 'depth': 0.3, 'softness': 0.0, 'color': '#3a1d2e', 'light': 'custom', 'azimuth': 135, 'altitude': 6}],
+	},
+	'Floating card': {
+		'text': '72°', 'font': 'Nunito', 'wght': 800, 'tracking': -0.02, 'color': '#ffffff',
+		'effects': [{'style': 'shadow', 'depth': 0.12, 'softness': 0.2, 'strength': 0.7, 'color': '#000000', 'light': 'top'}],
+	},
+	'Hard drop': {
+		'text': 'NOW', 'font': 'Barlow Condensed', 'wght': 800, 'tracking': 0.04, 'color': '#ff5fa2',
+		'effects': [{'style': 'shadow', 'depth': 0.06, 'softness': 0.0, 'color': '#25f4ee', 'light': 'top-left'}],
+	},
+	# Pressed and raised
+	'Letterpress': {
+		'text': '72°', 'font': 'Roboto', 'wght': 700, 'tracking': 0.0, 'color': '#3a4152', 'ground': 'light',
+		'effects': [{'style': 'deboss', 'depth': 0.05, 'strength': 1.2}],
+	},
+	'LCD readout': {
+		'text': '12:08', 'font': 'Roboto Mono', 'wght': 500, 'tracking': 0.0, 'color': '#9dffb0',
+		'change': {'style': 'roll', 'duration': 0.6},
+		'effects': [{'style': 'deboss', 'depth': 0.03, 'strength': 0.8}],
+	},
+	'Stamped metal': {
+		'text': '72°', 'font': 'Barlow Condensed', 'wght': 600, 'tracking': 0.02, 'color': '#b9c2cf',
+		'effects': [
+			{'style': 'emboss', 'depth': 0.05, 'strength': 1.3},
+			{'style': 'shadow', 'depth': 0.05, 'softness': 0.05, 'color': '#0c1018'},
+		],
+	},
+	'Gold bevel': {
+		'text': '72°', 'font': 'Nunito', 'wght': 900, 'tracking': -0.02, 'color': '#f2c14e',
+		'effects': [
+			{'style': 'bevel', 'depth': 0.06, 'color': '#7a4b12', 'strength': 1.4},
+			{'style': 'shadow', 'depth': 0.08, 'softness': 0.1, 'color': '#1a0f05'},
+		],
+	},
+	'Soft bevel': {
+		'text': '72°', 'font': 'Nunito', 'wght': 800, 'tracking': -0.02, 'color': '#e9eef7',
+		'effects': [{'style': 'bevel', 'depth': 0.03, 'strength': 0.6}],
+	},
+	# Extrude
+	'Retro block': {
+		'text': '72°', 'font': 'Barlow Condensed', 'wght': 800, 'tracking': 0.02, 'color': '#ffe066',
+		'effects': [
+			{'style': 'extrude', 'depth': 0.12, 'color': '#d6336c', 'light': 'top-left'},
+			{'style': 'shadow', 'depth': 0.18, 'softness': 0.12, 'color': '#120818'},
+		],
+	},
+	'Neon slab': {
+		'text': 'HI', 'font': 'Roboto', 'wght': 900, 'tracking': 0.0, 'color': '#25f4ee',
+		'effects': [{'style': 'extrude', 'depth': 0.08, 'color': '#5b2bff', 'light': 'top-right'}],
+	},
+	'Sundial': {
+		'text': '72°', 'font': 'Allo Variable', 'wght': 800, 'rond': 100, 'tracking': -0.03, 'color': '#fbf7ec',
+		'effects': [
+			{'style': 'extrude', 'depth': 0.05, 'light': 'sun'},
+			{'style': 'shadow', 'depth': 0.15, 'softness': 0.1, 'color': '#0c1424'},
+		],
+	},
+	# Goo
+	'Mercury': {
+		'text': '4:30', 'font': 'Allo Variable', 'wght': 800, 'rond': 100, 'tracking': -0.05, 'color': '#c9d1dc', 'ground': 'dark',
+		'change': {'style': 'goo', 'duration': 0.9},
+		'effects': [
+			{'style': 'goo', 'spread': 0.015, 'liquidity': 0.9, 'viscosity': 0.4, 'gloss': 1.6, 'shine': 0.85, 'rim': 0.6, 'relief': 1.2},
+			{'style': 'bevel', 'depth': 0.05, 'color': '#4a5363', 'strength': 1.2},
+			{'style': 'shadow', 'depth': 0.15, 'softness': 0.07, 'color': '#05070c'},
+		],
+	},
+	'Honey': {
+		'text': 'Goo', 'font': 'Nunito', 'wght': 900, 'tracking': -0.06, 'color': '#f2a51e', 'change': {'style': 'goo', 'duration': 1.4},
+		'effects': [
+			{'style': 'goo', 'spread': 0.02, 'liquidity': 0.8, 'viscosity': 0.9, 'blur': 0.025, 'blurAspect': 2.6,
+			 'gloss': 0.9, 'shine': 0.7, 'rim': 0.4},
+			{'style': 'bevel', 'depth': 0.05, 'color': '#8a4b00'},
+			{'style': 'shadow', 'depth': 0.12, 'softness': 0.08, 'color': '#2a1600'},
+		],
+	},
+	'Chocolate': {
+		'text': 'Goo', 'font': 'Nunito', 'wght': 900, 'tracking': -0.06, 'color': '#6b3a22', 'ground': 'light',
+		'effects': [
+			{'style': 'goo', 'spread': 0.018, 'liquidity': 0.7, 'viscosity': 0.8, 'gloss': 0.6, 'shine': 0.5},
+			{'style': 'bevel', 'depth': 0.05, 'color': '#2a1208'},
+			{'style': 'shadow', 'depth': 0.14, 'softness': 0.08, 'color': '#0c1424'},
+		],
+	},
+	'Candy': {
+		'text': 'Goo', 'font': 'Nunito', 'wght': 900, 'tracking': -0.06, 'color': '#ff7ab6',
+		'effects': [
+			{'style': 'goo', 'spread': 0.02, 'liquidity': 1.0, 'viscosity': 0.6, 'gloss': 1.2, 'shine': 0.75, 'rim': 0.4},
+			{'style': 'bevel', 'depth': 0.04, 'color': '#a3245f'},
+			{'style': 'shadow', 'depth': 0.12, 'softness': 0.08, 'color': '#2a0a1c'},
+		],
+	},
+	'Lava lamp': {
+		'text': '72°', 'font': 'Nunito', 'wght': 900, 'tracking': -0.06, 'color': '#ff6b3d',
+		'effects': [
+			{'style': 'goo', 'spread': 0.02, 'liquidity': 0.7, 'viscosity': 0.8, 'gloss': 1.0, 'shine': 0.75, 'rim': 0.6, 'wobble': 0.01, 'wobbleSize': 0.5, 'wobbleSpeed': 0.25},
+			{'style': 'bevel', 'depth': 0.04, 'color': '#8a1c2b'},
+			{'style': 'shadow', 'depth': 0.12, 'softness': 0.08, 'color': '#1a0400'},
+		],
+	},
+	'Slime': {
+		'text': 'Goo', 'font': 'Nunito', 'wght': 900, 'tracking': -0.06, 'color': '#8ee83a',
+		'effects': [
+			{'style': 'goo', 'spread': 0.02, 'liquidity': 1.0, 'viscosity': 0.5, 'gloss': 1.3, 'shine': 0.8, 'rim': 0.4, 'wobble': 0.008, 'wobbleSize': 0.4, 'wobbleSpeed': 0.4},
+			{'style': 'bevel', 'depth': 0.04, 'color': '#2c6b12'},
+			{'style': 'shadow', 'depth': 0.12, 'softness': 0.08, 'color': '#0a1a08'},
+		],
+	},
+	'Bubble letters': {
+		'text': 'Pop', 'font': 'Nunito', 'wght': 900, 'tracking': -0.06, 'color': '#7fd0ff',
+		'effects': [
+			{'style': 'goo', 'spread': 0.03, 'liquidity': 1.0, 'viscosity': 0.9, 'gloss': 1.1, 'shine': 0.75, 'rim': 0.4, 'relief': 1.0},
+			{'style': 'bevel', 'depth': 0.04, 'color': '#1f4f8a'},
+			{'style': 'shadow', 'depth': 0.12, 'softness': 0.08, 'color': '#0c1424'},
+		],
+	},
+	'Caramel': {
+		'text': 'Goo', 'font': 'Nunito', 'wght': 900, 'tracking': -0.06, 'color': '#d98a3a', 'change': {'style': 'goo', 'duration': 1.2},
+		'effects': [
+			{'style': 'goo', 'spread': 0.02, 'liquidity': 1.0, 'viscosity': 0.85, 'gloss': 1.1, 'shine': 0.7, 'rim': 0.4},
+			{'style': 'bevel', 'depth': 0.04, 'color': '#6e3510'},
+			{'style': 'shadow', 'depth': 0.12, 'softness': 0.08, 'color': '#241004'},
+		],
+	},
+	'Maple syrup': {
+		'text': 'Goo', 'font': 'Nunito', 'wght': 900, 'tracking': -0.06, 'color': '#b5541c',
+		'effects': [
+			{'style': 'goo', 'spread': 0.02, 'liquidity': 1.0, 'viscosity': 0.9, 'gloss': 1.4, 'shine': 0.8, 'rim': 0.6, 'blur': 0.02, 'blurAspect': 2.2},
+			{'style': 'bevel', 'depth': 0.04, 'color': '#4a1a05'},
+			{'style': 'shadow', 'depth': 0.12, 'softness': 0.08, 'color': '#1a0802'},
+		],
+	},
+	'Cherry syrup': {
+		'text': 'Goo', 'font': 'Nunito', 'wght': 900, 'tracking': -0.06, 'color': '#e0243f',
+		'effects': [
+			{'style': 'goo', 'spread': 0.02, 'liquidity': 1.0, 'viscosity': 0.6, 'gloss': 1.4, 'shine': 0.8, 'rim': 0.5},
+			{'style': 'bevel', 'depth': 0.04, 'color': '#6b0716'},
+			{'style': 'shadow', 'depth': 0.12, 'softness': 0.08, 'color': '#22030a'},
+		],
+	},
+	'Grape jelly': {
+		'text': 'Goo', 'font': 'Nunito', 'wght': 900, 'tracking': -0.06, 'color': '#7b3fc4',
+		'effects': [
+			{'style': 'goo', 'spread': 0.02, 'liquidity': 1.0, 'viscosity': 0.8, 'gloss': 1.2, 'shine': 0.75, 'rim': 0.5},
+			{'style': 'bevel', 'depth': 0.04, 'color': '#341063'},
+			{'style': 'shadow', 'depth': 0.12, 'softness': 0.08, 'color': '#12061f'},
+		],
+	},
+	'Mint': {
+		'text': 'Goo', 'font': 'Nunito', 'wght': 900, 'tracking': -0.06, 'color': '#7ff0c8',
+		'effects': [
+			{'style': 'goo', 'spread': 0.02, 'liquidity': 1.0, 'viscosity': 0.6, 'gloss': 1.1, 'shine': 0.75, 'rim': 0.4},
+			{'style': 'bevel', 'depth': 0.04, 'color': '#1f7a5c'},
+			{'style': 'shadow', 'depth': 0.12, 'softness': 0.08, 'color': '#06201a'},
+		],
+	},
+	'Blue raspberry': {
+		'text': 'Goo', 'font': 'Nunito', 'wght': 900, 'tracking': -0.06, 'color': '#2fa8ff',
+		'effects': [
+			{'style': 'goo', 'spread': 0.02, 'liquidity': 1.0, 'viscosity': 0.6, 'gloss': 1.3, 'shine': 0.8, 'rim': 0.4},
+			{'style': 'bevel', 'depth': 0.04, 'color': '#0b3f8a'},
+			{'style': 'shadow', 'depth': 0.12, 'softness': 0.08, 'color': '#04122a'},
+		],
+	},
+	'Molten gold': {
+		'text': 'Goo', 'font': 'Nunito', 'wght': 900, 'tracking': -0.06, 'color': '#f2c14e', 'ground': 'dark',
+		'effects': [
+			{'style': 'goo', 'spread': 0.02, 'liquidity': 0.9, 'viscosity': 0.4, 'gloss': 1.8, 'shine': 0.85, 'rim': 0.8, 'relief': 1.3},
+			{'style': 'bevel', 'depth': 0.04, 'color': '#7a4b12'},
+			{'style': 'shadow', 'depth': 0.12, 'softness': 0.08, 'color': '#1a0f05'},
+		],
+	},
+	'Ink': {
+		'text': 'Goo', 'font': 'Nunito', 'wght': 900, 'tracking': -0.06, 'color': '#1b2340', 'ground': 'light',
+		'effects': [
+			{'style': 'goo', 'spread': 0.02, 'liquidity': 1.0, 'viscosity': 0.6, 'gloss': 1.6, 'shine': 0.9, 'rim': 0.7},
+			{'style': 'bevel', 'depth': 0.04, 'color': '#05070f'},
+			{'style': 'shadow', 'depth': 0.12, 'softness': 0.08, 'color': '#05070f'},
+		],
+	},
+	'Tar': {
+		'text': 'Goo', 'font': 'Nunito', 'wght': 900, 'tracking': -0.06, 'color': '#22201e', 'ground': 'light', 'change': {'style': 'goo', 'duration': 1.6},
+		'effects': [
+			{'style': 'goo', 'spread': 0.02, 'liquidity': 1.0, 'viscosity': 1.0, 'gloss': 1.5, 'shine': 0.9, 'rim': 0.3},
+			{'style': 'bevel', 'depth': 0.04, 'color': '#000000'},
+			{'style': 'shadow', 'depth': 0.12, 'softness': 0.08, 'color': '#000000'},
+		],
+	},
+	'Matte clay': {
+		'text': '4:30', 'font': 'Nunito', 'wght': 900, 'tracking': -0.01, 'color': '#e8b9a0',
+		'effects': [
+			{'style': 'goo', 'spread': 0.02, 'liquidity': 0.5, 'viscosity': 0.7, 'gloss': 0.3, 'shine': 0.4, 'rim': 0.0, 'ambient': 0.2},
+			{'style': 'bevel', 'depth': 0.04, 'color': '#8a5a48'},
+			{'style': 'shadow', 'depth': 0.12, 'softness': 0.08, 'color': '#1a0e0a'},
+		],
+	},
+	'Strawberry milk': {
+		'text': '4:30', 'color': '#ffc2cf', 'wght': 800, 'tracking': -0.05, 'change': {'style': 'goo', 'duration': 0.9},
+		'effects': [
+			{'style': 'goo', 'spread': 0.012, 'gloss': 0.2, 'shine': 0.4, 'hover': 0.04},
+			{'style': 'bevel', 'depth': 0.05, 'color': '#b8647a'},
+			{'style': 'shadow', 'depth': 0.15, 'softness': 0.09, 'color': '#0c1424'},
+		],
+	},
+	'Matcha latte': {
+		'text': '4:30', 'color': '#bcd68a', 'wght': 800, 'tracking': -0.05, 'change': {'style': 'goo', 'duration': 0.9},
+		'effects': [
+			{'style': 'goo', 'spread': 0.016, 'liquidity': 0.8, 'viscosity': 0.8, 'gloss': 0.35, 'shine': 0.35, 'relief': 0.9},
+			{'style': 'bevel', 'depth': 0.05, 'color': '#5d7a37'},
+			{'style': 'shadow', 'depth': 0.15, 'softness': 0.09, 'color': '#0c1424'},
+		],
+	},
+	'Red enamel': {
+		'text': '4:30', 'color': '#d8182b', 'wght': 800, 'tracking': -0.05, 'change': {'style': 'goo', 'duration': 0.9},
+		'effects': [
+			{'style': 'goo', 'spread': 0.018, 'liquidity': 0.7, 'viscosity': 0.7, 'gloss': 1.4, 'shine': 0.85, 'rim': 0.35},
+			{'style': 'bevel', 'depth': 0.05, 'color': '#4d0008'},
+			{'style': 'shadow', 'depth': 0.15, 'softness': 0.09, 'color': '#0c1424'},
+		],
+	},
+	'Marshmallow': {
+		'text': '4:30', 'color': '#fff1f4', 'wght': 800, 'tracking': -0.05, 'change': {'style': 'goo', 'duration': 0.9},
+		'effects': [
+			{'style': 'goo', 'spread': 0.028, 'liquidity': 0.4, 'viscosity': 1.0, 'gloss': 0.15, 'shine': 0.2, 'ambient': 0.3, 'relief': 1.3, 'dome': 0.1},
+			{'style': 'bevel', 'depth': 0.08, 'color': '#c79aa8'},
+			{'style': 'shadow', 'depth': 0.15, 'softness': 0.09, 'color': '#0c1424'},
+		],
+	},
+	'Floating milk': {
+		'text': '4:30', 'color': '#fbf7ec', 'tracking': -0.05, 'wght': 800, 'rond': 100, 'corner': 0.05,
+		'change': {'style': 'goo', 'duration': 0.9},
+		'effects': [
+			{'style': 'goo', 'spread': 0.012, 'hover': 0.04, 'hoverPeriod': 6.0},
+			{'style': 'bevel', 'depth': 0.04, 'color': '#8f98b0', 'strength': 0.9},
+			{'style': 'shadow', 'depth': 0.2, 'softness': 0.09, 'color': '#0c1424'},
+		],
+	},
 }
+
+#: How the Presets menu groups them (a preset left out here goes under "More").
+PRESET_MENU = (
+	('Shipped', ('Plain text', 'Shadow (sun)', 'Shadow, low sun', 'Emboss', 'Deboss', 'Bevel', 'Extrude', 'Extrude, sun', 'Goo', 'Liquid glass goo', 'Milk clock')),
+	('Shadows', ('Long shadow', 'Floating card', 'Hard drop')),
+	('Pressed and raised', ('Letterpress', 'LCD readout', 'Stamped metal', 'Gold bevel', 'Soft bevel')),
+	('Extrude', ('Retro block', 'Neon slab', 'Sundial')),
+	('Goo', ('Mercury', 'Honey', 'Chocolate', 'Candy', 'Caramel', 'Maple syrup', 'Cherry syrup', 'Grape jelly', 'Mint', 'Blue raspberry',
+	         'Molten gold', 'Ink', 'Tar', 'Lava lamp', 'Slime', 'Bubble letters', 'Matte clay', 'Floating milk',
+	         'Strawberry milk', 'Matcha latte', 'Red enamel', 'Marshmallow')),
+)
 
 #: A short list the change-value button cycles through.
 VALUES = ('4:30', '7:05', '11:40', '2:15', '9:58')
@@ -550,6 +802,7 @@ class TextEffectLab(QWidget):
 		}
 		self.state['effects'] = [dict(row) for row in PRESETS['Milk clock']['effects']]
 		self._facingDefault = facinglib.configuredFacing
+		self._chosenGround = self.state['ground']
 		self._clock = False
 		self._valueIndex = 0
 		self._closed = False
@@ -632,8 +885,16 @@ class TextEffectLab(QWidget):
 		self.presets.setText('Presets')
 		self.presets.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
 		menu = QMenu(self.presets)
-		for name in PRESETS:
-			menu.addAction(name, lambda name=name: self.loadPreset(name))
+		listed = set()
+		for group, names in PRESET_MENU:
+			sub = menu.addMenu(group)
+			for name in names:
+				sub.addAction(name, lambda name=name: self.loadPreset(name))
+				listed.add(name)
+		if rest := [name for name in PRESETS if name not in listed]:
+			sub = menu.addMenu('More')
+			for name in rest:
+				sub.addAction(name, lambda name=name: self.loadPreset(name))
 		self.presets.setMenu(menu)
 		bar.addWidget(self.presets)
 		reset = QPushButton('Reset')
@@ -1200,6 +1461,8 @@ class TextEffectLab(QWidget):
 		self.textEdit.setEnabled(True)
 		self._syncControls()
 		self.label.color = Color(self.state['color'])   # a preset brings its own ink
+		# A preset may ask for the ground it reads on; one that does not goes back to the ground picked by hand.
+		self.setGround(preset.get('ground', self._chosenGround), byHand=False)
 		self._paintSwatch()
 		self._scheduleEffectRebuild()
 		self.textTimer.start(0)
@@ -1269,8 +1532,10 @@ class TextEffectLab(QWidget):
 			backdrop = backdroplib.decode(GROUNDS[self.state['ground']])
 		self.ground.setBrush(backdrop.brush(self.scene.sceneRect()))
 
-	def setGround(self, name: str):
+	def setGround(self, name: str, byHand: bool = True):
 		self.state['ground'] = name
+		if byHand:
+			self._chosenGround = name
 		self._drawGround()
 		self._groundButtons()
 
