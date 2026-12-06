@@ -196,6 +196,24 @@ def _emissive(image: QImage) -> QImage:
 	return image
 
 
+def setGlassUniforms(brush, layerW, layerH, x, y, cw, ch, radius, exponent, glass, dpr=1.0) -> None:
+	"""Pack one card's glass into the brush's four vec4 slots (`shaders/glass.frag` unpacks them). Sizes are logical
+	pixels; `layerH` is negative when the sky picture is stored bottom up; `exponent` 4 is a squircle, 2 round."""
+	r, g, b = (max(0, min(255, round(c * 255))) for c in glass.tint)
+	lx, ly = glass.light
+	angle = math.atan2(ly, lx) % (2 * math.pi)
+	corners = 1 if exponent > 2.5 else 0
+	zoom = min(4000, round(max(.25, glass.zoom) * 1000))
+	saturate = min(4095, round(max(0.0, glass.saturate) * 1000))
+	amount = min(1000, round(max(0.0, glass.tintAmount) * 1000))
+	haze = min(4095, round(max(0.0, glass.haze) * 1000))
+	shine = min(4095, round(max(0.0, glass.shine) * 100))
+	brush.setData1(QVector4D(layerW, layerH, x, y))
+	brush.setData2(QVector4D(cw, ch, radius, corners + 2 * round(dpr * 100)))
+	brush.setData3(QVector4D(glass.depth, glass.bend, glass.dispersion, zoom * 4096 + saturate))
+	brush.setData4(QVector4D(glass.blur, amount * 8192 + round(angle * 1000), haze * 4096 + shine, r * 65536 + g * 256 + b))
+
+
 class CloudSkyLayer(QCanvasPainterWidget):
 	"""The sky under the view: ground, clouds, stars, contrails. See the module docstring."""
 
@@ -603,14 +621,9 @@ class CloudSkyLayer(QCanvasPainterWidget):
 		painter.resetTransform()
 		for x, y, cw, ch, radius, exponent, glass, opacity, clip in cards:
 			painter.setClipRect(clip)
-			short = min(cw, ch)
-			r, g, b = (max(0, min(255, round(c * 255))) for c in glass.tint)
 			painter.setGlobalAlpha(max(0.0, min(1.0, opacity)))
 			painter.setFillStyle(QCanvasImagePattern(self._glassSrcImage or self._accumImage, 0.0, 0.0, float(w), float(h)))
-			self.glassBrush.setData1(QVector4D(w, -h if self._skyFlipped() else h, x, y))
-			self.glassBrush.setData2(QVector4D(cw, ch, radius, round(max(.25, glass.zoom) * 1000) * 8 + exponent))
-			self.glassBrush.setData3(QVector4D(glass.depth * short, glass.bend * glass.depth * short, glass.dispersion, glass.saturate))
-			self.glassBrush.setData4(QVector4D(glass.blur * short * .5, glass.tintAmount, round(glass.haze * 100) * 100 + min(glass.shine, 99.0), r * 65536 + g * 256 + b))
+			setGlassUniforms(self.glassBrush, w, -h if self._skyFlipped() else h, x, y, cw, ch, radius, exponent, glass, self.devicePixelRatioF())
 			painter.setFillStyle(self.glassBrush)
 			painter.fillRect(QRectF(x - 1, y - 1, cw + 2, ch + 2))
 		painter.resetClipping()  # Canvas Painter's clip outlives restore()
