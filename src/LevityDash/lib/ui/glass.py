@@ -187,7 +187,9 @@ def _liquid(big, pad, w, h, rad, sdf, glass: Glass, short, squircle):
 	zoom = max(.25, glass.zoom)
 	cx, cy = pad + w / 2 + fx / zoom - .5, pad + h / 2 + fy / zoom - .5
 	u = 1 - x
-	pull = .48 * min(glass.bend, 1.0) * depth * u * u * (1 + u)
+	# How hard the bevel squeezes the ground in: the reach is a full `bend` of the bevel at the rim, so raising it
+	# thickens the effect without widening the bevel.
+	pull = .9 * min(glass.bend, 1.0) * depth * u * u * (1 + u)
 	# In a corner every pixel pulls toward the same point and the ground gathers into a bright pillow there; split
 	# into colours it reads as a rainbow blob, so the corners keep their colour together.
 	t = np.clip(np.minimum(qx, qy) / (.5 * turn), 0, 1)
