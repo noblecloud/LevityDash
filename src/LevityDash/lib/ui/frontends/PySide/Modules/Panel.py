@@ -582,6 +582,16 @@ class Border(QGraphicsPathItem, Stateful, tag=...):
 	@glass.setter
 	def glass(self, value):
 		self._glass = value
+		# A glass card registers with the sky layer when it is made, not when it first paints: a card waiting off
+		# screen (the next one on a slide) never painted, so it arrived without a glass face.
+		self._registerGlass()
+
+	def _registerGlass(self) -> None:
+		if not self._glassed():
+			return
+		scene = self.scene()
+		if scene is not None and hasattr(scene, 'glassBorders'):
+			scene.glassBorders.add(self)
 
 	@glass.decode
 	def glass(self, value):
@@ -2098,6 +2108,7 @@ class Panel(_Panel, Stateful, tag='group'):
 				condition.detach()
 		elif change == QGraphicsItem.ItemSceneHasChanged:
 			clearCacheAttr(value, 'panels')
+			self._registerGlass()
 			if value is not None and (condition := self.__dict__.get('_whenCondition')) is not None:
 				condition.attach()
 

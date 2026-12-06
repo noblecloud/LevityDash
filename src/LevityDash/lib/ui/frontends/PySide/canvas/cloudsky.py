@@ -270,10 +270,15 @@ class CloudSkyLayer(QCanvasPainterWidget):
 			except Exception:  # noqa: BLE001 - a key with no value yet
 				continue
 			if (number := _number(value)) is not None:
+				if name == 'sun':
+					# The dispatcher hands over its schema's epoch fill before the first real observation, which at
+					# night is a daytime elevation: the clouds then drew lit against a dark sky for the first frames.
+					# The sun's place is arithmetic, so a reading far from it is not this evening's sun: keep the real one.
+					from LevityDash.lib import light as lightlib
+					sun = lightlib.current()
+					if sun.body == 'sun' and abs(number - sun.altitude) > 5.0:
+						number = sun.altitude
 				self.inputs[name] = number
-				if name == 'sun' and abs(number - getattr(self, '_loggedRaw', 999.0)) > 1.0:
-					self._loggedRaw = number
-					log.warning(f'sun reading raw {value!r} -> {number:.2f}')
 		if (az := sunAzimuth()) is not None:
 			self.sunAz = az
 		self._readAircraft()
@@ -390,9 +395,6 @@ class CloudSkyLayer(QCanvasPainterWidget):
 		packed, (low, mid, high, storm) = self._types(mode)
 		sunAz = math.radians(((self.sunAz - self.facing) + 180.0) % 360.0 - 180.0)
 		sunEl = math.radians(self.inputs.get('sun') or 0.0)
-		if abs((self.inputs.get('sun') or 0.0) - getattr(self, '_loggedEl', 999.0)) > 1.0:
-			self._loggedEl = self.inputs.get('sun') or 0.0
-			log.warning(f'sky sun elevation {self._loggedEl:.1f} deg ({math.degrees(sunEl):.1f} rad)')
 		wind = self._windAngle()
 		self.brush.setData1(QVector4D(w, h, self.o['clouds-wisp'], self._viewCode()))
 		self.brush.setData2(QVector4D(sunAz, sunEl, wind, self._windSpeed()))
