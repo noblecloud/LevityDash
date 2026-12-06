@@ -647,10 +647,6 @@ class Text(QGraphicsPathItem):
 			animator.stop()
 		old = self._builtText
 		if old is None or old in self._PLACEHOLDERS or self.path().isEmpty() or self.scene() is None or not self.isVisible():
-			try:
-				log.warning(f'no change capture: old={old!r} placeholder={old in self._PLACEHOLDERS} empty={self.path().isEmpty()} scene={self.scene() is not None} visible={self.isVisible()} spec={self._effectiveChange()!r}')
-			except Exception:  # noqa: BLE001 - a diagnostic must never take an update with it
-				pass
 			return None
 		if not enabled():
 			return None
