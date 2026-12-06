@@ -211,3 +211,12 @@ def test_a_preset_can_bring_its_ground(window):
 	_pump(1.5)
 	assert window.state['ground'] == 'light'
 	assert window.state['font'] == 'Roboto'
+
+
+def test_a_preset_without_a_ground_goes_back_to_the_one_picked_by_hand(window):
+	window.setGround('sky')
+	window.loadPreset('Letterpress')
+	_pump(1.0)
+	window.loadPreset('Candy')
+	_pump(1.0)
+	assert window.state['ground'] == 'sky'
