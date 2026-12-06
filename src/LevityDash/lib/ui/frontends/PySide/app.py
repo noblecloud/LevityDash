@@ -369,7 +369,10 @@ class LevityScene(RendererScene):
 			view.viewport().update()
 			layer = getattr(view, 'canvasLayer', None)
 			if layer is not None:  # the Canvas Painter renderer keeps the ground in its retained picture
-				layer.invalidate()
+				if getattr(self, 'skyLayer', None) is None:
+					layer.invalidate()
+				else:  # the sky redraws its own ground (`CloudSky._groundImages`, keyed on `groundVersion`); the items' picture has none
+					layer.update()
 
 	def _themeChanged(self, active):
 		self.refreshBackdrop()

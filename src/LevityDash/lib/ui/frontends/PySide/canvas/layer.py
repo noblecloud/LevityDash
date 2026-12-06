@@ -72,6 +72,10 @@ class CanvasSceneLayer(QCanvasPainterWidget):
 		if self._dirty is None:
 			self.update()
 			return
+		if not regions:
+			# `changed` also fires with no regions after a frame that had nothing new; asking for a frame then made
+			# an empty paint after every real one, and so a steady loop on a scene that never stops changing.
+			return
 		dirty = self._dirty
 		for r in regions or ():
 			dirty = dirty.united(r.adjusted(-_PAD, -_PAD, _PAD, _PAD)) if not dirty.isNull() else r.adjusted(-_PAD, -_PAD, _PAD, _PAD)
