@@ -354,7 +354,12 @@ class Border(QGraphicsPathItem, Stateful, tag=...):
 			tint = (color.redF() * dim, color.greenF() * dim, color.blueF() * dim)
 			amount = glass.tintAmount if glass.tintAmount != 0.22 else color.alphaF()  # an explicit amount wins
 		night = 1.0 - strength
-		return replace(glass, tint=tint, tintAmount=amount * (1.0 - 0.55 * night),
+		# The rim and haze take the colour of the sky's light, the same the clouds are lit with: orange with the sun
+		# low, near white at noon, silver under the moon. A quarter white keeps noon's rim white. Steps of 1/15 (the
+		# GPU path packs 4 bits a channel) keep the face cache from rebuilding for every shade.
+		key = lightlib.sky(light).key
+		color = tuple(round((1.0 - 0.75 * (1.0 - c)) * 15) / 15 for c in key)
+		return replace(glass, tint=tint, color=color, tintAmount=amount * (1.0 - 0.55 * night),
 		               shine=glass.shine * (0.4 + 0.6 * strength), haze=glass.haze * strength, blur=(glass.blur + GLASS_DAY_BLUR) * strength / GLASS_DAY_STRENGTH,
 		               dispersion=glass.dispersion * night, light=toward)
 
