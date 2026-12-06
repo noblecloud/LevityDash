@@ -254,3 +254,23 @@ def test_small_swipe_falls_back_and_hidden_cards_reachable(dashboard, slot):
 		band.wheelEvent(_Wheel(-stride * 1.0))
 	pump(dashboard.app, 0.8)
 	assert band.position == pytest.approx(3.0)
+
+
+def test_a_step_uses_the_pictures_drawn_ahead_and_redraws_a_changed_card(dashboard, slot):
+	"""The wall stuttered right before each slide: `_freeze` drew every card then. They are drawn 0.7 s ahead now,
+	while the band is still (`_preRender`); a card that repaints in between is drawn again at the step."""
+	band = make(slot, mode='step', transition=0.3)
+	pump(dashboard.app, 0.3)
+	band._stopClock()
+	band._preRender()
+	assert band._ready and band._readyKey is not None
+	drawn = dict(band._ready)
+	changed = next(iter(drawn))
+	changed.update()
+	pump(dashboard.app, 0.1)
+	assert changed not in band._ready and band._ready  # it, and only what its repaint touched, is dropped
+	kept = next(iter(band._ready))
+	band._advance()
+	assert band._snapshots[kept].pixmap().cacheKey() == drawn[kept][0].cacheKey()
+	assert band._snapshots[changed].pixmap().cacheKey() != drawn[changed][0].cacheKey()
+	band._stopClock()

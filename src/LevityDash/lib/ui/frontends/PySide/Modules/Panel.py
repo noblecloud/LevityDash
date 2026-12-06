@@ -121,26 +121,38 @@ class _GlassFaces:
 		self._relay = _Relay()  # made on the GUI thread, so `done` is delivered there
 		self._relay.done.connect(self._deliver)
 		self._lock = threading.Lock()
-		self._pending = {}  # border -> (key, job), newest wins
+		self._pending = {}  # (border, tag) -> (key, job), newest wins
 		self._wake = threading.Event()
+		self.pausedUntil = 0.0  # monotonic: a band step under way; numpy here would take the GIL from its frames
 		threading.Thread(target=self._run, name='glass-faces', daemon=True).start()
 
-	def submit(self, border, key, job) -> None:
+	def submit(self, border, key, job, tag=None) -> None:
+		"""Queue a face. `tag` keeps a face built ahead (`Border.prepareFace(ahead=True)`) from replacing the one for
+		where the card is now."""
 		with self._lock:
-			self._pending[border] = (key, job)
+			self._pending[(border, tag)] = (key, job)
 		self._wake.set()
+
+	def pause(self, seconds: float) -> None:
+		"""Start no face for `seconds` (a band step): the build holds the GIL in stretches and the slide drops frames."""
+		self.pausedUntil = max(self.pausedUntil, time.monotonic() + seconds)
+
+	def resume(self) -> None:
+		self.pausedUntil = 0.0
 
 	def _run(self) -> None:
 		from LevityDash.lib.ui import glass as glassFaces
 		import numpy as np
 		while True:
 			self._wake.wait()
+			while time.monotonic() < self.pausedUntil:
+				time.sleep(0.02)
 			with self._lock:
 				if not self._pending:
 					self._wake.clear()
 					continue
-				border, (key, job) = next(iter(self._pending.items()))
-				del self._pending[border]
+				(border, _tag), (key, job) = next(iter(self._pending.items()))
+				del self._pending[(border, _tag)]
 			ground, x, y, w, h, radius, glass, squircle, scale = job
 			try:
 				pixels = np.ascontiguousarray((glassFaces.render(ground, x, y, w, h, radius, glass, squircle)*255 + .5).astype(np.uint8))
@@ -404,9 +416,27 @@ class Border(QGraphicsPathItem, Stateful, tag=...):
 		except Exception:  # noqa: BLE001 - a face is a nicety, never take the card down
 			pass
 
-	def prepareFace(self, dropStale: bool = False) -> None:
+	FACE_CACHE = 4
+
+	def _cachedFace(self, key):
+		cache = getattr(self, '_faceCache', None)
+		return None if cache is None else cache.get(key)
+
+	def _keepFace(self, key, image) -> None:
+		cache = getattr(self, '_faceCache', None)
+		if cache is None:
+			cache = self._faceCache = {}
+		cache.pop(key, None)
+		cache[key] = image
+		while len(cache) > self.FACE_CACHE:
+			cache.pop(next(iter(cache)))
+
+	def prepareFace(self, dropStale: bool = False, ahead: bool = False) -> None:
 		"""Build the face for where this card is right now, at once (no settle wait): a band calls this with the card
-		placed where a step will land it (`Band._prepareFaces`), so the face is ready when it gets there."""
+		placed where a step will land it (`Band._prepareFaces`), so the face is ready when it gets there.
+
+		`ahead`: built well before the step (`Band._prepareAhead`) and only kept (`_faceCache`): the card goes on
+		showing the face for where it is until it lands, then picks this one up without waiting."""
 		scene = self.scene()
 		if scene is None or not hasattr(scene, 'groundArray') or not self.isVisible() or not self._glassed():
 			return
@@ -420,10 +450,13 @@ class Border(QGraphicsPathItem, Stateful, tag=...):
 		glass = self.glassFace() or self._glass
 		key = self._faceKey(rect, origin, scale, glass)
 		face = getattr(self, '_face', None)
-		if face is not None and face[0] == key:
+		if face is not None and face[0] == key or self._cachedFace(key) is not None:
 			return
 		if not self._onScene(scene, rect, origin):
 			return  # not on show there (`_submitFace` would refuse it too)
+		if ahead:
+			self._submitFace((key, rect, origin, scale, glass), tag='ahead')
+			return
 		if dropStale and face is not None:
 			self._face = None
 		self._faceWanted = (key, rect, origin, scale, glass)
@@ -452,6 +485,8 @@ class Border(QGraphicsPathItem, Stateful, tag=...):
 		glass = self.glassFace() or self._glass
 		key = self._faceKey(rect, origin, scale, glass)
 		face = getattr(self, '_face', None)
+		if (face is None or face[0] != key) and (kept := self._cachedFace(key)) is not None:
+			face = self._face = (key, kept)  # built ahead for this place (a band step's landing)
 		if face is None:
 			# Nothing to carry yet: ask once. A held card's key changes every frame of the step, so ask only when
 			# no build is already in flight, or the worker would be handed one job a frame.
@@ -564,8 +599,9 @@ class Border(QGraphicsPathItem, Stateful, tag=...):
 		moved = old is not None and old[0][:2] == key[:2] and old[0][4:] == key[4:]
 		timer.start(self.FACE_SETTLE_MS if moved else 0)
 
-	def _submitFace(self) -> None:
-		wanted = getattr(self, '_faceWanted', None)
+	def _submitFace(self, wanted=None, tag=None) -> None:
+		ahead = wanted is not None
+		wanted = wanted if ahead else getattr(self, '_faceWanted', None)
 		scene = self.scene()
 		if wanted is None or scene is None or not hasattr(scene, 'groundArray'):
 			return
@@ -573,13 +609,16 @@ class Border(QGraphicsPathItem, Stateful, tag=...):
 		if not self._onScene(scene, rect, origin):
 			# Off screen (a band card waiting its turn): the sky there is the edge of the picture smeared out, and a face
 			# built from it came into view brighter or darker than its neighbours, then changed once it had landed.
-			self._faceWanted = None
+			if not ahead:
+				self._faceWanted = None
 			return
 		ground = scene.groundArray(scale)  # read here, on the GUI thread; the worker only gets plain numpy
 		w, h = max(1, round(rect.width()*scale)), max(1, round(rect.height()*scale))
 		x, y = round((origin.x() - scene.sceneRect().x())*scale), round((origin.y() - scene.sceneRect().y())*scale)
 		job = (ground, x, y, w, h, self.radius_px(rect)*scale, glass, self.corners == 'squircle', scale)
-		_glassFaces().submit(self, key, job)
+		if ahead:
+			self._aheadKeys = getattr(self, '_aheadKeys', set()) | {key}
+		_glassFaces().submit(self, key, job, tag)
 
 	@staticmethod
 	def _onScene(scene, rect, origin) -> bool:
@@ -594,6 +633,11 @@ class Border(QGraphicsPathItem, Stateful, tag=...):
 
 	def _receiveFace(self, key, image) -> None:
 		"""A face is ready (GUI thread). Keep it unless the card asked for another since."""
+		self._keepFace(key, image)
+		ahead = getattr(self, '_aheadKeys', None)
+		if ahead and key in ahead:
+			ahead.discard(key)
+			return  # for a place the card is not at yet: `_paintGlass` picks it up there
 		wanted = getattr(self, '_faceWanted', None)
 		if wanted is not None and wanted[0] == key:
 			self._faceWanted = None
