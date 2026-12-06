@@ -536,8 +536,8 @@ void main()
     float cover = 0.0;
     // Draw the high sheet and the two raymarched layers far to near, so any camera height composites right.
     vec3 sunCol = sunTint * mix(7.5, 1.4, storm) * day;
-    vec3 ambTop = mix(vec3(0.52, 0.64, 0.88), vec3(0.42, 0.46, 0.52), storm) * mix(0.05, 1.0, day);
-    ambTop = mix(ambTop, vec3(0.45, 0.40, 0.55) * mix(0.05, 1.0, day), golden * (1.0 - storm));
+    vec3 ambTop = mix(vec3(0.52, 0.64, 0.88), vec3(0.42, 0.46, 0.52), storm) * mix(0.008, 1.0, day);
+    ambTop = mix(ambTop, vec3(0.45, 0.40, 0.55) * mix(0.008, 1.0, day), golden * (1.0 - storm));
     vec3 ambBot = ambTop * vec3(0.80, 0.83, 0.90);
     float phase = mix(hg(mu, 0.6) * 0.6 + hg(mu, -0.25) * 0.4, 1.0 / PI4, storm);
     const float HIGH_ALT = 9.0;
