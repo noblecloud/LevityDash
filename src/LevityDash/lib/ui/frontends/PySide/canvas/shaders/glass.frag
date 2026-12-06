@@ -13,7 +13,8 @@ QC_INCLUDE "customfrag.glsl"
 //
 // data1 = (layer width, layer height, card left, card top) in logical px; a negative height means the sky picture is
 //         stored bottom up (an offscreen canvas on OpenGL), so it is read flipped.
-// data2 = (card width, card height, corner radius, corners + 2 * dpr * 100) in logical px; corners 0 round, 1 squircle
+// data2 = (card width, card height, corner radius, corners + 2 * dpr * 100 + 2048 * light colour (4 bits each, r g b))
+//         in logical px; corners 0 round, 1 squircle
 // data3 = (depth share, bend, dispersion, zoom * 1000 * 4096 + saturate * 1000)
 // data4 = (blur share, tint amount * 1000 * 8192 + light angle * 1000, haze * 1000 * 4096 + shine * 100,
 //          tint as r*65536 + g*256 + b, each 0..255)
@@ -114,7 +115,9 @@ vec3 unpackTint(float packed) {
 }
 
 void main() {
-    float dpr = float(uint(data2.w) >> 1u) / 100.0;
+    float dpr = float((uint(data2.w) >> 1u) & 1023u) / 100.0;
+    uint packedColor = uint(data2.w) >> 11u;
+    vec3 lightColor = vec3(float((packedColor >> 8u) & 15u), float((packedColor >> 4u) & 15u), float(packedColor & 15u)) / 15.0;
     float squircle = float(uint(data2.w) & 1u);
     vec2 card = data2.xy * dpr;
     vec2 half2 = card * 0.5;
@@ -187,7 +190,7 @@ void main() {
     if (haze > 0.0) {
         // A faint grey veil (smoky), a little more toward the top.
         float top = clamp(0.5 - f.y / card.y, 0.0, 1.0);
-        shown = mix(shown, vec3(0.62), haze * (0.16 * x * x + 0.10 * top * x));
+        shown = mix(shown, 0.62 * mix(vec3(1.0), lightColor, 0.35), haze * (0.16 * x * x + 0.10 * top * x));
     }
     if (shine > 0.0) {
         vec2 rr = abs(f) - half2 + rad;
@@ -203,9 +206,9 @@ void main() {
         float p = max(t, 0.0);
         float m = max(-t, 0.0);
         float facing = p * p * 0.9 + m * m * 0.35 + 0.12;
-        shown = mix(shown, vec3(1.0), clamp(band * facing * shine, 0.0, 1.0));
+        shown = mix(shown, lightColor, clamp(band * facing * shine, 0.0, 1.0));
         float hairline = clamp(1.0 + sdf / 1.25, 0.0, 1.0) * (0.08 + 0.13 * o.y * o.y);
-        shown = mix(shown, vec3(1.0), hairline * shine);
+        shown = mix(shown, lightColor, hairline * shine);
     }
     shown = clamp(shown, 0.0, 1.0);
     float alpha = cover * globalAlpha * clipMask();

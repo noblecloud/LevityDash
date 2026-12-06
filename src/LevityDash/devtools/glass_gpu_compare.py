@@ -124,6 +124,7 @@ def cases():
 	for name, light in (('light right-down', (.8, .6)), ('light up', (0.0, -1.0)), ('light left', (-1.0, .0)), ('light down-left', (-.6, .8))):
 		yield f'round {name}', dataclasses.replace(base, light=light), False
 	yield 'squircle d.15 haze.6 disp.7 light right', dataclasses.replace(base, depth=.15, haze=.6, dispersion=.7, light=(1.0, -.3)), True
+	yield 'dawn light colour, haze.6', dataclasses.replace(base, haze=.6, color=(1.0, 2 / 3, 7 / 15)), True
 	yield 'regular (tint #282828 .62 blur .076)', dataclasses.replace(base, tint=(.157, .157, .157), tintAmount=.62, blur=.076), True
 
 

@@ -200,7 +200,8 @@ def setGlassUniforms(brush, layerW, layerH, x, y, cw, ch, radius, exponent, glas
 	haze = min(4095, round(max(0.0, glass.haze) * 1000))
 	shine = min(4095, round(max(0.0, glass.shine) * 100))
 	brush.setData1(QVector4D(layerW, layerH, x, y))
-	brush.setData2(QVector4D(cw, ch, radius, corners + 2 * round(dpr * 100)))
+	cr, cg, cb = (max(0, min(15, round(c * 15))) for c in getattr(glass, 'color', (1.0, 1.0, 1.0)))
+	brush.setData2(QVector4D(cw, ch, radius, corners + 2 * round(dpr * 100) + 2048 * (cr * 256 + cg * 16 + cb)))
 	brush.setData3(QVector4D(glass.depth, glass.bend, glass.dispersion, zoom * 4096 + saturate))
 	brush.setData4(QVector4D(glass.blur, amount * 8192 + round(angle * 1000), haze * 4096 + shine, r * 65536 + g * 256 + b))
 

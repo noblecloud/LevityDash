@@ -17,7 +17,7 @@ from dataclasses import dataclass
 from datetime import datetime, timezone
 from typing import Optional
 
-__all__ = ['Light', 'FIXED', 'current', 'override', 'lean', 'fixed', 'parse']
+__all__ = ['Light', 'SkyLight', 'FIXED', 'current', 'override', 'lean', 'fixed', 'parse', 'sky']
 
 #: How long a light is reused. The sun moves a quarter of a degree a minute: more often is wasted work.
 MAX_AGE = 30.0
@@ -31,6 +31,20 @@ class Light:
 	altitude: float
 	strength: float
 	body: str = 'sun'
+	sun: Optional[float] = None  # the sun's altitude even when the moon (or nothing) is the light; sets the sky's colour
+
+
+@dataclass(frozen=True)
+class SkyLight:
+	"""The colour of the light, for anything that should look lit by the same sky as the clouds.
+
+	``key`` is the direct light (the sun or moon) and ``ambient`` the light of the whole dome, each as linear RGB 0..1
+	with its brightest channel at 1, so it carries the hue only; ``level`` is how bright the dome is (0 night, 1 day).
+	Warm and orange with the sun low, near white by day, a cool silver under the moon.
+	"""
+	key: tuple[float, float, float]
+	ambient: tuple[float, float, float]
+	level: float
 
 
 #: Named fixed lights, as they fall on a screen that looks south: `top` from straight above, `top-left` the classic
@@ -90,14 +104,14 @@ def compute(lat: float, lon: float, now: Optional[datetime] = None) -> Light:
 	alt = math.degrees(float(sun.alt))
 	strength = _smooth((alt + 4.0) / 8.0)
 	if strength > 0:
-		return Light(math.degrees(float(sun.az)), alt, strength, 'sun')
+		return Light(math.degrees(float(sun.az)), alt, strength, 'sun', alt)
 	moon = ephem.Moon(observer)
 	malt = math.degrees(float(moon.alt))
 	lit = float(moon.phase) / 100.0
 	strength = 0.45 * lit * _smooth(malt / 10.0)
 	if strength > 0.02:
-		return Light(math.degrees(float(moon.az)), malt, strength, 'moon')
-	return Light(0.0, 0.0, 0.0, 'none')
+		return Light(math.degrees(float(moon.az)), malt, strength, 'moon', alt)
+	return Light(0.0, 0.0, 0.0, 'none', alt)
 
 
 def current() -> Light:
@@ -136,3 +150,38 @@ def lean(light: Light, facing: Optional[float] = None) -> tuple[float, float]:
 	scale = 1.0 - 0.5 * math.sin(alt)  # 1 at the horizon, half at the zenith
 	norm = math.hypot(dx, dy)
 	return dx / norm * scale, dy / norm * scale
+
+
+def _step(a: float, b: float, x: float) -> float:
+	return _smooth((x - a) / (b - a))
+
+
+def _mix(a, b, t):
+	return tuple(x + (y - x) * t for x, y in zip(a, b))
+
+
+def _hue(c):
+	top = max(c) or 1.0
+	return tuple(round(x / top, 3) for x in c)
+
+
+def sky(light: Optional[Light] = None) -> SkyLight:
+	"""The sky's light colour for ``light`` (the light now by default).
+
+	The same formulas as the cloud shader (`canvas/shaders/clouds.frag`: ``sunTint``, ``ambTop``, ``golden``,
+	``skyDay``), so a glass rim or a text shadow takes the colour the clouds are lit with. Change one, change both.
+	A fixed light is plain daylight.
+	"""
+	light = current() if light is None else light
+	if light.body == 'fixed':
+		alt = 45.0
+	else:
+		alt = light.sun if light.sun is not None else (light.altitude if light.body == 'sun' else -20.0)
+	y = math.sin(math.radians(alt))
+	golden = 1.0 - _step(0.03, 0.35, y)
+	level = _step(-0.20, 0.06, y)
+	key = _mix((1.0, 0.95, 0.86), (1.0, 0.55, 0.28), golden)
+	ambient = _mix((0.52, 0.64, 0.88), (0.64, 0.63, 0.76), golden)
+	if light.body == 'moon' and level < 0.5:
+		key = _mix((0.78, 0.84, 1.0), key, level * 2)  # moonlight is sunlight, but the eye reads it cool and silver
+	return SkyLight(_hue(key), _hue(ambient), round(level, 3))
