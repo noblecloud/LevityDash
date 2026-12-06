@@ -76,14 +76,10 @@ class ClockComponent(Label, tag=...):
 		# self._format = formatStr
 
 		# text = strftime(formatStr)
+		# The `format` property's setter connects `setTime` to whichever clock signal the format needs; connecting
+		# here as well left the clock listening twice, so a tick rebuilt the text a second time and that second
+		# rebuild stopped the `change-animation` the first one had just started (same text, nothing to animate).
 		super(ClockComponent, self).__init__(parent, *args, **kwargs)
-		self.connectTimer()
-		try:
-			log.warning(f'clock build: label spec={getattr(self, "_changeSpec", None)!r} '
-			            f'textBox spec={getattr(self.textBox, "_changeSpec", None)!r} '
-			            f'effective={self.textBox._effectiveChange()!r}')
-		except Exception as error:  # noqa: BLE001 - a diagnostic must never break a build
-			log.warning(f'clock build diagnostic failed: {error!r}')
 
 	def connectTimer(self):
 		connectSignal(self.timer, self.setTime)
