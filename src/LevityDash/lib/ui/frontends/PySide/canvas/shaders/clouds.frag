@@ -351,8 +351,8 @@ vec3 march(vec3 rd, Layer L, int steps, float mu, vec3 sunDir, vec3 sunCol, vec3
             if (L.kind != 2 && L.kind != 5) {
                 float po = 0.16 * (L.top - L.base);
                 float dB = density(p - rd * po + vec3(0.0, po * 0.4, 0.0), L, true);
-                occ = max(exp(-dB * 2.2), 0.28);
-                Ls *= mix(0.62, 1.15, occ);
+                occ = mix(0.6, 1.0, exp(-dB * 1.4));  // a soft dimming: at 0.28 the folds read as dark cuts (Neal, 12-06)
+                Ls *= mix(0.85, 1.08, occ);
             }
             Ls += mix(ambBot, ambTop, h) * (0.55 + 0.45 * h) * mix(0.75, 1.0, L.grey) * occ;
             float s = exp(-d * L.extinction * dt);
