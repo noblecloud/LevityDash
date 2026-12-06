@@ -54,7 +54,7 @@ def main():
 	faces = glassFaces()
 	from dataclasses import replace
 	base = faces.decode('liquid')
-	W, H = 1000, 760
+	W, H = 1000, 1080
 	ground = grid(W, H)
 	maps = {}
 	glass = replace(base, depth=0.2, bend=1.0, dispersion=0.7, tint=(0.42, 0.47, 0.52), tintAmount=0.9, haze=0.6)
@@ -66,6 +66,9 @@ def main():
 		('the ground it reads', maps['big']),
 		('bevel: 0 at the rim, 1 flat', maps['bevel']),
 		('how far the rim pulls', maps['pull'] / max(1e-6, maps['pull'].max())),
+		('UV red (x=U, y=V)', maps['uv_red']),
+		('UV green', maps['uv_green']),
+		('UV blue', maps['uv_blue']),
 		('red sample', maps['red']),
 		('green sample', maps['green']),
 		('blue sample', maps['blue']),

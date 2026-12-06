@@ -172,9 +172,11 @@ def _liquid(big, pad, w, h, rad, sdf, glass: Glass, short, squircle, collect: Op
 	tinted. At the rim the glass also reflects what is just outside it where that is brighter than what it refracts,
 	and catches a key light from the upper left and its echo from the lower right in a thin band."""
 	depth = max(2.0, glass.depth * short)
-	# A rounded rectangle's distance field is only C0 where an edge meets a corner arc: the bevel contours kink
-	# along the 45 degrees between them, which the bend folds into a visible crease. A little blur makes it smooth.
-	sdf = boxBlur(sdf.astype(np.float32), 1.5)
+	# The bevel reads a field whose corner radius is at least its own width. Inset contours of a rounded rectangle
+	# lose their arc once the inset passes the corner radius, and every contour deeper than that is a sharp
+	# rectangle: that corner is the diagonal crease the bend used to fold. With the radius kept at the bevel width
+	# every contour stays an arc, and the slight blur removes the C0 kink where an arc meets a side.
+	sdf = boxBlur(roundedRectDistance(w, h, min(max(rad, depth), min(w, h) / 2), squircle).astype(np.float32), 1.5)
 	soft = boxBlur(big, max(1.0, glass.blur * short * .5))
 	ys, xs = np.mgrid[0:h, 0:w].astype(np.float32)
 	fx, fy = xs + .5 - w / 2, ys + .5 - h / 2
@@ -201,18 +203,23 @@ def _liquid(big, pad, w, h, rad, sdf, glass: Glass, short, squircle, collect: Op
 	# bevel is read from the sharp picture, and the frost fades in as the surface flattens out. Sampling the blurred
 	# picture everywhere made a wide bevel look milky instead of like a lens.
 	frost = x
+	uvs = []
 	for channel, k in enumerate((1.0, 0.0, -1.0)):
 		# Each colour has its own magnification, so the flat middle fringes too, not only where the rim pulls.
 		zk = zoom * (1.0 + .03 * glass.dispersion * k)
 		cx, cy = pad + w / 2 + fx / zk - .5, pad + h / 2 + fy / zk - .5
 		reach = pull * (1 + .08 * glass.dispersion * k * (1 - into))
 		sx, sy = cx - ox * reach, cy - oy * reach
+		uvs.append((sx / max(1, big.shape[1] - 1), sy / max(1, big.shape[0] - 1)))
 		sharp = _bilinear(big[..., channel:channel + 1], sx, sy)[..., 0]
 		fuzzy = _bilinear(soft[..., channel:channel + 1], sx, sy)[..., 0]
 		channels.append(sharp * (1 - frost) + fuzzy * frost)
 	out = np.stack(channels, axis=-1)
 	if collect is not None:
-		collect.update(bevel=x, pull=pull, red=channels[0], green=channels[1], blue=channels[2])
+		collect.update(bevel=x, pull=pull, red=channels[0], green=channels[1], blue=channels[2],
+		               uv_red=np.stack([uvs[0][0], uvs[0][1], np.zeros_like(uvs[0][0])], -1),
+		               uv_green=np.stack([uvs[1][0], uvs[1][1], np.zeros_like(uvs[1][0])], -1),
+		               uv_blue=np.stack([uvs[2][0], uvs[2][1], np.zeros_like(uvs[2][0])], -1))
 	grey = (out @ np.array((.2126, .7152, .0722), np.float32))[..., None]
 	out = np.clip(grey + (out - grey) * glass.saturate, 0, 1)
 	amount = glass.tintAmount * (0.35 + 0.65 * x)  # the rim stays clearer than the middle
