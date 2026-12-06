@@ -226,3 +226,13 @@ def test_clipped_item_is_painted_into_a_picture_with_the_exact_clip(qtbot=None):
 	assert image.width() >= 160
 	assert image.pixelColor(80, 80).alpha() == 255  # the middle
 	assert image.pixelColor(2, 2).alpha() == 0  # the corner the circle cuts off
+
+
+def test_shim_pie_chord_arc_are_drawn_not_missing():
+	from PySide6.QtCore import QRectF
+	shim, _ = _shim()
+	shim.drawPie(QRectF(0, 0, 40, 40), 30 * 16, 120 * 16)
+	shim.drawPie(0, 0, 40, 40, 0, 90 * 16)
+	shim.drawChord(QRectF(0, 0, 40, 40), 0, 180 * 16)
+	shim.drawArc(QRectF(0, 0, 40, 40), 0, 180 * 16)
+	assert not shim.report.missing

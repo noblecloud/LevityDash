@@ -629,6 +629,71 @@ class CanvasPainterShim:
 			r = QRectF(*args)
 		self._shape(lambda c: c.ellipse(r), lambda q: q.addEllipse(r))
 
+	@staticmethod
+	def _arcArgs(args):
+		"""(rect, start, span) in degrees from `(rect, a, b)` or `(x, y, w, h, a, b)`, the angles in 1/16 degrees as QPainter takes them."""
+		if len(args) == 3:
+			rect, a, b = args
+		else:
+			rect, (a, b) = QRectF(*args[:4]), args[4:]
+		return QRectF(rect), a / 16, b / 16
+
+	def drawPie(self, *args):
+		"""A wedge from the centre of the ellipse in `rect` (angles in 1/16 degree, counter-clockwise from 3 o'clock)."""
+		rect, start, span = self._arcArgs(args)
+		path = QPainterPath()
+		path.moveTo(rect.center())
+		path.arcTo(rect, start, span)
+		path.closeSubpath()
+		self.drawPath(path)
+
+	def drawChord(self, *args):
+		"""An arc closed by a straight line between its ends."""
+		rect, start, span = self._arcArgs(args)
+		path = QPainterPath()
+		path.arcMoveTo(rect, start)
+		path.arcTo(rect, start, span)
+		path.closeSubpath()
+		self.drawPath(path)
+
+	def drawArc(self, *args):
+		"""An arc, stroked only."""
+		rect, start, span = self._arcArgs(args)
+		path = QPainterPath()
+		path.arcMoveTo(rect, start)
+		path.arcTo(rect, start, span)
+		self.strokePath(path, self._pen)
+
+	def drawPoint(self, *args):
+		pt = args[0] if len(args) == 1 else QPointF(*args)
+		self.drawPoints([pt])
+
+	def drawPoints(self, points):
+		pts = list(points.toList() if isinstance(points, QPolygonF) else points)
+		w = max(self._pen.widthF(), 1.0)
+		path = QPainterPath()
+		for p in pts:
+			if self._pen.capStyle() == Qt.PenCapStyle.RoundCap:
+				path.addEllipse(QPointF(p), w / 2, w / 2)
+			else:
+				path.addRect(QRectF(p.x() - w / 2, p.y() - w / 2, w, w))
+		old = self._brush
+		self._brush = QBrush(self._pen.color())
+		oldPen, self._pen = self._pen, QPen(Qt.PenStyle.NoPen)
+		self.drawPath(path)
+		self._brush, self._pen = old, oldPen
+
+	def drawLines(self, lines, *_):
+		for ln in lines:
+			self.drawLine(ln)
+
+	def drawConvexPolygon(self, poly, *_):
+		self.drawPolygon(poly)
+
+	def drawRects(self, rects):
+		for r in rects:
+			self.drawRect(QRectF(r))
+
 	def drawLine(self, *args):
 		if len(args) == 1:
 			ln = args[0]
