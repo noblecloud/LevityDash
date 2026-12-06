@@ -118,8 +118,33 @@ Board cards: `glass: {style: liquid, haze: 0.6, tint-amount: 0.9, depth: 0.15, b
 3. The GPU glass brush is still built and still cannot sample a picture. Either remove it, or find a Qt way
    to bind the image (nothing in `QCanvasCustomBrush`'s API suggests one today).
 4. Day-time look of the new bevel has not been compared against the reference yet.
-5. Performance of the CPU face on a large board has not been measured since the per-channel zoom was added
-   (three bilinear reads per pixel instead of one, plus the blurred-height pass).
+5. Performance of the CPU face on a large board has not been measured since the per-channel zoom was added.
+
+## Handoff: performance (Opus)
+
+The face is CPU and built per card, then cached (`Border._face`, keyed on size, position, style, ground
+version). It is rebuilt when the card or the ground changes, and the sky asks the scene to refresh glass at
+most every `glass-refresh` seconds (30 by default). So the cost is in **builds**, not frames — but builds
+got heavier and nothing has been measured.
+
+Where the time goes in `lib/ui/glass.py` `_liquid`, in rough order:
+
+- three `_bilinear` reads per pixel (one per colour) plus a fourth on the flat part (sharp + fuzzy blend),
+  each sampling a `(h + 2·pad) × (w + 2·pad)` image with `np.take`-style fancy indexing — the biggest line;
+- `boxBlur` passes: `soft` over `big` (three passes per axis), the bevel-height blur, and the smoothed field;
+  each is O(n) but allocates float64 cumsums over the padded image;
+- `np.gradient` over the card twice-sized arrays, and the per-pixel `np.hypot`/normalise;
+- the shine block (exponentials and powers over the whole card).
+
+Cheap wins worth trying before anything structural: compute the R/G/B single-channel samples as one 3-channel
+read by stacking the three coordinate fields and sampling once with advanced indexing; skip the `soft` blur
+entirely when `glass.blur == 0` (night) rather than blurring with radius 1; cache `x` and its gradient per
+(card size, depth, radius, squircle) since they depend only on geometry, not on the picture; and measure a
+rebuild with `time.perf_counter` around `glassFaces.render` (there is no timing in the code today).
+
+A rebuild happens on every `skyChanged` too (ground generation moves), which the sky layer triggers for all
+glass cards at once — a board of seven cards rebuilds seven faces together. Measure the wall-clock of one
+`render()` for a 320×420 card first; that number decides whether the work is worth it.
 
 ## Supervisor change from the same session (separate concern)
 
