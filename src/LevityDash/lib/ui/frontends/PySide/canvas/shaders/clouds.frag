@@ -271,7 +271,10 @@ float density(vec3 p, Layer L, bool cheap) {
         // so near puffs overlap and shade the ones behind. A fractal mask clumps them into fields.
         float lift = smoothstep(0.25, 0.75, fbm(vec3(q.xz * 0.35, 21.0), 3)) * 0.55;
         float clump = smoothstep(0.3, 0.65, fbm(vec3(q.xz * 0.18 + 3.0, 31.0), 4));
-        float puff = (1.0 - billow(r, cheap ? 2 : 3)) * smoothstep(0.0, 0.6, cov) * mix(0.55, 1.15, clump);
+        // A heavier cover packs the puffs into a joined deck with small gaps (80% should look like 80%), not
+        // more scattered puffs: the clump floor and the puffs' size both rise with the layer's cover.
+        float packed = smoothstep(0.45, 1.0, L.cover);
+        float puff = (1.0 - billow(r, cheap ? 2 : 3)) * smoothstep(0.0, 0.6, cov) * mix(mix(0.55, 1.0, packed), 1.15, clump) * mix(1.0, 1.35, packed);
         float hb = (h - lift) / 0.45 - 0.1 * (fbm(r * 2.0, 2) - 0.5);
         d = clamp((puff * 1.35 - 0.05 - hb * 0.9) * 4.0, 0.0, 1.0) * smoothstep(0.0, 0.08, hb);
         if (d <= 0.0) return 0.0;
@@ -523,21 +526,27 @@ void main()
     float golden = 1.0 - smoothstep(0.03, 0.35, sunDir.y);
     vec3 sunTint = mix(vec3(1.0, 0.95, 0.86), vec3(1.0, 0.55, 0.28), golden);
 
+    // How much of the sky's own light is up: it outlasts the sun through civil twilight.
+    float skyDay = smoothstep(-0.20, 0.06, sunDir.y);
+
     // Sky.
     float el = clamp(vrd.y, 0.0, 1.0);
     vec3 sky = mix(vec3(0.60, 0.74, 0.90), vec3(0.10, 0.27, 0.62), pow(el, 0.5));
     sky += vec3(1.0, 0.85, 0.65) * pow(max(mu, 0.0), 6.0) * 0.30;
     sky = mix(sky, vec3(0.38, 0.42, 0.48) * (0.75 + 0.35 * el), storm * 0.9);
     sky = mix(sky, mix(vec3(0.98, 0.62, 0.42), vec3(0.30, 0.36, 0.62), pow(el, 0.4)) * (0.55 + 0.6 * pow(max(mu, 0.0), 3.0)), golden * (1.0 - storm));
-    sky *= mix(0.06, 1.0, day);
+    sky *= mix(0.06, 1.0, skyDay);
     // Mode 2 draws only the clouds, premultiplied over nothing, for the app's own sky to show through.
     bool overlay = MODE == 2;
     vec3 col = overlay ? vec3(0.0) : sky;
     float cover = 0.0;
     // Draw the high sheet and the two raymarched layers far to near, so any camera height composites right.
     vec3 sunCol = sunTint * mix(7.5, 1.4, storm) * day;
-    vec3 ambTop = mix(vec3(0.52, 0.64, 0.88), vec3(0.42, 0.46, 0.52), storm) * mix(0.008, 1.0, day);
-    ambTop = mix(ambTop, vec3(0.45, 0.40, 0.55) * mix(0.008, 1.0, day), golden * (1.0 - storm));
+    // The sky's own light outlasts the sun: at sunrise, and through civil twilight, the whole dome is bright
+    // and lights the cloud bodies from above, so they read soft grey with a cast of the sky, not dark lumps
+    // lit only on the sun's side (Neal, 12-06 7 AM, against photos of an altocumulus deck at dawn).
+    vec3 ambTop = mix(vec3(0.52, 0.64, 0.88), vec3(0.42, 0.46, 0.52), storm) * mix(0.008, 1.0, skyDay);
+    ambTop = mix(ambTop, vec3(0.64, 0.63, 0.76) * mix(0.008, 1.0, skyDay), golden * (1.0 - storm));
     vec3 ambBot = ambTop * vec3(0.80, 0.83, 0.90);
     float phase = mix(hg(mu, 0.6) * 0.6 + hg(mu, -0.25) * 0.4, 1.0 / PI4, storm);
     const float HIGH_ALT = 9.0;
@@ -625,14 +634,10 @@ void main()
 
     if (overlay) {
         cover = 1.0 - (1.0 - cover) * transmitLow;
-        // By day the accumulated colour is normalised by the cover, which makes a thin cloud read as its full
-        // colour. After dark that division turns a wisp with 2% cover and 0.8% ambient into white: the night
-        // normalises by nothing, so a thin cloud stays as faint as the light it actually has.
-        // Only after civil twilight: keyed to `day` (which is 0.35 with the sun on the horizon), the night look
-        // reached into sunrise and sunset and made the clouds read dark at dawn (Neal, 12-06 7 AM).
-        float night = 1.0 - smoothstep(-0.12, -0.04, sunDir.y);
-        float norm = mix(cover, 1.0, night);
-        vec3 c = col / max(norm, 1e-4);
+        // The colour is normalised by the cover, so a thin cloud reads as its full colour; how bright that colour
+        // is comes from the light alone (sun and the sky's own light, `ambTop`), so at night it is dark by itself.
+        // (A forced night gate used to stand here: it darkened dawn too. Neal 12-06: let the lighting do it.)
+        vec3 c = col / max(cover, 1e-4);
         c = vec3(1.0) - exp(-c * 1.4);
         c = pow(c, vec3(1.0 / 1.1));
         fragColor = vec4(c * cover, cover) * globalAlpha;
