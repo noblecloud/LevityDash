@@ -273,7 +273,9 @@ class CanvasPainterShim:
 		if self._clip is not None:
 			t = c.getTransform()
 			c.resetTransform()
-			c.setClipRect(self._clip)
+			# An empty clip rectangle means "no clip" to Canvas Painter, but it means "draw nothing" to Qt: a plot on a
+			# page that is scrolled out of its clip showed up as a smear. Clip to a speck outside the canvas instead.
+			c.setClipRect(self._clip if not self._clip.isEmpty() else QRectF(-1e6, -1e6, 1, 1))
 			c.setTransform(t)
 
 	def _clipTo(self, rect: QRectF, op=Qt.ClipOperation.ReplaceClip):
@@ -883,7 +885,8 @@ def _paintScene(scene, shim: CanvasPainterShim, background: QColor = None, rect:
 	canvas = shim.canvas
 	rect = rect or scene.sceneRect()
 	shim.base = canvas.getTransform()
-	regionDevice = shim.base.mapRect(region) if region is not None else None
+	# Whole device pixels, the rectangle the layer cleared: a fractional edge left a one pixel line of the old picture's gap.
+	regionDevice = QRectF(shim.base.mapRect(region).toAlignedRect()) if region is not None else None
 	if region is not None:
 		items = scene.items(region, Qt.ItemSelectionMode.IntersectsItemBoundingRect, Qt.SortOrder.AscendingOrder)
 	else:
@@ -891,7 +894,7 @@ def _paintScene(scene, shim: CanvasPainterShim, background: QColor = None, rect:
 	if background is not None:
 		shim._clip = regionDevice
 		shim._applyClip()
-		shim.fillRect(region if region is not None else rect, QBrush(background))
+		shim.fillRect(shim.base.inverted()[0].mapRect(regionDevice) if region is not None else rect, QBrush(background))
 		_paintStars(scene, shim, rect)
 	option = QStyleOptionGraphicsItem()
 	painted = 0
@@ -918,6 +921,9 @@ def _paintScene(scene, shim: CanvasPainterShim, background: QColor = None, rect:
 		shim._clip = shim.base.mapRect(clip) if clip is not None else None
 		if regionDevice is not None:
 			shim._clip = regionDevice if shim._clip is None else shim._clip.intersected(regionDevice)
+		if shim._clip is not None and shim._clip.isEmpty():  # nothing of it shows (Canvas would read an empty clip as none)
+			canvas.restore()
+			continue
 		shim._applyClip()
 		shim.setTransform(item.sceneTransform())
 		effect = item.graphicsEffect()

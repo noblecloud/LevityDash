@@ -112,11 +112,11 @@ class CanvasSceneLayer(QCanvasPainterWidget):
 		painter.resetTransform()
 		painter.setTransform(view)
 		if region is not None:
-			device = view.mapRect(region)
-			painter.setClipRect(device.adjusted(-1, -1, 1, 1))
+			device = QRectF(view.mapRect(region).toAlignedRect())
+			painter.setClipRect(device)
 			painter.save()
 			painter.resetTransform()
-			painter.clearRect(device.adjusted(-1, -1, 1, 1))
+			painter.clearRect(device)
 			painter.restore()
 		else:
 			painter.clearRect(QRectF(0, 0, self._pixels.width(), self._pixels.height()))
