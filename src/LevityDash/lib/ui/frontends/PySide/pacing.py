@@ -35,6 +35,7 @@ class _Pacing:
 		self.frameTimes: list = []
 		self.wobbles: int = 0
 		self.band: list = []
+		self.bandTimes: list = []
 		self._timer = None
 		self._restore: list = []
 		self._lastPaints: list = []
@@ -104,11 +105,15 @@ class _Pacing:
 			place = Band.place
 
 			def placeWrapped(band, position=None):
+				started = time.perf_counter()
 				try:
-					pacing.band.append(time.perf_counter())
-				except Exception:  # noqa: BLE001
-					pass
-				return place(band) if position is None else place(band, position)
+					return place(band) if position is None else place(band, position)
+				finally:
+					try:
+						pacing.band.append(time.perf_counter())
+						pacing.bandTimes.append(time.perf_counter() - started)
+					except Exception:  # noqa: BLE001
+						pass
 
 			Band.place = placeWrapped
 			self._restore.append(lambda: setattr(Band, 'place', place))
@@ -130,13 +135,16 @@ class _Pacing:
 			times, self.frameTimes = self.frameTimes, []
 			wobbles, self.wobbles = self.wobbles, 0
 			band, self.band = self.band, []
+			bandTimes, self.bandTimes = self.bandTimes, []
 			gaps = [b - a for a, b in zip(paints, paints[1:])]
 			slowest = f'{max(gaps) * 1000:6.1f}' if gaps else '     -'
 			gap = f'{sorted(gaps)[len(gaps)//2] * 1000:5.1f}' if gaps else '    -'
 			worst = f'{max(times) * 1000:6.1f}' if times else '     -'
 			mean = f'{sum(times) / len(times) * 1000:6.1f}' if times else '     -'
 			_say(f'[pacing] t={now - self.started:5.0f}s paints {len(paints):3d} gap {gap} worst {slowest} ms | '
-			     f'anim frames {len(frames):3d} mean {mean} worst {worst} ms | band {len(band):3d} | wobble {wobbles:3d}')
+			     f'anim frames {len(frames):3d} mean {mean} worst {worst} ms | band {len(band):3d} '
+			     f'mean {(sum(bandTimes) / len(bandTimes) * 1000) if bandTimes else 0:5.1f} '
+			     f'worst {(max(bandTimes) * 1000) if bandTimes else 0:6.1f} ms | wobble {wobbles:3d}')
 			if now - self.started >= self.seconds:
 				self.finish()
 		except Exception as error:  # noqa: BLE001
