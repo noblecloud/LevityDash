@@ -10,7 +10,10 @@ counted) records, per item class:
   re-rasterise;
 * `update` - how many times an item announced a change. That is the repaint a frame is spent on even
   when nothing visible moved;
-* `changed` - scene-level dirty rects, and the class of the visible items inside them.
+* `changed` - scene-level dirty rects, and the class of the visible items inside them;
+* `callers` - who asked for a scene or viewport repaint, with the Python stack that did it (a full-scene
+  dirty rect only says *that* the window repaints, not what caused it);
+* `items` - the individual items that spent the most time in `paint`, with their size and cache mode.
 
 Diagnostic only, off unless the variable is set. Every hook is wrapped: a probe that raises inside a
 paint would blank the dashboard.
@@ -56,6 +59,9 @@ class _PaintStats:
 		self.textPaints: collections.Counter = collections.Counter()
 		self.textTime: collections.Counter = collections.Counter()
 		self.updateArea: collections.Counter = collections.Counter()
+		self.itemStats: dict = {}          # id(item) -> [name, paints, seconds, (w, h), cache mode]
+		self.callers: collections.Counter = collections.Counter()
+		self.stacks: dict = {}             # caller signature -> one stack, the first time it was seen
 		self.on = False
 
 	def install(self):
@@ -88,6 +94,19 @@ class _PaintStats:
 				stats.paintTime[key] += took
 				if took > stats.paintWorst.get(key, 0.0):
 					stats.paintWorst[key] = took
+				try:
+					entry = stats.itemStats.get(id(item))
+					if entry is None:
+						rect = item.boundingRect()
+						try:
+							cache = item.cacheMode().name
+						except Exception:  # noqa: BLE001
+							cache = '?'
+						entry = stats.itemStats[id(item)] = [key, 0, 0.0, (round(rect.width(), 1), round(rect.height(), 1)), cache]
+					entry[1] += 1
+					entry[2] += took
+				except Exception:  # noqa: BLE001
+					pass
 
 		def updateWrapped(item, *args):
 			if stats.on:
@@ -111,12 +130,63 @@ class _PaintStats:
 		QGraphicsItem.update = updateWrapped
 		QGraphicsItem._perf17Wrapped = True
 
+	def _note(self, kind: str, extra: str = '') -> None:
+		"""One repaint request, attributed to the first Python frame in LevityDash that asked for it."""
+		try:
+			if not self.on:
+				return
+			frames = [f for f in traceback.extract_stack(limit=16)[:-2]
+			          if 'PySide6' not in f.filename and 'dirtyprobe' not in f.filename]
+			if not frames:
+				return
+			last = frames[-1]
+			sig = f'{kind}{extra} <- {os.path.basename(last.filename)}:{last.name}'
+			self.callers[sig] += 1
+			if sig not in self.stacks:
+				self.stacks[sig] = traceback.format_list(frames[-6:])
+		except Exception:  # noqa: BLE001
+			pass
+
+	def installRepaintHooks(self) -> None:
+		"""Scene invalidate/update and the view's own `viewport().update()`, each with its caller's stack."""
+		from PySide6.QtWidgets import QGraphicsScene, QGraphicsView, QWidget
+		if getattr(QGraphicsScene, '_perf17RepaintWrapped', False):
+			return
+		invalidate, sceneUpdate, widgetUpdate = QGraphicsScene.invalidate, QGraphicsScene.update, QWidget.update
+		stats = self
+
+		def invalidateWrapped(scene, rect, layers=None):
+			stats._note('scene.invalidate', f' {rect.width():.0f}x{rect.height():.0f}')
+			return invalidate(scene, rect) if layers is None else invalidate(scene, rect, layers)
+
+		def sceneUpdateWrapped(scene, rect=None):
+			stats._note('scene.update', '' if rect is None else f' {rect.width():.0f}x{rect.height():.0f}')
+			return sceneUpdate(scene) if rect is None else sceneUpdate(scene, rect)
+
+		def widgetUpdateWrapped(widget, *args):
+			try:
+				parent = widget.parent()
+				if stats.on and isinstance(parent, QGraphicsView) and parent.viewport() is widget:
+					stats._note('viewport.update')
+			except Exception:  # noqa: BLE001
+				pass
+			return widgetUpdate(widget, *args)
+
+		QGraphicsScene.invalidate = invalidateWrapped
+		QGraphicsScene.update = sceneUpdateWrapped
+		QWidget.update = widgetUpdateWrapped
+		QGraphicsScene._perf17RepaintWrapped = True
+
 	def report(self, elapsed: float) -> list:
 		lines = ['[paint] item class: setPath()/s | update()/s']
 		rows = sorted(self.paintTime.items(), key=lambda kv: -kv[1])[:18]
 		lines += ['[update] ' + f'{n} {where}' for where, n in self.updateCallers.most_common(15)]
 		lines += ['[text] ' + f'{n / elapsed:.1f}/s {self.textTime[k] / elapsed * 1000:.0f} ms/s {k}'
 		          for k, n in self.textPaints.most_common(12)]
+		worst = sorted(self.itemStats.values(), key=lambda e: -e[2])[:12]
+		lines += ['[worst] ' + f'{e[2] / elapsed * 1000:7.1f} ms/s {e[1] / elapsed:6.1f}/s {e[3][0]:.0f}x{e[3][1]:.0f} {e[4]} {e[0]}'
+		          for e in worst]
+		lines += ['[repaint] ' + f'{n / elapsed:6.1f}/s {sig}' for sig, n in self.callers.most_common(14)]
 		keys = set(self.updates) | set(self.setPaths)
 		for key in sorted(keys, key=lambda k: -(self.setPaths[k] + self.updates[k]))[:20]:
 			lines.append(f'{self.setPaths[key] / elapsed:8.1f}/s | {self.updates[key] / elapsed:7.1f}/s  {key}')
@@ -137,6 +207,7 @@ class _Probe:
 	def start(self) -> None:
 		try:
 			self.stats.install()
+			self.stats.installRepaintHooks()
 			self.stats.on = True
 			self._hide()
 			self._countTextPaints()
@@ -225,8 +296,12 @@ class _Probe:
 				        f'{name}={count}' for name, count in self.classes.most_common(14))]
 			_say('\n'.join(lines))
 			if self.path:
+				stacks = {sig: ''.join(self.stats.stacks.get(sig, [])) for sig in list(self.stats.callers)[:24]}
+				_say('[dirty] stacks:\n' + '\n'.join(f'{sig}\n{stack}' for sig, stack in stacks.items()))
 				with open(self.path, 'w') as f:
 					json.dump({'events': self.events, 'elapsed': elapsed, 'classes': self.classes.most_common(),
+					           'callers': self.stats.callers.most_common(), 'stacks': stacks,
+					           'items': sorted(self.stats.itemStats.values(), key=lambda e: -e[2])[:40],
 					           'paints': self.stats.paints.most_common(), 'paint_s': self.stats.paintTime.most_common(),
 					           'paint_worst': {k: round(v, 5) for k, v in self.stats.paintWorst.items()},
 					           'updates': self.stats.updates.most_common(), 'rects': self.areas,
@@ -252,6 +327,8 @@ def install(view, seconds: Optional[float] = None) -> Optional[_Probe]:
 	if scene is None:
 		return None
 	probe = _Probe(scene, os.environ.get('LEVITY_DIRTY_LOG', '').strip())
+	if probe.path:  # two windows in one run must not overwrite each other's report
+		probe.path = f'{probe.path}.{os.getpid()}'
 
 	from PySide6.QtCore import QTimer
 	QTimer.singleShot(int(max(delay, 0.0) * 1000), probe.start)
