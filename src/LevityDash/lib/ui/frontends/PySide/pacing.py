@@ -138,6 +138,15 @@ class _Pacing:
 	def start(self) -> None:
 		from PySide6.QtCore import QTimer
 		self.wrap()
+		if os.environ.get('LEVITY_PACING_STACKS', '').strip() not in ('', '0'):
+			# A block long enough to lose frames is invisible in a per-second count: ask faulthandler what the
+			# GUI thread was doing, from its own watchdog thread, every couple of seconds.
+			try:
+				import faulthandler
+				faulthandler.dump_traceback_later(2.0, repeat=True)
+				self._restore.append(lambda: faulthandler.cancel_dump_traceback_later())
+			except Exception:  # noqa: BLE001
+				pass
 		self._timer = QTimer(self.view)
 		self._timer.setInterval(1000)
 		self._timer.timeout.connect(self.report)
