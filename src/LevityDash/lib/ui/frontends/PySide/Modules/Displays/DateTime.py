@@ -78,6 +78,12 @@ class ClockComponent(Label, tag=...):
 		# text = strftime(formatStr)
 		super(ClockComponent, self).__init__(parent, *args, **kwargs)
 		self.connectTimer()
+		try:
+			log.warning(f'clock build: label spec={getattr(self, "_changeSpec", None)!r} '
+			            f'textBox spec={getattr(self.textBox, "_changeSpec", None)!r} '
+			            f'effective={self.textBox._effectiveChange()!r}')
+		except Exception as error:  # noqa: BLE001 - a diagnostic must never break a build
+			log.warning(f'clock build diagnostic failed: {error!r}')
 
 	def connectTimer(self):
 		connectSignal(self.timer, self.setTime)
