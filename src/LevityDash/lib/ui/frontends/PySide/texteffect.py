@@ -549,7 +549,7 @@ class TextEffectLayer:
 		H, W = blob.shape
 		rgb = np.empty((H, W, 3), np.float32)
 		rgb[:] = (ink.redF(), ink.greenF(), ink.blueF())
-		if bevel is not None and effect.shading == 'surface' or effect.gloss > 0 or effect.rim > 0:
+		if bevel is not None and effect.shading == 'surface' or effect.gloss > 0 or effect.rim > 0 or effect.core is not None:
 			rgb = self._gooSurface(rgb, blob, effect, bevel, px)
 		elif bevel is not None:
 			rgb = self._gooStrips(rgb, blob, bevel, px)
@@ -655,6 +655,8 @@ class TextEffectLayer:
 		dome = (effect.dome if effect.dome is not None else 1.7 * (bevel.depth if bevel is not None else 0.04)) * px
 		dome = max(1.5, dome)
 		inside = distance_transform_edt(blob > 0.5) + (blob - 0.5).clip(-0.5, 0.5)   # sub-pixel from the soft edge
+		if effect.core is not None and effect.coreAmount > 0:
+			rgb = self._gooCore(rgb, inside, effect, px)
 		u = np.clip(inside / dome, 0.0, 1.0)
 		z = effect.relief * dome * np.sqrt(np.clip(1.0 - (1.0 - u) ** 2, 0.0, 1.0))
 		soft = 0.18 * dome + (bevel.spread * px if bevel is not None else 0.0)
@@ -684,6 +686,21 @@ class TextEffectLayer:
 			fresnel = (1.0 - nz) ** 3
 			out = out + (1.0 - out) * np.clip(effect.rim * fresnel, 0.0, 1.0)[..., None]
 		return np.clip(out, 0.0, 1.0).astype(np.float32)
+
+	@staticmethod
+	def _gooCore(rgb, inside, effect: TextEffect, px: float):
+		"""A lava lamp's glow: the ink turns toward `core` with depth into the blob, so the middle of each stroke, the
+		part facing you, is the core colour and the edges keep the ink. Smoothed, so a thick join glows more than a
+		thin stroke, as light through a deeper body of liquid would."""
+		import numpy as np
+		from scipy.ndimage import gaussian_filter
+		reach = max(1.0, effect.coreDepth * px)
+		t = np.clip(inside / reach, 0.0, 1.0)
+		t = gaussian_filter(t, 0.35 * reach)
+		t = t * t * (3.0 - 2.0 * t) * effect.coreAmount
+		core = _colour(effect.core, QColor(255, 230, 160))
+		coreRGB = np.array([core.redF(), core.greenF(), core.blueF()], np.float32)
+		return rgb + (coreRGB - rgb) * t[..., None]
 
 	def _gooStrips(self, rgb, blob, bevel: TextEffect, px: float):
 		"""The flat bevel's nested strips, taken from the goo blob's own mask (`shading: strips`)."""
