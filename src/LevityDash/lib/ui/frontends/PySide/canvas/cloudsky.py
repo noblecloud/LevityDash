@@ -527,9 +527,7 @@ class CloudSky(QObject):
 		if scene is None or not getattr(scene, '_glassBorders', None):
 			return
 		self._glassAt = now + max(1.0, self.o.get('glass-refresh', 30.0))
-		if not self.framebufferIsSky:
-			return  # `_composeSnapshot` ran for this frame; the picture's arrival (`_grabDone`) tells the scene
-		QTimer.singleShot(0, scene.skyChanged)
+		# `_composeSnapshot` ran for this frame; the picture's arrival (`_grabDone`) tells the scene.
 
 	def drawsGlass(self, glass) -> bool:
 		"""Whether this layer draws a card of this glass (liquid, with the shader built), so the view's border paints nothing."""
@@ -679,9 +677,15 @@ class CloudSky(QObject):
 
 	def _composeSnapshot(self, painter) -> None:
 		"""Draw the whole sky (clouds, stars, contrails) into a canvas of its own at device resolution, for `snapshot`.
-		Only when a frost card wants it, and only on a new frame."""
+		Only when a glass card wants it (or none has a picture yet), and only on a new frame.
+
+		Always this way, also when the framebuffer is only the sky: `grabFramebuffer` there was a synchronous GPU
+		read-back on the GUI thread, 2.2 s cold and ~170 ms warm on the 2014 wall, and every glass face built after a
+		band step waited on it. This read-back is asynchronous (`_requestGrab`), so the GUI thread never waits."""
 		scene = self.view.scene()
-		if self.framebufferIsSky or scene is None or not getattr(scene, '_glassBorders', None) or time.monotonic() < self._glassAt:
+		if scene is None or time.monotonic() < self._glassAt:
+			return
+		if self._grabbed is not None and not getattr(scene, '_glassBorders', None):
 			return
 		ratio = self.devicePixelRatioF()
 		pixels = QSize(max(1, round(self.width() * ratio)), max(1, round(self.height() * ratio)))
@@ -711,6 +715,7 @@ class CloudSky(QObject):
 	def _requestGrab(self):
 		try:
 			self.widget.grabCanvas(self._composed, self, self._grabDone)
+			self.widget.update()  # the read-back completes in the next frame, so make sure there is one
 		except Exception as error:  # noqa: BLE001 - glass falls back to the plain ground
 			self._grabPending = False
 			log.debug(f'snapshot grab: {error!r}')
@@ -727,22 +732,15 @@ class CloudSky(QObject):
 
 	def snapshot(self, width, height):
 		"""The sky as it is drawn now (ground, clouds, stars, contrails) as a QImage of `width` x `height`, or None before the first frame.
-		Kept per frame, since reading the framebuffer back is a GPU stall."""
+		Kept until the next read-back lands: it is never read synchronously, since that is a GPU stall on the GUI thread."""
 		if self._accumImage is None or self.frameId == 0:
 			return None
-		key = (self.frameId if self.framebufferIsSky else id(self._grabbed), width, height)
+		key = (id(self._grabbed), width, height)
 		if self._snap is not None and self._snap[0] == key:
 			return self._snap[1]
 		try:
-			if self.framebufferIsSky:
-				import os
-				_t = time.perf_counter()
-				image = self.widget.grabFramebuffer()
-				if os.environ.get('LEVITY_GLASS_DEBUG', ''):
-					print(f'[ground] framebuffer grab {width}x{height}: {(time.perf_counter() - _t) * 1000:.0f} ms', flush=True)
-			else:
-				# Read back from the sky's own canvas, so the items are not in it; None until the first one arrives.
-				image = self._grabbed
+			# The sky's own composed canvas, read back asynchronously (`_composeSnapshot`); None until the first arrives.
+			image = self._grabbed
 		except Exception as error:  # noqa: BLE001 - glass falls back to the plain ground
 			log.debug(f'snapshot: {error!r}')
 			return None

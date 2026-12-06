@@ -402,6 +402,27 @@ class Border(QGraphicsPathItem, Stateful, tag=...):
 		except Exception:  # noqa: BLE001 - a face is a nicety, never take the card down
 			pass
 
+	def prepareFace(self) -> None:
+		"""Build the face for where this card is right now, at once (no settle wait): a band calls this with the card
+		placed where a step will land it (`Band._prepareFaces`), so the face is ready when it gets there."""
+		scene = self.scene()
+		if scene is None or not hasattr(scene, 'groundArray') or not self.isVisible() or not self._glassed():
+			return
+		layer = getattr(scene, 'skyLayer', None)
+		if layer is not None and hasattr(layer, 'drawsGlass') and layer.drawsGlass(self._glass):
+			return  # `[Sky] gpu-glass`: the layer draws the face wherever the card is
+		rect = self.path().boundingRect()
+		origin = self.mapToScene(rect.topLeft())
+		view = (scene.views() or [None])[0]
+		scale = round((view.transform().m11() if view is not None else 1.0) * (view.devicePixelRatioF() if view is not None else 1.0), 2) or 1.0
+		glass = self.glassFace() or self._glass
+		key = self._faceKey(rect, origin, scale, glass)
+		face = getattr(self, '_face', None)
+		if face is not None and face[0] == key:
+			return
+		self._faceWanted = (key, rect, origin, scale, glass)
+		self._submitFace()
+
 	def _paintGlass(self, painter) -> None:
 		"""The face of the card: the scene's ground behind it, blurred and bent (`lib/ui/glass.py`), drawn as one image.
 
@@ -543,11 +564,24 @@ class Border(QGraphicsPathItem, Stateful, tag=...):
 		if wanted is None or scene is None or not hasattr(scene, 'groundArray'):
 			return
 		key, rect, origin, scale, glass = wanted
+		if not self._onScene(scene, rect, origin):
+			# Off screen (a band card waiting its turn): the sky there is the edge of the picture smeared out, and a face
+			# built from it came into view brighter or darker than its neighbours, then changed once it had landed.
+			self._faceWanted = None
+			return
 		ground = scene.groundArray(scale)  # read here, on the GUI thread; the worker only gets plain numpy
 		w, h = max(1, round(rect.width()*scale)), max(1, round(rect.height()*scale))
 		x, y = round((origin.x() - scene.sceneRect().x())*scale), round((origin.y() - scene.sceneRect().y())*scale)
 		job = (ground, x, y, w, h, self.radius_px(rect)*scale, glass, self.corners == 'squircle', scale)
 		_glassFaces().submit(self, key, job)
+
+	@staticmethod
+	def _onScene(scene, rect, origin) -> bool:
+		"""Whether most of a card at `origin` (scene) is inside the scene, so the sky behind it is really there."""
+		from PySide6.QtCore import QRectF
+		box = QRectF(origin, rect.size())
+		inside = box.intersected(scene.sceneRect())
+		return box.width() * box.height() > 0 and inside.width() * inside.height() >= 0.9 * box.width() * box.height()
 
 	def _receiveFace(self, key, image) -> None:
 		"""A face is ready (GUI thread). Keep it unless the card asked for another since."""
