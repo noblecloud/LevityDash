@@ -72,3 +72,66 @@ minus `tests/wire` run before the merge.
 `dev` at 93f8deae (the merge), both windows up on the supervisor, the home window logging 154-179 paints per 10 s at
 5.3-6.1 ms mean (p95 5.8) and 8.5% of the window painted — a normal run, no probe or sampler env. Footprint ~1.0 GB
 (peak 1.33 GB) with 391 MB of it reusable malloc space, steady over minutes rather than growing.
+
+## Band step stall — 2026-12-06, second pass (branch `perf/display-17`, NOT merged)
+
+Paint cost was already fixed and is not reopened. This pass named the 2.5 s block at every band step.
+
+### Measured cause (wall, `LEVITY_PACING=70 LEVITY_PACING_STEPS=1`)
+
+`LEVITY_PACING_STEPS=1` prints one line per step: `advance`, `_freeze`, every paint (its duration and the share of the
+window it covered), every `place`, `_arrive`, each as ms since the one before. Before any fix, a step read:
+
+    [step] 2511 ms, worst interval 2417 before paint | advance +0 _freeze +1(7.9) paint +17(4ms 4%) place +12(2.8)
+           paint +2417(53ms 100%) place +62(3.0) arrive +3 _thaw +0(5.5) place +5(0.1)
+
+So `place`/`_freeze`/`_thaw` are 3-8 ms as before; each frame's `paintEvent` is 20-50 ms; the 200-2400 ms sits
+**between** paints, in C++ (`sample`: `QWidgetRepaintManager::flush -> rhiFlush -> QImage::detach/copy` 1.1 s,
+`-[_MTLCommandBuffer waitUntilCompleted]` 0.8 s, `QLatch::waitInternal` 0.4 s per 12 s). A frame is a whole-window
+composite (share 90-100%) because a band card's liquid face is drawn by the sky layer: every `place()` called
+`layer.update()` (`Band.place`), and one layer frame redraws the whole sky plus five glass shader fills. A/B on the
+wall: with `LEVITY_CLOUDS=0` the same step ran 18 places in 900 ms at 6-40 ms a frame; with
+`LEVITY_GPU_GLASS=0` it ran 8 places at 46-60 ms.
+
+Second, independent cost found on the way: `LevityScene.groundArray()` reads the sky back with
+`CloudSky.snapshot()` → `QWidget.grabFramebuffer()`; **the first such read-back costs 2219 ms** on the wall (later ones
+170-280 ms), plus 12-110 ms of float conversion. Anything that builds a glass face inside a step inherits that stall.
+
+### Changed (commits on `perf/display-17`)
+
+- `6c98aec6` a band marks `_stepping` for the length of a step; while it is set its borders draw the face they carry
+  (`Border.glassHeld`, a CPU image from `lib/ui/glass.py`) instead of leaving it to the layer, so glass cards are
+  snapshotted like any other card and the slide is a few blits; `Band.place` stops asking the layer for a frame, and
+  `CloudSky._glassCards` stops drawing those panes. The layer draws the real faces again when the step ends.
+- `c58da04e` `Band._restart` warms each card's carried face while the board loads, so the 2.2 s first read-back lands
+  at load and never inside a step (`Border.carriedFace` asks for nothing once a face exists).
+- `af5ccc77` `_checkGlass` repaints only the cards that came or went, not the whole window.
+- `5f5e8e3b`, `7b3f7dce` probes: the per-step trace (`LEVITY_PACING_STEPS`), and `LEVITY_GLASS_DEBUG=1` timing of the
+  ground read-back. Both env-gated, off by default.
+
+### Where it got to (steady steps, wall, trace on)
+
+    [step]  973 ms, ~14 places, worst interval 108 before paint
+    [step]  995 ms, ~13 places, worst interval 133 before place
+    [step]  967 ms, ~13 places, worst interval 136 before paint
+
+Against the bar (>= 12 place frames, worst gap < 100 ms) this is **not met yet**: frames are there and most gaps are
+1-30 ms, but one or two ~110-190 ms intervals remain per step, and the **first step after a load is still 1-2.5 s**
+(cold: first snapshot of these cards, `_freeze` 300 ms, one 387-1058 ms frame). Two runs also showed a single
+1.9-2.0 s interval mid-step with `band` that had not yet placed — not explained yet.
+
+### Open, recorded not fixed
+
+- **Owner, new:** the card glass effect disappears right *after* a slide finishes, and the cards get **darker just
+  before** a slide starts. Both arrived after `063eb463 fix(Glass): a card keeps its face while it moves` (merged in
+  `2a0204e9`); the owner says the liquid glass was smooth on the wall before that. First suspect for the next reader:
+  `Border._paintGlass` now draws the last face whenever the key differs at all — a face built under a different
+  light/sky is darker (the night/`strength` terms in `glassFace`), and on the wall a rebuild after a step can take
+  seconds, so a stale, dark face reads as the effect vanishing. The narrower rule to try: reuse the face only when the
+  key differs in **origin alone**, else fall through to the stand-in (`_paintStandIn`).
+- The `LEVITY_GLASS_DEBUG` prints in `app.py`/`cloudsky.py` are diagnostic scaffolding, safe to drop.
+
+### Wall
+
+Left on a normal `nohup .venv/bin/LevityDash-run`, no probe env, supervisor 200, home and map windows 200, home
+frontend 42% CPU / 1.2 GB, no traceback in the run's log. `dev` is untouched by this pass.
