@@ -69,6 +69,9 @@ Grouped as the lab groups them, in the order the picture is built. Every size is
 | `shine` | Surface, 0 to 1 (0.6): how tight the highlight is, from broad satin to a pin-point. |
 | `rim` | Surface, 0 to 2 (0): light where the surface turns away at the edge, as a liquid glows at its rim. |
 | `ambient` | Surface, 0 to 1 (0): lifts the shaded side. |
+| `core` | A colour the middle of the liquid glows toward, like a lava lamp: the thick, front-facing middle of each stroke turns to it and the edges keep the ink. Unset: none. A lighter, warmer core than the ink reads as light inside the liquid. |
+| `core-depth` | 0 to 0.5 (0.14): how far in from the edge the core colour is reached. Past half a stroke's width only the thickest middles and the joins reach it, which gives the slow lava-lamp fade. |
+| `core-amount` | 0 to 1 (1): how far toward `core` the middle goes. |
 | `strength` | 0 to 1: the blob's opacity. |
 | `wobble`, `wobble-size`, `wobble-speed`, `wobble-frames` | How far the liquid's outer edge wobbles, the size of a ripple, ripples a second, and pictures in the loop (10). The letters never move, only the liquid past them. |
 

@@ -17,7 +17,7 @@ from LevityDash.lib.ui.frontends.PySide.Modules.Displays.polar.draw import (
 from LevityDash.lib.ui.frontends.PySide.Modules.Displays.polar import glyphs as glyphSet
 from LevityDash.lib.ui.frontends.PySide.Modules.Displays.polar.geometry import compassName, niceStep, polarPoint
 
-__all__ = ['Blip', 'drawRadar', 'label', 'plotCircleFor', 'plotted', 'ringValues']
+__all__ = ['Blip', 'drawRadar', 'drawSweep', 'label', 'plotCircleFor', 'plotted', 'ringValues', 'sweepBounds']
 
 
 @dataclass(frozen=True)
@@ -237,9 +237,13 @@ def drawRadar(
 	colorFor: Callable[[float], QColor], labels: int, altitudes: bool = True, sweep: Optional[float] = None,
 	unit: str = 'nmi', legend: bool = True, glyphs: bool = True, glyphScale: float = 1.0,
 	paths: Optional[Sequence[Sequence[tuple]]] = None, facing: float = 0.0,
-	basemap: Optional[QImage] = None, basemapCredit: Optional[str] = None,
+	basemap: Optional[QImage] = None, basemapCredit: Optional[str] = None, part: str = 'all',
 ) -> None:
 	"""The disc, rings, spokes and compass, then the blips nearest first, the nearest ``labels`` named.
+
+	``part`` splits the picture round the sweep, so a turning sweep need not repaint the rest: ``under`` is the disc,
+	the basemap, the spokes, rings and compass; ``over`` is the trails, blips, names, ring labels and legend; ``all``
+	(the default) is both with the sweep between them, the same picture.
 
 	``glyphs`` draws each blip as a silhouette of its kind (`glyphs.classify`) turned to its heading; off, a dot with
 	a tail. ``glyphScale`` multiplies the silhouette, so a dashboard can ask for larger traffic than the radius alone
@@ -259,7 +263,19 @@ def drawRadar(
 	if radius < 12 or top <= 0:
 		return
 	toRadius = lambda value: radius * min(value / top, 1.0)
+	if part != 'over':
+		_drawUnder(painter, look, cx, cy, radius, top, rings, compass, fontPx, facing, basemap, toRadius)
+	if part == 'under':
+		return
+	if part == 'all' and sweep is not None:
+		_drawSweep(painter, look, cx, cy, radius, sweep, facing)
+	_drawOver(
+		painter, look, rect, cx, cy, radius, top, rings, blips, colorFor, labels, altitudes, unit, legend, glyphs,
+		glyphScale, paths, facing, basemap, basemapCredit, fontPx, toRadius,
+	)
 
+
+def _drawUnder(painter, look, cx, cy, radius, top, rings, compass, fontPx, facing, basemap, toRadius) -> None:
 	# The disc: a faint glow that deepens toward the rim, so the edge reads as a screen.
 	glow = QRadialGradient(QPointF(cx, cy), radius)
 	glow.setColorAt(0.0, _alpha(look.accent, 0.04))
@@ -289,19 +305,53 @@ def drawRadar(
 	painter.drawEllipse(QPointF(cx, cy), radius, radius)
 	_radarCompass(painter, look, cx, cy, radius, compass, fontPx, facing)
 
-	if sweep is not None:
-		turn = plotted(sweep, facing)
-		wedge = QConicalGradient(QPointF(cx, cy), _qtAngle(turn) + 0.0)
-		# QConicalGradient runs anticlockwise from its angle, so the trail (behind a clockwise sweep) is 0 to 0.12.
-		wedge.setColorAt(0.0, _alpha(look.accent, 0.38))
-		wedge.setColorAt(0.12, _alpha(look.accent, 0.0))
-		wedge.setColorAt(1.0, _alpha(look.accent, 0.0))
-		painter.setPen(Qt.PenStyle.NoPen)
-		painter.setBrush(QBrush(wedge))
-		painter.drawEllipse(QPointF(cx, cy), radius, radius)
-		painter.setPen(QPen(_alpha(look.accent, 0.9), max(1.0, radius * 0.005)))
-		painter.drawLine(QPointF(cx, cy), QPointF(*polarPoint(cx, cy, radius, turn)))
 
+#: How much of the circle the sweep's fading trail covers, as a share of a turn.
+_TRAIL = 0.12
+
+
+def _drawSweep(painter, look, cx, cy, radius, sweep, facing) -> None:
+	turn = plotted(sweep, facing)
+	wedge = QConicalGradient(QPointF(cx, cy), _qtAngle(turn) + 0.0)
+	# QConicalGradient runs anticlockwise from its angle, so the trail (behind a clockwise sweep) is 0 to 0.12.
+	wedge.setColorAt(0.0, _alpha(look.accent, 0.38))
+	wedge.setColorAt(_TRAIL, _alpha(look.accent, 0.0))
+	wedge.setColorAt(1.0, _alpha(look.accent, 0.0))
+	painter.setPen(Qt.PenStyle.NoPen)
+	painter.setBrush(QBrush(wedge))
+	# Only the trail has any colour, so only its slice is filled: an eighth of the disc's pixels, not all of them.
+	box = QRectF(cx - radius, cy - radius, radius * 2, radius * 2)
+	painter.drawPie(box, round(_qtAngle(turn) * 16), round(_TRAIL * 360 * 16) + 16)
+	painter.setPen(QPen(_alpha(look.accent, 0.9), max(1.0, radius * 0.005)))
+	painter.drawLine(QPointF(cx, cy), QPointF(*polarPoint(cx, cy, radius, turn)))
+
+
+def drawSweep(painter: QPainter, look: Look, rect: QRectF, sweep: float, facing: float = 0.0) -> None:
+	"""Only the sweep (its line and fading trail) at bearing ``sweep``, as `drawRadar` draws it over the same ``rect``."""
+	fontPx = _fontPx(rect)
+	cx, cy, radius = plotCircle(rect, fontPx * 1.6)
+	if radius >= 12:
+		_drawSweep(painter, look, cx, cy, radius, sweep, facing)
+
+
+def sweepBounds(rect: QRectF, sweep: float, facing: float = 0.0) -> QRectF:
+	"""What the sweep at bearing ``sweep`` covers, so a turn need only repaint where it was and where it is."""
+	cx, cy, radius = plotCircle(rect, _fontPx(rect) * 1.6)
+	turn = plotted(sweep, facing)
+	points = [QPointF(cx, cy)]
+	# The trail runs anticlockwise on screen from the line, which is a compass turn backwards.
+	for step in range(9):
+		points.append(QPointF(*polarPoint(cx, cy, radius, turn - _TRAIL * 360 * step / 8)))
+	xs, ys = [p.x() for p in points], [p.y() for p in points]
+	pad = max(2.0, radius * 0.01)
+	return QRectF(min(xs) - pad, min(ys) - pad, max(xs) - min(xs) + 2 * pad, max(ys) - min(ys) + 2 * pad)
+
+
+def _drawOver(
+	painter, look, rect, cx, cy, radius, top, rings, blips, colorFor, labels, altitudes, unit, legend, glyphs,
+	glyphScale, paths, facing, basemap, basemapCredit, fontPx, toRadius,
+) -> None:
+	values = ringValues(top, rings)
 	if paths:
 		_drawPaths(painter, look, cx, cy, radius, top, paths, facing)
 
