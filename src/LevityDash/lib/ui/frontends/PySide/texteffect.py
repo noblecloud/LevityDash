@@ -652,12 +652,12 @@ class TextEffectLayer:
 		`color` the shaded tone), a specular highlight (`gloss`, `shine`) and light at the rim (`rim`)."""
 		import numpy as np
 		from scipy.ndimage import distance_transform_edt, gaussian_filter
-		dome = (effect.dome if effect.dome is not None else 2.5 * (bevel.depth if bevel is not None else 0.04)) * px
+		dome = (effect.dome if effect.dome is not None else 1.7 * (bevel.depth if bevel is not None else 0.04)) * px
 		dome = max(1.5, dome)
 		inside = distance_transform_edt(blob > 0.5) + (blob - 0.5).clip(-0.5, 0.5)   # sub-pixel from the soft edge
 		u = np.clip(inside / dome, 0.0, 1.0)
 		z = effect.relief * dome * np.sqrt(np.clip(1.0 - (1.0 - u) ** 2, 0.0, 1.0))
-		soft = 0.12 * dome + (bevel.spread * px if bevel is not None else 0.0)
+		soft = 0.18 * dome + (bevel.spread * px if bevel is not None else 0.0)
 		if soft > 0.3:
 			z = gaussian_filter(z, soft)   # takes the crease off the middle of each stroke
 		gy, gx = np.gradient(z)
