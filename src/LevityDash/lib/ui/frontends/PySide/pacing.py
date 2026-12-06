@@ -34,6 +34,7 @@ class _Pacing:
 		self.frames: list = []
 		self.frameTimes: list = []
 		self.wobbles: int = 0
+		self.band: list = []
 		self._timer = None
 		self._restore: list = []
 		self._lastPaints: list = []
@@ -95,6 +96,23 @@ class _Pacing:
 		texteffect._tickWobblers = wobbleWrapped
 		self._restore.append(lambda: setattr(texteffect, '_tickWobblers', tick))
 
+		try:
+			from LevityDash.lib.ui.frontends.PySide.Modules.Containers.Band import Band
+		except Exception:  # noqa: BLE001
+			Band = None
+		if Band is not None:
+			place = Band.place
+
+			def placeWrapped(band, position=None):
+				try:
+					pacing.band.append(time.perf_counter())
+				except Exception:  # noqa: BLE001
+					pass
+				return place(band) if position is None else place(band, position)
+
+			Band.place = placeWrapped
+			self._restore.append(lambda: setattr(Band, 'place', place))
+
 	def start(self) -> None:
 		from PySide6.QtCore import QTimer
 		self.wrap()
@@ -111,12 +129,14 @@ class _Pacing:
 			frames, self.frames = self.frames, []
 			times, self.frameTimes = self.frameTimes, []
 			wobbles, self.wobbles = self.wobbles, 0
+			band, self.band = self.band, []
 			gaps = [b - a for a, b in zip(paints, paints[1:])]
+			slowest = f'{max(gaps) * 1000:6.1f}' if gaps else '     -'
 			gap = f'{sorted(gaps)[len(gaps)//2] * 1000:5.1f}' if gaps else '    -'
 			worst = f'{max(times) * 1000:6.1f}' if times else '     -'
 			mean = f'{sum(times) / len(times) * 1000:6.1f}' if times else '     -'
-			_say(f'[pacing] t={now - self.started:5.0f}s paints {len(paints):3d} gap {gap} ms | '
-			     f'anim frames {len(frames):3d} mean {mean} worst {worst} ms | wobble {wobbles:3d}')
+			_say(f'[pacing] t={now - self.started:5.0f}s paints {len(paints):3d} gap {gap} worst {slowest} ms | '
+			     f'anim frames {len(frames):3d} mean {mean} worst {worst} ms | band {len(band):3d} | wobble {wobbles:3d}')
 			if now - self.started >= self.seconds:
 				self.finish()
 		except Exception as error:  # noqa: BLE001
