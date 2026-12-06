@@ -15,7 +15,7 @@ from PySide6.QtWidgets import QApplication, QGraphicsItem, QGraphicsSceneMouseEv
 from LevityDash import LevityDashboard
 from LevityDash.lib.plugins.freshness import RefreshEstimator
 from LevityDash.lib.ui.frontends.PySide.Modules.Displays.DisplayBase import Display
-from LevityDash.lib.ui.icons import fa as FontAwesome, getIcon, Icon
+from LevityDash.lib.ui.icons import fa as FontAwesome, getIcon, Icon, placeholderIcon
 from LevityDash.lib.utils.shared import singleShotSafe, startTimerSafe, stopTimerSafe
 from unitcorn.time_.time import Second
 from LevityDash.lib.plugins.categories import CategoryItem
@@ -1799,7 +1799,7 @@ class DisplayLabel(Display, MeasurementDisplayProperties):
 		def isEmpty(self):
 			return False
 
-	class ValueLabel(Label, tag=..., defaultIcon=FontAwesome.getIcon('ellipsis', 'solid')):
+	class ValueLabel(Label, tag=..., defaultIcon=placeholderIcon()):
 
 		__defaults__ = {
 			'weight': FontWeight.Regular,

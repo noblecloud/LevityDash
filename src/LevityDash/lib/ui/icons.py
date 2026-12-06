@@ -931,7 +931,21 @@ fa = IconPack.__icon_packs__.get('fa') or _MissingPack('fa', 'font-awesome.toml 
 mdi = IconPack.__icon_packs__.get('mdi') or _MissingPack('mdi', 'mdi6.toml is missing')
 wi = IconPack.__icon_packs__.get('wi') or _MissingPack('wi', 'weather.toml is missing')
 
+
+def placeholderIcon() -> Icon:
+	"""The glyph a value shows while it has none yet (the three dots).
+
+	Drawn from path data (`kl:ellipsis`), so it needs no character in any font and cannot
+	come out as a missing-glyph box under a theme's own font. Font Awesome's character is
+	the fallback when the `kl` pack is not installed.
+	"""
+	try:
+		return _pack('kl').getIcon('ellipsis')
+	except Exception:  # noqa: BLE001 - any failure falls back to the font glyph
+		return fa.getIcon('ellipsis', 'solid')
+
 __all__ = [
+	'placeholderIcon',
 	'fa', 'mdi', 'wi', 'getIcon', 'packs', 'discover',
 	'Icon', 'IconPack', 'IconError', 'IconNotFound', 'IconPackNotFound', 'FontNotFoundError',
 ]
