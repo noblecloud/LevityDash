@@ -62,7 +62,7 @@ if TYPE_CHECKING:
 
 
 GLASS_DAY_STRENGTH = 0.66
-GLASS_DAY_BLUR = 0.02  # by day the middle frosts (share of the short side), by night it clears
+GLASS_DAY_BLUR = 0.035  # by day the middle frosts (share of the short side), by night it clears
 
 
 class _GlassFaces:

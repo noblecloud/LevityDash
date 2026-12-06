@@ -265,16 +265,25 @@ def _liquid(big, pad, w, h, rad, sdf, glass: Glass, short, squircle, collect: Op
 		               uv_blue=np.stack([uvs[2][0], uvs[2][1], np.zeros_like(uvs[2][0])], -1))
 	grey = (out @ np.array((.2126, .7152, .0722), np.float32))[..., None]
 	out = np.clip(grey + (out - grey) * glass.saturate, 0, 1)
-	amount = glass.tintAmount * (0.35 + 0.65 * x)  # the rim stays clearer than the middle
+	# Not one flat stain (Neal: "it just looks so uniform"): the bevel stays clearest so what it bends shows, the
+	# colour is densest just inside it and thins toward the middle so the sky reads through, and the pane is lit a
+	# little from the light's side and falls off away from it.
+	inner = np.exp(np.minimum(sdf, 0) / (.18 * short))
+	amount = glass.tintAmount * ((1 - x) * 0.4 + x * (0.45 + 0.55 * inner))
 	out = out * (1 - amount[..., None]) + np.array(glass.tint, np.float32) * amount[..., None]
+	lx, ly = glass.light
+	norm = math.hypot(lx, ly) or 1.0
+	side = (fx * lx + fy * ly) / (norm * .5 * math.hypot(w, h))  # -1 away from the light .. 1 toward it
+	out = np.clip(out * (1 + .10 * side[..., None]) + .04 * np.maximum(side, 0)[..., None], 0, 1)
 	if glass.haze > 0:
 		# A milky haze over the flat middle and toward the top; the bevel keeps clear, so what it magnifies is not
 		# washed out at the very place the eye is drawn to.
 		top = np.clip(.5 - fy / h, 0, 1)
 		# Light: the middle is frosted (blur) rather than whitened. A third of the old wash laid white over the whole
 		# middle and read as a fuzzy white square (Neal, 12-06); now a faint veil, a little more toward the top.
-		mist = (glass.haze * (.05 * x * x + .07 * top * x))[..., None]
-		out = out * (1 - mist) + mist
+		# Smoky (Neal, 12-06): "gray, just haze": an even grey veil, not white and no pattern.
+		mist = (glass.haze * (.16 * x * x + .10 * top * x))[..., None]
+		out = out * (1 - mist) + .62 * mist
 	if glass.shine > 0:
 		# Specular light (a bright line hugging the rim, brightest where it faces an upper-left key light) and a
 		# hairline edge with a faint light along the top and bottom: both are geometry only, see `_geometry`.
