@@ -53,11 +53,15 @@ def main():
 	out = np.ones((H, W, 4), dtype=np.float32)
 	out[:, :, :3] = ground
 	out[:, :, 3] = 1.0
-	depths = (0.05, 0.10, 0.15, 0.25, 0.35, 0.9)
+	# The board's own cards at night, on the grid: depth 0.15, no blur or haze, the card's tint, and the night tint
+	# scaling the panel applies (0.9 * (1 - 0.55)).
+	tints = ((0.18, 0.55, 0.66), (0.42, 0.33, 0.55), (0.24, 0.55, 0.30), (0.45, 0.38, 0.35),
+	         (0.45, 0.50, 0.20), (0.60, 0.42, 0.20), (0.32, 0.36, 0.42))
+	names = ('rain', 'pressure', 'soil', 'cloud', 'wind', 'light', 'clock')
 	cards = tuple(
-		(f'depth {depth:g}', 24 + index * 192, 90, 180, 380, 24,
-		 replace(base, depth=depth, bend=1.0, dispersion=0.4, tint=(0.16, 0.19, 0.23), tintAmount=0.25, haze=0.0, blur=0.0, shine=0.4))
-		for index, depth in enumerate(depths)
+		(name, 20 + index * 168, 90, 150, 380, 26,
+		 replace(base, depth=0.15, bend=1.0, dispersion=0.7, tint=tint, tintAmount=0.9 * 0.45, haze=0.0, blur=0.0, shine=0.4))
+		for index, (name, tint) in enumerate(zip(names, tints))
 	)
 	for name, x, y, cw, ch, radius, glass in cards:
 		card = faces.render(ground, x, y, cw, ch, radius, glass, True)
