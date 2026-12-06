@@ -50,3 +50,61 @@ def test_shim_clip_survives_restore():
 	shim.setClipRect(QRectF(2, 2, 3, 3))
 	shim.restore()
 	assert canvas_.rects[-1] == QRectF(0, 0, 10, 10)
+
+
+class _Recorder:
+	"""A stand-in `QCanvasPainter` that records `drawImage` and accepts everything else."""
+
+	def __init__(self):
+		self.drawn = []
+
+	def addImage(self, image):
+		return ('image', image.width(), image.height())
+
+	def drawImage(self, *args):
+		self.drawn.append(args[1:])
+
+	def __getattr__(self, name):
+		return lambda *a, **k: None
+
+
+def _shim():
+	pytest.importorskip('PySide6.QtCanvasPainter')
+	from LevityDash.lib.ui.frontends.PySide.canvas.shim import CanvasPainterShim
+	rec = _Recorder()
+	return CanvasPainterShim(rec), rec
+
+
+def test_shim_probe_is_not_truthy():
+	shim, _ = _shim()
+	assert getattr(shim, 'blurGlow', True) is False
+	assert getattr(shim, 'notAPainterMethod', 'default') == 'default'
+
+
+def test_shim_missing_painter_method_is_counted_not_raised():
+	shim, _ = _shim()
+	shim.drawTiledPixmap(0, 0, 1, 1, None)
+	assert shim.report.missing['drawTiledPixmap'] == 1
+
+
+def test_shim_draw_image_overloads():
+	pytest.importorskip('PySide6.QtCanvasPainter')
+	from PySide6.QtCore import QPoint, QPointF, QRect, QRectF
+	from PySide6.QtGui import QColor, QImage, QPixmap
+	shim, rec = _shim()
+	img = QImage(40, 20, QImage.Format.Format_ARGB32)
+	img.fill(QColor('red'))
+	shim.drawImage(5, 6, img)
+	shim.drawImage(QPointF(5, 6), img)
+	shim.drawImage(QPoint(5, 6), img)
+	assert [d[0] for d in rec.drawn] == [QRectF(5, 6, 40, 20)] * 3
+	rec.drawn.clear()
+	shim.drawImage(QRectF(0, 0, 80, 40), img)
+	shim.drawImage(QRect(0, 0, 80, 40), img, QRect(0, 0, 10, 10))
+	shim.drawImage(1, 2, img, 4, 5, 10, 8)
+	shim.drawImage(QPointF(1, 2), img, QRectF(4, 5, 10, 8))
+	assert rec.drawn[0] == (QRectF(0, 0, 80, 40),)
+	assert rec.drawn[1] == (QRectF(0, 0, 10, 10), QRectF(0, 0, 80, 40))
+	assert rec.drawn[2] == (QRectF(4, 5, 10, 8), QRectF(1, 2, 10, 8))
+	assert rec.drawn[3] == rec.drawn[2]
+	assert not shim.report.missing

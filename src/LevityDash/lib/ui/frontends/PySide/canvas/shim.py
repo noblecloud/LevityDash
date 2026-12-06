@@ -585,6 +585,8 @@ class CanvasPainterShim:
 	def _canvasImage(self, image):
 		if isinstance(image, QPixmap):
 			image = image.toImage()
+		if image.isNull():
+			return None
 		key = image.cacheKey()
 		self._seen.add(key)
 		ci = self._images.get(key)
@@ -594,19 +596,57 @@ class CanvasPainterShim:
 			self.report.imagesUploaded += 1
 		return ci
 
-	def drawImage(self, target, image, *rest):
-		ci = self._canvasImage(image)
-		if isinstance(target, QPointF) or hasattr(target, 'x') and not hasattr(target, 'width'):
-			self.canvas.drawImage(ci, QPointF(target).x(), QPointF(target).y())
-		else:
-			target = QRectF(target)
-			if rest:
-				self.canvas.drawImage(ci, QRectF(rest[0]), target)
-			else:
-				self.canvas.drawImage(ci, target)
+	def _drawImageLike(self, args, name):
+		"""QPainter's whole `drawImage`/`drawPixmap` overload set: the picture sits among the other arguments.
 
-	def drawPixmap(self, target, pixmap, *rest):
-		self.drawImage(target, pixmap, *rest)
+		Before it: a point, a rectangle, `x, y` or `x, y, w, h`. After it: nothing, a source rectangle or `sx, sy[, sw, sh]`.
+		A point target draws at the picture's logical size (its pixels over its device pixel ratio). Source rectangles are
+		in the picture's pixels, as in Qt.
+		"""
+		at = next((i for i, a in enumerate(args) if isinstance(a, (QImage, QPixmap))), None)
+		if at is None:
+			self.report.missing[f'{name}{tuple(type(a).__name__ for a in args)}'] += 1
+			return
+		before, image, after = args[:at], args[at], args[at + 1:]
+		ratio = image.devicePixelRatio() or 1.0
+		source = None
+		if len(after) == 1:
+			source = QRectF(after[0])
+		elif after:
+			sx, sy = after[0], after[1]
+			sw = after[2] if len(after) > 2 else -1
+			sh = after[3] if len(after) > 3 else -1
+			sw = image.width() - sx if sw <= 0 else sw
+			sh = image.height() - sy if sh <= 0 else sh
+			source = QRectF(sx, sy, sw, sh)
+		if len(before) == 1 and not hasattr(before[0], 'width'):
+			p = QPointF(before[0])
+			target = QRectF(p.x(), p.y(), 0, 0)
+		elif len(before) == 1:
+			target = QRectF(before[0])
+		elif len(before) == 2:
+			target = QRectF(before[0], before[1], 0, 0)
+		elif len(before) == 4:
+			target = QRectF(*before)
+		else:
+			self.report.missing[f'{name}{tuple(type(a).__name__ for a in args)}'] += 1
+			return
+		if target.width() <= 0 and target.height() <= 0 and len(before) != 4 and not (len(before) == 1 and hasattr(before[0], 'width')):
+			size = source.size() if source is not None else QRectF(0, 0, image.width(), image.height()).size()
+			target = QRectF(target.topLeft(), size / ratio)
+		ci = self._canvasImage(image)
+		if ci is None or target.isEmpty():
+			return
+		if source is not None:
+			self.canvas.drawImage(ci, source, target)
+		else:
+			self.canvas.drawImage(ci, target)
+
+	def drawImage(self, *args):
+		self._drawImageLike(args, 'drawImage')
+
+	def drawPixmap(self, *args):
+		self._drawImageLike(args, 'drawPixmap')
 
 	def dropUnseenImages(self):
 		for key in [k for k in self._images if k not in self._seen]:
