@@ -628,10 +628,7 @@ void main()
         // By day the accumulated colour is normalised by the cover, which makes a thin cloud read as its full
         // colour. After dark that division turns a wisp with 2% cover and 0.8% ambient into white: the night
         // normalises by nothing, so a thin cloud stays as faint as the light it actually has.
-        // Only after civil twilight: keyed to `day` (which is 0.35 with the sun on the horizon), the night look
-        // reached into sunrise and sunset and made the clouds read dark at dawn (Neal, 12-06 7 AM).
-        float night = 1.0 - smoothstep(-0.12, -0.04, sunDir.y);
-        float norm = mix(cover, 1.0, night);
+        float norm = mix(cover, 1.0, clamp(1.0 - day, 0.0, 1.0));
         vec3 c = col / max(norm, 1e-4);
         c = vec3(1.0) - exp(-c * 1.4);
         c = pow(c, vec3(1.0 / 1.1));
