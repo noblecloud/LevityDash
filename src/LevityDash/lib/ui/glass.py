@@ -175,18 +175,14 @@ def _liquid(big, pad, w, h, rad, sdf, glass: Glass, short, squircle, collect: Op
 	soft = boxBlur(big, max(1.0, glass.blur * short * .5))
 	ys, xs = np.mgrid[0:h, 0:w].astype(np.float32)
 	fx, fy = xs + .5 - w / 2, ys + .5 - h / 2
-	# The way in from the rim, turned smoothly round each corner (one at least as round as the bevel is wide), so
-	# the bend has no crease where two sides meet.
+	# The way in from the rim is the distance field's own gradient: it turns smoothly through every corner, where
+	# joining one side's normal to the corner's left a hard diagonal seam that the bend then folded like a crease.
 	turn = min(max(rad, depth), min(w, h) / 2)
 	qx, qy = np.abs(fx) - w / 2 + turn, np.abs(fy) - h / 2 + turn
-	corner = (qx > 0) & (qy > 0)
-	e = 4.0 if squircle else 2.0
-	cqx, cqy = np.maximum(qx, 1e-4), np.maximum(qy, 1e-4)
-	most = np.maximum(cqx, cqy)
-	tx, ty = (cqx / most) ** (e - 1), (cqy / most) ** (e - 1)
-	length = np.hypot(tx, ty)
-	ox = np.where(corner, np.sign(fx) * tx / length, np.where(qx > qy, np.sign(fx), 0)).astype(np.float32)
-	oy = np.where(corner, np.sign(fy) * ty / length, np.where(qx > qy, 0, np.sign(fy))).astype(np.float32)
+	gy, gx = np.gradient(sdf)
+	length = np.maximum(np.hypot(gx, gy), 1e-6)
+	ox = (gx / length).astype(np.float32)
+	oy = (gy / length).astype(np.float32)
 	x = np.clip(-sdf / depth, 0, 1)
 	zoom = max(.25, glass.zoom)
 	u = 1 - x
