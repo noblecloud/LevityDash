@@ -42,6 +42,10 @@ WOBBLE_FRAMES, WOBBLE_TICK_MS = 10, 40
 MAX_GOO_PIXELS = 160_000
 #: Pixels one frame of a goo change animation may have: it is seen only in motion, so it trades detail for time.
 TRANSITION_PIXELS = 70_000
+#: How much of the light's colour falls on a goo's whole surface (its lit side and highlight take all of it).
+LIGHT_TINT = 0.35
+#: A look is rebuilt when the light's colour has moved this far (0-1 per channel), or a shadow's softness this much.
+TINT_STEP, SOFTEN_STEP = 0.04, 0.08
 #: A hovering goo moves once it has travelled this many device pixels.
 HOVER_STEP_PX = 0.25
 
@@ -252,9 +256,19 @@ class TextEffectLayer:
 		fixed = lightlib.parse(self.effect.light) if self.effect.light is not None else None
 		if fixed is not None:
 			return fixed
-		if self.effect.light is None and self.effect.style != 'shadow':
-			return lightlib.fixed('top-left')
+		if self.effect.style != 'shadow':
+			return lightlib.surface(lightlib.current())   # a lit shape follows the sun too, but never goes flat
 		return lightlib.current()
+
+	def _tint(self) -> tuple[float, float, float]:
+		"""The colour of the light on this effect: the sky's (`lib/light.tint`) when it follows the sun, else white."""
+		if self.effect is None or not self.effect.usesSun:
+			return (1.0, 1.0, 1.0)
+		return lightlib.tint(lightlib.current())
+
+	def _lookKey(self, light: lightlib.Light) -> tuple:
+		"""What a built look depends on: the light's direction, its colour and how soft a shadow is."""
+		return (light.azimuth, light.altitude, self._tint(), lightlib.soften(light))
 
 	def _lean(self, light: lightlib.Light) -> tuple[float, float]:
 		"""Which way a shadow falls in the text's own coordinates (y down), with its reach as a share of the longest."""
@@ -296,6 +310,11 @@ class TextEffectLayer:
 		child.setOpacity(opacity)
 		child.setAcceptedMouseButtons(Qt.MouseButton.NoButton)
 		child.setAcceptHoverEvents(False)
+		# A look is built once and then sits still, but every repaint of the card it is on stroked and filled its
+		# glyph outlines again (a 9-layer shadow and a 6-strip bevel at device resolution is most of a frame on the
+		# wall display). A cached copy is blitted instead; a rebuild makes a new item, so a changed look is never stale.
+		from LevityDash.lib.ui.frontends.PySide.utils import cacheItem
+		cacheItem(child)
 		if pos is not None:
 			child.setPos(pos)
 		self.children.append(child)
@@ -332,7 +351,7 @@ class TextEffectLayer:
 		if goo is not None and effect is not goo and effect.style in ('bevel', 'shadow'):
 			return  # the goo draws these two itself, from its own blob
 		getattr(self, f'_build_{effect.style}')(path, h, light)
-		self._built = (round(light.azimuth), round(light.altitude))
+		self._built = self._lookKey(light)
 
 	def silhouette(self, path: QPainterPath) -> QPainterPath:
 		"""The outline the reader sees. `corner` fattens the glyphs with a wide pen at paint time, so `path()` is the
@@ -349,7 +368,7 @@ class TextEffectLayer:
 	def _build_shadow(self, path: QPainterPath, h: float, light: lightlib.Light) -> None:
 		effect = self.effect
 		colour = _colour(effect.color, QColor(0, 0, 0))
-		soft = effect.softness * h
+		soft = effect.softness * h * lightlib.soften(light)
 		each = 0.55 * effect.strength / SHADOW_LAYERS * 1.6
 		offset = self._offset(light, h)
 		for k in range(SHADOW_LAYERS):
@@ -362,8 +381,9 @@ class TextEffectLayer:
 			self._child(path, QBrush(layer), pen, -1.0, offset, light.strength)
 
 	def _offset(self, light: lightlib.Light, h: float) -> QPointF:
-		dx, dy = self._lean(light)
-		reach = self.effect.depth * h
+		"""Where a shadow sits: away from the light, longer as the sun gets lower (`lib/light.reach`)."""
+		dx, dy = _unit(*self._lean(light))
+		reach = self.effect.depth * h * lightlib.reach(light)
 		return QPointF(dx * reach, dy * reach)
 
 	def _toward(self, light: lightlib.Light, h: float) -> QPointF:
@@ -377,7 +397,7 @@ class TextEffectLayer:
 		toward = self._toward(light, h)
 		if pressed:
 			toward = QPointF(-toward.x(), -toward.y())
-		bright = QColor(255, 255, 255)
+		bright = QColor.fromRgbF(*self._tint())
 		bright.setAlphaF(0.55 * effect.strength)
 		dark = _colour(effect.color, QColor(0, 0, 0))
 		dark.setAlphaF(min(1.0, 0.5 * effect.strength))
@@ -392,7 +412,7 @@ class TextEffectLayer:
 		or away from (shade) the light, so the strips pile up toward the edge and the light fades smoothly inward."""
 		effect = self.effect
 		toward = self._toward(light, h)
-		bright = QColor(255, 255, 255)
+		bright = QColor.fromRgbF(*self._tint())
 		bright.setAlphaF(min(1.0, 0.9 * effect.strength / BEVEL_STEPS * 1.6))
 		dark = _colour(effect.color, QColor(0, 0, 0))
 		dark.setAlphaF(min(1.0, 0.7 * effect.strength / BEVEL_STEPS * 1.6))
@@ -489,11 +509,14 @@ class TextEffectLayer:
 			rect = rect.united(extra.boundingRect())
 		offset = QPointF(0, 0)
 		reach = 0.0
+		soft = 0.0
 		if shadow is not None:
 			self.effect, saved = shadow, self.effect
-			offset = self._offset(self._lightFor(shadow), h)
+			shadowLight = self._lightFor(shadow)
+			offset = self._offset(shadowLight, h)
 			self.effect = saved
-			reach = max(abs(offset.x()), abs(offset.y())) + shadow.softness * h * 2.5
+			soft = shadow.softness * lightlib.soften(shadowLight)
+			reach = max(abs(offset.x()), abs(offset.y())) + soft * h * 2.5
 		grow = effect.gooReach + (effect.gooMerge + effect.gooRound + effect.erode if effect.model == 'field' else 0.0) + effect.blur
 		pad = max(grow * h * 2.0 + effect.wobble * h, reach, 0.12 * h)
 		box = rect.adjusted(-pad, -pad, pad, pad)
@@ -520,7 +543,8 @@ class TextEffectLayer:
 			return np.frombuffer(image.constBits(), np.uint8).reshape(H, image.bytesPerLine())[:, :W].astype(np.float32) / 255
 
 		return SimpleNamespace(effect=effect, bevel=bevel, shadow=shadow, offset=offset, box=box, scale=scale, ss=ss,
-		                       w=w, hh=hh, W=W, H=H, px=h * scale * ss, h=h, mask=mask, ink=self._ink())
+		                       w=w, hh=hh, W=W, H=H, px=h * scale * ss, h=h, mask=mask, ink=self._ink(), soft=soft,
+		                       tint=self._gooTint(effect))
 
 	def _gooFinish(self, ctx, blob, core):
 		"""The finish over the assembled shape: blur it, then cut it. The blur runs nearby shapes together; the cut
@@ -542,27 +566,34 @@ class TextEffectLayer:
 	def _gooPicture(self, ctx, blob, split: bool = False):
 		"""One finished picture of a goo blob: its ink lit as a surface (or the bevel's strips), the shadow cast under
 		it, the opacity, then averaged back down from the supersampled size."""
+		body, ground = self._gooArrays(ctx, blob, split)
+		body = self._gooPixmap(ctx, body)
+		return (body, self._gooPixmap(ctx, ground)) if split else body
+
+	def _gooArrays(self, ctx, blob, split: bool = False):
+		"""The numpy half of `_gooPicture`: (body, ground or None) as float RGBA arrays. Touches no Qt object that
+		is not already read, so a change animation can make its frames on a worker thread."""
 		import numpy as np
-		from PySide6.QtGui import QImage, QPixmap
 		from LevityDash.lib.ui.raised import _blur
 		effect, bevel, shadow, ink, px = ctx.effect, ctx.bevel, ctx.shadow, ctx.ink, ctx.px
 		H, W = blob.shape
 		rgb = np.empty((H, W, 3), np.float32)
 		rgb[:] = (ink.redF(), ink.greenF(), ink.blueF())
 		if bevel is not None and effect.shading == 'surface' or effect.gloss > 0 or effect.rim > 0 or effect.core is not None:
-			rgb = self._gooSurface(rgb, blob, effect, bevel, px)
+			rgb = self._gooSurface(rgb, blob, effect, bevel, px, ctx.tint)
 		elif bevel is not None:
 			rgb = self._gooStrips(rgb, blob, bevel, px)
 		out = np.zeros((H, W, 4), np.float32)
 		if shadow is not None:
 			sl = self._lightFor(shadow)
 			sx, sy = round(ctx.offset.x() * ctx.scale * ctx.ss), round(ctx.offset.y() * ctx.scale * ctx.ss)
-			cast = _blur(_shift2d(blob, sx, sy), max(1.0, shadow.softness * px)) * min(1.0, 0.8 * shadow.strength * sl.strength)
+			cast = _blur(_shift2d(blob, sx, sy), max(1.0, ctx.soft * px)) * min(1.0, 0.8 * shadow.strength * sl.strength)
 			sc = _colour(shadow.color, QColor(0, 0, 0))
 			out[..., 0], out[..., 1], out[..., 2] = sc.redF() * cast, sc.greenF() * cast, sc.blueF() * cast
 			out[..., 3] = cast
+		ground = None
 		if split:   # the shadow as a picture of its own, so the blob can hover over it
-			ground = self._gooPixmap(ctx, out)
+			ground = out
 			out = np.zeros((H, W, 4), np.float32)
 		inv = 1.0 - blob
 		out[..., :3] = rgb * blob[..., None] + out[..., :3] * inv[..., None]
@@ -571,8 +602,7 @@ class TextEffectLayer:
 		if alpha != 1.0:
 			# `strength` is the blob's opacity: below 1 it lets the dashboard background through, as one picture.
 			out *= alpha
-		body = self._gooPixmap(ctx, out)
-		return (body, ground) if split else body
+		return out, ground
 
 	@staticmethod
 	def _gooPixmap(ctx, out):
@@ -631,6 +661,25 @@ class TextEffectLayer:
 				blob = np.clip((blurred - 0.3 * max(1 - k, k)) * 40.0 + 0.5, 0, 1)
 			return self._gooPicture(ctx, blob, split=effect.hover > 0)
 
+		def arrays(i: int):
+			"""Frame i as arrays (`_gooArrays`), for a worker thread; `picture.pixmaps(arrays)` finishes it on the GUI thread."""
+			t = i / (frames - 1)
+			k = t * t * (3 - 2 * t)
+			if i == 0:
+				blob = a
+			elif i == frames - 1:
+				blob = b
+			else:
+				blurred = _blur(a * (1 - k) + b * k, max(1.0, radius * math.sin(math.pi * t)))
+				blob = np.clip((blurred - 0.3 * max(1 - k, k)) * 40.0 + 0.5, 0, 1)
+			return self._gooArrays(ctx, blob, split=effect.hover > 0)
+
+		def pixmaps(made):
+			body, ground = made
+			body = self._gooPixmap(ctx, body)
+			return (body, self._gooPixmap(ctx, ground)) if ground is not None else body
+
+		picture.arrays, picture.pixmaps = arrays, pixmaps
 		return picture, ctx
 
 	def hoverLift(self) -> float:
@@ -646,7 +695,16 @@ class TextEffectLayer:
 		alt = math.radians(max(5.0, min(85.0, light.altitude if light.body == 'fixed' else max(light.altitude, 20.0))))
 		return -dx * math.cos(alt), -dy * math.cos(alt), math.sin(alt), (light.strength or 1.0)
 
-	def _gooSurface(self, rgb, blob, effect: TextEffect, bevel: Optional[TextEffect], px: float):
+	def _gooTint(self, goo: TextEffect) -> tuple[float, float, float]:
+		"""The light's colour on a goo: the sky's when its surface light (the bevel's, or its own) follows the sun."""
+		bevel = next((e for e in self.stack if e.style == 'bevel'), None)
+		saved, self.effect = self.effect, bevel or goo
+		try:
+			return self._tint()
+		finally:
+			self.effect = saved
+
+	def _gooSurface(self, rgb, blob, effect: TextEffect, bevel: Optional[TextEffect], px: float, tint=(1.0, 1.0, 1.0)):
 		"""Light the blob as a rounded surface: a height field that rises over `dome` from the edge on a quarter
 		circle, its normals lit by the bevel's light (or the goo's own): diffuse shading (the bevel's `strength`, its
 		`color` the shaded tone), a specular highlight (`gloss`, `shine`) and light at the rim (`rim`)."""
@@ -673,7 +731,9 @@ class TextEffectLayer:
 		dark = np.clip(-shade / (lz + 0.35), 0.0, 1.0) * amount * (1.0 - effect.ambient)
 		tone = _colour(bevel.color if bevel is not None else None, QColor(120, 130, 160))
 		toneRGB = np.array([tone.redF(), tone.greenF(), tone.blueF()], np.float32)
-		out = rgb + (1.0 - rgb) * (0.6 * lit)[..., None]
+		light = np.array(tint, np.float32)
+		rgb = rgb * (1.0 - LIGHT_TINT + LIGHT_TINT * light)   # the sky's colour falls on the whole surface, a little
+		out = rgb + (light - rgb) * (0.6 * lit)[..., None]
 		out = out + (toneRGB - out) * (0.85 * dark)[..., None]
 		if effect.gloss > 0:
 			hx, hy, hz = lx, ly, lz + 1.0
@@ -681,10 +741,10 @@ class TextEffectLayer:
 			ndoth = np.clip((nx * hx + ny * hy + nz * hz) / hn, 0.0, 1.0)
 			power = 4.0 + 300.0 * effect.shine ** 2
 			spec = effect.gloss * strength * ndoth ** power * (0.5 + 0.5 * effect.shine)
-			out = out + (1.0 - out) * np.clip(spec, 0.0, 1.0)[..., None]
+			out = out + (light - out) * np.clip(spec, 0.0, 1.0)[..., None]
 		if effect.rim > 0:
 			fresnel = (1.0 - nz) ** 3
-			out = out + (1.0 - out) * np.clip(effect.rim * fresnel, 0.0, 1.0)[..., None]
+			out = out + (light - out) * np.clip(effect.rim * fresnel, 0.0, 1.0)[..., None]
 		return np.clip(out, 0.0, 1.0).astype(np.float32)
 
 	@staticmethod
@@ -778,13 +838,20 @@ class TextEffectLayer:
 		if effect is None or not isValid(item):
 			return
 		light = self._stackLight()
-		if effect.style == 'shadow':
+		key, built = self._lookKey(light), self._built
+		if built is None:
+			self.rebuild()
+			return
+		softer = abs(key[3] - built[3]) >= SOFTEN_STEP
+		if effect.style == 'shadow' and not softer:
 			h = item.path().boundingRect().height()
-			offset = self._offset(light, h)
+			offset = self._offset(light, h)   # the length follows the sun's height, so it moves every minute
 			for child in self.children:
 				if isValid(child):
 					child.setPos(offset)
 					child.setOpacity(light.strength)
 			return
-		if self._built is None or math.hypot(light.azimuth - self._built[0], light.altitude - self._built[1]) >= TURN_DEGREES:
+		turned = math.hypot(key[0] - built[0], key[1] - built[1]) >= TURN_DEGREES
+		recoloured = max(abs(x - y) for x, y in zip(key[2], built[2])) >= TINT_STEP
+		if turned or recoloured or softer:
 			self.rebuild()

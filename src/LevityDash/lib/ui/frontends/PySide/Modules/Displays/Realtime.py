@@ -1799,7 +1799,7 @@ class DisplayLabel(Display, MeasurementDisplayProperties):
 		def isEmpty(self):
 			return False
 
-	class ValueLabel(Label, tag=..., defaultIcon=FontAwesome.getIcon('ellipsis', 'solid')):
+	class ValueLabel(Label, tag=...):
 
 		__defaults__ = {
 			'weight': FontWeight.Regular,

@@ -146,3 +146,25 @@ def test_the_droplet_is_the_second_cue_and_follows_the_same_floor():
 def test_a_room_with_no_floor_never_shows_the_droplet():
 	assert _droplet({'id': 'bedroom'})['when'] == 'indoor.humidity.humidity#bedroom < 0%'
 
+
+
+def test_a_sparkline_layers_property_makes_a_cascade():
+	"""One preset, one figure: `layers` (bottom first) expands to the plots the cascade draws, and no plain series."""
+	item = presets.expand([{'preset': 'sparkline', 'props': {
+		'key': None, 'min': 0, 'max': 1,
+		'layers': [{'key': 'environment.clouds.cover.low', 'color': '$info'},
+		           {'key': 'environment.clouds.cover.mid', 'color': '$muted'},
+		           {'key': 'environment.clouds.cover.high', 'color': '$faint'}]}}])[0]
+	assert not list(_failed(item))
+	(cover,) = _figures(item)
+	assert cover['figure'] == 'temperature'
+	assert [layer['key'] for layer in cover['layers']] == ['environment.clouds.cover.low',
+	                                                       'environment.clouds.cover.mid',
+	                                                       'environment.clouds.cover.high']
+	assert 'environment.temperature.temperature' not in cover, 'a cascade is written instead of a series'
+
+
+def test_a_sparkline_without_layers_does_not_write_the_key():
+	item = presets.expand([{'preset': 'sparkline'}])[0]
+	(temperature,) = _figures(item)
+	assert 'layers' not in temperature

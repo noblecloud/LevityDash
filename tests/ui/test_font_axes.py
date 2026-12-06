@@ -156,20 +156,28 @@ def test_corner_is_a_pseudo_axis():
 	assert FontAxes({'range': [0, 1], 'corners': [0, 0.04]}).resolve(1) == {'corner': 0.04}
 
 
-def test_corner_draws_with_a_round_pen_and_a_lighter_font(dashboard, sandbox):
+def test_corner_is_baked_into_the_path_and_the_font_is_lighter(dashboard, sandbox):
 	sandbox.state = {'items': [{'type': 'text', 'text': '100', 'font': 'Allo Variable', 'font-axes': {
-		'range': [0, 100], 'wght': [500, 800], 'corner': [0, 0.05]}}, {'type': 'text', 'text': '0', 'font': 'Allo Variable', 'font-axes': {
-		'range': [0, 100], 'wght': [500, 800], 'corner': [0, 0.05]}}]}
+		'range': [0, 100], 'wght': [500, 800], 'corner': [0, 0.05]}}, {'type': 'text', 'text': '0', 'font': 'Allo Variable',
+		'font-axes': {'range': [0, 100], 'wght': [500, 800], 'corner': [0, 0.05]}}, {'type': 'text', 'text': '100',
+		'font': 'Allo Variable', 'font-axes': {'range': [0, 100], 'wght': [500, 800], 'corner': [0, 0]}}]}
 	for _ in range(6):
 		QTest.qWait(20)
 		dashboard.app.processEvents()
-	got = {i.text: i for i in sandbox.scene().items() if isinstance(i, Text) and sandbox.isAncestorOf(i)}
-	hot, cold = got['100'], got['0']
-	hot._update_path()
-	cold._update_path()
-	assert hot.pen().width() > 0 and hot.pen().joinStyle().name == 'RoundJoin'
-	assert cold.pen().style().name == 'NoPen'
+	got = [i for i in sandbox.scene().items() if isinstance(i, Text) and sandbox.isAncestorOf(i)]
+	round_item = next(i for i in got if i.text == '100' and i._cornerEm() > 0)
+	plain_item = next(i for i in got if i.text == '100' and i._cornerEm() <= 0)
+	cold = next(i for i in got if i.text == '0')
+	for item in (round_item, plain_item, cold):
+		item._update_path()
+	# the rounding is part of the path now, so nothing is restroked with a pen on every repaint
+	assert round_item._cornerBaked is True
+	assert round_item.pen().style().name == 'NoPen'
+	assert cold.pen().style().name == 'NoPen' and cold._cornerBaked is False
+	# the baked outline widens the glyphs, as the pen did
+	assert round_item.path().boundingRect().width() > plain_item.path().boundingRect().width()
 	tag = QFont.Tag
 	# the stroke thickens each stem, so the font itself is lighter than the 800 asked for
-	assert hot.font().variableAxisValue(tag('wght')) < 800
+	assert round_item.font().variableAxisValue(tag('wght')) < 800
+	assert plain_item.font().variableAxisValue(tag('wght')) == 800
 	assert cold.font().variableAxisValue(tag('wght')) == 500

@@ -81,3 +81,54 @@ def test_corners_default_to_squircle_and_round_stays_selectable(dashboard):
 	assert a.boundingRect() == b.boundingRect() == rect
 	assert a != b
 	assert a.contains(rect.center()) and not a.contains(rect.topLeft())
+
+
+def _settled(dashboard, edge):
+	for _ in range(100):
+		pump(dashboard.app, 0.05)
+		if getattr(edge, '_face', None) is not None and getattr(edge, '_faceWanted', None) is None:
+			return
+
+
+def test_a_moving_card_keeps_its_face_until_the_new_one_lands(dashboard, box):
+	"""Blask 12-06 (063eb463): a card that slides keeps its last face, so the glass does not blink out to the stand-in."""
+	edge = border(dashboard, box, glass='frost')
+	image = QImage(dashboard.scene.sceneRect().size().toSize(), QImage.Format_ARGB32_Premultiplied)
+	painter = QPainter(image)
+	edge.paint(painter, QStyleOptionGraphicsItem())
+	_settled(dashboard, edge)
+	calls = []
+	original = edge._paintStandIn
+	edge._paintStandIn = lambda *a: (calls.append(a), original(*a))
+	box.setPos(box.pos().x() + 40, box.pos().y())
+	edge.paint(painter, QStyleOptionGraphicsItem())
+	painter.end()
+	assert not calls and edge._face is not None
+	pic, scale = dashboard.scene.blurredGround()
+	assert not pic.isNull() and scale > 0
+
+
+def test_a_face_is_prepared_for_where_the_card_lands_and_never_off_screen(dashboard, box):
+	"""A band asks for the landing face as a step starts (`prepareFace`); a card placed off screen gets none, since the
+	sky there is the edge of the picture smeared out (it slid in a different shade, 12-06)."""
+	edge = border(dashboard, box, glass='frost')
+	edge.prepareFace()
+	_settled(dashboard, edge)
+	assert edge._face is not None
+	built = edge._face
+	edge.prepareFace()  # same place: nothing new
+	assert edge._face is built and getattr(edge, '_faceWanted', None) is None
+	box.setPos(dashboard.scene.sceneRect().right() + 50, box.pos().y())
+	edge.prepareFace()
+	pump(dashboard.app, 0.5)
+	assert edge._face is built and getattr(edge, '_faceWanted', None) is None
+
+
+def test_rain_draws_drops_over_the_glass(dashboard, box):
+	edge = border(dashboard, box, glass={'style': 'frost', 'rain': 0.8})
+	image = QImage(dashboard.scene.sceneRect().size().toSize(), QImage.Format_ARGB32_Premultiplied)
+	painter = QPainter(image)
+	edge.paint(painter, QStyleOptionGraphicsItem())
+	painter.end()
+	assert len(edge._rainPane.drops) > 0 and edge._rainImages is not None
+	assert edge._rainTimer.isActive()

@@ -1,8 +1,10 @@
 # A small graph with no labels, for the shape of the last hours: pressure falling, a room's day. One or two
 # series on one scale, or a second series on a scale of its own (`overlay`) when the two readings are different
-# things: a room's humidity against its temperature has no shared axis, so it gets its own normalized one.
+# things: a room's humidity against its temperature has no shared axis, so it gets its own normalized one. It can
+# also draw a cascade of `layers` instead: a quantity with levels — cloud at three heights, soil at four depths —
+# where each layer sits above the one below it, so a set that sits at zero still reads as separate layers.
 # `plot` and `plot2` are the plot settings, as for a graph.
-doc: Small unlabelled graph of one or two series, or a second on its own scale
+doc: Small unlabelled graph of one or two series, a second on its own scale, or a cascade of layers
 props:
   key: {default: environment.temperature.temperature, type: key, doc: "The series"}
   plot: {default: {type: plot, gradient: TemperatureGradient, weight: 0.5}, doc: "How the series is drawn"}
@@ -13,6 +15,7 @@ props:
   overlay_plot: {default: {type: plot, color: $info, weight: 0.35, opacity: 0.5}, doc: "How the overlay is drawn: thin and see-through by default"}
   overlay_min: {default: null, type: number, doc: "Bottom of the overlay's scale; unset fits its own data"}
   overlay_max: {default: null, type: number, doc: "Top of the overlay's scale; unset fits its own data"}
+  layers: {default: null, doc: "A cascade instead of a series: [{key, color}, ...], bottom first. Each later layer sits 10% of the plot higher and behind the one below; null for a plain series"}
   hours: {default: 24, type: number, min: 1, doc: "How far back it looks"}
   figure: {default: temperature, type: text, doc: "Name of the scale"}
   min: {default: null, type: number, doc: "Bottom of the scale; unset fits the data"}
@@ -33,6 +36,7 @@ template:
       max: $max
       $key: {plot: $plot}
       $key2: {plot: $plot2}
+      layers: $layers
     # Dropped whole when `overlay` is unset: figure and plot key both go, so the mapping and then the list entry do.
     - figure: $overlay_name
       min: $overlay_min

@@ -1,8 +1,8 @@
 """Opt-in sampling profiler for the live display (no py-spy needed).
 
-    LEVITY_SAMPLE=/tmp/levity-sample LEVITY_SAMPLE_SECONDS=60 LevityDash
+    LEVITY_SAMPLE=/tmp/levity-sample LEVITY_SAMPLE_SECONDS=60 LEVITY_SAMPLE_DELAY=45 LevityDash
 
-For the given time, a thread looks at every Python thread's stack about every 10 ms and counts them, then writes
+After `LEVITY_SAMPLE_DELAY` seconds (default 45, so the dashboard's load is not counted), for the given time, a thread looks at every Python thread's stack about every 10 ms and counts them, then writes
 ``<path>.txt`` (the main thread's time by innermost function and by inclusive function, how the sampled time
 divides between threads, per-thread CPU seconds from the OS) and ``<path>.folded`` (collapsed stacks, one per line, for a
 flame graph). A stack whose innermost Python frame is the event loop is time spent inside Qt, in its C++ painting or
@@ -36,15 +36,17 @@ def _stack(frame) -> tuple:
 
 class Sampler(threading.Thread):
 
-	def __init__(self, path: str, seconds: float):
+	def __init__(self, path: str, seconds: float, delay: float = 0.0):
 		super().__init__(name='levity-sampler', daemon=True)
 		self.path = Path(path).expanduser()
 		self.seconds = seconds
+		self.delay = delay
 		self.stacks: Counter = Counter()
 		self.threads: Counter = Counter()
 		self.mainId = threading.main_thread().ident
 
 	def run(self):
+		time.sleep(max(0.0, self.delay))
 		started = time.monotonic()
 		cpu0 = self._threadCpu()
 		wall0 = time.monotonic()
@@ -112,6 +114,10 @@ def install():
 		seconds = float(os.environ.get('LEVITY_SAMPLE_SECONDS', '60'))
 	except ValueError:
 		seconds = 60.0
-	sampler = Sampler(path, seconds)
+	try:
+		delay = float(os.environ.get('LEVITY_SAMPLE_DELAY', '45'))
+	except ValueError:
+		delay = 45.0
+	sampler = Sampler(path, seconds, delay)
 	sampler.start()
 	return sampler

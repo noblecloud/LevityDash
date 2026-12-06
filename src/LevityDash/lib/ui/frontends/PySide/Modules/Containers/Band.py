@@ -96,7 +96,10 @@ class Band(Panel, tag='band'):
 		self._frameTimer.timeout.connect(self._frame)
 		self._animation: Optional[QVariantAnimation] = None
 		self._snapshots: dict = {}
+		self._liveGlass: set = set()  # glass cards that move live during a step
+		self._stepCached: list = []  # items given a cache for the length of a step
 		self._swiping = False
+		self._stepping = False  # a step is under way: see `glassHeld` on a border
 		self._swipeDirection = 0.0
 		self._swipeTimer = QTimer()
 		self._swipeTimer.setSingleShot(True)
@@ -173,6 +176,7 @@ class Band(Panel, tag='band'):
 		stride = self._stride() * length
 		moving = scrolls(count, self._visible)
 		where = slots(count, self._position, self.sign) if moving else list(range(count))
+		moved = False
 		for index, child in enumerate(children):
 			# Each item was laid out at its place in the file; a hidden one before it leaves a gap to close.
 			delta = round((where[index] - every.index(child)) * stride, 2)
@@ -184,6 +188,16 @@ class Band(Panel, tag='band'):
 				continue
 			self._applied[child] = delta
 			child.setTransform(transform)
+			if child in self._liveGlass:
+				moved = True
+		if moved and not self._stepping:
+			# A glass card's face is drawn by the sky layer behind the scene (`[Sky] gpu-glass`): it has to be told
+			# every frame, or the face follows the card a few times a second and the slide shows two frames. Not
+			# during a step: there the card carries its own face (`Border.glassHeld`), and a layer frame per slide
+			# frame is a whole-window composite (250 ms on the wall) that left a step with four frames in 2.5 s.
+			layer = getattr(self.scene(), 'skyLayer', None)
+			if layer is not None:
+				layer.update()
 
 	def afterSurface(self):
 		"""The band was sized or moved: translations are in pixels, so work them out again for the new length."""
@@ -206,6 +220,7 @@ class Band(Panel, tag='band'):
 		self._stopClock()
 		self.place(self._position if self.running else 0.0)
 		self._cacheChildren(self._cache and self._mode == 'continuous' and self.running)
+		self._warmCarriedFaces()
 		if not self._wanted():
 			return
 		if self._mode == 'continuous':
@@ -219,6 +234,7 @@ class Band(Panel, tag='band'):
 		self._dwellTimer.stop()
 		self._frameTimer.stop()
 		animation, self._animation = self._animation, None
+		self._stepping = False
 		if animation is not None:
 			animation.stop()
 			# A move cut short (an item's `when:` changed, the band was hidden, the dashboard reloaded)
@@ -251,6 +267,9 @@ class Band(Panel, tag='band'):
 			if self._transition <= 0:
 				self._arrive(end % count)
 				return
+			# A glass card cannot be drawn into a picture while the sky layer draws its face, so a step moves it
+			# live: the border then paints the face it carries instead (see `Border.glassHeld`), for its length.
+			self._stepping = True
 			animation = QVariantAnimation()
 			animation.setStartValue(float(start))
 			animation.setEndValue(float(end))
@@ -259,9 +278,11 @@ class Band(Panel, tag='band'):
 			animation.valueChanged.connect(lambda value: self.place(float(value) % count))
 			animation.finished.connect(lambda: self._arrive(end % count))
 			self._animation = animation
+			self._prepareFaces(end % count)
 			self._freeze()
 			animation.start()
 		except Exception:
+			self._stepping = False
 			log.exception('band could not step; stopping it')
 
 	# section swipe
@@ -334,15 +355,76 @@ class Band(Panel, tag='band'):
 
 	def _arrive(self, position: float) -> None:
 		self._animation = None
+		self._stepping = False  # the cards land with the layer's own faces again
 		self._thaw()
 		self.place(position)
 		self._dwellTimer.start(int(max(self._dwell, 0.05) * 1000))
+
+	def _prepareFaces(self, position: float) -> None:
+		"""Ask each glass card that will be on show at `position` for its face there, now, as the step starts.
+
+		A face is built on a worker in a few hundred ms (seconds for a whole band on the wall), and used to be asked
+		for only after the card landed and sat still: for a second or more after every step the cards showed the face
+		from where they came from, then changed (darker or lighter) one by one. Built during the slide, each lands
+		with the face for its new place.
+		"""
+		scene = self.scene()
+		if scene is None or not hasattr(scene, 'groundArray'):
+			return
+		before = self._position
+		# A card coming in from off screen still holds the face from wherever it was last shown, minutes ago and under
+		# another sky: it slid in a different shade, then changed once its new face landed. It shows the blurred sky
+		# behind it instead (`Border._paintStandIn`) until the face built here arrives.
+		for child in self.shown:
+			for item in [child, *self._descendants(child)]:
+				if getattr(item, '_face', None) is not None and hasattr(item, '_onScene'):
+					rect = item.path().boundingRect()
+					if not item._onScene(scene, rect, item.mapToScene(rect.topLeft())):
+						item._face = None
+		try:
+			self.place(position)
+			area = self.sceneBoundingRect()
+			for child in self.shown:
+				if not child.sceneBoundingRect().intersects(area):
+					continue
+				for item in [child, *self._descendants(child)]:
+					prepare = getattr(item, 'prepareFace', None)
+					if prepare is None:
+						continue
+					try:
+						prepare()
+					except Exception:  # noqa: BLE001 - a face is a nicety, never take the band down
+						log.debug('glass face could not be prepared', exc_info=True)
+		finally:
+			self.place(before)
+
+	def _warmCarriedFaces(self) -> None:
+		"""Ask each card's border for the face it carries through a step, now rather than mid-slide.
+
+		Building one reads the sky back, a GPU stall of a second or more the first time on the wall, so the first
+		one must land while the dashboard is loading and never inside a step. Once a card has a face this asks for
+		nothing (`Border.carriedFace`).
+		"""
+		for child in self.shown:
+			for item in [child, *self._descendants(child)]:
+				warm = getattr(item, 'carriedFace', None)
+				if warm is None:
+					continue
+				try:
+					warm()
+				except Exception:  # noqa: BLE001 - a face is a nicety, never take the band down
+					pass
 
 	def _deviceScale(self) -> float:
 		"""Device pixels per scene unit on the sharpest view showing this band."""
 		scene = self.scene()
 		views = scene.views() if scene is not None else []
 		return max((view.devicePixelRatioF() * view.transform().m11() for view in views), default=1.0) or 1.0
+
+	def _layerDrawsGlass(self) -> bool:
+		"""Whether the cloud sky layer draws the glass faces (`[Sky] gpu-glass`), rather than each border."""
+		layer = getattr(self.scene(), 'skyLayer', None)
+		return bool(layer is not None and getattr(layer, 'glassBrush', None) is not None and getattr(layer, 'o', {}).get('gpu-glass'))
 
 	@staticmethod
 	def _hasGlass(item) -> bool:
@@ -364,9 +446,20 @@ class Band(Panel, tag='band'):
 		if not self._cache:
 			return
 		scale = self._deviceScale()
+		layerGlass = self._layerDrawsGlass()
 		for child in self.shown:
-			if self._hasGlass(child):
-				continue  # its face is painted by the sky layer, so it must move live
+			if self._hasGlass(child) and not (self._stepping and layerGlass):
+				# A glass card moves live, its contents as cached pictures (a translation of a device-coordinate cache
+				# is a blit), so a frame does not repaint every text. The face is one image the border blits, and a
+				# card coming into view picks up the face built for where it lands as soon as it arrives
+				# (`_prepareFaces`); a picture taken now would carry a face from off screen. Only when the sky layer
+				# draws the faces (`[Sky] gpu-glass`) does a step slide pictures: see `Border.glassHeld`.
+				self._liveGlass.add(child)
+				for item in [child, *self._descendants(child)]:
+					if item.cacheMode() == QGraphicsItem.CacheMode.NoCache and item.graphicsEffect() is None:
+						item.setCacheMode(QGraphicsItem.CacheMode.DeviceCoordinateCache)
+						self._stepCached.append(item)
+				continue
 			try:
 				drawn = renderSubtree(child, scale)
 			except Exception:
@@ -375,8 +468,21 @@ class Band(Panel, tag='band'):
 			if drawn is not None:
 				self._snapshots[child] = Snapshot(child, *drawn)
 
+	@staticmethod
+	def _descendants(item):
+		for child in item.childItems():
+			yield child
+			yield from Band._descendants(child)
+
 	def _thaw(self) -> None:
 		"""Put the real items back where the pictures were."""
+		cached, self._stepCached = self._stepCached, []
+		for item in cached:
+			try:
+				item.setCacheMode(QGraphicsItem.CacheMode.NoCache)
+			except RuntimeError:
+				pass  # deleted meanwhile
+		self._liveGlass = set()
 		if not self._snapshots:
 			return
 		snapshots, self._snapshots = self._snapshots, {}
