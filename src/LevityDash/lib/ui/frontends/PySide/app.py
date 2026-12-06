@@ -1422,10 +1422,8 @@ class LevityMainWindow(QMainWindow):
 		grid = QGridLayout(holder)
 		grid.setContentsMargins(0, 0, 0, 0)
 		self.skyLayer = CloudSkyLayer(view, holder)
-		# Cards look for the layer on the scene, not the window: without this they cannot tell that the GPU already
-		# draws their face, and each one paints its own CPU face on top of the glass.
-		if view.scene() is not None:
-			view.scene().skyLayer = self.skyLayer
+		# Cards look for the sky on the scene (`bind` sets it), not the window: without this they cannot tell that the
+		# GPU already draws their face, and each one paints its own CPU face on top of the glass.
 		view.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
 		view.viewport().setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
 		view.viewport().setAutoFillBackground(False)

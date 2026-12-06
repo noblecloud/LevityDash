@@ -32,14 +32,14 @@ import pathlib
 import time
 
 from PySide6.QtCanvasPainter import QCanvasCustomBrush, QCanvasImagePattern, QCanvasOffscreenCanvas, QCanvasPainter, QCanvasPainterWidget
-from PySide6.QtCore import QRectF, QSize, Qt, QTimer
+from PySide6.QtCore import QObject, QRectF, QSize, Qt, QTimer
 from PySide6.QtGui import QColor, QImage, QPainter, QVector4D
 from PySide6.QtWidgets import QGraphicsItem
 
 from LevityDash.lib.ui.frontends.PySide import qtLogger
 from .emissive import emissive
 
-__all__ = ['CloudSkyLayer', 'settings']
+__all__ = ['CloudSky', 'CloudSkyLayer', 'settings']
 
 log = qtLogger.getChild('Clouds')
 
@@ -101,7 +101,7 @@ def settings() -> dict:
 					log.warning(f'[Sky] {name} = {raw!r} is not a number; using {default}')
 		values['contrails'] = _flag(config.get('Sky', 'contrails', fallback=None), True)
 		values['grid'] = _flag(config.get('Sky', 'grid', fallback=None), False)
-		values['gpu-glass'] = _flag(config.get('Sky', 'gpu-glass', fallback=None), False)
+		values['gpu-glass'] = _flag(os.environ.get('LEVITY_GPU_GLASS') or config.get('Sky', 'gpu-glass', fallback=None), False)
 	except Exception:  # noqa: BLE001 - no config: defaults
 		values['contrails'] = True
 	return values
@@ -203,15 +203,19 @@ def setGlassUniforms(brush, layerW, layerH, x, y, cw, ch, radius, exponent, glas
 	brush.setData4(QVector4D(glass.blur, amount * 8192 + round(angle * 1000), haze * 4096 + shine, r * 65536 + g * 256 + b))
 
 
-class CloudSkyLayer(QCanvasPainterWidget):
-	"""The sky under the view: ground, clouds, stars, contrails. See the module docstring."""
+class CloudSky(QObject):
+	"""The sky itself: ground, clouds, stars, contrails and the GPU glass faces. See the module docstring.
+
+	It owns no widget. It draws into whichever `QCanvasPainterWidget` hands it the painter: `CloudSkyLayer` (the sky
+	alone under the QPainter view) or `CanvasSceneLayer` (the whole frame, items too). The widget calls `prePaint`
+	(the cloud pass, into this component's offscreen canvases), then in `paint` `paintSky` and `paintGlass`.
+	"""
 
 	def __init__(self, view, parent=None):
 		super().__init__(parent)
 		self.view = view
+		self.widget = None
 		self.o = settings()
-		self.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
-		self.setFocusPolicy(Qt.FocusPolicy.NoFocus)
 		self.brush = QCanvasCustomBrush()
 		self.brush.setFragmentShader(str(SHADER))
 		self.glassBrush = None
@@ -252,6 +256,30 @@ class CloudSkyLayer(QCanvasPainterWidget):
 		self._inputsTimer = QTimer(self)
 		self._inputsTimer.setInterval(5000)
 		self._inputsTimer.timeout.connect(self.readInputs)
+
+	# -- the widget this draws into -----------------------------------------------------------------------------
+
+	def width(self):
+		return self.widget.width() if self.widget is not None else 0
+
+	def height(self):
+		return self.widget.height() if self.widget is not None else 0
+
+	def devicePixelRatioF(self):
+		return self.widget.devicePixelRatioF() if self.widget is not None else 1.0
+
+	def update(self):
+		if self.widget is not None:
+			self.widget.update()
+
+	def beginCanvasPainting(self, canvas):
+		self.widget.beginCanvasPainting(canvas)
+
+	def endCanvasPainting(self):
+		self.widget.endCanvasPainting()
+
+	def rhi(self):
+		return self.widget.rhi()
 
 	# -- wiring -------------------------------------------------------------------------------------------------
 
@@ -334,8 +362,7 @@ class CloudSkyLayer(QCanvasPainterWidget):
 
 	planes = ()
 
-	def resizeEvent(self, event):
-		super().resizeEvent(event)
+	def resized(self):
 		self._fresh = True
 
 	# -- drawing ------------------------------------------------------------------------------------------------
@@ -428,7 +455,8 @@ class CloudSkyLayer(QCanvasPainterWidget):
 		clear = max(0.0, min(0.49, self.o.get('clouds-clear', 0.0)))
 		self.brush.setData4(QVector4D(packed, clear, clear * 0.6, self.clock))
 
-	def prePaint(self, painter):
+	def prePaint(self, widget, painter):
+		self.widget = widget
 		started = time.perf_counter()
 		now = time.monotonic()
 		# A sky that crawls: the shader's clock is a share of real time, so the drift is barely noticeable and the
@@ -476,6 +504,7 @@ class CloudSkyLayer(QCanvasPainterWidget):
 		self._composeGlassSource(painter, w, h)
 		self._prepSeconds = time.perf_counter() - started
 		self.frameId += 1
+		self._composeSnapshot(painter)
 		self._noteFrame(now)
 
 	frameId = 0
@@ -618,6 +647,37 @@ class CloudSkyLayer(QCanvasPainterWidget):
 		painter.resetClipping()  # Canvas Painter's clip outlives restore()
 		painter.restore()
 
+	#: Whether the widget's framebuffer holds only the sky. False when the widget also draws the items: `snapshot`
+	#: then reads back the sky's own composed canvas instead, or frost glass would refract the cards.
+	framebufferIsSky = True
+	_composed = None
+	_composedPixels = QSize()
+
+	def _composeSnapshot(self, painter) -> None:
+		"""Draw the whole sky (clouds, stars, contrails) into a canvas of its own at device resolution, for `snapshot`.
+		Only when a frost card wants it, and only on a new frame."""
+		scene = self.view.scene()
+		if self.framebufferIsSky or scene is None or not getattr(scene, '_glassBorders', None):
+			return
+		ratio = self.devicePixelRatioF()
+		pixels = QSize(max(1, round(self.width() * ratio)), max(1, round(self.height() * ratio)))
+		if self._composed is None or pixels != self._composedPixels:
+			if self._composed is not None:
+				painter.destroyCanvas(self._composed)
+			self._composed = painter.createCanvas(pixels, 1, QCanvasOffscreenCanvas.Flag(0))
+			self._composedPixels = pixels
+		self.beginCanvasPainting(self._composed)
+		painter.resetClipping()
+		painter.resetTransform()
+		painter.setGlobalAlpha(1.0)
+		painter.scale(ratio, ratio)
+		self.paintSky(painter, self.width(), self.height())
+		painter.resetTransform()
+		self.endCanvasPainting()
+		self._composedFrame = self.frameId
+
+	_composedFrame = -1
+
 	def snapshot(self, width, height):
 		"""The sky as it is drawn now (ground, clouds, stars, contrails) as a QImage of `width` x `height`, or None before the first frame.
 		Kept per frame, since reading the framebuffer back is a GPU stall."""
@@ -627,7 +687,13 @@ class CloudSkyLayer(QCanvasPainterWidget):
 		if self._snap is not None and self._snap[0] == key:
 			return self._snap[1]
 		try:
-			image = self.grabFramebuffer()
+			if self.framebufferIsSky:
+				image = self.widget.grabFramebuffer()
+			elif self._composed is not None and self._composedFrame == self.frameId:
+				image = self.widget.grabCanvas(self._composed)
+			else:
+				self.update()  # composed on the next new frame; until then the glass keeps the plain ground
+				return None
 		except Exception as error:  # noqa: BLE001 - glass falls back to the plain ground
 			log.debug(f'snapshot: {error!r}')
 			return None
@@ -639,11 +705,10 @@ class CloudSkyLayer(QCanvasPainterWidget):
 		self._snap = (key, image)
 		return image
 
-	def paint(self, painter):
-		started = time.perf_counter()
+	def paintSky(self, painter, w, h):
+		"""The kept clouds over the ground, the stars, the contrails and the dev grid, at `w` x `h` logical pixels."""
 		if self._accumImage is None:
 			return
-		w, h = self.width(), self.height()
 		painter.drawImage(self._accumImage, QRectF(0, 0, w, h))
 		if self._stars is not None:
 			painter.drawImage(self._stars[1], QRectF(0, 0, w, h))
@@ -654,14 +719,20 @@ class CloudSkyLayer(QCanvasPainterWidget):
 				log.debug(f'contrails: {error!r}')
 		if self.o.get('grid'):
 			self.paintGrid(painter, w, h)
-		if self.glassBrush is not None and self.o.get('gpu-glass'):
-			try:
-				self.paintGlass(painter, w, h)
-			except Exception as error:  # noqa: BLE001 - glass must not take the sky down
-				log.debug(f'glass: {error!r}')
-				if not getattr(self, '_glassWarned', False):
-					self._glassWarned = True
-					log.warning(f'glass face failed: {error!r}')
+
+	def paintGlassFaces(self, painter, w, h):
+		"""`paintGlass` when `[Sky] gpu-glass` is on and the shader is built; a failure there never takes the sky down."""
+		if self.glassBrush is None or not self.o.get('gpu-glass'):
+			return
+		try:
+			self.paintGlass(painter, w, h)
+		except Exception as error:  # noqa: BLE001 - glass must not take the sky down
+			log.debug(f'glass: {error!r}')
+			if not getattr(self, '_glassWarned', False):
+				self._glassWarned = True
+				log.warning(f'glass face failed: {error!r}')
+
+	def noteFramePainted(self, started):
 		self.frameSeconds = (self.frameSeconds + [getattr(self, '_prepSeconds', 0.0) + time.perf_counter() - started])[-120:]
 
 	# -- contrails ----------------------------------------------------------------------------------------------
@@ -736,3 +807,34 @@ class CloudSkyLayer(QCanvasPainterWidget):
 				painter.lineTo(*b)
 				painter.stroke()
 		painter.restore()
+
+
+class CloudSkyLayer(QCanvasPainterWidget):
+	"""The sky alone, under the (transparent, input-only) QPainter view: a `QCanvasPainterWidget` around a `CloudSky`."""
+
+	def __init__(self, view, parent=None):
+		super().__init__(parent)
+		self.sky = CloudSky(view, self)
+		self.sky.widget = self
+		self.view = view
+		self.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
+		self.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+
+	def bind(self):
+		self.sky.bind()
+
+	def resizeEvent(self, event):
+		super().resizeEvent(event)
+		self.sky.resized()
+
+	def prePaint(self, painter):
+		self.sky.prePaint(self, painter)
+
+	def paint(self, painter):
+		started = time.perf_counter()
+		if self.sky._accumImage is None:
+			return
+		w, h = self.width(), self.height()
+		self.sky.paintSky(painter, w, h)
+		self.sky.paintGlassFaces(painter, w, h)
+		self.sky.noteFramePainted(started)
