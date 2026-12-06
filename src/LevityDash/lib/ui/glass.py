@@ -37,10 +37,11 @@ class Glass:
 	dispersion: float = 0.6                                   # liquid: how much further red bends than blue
 	saturate: float = 1.5                                     # liquid: colour boost of what shows through, as Apple's glass does
 	zoom: float = 1.06                                         # liquid: over 1 the whole pane magnifies a little, as a lens
+	light: tuple[float, float] = (-0.672, -0.740)              # screen direction toward the light (y down); the rim facing it shines. Set from the sun by the card
 	haze: float = 0.0                                         # liquid: milky haze, thickest at the rim and the top, fading to clear inside
 
 	def key(self) -> tuple:
-		return (self.style, self.tint, self.tintAmount, self.blur, self.refraction, self.shine, self.depth, self.bend, self.dispersion, self.saturate, self.zoom, self.haze)
+		return (self.style, self.tint, self.tintAmount, self.blur, self.refraction, self.shine, self.depth, self.bend, self.dispersion, self.saturate, self.zoom, self.haze, self.light)
 
 
 def decode(value: Any) -> Glass | None:
@@ -168,10 +169,13 @@ KEY = np.array((-0.7071, -0.7071), np.float32)
 _GEOMETRY: dict = {}
 
 
-def _geometry(w, h, rad, squircle, depth, short, sdf):
+def _geometry(w, h, rad, squircle, depth, short, sdf, light=(-0.672, -0.740)):
 	"""Everything about a liquid face that depends only on the card's shape, not on the picture behind it: built once
 	per (size, radius, corners, bevel) and kept, so a face rebuilt for a new sky only pays for the sampling."""
-	key = (w, h, round(rad, 2), squircle, round(depth, 2))
+	lx, ly = light
+	norm = math.hypot(lx, ly) or 1.0
+	lx, ly = lx / norm, ly / norm
+	key = (w, h, round(rad, 2), squircle, round(depth, 2), round(lx, 2), round(ly, 2))
 	hit = _GEOMETRY.get(key)
 	if hit is not None:
 		return hit
@@ -189,16 +193,17 @@ def _geometry(w, h, rad, squircle, depth, short, sdf):
 	# A corner bends hardest; `into` is how far into a corner a pixel is.
 	t = np.clip(np.minimum(qx, qy) / (.5 * turn), 0, 1)
 	into = t * t * (3 - 2 * t)
-	# Specular light: a bright line hugging the rim, fading inward over a few pixels, brightest where the rim faces a
-	# key light from the upper left (a weaker one from the lower right), as macOS lights its glass.
+	# Specular light: a bright line hugging the rim, fading inward over a few pixels, brightest where the rim faces the
+	# light (`light`, toward the sun on the screen; upper left by default) with a weaker echo opposite, as macOS lights
+	# its glass.
 	rx, ry = np.abs(fx) - w / 2 + rad, np.abs(fy) - h / 2 + rad
 	inCorner = (rx > 0) & (ry > 0)
 	rl = np.maximum(np.hypot(rx, ry), 1e-4)
 	nx = np.where(inCorner, np.sign(fx) * rx / rl, np.where(rx > ry, np.sign(fx), 0))
 	ny = np.where(inCorner, np.sign(fy) * ry / rl, np.where(rx > ry, 0, np.sign(fy)))
 	band = np.exp(np.minimum(sdf, 0) / max(1.5, .014 * short))
-	k = np.hypot(1, 1.1)
-	facing = np.maximum((-nx - 1.1 * ny) / k, 0) ** 2 * .9 + np.maximum((nx + 1.1 * ny) / k, 0) ** 2 * .35 + .12
+	towards = nx * lx + ny * ly
+	facing = np.maximum(towards, 0) ** 2 * .9 + np.maximum(-towards, 0) ** 2 * .35 + .12
 	rimLight = (band * facing).astype(np.float32)
 	hairline = (np.clip(1 + sdf / 1.25, 0, 1) * (.08 + .13 * oy**2)).astype(np.float32)
 	hit = (fx, fy, qx, qy, turn, x, ox, oy, into, rimLight, hairline)
@@ -226,7 +231,7 @@ def _liquid(big, pad, w, h, rad, sdf, glass: Glass, short, squircle, collect: Op
 	# lose their arc once the inset passes the corner radius, and every contour deeper than that is a sharp
 	# rectangle: that corner is the diagonal crease the bend used to fold. With the radius kept at the bevel width
 	# every contour stays an arc, and the slight blur removes the C0 kink where an arc meets a side.
-	fx, fy, qx, qy, turn, x, ox, oy, into, rimLight, hairline = _geometry(w, h, rad, squircle, depth, short, sdf)
+	fx, fy, qx, qy, turn, x, ox, oy, into, rimLight, hairline = _geometry(w, h, rad, squircle, depth, short, sdf, glass.light)
 	soft = boxBlur(big, max(1.0, glass.blur * short * .5))
 	zoom = max(.25, glass.zoom)
 	u = 1 - x

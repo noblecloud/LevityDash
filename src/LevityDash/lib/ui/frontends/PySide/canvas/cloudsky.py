@@ -150,6 +150,13 @@ def cloudTypes(low: float, mid: float, high: float, code) -> tuple[int, int, int
 
 def sunAzimuth() -> float | None:
 	"""The sun's azimuth in degrees from north, at the configured location, or None."""
+	place = sunPlace()
+	return None if place is None else place[0]
+
+
+def sunPlace() -> tuple[float, float] | None:
+	"""The sun's (azimuth, elevation) in degrees at the configured location, or None. Arithmetic, so it is right
+	from the first frame, before any plugin has published `astronomy.sun.elevation`."""
 	try:
 		import ephem
 		from datetime import datetime, timezone
@@ -158,7 +165,8 @@ def sunAzimuth() -> float | None:
 		observer.lat, observer.lon = str(float(config.lat)), str(float(config.lon))
 		observer.pressure = 0
 		observer.date = datetime.now(timezone.utc).replace(tzinfo=None)
-		return math.degrees(float(ephem.Sun(observer).az))
+		sun = ephem.Sun(observer)
+		return math.degrees(float(sun.az)), math.degrees(float(sun.alt))
 	except Exception:  # noqa: BLE001 - no location: the sun stays where the default puts it
 		return None
 
@@ -219,7 +227,11 @@ class CloudSkyLayer(QCanvasPainterWidget):
 		self._started = time.monotonic()
 		self._nextFrame = 0.0
 		self.clock = 0.0
-		self.inputs = {'low': 0.3, 'mid': 0.0, 'high': 0.1, 'code': 0, 'windDirection': 270.0, 'windSpeed': 8.0, 'sun': 40.0}
+		# The sun starts where it really is (a guess of 40 degrees drew the first frames as a bright noon sky, and with
+		# one cloud frame every 10 s blending in 30% at a time, those white clouds hung on for a minute at night).
+		place = sunPlace()
+		self.inputs = {'low': 0.3, 'mid': 0.0, 'high': 0.1, 'code': 0, 'windDirection': 270.0, 'windSpeed': 8.0,
+		               'sun': place[1] if place is not None else 40.0}
 		self.sunAz = 180.0
 		self.facing = facingDegrees()
 		self._sources = {}
@@ -276,10 +288,14 @@ class CloudSkyLayer(QCanvasPainterWidget):
 					# The dispatcher hands over its schema's epoch fill before the first real observation, which at
 					# night is a daytime elevation: the clouds then drew lit against a dark sky for the first frames.
 					# The sun's place is arithmetic, so a reading far from it is not this evening's sun: keep the real one.
-					from LevityDash.lib import light as lightlib
-					sun = lightlib.current()
-					if sun.body == 'sun' and abs(number - sun.altitude) > 5.0:
-						number = sun.altitude
+					# (Checked against the sun itself, by day or night: the light's own `body` is the moon after dark, so
+					# the old check let a daytime fill through at night, which is when it shows.)
+					place = sunPlace()
+					if place is not None and abs(number - place[1]) > 5.0:
+						number = place[1]
+					if abs(number - self.inputs.get('sun', number)) > 3.0:
+						self._fresh = True  # the light changed a lot: draw the next frame now and whole, not blended
+						self.update()
 				self.inputs[name] = number
 		if (az := sunAzimuth()) is not None:
 			self.sunAz = az

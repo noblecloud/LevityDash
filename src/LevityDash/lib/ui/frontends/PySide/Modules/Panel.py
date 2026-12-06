@@ -274,35 +274,45 @@ class Border(QGraphicsPathItem, Stateful, tag=...):
 		return gen
 
 	def glassFace(self) -> 'Glass | None':
-		"""The glass this card shows, tinted with its own fill when the glass names no tint.
+		"""The glass this card shows: its `glass:` block, lit by the real sun and stained with the card's own fill.
 
-		A card's fill colour stays the card's colour when it becomes glass: a `glass` written without `tint` takes the
-		border's `fill` colour and its alpha as `tint-amount`, so turning a tinted card into glass keeps the tint.
+		- Tint: a `glass` written without `tint` takes the border's `fill` colour, and its alpha as `tint-amount`, so
+		  turning a tinted card into glass keeps the tint.
+		- Sun: the rim that shines is the one facing the sun (or the moon) on the screen, from `lib/light.py` and
+		  `[Display] facing-direction`, as the text effects' shadows fall away from it (in steps of 15 degrees).
+		- Night: as the light fades the pane clears (less tint, no haze, no blur) so the stars behind it come through,
+		  the colour fringe comes in, and the rim shines less. Strength moves in steps of 0.05, since each step
+		  rebuilds every card's face.
 		"""
 		glass = getattr(self, '_glass', None)
-		fill = getattr(self, '_fill', None)
-		if glass is None or fill is None:
-			return glass
-		if glass.tint != (1.0, 1.0, 1.0):
-			return glass
+		if glass is None:
+			return None
+		import math
 		from dataclasses import replace
 		from LevityDash.lib import light as lightlib
-		color = fill.QColor
-		amount = glass.tintAmount if glass.tintAmount != 0.22 else color.alphaF()  # an explicit amount wins
-		# Glass follows the light: at night the pane is stained darker and its rim shines less, so a card that reads
-		# well under a bright sky does not glow at midnight.
-		# In steps of 0.05: the light moves every few seconds at dusk, and each step rebuilds every card's face.
-		strength = round(max(0.0, min(1.0, lightlib.current().strength)) * 20) / 20
-		dim = 0.35 + 0.65 * strength
-		# Night is clearer: the pane keeps less tint, less haze and a sharper ground, so the stars behind it stay
-		# visible instead of being stained and blurred away under a sky that is mostly dark.
+		light = lightlib.current()
+		strength = round(max(0.0, min(1.0, light.strength)) * 20) / 20
+		toward = glass.light
+		if light.body != 'fixed':
+			from LevityDash.lib import facing as facinglib
+			try:
+				bearing = facinglib.resolveFacing(default=None)
+			except facinglib.FacingError:
+				bearing = None
+			dx, dy = lightlib.lean(light, bearing)  # where a shadow falls; the light is the other way
+			angle = round(math.degrees(math.atan2(-dy, -dx)) / 15) * 15
+			toward = (round(math.cos(math.radians(angle)), 3), round(math.sin(math.radians(angle)), 3))
+		tint, amount = glass.tint, glass.tintAmount
+		fill = getattr(self, '_fill', None)
+		dim = 0.35 + 0.65 * strength  # a stain that reads under a bright sky would glow at midnight
+		if fill is not None and glass.tint == (1.0, 1.0, 1.0):
+			color = fill.QColor
+			tint = (color.redF() * dim, color.greenF() * dim, color.blueF() * dim)
+			amount = glass.tintAmount if glass.tintAmount != 0.22 else color.alphaF()  # an explicit amount wins
 		night = 1.0 - strength
-		amount *= 1.0 - 0.55 * night  # dusk clears the middle a little; the card keeps its colour
-		haze = glass.haze * strength      # no haze at all after dark
-		blur = glass.blur * strength      # and no blur: a night pane is clear glass
-		dispersion = glass.dispersion * night  # the fringe is a night thing: by day the clouds make it noise
-		return replace(glass, tint=(color.redF() * dim, color.greenF() * dim, color.blueF() * dim), tintAmount=amount,
-		               shine=glass.shine * (0.4 + 0.6 * strength), haze=haze, blur=blur, dispersion=dispersion)
+		return replace(glass, tint=tint, tintAmount=amount * (1.0 - 0.55 * night),
+		               shine=glass.shine * (0.4 + 0.6 * strength), haze=glass.haze * strength, blur=glass.blur * strength,
+		               dispersion=glass.dispersion * night, light=toward)
 
 	def _paintGlass(self, painter) -> None:
 		"""The face of the card: the scene's ground behind it, blurred and bent (`lib/ui/glass.py`), drawn as one image.
