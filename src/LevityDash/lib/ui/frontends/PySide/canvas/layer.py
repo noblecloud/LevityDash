@@ -44,6 +44,8 @@ class CanvasSceneLayer(QCanvasPainterWidget):
 		self._dirty = None
 		#: Converted paths kept between frames (`CanvasPainterShim.cache`): most paths do not change.
 		self.pathCache = {}
+		#: Pictures of the ground kept across frames (`CanvasPainterShim.ground`): the star layer, as Canvas Painter holds it.
+		self.groundImages = {}
 
 	def bind(self):
 		scene = self.view.scene()
@@ -120,7 +122,9 @@ class CanvasSceneLayer(QCanvasPainterWidget):
 			painter.clearRect(QRectF(0, 0, self._pixels.width(), self._pixels.height()))
 		shim = CanvasPainterShim(painter, self.report, ratio)
 		shim.cache = self.pathCache
-		painted = paintScene(scene, shim, scene.backdrop(), scene.sceneRect(), region if region is not None else None)
+		shim.ground = self.groundImages
+		ground = None if getattr(scene, 'skyLayer', None) is not None else scene.backdrop()  # the cloud layer draws its own
+		painted = paintScene(scene, shim, ground, scene.sceneRect(), region if region is not None else None)
 		self.frames.append((region.width() * region.height() if region is not None else -1.0, painted, time.perf_counter() - started))
 		del self.frames[:-120]
 		painter.resetClipping()

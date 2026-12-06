@@ -37,6 +37,7 @@ from PySide6.QtGui import QColor, QImage, QPainter, QVector4D
 from PySide6.QtWidgets import QGraphicsItem
 
 from LevityDash.lib.ui.frontends.PySide import qtLogger
+from .emissive import emissive
 
 __all__ = ['CloudSkyLayer', 'settings']
 
@@ -181,19 +182,7 @@ def facingDegrees() -> float:
 		return 180.0
 
 
-def _emissive(image: QImage) -> QImage:
-	"""Starlight is added to the sky (`LevityScene._drawStars` paints with Plus); Canvas Painter only has SourceOver.
-	Give each pixel an alpha equal to its brightest channel, so SourceOver adds nearly the same light rather than
-	painting the faded stars as dark dots."""
-	try:
-		import numpy as np
-	except ImportError:
-		return image
-	image = image.convertToFormat(QImage.Format.Format_RGBA8888_Premultiplied)
-	view = np.frombuffer(image.bits(), np.uint8).reshape(image.height(), image.bytesPerLine() // 4, 4)
-	rgb = view[:, :image.width(), :3]
-	view[:, :image.width(), 3] = rgb.max(axis=2)
-	return image
+_emissive = emissive
 
 
 def setGlassUniforms(brush, layerW, layerH, x, y, cw, ch, radius, exponent, glass, dpr=1.0) -> None:

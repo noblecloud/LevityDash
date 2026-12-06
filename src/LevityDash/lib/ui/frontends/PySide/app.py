@@ -367,6 +367,9 @@ class LevityScene(RendererScene):
 		self.invalidate(self.sceneRect(), QGraphicsScene.SceneLayer.BackgroundLayer)
 		for view in self.views():
 			view.viewport().update()
+			layer = getattr(view, 'canvasLayer', None)
+			if layer is not None:  # the Canvas Painter renderer keeps the ground in its retained picture
+				layer.invalidate()
 
 	def _themeChanged(self, active):
 		self.refreshBackdrop()
@@ -402,6 +405,10 @@ class LevityScene(RendererScene):
 			return
 		self._nightDim = amount
 		self.update()
+		for view in self.views():
+			layer = getattr(view, 'canvasLayer', None)
+			if layer is not None:
+				layer.invalidate()
 
 	def drawForeground(self, painter, rect):
 		super().drawForeground(painter, rect)
@@ -421,20 +428,25 @@ class LevityScene(RendererScene):
 				self._occluders = None
 		return path
 
-	def _drawStars(self, painter, rect):
-		"""The real sky over a ground that has `stars:` (`lib/skymap.py`), faded in with the dark and thinned by cloud.
-		One blit of a pixmap that is rebuilt every few minutes."""
+	def starPixmap(self, scale: float):
+		"""The star layer's picture for the ground (`lib/ui/colors/starsky.py`), at `scale` device pixels per scene unit,
+		or None when the ground has no `stars:` or it is too light to show them. It starts at the scene's top left."""
 		if backdrop.starLimit(self._backdropSpec) is None:
-			return
+			return None
 		alpha = backdrop.skyAlpha(self._backdropValue, self._backdropHaze)
 		if alpha < 0.01:
-			return
+			return None
 		from LevityDash.lib.ui.colors.starsky import StarLayer
 		if getattr(self, '_starLayer', None) is None:
 			self._starLayer = StarLayer(self.refreshBackdrop)
+		return self._starLayer.pixmap(self.sceneRect(), scale, self._backdropSpec, self._backdropValue, self._backdropHaze, self._starOcclusion())
+
+	def _drawStars(self, painter, rect):
+		"""The real sky over a ground that has `stars:` (`lib/skymap.py`), faded in with the dark and thinned by cloud.
+		One blit of a pixmap that is rebuilt every few minutes."""
 		scale = painter.worldTransform().m11() * (painter.device().devicePixelRatioF() if painter.device() else 1.0)
 		scene = self.sceneRect()
-		pixmap = self._starLayer.pixmap(scene, scale, self._backdropSpec, self._backdropValue, self._backdropHaze, self._starOcclusion())
+		pixmap = self.starPixmap(scale)
 		if pixmap is None:
 			return
 		painter.save()

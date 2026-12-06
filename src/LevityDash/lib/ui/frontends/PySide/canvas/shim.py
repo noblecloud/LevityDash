@@ -30,6 +30,8 @@ from PySide6.QtWidgets import (
 
 log = logging.getLogger(__name__)
 
+from .emissive import emissive
+
 __all__ = ['CanvasPainterShim', 'Report', 'paintScene']
 
 _CAP = {
@@ -127,6 +129,8 @@ class CanvasPainterShim:
 		self._world = QTransform()
 		#: What the canvas already carried (the view's scale) when the walk began; `setTransform` goes on top of it.
 		self.base = QTransform()
+		#: Pictures the walk keeps between frames, like `cache` (the converted star layer). Set by the layer.
+		self.ground = {}
 		#: Optional dict: converted paths by a cheap fingerprint (experimental; a hit assumes equal fingerprint means equal path).
 		self.cache = None
 		self._images = {}
@@ -833,6 +837,48 @@ def _effectBehind(item, effect, shim: CanvasPainterShim):
 	shim.report.lossy['drop shadow drawn as a box shadow'] += 1
 
 
+def _paintStars(scene, shim: CanvasPainterShim, rect: QRectF):
+	"""The star layer over the ground (`LevityScene._drawStars`, which adds it with Plus; Canvas has no Plus, so the
+	picture gets an alpha from its brightest channel, `emissive`). The converted picture is kept in `shim.ground`."""
+	pixmap = getattr(scene, 'starPixmap', lambda scale: None)(shim.base.m11())
+	cache = shim.ground
+	held = cache.get('stars')
+	if pixmap is None or pixmap.isNull():
+		if held is not None:
+			shim.canvas.removeImage(held[1])
+			del cache['stars']
+		return
+	key = pixmap.cacheKey()
+	if held is None or held[0] != key:
+		if held is not None:
+			shim.canvas.removeImage(held[1])
+		held = cache['stars'] = (key, shim.canvas.addImage(emissive(pixmap.toImage())))
+	canvas = shim.canvas
+	canvas.save()
+	canvas.setGlobalAlpha(1.0)
+	canvas.setGlobalCompositeOperation(QCanvasPainter.CompositeOperation.SourceOver)
+	shim.report.lossy['stars added with SourceOver (no Plus)'] += 1
+	canvas.drawImage(held[1], QRectF(rect.topLeft(), pixmap.deviceIndependentSize()))
+	canvas.restore()
+
+
+def _paintNightDim(scene, shim: CanvasPainterShim, area: QRectF, areaDevice):
+	"""`LevityScene.drawForeground`: a black sheet over everything while night mode dims the dashboard."""
+	amount = getattr(scene, '_nightDim', 0.0)
+	if amount <= 0:
+		return
+	canvas = shim.canvas
+	canvas.save()
+	canvas.setGlobalAlpha(1.0)
+	canvas.setGlobalCompositeOperation(QCanvasPainter.CompositeOperation.SourceOver)
+	shim._clip = areaDevice
+	shim._applyClip()
+	canvas.setTransform(shim.base)
+	canvas.setFillStyle(QColor(0, 0, 0, round(255 * amount)))
+	canvas.fillRect(QRectF(area))
+	canvas.restore()
+
+
 def _paintScene(scene, shim: CanvasPainterShim, background: QColor = None, rect: QRectF = None, region: QRectF = None):
 	canvas = shim.canvas
 	rect = rect or scene.sceneRect()
@@ -846,6 +892,7 @@ def _paintScene(scene, shim: CanvasPainterShim, background: QColor = None, rect:
 		shim._clip = regionDevice
 		shim._applyClip()
 		shim.fillRect(region if region is not None else rect, QBrush(background))
+		_paintStars(scene, shim, rect)
 	option = QStyleOptionGraphicsItem()
 	painted = 0
 	clips = {}
@@ -889,6 +936,7 @@ def _paintScene(scene, shim: CanvasPainterShim, background: QColor = None, rect:
 			shim.report.missing[f'{type(item).__name__}.paint raised {type(e).__name__}: {str(e)[:60]}'] += 1
 		finally:
 			canvas.restore()
+	_paintNightDim(scene, shim, region if region is not None else rect, regionDevice)
 	shim._clip = None
 	shim._applyClip()
 	shim.dropUnseenImages()
