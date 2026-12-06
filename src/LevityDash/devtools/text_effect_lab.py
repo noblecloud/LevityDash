@@ -15,7 +15,8 @@ dark ground can be chosen). Right: the controls.
   the controls its style reads. A `goo` draws the `bevel` and `shadow` that follow it from its blob.
 - Light: a fake sun through a day (`lib/light.override`), the facing direction, the moon or no light, or the real sky.
 - Change animation: every style of `lib/ui/value_change.py`, its duration, and a button that changes the value so it plays.
-- Presets: the shipped looks from `text-effects.levity` and the `milk-clock` preset.
+- Presets: the shipped looks from `text-effects.levity` and the `milk-clock` preset, plus more liquids (honey,
+  chocolate, bubblegum, slime, silver, lava), a hovering milk, retro 3D and a far shadow.
 - Copy code / Save as write the `text-effect:` (and `font-axes`, `change-animation`) YAML with only what differs from the
   defaults; Save PNG writes the preview at 2x in full colour.
 
@@ -81,7 +82,8 @@ GROUNDS = {
 }
 GROUND_NAMES = (('dusk', 'Dusk'), ('sky', 'Sky'), ('light', 'Light'), ('dark', 'Dark'))
 
-#: The shipped looks: `text-effects.levity`'s cells and the `milk-clock` preset.
+#: The shipped looks (`text-effects.levity`'s cells and the `milk-clock` preset), then more liquids and a few more
+#: shapes of the other styles.
 PRESETS = {
 	'Plain text': {'text': '72°', 'effects': []},
 	'Shadow (sun)': {'text': '72°', 'effects': [{'style': 'shadow'}]},
@@ -108,6 +110,76 @@ PRESETS = {
 			{'style': 'bevel', 'depth': 0.04, 'color': '#8f98b0', 'strength': 0.9},
 			{'style': 'shadow', 'depth': 0.2, 'softness': 0.09, 'color': '#0c1424'},
 		],
+	},
+	'Hovering milk': {
+		'text': '4:30', 'color': '#fbf7ec', 'wght': 800, 'tracking': -0.05, 'change': {'style': 'goo', 'duration': 0.9},
+		'effects': [
+			{'style': 'goo', 'spread': 0.012, 'hover': 0.04, 'hoverPeriod': 6.0},
+			{'style': 'bevel', 'depth': 0.04, 'color': '#8f98b0', 'strength': 0.9},
+			{'style': 'shadow', 'depth': 0.2, 'softness': 0.09, 'color': '#0c1424'},
+		],
+	},
+	'Honey': {
+		'color': '#f2a51e', 'change': {'style': 'goo', 'duration': 1.4},
+		'effects': [
+			{'style': 'goo', 'spread': 0.02, 'liquidity': 0.8, 'viscosity': 0.9, 'blur': 0.025, 'blurAspect': 2.6,
+			 'gloss': 0.9, 'shine': 0.7, 'rim': 0.4},
+			{'style': 'bevel', 'depth': 0.05, 'color': '#8a4b00'},
+			{'style': 'shadow', 'depth': 0.12, 'softness': 0.08, 'color': '#2a1600'},
+		],
+	},
+	'Chocolate': {
+		'color': '#6b3a22',
+		'effects': [
+			{'style': 'goo', 'spread': 0.018, 'liquidity': 0.7, 'viscosity': 0.8, 'gloss': 0.6, 'shine': 0.5},
+			{'style': 'bevel', 'depth': 0.05, 'color': '#2a1208'},
+			{'style': 'shadow', 'depth': 0.14, 'softness': 0.08, 'color': '#0c1424'},
+		],
+	},
+	'Bubblegum': {
+		'color': '#ff7fb6', 'change': {'style': 'goo', 'duration': 0.9},
+		'effects': [
+			{'style': 'goo', 'spread': 0.022, 'liquidity': 0.6, 'viscosity': 0.9, 'gloss': 0.7, 'shine': 0.4,
+			 'ambient': 0.3, 'relief': 1.1, 'dome': 0.08},
+			{'style': 'bevel', 'depth': 0.07, 'color': '#a8265f'},
+			{'style': 'shadow', 'depth': 0.18, 'softness': 0.1, 'color': '#2a0c1c'},
+		],
+	},
+	'Slime (wobbles)': {
+		'color': '#8ee83a',
+		'effects': [
+			{'style': 'goo', 'spread': 0.02, 'liquidity': 0.9, 'viscosity': 0.5, 'gloss': 1.0, 'shine': 0.8,
+			 'wobble': 0.02, 'wobbleSize': 0.3, 'wobbleSpeed': 0.5},
+			{'style': 'bevel', 'depth': 0.045, 'color': '#2c6b12'},
+			{'style': 'shadow', 'depth': 0.14, 'softness': 0.08, 'color': '#0a1a08'},
+		],
+	},
+	'Silver': {
+		'color': '#c9d2dc',
+		'effects': [
+			{'style': 'goo', 'spread': 0.016, 'liquidity': 0.9, 'viscosity': 0.3, 'gloss': 1.8, 'shine': 0.85,
+			 'rim': 0.9, 'relief': 1.4, 'dome': 0.07},
+			{'style': 'bevel', 'depth': 0.06, 'color': '#36404d', 'strength': 1.4},
+			{'style': 'shadow', 'depth': 0.12, 'softness': 0.06, 'color': '#0c1424'},
+		],
+	},
+	'Lava': {
+		'color': '#ff5a1f',
+		'effects': [
+			{'style': 'goo', 'spread': 0.022, 'liquidity': 1.0, 'viscosity': 0.8, 'rim': 1.5, 'ambient': 0.35,
+			 'wobble': 0.012, 'wobbleSize': 0.45, 'wobbleSpeed': 0.25},
+			{'style': 'bevel', 'depth': 0.06, 'color': '#5c0b00'},
+			{'style': 'shadow', 'depth': 0.1, 'softness': 0.12, 'color': '#1a0400'},
+		],
+	},
+	'Retro 3D': {
+		'text': '4:30', 'color': '#ffd447',
+		'effects': [{'style': 'extrude', 'depth': 0.14, 'color': '#d1495b'}],
+	},
+	'Far shadow': {
+		'text': '4:30', 'color': '#fbf7ec',
+		'effects': [{'style': 'shadow', 'depth': 0.35, 'softness': 0.015, 'light': 'custom', 'azimuth': 300, 'altitude': 6,
+		             'color': '#101a2e'}],
 	},
 }
 
