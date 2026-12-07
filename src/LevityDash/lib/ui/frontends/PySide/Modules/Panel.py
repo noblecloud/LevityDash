@@ -1999,6 +1999,21 @@ class Panel(_Panel, Stateful, tag='group'):
 		self.geometry.updateSurface()
 		existing = self.items
 		itemLoader(self, value, existing=existing)
+		# What the file listed, so a later edit that drops `items:` can take them away again (`retireListedItems`).
+		self._listedItems = list(self.items)
+
+	def retireListedItems(self) -> None:
+		"""A reload gave this panel no `items:`: the children an earlier `items:` listed are gone from the file.
+
+		The `items` setter only runs for a non-empty list, so an edit that empties a container (or reuses it for
+		something else) used to leave its old children on the board. Only children that came from a listed
+		`items:` go, never the parts a display builds for itself. Called by the loaders when they reuse a live item.
+		"""
+		if listed := self.__dict__.pop('_listedItems', None):
+			for child in listed:
+				if child.parentItem() is self and child.scene() is not None:
+					itemLifetime.dispose(child)
+
 
 	@items.condition(method='get')
 	def items(owner: 'Panel') -> bool:

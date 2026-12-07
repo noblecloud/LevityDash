@@ -145,6 +145,14 @@ def _bestMatch(existing: list, geometry, tiebreak: Callable = None):
 	return sorted(existing, key=lambda p: (p.geometry.scoreSimilarity(geometry), tiebreak(p)))[0]
 
 
+def _reuse(live, item) -> None:
+	"""Give a live item the state its edited entry now has; one that no longer lists `items:` lets go of the children it had."""
+	listed = isinstance(item, dict) and bool(item.get('items'))
+	live.state = item
+	if not listed and hasattr(live, 'retireListedItems'):
+		live.retireListedItems()
+
+
 def _named(existing: list, item) -> Optional[Any]:
 	"""The one live item whose `name:` is the incoming item's, or None.
 
@@ -179,13 +187,13 @@ def loadGraphs(parent, items, parentItems, **kwargs):
 		match existing:
 			case [*_] if (named := _named(existing, item)) is not None:
 				_claim(existing, parentItems, named)
-				named.state = item
+				_reuse(named, item)
 			case [graph]:
 				_claim(existing, parentItems, graph)
-				graph.state = item
+				_reuse(graph, item)
 			case [GraphType() as graph, *_] if geometry is not None and graph.geometry == geometry:
 				_claim(existing, parentItems, graph)
-				graph.state = item
+				_reuse(graph, item)
 			case []:
 				item = GraphType(parent=parent, **item, cacheInitArgs=True)
 				newItems.append(item)
@@ -195,7 +203,7 @@ def loadGraphs(parent, items, parentItems, **kwargs):
 					tiebreak=None if figures is None else (lambda g: abs(len(figures) - len(g.figures))),
 				)
 				_claim(existing, parentItems, graph)
-				graph.state = item
+				_reuse(graph, item)
 
 		itemCount += 1
 		if INCREMENTAL_LOAD and itemCount % itemSkip == 0:
@@ -234,7 +242,7 @@ def loadRealtime(parent, items, parentItems, **kwargs):
 		match existing:
 			case [*_] if (named := _named(existing, item)) is not None:
 				_claim(existing, parentItems, named)
-				named.state = item
+				_reuse(named, item)
 				if placed is not None:
 					named.rememberPlace(*placed)
 				if timed is not None:
@@ -248,14 +256,14 @@ def loadRealtime(parent, items, parentItems, **kwargs):
 				newItems.append(item)
 			case [existingItem]:
 				_claim(existing, parentItems, existingItem)
-				existingItem.state = item
+				_reuse(existingItem, item)
 				if placed is not None:
 					existingItem.rememberPlace(*placed)
 				if timed is not None:
 					existingItem.rememberPeriod(*timed)
 			case [Realtime(key=ns.key) as existingItem, *_] if geometry is not None and existingItem.geometry == geometry:
 				_claim(existing, parentItems, existingItem)
-				existingItem.state = item
+				_reuse(existingItem, item)
 				if placed is not None:
 					existingItem.rememberPlace(*placed)
 				if timed is not None:
@@ -265,7 +273,7 @@ def loadRealtime(parent, items, parentItems, **kwargs):
 					existing, geometry, tiebreak=lambda g: levenshtein(str(ns.key), str(g.key))
 				)
 				_claim(existing, parentItems, existingItem)
-				existingItem.state = item
+				_reuse(existingItem, item)
 				if placed is not None:
 					existingItem.rememberPlace(*placed)
 				if timed is not None:
@@ -292,13 +300,13 @@ def loadClock(parent, items, parentItems, **kwargs):
 		match existing:
 			case [*_] if (named := _named(existing, item)) is not None:
 				_claim(existing, parentItems, named)
-				named.state = item
+				_reuse(named, item)
 			case [clock]:
 				_claim(existing, parentItems, clock)
-				clock.state = item
+				_reuse(clock, item)
 			case [Clock() as clock, *_] if geometry is not None and clock.geometry == geometry:
 				_claim(existing, parentItems, clock)
-				clock.state = item
+				_reuse(clock, item)
 			case []:
 				item = Clock(parent=parent, **item)
 				newItems.append(item)
@@ -308,7 +316,7 @@ def loadClock(parent, items, parentItems, **kwargs):
 					tiebreak=None if format_ is None else (lambda g: levenshtein(format_, g.format)),
 				)
 				_claim(existing, parentItems, clock)
-				clock.state = item
+				_reuse(clock, item)
 		itemCount += 1
 		if INCREMENTAL_LOAD and itemCount % itemSkip == 0:
 			QThread.yieldCurrentThread()
@@ -329,20 +337,20 @@ def loadPanels(parent, items, parentItems, panelType, **kwargs) -> List[Stateful
 		match existing:
 			case [*_] if (named := _named(existing, item)) is not None:
 				_claim(existing, parentItems, named)
-				named.state = item
+				_reuse(named, item)
 			case [panel]:
 				_claim(existing, parentItems, panel)
-				panel.state = item
+				_reuse(panel, item)
 			case [Panel() as panel, *_] if geometry is not None and panel.geometry == geometry:
 				_claim(existing, parentItems, panel)
-				panel.state = item
+				_reuse(panel, item)
 			case []:
 				item = Panel(parent=parent, **item, cacheInitArgs=True)
 				newItems.append(item)
 			case [*_]:
 				panel = _bestMatch(existing, geometry)
 				_claim(existing, parentItems, panel)
-				panel.state = item
+				_reuse(panel, item)
 		itemCount += 1
 		if INCREMENTAL_LOAD and itemCount % itemSkip == 0:
 			QThread.yieldCurrentThread()
@@ -370,20 +378,20 @@ def loadStacks(parent, items, parentItems, valueStack, grid=False, **kwargs):
 		match existing:
 			case [*_] if (named := _named(existing, item)) is not None:
 				_claim(existing, parentItems, named)
-				named.state = item
+				_reuse(named, item)
 			case [panel]:
 				_claim(existing, parentItems, panel)
-				panel.state = item
+				_reuse(panel, item)
 			case [Stack() as panel, *_] if geometry is not None and panel.geometry == geometry:
 				_claim(existing, parentItems, panel)
-				panel.state = item
+				_reuse(panel, item)
 			case []:
 				item = Stack(parent=parent, **item, cacheInitArgs=True)
 				newItems.append(item)
 			case [*_]:
 				panel = _bestMatch(existing, geometry)
 				_claim(existing, parentItems, panel)
-				panel.state = item
+				_reuse(panel, item)
 		itemCount += 1
 		if INCREMENTAL_LOAD and itemCount % itemSkip == 0:
 			QThread.yieldCurrentThread()
@@ -408,28 +416,28 @@ def loadLabels(parent, items, parentItems, **kwargs):
 		match existing:
 			case [*_] if (named := _named(existing, item)) is not None:
 				_claim(existing, parentItems, named)
-				named.state = item
+				_reuse(named, item)
 			case [label]:
 				_claim(existing, parentItems, label)
-				label.state = item
+				_reuse(label, item)
 			case [EditableLabel() as label, *_] if (
 				text is not None and geometry is not None and label.text == text and label.geometry == geometry
 			):
 				_claim(existing, parentItems, label)
-				label.state = item
+				_reuse(label, item)
 			case [EditableLabel() as label, *_] if geometry is not None and label.geometry == geometry:
 				_claim(existing, parentItems, label)
-				label.state = item
+				_reuse(label, item)
 			case [EditableLabel() as label, *_] if text is not None and label.text == text:
 				_claim(existing, parentItems, label)
-				label.state = item
+				_reuse(label, item)
 			case []:
 				item = EditableLabel(parent=parent, **item)
 				newItems.append(item)
 			case [*_]:
 				label = _bestMatch(existing, geometry)
 				_claim(existing, parentItems, label)
-				label.state = item
+				_reuse(label, item)
 		itemCount += 1
 		if INCREMENTAL_LOAD and itemCount % itemSkip == 0:
 			QThread.yieldCurrentThread()
@@ -449,20 +457,20 @@ def loadMoon(parent, items, parentItems, **kwargs):
 		match existing:
 			case [*_] if (named := _named(existing, item)) is not None:
 				_claim(existing, parentItems, named)
-				named.state = item
+				_reuse(named, item)
 			case [moon]:
 				_claim(existing, parentItems, moon)
-				moon.state = item
+				_reuse(moon, item)
 			case [Moon() as moon, *_] if geometry is not None and moon.geometry == geometry:
 				_claim(existing, parentItems, moon)
-				moon.state = item
+				_reuse(moon, item)
 			case []:
 				item = Moon(parent=parent, **item)
 				newItems.append(item)
 			case [*_]:
 				moon = _bestMatch(existing, geometry)
 				_claim(existing, parentItems, moon)
-				moon.state = item
+				_reuse(moon, item)
 		itemCount += 1
 		if INCREMENTAL_LOAD and itemCount % itemSkip == 0:
 			QThread.yieldCurrentThread()
@@ -483,7 +491,10 @@ def itemLoader(parent: 'Panel', unsortedItems: list[dict], existing: list = None
 	and its panels were never torn down at all.
 	"""
 	if not unsortedItems:
-		return
+		# An empty list still retires what the file no longer lists.
+		for leftover in list(existing or ()):
+			itemLifetime.dispose(leftover)
+		return []
 	if existing is None:
 		existing = []
 	else:

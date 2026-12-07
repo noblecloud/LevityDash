@@ -15,7 +15,7 @@ from datetime import datetime
 from typing import Callable, Optional, Sequence
 
 from PySide6.QtCore import QPointF, QRectF, Qt
-from PySide6.QtGui import QBrush, QColor, QFont, QFontMetricsF, QPainter, QPainterPath, QPen, QRadialGradient
+from PySide6.QtGui import QBrush, QColor, QConicalGradient, QFont, QFontMetricsF, QImage, QPainter, QPainterPath, QPen, QRadialGradient
 
 from LevityDash.lib.ui.frontends.PySide.Modules.Displays.polar.geometry import (
 	RoseData, bezierThrough, carouselMarks, clockAngle, compassName, niceStep, polarPoint, timeOfDay,
@@ -459,12 +459,32 @@ def drawClock(
 	times: Sequence[datetime], values: Sequence[float], unit: str, span: int, top: str,
 	lo: float, hi: float, rings: int, colorFor: Optional[Callable[[float], QColor]],
 	now: Optional[datetime], current: Optional[float], smooth: bool, marks: bool,
+	daylight: Optional[tuple[float, float]] = None,
 ) -> None:
-	"""A value over a day, wrapped round a clock face: angle is the time of day, distance from the centre the value."""
+	"""A value over a day, wrapped round a clock face: angle is the time of day, distance from the centre the value.
+
+	``daylight`` is (sunrise, sunset) as hours of the day: the face behind the line is lit between them, a soft
+	pie of day against the night."""
 	painter.setRenderHint(QPainter.RenderHint.Antialiasing)
 	cx, cy, R = _plot(rect)
 	sizes = labelSizes(R)
 	hole = R * 0.32
+
+	if daylight is not None:
+		rise, sset = daylight
+		start, end = clockAngle(rise, span, top), clockAngle(sset, span, top)
+		sweep = (end - start) % 360
+		day = QPainterPath(QPointF(cx, cy))
+		day.arcTo(QRectF(cx - R, cy - R, 2 * R, 2 * R), 90 - start, -sweep)
+		day.closeSubpath()
+		glow = QRadialGradient(QPointF(cx, cy), R)
+		sun = QColor(255, 200, 110)
+		glow.setColorAt(0.0, _alpha(sun, 0.0))
+		glow.setColorAt(0.35, _alpha(sun, 0.14))
+		glow.setColorAt(1.0, _alpha(sun, 0.34))
+		painter.setPen(Qt.PenStyle.NoPen)
+		painter.setBrush(QBrush(glow))
+		painter.drawPath(day)
 
 	if hi <= lo:
 		hi = lo + 1
@@ -486,12 +506,10 @@ def drawClock(
 		x, y = polarPoint(cx, cy, compassRadius(R), degrees)
 		label = str(h if span == 24 else (h or 12))
 		_text(
-			painter, label, x, y, look.text if strong else _alpha(look.text, 0.82),
-			_font(look.display, sizes.cardinal * 0.8 if strong else sizes.point * 0.85, bold=True),
+			painter, label, x, y, look.text if strong else _alpha(look.text, 0.9),
+			# Read across the room (Neal 12-07: "i can't see the numbers"): the six-hour marks at cardinal size.
+			_font(look.display, sizes.cardinal * 1.15 if strong else sizes.point * 1.25, bold=True),
 		)
-	painter.setBrush(Qt.BrushStyle.NoBrush)
-	painter.setPen(QPen(_alpha(look.rule, 1.0), max(1.5, R * 0.006)))
-	painter.drawEllipse(QPointF(cx, cy), hole, hole)
 	if values:
 		_rings(painter, look, cx, cy, R, ringValues, radius)
 
@@ -551,6 +569,34 @@ def drawClock(
 				# A lone hour has no line to belong to: mark it where it is.
 				painter.drawEllipse(QPointF(*group[0]), R * 0.016, R * 0.016)
 
+	# The centre: not a drawn circle but a soft pool of the line's own colour, each way taking the colour of the
+	# hour the line passes there (a conical gradient), fading out to nothing as it leaves the middle.
+	if values and colorFor is not None:
+		r = hole * 1.25
+		size = max(4, int(math.ceil(2 * r * painter.device().devicePixelRatioF() if painter.device() else 2 * r)))
+		pool = QImage(size, size, QImage.Format.Format_ARGB32_Premultiplied)
+		pool.fill(Qt.GlobalColor.transparent)
+		pp = QPainter(pool)
+		pp.setRenderHint(QPainter.RenderHint.Antialiasing)
+		c = QPointF(size / 2, size / 2)
+		cone = QConicalGradient(c, 90)
+		for when, value in zip(times, values):
+			# Qt's conical angle runs anticlockwise from three o'clock; ours clockwise from the top.
+			at = ((90 - clockAngle(timeOfDay(when), span, top)) % 360) / 360
+			cone.setColorAt(at, colorFor(value))
+		pp.setPen(Qt.PenStyle.NoPen)
+		pp.setBrush(QBrush(cone))
+		pp.drawEllipse(c, size / 2, size / 2)
+		# Fade it out from the middle to nothing at the edge, so it is a glow, not a drawn disc.
+		pp.setCompositionMode(QPainter.CompositionMode.CompositionMode_DestinationIn)
+		mask = QRadialGradient(c, size / 2)
+		mask.setColorAt(0.0, QColor(0, 0, 0, 150))
+		mask.setColorAt(0.55, QColor(0, 0, 0, 95))
+		mask.setColorAt(1.0, QColor(0, 0, 0, 0))
+		pp.setBrush(QBrush(mask))
+		pp.drawEllipse(c, size / 2, size / 2)
+		pp.end()
+		painter.drawImage(QRectF(cx - r, cy - r, 2 * r, 2 * r), pool)
 	_rim(painter, look, cx, cy, R)
 	# Where the high and low values get written, chosen before the ring values are placed so the two
 	# label sets can keep out of each other's way.

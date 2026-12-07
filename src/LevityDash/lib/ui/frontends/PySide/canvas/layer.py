@@ -8,12 +8,49 @@ from PySide6.QtCore import QRectF, QSize, Qt
 from PySide6.QtGui import QTransform
 
 from .effects import EffectCache
-from .shim import CanvasPainterShim, Report, paintScene
+from .shim import CanvasPainterShim, ImageCache, Report, paintScene
 
 __all__ = ['CanvasSceneLayer']
 
 #: Scene units added around each changed region: a shadow or glow reaches past an item's bounding rectangle.
 _PAD = 24.0
+
+#: Dirty rectangles kept apart; past this the two that cost least to join are joined.
+_MAX_RECTS = 6
+#: Two rectangles are joined when their union is at most this much larger than the two together (areas).
+_JOIN_WASTE = 1.25
+
+
+def _area(r: QRectF) -> float:
+	return r.width() * r.height()
+
+
+def addDirty(rects: list, new: QRectF) -> list:
+	"""`rects` with `new` added: joined to any it overlaps or nearly fills a rectangle with, so a ticking item and a
+	clock on the other side of the dashboard are two small repaints, not one that holds everything between them."""
+	new = QRectF(new)
+	merged = True
+	while merged:
+		merged = False
+		for i, r in enumerate(rects):
+			u = r.united(new)
+			if r.intersects(new) or _area(u) <= (_area(r) + _area(new)) * _JOIN_WASTE:
+				new = u
+				del rects[i]
+				merged = True
+				break
+	rects.append(new)
+	while len(rects) > _MAX_RECTS:
+		best = None
+		for i in range(len(rects)):
+			for j in range(i + 1, len(rects)):
+				cost = _area(rects[i].united(rects[j])) - _area(rects[i]) - _area(rects[j])
+				if best is None or cost < best[0]:
+					best = (cost, i, j)
+		_, i, j = best
+		rects[i] = rects[i].united(rects[j])
+		del rects[j]
+	return rects
 
 
 class CanvasSceneLayer(QCanvasPainterWidget):
@@ -50,12 +87,14 @@ class CanvasSceneLayer(QCanvasPainterWidget):
 		self._image = None
 		self._pixels = QSize()
 		self._transform = None
-		#: None: repaint everything. A rectangle in scene units: repaint that. An empty one: nothing to do.
+		#: None: repaint everything. A list of rectangles in scene units: repaint those. An empty list: nothing to do.
 		self._dirty = None
 		#: Converted paths kept between frames (`CanvasPainterShim.cache`): most paths do not change.
 		self.pathCache = {}
 		#: Pictures of the ground kept across frames (`CanvasPainterShim.ground`): the star layer, as Canvas Painter holds it.
 		self.groundImages = {}
+		#: Canvas images by source picture, kept across frames (`CanvasPainterShim.imageCache`).
+		self.images = ImageCache()
 		#: Effect pictures (`effects.EffectCache`) kept across frames, dropped when a changed region touches them.
 		self.effects = EffectCache()
 		#: Items found to clip to a curved shape while painting (`CanvasPainterShim.clipItems`): drawn as CPU pictures from then on.
@@ -139,9 +178,8 @@ class CanvasSceneLayer(QCanvasPainterWidget):
 			# an empty paint after every real one, and so a steady loop on a scene that never stops changing.
 			return
 		dirty = self._dirty
-		for r in regions or ():
-			dirty = dirty.united(r.adjusted(-_PAD, -_PAD, _PAD, _PAD)) if not dirty.isNull() else r.adjusted(-_PAD, -_PAD, _PAD, _PAD)
-		self._dirty = dirty
+		for r in regions:
+			addDirty(dirty, r.adjusted(-_PAD, -_PAD, _PAD, _PAD))
 		self.update()
 
 	def resizeEvent(self, event):
@@ -175,55 +213,59 @@ class CanvasSceneLayer(QCanvasPainterWidget):
 			self._transform = transform
 			self._dirty = None
 		dirty = self._dirty
-		if dirty is not None and dirty.isNull():
+		if dirty is not None and not dirty:
 			return
 		started = time.perf_counter()
-		self._dirty = QRectF()
+		self._dirty = []
 		view = transform * QTransform.fromScale(ratio, ratio)
 		if dirty is None:
-			region = None
+			regions = [None]
 		else:
-			region = dirty.intersected(scene.sceneRect().adjusted(-_PAD, -_PAD, _PAD, _PAD))
-			if region.isEmpty():
+			bounds = scene.sceneRect().adjusted(-_PAD, -_PAD, _PAD, _PAD)
+			regions = [r for r in (d.intersected(bounds) for d in dirty) if not r.isEmpty()]
+			if not regions:
 				return
 		self.beginCanvasPainting(self._canvas)
-		painter.resetClipping()
-		painter.resetTransform()
-		painter.setTransform(view)
-		if region is not None:
-			device = QRectF(view.mapRect(region).toAlignedRect())
-			painter.setClipRect(device)
-			painter.save()
-			painter.resetTransform()
-			painter.clearRect(device)
-			painter.restore()
-		else:
-			painter.clearRect(QRectF(0, 0, self._pixels.width(), self._pixels.height()))
 		shim = CanvasPainterShim(painter, self.report, ratio)
 		shim.cache = self.pathCache
 		shim.ground = self.groundImages
 		shim.effects = self.effects
+		shim.imageCache = self.images
 		shim.clipItems = self.clipItems
 		ground = None if getattr(scene, 'skyLayer', None) is not None else scene.backdrop()  # the cloud layer draws its own
-		if self._profilePath and region is None:  # `LEVITY_CANVAS_PROFILE=<path>`: cProfile of each full repaint, worst kept
-			import cProfile
-			profile = cProfile.Profile()
-			profile.enable()
-			painted = paintScene(scene, shim, ground, scene.sceneRect(), None)
-			profile.disable()
-			profile.dump_stats(self._profilePath + f'.{len(self.frames)}')
-		else:
-			painted = paintScene(scene, shim, ground, scene.sceneRect(), region if region is not None else None)
-		area = region.width() * region.height() if region is not None else -1.0
-		seconds = time.perf_counter() - started
-		self.frames.append((area, painted, seconds))
+		for region in regions:
+			t0 = time.perf_counter()
+			painter.resetClipping()
+			painter.resetTransform()
+			painter.setTransform(view)
+			if region is not None:
+				device = QRectF(view.mapRect(region).toAlignedRect())
+				painter.setClipRect(device)
+				painter.save()
+				painter.resetTransform()
+				painter.clearRect(device)
+				painter.restore()
+			else:
+				painter.clearRect(QRectF(0, 0, self._pixels.width(), self._pixels.height()))
+			if self._profilePath and region is None:  # `LEVITY_CANVAS_PROFILE=<path>`: cProfile of each full repaint
+				import cProfile
+				profile = cProfile.Profile()
+				profile.enable()
+				painted = paintScene(scene, shim, ground, scene.sceneRect(), None)
+				profile.disable()
+				profile.dump_stats(self._profilePath + f'.{len(self.frames)}')
+			else:
+				painted = paintScene(scene, shim, ground, scene.sceneRect(), region)
+			area = region.width() * region.height() if region is not None else -1.0
+			seconds = time.perf_counter() - t0
+			self.frames.append((area, painted, seconds))
+			self._log(area, painted, seconds)
 		del self.frames[:-120]
-		self._log(area, painted, seconds)
 		painter.resetClipping()
 		self.endCanvasPainting()
 		if shim.redraw:  # items that just moved to the picture route: draw their place again
 			for r in shim.redraw:
-				self._dirty = self._dirty.united(r.adjusted(-_PAD, -_PAD, _PAD, _PAD)) if not self._dirty.isNull() else r.adjusted(-_PAD, -_PAD, _PAD, _PAD)
+				addDirty(self._dirty, r.adjusted(-_PAD, -_PAD, _PAD, _PAD))
 			self.update()
 		self.recordSeconds.append(time.perf_counter() - started)
 		del self.recordSeconds[:-120]
