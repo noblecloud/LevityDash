@@ -161,10 +161,10 @@ class _Pacing:
 			for name in ('_freeze', '_thaw'):
 				base = getattr(Band, name)
 
-				def timed(band, *args, _base=base, _name=name):
+				def timed(band, *args, _base=base, _name=name, **kwargs):
 					started = time.perf_counter()
 					try:
-						return _base(band, *args)
+						return _base(band, *args, **kwargs)
 					finally:
 						try:
 							pacing.steps.append((_name, time.perf_counter() - started))
