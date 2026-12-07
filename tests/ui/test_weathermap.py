@@ -697,3 +697,38 @@ def test_no_pictures_are_made_when_smooth_is_off(dashboard, offline):
 		assert item._tweens == {} and item._tweenAsked is None
 	finally:
 		sandbox.delete()
+
+
+def _nearFake(distance_px, near=False):
+	"""A stand-in for a map with one frame whose only echo is `distance_px` east of the centre of a 256 px view."""
+	import types
+	import numpy as np
+	from LevityDash.lib.ui.frontends.PySide.Modules.Displays.weathermap import data
+	from LevityDash.lib.ui.frontends.PySide.Modules.Displays.weathermap.item import WeatherMap as Map
+	frame = data.Frame(1000, '/p', 'https://h', False)
+	fake = types.SimpleNamespace(_zoomClose=8.5, _layer='radar', _ready=True, _zoom=7.0, _lastSize=(256.0, 256.0), _near=near,
+		_nearFrame=None, _closeKm=120.0, _frames=[frame], _radar={}, reloaded=0)
+	fake._center = lambda: (37.4, -76.5)
+	fake._complete = lambda f, spots: all(('radar', f.time, *s.key) in fake._radar for s in spots)
+	fake._reload = lambda: setattr(fake, 'reloaded', fake.reloaded + 1)
+	from LevityDash.lib.ui.frontends.PySide.Modules.Displays.weathermap.geo import Viewport
+	for spot in Viewport(37.4, -76.5, 7.0, 256.0, 256.0).tiles(7):
+		tile = np.zeros((256, 256), np.float32)
+		px, py = 128 + distance_px - spot.left, 128 - spot.top
+		if 0 <= px < spot.size and 0 <= py < spot.size:
+			tile[int(py*256/spot.size), int(px*256/spot.size)] = 0.8
+		fake._radar[('radar', 1000, *spot.key)] = tile
+	return fake, Map._judgeNear
+
+
+def test_the_map_zooms_in_when_rain_is_near_and_out_when_it_is_far():
+	# 100 px of the wide view is 100 * 156.5 km * cos(37.4) / 128 = about 97 km
+	fake, judge = _nearFake(100)
+	judge(fake)
+	assert fake._near and fake.reloaded == 1
+	far, judge = _nearFake(120, near=True)
+	judge(far)
+	assert far._near  # 116 km is inside 1.4 x 120: it stays zoomed in
+	gone, judge = _nearFake(250, near=True)
+	judge(gone)
+	assert not gone._near and gone.reloaded == 1  # 240 km: out

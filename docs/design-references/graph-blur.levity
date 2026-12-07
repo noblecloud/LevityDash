@@ -1,5 +1,5 @@
 # Home board with the forecast graph strip across the whole width, blurring progressively where it passes behind the indoor cards.
-# Keeps the home graph's scale (2d18h over 69.5%), so 97% shows 3d20h. The blur starts just before the bedroom and
+# Keeps the home graph's scale (2d18h over 69.5%), so the full width shows 3d23h. The blur starts just before the bedroom and
 # terrarium headings and follows them if they move. Opt-in: `progressive-blur` on a graph. Derived from showcase/home.levity (owned by the design thread), which is unchanged.
 # The default dashboard with a bedroom and a terrarium indoors (Govee sensors named bedroom and terrarium).
 #
@@ -772,15 +772,15 @@ items:
     # Runs the whole width of the board; under the indoor cards (from 72.5%) it blurs more and more.
     progressive-blur: {under: [bedroom, terrarium], lead: 7.6%, ramp: 23.6%, radius: 2.5%, saturate: 1.5, aberration: 0.35%}
     geometry:
-      x: 1.5%
+      x: 0%
       y: 28.5%
-      width: 97%
+      width: 100%
       height: 37%
     timeframe:
       days: 3
-      hours: 20
+      hours: 23
       offset:
-        hours: -6
+        hours: -7.5
     annotations:
       dayLabels:
         position: Center

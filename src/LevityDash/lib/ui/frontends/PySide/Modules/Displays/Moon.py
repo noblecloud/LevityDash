@@ -275,6 +275,11 @@ class Moon(Panel, tag="moon"):
 	__exclude__ = {..., 'items'}
 	occludesStarsDefault = True
 
+
+	def contentAspect(self) -> float:
+		"""A disc: as wide as it is tall, so a flex `basis: auto` gives it a square."""
+		return 1.0
+
 	def starOcclusion(self) -> QPainterPath:
 		"""The moon's disc: stars do not shine through it, whatever tint its dark side has."""
 		return self.moonFull.mapToScene(self.moonFull.path())

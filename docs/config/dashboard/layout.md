@@ -105,6 +105,8 @@ Spans are how a layout gets a bento look: put `dense: true` on the grid, give th
 An item that shows a number reports its size from its **format hint**, the widest text it can show, set in its own font. It never uses the value on screen, so the layout does not move when the number changes. The hint gives a width-to-height shape; the size follows from the other axis, as it does for an image.
 
 - `flex: {basis: auto}` starts the item at that width (row) or height (column) and then applies `grow` and `shrink`. Default `grow` with `basis: auto` is 0.
+- A text that fills its box (a clock) is measured by the ink of its hint in its real font: axes, `corner`, `tracking`, and a goo's reach on every side. A goo text also fits its letters inside its box by that reach, so the liquid's edge, not the bare glyph, meets the box edge.
+- A `moon` is square. With an item `cross:`, `basis: auto` follows that size and not the whole line, so `{basis: auto, cross: 60%}` is a moon 60% as tall as the stack.
 - In a grid, an `auto`, `min-content` or `max-content` track is as wide as its widest hinted item, taking the item's height as one even row of the grid.
 
 ## Margins, and the three spacing tokens

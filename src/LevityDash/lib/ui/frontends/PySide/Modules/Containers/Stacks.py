@@ -946,10 +946,13 @@ class Stack(Panel, tag='stack'):
 		px = lambda v, along_main=True: self.cssPx(v, vertical == along_main)
 		content_main = 0.0
 		basis_auto = str(props.get('basis', '')).casefold() in ('auto', 'content')
+		cross = props.get('cross')
 		if basis_auto:
 			basis = None
 			if (aspect := self.cssAspect(item)) is not None:
-				content_main = inner_cross / aspect if vertical else inner_cross * aspect
+				# the item's own `cross:` when it has one (CSS: an aspect-ratio box sized by its definite height)
+				across = inner_cross if cross is None else px(cross, False)
+				content_main = across / aspect if vertical else across * aspect
 		elif props.get('basis') is not None:
 			basis = px(props['basis'])
 		elif size is not None:
@@ -957,7 +960,6 @@ class Stack(Panel, tag='stack'):
 		else:
 			basis = None
 		sized = basis is not None or basis_auto
-		cross = props.get('cross')
 		align = props.get('align-self')
 		top, right, bottom, left = self.cssMargin(props.get('margin'))
 		return cssflex.FlexItem(
@@ -1009,12 +1011,22 @@ class Stack(Panel, tag='stack'):
 		Never the live value, so the size does not move as the number changes. None when the item
 		has no value text to measure (a container, a gauge, a value with no digits).
 		"""
+		if callable(own := getattr(item, 'contentAspect', None)):
+			try:
+				return own()
+			except Exception:  # noqa: BLE001
+				return None
 		try:
 			textBox = item.display.valueTextBox.textBox
 		except AttributeError:
 			textBox = getattr(getattr(item, 'textBox', None), 'textBox', None) or getattr(item, 'textBox', None)
 		if textBox is None:
 			return None
+		if callable(measure := getattr(textBox, 'contentAspect', None)):
+			try:
+				return measure()
+			except Exception:  # noqa: BLE001
+				return None
 		try:
 			hint = textBox._formatHint or textBox.text
 			metrics = QFontMetricsF(QFont(textBox._font))
