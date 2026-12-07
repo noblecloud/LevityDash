@@ -1367,3 +1367,17 @@ class ChangeAnimator:
 		effect, self.effect = self.effect, None
 		if effect is not None:
 			effect.end()
+			self._dropCache()
+
+	def _dropCache(self):
+		"""Throw away the item's cached picture. A roll swaps the outline twice (changed glyphs out, then back in),
+		and a pixmap cached in between would keep showing the digit-less outline: the real window, which paints
+		through the cache, then lacks the digit while a scene render, which does not, shows it."""
+		item = self.item
+		if not isValid(item):
+			return
+		mode = item.cacheMode()
+		if mode != QGraphicsItem.CacheMode.NoCache:
+			item.setCacheMode(QGraphicsItem.CacheMode.NoCache)
+			item.setCacheMode(mode)
+		item.update()
