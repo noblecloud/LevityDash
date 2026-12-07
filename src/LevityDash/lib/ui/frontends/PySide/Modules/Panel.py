@@ -1524,7 +1524,15 @@ class Panel(_Panel, Stateful, tag='group'):
 		except ValueError as error:
 			log.warning(str(error))
 			return
+		shiftY = 0.0
+		if anchor.self_y in INK_POINTS and (own := self.inkSceneRect()) is not None:
+			# this item's own ink edge, not its box edge, goes on the point (an am/pm's letters on the digits' baseline)
+			own = parent.mapRectFromScene(own)
+			edge = own.top() if anchor.self_y == 'ink-top' else own.bottom()
+			shiftY = edge - (mine.top() if anchor.self_y == 'ink-top' else mine.bottom())
 		x, y = place_anchor(anchor, (box.x(), box.y(), box.width(), box.height()), (mine.width(), mine.height()), (mine.x(), mine.y()), offset)
+		if anchor.y is not None:
+			y -= shiftY
 		if abs(x - mine.x()) > 1e-6 or abs(y - mine.y()) > 1e-6:
 			self.setPos(self.pos() + QPointF(x - mine.x(), y - mine.y()))
 
