@@ -1,5 +1,5 @@
 ---
-status: TODO
+status: DONE
 priority: low
 depends_on: []
 finishes_after: []
@@ -8,7 +8,7 @@ claimed_by: null
 claimed_at: null
 claimed_session: null
 created: "2026-12-07T00:50:00Z"
-updated: "2026-12-07T00:50:00Z"
+updated: "2026-12-07T02:10:00Z"
 ---
 
 # Isolate why the display's upgraded venv (.venv314) segfaults, and fix or pin
