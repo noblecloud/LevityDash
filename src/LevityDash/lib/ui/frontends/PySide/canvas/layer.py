@@ -145,6 +145,9 @@ class CanvasSceneLayer(QCanvasPainterWidget):
 		}
 		top = sorted(self.effects.byKind.items(), key=lambda kv: -kv[1][1])[:4]
 		self.effects.byKind = {}
+		if self.effects.why:
+			line['effects_stale'] = dict(sorted(self.effects.why.items(), key=lambda kv: -kv[1])[:5])
+			self.effects.why = {}
 		line['effects_top'] = {k: {'n': n, 'ms': round(sec * 1000, 1)} for k, (n, sec) in top}
 		now_c = self._counters()
 		for k, v in now_c.items():
@@ -162,9 +165,52 @@ class CanvasSceneLayer(QCanvasPainterWidget):
 		if scene is None or scene is self._connected:
 			return
 		self._connected = scene
+		self.effects.sceneArea = scene.sceneRect().width() * scene.sceneRect().height()
 		scene.changed.connect(self._sceneChanged)
+		if os.environ.get('LEVITY_CANVAS_WHY'):
+			self._traceWholeScene(scene)
 		if self.sky is not None:
 			self.sky.bind()
+
+	def _traceWholeScene(self, scene):
+		"""`LEVITY_CANVAS_WHY=1`: name who dirties the whole scene. Python calls to `scene.update` and `scene.invalidate` log
+		their caller, and the first whole-scene change lists the items that are as large as the scene (an item that big
+		updating is a whole-scene change)."""
+		import logging
+		import traceback
+		log = logging.getLogger(__name__)
+		for name in ('update', 'invalidate'):
+			original = getattr(scene, name)
+
+			def wrapped(*args, _original=original, _name=name, **kw):
+				rect = args[0] if args and hasattr(args[0], 'width') else None
+				if rect is None or rect.width() * rect.height() >= 0.9 * scene.sceneRect().width() * scene.sceneRect().height():
+					frames = traceback.extract_stack(limit=5)[:-1]
+					if self._wholeCount < 40:  # a flood of warnings through rich costs more than the thing being traced
+						self._wholeCount += 1
+						log.warning('whole-scene scene.%s from %s', _name, ' < '.join(f'{f.name}@{os.path.basename(f.filename)}:{f.lineno}' for f in reversed(frames)))
+				return _original(*args, **kw)
+			setattr(scene, name, wrapped)
+		self._wholeListed = False
+		self._wholeCount = 0
+		# Items as large as the scene (CentralPanel, the busy blocker): their own `update` is a whole-scene change.
+		from ..Modules.CentralPanel import CentralPanel
+		original = CentralPanel.update
+
+		def updated(self_, *a, _original=original, **kw):
+			if self._wholeCount < 40:
+				self._wholeCount += 1
+				frames = traceback.extract_stack(limit=6)[:-1]
+				log.warning('CentralPanel.update from %s', ' < '.join(f'{f.name}@{os.path.basename(f.filename)}:{f.lineno}' for f in reversed(frames)))
+			return _original(self_, *a, **kw)
+		CentralPanel.update = updated
+
+	def _listBigItems(self):
+		scene = self._connected
+		area = scene.sceneRect().width() * scene.sceneRect().height()
+		import logging
+		big = [f'{type(i).__name__}[{getattr(i, "name", "") if not callable(getattr(i, "name", "")) else i.name()}]' for i in scene.items() if i.sceneBoundingRect().width() * i.sceneBoundingRect().height() >= 0.9 * area]
+		logging.getLogger(__name__).warning('items as large as the scene: %s', big[:12])
 
 	def invalidate(self):
 		"""Repaint the whole scene on the next frame."""
@@ -175,6 +221,11 @@ class CanvasSceneLayer(QCanvasPainterWidget):
 	def _sceneChanged(self, regions=None):
 		if regions:
 			self.effects.invalidate(regions)
+			if getattr(self, '_wholeListed', True) is False and self._connected is not None:
+				sr = self._connected.sceneRect()
+				if any(r.width() * r.height() >= 0.9 * sr.width() * sr.height() for r in regions):
+					self._wholeListed = True
+					self._listBigItems()
 		if self._dirty is None:
 			self.update()
 			return

@@ -410,7 +410,11 @@ class LevityScene(RendererScene):
 				self.glassBorders.discard(border)
 		self._backdropCache = None
 		self._occluders = None
-		self.invalidate(self.sceneRect(), QGraphicsScene.SceneLayer.BackgroundLayer)
+		# The Canvas renderer under a sky keeps no ground in its items' picture (the sky draws its own, told below). This
+		# invalidation reached it as a change of the whole scene: every item repainted and every effect picture remade
+		# (a graph's progressive blur ~130 ms, the map's clip ~300 ms) with each backdrop refresh.
+		if not (getattr(self, 'skyLayer', None) is not None and any(getattr(v, 'canvasLayer', None) is not None for v in self.views())):
+			self.invalidate(self.sceneRect(), QGraphicsScene.SceneLayer.BackgroundLayer)
 		for view in self.views():
 			view.viewport().update()
 			layer = getattr(view, 'canvasLayer', None)

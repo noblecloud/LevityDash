@@ -280,6 +280,7 @@ def test_the_canvas_log_says_what_a_record_cost(tmp_path):
 
 		class effects:
 			byKind = {'Needle[]/SoftShadow': [2, 0.004]}
+			why = {}
 
 		def _counters(self):
 			return {'effects_built': 3}
