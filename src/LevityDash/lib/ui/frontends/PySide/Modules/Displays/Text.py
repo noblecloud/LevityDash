@@ -1137,6 +1137,9 @@ class Text(QGraphicsPathItem):
 
 		self.setTransform(transform)
 		self._applyWarp()
+		# the ink is placed now: items lined up on it (`align-to: {y: ink-top}`) follow
+		if getattr(self.parent, '_farAligned', None) or getattr(getattr(self.parent, 'parentItem', lambda: None)(), '_alignChildren', False):
+			(getattr(self.parent, 'inkChanged', None) or (lambda: None))()
 		if self._effectiveChange() is not None:
 			# updateTransform starts from identity, so the look a change animates away from is kept here
 			self._shownTransform = QTransform(self.transform())
