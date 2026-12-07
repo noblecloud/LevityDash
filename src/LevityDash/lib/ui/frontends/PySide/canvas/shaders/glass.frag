@@ -183,7 +183,7 @@ void main() {
     shown = clamp(vec3(grey) + (shown - vec3(grey)) * saturation, 0.0, 1.0);
     // The bevel stays clearest, the colour is densest just inside it and thins toward the middle (`_liquid`).
     float inner = exp(min(sdf, 0.0) / (0.18 * shortSide));
-    shown = mix(shown, tint, tintAmount * ((1.0 - x) * 0.4 + x * (0.85 + 0.15 * inner)));
+    shown = mix(shown, tint, tintAmount * ((1.0 - x) * 0.85 + x * (0.85 + 0.15 * inner)));
     // Lit a little from the light's side, falling off away from it.
     float side = dot(f, normalize(light)) / (0.5 * length(card));
     shown = clamp(shown * (1.0 + 0.10 * side) + 0.04 * max(side, 0.0), 0.0, 1.0);

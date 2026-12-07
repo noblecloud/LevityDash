@@ -282,7 +282,7 @@ def _liquid(big, pad, w, h, rad, sdf, glass: Glass, short, squircle, collect: Op
 	# colour is densest just inside it and thins only a little toward the middle, so the card keeps its own colour (Neal, 12-07), and the pane is lit a
 	# little from the light's side and falls off away from it.
 	inner = np.exp(np.minimum(sdf, 0) / (.18 * short))
-	amount = glass.tintAmount * ((1 - x) * 0.4 + x * (0.85 + 0.15 * inner))
+	amount = glass.tintAmount * ((1 - x) * 0.85 + x * (0.85 + 0.15 * inner))
 	out = out * (1 - amount[..., None]) + np.array(glass.tint, np.float32) * amount[..., None]
 	lx, ly = glass.light
 	norm = math.hypot(lx, ly) or 1.0
