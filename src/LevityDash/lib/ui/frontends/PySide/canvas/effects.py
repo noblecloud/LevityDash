@@ -36,16 +36,10 @@ _BEHIND = QGraphicsItem.GraphicsItemFlag.ItemStacksBehindParent
 _NO_CONTENTS = QGraphicsItem.GraphicsItemFlag.ItemHasNoContents
 
 
-#: A picture that took longer than this to make (seconds) is made again no sooner than `PATIENCE` times its cost, at most `MAX_AGE`.
-SLOW = 0.03
-PATIENCE = 8.0
-MAX_AGE = 2.0
-
-
 class EffectPicture:
 	"""The picture an effect made: `image` (device pixels, premultiplied) with its top left at `origin` on the device,
 	and `area` (scene units) that, when touched by a change, makes it stale."""
-	__slots__ = ('image', 'origin', 'area', 'source', 'sourceOrigin', 'stale', 'builtAt', 'cost')
+	__slots__ = ('image', 'origin', 'area', 'source', 'sourceOrigin', 'stale')
 
 	def __init__(self, image: QImage, origin: QPoint, area: QRectF, source: QImage = None, sourceOrigin: QPoint = None):
 		#: The picture of the item itself that the effect was made from: after a change the item is painted again
@@ -53,9 +47,6 @@ class EffectPicture:
 		self.source = source
 		self.sourceOrigin = sourceOrigin
 		self.stale = False
-		#: When it was last made and what that cost (seconds): a costly picture is not made again at once (`EffectCache.picture`).
-		self.builtAt = 0.0
-		self.cost = 0.0
 		self.image = image
 		self.origin = origin
 		self.area = area
@@ -114,11 +105,6 @@ class EffectCache:
 			self.hits += 1
 			return held
 		t0 = time.perf_counter()
-		if held is not None and held.cost > SLOW and t0 - held.builtAt < min(MAX_AGE, held.cost * PATIENCE):
-			# A costly picture (a progressive blur over a whole graph) that something keeps touching: show the last one
-			# a while longer rather than making it several times a second. It stays stale, so it is made soon after.
-			self.hits += 1
-			return held
 		try:
 			pic = _build(item, effect, base, held)
 		except Exception:  # noqa: BLE001 - a broken effect must not take the frame down
@@ -126,10 +112,6 @@ class EffectCache:
 			pic = None
 		self.seconds += time.perf_counter() - t0
 		self._note(item, effect, time.perf_counter() - t0)
-		if pic is not None and pic is not held:  # a source that came out the same keeps the cost of its real build
-			pic.builtAt, pic.cost = time.perf_counter(), time.perf_counter() - t0
-		elif pic is not None:
-			pic.builtAt = time.perf_counter()
 		if len(self._pictures) >= MAX_ENTRIES:
 			self._pictures.clear()
 		self._pictures[key] = pic
@@ -146,9 +128,6 @@ class EffectCache:
 			self.hits += 1
 			return held
 		t0 = time.perf_counter()
-		if held is not None and held.cost > SLOW and t0 - held.builtAt < min(MAX_AGE, held.cost * PATIENCE):
-			self.hits += 1
-			return held
 		try:
 			pic = _buildClip(item, base)
 		except Exception:  # noqa: BLE001
@@ -156,8 +135,6 @@ class EffectCache:
 			pic = None
 		self.seconds += time.perf_counter() - t0
 		self._note(item, None, time.perf_counter() - t0)
-		if pic is not None:
-			pic.builtAt, pic.cost = time.perf_counter(), time.perf_counter() - t0
 		if len(self._pictures) >= MAX_ENTRIES:
 			self._pictures.clear()
 		self._pictures[key] = pic
