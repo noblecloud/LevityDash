@@ -4295,6 +4295,7 @@ class DayAnnotations(Surface, Stateful, tag=...):
 		self.hourLabels.onAxisTransform(axis)
 		self.hourLines.onAxisChange(axis)
 		self.dayLabels.onDataChange(axis)
+		self.graph.applySafeArea()
 
 	@StateProperty(key='enabled', default=True, allowNone=False, singleVal=True)
 	def enabled(self) -> bool:
@@ -4627,6 +4628,74 @@ class GraphPanel(Panel, tag='graph'):
 	def annotations(self, value):
 		self.annotations.state = value
 
+	@StateProperty(key='safe-area', default=None, allowNone=True)
+	def safeArea(self) -> dict | None:
+		"""Where the graph's labels stop (hour, value and peak labels hide past it; the strip, day names and blur run on): `{right: 28%}` leaves that share of the graph's width at the right edge label-free, `{until: [bedroom, terrarium], gap: 1%}` stops them just short of the named siblings' left edge. Off by default."""
+		return getattr(self, '_safeArea', None)
+
+	@safeArea.setter
+	def safeArea(self, value):
+		self._safeArea = value
+		self.applySafeArea()
+
+	@safeArea.decode
+	def safeArea(self, value):
+		if value in (None, False, '', 'off'):
+			return None
+		if not isinstance(value, dict) or not set(value) <= {'right', 'until', 'gap'}:
+			raise ValueError(f'safe-area is a mapping of right, or until and gap, not {value!r}')
+		out = {}
+		for key in ('right', 'gap'):
+			if key in value:
+				text = str(value[key]).strip()
+				number = float(text[:-1]) / 100 if text.endswith('%') else float(text)
+				if not 0 <= number <= 1:
+					raise ValueError(f'safe-area {key} is a share between 0 and 1, not {value[key]!r}')
+				out[key] = number
+		if 'until' in value:
+			names = value['until']
+			out['until'] = [names] if isinstance(names, str) else [str(n) for n in names]
+		return out or None
+
+	@safeArea.encode
+	def safeArea(self, value):
+		return None if not value else {k: (list(v) if isinstance(v, (list, tuple)) else v) for k, v in value.items()}
+
+	def _safeLimit(self) -> float | None:
+		"""The scene x past which labels hide, or None."""
+		area = self.safeArea
+		if not area:
+			return None
+		rect = self.sceneBoundingRect()
+		limit = rect.right() - area.get('right', 0.0) * rect.width() if 'right' in area else None
+		if names := area.get('until'):
+			for item in (self.parentItem().childItems() if self.parentItem() else ()):
+				if item is not self and getattr(item, 'stateName', None) in names and item.isVisible():
+					x = item.sceneBoundingRect().left() - area.get('gap', 0.0) * rect.width()
+					limit = x if limit is None else min(limit, x)
+		return limit
+
+	def applySafeArea(self):
+		"""Hide the labels (hour, value and peak labels, not day names) that reach past the safe area, show the ones that now fit."""
+		hidden = self.__dict__.setdefault('_safeHidden', set())
+		limit = self._safeLimit()
+		stack = list(self.childItems())
+		seen = []
+		while stack:
+			item = stack.pop()
+			stack.extend(item.childItems())
+			if isinstance(item, (PlotLabel, TimestampLabel)) and not isinstance(item, DayLabel):
+				seen.append(item)
+		for item in seen:
+			over = limit is not None and item.sceneBoundingRect().right() > limit
+			if over and item.isVisible():
+				item.setVisible(False)
+				hidden.add(item)
+			elif not over and item in hidden:
+				item.setVisible(True)
+				hidden.discard(item)
+		hidden.intersection_update(seen)
+
 	@StateProperty(key='progressive-blur', default=None, allowNone=True)
 	def progressiveBlur(self) -> 'ProgressiveBlur | None':
 		"""The graph blurs more and more toward one side, as when a full-width strip passes behind a card: ``true`` or ``{from, to, radius, dim, edge}``. Off by default. See `lib/ui/progressiveblur.py`."""
@@ -4754,6 +4823,7 @@ class GraphPanel(Panel, tag='graph'):
 		self.proxy.snapToTime(t)
 		self.leftTime = t
 		self._notifyAxis()
+		self.applySafeArea()
 		# The "now" indicator only repositions on an actual panel resize
 		# (its updatePosition is wired to self.signals.resized, never to a
 		# timer) - piggyback on this timer, already ticking at msPerPixel
