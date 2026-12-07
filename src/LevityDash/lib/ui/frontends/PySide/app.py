@@ -240,8 +240,12 @@ class LevityScene(RendererScene):
 		except (TypeError, ValueError):
 			return
 		if self._sunsetInputs.get(name) != value:
+			before = backdrop.sunsetMood(self._sunsetInputs)
 			self._sunsetInputs[name] = value
-			self.refreshBackdrop()
+			# The ground reads the mood, which is rounded: an input that moves it by less than that changes no pixel,
+			# and a refresh repaints the whole dashboard (and every glass card's face).
+			if backdrop.sunsetMood(self._sunsetInputs) != before:
+				self.refreshBackdrop()
 
 	def _unbindBackdrop(self) -> None:
 		for binding in self._sunsetBindings:
