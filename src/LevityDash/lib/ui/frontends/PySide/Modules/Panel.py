@@ -1514,7 +1514,9 @@ class Panel(_Panel, Stateful, tag='group'):
 		if getattr(target, '_alignTo', None) is not None:
 			target.applyAlignTo((*_chain, self))  # an item that is itself aligned settles first
 		box = parent.mapRectFromItem(target, target.rect())
-		if anchor.y in INK_POINTS and (ink := target.inkSceneRect()) is not None:
+		if anchor.y == 'baseline' and (line := target.baselineSceneY()) is not None:
+			box.setBottom(parent.mapFromScene(QPointF(0, line)).y())
+		elif anchor.y in INK_POINTS and (ink := target.inkSceneRect()) is not None:
 			ink = parent.mapRectFromScene(ink)
 			box.setTop(ink.top())
 			box.setBottom(ink.bottom())
@@ -1525,7 +1527,9 @@ class Panel(_Panel, Stateful, tag='group'):
 			log.warning(str(error))
 			return
 		shiftY = 0.0
-		if anchor.self_y in INK_POINTS and (own := self.inkSceneRect()) is not None:
+		if anchor.self_y == 'baseline' and (line := self.baselineSceneY()) is not None:
+			shiftY = parent.mapFromScene(QPointF(0, line)).y() - mine.bottom()
+		elif anchor.self_y in INK_POINTS and (own := self.inkSceneRect()) is not None:
 			# this item's own ink edge, not its box edge, goes on the point (an am/pm's letters on the digits' baseline)
 			own = parent.mapRectFromScene(own)
 			edge = own.top() if anchor.self_y == 'ink-top' else own.bottom()
@@ -1573,6 +1577,14 @@ class Panel(_Panel, Stateful, tag='group'):
 				return None
 		grow = textBox.inkOutset() * rect.height()  # the reach is a share of the letters' height
 		return rect.adjusted(-grow, -grow, grow, grow)
+
+	def baselineSceneY(self):
+		"""The scene y of the line the text this item draws stands on, or None for an item with no text."""
+		textBox = getattr(self, 'textBox', None)
+		pos = getattr(textBox, '_text_pos', None)
+		if pos is None:
+			return None
+		return textBox.mapToScene(QPointF(0, pos.y())).y()
 
 	def inkChanged(self):
 		"""The text this item draws moved or changed shape: items lined up on its ink follow."""
