@@ -862,6 +862,37 @@ class Text(QGraphicsPathItem):
 			return QFontMetricsF(font).horizontalAdvance(string)
 		return layout[1]
 
+	def contentAspect(self) -> Optional[float]:
+		"""Width over height of the widest text this can show (the format hint), measured as this text draws it.
+
+		Uses the real font: axes, `corner`, tracking. A `fill` text fills its box with the hint's ink, so its shape is the
+		hint's ink box; any other scale fits a line of the font, so its shape is the advance over the line height.
+		A text effect that grows the ink (goo) adds its outset on every side. None when there is nothing to measure.
+		"""
+		hint = getattr(self, '_formatHint', None) or self.text
+		if not hint:
+			return None
+		font = self.font()
+		if self._fontAxes is not None:
+			self._applyCorner(font)
+		if self._scaleType is ScaleType.fill and not self.isIcon:
+			rect = self._inkRect(hint, font)
+			width, height = rect.width(), rect.height()
+		else:
+			metrics = QFontMetricsF(font)
+			width, height = metrics.horizontalAdvance(hint), metrics.height()
+		if height <= 0 or width <= 0:
+			return None
+		grow = 2 * self.inkOutset() * height
+		return (width + grow) / (height + grow)
+
+	def inkOutset(self) -> float:
+		"""How far a text effect grows the ink past the glyphs, as a share of the text's height (goo `spread`)."""
+		effects = self._textEffect or ()
+		if not isinstance(effects, tuple):
+			effects = (effects,)
+		return max((float(e.gooReach) for e in effects if getattr(e, 'style', None) == 'goo'), default=0.0)
+
 	def _inkRect(self, string: str, font: QFont) -> QRectF:
 		"""`tightBoundingRect` of `string`, small decimals applied."""
 		if not string and self._vectorGlyph() is not None:
@@ -993,6 +1024,12 @@ class Text(QGraphicsPathItem):
 			centre = rect.center()
 			rect.setHeight(height)
 			rect.moveCenter(centre)
+		# A goo grows the ink past the letters by its reach (a share of the letters' height) on every side. Fit the
+		# letters inside that, so the liquid's edge, not the bare glyph, meets the box: a moon or a rule lined up on
+		# the box then lines up on what is seen.
+		if (outset := self.inkOutset()) > 0 and rect.height() > 0:
+			inset = outset * rect.height() / (1 + 2 * outset)
+			rect.adjust(inset, inset, -inset, -inset)
 		return rect
 
 	@property

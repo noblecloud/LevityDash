@@ -150,3 +150,43 @@ def test_basis_auto_is_measured_again_when_the_view_settles(dashboard, slot):
 def test_a_stack_with_no_content_sized_item_is_not_laid_out_again(dashboard, slot):
 	stack = build(dashboard, slot, 'stack', direction='Horizontal', flex={}, items=[{'type': 'group', 'size': '20%'}, {'type': 'group'}])
 	assert not stack.cssContentSized
+
+
+def test_a_moon_with_basis_auto_is_a_square_of_its_cross(dashboard, slot):
+	"""A moon is a disc: `basis: auto` makes it as wide as its `cross:` is tall (it used to measure 0 wide and vanish)."""
+	stack = build(dashboard, slot, 'stack', direction='Horizontal', flex={'align-items': 'flex-start'}, items=[
+		{'type': 'moon', 'glow': False, 'flex': {'basis': 'auto', 'cross': '50%'}},
+		{'type': 'group'},
+	])
+	moon = next(c for c in stack.childPanels if type(c).__name__.endswith('Moon'))
+	rect = moon.sceneBoundingRect() if not hasattr(moon, 'rect') else moon.mapRectToScene(moon.rect())
+	assert rect.height() == pytest.approx(stack.sceneBoundingRect().height() / 2, rel=0.02)
+	assert rect.width() == pytest.approx(rect.height(), rel=0.02)
+
+
+def test_a_clock_time_with_basis_auto_holds_its_ink(dashboard, slot):
+	"""A `fill` clock text sized by `basis: auto` gets the width of its hint's ink, so the next item does not sit on it.
+
+	Before, the stack measured the font's advance over its line height (no axes, tracking or goo), which was
+	narrower than the filled digits: the time ran into the am/pm beside it."""
+	slot.state = {'items': [{'type': 'clock', 'items': [{
+		'type': 'stack', 'direction': 'horizontal', 'spacing': '0px', 'flex': {'justify': 'center'},
+		'geometry': {'x': '0%', 'y': '0%', 'width': '100%', 'height': '100%'},
+		'items': [
+			{'format': '%-I:%M', 'format-hint': '10:00', 'alignment': 'Top', 'text-effect': {'style': 'goo', 'spread': 0.04},
+			 'flex': {'basis': 'auto', 'grow': 0, 'shrink': 0}},
+			{'type': 'group', 'flex': {'basis': '10%', 'grow': 0}},
+		]}]}]}
+	pump(dashboard.app, 0.5)
+	clock = next(c for c in slot.childItems() if type(c).__name__ == 'Clock')
+	stack = next(c for c in clock.childItems() if isinstance(c, Stack))
+	time = next(c for c in stack.childPanels if hasattr(c, 'textBox'))
+	box = time.sceneBoundingRect()
+	ink = time.textBox.sceneBoundingRect()
+	outset = 0.04 * ink.height()
+	assert box.left() - 1 <= ink.left() - outset and ink.right() + outset <= box.right() + 1
+	assert box.top() - 1 <= ink.top() - outset and ink.bottom() + outset <= box.bottom() + 1
+	# and the pair is centred
+	whole = stack.sceneBoundingRect()
+	used = sum(c.sceneBoundingRect().width() for c in stack.childPanels)
+	assert box.left() - whole.left() == pytest.approx((whole.width() - used) / 2, abs=2)
