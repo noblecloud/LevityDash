@@ -58,7 +58,25 @@ _COMPOSE = {
 MAX_STOPS = 16
 
 
+_reduced = {}
+
+
 def reduceStops(stops, limit: int = MAX_STOPS):
+	"""`reduceStops`, kept by the stops' own values: the same gradient comes back every frame, and the choice below
+	is quadratic (it was 45% of a full repaint of `home.levity`)."""
+	stops = list(stops)
+	if len(stops) <= limit:
+		return sorted(stops, key=lambda s: s[0])
+	key = (limit, tuple((p, c.rgba()) for p, c in stops))
+	found = _reduced.get(key)
+	if found is None:
+		if len(_reduced) > 256:
+			_reduced.clear()
+		found = _reduced[key] = _reduceStops(stops, limit)
+	return list(found)
+
+
+def _reduceStops(stops, limit: int = MAX_STOPS):
 	"""`limit` of `stops` ((position, QColor) pairs) that best keep the ramp: both ends, then repeatedly the stop the
 	straight-line ramp through the kept ones is furthest from (in RGBA)."""
 	stops = sorted(stops, key=lambda s: s[0])

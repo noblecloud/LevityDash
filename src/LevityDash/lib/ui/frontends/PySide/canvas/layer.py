@@ -64,7 +64,19 @@ class CanvasSceneLayer(QCanvasPainterWidget):
 		#: own frame log, since the view's (`frametiming.py`) never sees a paint in this mode.
 		self._logPath = os.environ.get('LEVITY_CANVAS_LOG') or None
 		self._logAt = time.monotonic()
+		self._profilePath = os.environ.get('LEVITY_CANVAS_PROFILE') or None
 		self._logFrames = []
+		self._logCounters = {}
+
+	def _counters(self) -> dict:
+		"""Running totals of what the shim and the effect cache did, for the frame log (which logs their change)."""
+		r, e = self.report, self.effects
+		return {
+			'paths_converted': r.pathsConverted, 'path_cache_hits': r.pathCacheHits, 'convert_ms': r.convertSeconds * 1000,
+			'images_uploaded': r.imagesUploaded, 'effects_built': e.built, 'effects_hits': e.hits,
+			'effects_ms': e.seconds * 1000, 'effects_source_ms': e.sourceSeconds * 1000,
+			'lossy': sum(r.lossy.values()), 'paths_drawn': r.calls['paths drawn'], 'text_drawn': r.calls['text drawn'],
+		}
 
 	def _log(self, area: float, painted: int, seconds: float) -> None:
 		"""`LEVITY_CANVAS_LOG=<path>`: append one JSON line a second with what the Python record cost.
@@ -90,6 +102,11 @@ class CanvasSceneLayer(QCanvasPainterWidget):
 			'area': round(sum(a for a in areas if a > 0) / max(1, sum(1 for a in areas if a > 0)), 1),
 			'items': round(sum(f[1] for f in recent) / len(recent), 1),
 		}
+		now_c = self._counters()
+		for k, v in now_c.items():
+			before = self._logCounters.get(k, 0)
+			line[k] = round(v - before if v >= before else v, 1)  # a smaller total: the report was cleared
+		self._logCounters = now_c
 		try:
 			with open(self._logPath, 'a') as file:
 				file.write(json.dumps(line) + '\n')
@@ -188,7 +205,15 @@ class CanvasSceneLayer(QCanvasPainterWidget):
 		shim.effects = self.effects
 		shim.clipItems = self.clipItems
 		ground = None if getattr(scene, 'skyLayer', None) is not None else scene.backdrop()  # the cloud layer draws its own
-		painted = paintScene(scene, shim, ground, scene.sceneRect(), region if region is not None else None)
+		if self._profilePath and region is None:  # `LEVITY_CANVAS_PROFILE=<path>`: cProfile of each full repaint, worst kept
+			import cProfile
+			profile = cProfile.Profile()
+			profile.enable()
+			painted = paintScene(scene, shim, ground, scene.sceneRect(), None)
+			profile.disable()
+			profile.dump_stats(self._profilePath + f'.{len(self.frames)}')
+		else:
+			painted = paintScene(scene, shim, ground, scene.sceneRect(), region if region is not None else None)
 		area = region.width() * region.height() if region is not None else -1.0
 		seconds = time.perf_counter() - started
 		self.frames.append((area, painted, seconds))

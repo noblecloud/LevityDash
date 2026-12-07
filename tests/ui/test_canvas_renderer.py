@@ -276,6 +276,10 @@ def test_the_canvas_log_says_what_a_record_cost(tmp_path):
 		_logPath = str(tmp_path / 'canvas.jsonl')
 		_logAt = 0.0        # long past, so the first record writes at once
 		_logFrames = []
+		_logCounters = {}
+
+		def _counters(self):
+			return {'effects_built': 3}
 
 	stub: Any = Stub()   # the writer only reads the three attributes above
 	CanvasSceneLayer._log(stub, 100.0, 7, 0.010)
@@ -284,3 +288,4 @@ def test_the_canvas_log_says_what_a_record_cost(tmp_path):
 	assert line['record_ms']['mean'] == pytest.approx(10.0, abs=0.1)
 	assert line['items'] == 7
 	assert line['full'] == 0
+	assert line['effects_built'] == 3   # the shim's and the effect cache's counters ride along, as changes
