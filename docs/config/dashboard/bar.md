@@ -29,6 +29,7 @@ Sizes are in pixels (`12px`) or a share of the bar's cross size (`20%`). The cro
 | Battery | `style: battery` | `bar-battery.levity` |
 | Segmented | `fill: {segments: 10}` | `bar-segmented.levity` |
 | Thermometer | `style: thermometer` | `bar-thermometer.levity` |
+| Pips | `style: pips` | none |
 
 `bar-day-range.levity` shows a range bar: the fill runs from today's low to today's high, with a pointer on the current value. `bar-showcase.levity` puts all of them on one dashboard.
 
@@ -38,9 +39,9 @@ Sizes are in pixels (`12px`) or a share of the bar's cross size (`20%`). The cro
 
 A horizontal bar has its minimum at the left. A vertical bar has its minimum at the bottom. A thermometer always stands.
 
-### `style: bar | battery | thermometer`
+### `style: bar | battery | pips | thermometer`
 
-`battery` draws an outlined cell with a terminal at the maximum end. `thermometer` draws a tube that stands on a bulb. The scale starts where the tube meets the bulb.
+`battery` draws a solid cell with a small terminal nub at the maximum end. There is no outline: the empty part is the track colour, or `$faint` at low alpha when the track has no colour, so it reads on a card or on the sky. The fill is the cell's own rounded shape cut off at the value. `pips` draws a row of rounded cells, five unless the fill or the track gives `segments`, and lights the first `round(share × count)` of them (at least one above the minimum). Both take `fill: {color: zone}` to colour by the zones, so a battery can stay grey and turn amber or red only when low (zones with `opacity: 0` set the colour without drawing a band). `thermometer` draws a tube that stands on a bulb. The scale starts where the tube meets the bulb.
 
 ### `range: {min, max}`
 

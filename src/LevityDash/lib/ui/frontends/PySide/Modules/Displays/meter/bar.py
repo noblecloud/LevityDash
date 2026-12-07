@@ -60,7 +60,8 @@ _SIDES = {'before': 'before', 'above': 'before', 'top': 'before', 'left': 'befor
 
 _MARKER_TYPES = ('line', 'triangle', 'pointer', 'dot', 'notch')
 
-_STYLES = ('bar', 'battery', 'thermometer')
+_STYLES = ('bar', 'battery', 'thermometer', 'pips')
+_NUB_REACH = 0.26  # a battery's terminal nub, gap included, as a share of the cell's height
 
 
 def _size(raw, name: str):
@@ -290,7 +291,8 @@ class Bar(GlowMixin, Meter):
 
 	@StateProperty(key='style', default='bar', allowNone=False, repr=True, after=Meter.rebuild)
 	def style(self) -> str:
-		"""``bar`` (a plain track), ``battery`` (an outlined cell with a terminal) or ``thermometer``
+		"""``bar`` (a plain track), ``battery`` (a solid cell with a terminal nub, no outline), ``pips`` (a row of
+		rounded cells, five unless the fill or track says ``segments``, lit up to the value) or ``thermometer``
 		(a tube with a bulb at the minimum; stands up whatever ``orientation`` says)."""
 		return self._style
 
@@ -815,7 +817,7 @@ class Bar(GlowMixin, Meter):
 		style = self._style
 
 		# Nominal sizes, as shares of the cross extent; shrunk together below when they do not fit.
-		weight = self._px(track.get('weight'), u, {'bar': 0.28, 'battery': 0.5, 'thermometer': 0.24}[style])
+		weight = self._px(track.get('weight'), u, {'bar': 0.28, 'battery': 0.72, 'thermometer': 0.24, 'pips': 0.9}[style])
 		valueSpec = self._valueSpec if self._valueSpec is not None else {}
 		showValue = valueSpec.get('visible', True) is not False and self._valueSpec != {'visible': False}
 		position = str(valueSpec.get('position', 'inside' if style == 'thermometer' else 'end')).strip().lower()
@@ -911,8 +913,8 @@ class Bar(GlowMixin, Meter):
 		crossMid = (crossLo + crossHi) / 2
 		capStyle = _CAPS[str(track.get('cap', 'round')).lower()]
 		capInset = weight / 2 if capStyle != Qt.PenCapStyle.FlatCap else 0.0
-		if style == 'battery':
-			capInset = weight * 0.16 + max(u * 0.045, 1.5)
+		if style in ('battery', 'pips'):
+			capInset = 0.0  # a solid cell: the fill runs to the body's own edges
 		bulbCenter = None
 		if vertical:
 			a0, a1 = rect.bottom() - strip['after'] - capInset, rect.top() + strip['before'] + capInset
@@ -924,7 +926,7 @@ class Bar(GlowMixin, Meter):
 		else:
 			x0, x1 = avail.left() + capInset, avail.right() - capInset
 			if style == 'battery':
-				x1 -= weight * 0.22 + max(u * 0.045, 1.5)  # room for the terminal
+				x1 -= weight * _NUB_REACH  # room for the terminal nub
 			line = LineTrack(QPointF(x0, crossMid), QPointF(x1, crossMid))
 		return {
 			'rect': rect, 'vertical': vertical, 'u': u, 'line': line, 'weight': weight, 'cap': capStyle, 'bulb': bulb,
@@ -1061,6 +1063,14 @@ class Bar(GlowMixin, Meter):
 		gap = self._px((track.get('gap') if track.get('gap') is not None else (fill or {}).get('gap')), layout['u'], 0.06) if segments else 0.0
 		trackColor = self._qc(track['color']) if track.get('color') is not None else self._qc('$rule')
 		cap = layout['cap']
+		if style == 'pips':
+			painter.save()
+			try:
+				self._paintPips(painter, layout, track, segments or 5)
+				self._paintText(painter, layout)
+			finally:
+				painter.restore()
+			return
 		painter.save()
 		try:
 			self._paintBody(painter, layout, trackColor, segments, gap)
@@ -1089,24 +1099,62 @@ class Bar(GlowMixin, Meter):
 			painter.drawPath(shape)
 			return
 		if style == 'battery':
-			shell = QPen(self._qc('$muted'), max(layout['u'] * 0.045, 1.5))
-			shell.setJoinStyle(Qt.PenJoinStyle.RoundJoin)
-			a, b = line.pointAt(0), line.pointAt(1)
-			pad = w * 0.16
-			body = QRectF(a.x() - pad, a.y() - w / 2 - pad, (b.x() - a.x()) + pad * 2, w + pad * 2)
-			painter.setPen(shell)
-			painter.setBrush(Qt.BrushStyle.NoBrush)
-			painter.drawRoundedRect(body, w * 0.24, w * 0.24)
-			terminal = QRectF(body.right() + shell.widthF(), body.center().y() - w * 0.2, w * 0.22, w * 0.4)
+			# A solid cell, no outline: a dim body the fill covers from the left, and a nub of the same dim ink.
+			# Without a track colour the body is $faint at low alpha, so it reads on a card or on the sky alike.
+			if (self._trackSpec or {}).get('color') is None:
+				color = self._qc('$faint')
+				color.setAlphaF(color.alphaF() * 0.32)
+			body = self._batteryBody(layout)
 			painter.setPen(Qt.PenStyle.NoPen)
-			painter.setBrush(shell.color())
-			painter.drawRoundedRect(terminal, w * 0.08, w * 0.08)
-			# The dim track inside the cell, so an empty battery still reads as one.
+			painter.setBrush(color)
+			nub = QRectF(body.right() + w * 0.1, body.center().y() - w * 0.22, w * 0.16, w * 0.44)
+			painter.drawRoundedRect(nub, w * 0.07, w * 0.07)
+			if not segments:
+				painter.drawRoundedRect(body, w * 0.3, w * 0.3)
+				return
 		if segments:
 			for t0, t1 in self._segmentEdges(segments, gap, length):
 				self._stroke(painter, line.subPath(t0, t1), color, w, Qt.PenCapStyle.FlatCap)
 		else:
 			self._stroke(painter, line.subPath(0, 1), color, w, cap if style == 'bar' else Qt.PenCapStyle.FlatCap)
+
+	def _paintPips(self, painter: QPainter, layout: dict, track: Mapping, count: int):
+		"""A row of rounded cells across the track, the first ``round(share * count)`` lit (one at least while above
+		the minimum). Lit cells take the fill's colour (``zone`` follows the zones), the rest the track's, or $faint
+		at low alpha so they read on a card or on the sky alike."""
+		line: LineTrack = layout['line']
+		w = layout['weight']
+		a, b = line.pointAt(0), line.pointAt(1)
+		length = b.x() - a.x()
+		gap = self._px(track.get('gap') if track.get('gap') is not None else (self._fill or {}).get('gap'), layout['u'], 0.22 * w / max(layout['u'], 1e-9))
+		cell = (length - gap * (count - 1)) / count
+		if cell <= 0:
+			return
+		dim = self._qc(track['color']) if track.get('color') is not None else self._qc('$faint')
+		if track.get('color') is None:
+			dim.setAlphaF(dim.alphaF() * 0.32)
+		lit, color = 0, dim
+		fill = self._fill
+		if fill is not None and not self._pending and self._value is not None:
+			share = min(max(self._t(self._value), 0.0), 1.0)
+			lit = max(1 if share > 1e-6 else 0, round(share * count))
+			base = self._qc(fill['color']) if fill['color'] is not None else self._qc('$accent')
+			color = (self._zoneColorAt(share) or base) if fill['zone'] else base
+		radius = min(cell, w) * 0.3
+		painter.setPen(Qt.PenStyle.NoPen)
+		x = a.x()
+		for i in range(count):
+			painter.setBrush(color if i < lit else dim)
+			painter.drawRoundedRect(QRectF(x, a.y() - w / 2, cell, w), radius, radius)
+			x += cell + gap
+
+	@staticmethod
+	def _batteryBody(layout: dict) -> QRectF:
+		"""A battery's cell: the track's run, the weight tall."""
+		line: LineTrack = layout['line']
+		w = layout['weight']
+		a, b = line.pointAt(0), line.pointAt(1)
+		return QRectF(a.x(), a.y() - w / 2, b.x() - a.x(), w)
 
 	def _paintZones(self, painter: QPainter, layout: dict):
 		line: LineTrack = layout['line']
@@ -1135,8 +1183,24 @@ class Bar(GlowMixin, Meter):
 			return
 		style = self._style
 		w = layout['weight'] if fill['weight'] is None else self._sizePx(fill['weight'], layout['u'], layout['weight'])
-		if style == 'battery':
-			w = w * 0.84
+		if style == 'battery' and not segments and fill['gradient'] is None:
+			# The fill is the cell's own shape cut off at the value, so its left corners match the body's.
+			body = self._batteryBody(layout)
+			x0 = line.pointAt(ta).x()
+			x1 = max(line.pointAt(tb).x(), x0 + body.height() * 0.4)  # a near-empty cell still shows a sliver
+			clip = QPainterPath()
+			clip.addRoundedRect(body, body.height() * 0.3, body.height() * 0.3)
+			part = QPainterPath()
+			part.addRect(QRectF(x0, body.top(), x1 - x0, body.height()))
+			base = self._qc(fill['color']) if fill['color'] is not None else self._qc('$accent')
+			color = (self._zoneColorAt(tb) or base) if fill['zone'] else base
+			painter.save()
+			painter.setOpacity(painter.opacity() * fill['opacity'])
+			painter.setPen(Qt.PenStyle.NoPen)
+			painter.setBrush(color)
+			painter.drawPath(clip.intersected(part))
+			painter.restore()
+			return
 		if style == 'thermometer':
 			w = layout['weight'] * 0.62
 		base = self._qc(fill['color']) if fill['color'] is not None else self._qc('$accent')
@@ -1250,8 +1314,6 @@ class Bar(GlowMixin, Meter):
 			for side in sides:
 				sign = -1.0 if side == 'before' else 1.0
 				start = sign * (w / 2 + u * 0.03 + (w * 0.0))
-				if self._style == 'battery':
-					start = sign * (w * 0.5 + w * 0.16 + u * 0.03)
 				for v in values:
 					t = self._t(v)
 					painter.drawLine(self._point(line, t, start), self._point(line, t, start + sign * length))
@@ -1285,8 +1347,6 @@ class Bar(GlowMixin, Meter):
 		for side in sides:
 			sign = -1.0 if side == 'before' else 1.0
 			base = sign * (w / 2 + u * 0.03 + length + u * 0.03)
-			if self._style == 'battery':
-				base = sign * (w * 0.5 + w * 0.16 + u * 0.03 + length + u * 0.03)
 			for i, v in enumerate(values):
 				if i % every:
 					continue
