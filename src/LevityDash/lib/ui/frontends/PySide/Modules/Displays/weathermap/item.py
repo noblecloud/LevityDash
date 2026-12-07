@@ -158,6 +158,10 @@ class WeatherMap(Panel, tag='map'):
 		self._lat: Optional[float] = None
 		self._lon: Optional[float] = None
 		self._zoom = 7.0
+		self._zoomClose: Optional[float] = None  #: the zoom while rain is near (`zoom-close`)
+		self._closeKm = 120.0
+		self._near = False
+		self._nearFrame = None  #: the radar frame time the nearness was last worked out for
 		self._basemap = 'auto'
 		self._scheme = 'darksky'
 		self._borders = 1.0
@@ -272,7 +276,10 @@ class WeatherMap(Panel, tag='map'):
 		else:
 			return None
 		lat, lon = self._center()
-		return Viewport(lat, lon, self._zoom, width, height)
+		return Viewport(lat, lon, self._zoomNow(), width, height)
+
+	def _zoomNow(self) -> float:
+		return self._zoomClose if self._near and self._zoomClose else self._zoom
 
 	def _baseStyle(self) -> Optional[data.Basemap]:
 		"""The built-in base map to draw, or None for no map."""
@@ -339,6 +346,9 @@ class WeatherMap(Panel, tag='map'):
 	def _askRadarTiles(self, vp: Viewport):
 		"""Newest picture first, so something shows at once; then the older ones for the loop."""
 		spots = vp.tiles(data.RADAR_MAX_ZOOM)
+		if self._zoomClose and self._zoomNow() != self._zoom:  # the wide view's tiles too, to see rain coming
+			lat, lon = self._center()
+			spots += [s for s in Viewport(lat, lon, self._zoom, vp.width, vp.height).tiles(data.RADAR_MAX_ZOOM) if s.key not in {t.key for t in spots}]
 		for frame in reversed(self._frames if self._animate else self._frames[-1:]):
 			for spot in spots:
 				key = ('radar', frame.time, *spot.key)
@@ -441,13 +451,13 @@ class WeatherMap(Panel, tag='map'):
 			return  # nothing on screen changes until the loop reaches it
 		elif kind == 'radar':
 			_remember(self._radar, key, result, limit=_TILE_LIMIT*2)
-			self._judgeEcho()
+			self._judge()
 			self._askTweens()
 		elif kind == 'index':
 			self._frames = result
 			self._framesAt = time.monotonic()
 			self._shown = len(self._frames) - 1
-			self._judgeEcho()
+			self._judge()
 			if (vp := self._viewport()) is not None:
 				self._askRadarTiles(vp)
 			self._schedule()
@@ -574,6 +584,44 @@ class WeatherMap(Panel, tag='map'):
 		value = float(value)
 		if not -180 <= value <= 180:
 			raise ValueError(f'lon is -180 to 180, not {value}')
+		return value
+
+	@StateProperty(key='zoom-close', default=None, allowNone=True, after=_reload)
+	def zoomClose(self) -> Optional[float]:
+		"""Radar only: the zoom to use while rain is within `close-km` of the centre (the `zoom` otherwise), so a storm
+		coming at you is big enough to read. Unset keeps the zoom fixed. Tiles are only drawn at zoom 7, so a bigger
+		number is a closer look at the same picture."""
+		return self._zoomClose
+
+	@zoomClose.setter
+	def zoomClose(self, value: Optional[float]):
+		self._zoomClose = value
+		self._near, self._nearFrame = False, None
+
+	@zoomClose.decode
+	def zoomClose(self, value) -> Optional[float]:
+		if value is None:
+			return None
+		value = float(value)
+		if not 1 <= value <= 16:
+			raise ValueError(f'zoom-close is 1 to 16, not {value}')
+		return value
+
+	@StateProperty(key='close-km', default=120.0, allowNone=False, after=_reload)
+	def closeKm(self) -> float:
+		"""With `zoom-close`: how near rain has to be, in km from the centre, to zoom in. It zooms out again at 1.4 times this."""
+		return self._closeKm
+
+	@closeKm.setter
+	def closeKm(self, value: float):
+		self._closeKm = value
+		self._nearFrame = None
+
+	@closeKm.decode
+	def closeKm(self, value) -> float:
+		value = float(value)
+		if value <= 0:
+			raise ValueError('close-km is above 0')
 		return value
 
 	@StateProperty(key='zoom', default=7.0, allowNone=False, after=_reload)
@@ -811,6 +859,44 @@ class WeatherMap(Panel, tag='map'):
 				return item
 			item = parent
 		return self
+
+	def _judge(self):
+		self._judgeNear()
+		self._judgeEcho()
+
+	def _judgeNear(self):
+		"""`zoom-close`: zoom in while rain is within `close-km` of the map's centre, out again once it is 40% further.
+
+		Looked for on the wide view (the `zoom`), in the newest radar picture that has all its tiles, once per picture;
+		a few array operations over at most four tiles."""
+		if not self._zoomClose or self._layer != 'radar' or not self._ready:
+			return
+		lat, lon = self._center()
+		vp = Viewport(lat, lon, self._zoom, *(self._lastSize or _NOMINAL))
+		spots = vp.tiles(data.RADAR_MAX_ZOOM)
+		for frame in reversed([f for f in self._frames if not f.forecast] or self._frames):
+			if not self._complete(frame, spots):
+				continue
+			if frame.time == self._nearFrame:
+				return
+			self._nearFrame = frame.time
+			metres = 156543.03*math.cos(math.radians(lat))/2.0**vp.zoom  # a pixel of the wide view
+			best = math.inf
+			for spot in spots:
+				intensity = self._radar[('radar', frame.time, *spot.key)]
+				rows, cols = np.nonzero(intensity >= _ECHO_LEVEL)
+				if not rows.size:
+					continue
+				n = intensity.shape[0]
+				x = spot.left + (cols + .5)*spot.size/n - vp.width/2.0
+				y = spot.top + (rows + .5)*spot.size/n - vp.height/2.0
+				best = min(best, float(np.sqrt(x*x + y*y).min())*metres/1000.0)
+			near = best <= self._closeKm*(1.4 if self._near else 1.0)
+			if near != self._near:
+				self._near = near
+				log.debug(f'map: rain {best:.0f} km away, {"zooming in" if near else "zooming out"}')
+				self._reload()
+			return
 
 	def _judgeEcho(self):
 		"""Whether the newest radar picture that has all its tiles shows rain in the view."""
