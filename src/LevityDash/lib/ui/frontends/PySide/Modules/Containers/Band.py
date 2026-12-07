@@ -29,6 +29,23 @@ something that changes every frame). A step band draws every item it shows into 
 (`snapshot.py`) and slides the pictures, so a frame of the move is a few blits rather than a repaint of every item
 in every card; the real items come back when the move ends. Between moves it does nothing at all.
 
+## Sticky items
+
+An item with `sticky:` (a key, an expression or a bool, like `when:`) is pinned at the band's `sticky-slot` while the
+condition holds, and is shown even when its `when:` does not. It is queued as the next item to come in, slides like any
+other until it reaches the slot (at once for `last`), and then stays. The rest keep cycling through the remaining slots
+and slide under it. When the condition stops holding it rejoins the ring where it stands and slides off in turn.
+`sticky-slot` is `first` (the default), `last`, or a slot number (negative counts from the end). Several sticky items
+sit side by side from that slot.
+
+```yaml
+- type: band
+  sticky-slot: first
+  items:
+    - name: rainCard
+      sticky: at(environment.precipitation.precipitation, 1h) > 0.1 mm/hr
+```
+
 Nothing here raises. A band that is not on screen does not tick.
 """
 import math
@@ -92,9 +109,13 @@ class Band(Panel, tag='band'):
 	_speed: float = 0.25
 	_fps: float = 30.0
 	_cache: bool = True
+	_stickySlot: Any = 'first'
 
 	def __init__(self, *args, **kwargs):
 		self._position = 0.0
+		self._ring: list = []      # the items that cycle, in ring order (explicit: a sticky item is queued as the next in)
+		self._pinned: list = []    # the sticky items standing at the sticky slot, in the order they were pinned
+		self._queued: list = []    # sticky items on their way to the slot
 		self._started = 0.0
 		self._applied: dict = {}
 		self._moving = False
@@ -129,24 +150,151 @@ class Band(Panel, tag='band'):
 	def choices(self) -> List[Panel]:
 		return [child for child in self.childItems() if isinstance(child, Panel) and hasattr(child, 'condition')]
 
+	@staticmethod
+	def _present(child: Panel) -> bool:
+		"""Whether an item is on the band at all: its `when:` holds, or it is sticky (sticky wins over `when:`)."""
+		return child.condition.holds or ((sticky := child.__dict__.get('_stickyCondition')) is not None and sticky.holds)
+
+	@staticmethod
+	def _isSticky(child: Panel) -> bool:
+		return (sticky := child.__dict__.get('_stickyCondition')) is not None and sticky.holds
+
 	@property
 	def shown(self) -> List[Panel]:
-		"""The items in the ring now: those whose `when:` holds (an item without one always does)."""
-		return [child for child in self.choices if child.condition.holds]
+		"""The items that cycle now, in ring order: those on the band that are not pinned."""
+		present = {child for child in self.choices if self._present(child)}
+		ring = [child for child in self._ring if child in present and child not in self._pinned]
+		# an item this has not seen yet (a fresh load, or an item that just appeared) joins at its place in the file
+		ring += [child for child in self.choices if child in present and child not in ring and child not in self._pinned]
+		return ring
+
+	@property
+	def pinned(self) -> List[Panel]:
+		return [child for child in self._pinned if self._present(child)]
 
 	def childConditionChanged(self, child: Panel) -> None:
-		"""An item's `when:` changed: it leaves or joins the ring, and the others close up around it."""
+		"""An item's `when:` or `sticky:` changed: it leaves or joins the ring, and the others close up around it."""
 		self._reflowShown()
 
 	def _reflowShown(self) -> None:
-		"""Hide the items whose `when:` fails. Each keeps its laid-out slot; `place` translates the rest to close the gap."""
-		shown = self.shown
+		"""Hide the items that are not on the band, and pin or release the sticky ones. Each item keeps its laid-out
+		slot; `place` translates the rest to close the gap."""
+		self._stopClock()
+		self._sync()
 		for child in self.choices:
-			child.setVisible(child in shown)
+			child.setVisible(self._present(child))
 		self._applied.clear()
-		if shown:
-			self._position %= len(shown)
 		self._restart()
+
+	def _rotate(self) -> None:
+		"""Put the ring at rest in position 0: a rotation of the list that looks the same."""
+		present = {child for child in self.choices if self._present(child)}
+		ring = [child for child in self._ring if child in present and child not in self._pinned] or self.shown
+		count = len(ring)
+		if count:
+			turn = int(round(self._position)) * self.sign
+			ring = [ring[(index + turn) % count] for index in range(count)]
+		self._ring, self._position = ring, 0.0
+
+	def _ringVisible(self, pinned: Optional[int] = None) -> float:
+		return max(self._visible - (len(self._pinned) if pinned is None else pinned), 1e-6)
+
+	def _blockStart(self, pinned: int) -> int:
+		"""The first slot of a block of `pinned` sticky items."""
+		whole = max(1, int(math.floor(self._visible + 1e-9)))
+		room = max(0, whole - pinned)
+		slot = self._stickySlot
+		if slot == 'first':
+			return 0
+		if slot == 'last':
+			return room
+		return min(room, slot) if slot >= 0 else max(0, whole + slot - pinned + 1)
+
+	@staticmethod
+	def _open(x: float, start: int, pinned: int) -> float:
+		"""A ring slot as a slot of the band, with room made for the block of pinned items at `start`.
+
+		Slots before the block stay; slots from it on move past it; the stretch between is stretched, so an item
+		crossing the block slides under it rather than jumping."""
+		if pinned == 0 or x <= start - 1:
+			return x
+		if x >= start:
+			return x + pinned
+		return x + pinned * (x - (start - 1))
+
+	def _slotsAt(self, position: float) -> dict:
+		"""Where each item on the band sits with the ring at `position`, as a slot of the band."""
+		ring = self.shown
+		count = len(ring)
+		pinned = self.pinned
+		k = len(pinned)
+		start = self._blockStart(k)
+		if count:
+			moving = scrolls(count, self._ringVisible(k))
+			xs = slots(count, position, self.sign) if moving else list(range(count))
+		else:
+			xs = []
+		where = {child: self._open(x, start, k) for child, x in zip(ring, xs)}
+		for index, child in enumerate(pinned):
+			where[child] = start + index
+		return where
+
+	def _sync(self) -> None:
+		"""Bring the ring and the pinned items in line with `sticky:`: queue an item that turned sticky as the next to
+		come in, pin it once it reaches the slot, and release it into the ring when it stops being sticky."""
+		self._rotate()
+		present = [child for child in self.choices if self._present(child)]
+		# an item that was out of the ring comes back where the file has it, after the item before it
+		ring = self.shown
+		known = set(self._ring)
+		for child in present:
+			if child in known or child in self._pinned or not self._ring:
+				continue
+			earlier = [c for c in self.choices[:self.choices.index(child)] if c in self._ring]
+			self._ring.insert(self._ring.index(earlier[-1]) + 1 if earlier else 0, child)
+			known.add(child)
+		sticky = [child for child in present if self._isSticky(child)]
+		before = self._slotsAt(0.0)
+		ring = list(self.shown)
+		released = [child for child in self._pinned if child not in sticky]
+		self._pinned = [child for child in self._pinned if child in sticky]
+		self._queued = [child for child in self._queued if child in sticky]
+		for child in released:
+			if child in present:  # it stands where it was and slides off with the others
+				ring.insert(min(len(ring), max(0, int(round(before.get(child, 0))))), child)
+		self._ring = ring
+		ring = self.shown
+		for child in sticky:
+			if child in self._pinned or child in self._queued:
+				continue
+			self._queued.append(child)
+			if child in ring:
+				ring.remove(child)
+			# the next one in: just past the last slot in view (or the one waiting before the start, going the other way)
+			ahead = int(math.ceil(self._ringVisible() - 1e-9)) if self.sign > 0 else len(ring)
+			ring.insert(min(len(ring), max(0, ahead)), child)
+		self._ring = ring
+		self._pinArrived()
+
+	def _pinArrived(self) -> None:
+		"""Pin each queued item that has reached the place the block grows into. The ring must be at rest."""
+		changed = False
+		for child in list(self._queued):
+			ring = self.shown
+			if child not in ring:
+				continue
+			k = len(self._pinned)
+			start = self._blockStart(k + 1)
+			# where it stands in the band now, with the block as it is
+			slot = self._slotsAt(self._position).get(child)
+			if slot is None or not start <= slot < start + k + 1:
+				continue
+			self._queued.remove(child)
+			self._ring = [item for item in ring if item is not child]
+			self._pinned.append(child)
+			changed = True
+		if changed:
+			self._applied.clear()
 
 	@property
 	def vertical(self) -> bool:
@@ -158,7 +306,7 @@ class Band(Panel, tag='band'):
 
 	@property
 	def running(self) -> bool:
-		return scrolls(len(self.shown), self._visible)
+		return scrolls(len(self.shown), self._ringVisible(len(self.pinned)))
 
 	@property
 	def position(self) -> float:
@@ -184,18 +332,15 @@ class Band(Panel, tag='band'):
 		if position is not None:
 			self._position = position
 		every = self.choices
-		children = [child for child in every if child.condition.holds]
-		count = len(children)
-		if count == 0:
+		placed = self._slotsAt(self._position)
+		if not placed:
 			return
 		length = self._length()
 		stride = self._stride() * length
-		moving = scrolls(count, self._visible)
-		where = slots(count, self._position, self.sign) if moving else list(range(count))
 		moved = False
-		for index, child in enumerate(children):
+		for child, slot in placed.items():
 			# Each item was laid out at its place in the file; a hidden one before it leaves a gap to close.
-			delta = round((where[index] - every.index(child)) * stride, 2)
+			delta = round((slot - every.index(child)) * stride, 2)
 			transform = QTransform.fromTranslate(0.0, delta) if self.vertical else QTransform.fromTranslate(delta, 0.0)
 			if (snapshot := self._snapshots.get(child)) is not None:
 				snapshot.setTransform(transform)  # mid-step: the picture moves, the real item waits for `_thaw`
@@ -439,7 +584,11 @@ class Band(Panel, tag='band'):
 		self._animation = None
 		self._stepping = False  # the cards land with the layer's own faces again
 		self._thaw()
-		self.place(position)
+		self._position = position
+		if self._queued:
+			self._rotate()
+			self._pinArrived()
+		self.place()
 		self._startDwell()
 		# Once this step's faces have landed, build the faces the next step brings in from off screen, at the place they
 		# will land: they then slide in already wearing them instead of a stale face or the plain stand-in.
@@ -524,17 +673,13 @@ class Band(Panel, tag='band'):
 		"""The items that are (even partly) inside the band with it at `position`. Worked out, not placed: moving the
 		items there and back marks them changed, which threw away the pictures drawn ahead (`_preRender`)."""
 		every = self.choices
-		children = [child for child in every if child.condition.holds]
-		count = len(children)
-		if count == 0:
-			return set()
 		stride = self._stride() * self._length()
-		moving = scrolls(count, self._visible)
-		where = slots(count, position, self.sign) if moving else list(range(count))
 		area = self.sceneBoundingRect()
 		shown = set()
-		for index, child in enumerate(children):
-			delta = round((where[index] - every.index(child)) * stride, 2) - child.transform().dx() - child.transform().dy()
+		for child, slot in self._slotsAt(position).items():
+			if child in self._pinned:
+				continue  # it stands still: it is never one of the pictures that slide
+			delta = round((slot - every.index(child)) * stride, 2) - child.transform().dx() - child.transform().dy()
 			box = child.sceneBoundingRect().translated(0.0, delta) if self.vertical else child.sceneBoundingRect().translated(delta, 0.0)
 			if box.intersects(area):
 				shown.add(child)
@@ -837,6 +982,27 @@ class Band(Panel, tag='band'):
 		if not 1 <= number <= 120:
 			raise ValueError('fps is between 1 and 120')
 		return number
+
+	@StateProperty(key='sticky-slot', default='first', allowNone=False, sortOrder=70)
+	def stickySlot(self) -> str | int:
+		"""Where an item with `sticky:` stands while it is sticky: `first` (the default), `last`, or a slot number (0 is the first; negative counts from the end)."""
+		return self._stickySlot
+
+	@stickySlot.setter
+	def stickySlot(self, value):
+		self._stickySlot = value
+		self._reflowShown()
+
+	@stickySlot.decode
+	def stickySlot(self, value):
+		if isinstance(value, bool):
+			raise ValueError('sticky-slot is first, last or a slot number')
+		if isinstance(value, (int, float)) or (isinstance(value, str) and value.strip().lstrip('-').isdigit()):
+			return int(value)
+		key = str(value).strip().casefold()
+		if key not in ('first', 'last'):
+			raise ValueError(f'sticky-slot is {value!r}; it is first, last or a slot number')
+		return key
 
 	@StateProperty(default=True, allowNone=False, sortOrder=69)
 	def cache(self) -> bool:

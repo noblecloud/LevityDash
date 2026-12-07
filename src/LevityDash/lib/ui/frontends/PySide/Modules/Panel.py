@@ -1589,6 +1589,17 @@ class Panel(_Panel, Stateful, tag='group'):
 			condition = self.__dict__['_whenCondition'] = PanelCondition(self, self._conditionChanged)
 		return condition
 
+	@property
+	def stickyCondition(self) -> PanelCondition:
+		"""The `sticky:` condition. It holds only when the panel has one and it is true."""
+		if (condition := self.__dict__.get('_stickyCondition')) is None:
+			condition = self.__dict__['_stickyCondition'] = PanelCondition(self, self._stickyChanged, default=False)
+		return condition
+
+	def _stickyChanged(self) -> None:
+		if (hook := getattr(self.parentItem(), 'childConditionChanged', None)) is not None:
+			hook(self)
+
 	def _conditionChanged(self) -> None:
 		# A switch picks among its children; a panel on its own just shows or hides.
 		if (hook := getattr(self.parentItem(), 'childConditionChanged', None)) is not None:
@@ -1649,6 +1660,15 @@ class Panel(_Panel, Stateful, tag='group'):
 	@when.setter
 	def when(self, value: Optional[str | bool]):
 		self.condition.spec = value
+
+	@StateProperty(key='sticky', default=None, allowNone=True, sortOrder=51)
+	def sticky(self) -> Optional[str | bool]:
+		"""In a `band`: pin this item at the band's `sticky-slot` while the condition holds (a key, an expression or a bool), and show it even when `when:` does not. The other items keep cycling through the remaining slots."""
+		return self.stickyCondition.spec if '_stickyCondition' in self.__dict__ else None
+
+	@sticky.setter
+	def sticky(self, value: Optional[str | bool]):
+		self.stickyCondition.spec = value
 
 	@StateProperty(key='beam', default=Stateful, allowNone=True, sortOrder=50)
 	def beamProp(self) -> Optional[PanelBeam]:
@@ -2489,11 +2509,15 @@ class Panel(_Panel, Stateful, tag='group'):
 		if change == QGraphicsItem.ItemSceneChange:
 			if value is None and (condition := self.__dict__.get('_whenCondition')) is not None:
 				condition.detach()
+			if value is None and (condition := self.__dict__.get('_stickyCondition')) is not None:
+				condition.detach()
 		elif change == QGraphicsItem.ItemSceneHasChanged:
 			clearCacheAttr(value, 'panels')
 			if (register := getattr(self, '_registerGlass', None)) is not None:
 				register()  # a container has no glass of its own
 			if value is not None and (condition := self.__dict__.get('_whenCondition')) is not None:
+				condition.attach()
+			if value is not None and (condition := self.__dict__.get('_stickyCondition')) is not None:
 				condition.attach()
 
 		elif change == QGraphicsItem.ItemPositionChange:

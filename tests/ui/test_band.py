@@ -274,3 +274,76 @@ def test_a_step_uses_the_pictures_drawn_ahead_and_redraws_a_changed_card(dashboa
 	assert band._snapshots[kept].pixmap().cacheKey() == drawn[kept][0].cacheKey()
 	assert band._snapshots[changed].pixmap().cacheKey() != drawn[changed][0].cacheKey()
 	band._stopClock()
+
+
+def x(c):
+	return c.pos().x() + c.transform().dx()
+
+
+def test_a_sticky_item_slides_in_then_stays_at_the_first_slot(dashboard, slot):
+	band = make(slot, gap='0%')
+	pump(dashboard.app, 0.3)
+	third = band.rect().width() / 3
+	c3 = child(band, 'c3')
+	c3.sticky = True
+	pump(dashboard.app, 0.1)
+	assert band.pinned == []  # still on its way: queued as the next in
+	assert x(c3) == pytest.approx(3 * third, rel=0.01)
+	for _ in range(3):
+		band._advance()
+	assert band.pinned == [c3]
+	assert x(c3) == pytest.approx(0, abs=1)
+	for _ in range(4):  # the others cycle through the two slots left
+		band._advance()
+		assert x(c3) == pytest.approx(0, abs=1)
+		assert sorted(round(x(c) / third) for c in band.shown if -0.5 < x(c) / third < 2.5) == [1, 2]
+
+
+def test_a_sticky_item_at_the_last_slot_pins_as_it_comes_in(dashboard, slot):
+	band = make(slot, gap='0%', **{'sticky-slot': 'last'})
+	pump(dashboard.app, 0.3)
+	third = band.rect().width() / 3
+	c3 = child(band, 'c3')
+	c3.sticky = True
+	pump(dashboard.app, 0.1)
+	band._advance()
+	assert band.pinned == [c3]
+	assert x(c3) == pytest.approx(2 * third, rel=0.01)
+	band._advance()
+	assert x(c3) == pytest.approx(2 * third, rel=0.01)
+
+
+def test_a_sticky_item_that_stops_being_sticky_slides_off_with_the_rest(dashboard, slot):
+	band = make(slot, gap='0%', **{'sticky-slot': 'last'})
+	pump(dashboard.app, 0.3)
+	c3 = child(band, 'c3')
+	c3.sticky = True
+	pump(dashboard.app, 0.1)
+	band._advance()
+	assert band.pinned == [c3]
+	c3.sticky = False
+	pump(dashboard.app, 0.1)
+	assert band.pinned == [] and len(band.shown) == 5
+	before = x(c3)
+	band._advance()
+	assert x(c3) < before
+
+
+def test_sticky_shows_an_item_whose_when_fails(dashboard, slot):
+	band = make(slot, gap='0%', **{'sticky-slot': 'last'})
+	c4 = child(band, 'c4')
+	c4.when = False
+	pump(dashboard.app, 0.2)
+	assert not c4.isVisible()
+	c4.sticky = True
+	pump(dashboard.app, 0.2)
+	assert c4.isVisible() and band.pinned == []  # queued
+	band._advance()
+	assert band.pinned == [c4]
+
+
+def test_sticky_slot_is_checked(dashboard, slot):
+	band = make(slot, **{'sticky-slot': -1})
+	assert band.stickySlot == -1
+	band.state = {'sticky-slot': 'last'}
+	assert band.stickySlot == 'last'
