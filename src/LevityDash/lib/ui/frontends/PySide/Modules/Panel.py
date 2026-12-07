@@ -362,7 +362,7 @@ class Border(QGraphicsPathItem, Stateful, tag=...):
 			toward = (round(math.cos(math.radians(angle)), 3), round(math.sin(math.radians(angle)), 3))
 		tint, amount = glass.tint, glass.tintAmount
 		fill = getattr(self, '_fill', None)
-		dim = 0.35 + 0.65 * strength  # a stain that reads under a bright sky would glow at midnight
+		dim = 0.35 + 0.65 * min(1.0, strength / GLASS_DAY_STRENGTH)  # full colour by day; a stain that reads under a bright sky would glow at midnight
 		if fill is not None and glass.tint == (1.0, 1.0, 1.0):
 			color = fill.QColor
 			tint = (color.redF() * dim, color.greenF() * dim, color.blueF() * dim)
