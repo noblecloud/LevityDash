@@ -64,6 +64,9 @@ if TYPE_CHECKING:
 
 GLASS_DAY_STRENGTH = 0.66
 GLASS_DAY_BLUR = 0.035  # by day the middle frosts (share of the short side), by night it clears
+#: A glass card's tint from its fill: at least this lightness, and its saturation times this (Neal 12-07: cards read black).
+GLASS_TINT_LIGHTNESS = 0.34
+GLASS_TINT_SATURATE = 2.2
 
 
 def _rgbaImage(pixels) -> QImage:
@@ -365,7 +368,12 @@ class Border(QGraphicsPathItem, Stateful, tag=...):
 		dim = 0.35 + 0.65 * min(1.0, strength / GLASS_DAY_STRENGTH)  # full colour by day; a stain that reads under a bright sky would glow at midnight
 		if fill is not None and glass.tint == (1.0, 1.0, 1.0):
 			color = fill.QColor
-			tint = (color.redF() * dim, color.greenF() * dim, color.blueF() * dim)
+			# The card fills are dark and nearly grey (the surface with a touch of the card's accent): through glass that
+			# reads as a black card, not a colour (Neal, 12-07). Lift it and bring its hue out, so each card is its colour.
+			import colorsys
+			hue, light_, sat = colorsys.rgb_to_hls(color.redF(), color.greenF(), color.blueF())
+			r, g, b = colorsys.hls_to_rgb(hue, max(light_, GLASS_TINT_LIGHTNESS), min(1.0, sat * GLASS_TINT_SATURATE))
+			tint = (r * dim, g * dim, b * dim)
 			amount = glass.tintAmount if glass.tintAmount != 0.22 else color.alphaF()  # an explicit amount wins
 		night = 1.0 - strength
 		# The rim and haze take the colour of the sky's light, the same the clouds are lit with: orange with the sun
