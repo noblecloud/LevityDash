@@ -21,11 +21,14 @@ from LevityDash.lib.ui.frontends.PySide.Modules.Displays.polar.geometry import (
 	RoseData, bezierThrough, carouselMarks, clockAngle, compassName, niceStep, polarPoint, timeOfDay,
 )
 from LevityDash.lib.ui.frontends.PySide.Modules.Displays.polar.labels import (
-	compassLabels, compassRadius, labelSizes, ringLabelAngle, ringLabelRadius,
+	boldCompassLabels, boldPlotRadius, compassLabels, compassRadius, labelSizes, ringLabelAngle, ringLabelRadius,
 )
 from LevityDash.lib.ui.frontends.PySide.Modules.Displays.polar.series import runs
 
-__all__ = ['Look', 'drawCarousel', 'drawClock', 'drawRose', 'drawTrail', 'plotCircle', 'rampColor']
+__all__ = [
+	'Look', 'ROSE_FORMS', 'drawCarousel', 'drawClock', 'drawRose', 'drawRoseDial', 'drawRosePetals', 'drawRoseSpokes',
+	'drawTrail', 'plotCircle', 'rampColor', 'roseSpread',
+]
 
 
 @dataclass
@@ -284,17 +287,231 @@ def _plot(rect: QRectF) -> tuple[float, float, float]:
 # Wind rose ---------------------------------------------------------------------------------
 
 
+ROSE_FORMS = ('spokes', 'petals', 'dial', 'classic')
+
+
+def _roseMeans(rose: RoseData) -> list[Optional[float]]:
+	"""Each sector's average speed as a position among the speed bins (0 = the first bin, 3.5 = halfway between the
+	fourth and fifth), or None where nothing was counted. Colours are read off the bins at that position."""
+	out = []
+	for row in rose.share:
+		total = sum(row)
+		out.append(sum(i * share for i, share in enumerate(row)) / total if total > 0 else None)
+	return out
+
+
+def _binColor(binColors: Sequence[QColor], position: float) -> QColor:
+	if not binColors:
+		return QColor('#ffffff')
+	return rampColor(binColors, position / max(1, len(binColors) - 1))
+
+
+def _boldCompass(painter: QPainter, look: Look, cx: float, cy: float, radius: float, facing: float) -> None:
+	"""N, E, S and W, large and bold with a dark halo so they hold up over a sky."""
+	for mark in boldCompassLabels(cx, cy, radius, facing):
+		font = _font(look.display, mark.size, bold=True)
+		metrics = QFontMetricsF(font)
+		path = QPainterPath()
+		path.addText(mark.x - metrics.horizontalAdvance(mark.text) / 2, mark.y + metrics.capHeight() / 2, font, mark.text)
+		# A soft, thin edge of the ground colour: enough to lift the letter off a cloud, not a black sticker.
+		painter.setBrush(Qt.BrushStyle.NoBrush)
+		painter.setPen(QPen(look.ground(0.45), mark.size * 0.14, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap, Qt.PenJoinStyle.RoundJoin))
+		painter.drawPath(path)
+		painter.setPen(Qt.PenStyle.NoPen)
+		painter.setBrush(look.text)
+		painter.drawPath(path)
+
+
+def _boldRim(painter: QPainter, look: Look, cx: float, cy: float, radius: float, alpha: float = 0.38) -> None:
+	painter.setPen(QPen(_alpha(look.text, alpha), max(1.5, radius * 0.02)))
+	painter.setBrush(Qt.BrushStyle.NoBrush)
+	painter.drawEllipse(QPointF(cx, cy), radius, radius)
+
+
+def _roseTop(rose: RoseData, ringMax: Optional[float]) -> float:
+	"""The share, 0 to 1, a spoke or petal as long as the rim stands for."""
+	if ringMax:
+		return max(1e-6, ringMax / 100.0)
+	return max(1e-6, rose.peak * 1.1)
+
+
+def _hubReadout(
+	painter: QPainter, look: Look, cx: float, cy: float, hub: float, value: Optional[float], bearing: Optional[float],
+) -> None:
+	"""The speed now in a dark well, and the point of the compass it comes from under it."""
+	if value is None and bearing is None:
+		return
+	painter.setPen(Qt.PenStyle.NoPen)
+	painter.setBrush(look.ground(0.72))
+	painter.drawEllipse(QPointF(cx, cy), hub, hub)
+	if value is None:
+		_text(painter, compassName(bearing, 16), cx, cy, look.text, _font(look.display, hub * 0.8, bold=True))
+		return
+	number = _format(value) if value < 10 else f'{value:.0f}'
+	size = min(hub * 1.05, hub * 2.2 / max(1, len(number)))
+	_text(painter, number, cx, cy - (hub * 0.20 if bearing is not None else 0.0), look.text, _font(look.mono, size, bold=True))
+	if bearing is not None:
+		_text(painter, compassName(bearing, 16), cx, cy + hub * 0.56, look.muted, _font(look.display, hub * 0.36, bold=True))
+
+
+def drawRoseSpokes(
+	painter: QPainter, look: Look, rect: QRectF, rose: RoseData, binColors: Sequence[QColor], ringMax: Optional[float],
+	current: Optional[float], currentSpeed: Optional[float], facing: float = 0.0,
+) -> None:
+	"""One thick, round-ended spoke for each sector: how long it is says how often the wind came from there,
+	the colour says how hard it blew on average. Only N, E, S and W are written, large; the speed now sits in the hub."""
+	painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+	cx, cy = rect.center().x(), rect.center().y()
+	R = boldPlotRadius(rect.width(), rect.height())
+	hub = R * 0.32
+	_boldRim(painter, look, cx, cy, R, 0.28)
+	top = _roseTop(rose, ringMax)
+	width = min(R * 2.7 / max(rose.sectors, 1), R * 0.2)
+	means = _roseMeans(rose)
+	for sector, (total, mean) in enumerate(zip(rose.sectorTotals, means)):
+		if total <= 0 or mean is None:
+			continue
+		reach = hub + (R - hub) * min(1.0, total / top)
+		tip = max(hub, reach - width / 2)
+		angle = (rose.sectorAngle(sector) - facing) % 360.0
+		painter.setPen(QPen(_binColor(binColors, mean), width, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))
+		painter.drawLine(QPointF(*polarPoint(cx, cy, hub, angle)), QPointF(*polarPoint(cx, cy, tip, angle)))
+	_hubReadout(painter, look, cx, cy, hub, currentSpeed, current)
+	_boldCompass(painter, look, cx, cy, R, facing)
+
+
+def drawRosePetals(
+	painter: QPainter, look: Look, rect: QRectF, rose: RoseData, binColors: Sequence[QColor], ringMax: Optional[float],
+	current: Optional[float], facing: float = 0.0, style: str = 'plain',
+) -> None:
+	"""The calm petal rose: speed-banded petals with no outlines and no hub, two faint rings, bold N/E/S/W and a
+	white pointer on the rim at the bearing the wind is coming from."""
+	painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+	cx, cy = rect.center().x(), rect.center().y()
+	R = boldPlotRadius(rect.width(), rect.height())
+	hub = R * 0.10
+	top = _roseTop(rose, ringMax)
+	ringPen = QPen(_alpha(look.text, 0.22), max(1.5, R * 0.018))
+	painter.setBrush(Qt.BrushStyle.NoBrush)
+	painter.setPen(ringPen)
+	painter.drawEllipse(QPointF(cx, cy), R * 0.5, R * 0.5)
+	_boldRim(painter, look, cx, cy, R, 0.38)
+	painter.setPen(ringPen)
+	for k in range(4):
+		painter.drawLine(QPointF(*polarPoint(cx, cy, hub, k * 90.0)), QPointF(*polarPoint(cx, cy, R, k * 90.0)))
+	span = 360 / rose.sectors * 0.84
+	vivid = style == 'vivid'
+	for sector, row in enumerate(rose.share):
+		start = rose.sectorAngle(sector) - facing - span / 2
+		cumulative = 0.0
+		for bin, share in enumerate(row):
+			if share <= 0:
+				continue
+			inner = hub + (R - hub) * min(1.0, cumulative / top)
+			cumulative += share
+			outer = hub + (R - hub) * min(1.0, cumulative / top)
+			path = _sector(cx, cy, inner, max(inner, outer), start, span)
+			colour = binColors[min(bin, len(binColors) - 1)]
+			if vivid:
+				painter.setPen(QPen(_alpha(colour, 0.14), R * 0.05, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap, Qt.PenJoinStyle.RoundJoin))
+				painter.setBrush(Qt.BrushStyle.NoBrush)
+				painter.drawPath(path)
+			painter.setPen(QPen(look.ground(0.45), max(0.8, R * 0.01)))
+			painter.setBrush(colour)
+			painter.drawPath(path)
+	if current is not None:
+		turn = (current - facing) % 360.0
+		arrow = QPainterPath(QPointF(*polarPoint(cx, cy, R * 0.93, turn)))
+		arrow.lineTo(QPointF(*polarPoint(cx, cy, R * 1.14, turn - 5.5)))
+		arrow.lineTo(QPointF(*polarPoint(cx, cy, R * 1.14, turn + 5.5)))
+		arrow.closeSubpath()
+		painter.setPen(QPen(look.ground(0.8), max(1.0, R * 0.02), Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap, Qt.PenJoinStyle.RoundJoin))
+		painter.setBrush(look.text)
+		painter.drawPath(arrow)
+	_boldCompass(painter, look, cx, cy, R, facing)
+
+
+def roseSpread(rose: RoseData, current: Optional[float], floor: float = 12.0, ceiling: float = 70.0) -> float:
+	"""Half the width, in degrees, of the wedge the dial draws behind its arrow: how far the wind has wandered from
+	the bearing it blows from now (the share-weighted spread of the sectors within a quarter turn of it)."""
+	if current is None:
+		return floor
+	weight = total = 0.0
+	for sector, share in enumerate(rose.sectorTotals):
+		off = (rose.sectorAngle(sector) - current + 180.0) % 360.0 - 180.0
+		if abs(off) <= 90.0:
+			weight += share
+			total += share * off * off
+	return max(floor, min(ceiling, math.sqrt(total / weight) if weight > 0 else floor))
+
+
+def drawRoseDial(
+	painter: QPainter, look: Look, rect: QRectF, rose: RoseData, binColors: Sequence[QColor],
+	current: Optional[float], currentSpeed: Optional[float], facing: float = 0.0,
+) -> None:
+	"""A compass ring with one big arrow at the bearing the wind comes from, in the colour of its speed, over a soft
+	wedge that shows how far the direction has wandered. Plain and readable at a glance; no history of speeds."""
+	painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+	cx, cy = rect.center().x(), rect.center().y()
+	R = boldPlotRadius(rect.width(), rect.height())
+	speedColour = _binColor(binColors, _speedPosition(rose, currentSpeed))
+	if current is not None:
+		turn = (current - facing) % 360.0
+		half = roseSpread(rose, current)
+		painter.setPen(Qt.PenStyle.NoPen)
+		painter.setBrush(_alpha(speedColour, 0.42))
+		painter.drawPath(_sector(cx, cy, 0, R * 0.94, turn - half, half * 2))
+	_boldRim(painter, look, cx, cy, R, 0.8)
+	for k in range(8):
+		big = k % 2 == 0
+		painter.setPen(QPen(_alpha(look.text, 0.9 if big else 0.5), R * (0.07 if big else 0.045), Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))
+		a = k * 45.0 - facing
+		painter.drawLine(QPointF(*polarPoint(cx, cy, R * (0.80 if big else 0.87), a)), QPointF(*polarPoint(cx, cy, R * 0.97, a)))
+	if current is not None:
+		turn = (current - facing) % 360.0
+		painter.setPen(QPen(look.text, R * 0.10, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))
+		painter.drawLine(QPointF(*polarPoint(cx, cy, R * 0.35, turn + 180.0)), QPointF(*polarPoint(cx, cy, R * 0.55, turn)))
+		head = QPainterPath(QPointF(*polarPoint(cx, cy, R * 0.88, turn)))
+		head.lineTo(QPointF(*polarPoint(cx, cy, R * 0.45, turn - 14.0)))
+		head.lineTo(QPointF(*polarPoint(cx, cy, R * 0.45, turn + 14.0)))
+		head.closeSubpath()
+		painter.setPen(Qt.PenStyle.NoPen)
+		painter.setBrush(look.text)
+		painter.drawPath(head)
+	_boldCompass(painter, look, cx, cy, R, facing)
+
+
+def _speedPosition(rose: RoseData, speed: Optional[float]) -> float:
+	"""Where a speed falls among the rose's bins, as the position `_binColor` reads."""
+	if speed is None or len(rose.edges) < 2:
+		return 0.0
+	edges = rose.edges
+	for i in range(len(edges) - 1):
+		if speed < edges[i + 1]:
+			return i + max(0.0, (speed - edges[i]) / max(1e-9, edges[i + 1] - edges[i]))
+	return float(len(edges) - 1)
+
+
 def drawRose(
 	painter: QPainter, look: Look, rect: QRectF, rose: RoseData, binColors: Sequence[QColor], unit: str,
 	ringMax: Optional[float], rings: int, compass: int, current: Optional[float], legend: bool = True,
-	currentSpeed: Optional[float] = None, facing: float = 0.0, style: str = 'plain',
+	currentSpeed: Optional[float] = None, facing: float = 0.0, style: str = 'plain', form: str = 'classic',
 ) -> None:
-	"""Stacked petals: how often the wind came from each direction, split by how hard it blew.
+	"""A wind rose in one of `ROSE_FORMS`: ``spokes``, ``petals`` or ``dial`` (bold N/E/S/W round the rim, sized from
+	the radius) or ``classic``, the original stacked petals described below.
+
+	Stacked petals: how often the wind came from each direction, split by how hard it blew.
 
 	``current`` and ``currentSpeed`` are the wind now, written in the middle. ``facing`` is the
 	bearing drawn at the top. ``style`` is ``plain`` or ``vivid``; only `vivid` adds the glow, so the
 	quiet default stays the default.
 	"""
+	if form == 'spokes':
+		return drawRoseSpokes(painter, look, rect, rose, binColors, ringMax, current, currentSpeed, facing)
+	if form == 'petals':
+		return drawRosePetals(painter, look, rect, rose, binColors, ringMax, current, facing, style)
+	if form == 'dial':
+		return drawRoseDial(painter, look, rect, rose, binColors, current, currentSpeed, facing)
 	painter.setRenderHint(QPainter.RenderHint.Antialiasing)
 	showLegend = legend and rect.width() > rect.height() * 1.25
 	plot = QRectF(rect.left(), rect.top(), rect.width() - (rect.width() * 0.2 if showLegend else 0), rect.height())
