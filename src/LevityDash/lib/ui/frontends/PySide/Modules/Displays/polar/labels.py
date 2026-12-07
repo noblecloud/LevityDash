@@ -13,6 +13,7 @@ from typing import Optional
 from LevityDash.lib.ui.frontends.PySide.Modules.Displays.polar.geometry import compassName, polarPoint
 
 __all__ = [
+	'BOLD_CARDINAL', 'BOLD_GAP', 'BOLD_PAD', 'boldCompassLabels', 'boldPlotRadius',
 	'CARDINAL', 'COMPASS_GAP', 'DIRECTION', 'DETAIL', 'LabelSizes', 'POINT', 'RING', 'VALUE',
 	'CompassLabel', 'compassLabels', 'compassRadius', 'labelSizes', 'ringLabelAngle', 'ringLabelRadius',
 ]
@@ -107,4 +108,28 @@ def compassLabels(
 		cardinal = len(name) == 1
 		x, y = polarPoint(cx, cy, compassRadius(radius), (degrees - facing) % 360.0)
 		out.append(CompassLabel(name, degrees, x, y, sizes.compass(cardinal), cardinal))
+	return out
+
+
+#: The bold compass of the spokes, petals and dial roses. Only N, E, S and W, each a third of the radius
+#: tall and hung this far outside the rim, so a card of 170 px still shows letters of 17 px that a room
+#: can read. The plot shrinks to leave them room: letters reach 1 + BOLD_GAP + BOLD_CARDINAL/2 radii.
+BOLD_CARDINAL = 0.32
+BOLD_GAP = 0.25
+BOLD_PAD = BOLD_GAP + BOLD_CARDINAL * 0.5 + 0.04
+
+
+def boldPlotRadius(width: float, height: float) -> float:
+	"""The rim's radius for a plot in a box this size, with room all round for the bold letters."""
+	return max(1.0, min(float(width), float(height)) / 2 / (1.0 + BOLD_PAD))
+
+
+def boldCompassLabels(cx: float, cy: float, radius: float, facing: float = 0.0) -> list[CompassLabel]:
+	"""N, E, S and W on one circle just outside the rim, each a third of the radius tall."""
+	size = max(0.0, float(radius)) * BOLD_CARDINAL
+	out = []
+	for i, name in enumerate('NESW'):
+		degrees = i * 90.0
+		x, y = polarPoint(cx, cy, max(0.0, float(radius)) * (1.0 + BOLD_GAP), (degrees - facing) % 360.0)
+		out.append(CompassLabel(name, degrees, x, y, size, True))
 	return out

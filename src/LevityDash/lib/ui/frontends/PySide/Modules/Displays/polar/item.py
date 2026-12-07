@@ -10,6 +10,7 @@
   rings: 4                    # about this many value rings
   max: 30                     # outer ring: percent of time (rose), speed (trail), value (clock)
   gradient: WindSpeedGradient # colours by speed (rose, trail) or by value (clock)
+  form: spokes                # rose: spokes | petals | dial | classic
   style: plain                # plain | vivid: vivid adds a soft glow under the petals and the trail
   facing: S                   # the bearing drawn at the top (rose and trail; the radar has it too)
 ```
@@ -220,6 +221,7 @@ class Polar(Panel, tag='polar'):
 		self._overlay = None
 		self._sweepTimer = None
 		self._style = 'plain'
+		self._form = 'spokes'
 		self._radarSources: list = []
 		self._radarValues: dict = {}
 		self._feeds: dict[str, object] = {}
@@ -804,6 +806,19 @@ class Polar(Panel, tag='polar'):
 	def legend(self, value: bool):
 		self._legend = bool(value)
 
+	@StateProperty(key='form', default='spokes', allowNone=False, after=refresh)
+	def form(self) -> str:
+		"""Rose: ``spokes`` (default), ``petals``, ``dial`` or ``classic``."""
+		return self._form
+
+	@form.setter
+	def form(self, value: str):
+		self._form = value
+
+	@form.decode
+	def form(self, value) -> str:
+		return _oneOf('form', str(value).lower(), draw.ROSE_FORMS)
+
 	@StateProperty(key='style', default='plain', allowNone=False, after=refresh)
 	def style(self) -> str:
 		"""``plain`` (the quiet default) or ``vivid`` (a soft glow under the petals and the trail)."""
@@ -1155,7 +1170,7 @@ class Polar(Panel, tag='polar'):
 		draw.drawRose(
 			painter, look, rect, rose, binColors, speedSeries.unit, self._max, self._rings, self._compass,
 			self._series('direction').now, self._legend,
-			currentSpeed=speedSeries.now, facing=self.facingDegrees(), style=self._style,
+			currentSpeed=speedSeries.now, facing=self.facingDegrees(), style=self._style, form=self._form,
 		)
 
 	def _paintTrail(self, painter, look, rect):

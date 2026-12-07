@@ -104,6 +104,8 @@ class CanvasSceneLayer(QCanvasPainterWidget):
 		self._logPath = os.environ.get('LEVITY_CANVAS_LOG') or None
 		self._logAt = time.monotonic()
 		self._profilePath = os.environ.get('LEVITY_CANVAS_PROFILE') or None
+		self._profile = None
+		self._profiled = 0
 		self._logFrames = []
 		self._logCounters = {}
 
@@ -250,13 +252,16 @@ class CanvasSceneLayer(QCanvasPainterWidget):
 				painter.restore()
 			else:
 				painter.clearRect(QRectF(0, 0, self._pixels.width(), self._pixels.height()))
-			if self._profilePath and region is None:  # `LEVITY_CANVAS_PROFILE=<path>`: cProfile of each full repaint
-				import cProfile
-				profile = cProfile.Profile()
-				profile.enable()
-				painted = paintScene(scene, shim, ground, scene.sceneRect(), None)
-				profile.disable()
-				profile.dump_stats(self._profilePath + f'.{len(self.frames)}')
+			if self._profilePath:  # `LEVITY_CANVAS_PROFILE=<path>`: every record in one cProfile, written every 20 records
+				if self._profile is None:
+					import cProfile
+					self._profile = cProfile.Profile()
+				self._profile.enable()
+				painted = paintScene(scene, shim, ground, scene.sceneRect(), region)
+				self._profile.disable()
+				self._profiled += 1
+				if self._profiled % 20 == 0:
+					self._profile.dump_stats(self._profilePath)
 			else:
 				painted = paintScene(scene, shim, ground, scene.sceneRect(), region)
 			area = region.width() * region.height() if region is not None else -1.0
