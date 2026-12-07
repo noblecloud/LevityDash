@@ -7,3 +7,7 @@ created. Numbers from the display-config repro on Orca; instrument LEVITY_CANVAS
 - Profile of a full repaint of showcase `home.levity` (hot-clear-day, xvfb Mesa): `reduceStops` (16-stop gradient cut, quadratic) was ~45% of the walk under cProfile (~55 ms of ~180 ms unprofiled): 120 calls per repaint on the same bar/glow gradients. Memoised by stop values: 0.47 ms -> 0.011 ms per call.
 - Next in the profile: `_effectRoot`/`clipsToCurve` ~10k calls per full repaint (~20%), `paintGlow` strokes through `_applyStroke`, `weathermap/motion.py _sample` (numpy, not canvas).
 - Not done: M2/display numbers (this was a Linux software-GL container: record cost only), graph bake, gesture comparison.
+
+## 2026-12-07T14:30:00Z claude
+- Full repaint of showcase `home.levity` under cProfile: `_effectRoot`/`clipsToCurve` were 37% (Python Qt flag-enum `&`/`|` on ~10k items). `clipsToCurve` now tests the int flag value: median 0.467 s -> 0.302 s profiled. Mean diff still 0.9/255, 16 canvas tests pass.
+- Remaining: `_paintScene` walk itself (~0.03 s own), `parentItem`/`flags` calls per item; effects/graph bake unchanged.
