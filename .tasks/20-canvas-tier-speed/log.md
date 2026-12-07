@@ -11,3 +11,8 @@ created. Numbers from the display-config repro on Orca; instrument LEVITY_CANVAS
 ## 2026-12-07T14:30:00Z claude
 - Full repaint of showcase `home.levity` under cProfile: `_effectRoot`/`clipsToCurve` were 37% (Python Qt flag-enum `&`/`|` on ~10k items). `clipsToCurve` now tests the int flag value: median 0.467 s -> 0.302 s profiled. Mean diff still 0.9/255, 16 canvas tests pass.
 - Remaining: `_paintScene` walk itself (~0.03 s own), `parentItem`/`flags` calls per item; effects/graph bake unchanged.
+
+## 2026-12-07T14:50:00Z claude
+- Lev A/B on 6211541e (display thread): canvas CPU 55% vs QPainter 56%, GUI lag p95 523 vs 273 ms; canvas record 136 ms/frame, 69 image uploads/s.
+- Reviewed and merged the three wip commits from claude/canvas-port-cpu-wip (image cache across frames, disjoint dirty rects, sunset backdrop skip). Conflict in layer.py resolved (per-region loop keeps the profile hook and per-region log line). 16 canvas tests pass, home diff 0.8/255.
+- Still open: effects_built ~= frames in the log (an effect picture is rebuilt on nearly every frame), beam per-tick mask image uploads, graph bake.
