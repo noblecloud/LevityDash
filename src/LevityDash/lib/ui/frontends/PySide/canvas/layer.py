@@ -6,7 +6,7 @@ from PySide6.QtCore import QRectF, QSize, Qt
 from PySide6.QtGui import QTransform
 
 from .effects import EffectCache
-from .shim import CanvasPainterShim, Report, paintScene
+from .shim import CanvasPainterShim, ImageCache, Report, paintScene
 
 __all__ = ['CanvasSceneLayer']
 
@@ -54,6 +54,8 @@ class CanvasSceneLayer(QCanvasPainterWidget):
 		self.pathCache = {}
 		#: Pictures of the ground kept across frames (`CanvasPainterShim.ground`): the star layer, as Canvas Painter holds it.
 		self.groundImages = {}
+		#: Canvas images by source picture, kept across frames (`CanvasPainterShim.imageCache`).
+		self.images = ImageCache()
 		#: Effect pictures (`effects.EffectCache`) kept across frames, dropped when a changed region touches them.
 		self.effects = EffectCache()
 		#: Items found to clip to a curved shape while painting (`CanvasPainterShim.clipItems`): drawn as CPU pictures from then on.
@@ -149,6 +151,7 @@ class CanvasSceneLayer(QCanvasPainterWidget):
 		shim.cache = self.pathCache
 		shim.ground = self.groundImages
 		shim.effects = self.effects
+		shim.imageCache = self.images
 		shim.clipItems = self.clipItems
 		ground = None if getattr(scene, 'skyLayer', None) is not None else scene.backdrop()  # the cloud layer draws its own
 		painted = paintScene(scene, shim, ground, scene.sceneRect(), region if region is not None else None)

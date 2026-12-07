@@ -97,6 +97,34 @@ class Report:
 		self.__init__()
 
 
+class ImageCache:
+	"""Canvas images by the source picture's `cacheKey`, kept across frames by the layer.
+
+	A frame used to build a new shim, and with it an empty table: every picture an item drew (a pixmap, an effect's
+	image) was converted and uploaded again each frame, and the ones from earlier frames were never freed. Here an
+	image stays while something keeps drawing it, and goes `KEEP` sweeps after the last draw.
+	"""
+
+	#: Sweeps (one per `paintScene` call) an image may go undrawn before it is freed: a partial repaint draws only what is in its region.
+	KEEP = 240
+
+	def __init__(self):
+		self.images = {}
+		self.seen = {}
+		self.sweeps = 0
+
+	def sweep(self, canvas):
+		self.sweeps += 1
+		limit = self.sweeps - self.KEEP
+		for key in [k for k, at in self.seen.items() if at < limit]:
+			canvas.removeImage(self.images.pop(key))
+			del self.seen[key]
+
+	def clear(self):
+		self.images.clear()
+		self.seen.clear()
+
+
 class _Device:
 	def __init__(self, ratio: float = 1.0):
 		self._ratio = ratio
@@ -136,8 +164,8 @@ class CanvasPainterShim:
 		self.ground = {}
 		#: Optional dict: converted paths by a cheap fingerprint (experimental; a hit assumes equal fingerprint means equal path).
 		self.cache = None
-		self._images = {}
-		self._seen = set()
+		#: Converted pictures (`ImageCache`); the layer passes its own so they outlive the frame.
+		self.imageCache = ImageCache()
 		#: Effect pictures (`effects.EffectCache`) kept between frames; set by the layer.
 		self.effects = EffectCache()
 		#: Items (C++ pointers) found to call `setClipPath` with a shape that is not a rectangle: drawn as CPU pictures.
@@ -822,17 +850,18 @@ class CanvasPainterShim:
 	# Section: images
 
 	def _canvasImage(self, image):
-		if isinstance(image, QPixmap):
-			image = image.toImage()
-		if image.isNull():
-			return None
+		# The key is the picture's own, before any conversion: `QPixmap.toImage()` makes a new image with a new key each call.
 		key = image.cacheKey()
-		self._seen.add(key)
-		ci = self._images.get(key)
+		cache = self.imageCache
+		ci = cache.images.get(key)
 		if ci is None:
-			ci = self.canvas.addImage(image)
-			self._images[key] = ci
+			if isinstance(image, QPixmap):
+				image = image.toImage()
+			if image.isNull():
+				return None
+			ci = cache.images[key] = self.canvas.addImage(image)
 			self.report.imagesUploaded += 1
+		cache.seen[key] = cache.sweeps
 		return ci
 
 	def _drawImageLike(self, args, name):
@@ -888,9 +917,7 @@ class CanvasPainterShim:
 		self._drawImageLike(args, 'drawPixmap')
 
 	def dropUnseenImages(self):
-		for key in [k for k in self._images if k not in self._seen]:
-			self.canvas.removeImage(self._images.pop(key))
-		self._seen.clear()
+		self.imageCache.sweep(self.canvas)
 
 	#: A GPU painter that blurs a glow in one pass (`glowPath`) says so with this; the shim has no such pass yet, so
 	#: `ui/glow.paintGlow` draws its stacked strokes instead.
