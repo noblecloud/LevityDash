@@ -28,3 +28,8 @@ created. Numbers from the display-config repro on Orca; instrument LEVITY_CANVAS
 - Lev still shows 186 of 234 stale lines as a whole-scene (0,0,1440,900) region. Fixed one source: `LevityScene.refreshBackdrop` no longer calls `scene.invalidate(sceneRect, BackgroundLayer)` when a sky layer and a canvas layer are both present (the sky draws its own ground; items' picture has none). In the container the other whole-scene changes have no Python caller (`LEVITY_CANVAS_WHY=1` lists callers of `scene.update/invalidate` and `CentralPanel.update`): the source is not found yet.
 - Lev profile also shows 2 `logging.exception` calls costing 7.5 s: a real exception logged with a rich traceback every so often. Needs the message from the lev log.
 - Other lev numbers: `polar/item.py:874` paint 42 ms x 200; `WeatherMap/clip` 173-1493 ms/s.
+
+## 2026-12-07T20:00:00Z claude
+- Lev (PySide6 6.11.1) canvas log, 40e6c99c: ~11k "Bar ... not drawn" (`QCanvasPath.addPath(QPainterPath)` TypeError: that signature is 6.12) and 642 `AttributeError: setFillRule` (6.12). So under 6.11 no bar was drawn and all canvas numbers on lev undercount.
+- Fixed: `_nativeAddPath` tries the native path conversion once and falls back to the Python loop on a TypeError; `setFillRule` only when it exists. In a 6.11.1 venv: home board mean diff 0.8/255, no errors, 15 of 16 canvas tests pass (conical gradient direction still fails). Task 20's "keep 6.11 out of the canvas story" no longer holds for the stroke/fill path; lev can run canvas on 6.11.
+- Lev whole-scene invalidate comes from `resizeDoneEvent` (app.py:845) at start, not steady state. Remaining PlotLabel SoftShadow stales by whole scene: source not found.

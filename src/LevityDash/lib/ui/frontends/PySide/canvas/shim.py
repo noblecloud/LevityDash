@@ -60,6 +60,26 @@ MAX_STOPS = 16
 
 _reduced = {}
 
+#: `QCanvasPainter.setFillRule` is Qt 6.12; before it the shim's own hole handling is all there is.
+_HAS_FILL_RULE = hasattr(QCanvasPainter, 'setFillRule')
+#: Whether `QCanvasPath.addPath(QPainterPath)` works: it is a 6.12 signature (6.11 takes a QCanvasPath or an int and raised
+#: a TypeError for every stroked path, so no bar was drawn). Decided by the first call; false means the Python loop converts.
+_native = None
+
+
+def _nativeAddPath(canvasPath, path) -> bool:
+	"""Add `path` to `canvasPath` natively; False (nothing added) where this Qt cannot."""
+	global _native
+	if _native is False:
+		return False
+	try:
+		canvasPath.addPath(path)
+	except TypeError:
+		_native = False
+		return False
+	_native = True
+	return True
+
 
 def reduceStops(stops, limit: int = MAX_STOPS):
 	"""`reduceStops`, kept by the stops' own values: the same gradient comes back every frame, and the choice below
@@ -475,10 +495,9 @@ class CanvasPainterShim:
 		n = path.elementCount()
 		self.report.pathsConverted += 1
 		self.report.pathElements += n
-		if not holes:
+		if not holes and _nativeAddPath(c, path):
 			# A stroke has no winding, so the native conversion (about 100x the Python loop below) is exact.
 			# It does not keep holes, which is why a fill cannot use it.
-			c.addPath(path)
 			self.report.convertSeconds += time.perf_counter() - t0
 			if key is not None:
 				if len(self.cache) > 4000:
@@ -553,7 +572,8 @@ class CanvasPainterShim:
 		c.beginPath()
 		c.addPath(cpath)
 		if fill and self._applyFill(brush):
-			c.setFillRule(QCanvasPainter.FillRule.EvenOdd if evenOdd else QCanvasPainter.FillRule.NonZero)
+			if _HAS_FILL_RULE:
+				c.setFillRule(QCanvasPainter.FillRule.EvenOdd if evenOdd else QCanvasPainter.FillRule.NonZero)
 			c.fill()
 		if stroke and self._applyStroke(dashed):
 			c.stroke()
