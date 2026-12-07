@@ -148,10 +148,13 @@ def hasCurves(path) -> bool:
 	return any(path.elementAt(i).type == path.ElementType.CurveToElement for i in range(path.elementCount()))
 
 
+_CLIPS_ANY = (_CLIPS_CHILDREN | _CLIPS_SELF).value
+
+
 def clipsToCurve(item) -> bool:
 	"""True when `item` clips itself or its children to a shape with curves."""
-	flags = item.flags()
-	return bool(flags & (_CLIPS_CHILDREN | _CLIPS_SELF)) and hasCurves(item.shape())
+	# the flag test on plain ints: Qt's flag enums cost ~3 us per `&` or `|` in Python, and this runs for every item of every repaint
+	return bool(item.flags().value & _CLIPS_ANY) and hasCurves(item.shape())
 
 
 def _isProgressive(effect) -> bool:
