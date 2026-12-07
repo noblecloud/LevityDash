@@ -24,6 +24,7 @@ line under the centre value to be read up close.
   key: environment.temperature.temperature
   span: 24                    # 24 | 12 hours round the face
   top: noon                   # noon | midnight, for a 24 hour face
+  daylight: true              # a lit pie from today's sunrise to sunset behind the line
   accent: '#ff9124'           # the line, when there is no gradient
 ```
 
@@ -185,6 +186,7 @@ class Polar(Panel, tag='polar'):
 		self._stamps = 6
 		self._legend = True
 		self._marks = True
+		self._daylight = True
 		self._view = 120.0
 		self._shown: Optional[float] = None
 		self._slide = None
@@ -815,6 +817,15 @@ class Polar(Panel, tag='polar'):
 	def style(self, value) -> str:
 		return _oneOf('style', str(value).lower(), ('plain', 'vivid'))
 
+	@StateProperty(key='daylight', default=True, allowNone=False, after=refresh)
+	def daylight(self) -> bool:
+		"""Clock: light the face between today's sunrise and sunset."""
+		return self._daylight
+
+	@daylight.setter
+	def daylight(self, value: bool):
+		self._daylight = bool(value)
+
 	@StateProperty(key='marks', default=True, allowNone=False, after=refresh)
 	def marks(self) -> bool:
 		return self._marks
@@ -1179,7 +1190,21 @@ class Polar(Panel, tag='polar'):
 		draw.drawClock(
 			painter, look, rect, series.times, series.values, series.unit, self._span, self._top,
 			lo, hi, self._rings, colorFor, localNow(), self._series('value').now, self._smooth, self._marks,
+			self._daylightHours() if self._daylight else None,
 		)
+
+	def _daylightHours(self):
+		"""Today's sunrise and sunset as hours of the day, from `[Location]`; None if unknown or a polar day."""
+		try:
+			from LevityDash.lib.config import userConfig
+			from LevityDash.lib.plugins.builtin.Astronomy import _sunTimes
+			now = localNow()
+			rise, sset = _sunTimes(float(userConfig.lat), float(userConfig.lon), now)
+		except Exception:  # noqa: BLE001 - no location: no pie
+			return None
+		if rise is None or sset is None:
+			return None
+		return rise.hour + rise.minute / 60, sset.hour + sset.minute / 60
 
 
 def sweepAngle() -> float:
