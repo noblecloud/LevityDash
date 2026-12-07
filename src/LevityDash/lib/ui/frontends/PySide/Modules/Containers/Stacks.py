@@ -1093,6 +1093,10 @@ class Stack(Panel, tag='stack'):
 					unsorted=True,
 				)
 				geometry.updateSurface()
+		# an `align-to` overrides the layout's position on its axis, so it settles after the layout has placed everything
+		for geometry in everything:
+			if getattr(geometry.surface, '_alignTo', None) is not None:
+				geometry.surface.applyAlignTo()
 
 
 	def swap(self, first: int, second: int) -> None:

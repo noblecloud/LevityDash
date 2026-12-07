@@ -33,7 +33,8 @@ from LevityDash.lib.EasyPath import EasyPathFile
 from LevityDash.lib.log import debug
 from LevityDash.lib.stateful import DefaultGroup, Stateful, StateProperty
 from LevityDash.lib.ui import UILogger as log
-from LevityDash.lib.layout.anchor import Anchor, place as place_anchor
+from LevityDash.lib.layout.anchor import Anchor, INK_POINTS, place as place_anchor
+from weakref import WeakSet
 from LevityDash.lib.ui.Groups import SizeGroup
 from LevityDash.lib.ui.bound_number import BoundNumber, NumberSlots, decodeNumber
 from LevityDash.lib.ui.colors import Color
@@ -1092,6 +1093,8 @@ Panel: TypeAlias = TypeVar('Panel', bound=PanelType)
 
 @auto
 class Panel(_Panel, Stateful, tag='group'):
+	#: Items whose `align-to` names an item that is not their sibling; it tells them when it moves (`inkChanged`).
+	_farAligned: 'WeakSet[Panel]' = WeakSet()
 	collisionThreshold: ClassVar[float] = 0.5
 	onlyAddChildrenOnRelease: ClassVar[bool] = False
 	_acceptsChildren: ClassVar[bool] = True
@@ -1412,6 +1415,8 @@ class Panel(_Panel, Stateful, tag='group'):
 	@alignTo.setter
 	def alignTo(self, value: Optional[Anchor]):
 		self._alignTo = value
+		if value is not None and value.y in INK_POINTS:
+			Panel._farAligned.add(self)  # its target's text may change shape without its box moving
 		if value is not None and (parent := self.parentItem()) is not None:
 			parent._alignChildren = True
 			self.applyAlignTo()
@@ -1500,6 +1505,8 @@ class Panel(_Panel, Stateful, tag='group'):
 			return
 		target = next((c for c in parent.childItems() if c is not self and getattr(c, 'stateName', None) == anchor.to), None)
 		if target is None:
+			target = self._alignTarget(anchor.to)
+		if target is None:
 			if not getattr(self, '_alignWarned', False):
 				self._alignWarned = True
 				log.warning(f'align-to: no sibling named {anchor.to!r} next to {self.stateName or type(self).__name__}')
@@ -1507,6 +1514,10 @@ class Panel(_Panel, Stateful, tag='group'):
 		if getattr(target, '_alignTo', None) is not None:
 			target.applyAlignTo((*_chain, self))  # an item that is itself aligned settles first
 		box = parent.mapRectFromItem(target, target.rect())
+		if anchor.y in INK_POINTS and (ink := target.inkSceneRect()) is not None:
+			ink = parent.mapRectFromScene(ink)
+			box.setTop(ink.top())
+			box.setBottom(ink.bottom())
 		mine = parent.mapRectFromItem(self, self.rect())
 		try:
 			offset = (self._alignLength(anchor.offset_x, False), self._alignLength(anchor.offset_y, True))
@@ -1516,6 +1527,58 @@ class Panel(_Panel, Stateful, tag='group'):
 		x, y = place_anchor(anchor, (box.x(), box.y(), box.width(), box.height()), (mine.width(), mine.height()), (mine.x(), mine.y()), offset)
 		if abs(x - mine.x()) > 1e-6 or abs(y - mine.y()) > 1e-6:
 			self.setPos(self.pos() + QPointF(x - mine.x(), y - mine.y()))
+
+	def _alignTarget(self, name: str):
+		"""A named item that is not a sibling: the nearest one under an ancestor (a moon in a column of a stack lined up on
+		the time beside the column). Searched up to the dashboard, nearest ancestor first."""
+		up = self.parentItem()
+		while up is not None and up.parentItem() is not None:
+			up = up.parentItem()
+			found = self._findNamed(up, name)
+			if found is not None:
+				Panel._farAligned.add(self)
+				return found
+		return None
+
+	@staticmethod
+	def _findNamed(root, name: str):
+		queue = list(root.childItems())
+		while queue:
+			item = queue.pop(0)
+			if getattr(item, 'stateName', None) == name:
+				return item
+			queue.extend(item.childItems())
+		return None
+
+	def inkSceneRect(self):
+		"""The scene rect of the text this item draws (glyphs plus a goo's reach), or None for an item with no text."""
+		textBox = getattr(self, 'textBox', None)
+		if textBox is None or not hasattr(textBox, 'inkOutset'):
+			return None
+		rect = textBox.sceneBoundingRect()
+		if rect.isEmpty():  # a goo picture took the glyphs' place: the text rect is where they are
+			try:
+				rect = textBox.mapRectToScene(textBox.currentTextRect())
+			except Exception:  # noqa: BLE001
+				return None
+			if rect.isEmpty():
+				return None
+		grow = textBox.inkOutset() * rect.height()  # the reach is a share of the letters' height
+		return rect.adjusted(-grow, -grow, grow, grow)
+
+	def inkChanged(self):
+		"""The text this item draws moved or changed shape: items lined up on its ink follow."""
+		name = getattr(self, 'stateName', None)
+		if name is None:
+			return
+		for item in list(Panel._farAligned):
+			if getattr(getattr(item, '_alignTo', None), 'to', None) == name and item.scene() is not None:
+				item.applyAlignTo()
+		parent = self.parentItem()
+		if parent is not None and getattr(parent, '_alignChildren', False):
+			for sibling in parent.childItems():
+				if sibling is not self and getattr(getattr(sibling, '_alignTo', None), 'to', None) == name:
+					sibling.applyAlignTo()
 
 	def afterSurface(self):
 		"""Called at the end of `Geometry.updateSurface`: settle this item's `align-to`, and the siblings aligned to it."""
@@ -1530,6 +1593,10 @@ class Panel(_Panel, Stateful, tag='group'):
 				for sibling in parent.childItems():
 					if sibling is not self and getattr(getattr(sibling, '_alignTo', None), 'to', None) == name:
 						sibling.applyAlignTo()
+		if Panel._farAligned and (name := getattr(self, 'stateName', None)) is not None:
+			for item in list(Panel._farAligned):
+				if getattr(getattr(item, '_alignTo', None), 'to', None) == name and item.scene() is not None:
+					item.applyAlignTo()
 
 	@StateProperty(default=Margins.default(), allowNone=False, dependencies={'geometry'}, decoder=Margins.decode)
 	def margins(self) -> Margins:
