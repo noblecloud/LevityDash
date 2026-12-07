@@ -4628,6 +4628,28 @@ class GraphPanel(Panel, tag='graph'):
 	def annotations(self, value):
 		self.annotations.state = value
 
+	@StateProperty(key='behind', default=False, allowNone=False)
+	def behind(self) -> bool:
+		"""Draw this graph under every sibling in its container, so readings laid over it stay sharp and clear of its blur (`true`). Off by default: items draw in the order the container gives them."""
+		return getattr(self, '_behind', False)
+
+	@behind.setter
+	def behind(self, value: bool):
+		self._behind = bool(value)
+		if self._behind:
+			self.sendBehind()
+			scene = self.scene()
+			if scene is not None and not getattr(self, '_behindHooked', False):
+				self._behindHooked = True
+				scene.view.loadingFinished.connect(self.sendBehind)  # the loader numbers the siblings after this item is built
+
+	def sendBehind(self):
+		if not getattr(self, '_behind', False) or self.parentItem() is None:
+			return
+		others = [item.zValue() for item in self.parentItem().childItems() if item is not self and not item.flags() & QGraphicsItem.ItemStacksBehindParent]
+		if others and self.zValue() >= min(others):
+			self.setZValue(min(others) - 1)
+
 	@StateProperty(key='safe-area', default=None, allowNone=True)
 	def safeArea(self) -> dict | None:
 		"""Where the graph's labels stop (hour, value and peak labels hide past it; the strip, day names and blur run on): `{right: 28%}` leaves that share of the graph's width at the right edge label-free, `{until: [bedroom, terrarium], gap: 1%}` stops them just short of the named siblings' left edge. Off by default."""
