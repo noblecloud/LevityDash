@@ -377,7 +377,28 @@ def drawRoseSpokes(
 		painter.setPen(QPen(_binColor(binColors, mean), width, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))
 		painter.drawLine(QPointF(*polarPoint(cx, cy, hub, angle)), QPointF(*polarPoint(cx, cy, tip, angle)))
 	_hubReadout(painter, look, cx, cy, hub, currentSpeed, current)
+	if current is not None:
+		_roundPointer(painter, look, cx, cy, R, (current - facing) % 360.0, colour=_binColor(binColors, _speedPosition(rose, currentSpeed)))
 	_boldCompass(painter, look, cx, cy, R, facing)
+
+
+def _roundPointer(painter: QPainter, look: Look, cx: float, cy: float, R: float, turn: float, colour: QColor) -> None:
+	"""The bearing the wind comes from: a small triangle straddling the rim, tip towards the plot, its corners rounded
+	by a stroke of its own colour so it matches the spokes' round ends. Filled in the speed's colour with a light edge."""
+	edge = R * 0.035
+	tip = polarPoint(cx, cy, R * 0.90 + edge, turn)
+	left = polarPoint(cx, cy, R * 1.10 - edge, turn - 6.5)
+	right = polarPoint(cx, cy, R * 1.10 - edge, turn + 6.5)
+	path = QPainterPath(QPointF(*tip))
+	path.lineTo(QPointF(*left))
+	path.lineTo(QPointF(*right))
+	path.closeSubpath()
+	painter.setPen(QPen(look.ground(0.5), edge * 2 + max(1.0, R * 0.03), Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap, Qt.PenJoinStyle.RoundJoin))
+	painter.setBrush(Qt.BrushStyle.NoBrush)
+	painter.drawPath(path)
+	painter.setPen(QPen(look.text, edge * 2, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap, Qt.PenJoinStyle.RoundJoin))
+	painter.setBrush(look.text)
+	painter.drawPath(path)
 
 
 def drawRosePetals(
