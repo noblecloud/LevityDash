@@ -101,7 +101,13 @@ class ClockComponent(Label, tag=...):
 			return LevityDashboard.clock.minute
 
 	def setTime(self, *args):
+		before = len(self.textBox.text or '')
 		self.textBox.updateText()
+		# A time sized by its text in a flex stack (`basis: auto`, no `format-hint`) grows a digit at 10:00 and loses
+		# one at 1:00: the stack shares the line again so the group stays centred on what is drawn.
+		if len(self.textBox.text or '') != before and not getattr(self.textBox, '_formatHint', None):
+			if callable(relayout := getattr(self.parentItem(), 'setGeometries', None)) and getattr(self.parentItem(), 'usesCssLayout', False):
+				relayout()
 
 	@StateProperty(sortOrder=0, required=True, allowNone=False, default='%-I:%M')
 	def format(self) -> str:

@@ -1004,6 +1004,28 @@ class Stack(Panel, tag='stack'):
 		self.applyCssRects(rects, left, top, width, height)
 		self.cssDividers(rects, left, top, width, height, columns=not vertical, rows=vertical)
 
+	def contentAspect(self) -> float | None:
+		"""Width over height of what this stack holds, for a `basis: auto` on the stack itself.
+
+		Across the stack it is the widest item, along it the items in turn: an item with a `%` basis takes that share of
+		the stack's length and is as wide as its own shape makes it (a moon over an am/pm, each sized by a share of the
+		column's height). None when no item has both a shape and a share, as for any container before.
+		"""
+		if self.direction is not Direction.Vertical:
+			return None  # a row's own width is what it shares out; only a column has a shape of its own here
+		widest = 0.0
+		for geometry in self.geometries.values():
+			if not self._shown(geometry):
+				continue
+			item = geometry.surface
+			aspect = self.cssAspect(item)
+			basis = str((getattr(item, 'flexProps', None) or {}).get('basis', '')).strip()
+			if aspect is None or not basis.endswith('%'):
+				continue
+			share = float(basis[:-1]) / 100
+			widest = max(widest, aspect * share)
+		return widest or None
+
 	@staticmethod
 	def cssAspect(item: Panel) -> float | None:
 		"""Width over height of the widest text this item can show: the format hint at the item's own font.
