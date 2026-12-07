@@ -26,6 +26,10 @@ Not urgent. Neal wants this tinkered with, cheaply. Work in side venvs only. Mer
 - Reports on the display: `~/Library/Logs/DiagnosticReports/python3.14-2026-12-06-1932*.ips`.
 - Two things changed at once (Python 3.13 to 3.14, Qt 6.11.1 to 6.12.1), so the culprit is unknown.
 
+## Related
+
+`.tasks/14-panel-wrapper-uaf/` (DONE) was an earlier use-after-free segfault (Python wrapper died before Qt used it). Read how it was found and fixed; this crash may be the same class of bug that 3.14/6.12 exposes differently.
+
 ## Do
 
 1. **Bisect the upgrade.** Build two more side venvs next to `.venv314` (never touch `.venv`):
