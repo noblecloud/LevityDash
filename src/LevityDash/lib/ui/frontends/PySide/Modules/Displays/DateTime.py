@@ -263,6 +263,10 @@ class Clock(Panel, tag='clock'):
 							ClockComponent(self, **item)
 				case {'type': _, **rest}:
 					others.append(item)
+		# components the file no longer lists
+		for leftover in existingClocks:
+			from LevityDash.lib.ui.frontends.PySide import itemLifetime
+			itemLifetime.dispose(leftover)
 		itemLoader(self, others, existingNonClocks)
 
 	@property
