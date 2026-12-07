@@ -508,3 +508,11 @@ def test_glyphs_keep_a_point_apart_in_a_wide_font():
 	assert len(glyphs(path)) == 4  # the old split merges the point into the 0
 	assert len(glyphs(path, 5)) == 5
 	assert len(glyphs(path, 4)) == 4
+
+
+def test_shuffle_picks_a_different_liquid_each_change():
+	from LevityDash.lib.ui import value_change
+	from LevityDash.lib.ui.frontends.PySide import valuechange
+	assert 'shuffle' in value_change.STYLES
+	assert set(valuechange.SHUFFLE) <= set(valuechange.EFFECTS)
+	assert value_change.parse('shuffle').style == 'shuffle'

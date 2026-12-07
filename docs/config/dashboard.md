@@ -501,7 +501,7 @@ The column is as wide as the widest head plus the widest tail in it, and the tex
 
 Digits of one width (CSS `font-variant-numeric: tabular-nums`). Implied by `number-align`. The bundled Nunito, Roboto and Roboto Mono already set every digit to one width, so it only matters for a font that does not.
 
-#### <div class=mono>change-animation: none | fade | slide | flash | tint | roll | slot | count | pop | flip | glow | shake | delta | blur | wipe | typewriter | scramble | drum | crossfade | goo | blob | morph | drip | fill | boil </div>
+#### <div class=mono>change-animation: none | fade | slide | flash | tint | roll | slot | count | pop | flip | glow | shake | delta | blur | wipe | typewriter | scramble | drum | crossfade | goo | blob | morph | drip | fill | boil | shuffle </div>
 
 How the text moves when the value it shows changes. Off (`none`) unless a dashboard asks.
 
@@ -523,7 +523,7 @@ How the text moves when the value it shows changes. Off (`none`) unless a dashbo
 - `scramble`: a decode. Each changed digit or letter shows random ones (digits for a digit, letters for a letter) that settle, left to right, into the new character; the unchanged ones stay put. Text it cannot split into characters fades instead.
 - `drum`: a 3D drum. Like `roll`, but each changed digit also tilts about its horizontal axis as it turns, so it seems to curve away over the top and back in, and the new one settles with a small spring overshoot. A warped label slides instead.
 - `crossfade`: only the digits that changed fade into the new ones, each where it stands, so `72.4` to `72.9` touches only the last digit. A warped label fades instead.
-- Liquid changes (`lib/ui/liquidmorph.py`; the digits that do not change hold still, and on a label with a `goo` text effect every frame is lit as that goo): `blob` (the changing digits swell into one blob with a noisy, rippling edge, and the new ones come out of it), `morph` (metaballs: the old strokes flow into the new digits' shapes), `drip` (honey: the old digits sag and run down while the new ones pour in from the top), `fill` (the new digits fill up from the bottom like a glass, a wave on top, as the old ones drain), `boil` (lava: bubbles rise through the changing digits, which boil into a blob and settle as the new ones).
+- Liquid changes (`lib/ui/liquidmorph.py`; the digits that do not change hold still, and on a label with a `goo` text effect every frame is lit as that goo): `blob` (the changing digits swell into one blob with a noisy, rippling edge, and the new ones come out of it), `morph` (metaballs: the old strokes flow into the new digits' shapes), `drip` (honey: the old digits sag and run down while the new ones pour in from the top), `fill` (the new digits fill up from the bottom like a glass, a wave on top, as the old ones drain), `boil` (lava: bubbles rise through the changing digits, which boil into a blob and settle as the new ones). `shuffle` picks a different one of these (or `goo`) each change.
 - `goo`: a gooey (metaball) change: the old and new text melt into rounded blobs that run together and settle into the new text. It is drawn from a few small pictures made when the change starts, so it costs nothing per frame.
 
 Write `stagger` after the style (`blur stagger`, `slide 600ms stagger`, or `stagger: true` in the long form) and `fade`, `slide` or `blur` run character by character, left to right, instead of on the whole text; the old text leaves at once. Text it cannot split into characters runs the plain style. No other style takes `stagger`.

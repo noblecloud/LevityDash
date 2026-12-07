@@ -1294,6 +1294,9 @@ EFFECTS = {
 	'crossfade': _Crossfade,
 }
 
+#: The liquids `shuffle` picks from.
+SHUFFLE = ('blob', 'morph', 'drip', 'fill', 'boil', 'goo')
+
 #: `stagger` swaps these styles for their character-by-character versions.
 STAGGERED = {'fade': _Staggered, 'slide': _StaggeredSlide, 'blur': _StaggeredBlur}
 
@@ -1329,6 +1332,11 @@ class ChangeAnimator:
 		if not isValid(item) or before.path.isEmpty():
 			return
 		style = spec.style
+		if style == 'shuffle':
+			# a different liquid each change, never the same one twice in a row
+			import random
+			choices = [s for s in SHUFFLE if s != getattr(self, '_lastShuffle', None)]
+			style = self._lastShuffle = random.choice(choices)
 		if getattr(item, '_warpActive', False):
 			style = WARP_FALLBACK.get(style, style)
 		if style == 'delta' and deltaText(before.text, text) is None:
