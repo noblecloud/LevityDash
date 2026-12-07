@@ -16,3 +16,9 @@ created. Numbers from the display-config repro on Orca; instrument LEVITY_CANVAS
 - Lev A/B on 6211541e (display thread): canvas CPU 55% vs QPainter 56%, GUI lag p95 523 vs 273 ms; canvas record 136 ms/frame, 69 image uploads/s.
 - Reviewed and merged the three wip commits from claude/canvas-port-cpu-wip (image cache across frames, disjoint dirty rects, sunset backdrop skip). Conflict in layer.py resolved (per-region loop keeps the profile hook and per-region log line). 16 canvas tests pass, home diff 0.8/255.
 - Still open: effects_built ~= frames in the log (an effect picture is rebuilt on nearly every frame), beam per-tick mask image uploads, graph bake.
+
+## 2026-12-07T19:30:00Z claude
+- IDEA, reverted for now (54bda779, Neal 12-07: find the real invalidation first): throttle costly effect/clip pictures. `EffectPicture` got `builtAt` and `cost`; `EffectCache.picture` and `clipPicture` showed the last picture while it was stale and `cost > 0.03 s` and `now - builtAt < min(2 s, 8 x cost)`; the stale flag stayed so it was remade soon after. Trade-off: a change inside the blurred graph shows up to ~1.5 s late. Revert of the revert (`git revert <the revert>`) brings it back.
+- Lev log (05f9069d): `GraphPanel/ProgressiveBlurEffect` rebuilt ~4x/s at ~185 ms; `WeatherMap/clip` 2 per line at ~328 ms.
+- `LEVITY_CANVAS_WHY=1` logs which changed scene regions make an effect picture stale. In the graph-blur board (container) the regions seen are whole-scene (0,0,1400,730) ones, plus the graph's own.
+- Suspect: `LevityScene.refreshBackdrop` calls `scene.invalidate(sceneRect, BackgroundLayer)`, which reaches the canvas layer as a whole-scene change. Not proven on lev.

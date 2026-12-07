@@ -10,6 +10,7 @@ Qt's own effect code does the blurring: `QGraphicsDropShadowEffect` and `QGraphi
 holding the source picture, `ProgressiveBlurEffect` uses its own `blend`.
 """
 import logging
+import os
 import time
 from math import sqrt
 
@@ -34,6 +35,9 @@ _CLIPS_CHILDREN = QGraphicsItem.GraphicsItemFlag.ItemClipsChildrenToShape
 _CLIPS_SELF = QGraphicsItem.GraphicsItemFlag.ItemClipsToShape
 _BEHIND = QGraphicsItem.GraphicsItemFlag.ItemStacksBehindParent
 _NO_CONTENTS = QGraphicsItem.GraphicsItemFlag.ItemHasNoContents
+
+
+_WHY = bool(os.environ.get('LEVITY_CANVAS_WHY'))
 
 
 class EffectPicture:
@@ -93,6 +97,9 @@ class EffectCache:
 		for pic in self._pictures.values():
 			if pic is not None and not pic.stale and any(pic.area.intersects(r) for r in regions):
 				pic.stale = True
+				if _WHY:  # `LEVITY_CANVAS_WHY=1`: say which changed regions made a picture stale
+					hit = [r for r in regions if pic.area.intersects(r)]
+					log.warning('effect stale: area %s by %s', pic.area.toRect().getRect(), [r.toRect().getRect() for r in hit][:3])
 
 	def supports(self, effect) -> bool:
 		return isinstance(effect, (QGraphicsDropShadowEffect, QGraphicsBlurEffect, QGraphicsOpacityEffect)) or _isProgressive(effect)
