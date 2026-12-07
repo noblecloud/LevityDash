@@ -1,4 +1,6 @@
 """The widget that draws the dashboard scene with Qt Canvas Painter, underneath a transparent view."""
+import json
+import os
 import time
 
 from PySide6.QtCanvasPainter import QCanvasOffscreenCanvas, QCanvasPainter, QCanvasPainterWidget
@@ -58,6 +60,41 @@ class CanvasSceneLayer(QCanvasPainterWidget):
 		self.effects = EffectCache()
 		#: Items found to clip to a curved shape while painting (`CanvasPainterShim.clipItems`): drawn as CPU pictures from then on.
 		self.clipItems = set()
+		#: `LEVITY_CANVAS_LOG=<path>` appends a line a second with what the Python record cost: the canvas tier's
+		#: own frame log, since the view's (`frametiming.py`) never sees a paint in this mode.
+		self._logPath = os.environ.get('LEVITY_CANVAS_LOG') or None
+		self._logAt = time.monotonic()
+		self._logFrames = []
+
+	def _log(self, area: float, painted: int, seconds: float) -> None:
+		"""`LEVITY_CANVAS_LOG=<path>`: append one JSON line a second with what the Python record cost.
+
+		The view's own frame log (`frametiming.py`) never sees a paint in this mode - the view stays transparent
+		and the layer draws - so the canvas tier needs its own."""
+		if self._logPath is None:
+			return
+		self._logFrames.append((area, painted, seconds))
+		now = time.monotonic()
+		if now - self._logAt < 1.0:
+			return
+		recent, self._logFrames = self._logFrames, []
+		elapsed, self._logAt = now - self._logAt, now
+		secondsList = sorted(f[2] for f in recent)
+		areas = [f[0] for f in recent]
+		line = {
+			'time': time.strftime('%Y-%m-%dT%H:%M:%S'),
+			'seconds': round(elapsed, 2),
+			'frames': len(recent),
+			'record_ms': {'mean': round(sum(secondsList) / len(secondsList) * 1000, 2), 'max': round(secondsList[-1] * 1000, 2)},
+			'full': sum(1 for a in areas if a < 0),
+			'area': round(sum(a for a in areas if a > 0) / max(1, sum(1 for a in areas if a > 0)), 1),
+			'items': round(sum(f[1] for f in recent) / len(recent), 1),
+		}
+		try:
+			with open(self._logPath, 'a') as file:
+				file.write(json.dumps(line) + '\n')
+		except OSError:
+			self._logPath = None
 
 	def bind(self):
 		scene = self.view.scene()
@@ -152,8 +189,11 @@ class CanvasSceneLayer(QCanvasPainterWidget):
 		shim.clipItems = self.clipItems
 		ground = None if getattr(scene, 'skyLayer', None) is not None else scene.backdrop()  # the cloud layer draws its own
 		painted = paintScene(scene, shim, ground, scene.sceneRect(), region if region is not None else None)
-		self.frames.append((region.width() * region.height() if region is not None else -1.0, painted, time.perf_counter() - started))
+		area = region.width() * region.height() if region is not None else -1.0
+		seconds = time.perf_counter() - started
+		self.frames.append((area, painted, seconds))
 		del self.frames[:-120]
+		self._log(area, painted, seconds)
 		painter.resetClipping()
 		self.endCanvasPainting()
 		if shim.redraw:  # items that just moved to the picture route: draw their place again
