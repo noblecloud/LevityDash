@@ -190,3 +190,24 @@ def test_a_clock_time_with_basis_auto_holds_its_ink(dashboard, slot):
 	whole = stack.sceneBoundingRect()
 	used = sum(c.sceneBoundingRect().width() for c in stack.childPanels)
 	assert box.left() - whole.left() == pytest.approx((whole.width() - used) / 2, abs=2)
+
+
+def test_align_to_ink_top_puts_a_moon_on_the_digits_top_across_containers(dashboard, slot):
+	"""`align-to: {to: time, y: ink-top}` lines the moon's top up with the drawn top of the time (letters plus the goo's
+	reach), though the moon sits in a column of the stack and the time beside it, not in the same group."""
+	slot.state = {'items': [{'type': 'clock', 'items': [{
+		'type': 'stack', 'direction': 'horizontal', 'spacing': '0px', 'flex': {'justify': 'center'},
+		'geometry': {'x': '0%', 'y': '0%', 'width': '100%', 'height': '100%'},
+		'items': [
+			{'format': '%-I:%M', 'name': 'time', 'format-hint': '10:00', 'alignment': 'Top',
+			 'text-effect': {'style': 'goo', 'spread': 0.04}, 'flex': {'basis': 'auto', 'grow': 0, 'shrink': 0}},
+			{'type': 'stack', 'direction': 'vertical', 'flex': {'basis': '15%', 'grow': 0}, 'items': [
+				{'type': 'moon', 'glow': False, 'flex': {'basis': 'auto', 'cross': '60%'}, 'align-to': {'to': 'time', 'y': 'ink-top'}},
+				{'type': 'group'},
+			]},
+		]}]}]}
+	pump(dashboard.app, 0.5)
+	moon = next(i for i in slot.scene().items() if type(i).__name__.endswith('Moon') and i.topLevelItem() is slot.topLevelItem())
+	named = [i for i in slot.scene().items() if getattr(i, 'stateName', None) == 'time']
+	time = next(i for i in named if i.inkSceneRect() is not None)
+	assert moon.mapRectToScene(moon.rect()).top() == pytest.approx(time.inkSceneRect().top(), abs=0.5)
