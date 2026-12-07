@@ -141,6 +141,9 @@ class CanvasSceneLayer(QCanvasPainterWidget):
 			'area': round(sum(a for a in areas if a > 0) / max(1, sum(1 for a in areas if a > 0)), 1),
 			'items': round(sum(f[1] for f in recent) / len(recent), 1),
 		}
+		top = sorted(self.effects.byKind.items(), key=lambda kv: -kv[1][1])[:4]
+		self.effects.byKind = {}
+		line['effects_top'] = {k: {'n': n, 'ms': round(sec * 1000, 1)} for k, (n, sec) in top}
 		now_c = self._counters()
 		for k, v in now_c.items():
 			before = self._logCounters.get(k, 0)
