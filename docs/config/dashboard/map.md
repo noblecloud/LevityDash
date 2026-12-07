@@ -18,6 +18,8 @@ A map with no `lat` and `lon` is centred on `[Location]`, and a dot marks that p
 | `layer` | `radar` | `radar`, `temperature`, `wind`, `clouds`, or `none` for just the base map. |
 | `lat`, `lon` | `[Location]` | The centre. |
 | `zoom` | `7` | 1 shows the world, 16 a street. Fractions are fine. Radar data stops at 7 and is stretched past that. |
+| `zoom-close` | unset | Radar only. The zoom to use while rain is within `close-km` of the centre (8.5 reads a storm over your town). Back to `zoom` once it is 1.4 times that far. Unset keeps `zoom` fixed. |
+| `close-km` | `120` | With `zoom-close`: how near, in km, rain has to be to zoom in. |
 | `basemap` | `auto` | `auto` follows the theme's background (dark or light), or choose `dark`, `light`; `none` draws the layer on the dashboard itself. |
 | `scheme` | `darksky` | The colours of the rain and temperature: `darksky`, `apple`, `neon` or `classic` (below). |
 | `borders` | `1` | How strongly coasts, borders and rivers stand out: `0` as the base map draws them, up to `3`. |

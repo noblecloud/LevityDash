@@ -1,0 +1,1191 @@
+# Conformance: stack flex (justify, grow, shrink, basis, order, min/max, margin auto, cross, align, wrap, calc) and grid (tracks, spans, areas, dense, auto-flow, repeat, gap, justify/align).
+# Render: render_dashboard.py OUT.png --levity THIS --scenario hot-clear-day --size 1800x1100 --freeze-time 2026-12-06T15:00:00 --settle 6
+items:
+- type: group
+  geometry: {x: 0.500%, y: 0.500%, width: 16.167%, height: 19.480%}
+  items:
+  - type: text
+    text: stack horizontal, plain, size 30%/auto
+    alignment: CenterLeft
+    color: $muted
+    font: $mono
+    geometry: {x: 2.000%, y: 0.500%, width: 96.000%, height: 8.000%}
+  - type: stack
+    direction: horizontal
+    items:
+    - type: text
+      text: 30%
+      border: {enabled: true, edges: all}
+      alignment: Center
+      text-height: 3.5mm
+      size: 30%
+    - type: text
+      text: auto
+      border: {enabled: true, edges: all}
+      alignment: Center
+      text-height: 3.5mm
+    - type: text
+      text: auto
+      border: {enabled: true, edges: all}
+      alignment: Center
+      text-height: 3.5mm
+    geometry: {x: 0.000%, y: 9.000%, width: 100.000%, height: 91.000%}
+  border: {enabled: true, color: $rule, weight: 1, radius: 0}
+- type: group
+  geometry: {x: 17.067%, y: 0.500%, width: 16.167%, height: 19.480%}
+  items:
+  - type: text
+    text: stack vertical, spacing 3mm
+    alignment: CenterLeft
+    color: $muted
+    font: $mono
+    geometry: {x: 2.000%, y: 0.500%, width: 96.000%, height: 8.000%}
+  - type: stack
+    direction: vertical
+    items:
+    - type: text
+      text: a
+      border: {enabled: true, edges: all}
+      alignment: Center
+      text-height: 3.5mm
+    - type: text
+      text: b
+      border: {enabled: true, edges: all}
+      alignment: Center
+      text-height: 3.5mm
+    - type: text
+      text: c
+      border: {enabled: true, edges: all}
+      alignment: Center
+      text-height: 3.5mm
+    spacing: 3mm
+    geometry: {x: 0.000%, y: 9.000%, width: 100.000%, height: 91.000%}
+  border: {enabled: true, color: $rule, weight: 1, radius: 0}
+- type: group
+  geometry: {x: 33.633%, y: 0.500%, width: 16.167%, height: 19.480%}
+  items:
+  - type: text
+    text: stack spacing 10px + dividers
+    alignment: CenterLeft
+    color: $muted
+    font: $mono
+    geometry: {x: 2.000%, y: 0.500%, width: 96.000%, height: 8.000%}
+  - type: stack
+    direction: horizontal
+    items:
+    - type: text
+      text: a
+      border: {enabled: true, edges: all}
+      alignment: Center
+      text-height: 3.5mm
+    - type: text
+      text: b
+      border: {enabled: true, edges: all}
+      alignment: Center
+      text-height: 3.5mm
+    - type: text
+      text: c
+      border: {enabled: true, edges: all}
+      alignment: Center
+      text-height: 3.5mm
+    spacing: 10px
+    dividers: {enabled: true}
+    geometry: {x: 0.000%, y: 9.000%, width: 100.000%, height: 91.000%}
+  border: {enabled: true, color: $rule, weight: 1, radius: 0}
+- type: group
+  geometry: {x: 50.200%, y: 0.500%, width: 16.167%, height: 19.480%}
+  items:
+  - type: text
+    text: flex justify flex-start
+    alignment: CenterLeft
+    color: $muted
+    font: $mono
+    geometry: {x: 2.000%, y: 0.500%, width: 96.000%, height: 8.000%}
+  - type: stack
+    direction: horizontal
+    items:
+    - type: text
+      text: a
+      border: {enabled: true, edges: all}
+      alignment: Center
+      text-height: 3.5mm
+      size: 20%
+    - type: text
+      text: b
+      border: {enabled: true, edges: all}
+      alignment: Center
+      text-height: 3.5mm
+      size: 20%
+    - type: text
+      text: c
+      border: {enabled: true, edges: all}
+      alignment: Center
+      text-height: 3.5mm
+      size: 20%
+    flex: {justify: flex-start}
+    geometry: {x: 0.000%, y: 9.000%, width: 100.000%, height: 91.000%}
+  border: {enabled: true, color: $rule, weight: 1, radius: 0}
+- type: group
+  geometry: {x: 66.767%, y: 0.500%, width: 16.167%, height: 19.480%}
+  items:
+  - type: text
+    text: flex justify flex-end
+    alignment: CenterLeft
+    color: $muted
+    font: $mono
+    geometry: {x: 2.000%, y: 0.500%, width: 96.000%, height: 8.000%}
+  - type: stack
+    direction: horizontal
+    items:
+    - type: text
+      text: a
+      border: {enabled: true, edges: all}
+      alignment: Center
+      text-height: 3.5mm
+      size: 20%
+    - type: text
+      text: b
+      border: {enabled: true, edges: all}
+      alignment: Center
+      text-height: 3.5mm
+      size: 20%
+    - type: text
+      text: c
+      border: {enabled: true, edges: all}
+      alignment: Center
+      text-height: 3.5mm
+      size: 20%
+    flex: {justify: flex-end}
+    geometry: {x: 0.000%, y: 9.000%, width: 100.000%, height: 91.000%}
+  border: {enabled: true, color: $rule, weight: 1, radius: 0}
+- type: group
+  geometry: {x: 83.333%, y: 0.500%, width: 16.167%, height: 19.480%}
+  items:
+  - type: text
+    text: flex justify center
+    alignment: CenterLeft
+    color: $muted
+    font: $mono
+    geometry: {x: 2.000%, y: 0.500%, width: 96.000%, height: 8.000%}
+  - type: stack
+    direction: horizontal
+    items:
+    - type: text
+      text: a
+      border: {enabled: true, edges: all}
+      alignment: Center
+      text-height: 3.5mm
+      size: 20%
+    - type: text
+      text: b
+      border: {enabled: true, edges: all}
+      alignment: Center
+      text-height: 3.5mm
+      size: 20%
+    - type: text
+      text: c
+      border: {enabled: true, edges: all}
+      alignment: Center
+      text-height: 3.5mm
+      size: 20%
+    flex: {justify: center}
+    geometry: {x: 0.000%, y: 9.000%, width: 100.000%, height: 91.000%}
+  border: {enabled: true, color: $rule, weight: 1, radius: 0}
+- type: group
+  geometry: {x: 0.500%, y: 20.380%, width: 16.167%, height: 19.480%}
+  items:
+  - type: text
+    text: flex justify space-between
+    alignment: CenterLeft
+    color: $muted
+    font: $mono
+    geometry: {x: 2.000%, y: 0.500%, width: 96.000%, height: 8.000%}
+  - type: stack
+    direction: horizontal
+    items:
+    - type: text
+      text: a
+      border: {enabled: true, edges: all}
+      alignment: Center
+      text-height: 3.5mm
+      size: 20%
+    - type: text
+      text: b
+      border: {enabled: true, edges: all}
+      alignment: Center
+      text-height: 3.5mm
+      size: 20%
+    - type: text
+      text: c
+      border: {enabled: true, edges: all}
+      alignment: Center
+      text-height: 3.5mm
+      size: 20%
+    flex: {justify: space-between}
+    geometry: {x: 0.000%, y: 9.000%, width: 100.000%, height: 91.000%}
+  border: {enabled: true, color: $rule, weight: 1, radius: 0}
+- type: group
+  geometry: {x: 17.067%, y: 20.380%, width: 16.167%, height: 19.480%}
+  items:
+  - type: text
+    text: flex justify space-around
+    alignment: CenterLeft
+    color: $muted
+    font: $mono
+    geometry: {x: 2.000%, y: 0.500%, width: 96.000%, height: 8.000%}
+  - type: stack
+    direction: horizontal
+    items:
+    - type: text
+      text: a
+      border: {enabled: true, edges: all}
+      alignment: Center
+      text-height: 3.5mm
+      size: 20%
+    - type: text
+      text: b
+      border: {enabled: true, edges: all}
+      alignment: Center
+      text-height: 3.5mm
+      size: 20%
+    - type: text
+      text: c
+      border: {enabled: true, edges: all}
+      alignment: Center
+      text-height: 3.5mm
+      size: 20%
+    flex: {justify: space-around}
+    geometry: {x: 0.000%, y: 9.000%, width: 100.000%, height: 91.000%}
+  border: {enabled: true, color: $rule, weight: 1, radius: 0}
+- type: group
+  geometry: {x: 33.633%, y: 20.380%, width: 16.167%, height: 19.480%}
+  items:
+  - type: text
+    text: flex justify space-evenly
+    alignment: CenterLeft
+    color: $muted
+    font: $mono
+    geometry: {x: 2.000%, y: 0.500%, width: 96.000%, height: 8.000%}
+  - type: stack
+    direction: horizontal
+    items:
+    - type: text
+      text: a
+      border: {enabled: true, edges: all}
+      alignment: Center
+      text-height: 3.5mm
+      size: 20%
+    - type: text
+      text: b
+      border: {enabled: true, edges: all}
+      alignment: Center
+      text-height: 3.5mm
+      size: 20%
+    - type: text
+      text: c
+      border: {enabled: true, edges: all}
+      alignment: Center
+      text-height: 3.5mm
+      size: 20%
+    flex: {justify: space-evenly}
+    geometry: {x: 0.000%, y: 9.000%, width: 100.000%, height: 91.000%}
+  border: {enabled: true, color: $rule, weight: 1, radius: 0}
+- type: group
+  geometry: {x: 50.200%, y: 20.380%, width: 16.167%, height: 19.480%}
+  items:
+  - type: text
+    text: flex grow 1/2/0
+    alignment: CenterLeft
+    color: $muted
+    font: $mono
+    geometry: {x: 2.000%, y: 0.500%, width: 96.000%, height: 8.000%}
+  - type: stack
+    direction: horizontal
+    items:
+    - type: text
+      text: g1
+      border: {enabled: true, edges: all}
+      alignment: Center
+      text-height: 3.5mm
+      flex: {grow: 1}
+    - type: text
+      text: g2
+      border: {enabled: true, edges: all}
+      alignment: Center
+      text-height: 3.5mm
+      flex: {grow: 2}
+    - type: text
+      text: g0
+      border: {enabled: true, edges: all}
+      alignment: Center
+      text-height: 3.5mm
+      size: 15%
+    spacing: 4px
+    geometry: {x: 0.000%, y: 9.000%, width: 100.000%, height: 91.000%}
+  border: {enabled: true, color: $rule, weight: 1, radius: 0}
+- type: group
+  geometry: {x: 66.767%, y: 20.380%, width: 16.167%, height: 19.480%}
+  items:
+  - type: text
+    text: flex shrink 0/1/2 basis 50%
+    alignment: CenterLeft
+    color: $muted
+    font: $mono
+    geometry: {x: 2.000%, y: 0.500%, width: 96.000%, height: 8.000%}
+  - type: stack
+    direction: horizontal
+    items:
+    - type: text
+      text: s0
+      border: {enabled: true, edges: all}
+      alignment: Center
+      text-height: 3.5mm
+      flex: {basis: 50%, shrink: 0}
+    - type: text
+      text: s1
+      border: {enabled: true, edges: all}
+      alignment: Center
+      text-height: 3.5mm
+      flex: {basis: 50%, shrink: 1}
+    - type: text
+      text: s2
+      border: {enabled: true, edges: all}
+      alignment: Center
+      text-height: 3.5mm
+      flex: {basis: 50%, shrink: 2}
+    spacing: 4px
+    flex: {justify: flex-start}
+    geometry: {x: 0.000%, y: 9.000%, width: 100.000%, height: 91.000%}
+  border: {enabled: true, color: $rule, weight: 1, radius: 0}
+- type: group
+  geometry: {x: 83.333%, y: 20.380%, width: 16.167%, height: 19.480%}
+  items:
+  - type: text
+    text: flex order -1 / 0 / 1
+    alignment: CenterLeft
+    color: $muted
+    font: $mono
+    geometry: {x: 2.000%, y: 0.500%, width: 96.000%, height: 8.000%}
+  - type: stack
+    direction: horizontal
+    items:
+    - type: text
+      text: a (0)
+      border: {enabled: true, edges: all}
+      alignment: Center
+      text-height: 3.5mm
+      size: 25%
+    - type: text
+      text: b (order 1)
+      border: {enabled: true, edges: all}
+      alignment: Center
+      text-height: 3.5mm
+      size: 25%
+      flex: {order: 1}
+    - type: text
+      text: c (order -1)
+      border: {enabled: true, edges: all}
+      alignment: Center
+      text-height: 3.5mm
+      size: 25%
+      flex: {order: -1}
+    flex: {justify: flex-start}
+    geometry: {x: 0.000%, y: 9.000%, width: 100.000%, height: 91.000%}
+  border: {enabled: true, color: $rule, weight: 1, radius: 0}
+- type: group
+  geometry: {x: 0.500%, y: 40.260%, width: 16.167%, height: 19.480%}
+  items:
+  - type: text
+    text: 'flex min/max: grow capped by max 30%'
+    alignment: CenterLeft
+    color: $muted
+    font: $mono
+    geometry: {x: 2.000%, y: 0.500%, width: 96.000%, height: 8.000%}
+  - type: stack
+    direction: horizontal
+    items:
+    - type: text
+      text: max30
+      border: {enabled: true, edges: all}
+      alignment: Center
+      text-height: 3.5mm
+      flex: {grow: 1, max: 30%}
+    - type: text
+      text: min40
+      border: {enabled: true, edges: all}
+      alignment: Center
+      text-height: 3.5mm
+      flex: {grow: 0, min: 40%}
+    - type: text
+      text: grow
+      border: {enabled: true, edges: all}
+      alignment: Center
+      text-height: 3.5mm
+      flex: {grow: 1}
+    flex: {justify: flex-start}
+    geometry: {x: 0.000%, y: 9.000%, width: 100.000%, height: 91.000%}
+  border: {enabled: true, color: $rule, weight: 1, radius: 0}
+- type: group
+  geometry: {x: 17.067%, y: 40.260%, width: 16.167%, height: 19.480%}
+  items:
+  - type: text
+    text: flex margin auto (push right)
+    alignment: CenterLeft
+    color: $muted
+    font: $mono
+    geometry: {x: 2.000%, y: 0.500%, width: 96.000%, height: 8.000%}
+  - type: stack
+    direction: horizontal
+    items:
+    - type: text
+      text: a
+      border: {enabled: true, edges: all}
+      alignment: Center
+      text-height: 3.5mm
+      size: 20%
+    - type: text
+      text: b
+      border: {enabled: true, edges: all}
+      alignment: Center
+      text-height: 3.5mm
+      size: 20%
+    - type: text
+      text: c  auto
+      border: {enabled: true, edges: all}
+      alignment: Center
+      text-height: 3.5mm
+      size: 20%
+      flex:
+        margin: [0, 0, 0, auto]
+    - type: text
+      text: d
+      border: {enabled: true, edges: all}
+      alignment: Center
+      text-height: 3.5mm
+      size: 20%
+    flex: {justify: flex-start}
+    geometry: {x: 0.000%, y: 9.000%, width: 100.000%, height: 91.000%}
+  border: {enabled: true, color: $rule, weight: 1, radius: 0}
+- type: group
+  geometry: {x: 33.633%, y: 40.260%, width: 16.167%, height: 19.480%}
+  items:
+  - type: text
+    text: flex align-items center, cross 40%
+    alignment: CenterLeft
+    color: $muted
+    font: $mono
+    geometry: {x: 2.000%, y: 0.500%, width: 96.000%, height: 8.000%}
+  - type: stack
+    direction: horizontal
+    items:
+    - type: text
+      text: a
+      border: {enabled: true, edges: all}
+      alignment: Center
+      text-height: 3.5mm
+      size: 25%
+      flex: {cross: 40%}
+    - type: text
+      text: b
+      border: {enabled: true, edges: all}
+      alignment: Center
+      text-height: 3.5mm
+      size: 25%
+      flex: {cross: 60%}
+    - type: text
+      text: c
+      border: {enabled: true, edges: all}
+      alignment: Center
+      text-height: 3.5mm
+      size: 25%
+      flex: {cross: 30%}
+    flex: {align-items: center, justify: flex-start}
+    geometry: {x: 0.000%, y: 9.000%, width: 100.000%, height: 91.000%}
+  border: {enabled: true, color: $rule, weight: 1, radius: 0}
+- type: group
+  geometry: {x: 50.200%, y: 40.260%, width: 16.167%, height: 19.480%}
+  items:
+  - type: text
+    text: flex align-items flex-end + align-self
+    alignment: CenterLeft
+    color: $muted
+    font: $mono
+    geometry: {x: 2.000%, y: 0.500%, width: 96.000%, height: 8.000%}
+  - type: stack
+    direction: horizontal
+    items:
+    - type: text
+      text: a
+      border: {enabled: true, edges: all}
+      alignment: Center
+      text-height: 3.5mm
+      size: 25%
+      flex: {cross: 40%}
+    - type: text
+      text: b self start
+      border: {enabled: true, edges: all}
+      alignment: Center
+      text-height: 3.5mm
+      size: 25%
+      flex: {cross: 60%, align-self: flex-start}
+    - type: text
+      text: c
+      border: {enabled: true, edges: all}
+      alignment: Center
+      text-height: 3.5mm
+      size: 25%
+      flex: {cross: 30%}
+    flex: {align-items: flex-end, justify: flex-start}
+    geometry: {x: 0.000%, y: 9.000%, width: 100.000%, height: 91.000%}
+  border: {enabled: true, color: $rule, weight: 1, radius: 0}
+- type: group
+  geometry: {x: 66.767%, y: 40.260%, width: 16.167%, height: 19.480%}
+  items:
+  - type: text
+    text: flex wrap
+    alignment: CenterLeft
+    color: $muted
+    font: $mono
+    geometry: {x: 2.000%, y: 0.500%, width: 96.000%, height: 8.000%}
+  - type: stack
+    direction: horizontal
+    items:
+    - type: text
+      text: '1'
+      border: {enabled: true, edges: all}
+      alignment: Center
+      text-height: 3.5mm
+      size: 30%
+      flex: {cross: 30%}
+    - type: text
+      text: '2'
+      border: {enabled: true, edges: all}
+      alignment: Center
+      text-height: 3.5mm
+      size: 30%
+      flex: {cross: 30%}
+    - type: text
+      text: '3'
+      border: {enabled: true, edges: all}
+      alignment: Center
+      text-height: 3.5mm
+      size: 30%
+      flex: {cross: 30%}
+    - type: text
+      text: '4'
+      border: {enabled: true, edges: all}
+      alignment: Center
+      text-height: 3.5mm
+      size: 30%
+      flex: {cross: 30%}
+    - type: text
+      text: '5'
+      border: {enabled: true, edges: all}
+      alignment: Center
+      text-height: 3.5mm
+      size: 30%
+      flex: {cross: 30%}
+    - type: text
+      text: '6'
+      border: {enabled: true, edges: all}
+      alignment: Center
+      text-height: 3.5mm
+      size: 30%
+      flex: {cross: 30%}
+    - type: text
+      text: '7'
+      border: {enabled: true, edges: all}
+      alignment: Center
+      text-height: 3.5mm
+      size: 30%
+      flex: {cross: 30%}
+    flex: {wrap: wrap}
+    spacing: 3px
+    geometry: {x: 0.000%, y: 9.000%, width: 100.000%, height: 91.000%}
+  border: {enabled: true, color: $rule, weight: 1, radius: 0}
+- type: group
+  geometry: {x: 83.333%, y: 40.260%, width: 16.167%, height: 19.480%}
+  items:
+  - type: text
+    text: flex wrap-reverse
+    alignment: CenterLeft
+    color: $muted
+    font: $mono
+    geometry: {x: 2.000%, y: 0.500%, width: 96.000%, height: 8.000%}
+  - type: stack
+    direction: horizontal
+    items:
+    - type: text
+      text: '1'
+      border: {enabled: true, edges: all}
+      alignment: Center
+      text-height: 3.5mm
+      size: 30%
+      flex: {cross: 30%}
+    - type: text
+      text: '2'
+      border: {enabled: true, edges: all}
+      alignment: Center
+      text-height: 3.5mm
+      size: 30%
+      flex: {cross: 30%}
+    - type: text
+      text: '3'
+      border: {enabled: true, edges: all}
+      alignment: Center
+      text-height: 3.5mm
+      size: 30%
+      flex: {cross: 30%}
+    - type: text
+      text: '4'
+      border: {enabled: true, edges: all}
+      alignment: Center
+      text-height: 3.5mm
+      size: 30%
+      flex: {cross: 30%}
+    - type: text
+      text: '5'
+      border: {enabled: true, edges: all}
+      alignment: Center
+      text-height: 3.5mm
+      size: 30%
+      flex: {cross: 30%}
+    - type: text
+      text: '6'
+      border: {enabled: true, edges: all}
+      alignment: Center
+      text-height: 3.5mm
+      size: 30%
+      flex: {cross: 30%}
+    - type: text
+      text: '7'
+      border: {enabled: true, edges: all}
+      alignment: Center
+      text-height: 3.5mm
+      size: 30%
+      flex: {cross: 30%}
+    flex: {wrap: wrap-reverse}
+    spacing: 3px
+    geometry: {x: 0.000%, y: 9.000%, width: 100.000%, height: 91.000%}
+  border: {enabled: true, color: $rule, weight: 1, radius: 0}
+- type: group
+  geometry: {x: 0.500%, y: 60.140%, width: 16.167%, height: 19.480%}
+  items:
+  - type: text
+    text: flex basis auto (text content size)
+    alignment: CenterLeft
+    color: $muted
+    font: $mono
+    geometry: {x: 2.000%, y: 0.500%, width: 96.000%, height: 8.000%}
+  - type: stack
+    direction: horizontal
+    items:
+    - type: realtime.text
+      key: environment.temperature.temperature
+      title: {text: Temp}
+      border: {enabled: true, edges: all}
+    - type: realtime.text
+      key: environment.humidity.humidity
+      title: {text: Humid}
+      border: {enabled: true, edges: all}
+    - type: realtime.text
+      key: environment.pressure.pressure
+      title: {text: Press}
+      border: {enabled: true, edges: all}
+    flex: {justify: flex-start}
+    geometry: {x: 0.000%, y: 9.000%, width: 100.000%, height: 91.000%}
+  border: {enabled: true, color: $rule, weight: 1, radius: 0}
+- type: group
+  geometry: {x: 17.067%, y: 60.140%, width: 16.167%, height: 19.480%}
+  items:
+  - type: text
+    text: 'flex calc(): basis calc(50% - 10px)'
+    alignment: CenterLeft
+    color: $muted
+    font: $mono
+    geometry: {x: 2.000%, y: 0.500%, width: 96.000%, height: 8.000%}
+  - type: stack
+    direction: horizontal
+    items:
+    - type: text
+      text: calc
+      border: {enabled: true, edges: all}
+      alignment: Center
+      text-height: 3.5mm
+      flex: {basis: calc(50% - 10px), shrink: 0}
+    - type: text
+      text: clamp
+      border: {enabled: true, edges: all}
+      alignment: Center
+      text-height: 3.5mm
+      flex: {basis: 'clamp(20px, 30%, 200px)', shrink: 0}
+    - type: text
+      text: min()
+      border: {enabled: true, edges: all}
+      alignment: Center
+      text-height: 3.5mm
+      flex: {basis: 'min(25%, 90px)', shrink: 0}
+    flex: {justify: flex-start}
+    spacing: 4px
+    geometry: {x: 0.000%, y: 9.000%, width: 100.000%, height: 91.000%}
+  border: {enabled: true, color: $rule, weight: 1, radius: 0}
+- type: group
+  geometry: {x: 33.633%, y: 60.140%, width: 16.167%, height: 19.480%}
+  items:
+  - type: text
+    text: grid columns [2fr,1fr,1fr] rows 1fr x2
+    alignment: CenterLeft
+    color: $muted
+    font: $mono
+    geometry: {x: 2.000%, y: 0.500%, width: 96.000%, height: 8.000%}
+  - type: grid
+    spacing: 4px
+    grid:
+      columns: [2fr, 1fr, 1fr]
+      rows: [1fr, 1fr]
+    items:
+    - type: text
+      text: '1'
+      border: {enabled: true, edges: all}
+      alignment: Center
+      text-height: 3.5mm
+    - type: text
+      text: '2'
+      border: {enabled: true, edges: all}
+      alignment: Center
+      text-height: 3.5mm
+    - type: text
+      text: '3'
+      border: {enabled: true, edges: all}
+      alignment: Center
+      text-height: 3.5mm
+    - type: text
+      text: '4'
+      border: {enabled: true, edges: all}
+      alignment: Center
+      text-height: 3.5mm
+    - type: text
+      text: '5'
+      border: {enabled: true, edges: all}
+      alignment: Center
+      text-height: 3.5mm
+    - type: text
+      text: '6'
+      border: {enabled: true, edges: all}
+      alignment: Center
+      text-height: 3.5mm
+    geometry: {x: 0.000%, y: 9.000%, width: 100.000%, height: 91.000%}
+  border: {enabled: true, color: $rule, weight: 1, radius: 0}
+- type: group
+  geometry: {x: 50.200%, y: 60.140%, width: 16.167%, height: 19.480%}
+  items:
+  - type: text
+    text: grid spans (column-span 2, row-span 2)
+    alignment: CenterLeft
+    color: $muted
+    font: $mono
+    geometry: {x: 2.000%, y: 0.500%, width: 96.000%, height: 8.000%}
+  - type: grid
+    spacing: 4px
+    grid:
+      columns: [1fr, 1fr, 1fr]
+      rows: [1fr, 1fr, 1fr]
+    items:
+    - type: text
+      text: c1r1 span2x2
+      border: {enabled: true, edges: all}
+      alignment: Center
+      text-height: 3.5mm
+      grid: {column: 1, row: 1, column-span: 2, row-span: 2}
+    - type: text
+      text: a
+      border: {enabled: true, edges: all}
+      alignment: Center
+      text-height: 3.5mm
+    - type: text
+      text: b
+      border: {enabled: true, edges: all}
+      alignment: Center
+      text-height: 3.5mm
+    - type: text
+      text: c
+      border: {enabled: true, edges: all}
+      alignment: Center
+      text-height: 3.5mm
+      grid: {column: 1, row: 3, column-span: 3}
+    geometry: {x: 0.000%, y: 9.000%, width: 100.000%, height: 91.000%}
+  border: {enabled: true, color: $rule, weight: 1, radius: 0}
+- type: group
+  geometry: {x: 66.767%, y: 60.140%, width: 16.167%, height: 19.480%}
+  items:
+  - type: text
+    text: grid areas
+    alignment: CenterLeft
+    color: $muted
+    font: $mono
+    geometry: {x: 2.000%, y: 0.500%, width: 96.000%, height: 8.000%}
+  - type: grid
+    spacing: 3px
+    grid:
+      columns: [2fr, 1fr]
+      rows: [1fr, 1fr, 1fr]
+      areas: [hero side, hero mid, foot foot]
+    items:
+    - type: text
+      text: hero
+      border: {enabled: true, edges: all}
+      alignment: Center
+      text-height: 3.5mm
+      grid: {area: hero}
+    - type: text
+      text: side
+      border: {enabled: true, edges: all}
+      alignment: Center
+      text-height: 3.5mm
+      grid: {area: side}
+    - type: text
+      text: mid
+      border: {enabled: true, edges: all}
+      alignment: Center
+      text-height: 3.5mm
+      grid: {area: mid}
+    - type: text
+      text: foot
+      border: {enabled: true, edges: all}
+      alignment: Center
+      text-height: 3.5mm
+      grid: {area: foot}
+    geometry: {x: 0.000%, y: 9.000%, width: 100.000%, height: 91.000%}
+  border: {enabled: true, color: $rule, weight: 1, radius: 0}
+- type: group
+  geometry: {x: 83.333%, y: 60.140%, width: 16.167%, height: 19.480%}
+  items:
+  - type: text
+    text: grid areas with "." gap tracks
+    alignment: CenterLeft
+    color: $muted
+    font: $mono
+    geometry: {x: 2.000%, y: 0.500%, width: 96.000%, height: 8.000%}
+  - type: grid
+    spacing: 0
+    padding: 0
+    grid:
+      columns: [3fr, 1fr, 2fr]
+      rows: [1fr, 1fr]
+      areas: [a . b, c . b]
+    items:
+    - type: text
+      text: a
+      border: {enabled: true, edges: all}
+      alignment: Center
+      text-height: 3.5mm
+      grid: {area: a}
+    - type: text
+      text: b
+      border: {enabled: true, edges: all}
+      alignment: Center
+      text-height: 3.5mm
+      grid: {area: b}
+    - type: text
+      text: c
+      border: {enabled: true, edges: all}
+      alignment: Center
+      text-height: 3.5mm
+      grid: {area: c}
+    geometry: {x: 0.000%, y: 9.000%, width: 100.000%, height: 91.000%}
+  border: {enabled: true, color: $rule, weight: 1, radius: 0}
+- type: group
+  geometry: {x: 0.500%, y: 80.020%, width: 16.167%, height: 19.480%}
+  items:
+  - type: text
+    text: grid dense + spans
+    alignment: CenterLeft
+    color: $muted
+    font: $mono
+    geometry: {x: 2.000%, y: 0.500%, width: 96.000%, height: 8.000%}
+  - type: grid
+    spacing: 3px
+    dense: true
+    grid:
+      columns: [1fr, 1fr, 1fr, 1fr]
+      rows: [1fr, 1fr, 1fr]
+    items:
+    - type: text
+      text: big
+      border: {enabled: true, edges: all}
+      alignment: Center
+      text-height: 3.5mm
+      grid: {column-span: 2, row-span: 2}
+    - type: text
+      text: '1'
+      border: {enabled: true, edges: all}
+      alignment: Center
+      text-height: 3.5mm
+    - type: text
+      text: '2'
+      border: {enabled: true, edges: all}
+      alignment: Center
+      text-height: 3.5mm
+    - type: text
+      text: '3'
+      border: {enabled: true, edges: all}
+      alignment: Center
+      text-height: 3.5mm
+    - type: text
+      text: '4'
+      border: {enabled: true, edges: all}
+      alignment: Center
+      text-height: 3.5mm
+    - type: text
+      text: '5'
+      border: {enabled: true, edges: all}
+      alignment: Center
+      text-height: 3.5mm
+    - type: text
+      text: '6'
+      border: {enabled: true, edges: all}
+      alignment: Center
+      text-height: 3.5mm
+    - type: text
+      text: '7'
+      border: {enabled: true, edges: all}
+      alignment: Center
+      text-height: 3.5mm
+    geometry: {x: 0.000%, y: 9.000%, width: 100.000%, height: 91.000%}
+  border: {enabled: true, color: $rule, weight: 1, radius: 0}
+- type: group
+  geometry: {x: 17.067%, y: 80.020%, width: 16.167%, height: 19.480%}
+  items:
+  - type: text
+    text: grid auto-flow column
+    alignment: CenterLeft
+    color: $muted
+    font: $mono
+    geometry: {x: 2.000%, y: 0.500%, width: 96.000%, height: 8.000%}
+  - type: grid
+    spacing: 3px
+    grid:
+      rows: [1fr, 1fr]
+      auto-flow: column
+      auto-columns: 1fr
+    items:
+    - type: text
+      text: '1'
+      border: {enabled: true, edges: all}
+      alignment: Center
+      text-height: 3.5mm
+    - type: text
+      text: '2'
+      border: {enabled: true, edges: all}
+      alignment: Center
+      text-height: 3.5mm
+    - type: text
+      text: '3'
+      border: {enabled: true, edges: all}
+      alignment: Center
+      text-height: 3.5mm
+    - type: text
+      text: '4'
+      border: {enabled: true, edges: all}
+      alignment: Center
+      text-height: 3.5mm
+    - type: text
+      text: '5'
+      border: {enabled: true, edges: all}
+      alignment: Center
+      text-height: 3.5mm
+    - type: text
+      text: '6'
+      border: {enabled: true, edges: all}
+      alignment: Center
+      text-height: 3.5mm
+    geometry: {x: 0.000%, y: 9.000%, width: 100.000%, height: 91.000%}
+  border: {enabled: true, color: $rule, weight: 1, radius: 0}
+- type: group
+  geometry: {x: 33.633%, y: 80.020%, width: 16.167%, height: 19.480%}
+  items:
+  - type: text
+    text: grid repeat(auto-fit, minmax(60px, 1fr))
+    alignment: CenterLeft
+    color: $muted
+    font: $mono
+    geometry: {x: 2.000%, y: 0.500%, width: 96.000%, height: 8.000%}
+  - type: grid
+    spacing: 3px
+    grid:
+      columns: repeat(auto-fit, minmax(60px, 1fr))
+      rows: [1fr, 1fr]
+    items:
+    - type: text
+      text: '1'
+      border: {enabled: true, edges: all}
+      alignment: Center
+      text-height: 3.5mm
+    - type: text
+      text: '2'
+      border: {enabled: true, edges: all}
+      alignment: Center
+      text-height: 3.5mm
+    - type: text
+      text: '3'
+      border: {enabled: true, edges: all}
+      alignment: Center
+      text-height: 3.5mm
+    - type: text
+      text: '4'
+      border: {enabled: true, edges: all}
+      alignment: Center
+      text-height: 3.5mm
+    - type: text
+      text: '5'
+      border: {enabled: true, edges: all}
+      alignment: Center
+      text-height: 3.5mm
+    - type: text
+      text: '6'
+      border: {enabled: true, edges: all}
+      alignment: Center
+      text-height: 3.5mm
+    - type: text
+      text: '7'
+      border: {enabled: true, edges: all}
+      alignment: Center
+      text-height: 3.5mm
+    - type: text
+      text: '8'
+      border: {enabled: true, edges: all}
+      alignment: Center
+      text-height: 3.5mm
+    geometry: {x: 0.000%, y: 9.000%, width: 100.000%, height: 91.000%}
+  border: {enabled: true, color: $rule, weight: 1, radius: 0}
+- type: group
+  geometry: {x: 50.200%, y: 80.020%, width: 16.167%, height: 19.480%}
+  items:
+  - type: text
+    text: grid gap [row, col] 2px/12px, %/px tracks
+    alignment: CenterLeft
+    color: $muted
+    font: $mono
+    geometry: {x: 2.000%, y: 0.500%, width: 96.000%, height: 8.000%}
+  - type: grid
+    grid:
+      columns: [30%, 80px, 1fr]
+      rows: [1fr, 1fr]
+      gap: [2px, 12px]
+    items:
+    - type: text
+      text: '1'
+      border: {enabled: true, edges: all}
+      alignment: Center
+      text-height: 3.5mm
+    - type: text
+      text: '2'
+      border: {enabled: true, edges: all}
+      alignment: Center
+      text-height: 3.5mm
+    - type: text
+      text: '3'
+      border: {enabled: true, edges: all}
+      alignment: Center
+      text-height: 3.5mm
+    - type: text
+      text: '4'
+      border: {enabled: true, edges: all}
+      alignment: Center
+      text-height: 3.5mm
+    - type: text
+      text: '5'
+      border: {enabled: true, edges: all}
+      alignment: Center
+      text-height: 3.5mm
+    - type: text
+      text: '6'
+      border: {enabled: true, edges: all}
+      alignment: Center
+      text-height: 3.5mm
+    geometry: {x: 0.000%, y: 9.000%, width: 100.000%, height: 91.000%}
+  border: {enabled: true, color: $rule, weight: 1, radius: 0}
+- type: group
+  geometry: {x: 66.767%, y: 80.020%, width: 16.167%, height: 19.480%}
+  items:
+  - type: text
+    text: grid auto-rows 30px / auto-columns 50px, areas picture
+    alignment: CenterLeft
+    color: $muted
+    font: $mono
+    geometry: {x: 2.000%, y: 0.500%, width: 96.000%, height: 8.000%}
+  - type: grid
+    spacing: 3px
+    grid:
+      columns: [1fr]
+      rows: [1fr]
+      areas: [a b, c d]
+      auto-columns: 40%
+      auto-rows: 30%
+    items:
+    - type: text
+      text: a
+      border: {enabled: true, edges: all}
+      alignment: Center
+      text-height: 3.5mm
+      grid: {area: a}
+    - type: text
+      text: b
+      border: {enabled: true, edges: all}
+      alignment: Center
+      text-height: 3.5mm
+      grid: {area: b}
+    - type: text
+      text: c
+      border: {enabled: true, edges: all}
+      alignment: Center
+      text-height: 3.5mm
+      grid: {area: c}
+    - type: text
+      text: d
+      border: {enabled: true, edges: all}
+      alignment: Center
+      text-height: 3.5mm
+      grid: {area: d}
+    geometry: {x: 0.000%, y: 9.000%, width: 100.000%, height: 91.000%}
+  border: {enabled: true, color: $rule, weight: 1, radius: 0}
+- type: group
+  geometry: {x: 83.333%, y: 80.020%, width: 16.167%, height: 19.480%}
+  items:
+  - type: text
+    text: grid item margin + justify-self
+    alignment: CenterLeft
+    color: $muted
+    font: $mono
+    geometry: {x: 2.000%, y: 0.500%, width: 96.000%, height: 8.000%}
+  - type: grid
+    spacing: 0
+    grid:
+      columns: [1fr, 1fr]
+      rows: [1fr, 1fr]
+    items:
+    - type: text
+      text: m
+      border: {enabled: true, edges: all}
+      alignment: Center
+      text-height: 3.5mm
+      grid:
+        margin: [6, 6]
+    - type: text
+      text: self
+      border: {enabled: true, edges: all}
+      alignment: Center
+      text-height: 3.5mm
+      grid: {justify-self: center}
+    - type: text
+      text: x
+      border: {enabled: true, edges: all}
+      alignment: Center
+      text-height: 3.5mm
+    - type: text
+      text: y
+      border: {enabled: true, edges: all}
+      alignment: Center
+      text-height: 3.5mm
+    geometry: {x: 0.000%, y: 9.000%, width: 100.000%, height: 91.000%}
+  border: {enabled: true, color: $rule, weight: 1, radius: 0}

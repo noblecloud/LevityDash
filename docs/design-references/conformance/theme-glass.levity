@@ -1,0 +1,425 @@
+# Conformance: one board in theme "glass": every colour token as a swatch, fonts, card styles (card, card_glass, card_raised), scales (humidity wind load temperature pressure) on text and gauges, bars, polar, moon. Same content in every theme-*.levity.
+# Render: render_dashboard.py OUT.png --levity THIS --scenario hot-clear-day --size 1800x1100 --freeze-time 2026-12-06T15:00:00 --settle 6
+theme: glass
+background: $background
+items:
+- type: group
+  border: {enabled: true, radius: 10%, weight: 1, color: $rule, fill: $background}
+  items:
+  - type: text
+    text: background
+    font: $mono
+    color: $text
+    text-height: 2.6mm
+    alignment: Center
+    geometry: {x: 0.000%, y: 0.000%, width: 100.000%, height: 100.000%}
+  geometry: {x: 0.200%, y: 0.200%, width: 12.100%, height: 9.600%}
+- type: group
+  border: {enabled: true, radius: 10%, weight: 1, color: $rule, fill: $surface}
+  items:
+  - type: text
+    text: surface
+    font: $mono
+    color: $text
+    text-height: 2.6mm
+    alignment: Center
+    geometry: {x: 0.000%, y: 0.000%, width: 100.000%, height: 100.000%}
+  geometry: {x: 12.700%, y: 0.200%, width: 12.100%, height: 9.600%}
+- type: group
+  border: {enabled: true, radius: 10%, weight: 1, color: $rule, fill: $text}
+  items:
+  - type: text
+    text: text
+    font: $mono
+    color: $text
+    text-height: 2.6mm
+    alignment: Center
+    geometry: {x: 0.000%, y: 0.000%, width: 100.000%, height: 100.000%}
+  geometry: {x: 25.200%, y: 0.200%, width: 12.100%, height: 9.600%}
+- type: group
+  border: {enabled: true, radius: 10%, weight: 1, color: $rule, fill: $muted}
+  items:
+  - type: text
+    text: muted
+    font: $mono
+    color: $text
+    text-height: 2.6mm
+    alignment: Center
+    geometry: {x: 0.000%, y: 0.000%, width: 100.000%, height: 100.000%}
+  geometry: {x: 37.700%, y: 0.200%, width: 12.100%, height: 9.600%}
+- type: group
+  border: {enabled: true, radius: 10%, weight: 1, color: $rule, fill: $faint}
+  items:
+  - type: text
+    text: faint
+    font: $mono
+    color: $text
+    text-height: 2.6mm
+    alignment: Center
+    geometry: {x: 0.000%, y: 0.000%, width: 100.000%, height: 100.000%}
+  geometry: {x: 50.200%, y: 0.200%, width: 12.100%, height: 9.600%}
+- type: group
+  border: {enabled: true, radius: 10%, weight: 1, color: $rule, fill: $rule}
+  items:
+  - type: text
+    text: rule
+    font: $mono
+    color: $text
+    text-height: 2.6mm
+    alignment: Center
+    geometry: {x: 0.000%, y: 0.000%, width: 100.000%, height: 100.000%}
+  geometry: {x: 62.700%, y: 0.200%, width: 12.100%, height: 9.600%}
+- type: group
+  border: {enabled: true, radius: 10%, weight: 1, color: $rule, fill: $accent}
+  items:
+  - type: text
+    text: accent
+    font: $mono
+    color: $text
+    text-height: 2.6mm
+    alignment: Center
+    geometry: {x: 0.000%, y: 0.000%, width: 100.000%, height: 100.000%}
+  geometry: {x: 75.200%, y: 0.200%, width: 12.100%, height: 9.600%}
+- type: group
+  border: {enabled: true, radius: 10%, weight: 1, color: $rule, fill: $accent-text}
+  items:
+  - type: text
+    text: accent-text
+    font: $mono
+    color: $text
+    text-height: 2.6mm
+    alignment: Center
+    geometry: {x: 0.000%, y: 0.000%, width: 100.000%, height: 100.000%}
+  geometry: {x: 87.700%, y: 0.200%, width: 12.100%, height: 9.600%}
+- type: group
+  border: {enabled: true, radius: 10%, weight: 1, color: $rule, fill: $on-accent}
+  items:
+  - type: text
+    text: on-accent
+    font: $mono
+    color: $text
+    text-height: 2.6mm
+    alignment: Center
+    geometry: {x: 0.000%, y: 0.000%, width: 100.000%, height: 100.000%}
+  geometry: {x: 0.200%, y: 10.200%, width: 12.100%, height: 9.600%}
+- type: group
+  border: {enabled: true, radius: 10%, weight: 1, color: $rule, fill: $sunk}
+  items:
+  - type: text
+    text: sunk
+    font: $mono
+    color: $text
+    text-height: 2.6mm
+    alignment: Center
+    geometry: {x: 0.000%, y: 0.000%, width: 100.000%, height: 100.000%}
+  geometry: {x: 12.700%, y: 10.200%, width: 12.100%, height: 9.600%}
+- type: group
+  border: {enabled: true, radius: 10%, weight: 1, color: $rule, fill: $good}
+  items:
+  - type: text
+    text: good
+    font: $mono
+    color: $text
+    text-height: 2.6mm
+    alignment: Center
+    geometry: {x: 0.000%, y: 0.000%, width: 100.000%, height: 100.000%}
+  geometry: {x: 25.200%, y: 10.200%, width: 12.100%, height: 9.600%}
+- type: group
+  border: {enabled: true, radius: 10%, weight: 1, color: $rule, fill: $warn}
+  items:
+  - type: text
+    text: warn
+    font: $mono
+    color: $text
+    text-height: 2.6mm
+    alignment: Center
+    geometry: {x: 0.000%, y: 0.000%, width: 100.000%, height: 100.000%}
+  geometry: {x: 37.700%, y: 10.200%, width: 12.100%, height: 9.600%}
+- type: group
+  border: {enabled: true, radius: 10%, weight: 1, color: $rule, fill: $bad}
+  items:
+  - type: text
+    text: bad
+    font: $mono
+    color: $text
+    text-height: 2.6mm
+    alignment: Center
+    geometry: {x: 0.000%, y: 0.000%, width: 100.000%, height: 100.000%}
+  geometry: {x: 50.200%, y: 10.200%, width: 12.100%, height: 9.600%}
+- type: group
+  border: {enabled: true, radius: 10%, weight: 1, color: $rule, fill: $info}
+  items:
+  - type: text
+    text: info
+    font: $mono
+    color: $text
+    text-height: 2.6mm
+    alignment: Center
+    geometry: {x: 0.000%, y: 0.000%, width: 100.000%, height: 100.000%}
+  geometry: {x: 62.700%, y: 10.200%, width: 12.100%, height: 9.600%}
+- type: group
+  border: {enabled: true, radius: 10%, weight: 1, color: $rule, fill: $series-1}
+  items:
+  - type: text
+    text: series-1
+    font: $mono
+    color: $text
+    text-height: 2.6mm
+    alignment: Center
+    geometry: {x: 0.000%, y: 0.000%, width: 100.000%, height: 100.000%}
+  geometry: {x: 75.200%, y: 10.200%, width: 12.100%, height: 9.600%}
+- type: group
+  border: {enabled: true, radius: 10%, weight: 1, color: $rule, fill: $series-2}
+  items:
+  - type: text
+    text: series-2
+    font: $mono
+    color: $text
+    text-height: 2.6mm
+    alignment: Center
+    geometry: {x: 0.000%, y: 0.000%, width: 100.000%, height: 100.000%}
+  geometry: {x: 87.700%, y: 10.200%, width: 12.100%, height: 9.600%}
+- type: group
+  border: {enabled: true, radius: 10%, weight: 1, color: $rule, fill: $series-3}
+  items:
+  - type: text
+    text: series-3
+    font: $mono
+    color: $text
+    text-height: 2.6mm
+    alignment: Center
+    geometry: {x: 0.000%, y: 0.000%, width: 100.000%, height: 100.000%}
+  geometry: {x: 0.200%, y: 20.200%, width: 12.100%, height: 9.600%}
+- type: group
+  border: {enabled: true, radius: 10%, weight: 1, color: $rule, fill: $series-4}
+  items:
+  - type: text
+    text: series-4
+    font: $mono
+    color: $text
+    text-height: 2.6mm
+    alignment: Center
+    geometry: {x: 0.000%, y: 0.000%, width: 100.000%, height: 100.000%}
+  geometry: {x: 12.700%, y: 20.200%, width: 12.100%, height: 9.600%}
+- type: group
+  border: {enabled: true, radius: 10%, weight: 1, color: $rule, fill: $series-5}
+  items:
+  - type: text
+    text: series-5
+    font: $mono
+    color: $text
+    text-height: 2.6mm
+    alignment: Center
+    geometry: {x: 0.000%, y: 0.000%, width: 100.000%, height: 100.000%}
+  geometry: {x: 25.200%, y: 20.200%, width: 12.100%, height: 9.600%}
+- type: group
+  border: {enabled: true, radius: 10%, weight: 1, color: $rule, fill: $series-6}
+  items:
+  - type: text
+    text: series-6
+    font: $mono
+    color: $text
+    text-height: 2.6mm
+    alignment: Center
+    geometry: {x: 0.000%, y: 0.000%, width: 100.000%, height: 100.000%}
+  geometry: {x: 37.700%, y: 20.200%, width: 12.100%, height: 9.600%}
+- type: group
+  border: {enabled: true, radius: 10%, weight: 1, color: $rule, fill: $needle-glow}
+  items:
+  - type: text
+    text: needle-glow
+    font: $mono
+    color: $text
+    text-height: 2.6mm
+    alignment: Center
+    geometry: {x: 0.000%, y: 0.000%, width: 100.000%, height: 100.000%}
+  geometry: {x: 50.200%, y: 20.200%, width: 12.100%, height: 9.600%}
+- type: group
+  border: {enabled: true, radius: 10%, weight: 1, color: $rule, fill: $moon}
+  items:
+  - type: text
+    text: moon
+    font: $mono
+    color: $text
+    text-height: 2.6mm
+    alignment: Center
+    geometry: {x: 0.000%, y: 0.000%, width: 100.000%, height: 100.000%}
+  geometry: {x: 62.700%, y: 20.200%, width: 12.100%, height: 9.600%}
+- type: group
+  border: {enabled: true, radius: 10%, weight: 1, color: $rule, fill: $moon-shade}
+  items:
+  - type: text
+    text: moon-shade
+    font: $mono
+    color: $text
+    text-height: 2.6mm
+    alignment: Center
+    geometry: {x: 0.000%, y: 0.000%, width: 100.000%, height: 100.000%}
+  geometry: {x: 75.200%, y: 20.200%, width: 12.100%, height: 9.600%}
+- type: group
+  border: {enabled: true, radius: 10%, weight: 1, color: $rule, fill: $moon-glow}
+  items:
+  - type: text
+    text: moon-glow
+    font: $mono
+    color: $text
+    text-height: 2.6mm
+    alignment: Center
+    geometry: {x: 0.000%, y: 0.000%, width: 100.000%, height: 100.000%}
+  geometry: {x: 87.700%, y: 20.200%, width: 12.100%, height: 9.600%}
+- type: text
+  text: display font
+  font: $display
+  color: $text
+  alignment: CenterLeft
+  geometry: {x: 1.000%, y: 31.000%, width: 28.000%, height: 4.600%}
+- type: text
+  text: mono 0123456789
+  font: $mono
+  color: $text
+  alignment: CenterLeft
+  geometry: {x: 1.000%, y: 36.000%, width: 28.000%, height: 4.600%}
+- type: text
+  text: body font
+  font: $body
+  color: $text
+  alignment: CenterLeft
+  geometry: {x: 1.000%, y: 41.000%, width: 28.000%, height: 4.600%}
+- type: group
+  geometry: {x: 31.000%, y: 31.500%, width: 10.600%, height: 13.000%}
+  border: $card
+  items:
+  - type: text
+    text: card
+    font: $mono
+    color: $text
+    text-height: 2.4mm
+    alignment: Center
+    geometry: {x: 0.000%, y: 0.000%, width: 100.000%, height: 100.000%}
+- type: group
+  geometry: {x: 42.500%, y: 31.500%, width: 10.600%, height: 13.000%}
+  border: $card_glass
+  items:
+  - type: text
+    text: card_glass
+    font: $mono
+    color: $text
+    text-height: 2.4mm
+    alignment: Center
+    geometry: {x: 0.000%, y: 0.000%, width: 100.000%, height: 100.000%}
+- type: group
+  geometry: {x: 54.000%, y: 31.500%, width: 10.600%, height: 13.000%}
+  border: $card_raised
+  items:
+  - type: text
+    text: card_raised
+    font: $mono
+    color: $text
+    text-height: 2.4mm
+    alignment: Center
+    geometry: {x: 0.000%, y: 0.000%, width: 100.000%, height: 100.000%}
+- type: realtime.text
+  key: environment.temperature.temperature
+  title: {text: Temperature, color: $muted}
+  color: $text
+  geometry: {x: 1.000%, y: 47.000%, width: 22.000%, height: 24.000%}
+- type: realtime.text
+  key: environment.humidity.humidity
+  title: {text: Humidity (scale humidity)}
+  color: {scale: $humidity, of: environment.humidity.humidity}
+  geometry: {x: 24.000%, y: 47.000%, width: 22.000%, height: 24.000%}
+- type: realtime.text
+  key: environment.wind.speed.speed
+  title: {text: Wind (scale wind)}
+  color: {scale: $wind, of: environment.wind.speed.speed}
+  geometry: {x: 47.000%, y: 47.000%, width: 22.000%, height: 24.000%}
+- type: realtime.gauge
+  key: environment.temperature.temperature
+  title: {text: temperature}
+  geometry: {x: 70.000%, y: 46.000%, width: 10.000%, height: 25.000%}
+  display:
+    radius: 90%
+    arc: {gradient: $temperature, weight: 12%}
+    range: {min: 30, max: 110}
+    value-label: {position: below}
+- type: realtime.gauge
+  key: environment.humidity.humidity
+  title: {text: load}
+  geometry: {x: 80.000%, y: 46.000%, width: 10.000%, height: 25.000%}
+  display:
+    radius: 90%
+    arc: {gradient: $load, weight: 12%}
+    range: {min: 0, max: 100}
+    value-label: {position: below}
+- type: realtime.gauge
+  key: environment.pressure.pressure
+  title: {text: pressure}
+  geometry: {x: 90.000%, y: 46.000%, width: 10.000%, height: 25.000%}
+  display:
+    radius: 90%
+    arc: {gradient: $pressure, weight: 12%}
+    range: {min: 28, max: 32}
+    value-label: {position: below}
+- type: realtime.bar
+  key: environment.humidity.humidity
+  title: false
+  geometry: {x: 1.000%, y: 73.000%, width: 30.000%, height: 8.000%}
+  display:
+    orientation: horizontal
+    range: {min: 0, max: 100}
+    track: {weight: 30%, cap: round}
+    zones:
+    - {to: 30, color: $warn}
+    - {from: 30, to: 60, color: $good}
+    - {from: 60, color: $info}
+    fill: {color: zone}
+- type: realtime.bar
+  key: environment.wind.speed.speed
+  title: false
+  geometry: {x: 1.000%, y: 83.000%, width: 30.000%, height: 8.000%}
+  display:
+    orientation: horizontal
+    range: {min: 0, max: 40}
+    track: {weight: 30%}
+    fill: {color: $accent}
+- type: polar
+  plot: rose
+  direction: environment.wind.direction.direction
+  speed: environment.wind.speed.speed
+  geometry: {x: 33.000%, y: 72.000%, width: 22.000%, height: 27.000%}
+- type: polar
+  plot: clock
+  key: environment.temperature.temperature
+  geometry: {x: 56.000%, y: 72.000%, width: 22.000%, height: 27.000%}
+- type: moon
+  geometry: {x: 80.000%, y: 73.000%, width: 12.000%, height: 22.000%}
+- type: text
+  text: accent / good / warn / bad / info as text
+  color: $accent
+  font: $body
+  alignment: CenterLeft
+  geometry: {x: 1.000%, y: 92.000%, width: 30.000%, height: 5.000%}
+- type: text
+  text: good
+  color: $good
+  font: $mono
+  alignment: Center
+  geometry: {x: 66.000%, y: 33.000%, width: 8.000%, height: 5.000%}
+- type: text
+  text: warn
+  color: $warn
+  font: $mono
+  alignment: Center
+  geometry: {x: 74.000%, y: 33.000%, width: 8.000%, height: 5.000%}
+- type: text
+  text: bad
+  color: $bad
+  font: $mono
+  alignment: Center
+  geometry: {x: 82.000%, y: 33.000%, width: 8.000%, height: 5.000%}
+- type: text
+  text: info
+  color: $info
+  font: $mono
+  alignment: Center
+  geometry: {x: 90.000%, y: 33.000%, width: 8.000%, height: 5.000%}

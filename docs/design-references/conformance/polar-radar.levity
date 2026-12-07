@@ -1,0 +1,471 @@
+# Conformance: polar carousel, radar (every radar option) and the polar-card preset.
+# Scenario: scenarios/polar-board.yaml (aircraft slots with trails and two military slots). Radar basemap needs network; empty offline.
+# Render: render_dashboard.py OUT.png --levity THIS --scenario polar-board --size 1800x1100 --freeze-time 2026-12-06T15:00:00 --settle 8
+theme: default
+items:
+- type: group
+  geometry: {x: 0.500%, y: 0.500%, width: 13.800%, height: 24.450%}
+  items:
+  - type: text
+    text: carousel defaults
+    alignment: CenterLeft
+    color: $muted
+    font: $mono
+    geometry: {x: 2.000%, y: 0.500%, width: 96.000%, height: 8.000%}
+  - type: polar
+    plot: carousel
+    direction: environment.wind.direction.direction
+    geometry: {x: 0.000%, y: 9.000%, width: 100.000%, height: 91.000%}
+  border: {enabled: true, color: $rule, weight: 1, radius: 0}
+- type: group
+  geometry: {x: 14.700%, y: 0.500%, width: 13.800%, height: 24.450%}
+  items:
+  - type: text
+    text: carousel view 60, compass 4
+    alignment: CenterLeft
+    color: $muted
+    font: $mono
+    geometry: {x: 2.000%, y: 0.500%, width: 96.000%, height: 8.000%}
+  - type: polar
+    plot: carousel
+    direction: environment.wind.direction.direction
+    view: 60
+    compass: 4
+    geometry: {x: 0.000%, y: 9.000%, width: 100.000%, height: 91.000%}
+  border: {enabled: true, color: $rule, weight: 1, radius: 0}
+- type: group
+  geometry: {x: 28.900%, y: 0.500%, width: 13.800%, height: 24.450%}
+  items:
+  - type: text
+    text: carousel view 240, compass 16
+    alignment: CenterLeft
+    color: $muted
+    font: $mono
+    geometry: {x: 2.000%, y: 0.500%, width: 96.000%, height: 8.000%}
+  - type: polar
+    plot: carousel
+    direction: environment.wind.direction.direction
+    view: 240
+    compass: 16
+    geometry: {x: 0.000%, y: 9.000%, width: 100.000%, height: 91.000%}
+  border: {enabled: true, color: $rule, weight: 1, radius: 0}
+- type: group
+  geometry: {x: 43.100%, y: 0.500%, width: 13.800%, height: 24.450%}
+  items:
+  - type: text
+    text: carousel legend false, compass 8
+    alignment: CenterLeft
+    color: $muted
+    font: $mono
+    geometry: {x: 2.000%, y: 0.500%, width: 96.000%, height: 8.000%}
+  - type: polar
+    plot: carousel
+    direction: environment.wind.direction.direction
+    legend: false
+    compass: 8
+    geometry: {x: 0.000%, y: 9.000%, width: 100.000%, height: 91.000%}
+  border: {enabled: true, color: $rule, weight: 1, radius: 0}
+- type: group
+  geometry: {x: 57.300%, y: 0.500%, width: 13.800%, height: 24.450%}
+  items:
+  - type: text
+    text: carousel facing S?
+    alignment: CenterLeft
+    color: $muted
+    font: $mono
+    geometry: {x: 2.000%, y: 0.500%, width: 96.000%, height: 8.000%}
+  - type: polar
+    plot: carousel
+    direction: environment.wind.direction.direction
+    facing: S
+    geometry: {x: 0.000%, y: 9.000%, width: 100.000%, height: 91.000%}
+  border: {enabled: true, color: $rule, weight: 1, radius: 0}
+- type: group
+  geometry: {x: 71.500%, y: 0.500%, width: 13.800%, height: 24.450%}
+  items:
+  - type: text
+    text: carousel accent
+    alignment: CenterLeft
+    color: $muted
+    font: $mono
+    geometry: {x: 2.000%, y: 0.500%, width: 96.000%, height: 8.000%}
+  - type: polar
+    plot: carousel
+    direction: environment.wind.direction.direction
+    accent: '#ff2bd6'
+    view: 90
+    geometry: {x: 0.000%, y: 9.000%, width: 100.000%, height: 91.000%}
+  border: {enabled: true, color: $rule, weight: 1, radius: 0}
+- type: group
+  geometry: {x: 85.700%, y: 0.500%, width: 13.800%, height: 24.450%}
+  items:
+  - type: text
+    text: radar defaults
+    alignment: CenterLeft
+    color: $muted
+    font: $mono
+    geometry: {x: 2.000%, y: 0.500%, width: 96.000%, height: 8.000%}
+  - type: polar
+    plot: radar
+    prefix: aircraft
+    slots: 15
+    max: 50
+    geometry: {x: 0.000%, y: 9.000%, width: 100.000%, height: 91.000%}
+  border: {enabled: true, color: $rule, weight: 1, radius: 0}
+- type: group
+  geometry: {x: 0.500%, y: 25.350%, width: 13.800%, height: 24.450%}
+  items:
+  - type: text
+    text: radar sweep true
+    alignment: CenterLeft
+    color: $muted
+    font: $mono
+    geometry: {x: 2.000%, y: 0.500%, width: 96.000%, height: 8.000%}
+  - type: polar
+    plot: radar
+    prefix: aircraft
+    slots: 15
+    max: 50
+    sweep: true
+    geometry: {x: 0.000%, y: 9.000%, width: 100.000%, height: 91.000%}
+  border: {enabled: true, color: $rule, weight: 1, radius: 0}
+- type: group
+  geometry: {x: 14.700%, y: 25.350%, width: 13.800%, height: 24.450%}
+  items:
+  - type: text
+    text: radar glyphs false (dots)
+    alignment: CenterLeft
+    color: $muted
+    font: $mono
+    geometry: {x: 2.000%, y: 0.500%, width: 96.000%, height: 8.000%}
+  - type: polar
+    plot: radar
+    prefix: aircraft
+    slots: 15
+    max: 50
+    glyphs: false
+    geometry: {x: 0.000%, y: 9.000%, width: 100.000%, height: 91.000%}
+  border: {enabled: true, color: $rule, weight: 1, radius: 0}
+- type: group
+  geometry: {x: 28.900%, y: 25.350%, width: 13.800%, height: 24.450%}
+  items:
+  - type: text
+    text: radar glyph-scale 2
+    alignment: CenterLeft
+    color: $muted
+    font: $mono
+    geometry: {x: 2.000%, y: 0.500%, width: 96.000%, height: 8.000%}
+  - type: polar
+    plot: radar
+    prefix: aircraft
+    slots: 15
+    max: 50
+    glyph-scale: 2
+    geometry: {x: 0.000%, y: 9.000%, width: 100.000%, height: 91.000%}
+  border: {enabled: true, color: $rule, weight: 1, radius: 0}
+- type: group
+  geometry: {x: 43.100%, y: 25.350%, width: 13.800%, height: 24.450%}
+  items:
+  - type: text
+    text: radar trail false
+    alignment: CenterLeft
+    color: $muted
+    font: $mono
+    geometry: {x: 2.000%, y: 0.500%, width: 96.000%, height: 8.000%}
+  - type: polar
+    plot: radar
+    prefix: aircraft
+    slots: 15
+    max: 50
+    trail: false
+    geometry: {x: 0.000%, y: 9.000%, width: 100.000%, height: 91.000%}
+  border: {enabled: true, color: $rule, weight: 1, radius: 0}
+- type: group
+  geometry: {x: 57.300%, y: 25.350%, width: 13.800%, height: 24.450%}
+  items:
+  - type: text
+    text: radar trail true + labels 0
+    alignment: CenterLeft
+    color: $muted
+    font: $mono
+    geometry: {x: 2.000%, y: 0.500%, width: 96.000%, height: 8.000%}
+  - type: polar
+    plot: radar
+    prefix: aircraft
+    slots: 15
+    max: 50
+    labels: 0
+    geometry: {x: 0.000%, y: 9.000%, width: 100.000%, height: 91.000%}
+  border: {enabled: true, color: $rule, weight: 1, radius: 0}
+- type: group
+  geometry: {x: 71.500%, y: 25.350%, width: 13.800%, height: 24.450%}
+  items:
+  - type: text
+    text: radar max-altitude 10000 (mil. stays)
+    alignment: CenterLeft
+    color: $muted
+    font: $mono
+    geometry: {x: 2.000%, y: 0.500%, width: 96.000%, height: 8.000%}
+  - type: polar
+    plot: radar
+    prefix: aircraft
+    slots: 15
+    max: 50
+    max-altitude: 10000
+    geometry: {x: 0.000%, y: 9.000%, width: 100.000%, height: 91.000%}
+  border: {enabled: true, color: $rule, weight: 1, radius: 0}
+- type: group
+  geometry: {x: 85.700%, y: 25.350%, width: 13.800%, height: 24.450%}
+  items:
+  - type: text
+    text: radar labels 15, altitudes false
+    alignment: CenterLeft
+    color: $muted
+    font: $mono
+    geometry: {x: 2.000%, y: 0.500%, width: 96.000%, height: 8.000%}
+  - type: polar
+    plot: radar
+    prefix: aircraft
+    slots: 15
+    max: 50
+    labels: 15
+    altitudes: false
+    geometry: {x: 0.000%, y: 9.000%, width: 100.000%, height: 91.000%}
+  border: {enabled: true, color: $rule, weight: 1, radius: 0}
+- type: group
+  geometry: {x: 0.500%, y: 50.200%, width: 13.800%, height: 24.450%}
+  items:
+  - type: text
+    text: radar ceiling 20000, gradient
+    alignment: CenterLeft
+    color: $muted
+    font: $mono
+    geometry: {x: 2.000%, y: 0.500%, width: 96.000%, height: 8.000%}
+  - type: polar
+    plot: radar
+    prefix: aircraft
+    slots: 15
+    max: 50
+    ceiling: 20000
+    gradient:
+    - {at: 0, color: '#ff2bd6'}
+    - {at: 8000, color: '#ff9124'}
+    - {at: 20000, color: '#f2ff3a'}
+    - {at: 40000, color: '#00f0ff'}
+    geometry: {x: 0.000%, y: 9.000%, width: 100.000%, height: 91.000%}
+  border: {enabled: true, color: $rule, weight: 1, radius: 0}
+- type: group
+  geometry: {x: 14.700%, y: 50.200%, width: 13.800%, height: 24.450%}
+  items:
+  - type: text
+    text: radar rings 2, max 25
+    alignment: CenterLeft
+    color: $muted
+    font: $mono
+    geometry: {x: 2.000%, y: 0.500%, width: 96.000%, height: 8.000%}
+  - type: polar
+    plot: radar
+    prefix: aircraft
+    slots: 15
+    max: 25
+    rings: 2
+    geometry: {x: 0.000%, y: 9.000%, width: 100.000%, height: 91.000%}
+  border: {enabled: true, color: $rule, weight: 1, radius: 0}
+- type: group
+  geometry: {x: 28.900%, y: 50.200%, width: 13.800%, height: 24.450%}
+  items:
+  - type: text
+    text: radar facing S
+    alignment: CenterLeft
+    color: $muted
+    font: $mono
+    geometry: {x: 2.000%, y: 0.500%, width: 96.000%, height: 8.000%}
+  - type: polar
+    plot: radar
+    prefix: aircraft
+    slots: 15
+    max: 50
+    facing: S
+    geometry: {x: 0.000%, y: 9.000%, width: 100.000%, height: 91.000%}
+  border: {enabled: true, color: $rule, weight: 1, radius: 0}
+- type: group
+  geometry: {x: 43.100%, y: 50.200%, width: 13.800%, height: 24.450%}
+  items:
+  - type: text
+    text: radar facing 90, legend false
+    alignment: CenterLeft
+    color: $muted
+    font: $mono
+    geometry: {x: 2.000%, y: 0.500%, width: 96.000%, height: 8.000%}
+  - type: polar
+    plot: radar
+    prefix: aircraft
+    slots: 15
+    max: 50
+    facing: 90
+    legend: false
+    geometry: {x: 0.000%, y: 9.000%, width: 100.000%, height: 91.000%}
+  border: {enabled: true, color: $rule, weight: 1, radius: 0}
+- type: group
+  geometry: {x: 57.300%, y: 50.200%, width: 13.800%, height: 24.450%}
+  items:
+  - type: text
+    text: radar slots 5
+    alignment: CenterLeft
+    color: $muted
+    font: $mono
+    geometry: {x: 2.000%, y: 0.500%, width: 96.000%, height: 8.000%}
+  - type: polar
+    plot: radar
+    prefix: aircraft
+    slots: 5
+    max: 50
+    geometry: {x: 0.000%, y: 9.000%, width: 100.000%, height: 91.000%}
+  border: {enabled: true, color: $rule, weight: 1, radius: 0}
+- type: group
+  geometry: {x: 71.500%, y: 50.200%, width: 13.800%, height: 24.450%}
+  items:
+  - type: text
+    text: radar accent + sweep + glyph-scale 1.5
+    alignment: CenterLeft
+    color: $muted
+    font: $mono
+    geometry: {x: 2.000%, y: 0.500%, width: 96.000%, height: 8.000%}
+  - type: polar
+    plot: radar
+    prefix: aircraft
+    slots: 15
+    max: 50
+    accent: '#00f0ff'
+    sweep: true
+    glyph-scale: 1.5
+    geometry: {x: 0.000%, y: 9.000%, width: 100.000%, height: 91.000%}
+  border: {enabled: true, color: $rule, weight: 1, radius: 0}
+- type: group
+  geometry: {x: 85.700%, y: 50.200%, width: 13.800%, height: 24.450%}
+  items:
+  - type: text
+    text: radar basemap outline (needs network)
+    alignment: CenterLeft
+    color: $muted
+    font: $mono
+    geometry: {x: 2.000%, y: 0.500%, width: 96.000%, height: 8.000%}
+  - type: polar
+    plot: radar
+    prefix: aircraft
+    slots: 15
+    max: 50
+    basemap: outline
+    geometry: {x: 0.000%, y: 9.000%, width: 100.000%, height: 91.000%}
+  border: {enabled: true, color: $rule, weight: 1, radius: 0}
+- type: group
+  geometry: {x: 0.500%, y: 75.050%, width: 13.800%, height: 24.450%}
+  items:
+  - type: text
+    text: radar basemap roads (needs network)
+    alignment: CenterLeft
+    color: $muted
+    font: $mono
+    geometry: {x: 2.000%, y: 0.500%, width: 96.000%, height: 8.000%}
+  - type: polar
+    plot: radar
+    prefix: aircraft
+    slots: 15
+    max: 50
+    basemap: roads
+    geometry: {x: 0.000%, y: 9.000%, width: 100.000%, height: 91.000%}
+  border: {enabled: true, color: $rule, weight: 1, radius: 0}
+- type: group
+  geometry: {x: 14.700%, y: 75.050%, width: 13.800%, height: 24.450%}
+  items:
+  - type: text
+    text: radar when aircraft.near > 0
+    alignment: CenterLeft
+    color: $muted
+    font: $mono
+    geometry: {x: 2.000%, y: 0.500%, width: 96.000%, height: 8.000%}
+  - type: polar
+    plot: radar
+    prefix: aircraft
+    slots: 15
+    max: 50
+    when: aircraft.near > 0
+    geometry: {x: 0.000%, y: 9.000%, width: 100.000%, height: 91.000%}
+  border: {enabled: true, color: $rule, weight: 1, radius: 0}
+- type: group
+  geometry: {x: 28.900%, y: 75.050%, width: 13.800%, height: 24.450%}
+  items:
+  - type: text
+    text: 'radar when: key that has no value (hidden)'
+    alignment: CenterLeft
+    color: $muted
+    font: $mono
+    geometry: {x: 2.000%, y: 0.500%, width: 96.000%, height: 8.000%}
+  - type: polar
+    plot: radar
+    prefix: aircraft
+    slots: 15
+    max: 50
+    when: nonexistent.key.value
+    geometry: {x: 0.000%, y: 9.000%, width: 100.000%, height: 91.000%}
+  border: {enabled: true, color: $rule, weight: 1, radius: 0}
+- type: group
+  geometry: {x: 43.100%, y: 75.050%, width: 13.800%, height: 24.450%}
+  items:
+  - type: text
+    text: polar-card rose
+    alignment: CenterLeft
+    color: $muted
+    font: $mono
+    geometry: {x: 2.000%, y: 0.500%, width: 96.000%, height: 8.000%}
+  - preset: polar-card
+    props: {title: Wind rose}
+    geometry: {x: 0.000%, y: 9.000%, width: 100.000%, height: 91.000%}
+  border: {enabled: true, color: $rule, weight: 1, radius: 0}
+- type: group
+  geometry: {x: 57.300%, y: 75.050%, width: 13.800%, height: 24.450%}
+  items:
+  - type: text
+    text: polar-card trail vivid
+    alignment: CenterLeft
+    color: $muted
+    font: $mono
+    geometry: {x: 2.000%, y: 0.500%, width: 96.000%, height: 8.000%}
+  - preset: polar-card
+    props: {title: Wind trail, plot: trail, style: vivid}
+    geometry: {x: 0.000%, y: 9.000%, width: 100.000%, height: 91.000%}
+  border: {enabled: true, color: $rule, weight: 1, radius: 0}
+- type: group
+  geometry: {x: 71.500%, y: 75.050%, width: 13.800%, height: 24.450%}
+  items:
+  - type: text
+    text: polar-card clock
+    alignment: CenterLeft
+    color: $muted
+    font: $mono
+    geometry: {x: 2.000%, y: 0.500%, width: 96.000%, height: 8.000%}
+  - preset: polar-card
+    props:
+      title: Temp clock
+      plot: clock
+      title_color: '#ff9124'
+      gradient:
+      - {at: 48°F, color: '#7a5cff'}
+      - {at: 58°F, color: '#14e3c0'}
+      - {at: 66°F, color: '#ffd400'}
+      - {at: 72°F, color: '#ff3048'}
+    geometry: {x: 0.000%, y: 9.000%, width: 100.000%, height: 91.000%}
+  border: {enabled: true, color: $rule, weight: 1, radius: 0}
+- type: group
+  geometry: {x: 85.700%, y: 75.050%, width: 13.800%, height: 24.450%}
+  items:
+  - type: text
+    text: polar-card rose facing S legend
+    alignment: CenterLeft
+    color: $muted
+    font: $mono
+    geometry: {x: 2.000%, y: 0.500%, width: 96.000%, height: 8.000%}
+  - preset: polar-card
+    props: {title: Facing S, facing: S, legend: true}
+    geometry: {x: 0.000%, y: 9.000%, width: 100.000%, height: 91.000%}
+  border: {enabled: true, color: $rule, weight: 1, radius: 0}

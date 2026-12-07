@@ -29,6 +29,23 @@ something that changes every frame). A step band draws every item it shows into 
 (`snapshot.py`) and slides the pictures, so a frame of the move is a few blits rather than a repaint of every item
 in every card; the real items come back when the move ends. Between moves it does nothing at all.
 
+## Sticky items
+
+An item with `sticky:` (a key, an expression or a bool, like `when:`) is pinned at the band's `sticky-slot` while the
+condition holds, and is shown even when its `when:` does not. It is queued as the next item to come in, slides like any
+other until it reaches the slot (at once for `last`), and then stays. The rest keep cycling through the remaining slots
+and slide under it. When the condition stops holding it rejoins the ring where it stands and slides off in turn.
+`sticky-slot` is `first` (the default), `last`, or a slot number (negative counts from the end). Several sticky items
+sit side by side from that slot.
+
+```yaml
+- type: band
+  sticky-slot: first
+  items:
+    - name: rainCard
+      sticky: at(environment.precipitation.precipitation, 1h) > 0.1 mm/hr
+```
+
 Nothing here raises. A band that is not on screen does not tick.
 """
 import math
@@ -41,7 +58,7 @@ from PySide6.QtWidgets import QGraphicsItem
 
 from LevityDash.lib.stateful import DefaultGroup, StateProperty
 from LevityDash.lib.ui import UILogger as guiLog, motion
-from LevityDash.lib.ui.frontends.PySide.Modules.Panel import Panel
+from LevityDash.lib.ui.frontends.PySide.Modules.Panel import Panel, _glassFaces
 from LevityDash.lib.ui.frontends.PySide.Modules.condition import parseSeconds
 from LevityDash.lib.ui.frontends.PySide.snapshot import Snapshot, renderSubtree
 from LevityDash.lib.ui.frontends.PySide.utils import itemLoader
@@ -72,6 +89,15 @@ def scrolls(count: int, visible: float) -> bool:
 	return count - 1 >= visible and count > 1
 
 
+def _pauseFaces(seconds: float) -> None:
+	"""Hold the glass face worker for `seconds` (0: let it go now)."""
+	try:
+		worker = _glassFaces()
+		worker.pause(seconds) if seconds > 0 else worker.resume()
+	except Exception:  # noqa: BLE001 - faces are a nicety
+		pass
+
+
 class Band(Panel, tag='band'):
 	_mode: str = 'step'
 	_visible: float = 3.0
@@ -83,20 +109,34 @@ class Band(Panel, tag='band'):
 	_speed: float = 0.25
 	_fps: float = 30.0
 	_cache: bool = True
+	_stickySlot: Any = 'first'
 
 	def __init__(self, *args, **kwargs):
 		self._position = 0.0
+		self._ring: list = []      # the items that cycle, in ring order (explicit: a sticky item is queued as the next in)
+		self._pinned: list = []    # the sticky items standing at the sticky slot, in the order they were pinned
+		self._queued: list = []    # sticky items on their way to the slot
 		self._started = 0.0
 		self._applied: dict = {}
 		self._moving = False
 		self._dwellTimer = QTimer()
 		self._dwellTimer.setSingleShot(True)
 		self._dwellTimer.timeout.connect(self._advance)
+		# Shortly before a step the pictures it will slide are drawn while nothing moves (`_preRender`), so the slide
+		# does not start with a 60-160 ms draw (the wall's stutter right before each slide).
+		self._preTimer = QTimer()
+		self._preTimer.setSingleShot(True)
+		self._preTimer.timeout.connect(self._preRender)
+		self._ready: dict = {}
+		self._readyKey = None
 		self._frameTimer = QTimer()
 		self._frameTimer.timeout.connect(self._frame)
 		self._animation: Optional[QVariantAnimation] = None
 		self._snapshots: dict = {}
+		self._liveGlass: set = set()  # glass cards that move live during a step
+		self._stepCached: list = []  # items given a cache for the length of a step
 		self._swiping = False
+		self._stepping = False  # a step is under way: see `glassHeld` on a border
 		self._swipeDirection = 0.0
 		self._swipeTimer = QTimer()
 		self._swipeTimer.setSingleShot(True)
@@ -110,24 +150,151 @@ class Band(Panel, tag='band'):
 	def choices(self) -> List[Panel]:
 		return [child for child in self.childItems() if isinstance(child, Panel) and hasattr(child, 'condition')]
 
+	@staticmethod
+	def _present(child: Panel) -> bool:
+		"""Whether an item is on the band at all: its `when:` holds, or it is sticky (sticky wins over `when:`)."""
+		return child.condition.holds or ((sticky := child.__dict__.get('_stickyCondition')) is not None and sticky.holds)
+
+	@staticmethod
+	def _isSticky(child: Panel) -> bool:
+		return (sticky := child.__dict__.get('_stickyCondition')) is not None and sticky.holds
+
 	@property
 	def shown(self) -> List[Panel]:
-		"""The items in the ring now: those whose `when:` holds (an item without one always does)."""
-		return [child for child in self.choices if child.condition.holds]
+		"""The items that cycle now, in ring order: those on the band that are not pinned."""
+		present = {child for child in self.choices if self._present(child)}
+		ring = [child for child in self._ring if child in present and child not in self._pinned]
+		# an item this has not seen yet (a fresh load, or an item that just appeared) joins at its place in the file
+		ring += [child for child in self.choices if child in present and child not in ring and child not in self._pinned]
+		return ring
+
+	@property
+	def pinned(self) -> List[Panel]:
+		return [child for child in self._pinned if self._present(child)]
 
 	def childConditionChanged(self, child: Panel) -> None:
-		"""An item's `when:` changed: it leaves or joins the ring, and the others close up around it."""
+		"""An item's `when:` or `sticky:` changed: it leaves or joins the ring, and the others close up around it."""
 		self._reflowShown()
 
 	def _reflowShown(self) -> None:
-		"""Hide the items whose `when:` fails. Each keeps its laid-out slot; `place` translates the rest to close the gap."""
-		shown = self.shown
+		"""Hide the items that are not on the band, and pin or release the sticky ones. Each item keeps its laid-out
+		slot; `place` translates the rest to close the gap."""
+		self._stopClock()
+		self._sync()
 		for child in self.choices:
-			child.setVisible(child in shown)
+			child.setVisible(self._present(child))
 		self._applied.clear()
-		if shown:
-			self._position %= len(shown)
 		self._restart()
+
+	def _rotate(self) -> None:
+		"""Put the ring at rest in position 0: a rotation of the list that looks the same."""
+		present = {child for child in self.choices if self._present(child)}
+		ring = [child for child in self._ring if child in present and child not in self._pinned] or self.shown
+		count = len(ring)
+		if count:
+			turn = int(round(self._position)) * self.sign
+			ring = [ring[(index + turn) % count] for index in range(count)]
+		self._ring, self._position = ring, 0.0
+
+	def _ringVisible(self, pinned: Optional[int] = None) -> float:
+		return max(self._visible - (len(self._pinned) if pinned is None else pinned), 1e-6)
+
+	def _blockStart(self, pinned: int) -> int:
+		"""The first slot of a block of `pinned` sticky items."""
+		whole = max(1, int(math.floor(self._visible + 1e-9)))
+		room = max(0, whole - pinned)
+		slot = self._stickySlot
+		if slot == 'first':
+			return 0
+		if slot == 'last':
+			return room
+		return min(room, slot) if slot >= 0 else max(0, whole + slot - pinned + 1)
+
+	@staticmethod
+	def _open(x: float, start: int, pinned: int) -> float:
+		"""A ring slot as a slot of the band, with room made for the block of pinned items at `start`.
+
+		Slots before the block stay; slots from it on move past it; the stretch between is stretched, so an item
+		crossing the block slides under it rather than jumping."""
+		if pinned == 0 or x <= start - 1:
+			return x
+		if x >= start:
+			return x + pinned
+		return x + pinned * (x - (start - 1))
+
+	def _slotsAt(self, position: float) -> dict:
+		"""Where each item on the band sits with the ring at `position`, as a slot of the band."""
+		ring = self.shown
+		count = len(ring)
+		pinned = self.pinned
+		k = len(pinned)
+		start = self._blockStart(k)
+		if count:
+			moving = scrolls(count, self._ringVisible(k))
+			xs = slots(count, position, self.sign) if moving else list(range(count))
+		else:
+			xs = []
+		where = {child: self._open(x, start, k) for child, x in zip(ring, xs)}
+		for index, child in enumerate(pinned):
+			where[child] = start + index
+		return where
+
+	def _sync(self) -> None:
+		"""Bring the ring and the pinned items in line with `sticky:`: queue an item that turned sticky as the next to
+		come in, pin it once it reaches the slot, and release it into the ring when it stops being sticky."""
+		self._rotate()
+		present = [child for child in self.choices if self._present(child)]
+		# an item that was out of the ring comes back where the file has it, after the item before it
+		ring = self.shown
+		known = set(self._ring)
+		for child in present:
+			if child in known or child in self._pinned or not self._ring:
+				continue
+			earlier = [c for c in self.choices[:self.choices.index(child)] if c in self._ring]
+			self._ring.insert(self._ring.index(earlier[-1]) + 1 if earlier else 0, child)
+			known.add(child)
+		sticky = [child for child in present if self._isSticky(child)]
+		before = self._slotsAt(0.0)
+		ring = list(self.shown)
+		released = [child for child in self._pinned if child not in sticky]
+		self._pinned = [child for child in self._pinned if child in sticky]
+		self._queued = [child for child in self._queued if child in sticky]
+		for child in released:
+			if child in present:  # it stands where it was and slides off with the others
+				ring.insert(min(len(ring), max(0, int(round(before.get(child, 0))))), child)
+		self._ring = ring
+		ring = self.shown
+		for child in sticky:
+			if child in self._pinned or child in self._queued:
+				continue
+			self._queued.append(child)
+			if child in ring:
+				ring.remove(child)
+			# the next one in: just past the last slot in view (or the one waiting before the start, going the other way)
+			ahead = int(math.ceil(self._ringVisible() - 1e-9)) if self.sign > 0 else len(ring)
+			ring.insert(min(len(ring), max(0, ahead)), child)
+		self._ring = ring
+		self._pinArrived()
+
+	def _pinArrived(self) -> None:
+		"""Pin each queued item that has reached the place the block grows into. The ring must be at rest."""
+		changed = False
+		for child in list(self._queued):
+			ring = self.shown
+			if child not in ring:
+				continue
+			k = len(self._pinned)
+			start = self._blockStart(k + 1)
+			# where it stands in the band now, with the block as it is
+			slot = self._slotsAt(self._position).get(child)
+			if slot is None or not start <= slot < start + k + 1:
+				continue
+			self._queued.remove(child)
+			self._ring = [item for item in ring if item is not child]
+			self._pinned.append(child)
+			changed = True
+		if changed:
+			self._applied.clear()
 
 	@property
 	def vertical(self) -> bool:
@@ -139,7 +306,7 @@ class Band(Panel, tag='band'):
 
 	@property
 	def running(self) -> bool:
-		return scrolls(len(self.shown), self._visible)
+		return scrolls(len(self.shown), self._ringVisible(len(self.pinned)))
 
 	@property
 	def position(self) -> float:
@@ -165,17 +332,15 @@ class Band(Panel, tag='band'):
 		if position is not None:
 			self._position = position
 		every = self.choices
-		children = [child for child in every if child.condition.holds]
-		count = len(children)
-		if count == 0:
+		placed = self._slotsAt(self._position)
+		if not placed:
 			return
 		length = self._length()
 		stride = self._stride() * length
-		moving = scrolls(count, self._visible)
-		where = slots(count, self._position, self.sign) if moving else list(range(count))
-		for index, child in enumerate(children):
+		moved = False
+		for child, slot in placed.items():
 			# Each item was laid out at its place in the file; a hidden one before it leaves a gap to close.
-			delta = round((where[index] - every.index(child)) * stride, 2)
+			delta = round((slot - every.index(child)) * stride, 2)
 			transform = QTransform.fromTranslate(0.0, delta) if self.vertical else QTransform.fromTranslate(delta, 0.0)
 			if (snapshot := self._snapshots.get(child)) is not None:
 				snapshot.setTransform(transform)  # mid-step: the picture moves, the real item waits for `_thaw`
@@ -184,6 +349,16 @@ class Band(Panel, tag='band'):
 				continue
 			self._applied[child] = delta
 			child.setTransform(transform)
+			if child in self._liveGlass:
+				moved = True
+		if moved and not self._stepping:
+			# A glass card's face is drawn by the sky layer behind the scene (`[Sky] gpu-glass`): it has to be told
+			# every frame, or the face follows the card a few times a second and the slide shows two frames. Not
+			# during a step: there the card carries its own face (`Border.glassHeld`), and a layer frame per slide
+			# frame is a whole-window composite (250 ms on the wall) that left a step with four frames in 2.5 s.
+			layer = getattr(self.scene(), 'skyLayer', None)
+			if layer is not None:
+				layer.update()
 
 	def afterSurface(self):
 		"""The band was sized or moved: translations are in pixels, so work them out again for the new length."""
@@ -206,6 +381,7 @@ class Band(Panel, tag='band'):
 		self._stopClock()
 		self.place(self._position if self.running else 0.0)
 		self._cacheChildren(self._cache and self._mode == 'continuous' and self.running)
+		self._warmCarriedFaces()
 		if not self._wanted():
 			return
 		if self._mode == 'continuous':
@@ -213,12 +389,74 @@ class Band(Panel, tag='band'):
 			if self._speed > 0:
 				self._frameTimer.start(max(1, int(1000 / max(self._fps, 1.0))))
 		else:
-			self._dwellTimer.start(int(max(self._dwell, 0.05) * 1000))
+			self._startDwell()
+
+	def _startDwell(self) -> None:
+		self._dwellTimer.start(int(max(self._dwell, 0.05) * 1000))
+		if self._cache and self._dwell > 1.5 and self._transition > 0:
+			self._preTimer.start(int((self._dwell - self.PRE_RENDER_S) * 1000))
+
+	PRE_RENDER_S = 0.7
+
+	def _nextStep(self):
+		count = len(self.shown)
+		step = self._stepSize if self._stepSize else max(1.0, math.floor(self._visible))
+		start = self._position
+		return count, start, start + step * self.sign
+
+	def _preRender(self) -> None:
+		"""Draw the pictures the next step will slide, now, while the band is still."""
+		self._dropReady()
+		if self._animation is not None or self._stepping or not self._wanted() or self.scene() is None:
+			return
+		try:
+			count, start, end = self._nextStep()
+			if count == 0:
+				return
+			scale = self._deviceScale()
+			only = self._onShowAt(start % count) | self._onShowAt(end % count)
+			# Drawn as the step will draw them: a glass card paints the face it carries (`Border.glassHeld`), not the
+			# nothing it paints while the sky layer draws its face.
+			self._stepping = True
+			try:
+				for child in only:
+					drawn = renderSubtree(child, scale)
+					if drawn is not None:
+						self._ready[child] = drawn
+			finally:
+				self._stepping = False
+			self._readyKey = (round(start, 4), scale)
+			self.scene().changed.connect(self._readyChanged)
+		except Exception:  # noqa: BLE001 - the step draws them itself then
+			log.debug('band could not draw ahead', exc_info=True)
+			self._dropReady()
+
+	def _readyChanged(self, regions) -> None:
+		"""Something repainted while the pictures wait: a card it touched is drawn again at the step."""
+		for child in list(self._ready):
+			try:
+				box = child.sceneBoundingRect()
+			except RuntimeError:
+				self._ready.pop(child, None)
+				continue
+			if any(box.intersects(region) for region in regions):
+				self._ready.pop(child, None)
+
+	def _dropReady(self) -> None:
+		if self._readyKey is not None:
+			try:
+				self.scene().changed.disconnect(self._readyChanged)
+			except Exception:  # noqa: BLE001 - not connected, or no scene
+				pass
+		self._ready, self._readyKey = {}, None
 
 	def _stopClock(self) -> None:
+		self._preTimer.stop()
+		self._dropReady()
 		self._dwellTimer.stop()
 		self._frameTimer.stop()
 		animation, self._animation = self._animation, None
+		self._stepping = False
 		if animation is not None:
 			animation.stop()
 			# A move cut short (an item's `when:` changed, the band was hidden, the dashboard reloaded)
@@ -242,7 +480,7 @@ class Band(Panel, tag='band'):
 
 	def _advance(self) -> None:
 		if not self._wanted():
-			self._dwellTimer.start(int(max(self._dwell, 0.05) * 1000))  # look again later; costs nothing
+			self._startDwell()  # look again later; costs nothing
 			return
 		try:
 			count = len(self.shown)
@@ -251,6 +489,9 @@ class Band(Panel, tag='band'):
 			if self._transition <= 0:
 				self._arrive(end % count)
 				return
+			# A glass card cannot be drawn into a picture while the sky layer draws its face, so a step moves it
+			# live: the border then paints the face it carries instead (see `Border.glassHeld`), for its length.
+			self._stepping = True
 			animation = QVariantAnimation()
 			animation.setStartValue(float(start))
 			animation.setEndValue(float(end))
@@ -259,9 +500,15 @@ class Band(Panel, tag='band'):
 			animation.valueChanged.connect(lambda value: self.place(float(value) % count))
 			animation.finished.connect(lambda: self._arrive(end % count))
 			self._animation = animation
-			self._freeze()
+			self._prepareFaces(end % count)
+			# Only the cards on show at either end of the step are drawn into pictures (the step is at most a screen
+			# wide): the rest are off screen the whole way, move live and cost nothing. Drawing all of them was half
+			# the 60-160 ms `_freeze` the wall paid right before each slide.
+			self._freeze(only=self._onShowAt(start % count) | self._onShowAt(end % count))
+			_pauseFaces(self._transition + 0.2)  # a face build takes the GIL in stretches: not during the slide
 			animation.start()
 		except Exception:
+			self._stepping = False
 			log.exception('band could not step; stopping it')
 
 	# section swipe
@@ -333,10 +580,75 @@ class Band(Panel, tag='band'):
 		return settled
 
 	def _arrive(self, position: float) -> None:
+		_pauseFaces(0)
 		self._animation = None
+		self._stepping = False  # the cards land with the layer's own faces again
 		self._thaw()
-		self.place(position)
-		self._dwellTimer.start(int(max(self._dwell, 0.05) * 1000))
+		self._position = position
+		if self._queued:
+			self._rotate()
+			self._pinArrived()
+		self.place()
+		self._startDwell()
+		# Once this step's faces have landed, build the faces the next step brings in from off screen, at the place they
+		# will land: they then slide in already wearing them instead of a stale face or the plain stand-in.
+		QTimer.singleShot(int(min(4.0, max(0.5, self._dwell / 3)) * 1000), self._prepareAhead)
+
+	def _prepareAhead(self) -> None:
+		if self._animation is not None or self._stepping or not self.running or self.scene() is None:
+			return
+		count = len(self.shown)
+		if count == 0:
+			return
+		step = self._stepSize if self._stepSize else max(1.0, math.floor(self._visible))
+		self._prepareFaces((self._position + step * self.sign) % count, ahead=True)
+
+	def _prepareFaces(self, position: float, ahead: bool = False) -> None:
+		"""Ask each glass card that will be on show at `position` for its face there.
+
+		A face is built on a worker in a few hundred ms (seconds for a whole band on the wall), and used to be asked
+		for only after the card landed and sat still: for a second or more after every step the cards showed the face
+		from where they came from, then changed one by one. A step calls this as it starts; `_prepareAhead` calls it
+		well before (`ahead`: the faces are only kept, and a card on show keeps the face for where it is until it lands).
+		A card coming in whose face is from somewhere else (built minutes ago under another sky, or from the smeared
+		edge of the picture) drops it for the stand-in (`Border._paintStandIn`) rather than slide in a different shade.
+		"""
+		scene = self.scene()
+		if scene is None or not hasattr(scene, 'groundArray'):
+			return
+		before = self._position
+		borders = [item for child in self.shown for item in [child, *self._descendants(child)] if hasattr(item, 'prepareFace')]
+		offScreen = set()
+		for item in borders:
+			rect = item.path().boundingRect()
+			if not item._onScene(scene, rect, item.mapToScene(rect.topLeft())):
+				offScreen.add(item)
+		try:
+			self.place(position)
+			for item in borders:
+				try:
+					item.prepareFace(dropStale=item in offScreen and not ahead, ahead=ahead)
+				except Exception:  # noqa: BLE001 - a face is a nicety, never take the band down
+					log.debug('glass face could not be prepared', exc_info=True)
+		finally:
+			self.place(before)
+
+	def _warmCarriedFaces(self) -> None:
+		"""Ask each card's border for the face it carries through a step, now rather than mid-slide.
+
+		Building one reads the sky back, a GPU stall of a second or more the first time on the wall, so the first
+		one must land while the dashboard is loading and never inside a step. Once a card has a face this asks for
+		nothing (`Border.carriedFace`).
+		"""
+		for child in self.shown:
+			for item in [child, *self._descendants(child)]:
+				warm = getattr(item, 'carriedFace', None)
+				if warm is None:
+					continue
+				try:
+					warm()
+				except Exception:  # noqa: BLE001 - a face is a nicety, never take the band down
+					pass
 
 	def _deviceScale(self) -> float:
 		"""Device pixels per scene unit on the sharpest view showing this band."""
@@ -357,16 +669,47 @@ class Band(Panel, tag='band'):
 				pass
 		return any(Band._hasGlass(child) for child in item.childItems())
 
-	def _freeze(self) -> None:
+	def _onShowAt(self, position: float) -> set:
+		"""The items that are (even partly) inside the band with it at `position`. Worked out, not placed: moving the
+		items there and back marks them changed, which threw away the pictures drawn ahead (`_preRender`)."""
+		every = self.choices
+		stride = self._stride() * self._length()
+		area = self.sceneBoundingRect()
+		shown = set()
+		for child, slot in self._slotsAt(position).items():
+			if child in self._pinned:
+				continue  # it stands still: it is never one of the pictures that slide
+			delta = round((slot - every.index(child)) * stride, 2) - child.transform().dx() - child.transform().dy()
+			box = child.sceneBoundingRect().translated(0.0, delta) if self.vertical else child.sceneBoundingRect().translated(delta, 0.0)
+			if box.intersects(area):
+				shown.add(child)
+		return shown
+
+	def _freeze(self, only: Optional[set] = None) -> None:
 		"""Before a step: draw each item once and slide the pictures, so a frame is a few blits instead of
-		repainting every item in every card. An item that cannot be drawn this way (it has an effect) moves live."""
+		repainting every item in every card. An item that cannot be drawn this way (it has an effect) moves live,
+		and so does one not in `only` (given: the items on show at some point of the step)."""
 		self._thaw()
+		ready = self._ready if self._readyKey == (round(self._position, 4), self._deviceScale()) else {}
+		self._dropReady()
 		if not self._cache:
 			return
 		scale = self._deviceScale()
 		for child in self.shown:
-			if self._hasGlass(child):
-				continue  # its face is painted by the sky layer, so it must move live
+			if only is not None and child not in only:
+				continue
+			if child in ready and self._stepping:
+				self._snapshots[child] = Snapshot(child, *ready[child])
+				continue
+			if self._hasGlass(child) and not self._stepping:
+				# Its face is painted by the sky layer, so it moves live; its contents move as cached pictures
+				# (a translation of a device-coordinate cache is a blit), so a frame does not repaint every text.
+				self._liveGlass.add(child)
+				for item in [child, *self._descendants(child)]:
+					if item.cacheMode() == QGraphicsItem.CacheMode.NoCache and item.graphicsEffect() is None:
+						item.setCacheMode(QGraphicsItem.CacheMode.DeviceCoordinateCache)
+						self._stepCached.append(item)
+				continue
 			try:
 				drawn = renderSubtree(child, scale)
 			except Exception:
@@ -375,8 +718,21 @@ class Band(Panel, tag='band'):
 			if drawn is not None:
 				self._snapshots[child] = Snapshot(child, *drawn)
 
+	@staticmethod
+	def _descendants(item):
+		for child in item.childItems():
+			yield child
+			yield from Band._descendants(child)
+
 	def _thaw(self) -> None:
 		"""Put the real items back where the pictures were."""
+		cached, self._stepCached = self._stepCached, []
+		for item in cached:
+			try:
+				item.setCacheMode(QGraphicsItem.CacheMode.NoCache)
+			except RuntimeError:
+				pass  # deleted meanwhile
+		self._liveGlass = set()
 		if not self._snapshots:
 			return
 		snapshots, self._snapshots = self._snapshots, {}
@@ -626,6 +982,27 @@ class Band(Panel, tag='band'):
 		if not 1 <= number <= 120:
 			raise ValueError('fps is between 1 and 120')
 		return number
+
+	@StateProperty(key='sticky-slot', default='first', allowNone=False, sortOrder=70)
+	def stickySlot(self) -> str | int:
+		"""Where an item with `sticky:` stands while it is sticky: `first` (the default), `last`, or a slot number (0 is the first; negative counts from the end)."""
+		return self._stickySlot
+
+	@stickySlot.setter
+	def stickySlot(self, value):
+		self._stickySlot = value
+		self._reflowShown()
+
+	@stickySlot.decode
+	def stickySlot(self, value):
+		if isinstance(value, bool):
+			raise ValueError('sticky-slot is first, last or a slot number')
+		if isinstance(value, (int, float)) or (isinstance(value, str) and value.strip().lstrip('-').isdigit()):
+			return int(value)
+		key = str(value).strip().casefold()
+		if key not in ('first', 'last'):
+			raise ValueError(f'sticky-slot is {value!r}; it is first, last or a slot number')
+		return key
 
 	@StateProperty(default=True, allowNone=False, sortOrder=69)
 	def cache(self) -> bool:

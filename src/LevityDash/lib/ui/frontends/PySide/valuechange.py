@@ -1117,6 +1117,8 @@ class _Goo(_Effect):
 	#: The blur at its widest, as a share of the text's height.
 	BLUR = 0.09
 	GAIN = 40.0
+	#: The liquid's movement (`lib/ui/liquidmorph.MORPHS`); each liquid change style is this class with another.
+	MORPH = 'goo'
 
 	def begin(self):
 		import numpy as np
@@ -1132,7 +1134,7 @@ class _Goo(_Effect):
 		# change runs milk into milk. (Its item paints no glyphs, so its brush is empty and flat frames came out black.)
 		layer = next((l for l in getattr(item, '_effectLayers', ()) if l.effect is not None and l.effect.style == 'goo'), None)
 		if layer is not None:
-			built = layer.gooTransition(layer.silhouette(old), layer.silhouette(new), frames, self.BLUR)
+			built = layer.gooTransition(layer.silhouette(old), layer.silhouette(new), frames, self.BLUR, self.MORPH)
 			if built is not None:
 				self._make, ctx = built
 				self.pixmaps = [None] * frames
@@ -1154,6 +1156,25 @@ class _Goo(_Effect):
 				self.children.append(self.shown)
 				self.index = 0
 				item.setOpacity(0.0)
+				# Each lit frame costs tens of ms (more on the display's 2014 CPU): made in the paint it stalled every
+				# other animation and the melt itself jumped (Neal, 12-06). Make them on a thread, in order; a frame
+				# not ready yet keeps the last one shown.
+				self._ready = {}
+				arrays = getattr(self._make, 'arrays', None)
+				if arrays is not None:
+					import threading
+					stop = self._stop = threading.Event()
+					ready = self._ready
+
+					def work():
+						for i in range(1, frames):
+							if stop.is_set():
+								return
+							try:
+								ready[i] = arrays(i)
+							except Exception:  # noqa: BLE001 - the frame is then made on demand as before
+								return
+					threading.Thread(target=work, name='goo-frames', daemon=True).start()
 				return
 		rect = old.boundingRect().united(new.boundingRect())
 		height = max(new.boundingRect().height(), old.boundingRect().height(), 1e-6)
@@ -1186,20 +1207,11 @@ class _Goo(_Effect):
 		brush = item.brush() if item.brush().style() != Qt.BrushStyle.NoBrush else QBrush(item.pen().color())
 		colour = QColor(ink) if ink is not None else brush.color()
 		rgb = np.array([colour.red(), colour.green(), colour.blue()], np.float32) / 255
-		radius = self.BLUR * height * scale
+		from LevityDash.lib.ui.liquidmorph import Morph
+		shapes = Morph(self.MORPH, a, b, height * scale, self.BLUR)
 		self.pixmaps = []
 		for i in range(frames):
-			t = i / (frames - 1)
-			k = _smooth(t)
-			if i == 0:
-				alpha = a
-			elif i == frames - 1:
-				alpha = b
-			else:
-				mix = a * (1 - k) + b * k
-				blurred = _blur(mix, max(1.0, radius * math.sin(math.pi * t)))
-				cut = 0.3 * max(1 - k, k)
-				alpha = np.clip((blurred - cut) * self.GAIN + 0.5, 0, 1)
+			alpha = shapes.shape(i / (frames - 1))
 			total = alpha * colour.alphaF()
 			rgba = np.zeros((h, w, 4), np.uint8)
 			rgba[..., :3] = (rgb * total[..., None] * 255 + .5).astype(np.uint8)  # premultiplied
@@ -1218,10 +1230,32 @@ class _Goo(_Effect):
 		self.index = 0
 		item.setOpacity(0.0)
 
+	def end(self):
+		stop = getattr(self, '_stop', None)
+		if stop is not None:
+			stop.set()  # the worker making frames stops after the one it is on
+		super().end()
+
 	def frame(self, t):
 		index = min(len(self.pixmaps) - 1, int(t * len(self.pixmaps)))
 		if index != self.index:
 			self.index = index
+			if self.pixmaps[index] is None and getattr(self, '_stop', None) is not None:
+				made = self._ready.pop(index, None)
+				if made is None:
+					# Not made yet: show the latest that is, rather than stall the GUI thread for it.
+					back = next((j for j in range(index, -1, -1) if self.pixmaps[j] is not None or j in self._ready), None)
+					if back is None or back == self.index:
+						return
+					index = self.index = back
+					if self.pixmaps[back] is None:
+						made = self._ready.pop(back)
+				if made is not None:
+					made = self._make.pixmaps(made)
+					if isinstance(made, tuple):
+						self.pixmaps[index], self.grounds[index] = made
+					else:
+						self.pixmaps[index] = made
 			if self.pixmaps[index] is None:   # a lit goo frame, made the first time it is shown
 				made = self._make(index)
 				if isinstance(made, tuple):
@@ -1252,8 +1286,16 @@ EFFECTS = {
 	'count': _Count,
 	'drum': _Drum,
 	'goo': _Goo,
+	'blob': type('_Blob', (_Goo,), {'MORPH': 'blob'}),
+	'morph': type('_Morph', (_Goo,), {'MORPH': 'morph'}),
+	'drip': type('_Drip', (_Goo,), {'MORPH': 'drip'}),
+	'fill': type('_Fill', (_Goo,), {'MORPH': 'fill'}),
+	'boil': type('_Boil', (_Goo,), {'MORPH': 'boil'}),
 	'crossfade': _Crossfade,
 }
+
+#: The liquids `shuffle` picks from.
+SHUFFLE = ('blob', 'morph', 'drip', 'fill', 'boil', 'goo')
 
 #: `stagger` swaps these styles for their character-by-character versions.
 STAGGERED = {'fade': _Staggered, 'slide': _StaggeredSlide, 'blur': _StaggeredBlur}
@@ -1290,6 +1332,11 @@ class ChangeAnimator:
 		if not isValid(item) or before.path.isEmpty():
 			return
 		style = spec.style
+		if style == 'shuffle':
+			# a different liquid each change, never the same one twice in a row
+			import random
+			choices = [s for s in SHUFFLE if s != getattr(self, '_lastShuffle', None)]
+			style = self._lastShuffle = random.choice(choices)
 		if getattr(item, '_warpActive', False):
 			style = WARP_FALLBACK.get(style, style)
 		if style == 'delta' and deltaText(before.text, text) is None:
@@ -1328,3 +1375,17 @@ class ChangeAnimator:
 		effect, self.effect = self.effect, None
 		if effect is not None:
 			effect.end()
+			self._dropCache()
+
+	def _dropCache(self):
+		"""Throw away the item's cached picture. A roll swaps the outline twice (changed glyphs out, then back in),
+		and a pixmap cached in between would keep showing the digit-less outline: the real window, which paints
+		through the cache, then lacks the digit while a scene render, which does not, shows it."""
+		item = self.item
+		if not isValid(item):
+			return
+		mode = item.cacheMode()
+		if mode != QGraphicsItem.CacheMode.NoCache:
+			item.setCacheMode(QGraphicsItem.CacheMode.NoCache)
+			item.setCacheMode(mode)
+		item.update()

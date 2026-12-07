@@ -294,7 +294,11 @@ class LevityScene(RendererScene):
 
 		With the cloud sky layer (`[Sky] clouds`) that is the sky as drawn, clouds, stars and contrails included;
 		otherwise the ground (colour, gradient and stars, without any item)."""
+		import os
+		import time
 		import numpy as np
+		_debug = os.environ.get('LEVITY_GLASS_DEBUG', '')
+		_t0 = time.perf_counter()
 		rect = self.sceneRect()
 		size = (max(1, round(rect.width()*scale)), max(1, round(rect.height()*scale)))
 		layer = getattr(self, 'skyLayer', None)
@@ -306,8 +310,12 @@ class LevityScene(RendererScene):
 			generation = self._skyGeneration
 			key = (self.groundVersion, generation, scale, rect.getRect())
 			if cache is None or cache[0] != key:
+				_t1 = time.perf_counter()
 				raw = np.frombuffer(sky.constBits(), np.uint8).reshape(sky.height(), sky.bytesPerLine()//4, 4)[:, :sky.width(), :3]
+				_t2 = time.perf_counter()
 				ground = raw.astype(np.float32)/255
+				if _debug:
+					print(f'[ground] {size[0]}x{size[1]} readback {(_t2 - _t0) * 1000:.0f} ms, float {(_t2 - _t0) * 1000:.0f}->{(time.perf_counter() - _t1) * 1000:.0f} ms, total {(time.perf_counter() - _t0) * 1000:.0f} ms', flush=True)
 				if layer is not None and hasattr(layer, 'applyGrid'):
 					layer.applyGrid(ground, scale)
 				self._groundArray = cache = (key, ground)
@@ -328,6 +336,33 @@ class LevityScene(RendererScene):
 			self._groundArray = cache = (key, raw.astype(np.float32)/255)
 		return cache[1]
 
+	BLURRED_STEP = 4  # the stand-in face is read from a quarter-size copy: it is blurred anyway
+
+	def blurredGround(self):
+		"""(QImage, scale) of the ground behind glass, blurred at quarter size: what a moving glass card shows while
+		its real face (lens, rim, at its new place) is being built. Cropping it is one `drawImage`, so a card can
+		slide over the sky without dragging the old patch of sky along (Neal, 12-06)."""
+		import numpy as np
+		cache = getattr(self, '_groundArray', None)
+		key = (self.groundVersion, self._skyGeneration, None if cache is None else cache[0])
+		kept = getattr(self, '_blurredGround', None)
+		if kept is not None and kept[0] == key:
+			return kept[1], kept[2]
+		if cache is None:
+			self.groundArray(1.0)
+			cache = self._groundArray
+		ground = cache[1]
+		scale = ground.shape[1] / max(1.0, self.sceneRect().width())
+		from LevityDash.lib.ui.glass import boxBlur
+		small = boxBlur(np.ascontiguousarray(ground[::self.BLURRED_STEP, ::self.BLURRED_STEP]), 4)
+		h, w = small.shape[:2]
+		pixels = np.empty((h, w, 4), np.uint8)
+		pixels[..., :3] = np.clip(small * 255, 0, 255)
+		pixels[..., 3] = 255
+		image = QImage(pixels.data, w, h, w*4, QImage.Format_RGBA8888).copy()
+		self._blurredGround = (key, image, scale / self.BLURRED_STEP)
+		return image, scale / self.BLURRED_STEP
+
 	_skyGeneration = 0
 
 	def skyChanged(self):
@@ -337,6 +372,13 @@ class LevityScene(RendererScene):
 		queue = [b for b in list(self.glassBorders)]
 		queue.sort(key=lambda b: (b.mapToScene(0, 0).y(), b.mapToScene(0, 0).x()) if b.scene() is self else (0, 0))
 		self._glassQueue = queue
+		for border in queue:
+			try:
+				# A picture the card can carry through a band step, when the sky layer is drawing its face
+				# (`Border.glassHeld`): built here, on a worker, rather than in the middle of a slide.
+				border.carriedFace()
+			except Exception:  # noqa: BLE001 - a face is a nicety, never break the sky
+				pass
 		self._glassStep()
 
 	def _glassStep(self):
@@ -367,6 +409,12 @@ class LevityScene(RendererScene):
 		self.invalidate(self.sceneRect(), QGraphicsScene.SceneLayer.BackgroundLayer)
 		for view in self.views():
 			view.viewport().update()
+			layer = getattr(view, 'canvasLayer', None)
+			if layer is not None:  # the Canvas Painter renderer keeps the ground in its retained picture
+				if getattr(self, 'skyLayer', None) is None:
+					layer.invalidate()
+				else:  # the sky redraws its own ground (`CloudSky._groundImages`, keyed on `groundVersion`); the items' picture has none
+					layer.update()
 
 	def _themeChanged(self, active):
 		self.refreshBackdrop()
@@ -402,6 +450,10 @@ class LevityScene(RendererScene):
 			return
 		self._nightDim = amount
 		self.update()
+		for view in self.views():
+			layer = getattr(view, 'canvasLayer', None)
+			if layer is not None:
+				layer.invalidate()
 
 	def drawForeground(self, painter, rect):
 		super().drawForeground(painter, rect)
@@ -421,20 +473,25 @@ class LevityScene(RendererScene):
 				self._occluders = None
 		return path
 
-	def _drawStars(self, painter, rect):
-		"""The real sky over a ground that has `stars:` (`lib/skymap.py`), faded in with the dark and thinned by cloud.
-		One blit of a pixmap that is rebuilt every few minutes."""
+	def starPixmap(self, scale: float):
+		"""The star layer's picture for the ground (`lib/ui/colors/starsky.py`), at `scale` device pixels per scene unit,
+		or None when the ground has no `stars:` or it is too light to show them. It starts at the scene's top left."""
 		if backdrop.starLimit(self._backdropSpec) is None:
-			return
+			return None
 		alpha = backdrop.skyAlpha(self._backdropValue, self._backdropHaze)
 		if alpha < 0.01:
-			return
+			return None
 		from LevityDash.lib.ui.colors.starsky import StarLayer
 		if getattr(self, '_starLayer', None) is None:
 			self._starLayer = StarLayer(self.refreshBackdrop)
+		return self._starLayer.pixmap(self.sceneRect(), scale, self._backdropSpec, self._backdropValue, self._backdropHaze, self._starOcclusion())
+
+	def _drawStars(self, painter, rect):
+		"""The real sky over a ground that has `stars:` (`lib/skymap.py`), faded in with the dark and thinned by cloud.
+		One blit of a pixmap that is rebuilt every few minutes."""
 		scale = painter.worldTransform().m11() * (painter.device().devicePixelRatioF() if painter.device() else 1.0)
 		scene = self.sceneRect()
-		pixmap = self._starLayer.pixmap(scene, scale, self._backdropSpec, self._backdropValue, self._backdropHaze, self._starOcclusion())
+		pixmap = self.starPixmap(scale)
 		if pixmap is None:
 			return
 		painter.save()
@@ -554,7 +611,9 @@ class LevitySceneView(QGraphicsView):
 		LevityDashboard.load_dashboard = self.load
 		self.lastEventTime = perf_counter()
 		super(LevitySceneView, self).__init__(*args, **kwargs)
-		opengl = userConfig.getOrSet('QtOptions', 'openGL', True, userConfig.getboolean)
+		# OpenGL measured slower than raster on both Macs tried (an M2 Pro and the wall's Intel, 12-06), so the
+		# default here is raster on macOS; elsewhere the setting, and its old default, are unchanged.
+		opengl = userConfig.getOrSet('QtOptions', 'openGL', sys.platform != 'darwin', userConfig.getboolean)
 		# 'canvas' draws the scene on the GPU with Qt Canvas Painter (a layer under this view, see
 		# canvas/); this view then only handles input. Optional: falls back to QPainter with a warning.
 		# 'skia' does the same with Skia on OpenGL (skia/), which has real blur and every blend mode.
@@ -566,7 +625,8 @@ class LevitySceneView(QGraphicsView):
 			opengl = False
 		# `[Sky] clouds`: a cloud sky layer under this view (canvas/cloudsky.py). The view must be a plain, translucent
 		# QPainter viewport to show it, so no OpenGL viewport.
-		self.cloudSky = not self.canvasMode and canvas.cloudsWanted()
+		# With the canvas renderer the sky joins the scene layer (one widget draws the whole frame); skia has no sky.
+		self.cloudSky = self.gpuRenderer != 'skia' and canvas.cloudsWanted()
 		if self.cloudSky:
 			opengl = False
 		QApplication.instance().resizeFinished = self.resizeFinished
@@ -605,6 +665,9 @@ class LevitySceneView(QGraphicsView):
 		self.graphicsScene = LevityScene(self)
 		self.setScene(self.graphicsScene)
 		LevityDashboard.scene = self.graphicsScene
+		from LevityDash.lib.ui.frontends.PySide import dirtyprobe, pacing
+		self.dirtyProbe = dirtyprobe.install(self)
+		self.pacingProbe = pacing.install(self)
 		self.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
 		self.setVerticalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
 		self.setResizeAnchor(QGraphicsView.ViewportAnchor.AnchorUnderMouse)
@@ -782,6 +845,8 @@ class LevitySceneView(QGraphicsView):
 
 	def load(self):
 		self.graphicsScene.base.loadDefault()
+		from .Modules import LiveReload
+		LiveReload.install(self.graphicsScene.base)
 
 	@property
 	def dpi(self):
@@ -1391,7 +1456,14 @@ class LevityMainWindow(QMainWindow):
 		holder = QWidget(self)
 		grid = QGridLayout(holder)
 		grid.setContentsMargins(0, 0, 0, 0)
-		self.canvasLayer = Layer(view, holder)
+		if view.gpuRenderer == 'canvas' and getattr(view, 'cloudSky', False):
+			# One QCanvasPainterWidget draws the whole frame: the sky (ground, clouds, stars, contrails), liquid glass
+			# faces, then the items. The scene finds the sky as `scene.skyLayer` (`CloudSky.bind`).
+			from LevityDash.lib.ui.frontends.PySide.canvas.cloudsky import CloudSky
+			self.canvasLayer = Layer(view, holder, sky=CloudSky(view, holder))
+			self.skyLayer = self.canvasLayer.sky
+		else:
+			self.canvasLayer = Layer(view, holder)
 		view.canvasLayer = self.canvasLayer
 		view.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
 		view.viewport().setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
@@ -1408,10 +1480,8 @@ class LevityMainWindow(QMainWindow):
 		grid = QGridLayout(holder)
 		grid.setContentsMargins(0, 0, 0, 0)
 		self.skyLayer = CloudSkyLayer(view, holder)
-		# Cards look for the layer on the scene, not the window: without this they cannot tell that the GPU already
-		# draws their face, and each one paints its own CPU face on top of the glass.
-		if view.scene() is not None:
-			view.scene().skyLayer = self.skyLayer
+		# Cards look for the sky on the scene (`bind` sets it), not the window: without this they cannot tell that the
+		# GPU already draws their face, and each one paints its own CPU face on top of the glass.
 		view.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
 		view.viewport().setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
 		view.viewport().setAutoFillBackground(False)

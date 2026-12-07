@@ -59,33 +59,45 @@ _figures = itertools.count(1)
 
 
 def mini(key, geom, color=None, gradient=None, hours=12, past=False, lo=None, hi=None, opacity=0.6, fill=0.25, top='55%',
-         bottom='2%', weight=0.45, glow=None, kind='plot', smooth=True):
-	"""A graph with no labels, to sit behind a number or stand as a sparkline."""
-	plot = {'type': kind, 'weight': weight, 'opacity': opacity}
-	if kind == 'plot' and fill:
-		plot['fill'] = {'opacity': fill, 'fade': True}
-	if kind == 'bar':
-		plot.pop('weight')
-		plot['width'] = 0.72
-	if gradient:
-		plot['gradient'] = gradient
+         bottom='2%', weight=0.45, glow=None, kind='plot', smooth=True, layers=None, rule=None, indicator=None):
+	"""A graph with no labels, to sit behind a number or stand as a sparkline.
+
+	`layers` draws a cascade of series of one quantity instead of `key` (see `Graph.Figure.layers`); `rule`
+	adds a faint line at a value (a horizon at 0); `indicator` sets the now line.
+	"""
+	fig = {'figure': f'fig{next(_figures)}', 'margins': {'top': top, 'bottom': bottom}}
+	if layers:
+		fig['layers'] = layers
 	else:
-		plot['color'] = color or '$accent'
-	if glow:
-		plot['glow'] = glow
-	item = {'plot': plot}
-	if not smooth:
-		item['smooth'] = False
-	fig = {'figure': f'fig{next(_figures)}', 'margins': {'top': top, 'bottom': bottom}, key: item}
+		plot = {'type': kind, 'weight': weight, 'opacity': opacity}
+		if kind == 'plot' and fill:
+			plot['fill'] = {'opacity': fill, 'fade': True}
+		if kind == 'bar':
+			plot.pop('weight')
+			plot['width'] = 0.72
+		if gradient:
+			plot['gradient'] = gradient
+		else:
+			plot['color'] = color or '$accent'
+		if glow:
+			plot['glow'] = glow
+		item = {'plot': plot}
+		if not smooth:
+			item['smooth'] = False
+		fig[key] = item
+	if rule is not None:
+		fig['rule'] = rule
 	if lo is not None:
 		fig['min'] = lo
 	if hi is not None:
 		fig['max'] = hi
-	return {'type': 'mini-graph', 'geometry': geom,
-	        'timeframe': ({'hours': hours, 'lookback': {'hours': hours * 2}, 'offset': {'hours': -hours}} if past
-		                      else {'hours': hours, 'lookback': {'hours': 0}, 'offset': {'hours': 0}}),
-	        'annotations': {'dayLabels': {'enabled': False}, 'hourLabels': {'enabled': False}, 'lines': {'enabled': False}},
-	        'indicator': {'opacity': 0}, 'figures': [fig]}
+	graph = {'type': 'mini-graph', 'geometry': geom,
+	         'timeframe': ({'hours': hours, 'lookback': {'hours': hours * 2}, 'offset': {'hours': -hours}} if past
+	                       else {'hours': hours, 'lookback': {'hours': 0}, 'offset': {'hours': 0}}),
+	         'annotations': {'dayLabels': {'enabled': False}, 'hourLabels': {'enabled': False}, 'lines': {'enabled': False}},
+	         'indicator': ({'opacity': 0} if indicator is None else indicator),
+	         'figures': [fig]}
+	return graph
 
 
 def card(name, geom, items, fill='$surface', radius='22px', pad=(5, 6), **kw):

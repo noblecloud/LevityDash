@@ -11,7 +11,7 @@ lit rim and a reflection of what is just outside (see `_liquid`).
 from __future__ import annotations
 
 import math
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any, Optional
 
 import numpy as np
@@ -21,6 +21,8 @@ __all__ = ('Glass', 'decode', 'render', 'STYLES')
 STYLES = ('frost', 'liquid')
 
 #: What liquid glass starts from where its mapping says nothing.
+#: How far the haze leans to the light's colour (the rest stays the plain grey Neal picked, 12-06).
+HAZE_COLOR = 0.35
 LIQUID = {'tint': (1.0, 1.0, 1.0), 'tintAmount': 0.22, 'blur': 0.003, 'haze': 0.5}
 
 
@@ -38,10 +40,12 @@ class Glass:
 	saturate: float = 1.5                                     # liquid: colour boost of what shows through, as Apple's glass does
 	zoom: float = 1.06                                         # liquid: over 1 the whole pane magnifies a little, as a lens
 	light: tuple[float, float] = (-0.672, -0.740)              # screen direction toward the light (y down); the rim facing it shines. Set from the sun by the card
+	color: tuple[float, float, float] = (1.0, 1.0, 1.0)       # the sky's light (`light.sky`): the rim shines in it and the haze leans to it
 	haze: float = 0.0                                         # liquid: milky haze, thickest at the rim and the top, fading to clear inside
+	rain: Any = field(default=None, compare=False)            # rain on the pane (`lib/ui/rainglass.py`): None, 'auto' (the live rain rate) or a fixed 0..1; not part of the face
 
 	def key(self) -> tuple:
-		return (self.style, self.tint, self.tintAmount, self.blur, self.refraction, self.shine, self.depth, self.bend, self.dispersion, self.saturate, self.zoom, self.haze, self.light)
+		return (self.style, self.tint, self.tintAmount, self.blur, self.refraction, self.shine, self.depth, self.bend, self.dispersion, self.saturate, self.zoom, self.haze, self.light, self.color)
 
 
 def decode(value: Any) -> Glass | None:
@@ -68,6 +72,15 @@ def decode(value: Any) -> Glass | None:
 			if number < 0:
 				raise ValueError(f'glass {key} cannot be negative')
 			fields[name] = number
+	if value.get('rain') not in (None, False, 'off', 'none'):
+		rain = value['rain']
+		if rain is True or str(rain).casefold() == 'auto':
+			fields['rain'] = 'auto'
+		else:
+			number = float(rain)
+			if not 0 <= number <= 1:
+				raise ValueError('glass rain is auto or a number from 0 to 1')
+			fields['rain'] = number
 	if style == 'liquid' and 'refraction' in fields and 'bend' not in fields:
 		# The old knob, how far in the rim reached as a share of the short side, as the bevel's own bend.
 		fields['bend'] = fields['refraction'] / fields.get('depth', Glass.depth)
@@ -266,10 +279,10 @@ def _liquid(big, pad, w, h, rad, sdf, glass: Glass, short, squircle, collect: Op
 	grey = (out @ np.array((.2126, .7152, .0722), np.float32))[..., None]
 	out = np.clip(grey + (out - grey) * glass.saturate, 0, 1)
 	# Not one flat stain (Neal: "it just looks so uniform"): the bevel stays clearest so what it bends shows, the
-	# colour is densest just inside it and thins toward the middle so the sky reads through, and the pane is lit a
+	# colour is densest just inside it and thins only a little toward the middle, so the card keeps its own colour (Neal, 12-07), and the pane is lit a
 	# little from the light's side and falls off away from it.
 	inner = np.exp(np.minimum(sdf, 0) / (.18 * short))
-	amount = glass.tintAmount * ((1 - x) * 0.4 + x * (0.45 + 0.55 * inner))
+	amount = glass.tintAmount * ((1 - x) * 0.4 + x * (0.85 + 0.15 * inner))
 	out = out * (1 - amount[..., None]) + np.array(glass.tint, np.float32) * amount[..., None]
 	lx, ly = glass.light
 	norm = math.hypot(lx, ly) or 1.0
@@ -283,14 +296,16 @@ def _liquid(big, pad, w, h, rad, sdf, glass: Glass, short, squircle, collect: Op
 		# middle and read as a fuzzy white square (Neal, 12-06); now a faint veil, a little more toward the top.
 		# Smoky (Neal, 12-06): "gray, just haze": an even grey veil, not white and no pattern.
 		mist = (glass.haze * (.16 * x * x + .10 * top * x))[..., None]
-		out = out * (1 - mist) + .62 * mist
+		veil = .62 * (1 + (np.array(glass.color, np.float32) - 1) * HAZE_COLOR)
+		out = out * (1 - mist) + veil * mist
 	if glass.shine > 0:
 		# Specular light (a bright line hugging the rim, brightest where it faces an upper-left key light) and a
 		# hairline edge with a faint light along the top and bottom: both are geometry only, see `_geometry`.
+		color = np.array(glass.color, np.float32)
 		lit = np.clip(rimLight * glass.shine, 0, 1)[..., None]
-		out = out * (1 - lit) + lit
+		out = out * (1 - lit) + color * lit
 		lit = (hairline * glass.shine)[..., None]
-		out = out * (1 - lit) + lit
+		out = out * (1 - lit) + color * lit
 	if collect is not None:
 		collect['face'] = out
 	return out

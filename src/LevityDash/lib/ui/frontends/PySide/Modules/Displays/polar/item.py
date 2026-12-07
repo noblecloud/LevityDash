@@ -211,6 +211,9 @@ class Polar(Panel, tag='polar'):
 		self._basemapAt = 0.0
 		self._basemapLoader = None
 		self._basemapWarned = False
+		self._basemaps: dict = {}  # key -> (image, credit): one per disc size, so the panel and its popover keep their own
+		self._basemapTriedAt: dict = {}
+		self._radarParts: tuple = ()
 		self._selected: Optional[int] = None
 		self._overlay = None
 		self._sweepTimer = None
@@ -306,12 +309,34 @@ class Polar(Panel, tag='polar'):
 	def _startSweep(self):
 		on = self._plot == 'radar' and self._sweep
 		if on and self._sweepTimer is None:
+			# The sweep is an item of its own between the radar's still layers (see `RadarPart`): a turn repaints the
+			# slice it leaves and the slice it enters, from the cached layers, instead of the whole radar 15 times a second.
+			if not self._radarParts:
+				self._radarParts = makeRadarParts(self, self, lambda: QRectF(self.rect()))
 			self._sweepTimer = QTimer(interval=66)
-			self._sweepTimer.timeout.connect(self.update)
+			self._sweepTimer.timeout.connect(self._sweepTick)
 			self._sweepTimer.start()
 		elif not on and self._sweepTimer is not None:
 			self._sweepTimer.stop()
 			self._sweepTimer = None
+		if not on and self._radarParts:
+			dropRadarParts(self._radarParts)
+			self._radarParts = ()
+			super().update()
+
+	def _sweepTick(self):
+		"""Turn the sweep: the popover's when it is open (it covers the panel), else the panel's."""
+		overlay = self._overlay
+		parts = getattr(overlay, '_radarParts', ()) if overlay is not None else self._radarParts
+		for part in parts:
+			if part.part == 'sweep':
+				part.tick()
+
+	def update(self, *args):
+		"""Repaint, and with it the radar's own layers (an item's `update()` does not reach its children)."""
+		super().update(*args)
+		for part in self._radarParts:
+			part.refresh()
 
 	def _dropSource(self):
 		source, self._source = self._source, None
@@ -382,6 +407,10 @@ class Polar(Panel, tag='polar'):
 			self._basemapLoader.close()
 			self._basemapLoader = None
 		self._basemapImage = None
+		self._basemaps.clear()
+		if self._radarParts:
+			dropRadarParts(self._radarParts)
+			self._radarParts = ()
 		if self._slide is not None:
 			self._slide.stop()
 		self._dropSource()
@@ -582,6 +611,8 @@ class Polar(Panel, tag='polar'):
 		self._basemapCredit = None
 		self._basemapKey = None
 		self._basemapTried = None
+		self._basemaps.clear()
+		self._basemapTriedAt.clear()
 		self.update()
 		if self._overlay is not None:
 			self._overlay.update()
@@ -932,30 +963,35 @@ class Polar(Panel, tag='polar'):
 	def _basemapStyleKey(self, look: draw.Look) -> tuple[int, int]:
 		return look.muted.rgba(), look.faint.rgba()
 
-	def _ensureBasemap(self, rect: QRectF, look: draw.Look) -> None:
-		"""Ask a worker for the basemap this view needs, if it is not already here or in flight. Never blocks."""
+	def _ensureBasemap(self, rect: QRectF, look: draw.Look):
+		"""The key of the basemap this view needs; asks a worker for it if it is not here or in flight. Never blocks.
+
+		The panel and its enlarged popover are discs of different sizes, so each keeps its own picture: one shared
+		"current" basemap made each of them ask for its size in turn and throw the other's away when it arrived, so
+		with the popover open the worker redrew the map without end."""
 		center = self._basemapCenter() if self._basemap != 'off' and self._plot == 'radar' else None
 		if center is None:
 			self._basemapImage = None
 			self._basemapKey = None
-			return
+			return None
 		top = self.radarTop()
 		_, _, radius = radar.plotCircleFor(rect)
 		if radius < 12 or top <= 0:
-			return
+			return None
 		key = (
 			round(center[0], 4), round(center[1], 4), round(float(top), 4), self._basemap,
 			round(radius/8.0)*8.0, self._basemapStyleKey(look),
 		)
-		if key == self._basemapKey:
-			return
+		self._basemapKey = key
+		if key in self._basemaps:
+			return key
 		loader = self._basemapLoader
 		if loader is None or loader.busy(key):
-			return
+			return key
 		# A failed fetch (offline at launch) is retried in an hour, not on every sweep repaint.
-		if key == self._basemapTried and time.monotonic() - self._basemapAt < 3600.0:
-			return
-		self._basemapKey = key
+		if time.monotonic() - self._basemapTriedAt.get(key, -1e9) < 3600.0:
+			return key
+		self._basemapTriedAt[key] = time.monotonic()
 		self._basemapTried = key
 		self._basemapAt = time.monotonic()
 		style = basemap_paint.styleFor(look)
@@ -968,41 +1004,52 @@ class Polar(Panel, tag='polar'):
 			return basemap_paint.render(radius, data, (latitude, longitude), range_, style), data.attribution
 
 		loader.request(key, job, self._basemapArrived)
+		return key
 
 	def _basemapArrived(self, key, result, error) -> None:
-		"""A worker's basemap, on the GUI thread. A stale view's picture is dropped, and a failure is silent."""
-		if key != self._basemapKey:
+		"""A worker's basemap, on the GUI thread, kept for its disc size. A failure is silent (and retried in an hour)."""
+		image, credit = (None, None) if error is not None else (result or (None, ''))
+		if image is None:
 			return
-		if error is not None:
-			self._basemapImage = None
-			self._basemapCredit = None
-		else:
-			self._basemapImage, self._basemapCredit = result or (None, '')
+		self._basemaps[key] = (image, credit)
+		while len(self._basemaps) > 4:
+			self._basemaps.pop(next(iter(self._basemaps)))
+		self._basemapImage, self._basemapCredit = image, credit
 		self.update()
 		if self._overlay is not None:
 			self._overlay.update()
 
-	def drawRadarInto(self, painter: QPainter, rect: QRectF) -> None:
-		"""Paint the radar into ``rect``: what the panel draws, and what the enlarged popover draws, so they agree."""
+	def drawRadarInto(self, painter: QPainter, rect: QRectF, part: str = 'all') -> None:
+		"""Paint the radar into ``rect``: what the panel draws, and what the enlarged popover draws, so they agree.
+
+		``part`` is `radar.drawRadar`'s: ``under`` and ``over`` are the still layers on either side of a sweep item."""
 		look = self._look()
-		try:
-			self._ensureBasemap(rect, look)
-		except Exception as error:  # noqa: BLE001 - a map problem must never stop the radar painting
-			if not self._basemapWarned:
-				self._basemapWarned = True
-				log.debug(f'radar {self.stateName or "polar"}: basemap unavailable: {error!r}')
+		key = None
+		if part != 'over':
+			try:
+				key = self._ensureBasemap(rect, look)
+			except Exception as error:  # noqa: BLE001 - a map problem must never stop the radar painting
+				if not self._basemapWarned:
+					self._basemapWarned = True
+					log.debug(f'radar {self.stateName or "polar"}: basemap unavailable: {error!r}')
+		# A picture made for another size still lines up (it is drawn at the plot's diameter) while this one is made.
+		image, credit = self._basemaps.get(key) or (self._basemapImage, self._basemapCredit)
+		if key is None and self._basemapKey is None:
+			image, credit = None, None
 		blips = self.radarBlips()
 		top = self.radarTop()
 		colorFor = self._colorFor(look, Series(), 0.0, self._ceiling)
 		sweep = None
-		if self._sweep:
-			sweep = (time.monotonic() % _SWEEP_SECONDS) / _SWEEP_SECONDS * 360
+		if self._sweep and part == 'all':
+			sweep = sweepAngle()
 		radar.drawRadar(
 			painter, look, rect, blips, top, self._rings, self._compass, colorFor, self._labels, self._levels,
 			sweep, legend=self._legend, glyphs=self._glyphs, glyphScale=self._glyphScale,
-			paths=self.radarPaths() if self._trail else None, facing=self.radarFacing(),
-			basemap=self._basemapImage, basemapCredit=self._basemapCredit,
+			paths=self.radarPaths() if self._trail and part != 'under' else None, facing=self.radarFacing(),
+			basemap=image, basemapCredit=credit, part=part,
 		)
+		if part == 'under':
+			return
 		selected = next((blip for blip in blips if blip.slot == self._selected), None)
 		if selected is None:
 			self._selected = None
@@ -1070,7 +1117,7 @@ class Polar(Panel, tag='polar'):
 		return super().itemChange(change, value)
 
 	def _paintRadar(self, painter, look, rect):
-		self.drawRadarInto(painter, rect)
+		self.drawRadarInto(painter, rect, 'under' if self._radarParts else 'all')
 
 	def _pairs(self):
 		"""Direction and speed samples that share a timestamp, inside the window."""
@@ -1133,3 +1180,71 @@ class Polar(Panel, tag='polar'):
 			painter, look, rect, series.times, series.values, series.unit, self._span, self._top,
 			lo, hi, self._rings, colorFor, localNow(), self._series('value').now, self._smooth, self._marks,
 		)
+
+
+def sweepAngle() -> float:
+	"""The sweep's bearing now: once round every `_SWEEP_SECONDS`, the same for every radar on the scene."""
+	return (time.monotonic() % _SWEEP_SECONDS) / _SWEEP_SECONDS * 360
+
+
+class RadarPart(QGraphicsItem):
+	"""One layer of a radar with a sweep, over the item that paints the still `under` layer (a panel or its popover).
+
+	``sweep`` is the turning line and its trail, repainted by `tick()` over only the slice it leaves and enters; ``over``
+	is the trails, blips and names, cached, so a sweep frame costs two pixmap blits and a small pie, not the whole
+	radar. ``area`` gives the rect the radar is drawn in, in the host's coordinates."""
+
+	def __init__(self, host: QGraphicsItem, radar_, part: str, area):
+		super().__init__(host)
+		self.part = part
+		self._radar = radar_
+		self._area = area
+		self._rect = QRectF(area())
+		self._angle = sweepAngle()
+		self.setAcceptedMouseButtons(Qt.MouseButton.NoButton)
+		self.setAcceptHoverEvents(False)
+		self.setZValue(1 if part == 'over' else 0)
+		if part == 'over':
+			cacheItem(self)
+
+	def boundingRect(self) -> QRectF:
+		return self._rect
+
+	def refresh(self) -> None:
+		"""The host changed: follow its size and repaint (the over layer's cache is dropped)."""
+		rect = QRectF(self._area())
+		if rect != self._rect:
+			self.prepareGeometryChange()
+			self._rect = rect
+		self.update()
+
+	def tick(self) -> None:
+		before = self._angle
+		self._angle = sweepAngle()
+		facing = self._radar.radarFacing()
+		self.update(radar.sweepBounds(self._rect, before, facing).united(radar.sweepBounds(self._rect, self._angle, facing)))
+
+	def paint(self, painter: QPainter, option, widget=None) -> None:
+		try:
+			if self.part == 'over':
+				self._radar.drawRadarInto(painter, self._rect, 'over')
+			else:
+				painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+				radar.drawSweep(painter, self._radar._look(), self._rect, self._angle, self._radar.radarFacing())
+		except Exception as error:  # noqa: BLE001 - a paint error must not take the dashboard down
+			log.debug(f'radar {self.part}: {error!r}')
+
+
+def makeRadarParts(host: QGraphicsItem, radar_, area) -> tuple:
+	return RadarPart(host, radar_, 'sweep', area), RadarPart(host, radar_, 'over', area)
+
+
+def dropRadarParts(parts) -> None:
+	for part in parts:
+		try:
+			scene = part.scene()
+			part.setParentItem(None)
+			if scene is not None:
+				scene.removeItem(part)
+		except RuntimeError:
+			pass

@@ -1,0 +1,27 @@
+# Conformance: density: room: spacing and padding use $space_4/$space_5 and cards use $card, so the theme density sets sizes. Compare with theme-density-default.
+# Render: render_dashboard.py OUT.png --levity THIS --scenario hot-clear-day --size 1800x1100 --freeze-time 2026-12-06T15:00:00 --settle 6
+density: room
+theme: default
+items:
+- type: stack
+  direction: vertical
+  spacing: $space_4
+  padding: $space_5
+  geometry: {x: 0.000%, y: 0.000%, width: 100.000%, height: 100.000%}
+  items:
+  - type: realtime.text
+    key: environment.temperature.temperature
+    title: {text: Temperature}
+    border: $card
+  - type: realtime.text
+    key: environment.humidity.humidity
+    title: {text: Humidity}
+    border: $card
+  - type: realtime.text
+    key: environment.pressure.pressure
+    title: {text: Pressure}
+    border: $card
+  - type: realtime.text
+    key: environment.wind.speed.speed
+    title: {text: Wind}
+    border: $card

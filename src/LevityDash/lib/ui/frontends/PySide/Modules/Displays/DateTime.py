@@ -4,7 +4,9 @@ from platform import system as syscheck
 from types import SimpleNamespace
 from typing import ClassVar, List
 
-from PySide6.QtCore import Qt, Signal
+from PySide6.QtCore import QRectF, Qt, QTimer, Signal
+from PySide6.QtGui import QColor, QPainterPath, QPen
+from PySide6.QtWidgets import QGraphicsPathItem
 from PySide6.QtWidgets import QDialog, QInputDialog
 from datetime import datetime, timedelta
 from time import strftime
@@ -74,8 +76,10 @@ class ClockComponent(Label, tag=...):
 		# self._format = formatStr
 
 		# text = strftime(formatStr)
+		# The `format` property's setter connects `setTime` to whichever clock signal the format needs; connecting
+		# here as well left the clock listening twice, so a tick rebuilt the text a second time and that second
+		# rebuild stopped the `change-animation` the first one had just started (same text, nothing to animate).
 		super(ClockComponent, self).__init__(parent, *args, **kwargs)
-		self.connectTimer()
 
 	def connectTimer(self):
 		connectSignal(self.timer, self.setTime)
@@ -166,11 +170,65 @@ class ClockComponent(Label, tag=...):
 		return self.format
 
 
+class MinuteProgress(QGraphicsPathItem):
+	"""A thin arc round the clock's edge that sweeps once a minute, smoothly and without second digits."""
+
+	def __init__(self, parent, width: float, color, inset: float, radius: float):
+		super().__init__(parent)
+		self.setPen(QPen(color, max(1.0, width), Qt.SolidLine, Qt.RoundCap))
+		self.setBrush(Qt.BrushStyle.NoBrush)
+		self.inset = inset
+		self.radius = radius
+		self._timer = QTimer()  # a graphics item is not a QObject: the timer is held, not parented
+		self._timer.setInterval(40)  # ~25 frames a second: a sweep this slow needs no more
+		self._timer.timeout.connect(self.tick)
+		self._timer.start()
+		self.tick()
+
+	def tick(self) -> None:
+		parent = self.parentItem()
+		if parent is None or parent.scene() is None:
+			self._timer.stop()
+			return
+		now = datetime.now()
+		fraction = (now.second + now.microsecond / 1e6) / 60.0
+		rect = self.parentItem().boundingRect().adjusted(self.inset, self.inset, -self.inset, -self.inset)
+		if rect.width() <= 2 or rect.height() <= 2:
+			return
+		path = QPainterPath()
+		path.arcMoveTo(rect, 90)
+		path.arcTo(rect, 90, -360.0 * fraction)  # clockwise from the top, the length of the minute so far
+		self.setPath(path)
+
+
 class Clock(Panel, tag='clock'):
 	defaultStackType = ClockComponent
 
 	def __init__(self, *args, **kwargs):
 		super(Clock, self).__init__(*args, **kwargs)
+
+	@StateProperty(key='progress', default=None, allowNone=True)
+	def progress(self):
+		"""`true`, or `{width: 1.5, color: '#fff4', inset: 3}`: a thin arc round the clock that sweeps once a minute.
+
+		Smooth, no second digits: the arc's length is the share of the minute gone, redrawn 25 times a second."""
+		return getattr(self, '_progressItem', None)
+
+	@progress.setter
+	def progress(self, value):
+		item = getattr(self, '_progressItem', None)
+		if item is not None:
+			item.setParentItem(None)
+			self._progressItem = None
+		if not value:
+			return
+		options = value if isinstance(value, dict) else {}
+		short = min(self.boundingRect().width(), self.boundingRect().height()) or 200.0
+		width = float(options.get('width', max(1.0, 0.012 * short)))
+		inset = float(options.get('inset', 2.0 + width))
+		color = QColor(options.get('color', '#ffffff'))
+		color.setAlphaF(float(options.get('alpha', 0.35)))
+		self._progressItem = MinuteProgress(self, width, color, inset, 0.0)
 
 	@StateProperty
 	def items(self) -> List[ClockComponent]:

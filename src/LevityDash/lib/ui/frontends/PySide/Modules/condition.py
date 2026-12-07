@@ -52,11 +52,12 @@ class PanelCondition:
 	leaves, so a dashboard reload releases every lease.
 	"""
 
-	def __init__(self, panel, onChange: Callable[[], None]):
+	def __init__(self, panel, onChange: Callable[[], None], default: bool = True):
 		self._panel = panel
 		self._onChange = onChange
 		self._spec: Any = None
-		self._holds = True
+		self._default = default  # what no spec means: `when:` holds, `sticky:` does not
+		self._holds = default
 		self._binding: Optional[Binding] = None
 		self._query: Optional[SizeQuery] = None
 		self._sizeHolds = False
@@ -156,7 +157,7 @@ class PanelCondition:
 	def _bind(self) -> None:
 		spec = self._spec
 		if spec is None or spec == '':
-			self._set_quiet(True)
+			self._set_quiet(self._default)
 		elif isinstance(spec, (bool, int, float)):
 			self._set_quiet(bool(spec))
 		elif isinstance(spec, str):

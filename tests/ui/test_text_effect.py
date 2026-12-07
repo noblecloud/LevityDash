@@ -94,10 +94,11 @@ def test_encode_round_trips():
 		assert text_effect.parse(effect.encode()) == effect
 
 
-def test_a_shadow_follows_the_sun_unless_told_otherwise():
+def test_every_effect_follows_the_sun_unless_told_otherwise():
 	assert TextEffect('shadow').usesSun
 	assert not TextEffect('shadow', light='top').usesSun
-	assert not TextEffect('bevel').usesSun
+	assert TextEffect('bevel').usesSun                # Neal 12-06: everything reacts to the sun a little
+	assert not TextEffect('bevel', light='top-left').usesSun
 	assert TextEffect('bevel', light='sun').usesSun
 
 
@@ -341,7 +342,7 @@ def test_liquidity_drives_merge_and_viscosity_round_unless_set():
 def test_goo_v3_keys_round_trip():
 	written = {'style': 'goo', 'model': 'ramp', 'merge': 0.05, 'round': 0.02, 'finish-cut': 0.3, 'finish-range': 0.1, 'supersample': 3,
 	           'shading': 'strips', 'gloss': 0.8, 'shine': 0.4, 'rim': 0.5, 'ambient': 0.2, 'dome': 0.1, 'relief': 1.2, 'wobble-frames': 16,
-	           'float': 0.05, 'float-period': 8.0}
+	           'float': 0.05, 'float-period': 8.0, 'core': '#ffd23f', 'core-depth': 0.1, 'core-amount': 0.7}
 	effect = text_effect.parse(written)
 	assert (effect.model, effect.finishCut, effect.supersample, effect.wobbleFrames, effect.relief) == ('ramp', 0.3, 3, 16, 1.2)
 	assert effect.encode() == written
@@ -352,6 +353,7 @@ def test_goo_v3_keys_round_trip():
 	{'style': 'goo', 'model': 'soup'}, {'style': 'goo', 'shading': 'chrome'}, {'style': 'goo', 'supersample': 0},
 	{'style': 'goo', 'supersample': 1.5}, {'style': 'goo', 'finish-range': 0}, {'style': 'goo', 'gloss': 3},
 	{'style': 'goo', 'relief': 0}, {'style': 'goo', 'wobble-frames': 1}, {'style': 'goo', 'merge': '4px'},
+	{'style': 'goo', 'core-depth': 0}, {'style': 'goo', 'core-amount': 2},
 ])
 def test_goo_v3_rejects(written):
 	with pytest.raises(ValueError):
@@ -427,3 +429,47 @@ def test_a_hovering_goo_only_moves_when_it_has_travelled_a_fraction_of_a_pixel(d
 	for i in range(150):                      # six seconds of ticks, one bob
 		layer.tickWobble(i * texteffect.WOBBLE_TICK_MS / 1000)
 	assert 0 < len(moves) < 150 * 0.6         # far fewer moves than ticks
+
+
+def test_a_goo_core_glows_in_the_middle_and_keeps_the_ink_at_the_edge():
+	"""`core`: the middle of a stroke turns to the core colour, the edge stays the ink (a lava lamp)."""
+	import numpy as np
+	from types import SimpleNamespace
+	from LevityDash.lib.ui.frontends.PySide.texteffect import TextEffectLayer
+	from scipy.ndimage import distance_transform_edt
+	blob = np.zeros((60, 200), np.float32)
+	blob[10:50, 20:180] = 1.0                       # a bar 40 px thick
+	rgb = np.empty((60, 200, 3), np.float32)
+	rgb[:] = (0.7, 0.05, 0.1)                       # red ink
+	effect = text_effect.parse({'style': 'goo', 'core': '#ffd23f', 'core-depth': 0.5})
+	out = TextEffectLayer._gooCore(rgb, distance_transform_edt(blob > 0.5), effect, 40.0)
+	middle, edge = out[30, 100], out[11, 100]
+	assert middle[1] > 0.6 and middle[0] > 0.9      # yellow in the middle
+	assert edge[1] < 0.3                            # still red at the edge
+	off = text_effect.parse({'style': 'goo', 'core': '#ffd23f', 'core-amount': 0})
+	assert off.coreAmount == 0
+
+
+def test_a_low_sun_throws_a_longer_softer_shadow(dashboard, sandbox):
+	import math
+	lightlib.override(lightlib.Light(180, 60, 1, 'sun'))
+	label = labelIn(sandbox, '72°', **{'text-effect': 'shadow'})
+	layer = label.textBox._effectLayers[0]
+	high = layer.children[0].pos()
+	highPen = layer.children[-1].pen().widthF()
+	lightlib.override(lightlib.Light(180, 6, 1, 'sun'))
+	layer.refresh()                                  # softer by a step: built again
+	low = layer.children[0].pos()
+	assert math.hypot(low.x(), low.y()) > 2 * math.hypot(high.x(), high.y())
+	assert layer.children[-1].pen().widthF() > 1.5 * highPen
+
+
+def test_a_bevel_takes_the_colour_of_a_low_sun(dashboard, sandbox):
+	lightlib.override(lightlib.Light(100, 3, 1, 'sun'))
+	label = labelIn(sandbox, '72°', **{'text-effect': 'bevel'})
+	lit = label.textBox._effectLayers[0].children[0].brush().color()
+	assert lit.redF() > lit.blueF() + 0.2               # warm, not white
+	lightlib.override(lightlib.Light(180, 60, 1, 'sun'))
+	label.textBox._effectLayers[0].refresh()             # recoloured: built again
+	noon = label.textBox._effectLayers[0].children[0].brush().color()
+	assert noon.redF() - noon.blueF() < lit.redF() - lit.blueF() - 0.2   # near white by day

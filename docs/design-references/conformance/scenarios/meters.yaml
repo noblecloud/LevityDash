@@ -1,0 +1,104 @@
+# Values for the meter-*.levity conformance boards. Made-up. Besides the weather keys it has a ladder
+# of percent keys (conformance.level.*) so a board can show the same meter empty, low, half, high, full
+# and past its range. `start: -24` gives every series a yesterday (used by the at(key, -3h) markers).
+name: meters
+description: 98 F afternoon, 31 % humidity, 7 mph wind from 134 degrees, pressure falling, plus a 0/25/50/75/100 % ladder.
+start: -24
+keys:
+  environment.temperature.temperature:
+    value: 98
+    unit: f
+    series: [74, 73, 72, 72, 71, 71, 73, 77, 82, 87, 91, 94, 96, 98, 99, 99, 97, 94, 90, 86, 83, 80, 77, 75, 74, 73, 72, 72, 71, 71, 73, 77, 82, 87, 91, 94, 96, 98, 99, 99, 97, 94, 90, 86, 83, 80, 77, 75]
+  environment.temperature.dewpoint:
+    value: 60
+    unit: f
+  environment.temperature.high:
+    value: 99
+    unit: f
+  environment.temperature.low:
+    value: 71
+    unit: f
+  environment.humidity.humidity:
+    value: 31
+    unit: '%'
+    series: [62, 65, 67, 68, 70, 70, 66, 58, 50, 43, 38, 34, 32, 31, 30, 30, 32, 36, 42, 48, 52, 56, 59, 61, 62, 65, 67, 68, 70, 70, 66, 58, 50, 43, 38, 34, 32, 31, 30, 30, 32, 36, 42, 48, 52, 56, 59, 61]
+  environment.pressure.pressure:
+    value: 1003.6
+    unit: hPa
+    series: [1010.0, 1008.2, 1006.5, 1004.7, 1002.9, 1001.2, 999.4, 997.6, 995.9, 994.1, 992.3, 990.6, 988.8, 987.0, 985.3, 983.5, 981.8, 980.0, 978.2, 976.5, 974.7, 972.9, 971.2, 969.4, 1010.0, 1008.2, 1006.5, 1004.7, 1002.9, 1001.2, 999.4, 997.6, 995.9, 994.1, 992.3, 990.6, 988.8, 987.0, 985.3, 983.5, 981.8, 980.0, 978.2, 976.5, 974.7, 972.9, 971.2, 969.4]
+  environment.precipitation.precipitation:
+    value: 0.2
+    unit: [in, hr]
+    type: precipitationHourly
+  environment.wind.speed.speed:
+    value: 7
+    unit: [mi, hr]
+    type: wind
+  environment.wind.speed.gust:
+    value: 13
+    unit: [mi, hr]
+    type: wind
+  environment.wind.direction.direction:
+    value: 134
+    unit: º
+    type: direction
+  environment.light.uvi:
+    value: 10
+    unit: uvi
+    type: index
+  environment.clouds.cover.cover:
+    value: 40
+    unit: '%c'
+    type: cloudcover
+  system.battery.charge:
+    value: 65
+    unit: '%bat'
+    title: Battery
+  system.battery.low:
+    value: 18
+    unit: '%bat'
+    title: Phone
+  system.disk.used:
+    value: 82
+    unit: '%bat'
+    title: Disk
+  astronomy.sun.hour:
+    value: 14.33
+    unit: int
+    title: Hour of day
+  time.timer.seconds:
+    value: 0
+    unit: int
+    title: Clock
+  conformance.level.empty:
+    value: 0
+    unit: '%bat'
+    title: Empty
+  conformance.level.low:
+    value: 18
+    unit: '%bat'
+    title: Low
+  conformance.level.quarter:
+    value: 25
+    unit: '%bat'
+    title: Quarter
+  conformance.level.half:
+    value: 50
+    unit: '%bat'
+    title: Half
+  conformance.level.high:
+    value: 82
+    unit: '%bat'
+    title: High
+  conformance.level.full:
+    value: 100
+    unit: '%bat'
+    title: Full
+  conformance.level.over:
+    value: 130
+    unit: '%bat'
+    title: Over range
+  conformance.level.negative:
+    value: -12
+    unit: '%bat'
+    title: Below range

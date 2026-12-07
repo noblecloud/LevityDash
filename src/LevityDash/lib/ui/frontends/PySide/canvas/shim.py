@@ -9,16 +9,17 @@ a `QPainter` method the shim lacks).
 
 Import this module only after `available()` (see `__init__`): it needs `PySide6.QtCanvasPainter`.
 """
+import logging
 import time
 from collections import Counter
 from contextlib import contextmanager
-from math import degrees
+from math import degrees, radians
 
 from shiboken6 import getCppPointer
 from PySide6.QtCanvasPainter import (
-	QCanvasBoxShadow, QCanvasConicalGradient, QCanvasLinearGradient, QCanvasPainter, QCanvasPath, QCanvasRadialGradient,
+	QCanvasBoxShadow, QCanvasConicalGradient, QCanvasImagePattern, QCanvasLinearGradient, QCanvasPainter, QCanvasPath, QCanvasRadialGradient,
 )
-from PySide6.QtCore import QLineF, QPointF, QRectF, Qt
+from PySide6.QtCore import QLineF, QPointF, QRect, QRectF, Qt
 from PySide6.QtGui import (
 	QBrush, QColor, QFont, QPainterPathStroker, QFontMetricsF, QGradient, QImage, QPainter, QPainterPath, QPen, QPixmap, QPolygonF, QTransform,
 )
@@ -26,6 +27,11 @@ from PySide6.QtWidgets import (
 	QAbstractGraphicsShapeItem, QGraphicsDropShadowEffect, QGraphicsEllipseItem, QGraphicsItem, QGraphicsLineItem, QGraphicsPathItem, QGraphicsPixmapItem, QGraphicsPolygonItem,
 	QGraphicsRectItem, QGraphicsSimpleTextItem, QStyleOptionGraphicsItem,
 )
+
+log = logging.getLogger(__name__)
+
+from .effects import EffectCache, clipsToCurve, isRectPath
+from .emissive import emissive
 
 __all__ = ['CanvasPainterShim', 'Report', 'paintScene']
 
@@ -45,6 +51,51 @@ _COMPOSE = {
 	QPainter.CompositionMode.CompositionMode_SourceAtop: QCanvasPainter.CompositeOperation.SourceAtop,
 	QPainter.CompositionMode.CompositionMode_DestinationOut: QCanvasPainter.CompositeOperation.DestinationOut,
 }
+
+
+#: Canvas Painter's gradients hold 16 colour stops; `setColorAt` past that is refused, and the shader then reads past
+#: its table as horizontal streaks (a ground with 33 stops painted the lower half of the home board in stripes).
+MAX_STOPS = 16
+
+
+_reduced = {}
+
+
+def reduceStops(stops, limit: int = MAX_STOPS):
+	"""`reduceStops`, kept by the stops' own values: the same gradient comes back every frame, and the choice below
+	is quadratic (it was 45% of a full repaint of `home.levity`)."""
+	stops = list(stops)
+	if len(stops) <= limit:
+		return sorted(stops, key=lambda s: s[0])
+	key = (limit, tuple((p, c.rgba()) for p, c in stops))
+	found = _reduced.get(key)
+	if found is None:
+		if len(_reduced) > 256:
+			_reduced.clear()
+		found = _reduced[key] = _reduceStops(stops, limit)
+	return list(found)
+
+
+def _reduceStops(stops, limit: int = MAX_STOPS):
+	"""`limit` of `stops` ((position, QColor) pairs) that best keep the ramp: both ends, then repeatedly the stop the
+	straight-line ramp through the kept ones is furthest from (in RGBA)."""
+	stops = sorted(stops, key=lambda s: s[0])
+	if len(stops) <= limit:
+		return list(stops)
+	colours = [tuple(c.getRgbF()) for _, c in stops]
+	keep = {0, len(stops) - 1}
+
+	def error(i):
+		lo = max(k for k in keep if k <= i)
+		hi = min(k for k in keep if k >= i)
+		if lo == hi:
+			return 0.0
+		t = (stops[i][0] - stops[lo][0]) / ((stops[hi][0] - stops[lo][0]) or 1.0)
+		return max(abs(colours[i][c] - (colours[lo][c] + (colours[hi][c] - colours[lo][c]) * t)) for c in range(4))
+
+	while len(keep) < limit:
+		keep.add(max((i for i in range(len(stops)) if i not in keep), key=error))
+	return [stops[i] for i in sorted(keep)]
 
 
 class Report:
@@ -88,6 +139,8 @@ class CanvasPainterShim:
 		self._device = _Device(ratio)
 		self._pen = QPen(Qt.PenStyle.NoPen)
 		self._brush = QBrush(Qt.BrushStyle.NoBrush)
+		#: Bounds of the shape being filled, for a gradient in `ObjectBoundingMode` (its points are shares of them).
+		self._bounds = None
 		self._font = QFont()
 		self._opacity = 1.0
 		self._mode = QPainter.CompositionMode.CompositionMode_SourceOver
@@ -97,10 +150,20 @@ class CanvasPainterShim:
 		self._world = QTransform()
 		#: What the canvas already carried (the view's scale) when the walk began; `setTransform` goes on top of it.
 		self.base = QTransform()
+		#: Pictures the walk keeps between frames, like `cache` (the converted star layer). Set by the layer.
+		self.ground = {}
 		#: Optional dict: converted paths by a cheap fingerprint (experimental; a hit assumes equal fingerprint means equal path).
 		self.cache = None
 		self._images = {}
 		self._seen = set()
+		#: Effect pictures (`effects.EffectCache`) kept between frames; set by the layer.
+		self.effects = EffectCache()
+		#: Items (C++ pointers) found to call `setClipPath` with a shape that is not a rectangle: drawn as CPU pictures.
+		self.clipItems = set()
+		#: Scene rectangles the walk wants repainted once it is over (an item that just moved to the picture route).
+		self.redraw = []
+		#: The item whose `paint` is running.
+		self._item = None
 
 	# Section: state
 
@@ -200,20 +263,33 @@ class CanvasPainterShim:
 
 	# Section: transforms
 
+	@property
+	def _ratioTransform(self) -> QTransform:
+		r = self._device._ratio
+		return QTransform.fromScale(r, r)
+
+	@property
+	def viewTransform(self) -> QTransform:
+		"""What the view applies to the scene: `base` without the device pixel ratio."""
+		return self.base * self._ratioTransform.inverted()[0]
+
 	def setTransform(self, transform, combine=False):
-		self._world = QTransform(self._world) * transform if combine else QTransform(transform) * self.base
+		"""Like `QPainter.setWorldTransform`: `transform` maps to logical (view) pixels; the device pixel ratio is the shim's."""
+		transform = QTransform(transform)
+		self._world = (transform * self.transform() if combine else transform) * self._ratioTransform
 		self.canvas.setTransform(self._world)
 
 	setWorldTransform = setTransform
 
 	def transform(self):
-		return QTransform(self._world)
+		"""The world transform as QPainter reports it: the view's, without the device pixel ratio (callers multiply by `device().devicePixelRatioF()` themselves)."""
+		return self._world * self._ratioTransform.inverted()[0]
 
 	worldTransform = transform
 
 	def resetTransform(self):
-		self._world = QTransform()
-		self.canvas.resetTransform()
+		self._world = self._ratioTransform
+		self.canvas.setTransform(self._world)
 
 	def translate(self, *args):
 		if len(args) == 1:
@@ -239,7 +315,9 @@ class CanvasPainterShim:
 		if self._clip is not None:
 			t = c.getTransform()
 			c.resetTransform()
-			c.setClipRect(self._clip)
+			# An empty clip rectangle means "no clip" to Canvas Painter, but it means "draw nothing" to Qt: a plot on a
+			# page that is scrolled out of its clip showed up as a smear. Clip to a speck outside the canvas instead.
+			c.setClipRect(self._clip if not self._clip.isEmpty() else QRectF(-1e6, -1e6, 1, 1))
 			c.setTransform(t)
 
 	def _clipTo(self, rect: QRectF, op=Qt.ClipOperation.ReplaceClip):
@@ -250,6 +328,15 @@ class CanvasPainterShim:
 		self._applyClip()
 
 	def setClipPath(self, path, op=Qt.ClipOperation.ReplaceClip):
+		item = self._item
+		if item is not None and not isRectPath(path):
+			# Canvas Painter clips to rectangles. The item is painted with a real QPainter into a picture from the next
+			# frame on (`_pictureRoot`), where this clip is exact; this frame keeps the bounds, and the item's place is redrawn.
+			key = getCppPointer(item)[0]
+			if key not in self.clipItems:
+				self.clipItems.add(key)
+				self.redraw.append(item.sceneBoundingRect())
+				self.report.lossy['setClipPath: item moved to the CPU picture route'] += 1
 		self.report.lossy['setClipPath -> clip to bounding rect'] += 1
 		self._clipTo(path.boundingRect(), op)
 
@@ -274,21 +361,44 @@ class CanvasPainterShim:
 			return QColor(brush.color())
 		if style in (Qt.BrushStyle.LinearGradientPattern, Qt.BrushStyle.RadialGradientPattern, Qt.BrushStyle.ConicalGradientPattern):
 			g = brush.gradient()
+			# `ObjectBoundingMode` points are shares of the shape's bounds (a text fill-gradient is one); read as pixels
+			# the whole ramp lands on the first pixel and the shape shows a hard split.
+			box = self._bounds if g.coordinateMode() == QGradient.CoordinateMode.ObjectBoundingMode and self._bounds is not None else None
+			if box is not None:
+				def at(p):
+					return QPointF(box.x() + p.x() * box.width(), box.y() + p.y() * box.height())
+			else:
+				def at(p):
+					return p
 			if style == Qt.BrushStyle.LinearGradientPattern:
-				cg = QCanvasLinearGradient(g.start(), g.finalStop())
+				cg = QCanvasLinearGradient(at(g.start()), at(g.finalStop()))
 			elif style == Qt.BrushStyle.RadialGradientPattern:
-				cg = QCanvasRadialGradient(g.center(), 0.0, g.radius())
+				cg = QCanvasRadialGradient(at(g.center()), 0.0, g.radius() * (max(box.width(), box.height()) if box is not None else 1.0))
 				if g.focalPoint() != g.center():
 					self.report.lossy['radial gradient focal point ignored'] += 1
 			else:
-				cg = QCanvasConicalGradient(g.center(), g.angle())
-			for stop in g.stops():
-				cg.setColorAt(stop[0], stop[1])
+				# Qt's runs counter-clockwise from `angle` in degrees; Canvas Painter's runs clockwise from `startAngle` in radians.
+				cg = QCanvasConicalGradient(at(g.center()), -radians(g.angle()))
+			stops = g.stops()
+			if len(stops) > MAX_STOPS:
+				self.report.lossy[f'gradient with {len(stops)} stops cut to {MAX_STOPS}'] += 1
+				stops = reduceStops(stops, MAX_STOPS)
+			for stop in stops:
+				cg.setColorAt(1.0 - stop[0] if style == Qt.BrushStyle.ConicalGradientPattern else stop[0], stop[1])
 			return cg
+		if style == Qt.BrushStyle.TexturePattern:
+			image = brush.textureImage()
+			ci = self._canvasImage(image)
+			if ci is not None:
+				# The picture sits where the brush transform puts its pixel grid (the wallpaper's is a translation and a
+				# shrink by the device ratio), so the pattern is the mapped image rectangle.
+				ratio = image.devicePixelRatio() or 1.0
+				box = brush.transform().mapRect(QRectF(0, 0, image.width() / ratio, image.height() / ratio))
+				return QCanvasImagePattern(ci, box.x(), box.y(), box.width(), box.height())
 		self.report.lossy[f'brush style {style.name} (texture or pattern) drawn solid'] += 1
 		return QColor(brush.color())
 
-	def _applyStroke(self):
+	def _applyStroke(self, dashed=False):
 		pen = self._pen
 		if pen.style() == Qt.PenStyle.NoPen:
 			return False
@@ -302,7 +412,7 @@ class CanvasPainterShim:
 		c.setLineCap(_CAP.get(pen.capStyle(), QCanvasPainter.LineCap.Butt))
 		c.setLineJoin(_JOIN.get(pen.joinStyle(), QCanvasPainter.LineJoin.Miter))
 		c.setMiterLimit(pen.miterLimit())
-		if pen.style() not in (Qt.PenStyle.SolidLine, Qt.PenStyle.NoPen):
+		if not dashed and pen.style() not in (Qt.PenStyle.SolidLine, Qt.PenStyle.NoPen):
 			self.report.lossy[f'pen style {pen.style().name} on a shape drawn solid'] += 1
 		return True
 
@@ -347,22 +457,44 @@ class CanvasPainterShim:
 					self.cache.clear()
 				self.cache.setdefault(key, []).append((QPainterPath(path), c))
 			return c
-		elements = [path.elementAt(i) for i in range(n)]
-		contours = []  # [first element index, signed area]
-		for i, e in enumerate(elements):
-			if e.isMoveTo():
-				contours.append([i, 0.0, e.x, e.y, e.x, e.y])  # start index, area, first x/y, previous x/y
-			else:
-				cur = contours[-1]
-				cur[1] += cur[4] * e.y - e.x * cur[5]
-				cur[4], cur[5] = e.x, e.y
-		for cur in contours:  # close each contour for the area
-			cur[1] += cur[4] * cur[3] - cur[2] * cur[5]
+		def scan(path):
+			elements = [path.elementAt(i) for i in range(path.elementCount())]
+			contours = []  # [first element index, signed area]
+			for i, e in enumerate(elements):
+				if e.isMoveTo():
+					contours.append([i, 0.0, e.x, e.y, e.x, e.y])  # start index, area, first x/y, previous x/y
+				else:
+					cur = contours[-1]
+					cur[1] += cur[4] * e.y - e.x * cur[5]
+					cur[4], cur[5] = e.x, e.y
+			for cur in contours:  # close each contour for the area
+				cur[1] += cur[4] * cur[3] - cur[2] * cur[5]
+			return elements, contours
+		elements, contours = scan(path)
 		solidSign = 1.0
 		if len(contours) > 1:
 			biggest = max(contours, key=lambda k: abs(k[1]))
 			solidSign = 1.0 if biggest[1] >= 0 else -1.0
 		starts = {k[0]: (k[1] * solidSign) < 0 for k in contours}
+		if any(starts.values()):
+			# Qt's non-zero rule fills a contour wound the other way too unless something else encloses it: the back
+			# cloud of an outlined weather glyph is such a piece, drawn opposite to the front one and standing clear of it.
+			# Only an enclosed contour of the opposite winding is a hole.
+			polygons = path.toSubpathPolygons(QTransform())
+			if len(polygons) == len(contours):
+				for index, k in enumerate(contours):
+					if starts[k[0]]:
+						pts = polygons[index]
+						if len(pts) < 2:
+							continue
+						probe = QPointF((pts[0].x() + pts[1].x()) / 2, (pts[0].y() + pts[1].y()) / 2)
+						inside = any(
+							j != index and (contours[j][1] * solidSign) > 0 and polygons[j].containsPoint(probe, Qt.FillRule.WindingFill)
+							for j in range(len(contours))
+						)
+						if not inside:
+							starts[k[0]] = False
+							self.report.lossy['opposite-wound contour outside every solid kept solid'] += 1
 		i = 0
 		while i < n:
 			e = elements[i]
@@ -386,60 +518,120 @@ class CanvasPainterShim:
 			self.cache.setdefault(key, []).append((QPainterPath(path), c))
 		return c
 
-	def _drawCanvasPath(self, cpath: QCanvasPath, fill: bool, stroke: bool, brush=None, evenOdd=False):
+	def _drawCanvasPath(self, cpath: QCanvasPath, fill: bool, stroke: bool, brush=None, evenOdd=False, bounds=None, dashed=False):
 		c = self.canvas
+		self._bounds = bounds
 		self.report.calls['paths drawn'] += 1
 		c.beginPath()
 		c.addPath(cpath)
 		if fill and self._applyFill(brush):
 			c.setFillRule(QCanvasPainter.FillRule.EvenOdd if evenOdd else QCanvasPainter.FillRule.NonZero)
 			c.fill()
-		if stroke and self._applyStroke():
+		if stroke and self._applyStroke(dashed):
 			c.stroke()
 
 	def _dashed(self) -> bool:
 		return self._pen.style() not in (Qt.PenStyle.SolidLine, Qt.PenStyle.NoPen) and self._pen.brush().style() != Qt.BrushStyle.NoBrush
 
-	def _strokeOutline(self, path: QPainterPath) -> QPainterPath:
-		"""The dashed stroke of `path` as a filled outline; Canvas Painter has no line dash."""
+	def _dashPath(self, path: QPainterPath) -> QPainterPath:
+		"""The dashes of `path` under the current pen, as open sub-paths to stroke with the pen's width and caps.
+
+		Canvas Painter has no line dash. Filling the dashes' outline (`QPainterPathStroker`) was tried first and drew
+		hairline dashes too bright: a fill of a 0.8 px wide shape gets the renderer's whole one pixel anti-alias fringe,
+		while a stroke thinner than a pixel is faded by its width. Stroking the dash segments keeps that rule.
+		"""
 		pen = self._pen
 		key = None
-		if self.cache is not None:  # the stroker is the dashed path's whole cost, and the same path comes back every frame
+		if self.cache is not None:  # the same path comes back every frame
 			b = path.boundingRect()
-			key = ('stroke', path.elementCount(), b.x(), b.y(), b.width(), b.height(), pen.widthF(), int(pen.style().value), tuple(pen.dashPattern()), pen.dashOffset(), int(pen.capStyle().value), int(pen.joinStyle().value))
+			key = ('dash2', path.elementCount(), b.x(), b.y(), b.width(), b.height(), pen.widthF(), int(pen.style().value), tuple(pen.dashPattern()), pen.dashOffset())
 			for other, hit in self.cache.get(key, ()):
 				if other == path:
 					return hit
-		stroker = QPainterPathStroker(pen)
-		if pen.widthF() <= 0:
-			stroker.setWidth(1.0)
-		outline = stroker.createStroke(path)
+		# QPainter counts the dash pattern in pen widths, but a pen thinner than a pixel dashes as if it were one pixel wide
+		# (a 0.46 px grid line with [3, 3] shows 3 px on, 3 px off).
+		unit = max(pen.widthF(), 1.0)
+		pattern = [max(0.0, v) * unit for v in pen.dashPattern()] or [unit]
+		if len(pattern) % 2:
+			pattern += pattern
+		total = sum(pattern)
+		out = QPainterPath()
+		if total > 1e-6:
+			for polygon in path.toSubpathPolygons(QTransform()):
+				pts = [(p.x(), p.y()) for p in polygon]
+				if len(pts) < 2:
+					continue
+				# Where in the pattern the contour starts.
+				phase = (pen.dashOffset() * unit) % total
+				i = 0
+				while phase >= pattern[i] and phase > 0:
+					phase -= pattern[i]
+					i = (i + 1) % len(pattern)
+				left = pattern[i] - phase  # what is left of the current dash or gap
+				on = i % 2 == 0
+				current = None
+				for (x0, y0), (x1, y1) in zip(pts, pts[1:]):
+					length = ((x1 - x0) ** 2 + (y1 - y0) ** 2) ** 0.5
+					if length <= 0:
+						continue
+					ux, uy = (x1 - x0) / length, (y1 - y0) / length
+					at = 0.0
+					while at < length:
+						step = min(left, length - at)
+						if on:
+							if current is None:
+								current = QPainterPath(QPointF(x0 + ux * at, y0 + uy * at))
+							end = max(step, 1e-3) if step <= 0 else step
+							current.lineTo(x0 + ux * (at + end), y0 + uy * (at + end))
+						at += step
+						left -= step
+						if left <= 1e-9:
+							if on and current is not None:
+								out.addPath(current)
+								current = None
+							i = (i + 1) % len(pattern)
+							on = not on
+							left = pattern[i]
+							if left <= 1e-9 and on:  # a zero-length dash (a dot): a speck for the cap to grow
+								current = QPainterPath(QPointF(x0 + ux * at, y0 + uy * at))
+								current.lineTo(x0 + ux * at + ux * 1e-3, y0 + uy * at + uy * 1e-3)
+								out.addPath(current)
+								current = None
+								i = (i + 1) % len(pattern)
+								on = False
+								left = pattern[i]
+					# a dash that continues over the corner stays one sub-path (`current` is kept)
+				if on and current is not None:
+					out.addPath(current)
 		if key is not None:
-			self.cache.setdefault(key, []).append((QPainterPath(path), outline))
-		return outline
+			self.cache.setdefault(key, []).append((QPainterPath(path), out))
+		return out
+
+	def _strokeDashes(self, path: QPainterPath):
+		self._drawCanvasPath(self._toCanvasPath(self._dashPath(path), holes=True), False, True, bounds=path.boundingRect(), dashed=True)
 
 	def drawPath(self, path):
 		if self._dashed():
 			self._drawCanvasPath(self._toCanvasPath(path), True, False, evenOdd=path.fillRule() == Qt.FillRule.OddEvenFill)
-			self._drawCanvasPath(self._toCanvasPath(self._strokeOutline(path)), True, False, self._pen.brush())
-			self.report.lossy['dashed stroke drawn as filled outline'] += 1
+			self._strokeDashes(path)
+			self.report.lossy['dashed stroke drawn as stroked dashes'] += 1
 			return
 		unfilled = self._brush.style() == Qt.BrushStyle.NoBrush  # nothing to wind, so the native conversion is exact
-		self._drawCanvasPath(self._toCanvasPath(path, holes=not unfilled), True, True, evenOdd=path.fillRule() == Qt.FillRule.OddEvenFill)
+		self._drawCanvasPath(self._toCanvasPath(path, holes=not unfilled), True, True, evenOdd=path.fillRule() == Qt.FillRule.OddEvenFill, bounds=path.boundingRect())
 
 	def fillPath(self, path, brush):
 		if not isinstance(brush, QBrush):
 			brush = QBrush(brush)
-		self._drawCanvasPath(self._toCanvasPath(path), True, False, brush, path.fillRule() == Qt.FillRule.OddEvenFill)
+		self._drawCanvasPath(self._toCanvasPath(path), True, False, brush, path.fillRule() == Qt.FillRule.OddEvenFill, bounds=path.boundingRect())
 
 	def strokePath(self, path, pen):
 		old = self._pen
 		self._pen = pen if isinstance(pen, QPen) else QPen(pen)
 		if self._dashed():
-			self._drawCanvasPath(self._toCanvasPath(self._strokeOutline(path)), True, False, self._pen.brush())
-			self.report.lossy['dashed stroke drawn as filled outline'] += 1
+			self._strokeDashes(path)
+			self.report.lossy['dashed stroke drawn as stroked dashes'] += 1
 		else:
-			self._drawCanvasPath(self._toCanvasPath(path, holes=False), False, True)
+			self._drawCanvasPath(self._toCanvasPath(path, holes=False), False, True, bounds=path.boundingRect())
 		self._pen = old
 
 	def _shape(self, build, qpath=None):
@@ -448,6 +640,7 @@ class CanvasPainterShim:
 			qpath(path)
 			return self.drawPath(path)
 		c = self.canvas
+		self._bounds = None
 		c.beginPath()
 		build(c)
 		if self._applyFill():
@@ -476,6 +669,71 @@ class CanvasPainterShim:
 		else:
 			r = QRectF(*args)
 		self._shape(lambda c: c.ellipse(r), lambda q: q.addEllipse(r))
+
+	@staticmethod
+	def _arcArgs(args):
+		"""(rect, start, span) in degrees from `(rect, a, b)` or `(x, y, w, h, a, b)`, the angles in 1/16 degrees as QPainter takes them."""
+		if len(args) == 3:
+			rect, a, b = args
+		else:
+			rect, (a, b) = QRectF(*args[:4]), args[4:]
+		return QRectF(rect), a / 16, b / 16
+
+	def drawPie(self, *args):
+		"""A wedge from the centre of the ellipse in `rect` (angles in 1/16 degree, counter-clockwise from 3 o'clock)."""
+		rect, start, span = self._arcArgs(args)
+		path = QPainterPath()
+		path.moveTo(rect.center())
+		path.arcTo(rect, start, span)
+		path.closeSubpath()
+		self.drawPath(path)
+
+	def drawChord(self, *args):
+		"""An arc closed by a straight line between its ends."""
+		rect, start, span = self._arcArgs(args)
+		path = QPainterPath()
+		path.arcMoveTo(rect, start)
+		path.arcTo(rect, start, span)
+		path.closeSubpath()
+		self.drawPath(path)
+
+	def drawArc(self, *args):
+		"""An arc, stroked only."""
+		rect, start, span = self._arcArgs(args)
+		path = QPainterPath()
+		path.arcMoveTo(rect, start)
+		path.arcTo(rect, start, span)
+		self.strokePath(path, self._pen)
+
+	def drawPoint(self, *args):
+		pt = args[0] if len(args) == 1 else QPointF(*args)
+		self.drawPoints([pt])
+
+	def drawPoints(self, points):
+		pts = list(points.toList() if isinstance(points, QPolygonF) else points)
+		w = max(self._pen.widthF(), 1.0)
+		path = QPainterPath()
+		for p in pts:
+			if self._pen.capStyle() == Qt.PenCapStyle.RoundCap:
+				path.addEllipse(QPointF(p), w / 2, w / 2)
+			else:
+				path.addRect(QRectF(p.x() - w / 2, p.y() - w / 2, w, w))
+		old = self._brush
+		self._brush = QBrush(self._pen.color())
+		oldPen, self._pen = self._pen, QPen(Qt.PenStyle.NoPen)
+		self.drawPath(path)
+		self._brush, self._pen = old, oldPen
+
+	def drawLines(self, lines, *_):
+		for ln in lines:
+			self.drawLine(ln)
+
+	def drawConvexPolygon(self, poly, *_):
+		self.drawPolygon(poly)
+
+	def drawRects(self, rects):
+		for r in rects:
+			self.drawRect(QRectF(r))
 
 	def drawLine(self, *args):
 		if len(args) == 1:
@@ -537,6 +795,7 @@ class CanvasPainterShim:
 		elif brush is not None and not isinstance(brush, QBrush):
 			brush = QBrush(brush)
 		c = self.canvas
+		self._bounds = QRectF(rect)
 		if self._applyFill(brush):
 			c.fillRect(QRectF(rect))
 
@@ -547,6 +806,7 @@ class CanvasPainterShim:
 
 	def drawText(self, *args):
 		c = self.canvas
+		self._bounds = QRectF(args[0]) if len(args) >= 3 and isinstance(args[0], (QRectF, QRect)) else None
 		self.report.calls['text drawn'] += 1
 		if not self._applyFill(QBrush(self._pen.color())):
 			return
@@ -582,6 +842,8 @@ class CanvasPainterShim:
 	def _canvasImage(self, image):
 		if isinstance(image, QPixmap):
 			image = image.toImage()
+		if image.isNull():
+			return None
 		key = image.cacheKey()
 		self._seen.add(key)
 		ci = self._images.get(key)
@@ -591,29 +853,80 @@ class CanvasPainterShim:
 			self.report.imagesUploaded += 1
 		return ci
 
-	def drawImage(self, target, image, *rest):
-		ci = self._canvasImage(image)
-		if isinstance(target, QPointF) or hasattr(target, 'x') and not hasattr(target, 'width'):
-			self.canvas.drawImage(ci, QPointF(target).x(), QPointF(target).y())
-		else:
-			target = QRectF(target)
-			if rest:
-				self.canvas.drawImage(ci, QRectF(rest[0]), target)
-			else:
-				self.canvas.drawImage(ci, target)
+	def _drawImageLike(self, args, name):
+		"""QPainter's whole `drawImage`/`drawPixmap` overload set: the picture sits among the other arguments.
 
-	def drawPixmap(self, target, pixmap, *rest):
-		self.drawImage(target, pixmap, *rest)
+		Before it: a point, a rectangle, `x, y` or `x, y, w, h`. After it: nothing, a source rectangle or `sx, sy[, sw, sh]`.
+		A point target draws at the picture's logical size (its pixels over its device pixel ratio). Source rectangles are
+		in the picture's pixels, as in Qt.
+		"""
+		at = next((i for i, a in enumerate(args) if isinstance(a, (QImage, QPixmap))), None)
+		if at is None:
+			self.report.missing[f'{name}{tuple(type(a).__name__ for a in args)}'] += 1
+			return
+		before, image, after = args[:at], args[at], args[at + 1:]
+		ratio = image.devicePixelRatio() or 1.0
+		source = None
+		if len(after) == 1:
+			source = QRectF(after[0])
+		elif after:
+			sx, sy = after[0], after[1]
+			sw = after[2] if len(after) > 2 else -1
+			sh = after[3] if len(after) > 3 else -1
+			sw = image.width() - sx if sw <= 0 else sw
+			sh = image.height() - sy if sh <= 0 else sh
+			source = QRectF(sx, sy, sw, sh)
+		if len(before) == 1 and not hasattr(before[0], 'width'):
+			p = QPointF(before[0])
+			target = QRectF(p.x(), p.y(), 0, 0)
+		elif len(before) == 1:
+			target = QRectF(before[0])
+		elif len(before) == 2:
+			target = QRectF(before[0], before[1], 0, 0)
+		elif len(before) == 4:
+			target = QRectF(*before)
+		else:
+			self.report.missing[f'{name}{tuple(type(a).__name__ for a in args)}'] += 1
+			return
+		if target.width() <= 0 and target.height() <= 0 and len(before) != 4 and not (len(before) == 1 and hasattr(before[0], 'width')):
+			size = source.size() if source is not None else QRectF(0, 0, image.width(), image.height()).size()
+			target = QRectF(target.topLeft(), size / ratio)
+		ci = self._canvasImage(image)
+		if ci is None or target.isEmpty():
+			return
+		if source is not None:
+			self.canvas.drawImage(ci, source, target)
+		else:
+			self.canvas.drawImage(ci, target)
+
+	def drawImage(self, *args):
+		self._drawImageLike(args, 'drawImage')
+
+	def drawPixmap(self, *args):
+		self._drawImageLike(args, 'drawPixmap')
 
 	def dropUnseenImages(self):
 		for key in [k for k in self._images if k not in self._seen]:
 			self.canvas.removeImage(self._images.pop(key))
 		self._seen.clear()
 
+	#: A GPU painter that blurs a glow in one pass (`glowPath`) says so with this; the shim has no such pass yet, so
+	#: `ui/glow.paintGlow` draws its stacked strokes instead.
+	blurGlow = False
+
+	#: A fill is given the renderer's whole one pixel anti-alias fringe however thin it is, so a sliver narrower than a
+	#: pixel (a crescent's horn) shows as a full pixel hairline instead of fading out. A display that draws such a
+	#: shape checks this and tapers it with opacity (`Moon.MoonFront.paint`).
+	thinFillFringe = True
+
 	def __getattr__(self, name):
-		# A `QPainter` method the shim does not have: count it, and do nothing.
-		if name.startswith('__'):
+		# Only reached for a name the shim does not define. A real `QPainter` method it lacks is counted (once per name in
+		# the log) and does nothing. Anything else is an attribute probe (`getattr(painter, 'blurGlow', False)`): raise, so the
+		# default applies instead of a truthy no-op.
+		if name.startswith('_') or not hasattr(QPainter, name):
 			raise AttributeError(name)
+		if name not in self.report.missing:
+			log.warning(f'Canvas shim: QPainter.{name} is not implemented and is ignored')
 		self.report.missing[name] += 1
 		return lambda *a, **k: None
 
@@ -751,11 +1064,71 @@ def _effectBehind(item, effect, shim: CanvasPainterShim):
 	shim.report.lossy['drop shadow drawn as a box shadow'] += 1
 
 
+def _effectRoot(item, shim: CanvasPainterShim, cache: dict):
+	"""The outermost item at or above `item` that the shim draws as a picture (an effect, or a clip to a curved shape), or None."""
+	key = getCppPointer(item)[0]
+	if key in cache:
+		return cache[key]
+	parent = item.parentItem()
+	root = _effectRoot(parent, shim, cache) if parent is not None else None
+	if root is None:
+		effect = item.graphicsEffect()
+		if effect is not None and effect.isEnabled() and shim.effects.supports(effect) and shim.effects.picture(item, effect, shim.base) is not None:
+			root = item
+		elif (key in shim.clipItems or clipsToCurve(item)) and shim.effects.clipPicture(item, shim.base) is not None:
+			root = item
+	cache[key] = root
+	return root
+
+
+def _paintStars(scene, shim: CanvasPainterShim, rect: QRectF):
+	"""The star layer over the ground (`LevityScene._drawStars`, which adds it with Plus; Canvas has no Plus, so the
+	picture gets an alpha from its brightest channel, `emissive`). The converted picture is kept in `shim.ground`."""
+	pixmap = getattr(scene, 'starPixmap', lambda scale: None)(shim.base.m11())
+	cache = shim.ground
+	held = cache.get('stars')
+	if pixmap is None or pixmap.isNull():
+		if held is not None:
+			shim.canvas.removeImage(held[1])
+			del cache['stars']
+		return
+	key = pixmap.cacheKey()
+	if held is None or held[0] != key:
+		if held is not None:
+			shim.canvas.removeImage(held[1])
+		held = cache['stars'] = (key, shim.canvas.addImage(emissive(pixmap.toImage())))
+	canvas = shim.canvas
+	canvas.save()
+	canvas.setGlobalAlpha(1.0)
+	canvas.setGlobalCompositeOperation(QCanvasPainter.CompositeOperation.SourceOver)
+	shim.report.lossy['stars added with SourceOver (no Plus)'] += 1
+	canvas.drawImage(held[1], QRectF(rect.topLeft(), pixmap.deviceIndependentSize()))
+	canvas.restore()
+
+
+def _paintNightDim(scene, shim: CanvasPainterShim, area: QRectF, areaDevice):
+	"""`LevityScene.drawForeground`: a black sheet over everything while night mode dims the dashboard."""
+	amount = getattr(scene, '_nightDim', 0.0)
+	if amount <= 0:
+		return
+	canvas = shim.canvas
+	canvas.save()
+	canvas.setGlobalAlpha(1.0)
+	canvas.setGlobalCompositeOperation(QCanvasPainter.CompositeOperation.SourceOver)
+	shim._clip = areaDevice
+	shim._applyClip()
+	canvas.setTransform(shim.base)
+	canvas.setFillStyle(QColor(0, 0, 0, round(255 * amount)))
+	canvas.fillRect(QRectF(area))
+	canvas.restore()
+
+
 def _paintScene(scene, shim: CanvasPainterShim, background: QColor = None, rect: QRectF = None, region: QRectF = None):
 	canvas = shim.canvas
 	rect = rect or scene.sceneRect()
 	shim.base = canvas.getTransform()
-	regionDevice = shim.base.mapRect(region) if region is not None else None
+	# Whole device pixels, the rectangle the layer cleared: a fractional edge left a one pixel line of the old picture's gap.
+	regionDevice = QRectF(shim.base.mapRect(region).toAlignedRect()) if region is not None else None
 	if region is not None:
 		items = scene.items(region, Qt.ItemSelectionMode.IntersectsItemBoundingRect, Qt.SortOrder.AscendingOrder)
 	else:
@@ -763,12 +1136,25 @@ def _paintScene(scene, shim: CanvasPainterShim, background: QColor = None, rect:
 	if background is not None:
 		shim._clip = regionDevice
 		shim._applyClip()
-		shim.fillRect(region if region is not None else rect, QBrush(background))
+		shim.fillRect(shim.base.inverted()[0].mapRect(regionDevice) if region is not None else rect, QBrush(background))
+		_paintStars(scene, shim, rect)
 	option = QStyleOptionGraphicsItem()
 	painted = 0
 	clips = {}
+	roots = {}
+	done = set()
 	for item in items:
-		if not item.isVisible() or item.flags() & QGraphicsItem.GraphicsItemFlag.ItemHasNoContents:
+		# An item under an effect is drawn as part of the effect's picture, once, where the first of them turns up.
+		root = _effectRoot(item, shim, roots)
+		if root is not None:
+			key = getCppPointer(root)[0]
+			if key in done:
+				continue
+			done.add(key)
+			item = root
+			if not item.isVisible():
+				continue
+		elif not item.isVisible() or item.flags() & QGraphicsItem.GraphicsItemFlag.ItemHasNoContents:
 			continue
 		opacity = item.effectiveOpacity()
 		if opacity <= 0:
@@ -789,11 +1175,28 @@ def _paintScene(scene, shim: CanvasPainterShim, background: QColor = None, rect:
 		shim._clip = shim.base.mapRect(clip) if clip is not None else None
 		if regionDevice is not None:
 			shim._clip = regionDevice if shim._clip is None else shim._clip.intersected(regionDevice)
+		if shim._clip is not None and shim._clip.isEmpty():  # nothing of it shows (Canvas would read an empty clip as none)
+			canvas.restore()
+			continue
 		shim._applyClip()
-		shim.setTransform(item.sceneTransform())
+		shim.setTransform(item.sceneTransform() * shim.viewTransform)
 		effect = item.graphicsEffect()
+		if root is not None:
+			if effect is not None and effect.isEnabled() and shim.effects.supports(effect):
+				picture = shim.effects.picture(item, effect, shim.base) or shim.effects.clipPicture(item, shim.base)
+			else:
+				picture, effect = shim.effects.clipPicture(item, shim.base), None
+			canvas.setTransform(QTransform())
+			image = shim._canvasImage(picture.image)
+			if image is not None:
+				canvas.drawImage(image, QRectF(picture.origin.x(), picture.origin.y(), picture.image.width(), picture.image.height()))
+			shim.report.lossy[f'{type(effect).__name__} drawn as a cached CPU image' if effect is not None else 'clip path drawn as a cached CPU image'] += 1
+			painted += 1
+			canvas.restore()
+			continue
 		if effect is not None and effect.isEnabled():
 			_effectBehind(item, effect, shim)
+		shim._item = item
 		try:
 			if _pythonPaint(item):
 				option.rect = item.boundingRect().toRect()
@@ -806,7 +1209,9 @@ def _paintScene(scene, shim: CanvasPainterShim, background: QColor = None, rect:
 		except Exception as e:  # noqa: BLE001 - the spike reports what breaks instead of stopping
 			shim.report.missing[f'{type(item).__name__}.paint raised {type(e).__name__}: {str(e)[:60]}'] += 1
 		finally:
+			shim._item = None
 			canvas.restore()
+	_paintNightDim(scene, shim, region if region is not None else rect, regionDevice)
 	shim._clip = None
 	shim._applyClip()
 	shim.dropUnseenImages()

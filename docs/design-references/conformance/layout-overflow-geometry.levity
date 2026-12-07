@@ -1,0 +1,684 @@
+# Conformance: overflow variants, spacing/padding, item-size, geometry units, margins, align-to, when: hidden cards, opacity.
+# Render: render_dashboard.py OUT.png --levity THIS --scenario hot-clear-day --size 1800x1100 --freeze-time 2026-12-06T15:00:00 --settle 6
+items:
+- type: group
+  geometry: {x: 0.500%, y: 0.500%, width: 16.167%, height: 24.450%}
+  items:
+  - type: text
+    text: overflow hidden (8 rows in box)
+    alignment: CenterLeft
+    color: $muted
+    font: $mono
+    geometry: {x: 2.000%, y: 0.500%, width: 96.000%, height: 8.000%}
+  - type: stack
+    direction: vertical
+    items:
+    - type: realtime.text
+      key: environment.temperature.temperature
+      title: {text: Temp}
+      border: {enabled: true, edges: all}
+    - type: realtime.text
+      key: environment.humidity.humidity
+      title: {text: Humid}
+      border: {enabled: true, edges: all}
+    - type: realtime.text
+      key: environment.pressure.pressure
+      title: {text: Press}
+      border: {enabled: true, edges: all}
+    - type: realtime.text
+      key: environment.wind.speed.speed
+      title: {text: Wind}
+      border: {enabled: true, edges: all}
+    - type: realtime.text
+      key: environment.light.uvi
+      title: {text: UV}
+      border: {enabled: true, edges: all}
+    - type: realtime.text
+      key: environment.temperature.dewpoint
+      title: {text: Dew}
+      border: {enabled: true, edges: all}
+    - type: realtime.text
+      key: environment.wind.speed.gust
+      title: {text: Gust}
+      border: {enabled: true, edges: all}
+    - type: realtime.text
+      key: environment.precipitation.precipitation
+      title: {text: Rain}
+      border: {enabled: true, edges: all}
+    overflow: hidden
+    spacing: 1mm
+    geometry: {x: 0.000%, y: 9.000%, width: 100.000%, height: 91.000%}
+  border: {enabled: true, color: $rule, weight: 1, radius: 0}
+- type: group
+  geometry: {x: 17.067%, y: 0.500%, width: 16.167%, height: 24.450%}
+  items:
+  - type: text
+    text: overflow clip
+    alignment: CenterLeft
+    color: $muted
+    font: $mono
+    geometry: {x: 2.000%, y: 0.500%, width: 96.000%, height: 8.000%}
+  - type: stack
+    direction: vertical
+    items:
+    - type: realtime.text
+      key: environment.temperature.temperature
+      title: {text: Temp}
+      border: {enabled: true, edges: all}
+      size: 30%
+    - type: realtime.text
+      key: environment.humidity.humidity
+      title: {text: Humid}
+      border: {enabled: true, edges: all}
+      size: 30%
+    - type: realtime.text
+      key: environment.pressure.pressure
+      title: {text: Press}
+      border: {enabled: true, edges: all}
+      size: 30%
+    - type: realtime.text
+      key: environment.wind.speed.speed
+      title: {text: Wind}
+      border: {enabled: true, edges: all}
+      size: 30%
+    - type: realtime.text
+      key: environment.light.uvi
+      title: {text: UV}
+      border: {enabled: true, edges: all}
+      size: 30%
+    - type: realtime.text
+      key: environment.temperature.dewpoint
+      title: {text: Dew}
+      border: {enabled: true, edges: all}
+      size: 30%
+    - type: realtime.text
+      key: environment.wind.speed.gust
+      title: {text: Gust}
+      border: {enabled: true, edges: all}
+      size: 30%
+    - type: realtime.text
+      key: environment.precipitation.precipitation
+      title: {text: Rain}
+      border: {enabled: true, edges: all}
+      size: 30%
+    overflow: clip
+    spacing: 1mm
+    geometry: {x: 0.000%, y: 9.000%, width: 100.000%, height: 91.000%}
+  border: {enabled: true, color: $rule, weight: 1, radius: 0}
+- type: group
+  geometry: {x: 33.633%, y: 0.500%, width: 16.167%, height: 24.450%}
+  items:
+  - type: text
+    text: overflow scroll (vertical)
+    alignment: CenterLeft
+    color: $muted
+    font: $mono
+    geometry: {x: 2.000%, y: 0.500%, width: 96.000%, height: 8.000%}
+  - type: stack
+    direction: vertical
+    items:
+    - type: realtime.text
+      key: environment.temperature.temperature
+      title: {text: Temp}
+      border: {enabled: true, edges: all}
+      size: 30%
+    - type: realtime.text
+      key: environment.humidity.humidity
+      title: {text: Humid}
+      border: {enabled: true, edges: all}
+      size: 30%
+    - type: realtime.text
+      key: environment.pressure.pressure
+      title: {text: Press}
+      border: {enabled: true, edges: all}
+      size: 30%
+    - type: realtime.text
+      key: environment.wind.speed.speed
+      title: {text: Wind}
+      border: {enabled: true, edges: all}
+      size: 30%
+    - type: realtime.text
+      key: environment.light.uvi
+      title: {text: UV}
+      border: {enabled: true, edges: all}
+      size: 30%
+    - type: realtime.text
+      key: environment.temperature.dewpoint
+      title: {text: Dew}
+      border: {enabled: true, edges: all}
+      size: 30%
+    - type: realtime.text
+      key: environment.wind.speed.gust
+      title: {text: Gust}
+      border: {enabled: true, edges: all}
+      size: 30%
+    - type: realtime.text
+      key: environment.precipitation.precipitation
+      title: {text: Rain}
+      border: {enabled: true, edges: all}
+      size: 30%
+    overflow: scroll
+    spacing: 1mm
+    geometry: {x: 0.000%, y: 9.000%, width: 100.000%, height: 91.000%}
+  border: {enabled: true, color: $rule, weight: 1, radius: 0}
+- type: group
+  geometry: {x: 50.200%, y: 0.500%, width: 16.167%, height: 24.450%}
+  items:
+  - type: text
+    text: overflow auto (horizontal)
+    alignment: CenterLeft
+    color: $muted
+    font: $mono
+    geometry: {x: 2.000%, y: 0.500%, width: 96.000%, height: 8.000%}
+  - type: stack
+    direction: horizontal
+    items:
+    - type: realtime.text
+      key: environment.temperature.temperature
+      title: {text: Temp}
+      border: {enabled: true, edges: all}
+      size: 30%
+    - type: realtime.text
+      key: environment.humidity.humidity
+      title: {text: Humid}
+      border: {enabled: true, edges: all}
+      size: 30%
+    - type: realtime.text
+      key: environment.pressure.pressure
+      title: {text: Press}
+      border: {enabled: true, edges: all}
+      size: 30%
+    - type: realtime.text
+      key: environment.wind.speed.speed
+      title: {text: Wind}
+      border: {enabled: true, edges: all}
+      size: 30%
+    - type: realtime.text
+      key: environment.light.uvi
+      title: {text: UV}
+      border: {enabled: true, edges: all}
+      size: 30%
+    - type: realtime.text
+      key: environment.temperature.dewpoint
+      title: {text: Dew}
+      border: {enabled: true, edges: all}
+      size: 30%
+    - type: realtime.text
+      key: environment.wind.speed.gust
+      title: {text: Gust}
+      border: {enabled: true, edges: all}
+      size: 30%
+    - type: realtime.text
+      key: environment.precipitation.precipitation
+      title: {text: Rain}
+      border: {enabled: true, edges: all}
+      size: 30%
+    overflow: auto
+    spacing: 1mm
+    geometry: {x: 0.000%, y: 9.000%, width: 100.000%, height: 91.000%}
+  border: {enabled: true, color: $rule, weight: 1, radius: 0}
+- type: group
+  geometry: {x: 66.767%, y: 0.500%, width: 16.167%, height: 24.450%}
+  items:
+  - type: text
+    text: overflow visible (default, shrinks)
+    alignment: CenterLeft
+    color: $muted
+    font: $mono
+    geometry: {x: 2.000%, y: 0.500%, width: 96.000%, height: 8.000%}
+  - type: stack
+    direction: vertical
+    items:
+    - type: realtime.text
+      key: environment.temperature.temperature
+      title: {text: Temp}
+      border: {enabled: true, edges: all}
+    - type: realtime.text
+      key: environment.humidity.humidity
+      title: {text: Humid}
+      border: {enabled: true, edges: all}
+    - type: realtime.text
+      key: environment.pressure.pressure
+      title: {text: Press}
+      border: {enabled: true, edges: all}
+    - type: realtime.text
+      key: environment.wind.speed.speed
+      title: {text: Wind}
+      border: {enabled: true, edges: all}
+    - type: realtime.text
+      key: environment.light.uvi
+      title: {text: UV}
+      border: {enabled: true, edges: all}
+    - type: realtime.text
+      key: environment.temperature.dewpoint
+      title: {text: Dew}
+      border: {enabled: true, edges: all}
+    - type: realtime.text
+      key: environment.wind.speed.gust
+      title: {text: Gust}
+      border: {enabled: true, edges: all}
+    - type: realtime.text
+      key: environment.precipitation.precipitation
+      title: {text: Rain}
+      border: {enabled: true, edges: all}
+    overflow: visible
+    geometry: {x: 0.000%, y: 9.000%, width: 100.000%, height: 91.000%}
+  border: {enabled: true, color: $rule, weight: 1, radius: 0}
+- type: group
+  geometry: {x: 83.333%, y: 0.500%, width: 16.167%, height: 24.450%}
+  items:
+  - type: text
+    text: spacing in mm vs % vs px
+    alignment: CenterLeft
+    color: $muted
+    font: $mono
+    geometry: {x: 2.000%, y: 0.500%, width: 96.000%, height: 8.000%}
+  - type: stack
+    direction: horizontal
+    items:
+    - type: text
+      text: a
+      border: {enabled: true, edges: all}
+      alignment: Center
+      text-height: 3.5mm
+    - type: text
+      text: b
+      border: {enabled: true, edges: all}
+      alignment: Center
+      text-height: 3.5mm
+    - type: text
+      text: c
+      border: {enabled: true, edges: all}
+      alignment: Center
+      text-height: 3.5mm
+    spacing: 5%
+    geometry: {x: 0.000%, y: 9.000%, width: 100.000%, height: 91.000%}
+  border: {enabled: true, color: $rule, weight: 1, radius: 0}
+- type: group
+  geometry: {x: 0.500%, y: 25.350%, width: 16.167%, height: 24.450%}
+  items:
+  - type: text
+    text: padding on stack
+    alignment: CenterLeft
+    color: $muted
+    font: $mono
+    geometry: {x: 2.000%, y: 0.500%, width: 96.000%, height: 8.000%}
+  - type: stack
+    direction: horizontal
+    items:
+    - type: text
+      text: a
+      border: {enabled: true, edges: all}
+      alignment: Center
+      text-height: 3.5mm
+    - type: text
+      text: b
+      border: {enabled: true, edges: all}
+      alignment: Center
+      text-height: 3.5mm
+    padding: 6mm
+    geometry: {x: 0.000%, y: 9.000%, width: 100.000%, height: 91.000%}
+  border: {enabled: true, color: $rule, weight: 1, radius: 0}
+- type: group
+  geometry: {x: 17.067%, y: 25.350%, width: 16.167%, height: 24.450%}
+  items:
+  - type: text
+    text: stack item-size 40%
+    alignment: CenterLeft
+    color: $muted
+    font: $mono
+    geometry: {x: 2.000%, y: 0.500%, width: 96.000%, height: 8.000%}
+  - type: stack
+    direction: horizontal
+    items:
+    - type: text
+      text: a
+      border: {enabled: true, edges: all}
+      alignment: Center
+      text-height: 3.5mm
+    - type: text
+      text: b
+      border: {enabled: true, edges: all}
+      alignment: Center
+      text-height: 3.5mm
+    - type: text
+      text: c
+      border: {enabled: true, edges: all}
+      alignment: Center
+      text-height: 3.5mm
+    item-size: 40%
+    geometry: {x: 0.000%, y: 9.000%, width: 100.000%, height: 91.000%}
+  border: {enabled: true, color: $rule, weight: 1, radius: 0}
+- type: group
+  geometry: {x: 33.633%, y: 25.350%, width: 16.167%, height: 24.450%}
+  items:
+  - type: text
+    text: 'direction: row alias'
+    alignment: CenterLeft
+    color: $muted
+    font: $mono
+    geometry: {x: 2.000%, y: 0.500%, width: 96.000%, height: 8.000%}
+  - type: stack
+    direction: row
+    items:
+    - type: text
+      text: a
+      border: {enabled: true, edges: all}
+      alignment: Center
+      text-height: 3.5mm
+    - type: text
+      text: b
+      border: {enabled: true, edges: all}
+      alignment: Center
+      text-height: 3.5mm
+    - type: text
+      text: c
+      border: {enabled: true, edges: all}
+      alignment: Center
+      text-height: 3.5mm
+    geometry: {x: 0.000%, y: 9.000%, width: 100.000%, height: 91.000%}
+  border: {enabled: true, color: $rule, weight: 1, radius: 0}
+- type: group
+  geometry: {x: 50.200%, y: 25.350%, width: 16.167%, height: 24.450%}
+  items:
+  - type: text
+    text: 'direction: column alias'
+    alignment: CenterLeft
+    color: $muted
+    font: $mono
+    geometry: {x: 2.000%, y: 0.500%, width: 96.000%, height: 8.000%}
+  - type: stack
+    direction: column
+    items:
+    - type: text
+      text: a
+      border: {enabled: true, edges: all}
+      alignment: Center
+      text-height: 3.5mm
+    - type: text
+      text: b
+      border: {enabled: true, edges: all}
+      alignment: Center
+      text-height: 3.5mm
+    - type: text
+      text: c
+      border: {enabled: true, edges: all}
+      alignment: Center
+      text-height: 3.5mm
+    geometry: {x: 0.000%, y: 9.000%, width: 100.000%, height: 91.000%}
+  border: {enabled: true, color: $rule, weight: 1, radius: 0}
+- type: group
+  geometry: {x: 66.767%, y: 25.350%, width: 16.167%, height: 24.450%}
+  items:
+  - type: text
+    text: geometry px (x:10px,y:10px,w:100px,h:40px)
+    alignment: CenterLeft
+    color: $muted
+    font: $mono
+    geometry: {x: 2.000%, y: 0.500%, width: 96.000%, height: 8.000%}
+  - type: group
+    items:
+    - type: text
+      text: px
+      border: {enabled: true, edges: all}
+      alignment: Center
+      text-height: 3.5mm
+      geometry: {x: 10px, y: 10px, width: 100px, height: 40px}
+    - type: text
+      text: '%'
+      border: {enabled: true, edges: all}
+      alignment: Center
+      text-height: 3.5mm
+      geometry: {x: 40.000%, y: 30.000%, width: 50.000%, height: 30.000%}
+    - type: text
+      text: mm
+      border: {enabled: true, edges: all}
+      alignment: Center
+      text-height: 3.5mm
+      geometry: {x: 5mm, y: 50%, width: 20mm, height: 8mm}
+    geometry: {x: 0.000%, y: 9.000%, width: 100.000%, height: 91.000%}
+  border: {enabled: true, color: $rule, weight: 1, radius: 0}
+- type: group
+  geometry: {x: 83.333%, y: 25.350%, width: 16.167%, height: 24.450%}
+  items:
+  - type: text
+    text: geometry % (80x40 box, calc is flex-only)
+    alignment: CenterLeft
+    color: $muted
+    font: $mono
+    geometry: {x: 2.000%, y: 0.500%, width: 96.000%, height: 8.000%}
+  - type: group
+    items:
+    - type: text
+      text: pct
+      border: {enabled: true, edges: all}
+      alignment: Center
+      text-height: 3.5mm
+      geometry: {x: 10.000%, y: 10.000%, width: 80.000%, height: 40.000%}
+    geometry: {x: 0.000%, y: 9.000%, width: 100.000%, height: 91.000%}
+  border: {enabled: true, color: $rule, weight: 1, radius: 0}
+- type: group
+  geometry: {x: 0.500%, y: 50.200%, width: 16.167%, height: 24.450%}
+  items:
+  - type: text
+    text: 'margins on item: {left, top} %'
+    alignment: CenterLeft
+    color: $muted
+    font: $mono
+    geometry: {x: 2.000%, y: 0.500%, width: 96.000%, height: 8.000%}
+  - type: group
+    items:
+    - type: text
+      text: margins
+      border: {enabled: true, edges: all}
+      alignment: Center
+      text-height: 3.5mm
+      geometry: {x: 0.000%, y: 0.000%, width: 100.000%, height: 100.000%}
+      margins: {left: 20%, top: 30%, right: 5%, bottom: 5%}
+    geometry: {x: 0.000%, y: 9.000%, width: 100.000%, height: 91.000%}
+  border: {enabled: true, color: $rule, weight: 1, radius: 0}
+- type: group
+  geometry: {x: 17.067%, y: 50.200%, width: 16.167%, height: 24.450%}
+  items:
+  - type: text
+    text: margins 10% shorthand
+    alignment: CenterLeft
+    color: $muted
+    font: $mono
+    geometry: {x: 2.000%, y: 0.500%, width: 96.000%, height: 8.000%}
+  - type: group
+    items:
+    - type: text
+      text: margins 10%
+      border: {enabled: true, edges: all}
+      alignment: Center
+      text-height: 3.5mm
+      geometry: {x: 0.000%, y: 0.000%, width: 100.000%, height: 100.000%}
+      margins: 10%
+    geometry: {x: 0.000%, y: 9.000%, width: 100.000%, height: 91.000%}
+  border: {enabled: true, color: $rule, weight: 1, radius: 0}
+- type: group
+  geometry: {x: 33.633%, y: 50.200%, width: 16.167%, height: 24.450%}
+  items:
+  - type: text
+    text: align-to bottom/center
+    alignment: CenterLeft
+    color: $muted
+    font: $mono
+    geometry: {x: 2.000%, y: 0.500%, width: 96.000%, height: 8.000%}
+  - type: group
+    items:
+    - name: anc
+      type: realtime.text
+      key: environment.temperature.temperature
+      title: false
+      geometry: {x: 15.000%, y: 25.000%, width: 50.000%, height: 50.000%}
+    - type: text
+      text: below
+      border: {enabled: true, edges: all}
+      alignment: Center
+      text-height: 3.5mm
+      geometry: {x: 0.000%, y: 0.000%, width: 40.000%, height: 12.000%}
+      align-to:
+        to: anc
+        x: center
+        y: bottom
+        self-y: top
+        offset: {y: 1mm}
+    geometry: {x: 0.000%, y: 9.000%, width: 100.000%, height: 91.000%}
+  border: {enabled: true, color: $rule, weight: 1, radius: 0}
+- type: group
+  geometry: {x: 50.200%, y: 50.200%, width: 16.167%, height: 24.450%}
+  items:
+  - type: text
+    text: align-to right of sibling
+    alignment: CenterLeft
+    color: $muted
+    font: $mono
+    geometry: {x: 2.000%, y: 0.500%, width: 96.000%, height: 8.000%}
+  - type: group
+    items:
+    - name: anc
+      type: realtime.text
+      key: environment.temperature.temperature
+      title: false
+      geometry: {x: 5.000%, y: 30.000%, width: 40.000%, height: 40.000%}
+    - type: text
+      text: beside
+      border: {enabled: true, edges: all}
+      alignment: Center
+      text-height: 3.5mm
+      geometry: {x: 0.000%, y: 0.000%, width: 35.000%, height: 20.000%}
+      align-to: {to: anc, x: right, self-x: left, y: center, self-y: center}
+    geometry: {x: 0.000%, y: 9.000%, width: 100.000%, height: 91.000%}
+  border: {enabled: true, color: $rule, weight: 1, radius: 0}
+- type: group
+  geometry: {x: 66.767%, y: 50.200%, width: 16.167%, height: 24.450%}
+  items:
+  - type: text
+    text: align-to chain + only x
+    alignment: CenterLeft
+    color: $muted
+    font: $mono
+    geometry: {x: 2.000%, y: 0.500%, width: 96.000%, height: 8.000%}
+  - type: group
+    items:
+    - name: anc
+      type: realtime.text
+      key: environment.humidity.humidity
+      title: false
+      geometry: {x: 30.000%, y: 10.000%, width: 30.000%, height: 40.000%}
+    - type: text
+      text: '1'
+      border: {enabled: true, edges: all}
+      alignment: Center
+      text-height: 3.5mm
+      name: one
+      geometry: {x: 0.000%, y: 60.000%, width: 25.000%, height: 15.000%}
+      align-to: {to: anc, x: left}
+    - type: text
+      text: '2'
+      border: {enabled: true, edges: all}
+      alignment: Center
+      text-height: 3.5mm
+      geometry: {x: 0.000%, y: 80.000%, width: 25.000%, height: 15.000%}
+      align-to: {to: one, x: right, self-x: left}
+    geometry: {x: 0.000%, y: 9.000%, width: 100.000%, height: 91.000%}
+  border: {enabled: true, color: $rule, weight: 1, radius: 0}
+- type: group
+  geometry: {x: 83.333%, y: 50.200%, width: 16.167%, height: 24.450%}
+  items:
+  - type: text
+    text: 'align-to: temp (centre both)'
+    alignment: CenterLeft
+    color: $muted
+    font: $mono
+    geometry: {x: 2.000%, y: 0.500%, width: 96.000%, height: 8.000%}
+  - type: group
+    items:
+    - name: anc
+      type: realtime.text
+      key: environment.pressure.pressure
+      title: false
+      geometry: {x: 10.000%, y: 10.000%, width: 80.000%, height: 80.000%}
+    - type: text
+      text: c
+      border: {enabled: true, edges: all}
+      alignment: Center
+      text-height: 3.5mm
+      geometry: {x: 0.000%, y: 0.000%, width: 30.000%, height: 15.000%}
+      align-to: anc
+    geometry: {x: 0.000%, y: 9.000%, width: 100.000%, height: 91.000%}
+  border: {enabled: true, color: $rule, weight: 1, radius: 0}
+- type: group
+  geometry: {x: 0.500%, y: 75.050%, width: 16.167%, height: 24.450%}
+  items:
+  - type: text
+    text: 'when: false -> hidden card'
+    alignment: CenterLeft
+    color: $muted
+    font: $mono
+    geometry: {x: 2.000%, y: 0.500%, width: 96.000%, height: 8.000%}
+  - type: group
+    items:
+    - type: text
+      text: shown
+      border: {enabled: true, edges: all}
+      alignment: Center
+      text-height: 3.5mm
+      geometry: {x: 5.000%, y: 10.000%, width: 40.000%, height: 80.000%}
+    - type: text
+      text: hidden
+      border: {enabled: true, edges: all}
+      alignment: Center
+      text-height: 3.5mm
+      geometry: {x: 55.000%, y: 10.000%, width: 40.000%, height: 80.000%}
+      when: nonexistent.key.value
+    geometry: {x: 0.000%, y: 9.000%, width: 100.000%, height: 91.000%}
+  border: {enabled: true, color: $rule, weight: 1, radius: 0}
+- type: group
+  geometry: {x: 17.067%, y: 75.050%, width: 16.167%, height: 24.450%}
+  items:
+  - type: text
+    text: 'when: temperature > 50 shown'
+    alignment: CenterLeft
+    color: $muted
+    font: $mono
+    geometry: {x: 2.000%, y: 0.500%, width: 96.000%, height: 8.000%}
+  - type: group
+    items:
+    - type: text
+      text: T>50 shown
+      border: {enabled: true, edges: all}
+      alignment: Center
+      text-height: 3.5mm
+      geometry: {x: 5.000%, y: 10.000%, width: 90.000%, height: 80.000%}
+      when: environment.temperature.temperature > 50°F
+    geometry: {x: 0.000%, y: 9.000%, width: 100.000%, height: 91.000%}
+  border: {enabled: true, color: $rule, weight: 1, radius: 0}
+- type: group
+  geometry: {x: 33.633%, y: 75.050%, width: 16.167%, height: 24.450%}
+  items:
+  - type: text
+    text: opacity 0.4 / {of,from,to}
+    alignment: CenterLeft
+    color: $muted
+    font: $mono
+    geometry: {x: 2.000%, y: 0.500%, width: 96.000%, height: 8.000%}
+  - type: group
+    items:
+    - type: text
+      text: '0.4'
+      border: {enabled: true, edges: all}
+      alignment: Center
+      text-height: 3.5mm
+      geometry: {x: 5.000%, y: 10.000%, width: 40.000%, height: 80.000%}
+      opacity: 0.4
+    - type: text
+      text: '1.0'
+      border: {enabled: true, edges: all}
+      alignment: Center
+      text-height: 3.5mm
+      geometry: {x: 55.000%, y: 10.000%, width: 40.000%, height: 80.000%}
+    geometry: {x: 0.000%, y: 9.000%, width: 100.000%, height: 91.000%}
+  border: {enabled: true, color: $rule, weight: 1, radius: 0}

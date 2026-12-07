@@ -1,0 +1,44 @@
+# Conformance: star-moon: false
+# Render: render_dashboard.py OUT.png --levity THIS --scenario sky-night --size 1800x1100 --freeze-time 2026-12-06T23:30:00 --settle 8
+background:
+  sky: true
+  haze: environment.clouds.cover.cover
+  stars: true
+  star-time: '2026-12-06T23:30:00'
+  star-place: [40.7, -74.0]
+  star-moon: false
+items:
+- type: text
+  text: 'star-moon: false'
+  alignment: CenterLeft
+  font: $mono
+  color: $text
+  geometry: {x: 2.000%, y: 2.000%, width: 96.000%, height: 5.000%}
+  matchingGroup: {group: global.cap, matchAll: true}
+- type: moon
+  geometry: {x: 4.000%, y: 12.000%, width: 26.000%, height: 40.000%}
+- type: realtime.text
+  key: environment.temperature.temperature
+  title: {text: Text over the ground}
+  geometry: {x: 34.000%, y: 12.000%, width: 30.000%, height: 40.000%}
+- type: group
+  geometry: {x: 68.000%, y: 12.000%, width: 28.000%, height: 40.000%}
+  border: {enabled: true, color: $text, weight: 2, radius: 8%}
+  items:
+  - type: text
+    text: card with border
+    font: $display
+    geometry: {x: 5.000%, y: 30.000%, width: 90.000%, height: 40.000%}
+- type: polar
+  plot: clock
+  key: environment.temperature.temperature
+  geometry: {x: 4.000%, y: 56.000%, width: 30.000%, height: 42.000%}
+- type: polar
+  plot: rose
+  direction: environment.wind.direction.direction
+  speed: environment.wind.speed.speed
+  geometry: {x: 36.000%, y: 56.000%, width: 30.000%, height: 42.000%}
+- type: realtime.text
+  key: environment.humidity.humidity
+  title: {text: Humidity}
+  geometry: {x: 70.000%, y: 56.000%, width: 26.000%, height: 42.000%}

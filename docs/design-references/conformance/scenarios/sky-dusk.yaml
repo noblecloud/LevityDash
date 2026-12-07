@@ -1,0 +1,661 @@
+description: 'sky-clear with the sun elevation set: sun 2 degrees up, cloud 60'
+keys:
+  astronomy.sun.elevation:
+    title: Sun elevation (degrees)
+    unit: int
+    value: 2
+  astronomy.sun.hour:
+    title: Hour of day
+    unit: int
+    value: 15.667
+  astronomy.sun.remaining:
+    title: Daylight left (minutes)
+    unit: int
+    value: 181
+  environment.clouds.cover.cover:
+    series:
+    - 8
+    - 8
+    - 6
+    - 6
+    - 5
+    - 5
+    - 6
+    - 8
+    - 10
+    - 12
+    - 14
+    - 18
+    - 22
+    - 26
+    - 30
+    - 36
+    - 40
+    - 44
+    - 40
+    - 34
+    - 30
+    - 26
+    - 22
+    - 18
+    type: cloudcover
+    unit: '%c'
+    value: 60
+  environment.clouds.cover.high:
+    type: cloudcover
+    unit: '%c'
+    value: 63
+  environment.clouds.cover.low:
+    type: cloudcover
+    unit: '%c'
+    value: 12
+  environment.clouds.cover.mid:
+    type: cloudcover
+    unit: '%c'
+    value: 41
+  environment.condition.condition:
+    type: WeatherCode
+    value: 2
+  environment.condition.weatherCode:
+    series:
+    - 0
+    - 0
+    - 0
+    - 0
+    - 0
+    - 0
+    - 0
+    - 0
+    - 1
+    - 1
+    - 1
+    - 1
+    - 1
+    - 1
+    - 2
+    - 2
+    - 2
+    - 2
+    - 2
+    - 2
+    - 2
+    - 2
+    - 2
+    - 2
+    value: 2
+  environment.humidity.humidity:
+    series:
+    - 72
+    - 74
+    - 75
+    - 77
+    - 79
+    - 79
+    - 79
+    - 76
+    - 66
+    - 56
+    - 48
+    - 43
+    - 38
+    - 36
+    - 35
+    - 35
+    - 38
+    - 43
+    - 52
+    - 58
+    - 63
+    - 67
+    - 70
+    - 72
+    unit: '%'
+    value: 35
+  environment.light.illuminance:
+    unit: lux
+    value: 61200
+  environment.light.irradiance.diffuse:
+    series:
+    - 0.0
+    - 0.0
+    - 0.0
+    - 0.0
+    - 0.0
+    - 0.0
+    - 0.0
+    - 18.4
+    - 71.2
+    - 124.0
+    - 169.1
+    - 201.3
+    - 217.1
+    - 213.8
+    - 190.1
+    - 150.7
+    - 103.5
+    - 52.5
+    - 6.3
+    - 0.0
+    - 0.0
+    - 0.0
+    - 0.0
+    - 0.0
+    unit: W/m^2
+    value: 134
+  environment.light.irradiance.direct:
+    series:
+    - 0.0
+    - 0.0
+    - 0.0
+    - 0.0
+    - 0.0
+    - 0.0
+    - 0.0
+    - 47.2
+    - 183.1
+    - 318.8
+    - 434.8
+    - 517.6
+    - 558.3
+    - 549.8
+    - 489.0
+    - 387.5
+    - 266.1
+    - 135.1
+    - 16.1
+    - 0.0
+    - 0.0
+    - 0.0
+    - 0.0
+    - 0.0
+    unit: W/m^2
+    value: 346
+  environment.light.irradiance.irradiance:
+    series:
+    - 0.0
+    - 0.0
+    - 0.0
+    - 0.0
+    - 0.0
+    - 0.0
+    - 0.0
+    - 65.6
+    - 254.3
+    - 442.8
+    - 603.9
+    - 718.9
+    - 775.4
+    - 763.6
+    - 679.1
+    - 538.2
+    - 369.6
+    - 187.6
+    - 22.4
+    - 0.0
+    - 0.0
+    - 0.0
+    - 0.0
+    - 0.0
+    unit: W/m^2
+    value: 480
+  environment.light.sunrise:
+    type: datetime
+    unit: epoch
+    value: 1791356640
+  environment.light.sunset:
+    type: datetime
+    unit: epoch
+    value: 1791398460
+  environment.light.uvi:
+    series:
+    - 0.0
+    - 0.0
+    - 0.0
+    - 0.0
+    - 0.0
+    - 0.0
+    - 0.0
+    - 0.5
+    - 1.8
+    - 3.2
+    - 4.3
+    - 5.2
+    - 5.6
+    - 5.5
+    - 4.9
+    - 3.9
+    - 2.7
+    - 1.4
+    - 0.2
+    - 0.0
+    - 0.0
+    - 0.0
+    - 0.0
+    - 0.0
+    title: UV Index
+    type: index
+    unit: uvi
+    value: 3.5
+  environment.precipitation.probability:
+    unit: '%p'
+    value: 5
+  environment.pressure.pressure:
+    series:
+    - 30.12
+    - 30.12
+    - 30.13
+    - 30.13
+    - 30.14
+    - 30.14
+    - 30.14
+    - 30.13
+    - 30.13
+    - 30.12
+    - 30.11
+    - 30.1
+    - 30.09
+    - 30.08
+    - 30.07
+    - 30.06
+    - 30.06
+    - 30.05
+    - 30.05
+    - 30.04
+    - 30.04
+    - 30.03
+    - 30.03
+    - 30.02
+    unit: inHg
+    value: 30.06
+  environment.pressure.vaporPressureDeficit:
+    series:
+    - 0.3
+    - 0.3
+    - 0.3
+    - 0.2
+    - 0.2
+    - 0.2
+    - 0.3
+    - 0.4
+    - 0.6
+    - 0.8
+    - 1.0
+    - 1.2
+    - 1.4
+    - 1.5
+    - 1.5
+    - 1.5
+    - 1.4
+    - 1.2
+    - 0.9
+    - 0.7
+    - 0.5
+    - 0.4
+    - 0.4
+    - 0.3
+    unit: kPa
+    value: 1.5
+  environment.soil.freezingLevelHeight:
+    unit: m
+    value: 3597
+  environment.soil.temperature.temperature:
+    series:
+    - 57
+    - 57
+    - 56
+    - 56
+    - 56
+    - 55
+    - 55
+    - 55
+    - 56
+    - 57
+    - 58
+    - 60
+    - 61
+    - 62
+    - 63
+    - 63
+    - 63
+    - 62
+    - 61
+    - 60
+    - 59
+    - 59
+    - 58
+    - 58
+    unit: f
+    value: 63
+  environment.temperature.dewpoint:
+    series:
+    - 44
+    - 44
+    - 43
+    - 43
+    - 43
+    - 43
+    - 43
+    - 44
+    - 45
+    - 46
+    - 46
+    - 47
+    - 47
+    - 47
+    - 47
+    - 47
+    - 48
+    - 48
+    - 48
+    - 47
+    - 47
+    - 46
+    - 46
+    - 45
+    unit: f
+    value: 47
+  environment.temperature.feelsLike:
+    series:
+    - 52
+    - 51
+    - 50
+    - 49
+    - 48
+    - 48
+    - 48
+    - 50
+    - 56
+    - 62
+    - 67
+    - 71
+    - 74
+    - 76
+    - 77
+    - 77
+    - 74
+    - 71
+    - 65
+    - 61
+    - 58
+    - 56
+    - 55
+    - 53
+    unit: f
+    value: 77
+  environment.temperature.heatIndex:
+    unit: f
+    value: 76
+  environment.temperature.temperature:
+    series:
+    - 54
+    - 53
+    - 52
+    - 51
+    - 50
+    - 50
+    - 50
+    - 52
+    - 57
+    - 62
+    - 67
+    - 71
+    - 74
+    - 76
+    - 77
+    - 77
+    - 75
+    - 72
+    - 67
+    - 63
+    - 60
+    - 58
+    - 57
+    - 55
+    unit: f
+    value: 77
+  environment.visibility:
+    unit: mi
+    value: 10
+  environment.wind.direction.direction:
+    series:
+    - 318
+    - 322
+    - 330
+    - 338
+    - 345
+    - 352
+    - 4
+    - 12
+    - 20
+    - 34
+    - 52
+    - 78
+    - 102
+    - 126
+    - 148
+    - 164
+    - 176
+    - 184
+    - 190
+    - 196
+    - 204
+    - 214
+    - 226
+    - 236
+    type: direction
+    unit: "\xBA"
+    value: 188
+  environment.wind.speed.120m:
+    title: Wind 120 m
+    type: wind
+    unit:
+    - mi
+    - hr
+    value: 17
+  environment.wind.speed.180m:
+    title: Wind 180 m
+    type: wind
+    unit:
+    - mi
+    - hr
+    value: 22
+  environment.wind.speed.80m:
+    title: Wind 80 m
+    type: wind
+    unit:
+    - mi
+    - hr
+    value: 14
+  environment.wind.speed.gust:
+    series:
+    - 6
+    - 6
+    - 5
+    - 5
+    - 4
+    - 4
+    - 6
+    - 8
+    - 10
+    - 12
+    - 14
+    - 15
+    - 17
+    - 18
+    - 19
+    - 19
+    - 17
+    - 15
+    - 12
+    - 10
+    - 8
+    - 7
+    - 6
+    - 6
+    type: wind
+    unit:
+    - mi
+    - hr
+    value: 19
+  environment.wind.speed.speed:
+    series:
+    - 4
+    - 3
+    - 3
+    - 5
+    - 6
+    - 8
+    - 9
+    - 10
+    - 9
+    - 8
+    - 7
+    - 9
+    - 12
+    - 15
+    - 18
+    - 21
+    - 22
+    - 19
+    - 16
+    - 14
+    - 11
+    - 9
+    - 7
+    - 6
+    type: wind
+    unit:
+    - mi
+    - hr
+    value: 17
+  indoor.battery.battery#bedroom:
+    unit: '%'
+    value: 64
+  indoor.battery.battery#terrarium:
+    unit: '%'
+    value: 71
+  indoor.humidity.humidity#bedroom:
+    series:
+    - 48
+    - 48
+    - 49
+    - 49
+    - 49
+    - 49
+    - 48
+    - 47
+    - 46
+    - 45
+    - 45
+    - 44
+    - 44
+    - 44
+    - 44
+    - 44
+    - 44
+    - 45
+    - 45
+    - 46
+    - 47
+    - 47
+    - 48
+    - 48
+    unit: '%'
+    value: 44
+  indoor.humidity.humidity#terrarium:
+    series:
+    - 91
+    - 91
+    - 92
+    - 92
+    - 92
+    - 92
+    - 91
+    - 86
+    - 82
+    - 80
+    - 79
+    - 78
+    - 78
+    - 78
+    - 79
+    - 79
+    - 80
+    - 82
+    - 85
+    - 88
+    - 89
+    - 90
+    - 90
+    - 91
+    unit: '%'
+    value: 79
+  indoor.temperature.dewpoint#bedroom:
+    unit: f
+    value: 49.7
+  indoor.temperature.dewpoint#terrarium:
+    unit: f
+    value: 72.4
+  indoor.temperature.heatIndex#bedroom:
+    unit: f
+    value: 72.0
+  indoor.temperature.heatIndex#terrarium:
+    unit: f
+    value: 82.0
+  indoor.temperature.temperature#bedroom:
+    series:
+    - 69.8
+    - 69.6
+    - 69.4
+    - 69.3
+    - 69.2
+    - 69.2
+    - 69.4
+    - 69.8
+    - 70.4
+    - 71.0
+    - 71.5
+    - 71.9
+    - 72.2
+    - 72.4
+    - 72.6
+    - 72.5
+    - 72.4
+    - 72.2
+    - 71.9
+    - 71.5
+    - 71.1
+    - 70.7
+    - 70.3
+    - 70.0
+    unit: f
+    value: 72.4
+  indoor.temperature.temperature#terrarium:
+    series:
+    - 75.2
+    - 75.0
+    - 74.8
+    - 74.7
+    - 74.6
+    - 74.5
+    - 74.6
+    - 76.8
+    - 78.6
+    - 79.4
+    - 79.8
+    - 80.0
+    - 80.1
+    - 80.0
+    - 79.9
+    - 79.8
+    - 79.5
+    - 79.0
+    - 78.2
+    - 77.2
+    - 76.4
+    - 75.8
+    - 75.4
+    - 75.2
+    unit: f
+    value: 79.8
+name: sky-dusk

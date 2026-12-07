@@ -69,6 +69,9 @@ Grouped as the lab groups them, in the order the picture is built. Every size is
 | `shine` | Surface, 0 to 1 (0.6): how tight the highlight is, from broad satin to a pin-point. |
 | `rim` | Surface, 0 to 2 (0): light where the surface turns away at the edge, as a liquid glows at its rim. |
 | `ambient` | Surface, 0 to 1 (0): lifts the shaded side. |
+| `core` | A colour the middle of the liquid glows toward, like a lava lamp: the thick, front-facing middle of each stroke turns to it and the edges keep the ink. Unset: none. A lighter, warmer core than the ink reads as light inside the liquid. |
+| `core-depth` | 0 to 0.5 (0.14): how far in from the edge the core colour is reached. Past half a stroke's width only the thickest middles and the joins reach it, which gives the slow lava-lamp fade. |
+| `core-amount` | 0 to 1 (1): how far toward `core` the middle goes. |
 | `strength` | 0 to 1: the blob's opacity. |
 | `wobble`, `wobble-size`, `wobble-speed`, `wobble-frames` | How far the liquid's outer edge wobbles, the size of a ripple, ripples a second, and pictures in the loop (10). The letters never move, only the liquid past them. |
 
@@ -76,6 +79,9 @@ Grouped as the lab groups them, in the order the picture is built. Every size is
 Every size is a share of the text's height, never pixels, so a label looks the same at any size. A size written in pixels is rejected. The property cascades through `shared:` like any label property.
 
 ## The sun
+
+An overcast sky spreads the light: with OpenMeteo's `environment.light.irradiance.direct` and `.diffuse` the share of diffuse light decides it (else `environment.clouds.cover.cover`, once well over half), and shadows grow up to four times softer and fade to almost nothing (`lib/light.overcast`).
+
 
 A `shadow` falls away from the real sun above your `[Location]`: long and sideways at sunrise and sunset, short and straight down at noon, and it swings through the day. At night the moon throws a faint one, scaled by how much of it is lit. With both down there is no light and the shadow fades out. The sun is faded in over the last few degrees of twilight, so it does not snap.
 

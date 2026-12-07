@@ -1,0 +1,414 @@
+# Conformance: polar plots, second half (more clock, rose and trail variants). Scenario: scenarios/polar-board.yaml.
+# Render: render_dashboard.py OUT.png --levity THIS --scenario polar-board --size 1800x1100 --freeze-time 2026-12-06T15:00:00 --settle 8
+theme: default
+items:
+- type: group
+  geometry: {x: 0.500%, y: 0.500%, width: 13.800%, height: 24.450%}
+  items:
+  - type: text
+    text: clock accent, smooth false
+    alignment: CenterLeft
+    color: $muted
+    font: $mono
+    geometry: {x: 2.000%, y: 0.500%, width: 96.000%, height: 8.000%}
+  - type: polar
+    plot: clock
+    key: environment.temperature.temperature
+    accent: '#ff9124'
+    smooth: false
+    geometry: {x: 0.000%, y: 9.000%, width: 100.000%, height: 91.000%}
+  border: {enabled: true, color: $rule, weight: 1, radius: 0}
+- type: group
+  geometry: {x: 14.700%, y: 0.500%, width: 13.800%, height: 24.450%}
+  items:
+  - type: text
+    text: clock stamps 12, marks false
+    alignment: CenterLeft
+    color: $muted
+    font: $mono
+    geometry: {x: 2.000%, y: 0.500%, width: 96.000%, height: 8.000%}
+  - type: polar
+    plot: clock
+    key: environment.temperature.temperature
+    stamps: 12
+    marks: false
+    geometry: {x: 0.000%, y: 9.000%, width: 100.000%, height: 91.000%}
+  border: {enabled: true, color: $rule, weight: 1, radius: 0}
+- type: group
+  geometry: {x: 28.900%, y: 0.500%, width: 13.800%, height: 24.450%}
+  items:
+  - type: text
+    text: clock min 40, max 80, rings 3
+    alignment: CenterLeft
+    color: $muted
+    font: $mono
+    geometry: {x: 2.000%, y: 0.500%, width: 96.000%, height: 8.000%}
+  - type: polar
+    plot: clock
+    key: environment.temperature.temperature
+    min: 40
+    max: 80
+    rings: 3
+    geometry: {x: 0.000%, y: 9.000%, width: 100.000%, height: 91.000%}
+  border: {enabled: true, color: $rule, weight: 1, radius: 0}
+- type: group
+  geometry: {x: 43.100%, y: 0.500%, width: 13.800%, height: 24.450%}
+  items:
+  - type: text
+    text: clock style vivid
+    alignment: CenterLeft
+    color: $muted
+    font: $mono
+    geometry: {x: 2.000%, y: 0.500%, width: 96.000%, height: 8.000%}
+  - type: polar
+    plot: clock
+    key: environment.temperature.temperature
+    style: vivid
+    gradient:
+    - {at: 48°F, color: '#7a5cff'}
+    - {at: 58°F, color: '#14e3c0'}
+    - {at: 66°F, color: '#ffd400'}
+    - {at: 72°F, color: '#ff3048'}
+    geometry: {x: 0.000%, y: 9.000%, width: 100.000%, height: 91.000%}
+  border: {enabled: true, color: $rule, weight: 1, radius: 0}
+- type: group
+  geometry: {x: 57.300%, y: 0.500%, width: 13.800%, height: 24.450%}
+  items:
+  - type: text
+    text: clock expression key (spread)
+    alignment: CenterLeft
+    color: $muted
+    font: $mono
+    geometry: {x: 2.000%, y: 0.500%, width: 96.000%, height: 8.000%}
+  - type: polar
+    plot: clock
+    key: environment.temperature.temperature - environment.temperature.dewpoint
+    min: 0
+    max: 30
+    gradient:
+    - {at: 4, color: '#1a8cff'}
+    - {at: 12, color: '#14e3c0'}
+    - {at: 20, color: '#ffd400'}
+    - {at: 28, color: '#ff9124'}
+    geometry: {x: 0.000%, y: 9.000%, width: 100.000%, height: 91.000%}
+  border: {enabled: true, color: $rule, weight: 1, radius: 0}
+- type: group
+  geometry: {x: 71.500%, y: 0.500%, width: 13.800%, height: 24.450%}
+  items:
+  - type: text
+    text: clock dewpoint, window 24h
+    alignment: CenterLeft
+    color: $muted
+    font: $mono
+    geometry: {x: 2.000%, y: 0.500%, width: 96.000%, height: 8.000%}
+  - type: polar
+    plot: clock
+    key: environment.temperature.dewpoint
+    window: 24h
+    geometry: {x: 0.000%, y: 9.000%, width: 100.000%, height: 91.000%}
+  border: {enabled: true, color: $rule, weight: 1, radius: 0}
+- type: group
+  geometry: {x: 85.700%, y: 0.500%, width: 13.800%, height: 24.450%}
+  items:
+  - type: text
+    text: clock window 3d
+    alignment: CenterLeft
+    color: $muted
+    font: $mono
+    geometry: {x: 2.000%, y: 0.500%, width: 96.000%, height: 8.000%}
+  - type: polar
+    plot: clock
+    key: environment.temperature.temperature
+    window: 3d
+    geometry: {x: 0.000%, y: 9.000%, width: 100.000%, height: 91.000%}
+  border: {enabled: true, color: $rule, weight: 1, radius: 0}
+- type: group
+  geometry: {x: 0.500%, y: 25.350%, width: 13.800%, height: 24.450%}
+  items:
+  - type: text
+    text: clock legend false
+    alignment: CenterLeft
+    color: $muted
+    font: $mono
+    geometry: {x: 2.000%, y: 0.500%, width: 96.000%, height: 8.000%}
+  - type: polar
+    plot: clock
+    key: environment.temperature.temperature
+    legend: false
+    geometry: {x: 0.000%, y: 9.000%, width: 100.000%, height: 91.000%}
+  border: {enabled: true, color: $rule, weight: 1, radius: 0}
+- type: group
+  geometry: {x: 14.700%, y: 25.350%, width: 13.800%, height: 24.450%}
+  items:
+  - type: text
+    text: clock span 12 top midnight vivid
+    alignment: CenterLeft
+    color: $muted
+    font: $mono
+    geometry: {x: 2.000%, y: 0.500%, width: 96.000%, height: 8.000%}
+  - type: polar
+    plot: clock
+    key: environment.temperature.temperature
+    span: 12
+    top: midnight
+    style: vivid
+    geometry: {x: 0.000%, y: 9.000%, width: 100.000%, height: 91.000%}
+  border: {enabled: true, color: $rule, weight: 1, radius: 0}
+- type: group
+  geometry: {x: 28.900%, y: 25.350%, width: 13.800%, height: 24.450%}
+  items:
+  - type: text
+    text: clock window +24h
+    alignment: CenterLeft
+    color: $muted
+    font: $mono
+    geometry: {x: 2.000%, y: 0.500%, width: 96.000%, height: 8.000%}
+  - type: polar
+    plot: clock
+    key: environment.temperature.temperature
+    window: +24h
+    geometry: {x: 0.000%, y: 9.000%, width: 100.000%, height: 91.000%}
+  border: {enabled: true, color: $rule, weight: 1, radius: 0}
+- type: group
+  geometry: {x: 43.100%, y: 25.350%, width: 13.800%, height: 24.450%}
+  items:
+  - type: text
+    text: clock wind speed as key
+    alignment: CenterLeft
+    color: $muted
+    font: $mono
+    geometry: {x: 2.000%, y: 0.500%, width: 96.000%, height: 8.000%}
+  - type: polar
+    plot: clock
+    key: environment.wind.speed.speed
+    geometry: {x: 0.000%, y: 9.000%, width: 100.000%, height: 91.000%}
+  border: {enabled: true, color: $rule, weight: 1, radius: 0}
+- type: group
+  geometry: {x: 57.300%, y: 25.350%, width: 13.800%, height: 24.450%}
+  items:
+  - type: text
+    text: clock rings 8
+    alignment: CenterLeft
+    color: $muted
+    font: $mono
+    geometry: {x: 2.000%, y: 0.500%, width: 96.000%, height: 8.000%}
+  - type: polar
+    plot: clock
+    key: environment.temperature.temperature
+    rings: 8
+    geometry: {x: 0.000%, y: 9.000%, width: 100.000%, height: 91.000%}
+  border: {enabled: true, color: $rule, weight: 1, radius: 0}
+- type: group
+  geometry: {x: 71.500%, y: 25.350%, width: 13.800%, height: 24.450%}
+  items:
+  - type: text
+    text: clock stamps 3
+    alignment: CenterLeft
+    color: $muted
+    font: $mono
+    geometry: {x: 2.000%, y: 0.500%, width: 96.000%, height: 8.000%}
+  - type: polar
+    plot: clock
+    key: environment.temperature.temperature
+    stamps: 3
+    geometry: {x: 0.000%, y: 9.000%, width: 100.000%, height: 91.000%}
+  border: {enabled: true, color: $rule, weight: 1, radius: 0}
+- type: group
+  geometry: {x: 85.700%, y: 25.350%, width: 13.800%, height: 24.450%}
+  items:
+  - type: text
+    text: clock facing S (ignored by clock?)
+    alignment: CenterLeft
+    color: $muted
+    font: $mono
+    geometry: {x: 2.000%, y: 0.500%, width: 96.000%, height: 8.000%}
+  - type: polar
+    plot: clock
+    key: environment.temperature.temperature
+    facing: S
+    geometry: {x: 0.000%, y: 9.000%, width: 100.000%, height: 91.000%}
+  border: {enabled: true, color: $rule, weight: 1, radius: 0}
+- type: group
+  geometry: {x: 0.500%, y: 50.200%, width: 13.800%, height: 24.450%}
+  items:
+  - type: text
+    text: clock compass 16
+    alignment: CenterLeft
+    color: $muted
+    font: $mono
+    geometry: {x: 2.000%, y: 0.500%, width: 96.000%, height: 8.000%}
+  - type: polar
+    plot: clock
+    key: environment.temperature.temperature
+    compass: 16
+    geometry: {x: 0.000%, y: 9.000%, width: 100.000%, height: 91.000%}
+  border: {enabled: true, color: $rule, weight: 1, radius: 0}
+- type: group
+  geometry: {x: 14.700%, y: 50.200%, width: 13.800%, height: 24.450%}
+  items:
+  - type: text
+    text: rose speed expression
+    alignment: CenterLeft
+    color: $muted
+    font: $mono
+    geometry: {x: 2.000%, y: 0.500%, width: 96.000%, height: 8.000%}
+  - type: polar
+    plot: rose
+    direction: environment.wind.direction.direction
+    speed: environment.wind.speed.speed * 1.5
+    geometry: {x: 0.000%, y: 9.000%, width: 100.000%, height: 91.000%}
+  border: {enabled: true, color: $rule, weight: 1, radius: 0}
+- type: group
+  geometry: {x: 28.900%, y: 50.200%, width: 13.800%, height: 24.450%}
+  items:
+  - type: text
+    text: rose legend true, vivid, 16 rings 3
+    alignment: CenterLeft
+    color: $muted
+    font: $mono
+    geometry: {x: 2.000%, y: 0.500%, width: 96.000%, height: 8.000%}
+  - type: polar
+    plot: rose
+    direction: environment.wind.direction.direction
+    speed: environment.wind.speed.speed
+    legend: true
+    style: vivid
+    rings: 3
+    gradient:
+    - {at: 0, color: '#1a8cff'}
+    - {at: 8, color: '#14e3c0'}
+    - {at: 14, color: '#ffd400'}
+    - {at: 20, color: '#ff9124'}
+    - {at: 28, color: '#ff3048'}
+    geometry: {x: 0.000%, y: 9.000%, width: 100.000%, height: 91.000%}
+  border: {enabled: true, color: $rule, weight: 1, radius: 0}
+- type: group
+  geometry: {x: 43.100%, y: 50.200%, width: 13.800%, height: 24.450%}
+  items:
+  - type: text
+    text: rose marks false
+    alignment: CenterLeft
+    color: $muted
+    font: $mono
+    geometry: {x: 2.000%, y: 0.500%, width: 96.000%, height: 8.000%}
+  - type: polar
+    plot: rose
+    direction: environment.wind.direction.direction
+    speed: environment.wind.speed.speed
+    marks: false
+    geometry: {x: 0.000%, y: 9.000%, width: 100.000%, height: 91.000%}
+  border: {enabled: true, color: $rule, weight: 1, radius: 0}
+- type: group
+  geometry: {x: 57.300%, y: 50.200%, width: 13.800%, height: 24.450%}
+  items:
+  - type: text
+    text: trail rings 8
+    alignment: CenterLeft
+    color: $muted
+    font: $mono
+    geometry: {x: 2.000%, y: 0.500%, width: 96.000%, height: 8.000%}
+  - type: polar
+    plot: trail
+    direction: environment.wind.direction.direction
+    speed: environment.wind.speed.speed
+    rings: 8
+    geometry: {x: 0.000%, y: 9.000%, width: 100.000%, height: 91.000%}
+  border: {enabled: true, color: $rule, weight: 1, radius: 0}
+- type: group
+  geometry: {x: 71.500%, y: 50.200%, width: 13.800%, height: 24.450%}
+  items:
+  - type: text
+    text: rose compass 16
+    alignment: CenterLeft
+    color: $muted
+    font: $mono
+    geometry: {x: 2.000%, y: 0.500%, width: 96.000%, height: 8.000%}
+  - type: polar
+    plot: rose
+    direction: environment.wind.direction.direction
+    speed: environment.wind.speed.speed
+    compass: 16
+    geometry: {x: 0.000%, y: 9.000%, width: 100.000%, height: 91.000%}
+  border: {enabled: true, color: $rule, weight: 1, radius: 0}
+- type: group
+  geometry: {x: 85.700%, y: 50.200%, width: 13.800%, height: 24.450%}
+  items:
+  - type: text
+    text: clock smooth false vivid
+    alignment: CenterLeft
+    color: $muted
+    font: $mono
+    geometry: {x: 2.000%, y: 0.500%, width: 96.000%, height: 8.000%}
+  - type: polar
+    plot: clock
+    key: environment.temperature.temperature
+    smooth: false
+    style: vivid
+    geometry: {x: 0.000%, y: 9.000%, width: 100.000%, height: 91.000%}
+  border: {enabled: true, color: $rule, weight: 1, radius: 0}
+- type: group
+  geometry: {x: 0.500%, y: 75.050%, width: 13.800%, height: 24.450%}
+  items:
+  - type: text
+    text: trail min 5
+    alignment: CenterLeft
+    color: $muted
+    font: $mono
+    geometry: {x: 2.000%, y: 0.500%, width: 96.000%, height: 8.000%}
+  - type: polar
+    plot: trail
+    direction: environment.wind.direction.direction
+    speed: environment.wind.speed.speed
+    min: 5
+    geometry: {x: 0.000%, y: 9.000%, width: 100.000%, height: 91.000%}
+  border: {enabled: true, color: $rule, weight: 1, radius: 0}
+- type: group
+  geometry: {x: 14.700%, y: 75.050%, width: 13.800%, height: 24.450%}
+  items:
+  - type: text
+    text: clock top midnight stamps 4
+    alignment: CenterLeft
+    color: $muted
+    font: $mono
+    geometry: {x: 2.000%, y: 0.500%, width: 96.000%, height: 8.000%}
+  - type: polar
+    plot: clock
+    key: environment.temperature.temperature
+    top: midnight
+    stamps: 4
+    geometry: {x: 0.000%, y: 9.000%, width: 100.000%, height: 91.000%}
+  border: {enabled: true, color: $rule, weight: 1, radius: 0}
+- type: group
+  geometry: {x: 28.900%, y: 75.050%, width: 13.800%, height: 24.450%}
+  items:
+  - type: text
+    text: trail facing W vivid
+    alignment: CenterLeft
+    color: $muted
+    font: $mono
+    geometry: {x: 2.000%, y: 0.500%, width: 96.000%, height: 8.000%}
+  - type: polar
+    plot: trail
+    direction: environment.wind.direction.direction
+    speed: environment.wind.speed.speed
+    facing: W
+    style: vivid
+    geometry: {x: 0.000%, y: 9.000%, width: 100.000%, height: 91.000%}
+  border: {enabled: true, color: $rule, weight: 1, radius: 0}
+- type: group
+  geometry: {x: 43.100%, y: 75.050%, width: 13.800%, height: 24.450%}
+  items:
+  - type: text
+    text: rose accent + facing E
+    alignment: CenterLeft
+    color: $muted
+    font: $mono
+    geometry: {x: 2.000%, y: 0.500%, width: 96.000%, height: 8.000%}
+  - type: polar
+    plot: rose
+    direction: environment.wind.direction.direction
+    speed: environment.wind.speed.speed
+    accent: '#14e3c0'
+    facing: E
+    geometry: {x: 0.000%, y: 9.000%, width: 100.000%, height: 91.000%}
+  border: {enabled: true, color: $rule, weight: 1, radius: 0}

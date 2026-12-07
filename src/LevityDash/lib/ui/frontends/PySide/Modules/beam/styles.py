@@ -734,8 +734,26 @@ def _conic_fill_gradient(rect: QRectF, css_angle_deg: float, stops: tuple, dark:
 	return gradient
 
 
-def _inner_shadow_layer(w: int, h: int, rect: QRectF, radius: float, color: QColor, blur_px: float, spread: float = 1.0, path: QPainterPath | None = None) -> QImage:
-	"""Blurred inset ring glow (CSS `box-shadow: inset 0 0 Npx 1px`)."""
+_shadow_cache: dict[tuple, QImage] = {}
+
+
+def _inner_shadow_layer(w: int, h: int, rect: QRectF, radius: float, color: QColor, blur_px: float, spread: float = 1.0, path: QPainterPath | None = None, path_key=None) -> QImage:
+	"""Blurred inset ring glow (CSS `box-shadow: inset 0 0 Npx 1px`). It does not move with the beam, so it is made once
+	per size and colour (a blur of the whole card on every frame was a fifth of a beam's paint)."""
+	key = None
+	if path is None or path_key is not None:
+		key = (w, h, rect.x(), rect.y(), rect.width(), rect.height(), radius, color.rgba(), blur_px, spread, path_key)
+		if (hit := _shadow_cache.get(key)) is not None:
+			return hit
+	img = _inner_shadow_layer_uncached(w, h, rect, radius, color, blur_px, spread, path)
+	if key is not None:
+		if len(_shadow_cache) > 32:
+			_shadow_cache.clear()
+		_shadow_cache[key] = img
+	return img
+
+
+def _inner_shadow_layer_uncached(w: int, h: int, rect: QRectF, radius: float, color: QColor, blur_px: float, spread: float, path) -> QImage:
 	img = make_layer(w, h)
 	painter = QPainter(img)
 	painter.setRenderHint(QPainter.RenderHint.Antialiasing)
@@ -745,6 +763,13 @@ def _inner_shadow_layer(w: int, h: int, rect: QRectF, radius: float, color: QCol
 	painter.drawPath(path if path is not None else rounded_rect_path(rect, radius - spread))
 	painter.end()
 	return blur_image(img, blur_px)
+
+
+def _clipToBand(painter: QPainter, ctx: PaintCtx, w: int, h: int) -> None:
+	"""The stroke and bloom layers only show through `band_mask` (a pixel along the edge): fill a few pixels of it,
+	not the whole card (a conic fill of the card, twice a frame, was most of a beam's paint)."""
+	if ctx.path is None:
+		painter.setClipPath(ring_path(QRectF(0, 0, w, h), ctx.radius, 4.0), Qt.ClipOperation.IntersectClip)
 
 
 def paint_ring_front(painter: QPainter, ctx: PaintCtx) -> None:
@@ -765,7 +790,7 @@ def paint_ring_front(painter: QPainter, ctx: PaintCtx) -> None:
 	paint_blobs(ip, rect, SMALL_INNER[ctx.variant] if small else inner_blobs(ctx.variant), hue, b, s, ctx.color_space)
 	shadow = preset["inner_shadow"]
 	if shadow.alpha() > 0:
-		ip.drawImage(0, 0, _inner_shadow_layer(w, h, rect, radius, shadow, 5 if small else 9, path=ctx.path))
+		ip.drawImage(0, 0, _inner_shadow_layer(w, h, rect, radius, shadow, 5 if small else 9, path=ctx.path, path_key=ctx.path_key))
 	ip.end()
 	if small:
 		m = window_mask(ctx, w, h, ctx.progress, _SM_INNER_CONIC_STOPS)
@@ -781,6 +806,7 @@ def paint_ring_front(painter: QPainter, ctx: PaintCtx) -> None:
 	sp = QPainter(stroke)
 	sp.setRenderHint(QPainter.RenderHint.Antialiasing)
 	sp.setClipPath(outline(ctx))
+	_clipToBand(sp, ctx, w, h)
 	fill_window(sp, ctx, QColor(255, 255, 255) if dark else QColor(0, 0, 0), ctx.progress, _WHITE_CONIC_STOPS, ring=True)
 	paint_blobs(sp, rect, SMALL_BORDER[ctx.variant] if small else BORDER_PALETTES[ctx.variant], hue, b, s, ctx.color_space)
 	sp.end()
@@ -795,6 +821,7 @@ def paint_ring_front(painter: QPainter, ctx: PaintCtx) -> None:
 	bp = QPainter(bloom)
 	bp.setRenderHint(QPainter.RenderHint.Antialiasing)
 	bp.setClipPath(outline(ctx))
+	_clipToBand(bp, ctx, w, h)
 	fill_window(bp, ctx, QColor(255, 255, 255) if dark else QColor(0, 0, 0), ctx.progress, _BLOOM_CONIC_STOPS_DARK if dark else _BLOOM_CONIC_STOPS_LIGHT, ring=True)
 	bp.end()
 	bloom = apply_mask(bloom, band_mask(ctx, w, h))
@@ -981,7 +1008,7 @@ def paint_line_front(painter: QPainter, ctx: PaintCtx) -> None:
 		paint_blob(ip, px + lb.ox, py - abs(lb.oy), lb.w * wv, lb.h * hv, color)
 	shadow = preset["inner_shadow"]
 	if shadow.alpha() > 0:
-		ip.drawImage(0, 0, _inner_shadow_layer(w, h, rect, radius, shadow, 9, path=ctx.path))
+		ip.drawImage(0, 0, _inner_shadow_layer(w, h, rect, radius, shadow, 9, path=ctx.path, path_key=ctx.path_key))
 	ip.end()
 	m = line_frame_window(ctx, w, h, x, wv, hv)
 	inner = apply_mask(inner, m)

@@ -1,0 +1,592 @@
+# Conformance: weather map options. Needs network (RainViewer, Open-Meteo, Esri tiles); offline the base map and layers stay empty, only the chrome (stamp, place, legend, picker) draws.
+# Render: render_dashboard.py OUT.png --levity THIS --scenario hot-clear-day --size 1800x1100 --freeze-time 2026-12-06T15:00:00 --settle 8
+items:
+- type: group
+  geometry: {x: 0.500%, y: 0.500%, width: 16.167%, height: 16.167%}
+  items:
+  - type: text
+    text: layer radar
+    alignment: CenterLeft
+    color: $muted
+    font: $mono
+    geometry: {x: 2.000%, y: 0.500%, width: 96.000%, height: 8.000%}
+  - type: map
+    layer: radar
+    lat: 40.7
+    lon: -74.0
+    zoom: 6
+    geometry: {x: 0.000%, y: 9.000%, width: 100.000%, height: 91.000%}
+  border: {enabled: true, color: $rule, weight: 1, radius: 0}
+- type: group
+  geometry: {x: 17.067%, y: 0.500%, width: 16.167%, height: 16.167%}
+  items:
+  - type: text
+    text: layer temperature
+    alignment: CenterLeft
+    color: $muted
+    font: $mono
+    geometry: {x: 2.000%, y: 0.500%, width: 96.000%, height: 8.000%}
+  - type: map
+    layer: temperature
+    lat: 40.7
+    lon: -74.0
+    zoom: 6
+    geometry: {x: 0.000%, y: 9.000%, width: 100.000%, height: 91.000%}
+  border: {enabled: true, color: $rule, weight: 1, radius: 0}
+- type: group
+  geometry: {x: 33.633%, y: 0.500%, width: 16.167%, height: 16.167%}
+  items:
+  - type: text
+    text: layer wind
+    alignment: CenterLeft
+    color: $muted
+    font: $mono
+    geometry: {x: 2.000%, y: 0.500%, width: 96.000%, height: 8.000%}
+  - type: map
+    layer: wind
+    lat: 40.7
+    lon: -74.0
+    zoom: 6
+    geometry: {x: 0.000%, y: 9.000%, width: 100.000%, height: 91.000%}
+  border: {enabled: true, color: $rule, weight: 1, radius: 0}
+- type: group
+  geometry: {x: 50.200%, y: 0.500%, width: 16.167%, height: 16.167%}
+  items:
+  - type: text
+    text: layer clouds
+    alignment: CenterLeft
+    color: $muted
+    font: $mono
+    geometry: {x: 2.000%, y: 0.500%, width: 96.000%, height: 8.000%}
+  - type: map
+    layer: clouds
+    lat: 40.7
+    lon: -74.0
+    zoom: 6
+    geometry: {x: 0.000%, y: 9.000%, width: 100.000%, height: 91.000%}
+  border: {enabled: true, color: $rule, weight: 1, radius: 0}
+- type: group
+  geometry: {x: 66.767%, y: 0.500%, width: 16.167%, height: 16.167%}
+  items:
+  - type: text
+    text: layer none (base map only)
+    alignment: CenterLeft
+    color: $muted
+    font: $mono
+    geometry: {x: 2.000%, y: 0.500%, width: 96.000%, height: 8.000%}
+  - type: map
+    layer: none
+    lat: 40.7
+    lon: -74.0
+    zoom: 6
+    geometry: {x: 0.000%, y: 9.000%, width: 100.000%, height: 91.000%}
+  border: {enabled: true, color: $rule, weight: 1, radius: 0}
+- type: group
+  geometry: {x: 83.333%, y: 0.500%, width: 16.167%, height: 16.167%}
+  items:
+  - type: text
+    text: radar scheme darksky
+    alignment: CenterLeft
+    color: $muted
+    font: $mono
+    geometry: {x: 2.000%, y: 0.500%, width: 96.000%, height: 8.000%}
+  - type: map
+    layer: radar
+    lat: 40.7
+    lon: -74.0
+    zoom: 6
+    scheme: darksky
+    geometry: {x: 0.000%, y: 9.000%, width: 100.000%, height: 91.000%}
+  border: {enabled: true, color: $rule, weight: 1, radius: 0}
+- type: group
+  geometry: {x: 0.500%, y: 17.067%, width: 16.167%, height: 16.167%}
+  items:
+  - type: text
+    text: radar scheme apple
+    alignment: CenterLeft
+    color: $muted
+    font: $mono
+    geometry: {x: 2.000%, y: 0.500%, width: 96.000%, height: 8.000%}
+  - type: map
+    layer: radar
+    lat: 40.7
+    lon: -74.0
+    zoom: 6
+    scheme: apple
+    geometry: {x: 0.000%, y: 9.000%, width: 100.000%, height: 91.000%}
+  border: {enabled: true, color: $rule, weight: 1, radius: 0}
+- type: group
+  geometry: {x: 17.067%, y: 17.067%, width: 16.167%, height: 16.167%}
+  items:
+  - type: text
+    text: radar scheme neon
+    alignment: CenterLeft
+    color: $muted
+    font: $mono
+    geometry: {x: 2.000%, y: 0.500%, width: 96.000%, height: 8.000%}
+  - type: map
+    layer: radar
+    lat: 40.7
+    lon: -74.0
+    zoom: 6
+    scheme: neon
+    geometry: {x: 0.000%, y: 9.000%, width: 100.000%, height: 91.000%}
+  border: {enabled: true, color: $rule, weight: 1, radius: 0}
+- type: group
+  geometry: {x: 33.633%, y: 17.067%, width: 16.167%, height: 16.167%}
+  items:
+  - type: text
+    text: radar scheme classic
+    alignment: CenterLeft
+    color: $muted
+    font: $mono
+    geometry: {x: 2.000%, y: 0.500%, width: 96.000%, height: 8.000%}
+  - type: map
+    layer: radar
+    lat: 40.7
+    lon: -74.0
+    zoom: 6
+    scheme: classic
+    geometry: {x: 0.000%, y: 9.000%, width: 100.000%, height: 91.000%}
+  border: {enabled: true, color: $rule, weight: 1, radius: 0}
+- type: group
+  geometry: {x: 50.200%, y: 17.067%, width: 16.167%, height: 16.167%}
+  items:
+  - type: text
+    text: temperature scheme neon
+    alignment: CenterLeft
+    color: $muted
+    font: $mono
+    geometry: {x: 2.000%, y: 0.500%, width: 96.000%, height: 8.000%}
+  - type: map
+    layer: temperature
+    lat: 40.7
+    lon: -74.0
+    zoom: 6
+    scheme: neon
+    geometry: {x: 0.000%, y: 9.000%, width: 100.000%, height: 91.000%}
+  border: {enabled: true, color: $rule, weight: 1, radius: 0}
+- type: group
+  geometry: {x: 66.767%, y: 17.067%, width: 16.167%, height: 16.167%}
+  items:
+  - type: text
+    text: borders 0
+    alignment: CenterLeft
+    color: $muted
+    font: $mono
+    geometry: {x: 2.000%, y: 0.500%, width: 96.000%, height: 8.000%}
+  - type: map
+    layer: none
+    lat: 40.7
+    lon: -74.0
+    zoom: 6
+    borders: 0
+    geometry: {x: 0.000%, y: 9.000%, width: 100.000%, height: 91.000%}
+  border: {enabled: true, color: $rule, weight: 1, radius: 0}
+- type: group
+  geometry: {x: 83.333%, y: 17.067%, width: 16.167%, height: 16.167%}
+  items:
+  - type: text
+    text: borders 1
+    alignment: CenterLeft
+    color: $muted
+    font: $mono
+    geometry: {x: 2.000%, y: 0.500%, width: 96.000%, height: 8.000%}
+  - type: map
+    layer: none
+    lat: 40.7
+    lon: -74.0
+    zoom: 6
+    borders: 1
+    geometry: {x: 0.000%, y: 9.000%, width: 100.000%, height: 91.000%}
+  border: {enabled: true, color: $rule, weight: 1, radius: 0}
+- type: group
+  geometry: {x: 0.500%, y: 33.633%, width: 16.167%, height: 16.167%}
+  items:
+  - type: text
+    text: borders 2
+    alignment: CenterLeft
+    color: $muted
+    font: $mono
+    geometry: {x: 2.000%, y: 0.500%, width: 96.000%, height: 8.000%}
+  - type: map
+    layer: none
+    lat: 40.7
+    lon: -74.0
+    zoom: 6
+    borders: 2
+    geometry: {x: 0.000%, y: 9.000%, width: 100.000%, height: 91.000%}
+  border: {enabled: true, color: $rule, weight: 1, radius: 0}
+- type: group
+  geometry: {x: 17.067%, y: 33.633%, width: 16.167%, height: 16.167%}
+  items:
+  - type: text
+    text: borders 3
+    alignment: CenterLeft
+    color: $muted
+    font: $mono
+    geometry: {x: 2.000%, y: 0.500%, width: 96.000%, height: 8.000%}
+  - type: map
+    layer: none
+    lat: 40.7
+    lon: -74.0
+    zoom: 6
+    borders: 3
+    geometry: {x: 0.000%, y: 9.000%, width: 100.000%, height: 91.000%}
+  border: {enabled: true, color: $rule, weight: 1, radius: 0}
+- type: group
+  geometry: {x: 33.633%, y: 33.633%, width: 16.167%, height: 16.167%}
+  items:
+  - type: text
+    text: picker true
+    alignment: CenterLeft
+    color: $muted
+    font: $mono
+    geometry: {x: 2.000%, y: 0.500%, width: 96.000%, height: 8.000%}
+  - type: map
+    layer: radar
+    lat: 40.7
+    lon: -74.0
+    zoom: 6
+    picker: true
+    geometry: {x: 0.000%, y: 9.000%, width: 100.000%, height: 91.000%}
+  border: {enabled: true, color: $rule, weight: 1, radius: 0}
+- type: group
+  geometry: {x: 50.200%, y: 33.633%, width: 16.167%, height: 16.167%}
+  items:
+  - type: text
+    text: picker [radar, wind]
+    alignment: CenterLeft
+    color: $muted
+    font: $mono
+    geometry: {x: 2.000%, y: 0.500%, width: 96.000%, height: 8.000%}
+  - type: map
+    layer: radar
+    lat: 40.7
+    lon: -74.0
+    zoom: 6
+    picker: [radar, wind]
+    geometry: {x: 0.000%, y: 9.000%, width: 100.000%, height: 91.000%}
+  border: {enabled: true, color: $rule, weight: 1, radius: 0}
+- type: group
+  geometry: {x: 66.767%, y: 33.633%, width: 16.167%, height: 16.167%}
+  items:
+  - type: text
+    text: place false
+    alignment: CenterLeft
+    color: $muted
+    font: $mono
+    geometry: {x: 2.000%, y: 0.500%, width: 96.000%, height: 8.000%}
+  - type: map
+    layer: radar
+    lat: 40.7
+    lon: -74.0
+    zoom: 6
+    place: false
+    geometry: {x: 0.000%, y: 9.000%, width: 100.000%, height: 91.000%}
+  border: {enabled: true, color: $rule, weight: 1, radius: 0}
+- type: group
+  geometry: {x: 83.333%, y: 33.633%, width: 16.167%, height: 16.167%}
+  items:
+  - type: text
+    text: radius 10%
+    alignment: CenterLeft
+    color: $muted
+    font: $mono
+    geometry: {x: 2.000%, y: 0.500%, width: 96.000%, height: 8.000%}
+  - type: map
+    layer: radar
+    lat: 40.7
+    lon: -74.0
+    zoom: 6
+    radius: 10%
+    geometry: {x: 0.000%, y: 9.000%, width: 100.000%, height: 91.000%}
+  border: {enabled: true, color: $rule, weight: 1, radius: 0}
+- type: group
+  geometry: {x: 0.500%, y: 50.200%, width: 16.167%, height: 16.167%}
+  items:
+  - type: text
+    text: basemap light
+    alignment: CenterLeft
+    color: $muted
+    font: $mono
+    geometry: {x: 2.000%, y: 0.500%, width: 96.000%, height: 8.000%}
+  - type: map
+    layer: radar
+    lat: 40.7
+    lon: -74.0
+    zoom: 6
+    basemap: light
+    geometry: {x: 0.000%, y: 9.000%, width: 100.000%, height: 91.000%}
+  border: {enabled: true, color: $rule, weight: 1, radius: 0}
+- type: group
+  geometry: {x: 17.067%, y: 50.200%, width: 16.167%, height: 16.167%}
+  items:
+  - type: text
+    text: basemap none
+    alignment: CenterLeft
+    color: $muted
+    font: $mono
+    geometry: {x: 2.000%, y: 0.500%, width: 96.000%, height: 8.000%}
+  - type: map
+    layer: radar
+    lat: 40.7
+    lon: -74.0
+    zoom: 6
+    basemap: none
+    geometry: {x: 0.000%, y: 9.000%, width: 100.000%, height: 91.000%}
+  border: {enabled: true, color: $rule, weight: 1, radius: 0}
+- type: group
+  geometry: {x: 33.633%, y: 50.200%, width: 16.167%, height: 16.167%}
+  items:
+  - type: text
+    text: legend false, stamp false
+    alignment: CenterLeft
+    color: $muted
+    font: $mono
+    geometry: {x: 2.000%, y: 0.500%, width: 96.000%, height: 8.000%}
+  - type: map
+    layer: radar
+    lat: 40.7
+    lon: -74.0
+    zoom: 6
+    legend: false
+    stamp: false
+    geometry: {x: 0.000%, y: 9.000%, width: 100.000%, height: 91.000%}
+  border: {enabled: true, color: $rule, weight: 1, radius: 0}
+- type: group
+  geometry: {x: 50.200%, y: 50.200%, width: 16.167%, height: 16.167%}
+  items:
+  - type: text
+    text: labels false, marker false
+    alignment: CenterLeft
+    color: $muted
+    font: $mono
+    geometry: {x: 2.000%, y: 0.500%, width: 96.000%, height: 8.000%}
+  - type: map
+    layer: radar
+    lat: 40.7
+    lon: -74.0
+    zoom: 6
+    labels: false
+    marker: false
+    geometry: {x: 0.000%, y: 9.000%, width: 100.000%, height: 91.000%}
+  border: {enabled: true, color: $rule, weight: 1, radius: 0}
+- type: group
+  geometry: {x: 66.767%, y: 50.200%, width: 16.167%, height: 16.167%}
+  items:
+  - type: text
+    text: opacity 0.4
+    alignment: CenterLeft
+    color: $muted
+    font: $mono
+    geometry: {x: 2.000%, y: 0.500%, width: 96.000%, height: 8.000%}
+  - type: map
+    layer: radar
+    lat: 40.7
+    lon: -74.0
+    zoom: 6
+    opacity: 0.4
+    geometry: {x: 0.000%, y: 9.000%, width: 100.000%, height: 91.000%}
+  border: {enabled: true, color: $rule, weight: 1, radius: 0}
+- type: group
+  geometry: {x: 83.333%, y: 50.200%, width: 16.167%, height: 16.167%}
+  items:
+  - type: text
+    text: animate false
+    alignment: CenterLeft
+    color: $muted
+    font: $mono
+    geometry: {x: 2.000%, y: 0.500%, width: 96.000%, height: 8.000%}
+  - type: map
+    layer: radar
+    lat: 40.7
+    lon: -74.0
+    zoom: 6
+    animate: false
+    geometry: {x: 0.000%, y: 9.000%, width: 100.000%, height: 91.000%}
+  border: {enabled: true, color: $rule, weight: 1, radius: 0}
+- type: group
+  geometry: {x: 0.500%, y: 66.767%, width: 16.167%, height: 16.167%}
+  items:
+  - type: text
+    text: speed 200, smooth flow, steps 3
+    alignment: CenterLeft
+    color: $muted
+    font: $mono
+    geometry: {x: 2.000%, y: 0.500%, width: 96.000%, height: 8.000%}
+  - type: map
+    layer: radar
+    lat: 40.7
+    lon: -74.0
+    zoom: 6
+    speed: 200
+    smooth: flow
+    smooth-steps: 3
+    geometry: {x: 0.000%, y: 9.000%, width: 100.000%, height: 91.000%}
+  border: {enabled: true, color: $rule, weight: 1, radius: 0}
+- type: group
+  geometry: {x: 17.067%, y: 66.767%, width: 16.167%, height: 16.167%}
+  items:
+  - type: text
+    text: smooth fade
+    alignment: CenterLeft
+    color: $muted
+    font: $mono
+    geometry: {x: 2.000%, y: 0.500%, width: 96.000%, height: 8.000%}
+  - type: map
+    layer: radar
+    lat: 40.7
+    lon: -74.0
+    zoom: 6
+    smooth: fade
+    geometry: {x: 0.000%, y: 9.000%, width: 100.000%, height: 91.000%}
+  border: {enabled: true, color: $rule, weight: 1, radius: 0}
+- type: group
+  geometry: {x: 33.633%, y: 66.767%, width: 16.167%, height: 16.167%}
+  items:
+  - type: text
+    text: zoom 3
+    alignment: CenterLeft
+    color: $muted
+    font: $mono
+    geometry: {x: 2.000%, y: 0.500%, width: 96.000%, height: 8.000%}
+  - type: map
+    layer: radar
+    lat: 40.7
+    lon: -74.0
+    zoom: 3
+    geometry: {x: 0.000%, y: 9.000%, width: 100.000%, height: 91.000%}
+  border: {enabled: true, color: $rule, weight: 1, radius: 0}
+- type: group
+  geometry: {x: 50.200%, y: 66.767%, width: 16.167%, height: 16.167%}
+  items:
+  - type: text
+    text: zoom 10
+    alignment: CenterLeft
+    color: $muted
+    font: $mono
+    geometry: {x: 2.000%, y: 0.500%, width: 96.000%, height: 8.000%}
+  - type: map
+    layer: radar
+    lat: 40.7
+    lon: -74.0
+    zoom: 10
+    geometry: {x: 0.000%, y: 9.000%, width: 100.000%, height: 91.000%}
+  border: {enabled: true, color: $rule, weight: 1, radius: 0}
+- type: group
+  geometry: {x: 66.767%, y: 66.767%, width: 16.167%, height: 16.167%}
+  items:
+  - type: text
+    text: no lat/lon ([Location])
+    alignment: CenterLeft
+    color: $muted
+    font: $mono
+    geometry: {x: 2.000%, y: 0.500%, width: 96.000%, height: 8.000%}
+  - type: map
+    layer: radar
+    zoom: 6
+    geometry: {x: 0.000%, y: 9.000%, width: 100.000%, height: 91.000%}
+  border: {enabled: true, color: $rule, weight: 1, radius: 0}
+- type: group
+  geometry: {x: 83.333%, y: 66.767%, width: 16.167%, height: 16.167%}
+  items:
+  - type: text
+    text: wind range [0, 20]
+    alignment: CenterLeft
+    color: $muted
+    font: $mono
+    geometry: {x: 2.000%, y: 0.500%, width: 96.000%, height: 8.000%}
+  - type: map
+    layer: wind
+    lat: 40.7
+    lon: -74.0
+    zoom: 6
+    range: [0, 20]
+    geometry: {x: 0.000%, y: 9.000%, width: 100.000%, height: 91.000%}
+  border: {enabled: true, color: $rule, weight: 1, radius: 0}
+- type: group
+  geometry: {x: 0.500%, y: 83.333%, width: 16.167%, height: 16.167%}
+  items:
+  - type: text
+    text: temperature range [-10, 35]
+    alignment: CenterLeft
+    color: $muted
+    font: $mono
+    geometry: {x: 2.000%, y: 0.500%, width: 96.000%, height: 8.000%}
+  - type: map
+    layer: temperature
+    lat: 40.7
+    lon: -74.0
+    zoom: 6
+    range: [-10, 35]
+    geometry: {x: 0.000%, y: 9.000%, width: 100.000%, height: 91.000%}
+  border: {enabled: true, color: $rule, weight: 1, radius: 0}
+- type: group
+  geometry: {x: 17.067%, y: 83.333%, width: 16.167%, height: 16.167%}
+  items:
+  - type: text
+    text: hide-when-clear (radar)
+    alignment: CenterLeft
+    color: $muted
+    font: $mono
+    geometry: {x: 2.000%, y: 0.500%, width: 96.000%, height: 8.000%}
+  - type: map
+    layer: radar
+    lat: 40.7
+    lon: -74.0
+    zoom: 6
+    hide-when-clear: true
+    geometry: {x: 0.000%, y: 9.000%, width: 100.000%, height: 91.000%}
+  border: {enabled: true, color: $rule, weight: 1, radius: 0}
+- type: group
+  geometry: {x: 33.633%, y: 83.333%, width: 16.167%, height: 16.167%}
+  items:
+  - type: text
+    text: 'tiles: custom XYZ url'
+    alignment: CenterLeft
+    color: $muted
+    font: $mono
+    geometry: {x: 2.000%, y: 0.500%, width: 96.000%, height: 8.000%}
+  - type: map
+    layer: radar
+    lat: 40.7
+    lon: -74.0
+    zoom: 6
+    tiles: https://tile.openstreetmap.org/{z}/{x}/{y}.png
+    geometry: {x: 0.000%, y: 9.000%, width: 100.000%, height: 91.000%}
+  border: {enabled: true, color: $rule, weight: 1, radius: 0}
+- type: group
+  geometry: {x: 50.200%, y: 83.333%, width: 16.167%, height: 16.167%}
+  items:
+  - type: text
+    text: refresh 60
+    alignment: CenterLeft
+    color: $muted
+    font: $mono
+    geometry: {x: 2.000%, y: 0.500%, width: 96.000%, height: 8.000%}
+  - type: map
+    layer: radar
+    lat: 40.7
+    lon: -74.0
+    zoom: 6
+    refresh: 60
+    geometry: {x: 0.000%, y: 9.000%, width: 100.000%, height: 91.000%}
+  border: {enabled: true, color: $rule, weight: 1, radius: 0}
+- type: group
+  geometry: {x: 66.767%, y: 83.333%, width: 16.167%, height: 16.167%}
+  items:
+  - type: text
+    text: map in rounded card (radius 6%)
+    alignment: CenterLeft
+    color: $muted
+    font: $mono
+    geometry: {x: 2.000%, y: 0.500%, width: 96.000%, height: 8.000%}
+  - type: map
+    layer: temperature
+    lat: 40.7
+    lon: -74.0
+    zoom: 6
+    radius: 6%
+    geometry: {x: 0.000%, y: 9.000%, width: 100.000%, height: 91.000%}
+  border: {enabled: true, color: $rule, weight: 1, radius: 0}

@@ -32,6 +32,14 @@ Styles:
 
 - ``goo``: a gooey (metaball) change: the old and the new text melt into rounded blobs that run together and settle
   into the new text. Drawn from a few small pictures made when the change starts, so it costs nothing per frame.
+- ``blob``: the digits that change swell into one blob with a noisy, rippling edge, and the new digits come out of it.
+- ``morph``: metaballs: the old digits' strokes flow into the new ones' shapes.
+- ``drip``: honey: the old digits sag and run down while the new ones pour in from the top.
+- ``fill``: the new digits fill up from the bottom like a glass, a wave on top, while the old ones drain away.
+- ``boil``: lava: bubbles rise through the changing digits, which boil into a blob and settle as the new ones.
+- ``shuffle``: a different one of the liquids (``blob``, ``morph``, ``drip``, ``fill``, ``boil``, ``goo``) each change.
+  These keep the digits that do not change still, and on a label with a `goo` text effect every frame is lit as
+  that goo (`lib/ui/liquidmorph.py`).
 
 ``stagger`` after the style (``blur stagger``, ``slide 600ms stagger``) makes ``fade``, ``slide`` and ``blur`` run
 character by character, left to right, instead of on the whole text.
@@ -47,14 +55,16 @@ from typing import Any, Optional
 __all__ = ('STYLES', 'STAGGERABLE', 'DEFAULT_DURATION', 'DURATIONS', 'ChangeSpec', 'defaultDuration', 'parse', 'direction', 'number', 'decimals', 'deltaText')
 
 STYLES = ('none', 'fade', 'slide', 'flash', 'tint', 'roll', 'slot', 'count', 'pop', 'flip', 'glow', 'shake',
-          'delta', 'blur', 'wipe', 'typewriter', 'scramble', 'drum', 'crossfade', 'goo')
+          'delta', 'blur', 'wipe', 'typewriter', 'scramble', 'drum', 'crossfade', 'goo',
+          'blob', 'morph', 'drip', 'fill', 'boil', 'shuffle')
 #: The styles `stagger` can run character by character.
 STAGGERABLE = ('fade', 'slide', 'blur')
 DEFAULT_DURATION = 0.35
 #: A style's time when the dashboard gives none: the ones with more to see take a little longer.
 DURATIONS = {'roll': 0.6, 'slot': 0.8, 'count': 0.7, 'pop': 0.45, 'flip': 0.5, 'tint': 0.8,
              'glow': 0.9, 'shake': 0.45, 'delta': 1.2, 'blur': 0.4,
-             'wipe': 0.5, 'typewriter': 0.6, 'scramble': 0.7, 'drum': 0.7, 'crossfade': 0.4, 'goo': 0.8}
+             'wipe': 0.5, 'typewriter': 0.6, 'scramble': 0.7, 'drum': 0.7, 'crossfade': 0.4, 'goo': 0.8,
+             'blob': 0.9, 'morph': 0.8, 'drip': 1.1, 'fill': 1.0, 'boil': 0.9, 'shuffle': 0.9}
 #: Longest a change may take: a value that changes every second must have settled before the next one.
 MAX_DURATION = 2.0
 

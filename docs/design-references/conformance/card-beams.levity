@@ -1,0 +1,657 @@
+# Conformance: border beams: size, variant, theme, color-space, strength, radius, duration, phase, path shapes (named and SVG data), active/sweep expressions, glow, fill.
+# Render: render_dashboard.py OUT.png --levity THIS --scenario hot-clear-day --size 1800x1100 --freeze-time 2026-12-06T15:00:00 --settle 6
+background: '#0b0b10'
+items:
+- type: group
+  geometry: {x: 0.500%, y: 0.500%, width: 12.025%, height: 19.480%}
+  items:
+  - type: text
+    text: size sm
+    alignment: CenterLeft
+    color: $muted
+    font: $mono
+    geometry: {x: 2.000%, y: 0.500%, width: 96.000%, height: 8.000%}
+  - type: group
+    items:
+    - type: realtime.text
+      key: environment.temperature.temperature
+      title: {text: ''}
+      geometry: {x: 8.000%, y: 8.000%, width: 84.000%, height: 84.000%}
+    beam: {active: true, phase: 0.6, fill: '#16161a', size: sm}
+    geometry: {x: 10.000%, y: 16.000%, width: 80.000%, height: 78.000%}
+- type: group
+  geometry: {x: 12.925%, y: 0.500%, width: 12.025%, height: 19.480%}
+  items:
+  - type: text
+    text: size md
+    alignment: CenterLeft
+    color: $muted
+    font: $mono
+    geometry: {x: 2.000%, y: 0.500%, width: 96.000%, height: 8.000%}
+  - type: group
+    items:
+    - type: realtime.text
+      key: environment.temperature.temperature
+      title: {text: ''}
+      geometry: {x: 8.000%, y: 8.000%, width: 84.000%, height: 84.000%}
+    beam: {active: true, phase: 0.6, fill: '#16161a', size: md}
+    geometry: {x: 10.000%, y: 16.000%, width: 80.000%, height: 78.000%}
+- type: group
+  geometry: {x: 25.350%, y: 0.500%, width: 12.025%, height: 19.480%}
+  items:
+  - type: text
+    text: size line
+    alignment: CenterLeft
+    color: $muted
+    font: $mono
+    geometry: {x: 2.000%, y: 0.500%, width: 96.000%, height: 8.000%}
+  - type: group
+    items:
+    - type: realtime.text
+      key: environment.temperature.temperature
+      title: {text: ''}
+      geometry: {x: 8.000%, y: 8.000%, width: 84.000%, height: 84.000%}
+    beam: {active: true, phase: 0.6, fill: '#16161a', size: line}
+    geometry: {x: 10.000%, y: 16.000%, width: 80.000%, height: 78.000%}
+- type: group
+  geometry: {x: 37.775%, y: 0.500%, width: 12.025%, height: 19.480%}
+  items:
+  - type: text
+    text: size pulse-inner
+    alignment: CenterLeft
+    color: $muted
+    font: $mono
+    geometry: {x: 2.000%, y: 0.500%, width: 96.000%, height: 8.000%}
+  - type: group
+    items:
+    - type: realtime.text
+      key: environment.temperature.temperature
+      title: {text: ''}
+      geometry: {x: 8.000%, y: 8.000%, width: 84.000%, height: 84.000%}
+    beam: {active: true, phase: 0.6, fill: '#16161a', size: pulse-inner}
+    geometry: {x: 10.000%, y: 16.000%, width: 80.000%, height: 78.000%}
+- type: group
+  geometry: {x: 50.200%, y: 0.500%, width: 12.025%, height: 19.480%}
+  items:
+  - type: text
+    text: size pulse-outside
+    alignment: CenterLeft
+    color: $muted
+    font: $mono
+    geometry: {x: 2.000%, y: 0.500%, width: 96.000%, height: 8.000%}
+  - type: group
+    items:
+    - type: realtime.text
+      key: environment.temperature.temperature
+      title: {text: ''}
+      geometry: {x: 8.000%, y: 8.000%, width: 84.000%, height: 84.000%}
+    beam: {active: true, phase: 0.6, fill: '#16161a', size: pulse-outside}
+    geometry: {x: 10.000%, y: 16.000%, width: 80.000%, height: 78.000%}
+- type: group
+  geometry: {x: 62.625%, y: 0.500%, width: 12.025%, height: 19.480%}
+  items:
+  - type: text
+    text: variant colorful
+    alignment: CenterLeft
+    color: $muted
+    font: $mono
+    geometry: {x: 2.000%, y: 0.500%, width: 96.000%, height: 8.000%}
+  - type: group
+    items:
+    - type: realtime.text
+      key: environment.temperature.temperature
+      title: {text: ''}
+      geometry: {x: 8.000%, y: 8.000%, width: 84.000%, height: 84.000%}
+    beam: {active: true, phase: 0.6, fill: '#16161a', variant: colorful}
+    geometry: {x: 10.000%, y: 16.000%, width: 80.000%, height: 78.000%}
+- type: group
+  geometry: {x: 75.050%, y: 0.500%, width: 12.025%, height: 19.480%}
+  items:
+  - type: text
+    text: variant mono
+    alignment: CenterLeft
+    color: $muted
+    font: $mono
+    geometry: {x: 2.000%, y: 0.500%, width: 96.000%, height: 8.000%}
+  - type: group
+    items:
+    - type: realtime.text
+      key: environment.temperature.temperature
+      title: {text: ''}
+      geometry: {x: 8.000%, y: 8.000%, width: 84.000%, height: 84.000%}
+    beam: {active: true, phase: 0.6, fill: '#16161a', variant: mono}
+    geometry: {x: 10.000%, y: 16.000%, width: 80.000%, height: 78.000%}
+- type: group
+  geometry: {x: 87.475%, y: 0.500%, width: 12.025%, height: 19.480%}
+  items:
+  - type: text
+    text: variant ocean
+    alignment: CenterLeft
+    color: $muted
+    font: $mono
+    geometry: {x: 2.000%, y: 0.500%, width: 96.000%, height: 8.000%}
+  - type: group
+    items:
+    - type: realtime.text
+      key: environment.temperature.temperature
+      title: {text: ''}
+      geometry: {x: 8.000%, y: 8.000%, width: 84.000%, height: 84.000%}
+    beam: {active: true, phase: 0.6, fill: '#16161a', variant: ocean}
+    geometry: {x: 10.000%, y: 16.000%, width: 80.000%, height: 78.000%}
+- type: group
+  geometry: {x: 0.500%, y: 20.380%, width: 12.025%, height: 19.480%}
+  items:
+  - type: text
+    text: variant sunset
+    alignment: CenterLeft
+    color: $muted
+    font: $mono
+    geometry: {x: 2.000%, y: 0.500%, width: 96.000%, height: 8.000%}
+  - type: group
+    items:
+    - type: realtime.text
+      key: environment.temperature.temperature
+      title: {text: ''}
+      geometry: {x: 8.000%, y: 8.000%, width: 84.000%, height: 84.000%}
+    beam: {active: true, phase: 0.6, fill: '#16161a', variant: sunset}
+    geometry: {x: 10.000%, y: 16.000%, width: 80.000%, height: 78.000%}
+- type: group
+  geometry: {x: 12.925%, y: 20.380%, width: 12.025%, height: 19.480%}
+  items:
+  - type: text
+    text: theme light, fill light
+    alignment: CenterLeft
+    color: $muted
+    font: $mono
+    geometry: {x: 2.000%, y: 0.500%, width: 96.000%, height: 8.000%}
+  - type: group
+    items:
+    - type: realtime.text
+      key: environment.temperature.temperature
+      title: {text: ''}
+      geometry: {x: 8.000%, y: 8.000%, width: 84.000%, height: 84.000%}
+    beam: {active: true, phase: 0.6, fill: '#eeeeee', theme: light}
+    geometry: {x: 10.000%, y: 16.000%, width: 80.000%, height: 78.000%}
+- type: group
+  geometry: {x: 25.350%, y: 20.380%, width: 12.025%, height: 19.480%}
+  items:
+  - type: text
+    text: theme dark
+    alignment: CenterLeft
+    color: $muted
+    font: $mono
+    geometry: {x: 2.000%, y: 0.500%, width: 96.000%, height: 8.000%}
+  - type: group
+    items:
+    - type: realtime.text
+      key: environment.temperature.temperature
+      title: {text: ''}
+      geometry: {x: 8.000%, y: 8.000%, width: 84.000%, height: 84.000%}
+    beam: {active: true, phase: 0.6, fill: '#16161a', theme: dark}
+    geometry: {x: 10.000%, y: 16.000%, width: 80.000%, height: 78.000%}
+- type: group
+  geometry: {x: 37.775%, y: 20.380%, width: 12.025%, height: 19.480%}
+  items:
+  - type: text
+    text: color-space oklch
+    alignment: CenterLeft
+    color: $muted
+    font: $mono
+    geometry: {x: 2.000%, y: 0.500%, width: 96.000%, height: 8.000%}
+  - type: group
+    items:
+    - type: realtime.text
+      key: environment.temperature.temperature
+      title: {text: ''}
+      geometry: {x: 8.000%, y: 8.000%, width: 84.000%, height: 84.000%}
+    beam: {active: true, phase: 0.6, fill: '#16161a', color-space: oklch}
+    geometry: {x: 10.000%, y: 16.000%, width: 80.000%, height: 78.000%}
+- type: group
+  geometry: {x: 50.200%, y: 20.380%, width: 12.025%, height: 19.480%}
+  items:
+  - type: text
+    text: color-space hsv
+    alignment: CenterLeft
+    color: $muted
+    font: $mono
+    geometry: {x: 2.000%, y: 0.500%, width: 96.000%, height: 8.000%}
+  - type: group
+    items:
+    - type: realtime.text
+      key: environment.temperature.temperature
+      title: {text: ''}
+      geometry: {x: 8.000%, y: 8.000%, width: 84.000%, height: 84.000%}
+    beam: {active: true, phase: 0.6, fill: '#16161a', color-space: hsv}
+    geometry: {x: 10.000%, y: 16.000%, width: 80.000%, height: 78.000%}
+- type: group
+  geometry: {x: 62.625%, y: 20.380%, width: 12.025%, height: 19.480%}
+  items:
+  - type: text
+    text: strength 0.3
+    alignment: CenterLeft
+    color: $muted
+    font: $mono
+    geometry: {x: 2.000%, y: 0.500%, width: 96.000%, height: 8.000%}
+  - type: group
+    items:
+    - type: realtime.text
+      key: environment.temperature.temperature
+      title: {text: ''}
+      geometry: {x: 8.000%, y: 8.000%, width: 84.000%, height: 84.000%}
+    beam: {active: true, phase: 0.6, fill: '#16161a', strength: 0.3}
+    geometry: {x: 10.000%, y: 16.000%, width: 80.000%, height: 78.000%}
+- type: group
+  geometry: {x: 75.050%, y: 20.380%, width: 12.025%, height: 19.480%}
+  items:
+  - type: text
+    text: radius 4px
+    alignment: CenterLeft
+    color: $muted
+    font: $mono
+    geometry: {x: 2.000%, y: 0.500%, width: 96.000%, height: 8.000%}
+  - type: group
+    items:
+    - type: realtime.text
+      key: environment.temperature.temperature
+      title: {text: ''}
+      geometry: {x: 8.000%, y: 8.000%, width: 84.000%, height: 84.000%}
+    beam: {active: true, phase: 0.6, fill: '#16161a', radius: 4}
+    geometry: {x: 10.000%, y: 16.000%, width: 80.000%, height: 78.000%}
+- type: group
+  geometry: {x: 87.475%, y: 20.380%, width: 12.025%, height: 19.480%}
+  items:
+  - type: text
+    text: radius 40px
+    alignment: CenterLeft
+    color: $muted
+    font: $mono
+    geometry: {x: 2.000%, y: 0.500%, width: 96.000%, height: 8.000%}
+  - type: group
+    items:
+    - type: realtime.text
+      key: environment.temperature.temperature
+      title: {text: ''}
+      geometry: {x: 8.000%, y: 8.000%, width: 84.000%, height: 84.000%}
+    beam: {active: true, phase: 0.6, fill: '#16161a', radius: 40}
+    geometry: {x: 10.000%, y: 16.000%, width: 80.000%, height: 78.000%}
+- type: group
+  geometry: {x: 0.500%, y: 40.260%, width: 12.025%, height: 19.480%}
+  items:
+  - type: text
+    text: duration 6 (phase 2.0)
+    alignment: CenterLeft
+    color: $muted
+    font: $mono
+    geometry: {x: 2.000%, y: 0.500%, width: 96.000%, height: 8.000%}
+  - type: group
+    items:
+    - type: realtime.text
+      key: environment.temperature.temperature
+      title: {text: ''}
+      geometry: {x: 8.000%, y: 8.000%, width: 84.000%, height: 84.000%}
+    beam: {active: true, phase: 2.0, fill: '#16161a', duration: 6}
+    geometry: {x: 10.000%, y: 16.000%, width: 80.000%, height: 78.000%}
+- type: group
+  geometry: {x: 12.925%, y: 40.260%, width: 12.025%, height: 19.480%}
+  items:
+  - type: text
+    text: phase 0
+    alignment: CenterLeft
+    color: $muted
+    font: $mono
+    geometry: {x: 2.000%, y: 0.500%, width: 96.000%, height: 8.000%}
+  - type: group
+    items:
+    - type: realtime.text
+      key: environment.temperature.temperature
+      title: {text: ''}
+      geometry: {x: 8.000%, y: 8.000%, width: 84.000%, height: 84.000%}
+    beam: {active: true, phase: 0, fill: '#16161a'}
+    geometry: {x: 10.000%, y: 16.000%, width: 80.000%, height: 78.000%}
+- type: group
+  geometry: {x: 25.350%, y: 40.260%, width: 12.025%, height: 19.480%}
+  items:
+  - type: text
+    text: phase 1.2
+    alignment: CenterLeft
+    color: $muted
+    font: $mono
+    geometry: {x: 2.000%, y: 0.500%, width: 96.000%, height: 8.000%}
+  - type: group
+    items:
+    - type: realtime.text
+      key: environment.temperature.temperature
+      title: {text: ''}
+      geometry: {x: 8.000%, y: 8.000%, width: 84.000%, height: 84.000%}
+    beam: {active: true, phase: 1.2, fill: '#16161a'}
+    geometry: {x: 10.000%, y: 16.000%, width: 80.000%, height: 78.000%}
+- type: group
+  geometry: {x: 37.775%, y: 40.260%, width: 12.025%, height: 19.480%}
+  items:
+  - type: text
+    text: phase 1.8
+    alignment: CenterLeft
+    color: $muted
+    font: $mono
+    geometry: {x: 2.000%, y: 0.500%, width: 96.000%, height: 8.000%}
+  - type: group
+    items:
+    - type: realtime.text
+      key: environment.temperature.temperature
+      title: {text: ''}
+      geometry: {x: 8.000%, y: 8.000%, width: 84.000%, height: 84.000%}
+    beam: {active: true, phase: 1.8, fill: '#16161a'}
+    geometry: {x: 10.000%, y: 16.000%, width: 80.000%, height: 78.000%}
+- type: group
+  geometry: {x: 50.200%, y: 40.260%, width: 12.025%, height: 19.480%}
+  items:
+  - type: text
+    text: path circle
+    alignment: CenterLeft
+    color: $muted
+    font: $mono
+    geometry: {x: 2.000%, y: 0.500%, width: 96.000%, height: 8.000%}
+  - type: group
+    items:
+    - type: realtime.text
+      key: environment.temperature.temperature
+      title: {text: ''}
+      geometry: {x: 8.000%, y: 8.000%, width: 84.000%, height: 84.000%}
+    beam: {active: true, phase: 0.6, fill: '#16161a', path: circle}
+    geometry: {x: 10.000%, y: 16.000%, width: 80.000%, height: 78.000%}
+- type: group
+  geometry: {x: 62.625%, y: 40.260%, width: 12.025%, height: 19.480%}
+  items:
+  - type: text
+    text: path diamond
+    alignment: CenterLeft
+    color: $muted
+    font: $mono
+    geometry: {x: 2.000%, y: 0.500%, width: 96.000%, height: 8.000%}
+  - type: group
+    items:
+    - type: realtime.text
+      key: environment.temperature.temperature
+      title: {text: ''}
+      geometry: {x: 8.000%, y: 8.000%, width: 84.000%, height: 84.000%}
+    beam: {active: true, phase: 0.6, fill: '#16161a', path: diamond}
+    geometry: {x: 10.000%, y: 16.000%, width: 80.000%, height: 78.000%}
+- type: group
+  geometry: {x: 75.050%, y: 40.260%, width: 12.025%, height: 19.480%}
+  items:
+  - type: text
+    text: path triangle
+    alignment: CenterLeft
+    color: $muted
+    font: $mono
+    geometry: {x: 2.000%, y: 0.500%, width: 96.000%, height: 8.000%}
+  - type: group
+    items:
+    - type: realtime.text
+      key: environment.temperature.temperature
+      title: {text: ''}
+      geometry: {x: 8.000%, y: 8.000%, width: 84.000%, height: 84.000%}
+    beam: {active: true, phase: 0.6, fill: '#16161a', path: triangle}
+    geometry: {x: 10.000%, y: 16.000%, width: 80.000%, height: 78.000%}
+- type: group
+  geometry: {x: 87.475%, y: 40.260%, width: 12.025%, height: 19.480%}
+  items:
+  - type: text
+    text: path arc
+    alignment: CenterLeft
+    color: $muted
+    font: $mono
+    geometry: {x: 2.000%, y: 0.500%, width: 96.000%, height: 8.000%}
+  - type: group
+    items:
+    - type: realtime.text
+      key: environment.temperature.temperature
+      title: {text: ''}
+      geometry: {x: 8.000%, y: 8.000%, width: 84.000%, height: 84.000%}
+    beam: {active: true, phase: 0.6, fill: '#16161a', path: arc}
+    geometry: {x: 10.000%, y: 16.000%, width: 80.000%, height: 78.000%}
+- type: group
+  geometry: {x: 0.500%, y: 60.140%, width: 12.025%, height: 19.480%}
+  items:
+  - type: text
+    text: path wave
+    alignment: CenterLeft
+    color: $muted
+    font: $mono
+    geometry: {x: 2.000%, y: 0.500%, width: 96.000%, height: 8.000%}
+  - type: group
+    items:
+    - type: realtime.text
+      key: environment.temperature.temperature
+      title: {text: ''}
+      geometry: {x: 8.000%, y: 8.000%, width: 84.000%, height: 84.000%}
+    beam: {active: true, phase: 0.6, fill: '#16161a', path: wave}
+    geometry: {x: 10.000%, y: 16.000%, width: 80.000%, height: 78.000%}
+- type: group
+  geometry: {x: 12.925%, y: 60.140%, width: 12.025%, height: 19.480%}
+  items:
+  - type: text
+    text: path heart
+    alignment: CenterLeft
+    color: $muted
+    font: $mono
+    geometry: {x: 2.000%, y: 0.500%, width: 96.000%, height: 8.000%}
+  - type: group
+    items:
+    - type: realtime.text
+      key: environment.temperature.temperature
+      title: {text: ''}
+      geometry: {x: 8.000%, y: 8.000%, width: 84.000%, height: 84.000%}
+    beam: {active: true, phase: 0.6, fill: '#16161a', path: heart}
+    geometry: {x: 10.000%, y: 16.000%, width: 80.000%, height: 78.000%}
+- type: group
+  geometry: {x: 25.350%, y: 60.140%, width: 12.025%, height: 19.480%}
+  items:
+  - type: text
+    text: path SVG data (star)
+    alignment: CenterLeft
+    color: $muted
+    font: $mono
+    geometry: {x: 2.000%, y: 0.500%, width: 96.000%, height: 8.000%}
+  - type: group
+    items:
+    - type: realtime.text
+      key: environment.temperature.temperature
+      title: {text: ''}
+      geometry: {x: 8.000%, y: 8.000%, width: 84.000%, height: 84.000%}
+    beam: {active: true, phase: 0.6, fill: '#16161a', path: M50 0 L61 35 L98 35 L68 57 L79 91 L50 70 L21 91 L32 57 L2 35 L39 35 Z}
+    geometry: {x: 10.000%, y: 16.000%, width: 80.000%, height: 78.000%}
+- type: group
+  geometry: {x: 37.775%, y: 60.140%, width: 12.025%, height: 19.480%}
+  items:
+  - type: text
+    text: path svg curve
+    alignment: CenterLeft
+    color: $muted
+    font: $mono
+    geometry: {x: 2.000%, y: 0.500%, width: 96.000%, height: 8.000%}
+  - type: group
+    items:
+    - type: realtime.text
+      key: environment.temperature.temperature
+      title: {text: ''}
+      geometry: {x: 8.000%, y: 8.000%, width: 84.000%, height: 84.000%}
+    beam: {active: true, phase: 0.6, fill: '#16161a', path: 'M0 50 C 25 0, 75 0, 100 50 S 75 100, 0 50 Z'}
+    geometry: {x: 10.000%, y: 16.000%, width: 80.000%, height: 78.000%}
+- type: group
+  geometry: {x: 50.200%, y: 60.140%, width: 12.025%, height: 19.480%}
+  items:
+  - type: text
+    text: 'active: key expression (true)'
+    alignment: CenterLeft
+    color: $muted
+    font: $mono
+    geometry: {x: 2.000%, y: 0.500%, width: 96.000%, height: 8.000%}
+  - type: group
+    items:
+    - type: realtime.text
+      key: environment.temperature.temperature
+      title: {text: ''}
+      geometry: {x: 8.000%, y: 8.000%, width: 84.000%, height: 84.000%}
+    beam: {active: environment.temperature.temperature > 50°F, phase: 0.6, fill: '#16161a'}
+    geometry: {x: 10.000%, y: 16.000%, width: 80.000%, height: 78.000%}
+- type: group
+  geometry: {x: 62.625%, y: 60.140%, width: 12.025%, height: 19.480%}
+  items:
+  - type: text
+    text: 'active: expression (false -> off)'
+    alignment: CenterLeft
+    color: $muted
+    font: $mono
+    geometry: {x: 2.000%, y: 0.500%, width: 96.000%, height: 8.000%}
+  - type: group
+    items:
+    - type: realtime.text
+      key: environment.temperature.temperature
+      title: {text: ''}
+      geometry: {x: 8.000%, y: 8.000%, width: 84.000%, height: 84.000%}
+    beam: {active: environment.temperature.temperature > 500°F, phase: 0.6, fill: '#16161a'}
+    geometry: {x: 10.000%, y: 16.000%, width: 80.000%, height: 78.000%}
+- type: group
+  geometry: {x: 75.050%, y: 60.140%, width: 12.025%, height: 19.480%}
+  items:
+  - type: text
+    text: 'sweep: key'
+    alignment: CenterLeft
+    color: $muted
+    font: $mono
+    geometry: {x: 2.000%, y: 0.500%, width: 96.000%, height: 8.000%}
+  - type: group
+    items:
+    - type: realtime.text
+      key: environment.temperature.temperature
+      title: {text: ''}
+      geometry: {x: 8.000%, y: 8.000%, width: 84.000%, height: 84.000%}
+    beam: {active: false, phase: 0.6, fill: '#16161a', sweep: environment.temperature.temperature}
+    geometry: {x: 10.000%, y: 16.000%, width: 80.000%, height: 78.000%}
+- type: group
+  geometry: {x: 87.475%, y: 60.140%, width: 12.025%, height: 19.480%}
+  items:
+  - type: text
+    text: glow on beam
+    alignment: CenterLeft
+    color: $muted
+    font: $mono
+    geometry: {x: 2.000%, y: 0.500%, width: 96.000%, height: 8.000%}
+  - type: group
+    items:
+    - type: realtime.text
+      key: environment.temperature.temperature
+      title: {text: ''}
+      geometry: {x: 8.000%, y: 8.000%, width: 84.000%, height: 84.000%}
+    beam:
+      active: true
+      phase: 0.6
+      fill: '#16161a'
+      glow: {strength: 1.0, reach: 4.0, passes: 6}
+    geometry: {x: 10.000%, y: 16.000%, width: 80.000%, height: 78.000%}
+- type: group
+  geometry: {x: 0.500%, y: 80.020%, width: 12.025%, height: 19.480%}
+  items:
+  - type: text
+    text: glow true
+    alignment: CenterLeft
+    color: $muted
+    font: $mono
+    geometry: {x: 2.000%, y: 0.500%, width: 96.000%, height: 8.000%}
+  - type: group
+    items:
+    - type: realtime.text
+      key: environment.temperature.temperature
+      title: {text: ''}
+      geometry: {x: 8.000%, y: 8.000%, width: 84.000%, height: 84.000%}
+    beam: {active: true, phase: 0.6, fill: '#16161a', glow: true}
+    geometry: {x: 10.000%, y: 16.000%, width: 80.000%, height: 78.000%}
+- type: group
+  geometry: {x: 12.925%, y: 80.020%, width: 12.025%, height: 19.480%}
+  items:
+  - type: text
+    text: size line + glow
+    alignment: CenterLeft
+    color: $muted
+    font: $mono
+    geometry: {x: 2.000%, y: 0.500%, width: 96.000%, height: 8.000%}
+  - type: group
+    items:
+    - type: realtime.text
+      key: environment.temperature.temperature
+      title: {text: ''}
+      geometry: {x: 8.000%, y: 8.000%, width: 84.000%, height: 84.000%}
+    beam: {active: true, phase: 0.6, fill: '#16161a', size: line, glow: true}
+    geometry: {x: 10.000%, y: 16.000%, width: 80.000%, height: 78.000%}
+- type: group
+  geometry: {x: 25.350%, y: 80.020%, width: 12.025%, height: 19.480%}
+  items:
+  - type: text
+    text: size sm + variant sunset + glow
+    alignment: CenterLeft
+    color: $muted
+    font: $mono
+    geometry: {x: 2.000%, y: 0.500%, width: 96.000%, height: 8.000%}
+  - type: group
+    items:
+    - type: realtime.text
+      key: environment.temperature.temperature
+      title: {text: ''}
+      geometry: {x: 8.000%, y: 8.000%, width: 84.000%, height: 84.000%}
+    beam:
+      active: true
+      phase: 0.6
+      fill: '#16161a'
+      size: sm
+      variant: sunset
+      glow: {strength: 1.2, bloom: 0.5}
+    geometry: {x: 10.000%, y: 16.000%, width: 80.000%, height: 78.000%}
+- type: group
+  geometry: {x: 37.775%, y: 80.020%, width: 12.025%, height: 19.480%}
+  items:
+  - type: text
+    text: no fill (pulse-outside needs one)
+    alignment: CenterLeft
+    color: $muted
+    font: $mono
+    geometry: {x: 2.000%, y: 0.500%, width: 96.000%, height: 8.000%}
+  - type: group
+    items:
+    - type: realtime.text
+      key: environment.temperature.temperature
+      title: {text: ''}
+      geometry: {x: 8.000%, y: 8.000%, width: 84.000%, height: 84.000%}
+    beam: {active: true, phase: 0.6, fill: null, size: pulse-outside}
+    geometry: {x: 10.000%, y: 16.000%, width: 80.000%, height: 78.000%}
+- type: group
+  geometry: {x: 50.200%, y: 80.020%, width: 12.025%, height: 19.480%}
+  items:
+  - type: text
+    text: beam + border together
+    alignment: CenterLeft
+    color: $muted
+    font: $mono
+    geometry: {x: 2.000%, y: 0.500%, width: 96.000%, height: 8.000%}
+  - type: group
+    items:
+    - type: realtime.text
+      key: environment.temperature.temperature
+      title: {text: ''}
+      geometry: {x: 8.000%, y: 8.000%, width: 84.000%, height: 84.000%}
+    border: {enabled: true, radius: 12%, weight: 1}
+    beam: {active: true, phase: 0.6, fill: '#16161a'}
+    geometry: {x: 10.000%, y: 16.000%, width: 80.000%, height: 78.000%}
+- type: group
+  geometry: {x: 62.625%, y: 80.020%, width: 12.025%, height: 19.480%}
+  items:
+  - type: text
+    text: beam on text item
+    alignment: CenterLeft
+    color: $muted
+    font: $mono
+    geometry: {x: 2.000%, y: 0.500%, width: 96.000%, height: 8.000%}
+  - type: text
+    text: beam on text
+    beam: {active: true, phase: 0.6, size: md}
+    geometry: {x: 10.000%, y: 16.000%, width: 80.000%, height: 78.000%}

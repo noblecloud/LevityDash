@@ -1,0 +1,97 @@
+# Conformance manifest: one entry per board, read by src/LevityDash/devtools/conformance.py.
+# scenario: a shipped Fixture scenario name, or a path relative to this folder. freeze: the pinned app clock
+# (the sky-stars/night boards need 23:30, the moon boards 22:00). Keys left out come from `defaults`.
+defaults:
+  size: 1800x1100
+  freeze: '2026-12-06T15:00:00'
+  settle: 6
+  scale: 1
+boards:
+  card-beams: {scenario: hot-clear-day}
+  card-borders: {scenario: hot-clear-day}
+  card-glass: {scenario: hot-clear-day}
+  graph-lines-pins: {scenario: scenarios/graphs.yaml}
+  graph-mini-presets: {scenario: scenarios/graphs.yaml}
+  graph-plots-types: {scenario: scenarios/graphs.yaml}
+  graph-time-axes: {scenario: scenarios/graphs.yaml}
+  layout-containers: {scenario: house-day}
+  layout-flex-grid: {scenario: hot-clear-day}
+  layout-overflow-geometry: {scenario: hot-clear-day}
+  map-layers: {scenario: hot-clear-day, settle: 8}
+  meter-bars-horizontal: {scenario: scenarios/meters.yaml}
+  meter-bars-vertical: {scenario: scenarios/meters.yaml}
+  meter-gauge-arcs: {scenario: scenarios/meters.yaml}
+  meter-gauge-fills: {scenario: scenarios/meters.yaml}
+  meter-gauge-needles: {scenario: scenarios/meters.yaml}
+  meter-gauge-ticks-labels: {scenario: scenarios/meters.yaml}
+  meter-presets: {scenario: scenarios/meters.yaml}
+  polar-plots-a: {scenario: scenarios/polar-board.yaml, settle: 8}
+  polar-plots-b: {scenario: scenarios/polar-board.yaml, settle: 8}
+  polar-radar: {scenario: scenarios/polar-board.yaml, settle: 8}
+  sky-bg-by-custom-stops: {scenario: scenarios/sky-dusk.yaml, settle: 8}
+  sky-bg-by-sun-day: {scenario: scenarios/sky-day.yaml, settle: 8}
+  sky-bg-by-sun-dusk: {scenario: scenarios/sky-dusk.yaml, settle: 8}
+  sky-bg-by-sun-night: {scenario: scenarios/sky-night.yaml, settle: 8}
+  sky-bg-flat-hex: {scenario: scenarios/sky-day.yaml, settle: 8}
+  sky-bg-flat-name: {scenario: scenarios/sky-day.yaml, settle: 8}
+  sky-bg-flat-token: {scenario: scenarios/sky-day.yaml, settle: 8}
+  sky-bg-gradient-180: {scenario: scenarios/sky-day.yaml, settle: 8}
+  sky-bg-gradient-45: {scenario: scenarios/sky-day.yaml, settle: 8}
+  sky-bg-gradient-90: {scenario: scenarios/sky-day.yaml, settle: 8}
+  sky-bg-gradient-list: {scenario: scenarios/sky-day.yaml, settle: 8}
+  sky-bg-scale-gradient: {scenario: scenarios/sky-day.yaml, settle: 8}
+  sky-bg-scale-sky: {scenario: scenarios/sky-day.yaml, settle: 8}
+  sky-bg-scale-temperature: {scenario: scenarios/sky-day.yaml, settle: 8}
+  sky-bg-sky-map: {scenario: scenarios/sky-dusk.yaml, settle: 8}
+  sky-bg-sky-nohaze: {scenario: scenarios/sky-dusk.yaml, settle: 8}
+  sky-bg-sky-sunset: {scenario: scenarios/sky-dusk.yaml, settle: 8}
+  sky-bg-sky-true: {scenario: scenarios/sky-day.yaml, settle: 8}
+  sky-moon-tokens-cool: {scenario: hot-clear-day, freeze: '2026-12-06T22:00:00', settle: 8}
+  sky-moon-tokens-modifiers: {scenario: hot-clear-day, freeze: '2026-12-06T22:00:00', settle: 8}
+  sky-moon-tokens-warm: {scenario: hot-clear-day, freeze: '2026-12-06T22:00:00', settle: 8}
+  sky-moon: {scenario: hot-clear-day, freeze: '2026-12-06T22:00:00', settle: 8}
+  sky-night-clock-day: {scenario: scenarios/sky-day.yaml, settle: 8}
+  sky-night-clock: {scenario: scenarios/sky-day.yaml, freeze: '2026-12-06T23:30:00', settle: 8}
+  sky-night-dim: {scenario: scenarios/sky-dusk.yaml, settle: 8}
+  sky-night-true: {scenario: scenarios/sky-night.yaml, settle: 8}
+  sky-stars-allsky: {scenario: scenarios/sky-night.yaml, freeze: '2026-12-06T23:30:00', settle: 8}
+  sky-stars-bearing: {scenario: scenarios/sky-night.yaml, freeze: '2026-12-06T23:30:00', settle: 8}
+  sky-stars-default: {scenario: scenarios/sky-night.yaml, freeze: '2026-12-06T23:30:00', settle: 8}
+  sky-stars-facing: {scenario: scenarios/sky-night.yaml, freeze: '2026-12-06T23:30:00', settle: 8}
+  sky-stars-gradient: {scenario: scenarios/sky-night.yaml, freeze: '2026-12-06T23:30:00', settle: 8}
+  sky-stars-limit: {scenario: scenarios/sky-night.yaml, freeze: '2026-12-06T23:30:00', settle: 8}
+  sky-stars-milkyway-illustrated: {scenario: scenarios/sky-night.yaml, freeze: '2026-12-06T23:30:00', settle: 8}
+  sky-stars-milkyway: {scenario: scenarios/sky-night.yaml, freeze: '2026-12-06T23:30:00', settle: 8}
+  sky-stars-nomoon: {scenario: scenarios/sky-night.yaml, freeze: '2026-12-06T23:30:00', settle: 8}
+  sky-stars-north: {scenario: scenarios/sky-night.yaml, freeze: '2026-12-06T23:30:00', settle: 8}
+  sky-stars-realistic: {scenario: scenarios/sky-night.yaml, freeze: '2026-12-06T23:30:00', settle: 8}
+  sky-wallpaper-blur: {scenario: scenarios/sky-day.yaml, settle: 8}
+  sky-wallpaper-contain: {scenario: scenarios/sky-day.yaml, settle: 8}
+  sky-wallpaper-cover: {scenario: scenarios/sky-day.yaml, settle: 8}
+  sky-wallpaper-dim: {scenario: scenarios/sky-day.yaml, settle: 8}
+  sky-wallpaper-glass: {scenario: scenarios/sky-day.yaml, settle: 8}
+  sky-wallpaper-missing: {scenario: scenarios/sky-day.yaml, settle: 8}
+  sky-wallpaper-stretch: {scenario: scenarios/sky-day.yaml, settle: 8}
+  sky-wallpaper-tint: {scenario: scenarios/sky-day.yaml, settle: 8}
+  text-basic: {scenario: scenarios/text.yaml}
+  text-change: {scenario: scenarios/text.yaml}
+  text-clock: {scenario: scenarios/text.yaml}
+  text-fonts: {scenario: scenarios/text.yaml}
+  text-icons: {scenario: scenarios/text.yaml}
+  text-look: {scenario: scenarios/text.yaml}
+  text-numbers: {scenario: scenarios/text.yaml}
+  text-values: {scenario: scenarios/text.yaml}
+  theme-contrast: {scenario: hot-clear-day}
+  theme-default: {scenario: hot-clear-day}
+  theme-density-default: {scenario: hot-clear-day}
+  theme-density-near: {scenario: hot-clear-day}
+  theme-density-room: {scenario: hot-clear-day}
+  theme-dusk: {scenario: hot-clear-day}
+  theme-eink: {scenario: hot-clear-day}
+  theme-ember: {scenario: hot-clear-day}
+  theme-glass: {scenario: hot-clear-day}
+  theme-modifiers: {scenario: hot-clear-day}
+  theme-mono: {scenario: hot-clear-day}
+  theme-neon-day: {scenario: hot-clear-day}
+  theme-neon: {scenario: hot-clear-day}
+  theme-paper: {scenario: hot-clear-day}

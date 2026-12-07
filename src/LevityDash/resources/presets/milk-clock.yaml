@@ -4,13 +4,13 @@ doc: The time as hovering spilled milk, with a soft bevel and a sun-cast drop sh
 props:
   format: {default: '%-I:%M', doc: strftime format of the time}
   color: {default: '#fbf7ec', doc: The milk}
-  goo: {type: number, default: 0.012, min: 0, max: 0.2, doc: 'How far the milk spreads past the letters (a share of the text height)'}
-  liquidity: {type: number, default: 0.5, min: 0, max: 1, doc: 'How readily the letters flow together: 0 stiff, 1 runny'}
+  goo: {type: number, default: 0.04, min: 0, max: 0.2, doc: 'How far the milk spreads past the letters (a share of the text height)'}
+  liquidity: {type: number, default: 0.65, min: 0, max: 1, doc: 'How readily the letters flow together: 0 stiff, 1 runny'}
   gloss: {type: number, default: 0, min: 0, max: 2, doc: 'A wet highlight on the milk; 0 is matte'}
   wobble: {type: number, default: 0, min: 0, max: 0.3, doc: 'How far the blob edge wobbles (a share of the text height); 0 is smooth'}
   wobbleSize: {type: number, default: 0.3, min: 0.05, max: 2, doc: 'How big the ripples of the edge are (a share of the text height)'}
   wobbleSpeed: {type: number, default: 0, min: 0, max: 4, doc: 'Wobbles per second; 0 holds the edge still'}
-  shade: {default: '#8f98b0', doc: The colour of the shaded side of the bevel}
+  shade: {default: '#4d5568', doc: The colour of the shaded side of the bevel}
 template:
   type: clock
   geometry: {x: 0%, y: 0%, width: 100%, height: 100%}
@@ -19,13 +19,13 @@ template:
     - format: $format
       alignment: Center
       font: Allo Variable
-      font-axes: {wght: 900, ROND: 100}
+      font-axes: {wght: 700, ROND: 100}
       corner: 0.05
-      tracking: -0.03
+      tracking: -0.035
       color: $color
       geometry: {x: 6%, y: 12%, width: 88%, height: 76%}
-      change-animation: goo 900ms
+      change-animation: blob 900ms
       text-effect:
         - {style: goo, spread: $goo, liquidity: $liquidity, gloss: $gloss, wobble: $wobble, wobble-size: $wobbleSize, wobble-speed: $wobbleSpeed}
-        - {style: bevel, depth: 0.04, color: $shade, strength: 0.9}
+        - {style: bevel, depth: 0.085, color: $shade, strength: 1}
         - {style: shadow, depth: 0.2, softness: 0.09, strength: 1, color: '#0c1424'}

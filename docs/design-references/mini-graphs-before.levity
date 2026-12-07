@@ -1,0 +1,80 @@
+# The mini graphs the bands cards had before the mini-graph work, for comparison with `mini-graphs.levity`:
+# one line per card at the same size, no cascade, and light level rather than the sun's and moon's height.
+#
+# Render (against dev, or any commit before the mini-graph group):
+#   render_dashboard.py OUT.png --levity docs/design-references/mini-graphs-before.levity \
+#     --seed src/LevityDash/devtools/design-seed \
+#     --scenario docs/design-references/showcase/scenarios/default.yaml \
+#     --size 1200x720 --scale 2 --freeze-time 2026-06-21T09:20:00
+theme: default
+items:
+  - type: group
+    geometry: {x: 0%, y: 0%, width: 100%, height: 100%}
+    items:
+      - type: mini-graph
+        name: wind
+        geometry: {x: 2%, y: 3%, width: 46%, height: 44%}
+        timeframe: {hours: 24, lookback: {hours: 48}, offset: {hours: -24}}
+        annotations:
+          dayLabels: {enabled: false}
+          hourLabels: {enabled: false}
+          lines: {enabled: false}
+        indicator: {opacity: 0}
+        figures:
+          - figure: wind
+            margins: {top: 8%, bottom: 0%}
+            min: 0
+            environment.wind.speed.speed:
+              plot: {type: plot, color: $series-6, weight: 0.55, fill: {opacity: 0.18, fade: true}}
+      - type: mini-graph
+        name: light
+        geometry: {x: 52%, y: 3%, width: 46%, height: 44%}
+        timeframe: {hours: 24, lookback: {hours: 48}, offset: {hours: -24}}
+        annotations:
+          dayLabels: {enabled: false}
+          hourLabels: {enabled: false}
+          lines: {enabled: false}
+        indicator: {opacity: 0}
+        figures:
+          - figure: light
+            margins: {top: 8%, bottom: 0%}
+            min: 0
+            max: 1000
+            environment.light.irradiance.diffuse:
+              plot: {type: plot, color: $muted, weight: 0.35, fill: {opacity: 0.2, fade: true}}
+          - figure: direct
+            margins: {top: 8%, bottom: 0%}
+            min: 0
+            max: 1000
+            environment.light.irradiance.direct:
+              plot: {type: plot, color: $warn, weight: 0.5, fill: {opacity: 0.3, fade: true}}
+      - type: mini-graph
+        name: cloud
+        geometry: {x: 2%, y: 52%, width: 46%, height: 44%}
+        timeframe: {hours: 24, lookback: {hours: 48}, offset: {hours: -24}}
+        annotations:
+          dayLabels: {enabled: false}
+          hourLabels: {enabled: false}
+          lines: {enabled: false}
+        indicator: {opacity: 0}
+        figures:
+          - figure: cover
+            margins: {top: 8%, bottom: 0%}
+            min: 0
+            max: 1
+            environment.clouds.cover.cover:
+              plot: {type: plot, color: $muted, weight: 0.35, opacity: 0.7, fill: {opacity: 0.25, fade: true}}
+      - type: mini-graph
+        name: soil
+        geometry: {x: 52%, y: 52%, width: 46%, height: 44%}
+        timeframe: {hours: 24, lookback: {hours: 48}, offset: {hours: -24}}
+        annotations:
+          dayLabels: {enabled: false}
+          hourLabels: {enabled: false}
+          lines: {enabled: false}
+        indicator: {opacity: 0}
+        figures:
+          - figure: soil
+            margins: {top: 8%, bottom: 0%}
+            environment.soil.temperature.temperature:
+              plot: {type: plot, color: $good, weight: 0.5, opacity: 0.6, fill: {opacity: 0.3, fade: true}}

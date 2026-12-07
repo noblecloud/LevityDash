@@ -1,0 +1,3 @@
+## 2026-12-07T02:10:00Z noblecloud
+done: TODO → DONE
+Our bug, not a Qt regression. faulthandler named the site: cloudsky.py:782 snapshot() <- app.py:305 groundArray() <- Panel.py:615 _submitFace(), inside QImage::scaled. CloudSky._grabDone kept the picture grabCanvas() handed back; on 6.12 that points into the widget readback buffer, which the next frame reuses, and convertToFormat does not copy when the format already matches, so the kept QImage aliased freed memory. Fix: cloudsky._owned() copies on receipt (and before scaling) + two tests. Merged to dev (3893aaff). Measured on the display: 3.14.10 + 6.12.1 crashed 2/2 (49 s, 25 s) before, survived 4 x 150 s after; 3.14.10 + 6.11.1 and 3.13.18 + 6.12.1 clean at 2 x 120 s.

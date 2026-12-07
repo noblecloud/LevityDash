@@ -45,6 +45,7 @@ class PulseDriver(QObject):
 		self._subscribers: list = []
 		self._paintCost = 0.0  # seconds spent painting since the last tick
 		self._smoothCost = 0.0
+		self._holders: list = []  # weak refs to items covering the dashboard (the radar popover): no beam is worth a frame
 
 	@classmethod
 	def shared(cls) -> PulseDriver:
@@ -106,12 +107,43 @@ class PulseDriver(QObject):
 				pass
 
 	def _start(self) -> None:
+		if self._holders and self.held:
+			return
 		try:
 			if not self._timer.isActive():
 				self._last = time.monotonic()
 				self._timer.start()
 		except RuntimeError:
 			pass
+
+	def hold(self, item) -> None:
+		"""Pause every beam (the clock stops) while ``item``, a popover over the dashboard, is on a scene, or until `release`."""
+		import weakref
+		self._holders.append(weakref.ref(item))
+		try:
+			self._timer.stop()
+		except RuntimeError:
+			pass
+
+	def release(self, item) -> None:
+		self._holders = [ref for ref in self._holders if ref() is not None and ref() is not item]
+		if not self.held and self._subscribers and not self._frozen:
+			self._start()
+
+	@property
+	def held(self) -> bool:
+		"""Whether a holder is still alive and on a scene (a popover dropped without `release` does not hold forever)."""
+		import shiboken6
+		alive = []
+		for ref in self._holders:
+			item = ref()
+			try:
+				if item is not None and shiboken6.isValid(item) and item.scene() is not None:
+					alive.append(ref)
+			except RuntimeError:
+				pass
+		self._holders = alive
+		return bool(alive)
 
 	def note_paint(self, seconds: float) -> None:
 		"""A beam reports what one paint cost."""
@@ -126,6 +158,9 @@ class PulseDriver(QObject):
 			self._timer.setInterval(wanted)
 
 	def _tick(self) -> None:
+		if self._holders and self.held:
+			self._timer.stop()
+			return
 		self._adapt()
 		now = time.monotonic()
 		self._t += min(now - self._last, _MAX_STEP)

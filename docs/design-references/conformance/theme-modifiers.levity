@@ -1,0 +1,294 @@
+# Conformance: colour modifiers (alpha lighten darken chroma hue-shift mix) on fills, text, gauge arcs and gradient stops; and an inline theme token built from another token.
+# Render: render_dashboard.py OUT.png --levity THIS --scenario hot-clear-day --size 1800x1100 --freeze-time 2026-12-06T15:00:00 --settle 6
+theme:
+  extends: dusk
+  colors:
+    solar: '#ffd400'
+    solar-glow: {color: $solar, lighten: 0.2, alpha: 0.7}
+background: $background
+items:
+- type: group
+  border:
+    enabled: true
+    radius: 8%
+    weight: 0
+    fill: {color: $accent, alpha: 0.4}
+  items:
+  - type: text
+    text: alpha 0.4
+    font: $mono
+    color: '#808080'
+    text-height: 4.5mm
+    alignment: Center
+    geometry: {x: 0.000%, y: 0.000%, width: 100.000%, height: 100.000%}
+  geometry: {x: 0.300%, y: 0.300%, width: 19.400%, height: 24.400%}
+- type: group
+  border:
+    enabled: true
+    radius: 8%
+    weight: 0
+    fill: {color: $accent, lighten: 0.2}
+  items:
+  - type: text
+    text: lighten 0.2
+    font: $mono
+    color: '#808080'
+    text-height: 4.5mm
+    alignment: Center
+    geometry: {x: 0.000%, y: 0.000%, width: 100.000%, height: 100.000%}
+  geometry: {x: 20.300%, y: 0.300%, width: 19.400%, height: 24.400%}
+- type: group
+  border:
+    enabled: true
+    radius: 8%
+    weight: 0
+    fill: {color: $accent, lighten: 0.4}
+  items:
+  - type: text
+    text: lighten 0.4
+    font: $mono
+    color: '#808080'
+    text-height: 4.5mm
+    alignment: Center
+    geometry: {x: 0.000%, y: 0.000%, width: 100.000%, height: 100.000%}
+  geometry: {x: 40.300%, y: 0.300%, width: 19.400%, height: 24.400%}
+- type: group
+  border:
+    enabled: true
+    radius: 8%
+    weight: 0
+    fill: {color: $accent, darken: 0.2}
+  items:
+  - type: text
+    text: darken 0.2
+    font: $mono
+    color: '#808080'
+    text-height: 4.5mm
+    alignment: Center
+    geometry: {x: 0.000%, y: 0.000%, width: 100.000%, height: 100.000%}
+  geometry: {x: 60.300%, y: 0.300%, width: 19.400%, height: 24.400%}
+- type: group
+  border:
+    enabled: true
+    radius: 8%
+    weight: 0
+    fill: {color: $accent, darken: 0.4}
+  items:
+  - type: text
+    text: darken 0.4
+    font: $mono
+    color: '#808080'
+    text-height: 4.5mm
+    alignment: Center
+    geometry: {x: 0.000%, y: 0.000%, width: 100.000%, height: 100.000%}
+  geometry: {x: 80.300%, y: 0.300%, width: 19.400%, height: 24.400%}
+- type: group
+  border:
+    enabled: true
+    radius: 8%
+    weight: 0
+    fill: {color: $accent, chroma: 0.3}
+  items:
+  - type: text
+    text: chroma 0.3
+    font: $mono
+    color: '#808080'
+    text-height: 4.5mm
+    alignment: Center
+    geometry: {x: 0.000%, y: 0.000%, width: 100.000%, height: 100.000%}
+  geometry: {x: 0.300%, y: 25.300%, width: 19.400%, height: 24.400%}
+- type: group
+  border:
+    enabled: true
+    radius: 8%
+    weight: 0
+    fill: {color: $accent, chroma: 1.5}
+  items:
+  - type: text
+    text: chroma 1.5
+    font: $mono
+    color: '#808080'
+    text-height: 4.5mm
+    alignment: Center
+    geometry: {x: 0.000%, y: 0.000%, width: 100.000%, height: 100.000%}
+  geometry: {x: 20.300%, y: 25.300%, width: 19.400%, height: 24.400%}
+- type: group
+  border:
+    enabled: true
+    radius: 8%
+    weight: 0
+    fill: {color: $accent, hue-shift: 30}
+  items:
+  - type: text
+    text: hue-shift 30
+    font: $mono
+    color: '#808080'
+    text-height: 4.5mm
+    alignment: Center
+    geometry: {x: 0.000%, y: 0.000%, width: 100.000%, height: 100.000%}
+  geometry: {x: 40.300%, y: 25.300%, width: 19.400%, height: 24.400%}
+- type: group
+  border:
+    enabled: true
+    radius: 8%
+    weight: 0
+    fill: {color: $accent, hue-shift: 120}
+  items:
+  - type: text
+    text: hue-shift 120
+    font: $mono
+    color: '#808080'
+    text-height: 4.5mm
+    alignment: Center
+    geometry: {x: 0.000%, y: 0.000%, width: 100.000%, height: 100.000%}
+  geometry: {x: 60.300%, y: 25.300%, width: 19.400%, height: 24.400%}
+- type: group
+  border:
+    enabled: true
+    radius: 8%
+    weight: 0
+    fill: {color: $accent, hue-shift: -90}
+  items:
+  - type: text
+    text: hue-shift -90
+    font: $mono
+    color: '#808080'
+    text-height: 4.5mm
+    alignment: Center
+    geometry: {x: 0.000%, y: 0.000%, width: 100.000%, height: 100.000%}
+  geometry: {x: 80.300%, y: 25.300%, width: 19.400%, height: 24.400%}
+- type: group
+  border:
+    enabled: true
+    radius: 8%
+    weight: 0
+    fill:
+      color: $accent
+      mix: {with: $background, by: 0.3}
+  items:
+  - type: text
+    text: mix with background by 0.3
+    font: $mono
+    color: '#808080'
+    text-height: 4.5mm
+    alignment: Center
+    geometry: {x: 0.000%, y: 0.000%, width: 100.000%, height: 100.000%}
+  geometry: {x: 0.300%, y: 50.300%, width: 19.400%, height: 24.400%}
+- type: group
+  border:
+    enabled: true
+    radius: 8%
+    weight: 0
+    fill:
+      color: $accent
+      mix: {with: $good, by: 0.5}
+  items:
+  - type: text
+    text: mix with good by 0.5
+    font: $mono
+    color: '#808080'
+    text-height: 4.5mm
+    alignment: Center
+    geometry: {x: 0.000%, y: 0.000%, width: 100.000%, height: 100.000%}
+  geometry: {x: 20.300%, y: 50.300%, width: 19.400%, height: 24.400%}
+- type: group
+  border:
+    enabled: true
+    radius: 8%
+    weight: 0
+    fill:
+      color: $accent
+      mix: {with: '#ffffff', by: 1}
+  items:
+  - type: text
+    text: 'mix with #ffffff by 1'
+    font: $mono
+    color: '#808080'
+    text-height: 4.5mm
+    alignment: Center
+    geometry: {x: 0.000%, y: 0.000%, width: 100.000%, height: 100.000%}
+  geometry: {x: 40.300%, y: 50.300%, width: 19.400%, height: 24.400%}
+- type: group
+  border:
+    enabled: true
+    radius: 8%
+    weight: 0
+    fill: {color: $bad, lighten: 0.2, alpha: 0.5}
+  items:
+  - type: text
+    text: lighten + alpha
+    font: $mono
+    color: '#808080'
+    text-height: 4.5mm
+    alignment: Center
+    geometry: {x: 0.000%, y: 0.000%, width: 100.000%, height: 100.000%}
+  geometry: {x: 60.300%, y: 50.300%, width: 19.400%, height: 24.400%}
+- type: group
+  border:
+    enabled: true
+    radius: 8%
+    weight: 0
+    fill: {color: $info, darken: 0.2, hue-shift: 60}
+  items:
+  - type: text
+    text: darken + hue-shift
+    font: $mono
+    color: '#808080'
+    text-height: 4.5mm
+    alignment: Center
+    geometry: {x: 0.000%, y: 0.000%, width: 100.000%, height: 100.000%}
+  geometry: {x: 80.300%, y: 50.300%, width: 19.400%, height: 24.400%}
+- type: group
+  border:
+    enabled: true
+    radius: 8%
+    weight: 0
+    fill: {color: $warn, chroma: 0.5, lighten: 0.15}
+  items:
+  - type: text
+    text: chroma + lighten
+    font: $mono
+    color: '#808080'
+    text-height: 4.5mm
+    alignment: Center
+    geometry: {x: 0.000%, y: 0.000%, width: 100.000%, height: 100.000%}
+  geometry: {x: 0.300%, y: 75.300%, width: 19.400%, height: 24.400%}
+- type: text
+  text: Modified text
+  font: $display
+  color: {color: $accent, hue-shift: 90}
+  alignment: Center
+  border: {enabled: true, edges: all, weight: 1, color: $rule}
+  geometry: {x: 20.300%, y: 75.300%, width: 19.400%, height: 24.400%}
+- type: realtime.gauge
+  key: environment.humidity.humidity
+  title: false
+  display:
+    radius: 90%
+    arc:
+      color: {color: $accent, lighten: 0.2, chroma: 1.2}
+      weight: 14%
+    range: {min: 0, max: 100}
+  geometry: {x: 40.300%, y: 75.300%, width: 19.400%, height: 24.400%}
+- type: text
+  text: solar-glow token (accent lighten 0.2 + alpha)
+  font: $display
+  color: $solar-glow
+  alignment: Center
+  border: {enabled: true, edges: all, weight: 1, color: $solar}
+  geometry: {x: 60.300%, y: 75.300%, width: 19.400%, height: 24.400%}
+- type: realtime.gauge
+  key: environment.temperature.temperature
+  title: false
+  display:
+    radius: 90%
+    arc:
+      gradient:
+      - at: 30
+        color: {color: $info, darken: 0.3}
+      - {at: 70, color: $good}
+      - at: 110
+        color: {color: $bad, lighten: 0.2}
+      weight: 14%
+    range: {min: 30, max: 110}
+  geometry: {x: 80.300%, y: 75.300%, width: 19.400%, height: 24.400%}

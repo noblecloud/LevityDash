@@ -57,7 +57,7 @@ GOO_MODELS = ('field', 'ramp')
 GOO_SHADINGS = ('surface', 'strips')
 _KEYS = {'style', 'depth', 'softness', 'spread', 'light', 'color', 'strength', 'wobble', 'wobble-speed', 'wobble-size', 'edge', 'cut', 'range', 'blur', 'erode', 'liquidity', 'viscosity', 'blur-shape', 'blur-aspect', 'smooth',
          'model', 'merge', 'round', 'finish-cut', 'finish-range', 'supersample', 'shading', 'gloss', 'shine', 'rim', 'ambient',
-         'dome', 'relief', 'wobble-frames', 'float', 'float-period'}
+         'dome', 'relief', 'wobble-frames', 'float', 'float-period', 'core', 'core-depth', 'core-amount'}
 
 
 @dataclass(frozen=True)
@@ -98,6 +98,9 @@ class TextEffect:
 	wobbleFrames: int = 10    # goo: pictures in one wobble loop
 	hover: float = 0.0        # goo, written `float`: how high the blob hovers and bobs over its shadow, a share of the height; 0 sits still
 	hoverPeriod: float = 6.0  # goo, written `float-period`: seconds for one bob up and down
+	core: Any = None          # goo surface: a colour the middle of the blob glows toward (a lava lamp); the edges keep the ink
+	coreDepth: float = 0.14   # goo surface: how far in from the edge the core colour is reached, a share of the height
+	coreAmount: float = 1.0   # goo surface: how far toward `core` the middle goes, 0-1
 
 	def __post_init__(self):
 		if self.depth is None:
@@ -150,7 +153,7 @@ class TextEffect:
 	@property
 	def usesSun(self) -> bool:
 		"""True when the picture follows the real light, so it has to be refreshed as the sun moves."""
-		return self.light == 'sun' or (self.light is None and self.style == 'shadow')
+		return self.light in (None, 'sun')   # unset is the sun for every style: everything reacts to it a little
 
 	def encode(self) -> str | dict:
 		out = {'style': self.style}
@@ -189,7 +192,8 @@ class TextEffect:
 		                           ('finish-cut', 'finishCut', 0.5), ('finish-range', 'finishRange', 0.04), ('supersample', 'supersample', 2),
 		                           ('shading', 'shading', 'surface'), ('gloss', 'gloss', 0.0), ('shine', 'shine', 0.6), ('rim', 'rim', 0.0),
 		                           ('ambient', 'ambient', 0.0), ('dome', 'dome', None), ('relief', 'relief', 0.6), ('wobble-frames', 'wobbleFrames', 10),
-		                           ('float', 'hover', 0.0), ('float-period', 'hoverPeriod', 6.0)):
+		                           ('float', 'hover', 0.0), ('float-period', 'hoverPeriod', 6.0), ('core', 'core', None),
+		                           ('core-depth', 'coreDepth', 0.14), ('core-amount', 'coreAmount', 1.0)):
 			if self.style == 'goo' and getattr(self, attr) != default:
 				out[key] = getattr(self, attr)
 		return self.style if len(out) == 1 else out
@@ -272,6 +276,14 @@ def parse(value: Any) -> Optional[TextEffect]:
 		                       ('gloss', 'gloss', 2.0), ('shine', 'shine', 1.0), ('rim', 'rim', 2.0), ('ambient', 'ambient', 1.0), ('dome', 'dome', 0.5), ('relief', 'relief', 2.0), ('float', 'hover', 0.3)):
 			if key in value:
 				fields[attr] = _share(value[key], key, top)
+		if 'core-depth' in value:
+			fields['coreDepth'] = _share(value['core-depth'], 'core-depth', 0.5)
+			if fields['coreDepth'] <= 0:
+				raise ValueError('text-effect core-depth must be above 0')
+		if 'core-amount' in value:
+			fields['coreAmount'] = _share(value['core-amount'], 'core-amount')
+		if value.get('core') is not None:
+			fields['core'] = value['core']
 		if 'float-period' in value:
 			period = value['float-period']
 			if isinstance(period, bool) or not isinstance(period, (int, float)) or not 1 <= period <= 30:

@@ -266,6 +266,46 @@ class LevityConfig(ConfigParser):
 			done.append(filename)
 		return done
 
+	def reloadFromDisk(self) -> dict[str, set[str]]:
+		"""Read the config file again while the app runs. Returns `{section: {keys that changed}}`.
+
+		The file is parsed first and a file that does not parse raises with nothing touched, so a typo in
+		`config.toml` leaves the running values as they were. A key the file no longer has is dropped from memory
+		too (the file is the truth), and a section it no longer has is emptied.
+		"""
+		path = Path(self.path.path if hasattr(self.path, 'path') else self.path)
+		if path.suffix.lower() != '.toml':
+			raise ValueError(f'{path.name} is not a TOML config; live reload needs config.toml')
+		data = readToml(path)
+		changed: dict[str, set[str]] = {}
+		sections = {self.default_section: self._defaults, **self._sections}
+		for name in set(data) | set(sections):
+			new = {self.optionxform(k): v for k, v in data.get(name, {}).items()}
+			old = dict(sections[name]) if name in sections else {}
+			# a location the app guessed lives in memory and not in the file (see `Config.write`): an empty one never replaces it
+			keys = {
+				k for k in set(new) | set(old)
+				if not (name == 'Location' and not new.get(k)) and (str(new.get(k)) != str(old.get(k)) or (k in new) != (k in old))
+			}
+			if keys:
+				changed[name] = keys
+		if not changed:
+			return {}
+		for name, keys in changed.items():
+			if name == self.default_section:
+				target = self._defaults
+			else:
+				if name not in self._sections:
+					self.add_section(name)
+				target = self._sections[name]
+			new = {self.optionxform(k): v for k, v in data.get(name, {}).items()}
+			for key in keys:
+				if key in new:
+					target[key] = new[key]
+				else:
+					target.pop(key, None)
+		return changed
+
 	def _load(self, data: dict[str, dict[str, str]]) -> None:
 		for name, values in data.items():
 			if name == self.default_section:

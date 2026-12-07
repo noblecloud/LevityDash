@@ -5,7 +5,7 @@ from typing import Iterable, Tuple, TYPE_CHECKING
 
 import numpy as np
 from pylunar import MoonInfo as _MoonInfo
-from PySide6.QtCore import QPointF, Qt, QTimer, Signal
+from PySide6.QtCore import QPointF, QRectF, Qt, QTimer, Signal
 from PySide6.QtGui import QBrush, QColor, QPainter, QPainterPath, QPen, QTransform
 from PySide6.QtWidgets import QGraphicsPathItem, QGraphicsItem, QGraphicsDropShadowEffect
 from ephem import previous_new_moon, next_new_moon
@@ -147,18 +147,92 @@ class MoonFront(QGraphicsPathItem):
 
 		return points
 
-	def draw(self):
+	@staticmethod
+	def litPath(phase: float, radius: float) -> QPainterPath:
+		"""The lit part of the disc, before the sky rotation, as two exact arcs.
+
+		A limb half-circle (right side when waxing, left when waning) and the terminator, a half-ellipse whose width
+		is `cos(phase)` of the radius. The two meet at the poles, (0, -r) and (0, r), as true cusps, so a crescent's
+		tips are sharp in any renderer; the old 120 sampled sphere points were an approximation of this and left a
+		sliver along the tips that the canvas renderer stroked as a hairline.
+		"""
+		phase %= 360
+		waxing = phase < 180
+		width = radius*math.cos(math.radians(phase))*(1 if waxing else -1)  # signed x of the terminator's far point
 		path = QPainterPath()
-		points = [QPointF(*point) for point in self.pathPoints*self.parentItem().radius]
-		path.moveTo(points[0])
-		for point in points:
-			path.lineTo(point)
+		circle = QRectF(-radius, -radius, 2*radius, 2*radius)
+		path.moveTo(0, -radius)
+		path.arcTo(circle, 90, -180 if waxing else 180)  # the limb, top to bottom
+		half = abs(width)
+		if half < 1e-9:
+			path.closeSubpath()
+			return path
+		ellipse = QRectF(-half, -radius, 2*half, 2*radius)
+		# the terminator, bottom to top, bulging to the side the sign of `width` says
+		path.arcTo(ellipse, 270, 180 if width > 0 else -180)
 		path.closeSubpath()
+		return path
+
+	def draw(self):
+		path = self.litPath(self.parentItem().phase, self.parentItem().radius)
 		t = QTransform()
 		t.rotate(self.parentItem().getAngle())
 		path = t.map(path)
-		self.setPath(path.simplified())
+		self.setPath(path)
 		self.setTransformOriginPoint(self.parentItem().rect().center())
+
+	TAPER_SLICES = 12
+	#: Pixels of lit width below which Canvas Painter's fill shows the same ~2.4 px line whatever the real width
+	#: (measured: column sums of a crescent's horn, QPainter against canvas); it matches QPainter from about 2 px.
+	FRINGE_WIDTH = 2.2
+
+	def taperedPieces(self, scale: float) -> list[tuple[QPainterPath, float]] | None:
+		"""The lit shape as a body plus the two horns cut into slices, each with the opacity its width in pixels earns.
+
+		For the renderers whose fill never goes thinner than one pixel (`painter.thinFillFringe`): a crescent's horn
+		is a wedge that narrows to nothing, and drawn whole it ends in a hairline as wide as the pixel fringe. The body
+		stops where the lit width reaches `FRINGE_WIDTH` device pixels; beyond it each slice is drawn at the opacity of its width over that, which comes close to the coverage QPainter gives it. None when the shape is nowhere thinner than a pixel.
+		"""
+		moon = self.parentItem()
+		radius, phase = moon.radius, moon.phase%360
+		c = math.cos(math.radians(phase))
+		sigma = 1 if phase < 180 else -1
+		reach = scale*radius*(1 - c)  # lit width in pixels is reach*sin(d), d the angle from a pole
+		if radius <= 0 or reach <= self.FRINGE_WIDTH:
+			return None
+		d0 = math.degrees(math.asin(self.FRINGE_WIDTH/reach))
+		if scale*radius*math.radians(d0) < 3:  # a horn only a few pixels long (a half or gibbous Moon): nothing to taper
+			return None
+		tau = 1 if sigma*c > 0 else -1
+		circle = QRectF(-radius, -radius, 2*radius, 2*radius)
+		body = QPainterPath()
+		body.arcMoveTo(circle, 90 - sigma*d0)
+		body.arcTo(circle, 90 - sigma*d0, -sigma*(180 - 2*d0))
+		half = abs(c)*radius
+		if half > 1e-9:
+			body.arcTo(QRectF(-half, -radius, 2*half, 2*radius), 90 - tau*(180 - d0), tau*(180 - 2*d0))
+		body.closeSubpath()
+
+		def at(d: float, top: bool) -> tuple[QPointF, QPointF]:
+			y = -radius*math.cos(math.radians(d))
+			s = math.sin(math.radians(d))
+			return QPointF(sigma*radius*s, y), QPointF(sigma*c*radius*s, y)
+
+		pieces = [(body, 1.0)]
+		for top in (True, False):
+			for i in range(self.TAPER_SLICES):
+				a, b = (d0*i/self.TAPER_SLICES), (d0*(i + 1)/self.TAPER_SLICES)
+				if not top:
+					a, b = 180 - a, 180 - b
+				(la, ta), (lb, tb) = at(a, top), at(b, top)
+				quad = QPainterPath(la)
+				for point in (lb, tb, ta):
+					quad.lineTo(point)
+				quad.closeSubpath()
+				pieces.append((quad, min(1.0, reach*math.sin(math.radians((a + b)/2))/self.FRINGE_WIDTH)))
+		t = QTransform()
+		t.rotate(moon.getAngle())
+		return [(t.map(path), opacity) for path, opacity in pieces]
 
 	def paint(self, painter, option, widget):
 		tW = painter.worldTransform()
@@ -167,6 +241,15 @@ class MoonFront(QGraphicsPathItem):
 		tW.scale(1/tW.m11(), 1/tW.m22())
 		tW.scale(scale, scale)
 		painter.setWorldTransform(tW, False)
+		if getattr(painter, 'thinFillFringe', False) and (pieces := self.taperedPieces(scale)):
+			painter.setPen(Qt.NoPen)
+			painter.setBrush(self.brush())
+			opacity = painter.opacity()
+			for path, alpha in pieces:
+				painter.setOpacity(opacity*alpha)
+				painter.drawPath(path)
+			painter.setOpacity(opacity)
+			return
 		super().paint(painter, option, widget)
 
 
