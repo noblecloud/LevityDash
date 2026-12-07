@@ -58,6 +58,7 @@ from LevityDash.lib.ui.Geometry import (
 from LevityDash.lib.ui.colors import Color, Gradient
 from LevityDash.lib.ui.glow import GlowMixin, paintGlow
 from LevityDash.lib.ui.progressiveblur import ProgressiveBlur, ProgressiveBlurEffect
+from LevityDash.lib.ui import aurora as auroraSpec
 from LevityDash.lib.ui.frontends.PySide import UILogger
 from LevityDash.lib.ui.frontends.PySide.Modules.Displays import Surface, GraphItem
 from LevityDash.lib.ui.frontends.PySide.Modules.Displays import Text
@@ -2071,6 +2072,7 @@ class LinePlot(Plot):
 	@fill.setter
 	def fill(self, value: Optional[dict]):
 		self._fillSpec = value
+		self._syncAurora()
 		if self.data is not None and getattr(self, 'figure', None) is not None and (value or {}).get('base') is not None:
 			self.figure.dataValueRange.emitChanged()
 
@@ -2085,13 +2087,70 @@ class LinePlot(Plot):
 		if not isinstance(value, Mapping):
 			raise ValueError(f'fill needs true, an opacity or a mapping, not {value!r}')
 		base = value.get('base')
-		return {
+		decoded = {
 			'opacity': clamp(float(value.get('opacity', 0.25)), 0.0, 1.0), 'base': None if base is None else float(base),
 			'fade': bool(value.get('fade', False)),
 		}
+		if (night := auroraSpec.decode(value.get('aurora'))) is not None:
+			decoded['aurora'] = night
+		return decoded
 
 	def valueAnchor(self) -> Optional[float]:
 		return None if not self._fillSpec else self._fillSpec.get('base')
+
+	_auroraItem = None
+	_auroraBinding = None
+	_auroraSource = None
+	_auroraFill: Optional[QPainterPath] = None
+
+	def _syncAurora(self):
+		"""Create, update or drop the aurora haze to match the fill's `aurora:` setting (opt-in; see `lib/ui/aurora.py`)."""
+		try:
+			spec = auroraSpec.decode((self._fillSpec or {}).get('aurora'))
+		except auroraSpec.AuroraError as error:
+			log.warning(f'{error}; the fill draws without the aurora')
+			spec = None
+		if spec is None:
+			self._dropAurora()
+			return
+		if self._auroraItem is None:
+			from LevityDash.lib.stateful import Binding
+			from .aurora_item import AuroraHaze
+			self._auroraItem = AuroraHaze(self, spec)
+			if (source := openValueSource(auroraSpec.SUN_KEY, 'aurora', 'the aurora stays hidden until the sun is known')) is not None:
+				self._auroraSource = source
+				item = self._auroraItem
+
+				def read(reading, item=item):
+					try:
+						item.setElevation(float(getattr(reading, 'value', reading)))
+					except (TypeError, ValueError):
+						pass
+				self._auroraBinding = Binding(source, read)
+		else:
+			self._auroraItem.setSpec(spec)
+		self._placeAurora()
+
+	def _placeAurora(self):
+		if self._auroraItem is not None and self._auroraFill is not None:
+			self._auroraItem.setFill(self._auroraFill, self.scene().view.devicePixelRatioF() if self.scene() is not None else 1.0)
+
+	def _dropAurora(self):
+		if self._auroraBinding is not None:
+			self._auroraBinding.unlink()
+			self._auroraBinding = None
+		self._auroraSource = None
+		if (item := self._auroraItem) is not None:
+			item.stop()
+			self._auroraItem = None
+			if item.scene() is not None:
+				item.scene().removeItem(item)
+			else:
+				item.setParentItem(None)
+
+	def _render_finish(self, image):
+		super()._render_finish(image)
+		self._placeAurora()
 
 	def _fillPath(self, path: QPainterPath) -> QPainterPath:
 		"""The line's path closed down to the fill's baseline, in the pixmap's own coordinates."""
@@ -2115,11 +2174,13 @@ class LinePlot(Plot):
 		"""Give both acquires back; a plot torn down must not hold an expression up."""
 		self._swapValueSource('_thicknessSource', None, 'thickness')
 		self._swapValueSource('_pinsSource', None, 'pins')
+		self._dropAurora()
 
 	def _renderExtras(self, path: QPainterPath) -> dict:
 		extras = {}
 		if self._fillSpec and self.data.hasData and self._drawsLine:
 			extras['fill'] = self._fillPath(path)
+			self._auroraFill = QPainterPath(extras['fill']) if self._auroraItem is not None else None
 			extras['fillOpacity'] = self._fillSpec['opacity']
 			extras['fillFade'] = self._fillSpec.get('fade', False)
 		if not self.data.hasData or not (self._thickness or self._pins):
