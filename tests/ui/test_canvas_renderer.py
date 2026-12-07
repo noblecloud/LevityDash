@@ -278,6 +278,9 @@ def test_the_canvas_log_says_what_a_record_cost(tmp_path):
 		_logFrames = []
 		_logCounters = {}
 
+		class effects:
+			byKind = {'Needle[]/SoftShadow': [2, 0.004]}
+
 		def _counters(self):
 			return {'effects_built': 3}
 
@@ -288,4 +291,5 @@ def test_the_canvas_log_says_what_a_record_cost(tmp_path):
 	assert line['record_ms']['mean'] == pytest.approx(10.0, abs=0.1)
 	assert line['items'] == 7
 	assert line['full'] == 0
+	assert line['effects_top']['Needle[]/SoftShadow']['n'] == 2   # which items' effect pictures cost the time
 	assert line['effects_built'] == 3   # the shim's and the effect cache's counters ride along, as changes

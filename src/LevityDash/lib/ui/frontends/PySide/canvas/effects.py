@@ -69,6 +69,16 @@ class EffectCache:
 		self.seconds = 0.0
 		self.sourceSeconds = 0.0
 		self.hits = 0
+		#: Seconds and builds per item kind (`Class[name]` and the effect's class), for the frame log's `effects_top`.
+		self.byKind = {}
+
+	def _note(self, item, effect, seconds):
+		name = getattr(item, 'name', None)
+		name = name() if callable(name) else name
+		kind = f'{type(item).__name__}[{name or ""}]/{type(effect).__name__ if effect is not None else "clip"}'
+		entry = self.byKind.setdefault(kind, [0, 0.0])
+		entry[0] += 1
+		entry[1] += seconds
 
 	def clear(self):
 		self._pictures.clear()
@@ -101,6 +111,7 @@ class EffectCache:
 			log.exception('Canvas effect picture failed')
 			pic = None
 		self.seconds += time.perf_counter() - t0
+		self._note(item, effect, time.perf_counter() - t0)
 		if len(self._pictures) >= MAX_ENTRIES:
 			self._pictures.clear()
 		self._pictures[key] = pic
@@ -123,6 +134,7 @@ class EffectCache:
 			log.exception('Canvas clip picture failed')
 			pic = None
 		self.seconds += time.perf_counter() - t0
+		self._note(item, None, time.perf_counter() - t0)
 		if len(self._pictures) >= MAX_ENTRIES:
 			self._pictures.clear()
 		self._pictures[key] = pic
