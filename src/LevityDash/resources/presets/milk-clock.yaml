@@ -24,7 +24,7 @@ template:
       tracking: -0.035
       color: $color
       geometry: {x: 6%, y: 12%, width: 88%, height: 76%}
-      change-animation: goo 900ms
+      change-animation: blob 900ms
       text-effect:
         - {style: goo, spread: $goo, liquidity: $liquidity, gloss: $gloss, wobble: $wobble, wobble-size: $wobbleSize, wobble-speed: $wobbleSpeed}
         - {style: bevel, depth: 0.085, color: $shade, strength: 1}

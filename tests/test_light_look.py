@@ -47,3 +47,16 @@ def test_an_overcast_sky_fades_and_spreads_shadows():
 		assert lightlib.overcast() == 0.0
 	finally:
 		lightlib.setSky()
+
+
+def test_an_overcast_sunrise_is_cool_not_yellow():
+	dawn = Light(100, 3, 0.9, 'sun')
+	try:
+		lightlib.setSky(direct=500, diffuse=80)
+		clear = lightlib.tint(dawn)
+		lightlib.setSky(direct=5, diffuse=60)
+		grey = lightlib.tint(dawn)
+		assert clear[0] > clear[2] + 0.3            # warm under a clear sky
+		assert grey[2] >= grey[0]                   # cool under cloud
+	finally:
+		lightlib.setSky()

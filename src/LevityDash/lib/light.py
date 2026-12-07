@@ -165,6 +165,11 @@ def _hue(c):
 	return tuple(round(x / top, 3) for x in c)
 
 
+#: The colour of the light under full overcast: the cloud's, neutral and a little cool.
+OVERCAST_KEY = (0.86, 0.90, 1.0)
+OVERCAST_AMBIENT = (0.80, 0.84, 0.92)
+
+
 def sky(light: Optional[Light] = None) -> SkyLight:
 	"""The sky's light colour for ``light`` (the light now by default).
 
@@ -184,6 +189,11 @@ def sky(light: Optional[Light] = None) -> SkyLight:
 	ambient = _mix((0.52, 0.64, 0.88), (0.64, 0.63, 0.76), golden)
 	if light.body == 'moon' and level < 0.5:
 		key = _mix((0.78, 0.84, 1.0), key, level * 2)  # moonlight is sunlight, but the eye reads it cool and silver
+	# Under overcast the sun's colour is lost in the cloud: the light is the cloud's own, a neutral cool grey-blue,
+	# at sunrise as at noon (Neal 12-07: a rainy sunrise left the milk clock yellow).
+	if (grey := overcast()) > 0:
+		key = _mix(key, OVERCAST_KEY, grey)
+		ambient = _mix(ambient, OVERCAST_AMBIENT, grey)
 	return SkyLight(_hue(key), _hue(ambient), round(level, 3))
 
 

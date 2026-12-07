@@ -103,7 +103,7 @@ PRESETS = {
 	},
 	'Milk clock': {
 		'text': '4:30', 'color': '#fbf7ec', 'tracking': -0.03, 'wght': 900, 'rond': 100, 'corner': 0.05,
-		'change': {'style': 'goo', 'duration': 0.9},
+		'change': {'style': 'blob', 'duration': 0.9},
 		'effects': [
 			{'style': 'goo', 'spread': 0.012},
 			{'style': 'bevel', 'depth': 0.04, 'color': '#8f98b0', 'strength': 0.9},
