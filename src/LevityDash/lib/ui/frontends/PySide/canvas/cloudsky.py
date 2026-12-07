@@ -187,6 +187,17 @@ def facingDegrees() -> float:
 _emissive = emissive
 
 
+def _owned(image: QImage) -> QImage:
+	"""`image` as RGBA8888 with pixels of its own.
+
+	`grabCanvas` hands back a picture of the widget's readback buffer, and on Qt 6.12 that memory is reused by
+	the next frame. `convertToFormat` does not copy when the format already matches, so a QImage kept across
+	frames went on pointing at freed bytes and `snapshot()`'s `scaled()` read them (SIGSEGV in QImage::copy,
+	12-06)."""
+	converted = image.convertToFormat(QImage.Format.Format_RGBA8888)
+	return converted.copy() if converted.isNull() is False else converted
+
+
 def setGlassUniforms(brush, layerW, layerH, x, y, cw, ch, radius, exponent, glass, dpr=1.0) -> None:
 	"""Pack one card's glass into the brush's four vec4 slots (`shaders/glass.frag` unpacks them). Sizes are logical
 	pixels; `layerH` is negative when the sky picture is stored bottom up; `exponent` 4 is a squircle, 2 round."""
@@ -755,7 +766,7 @@ class CloudSky(QObject):
 		self._grabPending = False
 		if image is None or image.isNull():
 			return
-		self._grabbed = image.convertToFormat(QImage.Format.Format_RGBA8888)
+		self._grabbed = _owned(image)
 		self._snap = None
 		scene = self.view.scene()
 		if scene is not None and getattr(scene, '_glassBorders', None):
@@ -777,7 +788,7 @@ class CloudSky(QObject):
 			return None
 		if image is None or image.isNull():
 			return None
-		image = image.convertToFormat(QImage.Format.Format_RGBA8888)
+		image = _owned(image)
 		if image.width() != width or image.height() != height:
 			image = image.scaled(width, height, Qt.AspectRatioMode.IgnoreAspectRatio, Qt.TransformationMode.SmoothTransformation)
 		self._snap = (key, image)
