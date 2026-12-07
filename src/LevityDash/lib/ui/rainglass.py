@@ -14,12 +14,15 @@ from dataclasses import dataclass, field
 import numpy as np
 
 #: Drops on one pane at most; past it new drops replace the smallest.
-MAX_DROPS = 320
+MAX_DROPS = 110
+
+#: Rain under this rate (mm/h) is not rain here: the pane stays dry (a drizzle in a forecast hour is not worth the CPU).
+MIN_RATE = 0.5
 
 
 def fromRate(mmPerHour: float) -> float:
 	"""0 for none, about 0.35 for light rain (1 mm/h), 1 from a heavy shower (8 mm/h) up."""
-	if not mmPerHour or mmPerHour <= 0:
+	if not mmPerHour or mmPerHour < MIN_RATE:
 		return 0.0
 	return float(min(1.0, 0.25 + 0.75 * math.log1p(mmPerHour) / math.log1p(8.0)))
 
@@ -52,7 +55,7 @@ class Pane:
 		d = self.drops
 		# Land: a steady count per second over the pane, more of them and bigger in heavy rain.
 		area = self.width * self.height / (300.0 * 200.0)
-		self._carry += dt * area * (3 + 26 * intensity) * (intensity > 0)
+		self._carry += dt * area * (1 + 8 * intensity) * (intensity > 0)
 		count = int(self._carry)
 		self._carry -= count
 		if count:

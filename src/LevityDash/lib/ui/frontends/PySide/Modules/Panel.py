@@ -506,7 +506,7 @@ class Border(QGraphicsPathItem, Stateful, tag=...):
 			self._paintStandIn(painter, scene, rect, glass)
 		self._paintRain(painter, scene, rect, origin, scale)
 
-	RAIN_TICK_MS = 125
+	RAIN_TICK_MS = 400  # 2.5 fps: slow, cheap drops
 
 	def _paintRain(self, painter, scene, rect, origin, scale) -> None:
 		"""Rain on the pane (`glass: {rain: auto | 0..1}`, `lib/ui/rainglass.py`): drops that land, merge and run.
@@ -521,10 +521,13 @@ class Border(QGraphicsPathItem, Stateful, tag=...):
 		intensity = rainIntensity() if glass.rain == 'auto' else float(glass.rain)
 		w, h = rect.width(), rect.height()
 		pane = getattr(self, '_rainPane', None)
+		if intensity <= 0 and (pane is None or (not len(pane.drops) and not pane.trails)):
+			self._rainPane = self._rainImages = self._rainStepped = None  # dry and nothing wet left: no pane, no timer, no cost
+			return
 		if pane is None or (pane.width, pane.height) != (w, h):
 			pane = self._rainPane = rainglass.Pane(w, h, seed=id(self) & 0xffff)
 			if intensity > 0:
-				pane.warm(30, intensity)
+				pane.warm(6, intensity, 0.4)
 			self._rainImages = None
 		now = time.monotonic()
 		last = getattr(self, '_rainStepped', None)
