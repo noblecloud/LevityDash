@@ -658,6 +658,8 @@ class LevitySceneView(QGraphicsView):
 		self.frameLog = frametiming.install(self)
 		from LevityDash.lib.ui.frontends.PySide import sampler
 		self.sampler = sampler.install()
+		from LevityDash.lib.ui.frontends.PySide import stalls
+		self.stalls = stalls.install()
 		self.maxTextureSize = userConfig.getOrSet('QtOptions', 'maxTextureSize', '20mb', getter=userConfig.configToFileSize)
 		guiLog.debug(f'Max texture size set to {self.maxTextureSize / 1000:.0f}KB')
 		self.pixmapCacheSize = int(userConfig.getOrSet('QtOptions', 'pixmapCacheSize', '200mb', getter=userConfig.configToFileSize) / 1024)
