@@ -1107,6 +1107,9 @@ class _StaggeredBlur(_Staggered):
 	mode = 'blur'
 
 
+from LevityDash.lib.ui.frontends.PySide.texteffect import timed as _timed  # noqa: E402
+
+
 class _Goo(_Effect):
 	"""A metaball change. The old and the new outline are drawn as two masks; each frame mixes them, blurs the mix and
 	cuts it at a threshold, which is what makes nearby shapes run together into rounded blobs. All frames are made up
@@ -1120,6 +1123,7 @@ class _Goo(_Effect):
 	#: The liquid's movement (`lib/ui/liquidmorph.MORPHS`); each liquid change style is this class with another.
 	MORPH = 'goo'
 
+	@_timed('goo-begin')
 	def begin(self):
 		import numpy as np
 		from PySide6.QtGui import QImage, QPainter, QPixmap

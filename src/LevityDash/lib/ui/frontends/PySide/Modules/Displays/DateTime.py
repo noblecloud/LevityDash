@@ -14,6 +14,7 @@ from time import strftime
 from LevityDash import LevityDashboard
 from LevityDash.lib.stateful import StateProperty
 from LevityDash.lib.ui.frontends.PySide import app, UILogger as guiLog
+from LevityDash.lib.ui.frontends.PySide.texteffect import timed as _timed
 from LevityDash.lib.ui.frontends.PySide.Modules.Displays import Label
 from LevityDash.lib.ui.frontends.PySide.Modules.Displays.Text import ScaleType, Text
 from LevityDash.lib.ui.frontends.PySide.Modules.Menus import TimeContextMenu
@@ -100,6 +101,7 @@ class ClockComponent(Label, tag=...):
 		else:
 			return LevityDashboard.clock.minute
 
+	@_timed('clock-tick')
 	def setTime(self, *args):
 		before = len(self.textBox.text or '')
 		self.textBox.updateText()

@@ -269,9 +269,49 @@ def _shift2d(a, sx: int, sy: int):
 #: `LEVITY_ASYNC_GOO=0` builds a still goo on the GUI thread again.
 import os as _os
 ASYNC_GOO = _os.environ.get('LEVITY_ASYNC_GOO', '1') != '0'
+#: `LEVITY_CHANGE_LOG=1`: one warning line per timed step of a change (rebuild, transition setup, landing, the clock's tick).
+CHANGE_LOG = _os.environ.get('LEVITY_CHANGE_LOG', '0') not in ('', '0')
+
+
+def timed(name):
+	"""A decorator that logs how long the GUI thread spent in `name` when `LEVITY_CHANGE_LOG` is set."""
+	def wrap(function):
+		if not CHANGE_LOG:
+			return function
+		import functools
+		from LevityDash.lib.ui.frontends.PySide import qtLogger
+
+		@functools.wraps(function)
+		def run(*args, **kwargs):
+			t = time.perf_counter()
+			try:
+				return function(*args, **kwargs)
+			finally:
+				line = f'changelog {name} {(time.perf_counter() - t) * 1000:.0f} ms'
+				qtLogger.getChild('Change').warning(line)
+				print(line, flush=True)
+		return run
+	return wrap
 _landed: list = []
+_lander = None
 
 
+def _landerOnGui():
+	"""A QObject that lives on the GUI thread, so a worker's signal runs `_land` there (a `QTimer.singleShot` from a plain
+	Python thread has no event loop to fire on)."""
+	global _lander
+	if _lander is None:
+		from PySide6.QtCore import QObject, Signal
+
+		class Lander(QObject):
+			ready = Signal()
+
+		_lander = Lander()
+		_lander.ready.connect(lambda: _land())
+	return _lander
+
+
+@timed('goo-land')
 def _land() -> None:
 	"""GUI thread: put the goo pictures the workers finished in place (a stale one, from a rebuilt layer, is dropped)."""
 	while _landed:
@@ -384,6 +424,7 @@ class TextEffectLayer:
 			return brush.color()
 		return item.pen().color()
 
+	@timed('effect-rebuild')
 	def rebuild(self) -> None:
 		self.clear()
 		_layers.discard(self)
@@ -554,6 +595,7 @@ class TextEffectLayer:
 		was ~0.5 s of the minute tick on the 2014 wall display (the clock froze, then the melt began)."""
 		import threading
 		effect = self.effect
+		lander = _landerOnGui()
 		ctx = self._gooContext(path, h)
 		self._asyncGeneration = generation = getattr(self, '_asyncGeneration', 0) + 1
 
@@ -567,7 +609,7 @@ class TextEffectLayer:
 			except Exception:  # noqa: BLE001 - the picture is then made on the GUI thread
 				made = None
 			_landed.append((weakref.ref(self), generation, ctx, path, h, made))
-			QTimer.singleShot(0, _land)
+			lander.ready.emit()
 
 		threading.Thread(target=work, name='goo-still', daemon=True).start()
 
