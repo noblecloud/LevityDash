@@ -15,6 +15,9 @@ __all__ = ['CanvasSceneLayer']
 #: Scene units added around each changed region: a shadow or glow reaches past an item's bounding rectangle.
 _PAD = 24.0
 
+#: `LEVITY_CANVAS_PICTURES=1`: prototype, items drawn by QPainter into images that the canvas composites.
+_PICTURES = bool(os.environ.get('LEVITY_CANVAS_PICTURES'))
+
 #: Dirty rectangles kept apart; past this the two that cost least to join are joined.
 _MAX_RECTS = 6
 #: Two rectangles are joined when their union is at most this much larger than the two together (areas).
@@ -105,6 +108,7 @@ class CanvasSceneLayer(QCanvasPainterWidget):
 		self._logAt = time.monotonic()
 		self._profilePath = os.environ.get('LEVITY_CANVAS_PROFILE') or None
 		self._profile = None
+		self._pictureImages = []
 		self._profiled = 0
 		self._logFrames = []
 		self._logCounters = {}
@@ -303,7 +307,9 @@ class CanvasSceneLayer(QCanvasPainterWidget):
 				painter.restore()
 			else:
 				painter.clearRect(QRectF(0, 0, self._pixels.width(), self._pixels.height()))
-			if self._profilePath:  # `LEVITY_CANVAS_PROFILE=<path>`: every record in one cProfile, written every 20 records
+			if _PICTURES:
+				painted = self._recordPicture(painter, scene, view, region)
+			elif self._profilePath:  # `LEVITY_CANVAS_PROFILE=<path>`: every record in one cProfile, written every 20 records
 				if self._profile is None:
 					import cProfile
 					self._profile = cProfile.Profile()
@@ -328,6 +334,35 @@ class CanvasSceneLayer(QCanvasPainterWidget):
 			self.update()
 		self.recordSeconds.append(time.perf_counter() - started)
 		del self.recordSeconds[:-120]
+
+	def _recordPicture(self, painter, scene, view: QTransform, region):
+		"""`LEVITY_CANVAS_PICTURES=1` (prototype): QPainter draws the items of `region` into an image (`scene.render`, so
+		the items' own caches and effects apply) and the canvas only composites it as a texture. No Python walk of the
+		items by the shim, so what costs is what QPainter costs plus one upload of the changed rectangle."""
+		from PySide6.QtCore import QRect
+		from PySide6.QtGui import QImage, QPainter as QtPainter
+		for old in self._pictureImages:
+			painter.removeImage(old)
+		self._pictureImages = []
+		full = QRect(0, 0, self._pixels.width(), self._pixels.height())
+		device = full if region is None else view.mapRect(region).toAlignedRect().intersected(full)
+		if device.isEmpty():
+			return 0
+		image = QImage(device.size(), QImage.Format.Format_ARGB32_Premultiplied)
+		image.fill(0)
+		p = QtPainter(image)
+		p.setRenderHints(QtPainter.RenderHint.Antialiasing | QtPainter.RenderHint.TextAntialiasing | QtPainter.RenderHint.SmoothPixmapTransform)
+		source = view.inverted()[0].mapRect(QRectF(device))
+		scene.render(p, QRectF(0, 0, device.width(), device.height()), source)
+		p.end()
+		ci = painter.addImage(image)
+		self._pictureImages.append(ci)
+		self.report.imagesUploaded += 1
+		painter.save()
+		painter.resetTransform()
+		painter.drawImage(ci, QRectF(device))
+		painter.restore()
+		return 1
 
 	def paint(self, painter):
 		if self.sky is not None:

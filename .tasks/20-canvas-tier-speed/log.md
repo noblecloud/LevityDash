@@ -33,3 +33,7 @@ created. Numbers from the display-config repro on Orca; instrument LEVITY_CANVAS
 - Lev (PySide6 6.11.1) canvas log, 40e6c99c: ~11k "Bar ... not drawn" (`QCanvasPath.addPath(QPainterPath)` TypeError: that signature is 6.12) and 642 `AttributeError: setFillRule` (6.12). So under 6.11 no bar was drawn and all canvas numbers on lev undercount.
 - Fixed: `_nativeAddPath` tries the native path conversion once and falls back to the Python loop on a TypeError; `setFillRule` only when it exists. In a 6.11.1 venv: home board mean diff 0.8/255, no errors, 15 of 16 canvas tests pass (conical gradient direction still fails). Task 20's "keep 6.11 out of the canvas story" no longer holds for the stroke/fill path; lev can run canvas on 6.11.
 - Lev whole-scene invalidate comes from `resizeDoneEvent` (app.py:845) at start, not steady state. Remaining PlotLabel SoftShadow stales by whole scene: source not found.
+
+## 2026-12-08T12:10:00Z claude
+- Bar gradient stops cached (79516e89): bar paint 2.2 s -> 0.5 s of a 9.3 s profiled run.
+- PROTOTYPE `LEVITY_CANVAS_PICTURES=1` (Neal's idea: QPainter draws, canvas composites): `CanvasSceneLayer._recordPicture` renders the dirty region with `scene.render` into one QImage and the canvas draws it as a texture; no shim walk. Container, home board, steady state (xvfb, software GL): record mean 81 -> 22 ms, max 201 -> 44 ms, ~4.7 fps; output closer to QPainter (mean diff 0.3 vs 0.7/255). Cost: whole dirty rect uploaded per frame, QPainter's own cost per region, no GPU effects/clip (they are QPainter's).
