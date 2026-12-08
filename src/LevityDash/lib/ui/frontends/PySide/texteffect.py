@@ -41,7 +41,7 @@ WOBBLE_FRAMES, WOBBLE_TICK_MS = 10, 40
 #: Pixels the picture of a `goo` may have.
 MAX_GOO_PIXELS = 160_000
 #: Pixels one frame of a goo change animation may have: it is seen only in motion, so it trades detail for time.
-TRANSITION_PIXELS = 70_000
+TRANSITION_PIXELS = int(__import__('os').environ.get('LEVITY_GOO_TRANSITION_PIXELS', '70000'))  # lower on a slow display: the tick's stall scales with it
 #: How much of the light's colour falls on a goo's whole surface (its lit side and highlight take all of it).
 LIGHT_TINT = 0.35
 #: A look is rebuilt when the light's colour has moved this far (0-1 per channel), or a shadow's softness this much.
