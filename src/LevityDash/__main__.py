@@ -286,8 +286,21 @@ def _workspaceEntry(args) -> None:
 		workspace.setLaunch(plan)
 
 
+def _switchInterval() -> None:
+	"""How long a Python thread may hold the GIL before another is let in: `LEVITY_SWITCH_INTERVAL` seconds (default 0.001,
+	Python's own is 0.005). The GUI thread waits for the GIL whenever a worker (the goo frames, the graph bake, a glass
+	face) is in Python between numpy calls; at 5 ms each handoff showed as lag on the 2014 display (12-08)."""
+	import os
+	import sys
+	try:
+		sys.setswitchinterval(float(os.environ.get('LEVITY_SWITCH_INTERVAL', '0.001')))
+	except ValueError:
+		pass
+
+
 def main():
 
+	_switchInterval()
 	from LevityDash import LevityDashboard
 
 	LevityDashboard.parse_args()
