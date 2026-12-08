@@ -97,12 +97,13 @@ history. A time where an input has no sample yet is left out. Maths lives in `ge
 file reads the settings, owns the feeds and chooses what to hand to the painter.
 """
 import math
+import os
 import time
 from datetime import datetime, timedelta
 from typing import Any, Optional
 
 from PySide6.QtCore import QEasingCurve, QRectF, Qt, QTimer, QVariantAnimation
-from PySide6.QtGui import QColor, QPainter
+from PySide6.QtGui import QColor, QImage, QPainter
 from PySide6.QtWidgets import QGraphicsItem
 
 from LevityDash.lib import facing as facingLib
@@ -110,6 +111,7 @@ from LevityDash.lib.log import LevityPluginLog
 from LevityDash.lib.plugins.expressions import Expression, ExpressionError
 from LevityDash.lib.stateful import StateProperty
 from LevityDash.lib.ui.colors import Color, Gradient, theme
+from LevityDash.lib.ui.frontends.PySide.flipbook import Flipbook
 from LevityDash.lib.ui.frontends.PySide.utils import cacheItem
 from LevityDash.lib.ui.frontends.PySide.Modules.Panel import Panel
 from LevityDash.lib.ui.frontends.PySide.Modules.Displays.polar import basemap, basemap_paint, draw, radar
@@ -123,6 +125,8 @@ from LevityDash.lib.utils.shared import now as localNow
 #: What a radar reads from each slot, and whether it is text.
 _RADAR_FIELDS = {'callsign': True, 'type': True, 'category': True, 'bearing': False, 'distance': False, 'altitude': False, 'heading': False, 'speed': False, 'path': True, 'military': False}
 _SWEEP_SECONDS = 8.0
+#: `LEVITY_BAKE=0` draws the sweep live instead of from frames baked on workers.
+_BAKE = os.environ.get('LEVITY_BAKE', '1') != '0'
 
 __all__ = ['Polar']
 
@@ -1264,11 +1268,48 @@ class RadarPart(QGraphicsItem):
 		facing = self._radar.radarFacing()
 		self.update(radar.sweepBounds(self._rect, before, facing).united(radar.sweepBounds(self._rect, self._angle, facing)))
 
+	#: Frames of the sweep baked on workers (3 degrees apart): a sweep frame is then one blit.
+	_BOOK_FRAMES = 120
+
+	def _bookFrame(self, ratio: float):
+		"""The baked picture of the sweep at the current angle, or None (not built yet, too big, or off)."""
+		look, facing, rect = self._radar._look(), self._radar.radarFacing(), QRectF(self._rect)
+		key = (look, facing, rect.getRect(), ratio)
+		try:
+			hash(key)
+		except TypeError:
+			key = (repr(look), facing, rect.getRect(), ratio)
+		book = getattr(self, '_book', None)
+		if book is None:
+			book = self._book = Flipbook(self._BOOK_FRAMES, lambda i: None)
+		if key != book._key:
+			count = self._BOOK_FRAMES
+
+			def make(i, look=look, facing=facing, rect=rect, ratio=ratio, count=count):
+				angle = i * 360.0 / count
+				box = radar.sweepBounds(rect, angle, facing).adjusted(-2, -2, 2, 2)
+				image = QImage(max(1, round(box.width() * ratio)), max(1, round(box.height() * ratio)), QImage.Format.Format_ARGB32_Premultiplied)
+				image.setDevicePixelRatio(ratio)
+				image.fill(Qt.GlobalColor.transparent)
+				p = QPainter(image)
+				p.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+				p.translate(-box.topLeft())
+				radar.drawSweep(p, look, rect, angle, facing)
+				p.end()
+				return image, box.topLeft()
+
+			book.start(key, make, estimateBytes=int(rect.width() * rect.height() * ratio * ratio * 4 * 0.4 * count))
+		return book.frame(round(self._angle / 360.0 * self._BOOK_FRAMES))
+
 	def paint(self, painter: QPainter, option, widget=None) -> None:
 		try:
 			if self.part == 'over':
 				self._radar.drawRadarInto(painter, self._rect, 'over')
 			else:
+				baked = self._bookFrame(painter.device().devicePixelRatioF() if painter.device() is not None else 1.0) if _BAKE else None
+				if baked is not None:
+					painter.drawImage(baked[1], baked[0])
+					return
 				painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
 				radar.drawSweep(painter, self._radar._look(), self._rect, self._angle, self._radar.radarFacing())
 		except Exception as error:  # noqa: BLE001 - a paint error must not take the dashboard down
