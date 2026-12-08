@@ -23,6 +23,7 @@ from LevityDash.lib.ui.follow import ValueFollower
 from LevityDash.lib.ui.fonts import defaultFont, FontWeight, getFontFamily
 from LevityDash.lib.ui.frontends.PySide.utils import addCrosshair, addRect, colorPalette, DebugPaint, addPath, move_shape_into_rect, rect_to_shape, add_corner_at_point
 from LevityDash.lib.ui.frontends.PySide import itemLifetime
+from LevityDash.lib.ui.frontends.PySide.texteffect import timed as _timed
 from LevityDash.lib.ui.icons import fa as FontAwesome, Icon, placeholderIcon
 from LevityDash.lib.utils.shared import _Panel, ActionPool, ClosestMatchEnumMeta, defer, now, TextFilter, block_pools
 from LevityDash.lib.log import debug as DEBUG
@@ -1072,6 +1073,7 @@ class Text(QGraphicsPathItem):
 
 	# Section Transform
 	@defer(pool_attr='action_pool')
+	@_timed('text-update', lambda self: f'{self.text}')
 	def updateTransform(self, rect: QRectF = None, updateShared: bool = True, updatePath: bool = True, reason: str = None, *args):
 		transform = QTransform()
 		self.setTransform(transform)

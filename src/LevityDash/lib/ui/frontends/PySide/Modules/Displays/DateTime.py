@@ -101,7 +101,7 @@ class ClockComponent(Label, tag=...):
 		else:
 			return LevityDashboard.clock.minute
 
-	@_timed('clock-tick')
+	@_timed('clock-tick', lambda self: f'{self.format} {self.textBox.text}')
 	def setTime(self, *args):
 		before = len(self.textBox.text or '')
 		self.textBox.updateText()

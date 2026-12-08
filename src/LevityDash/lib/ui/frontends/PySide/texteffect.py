@@ -273,7 +273,7 @@ ASYNC_GOO = _os.environ.get('LEVITY_ASYNC_GOO', '1') != '0'
 CHANGE_LOG = _os.environ.get('LEVITY_CHANGE_LOG', '0') not in ('', '0')
 
 
-def timed(name):
+def timed(name, label=None):
 	"""A decorator that logs how long the GUI thread spent in `name` when `LEVITY_CHANGE_LOG` is set."""
 	def wrap(function):
 		if not CHANGE_LOG:
@@ -287,7 +287,11 @@ def timed(name):
 			try:
 				return function(*args, **kwargs)
 			finally:
-				line = f'changelog {name} {(time.perf_counter() - t) * 1000:.0f} ms'
+				try:
+					which = f' [{label(args[0])}]' if label is not None and args else ''
+				except Exception:  # noqa: BLE001
+					which = ''
+				line = f'changelog {name}{which} {(time.perf_counter() - t) * 1000:.0f} ms'
 				qtLogger.getChild('Change').warning(line)
 				print(line, flush=True)
 		return run
