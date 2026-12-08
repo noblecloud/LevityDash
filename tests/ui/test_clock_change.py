@@ -72,3 +72,17 @@ def test_a_minute_change_starts_the_animation(dashboard, clock):
 		dashboard.app.processEvents()
 	assert not clock.textBox._changeAnimator.running
 	assert clock.textBox._builtText == '10:46'
+
+
+def test_a_tick_that_leaves_the_text_alone_does_not_rebuild_it(dashboard, clock):
+	tick(dashboard, '10:45')
+	calls = []
+	original = clock.textBox.updateText
+	clock.textBox.updateText = lambda *args, **kwargs: calls.append(1) or original(*args, **kwargs)
+	try:
+		tick(dashboard, '10:45')
+		assert calls == [], 'the same text must not be rebuilt, refit and repainted'
+		tick(dashboard, '10:46')
+		assert calls == [1]
+	finally:
+		del clock.textBox.updateText

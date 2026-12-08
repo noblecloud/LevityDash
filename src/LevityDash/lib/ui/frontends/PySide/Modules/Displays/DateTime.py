@@ -103,6 +103,16 @@ class ClockComponent(Label, tag=...):
 
 	@_timed('clock-tick', lambda self: f'{self.format} {self.textBox.text}')
 	def setTime(self, *args):
+		box = self.textBox
+		# A tick that leaves the text as it was (a stardate or a week number on a minute tick) rebuilt the outline, refit its
+		# size group and repainted anyway: ~65 ms each on the 2014 display (12-08).
+		try:
+			shown = box._format_value_func()
+		except Exception:  # noqa: BLE001 - let the full update deal with it
+			shown = None
+		if shown is not None and shown == getattr(box, '_tickText', None) and box.path() is not None and not box.path().isEmpty():
+			return
+		box._tickText = shown
 		before = len(self.textBox.text or '')
 		self.textBox.updateText()
 		# A time sized by its text in a flex stack (`basis: auto`, no `format-hint`) grows a digit at 10:00 and loses
