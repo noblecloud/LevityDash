@@ -8,7 +8,7 @@ claimed_by: null
 claimed_at: null
 claimed_session: null
 created: "2026-12-08T13:30:00Z"
-updated: "2026-12-08T13:30:00Z"
+updated: "2026-12-08T14:30:00Z"
 ---
 
 # Take rendering off the GUI thread: separate render thread/process, and maybe a real graphics engine
@@ -48,6 +48,41 @@ produced elsewhere** (another thread, another process, or the GPU's own queue), 
 should use a real engine. Output is a measured answer plus the first stage that pays for itself on lev, not a full
 port.
 
+## Neal's directions 12-08 (these override the stage ordering below)
+
+**The sky/cloud layer is the primary outsourced render layer, and it goes first**, pulled forward ahead of the rest of
+stage 1. Neal: "the cloud and sky layer is what causes most of the issues." Design, in his words and order:
+
+1. **A separate render thread (or process) draws the sky and clouds.** Start with a thread/QRhi offscreen path;
+   the process variant (stage 2A, sky-only scope) is the fallback if the GIL or GPU context sharing gets in the way.
+2. **It renders ahead of time.** The sky is slow and predictable: it is a function of wall-clock time (`5c3abd99`,
+   the cloud clock follows the wall clock), wind drift, the sun/moon from `lib/light.py` and weather inputs, at
+   roughly 0.1-15 fps for clouds. So the renderer keeps a small queue of frames for the next N seconds, rebuilds
+   it when inputs (weather, cloud cover, config) change, and the GUI just picks the frame for "now". Nothing about
+   the sky needs to be produced on demand.
+3. **It hands finished frames over as images** (pixmap / `QImage`, or a shared texture), never as live paint
+   calls. The GUI thread's whole cost for the sky becomes one blit (plus a cross-fade between queued frames).
+4. **The glass samples that image instead of the live sky.** "Can't the glass just react to the pixmap?": yes.
+   CPU glass faces already read the sky back (`CloudSky._requestGrab` -> `grabCanvas`, fixed for 6.11 in
+   `29927696`), so they move to the handed-over frame directly. **GPU glass** (`gpu-glass = 1` on lev) currently
+   draws inside the cloud layer; it switches to sampling the handed-over frame (texture upload or the same pixmap)
+   so it no longer shares a GPU frame with the clouds. The glass look must stay **identical** (Neal approved it);
+   verify with before/after crops.
+5. **Contrails stay cheap**: ~3 fps, look decided once at spawn (`b8191520`), drawn from the same layer or as a
+   light overlay. They do not need the render-ahead queue.
+
+**Evidence that this is the right first target (lev):** with QPainter and clouds on, the cloud
+`QCanvasPainterWidget` is ~48% of main-thread samples, mostly `QRhi::endOffscreenFrame` (the GPU wait). Clouds off
+cut QPainter mean GUI lag from 73 ms to 8 ms. So the sky alone is most of the lag; moving it off the GUI thread
+is the largest single saving available, larger than any item-paint work. Expect GUI lag to approach the clouds-off
+figure (single digits to low tens of ms) if the handoff stays cheap; the new GUI-thread cost is the blit and the
+glass sampling, and must be measured, not assumed.
+
+**Rules for this slice:** commit to `dev`, opt-in behind a flag (suggest `[Sky] render-thread = off|on`, env
+`LEVITY_SKY_THREAD`) until proven on lev; the default look and default path do not change. Measure GUI lag p95 and
+band-step lag vs the current QPainter + clouds baseline (same recipe as `.tasks/20`: clouds on, gpu-glass on and off).
+Neal said (12-08, later) not to start this immediately: **do not begin implementation until Neal says go.**
+
 ## Stage 0: baseline and instrument (do this first, 1 session)
 
 1. Reuse `LEVITY_FRAME_LOG`, `LEVITY_CANVAS_LOG`, `LEVITY_SAMPLE` and the lev recipe from `.tasks/20` (QPainter,
@@ -69,8 +104,8 @@ port.
   colour, size) get a `snapshot()` -> frozen dataclass, and a `paint(snapshot, painter)` that can run on a worker
   against a `QImage`. Convert the 3 hottest classes from the stage 0 table; keep live `paint()` as the fallback.
   This is the seam every later stage needs, and it helps QPainter on its own.
-- A **dedicated render thread for the sky/clouds only** (QRhi offscreen or CPU numpy), producing finished
-  `QImage`s / textures that the GUI thread just draws. The sky is already mostly independent of items.
+- **Sky render thread with render-ahead and image handoff: this is now the FIRST slice**, see "Neal's directions
+  12-08" above. Glass (CPU and GPU) samples the handed-over frame.
 
 ## Stage 2: feasibility spikes, each time-boxed to one session, one measured table each
 

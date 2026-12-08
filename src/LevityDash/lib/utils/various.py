@@ -116,4 +116,39 @@ class DateTimeRange:
 			break
 
 
-NoValue = object()
+
+class _NoValueType:
+	"""The answer of a recorded reading with no entry yet. Compared by identity (`is NoValue`) everywhere, but when one
+	reaches a label unchecked it must read as a placeholder, not as `<object object at 0x...>` (Neal's display showed
+	that for the high, low, sunrise and sunset, 12-08)."""
+	__slots__ = ()
+	_only = None
+
+	def __new__(cls):
+		if cls._only is None:
+			cls._only = super().__new__(cls)
+		return cls._only
+
+	def __repr__(self):
+		return 'NoValue'
+
+	def __str__(self):
+		return '-'
+
+	def __format__(self, spec):
+		return '-'
+
+	def __bool__(self):
+		return False
+
+	def __copy__(self):
+		return self
+
+	def __deepcopy__(self, memo):
+		return self
+
+	def __reduce__(self):
+		return 'NoValue'
+
+
+NoValue = _NoValueType()
