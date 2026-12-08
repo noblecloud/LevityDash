@@ -112,6 +112,7 @@ class CanvasSceneLayer(QCanvasPainterWidget):
 		self._profile = None
 		self._pictureImages = []
 		self._pictureFrame = 0
+		self._pictureFailed = False
 		self._profiled = 0
 		self._logFrames = []
 		self._logCounters = {}
@@ -310,8 +311,14 @@ class CanvasSceneLayer(QCanvasPainterWidget):
 				painter.restore()
 			else:
 				painter.clearRect(QRectF(0, 0, self._pixels.width(), self._pixels.height()))
-			if _PICTURES:
-				painted = self._recordPicture(painter, scene, view, region)
+			if _PICTURES and not self._pictureFailed:
+				try:
+					painted = self._recordPicture(painter, scene, view, region)
+				except Exception:  # noqa: BLE001 - the cleared area must not stay empty: the shim paints it, and pictures stop
+					import logging
+					logging.getLogger(__name__).exception('Canvas pictures failed; the shim paints from now on')
+					self._pictureFailed = True
+					painted = paintScene(scene, shim, ground, scene.sceneRect(), region)
 			elif self._profilePath:  # `LEVITY_CANVAS_PROFILE=<path>`: every record in one cProfile, written every 20 records
 				if self._profile is None:
 					import cProfile
@@ -358,13 +365,15 @@ class CanvasSceneLayer(QCanvasPainterWidget):
 		if device.isEmpty():
 			return 0
 		image = QImage(device.size(), QImage.Format.Format_ARGB32_Premultiplied)
-		image.fill(0)
+		image.fill(Qt.GlobalColor.transparent)  # not fill(0): that overload set is ambiguous (a GlobalColor would be opaque)
 		p = QtPainter(image)
 		p.setRenderHints(QtPainter.RenderHint.Antialiasing | QtPainter.RenderHint.TextAntialiasing | QtPainter.RenderHint.SmoothPixmapTransform)
 		source = view.inverted()[0].mapRect(QRectF(device))
 		scene.render(p, QRectF(0, 0, device.width(), device.height()), source)
 		p.end()
-		ci = painter.addImage(image)
+		# The QImage is premultiplied; read as straight alpha, every translucent pixel is multiplied by its alpha twice
+		# (the same rule as `paint` below for the canvas itself): a translucent card or shadow came out dark.
+		ci = painter.addImage(image, QCanvasPainter.ImageFlag.Premultiplied)
 		self._pictureImages.append((self._pictureFrame, ci))
 		self.report.imagesUploaded += 1
 		painter.save()
