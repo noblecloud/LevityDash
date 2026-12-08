@@ -520,18 +520,16 @@ class CloudSky(QObject):
 	_trailVersion = 0
 
 	def _composeCache(self, widget, painter):
-		"""`[Sky] glass-cache` (`LEVITY_GLASS_CACHE=1`), for the shared widget (sky and items in one): the sky, stars,
-		contrails and every glass card drawn into a canvas of their own, only when the sky frame, a card, or the trails
-		changed. Every items frame repaints this widget whole, and each time ran the glass shader once per card (a
+		"""`[Sky] glass-cache` (`LEVITY_GLASS_CACHE=1`), for the shared widget (sky and items in one): the sky, stars and
+		contrails drawn into a canvas of their own, only when the sky frame or the trails changed (the glass is not in it:
+		drawing the shader into an offscreen canvas lost the cards at ratio 2). Every items frame repaints this widget whole, and each time ran the glass shader once per card (a
 		whole-window frame is ~250 ms on the 2014 wall); now it draws the one kept picture."""
 		self.gcReady = False
 		if not self.o.get('glass-cache') or self.framebufferIsSky or self._accumImage is None:
 			return
 		w, h = self.width(), self.height()
 		ratio = self.devicePixelRatioF()
-		glass = self.glassBrush is not None and self.o.get('gpu-glass')
-		cards = self._glassCards() if glass else []
-		key = (self.frameId, self._trailVersion, w, h, ratio, tuple((c[0], c[1], c[2], c[3], round(c[4], 1), c[5], c[6].key(), round(c[7], 3), c[8].getRect()) for c in cards))
+		key = (self.frameId, self._trailVersion, w, h, ratio)
 		pixels = QSize(max(1, round(w * ratio)), max(1, round(h * ratio)))
 		if self._gcCanvas is None or pixels != self._gcPixels:
 			if self._gcCanvas is not None:
@@ -547,8 +545,6 @@ class CloudSky(QObject):
 			painter.setGlobalAlpha(1.0)
 			painter.scale(ratio, ratio)
 			self.paintSky(painter, w, h)
-			if glass:
-				self.paintGlass(painter, w, h, scale=ratio)
 			painter.resetTransform()
 			self.endCanvasPainting()
 			self._gcKey = key
@@ -757,7 +753,7 @@ class CloudSky(QObject):
 		if scale != 1.0:  # an offscreen canvas of device pixels (`_composeCache`): card rectangles are in the widget's logical ones
 			painter.scale(scale, scale)
 		for x, y, cw, ch, radius, exponent, glass, opacity, clip in cards:
-			painter.setClipRect(QRectF(clip.x() * scale, clip.y() * scale, clip.width() * scale, clip.height() * scale) if scale != 1.0 else clip)
+			painter.setClipRect(clip)
 			painter.setGlobalAlpha(max(0.0, min(1.0, opacity)))
 			painter.setFillStyle(QCanvasImagePattern(self._glassSrcImage or self._accumImage, 0.0, 0.0, float(w), float(h)))
 			setGlassUniforms(self.glassBrush, w, -h if self._skyFlipped() else h, x, y, cw, ch, radius, exponent, glass, self.devicePixelRatioF())
