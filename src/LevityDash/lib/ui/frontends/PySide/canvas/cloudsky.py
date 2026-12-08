@@ -103,6 +103,7 @@ def settings() -> dict:
 					log.warning(f'[Sky] {name} = {raw!r} is not a number; using {default}')
 		values['contrails'] = _flag(config.get('Sky', 'contrails', fallback=None), True)
 		values['grid'] = _flag(config.get('Sky', 'grid', fallback=None), False)
+		values['glass-cache'] = _flag(os.environ.get('LEVITY_GLASS_CACHE') or config.get('Sky', 'glass-cache', fallback=None), False)
 		values['gpu-glass'] = _flag(os.environ.get('LEVITY_GPU_GLASS') or config.get('Sky', 'gpu-glass', fallback=None), False)
 	except Exception:  # noqa: BLE001 - no config: defaults
 		values['contrails'] = True
@@ -303,6 +304,7 @@ class CloudSky(QObject):
 			if now - getattr(self, '_trailAt', 0.0) < 4.0 * cost:
 				return
 			self._trailAt = now
+		self._trailVersion += 1
 		self.update()
 
 	def update(self):
@@ -504,6 +506,57 @@ class CloudSky(QObject):
 		self.brush.setData4(QVector4D(packed, clear, clear * 0.6, self.clock))
 
 	def prePaint(self, widget, painter):
+		self._prePaint(widget, painter)
+		self._composeCache(widget, painter)
+
+	# -- the sky and the glass, kept ------------------------------------------------------------------------------
+
+	_gcCanvas = None
+	_gcImage = None
+	_gcKey = None
+	_gcPixels = QSize()
+	#: True when `_gcImage` holds the sky and glass of the current frame: `paint` then draws that one picture.
+	gcReady = False
+	_trailVersion = 0
+
+	def _composeCache(self, widget, painter):
+		"""`[Sky] glass-cache` (`LEVITY_GLASS_CACHE=1`), for the shared widget (sky and items in one): the sky, stars,
+		contrails and every glass card drawn into a canvas of their own, only when the sky frame, a card, or the trails
+		changed. Every items frame repaints this widget whole, and each time ran the glass shader once per card (a
+		whole-window frame is ~250 ms on the 2014 wall); now it draws the one kept picture."""
+		self.gcReady = False
+		if not self.o.get('glass-cache') or self.framebufferIsSky or self._accumImage is None:
+			return
+		w, h = self.width(), self.height()
+		ratio = self.devicePixelRatioF()
+		glass = self.glassBrush is not None and self.o.get('gpu-glass')
+		cards = self._glassCards() if glass else []
+		key = (self.frameId, self._trailVersion, w, h, ratio, tuple((c[0], c[1], c[2], c[3], round(c[4], 1), c[5], c[6].key(), round(c[7], 3), c[8].getRect()) for c in cards))
+		pixels = QSize(max(1, round(w * ratio)), max(1, round(h * ratio)))
+		if self._gcCanvas is None or pixels != self._gcPixels:
+			if self._gcCanvas is not None:
+				painter.destroyCanvas(self._gcCanvas)
+			self._gcCanvas = painter.createCanvas(pixels, 1, QCanvasOffscreenCanvas.Flag.PreserveContents)
+			self._gcPixels = pixels
+			self._gcImage = None
+			self._gcKey = None
+		if key != self._gcKey:
+			self.beginCanvasPainting(self._gcCanvas)
+			painter.resetClipping()
+			painter.resetTransform()
+			painter.setGlobalAlpha(1.0)
+			painter.scale(ratio, ratio)
+			self.paintSky(painter, w, h)
+			if glass:
+				self.paintGlass(painter, w, h, scale=ratio)
+			painter.resetTransform()
+			self.endCanvasPainting()
+			self._gcKey = key
+		if self._gcImage is None:
+			self._gcImage = painter.addImage(self._gcCanvas, QCanvasPainter.ImageFlag.Premultiplied)
+		self.gcReady = True
+
+	def _prePaint(self, widget, painter):
 		self.widget = widget
 		started = time.perf_counter()
 		now = time.monotonic()
@@ -687,7 +740,7 @@ class CloudSky(QObject):
 			painter.drawImage(self._stars[1], rect)
 		self.endCanvasPainting()
 
-	def paintGlass(self, painter, w, h):
+	def paintGlass(self, painter, w, h, scale=1.0):
 		"""Each liquid glass card's face, from the kept sky picture (the image pattern is the shader's `tex`)."""
 		if self._accumImage is None:
 			return
@@ -701,8 +754,10 @@ class CloudSky(QObject):
 			return
 		painter.save()
 		painter.resetTransform()
+		if scale != 1.0:  # an offscreen canvas of device pixels (`_composeCache`): card rectangles are in the widget's logical ones
+			painter.scale(scale, scale)
 		for x, y, cw, ch, radius, exponent, glass, opacity, clip in cards:
-			painter.setClipRect(clip)
+			painter.setClipRect(QRectF(clip.x() * scale, clip.y() * scale, clip.width() * scale, clip.height() * scale) if scale != 1.0 else clip)
 			painter.setGlobalAlpha(max(0.0, min(1.0, opacity)))
 			painter.setFillStyle(QCanvasImagePattern(self._glassSrcImage or self._accumImage, 0.0, 0.0, float(w), float(h)))
 			setGlassUniforms(self.glassBrush, w, -h if self._skyFlipped() else h, x, y, cw, ch, radius, exponent, glass, self.devicePixelRatioF())

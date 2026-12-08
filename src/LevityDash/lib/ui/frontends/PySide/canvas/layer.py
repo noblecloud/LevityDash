@@ -401,7 +401,9 @@ class CanvasSceneLayer(QCanvasPainterWidget):
 		if self.sky is not None:
 			started = time.perf_counter()
 			w, h = self.width(), self.height()
-			if self.sky._accumImage is not None:
+			if self.sky.gcReady:  # the sky and the glass, kept (`CloudSkyLayer._composeCache`)
+				painter.drawImage(self.sky._gcImage, QRectF(0, 0, w, h))
+			elif self.sky._accumImage is not None:
 				self.sky.paintSky(painter, w, h)
 				self.sky.paintGlassFaces(painter, w, h)
 			self.sky.noteFramePainted(started)
