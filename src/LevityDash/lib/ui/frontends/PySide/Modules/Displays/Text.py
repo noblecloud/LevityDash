@@ -682,9 +682,13 @@ class Text(QGraphicsPathItem):
 			return None
 		if not enabled():
 			return None
+		self._changePending = True  # the effect rebuild that follows may then be made on a worker (`texteffect.rebuild`)
 		return ChangeAnimator.capture(self, old, self._shownTransform)
 
+	_changePending = False
+
 	def _changeAfter(self, before, text):
+		self._changePending = False
 		self._builtText = text if self.icon is None else None
 		if before is None or text == before.text or self._builtText is None or text in self._PLACEHOLDERS:
 			return

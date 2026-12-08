@@ -266,6 +266,31 @@ def _shift2d(a, sx: int, sy: int):
 	return out
 
 
+#: `LEVITY_ASYNC_GOO=0` builds a still goo on the GUI thread again.
+import os as _os
+ASYNC_GOO = _os.environ.get('LEVITY_ASYNC_GOO', '1') != '0'
+_landed: list = []
+
+
+def _land() -> None:
+	"""GUI thread: put the goo pictures the workers finished in place (a stale one, from a rebuilt layer, is dropped)."""
+	while _landed:
+		ref, generation, ctx, path, h, made = _landed.pop(0)
+		layer = ref()
+		if layer is None or not isValid(layer.item) or getattr(layer, '_asyncGeneration', 0) != generation or layer.effect is None:
+			continue
+		try:
+			if made is None:
+				layer._build_goo(path, h, None)
+				continue
+			shown = layer._gooItem(ctx, layer._gooPixmap(ctx, made[0]), layer.item)
+			layer.children.append(shown)
+			layer._hover = None
+			layer._wobble = None
+		except RuntimeError:
+			pass
+
+
 class TextEffectLayer:
 	"""The children one text item has for its effect. Owned by the item; rebuilt when the outline changes."""
 
@@ -321,6 +346,7 @@ class TextEffectLayer:
 		self.rebuild()
 
 	def clear(self) -> None:
+		self._asyncGeneration = getattr(self, '_asyncGeneration', 0) + 1  # a picture still being made for the old look is dropped
 		from LevityDash.lib.ui.frontends.PySide import itemLifetime
 		for child in self.children:
 			if isValid(child):
@@ -378,7 +404,10 @@ class TextEffectLayer:
 		goo = next((e for e in self.stack if e.style == 'goo'), None)
 		if goo is not None and effect is not goo and effect.style in ('bevel', 'shadow'):
 			return  # the goo draws these two itself, from its own blob
-		getattr(self, f'_build_{effect.style}')(path, h, light)
+		if effect.style == 'goo' and not effect.wobble and effect.hover <= 0 and getattr(item, '_changePending', False) and ASYNC_GOO:
+			self._build_goo_async(path, h, light)
+		else:
+			getattr(self, f'_build_{effect.style}')(path, h, light)
 		self._built = self._lookKey(light)
 
 	def silhouette(self, path: QPainterPath) -> QPainterPath:
@@ -518,6 +547,29 @@ class TextEffectLayer:
 		if self._wobble is not None or hover:
 			_wobblers.add(self)
 			_ensureWobbleTimer()
+
+	def _build_goo_async(self, path: QPainterPath, h: float, light: lightlib.Light) -> None:
+		"""`_build_goo` for a still goo while a change animation is about to cover it: the item is hidden for the length
+		of the change, so the picture is made on a worker and put in place when it lands. Made on the GUI thread it
+		was ~0.5 s of the minute tick on the 2014 wall display (the clock froze, then the melt began)."""
+		import threading
+		effect = self.effect
+		ctx = self._gooContext(path, h)
+		self._asyncGeneration = generation = getattr(self, '_asyncGeneration', 0) + 1
+
+		def work():
+			try:
+				letters = ctx.mask(path)
+				shape = _gooField(letters, effect, ctx.px) if effect.model == 'field' else _gooRamp(letters, effect, ctx.px)
+				blob, core = shape(0.0)
+				blob = self._gooFinish(ctx, blob, core)
+				made = self._gooArrays(ctx, blob, False)
+			except Exception:  # noqa: BLE001 - the picture is then made on the GUI thread
+				made = None
+			_landed.append((weakref.ref(self), generation, ctx, path, h, made))
+			QTimer.singleShot(0, _land)
+
+		threading.Thread(target=work, name='goo-still', daemon=True).start()
 
 	def _gooContext(self, path: QPainterPath, h: float, extra: Optional[QPainterPath] = None, supersample: Optional[int] = None,
 	                maxPixels: int = None):
