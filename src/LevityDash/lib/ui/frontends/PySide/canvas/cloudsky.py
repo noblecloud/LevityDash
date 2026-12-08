@@ -19,7 +19,7 @@ height), ``clouds-scale`` (0.2, of the screen: the march is cheap and the sky is
 sky across the screen height, 5), ``clouds-tilt`` (degrees the view leans from straight up, 25), ``clouds-wisp``
 (1.3), ``clouds-accumulate`` (0.3), ``contrails`` (on), ``contrail-reach`` (km from you to the edge of the view,
 40: aircraft positions are scaled into the window, widths are not), ``contrail-humidity`` (0..1, how close the
-upper air is to ice saturation: how long a contrail lasts when the upper-air data (`lib/upperair.py`: Open-Meteo 300/250/200 hPa, fetched hourly) has not arrived, 0.6; with it each trail's life, fluffiness and spread come from ice saturation and wind shear at its flight level), ``contrail-fps`` (3, how often trails move while there are any; fewer when a frame is costly), ``glass-refresh`` (seconds between the times glass
+upper air is to ice saturation: how long a contrail lasts when the upper-air data (`lib/upperair.py`: Open-Meteo 300/250/200 hPa, fetched hourly) has not arrived, 0.6; with it each trail's life, fluffiness and spread come from ice saturation and wind shear at its flight level), ``contrail-fps`` (3, how often trails move while there are any; fewer when a frame is costly), ``glass-refresh`` (300; seconds between the times glass
 cards look at the sky again, 30).
 
 Liquid glass cards (`border.glass: liquid`) are drawn here, on the GPU, every frame (`paintGlass`, `shaders/glass.frag`):
@@ -58,7 +58,7 @@ COVER_GAIN = 0.45
 
 DEFAULTS = {
 	'clouds-fps': 0.1, 'clouds-drift': 0.01, 'clouds-clear': 0.15, 'clouds-scale': 0.2, 'clouds-span': 5.0, 'clouds-tilt': 25.0, 'clouds-wisp': 1.3,
-	'clouds-accumulate': 0.3, 'contrail-reach': 40.0, 'contrail-humidity': 0.6, 'contrail-drift': 1.0, 'contrail-fps': 3.0, 'glass-refresh': 30.0,
+	'clouds-accumulate': 0.3, 'contrail-reach': 40.0, 'contrail-humidity': 0.6, 'contrail-drift': 1.0, 'contrail-fps': 3.0, 'glass-refresh': 300.0,
 	'grid': False,  # a white rule on the sky, to see what the glass bends (dev aid)
 	'gpu-glass': False,  # draw liquid faces with the shader (off: the CPU face in lib/ui/glass.py paints them)
 }
@@ -450,7 +450,7 @@ class CloudSky(QObject):
 				painter.destroyCanvas(canvas)
 		self._accum = painter.createCanvas(pixels, 1, QCanvasOffscreenCanvas.Flag.PreserveContents)
 		self._scratch = painter.createCanvas(pixels, 1, QCanvasOffscreenCanvas.Flag(0))
-		self._glassSrc = painter.createCanvas(pixels, 1, QCanvasOffscreenCanvas.Flag(0))
+		self._glassSrc = painter.createCanvas(pixels, 1, QCanvasOffscreenCanvas.Flag.PreserveContents)  # a refresh blends over the last sky
 		self._accumImage = self._scratchImage = self._glassSrcImage = None
 		self._pixels = pixels
 		self._fresh = True
@@ -750,12 +750,26 @@ class CloudSky(QObject):
 		"""
 		if self._glassSrc is None or self._accumImage is None:
 			return
+		# The GPU glass looks at a new sky only every `glass-refresh` seconds, like the CPU faces: it lags the
+		# clouds a little, and the layer does no extra pass on the frames between (Neal 12-08, the fans).
+		# A refresh is blended in over a few cloud frames (alpha 0.4 each), so the glass drifts to the new sky
+		# instead of jumping.
+		now = time.monotonic()
+		first = self._glassSrcImage is None
+		passes = getattr(self, '_glassSrcPasses', 0)
+		if not first and passes <= 0:
+			if now < getattr(self, '_glassSrcAt', 0.0):
+				return
+			self._glassSrcAt = now + max(1.0, self.o.get('glass-refresh', 300.0))
+			passes = 4
+		self._glassSrcPasses = 0 if first else passes - 1
+		alpha = 1.0 if first else 0.4
 		if self._glassSrcImage is None:
 			self._glassSrcImage = painter.addImage(self._glassSrc)
 		rect = QRectF(0, 0, w, h)
 		self.beginCanvasPainting(self._glassSrc)
 		painter.resetTransform()
-		painter.setGlobalAlpha(1.0)
+		painter.setGlobalAlpha(alpha)
 		painter.drawImage(self._accumImage, rect)
 		if self._stars is not None:
 			# The source canvas is at cloud resolution, so a one-pixel star would be averaged away: drawing the

@@ -542,7 +542,16 @@ class Border(QGraphicsPathItem, Stateful, tag=...):
 			# plain stand-in and its glass would blink out mid-step, then pop back when the new face landed. The
 			# face carries the sky from where it was built, which for a step of a few hundred pixels is unnoticed,
 			# and the real one replaces it as soon as it arrives (11-06, the band's glass blinking).
-			painter.drawImage(rect.topLeft(), face[1])
+			fade = getattr(self, '_fadeFrom', None)
+			if fade is not None:
+				t = min(1.0, (time.monotonic() - fade[1]) / self.FACE_FADE_S)
+				painter.drawImage(rect.topLeft(), fade[0])
+				painter.save()
+				painter.setOpacity(painter.opacity() * t)
+				painter.drawImage(rect.topLeft(), face[1])
+				painter.restore()
+			else:
+				painter.drawImage(rect.topLeft(), face[1])
 		else:
 			# No face yet at all: show the sky that is really behind it, blurred and stained, until the first lands.
 			self._paintStandIn(painter, scene, rect, glass)
@@ -686,8 +695,27 @@ class Border(QGraphicsPathItem, Stateful, tag=...):
 		wanted = getattr(self, '_faceWanted', None)
 		if wanted is not None and wanted[0] == key:
 			self._faceWanted = None
+		old = getattr(self, '_face', None)
+		if old is not None and old[0][:5] == key[:5] and not self.glassHeld():
+			# Same card, same place, a new look at the sky: fade over the old face rather than pop (Neal 12-08).
+			self._fadeFrom = (old[1], time.monotonic())
+			self._fadeTick()
 		self._face = (key, image)
 		self.update()
+
+	FACE_FADE_S = 1.2
+
+	def _fadeTick(self) -> None:
+		fade = getattr(self, '_fadeFrom', None)
+		if fade is None:
+			return
+		if time.monotonic() - fade[1] >= self.FACE_FADE_S:
+			self._fadeFrom = None
+			self.update()
+			return
+		self.update()
+		from PySide6.QtCore import QTimer
+		QTimer.singleShot(100, self._fadeTick)
 
 	@StateProperty(default=LocationFlag.Edges, allowNone=False, after=updatePath)
 	def edges(self) -> LocationFlag:
