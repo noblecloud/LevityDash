@@ -807,11 +807,16 @@ class CloudSky(QObject):
 
 	def _requestGrab(self):
 		try:
-			self.widget.grabCanvas(self._composed, self, self._grabDone)
+			try:
+				self.widget.grabCanvas(self._composed, self, self._grabDone)
+			except TypeError:  # Qt 6.11 takes (canvas, callback); 6.12 added the receiver
+				self.widget.grabCanvas(self._composed, self._grabDone)
 			self.widget.update()  # the read-back completes in the next frame, so make sure there is one
 		except Exception as error:  # noqa: BLE001 - glass falls back to the plain ground
 			self._grabPending = False
-			log.debug(f'snapshot grab: {error!r}')
+			if not getattr(self, '_grabWarned', False):  # it was a debug line, so lev ran without clouds in its glass for days
+				self._grabWarned = True
+				log.warning(f'sky read-back failed, glass faces will have no clouds: {error!r}')
 
 	def _grabDone(self, image):
 		self._grabPending = False
