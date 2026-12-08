@@ -112,12 +112,14 @@ class ClockComponent(Label, tag=...):
 			shown = None
 		if shown is not None and shown == getattr(box, '_tickText', None) and box.path() is not None and not box.path().isEmpty():
 			return
+		# the width this text was last laid out for; `text` is worked out from the clock, so it is already the new one here
+		before = getattr(box, '_laidOutLength', None)
 		box._tickText = shown
-		before = len(self.textBox.text or '')
 		self.textBox.updateText()
+		box._laidOutLength = now = len(shown if shown is not None else (box.text or ''))
 		# A time sized by its text in a flex stack (`basis: auto`, no `format-hint`) grows a digit at 10:00 and loses
 		# one at 1:00: the stack shares the line again so the group stays centred on what is drawn.
-		if len(self.textBox.text or '') != before and not getattr(self.textBox, '_formatHint', None):
+		if now != before and not getattr(self.textBox, '_formatHint', None):
 			if callable(relayout := getattr(self.parentItem(), 'setGeometries', None)) and getattr(self.parentItem(), 'usesCssLayout', False):
 				relayout()
 

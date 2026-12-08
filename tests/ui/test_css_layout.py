@@ -211,3 +211,31 @@ def test_align_to_ink_top_puts_a_moon_on_the_digits_top_across_containers(dashbo
 	named = [i for i in slot.scene().items() if getattr(i, 'stateName', None) == 'time']
 	time = next(i for i in named if i.inkSceneRect() is not None)
 	assert moon.mapRectToScene(moon.rect()).top() == pytest.approx(time.inkSceneRect().top(), abs=0.5)
+
+
+def test_a_clock_time_in_a_flex_row_resizes_when_it_loses_a_digit(dashboard, slot):
+	"""12:59 to 1:00 drops a digit: the minute tick shares the row again, so the time's box shrinks with it and the
+	items beside it close up (on the display the moon and pm stayed where 12:52 would have ended)."""
+	from datetime import datetime
+	slot.state = {'items': [{'type': 'clock', 'items': [{
+		'type': 'stack', 'direction': 'horizontal', 'spacing': '0px', 'flex': {'justify': 'center'},
+		'geometry': {'x': '0%', 'y': '0%', 'width': '100%', 'height': '10%'},
+		'items': [
+			{'format': '%-I:%M', 'alignment': 'Top', 'flex': {'basis': 'auto', 'grow': 0, 'shrink': 1}},
+			{'type': 'group', 'flex': {'basis': '10%', 'grow': 0}},
+		]}]}]}
+	pump(dashboard.app, 0.5)
+	clock = next(c for c in slot.childItems() if type(c).__name__ == 'Clock')
+	stack = next(c for c in clock.childItems() if isinstance(c, Stack))
+	time = next(c for c in stack.childPanels if hasattr(c, 'textBox'))
+	now = datetime.now()
+	toTen = (10 - now.hour % 12) % 12  # hours until the hour hand shows two digits
+	toOne = (1 - now.hour % 12) % 12
+	time.offset = toTen
+	time.setTime()
+	pump(dashboard.app, 0.2)
+	wide = time.sceneBoundingRect().width()
+	time.offset = toOne
+	time.setTime()
+	pump(dashboard.app, 0.2)
+	assert time.sceneBoundingRect().width() < wide * 0.9
