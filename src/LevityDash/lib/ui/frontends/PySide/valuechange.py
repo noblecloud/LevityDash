@@ -1123,6 +1123,44 @@ class _Goo(_Effect):
 	#: The liquid's movement (`lib/ui/liquidmorph.MORPHS`); each liquid change style is this class with another.
 	MORPH = 'goo'
 
+	_pre = None
+
+	def beginAsync(self, done) -> bool:
+		"""Prepare the melt on a worker (the masks and the morph, and its first picture): `done()` runs on the GUI thread
+		when `begin()` can finish in a few ms. False when this change cannot be prepared that way."""
+		from LevityDash.lib.ui.frontends.PySide import texteffect
+		import threading
+		item = self.item
+		layer = next((l for l in getattr(item, '_effectLayers', ()) if l.effect is not None and l.effect.style == 'goo'), None)
+		if layer is None or not texteffect.ASYNC_GOO or layer.effect.wobble or layer.effect.hover > 0:
+			return False
+		old = self.oldToNew().map(self.before.path)
+		new = item.path()
+		frames = max(8, min(16, int(self.spec.duration * 24)))
+		prep = layer.gooTransition(layer.silhouette(old), layer.silhouette(new), frames, self.BLUR, self.MORPH, deferred=True)
+		if prep is None:
+			return False
+		ctx, build = prep
+
+		def work():
+			try:
+				built = build()
+				made = built[0].arrays(0)
+			except Exception:  # noqa: BLE001 - begin() then does it all on the GUI thread, as before
+				built = made = None
+
+			def land():
+				if built is not None:
+					try:
+						self._pre = (built, built[0].pixmaps(made))
+					except Exception:  # noqa: BLE001
+						self._pre = None
+				done()
+			texteffect.onGui(land)
+
+		threading.Thread(target=work, name='goo-transition', daemon=True).start()
+		return True
+
 	@_timed('goo-begin')
 	def begin(self):
 		import numpy as np
@@ -1138,12 +1176,12 @@ class _Goo(_Effect):
 		# change runs milk into milk. (Its item paints no glyphs, so its brush is empty and flat frames came out black.)
 		layer = next((l for l in getattr(item, '_effectLayers', ()) if l.effect is not None and l.effect.style == 'goo'), None)
 		if layer is not None:
-			built = layer.gooTransition(layer.silhouette(old), layer.silhouette(new), frames, self.BLUR, self.MORPH)
+			built = self._pre[0] if self._pre else layer.gooTransition(layer.silhouette(old), layer.silhouette(new), frames, self.BLUR, self.MORPH)
 			if built is not None:
 				self._make, ctx = built
 				self.pixmaps = [None] * frames
 				self.grounds = [None] * frames
-				first = self._make(0)
+				first = self._pre[1] if self._pre else self._make(0)
 				self.under = None
 				if isinstance(first, tuple):   # a hovering goo: the blob melts in the air over its own shadow
 					self.pixmaps[0], self.grounds[0] = first
@@ -1239,6 +1277,8 @@ class _Goo(_Effect):
 		if stop is not None:
 			stop.set()  # the worker making frames stops after the one it is on
 		super().end()
+		for layer in getattr(self.item, '_effectLayers', ()):
+			layer.releaseStale()
 
 	def frame(self, t):
 		index = min(len(self.pixmaps) - 1, int(t * len(self.pixmaps)))
@@ -1347,6 +1387,20 @@ class ChangeAnimator:
 			style = 'tint'
 		effect = (STAGGERED.get(style) if spec.stagger else None) or EFFECTS[style]
 		effect = effect(item, before, text, spec)
+		self._token = token = object()
+		if hasattr(effect, 'beginAsync') and effect.beginAsync(lambda: self._begun(token, effect)):
+			return  # prepared on a worker; `_begun` carries on
+		self._run(effect)
+
+	def _begun(self, token, effect):
+		if token is not getattr(self, '_token', None) or not isValid(self.item):
+			for layer in getattr(self.item, '_effectLayers', ()) if isValid(self.item) else ():
+				layer.releaseStale()
+			return
+		self._run(effect)
+
+	def _run(self, effect):
+		spec = effect.spec
 		effect.begin()
 		self.effect = effect
 		animation = QVariantAnimation()
@@ -1368,6 +1422,7 @@ class ChangeAnimator:
 
 	def stop(self):
 		"""End a running change at its last frame: the item as built, nothing added, nothing moved."""
+		self._token = None  # a change still being prepared on a worker is dropped
 		animation, self.animation = self.animation, None
 		if animation is not None:
 			try:

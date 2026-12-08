@@ -296,6 +296,12 @@ _landed: list = []
 _lander = None
 
 
+def onGui(function) -> None:
+	"""Run `function` on the GUI thread, from any thread."""
+	_landed.append(function)
+	_landerOnGui().ready.emit()
+
+
 def _landerOnGui():
 	"""A QObject that lives on the GUI thread, so a worker's signal runs `_land` there (a `QTimer.singleShot` from a plain
 	Python thread has no event loop to fire on)."""
@@ -315,7 +321,14 @@ def _landerOnGui():
 def _land() -> None:
 	"""GUI thread: put the goo pictures the workers finished in place (a stale one, from a rebuilt layer, is dropped)."""
 	while _landed:
-		ref, generation, ctx, path, h, made = _landed.pop(0)
+		entry = _landed.pop(0)
+		if callable(entry):
+			try:
+				entry()
+			except RuntimeError:
+				pass
+			continue
+		ref, generation, ctx, path, h, made = entry
 		layer = ref()
 		if layer is None or not isValid(layer.item) or getattr(layer, '_asyncGeneration', 0) != generation or layer.effect is None:
 			continue
@@ -324,6 +337,8 @@ def _land() -> None:
 				layer._build_goo(path, h, None)
 				continue
 			shown = layer._gooItem(ctx, layer._gooPixmap(ctx, made[0]), layer.item)
+			if getattr(layer, '_stale', None):
+				shown.setVisible(False)  # the old picture is still up: `releaseStale` swaps them
 			layer.children.append(shown)
 			layer._hover = None
 			layer._wobble = None
@@ -426,6 +441,11 @@ class TextEffectLayer:
 
 	@timed('effect-rebuild')
 	def rebuild(self) -> None:
+		if self._holdsForChange():
+			# A change animation will cover this item; its old picture stays up until the melt takes over
+			# (`releaseStale`), so the transition can be prepared on a worker without the clock going blank.
+			self._stale = getattr(self, '_stale', []) + self.children
+			self.children = []
 		self.clear()
 		_layers.discard(self)
 		_wobblers.discard(self)
@@ -450,6 +470,22 @@ class TextEffectLayer:
 		else:
 			getattr(self, f'_build_{effect.style}')(path, h, light)
 		self._built = self._lookKey(light)
+
+	def _holdsForChange(self) -> bool:
+		effect, item = self.effect, self.item
+		return bool(ASYNC_GOO and effect is not None and effect.style == 'goo' and not effect.wobble and effect.hover <= 0
+		            and isValid(item) and getattr(item, '_changePending', False) and self.children)
+
+	def releaseStale(self) -> None:
+		"""Drop the held old pictures and show the new still one (if it has landed)."""
+		from LevityDash.lib.ui.frontends.PySide import itemLifetime
+		stale, self._stale = getattr(self, '_stale', []), []
+		for child in stale:
+			if isValid(child):
+				itemLifetime.dispose(child)
+		for child in self.children:
+			if isValid(child):
+				child.setVisible(True)
 
 	def silhouette(self, path: QPainterPath) -> QPainterPath:
 		"""The outline the reader sees. `corner` fattens the glyphs with a wide pen at paint time, so `path()` is the
@@ -747,7 +783,7 @@ class TextEffectLayer:
 		shown.setAcceptedMouseButtons(Qt.MouseButton.NoButton)
 		return shown
 
-	def gooTransition(self, old: QPainterPath, new: QPainterPath, frames: int, blur: float, morph: str = 'goo'):
+	def gooTransition(self, old: QPainterPath, new: QPainterPath, frames: int, blur: float, morph: str = 'goo', deferred: bool = False):
 		"""The pictures of a liquid change animation for this goo: both outlines are made into this goo's own shape, a
 		`lib/ui/liquidmorph.Morph` (`goo`, `blob`, `morph`, `drip`, `fill`, `boil`) gives the shape at each moment,
 		and every frame is finished and lit exactly as the goo is, so the change melts milk into milk. Returns
@@ -760,6 +796,14 @@ class TextEffectLayer:
 			return None
 		h = max(new.boundingRect().height(), old.boundingRect().height(), 1e-6)
 		ctx = self._gooContext(new, h, extra=old, supersample=1, maxPixels=TRANSITION_PIXELS)
+		if deferred:
+			# `(ctx, build)`: the GUI thread has read everything it must (the context); `build()` is numpy and Qt images
+			# only, so it can run on a worker and returns what this method returns.
+			return ctx, lambda: self._gooTransitionBuild(ctx, old, new, frames, blur, morph, effect)
+		return self._gooTransitionBuild(ctx, old, new, frames, blur, morph, effect)
+
+	def _gooTransitionBuild(self, ctx, old, new, frames, blur, morph, effect):
+		from LevityDash.lib.ui.liquidmorph import Morph
 
 		def shaped(path):
 			letters = ctx.mask(path)

@@ -687,10 +687,15 @@ class Text(QGraphicsPathItem):
 
 	_changePending = False
 
+	def _releaseStale(self):
+		for layer in self._effectLayers:
+			layer.releaseStale()
+
 	def _changeAfter(self, before, text):
 		self._changePending = False
 		self._builtText = text if self.icon is None else None
 		if before is None or text == before.text or self._builtText is None or text in self._PLACEHOLDERS:
+			self._releaseStale()
 			return
 		# started at the end of updateTransform, once the new outline has its final place
 		self._pendingChange = (before, text)
@@ -703,6 +708,7 @@ class Text(QGraphicsPathItem):
 			return
 		spec = self._effectiveChange()
 		if spec is None:
+			self._releaseStale()
 			return
 		from LevityDash.lib.ui.frontends.PySide.valuechange import ChangeAnimator
 		if (animator := self._changeAnimator) is None:
