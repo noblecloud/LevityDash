@@ -1078,7 +1078,7 @@ class Text(QGraphicsPathItem):
 		transform = QTransform()
 		self.setTransform(transform)
 
-		if group := getattr(self, '_sized', None):
+		if (group := getattr(self, '_sized', None)) and getattr(log, 'wants', lambda *_: False)():
 			log.verbose(f'Updating transform for {self.value} with reason: {reason}')
 
 		if updatePath:

@@ -617,7 +617,26 @@ class _LevityLogger(logging.Logger):
 			cls.__config__.parser.save()
 		return verb
 
+	def wants(self, verbosity: int = 0) -> bool:
+		"""Whether any handler of this logger's chain would take a `verbose` record of that verbosity. `verbose` goes
+		straight to `_log`, past the logger's own level, so this is the one check a hot path can make before it builds a
+		message, and `verbose` makes it before it builds a record."""
+		level = max(self.VERBOSE - verbosity, 0)
+		logger = self
+		while logger is not None:
+			for handler in logger.handlers:
+				if handler.level <= level:
+					return True
+			if not logger.propagate:
+				break
+			logger = logger.parent
+		return False
+
 	def verbose(self, msg: str, verbosity: int = 0, *args, **kwargs):
+		# Every call used to build a LogRecord (a `findCaller` stack walk, a uuid) and hand it to every handler, to be
+		# thrown away by their levels: 50 of them in a graph's render, on the GUI thread (stall log from the display, 12-08).
+		if not self.wants(verbosity):
+			return
 		self._log(max(self.VERBOSE - verbosity, 0), msg, args, **kwargs)
 
 	@classmethod
