@@ -583,6 +583,10 @@ class Band(Panel, tag='band'):
 		_pauseFaces(0)
 		self._animation = None
 		self._stepping = False  # the cards land with the layer's own faces again
+		# Glass cards keep painting their carried face over the layer's until it has drawn them here
+		# (`Border._glassSettling`), then the view must paint once more without it.
+		self._landedAt = time.monotonic()
+		QTimer.singleShot(int(1000 * 0.95), self._settled)
 		self._thaw()
 		self._position = position
 		if self._queued:
@@ -593,6 +597,13 @@ class Band(Panel, tag='band'):
 		# Once this step's faces have landed, build the faces the next step brings in from off screen, at the place they
 		# will land: they then slide in already wearing them instead of a stale face or the plain stand-in.
 		QTimer.singleShot(int(min(4.0, max(0.5, self._dwell / 3)) * 1000), self._prepareAhead)
+
+	_landedAt = None
+
+	def _settled(self) -> None:
+		scene = self.scene()
+		if scene is not None:
+			scene.update(self.sceneBoundingRect())
 
 	def _prepareAhead(self) -> None:
 		if self._animation is not None or self._stepping or not self.running or self.scene() is None:

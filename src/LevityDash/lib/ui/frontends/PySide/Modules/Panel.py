@@ -386,6 +386,18 @@ class Border(QGraphicsPathItem, Stateful, tag=...):
 		               shine=glass.shine * (0.4 + 0.6 * strength), haze=glass.haze * strength, blur=(glass.blur + GLASS_DAY_BLUR) * strength / GLASS_DAY_STRENGTH,
 		               dispersion=glass.dispersion * night, light=toward)
 
+	GLASS_SETTLE_S = 0.9
+
+	def _glassSettling(self) -> bool:
+		"""Whether a band this card sits in landed a step less than `GLASS_SETTLE_S` ago."""
+		parent = self.parentItem()
+		while parent is not None:
+			landed = getattr(parent, '_landedAt', None)
+			if landed is not None and time.monotonic() - landed < self.GLASS_SETTLE_S:
+				return True
+			parent = parent.parentItem()
+		return False
+
 	def glassHeld(self) -> bool:
 		"""Whether a band this card sits in is mid-step, so its face has to travel with it.
 
@@ -505,7 +517,11 @@ class Border(QGraphicsPathItem, Stateful, tag=...):
 		scale = round(painter.worldTransform().m11()*(painter.device().devicePixelRatioF() if painter.device() else 1.0), 2) or 1.0
 		origin = self.mapToScene(rect.topLeft())
 		held = self.glassHeld()
-		if layer is not None and hasattr(layer, 'drawsGlass') and layer.drawsGlass(self._glass) and not held:
+		# Just landed: the sky layer draws the card's face at its new place only on its next frame (a whole-window
+		# composite, ~250 ms on the wall, after polling the card rects), so keep painting the carried face over it
+		# until it has, or the glass vanished for half a second after every step (Neal 12-08).
+		settling = self._glassSettling()
+		if layer is not None and hasattr(layer, 'drawsGlass') and layer.drawsGlass(self._glass) and not held and not settling:
 			self._paintRain(painter, scene, rect, origin, scale)
 			return  # `[Sky] gpu-glass`: the cloud sky layer under the view draws this card's face
 		glass = self.glassFace() or self._glass
