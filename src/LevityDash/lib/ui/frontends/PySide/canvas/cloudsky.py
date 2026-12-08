@@ -19,7 +19,7 @@ height), ``clouds-scale`` (0.2, of the screen: the march is cheap and the sky is
 sky across the screen height, 5), ``clouds-tilt`` (degrees the view leans from straight up, 25), ``clouds-wisp``
 (1.3), ``clouds-accumulate`` (0.3), ``contrails`` (on), ``contrail-reach`` (km from you to the edge of the view,
 40: aircraft positions are scaled into the window, widths are not), ``contrail-humidity`` (0..1, how close the
-upper air is to ice saturation: how long a contrail lasts, 0.3), ``contrail-fps`` (4, how often trails move while there are any; fewer when a frame is costly), ``glass-refresh`` (seconds between the times glass
+upper air is to ice saturation: how long a contrail lasts when the upper-air data (`lib/upperair.py`: Open-Meteo 300/250/200 hPa, fetched hourly) has not arrived, 0.6; with it each trail's life, fluffiness and spread come from ice saturation and wind shear at its flight level), ``contrail-fps`` (3, how often trails move while there are any; fewer when a frame is costly), ``glass-refresh`` (seconds between the times glass
 cards look at the sky again, 30).
 
 Liquid glass cards (`border.glass: liquid`) are drawn here, on the GPU, every frame (`paintGlass`, `shaders/glass.frag`):
@@ -36,6 +36,7 @@ from PySide6.QtCore import QObject, QRectF, QSize, Qt, QTimer
 from PySide6.QtGui import QColor, QImage, QPainter, QVector4D
 from PySide6.QtWidgets import QGraphicsItem
 
+from LevityDash.lib import upperair
 from LevityDash.lib.ui.frontends.PySide import qtLogger
 from .emissive import emissive
 
@@ -57,7 +58,7 @@ COVER_GAIN = 0.45
 
 DEFAULTS = {
 	'clouds-fps': 0.1, 'clouds-drift': 0.01, 'clouds-clear': 0.15, 'clouds-scale': 0.2, 'clouds-span': 5.0, 'clouds-tilt': 25.0, 'clouds-wisp': 1.3,
-	'clouds-accumulate': 0.3, 'contrail-reach': 40.0, 'contrail-humidity': 0.3, 'contrail-drift': 1.0, 'contrail-fps': 4.0, 'glass-refresh': 30.0,
+	'clouds-accumulate': 0.3, 'contrail-reach': 40.0, 'contrail-humidity': 0.6, 'contrail-drift': 1.0, 'contrail-fps': 3.0, 'glass-refresh': 30.0,
 	'grid': False,  # a white rule on the sky, to see what the glass bends (dev aid)
 	'gpu-glass': False,  # draw liquid faces with the shader (off: the CPU face in lib/ui/glass.py paints them)
 }
@@ -278,6 +279,10 @@ class CloudSky(QObject):
 		self._trailTimer = QTimer(self)
 		self._trailTimer.setInterval(max(20, round(1000 / max(1.0, self.o.get('contrail-fps', 15.0)))))
 		self._trailTimer.timeout.connect(self._trailTick)
+		# Upper-air weather for the contrails: asked for once an hour on a thread, never in a frame.
+		self._airTimer = QTimer(self)
+		self._airTimer.setInterval(3600 * 1000)
+		self._airTimer.timeout.connect(self.refreshAir)
 		self._inputsTimer = QTimer(self)
 		self._inputsTimer.setInterval(5000)
 		self._inputsTimer.timeout.connect(self.readInputs)
@@ -331,6 +336,9 @@ class CloudSky(QObject):
 		self.readInputs()
 		self._timer.start()
 		self._inputsTimer.start()
+		if self.o.get('contrails'):
+			self._airTimer.start()
+			self.refreshAir()
 		if self.glassBrush is not None and self.o.get('gpu-glass'):
 			self._glassTimer.start()  # only the GPU faces need the layer to follow the cards
 
@@ -405,6 +413,21 @@ class CloudSky(QObject):
 			self._trailTimer.stop()
 
 	planes = ()
+	#: `upperair.Air` for the hour, or None until the first answer (trails then use `contrail-humidity`).
+	air = None
+
+	def refreshAir(self):
+		import threading
+
+		def work():
+			try:
+				from LevityDash.lib.config import userConfig
+				lat, lon = float(userConfig.lat), float(userConfig.lon)
+			except Exception:  # noqa: BLE001 - no location: keep the constant
+				return
+			if (air := upperair.fetch(lat, lon)) is not None:
+				self.air = air  # one reference swap; the GUI thread only reads it
+		threading.Thread(target=work, name='contrail-air', daemon=True).start()
 
 	def resized(self):
 		self._fresh = True
@@ -914,8 +937,15 @@ class CloudSky(QObject):
 		for plane in self.planes:
 			altitudeFt = _number(plane.get('altitude')) or 0.0
 			altitude = altitudeFt * 0.0003048
-			life = persistence(altitude, self.o['contrail-humidity'])
-			if life <= 0:
+			# Upper-air weather (lib/upperair.py) sets how long this trail lasts and how fluffy it is; a flight's own
+			# altitude picks its level, and its type and heading nudge the humidity so flights are not twins.
+			# Without the data (offline, not yet fetched) `contrail-humidity` stands in, crisp and fixed.
+			jitter = (hash((str(plane.get('type') or ''), round((_number(plane.get('heading')) or 0.0) / 15.0))) % 2001) / 1000.0 - 1.0
+			trail = upperair.look(self.air, altitude * 1000.0, jitter)
+			if trail is None:
+				trail = upperair.Look(min(upperair.MAX_LIFE, persistence(altitude, self.o['contrail-humidity'])), 0.3, 1.0)
+			life, fluff, spreadBy = trail.life, trail.fluff, trail.spread
+			if life <= 0 or altitude < 6.0:
 				continue
 			span_m, engines = airframe(str(plane.get('type') or ''), str(plane.get('category') or ''))
 			since = now - plane['seen']
@@ -942,11 +972,12 @@ class CloudSky(QObject):
 				ageB = min(ageB, life)
 				self.brush.setData1(QVector4D(w, h, min(4095, round(ageA)) * 4096 + min(4095, round(ageB)), self._viewCode(min(13.5, max(7.0, altitude)))))
 				self.brush.setData2(QVector4D(math.radians(((self.sunAz - self.facing) + 180.0) % 360.0 - 180.0), math.radians(self.inputs.get('sun') or 0.0), windRad,
-					min(4095, round(life)) * 1000 + round(min(3.0, wind * self.o['contrail-drift']) * 100)))
+					min(upperair.MAX_LIFE, round(life)) * 10000 + round(fluff * 9) * 1000 + min(9, max(0, round((spreadBy - 0.6) / 0.3))) * 100
+					+ min(90, round(min(3.0, wind * self.o['contrail-drift']) * 30))))
 				packed, (low, mid, high, storm) = self._types(1)
 				self.brush.setData3(QVector4D(low, mid, high, storm))
 				self.brush.setData4(QVector4D(packed + 1000 * min(engines, 8) + 10000 * round(span_m), pack(a), pack(b), self.clock))
-				width = (span_m / 1000 * 0.4 + 0.00035 * ageB + 7.0 * (0.002 + 0.0011 * ageB ** 0.72 + 0.00012 * max(ageB - 40, 0))) / self.o['clouds-span'] * h
+				width = (span_m / 1000 * 0.4 + 0.00035 * ageB + 7.0 * spreadBy * (1.0 + 0.5 * fluff) * (0.002 + 0.0011 * ageB ** 0.72 + 0.00012 * max(ageB - 40, 0))) / self.o['clouds-span'] * h
 				painter.setLineWidth(max(6.0, width * 2.0 + 4.0))
 				painter.setStrokeStyle(self.brush)
 				painter.beginPath()

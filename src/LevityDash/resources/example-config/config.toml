@@ -52,7 +52,7 @@ liveUpdateTimedeltas = true
 # clouds-scale = 0.5
 # contrails = true
 # contrail-reach = 40
-# contrail-humidity = 0.3
+# contrail-humidity = 0.6  # fallback only: real upper-air weather sets each trail's life and fluff
 
 [QtOptions]
 openGL = true

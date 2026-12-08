@@ -153,7 +153,7 @@ class CloudSky(QCanvasPainterWidget):
 				ageB = min(4095, round(span))
 				self.brush.setData1(QVector4D(w, h, ageB, round(alt * 10) * 100000 + self._view_code()))
 				self.brush.setData2(QVector4D(math.radians(o.sun_az), math.radians(o.sun_el), math.radians(o.wind),
-					min(4095, round(life)) * 1000 + round(o.wind_speed * 100)))
+					min(1500, round(life)) * 10000 + 3 * 1000 + 4 * 100 + min(90, round(o.wind_speed * 30))))
 				self.brush.setData4(QVector4D(self._types(1) + 1000 * min(engines, 8) + 10000 * round(span_m), pack(a), pack(b), self.clock))
 				widest = (span_m / 1000 * 0.4 + 0.00035 * ageB + 7.0 * (0.002 + 0.0011 * ageB ** 0.72 + 0.00012 * max(ageB - 40, 0))) / o.span * h
 				painter.setLineWidth(max(6.0, widest * 2.0 + 4.0))

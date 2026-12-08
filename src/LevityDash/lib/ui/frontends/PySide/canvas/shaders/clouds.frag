@@ -89,7 +89,7 @@ const float PI4 = 12.5663706;
 
 float T;
 float WISP;
-float LIFE;
+float LIFE, FLUFF = 0.3, SPREAD = 1.0;
 int MODE, LOWK, MIDK, HIGHK, ENGINES;
 float WINGSPAN, CALT;
 vec2 WINDV;
@@ -433,7 +433,7 @@ vec4 contrail(vec2 res, float span, vec3 rd, vec3 sunDir, vec3 sunCol, vec3 ambT
     float roll = smoothstep(0.0, 15.0, age);
     float gap = WINGSPAN * 0.785 * 0.5 + 0.00035 * age;
     float heft = mix(0.75, 1.15, smoothstep(20.0, 70.0, WINGSPAN * 1000.0)) * mix(1.1, 0.85, smoothstep(9.0, 12.5, ALT));
-    float erode = 0.6 * smoothstep(5.0, 90.0, age) + 0.35 * smoothstep(0.5 * LIFE, LIFE, age);
+    float erode = (0.6 * smoothstep(5.0, 90.0, age) + 0.35 * smoothstep(0.5 * LIFE, LIFE, age)) * mix(0.35, 1.2, FLUFF);
     int lines = (ENGINES >= 3 && roll < 1.0) ? 4 : 2;
     float dens = 0.0;
     for (int e = 0; e < 4; e++) {
@@ -445,7 +445,7 @@ vec4 contrail(vec2 res, float span, vec3 rd, vec3 sunDir, vec3 sunCol, vec3 ambT
         // Each line wobbles and swells along its length with its own noise.
         float wob = (fbm(vec3(along * 3.0, id, 1.0), 3) - 0.5) * 0.9;
         float swell = 0.55 + 0.9 * fbm(vec3(along * 4.0, id + 5.0, 2.0), 3);
-        float lw = (0.002 + 0.0011 * pow(age, 0.72) + 0.00012 * max(age - 40.0, 0.0)) * mix(1.0, swell, smoothstep(5.0, 60.0, age));
+        float lw = (0.002 + 0.0011 * pow(age, 0.72) + 0.00012 * max(age - 40.0, 0.0)) * SPREAD * mix(1.0, swell, smoothstep(5.0, 60.0, age));
         centre += wob * lw * smoothstep(5.0, 60.0, age);
         // A fresh line is thinner than a pixel: widen it to one and dim it to match, or the pixel grid
         // samples it into dots.
@@ -460,8 +460,8 @@ vec4 contrail(vec2 res, float span, vec3 rd, vec3 sunDir, vec3 sunCol, vec3 ambT
         float k = erode * (1.0 - n);
         core = clamp((core - k) / max(1.0 - k, 0.05), 0.0, 1.0);
         // A soft, ragged halo of ice around each line, growing as it ages.
-        float halo = exp(-abs(x) * 0.9) * smoothstep(0.35, 0.75, fbm(vec3(w * 16.0 + id, 9.0), 3));
-        core = max(core, halo * 0.4 * smoothstep(5.0, 60.0, age));
+        float halo = exp(-abs(x) * mix(1.4, 0.55, FLUFF)) * smoothstep(0.35, 0.75, fbm(vec3(w * 16.0 + id, 9.0), 3));
+        core = max(core, halo * mix(0.05, 0.9, FLUFF) * smoothstep(5.0, 60.0, age));
         float thin = pow(0.002 / lw, 0.35) * (lw / lwDraw);
         dens += core * thin * (lines == 4 ? 0.65 : 1.0);
     }
@@ -490,9 +490,12 @@ void main()
     MIDK = (pk % 100 / 4) % 2;
     HIGHK = (pk % 100 / 8) % 4;
     WISP = MODE == 0 ? data1.z : 0.0;
-    // In contrail mode data2.w also carries the contrail life: life s * 1000 + wind speed * 100.
-    float windSpeed = MODE == 1 ? mod(data2.w, 1000.0) / 100.0 : data2.w;
-    LIFE = floor(data2.w / 1000.0);
+    // In contrail mode data2.w also carries the contrail life, fluffiness, spread and wind (see below).
+    // Packed as life s * 10000 + fluff 0..9 * 1000 + spread 0..9 * 100 + wind speed * 30.
+    float windSpeed = MODE == 1 ? mod(data2.w, 100.0) / 30.0 : data2.w;
+    LIFE = floor(data2.w / 10000.0);
+    FLUFF = floor(mod(data2.w, 10000.0) / 1000.0) / 9.0;
+    SPREAD = 0.6 + 0.3 * floor(mod(data2.w, 1000.0) / 100.0);
     WINDV = vec2(cos(data2.z), sin(data2.z)) * (0.3 + windSpeed);
     float storm = data3.w;
     int highKind = HIGHK;
