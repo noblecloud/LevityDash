@@ -24,6 +24,7 @@ Constructed on the GUI thread (dispatcher __init__ runs there), which pins the
 marshal QObject's thread affinity correctly.
 """
 import asyncio
+import os
 import threading
 from time import monotonic
 from typing import Callable, Dict, Optional, Tuple, TYPE_CHECKING
@@ -53,6 +54,18 @@ _RECONNECT_MAX_SECONDS = 30
 #: stay open while the backend's Qt loop is wedged, which is exactly the case
 #: an aiohttp-level ping cannot detect and this watchdog can.
 _HEARTBEAT_STALE_AFTER = 16.0
+
+
+def _batchInterval() -> float:
+	"""Seconds between GUI-thread applications of received updates (``LEVITY_WIRE_BATCH``; 0 applies each at once).
+
+	A board that shows a reading to a decimal does not change faster than it can be read, but every update walks
+	the widgets bound to its key and can repaint a card. A burst (a plugin publishing a dozen keys, one after
+	another) therefore lands as one batch, and a key that moved twice in the interval is applied once."""
+	try:
+		return max(0.0, float(os.environ.get('LEVITY_WIRE_BATCH', '1.0')))
+	except ValueError:
+		return 1.0
 
 
 class _GuiMarshal(QObject):
@@ -93,6 +106,12 @@ class RemoteConnection:
 			on_heartbeat=self._on_heartbeat,
 		)
 		self._marshal = _GuiMarshal()  # created here -> GUI-thread affinity
+		self._batchEvery = _batchInterval()
+		# Updates waiting for the next flush, keyed by source name then key: a container dict is the whole current
+		# state of its key, so the newest one replaces an older one. Touched on the wire thread only.
+		self._pending: Dict[str, dict] = {}
+		self._flushAt = float('-inf')
+		self._flushScheduled = False
 		self._stop = threading.Event()
 		self._client: Optional[WireClient] = None
 		self._loop: Optional[asyncio.AbstractEventLoop] = None
@@ -131,7 +150,39 @@ class RemoteConnection:
 
 	def _on_message(self, message: dict) -> None:
 		# client thread -> GUI thread, exactly once, at the seam
-		self._marshal.invoke(lambda: self._frontend.handle_message(message))
+		if self._batchEvery <= 0 or message.get('type') != 'update' or self._loop is None:
+			self._marshal.invoke(lambda: self._frontend.handle_message(message))
+			return
+		try:
+			name = message['source']['name']
+			pending = self._pending.get(name)
+			if pending is None:
+				self._pending[name] = message
+			else:
+				# Source info is the newest; the updates are the older ones with the newer laid over them.
+				pending['source'] = message['source']
+				pending['updates'].update(message['updates'])
+		except Exception:  # noqa: BLE001 - an odd message goes through untouched
+			self._marshal.invoke(lambda: self._frontend.handle_message(message))
+			return
+		if self._flushScheduled:
+			return
+		self._flushScheduled = True
+		# The first update after a quiet spell goes at once; the rest wait out the interval.
+		self._loop.call_later(max(0.0, self._flushAt + self._batchEvery - monotonic()), self._flushPending)
+
+	def _flushPending(self) -> None:
+		self._flushScheduled = False
+		self._flushAt = monotonic()
+		messages, self._pending = list(self._pending.values()), {}
+		if not messages:
+			return
+
+		def apply() -> None:
+			for message in messages:
+				self._frontend.handle_message(message)
+
+		self._marshal.invoke(apply)
 
 	def _run(self) -> None:
 		loop = asyncio.new_event_loop()

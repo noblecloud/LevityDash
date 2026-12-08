@@ -245,7 +245,7 @@ class LevityScene(RendererScene):
 			# The ground reads the mood, which is rounded: an input that moves it by less than that changes no pixel,
 			# and a refresh repaints the whole dashboard (and every glass card's face).
 			if backdrop.sunsetMood(self._sunsetInputs) != before:
-				self.refreshBackdrop()
+				self.refreshBackdropSoon()
 
 	def _unbindBackdrop(self) -> None:
 		for binding in self._sunsetBindings:
@@ -268,7 +268,7 @@ class LevityScene(RendererScene):
 			return
 		if value != self._backdropHaze:
 			self._backdropHaze = value
-			self.refreshBackdrop()
+			self.refreshBackdropSoon()
 
 	def _setBackdropReading(self, reading) -> None:
 		try:
@@ -279,7 +279,7 @@ class LevityScene(RendererScene):
 		value = round(value * 2) / 2
 		if value != self._backdropValue:
 			self._backdropValue = value
-			self.refreshBackdrop()
+			self.refreshBackdropSoon()
 
 	@property
 	def glassBorders(self):
@@ -399,6 +399,18 @@ class LevityScene(RendererScene):
 			from PySide6.QtCore import QTimer
 			QTimer.singleShot(250, self._glassStep)
 			return
+
+	def refreshBackdropSoon(self):
+		"""`refreshBackdrop` once, a second from the first ask: the sun, the haze and the sunset inputs arrive as separate
+		readings, often together, and each refresh repaints the whole window and every glass card's face."""
+		timer = getattr(self, '_backdropSoon', None)
+		if timer is None:
+			timer = self._backdropSoon = QTimer(self)
+			timer.setSingleShot(True)
+			timer.setInterval(1000)
+			timer.timeout.connect(self.refreshBackdrop)
+		if not timer.isActive():
+			timer.start()
 
 	def refreshBackdrop(self):
 		self._groundVersion = self.groundVersion + 1
