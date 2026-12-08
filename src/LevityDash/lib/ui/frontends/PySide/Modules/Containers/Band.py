@@ -602,6 +602,8 @@ class Band(Panel, tag='band'):
 			return
 		step = self._stepSize if self._stepSize else max(1.0, math.floor(self._visible))
 		self._prepareFaces((self._position + step * self.sign) % count, ahead=True)
+		# With `[Sky] gpu-glass` the cards slide wearing a CPU face: keep it the face for the sky and light of now.
+		self._warmCarriedFaces()
 
 	def _prepareFaces(self, position: float, ahead: bool = False) -> None:
 		"""Ask each glass card that will be on show at `position` for its face there.

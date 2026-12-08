@@ -410,18 +410,27 @@ class Border(QGraphicsPathItem, Stateful, tag=...):
 		"""Ask the worker for the face this card would carry through a band step, unless it has one already.
 
 		Only `[Sky] gpu-glass` needs this: the layer draws the face, so a card has no picture of its own to slide
-		with. One build per card, on a worker thread, and never shown while the layer is drawing the real face.
+		with. Built on a worker thread when the card's face key changes, and never shown while the layer is drawing
+		the real face.
 		"""
 		try:
 			scene = self.scene()
-			if scene is None or not hasattr(scene, 'groundArray') or getattr(self, '_face', None) is not None:
+			if scene is None or not hasattr(scene, 'groundArray'):
 				return
 			rect = self.path().boundingRect()
 			origin = self.mapToScene(rect.topLeft())
 			view = (scene.views() or [None])[0]
 			scale = round((view.transform().m11() if view is not None else 1.0) * (view.devicePixelRatioF() if view is not None else 1.0), 2) or 1.0
 			glass = self.glassFace() or self._glass
-			self._requestFace(self._faceKey(rect, origin, scale, glass), rect, origin, scale, glass)
+			key = self._faceKey(rect, origin, scale, glass)
+			# Kept fresh, not built once: a face from the load (another sky, another sun, the glass before a tint
+			# change) slid in bright and snapped back to the layer's real face after every step (Neal 12-08). The key
+			# moves with the sky's generation (every `glass-refresh`) and the light, so this is one build per change.
+			face = getattr(self, '_face', None)
+			wanted = getattr(self, '_faceWanted', None)
+			if (face is not None and face[0] == key) or (wanted is not None and wanted[0] == key):
+				return
+			self._requestFace(key, rect, origin, scale, glass)
 		except Exception:  # noqa: BLE001 - a face is a nicety, never take the card down
 			pass
 
