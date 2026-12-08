@@ -295,12 +295,26 @@ class Polar(Panel, tag='polar'):
 		if value is None or type(value).__name__ == 'UnsetType':
 			return
 		if _RADAR_FIELDS.get(field, False):  # the field table says which slots hold text, so a new one cannot be missed
-			self._radarValues[(field, slot)] = str(value).strip()
+			value = str(value).strip()
 		else:
-			number = _plain(value)
-			if number is None:
+			value = _plain(value)
+			if value is None:
 				return
-			self._radarValues[(field, slot)] = number
+		if (field, slot) in self._radarValues and self._radarValues[(field, slot)] == value:
+			return  # the plugin republishes every slot's every field: only a change is worth a repaint
+		self._radarValues[(field, slot)] = value
+		# One repaint for the whole batch (a poll sets ~8 fields of 15 slots), a quarter second at the latest.
+		timer = getattr(self, '_radarRepaint', None)
+		if timer is None:
+			timer = self._radarRepaint = QTimer()
+			timer.setSingleShot(True)
+			timer.setInterval(250)
+			timer.timeout.connect(self._radarRepaintNow)
+		if not timer.isActive():
+			from LevityDash.lib.utils.shared import startTimerSafe
+			startTimerSafe(timer)
+
+	def _radarRepaintNow(self):
 		self.update()
 		if self._overlay is not None:
 			self._overlay.update()
