@@ -18,7 +18,7 @@ def test_the_still_goo_lands_after_a_change(dashboard):
 		for now in ('10:45', '10:46'):
 			DT.strftime = lambda fmt, now=now: now
 			LevityDashboard.clock.minute.emit(0)
-			for _ in range(150):
+			for _ in range(500):  # the picture is made on a worker: wait for it, up to 5 s
 				QTest.qWait(10)
 				if text._effectLayers[0].children and not (text._changeAnimator and text._changeAnimator.running):
 					break

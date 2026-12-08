@@ -300,7 +300,7 @@ def _landerOnGui():
 	"""A QObject that lives on the GUI thread, so a worker's signal runs `_land` there (a `QTimer.singleShot` from a plain
 	Python thread has no event loop to fire on)."""
 	global _lander
-	if _lander is None:
+	if _lander is None or not isValid(_lander):
 		from PySide6.QtCore import QObject, Signal
 
 		class Lander(QObject):
