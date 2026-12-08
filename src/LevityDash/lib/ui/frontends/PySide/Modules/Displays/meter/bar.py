@@ -986,11 +986,20 @@ class Bar(GlowMixin, Meter):
 	def _gradientBrush(self, line: LineTrack, gradient: Gradient) -> Optional[QBrush]:
 		"""A brush for ``gradient`` laid along the whole track, value by value."""
 		try:
-			if (gradient := self._resolveGradient(gradient)) is None:
+			# The 33 colours cost ~25 ms (unit conversion per stop) and are the same every paint: kept by what they depend on.
+			# The key holds the gradient itself, so its id cannot be reused while the entry lives.
+			key = (id(gradient), self.valueClass, str(self._range.rounded_min), str(self._range.rounded_max), str(self._range.wrap))
+			held = getattr(self, '_gradientStops', None)
+			if held is None or held[0] != key or held[1] is not gradient:
+				if (resolved := self._resolveGradient(gradient)) is None:
+					self._gradientStops = (key, gradient, None)
+					return None
+				self._gradientStops = held = (key, gradient, [self._gradientColorAt(resolved, i / 32) for i in range(33)])
+			if held[2] is None:
 				return None
 			brush = QLinearGradient(line.pointAt(0), line.pointAt(1))
-			for i in range(33):
-				brush.setColorAt(i / 32, self._gradientColorAt(gradient, i / 32))
+			for i, color in enumerate(held[2]):
+				brush.setColorAt(i / 32, color)
 			return QBrush(brush)
 		except Exception as e:  # noqa: BLE001 - paint the plain colour rather than nothing
 			log.warning(f'Bar {gaugeKeyName(self)} gradient not applied: {e!r}')

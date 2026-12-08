@@ -15,6 +15,11 @@ __all__ = ['CanvasSceneLayer']
 #: Scene units added around each changed region: a shadow or glow reaches past an item's bounding rectangle.
 _PAD = 24.0
 
+#: `LEVITY_CANVAS_PICTURES=1`: prototype, items drawn by QPainter into images that the canvas composites.
+#: Frames a picture's texture is kept after it was drawn.
+_PICTURE_KEEP = 8
+_PICTURES = bool(os.environ.get('LEVITY_CANVAS_PICTURES'))
+
 #: Dirty rectangles kept apart; past this the two that cost least to join are joined.
 _MAX_RECTS = 6
 #: Two rectangles are joined when their union is at most this much larger than the two together (areas).
@@ -105,6 +110,9 @@ class CanvasSceneLayer(QCanvasPainterWidget):
 		self._logAt = time.monotonic()
 		self._profilePath = os.environ.get('LEVITY_CANVAS_PROFILE') or None
 		self._profile = None
+		self._pictureImages = []
+		self._pictureFrame = 0
+		self._pictureFailed = False
 		self._profiled = 0
 		self._logFrames = []
 		self._logCounters = {}
@@ -303,7 +311,15 @@ class CanvasSceneLayer(QCanvasPainterWidget):
 				painter.restore()
 			else:
 				painter.clearRect(QRectF(0, 0, self._pixels.width(), self._pixels.height()))
-			if self._profilePath:  # `LEVITY_CANVAS_PROFILE=<path>`: every record in one cProfile, written every 20 records
+			if _PICTURES and not self._pictureFailed:
+				try:
+					painted = self._recordPicture(painter, scene, view, region)
+				except Exception:  # noqa: BLE001 - the cleared area must not stay empty: the shim paints it, and pictures stop
+					import logging
+					logging.getLogger(__name__).exception('Canvas pictures failed; the shim paints from now on')
+					self._pictureFailed = True
+					painted = paintScene(scene, shim, ground, scene.sceneRect(), region)
+			elif self._profilePath:  # `LEVITY_CANVAS_PROFILE=<path>`: every record in one cProfile, written every 20 records
 				if self._profile is None:
 					import cProfile
 					self._profile = cProfile.Profile()
@@ -328,6 +344,43 @@ class CanvasSceneLayer(QCanvasPainterWidget):
 			self.update()
 		self.recordSeconds.append(time.perf_counter() - started)
 		del self.recordSeconds[:-120]
+
+	def _recordPicture(self, painter, scene, view: QTransform, region):
+		"""`LEVITY_CANVAS_PICTURES=1` (prototype): QPainter draws the items of `region` into an image (`scene.render`, so
+		the items' own caches and effects apply) and the canvas only composites it as a texture. No Python walk of the
+		items by the shim, so what costs is what QPainter costs plus one upload of the changed rectangle."""
+		from PySide6.QtCore import QRect
+		from PySide6.QtGui import QImage, QPainter as QtPainter
+		# An image is freed a few frames after it was drawn, not at the next record: the GPU runs behind the recording (Metal
+		# keeps frames in flight), and a texture freed under a queued draw comes out as a black box until a later frame
+		# paints the place again.
+		self._pictureFrame += 1
+		keep = [(f, ci) for f, ci in self._pictureImages if self._pictureFrame - f <= _PICTURE_KEEP]
+		for f, ci in self._pictureImages:
+			if self._pictureFrame - f > _PICTURE_KEEP:
+				painter.removeImage(ci)
+		self._pictureImages = keep
+		full = QRect(0, 0, self._pixels.width(), self._pixels.height())
+		device = full if region is None else view.mapRect(region).toAlignedRect().intersected(full)
+		if device.isEmpty():
+			return 0
+		image = QImage(device.size(), QImage.Format.Format_ARGB32_Premultiplied)
+		image.fill(Qt.GlobalColor.transparent)  # not fill(0): that overload set is ambiguous (a GlobalColor would be opaque)
+		p = QtPainter(image)
+		p.setRenderHints(QtPainter.RenderHint.Antialiasing | QtPainter.RenderHint.TextAntialiasing | QtPainter.RenderHint.SmoothPixmapTransform)
+		source = view.inverted()[0].mapRect(QRectF(device))
+		scene.render(p, QRectF(0, 0, device.width(), device.height()), source)
+		p.end()
+		# The QImage is premultiplied; read as straight alpha, every translucent pixel is multiplied by its alpha twice
+		# (the same rule as `paint` below for the canvas itself): a translucent card or shadow came out dark.
+		ci = painter.addImage(image, QCanvasPainter.ImageFlag.Premultiplied)
+		self._pictureImages.append((self._pictureFrame, ci))
+		self.report.imagesUploaded += 1
+		painter.save()
+		painter.resetTransform()
+		painter.drawImage(ci, QRectF(device))
+		painter.restore()
+		return 1
 
 	def paint(self, painter):
 		if self.sky is not None:
