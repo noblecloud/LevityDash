@@ -188,6 +188,9 @@ def facingDegrees() -> float:
 
 _emissive = emissive
 
+#: The sky's clock starts here (2026-01-01 UTC), so `clock` is a share of the seconds since, whatever the process start.
+_CLOUD_EPOCH = 1767225600.0
+
 
 def _owned(image: QImage) -> QImage:
 	"""`image` as RGBA8888 with pixels of its own.
@@ -581,7 +584,9 @@ class CloudSky(QObject):
 		now = time.monotonic()
 		# A sky that crawls: the shader's clock is a share of real time, so the drift is barely noticeable and the
 		# noise does not churn.
-		self.clock = (now - self._started) * max(0.0, self.o['clouds-drift'])
+		# From the wall clock, not from this start: every restart (each deploy) began at 0 and drew the same clouds in the
+		# same places (Neal, 12-08). Now the sky keeps drifting through restarts and is different from day to day.
+		self.clock = (time.time() - _CLOUD_EPOCH) * max(0.0, self.o['clouds-drift'])
 		self._ensureCanvases(painter)
 		self._groundImages(painter)
 		# A repaint is not a new frame: every paint used to march the clouds again, so the layer rendered as fast as
