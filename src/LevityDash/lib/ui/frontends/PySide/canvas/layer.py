@@ -18,6 +18,8 @@ _PAD = 24.0
 #: `LEVITY_CANVAS_PICTURES=1`: prototype, items drawn by QPainter into images that the canvas composites.
 #: Frames a picture's texture is kept after it was drawn.
 _PICTURE_KEEP = 8
+_WHY = bool(os.environ.get('LEVITY_CANVAS_WHY'))
+_DUMP = os.environ.get('LEVITY_CANVAS_PICTURE_DUMP') or None
 _PICTURES = bool(os.environ.get('LEVITY_CANVAS_PICTURES'))
 
 #: Dirty rectangles kept apart; past this the two that cost least to join are joined.
@@ -112,6 +114,8 @@ class CanvasSceneLayer(QCanvasPainterWidget):
 		self._profile = None
 		self._pictureImages = []
 		self._pictureFrame = 0
+		self.pictureStats = []
+		self._pictureDumped = 0
 		self._pictureFailed = False
 		self._profiled = 0
 		self._logFrames = []
@@ -151,6 +155,9 @@ class CanvasSceneLayer(QCanvasPainterWidget):
 			'area': round(sum(a for a in areas if a > 0) / max(1, sum(1 for a in areas if a > 0)), 1),
 			'items': round(sum(f[1] for f in recent) / len(recent), 1),
 		}
+		if self.pictureStats:  # `LEVITY_CANVAS_WHY`: the pictures of this second that QPainter left nearly empty, and how many there were
+			line['pictures'] = {'n': len(self.pictureStats), 'empty': [r for r in self.pictureStats if r[1] < 0.02][:4]}
+			self.pictureStats = []
 		top = sorted(self.effects.byKind.items(), key=lambda kv: -kv[1][1])[:4]
 		self.effects.byKind = {}
 		if self.effects.why:
@@ -371,6 +378,14 @@ class CanvasSceneLayer(QCanvasPainterWidget):
 		source = view.inverted()[0].mapRect(QRectF(device))
 		scene.render(p, QRectF(0, 0, device.width(), device.height()), source)
 		p.end()
+		if _WHY or _DUMP:  # `LEVITY_CANVAS_WHY=1`: how much of each picture QPainter really drew (an empty one is the QPainter side's fault)
+			import numpy as np
+			a = np.frombuffer(image.constBits(), np.uint8).reshape(image.height(), image.bytesPerLine() // 4, 4)[::4, ::4, 3]
+			share = float((a > 8).mean())
+			self.pictureStats.append((device.getRect(), round(share, 3)))
+			if _DUMP and self._pictureDumped < 60 and region is not None:
+				self._pictureDumped += 1
+				image.save(f'{_DUMP}/picture-{self._pictureDumped:03d}-{device.x()}x{device.y()}-{round(share, 2)}.png')
 		# The QImage is premultiplied; read as straight alpha, every translucent pixel is multiplied by its alpha twice
 		# (the same rule as `paint` below for the canvas itself): a translucent card or shadow came out dark.
 		ci = painter.addImage(image, QCanvasPainter.ImageFlag.Premultiplied)

@@ -277,6 +277,7 @@ def test_the_canvas_log_says_what_a_record_cost(tmp_path):
 		_logAt = 0.0        # long past, so the first record writes at once
 		_logFrames = []
 		_logCounters = {}
+		pictureStats = []
 
 		class effects:
 			byKind = {'Needle[]/SoftShadow': [2, 0.004]}
