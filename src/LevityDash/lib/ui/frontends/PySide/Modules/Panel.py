@@ -633,6 +633,16 @@ class Border(QGraphicsPathItem, Stateful, tag=...):
 			if not ahead:
 				self._faceWanted = None
 			return
+		layer = getattr(scene, 'skyLayer', None)
+		if layer is not None and hasattr(layer, 'snapshot') and getattr(layer, '_grabbed', None) is None:
+			# The cloud sky has not handed over a picture yet: a face built now would be the bare gradient, brighter
+			# and with no clouds, and it is kept (its key does not change when the clouds arrive), so every slide
+			# showed it (Neal 12-08: "the cloud I was seeing behind it disappeared"). Try again shortly.
+			from PySide6.QtCore import QTimer
+			if not ahead:
+				QTimer.singleShot(2000, self._submitFace)
+			log.debug('glass face waits for the cloud sky picture')
+			return
 		ground = scene.groundArray(scale)  # read here, on the GUI thread; the worker only gets plain numpy
 		w, h = max(1, round(rect.width()*scale)), max(1, round(rect.height()*scale))
 		x, y = round((origin.x() - scene.sceneRect().x())*scale), round((origin.y() - scene.sceneRect().y())*scale)
