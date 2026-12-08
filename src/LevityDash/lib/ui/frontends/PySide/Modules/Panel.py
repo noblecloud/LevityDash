@@ -404,7 +404,15 @@ class Border(QGraphicsPathItem, Stateful, tag=...):
 	def _faceKey(self, rect, origin, scale, glass):
 		"""What a face is a picture of: the card's box, where it is, the scale, and the sky and glass it shows."""
 		return (rect.width(), rect.height(), round(origin.x()), round(origin.y()), scale, glass.key(), self.radius_px(rect), self.corners,
-		        getattr(self.scene(), 'groundVersion', 0), self._groundGeneration())
+		        getattr(self.scene(), 'groundVersion', 0), self._groundGeneration(), self._skyReady())
+
+	def _skyReady(self) -> bool:
+		"""Whether the cloud sky has handed over its picture. A face built before that is the bare gradient (brighter,
+		no clouds); keyed on this, it is built again once the clouds arrive, while the card keeps showing it meanwhile
+		(Neal 12-08: the cloud behind a card vanished on every slide; making the card wait instead left it with no
+		glass at all before a slide)."""
+		layer = getattr(self.scene(), 'skyLayer', None)
+		return layer is None or not hasattr(layer, 'snapshot') or getattr(layer, '_grabbed', None) is not None
 
 	def carriedFace(self) -> None:
 		"""Ask the worker for the face this card would carry through a band step, unless it has one already.
@@ -632,16 +640,6 @@ class Border(QGraphicsPathItem, Stateful, tag=...):
 			# built from it came into view brighter or darker than its neighbours, then changed once it had landed.
 			if not ahead:
 				self._faceWanted = None
-			return
-		layer = getattr(scene, 'skyLayer', None)
-		if layer is not None and hasattr(layer, 'snapshot') and getattr(layer, '_grabbed', None) is None:
-			# The cloud sky has not handed over a picture yet: a face built now would be the bare gradient, brighter
-			# and with no clouds, and it is kept (its key does not change when the clouds arrive), so every slide
-			# showed it (Neal 12-08: "the cloud I was seeing behind it disappeared"). Try again shortly.
-			from PySide6.QtCore import QTimer
-			if not ahead:
-				QTimer.singleShot(2000, self._submitFace)
-			log.debug('glass face waits for the cloud sky picture')
 			return
 		ground = scene.groundArray(scale)  # read here, on the GUI thread; the worker only gets plain numpy
 		w, h = max(1, round(rect.width()*scale)), max(1, round(rect.height()*scale))
