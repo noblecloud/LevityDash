@@ -309,7 +309,7 @@ class Polar(Panel, tag='polar'):
 			timer = self._radarRepaint = QTimer()
 			timer.setSingleShot(True)
 			timer.setInterval(250)
-			timer.timeout.connect(self._radarRepaintNow)
+			timer.timeout.connect(lambda: Polar._radarRepaintNow(self))
 		if not timer.isActive():
 			from LevityDash.lib.utils.shared import startTimerSafe
 			startTimerSafe(timer)
