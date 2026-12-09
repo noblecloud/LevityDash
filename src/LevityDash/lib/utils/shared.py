@@ -1233,6 +1233,13 @@ def roundToPeriod(value: datetime, period: timedelta, method: Callable = round) 
 	else:
 		raise TypeError(f'period must be a timedelta, int, str or float, not {type(period)}')
 	if period >= timedelta(days=1):
+		if tz is not None and period == timedelta(days=1) and method in (int, round):
+			# One day starts at the value's own local midnight, not at UTC midnight:
+			# flooring in UTC made a daily forecast switch to tomorrow's high/low at 7 pm Eastern.
+			midnight = value.replace(hour=0, minute=0, second=0, microsecond=0)
+			if method is round and value.hour >= 12:
+				return (midnight + timedelta(hours=36)).replace(hour=0)
+			return midnight
 		return datetime.utcfromtimestamp((method(value.timestamp()/seconds))*seconds).astimezone(tz)
 	return datetime.fromtimestamp((method(value.timestamp()/seconds)*seconds)).astimezone(tz)
 
