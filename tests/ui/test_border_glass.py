@@ -53,6 +53,7 @@ def test_the_face_is_built_once_off_the_gui_thread_and_again_when_the_ground_cha
 	assert first is not None
 	edge.paint(painter, QStyleOptionGraphicsItem())
 	assert edge._face is first and getattr(edge, '_faceWanted', None) is None  # same key: no new request
+	dashboard.scene._glassPeriod = lambda: 0.0  # no cloud layer holds a redrawn ground back for `glass-refresh`
 	dashboard.scene.refreshBackdrop()
 	edge.paint(painter, QStyleOptionGraphicsItem())
 	settle()

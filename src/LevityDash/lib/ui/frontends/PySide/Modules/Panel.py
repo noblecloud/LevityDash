@@ -693,6 +693,39 @@ class Border(QGraphicsPathItem, Stateful, tag=...):
 		moved = old is not None and old[0][:2] == key[:2] and old[0][4:] == key[4:]
 		timer.start(self.FACE_SETTLE_MS if moved else 0)
 
+	#: Key fields that only say the ground behind the card was redrawn (`_faceKey`: groundVersion, generation, skyReady).
+	_GROUND_FIELDS = frozenset({8, 9, 10})
+	_faceWhy = {}  # LEVITY_GLASS_WHY: which key fields changed between two builds of a card, counted
+	_faceWhyAt = 0.0
+
+	def _faceTooSoon(self, scene, key) -> bool:
+		"""Without a cloud layer nothing paces the faces (it moves the sky on every `glass-refresh`), so a ground that was
+		redrawn (sun, stars, theme: `groundVersion`) remade every card's face each time (65% of a core on lev, 12-09).
+		A face whose key differs from the last build only in the ground is held back until `glass-refresh` has passed;
+		a card that moved, resized or changed its glass is built at once. `LEVITY_GLASS_WHY=1` counts what changed."""
+		import os
+		now = time.monotonic()
+		last = getattr(self, '_lastBuild', None)
+		if last is None:
+			self._lastBuild = (key, now)
+			return False
+		diff = tuple(i for i, (x, y) in enumerate(zip(last[0], key)) if x != y)
+		if diff and os.environ.get('LEVITY_GLASS_WHY'):
+			Border._faceWhy[diff] = Border._faceWhy.get(diff, 0) + 1
+			if now - Border._faceWhyAt > 60:
+				Border._faceWhyAt = now
+				print(f'glass faces by changed key fields (60 s): {dict(Border._faceWhy)}', flush=True)
+				Border._faceWhy.clear()
+		if diff and getattr(scene, 'skyLayer', None) is None and set(diff) <= self._GROUND_FIELDS:
+			wait = last[1] + scene._glassPeriod() - now
+			if wait > 0:
+				timer = getattr(self, '_faceTimer', None)
+				if timer is not None:
+					timer.start(max(250, int(wait * 1000)))
+				return True
+		self._lastBuild = (key, now)
+		return False
+
 	def _submitFace(self, wanted=None, tag=None) -> None:
 		ahead = wanted is not None
 		wanted = wanted if ahead else getattr(self, '_faceWanted', None)
@@ -705,6 +738,8 @@ class Border(QGraphicsPathItem, Stateful, tag=...):
 			# built from it came into view brighter or darker than its neighbours, then changed once it had landed.
 			if not ahead:
 				self._faceWanted = None
+			return
+		if not ahead and self._faceTooSoon(scene, key):
 			return
 		ground = scene.groundArray(scale)  # read here, on the GUI thread; the worker only gets plain numpy
 		w, h = max(1, round(rect.width()*scale)), max(1, round(rect.height()*scale))
