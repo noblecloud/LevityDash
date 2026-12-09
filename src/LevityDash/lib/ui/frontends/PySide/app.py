@@ -210,7 +210,7 @@ class LevityScene(RendererScene):
 		if timer is None:
 			timer = self._starTimer = QTimer(self)
 			timer.setInterval(300_000)
-			timer.timeout.connect(self.refreshBackdrop)
+			timer.timeout.connect(self.refreshBackdropStars)
 		timer.start() if backdrop.starLimit(spec) is not None else timer.stop()
 
 	def _bindBackdrop(self, follow: str) -> None:
@@ -403,14 +403,50 @@ class LevityScene(RendererScene):
 	def refreshBackdropSoon(self):
 		"""`refreshBackdrop` once, a second from the first ask: the sun, the haze and the sunset inputs arrive as separate
 		readings, often together, and each refresh repaints the whole window and every glass card's face."""
+		import time
 		timer = getattr(self, '_backdropSoon', None)
 		if timer is None:
 			timer = self._backdropSoon = QTimer(self)
 			timer.setSingleShot(True)
 			timer.setInterval(1000)
-			timer.timeout.connect(self.refreshBackdrop)
-		if not timer.isActive():
-			timer.start()
+			timer.timeout.connect(self._backdropSoonDue)
+		if timer.isActive():
+			return
+		interval = 1000
+		if getattr(self, 'skyLayer', None) is None and len(self.glassBorders):
+			# No cloud layer to time it (it moves the sky on every `glass-refresh`): each refresh remakes every glass
+			# card's face, ~80% of a core on lev (12-09), and the sun moves the ground too little to see in minutes.
+			# The first refresh after a quiet spell is still prompt; the ones after it wait out the rest of the period.
+			period = self._glassPeriod()
+			wait = getattr(self, '_backdropAt', 0.0) + period - time.monotonic()
+			interval = max(1000, int(wait * 1000))
+		timer.start(interval)
+
+	def refreshBackdropStars(self):
+		"""The stars changed (a fade, a twinkle step): repaint the ground. With glass cards and no cloud layer the cards'
+		faces keep their ground until the next `glass-refresh`, since a star is too small to show through a pane and each
+		remake costs every card a numpy pass (12-09)."""
+		if getattr(self, 'skyLayer', None) is None and len(self.glassBorders):
+			self._backdropCache = None
+			self.invalidate(self.sceneRect(), QGraphicsScene.SceneLayer.BackgroundLayer)
+			for view in self.views():
+				view.viewport().update()
+			self.refreshBackdropSoon()
+			return
+		self.refreshBackdrop()
+
+	def _backdropSoonDue(self):
+		import time
+		self._backdropAt = time.monotonic()
+		self.refreshBackdrop()
+
+	def _glassPeriod(self) -> float:
+		"""Seconds between ground refreshes when glass cards have no cloud layer: `[Sky] glass-refresh` (300)."""
+		try:
+			from LevityDash.lib.config import userConfig
+			return max(1.0, float(userConfig.get('Sky', 'glass-refresh', fallback=300)))
+		except Exception:  # noqa: BLE001
+			return 300.0
 
 	def refreshBackdrop(self):
 		self._groundVersion = self.groundVersion + 1
@@ -503,7 +539,7 @@ class LevityScene(RendererScene):
 			return None
 		from LevityDash.lib.ui.colors.starsky import StarLayer
 		if getattr(self, '_starLayer', None) is None:
-			self._starLayer = StarLayer(self.refreshBackdrop)
+			self._starLayer = StarLayer(self.refreshBackdropStars)
 		return self._starLayer.pixmap(self.sceneRect(), scale, self._backdropSpec, self._backdropValue, self._backdropHaze, self._starOcclusion())
 
 	def _drawStars(self, painter, rect):
