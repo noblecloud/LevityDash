@@ -53,14 +53,14 @@ class _Pacing:
 		if log is not None:
 			base = log.paint
 
-			def paint(started, duration, share):
+			def paint(started, duration, share, _base=base):   # bound now: `base` is reassigned below
 				try:
 					pacing.paints.append(time.perf_counter())
 					if pacing.trace:
 						pacing.events.append(('paint', started, f'{duration * 1000:.0f}ms {share * 100:.0f}%'))
 				except Exception:  # noqa: BLE001
 					pass
-				return base(started, duration, share)
+				return _base(started, duration, share)
 
 			log.paint = paint
 			self._restore.append(lambda: setattr(log, 'paint', base))

@@ -298,6 +298,16 @@ def _colonDots(path: QPainterPath, h: float):
 	return None if best is None else best[:2]
 
 
+import threading as _threading
+_ORBIT_WORKER = _threading.Lock()
+
+
+def orbitStatus(layer) -> list:
+	"""How far a goo layer's colon windows are baked: [{'frames', 'made', 'ready'}, ...] (top, bottom), for health checks."""
+	made = layer.__dict__.get('_orbitBake')
+	return [] if made is None else [p.status() for p in made.patches if p is not None]
+
+
 def _sameSignature(a, b, tolerance: float = 1.0) -> bool:
 	"""Whether two `_orbitSignature`s are the same outline near a dot (to a pixel or so: the colon moves with the digits)."""
 	return len(a) == len(b) and all(i == j and abs(x - u) <= tolerance and abs(y - v) <= tolerance for (i, x, y), (j, u, v) in zip(a, b))
@@ -998,8 +1008,12 @@ class TextEffectLayer:
 			light = None
 			for p, s in shown:
 				k = int(now * p.fps) % p.frames
-				if p.baked[k] is None:   # not made yet: the nearest before it (the loop's first picture at the start)
-					k = next((j for j in range(k, -1, -1) if p.baked[j] is not None), 0)
+				if p.base is None:   # the first pictures are still being made, off the GUI thread
+					continue
+				if p.baked[k] is None:   # not made yet: the nearest one made, either side (the coarse pass comes first)
+					k = next((j % p.frames for d in range(1, p.frames // 2 + 1) for j in (k - d, k + d) if p.baked[j % p.frames] is not None), None)
+					if k is None:
+						continue
 				if light is None:
 					p.ctx.ink = self._ink()   # the ink of the text now, not what it was when this was made
 					p.ctx.tint = self._gooTint(effect)
@@ -1063,7 +1077,7 @@ class TextEffectLayer:
 		frames = int(period * fps)
 		content = QPainterPath(path)
 		made = SimpleNamespace(ctx=ctx, base=None, baked=[None] * frames, frames=frames, fps=fps, sig=sig, centre=QPointF(centre),
-		                       stop=threading.Event(), lit=None, pixmaps={})
+		                       stop=threading.Event(), lit=None, pixmaps={}, done=0)
 
 		def pack(baked):
 			if isinstance(baked, np.ndarray):
@@ -1084,16 +1098,28 @@ class TextEffectLayer:
 			blob = self._gooFinish(ctx, blob, core)
 			return pack(self._gooBake(ctx, blob) or blob)
 
-		made.base = make(None)
-		made.baked[0] = make(0)   # a dot is never without its first picture while the rest is made
+		made.status = lambda: {'frames': frames, 'made': sum(f is not None for f in made.baked), 'ready': made.base is not None}
 
 		def work():
 			try:
-				for k in range(1, frames):
+				with _ORBIT_WORKER:   # one window at a time: the GUI thread and the rest of the board come first
 					if made.stop.is_set():
 						return
-					made.baked[k] = make(k)
-					time.sleep(0.05)   # a frame at a time keeps the GUI thread its share
+					base = make(None)
+					made.baked[0] = make(0)
+					made.base = base
+					# coarse to fine: every 8th picture, then every 4th, 2nd, the rest, so the nodule moves from the start
+					order, seen = [], set()
+					for stride in (8, 4, 2, 1):
+						order += [k for k in range(0, frames, stride) if k not in seen]
+						seen.update(order)
+					for k in order:
+						if made.stop.is_set():
+							return
+						if made.baked[k] is None:
+							made.baked[k] = make(k)
+							made.done += 1
+							time.sleep(0.05)   # a frame at a time keeps the GUI thread its share
 			except Exception:  # noqa: BLE001 - the nodule then holds at the last picture made
 				import traceback
 				traceback.print_exc()
