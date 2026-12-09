@@ -12,6 +12,7 @@ Request: ``{w, h, d1, d2, d3, d4, ground: bool, n}`` and, if ``ground``, the gro
 which the child keeps for the next requests. Reply: ``{ok, w, h, n}`` and the frame (`RGBA8888_Premultiplied`).
 """
 import json
+import queue
 import struct
 import subprocess
 import sys
@@ -29,10 +30,13 @@ def _read(stream, count: int) -> bytes:
 	return bytes(data)
 
 
+def _pack(header: dict, payload: bytes = b'') -> bytes:
+	body = json.dumps(dict(header, n=len(payload))).encode()
+	return struct.pack('>I', len(body)) + body + payload
+
+
 def _send(stream, header: dict, payload: bytes = b'') -> None:
-	header = dict(header, n=len(payload))
-	body = json.dumps(header).encode()
-	stream.write(struct.pack('>I', len(body)) + body + payload)
+	stream.write(_pack(header, payload))
 	stream.flush()
 
 
@@ -155,10 +159,26 @@ class SkyProcess:
 		self.sentAt = 0.0
 		self._alive = True
 		self._lock = threading.Lock()
+		self._outbox = queue.Queue()
 		env = dict(os.environ, QT_SCALE_FACTOR='1')
 		env.pop('LEVITY_SKY_PROCESS', None)
 		self.process = subprocess.Popen([sys.executable, '-P', __file__, shader], stdin=subprocess.PIPE, stdout=subprocess.PIPE, env=env)
 		threading.Thread(target=self._read, name='sky-process', daemon=True).start()
+		threading.Thread(target=self._write, name='sky-process-out', daemon=True).start()
+
+	def _write(self):
+		"""Every write to the child happens here: a pipe holds 64 KB, and a picture is more, so a write waits for the child to
+		read it (a child busy drawing, or still compiling its shader, reads late). On the GUI thread that wait was the
+		board freezing for seconds (lev, 12-09)."""
+		try:
+			while True:
+				data = self._outbox.get()
+				if data is None:
+					return
+				self.process.stdin.write(data)
+				self.process.stdin.flush()
+		except Exception:  # noqa: BLE001
+			self._died()
 
 	def _read(self):
 		from PySide6.QtGui import QImage
@@ -193,15 +213,12 @@ class SkyProcess:
 			return False
 		header = {'w': w, 'h': h, 'd1': list(data[0]), 'd2': list(data[1]), 'd3': list(data[2]), 'd4': list(data[3]), 'ground': ground is not None}
 		self.busy, self.sentAt = True, time.monotonic()
-		try:
-			_send(self.process.stdin, header, ground or b'')
-		except Exception:  # noqa: BLE001
-			self._died()
-			return False
+		self._outbox.put(_pack(header, ground or b''))
 		return True
 
 	def close(self):
 		self._alive = False
+		self._outbox.put(None)
 		try:
 			self.process.stdin.close()
 			self.process.terminate()
