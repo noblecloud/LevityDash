@@ -734,6 +734,11 @@ class CloudSky(QObject):
 		Painter ask for another frame at once)."""
 		w, h = self._pixels.width(), self._pixels.height()
 		rect = QRectF(0, 0, w, h)
+		if not self.o.get('cloud-draw', True):
+			# Every blit is a whole offscreen GPU frame that the main thread waits on (`QRhi::endOffscreenFrame`,
+			# 46% of its time on lev, 12-09), and a contrail tick or a glass card repaints the layer often. With no
+			# clouds there is nothing to keep warm; checked offscreen: a prePaint that draws nothing does not loop.
+			return
 		if self._accumImage is not None:
 			# Into the scratch canvas, which the next frame redraws whole: drawing the kept picture onto itself read
 			# and wrote one texture in a pass (Qt warned on every repaint, and a merged frame repaints often).
