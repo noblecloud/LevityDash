@@ -132,3 +132,35 @@ def test_rain_draws_drops_over_the_glass(dashboard, box):
 	painter.end()
 	assert len(edge._rainPane.drops) > 0 and edge._rainImages is not None
 	assert edge._rainTimer.isActive()
+
+
+def test_a_carried_face_is_not_rebuilt_for_a_new_place_or_a_backdrop_refresh():
+	from LevityDash.lib.ui.frontends.PySide.Modules.Panel import Border
+	key = (300, 200, 10, 20, 2.0, 'glass', 12.0, 'round', 5, 1, True)
+	assert Border._samePicture(key, (300, 200, 400, 20, 2.0, 'glass', 12.0, 'round', 9, 1, True))  # moved, ground refreshed
+	assert not Border._samePicture(key, (300, 200, 10, 20, 2.0, 'glass', 12.0, 'round', 5, 2, True))  # a new look at the sky
+	assert not Border._samePicture(key, (300, 200, 10, 20, 2.0, 'other', 12.0, 'round', 5, 1, True))  # other glass or light
+	assert not Border._samePicture(key, (320, 200, 10, 20, 2.0, 'glass', 12.0, 'round', 5, 1, True))  # resized
+
+
+def test_the_carried_face_holds_then_fades_after_a_band_lands(monkeypatch):
+	import time
+	from LevityDash.lib.ui.frontends.PySide.Modules.Panel import Border
+
+	class Band:
+		_landedAt = None
+
+		def parentItem(self):
+			return None
+
+	band = Band()
+	card = type('Card', (), {'parentItem': lambda self: band, 'GLASS_HOLD_S': Border.GLASS_HOLD_S, 'GLASS_SETTLE_S': Border.GLASS_SETTLE_S})()
+	share = lambda: Border._settleShare(card)
+	assert share() is None
+	now = time.monotonic()
+	band._landedAt = now - 0.1
+	assert share() == 1.0
+	band._landedAt = now - (Border.GLASS_HOLD_S + Border.GLASS_SETTLE_S) / 2
+	assert 0.4 < share() < 0.6
+	band._landedAt = now - Border.GLASS_SETTLE_S - 0.1
+	assert share() is None

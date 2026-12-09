@@ -583,10 +583,11 @@ class Band(Panel, tag='band'):
 		_pauseFaces(0)
 		self._animation = None
 		self._stepping = False  # the cards land with the layer's own faces again
-		# Glass cards keep painting their carried face over the layer's until it has drawn them here
-		# (`Border._glassSettling`), then the view must paint once more without it.
+		# Glass cards keep painting their carried face over the layer's until it has drawn them here, then fade it out
+		# (`Border._settleShare`), and the view must paint once more without it.
 		self._landedAt = time.monotonic()
-		QTimer.singleShot(int(1000 * 0.95), self._settled)
+		from LevityDash.lib.ui.frontends.PySide.Modules.Panel import Border
+		QTimer.singleShot(int(1000 * Border.GLASS_SETTLE_S) + 50, self._settled)
 		self._thaw()
 		self._position = position
 		if self._queued:

@@ -106,6 +106,8 @@ def settings() -> dict:
 		values['grid'] = _flag(config.get('Sky', 'grid', fallback=None), False)
 		values['glass-cache'] = _flag(os.environ.get('LEVITY_GLASS_CACHE') or config.get('Sky', 'glass-cache', fallback=None), False)
 		values['gpu-glass'] = _flag(os.environ.get('LEVITY_GPU_GLASS') or config.get('Sky', 'gpu-glass', fallback=None), False)
+		# Each card's GPU glass kept as a picture, redrawn only when the card or the sky picture changes (default on).
+		values['glass-card-cache'] = _flag(os.environ.get('LEVITY_GLASS_CARD_CACHE') or config.get('Sky', 'glass-card-cache', fallback=None), True)
 	except Exception:  # noqa: BLE001 - no config: defaults
 		values['contrails'] = True
 	return values
@@ -534,6 +536,68 @@ class CloudSky(QObject):
 	def prePaint(self, widget, painter):
 		self._prePaint(widget, painter)
 		self._composeCache(widget, painter)
+		if self.glassBrush is not None and self.o.get('gpu-glass') and self.o.get('glass-card-cache', True):
+			try:
+				self._renderGlassCache(painter)
+			except Exception as error:  # noqa: BLE001 - glass must not take the sky down
+				self._glassAtlas = None
+				if not getattr(self, '_glassCacheWarned', False):
+					self._glassCacheWarned = True
+					log.warning(f'glass card cache failed, drawing the shader every frame: {error!r}')
+
+	# -- each card's GPU glass, kept --------------------------------------------------------------------------------
+
+	_glassSrcGen = 0
+	_glassAtlas = None  # (canvas, image, pixels): every card's glass, drawn where it is in the window
+	_glassAtlasKey = None
+	glassRenders = 0
+
+	def _cardKey(self, card, dpr):
+		x, y, cw, ch, radius, exponent, glass, _opacity, _clip = card
+		return (round(x, 1), round(y, 1), round(cw, 1), round(ch, 1), round(radius, 1), exponent, glass.key())
+
+	def _renderGlassCache(self, painter) -> None:
+		"""Draw the liquid cards' glass into a canvas of its own, only when a card moved or changed, or the sky picture
+		they look at changed (every `glass-refresh`). Every layer frame (each cloud frame, contrail tick and card poll)
+		ran the shader for every card: on the 2014 wall a whole-window frame is ~250 ms, and the fans ran (Neal 12-09).
+		Now a frame draws the kept picture under each card.
+
+		One window-sized canvas, cards drawn at their own place with no transform: the shader's `fragCoord` is the
+		transformed vertex, so a card drawn translated (or scaled for the device ratio) into a small canvas of its own
+		came out empty (as in 34bf6263)."""
+		if self._accumImage is None:
+			return
+		w, h = self.width(), self.height()
+		dpr = self.devicePixelRatioF()
+		cards = self._glassCards()
+		key = (tuple(self._cardKey(card, dpr) for card in cards), self._glassSrcGen, w, h, round(dpr, 2), self._skyFlipped())
+		if key == self._glassAtlasKey and self._glassAtlas is not None:
+			return
+		pixels = QSize(max(1, round(w * dpr)), max(1, round(h * dpr)))
+		if self._glassAtlas is None or self._glassAtlas[2] != pixels:
+			if self._glassAtlas is not None:
+				painter.destroyCanvas(self._glassAtlas[0])
+			canvas = painter.createCanvas(pixels, 1, QCanvasOffscreenCanvas.Flag(0))
+			self._glassAtlas = (canvas, None, pixels)
+		canvas = self._glassAtlas[0]
+		self.beginCanvasPainting(canvas)
+		painter.resetClipping()
+		painter.resetTransform()
+		painter.setGlobalAlpha(1.0)
+		# An offscreen canvas has no device ratio: it is drawn in its own pixels. So the cards go in at device pixels
+		# with a ratio of 1, which is the same sum the shader does in the window (it works in device pixels).
+		W, H = pixels.width(), pixels.height()
+		for x, y, cw, ch, radius, exponent, glass, _opacity, _clip in cards:
+			x, y, cw, ch, radius = x * dpr, y * dpr, cw * dpr, ch * dpr, radius * dpr
+			painter.setFillStyle(QCanvasImagePattern(self._glassSrcImage or self._accumImage, 0.0, 0.0, float(W), float(H)))
+			setGlassUniforms(self.glassBrush, W, -H if self._skyFlipped() else H, x, y, cw, ch, radius, exponent, glass, 1.0)
+			painter.setFillStyle(self.glassBrush)
+			painter.fillRect(QRectF(x - 2, y - 2, cw + 4, ch + 4))
+		self.endCanvasPainting()
+		if self._glassAtlas[1] is None:
+			self._glassAtlas = (canvas, painter.addImage(canvas, QCanvasPainter.ImageFlag.Premultiplied), pixels)
+		self._glassAtlasKey = key
+		self.glassRenders += len(cards)
 
 	# -- the sky and the glass, kept ------------------------------------------------------------------------------
 
@@ -766,6 +830,7 @@ class CloudSky(QObject):
 		alpha = 1.0 if first else 0.4
 		if self._glassSrcImage is None:
 			self._glassSrcImage = painter.addImage(self._glassSrc)
+		self._glassSrcGen += 1  # each kept card face is drawn again from the new picture (`_renderGlassCache`)
 		rect = QRectF(0, 0, w, h)
 		self.beginCanvasPainting(self._glassSrc)
 		painter.resetTransform()
@@ -789,6 +854,18 @@ class CloudSky(QObject):
 			borders = getattr(scene, '_glassBorders', None) if scene is not None else None
 			log.warning(f'glass: brush={self.glassBrush is not None} borders={None if borders is None else len(borders)} cards={len(cards or [])}')
 		if not cards:
+			return
+		if self._glassAtlas is not None and self._glassAtlas[1] is not None and scale == 1.0 and self.o.get('glass-card-cache', True):
+			# The kept picture (`_renderGlassCache`), shown through each card's clip: no shader in a frame.
+			image = self._glassAtlas[1]
+			painter.save()
+			painter.resetTransform()
+			for card in cards:
+				painter.setClipRect(card[8])
+				painter.setGlobalAlpha(max(0.0, min(1.0, card[7])))
+				painter.drawImage(image, QRectF(0, 0, w, h))
+			painter.resetClipping()
+			painter.restore()
 			return
 		painter.save()
 		painter.resetTransform()

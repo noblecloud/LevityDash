@@ -386,17 +386,28 @@ class Border(QGraphicsPathItem, Stateful, tag=...):
 		               shine=glass.shine * (0.4 + 0.6 * strength), haze=glass.haze * strength, blur=(glass.blur + GLASS_DAY_BLUR) * strength / GLASS_DAY_STRENGTH,
 		               dispersion=glass.dispersion * night, light=toward)
 
-	GLASS_SETTLE_S = 0.9
+	#: After a band step lands, the carried face stays on top, whole, for `GLASS_HOLD_S` (the sky layer needs a poll and a
+	#: frame to draw the card at its new place), then fades out over the rest of `GLASS_SETTLE_S` into the layer's glass.
+	GLASS_HOLD_S = 0.6
+	GLASS_SETTLE_S = 1.8
 
 	def _glassSettling(self) -> bool:
 		"""Whether a band this card sits in landed a step less than `GLASS_SETTLE_S` ago."""
+		return self._settleShare() is not None
+
+	def _settleShare(self) -> 'float | None':
+		"""How much of the carried face still shows after a band step landed: 1 while it holds, falling to 0 at the end
+		of the settle; None when no band around this card landed within `GLASS_SETTLE_S`."""
 		parent = self.parentItem()
 		while parent is not None:
 			landed = getattr(parent, '_landedAt', None)
-			if landed is not None and time.monotonic() - landed < self.GLASS_SETTLE_S:
-				return True
+			if landed is not None:
+				since = time.monotonic() - landed
+				if since < self.GLASS_SETTLE_S:
+					fade = max(1e-6, self.GLASS_SETTLE_S - self.GLASS_HOLD_S)
+					return max(0.0, min(1.0, 1.0 - (since - self.GLASS_HOLD_S) / fade))
 			parent = parent.parentItem()
-		return False
+		return None
 
 	def glassHeld(self) -> bool:
 		"""Whether a band this card sits in is mid-step, so its face has to travel with it.
@@ -446,13 +457,23 @@ class Border(QGraphicsPathItem, Stateful, tag=...):
 			# Kept fresh, not built once: a face from the load (another sky, another sun, the glass before a tint
 			# change) slid in bright and snapped back to the layer's real face after every step (Neal 12-08). The key
 			# moves with the sky's generation (every `glass-refresh`) and the light, so this is one build per change.
+			# Not rebuilt for a new place: the carried face is a picture to slide, not the sky behind the card now. A
+			# build per card after every step was most of the glass's CPU on the wall (Neal 12-09, "still too loud"):
+			# it changes only with the card's size, the glass and light, and the sky's generation (every `glass-refresh`).
 			face = getattr(self, '_face', None)
 			wanted = getattr(self, '_faceWanted', None)
-			if (face is not None and face[0] == key) or (wanted is not None and wanted[0] == key):
+			if (face is not None and self._samePicture(face[0], key)) or (wanted is not None and self._samePicture(wanted[0], key)):
 				return
 			self._requestFace(key, rect, origin, scale, glass)
 		except Exception:  # noqa: BLE001 - a face is a nicety, never take the card down
 			pass
+
+	@staticmethod
+	def _samePicture(a, b) -> bool:
+		"""Two face keys a carried face need not be rebuilt between: they differ at most in where the card is and in
+		the scene's `groundVersion` (bumped by every backdrop refresh, stars and sun included, several times a minute;
+		under the cloud sky a card looks at the sky's own picture, which moves on with `_groundGeneration`)."""
+		return a[:2] == b[:2] and a[4:8] == b[4:8] and a[9:] == b[9:]
 
 	FACE_CACHE = 4
 
@@ -520,8 +541,20 @@ class Border(QGraphicsPathItem, Stateful, tag=...):
 		# Just landed: the sky layer draws the card's face at its new place only on its next frame (a whole-window
 		# composite, ~250 ms on the wall, after polling the card rects), so keep painting the carried face over it
 		# until it has, or the glass vanished for half a second after every step (Neal 12-08).
-		settling = self._glassSettling()
-		if layer is not None and hasattr(layer, 'drawsGlass') and layer.drawsGlass(self._glass) and not held and not settling:
+		share = self._settleShare()
+		gpu = layer is not None and hasattr(layer, 'drawsGlass') and layer.drawsGlass(self._glass)
+		if gpu and not held:
+			if share is not None and (face := getattr(self, '_face', None)) is not None:
+				# Just landed: the layer is drawing this card's glass at the new place underneath; the face it slid with
+				# stays on top and fades into it, instead of a cut (Neal 12-09). Nothing is built for the new place.
+				painter.save()
+				painter.setOpacity(painter.opacity() * share)
+				painter.drawImage(rect.topLeft(), face[1])
+				painter.restore()
+				if not getattr(self, '_settleTick', False):
+					self._settleTick = True
+					from PySide6.QtCore import QTimer
+					QTimer.singleShot(100, self._settleRepaint)
 			self._paintRain(painter, scene, rect, origin, scale)
 			return  # `[Sky] gpu-glass`: the cloud sky layer under the view draws this card's face
 		glass = self.glassFace() or self._glass
@@ -556,6 +589,13 @@ class Border(QGraphicsPathItem, Stateful, tag=...):
 			# No face yet at all: show the sky that is really behind it, blurred and stained, until the first lands.
 			self._paintStandIn(painter, scene, rect, glass)
 		self._paintRain(painter, scene, rect, origin, scale)
+
+	def _settleRepaint(self) -> None:
+		self._settleTick = False
+		try:
+			self.update()
+		except RuntimeError:
+			pass
 
 	RAIN_TICK_MS = 400  # 2.5 fps: slow, cheap drops
 
