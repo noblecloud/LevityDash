@@ -22,6 +22,7 @@ picture stays until the new one arrives; a repaint in between is one ``drawPixma
 from __future__ import annotations
 
 import math
+import time
 from datetime import datetime, timezone
 from functools import lru_cache
 from pathlib import Path
@@ -602,7 +603,11 @@ class _Build(QRunnable):
 
 	def run(self):
 		try:
+			import os
+			started = time.perf_counter()
 			stars, milky = _render(*self.args)
+			if os.environ.get('LEVITY_STARS_WHY'):
+				print(f'[stars] built {stars.width()}x{stars.height()} in {(time.perf_counter() - started) * 1000:.0f} ms', flush=True)
 		except Exception:  # a failed build leaves the old sky up; the next refresh tries again
 			stars = milky = None
 		self.done.finished.emit(self.key, (stars, milky))
@@ -670,12 +675,31 @@ class StarLayer:
 			self._pixKey = (self._built[0], hidden)
 		return self._pixmap
 
+	#: Seconds between two builds of the star picture once there is one. The key moves with every degree of the sun,
+	#: every step of twilight and every 0.01 of haze, and each build is a full-resolution numpy render on the pool
+	#: (a third of a core, again and again, on lev with no cloud layer, 12-09); stars arriving a minute late go unseen.
+	MIN_REBUILD = 90.0
+	_lastBuild = 0.0
+
 	def _start(self) -> None:
 		if self._building is not None or self._wanted is None:
 			return
+		if self._built is not None:
+			wait = self._lastBuild + self.MIN_REBUILD - time.monotonic()
+			if wait > 0:
+				if not getattr(self, '_retry', False):
+					self._retry = True
+					from PySide6.QtCore import QTimer
+					QTimer.singleShot(int(wait * 1000) + 50, self._retryStart)
+				return
 		key, args = self._wanted
 		self._building = key
+		self._lastBuild = time.monotonic()
 		QThreadPool.globalInstance().start(_Build(key, args, self._done))
+
+	def _retryStart(self) -> None:
+		self._retry = False
+		self._start()
 
 	def _finish(self, key, images) -> None:
 		self._building = None
