@@ -77,6 +77,24 @@ def test_a_colon_gets_its_orbiting_picture(dashboard):
 		QTest.qWait(100)
 		layer._orbit.tick()
 	assert layer._orbit.shown.pixmap().width() > 1
+	for p in layer._orbitBake.patches:   # the bake holds the one worker: let the next test have it
+		p.stop.set()
 	# no orbit asked for: the colon stays part of the one picture
 	_, plain = _layer(dashboard, [{'style': 'goo', 'spread': 0.012}])
 	assert plain.__dict__.get('_orbit') is None
+
+
+def test_a_flat_colon_orbits_too(dashboard):
+	"""No bevel, no shadow (a flat goo): there is no normal map to bake, the plain shapes are what is kept and shown."""
+	from PySide6.QtTest import QTest
+	import time
+	from LevityDash.lib.ui.frontends.PySide import texteffect
+	texteffect.ORBIT_START_AFTER = 0.0
+	text, layer = _layer(dashboard, [{'style': 'goo', 'spread': 0.012, 'orbit': 0.8}])
+	stop = time.time() + 60
+	while layer._orbit.shown.pixmap().width() <= 1 and time.time() < stop:
+		QTest.qWait(100)
+		layer._orbit.tick()
+	assert layer._orbit.shown.pixmap().width() > 1
+	for p in layer._orbitBake.patches:
+		p.stop.set()
