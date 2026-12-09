@@ -426,6 +426,7 @@ class Border(QGraphicsPathItem, Stateful, tag=...):
 
 	def _faceKey(self, rect, origin, scale, glass):
 		"""What a face is a picture of: the card's box, where it is, the scale, and the sky and glass it shows."""
+		scale = round(scale * 8) / 8  # a face is a picture, not a measurement: 1.99 and 2.0 are one (lev rebuilt ~30 faces a minute on it)
 		return (rect.width(), rect.height(), round(origin.x()), round(origin.y()), scale, glass.key(), self.radius_px(rect), self.corners,
 		        getattr(self.scene(), 'groundVersion', 0), self._groundGeneration(), self._skyReady())
 
@@ -475,7 +476,7 @@ class Border(QGraphicsPathItem, Stateful, tag=...):
 		under the cloud sky a card looks at the sky's own picture, which moves on with `_groundGeneration`)."""
 		return a[:2] == b[:2] and a[4:8] == b[4:8] and a[9:] == b[9:]
 
-	FACE_CACHE = 4
+	FACE_CACHE = 12  # a band cycles each card through every slot: 4 faces thrashed (lev 12-09: ~29 rebuilds a minute, one per card per step)
 
 	def _cachedFace(self, key):
 		cache = getattr(self, '_faceCache', None)
@@ -712,6 +713,8 @@ class Border(QGraphicsPathItem, Stateful, tag=...):
 		diff = tuple(i for i, (x, y) in enumerate(zip(last[0], key)) if x != y)
 		if diff and os.environ.get('LEVITY_GLASS_WHY'):
 			Border._faceWhy[diff] = Border._faceWhy.get(diff, 0) + 1
+			if 4 in diff and len(Border._faceWhy.setdefault('scales', [])) < 8:
+				Border._faceWhy['scales'].append((last[0][4], key[4]))
 			if now - Border._faceWhyAt > 60:
 				Border._faceWhyAt = now
 				print(f'glass faces by changed key fields (60 s): {dict(Border._faceWhy)}', flush=True)
