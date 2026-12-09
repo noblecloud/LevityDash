@@ -1107,7 +1107,7 @@ class _StaggeredBlur(_Staggered):
 	mode = 'blur'
 
 
-from LevityDash.lib.ui.frontends.PySide.texteffect import timed as _timed  # noqa: E402
+from LevityDash.lib.ui.frontends.PySide.texteffect import CHANGE_LOG, timed as _timed  # noqa: E402
 
 
 class _Goo(_Effect):
@@ -1138,7 +1138,8 @@ class _Goo(_Effect):
 		# change runs milk into milk. (Its item paints no glyphs, so its brush is empty and flat frames came out black.)
 		layer = next((l for l in getattr(item, '_effectLayers', ()) if l.effect is not None and l.effect.style == 'goo'), None)
 		if layer is not None:
-			built = layer.gooTransition(layer.silhouette(old), layer.silhouette(new), frames, self.BLUR, self.MORPH)
+			built = self._takeMelt(layer, layer.silhouette(old), layer.silhouette(new), frames) \
+			        or layer.gooTransition(layer.silhouette(old), layer.silhouette(new), frames, self.BLUR, self.MORPH)
 			if built is not None:
 				self._make, ctx = built
 				self.pixmaps = [None] * frames
@@ -1234,10 +1235,42 @@ class _Goo(_Effect):
 		self.index = 0
 		item.setOpacity(0.0)
 
+	def _takeMelt(self, layer, old, new, frames):
+		"""The change made ahead of time (`TextEffectLayer.prebakeTransition`), if it is for this change: the same goo,
+		liquid and length, the outlines where they were expected and the ink the colour it was. None otherwise."""
+		item = self.item
+		melt = item.__dict__.pop('_melt', None)
+		if melt is None:
+			return None
+		self._melt = melt
+		h = max(new.boundingRect().height(), old.boundingRect().height(), 1e-6)
+		tol = 0.01 * h
+
+		def close(a, b):
+			return abs(a.left() - b.left()) <= tol and abs(a.top() - b.top()) <= tol and abs(a.right() - b.right()) <= tol and abs(a.bottom() - b.bottom()) <= tol
+
+		why = None
+		if melt.failed or melt.layer is not layer or melt.effect is not layer.effect:
+			why = 'layer changed'
+		elif melt.morph != self.MORPH or melt.frames != frames:
+			why = 'other liquid'
+		elif not close(melt.old, old.boundingRect()) or not close(melt.new, new.boundingRect()):
+			why = 'outline moved'
+		elif melt.ink != QColor(layer._ink()):
+			why = 'ink changed'
+		if why is not None:
+			melt.stop.set()
+			self._melt = None
+		if CHANGE_LOG:
+			print(f'changelog melt-bake {"hit" if why is None else "miss: " + why}', flush=True)
+		return melt.built if why is None else None
+
 	def end(self):
 		stop = getattr(self, '_stop', None)
 		if stop is not None:
 			stop.set()  # the worker making frames stops after the one it is on
+		if (melt := getattr(self, '_melt', None)) is not None:
+			melt.stop.set()
 		super().end()
 
 	def frame(self, t):
@@ -1330,6 +1363,19 @@ class ChangeAnimator:
 		transform = QTransform(transform if transform is not None else item.transform())
 		return Before(QPainterPath(item.path()), transform, QBrush(item.brush()), QPen(item.pen()), text)
 
+	def plan(self, spec: ChangeSpec) -> str:
+		"""The liquid the next change will use: for `shuffle`, one picked now (never the one before) and kept for
+		`start`, so a change can be made ahead of time (`Text.prebakeChange`); any other style as written."""
+		if spec.style != 'shuffle':
+			return spec.style
+		if (planned := self.__dict__.pop('_planned', None)) is not None:
+			self._planned = planned
+			return planned
+		import random
+		choices = [s for s in SHUFFLE if s != getattr(self, '_lastShuffle', None)]
+		style = self._lastShuffle = self._planned = random.choice(choices)
+		return style
+
 	def start(self, spec: ChangeSpec, before: Before, text: str):
 		self.stop()
 		item = self.item
@@ -1337,10 +1383,8 @@ class ChangeAnimator:
 			return
 		style = spec.style
 		if style == 'shuffle':
-			# a different liquid each change, never the same one twice in a row
-			import random
-			choices = [s for s in SHUFFLE if s != getattr(self, '_lastShuffle', None)]
-			style = self._lastShuffle = random.choice(choices)
+			style = self.plan(spec)
+			self.__dict__.pop('_planned', None)
 		if getattr(item, '_warpActive', False):
 			style = WARP_FALLBACK.get(style, style)
 		if style == 'delta' and deltaText(before.text, text) is None:

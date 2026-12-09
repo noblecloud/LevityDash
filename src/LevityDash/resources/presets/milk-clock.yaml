@@ -10,6 +10,7 @@ props:
   wobble: {type: number, default: 0, min: 0, max: 0.3, doc: 'How far the blob edge wobbles (a share of the text height); 0 is smooth'}
   wobbleSize: {type: number, default: 0.3, min: 0.05, max: 2, doc: 'How big the ripples of the edge are (a share of the text height)'}
   wobbleSpeed: {type: number, default: 0, min: 0, max: 4, doc: 'Wobbles per second; 0 holds the edge still'}
+  orbit: {type: number, default: 0, min: 0, max: 1, doc: 'Nodules circling the colon dots, a share of a dot (0 is none; 0.45 reads well): the top one every 15 s, the bottom one every 60 s'}
   shade: {default: '#4d5568', doc: The colour of the shaded side of the bevel}
 template:
   type: clock
@@ -26,6 +27,6 @@ template:
       geometry: {x: 6%, y: 12%, width: 88%, height: 76%}
       change-animation: blob 900ms
       text-effect:
-        - {style: goo, spread: $goo, liquidity: $liquidity, gloss: $gloss, wobble: $wobble, wobble-size: $wobbleSize, wobble-speed: $wobbleSpeed}
+        - {style: goo, spread: $goo, liquidity: $liquidity, gloss: $gloss, wobble: $wobble, wobble-size: $wobbleSize, wobble-speed: $wobbleSpeed, orbit: $orbit}
         - {style: bevel, depth: 0.085, color: $shade, strength: 1}
         - {style: shadow, depth: 0.2, softness: 0.09, strength: 1, color: '#0c1424'}

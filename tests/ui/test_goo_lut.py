@@ -1,0 +1,77 @@
+"""A change animation's frames lit from their normal map match the same frames lit pixel by pixel."""
+import numpy as np
+from PySide6.QtGui import QTransform
+
+from LevityDash.lib.ui.frontends.PySide.Modules import Panel
+from LevityDash.lib.ui.frontends.PySide.Modules.Displays.DateTime import ClockComponent
+from LevityDash.lib.ui.frontends.PySide.Modules.Displays.Text import Text
+
+
+def _layer(dashboard, effects):
+	box = Panel(parent=dashboard.scene.base, geometry={'x': '0%', 'y': '0%', 'width': '80%', 'height': '60%'})
+	item = ClockComponent(box, format='%-I:%M', **{'text-effect': effects})
+	text = item.textBox
+	Text.updateTransform.__wrapped__(text, updatePath=True, reason='test')
+	return text, next(l for l in text._effectLayers if l.effect is not None and l.effect.style == 'goo')
+
+
+def test_lut_matches_per_pixel_lighting(dashboard):
+	text, layer = _layer(dashboard, [{'style': 'goo', 'spread': 0.012, 'gloss': 0.4}, {'style': 'bevel'}, {'style': 'shadow'}])
+	old = layer.silhouette(text.path())
+	new = layer.silhouette(QTransform().translate(old.boundingRect().width() * 0.2, 0).map(text.path()))
+	built = layer.gooTransition(old, new, 8, 0.09, 'goo')
+	assert built is not None
+	picture, ctx = built
+	for i in (0, 3, 7):
+		frame = picture.bake(i)
+		if isinstance(frame, np.ndarray):
+			return  # this look is not lit from normals; nothing to compare
+		fast, _ = picture.arrays(i)
+		slow, _ = layer._gooArrays(ctx, frame.blob)
+		diff = np.abs(fast - slow)
+		assert diff.mean() < 0.01, f'frame {i}: mean {diff.mean():.4f}'
+		assert diff.max() < 0.25, f'frame {i}: max {diff.max():.4f}'
+
+
+def test_the_change_is_made_ahead_and_found_by_the_tick(dashboard):
+	from PySide6.QtTest import QTest
+	from LevityDash import LevityDashboard
+	from LevityDash.lib.ui.frontends.PySide.Modules.Displays import DateTime as DT
+	box = Panel(parent=dashboard.scene.base, geometry={'x': '0%', 'y': '0%', 'width': '80%', 'height': '60%'})
+	item = ClockComponent(box, format='%-I:%M', **{'change-animation': 'blob 300ms', 'text-effect': [{'style': 'goo', 'spread': 0.012}, {'style': 'bevel'}]})
+	text = item.textBox
+	original = DT.strftime
+	try:
+		DT.strftime = lambda fmt: '10:45'
+		LevityDashboard.clock.minute.emit(0)
+		QTest.qWait(300)
+		shown = text.path().boundingRect()
+		assert text.prebakeChange('10:46')
+		assert text.path().boundingRect() == shown, 'the dry run changed the item'
+		assert text._specText is None
+		melt = text._melt
+		melt.built[0].bake(melt.frames - 1)   # the worker is making these; either way it is made by now
+		DT.strftime = lambda fmt: '10:46'
+		LevityDashboard.clock.minute.emit(0)
+		QTest.qWait(200)
+		animator = text._changeAnimator
+		assert animator is not None and animator.effect is not None, 'no change ran'
+		assert animator.effect._melt is melt, 'the tick did not take the baked change'
+	finally:
+		DT.strftime = original
+
+
+def test_a_colon_gets_its_orbiting_picture(dashboard):
+	from PySide6.QtTest import QTest
+	from LevityDash.lib.ui.frontends.PySide import texteffect
+	text, layer = _layer(dashboard, [{'style': 'goo', 'spread': 0.012, 'orbit': 0.5}, {'style': 'bevel'}])
+	h = text.path().boundingRect().height()
+	dots = texteffect._colonDots(layer.silhouette(text.path()), h)
+	assert dots is not None, 'the colon was not found'
+	assert dots[0].center().y() < dots[1].center().y()
+	assert layer.__dict__.get('_orbit') is not None
+	layer._orbit.tick()   # the first picture is made at once, so the colon is never missing
+	assert layer._orbit.shown.pixmap().width() > 1
+	# no orbit asked for: the colon stays part of the one picture
+	_, plain = _layer(dashboard, [{'style': 'goo', 'spread': 0.012}])
+	assert plain.__dict__.get('_orbit') is None

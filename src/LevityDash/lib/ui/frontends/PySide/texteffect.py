@@ -17,7 +17,7 @@ import weakref
 from typing import Optional
 
 from PySide6.QtCore import QPointF, QTimer
-from PySide6.QtGui import QBrush, QColor, QPainterPath, QPainterPathStroker, QPen, Qt
+from PySide6.QtGui import QBrush, QColor, QPainterPath, QPainterPathStroker, QPen, QPixmap, Qt
 from PySide6.QtWidgets import QGraphicsItem, QGraphicsPathItem
 from shiboken6 import isValid
 
@@ -269,8 +269,34 @@ def _shift2d(a, sx: int, sy: int):
 #: `LEVITY_ASYNC_GOO=0` builds a still goo on the GUI thread again.
 import os as _os
 ASYNC_GOO = _os.environ.get('LEVITY_ASYNC_GOO', '1') != '0'
+#: `LEVITY_GOO_LUT=0` lights every pixel of a change animation's frames again, instead of from the normal map.
+LUT_SHADING = _os.environ.get('LEVITY_GOO_LUT', '1') != '0'
 #: `LEVITY_CHANGE_LOG=1`: one warning line per timed step of a change (rebuild, transition setup, landing, the clock's tick).
 CHANGE_LOG = _os.environ.get('LEVITY_CHANGE_LOG', '0') not in ('', '0')
+
+
+#: A clock colon's nodules (`orbit` on a goo): pictures a second, and seconds for the top one and the bottom one to go round.
+ORBIT_FPS = 4
+ORBIT_TOP_S = 15
+ORBIT_BOTTOM_S = 60
+
+
+def _colonDots(path: QPainterPath, h: float):
+	"""The two dots of a colon in a text's outline, as (top, bottom) rects, or None. A dot is a small contour (not a
+	counter: nothing around it holds it) and the two are the same size, one above the other."""
+	rects = [polygon.boundingRect() for polygon in path.toSubpathPolygons()]
+	small = [r for i, r in enumerate(rects)
+	         if r.width() <= 0.3 * h and r.height() <= 0.3 * h and r.width() > 0 and not any(j != i and o.contains(r) for j, o in enumerate(rects))]
+	best = None
+	for i, a in enumerate(small):
+		for b in small[i + 1:]:
+			top, bottom = (a, b) if a.center().y() < b.center().y() else (b, a)
+			if abs(top.center().x() - bottom.center().x()) > 0.1 * top.width() or abs(top.width() - bottom.width()) > 0.15 * top.width():
+				continue
+			gap = bottom.center().y() - top.center().y()
+			if 0.15 * h <= gap <= 0.8 * h and (best is None or gap < best[2]):
+				best = (top, bottom, gap)
+	return None if best is None else best[:2]
 
 
 def timed(name, label=None):
@@ -397,6 +423,8 @@ class TextEffectLayer:
 				itemLifetime.dispose(child)
 		self.children = []
 		self._built = None
+		if (orbit := self.__dict__.pop('_orbit', None)) is not None:
+			orbit.timer.stop()
 
 	def _child(self, path: QPainterPath, brush: QBrush, pen: QPen = None, z: float = -1.0, pos: QPointF = None, opacity: float = 1.0) -> QGraphicsPathItem:
 		child = QGraphicsPathItem(path, self.item)
@@ -449,10 +477,20 @@ class TextEffectLayer:
 		goo = next((e for e in self.stack if e.style == 'goo'), None)
 		if goo is not None and effect is not goo and effect.style in ('bevel', 'shadow'):
 			return  # the goo draws these two itself, from its own blob
+		dots = None
+		if effect.style == 'goo' and effect.orbit > 0 and not effect.wobble and effect.hover <= 0:
+			dots = _colonDots(path, h)
+			if dots is not None:   # the colon is drawn by its own picture, which has the nodules in it
+				cut = QPainterPath()
+				for dot in dots:
+					cut.addRect(dot.adjusted(-0.02 * h, -0.02 * h, 0.02 * h, 0.02 * h))
+				path = path.subtracted(cut)
 		if effect.style == 'goo' and not effect.wobble and effect.hover <= 0 and getattr(item, '_changePending', False) and ASYNC_GOO:
 			self._build_goo_async(path, h, light)
 		else:
 			getattr(self, f'_build_{effect.style}')(path, h, light)
+		if dots is not None:
+			self._build_orbit(dots, h)
 		self._built = self._lookKey(light)
 
 	def silhouette(self, path: QPainterPath) -> QPainterPath:
@@ -698,10 +736,13 @@ class TextEffectLayer:
 
 	def _gooArrays(self, ctx, blob, split: bool = False):
 		"""The numpy half of `_gooPicture`: (body, ground or None) as float RGBA arrays. Touches no Qt object that
-		is not already read, so a change animation can make its frames on a worker thread."""
+		is not already read, so a change animation can make its frames on a worker thread. `blob` is the finished
+		shape, or a `_gooBake` of it, lit from its normal map."""
 		import numpy as np
 		from LevityDash.lib.ui.raised import _blur
 		effect, bevel, shadow, ink, px = ctx.effect, ctx.bevel, ctx.shadow, ctx.ink, ctx.px
+		if not isinstance(blob, np.ndarray):
+			return self._gooLit(ctx, blob, split)
 		H, W = blob.shape
 		rgb = np.empty((H, W, 3), np.float32)
 		rgb[:] = (ink.redF(), ink.greenF(), ink.blueF())
@@ -709,11 +750,22 @@ class TextEffectLayer:
 			rgb = self._gooSurface(rgb, blob, effect, bevel, px, ctx.tint)
 		elif bevel is not None:
 			rgb = self._gooStrips(rgb, blob, bevel, px)
-		out = np.zeros((H, W, 4), np.float32)
+		cast = None
 		if shadow is not None:
-			sl = self._lightFor(shadow)
 			sx, sy = round(ctx.offset.x() * ctx.scale * ctx.ss), round(ctx.offset.y() * ctx.scale * ctx.ss)
-			cast = _blur(_shift2d(blob, sx, sy), max(1.0, ctx.soft * px)) * min(1.0, 0.8 * shadow.strength * lightlib.shadowStrength(sl))
+			cast = _blur(_shift2d(blob, sx, sy), max(1.0, ctx.soft * px))
+		return self._gooCompose(ctx, rgb, blob, cast, split)
+
+	def _gooCompose(self, ctx, rgb, blob, cast, split: bool):
+		"""Lit colour, blob and the shadow's strength (`cast`, None for no shadow) as premultiplied float RGBA:
+		(body, ground or None)."""
+		import numpy as np
+		effect, shadow, ink = ctx.effect, ctx.shadow, ctx.ink
+		H, W = blob.shape
+		out = np.zeros((H, W, 4), np.float32)
+		if shadow is not None and cast is not None:
+			sl = self._lightFor(shadow)
+			cast = cast * min(1.0, 0.8 * shadow.strength * lightlib.shadowStrength(sl))
 			sc = _colour(shadow.color, QColor(0, 0, 0))
 			out[..., 0], out[..., 1], out[..., 2] = sc.redF() * cast, sc.greenF() * cast, sc.blueF() * cast
 			out[..., 3] = cast
@@ -729,6 +781,68 @@ class TextEffectLayer:
 			# `strength` is the blob's opacity: below 1 it lets the dashboard background through, as one picture.
 			out *= alpha
 		return out, ground
+
+	#: The normals' table is this many cells on a side. Specular power tops out near 300, a lobe about 0.06 wide.
+	LUT = 128
+
+	def _gooBake(self, ctx, blob):
+		"""The light-independent half of a goo frame, so it can be made ahead and lit when it is shown: the blob, its
+		normal map as one index into a table of normals (`LUT` squared) per pixel, and the shadow's blur (the
+		light only shifts it). None when this goo's shading is not a function of the normal alone (a core, the
+		bevel's strips, a flat ink): `_gooArrays` then lights the plain blob as before."""
+		import numpy as np
+		from scipy.ndimage import distance_transform_edt
+		from types import SimpleNamespace
+		from LevityDash.lib.ui.raised import _blur
+		effect, bevel, shadow, px = ctx.effect, ctx.bevel, ctx.shadow, ctx.px
+		surface = bevel is not None and effect.shading == 'surface' or effect.gloss > 0 or effect.rim > 0 or effect.core is not None
+		if not surface or (effect.core is not None and effect.coreAmount > 0) or not LUT_SHADING:
+			return None
+		dome = max(1.5, (effect.dome if effect.dome is not None else 1.7 * (bevel.depth if bevel is not None else 0.04)) * px)
+		inside = distance_transform_edt(blob > 0.5) + (blob - 0.5).clip(-0.5, 0.5)
+		nx, ny, nz = self._gooNormals(inside, effect, bevel, px, dome)
+		n = self.LUT
+		ix = np.rint((np.clip(nx, -1, 1) * 0.5 + 0.5) * (n - 1)).astype(np.uint16)
+		iy = np.rint((np.clip(ny, -1, 1) * 0.5 + 0.5) * (n - 1)).astype(np.uint16)
+		cast = _blur(blob, max(1.0, ctx.soft * px)) if shadow is not None else None
+		return SimpleNamespace(blob=blob, index=iy * n + ix, cast=cast)
+
+	def _gooLitTable(self, ctx):
+		"""What the surface looks like for every normal, in the light of now: the shading of `_gooSurface` on an
+		n-by-n grid of (nx, ny), flattened to rows of RGB. Made again when the light has moved."""
+		import numpy as np
+		effect, bevel = ctx.effect, ctx.bevel
+		lv = self._gooLightVector(bevel if bevel is not None else effect)
+		key = (tuple(round(v, 3) for v in lv), tuple(round(v, 3) for v in ctx.tint))
+		cached = getattr(ctx, 'litTable', None)
+		if cached is not None and cached[0] == key:
+			return cached[1]
+		n = self.LUT
+		axis = np.linspace(-1.0, 1.0, n, dtype=np.float32)
+		gx, gy = np.meshgrid(axis, axis)   # table[iy, ix]
+		gz = np.sqrt(np.clip(1.0 - gx * gx - gy * gy, 0.0, 1.0))
+		ink = ctx.ink
+		rgb = np.empty((n, n, 3), np.float32)
+		rgb[:] = (ink.redF(), ink.greenF(), ink.blueF())
+		table = self._gooShade(rgb, gx, gy, gz, effect, bevel, ctx.tint).reshape(n * n, 3)
+		ctx.litTable = (key, table)
+		return table
+
+	def _gooLit(self, ctx, baked, split: bool):
+		"""A frame from its `_gooBake`: one lookup per pixel in the lit table, the shadow shifted to where the light
+		throws it now, then composed. A few ms where lighting the whole picture was tens."""
+		import numpy as np
+		rgb = self._gooLitTable(ctx)[baked.index]
+		cast = None
+		if baked.cast is not None:
+			saved, self.effect = self.effect, ctx.shadow
+			try:
+				offset = self._offset(self._lightFor(ctx.shadow), ctx.h)   # where the sun throws it now
+			finally:
+				self.effect = saved
+			sx, sy = round(offset.x() * ctx.scale * ctx.ss), round(offset.y() * ctx.scale * ctx.ss)
+			cast = _shift2d(baked.cast, sx, sy)
+		return self._gooCompose(ctx, rgb, baked.blob, cast, split)
 
 	@staticmethod
 	def _gooPixmap(ctx, out):
@@ -771,22 +885,183 @@ class TextEffectLayer:
 			blob, core = shape(0.0)
 			return self._gooFinish(ctx, blob, core)
 
-		shapes = Morph(morph, shaped(old), shaped(new), ctx.px, blur)
+		import threading
+		made: list = []
+		lock = threading.Lock()
 
-		def picture(i: int):
-			return self._gooPicture(ctx, shapes.shape(i / (frames - 1)), split=effect.hover > 0)
+		def getShapes():
+			# The distance fields of both outlines are the slow part: made on first use, wherever that is (a worker
+			# making the frames ahead of the tick, or the tick).
+			with lock:
+				if not made:
+					made.append(Morph(morph, shaped(old), shaped(new), ctx.px, blur))
+				return made[0]
+
+		split = effect.hover > 0
+		baked: dict = {}
+
+		def bake(i: int):
+			"""Frame i's light-independent half (`_gooBake`), kept: made ahead of the tick, it leaves only the lighting
+			for the moment the frame is shown. The blob itself when this goo cannot be lit from normals."""
+			frame = baked.get(i)
+			if frame is None:
+				blob = getShapes().shape(i / (frames - 1))
+				frame = baked[i] = self._gooBake(ctx, blob) or blob
+			return frame
 
 		def arrays(i: int):
 			"""Frame i as arrays (`_gooArrays`), for a worker thread; `picture.pixmaps(arrays)` finishes it on the GUI thread."""
-			return self._gooArrays(ctx, shapes.shape(i / (frames - 1)), split=effect.hover > 0)
+			return self._gooArrays(ctx, bake(i), split=split)
+
+		def picture(i: int):
+			body, ground = arrays(i)
+			body = self._gooPixmap(ctx, body)
+			return (body, self._gooPixmap(ctx, ground)) if split else body
 
 		def pixmaps(made):
 			body, ground = made
 			body = self._gooPixmap(ctx, body)
 			return (body, self._gooPixmap(ctx, ground)) if ground is not None else body
 
+		picture.bake = bake
+		picture.frames = frames
 		picture.arrays, picture.pixmaps = arrays, pixmaps
 		return picture, ctx
+
+	def _build_orbit(self, dots, h: float) -> None:
+		"""The colon of a clock, drawn as a picture of its own with a small nodule circling each dot: the top one once
+		every `ORBIT_TOP_S` seconds, the bottom one every `ORBIT_BOTTOM_S`. Each nodule is a little goo bump that runs
+		into its dot as it passes (the field is the dots and the nodules together, finished like the rest of the goo).
+		The loop is periodic, so every picture of it is made once, on a worker, as a normal map (`_gooBake`), and the
+		picture shown now is that map lit by the light of now (`_gooLit`): a few ms, four times a second, aligned to the
+		wall clock so the nodules are where they are for everyone (the top one at 12 o'clock on the quarter minute).
+		The pictures belong to the colon's size, not its place: the digits beside it move it a few pixels each minute,
+		and the same pictures are placed again. Nothing is baked into them that the light changes."""
+		import threading
+		from types import SimpleNamespace
+		effect, item = self.effect, self.item
+		top, bottom = dots
+		radius = top.width() / 2
+		gap = bottom.center().y() - top.center().y()
+		key = (round(radius, 1), round(gap, 1), round(h, 1), effect.orbit)
+		made = self.__dict__.get('_orbitBake')
+		if made is None or made.key != key or made.effect != effect or made.stack != tuple(self.stack):
+			if made is not None:
+				made.stop.set()
+			made = self._orbitBake = self._bake_orbit(key, radius, gap, h)
+		origin = top.center()
+		shown = self._gooItem(made.ctx, QPixmap(1, 1), item)
+		shown.setPos(made.ctx.box.topLeft() + (origin - made.origin))
+		shown.setZValue(0.06)
+		self.children.append(shown)
+		ctx, baked, frames = made.ctx, made.baked, made.frames
+		light = {'frame': -1}
+
+		bevel = next((e for e in self.stack if e.style == 'bevel'), None)
+
+		def tick():
+			if not isValid(shown) or made.stop.is_set():
+				return
+			k = int(time.time() * ORBIT_FPS) % frames
+			if baked[k] is None:   # not made yet: the nearest before it (the loop's first picture at the start)
+				k = next((j for j in range(k, -1, -1) if baked[j] is not None), 0)
+			if light['frame'] == k:
+				return
+			frame = baked[k]
+			light['frame'] = k
+			# Lit once for the light of now and kept: a minute's pictures are lit in that minute, and after it the
+			# loop is only a pixmap a quarter second. A light that has moved (a little: 2 decimals) lights them again.
+			ctx.tint = self._gooTint(effect)
+			vector = self._gooLightVector(bevel if bevel is not None else effect)
+			lit = (tuple(round(v, 2) for v in vector), tuple(round(v, 2) for v in ctx.tint))
+			if lit != made.lit:
+				made.pixmaps.clear()
+				made.lit = lit
+			pixmap = made.pixmaps.get(k)
+			if pixmap is None:
+				body, _ = self._gooArrays(ctx, frame, False)
+				pixmap = made.pixmaps[k] = self._gooPixmap(ctx, body)
+			shown.setPixmap(pixmap)
+
+		timer = QTimer()   # the layer is not a QObject: the timer is held, not parented
+		timer.setInterval(1000 // ORBIT_FPS // 2)   # twice a frame, so a frame is never late by more than a half
+		timer.timeout.connect(tick)
+		self._orbit = SimpleNamespace(timer=timer, shown=shown, tick=tick)
+		timer.start()
+
+	def _bake_orbit(self, key, radius: float, gap: float, h: float):
+		"""Start making every picture of the colon's loop on a worker; the dots are at the origin and `gap` below it."""
+		import threading
+		from types import SimpleNamespace
+		effect = self.effect
+		nodule = max(0.5, effect.orbit * radius)
+		reach = radius + 0.25 * nodule   # centre to centre: the nodule overlaps its dot, so it reads as a bump on it
+		centres = (QPointF(0, 0), QPointF(0, gap))
+		extent = QPainterPath()
+		for c in centres:
+			extent.addEllipse(c, reach + nodule, reach + nodule)
+		ctx = self._gooContext(extent, h, supersample=1)   # small and slow: device resolution is plenty for a dot
+		frames = ORBIT_BOTTOM_S * ORBIT_FPS
+		made = SimpleNamespace(key=key, effect=effect, stack=tuple(self.stack), ctx=ctx, baked=[None] * frames, frames=frames,
+		                       stop=threading.Event(), origin=centres[0], pixmaps={}, lit=None)
+
+		def outline(k: int) -> QPainterPath:
+			path = QPainterPath()
+			for c in centres:
+				path.addEllipse(c, radius, radius)
+			for c, period in zip(centres, (ORBIT_TOP_S, ORBIT_BOTTOM_S)):
+				angle = 2 * math.pi * ((k / ORBIT_FPS) % period) / period   # clockwise from 12 o'clock
+				path.addEllipse(QPointF(c.x() + reach * math.sin(angle), c.y() - reach * math.cos(angle)), nodule, nodule)
+			return path
+
+		def make(k: int):
+			letters = ctx.mask(outline(k))
+			shape = _gooField(letters, effect, ctx.px) if effect.model == 'field' else _gooRamp(letters, effect, ctx.px)
+			blob, core = shape(0.0)
+			blob = self._gooFinish(ctx, blob, core)
+			made.baked[k] = self._gooBake(ctx, blob) or blob
+
+		make(0)   # the colon is never missing while the rest is made
+
+		def work():
+			try:
+				for k in range(1, frames):
+					if made.stop.is_set():
+						return
+					make(k)
+					time.sleep(0.04)   # the minute is long: a frame at a time keeps the GUI thread's share
+			except Exception:  # noqa: BLE001 - the colon then stays a still
+				import traceback
+				traceback.print_exc()
+
+		threading.Thread(target=work, name='goo-orbit', daemon=True).start()
+		return made
+
+	def prebakeTransition(self, old: QPainterPath, new: QPainterPath, frames: int, blur: float, morph: str):
+		"""Make the geometry of a change from `old` to `new` on a worker, ahead of the change: the shapes and normal
+		maps of every frame (`gooTransition`'s `bake`), none of it lit. Returns what `_Goo.begin` takes when the change
+		comes and the outlines are what was expected (`valuechange._Goo._takeMelt`), or None if this is not a goo."""
+		import threading
+		from types import SimpleNamespace
+		old, new = self.silhouette(old), self.silhouette(new)
+		built = self.gooTransition(old, new, frames, blur, morph)
+		if built is None:
+			return None
+		picture, ctx = built
+		melt = SimpleNamespace(layer=self, effect=self.effect, built=built, morph=morph, frames=frames, stop=threading.Event(),
+		                       old=old.boundingRect(), new=new.boundingRect(), ink=QColor(ctx.ink), failed=False, made=time.monotonic())
+
+		def work():
+			try:
+				for i in range(frames):
+					if melt.stop.is_set():
+						return
+					picture.bake(i)
+			except Exception:  # noqa: BLE001 - the change then makes its frames when it comes, as before
+				melt.failed = True
+
+		threading.Thread(target=work, name='goo-bake', daemon=True).start()
+		return melt
 
 	def hoverLift(self) -> float:
 		"""How far the hovering blob is lifted now, in the text's units (0 when it does not hover)."""
@@ -821,6 +1096,15 @@ class TextEffectLayer:
 		inside = distance_transform_edt(blob > 0.5) + (blob - 0.5).clip(-0.5, 0.5)   # sub-pixel from the soft edge
 		if effect.core is not None and effect.coreAmount > 0:
 			rgb = self._gooCore(rgb, inside, effect, px)
+		nx, ny, nz = self._gooNormals(inside, effect, bevel, px, dome)
+		return self._gooShade(rgb, nx, ny, nz, effect, bevel, tint)
+
+	@staticmethod
+	def _gooNormals(inside, effect: TextEffect, bevel: Optional[TextEffect], px: float, dome: float):
+		"""The dome's unit normals (nx, ny, nz) from each pixel's depth into the blob. No light in it: this is the
+		normal map, the half of the shading that never changes with the sun."""
+		import numpy as np
+		from scipy.ndimage import gaussian_filter
 		u = np.clip(inside / dome, 0.0, 1.0)
 		z = effect.relief * dome * np.sqrt(np.clip(1.0 - (1.0 - u) ** 2, 0.0, 1.0))
 		soft = 0.18 * dome + (bevel.spread * px if bevel is not None else 0.0)
@@ -828,7 +1112,12 @@ class TextEffectLayer:
 			z = gaussian_filter(z, soft)   # takes the crease off the middle of each stroke
 		gy, gx = np.gradient(z)
 		norm = np.sqrt(gx * gx + gy * gy + 1.0)
-		nx, ny, nz = -gx / norm, -gy / norm, 1.0 / norm
+		return -gx / norm, -gy / norm, 1.0 / norm
+
+	def _gooShade(self, rgb, nx, ny, nz, effect: TextEffect, bevel: Optional[TextEffect], tint=(1.0, 1.0, 1.0)):
+		"""Light a surface of unit normals: the part of `_gooSurface` that follows the light, one result per normal
+		(so it can run on a small table of normals instead of every pixel; see `_gooLitTable`)."""
+		import numpy as np
 		lx, ly, lz, strength = self._gooLightVector(bevel if bevel is not None else effect)
 		lambert = nx * lx + ny * ly + nz * lz
 		shade = (lambert - lz)          # 0 on the flat top, above it toward the light, below it away

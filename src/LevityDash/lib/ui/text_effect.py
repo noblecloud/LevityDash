@@ -57,7 +57,7 @@ GOO_MODELS = ('field', 'ramp')
 GOO_SHADINGS = ('surface', 'strips')
 _KEYS = {'style', 'depth', 'softness', 'spread', 'light', 'color', 'strength', 'wobble', 'wobble-speed', 'wobble-size', 'edge', 'cut', 'range', 'blur', 'erode', 'liquidity', 'viscosity', 'blur-shape', 'blur-aspect', 'smooth',
          'model', 'merge', 'round', 'finish-cut', 'finish-range', 'supersample', 'shading', 'gloss', 'shine', 'rim', 'ambient',
-         'dome', 'relief', 'wobble-frames', 'float', 'float-period', 'core', 'core-depth', 'core-amount'}
+         'dome', 'relief', 'wobble-frames', 'float', 'float-period', 'core', 'core-depth', 'core-amount', 'orbit'}
 
 
 @dataclass(frozen=True)
@@ -101,6 +101,7 @@ class TextEffect:
 	core: Any = None          # goo surface: a colour the middle of the blob glows toward (a lava lamp); the edges keep the ink
 	coreDepth: float = 0.14   # goo surface: how far in from the edge the core colour is reached, a share of the height
 	coreAmount: float = 1.0   # goo surface: how far toward `core` the middle goes, 0-1
+	orbit: float = 0.0        # goo, a clock's colon: the size of the nodules that circle its two dots (every 15 s the top one, every 60 s the bottom one), a share of a dot's radius; 0 is none
 
 	def __post_init__(self):
 		if self.depth is None:
@@ -193,7 +194,7 @@ class TextEffect:
 		                           ('shading', 'shading', 'surface'), ('gloss', 'gloss', 0.0), ('shine', 'shine', 0.6), ('rim', 'rim', 0.0),
 		                           ('ambient', 'ambient', 0.0), ('dome', 'dome', None), ('relief', 'relief', 0.6), ('wobble-frames', 'wobbleFrames', 10),
 		                           ('float', 'hover', 0.0), ('float-period', 'hoverPeriod', 6.0), ('core', 'core', None),
-		                           ('core-depth', 'coreDepth', 0.14), ('core-amount', 'coreAmount', 1.0)):
+		                           ('core-depth', 'coreDepth', 0.14), ('core-amount', 'coreAmount', 1.0), ('orbit', 'orbit', 0.0)):
 			if self.style == 'goo' and getattr(self, attr) != default:
 				out[key] = getattr(self, attr)
 		return self.style if len(out) == 1 else out
@@ -282,6 +283,8 @@ def parse(value: Any) -> Optional[TextEffect]:
 				raise ValueError('text-effect core-depth must be above 0')
 		if 'core-amount' in value:
 			fields['coreAmount'] = _share(value['core-amount'], 'core-amount')
+		if 'orbit' in value:
+			fields['orbit'] = _share(value['orbit'], 'orbit', 2.0)
 		if value.get('core') is not None:
 			fields['core'] = value['core']
 		if 'float-period' in value:
