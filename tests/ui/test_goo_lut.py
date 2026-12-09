@@ -31,3 +31,31 @@ def test_lut_matches_per_pixel_lighting(dashboard):
 		diff = np.abs(fast - slow)
 		assert diff.mean() < 0.01, f'frame {i}: mean {diff.mean():.4f}'
 		assert diff.max() < 0.25, f'frame {i}: max {diff.max():.4f}'
+
+
+def test_the_change_is_made_ahead_and_found_by_the_tick(dashboard):
+	from PySide6.QtTest import QTest
+	from LevityDash import LevityDashboard
+	from LevityDash.lib.ui.frontends.PySide.Modules.Displays import DateTime as DT
+	box = Panel(parent=dashboard.scene.base, geometry={'x': '0%', 'y': '0%', 'width': '80%', 'height': '60%'})
+	item = ClockComponent(box, format='%-I:%M', **{'change-animation': 'blob 300ms', 'text-effect': [{'style': 'goo', 'spread': 0.012}, {'style': 'bevel'}]})
+	text = item.textBox
+	original = DT.strftime
+	try:
+		DT.strftime = lambda fmt: '10:45'
+		LevityDashboard.clock.minute.emit(0)
+		QTest.qWait(300)
+		shown = text.path().boundingRect()
+		assert text.prebakeChange('10:46')
+		assert text.path().boundingRect() == shown, 'the dry run changed the item'
+		assert text._specText is None
+		melt = text._melt
+		melt.built[0].bake(melt.frames - 1)   # the worker is making these; either way it is made by now
+		DT.strftime = lambda fmt: '10:46'
+		LevityDashboard.clock.minute.emit(0)
+		QTest.qWait(200)
+		animator = text._changeAnimator
+		assert animator is not None and animator.effect is not None, 'no change ran'
+		assert animator.effect._melt is melt, 'the tick did not take the baked change'
+	finally:
+		DT.strftime = original

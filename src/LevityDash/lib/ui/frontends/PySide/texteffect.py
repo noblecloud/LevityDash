@@ -849,7 +849,18 @@ class TextEffectLayer:
 			blob, core = shape(0.0)
 			return self._gooFinish(ctx, blob, core)
 
-		shapes = Morph(morph, shaped(old), shaped(new), ctx.px, blur)
+		import threading
+		made: list = []
+		lock = threading.Lock()
+
+		def getShapes():
+			# The distance fields of both outlines are the slow part: made on first use, wherever that is (a worker
+			# making the frames ahead of the tick, or the tick).
+			with lock:
+				if not made:
+					made.append(Morph(morph, shaped(old), shaped(new), ctx.px, blur))
+				return made[0]
+
 		split = effect.hover > 0
 		baked: dict = {}
 
@@ -858,7 +869,7 @@ class TextEffectLayer:
 			for the moment the frame is shown. The blob itself when this goo cannot be lit from normals."""
 			frame = baked.get(i)
 			if frame is None:
-				blob = shapes.shape(i / (frames - 1))
+				blob = getShapes().shape(i / (frames - 1))
 				frame = baked[i] = self._gooBake(ctx, blob) or blob
 			return frame
 
@@ -880,6 +891,32 @@ class TextEffectLayer:
 		picture.frames = frames
 		picture.arrays, picture.pixmaps = arrays, pixmaps
 		return picture, ctx
+
+	def prebakeTransition(self, old: QPainterPath, new: QPainterPath, frames: int, blur: float, morph: str):
+		"""Make the geometry of a change from `old` to `new` on a worker, ahead of the change: the shapes and normal
+		maps of every frame (`gooTransition`'s `bake`), none of it lit. Returns what `_Goo.begin` takes when the change
+		comes and the outlines are what was expected (`valuechange._Goo._takeMelt`), or None if this is not a goo."""
+		import threading
+		from types import SimpleNamespace
+		old, new = self.silhouette(old), self.silhouette(new)
+		built = self.gooTransition(old, new, frames, blur, morph)
+		if built is None:
+			return None
+		picture, ctx = built
+		melt = SimpleNamespace(layer=self, effect=self.effect, built=built, morph=morph, frames=frames, stop=threading.Event(),
+		                       old=old.boundingRect(), new=new.boundingRect(), ink=QColor(ctx.ink), failed=False, made=time.monotonic())
+
+		def work():
+			try:
+				for i in range(frames):
+					if melt.stop.is_set():
+						return
+					picture.bake(i)
+			except Exception:  # noqa: BLE001 - the change then makes its frames when it comes, as before
+				melt.failed = True
+
+		threading.Thread(target=work, name='goo-bake', daemon=True).start()
+		return melt
 
 	def hoverLift(self) -> float:
 		"""How far the hovering blob is lifted now, in the text's units (0 when it does not hover)."""

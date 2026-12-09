@@ -31,6 +31,7 @@ from LevityDash.lib.ui.frontends.PySide.Modules.Displays.curvetext import WarpSp
 
 from LevityDash.lib.ui import UILogger as log
 log = log.getChild(__name__)
+_MISSING = object()
 
 if TYPE_CHECKING:
 	from LevityDash.lib.ui.frontends.PySide.app import LevityScene
@@ -1804,15 +1805,17 @@ class Text(QGraphicsPathItem):
 				group.mark_dirty()
 
 	def _update_path(self, /, update_others: bool = False) -> QRectF:
-		before = self._changeBefore() if self._effectiveChange() is not None else None
-		self.resetTransform()
-		self._pickAlternate()
+		speculative = self._specText is not None
+		before = self._changeBefore() if not speculative and self._effectiveChange() is not None else None
+		if not speculative:
+			self.resetTransform()
+			self._pickAlternate()
 		font = self.font()
 		if self._fontAxes is not None:
 			self._applyCorner(font)
 		fm = QFontMetricsF(font)
 
-		text = self.text if self.icon is None else str(self.icon)
+		text = (self._specText if speculative else self.text) if self.icon is None else str(self.icon)
 
 		path = QPainterPath()  # The actual path of the text
 		path.setFillRule(Qt.WindingFill)
@@ -2096,6 +2099,8 @@ class Text(QGraphicsPathItem):
 		self._cornerBaked = False
 		if self._cornerWidth > 0:
 			path = self._bakeCorner(path)
+		if speculative:
+			return path
 		self.setPath(path)
 		parts, offset = self.__dict__.pop('_pendingParts', ({}, None))
 		self._applyVectorParts(parts, offset)
@@ -2114,6 +2119,56 @@ class Text(QGraphicsPathItem):
 			group.mark_dirty()
 
 		return newTextRect
+
+	_specText: Optional[str] = None
+
+	def prebakeChange(self, text: str) -> bool:
+		"""Make the geometry of the change to `text` ahead of it, on a worker (`TextEffectLayer.prebakeTransition`), when
+		this text melts: the clock's next minute is known a minute early. The change that follows finds it and has
+		only the lighting left to do. False when there is nothing to make ahead."""
+		from LevityDash.lib.ui.frontends.PySide import valuechange
+		spec = self._effectiveChange()
+		if spec is None or spec.stagger or not valuechange.enabled() or self.scene() is None or not self.isVisible() or self.path().isEmpty():
+			return False
+		layer = next((l for l in self._effectLayers if l.effect is not None and l.effect.style == 'goo'), None)
+		if layer is None:
+			return False
+		if (animator := self._changeAnimator) is None:
+			animator = self._changeAnimator = valuechange.ChangeAnimator(self)
+		cls = valuechange.EFFECTS.get(animator.plan(spec))
+		if cls is None or not issubclass(cls, valuechange._Goo):
+			return False
+		new = self.speculativePath(text)
+		if new is None or new.isEmpty():
+			return False
+		frames = max(8, min(16, int(spec.duration * 24)))
+		if (previous := self.__dict__.pop('_melt', None)) is not None:
+			previous.stop.set()
+		melt = layer.prebakeTransition(QPainterPath(self.path()), new, frames, cls.BLUR, cls.MORPH)
+		if melt is None:
+			return False
+		self._melt = melt
+		return True
+
+	def speculativePath(self, text: str) -> Optional[QPainterPath]:
+		"""The outline `text` would have in this item's own coordinates (what `path()` would hold after the next
+		`updateText`, before the fit's transform), made without changing the item: nothing is set, shown or refitted,
+		and what the layout stored on the way is put back. For work that is done ahead of a change (`prebakeChange`)."""
+		if self.icon is not None:
+			return None
+		saved = dict(self.__dict__)
+		self._specText = text
+		try:
+			return self._update_path()
+		except Exception:  # noqa: BLE001 - nothing to bake ahead; the change is made when it comes
+			return None
+		finally:
+			now = self.__dict__
+			for key in [k for k in now if k not in saved]:
+				del now[key]
+			for key, value in saved.items():
+				if now.get(key, _MISSING) is not value:
+					now[key] = value
 
 	def updateText(self, *_ignored):
 		# Tolerates extra positional args from both call conventions that reach

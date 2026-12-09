@@ -1,3 +1,4 @@
+import os
 import re
 from functools import cached_property
 from platform import system as syscheck
@@ -7,6 +8,7 @@ from typing import ClassVar, List
 from PySide6.QtCore import QRectF, Qt, QTimer, Signal
 from PySide6.QtGui import QColor, QPainterPath, QPen
 from PySide6.QtWidgets import QGraphicsPathItem
+from shiboken6 import isValid
 from PySide6.QtWidgets import QDialog, QInputDialog
 from datetime import datetime, timedelta
 from time import strftime
@@ -82,6 +84,46 @@ class ClockComponent(Label, tag=...):
 		# rebuild stopped the `change-animation` the first one had just started (same text, nothing to animate).
 		super(ClockComponent, self).__init__(parent, *args, **kwargs)
 
+	#: Seconds after a tick that the next change's geometry is made (the melt's shapes and normal maps, on a worker).
+	BAKE_AFTER = float(os.environ.get('LEVITY_MELT_BAKE_AFTER', '12'))
+
+	def textAt(self, extra: float) -> str:
+		"""What the clock will read `extra` seconds from now (its offset included), filters applied."""
+		box = self.textBox
+		moment = datetime.now().astimezone() + timedelta(seconds=self.offsetSeconds + extra)
+		text = formatTime(self.format, moment) if '%{' in self.format else moment.strftime(self.format)
+		for filterFunc in box.enabledFilters:
+			text = filterFunc(text)
+		return text
+
+	def _scheduleBake(self):
+		"""Make the next change ahead of it, `BAKE_AFTER` seconds from now: its text is known, so the melt's shapes and
+		normal maps are made on a worker in the quiet before the tick and the tick only lights them."""
+		if self.BAKE_AFTER <= 0 or self.timer is LevityDashboard.clock.second:
+			return
+		timer = self.__dict__.get('_bakeTimer')
+		if timer is None:
+			timer = self._bakeTimer = QTimer()   # a graphics item is not a QObject: the timer is held, not parented
+			timer.setSingleShot(True)
+			timer.timeout.connect(self._bake)
+		timer.start(int(self.BAKE_AFTER * 1000))
+
+	def _bake(self):
+		box = self.textBox
+		if not isValid(box) or box.scene() is None:
+			return
+		now = datetime.now()
+		if self.timer is LevityDashboard.clock.minute:
+			wait = 60 - (now.second + now.microsecond / 1e6)
+		else:
+			wait = 3600 - (now.minute * 60 + now.second + now.microsecond / 1e6)
+		try:
+			text = self.textAt(wait + 0.5)
+		except Exception:  # noqa: BLE001 - a format this cannot read ahead is made when it comes
+			return
+		if text and text != getattr(box, '_builtText', None):
+			box.prebakeChange(text)
+
 	def connectTimer(self):
 		connectSignal(self.timer, self.setTime)
 
@@ -116,6 +158,7 @@ class ClockComponent(Label, tag=...):
 		before = getattr(box, '_laidOutLength', None)
 		box._tickText = shown
 		self.textBox.updateText()
+		self._scheduleBake()
 		box._laidOutLength = now = len(shown if shown is not None else (box.text or ''))
 		# A time sized by its text in a flex stack (`basis: auto`, no `format-hint`) grows a digit at 10:00 and loses
 		# one at 1:00: the stack shares the line again so the group stays centred on what is drawn.
@@ -136,6 +179,7 @@ class ClockComponent(Label, tag=...):
 	@format.after
 	def format(self):
 		self.textBox.updateText()
+		self._scheduleBake()
 
 	_offset: float = 0.0
 
