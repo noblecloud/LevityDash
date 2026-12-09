@@ -1,2 +1,7 @@
 ## 2026-12-08T13:30:00Z claude
 - created from Neal's ask; numbers from .tasks/20 log. Not started.
+## 2026-12-09 claude
+- Neal said yes to moving the sky to another process (via the repaint thread). Built the smallest slice: `[Sky] sky-process = true` / `LEVITY_SKY_PROCESS=1` (opt-in). `canvas/skyproc.py` is a child (`python -P skyproc.py SHADER.qsb`, PySide6 only) that draws the cloud pass (ground + clouds.frag at clouds-scale) and sends the picture back over pipes. The GUI asks for the NEXT frame right after drawing one (clock advanced one interval), keeps the finished picture, and draws it at the same due moment the in-process pass would have run, so its Canvas Painter passes keep their old order. First frame, a resize, or a dead/stuck child (60 s): drawn in-process as before.
+- Not moved: stars, contrails, glass faces, glass-source blend, snapshot grab. Those stay in the GUI widget (cheap blits).
+- Container notes: an image added to Canvas Painter AFTER an offscreen pass began, or a frame drawn out of cadence, segfaulted in QRhi (llvmpipe); drawing at due time fixed it. Child frame at 280x146 matched in-process clouds by eye; accumulated sky showed faint ghosts in a fast-cadence harness, check on lev.
+- To measure on lev: `[Sky] sky-process = true`, then stall log + LEVITY_SAMPLE; expect `QRhi::endOffscreenFrame` gone from the main thread. macOS child: sets QT_MAC_DISABLE_FOREGROUND_APPLICATION_TRANSFORM (no Dock icon); its window is parked at -30000,-30000, unverified on macOS.

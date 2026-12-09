@@ -105,6 +105,8 @@ def settings() -> dict:
 		values['contrails'] = _flag(config.get('Sky', 'contrails', fallback=None), True)
 		values['grid'] = _flag(config.get('Sky', 'grid', fallback=None), False)
 		values['glass-cache'] = _flag(os.environ.get('LEVITY_GLASS_CACHE') or config.get('Sky', 'glass-cache', fallback=None), False)
+		# The cloud pass drawn by a child process, handed back as a picture (`skyproc.py`): the main thread no longer waits for it.
+		values['sky-process'] = _flag(os.environ.get('LEVITY_SKY_PROCESS') or config.get('Sky', 'sky-process', fallback=None), False)
 		values['gpu-glass'] = _flag(os.environ.get('LEVITY_GPU_GLASS') or config.get('Sky', 'gpu-glass', fallback=None), False)
 		# Each card's GPU glass kept as a picture, redrawn only when the card or the sky picture changes (default on).
 		values['glass-card-cache'] = _flag(os.environ.get('LEVITY_GLASS_CARD_CACHE') or config.get('Sky', 'glass-card-cache', fallback=None), True)
@@ -259,6 +261,13 @@ class CloudSky(QObject):
 		self._pixels = QSize()
 		self._fresh = True
 		self._ground = None  # (key, QCanvasImage)
+		self._groundQ = None  # the same ground as a QImage
+		self._proc = None
+		self._procImage = None
+		self._procPicture = None
+		self._procGroundKey = None
+		if self.o.get('sky-process'):
+			self._startProcess()
 		self._groundPending = None  # (key, QImage) made on the GUI thread, uploaded in prePaint
 		self._stars = None
 		self._starsPending = None
@@ -489,6 +498,7 @@ class CloudSky(QObject):
 		for old in (self._ground, self._stars):
 			if old is not None:
 				painter.removeImage(old[1])
+		self._groundQ = ground  # the child process draws the clouds over this
 		self._ground = (key, painter.addImage(ground))
 		self._stars = (key, painter.addImage(stars))
 
@@ -520,18 +530,24 @@ class CloudSky(QObject):
 		return max(0.0, min(3.0, (self.inputs.get('windSpeed') or 0.0) / 12.0))
 
 	def _setSky(self, w, h, mode=2):
+		data = self._skyData(w, h, mode)
+		self.brush.setData1(QVector4D(*data[0]))
+		self.brush.setData2(QVector4D(*data[1]))
+		self.brush.setData3(QVector4D(*data[2]))
+		self.brush.setData4(QVector4D(*data[3]))
+
+	def _skyData(self, w, h, mode=2):
+		"""The shader's four vec4 slots for a cloud frame, as tuples (the child process takes them as they are)."""
 		packed, (low, mid, high, storm) = self._types(mode)
 		sunAz = math.radians(((self.sunAz - self.facing) + 180.0) % 360.0 - 180.0)
 		sunEl = math.radians(self.inputs.get('sun') or 0.0)
 		wind = self._windAngle()
-		self.brush.setData1(QVector4D(w, h, self.o['clouds-wisp'], self._viewCode()))
-		self.brush.setData2(QVector4D(sunAz, sunEl, wind, self._windSpeed()))
-		self.brush.setData3(QVector4D(low, mid, high, storm))
 		clear = max(0.0, min(0.49, self.o.get('clouds-clear', 0.0)))
 		# The window closes as the sky fills: a hole in an overcast deck reads as a void (Neal, 12-06). Full
 		# window up to half cover, none at 90%, judged on the thickest layer.
 		clear *= 1.0 - _smooth01((max(low, mid, high) - 0.5) / 0.4)
-		self.brush.setData4(QVector4D(packed, clear, clear * 0.6, self.clock))
+		return ((w, h, self.o['clouds-wisp'], self._viewCode()), (sunAz, sunEl, wind, self._windSpeed()),
+		        (low, mid, high, storm), (packed, clear, clear * 0.6, self.clock))
 
 	def prePaint(self, widget, painter):
 		self._prePaint(widget, painter)
@@ -657,17 +673,13 @@ class CloudSky(QObject):
 		# anything repainted it. Until the next frame is due, put the kept picture through a cheap blit instead (a
 		# prePaint that paints nothing makes Canvas Painter ask for another frame at once).
 		if not self._fresh and now < self._nextFrame:
-			w, h = self._pixels.width(), self._pixels.height()
-			rect = QRectF(0, 0, w, h)
-			if self._accumImage is not None:
-				# Into the scratch canvas, which the next frame redraws whole: drawing the kept picture onto itself read
-				# and wrote one texture in a pass (Qt warned on every repaint, and a merged frame repaints often).
-				self.beginCanvasPainting(self._scratch)
-				painter.resetTransform()
-				painter.setGlobalAlpha(1.0)
-				painter.drawImage(self._accumImage, rect)
-				self.endCanvasPainting()
+			self._blitKept(painter)
 			return
+		# With the sky process the clouds were drawn ahead of time: the picture is taken now, when the frame is due, so
+		# this layer's GPU passes run in the same order as when it draws them itself. No picture yet: draw them here.
+		frame, picture = self._procTake(), None
+		if frame is not None:
+			picture = painter.addImage(frame)
 		self._nextFrame = now + 1.0 / max(0.01, self.o['clouds-fps'])
 		w, h = self._pixels.width(), self._pixels.height()
 		rect = QRectF(0, 0, w, h)
@@ -678,11 +690,14 @@ class CloudSky(QObject):
 		self.beginCanvasPainting(self._scratch)
 		painter.resetTransform()
 		painter.setGlobalAlpha(1.0)
-		if self._ground is not None:
-			painter.drawImage(self._ground[1], rect)
-		self._setSky(w, h, 2)
-		painter.setFillStyle(self.brush)
-		painter.fillRect(rect)
+		if picture is not None:
+			painter.drawImage(picture, rect)
+		else:
+			if self._ground is not None:
+				painter.drawImage(self._ground[1], rect)
+			self._setSky(w, h, 2)
+			painter.setFillStyle(self.brush)
+			painter.fillRect(rect)
 		self.endCanvasPainting()
 		self.beginCanvasPainting(self._accum)
 		painter.resetTransform()
@@ -697,8 +712,82 @@ class CloudSky(QObject):
 		self.frameId += 1
 		self._composeSnapshot(painter)
 		self._noteFrame(now)
+		if picture is not None:
+			self.procFrames += 1
+			if self._procPicture is not None:
+				painter.removeImage(self._procPicture)
+			self._procPicture = picture
+		if self._proc is not None and self._proc.ready:
+			self._procAsk(self._proc)  # the next frame, drawn while this one is shown
+
+	def _blitKept(self, painter):
+		"""No new cloud frame: put the kept picture through a cheap blit (a prePaint that paints nothing makes Canvas
+		Painter ask for another frame at once)."""
+		w, h = self._pixels.width(), self._pixels.height()
+		rect = QRectF(0, 0, w, h)
+		if self._accumImage is not None:
+			# Into the scratch canvas, which the next frame redraws whole: drawing the kept picture onto itself read
+			# and wrote one texture in a pass (Qt warned on every repaint, and a merged frame repaints often).
+			self.beginCanvasPainting(self._scratch)
+			painter.resetTransform()
+			painter.setGlobalAlpha(1.0)
+			painter.drawImage(self._accumImage, rect)
+			self.endCanvasPainting()
+
+	# -- the cloud pass in a child process (`skyproc.py`) --------------------------------------------------------
+
+	def _startProcess(self):
+		try:
+			from .skyproc import SkyProcess
+			self._proc = SkyProcess(self._procFrame, self._procDied, str(SHADER))
+			log.info('clouds: the cloud pass runs in a child process')
+		except Exception as error:  # noqa: BLE001 - the sky draws its own clouds instead
+			self._proc = None
+			log.warning(f'sky process did not start ({error!r}); the clouds are drawn in this process')
+
+	def _procFrame(self, image):
+		if image is not None:
+			self._procImage = image  # kept until the frame is due (`_procTake`); a repaint now would only blit
+
+	def _procTake(self):
+		"""The child's picture for this frame, or None (not ready, not back yet, or drawn for another window size)."""
+		image, self._procImage = self._procImage, None
+		if image is None or self._proc is None or not self._proc.ready:
+			return None
+		if image.width() != self._pixels.width() or image.height() != self._pixels.height():
+			return None
+		return image
+
+	def _procDied(self):
+		proc, self._proc = self._proc, None
+		if proc is not None:
+			proc.close()
+			log.warning('the sky process stopped; the clouds are drawn in this process again')
+		self._procImage = None
+		self.update()
+
+	def _procAsk(self, proc):
+		"""Ask for the next frame, as it will be when it is due: the clock moved on by one interval."""
+		if proc.stuck():
+			self._procDied()
+			return
+		w, h = self._pixels.width(), self._pixels.height()
+		if self._ground is None or self._groundQ is None:
+			return
+		ground = None
+		if self._procGroundKey != self._ground[0]:
+			ground = bytes(self._groundQ.constBits())[:w * h * 4]
+		clock = self.clock
+		self.clock = clock + max(0.0, self.o['clouds-drift']) / max(0.01, self.o['clouds-fps'])
+		try:
+			data = self._skyData(w, h, 2)
+		finally:
+			self.clock = clock
+		if proc.request(w, h, data, ground) and ground is not None:
+			self._procGroundKey = self._ground[0]
 
 	frameId = 0
+	procFrames = 0  # cloud frames drawn by the sky process
 	_glassAt = 0.0
 	_snap = None
 
