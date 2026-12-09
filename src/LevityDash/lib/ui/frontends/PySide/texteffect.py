@@ -1198,11 +1198,14 @@ class TextEffectLayer:
 		                       old=old.boundingRect(), new=new.boundingRect(), ink=QColor(ctx.ink), failed=False, made=time.monotonic())
 
 		def work():
+			_backgroundThread()
 			try:
-				for i in range(frames):
-					if melt.stop.is_set():
-						return
-					picture.bake(i)
+				with _ORBIT_WORKER:   # one bake at a time with the colon's: the GUI thread and the board come first
+					for i in range(frames):
+						if melt.stop.is_set():
+							return
+						picture.bake(i)
+						time.sleep(0.04)   # spread over the minute instead of one burst
 			except Exception:  # noqa: BLE001 - the change then makes its frames when it comes, as before
 				melt.failed = True
 
