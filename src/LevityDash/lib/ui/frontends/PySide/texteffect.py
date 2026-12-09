@@ -269,6 +269,8 @@ def _shift2d(a, sx: int, sy: int):
 #: `LEVITY_ASYNC_GOO=0` builds a still goo on the GUI thread again.
 import os as _os
 ASYNC_GOO = _os.environ.get('LEVITY_ASYNC_GOO', '1') != '0'
+#: `LEVITY_GOO_LUT=0` lights every pixel of a change animation's frames again, instead of from the normal map.
+LUT_SHADING = _os.environ.get('LEVITY_GOO_LUT', '1') != '0'
 #: `LEVITY_CHANGE_LOG=1`: one warning line per timed step of a change (rebuild, transition setup, landing, the clock's tick).
 CHANGE_LOG = _os.environ.get('LEVITY_CHANGE_LOG', '0') not in ('', '0')
 
@@ -698,10 +700,13 @@ class TextEffectLayer:
 
 	def _gooArrays(self, ctx, blob, split: bool = False):
 		"""The numpy half of `_gooPicture`: (body, ground or None) as float RGBA arrays. Touches no Qt object that
-		is not already read, so a change animation can make its frames on a worker thread."""
+		is not already read, so a change animation can make its frames on a worker thread. `blob` is the finished
+		shape, or a `_gooBake` of it, lit from its normal map."""
 		import numpy as np
 		from LevityDash.lib.ui.raised import _blur
 		effect, bevel, shadow, ink, px = ctx.effect, ctx.bevel, ctx.shadow, ctx.ink, ctx.px
+		if not isinstance(blob, np.ndarray):
+			return self._gooLit(ctx, blob, split)
 		H, W = blob.shape
 		rgb = np.empty((H, W, 3), np.float32)
 		rgb[:] = (ink.redF(), ink.greenF(), ink.blueF())
@@ -709,11 +714,22 @@ class TextEffectLayer:
 			rgb = self._gooSurface(rgb, blob, effect, bevel, px, ctx.tint)
 		elif bevel is not None:
 			rgb = self._gooStrips(rgb, blob, bevel, px)
-		out = np.zeros((H, W, 4), np.float32)
+		cast = None
 		if shadow is not None:
-			sl = self._lightFor(shadow)
 			sx, sy = round(ctx.offset.x() * ctx.scale * ctx.ss), round(ctx.offset.y() * ctx.scale * ctx.ss)
-			cast = _blur(_shift2d(blob, sx, sy), max(1.0, ctx.soft * px)) * min(1.0, 0.8 * shadow.strength * lightlib.shadowStrength(sl))
+			cast = _blur(_shift2d(blob, sx, sy), max(1.0, ctx.soft * px))
+		return self._gooCompose(ctx, rgb, blob, cast, split)
+
+	def _gooCompose(self, ctx, rgb, blob, cast, split: bool):
+		"""Lit colour, blob and the shadow's strength (`cast`, None for no shadow) as premultiplied float RGBA:
+		(body, ground or None)."""
+		import numpy as np
+		effect, shadow, ink = ctx.effect, ctx.shadow, ctx.ink
+		H, W = blob.shape
+		out = np.zeros((H, W, 4), np.float32)
+		if shadow is not None and cast is not None:
+			sl = self._lightFor(shadow)
+			cast = cast * min(1.0, 0.8 * shadow.strength * lightlib.shadowStrength(sl))
 			sc = _colour(shadow.color, QColor(0, 0, 0))
 			out[..., 0], out[..., 1], out[..., 2] = sc.redF() * cast, sc.greenF() * cast, sc.blueF() * cast
 			out[..., 3] = cast
@@ -729,6 +745,68 @@ class TextEffectLayer:
 			# `strength` is the blob's opacity: below 1 it lets the dashboard background through, as one picture.
 			out *= alpha
 		return out, ground
+
+	#: The normals' table is this many cells on a side. Specular power tops out near 300, a lobe about 0.06 wide.
+	LUT = 128
+
+	def _gooBake(self, ctx, blob):
+		"""The light-independent half of a goo frame, so it can be made ahead and lit when it is shown: the blob, its
+		normal map as one index into a table of normals (`LUT` squared) per pixel, and the shadow's blur (the
+		light only shifts it). None when this goo's shading is not a function of the normal alone (a core, the
+		bevel's strips, a flat ink): `_gooArrays` then lights the plain blob as before."""
+		import numpy as np
+		from scipy.ndimage import distance_transform_edt
+		from types import SimpleNamespace
+		from LevityDash.lib.ui.raised import _blur
+		effect, bevel, shadow, px = ctx.effect, ctx.bevel, ctx.shadow, ctx.px
+		surface = bevel is not None and effect.shading == 'surface' or effect.gloss > 0 or effect.rim > 0 or effect.core is not None
+		if not surface or (effect.core is not None and effect.coreAmount > 0) or not LUT_SHADING:
+			return None
+		dome = max(1.5, (effect.dome if effect.dome is not None else 1.7 * (bevel.depth if bevel is not None else 0.04)) * px)
+		inside = distance_transform_edt(blob > 0.5) + (blob - 0.5).clip(-0.5, 0.5)
+		nx, ny, nz = self._gooNormals(inside, effect, bevel, px, dome)
+		n = self.LUT
+		ix = np.rint((np.clip(nx, -1, 1) * 0.5 + 0.5) * (n - 1)).astype(np.uint16)
+		iy = np.rint((np.clip(ny, -1, 1) * 0.5 + 0.5) * (n - 1)).astype(np.uint16)
+		cast = _blur(blob, max(1.0, ctx.soft * px)) if shadow is not None else None
+		return SimpleNamespace(blob=blob, index=iy * n + ix, cast=cast)
+
+	def _gooLitTable(self, ctx):
+		"""What the surface looks like for every normal, in the light of now: the shading of `_gooSurface` on an
+		n-by-n grid of (nx, ny), flattened to rows of RGB. Made again when the light has moved."""
+		import numpy as np
+		effect, bevel = ctx.effect, ctx.bevel
+		lv = self._gooLightVector(bevel if bevel is not None else effect)
+		key = (tuple(round(v, 3) for v in lv), tuple(round(v, 3) for v in ctx.tint))
+		cached = getattr(ctx, 'litTable', None)
+		if cached is not None and cached[0] == key:
+			return cached[1]
+		n = self.LUT
+		axis = np.linspace(-1.0, 1.0, n, dtype=np.float32)
+		gx, gy = np.meshgrid(axis, axis)   # table[iy, ix]
+		gz = np.sqrt(np.clip(1.0 - gx * gx - gy * gy, 0.0, 1.0))
+		ink = ctx.ink
+		rgb = np.empty((n, n, 3), np.float32)
+		rgb[:] = (ink.redF(), ink.greenF(), ink.blueF())
+		table = self._gooShade(rgb, gx, gy, gz, effect, bevel, ctx.tint).reshape(n * n, 3)
+		ctx.litTable = (key, table)
+		return table
+
+	def _gooLit(self, ctx, baked, split: bool):
+		"""A frame from its `_gooBake`: one lookup per pixel in the lit table, the shadow shifted to where the light
+		throws it now, then composed. A few ms where lighting the whole picture was tens."""
+		import numpy as np
+		rgb = self._gooLitTable(ctx)[baked.index]
+		cast = None
+		if baked.cast is not None:
+			saved, self.effect = self.effect, ctx.shadow
+			try:
+				offset = self._offset(self._lightFor(ctx.shadow), ctx.h)   # where the sun throws it now
+			finally:
+				self.effect = saved
+			sx, sy = round(offset.x() * ctx.scale * ctx.ss), round(offset.y() * ctx.scale * ctx.ss)
+			cast = _shift2d(baked.cast, sx, sy)
+		return self._gooCompose(ctx, rgb, baked.blob, cast, split)
 
 	@staticmethod
 	def _gooPixmap(ctx, out):
@@ -772,19 +850,34 @@ class TextEffectLayer:
 			return self._gooFinish(ctx, blob, core)
 
 		shapes = Morph(morph, shaped(old), shaped(new), ctx.px, blur)
+		split = effect.hover > 0
+		baked: dict = {}
 
-		def picture(i: int):
-			return self._gooPicture(ctx, shapes.shape(i / (frames - 1)), split=effect.hover > 0)
+		def bake(i: int):
+			"""Frame i's light-independent half (`_gooBake`), kept: made ahead of the tick, it leaves only the lighting
+			for the moment the frame is shown. The blob itself when this goo cannot be lit from normals."""
+			frame = baked.get(i)
+			if frame is None:
+				blob = shapes.shape(i / (frames - 1))
+				frame = baked[i] = self._gooBake(ctx, blob) or blob
+			return frame
 
 		def arrays(i: int):
 			"""Frame i as arrays (`_gooArrays`), for a worker thread; `picture.pixmaps(arrays)` finishes it on the GUI thread."""
-			return self._gooArrays(ctx, shapes.shape(i / (frames - 1)), split=effect.hover > 0)
+			return self._gooArrays(ctx, bake(i), split=split)
+
+		def picture(i: int):
+			body, ground = arrays(i)
+			body = self._gooPixmap(ctx, body)
+			return (body, self._gooPixmap(ctx, ground)) if split else body
 
 		def pixmaps(made):
 			body, ground = made
 			body = self._gooPixmap(ctx, body)
 			return (body, self._gooPixmap(ctx, ground)) if ground is not None else body
 
+		picture.bake = bake
+		picture.frames = frames
 		picture.arrays, picture.pixmaps = arrays, pixmaps
 		return picture, ctx
 
@@ -821,6 +914,15 @@ class TextEffectLayer:
 		inside = distance_transform_edt(blob > 0.5) + (blob - 0.5).clip(-0.5, 0.5)   # sub-pixel from the soft edge
 		if effect.core is not None and effect.coreAmount > 0:
 			rgb = self._gooCore(rgb, inside, effect, px)
+		nx, ny, nz = self._gooNormals(inside, effect, bevel, px, dome)
+		return self._gooShade(rgb, nx, ny, nz, effect, bevel, tint)
+
+	@staticmethod
+	def _gooNormals(inside, effect: TextEffect, bevel: Optional[TextEffect], px: float, dome: float):
+		"""The dome's unit normals (nx, ny, nz) from each pixel's depth into the blob. No light in it: this is the
+		normal map, the half of the shading that never changes with the sun."""
+		import numpy as np
+		from scipy.ndimage import gaussian_filter
 		u = np.clip(inside / dome, 0.0, 1.0)
 		z = effect.relief * dome * np.sqrt(np.clip(1.0 - (1.0 - u) ** 2, 0.0, 1.0))
 		soft = 0.18 * dome + (bevel.spread * px if bevel is not None else 0.0)
@@ -828,7 +930,12 @@ class TextEffectLayer:
 			z = gaussian_filter(z, soft)   # takes the crease off the middle of each stroke
 		gy, gx = np.gradient(z)
 		norm = np.sqrt(gx * gx + gy * gy + 1.0)
-		nx, ny, nz = -gx / norm, -gy / norm, 1.0 / norm
+		return -gx / norm, -gy / norm, 1.0 / norm
+
+	def _gooShade(self, rgb, nx, ny, nz, effect: TextEffect, bevel: Optional[TextEffect], tint=(1.0, 1.0, 1.0)):
+		"""Light a surface of unit normals: the part of `_gooSurface` that follows the light, one result per normal
+		(so it can run on a small table of normals instead of every pixel; see `_gooLitTable`)."""
+		import numpy as np
 		lx, ly, lz, strength = self._gooLightVector(bevel if bevel is not None else effect)
 		lambert = nx * lx + ny * ly + nz * lz
 		shade = (lambert - lz)          # 0 on the flat top, above it toward the light, below it away
