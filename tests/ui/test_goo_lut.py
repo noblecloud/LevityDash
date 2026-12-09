@@ -59,3 +59,19 @@ def test_the_change_is_made_ahead_and_found_by_the_tick(dashboard):
 		assert animator.effect._melt is melt, 'the tick did not take the baked change'
 	finally:
 		DT.strftime = original
+
+
+def test_a_colon_gets_its_orbiting_picture(dashboard):
+	from PySide6.QtTest import QTest
+	from LevityDash.lib.ui.frontends.PySide import texteffect
+	text, layer = _layer(dashboard, [{'style': 'goo', 'spread': 0.012, 'orbit': 0.5}, {'style': 'bevel'}])
+	h = text.path().boundingRect().height()
+	dots = texteffect._colonDots(layer.silhouette(text.path()), h)
+	assert dots is not None, 'the colon was not found'
+	assert dots[0].center().y() < dots[1].center().y()
+	assert layer.__dict__.get('_orbit') is not None
+	layer._orbit.tick()   # the first picture is made at once, so the colon is never missing
+	assert layer._orbit.shown.pixmap().width() > 1
+	# no orbit asked for: the colon stays part of the one picture
+	_, plain = _layer(dashboard, [{'style': 'goo', 'spread': 0.012}])
+	assert plain.__dict__.get('_orbit') is None

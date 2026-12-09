@@ -17,7 +17,7 @@ import weakref
 from typing import Optional
 
 from PySide6.QtCore import QPointF, QTimer
-from PySide6.QtGui import QBrush, QColor, QPainterPath, QPainterPathStroker, QPen, Qt
+from PySide6.QtGui import QBrush, QColor, QPainterPath, QPainterPathStroker, QPen, QPixmap, Qt
 from PySide6.QtWidgets import QGraphicsItem, QGraphicsPathItem
 from shiboken6 import isValid
 
@@ -275,6 +275,30 @@ LUT_SHADING = _os.environ.get('LEVITY_GOO_LUT', '1') != '0'
 CHANGE_LOG = _os.environ.get('LEVITY_CHANGE_LOG', '0') not in ('', '0')
 
 
+#: A clock colon's nodules (`orbit` on a goo): pictures a second, and seconds for the top one and the bottom one to go round.
+ORBIT_FPS = 4
+ORBIT_TOP_S = 15
+ORBIT_BOTTOM_S = 60
+
+
+def _colonDots(path: QPainterPath, h: float):
+	"""The two dots of a colon in a text's outline, as (top, bottom) rects, or None. A dot is a small contour (not a
+	counter: nothing around it holds it) and the two are the same size, one above the other."""
+	rects = [polygon.boundingRect() for polygon in path.toSubpathPolygons()]
+	small = [r for i, r in enumerate(rects)
+	         if r.width() <= 0.3 * h and r.height() <= 0.3 * h and r.width() > 0 and not any(j != i and o.contains(r) for j, o in enumerate(rects))]
+	best = None
+	for i, a in enumerate(small):
+		for b in small[i + 1:]:
+			top, bottom = (a, b) if a.center().y() < b.center().y() else (b, a)
+			if abs(top.center().x() - bottom.center().x()) > 0.1 * top.width() or abs(top.width() - bottom.width()) > 0.15 * top.width():
+				continue
+			gap = bottom.center().y() - top.center().y()
+			if 0.15 * h <= gap <= 0.8 * h and (best is None or gap < best[2]):
+				best = (top, bottom, gap)
+	return None if best is None else best[:2]
+
+
 def timed(name, label=None):
 	"""A decorator that logs how long the GUI thread spent in `name` when `LEVITY_CHANGE_LOG` is set."""
 	def wrap(function):
@@ -399,6 +423,8 @@ class TextEffectLayer:
 				itemLifetime.dispose(child)
 		self.children = []
 		self._built = None
+		if (orbit := self.__dict__.pop('_orbit', None)) is not None:
+			orbit.timer.stop()
 
 	def _child(self, path: QPainterPath, brush: QBrush, pen: QPen = None, z: float = -1.0, pos: QPointF = None, opacity: float = 1.0) -> QGraphicsPathItem:
 		child = QGraphicsPathItem(path, self.item)
@@ -451,10 +477,20 @@ class TextEffectLayer:
 		goo = next((e for e in self.stack if e.style == 'goo'), None)
 		if goo is not None and effect is not goo and effect.style in ('bevel', 'shadow'):
 			return  # the goo draws these two itself, from its own blob
+		dots = None
+		if effect.style == 'goo' and effect.orbit > 0 and not effect.wobble and effect.hover <= 0:
+			dots = _colonDots(path, h)
+			if dots is not None:   # the colon is drawn by its own picture, which has the nodules in it
+				cut = QPainterPath()
+				for dot in dots:
+					cut.addRect(dot.adjusted(-0.02 * h, -0.02 * h, 0.02 * h, 0.02 * h))
+				path = path.subtracted(cut)
 		if effect.style == 'goo' and not effect.wobble and effect.hover <= 0 and getattr(item, '_changePending', False) and ASYNC_GOO:
 			self._build_goo_async(path, h, light)
 		else:
 			getattr(self, f'_build_{effect.style}')(path, h, light)
+		if dots is not None:
+			self._build_orbit(dots, h)
 		self._built = self._lookKey(light)
 
 	def silhouette(self, path: QPainterPath) -> QPainterPath:
@@ -891,6 +927,115 @@ class TextEffectLayer:
 		picture.frames = frames
 		picture.arrays, picture.pixmaps = arrays, pixmaps
 		return picture, ctx
+
+	def _build_orbit(self, dots, h: float) -> None:
+		"""The colon of a clock, drawn as a picture of its own with a small nodule circling each dot: the top one once
+		every `ORBIT_TOP_S` seconds, the bottom one every `ORBIT_BOTTOM_S`. Each nodule is a little goo bump that runs
+		into its dot as it passes (the field is the dots and the nodules together, finished like the rest of the goo).
+		The loop is periodic, so every picture of it is made once, on a worker, as a normal map (`_gooBake`), and the
+		picture shown now is that map lit by the light of now (`_gooLit`): a few ms, four times a second, aligned to the
+		wall clock so the nodules are where they are for everyone (the top one at 12 o'clock on the quarter minute).
+		The pictures belong to the colon's size, not its place: the digits beside it move it a few pixels each minute,
+		and the same pictures are placed again. Nothing is baked into them that the light changes."""
+		import threading
+		from types import SimpleNamespace
+		effect, item = self.effect, self.item
+		top, bottom = dots
+		radius = top.width() / 2
+		gap = bottom.center().y() - top.center().y()
+		key = (round(radius, 1), round(gap, 1), round(h, 1), effect.orbit)
+		made = self.__dict__.get('_orbitBake')
+		if made is None or made.key != key or made.effect != effect or made.stack != tuple(self.stack):
+			if made is not None:
+				made.stop.set()
+			made = self._orbitBake = self._bake_orbit(key, radius, gap, h)
+		origin = top.center()
+		shown = self._gooItem(made.ctx, QPixmap(1, 1), item)
+		shown.setPos(made.ctx.box.topLeft() + (origin - made.origin))
+		shown.setZValue(0.06)
+		self.children.append(shown)
+		ctx, baked, frames = made.ctx, made.baked, made.frames
+		light = {'frame': -1}
+
+		bevel = next((e for e in self.stack if e.style == 'bevel'), None)
+
+		def tick():
+			if not isValid(shown) or made.stop.is_set():
+				return
+			k = int(time.time() * ORBIT_FPS) % frames
+			if baked[k] is None:   # not made yet: the nearest before it (the loop's first picture at the start)
+				k = next((j for j in range(k, -1, -1) if baked[j] is not None), 0)
+			if light['frame'] == k:
+				return
+			frame = baked[k]
+			light['frame'] = k
+			# Lit once for the light of now and kept: a minute's pictures are lit in that minute, and after it the
+			# loop is only a pixmap a quarter second. A light that has moved (a little: 2 decimals) lights them again.
+			ctx.tint = self._gooTint(effect)
+			vector = self._gooLightVector(bevel if bevel is not None else effect)
+			lit = (tuple(round(v, 2) for v in vector), tuple(round(v, 2) for v in ctx.tint))
+			if lit != made.lit:
+				made.pixmaps.clear()
+				made.lit = lit
+			pixmap = made.pixmaps.get(k)
+			if pixmap is None:
+				body, _ = self._gooArrays(ctx, frame, False)
+				pixmap = made.pixmaps[k] = self._gooPixmap(ctx, body)
+			shown.setPixmap(pixmap)
+
+		timer = QTimer()   # the layer is not a QObject: the timer is held, not parented
+		timer.setInterval(1000 // ORBIT_FPS // 2)   # twice a frame, so a frame is never late by more than a half
+		timer.timeout.connect(tick)
+		self._orbit = SimpleNamespace(timer=timer, shown=shown, tick=tick)
+		timer.start()
+
+	def _bake_orbit(self, key, radius: float, gap: float, h: float):
+		"""Start making every picture of the colon's loop on a worker; the dots are at the origin and `gap` below it."""
+		import threading
+		from types import SimpleNamespace
+		effect = self.effect
+		nodule = max(0.5, effect.orbit * radius)
+		reach = radius + 0.25 * nodule   # centre to centre: the nodule overlaps its dot, so it reads as a bump on it
+		centres = (QPointF(0, 0), QPointF(0, gap))
+		extent = QPainterPath()
+		for c in centres:
+			extent.addEllipse(c, reach + nodule, reach + nodule)
+		ctx = self._gooContext(extent, h, supersample=1)   # small and slow: device resolution is plenty for a dot
+		frames = ORBIT_BOTTOM_S * ORBIT_FPS
+		made = SimpleNamespace(key=key, effect=effect, stack=tuple(self.stack), ctx=ctx, baked=[None] * frames, frames=frames,
+		                       stop=threading.Event(), origin=centres[0], pixmaps={}, lit=None)
+
+		def outline(k: int) -> QPainterPath:
+			path = QPainterPath()
+			for c in centres:
+				path.addEllipse(c, radius, radius)
+			for c, period in zip(centres, (ORBIT_TOP_S, ORBIT_BOTTOM_S)):
+				angle = 2 * math.pi * ((k / ORBIT_FPS) % period) / period   # clockwise from 12 o'clock
+				path.addEllipse(QPointF(c.x() + reach * math.sin(angle), c.y() - reach * math.cos(angle)), nodule, nodule)
+			return path
+
+		def make(k: int):
+			letters = ctx.mask(outline(k))
+			shape = _gooField(letters, effect, ctx.px) if effect.model == 'field' else _gooRamp(letters, effect, ctx.px)
+			blob, core = shape(0.0)
+			blob = self._gooFinish(ctx, blob, core)
+			made.baked[k] = self._gooBake(ctx, blob) or blob
+
+		make(0)   # the colon is never missing while the rest is made
+
+		def work():
+			try:
+				for k in range(1, frames):
+					if made.stop.is_set():
+						return
+					make(k)
+					time.sleep(0.04)   # the minute is long: a frame at a time keeps the GUI thread's share
+			except Exception:  # noqa: BLE001 - the colon then stays a still
+				import traceback
+				traceback.print_exc()
+
+		threading.Thread(target=work, name='goo-orbit', daemon=True).start()
+		return made
 
 	def prebakeTransition(self, old: QPainterPath, new: QPainterPath, frames: int, blur: float, morph: str):
 		"""Make the geometry of a change from `old` to `new` on a worker, ahead of the change: the shapes and normal
