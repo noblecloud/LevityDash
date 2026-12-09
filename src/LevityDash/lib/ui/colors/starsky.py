@@ -659,7 +659,7 @@ class StarLayer:
 		sun = round(elevation) if elevation is not None else None
 		moonOn = options.get('star-moon', True) not in (False, 'false', 'off')
 		luminosity = _luminosity(options)
-		scale = max(0.5, min(3.0, round(scale * 4) / 4))
+		scale = max(0.5, min(_maxScale(), round(scale * 4) / 4))
 		key = (round(size.width()), round(size.height()), scale, limit, lat, lon, bucket, round(strength, 1), options.get('star-aberration', 1.0), style, gain, crisp, view, moonOn, dark, sun, luminosity, None if haze is None else round(haze, 2))
 		aberration = ABERRATION * float(options.get('star-aberration', 1.0))
 		args = ((round(size.width()), round(size.height())), scale, lat, lon, when, limit, round(strength, 1), aberration, style, gain, crisp, view, moonOn, dark, sun, luminosity, haze)
@@ -753,6 +753,16 @@ def _luminosity(options: dict) -> float:
 		return round(max(0.1, min(20.0, float(value))), 2) if value not in (None, '') else DEFAULT_LUMINOSITY
 	except (TypeError, ValueError):
 		return DEFAULT_LUMINOSITY
+
+
+def _maxScale() -> float:
+	"""``[Sky] star-max-scale`` (default 3): the most device pixels per scene unit the star picture is built at. A Retina
+	window builds 4x the pixels of a 1x one (2.3 s against 0.3 s on lev, 12-09); 1 draws the same stars a little softer."""
+	try:
+		from LevityDash.lib.config import userConfig
+		return max(0.5, min(3.0, float(userConfig.get('Sky', 'star-max-scale', fallback=3.0))))
+	except Exception:  # noqa: BLE001
+		return 3.0
 
 
 _UNSET = object()
