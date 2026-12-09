@@ -522,6 +522,15 @@ class Border(QGraphicsPathItem, Stateful, tag=...):
 		self._faceWanted = (key, rect, origin, scale, glass)
 		self._submitFace()
 
+	@staticmethod
+	def _slidSideways(layer, old, new) -> bool:
+		"""A card that moved along its row (only the x of the key changed) with no cloud layer: the ground behind it is a
+		gradient and a few stars, the same at either end, so the face it has stays. Rebuilding on every band step was
+		~25 faces a minute on lev (12-09); the face is made again at the next ground refresh, wherever the card is then."""
+		if layer is not None:
+			return False
+		return tuple(i for i, (x, y) in enumerate(zip(old, new)) if x != y) == (2,)
+
 	def _paintGlass(self, painter) -> None:
 		"""The face of the card: the scene's ground behind it, blurred and bent (`lib/ui/glass.py`), drawn as one image.
 
@@ -537,6 +546,15 @@ class Border(QGraphicsPathItem, Stateful, tag=...):
 		layer = getattr(scene, 'skyLayer', None)
 		rect = self.path().boundingRect()
 		scale = round(painter.worldTransform().m11()*(painter.device().devicePixelRatioF() if painter.device() else 1.0), 2) or 1.0
+		# A grab (the screenshot server, the timelapse, a render) paints this item into a device of another scale. Asking
+		# for a face at that scale rebuilt every card's face each time the grab and the window took turns (lev, 12-09:
+		# 1.0 and 2.0 alternating, ~30 rebuilds a minute): the window's scale is the one a face is built for, and a grab
+		# just draws it, a little soft.
+		view = (scene.views() or [None])[0]
+		if view is not None:
+			primary = round(view.transform().m11() * view.devicePixelRatioF(), 2) or 1.0
+			if abs(primary - scale) > 0.01:
+				scale = primary
 		origin = self.mapToScene(rect.topLeft())
 		held = self.glassHeld()
 		# Just landed: the sky layer draws the card's face at its new place only on its next frame (a whole-window
@@ -568,7 +586,7 @@ class Border(QGraphicsPathItem, Stateful, tag=...):
 			# no build is already in flight, or the worker would be handed one job a frame.
 			if not held or getattr(self, '_faceWanted', None) is None:
 				self._requestFace(key, rect, origin, scale, glass)
-		elif face[0] != key and not held:
+		elif face[0] != key and not held and not self._slidSideways(layer, face[0], key):
 			# A held card keeps the face it has for the length of the step: it is the same sky, a slide away.
 			self._requestFace(key, rect, origin, scale, glass)
 		if face is not None:
