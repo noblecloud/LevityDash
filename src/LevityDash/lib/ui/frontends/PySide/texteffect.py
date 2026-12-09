@@ -276,8 +276,9 @@ CHANGE_LOG = _os.environ.get('LEVITY_CHANGE_LOG', '0') not in ('', '0')
 
 
 #: A clock colon's nodules (`orbit` on a goo): pictures a second, and seconds for the top one and the bottom one to go round.
-ORBIT_TOP_S, ORBIT_TOP_FPS = 15, 12   # the top nodule moves ~12 px a second: 12 a second is a pixel a frame
-ORBIT_BOTTOM_S, ORBIT_BOTTOM_FPS = 60, 4   # the bottom one a quarter of that
+ORBIT_TOP_S, ORBIT_TOP_FPS = 15, 10   # the top nodule moves ~12 px a second: 10 a second is about a pixel a frame
+ORBIT_BOTTOM_S, ORBIT_BOTTOM_FPS = 60, 3   # the bottom one a quarter of that
+ORBIT_PIXELS = 60000   # a window is made at most this big, whatever the screen: it is soft, and 2x screens would be 4x the work
 
 
 def _colonDots(path: QPainterPath, h: float):
@@ -303,6 +304,20 @@ _ORBIT_WORKER = _threading.Lock()
 _ORBIT_BORN = time.monotonic()
 #: Seconds after the app starts before a colon window is baked: the start-up has the CPU first.
 ORBIT_START_AFTER = float(_os.environ.get('LEVITY_ORBIT_START_AFTER', '45'))
+
+
+def _backgroundThread() -> None:
+	"""Ask the system to run this thread behind the GUI thread (macOS QoS background, a nice value elsewhere)."""
+	try:
+		import ctypes
+		import sys
+		if sys.platform == 'darwin':
+			ctypes.CDLL('/usr/lib/libSystem.B.dylib').pthread_set_qos_class_self_np(0x09, 0)
+		elif hasattr(_os, 'setpriority'):
+			import threading
+			_os.setpriority(_os.PRIO_PROCESS, threading.get_native_id(), 10)
+	except Exception:  # noqa: BLE001
+		pass
 
 
 def orbitStatus(layer) -> list:
@@ -1005,34 +1020,31 @@ class TextEffectLayer:
 		state = {}
 
 		def tick():
+			"""A blit: the picture for now from what the lighting thread has made (`_bake_orbit`); nothing is computed here."""
 			if not all(isValid(s) for _, s in shown):
 				return
 			now = time.time()
 			light = None
 			for p, s in shown:
-				k = int(now * p.fps) % p.frames
 				if p.base is None:   # the first pictures are still being made, off the GUI thread
 					continue
-				if p.baked[k] is None:   # not made yet: the nearest one made, either side (the coarse pass comes first)
-					k = next((j % p.frames for d in range(1, p.frames // 2 + 1) for j in (k - d, k + d) if p.baked[j % p.frames] is not None), None)
+				if light is None:   # what the lighting thread works toward: the light, ink and tint of now
+					ink, tint = self._ink(), self._gooTint(effect)
+					vector = self._gooLightVector(bevel if bevel is not None else effect)
+					light = (tuple(round(v / 0.03) for v in vector), tuple(round(v, 1) for v in tint), ink.rgba())
+				p.want = (light, ink, tint)
+				k = int(now * p.fps) % p.frames
+				fresh = p.images.pop(k, None)
+				if fresh is not None:
+					p.pixmaps[k] = (QPixmap.fromImage(fresh[0]) if fresh[0] is not None else QPixmap(1, 1), fresh[1], fresh[2])
+				if k not in p.pixmaps:   # not made yet: the nearest one made, either side (the coarse pass comes first)
+					k = next((j % p.frames for d in range(1, p.frames // 2 + 1) for j in (k - d, k + d) if (j % p.frames) in p.pixmaps), None)
 					if k is None:
 						continue
-				if light is None:
-					p.ctx.ink = self._ink()   # the ink of the text now, not what it was when this was made
-					p.ctx.tint = self._gooTint(effect)
-					vector = self._gooLightVector(bevel if bevel is not None else effect)
-					light = (tuple(round(v / 0.02) for v in vector), tuple(round(v, 2) for v in p.ctx.tint), p.ctx.ink.rgba())
-				if state.get(id(s)) == (k, light):
+				shot = p.pixmaps[k]
+				if state.get(id(s)) is shot:
 					continue
-				state[id(s)] = (k, light)
-				ctx = p.ctx
-				ctx.ink, ctx.tint = self._ink(), self._gooTint(effect)
-				if p.lit is None or p.lit[0] != light:   # the light has moved: what was lit for the old one is made again
-					p.lit = (light, self._gooArrays(ctx, p.base, False)[0])
-					p.pixmaps.clear()
-				shot = p.pixmaps.get(k)
-				if shot is None:   # lit once for this light and kept, cut to what the nodule changes: a loop later it is a blit
-					shot = p.pixmaps[k] = self._orbitPixmap(ctx, _orbitDelta(self._gooArrays(ctx, p.baked[k], False)[0], p.lit[1]))
+				state[id(s)] = shot
 				s.setPixmap(shot[0])
 				s.setOffset(shot[1], shot[2])
 
@@ -1044,16 +1056,17 @@ class TextEffectLayer:
 		timer.start()
 
 	@staticmethod
-	def _orbitPixmap(ctx, delta):
-		"""(pixmap, x, y): the part of a nodule's `_orbitDelta` that is not empty, and where it starts in the window."""
+	def _orbitImage(delta):
+		"""(QImage, x, y): the part of a nodule's `_orbitDelta` that is not empty, and where it starts in the window.
+		A QImage, so a worker can make it; the GUI thread turns it into a pixmap when it is shown."""
 		import numpy as np
 		rows, columns = np.flatnonzero(delta[..., 3].max(axis=1) > 0.002), np.flatnonzero(delta[..., 3].max(axis=0) > 0.002)
 		if not len(rows) or not len(columns):
-			return QPixmap(1, 1), 0.0, 0.0
+			return None, 0.0, 0.0
 		y0, y1, x0, x1 = rows[0], rows[-1] + 1, columns[0], columns[-1] + 1
 		rgba = (np.clip(np.ascontiguousarray(delta[y0:y1, x0:x1]), 0, 1) * 255 + .5).astype(np.uint8)
 		image = QImage(rgba.data, x1 - x0, y1 - y0, (x1 - x0) * 4, QImage.Format.Format_RGBA8888_Premultiplied).copy()
-		return QPixmap.fromImage(image), float(x0), float(y0)
+		return image, float(x0), float(y0)
 
 	@staticmethod
 	def _orbitSignature(path: QPainterPath, centre: QPointF, span: float):
@@ -1076,11 +1089,11 @@ class TextEffectLayer:
 		effect = self.effect
 		extent = QPainterPath()
 		extent.addRect(QRectF(centre.x() - span, centre.y() - span, 2 * span, 2 * span))
-		ctx = self._gooContext(extent, h, supersample=1)   # a small window, made once: device resolution is plenty
+		ctx = self._gooContext(extent, h, supersample=1, maxPixels=ORBIT_PIXELS)   # a small window, made once, and soft: a share of device resolution is plenty
 		frames = int(period * fps)
 		content = QPainterPath(path)
 		made = SimpleNamespace(ctx=ctx, base=None, baked=[None] * frames, frames=frames, fps=fps, sig=sig, centre=QPointF(centre),
-		                       stop=threading.Event(), lit=None, pixmaps={}, done=0)
+		                       stop=threading.Event(), want=None, images={}, pixmaps={}, done=0)
 
 		def pack(baked):
 			if isinstance(baked, np.ndarray):
@@ -1104,6 +1117,7 @@ class TextEffectLayer:
 		made.status = lambda: {'frames': frames, 'made': sum(f is not None for f in made.baked), 'ready': made.base is not None}
 
 		def work():
+			_backgroundThread()
 			try:
 				with _ORBIT_WORKER:   # one window at a time: the GUI thread and the rest of the board come first
 					while time.monotonic() - _ORBIT_BORN < ORBIT_START_AFTER and not made.stop.is_set():
@@ -1129,7 +1143,44 @@ class TextEffectLayer:
 				import traceback
 				traceback.print_exc()
 
+		def lighter():
+			"""Lights the baked pictures for the light of now, nearest in the loop first, and cuts each to what the nodule
+			changes. Runs on its own, so a light that has moved costs the GUI thread nothing."""
+			from copy import copy
+			_backgroundThread()
+			done, snap, snapLight = {}, None, None
+			try:
+				while not made.stop.is_set():
+					want = made.want
+					if want is None or made.base is None:
+						time.sleep(0.5)
+						continue
+					light, ink, tint = want
+					if snapLight != light:
+						snap = copy(ctx)
+						snap.ink, snap.tint, snap.litTable = ink, tint, None
+						base = self._gooArrays(snap, made.base, False)[0]
+						snapLight = light
+					worked = False
+					start = int(time.time() * fps) % frames
+					for i in range(frames):
+						k = (start + i) % frames
+						if made.stop.is_set() or made.want[0] != light:
+							break
+						if made.baked[k] is None or done.get(k) == light:
+							continue
+						made.images[k] = self._orbitImage(_orbitDelta(self._gooArrays(snap, made.baked[k], False)[0], base))
+						done[k] = light
+						worked = True
+						time.sleep(0.01)
+					if not worked:
+						time.sleep(0.4)
+			except Exception:  # noqa: BLE001
+				import traceback
+				traceback.print_exc()
+
 		threading.Thread(target=work, name='goo-orbit', daemon=True).start()
+		threading.Thread(target=lighter, name='goo-orbit-light', daemon=True).start()
 		return made
 
 	def prebakeTransition(self, old: QPainterPath, new: QPainterPath, frames: int, blur: float, morph: str):

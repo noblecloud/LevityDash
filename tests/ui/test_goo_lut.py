@@ -71,7 +71,11 @@ def test_a_colon_gets_its_orbiting_picture(dashboard):
 	assert dots is not None, 'the colon was not found'
 	assert dots[0].center().y() < dots[1].center().y()
 	assert layer.__dict__.get('_orbit') is not None
-	layer._orbit.tick()   # the first picture is made at once, so the colon is never missing
+	import time
+	stop = time.time() + 60   # made and lit on workers: the first picture comes in a moment
+	while layer._orbit.shown.pixmap().width() <= 1 and time.time() < stop:
+		QTest.qWait(100)
+		layer._orbit.tick()
 	assert layer._orbit.shown.pixmap().width() > 1
 	# no orbit asked for: the colon stays part of the one picture
 	_, plain = _layer(dashboard, [{'style': 'goo', 'spread': 0.012}])
