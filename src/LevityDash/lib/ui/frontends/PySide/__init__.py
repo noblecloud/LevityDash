@@ -182,6 +182,12 @@ def _prepareRenderer():
 			clouds = userConfig.get('Sky', 'clouds', fallback=None)
 		except Exception:  # noqa: BLE001
 			clouds = None
+	try:
+		from LevityDash.lib.ui.frontends.PySide.canvas import cloudDrawWanted
+		if not cloudDrawWanted():
+			clouds = None
+	except Exception:  # noqa: BLE001
+		pass
 	if str(name).strip().lower() == 'canvas' or str(clouds).strip().lower() in ('1', 'true', 'yes', 'on'):
 		os.environ.setdefault('QT_WIDGETS_RHI', '1')
 
