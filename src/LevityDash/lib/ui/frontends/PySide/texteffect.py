@@ -300,6 +300,9 @@ def _colonDots(path: QPainterPath, h: float):
 
 import threading as _threading
 _ORBIT_WORKER = _threading.Lock()
+_ORBIT_BORN = time.monotonic()
+#: Seconds after the app starts before a colon window is baked: the start-up has the CPU first.
+ORBIT_START_AFTER = float(_os.environ.get('LEVITY_ORBIT_START_AFTER', '45'))
 
 
 def orbitStatus(layer) -> list:
@@ -1103,6 +1106,8 @@ class TextEffectLayer:
 		def work():
 			try:
 				with _ORBIT_WORKER:   # one window at a time: the GUI thread and the rest of the board come first
+					while time.monotonic() - _ORBIT_BORN < ORBIT_START_AFTER and not made.stop.is_set():
+						time.sleep(1.0)
 					if made.stop.is_set():
 						return
 					base = make(None)

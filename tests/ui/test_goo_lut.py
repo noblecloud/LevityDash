@@ -64,6 +64,7 @@ def test_the_change_is_made_ahead_and_found_by_the_tick(dashboard):
 def test_a_colon_gets_its_orbiting_picture(dashboard):
 	from PySide6.QtTest import QTest
 	from LevityDash.lib.ui.frontends.PySide import texteffect
+	texteffect.ORBIT_START_AFTER = 0.0   # the bake waits for the start-up to settle; not here
 	text, layer = _layer(dashboard, [{'style': 'goo', 'spread': 0.012, 'orbit': 0.5}, {'style': 'bevel'}])
 	h = text.path().boundingRect().height()
 	dots = texteffect._colonDots(layer.silhouette(text.path()), h)

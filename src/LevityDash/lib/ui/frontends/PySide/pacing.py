@@ -63,7 +63,7 @@ class _Pacing:
 				return _base(started, duration, share)
 
 			log.paint = paint
-			self._restore.append(lambda: setattr(log, 'paint', base))
+			self._restore.append(lambda _base=base: setattr(log, 'paint', _base))   # bound now: `base` is reassigned below
 		else:
 			# No `LEVITY_FRAME_LOG`: the view paints only through `frameLog`, so a stub counts the paints.
 			class paintCounter:
