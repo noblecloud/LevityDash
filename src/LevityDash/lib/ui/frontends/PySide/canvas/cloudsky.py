@@ -13,7 +13,7 @@ light from the sun's elevation and its azimuth relative to ``[Sky] facing``. The
 the window (half by default) into a canvas that keeps its contents, each frame blended over the last
 (``clouds-accumulate``), so the march's jitter averages into smooth edges; ``clouds-fps`` frames a second.
 
-Settings, all under ``[Sky]``: ``clouds`` (off), ``clouds-fps`` (0.1, one frame every ten seconds), ``clouds-drift`` (0.01, how fast they move: a
+Settings, all under ``[Sky]``: ``clouds`` (off), ``cloud-draw`` (on; false keeps the layer, with its stars, contrails and glass, but draws no clouds and skips the raymarch), ``clouds-fps`` (0.1, one frame every ten seconds), ``clouds-drift`` (0.01, how fast they move: a
 share of real time), ``clouds-clear`` (0.15, the radius around the camera kept clear, a share of the screen
 height), ``clouds-scale`` (0.2, of the screen: the march is cheap and the sky is soft anyway), ``clouds-span`` (km of
 sky across the screen height, 5), ``clouds-tilt`` (degrees the view leans from straight up, 25), ``clouds-wisp``
@@ -107,11 +107,19 @@ def settings() -> dict:
 		values['glass-cache'] = _flag(os.environ.get('LEVITY_GLASS_CACHE') or config.get('Sky', 'glass-cache', fallback=None), False)
 		# The cloud pass drawn by a child process, handed back as a picture (`skyproc.py`): the main thread no longer waits for it.
 		values['sky-process'] = _flag(os.environ.get('LEVITY_SKY_PROCESS') or config.get('Sky', 'sky-process', fallback=None), False)
+		# `cloud-draw = false` keeps this layer (ground, stars, contrails, glass) but marches no clouds: no raymarch cost.
+		values['cloud-draw'] = _flag(os.environ.get('LEVITY_CLOUD_DRAW') or config.get('Sky', 'cloud-draw', fallback=None), True)
 		values['gpu-glass'] = _flag(os.environ.get('LEVITY_GPU_GLASS') or config.get('Sky', 'gpu-glass', fallback=None), False)
 		# Each card's GPU glass kept as a picture, redrawn only when the card or the sky picture changes (default on).
 		values['glass-card-cache'] = _flag(os.environ.get('LEVITY_GLASS_CARD_CACHE') or config.get('Sky', 'glass-card-cache', fallback=None), True)
 	except Exception:  # noqa: BLE001 - no config: defaults
 		values['contrails'] = True
+		values.setdefault('cloud-draw', True)
+	if not values.get('cloud-draw', True):
+		# No clouds to average or to drift: a frame is only the ground, so one a few seconds is plenty, and each replaces the last.
+		values['clouds-fps'] = min(values['clouds-fps'], 0.5)
+		values['clouds-accumulate'] = 1.0
+		values['sky-process'] = False
 	return values
 
 
@@ -695,9 +703,10 @@ class CloudSky(QObject):
 		else:
 			if self._ground is not None:
 				painter.drawImage(self._ground[1], rect)
-			self._setSky(w, h, 2)
-			painter.setFillStyle(self.brush)
-			painter.fillRect(rect)
+			if self.o.get('cloud-draw', True):
+				self._setSky(w, h, 2)
+				painter.setFillStyle(self.brush)
+				painter.fillRect(rect)
 		self.endCanvasPainting()
 		self.beginCanvasPainting(self._accum)
 		painter.resetTransform()
