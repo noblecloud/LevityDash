@@ -875,6 +875,7 @@ class TextEffectLab(QWidget):
 			self.label = Label(parent=self.stage, geometry={'x': 0, 'y': 0, 'width': 1, 'height': 1, 'fillParent': True},
 			                   text=self.state['text'], font=self.state['font'], alignment='Center', color=self.state['color'],
 			                   margins=('6%', '6%', '6%', '6%'))
+		self.label.textBox._effectAsync = True   # a still goo is made on a worker; the old picture stays until it lands
 		self._lockLabel()
 
 		# Light: a fake sun the light tab pins, and a facing the shadow follows.

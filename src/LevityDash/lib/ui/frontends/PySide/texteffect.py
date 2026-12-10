@@ -401,9 +401,11 @@ def _land() -> None:
 		try:
 			if made is None:
 				layer._build_goo(path, h, None)
+				layer._disposeStale()
 				continue
 			shown = layer._gooItem(ctx, layer._gooPixmap(ctx, made[0]), layer.item)
 			layer.children.append(shown)
+			layer._disposeStale()
 			layer._hover = None
 			layer._wobble = None
 		except RuntimeError:
@@ -464,16 +466,30 @@ class TextEffectLayer:
 		self.effect = effect
 		self.rebuild()
 
-	def clear(self) -> None:
+	def clear(self, keep: bool = False) -> None:
+		"""Drop the children. With `keep` they stay on screen (as `_stale`) until the picture being made on a worker lands."""
 		self._asyncGeneration = getattr(self, '_asyncGeneration', 0) + 1  # a picture still being made for the old look is dropped
-		from LevityDash.lib.ui.frontends.PySide import itemLifetime
-		for child in self.children:
-			if isValid(child):
-				itemLifetime.dispose(child)
+		if keep:
+			self.__dict__.setdefault('_stale', []).extend(self.children)
+		else:
+			self._disposeAll(self.children)
+			self._disposeStale()
 		self.children = []
 		self._built = None
 		if (orbit := self.__dict__.pop('_orbit', None)) is not None:
 			orbit.timer.stop()
+
+	@staticmethod
+	def _disposeAll(children) -> None:
+		from LevityDash.lib.ui.frontends.PySide import itemLifetime
+		for child in children:
+			if isValid(child):
+				itemLifetime.dispose(child)
+
+	def _disposeStale(self) -> None:
+		stale = self.__dict__.pop('_stale', None)
+		if stale:
+			self._disposeAll(stale)
 
 	def _child(self, path: QPainterPath, brush: QBrush, pen: QPen = None, z: float = -1.0, pos: QPointF = None, opacity: float = 1.0) -> QGraphicsPathItem:
 		child = QGraphicsPathItem(path, self.item)
@@ -507,17 +523,23 @@ class TextEffectLayer:
 
 	@timed('effect-rebuild')
 	def rebuild(self) -> None:
-		self.clear()
+		effect, item = self.effect, self.item
+		# A still goo is made on a worker when a change animation covers it, or the host asks (the lab, so a slider
+		# never freezes the window); the old picture stays up until the new one lands.
+		lazy = (effect is not None and effect.style == 'goo' and not effect.wobble and effect.hover <= 0 and ASYNC_GOO
+		        and (getattr(item, '_changePending', False) or getattr(item, '_effectAsync', False)) and bool(self.children))
+		self.clear(keep=lazy)
 		_layers.discard(self)
 		_wobblers.discard(self)
 		self._wobble = None
 		self._hover = None
-		effect, item = self.effect, self.item
 		if effect is None or not isValid(item) or item.path().isEmpty():
+			self._disposeStale()
 			return
 		path = self.silhouette(item.path())
 		h = path.boundingRect().height()
 		if h <= 0:
+			self._disposeStale()
 			return
 		light = self._stackLight()
 		if effect.usesSun or (effect.style == 'goo' and any(e.usesSun for e in self.stack)):
@@ -525,11 +547,12 @@ class TextEffectLayer:
 			_ensureTimer()
 		goo = next((e for e in self.stack if e.style == 'goo'), None)
 		if goo is not None and effect is not goo and effect.style in ('bevel', 'shadow'):
+			self._disposeStale()
 			return  # the goo draws these two itself, from its own blob
 		dots = None
 		if effect.style == 'goo' and effect.orbit > 0 and not effect.wobble and effect.hover <= 0:
 			dots = _colonDots(path, h)   # the nodules are drawn over the still, which keeps the dots
-		if effect.style == 'goo' and not effect.wobble and effect.hover <= 0 and getattr(item, '_changePending', False) and ASYNC_GOO:
+		if effect.style == 'goo' and not effect.wobble and effect.hover <= 0 and (getattr(item, '_changePending', False) or getattr(item, '_effectAsync', False)) and ASYNC_GOO:
 			self._build_goo_async(path, h, light)
 		else:
 			getattr(self, f'_build_{effect.style}')(path, h, light)
