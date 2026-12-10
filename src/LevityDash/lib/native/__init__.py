@@ -46,6 +46,13 @@ def _build() -> Optional[ctypes.CDLL]:
 	compiler = os.environ.get('CC') or shutil.which('cc') or shutil.which('clang') or shutil.which('gcc')
 	if not compiler:
 		return None
+	if sys.platform == 'darwin' and not os.environ.get('CC'):
+		# /usr/bin/cc is a stub without the command line tools, and running it opens an install dialog on the screen
+		try:
+			if subprocess.run(['xcode-select', '-p'], capture_output=True, timeout=10).returncode != 0:
+				return None
+		except (OSError, subprocess.SubprocessError):
+			return None
 	text = SOURCE.read_bytes()
 	suffix = '.dylib' if sys.platform == 'darwin' else ('.dll' if sys.platform == 'win32' else '.so')
 	target = _cacheDir() / f'kernels-{hashlib.sha1(text + compiler.encode()).hexdigest()[:12]}{suffix}'
@@ -100,6 +107,16 @@ def lib() -> Optional[ctypes.CDLL]:
 	if not _state['tried']:
 		warm()
 	return _state['lib']
+
+
+def wait() -> Optional[ctypes.CDLL]:
+	"""Like `lib()`, but waits for the build to finish (the first call after a cold start can take a second)."""
+	library = lib()
+	thread = _state['thread']
+	if library is None and thread is not None:
+		thread.join()
+		library = _state['lib']
+	return library
 
 
 def ready() -> bool:

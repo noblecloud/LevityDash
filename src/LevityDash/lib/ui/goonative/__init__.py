@@ -1,69 +1,24 @@
 """Compiled kernels for the goo text effect, with a numpy/scipy twin for each.
 
-The C source next to this file (`kernels.c`) is built once with the system C compiler into a per-user cache and
-loaded with ctypes (which drops the GIL during a call), so it needs no Python extension build, works on every
-Python version, and costs nothing where there is no compiler: `edt`, `boxBlur` and friends then run the numpy and
-scipy way. `LEVITY_GOO_NATIVE=0` forces the twins."""
+The C is in `lib/native/kernels.c`, built and loaded by `lib/native` (one shared library, ctypes, which drops the GIL
+during a call); this module declares the goo kernels and wraps them. Where there is no compiler `edt`, `boxBlur` and
+friends run the numpy and scipy way. `LEVITY_GOO_NATIVE=0` forces the twins here, `LEVITY_NATIVE=0` everywhere."""
 from __future__ import annotations
 
 import ctypes
-import hashlib
 import os
-import platform
-import shutil
-import subprocess
-import sys
-import tempfile
 import threading
-from pathlib import Path
 from typing import Optional
 
 import numpy as np
 
+from LevityDash.lib import native as _shared
+
 __all__ = ['available', 'edt', 'boxBlur', 'dome', 'normalIndex', 'shade', 'compose', 'pixmap', 'convolve', 'gaussian']
 
-_SOURCE = Path(__file__).with_name('kernels.c')
 _lock = threading.Lock()
 _lib: Optional[ctypes.CDLL] = None
 _tried = False
-
-
-def _cacheDir() -> Path:
-	base = os.environ.get('LEVITY_NATIVE_CACHE')
-	if base:
-		return Path(base)
-	if sys.platform == 'darwin':
-		return Path.home() / 'Library' / 'Caches' / 'LevityDash' / 'native'
-	return Path(os.environ.get('XDG_CACHE_HOME', Path.home() / '.cache')) / 'levitydash' / 'native'
-
-
-def _build() -> Optional[Path]:
-	compiler = os.environ.get('CC') or shutil.which('cc') or shutil.which('clang') or shutil.which('gcc')
-	if compiler is None or not _SOURCE.exists():
-		return None
-	if sys.platform == 'darwin' and not os.environ.get('CC'):
-		# /usr/bin/cc is a stub without the command line tools, and running it opens an install dialog on the screen
-		try:
-			if subprocess.run(['xcode-select', '-p'], capture_output=True, timeout=10).returncode != 0:
-				return None
-		except (OSError, subprocess.SubprocessError):
-			return None
-	source = _SOURCE.read_bytes()
-	tag = hashlib.sha1(source + compiler.encode() + platform.machine().encode()).hexdigest()[:10]
-	suffix = '.dylib' if sys.platform == 'darwin' else '.dll' if sys.platform == 'win32' else '.so'
-	target = _cacheDir() / f'goo-{tag}{suffix}'
-	if target.exists():
-		return target
-	target.parent.mkdir(parents=True, exist_ok=True)
-	with tempfile.TemporaryDirectory() as scratch:
-		out = Path(scratch) / target.name
-		command = [compiler, '-O3', '-shared', '-fPIC', '-std=c99', str(_SOURCE), '-o', str(out), '-lm']
-		try:
-			subprocess.run(command, check=True, capture_output=True, timeout=120)
-		except (OSError, subprocess.SubprocessError):
-			return None
-		shutil.move(str(out), target)   # a whole file or none: two processes building at once cannot half-write it
-	return target
 
 
 def _load() -> Optional[ctypes.CDLL]:
@@ -74,8 +29,7 @@ def _load() -> Optional[ctypes.CDLL]:
 		if _tried:
 			return _lib
 		try:
-			if os.environ.get('LEVITY_GOO_NATIVE', '1') != '0' and (path := _build()) is not None:
-				lib = ctypes.CDLL(str(path))
+			if os.environ.get('LEVITY_GOO_NATIVE', '1') != '0' and (lib := _shared.wait()) is not None:
 				ptr = ctypes.c_void_p
 				lib.goo_edt.argtypes = [ptr, ctypes.c_int, ctypes.c_int, ptr, ptr]
 				lib.goo_edt.restype = None
@@ -102,9 +56,8 @@ def _load() -> Optional[ctypes.CDLL]:
 
 
 def warm() -> None:
-	"""Build (the first time) and load the kernels on a background thread, so the first goo does not wait for the compiler."""
-	if not _tried:
-		threading.Thread(target=_load, name='goo-native-warm', daemon=True).start()
+	"""Start building the shared kernels in the background, so the first goo does not wait for the compiler."""
+	_shared.warm()
 
 
 def available() -> bool:
