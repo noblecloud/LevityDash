@@ -685,6 +685,7 @@ class TextEffectLayer:
 		self._asyncGeneration = generation = getattr(self, '_asyncGeneration', 0) + 1
 
 		def work():
+			_backgroundThread()
 			try:
 				letters = ctx.mask(path)
 				shape = _gooField(letters, effect, ctx.px) if effect.model == 'field' else _gooRamp(letters, effect, ctx.px)
