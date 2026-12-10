@@ -64,6 +64,14 @@ def encode(value: Raised):
 
 
 def _blur(a: np.ndarray, radius: float) -> np.ndarray:
+	if a.ndim == 2:   # the compiled kernel (same arithmetic) when there is one
+		from LevityDash.lib.ui import goonative
+		if goonative.available():
+			return goonative.boxBlur(a, radius)
+	return _blurNumpy(a, radius)
+
+
+def _blurNumpy(a: np.ndarray, radius: float) -> np.ndarray:
 	r = max(1, int(radius))
 	for axis in (0, 1):
 		for _ in range(3):

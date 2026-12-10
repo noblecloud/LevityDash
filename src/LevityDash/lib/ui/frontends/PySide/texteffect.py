@@ -22,6 +22,8 @@ from PySide6.QtWidgets import QGraphicsItem, QGraphicsPathItem
 from shiboken6 import isValid
 
 from LevityDash.lib import facing as facinglib, light as lightlib
+from LevityDash.lib.ui import goonative as _native
+from LevityDash.lib.ui.goonative import edt as _edt
 from LevityDash.lib.ui.text_effect import TextEffect
 
 __all__ = ['TextEffectLayer', 'refreshAll']
@@ -38,6 +40,7 @@ EXTRUDE_STEPS = 6
 BEVEL_STEPS = 6
 #: Frames in the loop of a wobbling `goo`, and how often the picture is swapped (and a hovering one moved).
 WOBBLE_FRAMES, WOBBLE_TICK_MS = 10, 40
+_native.warm()   # compile the goo kernels (once) while the app starts
 #: Pixels the picture of a `goo` may have.
 MAX_GOO_PIXELS = 160_000
 #: Pixels one frame of a goo change animation may have: it is seen only in motion, so it trades detail for time.
@@ -163,17 +166,16 @@ def _kernel(shape: str, radius: float):
 def _smooth2d(a, radius: float, shape: str = 'gaussian', aspect: float = 1.0):
 	"""Blur `a` with the given kernel; `aspect` is the height over the width of the blur, so above 1 the picture is
 	smeared downward (a drip) and below 1 sideways. `radius` is the width's spread in pixels."""
-	from scipy.ndimage import convolve1d
-	out = convolve1d(a, _kernel(shape, radius), axis=1, mode='constant')
-	return convolve1d(out, _kernel(shape, max(0.5, radius * aspect)), axis=0, mode='constant')
+	convolve1d = lambda arr, k, axis, mode: _native.convolve(arr, k, axis, mode)   # noqa: E731
+	out = convolve1d(a, _kernel(shape, radius), 1, 'constant')
+	return convolve1d(out, _kernel(shape, max(0.5, radius * aspect)), 0, 'constant')
 
 
 def _signed(mask):
 	"""The signed distance to the edge of `mask` in pixels: negative inside, positive outside. The edge runs between
 	pixel centres, so a pixel next to it is half a pixel away, not one."""
 	import numpy as np
-	from scipy.ndimage import distance_transform_edt
-	return np.where(mask, 0.5 - distance_transform_edt(mask), distance_transform_edt(~mask) - 0.5)
+	return np.where(mask, 0.5 - _edt(mask), _edt(~mask) - 0.5)
 
 
 def _gooField(letters, effect: TextEffect, px: float):
@@ -183,9 +185,9 @@ def _gooField(letters, effect: TextEffect, px: float):
 	rounded (`round` blurs the distance, so corners round off and necks fill), grown back by `erode` plus `spread`,
 	and its outer band wobbles. Returns a function of the wobble field giving (blob, core) in 0..1."""
 	import numpy as np
-	from scipy.ndimage import distance_transform_edt, find_objects, gaussian_filter, label
+	from scipy.ndimage import find_objects, label
 	solid = letters > 0.5
-	inside = distance_transform_edt(solid)
+	inside = _edt(solid)
 	erode = effect.erode * px
 	core = solid & (inside > erode)
 	parts, count = label(core, structure=np.ones((3, 3), bool))
@@ -210,10 +212,10 @@ def _gooField(letters, effect: TextEffect, px: float):
 		sdf = _signed(solid)
 	sdf = sdf.astype(np.float32)
 	if (r := effect.gooRound * px) > 0.3:
-		sdf = gaussian_filter(sdf, r)
+		sdf = _native.gaussian(sdf, r)
 	opened = np.clip(0.5 - (sdf - erode), 0.0, 1.0)     # the eroded core grown back: the letters, opened
 	grow = erode + effect.gooReach * px
-	outside = distance_transform_edt(~solid)
+	outside = _edt(~solid)
 	band = np.clip(outside / max(1.0, 0.5 * grow), 0.0, 1.0)  # the wobble moves the liquid, never the letters
 
 	def shape(wob):
@@ -226,12 +228,11 @@ def _gooRamp(letters, effect: TextEffect, px: float):
 	"""The `ramp` model (the first goo): a ramp out from the eroded core to `erode + spread`, moved by `cut`, `range`
 	and shaped by `edge`, with the core laid over it. The caller blurs and cuts it with the same `cut`/`range`."""
 	import numpy as np
-	from scipy.ndimage import distance_transform_edt
 	reach = max(1.0, effect.gooReach * px)
 	fade = 1.0 + effect.edge * 4.0
-	inside = distance_transform_edt(letters > 0.5)
+	inside = _edt(letters > 0.5)
 	coreMask = (letters > 0.5) & (inside > effect.erode * px)
-	fromCore = distance_transform_edt(~coreMask)
+	fromCore = _edt(~coreMask)
 	span = effect.erode * px + reach
 	core = np.clip((inside - effect.erode * px) + 0.5, 0.0, 1.0)
 
@@ -799,18 +800,30 @@ class TextEffectLayer:
 			cast = _blur(_shift2d(blob, sx, sy), max(1.0, ctx.soft * px))
 		return self._gooCompose(ctx, rgb, blob, cast, split)
 
-	def _gooCompose(self, ctx, rgb, blob, cast, split: bool):
+	def _gooCompose(self, ctx, rgb, blob, cast, split: bool, table=None, index=None):
 		"""Lit colour, blob and the shadow's strength (`cast`, None for no shadow) as premultiplied float RGBA:
-		(body, ground or None)."""
+		(body, ground or None). The colour is `rgb`, or `table` rows picked by `index` (a baked frame)."""
 		import numpy as np
 		effect, shadow, ink = ctx.effect, ctx.shadow, ctx.ink
-		H, W = blob.shape
-		out = np.zeros((H, W, 4), np.float32)
+		castScale, sc = 0.0, (0.0, 0.0, 0.0)
 		if shadow is not None and cast is not None:
 			sl = self._lightFor(shadow)
-			cast = cast * min(1.0, 0.8 * shadow.strength * lightlib.shadowStrength(sl))
-			sc = _colour(shadow.color, QColor(0, 0, 0))
-			out[..., 0], out[..., 1], out[..., 2] = sc.redF() * cast, sc.greenF() * cast, sc.blueF() * cast
+			castScale = min(1.0, 0.8 * shadow.strength * lightlib.shadowStrength(sl))
+			c = _colour(shadow.color, QColor(0, 0, 0))
+			sc = (c.redF(), c.greenF(), c.blueF())
+		else:
+			cast = None
+		# `strength` is the blob's opacity: below 1 it lets the dashboard background through, as one picture.
+		alpha = max(0.0, min(1.0, effect.strength)) * ink.alphaF()
+		if _native.available():
+			return _native.compose(blob, cast, rgb, table, index, castScale, sc, alpha, split)
+		if rgb is None:
+			rgb = table[index]
+		H, W = blob.shape
+		out = np.zeros((H, W, 4), np.float32)
+		if cast is not None:
+			cast = cast * castScale
+			out[..., 0], out[..., 1], out[..., 2] = sc[0] * cast, sc[1] * cast, sc[2] * cast
 			out[..., 3] = cast
 		ground = None
 		if split:   # the shadow as a picture of its own, so the blob can hover over it
@@ -819,9 +832,7 @@ class TextEffectLayer:
 		inv = 1.0 - blob
 		out[..., :3] = rgb * blob[..., None] + out[..., :3] * inv[..., None]
 		out[..., 3] = blob + out[..., 3] * inv
-		alpha = max(0.0, min(1.0, effect.strength)) * ink.alphaF()
 		if alpha != 1.0:
-			# `strength` is the blob's opacity: below 1 it lets the dashboard background through, as one picture.
 			out *= alpha
 		return out, ground
 
@@ -834,7 +845,6 @@ class TextEffectLayer:
 		light only shifts it). None when this goo's shading is not a function of the normal alone (a core, the
 		bevel's strips, a flat ink): `_gooArrays` then lights the plain blob as before."""
 		import numpy as np
-		from scipy.ndimage import distance_transform_edt
 		from types import SimpleNamespace
 		from LevityDash.lib.ui.raised import _blur
 		effect, bevel, shadow, px = ctx.effect, ctx.bevel, ctx.shadow, ctx.px
@@ -842,13 +852,17 @@ class TextEffectLayer:
 		if not surface or (effect.core is not None and effect.coreAmount > 0) or not LUT_SHADING:
 			return None
 		dome = max(1.5, (effect.dome if effect.dome is not None else 1.7 * (bevel.depth if bevel is not None else 0.04)) * px)
-		inside = distance_transform_edt(blob > 0.5) + (blob - 0.5).clip(-0.5, 0.5)
-		nx, ny, nz = self._gooNormals(inside, effect, bevel, px, dome)
+		inside = _edt(blob > 0.5) + (blob - 0.5).clip(-0.5, 0.5)
 		n = self.LUT
-		ix = np.rint((np.clip(nx, -1, 1) * 0.5 + 0.5) * (n - 1)).astype(np.uint16)
-		iy = np.rint((np.clip(ny, -1, 1) * 0.5 + 0.5) * (n - 1)).astype(np.uint16)
+		if _native.available():
+			index = _native.normalIndex(self._gooHeight(inside, effect, bevel, px, dome), n)
+		else:
+			nx, ny, nz = self._gooNormals(inside, effect, bevel, px, dome)
+			ix = np.rint((np.clip(nx, -1, 1) * 0.5 + 0.5) * (n - 1)).astype(np.uint16)
+			iy = np.rint((np.clip(ny, -1, 1) * 0.5 + 0.5) * (n - 1)).astype(np.uint16)
+			index = iy * n + ix
 		cast = _blur(blob, max(1.0, ctx.soft * px)) if shadow is not None else None
-		return SimpleNamespace(blob=blob, index=iy * n + ix, cast=cast)
+		return SimpleNamespace(blob=blob, index=index, cast=cast)
 
 	def _gooLitTable(self, ctx):
 		"""What the surface looks like for every normal, in the light of now: the shading of `_gooSurface` on an
@@ -875,7 +889,7 @@ class TextEffectLayer:
 		"""A frame from its `_gooBake`: one lookup per pixel in the lit table, the shadow shifted to where the light
 		throws it now, then composed. A few ms where lighting the whole picture was tens."""
 		import numpy as np
-		rgb = self._gooLitTable(ctx)[baked.index]
+		table = self._gooLitTable(ctx)
 		cast = None
 		if baked.cast is not None:
 			saved, self.effect = self.effect, ctx.shadow
@@ -890,15 +904,18 @@ class TextEffectLayer:
 		blob = baked.blob
 		if blob.dtype == np.uint8:   # kept in 8 bits (`_bake_orbit`)
 			blob = blob.astype(np.float32) / 255
-		return self._gooCompose(ctx, rgb, blob, cast, split)
+		return self._gooCompose(ctx, None, blob, cast, split, table=table, index=baked.index)
 
 	@staticmethod
 	def _gooPixmap(ctx, out):
 		import numpy as np
 		from PySide6.QtGui import QImage, QPixmap
-		if ctx.ss > 1:   # premultiplied, so a plain average is the right downsample
-			out = out.reshape(ctx.hh, ctx.ss, ctx.w, ctx.ss, 4).mean(axis=(1, 3))
-		rgba = (np.clip(out, 0, 1) * 255 + .5).astype(np.uint8)
+		if _native.available():
+			rgba = _native.pixmap(out, ctx.ss)
+		else:
+			if ctx.ss > 1:   # premultiplied, so a plain average is the right downsample
+				out = out.reshape(ctx.hh, ctx.ss, ctx.w, ctx.ss, 4).mean(axis=(1, 3))
+			rgba = (np.clip(out, 0, 1) * 255 + .5).astype(np.uint8)
 		picture = QImage(rgba.data, ctx.w, ctx.hh, ctx.w * 4, QImage.Format.Format_RGBA8888_Premultiplied).copy()
 		return QPixmap.fromImage(picture)
 
@@ -1245,26 +1262,45 @@ class TextEffectLayer:
 		circle, its normals lit by the bevel's light (or the goo's own): diffuse shading (the bevel's `strength`, its
 		`color` the shaded tone), a specular highlight (`gloss`, `shine`) and light at the rim (`rim`)."""
 		import numpy as np
-		from scipy.ndimage import distance_transform_edt, gaussian_filter
 		dome = (effect.dome if effect.dome is not None else 1.7 * (bevel.depth if bevel is not None else 0.04)) * px
 		dome = max(1.5, dome)
-		inside = distance_transform_edt(blob > 0.5) + (blob - 0.5).clip(-0.5, 0.5)   # sub-pixel from the soft edge
+		inside = _edt(blob > 0.5) + (blob - 0.5).clip(-0.5, 0.5)   # sub-pixel from the soft edge
 		if effect.core is not None and effect.coreAmount > 0:
 			rgb = self._gooCore(rgb, inside, effect, px)
+		if _native.available():
+			z = self._gooHeight(inside, effect, bevel, px, dome)
+			return _native.shade(z, rgb, *self._gooShadeParams(effect, bevel, tint))
 		nx, ny, nz = self._gooNormals(inside, effect, bevel, px, dome)
 		return self._gooShade(rgb, nx, ny, nz, effect, bevel, tint)
+
+	@staticmethod
+	def _gooHeight(inside, effect: TextEffect, bevel: Optional[TextEffect], px: float, dome: float):
+		"""The dome's height field from each pixel's depth into the blob, softened (the first half of `_gooNormals`)."""
+		import numpy as np
+		if _native.available():
+			z = _native.dome(inside, dome, effect.relief)
+		else:
+			u = np.clip(inside / dome, 0.0, 1.0)
+			z = effect.relief * dome * np.sqrt(np.clip(1.0 - (1.0 - u) ** 2, 0.0, 1.0))
+		soft = 0.18 * dome + (bevel.spread * px if bevel is not None else 0.0)
+		if soft > 0.3:
+			z = _native.gaussian(z, soft)   # takes the crease off the middle of each stroke
+		return z
+
+	def _gooShadeParams(self, effect: TextEffect, bevel: Optional[TextEffect], tint=(1.0, 1.0, 1.0)):
+		"""What the compiled `shade` takes, from the same numbers `_gooShade` uses: (params, tone, light)."""
+		lx, ly, lz, strength = self._gooLightVector(bevel if bevel is not None else effect)
+		amount = (bevel.strength if bevel is not None else 1.0) * strength
+		tone = _colour(bevel.color if bevel is not None else None, QColor(120, 130, 160))
+		params = (lx, ly, lz, amount, amount * (1.0 - effect.ambient), effect.gloss * strength, effect.shine, effect.rim, LIGHT_TINT)
+		return params, (tone.redF(), tone.greenF(), tone.blueF()), tuple(tint)
 
 	@staticmethod
 	def _gooNormals(inside, effect: TextEffect, bevel: Optional[TextEffect], px: float, dome: float):
 		"""The dome's unit normals (nx, ny, nz) from each pixel's depth into the blob. No light in it: this is the
 		normal map, the half of the shading that never changes with the sun."""
 		import numpy as np
-		from scipy.ndimage import gaussian_filter
-		u = np.clip(inside / dome, 0.0, 1.0)
-		z = effect.relief * dome * np.sqrt(np.clip(1.0 - (1.0 - u) ** 2, 0.0, 1.0))
-		soft = 0.18 * dome + (bevel.spread * px if bevel is not None else 0.0)
-		if soft > 0.3:
-			z = gaussian_filter(z, soft)   # takes the crease off the middle of each stroke
+		z = TextEffectLayer._gooHeight(inside, effect, bevel, px, dome)
 		gy, gx = np.gradient(z)
 		norm = np.sqrt(gx * gx + gy * gy + 1.0)
 		return -gx / norm, -gy / norm, 1.0 / norm
@@ -1303,10 +1339,9 @@ class TextEffectLayer:
 		part facing you, is the core colour and the edges keep the ink. Smoothed, so a thick join glows more than a
 		thin stroke, as light through a deeper body of liquid would."""
 		import numpy as np
-		from scipy.ndimage import gaussian_filter
 		reach = max(1.0, effect.coreDepth * px)
 		t = np.clip(inside / reach, 0.0, 1.0)
-		t = gaussian_filter(t, 0.35 * reach)
+		t = _native.gaussian(t, 0.35 * reach)
 		t = t * t * (3.0 - 2.0 * t) * effect.coreAmount
 		core = _colour(effect.core, QColor(255, 230, 160))
 		coreRGB = np.array([core.redF(), core.greenF(), core.blueF()], np.float32)
