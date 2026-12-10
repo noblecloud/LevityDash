@@ -57,7 +57,7 @@ GOO_MODELS = ('field', 'ramp')
 GOO_SHADINGS = ('surface', 'strips')
 _KEYS = {'style', 'depth', 'softness', 'spread', 'light', 'color', 'strength', 'wobble', 'wobble-speed', 'wobble-size', 'edge', 'cut', 'range', 'blur', 'erode', 'liquidity', 'viscosity', 'blur-shape', 'blur-aspect', 'smooth',
          'model', 'merge', 'round', 'finish-cut', 'finish-range', 'supersample', 'shading', 'gloss', 'shine', 'rim', 'ambient',
-         'dome', 'relief', 'wobble-frames', 'float', 'float-period', 'core', 'core-depth', 'core-amount', 'orbit'}
+         'dome', 'relief', 'wobble-frames', 'float', 'float-period', 'core', 'core-depth', 'core-amount', 'orbit', 'orbit-top', 'orbit-bottom', 'orbit-radius'}
 
 
 @dataclass(frozen=True)
@@ -102,6 +102,9 @@ class TextEffect:
 	coreDepth: float = 0.14   # goo surface: how far in from the edge the core colour is reached, a share of the height
 	coreAmount: float = 1.0   # goo surface: how far toward `core` the middle goes, 0-1
 	orbit: float = 0.0        # goo, a clock's colon: the size of the nodules that circle its two dots (every 15 s the top one, every 60 s the bottom one), a share of a dot's radius; 0 is none
+	orbitTop: float = 15.0    # goo orbit, written `orbit-top`: seconds for the top nodule to go round; 0 leaves that dot alone
+	orbitBottom: float = 60.0 # goo orbit, written `orbit-bottom`: seconds for the bottom nodule to go round; 0 leaves that dot alone
+	orbitRadius: Optional[float] = None  # goo orbit, written `orbit-radius`: how far the nodule's centre is from its dot's, in dot radii; None sits it just over the dot's edge
 
 	def __post_init__(self):
 		if self.depth is None:
@@ -194,7 +197,8 @@ class TextEffect:
 		                           ('shading', 'shading', 'surface'), ('gloss', 'gloss', 0.0), ('shine', 'shine', 0.6), ('rim', 'rim', 0.0),
 		                           ('ambient', 'ambient', 0.0), ('dome', 'dome', None), ('relief', 'relief', 0.6), ('wobble-frames', 'wobbleFrames', 10),
 		                           ('float', 'hover', 0.0), ('float-period', 'hoverPeriod', 6.0), ('core', 'core', None),
-		                           ('core-depth', 'coreDepth', 0.14), ('core-amount', 'coreAmount', 1.0), ('orbit', 'orbit', 0.0)):
+		                           ('core-depth', 'coreDepth', 0.14), ('core-amount', 'coreAmount', 1.0), ('orbit', 'orbit', 0.0),
+		                           ('orbit-top', 'orbitTop', 15.0), ('orbit-bottom', 'orbitBottom', 60.0), ('orbit-radius', 'orbitRadius', None)):
 			if self.style == 'goo' and getattr(self, attr) != default:
 				out[key] = getattr(self, attr)
 		return self.style if len(out) == 1 else out
@@ -285,6 +289,14 @@ def parse(value: Any) -> Optional[TextEffect]:
 			fields['coreAmount'] = _share(value['core-amount'], 'core-amount')
 		if 'orbit' in value:
 			fields['orbit'] = _share(value['orbit'], 'orbit', 2.0)
+		for key, attr in (('orbit-top', 'orbitTop'), ('orbit-bottom', 'orbitBottom')):
+			if key in value:
+				seconds = value[key]
+				if isinstance(seconds, bool) or not isinstance(seconds, (int, float)) or not (seconds == 0 or 2 <= seconds <= 300):
+					raise ValueError(f'text-effect {key} is seconds for one trip round the dot, 2 to 300 (0 for none), not {seconds!r}')
+				fields[attr] = float(seconds)
+		if 'orbit-radius' in value:
+			fields['orbitRadius'] = _share(value['orbit-radius'], 'orbit-radius', 6.0)
 		if value.get('core') is not None:
 			fields['core'] = value['core']
 		if 'float-period' in value:

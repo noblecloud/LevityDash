@@ -61,7 +61,8 @@ def test_the_effects_list_stacks_reorders_and_shows_only_the_controls_a_style_re
 	# every goo setting has a control; the field model's, not the ramp's
 	assert set(goo) == {'model', 'spread', 'liquidity', 'viscosity', 'merge', 'round', 'erode', 'blur', 'blurShape', 'blurAspect',
 	                    'finishCut', 'finishRange', 'smooth', 'supersample', 'shading', 'light', 'dome', 'relief', 'gloss', 'shine',
-	                    'rim', 'ambient', 'strength', 'wobble', 'wobbleSize', 'wobbleSpeed', 'wobbleFrames', 'hover', 'hoverPeriod', 'core', 'coreDepth', 'coreAmount'}
+	                    'rim', 'ambient', 'strength', 'wobble', 'wobbleSize', 'wobbleSpeed', 'wobbleFrames', 'hover', 'hoverPeriod', 'core', 'coreDepth', 'coreAmount',
+	                    'orbit', 'orbitRadius', 'orbitTop', 'orbitBottom'}
 	assert 'color' not in goo   # the ink is the label's own colour
 	assert 'wobble' in window.effectRows[0].fields and 'softness' not in window.effectRows[0].fields
 	window.effectRows[0].fields['model'].setCurrentText('ramp')   # the controls follow the model
@@ -220,3 +221,20 @@ def test_a_preset_without_a_ground_goes_back_to_the_one_picked_by_hand(window):
 	window.loadPreset('Candy')
 	_pump(1.0)
 	assert window.state['ground'] == 'sky'
+
+
+def test_orbiter_controls_reach_the_exported_effect(window):
+	window.loadPreset('Milk clock')
+	_pump()
+	spec = window.effectRows[0].spec
+	spec.update(orbit=0.6, orbitTop=8.0, orbitBottom=0.0, orbitRadius=1.5)
+	from LevityDash.devtools.text_effect_lab import _effect
+	goo = _effect(spec).encode()
+	assert goo['orbit'] == 0.6 and goo['orbit-top'] == 8.0 and goo['orbit-bottom'] == 0.0 and goo['orbit-radius'] == 1.5
+	assert 'format: \'%-I:%M\'' in _clock_text(window)
+
+
+def _clock_text(window) -> str:
+	from PySide6.QtWidgets import QApplication
+	window.copyClockItem()
+	return QApplication.clipboard().text()

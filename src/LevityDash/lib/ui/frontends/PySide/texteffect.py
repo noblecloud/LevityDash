@@ -991,19 +991,26 @@ class TextEffectLayer:
 		effect, item = self.effect, self.item
 		radius = dots[0].width() / 2
 		nodule = max(0.5, effect.orbit * radius)
-		reach = radius + 0.25 * nodule   # centre to centre: the nodule overlaps its dot, so it reads as a bump on it
+		reach = radius + 0.25 * nodule if effect.orbitRadius is None else max(0.0, effect.orbitRadius) * radius   # centre to centre: the nodule overlaps its dot, so it reads as a bump on it
 		grow = effect.gooReach + (effect.gooMerge + effect.gooRound + effect.erode if effect.model == 'field' else 0.0) + effect.blur
 		span = reach + nodule + max(2.0 * grow * h, 0.06 * h)   # how far from a dot's centre a nodule can change anything
-		key = (round(radius, 1), round(h, 1), effect.orbit)
+		key = (round(radius, 1), round(h, 1), effect.orbit, effect.orbitTop, effect.orbitBottom, effect.orbitRadius)
 		made = self.__dict__.get('_orbitBake')
 		if made is None or made.key != key or made.effect != effect or made.stack != tuple(self.stack):
 			if made is not None:
 				for p in made.patches:
-					p.stop.set()
+					if p is not None:
+						p.stop.set()
 			made = self._orbitBake = SimpleNamespace(key=key, effect=effect, stack=tuple(self.stack), patches=[None, None])
-		looks = ((ORBIT_TOP_S, ORBIT_TOP_FPS), (ORBIT_BOTTOM_S, ORBIT_BOTTOM_FPS))
+		looks = [(period, max(1, min(30, round(fps * base / period))) if period else 0)
+		         for period, (base, fps) in zip((effect.orbitTop, effect.orbitBottom), ((ORBIT_TOP_S, ORBIT_TOP_FPS), (ORBIT_BOTTOM_S, ORBIT_BOTTOM_FPS)))]   # the same pixels a frame at any speed
 		shown = []
 		for i, dot in enumerate(dots):
+			if not looks[i][0]:   # a period of 0 leaves the dot alone
+				if made.patches[i] is not None:
+					made.patches[i].stop.set()
+					made.patches[i] = None
+				continue
 			centre = dot.center()
 			sig = self._orbitSignature(path, centre, span)
 			old = made.patches[i]
@@ -1016,6 +1023,8 @@ class TextEffectLayer:
 			item_.setZValue(0.06)
 			self.children.append(item_)
 			shown.append((old, item_))
+		if not shown:
+			return
 		bevel = next((e for e in self.stack if e.style == 'bevel'), None)
 		state = {}
 

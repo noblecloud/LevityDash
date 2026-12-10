@@ -73,6 +73,8 @@ Grouped as the lab groups them, in the order the picture is built. Every size is
 | `core-depth` | 0 to 0.5 (0.14): how far in from the edge the core colour is reached. Past half a stroke's width only the thickest middles and the joins reach it, which gives the slow lava-lamp fade. |
 | `core-amount` | 0 to 1 (1): how far toward `core` the middle goes. |
 | `orbit` | 0 to 2 (0): on a clock's colon, the size of the nodules that circle its two dots, a share of a dot's radius (0.45 reads well): the top one goes round every 15 s, the bottom one every 60 s, each a goo bump that runs into its dot. The colon is drawn as a picture of its own (so it does not run into the digits). Every picture of the loop is made once, on a worker, as a normal map and lit by the light of now, so it follows the sun. |
+| `orbit-top`, `orbit-bottom` | 0, or 2 to 300 (15 and 60): seconds for the top and the bottom nodule to go round its dot; 0 leaves that dot alone. The picture rate follows, so a nodule moves about the same pixels a frame at any speed. |
+| `orbit-radius` | 0 to 6 (unset): how far the nodule's centre is from its dot's, in dot radii. Unset sits it just over the dot's edge; 1 is on the edge, more runs wide into the digits. |
 | `strength` | 0 to 1: the blob's opacity. |
 | `wobble`, `wobble-size`, `wobble-speed`, `wobble-frames` | How far the liquid's outer edge wobbles, the size of a ripple, ripples a second, and pictures in the loop (10). The letters never move, only the liquid past them. |
 

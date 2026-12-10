@@ -30,6 +30,7 @@ inside its own event (the preview is rebuilt on a 0 ms timer and Python referenc
 """
 import argparse
 import math
+import os
 import signal
 import sys
 import time
@@ -101,11 +102,11 @@ PRESETS = {
 			{'style': 'shadow', 'depth': 0.15, 'softness': 0.08, 'color': '#0c1424'},
 		],
 	},
-	'Milk clock': {
-		'text': '4:30', 'color': '#fbf7ec', 'tracking': -0.03, 'wght': 900, 'rond': 100, 'corner': 0.05,
-		'change': {'style': 'blob', 'duration': 0.9},
+	'Milk clock': {   # the live clock on lev (home.levity), plus orbiters to tweak
+		'text': '4:30', 'font': 'Allo Variable', 'color': '#fbf7ec', 'tracking': -0.05, 'wght': 800, 'rond': 100, 'corner': 0.05,
+		'change': {'style': 'shuffle', 'duration': 0.9},
 		'effects': [
-			{'style': 'goo', 'spread': 0.012},
+			{'style': 'goo', 'spread': 0.012, 'orbit': 0.45},
 			{'style': 'bevel', 'depth': 0.04, 'color': '#8f98b0', 'strength': 0.9},
 			{'style': 'shadow', 'depth': 0.2, 'softness': 0.09, 'color': '#0c1424'},
 		],
@@ -396,7 +397,8 @@ def _default_row(style: str) -> dict:
 	       'blurShape': 'gaussian', 'blurAspect': 1.0, 'smooth': 0.0,
 	       'model': 'field', 'merge': 0.0, 'round': 0.0, 'finishCut': 0.5, 'finishRange': 0.04, 'supersample': 2,
 	       'shading': 'surface', 'gloss': 0.0, 'shine': 0.6, 'rim': 0.0, 'ambient': 0.0, 'dome': 0.0, 'relief': 0.6, 'wobbleFrames': 10, 'hover': 0.0, 'hoverPeriod': 6.0,
-	       'core': None, 'coreDepth': 0.14, 'coreAmount': 1.0}
+	       'core': None, 'coreDepth': 0.14, 'coreAmount': 1.0,
+	       'orbit': 0.0, 'orbitTop': 15.0, 'orbitBottom': 60.0, 'orbitRadius': 0.0}
 	return row
 
 
@@ -457,6 +459,11 @@ def _effect(row: dict) -> 'text_effect.TextEffect':
 			kwargs['core'] = row['core']
 		kwargs['coreDepth'] = round(max(0.005, float(row.get('coreDepth', 0.14))), 4)
 		kwargs['coreAmount'] = round(float(row.get('coreAmount', 1.0)), 3)
+		kwargs['orbit'] = round(float(row.get('orbit', 0.0)), 3)
+		kwargs['orbitTop'] = round(float(row.get('orbitTop', 15.0)), 1)
+		kwargs['orbitBottom'] = round(float(row.get('orbitBottom', 60.0)), 1)
+		if float(row.get('orbitRadius') or 0.0) > 0:   # 0 is auto: just over the dot's edge
+			kwargs['orbitRadius'] = round(float(row['orbitRadius']), 3)
 	return text_effect.TextEffect(style, **kwargs)
 
 
@@ -650,6 +657,15 @@ class EffectRow(QGroupBox):
 				('wobble-frames', 'wobbleFrames', 2.0, 30.0, 28, 0, False, 'Pictures in one wobble loop: more is smoother and slower to build'),
 				('float', 'hover', 0.0, 0.3, 300, 3, False, 'How high the blob hovers and bobs over its shadow, a share of the height; the shadow stays on the ground'),
 				('float period', 'hoverPeriod', 1.0, 30.0, 58, 1, False, 'Seconds for one slow bob up and down'),
+			))
+			spec.setdefault('orbitTop', 15.0)   # 0 means off for these, so the slider starts from the engine's own periods
+			spec.setdefault('orbitBottom', 60.0)
+			head('Orbiters (a clock\'s colon: needs a colon in the text, and a goo without wobble or float)')
+			numbers((
+				('size', 'orbit', 0.0, 1.5, 150, 2, 'off', 'The nodule\'s size, a share of a colon dot\'s radius; 0 turns the orbiters off (0.45 reads well). How hard they merge into the dot is the goo\'s merge and spread above'),
+				('radius', 'orbitRadius', 0.0, 4.0, 160, 2, True, 'How far the nodule\'s centre is from the dot\'s, in dot radii; auto sits it just over the dot\'s edge, 1 on the edge, higher and it runs wide, into the digits'),
+				('top period', 'orbitTop', 0.0, 60.0, 60, 0, 'off', 'Seconds for the top nodule to go round the top dot (2 to 60); 0 leaves that dot alone'),
+				('bottom period', 'orbitBottom', 0.0, 120.0, 120, 0, 'off', 'Seconds for the bottom nodule to go round the bottom dot (2 to 120); 0 leaves that dot alone'),
 			))
 		else:
 			self.fields['depth'] = self._number(form, row, 'depth', 'depth', 0.0, 0.5, 500, spec.get('depth', DEFAULT_DEPTH[style]), 4,
@@ -1123,6 +1139,14 @@ class TextEffectLab(QWidget):
 		copy.setToolTip('The `text-effect` (and `font-axes`, `change-animation`) YAML, only what differs from the defaults')
 		copy.clicked.connect(self.copyCode)
 		row.addWidget(copy)
+		effectOnly = QPushButton('Copy effect')
+		effectOnly.setToolTip('Just the `text-effect:` value (orbiters included), to paste into a label of an existing board')
+		effectOnly.clicked.connect(self.copyEffect)
+		row.addWidget(effectOnly)
+		clock = QPushButton('Copy clock item')
+		clock.setToolTip("A live-clock item (`format: '%-I:%M'`, no geometry) with this font, effect and change animation, to drop into home.levity")
+		clock.clicked.connect(self.copyClockItem)
+		row.addWidget(clock)
 		save = QPushButton('Save as…')
 		save.setToolTip('Write a one-label .levity')
 		save.clicked.connect(self.saveAs)
@@ -1624,6 +1648,19 @@ class TextEffectLab(QWidget):
 		QApplication.clipboard().setText(text)
 		self.status.setText(f'Copied {len(text.splitlines())} lines of YAML to the clipboard')
 
+	def copyEffect(self):
+		encoded = [_effect(row).encode() for row in self.state['effects']]
+		text = yaml.safe_dump({'text-effect': encoded[0] if len(encoded) == 1 else encoded}, sort_keys=False, allow_unicode=True, default_flow_style=None)
+		QApplication.clipboard().setText(text)
+		self.status.setText('Copied the text-effect value to the clipboard')
+
+	def copyClockItem(self):
+		item = {k: v for k, v in self._labelItem().items() if k not in ('type', 'text', 'geometry')}
+		item = {'format': '%-I:%M', **item, 'alignment': 'BottomRight', 'format-hint': '10:00'}
+		text = yaml.safe_dump([item], sort_keys=False, allow_unicode=True, default_flow_style=None)
+		QApplication.clipboard().setText(text)
+		self.status.setText('Copied a clock item to the clipboard (geometry is the board\'s own)')
+
 	def saveAs(self):
 		name, _ = QFileDialog.getSaveFileName(self, 'Save the label as', 'text-effect.levity', 'Levity (*.levity)')
 		if name:
@@ -1671,6 +1708,8 @@ class TextEffectLab(QWidget):
 # Section: program
 
 def main(argv=None) -> int:
+	if 'LEVITY_ORBIT_START_AFTER' not in os.environ:
+		fx.ORBIT_START_AFTER = 0.0   # the lab has the CPU to itself: no waiting to bake the orbiters
 	parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
 	parser.add_argument('--stage', default='760x440', help='the preview size in pixels (default 760x440)')
 	args = parser.parse_args(argv)
