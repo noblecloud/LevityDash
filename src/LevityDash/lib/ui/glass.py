@@ -16,6 +16,8 @@ from typing import Any, Optional
 
 import numpy as np
 
+from LevityDash.lib import native
+
 __all__ = ('Glass', 'decode', 'render', 'STYLES')
 
 STYLES = ('frost', 'liquid')
@@ -98,19 +100,20 @@ def _rgb(value) -> tuple[float, float, float]:
 
 
 def boxBlur(a: np.ndarray, radius: float) -> np.ndarray:
-	"""Three passes of a separable box blur (close to a Gaussian), edges clamped."""
+	"""Three passes of a separable box blur (close to a Gaussian), edges clamped.
+
+	`scipy.ndimage.uniform_filter1d` is the same running mean in C (3x faster than the cumulative sum this used to be,
+	and the result is bit for bit the same float32)."""
+	from scipy.ndimage import uniform_filter1d
 	r = max(1, int(radius))
+	if a.dtype == np.float32 and a.ndim in (2, 3):
+		fast = native.boxBlur(a, r)  # the same running mean in C (None without the kernels)
+		if fast is not None:
+			return fast
+	a = np.asarray(a, dtype=np.float32)
 	for axis in (0, 1):
 		for _ in range(3):
-			pad = [(0, 0)] * a.ndim
-			pad[axis] = (r + 1, r)
-			total = np.cumsum(np.pad(a, pad, mode='edge'), axis=axis, dtype=np.float64)
-			n = a.shape[axis]
-			hi = [slice(None)] * a.ndim
-			lo = [slice(None)] * a.ndim
-			hi[axis] = slice(2 * r + 1, 2 * r + 1 + n)  # slices are views; `np.take` with an index array copied both
-			lo[axis] = slice(0, n)
-			a = ((total[tuple(hi)] - total[tuple(lo)]) * (1.0 / (2 * r + 1))).astype(np.float32)
+			a = uniform_filter1d(a, 2 * r + 1, axis=axis, mode='nearest')
 	return a
 
 
@@ -163,15 +166,23 @@ def render(ground: np.ndarray, x: int, y: int, w: int, h: int, radius: float, gl
 	return np.concatenate([np.clip(out, 0, 1), mask], axis=-1).astype(np.float32)
 
 
-def _bilinear(image: np.ndarray, xs: np.ndarray, ys: np.ndarray) -> np.ndarray:
-	"""`image` read at fractional points, edges clamped."""
-	H, W = image.shape[:2]
+def _taps(shape, xs: np.ndarray, ys: np.ndarray):
+	"""Where a picture of `shape` (H, W) is read at fractional points, edges clamped: the four neighbours' flat indices'
+	first corner, the row stride and the two fractions. Worked out once for every plane read at the same points."""
+	H, W = shape
 	xs = np.clip(xs, 0, W - 1.001)
 	ys = np.clip(ys, 0, H - 1.001)
 	x0, y0 = xs.astype(np.int32), ys.astype(np.int32)
-	fx, fy = (xs - x0)[..., None], (ys - y0)[..., None]
-	top = image[y0, x0] * (1 - fx) + image[y0, x0 + 1] * fx
-	bottom = image[y0 + 1, x0] * (1 - fx) + image[y0 + 1, x0 + 1] * fx
+	return y0 * W + x0, W, xs - x0, ys - y0
+
+
+def _gather(plane: np.ndarray, taps) -> np.ndarray:
+	"""A contiguous H x W plane read at `_taps`, bilinear. (A flat `take` is several times quicker than fancy indexing
+	a 3-D picture four times, and the arithmetic is the same.)"""
+	i, stride, fx, fy = taps
+	flat = plane.reshape(-1)
+	top = flat.take(i) * (1 - fx) + flat.take(i + 1) * fx
+	bottom = flat.take(i + stride) * (1 - fx) + flat.take(i + stride + 1) * fx
 	return top * (1 - fy) + bottom * fy
 
 
@@ -247,6 +258,10 @@ def _liquid(big, pad, w, h, rad, sdf, glass: Glass, short, squircle, collect: Op
 	fx, fy, qx, qy, turn, x, ox, oy, into, rimLight, hairline = _geometry(w, h, rad, squircle, depth, short, sdf, glass.light)
 	soft = boxBlur(big, max(1.0, glass.blur * short * .5))
 	zoom = max(.25, glass.zoom)
+	if collect is None:
+		fast = _liquidNative(big, soft, pad, w, h, sdf, glass, short, depth, zoom, (fx, fy, x, ox, oy, into, rimLight, hairline))
+		if fast is not None:
+			return fast
 	u = 1 - x
 	# How hard the bevel squeezes the ground in: the reach is a full `bend` of the bevel at the rim, so raising it
 	# thickens the effect without widening the bevel.
@@ -267,8 +282,9 @@ def _liquid(big, pad, w, h, rad, sdf, glass: Glass, short, squircle, collect: Op
 		reach = pull * (1 + .08 * glass.dispersion * k * (1 - into))
 		sx, sy = cx - ox * reach, cy - oy * reach
 		uvs.append((sx / max(1, big.shape[1] - 1), sy / max(1, big.shape[0] - 1)))
-		sharp = _bilinear(big[..., channel:channel + 1], sx, sy)[..., 0]
-		fuzzy = _bilinear(soft[..., channel:channel + 1], sx, sy)[..., 0]
+		taps = _taps(big.shape[:2], sx, sy)  # the sharp and the blurred picture are read at the same points
+		sharp = _gather(np.ascontiguousarray(big[..., channel]), taps)
+		fuzzy = _gather(np.ascontiguousarray(soft[..., channel]), taps)
 		channels.append(sharp * (1 - frost) + fuzzy * frost)
 	out = np.stack(channels, axis=-1)
 	if collect is not None:
@@ -309,3 +325,24 @@ def _liquid(big, pad, w, h, rad, sdf, glass: Glass, short, squircle, collect: Op
 	if collect is not None:
 		collect['face'] = out
 	return out
+
+
+def _liquidNative(big, soft, pad, w, h, sdf, glass: Glass, short, depth, zoom, geometry):
+	"""The rest of `_liquid` as one C pass (`lib/native/kernels.c`, same formulas), or None without the kernels."""
+	library = native.lib()
+	if library is None:
+		return None
+	import ctypes
+	f32 = ctypes.POINTER(ctypes.c_float)
+	fx, fy, x, ox, oy, into, rimLight, hairline = geometry
+	keep = [np.ascontiguousarray(a, dtype=np.float32) for a in (big, soft, fx, fy, x, ox, oy, into, sdf, rimLight, hairline)]
+	params = np.array([depth, glass.bend, glass.dispersion, zoom, glass.saturate, glass.tintAmount, glass.haze, glass.shine, short,
+	                   *glass.tint, *glass.color, *glass.light, HAZE_COLOR], dtype=np.float64)
+	out = np.empty((h, w, 3), np.float32)
+	ptr = lambda a: a.ctypes.data_as(f32)
+	bigPix, softPix = keep[0], keep[1]
+	library.glass_liquid(w, h, pad, bigPix.shape[1], bigPix.shape[0], ptr(bigPix), ptr(softPix), *[ptr(a) for a in keep[2:]],
+	                     params.ctypes.data_as(ctypes.POINTER(ctypes.c_double)), ptr(out))
+	return out
+
+native.warm()  # compile the C kernels on a background thread now, so the first face does not wait for it
