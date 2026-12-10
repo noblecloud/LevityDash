@@ -1172,11 +1172,6 @@ class _Goo(_Effect):
 					ready = self._ready
 
 					def work():
-						try:
-							from LevityDash.lib.ui.frontends.PySide.texteffect import _backgroundThread
-							_backgroundThread()
-						except Exception:  # noqa: BLE001
-							pass
 						for i in range(1, frames):
 							if stop.is_set():
 								return
