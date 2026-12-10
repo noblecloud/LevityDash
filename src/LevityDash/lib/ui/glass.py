@@ -16,6 +16,8 @@ from typing import Any, Optional
 
 import numpy as np
 
+from LevityDash.lib import native
+
 __all__ = ('Glass', 'decode', 'render', 'STYLES')
 
 STYLES = ('frost', 'liquid')
@@ -104,6 +106,10 @@ def boxBlur(a: np.ndarray, radius: float) -> np.ndarray:
 	and the result is bit for bit the same float32)."""
 	from scipy.ndimage import uniform_filter1d
 	r = max(1, int(radius))
+	if a.dtype == np.float32 and a.ndim in (2, 3):
+		fast = native.boxBlur(a, r)  # the same running mean in C (None without the kernels)
+		if fast is not None:
+			return fast
 	a = np.asarray(a, dtype=np.float32)
 	for axis in (0, 1):
 		for _ in range(3):
@@ -252,6 +258,10 @@ def _liquid(big, pad, w, h, rad, sdf, glass: Glass, short, squircle, collect: Op
 	fx, fy, qx, qy, turn, x, ox, oy, into, rimLight, hairline = _geometry(w, h, rad, squircle, depth, short, sdf, glass.light)
 	soft = boxBlur(big, max(1.0, glass.blur * short * .5))
 	zoom = max(.25, glass.zoom)
+	if collect is None:
+		fast = _liquidNative(big, soft, pad, w, h, sdf, glass, short, depth, zoom, (fx, fy, x, ox, oy, into, rimLight, hairline))
+		if fast is not None:
+			return fast
 	u = 1 - x
 	# How hard the bevel squeezes the ground in: the reach is a full `bend` of the bevel at the rim, so raising it
 	# thickens the effect without widening the bevel.
@@ -315,3 +325,24 @@ def _liquid(big, pad, w, h, rad, sdf, glass: Glass, short, squircle, collect: Op
 	if collect is not None:
 		collect['face'] = out
 	return out
+
+
+def _liquidNative(big, soft, pad, w, h, sdf, glass: Glass, short, depth, zoom, geometry):
+	"""The rest of `_liquid` as one C pass (`lib/native/kernels.c`, same formulas), or None without the kernels."""
+	library = native.lib()
+	if library is None:
+		return None
+	import ctypes
+	f32 = ctypes.POINTER(ctypes.c_float)
+	fx, fy, x, ox, oy, into, rimLight, hairline = geometry
+	keep = [np.ascontiguousarray(a, dtype=np.float32) for a in (big, soft, fx, fy, x, ox, oy, into, sdf, rimLight, hairline)]
+	params = np.array([depth, glass.bend, glass.dispersion, zoom, glass.saturate, glass.tintAmount, glass.haze, glass.shine, short,
+	                   *glass.tint, *glass.color, *glass.light, HAZE_COLOR], dtype=np.float64)
+	out = np.empty((h, w, 3), np.float32)
+	ptr = lambda a: a.ctypes.data_as(f32)
+	bigPix, softPix = keep[0], keep[1]
+	library.glass_liquid(w, h, pad, bigPix.shape[1], bigPix.shape[0], ptr(bigPix), ptr(softPix), *[ptr(a) for a in keep[2:]],
+	                     params.ctypes.data_as(ctypes.POINTER(ctypes.c_double)), ptr(out))
+	return out
+
+native.warm()  # compile the C kernels on a background thread now, so the first face does not wait for it

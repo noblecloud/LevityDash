@@ -1,0 +1,126 @@
+"""Small C kernels for the per-pixel work numpy does in many passes (glass faces).
+
+The C source sits beside this file and is compiled once with the system C compiler (`cc`, which a Mac has with the
+command line tools) into the user's cache folder, then loaded with `ctypes`, which releases the GIL for the whole call.
+Nothing here is required: `lib()` answers None when there is no compiler, the build fails or `LEVITY_NATIVE=0`, and
+every caller keeps its numpy path. numba is not an option (no Intel Mac wheels), and a compiled wheel would need a
+build per platform.
+
+The build runs on a background thread started by `warm()`, so a first face never waits for the compiler.
+"""
+from __future__ import annotations
+
+import ctypes
+import hashlib
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+import threading
+from pathlib import Path
+from typing import Optional
+
+__all__ = ['lib', 'warm', 'ready']
+
+SOURCE = Path(__file__).with_name('kernels.c')
+_state = {'lib': None, 'tried': False, 'thread': None}
+_lock = threading.Lock()
+
+
+def _enabled() -> bool:
+	return os.environ.get('LEVITY_NATIVE', '1').lower() not in ('0', 'false', 'off', 'no')
+
+
+def _cacheDir() -> Path:
+	if sys.platform == 'darwin':
+		base = Path.home() / 'Library' / 'Caches'
+	else:
+		base = Path(os.environ.get('XDG_CACHE_HOME') or Path.home() / '.cache')
+	return base / 'LevityDash' / 'native'
+
+
+def _build() -> Optional[ctypes.CDLL]:
+	if not _enabled() or not SOURCE.exists():
+		return None
+	compiler = os.environ.get('CC') or shutil.which('cc') or shutil.which('clang') or shutil.which('gcc')
+	if not compiler:
+		return None
+	text = SOURCE.read_bytes()
+	suffix = '.dylib' if sys.platform == 'darwin' else ('.dll' if sys.platform == 'win32' else '.so')
+	target = _cacheDir() / f'kernels-{hashlib.sha1(text + compiler.encode()).hexdigest()[:12]}{suffix}'
+	if not target.exists():
+		target.parent.mkdir(parents=True, exist_ok=True)
+		with tempfile.TemporaryDirectory(dir=target.parent) as tmp:
+			out = Path(tmp) / target.name
+			# No -ffast-math and no -march=native: the same source must give the same pixels on every machine.
+			command = [compiler, '-O3', '-fPIC', '-shared', '-std=c99', str(SOURCE), '-o', str(out), '-lm']
+			done = subprocess.run(command, capture_output=True, timeout=120)
+			if done.returncode != 0 or not out.exists():
+				return None
+			os.replace(out, target)
+	library = ctypes.CDLL(str(target))
+	_declare(library)
+	return library
+
+
+def _declare(library: ctypes.CDLL) -> None:
+	f32 = ctypes.POINTER(ctypes.c_float)
+	library.box_pass.restype = ctypes.c_int
+	library.box_pass.argtypes = [f32, f32] + [ctypes.c_int] * 5
+	library.glass_liquid.restype = None
+	library.glass_liquid.argtypes = [
+		ctypes.c_int, ctypes.c_int, ctypes.c_int, ctypes.c_int, ctypes.c_int,  # w, h, pad, bigW, bigH
+		f32, f32,  # big, soft: bigH x bigW x 3
+		f32, f32, f32, f32, f32, f32, f32, f32, f32,  # fx fy x ox oy into sdf rimLight hairline: h x w
+		ctypes.POINTER(ctypes.c_double),  # parameters
+		f32,  # out: h x w x 3
+	]
+
+
+def _run() -> None:
+	try:
+		_state['lib'] = _build()
+	except Exception:  # noqa: BLE001 - no compiler, a read-only cache: numpy carries on
+		_state['lib'] = None
+
+
+def warm() -> None:
+	"""Start building the kernels on a background thread (once)."""
+	with _lock:
+		if _state['tried']:
+			return
+		_state['tried'] = True
+		thread = _state['thread'] = threading.Thread(target=_run, name='native-build', daemon=True)
+		thread.start()
+
+
+def lib() -> Optional[ctypes.CDLL]:
+	"""The compiled kernels, or None (not built yet, or not available)."""
+	if not _state['tried']:
+		warm()
+	return _state['lib']
+
+
+def ready() -> bool:
+	return lib() is not None
+
+
+def boxBlur(a, radius: int):
+	"""`glass.boxBlur` in C, or None when the kernels are not there. `a` is H x W or H x W x C float32."""
+	library = lib()
+	if library is None:
+		return None
+	import numpy as np
+	a = np.ascontiguousarray(a, dtype=np.float32)
+	shape = a.shape
+	H, W = shape[:2]
+	C = shape[2] if a.ndim == 3 else 1
+	source, target = a.copy(), np.empty_like(a)
+	ptr = lambda array: array.ctypes.data_as(ctypes.POINTER(ctypes.c_float))
+	for axis in (0, 1):
+		for _ in range(3):
+			if library.box_pass(ptr(source), ptr(target), H, W, C, axis, radius) != 0:
+				return None
+			source, target = target, source
+	return source
