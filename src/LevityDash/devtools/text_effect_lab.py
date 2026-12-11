@@ -97,18 +97,14 @@ PRESETS = {
 	'Liquid glass goo': {
 		'text': 'Goo', 'tracking': -0.06, 'color': '#7fd0ff',
 		'effects': [
-			{'style': 'goo', 'spread': 0.02, 'liquidity': 1.0, 'viscosity': 0.7, 'gloss': 0.8, 'shine': 0.6},
-			{'style': 'bevel', 'depth': 0.04},
-			{'style': 'shadow', 'depth': 0.15, 'softness': 0.08, 'color': '#0c1424'},
+			{'style': 'goo', 'spread': 0.02, 'liquidity': 1.0, 'viscosity': 0.7, 'gloss': 0.8, 'shine': 0.6, 'tone': '#7882a0', 'shade': 1.0, 'dome': 0.068, 'cast': 0.15, 'castSoftness': 0.08, 'castColor': '#0c1424'},
 		],
 	},
 	'Milk clock': {   # the live clock on lev (home.levity), plus orbiters to tweak
 		'text': '4:30', 'font': 'Allo Variable', 'color': '#fbf7ec', 'tracking': -0.05, 'wght': 800, 'rond': 100, 'corner': 0.05,
 		'change': {'style': 'shuffle', 'duration': 0.9},
 		'effects': [
-			{'style': 'goo', 'spread': 0.012, 'orbit': 0.45},
-			{'style': 'bevel', 'depth': 0.04, 'color': '#8f98b0', 'strength': 0.9},
-			{'style': 'shadow', 'depth': 0.2, 'softness': 0.09, 'color': '#0c1424'},
+			{'style': 'goo', 'spread': 0.012, 'orbit': 0.45, 'tone': '#8f98b0', 'shade': 0.9, 'dome': 0.068, 'cast': 0.2, 'castSoftness': 0.09, 'castColor': '#0c1424'},
 		],
 	},
 	# Shadows
@@ -176,197 +172,149 @@ PRESETS = {
 		'text': '4:30', 'font': 'Allo Variable', 'wght': 800, 'rond': 100, 'tracking': -0.05, 'color': '#c9d1dc', 'ground': 'dark',
 		'change': {'style': 'goo', 'duration': 0.9},
 		'effects': [
-			{'style': 'goo', 'spread': 0.015, 'liquidity': 0.9, 'viscosity': 0.4, 'gloss': 1.6, 'shine': 0.85, 'rim': 0.6, 'relief': 1.2},
-			{'style': 'bevel', 'depth': 0.05, 'color': '#4a5363', 'strength': 1.2},
-			{'style': 'shadow', 'depth': 0.15, 'softness': 0.07, 'color': '#05070c'},
+			{'style': 'goo', 'spread': 0.015, 'liquidity': 0.9, 'viscosity': 0.4, 'gloss': 1.6, 'shine': 0.85, 'rim': 0.6, 'relief': 1.2, 'tone': '#4a5363', 'shade': 1.2, 'dome': 0.085, 'cast': 0.15, 'castSoftness': 0.07, 'castColor': '#05070c'},
 		],
 	},
 	'Honey': {
 		'text': 'Goo', 'font': 'Nunito', 'wght': 900, 'tracking': -0.06, 'color': '#f2a51e', 'change': {'style': 'goo', 'duration': 1.4},
 		'effects': [
 			{'style': 'goo', 'spread': 0.02, 'liquidity': 0.8, 'viscosity': 0.9, 'blur': 0.025, 'blurAspect': 2.6,
-			 'gloss': 0.9, 'shine': 0.7, 'rim': 0.4},
-			{'style': 'bevel', 'depth': 0.05, 'color': '#8a4b00'},
-			{'style': 'shadow', 'depth': 0.12, 'softness': 0.08, 'color': '#2a1600'},
+			 'gloss': 0.9, 'shine': 0.7, 'rim': 0.4, 'tone': '#8a4b00', 'shade': 1.0, 'dome': 0.085, 'cast': 0.12, 'castSoftness': 0.08, 'castColor': '#2a1600'},
 		],
 	},
 	'Chocolate': {
 		'text': 'Goo', 'font': 'Nunito', 'wght': 900, 'tracking': -0.06, 'color': '#6b3a22', 'ground': 'light',
 		'effects': [
-			{'style': 'goo', 'spread': 0.018, 'liquidity': 0.7, 'viscosity': 0.8, 'gloss': 0.6, 'shine': 0.5},
-			{'style': 'bevel', 'depth': 0.05, 'color': '#2a1208'},
-			{'style': 'shadow', 'depth': 0.14, 'softness': 0.08, 'color': '#0c1424'},
+			{'style': 'goo', 'spread': 0.018, 'liquidity': 0.7, 'viscosity': 0.8, 'gloss': 0.6, 'shine': 0.5, 'tone': '#2a1208', 'shade': 1.0, 'dome': 0.085, 'cast': 0.14, 'castSoftness': 0.08, 'castColor': '#0c1424'},
 		],
 	},
 	'Candy': {
 		'text': 'Goo', 'font': 'Nunito', 'wght': 900, 'tracking': -0.06, 'color': '#ff7ab6',
 		'effects': [
-			{'style': 'goo', 'spread': 0.02, 'liquidity': 1.0, 'viscosity': 0.6, 'gloss': 1.2, 'shine': 0.75, 'rim': 0.4},
-			{'style': 'bevel', 'depth': 0.04, 'color': '#a3245f'},
-			{'style': 'shadow', 'depth': 0.12, 'softness': 0.08, 'color': '#2a0a1c'},
+			{'style': 'goo', 'spread': 0.02, 'liquidity': 1.0, 'viscosity': 0.6, 'gloss': 1.2, 'shine': 0.75, 'rim': 0.4, 'tone': '#a3245f', 'shade': 1.0, 'dome': 0.068, 'cast': 0.12, 'castSoftness': 0.08, 'castColor': '#2a0a1c'},
 		],
 	},
 	'Lava lamp': {
 		'text': '72°', 'font': 'Nunito', 'wght': 900, 'tracking': -0.06, 'color': '#ff6b3d',
 		'effects': [
-			{'style': 'goo', 'spread': 0.02, 'liquidity': 0.7, 'viscosity': 0.8, 'gloss': 1.0, 'shine': 0.75, 'rim': 0.6, 'wobble': 0.01, 'wobbleSize': 0.5, 'wobbleSpeed': 0.25, 'core': '#ffd23f', 'coreDepth': 0.14},
-			{'style': 'bevel', 'depth': 0.04, 'color': '#8a1c2b'},
-			{'style': 'shadow', 'depth': 0.12, 'softness': 0.08, 'color': '#1a0400'},
+			{'style': 'goo', 'spread': 0.02, 'liquidity': 0.7, 'viscosity': 0.8, 'gloss': 1.0, 'shine': 0.75, 'rim': 0.6, 'wobble': 0.01, 'wobbleSize': 0.5, 'wobbleSpeed': 0.25, 'core': '#ffd23f', 'coreDepth': 0.14, 'tone': '#8a1c2b', 'shade': 1.0, 'dome': 0.068, 'cast': 0.12, 'castSoftness': 0.08, 'castColor': '#1a0400'},
 		],
 	},
 	'Lava lamp, red': {
 		'text': 'Goo', 'font': 'Nunito', 'wght': 900, 'tracking': -0.06, 'color': '#b3122e', 'ground': 'dark',
 		'effects': [
 			{'style': 'goo', 'spread': 0.022, 'liquidity': 0.8, 'viscosity': 0.8, 'gloss': 0.9, 'shine': 0.6, 'rim': 0.3,
-			 'core': '#ff9a3c', 'coreDepth': 0.14, 'wobble': 0.01, 'wobbleSize': 0.5, 'wobbleSpeed': 0.25},
-			{'style': 'bevel', 'depth': 0.04, 'color': '#3d0410'},
-			{'style': 'shadow', 'depth': 0.12, 'softness': 0.1, 'color': '#0a0004'},
+			 'core': '#ff9a3c', 'coreDepth': 0.14, 'wobble': 0.01, 'wobbleSize': 0.5, 'wobbleSpeed': 0.25, 'tone': '#3d0410', 'shade': 1.0, 'dome': 0.068, 'cast': 0.12, 'castSoftness': 0.1, 'castColor': '#0a0004'},
 		],
 	},
 	'Lava lamp, violet': {
 		'text': 'Goo', 'font': 'Nunito', 'wght': 900, 'tracking': -0.06, 'color': '#5b1f9e', 'ground': 'dark',
 		'effects': [
 			{'style': 'goo', 'spread': 0.022, 'liquidity': 0.8, 'viscosity': 0.8, 'gloss': 0.9, 'shine': 0.6, 'rim': 0.3,
-			 'core': '#ff7ad9', 'coreDepth': 0.14, 'wobble': 0.01, 'wobbleSize': 0.5, 'wobbleSpeed': 0.25},
-			{'style': 'bevel', 'depth': 0.04, 'color': '#1e0638'},
-			{'style': 'shadow', 'depth': 0.12, 'softness': 0.1, 'color': '#06010c'},
+			 'core': '#ff7ad9', 'coreDepth': 0.14, 'wobble': 0.01, 'wobbleSize': 0.5, 'wobbleSpeed': 0.25, 'tone': '#1e0638', 'shade': 1.0, 'dome': 0.068, 'cast': 0.12, 'castSoftness': 0.1, 'castColor': '#06010c'},
 		],
 	},
 	'Slime': {
 		'text': 'Goo', 'font': 'Nunito', 'wght': 900, 'tracking': -0.06, 'color': '#8ee83a',
 		'effects': [
-			{'style': 'goo', 'spread': 0.02, 'liquidity': 1.0, 'viscosity': 0.5, 'gloss': 1.3, 'shine': 0.8, 'rim': 0.4, 'wobble': 0.008, 'wobbleSize': 0.4, 'wobbleSpeed': 0.4},
-			{'style': 'bevel', 'depth': 0.04, 'color': '#2c6b12'},
-			{'style': 'shadow', 'depth': 0.12, 'softness': 0.08, 'color': '#0a1a08'},
+			{'style': 'goo', 'spread': 0.02, 'liquidity': 1.0, 'viscosity': 0.5, 'gloss': 1.3, 'shine': 0.8, 'rim': 0.4, 'wobble': 0.008, 'wobbleSize': 0.4, 'wobbleSpeed': 0.4, 'tone': '#2c6b12', 'shade': 1.0, 'dome': 0.068, 'cast': 0.12, 'castSoftness': 0.08, 'castColor': '#0a1a08'},
 		],
 	},
 	'Bubble letters': {
 		'text': 'Pop', 'font': 'Nunito', 'wght': 900, 'tracking': -0.06, 'color': '#7fd0ff',
 		'effects': [
-			{'style': 'goo', 'spread': 0.03, 'liquidity': 1.0, 'viscosity': 0.9, 'gloss': 1.1, 'shine': 0.75, 'rim': 0.4, 'relief': 1.0},
-			{'style': 'bevel', 'depth': 0.04, 'color': '#1f4f8a'},
-			{'style': 'shadow', 'depth': 0.12, 'softness': 0.08, 'color': '#0c1424'},
+			{'style': 'goo', 'spread': 0.03, 'liquidity': 1.0, 'viscosity': 0.9, 'gloss': 1.1, 'shine': 0.75, 'rim': 0.4, 'relief': 1.0, 'tone': '#1f4f8a', 'shade': 1.0, 'dome': 0.068, 'cast': 0.12, 'castSoftness': 0.08, 'castColor': '#0c1424'},
 		],
 	},
 	'Caramel': {
 		'text': 'Goo', 'font': 'Nunito', 'wght': 900, 'tracking': -0.06, 'color': '#d98a3a', 'change': {'style': 'goo', 'duration': 1.2},
 		'effects': [
-			{'style': 'goo', 'spread': 0.02, 'liquidity': 1.0, 'viscosity': 0.85, 'gloss': 1.1, 'shine': 0.7, 'rim': 0.4},
-			{'style': 'bevel', 'depth': 0.04, 'color': '#6e3510'},
-			{'style': 'shadow', 'depth': 0.12, 'softness': 0.08, 'color': '#241004'},
+			{'style': 'goo', 'spread': 0.02, 'liquidity': 1.0, 'viscosity': 0.85, 'gloss': 1.1, 'shine': 0.7, 'rim': 0.4, 'tone': '#6e3510', 'shade': 1.0, 'dome': 0.068, 'cast': 0.12, 'castSoftness': 0.08, 'castColor': '#241004'},
 		],
 	},
 	'Maple syrup': {
 		'text': 'Goo', 'font': 'Nunito', 'wght': 900, 'tracking': -0.06, 'color': '#b5541c',
 		'effects': [
-			{'style': 'goo', 'spread': 0.02, 'liquidity': 1.0, 'viscosity': 0.9, 'gloss': 1.4, 'shine': 0.8, 'rim': 0.6, 'blur': 0.02, 'blurAspect': 2.2},
-			{'style': 'bevel', 'depth': 0.04, 'color': '#4a1a05'},
-			{'style': 'shadow', 'depth': 0.12, 'softness': 0.08, 'color': '#1a0802'},
+			{'style': 'goo', 'spread': 0.02, 'liquidity': 1.0, 'viscosity': 0.9, 'gloss': 1.4, 'shine': 0.8, 'rim': 0.6, 'blur': 0.02, 'blurAspect': 2.2, 'tone': '#4a1a05', 'shade': 1.0, 'dome': 0.068, 'cast': 0.12, 'castSoftness': 0.08, 'castColor': '#1a0802'},
 		],
 	},
 	'Cherry syrup': {
 		'text': 'Goo', 'font': 'Nunito', 'wght': 900, 'tracking': -0.06, 'color': '#e0243f',
 		'effects': [
-			{'style': 'goo', 'spread': 0.02, 'liquidity': 1.0, 'viscosity': 0.6, 'gloss': 1.4, 'shine': 0.8, 'rim': 0.5},
-			{'style': 'bevel', 'depth': 0.04, 'color': '#6b0716'},
-			{'style': 'shadow', 'depth': 0.12, 'softness': 0.08, 'color': '#22030a'},
+			{'style': 'goo', 'spread': 0.02, 'liquidity': 1.0, 'viscosity': 0.6, 'gloss': 1.4, 'shine': 0.8, 'rim': 0.5, 'tone': '#6b0716', 'shade': 1.0, 'dome': 0.068, 'cast': 0.12, 'castSoftness': 0.08, 'castColor': '#22030a'},
 		],
 	},
 	'Grape jelly': {
 		'text': 'Goo', 'font': 'Nunito', 'wght': 900, 'tracking': -0.06, 'color': '#7b3fc4',
 		'effects': [
-			{'style': 'goo', 'spread': 0.02, 'liquidity': 1.0, 'viscosity': 0.8, 'gloss': 1.2, 'shine': 0.75, 'rim': 0.5},
-			{'style': 'bevel', 'depth': 0.04, 'color': '#341063'},
-			{'style': 'shadow', 'depth': 0.12, 'softness': 0.08, 'color': '#12061f'},
+			{'style': 'goo', 'spread': 0.02, 'liquidity': 1.0, 'viscosity': 0.8, 'gloss': 1.2, 'shine': 0.75, 'rim': 0.5, 'tone': '#341063', 'shade': 1.0, 'dome': 0.068, 'cast': 0.12, 'castSoftness': 0.08, 'castColor': '#12061f'},
 		],
 	},
 	'Mint': {
 		'text': 'Goo', 'font': 'Nunito', 'wght': 900, 'tracking': -0.06, 'color': '#7ff0c8',
 		'effects': [
-			{'style': 'goo', 'spread': 0.02, 'liquidity': 1.0, 'viscosity': 0.6, 'gloss': 1.1, 'shine': 0.75, 'rim': 0.4},
-			{'style': 'bevel', 'depth': 0.04, 'color': '#1f7a5c'},
-			{'style': 'shadow', 'depth': 0.12, 'softness': 0.08, 'color': '#06201a'},
+			{'style': 'goo', 'spread': 0.02, 'liquidity': 1.0, 'viscosity': 0.6, 'gloss': 1.1, 'shine': 0.75, 'rim': 0.4, 'tone': '#1f7a5c', 'shade': 1.0, 'dome': 0.068, 'cast': 0.12, 'castSoftness': 0.08, 'castColor': '#06201a'},
 		],
 	},
 	'Blue raspberry': {
 		'text': 'Goo', 'font': 'Nunito', 'wght': 900, 'tracking': -0.06, 'color': '#2fa8ff',
 		'effects': [
-			{'style': 'goo', 'spread': 0.02, 'liquidity': 1.0, 'viscosity': 0.6, 'gloss': 1.3, 'shine': 0.8, 'rim': 0.4},
-			{'style': 'bevel', 'depth': 0.04, 'color': '#0b3f8a'},
-			{'style': 'shadow', 'depth': 0.12, 'softness': 0.08, 'color': '#04122a'},
+			{'style': 'goo', 'spread': 0.02, 'liquidity': 1.0, 'viscosity': 0.6, 'gloss': 1.3, 'shine': 0.8, 'rim': 0.4, 'tone': '#0b3f8a', 'shade': 1.0, 'dome': 0.068, 'cast': 0.12, 'castSoftness': 0.08, 'castColor': '#04122a'},
 		],
 	},
 	'Molten gold': {
 		'text': 'Goo', 'font': 'Nunito', 'wght': 900, 'tracking': -0.06, 'color': '#f2c14e', 'ground': 'dark',
 		'effects': [
-			{'style': 'goo', 'spread': 0.02, 'liquidity': 0.9, 'viscosity': 0.4, 'gloss': 1.8, 'shine': 0.85, 'rim': 0.8, 'relief': 1.3},
-			{'style': 'bevel', 'depth': 0.04, 'color': '#7a4b12'},
-			{'style': 'shadow', 'depth': 0.12, 'softness': 0.08, 'color': '#1a0f05'},
+			{'style': 'goo', 'spread': 0.02, 'liquidity': 0.9, 'viscosity': 0.4, 'gloss': 1.8, 'shine': 0.85, 'rim': 0.8, 'relief': 1.3, 'tone': '#7a4b12', 'shade': 1.0, 'dome': 0.068, 'cast': 0.12, 'castSoftness': 0.08, 'castColor': '#1a0f05'},
 		],
 	},
 	'Ink': {
 		'text': 'Goo', 'font': 'Nunito', 'wght': 900, 'tracking': -0.06, 'color': '#1b2340', 'ground': 'light',
 		'effects': [
-			{'style': 'goo', 'spread': 0.02, 'liquidity': 1.0, 'viscosity': 0.6, 'gloss': 1.6, 'shine': 0.9, 'rim': 0.7},
-			{'style': 'bevel', 'depth': 0.04, 'color': '#05070f'},
-			{'style': 'shadow', 'depth': 0.12, 'softness': 0.08, 'color': '#05070f'},
+			{'style': 'goo', 'spread': 0.02, 'liquidity': 1.0, 'viscosity': 0.6, 'gloss': 1.6, 'shine': 0.9, 'rim': 0.7, 'tone': '#05070f', 'shade': 1.0, 'dome': 0.068, 'cast': 0.12, 'castSoftness': 0.08, 'castColor': '#05070f'},
 		],
 	},
 	'Tar': {
 		'text': 'Goo', 'font': 'Nunito', 'wght': 900, 'tracking': -0.06, 'color': '#22201e', 'ground': 'light', 'change': {'style': 'goo', 'duration': 1.6},
 		'effects': [
-			{'style': 'goo', 'spread': 0.02, 'liquidity': 1.0, 'viscosity': 1.0, 'gloss': 1.5, 'shine': 0.9, 'rim': 0.3},
-			{'style': 'bevel', 'depth': 0.04, 'color': '#000000'},
-			{'style': 'shadow', 'depth': 0.12, 'softness': 0.08, 'color': '#000000'},
+			{'style': 'goo', 'spread': 0.02, 'liquidity': 1.0, 'viscosity': 1.0, 'gloss': 1.5, 'shine': 0.9, 'rim': 0.3, 'tone': '#000000', 'shade': 1.0, 'dome': 0.068, 'cast': 0.12, 'castSoftness': 0.08, 'castColor': '#000000'},
 		],
 	},
 	'Matte clay': {
 		'text': '4:30', 'font': 'Nunito', 'wght': 900, 'tracking': -0.01, 'color': '#e8b9a0',
 		'effects': [
-			{'style': 'goo', 'spread': 0.02, 'liquidity': 0.5, 'viscosity': 0.7, 'gloss': 0.3, 'shine': 0.4, 'rim': 0.0, 'ambient': 0.2},
-			{'style': 'bevel', 'depth': 0.04, 'color': '#8a5a48'},
-			{'style': 'shadow', 'depth': 0.12, 'softness': 0.08, 'color': '#1a0e0a'},
+			{'style': 'goo', 'spread': 0.02, 'liquidity': 0.5, 'viscosity': 0.7, 'gloss': 0.3, 'shine': 0.4, 'rim': 0.0, 'ambient': 0.2, 'tone': '#8a5a48', 'shade': 1.0, 'dome': 0.068, 'cast': 0.12, 'castSoftness': 0.08, 'castColor': '#1a0e0a'},
 		],
 	},
 	'Strawberry milk': {
 		'text': '4:30', 'color': '#ffc2cf', 'wght': 800, 'tracking': -0.05, 'change': {'style': 'goo', 'duration': 0.9},
 		'effects': [
-			{'style': 'goo', 'spread': 0.012, 'gloss': 0.2, 'shine': 0.4, 'hover': 0.04},
-			{'style': 'bevel', 'depth': 0.05, 'color': '#b8647a'},
-			{'style': 'shadow', 'depth': 0.15, 'softness': 0.09, 'color': '#0c1424'},
+			{'style': 'goo', 'spread': 0.012, 'gloss': 0.2, 'shine': 0.4, 'hover': 0.04, 'tone': '#b8647a', 'shade': 1.0, 'dome': 0.085, 'cast': 0.15, 'castSoftness': 0.09, 'castColor': '#0c1424'},
 		],
 	},
 	'Matcha latte': {
 		'text': '4:30', 'color': '#bcd68a', 'wght': 800, 'tracking': -0.05, 'change': {'style': 'goo', 'duration': 0.9},
 		'effects': [
-			{'style': 'goo', 'spread': 0.016, 'liquidity': 0.8, 'viscosity': 0.8, 'gloss': 0.35, 'shine': 0.35, 'relief': 0.9},
-			{'style': 'bevel', 'depth': 0.05, 'color': '#5d7a37'},
-			{'style': 'shadow', 'depth': 0.15, 'softness': 0.09, 'color': '#0c1424'},
+			{'style': 'goo', 'spread': 0.016, 'liquidity': 0.8, 'viscosity': 0.8, 'gloss': 0.35, 'shine': 0.35, 'relief': 0.9, 'tone': '#5d7a37', 'shade': 1.0, 'dome': 0.085, 'cast': 0.15, 'castSoftness': 0.09, 'castColor': '#0c1424'},
 		],
 	},
 	'Red enamel': {
 		'text': '4:30', 'color': '#d8182b', 'wght': 800, 'tracking': -0.05, 'change': {'style': 'goo', 'duration': 0.9},
 		'effects': [
-			{'style': 'goo', 'spread': 0.018, 'liquidity': 0.7, 'viscosity': 0.7, 'gloss': 1.4, 'shine': 0.85, 'rim': 0.35},
-			{'style': 'bevel', 'depth': 0.05, 'color': '#4d0008'},
-			{'style': 'shadow', 'depth': 0.15, 'softness': 0.09, 'color': '#0c1424'},
+			{'style': 'goo', 'spread': 0.018, 'liquidity': 0.7, 'viscosity': 0.7, 'gloss': 1.4, 'shine': 0.85, 'rim': 0.35, 'tone': '#4d0008', 'shade': 1.0, 'dome': 0.085, 'cast': 0.15, 'castSoftness': 0.09, 'castColor': '#0c1424'},
 		],
 	},
 	'Marshmallow': {
 		'text': '4:30', 'color': '#fff1f4', 'wght': 800, 'tracking': -0.05, 'change': {'style': 'goo', 'duration': 0.9},
 		'effects': [
-			{'style': 'goo', 'spread': 0.028, 'liquidity': 0.4, 'viscosity': 1.0, 'gloss': 0.15, 'shine': 0.2, 'ambient': 0.3, 'relief': 1.3, 'dome': 0.1},
-			{'style': 'bevel', 'depth': 0.08, 'color': '#c79aa8'},
-			{'style': 'shadow', 'depth': 0.15, 'softness': 0.09, 'color': '#0c1424'},
+			{'style': 'goo', 'spread': 0.028, 'liquidity': 0.4, 'viscosity': 1.0, 'gloss': 0.15, 'shine': 0.2, 'ambient': 0.3, 'relief': 1.3, 'dome': 0.1, 'tone': '#c79aa8', 'shade': 1.0, 'cast': 0.15, 'castSoftness': 0.09, 'castColor': '#0c1424'},
 		],
 	},
 	'Floating milk': {
 		'text': '4:30', 'color': '#fbf7ec', 'tracking': -0.05, 'wght': 800, 'rond': 100, 'corner': 0.05,
 		'change': {'style': 'goo', 'duration': 0.9},
 		'effects': [
-			{'style': 'goo', 'spread': 0.012, 'hover': 0.04, 'hoverPeriod': 6.0},
-			{'style': 'bevel', 'depth': 0.04, 'color': '#8f98b0', 'strength': 0.9},
-			{'style': 'shadow', 'depth': 0.2, 'softness': 0.09, 'color': '#0c1424'},
+			{'style': 'goo', 'spread': 0.012, 'hover': 0.04, 'hoverPeriod': 6.0, 'tone': '#8f98b0', 'shade': 0.9, 'dome': 0.068, 'cast': 0.2, 'castSoftness': 0.09, 'castColor': '#0c1424'},
 		],
 	},
 }
