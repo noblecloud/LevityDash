@@ -109,9 +109,112 @@ NATIVE_LOOKS = {
 	'clear': ('glass', 40, 1, None),
 	'clear r90': ('glass', 90, 1, None),
 	'tint teal': ('glass', 40, 0, (.1, .6, .7, .35)),
-	'blur hud': ('vev', 40, 13, None),
-	'blur popover': ('vev', 40, 6, None),
+	'blur hud': ('vev', 40, 'hudWindow', None),
+	'blur popover': ('vev', 40, 'popover', None),
 }
+#: NSVisualEffectMaterial names, looked up on AppKit as NSVisualEffectMaterial + Name (case aside); the integers are only
+#: for reading a state file written before materials were names.
+NATIVE_MATERIALS = ('titlebar', 'selection', 'menu', 'popover', 'sidebar', 'headerView', 'sheet', 'windowBackground', 'hudWindow',
+                    'fullScreenUI', 'toolTip', 'contentBackground', 'underWindowBackground', 'underPageBackground')
+NATIVE_MATERIAL_INTS = {3: 'titlebar', 4: 'selection', 5: 'menu', 6: 'popover', 7: 'sidebar', 10: 'headerView', 11: 'sheet',
+                        12: 'windowBackground', 13: 'hudWindow', 15: 'fullScreenUI', 17: 'toolTip', 18: 'contentBackground',
+                        21: 'underWindowBackground', 22: 'underPageBackground'}
+NATIVE_GLASS_STYLES = ('regular', 'clear')  # NSGlassEffectViewStyle: 0, 1
+NATIVE_BLENDING = {'behindWindow': 0, 'withinWindow': 1}
+NATIVE_STATE = {'followsWindow': 0, 'active': 1, 'inactive': 2}
+
+
+def appKitConstant(appkit, prefix, name, default=None):
+	"""`appkit.<prefix><Name>`, tried as written, then ignoring case (PyObjC spells some `HUDWindow`, `FullScreenUI`); `default` when missing."""
+	if appkit is None:
+		return default
+	exact = getattr(appkit, prefix + name[:1].upper() + name[1:], None)
+	if exact is not None:
+		return exact
+	want = (prefix + name).lower()
+	for attr in dir(appkit):
+		if attr.lower() == want:
+			return getattr(appkit, attr)
+	return default
+
+
+def nativeMaterials(appkit):
+	"""(name, value) of every NSVisualEffectMaterial this macOS knows, in list order; names AppKit lacks are skipped."""
+	out = []
+	for name in NATIVE_MATERIALS:
+		value = appKitConstant(appkit, 'NSVisualEffectMaterial', name)
+		if value is not None:
+			out.append((name, value))
+	return out
+
+
+def glassStyleValue(appkit, style):
+	"""NSGlassEffectViewStyle for 0 / 1 (regular / clear): the named constant if AppKit has it, else the integer."""
+	name = NATIVE_GLASS_STYLES[1 if style else 0]
+	return appKitConstant(appkit, 'NSGlassEffectViewStyle', name, 1 if style else 0)
+
+
+def nativeToJson(card):
+	"""The native settings of a card (any object with these attributes) as plain JSON data."""
+	return {'nkind': card.kind, 'radius': card.radius, 'nstyle': card.style, 'tint': list(card.tint) if card.tint else None,
+	        'opacity': card.opacity, 'material': card.material, 'blending': card.blending, 'nstate': card.state}
+
+
+def nativeFromJson(d):
+	"""Native settings from a state dict, with defaults for what an older file lacks. Returns kwargs for NativeCard."""
+	material = d.get('material') or 'hudWindow'
+	nstyle = d.get('nstyle', 0)
+	if d.get('nkind') == 'vev' and isinstance(nstyle, int) and 'material' not in d:  # old file: the integer was the material
+		material = NATIVE_MATERIAL_INTS.get(nstyle, material)
+		nstyle = 0
+	blending = d.get('blending', 'withinWindow')
+	state = d.get('nstate', 'active')
+	return {'kind': d.get('nkind', 'glass'), 'radius': d.get('radius', 40), 'style': int(nstyle),
+	        'tint': tuple(d['tint']) if d.get('tint') else None, 'opacity': float(d.get('opacity', 1.0)), 'material': material,
+	        'blending': blending if blending in NATIVE_BLENDING else 'withinWindow', 'state': state if state in NATIVE_STATE else 'active'}
+
+
+def newNativeView(appkit, objc, kind, frame):
+	"""A fresh NSGlassEffectView ('glass') or NSVisualEffectView, at `frame`."""
+	cls = objc.lookUpClass('NSGlassEffectView' if kind == 'glass' else 'NSVisualEffectView')
+	return cls.alloc().initWithFrame_(frame)
+
+
+def applyNative(view, s, appkit, tintLayer=None):
+	"""Put settings `s` (a dict: kind, radius, style, tint, opacity, material, blending, state) on a native view. Returns the
+	tint CALayer a blur view uses (NSVisualEffectView has no tint property), to be passed back next time. Each step is guarded:
+	an API this macOS lacks logs nothing and leaves the view as it was."""
+	def NSColor(rgba):
+		return appkit.NSColor.colorWithSRGBRed_green_blue_alpha_(*rgba)
+	tint = s.get('tint')
+	if s['kind'] == 'glass':
+		view.setCornerRadius_(s['radius'])
+		view.setStyle_(glassStyleValue(appkit, s['style']))
+		view.setTintColor_(NSColor(tint) if tint else None)
+	else:
+		material = appKitConstant(appkit, 'NSVisualEffectMaterial', s['material'])
+		if material is not None:
+			view.setMaterial_(material)
+		view.setBlendingMode_(NATIVE_BLENDING.get(s['blending'], 1))
+		view.setState_(NATIVE_STATE.get(s['state'], 1))
+		view.setWantsLayer_(True)
+		layer = view.layer()
+		layer.setCornerRadius_(s['radius'])
+		try:
+			if tint:
+				if tintLayer is None:
+					from Quartz import CALayer
+					tintLayer = CALayer.layer()
+					layer.addSublayer_(tintLayer)
+				tintLayer.setFrame_(layer.bounds())
+				tintLayer.setCornerRadius_(s['radius'])
+				tintLayer.setBackgroundColor_(NSColor(tint).CGColor())
+			elif tintLayer is not None:
+				tintLayer.setBackgroundColor_(None)
+		except Exception:  # no Quartz or an odd layer: the blur still works, only the tint is missing
+			tintLayer = None
+	view.setAlphaValue_(s.get('opacity', 1.0))
+	return tintLayer
 STATE_VERSION = 1
 
 
@@ -334,39 +437,51 @@ class OurCard(QWidget):
 class NativeCard(QWidget):
 	"""A transparent proxy for a native view: Qt takes the mouse, the NSView underneath is moved to match."""
 
-	def __init__(self, parent, rect, kind, name, radius=40, style=0, tint=None):
+	def __init__(self, parent, rect, kind, name, radius=40, style=0, tint=None, opacity=1.0, material='hudWindow', blending='withinWindow', state='active'):
 		super().__init__(parent)
+		if isinstance(style, str):  # a look gives a blur's material in the style slot
+			material, style = style, 0
 		self.kind, self.name, self.radius, self.style, self.tint = kind, name, radius, style, tint
+		self.opacity, self.material, self.blending, self.state = opacity, material, blending, state
 		self.setGeometry(rect)
 		self.view = None
+		self.parentView = None
+		self.tintLayer = None
 		self.press = None
 		self.selected = False
 		self.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents, False)
 
+	def settings(self):
+		return {'kind': self.kind, 'radius': self.radius, 'style': self.style, 'tint': self.tint, 'opacity': self.opacity,
+		        'material': self.material, 'blending': self.blending, 'state': self.state}
+
 	def attach(self, parentView):
 		import objc
-		cls = objc.lookUpClass('NSGlassEffectView' if self.kind == 'glass' else 'NSVisualEffectView')
+		import AppKit
 		from Foundation import NSMakeRect
 		g = self.geometry()
-		self.view = cls.alloc().initWithFrame_(NSMakeRect(g.x(), g.y(), g.width(), g.height()))
 		self.parentView = parentView
+		self.tintLayer = None
+		self.view = newNativeView(AppKit, objc, self.kind, NSMakeRect(g.x(), g.y(), g.width(), g.height()))
 		parentView.addSubview_(self.view)
 		self.apply()
+
+	def setKind(self, kind):
+		"""Glass and blur are different classes: swap the view."""
+		if kind == self.kind:
+			return
+		self.kind = kind
+		if self.view is not None:
+			self.view.removeFromSuperview()
+			self.view = None
+			self.attach(self.parentView)
+		self.update()
 
 	def apply(self):
 		if self.view is None:
 			return
-		from AppKit import NSColor
-		if self.kind == 'glass':
-			self.view.setCornerRadius_(self.radius)
-			self.view.setStyle_(self.style)
-			self.view.setTintColor_(NSColor.colorWithSRGBRed_green_blue_alpha_(*self.tint) if self.tint else None)
-		else:
-			self.view.setMaterial_(self.style)
-			self.view.setBlendingMode_(1)  # within window
-			self.view.setState_(1)  # active
-			self.view.setWantsLayer_(True)
-			self.view.layer().setCornerRadius_(self.radius)
+		import AppKit
+		self.tintLayer = applyNative(self.view, self.settings(), AppKit, self.tintLayer)
 		self.sync()
 
 	def sync(self):
@@ -649,11 +764,7 @@ class Playground(QWidget):
 		self.radius.setRange(0, 150)
 		self.radius.valueChanged.connect(self.setRadius)
 		self.form.addRow('corner radius', self.radius)
-		self.nstyle = QComboBox()
-		self.nstyle.addItems(['regular', 'clear'])
-		self.nstyle.currentIndexChanged.connect(self.setNativeStyle)
-		self.form.addRow('native style', self.nstyle)
-		self.nstyle.setEnabled(engine == 'native')
+		self._buildNativeControls()
 		self.kinds = QComboBox()
 		self.kinds.addItems(list(NATIVE_LOOKS if engine == 'native' else LOOKS))
 		self.form.addRow('add look', self.kinds)
@@ -681,6 +792,95 @@ class Playground(QWidget):
 		row.addWidget(self.stage)
 		row.addWidget(self.panel)
 
+	def _buildNativeControls(self):
+		"""Controls for the selected native card; all stay disabled unless one is selected (a native window)."""
+		appkit = None
+		if sys.platform == 'darwin':
+			try:
+				import AppKit as appkit
+			except ImportError:
+				pass
+		self.nkind = QComboBox()
+		self.nkind.addItem('glass (NSGlassEffectView, macOS 26)', 'glass')
+		self.nkind.addItem('blur (NSVisualEffectView)', 'vev')
+		self.nstyle = QComboBox()
+		self.nstyle.addItems(list(NATIVE_GLASS_STYLES))
+		self.nmaterial = QComboBox()
+		for name, _ in nativeMaterials(appkit):
+			self.nmaterial.addItem(name, name)
+		self.nblending = QComboBox()
+		self.nblending.addItems(list(NATIVE_BLENDING))
+		self.nstate = QComboBox()
+		self.nstate.addItems(list(NATIVE_STATE))
+		self.ntint = QPushButton('tint…')
+		self.ntintNone = QPushButton('none')
+		tintRow = QHBoxLayout()
+		tintRow.addWidget(self.ntint)
+		tintRow.addWidget(self.ntintNone)
+		self.nopacity = QSlider(Qt.Orientation.Horizontal)
+		self.nopacity.setRange(0, 100)
+		self.nopacity.setValue(100)
+		self.nkind.currentIndexChanged.connect(self.setNativeKind)
+		self.nstyle.currentIndexChanged.connect(self.setNativeStyle)
+		self.nmaterial.currentIndexChanged.connect(lambda _: self.setNativeField('material', self.nmaterial.currentData()))
+		self.nblending.currentIndexChanged.connect(lambda _: self.setNativeField('blending', self.nblending.currentText()))
+		self.nstate.currentIndexChanged.connect(lambda _: self.setNativeField('state', self.nstate.currentText()))
+		self.ntint.clicked.connect(self.pickNativeTint)
+		self.ntintNone.clicked.connect(lambda: self.setNativeField('tint', None))
+		self.nopacity.valueChanged.connect(lambda v: self.setNativeField('opacity', v / 100))
+		for label, w in (('native kind', self.nkind), ('glass style', self.nstyle), ('blur material', self.nmaterial),
+		                 ('blending', self.nblending), ('state', self.nstate), ('native tint', tintRow), ('native opacity', self.nopacity)):
+			self.form.addRow(label, w)
+		self.nativeWidgets = [self.nkind, self.nstyle, self.nmaterial, self.nblending, self.nstate, self.ntint, self.ntintNone, self.nopacity]
+		note = QLabel('Apple exposes presets only: no blur or frost amount.')
+		note.setWordWrap(True)
+		note.setStyleSheet('color: #888')
+		self.form.addRow(note)
+		self.setNativeControls(None)
+
+	def setNativeControls(self, card):
+		"""Enable the native controls for a selected NativeCard and show its values; disable them for anything else."""
+		on = isinstance(card, NativeCard)
+		for w in self.nativeWidgets:
+			w.blockSignals(True)
+		if on:
+			self.nkind.setCurrentIndex(self.nkind.findData(card.kind))
+			self.nstyle.setCurrentIndex(card.style if card.style in (0, 1) else 0)
+			self.nmaterial.setCurrentIndex(max(0, self.nmaterial.findData(card.material)))
+			self.nblending.setCurrentText(card.blending)
+			self.nstate.setCurrentText(card.state)
+			self.nopacity.setValue(int(round(card.opacity * 100)))
+		for w in self.nativeWidgets:
+			w.blockSignals(False)
+		glassKind = on and card.kind == 'glass'
+		self.nkind.setEnabled(on)
+		self.nstyle.setEnabled(glassKind)
+		for w in (self.nmaterial, self.nblending, self.nstate):
+			w.setEnabled(on and not glassKind and w.count() > 0)
+		for w in (self.ntint, self.ntintNone, self.nopacity):
+			w.setEnabled(on)
+
+	def setNativeField(self, name, value):
+		c = self.current
+		if isinstance(c, NativeCard):
+			setattr(c, name, value)
+			c.apply()
+
+	def setNativeKind(self, i):
+		if isinstance(self.current, NativeCard):
+			self.current.setKind(self.nkind.itemData(i))
+			self.setNativeControls(self.current)
+
+	def pickNativeTint(self):
+		c = self.current
+		if not isinstance(c, NativeCard):
+			return
+		from PySide6.QtWidgets import QColorDialog
+		start = QColor.fromRgbF(*c.tint) if c.tint else QColor(30, 150, 170, 90)
+		got = QColorDialog.getColor(start, self, 'native tint', QColorDialog.ColorDialogOption.ShowAlphaChannel)
+		if got.isValid():
+			self.setNativeField('tint', (got.redF(), got.greenF(), got.blueF(), got.alphaF()))
+
 	def defaultLayout(self):
 		if self.engine == 'native':
 			for i, (name, (kind, radius, style, tint)) in enumerate(NATIVE_LOOKS.items()):
@@ -700,8 +900,7 @@ class Playground(QWidget):
 				cards.append({'kind': 'ours', 'name': c.name, 'rect': [c.x(), c.y(), c.width(), c.height()], 'squircle': c.squircle,
 				              'radius': c.radius, 'style': styleToJson(c.style)})
 			elif isinstance(c, NativeCard):
-				cards.append({'kind': 'native', 'name': c.name, 'rect': [c.x(), c.y(), c.width(), c.height()], 'radius': c.radius,
-				              'nkind': c.kind, 'nstyle': c.style, 'tint': c.tint})
+				cards.append({'kind': 'native', 'name': c.name, 'rect': [c.x(), c.y(), c.width(), c.height()], **nativeToJson(c)})
 		order = [c for c in self.stage.children() if isinstance(c, (OurCard, GpuCard, NativeCard))]
 		return {'version': STATE_VERSION, 'cards': cards, 'selected': order.index(self.current) if self.current in order else -1}
 
@@ -711,12 +910,11 @@ class Playground(QWidget):
 			rect = QRect(*d['rect'])
 			if d['kind'] == 'ours':
 				if self.engine == 'native':
-					self.native.append(NativeCard(self.stage, rect, 'glass', d['name'], d['radius'], 0, None))
+					self.native.append(NativeCard(self.stage, rect, 'glass', d['name'], d['radius']))
 				else:
 					self.newCard(rect, styleFromJson(d['style']), d['name'], d['squircle'], d['radius'])
 			elif self.engine == 'native':
-				tint = tuple(d['tint']) if d.get('tint') else None
-				self.native.append(NativeCard(self.stage, rect, d['nkind'], d['name'], d['radius'], d['nstyle'], tint))
+				self.native.append(NativeCard(self.stage, rect, name=d['name'], **nativeFromJson(d)))
 		self.wantSelected = state.get('selected', -1)
 
 	def _stacked(self):
@@ -766,7 +964,7 @@ class Playground(QWidget):
 			card.rebuild()
 			self.select(card)
 		elif isinstance(c, NativeCard):
-			native = NativeCard(self.stage, c.geometry().translated(30, 30), c.kind, c.name + ' copy', c.radius, c.style, c.tint)
+			native = NativeCard(self.stage, c.geometry().translated(30, 30), name=c.name + ' copy', **nativeFromJson(nativeToJson(c)))
 			native.show()
 			native.attach(self._parentView)
 			self.native.append(native)
@@ -856,11 +1054,9 @@ class Playground(QWidget):
 			self.radius.blockSignals(True)
 			self.radius.setValue(int(card.radius))
 			self.radius.blockSignals(False)
-			self.nstyle.blockSignals(True)
-			self.nstyle.setCurrentIndex(card.style if card.style in (0, 1) else 0)
-			self.nstyle.blockSignals(False)
 			self.setEdgeEnabled(False, 'native glass: edge not adjustable')
 			self.setSlidersFor(None)
+		self.setNativeControls(card)
 
 	FROST_USES = ('blur', 'tintAmount', 'shine')
 
@@ -870,7 +1066,7 @@ class Playground(QWidget):
 			s.setEnabled(liquid is True or (liquid is False and name in self.FROST_USES))
 		self.squircle.setEnabled(liquid is not None)
 		self.radius.setEnabled(True)
-		self.nativeNote.setText('native glass: our sliders and the edge do not apply; use the style list and the corner radius' if liquid is None else
+		self.nativeNote.setText('native glass: our sliders and the edge do not apply; use the native controls and the corner radius' if liquid is None else
 		                        ('frost: no bevel, so only blur, tint amount and shine apply' if liquid is False else ''))
 
 	def changed(self, name, value):
@@ -992,7 +1188,7 @@ class Playground(QWidget):
 			c.apply()
 
 	def setNativeStyle(self, i):
-		if isinstance(self.current, NativeCard) and self.current.kind == 'glass':
+		if isinstance(self.current, NativeCard):
 			self.current.style = i
 			self.current.apply()
 
