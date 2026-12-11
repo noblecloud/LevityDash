@@ -48,6 +48,8 @@ MAX_GOO_PIXELS = 160_000
 TRANSITION_PIXELS = int(__import__('os').environ.get('LEVITY_GOO_TRANSITION_PIXELS', '70000'))  # lower on a slow display: the tick's stall scales with it
 #: How much of the light's colour falls on a goo's whole surface (its lit side and highlight take all of it).
 LIGHT_TINT = 0.35
+#: How much of the sky's ambient colour the shaded side and the cast shadow of a sun-lit goo take.
+SKY_MIX = 0.25
 #: A look is rebuilt when the light's colour has moved this far (0-1 per channel), or a shadow's softness this much.
 TINT_STEP, SOFTEN_STEP = 0.04, 0.08
 #: A hovering goo moves once it has travelled this many device pixels.
@@ -449,7 +451,9 @@ class TextEffectLayer:
 
 	def _lookKey(self, light: lightlib.Light) -> tuple:
 		"""What a built look depends on: the light's direction, its colour and how soft a shadow is."""
-		return (light.azimuth, light.altitude, self._tint(), lightlib.soften(light))
+		follows = self.effect is not None and self.effect.usesSun
+		sky = (round(lightlib.overcast(), 2), lightlib.sky(lightlib.current()).ambient) if follows else (0.0, (1.0, 1.0, 1.0))
+		return (light.azimuth, light.altitude, self._tint(), lightlib.soften(light), *sky)
 
 	def _lean(self, light: lightlib.Light) -> tuple[float, float]:
 		"""Which way a shadow falls in the text's own coordinates (y down), with its reach as a share of the longest."""
@@ -769,7 +773,7 @@ class TextEffectLayer:
 		from LevityDash.lib.ui.frontends.PySide import googpu
 		if self.effect is None or self.effect.style != 'goo' or not googpu.enabled() or self._thermal is not None:
 			return False   # a thermal look (crust, frost, crystals) is drawn on the CPU (thermal_overlay.py)
-		bevel = next((e for e in self.stack if e.style == 'bevel'), None)
+		bevel = self._gooParts(self.effect)[0]
 		return googpu.eligible(self.effect, bevel) and googpu.available()
 
 	def _build_goo_async(self, path: QPainterPath, h: float, light: lightlib.Light) -> None:
@@ -807,8 +811,7 @@ class TextEffectLayer:
 
 		effect = self.effect
 		item = self.item
-		bevel = next((e for e in self.stack if e.style == 'bevel'), None)
-		shadow = next((e for e in self.stack if e.style == 'shadow'), None)
+		bevel, shadow = self._gooParts(effect)
 		rect = path.boundingRect()
 		if extra is not None:
 			rect = rect.united(extra.boundingRect())
@@ -914,10 +917,7 @@ class TextEffectLayer:
 		effect, shadow, ink = ctx.effect, ctx.shadow, ctx.ink
 		castScale, sc = 0.0, (0.0, 0.0, 0.0)
 		if shadow is not None and cast is not None:
-			sl = self._lightFor(shadow)
-			castScale = min(1.0, 0.8 * shadow.strength * lightlib.shadowStrength(sl))
-			c = _colour(shadow.color, QColor(0, 0, 0))
-			sc = (c.redF(), c.greenF(), c.blueF())
+			castScale, sc = self._gooCast(shadow)
 		else:
 			cast = None
 		# `strength` is the blob's opacity: below 1 it lets the dashboard background through, as one picture.
@@ -976,8 +976,8 @@ class TextEffectLayer:
 		n-by-n grid of (nx, ny), flattened to rows of RGB. Made again when the light has moved."""
 		import numpy as np
 		effect, bevel = ctx.effect, ctx.bevel
-		lv = self._gooLightVector(bevel if bevel is not None else effect)
-		key = (tuple(round(v, 3) for v in lv), tuple(round(v, 3) for v in ctx.tint), ctx.ink.rgba())
+		look = self._gooLook(effect, bevel, ctx.tint)
+		key = (tuple(round(v, 3) for v in (*look.vector, look.amount, look.dark, look.gloss, look.rim, *look.tone)), tuple(round(v, 3) for v in ctx.tint), ctx.ink.rgba())
 		cached = getattr(ctx, 'litTable', None)
 		if cached is not None and cached[0] == key:
 			return cached[1]
@@ -1149,7 +1149,7 @@ class TextEffectLayer:
 			shown.append((old, item_))
 		if not shown:
 			return
-		bevel = next((e for e in self.stack if e.style == 'bevel'), None)
+		bevel = self._gooParts(effect)[0]
 		state = {}
 
 		def tick():
@@ -1164,7 +1164,7 @@ class TextEffectLayer:
 				if light is None:   # what the lighting thread works toward: the light, ink and tint of now
 					ink, tint = self._ink(), self._gooTint(effect)
 					vector = self._gooLightVector(bevel if bevel is not None else effect)
-					light = (tuple(round(v / 0.03) for v in vector), tuple(round(v, 1) for v in tint), ink.rgba())
+					light = (tuple(round(v / 0.03) for v in vector), tuple(round(v, 1) for v in tint), ink.rgba(), self._lookKey(self._lightFor(bevel if bevel is not None else effect))[4:])
 				p.want = (light, ink, tint)
 				k = int(now * p.fps) % p.frames
 				fresh = p.images.pop(k, None)
@@ -1355,9 +1355,60 @@ class TextEffectLayer:
 		alt = math.radians(max(5.0, min(85.0, light.altitude if light.body == 'fixed' else max(light.altitude, 20.0))))
 		return -dx * math.cos(alt), -dy * math.cos(alt), math.sin(alt), (light.strength or 1.0)
 
+	def _gooParts(self, goo: TextEffect) -> tuple[Optional[TextEffect], Optional[TextEffect]]:
+		"""The (bevel, shadow) a goo is lit and shadowed by: the stacked entries when the dashboard wrote them (they
+		win), else ones made from the goo's own `tone`/`shade` and `cast` keys. Without those a goo has no bevel or shadow."""
+		bevel = next((e for e in self.stack if e.style == 'bevel'), None)
+		shadow = next((e for e in self.stack if e.style == 'shadow'), None)
+		if goo is None or goo.style != 'goo':
+			return bevel, shadow
+		if bevel is None and (goo.tone is not None or goo.shade is not None):
+			bevel = TextEffect('bevel', strength=1.0 if goo.shade is None else goo.shade, light=goo.light,
+			                   color=goo.tone if goo.tone is not None else self._gooTone(self._ink()))
+		if shadow is None and goo.cast > 0:
+			shadow = TextEffect('shadow', depth=goo.cast, softness=goo.castSoftness, color=goo.castColor, strength=goo.castStrength, light=goo.light)
+		return bevel, shadow
+
+	@staticmethod
+	def _gooTone(ink: QColor) -> str:
+		"""The shaded side of a goo with no `tone`: the ink, darker and a little less saturated."""
+		h, s, v, _ = ink.getHsvF()
+		return QColor.fromHsvF(max(h, 0.0), s * 0.8, v * 0.6).name()
+
+	def _gooCast(self, shadow: TextEffect) -> tuple[float, tuple[float, float, float]]:
+		"""(opacity, colour) of a goo's cast shadow: its strength for the light's, and a little of the sky's ambient
+		colour in the colour when the shadow follows the sun. Shared by the CPU and the GPU."""
+		scale = min(1.0, 0.8 * shadow.strength * lightlib.shadowStrength(self._lightFor(shadow)))
+		c = _colour(shadow.color, QColor(0, 0, 0))
+		rgb = (c.redF(), c.greenF(), c.blueF())
+		if shadow.usesSun:
+			amb = lightlib.sky(lightlib.current()).ambient
+			rgb = tuple(x * (1.0 - SKY_MIX + SKY_MIX * a) + SKY_MIX * 0.12 * a for x, a in zip(rgb, amb))
+		return scale, rgb
+
+	def _gooLook(self, effect: TextEffect, bevel: Optional[TextEffect], tint=(1.0, 1.0, 1.0)):
+		"""The numbers every goo shader takes (numpy, the compiled kernel, the GPU), from the light and the sky: the
+		light's direction and strength, the diffuse amounts, gloss, rim and the shaded side's colour. Under an
+		overcast sky (when the light follows the sun) the gloss fades and the shaded side lifts, as diffuse light
+		has no highlight; the shaded tone takes a little of the sky's ambient colour; the rim follows the light."""
+		from types import SimpleNamespace
+		source = bevel if bevel is not None else effect
+		lx, ly, lz, strength = self._gooLightVector(source)
+		follows = source.usesSun
+		cloud = lightlib.overcast() if follows else 0.0
+		amount = (bevel.strength if bevel is not None else 1.0) * strength
+		ambient = min(1.0, effect.ambient + 0.5 * cloud)
+		tone = _colour(bevel.color if bevel is not None else None, QColor(120, 130, 160))
+		rgb = (tone.redF(), tone.greenF(), tone.blueF())
+		if follows:
+			rgb = tuple(x * (1.0 - SKY_MIX + SKY_MIX * a) for x, a in zip(rgb, lightlib.sky(lightlib.current()).ambient))
+		return SimpleNamespace(vector=(lx, ly, lz), strength=strength, amount=amount, dark=amount * (1.0 - ambient),
+		                       gloss=effect.gloss * strength * (1.0 - 0.75 * cloud), rim=effect.rim * (0.5 + 0.5 * strength * (1.0 - 0.5 * cloud)),
+		                       tone=rgb)
+
 	def _gooTint(self, goo: TextEffect) -> tuple[float, float, float]:
 		"""The light's colour on a goo: the sky's when its surface light (the bevel's, or its own) follows the sun."""
-		bevel = next((e for e in self.stack if e.style == 'bevel'), None)
+		bevel = self._gooParts(goo)[0]
 		saved, self.effect = self.effect, bevel or goo
 		try:
 			return self._tint()
@@ -1396,11 +1447,9 @@ class TextEffectLayer:
 
 	def _gooShadeParams(self, effect: TextEffect, bevel: Optional[TextEffect], tint=(1.0, 1.0, 1.0)):
 		"""What the compiled `shade` takes, from the same numbers `_gooShade` uses: (params, tone, light)."""
-		lx, ly, lz, strength = self._gooLightVector(bevel if bevel is not None else effect)
-		amount = (bevel.strength if bevel is not None else 1.0) * strength
-		tone = _colour(bevel.color if bevel is not None else None, QColor(120, 130, 160))
-		params = (lx, ly, lz, amount, amount * (1.0 - effect.ambient), effect.gloss * strength, effect.shine, effect.rim, LIGHT_TINT)
-		return params, (tone.redF(), tone.greenF(), tone.blueF()), tuple(tint)
+		look = self._gooLook(effect, bevel, tint)
+		params = (*look.vector, look.amount, look.dark, look.gloss, effect.shine, look.rim, LIGHT_TINT)
+		return params, look.tone, tuple(tint)
 
 	@staticmethod
 	def _gooNormals(inside, effect: TextEffect, bevel: Optional[TextEffect], px: float, dome: float):
@@ -1416,28 +1465,27 @@ class TextEffectLayer:
 		"""Light a surface of unit normals: the part of `_gooSurface` that follows the light, one result per normal
 		(so it can run on a small table of normals instead of every pixel; see `_gooLitTable`)."""
 		import numpy as np
-		lx, ly, lz, strength = self._gooLightVector(bevel if bevel is not None else effect)
+		look = self._gooLook(effect, bevel, tint)
+		lx, ly, lz = look.vector
 		lambert = nx * lx + ny * ly + nz * lz
 		shade = (lambert - lz)          # 0 on the flat top, above it toward the light, below it away
-		amount = (bevel.strength if bevel is not None else 1.0) * strength
-		lit = np.clip(shade / max(1e-3, 1.0 - lz), 0.0, 1.0) * amount
-		dark = np.clip(-shade / (lz + 0.35), 0.0, 1.0) * amount * (1.0 - effect.ambient)
-		tone = _colour(bevel.color if bevel is not None else None, QColor(120, 130, 160))
-		toneRGB = np.array([tone.redF(), tone.greenF(), tone.blueF()], np.float32)
+		lit = np.clip(shade / max(1e-3, 1.0 - lz), 0.0, 1.0) * look.amount
+		dark = np.clip(-shade / (lz + 0.35), 0.0, 1.0) * look.dark
+		toneRGB = np.array(look.tone, np.float32)
 		light = np.array(tint, np.float32)
 		rgb = rgb * (1.0 - LIGHT_TINT + LIGHT_TINT * light)   # the sky's colour falls on the whole surface, a little
 		out = rgb + (light - rgb) * (0.6 * lit)[..., None]
 		out = out + (toneRGB - out) * (0.85 * dark)[..., None]
-		if effect.gloss > 0:
+		if look.gloss > 0:
 			hx, hy, hz = lx, ly, lz + 1.0
 			hn = math.sqrt(hx * hx + hy * hy + hz * hz)
 			ndoth = np.clip((nx * hx + ny * hy + nz * hz) / hn, 0.0, 1.0)
 			power = 4.0 + 300.0 * effect.shine ** 2
-			spec = effect.gloss * strength * ndoth ** power * (0.5 + 0.5 * effect.shine)
+			spec = look.gloss * ndoth ** power * (0.5 + 0.5 * effect.shine)
 			out = out + (light - out) * np.clip(spec, 0.0, 1.0)[..., None]
-		if effect.rim > 0:
+		if look.rim > 0:
 			fresnel = (1.0 - nz) ** 3
-			out = out + (light - out) * np.clip(effect.rim * fresnel, 0.0, 1.0)[..., None]
+			out = out + (light - out) * np.clip(look.rim * fresnel, 0.0, 1.0)[..., None]
 		return np.clip(out, 0.0, 1.0).astype(np.float32)
 
 	@staticmethod
@@ -1509,7 +1557,8 @@ class TextEffectLayer:
 	def _stackLight(self) -> lightlib.Light:
 		"""The light this layer follows: a `goo` follows the light of the shadow or bevel it draws."""
 		if self.effect.style == 'goo':
-			other = next((e for e in self.stack if e.style == 'shadow'), None) or next((e for e in self.stack if e.style == 'bevel'), None)
+			bevel, shadow = self._gooParts(self.effect)
+			other = shadow or bevel
 			if other is not None:
 				return self._lightFor(other)
 		return self._light()
@@ -1545,5 +1594,6 @@ class TextEffectLayer:
 			return
 		turned = math.hypot(key[0] - built[0], key[1] - built[1]) >= TURN_DEGREES
 		recoloured = max(abs(x - y) for x, y in zip(key[2], built[2])) >= TINT_STEP
-		if turned or recoloured or softer:
+		cloudier = abs(key[4] - built[4]) >= 0.05 or max(abs(x - y) for x, y in zip(key[5], built[5])) >= TINT_STEP   # overcast or the sky's ambient colour
+		if turned or recoloured or softer or cloudier:
 			self.rebuild()

@@ -31,6 +31,10 @@ where they are close; ``ramp`` is the older nearest-letter ramp, blurred and cut
 ``liquidity`` and ``viscosity`` set them when unset); ``finish-cut`` and ``finish-range`` (``goo`` field: the threshold
 after the finish ``blur``, its own knob); ``supersample`` (``goo``: 1 to 4, built finer and scaled down);
 ``shading``, ``gloss``, ``shine``, ``rim``, ``ambient``, ``dome``, ``relief`` (``goo`` lit as a rounded surface, see the docs);
+``tone`` (``goo``: the colour of the shaded side; a darker, softer version of the ink when unset), ``shade`` (``goo``, 0 to 3:
+how strongly the surface is shaded, 1 when unset) and ``cast``, ``cast-softness``, ``cast-color``, ``cast-strength`` (``goo``: its own cast shadow, as
+``depth``, ``softness``, ``color`` and ``strength`` of a stacked ``shadow``; ``cast`` 0 is none): a goo with a ``tone`` or ``shade`` is lit as a rounded
+surface and one with a ``cast`` throws its shadow without a stacked ``bevel`` or ``shadow`` (those still work and win);
 ``wobble-frames``; ``thermal`` (``goo``, opt-in: ``{temperature: 34, ...}``, the goo turns to lava when hot and to ice when cold,
 see ``lib/ui/thermal.py``; nothing changes without it); ``float`` and ``float-period`` (``goo``: the blob hovers and slowly bobs over its shadow, which
 stays on the ground and fades a little as the blob rises); ``strength`` (0 to 3,
@@ -58,7 +62,8 @@ GOO_MODELS = ('field', 'ramp')
 GOO_SHADINGS = ('surface', 'strips')
 _KEYS = {'style', 'depth', 'softness', 'spread', 'light', 'color', 'strength', 'wobble', 'wobble-speed', 'wobble-size', 'edge', 'cut', 'range', 'blur', 'erode', 'liquidity', 'viscosity', 'blur-shape', 'blur-aspect', 'smooth',
          'model', 'merge', 'round', 'finish-cut', 'finish-range', 'supersample', 'shading', 'gloss', 'shine', 'rim', 'ambient',
-         'dome', 'relief', 'wobble-frames', 'float', 'float-period', 'core', 'core-depth', 'core-amount', 'orbit', 'orbit-top', 'orbit-bottom', 'orbit-radius', 'thermal'}
+         'dome', 'relief', 'wobble-frames', 'float', 'float-period', 'core', 'core-depth', 'core-amount', 'orbit', 'orbit-top', 'orbit-bottom', 'orbit-radius', 'thermal',
+         'tone', 'shade', 'cast', 'cast-softness', 'cast-color', 'cast-strength'}
 
 
 @dataclass(frozen=True)
@@ -107,6 +112,12 @@ class TextEffect:
 	orbitBottom: float = 60.0 # goo orbit, written `orbit-bottom`: seconds for the bottom nodule to go round; 0 leaves that dot alone
 	orbitRadius: Optional[float] = None  # goo orbit, written `orbit-radius`: how far the nodule's centre is from its dot's, in dot radii; None sits it just over the dot's edge
 	thermal: Any = None       # goo, opt-in: a `lib/ui/thermal.ThermalSetting` (a temperature and its look); None leaves the goo exactly as it is
+	tone: Any = None          # goo: the shaded side's colour; None derives it from the ink (a darker, softer version)
+	shade: Optional[float] = None  # goo: how strongly the surface is shaded, 0-3; None is 1 (set either `tone` or `shade` and the goo is lit as a dome)
+	cast: float = 0.0         # goo: the cast shadow's depth, a share of the height; 0 is none
+	castSoftness: float = 0.08  # goo, written `cast-softness`: the cast shadow's blur, a share of the height
+	castColor: Any = None     # goo, written `cast-color`: the cast shadow's colour; black when unset
+	castStrength: float = 1.0  # goo, written `cast-strength`: how dark the cast shadow is, 0-3
 
 	def __post_init__(self):
 		if self.depth is None:
@@ -200,7 +211,9 @@ class TextEffect:
 		                           ('ambient', 'ambient', 0.0), ('dome', 'dome', None), ('relief', 'relief', 0.6), ('wobble-frames', 'wobbleFrames', 10),
 		                           ('float', 'hover', 0.0), ('float-period', 'hoverPeriod', 6.0), ('core', 'core', None),
 		                           ('core-depth', 'coreDepth', 0.14), ('core-amount', 'coreAmount', 1.0), ('orbit', 'orbit', 0.0),
-		                           ('orbit-top', 'orbitTop', 15.0), ('orbit-bottom', 'orbitBottom', 60.0), ('orbit-radius', 'orbitRadius', None)):
+		                           ('orbit-top', 'orbitTop', 15.0), ('orbit-bottom', 'orbitBottom', 60.0), ('orbit-radius', 'orbitRadius', None),
+		                           ('tone', 'tone', None), ('shade', 'shade', None), ('cast', 'cast', 0.0), ('cast-softness', 'castSoftness', 0.08),
+		                           ('cast-color', 'castColor', None), ('cast-strength', 'castStrength', 1.0)):
 			if self.style == 'goo' and getattr(self, attr) != default:
 				out[key] = getattr(self, attr)
 		if self.style == 'goo' and self.thermal is not None:
@@ -306,6 +319,12 @@ def parse(value: Any) -> Optional[TextEffect]:
 				raise ValueError('text-effect thermal belongs to the goo style')
 			from LevityDash.lib.ui import thermal as thermallib
 			fields['thermal'] = thermallib.parse(value['thermal'])
+		for key, attr, top in (('shade', 'shade', 3.0), ('cast', 'cast', 0.5), ('cast-softness', 'castSoftness', 0.5), ('cast-strength', 'castStrength', 3.0)):
+			if key in value:
+				fields[attr] = _share(value[key], key, top)
+		for key, attr in (('tone', 'tone'), ('cast-color', 'castColor')):
+			if value.get(key) is not None:
+				fields[attr] = value[key]
 		if value.get('core') is not None:
 			fields['core'] = value['core']
 		if 'float-period' in value:
