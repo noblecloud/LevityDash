@@ -47,14 +47,13 @@ def _numpy(glass, monkeypatch, *a, **k):
 CARDS = [(40, 40, 300, 300, 40), (120, 80, 440, 250, 60), (500, 300, 200, 330, 100), (30, 20, 97, 61, 20)]
 
 
-@pytest.mark.parametrize('look', ['legacy', 'snell'])
+@pytest.mark.parametrize('look', ['liquid', 'apple'])
 @pytest.mark.parametrize('squircle', [False, True])
 @pytest.mark.parametrize('card', CARDS)
 def test_face_matches_numpy(glass, ground, monkeypatch, look, squircle, card):
-	g = glass.decode('liquid') if look == 'legacy' else glass.decode({'style': 'liquid', 'look': 'apple'})
-	g = replace(g, tint=(.18, .55, .66), tintAmount=.3, haze=.6 if look == 'legacy' else g.haze)
+	g = glass.decode('liquid') if look == 'liquid' else glass.decode({'style': 'liquid', 'look': 'apple'})
+	g = replace(g, tint=(.18, .55, .66), tintAmount=.3, haze=.6 if look == 'liquid' else g.haze)
 	x, y, w, h, r = card
-	assert g.model == ('snell' if look == 'snell' else g.model)
 	called = []
 	real = liquidglass.liquid_face
 	monkeypatch.setattr(liquidglass, 'liquid_face', lambda *a: called.append(1) or real(*a))

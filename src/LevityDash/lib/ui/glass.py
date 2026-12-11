@@ -28,7 +28,7 @@ STYLES = ('frost', 'liquid')
 HAZE_COLOR = 0.35
 #: `look: apple`: Snell refraction through a thin bevel (a 12th of the short side), clear, with the corners continuous
 #: (squircle, the border's default), as Apple's glass is cut. Anything the mapping also sets wins.
-APPLE = {'model': 'snell', 'depth': 0.12, 'bend': 1.0, 'dispersion': 0.5, 'tintAmount': 0.08, 'haze': 0.12, 'blur': 0.003, 'shine': 0.8}
+APPLE = {'depth': 0.12, 'bend': 1.0, 'dispersion': 0.5, 'tintAmount': 0.08, 'haze': 0.12, 'blur': 0.003, 'shine': 0.8}
 LIQUID = {'tint': (1.0, 1.0, 1.0), 'tintAmount': 0.22, 'blur': 0.003, 'haze': 0.5}
 
 
@@ -49,11 +49,10 @@ class Glass:
 	light: tuple[float, float] = (-0.672, -0.740)              # screen direction toward the light (y down); the rim facing it shines. Set from the sun by the card
 	color: tuple[float, float, float] = (1.0, 1.0, 1.0)       # the sky's light (`light.sky`): the rim shines in it and the haze leans to it
 	haze: float = 0.0                                         # liquid: milky haze, thickest at the rim and the top, fading to clear inside
-	model: str = 'legacy'                                     # liquid: 'legacy' (the hand-fitted pull) or 'snell' (the bevel's own profile, a ray bent by Snell's law)
 	rain: Any = field(default=None, compare=False)            # rain on the pane (`lib/ui/rainglass.py`): None, 'auto' (the live rain rate) or a fixed 0..1; not part of the face
 
 	def key(self) -> tuple:
-		return (self.style, self.tint, self.tintAmount, self.blur, self.refraction, self.shine, self.depth, self.bend, self.dispersion, self.saturate, self.zoom, self.haze, self.light, self.color, self.model, self.middleDispersion)
+		return (self.style, self.tint, self.tintAmount, self.blur, self.refraction, self.shine, self.depth, self.bend, self.dispersion, self.saturate, self.zoom, self.haze, self.light, self.color, self.middleDispersion)
 
 
 SNELL_INDEX = 1.5   # glass
@@ -108,11 +107,6 @@ def decode(value: Any) -> Glass | None:
 			if number < 0:
 				raise ValueError(f'glass {key} cannot be negative')
 			fields[name] = number
-	if 'model' in value:
-		model = str(value['model']).casefold()
-		if model not in ('legacy', 'snell'):
-			raise ValueError('glass model is legacy or snell')
-		fields['model'] = model
 	if value.get('rain') not in (None, False, 'off', 'none'):
 		rain = value['rain']
 		if rain is True or str(rain).casefold() == 'auto':
@@ -317,17 +311,9 @@ def _liquid(big, pad, w, h, rad, sdf, glass: Glass, short, squircle, collect: Op
 		fast = _liquidNative(big, soft, pad, w, h, sdf, glass, short, depth, zoom, (fx, fy, x, ox, oy, into, rimLight, hairline))
 		if fast is not None:
 			return fast
-	u = 1 - x
-	# How hard the bevel squeezes the ground in: the reach is a full `bend` of the bevel at the rim, so raising it
-	# thickens the effect without widening the bevel.
-	if glass.model == 'snell':
-		pull = min(glass.bend, 1.0) * depth * np.interp(x, np.linspace(0, 1, SNELL_LUT), _SNELL).astype(np.float32)
-	else:
-		pull = 1.5 * min(glass.bend, 1.0) * depth * u * u * (1 + u)
-	# A corner bends hardest: two sides meet there, so the ground is dragged from both. Split into colours the same
-	# gather reads as a rainbow blob, so the corner keeps its colour together while its bend grows.
-	if glass.model != 'snell':
-		pull = pull * (1.0 + 0.55 * into)
+	# How far in the ground is drawn: a ray straight down through the squircle bevel, bent by Snell's law
+	# (`snellProfile`), scaled by `bend`. The corners need no boost: the profile already bends them from both sides.
+	pull = min(glass.bend, 1.0) * depth * np.interp(x, np.linspace(0, 1, SNELL_LUT), _SNELL).astype(np.float32)
 	channels = []
 	# The bevel is the clear part of the pane and the flat middle is the frosted part: the magnified ground inside the
 	# bevel is read from the sharp picture, and the frost fades in as the surface flattens out. Sampling the blurred
@@ -410,7 +396,7 @@ def _liquidNative(big, soft, pad, w, h, sdf, glass: Glass, short, depth, zoom, g
 	keep = [np.ascontiguousarray(a, dtype=np.float32) for a in (big, soft, fx, fy, x, ox, oy, into, sdf, rimLight, hairline)]
 	params = np.array([depth, glass.bend, glass.dispersion, zoom, glass.saturate, glass.tintAmount, glass.haze, glass.shine, short,
 	                   *glass.tint, *glass.color, *glass.light, HAZE_COLOR,
-	                   float(SNELL_LUT) if glass.model == 'snell' else 0.0, glass.middleDispersion, *_SNELL], dtype=np.float64)
+	                   float(SNELL_LUT), glass.middleDispersion, *_SNELL], dtype=np.float64)
 	if rust is not None:
 		# One call: rayon spreads the rows over every core and the GIL is released for the whole of it.
 		return rust.liquid_face(keep[0], keep[1], pad, *keep[2:], params)

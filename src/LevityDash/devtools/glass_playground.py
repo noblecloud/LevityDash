@@ -154,10 +154,10 @@ class OurCard(QWidget):
 		p.drawText(10, 40, self.name)
 
 	def tier(self):
-		kernel = 'C kernel' if glass.native.ready() else 'numpy'
+		kernel = {'rust': 'Rust kernel', 'c': 'C kernel'}.get(glass.native.backend(), 'numpy')
 		if self.style.style == 'frost':
 			return f'ours · frost · {kernel}'
-		return f'ours · {self.style.model} · {kernel}'
+		return f'ours · liquid · {kernel}'
 
 	def mousePressEvent(self, e):
 		self.press = e.globalPosition().toPoint() - self.pos()
@@ -344,7 +344,7 @@ class GpuCard(QWidget):
 		if self.selected:
 			p.setPen(QPen(QColor(255, 220, 80), 1, Qt.PenStyle.DashLine))
 			p.drawRoundedRect(self.rect().adjusted(0, 0, -1, -1), self.radius, self.radius)
-		badge(p, self.rect(), f'GPU shader · {self.style.model}' if self.gl.ok else f'GPU failed: {self.gl.error[:40]}', QColor(255, 120, 200))
+		badge(p, self.rect(), 'GPU shader · liquid' if self.gl.ok else f'GPU failed: {self.gl.error[:40]}', QColor(255, 120, 200))
 		p.setPen(QColor(255, 255, 255, 200))
 		p.drawText(10, 40, self.name)
 
@@ -394,7 +394,7 @@ class Playground(QWidget):
 			('ours: apple wide', QRect(310, 30, 300, 200), wide, True, 50),
 			('ours: apple teal', QRect(630, 30, 260, 200), teal, True, 40),
 			('ours: round', QRect(910, 30, 240, 200), apple, False, 60),
-			('ours: legacy', QRect(30, 250, 260, 200), old, False, 40),
+			('ours: liquid default', QRect(30, 250, 260, 200), old, False, 40),
 			('ours: frost', QRect(310, 250, 300, 200), frost, False, 40),
 		]
 		for name, rect, style, sq, radius in specs:
@@ -435,10 +435,6 @@ class Playground(QWidget):
 			label.setToolTip(tip)
 			self.form.addRow(label, s)
 			self.sliders[name] = (s, lo, step)
-		self.model = QComboBox()
-		self.model.addItems(['snell', 'legacy'])
-		self.model.currentTextChanged.connect(lambda m: self.changed('model', m))
-		self.form.addRow('model', self.model)
 		self.squircle = QCheckBox('squircle corners')
 		self.squircle.toggled.connect(self.setSquircle)
 		self.form.addRow(self.squircle)
@@ -451,7 +447,7 @@ class Playground(QWidget):
 		self.nstyle.currentIndexChanged.connect(self.setNativeStyle)
 		self.form.addRow('native style', self.nstyle)
 		self.kinds = QComboBox()
-		self.kinds.addItems(['gpu: apple', 'gpu: legacy', 'ours: apple', 'ours: legacy', 'ours: frost', 'native glass', 'native blur'])
+		self.kinds.addItems(['gpu: apple', 'gpu: liquid default', 'ours: apple', 'ours: liquid default', 'ours: frost', 'native glass', 'native blur'])
 		self.form.addRow('add', self.kinds)
 		buttons = QHBoxLayout()
 		for text, fn in (('Add', self.addCard), ('Copy selected', self.copyCard), ('Remove', self.removeCard)):
@@ -495,8 +491,8 @@ class Playground(QWidget):
 			self.gpu.append(card)
 			self.gl.update()
 		elif kind.startswith('ours'):
-			spec = {'ours: apple': {'style': 'liquid', 'look': 'apple'}, 'ours: legacy': {'style': 'liquid'}, 'ours: frost': 'frost'}[kind]
-			card = OurCard(self.stage, self.ground, rect, glass.decode(spec), kind, kind != 'ours: legacy', 40)
+			spec = {'ours: apple': {'style': 'liquid', 'look': 'apple'}, 'ours: liquid default': {'style': 'liquid'}, 'ours: frost': 'frost'}[kind]
+			card = OurCard(self.stage, self.ground, rect, glass.decode(spec), kind, kind != 'ours: liquid default', 40)
 			card.show()
 			self.cards.append(card)
 			card.rebuild()
@@ -584,9 +580,6 @@ class Playground(QWidget):
 				s.blockSignals(True)
 				s.setValue(int(round((getattr(card.style, name) - lo) / step)) if hasattr(card.style, name) else 0)
 				s.blockSignals(False)
-			self.model.blockSignals(True)
-			self.model.setCurrentText(getattr(card.style, 'model', 'snell'))
-			self.model.blockSignals(False)
 			self.squircle.blockSignals(True)
 			self.squircle.setChecked(card.squircle)
 			self.squircle.blockSignals(False)

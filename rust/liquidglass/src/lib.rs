@@ -62,12 +62,12 @@ fn liquid_face<'py>(
 	if p.len() < 20 {
 		return Err(PyValueError::new_err("params too short"));
 	}
-	let lut_n = if p[18] > 0.5 { p[18] as usize } else { 0 };
-	if lut_n > 0 && p.len() < 20 + lut_n {
-		return Err(PyValueError::new_err("params shorter than its lookup table"));
+	let lut_n = p[18] as usize;
+	if lut_n < 2 {
+		return Err(PyValueError::new_err("params[18] must be the Snell lookup length (at least 2)"));
 	}
-	if lut_n == 1 {
-		return Err(PyValueError::new_err("lookup table needs at least 2 entries"));
+	if p.len() < 20 + lut_n {
+		return Err(PyValueError::new_err("params shorter than its lookup table"));
 	}
 	if big_h < 2 || big_w < 2 {
 		return Err(PyValueError::new_err("big is too small"));
@@ -78,7 +78,6 @@ fn liquid_face<'py>(
 	let tint = [p[9], p[10], p[11]];
 	let color = [p[12], p[13], p[14]];
 	let (lx, ly, haze_color) = (p[15], p[16], p[17]);
-	let snell = p[18] > 0.5;
 	let mid_disp = p[19];
 	let lut: &[f64] = &p[20..];
 	let norm = if lx.hypot(ly) != 0.0 { lx.hypot(ly) } else { 1.0 };
@@ -99,20 +98,12 @@ fn liquid_face<'py>(
 			for x in 0..w {
 				let i = y * w + x;
 				let b = bev_s[i] as f64;
-				let u = 1.0 - b;
-				let mut pull;
-				if snell {
-					let fpos = clampd(b, 0.0, 1.0) * (lut_n - 1) as f64;
-					let k0 = if (fpos as i64) < lut_n as i64 - 2 { fpos as i64 } else { lut_n as i64 - 2 } as usize;
-					let fk = fpos - k0 as f64;
-					pull = (if bend < 1.0 { bend } else { 1.0 }) * depth * (lut[k0] * (1.0 - fk) + lut[k0 + 1] * fk);
-				} else {
-					pull = 1.5 * (if bend < 1.0 { bend } else { 1.0 }) * depth * u * u * (1.0 + u);
-				}
+				// Snell through the squircle bevel, from the lookup (glass.snellProfile)
+				let fpos = clampd(b, 0.0, 1.0) * (lut_n - 1) as f64;
+				let k0 = if (fpos as i64) < lut_n as i64 - 2 { fpos as i64 } else { lut_n as i64 - 2 } as usize;
+				let fk = fpos - k0 as f64;
+				let pull = (if bend < 1.0 { bend } else { 1.0 }) * depth * (lut[k0] * (1.0 - fk) + lut[k0 + 1] * fk);
 				let in_to = into_s[i] as f64;
-				if !snell {
-					pull *= 1.0 + 0.55 * in_to;
-				}
 				let frost = b;
 				let mut rgb = [0.0f64; 3];
 				for c in 0..3 {

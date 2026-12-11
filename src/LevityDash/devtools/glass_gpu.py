@@ -1,7 +1,7 @@
 """GPU liquid glass for the playground (dev only): the ground as a texture and every GPU card as one fragment shader pass.
 
 A card's face is worked out per pixel, per frame, on the GPU, so dragging it costs a uniform change and one draw: no
-rebuild, no frame of lag. The maths mirrors lib/ui/glass.py's `_liquid` (Snell or legacy pull, per-colour zoom and
+rebuild, no frame of lag. The maths mirrors lib/ui/glass.py's `_liquid` (Snell pull, per-colour zoom and
 reach, middle dispersion, saturate, tint, haze, side light, rim light, hairline), with two simplifications: the bevel
 height and its way out come from the analytic distance field of a shape whose corner radius is at least the bevel
 width (the CPU smooths the same field with three box blurs), and the frost is read from the ground's mipmaps. So it is
@@ -47,7 +47,7 @@ uniform sampler2D uGround;
 uniform vec2 uView;        // framebuffer size, device px (the ground fills it)
 uniform vec4 uCard;        // left, top, width, height, device px
 uniform vec2 uShape;       // corner radius (device px), squircle 0/1
-uniform vec4 uLens;        // depth share, bend, zoom, model (1 snell, 0 legacy)
+uniform vec4 uLens;        // depth share, bend, zoom, unused
 uniform vec4 uSplit;       // dispersion, middle dispersion, saturate, blur share
 uniform vec4 uTint;        // rgb, amount
 uniform vec4 uLook;        // haze, shine, light x, light y
@@ -104,7 +104,7 @@ void main() {
 
     float bend = min(uLens.y, 1.0);
     float u = 1.0 - x;
-    float pull = uLens.w > 0.5 ? bend * depth * snell(x) : 1.5 * bend * depth * u * u * (1.0 + u) * (1.0 + 0.55 * into);
+    float pull = bend * depth * snell(x);
     float zoom = max(0.25, uLens.z);
     float dispersion = uSplit.x;
     float softLod = log2(max(1.0, uSplit.w * shortSide * 0.5 * 2.0));
@@ -328,7 +328,7 @@ class GpuGround(QOpenGLWidget):
 		p.setUniformValue1f(loc('uFlip'), 1.0)
 		p.setUniformValue(loc('uCard'), float(x), float(y), float(w), float(h))
 		p.setUniformValue(loc('uShape'), float(card.radius * dpr), 1.0 if card.squircle else 0.0)
-		p.setUniformValue(loc('uLens'), float(s.depth), float(s.bend), float(s.zoom), 1.0 if s.model == 'snell' else 0.0)
+		p.setUniformValue(loc('uLens'), float(s.depth), float(s.bend), float(s.zoom), 0.0)
 		p.setUniformValue(loc('uSplit'), float(s.dispersion), float(s.middleDispersion), float(s.saturate), float(s.blur))
 		p.setUniformValue(loc('uTint'), *(float(c) for c in s.tint), float(s.tintAmount))
 		lx, ly = s.light

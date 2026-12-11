@@ -20,19 +20,30 @@ LIB = pathlib.Path(__file__).parents[1] / 'lib'
 
 
 def load():
-	"""glass.py with `from LevityDash.lib import native` answered by lib/native/__init__.py, no package import."""
-	for name in ('LevityDash', 'LevityDash.lib'):
-		sys.modules[name] = types.ModuleType(name)
-		sys.modules[name].__path__ = []
-	spec = importlib.util.spec_from_file_location('LevityDash.lib.native', LIB / 'native' / '__init__.py')
-	native = importlib.util.module_from_spec(spec)
-	sys.modules['LevityDash.lib.native'] = native
-	spec.loader.exec_module(native)
-	sys.modules['LevityDash.lib'].native = native
-	spec = importlib.util.spec_from_file_location('glass', LIB / 'ui' / 'glass.py')
-	glass = importlib.util.module_from_spec(spec)
-	sys.modules['glass'] = glass
-	spec.loader.exec_module(glass)
+	"""glass.py with `from LevityDash.lib import native` answered by lib/native/__init__.py, no package import.
+	The stand-in packages are taken out of `sys.modules` again afterwards, so a real LevityDash import (in the same
+	test session) still works."""
+	names = ('LevityDash', 'LevityDash.lib', 'LevityDash.lib.native', 'glass')
+	saved = {name: sys.modules.get(name) for name in names}
+	try:
+		for name in ('LevityDash', 'LevityDash.lib'):
+			sys.modules[name] = types.ModuleType(name)
+			sys.modules[name].__path__ = []
+		spec = importlib.util.spec_from_file_location('LevityDash.lib.native', LIB / 'native' / '__init__.py')
+		native = importlib.util.module_from_spec(spec)
+		sys.modules['LevityDash.lib.native'] = native
+		spec.loader.exec_module(native)
+		sys.modules['LevityDash.lib'].native = native
+		spec = importlib.util.spec_from_file_location('glass', LIB / 'ui' / 'glass.py')
+		glass = importlib.util.module_from_spec(spec)
+		sys.modules['glass'] = glass
+		spec.loader.exec_module(glass)
+	finally:
+		for name, module in saved.items():
+			if module is None:
+				sys.modules.pop(name, None)
+			else:
+				sys.modules[name] = module
 	return glass
 
 
