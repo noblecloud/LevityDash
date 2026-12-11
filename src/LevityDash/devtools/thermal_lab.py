@@ -2,8 +2,9 @@
 """Dev-only: the thermal goo lab - slide a temperature through a temperature reading and tweak every temperature-reactive knob.
 
 The thermal goo (`lib/ui/thermal.py`, opt-in `thermal: {temperature: 31, ...}` on a `goo` text effect) turns the goo to
-lava-lamp wax when it is hot, and to solid, frosted letters when it is cold, and leaves it alone across your comfort band.
-The colour is the app's own temperature scale (`$temperature`). This window draws the real goo text on its own stage, a
+lava-lamp wax when it is hot and to cut ice when it is cold, and leaves it alone across your comfort band. Each glyph carries
+a colour gradient (lava or ice palette, clamped), the font's ROND axis follows the temperature (cold sharp, hot round) and the
+cold bevel is a hard chamfer. This window draws the real goo text on its own stage, a
 temperature reading like `72°` that follows the slider in the chosen unit, and edits it through the label's own properties,
 so what you see is what a dashboard gets.
 
@@ -12,7 +13,7 @@ so what you see is what a dashboard gets.
 
 Left: the reading on a ground, the temperature (a big slider from -30 to 50 C, a number entry, a C/F switch and a Play button
 that sweeps it), and a row of small previews at -20, -5, 5, 15, 22, 30, 38 and 45 C so the whole range is in view at once
-(click one to jump there). Right: one tab per group of ``ThermalSpec`` (Mapping, Colour, Wax, Frost, Motion), built from the
+(click one to jump there). Right: one tab per group of ``ThermalSpec`` (Mapping, Shape, Colour, Wax, Frost, Bevel, Motion), built from the
 dataclass fields' metadata (`dataclasses.fields`): a slider for a number, a colour picker for a colour, a checkbox where a
 number may be left out (the comfort band). Each tab has *Reset group*. The ``Goo`` tab is the base look the thermal one
 starts from (Allo Variable wght 900 ROND 100, depth .015, spread .015, rim .11, dome .155).
@@ -20,8 +21,8 @@ starts from (Allo Variable wght 900 ROND 100, depth .015, spread .015, rim .11, 
 - Presets: Default, Lava lamp, Cut ice, Subtle.
 - Copy YAML / Save YAML write the label with its ``text-effect`` (only what differs from the defaults); Save PNG writes the
   stage at 2x in full colour; Filmstrip PNG writes the thermometer sweep, -30 to 50 C, as a grid of frames.
-- The status line shows the render time and which path made the goo: GPU (googpu.py, a comfortable or hot temperature), CPU
-  (a frosted one is drawn by `thermal_overlay.py`, numpy) or the solid bevel (cold enough that the goo is gone).
+- The status line shows the render time and which path made the goo: GPU (googpu.py, a comfortable temperature), CPU
+  (gradient and frost are drawn by `thermal_overlay.py`, numpy) or the cut ice (cold enough that the goo is gone).
 
 Not a `pyproject` entry point on purpose, like the Studio: an entry point imports `LevityDash` first, which builds the
 config object at import time. `_studio_env.prepare()` (below, only when run as a program) points every LevityDash
@@ -702,9 +703,9 @@ class ThermalLab(QWidget):
 		if googpu.lastTimings:
 			path = f'GPU ({googpu.lastTimings["total"]:.0f} ms of it)'
 		elif layer is not None and layer._thermal is not None and layer._thermal.solid is not None:
-			path = 'solid bevel (the goo is gone)'
+			path = 'cut ice (the goo is gone)'
 		elif layer is not None and layer._thermal is not None:
-			path = 'CPU (frosted goo)' + (', still' if still else ', animated') + (', half detail' if dragging else '')
+			path = 'CPU (graded goo)' + (', still' if still else ', animated') + (', half detail' if dragging else '')
 		else:
 			path = 'CPU'
 		self._lastPath = path
@@ -811,7 +812,9 @@ class ThermalLab(QWidget):
 			p.drawImage(x, y, stage.render(scale))
 			low, high = self._band()
 			h = thermal.heat(self.spec, t, low, high)
-			rond = thermal.resolve(self.spec, t, low, high, rond=float(self.base['rond'])).rond
+			own = float(self.base['rond'])
+			rond = thermal.resolve(self.spec, t, low, high, rond=own).rond
+			rond = own if rond is None else rond
 			p.drawText(QRectF(x, y + ch, cw, cap), Qt.AlignmentFlag.AlignCenter, f'{t:.0f} °C  ·  {toF(t):.0f} °F  ·  heat {h:+.2f}  ·  ROND {rond:.0f}')
 		p.end()
 		return sheet

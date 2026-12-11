@@ -159,23 +159,25 @@ Keep the goo `spread` small so the digits stay legible: past about 0.03 the 4's 
 
 ## Thermal goo
 
-A goo can follow a temperature, made for a temperature value (`72°`): hot wax when it is warm, solid frosted letters when it is cold, the plain goo across your comfort band. It is opt-in, one more key on the `goo`; nothing changes without it:
+A goo can follow a temperature, made for a temperature value (`72°`): lava-lamp wax when it is warm, cut ice when it is cold, the plain goo across your comfort band. It is opt-in, one more key on the `goo`; nothing changes without it:
 
 ```yaml
 text-effect:
   style: goo
   spread: 0.015
   thermal: {temperature: 38}                  # °C, or '100°F'
-  # thermal: {temperature: -8, solid-at: 0.5, frost-amount: 1, hot-above: 14}
+  # thermal: {temperature: -8, solid-at: 0.5, rond-cold: 0, bevel-hardness: 1, hot-above: 14}
 ```
 
 The comfort band is `[Comfort] low` and `high` of the config (12 to 22 °C when the config says nothing; `comfort-low` and `comfort-high` override it here). The look is full `hot-above` degrees over the high end and `cold-below` under the low end, and eases in between (`softness`, `curve`).
 
-- **Colour** is the app's own temperature scale (`$temperature`, `TemperatureGradient` of the active theme, moved with `[Comfort]`, mixed in Oklab) at that temperature, so the number is the colour of the same temperature on a gauge or a graph. `colour-amount: 0` keeps the label's ink.
-- **Hot** is lava-lamp wax: smooth and glossy, with no texture. The letters merge and spread more as it warms (`spread-hot`, `liquidity-hot`, `viscosity-hot`, `dome-hot`), a soft glow lights the middle of the strokes (`core-amount-hot`, `core-chroma`) and the edge stirs slowly (`wobble-hot`).
-- **Cold** is sharper and less merged as it gets colder: the goo fades out, and from `solid-at` of the way to full cold it is gone. The letters are then plain solid glyphs drawn by the `bevel` style (hard edge, `solid-depth`, `solid-spread`, `solid-strength`) under a frosted sheen: a pale tint, a fine haze that gathers at the edge and a pale line along it (`frost-amount`, `frost-grain`, `frost-width`, `frost-rim`). No crystals, no cracks.
+- **Colour** near comfort is the app's own temperature scale (`$temperature`, moved with `[Comfort]`, mixed in Oklab), so the number is the colour of the same temperature on a gauge or a graph. Further out (`palette-reach`) the ends are clamped to a lava palette and an ice palette, so hot never goes pink or purple and cold never goes violet. `colour-amount: 0` keeps the label's ink.
+- **Gradient**: each glyph carries a colour gradient, never a flat fill. Wax is lit from inside and below: `wax-core` (yellow-orange) in the hot middle and low part, through `wax-mid` (red-orange), to `wax-edge` (deep red) at the top and the edges. `wax-angle` (where the heat comes from, 270 below), `wax-inside` (how much deeper in is hotter), `wax-contrast`, `wax-bias` and `wax-shade` (the side turned from the light) shape it. Ice runs from `ice-top` (pale, near-white blue on the lit face) through `ice-mid` to `ice-deep` (deeper cold blue lower and inside), with `ice-angle`, `ice-inside`, `ice-contrast` and `ice-bias`.
+- **Roundness**: the label's `ROND` font axis follows the temperature, so the outline itself changes: `rond-cold` (default 0, sharp) at full cold, the label's own at comfort (`rond-own`, else the `font-axes` ROND, else 100), `rond-hot` (default 100) at full heat, reached by `rond-reach` of the way out. A font without a `ROND` axis keeps its outline.
+- **Hot** is lava-lamp wax: smooth and glossy, with no texture. The letters merge and spread more as it warms (`spread-hot`, `liquidity-hot`, `viscosity-hot`, `dome-hot`), the glow is `wax-depth` deep and the edge stirs slowly (`wobble-hot`).
+- **Cold** is sharper and less merged as it gets colder: the goo fades out, and from `solid-at` of the way to full cold it is gone. The letters are then solid ice drawn as one picture (`thermal_overlay.ice`): a hard chamfer `solid-depth` wide, cut in flat facets, the ones facing the light (`bevel-angle`) bright (`bevel-lit`) and the ones facing away dark (`bevel-shade`) with a sharp line along each edge (`bevel-line`). `bevel-hardness` goes from a smooth ramp (0) to two flat tones (1), `bevel-facets` cuts a curved edge into n flat facets (0 keeps it smooth), `solid-spread` blurs the edge (0 is crisp) and `solid-strength` scales the contrast. A light frost sits on the flat face (`frost-amount`, `frost-grain`, `frost-reach`). No crystals, no cracks.
 
-`temperature` is a number today; binding it to a live data key is not built yet (`TextEffectLayer._thermalTemperature` is where it would go). Hot wax is the plain goo with other numbers, so it uses the GPU path where there is one; a frosted goo is drawn on the CPU (`lib/ui/thermal_overlay.py`).
+`temperature` is a number today; binding it to a live data key is not built yet (`TextEffectLayer._thermalTemperature` is where it would go). Both ends have a gradient the goo's own surface lighting is laid over, which the GPU path cannot make, so a thermal goo away from comfort is drawn on the CPU (`lib/ui/thermal_overlay.py`).
 
 The thermal lab (`poetry run python src/LevityDash/devtools/thermal_lab.py`) slides a temperature through a temperature reading (in °C or °F), with the whole range in small previews under it, a control for every key, and `--filmstrip out.png --from -20 --to 45` to write the sweep without a window.
 
