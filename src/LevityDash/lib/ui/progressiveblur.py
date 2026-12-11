@@ -140,6 +140,15 @@ def blurLevels(image: QImage, count: int) -> list[QImage]:
 	return out
 
 
+def _gpu(image: QImage, setting: ProgressiveBlur, pad: int):
+	"""The blur from the GPU module when it is switched on and can do this picture, else None."""
+	try:
+		from LevityDash.lib.ui.frontends.PySide import blurgpu
+	except Exception:  # noqa: BLE001
+		return None
+	return blurgpu.render(image, setting, pad) if blurgpu.enabled() else None
+
+
 def blend(image: QImage, setting: ProgressiveBlur, pad: int = 0) -> QImage:
 	"""``image`` (premultiplied ARGB, device pixels) blurred progressively as ``setting`` says.
 
@@ -330,7 +339,7 @@ class ProgressiveBlurEffect(QGraphicsEffect):
 				cp.end()
 				image, offset = canvas, box.topLeft()
 				pad = int(round(transform.m11() * margin)) if setting.edge in ('left', 'right') else int(round(transform.m22() * margin))
-			self._cache = blend(image, setting, pad)
+			self._cache = _gpu(image, setting, pad) or blend(image, setting, pad)
 			self._offset = offset
 			self._key = key
 		painter.save()
