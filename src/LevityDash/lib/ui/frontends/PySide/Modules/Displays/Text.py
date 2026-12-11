@@ -336,7 +336,7 @@ class Text(QGraphicsPathItem):
 			font.setPointSize(self.fontSize)
 		if self._tabular or self._numberAlign or self._fontAxes is not None:
 			self._enableTabular(font)
-		if self._fontAxes is not None or self._thermalRond is not None:
+		if self._fontAxes is not None or self._thermalAxes is not None:
 			self._applyAxes(font)
 		if self._italic:
 			font.setItalic(True)
@@ -356,9 +356,16 @@ class Text(QGraphicsPathItem):
 		except (AttributeError, TypeError, ValueError):
 			pass
 
-	#: The roundness (`ROND`) a thermal goo asks for at its temperature (`TextEffectLayer._thermalApply`), laid over what
-	#: `font-axes` set. None: the label's own. It changes the glyph outline itself, so every effect is built from it.
-	_thermalRond: Optional[float] = None
+	#: The font axes (`ROND`, `wght`) a thermal goo asks for at its temperature (`TextEffectLayer._thermalApply`), laid over
+	#: what `font-axes` set. None: the label's own. It changes the glyph outline itself, so every effect is built from it.
+	_thermalAxes: Optional[dict] = None
+
+	def _ownWeight(self) -> Optional[float]:
+		"""The weight of the label's font when `font-axes` sets no `wght`: what a thermal weight eases from."""
+		try:
+			return float(int(self._font.weight()))
+		except (AttributeError, TypeError, ValueError):
+			return None
 
 	def _axisSettings(self, own: bool = False) -> dict:
 		"""What `font-axes` sets for the value now shown: `{tag: setting}` and `corner` (em). `own` leaves out the
@@ -367,8 +374,8 @@ class Text(QGraphicsPathItem):
 			settings = self._fontAxes.resolve(self.value)
 		except (AttributeError, TypeError, ValueError):
 			settings = {}
-		if self._thermalRond is not None and not own:
-			settings = {**settings, 'ROND': self._thermalRond}
+		if self._thermalAxes is not None and not own:
+			settings = {**settings, **self._thermalAxes}
 		return settings
 
 	def _applyAxes(self, font: QFont):
@@ -1479,7 +1486,7 @@ class Text(QGraphicsPathItem):
 			self._decimalRatio(self.font()),
 			self._decimalAlign,
 			self._numberColumn() if self._numberAlign else None,
-			self._thermalRond,
+			tuple(sorted(self._thermalAxes.items())) if self._thermalAxes else None,
 		)
 
 	def refresh(self):

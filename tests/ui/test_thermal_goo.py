@@ -77,7 +77,7 @@ def test_a_comfortable_goo_keeps_the_effect_as_written(dashboard, sandbox):
 	picture(sandbox, temperature=17, **COMFORT)
 	layer = picture.layer
 	assert layer._thermal is None and layer.effect is layer._base and layer.effect.core is None
-	assert layer.item._thermalRond is None
+	assert layer.item._thermalAxes is None
 
 
 def test_a_very_cold_goo_is_the_plain_bevel_style_with_a_frosted_sheen(dashboard, sandbox):
@@ -124,7 +124,7 @@ def test_the_roundness_changes_the_outline_the_effect_is_built_from(dashboard, s
 	comfy, _ = build(17)
 	own = comfy.path()
 	cold, layer = build(-20)
-	assert cold._thermalRond == 0.0 and layer._thermal.rond == 0.0
-	assert cold.path() != own and cold._axisSettings()['ROND'] == 0.0 and cold._axisSettings(own=True)['ROND'] == 100
+	assert cold._thermalAxes['ROND'] == 0.0 and layer._thermal.rond == 0.0 and cold._thermalAxes['wght'] == 500.0
+	assert cold.path() != own and cold._axisSettings()['ROND'] == 0.0 and cold._axisSettings(own=True)['ROND'] == 100 and cold._axisSettings()['wght'] == 500.0 and cold._axisSettings(own=True)['wght'] == 800
 	back, layer = build(17)
-	assert back._thermalRond is None and back.path() == own and layer._thermal is None     # back at comfort the outline is the label's own
+	assert back._thermalAxes is None and back.path() == own and layer._thermal is None     # back at comfort the outline is the label's own

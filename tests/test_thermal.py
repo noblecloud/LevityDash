@@ -152,6 +152,33 @@ def test_roundness_follows_the_temperature_between_sharp_cold_and_round_hot():
 	assert resolve(custom, -30, LOW, HIGH).rond == 20.0 and resolve(custom, 50, LOW, HIGH).rond == 80.0
 
 
+def test_weight_follows_the_temperature_thin_cold_own_at_comfort_heaviest_hot():
+	spec = ThermalSpec()
+	assert resolve(spec, 17, LOW, HIGH, wght=700).axes is None                    # comfort: nothing changes
+	cold = [resolve(spec, t, LOW, HIGH, wght=700).wght for t in (10, 4, -4, -20)]
+	assert cold == sorted(cold, reverse=True) and cold[-1] == spec.wghtCold == 500.0 and cold[0] < 700
+	hot = [resolve(spec, t, LOW, HIGH, wght=700).wght for t in (24, 32, 45)]
+	assert hot == sorted(hot) and hot[-1] == spec.wghtHot == 900.0 and hot[0] > 700
+	assert resolve(spec, 45, LOW, HIGH).wght == 900.0 and resolve(spec, -30, LOW, HIGH).wght == 500.0   # own: 400 when none is given
+	custom = ThermalSpec(wghtCold=300.0, wghtHot=800.0, wghtOwn=600.0)
+	assert resolve(custom, -30, LOW, HIGH, wght=100).wght == 300.0 and resolve(custom, 50, LOW, HIGH, wght=900).wght == 800.0
+
+
+def test_wght_knobs_are_in_the_mapping_of_kebab_keys_and_the_shape_group():
+	from LevityDash.lib.ui import thermal
+	assert {'wght-cold', 'wght-hot', 'wght-own', 'wght-reach', 'rond-cold'} <= set(thermal.KEBAB.values())
+	assert {'wghtCold', 'wghtHot', 'wghtOwn', 'wghtReach', 'rondCold'} <= {f.name for f in thermal.groups()['Shape']}
+
+
+def test_the_lava_arrives_gradually_amber_at_29_full_at_45():
+	def core(t):
+		g = resolve(ThermalSpec(), t, LOW, HIGH, ink='#fbf7ec').overlay['gradient']['stops'][1][1]
+		return g
+	a29, a45 = core(29), core(45)
+	assert a29[1] > a45[1] + 0.1                              # 29 has more green (amber) than the red-orange at 45
+	assert resolve(ThermalSpec(), 29, LOW, HIGH).heat < 0.5 and resolve(ThermalSpec(), 29, LOW, HIGH).overrides['spread'] < resolve(ThermalSpec(), 45, LOW, HIGH).overrides['spread']
+
+
 def test_colour_amount_zero_keeps_the_labels_ink_at_the_palette_stops():
 	r = resolve(ThermalSpec(colourAmount=0.0), 40, LOW, HIGH, ink='#fbf7ec')
 	assert r.overrides['ink'] == '#fbf7ec'

@@ -16,7 +16,8 @@ Nothing here runs without a ``thermal`` key, and a temperature inside the comfor
   crisp chamfer (a lit facet and a dark one, ``bevel-*`` knobs) over a gradient from pale near-white blue at the lit
   top to deeper cold blue lower and inside (``ice-*`` knobs), under a light frosted sheen (``thermal_overlay.py``).
 - Roundness: the label's font ``ROND`` axis follows the temperature (cold ``rond-cold`` sharp, hot ``rond-hot`` round,
-  comfort the label's own), which changes the glyph outline every effect is built from.
+  comfort the label's own), and so does its weight (``wght-cold`` thinner, ``wght-hot`` heaviest), which changes the glyph
+  outline every effect is built from.
 - Colour: near comfort the app's own temperature scale (``$temperature``, ``TemperatureGradient``, anchored on
   ``[Comfort]``, mixed in Oklab) colours the letters; past ``palette-reach`` of the way out it hands over to the lava or
   ice palette, so the ends are clamped to realistic colours.
@@ -81,10 +82,16 @@ class ThermalSpec:
 	rondHot: float = _f(100.0, 'Hot roundness (ROND)', 'Shape', 0, 100, 1, note='ROND at full hot: round')
 	rondOwn: Optional[float] = _f(None, 'Comfort roundness (ROND)', 'Shape', 0, 100, 1, 'optfloat', note='None: the label\'s own ROND (100 when it sets none)')
 	rondReach: float = _f(0.85, 'Roundness reach', 'Shape', 0.2, 1, 0.01, note='How far to full heat or cold the roundness is fully reached')
+	# the font's weight follows it too: cold thinner, comfort the label's own, hot heaviest (Allo's `wght` runs 100 to 900)
+	wghtCold: float = _f(500.0, 'Cold weight (wght)', 'Shape', 100, 900, 10, note='wght at full cold: thinner')
+	wghtHot: float = _f(900.0, 'Hot weight (wght)', 'Shape', 100, 900, 10, note='wght at full hot: heaviest')
+	wghtOwn: Optional[float] = _f(None, 'Comfort weight (wght)', 'Shape', 100, 900, 10, 'optfloat', note='None: the label\'s own wght (400 when it sets none)')
+	wghtReach: float = _f(0.85, 'Weight reach', 'Shape', 0.2, 1, 0.01, note='How far to full heat or cold the weight is fully reached')
 
 	# -- Colour: the palettes. The temperature scale colours the comfort edge; the ends are clamped to these --
 	colourAmount: float = _f(1.0, 'Palette amount', 'Colour', 0, 1, 0.01, note='How much of the temperature colour replaces the label\'s own ink')
-	paletteReach: float = _f(0.3, 'Palette reach', 'Colour', 0.05, 1, 0.01, note='How far from comfort the lava or ice palette has fully taken over from the scale')
+	paletteReach: float = _f(0.3, 'Palette reach', 'Colour', 0.05, 1, 0.01, note='How far under comfort the ice palette has fully taken over from the scale (the lava has its own, `wax-reach`)')
+	waxReach: float = _f(0.9, 'Lava reach', 'Colour', 0.05, 1, 0.01, note='How far over comfort the lava palette has fully taken over: a gentle warmth first, full lava at the far end')
 	waxEdge: str = _f('#9c1608', 'Wax edge / top', 'Colour', kind='colour', note='Deep red')
 	waxMid: str = _f('#f0460e', 'Wax middle', 'Colour', kind='colour', note='Red-orange')
 	waxCore: str = _f('#ffc21f', 'Wax core', 'Colour', kind='colour', note='Yellow-orange, the hot middle')
@@ -287,14 +294,22 @@ class Resolved:
 	"""The result of ``resolve``. ``overrides`` are `TextEffect` field names (goo, plus the ``ink`` the picture is
 	drawn in), ``solid`` the bevel that takes the goo's place when it is cold enough (None while it is still goo),
 	``overlay`` the parameters of ``thermal_overlay``'s colour gradient (``gradient``) and frosted sheen (``frost``), ``motion``
-	the wobble and float amounts and ``rond`` the font roundness the outline is built with."""
+	the wobble and float amounts and ``axes`` the font axes (``ROND``, ``wght``) the outline is built with."""
 	heat: float
 	temperature: float
 	overrides: dict
 	overlay: dict
 	motion: dict
 	solid: Optional[dict] = None
-	rond: Optional[float] = None   # the font's ROND axis for this temperature (None: leave the label's own)
+	axes: Optional[dict] = None   # the font axes for this temperature, {'ROND': .., 'wght': ..} (None: leave the label's own)
+
+	@property
+	def rond(self) -> Optional[float]:
+		return None if not self.axes else self.axes.get('ROND')
+
+	@property
+	def wght(self) -> Optional[float]:
+		return None if not self.axes else self.axes.get('wght')
 
 	@property
 	def neutral(self) -> bool:
@@ -323,10 +338,10 @@ def _stops(inkNow, palette, amount: float, contrast: float):
 
 
 def resolve(spec: ThermalSpec, temp_c: float, low: Optional[float] = None, high: Optional[float] = None, ink=None, base: Optional[dict] = None,
-            rond: Optional[float] = None) -> Resolved:
+            rond: Optional[float] = None, wght: Optional[float] = None) -> Resolved:
 	"""Everything the temperature `temp_c` (°C) asks for. `ink` (hex, the label's own colour) is what the palette
 	replaces; `base` holds the goo's own ``spread``, ``liquidity``, ``viscosity``, ``rim``, ``dome``, ``gloss`` the liquid
-	knobs scale from (`BASE` for any left out); `rond` is the label's own ``ROND`` (the spec's ``rond-own``, else 100).
+	knobs scale from (`BASE` for any left out); `rond` and `wght` are the label's own ``ROND`` (the spec's ``rond-own``, else 100) and ``wght`` (``wght-own``, else 400).
 	Pure: the same numbers give the same result."""
 	low, high = _band(spec, low, high)
 	h = float(heat(spec, temp_c, low, high))
@@ -340,10 +355,13 @@ def resolve(spec: ThermalSpec, temp_c: float, low: Optional[float] = None, high:
 	# are lava and ice and never the scale's pinks and purples.
 	scale = temperatureColour(float(temp_c), low, high)
 	inkNow = mixOklab(inkRGB, scale, spec.colourAmount * float(_smoothstep(0.0, 0.08, w)))
-	amount = spec.colourAmount * float(_smoothstep(0.0, spec.paletteReach, w))
+	amount = spec.colourAmount * float(_smoothstep(0.0, spec.waxReach if hot else spec.paletteReach, w))
 	own = float(spec.rondOwn if spec.rondOwn is not None else (rond if rond is not None else 100.0))
 	target = spec.rondHot if hot else spec.rondCold
 	rondNow = float(own + (target - own) * float(_smoothstep(0.0, spec.rondReach, w)))
+	ownW = float(spec.wghtOwn if spec.wghtOwn is not None else (wght if wght is not None else 400.0))
+	targetW = spec.wghtHot if hot else spec.wghtCold
+	wghtNow = float(ownW + (targetW - ownW) * float(_smoothstep(0.0, spec.wghtReach, w)))
 	motion: dict = {}
 	overlay: dict = {}
 	solid = None
@@ -395,7 +413,7 @@ def resolve(spec: ThermalSpec, temp_c: float, low: Optional[float] = None, high:
 			         'hardness': float(spec.bevelHardness), 'facets': int(spec.bevelFacets), 'angle': float(spec.bevelAngle),
 			         'lit': float(spec.bevelLit), 'shade': float(spec.bevelShade), 'line': float(spec.bevelLine),
 			         'color': rgbToHex(dark)}
-	return Resolved(h, float(temp_c), overrides, overlay, motion, solid, rondNow)
+	return Resolved(h, float(temp_c), overrides, overlay, motion, solid, {'ROND': rondNow, 'wght': wghtNow})
 
 
 def apply(effect, resolved: Resolved, still: bool = False):

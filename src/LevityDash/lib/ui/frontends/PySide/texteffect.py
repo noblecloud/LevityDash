@@ -482,15 +482,15 @@ class TextEffectLayer:
 		(a value source of the item) when `temperature` may name one; today it is the number written in the key."""
 		return setting.temperature
 
-	def _thermalRondSet(self, rond) -> bool:
-		"""Give the item the roundness (`ROND`) this temperature asks for, or None for the label's own. The outline every
+	def _thermalAxesSet(self, axes) -> bool:
+		"""Give the item the font axes (`ROND`, `wght`) this temperature asks for, or None for the label's own. The outline every
 		effect is built from changes with it, so the item lays its text out again (which sets this effect again, now with
 		nothing left to change). True when it did, and this build is stale."""
 		item = self.item
-		if getattr(item, '_thermalRond', None) == rond or not isValid(item) or not hasattr(item, '_thermalRond'):
+		if getattr(item, '_thermalAxes', None) == axes or not isValid(item) or not hasattr(item, '_thermalAxes'):
 			return False
-		item._thermalRond = rond
-		item.updateTransform(reason='thermal-roundness')
+		item._thermalAxes = axes
+		item.updateTransform(reason='thermal-axes')
 		return True
 
 	def _thermalApply(self) -> bool:
@@ -506,12 +506,13 @@ class TextEffectLayer:
 		setting = getattr(base, 'thermal', None) if base is not None else None
 		self.effect = base
 		if setting is None or base.style != 'goo':
-			return self._thermalRondSet(None)
-		own = getattr(self.item, '_axisSettings', lambda own=False: {})(own=True).get('ROND')
-		resolved = thermallib.resolve(setting.spec, self._thermalTemperature(setting), ink=self._inkHex(), base=thermallib.baseOf(base), rond=own)
+			return self._thermalAxesSet(None)
+		ownAxes = getattr(self.item, '_axisSettings', lambda own=False: {})(own=True)
+		resolved = thermallib.resolve(setting.spec, self._thermalTemperature(setting), ink=self._inkHex(), base=thermallib.baseOf(base),
+		                              rond=ownAxes.get('ROND'), wght=ownAxes.get('wght', getattr(self.item, '_ownWeight', lambda: None)()))
 		if resolved.neutral:
-			return self._thermalRondSet(None)
-		if self._thermalRondSet(resolved.rond):
+			return self._thermalAxesSet(None)
+		if self._thermalAxesSet(resolved.axes):
 			return True
 		derived = thermallib.apply(base, resolved, still=bool(getattr(self.item, '_thermalStill', False)))
 		self.effect = derived
@@ -593,7 +594,7 @@ class TextEffectLayer:
 		if self._base is not None:
 			if self._thermalApply():
 				return
-		elif getattr(self.item, '_thermalRond', None) is not None and self._thermalRondSet(None):
+		elif getattr(self.item, '_thermalAxes', None) is not None and self._thermalAxesSet(None):
 			return
 		effect, item = self.effect, self.item
 		# A still goo is made on a worker when a change animation covers it, or the host asks (the lab, so a slider

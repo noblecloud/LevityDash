@@ -3,7 +3,7 @@
 
 The thermal goo (`lib/ui/thermal.py`, opt-in `thermal: {temperature: 31, ...}` on a `goo` text effect) turns the goo to
 lava-lamp wax when it is hot and to cut ice when it is cold, and leaves it alone across your comfort band. Each glyph carries
-a colour gradient (lava or ice palette, clamped), the font's ROND axis follows the temperature (cold sharp, hot round) and the
+a colour gradient (lava or ice palette, clamped), the font's ROND and wght axes follow the temperature (cold sharp and thin, hot round and heavy) and the
 cold bevel is a hard chamfer. This window draws the real goo text on its own stage, a
 temperature reading like `72°` that follows the slider in the chosen unit, and edits it through the label's own properties,
 so what you see is what a dashboard gets.
@@ -85,8 +85,11 @@ GROUNDS = {
 }
 
 #: The goo `thermal` is laid over: the milk goo, set on a temperature reading.
-BASE = {'text': '72°', 'font': 'Allo Variable', 'wght': 900, 'rond': 100, 'color': '#fbf7ec', 'tracking': -0.03,
+BASE = {'text': '72°', 'font': 'Allo Variable', 'wght': 700, 'rond': 100, 'color': '#fbf7ec', 'tracking': -0.03,
         'depth': 0.015, 'spread': 0.015, 'rim': 0.11, 'dome': 0.155, 'ground': 'dusk'}
+
+#: What the lab starts a spec with over `ThermalSpec`'s own defaults: the label is 700, so cold thins to 400 and hot thickens to 900.
+LAB_SPEC = {'wghtCold': 400.0}
 
 #: Looks to start from: the fields of `ThermalSpec` they change (by their dataclass names).
 PRESETS = {
@@ -304,7 +307,7 @@ class ThermalLab(QWidget):
 		super().__init__()
 		self.setWindowTitle('Thermal goo lab')
 		self.resize(1380, 920)
-		self.spec = ThermalSpec()
+		self.spec = ThermalSpec(**LAB_SPEC)   # the lab starts with the label at 700: cold thins to 400, hot thickens to 900
 		self.temp = 31.0
 		self.fahrenheit = False
 		self.base = dict(BASE)
@@ -630,14 +633,14 @@ class ThermalLab(QWidget):
 		self.setTemperature(t)
 
 	def loadPreset(self, name: str):
-		self.spec = dataclasses.replace(ThermalSpec(), **PRESETS[name])
+		self.spec = dataclasses.replace(ThermalSpec(**LAB_SPEC), **PRESETS[name])
 		self._pushSpec()
 		self._schedule()
 		self._scheduleThumbs()
 		self.status.setText(f'Preset {name}')
 
 	def resetGroup(self, group: str):
-		defaults = ThermalSpec()
+		defaults = ThermalSpec(**LAB_SPEC)
 		self.spec = dataclasses.replace(self.spec, **{f.name: getattr(defaults, f.name) for f in thermal.groups()[group]})
 		self._pushSpec()
 		self._schedule()
@@ -812,10 +815,10 @@ class ThermalLab(QWidget):
 			p.drawImage(x, y, stage.render(scale))
 			low, high = self._band()
 			h = thermal.heat(self.spec, t, low, high)
-			own = float(self.base['rond'])
-			rond = thermal.resolve(self.spec, t, low, high, rond=own).rond
-			rond = own if rond is None else rond
-			p.drawText(QRectF(x, y + ch, cw, cap), Qt.AlignmentFlag.AlignCenter, f'{t:.0f} °C  ·  {toF(t):.0f} °F  ·  heat {h:+.2f}  ·  ROND {rond:.0f}')
+			own, ownW = float(self.base['rond']), float(self.base['wght'])
+			axes = thermal.resolve(self.spec, t, low, high, rond=own, wght=ownW).axes or {}
+			rond, wght = axes.get('ROND', own), axes.get('wght', ownW)
+			p.drawText(QRectF(x, y + ch, cw, cap), Qt.AlignmentFlag.AlignCenter, f'{t:.0f}°C {toF(t):.0f}°F · heat {h:+.2f} · wght {wght:.0f} · ROND {rond:.0f}')
 		p.end()
 		return sheet
 
