@@ -21,7 +21,7 @@ import threading
 from pathlib import Path
 from typing import Optional
 
-__all__ = ['lib', 'warm', 'ready']
+__all__ = ['lib', 'warm', 'ready', 'rust', 'backend']
 
 SOURCE = Path(__file__).with_name('kernels.c')
 _state = {'lib': None, 'tried': False, 'thread': None}
@@ -123,12 +123,38 @@ def ready() -> bool:
 	return lib() is not None
 
 
+_rust = {'tried': False, 'mod': None}
+
+
+def rust():
+	"""The `liquidglass` Rust extension (rust/liquidglass), or None: not installed, `LEVITY_RUST=0` or `LEVITY_NATIVE=0`."""
+	if not _rust['tried']:
+		_rust['tried'] = True
+		if _enabled() and os.environ.get('LEVITY_RUST', '1').lower() not in ('0', 'false', 'off', 'no'):
+			try:
+				import liquidglass
+				_rust['mod'] = liquidglass
+			except Exception:  # noqa: BLE001 - not built for this platform: the C kernels or numpy carry on
+				_rust['mod'] = None
+	return _rust['mod']
+
+
+def backend() -> str:
+	"""Which implementation the glass kernels use now: 'rust', 'c' or 'numpy'."""
+	if rust() is not None:
+		return 'rust'
+	return 'c' if lib() is not None else 'numpy'
+
+
 def boxBlur(a, radius: int):
 	"""`glass.boxBlur` in C, or None when the kernels are not there. `a` is H x W or H x W x C float32."""
+	import numpy as np
+	fast = rust()
+	if fast is not None:
+		return fast.box_blur(np.ascontiguousarray(a, dtype=np.float32), int(radius))
 	library = lib()
 	if library is None:
 		return None
-	import numpy as np
 	a = np.ascontiguousarray(a, dtype=np.float32)
 	shape = a.shape
 	H, W = shape[:2]

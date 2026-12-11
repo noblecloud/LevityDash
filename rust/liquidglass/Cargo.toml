@@ -1,0 +1,21 @@
+[package]
+name = "liquidglass"
+version = "0.1.0"
+edition = "2021"
+license = "GPL-3.0-or-later"
+description = "Liquid-glass CPU kernels for LevityDash (Rust port of lib/native/kernels.c)"
+
+[lib]
+name = "liquidglass"
+crate-type = ["cdylib"]
+
+[dependencies]
+pyo3 = { version = "0.25", features = ["extension-module", "abi3-py39"] }
+numpy = "0.25"
+rayon = "1.10"
+
+[profile.release]
+opt-level = 3
+lto = true
+codegen-units = 1
+# No fast-math: Rust never reassociates floats, so the same source gives the same pixels everywhere.

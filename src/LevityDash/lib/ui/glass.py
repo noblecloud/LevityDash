@@ -399,9 +399,10 @@ def _pool():
 
 
 def _liquidNative(big, soft, pad, w, h, sdf, glass: Glass, short, depth, zoom, geometry):
-	"""The rest of `_liquid` as one C pass (`lib/native/kernels.c`, same formulas), or None without the kernels."""
-	library = native.lib()
-	if library is None:
+	"""The rest of `_liquid` as one Rust call (`rust/liquidglass`) or C pass (`lib/native/kernels.c`, same formulas), or None without either."""
+	rust = native.rust()
+	library = None if rust is not None else native.lib()
+	if rust is None and library is None:
 		return None
 	import ctypes
 	f32 = ctypes.POINTER(ctypes.c_float)
@@ -410,6 +411,9 @@ def _liquidNative(big, soft, pad, w, h, sdf, glass: Glass, short, depth, zoom, g
 	params = np.array([depth, glass.bend, glass.dispersion, zoom, glass.saturate, glass.tintAmount, glass.haze, glass.shine, short,
 	                   *glass.tint, *glass.color, *glass.light, HAZE_COLOR,
 	                   float(SNELL_LUT) if glass.model == 'snell' else 0.0, glass.middleDispersion, *_SNELL], dtype=np.float64)
+	if rust is not None:
+		# One call: rayon spreads the rows over every core and the GIL is released for the whole of it.
+		return rust.liquid_face(keep[0], keep[1], pad, *keep[2:], params)
 	out = np.empty((h, w, 3), np.float32)
 	ptr = lambda a: a.ctypes.data_as(f32)
 	bigPix, softPix = keep[0], keep[1]
