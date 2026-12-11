@@ -95,6 +95,7 @@ EDGES: dict[str, Any] = {
 	'lip': ((0.0, 0.0), (0.12, 0.45), (0.4, 0.62), (1.0, 1.0)),   # a quick step at the rim, then a long shallow ramp
 }
 EDGE_GRID = 4097
+EDGE_MAX_HEIGHT = 10.0   # an edge's `height`, in bevel widths
 CHAMFER_WIDTH = 0.35   # the share of the bevel the ramp covers; the rest is flat
 CHAMFER_ANGLE = 45.0   # degrees from the flat
 
@@ -103,10 +104,19 @@ def _chamfer(value: Any) -> Any:
 	"""A chamfer's decoded form: the name ``'chamfer'`` for the defaults, else ``('chamfer', width, angle)``. `value` is a
 	mapping ``{shape: chamfer, width, angle}`` or an already decoded/listed ``('chamfer', width, angle)``."""
 	if isinstance(value, dict):
-		unknown = set(value) - {'shape', 'width', 'angle'}
+		unknown = set(value) - {'shape', 'width', 'angle', 'height'}
 		if unknown:
-			raise ValueError(f'glass chamfer takes shape, width and angle, not {", ".join(sorted(map(str, unknown)))}')
+			raise ValueError(f'glass chamfer takes shape, width, angle and height, not {", ".join(sorted(map(str, unknown)))}')
+		if 'angle' in value and 'height' in value:
+			raise ValueError('glass chamfer takes an angle or a height, not both (height = width * tan(angle))')
 		width, angle = value.get('width', CHAMFER_WIDTH), value.get('angle', CHAMFER_ANGLE)
+		if 'height' in value:
+			height = value['height']
+			if isinstance(height, (bool, str)) or not isinstance(height, (int, float)) or not math.isfinite(height) or height <= 0:
+				raise ValueError(f'glass chamfer height must be a number above 0, not {height!r}')
+			if isinstance(width, (bool, str)) or not isinstance(width, (int, float)) or not math.isfinite(width) or width <= 0:
+				raise ValueError(f'glass chamfer width must be above 0 and at most 1 (the share of the bevel), not {width!r}')
+			angle = math.degrees(math.atan2(height, width))
 	else:
 		if len(value) != 3:
 			raise ValueError(f'glass chamfer is (chamfer, width, angle), not {value!r}')
@@ -122,28 +132,68 @@ def _chamfer(value: Any) -> Any:
 	return 'chamfer' if (width, angle) == (CHAMFER_WIDTH, CHAMFER_ANGLE) else ('chamfer', width, angle)
 
 
+def _number(value: Any, label: str, low: float, high: float, lowOpen: bool = True) -> float:
+	if isinstance(value, (bool, str)) or not isinstance(value, (int, float)) or not math.isfinite(value):
+		raise ValueError(f'glass edge {label} must be a number, not {value!r}')
+	if value > high or (value <= low if lowOpen else value < low):
+		raise ValueError(f'glass edge {label} must be above {low:g} and at most {high:g}, not {value!r}')
+	return float(value)
+
+
+def _shaped(base: Any, width: Any, height: Any) -> Any:
+	"""A base shape (a decoded name, exponent or points) compressed into the first `width` of the bevel and scaled to `height`:
+	the base itself at width 1, height 1, else ``('shaped', base, width, height)``."""
+	width, height = _number(width, 'width', 0.0, 1.0), _number(height, 'height', 0.0, EDGE_MAX_HEIGHT)
+	return base if (width, height) == (1.0, 1.0) else ('shaped', base, width, height)
+
+
+def _decodeMapping(value: dict) -> Any:
+	shape = value.get('shape')
+	name = shape.strip().casefold() if isinstance(shape, str) else None
+	if name == 'chamfer':
+		if 'points' in value:
+			raise ValueError('glass edge points go with shape: custom, not chamfer')
+		return _chamfer(value)
+	unknown = set(value) - {'shape', 'width', 'height', 'points'}
+	if unknown:
+		raise ValueError(f'glass edge takes shape, width, height and points (angle is for chamfer), not {", ".join(sorted(map(str, unknown)))}')
+	if 'points' in value or name == 'custom':
+		if shape is not None and name != 'custom':
+			raise ValueError(f'glass edge points go with shape: custom, not {shape!r}')
+		if 'points' not in value or not isinstance(value['points'], (list, tuple)):
+			raise ValueError('glass edge shape custom needs points: [[x, h], ...]')
+		base = _decodeBase(value['points'])
+	elif shape is None:
+		raise ValueError(f'glass edge mapping needs a shape (a name, an exponent, chamfer or custom with points), not {value!r}')
+	elif isinstance(shape, (list, tuple, dict)):
+		raise ValueError(f'glass edge shape must be a name or an exponent, not {shape!r}')
+	else:
+		base = _decodeBase(shape)
+	return _shaped(base, value.get('width', 1.0), value.get('height', 1.0))
+
+
 def decodeEdge(value: Any) -> Any:
 	"""A hashable edge: a name from `EDGES` (``squircle``, ``soft``, ``circle``, ``chamfer``, ``ogee``, ``lip``), a mapping
 	``{shape: chamfer, width: 0.35, angle: 45}`` (the chamfer's ramp: `width` is the share of the bevel it covers, 0 to 1, the
 	rest is flat at the ramp's top; `angle` its slope in degrees, above 0 and under 90; decoded as ``('chamfer', width, angle)``,
 	or just ``'chamfer'`` at the defaults), a superellipse
 	exponent n >= 1 (h = (1 - (1 - x)^n)^(1/n); 4 is the squircle, 2 a circle, 1 a ramp) or a list of ``[x, h]`` points from
-	the rim to the flat, 0 to 1 each, joined by a monotone cubic through (0, 0) and (1, 1). Raises ValueError otherwise."""
+	the rim to the flat, 0 to 1 each, joined by a monotone cubic through (0, 0) and (1, 1). Every edge also takes
+	``{shape: <name | exponent | custom>, points: [[x, h], ...], width: 0..1, height: >0}``: the shape is squeezed into the first
+	`width` of the bevel (the rest is flat) and made `height` bevel widths tall; width 1, height 1 is the plain shape (decoded as
+	it is). A chamfer takes `angle` instead of `height` (height = width * tan(angle)). Raises ValueError otherwise."""
 	if isinstance(value, str):
 		name = value.strip().casefold()
 		if name not in EDGES:
 			raise ValueError(f'glass edge {value!r} is not one of {", ".join(EDGES)}, an exponent from 1 up or a list of [x, h] points')
 		return name
 	if isinstance(value, dict):
-		shape = value.get('shape')
-		if isinstance(shape, str) and shape.strip().casefold() == 'chamfer':
-			return _chamfer(value)
-		if isinstance(shape, str) and shape.strip().casefold() in EDGES and set(value) == {'shape'}:
-			return decodeEdge(shape)
-		raise ValueError(f'glass edge mapping needs shape: chamfer (with width and angle), not {value!r}')
+		return _decodeMapping(value)
 	if isinstance(value, (list, tuple)) and value and isinstance(value[0], str):
 		if value[0].strip().casefold() == 'chamfer':
 			return _chamfer(value)
+		if value[0].strip().casefold() == 'shaped' and len(value) == 4:
+			return _shaped(_decodeBase(value[1]), value[2], value[3])
 		raise ValueError(f'glass edge {value!r} is not one of {", ".join(EDGES)}, an exponent from 1 up or a list of [x, h] points')
 	if isinstance(value, bool) or value is None:
 		raise ValueError(f'glass edge {value!r} is not one of {", ".join(EDGES)}, an exponent from 1 up or a list of [x, h] points')
@@ -172,6 +222,12 @@ def decodeEdge(value: Any) -> Any:
 		points = [p for p in points if 0.0 < p[0] < 1.0]
 		return ((0.0, 0.0), *points, (1.0, 1.0))
 	raise ValueError(f'glass edge {value!r} is not one of {", ".join(EDGES)}, an exponent from 1 up or a list of [x, h] points')
+
+
+def _decodeBase(value: Any) -> Any:
+	if isinstance(value, dict) or (isinstance(value, (list, tuple)) and value and isinstance(value[0], str)):
+		raise ValueError(f'glass edge shape must be a name, an exponent or points, not {value!r}')
+	return decodeEdge(value)
 
 
 def pchip(xs, ys, x) -> np.ndarray:
@@ -206,6 +262,12 @@ def pchip(xs, ys, x) -> np.ndarray:
 def _edgeShape(edge: Any, x: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
 	"""The bevel's height and slope at `x` for a decoded, non-default edge. Exponents are exact; curves are worked on a fine grid."""
 	edge = EDGES.get(edge, edge) if isinstance(edge, str) else edge
+	if isinstance(edge, tuple) and edge and edge[0] == 'shaped':
+		_, base, width, height = edge
+		inside = x < width
+		t = np.where(inside, x / width, 1.0)
+		h, slope = _edgeShape(base, t)
+		return h * height, np.where(inside, slope * (height / width), 0.0)
 	if isinstance(edge, float):
 		u = 1.0 - x
 		with np.errstate(divide='ignore', invalid='ignore'):

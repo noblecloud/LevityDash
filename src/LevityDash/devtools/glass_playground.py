@@ -5,7 +5,7 @@
 Cards of every tier in one window:
   * ours: liquid glass on the best engine there is: the GPU shader (glass_gpu) when the GL layer exists, else the CPU face
     (lib/ui/glass.py: Rust, C or numpy kernel, whichever lib/native finds). Every parameter is on a slider, the bevel's
-    edge has a shape list, chamfer width and angle, and a curve editor for a custom shape. Frost has no GPU shader, so a
+    edge has a shape list, width and height sliders (a chamfer: width and angle), and a curve editor for a custom shape. Frost has no GPU shader, so a
     frost card is always a CPU face. "CPU: ..." cards force the CPU tier, to compare the two;
   * native (macOS 26 and later, with PyObjC): a real `NSGlassEffectView` laid over the Qt window, with its style,
     corner radius and tint;
@@ -454,16 +454,22 @@ class Playground(QWidget):
 		self.exponent.setValue(40)
 		self.exponent.valueChanged.connect(self.setEdge)
 		self.edgeForm.addRow('exponent', self.exponent)
-		self.chamferWidth = QSlider(Qt.Orientation.Horizontal)
-		self.chamferWidth.setRange(1, 100)   # share of the bevel, 0.01 .. 1
-		self.chamferWidth.setValue(int(round(glass.CHAMFER_WIDTH * 100)))
-		self.chamferWidth.setToolTip('the share of the bevel the ramp covers; the rest is flat')
-		self.chamferWidth.valueChanged.connect(self.setEdge)
-		self.edgeForm.addRow('chamfer width', self.chamferWidth)
+		self.edgeWidth = QSlider(Qt.Orientation.Horizontal)
+		self.edgeWidth.setRange(1, 100)   # share of the bevel the shape occupies from the rim, 0.01 .. 1
+		self.edgeWidth.setValue(100)
+		self.edgeWidth.setToolTip('the share of the bevel the shape covers from the rim; the rest is flat')
+		self.edgeWidth.valueChanged.connect(self.setEdge)
+		self.edgeForm.addRow('edge width', self.edgeWidth)
+		self.edgeHeight = QSlider(Qt.Orientation.Horizontal)
+		self.edgeHeight.setRange(1, 400)   # in bevel widths, 0.01 .. 4
+		self.edgeHeight.setValue(100)
+		self.edgeHeight.setToolTip('how tall the shape rises, in bevel widths (1 as it is drawn)')
+		self.edgeHeight.valueChanged.connect(self.setEdge)
+		self.edgeForm.addRow('edge height', self.edgeHeight)
 		self.chamferAngle = QSlider(Qt.Orientation.Horizontal)
 		self.chamferAngle.setRange(5, 85)
 		self.chamferAngle.setValue(int(round(glass.CHAMFER_ANGLE)))
-		self.chamferAngle.setToolTip('the ramp\'s slope in degrees')
+		self.chamferAngle.setToolTip('the ramp\'s slope in degrees (a chamfer\'s height is width * tan(angle))')
 		self.chamferAngle.valueChanged.connect(self.setEdge)
 		self.edgeForm.addRow('chamfer angle', self.chamferAngle)
 		self.edgeEditor = CurveEditor(glass)
@@ -644,32 +650,37 @@ class Playground(QWidget):
 	def _edgeRows(self):
 		kind = self.edge.currentText()
 		self.edgeForm.setRowVisible(self.exponent, kind == 'exponent')
-		self.edgeForm.setRowVisible(self.chamferWidth, kind == 'chamfer')
+		self.edgeForm.setRowVisible(self.edgeWidth, True)
+		self.edgeForm.setRowVisible(self.edgeHeight, kind != 'chamfer')
 		self.edgeForm.setRowVisible(self.chamferAngle, kind == 'chamfer')
 
 	def setEdgeEnabled(self, on, note=''):
-		for w in (self.edge, self.exponent, self.chamferWidth, self.chamferAngle, self.edgeEditor, self.copyEdgeButton):
+		for w in (self.edge, self.exponent, self.edgeWidth, self.edgeHeight, self.chamferAngle, self.edgeEditor, self.copyEdgeButton):
 			w.setEnabled(on)
 		self.edgeNote.setText(note)
 
 	def showEdge(self, edge):
 		"""Load a card's decoded edge into the controls and the curve editor, without changing the card."""
-		widgets = (self.edge, self.exponent, self.chamferWidth, self.chamferAngle)
+		widgets = (self.edge, self.exponent, self.edgeWidth, self.edgeHeight, self.chamferAngle)
 		for w in widgets:
 			w.blockSignals(True)
-		if isinstance(edge, str):
-			self.edge.setCurrentIndex(EDGE_NAMES.index(edge))
-		elif isinstance(edge, float):
-			self.edge.setCurrentIndex(len(EDGE_NAMES))
-			self.exponent.setValue(int(round(edge * 10)))
-		elif edge[0] == 'chamfer':
+		width = height = 1.0
+		base = edge
+		if isinstance(edge, tuple) and edge[0] == 'shaped':
+			_, base, width, height = edge
+		if base == 'chamfer' or (isinstance(base, tuple) and base[0] == 'chamfer'):
+			width, angle = (glass.CHAMFER_WIDTH, glass.CHAMFER_ANGLE) if base == 'chamfer' else base[1:]
 			self.edge.setCurrentIndex(EDGE_NAMES.index('chamfer'))
+			self.chamferAngle.setValue(int(round(angle)))
+		elif isinstance(base, str):
+			self.edge.setCurrentIndex(EDGE_NAMES.index(base))
+		elif isinstance(base, float):
+			self.edge.setCurrentIndex(len(EDGE_NAMES))
+			self.exponent.setValue(int(round(base * 10)))
 		else:
 			self.edge.setCurrentIndex(len(EDGE_NAMES) + 1)
-		width, angle = (glass.CHAMFER_WIDTH, glass.CHAMFER_ANGLE) if edge == 'chamfer' else edge[1:] if isinstance(edge, tuple) and edge[0] == 'chamfer' else (None, None)
-		if width is not None:
-			self.chamferWidth.setValue(int(round(width * 100)))
-			self.chamferAngle.setValue(int(round(angle)))
+		self.edgeWidth.setValue(int(round(width * 100)))
+		self.edgeHeight.setValue(min(400, max(1, int(round(height * 100)))))
 		for w in widgets:
 			w.blockSignals(False)
 		self.edgeEditor.setEdge(edge)
@@ -677,13 +688,15 @@ class Playground(QWidget):
 
 	def _edgeFromControls(self):
 		kind = self.edge.currentText()
-		if kind == 'exponent':
-			return glass.decodeEdge(self.exponent.value() / 10)
+		width, height = self.edgeWidth.value() / 100, self.edgeHeight.value() / 100
 		if kind == 'chamfer':
-			return glass.decodeEdge({'shape': 'chamfer', 'width': self.chamferWidth.value() / 100, 'angle': self.chamferAngle.value()})
+			return glass.decodeEdge({'shape': 'chamfer', 'width': width, 'angle': self.chamferAngle.value()})
+		if kind == 'exponent':
+			return glass.decodeEdge({'shape': self.exponent.value() / 10, 'width': width, 'height': height})
 		if kind == 'custom':
+			self.edgeEditor.setWidthHeight(width, height)
 			return self.edgeEditor.edge()
-		return glass.decodeEdge(kind)
+		return glass.decodeEdge({'shape': kind, 'width': width, 'height': height})
 
 	def setEdge(self, *_):
 		c = self.current
@@ -720,6 +733,13 @@ class Playground(QWidget):
 			text = f'edge: {edge:g}'
 		elif edge[0] == 'chamfer':
 			text = f'edge: {{shape: chamfer, width: {edge[1]:g}, angle: {edge[2]:g}}}'
+		elif edge[0] == 'shaped':
+			_, base, width, height = edge
+			if isinstance(base, tuple):
+				shape = 'shape: custom, points: [' + ', '.join(f'[{x:.4f}, {h:.4f}]' for x, h in base[1:-1]) + ']'
+			else:
+				shape = f'shape: {base:g}' if isinstance(base, float) else f'shape: {base}'
+			text = f'edge: {{{shape}, width: {width:g}, height: {height:g}}}'
 		else:
 			text = 'edge: [' + ', '.join(f'[{x:.4f}, {h:.4f}]' for x, h in edge[1:-1]) + ']'
 		QApplication.clipboard().setText(text)
