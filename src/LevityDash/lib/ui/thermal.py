@@ -33,7 +33,7 @@ from typing import Any, Optional
 import numpy as np
 
 __all__ = ['ThermalSpec', 'ThermalSetting', 'Resolved', 'GROUPS', 'heat', 'resolve', 'apply', 'comfortBand', 'parse', 'parseTemperature',
-           'gradient', 'hexToRgb', 'rgbToHex', 'mixOklab', 'DEFAULT_COMFORT', 'KEBAB']
+           'gradient', 'hexToRgb', 'rgbToHex', 'mixOklab', 'DEFAULT_COMFORT', 'KEBAB', 'groups', 'baseOf']
 
 #: The comfort band when `[Comfort]` of the config says nothing, in °C.
 DEFAULT_COMFORT = (18.0, 26.0)
@@ -62,8 +62,8 @@ class ThermalSpec:
 	# -- Mapping: where the temperature sits --
 	comfortLow: Optional[float] = _f(None, 'Comfort low (°C)', 'Mapping', -30, 45, 0.5, 'optfloat', note='None follows [Comfort] of the config')
 	comfortHigh: Optional[float] = _f(None, 'Comfort high (°C)', 'Mapping', -30, 45, 0.5, 'optfloat', note='None follows [Comfort] of the config')
-	frostBelow: float = _f(20.0, 'Frost below low (°C)', 'Mapping', 1, 60, 0.5, note='Degrees under the comfort low where the frost is full')
-	lavaAbove: float = _f(16.0, 'Lava above high (°C)', 'Mapping', 1, 60, 0.5, note='Degrees over the comfort high where the lava is full')
+	frostBelow: float = _f(28.0, 'Frost below low (°C)', 'Mapping', 1, 60, 0.5, note='Degrees under the comfort low where the frost is full')
+	lavaAbove: float = _f(18.0, 'Lava above high (°C)', 'Mapping', 1, 60, 0.5, note='Degrees over the comfort high where the lava is full')
 	softness: float = _f(0.5, 'Transition softness', 'Mapping', 0, 1, 0.01, note='0 a linear ramp, 1 an eased one')
 	curve: float = _f(1.0, 'Curve', 'Mapping', 0.4, 3.0, 0.05, note='Below 1 the look arrives early, above 1 late')
 	seed: int = _f(7, 'Noise seed', 'Mapping', 0, 999, 1, 'int', note='Which crust, which crystals')
@@ -382,7 +382,8 @@ def apply(effect, resolved: Resolved, still: bool = False):
 	if still:
 		return replace(effect, **changes)
 	if m.get('wobble', 0) > effect.wobble:
-		changes.update(wobble=m['wobble'], wobbleSize=m['wobbleSize'], wobbleSpeed=max(m['wobbleSpeed'], effect.wobbleSpeed))
+		changes.update(wobble=m['wobble'], wobbleSize=m['wobbleSize'], wobbleSpeed=max(m['wobbleSpeed'], effect.wobbleSpeed),
+		               wobbleFrames=min(effect.wobbleFrames, 6))   # each picture carries the overlay: fewer of them
 	if m.get('hover', 0) > effect.hover:
 		changes.update(hover=m['hover'], hoverPeriod=m['hoverPeriod'])
 	return replace(effect, **changes)

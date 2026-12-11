@@ -71,7 +71,8 @@ def vnoise(x, y, seed: int = 0, octave: int = 0) -> np.ndarray:
 	fx, fy = fx * fx * (3 - 2 * fx), fy * fy * (3 - 2 * fy)
 	ix, iy = x0.astype(np.int32) & 255, y0.astype(np.int32) & 255
 	jx, jy = (ix + 1) & 255, (iy + 1) & 255
-	a, b, c, d = lat[iy, ix], lat[iy, jx], lat[jy, ix], lat[jy, jx]
+	flat = lat.ravel()
+	a, b, c, d = flat[(iy << 8) | ix], flat[(iy << 8) | jx], flat[(jy << 8) | ix], flat[(jy << 8) | jx]
 	return a + (b - a) * fx + (c - a) * fy + (a - b - c + d) * fx * fy
 
 
@@ -91,7 +92,45 @@ def _smooth(a, b, x):
 
 
 def _blur(a, sigma: float):
-	return _native.gaussian(np.ascontiguousarray(a, np.float32), max(0.3, float(sigma)))
+	"""A gaussian blur. A wide one (a glow) is made on a shrunk copy and scaled back up: it is smooth anyway."""
+	a = np.ascontiguousarray(a, np.float32)
+	sigma = max(0.3, float(sigma))
+	d = int(sigma // 4)
+	if d >= 2:
+		H, W = a.shape
+		h, w = H // d, W // d
+		small = a[:h * d, :w * d].reshape(h, d, w, d).mean(axis=(1, 3))
+		small = _native.gaussian(np.ascontiguousarray(small, np.float32), sigma / d)
+		return _upsample(small, H, W)
+	return _native.gaussian(a, sigma)
+
+
+def _bloom(emit: np.ndarray, sigma: float, gain: float) -> np.ndarray:
+	"""Light spilling from the hot cracks: blurred in linear light (the blur and the encode on a shrunk copy), back as encoded sRGB."""
+	H, W, _ = emit.shape
+	d = max(1, int(sigma // 4))
+	h, w = H // d, W // d
+	small = emit[:h * d, :w * d].reshape(h, d, w, d, 3).mean(axis=(1, 3)) if d > 1 else emit
+	lin = toLinear(small).astype(np.float32)
+	spill = np.stack([_native.gaussian(np.ascontiguousarray(lin[..., c]), max(0.3, sigma / d)) for c in range(3)], axis=-1) * gain
+	enc = toSrgb(np.clip(spill, 0.0, 1.0)).astype(np.float32)
+	if d == 1:
+		return enc
+	return np.stack([_upsample(np.ascontiguousarray(enc[..., c]), H, W) for c in range(3)], axis=-1)
+
+
+def _upsample(small: np.ndarray, H: int, W: int) -> np.ndarray:
+	"""A smooth field made on a coarse grid, as an (H, W) picture (bilinear)."""
+	from scipy.ndimage import zoom
+	h, w = small.shape
+	return zoom(small, (H / h, W / w), order=1, mode='nearest', grid_mode=True).astype(np.float32)[:H, :W]
+
+
+def _coarse(H: int, W: int, make, down: int = 2):
+	"""`make(X, Y)` on every `down`-th pixel's coordinates, scaled back up to (H, W): for the smooth noise fields."""
+	X, Y = _grid(H, W)
+	small = make(X[::down, ::down], Y[::down, ::down])
+	return _upsample(np.asarray(small, np.float32), H, W)
 
 
 def _fields(blob: np.ndarray, px: float) -> SimpleNamespace:
@@ -106,17 +145,19 @@ def _fields(blob: np.ndarray, px: float) -> SimpleNamespace:
 
 def _crust(rgb, blob, f, px, p, seed: int, phase: float):
 	H, W = blob.shape
-	X, Y = _grid(H, W)
 	s = max(2.0, p['scale'] * px)
-	gx, gy = X / s, Y / s
 	turn = 2 * math.pi * phase
 	ang = math.radians(p['flowDirection'])
 	slide = p['flowAmount'] * math.sin(turn)
 	ox, oy = math.cos(ang) * slide, -math.sin(ang) * slide
 	churn = 0.35
-	wx = fbm(gx * 0.7 + ox + churn * math.cos(turn), gy * 0.7 + oy + 3.1, seed + 1, 2) - 0.5
-	wy = fbm(gx * 0.7 + ox + 5.3, gy * 0.7 + oy + churn * math.sin(turn), seed + 2, 2) - 0.5
-	n = fbm(gx + ox + 3.2 * wx, gy + oy + 3.2 * wy, seed, 3)
+	def field(Xc, Yc):
+		cx, cy = Xc / s, Yc / s
+		wx = fbm(cx * 0.7 + ox + churn * math.cos(turn), cy * 0.7 + oy + 3.1, seed + 1, 2) - 0.5
+		wy = fbm(cx * 0.7 + ox + 5.3, cy * 0.7 + oy + churn * math.sin(turn), seed + 2, 2) - 0.5
+		return fbm(cx + ox + 3.2 * wx, cy + oy + 3.2 * wy, seed, 3)
+
+	n = _coarse(H, W, field, 2)
 	n = n + 0.14 * (1.0 - _smooth(0.0, 0.1 * px, f.din))   # the edge cools first: more skin there
 	sample = (n[::4, ::4])[f.inside[::4, ::4]]
 	if sample.size < 16:
@@ -151,8 +192,8 @@ def _frost(rgb, blob, f, px, p, seed: int):
 	H, W = blob.shape
 	X, Y = _grid(H, W)
 	s = max(1.5, p['scale'] * px)
-	grain = fbm(X / s, Y / s, seed + 11, 3)
-	patchNoise = fbm(X / (s * 4.0), Y / (s * 4.0), seed + 12, 2)
+	grain = _coarse(H, W, lambda Xc, Yc: fbm(Xc / s, Yc / s, seed + 11, 3), 2)
+	patchNoise = _coarse(H, W, lambda Xc, Yc: fbm(Xc / (s * 4.0), Yc / (s * 4.0), seed + 12, 2), 4)
 	width = max(1.0, p['width'] * px)
 	ragged = f.din + 0.6 * width * (grain - 0.5)
 	rime = 1.0 - _smooth(0.0, width, ragged)
@@ -161,7 +202,7 @@ def _frost(rgb, blob, f, px, p, seed: int):
 	alpha = np.clip(rime * patch * p['strength'], 0.0, 1.0)
 	col = _frostCol(p, grain)
 	out = rgb + (col - rgb) * (alpha * p['whiteness'])[..., None]
-	fracture = fbm(X / (s * 9.0), Y / (s * 9.0), seed + 14, 3)
+	fracture = _coarse(H, W, lambda Xc, Yc: fbm(Xc / (s * 9.0), Yc / (s * 9.0), seed + 14, 3), 4)
 	lines = np.exp(-(((fracture - 0.5) / 0.018) ** 2)) * 0.45 * p['strength'] * _smooth(0.0, 0.5 * width, f.din)   # fractures in the ice
 	out = out + (np.array([0.93, 0.97, 1.0], np.float32) - out) * lines[..., None]
 	spark = vnoise(X / 1.7, Y / 1.7, seed + 13, 1)
@@ -281,10 +322,7 @@ def _outside(body, blob, f, px, overlay, emit, grain, patch, seed, cache):
 		col = np.array(halo['color'], np.float32)
 		body = _under(body, col * g[..., None], g)
 	if bloom and emit is not None:
-		lin = toLinear(emit).astype(np.float32)
-		sigma = max(1.0, bloom['radius'] * px)
-		spill = np.stack([_blur(lin[..., c], sigma) for c in range(3)], axis=-1) * (bloom['strength'] * 2.2)
-		light = toSrgb(np.clip(spill, 0.0, 1.0)).astype(np.float32)
+		light = _bloom(emit, max(1.0, bloom['radius'] * px), bloom['strength'] * 2.2)
 		a = body[..., 3:4]
 		body[..., :3] = np.minimum(body[..., :3] + light * a * 0.8, np.maximum(a, 0))
 		reach = np.clip(light.max(axis=-1), 0.0, 1.0)
