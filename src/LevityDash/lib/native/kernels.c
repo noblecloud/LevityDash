@@ -11,7 +11,7 @@ void glass_liquid(int w, int h, int pad, int bigW, int bigH,
                   const float *big, const float *soft,
                   const float *fx, const float *fy, const float *bev, const float *ox, const float *oy,
                   const float *into, const float *sdf, const float *rimLight, const float *hairline,
-                  const double *p, float *out)
+                  const double *p, float *out, int rowStart, int rowEnd)
 {
 	const double depth = p[0], bend = p[1], disp = p[2], zoom = p[3], saturate = p[4], tintAmount = p[5];
 	const double haze = p[6], shine = p[7], shortSide = p[8];
@@ -28,7 +28,7 @@ void glass_liquid(int w, int h, int pad, int bigW, int bigH,
 	double veil[3];
 	for (int c = 0; c < 3; c++) veil[c] = .62 * (1 + (color[c] - 1) * hazeColor);
 
-	for (int y = 0; y < h; y++) {
+	for (int y = rowStart; y < rowEnd; y++) {
 		for (int x = 0; x < w; x++) {
 			const long i = (long)y * w + x;
 			const double u = 1.0 - bev[i];

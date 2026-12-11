@@ -11,6 +11,7 @@ lit rim and a reflection of what is just outside (see `_liquid`).
 from __future__ import annotations
 
 import math
+import os
 from dataclasses import dataclass, field
 from typing import Any, Optional
 
@@ -155,7 +156,23 @@ def boxBlur(a: np.ndarray, radius: float) -> np.ndarray:
 	return a
 
 
+_SDF: dict = {}
+
+
 def roundedRectDistance(w: int, h: int, radius: float, squircle: bool = False) -> np.ndarray:
+	"""Signed distance to a rounded rectangle (kept per shape, read-only: it depends on nothing else); see `_roundedRectDistance`."""
+	key = (w, h, round(float(radius), 3), bool(squircle))
+	hit = _SDF.get(key)
+	if hit is None:
+		hit = _roundedRectDistance(w, h, radius, squircle)
+		hit.setflags(write=False)
+		if len(_SDF) > 48:
+			_SDF.clear()
+		_SDF[key] = hit
+	return hit
+
+
+def _roundedRectDistance(w: int, h: int, radius: float, squircle: bool = False) -> np.ndarray:
 	"""Signed distance to a rounded rectangle, negative inside. `squircle` swaps the circle at each corner for a flatter curve (about the shape of `corners.py`)."""
 	if squircle:
 		radius = min(radius*1.25, min(w, h)/2)
@@ -369,6 +386,18 @@ def _liquid(big, pad, w, h, rad, sdf, glass: Glass, short, squircle, collect: Op
 	return out
 
 
+_THREADS = max(1, min(4, (os.cpu_count() or 1)))
+_POOL = None
+
+
+def _pool():
+	global _POOL
+	if _POOL is None:
+		from concurrent.futures import ThreadPoolExecutor
+		_POOL = ThreadPoolExecutor(_THREADS, thread_name_prefix='glass')
+	return _POOL
+
+
 def _liquidNative(big, soft, pad, w, h, sdf, glass: Glass, short, depth, zoom, geometry):
 	"""The rest of `_liquid` as one C pass (`lib/native/kernels.c`, same formulas), or None without the kernels."""
 	library = native.lib()
@@ -384,8 +413,15 @@ def _liquidNative(big, soft, pad, w, h, sdf, glass: Glass, short, depth, zoom, g
 	out = np.empty((h, w, 3), np.float32)
 	ptr = lambda a: a.ctypes.data_as(f32)
 	bigPix, softPix = keep[0], keep[1]
-	library.glass_liquid(w, h, pad, bigPix.shape[1], bigPix.shape[0], ptr(bigPix), ptr(softPix), *[ptr(a) for a in keep[2:]],
-	                     params.ctypes.data_as(ctypes.POINTER(ctypes.c_double)), ptr(out))
+	args = (w, h, pad, bigPix.shape[1], bigPix.shape[0], ptr(bigPix), ptr(softPix), *[ptr(a) for a in keep[2:]],
+	        params.ctypes.data_as(ctypes.POINTER(ctypes.c_double)), ptr(out))
+	# Row bands on several threads: the call drops the GIL, and every pixel is independent of the others.
+	bands = max(1, min(_THREADS, h // 48))
+	if bands == 1:
+		library.glass_liquid(*args, 0, h)
+	else:
+		edges = [h * k // bands for k in range(bands + 1)]
+		list(_pool().map(lambda k: library.glass_liquid(*args, edges[k], edges[k + 1]), range(bands)))
 	return out
 
 native.warm()  # compile the C kernels on a background thread now, so the first face does not wait for it

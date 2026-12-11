@@ -133,6 +133,15 @@ def boxBlur(a, radius: int):
 	shape = a.shape
 	H, W = shape[:2]
 	C = shape[2] if a.ndim == 3 else 1
+	if C > 1 and H * W >= 40000:
+		# The colours are independent and the call drops the GIL: one plane per thread.
+		from concurrent.futures import ThreadPoolExecutor
+		planes = [np.ascontiguousarray(a[..., c]) for c in range(C)]
+		with ThreadPoolExecutor(C) as pool:
+			done = list(pool.map(lambda plane: boxBlur(plane, radius), planes))
+		if any(d is None for d in done):
+			return None
+		return np.stack(done, axis=-1)
 	source, target = a.copy(), np.empty_like(a)
 	ptr = lambda array: array.ctypes.data_as(ctypes.POINTER(ctypes.c_float))
 	for axis in (0, 1):
