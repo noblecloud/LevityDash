@@ -251,16 +251,62 @@ class NativeCard(QWidget):
 		self.press = None
 
 
+class GpuCard(QWidget):
+	"""A transparent proxy over the GPU layer: Qt takes the mouse, the GL widget draws the glass from `style` each frame."""
+
+	def __init__(self, parent, gl, rect, style, name, squircle=True, radius=40):
+		super().__init__(parent)
+		self.gl, self.style, self.name, self.squircle, self.radius = gl, style, name, squircle, radius
+		self.setGeometry(rect)
+		self.press = None
+		self.selected = False
+
+	def schedule(self, low=False):
+		self.gl.update()
+
+	rebuild = schedule
+
+	def paintEvent(self, e):
+		p = QPainter(self)
+		if self.selected:
+			p.setPen(QPen(QColor(255, 220, 80), 1, Qt.PenStyle.DashLine))
+			p.drawRoundedRect(self.rect().adjusted(0, 0, -1, -1), self.radius, self.radius)
+		badge(p, self.rect(), f'GPU shader · {self.style.model}' if self.gl.ok else f'GPU failed: {self.gl.error[:40]}', QColor(255, 120, 200))
+		p.setPen(QColor(255, 255, 255, 200))
+		p.drawText(10, 40, self.name)
+
+	def mousePressEvent(self, e):
+		self.press = e.globalPosition().toPoint() - self.pos()
+		self.raise_()
+		self.window().select(self)
+
+	def mouseMoveEvent(self, e):
+		if self.press is not None:
+			self.move(e.globalPosition().toPoint() - self.press)
+			self.gl.update()
+
+	def mouseReleaseEvent(self, e):
+		self.press = None
+
+
 class Playground(QWidget):
 	W, H = 1180, 820
 
-	def __init__(self, scale=2):
+	def __init__(self, scale=2, gpu=True):
 		super().__init__()
 		self.setWindowTitle('Glass playground')
 		self.ground = Ground(self.W, self.H, scale)
 		self.stage = QWidget(self)
 		self.stage.setFixedSize(self.W, self.H)
-		self.ground.setParent(self.stage)
+		self.gpu = []
+		self.gl = None
+		if gpu:
+			import glass_gpu
+			self.gl = glass_gpu.GpuGround(self.ground.image, lambda: self.gpu, scale)
+			self.gl.setParent(self.stage)
+			self.gl.setGeometry(0, 0, self.W, self.H)
+		else:
+			self.ground.setParent(self.stage)
 		self.cards = []
 		self.current = None
 		apple = glass.decode({'style': 'liquid', 'look': 'apple'})
@@ -278,6 +324,11 @@ class Playground(QWidget):
 		]
 		for name, rect, style, sq, radius in specs:
 			self.cards.append(OurCard(self.stage, self.ground, rect, style, name, sq, radius))
+		if self.gl is not None:
+			for name, rect, style, sq, radius in (
+					('gpu: apple', QRect(910, 250, 240, 200), apple, True, 40),
+					('gpu: apple wide', QRect(630, 250, 260, 200), wide, True, 50)):
+				self.gpu.append(GpuCard(self.stage, self.gl, rect, style, name, sq, radius))
 		self.native = []
 		self._parentView = None
 		if sys.platform == 'darwin':
@@ -325,7 +376,7 @@ class Playground(QWidget):
 		self.nstyle.currentIndexChanged.connect(self.setNativeStyle)
 		self.form.addRow('native style', self.nstyle)
 		self.kinds = QComboBox()
-		self.kinds.addItems(['ours: apple', 'ours: legacy', 'ours: frost', 'native glass', 'native blur'])
+		self.kinds.addItems(['gpu: apple', 'gpu: legacy', 'ours: apple', 'ours: legacy', 'ours: frost', 'native glass', 'native blur'])
 		self.form.addRow('add', self.kinds)
 		buttons = QHBoxLayout()
 		for text, fn in (('Add', self.addCard), ('Copy selected', self.copyCard), ('Remove', self.removeCard)):
@@ -350,7 +401,16 @@ class Playground(QWidget):
 	def addCard(self):
 		kind = self.kinds.currentText()
 		rect = self._place()
-		if kind.startswith('ours'):
+		if kind.startswith('gpu'):
+			if self.gl is None:
+				self.status('GPU tier is off (--no-gpu)')
+				return
+			spec = {'style': 'liquid', 'look': 'apple'} if kind == 'gpu: apple' else {'style': 'liquid'}
+			card = GpuCard(self.stage, self.gl, rect, glass.decode(spec), kind, kind == 'gpu: apple', 40)
+			card.show()
+			self.gpu.append(card)
+			self.gl.update()
+		elif kind.startswith('ours'):
 			spec = {'ours: apple': {'style': 'liquid', 'look': 'apple'}, 'ours: legacy': {'style': 'liquid'}, 'ours: frost': 'frost'}[kind]
 			card = OurCard(self.stage, self.ground, rect, glass.decode(spec), kind, kind != 'ours: legacy', 40)
 			card.show()
@@ -377,6 +437,12 @@ class Playground(QWidget):
 			self.cards.append(card)
 			card.rebuild()
 			self.select(card)
+		elif isinstance(c, GpuCard):
+			card = GpuCard(self.stage, self.gl, c.geometry().translated(30, 30), c.style, c.name + ' copy', c.squircle, c.radius)
+			card.show()
+			self.gpu.append(card)
+			self.gl.update()
+			self.select(card)
 		elif isinstance(c, NativeCard):
 			native = NativeCard(self.stage, c.geometry().translated(30, 30), c.kind, c.name + ' copy', c.radius, c.style, c.tint)
 			native.show()
@@ -391,6 +457,9 @@ class Playground(QWidget):
 			return
 		if isinstance(c, OurCard):
 			self.cards.remove(c)
+		elif isinstance(c, GpuCard):
+			self.gpu.remove(c)
+			self.gl.update()
 		else:
 			c.remove()
 			self.native.remove(c)
@@ -416,12 +485,12 @@ class Playground(QWidget):
 		self.select(self.cards[0])
 
 	def select(self, card):
-		for c in self.cards + self.native:
+		for c in self.cards + self.native + self.gpu:
 			c.selected = c is card
 			c.update()
 		self.current = card
 		self.title.setText(card.name)
-		if isinstance(card, OurCard):
+		if isinstance(card, (OurCard, GpuCard)):
 			for name, (s, lo, step) in self.sliders.items():
 				s.blockSignals(True)
 				s.setValue(int(round((getattr(card.style, name) - lo) / step)) if hasattr(card.style, name) else 0)
@@ -445,18 +514,18 @@ class Playground(QWidget):
 
 	def changed(self, name, value):
 		c = self.current
-		if isinstance(c, OurCard) and c.style.style == 'liquid':
+		if isinstance(c, (OurCard, GpuCard)) and c.style.style == 'liquid':
 			c.style = replace(c.style, **{name: value})
 			c.schedule(low=False)
 
 	def setSquircle(self, on):
-		if isinstance(self.current, OurCard):
+		if isinstance(self.current, (OurCard, GpuCard)):
 			self.current.squircle = on
 			self.current.schedule(low=False)
 
 	def setRadius(self, v):
 		c = self.current
-		if isinstance(c, OurCard):
+		if isinstance(c, (OurCard, GpuCard)):
 			c.radius = v
 			c.schedule(low=False)
 		elif isinstance(c, NativeCard):
@@ -472,11 +541,15 @@ class Playground(QWidget):
 def main():
 	p = argparse.ArgumentParser()
 	p.add_argument('--shot')
+	p.add_argument('--no-gpu', action='store_true')
 	p.add_argument('--scale', type=int, default=0, help='ground pixel ratio (default: the screen\'s)')
 	o = p.parse_args()
+	if not o.no_gpu:
+		import glass_gpu
+		glass_gpu.useCoreProfile()
 	app = QApplication([])
 	scale = o.scale or max(1, round(app.primaryScreen().devicePixelRatio()))
-	w = Playground(scale)
+	w = Playground(scale, gpu=not o.no_gpu)
 	w.show()
 	if o.shot:
 		def snap():
