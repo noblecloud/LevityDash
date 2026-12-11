@@ -527,7 +527,8 @@ class TextEffectLayer:
 		# A still goo is made on a worker when a change animation covers it, or the host asks (the lab, so a slider
 		# never freezes the window); the old picture stays up until the new one lands.
 		lazy = (effect is not None and effect.style == 'goo' and not effect.wobble and effect.hover <= 0 and ASYNC_GOO
-		        and (getattr(item, '_changePending', False) or getattr(item, '_effectAsync', False)) and bool(self.children))
+		        and (getattr(item, '_changePending', False) or getattr(item, '_effectAsync', False)) and bool(self.children)
+		        and not self._gpuGoo())   # the GPU makes it in a few ms on this thread
 		self.clear(keep=lazy)
 		_layers.discard(self)
 		_wobblers.discard(self)
@@ -552,7 +553,7 @@ class TextEffectLayer:
 		dots = None
 		if effect.style == 'goo' and effect.orbit > 0 and not effect.wobble and effect.hover <= 0:
 			dots = _colonDots(path, h)   # the nodules are drawn over the still, which keeps the dots
-		if effect.style == 'goo' and not effect.wobble and effect.hover <= 0 and (getattr(item, '_changePending', False) or getattr(item, '_effectAsync', False)) and ASYNC_GOO:
+		if effect.style == 'goo' and not effect.wobble and effect.hover <= 0 and (getattr(item, '_changePending', False) or getattr(item, '_effectAsync', False)) and ASYNC_GOO and not self._gpuGoo():
 			self._build_goo_async(path, h, light)
 		else:
 			getattr(self, f'_build_{effect.style}')(path, h, light)
@@ -667,6 +668,14 @@ class TextEffectLayer:
 
 		effect = self.effect
 		ctx = self._gooContext(path, h)
+		if self._gpuGoo():   # the whole picture made by the GPU (googpu.py), when this look is one it can make
+			from LevityDash.lib.ui.frontends.PySide import googpu
+			pixmap = googpu.render(self, ctx, path)
+			if pixmap is not None:
+				self._hover = None
+				self._wobble = None
+				self.children.append(self._gooItem(ctx, pixmap, self.item))
+				return
 		letters = ctx.mask(path)
 		shape = _gooField(letters, effect, ctx.px) if effect.model == 'field' else _gooRamp(letters, effect, ctx.px)
 		frames = max(2, effect.wobbleFrames) if effect.wobble and effect.wobbleSpeed else 1
@@ -697,6 +706,14 @@ class TextEffectLayer:
 		if self._wobble is not None or hover:
 			_wobblers.add(self)
 			_ensureWobbleTimer()
+
+	def _gpuGoo(self) -> bool:
+		"""Whether this layer's goo is made on the GPU (googpu.py: on for this process, a context, a look it can make)."""
+		from LevityDash.lib.ui.frontends.PySide import googpu
+		if self.effect is None or self.effect.style != 'goo' or not googpu.enabled():
+			return False
+		bevel = next((e for e in self.stack if e.style == 'bevel'), None)
+		return googpu.eligible(self.effect, bevel) and googpu.available()
 
 	def _build_goo_async(self, path: QPainterPath, h: float, light: lightlib.Light) -> None:
 		"""`_build_goo` for a still goo while a change animation is about to cover it: the item is hidden for the length

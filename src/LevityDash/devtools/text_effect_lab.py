@@ -875,6 +875,8 @@ class TextEffectLab(QWidget):
 			self.label = Label(parent=self.stage, geometry={'x': 0, 'y': 0, 'width': 1, 'height': 1, 'fillParent': True},
 			                   text=self.state['text'], font=self.state['font'], alignment='Center', color=self.state['color'],
 			                   margins=('6%', '6%', '6%', '6%'))
+		from LevityDash.lib.ui.frontends.PySide import googpu
+		googpu.enable()   # the goo on the GPU where there is OpenGL 4.1 (LEVITY_GOO_GPU=0 keeps it on the CPU)
 		self.label.textBox._effectAsync = True   # a still goo is made on a worker; the old picture stays until it lands
 		self._lockLabel()
 
@@ -1347,8 +1349,14 @@ class TextEffectLab(QWidget):
 			self._rendering = max(0, self._rendering - 1)
 			self.status.setText(f'{type(error).__name__}: {error}')
 			return
+		from LevityDash.lib.ui.frontends.PySide import googpu
+		googpu.lastTimings.clear()
 		self.label.textEffect = effects or None
 		summary = ', '.join(e.style for e in effects) or 'none'
+		if googpu.lastTimings:
+			summary += f' (goo on the GPU, {googpu.lastTimings["total"]:.0f} ms)'
+		elif any(e.style == 'goo' for e in effects):
+			summary += ' (goo on the CPU)'
 		self._updateOutput()
 		self._endRender(f'{len(effects)} effect{"s" if len(effects) != 1 else ""}: {summary}')
 
