@@ -4,7 +4,7 @@ A card's face is worked out per pixel, per frame, on the GPU, so dragging it cos
 rebuild, no frame of lag. The maths mirrors lib/ui/glass.py's `_liquid` (Snell pull, per-colour zoom and
 reach, middle dispersion, saturate, tint, haze, side light, rim light, hairline), with two simplifications: the bevel
 height and its way out come from the analytic distance field of a shape whose corner radius is at least the bevel
-width (the CPU smooths the same field with three box blurs), and the frost is read from the ground's mipmaps. So it is
+width (the CPU smooths the same field with three box blurs), and the frost is read from the ground's mipmaps. A frost card has its own, shorter program (`FROST`: a mip-level gaussian blur, tint, contrast and a rim line, after `_frost` in glass.py). So it is
 close to the CPU face, not identical.
 
 OpenGL 4.1 core (macOS's newest; on a Mac Qt runs it on Metal underneath), through QOpenGLWidget.
@@ -145,6 +145,65 @@ void main() {
 """
 
 
+FROST = """#version 410 core
+uniform sampler2D uGround;
+uniform vec2 uView;        // framebuffer size, device px
+uniform vec4 uCard;        // left, top, width, height, device px
+uniform vec2 uShape;       // corner radius (device px), squircle 0/1
+uniform vec4 uTint;        // rgb, amount
+uniform vec4 uFrost;       // blur share of the short side, shine, unused, unused
+uniform float uFlip;       // 1: the ground is a framebuffer (stored bottom up)
+out vec4 color;
+
+float boxDistance(vec2 f, vec2 half_, float r, float squircle) {
+    vec2 q = abs(f) - half_ + r;
+    vec2 m = max(q, 0.0);
+    float outer = squircle > 0.5 ? sqrt(sqrt(m.x * m.x * m.x * m.x + m.y * m.y * m.y * m.y)) : length(m);
+    return outer + min(max(q.x, q.y), 0.0) - r;
+}
+
+vec3 groundAt(vec2 s, float lod) {
+    vec2 uv = s / uView;
+    if (uFlip > 0.5) uv.y = 1.0 - uv.y;
+    return textureLod(uGround, uv, lod).rgb;
+}
+
+// lib/ui/glass.py's frost: the ground blurred (a box of radius blur * short side), mixed with the tint, a little more
+// contrast, then a bright line hugging the rim that is strongest at the top. The blur is a 3x3 gaussian of taps over a
+// mip level of about half the box width, so it is smooth and costs nine reads.
+void main() {
+    vec2 px = vec2(gl_FragCoord.x, uView.y - gl_FragCoord.y);
+    vec2 half_ = uCard.zw * 0.5;
+    vec2 f = px - uCard.xy - half_;
+    float shortSide = min(uCard.z, uCard.w);
+    float rad = min(uShape.x, shortSide * 0.5);
+    float sharpRad = uShape.y > 0.5 ? min(rad * 1.25, shortSide * 0.5) : rad;
+    float sdf = boxDistance(f, half_, sharpRad, uShape.y);
+    float cover = clamp(0.5 - sdf, 0.0, 1.0);
+    if (cover <= 0.0) discard;
+
+    float width = max(1.0, 2.0 * uFrost.x * shortSide + 1.0);   // the CPU box blur's width
+    float lod = max(0.0, log2(width) - 2.0);
+    float step_ = width / 4.0;
+    vec3 sum = vec3(0.0);
+    for (int j = -1; j <= 1; j++) {
+        for (int i = -1; i <= 1; i++) {
+            float wt = (2.0 - abs(float(i))) * (2.0 - abs(float(j)));
+            sum += wt * groundAt(px + vec2(float(i), float(j)) * step_, lod);
+        }
+    }
+    vec3 blurred = sum / 16.0;
+    vec3 outc = mix(blurred, uTint.rgb, uTint.a);
+    outc = 1.12 * (outc - 0.5) + 0.53;
+    float inside = -min(sdf, 0.0);
+    float rim = exp(-inside / (0.008 * shortSide));
+    float top = clamp(0.5 - f.y / uCard.w, 0.0, 1.0);
+    outc += rim * (0.18 + 0.30 * top) * uFrost.y;
+    color = vec4(clamp(outc, 0.0, 1.0), cover);
+}
+"""
+
+
 IMAGE = """#version 410 core
 uniform sampler2D uImage;
 uniform vec2 uView;
@@ -209,6 +268,7 @@ class GpuGround(QOpenGLWidget):
 			self.vao.create()
 			self.ground = self._program(GROUND)
 			self.glass = self._program(GLASS)
+			self.frost = self._program(FROST)
 			self.picture = self._program(IMAGE)
 			self.texture = QOpenGLTexture(self.image.convertToFormat(QImage.Format.Format_RGBA8888), QOpenGLTexture.MipMapGeneration.GenerateMipMaps)
 			self.texture.setMinificationFilter(QOpenGLTexture.Filter.LinearMipMapLinear)
@@ -329,7 +389,27 @@ class GpuGround(QOpenGLWidget):
 		f.glDrawArrays(GL_TRIANGLES, 0, 3)
 		self.vao.release()
 
+	def _frost(self, f, card, x, y, w, h, dpr, vw, vh):
+		"""A frost card: the same shape as liquid, no bevel (`FROST`)."""
+		p = self.frost
+		p.bind()
+		loc = p.uniformLocation
+		s = card.style
+		p.setUniformValue1i(loc('uGround'), 0)
+		p.setUniformValue(loc('uView'), float(vw), float(vh))
+		p.setUniformValue1f(loc('uFlip'), 1.0)
+		p.setUniformValue(loc('uCard'), float(x), float(y), float(w), float(h))
+		p.setUniformValue(loc('uShape'), float(card.radius * dpr), 1.0 if card.squircle else 0.0)
+		p.setUniformValue(loc('uTint'), *(float(c) for c in s.tint), float(s.tintAmount))
+		p.setUniformValue(loc('uFrost'), float(s.blur), float(s.shine), 0.0, 0.0)
+		f.glEnable(GL_BLEND)
+		f.glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA)
+		f.glDrawArrays(GL_TRIANGLES, 0, 3)
+		f.glDisable(GL_BLEND)
+
 	def _glass(self, f, card, x, y, w, h, dpr, vw, vh):
+		if card.style.style == 'frost':
+			return self._frost(f, card, x, y, w, h, dpr, vw, vh)
 		p = self.glass
 		p.bind()
 		loc = p.uniformLocation

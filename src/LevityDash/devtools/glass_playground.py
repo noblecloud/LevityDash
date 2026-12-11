@@ -1,23 +1,36 @@
 """Glass playground (dev only): drag glass cards over a detailed black-and-white ground and tune them live.
 
-	python glass_playground.py [--shot out.png]
+	python glass_playground.py [--engine gpu|rust|c|numpy|native] [--state FILE] [--shot out.png]
 
-Cards of every tier in one window:
-  * ours: liquid glass on the best engine there is: the GPU shader (glass_gpu) when the GL layer exists, else the CPU face
-    (lib/ui/glass.py: Rust, C or numpy kernel, whichever lib/native finds). Every parameter is on a slider, the bevel's
-    edge has a shape list, width and height sliders (a chamfer: width and angle), and a curve editor for a custom shape. Frost has no GPU shader, so a
-    frost card is always a CPU face. "CPU: ..." cards force the CPU tier, to compare the two;
-  * native (macOS 26 and later, with PyObjC): a real `NSGlassEffectView` laid over the Qt window, with its style,
-    corner radius and tint;
-  * older blur (`NSVisualEffectView`), as the middle tier on a Mac without native glass.
-Drag a card to move it, click to select it, and use the panel on the right. The status line shows how long the last
-face took and which kernel built it. Needs PySide6 and numpy; Pillow for the ground; PyObjC for the native tiers
-(`pip install pyobjc-framework-Cocoa`). Loads lib/native and lib/ui/glass.py by path, so no app config is touched.
+One engine per window: every card in a window is drawn by the same engine, so a window is a fair picture of that engine.
+`--engine` picks it (default the best there is: gpu when the GL layer can be made, else rust, c, numpy); native only on
+request and only on macOS. The window title and the label at the top of the panel name it, and every card's badge says
+the same.
+  * gpu: the GPU shader (glass_gpu): liquid and frost, one fragment pass per card, on a texture of the ground;
+  * rust, c, numpy: the CPU face (lib/ui/glass.py) with the kernel lib/native finds. The kernel is chosen by the
+    environment of the process (rust: nothing, c: LEVITY_RUST=0, numpy: LEVITY_NATIVE=0), so the child that "Open in..."
+    starts gets exactly that, and the window warns when the kernel it got is not the one asked for (Rust not built, say);
+  * native (macOS 26 and later, PyObjC): a real `NSGlassEffectView` (or the older `NSVisualEffectView` blur) laid over
+    the Qt window. Our sliders and the edge controls do not apply to it and are disabled.
+Every parameter of ours is a slider, the bevel's edge has a shape list, width and height sliders (a chamfer: width and
+angle), and a curve editor for a custom shape (liquid only: frost has no bevel). The add menu picks only the look.
+To compare engines, "Open in..." starts a new window of another engine with the same cards (handed over through a
+temporary `--state` JSON file); entries that cannot work here are disabled with the reason as a tooltip.
+Drag a card to move it, click to select it, and use the panel on the right. The metrics widget shows the engine's own
+numbers: GPU layer fps and paint time, or CPU face times. Needs PySide6 and numpy; Pillow for the ground; PyObjC for
+the native engine (`pip install pyobjc-framework-Cocoa`). Loads lib/native and lib/ui/glass.py by path, so no app
+config is touched.
 """
 import argparse
+import importlib.util
+import json
+import os
+import shutil
+import subprocess
 import sys
+import tempfile
 import time
-from dataclasses import replace
+from dataclasses import fields, replace
 from pathlib import Path
 
 import numpy as np
@@ -28,6 +41,28 @@ from PySide6.QtGui import QColor, QImage, QPainter, QPen
 from PySide6.QtWidgets import (QApplication, QPushButton, QCheckBox, QComboBox, QFormLayout, QHBoxLayout, QLabel, QSlider, QWidget,
                                QVBoxLayout)
 
+def kernelEnv(engine, env=None):
+	"""The environment a window of `engine` needs so lib/native picks that kernel: rust nothing, c without Rust, numpy without any native code."""
+	env = dict(os.environ if env is None else env)
+	if engine in ('rust', 'gpu', 'native'):
+		return env
+	if engine == 'c':
+		env['LEVITY_RUST'] = '0'
+		env.pop('LEVITY_NATIVE', None)
+	elif engine == 'numpy':
+		env['LEVITY_NATIVE'] = '0'
+	return env
+
+
+def _applyEarlyEngine():
+	"""A window started by hand with `--engine c|numpy` gets the same kernel a launched child does: the environment is set before lib/native is first asked."""
+	if '--engine' in sys.argv:
+		i = sys.argv.index('--engine')
+		if i + 1 < len(sys.argv):
+			os.environ.update(kernelEnv(sys.argv[i + 1]))
+
+
+_applyEarlyEngine()
 sys.path.insert(0, str(Path(__file__).parent))
 import glass_checker  # noqa: E402  (loads glass by path, and builds the detailed ground)
 
@@ -50,6 +85,120 @@ PARAMS = (  # name, low, high, step, tooltip
 
 EDGE_NAMES = list(glass.EDGES)
 EDGE_EXTRA = ['exponent', 'custom']
+
+ENGINES = ('gpu', 'rust', 'c', 'numpy', 'native')
+ENGINE_LABELS = {
+	'gpu': 'GPU shader',
+	'rust': 'CPU · Rust kernel',
+	'c': 'CPU · C kernel',
+	'numpy': 'CPU · numpy',
+	'native': 'native (macOS glass)',
+}
+#: The looks the add menu offers: name -> (glass spec, squircle, radius).
+LOOKS = {
+	'apple': ({'style': 'liquid', 'look': 'apple'}, True, 40),
+	'apple wide': ({'style': 'liquid', 'look': 'apple', 'depth': .25}, True, 50),
+	'apple teal': ({'style': 'liquid', 'look': 'apple', 'tint': (.18, .55, .66), 'tint-amount': .3}, True, 40),
+	'round': ({'style': 'liquid', 'look': 'apple'}, False, 60),
+	'liquid default': ({'style': 'liquid'}, False, 40),
+	'frost': ('frost', False, 40),
+}
+#: The native looks: name -> (kind, radius, style, tint).
+NATIVE_LOOKS = {
+	'regular': ('glass', 40, 0, None),
+	'clear': ('glass', 40, 1, None),
+	'clear r90': ('glass', 90, 1, None),
+	'tint teal': ('glass', 40, 0, (.1, .6, .7, .35)),
+	'blur hud': ('vev', 40, 13, None),
+	'blur popover': ('vev', 40, 6, None),
+}
+STATE_VERSION = 1
+
+
+def launchCommand(engine, state=None, shot=None, scale=0, script=None, python=None):
+	"""(argv, env) that start a new playground window of `engine`; pure, so it can be tested without spawning anything."""
+	argv = [python or sys.executable, script or str(Path(__file__).resolve()), '--engine', engine]
+	if state:
+		argv += ['--state', str(state)]
+	if shot:
+		argv += ['--shot', str(shot)]
+	if scale:
+		argv += ['--scale', str(scale)]
+	env = kernelEnv(engine)
+	if engine == 'rust':
+		env.pop('LEVITY_RUST', None)
+		env.pop('LEVITY_NATIVE', None)
+	return argv, env
+
+
+def glProbe():
+	"""(ok, why): can a core 4.1 GL context be made here? Needs the QApplication."""
+	try:
+		from PySide6.QtGui import QOffscreenSurface, QOpenGLContext
+		context = QOpenGLContext()
+		if not context.create():
+			return False, 'no OpenGL 4.1 core context can be made on this machine'
+		surface = QOffscreenSurface()
+		surface.setFormat(context.format())
+		surface.create()
+		if not context.makeCurrent(surface):
+			return False, 'the OpenGL context cannot be made current'
+		context.doneCurrent()
+		return True, ''
+	except Exception as error:  # noqa: BLE001
+		return False, f'OpenGL is not usable: {error}'
+
+
+def availability(gl=(True, '')):
+	"""engine -> (usable here, why not). `gl` is `glProbe()`'s answer."""
+	out = {'gpu': (gl[0], gl[1])}
+	out['rust'] = (importlib.util.find_spec('liquidglass') is not None, 'the liquidglass Rust module is not built (rust/liquidglass)')
+	out['c'] = (bool(shutil.which('cc') or shutil.which('gcc') or shutil.which('clang')) or glass.native.backend() == 'c', 'no C compiler for the kernels')
+	out['numpy'] = (True, '')
+	out['native'] = (sys.platform == 'darwin' and importlib.util.find_spec('objc') is not None, 'native glass needs macOS 26 and PyObjC')
+	return {k: (ok, '' if ok else why) for k, (ok, why) in out.items()}
+
+
+def bestEngine(avail):
+	for e in ('gpu', 'rust', 'c', 'numpy'):
+		if avail[e][0]:
+			return e
+	return 'numpy'
+
+
+def kernelMismatch(engine):
+	"""'' when the kernel this process uses is the one `engine` asks for, else a warning."""
+	if engine not in ('rust', 'c', 'numpy'):
+		return ''
+	got = glass.native.backend()
+	if got == engine:
+		return ''
+	return f'Asked for the {engine} kernel but this process got {got}' + (' (the Rust module is not built)' if engine == 'rust' else '')
+
+
+def _enc(v):
+	if isinstance(v, tuple):
+		return {'__t': [_enc(x) for x in v]}
+	if isinstance(v, list):
+		return [_enc(x) for x in v]
+	return v
+
+
+def _dec(v):
+	if isinstance(v, dict) and '__t' in v:
+		return tuple(_dec(x) for x in v['__t'])
+	if isinstance(v, list):
+		return [_dec(x) for x in v]
+	return v
+
+
+def styleToJson(style):
+	return {f.name: _enc(getattr(style, f.name)) for f in fields(style)}
+
+
+def styleFromJson(data):
+	known = {f.name for f in fields(glass.Glass)}
+	return glass.Glass(**{k: _dec(v) for k, v in data.items() if k in known and k != 'rain'})
 
 
 def badge(p, rect, text, colour):
@@ -163,9 +312,7 @@ class OurCard(QWidget):
 
 	def tier(self):
 		kernel = {'rust': 'Rust kernel', 'c': 'C kernel'}.get(glass.native.backend(), 'numpy')
-		if self.style.style == 'frost':
-			return f'ours · CPU · frost · {kernel} (no GPU frost)'
-		return f'ours · CPU · liquid · {kernel}'
+		return f'ours · CPU · {self.style.style} · {kernel}'
 
 	def mousePressEvent(self, e):
 		self.press = e.globalPosition().toPoint() - self.pos()
@@ -289,26 +436,36 @@ class Metrics(QWidget):
 		p.fillRect(r, QColor(24, 24, 28))
 		now = time.perf_counter()
 		gl = self.playground.gl
+		engine = self.playground.engine
 		frames = list(gl.frames) if gl is not None else []
-		recent = [f for f in frames if now - f[0] < 2.0]
-		if len(recent) > 1 and now - recent[-1][0] < 0.5:
-			span = recent[-1][0] - recent[0][0]
-			fps = (len(recent) - 1) / span if span > 0 else 0
-			paint = sum(f[1] for f in recent) / len(recent)
-			line1 = f'GPU layer: {fps:.0f} fps, paint {paint:.1f} ms, {recent[-1][2]} GPU cards'
-		else:
-			line1 = 'GPU layer: idle (drag a card, or tick continuous)' if gl is not None else 'GPU layer: off'
 		faces = [f for f in self.faces if now - f[0] < 5.0]
-		line2 = f'CPU faces: last {faces[-1][1]:.0f} ms, mean {sum(f[1] for f in faces) / len(faces):.0f} ms' if faces else 'CPU faces: none in the last 5 s'
+		if engine == 'gpu':
+			recent = [f for f in frames if now - f[0] < 2.0]
+			if len(recent) > 1 and now - recent[-1][0] < 0.5:
+				span = recent[-1][0] - recent[0][0]
+				fps = (len(recent) - 1) / span if span > 0 else 0
+				paint = sum(f[1] for f in recent) / len(recent)
+				line1 = f'GPU layer: {fps:.0f} fps, paint {paint:.1f} ms, {recent[-1][2]} GPU cards'
+			else:
+				line1 = 'GPU layer: idle (drag a card, or tick continuous)' if gl is not None and gl.ok else 'GPU layer: not running'
+			line2 = 'no CPU faces: every card is a shader pass'
+		elif engine == 'native':
+			line1 = 'native views: composited by the system, no timings here'
+			line2 = ''
+		else:
+			line1 = f'Engine {ENGINE_LABELS[engine]}: one face per card, rebuilt after a move'
+			line2 = f'CPU faces: last {faces[-1][1]:.0f} ms, mean {sum(f[1] for f in faces) / len(faces):.0f} ms' if faces else 'CPU faces: none in the last 5 s'
 		p.setPen(self.palette().text().color())
 		p.drawText(0, 12, line1)
 		p.drawText(0, 28, line2)
+		if engine == 'native':
+			return
 		# graph: last 120 frame intervals (pink, ms) and paint times (green, ms), CPU faces (amber dots); 0..50 ms
-		top = 50.0
+		top = 50.0 if engine == 'gpu' else 300.0
 		def ypos(ms):
 			return r.bottom() - min(ms, top) / top * r.height()
 		p.setPen(QPen(QColor(70, 70, 80), 1, Qt.PenStyle.DotLine))
-		for ms in (16.7, 33.3):
+		for ms in ((16.7, 33.3) if engine == 'gpu' else (100.0, 200.0)):
 			p.drawLine(r.left(), int(ypos(ms)), r.right(), int(ypos(ms)))
 			p.drawText(r.right() - 30, int(ypos(ms)) - 2, f'{ms:.0f}ms')
 		tail = frames[-121:]
@@ -329,7 +486,7 @@ class Metrics(QWidget):
 		for t, ms in faces:
 			p.drawEllipse(QPoint(int(r.right() - (now - t) / 5.0 * r.width()), int(ypos(ms))), 2, 2)
 		p.setPen(QColor(160, 160, 170))
-		p.drawText(r.left() + 4, r.top() + 12, 'pink frame gap · green GPU paint · amber CPU face (ms)')
+		p.drawText(r.left() + 4, r.top() + 12, 'pink frame gap · green GPU paint (ms)' if engine == 'gpu' else 'amber dots: CPU face build time (ms)')
 
 
 class GpuCard(QWidget):
@@ -352,7 +509,7 @@ class GpuCard(QWidget):
 		if self.selected:
 			p.setPen(QPen(QColor(255, 220, 80), 1, Qt.PenStyle.DashLine))
 			p.drawRoundedRect(self.rect().adjusted(0, 0, -1, -1), self.radius, self.radius)
-		badge(p, self.rect(), 'ours · GPU shader · liquid' if self.gl.ok else f'GPU failed: {self.gl.error[:40]}', QColor(255, 120, 200))
+		badge(p, self.rect(), f'ours · GPU shader · {self.style.style}' if self.gl.ok else f'GPU failed: {self.gl.error[:40]}', QColor(255, 120, 200))
 		p.setPen(QColor(255, 255, 255, 200))
 		p.drawText(10, 40, self.name)
 
@@ -375,15 +532,17 @@ class GpuCard(QWidget):
 class Playground(QWidget):
 	W, H = 1180, 820
 
-	def __init__(self, scale=2, gpu=True):
+	def __init__(self, scale=2, engine='numpy', avail=None, state=None):
 		super().__init__()
-		self.setWindowTitle('Glass playground')
+		self.engine = engine
+		self.avail = avail or availability()
+		self.setWindowTitle(f'Glass playground · {ENGINE_LABELS[engine]}')
 		self.ground = Ground(self.W, self.H, scale)
 		self.stage = QWidget(self)
 		self.stage.setFixedSize(self.W, self.H)
 		self.gpu = []
 		self.gl = None
-		if gpu:
+		if engine == 'gpu':
 			import glass_gpu
 			self.gl = glass_gpu.GpuGround(self.ground.image, self._stacked, scale)
 			self.gl.setParent(self.stage)
@@ -391,45 +550,44 @@ class Playground(QWidget):
 		else:
 			self.ground.setParent(self.stage)
 		self.cards = []
-		self.current = None
-		apple = glass.decode({'style': 'liquid', 'look': 'apple'})
-		teal = replace(apple, tint=(.18, .55, .66), tintAmount=.3)
-		wide = replace(apple, depth=.25)
-		old = glass.decode({'style': 'liquid'})
-		frost = glass.decode('frost')
-		specs = [
-			('ours: apple', QRect(30, 30, 260, 200), apple, True, 40),
-			('ours: apple wide', QRect(310, 30, 300, 200), wide, True, 50),
-			('ours: apple teal', QRect(630, 30, 260, 200), teal, True, 40),
-			('ours: round', QRect(910, 30, 240, 200), apple, False, 60),
-			('ours: liquid default', QRect(30, 250, 260, 200), old, False, 40),
-			('ours: frost', QRect(310, 250, 300, 200), frost, False, 40),
-		]
-		for name, rect, style, sq, radius in specs:
-			self.newCard(rect, style, name, sq, radius)
-		for name, rect, style, sq, radius in (   # the same look on the CPU tier, to compare with the GPU's
-				('CPU: apple', QRect(630, 250, 260, 200), apple, True, 40),
-				('CPU: apple wide', QRect(910, 250, 240, 200), wide, True, 50)):
-			self.newCard(rect, style, name, sq, radius, cpu=True)
 		self.native = []
 		self._parentView = None
-		if sys.platform == 'darwin':
-			try:
-				import objc  # noqa: F401
-				natives = [
-					('native: regular', QRect(30, 470, 260, 200), 'glass', 40, 0, None),
-					('native: clear', QRect(310, 470, 260, 200), 'glass', 40, 1, None),
-					('native: clear r90', QRect(590, 470, 260, 200), 'glass', 90, 1, None),
-					('native: tint teal', QRect(870, 470, 260, 200), 'glass', 40, 0, (.1, .6, .7, .35)),
-					('blur: hud', QRect(30, 690, 260, 110), 'vev', 40, 13, None),
-					('blur: popover', QRect(310, 690, 260, 110), 'vev', 40, 6, None),
-				]
-				for name, rect, kind, radius, style, tint in natives:
-					self.native.append(NativeCard(self.stage, rect, kind, name, radius, style, tint))
-			except ImportError:
-				pass
+		self.current = None
+		self.wantSelected = -1
+		self.warning = kernelMismatch(engine)
+		if state:
+			self.restore(state)
+		if not (self.cards or self.gpu or self.native):
+			self.defaultLayout()
 		self.panel = QWidget()
 		self.form = QFormLayout(self.panel)
+		self.engineLabel = QLabel(f'Engine: {ENGINE_LABELS[engine]}')
+		self.engineLabel.setStyleSheet('font-weight: bold; font-size: 15px')
+		self.form.addRow(self.engineLabel)
+		self.warnLabel = QLabel(self.warning)
+		self.warnLabel.setWordWrap(True)
+		self.warnLabel.setStyleSheet('color: #e0a030; font-weight: bold')
+		self.warnLabel.setVisible(bool(self.warning))
+		self.form.addRow(self.warnLabel)
+		self.openIn = QComboBox()
+		self.openIn.setToolTip('opens a new window on another engine, with these cards')
+		model = self.openIn.model()
+		self.openIn.addItem('Open in…')
+		for e in ENGINES:
+			ok, why = self.avail[e]
+			here = e == engine
+			self.openIn.addItem(ENGINE_LABELS[e] + ('  (this window)' if here else ''), e)
+			item = model.item(self.openIn.count() - 1)
+			self.openIn.setItemData(self.openIn.count() - 1, 'this window' if here else (why or 'opens a new window'), Qt.ItemDataRole.ToolTipRole)
+			if not ok:
+				item.setEnabled(False)
+		model.item(0).setEnabled(False)
+		self.openButton = QPushButton('Open')
+		self.openButton.clicked.connect(self.openSelected)
+		row = QHBoxLayout()
+		row.addWidget(self.openIn, 1)
+		row.addWidget(self.openButton)
+		self.form.addRow(row)
 		self.title = QLabel('Select a card')
 		self.form.addRow(self.title)
 		self.sliders = {}
@@ -495,9 +653,10 @@ class Playground(QWidget):
 		self.nstyle.addItems(['regular', 'clear'])
 		self.nstyle.currentIndexChanged.connect(self.setNativeStyle)
 		self.form.addRow('native style', self.nstyle)
+		self.nstyle.setEnabled(engine == 'native')
 		self.kinds = QComboBox()
-		self.kinds.addItems(['ours: apple', 'ours: liquid default', 'ours: frost (CPU)', 'CPU: apple', 'CPU: liquid default', 'native glass', 'native blur'])
-		self.form.addRow('add', self.kinds)
+		self.kinds.addItems(list(NATIVE_LOOKS if engine == 'native' else LOOKS))
+		self.form.addRow('add look', self.kinds)
 		buttons = QHBoxLayout()
 		for text, fn in (('Add', self.addCard), ('Copy selected', self.copyCard), ('Remove', self.removeCard)):
 			b = QPushButton(text)
@@ -509,6 +668,10 @@ class Playground(QWidget):
 		self.form.addRow(self.continuous)
 		self.metrics = Metrics(self)
 		self.form.addRow(self.metrics)
+		self.nativeNote = QLabel('')
+		self.nativeNote.setStyleSheet('color: #c9a227')
+		self.nativeNote.setWordWrap(True)
+		self.form.addRow(self.nativeNote)
 		self.statusLabel = QLabel('')
 		self.statusLabel.setWordWrap(True)
 		self.form.addRow(self.statusLabel)
@@ -517,6 +680,44 @@ class Playground(QWidget):
 		row.setContentsMargins(0, 0, 0, 0)
 		row.addWidget(self.stage)
 		row.addWidget(self.panel)
+
+	def defaultLayout(self):
+		if self.engine == 'native':
+			for i, (name, (kind, radius, style, tint)) in enumerate(NATIVE_LOOKS.items()):
+				rect = QRect(30 + (i % 4) * 280, 30 + (i // 4) * 230, 260, 200)
+				self.native.append(NativeCard(self.stage, rect, kind, 'native: ' + name, radius, style, tint))
+			return
+		rects = [QRect(30, 30, 260, 200), QRect(310, 30, 300, 200), QRect(630, 30, 260, 200), QRect(910, 30, 240, 200),
+		         QRect(30, 250, 260, 200), QRect(310, 250, 300, 200)]
+		for rect, (name, (spec, sq, radius)) in zip(rects, LOOKS.items()):
+			self.newCard(rect, glass.decode(spec), 'ours: ' + name, sq, radius)
+
+	def snapshot(self):
+		"""The cards, bottom first, as JSON-able data: what "Open in..." hands to the next window."""
+		cards = []
+		for c in self.stage.children():
+			if isinstance(c, (OurCard, GpuCard)):
+				cards.append({'kind': 'ours', 'name': c.name, 'rect': [c.x(), c.y(), c.width(), c.height()], 'squircle': c.squircle,
+				              'radius': c.radius, 'style': styleToJson(c.style)})
+			elif isinstance(c, NativeCard):
+				cards.append({'kind': 'native', 'name': c.name, 'rect': [c.x(), c.y(), c.width(), c.height()], 'radius': c.radius,
+				              'nkind': c.kind, 'nstyle': c.style, 'tint': c.tint})
+		order = [c for c in self.stage.children() if isinstance(c, (OurCard, GpuCard, NativeCard))]
+		return {'version': STATE_VERSION, 'cards': cards, 'selected': order.index(self.current) if self.current in order else -1}
+
+	def restore(self, state):
+		"""Recreate the cards of another window. Native cards only live in a native window, and ours become a regular native glass there."""
+		for d in state.get('cards', []):
+			rect = QRect(*d['rect'])
+			if d['kind'] == 'ours':
+				if self.engine == 'native':
+					self.native.append(NativeCard(self.stage, rect, 'glass', d['name'], d['radius'], 0, None))
+				else:
+					self.newCard(rect, styleFromJson(d['style']), d['name'], d['squircle'], d['radius'])
+			elif self.engine == 'native':
+				tint = tuple(d['tint']) if d.get('tint') else None
+				self.native.append(NativeCard(self.stage, rect, d['nkind'], d['name'], d['radius'], d['nstyle'], tint))
+		self.wantSelected = state.get('selected', -1)
 
 	def _stacked(self):
 		"""Our and GPU cards, bottom first, as the stage stacks them."""
@@ -527,10 +728,9 @@ class Playground(QWidget):
 		n = len(self.cards) + len(self.native)
 		return QRect(60 + (n * 37) % 700, 80 + (n * 53) % 420, 260, 200)
 
-	def newCard(self, rect, style, name, squircle, radius, cpu=False):
-		"""One of our cards on the best engine: the GPU shader for liquid when the GL layer exists, else the CPU face.
-		Frost has no GPU shader and `cpu=True` asks for the CPU tier, so those stay CPU cards."""
-		if self.gl is not None and not cpu and style.style == 'liquid':
+	def newCard(self, rect, style, name, squircle, radius):
+		"""One of our cards, on this window's engine: a shader pass (gpu) or a CPU face (rust, c, numpy)."""
+		if self.engine == 'gpu':
 			card = GpuCard(self.stage, self.gl, rect, style, name, squircle, radius)
 			self.gpu.append(card)
 		else:
@@ -539,30 +739,29 @@ class Playground(QWidget):
 		return card
 
 	def addCard(self):
-		kind = self.kinds.currentText()
+		look = self.kinds.currentText()
 		rect = self._place()
-		if not kind.startswith('native'):
-			spec = {'apple': {'style': 'liquid', 'look': 'apple'}, 'liquid default': {'style': 'liquid'}, 'frost (CPU)': 'frost'}[kind.split(': ', 1)[1]]
-			card = self.newCard(rect, glass.decode(spec), kind.replace(' (CPU)', ''), 'apple' in kind, 40, cpu=kind.startswith('CPU'))
+		if self.engine == 'native':
+			if self._parentView is None:
+				self.status('native cards need macOS and PyObjC')
+				return
+			kind, radius, style, tint = NATIVE_LOOKS[look]
+			card = NativeCard(self.stage, rect, kind, 'native: ' + look, radius, style, tint)
+			card.show()
+			card.attach(self._parentView)
+			self.native.append(card)
+			card.raise_()
+		else:
+			spec, sq, radius = LOOKS[look]
+			card = self.newCard(rect, glass.decode(spec), 'ours: ' + look, sq, radius)
 			card.show()
 			card.rebuild()
-		elif sys.platform != 'darwin' or self._parentView is None:
-			self.status('native cards need macOS and PyObjC')
-			return
-		else:
-			native = NativeCard(self.stage, rect, 'glass' if kind == 'native glass' else 'vev', kind, 40, 0 if kind == 'native glass' else 13)
-			native.show()
-			if self._parentView is not None:
-				native.attach(self._parentView)
-			self.native.append(native)
-			native.raise_()
-			card = native
 		self.select(card)
 
 	def copyCard(self):
 		c = self.current
 		if isinstance(c, (OurCard, GpuCard)):
-			card = self.newCard(c.geometry().translated(30, 30), c.style, c.name + ' copy', c.squircle, c.radius, cpu=isinstance(c, OurCard))
+			card = self.newCard(c.geometry().translated(30, 30), c.style, c.name + ' copy', c.squircle, c.radius)
 			card.show()
 			card.rebuild()
 			self.select(card)
@@ -596,6 +795,23 @@ class Playground(QWidget):
 			self.gl.continuous = on
 			self.gl.update()
 
+	def openSelected(self):
+		engine = self.openIn.currentData()
+		if not engine or engine == self.engine:
+			self.status('pick another engine in the list')
+			return
+		self.openEngine(engine)
+
+	def openEngine(self, engine, shot=None):
+		"""Start a new window of `engine` with these cards: a child process with the environment that makes it pick that kernel."""
+		handle, path = tempfile.mkstemp(prefix='glass-playground-', suffix='.json')
+		with os.fdopen(handle, 'w') as f:
+			json.dump(self.snapshot(), f)
+		argv, env = launchCommand(engine, state=path, shot=shot, scale=self.ground.scale)
+		subprocess.Popen(argv, env=env)
+		self.status(f'opened a window on {ENGINE_LABELS[engine]}')
+		return argv, env
+
 	def status(self, text):
 		self.statusLabel.setText(text)
 
@@ -610,7 +826,10 @@ class Playground(QWidget):
 				n.attach(parentView)
 		for c in self.cards:
 			c.rebuild()
-		self.select((self.gpu + self.cards)[0])
+		everything = self.gpu + self.cards + self.native
+		order = [c for c in self.stage.children() if c in everything]
+		want = self.wantSelected
+		self.select(order[want] if 0 <= want < len(order) else everything[0])
 
 	def select(self, card):
 		for c in self.cards + self.native + self.gpu:
@@ -625,6 +844,7 @@ class Playground(QWidget):
 				s.blockSignals(False)
 			self.showEdge(getattr(card.style, 'edge', 'squircle'))
 			liquid = card.style.style == 'liquid'
+			self.setSlidersFor(liquid)
 			self.setEdgeEnabled(liquid, '' if liquid else 'frost: no bevel, the edge does not apply')
 			self.squircle.blockSignals(True)
 			self.squircle.setChecked(card.squircle)
@@ -640,10 +860,22 @@ class Playground(QWidget):
 			self.nstyle.setCurrentIndex(card.style if card.style in (0, 1) else 0)
 			self.nstyle.blockSignals(False)
 			self.setEdgeEnabled(False, 'native glass: edge not adjustable')
+			self.setSlidersFor(None)
+
+	FROST_USES = ('blur', 'tintAmount', 'shine')
+
+	def setSlidersFor(self, liquid):
+		"""Which of our sliders mean something for the selected card: all for liquid, blur/tint/shine for frost, none for native."""
+		for name, (s, lo, step) in self.sliders.items():
+			s.setEnabled(liquid is True or (liquid is False and name in self.FROST_USES))
+		self.squircle.setEnabled(liquid is not None)
+		self.radius.setEnabled(True)
+		self.nativeNote.setText('native glass: our sliders and the edge do not apply; use the style list and the corner radius' if liquid is None else
+		                        ('frost: no bevel, so only blur, tint amount and shine apply' if liquid is False else ''))
 
 	def changed(self, name, value):
 		c = self.current
-		if isinstance(c, (OurCard, GpuCard)) and c.style.style == 'liquid':
+		if isinstance(c, (OurCard, GpuCard)) and (c.style.style == 'liquid' or name in self.FROST_USES):
 			c.style = replace(c.style, **{name: value})
 			c.schedule(low=False)
 
@@ -765,25 +997,37 @@ class Playground(QWidget):
 			self.current.apply()
 
 
-def main():
+def main(argv=None):
 	p = argparse.ArgumentParser()
+	p.add_argument('--engine', choices=ENGINES, help='gpu, rust, c, numpy or native (default: the best there is; native only on request)')
+	p.add_argument('--state', help='a JSON file of cards from another window ("Open in...")')
 	p.add_argument('--shot')
-	p.add_argument('--no-gpu', action='store_true')
 	p.add_argument('--scale', type=int, default=0, help='ground pixel ratio (default: the screen\'s)')
-	o = p.parse_args()
-	if not o.no_gpu:
-		import glass_gpu
-		glass_gpu.useCoreProfile()
+	o = p.parse_args(argv)
+	import glass_gpu
+	glass_gpu.useCoreProfile()
 	app = QApplication([])
+	avail = availability(glProbe())
+	engine = o.engine or bestEngine(avail)
+	if not avail[engine][0]:
+		print(f'engine {engine} cannot run here: {avail[engine][1]}', file=sys.stderr)
+		if o.engine in ('native', 'gpu'):
+			sys.exit(2)   # asked for by name: say no rather than show a different engine
 	scale = o.scale or max(1, round(app.primaryScreen().devicePixelRatio()))
-	w = Playground(scale, gpu=not o.no_gpu)
+	state = None
+	if o.state:
+		try:
+			state = json.loads(Path(o.state).read_text())
+		except (OSError, ValueError) as error:
+			print(f'could not read --state {o.state}: {error}', file=sys.stderr)
+	w = Playground(scale, engine, avail, state)
 	w.show()
 	if o.shot:
 		def snap():
 			w.grab().save(o.shot)
-			print('wrote', o.shot)
+			print('wrote', o.shot, '·', w.windowTitle(), '· kernel', glass.native.backend())
 			app.quit()
-		QTimer.singleShot(1500, snap)
+		QTimer.singleShot(2500, snap)
 	app.exec()
 
 
