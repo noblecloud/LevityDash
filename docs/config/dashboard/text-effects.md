@@ -159,19 +159,25 @@ Keep the goo `spread` small so the digits stay legible: past about 0.03 the 4's 
 
 ## Thermal goo
 
-A goo can follow a temperature: lava when it is hot, ice when it is cold, the plain goo across your comfort band. It is opt-in, one more key on the `goo`; nothing changes without it:
+A goo can follow a temperature, made for a temperature value (`72°`): hot wax when it is warm, solid frosted letters when it is cold, the plain goo across your comfort band. It is opt-in, one more key on the `goo`; nothing changes without it:
 
 ```yaml
 text-effect:
   style: goo
   spread: 0.015
   thermal: {temperature: 38}                  # °C, or '100°F'
-  # thermal: {temperature: -8, frost-below: 24, crystal-count: 60, ink: {-1: '#e8f6ff', 0: null, 1: '#4a1308'}}
+  # thermal: {temperature: -8, solid-at: 0.5, frost-amount: 1, hot-above: 14}
 ```
 
-The comfort band is `[Comfort] low` and `high` of the config (18 to 26 °C when the config says nothing; `comfort-low` and `comfort-high` override it here). The look is full `lava-above` degrees over the high end and `frost-below` under the low end, and eases in between (`softness`, `curve`). Colour stops (`ink`, `core`) are heat from -1 (frost) to 1 (lava), mixed in Oklab, and `null` keeps the label's own ink. Lava is a dark crust of cooled plates over a glowing core, cracks that show the heat, an ember glow and a slow churn; frost is rime growing in from the edge, ice crystals growing out of it, a blue core, crisp edges and almost no motion. Every knob is a key (`crust-coverage`, `glow-radius`, `crystal-length`, `wobble-hot`, `spread-cold`, and so on; the lab lists them all). `temperature` is a number today; binding it to a live data key is not built yet (`TextEffectLayer._thermalTemperature` is where it would go). A thermal look is drawn on the CPU (`lib/ui/thermal_overlay.py`), so the goo's GPU path is skipped for it.
+The comfort band is `[Comfort] low` and `high` of the config (12 to 22 °C when the config says nothing; `comfort-low` and `comfort-high` override it here). The look is full `hot-above` degrees over the high end and `cold-below` under the low end, and eases in between (`softness`, `curve`).
 
-The thermal lab (`poetry run python src/LevityDash/devtools/thermal_lab.py`) slides a temperature through the goo clock, with the whole range in small previews under it, and a control for every key.
+- **Colour** is the app's own temperature scale (`$temperature`, `TemperatureGradient` of the active theme, moved with `[Comfort]`, mixed in Oklab) at that temperature, so the number is the colour of the same temperature on a gauge or a graph. `colour-amount: 0` keeps the label's ink.
+- **Hot** is lava-lamp wax: smooth and glossy, with no texture. The letters merge and spread more as it warms (`spread-hot`, `liquidity-hot`, `viscosity-hot`, `dome-hot`), a soft glow lights the middle of the strokes (`core-amount-hot`, `core-chroma`) and the edge stirs slowly (`wobble-hot`).
+- **Cold** is sharper and less merged as it gets colder: the goo fades out, and from `solid-at` of the way to full cold it is gone. The letters are then plain solid glyphs drawn by the `bevel` style (hard edge, `solid-depth`, `solid-spread`, `solid-strength`) under a frosted sheen: a pale tint, a fine haze that gathers at the edge and a pale line along it (`frost-amount`, `frost-grain`, `frost-width`, `frost-rim`). No crystals, no cracks.
+
+`temperature` is a number today; binding it to a live data key is not built yet (`TextEffectLayer._thermalTemperature` is where it would go). Hot wax is the plain goo with other numbers, so it uses the GPU path where there is one; a frosted goo is drawn on the CPU (`lib/ui/thermal_overlay.py`).
+
+The thermal lab (`poetry run python src/LevityDash/devtools/thermal_lab.py`) slides a temperature through a temperature reading (in °C or °F), with the whole range in small previews under it, a control for every key, and `--filmstrip out.png --from -20 --to 45` to write the sweep without a window.
 
 ## Trying it
 
