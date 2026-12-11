@@ -33,10 +33,12 @@ void main() {
 GROUND = """#version 410 core
 uniform sampler2D uGround;
 uniform vec2 uView;      // framebuffer size, device px
+uniform float uFlip;     // 1: the texture is a framebuffer (stored bottom up)
 out vec4 color;
 void main() {
-    vec2 px = vec2(gl_FragCoord.x, uView.y - gl_FragCoord.y);
-    color = vec4(texture(uGround, px / uView).rgb, 1.0);
+    vec2 uv = vec2(gl_FragCoord.x, uView.y - gl_FragCoord.y) / uView;
+    if (uFlip > 0.5) uv.y = 1.0 - uv.y;
+    color = vec4(texture(uGround, uv).rgb, 1.0);
 }
 """
 
@@ -49,6 +51,7 @@ uniform vec4 uLens;        // depth share, bend, zoom, model (1 snell, 0 legacy)
 uniform vec4 uSplit;       // dispersion, middle dispersion, saturate, blur share
 uniform vec4 uTint;        // rgb, amount
 uniform vec4 uLook;        // haze, shine, light x, light y
+uniform float uFlip;       // 1: the ground is a framebuffer (stored bottom up)
 out vec4 color;
 
 const vec3 LUMA = vec3(0.2126, 0.7152, 0.0722);
@@ -61,7 +64,9 @@ float boxDistance(vec2 f, vec2 half_, float r, float squircle) {
 }
 
 vec3 groundAt(vec2 s, float lod) {
-    return textureLod(uGround, s / uView, lod).rgb;
+    vec2 uv = s / uView;
+    if (uFlip > 0.5) uv.y = 1.0 - uv.y;
+    return textureLod(uGround, uv, lod).rgb;
 }
 
 // Snell through a convex squircle bevel (glass.snellProfile): landing offset in bevel widths at x (0 rim .. 1 flat).
@@ -141,6 +146,20 @@ void main() {
 """
 
 
+IMAGE = """#version 410 core
+uniform sampler2D uImage;
+uniform vec2 uView;
+uniform vec4 uRect;        // left, top, width, height, device px
+out vec4 color;
+void main() {
+    vec2 px = vec2(gl_FragCoord.x, uView.y - gl_FragCoord.y);
+    vec2 uv = (px - uRect.xy) / uRect.zw;
+    if (any(lessThan(uv, vec2(0.0))) || any(greaterThan(uv, vec2(1.0)))) discard;
+    color = texture(uImage, uv);
+}
+"""
+
+
 def useCoreProfile():
 	"""Call before the QApplication exists: macOS only gives 4.1 core if it is asked for up front."""
 	fmt = QSurfaceFormat()
@@ -149,18 +168,26 @@ def useCoreProfile():
 	QSurfaceFormat.setDefaultFormat(fmt)
 
 
-class GpuGround(QOpenGLWidget):
-	"""Draws the ground, then every GPU card over it. Cards are plain objects with `geometry()`, `style`, `radius`
-	and `squircle`; the widget asks `cards()` for them each frame."""
+GL_TEXTURE_2D = 0x0DE1
+GL_TEXTURE_MIN_FILTER = 0x2801
+GL_LINEAR_MIPMAP_LINEAR = 0x2703
+GL_TEXTURE0 = 0x84C0
 
-	def __init__(self, image: QImage, cards, scale):
+
+class GpuGround(QOpenGLWidget):
+	"""Composites the whole stage on the GPU, bottom to top: the ground, then each card in its stacking order. A CPU
+	card's face is drawn as a picture; a GPU card first copies what has been drawn so far (ground and every card
+	below it) and bends that, so glass refracts the glass beneath it. `items()` gives the cards bottom first; each has
+	`geometry()`, and either `face` (a QImage, a CPU card) or `style`, `radius` and `squircle` (a GPU card)."""
+
+	def __init__(self, image: QImage, items, scale):
 		super().__init__()
 		self.image = image
-		self.cards = cards
+		self.items = items
 		self.scale = scale
 		self.ok = False
 		self.error = ''
-		self.ms = 0.0
+		self.faces = {}  # card -> (QImage key, QOpenGLTexture)
 
 	def initializeGL(self):
 		try:
@@ -168,10 +195,12 @@ class GpuGround(QOpenGLWidget):
 			self.vao.create()
 			self.ground = self._program(GROUND)
 			self.glass = self._program(GLASS)
+			self.picture = self._program(IMAGE)
 			self.texture = QOpenGLTexture(self.image.convertToFormat(QImage.Format.Format_RGBA8888), QOpenGLTexture.MipMapGeneration.GenerateMipMaps)
 			self.texture.setMinificationFilter(QOpenGLTexture.Filter.LinearMipMapLinear)
 			self.texture.setMagnificationFilter(QOpenGLTexture.Filter.Linear)
 			self.texture.setWrapMode(QOpenGLTexture.WrapMode.ClampToEdge)
+			self.scene = self.copy = None
 			self.ok = True
 		except Exception as error:  # a missing GL is a message on the card, not a crash
 			self.error = str(error)
@@ -186,41 +215,112 @@ class GpuGround(QOpenGLWidget):
 			raise RuntimeError(program.log())
 		return program
 
+	def _targets(self, w, h):
+		from PySide6.QtCore import QSize
+		from PySide6.QtOpenGL import QOpenGLFramebufferObject, QOpenGLFramebufferObjectFormat
+		if self.scene is None or self.scene.size() != QSize(w, h):
+			fmt = QOpenGLFramebufferObjectFormat()
+			fmt.setInternalTextureFormat(0x8058)  # GL_RGBA8
+			fmt.setMipmap(True)
+			self.scene = QOpenGLFramebufferObject(QSize(w, h), fmt)
+			self.copy = QOpenGLFramebufferObject(QSize(w, h), fmt)
+
+	def _face(self, card):
+		image = card.face
+		key = image.cacheKey()
+		hit = self.faces.get(card)
+		if hit is None or hit[0] != key:
+			if hit is not None:
+				hit[1].destroy()
+			texture = QOpenGLTexture(image.convertToFormat(QImage.Format.Format_RGBA8888), QOpenGLTexture.MipMapGeneration.DontGenerateMipMaps)
+			texture.setMinificationFilter(QOpenGLTexture.Filter.Linear)
+			texture.setMagnificationFilter(QOpenGLTexture.Filter.Linear)
+			texture.setWrapMode(QOpenGLTexture.WrapMode.ClampToEdge)
+			hit = (key, texture)
+			self.faces[card] = hit
+		return hit[1]
+
 	def paintGL(self):
 		f = self.context().functions()
 		if not self.ok:
 			f.glClearColor(0.3, 0, 0, 1)
 			f.glClear(GL_COLOR_BUFFER_BIT)
 			return
+		from PySide6.QtCore import QRect
+		from PySide6.QtOpenGL import QOpenGLFramebufferObject
 		dpr = self.devicePixelRatioF()
-		vw, vh = self.width() * dpr, self.height() * dpr
+		vw, vh = int(round(self.width() * dpr)), int(round(self.height() * dpr))
+		self._targets(vw, vh)
+		whole = QRect(0, 0, vw, vh)
 		self.vao.bind()
+		f.glViewport(0, 0, vw, vh)
+		# the ground into the scene
+		self.scene.bind()
 		self.texture.bind(0)
-		self.ground.bind()
-		self.ground.setUniformValue1i(self.ground.uniformLocation('uGround'), 0)
-		self.ground.setUniformValue(self.ground.uniformLocation('uView'), float(vw), float(vh))
+		g = self.ground
+		g.bind()
+		g.setUniformValue1i(g.uniformLocation('uGround'), 0)
+		g.setUniformValue(g.uniformLocation('uView'), float(vw), float(vh))
+		g.setUniformValue1f(g.uniformLocation('uFlip'), 0.0)
 		f.glDrawArrays(GL_TRIANGLES, 0, 3)
-		f.glEnable(GL_BLEND)
-		f.glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA)
 		f.glEnable(GL_SCISSOR_TEST)
+		for card in self.items():
+			r = card.geometry()
+			x, y, w, h = r.x() * dpr, r.y() * dpr, r.width() * dpr, r.height() * dpr
+			f.glScissor(int(x) - 2, int(vh - y - h) - 2, int(w) + 4, int(h) + 4)
+			if getattr(card, 'face', None) is not None and not hasattr(card, 'gl'):
+				texture = self._face(card)
+				texture.bind(0)
+				p = self.picture
+				p.bind()
+				p.setUniformValue1i(p.uniformLocation('uImage'), 0)
+				p.setUniformValue(p.uniformLocation('uView'), float(vw), float(vh))
+				p.setUniformValue(p.uniformLocation('uRect'), float(x), float(y), float(w), float(h))
+				f.glEnable(GL_BLEND)
+				f.glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA)
+				f.glDrawArrays(GL_TRIANGLES, 0, 3)
+				f.glDisable(GL_BLEND)
+			elif hasattr(card, 'style') and hasattr(card, 'gl'):
+				# what is under this card now: the scene so far, copied, with mipmaps for its frost
+				f.glDisable(GL_SCISSOR_TEST)
+				QOpenGLFramebufferObject.blitFramebuffer(self.copy, whole, self.scene, whole)
+				self.scene.bind()
+				f.glActiveTexture(GL_TEXTURE0)
+				f.glBindTexture(GL_TEXTURE_2D, self.copy.texture())
+				f.glGenerateMipmap(GL_TEXTURE_2D)
+				f.glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR)
+				f.glEnable(GL_SCISSOR_TEST)
+				self._glass(f, card, x, y, w, h, dpr, vw, vh)
+		f.glDisable(GL_SCISSOR_TEST)
+		# the scene to the screen
+		self.scene.release()
+		QOpenGLFramebufferObject.bindDefault()
+		f.glBindFramebuffer(0x8D40, self.defaultFramebufferObject())
+		f.glActiveTexture(GL_TEXTURE0)
+		f.glBindTexture(GL_TEXTURE_2D, self.scene.texture())
+		g.bind()
+		g.setUniformValue1i(g.uniformLocation('uGround'), 0)
+		g.setUniformValue(g.uniformLocation('uView'), float(vw), float(vh))
+		g.setUniformValue1f(g.uniformLocation('uFlip'), 1.0)
+		f.glDrawArrays(GL_TRIANGLES, 0, 3)
+		self.vao.release()
+
+	def _glass(self, f, card, x, y, w, h, dpr, vw, vh):
 		p = self.glass
 		p.bind()
 		loc = p.uniformLocation
+		s = card.style
 		p.setUniformValue1i(loc('uGround'), 0)
 		p.setUniformValue(loc('uView'), float(vw), float(vh))
-		for card in self.cards():
-			g = card.geometry()
-			s = card.style
-			x, y, w, h = g.x() * dpr, g.y() * dpr, g.width() * dpr, g.height() * dpr
-			f.glScissor(int(x) - 2, int(vh - y - h) - 2, int(w) + 4, int(h) + 4)
-			p.setUniformValue(loc('uCard'), float(x), float(y), float(w), float(h))
-			p.setUniformValue(loc('uShape'), float(card.radius * dpr), 1.0 if card.squircle else 0.0)
-			p.setUniformValue(loc('uLens'), float(s.depth), float(s.bend), float(s.zoom), 1.0 if s.model == 'snell' else 0.0)
-			p.setUniformValue(loc('uSplit'), float(s.dispersion), float(s.middleDispersion), float(s.saturate), float(s.blur))
-			p.setUniformValue(loc('uTint'), *(float(c) for c in s.tint), float(s.tintAmount))
-			lx, ly = s.light
-			p.setUniformValue(loc('uLook'), float(s.haze), float(s.shine), float(lx), float(ly))
-			f.glDrawArrays(GL_TRIANGLES, 0, 3)
-		f.glDisable(GL_SCISSOR_TEST)
+		p.setUniformValue1f(loc('uFlip'), 1.0)
+		p.setUniformValue(loc('uCard'), float(x), float(y), float(w), float(h))
+		p.setUniformValue(loc('uShape'), float(card.radius * dpr), 1.0 if card.squircle else 0.0)
+		p.setUniformValue(loc('uLens'), float(s.depth), float(s.bend), float(s.zoom), 1.0 if s.model == 'snell' else 0.0)
+		p.setUniformValue(loc('uSplit'), float(s.dispersion), float(s.middleDispersion), float(s.saturate), float(s.blur))
+		p.setUniformValue(loc('uTint'), *(float(c) for c in s.tint), float(s.tintAmount))
+		lx, ly = s.light
+		p.setUniformValue(loc('uLook'), float(s.haze), float(s.shine), float(lx), float(ly))
+		f.glEnable(GL_BLEND)
+		f.glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA)
+		f.glDrawArrays(GL_TRIANGLES, 0, 3)
 		f.glDisable(GL_BLEND)
-		self.vao.release()

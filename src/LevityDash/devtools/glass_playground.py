@@ -132,6 +132,8 @@ class OurCard(QWidget):
 		self.busy = False
 		self.face, self.ms = image, ms
 		self.update()
+		if self.window().gl is not None:
+			self.window().gl.update()
 		self.window().status(f'{self.name}: {ms:.0f} ms ({image.width()}x{image.height()}{", half res while moving" if low else ""}), kernel {"C" if glass.native.ready() else "numpy"}')
 		self.kick()
 
@@ -141,7 +143,7 @@ class OurCard(QWidget):
 	def paintEvent(self, e):
 		p = QPainter(self)
 		p.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
-		if self.face is not None:
+		if self.face is not None and self.window().gl is None:
 			p.drawImage(self.rect(), self.face)
 		if self.selected:
 			p.setPen(QPen(QColor(255, 220, 80), 1, Qt.PenStyle.DashLine))
@@ -160,6 +162,8 @@ class OurCard(QWidget):
 		self.press = e.globalPosition().toPoint() - self.pos()
 		self.raise_()
 		self.window().select(self)
+		if self.window().gl is not None:
+			self.window().gl.update()
 
 	def mouseMoveEvent(self, e):
 		if self.press is not None:
@@ -237,6 +241,8 @@ class NativeCard(QWidget):
 		self.press = e.globalPosition().toPoint() - self.pos()
 		self.raise_()
 		self.window().select(self)
+		if self.window().gl is not None:
+			self.window().gl.update()
 
 	def mouseMoveEvent(self, e):
 		if self.press is not None:
@@ -279,6 +285,8 @@ class GpuCard(QWidget):
 		self.press = e.globalPosition().toPoint() - self.pos()
 		self.raise_()
 		self.window().select(self)
+		if self.window().gl is not None:
+			self.window().gl.update()
 
 	def mouseMoveEvent(self, e):
 		if self.press is not None:
@@ -302,7 +310,7 @@ class Playground(QWidget):
 		self.gl = None
 		if gpu:
 			import glass_gpu
-			self.gl = glass_gpu.GpuGround(self.ground.image, lambda: self.gpu, scale)
+			self.gl = glass_gpu.GpuGround(self.ground.image, self._stacked, scale)
 			self.gl.setParent(self.stage)
 			self.gl.setGeometry(0, 0, self.W, self.H)
 		else:
@@ -392,6 +400,10 @@ class Playground(QWidget):
 		row.setContentsMargins(0, 0, 0, 0)
 		row.addWidget(self.stage)
 		row.addWidget(self.panel)
+
+	def _stacked(self):
+		"""Our and GPU cards, bottom first, as the stage stacks them."""
+		return [w for w in self.stage.children() if isinstance(w, (OurCard, GpuCard)) and w.isVisible()]
 
 	def _place(self):
 		"""Where a new card goes: a free-ish spot that steps along as cards are added."""
