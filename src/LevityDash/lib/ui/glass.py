@@ -309,7 +309,8 @@ def _liquid(big, pad, w, h, rad, sdf, glass: Glass, short, squircle, collect: Op
 		pull = 1.5 * min(glass.bend, 1.0) * depth * u * u * (1 + u)
 	# A corner bends hardest: two sides meet there, so the ground is dragged from both. Split into colours the same
 	# gather reads as a rainbow blob, so the corner keeps its colour together while its bend grows.
-	pull = pull * (1.0 + 0.55 * into)
+	if glass.model != 'snell':
+		pull = pull * (1.0 + 0.55 * into)
 	channels = []
 	# The bevel is the clear part of the pane and the flat middle is the frosted part: the magnified ground inside the
 	# bevel is read from the sharp picture, and the frost fades in as the surface flattens out. Sampling the blurred

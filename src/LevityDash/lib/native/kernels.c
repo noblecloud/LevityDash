@@ -42,7 +42,7 @@ void glass_liquid(int w, int h, int pad, int bigW, int bigH,
 				pull = 1.5 * (bend < 1.0 ? bend : 1.0) * depth * u * u * (1 + u);
 			}
 			const double inTo = into[i];
-			pull *= (1.0 + 0.55 * inTo);
+			if (!snell) pull *= (1.0 + 0.55 * inTo);   /* Snell's pull already comes from the profile: no extra corner boost */
 			const double frost = bev[i];
 			double rgb[3];
 			for (int c = 0; c < 3; c++) {

@@ -61,11 +61,11 @@ def main():
 	out[..., :3] = ground
 	base = glass.decode('liquid')
 	apple = glass.decode({'style': 'liquid', 'look': 'apple'})
-	cards = [  # x, y, w, h, radius, glass, squircle; top row `look: apple`, bottom the old fitted bend
+	cards = [  # x, y, w, h, radius, glass, squircle; top row `look: apple`, bottom the same with a wider bevel
 		(40, 40, 300, 300, 40, apple, True), (380, 40, 440, 300, 60, replace(apple, tint=(.18, .55, .66), tintAmount=.3), True),
 		(860, 40, 200, 300, 100, apple, True), (1100, 40, 260, 300, 40, replace(apple, middleDispersion=3.0), True),
-		(40, 380, 300, 300, 40, replace(base, depth=.35, tintAmount=0, haze=0, blur=0, dispersion=.7), False),
-		(380, 380, 440, 300, 60, replace(base, depth=.35, tint=(.18, .55, .66), tintAmount=.35, haze=.15, blur=.003), False),
+		(40, 380, 300, 300, 40, replace(apple, depth=.35), False),
+		(380, 380, 440, 300, 60, replace(apple, depth=.25, tint=(.18, .55, .66), tintAmount=.3), True),
 		(860, 380, 200, 300, 100, replace(apple, depth=.2), True), (1100, 380, 260, 300, 40, glass.decode('frost'), False),
 	]
 	total = 0.0
