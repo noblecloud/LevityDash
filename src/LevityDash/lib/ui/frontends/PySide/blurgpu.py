@@ -52,6 +52,7 @@ GL_RGBA8 = 0x8058
 GL_MAX_TEXTURE_SIZE = 0x0D33
 
 CURVE = float(os.environ.get('LEVITY_BLUR_CURVE', '1.6'))
+LINEAR = 0 if os.environ.get('LEVITY_BLUR_LINEAR', '1').lower() in ('0', 'false', 'off') else 1   # blur in linear light
 MAX_TAPS = 40   # taps each side of a pixel per pass; wider blurs step further between taps (the texture is read linearly)
 
 
@@ -91,10 +92,15 @@ float ramp(ivec2 p) {
     return t;
 }
 float ease(float u) { return u * u * (3.0 - 2.0 * u); }
+uniform int uDecode;       // 1: the source holds sRGB-encoded colour; average it as light, not as code values
+vec3 decode(vec3 v) { return mix(v / 12.92, pow((v + 0.055) / 1.055, vec3(2.4)), step(0.04045, v)); }
+vec3 encode(vec3 v) { return mix(v * 12.92, 1.055 * pow(v, vec3(1.0 / 2.4)) - 0.055, step(0.0031308, v)); }
 vec4 at(vec2 p) {
     // outside the picture is empty (as on the CPU, whose picture is padded with nothing), not the edge row repeated
     if (p.x < 0.0 || p.y < 0.0 || p.x > float(uSize.x) - 1.0 || p.y > float(uSize.y) - 1.0) return vec4(0.0);
-    return texture(uSrc, (p + 0.5) / vec2(uSize));
+    vec4 c = texture(uSrc, (p + 0.5) / vec2(uSize));
+    if (uDecode == 1 && c.a > 0.0) c.rgb = decode(c.rgb / c.a) * c.a;   // premultiplied sRGB -> premultiplied linear light
+    return c;
 }
 """
 
@@ -144,6 +150,7 @@ void main() {
     if (sigma < 0.25) { color = finish(c0, t); return; }""").replace("    color = sum / total;\n}", "    color = finish(sum / total, t);\n}")
 
 ABERRATION = HEAD + """
+uniform int uEncode;       // 1: the source is linear light; write sRGB
 uniform float uShift;      // pixels at the end of the ramp
 void main() {
     ivec2 p = ivec2(gl_FragCoord.xy);
@@ -151,7 +158,9 @@ void main() {
     vec4 c = at(vec2(p));
     float r = at(vec2(p) + vec2(d, 0.0)).r;
     float b = at(vec2(p) - vec2(d, 0.0)).b;
-    color = vec4(min(r, c.a), c.g, min(b, c.a), c.a);
+    vec4 o = vec4(min(r, c.a), c.g, min(b, c.a), c.a);
+    if (uEncode == 1 && o.a > 0.0) o.rgb = encode(clamp(o.rgb / o.a, 0.0, 1.0)) * o.a;
+    color = o;
 }
 """
 
@@ -330,18 +339,18 @@ def _render(image, setting, pad):
 	common = {'uSize': (w, h), 'uRamp': 0 if horizontal else 1, 'uSpan': (a, b), 'uReverse': int(reverse), 'uSigma': float(sigma), 'uCurve': CURVE,
 	          'uTaps': MAX_TAPS}
 	first = e.target('blur-1', w, h)
-	e.run('blur', first, source, {**common, 'uAxis': 0})
+	e.run('blur', first, source, {**common, 'uAxis': 0, 'uDecode': LINEAR})
 	second = e.target('blur-2', w, h)
 	e.run('blur2', second, first.texture(), {**common, 'uAxis': 1, 'uDim': float(setting.dim), 'uSat': float(setting.saturate)})
 	final = second
 	if setting.aberration:
 		shifted = e.target('aberration', w, h, GL_RGBA8)
-		e.run('aberration', shifted, second.texture(), {**common, 'uShift': float(setting.aberration * length)})
+		e.run('aberration', shifted, second.texture(), {**common, 'uShift': float(setting.aberration * length), 'uEncode': LINEAR})
 		final = shifted
 	else:
 		# the last target is 16-bit float; the read-back wants bytes: one more cheap pass keeps a single read path
 		shifted = e.target('copy', w, h, GL_RGBA8)
-		e.run('aberration', shifted, second.texture(), {**common, 'uShift': 0.0})
+		e.run('aberration', shifted, second.texture(), {**common, 'uShift': 0.0, 'uEncode': LINEAR})
 		final = shifted
 	out = np.empty((h, w, 4), np.uint8)
 	final.bind()

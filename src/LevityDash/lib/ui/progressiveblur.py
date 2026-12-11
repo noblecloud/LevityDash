@@ -17,6 +17,7 @@ it looks the same on any display), ``dim`` the opacity left at ``to`` (1 = none 
 """
 from __future__ import annotations
 
+import os
 from dataclasses import dataclass, replace
 from math import ceil, log2
 from typing import Any, Mapping, Optional
@@ -149,6 +150,44 @@ def _gpu(image: QImage, setting: ProgressiveBlur, pad: int):
 	return blurgpu.render(image, setting, pad) if blurgpu.enabled() else None
 
 
+LINEAR = os.environ.get('LEVITY_BLUR_LINEAR', '1').lower() not in ('0', 'false', 'off')   # average light, not sRGB code values
+
+
+def _toLinear(image: QImage) -> QImage:
+	"""Premultiplied sRGB 8-bit -> premultiplied linear light in 16 bits (8 bits would band in the darks)."""
+	import numpy as np
+	w, h = image.width(), image.height()
+	image = image.convertToFormat(QImage.Format_ARGB32_Premultiplied)
+	a = np.frombuffer(image.constBits(), np.uint8, count=image.sizeInBytes()).reshape(h, image.bytesPerLine())[:, :w * 4].reshape(h, w, 4)
+	alpha = a[..., 3:4].astype(np.float32) / 255
+	c = a[..., :3].astype(np.float32) / 255
+	c = np.where(alpha > 0, c / np.maximum(alpha, 1e-6), 0).clip(0, 1)
+	c = np.where(c <= 0.04045, c / 12.92, ((c + 0.055) / 1.055) ** 2.4) * alpha
+	out = np.empty((h, w, 4), np.uint16)         # BGRA -> RGBA for the 64-bit format
+	out[..., 0] = np.round(c[..., 2] * 65535)
+	out[..., 1] = np.round(c[..., 1] * 65535)
+	out[..., 2] = np.round(c[..., 0] * 65535)
+	out[..., 3] = np.round(alpha[..., 0] * 65535)
+	return QImage(out.tobytes(), w, h, w * 8, QImage.Format_RGBA64_Premultiplied).copy()
+
+
+def _fromLinear(image: QImage) -> QImage:
+	"""The inverse: 16-bit linear premultiplied -> premultiplied sRGB ARGB32."""
+	import numpy as np
+	w, h = image.width(), image.height()
+	a = np.frombuffer(image.constBits(), np.uint16, count=image.sizeInBytes() // 2).reshape(h, image.bytesPerLine() // 2)[:, :w * 4].reshape(h, w, 4)
+	alpha = a[..., 3:4].astype(np.float32) / 65535
+	c = a[..., :3].astype(np.float32) / 65535
+	c = np.where(alpha > 0, c / np.maximum(alpha, 1e-6), 0).clip(0, 1)
+	c = np.where(c <= 0.0031308, c * 12.92, 1.055 * c ** (1 / 2.4) - 0.055) * alpha
+	out = np.empty((h, w, 4), np.uint8)
+	out[..., 0] = np.round(c[..., 2] * 255)
+	out[..., 1] = np.round(c[..., 1] * 255)
+	out[..., 2] = np.round(c[..., 0] * 255)
+	out[..., 3] = np.round(alpha[..., 0] * 255)
+	return QImage(out.tobytes(), w, h, w * 4, QImage.Format_ARGB32_Premultiplied).copy()
+
+
 def blend(image: QImage, setting: ProgressiveBlur, pad: int = 0) -> QImage:
 	"""``image`` (premultiplied ARGB, device pixels) blurred progressively as ``setting`` says.
 
@@ -162,18 +201,22 @@ def blend(image: QImage, setting: ProgressiveBlur, pad: int = 0) -> QImage:
 	radiusPx = setting.radius * length
 	# Level k blurs over about 2**k pixels, so the last level reaches the radius.
 	count = max(2, ceil(log2(max(2.0, radiusPx))) + 1)
+	linear = LINEAR
+	fmt = QImage.Format_RGBA64_Premultiplied if linear else QImage.Format_ARGB32_Premultiplied
+	if linear:
+		image = _toLinear(image)
 	levels = blurLevels(image, count)
 	n = len(levels)
 
 	a, b = (1 - setting.end, 1 - setting.start) if reverse else (setting.start, setting.end)
 	a, b = (pad + a * length) / whole, (pad + b * length) / whole   # as shares of the padded picture
 
-	out = QImage(w, h, QImage.Format_ARGB32_Premultiplied)
+	out = QImage(w, h, fmt)
 	out.fill(Qt.transparent)
 	p = QPainter(out)
 	# Level k has weight 1 where the ramp is at k/(n-1), falling to 0 a level either side (tent), summing to 1 everywhere.
 	for k, level in enumerate(levels):
-		layer = QImage(w, h, QImage.Format_ARGB32_Premultiplied)
+		layer = QImage(w, h, fmt)
 		layer.fill(Qt.transparent)
 		lp = QPainter(layer)
 		lp.drawImage(0, 0, level)
@@ -203,6 +246,8 @@ def blend(image: QImage, setting: ProgressiveBlur, pad: int = 0) -> QImage:
 			grad.setColorAt(1, QColor(0, 0, 0, round(far * 255)))
 		p.fillRect(0, 0, w, h, grad)
 	p.end()
+	if linear:
+		out = _fromLinear(out)
 	if setting.saturate != 1 or setting.aberration:
 		_finish(out, setting, a, b, length, pad, horizontal, reverse)
 	return out
