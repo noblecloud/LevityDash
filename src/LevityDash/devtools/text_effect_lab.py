@@ -100,11 +100,11 @@ PRESETS = {
 			{'style': 'goo', 'spread': 0.02, 'liquidity': 1.0, 'viscosity': 0.7, 'gloss': 0.8, 'shine': 0.6, 'tone': '#7882a0', 'shade': 1.0, 'dome': 0.068, 'cast': 0.15, 'castSoftness': 0.08, 'castColor': '#0c1424'},
 		],
 	},
-	'Milk clock': {   # the live clock on lev (home.levity), plus orbiters to tweak
-		'text': '4:30', 'font': 'Allo Variable', 'color': '#fbf7ec', 'tracking': -0.05, 'wght': 800, 'rond': 100, 'corner': 0.05,
-		'change': {'style': 'shuffle', 'duration': 0.9},
+	'Milk clock': {   # the live clock on lev (home.levity, dev 2142f38d, 12-11): one goo, its own light, no stacked effects
+		'text': '4:30', 'font': 'Allo Variable', 'color': '#fbf7ec', 'tracking': -0.056, 'wght': 900, 'rond': 100,
+		'change': {'style': 'morph', 'duration': 0.9},
 		'effects': [
-			{'style': 'goo', 'spread': 0.012, 'orbit': 0.45, 'tone': '#8f98b0', 'shade': 0.9, 'dome': 0.068, 'cast': 0.2, 'castSoftness': 0.09, 'castColor': '#0c1424'},
+			{'style': 'goo', 'depth': 0.015, 'spread': 0.015, 'rim': 0.11, 'dome': 0.155, 'orbit': 0.45, 'orbitRadius': 0.9},
 		],
 	},
 	# Shadows
