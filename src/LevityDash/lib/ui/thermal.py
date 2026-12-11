@@ -1,27 +1,33 @@
-"""Thermal goo: a temperature that turns the goo text effect into lava when it is hot and into ice when it is cold. Qt-free.
+"""Thermal goo: a temperature that makes the goo text effect hot wax when it is warm and frosted, solid glass when it is cold. Qt-free.
 
-Opt-in, on a ``goo`` text effect::
+Opt-in, on a ``goo`` text effect (made for a temperature value, ``72°``)::
 
 	text-effect:
 	  style: goo
 	  thermal: {temperature: 34}                         # a number in °C (or '93°F')
-	  thermal: {temperature: 41, lava-above: 14, crust-coverage: 0.7, ink: {-1: '#cfeaff', 0: null, 1: '#4a1005'}}
+	  thermal: {temperature: 41, hot-above: 14, solid-at: 0.7}
 
 Nothing here runs without a ``thermal`` key, and a temperature inside the comfort band is exactly the goo without it.
 
+- Hot: the goo turns to lava-lamp wax: smooth and glossy, no texture. The letters merge and spread more as it
+  warms, and a soft glow lights the middle of the strokes.
+- Cold: the letters merge less, the goo fades out, and from ``solid-at`` of the way to full cold it is gone: plain
+  solid glyphs with a hard ``bevel`` (the existing bevel style, not goo) under a frosted sheen (``thermal_overlay.py``).
+- Colour: the label's ink goes to the colour of the app's own temperature scale (``$temperature``, ``TemperatureGradient``,
+  anchored on ``[Comfort]``, mixed in Oklab) at that temperature.
+
 The pipeline is three pure steps, so a lab (or a test) can call each on its own:
 
-1. ``heat(spec, temp, low, high)``: where the temperature sits, from -1 (frost) through 0 (comfort) to +1 (lava).
-   The comfort band is ``[Comfort]`` of the config (``lib/ui/colors/comfort.py``), 18 to 26 °C when the config says
-   nothing. Frost is full ``frost-below`` degrees under the low end and lava ``lava-above`` over the high end.
+1. ``heat(spec, temp, low, high)``: where the temperature sits, from -1 (full cold) through 0 (comfort) to +1 (full hot).
+   The comfort band is ``[Comfort]`` of the config (``lib/ui/colors/comfort.py``), 12 to 22 °C when the config says
+   nothing. Cold is full ``cold-below`` degrees under the low end and hot ``hot-above`` over the high end.
 2. ``resolve(spec, temp, low, high)``: everything that follows from the heat, as a ``Resolved``: ``overrides`` (the goo
-   ``TextEffect`` fields to change: ``ink``, ``core``, ``spread``, ``rim``...), ``overlay`` (the parameters of the crust,
-   frost, crystals, halo and bloom, drawn by ``lib/ui/thermal_overlay.py``) and ``motion`` (wobble, float, speed).
-3. ``apply(effect, resolved)``: the ``TextEffect`` with the overrides laid over it.
+   ``TextEffect`` fields to change: ``ink``, ``core``, ``spread``...), ``solid`` (the bevel that replaces the goo when
+   it is cold enough, or None), ``overlay`` (the frosted sheen) and ``motion`` (wobble, float).
+3. ``apply(effect, resolved)``: the ``TextEffect`` to draw.
 
-Colours are blended in Oklab (a colour stop of ``None`` stands for the label's own ink). ``ThermalSpec`` holds every
-knob; each field carries ``metadata`` (label, group, min, max, step, kind) so a UI can build its controls from
-``dataclasses.fields`` without a line of hand-written UI per knob.
+``ThermalSpec`` holds every knob; each field carries ``metadata`` (label, group, min, max, step, kind) so a UI can build its
+controls from ``dataclasses.fields`` without a line of hand-written UI per knob.
 """
 from __future__ import annotations
 
@@ -33,19 +39,17 @@ from typing import Any, Optional
 import numpy as np
 
 __all__ = ['ThermalSpec', 'ThermalSetting', 'Resolved', 'GROUPS', 'heat', 'resolve', 'apply', 'comfortBand', 'parse', 'parseTemperature',
-           'gradient', 'hexToRgb', 'rgbToHex', 'mixOklab', 'DEFAULT_COMFORT', 'KEBAB', 'groups', 'baseOf']
+           'temperatureColour', 'hexToRgb', 'rgbToHex', 'mixOklab', 'KEBAB', 'groups', 'baseOf']
 
-#: The comfort band when `[Comfort]` of the config says nothing, in °C.
-DEFAULT_COMFORT = (18.0, 26.0)
-#: The ink the stops of `None` stand for when the caller gives none (the milk clock's).
+#: The ink the label has when the caller gives none (the milk clock's).
 DEFAULT_INK = '#fbf7ec'
 #: The goo's own values the liquid knobs scale from, when the caller gives none (`TextEffect`'s defaults).
 BASE = {'spread': 0.06, 'liquidity': 0.5, 'viscosity': 0.5, 'rim': 0.0, 'dome': 0.068, 'gloss': 0.0, 'wobble': 0.0, 'wobbleSpeed': 0.0,
         'wobbleSize': 0.3, 'hover': 0.0, 'hoverPeriod': 6.0}
+#: A goo needs some reach to be a goo: the least `spread` a faded one is given (0 would mean "follow `depth`").
+MIN_SPREAD = 0.0005
 
-GROUPS = ('Mapping', 'Gradient', 'Lava', 'Frost', 'Motion', 'Liquid')
-
-Stops = tuple  # ((position, '#rrggbb' | None), ...)
+GROUPS = ('Mapping', 'Colour', 'Wax', 'Frost', 'Motion')
 
 
 def _f(default, label: str, group: str, low=None, high=None, step=None, kind: str = 'float', **extra):
@@ -56,81 +60,54 @@ def _f(default, label: str, group: str, low=None, high=None, step=None, kind: st
 @dataclass(frozen=True)
 class ThermalSpec:
 	"""Every temperature-reactive knob. Sizes are shares of the text's height, like the rest of ``text-effect``.
-	``kind`` is ``float``, ``int``, ``bool``, ``optfloat`` (a number or none), ``colour``, ``stops`` (colour stops over a
-	heat range) or ``choice``."""
+	``kind`` is ``float``, ``int``, ``optfloat`` (a number or none) or ``colour``."""
 
 	# -- Mapping: where the temperature sits --
 	comfortLow: Optional[float] = _f(None, 'Comfort low (°C)', 'Mapping', -30, 45, 0.5, 'optfloat', note='None follows [Comfort] of the config')
 	comfortHigh: Optional[float] = _f(None, 'Comfort high (°C)', 'Mapping', -30, 45, 0.5, 'optfloat', note='None follows [Comfort] of the config')
-	frostBelow: float = _f(28.0, 'Frost below low (°C)', 'Mapping', 1, 60, 0.5, note='Degrees under the comfort low where the frost is full')
-	lavaAbove: float = _f(18.0, 'Lava above high (°C)', 'Mapping', 1, 60, 0.5, note='Degrees over the comfort high where the lava is full')
+	coldBelow: float = _f(22.0, 'Full cold below low (°C)', 'Mapping', 1, 60, 0.5, note='Degrees under the comfort low where it is as cold as it gets')
+	hotAbove: float = _f(18.0, 'Full hot over high (°C)', 'Mapping', 1, 60, 0.5, note='Degrees over the comfort high where it is as hot as it gets')
 	softness: float = _f(0.5, 'Transition softness', 'Mapping', 0, 1, 0.01, note='0 a linear ramp, 1 an eased one')
 	curve: float = _f(1.0, 'Curve', 'Mapping', 0.4, 3.0, 0.05, note='Below 1 the look arrives early, above 1 late')
-	seed: int = _f(7, 'Noise seed', 'Mapping', 0, 999, 1, 'int', note='Which crust, which crystals')
+	seed: int = _f(7, 'Frost grain seed', 'Mapping', 0, 999, 1, 'int')
 
-	# -- Gradient: the ink and the core through the range --
-	ink: Stops = _f(((-1.0, '#d3ecff'), (-0.5, '#eaf5ff'), (0.0, None), (0.5, '#ffcb87'), (1.0, '#4a1308')),
-	                'Ink colours', 'Gradient', -1, 1, None, 'stops', note='Heat -1 frost, 0 comfort, 1 lava; none keeps the ink')
-	core: Stops = _f(((-1.0, '#5aa8ec'), (-0.4, '#a6d6f7'), (0.0, None), (0.3, '#ff6a14'), (0.7, '#ff7a14'), (1.0, '#ff9a22')),
-	                 'Core colours', 'Gradient', -1, 1, None, 'stops', note='The glow of the middle of the strokes; none is the ink')
+	# -- Colour: the temperature scale --
+	colourAmount: float = _f(1.0, 'Scale colour', 'Colour', 0, 1, 0.01, note='How much of the temperature scale colour replaces the label\'s own ink')
 
-	# -- Lava --
-	coreDepthHot: float = _f(0.075, 'Core depth', 'Lava', 0.01, 0.4, 0.005, note='How far in from the edge the core is fully reached')
-	coreAmountHot: float = _f(1.0, 'Core amount', 'Lava', 0, 1, 0.01)
-	glowRadius: float = _f(0.2, 'Glow radius', 'Lava', 0, 0.8, 0.01, note='The halo past the edge')
-	glowStrength: float = _f(0.8, 'Glow strength', 'Lava', 0, 2, 0.01)
-	emberBloom: float = _f(0.7, 'Ember bloom', 'Lava', 0, 2, 0.01, note='Hot cracks spill light, in linear light')
-	crustCoverage: float = _f(0.58, 'Crust coverage', 'Lava', 0, 1, 0.01, note='The share of the surface under cooled skin')
-	crustScale: float = _f(0.2, 'Crust scale', 'Lava', 0.03, 0.8, 0.005, note='The size of a plate')
-	crustContrast: float = _f(0.88, 'Crust contrast', 'Lava', 0, 1, 0.01, note='How dark the skin is against the core')
-	crustCracks: float = _f(0.6, 'Crack glow', 'Lava', 0, 2, 0.01, note='How brightly the cracks show the hot core')
-	crustColour: str = _f('#1c0907', 'Crust colour', 'Lava', kind='colour')
-	crackColour: str = _f('#ffd36a', 'Crack colour', 'Lava', kind='colour')
+	# -- Wax: the hot end --
+	spreadHot: float = _f(2.4, 'Spread ×', 'Wax', 0.2, 8, 0.05, note='How far the wax reaches past the letters at full heat')
+	liquidityHot: float = _f(0.35, 'Liquidity +', 'Wax', -1, 1, 0.01, note='How readily the letters flow together')
+	viscosityHot: float = _f(0.3, 'Viscosity +', 'Wax', -1, 1, 0.01, note='Thick, round, sluggish')
+	domeHot: float = _f(1.5, 'Dome ×', 'Wax', 0.1, 4, 0.05, note='How far in from the edge the surface curves')
+	glossHot: float = _f(0.7, 'Gloss +', 'Wax', 0, 2, 0.01, note='The shine of the wax')
+	rimHot: float = _f(0.05, 'Rim +', 'Wax', 0, 2, 0.01)
+	coreAmountHot: float = _f(1.0, 'Glow amount', 'Wax', 0, 1, 0.01, note='The soft glow in the middle of the strokes')
+	coreDepthHot: float = _f(0.12, 'Glow depth', 'Wax', 0.01, 0.4, 0.005, note='How far in from the edge the glow is fully reached')
+	coreChroma: float = _f(1.9, 'Glow richness ×', 'Wax', 0.5, 3, 0.05, note='How much more saturated the glow is than the wax')
+	coreLift: float = _f(0.06, 'Glow lift', 'Wax', -0.2, 0.3, 0.005, note='How much lighter the glow is than the wax (Oklab lightness)')
 
-	# -- Frost --
-	coreDepthCold: float = _f(0.1, 'Core depth', 'Frost', 0.01, 0.4, 0.005)
-	coreAmountCold: float = _f(0.55, 'Core amount', 'Frost', 0, 1, 0.01, note='How blue the thick middle of the ice is')
-	frostCoverage: float = _f(0.8, 'Frost coverage', 'Frost', 0, 1, 0.01, note='How much of the edge is rimed')
-	frostWhiteness: float = _f(0.88, 'Whiteness', 'Frost', 0, 1, 0.01)
-	frostTint: str = _f('#d6ecff', 'Frost tint', 'Frost', kind='colour')
-	frostThickness: float = _f(0.014, 'Thickness', 'Frost', 0, 0.1, 0.001, note='The rime that grows outward from the edge')
-	rimeWidth: float = _f(0.045, 'Rime width', 'Frost', 0.005, 0.3, 0.005, note='How far in from the edge the rime reaches')
-	rimeScale: float = _f(0.03, 'Rime noise scale', 'Frost', 0.005, 0.2, 0.005)
-	crystalCount: int = _f(80, 'Crystal count', 'Frost', 0, 400, 1, 'int')
-	crystalLength: float = _f(0.11, 'Crystal length', 'Frost', 0, 0.4, 0.005)
-	crystalBranching: float = _f(0.65, 'Crystal branching', 'Frost', 0, 1, 0.01)
-	crystalSparkle: float = _f(0.6, 'Sparkle', 'Frost', 0, 1, 0.01)
+	# -- Frost: the cold end --
+	solidAt: float = _f(0.65, 'Solid at', 'Frost', 0.2, 1, 0.01, note='How far to full cold the goo is gone and the letters are solid')
+	solidDepth: float = _f(0.03, 'Bevel depth', 'Frost', 0.005, 0.12, 0.0025, note='The bevel of the solid letters')
+	solidSpread: float = _f(0.0, 'Bevel softness', 'Frost', 0, 0.1, 0.0025, note='0 a hard, crisp edge')
+	solidStrength: float = _f(1.15, 'Bevel strength', 'Frost', 0, 3, 0.05)
+	frostAmount: float = _f(0.85, 'Frost amount', 'Frost', 0, 1, 0.01, note='How frosted the surface gets at full cold')
+	frostTint: str = _f('#e6f2ff', 'Frost tint', 'Frost', kind='colour')
+	frostWidth: float = _f(0.07, 'Frost reach', 'Frost', 0.01, 0.4, 0.005, note='How far in from the edge the haze reaches')
+	frostGrain: float = _f(0.5, 'Frost grain', 'Frost', 0, 1, 0.01, note='The fine frosted haze')
+	frostScale: float = _f(0.012, 'Grain size', 'Frost', 0.003, 0.1, 0.001)
+	frostRim: float = _f(0.5, 'Frost rim', 'Frost', 0, 1, 0.01, note='The pale line along the edge')
 
-	# -- Motion: how the goo moves at each end (the amount at full heat; between, it eases in) --
-	wobbleHot: float = _f(0.012, 'Lava wobble', 'Motion', 0, 0.1, 0.001, note='How far the edge churns')
-	wobbleSizeHot: float = _f(0.7, 'Lava ripple size', 'Motion', 0.05, 2, 0.05)
-	wobbleSpeedHot: float = _f(0.2, 'Lava wobble speed', 'Motion', 0, 2, 0.01, note='Wobbles a second: slow and thick')
-	floatHot: float = _f(0.025, 'Lava float', 'Motion', 0, 0.2, 0.001)
-	floatPeriodHot: float = _f(9.0, 'Lava float period (s)', 'Motion', 2, 30, 0.5)
-	wobbleCold: float = _f(0.0, 'Frost wobble', 'Motion', 0, 0.1, 0.001, note='Frost is nearly still')
-	wobbleSpeedCold: float = _f(0.03, 'Frost wobble speed', 'Motion', 0, 2, 0.01)
-	floatCold: float = _f(0.0, 'Frost float', 'Motion', 0, 0.2, 0.001)
-	animationSpeed: float = _f(1.0, 'Animation speed', 'Motion', 0, 4, 0.05, note='Multiplies every speed above and the crust flow')
-	flowSpeed: float = _f(0.12, 'Crust flow', 'Motion', 0, 1, 0.01, note='How far the crust slides over a loop, in plates')
-	flowDirection: float = _f(90.0, 'Flow direction (°)', 'Motion', 0, 360, 1, note='0 right, 90 up')
-
-	# -- Liquid: how the goo itself changes (multipliers and additions at full heat) --
-	spreadHot: float = _f(1.7, 'Hot spread ×', 'Liquid', 0.1, 4, 0.05, note='Swollen and soft')
-	spreadCold: float = _f(0.45, 'Cold spread ×', 'Liquid', 0.1, 4, 0.05, note='Crisp: the letters hug their shape')
-	liquidityHot: float = _f(0.3, 'Hot liquidity +', 'Liquid', -1, 1, 0.01)
-	liquidityCold: float = _f(-0.4, 'Cold liquidity +', 'Liquid', -1, 1, 0.01)
-	viscosityHot: float = _f(0.35, 'Hot viscosity +', 'Liquid', -1, 1, 0.01, note='Thick, round, sluggish')
-	viscosityCold: float = _f(-0.4, 'Cold viscosity +', 'Liquid', -1, 1, 0.01, note='Sharp-edged')
-	domeHot: float = _f(1.35, 'Hot dome ×', 'Liquid', 0.1, 4, 0.05)
-	domeCold: float = _f(0.55, 'Cold dome ×', 'Liquid', 0.1, 4, 0.05)
-	rimHot: float = _f(0.05, 'Hot rim +', 'Liquid', 0, 2, 0.01)
-	rimCold: float = _f(0.75, 'Cold rim +', 'Liquid', 0, 2, 0.01, note='The icy light at the edge')
-	glossHot: float = _f(0.0, 'Hot gloss +', 'Liquid', 0, 2, 0.01)
-	glossCold: float = _f(0.55, 'Cold gloss +', 'Liquid', 0, 2, 0.01)
+	# -- Motion: the wax stirs, frost is still --
+	wobbleHot: float = _f(0.006, 'Wobble', 'Motion', 0, 0.1, 0.001, note='How far the wax edge stirs')
+	wobbleSizeHot: float = _f(0.7, 'Ripple size', 'Motion', 0.05, 2, 0.05)
+	wobbleSpeedHot: float = _f(0.15, 'Wobble speed', 'Motion', 0, 2, 0.01, note='Wobbles a second: slow and thick')
+	floatHot: float = _f(0.0, 'Float', 'Motion', 0, 0.2, 0.001, note='The wax hovering over its shadow')
+	floatPeriodHot: float = _f(9.0, 'Float period (s)', 'Motion', 2, 30, 0.5)
 
 
 _FIELDS = {f.name: f for f in fields(ThermalSpec)}
-#: Every field's YAML key: `crustCoverage` is written `crust-coverage`.
+#: Every field's YAML key: `hotAbove` is written `hot-above`.
 KEBAB = {name: re.sub(r'(?<!^)(?=[A-Z])', '-', name).lower() for name in _FIELDS}
 _FROM_KEBAB = {v: k for k, v in KEBAB.items()}
 
@@ -196,47 +173,54 @@ def rgbToHex(rgb) -> str:
 	return '#' + ''.join(f'{int(round(min(1.0, max(0.0, float(c))) * 255)):02x}' for c in rgb[:3])
 
 
-def gradient(stops, x, ink=DEFAULT_INK):
-	"""The colour of `stops` ((position, hex or None), ...) at `x` (a number or an array), mixed in Oklab, as encoded
-	sRGB with shape ``x.shape + (3,)``. A stop of ``None`` is `ink`. Outside the stops the end colours hold."""
-	stops = sorted(stops, key=lambda s: s[0])
-	inkRGB = hexToRgb(ink) if not isinstance(ink, tuple) else ink
-	pos = np.array([float(p) for p, _ in stops])
-	lab = toOklab(np.array([hexToRgb(c) if c is not None else inkRGB for _, c in stops]))
-	x = np.asarray(x, np.float64)
-	out = np.stack([np.interp(x, pos, lab[:, i]) for i in range(3)], axis=-1)
-	return fromOklab(out)
+# -- the app's temperature scale --
+
+_scale: dict = {}
+
+
+def temperatureColour(temp, low: float, high: float):
+	"""The colour of the app's temperature scale (``$temperature``: the active theme's, else ``TemperatureGradient``) at
+	`temp` °C (a number or an array), as encoded sRGB, for a comfort band of `low` to `high` °C. The stops are shifted
+	with the band exactly as ``Gradient.decode`` does for a dashboard (``colors/comfort.shift``) and mixed in Oklab, so
+	this is the colour a gauge or a graph line of the same temperature has."""
+	key = (round(float(low), 3), round(float(high), 3))
+	stops = _scale.get(key)
+	if stops is None:
+		from unitcorn.temperature import Temperature
+		from LevityDash.lib.ui.colors import comfort
+		from LevityDash.lib.ui.colors.gradient import Gradient
+		celsius = Temperature.Celsius
+		resolved = Gradient._decode('$temperature').resolve(celsius)
+		stops = []
+		for stop in resolved.values():
+			c = stop.color.QColor
+			stops.append((comfort.shift(float(stop.value), low, high), (c.redF(), c.greenF(), c.blueF())))
+		stops.sort(key=lambda s: s[0])
+		if len(_scale) > 16:
+			_scale.clear()
+		_scale[key] = stops
+	pos = np.array([p for p, _ in stops])
+	lab = toOklab(np.array([c for _, c in stops]))
+	t = np.asarray(temp, np.float64)
+	return fromOklab(np.stack([np.interp(t, pos, lab[:, i]) for i in range(3)], axis=-1))
+
+
+def _oklch(rgb, chroma: float = 1.0, lift: float = 0.0, lightness: float = 1.0):
+	"""`rgb` with its Oklab chroma scaled, its lightness scaled and lifted (all clamped into gamut)."""
+	lab = toOklab(np.asarray(rgb, np.float64))
+	lab = np.array([min(1.0, max(0.0, lab[0] * lightness + lift)), lab[1] * chroma, lab[2] * chroma])
+	return fromOklab(lab)
 
 
 # -- the mapping --
 
 def comfortBand() -> tuple[float, float]:
-	"""``(low, high)`` in °C: `[Comfort]` of the user's config, else 18 and 26."""
-	try:
-		from LevityDash.lib.config import userConfig
-		if userConfig.has_section('Comfort') and (userConfig.has_option('Comfort', 'low') or userConfig.has_option('Comfort', 'high')):
-			from LevityDash.lib.ui.colors import comfort
-			low, high = comfort.configured()
-			# one end alone moves that end only: the other keeps this module's own band
-			if not userConfig.has_option('Comfort', 'low'):
-				low = min(DEFAULT_COMFORT[0], high - 1.0)
-			if not userConfig.has_option('Comfort', 'high'):
-				high = max(DEFAULT_COMFORT[1], low + 1.0)
-			return float(low), float(high)
-	except Exception:  # noqa: BLE001 - no config (a test, a lab): the built-in band
-		pass
-	return DEFAULT_COMFORT
+	"""``(low, high)`` in °C: `[Comfort]` of the user's config, else the app's own 12 and 22."""
+	from LevityDash.lib.ui.colors import comfort
+	return comfort.configured()
 
 
-def _smoothstep(a, b, x):
-	t = np.clip((np.asarray(x, np.float64) - a) / (b - a), 0.0, 1.0)
-	return t * t * (3.0 - 2.0 * t)
-
-
-def heat(spec: ThermalSpec, temp, low: Optional[float] = None, high: Optional[float] = None):
-	"""Where `temp` (°C, a number or an array) sits: -1 at the frost threshold and below, +1 at the lava threshold and
-	above, exactly 0 inside the comfort band, never decreasing with the temperature. `low` and `high` default to the
-	spec's own override, then to `comfortBand()`."""
+def _band(spec: ThermalSpec, low: Optional[float] = None, high: Optional[float] = None) -> tuple[float, float]:
 	if low is None:
 		low = spec.comfortLow
 	if high is None:
@@ -247,9 +231,22 @@ def heat(spec: ThermalSpec, temp, low: Optional[float] = None, high: Optional[fl
 		high = cHigh if high is None else high
 	if not low < high:
 		raise ValueError(f'comfort low ({low}) must be below high ({high})')
+	return float(low), float(high)
+
+
+def _smoothstep(a, b, x):
+	t = np.clip((np.asarray(x, np.float64) - a) / (b - a), 0.0, 1.0)
+	return t * t * (3.0 - 2.0 * t)
+
+
+def heat(spec: ThermalSpec, temp, low: Optional[float] = None, high: Optional[float] = None):
+	"""Where `temp` (°C, a number or an array) sits: -1 at full cold and below, +1 at full hot and above, exactly 0 inside
+	the comfort band, never decreasing with the temperature. `low` and `high` default to the spec's own override, then to
+	`comfortBand()`."""
+	low, high = _band(spec, low, high)
 	t = np.asarray(temp, np.float64)
-	hot = np.clip((t - high) / max(spec.lavaAbove, 1e-6), 0.0, 1.0)
-	cold = np.clip((low - t) / max(spec.frostBelow, 1e-6), 0.0, 1.0)
+	hot = np.clip((t - high) / max(spec.hotAbove, 1e-6), 0.0, 1.0)
+	cold = np.clip((low - t) / max(spec.coldBelow, 1e-6), 0.0, 1.0)
 	out = []
 	for x in (hot, cold):
 		eased = x + (x * x * (3.0 - 2.0 * x) - x) * spec.softness
@@ -262,14 +259,15 @@ def heat(spec: ThermalSpec, temp, low: Optional[float] = None, high: Optional[fl
 
 @dataclass(frozen=True)
 class Resolved:
-	"""The result of ``resolve``. ``overrides`` are `TextEffect` field names (goo), ``overlay`` the parameters of
-	``thermal_overlay`` (None where a layer is off), ``motion`` the wobble and float amounts (also `TextEffect` names)
-	and the animation's own speed and flow."""
+	"""The result of ``resolve``. ``overrides`` are `TextEffect` field names (goo, plus the ``ink`` the picture is
+	drawn in), ``solid`` the bevel that takes the goo's place when it is cold enough (None while it is still goo),
+	``overlay`` the parameters of ``thermal_overlay``'s frosted sheen and ``motion`` the wobble and float amounts."""
 	heat: float
 	temperature: float
 	overrides: dict
 	overlay: dict
 	motion: dict
+	solid: Optional[dict] = None
 
 	@property
 	def neutral(self) -> bool:
@@ -278,7 +276,7 @@ class Resolved:
 
 	@property
 	def animated(self) -> bool:
-		return bool(self.motion.get('flow')) or bool(self.motion.get('wobbleSpeed'))
+		return bool(self.motion.get('wobbleSpeed'))
 
 
 def _lerp(a, b, t):
@@ -286,104 +284,77 @@ def _lerp(a, b, t):
 
 
 def resolve(spec: ThermalSpec, temp_c: float, low: Optional[float] = None, high: Optional[float] = None, ink=None, base: Optional[dict] = None) -> Resolved:
-	"""Everything the temperature `temp_c` (°C) asks for. `ink` (hex, the label's own colour) fills the ``None`` stops;
-	`base` holds the goo's own ``spread``, ``liquidity``, ``viscosity``, ``rim``, ``dome``, ``gloss`` the liquid knobs scale
-	from (`BASE` for any left out). Pure: the same numbers give the same result."""
+	"""Everything the temperature `temp_c` (°C) asks for. `ink` (hex, the label's own colour) is what the scale colour
+	replaces; `base` holds the goo's own ``spread``, ``liquidity``, ``viscosity``, ``rim``, ``dome``, ``gloss`` the liquid
+	knobs scale from (`BASE` for any left out). Pure: the same numbers give the same result."""
+	low, high = _band(spec, low, high)
 	h = float(heat(spec, temp_c, low, high))
 	if h == 0.0:
 		return Resolved(0.0, float(temp_c), {}, {}, {})
 	b = {**BASE, **(base or {})}
-	inkRGB = hexToRgb(ink if ink is not None else DEFAULT_INK)
+	inkRGB = np.array(hexToRgb(ink if ink is not None else DEFAULT_INK))
 	hot, cold = max(h, 0.0), max(-h, 0.0)
 	w = hot or cold   # how far from comfort: 0..1
-	sign = 'Hot' if hot else 'Cold'
+	# the label's ink goes to the temperature scale's colour as soon as the temperature leaves the band
+	scale = temperatureColour(float(temp_c), low, high)
+	inkNow = mixOklab(inkRGB, scale, spec.colourAmount * float(_smoothstep(0.0, 0.08, w)))
+	overrides: dict = {'ink': rgbToHex(inkNow)}
+	motion: dict = {}
+	overlay: dict = {}
+	solid = None
 
-	def pick(name):
-		return getattr(spec, name + sign)
-
-	overrides = {
-		'ink': rgbToHex(gradient(spec.ink, h, inkRGB)),
-		'core': rgbToHex(gradient(spec.core, h, inkRGB)),
-		'coreAmount': float(_lerp(0.0, pick('coreAmount'), _smoothstep(0.0, 0.35, w))),
-		'coreDepth': float(pick('coreDepth')),
-		'spread': float(b['spread'] * math.exp(math.log(max(pick('spread'), 1e-3)) * w)),
-		'liquidity': float(np.clip(b['liquidity'] + pick('liquidity') * w, 0.0, 1.0)),
-		'viscosity': float(np.clip(b['viscosity'] + pick('viscosity') * w, 0.0, 1.0)),
-		'dome': float(b['dome'] * math.exp(math.log(max(pick('dome'), 1e-3)) * w)),
-		'rim': float(np.clip(b['rim'] + pick('rim') * w, 0.0, 2.0)),
-		'gloss': float(np.clip(b['gloss'] + pick('gloss') * w, 0.0, 2.0)),
-	}
-	speed = spec.animationSpeed
-	motion = {
-		'wobble': float(pick('wobble') * w), 'wobbleSize': float(spec.wobbleSizeHot),
-		'wobbleSpeed': float(pick('wobbleSpeed') * speed * w) if (pick('wobble') * w) > 0 else 0.0,
-		'hover': float(pick('float') * w), 'hoverPeriod': float(spec.floatPeriodHot / max(speed, 1e-3)),
-		'speed': float(speed),
-		'flow': float(spec.flowSpeed * speed) if hot > 0.2 else 0.0,
-		'flowDirection': float(spec.flowDirection),
-	}
-	if motion['hover'] <= 0:
-		motion['hoverPeriod'] = BASE['hoverPeriod']
-
-	overlay: dict = {'seed': int(spec.seed), 'heat': h}
-	crustOn = _smoothstep(0.12, 0.6, hot)
-	crustShare = crustOn * (1.0 - 0.3 * _smoothstep(0.75, 1.0, hot))   # fully molten: a little less skin
-	crackRGB = hexToRgb(spec.crackColour)
-	coreHot = gradient(spec.core, max(hot, 0.5), inkRGB)
-	overlay['crust'] = ({
-		'coverage': float(spec.crustCoverage * crustShare), 'scale': float(spec.crustScale), 'contrast': float(spec.crustContrast),
-		'cracks': float(spec.crustCracks), 'skin': hexToRgb(spec.crustColour),
-		'crack': tuple(float(v) for v in mixOklab(crackRGB, coreHot, 0.5 * _smoothstep(0.5, 1.0, hot))),
-		'strength': float(crustOn), 'flowDirection': float(spec.flowDirection), 'flowAmount': float(spec.flowSpeed * speed),
-	} if hot > 0.1 and spec.crustCoverage > 0 else None)
-	haloOn = _smoothstep(0.15, 0.8, hot)
-	overlay['halo'] = ({'radius': float(spec.glowRadius), 'strength': float(spec.glowStrength * haloOn),
-	                    'color': tuple(float(v) for v in gradient(spec.core, 0.3 + 0.3 * hot, inkRGB))}
-	                   if hot > 0.1 and spec.glowRadius > 0 and spec.glowStrength > 0 else None)
-	overlay['bloom'] = ({'radius': float(spec.glowRadius * 0.45), 'strength': float(spec.emberBloom * haloOn)}
-	                    if hot > 0.1 and spec.emberBloom > 0 else None)
-	frostOn = _smoothstep(0.08, 0.6, cold)
-	tint = hexToRgb(spec.frostTint)
-	overlay['frost'] = ({
-		'coverage': float(spec.frostCoverage * frostOn), 'whiteness': float(spec.frostWhiteness), 'tint': tint,
-		'thickness': float(spec.frostThickness * frostOn), 'width': float(spec.rimeWidth * (0.4 + 0.6 * frostOn)),
-		'scale': float(spec.rimeScale), 'sparkle': float(spec.crystalSparkle), 'strength': float(frostOn),
-	} if cold > 0.05 and spec.frostCoverage > 0 else None)
-	crystalsOn = _smoothstep(0.3, 0.9, cold)
-	overlay['crystals'] = ({
-		'count': int(round(spec.crystalCount * crystalsOn)), 'length': float(spec.crystalLength * (0.5 + 0.5 * crystalsOn)),
-		'branching': float(spec.crystalBranching), 'sparkle': float(spec.crystalSparkle), 'tint': tint, 'strength': float(crystalsOn),
-	} if cold > 0.3 and spec.crystalCount > 0 and spec.crystalLength > 0 else None)
-	overlay['reach'] = overlayReach(overlay)
-	return Resolved(h, float(temp_c), overrides, overlay, motion)
-
-
-def overlayReach(overlay: dict) -> float:
-	"""How far past the edge the overlay paints, a share of the text's height: the picture is padded by this much."""
-	reach = 0.0
-	if (halo := overlay.get('halo')):
-		reach = max(reach, halo['radius'] * 1.6)
-	if (bloom := overlay.get('bloom')):
-		reach = max(reach, bloom['radius'] * 2.5)
-	if (frost := overlay.get('frost')):
-		reach = max(reach, frost['thickness'] * 2.5)
-	if (crystals := overlay.get('crystals')) and crystals['count'] > 0:
-		reach = max(reach, crystals['length'] * 1.15)
-	return reach
+	if hot:
+		overrides.update(
+			spread=float(b['spread'] * math.exp(math.log(max(spec.spreadHot, 1e-3)) * w)),
+			liquidity=float(np.clip(b['liquidity'] + spec.liquidityHot * w, 0.0, 1.0)),
+			viscosity=float(np.clip(b['viscosity'] + spec.viscosityHot * w, 0.0, 1.0)),
+			dome=float(b['dome'] * math.exp(math.log(max(spec.domeHot, 1e-3)) * w)),
+			gloss=float(np.clip(b['gloss'] + spec.glossHot * w, 0.0, 2.0)),
+			rim=float(np.clip(b['rim'] + spec.rimHot * w, 0.0, 2.0)),
+			core=rgbToHex(_oklch(inkNow, _lerp(1.0, spec.coreChroma, w), spec.coreLift * w)),
+			coreAmount=float(spec.coreAmountHot * _smoothstep(0.0, 0.35, w)),
+			coreDepth=float(spec.coreDepthHot),
+		)
+		motion = {'wobble': float(spec.wobbleHot * w), 'wobbleSize': float(spec.wobbleSizeHot),
+		          'wobbleSpeed': float(spec.wobbleSpeedHot * w) if spec.wobbleHot * w > 0 else 0.0,
+		          'hover': float(spec.floatHot * w), 'hoverPeriod': float(spec.floatPeriodHot) if spec.floatHot * w > 0 else BASE['hoverPeriod']}
+	else:
+		# the goo fades out as it gets cold: less reach, less merging, crisper, until it is gone at `solidAt`
+		fade = 1.0 - float(_smoothstep(0.0, spec.solidAt, w))
+		overrides.update(
+			spread=float(max(MIN_SPREAD, b['spread'] * fade)),
+			liquidity=float(b['liquidity'] * fade),
+			viscosity=float(b['viscosity'] * fade),
+			dome=float(b['dome'] * (0.4 + 0.6 * fade)),
+		)
+		frostOn = float(_smoothstep(0.05, 0.95, w))
+		overlay = {'seed': int(spec.seed), 'heat': h, 'frost': {
+			'amount': float(spec.frostAmount * frostOn), 'tint': hexToRgb(spec.frostTint), 'width': float(spec.frostWidth),
+			'grain': float(spec.frostGrain), 'scale': float(spec.frostScale), 'rim': float(spec.frostRim),
+		}} if spec.frostAmount > 0 else {}
+		if w >= spec.solidAt:
+			dark = mixOklab(inkNow, hexToRgb('#101c33'), 0.6)
+			solid = {'depth': float(spec.solidDepth), 'spread': float(spec.solidSpread), 'strength': float(spec.solidStrength),
+			         'color': rgbToHex(dark)}
+	return Resolved(h, float(temp_c), overrides, overlay, motion, solid)
 
 
 def apply(effect, resolved: Resolved, still: bool = False):
-	"""`effect` (a goo `TextEffect`) with the resolved overrides and motion laid over it: the goo to draw. A
-	neutral result gives `effect` back unchanged. Wobble and float the effect already has are kept when larger. `still` leaves the motion out (a thumbnail, a drag)."""
+	"""`effect` (a goo `TextEffect`) with the resolved overrides and motion laid over it: the effect to draw. A neutral
+	result gives `effect` back unchanged; a solid one is a `bevel` (the goo is gone). Wobble and float the effect already
+	has are kept when larger. `still` leaves the motion out (a thumbnail, a drag)."""
 	if resolved.neutral:
 		return effect
+	if resolved.solid is not None:
+		s = resolved.solid
+		from LevityDash.lib.ui.text_effect import TextEffect
+		return TextEffect('bevel', depth=s['depth'], spread=s['spread'], strength=s['strength'], color=s['color'], light=effect.light)
 	changes = {k: v for k, v in resolved.overrides.items() if k != 'ink'}   # the ink is the label's own, not a goo field
 	m = resolved.motion
 	if still:
 		return replace(effect, **changes)
 	if m.get('wobble', 0) > effect.wobble:
-		changes.update(wobble=m['wobble'], wobbleSize=m['wobbleSize'], wobbleSpeed=max(m['wobbleSpeed'], effect.wobbleSpeed),
-		               wobbleFrames=min(effect.wobbleFrames, 6))   # each picture carries the overlay: fewer of them
+		changes.update(wobble=m['wobble'], wobbleSize=m['wobbleSize'], wobbleSpeed=max(m['wobbleSpeed'], effect.wobbleSpeed))
 	if m.get('hover', 0) > effect.hover:
 		changes.update(hover=m['hover'], hoverPeriod=m['hoverPeriod'])
 	return replace(effect, **changes)
@@ -412,8 +383,6 @@ class ThermalSetting:
 		for f in fields(ThermalSpec):
 			value, default = getattr(self.spec, f.name), getattr(defaults, f.name)
 			if value != default:
-				if f.metadata['kind'] == 'stops':
-					value = {float(p): c for p, c in value}
 				out[KEBAB[f.name]] = value
 		return out
 
@@ -456,36 +425,6 @@ def _number(value, name: str, low, high, integer: bool = False) -> float:
 	return int(value) if integer else float(value)
 
 
-def _stops(value, name: str, low: float, high: float) -> tuple:
-	if isinstance(value, dict):
-		items = list(value.items())
-	elif isinstance(value, (list, tuple)):
-		items = []
-		for item in value:
-			if isinstance(item, dict) and 'at' in item:
-				items.append((item['at'], item.get('color', item.get('colour'))))
-			elif isinstance(item, (list, tuple)) and len(item) == 2:
-				items.append((item[0], item[1]))
-			else:
-				raise ValueError(f'thermal {name} stops are {{heat: colour}} or [heat, colour] pairs, not {item!r}')
-	else:
-		raise ValueError(f'thermal {name} must be a mapping of heat to colour, not {value!r}')
-	if not items:
-		raise ValueError(f'thermal {name} needs at least one colour stop')
-	out = []
-	for position, colour in items:
-		position = _number(position, f'{name} position', low, high)
-		if colour is not None and str(colour).strip().lower() not in ('none', 'null', 'ink'):
-			hexToRgb(colour)
-			out.append((position, rgbToHex(hexToRgb(colour)) if not str(colour).startswith('#') else str(colour).lower()))
-		else:
-			out.append((position, None))
-	out.sort(key=lambda s: s[0])
-	if len({p for p, _ in out}) != len(out):
-		raise ValueError(f'thermal {name} has two stops at the same heat')
-	return tuple(out)
-
-
 def parse(value: Any) -> Optional[ThermalSetting]:
 	"""A `ThermalSetting` from what a dashboard wrote under ``thermal:``, or None for none (None, False). ``True`` or a bare
 	number mean a spec of defaults at that temperature. Raises ``ValueError`` with the reason."""
@@ -510,9 +449,7 @@ def parse(value: Any) -> Optional[ThermalSetting]:
 		name = _FROM_KEBAB[key]
 		meta = _FIELDS[name].metadata
 		kind = meta['kind']
-		if kind == 'stops':
-			kwargs[name] = _stops(raw, key, meta['min'], meta['max'])
-		elif kind == 'colour':
+		if kind == 'colour':
 			hexToRgb(raw)
 			kwargs[name] = str(raw).lower()
 		elif kind == 'optfloat':

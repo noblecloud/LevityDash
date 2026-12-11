@@ -49,24 +49,44 @@ def bytesOf(image):
 	return bytes(image.constBits())
 
 
+COMFORT = {'comfort-low': 12, 'comfort-high': 22}
+
+
 def test_no_thermal_key_and_a_comfortable_temperature_draw_the_same_goo(dashboard, sandbox):
 	plain, _ = picture(sandbox)
-	comfy, _ = picture(sandbox, temperature=22, **{'comfort-low': 18, 'comfort-high': 26})
+	comfy, _ = picture(sandbox, temperature=17, **COMFORT)
 	assert plain.size() == comfy.size() and bytesOf(plain) == bytesOf(comfy)
 
 
-def test_a_hot_goo_and_a_cold_one_are_drawn_differently_and_padded_for_their_glow(dashboard, sandbox):
+def test_a_hot_goo_and_a_mildly_cold_one_are_drawn_differently_from_the_plain_goo(dashboard, sandbox):
 	plain, _ = picture(sandbox)
-	hot, hotItem = picture(sandbox, temperature=45, **{'comfort-low': 18, 'comfort-high': 26})
-	cold, coldItem = picture(sandbox, temperature=-20, **{'comfort-low': 18, 'comfort-high': 26})
+	hot, _ = picture(sandbox, temperature=40, **COMFORT)
+	cold, _ = picture(sandbox, temperature=2, **COMFORT)
 	assert bytesOf(hot) != bytesOf(plain) and bytesOf(cold) != bytesOf(plain) and bytesOf(hot) != bytesOf(cold)
-	assert hot.width() > plain.width()        # padded for the ember glow
-	assert hotItem.pixmap().hasAlphaChannel()
+	assert picture.layer._thermal is not None and picture.layer.effect.style == 'goo'
+
+
+def test_a_hot_goo_has_a_glowing_core_and_no_overlay(dashboard, sandbox):
+	picture(sandbox, temperature=40, **COMFORT)
 	layer = picture.layer
-	assert layer._thermal is not None and layer.effect.thermal is not None and layer.effect.core is not None
+	assert layer.effect.style == 'goo' and layer.effect.core is not None and layer.effect.thermal is not None
+	assert not layer._thermal.overlay and layer._thermal.solid is None
 
 
 def test_a_comfortable_goo_keeps_the_effect_as_written(dashboard, sandbox):
-	picture(sandbox, temperature=22, **{'comfort-low': 18, 'comfort-high': 26})
+	picture(sandbox, temperature=17, **COMFORT)
 	layer = picture.layer
 	assert layer._thermal is None and layer.effect is layer._base and layer.effect.core is None
+
+
+def test_a_very_cold_goo_is_the_plain_bevel_style_with_a_frosted_sheen(dashboard, sandbox):
+	lightlib.override(lightlib.Light(135, 35, 1, 'sun'))
+	effect = {**GOO, 'thermal': {'temperature': -20, **COMFORT}}
+	label = labelIn(sandbox, '-20', **{'text-effect': effect})
+	label.textBox._thermalStill = True
+	label.textBox.textEffect = (text_effect.parse(effect),)
+	layer = label.textBox._effectLayers[0]
+	assert layer.effect.style == 'bevel' and layer.effect.spread == 0.0 and layer._thermal.solid is not None
+	assert layer.effect is not layer._base and layer._base.style == 'goo'       # the effect as written is kept
+	from PySide6.QtWidgets import QGraphicsPixmapItem
+	assert any(isinstance(c, QGraphicsPixmapItem) for c in layer.children)     # the frost sheen

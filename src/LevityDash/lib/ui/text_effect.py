@@ -35,7 +35,7 @@ after the finish ``blur``, its own knob); ``supersample`` (``goo``: 1 to 4, buil
 how strongly the surface is shaded, 1 when unset) and ``cast``, ``cast-softness``, ``cast-color``, ``cast-strength`` (``goo``: its own cast shadow, as
 ``depth``, ``softness``, ``color`` and ``strength`` of a stacked ``shadow``; ``cast`` 0 is none): a goo with a ``tone`` or ``shade`` is lit as a rounded
 surface and one with a ``cast`` throws its shadow without a stacked ``bevel`` or ``shadow`` (those still work and win);
-``wobble-frames``; ``thermal`` (``goo``, opt-in: ``{temperature: 34, ...}``, the goo turns to lava when hot and to ice when cold,
+``wobble-frames``; ``thermal`` (``goo``, opt-in: ``{temperature: 34, ...}``, the goo turns to hot wax when warm and to frosted solid letters when cold, in the temperature scale's colour,
 see ``lib/ui/thermal.py``; nothing changes without it); ``float`` and ``float-period`` (``goo``: the blob hovers and slowly bobs over its shadow, which
 stays on the ground and fades a little as the blob rises); ``strength`` (0 to 3,
 how visible, default 1; past 1 it overdrives the lit and dark edges). Sizes are always shares of the text's height, never pixels.

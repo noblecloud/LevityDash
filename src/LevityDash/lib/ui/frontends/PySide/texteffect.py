@@ -54,8 +54,6 @@ SKY_MIX = 0.25
 TINT_STEP, SOFTEN_STEP = 0.04, 0.08
 #: A hovering goo moves once it has travelled this many device pixels.
 HOVER_STEP_PX = 0.25
-#: Pictures in one loop of a thermal goo's crust flow (each is a full overlay, so fewer than the wobble's).
-THERMAL_FRAMES = 8
 
 _layers: 'weakref.WeakSet[TextEffectLayer]' = weakref.WeakSet()
 _wobblers: 'weakref.WeakSet[TextEffectLayer]' = weakref.WeakSet()
@@ -614,7 +612,53 @@ class TextEffectLayer:
 			getattr(self, f'_build_{effect.style}')(path, h, light)
 		if dots is not None:
 			self._build_orbit(path, dots, h)
+		if self._thermal is not None and self._thermal.solid is not None:
+			self._buildThermalSolid(path, h)
 		self._built = self._lookKey(light)
+
+	def _buildThermalSolid(self, path: QPainterPath, h: float) -> None:
+		"""What a goo that has gone cold adds to its bevel (`_build_bevel`, drawn first): the letters in the scale's colour,
+		under the bevel's strips, and the frosted sheen (`thermal_overlay.layer`) over them as one picture."""
+		import numpy as np
+		from PySide6.QtGui import QImage, QPainter, QPixmap
+		from PySide6.QtWidgets import QGraphicsPixmapItem
+		from LevityDash.lib.ui import thermal_overlay
+		ink = self._thermalInk()
+		self._child(path, QBrush(ink), z=0.05)   # over the label's own colour, under the bevel (z 0.1)
+		if not self._thermal.overlay:
+			return
+		rect = path.boundingRect()
+		pad = 0.04 * h
+		box = rect.adjusted(-pad, -pad, pad, pad)
+		scale = 1.0
+		if (scene := self.item.scene()) is not None and scene.views():
+			t = self.item.deviceTransform(scene.views()[0].viewportTransform())
+			scale = math.hypot(t.m11(), t.m12()) or 1.0
+		scale = min(scale, math.sqrt(MAX_GOO_PIXELS / max(box.width() * box.height(), 1e-6)))
+		w, hh = max(2, math.ceil(box.width() * scale)), max(2, math.ceil(box.height() * scale))
+		image = QImage(w, hh, QImage.Format.Format_Alpha8)
+		image.fill(0)
+		painter = QPainter(image)
+		painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+		painter.scale(scale, scale)
+		painter.translate(-box.left(), -box.top())
+		painter.setPen(Qt.PenStyle.NoPen)
+		painter.setBrush(QColor(255, 255, 255))
+		painter.drawPath(path)
+		painter.end()
+		blob = np.frombuffer(image.constBits(), np.uint8).reshape(hh, image.bytesPerLine())[:, :w].astype(np.float32) / 255
+		out = thermal_overlay.layer(blob, h * scale, self._thermal.overlay)
+		if out is None:
+			return
+		rgba = (np.clip(out, 0, 1) * ink.alphaF() * 255 + .5).astype(np.uint8)
+		picture = QImage(rgba.data, w, hh, w * 4, QImage.Format.Format_RGBA8888_Premultiplied).copy()
+		shown = QGraphicsPixmapItem(QPixmap.fromImage(picture), self.item)
+		shown.setTransformationMode(Qt.TransformationMode.SmoothTransformation)
+		shown.setPos(box.topLeft())
+		shown.setScale(1.0 / scale)
+		shown.setZValue(0.2)
+		shown.setAcceptedMouseButtons(Qt.MouseButton.NoButton)
+		self.children.append(shown)
 
 	def silhouette(self, path: QPainterPath) -> QPainterPath:
 		"""The outline the reader sees. `corner` fattens the glyphs with a wide pen at paint time, so `path()` is the
@@ -734,18 +778,13 @@ class TextEffectLayer:
 		letters = ctx.mask(path)
 		shape = _gooField(letters, effect, ctx.px) if effect.model == 'field' else _gooRamp(letters, effect, ctx.px)
 		frames = max(2, effect.wobbleFrames) if effect.wobble and effect.wobbleSpeed else 1
-		flowing = bool(self._thermal is not None and self._thermal.motion.get('flow') and self._thermal.overlay.get('crust')
-		               and not getattr(self.item, '_thermalStill', False) and ctx.thermal is not None)
 		loopSpeed = effect.gooWobbleSpeed
-		if flowing and frames == 1:   # the crust slides and churns on its own loop
-			frames, loopSpeed = THERMAL_FRAMES, 0.1 * self._thermal.motion['speed']
 		field = _wobbleField(ctx.H, ctx.W, effect.gooWobble * ctx.px, frames, effect.wobbleSize * ctx.px) if effect.wobble else None
 		hover = effect.hover > 0
 		pixmaps, ground = [], None
 		for index in range(frames):
 			blob, core = shape(0.0 if field is None else field(index))
 			blob = self._gooFinish(ctx, blob, core)
-			ctx.phase = index / frames if frames > 1 else 0.0
 			if hover:   # the shadow stays on the ground as its own picture (from the still frame) and the blob bobs over it
 				body, cast = self._gooPicture(ctx, blob, split=True)
 				ground = cast if ground is None else ground
@@ -771,8 +810,8 @@ class TextEffectLayer:
 	def _gpuGoo(self) -> bool:
 		"""Whether this layer's goo is made on the GPU (googpu.py: on for this process, a context, a look it can make)."""
 		from LevityDash.lib.ui.frontends.PySide import googpu
-		if self.effect is None or self.effect.style != 'goo' or not googpu.enabled() or self._thermal is not None:
-			return False   # a thermal look (crust, frost, crystals) is drawn on the CPU (thermal_overlay.py)
+		if self.effect is None or self.effect.style != 'goo' or not googpu.enabled() or (self._thermal is not None and self._thermal.overlay):
+			return False   # a frosted goo is drawn on the CPU (thermal_overlay.py); hot wax is the plain goo with other numbers
 		bevel = self._gooParts(self.effect)[0]
 		return googpu.eligible(self.effect, bevel) and googpu.available()
 
@@ -826,9 +865,7 @@ class TextEffectLayer:
 			soft = shadow.softness * lightlib.soften(shadowLight)
 			reach = max(abs(offset.x()), abs(offset.y())) + soft * h * 2.5
 		grow = effect.gooReach + (effect.gooMerge + effect.gooRound + effect.erode if effect.model == 'field' else 0.0) + effect.blur
-		thermal = self._thermal if (self._thermal is not None and extra is None and maxPixels is None) else None
-		if thermal is not None:
-			reach = max(reach, float(thermal.overlay.get('reach', 0.0)) * h)   # room for the glow, the frost and the crystals
+		thermal = self._thermal if (self._thermal is not None and self._thermal.overlay and extra is None and maxPixels is None) else None
 		pad = max(grow * h * 2.0 + effect.wobble * h, reach, 0.12 * h)
 		box = rect.adjusted(-pad, -pad, pad, pad)
 		scale = 1.0
@@ -855,7 +892,7 @@ class TextEffectLayer:
 
 		return SimpleNamespace(effect=effect, bevel=bevel, shadow=shadow, offset=offset, box=box, scale=scale, ss=ss,
 		                       w=w, hh=hh, W=W, H=H, px=h * scale * ss, h=h, mask=mask, ink=self._thermalInk(), soft=soft,
-		                       tint=self._gooTint(effect), thermal=thermal, phase=0.0)
+		                       tint=self._gooTint(effect), thermal=thermal)
 
 	def _gooFinish(self, ctx, blob, core):
 		"""The finish over the assembled shape: blur it, then cut it. The blur runs nearby shapes together; the cut
@@ -897,17 +934,14 @@ class TextEffectLayer:
 			rgb = self._gooSurface(rgb, blob, effect, bevel, px, ctx.tint)
 		elif bevel is not None:
 			rgb = self._gooStrips(rgb, blob, bevel, px)
-		post = None
-		if ctx.thermal is not None and ctx.thermal.overlay:   # crust, frost, crystals, glow (thermal_overlay.py)
+		if ctx.thermal is not None and ctx.thermal.overlay:   # the frosted sheen (thermal_overlay.py)
 			from LevityDash.lib.ui import thermal_overlay
-			rgb, post = thermal_overlay.paint(rgb, blob, px, ctx.thermal.overlay, ctx.phase)
+			rgb = thermal_overlay.paint(rgb, blob, px, ctx.thermal.overlay)
 		cast = None
 		if shadow is not None:
 			sx, sy = round(ctx.offset.x() * ctx.scale * ctx.ss), round(ctx.offset.y() * ctx.scale * ctx.ss)
 			cast = _blur(_shift2d(blob, sx, sy), max(1.0, ctx.soft * px))
 		body, ground = self._gooCompose(ctx, rgb, blob, cast, split)
-		if post is not None:
-			body = post(body)
 		return body, ground
 
 	def _gooCompose(self, ctx, rgb, blob, cast, split: bool, table=None, index=None):
