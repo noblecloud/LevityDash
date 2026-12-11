@@ -143,7 +143,7 @@ class OurCard(QWidget):
 		self.update()
 		if self.window().gl is not None:
 			self.window().gl.update()
-		self.window().status(f'{self.name}: {ms:.0f} ms ({image.width()}x{image.height()}{", half res while moving" if low else ""}), kernel {"C" if glass.native.ready() else "numpy"}')
+		self.window().status(f'{self.name}: {ms:.0f} ms ({image.width()}x{image.height()}{", half res while moving" if low else ""}), kernel {glass.native.backend()}')
 		self.kick()
 
 	def rebuild(self):
