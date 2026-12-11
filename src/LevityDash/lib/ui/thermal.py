@@ -5,16 +5,21 @@ Opt-in, on a ``goo`` text effect (made for a temperature value, ``72°``)::
 	text-effect:
 	  style: goo
 	  thermal: {temperature: 34}                         # a number in °C (or '93°F')
-	  thermal: {temperature: 41, hot-above: 14, solid-at: 0.7}
+	  thermal: {temperature: 41, hot-above: 14, solid-at: 0.7, rond-cold: 0}
 
 Nothing here runs without a ``thermal`` key, and a temperature inside the comfort band is exactly the goo without it.
 
-- Hot: the goo turns to lava-lamp wax: smooth and glossy, no texture. The letters merge and spread more as it
-  warms, and a soft glow lights the middle of the strokes.
-- Cold: the letters merge less, the goo fades out, and from ``solid-at`` of the way to full cold it is gone: plain
-  solid glyphs with a hard ``bevel`` (the existing bevel style, not goo) under a frosted sheen (``thermal_overlay.py``).
-- Colour: the label's ink goes to the colour of the app's own temperature scale (``$temperature``, ``TemperatureGradient``,
-  anchored on ``[Comfort]``, mixed in Oklab) at that temperature.
+- Hot: lava-lamp wax. The letters merge and spread more as it warms, the surface is smooth and glossy, and each glyph
+  carries a colour gradient lit from inside and below: bright yellow-orange in the hot core, deepening to red-orange
+  and deep red at the top and the edges (``wax-*`` knobs). It stops at lava colours; it never goes pink or purple.
+- Cold: ice. The goo fades out and from ``solid-at`` of the way to full cold it is gone: solid glyphs with a hard,
+  crisp chamfer (a lit facet and a dark one, ``bevel-*`` knobs) over a gradient from pale near-white blue at the lit
+  top to deeper cold blue lower and inside (``ice-*`` knobs), under a light frosted sheen (``thermal_overlay.py``).
+- Roundness: the label's font ``ROND`` axis follows the temperature (cold ``rond-cold`` sharp, hot ``rond-hot`` round,
+  comfort the label's own), which changes the glyph outline every effect is built from.
+- Colour: near comfort the app's own temperature scale (``$temperature``, ``TemperatureGradient``, anchored on
+  ``[Comfort]``, mixed in Oklab) colours the letters; past ``palette-reach`` of the way out it hands over to the lava or
+  ice palette, so the ends are clamped to realistic colours.
 
 The pipeline is three pure steps, so a lab (or a test) can call each on its own:
 
@@ -49,7 +54,7 @@ BASE = {'spread': 0.06, 'liquidity': 0.5, 'viscosity': 0.5, 'rim': 0.0, 'dome': 
 #: A goo needs some reach to be a goo: the least `spread` a faded one is given (0 would mean "follow `depth`").
 MIN_SPREAD = 0.0005
 
-GROUPS = ('Mapping', 'Colour', 'Wax', 'Frost', 'Motion')
+GROUPS = ('Mapping', 'Shape', 'Colour', 'Wax', 'Frost', 'Bevel', 'Motion')
 
 
 def _f(default, label: str, group: str, low=None, high=None, step=None, kind: str = 'float', **extra):
@@ -71,8 +76,30 @@ class ThermalSpec:
 	curve: float = _f(1.0, 'Curve', 'Mapping', 0.4, 3.0, 0.05, note='Below 1 the look arrives early, above 1 late')
 	seed: int = _f(7, 'Frost grain seed', 'Mapping', 0, 999, 1, 'int')
 
-	# -- Colour: the temperature scale --
-	colourAmount: float = _f(1.0, 'Scale colour', 'Colour', 0, 1, 0.01, note='How much of the temperature scale colour replaces the label\'s own ink')
+	# -- Shape: the font's roundness follows the temperature (the label's `ROND` axis; a font without one is unchanged) --
+	rondCold: float = _f(0.0, 'Cold roundness (ROND)', 'Shape', 0, 100, 1, note='ROND at full cold: sharp')
+	rondHot: float = _f(100.0, 'Hot roundness (ROND)', 'Shape', 0, 100, 1, note='ROND at full hot: round')
+	rondOwn: Optional[float] = _f(None, 'Comfort roundness (ROND)', 'Shape', 0, 100, 1, 'optfloat', note='None: the label\'s own ROND (100 when it sets none)')
+	rondReach: float = _f(0.85, 'Roundness reach', 'Shape', 0.2, 1, 0.01, note='How far to full heat or cold the roundness is fully reached')
+
+	# -- Colour: the palettes. The temperature scale colours the comfort edge; the ends are clamped to these --
+	colourAmount: float = _f(1.0, 'Palette amount', 'Colour', 0, 1, 0.01, note='How much of the temperature colour replaces the label\'s own ink')
+	paletteReach: float = _f(0.3, 'Palette reach', 'Colour', 0.05, 1, 0.01, note='How far from comfort the lava or ice palette has fully taken over from the scale')
+	waxEdge: str = _f('#9c1608', 'Wax edge / top', 'Colour', kind='colour', note='Deep red')
+	waxMid: str = _f('#f0460e', 'Wax middle', 'Colour', kind='colour', note='Red-orange')
+	waxCore: str = _f('#ffc21f', 'Wax core', 'Colour', kind='colour', note='Yellow-orange, the hot middle')
+	waxShade: str = _f('#5e0d05', 'Wax shade', 'Colour', kind='colour', note='The colour of the side turned from the light')
+	waxAngle: float = _f(270.0, 'Heat from (°)', 'Colour', 0, 360, 1, note='Where the heat comes from: 270 below, 90 above, 0 right')
+	waxInside: float = _f(0.5, 'Heat from inside', 'Colour', 0, 1, 0.01, note='How much deeper in is hotter (against the direction)')
+	waxContrast: float = _f(1.15, 'Wax contrast', 'Colour', 0.2, 2.5, 0.01, note='How far apart the core and the edge are')
+	waxBias: float = _f(0.0, 'Wax bias', 'Colour', -0.5, 0.5, 0.01, note='Positive: hotter all over')
+	iceTop: str = _f('#f3faff', 'Ice top (lit face)', 'Colour', kind='colour', note='Pale, near white blue')
+	iceMid: str = _f('#a6cdf4', 'Ice middle', 'Colour', kind='colour')
+	iceDeep: str = _f('#3a78c9', 'Ice deep', 'Colour', kind='colour', note='Deeper cold blue')
+	iceAngle: float = _f(90.0, 'Lit from (°)', 'Colour', 0, 360, 1, note='Where the pale face is: 90 top, 270 below, 0 right')
+	iceInside: float = _f(0.35, 'Deeper inside', 'Colour', 0, 1, 0.01, note='How much deeper in is deeper blue')
+	iceContrast: float = _f(1.1, 'Ice contrast', 'Colour', 0.2, 2.5, 0.01, note='How far apart the pale face and the deep blue are')
+	iceBias: float = _f(0.0, 'Ice bias', 'Colour', -0.5, 0.5, 0.01, note='Positive: paler all over')
 
 	# -- Wax: the hot end --
 	spreadHot: float = _f(2.4, 'Spread ×', 'Wax', 0.2, 8, 0.05, note='How far the wax reaches past the letters at full heat')
@@ -81,22 +108,27 @@ class ThermalSpec:
 	domeHot: float = _f(1.5, 'Dome ×', 'Wax', 0.1, 4, 0.05, note='How far in from the edge the surface curves')
 	glossHot: float = _f(0.7, 'Gloss +', 'Wax', 0, 2, 0.01, note='The shine of the wax')
 	rimHot: float = _f(0.05, 'Rim +', 'Wax', 0, 2, 0.01)
-	coreAmountHot: float = _f(1.0, 'Glow amount', 'Wax', 0, 1, 0.01, note='The soft glow in the middle of the strokes')
-	coreDepthHot: float = _f(0.12, 'Glow depth', 'Wax', 0.01, 0.4, 0.005, note='How far in from the edge the glow is fully reached')
-	coreChroma: float = _f(1.9, 'Glow richness ×', 'Wax', 0.5, 3, 0.05, note='How much more saturated the glow is than the wax')
-	coreLift: float = _f(0.06, 'Glow lift', 'Wax', -0.2, 0.3, 0.005, note='How much lighter the glow is than the wax (Oklab lightness)')
+	waxDepth: float = _f(0.14, 'Glow depth', 'Wax', 0.02, 0.5, 0.005, note='How far in from the edge the inside glow is fully reached (share of the text height)')
 
-	# -- Frost: the cold end --
+	# -- Frost: the cold end, the finish over the ice --
 	solidAt: float = _f(0.65, 'Solid at', 'Frost', 0.2, 1, 0.01, note='How far to full cold the goo is gone and the letters are solid')
-	solidDepth: float = _f(0.03, 'Bevel depth', 'Frost', 0.005, 0.12, 0.0025, note='The bevel of the solid letters')
-	solidSpread: float = _f(0.0, 'Bevel softness', 'Frost', 0, 0.1, 0.0025, note='0 a hard, crisp edge')
-	solidStrength: float = _f(1.15, 'Bevel strength', 'Frost', 0, 3, 0.05)
-	frostAmount: float = _f(0.85, 'Frost amount', 'Frost', 0, 1, 0.01, note='How frosted the surface gets at full cold')
+	frostAmount: float = _f(0.4, 'Frost amount', 'Frost', 0, 1, 0.01, note='How frosted the flat face gets at full cold')
 	frostTint: str = _f('#e6f2ff', 'Frost tint', 'Frost', kind='colour')
 	frostWidth: float = _f(0.07, 'Frost reach', 'Frost', 0.01, 0.4, 0.005, note='How far in from the edge the haze reaches')
 	frostGrain: float = _f(0.5, 'Frost grain', 'Frost', 0, 1, 0.01, note='The fine frosted haze')
 	frostScale: float = _f(0.012, 'Grain size', 'Frost', 0.003, 0.1, 0.001)
-	frostRim: float = _f(0.5, 'Frost rim', 'Frost', 0, 1, 0.01, note='The pale line along the edge')
+	frostRim: float = _f(0.0, 'Frost rim', 'Frost', 0, 1, 0.01, note='The pale line along the edge (the bevel has its own)')
+
+	# -- Bevel: the cut edge of the solid letters: a crisp chamfer, a lit facet and a dark one --
+	solidDepth: float = _f(0.045, 'Chamfer width', 'Bevel', 0.005, 0.12, 0.0025, note='How wide the cut is (share of the text height)')
+	solidSpread: float = _f(0.0, 'Softness', 'Bevel', 0, 0.05, 0.001, note='0 a crisp edge; blur of the facets')
+	solidStrength: float = _f(1.0, 'Strength', 'Bevel', 0, 2, 0.05, note='How much the facets lighten and darken the face')
+	bevelHardness: float = _f(0.9, 'Hardness', 'Bevel', 0, 1, 0.01, note='1 two flat tones (lit, dark), 0 a smooth ramp')
+	bevelFacets: int = _f(0, 'Facets', 'Bevel', 0, 16, 1, 'int', note='0 smooth curves; n cuts each curved edge into n flat facets')
+	bevelAngle: float = _f(125.0, 'Light from (°)', 'Bevel', 0, 360, 1, note='Where the light is: 90 above, 180 left, 125 upper left')
+	bevelLit: float = _f(0.85, 'Lit edge', 'Bevel', 0, 1, 0.01, note='How near white the lit facet gets')
+	bevelShade: float = _f(0.55, 'Dark edge', 'Bevel', 0, 1, 0.01, note='How deep the dark facet gets')
+	bevelLine: float = _f(0.9, 'Edge line', 'Bevel', 0, 1, 0.01, note='The sharp bright line on the lit edge and the dark one opposite')
 
 	# -- Motion: the wax stirs, frost is still --
 	wobbleHot: float = _f(0.006, 'Wobble', 'Motion', 0, 0.1, 0.001, note='How far the wax edge stirs')
@@ -205,13 +237,6 @@ def temperatureColour(temp, low: float, high: float):
 	return fromOklab(np.stack([np.interp(t, pos, lab[:, i]) for i in range(3)], axis=-1))
 
 
-def _oklch(rgb, chroma: float = 1.0, lift: float = 0.0, lightness: float = 1.0):
-	"""`rgb` with its Oklab chroma scaled, its lightness scaled and lifted (all clamped into gamut)."""
-	lab = toOklab(np.asarray(rgb, np.float64))
-	lab = np.array([min(1.0, max(0.0, lab[0] * lightness + lift)), lab[1] * chroma, lab[2] * chroma])
-	return fromOklab(lab)
-
-
 # -- the mapping --
 
 def comfortBand() -> tuple[float, float]:
@@ -261,13 +286,15 @@ def heat(spec: ThermalSpec, temp, low: Optional[float] = None, high: Optional[fl
 class Resolved:
 	"""The result of ``resolve``. ``overrides`` are `TextEffect` field names (goo, plus the ``ink`` the picture is
 	drawn in), ``solid`` the bevel that takes the goo's place when it is cold enough (None while it is still goo),
-	``overlay`` the parameters of ``thermal_overlay``'s frosted sheen and ``motion`` the wobble and float amounts."""
+	``overlay`` the parameters of ``thermal_overlay``'s colour gradient (``gradient``) and frosted sheen (``frost``), ``motion``
+	the wobble and float amounts and ``rond`` the font roundness the outline is built with."""
 	heat: float
 	temperature: float
 	overrides: dict
 	overlay: dict
 	motion: dict
 	solid: Optional[dict] = None
+	rond: Optional[float] = None   # the font's ROND axis for this temperature (None: leave the label's own)
 
 	@property
 	def neutral(self) -> bool:
@@ -283,10 +310,24 @@ def _lerp(a, b, t):
 	return a + (b - a) * t
 
 
-def resolve(spec: ThermalSpec, temp_c: float, low: Optional[float] = None, high: Optional[float] = None, ink=None, base: Optional[dict] = None) -> Resolved:
-	"""Everything the temperature `temp_c` (°C) asks for. `ink` (hex, the label's own colour) is what the scale colour
+def _stops(inkNow, palette, amount: float, contrast: float):
+	"""The three colours of a ramp (low, middle, high) as the palette at `amount` over the label's ink, spread about the
+	middle by `contrast` (Oklab)."""
+	cols = [mixOklab(inkNow, hexToRgb(c), amount) for c in palette]
+	mid = toOklab(cols[1])
+	out = []
+	for position, col in zip((0.0, 0.5, 1.0), cols):
+		lab = mid + (toOklab(col) - mid) * contrast
+		out.append((position, tuple(float(v) for v in fromOklab(lab))))
+	return tuple(out)
+
+
+def resolve(spec: ThermalSpec, temp_c: float, low: Optional[float] = None, high: Optional[float] = None, ink=None, base: Optional[dict] = None,
+            rond: Optional[float] = None) -> Resolved:
+	"""Everything the temperature `temp_c` (°C) asks for. `ink` (hex, the label's own colour) is what the palette
 	replaces; `base` holds the goo's own ``spread``, ``liquidity``, ``viscosity``, ``rim``, ``dome``, ``gloss`` the liquid
-	knobs scale from (`BASE` for any left out). Pure: the same numbers give the same result."""
+	knobs scale from (`BASE` for any left out); `rond` is the label's own ``ROND`` (the spec's ``rond-own``, else 100).
+	Pure: the same numbers give the same result."""
 	low, high = _band(spec, low, high)
 	h = float(heat(spec, temp_c, low, high))
 	if h == 0.0:
@@ -295,15 +336,25 @@ def resolve(spec: ThermalSpec, temp_c: float, low: Optional[float] = None, high:
 	inkRGB = np.array(hexToRgb(ink if ink is not None else DEFAULT_INK))
 	hot, cold = max(h, 0.0), max(-h, 0.0)
 	w = hot or cold   # how far from comfort: 0..1
-	# the label's ink goes to the temperature scale's colour as soon as the temperature leaves the band
+	# Near comfort the app's temperature scale colours the letters; further out the palette takes over, so the ends
+	# are lava and ice and never the scale's pinks and purples.
 	scale = temperatureColour(float(temp_c), low, high)
 	inkNow = mixOklab(inkRGB, scale, spec.colourAmount * float(_smoothstep(0.0, 0.08, w)))
-	overrides: dict = {'ink': rgbToHex(inkNow)}
+	amount = spec.colourAmount * float(_smoothstep(0.0, spec.paletteReach, w))
+	own = float(spec.rondOwn if spec.rondOwn is not None else (rond if rond is not None else 100.0))
+	target = spec.rondHot if hot else spec.rondCold
+	rondNow = float(own + (target - own) * float(_smoothstep(0.0, spec.rondReach, w)))
 	motion: dict = {}
 	overlay: dict = {}
 	solid = None
 
 	if hot:
+		contrast = spec.waxContrast * (0.5 + 0.5 * w)
+		stops = _stops(inkNow, (spec.waxEdge, spec.waxMid, spec.waxCore), amount, 1.0)
+		overlay = {'seed': int(spec.seed), 'heat': h, 'gradient': {
+			'stops': stops, 'angle': float(spec.waxAngle), 'inside': float(spec.waxInside), 'invert': False,
+			'depth': float(spec.waxDepth), 'contrast': float(contrast), 'bias': float(spec.waxBias + 0.12 * (1.0 - w))}}
+		overrides: dict = {'ink': rgbToHex(stops[1][1])}
 		overrides.update(
 			spread=float(b['spread'] * math.exp(math.log(max(spec.spreadHot, 1e-3)) * w)),
 			liquidity=float(np.clip(b['liquidity'] + spec.liquidityHot * w, 0.0, 1.0)),
@@ -311,14 +362,14 @@ def resolve(spec: ThermalSpec, temp_c: float, low: Optional[float] = None, high:
 			dome=float(b['dome'] * math.exp(math.log(max(spec.domeHot, 1e-3)) * w)),
 			gloss=float(np.clip(b['gloss'] + spec.glossHot * w, 0.0, 2.0)),
 			rim=float(np.clip(b['rim'] + spec.rimHot * w, 0.0, 2.0)),
-			core=rgbToHex(_oklch(inkNow, _lerp(1.0, spec.coreChroma, w), spec.coreLift * w)),
-			coreAmount=float(spec.coreAmountHot * _smoothstep(0.0, 0.35, w)),
-			coreDepth=float(spec.coreDepthHot),
+			tone=rgbToHex(mixOklab(stops[0][1], hexToRgb(spec.waxShade), 0.7)),
 		)
 		motion = {'wobble': float(spec.wobbleHot * w), 'wobbleSize': float(spec.wobbleSizeHot),
 		          'wobbleSpeed': float(spec.wobbleSpeedHot * w) if spec.wobbleHot * w > 0 else 0.0,
 		          'hover': float(spec.floatHot * w), 'hoverPeriod': float(spec.floatPeriodHot) if spec.floatHot * w > 0 else BASE['hoverPeriod']}
 	else:
+		stops = _stops(inkNow, (spec.iceDeep, spec.iceMid, spec.iceTop), amount, 1.0)
+		overrides = {'ink': rgbToHex(stops[1][1])}
 		# the goo fades out as it gets cold: less reach, less merging, crisper, until it is gone at `solidAt`
 		fade = 1.0 - float(_smoothstep(0.0, spec.solidAt, w))
 		overrides.update(
@@ -328,15 +379,20 @@ def resolve(spec: ThermalSpec, temp_c: float, low: Optional[float] = None, high:
 			dome=float(b['dome'] * (0.4 + 0.6 * fade)),
 		)
 		frostOn = float(_smoothstep(0.05, 0.95, w))
-		overlay = {'seed': int(spec.seed), 'heat': h, 'frost': {
-			'amount': float(spec.frostAmount * frostOn), 'tint': hexToRgb(spec.frostTint), 'width': float(spec.frostWidth),
-			'grain': float(spec.frostGrain), 'scale': float(spec.frostScale), 'rim': float(spec.frostRim),
-		}} if spec.frostAmount > 0 else {}
+		overlay = {'seed': int(spec.seed), 'heat': h, 'gradient': {
+			'stops': stops, 'angle': float(spec.iceAngle), 'inside': float(spec.iceInside), 'invert': True,
+			'depth': 0.14, 'contrast': float(spec.iceContrast * (0.5 + 0.5 * w)), 'bias': float(spec.iceBias + 0.1 * (1.0 - w))}}
+		if spec.frostAmount > 0:
+			overlay['frost'] = {
+				'amount': float(spec.frostAmount * frostOn), 'tint': hexToRgb(spec.frostTint), 'width': float(spec.frostWidth),
+				'grain': float(spec.frostGrain), 'scale': float(spec.frostScale), 'rim': float(spec.frostRim)}
 		if w >= spec.solidAt:
-			dark = mixOklab(inkNow, hexToRgb('#101c33'), 0.6)
+			dark = mixOklab(stops[0][1], hexToRgb('#04143a'), 0.45)
 			solid = {'depth': float(spec.solidDepth), 'spread': float(spec.solidSpread), 'strength': float(spec.solidStrength),
+			         'hardness': float(spec.bevelHardness), 'facets': int(spec.bevelFacets), 'angle': float(spec.bevelAngle),
+			         'lit': float(spec.bevelLit), 'shade': float(spec.bevelShade), 'line': float(spec.bevelLine),
 			         'color': rgbToHex(dark)}
-	return Resolved(h, float(temp_c), overrides, overlay, motion, solid)
+	return Resolved(h, float(temp_c), overrides, overlay, motion, solid, rondNow)
 
 
 def apply(effect, resolved: Resolved, still: bool = False):

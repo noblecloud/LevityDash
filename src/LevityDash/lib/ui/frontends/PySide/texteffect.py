@@ -482,10 +482,22 @@ class TextEffectLayer:
 		(a value source of the item) when `temperature` may name one; today it is the number written in the key."""
 		return setting.temperature
 
-	def _thermalApply(self) -> None:
+	def _thermalRondSet(self, rond) -> bool:
+		"""Give the item the roundness (`ROND`) this temperature asks for, or None for the label's own. The outline every
+		effect is built from changes with it, so the item lays its text out again (which sets this effect again, now with
+		nothing left to change). True when it did, and this build is stale."""
+		item = self.item
+		if getattr(item, '_thermalRond', None) == rond or not isValid(item) or not hasattr(item, '_thermalRond'):
+			return False
+		item._thermalRond = rond
+		item.updateTransform(reason='thermal-roundness')
+		return True
+
+	def _thermalApply(self) -> bool:
 		"""Lay the thermal look over the effect as written: `self.effect` (and the goo in `self.stack`) become the goo for
 		this temperature, and `self._thermal` what the overlay needs. No `thermal` key, or a comfortable temperature:
-		the effect is the one written, untouched."""
+		the effect is the one written, untouched. True when the roundness changed the outline and the item laid
+		itself out again (that pass built the effect): nothing is left to build here."""
 		base = self._base
 		self._thermal = None
 		if self._stackDerived:   # last time the goo in the stack was the derived one: put back the one as written
@@ -494,15 +506,19 @@ class TextEffectLayer:
 		setting = getattr(base, 'thermal', None) if base is not None else None
 		self.effect = base
 		if setting is None or base.style != 'goo':
-			return
-		resolved = thermallib.resolve(setting.spec, self._thermalTemperature(setting), ink=self._inkHex(), base=thermallib.baseOf(base))
+			return self._thermalRondSet(None)
+		own = getattr(self.item, '_axisSettings', lambda own=False: {})(own=True).get('ROND')
+		resolved = thermallib.resolve(setting.spec, self._thermalTemperature(setting), ink=self._inkHex(), base=thermallib.baseOf(base), rond=own)
 		if resolved.neutral:
-			return
+			return self._thermalRondSet(None)
+		if self._thermalRondSet(resolved.rond):
+			return True
 		derived = thermallib.apply(base, resolved, still=bool(getattr(self.item, '_thermalStill', False)))
 		self.effect = derived
 		self._thermal = resolved
 		self.stack = tuple(derived if e is base else e for e in self._baseStack)
 		self._stackDerived = True
+		return False
 
 	def _thermalInk(self) -> QColor:
 		"""The ink of this goo: the label's, or the thermal gradient's colour for this temperature."""
@@ -575,7 +591,10 @@ class TextEffectLayer:
 	@timed('effect-rebuild')
 	def rebuild(self) -> None:
 		if self._base is not None:
-			self._thermalApply()
+			if self._thermalApply():
+				return
+		elif getattr(self.item, '_thermalRond', None) is not None and self._thermalRondSet(None):
+			return
 		effect, item = self.effect, self.item
 		# A still goo is made on a worker when a change animation covers it, or the host asks (the lab, so a slider
 		# never freezes the window); the old picture stays up until the new one lands.
@@ -608,25 +627,23 @@ class TextEffectLayer:
 			dots = _colonDots(path, h)   # the nodules are drawn over the still, which keeps the dots
 		if effect.style == 'goo' and not effect.wobble and effect.hover <= 0 and (getattr(item, '_changePending', False) or getattr(item, '_effectAsync', False)) and ASYNC_GOO and not self._gpuGoo():
 			self._build_goo_async(path, h, light)
+		elif self._thermal is not None and self._thermal.solid is not None:
+			self._buildThermalSolid(path, h)   # cut ice: its own picture, not the bevel's strips
 		else:
 			getattr(self, f'_build_{effect.style}')(path, h, light)
 		if dots is not None:
 			self._build_orbit(path, dots, h)
-		if self._thermal is not None and self._thermal.solid is not None:
-			self._buildThermalSolid(path, h)
 		self._built = self._lookKey(light)
 
 	def _buildThermalSolid(self, path: QPainterPath, h: float) -> None:
-		"""What a goo that has gone cold adds to its bevel (`_build_bevel`, drawn first): the letters in the scale's colour,
-		under the bevel's strips, and the frosted sheen (`thermal_overlay.layer`) over them as one picture."""
+		"""A goo that has gone cold is cut ice: the letters as one picture (`thermal_overlay.ice`): the ice gradient across
+		each glyph, a crisp chamfer with a lit facet and a dark one, and a light frost on the flat face. Drawn at twice
+		the device resolution and averaged down, so the facet edges are sharp."""
 		import numpy as np
 		from PySide6.QtGui import QImage, QPainter, QPixmap
 		from PySide6.QtWidgets import QGraphicsPixmapItem
 		from LevityDash.lib.ui import thermal_overlay
 		ink = self._thermalInk()
-		self._child(path, QBrush(ink), z=0.05)   # over the label's own colour, under the bevel (z 0.1)
-		if not self._thermal.overlay:
-			return
 		rect = path.boundingRect()
 		pad = 0.04 * h
 		box = rect.adjusted(-pad, -pad, pad, pad)
@@ -634,22 +651,23 @@ class TextEffectLayer:
 		if (scene := self.item.scene()) is not None and scene.views():
 			t = self.item.deviceTransform(scene.views()[0].viewportTransform())
 			scale = math.hypot(t.m11(), t.m12()) or 1.0
+		ss = 2
 		scale = min(scale, math.sqrt(MAX_GOO_PIXELS / max(box.width() * box.height(), 1e-6)))
 		w, hh = max(2, math.ceil(box.width() * scale)), max(2, math.ceil(box.height() * scale))
-		image = QImage(w, hh, QImage.Format.Format_Alpha8)
+		W, H = w * ss, hh * ss
+		image = QImage(W, H, QImage.Format.Format_Alpha8)
 		image.fill(0)
 		painter = QPainter(image)
 		painter.setRenderHint(QPainter.RenderHint.Antialiasing)
-		painter.scale(scale, scale)
+		painter.scale(scale * ss, scale * ss)
 		painter.translate(-box.left(), -box.top())
 		painter.setPen(Qt.PenStyle.NoPen)
 		painter.setBrush(QColor(255, 255, 255))
 		painter.drawPath(path)
 		painter.end()
-		blob = np.frombuffer(image.constBits(), np.uint8).reshape(hh, image.bytesPerLine())[:, :w].astype(np.float32) / 255
-		out = thermal_overlay.layer(blob, h * scale, self._thermal.overlay)
-		if out is None:
-			return
+		blob = np.frombuffer(image.constBits(), np.uint8).reshape(H, image.bytesPerLine())[:, :W].astype(np.float32) / 255
+		out = thermal_overlay.ice(blob, h * scale * ss, self._thermal.overlay, self._thermal.solid)
+		out = out.reshape(hh, ss, w, ss, 4).mean(axis=(1, 3))   # premultiplied, so a plain average is the right downsample
 		rgba = (np.clip(out, 0, 1) * ink.alphaF() * 255 + .5).astype(np.uint8)
 		picture = QImage(rgba.data, w, hh, w * 4, QImage.Format.Format_RGBA8888_Premultiplied).copy()
 		shown = QGraphicsPixmapItem(QPixmap.fromImage(picture), self.item)
@@ -928,8 +946,13 @@ class TextEffectLayer:
 		if not isinstance(blob, np.ndarray):
 			return self._gooLit(ctx, blob, split)
 		H, W = blob.shape
-		rgb = np.empty((H, W, 3), np.float32)
-		rgb[:] = (ink.redF(), ink.greenF(), ink.blueF())
+		rgb = None
+		if ctx.thermal is not None:   # the colour gradient across each glyph (thermal_overlay.base)
+			from LevityDash.lib.ui import thermal_overlay
+			rgb = thermal_overlay.base(blob, px, ctx.thermal.overlay)
+		if rgb is None:
+			rgb = np.empty((H, W, 3), np.float32)
+			rgb[:] = (ink.redF(), ink.greenF(), ink.blueF())
 		if bevel is not None and effect.shading == 'surface' or effect.gloss > 0 or effect.rim > 0 or effect.core is not None:
 			rgb = self._gooSurface(rgb, blob, effect, bevel, px, ctx.tint)
 		elif bevel is not None:

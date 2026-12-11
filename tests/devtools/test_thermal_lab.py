@@ -8,7 +8,7 @@ from LevityDash.lib.ui.thermal import ThermalSpec
 
 def test_every_preset_changes_real_fields_and_resolves_at_both_ends():
 	names = {f.name for f in dataclasses.fields(ThermalSpec)}
-	assert {'Default', 'Lava lamp', 'Hard frost', 'Subtle'} <= set(thermal_lab.PRESETS)
+	assert {'Default', 'Lava lamp', 'Cut ice', 'Subtle'} <= set(thermal_lab.PRESETS)
 	for name, changes in thermal_lab.PRESETS.items():
 		assert set(changes) <= names, name
 		spec = dataclasses.replace(ThermalSpec(), **changes)

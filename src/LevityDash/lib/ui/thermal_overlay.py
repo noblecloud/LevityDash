@@ -1,5 +1,8 @@
-"""The frosted sheen of the cold thermal goo (``lib/ui/thermal.py``). Numpy only, no Qt, so a test can run it and a lab can
-call it.
+"""The look of the thermal goo's surface (``lib/ui/thermal.py``): the colour gradient across each glyph, the frosted sheen and
+the hard-cut ice bevel. Numpy only, no Qt, so a test can run it and a lab can call it.
+
+``base`` is the gradient as a colour for every pixel (the goo is lit over it); ``ice`` makes the whole solid cold letter
+(gradient, chamfer facets, frost) as one picture.
 
 Frost here is a surface finish, not a pattern: a pale tint over the letters, a fine frosted haze that gathers toward the
 edges (a soft fine grain, whiter where it is thin), and a pale line just inside the edge. No flakes, no crystals, no cracks.
@@ -19,7 +22,7 @@ import numpy as np
 
 from LevityDash.lib.ui import goonative as _native
 
-__all__ = ['paint', 'layer', 'sheen', 'vnoise', 'fbm']
+__all__ = ['paint', 'layer', 'sheen', 'vnoise', 'fbm', 'base', 'gradient', 'ice']
 
 _lattices: dict = {}
 _grids: dict = {}
@@ -125,3 +128,129 @@ def layer(blob: np.ndarray, px: float, overlay: dict) -> Optional[np.ndarray]:
 	out[..., :3] = s.colour * a[..., None]
 	out[..., 3] = a
 	return out
+
+
+# -- the colour gradient across each glyph --
+
+def _lut(stops, n: int = 256) -> np.ndarray:
+	"""`n` colours along a ramp of (position, rgb) stops, mixed in Oklab (encoded sRGB, (n, 3))."""
+	from LevityDash.lib.ui.thermal import fromOklab, toOklab
+	pos = np.array([p for p, _ in stops], np.float64)
+	lab = toOklab(np.array([c for _, c in stops], np.float64))
+	t = np.linspace(0.0, 1.0, n)
+	return fromOklab(np.stack([np.interp(t, pos, lab[:, i]) for i in range(3)], axis=-1)).astype(np.float32)
+
+
+def gradient(blob: np.ndarray, px: float, g: dict) -> np.ndarray:
+	"""Where each pixel sits on the glyphs' colour ramp, 0 to 1 (H, W): along the direction `angle` (degrees, 90 up, 270
+	down: the end the heat or the light comes from is 1) across the text's box, blended by `inside` with how deep the pixel
+	is in the letter (deep is 1, or 0 when `invert`), then `contrast` about the middle and `bias`."""
+	H, W = blob.shape
+	solid = blob > 0.5
+	if not solid.any():
+		return np.zeros((H, W), np.float32)
+	rows, cols = np.where(solid.any(axis=1))[0], np.where(solid.any(axis=0))[0]
+	top, bottom, left, right = rows[0], rows[-1] + 1, cols[0], cols[-1] + 1
+	cx, cy = (left + right) / 2.0, (top + bottom) / 2.0
+	a = np.radians(g['angle'])
+	dx, dy = np.cos(a), -np.sin(a)
+	X, Y = _grid(H, W)
+	half = max(1.0, 0.5 * ((right - left) * abs(dx) + (bottom - top) * abs(dy)))
+	s = np.clip(0.5 + 0.5 * ((X - cx) * dx + (Y - cy) * dy) / half, 0.0, 1.0)
+	m = float(g['inside'])
+	if m > 0:
+		deep = np.clip(_inside(blob) / max(1.0, g['depth'] * px), 0.0, 1.0)
+		deep = _native.gaussian(deep, max(1.0, 0.05 * g['depth'] * px)) if g['depth'] * px > 6 else deep
+		deep = deep * deep * (3.0 - 2.0 * deep)
+		if g.get('invert'):
+			deep = 1.0 - deep
+		s = (1.0 - m) * s + m * deep
+	q = 0.5 + (s - 0.5) * g['contrast'] + g['bias']
+	return np.clip(q, 0.0, 1.0).astype(np.float32)
+
+
+def base(blob: np.ndarray, px: float, overlay: dict) -> Optional[np.ndarray]:
+	"""The colour of every pixel of the letters before the light falls on them (H, W, 3, encoded sRGB), from the
+	overlay's ``gradient``; None when it has none (the flat ink stands)."""
+	g = overlay.get('gradient') if overlay else None
+	if not g:
+		return None
+	lut = _lut(g['stops'])
+	q = gradient(blob, px, g)
+	return np.ascontiguousarray(lut[np.rint(q * (len(lut) - 1)).astype(np.int32)])
+
+
+# -- the cold solid letters: gradient face, hard chamfer, frost --
+
+def _mix(a, b, t):
+	return a + (b - a) * t[..., None]
+
+
+def ice(blob: np.ndarray, px: float, overlay: dict, solid: dict) -> np.ndarray:
+	"""The solid cold letters as one picture: premultiplied float RGBA (H, W, 4) of `blob` (the letters' alpha, 0..1) at `px`
+	pixels of text height. The face carries the ice gradient; a crisp chamfer `depth` wide runs round the edge, cut in flat
+	facets: the ones that face the light (`angle`) go bright and the ones that face away go dark with no ramp between them
+	(`hardness`), a thin sharp line on the lit edge and the dark one opposite (`line`), and the flat face gets the frost."""
+	H, W = blob.shape
+	face = base(blob, px, overlay)
+	if face is None:
+		face = np.full((H, W, 3), 0.8, np.float32)
+	din = _inside(blob)
+	wide = max(1.5, solid['depth'] * px)
+	soft = solid['spread'] * px
+	sm = _native.gaussian(din, max(1.0, 0.008 * px))   # smooth enough that a curve's facets do not hatch
+	gy, gx = np.gradient(sm)
+	norm = np.sqrt(gx * gx + gy * gy)
+	norm = np.where(norm < 1e-4, 1.0, norm)
+	ox, oy = -gx / norm, -gy / norm                       # the way the edge faces: out of the letter
+	facets = int(solid['facets'])
+	if facets > 0:
+		step = 2 * np.pi / facets
+		ang = np.round(np.arctan2(oy, ox) / step) * step
+		ox, oy = np.cos(ang), np.sin(ang)
+	a = np.radians(solid['angle'])
+	lit = ox * np.cos(a) + oy * -np.sin(a)                # 1 facing the light, -1 facing away
+	lit = _native.gaussian(lit.astype(np.float32), max(0.8, 0.003 * px))
+	hd = float(solid['hardness'])
+	hard = np.clip(lit * 9.0, -1.0, 1.0)
+	tone = (1.0 - hd) * lit + hd * hard
+	if soft > 0.3:
+		tone = _native.gaussian(tone.astype(np.float32), soft)
+	bevel = np.clip(wide - din + 0.5, 0.0, 1.0)
+	if soft > 0.3:
+		bevel = _native.gaussian(bevel.astype(np.float32), soft * 0.7)
+	bevel = bevel * (blob > 0)
+	strength = float(solid['strength'])
+	brighter = np.clip(tone, 0.0, 1.0) * solid['lit'] * strength
+	darker = np.clip(-tone, 0.0, 1.0) * solid['shade'] * strength
+	# a facet is a flat slope: its colour is the face's at that place, lightened or darkened (Oklab, as the rest)
+	from LevityDash.lib.ui.thermal import fromOklab, toOklab
+	lab = toOklab(face)
+	whiteLab = toOklab(np.array([0.97, 0.99, 1.0]))
+	darkLab = toOklab(np.array(_hexRGB(solid['color'])))
+	lit_lab = lab + (whiteLab - lab) * brighter[..., None]
+	dark_lab = lab + (darkLab - lab) * darker[..., None]
+	facetLab = np.where((tone >= 0)[..., None], lit_lab, dark_lab)
+	out = _mix(face, fromOklab(facetLab).astype(np.float32), bevel)
+	# a thin sharp line along the very edge: bright where the edge faces the light, dark opposite
+	line = solid['line']
+	if line > 0:
+		lw = max(1.0, 0.011 * px)
+		edge = np.clip(1.0 - np.maximum(din - 0.5, 0.0) / lw, 0.0, 1.0) * (blob > 0)
+		bright = edge * np.clip(tone * 1.2, 0.0, 1.0) * line
+		dim = edge * np.clip(-tone * 1.2, 0.0, 1.0) * line
+		out = _mix(out, np.broadcast_to(np.array([1.0, 1.0, 1.0], np.float32), out.shape), bright * 0.9)
+		out = _mix(out, np.broadcast_to(np.array(_hexRGB(solid['color']), np.float32) * 0.55, out.shape), dim * 0.85)
+	frost = overlay.get('frost') if overlay else None
+	if frost and frost['amount'] > 0:
+		sh = sheen(blob, px, frost, int(overlay.get('seed', 0)))
+		out = _mix(out, sh.colour, sh.alpha * (1.0 - bevel))
+	rgba = np.empty((H, W, 4), np.float32)
+	rgba[..., :3] = np.clip(out, 0.0, 1.0) * blob[..., None]
+	rgba[..., 3] = blob
+	return rgba
+
+
+def _hexRGB(value):
+	from LevityDash.lib.ui.thermal import hexToRgb
+	return hexToRgb(value)

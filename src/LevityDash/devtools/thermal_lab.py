@@ -17,7 +17,7 @@ dataclass fields' metadata (`dataclasses.fields`): a slider for a number, a colo
 number may be left out (the comfort band). Each tab has *Reset group*. The ``Goo`` tab is the base look the thermal one
 starts from (Allo Variable wght 900 ROND 100, depth .015, spread .015, rim .11, dome .155).
 
-- Presets: Default, Lava lamp, Hard frost, Subtle.
+- Presets: Default, Lava lamp, Cut ice, Subtle.
 - Copy YAML / Save YAML write the label with its ``text-effect`` (only what differs from the defaults); Save PNG writes the
   stage at 2x in full colour; Filmstrip PNG writes the thermometer sweep, -30 to 50 C, as a grid of frames.
 - The status line shows the render time and which path made the goo: GPU (googpu.py, a comfortable or hot temperature), CPU
@@ -90,10 +90,10 @@ BASE = {'text': '72°', 'font': 'Allo Variable', 'wght': 900, 'rond': 100, 'colo
 #: Looks to start from: the fields of `ThermalSpec` they change (by their dataclass names).
 PRESETS = {
 	'Default': {},
-	'Lava lamp': {'spreadHot': 4.0, 'liquidityHot': 0.45, 'viscosityHot': 0.4, 'glossHot': 0.9, 'coreAmountHot': 1.0, 'coreChroma': 2.0,
+	'Lava lamp': {'spreadHot': 4.0, 'liquidityHot': 0.45, 'viscosityHot': 0.4, 'glossHot': 0.9, 'waxContrast': 1.4, 'waxInside': 0.65,
 	              'wobbleHot': 0.01, 'hotAbove': 14.0},
-	'Hard frost': {'solidAt': 0.55, 'solidDepth': 0.04, 'solidStrength': 1.4, 'frostAmount': 0.9, 'frostGrain': 0.8, 'frostRim': 0.8, 'coldBelow': 16.0},
-	'Subtle': {'spreadHot': 1.8, 'glossHot': 0.35, 'coreAmountHot': 0.4, 'solidAt': 0.95, 'frostAmount': 0.35, 'colourAmount': 0.6, 'wobbleHot': 0.0},
+	'Cut ice': {'solidAt': 0.55, 'solidDepth': 0.055, 'solidStrength': 1.3, 'bevelHardness': 1.0, 'bevelFacets': 8, 'frostAmount': 0.25, 'coldBelow': 16.0},
+	'Subtle': {'spreadHot': 1.8, 'glossHot': 0.35, 'waxContrast': 0.7, 'solidAt': 0.95, 'frostAmount': 0.2, 'colourAmount': 0.6, 'wobbleHot': 0.0},
 }
 
 

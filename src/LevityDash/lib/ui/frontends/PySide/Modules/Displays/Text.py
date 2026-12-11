@@ -336,7 +336,7 @@ class Text(QGraphicsPathItem):
 			font.setPointSize(self.fontSize)
 		if self._tabular or self._numberAlign or self._fontAxes is not None:
 			self._enableTabular(font)
-		if self._fontAxes is not None:
+		if self._fontAxes is not None or self._thermalRond is not None:
 			self._applyAxes(font)
 		if self._italic:
 			font.setItalic(True)
@@ -356,12 +356,20 @@ class Text(QGraphicsPathItem):
 		except (AttributeError, TypeError, ValueError):
 			pass
 
-	def _axisSettings(self) -> dict:
-		"""What `font-axes` sets for the value now shown: `{tag: setting}` and `corner` (em)."""
+	#: The roundness (`ROND`) a thermal goo asks for at its temperature (`TextEffectLayer._thermalApply`), laid over what
+	#: `font-axes` set. None: the label's own. It changes the glyph outline itself, so every effect is built from it.
+	_thermalRond: Optional[float] = None
+
+	def _axisSettings(self, own: bool = False) -> dict:
+		"""What `font-axes` sets for the value now shown: `{tag: setting}` and `corner` (em). `own` leaves out the
+		thermal roundness laid over it."""
 		try:
-			return self._fontAxes.resolve(self.value)
+			settings = self._fontAxes.resolve(self.value)
 		except (AttributeError, TypeError, ValueError):
-			return {}
+			settings = {}
+		if self._thermalRond is not None and not own:
+			settings = {**settings, 'ROND': self._thermalRond}
+		return settings
 
 	def _applyAxes(self, font: QFont):
 		"""The variable-font axes `font-axes` sets for the value now shown (`lib/ui/font_axes.py`). A static font
@@ -1471,6 +1479,7 @@ class Text(QGraphicsPathItem):
 			self._decimalRatio(self.font()),
 			self._decimalAlign,
 			self._numberColumn() if self._numberAlign else None,
+			self._thermalRond,
 		)
 
 	def refresh(self):
