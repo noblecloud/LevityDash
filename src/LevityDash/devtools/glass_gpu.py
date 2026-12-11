@@ -188,6 +188,9 @@ class GpuGround(QOpenGLWidget):
 		self.ok = False
 		self.error = ''
 		self.faces = {}  # card -> (QImage key, QOpenGLTexture)
+		import collections, time
+		self._clock = time.perf_counter
+		self.frames = collections.deque(maxlen=240)  # (start, paint ms, gpu cards)
 
 	def initializeGL(self):
 		try:
@@ -241,6 +244,16 @@ class GpuGround(QOpenGLWidget):
 		return hit[1]
 
 	def paintGL(self):
+		start = self._clock()
+		self._paint()
+		self.context().functions().glFlush()
+		self.frames.append((start, (self._clock() - start) * 1000, sum(1 for c in self.items() if hasattr(c, 'gl'))))
+		if self.continuous:
+			self.update()
+
+	continuous = False
+
+	def _paint(self):
 		f = self.context().functions()
 		if not self.ok:
 			f.glClearColor(0.3, 0, 0, 1)

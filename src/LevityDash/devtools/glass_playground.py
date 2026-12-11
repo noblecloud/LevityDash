@@ -131,6 +131,7 @@ class OurCard(QWidget):
 	def deliver(self, image, ms, low):
 		self.busy = False
 		self.face, self.ms = image, ms
+		self.window().metrics.face(ms)
 		self.update()
 		if self.window().gl is not None:
 			self.window().gl.update()
@@ -255,6 +256,72 @@ class NativeCard(QWidget):
 
 	def mouseReleaseEvent(self, e):
 		self.press = None
+
+
+class Metrics(QWidget):
+	"""Live numbers and a small graph: frames per second and the GPU layer's paint time, and the CPU cards' face
+	times. Polls four times a second; with no frames for half a second it says idle."""
+
+	def __init__(self, playground):
+		super().__init__()
+		self.playground = playground
+		self.setMinimumHeight(150)
+		self.faces = []  # (time, ms) of CPU faces
+		self.timer = QTimer(self, interval=250, timeout=self.update)
+		self.timer.start()
+
+	def face(self, ms):
+		self.faces.append((time.perf_counter(), ms))
+		self.faces = self.faces[-240:]
+
+	def paintEvent(self, e):
+		p = QPainter(self)
+		p.setRenderHint(QPainter.RenderHint.Antialiasing)
+		r = self.rect().adjusted(0, 34, -1, -1)
+		p.fillRect(r, QColor(24, 24, 28))
+		now = time.perf_counter()
+		gl = self.playground.gl
+		frames = list(gl.frames) if gl is not None else []
+		recent = [f for f in frames if now - f[0] < 2.0]
+		if len(recent) > 1 and now - recent[-1][0] < 0.5:
+			span = recent[-1][0] - recent[0][0]
+			fps = (len(recent) - 1) / span if span > 0 else 0
+			paint = sum(f[1] for f in recent) / len(recent)
+			line1 = f'GPU layer: {fps:.0f} fps, paint {paint:.1f} ms, {recent[-1][2]} GPU cards'
+		else:
+			line1 = 'GPU layer: idle (drag a card, or tick continuous)' if gl is not None else 'GPU layer: off'
+		faces = [f for f in self.faces if now - f[0] < 5.0]
+		line2 = f'CPU faces: last {faces[-1][1]:.0f} ms, mean {sum(f[1] for f in faces) / len(faces):.0f} ms' if faces else 'CPU faces: none in the last 5 s'
+		p.setPen(self.palette().text().color())
+		p.drawText(0, 12, line1)
+		p.drawText(0, 28, line2)
+		# graph: last 120 frame intervals (pink, ms) and paint times (green, ms), CPU faces (amber dots); 0..50 ms
+		top = 50.0
+		def ypos(ms):
+			return r.bottom() - min(ms, top) / top * r.height()
+		p.setPen(QPen(QColor(70, 70, 80), 1, Qt.PenStyle.DotLine))
+		for ms in (16.7, 33.3):
+			p.drawLine(r.left(), int(ypos(ms)), r.right(), int(ypos(ms)))
+			p.drawText(r.right() - 30, int(ypos(ms)) - 2, f'{ms:.0f}ms')
+		tail = frames[-121:]
+		n = max(1, len(tail) - 1)
+		def xpos(i):
+			return r.left() + i / 120 * r.width()
+		p.setPen(QPen(QColor(255, 120, 200), 1.5))
+		for i in range(1, len(tail)):
+			a = (tail[i - 1][0] - tail[i - 2][0]) * 1000 if i > 1 else None
+			b = (tail[i][0] - tail[i - 1][0]) * 1000
+			if a is not None:
+				p.drawLine(int(xpos(i - 1)), int(ypos(a)), int(xpos(i)), int(ypos(b)))
+		p.setPen(QPen(QColor(120, 220, 120), 1.5))
+		for i in range(1, len(tail)):
+			p.drawLine(int(xpos(i - 1)), int(ypos(tail[i - 1][1])), int(xpos(i)), int(ypos(tail[i][1])))
+		p.setPen(Qt.PenStyle.NoPen)
+		p.setBrush(QColor(240, 180, 60))
+		for t, ms in faces:
+			p.drawEllipse(QPoint(int(r.right() - (now - t) / 5.0 * r.width()), int(ypos(ms))), 2, 2)
+		p.setPen(QColor(160, 160, 170))
+		p.drawText(r.left() + 4, r.top() + 12, 'pink frame gap · green GPU paint · amber CPU face (ms)')
 
 
 class GpuCard(QWidget):
@@ -392,10 +459,15 @@ class Playground(QWidget):
 			b.clicked.connect(fn)
 			buttons.addWidget(b)
 		self.form.addRow(buttons)
+		self.continuous = QCheckBox('continuous redraw (max fps)')
+		self.continuous.toggled.connect(self.setContinuous)
+		self.form.addRow(self.continuous)
+		self.metrics = Metrics(self)
+		self.form.addRow(self.metrics)
 		self.statusLabel = QLabel('')
 		self.statusLabel.setWordWrap(True)
 		self.form.addRow(self.statusLabel)
-		self.panel.setFixedWidth(300)
+		self.panel.setFixedWidth(340)
 		row = QHBoxLayout(self)
 		row.setContentsMargins(0, 0, 0, 0)
 		row.addWidget(self.stage)
@@ -479,6 +551,11 @@ class Playground(QWidget):
 		c.deleteLater()
 		self.current = None
 		self.title.setText('Select a card')
+
+	def setContinuous(self, on):
+		if self.gl is not None:
+			self.gl.continuous = on
+			self.gl.update()
 
 	def status(self, text):
 		self.statusLabel.setText(text)
