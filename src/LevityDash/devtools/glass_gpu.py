@@ -12,6 +12,7 @@ OpenGL 4.1 core (macOS's newest; on a Mac Qt runs it on Metal underneath), throu
 import math
 
 import numpy as np
+
 from PySide6.QtGui import QImage, QSurfaceFormat
 from PySide6.QtOpenGL import QOpenGLShader, QOpenGLShaderProgram, QOpenGLTexture, QOpenGLVertexArrayObject
 from PySide6.QtOpenGLWidgets import QOpenGLWidget
@@ -52,6 +53,7 @@ uniform vec4 uSplit;       // dispersion, middle dispersion, saturate, blur shar
 uniform vec4 uTint;        // rgb, amount
 uniform vec4 uLook;        // haze, shine, light x, light y
 uniform float uFlip;       // 1: the ground is a framebuffer (stored bottom up)
+uniform float uSnell[257]; // the card's edge table
 out vec4 color;
 
 const vec3 LUMA = vec3(0.2126, 0.7152, 0.0722);
@@ -69,14 +71,11 @@ vec3 groundAt(vec2 s, float lod) {
     return textureLod(uGround, uv, lod).rgb;
 }
 
-// Snell through a convex squircle bevel (glass.snellProfile): landing offset in bevel widths at x (0 rim .. 1 flat).
+// Snell through the bevel (glass.snellProfile, per card: glass.edgeTable): landing offset in bevel widths at x (0 rim .. 1 flat).
 float snell(float x) {
-    float u = 1.0 - clamp(x, 0.0, 1.0);
-    float u4 = u * u * u * u;
-    float slope = u * u * u * pow(max(1.0 - u4, 1e-9), -0.75);
-    float a = atan(slope);
-    float b = asin(sin(a) / 1.5);
-    return tan(a - b) * (0.3 + pow(max(1.0 - u4, 0.0), 0.25));
+    float t = clamp(x, 0.0, 1.0) * 256.0;
+    int i = min(int(t), 255);
+    return mix(uSnell[i], uSnell[i + 1], t - float(i));
 }
 
 void main() {
@@ -172,6 +171,18 @@ GL_TEXTURE_2D = 0x0DE1
 GL_TEXTURE_MIN_FILTER = 0x2801
 GL_LINEAR_MIPMAP_LINEAR = 0x2703
 GL_TEXTURE0 = 0x84C0
+
+
+_glass = None
+
+
+def _edgeTable(edge):
+	"""glass.edgeTable, with glass.py loaded by path as `glass_checker` does (importing the LevityDash package would build the app's config)."""
+	global _glass
+	if _glass is None:
+		import glass_checker
+		_glass = glass_checker.load()
+	return _glass.edgeTable(edge)
 
 
 class GpuGround(QOpenGLWidget):
@@ -333,6 +344,8 @@ class GpuGround(QOpenGLWidget):
 		p.setUniformValue(loc('uTint'), *(float(c) for c in s.tint), float(s.tintAmount))
 		lx, ly = s.light
 		p.setUniformValue(loc('uLook'), float(s.haze), float(s.shine), float(lx), float(ly))
+		table = np.ascontiguousarray(_edgeTable(s.edge), dtype=np.float32)
+		p.setUniformValueArray(loc('uSnell'), table, len(table), 1)
 		f.glEnable(GL_BLEND)
 		f.glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA)
 		f.glDrawArrays(GL_TRIANGLES, 0, 3)

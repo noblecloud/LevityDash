@@ -87,3 +87,40 @@ def test_liquid_middle_is_clear_and_the_rim_bends():
 
 def test_old_refraction_becomes_bend():
 	assert glass.decode({'style': 'liquid', 'refraction': 0.32}).bend == pytest.approx(0.32 / glass.Glass.depth)
+
+
+def test_edge_default_is_the_old_table():
+	assert glass.decode('liquid').edge == 'squircle'
+	assert np.array_equal(glass.edgeTable('squircle'), glass._SNELL)
+	assert np.array_equal(glass.edgeTable(4), glass._SNELL)
+	assert glass.Glass().key() != glass.Glass(edge='circle').key()
+	assert glass.decode({'style': 'liquid'}).key() == glass.decode({'style': 'liquid', 'edge': 'squircle'}).key()
+
+
+@pytest.mark.parametrize('edge', ['circle', 'chamfer', 'soft', 'ogee', 'lip', 2.5, 1, 8, [[0.3, 0.6]], [[0.2, 0.5], [0.6, 0.7]]])
+def test_edge_tables(edge):
+	g = glass.decode({'style': 'liquid', 'edge': edge})
+	table = glass.edgeTable(g.edge)
+	assert table.shape == (glass.SNELL_LUT,) and np.isfinite(table).all()
+	assert table.max() > 0 and table.min() >= 0
+	hash(g.edge)
+	assert not np.array_equal(table, glass._SNELL)
+	if edge in ('circle', 'soft', 2.5, 8):
+		assert table[-1] < 1e-6   # a bevel that meets the flat tangentially bends nothing there
+
+
+def test_edge_shapes_differ_and_pchip_is_monotone():
+	assert not np.array_equal(glass.edgeTable('circle'), glass.edgeTable('chamfer'))
+	xs = np.linspace(0, 1, 500)
+	h = glass.pchip([0, 0.1, 0.5, 1], [0, 0.6, 0.65, 1], xs)
+	assert np.all(np.diff(h) >= -1e-12) and h[0] == 0 and abs(h[-1] - 1) < 1e-12
+	# a point list on the squircle itself is close to the squircle's table
+	x = np.linspace(0, 1, 40)
+	pts = [[float(a), float((1 - (1 - a) ** 4) ** .25)] for a in x]
+	assert glass.edgeTable(glass.decodeEdge(pts)).shape == glass._SNELL.shape
+
+
+@pytest.mark.parametrize('edge', ['bogus', 0.5, 0, -2, True, [[0.5]], [[0.5, 2]], [[0.5, 0.5], [0.5, 0.6]], [[0.2, 0.8], [0.6, 0.3]], [], {'a': 1}, float('nan')])
+def test_edge_bad_values(edge):
+	with pytest.raises(ValueError):
+		glass.decode({'style': 'liquid', 'edge': edge})

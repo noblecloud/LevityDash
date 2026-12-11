@@ -44,6 +44,9 @@ PARAMS = (  # name, low, high, step, tooltip
 )
 
 
+EDGE_NAMES = list(glass.EDGES)
+
+
 def badge(p, rect, text, colour):
 	"""A small tag in the top left of a card: which renderer draws it."""
 	p.save()
@@ -435,6 +438,15 @@ class Playground(QWidget):
 			label.setToolTip(tip)
 			self.form.addRow(label, s)
 			self.sliders[name] = (s, lo, step)
+		self.edge = QComboBox()
+		self.edge.addItems([*EDGE_NAMES, 'exponent'])
+		self.edge.currentIndexChanged.connect(self.setEdge)
+		self.form.addRow('edge', self.edge)
+		self.exponent = QSlider(Qt.Orientation.Horizontal)
+		self.exponent.setRange(10, 80)   # 1.0 .. 8.0
+		self.exponent.setValue(40)
+		self.exponent.valueChanged.connect(self.setEdge)
+		self.form.addRow('edge exponent', self.exponent)
 		self.squircle = QCheckBox('squircle corners')
 		self.squircle.toggled.connect(self.setSquircle)
 		self.form.addRow(self.squircle)
@@ -580,6 +592,17 @@ class Playground(QWidget):
 				s.blockSignals(True)
 				s.setValue(int(round((getattr(card.style, name) - lo) / step)) if hasattr(card.style, name) else 0)
 				s.blockSignals(False)
+			edge = getattr(card.style, 'edge', 'squircle')
+			self.edge.blockSignals(True)
+			self.exponent.blockSignals(True)
+			if isinstance(edge, str):
+				self.edge.setCurrentIndex(EDGE_NAMES.index(edge))
+			else:
+				self.edge.setCurrentIndex(len(EDGE_NAMES))
+				if isinstance(edge, float):
+					self.exponent.setValue(int(round(edge * 10)))
+			self.edge.blockSignals(False)
+			self.exponent.blockSignals(False)
 			self.squircle.blockSignals(True)
 			self.squircle.setChecked(card.squircle)
 			self.squircle.blockSignals(False)
@@ -598,6 +621,14 @@ class Playground(QWidget):
 		c = self.current
 		if isinstance(c, (OurCard, GpuCard)) and c.style.style == 'liquid':
 			c.style = replace(c.style, **{name: value})
+			c.schedule(low=False)
+
+	def setEdge(self, *_):
+		c = self.current
+		if isinstance(c, (OurCard, GpuCard)) and c.style.style == 'liquid':
+			i = self.edge.currentIndex()
+			edge = EDGE_NAMES[i] if i < len(EDGE_NAMES) else self.exponent.value() / 10
+			c.style = replace(c.style, edge=glass.decodeEdge(edge))
 			c.schedule(low=False)
 
 	def setSquircle(self, on):

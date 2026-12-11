@@ -10,6 +10,7 @@ lit rim and a reflection of what is just outside (see `_liquid`).
 """
 from __future__ import annotations
 
+import functools
 import math
 import os
 from dataclasses import dataclass, field
@@ -49,10 +50,11 @@ class Glass:
 	light: tuple[float, float] = (-0.672, -0.740)              # screen direction toward the light (y down); the rim facing it shines. Set from the sun by the card
 	color: tuple[float, float, float] = (1.0, 1.0, 1.0)       # the sky's light (`light.sky`): the rim shines in it and the haze leans to it
 	haze: float = 0.0                                         # liquid: milky haze, thickest at the rim and the top, fading to clear inside
+	edge: Any = 'squircle'                                    # liquid: the bevel's cross-section (`decodeEdge`): a name, a superellipse exponent or a tuple of (x, h) points
 	rain: Any = field(default=None, compare=False)            # rain on the pane (`lib/ui/rainglass.py`): None, 'auto' (the live rain rate) or a fixed 0..1; not part of the face
 
 	def key(self) -> tuple:
-		return (self.style, self.tint, self.tintAmount, self.blur, self.refraction, self.shine, self.depth, self.bend, self.dispersion, self.saturate, self.zoom, self.haze, self.light, self.color, self.middleDispersion)
+		return (self.style, self.tint, self.tintAmount, self.blur, self.refraction, self.shine, self.depth, self.bend, self.dispersion, self.saturate, self.zoom, self.haze, self.light, self.color, self.middleDispersion, self.edge)
 
 
 SNELL_INDEX = 1.5   # glass
@@ -60,22 +62,134 @@ SNELL_BASE = 0.3    # the slab under the bevel, in bevel widths
 SNELL_LUT = 257
 
 
-def snellProfile(n: int = SNELL_LUT, index: float = SNELL_INDEX, base: float = SNELL_BASE) -> np.ndarray:
+def snellProfile(n: int = SNELL_LUT, index: float = SNELL_INDEX, base: float = SNELL_BASE, edge: Any = 'squircle') -> np.ndarray:
 	"""How far a ray that goes straight down through the bevel lands from where it went in, in bevel widths, at `n`
 	steps from the rim (0) to the flat (1).
 
-	The bevel's height is a convex squircle, h(x) = (1 - (1 - x)^4)^(1/4) (the surface Apple's glass is drawn with, and
-	kube.io's), as high as it is wide. The ray meets the surface at angle a = atan(h'(x)) to the normal, enters glass of
+	The bevel's height is a convex squircle by default, h(x) = (1 - (1 - x)^4)^(1/4) (the surface Apple's glass is drawn with, and
+	kube.io's), as high as it is wide; `edge` picks another cross-section (`decodeEdge`). The ray meets the surface at angle a = atan(h'(x)) to the normal, enters glass of
 	`index` and bends to b = asin(sin a / index); it then runs through the glass under that point, `base + h(x)` thick,
 	and leaves `tan(a - b)` of that to the side, toward the middle. It is steepest at the rim and nil on the flat,
 	with no fitted curve: the refraction follows from the shape and the index."""
+	edge = decodeEdge(edge)
 	x = np.linspace(0.0, 1.0, n)
 	u = 1.0 - x
-	with np.errstate(divide='ignore', invalid='ignore'):
-		slope = u**3 * (1.0 - u**4) ** -.75
+	if edge == 'squircle':
+		with np.errstate(divide='ignore', invalid='ignore'):
+			slope = u**3 * (1.0 - u**4) ** -.75
+		height = (1.0 - u**4) ** .25
+	else:
+		height, slope = _edgeShape(edge, x)
 	a = np.arctan(np.nan_to_num(slope, posinf=1e9))
 	b = np.arcsin(np.sin(a) / index)
-	return (np.tan(a - b) * (base + (1.0 - u**4) ** .25)).astype(np.float64)
+	return (np.tan(a - b) * (base + height)).astype(np.float64)
+
+
+#: Named bevel cross-sections: a superellipse exponent, or one of the curves below. x runs 0 at the rim to 1 at the flat, h is the height.
+EDGES: dict[str, Any] = {
+	'squircle': 4.0,   # the default: steep at the rim, then an even roll onto the flat
+	'soft': 3.0,       # a gentler squircle
+	'circle': 2.0,     # a quarter circle
+	'chamfer': 1.0,    # a straight 45 degree ramp, h = x
+	'ogee': 'ogee',    # an S: lies flat at the rim, steepens, flattens again (smoothstep)
+	'lip': ((0.0, 0.0), (0.12, 0.45), (0.4, 0.62), (1.0, 1.0)),   # a quick step at the rim, then a long shallow ramp
+}
+EDGE_GRID = 4097
+
+
+def decodeEdge(value: Any) -> Any:
+	"""A hashable edge: a name from `EDGES` (``squircle``, ``soft``, ``circle``, ``chamfer``, ``ogee``, ``lip``), a superellipse
+	exponent n >= 1 (h = (1 - (1 - x)^n)^(1/n); 4 is the squircle, 2 a circle, 1 a ramp) or a list of ``[x, h]`` points from
+	the rim to the flat, 0 to 1 each, joined by a monotone cubic through (0, 0) and (1, 1). Raises ValueError otherwise."""
+	if isinstance(value, str):
+		name = value.strip().casefold()
+		if name not in EDGES:
+			raise ValueError(f'glass edge {value!r} is not one of {", ".join(EDGES)}, an exponent from 1 up or a list of [x, h] points')
+		return name
+	if isinstance(value, bool) or value is None:
+		raise ValueError(f'glass edge {value!r} is not one of {", ".join(EDGES)}, an exponent from 1 up or a list of [x, h] points')
+	if isinstance(value, (int, float)):
+		number = float(value)
+		if not math.isfinite(number) or number < 1.0:
+			raise ValueError(f'glass edge exponent must be a number from 1 up, not {value!r}')
+		return 'squircle' if number == 4.0 else number
+	if isinstance(value, (list, tuple)):
+		points = []
+		for point in value:
+			if not isinstance(point, (list, tuple)) or len(point) != 2 or any(isinstance(c, (bool, str)) for c in point):
+				raise ValueError(f'glass edge points are [x, h] pairs, not {point!r}')
+			x, h = float(point[0]), float(point[1])
+			if not (0.0 <= x <= 1.0 and 0.0 <= h <= 1.0):
+				raise ValueError(f'glass edge point {point!r} must have x and h between 0 and 1')
+			points.append((x, h))
+		if len(points) < 1:
+			raise ValueError('glass edge needs at least one [x, h] point')
+		points.sort()
+		xs = [p[0] for p in points]
+		if len(set(xs)) != len(xs):
+			raise ValueError('glass edge points must have different x')
+		if any(b[1] < a[1] for a, b in zip(points, points[1:])):
+			raise ValueError('glass edge heights must not fall from the rim to the flat')
+		points = [p for p in points if 0.0 < p[0] < 1.0]
+		return ((0.0, 0.0), *points, (1.0, 1.0))
+	raise ValueError(f'glass edge {value!r} is not one of {", ".join(EDGES)}, an exponent from 1 up or a list of [x, h] points')
+
+
+def pchip(xs, ys, x) -> np.ndarray:
+	"""Monotone piecewise cubic Hermite interpolation (Fritsch-Carlson, as scipy's PchipInterpolator) of the points (xs, ys) at x."""
+	xs = np.asarray(xs, np.float64)
+	ys = np.asarray(ys, np.float64)
+	x = np.asarray(x, np.float64)
+	h = np.diff(xs)
+	delta = np.diff(ys) / h
+	d = np.zeros_like(ys)
+	if len(xs) == 2:
+		d[:] = delta[0]
+	else:
+		for i in range(1, len(xs) - 1):
+			if delta[i - 1] * delta[i] > 0:
+				w1 = 2 * h[i] + h[i - 1]
+				w2 = h[i] + 2 * h[i - 1]
+				d[i] = (w1 + w2) / (w1 / delta[i - 1] + w2 / delta[i])
+		for end, (h0, h1, d0, d1) in ((0, (h[0], h[1], delta[0], delta[1])), (-1, (h[-1], h[-2], delta[-1], delta[-2]))):
+			v = ((2 * h0 + h1) * d0 - h0 * d1) / (h0 + h1)
+			if np.sign(v) != np.sign(d0):
+				v = 0.0
+			elif np.sign(d0) != np.sign(d1) and abs(v) > 3 * abs(d0):
+				v = 3 * d0
+			d[end] = v
+	i = np.clip(np.searchsorted(xs, x, side='right') - 1, 0, len(xs) - 2)
+	t = (x - xs[i]) / h[i]
+	t2, t3 = t * t, t * t * t
+	return ((2 * t3 - 3 * t2 + 1) * ys[i] + (t3 - 2 * t2 + t) * h[i] * d[i] + (-2 * t3 + 3 * t2) * ys[i + 1] + (t3 - t2) * h[i] * d[i + 1])
+
+
+def _edgeShape(edge: Any, x: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+	"""The bevel's height and slope at `x` for a decoded, non-default edge. Exponents are exact; curves are worked on a fine grid."""
+	edge = EDGES.get(edge, edge) if isinstance(edge, str) else edge
+	if isinstance(edge, float):
+		u = 1.0 - x
+		with np.errstate(divide='ignore', invalid='ignore'):
+			slope = u ** (edge - 1.0) * (1.0 - u ** edge) ** (1.0 / edge - 1.0)
+		return (1.0 - u ** edge) ** (1.0 / edge), slope
+	grid = np.linspace(0.0, 1.0, EDGE_GRID)
+	if edge == 'ogee':
+		fine = grid * grid * (3.0 - 2.0 * grid)
+	else:
+		fine = pchip([p[0] for p in edge], [p[1] for p in edge], grid)
+	return np.interp(x, grid, fine), np.interp(x, grid, np.gradient(fine, grid))
+
+
+@functools.lru_cache(maxsize=64)
+def _edgeTable(edge: Any) -> np.ndarray:
+	table = snellProfile(edge=edge)
+	table.flags.writeable = False
+	return table
+
+
+def edgeTable(edge: Any = 'squircle') -> np.ndarray:
+	"""The `SNELL_LUT` landing offsets for an edge (cached per edge; read only)."""
+	return _edgeTable(decodeEdge(edge))
 
 
 _SNELL = snellProfile()
@@ -107,6 +221,8 @@ def decode(value: Any) -> Glass | None:
 			if number < 0:
 				raise ValueError(f'glass {key} cannot be negative')
 			fields[name] = number
+	if 'edge' in value:
+		fields['edge'] = decodeEdge(value['edge'])
 	if value.get('rain') not in (None, False, 'off', 'none'):
 		rain = value['rain']
 		if rain is True or str(rain).casefold() == 'auto':
@@ -313,7 +429,7 @@ def _liquid(big, pad, w, h, rad, sdf, glass: Glass, short, squircle, collect: Op
 			return fast
 	# How far in the ground is drawn: a ray straight down through the squircle bevel, bent by Snell's law
 	# (`snellProfile`), scaled by `bend`. The corners need no boost: the profile already bends them from both sides.
-	pull = min(glass.bend, 1.0) * depth * np.interp(x, np.linspace(0, 1, SNELL_LUT), _SNELL).astype(np.float32)
+	pull = min(glass.bend, 1.0) * depth * np.interp(x, np.linspace(0, 1, SNELL_LUT), edgeTable(glass.edge)).astype(np.float32)
 	channels = []
 	# The bevel is the clear part of the pane and the flat middle is the frosted part: the magnified ground inside the
 	# bevel is read from the sharp picture, and the frost fades in as the surface flattens out. Sampling the blurred
@@ -396,7 +512,7 @@ def _liquidNative(big, soft, pad, w, h, sdf, glass: Glass, short, depth, zoom, g
 	keep = [np.ascontiguousarray(a, dtype=np.float32) for a in (big, soft, fx, fy, x, ox, oy, into, sdf, rimLight, hairline)]
 	params = np.array([depth, glass.bend, glass.dispersion, zoom, glass.saturate, glass.tintAmount, glass.haze, glass.shine, short,
 	                   *glass.tint, *glass.color, *glass.light, HAZE_COLOR,
-	                   float(SNELL_LUT), glass.middleDispersion, *_SNELL], dtype=np.float64)
+	                   float(SNELL_LUT), glass.middleDispersion, *edgeTable(glass.edge)], dtype=np.float64)
 	if rust is not None:
 		# One call: rayon spreads the rows over every core and the GIL is released for the whole of it.
 		return rust.liquid_face(keep[0], keep[1], pad, *keep[2:], params)
