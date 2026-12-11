@@ -18,7 +18,9 @@ from dataclasses import replace
 from pathlib import Path
 
 import numpy as np
-from PySide6.QtCore import QPoint, QRect, Qt, QTimer
+from concurrent.futures import ThreadPoolExecutor
+
+from PySide6.QtCore import QObject, QPoint, QRect, Qt, QTimer, Signal
 from PySide6.QtGui import QColor, QImage, QPainter, QPen
 from PySide6.QtWidgets import (QApplication, QPushButton, QCheckBox, QComboBox, QFormLayout, QHBoxLayout, QLabel, QSlider, QWidget,
                                QVBoxLayout)
@@ -63,6 +65,7 @@ class Ground(QWidget):
 		self.scale = scale
 		array = glass_checker.grid(int(w * scale), int(h * scale), 40 * scale, line=2 * scale)
 		self.array = array
+		self.arrayLo = array.reshape(int(h * scale) // 2, 2, int(w * scale) // 2, 2, 3).mean(axis=(1, 3)).astype(np.float32) if scale % 2 == 0 and scale >= 2 else None
 		pixels = np.ascontiguousarray((array * 255 + .5).astype(np.uint8))
 		self.image = QImage(pixels.data, pixels.shape[1], pixels.shape[0], pixels.shape[1] * 3, QImage.Format.Format_RGB888).copy()
 		self.setFixedSize(w, h)
@@ -70,6 +73,17 @@ class Ground(QWidget):
 	def paintEvent(self, e):
 		p = QPainter(self)
 		p.drawImage(self.rect(), self.image)
+
+
+_POOL = ThreadPoolExecutor(2, thread_name_prefix='face')
+
+
+class Bridge(QObject):
+	ready = Signal(object, object, float, bool)
+
+
+BRIDGE = Bridge()
+BRIDGE.ready.connect(lambda card, image, ms, low: card.deliver(image, ms, low))
 
 
 class OurCard(QWidget):
@@ -82,24 +96,47 @@ class OurCard(QWidget):
 		self.face = None
 		self.press = None
 		self.ms = 0.0
-		self.timer = QTimer(self, singleShot=True, interval=16, timeout=self.rebuild)
+		self.busy = self.dirty = False
+		self.wantLow = False
 		self.selected = False
 
-	def schedule(self):
-		if not self.timer.isActive():
-			self.timer.start()
+	def schedule(self, low=True):
+		"""Ask for a new face. While dragging it is built at half resolution (a quarter of the pixels) and the full one
+		follows on release; a face is built on the worker thread, never on the GUI thread, and only the newest ask is kept."""
+		self.wantLow = low
+		self.dirty = True
+		self.kick()
+
+	def kick(self):
+		if self.busy or not self.dirty:
+			return
+		self.dirty = False
+		self.busy = True
+		low = self.wantLow and self.ground.arrayLo is not None
+		g = self.geometry()
+		ratio = self.ground.scale // (2 if low else 1)
+		ground = self.ground.arrayLo if low else self.ground.array
+		x, y, w, h = (int(round(v * ratio)) for v in (g.x(), g.y(), g.width(), g.height()))
+		args = (ground, x, y, w, h, self.radius * ratio, self.style, self.squircle)
+		_POOL.submit(self._work, args, low)
+
+	def _work(self, args, low):
+		t = time.perf_counter()
+		face = glass.render(*args)
+		ms = (time.perf_counter() - t) * 1000
+		w, h = args[3], args[4]
+		rgba = np.ascontiguousarray((np.clip(face, 0, 1) * 255 + .5).astype(np.uint8))
+		BRIDGE.ready.emit(self, QImage(rgba.data, w, h, w * 4, QImage.Format.Format_RGBA8888).copy(), ms, low)
+
+	def deliver(self, image, ms, low):
+		self.busy = False
+		self.face, self.ms = image, ms
+		self.update()
+		self.window().status(f'{self.name}: {ms:.0f} ms ({image.width()}x{image.height()}{", half res while moving" if low else ""}), kernel {"C" if glass.native.ready() else "numpy"}')
+		self.kick()
 
 	def rebuild(self):
-		s = self.ground.scale
-		g = self.geometry()
-		x, y, w, h = (int(round(v * s)) for v in (g.x(), g.y(), g.width(), g.height()))
-		t = time.perf_counter()
-		face = glass.render(self.ground.array, x, y, w, h, self.radius * s, self.style, self.squircle)
-		self.ms = (time.perf_counter() - t) * 1000
-		rgba = np.ascontiguousarray((np.clip(face, 0, 1) * 255 + .5).astype(np.uint8))
-		self.face = QImage(rgba.data, w, h, w * 4, QImage.Format.Format_RGBA8888).copy()
-		self.update()
-		self.window().status(f'{self.name}: {self.ms:.0f} ms ({w}x{h}), kernel {"C" if glass.native.ready() else "numpy"}')
+		self.schedule(low=False)
 
 	def paintEvent(self, e):
 		p = QPainter(self)
@@ -127,7 +164,7 @@ class OurCard(QWidget):
 	def mouseMoveEvent(self, e):
 		if self.press is not None:
 			self.move(e.globalPosition().toPoint() - self.press)
-			self.schedule()
+			self.schedule(low=True)
 
 	def mouseReleaseEvent(self, e):
 		self.press = None
@@ -410,18 +447,18 @@ class Playground(QWidget):
 		c = self.current
 		if isinstance(c, OurCard) and c.style.style == 'liquid':
 			c.style = replace(c.style, **{name: value})
-			c.schedule()
+			c.schedule(low=False)
 
 	def setSquircle(self, on):
 		if isinstance(self.current, OurCard):
 			self.current.squircle = on
-			self.current.schedule()
+			self.current.schedule(low=False)
 
 	def setRadius(self, v):
 		c = self.current
 		if isinstance(c, OurCard):
 			c.radius = v
-			c.schedule()
+			c.schedule(low=False)
 		elif isinstance(c, NativeCard):
 			c.radius = v
 			c.apply()
