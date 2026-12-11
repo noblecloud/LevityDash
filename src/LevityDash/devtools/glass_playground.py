@@ -20,7 +20,7 @@ from pathlib import Path
 import numpy as np
 from PySide6.QtCore import QPoint, QRect, Qt, QTimer
 from PySide6.QtGui import QColor, QImage, QPainter, QPen
-from PySide6.QtWidgets import (QApplication, QCheckBox, QComboBox, QFormLayout, QHBoxLayout, QLabel, QSlider, QWidget,
+from PySide6.QtWidgets import (QApplication, QPushButton, QCheckBox, QComboBox, QFormLayout, QHBoxLayout, QLabel, QSlider, QWidget,
                                QVBoxLayout)
 
 sys.path.insert(0, str(Path(__file__).parent))
@@ -40,6 +40,19 @@ PARAMS = (  # name, low, high, step, tooltip
 	('haze', 0.0, 1.0, 0.02, 'grey veil over the middle'),
 	('shine', 0.0, 1.5, 0.05, 'rim light'),
 )
+
+
+def badge(p, rect, text, colour):
+	"""A small tag in the top left of a card: which renderer draws it."""
+	p.save()
+	p.setPen(Qt.PenStyle.NoPen)
+	p.setBrush(QColor(0, 0, 0, 170))
+	p.drawRoundedRect(QRect(6, 6, p.fontMetrics().horizontalAdvance(text) + 14, 18), 4, 4)
+	p.setBrush(colour)
+	p.drawEllipse(QPoint(14, 15), 3, 3)
+	p.setPen(QColor(255, 255, 255))
+	p.drawText(22, 19, text)
+	p.restore()
 
 
 class Ground(QWidget):
@@ -96,8 +109,15 @@ class OurCard(QWidget):
 		if self.selected:
 			p.setPen(QPen(QColor(255, 220, 80), 1, Qt.PenStyle.DashLine))
 			p.drawRoundedRect(self.rect().adjusted(0, 0, -1, -1), self.radius, self.radius)
+		badge(p, self.rect(), self.tier(), QColor(120, 220, 120) if glass.native.ready() else QColor(240, 180, 60))
 		p.setPen(QColor(255, 255, 255, 200))
-		p.drawText(10, 18, self.name)
+		p.drawText(10, 40, self.name)
+
+	def tier(self):
+		kernel = 'C kernel' if glass.native.ready() else 'numpy'
+		if self.style.style == 'frost':
+			return f'ours · frost · {kernel}'
+		return f'ours · {self.style.model} · {kernel}'
 
 	def mousePressEvent(self, e):
 		self.press = e.globalPosition().toPoint() - self.pos()
@@ -169,8 +189,12 @@ class NativeCard(QWidget):
 		if self.selected:
 			p.setPen(QPen(QColor(255, 220, 80), 1, Qt.PenStyle.DashLine))
 			p.drawRoundedRect(self.rect().adjusted(0, 0, -1, -1), self.radius, self.radius)
+		if self.kind == 'glass':
+			badge(p, self.rect(), 'native · NSGlassEffectView', QColor(90, 170, 255))
+		else:
+			badge(p, self.rect(), 'native · NSVisualEffectView (blur)', QColor(190, 130, 255))
 		p.setPen(QColor(255, 255, 255, 220))
-		p.drawText(10, 18, self.name)
+		p.drawText(10, 40, self.name)
 
 	def mousePressEvent(self, e):
 		self.press = e.globalPosition().toPoint() - self.pos()
@@ -181,6 +205,10 @@ class NativeCard(QWidget):
 		if self.press is not None:
 			self.move(e.globalPosition().toPoint() - self.press)
 			self.sync()
+
+	def remove(self):
+		if self.view is not None:
+			self.view.removeFromSuperview()
 
 	def mouseReleaseEvent(self, e):
 		self.press = None
@@ -214,6 +242,7 @@ class Playground(QWidget):
 		for name, rect, style, sq, radius in specs:
 			self.cards.append(OurCard(self.stage, self.ground, rect, style, name, sq, radius))
 		self.native = []
+		self._parentView = None
 		if sys.platform == 'darwin':
 			try:
 				import objc  # noqa: F401
@@ -258,6 +287,15 @@ class Playground(QWidget):
 		self.nstyle.addItems(['regular', 'clear'])
 		self.nstyle.currentIndexChanged.connect(self.setNativeStyle)
 		self.form.addRow('native style', self.nstyle)
+		self.kinds = QComboBox()
+		self.kinds.addItems(['ours: apple', 'ours: legacy', 'ours: frost', 'native glass', 'native blur'])
+		self.form.addRow('add', self.kinds)
+		buttons = QHBoxLayout()
+		for text, fn in (('Add', self.addCard), ('Copy selected', self.copyCard), ('Remove', self.removeCard)):
+			b = QPushButton(text)
+			b.clicked.connect(fn)
+			buttons.addWidget(b)
+		self.form.addRow(buttons)
 		self.statusLabel = QLabel('')
 		self.statusLabel.setWordWrap(True)
 		self.form.addRow(self.statusLabel)
@@ -266,6 +304,63 @@ class Playground(QWidget):
 		row.setContentsMargins(0, 0, 0, 0)
 		row.addWidget(self.stage)
 		row.addWidget(self.panel)
+
+	def _place(self):
+		"""Where a new card goes: a free-ish spot that steps along as cards are added."""
+		n = len(self.cards) + len(self.native)
+		return QRect(60 + (n * 37) % 700, 80 + (n * 53) % 420, 260, 200)
+
+	def addCard(self):
+		kind = self.kinds.currentText()
+		rect = self._place()
+		if kind.startswith('ours'):
+			spec = {'ours: apple': {'style': 'liquid', 'look': 'apple'}, 'ours: legacy': {'style': 'liquid'}, 'ours: frost': 'frost'}[kind]
+			card = OurCard(self.stage, self.ground, rect, glass.decode(spec), kind, kind != 'ours: legacy', 40)
+			card.show()
+			self.cards.append(card)
+			card.rebuild()
+		elif sys.platform != 'darwin' or self._parentView is None:
+			self.status('native cards need macOS and PyObjC')
+			return
+		else:
+			native = NativeCard(self.stage, rect, 'glass' if kind == 'native glass' else 'vev', kind, 40, 0 if kind == 'native glass' else 13)
+			native.show()
+			if self._parentView is not None:
+				native.attach(self._parentView)
+			self.native.append(native)
+			native.raise_()
+			card = native
+		self.select(card)
+
+	def copyCard(self):
+		c = self.current
+		if isinstance(c, OurCard):
+			card = OurCard(self.stage, self.ground, c.geometry().translated(30, 30), c.style, c.name + ' copy', c.squircle, c.radius)
+			card.show()
+			self.cards.append(card)
+			card.rebuild()
+			self.select(card)
+		elif isinstance(c, NativeCard):
+			native = NativeCard(self.stage, c.geometry().translated(30, 30), c.kind, c.name + ' copy', c.radius, c.style, c.tint)
+			native.show()
+			native.attach(self._parentView)
+			self.native.append(native)
+			native.raise_()
+			self.select(native)
+
+	def removeCard(self):
+		c = self.current
+		if c is None:
+			return
+		if isinstance(c, OurCard):
+			self.cards.remove(c)
+		else:
+			c.remove()
+			self.native.remove(c)
+		c.hide()
+		c.deleteLater()
+		self.current = None
+		self.title.setText('Select a card')
 
 	def status(self, text):
 		self.statusLabel.setText(text)
@@ -276,6 +371,7 @@ class Playground(QWidget):
 			import objc
 			import ctypes
 			parentView = objc.objc_object(c_void_p=ctypes.c_void_p(int(self.stage.winId())))
+			self._parentView = parentView
 			for n in self.native:
 				n.attach(parentView)
 		for c in self.cards:
