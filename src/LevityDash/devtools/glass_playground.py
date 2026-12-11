@@ -1,0 +1,358 @@
+"""Glass playground (dev only): drag glass cards over a detailed black-and-white ground and tune them live.
+
+	python glass_playground.py [--shot out.png]
+
+Cards of every tier in one window:
+  * ours: the CPU liquid glass (lib/ui/glass.py: C kernel, numpy fallback) with every parameter on a slider;
+  * native (macOS 26 and later, with PyObjC): a real `NSGlassEffectView` laid over the Qt window, with its style,
+    corner radius and tint;
+  * older blur (`NSVisualEffectView`), as the middle tier on a Mac without native glass.
+Drag a card to move it, click to select it, and use the panel on the right. The status line shows how long the last
+face took and which kernel built it. Needs PySide6 and numpy; Pillow for the ground; PyObjC for the native tiers
+(`pip install pyobjc-framework-Cocoa`). Loads lib/native and lib/ui/glass.py by path, so no app config is touched.
+"""
+import argparse
+import sys
+import time
+from dataclasses import replace
+from pathlib import Path
+
+import numpy as np
+from PySide6.QtCore import QPoint, QRect, Qt, QTimer
+from PySide6.QtGui import QColor, QImage, QPainter, QPen
+from PySide6.QtWidgets import (QApplication, QCheckBox, QComboBox, QFormLayout, QHBoxLayout, QLabel, QSlider, QWidget,
+                               QVBoxLayout)
+
+sys.path.insert(0, str(Path(__file__).parent))
+import glass_checker  # noqa: E402  (loads glass by path, and builds the detailed ground)
+
+glass = glass_checker.load()
+
+PARAMS = (  # name, low, high, step, tooltip
+	('depth', 0.02, 0.5, 0.01, 'bevel width, share of the short side'),
+	('bend', 0.0, 1.0, 0.02, 'how hard the rim pulls'),
+	('zoom', 0.8, 1.4, 0.01, 'lens magnification over the pane'),
+	('dispersion', 0.0, 1.5, 0.02, 'colour split at the rim'),
+	('middleDispersion', 0.0, 5.0, 0.1, 'colour split across the flat middle'),
+	('saturate', 0.5, 2.5, 0.05, 'colour boost of what shows through'),
+	('blur', 0.0, 0.08, 0.002, 'frost'),
+	('tintAmount', 0.0, 1.0, 0.02, 'tint strength'),
+	('haze', 0.0, 1.0, 0.02, 'grey veil over the middle'),
+	('shine', 0.0, 1.5, 0.05, 'rim light'),
+)
+
+
+class Ground(QWidget):
+	"""The ground the cards sit on: painted once to an image, which the glass reads."""
+
+	def __init__(self, w, h, scale):
+		super().__init__()
+		self.scale = scale
+		array = glass_checker.grid(int(w * scale), int(h * scale), 40 * scale, line=2 * scale)
+		self.array = array
+		pixels = np.ascontiguousarray((array * 255 + .5).astype(np.uint8))
+		self.image = QImage(pixels.data, pixels.shape[1], pixels.shape[0], pixels.shape[1] * 3, QImage.Format.Format_RGB888).copy()
+		self.setFixedSize(w, h)
+
+	def paintEvent(self, e):
+		p = QPainter(self)
+		p.drawImage(self.rect(), self.image)
+
+
+class OurCard(QWidget):
+	"""A card of our glass. Its face is rebuilt (at device resolution) after a move, throttled while dragging."""
+
+	def __init__(self, parent, ground, rect, style, name, squircle=True, radius=40):
+		super().__init__(parent)
+		self.ground, self.style, self.name, self.squircle, self.radius = ground, style, name, squircle, radius
+		self.setGeometry(rect)
+		self.face = None
+		self.press = None
+		self.ms = 0.0
+		self.timer = QTimer(self, singleShot=True, interval=16, timeout=self.rebuild)
+		self.selected = False
+
+	def schedule(self):
+		if not self.timer.isActive():
+			self.timer.start()
+
+	def rebuild(self):
+		s = self.ground.scale
+		g = self.geometry()
+		x, y, w, h = (int(round(v * s)) for v in (g.x(), g.y(), g.width(), g.height()))
+		t = time.perf_counter()
+		face = glass.render(self.ground.array, x, y, w, h, self.radius * s, self.style, self.squircle)
+		self.ms = (time.perf_counter() - t) * 1000
+		rgba = np.ascontiguousarray((np.clip(face, 0, 1) * 255 + .5).astype(np.uint8))
+		self.face = QImage(rgba.data, w, h, w * 4, QImage.Format.Format_RGBA8888).copy()
+		self.update()
+		self.window().status(f'{self.name}: {self.ms:.0f} ms ({w}x{h}), kernel {"C" if glass.native.ready() else "numpy"}')
+
+	def paintEvent(self, e):
+		p = QPainter(self)
+		p.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
+		if self.face is not None:
+			p.drawImage(self.rect(), self.face)
+		if self.selected:
+			p.setPen(QPen(QColor(255, 220, 80), 1, Qt.PenStyle.DashLine))
+			p.drawRoundedRect(self.rect().adjusted(0, 0, -1, -1), self.radius, self.radius)
+		p.setPen(QColor(255, 255, 255, 200))
+		p.drawText(10, 18, self.name)
+
+	def mousePressEvent(self, e):
+		self.press = e.globalPosition().toPoint() - self.pos()
+		self.raise_()
+		self.window().select(self)
+
+	def mouseMoveEvent(self, e):
+		if self.press is not None:
+			self.move(e.globalPosition().toPoint() - self.press)
+			self.schedule()
+
+	def mouseReleaseEvent(self, e):
+		self.press = None
+		self.rebuild()
+
+
+class NativeCard(QWidget):
+	"""A transparent proxy for a native view: Qt takes the mouse, the NSView underneath is moved to match."""
+
+	def __init__(self, parent, rect, kind, name, radius=40, style=0, tint=None):
+		super().__init__(parent)
+		self.kind, self.name, self.radius, self.style, self.tint = kind, name, radius, style, tint
+		self.setGeometry(rect)
+		self.view = None
+		self.press = None
+		self.selected = False
+		self.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents, False)
+
+	def attach(self, parentView):
+		import objc
+		cls = objc.lookUpClass('NSGlassEffectView' if self.kind == 'glass' else 'NSVisualEffectView')
+		from Foundation import NSMakeRect
+		g = self.geometry()
+		self.view = cls.alloc().initWithFrame_(NSMakeRect(g.x(), g.y(), g.width(), g.height()))
+		self.parentView = parentView
+		parentView.addSubview_(self.view)
+		self.apply()
+
+	def apply(self):
+		if self.view is None:
+			return
+		from AppKit import NSColor
+		if self.kind == 'glass':
+			self.view.setCornerRadius_(self.radius)
+			self.view.setStyle_(self.style)
+			self.view.setTintColor_(NSColor.colorWithSRGBRed_green_blue_alpha_(*self.tint) if self.tint else None)
+		else:
+			self.view.setMaterial_(self.style)
+			self.view.setBlendingMode_(1)  # within window
+			self.view.setState_(1)  # active
+			self.view.setWantsLayer_(True)
+			self.view.layer().setCornerRadius_(self.radius)
+		self.sync()
+
+	def sync(self):
+		if self.view is not None:
+			from Foundation import NSMakeRect
+			g = self.geometry()
+			self.view.setFrame_(NSMakeRect(g.x(), g.y(), g.width(), g.height()))
+		self.update()
+
+	def raise_(self):
+		super().raise_()
+		if self.view is not None:  # keep the native view above the Qt content, in the same order
+			self.parentView.addSubview_positioned_relativeTo_(self.view, 1, None)
+
+	def paintEvent(self, e):
+		p = QPainter(self)
+		if self.selected:
+			p.setPen(QPen(QColor(255, 220, 80), 1, Qt.PenStyle.DashLine))
+			p.drawRoundedRect(self.rect().adjusted(0, 0, -1, -1), self.radius, self.radius)
+		p.setPen(QColor(255, 255, 255, 220))
+		p.drawText(10, 18, self.name)
+
+	def mousePressEvent(self, e):
+		self.press = e.globalPosition().toPoint() - self.pos()
+		self.raise_()
+		self.window().select(self)
+
+	def mouseMoveEvent(self, e):
+		if self.press is not None:
+			self.move(e.globalPosition().toPoint() - self.press)
+			self.sync()
+
+	def mouseReleaseEvent(self, e):
+		self.press = None
+
+
+class Playground(QWidget):
+	W, H = 1180, 820
+
+	def __init__(self, scale=2):
+		super().__init__()
+		self.setWindowTitle('Glass playground')
+		self.ground = Ground(self.W, self.H, scale)
+		self.stage = QWidget(self)
+		self.stage.setFixedSize(self.W, self.H)
+		self.ground.setParent(self.stage)
+		self.cards = []
+		self.current = None
+		apple = glass.decode({'style': 'liquid', 'look': 'apple'})
+		teal = replace(apple, tint=(.18, .55, .66), tintAmount=.3)
+		wide = replace(apple, depth=.25)
+		old = glass.decode({'style': 'liquid'})
+		frost = glass.decode('frost')
+		specs = [
+			('ours: apple', QRect(30, 30, 260, 200), apple, True, 40),
+			('ours: apple wide', QRect(310, 30, 300, 200), wide, True, 50),
+			('ours: apple teal', QRect(630, 30, 260, 200), teal, True, 40),
+			('ours: round', QRect(910, 30, 240, 200), apple, False, 60),
+			('ours: legacy', QRect(30, 250, 260, 200), old, False, 40),
+			('ours: frost', QRect(310, 250, 300, 200), frost, False, 40),
+		]
+		for name, rect, style, sq, radius in specs:
+			self.cards.append(OurCard(self.stage, self.ground, rect, style, name, sq, radius))
+		self.native = []
+		if sys.platform == 'darwin':
+			try:
+				import objc  # noqa: F401
+				natives = [
+					('native: regular', QRect(30, 470, 260, 200), 'glass', 40, 0, None),
+					('native: clear', QRect(310, 470, 260, 200), 'glass', 40, 1, None),
+					('native: clear r90', QRect(590, 470, 260, 200), 'glass', 90, 1, None),
+					('native: tint teal', QRect(870, 470, 260, 200), 'glass', 40, 0, (.1, .6, .7, .35)),
+					('blur: hud', QRect(30, 690, 260, 110), 'vev', 40, 13, None),
+					('blur: popover', QRect(310, 690, 260, 110), 'vev', 40, 6, None),
+				]
+				for name, rect, kind, radius, style, tint in natives:
+					self.native.append(NativeCard(self.stage, rect, kind, name, radius, style, tint))
+			except ImportError:
+				pass
+		self.panel = QWidget()
+		self.form = QFormLayout(self.panel)
+		self.title = QLabel('Select a card')
+		self.form.addRow(self.title)
+		self.sliders = {}
+		for name, lo, hi, step, tip in PARAMS:
+			s = QSlider(Qt.Orientation.Horizontal)
+			s.setRange(0, int(round((hi - lo) / step)))
+			s.setToolTip(tip)
+			s.valueChanged.connect(lambda v, n=name, lo=lo, st=step: self.changed(n, lo + v * st))
+			label = QLabel(name)
+			label.setToolTip(tip)
+			self.form.addRow(label, s)
+			self.sliders[name] = (s, lo, step)
+		self.model = QComboBox()
+		self.model.addItems(['snell', 'legacy'])
+		self.model.currentTextChanged.connect(lambda m: self.changed('model', m))
+		self.form.addRow('model', self.model)
+		self.squircle = QCheckBox('squircle corners')
+		self.squircle.toggled.connect(self.setSquircle)
+		self.form.addRow(self.squircle)
+		self.radius = QSlider(Qt.Orientation.Horizontal)
+		self.radius.setRange(0, 150)
+		self.radius.valueChanged.connect(self.setRadius)
+		self.form.addRow('corner radius', self.radius)
+		self.nstyle = QComboBox()
+		self.nstyle.addItems(['regular', 'clear'])
+		self.nstyle.currentIndexChanged.connect(self.setNativeStyle)
+		self.form.addRow('native style', self.nstyle)
+		self.statusLabel = QLabel('')
+		self.statusLabel.setWordWrap(True)
+		self.form.addRow(self.statusLabel)
+		self.panel.setFixedWidth(300)
+		row = QHBoxLayout(self)
+		row.setContentsMargins(0, 0, 0, 0)
+		row.addWidget(self.stage)
+		row.addWidget(self.panel)
+
+	def status(self, text):
+		self.statusLabel.setText(text)
+
+	def showEvent(self, e):
+		super().showEvent(e)
+		if sys.platform == 'darwin' and self.native and not any(n.view for n in self.native):
+			import objc
+			import ctypes
+			parentView = objc.objc_object(c_void_p=ctypes.c_void_p(int(self.stage.winId())))
+			for n in self.native:
+				n.attach(parentView)
+		for c in self.cards:
+			c.rebuild()
+		self.select(self.cards[0])
+
+	def select(self, card):
+		for c in self.cards + self.native:
+			c.selected = c is card
+			c.update()
+		self.current = card
+		self.title.setText(card.name)
+		if isinstance(card, OurCard):
+			for name, (s, lo, step) in self.sliders.items():
+				s.blockSignals(True)
+				s.setValue(int(round((getattr(card.style, name) - lo) / step)) if hasattr(card.style, name) else 0)
+				s.blockSignals(False)
+			self.model.blockSignals(True)
+			self.model.setCurrentText(getattr(card.style, 'model', 'snell'))
+			self.model.blockSignals(False)
+			self.squircle.blockSignals(True)
+			self.squircle.setChecked(card.squircle)
+			self.squircle.blockSignals(False)
+			self.radius.blockSignals(True)
+			self.radius.setValue(int(card.radius))
+			self.radius.blockSignals(False)
+		else:
+			self.radius.blockSignals(True)
+			self.radius.setValue(int(card.radius))
+			self.radius.blockSignals(False)
+			self.nstyle.blockSignals(True)
+			self.nstyle.setCurrentIndex(card.style if card.style in (0, 1) else 0)
+			self.nstyle.blockSignals(False)
+
+	def changed(self, name, value):
+		c = self.current
+		if isinstance(c, OurCard) and c.style.style == 'liquid':
+			c.style = replace(c.style, **{name: value})
+			c.schedule()
+
+	def setSquircle(self, on):
+		if isinstance(self.current, OurCard):
+			self.current.squircle = on
+			self.current.schedule()
+
+	def setRadius(self, v):
+		c = self.current
+		if isinstance(c, OurCard):
+			c.radius = v
+			c.schedule()
+		elif isinstance(c, NativeCard):
+			c.radius = v
+			c.apply()
+
+	def setNativeStyle(self, i):
+		if isinstance(self.current, NativeCard) and self.current.kind == 'glass':
+			self.current.style = i
+			self.current.apply()
+
+
+def main():
+	p = argparse.ArgumentParser()
+	p.add_argument('--shot')
+	p.add_argument('--scale', type=int, default=0, help='ground pixel ratio (default: the screen\'s)')
+	o = p.parse_args()
+	app = QApplication([])
+	scale = o.scale or max(1, round(app.primaryScreen().devicePixelRatio()))
+	w = Playground(scale)
+	w.show()
+	if o.shot:
+		def snap():
+			w.grab().save(o.shot)
+			print('wrote', o.shot)
+			app.quit()
+		QTimer.singleShot(1500, snap)
+	app.exec()
+
+
+if __name__ == '__main__':
+	main()
