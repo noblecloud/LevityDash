@@ -1,35 +1,36 @@
 #!/usr/bin/env python
-"""Dev-only: the thermal goo lab - slide a temperature through the goo clock and tweak every temperature-reactive knob.
+"""Dev-only: the thermal goo lab - slide a temperature through a temperature reading and tweak every temperature-reactive knob.
 
 The thermal goo (`lib/ui/thermal.py`, opt-in `thermal: {temperature: 31, ...}` on a `goo` text effect) turns the goo to
-lava when it is hot and to ice when it is cold, and leaves it alone across your comfort band. This window draws the real
-goo clock on its own stage and edits it through the label's own properties, so what you see is what a dashboard gets.
+lava-lamp wax when it is hot, and to solid, frosted letters when it is cold, and leaves it alone across your comfort band.
+The colour is the app's own temperature scale (`$temperature`). This window draws the real goo text on its own stage, a
+temperature reading like `72°` that follows the slider in the chosen unit, and edits it through the label's own properties,
+so what you see is what a dashboard gets.
 
     poetry run python src/LevityDash/devtools/thermal_lab.py
+    poetry run python src/LevityDash/devtools/thermal_lab.py --filmstrip out.png --from -20 --to 45 --count 9   # headless
 
-Left: the live clock on a ground, the temperature (a big slider from -30 to 50 C, a number entry, a C/F switch and a Play
-button that sweeps it), and a row of small previews at -20, -5, 5, 15, 22, 30, 38 and 45 C so the whole range is in view at
-once (click one to jump there). Right: one tab per group of ``ThermalSpec`` (Mapping, Gradient, Lava, Frost, Motion,
-Liquid), built from the dataclass fields' metadata (`dataclasses.fields`): a slider for a number, a colour picker for a
-colour, a stop editor for a colour gradient (add and remove stops; ``keep ink`` makes a stop the label's own colour), a
-checkbox where a number may be left out (the comfort band). Each tab has *Reset group*. The ``Goo`` tab is the base look
-the thermal one starts from (Neal's live clock: Allo Variable wght 900 ROND 100, depth .015, spread .015, rim .11, dome .155,
-orbit .45 at radius .9, morph change animation).
+Left: the reading on a ground, the temperature (a big slider from -30 to 50 C, a number entry, a C/F switch and a Play button
+that sweeps it), and a row of small previews at -20, -5, 5, 15, 22, 30, 38 and 45 C so the whole range is in view at once
+(click one to jump there). Right: one tab per group of ``ThermalSpec`` (Mapping, Colour, Wax, Frost, Motion), built from the
+dataclass fields' metadata (`dataclasses.fields`): a slider for a number, a colour picker for a colour, a checkbox where a
+number may be left out (the comfort band). Each tab has *Reset group*. The ``Goo`` tab is the base look the thermal one
+starts from (Allo Variable wght 900 ROND 100, depth .015, spread .015, rim .11, dome .155).
 
-- Presets: Default, Magma, Frozen lake, Dry ice, Subtle.
+- Presets: Default, Lava lamp, Hard frost, Subtle.
 - Copy YAML / Save YAML write the label with its ``text-effect`` (only what differs from the defaults); Save PNG writes the
   stage at 2x in full colour; Filmstrip PNG writes the thermometer sweep, -30 to 50 C, as a grid of frames.
-- The status line shows the render time and which path made the goo: GPU (googpu.py, a comfortable temperature) or CPU (a
-  thermal look is drawn by `thermal_overlay.py`, numpy, not on the GPU yet).
+- The status line shows the render time and which path made the goo: GPU (googpu.py, a comfortable or hot temperature), CPU
+  (a frosted one is drawn by `thermal_overlay.py`, numpy) or the solid bevel (cold enough that the goo is gone).
 
 Not a `pyproject` entry point on purpose, like the Studio: an entry point imports `LevityDash` first, which builds the
 config object at import time. `_studio_env.prepare()` (below, only when run as a program) points every LevityDash
 directory at a throwaway temp dir before that import, so the lab never reads or writes the real config.
 
 Qt rules this window obeys (learned in the Studio, see CLAUDE.md): never delete or rebuild a scene item or a control
-inside its own event (the preview is rebuilt on a 0 ms timer, the stop editor rebuilds its rows on one, and Python
-references are kept), and debounce slider drags (60 ms; while a slider is held the goo is drawn once, still and at
-half detail, and the animated full-quality picture follows 400 ms after release, since a flowing crust is eight frames).
+inside its own event (the preview is rebuilt on a 0 ms timer, and Python references are kept), and debounce slider drags
+(60 ms; while a slider is held the goo is drawn once, still and at half detail, and the animated full-quality picture
+follows 400 ms after release).
 """
 import argparse
 import dataclasses
@@ -65,7 +66,6 @@ from LevityDash.lib.ui.font_axes import FontAxes
 from LevityDash.lib.ui.frontends.PySide import texteffect as fx
 from LevityDash.lib.ui.frontends.PySide.Modules.Displays.Label import Label
 from LevityDash.lib.ui.thermal import ThermalSpec
-from LevityDash.lib.ui.value_change import ChangeSpec
 
 #: The preview's real size in pixels (Save PNG writes it at twice this).
 STAGE = (760, 360)
@@ -83,42 +83,17 @@ GROUNDS = {
 	'dark':  {'gradient': {0.0: '#0c1018', 1.0: '#232b3a'}, 'angle': 170},
 }
 
-#: Neal's live clock: the goo `thermal` is laid over.
-BASE = {'text': '10:42', 'font': 'Allo Variable', 'wght': 900, 'rond': 100, 'color': '#fbf7ec', 'tracking': -0.03,
-        'depth': 0.015, 'spread': 0.015, 'rim': 0.11, 'dome': 0.155, 'orbit': 0.45, 'orbitRadius': 0.9, 'change': 'morph', 'ground': 'dusk'}
+#: The goo `thermal` is laid over: the milk goo, set on a temperature reading.
+BASE = {'text': '72°', 'font': 'Allo Variable', 'wght': 900, 'rond': 100, 'color': '#fbf7ec', 'tracking': -0.03,
+        'depth': 0.015, 'spread': 0.015, 'rim': 0.11, 'dome': 0.155, 'ground': 'dusk'}
 
 #: Looks to start from: the fields of `ThermalSpec` they change (by their dataclass names).
 PRESETS = {
 	'Default': {},
-	'Magma': {
-		'lavaAbove': 12.0, 'crustCoverage': 0.78, 'crustScale': 0.27, 'crustContrast': 0.95, 'crustCracks': 1.0,
-		'crustColour': '#120505', 'crackColour': '#ffa13a', 'glowRadius': 0.34, 'glowStrength': 1.1, 'emberBloom': 1.1,
-		'ink': ((-1.0, '#bfe3ff'), (-0.5, '#e6f4ff'), (0.0, None), (0.5, '#c4501c'), (1.0, '#2a0905')),
-		'core': ((-1.0, '#5aa8ec'), (-0.4, '#a6d6f7'), (0.0, None), (0.3, '#e8380a'), (0.7, '#ff5a0e'), (1.0, '#ff8a1c')),
-		'wobbleHot': 0.018, 'wobbleSpeedHot': 0.14, 'viscosityHot': 0.5,
-	},
-	'Frozen lake': {
-		'frostBelow': 16.0, 'frostCoverage': 1.0, 'frostWhiteness': 0.95, 'frostTint': '#bfe0ff', 'rimeWidth': 0.07,
-		'crystalCount': 60, 'crystalLength': 0.1, 'crystalBranching': 0.4, 'coreAmountCold': 0.85, 'coreDepthCold': 0.14,
-		'ink': ((-1.0, '#eef8ff'), (-0.5, '#f4faff'), (0.0, None), (0.5, '#ffcb87'), (1.0, '#4a1308')),
-		'core': ((-1.0, '#2f86d8'), (-0.4, '#8cc8f4'), (0.0, None), (0.3, '#ff6a14'), (0.7, '#ff7a14'), (1.0, '#ff9a22')),
-		'glossCold': 0.9, 'rimCold': 0.9, 'spreadCold': 0.6,
-	},
-	'Dry ice': {
-		'frostBelow': 24.0, 'frostCoverage': 1.0, 'frostWhiteness': 1.0, 'frostTint': '#f2f8ff', 'rimeWidth': 0.12,
-		'rimeScale': 0.05, 'frostThickness': 0.034, 'crystalCount': 30, 'crystalLength': 0.09, 'crystalBranching': 0.9,
-		'crystalSparkle': 1.0, 'coreAmountCold': 0.25, 'coreDepthCold': 0.2,
-		'ink': ((-1.0, '#ffffff'), (-0.5, '#f4f9ff'), (0.0, None), (0.5, '#ffcb87'), (1.0, '#4a1308')),
-		'core': ((-1.0, '#cfe6ff'), (-0.4, '#e0efff'), (0.0, None), (0.3, '#ff6a14'), (0.7, '#ff7a14'), (1.0, '#ff9a22')),
-		'rimCold': 0.3, 'glossCold': 0.25, 'domeCold': 0.9, 'spreadCold': 0.8,
-	},
-	'Subtle': {
-		'lavaAbove': 22.0, 'frostBelow': 28.0, 'crustCoverage': 0.3, 'crustContrast': 0.5, 'crustCracks': 0.35, 'glowStrength': 0.35,
-		'glowRadius': 0.12, 'emberBloom': 0.3, 'frostCoverage': 0.45, 'frostWhiteness': 0.6, 'crystalCount': 14, 'crystalLength': 0.05,
-		'ink': ((-1.0, '#e3f1ff'), (0.0, None), (1.0, '#f6c08e')), 'core': ((-1.0, '#a9d3f3'), (0.0, None), (1.0, '#ff9a4a')),
-		'coreAmountHot': 0.5, 'coreAmountCold': 0.3, 'spreadHot': 1.25, 'spreadCold': 0.8, 'domeHot': 1.1, 'domeCold': 0.8,
-		'rimCold': 0.3, 'glossCold': 0.2, 'wobbleHot': 0.006,
-	},
+	'Lava lamp': {'spreadHot': 4.0, 'liquidityHot': 0.45, 'viscosityHot': 0.4, 'glossHot': 0.9, 'coreAmountHot': 1.0, 'coreChroma': 2.0,
+	              'wobbleHot': 0.01, 'hotAbove': 14.0},
+	'Hard frost': {'solidAt': 0.55, 'solidDepth': 0.04, 'solidStrength': 1.4, 'frostAmount': 0.9, 'frostGrain': 0.8, 'frostRim': 0.8, 'coldBelow': 16.0},
+	'Subtle': {'spreadHot': 1.8, 'glossHot': 0.35, 'coreAmountHot': 0.4, 'solidAt': 0.95, 'frostAmount': 0.35, 'colourAmount': 0.6, 'wobbleHot': 0.0},
 }
 
 
@@ -138,11 +113,6 @@ def _decimals(step) -> int:
 	if not step:
 		return 2
 	return max(0, min(4, -int(math.floor(math.log10(step) + 1e-9))))
-
-
-def _fix(value):
-	"""A spec value as plain YAML: tuples as lists, stops as a heat-to-colour mapping."""
-	return value
 
 
 # Section: controls built from the dataclass metadata
@@ -249,131 +219,6 @@ class ColourRow(QWidget):
 		self.changed.emit(self.value())
 
 
-class GradientBar(QWidget):
-	"""The stops drawn as the gradient they make, mixed in Oklab, with a tick at each stop."""
-
-	def __init__(self):
-		super().__init__()
-		self.stops, self.lo, self.hi, self.ink = (), -1.0, 1.0, '#fbf7ec'
-		self.setMinimumHeight(26)
-
-	def show_(self, stops, lo, hi, ink):
-		self.stops, self.lo, self.hi, self.ink = stops, lo, hi, ink
-		self.update()
-
-	def paintEvent(self, _):
-		p = QPainter(self)
-		w, h = self.width(), self.height()
-		if not self.stops:
-			return
-		xs = [self.lo + (self.hi - self.lo) * i / max(w - 1, 1) for i in range(w)]
-		rgb = thermal.gradient(self.stops, xs, self.ink)
-		for i in range(w):
-			p.setPen(QColor.fromRgbF(*[float(c) for c in rgb[i]]))
-			p.drawLine(i, 0, i, h - 6)
-		p.setPen(QPen(QColor('#ffffff'), 1))
-		for pos, _c in self.stops:
-			x = int((pos - self.lo) / (self.hi - self.lo) * (w - 1))
-			p.drawLine(x, h - 8, x, h - 1)
-
-
-class StopsRow(QWidget):
-	"""Colour stops over a range: add and remove, move, recolour; a stop can be the label's own ink (`None`)."""
-	changed = Signal(object)
-
-	def __init__(self, meta: dict, value):
-		super().__init__()
-		self.lo, self.hi = float(meta['min']), float(meta['max'])
-		self.stops = [list(s) for s in value]
-		self.ink = BASE['color']
-		box = QVBoxLayout(self)
-		box.setContentsMargins(0, 0, 0, 0)
-		self.bar = GradientBar()
-		box.addWidget(self.bar)
-		self.rowsBox = QVBoxLayout()
-		self.rowsBox.setSpacing(2)
-		box.addLayout(self.rowsBox)
-		add = QPushButton('Add stop')
-		add.clicked.connect(self._add)
-		box.addWidget(add, 0, Qt.AlignmentFlag.AlignLeft)
-		self._rebuild()
-
-	def value(self) -> tuple:
-		return tuple(sorted(((round(p, 3), c) for p, c in self.stops), key=lambda s: s[0]))
-
-	def set(self, value):
-		self.stops = [list(s) for s in value]
-		self._rebuild()
-
-	def _emit(self):
-		self.bar.show_(self.value(), self.lo, self.hi, self.ink)
-		self.changed.emit(self.value())
-
-	def _rebuild(self):
-		while self.rowsBox.count():
-			item = self.rowsBox.takeAt(0)
-			if (w := item.widget()) is not None:
-				w.setParent(None)
-				w.deleteLater()
-		for index, (pos, colour) in enumerate(sorted(self.stops, key=lambda s: s[0])):
-			row = QWidget()
-			lay = QHBoxLayout(row)
-			lay.setContentsMargins(0, 0, 0, 0)
-			spin = QDoubleSpinBox()
-			spin.setRange(self.lo, self.hi)
-			spin.setSingleStep(0.05)
-			spin.setDecimals(2)
-			spin.setValue(pos)
-			keep = QCheckBox('keep ink')
-			keep.setChecked(colour is None)
-			picker = ColourRow(colour or self.ink)
-			picker.setEnabled(colour is not None)
-			remove = QPushButton('x')
-			remove.setFixedWidth(26)
-			remove.setEnabled(len(self.stops) > 1)
-			spin.valueChanged.connect(lambda v, i=index: self._move(i, v))
-			keep.toggled.connect(lambda on, i=index, pk=picker: self._keep(i, on, pk))
-			picker.changed.connect(lambda c, i=index: self._recolour(i, c))
-			remove.clicked.connect(lambda _=False, i=index: QTimer.singleShot(0, lambda: self._remove(i)))
-			for w in (spin, keep, picker, remove):
-				lay.addWidget(w)
-			lay.addStretch(1)
-			self.rowsBox.addWidget(row)
-		self.bar.show_(self.value(), self.lo, self.hi, self.ink)
-
-	def _sorted(self):
-		return sorted(self.stops, key=lambda s: s[0])
-
-	def _move(self, index, v):
-		self._sorted()[index][0] = v
-		self._emit()
-
-	def _keep(self, index, on, picker):
-		stop = self._sorted()[index]
-		stop[1] = None if on else (picker.value() or '#ffffff')
-		picker.setEnabled(not on)
-		self._emit()
-
-	def _recolour(self, index, colour):
-		self._sorted()[index][1] = colour
-		self._emit()
-
-	def _remove(self, index):
-		if len(self.stops) > 1:
-			self.stops.remove(self._sorted()[index])
-			self._rebuild()
-			self._emit()
-
-	def _add(self):
-		ordered = self._sorted()
-		gaps = [(b[0] - a[0], (a[0] + b[0]) / 2) for a, b in zip(ordered, ordered[1:])]
-		pos = max(gaps)[1] if gaps else (self.lo + self.hi) / 2
-		colour = thermal.rgbToHex(thermal.gradient(self.value(), pos, self.ink))
-		self.stops.append([round(pos, 3), colour])
-		self._rebuild()
-		self._emit()
-
-
 # Section: a stage (a real label on a ground) used for the big preview and for the little ones
 
 class Stage:
@@ -471,8 +316,7 @@ class ThermalLab(QWidget):
 		self._playDir = 1.0
 		self._controls: dict[str, QWidget] = {}
 		self._stageSize = stage or STAGE
-		fx.ORBIT_START_AFTER = 0.0
-
+	
 		from LevityDash.lib.ui.frontends.PySide import googpu
 		googpu.enable()   # a comfortable temperature is the plain goo: GPU where there is OpenGL 4.1 (LEVITY_GOO_GPU=0 keeps the CPU)
 		lightlib.override(lightlib.Light(135.0, 35.0, 1.0, 'sun'))
@@ -491,7 +335,6 @@ class ThermalLab(QWidget):
 		self.applyTimer = QTimer(self, singleShot=True, interval=SETTLE_MS, timeout=self._apply)
 		self.thumbTimer = QTimer(self, singleShot=True, interval=500, timeout=self._startThumbs)
 		self.playTimer = QTimer(self, interval=80, timeout=self._playStep)
-		self.clockTimer = QTimer(self, interval=1000, timeout=self._tickClock)
 		self.rebuildTimer = QTimer(self, singleShot=True, interval=0)
 
 		self._build()
@@ -583,13 +426,9 @@ class ThermalLab(QWidget):
 		self.play.setCheckable(True)
 		self.play.toggled.connect(self._playToggled)
 		row.addWidget(self.play)
-		self.nowCheck = QCheckBox('Clock')
-		self.nowCheck.setToolTip('Show the real time, ticking')
-		self.nowCheck.toggled.connect(self._nowToggled)
-		row.addWidget(self.nowCheck)
 		self.animateCheck = QCheckBox('Animate')
 		self.animateCheck.setChecked(True)
-		self.animateCheck.setToolTip('Let the crust flow and the goo churn (eight pictures; off draws one still)')
+		self.animateCheck.setToolTip('Let the wax stir (off draws one still)')
 		self.animateCheck.toggled.connect(lambda _: self._schedule())
 		row.addWidget(self.animateCheck)
 		box.addLayout(row)
@@ -634,8 +473,6 @@ class ThermalLab(QWidget):
 				widget = NumberRow(meta, value, integer=kind == 'int', optional=kind == 'optfloat')
 			elif kind == 'colour':
 				widget = ColourRow(value)
-			elif kind == 'stops':
-				widget = StopsRow(meta, value)
 			else:
 				continue
 			widget.setToolTip(meta.get('note') or '')
@@ -667,13 +504,9 @@ class ThermalLab(QWidget):
 		page = QWidget()
 		box = QVBoxLayout(page)
 		self.baseControls: dict[str, NumberRow] = {}
-		self.textEdit = QLineEdit(self.base['text'])
-		self.textEdit.textEdited.connect(self._textEdited)
-		box.addWidget(QLabel('Text'))
-		box.addWidget(self.textEdit)
 		for key, label, lo, hi, step in (('wght', 'Weight (wght)', 100, 900, 10), ('rond', 'Roundness (ROND)', 0, 100, 1), ('tracking', 'Tracking', -0.1, 0.3, 0.005),
 		                                  ('depth', 'Depth', 0.0, 0.1, 0.0025), ('spread', 'Spread', 0.0, 0.1, 0.0025), ('rim', 'Rim', 0.0, 1.0, 0.01),
-		                                  ('dome', 'Dome', 0.0, 0.5, 0.005), ('orbit', 'Orbit', 0.0, 1.5, 0.01), ('orbitRadius', 'Orbit radius', 0.0, 3.0, 0.05)):
+		                                  ('dome', 'Dome', 0.0, 0.5, 0.005)):
 			row = NumberRow({'min': lo, 'max': hi, 'step': step}, self.base[key], integer=key in ('wght', 'rond'))
 			row.changed.connect(lambda v, key=key: self._baseChanged(key, v))
 			self._watchSlider(row.slider)
@@ -732,26 +565,10 @@ class ThermalLab(QWidget):
 		self._schedule()
 		self._scheduleThumbs()
 
-	def _textEdited(self, text: str):
-		if text.strip():
-			self.base['text'] = text
-			self.main.label.textBox.value = text
-			self._schedule()
-
-	def _tickClock(self):
-		text = datetime.now().strftime('%-I:%M')
-		self.textEdit.setText(text)
-		if self.base['text'] != text:
-			self.base['text'] = text
-			self.main.label.textBox.value = text
-
-	def _nowToggled(self, on: bool):
-		self.textEdit.setEnabled(not on)
-		if on:
-			self._tickClock()
-			self.clockTimer.start()
-		else:
-			self.clockTimer.stop()
+	def reading(self, celsius: float) -> str:
+		"""The text of a temperature reading in the unit on show: `72°`."""
+		value = toF(celsius) if self.fahrenheit else celsius
+		return f'{round(value):d}°'.replace('-0°', '0°')
 
 	def setTemperature(self, celsius: float, fromSlider: bool = False, fromSpin: bool = False):
 		celsius = max(-90.0, min(70.0, float(celsius)))
@@ -778,7 +595,7 @@ class ThermalLab(QWidget):
 	def _readout(self):
 		low, high = self._band()
 		h = thermal.heat(self.spec, self.temp, low, high)
-		kind = 'comfortable' if h == 0 else (f'lava {h:.2f}' if h > 0 else f'frost {-h:.2f}')
+		kind = 'comfortable' if h == 0 else (f'wax {h:.2f}' if h > 0 else f'frost {-h:.2f}')
 		self.big.setText(f'{self.temp:.1f} °C  ·  {toF(self.temp):.1f} °F  ·  {kind}   (comfort {low:g} to {high:g} °C)')
 
 	def _band(self) -> tuple[float, float]:
@@ -789,6 +606,8 @@ class ThermalLab(QWidget):
 		self.fahrenheit = fahrenheit
 		self._syncTempUi()
 		self._captionThumbs()
+		self._schedule()
+		self._scheduleThumbs()
 
 	def _captionThumbs(self):
 		for thumb, caption in zip(self.thumbs, self.thumbCaptions):
@@ -834,17 +653,12 @@ class ThermalLab(QWidget):
 		for stage in (self.main, self.small):
 			stage.setGround(self.base['ground'])
 			stage.setFont(int(self.base['wght']), int(self.base['rond']), float(self.base['tracking']))
-			stage.label.textBox.value = self.base['text']
+			stage.label.textBox.value = self.reading(self.temp)
 			stage.label.color = Color(self.base['color'])
-		self.main.label.changeAnimation = ChangeSpec(self.base['change'], 0.9)
 
-	def effectDict(self, temp: float, orbit: bool = True, still: bool = False, supersample: int = 2) -> dict:
+	def effectDict(self, temp: float, still: bool = False, supersample: int = 2) -> dict:
 		"""The `text-effect` a dashboard would hold for this temperature."""
 		effect = {'style': 'goo', 'depth': self.base['depth'], 'spread': self.base['spread'], 'rim': self.base['rim'], 'dome': self.base['dome']}
-		if orbit and self.base['orbit'] > 0:
-			effect['orbit'] = self.base['orbit']
-			if self.base['orbitRadius'] > 0:
-				effect['orbit-radius'] = self.base['orbitRadius']
 		if supersample != 2:
 			effect['supersample'] = supersample
 		effect['thermal'] = thermal.ThermalSetting(temp, self.spec).encode()
@@ -865,14 +679,15 @@ class ThermalLab(QWidget):
 		self._status(still, dragging)
 		self._readout()
 
-	def setEffect(self, stage: Stage, temp: float, orbit: bool = True, still: bool = True, supersample: int = 2) -> str:
-		"""Put the goo for `temp` on `stage`; returns an error text, or ''."""
+	def setEffect(self, stage: Stage, temp: float, still: bool = True, supersample: int = 2) -> str:
+		"""Put the reading and the goo for `temp` on `stage`; returns an error text, or ''."""
 		from LevityDash.lib.ui.frontends.PySide import googpu
 		googpu.lastTimings.clear()
 		try:
-			effect = text_effect.parse(self.effectDict(temp, orbit=orbit, supersample=supersample))
+			effect = text_effect.parse(self.effectDict(temp, supersample=supersample))
 		except ValueError as error:
 			return str(error)
+		stage.label.textBox.value = self.reading(temp)
 		stage.label.textBox._thermalStill = still
 		stage.label.textEffect = (effect,)
 		QApplication.processEvents()
@@ -886,8 +701,10 @@ class ThermalLab(QWidget):
 			return
 		if googpu.lastTimings:
 			path = f'GPU ({googpu.lastTimings["total"]:.0f} ms of it)'
+		elif layer is not None and layer._thermal is not None and layer._thermal.solid is not None:
+			path = 'solid bevel (the goo is gone)'
 		elif layer is not None and layer._thermal is not None:
-			path = 'CPU (thermal overlay)' + (', still' if still else ', animated') + (', half detail' if dragging else '')
+			path = 'CPU (frosted goo)' + (', still' if still else ', animated') + (', half detail' if dragging else '')
 		else:
 			path = 'CPU'
 		self._lastPath = path
@@ -916,7 +733,7 @@ class ThermalLab(QWidget):
 			return
 		index = self._thumbQueue.pop(0)
 		thumb = self.thumbs[index]
-		if not self.setEffect(self.small, thumb.temp, orbit=False, still=True):
+		if not self.setEffect(self.small, thumb.temp, still=True):
 			image = self.small.render(1.0)
 			thumb.setPixmap(QPixmap.fromImage(image).scaled(thumb.size(), Qt.AspectRatioMode.KeepAspectRatio, Qt.TransformationMode.SmoothTransformation))
 		QTimer.singleShot(0, self._nextThumb)
@@ -924,7 +741,7 @@ class ThermalLab(QWidget):
 	# -- output --
 
 	def labelItem(self) -> dict:
-		item = {'type': 'text', 'text': self.base['text'], 'font': self.base['font']}
+		item = {'type': 'text', 'text': self.reading(self.temp), 'font': self.base['font']}
 		axes = {'wght': int(self.base['wght']), 'ROND': int(self.base['rond'])}
 		axes['fallback'] = dict(axes)
 		item['font-axes'] = axes
@@ -933,7 +750,6 @@ class ThermalLab(QWidget):
 		item['color'] = self.base['color']
 		item['geometry'] = {'x': '4%', 'y': '4%', 'width': '92%', 'height': '92%'}
 		item['text-effect'] = text_effect.parse(self.effectDict(self.temp)).encode()
-		item['change-animation'] = ChangeSpec(self.base['change'], 0.9).encode()
 		return item
 
 	def exportYaml(self) -> str:
@@ -982,7 +798,6 @@ class ThermalLab(QWidget):
 		stage = Stage(cell, QGraphicsView())
 		stage.setGround(self.base['ground'])
 		stage.setFont(int(self.base['wght']), int(self.base['rond']), float(self.base['tracking']))
-		stage.label.textBox.value = self.base['text']
 		stage.label.color = Color(self.base['color'])
 		rows = math.ceil(len(temps) / columns)
 		cw, ch, cap = round(cell[0] * scale), round(cell[1] * scale), 26
@@ -991,7 +806,7 @@ class ThermalLab(QWidget):
 		p = QPainter(sheet)
 		p.setPen(QColor('#dfe6f2'))
 		for i, t in enumerate(temps):
-			self.setEffect(stage, t, orbit=False, still=True)
+			self.setEffect(stage, t, still=True)
 			x, y = (i % columns) * cw, (i // columns) * (ch + cap)
 			p.drawImage(x, y, stage.render(scale))
 			low, high = self._band()
@@ -1016,7 +831,7 @@ class ThermalLab(QWidget):
 		if self._closed:
 			return
 		self._closed = True
-		for timer in (self.applyTimer, self.thumbTimer, self.playTimer, self.clockTimer, self.rebuildTimer):
+		for timer in (self.applyTimer, self.thumbTimer, self.playTimer, self.rebuildTimer):
 			timer.stop()
 		lightlib.override(None)
 
@@ -1026,6 +841,14 @@ class ThermalLab(QWidget):
 def main(argv=None) -> int:
 	parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
 	parser.add_argument('--stage', default='%dx%d' % STAGE, help='the preview size in pixels (default %dx%d)' % STAGE)
+	parser.add_argument('--filmstrip', metavar='PNG', help='write the thermometer sweep to PNG and exit (no window)')
+	parser.add_argument('--from', dest='first', type=float, default=-20.0, help='filmstrip: first temperature, °C (default -20)')
+	parser.add_argument('--to', dest='last', type=float, default=45.0, help='filmstrip: last temperature, °C (default 45)')
+	parser.add_argument('--count', type=int, default=9, help='filmstrip: how many frames (default 9)')
+	parser.add_argument('--columns', type=int, default=3, help='filmstrip: columns (default 3)')
+	parser.add_argument('--unit', choices=('C', 'F'), default='C', help='the unit of the reading (default C)')
+	parser.add_argument('--scale', type=float, default=1.0, help='filmstrip: pixel scale (default 1)')
+	parser.add_argument('--single', metavar='DIR', help='with --filmstrip: also write each frame as DIR/<temp>.png at 2x')
 	args = parser.parse_args(argv)
 	size = STAGE
 	if 'x' in args.stage:
@@ -1033,7 +856,21 @@ def main(argv=None) -> int:
 		size = (max(160, int(w)), max(120, int(h)))
 	app = QApplication.instance() or QApplication(sys.argv)
 	app.setStyle('Fusion')
-	window = ThermalLab(stage=size)
+	window = ThermalLab(stage=size, thumbs=not args.filmstrip)
+	window.fahrenheit = args.unit == 'F'
+	if args.filmstrip:
+		count = max(2, args.count)
+		temps = [args.first + i * (args.last - args.first) / (count - 1) for i in range(count)]
+		image = window.filmstripImage(temps, columns=max(1, args.columns), scale=args.scale)
+		ok = image.save(args.filmstrip, 'PNG')
+		print(f'{"wrote" if ok else "could not write"} {args.filmstrip} {image.width()}x{image.height()}')
+		if args.single:
+			Path(args.single).mkdir(parents=True, exist_ok=True)
+			for t in temps:
+				one = window.grabMain(2.0, temp=t)
+				one.save(str(Path(args.single) / f'{t:+.0f}C.png'), 'PNG')
+		window.shutdown()
+		return 0 if ok else 1
 	window.show()
 	app.lastWindowClosed.connect(app.quit)
 	signal.signal(signal.SIGTERM, lambda *_: app.quit())
