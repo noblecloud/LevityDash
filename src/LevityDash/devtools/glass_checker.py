@@ -60,21 +60,19 @@ def main():
 	out = np.ones((H, W, 4), np.float32)
 	out[..., :3] = ground
 	base = glass.decode('liquid')
-	snell = dict(model='snell')
-	clear = replace(base, depth=.35, tintAmount=0, haze=0, blur=0, dispersion=.7, shine=.6)
-	day = replace(base, depth=.35, tint=(.9, .95, 1.0), tintAmount=.12, haze=.25, blur=.003)
-	teal = replace(base, depth=.35, tint=(.18, .55, .66), tintAmount=.35, haze=.15, blur=.003)
-	wide = replace(clear, depth=.2)
-	cards = [  # x, y, w, h, radius, glass; top row the old fitted pull, bottom row Snell's law
-		(40, 40, 300, 300, 40, clear), (380, 40, 300, 300, 40, day), (720, 40, 300, 300, 40, teal), (1060, 40, 300, 300, 170, wide),
-		(40, 380, 300, 300, 40, replace(clear, **snell)), (380, 380, 300, 300, 40, replace(day, **snell)),
-		(720, 380, 300, 300, 40, replace(teal, **snell)), (1060, 380, 300, 300, 170, replace(wide, middleDispersion=3.0, **snell)),
+	apple = glass.decode({'style': 'liquid', 'look': 'apple'})
+	cards = [  # x, y, w, h, radius, glass, squircle; top row `look: apple`, bottom the old fitted bend
+		(40, 40, 300, 300, 40, apple, True), (380, 40, 440, 300, 60, replace(apple, tint=(.18, .55, .66), tintAmount=.3), True),
+		(860, 40, 200, 300, 100, apple, True), (1100, 40, 260, 300, 40, replace(apple, middleDispersion=3.0), True),
+		(40, 380, 300, 300, 40, replace(base, depth=.35, tintAmount=0, haze=0, blur=0, dispersion=.7), False),
+		(380, 380, 440, 300, 60, replace(base, depth=.35, tint=(.18, .55, .66), tintAmount=.35, haze=.15, blur=.003), False),
+		(860, 380, 200, 300, 100, replace(apple, depth=.2), True), (1100, 380, 260, 300, 40, glass.decode('frost'), False),
 	]
 	total = 0.0
-	for x, y, w, h, r, g in cards:
+	for x, y, w, h, r, g, sq in cards:
 		x, y, w, h, r = (v * s for v in (x, y, w, h, r))
 		t = time.perf_counter()
-		face = glass.render(ground, x, y, w, h, r, g, False)
+		face = glass.render(ground, x, y, w, h, r, g, sq)
 		total += time.perf_counter() - t
 		a = face[..., 3:4]
 		reg = out[y:y + h, x:x + w, :3]
@@ -85,6 +83,7 @@ def main():
 	if o.bench:
 		g = cards[0]
 		x, y, w, h, r = (v * s for v in g[:5])
+		g = (None, None, None, None, None, g[5])
 		for label in ('current',):
 			t = time.perf_counter()
 			for _ in range(5):

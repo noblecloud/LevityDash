@@ -25,6 +25,9 @@ STYLES = ('frost', 'liquid')
 #: What liquid glass starts from where its mapping says nothing.
 #: How far the haze leans to the light's colour (the rest stays the plain grey Neal picked, 12-06).
 HAZE_COLOR = 0.35
+#: `look: apple`: Snell refraction through a thin bevel (a 12th of the short side), clear, with the corners continuous
+#: (squircle, the border's default), as Apple's glass is cut. Anything the mapping also sets wins.
+APPLE = {'model': 'snell', 'depth': 0.12, 'bend': 1.0, 'dispersion': 0.5, 'tintAmount': 0.08, 'haze': 0.12, 'blur': 0.003, 'shine': 0.8}
 LIQUID = {'tint': (1.0, 1.0, 1.0), 'tintAmount': 0.22, 'blur': 0.003, 'haze': 0.5}
 
 
@@ -93,6 +96,8 @@ def decode(value: Any) -> Glass | None:
 		raise ValueError(f'glass style {style!r} is not one of {", ".join(STYLES)}')
 	# Liquid starts from Glisse's "clear" glass on a dark page (measured 12-05): barely frosted, washed with white (12% in its shader and 12% more from its CSS background).
 	fields = dict(LIQUID) if style == 'liquid' else {}
+	if style == 'liquid' and str(value.get('look', '')).casefold() == 'apple':
+		fields.update(APPLE)
 	if 'tint' in value:
 		fields['tint'] = _rgb(value['tint'])
 	for key, name in (('tint-amount', 'tintAmount'), ('blur', 'blur'), ('refraction', 'refraction'), ('shine', 'shine'),
