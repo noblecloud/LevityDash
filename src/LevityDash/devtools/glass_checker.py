@@ -68,7 +68,7 @@ def main():
 	cards = [  # x, y, w, h, radius, glass; top row the old fitted pull, bottom row Snell's law
 		(40, 40, 300, 300, 40, clear), (380, 40, 300, 300, 40, day), (720, 40, 300, 300, 40, teal), (1060, 40, 300, 300, 170, wide),
 		(40, 380, 300, 300, 40, replace(clear, **snell)), (380, 380, 300, 300, 40, replace(day, **snell)),
-		(720, 380, 300, 300, 40, replace(teal, **snell)), (1060, 380, 300, 300, 170, replace(wide, **snell)),
+		(720, 380, 300, 300, 40, replace(teal, **snell)), (1060, 380, 300, 300, 170, replace(wide, middleDispersion=3.0, **snell)),
 	]
 	total = 0.0
 	for x, y, w, h, r, g in cards:

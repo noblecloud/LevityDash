@@ -39,6 +39,7 @@ class Glass:
 	depth: float = 0.35                                       # liquid: width of the bevel that bends, share of the short side
 	bend: float = 1.0                                         # liquid: how hard the rim pulls, 0 to 1 (1 the most it can without folding)
 	dispersion: float = 0.6                                   # liquid: how much further red bends than blue
+	middleDispersion: float = 1.0                             # liquid: the colour split across the flat middle (each colour magnified a little differently), 1 as it was, 0 none, 2 twice
 	saturate: float = 1.5                                     # liquid: colour boost of what shows through, as Apple's glass does
 	zoom: float = 1.06                                         # liquid: over 1 the whole pane magnifies a little, as a lens
 	light: tuple[float, float] = (-0.672, -0.740)              # screen direction toward the light (y down); the rim facing it shines. Set from the sun by the card
@@ -48,7 +49,7 @@ class Glass:
 	rain: Any = field(default=None, compare=False)            # rain on the pane (`lib/ui/rainglass.py`): None, 'auto' (the live rain rate) or a fixed 0..1; not part of the face
 
 	def key(self) -> tuple:
-		return (self.style, self.tint, self.tintAmount, self.blur, self.refraction, self.shine, self.depth, self.bend, self.dispersion, self.saturate, self.zoom, self.haze, self.light, self.color, self.model)
+		return (self.style, self.tint, self.tintAmount, self.blur, self.refraction, self.shine, self.depth, self.bend, self.dispersion, self.saturate, self.zoom, self.haze, self.light, self.color, self.model, self.middleDispersion)
 
 
 SNELL_INDEX = 1.5   # glass
@@ -95,7 +96,7 @@ def decode(value: Any) -> Glass | None:
 	if 'tint' in value:
 		fields['tint'] = _rgb(value['tint'])
 	for key, name in (('tint-amount', 'tintAmount'), ('blur', 'blur'), ('refraction', 'refraction'), ('shine', 'shine'),
-			('depth', 'depth'), ('bend', 'bend'), ('dispersion', 'dispersion'), ('saturate', 'saturate'), ('zoom', 'zoom'), ('haze', 'haze')):
+			('depth', 'depth'), ('bend', 'bend'), ('dispersion', 'dispersion'), ('middle-dispersion', 'middleDispersion'), ('saturate', 'saturate'), ('zoom', 'zoom'), ('haze', 'haze')):
 		if key in value:
 			number = float(value[key])
 			if number < 0:
@@ -312,7 +313,7 @@ def _liquid(big, pad, w, h, rad, sdf, glass: Glass, short, squircle, collect: Op
 	uvs = []
 	for channel, k in enumerate((1.0, 0.0, -1.0)):
 		# Each colour has its own magnification, so the flat middle fringes too, not only where the rim pulls.
-		zk = zoom * (1.0 + .03 * glass.dispersion * k * (1.0 - into))
+		zk = zoom * (1.0 + .03 * glass.middleDispersion * glass.dispersion * k * (1.0 - into))
 		cx, cy = pad + w / 2 + fx / zk - .5, pad + h / 2 + fy / zk - .5
 		reach = pull * (1 + .08 * glass.dispersion * k * (1 - into))
 		sx, sy = cx - ox * reach, cy - oy * reach
@@ -373,7 +374,7 @@ def _liquidNative(big, soft, pad, w, h, sdf, glass: Glass, short, depth, zoom, g
 	keep = [np.ascontiguousarray(a, dtype=np.float32) for a in (big, soft, fx, fy, x, ox, oy, into, sdf, rimLight, hairline)]
 	params = np.array([depth, glass.bend, glass.dispersion, zoom, glass.saturate, glass.tintAmount, glass.haze, glass.shine, short,
 	                   *glass.tint, *glass.color, *glass.light, HAZE_COLOR,
-	                   float(SNELL_LUT) if glass.model == 'snell' else 0.0, *_SNELL], dtype=np.float64)
+	                   float(SNELL_LUT) if glass.model == 'snell' else 0.0, glass.middleDispersion, *_SNELL], dtype=np.float64)
 	out = np.empty((h, w, 3), np.float32)
 	ptr = lambda a: a.ctypes.data_as(f32)
 	bigPix, softPix = keep[0], keep[1]

@@ -19,7 +19,8 @@ void glass_liquid(int w, int h, int pad, int bigW, int bigH,
 	const double lx = p[15], ly = p[16], hazeColor = p[17];
 	const int snell = p[18] > .5;       /* 1: pull from the Snell lookup (p[19..19+n), n = p[18]) instead of the polynomial */
 	const int lutN = snell ? (int)p[18] : 0;
-	const double *lut = p + 19;
+	const double midDisp = p[19];       /* scales the colour split across the flat middle */
+	const double *lut = p + 20;
 	const double norm = hypot(lx, ly) != 0 ? hypot(lx, ly) : 1.0;
 	const double halfDiag = .5 * hypot((double)w, (double)h);
 	const double ks[3] = {1.0, 0.0, -1.0};
@@ -46,7 +47,7 @@ void glass_liquid(int w, int h, int pad, int bigW, int bigH,
 			double rgb[3];
 			for (int c = 0; c < 3; c++) {
 				const double k = ks[c];
-				const double zk = zoom * (1.0 + .03 * disp * k * (1.0 - inTo));
+				const double zk = zoom * (1.0 + .03 * midDisp * disp * k * (1.0 - inTo));
 				const double cx = pad + w / 2.0 + fx[i] / zk - .5;
 				const double cy = pad + h / 2.0 + fy[i] / zk - .5;
 				const double reach = pull * (1 + .08 * disp * k * (1 - inTo));
