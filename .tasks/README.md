@@ -14,3 +14,5 @@ Suggested order: 04 (backfill bug), 11, 10, 01, 02 then 03 (depends on 02), 08, 
 Note: the repo also has its own `docs/tasks/` brief convention (AGENTS.md); these follow AgentTasks v2 as Neal asked.
 
 Task 17 (display performance fix plan, measure-then-fix, from the 12-06 display profile) added 12-06: high priority.
+
+Task 24 (clouds + contrails on an own-context GPU pass, like the graph blur) added 12-11.
