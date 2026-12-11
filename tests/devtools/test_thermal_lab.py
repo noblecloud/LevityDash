@@ -12,8 +12,8 @@ def test_every_preset_changes_real_fields_and_resolves_at_both_ends():
 	for name, changes in thermal_lab.PRESETS.items():
 		assert set(changes) <= names, name
 		spec = dataclasses.replace(ThermalSpec(), **changes)
-		assert thermal.resolve(spec, 48, 12, 22).overrides['coreAmount'] > 0
-		assert thermal.resolve(spec, -25, 12, 22).overlay['frost']
+		assert thermal.resolve(spec, 48, 12, 22).overlay['gradient']
+		assert thermal.resolve(spec, -25, 12, 22).solid is not None
 		thermal.parse(thermal.ThermalSetting(40, spec).encode())   # what the lab writes is what the parser takes
 
 

@@ -112,7 +112,7 @@ class ThermalSpec:
 
 	# -- Frost: the cold end, the finish over the ice --
 	solidAt: float = _f(0.65, 'Solid at', 'Frost', 0.2, 1, 0.01, note='How far to full cold the goo is gone and the letters are solid')
-	frostAmount: float = _f(0.4, 'Frost amount', 'Frost', 0, 1, 0.01, note='How frosted the flat face gets at full cold')
+	frostAmount: float = _f(0.6, 'Frost amount', 'Frost', 0, 1, 0.01, note='How frosted the flat face gets at full cold')
 	frostTint: str = _f('#e6f2ff', 'Frost tint', 'Frost', kind='colour')
 	frostWidth: float = _f(0.07, 'Frost reach', 'Frost', 0.01, 0.4, 0.005, note='How far in from the edge the haze reaches')
 	frostGrain: float = _f(0.5, 'Frost grain', 'Frost', 0, 1, 0.01, note='The fine frosted haze')
@@ -364,6 +364,8 @@ def resolve(spec: ThermalSpec, temp_c: float, low: Optional[float] = None, high:
 			rim=float(np.clip(b['rim'] + spec.rimHot * w, 0.0, 2.0)),
 			tone=rgbToHex(mixOklab(stops[0][1], hexToRgb(spec.waxShade), 0.7)),
 		)
+		# the light that falls on the wax is warm, so a highlight is yellow-white and never a pink wash
+		overlay['lightTint'] = tuple(float(v) for v in mixOklab(stops[2][1], (1.0, 1.0, 1.0), 0.45))
 		motion = {'wobble': float(spec.wobbleHot * w), 'wobbleSize': float(spec.wobbleSizeHot),
 		          'wobbleSpeed': float(spec.wobbleSpeedHot * w) if spec.wobbleHot * w > 0 else 0.0,
 		          'hover': float(spec.floatHot * w), 'hoverPeriod': float(spec.floatPeriodHot) if spec.floatHot * w > 0 else BASE['hoverPeriod']}
@@ -377,6 +379,7 @@ def resolve(spec: ThermalSpec, temp_c: float, low: Optional[float] = None, high:
 			liquidity=float(b['liquidity'] * fade),
 			viscosity=float(b['viscosity'] * fade),
 			dome=float(b['dome'] * (0.4 + 0.6 * fade)),
+			tone=rgbToHex(mixOklab(stops[0][1], hexToRgb('#04143a'), 0.4)),
 		)
 		frostOn = float(_smoothstep(0.05, 0.95, w))
 		overlay = {'seed': int(spec.seed), 'heat': h, 'gradient': {

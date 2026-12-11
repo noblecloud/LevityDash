@@ -910,7 +910,7 @@ class TextEffectLayer:
 
 		return SimpleNamespace(effect=effect, bevel=bevel, shadow=shadow, offset=offset, box=box, scale=scale, ss=ss,
 		                       w=w, hh=hh, W=W, H=H, px=h * scale * ss, h=h, mask=mask, ink=self._thermalInk(), soft=soft,
-		                       tint=self._gooTint(effect), thermal=thermal)
+		                       tint=(thermal.overlay.get('lightTint') if thermal is not None else None) or self._gooTint(effect), thermal=thermal)
 
 	def _gooFinish(self, ctx, blob, core):
 		"""The finish over the assembled shape: blur it, then cut it. The blur runs nearby shapes together; the cut

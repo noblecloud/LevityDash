@@ -49,8 +49,8 @@ def test_a_comfortable_temperature_changes_nothing():
 
 def test_hot_is_smooth_wax_and_has_no_texture():
 	hot = resolve(ThermalSpec(), 45, LOW, HIGH)
-	assert hot.overlay == {} and hot.solid is None                 # no crust, no frost: the goo's own surface
-	assert hot.overrides['coreAmount'] > 0 and hot.overrides['gloss'] > 0 and hot.motion['wobble'] > 0
+	assert 'frost' not in hot.overlay and hot.solid is None         # no crust, no frost: the goo's own surface
+	assert hot.overlay['gradient'] and hot.overrides['gloss'] > 0 and hot.motion['wobble'] > 0
 
 
 def test_hotter_is_stickier():
@@ -72,16 +72,20 @@ def test_colder_is_less_merged_and_the_goo_fades_out_into_a_solid_bevel():
 		assert values == sorted(values, reverse=True) and values[-1] < values[0], key
 	cold = resolve(spec, -20, LOW, HIGH)
 	assert cold.solid is not None and cold.solid['spread'] == 0.0 and cold.motion == {}      # no goo at full cold
-	assert cold.overlay['frost']['amount'] > 0
+	assert cold.overlay['frost']['amount'] > 0 and cold.overlay['gradient']
 	effect = text_effect.TextEffect('goo', spread=0.015, depth=0.015)
 	solid = apply(effect, cold)
 	assert solid.style == 'bevel' and solid.thermal is None and solid.spread == 0.0
 
 
-def test_the_ink_is_the_apps_temperature_scale():
-	for t in (-15.0, 5.0, 30.0, 40.0):
-		r = resolve(ThermalSpec(), t, LOW, HIGH, ink='#fbf7ec')
-		assert r.overrides['ink'] == thermal.rgbToHex(temperatureColour(t, LOW, HIGH))
+def test_near_comfort_the_ink_is_the_apps_temperature_scale():
+	# a little way out of the band the colour is the scale's, so it matches a gauge or a graph line of that temperature
+	for t in (24.0, 9.0):
+		r = resolve(ThermalSpec(paletteReach=1.0), t, LOW, HIGH, ink='#fbf7ec')
+		stops = [c for _, c in r.overlay['gradient']['stops']]
+		assert len(set(map(tuple, np.round(stops, 3)))) > 1
+		scale = temperatureColour(t, LOW, HIGH)
+		assert np.abs(np.array(stops[1]) - scale).max() < 0.35
 	# the same stops the dashboards' `$temperature` has: the preset's, at its own comfort band
 	assert thermal.rgbToHex(temperatureColour(-10, LOW, HIGH)) == '#94b7ff'
 	assert thermal.rgbToHex(temperatureColour(28, LOW, HIGH)) == '#ffb75d'
@@ -94,7 +98,61 @@ def test_the_scale_follows_a_moved_comfort_band_like_a_gradient_does():
 	assert thermal.rgbToHex(temperatureColour(30 + 6, 18, 30)) == thermal.rgbToHex(temperatureColour(22 + 6, comfort.DEFAULT_LOW, comfort.DEFAULT_HIGH))
 
 
-def test_colour_amount_zero_keeps_the_labels_ink():
+def _hue(rgb):
+	import colorsys
+	return colorsys.rgb_to_hsv(*rgb)[0] * 360
+
+
+def test_the_hot_end_is_lava_and_the_cold_end_is_ice_never_pink_purple():
+	spec = ThermalSpec()
+	for t in (30, 38, 45, 60):
+		for _, c in resolve(spec, t, LOW, HIGH).overlay['gradient']['stops']:
+			assert 0 <= _hue(c) <= 52 or _hue(c) >= 350, (t, c)        # red through yellow-orange
+			assert c[0] >= c[2] and c[0] > 0.5, (t, c)
+	for t in (-4, -12, -20, -40):
+		for _, c in resolve(spec, t, LOW, HIGH).overlay['gradient']['stops']:
+			assert 200 <= _hue(c) <= 225, (t, c)                          # blue, no purple, no cyan-green
+			assert c[2] >= c[1] >= c[0] - 1e-6
+
+
+def test_each_glyph_carries_a_gradient_hot_core_and_pale_ice_top():
+	hot = resolve(ThermalSpec(), 45, LOW, HIGH).overlay['gradient']
+	cold = resolve(ThermalSpec(), -20, LOW, HIGH).overlay['gradient']
+	lum = lambda c: 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]
+	assert hot['stops'][2][1] != hot['stops'][0][1] and lum(hot['stops'][2][1]) > lum(hot['stops'][0][1])      # the core is brighter than the edge
+	assert lum(cold['stops'][2][1]) > lum(cold['stops'][0][1])                                                   # pale top, deep bottom
+	blob = _blob()
+	for g in (hot, cold):
+		q = thermal_overlay.gradient(blob, 90.0, g)
+		assert q.shape == blob.shape and 0 <= q.min() and q.max() <= 1 and q[blob > 0.5].std() > 0.05            # not flat
+	rgb = thermal_overlay.base(blob, 90.0, {'gradient': hot})
+	assert rgb.shape == blob.shape + (3,) and rgb[blob > 0.5].std(axis=0).max() > 0.05
+	assert thermal_overlay.base(blob, 90.0, {}) is None
+
+
+def test_the_gradient_direction_is_a_knob():
+	blob = _blob()
+	g = resolve(ThermalSpec(waxAngle=270.0, waxInside=0.0), 45, LOW, HIGH).overlay['gradient']
+	below = thermal_overlay.gradient(blob, 90.0, g)
+	g = resolve(ThermalSpec(waxAngle=90.0, waxInside=0.0), 45, LOW, HIGH).overlay['gradient']
+	above = thermal_overlay.gradient(blob, 90.0, g)
+	ys, xs = np.nonzero(blob > 0.5)
+	top, bottom = (blob > 0.5) & (np.mgrid[0:140, 0:260][0] < 50), (blob > 0.5) & (np.mgrid[0:140, 0:260][0] > 90)
+	assert below[bottom].mean() > below[top].mean() and above[top].mean() > above[bottom].mean()
+
+
+def test_roundness_follows_the_temperature_between_sharp_cold_and_round_hot():
+	spec = ThermalSpec()
+	assert resolve(spec, 17, LOW, HIGH, rond=100).rond is None                   # comfort: the label's own, untouched
+	cold = [resolve(spec, t, LOW, HIGH, rond=100).rond for t in (10, 4, -4, -20)]
+	assert cold == sorted(cold, reverse=True) and cold[-1] == spec.rondCold == 0.0 and cold[0] < 100
+	hot = [resolve(spec, t, LOW, HIGH, rond=60).rond for t in (24, 32, 45)]
+	assert hot == sorted(hot) and hot[-1] == spec.rondHot == 100.0 and hot[0] > 60
+	custom = ThermalSpec(rondCold=20.0, rondHot=80.0, rondOwn=50.0)
+	assert resolve(custom, -30, LOW, HIGH).rond == 20.0 and resolve(custom, 50, LOW, HIGH).rond == 80.0
+
+
+def test_colour_amount_zero_keeps_the_labels_ink_at_the_palette_stops():
 	r = resolve(ThermalSpec(colourAmount=0.0), 40, LOW, HIGH, ink='#fbf7ec')
 	assert r.overrides['ink'] == '#fbf7ec'
 
@@ -105,7 +163,7 @@ def test_resolve_is_pure_and_scales_from_the_goos_own_values():
 	assert a == b and a.overrides['spread'] > 0.015
 	effect = text_effect.TextEffect('goo', spread=0.015, depth=0.015)
 	derived = apply(effect, resolve(ThermalSpec(), 40, LOW, HIGH, base=baseOf(effect)))
-	assert derived.spread == a.overrides['spread'] and derived.core is not None
+	assert derived.spread == a.overrides['spread'] and derived.tone == a.overrides['tone']
 
 
 # -- the `thermal:` key --
@@ -190,3 +248,35 @@ def test_no_frost_means_no_sheen():
 	assert thermal_overlay.layer(_blob(), 90.0, {}) is None
 	rgb = np.full((140, 260, 3), 0.5, np.float32)
 	assert thermal_overlay.paint(rgb, _blob(), 90.0, {}) is rgb
+
+
+# -- the cut ice --
+
+def test_the_ice_is_a_hard_chamfer_a_lit_facet_and_a_dark_one():
+	blob = _blob()
+	res = resolve(ThermalSpec(), -25, LOW, HIGH)
+	px = 90.0
+	hard = thermal_overlay.ice(blob, px, res.overlay, res.solid)
+	assert hard.shape == blob.shape + (4,) and np.array_equal(hard[..., 3], blob)       # alpha is the letters'
+	assert hard[..., 3][blob < 0.5].max() == 0 and not np.array_equal(hard, thermal_overlay.ice(blob, px, res.overlay, {**res.solid, 'hardness': 0.0}))
+	rgb = hard[..., :3] / np.maximum(blob, 1e-6)[..., None]
+	lum = rgb @ np.array([0.2126, 0.7152, 0.0722])
+	Y, X = np.mgrid[0:140, 0:260]
+	nearEdge = (blob > 0.99) & (np.hypot((X - 130) / 90.0, (Y - 70) / 36.0) > 0.93) & (np.hypot((X - 130) / 90.0, (Y - 70) / 36.0) < 0.97)
+	upLeft = nearEdge & (X < 130) & (Y < 70)
+	downRight = nearEdge & (X > 130) & (Y > 70)
+	assert lum[upLeft].mean() > lum[downRight].mean() + 0.2          # the lit edge is bright, the opposite one dark
+	# crisp: across the chamfer's inner edge the colour steps in about a pixel, with no wide ramp
+	row = lum[70, 130 + 20:130 + 90]
+	assert np.abs(np.diff(row)).max() > 3 * np.abs(np.diff(row)).mean()
+
+
+def test_a_softer_bevel_has_softer_edges_and_the_light_angle_is_a_knob():
+	blob = _blob()
+	res = resolve(ThermalSpec(), -25, LOW, HIGH)
+	sharp = thermal_overlay.ice(blob, 90.0, res.overlay, res.solid)
+	soft = thermal_overlay.ice(blob, 90.0, res.overlay, {**res.solid, 'spread': 0.04})
+	other = thermal_overlay.ice(blob, 90.0, res.overlay, {**res.solid, 'angle': 305.0})
+	edges = lambda a: np.abs(np.diff(a[..., :3].sum(axis=-1), axis=1)).max()
+	assert edges(soft) < edges(sharp)
+	assert not np.array_equal(sharp, other)

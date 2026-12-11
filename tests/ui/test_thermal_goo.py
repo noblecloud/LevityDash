@@ -66,17 +66,18 @@ def test_a_hot_goo_and_a_mildly_cold_one_are_drawn_differently_from_the_plain_go
 	assert picture.layer._thermal is not None and picture.layer.effect.style == 'goo'
 
 
-def test_a_hot_goo_has_a_glowing_core_and_no_overlay(dashboard, sandbox):
+def test_a_hot_goo_has_a_gradient_and_no_frost(dashboard, sandbox):
 	picture(sandbox, temperature=40, **COMFORT)
 	layer = picture.layer
-	assert layer.effect.style == 'goo' and layer.effect.core is not None and layer.effect.thermal is not None
-	assert not layer._thermal.overlay and layer._thermal.solid is None
+	assert layer.effect.style == 'goo' and layer.effect.thermal is not None
+	assert layer._thermal.overlay['gradient'] and 'frost' not in layer._thermal.overlay and layer._thermal.solid is None
 
 
 def test_a_comfortable_goo_keeps_the_effect_as_written(dashboard, sandbox):
 	picture(sandbox, temperature=17, **COMFORT)
 	layer = picture.layer
 	assert layer._thermal is None and layer.effect is layer._base and layer.effect.core is None
+	assert layer.item._thermalRond is None
 
 
 def test_a_very_cold_goo_is_the_plain_bevel_style_with_a_frosted_sheen(dashboard, sandbox):
@@ -90,3 +91,40 @@ def test_a_very_cold_goo_is_the_plain_bevel_style_with_a_frosted_sheen(dashboard
 	assert layer.effect is not layer._base and layer._base.style == 'goo'       # the effect as written is kept
 	from PySide6.QtWidgets import QGraphicsPixmapItem
 	assert any(isinstance(c, QGraphicsPixmapItem) for c in layer.children)     # the frost sheen
+
+
+def _hexes(image):
+	"""The colours of the opaque pixels of a picture as a float array (n, 3), 0..1."""
+	from PySide6.QtGui import QImage
+	image = image.convertToFormat(QImage.Format.Format_RGBA8888)
+	rgba = np.frombuffer(bytes(image.constBits()), np.uint8).reshape(image.height(), image.bytesPerLine() // 4, 4)[:, :image.width()]
+	rgba = rgba[rgba[..., 3] > 250][:, :3].astype(np.float32) / 255
+	return rgba
+
+
+def test_a_hot_goo_carries_a_lava_gradient_across_the_glyphs(dashboard, sandbox):
+	image, _ = picture(sandbox, temperature=45, **COMFORT)
+	px = _hexes(image)
+	assert len(px) > 500
+	lum = px @ np.array([0.2126, 0.7152, 0.0722], np.float32)
+	assert lum.max() - lum.min() > 0.3 and px.std(axis=0).max() > 0.1          # a gradient, not a flat fill
+	assert (px[:, 0] >= px[:, 2] - 0.02).mean() > 0.97                           # red-orange-yellow: never blue or purple
+
+
+def test_the_roundness_changes_the_outline_the_effect_is_built_from(dashboard, sandbox):
+	lightlib.override(lightlib.Light(135, 35, 1, 'sun'))
+
+	def build(temperature):
+		effect = {**GOO, 'thermal': {'temperature': temperature, **COMFORT}}
+		label = labelIn(sandbox, '88', **{'text-effect': effect, 'font': 'Allo Variable', 'font-axes': {'wght': 800, 'ROND': 100}})
+		label.textBox._thermalStill = True
+		label.textBox.textEffect = (text_effect.parse(effect),)
+		return label.textBox, label.textBox._effectLayers[0]
+
+	comfy, _ = build(17)
+	own = comfy.path()
+	cold, layer = build(-20)
+	assert cold._thermalRond == 0.0 and layer._thermal.rond == 0.0
+	assert cold.path() != own and cold._axisSettings()['ROND'] == 0.0 and cold._axisSettings(own=True)['ROND'] == 100
+	back, layer = build(17)
+	assert back._thermalRond is None and back.path() == own and layer._thermal is None     # back at comfort the outline is the label's own

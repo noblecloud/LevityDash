@@ -811,7 +811,8 @@ class ThermalLab(QWidget):
 			p.drawImage(x, y, stage.render(scale))
 			low, high = self._band()
 			h = thermal.heat(self.spec, t, low, high)
-			p.drawText(QRectF(x, y + ch, cw, cap), Qt.AlignmentFlag.AlignCenter, f'{t:.0f} °C  ·  {toF(t):.0f} °F  ·  heat {h:+.2f}')
+			rond = thermal.resolve(self.spec, t, low, high, rond=float(self.base['rond'])).rond
+			p.drawText(QRectF(x, y + ch, cw, cap), Qt.AlignmentFlag.AlignCenter, f'{t:.0f} °C  ·  {toF(t):.0f} °F  ·  heat {h:+.2f}  ·  ROND {rond:.0f}')
 		p.end()
 		return sheet
 
