@@ -37,14 +37,56 @@ def load():
 
 
 def grid(w, h, step=40, major=5, line=2):
-	"""Black ground, white lines `line` px wide every `step` (grey 60%), full white every `major`th."""
+	"""A detailed black ground for judging a lens: white rules every `step` (full white every `major`th), fine grey
+	rules at a quarter of that, a dotted diagonal field, concentric circles and a ruler's ticks, a greyscale ramp and a
+	checker patch, and coordinate numbers on the major rules. Lines are `line` px wide; every size scales with `step`."""
+	from PIL import Image, ImageDraw, ImageFont
 	g = np.zeros((h, w, 3), np.float32)
+	fine = max(1, step // 4)
+	thin = max(1, line // 2)
+	for k in range(thin):
+		g[k::fine, :] = .22
+		g[:, k::fine] = .22
 	for k in range(line):
 		g[k::step, :] = .6
 		g[:, k::step] = .6
 		g[k::step * major, :] = 1.0
 		g[:, k::step * major] = 1.0
-	return g
+	img = Image.fromarray((g * 255 + .5).astype(np.uint8))
+	d = ImageDraw.Draw(img)
+	ratio = step / 40
+	# concentric circles and diagonals from the middle, so curvature and angle both show
+	cx, cy = w / 2, h / 2
+	for r in range(1, 8):
+		rr = r * step * 2.5
+		d.ellipse((cx - rr, cy - rr, cx + rr, cy + rr), outline=(120, 170, 255), width=max(1, thin))
+	for ang in range(0, 180, 15):
+		v = np.array((np.cos(np.radians(ang)), np.sin(np.radians(ang)))) * max(w, h)
+		d.line((cx - v[0], cy - v[1], cx + v[0], cy + v[1]), fill=(255, 150, 90), width=max(1, thin))
+	# tick ruler along the top and left every `fine`, longer every `step`
+	for x in range(0, w, fine):
+		d.line((x, 0, x, (14 if x % step == 0 else 7) * ratio), fill=(255, 255, 255), width=thin)
+	for y in range(0, h, fine):
+		d.line((0, y, (14 if y % step == 0 else 7) * ratio, y), fill=(255, 255, 255), width=thin)
+	# greyscale ramp and a checker patch along the bottom
+	rx0, ry0, rw, rh = int(step * 2), int(h - step * 2.2), int(step * 10), int(step * .8)
+	ramp = np.tile(np.linspace(0, 255, rw, dtype=np.uint8), (rh, 1))
+	img.paste(Image.fromarray(ramp).convert('RGB'), (rx0, ry0))
+	cs = max(2, int(step // 5))
+	for iy in range(int(step * 1.2) // cs):
+		for ix in range(int(step * 6) // cs):
+			if (ix + iy) % 2 == 0:
+				d.rectangle((rx0 + int(step * 11) + ix * cs, ry0 - int(step * .2) + iy * cs,
+				             rx0 + int(step * 11) + (ix + 1) * cs - 1, ry0 - int(step * .2) + (iy + 1) * cs - 1), fill=(255, 255, 255))
+	# coordinates on the major rules
+	try:
+		font = ImageFont.load_default(size=max(10, int(11 * ratio)))
+	except TypeError:
+		font = ImageFont.load_default()
+	for x in range(0, w, step * major):
+		for y in range(0, h, step * major):
+			d.text((x + 4 * ratio, y + 4 * ratio), f'{x // step},{y // step}', fill=(255, 235, 120), font=font)
+	return np.asarray(img, np.float32) / 255.0
 
 
 def main():
