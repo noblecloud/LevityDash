@@ -124,3 +124,45 @@ def test_edge_shapes_differ_and_pchip_is_monotone():
 def test_edge_bad_values(edge):
 	with pytest.raises(ValueError):
 		glass.decode({'style': 'liquid', 'edge': edge})
+
+
+def test_chamfer_defaults_and_mapping():
+	assert glass.decodeEdge('chamfer') == 'chamfer'
+	assert glass.decodeEdge({'shape': 'chamfer'}) == 'chamfer'
+	assert glass.decodeEdge({'shape': 'chamfer', 'width': glass.CHAMFER_WIDTH, 'angle': glass.CHAMFER_ANGLE}) == 'chamfer'
+	custom = glass.decodeEdge({'shape': 'chamfer', 'width': 0.3, 'angle': 30})
+	assert custom == ('chamfer', 0.3, 30.0)
+	hash(custom)
+	assert glass.decodeEdge(custom) == custom   # a decoded edge decodes to itself
+	assert glass.decode({'style': 'liquid', 'edge': {'shape': 'chamfer', 'width': 0.3}}).edge == ('chamfer', 0.3, 45.0)
+	assert glass.decode({'style': 'liquid', 'edge': {'shape': 'chamfer', 'width': 0.3}}).key() != glass.decode({'style': 'liquid', 'edge': 'chamfer'}).key()
+
+
+def test_chamfer_does_not_meet_in_the_middle():
+	table = glass.edgeTable('chamfer')
+	x = np.linspace(0, 1, glass.SNELL_LUT)
+	flat = x > glass.CHAMFER_WIDTH + 0.01
+	assert np.all(table[flat] == 0) and np.all(table[x < glass.CHAMFER_WIDTH - 0.01] > 0)
+	# the ramp's height: width * tan(angle), flat after it
+	h = glass.edgeHeight(('chamfer', 0.3, 30.0), [0, 0.15, 0.3, 0.6, 1])
+	assert h == pytest.approx([0, 0.15 * np.tan(np.radians(30)), 0.3 * np.tan(np.radians(30))] + [0.3 * np.tan(np.radians(30))] * 2)
+
+
+def test_chamfer_width_and_angle_move_the_table():
+	base = glass.edgeTable('chamfer')
+	wide = glass.edgeTable({'shape': 'chamfer', 'width': 0.8})
+	steep = glass.edgeTable({'shape': 'chamfer', 'angle': 70})
+	assert wide[int(0.6 * (glass.SNELL_LUT - 1))] > 0 and base[int(0.6 * (glass.SNELL_LUT - 1))] == 0
+	assert steep[0] > base[0]
+	assert glass.edgeTable({'shape': 'chamfer', 'width': 1.0}).shape == base.shape
+
+
+@pytest.mark.parametrize('edge', [
+	{'shape': 'chamfer', 'width': 0}, {'shape': 'chamfer', 'width': 1.2}, {'shape': 'chamfer', 'width': -0.1},
+	{'shape': 'chamfer', 'angle': 0}, {'shape': 'chamfer', 'angle': 90}, {'shape': 'chamfer', 'angle': 120},
+	{'shape': 'chamfer', 'width': 'wide'}, {'shape': 'chamfer', 'angle': True}, {'shape': 'chamfer', 'angle': float('nan')},
+	{'shape': 'chamfer', 'depth': 1}, {'shape': 'circle', 'width': 0.3}, {'width': 0.3}, ('chamfer', 0.3),
+])
+def test_chamfer_bad_values(edge):
+	with pytest.raises(ValueError):
+		glass.decodeEdge(edge)

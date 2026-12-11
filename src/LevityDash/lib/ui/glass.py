@@ -90,15 +90,43 @@ EDGES: dict[str, Any] = {
 	'squircle': 4.0,   # the default: steep at the rim, then an even roll onto the flat
 	'soft': 3.0,       # a gentler squircle
 	'circle': 2.0,     # a quarter circle
-	'chamfer': 1.0,    # a straight 45 degree ramp, h = x
+	'chamfer': 'chamfer',   # a straight ramp, then flat: `CHAMFER_WIDTH` of the bevel at `CHAMFER_ANGLE` degrees (a mapping sets both)
 	'ogee': 'ogee',    # an S: lies flat at the rim, steepens, flattens again (smoothstep)
 	'lip': ((0.0, 0.0), (0.12, 0.45), (0.4, 0.62), (1.0, 1.0)),   # a quick step at the rim, then a long shallow ramp
 }
 EDGE_GRID = 4097
+CHAMFER_WIDTH = 0.35   # the share of the bevel the ramp covers; the rest is flat
+CHAMFER_ANGLE = 45.0   # degrees from the flat
+
+
+def _chamfer(value: Any) -> Any:
+	"""A chamfer's decoded form: the name ``'chamfer'`` for the defaults, else ``('chamfer', width, angle)``. `value` is a
+	mapping ``{shape: chamfer, width, angle}`` or an already decoded/listed ``('chamfer', width, angle)``."""
+	if isinstance(value, dict):
+		unknown = set(value) - {'shape', 'width', 'angle'}
+		if unknown:
+			raise ValueError(f'glass chamfer takes shape, width and angle, not {", ".join(sorted(map(str, unknown)))}')
+		width, angle = value.get('width', CHAMFER_WIDTH), value.get('angle', CHAMFER_ANGLE)
+	else:
+		if len(value) != 3:
+			raise ValueError(f'glass chamfer is (chamfer, width, angle), not {value!r}')
+		width, angle = value[1], value[2]
+	for label, number in (('width', width), ('angle', angle)):
+		if isinstance(number, (bool, str)) or not isinstance(number, (int, float)) or not math.isfinite(number):
+			raise ValueError(f'glass chamfer {label} must be a number, not {number!r}')
+	width, angle = float(width), float(angle)
+	if not 0.0 < width <= 1.0:
+		raise ValueError(f'glass chamfer width must be above 0 and at most 1 (the share of the bevel), not {width!r}')
+	if not 0.0 < angle < 90.0:
+		raise ValueError(f'glass chamfer angle must be between 0 and 90 degrees, not {angle!r}')
+	return 'chamfer' if (width, angle) == (CHAMFER_WIDTH, CHAMFER_ANGLE) else ('chamfer', width, angle)
 
 
 def decodeEdge(value: Any) -> Any:
-	"""A hashable edge: a name from `EDGES` (``squircle``, ``soft``, ``circle``, ``chamfer``, ``ogee``, ``lip``), a superellipse
+	"""A hashable edge: a name from `EDGES` (``squircle``, ``soft``, ``circle``, ``chamfer``, ``ogee``, ``lip``), a mapping
+	``{shape: chamfer, width: 0.35, angle: 45}`` (the chamfer's ramp: `width` is the share of the bevel it covers, 0 to 1, the
+	rest is flat at the ramp's top; `angle` its slope in degrees, above 0 and under 90; decoded as ``('chamfer', width, angle)``,
+	or just ``'chamfer'`` at the defaults), a superellipse
 	exponent n >= 1 (h = (1 - (1 - x)^n)^(1/n); 4 is the squircle, 2 a circle, 1 a ramp) or a list of ``[x, h]`` points from
 	the rim to the flat, 0 to 1 each, joined by a monotone cubic through (0, 0) and (1, 1). Raises ValueError otherwise."""
 	if isinstance(value, str):
@@ -106,6 +134,17 @@ def decodeEdge(value: Any) -> Any:
 		if name not in EDGES:
 			raise ValueError(f'glass edge {value!r} is not one of {", ".join(EDGES)}, an exponent from 1 up or a list of [x, h] points')
 		return name
+	if isinstance(value, dict):
+		shape = value.get('shape')
+		if isinstance(shape, str) and shape.strip().casefold() == 'chamfer':
+			return _chamfer(value)
+		if isinstance(shape, str) and shape.strip().casefold() in EDGES and set(value) == {'shape'}:
+			return decodeEdge(shape)
+		raise ValueError(f'glass edge mapping needs shape: chamfer (with width and angle), not {value!r}')
+	if isinstance(value, (list, tuple)) and value and isinstance(value[0], str):
+		if value[0].strip().casefold() == 'chamfer':
+			return _chamfer(value)
+		raise ValueError(f'glass edge {value!r} is not one of {", ".join(EDGES)}, an exponent from 1 up or a list of [x, h] points')
 	if isinstance(value, bool) or value is None:
 		raise ValueError(f'glass edge {value!r} is not one of {", ".join(EDGES)}, an exponent from 1 up or a list of [x, h] points')
 	if isinstance(value, (int, float)):
@@ -172,12 +211,24 @@ def _edgeShape(edge: Any, x: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
 		with np.errstate(divide='ignore', invalid='ignore'):
 			slope = u ** (edge - 1.0) * (1.0 - u ** edge) ** (1.0 / edge - 1.0)
 		return (1.0 - u ** edge) ** (1.0 / edge), slope
+	if edge == 'chamfer' or (edge and edge[0] == 'chamfer'):
+		# a ramp of `angle` over the first `width` of the bevel, flat after it. Heights are in bevel widths like x, so the slope is
+		# tan(angle) and the top is width * tan(angle): under 1 for a shallow or short ramp, over it for a steep long one. The
+		# slab under it stays `SNELL_BASE`, so a taller ramp is a thicker glass.
+		width, angle = (CHAMFER_WIDTH, CHAMFER_ANGLE) if edge == 'chamfer' else edge[1:]
+		rise = math.tan(math.radians(angle))
+		return np.minimum(x, width) * rise, np.where(x < width, rise, 0.0)
 	grid = np.linspace(0.0, 1.0, EDGE_GRID)
 	if edge == 'ogee':
 		fine = grid * grid * (3.0 - 2.0 * grid)
 	else:
 		fine = pchip([p[0] for p in edge], [p[1] for p in edge], grid)
 	return np.interp(x, grid, fine), np.interp(x, grid, np.gradient(fine, grid))
+
+
+def edgeHeight(edge: Any, x) -> np.ndarray:
+	"""The bevel's height at `x` (0 rim .. 1 flat, in bevel widths) for any edge `decodeEdge` takes: what the Snell table is made from."""
+	return _edgeShape(decodeEdge(edge), np.asarray(x, np.float64))[0]
 
 
 @functools.lru_cache(maxsize=64)
