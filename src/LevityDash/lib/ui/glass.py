@@ -418,10 +418,10 @@ def _liquidNative(big, soft, pad, w, h, sdf, glass: Glass, short, depth, zoom, g
 	# Row bands on several threads: the call drops the GIL, and every pixel is independent of the others.
 	bands = max(1, min(_THREADS, h // 48))
 	if bands == 1:
-		library.glass_liquid(*args, 0, h)
+		library.glass_liquid(*args, ctypes.c_long(0), ctypes.c_long(h))
 	else:
 		edges = [h * k // bands for k in range(bands + 1)]
-		list(_pool().map(lambda k: library.glass_liquid(*args, edges[k], edges[k + 1]), range(bands)))
+		list(_pool().map(lambda k: library.glass_liquid(*args, ctypes.c_long(edges[k]), ctypes.c_long(edges[k + 1])), range(bands)))
 	return out
 
 native.warm()  # compile the C kernels on a background thread now, so the first face does not wait for it
