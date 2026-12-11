@@ -203,15 +203,15 @@ def applyNative(view, s, appkit, tintLayer=None):
 		try:
 			if tint:
 				if tintLayer is None:
-					from Quartz import CALayer
-					tintLayer = CALayer.layer()
+					import objc  # CALayer is loaded with AppKit; no pyobjc-framework-Quartz needed
+					tintLayer = objc.lookUpClass('CALayer').layer()
 					layer.addSublayer_(tintLayer)
 				tintLayer.setFrame_(layer.bounds())
 				tintLayer.setCornerRadius_(s['radius'])
 				tintLayer.setBackgroundColor_(NSColor(tint).CGColor())
 			elif tintLayer is not None:
 				tintLayer.setBackgroundColor_(None)
-		except Exception:  # no Quartz or an odd layer: the blur still works, only the tint is missing
+		except Exception:  # an odd layer: the blur still works, only the tint is missing
 			tintLayer = None
 	view.setAlphaValue_(s.get('opacity', 1.0))
 	return tintLayer
