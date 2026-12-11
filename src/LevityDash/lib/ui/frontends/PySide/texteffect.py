@@ -24,6 +24,7 @@ from shiboken6 import isValid
 from LevityDash.lib import facing as facinglib, light as lightlib
 from LevityDash.lib.ui import goonative as _native
 from LevityDash.lib.ui.goonative import edt as _edt
+from LevityDash.lib.ui import thermal as thermallib
 from LevityDash.lib.ui.text_effect import TextEffect
 
 __all__ = ['TextEffectLayer', 'refreshAll']
@@ -51,6 +52,8 @@ LIGHT_TINT = 0.35
 TINT_STEP, SOFTEN_STEP = 0.04, 0.08
 #: A hovering goo moves once it has travelled this many device pixels.
 HOVER_STEP_PX = 0.25
+#: Pictures in one loop of a thermal goo's crust flow (each is a full overlay, so fewer than the wobble's).
+THERMAL_FRAMES = 8
 
 _layers: 'weakref.WeakSet[TextEffectLayer]' = weakref.WeakSet()
 _wobblers: 'weakref.WeakSet[TextEffectLayer]' = weakref.WeakSet()
@@ -423,6 +426,10 @@ class TextEffectLayer:
 		self._wobble = None
 		self._hover = None
 		self._built: Optional[tuple] = None  # (light azimuth, altitude) a sun-following look was built for
+		self._base: Optional[TextEffect] = None   # the effect as written; `effect` is this with the thermal look laid over it
+		self._baseStack: tuple = ()
+		self._stackDerived = False
+		self._thermal = None                      # the `thermal.Resolved` in force (None: no thermal key, or a comfortable temperature)
 
 	# -- what the light is --
 
@@ -463,8 +470,50 @@ class TextEffectLayer:
 	# -- building --
 
 	def set(self, effect: Optional[TextEffect]) -> None:
+		self._base = effect
+		self._baseStack = tuple(self.stack)
 		self.effect = effect
 		self.rebuild()
+
+	def _thermalTemperature(self, setting) -> float:
+		"""The temperature (°C) a goo's `thermal` key asks for. HOOK: this is the one place to read a live data key
+		(a value source of the item) when `temperature` may name one; today it is the number written in the key."""
+		return setting.temperature
+
+	def _thermalApply(self) -> None:
+		"""Lay the thermal look over the effect as written: `self.effect` (and the goo in `self.stack`) become the goo for
+		this temperature, and `self._thermal` what the overlay needs. No `thermal` key, or a comfortable temperature:
+		the effect is the one written, untouched."""
+		base = self._base
+		self._thermal = None
+		if self._stackDerived:   # last time the goo in the stack was the derived one: put back the one as written
+			self.stack = self._baseStack
+			self._stackDerived = False
+		setting = getattr(base, 'thermal', None) if base is not None else None
+		self.effect = base
+		if setting is None or base.style != 'goo':
+			return
+		resolved = thermallib.resolve(setting.spec, self._thermalTemperature(setting), ink=self._inkHex(), base=thermallib.baseOf(base))
+		if resolved.neutral:
+			return
+		derived = thermallib.apply(base, resolved, still=bool(getattr(self.item, '_thermalStill', False)))
+		self.effect = derived
+		self._thermal = resolved
+		self.stack = tuple(derived if e is base else e for e in self._baseStack)
+		self._stackDerived = True
+
+	def _thermalInk(self) -> QColor:
+		"""The ink of this goo: the label's, or the thermal gradient's colour for this temperature."""
+		ink = self._ink()
+		if self._thermal is not None and (hexed := self._thermal.overrides.get('ink')):
+			recoloured = QColor(hexed)
+			recoloured.setAlphaF(ink.alphaF())
+			return recoloured
+		return ink
+
+	def _inkHex(self) -> str:
+		ink = self._ink()
+		return thermallib.rgbToHex((ink.redF(), ink.greenF(), ink.blueF()))
 
 	def clear(self, keep: bool = False) -> None:
 		"""Drop the children. With `keep` they stay on screen (as `_stale`) until the picture being made on a worker lands."""
@@ -523,6 +572,8 @@ class TextEffectLayer:
 
 	@timed('effect-rebuild')
 	def rebuild(self) -> None:
+		if self._base is not None:
+			self._thermalApply()
 		effect, item = self.effect, self.item
 		# A still goo is made on a worker when a change animation covers it, or the host asks (the lab, so a slider
 		# never freezes the window); the old picture stays up until the new one lands.
@@ -679,12 +730,18 @@ class TextEffectLayer:
 		letters = ctx.mask(path)
 		shape = _gooField(letters, effect, ctx.px) if effect.model == 'field' else _gooRamp(letters, effect, ctx.px)
 		frames = max(2, effect.wobbleFrames) if effect.wobble and effect.wobbleSpeed else 1
+		flowing = bool(self._thermal is not None and self._thermal.motion.get('flow') and self._thermal.overlay.get('crust')
+		               and not getattr(self.item, '_thermalStill', False) and ctx.thermal is not None)
+		loopSpeed = effect.gooWobbleSpeed
+		if flowing and frames == 1:   # the crust slides and churns on its own loop
+			frames, loopSpeed = THERMAL_FRAMES, 0.1 * self._thermal.motion['speed']
 		field = _wobbleField(ctx.H, ctx.W, effect.gooWobble * ctx.px, frames, effect.wobbleSize * ctx.px) if effect.wobble else None
 		hover = effect.hover > 0
 		pixmaps, ground = [], None
 		for index in range(frames):
 			blob, core = shape(0.0 if field is None else field(index))
 			blob = self._gooFinish(ctx, blob, core)
+			ctx.phase = index / frames if frames > 1 else 0.0
 			if hover:   # the shadow stays on the ground as its own picture (from the still frame) and the blob bobs over it
 				body, cast = self._gooPicture(ctx, blob, split=True)
 				ground = cast if ground is None else ground
@@ -702,7 +759,7 @@ class TextEffectLayer:
 		if hover:
 			self._hover = [shown, under, ctx.box.topLeft(), effect.hover * h, effect.hoverPeriod, ctx.scale, None]
 			self._placeHover(time.monotonic())
-		self._wobble = (shown, pixmaps, effect.gooWobbleSpeed) if len(pixmaps) > 1 else None
+		self._wobble = (shown, pixmaps, loopSpeed) if len(pixmaps) > 1 else None
 		if self._wobble is not None or hover:
 			_wobblers.add(self)
 			_ensureWobbleTimer()
@@ -710,8 +767,8 @@ class TextEffectLayer:
 	def _gpuGoo(self) -> bool:
 		"""Whether this layer's goo is made on the GPU (googpu.py: on for this process, a context, a look it can make)."""
 		from LevityDash.lib.ui.frontends.PySide import googpu
-		if self.effect is None or self.effect.style != 'goo' or not googpu.enabled():
-			return False
+		if self.effect is None or self.effect.style != 'goo' or not googpu.enabled() or self._thermal is not None:
+			return False   # a thermal look (crust, frost, crystals) is drawn on the CPU (thermal_overlay.py)
 		bevel = next((e for e in self.stack if e.style == 'bevel'), None)
 		return googpu.eligible(self.effect, bevel) and googpu.available()
 
@@ -766,6 +823,9 @@ class TextEffectLayer:
 			soft = shadow.softness * lightlib.soften(shadowLight)
 			reach = max(abs(offset.x()), abs(offset.y())) + soft * h * 2.5
 		grow = effect.gooReach + (effect.gooMerge + effect.gooRound + effect.erode if effect.model == 'field' else 0.0) + effect.blur
+		thermal = self._thermal if (self._thermal is not None and extra is None and maxPixels is None) else None
+		if thermal is not None:
+			reach = max(reach, float(thermal.overlay.get('reach', 0.0)) * h)   # room for the glow, the frost and the crystals
 		pad = max(grow * h * 2.0 + effect.wobble * h, reach, 0.12 * h)
 		box = rect.adjusted(-pad, -pad, pad, pad)
 		scale = 1.0
@@ -791,8 +851,8 @@ class TextEffectLayer:
 			return np.frombuffer(image.constBits(), np.uint8).reshape(H, image.bytesPerLine())[:, :W].astype(np.float32) / 255
 
 		return SimpleNamespace(effect=effect, bevel=bevel, shadow=shadow, offset=offset, box=box, scale=scale, ss=ss,
-		                       w=w, hh=hh, W=W, H=H, px=h * scale * ss, h=h, mask=mask, ink=self._ink(), soft=soft,
-		                       tint=self._gooTint(effect))
+		                       w=w, hh=hh, W=W, H=H, px=h * scale * ss, h=h, mask=mask, ink=self._thermalInk(), soft=soft,
+		                       tint=self._gooTint(effect), thermal=thermal, phase=0.0)
 
 	def _gooFinish(self, ctx, blob, core):
 		"""The finish over the assembled shape: blur it, then cut it. The blur runs nearby shapes together; the cut
@@ -834,11 +894,18 @@ class TextEffectLayer:
 			rgb = self._gooSurface(rgb, blob, effect, bevel, px, ctx.tint)
 		elif bevel is not None:
 			rgb = self._gooStrips(rgb, blob, bevel, px)
+		post = None
+		if ctx.thermal is not None and ctx.thermal.overlay:   # crust, frost, crystals, glow (thermal_overlay.py)
+			from LevityDash.lib.ui import thermal_overlay
+			rgb, post = thermal_overlay.paint(rgb, blob, px, ctx.thermal.overlay, ctx.phase)
 		cast = None
 		if shadow is not None:
 			sx, sy = round(ctx.offset.x() * ctx.scale * ctx.ss), round(ctx.offset.y() * ctx.scale * ctx.ss)
 			cast = _blur(_shift2d(blob, sx, sy), max(1.0, ctx.soft * px))
-		return self._gooCompose(ctx, rgb, blob, cast, split)
+		body, ground = self._gooCompose(ctx, rgb, blob, cast, split)
+		if post is not None:
+			body = post(body)
+		return body, ground
 
 	def _gooCompose(self, ctx, rgb, blob, cast, split: bool, table=None, index=None):
 		"""Lit colour, blob and the shadow's strength (`cast`, None for no shadow) as premultiplied float RGBA:
@@ -889,7 +956,7 @@ class TextEffectLayer:
 		from LevityDash.lib.ui.raised import _blur
 		effect, bevel, shadow, px = ctx.effect, ctx.bevel, ctx.shadow, ctx.px
 		surface = bevel is not None and effect.shading == 'surface' or effect.gloss > 0 or effect.rim > 0 or effect.core is not None
-		if not surface or (effect.core is not None and effect.coreAmount > 0) or not LUT_SHADING:
+		if ctx.thermal is not None or not surface or (effect.core is not None and effect.coreAmount > 0) or not LUT_SHADING:
 			return None
 		dome = max(1.5, (effect.dome if effect.dome is not None else 1.7 * (bevel.depth if bevel is not None else 0.04)) * px)
 		inside = _edt(blob > 0.5) + (blob - 0.5).clip(-0.5, 0.5)

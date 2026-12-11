@@ -31,7 +31,8 @@ where they are close; ``ramp`` is the older nearest-letter ramp, blurred and cut
 ``liquidity`` and ``viscosity`` set them when unset); ``finish-cut`` and ``finish-range`` (``goo`` field: the threshold
 after the finish ``blur``, its own knob); ``supersample`` (``goo``: 1 to 4, built finer and scaled down);
 ``shading``, ``gloss``, ``shine``, ``rim``, ``ambient``, ``dome``, ``relief`` (``goo`` lit as a rounded surface, see the docs);
-``wobble-frames``; ``float`` and ``float-period`` (``goo``: the blob hovers and slowly bobs over its shadow, which
+``wobble-frames``; ``thermal`` (``goo``, opt-in: ``{temperature: 34, ...}``, the goo turns to lava when hot and to ice when cold,
+see ``lib/ui/thermal.py``; nothing changes without it); ``float`` and ``float-period`` (``goo``: the blob hovers and slowly bobs over its shadow, which
 stays on the ground and fades a little as the blob rises); ``strength`` (0 to 3,
 how visible, default 1; past 1 it overdrives the lit and dark edges). Sizes are always shares of the text's height, never pixels.
 """
@@ -57,7 +58,7 @@ GOO_MODELS = ('field', 'ramp')
 GOO_SHADINGS = ('surface', 'strips')
 _KEYS = {'style', 'depth', 'softness', 'spread', 'light', 'color', 'strength', 'wobble', 'wobble-speed', 'wobble-size', 'edge', 'cut', 'range', 'blur', 'erode', 'liquidity', 'viscosity', 'blur-shape', 'blur-aspect', 'smooth',
          'model', 'merge', 'round', 'finish-cut', 'finish-range', 'supersample', 'shading', 'gloss', 'shine', 'rim', 'ambient',
-         'dome', 'relief', 'wobble-frames', 'float', 'float-period', 'core', 'core-depth', 'core-amount', 'orbit', 'orbit-top', 'orbit-bottom', 'orbit-radius'}
+         'dome', 'relief', 'wobble-frames', 'float', 'float-period', 'core', 'core-depth', 'core-amount', 'orbit', 'orbit-top', 'orbit-bottom', 'orbit-radius', 'thermal'}
 
 
 @dataclass(frozen=True)
@@ -105,6 +106,7 @@ class TextEffect:
 	orbitTop: float = 15.0    # goo orbit, written `orbit-top`: seconds for the top nodule to go round; 0 leaves that dot alone
 	orbitBottom: float = 60.0 # goo orbit, written `orbit-bottom`: seconds for the bottom nodule to go round; 0 leaves that dot alone
 	orbitRadius: Optional[float] = None  # goo orbit, written `orbit-radius`: how far the nodule's centre is from its dot's, in dot radii; None sits it just over the dot's edge
+	thermal: Any = None       # goo, opt-in: a `lib/ui/thermal.ThermalSetting` (a temperature and its look); None leaves the goo exactly as it is
 
 	def __post_init__(self):
 		if self.depth is None:
@@ -201,6 +203,8 @@ class TextEffect:
 		                           ('orbit-top', 'orbitTop', 15.0), ('orbit-bottom', 'orbitBottom', 60.0), ('orbit-radius', 'orbitRadius', None)):
 			if self.style == 'goo' and getattr(self, attr) != default:
 				out[key] = getattr(self, attr)
+		if self.style == 'goo' and self.thermal is not None:
+			out['thermal'] = self.thermal.encode()
 		return self.style if len(out) == 1 else out
 
 
@@ -297,6 +301,11 @@ def parse(value: Any) -> Optional[TextEffect]:
 				fields[attr] = float(seconds)
 		if 'orbit-radius' in value:
 			fields['orbitRadius'] = _share(value['orbit-radius'], 'orbit-radius', 6.0)
+		if value.get('thermal') is not None and value['thermal'] is not False:
+			if str(value.get('style', '')).strip().lower() != 'goo':
+				raise ValueError('text-effect thermal belongs to the goo style')
+			from LevityDash.lib.ui import thermal as thermallib
+			fields['thermal'] = thermallib.parse(value['thermal'])
 		if value.get('core') is not None:
 			fields['core'] = value['core']
 		if 'float-period' in value:
