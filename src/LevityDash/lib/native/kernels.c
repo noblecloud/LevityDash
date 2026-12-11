@@ -17,6 +17,9 @@ void glass_liquid(int w, int h, int pad, int bigW, int bigH,
 	const double haze = p[6], shine = p[7], shortSide = p[8];
 	const double *tint = p + 9, *color = p + 12;
 	const double lx = p[15], ly = p[16], hazeColor = p[17];
+	const int snell = p[18] > .5;       /* 1: pull from the Snell lookup (p[19..19+n), n = p[18]) instead of the polynomial */
+	const int lutN = snell ? (int)p[18] : 0;
+	const double *lut = p + 19;
 	const double norm = hypot(lx, ly) != 0 ? hypot(lx, ly) : 1.0;
 	const double halfDiag = .5 * hypot((double)w, (double)h);
 	const double ks[3] = {1.0, 0.0, -1.0};
@@ -28,7 +31,15 @@ void glass_liquid(int w, int h, int pad, int bigW, int bigH,
 		for (int x = 0; x < w; x++) {
 			const long i = (long)y * w + x;
 			const double u = 1.0 - bev[i];
-			double pull = 1.5 * (bend < 1.0 ? bend : 1.0) * depth * u * u * (1 + u);
+			double pull;
+			if (snell) {
+				const double fpos = clampd(bev[i], 0, 1) * (lutN - 1);
+				const int k0 = (int)fpos < lutN - 2 ? (int)fpos : lutN - 2;
+				const double fk = fpos - k0;
+				pull = (bend < 1.0 ? bend : 1.0) * depth * (lut[k0] * (1 - fk) + lut[k0 + 1] * fk);
+			} else {
+				pull = 1.5 * (bend < 1.0 ? bend : 1.0) * depth * u * u * (1 + u);
+			}
 			const double inTo = into[i];
 			pull *= (1.0 + 0.55 * inTo);
 			const double frost = bev[i];

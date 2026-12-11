@@ -44,10 +44,37 @@ class Glass:
 	light: tuple[float, float] = (-0.672, -0.740)              # screen direction toward the light (y down); the rim facing it shines. Set from the sun by the card
 	color: tuple[float, float, float] = (1.0, 1.0, 1.0)       # the sky's light (`light.sky`): the rim shines in it and the haze leans to it
 	haze: float = 0.0                                         # liquid: milky haze, thickest at the rim and the top, fading to clear inside
+	model: str = 'legacy'                                     # liquid: 'legacy' (the hand-fitted pull) or 'snell' (the bevel's own profile, a ray bent by Snell's law)
 	rain: Any = field(default=None, compare=False)            # rain on the pane (`lib/ui/rainglass.py`): None, 'auto' (the live rain rate) or a fixed 0..1; not part of the face
 
 	def key(self) -> tuple:
-		return (self.style, self.tint, self.tintAmount, self.blur, self.refraction, self.shine, self.depth, self.bend, self.dispersion, self.saturate, self.zoom, self.haze, self.light, self.color)
+		return (self.style, self.tint, self.tintAmount, self.blur, self.refraction, self.shine, self.depth, self.bend, self.dispersion, self.saturate, self.zoom, self.haze, self.light, self.color, self.model)
+
+
+SNELL_INDEX = 1.5   # glass
+SNELL_BASE = 0.3    # the slab under the bevel, in bevel widths
+SNELL_LUT = 257
+
+
+def snellProfile(n: int = SNELL_LUT, index: float = SNELL_INDEX, base: float = SNELL_BASE) -> np.ndarray:
+	"""How far a ray that goes straight down through the bevel lands from where it went in, in bevel widths, at `n`
+	steps from the rim (0) to the flat (1).
+
+	The bevel's height is a convex squircle, h(x) = (1 - (1 - x)^4)^(1/4) (the surface Apple's glass is drawn with, and
+	kube.io's), as high as it is wide. The ray meets the surface at angle a = atan(h'(x)) to the normal, enters glass of
+	`index` and bends to b = asin(sin a / index); it then runs through the glass under that point, `base + h(x)` thick,
+	and leaves `tan(a - b)` of that to the side, toward the middle. It is steepest at the rim and nil on the flat,
+	with no fitted curve: the refraction follows from the shape and the index."""
+	x = np.linspace(0.0, 1.0, n)
+	u = 1.0 - x
+	with np.errstate(divide='ignore', invalid='ignore'):
+		slope = u**3 * (1.0 - u**4) ** -.75
+	a = np.arctan(np.nan_to_num(slope, posinf=1e9))
+	b = np.arcsin(np.sin(a) / index)
+	return (np.tan(a - b) * (base + (1.0 - u**4) ** .25)).astype(np.float64)
+
+
+_SNELL = snellProfile()
 
 
 def decode(value: Any) -> Glass | None:
@@ -74,6 +101,11 @@ def decode(value: Any) -> Glass | None:
 			if number < 0:
 				raise ValueError(f'glass {key} cannot be negative')
 			fields[name] = number
+	if 'model' in value:
+		model = str(value['model']).casefold()
+		if model not in ('legacy', 'snell'):
+			raise ValueError('glass model is legacy or snell')
+		fields['model'] = model
 	if value.get('rain') not in (None, False, 'off', 'none'):
 		rain = value['rain']
 		if rain is True or str(rain).casefold() == 'auto':
@@ -265,7 +297,10 @@ def _liquid(big, pad, w, h, rad, sdf, glass: Glass, short, squircle, collect: Op
 	u = 1 - x
 	# How hard the bevel squeezes the ground in: the reach is a full `bend` of the bevel at the rim, so raising it
 	# thickens the effect without widening the bevel.
-	pull = 1.5 * min(glass.bend, 1.0) * depth * u * u * (1 + u)
+	if glass.model == 'snell':
+		pull = min(glass.bend, 1.0) * depth * np.interp(x, np.linspace(0, 1, SNELL_LUT), _SNELL).astype(np.float32)
+	else:
+		pull = 1.5 * min(glass.bend, 1.0) * depth * u * u * (1 + u)
 	# A corner bends hardest: two sides meet there, so the ground is dragged from both. Split into colours the same
 	# gather reads as a rainbow blob, so the corner keeps its colour together while its bend grows.
 	pull = pull * (1.0 + 0.55 * into)
@@ -337,7 +372,8 @@ def _liquidNative(big, soft, pad, w, h, sdf, glass: Glass, short, depth, zoom, g
 	fx, fy, x, ox, oy, into, rimLight, hairline = geometry
 	keep = [np.ascontiguousarray(a, dtype=np.float32) for a in (big, soft, fx, fy, x, ox, oy, into, sdf, rimLight, hairline)]
 	params = np.array([depth, glass.bend, glass.dispersion, zoom, glass.saturate, glass.tintAmount, glass.haze, glass.shine, short,
-	                   *glass.tint, *glass.color, *glass.light, HAZE_COLOR], dtype=np.float64)
+	                   *glass.tint, *glass.color, *glass.light, HAZE_COLOR,
+	                   float(SNELL_LUT) if glass.model == 'snell' else 0.0, *_SNELL], dtype=np.float64)
 	out = np.empty((h, w, 3), np.float32)
 	ptr = lambda a: a.ctypes.data_as(f32)
 	bigPix, softPix = keep[0], keep[1]

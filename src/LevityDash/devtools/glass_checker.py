@@ -55,20 +55,20 @@ def main():
 	o = p.parse_args()
 	s = o.scale
 	glass = load()
-	W, H = 1400 * s, 760 * s
+	W, H = 1400 * s, 720 * s
 	ground = grid(W, H, 40 * s, line=2 * s)
 	out = np.ones((H, W, 4), np.float32)
 	out[..., :3] = ground
 	base = glass.decode('liquid')
-	day = replace(base, depth=.35, tint=(.9, .95, 1.0), tintAmount=.12, haze=.25, blur=.003)
+	snell = dict(model='snell')
 	clear = replace(base, depth=.35, tintAmount=0, haze=0, blur=0, dispersion=.7, shine=.6)
-	deep = replace(base, depth=.9, bend=1.0, tintAmount=0, haze=0, blur=0, dispersion=.7)
+	day = replace(base, depth=.35, tint=(.9, .95, 1.0), tintAmount=.12, haze=.25, blur=.003)
 	teal = replace(base, depth=.35, tint=(.18, .55, .66), tintAmount=.35, haze=.15, blur=.003)
-	frost = glass.decode('frost')
-	cards = [  # x, y, w, h, radius, glass, label
-		(40, 40, 300, 300, 40, clear), (380, 40, 300, 300, 40, deep), (720, 40, 300, 300, 40, day),
-		(1060, 40, 300, 300, 40, frost),
-		(40, 380, 500, 340, 60, teal), (580, 380, 340, 340, 170, clear), (960, 380, 400, 340, 30, day),
+	wide = replace(clear, depth=.2)
+	cards = [  # x, y, w, h, radius, glass; top row the old fitted pull, bottom row Snell's law
+		(40, 40, 300, 300, 40, clear), (380, 40, 300, 300, 40, day), (720, 40, 300, 300, 40, teal), (1060, 40, 300, 300, 170, wide),
+		(40, 380, 300, 300, 40, replace(clear, **snell)), (380, 380, 300, 300, 40, replace(day, **snell)),
+		(720, 380, 300, 300, 40, replace(teal, **snell)), (1060, 380, 300, 300, 170, replace(wide, **snell)),
 	]
 	total = 0.0
 	for x, y, w, h, r, g in cards:
