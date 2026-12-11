@@ -3,7 +3,10 @@
 	python glass_playground.py [--shot out.png]
 
 Cards of every tier in one window:
-  * ours: the CPU liquid glass (lib/ui/glass.py: C kernel, numpy fallback) with every parameter on a slider;
+  * ours: liquid glass on the best engine there is: the GPU shader (glass_gpu) when the GL layer exists, else the CPU face
+    (lib/ui/glass.py: Rust, C or numpy kernel, whichever lib/native finds). Every parameter is on a slider, the bevel's
+    edge has a shape list, chamfer width and angle, and a curve editor for a custom shape. Frost has no GPU shader, so a
+    frost card is always a CPU face. "CPU: ..." cards force the CPU tier, to compare the two;
   * native (macOS 26 and later, with PyObjC): a real `NSGlassEffectView` laid over the Qt window, with its style,
     corner radius and tint;
   * older blur (`NSVisualEffectView`), as the middle tier on a Mac without native glass.
@@ -29,6 +32,7 @@ sys.path.insert(0, str(Path(__file__).parent))
 import glass_checker  # noqa: E402  (loads glass by path, and builds the detailed ground)
 
 glass = glass_checker.load()
+from glass_curve_editor import CurveEditor  # noqa: E402
 
 PARAMS = (  # name, low, high, step, tooltip
 	('depth', 0.02, 0.5, 0.01, 'bevel width, share of the short side'),
@@ -45,6 +49,7 @@ PARAMS = (  # name, low, high, step, tooltip
 
 
 EDGE_NAMES = list(glass.EDGES)
+EDGE_EXTRA = ['exponent', 'custom']
 
 
 def badge(p, rect, text, colour):
@@ -159,8 +164,8 @@ class OurCard(QWidget):
 	def tier(self):
 		kernel = {'rust': 'Rust kernel', 'c': 'C kernel'}.get(glass.native.backend(), 'numpy')
 		if self.style.style == 'frost':
-			return f'ours · frost · {kernel}'
-		return f'ours · liquid · {kernel}'
+			return f'ours · CPU · frost · {kernel} (no GPU frost)'
+		return f'ours · CPU · liquid · {kernel}'
 
 	def mousePressEvent(self, e):
 		self.press = e.globalPosition().toPoint() - self.pos()
@@ -347,7 +352,7 @@ class GpuCard(QWidget):
 		if self.selected:
 			p.setPen(QPen(QColor(255, 220, 80), 1, Qt.PenStyle.DashLine))
 			p.drawRoundedRect(self.rect().adjusted(0, 0, -1, -1), self.radius, self.radius)
-		badge(p, self.rect(), 'GPU shader · liquid' if self.gl.ok else f'GPU failed: {self.gl.error[:40]}', QColor(255, 120, 200))
+		badge(p, self.rect(), 'ours · GPU shader · liquid' if self.gl.ok else f'GPU failed: {self.gl.error[:40]}', QColor(255, 120, 200))
 		p.setPen(QColor(255, 255, 255, 200))
 		p.drawText(10, 40, self.name)
 
@@ -401,12 +406,11 @@ class Playground(QWidget):
 			('ours: frost', QRect(310, 250, 300, 200), frost, False, 40),
 		]
 		for name, rect, style, sq, radius in specs:
-			self.cards.append(OurCard(self.stage, self.ground, rect, style, name, sq, radius))
-		if self.gl is not None:
-			for name, rect, style, sq, radius in (
-					('gpu: apple', QRect(910, 250, 240, 200), apple, True, 40),
-					('gpu: apple wide', QRect(630, 250, 260, 200), wide, True, 50)):
-				self.gpu.append(GpuCard(self.stage, self.gl, rect, style, name, sq, radius))
+			self.newCard(rect, style, name, sq, radius)
+		for name, rect, style, sq, radius in (   # the same look on the CPU tier, to compare with the GPU's
+				('CPU: apple', QRect(630, 250, 260, 200), apple, True, 40),
+				('CPU: apple wide', QRect(910, 250, 240, 200), wide, True, 50)):
+			self.newCard(rect, style, name, sq, radius, cpu=True)
 		self.native = []
 		self._parentView = None
 		if sys.platform == 'darwin':
@@ -438,15 +442,42 @@ class Playground(QWidget):
 			label.setToolTip(tip)
 			self.form.addRow(label, s)
 			self.sliders[name] = (s, lo, step)
+		self.edgeBox = QWidget()
+		self.edgeForm = QFormLayout(self.edgeBox)
+		self.edgeForm.setContentsMargins(0, 0, 0, 0)
 		self.edge = QComboBox()
-		self.edge.addItems([*EDGE_NAMES, 'exponent'])
+		self.edge.addItems([*EDGE_NAMES, *EDGE_EXTRA])
 		self.edge.currentIndexChanged.connect(self.setEdge)
-		self.form.addRow('edge', self.edge)
+		self.edgeForm.addRow('edge', self.edge)
 		self.exponent = QSlider(Qt.Orientation.Horizontal)
 		self.exponent.setRange(10, 80)   # 1.0 .. 8.0
 		self.exponent.setValue(40)
 		self.exponent.valueChanged.connect(self.setEdge)
-		self.form.addRow('edge exponent', self.exponent)
+		self.edgeForm.addRow('exponent', self.exponent)
+		self.chamferWidth = QSlider(Qt.Orientation.Horizontal)
+		self.chamferWidth.setRange(1, 100)   # share of the bevel, 0.01 .. 1
+		self.chamferWidth.setValue(int(round(glass.CHAMFER_WIDTH * 100)))
+		self.chamferWidth.setToolTip('the share of the bevel the ramp covers; the rest is flat')
+		self.chamferWidth.valueChanged.connect(self.setEdge)
+		self.edgeForm.addRow('chamfer width', self.chamferWidth)
+		self.chamferAngle = QSlider(Qt.Orientation.Horizontal)
+		self.chamferAngle.setRange(5, 85)
+		self.chamferAngle.setValue(int(round(glass.CHAMFER_ANGLE)))
+		self.chamferAngle.setToolTip('the ramp\'s slope in degrees')
+		self.chamferAngle.valueChanged.connect(self.setEdge)
+		self.edgeForm.addRow('chamfer angle', self.chamferAngle)
+		self.edgeEditor = CurveEditor(glass)
+		self.edgeEditor.changed.connect(self.editedEdge)
+		self.edgeForm.addRow(self.edgeEditor)
+		self.copyEdgeButton = QPushButton('Copy edge')
+		self.copyEdgeButton.setToolTip('puts the edge as YAML on the clipboard')
+		self.copyEdgeButton.clicked.connect(self.copyEdge)
+		self.edgeForm.addRow(self.copyEdgeButton)
+		self.edgeNote = QLabel('')
+		self.edgeNote.setStyleSheet('color: #c9a227')
+		self.edgeForm.addRow(self.edgeNote)
+		self.form.addRow(self.edgeBox)
+		self._edgeRows()
 		self.squircle = QCheckBox('squircle corners')
 		self.squircle.toggled.connect(self.setSquircle)
 		self.form.addRow(self.squircle)
@@ -459,7 +490,7 @@ class Playground(QWidget):
 		self.nstyle.currentIndexChanged.connect(self.setNativeStyle)
 		self.form.addRow('native style', self.nstyle)
 		self.kinds = QComboBox()
-		self.kinds.addItems(['gpu: apple', 'gpu: liquid default', 'ours: apple', 'ours: liquid default', 'ours: frost', 'native glass', 'native blur'])
+		self.kinds.addItems(['ours: apple', 'ours: liquid default', 'ours: frost (CPU)', 'CPU: apple', 'CPU: liquid default', 'native glass', 'native blur'])
 		self.form.addRow('add', self.kinds)
 		buttons = QHBoxLayout()
 		for text, fn in (('Add', self.addCard), ('Copy selected', self.copyCard), ('Remove', self.removeCard)):
@@ -490,23 +521,24 @@ class Playground(QWidget):
 		n = len(self.cards) + len(self.native)
 		return QRect(60 + (n * 37) % 700, 80 + (n * 53) % 420, 260, 200)
 
+	def newCard(self, rect, style, name, squircle, radius, cpu=False):
+		"""One of our cards on the best engine: the GPU shader for liquid when the GL layer exists, else the CPU face.
+		Frost has no GPU shader and `cpu=True` asks for the CPU tier, so those stay CPU cards."""
+		if self.gl is not None and not cpu and style.style == 'liquid':
+			card = GpuCard(self.stage, self.gl, rect, style, name, squircle, radius)
+			self.gpu.append(card)
+		else:
+			card = OurCard(self.stage, self.ground, rect, style, name, squircle, radius)
+			self.cards.append(card)
+		return card
+
 	def addCard(self):
 		kind = self.kinds.currentText()
 		rect = self._place()
-		if kind.startswith('gpu'):
-			if self.gl is None:
-				self.status('GPU tier is off (--no-gpu)')
-				return
-			spec = {'style': 'liquid', 'look': 'apple'} if kind == 'gpu: apple' else {'style': 'liquid'}
-			card = GpuCard(self.stage, self.gl, rect, glass.decode(spec), kind, kind == 'gpu: apple', 40)
+		if not kind.startswith('native'):
+			spec = {'apple': {'style': 'liquid', 'look': 'apple'}, 'liquid default': {'style': 'liquid'}, 'frost (CPU)': 'frost'}[kind.split(': ', 1)[1]]
+			card = self.newCard(rect, glass.decode(spec), kind.replace(' (CPU)', ''), 'apple' in kind, 40, cpu=kind.startswith('CPU'))
 			card.show()
-			self.gpu.append(card)
-			self.gl.update()
-		elif kind.startswith('ours'):
-			spec = {'ours: apple': {'style': 'liquid', 'look': 'apple'}, 'ours: liquid default': {'style': 'liquid'}, 'ours: frost': 'frost'}[kind]
-			card = OurCard(self.stage, self.ground, rect, glass.decode(spec), kind, kind != 'ours: liquid default', 40)
-			card.show()
-			self.cards.append(card)
 			card.rebuild()
 		elif sys.platform != 'darwin' or self._parentView is None:
 			self.status('native cards need macOS and PyObjC')
@@ -523,17 +555,10 @@ class Playground(QWidget):
 
 	def copyCard(self):
 		c = self.current
-		if isinstance(c, OurCard):
-			card = OurCard(self.stage, self.ground, c.geometry().translated(30, 30), c.style, c.name + ' copy', c.squircle, c.radius)
+		if isinstance(c, (OurCard, GpuCard)):
+			card = self.newCard(c.geometry().translated(30, 30), c.style, c.name + ' copy', c.squircle, c.radius, cpu=isinstance(c, OurCard))
 			card.show()
-			self.cards.append(card)
 			card.rebuild()
-			self.select(card)
-		elif isinstance(c, GpuCard):
-			card = GpuCard(self.stage, self.gl, c.geometry().translated(30, 30), c.style, c.name + ' copy', c.squircle, c.radius)
-			card.show()
-			self.gpu.append(card)
-			self.gl.update()
 			self.select(card)
 		elif isinstance(c, NativeCard):
 			native = NativeCard(self.stage, c.geometry().translated(30, 30), c.kind, c.name + ' copy', c.radius, c.style, c.tint)
@@ -579,7 +604,7 @@ class Playground(QWidget):
 				n.attach(parentView)
 		for c in self.cards:
 			c.rebuild()
-		self.select(self.cards[0])
+		self.select((self.gpu + self.cards)[0])
 
 	def select(self, card):
 		for c in self.cards + self.native + self.gpu:
@@ -592,17 +617,9 @@ class Playground(QWidget):
 				s.blockSignals(True)
 				s.setValue(int(round((getattr(card.style, name) - lo) / step)) if hasattr(card.style, name) else 0)
 				s.blockSignals(False)
-			edge = getattr(card.style, 'edge', 'squircle')
-			self.edge.blockSignals(True)
-			self.exponent.blockSignals(True)
-			if isinstance(edge, str):
-				self.edge.setCurrentIndex(EDGE_NAMES.index(edge))
-			else:
-				self.edge.setCurrentIndex(len(EDGE_NAMES))
-				if isinstance(edge, float):
-					self.exponent.setValue(int(round(edge * 10)))
-			self.edge.blockSignals(False)
-			self.exponent.blockSignals(False)
+			self.showEdge(getattr(card.style, 'edge', 'squircle'))
+			liquid = card.style.style == 'liquid'
+			self.setEdgeEnabled(liquid, '' if liquid else 'frost: no bevel, the edge does not apply')
 			self.squircle.blockSignals(True)
 			self.squircle.setChecked(card.squircle)
 			self.squircle.blockSignals(False)
@@ -616,6 +633,7 @@ class Playground(QWidget):
 			self.nstyle.blockSignals(True)
 			self.nstyle.setCurrentIndex(card.style if card.style in (0, 1) else 0)
 			self.nstyle.blockSignals(False)
+			self.setEdgeEnabled(False, 'native glass: edge not adjustable')
 
 	def changed(self, name, value):
 		c = self.current
@@ -623,13 +641,89 @@ class Playground(QWidget):
 			c.style = replace(c.style, **{name: value})
 			c.schedule(low=False)
 
+	def _edgeRows(self):
+		kind = self.edge.currentText()
+		self.edgeForm.setRowVisible(self.exponent, kind == 'exponent')
+		self.edgeForm.setRowVisible(self.chamferWidth, kind == 'chamfer')
+		self.edgeForm.setRowVisible(self.chamferAngle, kind == 'chamfer')
+
+	def setEdgeEnabled(self, on, note=''):
+		for w in (self.edge, self.exponent, self.chamferWidth, self.chamferAngle, self.edgeEditor, self.copyEdgeButton):
+			w.setEnabled(on)
+		self.edgeNote.setText(note)
+
+	def showEdge(self, edge):
+		"""Load a card's decoded edge into the controls and the curve editor, without changing the card."""
+		widgets = (self.edge, self.exponent, self.chamferWidth, self.chamferAngle)
+		for w in widgets:
+			w.blockSignals(True)
+		if isinstance(edge, str):
+			self.edge.setCurrentIndex(EDGE_NAMES.index(edge))
+		elif isinstance(edge, float):
+			self.edge.setCurrentIndex(len(EDGE_NAMES))
+			self.exponent.setValue(int(round(edge * 10)))
+		elif edge[0] == 'chamfer':
+			self.edge.setCurrentIndex(EDGE_NAMES.index('chamfer'))
+		else:
+			self.edge.setCurrentIndex(len(EDGE_NAMES) + 1)
+		width, angle = (glass.CHAMFER_WIDTH, glass.CHAMFER_ANGLE) if edge == 'chamfer' else edge[1:] if isinstance(edge, tuple) and edge[0] == 'chamfer' else (None, None)
+		if width is not None:
+			self.chamferWidth.setValue(int(round(width * 100)))
+			self.chamferAngle.setValue(int(round(angle)))
+		for w in widgets:
+			w.blockSignals(False)
+		self.edgeEditor.setEdge(edge)
+		self._edgeRows()
+
+	def _edgeFromControls(self):
+		kind = self.edge.currentText()
+		if kind == 'exponent':
+			return glass.decodeEdge(self.exponent.value() / 10)
+		if kind == 'chamfer':
+			return glass.decodeEdge({'shape': 'chamfer', 'width': self.chamferWidth.value() / 100, 'angle': self.chamferAngle.value()})
+		if kind == 'custom':
+			return self.edgeEditor.edge()
+		return glass.decodeEdge(kind)
+
 	def setEdge(self, *_):
 		c = self.current
+		self._edgeRows()
 		if isinstance(c, (OurCard, GpuCard)) and c.style.style == 'liquid':
-			i = self.edge.currentIndex()
-			edge = EDGE_NAMES[i] if i < len(EDGE_NAMES) else self.exponent.value() / 10
-			c.style = replace(c.style, edge=glass.decodeEdge(edge))
+			if self.edge.currentText() == 'custom' and self.sender() is self.edge:
+				self.edgeEditor.setPoints(self.edgeEditor.points())   # start from the shape that was showing
+			edge = self._edgeFromControls()
+			if self.edge.currentText() != 'custom':
+				self.edgeEditor.setEdge(edge)
+			c.style = replace(c.style, edge=edge)
 			c.schedule(low=False)
+
+	def editedEdge(self, edge, final):
+		"""The curve editor changed the edge: the card takes it live (a CPU face half size while the point moves)."""
+		c = self.current
+		if self.edge.currentText() != 'custom':
+			self.edge.blockSignals(True)
+			self.edge.setCurrentIndex(len(EDGE_NAMES) + 1)
+			self.edge.blockSignals(False)
+			self._edgeRows()
+		if isinstance(c, (OurCard, GpuCard)) and c.style.style == 'liquid':
+			c.style = replace(c.style, edge=edge)
+			c.schedule(low=not final)
+
+	def copyEdge(self):
+		c = self.current
+		if not isinstance(c, (OurCard, GpuCard)):
+			return
+		edge = c.style.edge
+		if isinstance(edge, str):
+			text = f'edge: {edge}'
+		elif isinstance(edge, float):
+			text = f'edge: {edge:g}'
+		elif edge[0] == 'chamfer':
+			text = f'edge: {{shape: chamfer, width: {edge[1]:g}, angle: {edge[2]:g}}}'
+		else:
+			text = 'edge: [' + ', '.join(f'[{x:.4f}, {h:.4f}]' for x, h in edge[1:-1]) + ']'
+		QApplication.clipboard().setText(text)
+		self.status(f'copied  {text}')
 
 	def setSquircle(self, on):
 		if isinstance(self.current, (OurCard, GpuCard)):
