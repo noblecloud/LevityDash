@@ -688,10 +688,7 @@ def _render(layer, ctx, path):
 		# output pixels
 		r = max(1, int(max(1.0, ctx.soft * px)))
 		castTex = e.gaussian('cast', down.texture(), w, hh, math.sqrt(r * (r + 1)) / ctx.ss, mode=1)
-		sl = layer._lightFor(shadow)
-		castScale = min(1.0, 0.8 * shadow.strength * lightlib.shadowStrength(sl))
-		c = fx._colour(shadow.color, fx.QColor(0, 0, 0))
-		sc = (c.redF(), c.greenF(), c.blueF())
+		castScale, sc = layer._gooCast(shadow)
 	ink = ctx.ink
 	alpha = max(0.0, min(1.0, effect.strength)) * ink.alphaF()
 	out = e.output(ctx.w, ctx.hh)

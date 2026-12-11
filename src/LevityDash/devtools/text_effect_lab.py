@@ -398,7 +398,8 @@ def _default_row(style: str) -> dict:
 	       'model': 'field', 'merge': 0.0, 'round': 0.0, 'finishCut': 0.5, 'finishRange': 0.04, 'supersample': 2,
 	       'shading': 'surface', 'gloss': 0.0, 'shine': 0.6, 'rim': 0.0, 'ambient': 0.0, 'dome': 0.0, 'relief': 0.6, 'wobbleFrames': 10, 'hover': 0.0, 'hoverPeriod': 6.0,
 	       'core': None, 'coreDepth': 0.14, 'coreAmount': 1.0,
-	       'orbit': 0.0, 'orbitTop': 15.0, 'orbitBottom': 60.0, 'orbitRadius': 0.0}
+	       'orbit': 0.0, 'orbitTop': 15.0, 'orbitBottom': 60.0, 'orbitRadius': 0.0,
+	       'tone': None, 'shade': 0.0, 'cast': 0.0, 'castSoftness': 0.08, 'castColor': None, 'castStrength': 1.0}
 	return row
 
 
@@ -464,6 +465,16 @@ def _effect(row: dict) -> 'text_effect.TextEffect':
 		kwargs['orbitBottom'] = round(float(row.get('orbitBottom', 60.0)), 1)
 		if float(row.get('orbitRadius') or 0.0) > 0:   # 0 is auto: just over the dot's edge
 			kwargs['orbitRadius'] = round(float(row['orbitRadius']), 3)
+		if row.get('tone'):                              # the goo's own lighting: unset leaves a bare goo flat, as before
+			kwargs['tone'] = row['tone']
+		if float(row.get('shade') or 0.0) > 0:
+			kwargs['shade'] = round(float(row['shade']), 3)
+		if float(row.get('cast') or 0.0) > 0:
+			kwargs['cast'] = round(float(row['cast']), 4)
+			kwargs['castSoftness'] = round(float(row.get('castSoftness', 0.08)), 4)
+			kwargs['castStrength'] = round(float(row.get('castStrength', 1.0)), 3)
+			if row.get('castColor'):
+				kwargs['castColor'] = row['castColor']
 	return text_effect.TextEffect(style, **kwargs)
 
 
@@ -640,6 +651,17 @@ class EffectRow(QGroupBox):
 				('rim', 'rim', 0.0, 2.0, 200, 2, False, 'Light at the rounded rim, as a liquid glows at its edge'),
 				('ambient', 'ambient', 0.0, 1.0, 100, 2, False, 'Lifts the shaded side'),
 			))
+			head('Own lighting (shaded side and cast shadow, no stacked bevel or shadow needed)')
+			self.fields['tone'] = self._colour(form, row, 'tone', 'tone', 'The colour of the shaded side; empty derives it from the ink (a darker, softer version)', 'from ink')
+			row += 1
+			numbers((('shade', 'shade', 0.0, 3.0, 300, 2, True, 'How strongly the surface is shaded; auto is 1 once a tone or shade is set'),))
+			numbers((
+				('cast', 'cast', 0.0, 0.5, 250, 3, 'off', 'The cast shadow\'s depth, a share of the text height; 0 is no shadow. It follows the sun like a stacked shadow'),
+				('cast softness', 'castSoftness', 0.0, 0.5, 250, 3, False, 'How blurred the cast shadow is, a share of the text height'),
+			))
+			self.fields['castColor'] = self._colour(form, row, 'castColor', 'cast color', 'The cast shadow\'s colour; empty is black', 'black')
+			row += 1
+			numbers((('cast strength', 'castStrength', 0.0, 3.0, 300, 2, False, 'How dark the cast shadow is'),))
 			head('Core glow (a lava lamp: the middle toward this colour, the edges keep the ink)')
 			self.fields['core'] = self._colour(form, row, 'core', 'core', 'The colour the middle of the liquid glows toward; empty for none', 'none')
 			row += 1
