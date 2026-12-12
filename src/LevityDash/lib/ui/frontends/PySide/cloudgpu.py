@@ -494,7 +494,7 @@ def setGroundOnCpu(on: bool = True) -> None:
 	if on != _groundOnCpu:
 		_groundOnCpu = on
 		if _engine is not None:
-			_engine.targets = {k: v for k, v in _engine.targets.items() if k[0] != 'sky'}
+			_engine.targets = {k: v for k, v in _engine.targets.items() if not str(k[0]).startswith('sky')}
 
 
 def groundOnCpu() -> bool:
@@ -569,11 +569,19 @@ def _render(w, h, data, ground, groundKey):
 	return _image(pixels)
 
 
-def renderSky(w: int, h: int, data, ground, groundKey, alpha: float = 1.0, debug: int = 0):
+def dropSession(session) -> None:
+	"""Free the sky target a window's session kept (`renderSky(..., session=)`)."""
+	e = _engine
+	if e is not None and _here():
+		for key in [k for k in e.targets if k[0] == f'sky:{session}']:
+			del e.targets[key]
+
+
+def renderSky(w: int, h: int, data, ground, groundKey, alpha: float = 1.0, debug: int = 0, session=None):
 	"""One cloud frame blended over the sky this context keeps: `alpha` 1 replaces it (a first frame, a new size, a big change
 	of light), less is the lerp of `clouds-accumulate`. Returns the kept sky as an opaque premultiplied RGBA8888 `QImage` of
 	`w` x `h` (top row first), or None to draw the plain ground. `ground` is required: the picture is ground plus clouds."""
-	return _guarded(_renderSky, w, h, data, ground, groundKey, alpha, debug)
+	return _guarded(_renderSky, w, h, data, ground, groundKey, alpha, debug, session)
 
 
 def _over(clouds: np.ndarray, ground) -> np.ndarray:
@@ -589,7 +597,7 @@ def _over(clouds: np.ndarray, ground) -> np.ndarray:
 	return out
 
 
-def _renderSky(w, h, data, ground, groundKey, alpha, debug=0):
+def _renderSky(w, h, data, ground, groundKey, alpha, debug=0, session=None):
 	if not _here() or ground is None:
 		return None
 	e = _engine
@@ -601,8 +609,10 @@ def _renderSky(w, h, data, ground, groundKey, alpha, debug=0):
 	if not cpu:
 		e.uploadGround(ground, groundKey)
 	e.debug = int(debug)
-	created = ('sky', w, h) not in e.targets
-	fbo = e.target('sky', w, h)
+	# One kept sky per window: another window's frame (another ground, maybe the same size) must not be blended into this one.
+	name = 'sky' if session is None else f'sky:{session}'
+	created = (name, w, h) not in e.targets
+	fbo = e.target(name, w, h)
 	e.begin(fbo, 1.0, not cpu)
 	gl = e.gl
 	gl.glDisable(GL_SCISSOR_TEST)

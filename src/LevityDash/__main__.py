@@ -23,7 +23,17 @@ except LocaleError:
 #: TTY, in which case the Ctrl+C hint should not advertise it.
 _hotkeys_active = False
 
-exit_signals = {signal.SIGINT, signal.SIGTERM}
+exit_signals = {signal.SIGINT}
+
+#: Signals that mean "end now" and need no second press: a supervisor's `kill -TERM`, a closed terminal. Ctrl+C keeps its
+#: confirm-to-quit. Before this, SIGTERM went through the Ctrl+C handler, whose first call only printed "Press Ctrl+C again", so a
+#: single `kill -TERM` (the supervisor sends one) did nothing and the process had to be killed with -KILL.
+terminate_signals = {signal.SIGTERM} | ({signal.SIGHUP} if hasattr(signal, 'SIGHUP') else set())
+
+#: Seconds a terminate signal gives the clean exit (aboutToQuit work) before the process leaves anyway.
+TERMINATE_GRACE = 6.0
+
+_terminating = False
 
 #: Seconds a first Ctrl+C stays 'armed' before the count resets.
 CONFIRM_QUIT_WINDOW = 3.0
@@ -76,6 +86,29 @@ def install_signals():
 			log.warning('Exiting immediately')
 			os._exit(1)
 
+	def terminate(sig, frame) -> None:
+		global _terminating
+		try:
+			from LevityDash.lib.log import LevityLogger as log
+		except ImportError:
+			from logging import getLogger
+			log = getLogger('LevityDash')
+		if _terminating:
+			log.warning(f'Signal {sig} again while closing: exiting immediately')
+			os._exit(128 + int(sig))
+		_terminating = True
+		log.info(f'Caught signal {sig}, closing...')
+		# A hung driver call or a plugin that will not stop must not keep the process: whatever is left after the grace goes.
+		import threading
+		watchdog = threading.Timer(TERMINATE_GRACE, lambda: os._exit(128 + int(sig)))
+		watchdog.daemon = True
+		watchdog.start()
+		app = QApplication.instance()
+		if app is not None:
+			app.quit()
+		else:
+			os._exit(128 + int(sig))
+
 	def requestRestart() -> None:
 		# Runs on the hotkey reader thread. Only armed inside the same window a
 		# second Ctrl+C would quit in, so Ctrl+R is a *substitute* for that
@@ -101,6 +134,25 @@ def install_signals():
 
 	for s in exit_signals:
 		signal.signal(s, signalQuit)
+	for s in terminate_signals:
+		signal.signal(s, terminate)
+
+
+_heartbeat = None
+
+
+def start_heartbeat() -> None:
+	"""A timer that does nothing, so Python runs every 250 ms and a signal handler is never kept waiting by an event loop that
+	has no Python callback to run (Python only looks at a pending signal when the interpreter has control)."""
+	global _heartbeat
+	from PySide6.QtCore import QTimer
+	app = QApplication.instance()
+	if app is None or _heartbeat is not None:
+		return
+	_heartbeat = QTimer(app)
+	_heartbeat.setInterval(250)
+	_heartbeat.timeout.connect(lambda: None)
+	_heartbeat.start()
 
 
 #: Returned by `_handOffOrResolveDashboard` when a running window took the file and this process is done.
@@ -352,6 +404,7 @@ def main():
 	install_signals()
 
 	LevityDashboard.init()
+	start_heartbeat()
 	LevityDashboard.app: QApplication
 	LevityDashboard.app.processEvents()
 

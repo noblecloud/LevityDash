@@ -224,6 +224,26 @@ class CentralPanel(Panel, tag="dashboard"):
 			raise ValueError(f'density is a name such as room or near, not {value!r}')
 		return value
 
+	_sky: bool = True
+
+	@StateProperty(key='sky', default=True, allowNone=False, sortOrder=-1)
+	def sky(self) -> bool:
+		"""`sky: false` leaves the cloud sky (`[Sky] clouds`) off for this dashboard: the ground is the plain background and the sky service is asked for nothing. For a board whose items cover the whole window (a full-screen map), where the clouds would be drawn for nothing; the default is true."""
+		return self._sky
+
+	@sky.setter
+	def sky(self, value: bool):
+		self._sky = bool(value)
+		self.scene().setSkyOff(not self._sky)
+
+	@sky.decode
+	def sky(self, value):
+		if isinstance(value, str) and value.strip().lower() in ('true', 'false', 'on', 'off', 'yes', 'no'):
+			return value.strip().lower() in ('true', 'on', 'yes')
+		if not isinstance(value, bool):
+			raise ValueError(f'sky is true or false, not {value!r}')
+		return value
+
 	_background: Any = None
 
 	@StateProperty(key='background', default=None, allowNone=True, sortOrder=-1)
@@ -521,6 +541,8 @@ class CentralPanel(Panel, tag="dashboard"):
 		# The theme has to be live before the first item decodes a `$token`.
 		self._theme = None
 		self._background = None
+		self._sky = True
+		self.scene().setSkyOff(False)
 		self.scene().backdropSpec = None
 		try:
 			theme.activate(state.get('theme') if isinstance(state, dict) else None)

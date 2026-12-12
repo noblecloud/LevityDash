@@ -490,6 +490,18 @@ class LevityScene(RendererScene):
 	#: The cloud sky layer under the view (`canvas/cloudsky.py`, `[Sky] clouds`), which draws the ground itself.
 	skyLayer = None
 	_paintingGround = False
+	#: The dashboard says `sky: false` (a whole-screen map, a board whose items cover the ground): no clouds are asked for or drawn.
+	skyOff = False
+
+	def setSkyOff(self, off: bool) -> None:
+		off = bool(off)
+		if off == self.skyOff:
+			return
+		self.skyOff = off
+		layer = self.skyLayer
+		if layer is not None and hasattr(layer, 'skyOffChanged'):
+			layer.skyOffChanged(off)
+		self.invalidate(self.sceneRect(), self.SceneLayer.BackgroundLayer)
 
 	@property
 	def glassFollowsSky(self) -> bool:

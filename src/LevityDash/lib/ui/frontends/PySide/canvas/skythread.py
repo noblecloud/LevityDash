@@ -236,6 +236,36 @@ class _Worker(QObject):
 		pass
 
 
+class _Session:
+	"""What the RHI engine keeps for one window's sky: its two canvases (the accumulated sky and the scratch frame blended into it), the
+	ground image, the trail canvas. The compiled shader, the painter and the QRhi are shared by every session; nothing here is, so two
+	windows with different grounds or sizes never blend into each other (a shared accum canvas did exactly that)."""
+
+	def __init__(self):
+		self.size = None
+		self.scratch = self.accum = None
+		self.scratchImage = self.accumImage = None
+		self.groundKey = None
+		self.groundImage = None
+		self.trailCanvas = None
+		self.trailSize = None
+		self.frames = 0
+
+	def release(self, painter) -> None:
+		for canvas in (self.scratch, self.accum, self.trailCanvas):
+			if canvas is not None:
+				try:
+					painter.destroyCanvas(canvas)
+				except Exception:  # noqa: BLE001 - at exit or after the painter went
+					pass
+		if self.groundImage is not None:
+			try:
+				painter.removeImage(self.groundImage)
+			except Exception:  # noqa: BLE001
+				pass
+		self.scratch = self.accum = self.trailCanvas = self.groundImage = self.scratchImage = self.accumImage = None
+
+
 class RhiWorker(_Worker):
 	"""Canvas Painter on a QRhi of this thread's own, the brush path of `CloudSky` without a widget. See the module docstring."""
 
@@ -249,13 +279,7 @@ class RhiWorker(_Worker):
 		self.driver = None
 		self.brush = None
 		self.flip = False
-		self.size = None
-		self.scratch = self.accum = None
-		self.scratchImage = self.accumImage = None
-		self.groundKey = None
-		self.groundImage = None
-		self.trailCanvas = None
-		self.trailSize = None
+		self.sessions: dict = {}  # session key -> _Session: what one window's sky keeps between frames (the engine above is shared)
 		self.frames = 0
 
 	def _implementation(self):
@@ -320,10 +344,24 @@ class RhiWorker(_Worker):
 
 	def cleanup(self):
 		if self.rhi is not None:
-			self.scratch = self.accum = self.trailCanvas = self.groundImage = None
-			self.scratchImage = self.accumImage = None
+			for session in self.sessions.values():
+				session.release(self.painter)
+			self.sessions.clear()
 			self.painter = self.driver = self.brush = self.factory = None
 			self.rhi = None
+
+	def _session(self, key) -> _Session:
+		session = self.sessions.get(key)
+		if session is None:
+			session = self.sessions[key] = _Session()
+		return session
+
+	@Slot(object)
+	def dropSession(self, key):
+		"""Free one window's canvases (the service does it for a session idle too long)."""
+		session = self.sessions.pop(key, None)
+		if session is not None and self.painter is not None:
+			session.release(self.painter)
 
 	# -- one frame ---------------------------------------------------------------------------------------------------
 
@@ -341,18 +379,18 @@ class RhiWorker(_Worker):
 		image = QImage(bytes(result.data), size.width(), size.height(), size.width() * 4, QImage.Format.Format_RGBA8888_Premultiplied)
 		return image.flipped(Qt.Orientation.Vertical) if self.flip else image.copy()
 
-	def _canvases(self, pixels):
-		from PySide6.QtCanvasPainter import QCanvasOffscreenCanvas, QCanvasPainter
-		if self.size == pixels:
+	def _canvases(self, session, pixels):
+		from PySide6.QtCanvasPainter import QCanvasOffscreenCanvas
+		if session.size == pixels:
 			return False
-		for canvas in (self.scratch, self.accum):
+		for canvas in (session.scratch, session.accum):
 			if canvas is not None:
 				self.painter.destroyCanvas(canvas)
-		self.accum = self.painter.createCanvas(QSize(*pixels), 1, QCanvasOffscreenCanvas.Flag.PreserveContents)
-		self.scratch = self.painter.createCanvas(QSize(*pixels), 1, QCanvasOffscreenCanvas.Flag(0))
-		self.scratchImage = self.painter.addImage(self.scratch)
-		self.accumImage = self.painter.addImage(self.accum)
-		self.size = pixels
+		session.accum = self.painter.createCanvas(QSize(*pixels), 1, QCanvasOffscreenCanvas.Flag.PreserveContents)
+		session.scratch = self.painter.createCanvas(QSize(*pixels), 1, QCanvasOffscreenCanvas.Flag(0))
+		session.scratchImage = self.painter.addImage(session.scratch)
+		session.accumImage = self.painter.addImage(session.accum)
+		session.size = pixels
 		return True
 
 	@Slot(object)
@@ -362,29 +400,30 @@ class RhiWorker(_Worker):
 		try:
 			started = time.perf_counter()
 			w, h = job['pixels']
-			grown = self._canvases((w, h))
+			session = self._session(job.get('session'))
+			grown = self._canvases(session, (w, h))
 			ground = job['ground']
-			if job['groundKey'] != self.groundKey or grown or self.groundImage is None:
-				if self.groundImage is not None:
-					self.painter.removeImage(self.groundImage)
-				self.groundImage = self.painter.addImage(ground)
-				self.groundKey = job['groundKey']
-			alpha = 1.0 if (job['alpha'] >= 0.999 or grown or self.frames == 0) else max(0.05, min(1.0, job['alpha']))
+			if job['groundKey'] != session.groundKey or grown or session.groundImage is None:
+				if session.groundImage is not None:
+					self.painter.removeImage(session.groundImage)
+				session.groundImage = self.painter.addImage(ground)
+				session.groundKey = job['groundKey']
+			alpha = 1.0 if (job['alpha'] >= 0.999 or grown or session.frames == 0) else max(0.05, min(1.0, job['alpha']))
 			rect = QRectF(0, 0, w, h)
 			cb = _beginOffscreenFrame(self.rhi)
 			self.driver.resetForNewFrame()
 			with _Trace.step('rhi beginPaint scratch'):
-				self.driver.beginPaint(self.scratch, cb)
+				self.driver.beginPaint(session.scratch, cb)
 			with _Trace.step('rhi record clouds'):
-				skydraw.drawGroundAndClouds(self.painter, self.brush, rect, self.groundImage, job['data'], True)
+				skydraw.drawGroundAndClouds(self.painter, self.brush, rect, session.groundImage, job['data'], True)
 			with _Trace.step('rhi endPaint scratch'):
 				_endPaint(self.driver)
 			with _Trace.step('rhi beginPaint accum'):
-				self.driver.beginPaint(self.accum, cb)
-			skydraw.blendImage(self.painter, self.scratchImage, rect, alpha)
+				self.driver.beginPaint(session.accum, cb)
+			skydraw.blendImage(self.painter, session.scratchImage, rect, alpha)
 			with _Trace.step('rhi endPaint accum'):
 				_endPaint(self.driver)
-			result = self._readback(self.accum, cb)
+			result = self._readback(session.accum, cb)
 			painted = time.perf_counter()
 			with _Trace.step('rhi endOffscreenFrame'):
 				_endOffscreenFrame(self.rhi)
@@ -394,6 +433,7 @@ class RhiWorker(_Worker):
 		except Exception as error:  # noqa: BLE001
 			self._failure('the cloud frame failed', error)
 			return
+		session.frames += 1
 		self.frames += 1
 		timings = {'record': (painted - started) * 1000, 'render': (waited - started) * 1000, 'readback': (done - waited) * 1000}
 		cloudgpu._note({'render': timings['render'], 'readback': timings['readback']})
@@ -418,26 +458,27 @@ class RhiWorker(_Worker):
 		from PySide6.QtCore import QRect
 		try:
 			started = time.perf_counter()
+			session = self._session(job.get('session'))
 			scale, (bx, by, bw, bh), segments = job['scale'], job['box'], job['segments']
 			x0, y0 = int(bx * scale), int(by * scale)
 			x1, y1 = -(-round((bx + bw) * scale * 1000) // 1000), -(-round((by + bh) * scale * 1000) // 1000)
 			# The canvas runs from the window's own origin to the box's far corner (the shader needs real window coordinates), and the
 			# box is cut out of the read-back.
 			pw, ph = max(1, x1), max(1, y1)
-			if self.trailSize != (pw, ph):
-				if self.trailCanvas is not None:
-					self.painter.destroyCanvas(self.trailCanvas)
-				self.trailCanvas = self.painter.createCanvas(QSize(pw, ph), 1, QCanvasOffscreenCanvas.Flag(0))
-				self.trailCanvas.setFillColor(QColor(0, 0, 0, 0))
-				self.trailSize = (pw, ph)
+			if session.trailSize != (pw, ph):
+				if session.trailCanvas is not None:
+					self.painter.destroyCanvas(session.trailCanvas)
+				session.trailCanvas = self.painter.createCanvas(QSize(pw, ph), 1, QCanvasOffscreenCanvas.Flag(0))
+				session.trailCanvas.setFillColor(QColor(0, 0, 0, 0))
+				session.trailSize = (pw, ph)
 			cb = _beginOffscreenFrame(self.rhi)
 			self.driver.resetForNewFrame()
-			self.driver.beginPaint(self.trailCanvas, cb)
+			self.driver.beginPaint(session.trailCanvas, cb)
 			self.painter.resetTransform()
 			self.painter.setGlobalAlpha(1.0)
 			skydraw.strokeSegments(self.painter, self.brush, list(self._scaled(segments, scale)))
 			_endPaint(self.driver)
-			result = self._readback(self.trailCanvas, cb)
+			result = self._readback(session.trailCanvas, cb)
 			painted = time.perf_counter()
 			_endOffscreenFrame(self.rhi)
 			waited = time.perf_counter()
@@ -480,10 +521,14 @@ class GlWorker(_Worker):
 		cloudgpu.setGroundOnCpu(bool(on))
 
 	@Slot(object)
+	def dropSession(self, key):
+		cloudgpu.dropSession(key)
+
+	@Slot(object)
 	def renderSky(self, job):
 		started = time.perf_counter()
 		w, h = job['pixels']
-		image = cloudgpu.renderSky(w, h, job['data'], job['ground'], job['groundKey'], job['alpha'], job.get('debug', 0))
+		image = cloudgpu.renderSky(w, h, job['data'], job['ground'], job['groundKey'], job['alpha'], job.get('debug', 0), job.get('session'))
 		if image is None:
 			self.failed.emit('the cloud frame could not be drawn')
 			return
@@ -521,6 +566,7 @@ class SkyThread(QObject):
 	_toTrails = Signal(object)
 	_toStop = Signal()
 	_toGroundCpu = Signal(bool)
+	_toDrop = Signal(object)
 
 	def __init__(self, backend: str = 'rhi', parent=None):
 		super().__init__(parent)
@@ -539,6 +585,7 @@ class SkyThread(QObject):
 		self._toSky.connect(self._worker.renderSky)
 		self._toTrails.connect(self._worker.renderTrails)
 		self._toStop.connect(self._worker.stop)
+		self._toDrop.connect(self._worker.dropSession)
 		if self.backend == 'gl':
 			self._toGroundCpu.connect(self._worker.groundOnCpu)
 		self._worker.started.connect(self._onStarted)
@@ -573,20 +620,26 @@ class SkyThread(QObject):
 		self.dead = True
 		self.failed.emit(reason)
 
-	def requestSky(self, pixels, data, ground, groundKey, alpha, debug=0) -> bool:
-		"""Ask for a cloud frame; False (nothing sent) while the engine is not up or a frame is still in flight."""
+	def requestSky(self, pixels, data, ground, groundKey, alpha, debug=0, session=None) -> bool:
+		"""Ask for a cloud frame; False (nothing sent) while the engine is not up or a frame is still in flight. `session` names the
+		window the frame is for: each keeps its own accumulated sky, ground and canvases (the service draws for several windows)."""
 		if not self.ready or self.dead or self.skyBusy:
 			return False
 		self.skyBusy = True
-		self._toSky.emit({'pixels': tuple(pixels), 'data': data, 'ground': ground, 'groundKey': groundKey, 'alpha': float(alpha), 'debug': debug})
+		self._toSky.emit({'pixels': tuple(pixels), 'data': data, 'ground': ground, 'groundKey': groundKey, 'alpha': float(alpha), 'debug': debug, 'session': session})
 		return True
 
-	def requestTrails(self, window, scale, segments, box) -> bool:
+	def requestTrails(self, window, scale, segments, box, session=None) -> bool:
 		if not self.ready or self.dead or self.trailsBusy:
 			return False
 		self.trailsBusy = True
-		self._toTrails.emit({'window': tuple(window), 'scale': float(scale), 'segments': list(segments), 'box': tuple(box)})
+		self._toTrails.emit({'window': tuple(window), 'scale': float(scale), 'segments': list(segments), 'box': tuple(box), 'session': session})
 		return True
+
+	def dropSession(self, session) -> None:
+		"""Free what one window's sky kept in the engine (canvases, targets)."""
+		if self.ready and not self.dead:
+			self._toDrop.emit(session)
 
 	def setGroundOnCpu(self, on: bool) -> None:
 		self._toGroundCpu.emit(bool(on))

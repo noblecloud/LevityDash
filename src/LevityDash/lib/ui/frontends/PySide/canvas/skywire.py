@@ -5,16 +5,20 @@ the supervisor reads `serviceDir` without importing the app.
 Messages, both ways: a 4 byte big-endian length, that many bytes of JSON, then ``header['n']`` raw bytes (`pack`, `Reader`).
 
 Client to service
-    ``hello {protocol, backend, pid}``                  first message; the service answers ``hello``
+    ``hello {protocol, backend, pid, session}``         first message; the service answers ``hello``. ``session`` is a stable name
+                                                         for the window (user and dashboard file): a client that comes back with
+                                                         it gets its own sky, ground and last picture back; two windows never share
+                                                         one (a key held by a live client of another pid is made unique)
     ``sky {id, pixels, data, alpha, groundKey, ground}`` a cloud frame; with ``ground: true`` the payload is the ground
                                                          (RGBA8888 premultiplied, pixels[0] x pixels[1]) the service keeps under
                                                          ``groundKey`` and asks for again (``need-ground``) only if it lost it
     ``trails {id, window, scale, segments, box}``       one contrail picture
     ``ground-cpu {on}``                                 composite the ground on the CPU (the black-sky fallback of `gl`)
 Service to client
-    ``hello {protocol, pid, backend, warm, info, groundKey, last}``
-                                                        ``warm``: the engine was already up (a reconnect: no compile).
-                                                        ``last``: the newest cloud frame it holds, as a ``frame``, or null
+    ``hello {protocol, pid, backend, warm, info, groundKey, last, session}``
+                                                        ``warm``: this session already has a picture (a reconnect: no fresh start).
+                                                        ``last``: this session's newest cloud frame, as a ``frame`` (written into
+                                                        the ring again for this hello), or null. ``session`` is the key as kept
     ``started {info}``                                  the engine is up (a cold start; after ``hello`` with warm false)
     ``frame {kind, id, path, slot, frameId, w, h, nbytes, timings}``
                                                         a picture is in the ring; ``kind`` is ``sky`` or ``trails``
@@ -39,7 +43,7 @@ from pathlib import Path
 
 __all__ = ['PROTOCOL', 'serviceDir', 'socketName', 'lockPath', 'pack', 'Reader', 'FrameRing', 'FrameReader', 'servicePath', 'serviceCommand']
 
-PROTOCOL = 1
+PROTOCOL = 2  # 2: sessions (hello carries a `session` key; each keeps its own ground, accumulated sky and last picture)
 SLOTS = 3
 HEADER = 16  # a slot's header: frame id (u64), then 8 bytes spare
 FILE_HEADER = 64

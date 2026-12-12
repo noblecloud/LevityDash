@@ -481,10 +481,25 @@ class Runner:
 		if not await waitForPort(server.host, server.port, timeout=self.args.backend_timeout):
 			print(f'[run] the history database never listened on {server.host}:{server.port} - the app falls back to its file')
 
+	#: Seconds the sky service's *start* (the fork, not its listening) may take before the rest starts without it.
+	SKY_START_TIMEOUT = 10.0
+
+	async def startSky(self) -> None:
+		"""Start the sky service and go on. Nothing after this waits for it to listen (it imports the app and compiles a shader, which takes
+		seconds, and on a bad driver may never finish): the frontend starts regardless, its client reconnects with a backoff and the sky
+		is the plain ground until the service answers. Even a start that fails or hangs only costs a line here."""
+		if self.skyChild is None:
+			return
+		try:
+			await asyncio.wait_for(self.skyChild.start(), timeout=self.SKY_START_TIMEOUT)
+		except asyncio.TimeoutError:
+			print(f'[run] the sky service did not start within {self.SKY_START_TIMEOUT:.0f}s - starting the rest without it')
+		except Exception as e:  # noqa: BLE001 - the sky is a nicety; the display must come up
+			print(f'[run] the sky service could not be started ({e!r}) - starting the rest without it')
+
 	async def startAll(self) -> None:
+		await self.startSky()  # first, and never waited on: it compiles while the history database, the backend and the frontend start
 		await self.startHistory()
-		if self.skyChild is not None:
-			await self.skyChild.start()  # it compiles while the backend and the frontend start; the frontend's client waits for it
 		if self.backendChild is not None:
 			await self.backendChild.start()
 			if not await waitForPort(self.host, self.port, timeout=self.args.backend_timeout):

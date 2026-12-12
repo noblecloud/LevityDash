@@ -1,6 +1,8 @@
 # A whole-screen weather map, for a second display or a second window beside the main board.
 # Radar loops over the last two hours in the Dark Sky colours; the buttons top right switch
 # to temperature, wind or cloud. Centred on [Location] in the config: no lat or lon here.
+# The map covers the whole window, so the cloud sky ([Sky] clouds) would be drawn for nothing: `sky: false` leaves it out here.
+sky: false
 items:
   - type: map
     name: map

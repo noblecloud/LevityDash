@@ -37,7 +37,7 @@ Start-up: nothing of this runs while the board loads. `bind()` leaves the plain 
 (default 20) after it the render thread is started and makes its engine, then draws the first frame, so a slow compile on a
 driver delays no first paint (and, in the thread, no GUI work). The first frames log one WARNING each (backend, RHI or GL driver
 strings, thread-side render and readback ms, picture statistics), a GUI-thread step over 50 ms logs its name (once a minute per
-step), `LEVITY_CLOUD_GPU_DUMP=dir` saves the pictures as PNG (`cloud-<backend>-<pid>-<driver>-<name>.png`, so two engines do not
+step), `LEVITY_CLOUD_GPU_DUMP=dir` saves the pictures as PNG (`cloud-<backend>-<pid>-<driver>-<window>-<name>.png`, so two engines do not
 overwrite each other), and a picture that is black over a bright ground is caught (see `_check`) before it is shown.
 
 Fallback: if the engine cannot be made, the shader does not build, a frame fails or the picture is black (the `gl` engine first
@@ -45,8 +45,10 @@ tries the ground composited on the CPU), one warning is logged, the thread is to
 (`scene.skyLayer = None`): the scene draws the plain ground sky exactly as `cloud-draw = false` does. It never retries and never
 switches to the other backend.
 """
+import getpass
 import itertools
 import os
+import re
 import pathlib
 import time
 from contextlib import contextmanager
@@ -209,7 +211,7 @@ class CloudSkyDriver(SkySource):
 		"""The render thread or the service client, started on first ask (the engine is made in it, never here). None until it is up."""
 		if self._gpuThread is None:
 			if self.host == 'service':
-				self._gpuThread = SkyServiceClient(self.backend, self)
+				self._gpuThread = SkyServiceClient(self.backend, self, session=self.sessionName)
 				self._gpuThread.restored.connect(self._restored)
 				self._gpuThread.disconnected.connect(self._serviceLost)
 				self._gpuThread.unreachable.connect(self._serviceUnreachable)
@@ -232,10 +234,45 @@ class CloudSkyDriver(SkySource):
 			self._gpuThread.begin()
 		return self._gpuThread if self._gpuThread.ready else None
 
+	def sessionName(self) -> str:
+		"""This window's name for the sky service: the user and the dashboard file, so each window has a sky of its own there and a
+		restart of this process finds its own sky again. Asked at each connect (the dashboard loads after the driver is made)."""
+		base = getattr(self.view.scene(), 'base', None)
+		path = getattr(base, 'filePath', None)
+		try:
+			user = getpass.getuser()
+		except Exception:  # noqa: BLE001 - no user database in a container
+			user = 'user'
+		return f'{user}:{path}' if path else f'{user}:pid-{os.getpid()}'
+
+	def _sessionSlug(self) -> str:
+		"""A short file-name-safe form of the session (the dashboard's file name), for dumps."""
+		name = getattr(self._gpuThread, 'session', '') or self.sessionName()
+		stem = os.path.splitext(os.path.basename(name.split(':', 1)[-1]))[0]
+		return re.sub(r'[^A-Za-z0-9_-]+', '-', stem).strip('-')[:40] or 'window'
+
+	def skyOffChanged(self, off: bool):
+		"""The dashboard's root `sky:` changed (`LevityScene.setSkyOff`): off drops the pictures, on asks for a fresh frame."""
+		if self._broken:
+			return
+		if off:
+			self._pending = None
+			self._pendingTrails = None
+			self._picture, self._pixmap, self._trailPixmap, self._trailFrame, self._grabbed, self._snap = None, None, None, None, None, None
+			self._trailRect = QRectF()
+			self._framesDone = 0
+		else:
+			self._fresh = True
+			self._soon.start(0)
+
+	def _skyIsOff(self) -> bool:
+		scene = self.view.scene()
+		return scene is not None and getattr(scene, 'skyOff', False)
+
 	def _restored(self, image, timings):
 		"""The service's last picture, handed over on connecting to a warm engine: shown at once, before any request."""
 		scene = self.view.scene()
-		if self._broken or scene is None or self._framesDone:
+		if self._broken or scene is None or self._framesDone or self._skyIsOff():
 			return
 		image = _owned(image) if image.format() != QImage.Format.Format_RGBA8888_Premultiplied else image
 		self._picture = image
@@ -311,8 +348,8 @@ class CloudSkyDriver(SkySource):
 	def renderFrame(self):
 		"""Ask the render thread for a cloud frame, now, outside any paint. Returns at once: the picture comes back as `_skyDone`."""
 		scene = self.view.scene()
-		if self._broken or not self._ready or scene is None or self.width() < 2 or self.height() < 2:
-			return
+		if self._broken or not self._ready or scene is None or self.width() < 2 or self.height() < 2 or self._skyIsOff():
+			return  # (`sky: false` in the dashboard: no frame is asked for, the plain ground shows)
 		engine = self._engine()
 		if engine is None or engine.skyBusy:
 			return  # not up yet (`_engineUp` asks again), or the last frame is still being drawn: dropped, the next tick asks again
@@ -331,7 +368,7 @@ class CloudSkyDriver(SkySource):
 		"""A finished cloud frame from the thread (queued onto the GUI thread)."""
 		scene = self.view.scene()
 		pending, self._pending = self._pending, None
-		if self._broken or scene is None or pending is None:
+		if self._broken or scene is None or pending is None or self._skyIsOff():
 			return
 		ground, started, pixels = pending
 		first = self._framesDone == 0
@@ -400,7 +437,7 @@ class CloudSkyDriver(SkySource):
 			folder = pathlib.Path(self._dumpDir)
 			folder.mkdir(parents=True, exist_ok=True)
 			straight = image.convertToFormat(QImage.Format.Format_RGBA8888)
-			if not straight.save(str(folder / f'cloud-{self.backend}-{os.getpid()}-{self._serial}-{name}.png'), 'PNG'):
+			if not straight.save(str(folder / f'cloud-{self.backend}-{os.getpid()}-{self._serial}-{self._sessionSlug()}-{name}.png'), 'PNG'):
 				log.warning(f'cloud sky: could not save {name} in {folder}')
 		except Exception as error:  # noqa: BLE001
 			log.warning(f'cloud sky: could not save {name}: {error!r}')
@@ -410,7 +447,7 @@ class CloudSkyDriver(SkySource):
 	def _trailTick(self):
 		"""A trail picture, unless it is expensive here: one that costs more than a quarter of the gap between ticks is
 		skipped, as in `CloudSky._trailTick`."""
-		if not self._ready or self._broken or self._picture is None:
+		if not self._ready or self._broken or self._picture is None or self._skyIsOff():
 			return  # no engine yet: nothing to draw trails with, and nothing under them
 		recent = self.frameSeconds[-5:]
 		now = time.monotonic()
@@ -493,7 +530,7 @@ class CloudSkyDriver(SkySource):
 		a frame here, ~0.1 ms for this; a full repaint costs about the same either way)."""
 		scene = self.view.scene()
 		pixmap = self._pixmap
-		if pixmap is None or scene is None:
+		if pixmap is None or scene is None or self._skyIsOff():
 			return False
 		sr = scene.sceneRect()
 		target = rect.intersected(sr)
@@ -518,7 +555,7 @@ class CloudSkyDriver(SkySource):
 	def paintTrails(self, painter, rect) -> None:
 		scene = self.view.scene()
 		pixmap = self._trailPixmap
-		if pixmap is None or scene is None or not self.o.get('contrails'):
+		if pixmap is None or scene is None or not self.o.get('contrails') or self._skyIsOff():
 			return
 		whole = self._trailScene(scene)
 		target = rect.intersected(whole)

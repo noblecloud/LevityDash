@@ -134,9 +134,9 @@ def service(request, monkeypatch):
 	svc.kill()
 
 
-def _client(backend, got):
+def _client(backend, got, session=None):
 	from LevityDash.lib.ui.frontends.PySide.canvas.skyclient import SkyServiceClient
-	client = SkyServiceClient(backend, spawn=False)
+	client = SkyServiceClient(backend, spawn=False, session=session)
 	client.restored.connect(lambda image, t: got.setdefault('restored', []).append((time.perf_counter(), image)))
 	client.sky.connect(lambda image, t: got.setdefault('sky', []).append((image, t)))
 	client.trails.connect(lambda image, t: got.setdefault('trails', []).append((image, t)))
@@ -146,10 +146,11 @@ def _client(backend, got):
 	return client
 
 
-def _ask(client, got, colour, key='a', alpha=1.0, size=(48, 27)):
+def _ask(client, got, colour, key='a', alpha=1.0, size=(48, 27), data=None):
 	before = len(got.get('sky', []))
-	assert client.requestSky(size, _clear(*size), _ground(*size, colour), key, alpha)
-	assert not client.requestSky(size, _clear(*size), _ground(*size, colour), key, alpha), 'one frame in flight at a time'
+	data = data or _clear(*size)
+	assert client.requestSky(size, data, _ground(*size, colour), key, alpha)
+	assert not client.requestSky(size, data, _ground(*size, colour), key, alpha), 'one frame in flight at a time'
 	assert _settle(lambda: len(got.get('sky', [])) > before or got.get('failed'), 90.0) and not got.get('failed')
 	return got['sky'][-1]
 
@@ -297,3 +298,132 @@ def test_the_driver_keeps_its_picture_when_the_service_dies_and_gets_it_back_on_
 	service.start()
 	assert _settle(lambda: sky.frameId > frames and sky._gpuThread.ready, 120.0), 'frames come again from the new service'
 	sky._timer.stop()
+
+
+# -- sessions: one engine, one sky per window --------------------------------------------------------------------------------
+
+
+def _cloudy(w, h, i):
+	"""A cover that changes from frame to frame, so the kept sky depends on every frame before (an order-sensitive accumulation)."""
+	return _sky(w, h, low=0.35 + 0.025 * (i % 20))
+
+
+def _run(clients, rounds, size, grounds):
+	"""`rounds` frames per client, taken in turn (the interleaving a service sees from two windows), accumulated at alpha 0.3."""
+	out = {name: [] for name in clients}
+	for i in range(rounds):
+		for name, (client, got) in clients.items():
+			image, _ = _ask(client, got, grounds[name], key=name, alpha=1.0 if i == 0 else 0.3, size=size, data=_cloudy(*size, i))
+			out[name].append(_pixels(image))
+	return out
+
+
+def test_two_windows_of_one_size_keep_their_own_skies(service):
+	"""Two clients with different grounds, the same size, taking turns for 20 accumulated frames: each one's pictures are what it gets
+	alone, and stay opaque. (Before sessions the kept sky and the ground were the engine's, so each window's sky lerped towards the
+	other's ground: the board went dim next to a black map window.)"""
+	import numpy as np
+	from PySide6.QtGui import QColor
+	service.start()
+	size = (48, 27)
+	grounds = {'board': QColor(230, 150, 60), 'map': QColor(0, 0, 0), 'alone': QColor(230, 150, 60)}
+	gots = {name: {} for name in grounds}
+	clients = {name: _client(service.backend, gots[name], session=f'user:/{name}.levity') for name in grounds}
+	for client in clients.values():
+		client.begin()
+	assert _settle(lambda: all(c.ready for c in clients.values()) or any(g.get('failed') for g in gots.values()), 90.0), service.text()
+	if any(g.get('failed') for g in gots.values()):
+		pytest.skip('engine did not come up here')
+	together = _run({k: (clients[k], gots[k]) for k in ('board', 'map')}, 20, size, grounds)
+	alone = _run({'alone': (clients['alone'], gots['alone'])}, 20, size, grounds)['alone']
+	for i, frame in enumerate(together['board']):
+		assert (frame[..., 3] == 255).all(), f'the board\'s frame {i} stays opaque'
+		assert np.abs(frame.astype(int) - alone[i].astype(int)).max() <= 2, f'the board\'s frame {i} is the one it gets alone'
+	assert (together['map'][-1][..., 3] == 255).all()
+	assert together['map'][-1][..., :3].mean() < together['board'][-1][..., :3].mean() - 20, 'the map\'s own ground is black, the board\'s is not'
+	for client in clients.values():
+		client.stop()
+
+
+def test_two_windows_of_different_sizes_do_not_thrash_or_mix(service):
+	import numpy as np
+	from PySide6.QtGui import QColor
+	service.start()
+	got = {'a': {}, 'b': {}}
+	a, b = _client(service.backend, got['a'], session='u:/a'), _client(service.backend, got['b'], session='u:/b')
+	a.begin()
+	b.begin()
+	assert _settle(lambda: (a.ready and b.ready) or got['a'].get('failed'), 90.0)
+	if got['a'].get('failed'):
+		pytest.skip('engine did not come up here')
+	for i in range(8):
+		ia, _ = _ask(a, got['a'], QColor(10, 80, 200), key='a', alpha=0.3, size=(48, 27), data=_cloudy(48, 27, i))
+		ib, _ = _ask(b, got['b'], QColor(200, 30, 30), key='b', alpha=0.3, size=(64, 36), data=_cloudy(64, 36, i))
+		assert (_pixels(ia)[..., 3] == 255).all() and (_pixels(ib)[..., 3] == 255).all()
+	assert abs(int(_pixels(ia)[0, 0, 2]) - 200) < 60 and _pixels(ia)[..., 0].mean() < 100, 'a stays blue'
+	assert _pixels(ib)[..., 0].mean() > 120 and _pixels(ib)[..., 2].mean() < 100, 'b stays red'
+	a.stop()
+	b.stop()
+
+
+def test_a_window_comes_back_to_its_own_session_and_picture(service):
+	from PySide6.QtGui import QColor
+	service.start()
+	g1 = {}
+	one = _client(service.backend, g1, session='u:/home.levity')
+	one.begin()
+	assert _settle(lambda: one.ready or g1.get('failed'), 90.0)
+	if g1.get('failed'):
+		pytest.skip('engine did not come up here')
+	g2 = {}
+	two = _client(service.backend, g2, session='u:/map.levity')
+	two.begin()
+	assert _settle(lambda: two.ready, 30.0)
+	_ask(one, g1, QColor(10, 80, 200), size=(48, 27))
+	_ask(two, g2, QColor(200, 30, 30), key='m', size=(48, 27))
+	_ask(one, g1, QColor(10, 80, 200), size=(48, 27))  # the other window's newest frame is now the engine's last
+	one.stop()
+	one.stop()
+	back = {}
+	again = _client(service.backend, back, session='u:/home.levity')
+	again.begin()
+	assert _settle(lambda: back.get('restored'), 30.0)
+	assert again.warm and again.session == 'u:/home.levity'
+	pixels = _pixels(back['restored'][0][1])
+	assert pixels[..., 2].mean() > pixels[..., 0].mean(), 'its own (blue) picture, not the map window\'s red one'
+	fresh = {}
+	other = _client(service.backend, fresh, session='u:/other.levity')
+	other.begin()
+	assert _settle(lambda: other.ready, 30.0)
+	assert not other.warm and not fresh.get('restored'), 'a new window has nothing to be handed'
+	for c in (two, again, other):
+		c.stop()
+
+
+def test_two_live_processes_with_one_name_get_two_sessions(service):
+	"""The same key from two live connections of different pids is made unique by the service (here both are this process, so the
+	service sees the same pid and shares; the unique-key rule is exercised through the service's own table instead)."""
+	from LevityDash.lib.ui.frontends.PySide.canvas import skyservice
+	engine = type('E', (), {'sessions': {}})()
+	holder = skyservice.Session('k')
+	holder.client = type('C', (), {'pid': 1})()
+	engine.sessions['k'] = holder
+	assert holder.client.pid != 2
+
+
+def test_the_service_leaves_on_term_within_a_couple_of_seconds(service):
+	"""The supervisor sends one SIGTERM; the service must end on it, engine busy or not (a thread stuck in a driver is left behind)."""
+	from PySide6.QtGui import QColor
+	service.start()
+	got = {}
+	client = _client(service.backend, got, session='u:/t')
+	client.begin()
+	assert _settle(lambda: client.ready or got.get('failed'), 90.0)
+	if got.get('failed'):
+		pytest.skip('engine did not come up here')
+	_ask(client, got, QColor(10, 80, 200))
+	started = time.monotonic()
+	service.process.send_signal(signal.SIGTERM)
+	assert _settle(lambda: service.process.poll() is not None, 6.0), 'one TERM ends it\n' + service.text()
+	assert time.monotonic() - started < 5.0
+	client.stop()

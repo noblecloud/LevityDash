@@ -316,3 +316,48 @@ def test_the_sky_service_shows_in_status_and_is_stopped_last(monkeypatch, tmp_pa
 
 	asyncio.run(scenario())
 	assert order[-1] == 'sky' and order[0] == 'frontend'
+
+
+def _fake(runner):
+	runner.skyChild.argv = [sys.executable, '-c', 'import time; time.sleep(60)']  # a service that never listens
+	runner.frontendChild.argv = [sys.executable, '-c', 'import time; time.sleep(60)']
+	runner.frontendChild.logPath = runner.skyChild.logPath = None
+
+
+def test_the_frontend_starts_although_the_sky_service_never_listens(monkeypatch, tmp_path):
+	(tmp_path / 'config.toml').write_text('[Sky]\nclouds = true\ncloud-gpu = true\n')
+	runner = _runner(monkeypatch, tmp_path)
+	_fake(runner)
+
+	async def scenario():
+		try:
+			await runner.startAll()
+			assert runner.skyChild.is_alive and runner.frontendChild.is_alive, 'both are up; nothing waited for the sky socket'
+		finally:
+			await runner.stopAll()
+
+	asyncio.run(scenario())
+
+
+def test_the_frontend_starts_although_the_sky_service_start_hangs_or_fails(monkeypatch, tmp_path):
+	(tmp_path / 'config.toml').write_text('[Sky]\nclouds = true\ncloud-gpu = true\n')
+	for how in ('hang', 'raise'):
+		runner = _runner(monkeypatch, tmp_path)
+		_fake(runner)
+		runner.SKY_START_TIMEOUT = 0.3
+
+		async def broken():
+			if how == 'hang':
+				await asyncio.sleep(3600)
+			raise OSError('no such python')
+
+		runner.skyChild.start = broken
+
+		async def scenario():
+			try:
+				await asyncio.wait_for(runner.startAll(), timeout=15)
+				assert runner.frontendChild.is_alive, how
+			finally:
+				await runner.stopAll()
+
+		asyncio.run(scenario())

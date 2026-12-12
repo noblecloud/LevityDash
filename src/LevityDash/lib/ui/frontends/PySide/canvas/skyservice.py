@@ -12,6 +12,13 @@ It is run as a script on purpose: the first lines set the environment (a throwaw
 *before* LevityDash is imported, since the package builds the QApplication and the config at import time. The service reads none of
 your config and writes none. Importing this module (the tests do) changes nothing.
 
+Sessions: every window (`session` in the client's hello: the user and the dashboard file) has a session of its own in the engine, with
+its ground, its accumulated sky (the canvases, or the GL target), its trail canvas and its last picture. The compiled engine, the
+painter and the shader are shared. Before sessions the engine kept one accumulated sky and one ground for everyone, so two displays of
+the same size (the board and a whole-screen map) lerped each other's sky and ground into the picture (the board went dim). A client that
+comes back under the same key gets its session, picture included, back warm; one that stays away `SESSION_IDLE` seconds
+(`LEVITY_SKY_SESSION_IDLE`, default 600) is freed.
+
 One service per user: a lock file (`skywire.lockPath`) keeps a second one from starting, and the socket is `skywire.socketName()`
 (`<user cache dir>/sky/sky.sock`, or `LEVITY_SKY_SERVICE_DIR`). The message set and the shared memory ring of frames are described
 in `skywire.py`. Under `LevityDash-run` the supervisor starts it (`devtools/supervisor.py`), otherwise the first frontend that finds
@@ -63,6 +70,7 @@ class Client:
 		self.socket = socket
 		self.reader = skywire.Reader()
 		self.engine = None
+		self.session = None
 		self.pid = 0
 		self.since = time.monotonic()
 		self.waiting = False  # told the engine was not up yet: owed a `started`
@@ -70,6 +78,21 @@ class Client:
 	def send(self, header: dict, payload=b'') -> None:
 		if self.socket.state() == QLocalSocket.LocalSocketState.ConnectedState:
 			self.socket.write(skywire.pack(header, payload))
+
+
+SESSION_IDLE = float(os.environ.get('LEVITY_SKY_SESSION_IDLE', 600.0))
+
+
+class Session:
+	"""One window's state in an engine: see the module docstring."""
+
+	def __init__(self, key: str):
+		self.key = key
+		self.ground = None  # (key, QImage)
+		self.last = None  # the newest cloud frame, a QImage (premultiplied), kept to hand over to a client that comes back
+		self.client = None
+		self.frames = 0
+		self.idleSince = time.monotonic()
 
 
 class Engine(QObject):
@@ -85,14 +108,13 @@ class Engine(QObject):
 		self.thread.trails.connect(self._trails)
 		self.thread.failed.connect(self._failed)
 		self.rings = {'sky': skywire.FrameRing(f'{backend}-sky'), 'trails': skywire.FrameRing(f'{backend}-trails')}
-		self.ground = None  # (key, QImage)
-		self.last = None  # the notice of the newest cloud frame
+		self.sessions: dict[str, Session] = {}
 		self.info: dict = {}
 		self.ready = False
 		self.dead = False
 		self.reason = ''
-		self.pending = {'sky': None, 'trails': None}  # (client, message): the newest request of each kind, waiting its turn
-		self.inflight = {'sky': None, 'trails': None}  # (client, id, started)
+		self.pending = {'sky': {}, 'trails': {}}  # kind -> {session key: (client, message)}: each window's newest request, oldest first
+		self.inflight = {'sky': None, 'trails': None}  # (client, id, started, session key)
 		self.frames = 0
 		self.beganAt = time.perf_counter()
 		self.sums: dict = {}
@@ -118,7 +140,7 @@ class Engine(QObject):
 		for client in list(self.service.clients):
 			if client.engine is self:
 				client.send({'type': 'failed', 'reason': reason})
-		self.pending = {'sky': None, 'trails': None}
+		self.pending = {'sky': {}, 'trails': {}}
 		self.inflight = {'sky': None, 'trails': None}
 
 	def _note(self, kind: str, timings: dict, written: float, started: float) -> None:
@@ -143,7 +165,10 @@ class Engine(QObject):
 		              timings={k: v for k, v in timings.items() if isinstance(v, (int, float)) or k == 'origin'})
 		notice['timings']['ring'] = written
 		if kind == 'sky':
-			self.last = dict(notice, id=None)
+			session = self.sessions.get(inflight[3]) if inflight else None
+			if session is not None:
+				session.last = image
+				session.frames += 1
 			if self.frames == 0:
 				log.warning(f'cloud sky service: {self.backend} first frame {image.width()}x{image.height()}: render {timings.get("render", 0):.0f} ms '
 				            f'(the shader compiles here), readback {timings.get("readback", 0):.0f} ms, request to notice {(time.perf_counter() - started) * 1000:.0f} ms')
@@ -161,50 +186,79 @@ class Engine(QObject):
 
 	# -- the requests ---------------------------------------------------------------------------------------------
 
+	def session(self, key: str) -> Session:
+		session = self.sessions.get(key)
+		if session is None:
+			session = self.sessions[key] = Session(key)
+		return session
+
 	def submit(self, kind: str, client: Client, message: dict, payload: bytes) -> None:
 		if self.dead:
 			client.send({'type': 'failed', 'reason': self.reason})
 			return
+		session = self.session(client.session)
 		if kind == 'sky':
 			w, h = message['pixels']
 			if message.get('ground'):
 				gw, gh = message.get('groundSize', (w, h))
 				image = QImage(payload, gw, gh, gw * 4, PREMULTIPLIED).copy()
-				self.ground = (message['groundKey'], image)
-			elif self.ground is None or self.ground[0] != message['groundKey']:
+				session.ground = (message['groundKey'], image)
+			elif session.ground is None or session.ground[0] != message['groundKey']:
 				client.send({'type': 'need-ground', 'id': message['id']})
 				return
-		old = self.pending[kind]
+		queue = self.pending[kind]
+		old = queue.pop(session.key, None)  # a newer request of this window replaces its older one, and goes to the back of the line
 		if old is not None and old[0] is not client:
 			old[0].send({'type': 'busy', 'kind': kind, 'id': old[1]['id']})
-		self.pending[kind] = (client, message)
+		queue[session.key] = (client, message)
 		self.pump()
 
 	def pump(self) -> None:
 		if not self.ready or self.dead:
 			return
 		for kind in ('sky', 'trails'):
-			if self.inflight[kind] is not None or self.pending[kind] is None:
-				continue
-			client, message = self.pending[kind]
-			self.pending[kind] = None
-			if client not in self.service.clients:
-				continue
-			if kind == 'sky':
-				data = tuple(tuple(v) for v in message['data'])
-				sent = self.thread.requestSky(tuple(message['pixels']), data, self.ground[1], self.ground[0], message['alpha'], message.get('debug', 0))
-			else:
-				segments = [(tuple(d1), tuple(d2), tuple(d3), tuple(d4), lineWidth, tuple(a), tuple(b)) for d1, d2, d3, d4, lineWidth, a, b in message['segments']]
-				sent = self.thread.requestTrails(tuple(message['window']), message['scale'], segments, tuple(message['box']))
-			if sent:
-				self.inflight[kind] = (client, message['id'], time.perf_counter())
-			else:
-				client.send({'type': 'busy', 'kind': kind, 'id': message['id']})
+			queue = self.pending[kind]
+			while self.inflight[kind] is None and queue:
+				key = next(iter(queue))
+				client, message = queue.pop(key)
+				session = self.sessions.get(key)
+				if client not in self.service.clients or session is None:
+					continue
+				if kind == 'sky':
+					data = tuple(tuple(v) for v in message['data'])
+					sent = self.thread.requestSky(tuple(message['pixels']), data, session.ground[1], session.ground[0], message['alpha'], message.get('debug', 0), key)
+				else:
+					segments = [(tuple(d1), tuple(d2), tuple(d3), tuple(d4), lineWidth, tuple(a), tuple(b)) for d1, d2, d3, d4, lineWidth, a, b in message['segments']]
+					sent = self.thread.requestTrails(tuple(message['window']), message['scale'], segments, tuple(message['box']), key)
+				if sent:
+					self.inflight[kind] = (client, message['id'], time.perf_counter(), key)
+				else:
+					client.send({'type': 'busy', 'kind': kind, 'id': message['id']})
 
 	def forget(self, client: Client) -> None:
 		for kind in ('sky', 'trails'):
-			if self.pending[kind] is not None and self.pending[kind][0] is client:
-				self.pending[kind] = None
+			for key in [k for k, (c, _m) in self.pending[kind].items() if c is client]:
+				del self.pending[kind][key]
+
+	def freeIdle(self, now: float, idle: float) -> None:
+		"""Drop the sessions nobody has come back to in `idle` seconds."""
+		for key, session in list(self.sessions.items()):
+			if session.client is None and now - session.idleSince > idle:
+				del self.sessions[key]
+				self.thread.dropSession(key)
+				log.warning(f'cloud sky service: session {key!r} idle for {idle:.0f} s; freed ({len(self.sessions)} left)')
+
+	def handOver(self, session: Session):
+		"""This session's last picture written into the ring again, as a notice a reconnecting client reads; None without one."""
+		image = session.last
+		if image is None or image.isNull():
+			return None
+		pixels = memoryview(image.constBits())[:image.sizeInBytes()]
+		try:
+			slot = self.rings['sky'].write(pixels)
+		finally:
+			pixels.release()
+		return dict(slot, type='frame', kind='sky', id=None, w=image.width(), h=image.height(), timings={'restored': 1})
 
 	def report(self) -> str:
 		line = ', '.join(f'{name} {total / count:.1f} ms avg over {count}' for name, (total, count) in sorted(self.sums.items()) if count)
@@ -249,6 +303,8 @@ class Service(QObject):
 	def _tick(self) -> None:  # also gives Python a chance to run a signal handler
 		if self.quitting:
 			return
+		for engine in self.engines.values():
+			engine.freeIdle(time.monotonic(), SESSION_IDLE)
 		if self.clients:
 			self.lastClient = time.monotonic()
 		elif self.idleExit > 0 and time.monotonic() - self.lastClient > self.idleExit:
@@ -276,7 +332,11 @@ class Service(QObject):
 		self.lastClient = time.monotonic()
 		if client.engine is not None:
 			client.engine.forget(client)
-			log.warning(f'cloud sky service: client {client.pid or "?"} left after {time.monotonic() - client.since:.0f} s ({len(self.clients)} left)')
+			session = client.engine.sessions.get(client.session)
+			if session is not None and session.client is client:
+				session.client = None
+				session.idleSince = time.monotonic()
+			log.warning(f'cloud sky service: client {client.pid or "?"} (session {client.session!r}) left after {time.monotonic() - client.since:.0f} s ({len(self.clients)} left)')
 		client.socket.deleteLater()
 
 	def _read(self, client: Client) -> None:
@@ -314,12 +374,21 @@ class Service(QObject):
 		if engine is None:
 			engine = self.engines[backend] = Engine(self, backend)
 		client.engine = engine
-		warm = engine.ready and engine.frames > 0  # up and has drawn (the shader is compiled)
+		key = str(header.get('session') or f'pid-{client.pid}')
+		holder = engine.sessions.get(key)
+		if holder is not None and holder.client is not None and holder.client is not client and holder.client.pid != client.pid:
+			key = f'{key}#{client.pid}'  # another live process already shows this window's key: its own session, not a shared one
+		session = engine.session(key)
+		session.client = client
+		client.session = key
+		warm = session.last is not None  # this window has a picture and a sky kept: a reconnect, not a fresh start
 		client.waiting = not engine.ready
-		log.warning(f'cloud sky service: client {client.pid} connected for {backend}: engine {"warm" if warm else "up, not yet compiled" if engine.ready else "starting"}'
-		            + (f', last picture {engine.last["w"]}x{engine.last["h"]} handed over' if engine.last else '') + f' ({len(self.clients)} client(s))')
+		last = engine.handOver(session) if engine.ready else None
+		log.warning(f'cloud sky service: client {client.pid} connected for {backend}, session {key!r}: engine {"up" if engine.ready else "starting"}, '
+		            f'session {"warm" if warm else "new"}' + (f', last picture {last["w"]}x{last["h"]} handed over' if last else '')
+		            + f' ({len(self.clients)} client(s), {len(engine.sessions)} session(s))')
 		client.send({'type': 'hello', 'protocol': skywire.PROTOCOL, 'pid': os.getpid(), 'backend': backend, 'ready': engine.ready, 'warm': warm, 'info': engine.info,
-		             'groundKey': engine.ground[0] if engine.ground else None, 'last': engine.last})
+		             'groundKey': session.ground[0] if session.ground else None, 'last': last, 'session': key})
 		if engine.dead:
 			client.send({'type': 'failed', 'reason': engine.reason})
 

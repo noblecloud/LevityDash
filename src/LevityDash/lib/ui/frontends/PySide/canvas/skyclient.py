@@ -65,8 +65,12 @@ class SkyServiceClient(QObject):
 	disconnected = Signal(str)
 	unreachable = Signal(str)
 
-	def __init__(self, backend: str = 'rhi', parent=None, spawn: bool | None = None):
+	def __init__(self, backend: str = 'rhi', parent=None, spawn: bool | None = None, session=None):
+		"""`session`: the window's stable name for the service (a string, or a callable asked at each connect, since the dashboard may load
+		after the client is made); None is a name of this process's own."""
 		super().__init__(parent)
+		self.sessionName = session
+		self.session = ''
 		self.backend = backendChoice(backend)
 		self.info: dict = {}
 		self.ready = False
@@ -175,7 +179,10 @@ class SkyServiceClient(QObject):
 	def _schedule(self) -> None:
 		delay = BACKOFF[min(self._attempt, len(BACKOFF) - 1)]
 		self._attempt += 1
-		self._retry.start(round(delay * 1000))
+		try:
+			self._retry.start(round(delay * 1000))
+		except RuntimeError:
+			pass  # the client is being deleted
 
 	def _start(self) -> None:
 		"""Start the service detached, so it outlives this process."""
@@ -209,7 +216,8 @@ class SkyServiceClient(QObject):
 
 	def _onConnected(self) -> None:
 		self._connecting = False
-		self._send({'type': 'hello', 'protocol': skywire.PROTOCOL, 'backend': self.backend, 'pid': os.getpid()})
+		name = self.sessionName() if callable(self.sessionName) else self.sessionName
+		self._send({'type': 'hello', 'protocol': skywire.PROTOCOL, 'backend': self.backend, 'pid': os.getpid(), 'session': str(name) if name else f'pid-{os.getpid()}'})
 
 	def _lost(self, socket, reason: str) -> None:
 		if socket is not self._socket:
@@ -284,6 +292,7 @@ class SkyServiceClient(QObject):
 			self._unreachable(f'the sky service speaks protocol {header.get("protocol")}, this display {skywire.PROTOCOL}; restart the service')
 			return
 		self.servicePid = int(header.get('pid', 0))
+		self.session = str(header.get('session') or '')
 		self.warm = bool(header.get('warm'))
 		self.info = dict(header.get('info') or {})
 		self.connectedAt = time.perf_counter()
@@ -291,8 +300,8 @@ class SkyServiceClient(QObject):
 		self._attempt = 0
 		self._announcedLoss = False
 		self._serverGround = header.get('groundKey')
-		log.warning(f'cloud sky service: connected to pid {self.servicePid}, backend {header.get("backend")}, '
-		            f'{"warm engine (no compile)" if self.warm else "engine up, shader not compiled yet" if header.get("ready") else "engine starting"}, ground held: {"yes" if self._serverGround else "no"}'
+		log.warning(f'cloud sky service: connected to pid {self.servicePid}, backend {header.get("backend")}, session {self.session!r}, '
+		            f'{"warm session (picture and sky kept)" if self.warm else "new session, engine up" if header.get("ready") else "engine starting"}, ground held: {"yes" if self._serverGround else "no"}'
 		            + (f', last picture {header["last"]["w"]}x{header["last"]["h"]}' if header.get('last') else ''))
 		self.connected.emit(header)
 		if self._groundCpu:
