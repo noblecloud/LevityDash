@@ -76,8 +76,19 @@ float worley(vec3 p) {
     return 1.0 - sqrt(best);
 }
 
+// smoothstep with edges in either order, and no division by zero when they meet. GLSL leaves smoothstep undefined for
+// edge0 >= edge1: Mesa computes the clamped ramp (so a reversed pair falls off), another compiler may not, or may give NaN.
+float ssafe(float e0, float e1, float x) {
+    float d = e1 - e0;
+    d = abs(d) < 1e-6 ? (d < 0.0 ? -1e-6 : 1e-6) : d;
+    float t = clamp((x - e0) / d, 0.0, 1.0);
+    return t * t * (3.0 - 2.0 * t);
+}
+
 float remap(float v, float l0, float h0, float l1, float h1) {
-    return l1 + (clamp(v, l0, h0) - l0) / (h0 - l0) * (h1 - l1);
+    float span = h0 - l0;
+    span = abs(span) < 1e-6 ? 1e-6 : span;  // a cover so small that 1 - cover is 1: 0 / 0 is NaN, and a NaN is a black pixel
+    return l1 + (clamp(v, l0, h0) - l0) / span * (h1 - l1);
 }
 
 float hg(float c, float g) {
@@ -87,14 +98,15 @@ float hg(float c, float g) {
 
 const float PI4 = 12.5663706;
 
-float T;
-float WISP;
-float LIFE, FLUFF = 0.3, SPREAD = 1.0;
-int MODE, LOWK, MIDK, HIGHK, ENGINES;
-float WINGSPAN, CALT;
-vec2 WINDV;
-vec3 RO;  // camera position, km (y = altitude)
-float FAR;  // 0 near .. 1 far: drops fine detail that would only alias into grain at a distance
+// Every global starts at a value: an uninitialised global is zero on some compilers and anything on others.
+float T = 0.0;
+float WISP = 0.0;
+float LIFE = 0.0, FLUFF = 0.3, SPREAD = 1.0;
+int MODE = 0, LOWK = 0, MIDK = 0, HIGHK = 0, ENGINES = 1;
+float WINGSPAN = 0.0, CALT = 0.0;
+vec2 WINDV = vec2(0.0);
+vec3 RO = vec3(0.0);  // camera position, km (y = altitude)
+float FAR = 0.0;  // 0 near .. 1 far: drops fine detail that would only alias into grain at a distance
 
 // One raymarched layer: altitude slab, cover, type and the size of its cloud cells.
 struct Layer {
@@ -250,14 +262,14 @@ float density(vec3 p, Layer L, bool cheap) {
         }
     } else if (L.kind == 2) {
         // Stratus: a soft, nearly featureless grey sheet.
-        d = smoothstep(0.0, 0.5, cov) * smoothstep(0.0, 0.25, h) * smoothstep(1.0, 0.4, h);
+        d = smoothstep(0.0, 0.5, cov) * smoothstep(0.0, 0.25, h) * ssafe(1.0, 0.4, h);
         if (d <= 0.0) return 0.0;
         d *= mix(0.55, 1.0, fbm(q * 0.6, cheap ? 1 : 3));
     } else if (L.kind == 3) {
         // Cumulonimbus: towers to the tropopause with an anvil that spreads out on top.
         float top = mix(0.15, 1.0, smoothstep(0.1, 0.7, cov));
-        float anvil = smoothstep(0.78, 0.92, h) * smoothstep(1.0, 0.94, h) * smoothstep(0.0, 0.25, cov);
-        float body = smoothstep(0.2, 0.5, cov) * smoothstep(0.0, 0.03, h) * smoothstep(top, top * 0.7, h);
+        float anvil = smoothstep(0.78, 0.92, h) * ssafe(1.0, 0.94, h) * smoothstep(0.0, 0.25, cov);
+        float body = smoothstep(0.2, 0.5, cov) * smoothstep(0.0, 0.03, h) * ssafe(top, top * 0.7, h);
         d = max(body, anvil * 0.8);
         if (d <= 0.0) return 0.0;
         d = remap(d, (1.0 - billow(q * vec3(0.9, 0.6, 0.9), cheap ? 2 : 4)) * 0.85, 1.0, 0.0, 1.0);
@@ -285,7 +297,7 @@ float density(vec3 p, Layer L, bool cheap) {
         }
     } else {
         // Altostratus: a thin, grey-blue veil the sun shows through as through ground glass.
-        d = smoothstep(0.0, 0.6, cov) * smoothstep(0.0, 0.3, h) * smoothstep(1.0, 0.5, h);
+        d = smoothstep(0.0, 0.6, cov) * smoothstep(0.0, 0.3, h) * ssafe(1.0, 0.5, h);
         if (d <= 0.0) return 0.0;
         d *= mix(0.4, 1.0, fbm(q * vec3(0.5, 1.0, 1.5), cheap ? 1 : 3));
     }
@@ -605,7 +617,7 @@ void main()
             vec2 r = w * vec2(1.2, 1.2);
             float grain = worley(vec3(r * 4.0, 1.0)) * 0.75 + vnoise(vec3(r * 12.0, 3.0)) * 0.25;
             float ripple = 0.5 + 0.5 * sin(r.y * 9.0 + fbm(vec3(r * 0.6, 3.0), 2) * 14.0);
-            float patches = smoothstep(1.0 - highCover, 1.0, fbm(vec3(w * 0.15, 2.0), 3) / 0.7);
+            float patches = ssafe(1.0 - highCover, 1.0, fbm(vec3(w * 0.15, 2.0), 3) / 0.7);
             // Secondary fractal density mask: domain-warped, so the sheet breaks into drifting
             // islands and clear lanes of different sizes instead of covering evenly.
             vec2 mw = w * 0.05 + (vec2(fbm(vec3(w * 0.03, 11.0), 3), fbm(vec3(w * 0.03, 17.0), 3)) - 0.5) * 2.5;
@@ -613,7 +625,7 @@ void main()
             float cut = mix(0.6, 0.4, highCover);
             float dens = smoothstep(cut - 0.06, cut + 0.14, mask);
             // Thin the grains toward each island's edge rather than cutting them off.
-            float g = smoothstep(mix(0.9, 0.42, dens), 0.8, grain * (0.75 + 0.35 * ripple));
+            float g = ssafe(mix(0.9, 0.42, dens), 0.8, grain * (0.75 + 0.35 * ripple));
             m = g * patches * dens * fade * 0.9;
         } else {
             // Cirrus: wind-stretched, warped streaks.
