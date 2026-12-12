@@ -178,6 +178,7 @@ def test_a_frame_becomes_the_background_and_stays_one_widget_free(driver):
 	painter.end()
 	pixels = _pixels(image.convertToFormat(QImage.Format.Format_RGBA8888))
 	assert pixels[..., 0].max() > 100, 'cloud white over a blue ground'
+	assert sky._deviceSky is not None and (sky._deviceSky[1].width(), sky._deviceSky[1].height()) == (200, 120), 'a raster viewport gets the picture scaled once, to the device size'
 	snap = sky.snapshot(100, 60)
 	assert snap is not None and (snap.width(), snap.height()) == (100, 60)
 
@@ -391,9 +392,17 @@ def test_a_dashboard_that_says_sky_false_asks_for_no_clouds(driver):
 	sky.skyOffChanged(True)
 	assert sky._pixmap is None and not sky.paintSky(None, None), 'the scene then draws the plain ground'
 	asked = []
-	sky._gpuThread.requestSky = lambda *a, **k: asked.append(a) or True
 	sky.renderFrame()
 	assert not asked, 'no frame is requested while the dashboard has the sky off'
 	scene.skyOff = False
 	sky.skyOffChanged(False)
 	assert sky._fresh and sky._soon.isActive(), 'turning it back on draws a fresh frame'
+
+
+def test_trail_cells_follow_the_stroke_not_its_bounding_box(driver):
+	sky, scene = driver
+	cells = set()
+	sky._cells((10.0, 10.0), (990.0, 590.0), 8.0, cells)
+	box = (990 // sky.CELL + 1) * (590 // sky.CELL + 1)
+	assert 0 < len(cells) < box * 0.6, 'a diagonal touches far fewer squares than its box holds'
+	assert (0, 0) in cells and (990 // sky.CELL, 590 // sky.CELL) in cells

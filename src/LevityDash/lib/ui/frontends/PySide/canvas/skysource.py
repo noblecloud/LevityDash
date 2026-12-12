@@ -28,6 +28,7 @@ COVER_GAIN = 0.45
 DEFAULTS = {
 	'clouds-fps': 0.1, 'clouds-drift': 0.01, 'clouds-clear': 0.15, 'clouds-scale': 0.2, 'clouds-span': 5.0, 'clouds-tilt': 25.0, 'clouds-wisp': 1.3,
 	'clouds-accumulate': 0.3, 'contrail-reach': 40.0, 'contrail-humidity': 0.6, 'contrail-drift': 1.0, 'contrail-fps': 3.0, 'glass-refresh': 300.0,
+	'contrail-budget': 0.04,  # `cloud-gpu` only: the share of the GUI thread the contrail repaints may take; a slower repaint spaces the trail frames out
 	'contrail-scale': 0.5,  # `cloud-gpu` only: the trail picture's size as a share of the window
 	'cloud-gpu-delay': 20.0,  # `cloud-gpu` only: seconds after the board is shown before the context is made and the first frame drawn (0: at once)
 	'cloud-gpu-max': 1280.0,  # `cloud-gpu` only: the longer side of a cloud frame in pixels, whatever the window and `clouds-scale` say
@@ -304,6 +305,11 @@ class SkySource(QObject):
 					if abs(number - self.inputs.get('sun', number)) > 3.0:
 						self._fresh = True  # the light changed a lot: draw the next frame now and whole, not blended
 						self.update()
+				elif name in ('low', 'mid', 'high') and abs(coverShare(number) - coverShare(self.inputs.get(name, number))) > 0.25:
+					# The forecast turned a lot cloudier (or clearer): blending 30% of it into the kept sky every ten seconds
+					# takes minutes to show it, so the next frame is drawn whole.
+					self._fresh = True
+					self.update()
 				self.inputs[name] = number
 		if (az := sunAzimuth()) is not None:
 			self.sunAz = az

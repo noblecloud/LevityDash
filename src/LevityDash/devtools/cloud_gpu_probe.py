@@ -61,6 +61,8 @@ SCENARIOS = {
 	'cumulus': dict(low=0.4, mid=0.1, high=0.1, code=2, sun=60.0),
 	'storm': dict(low=0.95, mid=0.9, high=0.8, code=95, sun=20.0),
 }
+# `--sun-sweep`: the same 67% cover (every layer) at falling sun elevations, to see where the light takes the clouds
+SUN_SWEEP = {f'cover67-sun{int(e):+d}': dict(low=0.67, mid=0.67, high=0.67, code=3, sun=e) for e in (30.0, 10.0, 3.0, 0.0, -2.0, -5.0)}
 
 
 def groundImage(w: int, h: int) -> QImage:
@@ -170,7 +172,12 @@ class Probe(QObject):
 		self.late.clear()
 		self.stalls.clear()
 		self._last = time.perf_counter()
-		self.queue = [('scenario', key) for key in SCENARIOS] + [('steady', 'clear'), ('trails', 'trails')]
+		if getattr(self.args, 'sun_sweep', False):
+			SCENARIOS.clear()
+			SCENARIOS.update(SUN_SWEEP)
+			self.queue = [('scenario', key) for key in SCENARIOS]
+		else:
+			self.queue = [('scenario', key) for key in SCENARIOS] + [('steady', 'clear'), ('trails', 'trails')]
 		if name == 'gl' and self.args.gl_debug:
 			self.queue += [('debug', mode) for mode in GL_DEBUG]
 		self.thread = SkyServiceClient(name, spawn=False) if self.args.host == 'service' else SkyThread(name)
@@ -316,6 +323,7 @@ def main(argv=None) -> int:
 	parser.add_argument('out')
 	parser.add_argument('--backends', default='rhi,gl')
 	parser.add_argument('--size', default='1280x800')
+	parser.add_argument('--sun-sweep', action='store_true', help='render 67%% cover at sun elevations 30 down to -5 instead of the usual scenarios')
 	parser.add_argument('--gl-debug', action='store_true', help='also render the gl backend through its uDebug views')
 	parser.add_argument('--host', default='thread', choices=('thread', 'service'), help='where the engine runs: a render thread of this process, or the sky service (a process of its own)')
 	parser.add_argument('--timeout', type=float, default=170.0, help='seconds before the probe gives up whatever is running')

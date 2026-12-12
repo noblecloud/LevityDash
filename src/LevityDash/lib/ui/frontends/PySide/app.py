@@ -956,19 +956,26 @@ class LevitySceneView(QGraphicsView):
 		self.viewport().setPalette(applyThemeToPalette(colorPalette, active))
 
 	frameLog = None
+	#: A callable taking one paint's duration in seconds, or None: the widget-free cloud sky sets it to learn what a repaint costs.
+	paintObserver = None
 
 	def paintEvent(self, event):
 		if self.canvasMode:
 			return  # the canvas layer underneath draws the scene; the viewport stays transparent
 		frameLog = self.frameLog
-		if frameLog is None:
+		observer = self.paintObserver
+		if frameLog is None and observer is None:
 			super().paintEvent(event)
 			return
 		started = perf_counter()
 		super().paintEvent(event)
-		viewport = self.viewport()
-		area = event.region().boundingRect()
-		frameLog.paint(started, perf_counter() - started, area.width() * area.height() / max(viewport.width() * viewport.height(), 1))
+		duration = perf_counter() - started
+		if frameLog is not None:
+			viewport = self.viewport()
+			area = event.region().boundingRect()
+			frameLog.paint(started, duration, area.width() * area.height() / max(viewport.width() * viewport.height(), 1))
+		if observer is not None:
+			observer(duration)
 
 	def resizeEvent(self, event):
 		super(LevitySceneView, self).resizeEvent(event)

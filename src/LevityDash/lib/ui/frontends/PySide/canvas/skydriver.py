@@ -55,6 +55,7 @@ from contextlib import contextmanager
 
 from PySide6.QtCore import QCoreApplication, QEvent, QRectF, Qt, QTimer
 from PySide6.QtGui import QImage, QPainter, QPixmap
+from PySide6.QtOpenGLWidgets import QOpenGLWidget
 
 from LevityDash.lib.ui.frontends.PySide import cloudgpu
 from .skyclient import SkyServiceClient, hostChoice
@@ -129,6 +130,11 @@ class CloudSkyDriver(SkySource):
 		self._soon.setSingleShot(True)
 		self._soon.timeout.connect(self.renderFrame)
 		self._trailTimer.timeout.connect(self._trailTick)
+		self._deviceSky = None  # (key, pixmap): the picture scaled to the window's device size, for a raster viewport (see `paintSky`)
+		self._trailPaintCost = 0.0  # seconds the repaint after the last trail frame took (`_observePaint`): spaces the next trail frames
+		self._trailPaintDue = False
+		self._trailRuns = []  # the same cells as rectangles (viewport logical pixels): the only places `paintTrails` draws
+		self._trailCells = set()  # the grid cells the contrails cover now (`_cells`), so a trail frame repaints those and not their bounding box
 
 	# -- the window it is the background of ---------------------------------------------------------------------
 
@@ -150,6 +156,7 @@ class CloudSkyDriver(SkySource):
 			return
 		scene.skyLayer = self
 		self.view.viewport().installEventFilter(self)
+		self.view.paintObserver = self._observePaint
 		self._open()
 		self.readInputs()
 		self._timer.start()
@@ -201,7 +208,7 @@ class CloudSkyDriver(SkySource):
 			timer.stop()
 		scene = self.view.scene()
 		self._stopThread(wait=False)
-		self._picture, self._trailFrame, self._trailPixmap, self._pixmap, self._grabbed, self._snap = None, None, None, None, None, None
+		self._picture, self._trailFrame, self._trailPixmap, self._pixmap, self._grabbed, self._snap, self._deviceSky = None, None, None, None, None, None, None
 		if scene is not None:
 			if scene.skyLayer is self:
 				scene.skyLayer = None  # glass pacing, star handling and drawBackground go back to the no-layer behaviour
@@ -259,8 +266,10 @@ class CloudSkyDriver(SkySource):
 		if off:
 			self._pending = None
 			self._pendingTrails = None
-			self._picture, self._pixmap, self._trailPixmap, self._trailFrame, self._grabbed, self._snap = None, None, None, None, None, None
+			self._picture, self._pixmap, self._trailPixmap, self._trailFrame, self._grabbed, self._snap, self._deviceSky = None, None, None, None, None, None, None
 			self._trailRect = QRectF()
+			self._trailCells = set()
+			self._trailRuns = []
 			self._framesDone = 0
 		else:
 			self._fresh = True
@@ -278,7 +287,9 @@ class CloudSkyDriver(SkySource):
 		image = _owned(image) if image.format() != QImage.Format.Format_RGBA8888_Premultiplied else image
 		self._picture = image
 		self._pixmap = QPixmap.fromImage(image)
+		self._deviceSky = None
 		self.frameId += 1
+		self._primeDeviceSky()
 		log.warning(f'cloud sky: the service\'s last picture ({image.width()}x{image.height()}) is on the screen '
 		            f'{(time.perf_counter() - self._engineStarted) * 1000:.0f} ms after this display asked for the sky (no compile)')
 		scene.invalidate(scene.sceneRect(), scene.SceneLayer.BackgroundLayer)
@@ -389,7 +400,10 @@ class CloudSkyDriver(SkySource):
 		self._picture = image
 		with _step('picture to pixmap'):
 			self._pixmap = QPixmap.fromImage(image)
+		self._deviceSky = None
 		self.frameId += 1
+		with _step('sky to device size'):
+			self._primeDeviceSky()
 		self.frameSeconds = (self.frameSeconds + [(timings.get('render', 0.0) + timings.get('readback', 0.0)) / 1000.0])[-120:]
 		with _step('offer to glass'):
 			self._offerToGlass()
@@ -454,6 +468,9 @@ class CloudSkyDriver(SkySource):
 		now = time.monotonic()
 		if recent and now - self._trailAt < 4.0 * sorted(recent)[len(recent) // 2]:
 			return
+		budget = max(0.005, self.o.get('contrail-budget', 0.04))
+		if now - self._trailAt < self._trailPaintCost / budget:
+			return  # the last trail frame's repaint cost more than `contrail-budget` of the time since: not yet
 		self._trailAt = now
 		if self.o.get('contrails'):
 			self._makeTrails()
@@ -465,10 +482,12 @@ class CloudSkyDriver(SkySource):
 			return
 		segments = []
 		area = QRectF()
+		cells = set()
 		for segment in self._trailSegments(w, h):
 			lineWidth, a, b = segment[4], segment[5], segment[6]
 			segments.append(segment)
 			area = area.united(QRectF(min(a[0], b[0]), min(a[1], b[1]), abs(a[0] - b[0]), abs(a[1] - b[1])).adjusted(-lineWidth, -lineWidth, lineWidth, lineWidth))
+			self._cells(a, b, lineWidth, cells)
 		if not segments:
 			# No trails: no GPU, no pixmap, and only the place the last ones were is repainted (once).
 			if self._trailPixmap is not None or self._trailFrame is not None or not self._trailRect.isEmpty():
@@ -482,7 +501,7 @@ class CloudSkyDriver(SkySource):
 		box = area.intersected(QRectF(0, 0, w, h)).adjusted(-2, -2, 2, 2).intersected(QRectF(0, 0, w, h))
 		if box.isEmpty():
 			return
-		self._pendingTrails = (box, area, len(segments), scale, time.perf_counter())
+		self._pendingTrails = (box, area, len(segments), scale, time.perf_counter(), cells)
 		engine.requestTrails((w, h), scale, segments, (box.x(), box.y(), box.width(), box.height()))
 
 	def _trailsDone(self, image, timings):
@@ -490,8 +509,10 @@ class CloudSkyDriver(SkySource):
 		scene = self.view.scene()
 		if self._broken or scene is None or pending is None:
 			return
-		box, area, count, scale, started = pending
+		box, area, count, scale, started, cells = pending
 		before, self._trailRect = self._trailRect, area
+		beforeCells, self._trailCells = self._trailCells, cells
+		self._trailRuns = self._runs(cells)
 		self._trailFrame = image
 		ox, oy = timings.get('origin', (box.x(), box.y()))  # the RHI cuts its box out on a pixel boundary
 		self._trailBox = QRectF(ox, oy, image.width() / scale, image.height() / scale)  # what the picture's pixels really span
@@ -503,13 +524,68 @@ class CloudSkyDriver(SkySource):
 			log.warning(f'cloud sky first trails: {image.width()}x{image.height()} picture for {count} segments over {box.width():.0f}x{box.height():.0f} px, '
 			            f'thread side render {timings.get("render", 0):.0f} ms, readback {timings.get("readback", 0):.0f} ms, request to picture {(time.perf_counter() - started) * 1000:.0f} ms')
 		with _step('trails invalidate'):
-			self._invalidateViewRect(before.united(area))
+			self._trailPaintDue = True
+			self._invalidateCells(beforeCells | cells, before.united(area))
 
 	def _trailsEnded(self):
 		before, self._trailRect = self._trailRect, QRectF()
+		beforeCells, self._trailCells = self._trailCells, set()
+		self._trailRuns = []
 		self._trailPixmap = None
 		self._trailFrame = None
-		self._invalidateViewRect(before)
+		self._invalidateCells(beforeCells, before)
+
+	def _observePaint(self, seconds: float):
+		"""The view reports each paint's duration: the first one after a trail frame is what that frame cost."""
+		if self._trailPaintDue:
+			self._trailPaintDue = False
+			self._trailPaintCost = seconds if self._trailPaintCost == 0.0 else 0.5 * self._trailPaintCost + 0.5 * seconds
+
+	#: Side (viewport logical pixels) of the squares the contrails' repaint is made of.
+	CELL = 96
+
+	def _cells(self, a, b, lineWidth, cells: set) -> None:
+		"""Add the grid squares (`CELL` px) that the stroke from `a` to `b`, `lineWidth` wide, touches. A long diagonal's bounding
+		box is most of the window; the squares along it are a fifth of that."""
+		cell, pad = self.CELL, lineWidth  # as wide as the bounding box was grown by
+		length = max(abs(b[0] - a[0]), abs(b[1] - a[1]))
+		steps = max(1, int(length / (cell * 0.5)) + 1)
+		for i in range(steps + 1):
+			t = i / steps
+			x, y = a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t
+			for cx in range(int((x - pad) // cell), int((x + pad) // cell) + 1):
+				for cy in range(int((y - pad) // cell), int((y + pad) // cell) + 1):
+					cells.add((cx, cy))
+
+	def _runs(self, cells: set) -> list:
+		"""`cells` as rectangles in viewport logical pixels, the squares of a row that touch joined into one."""
+		cell = self.CELL
+		window = QRectF(0, 0, self.width(), self.height())
+		rows = {}
+		for cx, cy in cells:
+			rows.setdefault(cy, []).append(cx)
+		runs = []
+		for cy, xs in rows.items():
+			xs.sort()
+			start = prev = xs[0]
+			for cx in xs[1:] + [None]:
+				if cx is not None and cx == prev + 1:
+					prev = cx
+					continue
+				rect = QRectF(start * cell, cy * cell, (prev - start + 1) * cell, cell).intersected(window)
+				if not rect.isEmpty():
+					runs.append(rect)
+				start = prev = cx
+		return runs
+
+	def _invalidateCells(self, cells: set, fallback: QRectF) -> None:
+		"""Repaint the background over `cells` only instead of `fallback`, their bounding box: every repaint redraws the items
+		above the background in the area, so the area is the cost."""
+		if not cells:
+			self._invalidateViewRect(fallback)
+			return
+		for rect in self._runs(cells):
+			self._invalidateViewRect(rect)
 
 	def _invalidateViewRect(self, rect: QRectF):
 		"""Repaint the background where `rect` (viewport logical pixels) is, and no more."""
@@ -523,12 +599,40 @@ class CloudSkyDriver(SkySource):
 
 	# -- what `LevityScene.drawBackground` draws ------------------------------------------------------------------
 
+	def _rasterViewport(self) -> bool:
+		"""True when the view paints on the CPU (a plain widget viewport): a scale there is the CPU's work on every paint."""
+		return not isinstance(self.view.viewport(), QOpenGLWidget)
+
+	def _primeDeviceSky(self):
+		"""Raster viewport only: scale the new picture to the window's device size once, now, so a repaint is a blit."""
+		scene = self.view.scene()
+		if self._pixmap is None or scene is None or not self._rasterViewport():
+			return
+		ratio = self.devicePixelRatioF()
+		self._scaledSky(round(self.width() * ratio), round(self.height() * ratio))
+
+	def _scaledSky(self, w: int, h: int):
+		"""The cloud picture as a pixmap of `w` x `h` device pixels, kept until a new picture or another size is asked for."""
+		w, h = max(1, w), max(1, h)
+		kept = self._deviceSky
+		if kept is not None and kept[0] == self.frameId and abs(kept[1].width() - w) <= 1 and abs(kept[1].height() - h) <= 1:
+			return kept[1]
+		pixmap = self._pixmap
+		if pixmap.width() == w and pixmap.height() == h:
+			scaled = pixmap
+		else:
+			scaled = QPixmap.fromImage(self._picture.scaled(w, h, Qt.AspectRatioMode.IgnoreAspectRatio, Qt.TransformationMode.SmoothTransformation))
+		self._deviceSky = (self.frameId, scaled)
+		return scaled
+
 	def paintSky(self, painter, rect) -> bool:
 		"""The ground and clouds over `rect` (scene coordinates). False when there is no picture yet: the scene draws the plain ground.
 
-		The picture is drawn at its own (cloud) size, scaled by the painter with bilinear filtering: on the GL viewport that is
-		the GPU's work on a texture a fifth the size, where a CPU upscale to the device made a 20 MB pixmap per frame (12 to 18 ms
-		a frame here, ~0.1 ms for this; a full repaint costs about the same either way)."""
+		On the GL viewport the picture is drawn at its own (cloud) size, scaled by the painter with bilinear filtering: that is the
+		GPU's work on a texture a fifth the size, where a CPU upscale to the device made a 20 MB pixmap per frame (12 to 18 ms a frame,
+		~0.1 ms for this). On a raster viewport the painter's scale is the CPU's, and it ran on every repaint of every exposed rect
+		(the whole window, 16 ms at 2880x1660, each time a contrail frame or a scroll step repainted it): there the picture is scaled
+		once per frame to the device size (`_scaledSky`, made in `_skyDone`) and a repaint is a plain copy of the exposed rect."""
 		scene = self.view.scene()
 		pixmap = self._pixmap
 		if pixmap is None or scene is None or self._skyIsOff():
@@ -539,9 +643,16 @@ class CloudSkyDriver(SkySource):
 			return False
 		if not sr.contains(rect):
 			painter.fillRect(rect, scene.backdrop())
+		if self._rasterViewport() and self._picture is not None:
+			sx = painter.worldTransform().m11() * (painter.device().devicePixelRatioF() if painter.device() else 1.0)
+			sy = painter.worldTransform().m22() * (painter.device().devicePixelRatioF() if painter.device() else 1.0)
+			pixmap = self._scaledSky(round(sr.width() * sx), round(sr.height() * sy))
+			painter.save()
+			painter.setCompositionMode(QPainter.CompositionMode.CompositionMode_Source)  # the picture is opaque: a copy, not a blend
+		else:
+			painter.save()
+			painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
 		kx, ky = pixmap.width() / sr.width(), pixmap.height() / sr.height()
-		painter.save()
-		painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
 		painter.drawPixmap(target, pixmap, QRectF((target.x() - sr.x()) * kx, (target.y() - sr.y()) * ky, target.width() * kx, target.height() * ky))
 		painter.restore()
 		return True
@@ -554,18 +665,29 @@ class CloudSkyDriver(SkySource):
 		return QRectF(sr.x() + b.x() * kx, sr.y() + b.y() * ky, b.width() * kx, b.height() * ky)
 
 	def paintTrails(self, painter, rect) -> None:
+		"""The contrail picture over `rect`, only where the trails are (`_trailRuns`): the picture's box is mostly empty, and
+		blending an empty area costs as much as a full one."""
 		scene = self.view.scene()
 		pixmap = self._trailPixmap
 		if pixmap is None or scene is None or not self.o.get('contrails') or self._skyIsOff():
 			return
 		whole = self._trailScene(scene)
-		target = rect.intersected(whole)
-		if target.isEmpty() or whole.isEmpty():
+		if whole.isEmpty():
 			return
-		kx, ky = pixmap.width() / whole.width(), pixmap.height() / whole.height()
+		sr = scene.sceneRect()
+		kx, ky = sr.width() / max(1.0, self.width()), sr.height() / max(1.0, self.height())
+		if self._trailRuns:
+			places = [QRectF(sr.x() + r.x() * kx, sr.y() + r.y() * ky, r.width() * kx, r.height() * ky) for r in self._trailRuns]
+		else:
+			places = [whole]
+		sx, sy = pixmap.width() / whole.width(), pixmap.height() / whole.height()
 		painter.save()
 		painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
-		painter.drawPixmap(target, pixmap, QRectF((target.x() - whole.x()) * kx, (target.y() - whole.y()) * ky, target.width() * kx, target.height() * ky))
+		for place in places:
+			target = rect.intersected(place).intersected(whole)
+			if target.isEmpty():
+				continue
+			painter.drawPixmap(target, pixmap, QRectF((target.x() - whole.x()) * sx, (target.y() - whole.y()) * sy, target.width() * sx, target.height() * sy))
 		painter.restore()
 
 	# -- the sky glass looks at ---------------------------------------------------------------------------------
