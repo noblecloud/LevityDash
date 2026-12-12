@@ -22,6 +22,16 @@ sky across the screen height, 5), ``clouds-tilt`` (degrees the view leans from s
 upper air is to ice saturation: how long a contrail lasts when the upper-air data (`lib/upperair.py`: Open-Meteo 300/250/200 hPa, fetched hourly) has not arrived, 0.6; with it each trail's life, fluffiness and spread come from ice saturation and wind shear at its flight level), ``contrail-fps`` (3, how often trails move while there are any; fewer when a frame is costly), ``glass-refresh`` (300; seconds between the times glass
 cards look at the sky again, 30).
 
+``cloud-gpu`` (off; `LEVITY_CLOUD_GPU=1`/`0`): the cloud frame (ground plus clouds, the same `clouds.frag`) and the contrails are
+drawn in an OpenGL 4.1 context of their own (`PySide/cloudgpu.py`, the pattern of `blurgpu.py`), outside the window's frame, and
+handed to this layer as pictures: the next cloud frame is drawn shortly before it is due (`_gpuPrepare`, never inside a paint) and
+enters `_prePaint` through the same `picture` seam as the sky process, so the accumulation and the `_fresh` rule are unchanged;
+the trails are drawn at each `contrail-fps` tick into one picture at `contrail-scale` (0.5) of the window that `paintSky` blits
+(`_makeTrails`; `_trailSegments` is the one list both the brush and the GPU path draw). No GL 4.1, or a failure: one warning, and
+the layer draws as before. The layer is still a `QCanvasPainterWidget`, so each repaint still ends in the window's offscreen frame;
+this only takes the raymarch and the per-segment strokes out of it. `devtools/cloud_gpu_compare.py` prints the difference
+from the brush path.
+
 Liquid glass cards (`border.glass: liquid`) are drawn here, on the GPU, every frame (`paintGlass`, `shaders/glass.frag`):
 each reads the kept sky picture as its texture, so the clouds bend through the rim as they drift, and the view's own
 border paints nothing for them (`drawsGlass`). Frost cards still use the CPU face over `snapshot()`.
@@ -59,6 +69,7 @@ COVER_GAIN = 0.45
 DEFAULTS = {
 	'clouds-fps': 0.1, 'clouds-drift': 0.01, 'clouds-clear': 0.15, 'clouds-scale': 0.2, 'clouds-span': 5.0, 'clouds-tilt': 25.0, 'clouds-wisp': 1.3,
 	'clouds-accumulate': 0.3, 'contrail-reach': 40.0, 'contrail-humidity': 0.6, 'contrail-drift': 1.0, 'contrail-fps': 3.0, 'glass-refresh': 300.0,
+	'contrail-scale': 0.5,  # `cloud-gpu` only: the trail picture's size as a share of the window
 	'grid': False,  # a white rule on the sky, to see what the glass bends (dev aid)
 	'gpu-glass': False,  # draw liquid faces with the shader (off: the CPU face in lib/ui/glass.py paints them)
 }
@@ -115,6 +126,13 @@ def settings() -> dict:
 	except Exception:  # noqa: BLE001 - no config: defaults
 		values['contrails'] = True
 		values.setdefault('cloud-draw', True)
+	# The cloud pass (and the trails) in an OpenGL context of our own, off the window's frame (`cloudgpu.py`). Off by default.
+	try:
+		values['cloud-gpu'] = _flag(os.environ.get('LEVITY_CLOUD_GPU') or _config().get('Sky', 'cloud-gpu', fallback=None), False)
+	except Exception:  # noqa: BLE001 - no config
+		values['cloud-gpu'] = _flag(os.environ.get('LEVITY_CLOUD_GPU'), False)
+	if values['cloud-gpu']:
+		values['sky-process'] = False  # one way of drawing the clouds elsewhere at a time
 	if not values.get('cloud-draw', True):
 		# No clouds to average or to drift: a frame is only the ground, so one a few seconds is plenty, and each replaces the last.
 		values['clouds-fps'] = min(values['clouds-fps'], 0.5)
@@ -274,6 +292,12 @@ class CloudSky(QObject):
 		self._procImage = None
 		self._procPicture = None
 		self._procGroundKey = None
+		self._gpuBroken = False
+		self._gpuAheadFrame = None  # (key, QImage): the next cloud frame, drawn ahead by `_gpuPrepare`
+		self._gpuAheadPending = False
+		self._trailFrame = None  # QImage: the contrails drawn by `cloudgpu.renderTrails`
+		self._trailFrameNew = False
+		self._trailImage = None  # the layer's id of that picture
 		if self.o.get('sky-process'):
 			self._startProcess()
 		self._groundPending = None  # (key, QImage) made on the GUI thread, uploaded in prePaint
@@ -332,6 +356,8 @@ class CloudSky(QObject):
 				return
 			self._trailAt = now
 		self._trailVersion += 1
+		if self._gpuWanted() and self.o.get('contrails'):
+			self._makeTrails()
 		self.update()
 
 	def update(self):
@@ -433,6 +459,9 @@ class CloudSky(QObject):
 				self._trailTimer.start()
 		elif self._trailTimer.isActive():
 			self._trailTimer.stop()
+			if self._trailFrame is not None:
+				self._trailFrame, self._trailFrameNew = None, True  # the last picture of trails goes away with the last plane
+				self.update()
 
 	planes = ()
 	#: `upperair.Air` for the hour, or None until the first answer (trails then use `contrail-humidity`).
@@ -686,6 +715,8 @@ class CloudSky(QObject):
 		# With the sky process the clouds were drawn ahead of time: the picture is taken now, when the frame is due, so
 		# this layer's GPU passes run in the same order as when it draws them itself. No picture yet: draw them here.
 		frame, picture = self._procTake(), None
+		if frame is None:
+			frame = self._gpuTake()
 		if frame is not None:
 			picture = painter.addImage(frame)
 		self._nextFrame = now + 1.0 / max(0.01, self.o['clouds-fps'])
@@ -728,6 +759,9 @@ class CloudSky(QObject):
 			self._procPicture = picture
 		if self._proc is not None and self._proc.ready:
 			self._procAsk(self._proc)  # the next frame, drawn while this one is shown
+		elif picture is not None and self._gpuWanted() and not self._gpuAheadPending:
+			self._gpuAheadPending = True  # the next cloud frame, drawn in our own context shortly before it is due
+			QTimer.singleShot(round(max(0.0, 0.8 / max(0.01, self.o['clouds-fps'])) * 1000), self._gpuPrepare)
 
 	def _blitKept(self, painter):
 		"""No new cloud frame: put the kept picture through a cheap blit (a prePaint that paints nothing makes Canvas
@@ -747,6 +781,85 @@ class CloudSky(QObject):
 			painter.setGlobalAlpha(1.0)
 			painter.drawImage(self._accumImage, rect)
 			self.endCanvasPainting()
+
+	# -- the cloud pass in an OpenGL context of our own (`cloudgpu.py`) ---------------------------------------------
+
+	def _gpuWanted(self) -> bool:
+		return bool(self.o.get('cloud-gpu')) and not self._gpuBroken and bool(self.o.get('cloud-draw', True))
+
+	def _gpuGive(self, what):
+		"""`what(cloudgpu)`, or None after one warning when the context is not there: the layer then draws as before."""
+		from LevityDash.lib.ui.frontends.PySide import cloudgpu
+		cloudgpu.enable()
+		if not cloudgpu.available():
+			self._gpuBroken = True
+			log.warning('[Sky] cloud-gpu is on but there is no OpenGL 4.1 context here; the clouds are drawn in the window as before')
+			return None
+		return what(cloudgpu)
+
+	def _gpuFrame(self, clock):
+		"""One cloud frame over the ground, as a picture, with the shader's clock at `clock`; None when it cannot be drawn here."""
+		if self._ground is None or self._groundQ is None:
+			return None
+		w, h = self._pixels.width(), self._pixels.height()
+		before, self.clock = self.clock, clock
+		try:
+			data = self._skyData(w, h, 2)
+		finally:
+			self.clock = before
+		image = self._gpuGive(lambda gpu: gpu.render(w, h, data, self._groundQ, self._ground[0]))
+		if image is None and not self._gpuBroken:
+			self._gpuBroken = True
+			log.warning('the cloud pass on the GPU failed; the clouds are drawn in the window as before')
+		return image
+
+	def _gpuTake(self):
+		"""The cloud frame for this paint: the one drawn ahead when it still fits (same size and ground, no big change of
+		light since), otherwise drawn now."""
+		if not self._gpuWanted():
+			return None
+		ahead, self._gpuAheadFrame = self._gpuAheadFrame, None
+		key = (self._pixels.width(), self._pixels.height(), self._ground[0] if self._ground is not None else None)
+		if ahead is not None and ahead[0] == key and not self._fresh:
+			return ahead[1]
+		return self._gpuFrame(self.clock)
+
+	def _gpuPrepare(self):
+		"""Draw the next cloud frame now, outside any paint, as it will be when it is due (the clock moved on to then)."""
+		self._gpuAheadPending = False
+		if not self._gpuWanted() or self._ground is None:
+			return
+		remaining = max(0.0, self._nextFrame - time.monotonic())
+		clock = (time.time() + remaining - _CLOUD_EPOCH) * max(0.0, self.o['clouds-drift'])
+		image = self._gpuFrame(clock)
+		if image is not None:
+			self._gpuAheadFrame = ((self._pixels.width(), self._pixels.height(), self._ground[0]), image)
+
+	def _makeTrails(self):
+		"""The contrails drawn in our own context, kept as one picture the layer blits until the next tick."""
+		w, h = self.width(), self.height()
+		if w < 1 or h < 1:
+			return
+		scale = max(0.1, min(1.0, self.o.get('contrail-scale', 0.5))) * self.devicePixelRatioF()
+		segments = []
+		for d1, d2, d3, d4, lineWidth, a, b in self._trailSegments(w, h):
+			segments.append(((d1, d2, d3, d4), lineWidth / 2.0, (a[0], a[1], b[0], b[1])))
+		image = self._gpuGive(lambda gpu: gpu.renderTrails(w, h, scale, segments))
+		if image is None:
+			self._gpuBroken = True
+			return
+		self._trailFrame, self._trailFrameNew = image, True
+
+	def _paintTrailPicture(self, painter, w, h):
+		if self._trailFrameNew:
+			if self._trailImage is not None:
+				painter.removeImage(self._trailImage)
+				self._trailImage = None
+			if self._trailFrame is not None:
+				self._trailImage = painter.addImage(self._trailFrame)
+			self._trailFrameNew = False
+		if self._trailImage is not None:
+			painter.drawImage(self._trailImage, QRectF(0, 0, w, h))
 
 	# -- the cloud pass in a child process (`skyproc.py`) --------------------------------------------------------
 
@@ -1079,7 +1192,9 @@ class CloudSky(QObject):
 		painter.drawImage(self._accumImage, QRectF(0, 0, w, h))
 		if self._stars is not None:
 			painter.drawImage(self._stars[1], QRectF(0, 0, w, h))
-		if self.o.get('contrails'):
+		if self.o.get('contrails') and self._gpuWanted():
+			self._paintTrailPicture(painter, w, h)  # drawn in our own context at the trail tick (`_makeTrails`)
+		elif self.o.get('contrails'):
 			try:
 				self.paintContrails(painter, w, h)
 			except Exception as error:  # noqa: BLE001 - a bad path must not take the sky down
@@ -1118,6 +1233,25 @@ class CloudSky(QObject):
 		return u * h + 0.5 * w, -v * h + 0.5 * h
 
 	def paintContrails(self, painter, w, h):
+		painter.save()
+		painter.setLineCap(QCanvasPainter.LineCap.Butt)
+		for d1, d2, d3, d4, lineWidth, a, b in self._trailSegments(w, h):
+			self.brush.setData1(QVector4D(*d1))
+			self.brush.setData2(QVector4D(*d2))
+			self.brush.setData3(QVector4D(*d3))
+			self.brush.setData4(QVector4D(*d4))
+			painter.setLineWidth(lineWidth)
+			painter.setStrokeStyle(self.brush)
+			painter.beginPath()
+			painter.moveTo(*a)
+			painter.lineTo(*b)
+			painter.stroke()
+		painter.restore()
+
+	def _trailSegments(self, w, h):
+		"""Every contrail segment to draw, oldest aircraft first: `(data1, data2, data3, data4, line width, a, b)`, the
+		shader's four vec4 (mode 1) as tuples, the stroke's width in pixels and its two ends. The brush path strokes them
+		(`paintContrails`); the GPU path (`cloudgpu.renderTrails`) draws the same list, so the two cannot disagree."""
 		from LevityDash.lib.airframes import airframe, persistence
 		from LevityDash.lib.plugins.builtin.Aircraft import decodePath
 		now = time.monotonic()
@@ -1131,8 +1265,6 @@ class CloudSky(QObject):
 		# laying it (40 km reach), so it bent into a curve behind the plane and raced off the screen (Neal, 12-06).
 		drift = 0.03 * (0.3 + wind) * self.o['contrail-drift'] * k
 		dx, dz = math.sin(toward) * drift, math.cos(toward) * drift
-		painter.save()
-		painter.setLineCap(QCanvasPainter.LineCap.Butt)
 		for plane in self.planes:
 			altitudeFt = _number(plane.get('altitude')) or 0.0
 			altitude = altitudeFt * 0.0003048
@@ -1169,21 +1301,15 @@ class CloudSky(QObject):
 				if ageA >= life or abs(a[0] - b[0]) + abs(a[1] - b[1]) < 0.5:
 					continue
 				ageB = min(ageB, life)
-				self.brush.setData1(QVector4D(w, h, min(4095, round(ageA)) * 4096 + min(4095, round(ageB)), self._viewCode(min(13.5, max(7.0, altitude)))))
-				self.brush.setData2(QVector4D(math.radians(((self.sunAz - self.facing) + 180.0) % 360.0 - 180.0), math.radians(self.inputs.get('sun') or 0.0), windRad,
+				d1 = (w, h, min(4095, round(ageA)) * 4096 + min(4095, round(ageB)), self._viewCode(min(13.5, max(7.0, altitude))))
+				d2 = (math.radians(((self.sunAz - self.facing) + 180.0) % 360.0 - 180.0), math.radians(self.inputs.get('sun') or 0.0), windRad,
 					min(upperair.MAX_LIFE, round(life)) * 10000 + round(fluff * 9) * 1000 + min(9, max(0, round((spreadBy - 0.6) / 0.3))) * 100
-					+ min(90, round(min(3.0, wind * self.o['contrail-drift']) * 30))))
+					+ min(90, round(min(3.0, wind * self.o['contrail-drift']) * 30)))
 				packed, (low, mid, high, storm) = self._types(1)
-				self.brush.setData3(QVector4D(low, mid, high, storm))
-				self.brush.setData4(QVector4D(packed + 1000 * min(engines, 8) + 10000 * round(span_m), pack(a), pack(b), self.clock))
+				d3 = (low, mid, high, storm)
+				d4 = (packed + 1000 * min(engines, 8) + 10000 * round(span_m), pack(a), pack(b), self.clock)
 				width = (span_m / 1000 * 0.4 + 0.00035 * ageB + 7.0 * spreadBy * (1.0 + 0.5 * fluff) * (0.002 + 0.0011 * ageB ** 0.72 + 0.00012 * max(ageB - 40, 0))) / self.o['clouds-span'] * h
-				painter.setLineWidth(max(6.0, width * 2.0 + 4.0))
-				painter.setStrokeStyle(self.brush)
-				painter.beginPath()
-				painter.moveTo(*a)
-				painter.lineTo(*b)
-				painter.stroke()
-		painter.restore()
+				yield d1, d2, d3, d4, max(6.0, width * 2.0 + 4.0), a, b
 
 
 class CloudSkyLayer(QCanvasPainterWidget):
