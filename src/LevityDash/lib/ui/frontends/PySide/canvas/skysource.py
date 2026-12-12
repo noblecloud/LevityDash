@@ -92,6 +92,11 @@ def settings() -> dict:
 		values['cloud-gpu'] = _flag(os.environ.get('LEVITY_CLOUD_GPU') or _config().get('Sky', 'cloud-gpu', fallback=None), False)
 	except Exception:  # noqa: BLE001 - no config
 		values['cloud-gpu'] = _flag(os.environ.get('LEVITY_CLOUD_GPU'), False)
+	# Which engine the render thread of `cloud-gpu` runs: `rhi` (Canvas Painter on a QRhi of its own, the proven brush path) or `gl` (cloudgpu.py's own GL 4.1 context).
+	try:
+		values['cloud-gpu-backend'] = str(os.environ.get('LEVITY_CLOUD_GPU_BACKEND') or _config().get('Sky', 'cloud-gpu-backend', fallback=None) or 'rhi').strip().lower()
+	except Exception:  # noqa: BLE001 - no config
+		values['cloud-gpu-backend'] = str(os.environ.get('LEVITY_CLOUD_GPU_BACKEND') or 'rhi').strip().lower()
 	if values['cloud-gpu']:
 		values['sky-process'] = False  # one way of drawing the clouds elsewhere at a time
 	if not values.get('cloud-draw', True):

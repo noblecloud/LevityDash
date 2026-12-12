@@ -2,14 +2,20 @@
 
 `CloudSky` (`cloudsky.py`) draws the sky in a `QCanvasPainterWidget`, a QRhiWidget, and every repaint of that widget ends in
 a synchronous offscreen GPU frame the main thread waits on (`QRhi::endOffscreenFrame`, 46% of lev's main thread, 12-09).
-Here nothing of the sort is in the window. A plain `QObject` renders the sky in the own GL context of `cloudgpu.py`, beside the
-window, on a timer, never inside a paint:
+Here nothing of the sort is in the window, and the GUI thread never waits on the GPU at all. A plain `QObject` asks a render thread
+(`skythread.py`, `SkyThread`) for pictures on a timer, never inside a paint, and takes them back as queued signals:
 
-* a cloud frame every `1 / clouds-fps` seconds: ground (the scene's backdrop at `clouds-scale`, uploaded when it changes) plus
-  clouds from `clouds.frag`, blended over the sky the context keeps (`clouds-accumulate`, the whole frame when `_fresh`: a new
-  size or a big change of light), read back as one finished picture (`cloudgpu.renderSky`);
-* the contrails at each `contrail-fps` tick (`cloudgpu.renderTrails`), one transparent picture, with only the area the
-  trails cover (before and after) invalidated.
+* a cloud frame every `1 / clouds-fps` seconds: ground (the scene's backdrop at `clouds-scale`) plus clouds from `clouds.frag`,
+  blended over the sky the engine keeps (`clouds-accumulate`, the whole frame when `_fresh`: a new size or a big change of light),
+  read back as one finished picture;
+* the contrails at each `contrail-fps` tick, one transparent picture, with only the area the trails cover (before and after)
+  invalidated.
+
+Which engine sits in the thread is `[Sky] cloud-gpu-backend` (`LEVITY_CLOUD_GPU_BACKEND`): `rhi` (default), the Canvas Painter brush
+path of `CloudSky` on a QRhi of the thread's own (Metal on macOS, the RHI's OpenGL backend elsewhere), or `gl`, `cloudgpu.py`'s own
+GL 4.1 context. A request made while one is still in flight is dropped (`SkyThread.skyBusy`); the next tick asks again. The engine
+is made in the thread, so a driver's slow shader compile delays only the first picture, and the thread releases the GIL around the
+calls that wait for the GPU (`LEVITY_CLOUD_GIL_TRACE=1` names any that do not).
 
 `LevityScene.drawBackground` then does what it always did, with the picture standing in for the plain ground: it draws the
 sky picture scaled to the scene (`paintSky`, a pre-scaled pixmap made once per picture and size, so a repaint is a blit of
@@ -23,27 +29,33 @@ at `glass-refresh` seconds (`_offerToGlass`, then `LevityScene.skyChanged`). `gp
 not supported, logged once, and the CPU faces are used.
 
 Start-up: nothing of this runs while the board loads. `bind()` leaves the plain ground in place and `cloud-gpu-delay` seconds
-(default 20) after it the engine is made (context, shader compile and link) and the first frame drawn, so a slow compile on a
-driver delays no first paint. The first frames log one WARNING each (GL strings and compile time from `cloudgpu`, render and
-readback ms, picture statistics), a GUI-thread step over 50 ms logs its name (once a minute per step), `LEVITY_CLOUD_GPU_DUMP=dir`
-saves the pictures as PNG, and a picture that is black over a bright ground is caught (see `_check`) before it is shown.
+(default 20) after it the render thread is started and makes its engine, then draws the first frame, so a slow compile on a
+driver delays no first paint (and, in the thread, no GUI work). The first frames log one WARNING each (backend, RHI or GL driver
+strings, thread-side render and readback ms, picture statistics), a GUI-thread step over 50 ms logs its name (once a minute per
+step), `LEVITY_CLOUD_GPU_DUMP=dir` saves the pictures as PNG (`cloud-<backend>-<pid>-<driver>-<name>.png`, so two engines do not
+overwrite each other), and a picture that is black over a bright ground is caught (see `_check`) before it is shown.
 
-Fallback: if the own context cannot be made, the shader does not build or a frame fails, one warning is logged and the driver
-unregisters itself (`scene.skyLayer = None`): the scene draws the plain ground sky exactly as `cloud-draw = false` does. It
-never retries.
+Fallback: if the engine cannot be made, the shader does not build, a frame fails or the picture is black (the `gl` engine first
+tries the ground composited on the CPU), one warning is logged, the thread is told to stop, and the driver unregisters itself
+(`scene.skyLayer = None`): the scene draws the plain ground sky exactly as `cloud-draw = false` does. It never retries and never
+switches to the other backend.
 """
+import itertools
 import os
 import pathlib
 import time
 from contextlib import contextmanager
 
-from PySide6.QtCore import QEvent, QRectF, Qt, QTimer
+from PySide6.QtCore import QCoreApplication, QEvent, QRectF, Qt, QTimer
 from PySide6.QtGui import QImage, QPainter, QPixmap
 
 from LevityDash.lib.ui.frontends.PySide import cloudgpu
+from .skythread import SkyThread, backendChoice
 from .skysource import SkySource, _CLOUD_EPOCH, log
 
 __all__ = ['CloudSkyDriver']
+
+_serials = itertools.count(1)  # one per driver in the process, so two engines' dumps do not overwrite each other
 
 
 @contextmanager
@@ -83,9 +95,15 @@ class CloudSkyDriver(SkySource):
 		self._checked = 0  # sky frames inspected so far (the first three, again after a switch of the compositing)
 		self._framesDone = 0
 		self._cpuTried = False
+		self._cpuGround = False
 		self._firstTrails = True
 		self._dumpDir = os.environ.get('LEVITY_CLOUD_GPU_DUMP') or None
 		self._ground = None  # (key, QImage)
+		self._serial = next(_serials)
+		self._gpuThread = None  # the SkyThread, made when the engine is wanted (`_begin`)
+		self._pending = None  # what the cloud frame in flight was made from: (ground, started, pixels)
+		self._pendingTrails = None  # (box, area, segments, started)
+		self.backend = backendChoice(self.o.get('cloud-gpu-backend'))
 		self._grabbed = None  # the picture glass cards look at (`snapshot`): sky, stars and trails as of the last offer
 		self._snap = None
 		self._glassAt = 0.0
@@ -168,18 +186,45 @@ class CloudSkyDriver(SkySource):
 		for timer in (self._timer, self._soon, self._begun, self._trailTimer, self._inputsTimer, self._airTimer):
 			timer.stop()
 		scene = self.view.scene()
+		self._stopThread(wait=False)
 		self._picture, self._trailFrame, self._trailPixmap, self._pixmap, self._grabbed, self._snap = None, None, None, None, None, None
 		if scene is not None:
 			if scene.skyLayer is self:
 				scene.skyLayer = None  # glass pacing, star handling and drawBackground go back to the no-layer behaviour
 			scene.refreshBackdrop()
 
-	def _gpu(self):
-		cloudgpu.enable()
-		if not cloudgpu.available():
-			self._fail('no OpenGL 4.1 context here')
-			return None
-		return cloudgpu
+	def _engine(self):
+		"""The render thread, started on first ask (the engine is made in it, never here). None until it is up."""
+		if self._gpuThread is None:
+			self._gpuThread = SkyThread(self.backend, self)
+			self._gpuThread.started.connect(self._engineUp)
+			self._gpuThread.sky.connect(self._skyDone)
+			self._gpuThread.trails.connect(self._trailsDone)
+			self._gpuThread.failed.connect(self._engineFailed)
+			app = QCoreApplication.instance()
+			if app is not None:
+				app.aboutToQuit.connect(self._stopThread)
+			self._engineStarted = time.perf_counter()
+			log.warning(f'cloud sky on the GPU: backend {self.backend} in a render thread of its own '
+			            f'([Sky] cloud-gpu-backend / LEVITY_CLOUD_GPU_BACKEND); the GUI thread never waits on it')
+			self._gpuThread.begin()
+		return self._gpuThread if self._gpuThread.ready else None
+
+	def _engineUp(self, info):
+		log.warning(f'cloud sky engine up after {(time.perf_counter() - self._engineStarted) * 1000:.0f} ms: '
+		            + ', '.join(f'{k} {v:.0f}' if isinstance(v, float) else f'{k} {v}' for k, v in info.items()))
+		self._fresh = True
+		self._soon.start(0)
+
+	def _engineFailed(self, reason):
+		self._fail(f'the {self.backend} engine failed: {reason}')
+
+	def _stopThread(self, wait=True):
+		thread = self._gpuThread
+		if thread is not None and not thread.dead:
+			thread.stop(2000 if wait else 0)
+		elif thread is not None and wait:
+			thread.stop(2000)
 
 	def _groundImage(self, pixels):
 		"""The scene's ground at the cloud resolution, remade when the backdrop, the size or the scene changes."""
@@ -211,49 +256,56 @@ class CloudSkyDriver(SkySource):
 		return w, h
 
 	def renderFrame(self):
-		"""One cloud frame, now, outside any paint."""
+		"""Ask the render thread for a cloud frame, now, outside any paint. Returns at once: the picture comes back as `_skyDone`."""
 		scene = self.view.scene()
 		if self._broken or not self._ready or scene is None or self.width() < 2 or self.height() < 2:
 			return
+		engine = self._engine()
+		if engine is None or engine.skyBusy:
+			return  # not up yet (`_engineUp` asks again), or the last frame is still being drawn: dropped, the next tick asks again
 		started = time.perf_counter()
-		first = self._framesDone == 0
-		with _step('making the engine'):
-			gpu = self._gpu()
-		if gpu is None:
-			return
 		pixels = self.cloudPixels()
 		self.clock = (time.time() - _CLOUD_EPOCH) * max(0.0, self.o['clouds-drift'])
 		with _step('ground image'):
 			key, ground = self._groundImage(pixels)
 		data = self._skyData(*pixels, 2)
 		alpha = 1.0 if self._fresh else max(0.05, min(1.0, self.o['clouds-accumulate']))
-		with _step('render and readback'):
-			image = gpu.renderSky(pixels[0], pixels[1], data, ground, key, alpha)
-		if image is None:
-			self._fail('the cloud frame could not be drawn')
+		self._fresh = False  # a resize while this frame is drawn sets it again, and `_skyDone` then asks for another
+		self._pending = (ground, started, pixels)
+		engine.requestSky(pixels, data, ground, key, alpha)
+
+	def _skyDone(self, image, timings):
+		"""A finished cloud frame from the thread (queued onto the GUI thread)."""
+		scene = self.view.scene()
+		pending, self._pending = self._pending, None
+		if self._broken or scene is None or pending is None:
 			return
-		timings = dict(cloudgpu.lastTimings)
+		ground, started, pixels = pending
+		first = self._framesDone == 0
 		for name in ('render', 'readback'):
-			if timings.get(name, 0.0) > 50.0:
-				cloudgpu.slowMs(f'GPU {name}', timings[name])
+			if timings.get(name, 0.0) > 50.0 and not first:
+				cloudgpu.slowMs(f'GPU {name} (in the render thread)', timings[name], 50.0 * 20)  # off the GUI thread: only a very slow one is news
+		image = _owned(image) if image.format() != QImage.Format.Format_RGBA8888_Premultiplied else image
 		if first:
 			log.warning(f'cloud sky first frame: {pixels[0]}x{pixels[1]} (window {self.width()}x{self.height()}, dpr {self.devicePixelRatioF():g}, '
-			            f'clouds-scale {self.o["clouds-scale"]:g}, cloud-gpu-max {self.o.get("cloud-gpu-max", 1280):g}), render {timings.get("render", 0):.0f} ms, '
-			            f'readback {timings.get("readback", 0):.0f} ms, whole step {(time.perf_counter() - started) * 1000:.0f} ms'
-			            + (', ground composited on the CPU' if gpu.groundOnCpu() else ''))
+			            f'clouds-scale {self.o["clouds-scale"]:g}, cloud-gpu-max {self.o.get("cloud-gpu-max", 1280):g}), backend {self.backend}, '
+			            f'thread side: record {timings.get("record", 0):.0f} ms, render {timings.get("render", 0):.0f} ms, readback {timings.get("readback", 0):.0f} ms, '
+			            f'request to picture {(time.perf_counter() - started) * 1000:.0f} ms'
+			            + (', ground composited on the CPU' if self._cpuGround else ''))
 		if self._checked < 3 and not self._check(ground, image):
 			return
 		self._framesDone += 1
-		self._fresh = False
 		self._picture = image
 		with _step('picture to pixmap'):
 			self._pixmap = QPixmap.fromImage(image)
 		self.frameId += 1
-		self.frameSeconds = (self.frameSeconds + [time.perf_counter() - started])[-120:]
+		self.frameSeconds = (self.frameSeconds + [(timings.get('render', 0.0) + timings.get('readback', 0.0)) / 1000.0])[-120:]
 		with _step('offer to glass'):
 			self._offerToGlass()
 		with _step('invalidate'):
 			scene.invalidate(scene.sceneRect(), scene.SceneLayer.BackgroundLayer)
+		if self._fresh:
+			self._soon.start(0)
 
 	# -- checking the first pictures ------------------------------------------------------------------------------
 
@@ -273,11 +325,12 @@ class CloudSkyDriver(SkySource):
 		log.warning(f'cloud sky frame {n}: ground {cloudgpu.describe(g)}; picture {cloudgpu.describe(p)}')
 		self._dump(f'sky-{n}', image)
 		if g['luma'] > 0.15 and p['luma'] < 0.35 * g['luma']:
-			if not cloudgpu.groundOnCpu() and not self._cpuTried:
+			if self.backend == 'gl' and not self._cpuGround and not self._cpuTried:
 				self._cpuTried = True
 				log.warning('cloud sky: the picture is mostly black over a bright ground; the shader does not read the ground texture here. '
 				            'Compositing the ground on the CPU from now on')
-				cloudgpu.setGroundOnCpu(True)
+				self._gpuThread.setGroundOnCpu(True)
+				self._cpuGround = True
 				self._checked = 0
 				self._fresh = True
 				self._soon.start(50)
@@ -294,7 +347,7 @@ class CloudSkyDriver(SkySource):
 			folder = pathlib.Path(self._dumpDir)
 			folder.mkdir(parents=True, exist_ok=True)
 			straight = image.convertToFormat(QImage.Format.Format_RGBA8888)
-			if not straight.save(str(folder / f'cloud-{name}.png'), 'PNG'):
+			if not straight.save(str(folder / f'cloud-{self.backend}-{os.getpid()}-{self._serial}-{name}.png'), 'PNG'):
 				log.warning(f'cloud sky: could not save {name} in {folder}')
 		except Exception as error:  # noqa: BLE001
 			log.warning(f'cloud sky: could not save {name}: {error!r}')
@@ -319,40 +372,45 @@ class CloudSkyDriver(SkySource):
 		w, h = self.width(), self.height()
 		if self._broken or scene is None or w < 1 or h < 1:
 			return
-		started = time.perf_counter()
 		segments = []
 		area = QRectF()
-		for d1, d2, d3, d4, lineWidth, a, b in self._trailSegments(w, h):
-			segments.append(((d1, d2, d3, d4), lineWidth / 2.0, (a[0], a[1], b[0], b[1])))
+		for segment in self._trailSegments(w, h):
+			lineWidth, a, b = segment[4], segment[5], segment[6]
+			segments.append(segment)
 			area = area.united(QRectF(min(a[0], b[0]), min(a[1], b[1]), abs(a[0] - b[0]), abs(a[1] - b[1])).adjusted(-lineWidth, -lineWidth, lineWidth, lineWidth))
 		if not segments:
-			# No trails: no GL, no pixmap, and only the place the last ones were is repainted (once).
+			# No trails: no GPU, no pixmap, and only the place the last ones were is repainted (once).
 			if self._trailPixmap is not None or self._trailFrame is not None or not self._trailRect.isEmpty():
 				self._trailFrame = None
 				self._trailsEnded()
 			return
-		gpu = self._gpu()
-		if gpu is None:
-			return
+		engine = self._engine()
+		if engine is None or engine.trailsBusy:
+			return  # not up yet, or the last trail picture is still being drawn: the next tick asks again
 		scale = max(0.1, min(1.0, self.o.get('contrail-scale', 0.5))) * self.devicePixelRatioF()
 		box = area.intersected(QRectF(0, 0, w, h)).adjusted(-2, -2, 2, 2).intersected(QRectF(0, 0, w, h))
 		if box.isEmpty():
 			return
-		with _step('trails render and readback'):
-			image = gpu.renderTrails(w, h, scale, segments, (box.x(), box.y(), box.width(), box.height()))
-		if image is None:
-			self._fail('the contrail picture could not be drawn')
+		self._pendingTrails = (box, area, len(segments), scale, time.perf_counter())
+		engine.requestTrails((w, h), scale, segments, (box.x(), box.y(), box.width(), box.height()))
+
+	def _trailsDone(self, image, timings):
+		pending, self._pendingTrails = self._pendingTrails, None
+		scene = self.view.scene()
+		if self._broken or scene is None or pending is None:
 			return
+		box, area, count, scale, started = pending
 		before, self._trailRect = self._trailRect, area
 		self._trailFrame = image
-		self._trailBox = QRectF(box.x(), box.y(), image.width() / scale, image.height() / scale)  # what the picture's pixels really span
+		ox, oy = timings.get('origin', (box.x(), box.y()))  # the RHI cuts its box out on a pixel boundary
+		self._trailBox = QRectF(ox, oy, image.width() / scale, image.height() / scale)  # what the picture's pixels really span
 		with _step('trails to pixmap'):
 			self._trailPixmap = QPixmap.fromImage(image)
 		if self._firstTrails:
 			self._firstTrails = False
 			self._dump('trails-1', image)
-			log.warning(f'cloud sky first trails: {image.width()}x{image.height()} picture for {len(segments)} segments over {box.width():.0f}x{box.height():.0f} px')
-		self.frameSeconds = (self.frameSeconds + [time.perf_counter() - started])[-120:]
+			log.warning(f'cloud sky first trails: {image.width()}x{image.height()} picture for {count} segments over {box.width():.0f}x{box.height():.0f} px, '
+			            f'thread side render {timings.get("render", 0):.0f} ms, readback {timings.get("readback", 0):.0f} ms, request to picture {(time.perf_counter() - started) * 1000:.0f} ms')
 		with _step('trails invalidate'):
 			self._invalidateViewRect(before.united(area))
 
