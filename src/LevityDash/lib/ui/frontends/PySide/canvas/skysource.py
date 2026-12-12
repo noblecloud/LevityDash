@@ -29,6 +29,8 @@ DEFAULTS = {
 	'clouds-fps': 0.1, 'clouds-drift': 0.01, 'clouds-clear': 0.15, 'clouds-scale': 0.2, 'clouds-span': 5.0, 'clouds-tilt': 25.0, 'clouds-wisp': 1.3,
 	'clouds-accumulate': 0.3, 'contrail-reach': 40.0, 'contrail-humidity': 0.6, 'contrail-drift': 1.0, 'contrail-fps': 3.0, 'glass-refresh': 300.0,
 	'contrail-scale': 0.5,  # `cloud-gpu` only: the trail picture's size as a share of the window
+	'cloud-gpu-delay': 20.0,  # `cloud-gpu` only: seconds after the board is shown before the context is made and the first frame drawn (0: at once)
+	'cloud-gpu-max': 1280.0,  # `cloud-gpu` only: the longer side of a cloud frame in pixels, whatever the window and `clouds-scale` say
 	'grid': False,  # a white rule on the sky, to see what the glass bends (dev aid)
 	'gpu-glass': False,  # draw liquid faces with the shader (off: the CPU face in lib/ui/glass.py paints them)
 }
@@ -231,8 +233,9 @@ class SkySource(QObject):
 	_timingTimer = None
 
 	def _startTimingLog(self):
-		"""`LEVITY_FRAME_LOG` or `LEVITY_CLOUD_GPU_LOG=1`: once a minute, at INFO, the average own-context render and readback
-		milliseconds of each kind of pass (cloud frame, trails) since the last line, so a display can be measured without code."""
+		"""`LEVITY_FRAME_LOG` or `LEVITY_CLOUD_GPU_LOG=1`: once a minute the average own-context render and readback milliseconds of
+		each kind of pass (cloud frame, trails) since the last line, so a display can be measured without code. At WARNING with
+		`LEVITY_CLOUD_GPU_LOG=1` (a display that logs only warnings sees it), at INFO with `LEVITY_FRAME_LOG` alone."""
 		if self._timingTimer is not None or not (os.environ.get('LEVITY_FRAME_LOG') or os.environ.get('LEVITY_CLOUD_GPU_LOG', '').lower() in ('1', 'true', 'yes', 'on')):
 			return
 		self._timingTimer = QTimer(self)
@@ -244,7 +247,7 @@ class SkySource(QObject):
 		from LevityDash.lib.ui.frontends.PySide import cloudgpu
 		report = cloudgpu.timingReport()
 		if report:
-			log.info('cloud gpu, last minute: ' + ', '.join(f'{name} {avg:.1f} ms avg over {calls}' for name, (avg, calls) in sorted(report.items())))
+			(log.warning if os.environ.get('LEVITY_CLOUD_GPU_LOG', '').lower() in ('1', 'true', 'yes', 'on') else log.info)('cloud gpu, last minute: ' + ', '.join(f'{name} {avg:.1f} ms avg over {calls}' for name, (avg, calls) in sorted(report.items())))
 
 	def _trailTick(self):
 		raise NotImplementedError

@@ -32,6 +32,7 @@ call's `render` and `readback` milliseconds, separately.
 """
 from __future__ import annotations
 
+import logging
 import os
 import pathlib
 import re
@@ -40,13 +41,22 @@ from typing import Optional
 
 import numpy as np
 
-__all__ = ['enable', 'enabled', 'available', 'render', 'renderSky', 'renderTrails', 'shaderSource', 'lastTimings', 'timingReport']
+__all__ = ['enable', 'enabled', 'available', 'render', 'renderSky', 'renderTrails', 'shaderSource', 'lastTimings', 'timingReport',
+           'info', 'slow', 'slowMs', 'pictureStats', 'setGroundOnCpu', 'groundOnCpu']
+
+log = logging.getLogger(__name__)
 
 _on = os.environ.get('LEVITY_CLOUD_GPU', '').lower() in ('1', 'true', 'on', 'yes')
 _off = os.environ.get('LEVITY_CLOUD_GPU', '').lower() in ('0', 'false', 'off', 'no')
 _engine = None
 _failed = False
 lastTimings: dict = {}
+#: What the context turned out to be (vendor, renderer, version, format, shader compile and link ms), once it is made.
+info: dict = {}
+#: Test hook: the shader text to build instead of `clouds.frag` (`shaderSource(text)`), used when the engine is made.
+_sourceText: Optional[str] = None
+#: Composite the clouds over the ground in numpy instead of sampling the ground texture in the shader (`setGroundOnCpu`).
+_groundOnCpu = False
 
 SOURCE = pathlib.Path(__file__).parent / 'canvas' / 'shaders' / 'clouds.frag'
 
@@ -67,6 +77,9 @@ GL_SCISSOR_TEST = 0x0C11
 GL_COLOR_BUFFER_BIT = 0x4000
 GL_ONE = 1
 GL_ONE_MINUS_SRC_ALPHA = 0x0303
+GL_TEXTURE_MAX_LEVEL = 0x813D
+GL_TEXTURE_BASE_LEVEL = 0x813C
+GL_VENDOR, GL_RENDERER, GL_VERSION = 0x1F00, 0x1F01, 0x1F02
 GL_CONSTANT_ALPHA = 0x8003
 GL_ONE_MINUS_CONSTANT_ALPHA = 0x8004
 
@@ -98,6 +111,7 @@ uniform float globalAlpha;
 uniform vec2 uView;        // the target, pixels
 uniform float uScale;      // target pixels per `fragCoord` unit (1 for the clouds, a share of the window for trails)
 uniform float uHalf;       // trail strokes: half the stroke width in `fragCoord` units
+uniform vec2 uOrigin;      // trails: where the target's top left is in `fragCoord` units (a picture of the area the trails cover)
 uniform sampler2D uGround; // the ground the clouds go over (clouds only)
 uniform int uHasGround;
 out vec4 fragColor;
@@ -107,9 +121,13 @@ vec2 fragCoord;
 
 #: Entered instead of the shader's own `main`.
 WRAPPER = """
+bool badColour(vec4 c) {
+    return any(isnan(c)) || any(isinf(c));
+}
+
 void main() {
     // The brush's fragCoord is in canvas units, y down; gl_FragCoord has y up.
-    fragCoord = vec2(gl_FragCoord.x, uView.y - gl_FragCoord.y) / uScale;
+    fragCoord = uOrigin + vec2(gl_FragCoord.x, uView.y - gl_FragCoord.y) / uScale;
     int pk = int(data4.x + 0.5);
     if ((pk / 100) % 10 == 1) {
         // A contrail is a butt-capped stroke along its segment in the brush path: the same cut here.
@@ -120,7 +138,12 @@ void main() {
         vec2 side = fragCoord - (a + ab * s0);
         if (length(side) > uHalf) discard;
     }
+    fragColor = vec4(0.0);
     cloudMain();
+    // A NaN or Inf out of the march (a driver that divides or takes a power differently from the one this was written
+    // on) is no cloud: it must not reach the kept sky, where blending would carry it into every later frame.
+    if (badColour(fragColor)) fragColor = vec4(0.0);
+    fragColor = clamp(fragColor, 0.0, 1.0);
     if (uHasGround == 1) {
         vec3 g = texelFetch(uGround, ivec2(int(gl_FragCoord.x), int(uView.y) - 1 - int(gl_FragCoord.y)), 0).rgb;
         fragColor = vec4(fragColor.rgb + g * (1.0 - fragColor.a), 1.0);
@@ -140,6 +163,44 @@ def shaderSource(text: Optional[str] = None) -> str:
 	return PRELUDE + text + WRAPPER
 
 
+_slowAt: dict = {}
+
+
+def slow(step: str, started: float, limit: float = 50.0) -> float:
+	"""Milliseconds since `started` (a `perf_counter`); a GUI-thread step over `limit` ms is logged at WARNING by name, once
+	a minute per step at most, so a display that logs only warnings still says where its time went."""
+	return slowMs(step, (time.perf_counter() - started) * 1000, limit)
+
+
+def slowMs(step: str, ms: float, limit: float = 50.0) -> float:
+	if ms > limit:
+		now = time.monotonic()
+		if now - _slowAt.get(step, -1e9) >= 60.0:
+			_slowAt[step] = now
+			log.warning(f'cloud sky: {step} took {ms:.0f} ms on the GUI thread')
+	return ms
+
+
+def pixelsOf(image) -> np.ndarray:
+	"""An H x W x 4 uint8 view of a 4-byte-per-pixel `QImage` (a view: copy it if the image goes)."""
+	return np.frombuffer(image.constBits(), np.uint8, count=image.sizeInBytes()).reshape(image.height(), image.bytesPerLine())[:, :image.width() * 4].reshape(image.height(), image.width(), 4)
+
+
+def pictureStats(image) -> dict:
+	"""Mean red, green, blue and alpha (0..1), mean luma and the share of near-black pixels, of a RGBA-ish `QImage`, on a coarse sample."""
+	a = pixelsOf(image)
+	step = max(1, max(a.shape[0], a.shape[1]) // 160)
+	a = a[::step, ::step].astype(np.float32) / 255.0
+	mean = a.reshape(-1, 4).mean(axis=0)
+	luma = float((a[..., :3] @ np.array([0.2126, 0.7152, 0.0722], np.float32)).mean())
+	dark = float((a[..., :3].max(axis=-1) < 0.05).mean())
+	return {'r': float(mean[0]), 'g': float(mean[1]), 'b': float(mean[2]), 'a': float(mean[3]), 'luma': luma, 'dark': dark}
+
+
+def describe(stats: dict) -> str:
+	return f"rgb {stats['r']:.2f} {stats['g']:.2f} {stats['b']:.2f} alpha {stats['a']:.2f} luma {stats['luma']:.2f} near-black {stats['dark'] * 100:.0f}%"
+
+
 class _Engine:
 	"""One offscreen context, the cloud program, and the targets by size."""
 
@@ -151,6 +212,9 @@ class _Engine:
 		fmt.setProfile(QSurfaceFormat.OpenGLContextProfile.CoreProfile)
 		self.context = QOpenGLContext()
 		self.context.setFormat(fmt)
+		self._held = False
+		self._prev = None
+		self._reported = set()
 		if not self.context.create():
 			raise RuntimeError('no OpenGL 4.1 context')
 		self.surface = QOffscreenSurface()
@@ -159,23 +223,64 @@ class _Engine:
 		self.current()
 		self.gl = self.context.functions()
 		self.ex = self.context.extraFunctions()
+		got = self.context.format()
+		info.clear()
+		info.update({'vendor': self.gl.glGetString(GL_VENDOR), 'renderer': self.gl.glGetString(GL_RENDERER), 'version': self.gl.glGetString(GL_VERSION),
+		             'format': f'{got.majorVersion()}.{got.minorVersion()} {got.profile().name}'})
 		self.vao = QOpenGLVertexArrayObject()
 		self.vao.create()
 		self.program = QOpenGLShaderProgram()
+		started = time.perf_counter()
 		ok = self.program.addShaderFromSourceCode(QOpenGLShader.ShaderTypeBit.Vertex, VERTEX)
-		ok = ok and self.program.addShaderFromSourceCode(QOpenGLShader.ShaderTypeBit.Fragment, shaderSource())
+		ok = ok and self.program.addShaderFromSourceCode(QOpenGLShader.ShaderTypeBit.Fragment, shaderSource(_sourceText))
+		compiled = time.perf_counter()
 		if not ok or not self.program.link():
 			raise RuntimeError(f'cloud shader: {self.program.log()}')
+		linked = time.perf_counter()
+		info['compile-ms'] = (compiled - started) * 1000
+		info['link-ms'] = (linked - compiled) * 1000
 		buffer = np.zeros(1, np.int32)
 		self.gl.glGetIntegerv(GL_MAX_TEXTURE_SIZE, buffer)
 		self.maxSize = int(buffer[0]) or 4096
+		info['max-texture'] = self.maxSize
+		software = any(word in f"{info['renderer']} {info['vendor']}".lower() for word in ('llvmpipe', 'software', 'softpipe', 'swrast'))
+		log.warning(f"cloud sky GL: vendor {info['vendor']!r}, renderer {info['renderer']!r}, version {info['version']!r}, context {info['format']}, "
+		            f"shader compile {info['compile-ms']:.0f} ms + link {info['link-ms']:.0f} ms, max texture {self.maxSize}"
+		            + (' (a SOFTWARE renderer: expect it to be slow)' if software else ''))
 		self.targets: dict = {}
 		self.ground = None
 		self.groundKey = None
 
 	def current(self):
+		"""Make the own context current, remembering the one that was, so `release` can give the window its own back."""
+		from PySide6.QtGui import QOpenGLContext
+		previous = QOpenGLContext.currentContext()
+		if previous is not None and previous is not self.context:
+			self._prev = (previous, previous.surface())
+		elif previous is None:
+			self._prev = None
 		if not self.context.makeCurrent(self.surface):
 			raise RuntimeError('cannot make the cloud GPU context current')
+		self._held = True
+
+	def release(self):
+		if not self._held:
+			return
+		self._held = False
+		prev, self._prev = self._prev, None
+		try:
+			if prev is not None and prev[1] is not None and prev[0].makeCurrent(prev[1]):
+				return
+		except Exception:  # noqa: BLE001 - the window's context is gone: nothing to hand back
+			pass
+		self.context.doneCurrent()
+
+	def check(self, step: str) -> None:
+		"""A GL error code after `step` is logged once per step (an error here is how a driver says it did not do what was asked)."""
+		code = self.gl.glGetError()
+		if code and step not in self._reported:
+			self._reported.add(step)
+			log.warning(f'cloud sky GL: error 0x{code:04X} after {step}')
 
 	def target(self, name: str, w: int, h: int):
 		from PySide6.QtCore import QSize
@@ -188,15 +293,29 @@ class _Engine:
 			f = QOpenGLFramebufferObjectFormat()
 			f.setInternalTextureFormat(0x8058)  # GL_RGBA8
 			fbo = self.targets[key] = QOpenGLFramebufferObject(QSize(w, h), f)
+			if not fbo.isValid():
+				raise RuntimeError(f'cloud target {name} {w}x{h} is not a complete framebuffer')
+			# A new target holds whatever the driver left in the memory: clear it before anything is blended onto it or read from it.
+			fbo.bind()
+			self.gl.glViewport(0, 0, w, h)
+			self.gl.glDisable(GL_SCISSOR_TEST)
+			self.gl.glClearColor(0.0, 0.0, 0.0, 0.0)
+			self.gl.glClear(GL_COLOR_BUFFER_BIT)
+			self.check(f'creating the {name} target')
 		return fbo
 
 	def uploadGround(self, image, key) -> None:
-		"""The ground (premultiplied RGBA8888, top row first) as a texture, kept until `key` changes."""
+		"""The ground (premultiplied RGBA8888, top row first) as a texture, kept until `key` changes. The texture is made complete
+		on purpose: one level, nearest filter, no mipmaps, base and max level 0, set when it is made (a driver that is strict about a
+		texture it cannot sample answers zero, a black ground)."""
+		from PySide6.QtGui import QImage
 		from PySide6.QtOpenGL import QOpenGLTexture
 		if key is not None and key == self.groundKey and self.ground is not None:
 			return
+		if image.format() != QImage.Format.Format_RGBA8888_Premultiplied:
+			image = image.convertToFormat(QImage.Format.Format_RGBA8888_Premultiplied)
 		w, h = image.width(), image.height()
-		pixels = np.frombuffer(image.constBits(), np.uint8, count=image.sizeInBytes()).reshape(h, image.bytesPerLine())[:, :w * 4]
+		pixels = np.ascontiguousarray(pixelsOf(image))
 		texture = self.ground
 		if texture is None or (texture.width(), texture.height()) != (w, h):
 			if texture is not None:
@@ -206,11 +325,17 @@ class _Engine:
 			texture.setSize(w, h)
 			texture.setMipLevels(1)
 			texture.allocateStorage()
+			texture.setMinificationFilter(QOpenGLTexture.Filter.Nearest)
+			texture.setMagnificationFilter(QOpenGLTexture.Filter.Nearest)
+			texture.setWrapMode(QOpenGLTexture.WrapMode.ClampToEdge)
+			texture.setMipBaseLevel(0)
+			texture.setMipMaxLevel(0)
 			self.ground = texture
-		texture.setData(QOpenGLTexture.PixelFormat.RGBA, QOpenGLTexture.PixelType.UInt8, np.ascontiguousarray(pixels).tobytes())
+		texture.setData(QOpenGLTexture.PixelFormat.RGBA, QOpenGLTexture.PixelType.UInt8, pixels.tobytes())
+		self.check('uploading the ground')
 		self.groundKey = key
 
-	def begin(self, fbo, scale: float, hasGround: bool) -> None:
+	def begin(self, fbo, scale: float, hasGround: bool, origin=(0.0, 0.0)) -> None:
 		gl = self.gl
 		p = self.program
 		fbo.bind()
@@ -219,13 +344,15 @@ class _Engine:
 		self.vao.bind()
 		p.setUniformValue1f(p.uniformLocation('globalAlpha'), 1.0)
 		gl.glUniform2f(p.uniformLocation('uView'), float(fbo.width()), float(fbo.height()))
+		gl.glUniform2f(p.uniformLocation('uOrigin'), float(origin[0]), float(origin[1]))
 		p.setUniformValue1f(p.uniformLocation('uScale'), float(scale))
 		p.setUniformValue1i(p.uniformLocation('uHasGround'), int(hasGround))
 		gl.glActiveTexture(GL_TEXTURE0)
 		if hasGround and self.ground is not None:
 			gl.glBindTexture(GL_TEXTURE_2D, self.ground.textureId())
 			for parameter, value in ((GL_TEXTURE_MIN_FILTER, GL_NEAREST), (GL_TEXTURE_MAG_FILTER, GL_NEAREST),
-			                         (GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE), (GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE)):
+			                         (GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE), (GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE),
+			                         (GL_TEXTURE_BASE_LEVEL, 0), (GL_TEXTURE_MAX_LEVEL, 0)):
 				gl.glTexParameteri(GL_TEXTURE_2D, parameter, value)
 		p.setUniformValue1i(p.uniformLocation('uGround'), 0)
 
@@ -236,9 +363,10 @@ class _Engine:
 			gl.glUniform4f(p.uniformLocation(name), *[float(v) for v in row])
 
 	def read(self, fbo, w: int, h: int) -> np.ndarray:
-		out = np.empty((h, w, 4), np.uint8)
+		out = np.zeros((h, w, 4), np.uint8)  # zeros, not empty: a read that fails must not show whatever the heap held
 		fbo.bind()
 		self.ex.glReadPixels(0, 0, w, h, GL_RGBA, GL_UNSIGNED_BYTE, out)
+		self.check('reading the picture back')
 		return np.ascontiguousarray(out[::-1])  # GL reads bottom row first
 
 
@@ -253,13 +381,17 @@ def available() -> bool:
 		app = QApplication.instance()
 		if app is None or QThread.currentThread() is not app.thread():
 			return False
+		started = time.perf_counter()
 		try:
 			_engine = _Engine()
 		except Exception:  # noqa: BLE001 - no GL 4.1 here, or the shader does not build: the layer draws its own clouds
-			import logging
-			logging.getLogger(__name__).warning('cloud GPU: no OpenGL 4.1 context or the shader did not build, using the brush path', exc_info=True)
+			log.warning('cloud GPU: no OpenGL 4.1 context or the shader did not build, using the brush path', exc_info=True)
 			_failed = True
 			return False
+		finally:
+			if (engine := _engine) is not None:
+				engine.release()
+		slow('making the context and building the shader', started, 1000.0)
 		app.aboutToQuit.connect(_shutdown)
 	return True
 
@@ -285,10 +417,26 @@ def _guarded(work, *args):
 	try:
 		return work(*args)
 	except Exception:  # noqa: BLE001 - a driver that will not do it: the layer draws its clouds the old way from now on
-		import logging
-		logging.getLogger(__name__).warning('cloud pass on the GPU failed, using the brush path', exc_info=True)
+		log.warning('cloud pass on the GPU failed, using the brush path', exc_info=True)
 		_failed = True
 		return None
+	finally:
+		if _engine is not None:
+			_engine.release()
+
+
+def setGroundOnCpu(on: bool = True) -> None:
+	"""Composite the clouds over the ground in numpy (the shader draws the clouds alone, premultiplied) instead of sampling the
+	ground texture in the shader. The way out when the texture is the thing a driver gets wrong; the kept sky is dropped."""
+	global _groundOnCpu
+	if on != _groundOnCpu:
+		_groundOnCpu = on
+		if _engine is not None:
+			_engine.targets = {k: v for k, v in _engine.targets.items() if k[0] != 'sky'}
+
+
+def groundOnCpu() -> bool:
+	return _groundOnCpu
 
 
 _sums: dict = {}
@@ -367,6 +515,19 @@ def renderSky(w: int, h: int, data, ground, groundKey, alpha: float = 1.0):
 	return _guarded(_renderSky, w, h, data, ground, groundKey, alpha)
 
 
+def _over(clouds: np.ndarray, ground) -> np.ndarray:
+	"""Premultiplied clouds over an opaque ground, in integers: what the shader's last line does with a texture."""
+	from PySide6.QtGui import QImage
+	if ground.format() != QImage.Format.Format_RGBA8888_Premultiplied:
+		ground = ground.convertToFormat(QImage.Format.Format_RGBA8888_Premultiplied)
+	g = pixelsOf(ground).astype(np.uint16)
+	c = clouds.astype(np.uint16)
+	out = np.empty_like(clouds)
+	out[..., :3] = np.minimum(255, c[..., :3] + (g[..., :3] * (255 - c[..., 3:4]) + 127) // 255)
+	out[..., 3] = 255
+	return out
+
+
 def _renderSky(w, h, data, ground, groundKey, alpha):
 	if not _gui() or ground is None:
 		return None
@@ -375,10 +536,12 @@ def _renderSky(w, h, data, ground, groundKey, alpha):
 		return None
 	start = time.perf_counter()
 	e.current()
-	e.uploadGround(ground, groundKey)
+	cpu = _groundOnCpu
+	if not cpu:
+		e.uploadGround(ground, groundKey)
 	created = ('sky', w, h) not in e.targets
 	fbo = e.target('sky', w, h)
-	e.begin(fbo, 1.0, True)
+	e.begin(fbo, 1.0, not cpu)
 	gl = e.gl
 	gl.glDisable(GL_SCISSOR_TEST)
 	if created or alpha >= 0.999:
@@ -392,32 +555,37 @@ def _renderSky(w, h, data, ground, groundKey, alpha):
 	gl.glDrawArrays(GL_TRIANGLES, 0, 3)
 	gl.glDisable(GL_BLEND)
 	gl.glFinish()
+	e.check('drawing the sky')
 	mid = time.perf_counter()
 	pixels = e.read(fbo, w, h)
+	if cpu:
+		pixels = _over(pixels, ground)
 	end = time.perf_counter()
 	_note({'render': (mid - start) * 1000, 'readback': (end - mid) * 1000})
 	return _image(pixels)
 
 
-def renderTrails(w: int, h: int, scale: float, segments):
-	"""Contrail segments (mode 1) into a transparent premultiplied picture of `ceil(w * scale)` x `ceil(h * scale)`:
-	`segments` is a list of `(data, half, (x0, y0, x1, y1))`, `data` the brush's four vec4 for the segment, `half` half
-	its stroke width and the box its stroke covers, all in the window's logical pixels (`w` x `h`). Drawn in order, each
-	over the last, as the brush strokes them. None to draw the old way."""
-	return _guarded(_renderTrails, w, h, scale, segments)
+def renderTrails(w: int, h: int, scale: float, segments, box=None):
+	"""Contrail segments (mode 1) into a transparent premultiplied picture: `segments` is a list of `(data, half, (x0, y0, x1, y1))`,
+	`data` the brush's four vec4 for the segment, `half` half its stroke width and the box its stroke covers, all in the window's
+	logical pixels (`w` x `h`). Drawn in order, each over the last, as the brush strokes them. The picture is of the whole
+	window at `scale` (`ceil(w * scale)` x `ceil(h * scale)`), or, with `box` = `(x, y, width, height)` in the same pixels, of that
+	area alone (the trails usually cover a band: the picture, and the readback, are only as big as it). None to draw the old way."""
+	return _guarded(_renderTrails, w, h, scale, segments, box)
 
 
-def _renderTrails(w, h, scale, segments):
+def _renderTrails(w, h, scale, segments, box):
 	if not _gui():
 		return None
 	e = _engine
-	pw, ph = max(1, round(w * scale)), max(1, round(h * scale))
+	bx, by, bw, bh = (0.0, 0.0, float(w), float(h)) if box is None else (float(box[0]), float(box[1]), float(box[2]), float(box[3]))
+	pw, ph = max(1, -(-round(bw * scale * 1000) // 1000)), max(1, -(-round(bh * scale * 1000) // 1000))
 	if max(pw, ph) > e.maxSize:
 		return None
 	start = time.perf_counter()
 	e.current()
 	fbo = e.target('trails', pw, ph)
-	e.begin(fbo, pw / max(1.0, w), False)
+	e.begin(fbo, scale, False, (bx, by))
 	gl = e.gl
 	gl.glDisable(GL_SCISSOR_TEST)
 	gl.glClearColor(0.0, 0.0, 0.0, 0.0)
@@ -425,12 +593,11 @@ def _renderTrails(w, h, scale, segments):
 	gl.glEnable(GL_BLEND)
 	gl.glBlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA)
 	gl.glEnable(GL_SCISSOR_TEST)
-	sx, sy = pw / max(1.0, w), ph / max(1.0, h)
 	half = e.program.uniformLocation('uHalf')
 	for data, halfWidth, (x0, y0, x1, y1) in segments:
-		mx, my = (halfWidth + 1.0) * sx + 2, (halfWidth + 1.0) * sy + 2  # the stroke's own width, plus a pixel or two
-		left, right = max(0, int(min(x0, x1) * sx - mx)), min(pw, int(max(x0, x1) * sx + mx) + 1)
-		top, bottom = max(0, int(min(y0, y1) * sy - my)), min(ph, int(max(y0, y1) * sy + my) + 1)
+		mx, my = (halfWidth + 1.0) * scale + 2, (halfWidth + 1.0) * scale + 2  # the stroke's own width, plus a pixel or two
+		left, right = max(0, int((min(x0, x1) - bx) * scale - mx)), min(pw, int((max(x0, x1) - bx) * scale + mx) + 1)
+		top, bottom = max(0, int((min(y0, y1) - by) * scale - my)), min(ph, int((max(y0, y1) - by) * scale + my) + 1)
 		if right <= left or bottom <= top:
 			continue
 		e.data(data)

@@ -158,3 +158,146 @@ def test_contrails_become_a_picture_and_only_their_area_is_invalidated(driver):
 	assert alpha.max() > 0
 	sky._trailsEnded()
 	assert sky._trailPixmap is None and sky._trailRect.isEmpty()
+
+
+def _black(w, h):
+	from PySide6.QtGui import QColor, QImage
+	image = QImage(w, h, QImage.Format.Format_RGBA8888_Premultiplied)
+	image.fill(QColor(0, 0, 0))
+	return image
+
+
+def test_the_engine_waits_for_the_delay_after_the_board_is_up(driver, monkeypatch):
+	sky, scene = driver
+	sky.o['contrails'] = False
+	sky.o['cloud-gpu-delay'] = 60.0
+	for name in ('_open', 'readInputs', '_startTimingLog'):
+		monkeypatch.setattr(sky, name, lambda *a: None)
+	sky.bind()
+	try:
+		assert not sky._ready and sky._begun.isActive() and not sky._soon.isActive(), 'nothing is scheduled to compile or draw yet'
+		sky.renderFrame()
+		sky._trailTick()
+		assert sky._picture is None and sky.frameId == 0, 'the plain ground until the delay is over'
+		sky._begun.stop()
+		sky._begin()
+		assert sky._ready and sky.frameId == 1 and sky._picture is not None
+	finally:
+		sky._inputsTimer.stop()
+		sky._timer.stop()
+
+
+def test_no_delay_asks_for_the_first_frame_at_once(driver, monkeypatch):
+	sky, scene = driver
+	sky.o['contrails'] = False
+	sky.o['cloud-gpu-delay'] = 0.0
+	for name in ('_open', 'readInputs', '_startTimingLog'):
+		monkeypatch.setattr(sky, name, lambda *a: None)
+	sky.bind()
+	try:
+		assert sky._ready and sky._soon.isActive() and not sky._begun.isActive()
+	finally:
+		sky._soon.stop()
+		sky._inputsTimer.stop()
+		sky._timer.stop()
+
+
+def test_the_cloud_frame_is_capped_in_pixels(driver):
+	sky, scene = driver
+	sky.o['clouds-scale'] = 1.0
+	w, h = sky.width(), sky.height()
+	assert sky.cloudPixels() == (w, h)
+	sky.o['cloud-gpu-max'] = 100.0
+	assert sky.cloudPixels() == (100, round(h * 100 / w))
+	sky.renderFrame()
+	assert (sky._picture.width(), sky._picture.height()) == (100, round(h * 100 / w))
+
+
+def test_no_trails_no_work(driver, monkeypatch):
+	sky, scene = driver
+	calls = []
+	monkeypatch.setattr(cloudgpu, 'renderTrails', lambda *a, **k: calls.append(a))
+	invalid = []
+	scene.changed.connect(lambda rects: invalid.extend(rects))
+	sky.planes = []
+	sky._makeTrails()
+	sky._makeTrails()
+	assert not calls and sky._trailPixmap is None
+	from PySide6.QtWidgets import QApplication
+	QApplication.processEvents()
+	assert not invalid, 'no trails and none before: nothing is invalidated'
+
+
+def test_trails_are_a_picture_of_their_own_area_and_end_with_one_repaint(driver):
+	import time
+	from PySide6.QtWidgets import QApplication
+	sky, scene = driver
+	sky.o['contrails'] = True
+	sky.planes = [{'path': '90:90:12;45:90:6;0:90:1', 'type': 'A320', 'category': '', 'altitude': 36000, 'heading': 90, 'speed': 450, 'seen': time.monotonic()}]
+	sky.air = None
+	sky._makeTrails()
+	assert sky._trailFrame.height() < sky.height() * sky.devicePixelRatioF() * 0.9 or sky._trailFrame.width() < sky.width()
+	assert sky._trailBox.height() < sky.height() and not sky._trailBox.isEmpty()
+	sky.planes = []
+	QApplication.processEvents()
+	invalid = []
+	scene.changed.connect(lambda rects: invalid.extend(rects))
+	sky._makeTrails()
+	sky._makeTrails()
+	QApplication.processEvents()
+	assert sky._trailPixmap is None and sky._trailFrame is None and len(invalid) == 1
+
+
+def test_a_black_picture_over_a_bright_ground_switches_the_compositing_then_gives_up(driver, monkeypatch, caplog):
+	sky, scene = driver
+	monkeypatch.setattr(cloudgpu, 'renderSky', lambda w, h, *a, **k: _black(w, h))
+	try:
+		with caplog.at_level('WARNING'):
+			sky.renderFrame()
+			assert sky._picture is None and sky.frameId == 0 and cloudgpu.groundOnCpu() and sky._soon.isActive()
+			assert scene.skyLayer is sky, 'one more try, with the ground composited on the CPU'
+			sky.renderFrame()
+		assert scene.skyLayer is None and sky._broken, 'still black: the plain ground for good'
+		text = ' '.join(r.getMessage() for r in caplog.records)
+		assert 'mostly black' in text and 'cloud sky frame 1: ground rgb' in text and 'near-black' in text
+	finally:
+		cloudgpu.setGroundOnCpu(False)
+
+
+def test_a_dark_ground_is_not_mistaken_for_a_black_sky(driver, monkeypatch):
+	sky, scene = driver
+	monkeypatch.setattr(scene, 'backdrop', lambda: __import__('PySide6.QtGui', fromlist=['QBrush']).QBrush(__import__('PySide6.QtGui', fromlist=['QColor']).QColor(2, 3, 8)))
+	monkeypatch.setattr(cloudgpu, 'renderSky', lambda w, h, *a, **k: _black(w, h))
+	sky.renderFrame()
+	assert sky.frameId == 1 and not sky._broken, 'night is dark; a dark picture over a dark ground is right'
+
+
+def test_the_pictures_can_be_dumped(driver, tmp_path):
+	from PySide6.QtGui import QImage
+	sky, scene = driver
+	sky._dumpDir = str(tmp_path)
+	sky.renderFrame()
+	names = {p.name for p in tmp_path.iterdir()}
+	assert {'cloud-ground.png', 'cloud-sky-1.png', 'cloud-glass-1.png'} <= names
+	ground = QImage(str(tmp_path / 'cloud-ground.png'))
+	assert ground.pixelColor(2, 2).getRgb()[:3] == (20, 60, 160), 'full colour, as it was'
+
+
+def test_glass_sees_ground_clouds_stars_and_trails_in_that_order(driver):
+	from PySide6.QtCore import QRectF
+	from PySide6.QtGui import QColor, QImage
+	sky, scene = driver
+	sky.o['contrails'] = True
+	sky._cpuTried = True
+	sky.inputs.update({'low': 0.0, 'mid': 0.0, 'high': 0.0})
+	sky.renderFrame()
+	trail = QImage(20, 10, QImage.Format.Format_RGBA8888_Premultiplied)
+	trail.fill(QColor(255, 0, 0))
+	sky._trailFrame, sky._trailBox = trail, QRectF(10, 20, 20, 10)
+	sky._compose(scene)
+	snap = sky.snapshot(200, 120)
+	assert snap.pixelColor(15, 25).getRgb()[:3] == (255, 0, 0), 'trails on top'
+	r, g, b = snap.pixelColor(150, 100).getRgb()[:3]
+	assert abs(r - 20) <= 3 and abs(g - 60) <= 3 and abs(b - 160) <= 3, 'a clear sky is the ground'
+	small = sky.snapshot(100, 60)
+	assert (small.width(), small.height()) == (100, 60) and small.format() == snap.format()
