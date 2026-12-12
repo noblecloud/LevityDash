@@ -227,7 +227,10 @@ class SkyServiceClient(QObject):
 		if was and not self._announcedLoss:
 			self._announcedLoss = True
 			log.warning(f'cloud sky service (pid {self.servicePid}): {reason}; the sky keeps its last picture and reconnects')
-			self.disconnected.emit(reason)
+			try:
+				self.disconnected.emit(reason)
+			except RuntimeError:
+				pass  # the client is being deleted
 		self.servicePid = 0
 		self._attempt = 0
 		self._schedule()

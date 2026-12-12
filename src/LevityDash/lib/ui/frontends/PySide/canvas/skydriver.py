@@ -22,6 +22,11 @@ sky picture scaled to the scene (`paintSky`, a pre-scaled pixmap made once per p
 the exposed rect), the stars as before (`_drawStars`), then the contrail picture (`paintTrails`). A new cloud frame
 invalidates the scene's background layer; nothing else repaints for it.
 
+With `[Sky] cloud-gpu-host = service` (default) the thread is replaced by `SkyServiceClient` (`skyclient.py`): the engine lives in the sky
+service process (`skyservice.py`), which survives a restart of the display; a warm one hands over its last picture at connect
+(`_restored`), a lost service leaves the last picture up while the client reconnects, and a service that cannot be had falls back to
+the thread (`_serviceUnreachable`).
+
 Inputs, light, wind drift and the shader data are shared with `CloudSky` (`skysource.py`).
 
 Glass: the CPU faces (frost and liquid) read the sky from `snapshot()`, the finished picture plus stars plus trails composed
