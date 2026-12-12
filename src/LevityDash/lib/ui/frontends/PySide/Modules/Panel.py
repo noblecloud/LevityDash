@@ -742,7 +742,7 @@ class Border(QGraphicsPathItem, Stateful, tag=...):
 				Border._faceWhyAt = now
 				print(f'glass faces by changed key fields (60 s): {dict(Border._faceWhy)}', flush=True)
 				Border._faceWhy.clear()
-		if diff and getattr(scene, 'skyLayer', None) is None and set(diff) <= self._GROUND_FIELDS:
+		if diff and not getattr(scene, 'glassFollowsSky', False) and set(diff) <= self._GROUND_FIELDS:
 			wait = last[1] + scene._glassPeriod() - now
 			if wait > 0:
 				timer = getattr(self, '_faceTimer', None)

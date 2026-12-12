@@ -21,6 +21,10 @@ Two draws share the program:
 * `renderTrails` draws contrail segments (mode 1, one scissored quad each, in the order the brush strokes them) into a
   transparent picture at a scale of the window, for the layer to blit between trail ticks.
 
+* `renderSky` is the widget-free sky (`CloudSkyDriver`): the same frame, blended over the one the context keeps (a
+  persistent FBO and a constant-alpha blend, i.e. the layer's lerp of `clouds-accumulate`), so one finished sky picture
+  per cloud frame is read back and nothing is accumulated in a window canvas.
+
 Anything it cannot do (no GL 4.1, a shader that does not compile, a picture past the texture limit) answers None and
 latches `_failed`; the caller then draws the old way. `LEVITY_CLOUD_GPU=1` or `[Sky] cloud-gpu = true` turns it on
 (`enable()` from code), `0` off for good. Off, nothing here is imported by the layer. `lastTimings` holds the last
@@ -36,7 +40,7 @@ from typing import Optional
 
 import numpy as np
 
-__all__ = ['enable', 'enabled', 'available', 'render', 'renderTrails', 'shaderSource', 'lastTimings']
+__all__ = ['enable', 'enabled', 'available', 'render', 'renderSky', 'renderTrails', 'shaderSource', 'lastTimings', 'timingReport']
 
 _on = os.environ.get('LEVITY_CLOUD_GPU', '').lower() in ('1', 'true', 'on', 'yes')
 _off = os.environ.get('LEVITY_CLOUD_GPU', '').lower() in ('0', 'false', 'off', 'no')
@@ -63,6 +67,8 @@ GL_SCISSOR_TEST = 0x0C11
 GL_COLOR_BUFFER_BIT = 0x4000
 GL_ONE = 1
 GL_ONE_MINUS_SRC_ALPHA = 0x0303
+GL_CONSTANT_ALPHA = 0x8003
+GL_ONE_MINUS_CONSTANT_ALPHA = 0x8004
 
 
 def enable(on: bool = True) -> None:
@@ -285,6 +291,29 @@ def _guarded(work, *args):
 		return None
 
 
+_sums: dict = {}
+_counts: dict = {}
+
+
+def _note(timings: dict) -> None:
+	"""`lastTimings` is the last call's; the sums and counts behind `timingReport` are the calls since the last report."""
+	lastTimings.clear()
+	lastTimings.update(timings)
+	for name, value in timings.items():
+		if name != 'segments':
+			_sums[name] = _sums.get(name, 0.0) + value
+			_counts[name] = _counts.get(name, 0) + 1
+
+
+def timingReport(reset: bool = True) -> dict:
+	"""`{name: (average ms, calls)}` since the last report, e.g. `render`, `readback`, `trails-render`, `trails-readback`."""
+	report = {name: (_sums[name] / _counts[name], _counts[name]) for name in _sums if _counts.get(name)}
+	if reset:
+		_sums.clear()
+		_counts.clear()
+	return report
+
+
 def _gui() -> bool:
 	from PySide6.QtCore import QThread
 	from PySide6.QtWidgets import QApplication
@@ -327,8 +356,46 @@ def _render(w, h, data, ground, groundKey):
 	mid = time.perf_counter()
 	pixels = e.read(fbo, w, h)
 	end = time.perf_counter()
-	lastTimings.clear()
-	lastTimings.update({'render': (mid - start) * 1000, 'readback': (end - mid) * 1000})
+	_note({'render': (mid - start) * 1000, 'readback': (end - mid) * 1000})
+	return _image(pixels)
+
+
+def renderSky(w: int, h: int, data, ground, groundKey, alpha: float = 1.0):
+	"""One cloud frame blended over the sky this context keeps: `alpha` 1 replaces it (a first frame, a new size, a big change
+	of light), less is the lerp of `clouds-accumulate`. Returns the kept sky as an opaque premultiplied RGBA8888 `QImage` of
+	`w` x `h` (top row first), or None to draw the plain ground. `ground` is required: the picture is ground plus clouds."""
+	return _guarded(_renderSky, w, h, data, ground, groundKey, alpha)
+
+
+def _renderSky(w, h, data, ground, groundKey, alpha):
+	if not _gui() or ground is None:
+		return None
+	e = _engine
+	if w < 1 or h < 1 or max(w, h) > e.maxSize or (ground.width(), ground.height()) != (w, h):
+		return None
+	start = time.perf_counter()
+	e.current()
+	e.uploadGround(ground, groundKey)
+	created = ('sky', w, h) not in e.targets
+	fbo = e.target('sky', w, h)
+	e.begin(fbo, 1.0, True)
+	gl = e.gl
+	gl.glDisable(GL_SCISSOR_TEST)
+	if created or alpha >= 0.999:
+		gl.glDisable(GL_BLEND)
+	else:
+		gl.glEnable(GL_BLEND)
+		gl.glBlendColor(0.0, 0.0, 0.0, float(max(0.0, min(1.0, alpha))))
+		gl.glBlendFunc(GL_CONSTANT_ALPHA, GL_ONE_MINUS_CONSTANT_ALPHA)
+	e.data(data)
+	e.program.setUniformValue1f(e.program.uniformLocation('uHalf'), 0.0)
+	gl.glDrawArrays(GL_TRIANGLES, 0, 3)
+	gl.glDisable(GL_BLEND)
+	gl.glFinish()
+	mid = time.perf_counter()
+	pixels = e.read(fbo, w, h)
+	end = time.perf_counter()
+	_note({'render': (mid - start) * 1000, 'readback': (end - mid) * 1000})
 	return _image(pixels)
 
 
@@ -376,6 +443,5 @@ def _renderTrails(w, h, scale, segments):
 	mid = time.perf_counter()
 	pixels = e.read(fbo, pw, ph)
 	end = time.perf_counter()
-	lastTimings.clear()
-	lastTimings.update({'trails-render': (mid - start) * 1000, 'trails-readback': (end - mid) * 1000, 'segments': len(segments)})
+	_note({'trails-render': (mid - start) * 1000, 'trails-readback': (end - mid) * 1000, 'segments': len(segments)})
 	return _image(pixels)
