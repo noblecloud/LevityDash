@@ -80,3 +80,7 @@ poetry run python src/LevityDash/devtools/render_widget.py \
 ```
 
 The render has to wait for the tiles, so give it a long `--settle`. Other examples are in `docs/design-references/maps/`.
+
+## Leaving the cloud sky out
+
+A map that covers the whole window hides the ground, so the cloud sky (`[Sky] clouds`) would be drawn for nothing. Write `sky: false` at the root of the dashboard (the shipped `WeatherMap.levity` does) and no sky is asked for while it is open; the ground is the plain background. Without the line the sky is drawn as before.

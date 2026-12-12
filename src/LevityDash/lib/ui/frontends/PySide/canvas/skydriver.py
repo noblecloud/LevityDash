@@ -239,6 +239,7 @@ class CloudSkyDriver(SkySource):
 		restart of this process finds its own sky again. Asked at each connect (the dashboard loads after the driver is made)."""
 		base = getattr(self.view.scene(), 'base', None)
 		path = getattr(base, 'filePath', None)
+		path = getattr(path, 'path', path)  # an EasyPathFile prints as its name; the full path tells two boards of one name apart
 		try:
 			user = getpass.getuser()
 		except Exception:  # noqa: BLE001 - no user database in a container
@@ -247,7 +248,7 @@ class CloudSkyDriver(SkySource):
 
 	def _sessionSlug(self) -> str:
 		"""A short file-name-safe form of the session (the dashboard's file name), for dumps."""
-		name = getattr(self._gpuThread, 'session', '') or self.sessionName()
+		name = self.sessionName()
 		stem = os.path.splitext(os.path.basename(name.split(':', 1)[-1]))[0]
 		return re.sub(r'[^A-Za-z0-9_-]+', '-', stem).strip('-')[:40] or 'window'
 

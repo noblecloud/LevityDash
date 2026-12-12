@@ -358,8 +358,8 @@ def test_the_pictures_can_be_dumped(driver, tmp_path):
 	sky._dumpDir = str(tmp_path)
 	assert _frame(sky)
 	names = {p.name for p in tmp_path.iterdir()}
-	prefix = f'cloud-{sky.backend}-{os.getpid()}-{sky._serial}-'
-	assert {prefix + 'ground.png', prefix + 'sky-1.png', prefix + 'glass-1.png'} <= names, 'named by backend, process and driver, so two engines do not overwrite each other'
+	prefix = f'cloud-{sky.backend}-{os.getpid()}-{sky._serial}-{sky._sessionSlug()}-'
+	assert {prefix + 'ground.png', prefix + 'sky-1.png', prefix + 'glass-1.png'} <= names, 'named by backend, process, driver and window, so two engines do not overwrite each other'
 	ground = QImage(str(tmp_path / (prefix + 'ground.png')))
 	assert ground.pixelColor(2, 2).getRgb()[:3] == (20, 60, 160), 'full colour, as it was'
 
@@ -382,3 +382,18 @@ def test_glass_sees_ground_clouds_stars_and_trails_in_that_order(driver):
 	assert abs(r - 20) <= 3 and abs(g - 60) <= 3 and abs(b - 160) <= 3, 'a clear sky is the ground'
 	small = sky.snapshot(100, 60)
 	assert (small.width(), small.height()) == (100, 60) and small.format() == snap.format()
+
+
+def test_a_dashboard_that_says_sky_false_asks_for_no_clouds(driver):
+	sky, scene = driver
+	assert _frame(sky) and sky._pixmap is not None
+	scene.skyOff = True
+	sky.skyOffChanged(True)
+	assert sky._pixmap is None and not sky.paintSky(None, None), 'the scene then draws the plain ground'
+	asked = []
+	sky._gpuThread.requestSky = lambda *a, **k: asked.append(a) or True
+	sky.renderFrame()
+	assert not asked, 'no frame is requested while the dashboard has the sky off'
+	scene.skyOff = False
+	sky.skyOffChanged(False)
+	assert sky._fresh and sky._soon.isActive(), 'turning it back on draws a fresh frame'
