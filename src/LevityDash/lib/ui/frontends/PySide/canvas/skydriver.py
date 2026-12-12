@@ -50,6 +50,7 @@ from PySide6.QtCore import QCoreApplication, QEvent, QRectF, Qt, QTimer
 from PySide6.QtGui import QImage, QPainter, QPixmap
 
 from LevityDash.lib.ui.frontends.PySide import cloudgpu
+from .skyclient import SkyServiceClient, hostChoice
 from .skythread import SkyThread, backendChoice
 from .skysource import SkySource, _CLOUD_EPOCH, log
 
@@ -104,6 +105,8 @@ class CloudSkyDriver(SkySource):
 		self._pending = None  # what the cloud frame in flight was made from: (ground, started, pixels)
 		self._pendingTrails = None  # (box, area, segments, started)
 		self.backend = backendChoice(self.o.get('cloud-gpu-backend'))
+		self.host = hostChoice(self.o.get('cloud-gpu-host'))  # `service`: the engine lives in the sky service process (skyservice.py)
+		self._connectedAt = None
 		self._grabbed = None  # the picture glass cards look at (`snapshot`): sky, stars and trails as of the last offer
 		self._snap = None
 		self._glassAt = 0.0
@@ -149,12 +152,16 @@ class CloudSkyDriver(SkySource):
 			self.refreshAir()
 		self._startTimingLog()
 		delay = max(0.0, self.o.get('cloud-gpu-delay', 20.0))
+		if self.host == 'service':
+			delay = 0.0  # nothing is made in this process: the service holds the engine, and a warm one answers with its last picture at once
 		self._ready = delay <= 0.0
 		if delay > 0.0:
 			log.warning(f'cloud sky on the GPU: the context and the first frame are made {delay:.0f} s from now ([Sky] cloud-gpu-delay), after the board is up; plain ground until then')
 			self._begun.start(round(delay * 1000))
 		else:
 			self._soon.start(100)  # the first frame as soon as the window has a size
+		if self.host == 'service':
+			self._engine()  # connect now: a warm service hands over its last picture before the first request
 
 	def _begin(self):
 		self._ready = True
@@ -194,9 +201,15 @@ class CloudSkyDriver(SkySource):
 			scene.refreshBackdrop()
 
 	def _engine(self):
-		"""The render thread, started on first ask (the engine is made in it, never here). None until it is up."""
+		"""The render thread or the service client, started on first ask (the engine is made in it, never here). None until it is up."""
 		if self._gpuThread is None:
-			self._gpuThread = SkyThread(self.backend, self)
+			if self.host == 'service':
+				self._gpuThread = SkyServiceClient(self.backend, self)
+				self._gpuThread.restored.connect(self._restored)
+				self._gpuThread.disconnected.connect(self._serviceLost)
+				self._gpuThread.unreachable.connect(self._serviceUnreachable)
+			else:
+				self._gpuThread = SkyThread(self.backend, self)
 			self._gpuThread.started.connect(self._engineUp)
 			self._gpuThread.sky.connect(self._skyDone)
 			self._gpuThread.trails.connect(self._trailsDone)
@@ -205,15 +218,50 @@ class CloudSkyDriver(SkySource):
 			if app is not None:
 				app.aboutToQuit.connect(self._stopThread)
 			self._engineStarted = time.perf_counter()
-			log.warning(f'cloud sky on the GPU: backend {self.backend} in a render thread of its own '
-			            f'([Sky] cloud-gpu-backend / LEVITY_CLOUD_GPU_BACKEND); the GUI thread never waits on it')
+			if self.host == 'service':
+				log.warning(f'cloud sky on the GPU: backend {self.backend} in the sky service process ([Sky] cloud-gpu-host = service); '
+				            f'this process makes no GL context and never waits on the GPU')
+			else:
+				log.warning(f'cloud sky on the GPU: backend {self.backend} in a render thread of its own '
+				            f'([Sky] cloud-gpu-backend / LEVITY_CLOUD_GPU_BACKEND); the GUI thread never waits on it')
 			self._gpuThread.begin()
 		return self._gpuThread if self._gpuThread.ready else None
+
+	def _restored(self, image, timings):
+		"""The service's last picture, handed over on connecting to a warm engine: shown at once, before any request."""
+		scene = self.view.scene()
+		if self._broken or scene is None or self._framesDone:
+			return
+		image = _owned(image) if image.format() != QImage.Format.Format_RGBA8888_Premultiplied else image
+		self._picture = image
+		self._pixmap = QPixmap.fromImage(image)
+		self.frameId += 1
+		log.warning(f'cloud sky: the service\'s last picture ({image.width()}x{image.height()}) is on the screen '
+		            f'{(time.perf_counter() - self._engineStarted) * 1000:.0f} ms after this display asked for the sky (no compile)')
+		scene.invalidate(scene.sceneRect(), scene.SceneLayer.BackgroundLayer)
+
+	def _serviceLost(self, reason):
+		"""The service went away: the last picture stays up, the client reconnects, and the requests in flight are forgotten."""
+		self._pending = None
+		self._pendingTrails = None
+		self._fresh = False
+
+	def _serviceUnreachable(self, reason):
+		"""No service could be reached or started: the render thread of this process instead, once."""
+		log.warning(f'cloud sky on the GPU: {reason}; using a render thread in this process instead ([Sky] cloud-gpu-host = thread)')
+		old, self._gpuThread = self._gpuThread, None
+		if old is not None:
+			old.stop(0)
+		self.host = 'thread'
+		self._pending = None
+		self._pendingTrails = None
+		self._fresh = True
+		self._soon.start(0)
 
 	def _engineUp(self, info):
 		log.warning(f'cloud sky engine up after {(time.perf_counter() - self._engineStarted) * 1000:.0f} ms: '
 		            + ', '.join(f'{k} {v:.0f}' if isinstance(v, float) else f'{k} {v}' for k, v in info.items()))
-		self._fresh = True
+		self._fresh = not info.get('warm', False)  # a warm service has its sky; the next frame blends into it
 		self._soon.start(0)
 
 	def _engineFailed(self, reason):

@@ -110,6 +110,7 @@ def driver(request, monkeypatch):
 	if request.param == 'rhi' and not _rhi_here():
 		pytest.skip('no window system for a QRhi here')
 	monkeypatch.setenv('LEVITY_CLOUD_GPU_BACKEND', request.param)
+	monkeypatch.setenv('LEVITY_CLOUD_GPU_HOST', 'thread')  # these are the render thread's tests; the service has its own file
 	cloudgpu.shutdown()
 	cloudgpu.enable()
 	cloudgpu.reset()

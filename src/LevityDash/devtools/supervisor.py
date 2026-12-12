@@ -18,6 +18,9 @@ this must be launched from a terminal *on the machine with the display* (or
 from a LaunchAgent). Started over plain SSH it will supervise a frontend that
 can never open a window.
 
+Sky service: with `[Sky] clouds` and `cloud-gpu` on (and `cloud-gpu-host` not `thread`) it also keeps the sky service
+(`canvas/skyservice.py`) up, as the history database is: not restarted by a change to the app, only to its own files.
+
 Launch: ``LevityDash-run`` (or ``python -m LevityDash.devtools.supervisor``).
 Status API on ``http://127.0.0.1:8668`` by default
 (``LEVITYDASH_SUPERVISOR_HOST``/``_PORT``, or ``--host``/``--port``) -
@@ -102,6 +105,41 @@ def readBackendConfig() -> Dict[str, str]:
 	if mode:
 		found['mode'] = mode
 	return found
+
+
+#: The sky service's own files: a change to one of these (and to nothing else) restarts it and leaves the frontend alone; a change to
+#: any other `.py` restarts the frontend and the backend as before and leaves the service alone unless the file is also one it runs.
+SKY_DIR = REPO_ROOT / 'src' / 'LevityDash' / 'lib' / 'ui' / 'frontends' / 'PySide'
+SKY_SERVICE_ONLY = (SKY_DIR / 'canvas' / 'skyservice.py',)
+SKY_SERVICE_SHARED = (SKY_DIR / 'canvas' / 'skywire.py', SKY_DIR / 'canvas' / 'skythread.py', SKY_DIR / 'canvas' / 'skydraw.py', SKY_DIR / 'cloudgpu.py')
+SKY_SHADERS = SKY_DIR / 'canvas' / 'shaders'
+
+
+def _truthy(value) -> bool:
+	return str(value).strip().lower() in ('1', 'true', 'yes', 'on')
+
+
+def readSkyConfig(configDir: Optional[Path] = None) -> Dict[str, object]:
+	"""``[Sky]`` from the real config, without importing LevityDash: whether the cloud sky runs in the sky service process.
+
+	`wanted` is true only with ``clouds = true``, ``cloud-gpu = true`` and ``cloud-gpu-host`` not ``thread`` (default ``service``);
+	the environment (`LEVITY_CLOUDS`, `LEVITY_CLOUD_GPU`, `LEVITY_CLOUD_GPU_HOST`, `LEVITY_CLOUD_GPU_BACKEND`) outranks the file, as in the app."""
+	sky: dict = {}
+	try:
+		if configDir is None:
+			from appdirs import AppDirs
+			configDir = Path(AppDirs(appname='LevityDash', appauthor='LevityDash.app').user_config_dir)
+		if (configDir / 'config.toml').is_file():
+			with open(configDir / 'config.toml', 'rb') as file:
+				sky = dict(tomllib.load(file).get('Sky', {}))
+	except Exception as e:  # noqa: BLE001 - a missing/damaged config must not stop the launcher
+		print(f'[run] could not read [Sky] from the config ({e}); no sky service')
+	clouds = os.environ.get('LEVITY_CLOUDS') or sky.get('clouds', False)
+	gpu = os.environ.get('LEVITY_CLOUD_GPU') or sky.get('cloud-gpu', False)
+	host = str(os.environ.get('LEVITY_CLOUD_GPU_HOST') or sky.get('cloud-gpu-host') or 'service').strip().lower()
+	backend = str(os.environ.get('LEVITY_CLOUD_GPU_BACKEND') or sky.get('cloud-gpu-backend') or 'rhi').strip().lower()
+	draw = os.environ.get('LEVITY_CLOUD_DRAW') or sky.get('cloud-draw', True)
+	return {'wanted': _truthy(clouds) and _truthy(gpu) and host != 'thread' and _truthy(draw), 'host': host, 'backend': backend}
 
 
 @dataclass
@@ -394,6 +432,10 @@ class Runner:
 		#: The history database. Started first, left alone by a restart (a file change must not stop it) and stopped last.
 		self.historyChild: Optional[Child] = None
 		self.historyServer = None
+		#: The sky service (`canvas/skyservice.py`), only with `[Sky] clouds` and `cloud-gpu` on and the host `service`. Like the history
+		#: database: started before the frontend, left alone by a restart of it, stopped last. Only its own files restart it.
+		self.skyChild: Optional[Child] = None
+		self.sky = readSkyConfig() if not getattr(args, 'no_sky', False) else {'wanted': False}
 		#: Held for the length of a deliberate restart. Without it the
 		#: supervise loop sees the frontend stopped mid-restart, calls it a
 		#: crash, and starts it again before the backend is back - so a single
@@ -414,13 +456,20 @@ class Runner:
 				self.historyServer = server
 				self.historyChild = Child('history', server.argv, REPO_ROOT, logDir=logDir, logMaxBytes=maxBytes, logBackups=args.log_backups)
 				self.children.append(self.historyChild)
+		if self.sky['wanted']:
+			self.skyChild = Child('sky', [sys.executable, '-P', str(SKY_SERVICE_ONLY[0]), '--backend', self.sky['backend']],
+			                      REPO_ROOT, logDir=logDir, logMaxBytes=maxBytes, logBackups=args.log_backups)
+			self.children.append(self.skyChild)
 		if wantBackend:
 			self.backendChild = Child('backend', [sys.executable, '-m', 'LevityDash.backend'],
 			                          REPO_ROOT, logDir=logDir, logMaxBytes=maxBytes, logBackups=args.log_backups)
 			self.children.append(self.backendChild)
 		if not args.no_frontend:
+			env = os.environ.copy()
+			if self.skyChild is not None:
+				env['LEVITY_SKY_SERVICE_SUPERVISED'] = '1'  # the frontend connects and waits; it does not start a service of its own
 			self.frontendChild = Child('frontend', [sys.executable, '-m', 'LevityDash'],
-			                           REPO_ROOT, logDir=logDir, logMaxBytes=maxBytes, logBackups=args.log_backups)
+			                           REPO_ROOT, env=env, logDir=logDir, logMaxBytes=maxBytes, logBackups=args.log_backups)
 			self.children.append(self.frontendChild)
 
 	async def startHistory(self) -> None:
@@ -434,6 +483,8 @@ class Runner:
 
 	async def startAll(self) -> None:
 		await self.startHistory()
+		if self.skyChild is not None:
+			await self.skyChild.start()  # it compiles while the backend and the frontend start; the frontend's client waits for it
 		if self.backendChild is not None:
 			await self.backendChild.start()
 			if not await waitForPort(self.host, self.port, timeout=self.args.backend_timeout):
@@ -521,11 +572,32 @@ class Runner:
 			# before it was pushed, and a room display that refuses to pick up
 			# a fix because of an unrelated failing test is worse than one that
 			# restarts into it.
+			sky = self.skyChange(changes)
+			if sky == 'only' and all(Path(p).resolve() in SKY_SERVICE_ONLY for _k, p in changes):
+				await self.restartSky(f'{len(changes)} file(s) changed', state)
+				continue
+			if sky == 'shared':
+				await self.restartSky(f'{len(changes)} file(s) changed', state)
 			await self.restartAll(f'{len(changes)} file(s) changed', state)
 
+	def skyChange(self, changes) -> str:
+		"""What a set of file changes means for the sky service: `only` (its own file: restart it, not the frontend), `shared` (a file
+		it also runs: restart it with everything else), `none`."""
+		paths = {Path(path).resolve() for _kind, path in changes}
+		if any(Path(p).suffix == '.py' and Path(p).resolve() in SKY_SERVICE_SHARED for p in paths) or any(SKY_SHADERS in Path(p).parents for p in paths):
+			return 'shared'
+		return 'only' if paths & set(SKY_SERVICE_ONLY) else 'none'
+
+	async def restartSky(self, reason: str, state: SupervisorState) -> None:
+		if self.skyChild is None:
+			return
+		async with self._restartLock:
+			print(f'[run] restarting the sky service ({reason})')
+			await self.skyChild.restart()
+
 	async def stopAll(self) -> None:
-		# Frontend first, for the same reason as a restart.
-		for child in (self.frontendChild, self.backendChild, self.historyChild):
+		# Frontend first, for the same reason as a restart; the database and the sky service, which a restart never touches, last.
+		for child in (self.frontendChild, self.backendChild, self.historyChild, self.skyChild):
 			if child is not None:
 				await child.stop()
 
@@ -627,6 +699,7 @@ def _build_arg_parser() -> argparse.ArgumentParser:
 		'--no-capture', action='store_true',
 		help="Let children write straight to this terminal without capturing to a file",
 	)
+	parser.add_argument('--no-sky', action='store_true', help='Do not start the sky service ([Sky] clouds, cloud-gpu and cloud-gpu-host in the config)')
 	parser.add_argument('--no-history', action='store_true', help='Do not start the history database ([History] in the config)')
 	parser.add_argument(
 		'--max-restarts', type=int, default=MAX_FAILURES,

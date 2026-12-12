@@ -1,7 +1,7 @@
 #!/usr/bin/env python
 """Dev-only: does the cloud sky render on this machine's GPU, in which engine, how fast, and does the GUI thread stay free?
 
-    python src/LevityDash/devtools/cloud_gpu_probe.py OUT_DIR [--backends rhi,gl] [--size 1280x800] [--gl-debug] [--timeout 170]
+    python src/LevityDash/devtools/cloud_gpu_probe.py OUT_DIR [--backends rhi,gl] [--size 1280x800] [--gl-debug] [--timeout 170] [--host thread|service]
 
 No dashboard, no plugins, no config of yours: every LevityDash directory is a throwaway temp folder
 (`LEVITYDASH_CONFIG_DEBUG`, set before the first import) and nothing is written but `OUT_DIR`. It runs each backend of
@@ -18,6 +18,10 @@ five steady frames, each picture's mean rgb and alpha and its share of near-blac
 (a 16 ms QTimer's lateness: the longest, and how many times it was over 50 ms). `--gl-debug` also renders the `gl` backend's `cumulus`
 frame through its `uDebug` uniform: `gl-debug-alpha`, `-rgb` (raw shader colour), `-nan` (red where the shader gave NaN/Inf), `-ground`
 (the ground alone, the shader skipped): a black picture says in which of them the black appears.
+
+`--host service` runs the same scenarios through the sky service (`canvas/skyservice.py`, `[Sky] cloud-gpu-host = service`): the probe starts a
+service of its own in `OUT_DIR/service` (never yours), draws through a `SkyServiceClient`, reports the transport too (`transport` ms: the
+copy out of the shared memory ring) and stops the service at the end; the service's log is `OUT_DIR/service.log`.
 
 A backend that hangs is abandoned after 60 s per request and the whole probe ends within `--timeout` seconds whatever happens. Exit
 status 0 when every backend drew all of its scenarios.
@@ -43,6 +47,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent.parent))
 from LevityDash.lib.ui.frontends.PySide import cloudgpu  # noqa: E402
 from LevityDash.lib.ui.frontends.PySide.canvas.skysource import SkySource  # noqa: E402
 from LevityDash.lib.ui.frontends.PySide.canvas.skythread import SkyThread  # noqa: E402
+from LevityDash.lib.ui.frontends.PySide.canvas.skyclient import SkyServiceClient  # noqa: E402
+from LevityDash.lib.ui.frontends.PySide.canvas import skywire  # noqa: E402
 from PySide6.QtCore import QCoreApplication, QObject, QTimer  # noqa: E402
 from PySide6.QtGui import QColor, QImage, QLinearGradient, QPainter  # noqa: E402
 
@@ -116,7 +122,7 @@ class Probe(QObject):
 		self.source.facing = 180.0
 		self.source.sunAz = 180.0
 		self.source.clock = 1234.5
-		self.report = {'size': [w, h], 'backends': {}, 'platform': sys.platform}
+		self.report = {'size': [w, h], 'backends': {}, 'platform': sys.platform, 'host': args.host}
 		self.backends = [b for b in args.backends.split(',') if b]
 		self.late = []
 		self.stalls = []  # (ms late, what the probe was waiting for) for every tick over 50 ms
@@ -167,7 +173,7 @@ class Probe(QObject):
 		self.queue = [('scenario', key) for key in SCENARIOS] + [('steady', 'clear'), ('trails', 'trails')]
 		if name == 'gl' and self.args.gl_debug:
 			self.queue += [('debug', mode) for mode in GL_DEBUG]
-		self.thread = SkyThread(name)
+		self.thread = SkyServiceClient(name, spawn=False) if self.args.host == 'service' else SkyThread(name)
 		self.thread.started.connect(self._up)
 		self.thread.failed.connect(self._failed)
 		self.thread.sky.connect(self._sky)
@@ -245,7 +251,7 @@ class Probe(QObject):
 			return
 		name = f'{self.name}-{key}' if kind == 'scenario' else f'{self.name}-debug-{key[0]}-cumulus'
 		stats = cloudgpu.pictureStats(image)
-		record = {'wall-ms': round(wall, 1), 'render-ms': round(timings.get('render', 0.0), 1), 'readback-ms': round(timings.get('readback', 0.0), 1),
+		record = {'transport-ms': round(timings.get('transport', 0.0), 2), 'wall-ms': round(wall, 1), 'render-ms': round(timings.get('render', 0.0), 1), 'readback-ms': round(timings.get('readback', 0.0), 1),
 		          'python-thread-max-gap-ms': self.pulse.maxGap(self.requested), 'rgb': [round(stats[c], 3) for c in 'rgb'], 'alpha': round(stats['a'], 3), 'luma': round(stats['luma'], 3), 'near-black': round(stats['dark'], 3),
 		          'png': f'{name}.png'}
 		image.convertToFormat(QImage.Format.Format_RGBA8888).save(str(self.out / f'{name}.png'), 'PNG')
@@ -311,12 +317,33 @@ def main(argv=None) -> int:
 	parser.add_argument('--backends', default='rhi,gl')
 	parser.add_argument('--size', default='1280x800')
 	parser.add_argument('--gl-debug', action='store_true', help='also render the gl backend through its uDebug views')
+	parser.add_argument('--host', default='thread', choices=('thread', 'service'), help='where the engine runs: a render thread of this process, or the sky service (a process of its own)')
 	parser.add_argument('--timeout', type=float, default=170.0, help='seconds before the probe gives up whatever is running')
 	args = parser.parse_args(_ARGV if argv is None else argv)
 	app = QCoreApplication.instance()
+	service = None
+	if args.host == 'service':
+		import subprocess
+		folder = Path(args.out).resolve() / 'service'
+		folder.mkdir(parents=True, exist_ok=True)
+		os.environ['LEVITY_SKY_SERVICE_DIR'] = str(folder if len(str(folder / 'sky.sock')) < 100 else __import__('tempfile').mkdtemp(prefix='skyprobe'))
+		env = dict(os.environ)
+		env.pop('LEVITYDASH_CONFIG_DEBUG', None)
+		env['LEVITY_CLOUD_GPU_LOG'] = '1'
+		Path(args.out).mkdir(parents=True, exist_ok=True)
+		service = subprocess.Popen(skywire.serviceCommand('rhi'), stdout=open(Path(args.out) / 'service.log', 'wb'), stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL, env=env)
+		print(f'started a sky service of its own (pid {service.pid}) in {os.environ["LEVITY_SKY_SERVICE_DIR"]}', flush=True)
 	probe = Probe(app, args)
 	QTimer.singleShot(0, probe.start)
-	code = app.exec()
+	try:
+		code = app.exec()
+	finally:
+		if service is not None:
+			service.terminate()
+			try:
+				service.wait(10)
+			except Exception:  # noqa: BLE001
+				service.kill()
 	return code
 
 

@@ -236,3 +236,83 @@ def test_start_reaps_a_group_left_behind_by_a_dead_parent(tmp_path):
 		await child.stop(timeout=10)
 
 	asyncio.run(scenario())
+
+
+# -- the sky service ------------------------------------------------------------------------------------------------------
+
+
+def _runner(monkeypatch, tmp_path, **env):
+	from LevityDash.devtools.supervisor import Runner, _build_arg_parser
+	for name in ('LEVITY_CLOUDS', 'LEVITY_CLOUD_GPU', 'LEVITY_CLOUD_GPU_HOST', 'LEVITY_CLOUD_GPU_BACKEND', 'LEVITY_CLOUD_DRAW'):
+		monkeypatch.delenv(name, raising=False)
+	for name, value in env.items():
+		monkeypatch.setenv(name, value)
+	monkeypatch.setattr('LevityDash.devtools.supervisor.readSkyConfig', lambda configDir=None, _real=__import__('LevityDash.devtools.supervisor', fromlist=['x']).readSkyConfig: _real(tmp_path))
+	args = _build_arg_parser().parse_args(['--no-history', '--log-dir', str(tmp_path / 'logs')])
+
+	async def make():
+		return Runner(args, {'mode': 'live', 'host': '127.0.0.1', 'port': '1'})
+
+	return asyncio.run(make())
+
+
+def test_the_sky_service_is_a_child_only_with_clouds_cloud_gpu_and_the_service_host(monkeypatch, tmp_path):
+	(tmp_path / 'config.toml').write_text('[Sky]\nclouds = true\ncloud-gpu = true\n')
+	runner = _runner(monkeypatch, tmp_path)
+	assert runner.skyChild is not None and runner.skyChild in runner.children
+	assert runner.skyChild.argv[1] == '-P' and runner.skyChild.argv[2].endswith('skyservice.py') and runner.skyChild.argv[-1] == 'rhi'
+	assert runner.frontendChild.env['LEVITY_SKY_SERVICE_SUPERVISED'] == '1', 'the frontend waits for it instead of starting one'
+	assert runner.skyChild.logPath.name == 'sky.out'
+	for text in ('[Sky]\nclouds = true\n', '[Sky]\ncloud-gpu = true\n', '[Sky]\nclouds = true\ncloud-gpu = true\ncloud-gpu-host = "thread"\n',
+	             '[Sky]\nclouds = true\ncloud-gpu = true\ncloud-draw = false\n', ''):
+		(tmp_path / 'config.toml').write_text(text)
+		runner = _runner(monkeypatch, tmp_path)
+		assert runner.skyChild is None, text
+		assert 'LEVITY_SKY_SERVICE_SUPERVISED' not in runner.frontendChild.env
+
+
+def test_the_environment_outranks_the_config_for_the_sky_service(monkeypatch, tmp_path):
+	(tmp_path / 'config.toml').write_text('[Sky]\nclouds = true\ncloud-gpu = true\n')
+	assert _runner(monkeypatch, tmp_path, LEVITY_CLOUD_GPU_HOST='thread').skyChild is None
+	(tmp_path / 'config.toml').write_text('')
+	runner = _runner(monkeypatch, tmp_path, LEVITY_CLOUDS='1', LEVITY_CLOUD_GPU='1', LEVITY_CLOUD_GPU_BACKEND='gl')
+	assert runner.skyChild is not None and runner.skyChild.argv[-1] == 'gl'
+
+
+def test_only_the_services_own_file_leaves_the_frontend_alone(monkeypatch, tmp_path):
+	from LevityDash.devtools.supervisor import SKY_DIR, SKY_SERVICE_ONLY
+	(tmp_path / 'config.toml').write_text('[Sky]\nclouds = true\ncloud-gpu = true\n')
+	runner = _runner(monkeypatch, tmp_path)
+	change = lambda *paths: {(2, str(p)) for p in paths}
+	assert runner.skyChange(change(SKY_SERVICE_ONLY[0])) == 'only'
+	assert runner.skyChange(change(SKY_DIR / 'canvas' / 'skythread.py')) == 'shared', 'the frontend runs it too: both restart'
+	assert runner.skyChange(change(SKY_DIR / 'canvas' / 'shaders' / 'clouds.frag')) == 'shared'
+	assert runner.skyChange(change(SKY_DIR / 'app.py')) == 'none', 'an app change does not touch the service'
+	assert runner.skyChange(change(SKY_SERVICE_ONLY[0], SKY_DIR / 'app.py')) == 'only'  # the watch loop then also sees a non-service file and restarts the rest
+
+
+def test_the_sky_service_shows_in_status_and_is_stopped_last(monkeypatch, tmp_path):
+	(tmp_path / 'config.toml').write_text('[Sky]\nclouds = true\ncloud-gpu = true\n')
+	runner = _runner(monkeypatch, tmp_path)
+	runner.skyChild.argv = [sys.executable, '-c', 'import time; time.sleep(60)']
+	order = []
+
+	async def scenario():
+		await runner.skyChild.start()
+		for child in (runner.frontendChild,):
+			async def stop(timeout=10.0, name=child.name):
+				order.append(name)
+			child.stop = stop
+		original = runner.skyChild.stop
+
+		async def skyStop(timeout=10.0):
+			order.append('sky')
+			await original(timeout)
+		runner.skyChild.stop = skyStop
+		async with TestClient(TestServer(_make_status_app(SupervisorState(), runner.children))) as client:
+			payload = await (await client.get('/status')).json()
+		assert payload['children']['sky']['alive'] and payload['children']['sky']['pid']
+		await runner.stopAll()
+
+	asyncio.run(scenario())
+	assert order[-1] == 'sky' and order[0] == 'frontend'

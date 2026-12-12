@@ -79,6 +79,8 @@ def settings() -> dict:
 		values['glass-cache'] = _flag(os.environ.get('LEVITY_GLASS_CACHE') or config.get('Sky', 'glass-cache', fallback=None), False)
 		# The cloud pass drawn by a child process, handed back as a picture (`skyproc.py`): the main thread no longer waits for it.
 		values['sky-process'] = _flag(os.environ.get('LEVITY_SKY_PROCESS') or config.get('Sky', 'sky-process', fallback=None), False)
+		if values['sky-process']:
+			log.warning('[Sky] sky-process is deprecated: its child froze the board when the frontend still had a widget syncing. Use cloud-gpu = true with cloud-gpu-host = service (skyservice.py)')
 		# `cloud-draw = false` keeps this layer (ground, stars, contrails, glass) but marches no clouds: no raymarch cost.
 		values['cloud-draw'] = _flag(os.environ.get('LEVITY_CLOUD_DRAW') or config.get('Sky', 'cloud-draw', fallback=None), True)
 		values['gpu-glass'] = _flag(os.environ.get('LEVITY_GPU_GLASS') or config.get('Sky', 'gpu-glass', fallback=None), False)
@@ -97,7 +99,15 @@ def settings() -> dict:
 		values['cloud-gpu-backend'] = str(os.environ.get('LEVITY_CLOUD_GPU_BACKEND') or _config().get('Sky', 'cloud-gpu-backend', fallback=None) or 'rhi').strip().lower()
 	except Exception:  # noqa: BLE001 - no config
 		values['cloud-gpu-backend'] = str(os.environ.get('LEVITY_CLOUD_GPU_BACKEND') or 'rhi').strip().lower()
+	# Where that engine runs: in a render thread of this process (`thread`) or in the sky service process (`service`, default), which
+	# keeps its compiled engine and its sky across restarts of the display (`skyservice.py`).
+	try:
+		values['cloud-gpu-host'] = str(os.environ.get('LEVITY_CLOUD_GPU_HOST') or _config().get('Sky', 'cloud-gpu-host', fallback=None) or 'service').strip().lower()
+	except Exception:  # noqa: BLE001 - no config
+		values['cloud-gpu-host'] = str(os.environ.get('LEVITY_CLOUD_GPU_HOST') or 'service').strip().lower()
 	if values['cloud-gpu']:
+		if values['sky-process']:
+			log.warning('[Sky] sky-process is deprecated (the froze-the-board child of 12-09) and is ignored with cloud-gpu; use cloud-gpu-host = service')
 		values['sky-process'] = False  # one way of drawing the clouds elsewhere at a time
 	if not values.get('cloud-draw', True):
 		# No clouds to average or to drift: a frame is only the ground, so one a few seconds is plenty, and each replaces the last.
