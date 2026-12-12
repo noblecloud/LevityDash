@@ -50,6 +50,7 @@ from PySide6.QtWidgets import QGraphicsItem
 from LevityDash.lib import upperair
 from LevityDash.lib.ui.frontends.PySide import qtLogger
 from .emissive import emissive
+from .skydraw import blendImage, drawGroundAndClouds, setSkyData, strokeSegments
 from .skysource import (COVER_GAIN, DEFAULTS, HIGH, KEYS, LOW, MID, SLOT_FIELDS, SLOTS, SkySource, _CLOUD_EPOCH, _config, _flag, _number,
 						_smooth01, cloudTypes, coverShare, facingDegrees, settings, shaderCover, sunAzimuth, sunPlace)
 
@@ -260,11 +261,7 @@ class CloudSky(SkySource):
 		self._stars = (key, painter.addImage(stars))
 
 	def _setSky(self, w, h, mode=2):
-		data = self._skyData(w, h, mode)
-		self.brush.setData1(QVector4D(*data[0]))
-		self.brush.setData2(QVector4D(*data[1]))
-		self.brush.setData3(QVector4D(*data[2]))
-		self.brush.setData4(QVector4D(*data[3]))
+		setSkyData(self.brush, self._skyData(w, h, mode))
 
 	def prePaint(self, widget, painter):
 		self._prePaint(widget, painter)
@@ -407,23 +404,17 @@ class CloudSky(SkySource):
 			self._accumImage = painter.addImage(self._accum)
 		# One opaque frame of ground plus clouds, then blended over the kept frames: a lerp, because the frame is opaque.
 		self.beginCanvasPainting(self._scratch)
-		painter.resetTransform()
-		painter.setGlobalAlpha(1.0)
 		if picture is not None:
+			painter.resetTransform()
+			painter.setGlobalAlpha(1.0)
 			painter.drawImage(picture, rect)
 		else:
-			if self._ground is not None:
-				painter.drawImage(self._ground[1], rect)
-			if self.o.get('cloud-draw', True):
-				self._setSky(w, h, 2)
-				painter.setFillStyle(self.brush)
-				painter.fillRect(rect)
+			drawGroundAndClouds(painter, self.brush, rect, self._ground[1] if self._ground is not None else None,
+			                    self._skyData(w, h, 2) if self.o.get('cloud-draw', True) else None, bool(self.o.get('cloud-draw', True)))
 		self.endCanvasPainting()
 		self.beginCanvasPainting(self._accum)
-		painter.resetTransform()
-		painter.setGlobalAlpha(1.0 if self._fresh else max(0.05, min(1.0, self.o['clouds-accumulate'])))
+		blendImage(painter, self._scratchImage, rect, 1.0 if self._fresh else max(0.05, min(1.0, self.o['clouds-accumulate'])))
 		self._fresh = False
-		painter.drawImage(self._scratchImage, rect)
 		self.endCanvasPainting()
 		# The picture the glass shader samples: the kept sky plus the stars (the stars are drawn on top of it, in
 		# their own image, so a pane would otherwise show clouds through but no stars).
@@ -900,21 +891,7 @@ class CloudSky(SkySource):
 	# -- contrails ----------------------------------------------------------------------------------------------
 
 	def paintContrails(self, painter, w, h):
-		painter.save()
-		painter.setLineCap(QCanvasPainter.LineCap.Butt)
-		for d1, d2, d3, d4, lineWidth, a, b in self._trailSegments(w, h):
-			self.brush.setData1(QVector4D(*d1))
-			self.brush.setData2(QVector4D(*d2))
-			self.brush.setData3(QVector4D(*d3))
-			self.brush.setData4(QVector4D(*d4))
-			painter.setLineWidth(lineWidth)
-			painter.setStrokeStyle(self.brush)
-			painter.beginPath()
-			painter.moveTo(*a)
-			painter.lineTo(*b)
-			painter.stroke()
-		painter.restore()
-
+		strokeSegments(painter, self.brush, self._trailSegments(w, h))
 
 
 class CloudSkyLayer(QCanvasPainterWidget):

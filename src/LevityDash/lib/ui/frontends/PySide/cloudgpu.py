@@ -42,13 +42,14 @@ from typing import Optional
 import numpy as np
 
 __all__ = ['enable', 'enabled', 'available', 'render', 'renderSky', 'renderTrails', 'shaderSource', 'lastTimings', 'timingReport',
-           'info', 'slow', 'slowMs', 'pictureStats', 'setGroundOnCpu', 'groundOnCpu']
+           'info', 'slow', 'shutdown', 'reset', 'slowMs', 'pictureStats', 'setGroundOnCpu', 'groundOnCpu']
 
 log = logging.getLogger(__name__)
 
 _on = os.environ.get('LEVITY_CLOUD_GPU', '').lower() in ('1', 'true', 'on', 'yes')
 _off = os.environ.get('LEVITY_CLOUD_GPU', '').lower() in ('0', 'false', 'off', 'no')
 _engine = None
+_ownerThread = None
 _failed = False
 lastTimings: dict = {}
 #: What the context turned out to be (vendor, renderer, version, format, shader compile and link ms), once it is made.
@@ -114,6 +115,7 @@ uniform float uHalf;       // trail strokes: half the stroke width in `fragCoord
 uniform vec2 uOrigin;      // trails: where the target's top left is in `fragCoord` units (a picture of the area the trails cover)
 uniform sampler2D uGround; // the ground the clouds go over (clouds only)
 uniform int uHasGround;
+uniform int uDebug;        // 0 normal; 1 alpha as grey, 2 raw rgb, 3 NaN/Inf map, 4 ground only (cloudMain skipped); a probe aid
 out vec4 fragColor;
 vec2 fragCoord;
 #define packed packedShare   // a reserved word in GLSL 4.1 (the shader names a variable so)
@@ -139,7 +141,11 @@ void main() {
         if (length(side) > uHalf) discard;
     }
     fragColor = vec4(0.0);
-    cloudMain();
+    if (uDebug != 4) cloudMain();
+    vec4 raw = fragColor;
+    if (uDebug == 1) { fragColor = vec4(vec3(raw.a), 1.0); return; }
+    if (uDebug == 2) { fragColor = vec4(raw.rgb, 1.0); return; }
+    if (uDebug == 3) { fragColor = badColour(raw) ? vec4(1.0, 0.0, 0.0, 1.0) : vec4(0.0, 0.35, 0.0, 1.0); return; }
     // A NaN or Inf out of the march (a driver that divides or takes a power differently from the one this was written
     // on) is no cloud: it must not reach the kept sky, where blending would carry it into every later frame.
     if (badColour(fragColor)) fragColor = vec4(0.0);
@@ -201,10 +207,49 @@ def describe(stats: dict) -> str:
 	return f"rgb {stats['r']:.2f} {stats['g']:.2f} {stats['b']:.2f} alpha {stats['a']:.2f} luma {stats['luma']:.2f} near-black {stats['dark'] * 100:.0f}%"
 
 
+class _Native:
+	"""A few GL entry points called through ctypes. ctypes lets go of the GIL for the whole of a foreign call; PySide's own wrappers of
+	`glFinish`, `glDrawArrays` and `glReadPixels` do not, so in a render thread they freeze every Python callback of the GUI thread for
+	as long as the GPU takes (a driver's first-draw shader compile included: Apple's took 64 s). Each falls back to the PySide call
+	when the entry point is not found (and on Windows, whose calling convention is not the one used here)."""
+
+	def __init__(self, context, gl, ex):
+		import ctypes
+		self.gl, self.ex = gl, ex
+		self._finish = self._draw = self._read = None
+		if os.name == 'nt':
+			return
+
+		def entry(name, restype, *argtypes):
+			address = int(context.getProcAddress(name.encode()) or 0)
+			return ctypes.CFUNCTYPE(restype, *argtypes)(address) if address else None
+
+		try:
+			self._finish = entry('glFinish', None)
+			self._draw = entry('glDrawArrays', None, ctypes.c_uint, ctypes.c_int, ctypes.c_int)
+			self._read = entry('glReadPixels', None, ctypes.c_int, ctypes.c_int, ctypes.c_int, ctypes.c_int, ctypes.c_uint, ctypes.c_uint, ctypes.c_void_p)
+		except Exception:  # noqa: BLE001 - the PySide calls then
+			self._finish = self._draw = self._read = None
+
+	def finish(self):
+		(self._finish or self.gl.glFinish)()
+
+	def draw(self, mode, first, count):
+		(self._draw or self.gl.glDrawArrays)(mode, first, count)
+
+	def read(self, x, y, w, h, fmt, kind, out):
+		if self._read is not None:
+			self._read(x, y, w, h, fmt, kind, out.ctypes.data)
+		else:
+			self.ex.glReadPixels(x, y, w, h, fmt, kind, out)
+
+
 class _Engine:
 	"""One offscreen context, the cloud program, and the targets by size."""
 
-	def __init__(self):
+	def __init__(self, surface=None):
+		"""`surface`: a `QOffscreenSurface` made on the GUI thread, when the engine lives in a render thread (Qt wants the surface
+		made there); None makes one here (the GUI thread)."""
 		from PySide6.QtGui import QOffscreenSurface, QOpenGLContext, QSurfaceFormat
 		from PySide6.QtOpenGL import QOpenGLShader, QOpenGLShaderProgram, QOpenGLVertexArrayObject
 		fmt = QSurfaceFormat()
@@ -217,12 +262,16 @@ class _Engine:
 		self._reported = set()
 		if not self.context.create():
 			raise RuntimeError('no OpenGL 4.1 context')
-		self.surface = QOffscreenSurface()
-		self.surface.setFormat(self.context.format())
-		self.surface.create()
+		if surface is None:
+			surface = QOffscreenSurface()
+			surface.setFormat(self.context.format())
+			surface.create()
+		self.surface = surface
+		self.debug = 0
 		self.current()
 		self.gl = self.context.functions()
 		self.ex = self.context.extraFunctions()
+		self.native = _Native(self.context, self.gl, self.ex)
 		got = self.context.format()
 		info.clear()
 		info.update({'vendor': self.gl.glGetString(GL_VENDOR), 'renderer': self.gl.glGetString(GL_RENDERER), 'version': self.gl.glGetString(GL_VERSION),
@@ -347,6 +396,7 @@ class _Engine:
 		gl.glUniform2f(p.uniformLocation('uOrigin'), float(origin[0]), float(origin[1]))
 		p.setUniformValue1f(p.uniformLocation('uScale'), float(scale))
 		p.setUniformValue1i(p.uniformLocation('uHasGround'), int(hasGround))
+		p.setUniformValue1i(p.uniformLocation('uDebug'), int(self.debug))
 		gl.glActiveTexture(GL_TEXTURE0)
 		if hasGround and self.ground is not None:
 			gl.glBindTexture(GL_TEXTURE_2D, self.ground.textureId())
@@ -365,25 +415,26 @@ class _Engine:
 	def read(self, fbo, w: int, h: int) -> np.ndarray:
 		out = np.zeros((h, w, 4), np.uint8)  # zeros, not empty: a read that fails must not show whatever the heap held
 		fbo.bind()
-		self.ex.glReadPixels(0, 0, w, h, GL_RGBA, GL_UNSIGNED_BYTE, out)
+		self.native.read(0, 0, w, h, GL_RGBA, GL_UNSIGNED_BYTE, out)
 		self.check('reading the picture back')
 		return np.ascontiguousarray(out[::-1])  # GL reads bottom row first
 
 
-def available() -> bool:
-	"""Whether the GPU path is on and has a working context (made on first ask, on the GUI thread)."""
-	global _engine, _failed
+def available(surface=None) -> bool:
+	"""Whether the GPU path is on and has a working context. Made on first ask, by the asking thread: the GUI thread, or a render
+	thread that passes `surface` (a `QOffscreenSurface` made on the GUI thread). Only that thread may draw (`_here`)."""
+	global _engine, _failed, _ownerThread
 	if not enabled():
 		return False
 	if _engine is None:
-		from PySide6.QtCore import QThread
-		from PySide6.QtWidgets import QApplication
-		app = QApplication.instance()
-		if app is None or QThread.currentThread() is not app.thread():
+		from PySide6.QtCore import QCoreApplication, QThread
+		app = QCoreApplication.instance()
+		if app is None or (surface is None and QThread.currentThread() is not app.thread()):
 			return False
 		started = time.perf_counter()
 		try:
-			_engine = _Engine()
+			_engine = _Engine(surface)
+			_ownerThread = QThread.currentThread()
 		except Exception:  # noqa: BLE001 - no GL 4.1 here, or the shader does not build: the layer draws its own clouds
 			log.warning('cloud GPU: no OpenGL 4.1 context or the shader did not build, using the brush path', exc_info=True)
 			_failed = True
@@ -392,14 +443,16 @@ def available() -> bool:
 			if (engine := _engine) is not None:
 				engine.release()
 		slow('making the context and building the shader', started, 1000.0)
-		app.aboutToQuit.connect(_shutdown)
+		if surface is None:
+			app.aboutToQuit.connect(shutdown)
 	return True
 
 
-def _shutdown() -> None:
-	"""Free the GPU objects while their context is still current (Qt complains otherwise)."""
-	global _engine
+def shutdown() -> None:
+	"""Free the GPU objects while their context is still current (Qt complains otherwise); on the engine's own thread."""
+	global _engine, _ownerThread
 	engine, _engine = _engine, None
+	_ownerThread = None
 	if engine is None:
 		return
 	try:
@@ -410,6 +463,15 @@ def _shutdown() -> None:
 		engine.context.doneCurrent()
 	except Exception:  # noqa: BLE001 - at exit, nothing to save
 		pass
+
+
+_shutdown = shutdown
+
+
+def reset() -> None:
+	"""Forget a failure (a probe or a test runs several engines one after the other)."""
+	global _failed
+	_failed = False
 
 
 def _guarded(work, *args):
@@ -462,11 +524,10 @@ def timingReport(reset: bool = True) -> dict:
 	return report
 
 
-def _gui() -> bool:
+def _here() -> bool:
+	"""The engine exists and this is the thread that made it (a GL context is used by one thread)."""
 	from PySide6.QtCore import QThread
-	from PySide6.QtWidgets import QApplication
-	app = QApplication.instance()
-	return available() and app is not None and QThread.currentThread() is app.thread()
+	return _engine is not None and QThread.currentThread() is _ownerThread
 
 
 def _image(pixels: np.ndarray):
@@ -483,7 +544,7 @@ def render(w: int, h: int, data, ground=None, groundKey=None):
 
 
 def _render(w, h, data, ground, groundKey):
-	if not _gui():
+	if not _here():
 		return None
 	e = _engine
 	if w < 1 or h < 1 or max(w, h) > e.maxSize:
@@ -499,8 +560,8 @@ def _render(w, h, data, ground, groundKey):
 	e.gl.glDisable(GL_SCISSOR_TEST)
 	e.data(data)
 	e.program.setUniformValue1f(e.program.uniformLocation('uHalf'), 0.0)
-	e.gl.glDrawArrays(GL_TRIANGLES, 0, 3)
-	e.gl.glFinish()
+	e.native.draw(GL_TRIANGLES, 0, 3)
+	e.native.finish()
 	mid = time.perf_counter()
 	pixels = e.read(fbo, w, h)
 	end = time.perf_counter()
@@ -508,11 +569,11 @@ def _render(w, h, data, ground, groundKey):
 	return _image(pixels)
 
 
-def renderSky(w: int, h: int, data, ground, groundKey, alpha: float = 1.0):
+def renderSky(w: int, h: int, data, ground, groundKey, alpha: float = 1.0, debug: int = 0):
 	"""One cloud frame blended over the sky this context keeps: `alpha` 1 replaces it (a first frame, a new size, a big change
 	of light), less is the lerp of `clouds-accumulate`. Returns the kept sky as an opaque premultiplied RGBA8888 `QImage` of
 	`w` x `h` (top row first), or None to draw the plain ground. `ground` is required: the picture is ground plus clouds."""
-	return _guarded(_renderSky, w, h, data, ground, groundKey, alpha)
+	return _guarded(_renderSky, w, h, data, ground, groundKey, alpha, debug)
 
 
 def _over(clouds: np.ndarray, ground) -> np.ndarray:
@@ -528,8 +589,8 @@ def _over(clouds: np.ndarray, ground) -> np.ndarray:
 	return out
 
 
-def _renderSky(w, h, data, ground, groundKey, alpha):
-	if not _gui() or ground is None:
+def _renderSky(w, h, data, ground, groundKey, alpha, debug=0):
+	if not _here() or ground is None:
 		return None
 	e = _engine
 	if w < 1 or h < 1 or max(w, h) > e.maxSize or (ground.width(), ground.height()) != (w, h):
@@ -539,6 +600,7 @@ def _renderSky(w, h, data, ground, groundKey, alpha):
 	cpu = _groundOnCpu
 	if not cpu:
 		e.uploadGround(ground, groundKey)
+	e.debug = int(debug)
 	created = ('sky', w, h) not in e.targets
 	fbo = e.target('sky', w, h)
 	e.begin(fbo, 1.0, not cpu)
@@ -552,13 +614,14 @@ def _renderSky(w, h, data, ground, groundKey, alpha):
 		gl.glBlendFunc(GL_CONSTANT_ALPHA, GL_ONE_MINUS_CONSTANT_ALPHA)
 	e.data(data)
 	e.program.setUniformValue1f(e.program.uniformLocation('uHalf'), 0.0)
-	gl.glDrawArrays(GL_TRIANGLES, 0, 3)
+	e.native.draw(GL_TRIANGLES, 0, 3)
 	gl.glDisable(GL_BLEND)
-	gl.glFinish()
+	e.native.finish()
 	e.check('drawing the sky')
 	mid = time.perf_counter()
 	pixels = e.read(fbo, w, h)
-	if cpu:
+	e.debug = 0
+	if cpu and not debug:
 		pixels = _over(pixels, ground)
 	end = time.perf_counter()
 	_note({'render': (mid - start) * 1000, 'readback': (end - mid) * 1000})
@@ -575,7 +638,7 @@ def renderTrails(w: int, h: int, scale: float, segments, box=None):
 
 
 def _renderTrails(w, h, scale, segments, box):
-	if not _gui():
+	if not _here():
 		return None
 	e = _engine
 	bx, by, bw, bh = (0.0, 0.0, float(w), float(h)) if box is None else (float(box[0]), float(box[1]), float(box[2]), float(box[3]))
@@ -603,10 +666,10 @@ def _renderTrails(w, h, scale, segments, box):
 		e.data(data)
 		e.program.setUniformValue1f(half, float(halfWidth))
 		gl.glScissor(left, ph - bottom, right - left, bottom - top)  # scissor is y up
-		gl.glDrawArrays(GL_TRIANGLES, 0, 3)
+		e.native.draw(GL_TRIANGLES, 0, 3)
 	gl.glDisable(GL_SCISSOR_TEST)
 	gl.glDisable(GL_BLEND)
-	gl.glFinish()
+	e.native.finish()
 	mid = time.perf_counter()
 	pixels = e.read(fbo, pw, ph)
 	end = time.perf_counter()
