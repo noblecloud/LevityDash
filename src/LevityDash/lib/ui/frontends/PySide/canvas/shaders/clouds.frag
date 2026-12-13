@@ -54,7 +54,7 @@ float vnoiseP(vec3 x) {
 int CACHE = 0;
 bool CFLIP = false;
 float CDT = 0.0;      // T since the bake
-float REAL = 0.0;     // realism 0..1: scattering orders, forward lobe, neighbour light, ground bounce, back-lit relief, air shafts
+float REAL = 0.0;     // realism 0..1: scattering orders, forward lobe, neighbour light, ground bounce, back-lit relief (no air shafts: world-space ones drew as parallel streaks in the upward view; a screen-space pass is planned)
 bool NTILE = false;   // value noise from the noise tile too (flag bit 6, `[Sky] cloud-noise-tile`)
 vec2 CRES = vec2(1.0);
 float CSPAN = 5.0, CTILT = 0.0;
@@ -1041,34 +1041,6 @@ void main()
         }
     }
 
-    // Air shafts: sunlight scattered by the air between the camera and the lowest cloud deck, brightest where the sun reaches it through
-    // gaps. Each of a few points up the view ray looks where the sun ray crosses the deck's base and reads how much of the sun that
-    // spot lets through (the cache's sun optical depth in its bottom cells).
-    vec3 shaft = vec3(0.0);
-    float shade = 0.0;  // the share of the frame's light the cloud's shadow takes from the air below the deck
-    if (CACHE == 1 && REAL > 0.0 && sunDir.y > 0.03 && (MODE == 0 || MODE == 2)) {
-        bool lowOn = low.cover > 0.0 && low.kind != 2;
-        Layer SL = lowOn ? low : mid;
-        int sli = lowOn ? 0 : 1;
-        if (SL.cover > 0.0) {
-            cacheBox(SL, CLO, CHI);
-            float tb = max((SL.base - RO.y) / rd.y, 0.0);
-            float jit = fract(52.9829189 * fract(dot(fragCoord, vec2(0.06711056, 0.00583715))) + fract(T * 61.7));
-            float lit = 0.0;
-            for (int q = 0; q < 8; q++) {
-                vec3 p = RO + rd * ((float(q) + jit) / 8.0 * tb);
-                vec3 entry = p + sunDir * ((SL.base - p.y) / sunDir.y);
-                bool inside = entry.x > CLO.x && entry.x < CHI.x && entry.z > CLO.z && entry.z < CHI.z;
-                lit += inside ? exp(-decodeTau(cacheAt(sli, vec3(entry.x, SL.base + 0.01, entry.z)).r) * 0.45) : 0.6;
-            }
-            lit /= 8.0;
-            float sunLow = 1.0 - smoothstep(0.1, 0.5, sunDir.y);
-            float beams = smoothstep(0.5, 1.0, lit);  // only the light that gets through, so the shafts have edges
-            shade = clamp(REAL * 0.2 * (1.0 - lit) * (1.0 - exp(-tb * 0.8)) * (1.0 - storm) * day, 0.0, 0.3);
-            shaft = sunCol * beams * beams * (hg(mu, 0.5) * 0.8 + 0.1 / PI4) * tb * REAL * (0.03 + 0.07 * sunLow) * (1.0 - storm) * day;
-        }
-    }
-
     if (overlay) {
         cover = 1.0 - (1.0 - cover) * transmitLow;
         // The colour is normalised by the cover, so a thin cloud reads as its full colour; how bright that colour
@@ -1077,10 +1049,8 @@ void main()
         vec3 c = col / max(cover, 1e-4);
         c = vec3(1.0) - exp(-c * 1.4);
         c = pow(c, vec3(1.0 / 1.1));
-        vec3 sh = vec3(1.0) - exp(-shaft * 1.4);  // light only: it adds under the cloud's own alpha
-        // The shadowed air is a dark film (black, alpha `shade`) between the cloud and the app's own sky.
-        float alpha = cover + (1.0 - cover) * shade;
-        vec3 rgb = c * cover + sh * (1.0 - cover);
+        float alpha = cover;
+        vec3 rgb = c * cover;
         if (CACHE == 1) {
             // Grain: half a step of 8 bits either way, so smooth gradients do not band. The colour stays under the alpha it was under.
             float n = grain(fragCoord) - 0.5;
@@ -1109,8 +1079,6 @@ void main()
         }
     }
 
-    col *= 1.0 - shade;
-    col += shaft;
     col = vec3(1.0) - exp(-col * 1.4);
     col = pow(col, vec3(1.0 / 1.1));
     if (CACHE == 1) col = clamp(col + (grain(fragCoord) - 0.5) / 255.0, 0.0, 1.0);
