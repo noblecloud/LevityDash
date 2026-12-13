@@ -21,10 +21,14 @@ QC_INCLUDE "customfrag.glsl"
 //
 // Light cache (opt-in, `[Sky] cloud-light-cache`): modes 3 (overlay) and 4 (full sky) do not draw the sky but bake it a
 // volume of per-cell light for each raymarched layer, into a 1152 x 768 picture (a 96 x 48 x 96 voxel grid per layer, the
-// slices tiled 12 across; layer 1 below layer 0): R = optical depth towards the sun (/ 24), G = how much sky is visible
+// slices tiled 12 across; layer 1 below layer 0): R = optical depth towards the sun as 1 / (1 + 0.24 tau) (tau includes the
+// extinction; nonlinear, so thick interiors keep their detail), G = how much sky is visible
 // upwards, B = how open the cell is to its neighbours, A = the densest of the cell and its neighbours (the march skips cells
 // where it is 0). The next frame sets that picture as the fill's image pattern before this brush (so it is `tex`) and the march
-// reads it instead of tracing a ray to the sun at every step. In modes 0 and 2, data1.w / 100000 carries the flags (bit 0 cache
+// reads it instead of tracing a ray to the sun at every step. Mode 5 bakes a tileable noise tile (96 slices of 96 x 96, tiled 12
+// across and 8 down, 16 lattice cells per tile; R value noise, G Worley, B and A the same two one slice further on, so a read is one fetch); the host puts it under
+// the light in one 1152 x 1536 picture (light rows 0..767, noise rows 768..1535) and `vnoise`/`worley` read it instead of hashing
+// (8 and 27 hashes a call) when the cache is on. During a light bake (modes 3 and 4) `tex` is the noise picture alone. In modes 0 and 2, data1.w / 100000 carries the flags (bit 0 cache
 // on, bit 1 picture stored bottom up, realism * 10 from bit 2 up) and data1.z / 4 the seconds-ish since the bake (1/1000 T).
 
 float hash13(vec3 p) {
@@ -33,7 +37,7 @@ float hash13(vec3 p) {
     return fract((p.x + p.y) * p.z);
 }
 
-float vnoise(vec3 x) {
+float vnoiseP(vec3 x) {
     vec3 i = floor(x);
     vec3 f = fract(x);
     f = f * f * (3.0 - 2.0 * f);
@@ -41,6 +45,64 @@ float vnoise(vec3 x) {
                    mix(hash13(i + vec3(0, 1, 0)), hash13(i + vec3(1, 1, 0)), f.x), f.y),
                mix(mix(hash13(i + vec3(0, 0, 1)), hash13(i + vec3(1, 0, 1)), f.x),
                    mix(hash13(i + vec3(0, 1, 1)), hash13(i + vec3(1, 1, 1)), f.x), f.y), f.z);
+}
+
+// Light cache and noise tile state (see the header). Set in main().
+int CACHE = 0;
+bool CFLIP = false;
+float CDT = 0.0;      // T since the bake
+float REAL = 0.0;     // realism 0..1: forward lobe, sky occlusion, interior glow, air shafts
+vec2 CRES = vec2(1.0);
+float CSPAN = 5.0, CTILT = 0.0;
+vec3 CLO = vec3(0.0), CHI = vec3(1.0);  // the current layer's cache box, km
+const float CNX = 96.0, CNY = 48.0, CNZ = 96.0, CCOLS = 12.0, CLAYER_ROWS = 384.0;
+const float NT = 96.0, NP = 16.0;  // the noise tile: texels a side, lattice cells a side
+vec2 TEXSZ = vec2(1152.0, 1536.0);  // the picture `tex` is
+float NOFF = 768.0;                 // the row where the noise tile starts in it
+
+// One texel of the noise tile, by integer coordinates; the tile wraps.
+vec4 noiseTexel(int k, ivec2 t) {
+    int kk = (k + 96) % 96;
+    ivec2 w = ivec2((t.x + 96) % 96, (t.y + 96) % 96);
+    int x = (kk % 12) * 96 + w.x;
+    int y = (kk / 12) * 96 + w.y + int(NOFF);
+    if (CFLIP) y = int(TEXSZ.y) - 1 - y;
+    return texelFetch(tex, ivec2(x, y), 0);
+}
+
+// One slice, bilinear, at texel coordinates u (texel i has its centre at i). Inside the slice the hardware filter does it; across
+// the slice's edge the four texels are fetched and wrapped by hand, so a tile never bleeds into its neighbour in the picture.
+vec4 noiseSlice(int k, vec2 u) {
+    if (u.x >= 0.0 && u.y >= 0.0 && u.x < NT - 1.0 && u.y < NT - 1.0) {
+        int kk = (k + 96) % 96;
+        vec2 px = vec2(float(kk % 12) * NT, float(kk / 12) * NT + NOFF) + u + 0.5;
+        vec2 uv = px / TEXSZ;
+        if (CFLIP) uv.y = 1.0 - uv.y;
+        return texture(tex, uv);
+    }
+    vec2 f = floor(u);
+    vec2 w = u - f;
+    ivec2 i = ivec2(f);
+    return mix(mix(noiseTexel(k, i), noiseTexel(k, i + ivec2(1, 0)), w.x),
+               mix(noiseTexel(k, i + ivec2(0, 1)), noiseTexel(k, i + ivec2(1, 1)), w.x), w.y);
+}
+
+// The noise tile at a point: trilinear, wrapping on all three axes (period NP lattice cells). One fetch does it: a texel holds its
+// slice's value noise (R) and Worley (G) and the next slice's (B, A), so the blend along the slice axis happens in registers.
+vec4 noiseAt(vec3 x) {
+    vec3 u = fract(x * (1.0 / NP)) * NT - 0.5;
+    float z0 = floor(u.z);
+    vec4 t = noiseSlice(int(z0), u.xy);
+    return vec4(mix(t.rg, t.ba, u.z - z0), 0.0, 0.0);
+}
+
+// Value noise from the tile too? On Mesa llvmpipe (software) a fetch costs more than the 8 hashes it replaces (fbm and billow call
+// it dozens of times: cumulus-low-sun 75 -> 165 ms), and it changes the weather map (the coverage noise reads it). Worley, 27 hashes
+// a call, does win there (89 -> 75 ms) and only erodes the edges. A GPU may prefer the fetch: flip this and measure.
+const bool VNOISE_TILE = false;
+
+float vnoise(vec3 x) {
+    return (VNOISE_TILE && CACHE == 1) ? noiseAt(x).r : vnoiseP(x);
 }
 
 float fbm(vec3 p, int octaves) {
@@ -69,7 +131,7 @@ float billow(vec3 p, int octaves) {
 }
 
 // Worley (cellular) noise, inverted so cell centres are 1: round, packed lumps.
-float worley(vec3 p) {
+float worleyP(vec3 p) {
     vec3 i = floor(p);
     vec3 f = fract(p);
     float best = 1.0;
@@ -82,6 +144,62 @@ float worley(vec3 p) {
         best = min(best, dot(dd, dd));
     }
     return 1.0 - sqrt(best);
+}
+
+float worley(vec3 p) {
+    return CACHE == 1 ? noiseAt(p).g : worleyP(p);
+}
+
+// A hash for the tile's lattice (PCG3D, Jarzynski and Olano 2020): hash13 is weak on the small whole numbers a 16 cell lattice has
+// (rows of equal values show up as streaks), and the tile is baked once so its cost does not matter.
+vec3 pcg3(ivec3 c, int seed) {
+    uvec3 v = uvec3(c + ivec3(seed * 7919, seed * 104729, seed * 1299709)) * 1664525u + 1013904223u;
+    v.x += v.y * v.z; v.y += v.z * v.x; v.z += v.x * v.y;
+    v ^= v >> 16u;
+    v.x += v.y * v.z; v.y += v.z * v.x; v.z += v.x * v.y;
+    return vec3(v) * (1.0 / 4294967295.0);
+}
+
+ivec3 wrapCell(ivec3 c) {
+    int P = int(NP);
+    return ivec3((c.x % P + P) % P, (c.y % P + P) % P, (c.z % P + P) % P);
+}
+
+// The two noises as the tile stores them: the lattice wraps every NP cells and `seed` picks another set of hashes.
+float vnoiseTile(vec3 x, int seed) {
+    ivec3 i = ivec3(floor(x));
+    vec3 f = fract(x);
+    f = f * f * (3.0 - 2.0 * f);
+    #define H(a, b, c) pcg3(wrapCell(i + ivec3(a, b, c)), seed).x
+    return mix(mix(mix(H(0, 0, 0), H(1, 0, 0), f.x), mix(H(0, 1, 0), H(1, 1, 0), f.x), f.y),
+               mix(mix(H(0, 0, 1), H(1, 0, 1), f.x), mix(H(0, 1, 1), H(1, 1, 1), f.x), f.y), f.z);
+    #undef H
+}
+
+float worleyTile(vec3 p, int seed) {
+    ivec3 i = ivec3(floor(p));
+    vec3 f = fract(p);
+    float best = 1.0;
+    for (int z = -1; z <= 1; z++)
+    for (int y = -1; y <= 1; y++)
+    for (int x = -1; x <= 1; x++) {
+        vec3 o = vec3(x, y, z);
+        vec3 c = o + pcg3(wrapCell(i + ivec3(x, y, z)), seed + 3);
+        vec3 dd = c - f;
+        best = min(best, dot(dd, dd));
+    }
+    return 1.0 - sqrt(best);
+}
+
+// One texel of the noise tile (mode 5): `f` is a pixel of the noise region, 96 slices of 96 x 96 tiled 12 across.
+vec4 bakeNoise(vec2 f) {
+    float col = floor(f.x / NT);
+    float row = floor(f.y / NT);
+    float k = row * 12.0 + col;
+    if (k >= 96.0 || col >= 12.0) return vec4(0.0);
+    vec3 p = (vec3(f.x - col * NT, f.y - row * NT, k) + 0.5) / NT * NP;  // texel centres
+    vec3 q = p + vec3(0.0, 0.0, NP / NT);  // the next slice (the lattice wraps, so slice 95 is followed by slice 0)
+    return clamp(vec4(vnoiseTile(p, 0), worleyTile(p, 0), vnoiseTile(q, 0), worleyTile(q, 0)), 0.0, 1.0);
 }
 
 // smoothstep with edges in either order, and no division by zero when they meet. GLSL leaves smoothstep undefined for
@@ -129,17 +247,6 @@ struct Layer {
 };
 
 float CLEAR = 1.0;  // 0 at the camera, 1 outside the clear window (set in main)
-
-// Light cache state (see the header). Set in main().
-int CACHE = 0;
-bool CFLIP = false;
-float CDT = 0.0;      // T since the bake
-float REAL = 0.0;     // realism 0..1: forward lobe, sky occlusion, interior glow, air shafts
-vec2 CRES = vec2(1.0);
-float CSPAN = 5.0, CTILT = 0.0;
-vec3 CLO = vec3(0.0), CHI = vec3(1.0);  // the current layer's cache box, km
-const float CNX = 96.0, CNY = 48.0, CNZ = 96.0, CCOLS = 12.0, CLAYER_ROWS = 384.0;
-const vec2 CATLAS = vec2(1152.0, 768.0);
 
 Layer layerFor(int which) {
     Layer L;
@@ -189,10 +296,15 @@ void cacheBox(Layer L, out vec3 lo, out vec3 hi) {
     hi = vec3(mx.x + pad.x, L.top, mx.y + pad.y);
 }
 
+// The optical depth (extinction included) the cache's R channel stores as 1 / (1 + 0.24 tau).
+float decodeTau(float r) {
+    return (1.0 / max(r, 1.0 / 255.0) - 1.0) / 0.24;
+}
+
 vec4 cacheTile(int li, vec2 xy, float k) {
     float col = mod(k, CCOLS);
     float row = floor(k / CCOLS);
-    vec2 uv = (vec2(col * CNX, row * CNY + float(li) * CLAYER_ROWS) + xy + 0.5) / CATLAS;
+    vec2 uv = (vec2(col * CNX, row * CNY + float(li) * CLAYER_ROWS) + xy + 0.5) / TEXSZ;
     if (CFLIP) uv.y = 1.0 - uv.y;
     return texture(tex, uv);
 }
@@ -382,7 +494,7 @@ vec4 bakeVoxel(vec2 f, vec3 sunDir) {
     if (k >= CNZ || col >= CCOLS) return vec4(0.0);
     vec3 ijk = vec3(floor(loc.x) - col * CNX, floor(loc.y) - row * CNY, k);
     Layer L = layerFor(li);
-    if (L.cover <= 0.0) return vec4(0.0);
+    if (L.cover <= 0.0) return vec4(1.0, 0.0, 0.0, 0.0);
     cacheBox(L, CLO, CHI);
     vec3 cell = (CHI - CLO) / vec3(CNX, CNY, CNZ);
     vec3 p = CLO + (ijk + 0.5) * cell;
@@ -397,7 +509,7 @@ vec4 bakeVoxel(vec2 f, vec3 sunDir) {
         s += stp;
         stp *= 1.35;
     }
-    float odSun = clamp(od * L.extinction / 24.0, 0.0, 1.0);
+    float odSun = 1.0 / (1.0 + 0.24 * od * L.extinction);  // nonlinear: thick interiors keep their steps
 
     // Sky above: how much cloud lies straight up (the sky's own light is blocked by it).
     float up = 0.0;
@@ -460,7 +572,7 @@ vec3 march(vec3 rd, Layer L, int steps, float mu, vec3 sunDir, vec3 sunCol, vec3
             float h = clamp((p.y - L.base) / (L.top - L.base), 0.0, 1.0);
             float odE;  // optical depth towards the sun, extinction included
             if (useCache) {
-                odE = cv.r * 24.0 * 0.8;  // calibrated against the per-sample march (the baked one reads a little denser)
+                odE = decodeTau(cv.r) * 0.8;  // calibrated against the per-sample march (the baked one reads a little denser)
             } else {
                 float od = 0.0;
                 float ls = 0.12 * (L.top - L.base) / 1.8;
@@ -644,6 +756,7 @@ void main()
         CFLIP = mod(floor(cf / 2.0), 2.0) > 0.5;
         REAL = floor(cf / 4.0) / 10.0;
         CDT = floor(data1.z / 4.0) * 0.001;
+        if (MODE >= 3) { TEXSZ = vec2(1152.0, 768.0); NOFF = 0.0; }  // a light bake reads the noise picture alone
     }
     // In contrail mode data2.w also carries the contrail life, fluffiness, spread and wind (see below).
     // Packed as life s * 10000 + fluff 0..9 * 1000 + spread 0..9 * 100 + wind speed * 30.
@@ -682,6 +795,10 @@ void main()
     vec3 vrd = normalize(fwd + (uv.x * right + uv.y * up) * fov);
     float alt = RO.y;
     vec3 sunDir = normalize(vec3(sin(data2.x) * cos(data2.y), sin(data2.y), cos(data2.x) * cos(data2.y)));
+    if (MODE == 5) {
+        fragColor = bakeNoise(vec2(fragCoord.x, mod(fragCoord.y, 768.0)));
+        return;
+    }
     if (MODE >= 3) {
         fragColor = bakeVoxel(fragCoord, sunDir);
         return;
@@ -816,7 +933,7 @@ void main()
                 vec3 p = RO + rd * ((float(q) + jit) / 8.0 * tb);
                 vec3 entry = p + sunDir * ((SL.base - p.y) / sunDir.y);
                 bool inside = entry.x > CLO.x && entry.x < CHI.x && entry.z > CLO.z && entry.z < CHI.z;
-                lit += inside ? exp(-cacheAt(sli, vec3(entry.x, SL.base + 0.01, entry.z)).r * 24.0 * 0.45) : 0.6;
+                lit += inside ? exp(-decodeTau(cacheAt(sli, vec3(entry.x, SL.base + 0.01, entry.z)).r) * 0.45) : 0.6;
             }
             lit /= 8.0;
             float sunLow = 1.0 - smoothstep(0.1, 0.5, sunDir.y);

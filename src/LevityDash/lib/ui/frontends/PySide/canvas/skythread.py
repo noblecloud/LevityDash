@@ -250,14 +250,15 @@ class _Session:
 		self.trailCanvas = None
 		self.trailSize = None
 		self.frames = 0
-		self.light = self.lightImage = None  # the baked light cache (a canvas and its image) and when it was baked
+		self.light = self.lightImage = None  # the baked light cache over the noise tile (a canvas and its image) and when it was baked
+		self.noise = self.noiseImage = None  # the noise tile alone (baked once; a light bake reads it)
 		self.lightKey = None
 		self.lightWall = 0.0
 		self.lightClock = 0.0
 		self.lightMs = 0.0
 
 	def release(self, painter) -> None:
-		for canvas in (self.scratch, self.accum, self.trailCanvas, self.light):
+		for canvas in (self.scratch, self.accum, self.trailCanvas, self.light, self.noise):
 			if canvas is not None:
 				try:
 					painter.destroyCanvas(canvas)
@@ -404,26 +405,45 @@ class RhiWorker(_Worker):
 	def _bakeLight(self, session, data, cb):
 		"""Bake the layers' light into the session's cache picture when it is missing, stale or for another sky; returns its image.
 		Recorded into the frame being made (the caller has begun it), before the cloud pass that reads it."""
-		from PySide6.QtCanvasPainter import QCanvasOffscreenCanvas
+		from PySide6.QtCanvasPainter import QCanvasImagePattern, QCanvasOffscreenCanvas
 		key = skydraw.lightKey(data)
 		now = time.monotonic()
 		if session.light is None:
-			session.light = self.painter.createCanvas(QSize(*skydraw.LIGHT_SIZE), 1, QCanvasOffscreenCanvas.Flag(0))
+			session.light = self.painter.createCanvas(QSize(*skydraw.ATLAS_SIZE), 1, QCanvasOffscreenCanvas.Flag(0))
 			session.light.setFillColor(QColor(0, 0, 0, 0))
 			session.lightImage = self.painter.addImage(session.light)
 			session.lightKey = None
+		if session.noise is None:
+			# The noise tile alone, baked once: the light bake reads it (a canvas is never read while it is drawn into), and the
+			# combined picture gets its own copy of it below, so no image is ever drawn over another (alpha is a noise channel).
+			session.noise = self.painter.createCanvas(QSize(*skydraw.NOISE_SIZE), 1, QCanvasOffscreenCanvas.Flag(0))
+			session.noise.setFillColor(QColor(0, 0, 0, 0))
+			session.noiseImage = self.painter.addImage(session.noise)
+			self.driver.beginPaint(session.noise, cb)
+			self._fillNoise(data, QRectF(0, 0, *skydraw.NOISE_SIZE))
+			_endPaint(self.driver)
 		if session.lightKey != key or now - session.lightWall > self.LIGHT_INTERVAL:
 			started = time.perf_counter()
 			self.driver.beginPaint(session.light, cb)
 			self.painter.resetTransform()
 			self.painter.setGlobalAlpha(1.0)
-			skydraw.setSkyData(self.brush, skydraw.bakeData(data))
+			skydraw.setSkyData(self.brush, skydraw.bakeData(data, self.flip))
+			self.painter.setFillStyle(QCanvasImagePattern(session.noiseImage, 0.0, 0.0, float(skydraw.NOISE_SIZE[0]), float(skydraw.NOISE_SIZE[1])))
 			self.painter.setFillStyle(self.brush)
 			self.painter.fillRect(QRectF(0, 0, *skydraw.LIGHT_SIZE))
+			self._fillNoise(data, QRectF(0, skydraw.LIGHT_SIZE[1], *skydraw.NOISE_SIZE))
 			_endPaint(self.driver)
 			session.lightKey, session.lightWall, session.lightClock = key, now, data[3][3]
 			session.lightMs = (time.perf_counter() - started) * 1000  # recording only: the GPU runs it with the frame
 		return session.lightImage
+
+	def _fillNoise(self, data, rect):
+		"""Draw the noise tile (shader mode 5) over `rect`, in canvas pixels: its rows are the tile's, from `rect`'s top."""
+		self.painter.resetTransform()
+		self.painter.setGlobalAlpha(1.0)
+		skydraw.setSkyData(self.brush, skydraw.noiseData(data))
+		self.painter.setFillStyle(self.brush)
+		self.painter.fillRect(rect)
 
 	@Slot(object)
 	def renderSky(self, job):

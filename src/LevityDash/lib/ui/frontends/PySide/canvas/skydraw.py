@@ -7,10 +7,14 @@ from PySide6.QtCanvasPainter import QCanvasImagePattern, QCanvasPainter
 from PySide6.QtCore import QRectF
 from PySide6.QtGui import QVector4D
 
-__all__ = ['withoutLight', 'setSkyData', 'strokeSegments', 'drawGroundAndClouds', 'blendImage', 'LIGHT_SIZE', 'lightRequest', 'lightKey', 'bakeData', 'frameData']
+__all__ = ['withoutLight', 'setSkyData', 'strokeSegments', 'drawGroundAndClouds', 'blendImage', 'LIGHT_SIZE', 'NOISE_SIZE', 'ATLAS_SIZE', 'noiseData', 'lightRequest', 'lightKey', 'bakeData', 'frameData']
 
 #: The light cache's picture (see the header of shaders/clouds.frag): 96 x 48 x 96 voxels per layer, two layers.
 LIGHT_SIZE = (1152, 768)
+#: The noise tile's picture: 96 slices of 96 x 96, 12 across and 8 down (mode 5).
+NOISE_SIZE = (1152, 768)
+#: What the cloud pass reads as `tex`: the light cache on top (rows 0..767), the noise tile under it (rows 768..1535).
+ATLAS_SIZE = (1152, 1536)
 
 
 def lightRequest(data):
@@ -34,11 +38,19 @@ def lightKey(data):
 	        round(d2[2], 1), round(d2[3], 1), round(d3[0] * 50), round(d3[1] * 50), round(d3[3] * 20), int(d4[0] // 100) % 10 == 0 and round(d1[2], 1))
 
 
-def bakeData(data):
-	"""The same sky, as the shader's bake mode (3, or 4 where the frame is mode 0, which has wisps)."""
+def bakeData(data, flip: bool = False):
+	"""The same sky, as the shader's bake mode (3, or 4 where the frame is mode 0, which has wisps). `flip`: the noise picture it
+	reads is stored bottom up (bit 1 of the flags)."""
 	d1, d2, d3, d4 = data
 	mode = int(d4[0] // 100) % 10
-	return d1, d2, d3, (d4[0] + 100 * ((3 if mode == 2 else 4) - mode), d4[1], d4[2], d4[3])
+	return (d1[0], d1[1], d1[2], d1[3] + (200000.0 if flip else 0.0)), d2, d3, (d4[0] + 100 * ((3 if mode == 2 else 4) - mode), d4[1], d4[2], d4[3])
+
+
+def noiseData(data):
+	"""The shader's noise bake (mode 5); it reads nothing."""
+	d1, d2, d3, d4 = data
+	mode = int(d4[0] // 100) % 10
+	return d1, d2, d3, (d4[0] + 100 * (5 - mode), d4[1], d4[2], d4[3])
 
 
 def frameData(data, flip: bool, age: float):
@@ -75,7 +87,7 @@ def strokeSegments(painter, brush, segments) -> None:
 
 def drawGroundAndClouds(painter, brush, rect: QRectF, ground, data, clouds: bool = True, light=None) -> None:
 	"""One opaque frame: the ground image over `rect`, then (`clouds`) the cloud shader over it (mode 2, premultiplied).
-	`light`: the baked light cache's image, set as the fill's pattern just before the brush so the shader reads it as `tex`."""
+	`light`: the baked light cache and noise picture (`ATLAS_SIZE`), set as the fill's pattern just before the brush so the shader reads it as `tex`."""
 	painter.resetTransform()
 	painter.setGlobalAlpha(1.0)
 	if ground is not None:
@@ -83,7 +95,7 @@ def drawGroundAndClouds(painter, brush, rect: QRectF, ground, data, clouds: bool
 	if clouds:
 		setSkyData(brush, data)
 		if light is not None:
-			painter.setFillStyle(QCanvasImagePattern(light, 0.0, 0.0, float(LIGHT_SIZE[0]), float(LIGHT_SIZE[1])))
+			painter.setFillStyle(QCanvasImagePattern(light, 0.0, 0.0, float(ATLAS_SIZE[0]), float(ATLAS_SIZE[1])))
 		painter.setFillStyle(brush)
 		painter.fillRect(rect)
 

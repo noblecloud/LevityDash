@@ -39,3 +39,11 @@ def test_frame_data_sets_flip_and_age_without_losing_the_wisp():
 	assert abs(d1[2] % 4.0 - 1.3) < 1e-6 and int(d1[2] // 4.0) == 1500
 	assert int(d1[3] // 100000) & 2 and int(d1[3] // 100000) & 1
 	assert skydraw.withoutLight(skydraw.frameData(withFlags(0.2), True, 1.5))[0][3] == 50125.0
+
+
+def test_noise_bake_is_mode_5_and_the_atlas_holds_both_pictures():
+	d4 = skydraw.noiseData(withFlags(0.3))[3]
+	assert int(d4[0] // 100) % 10 == 5 and int(d4[0]) % 100 == 2
+	assert skydraw.ATLAS_SIZE == (skydraw.LIGHT_SIZE[0], skydraw.LIGHT_SIZE[1] + skydraw.NOISE_SIZE[1])
+	assert int(skydraw.bakeData(withFlags(0.3), True)[0][3] // 100000) & 2
+	assert not int(skydraw.bakeData(withFlags(0.3))[0][3] // 100000) & 2
