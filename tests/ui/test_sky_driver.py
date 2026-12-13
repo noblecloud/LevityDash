@@ -213,8 +213,11 @@ def _trails(sky):
 	"""Ask for the trail picture and wait for the thread's answer (the engine is started by the first ask)."""
 	sky._makeTrails()  # the first ask starts the thread; the trails are asked for again once it is up
 	_settle(lambda: sky._gpuThread is not None and sky._gpuThread.ready or sky._broken, 30.0)
-	sky._makeTrails()
-	_settle(lambda: sky._trailFrame is not None or sky._broken)
+	for _ in range(4):  # a trail of several segments is asked for as a body first, then the head picture (`skydriver._makeTrails`)
+		sky._makeTrails()
+		_settle(lambda: sky._pendingTrails is None or sky._broken)
+		if sky._trailFrame is not None or sky._broken:
+			break
 
 
 def _black(w, h):

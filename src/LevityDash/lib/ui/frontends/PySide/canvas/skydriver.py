@@ -9,7 +9,10 @@ Here nothing of the sort is in the window, and the GUI thread never waits on the
   blended over the sky the engine keeps (`clouds-accumulate`, the whole frame when `_fresh`: a new size or a big change of light),
   read back as one finished picture;
 * the contrails at each `contrail-fps` tick, one transparent picture, with only the area the trails cover (before and after)
-  invalidated.
+  invalidated. A trail is a rigid shape that slides with the wind and only widens and fades, so its *body* (every segment but the newest
+  one) is drawn once into a picture of its own, kept per aircraft (`_Body`) and moved by whole pixels as the air carries it
+  (`_slideBodies`); each tick draws only the *head* (the segments newer than the body's cut), and a body is drawn again every
+  `BODY_REFRESH` seconds to pick up the widening and the fade.
 
 Which engine sits in the thread is `[Sky] cloud-gpu-backend` (`LEVITY_CLOUD_GPU_BACKEND`): `rhi` (default), the Canvas Painter brush
 path of `CloudSky` on a QRhi of the thread's own (Metal on macOS, the RHI's OpenGL backend elsewhere), or `gl`, `cloudgpu.py`'s own
@@ -83,6 +86,24 @@ def _owned(image: QImage) -> QImage:
 	return converted.copy() if not converted.isNull() else converted
 
 
+#: Seconds a cached trail body is kept before it is drawn again (it widens and fades meanwhile: ~0.02 to 0.04 px a second).
+BODY_REFRESH = 25.0
+
+
+class _Body:
+	"""One aircraft's trail body as last drawn: its picture, where it was (`box`, viewport logical pixels, at `t0`), the grid cells and
+	rectangles it covered then, the `cut` (birth of the older end of the first segment it does not hold) and how far it has slid since."""
+	__slots__ = ('image', 'pixmap', 'box', 'cells', 'runs', 'area', 't0', 'drift', 'cut', 'offset')
+
+	def __init__(self, image, box, cells, runs, area, t0, drift, cut):
+		self.image, self.pixmap, self.box, self.cells, self.runs, self.area = image, QPixmap.fromImage(image), box, cells, runs, area
+		self.t0, self.drift, self.cut, self.offset = t0, drift, cut, (0, 0)
+
+	def slid(self, now):
+		"""Whole logical pixels the air has carried the body since it was drawn."""
+		return round(self.drift[0] * (now - self.t0)), round(self.drift[1] * (now - self.t0))
+
+
 class CloudSkyDriver(SkySource):
 	"""See the module docstring. `view` is the `LevitySceneView` whose scene's background this sky is."""
 
@@ -136,6 +157,9 @@ class CloudSkyDriver(SkySource):
 		self._trailPaintDue = False
 		self._trailRuns = []  # the same cells as rectangles (viewport logical pixels): the only places `paintTrails` draws
 		self._trailCells = set()  # the grid cells the contrails cover now (`_cells`), so a trail frame repaints those and not their bounding box
+		self._bodies = {}  # aircraft key -> _Body: the cached trail bodies on screen
+		self._newBodies = {}  # drawn but not yet shown: they replace the old ones when the head picture made against them arrives
+		self.trailStats = {'bodies': 0, 'heads': 0, 'bodyMs': 0.0, 'headMs': 0.0, 'since': time.monotonic()}  # renders asked for and engine ms spent (see `trailReport`)
 
 	# -- the window it is the background of ---------------------------------------------------------------------
 
@@ -271,6 +295,7 @@ class CloudSkyDriver(SkySource):
 			self._trailRect = QRectF()
 			self._trailCells = set()
 			self._trailRuns = []
+			self._bodies, self._newBodies = {}, {}
 			self._framesDone = 0
 		else:
 			self._fresh = True
@@ -465,6 +490,7 @@ class CloudSkyDriver(SkySource):
 		skipped, as in `CloudSky._trailTick`."""
 		if not self._ready or self._broken or self._picture is None or self._skyIsOff():
 			return  # no engine yet: nothing to draw trails with, and nothing under them
+		self._slideBodies()
 		recent = self.frameSeconds[-5:]
 		now = time.monotonic()
 		if recent and now - self._trailAt < 4.0 * sorted(recent)[len(recent) // 2]:
@@ -481,20 +507,27 @@ class CloudSkyDriver(SkySource):
 		if self.o.get('contrails'):
 			self._makeTrails()
 
+	def _bodyOf(self, group):
+		"""(body, index of the first head segment) for a group: the body shown or about to be (`_newBodies` first, since the head being asked
+		for is cut against it), or (None, 0) when there is none or the trail no longer has the segment it ended at."""
+		body = self._newBodies.get(group.key) or self._bodies.get(group.key)
+		if body is None:
+			return None, 0
+		index = group.indexOf(body.cut)
+		return (body, index) if index is not None and index > 0 else (None, 0)
+
 	def _makeTrails(self):
 		scene = self.view.scene()
 		w, h = self.width(), self.height()
 		if self._broken or scene is None or w < 1 or h < 1:
 			return
-		segments = []
-		area = QRectF()
-		cells = set()
-		for segment in self._trailSegments(w, h):
-			lineWidth, a, b = segment[4], segment[5], segment[6]
-			segments.append(segment)
-			area = area.united(QRectF(min(a[0], b[0]), min(a[1], b[1]), abs(a[0] - b[0]), abs(a[1] - b[1])).adjusted(-lineWidth, -lineWidth, lineWidth, lineWidth))
-			self._cells(a, b, lineWidth, cells)
-		if not segments:
+		groups = list(self._trailGroups(w, h))
+		live = {g.key for g in groups}
+		for key in [k for k in self._bodies if k not in live]:
+			self._dropBody(self._bodies.pop(key))
+		for key in [k for k in self._newBodies if k not in live]:
+			del self._newBodies[key]
+		if not groups:
 			# No trails: no GPU, no pixmap, and only the place the last ones were is repainted (once).
 			if self._trailPixmap is not None or self._trailFrame is not None or not self._trailRect.isEmpty():
 				self._trailFrame = None
@@ -503,27 +536,83 @@ class CloudSkyDriver(SkySource):
 		engine = self._engine()
 		if engine is None or engine.trailsBusy:
 			return  # not up yet, or the last trail picture is still being drawn: the next tick asks again
-		scale = max(0.1, min(1.0, self.o.get('contrail-scale', 0.5))) * self.devicePixelRatioF()
+		scale = max(0.1, min(1.0, self.o.get('contrail-scale', 1.0))) * self.devicePixelRatioF()
+		now = time.monotonic()
+		heads, due = [], None
+		for group in groups:
+			body, index = self._bodyOf(group)
+			if body is None:
+				self._newBodies.pop(group.key, None)
+				if (old := self._bodies.pop(group.key, None)) is not None:
+					self._dropBody(old)
+			heads.extend(group.segments[index:])
+			stale = body is None or (group.key not in self._newBodies and now - body.t0 > BODY_REFRESH)
+			if due is None and stale and len(group.segments) >= 2 and group.key not in self._newBodies:
+				due = group
+		# One request at a time: a body that is due (a new trail, or one kept 25 s) goes first, the head picture follows on the next tick.
+		if due is not None:
+			segments = due.segments[:-1]
+			kind, key, cut, drift = 'body', due.key, due.births[-1], due.drift
+		else:
+			segments, kind, key, cut, drift = heads, 'head', None, 0.0, (0.0, 0.0)
+		area, cells = QRectF(), set()
+		for segment in segments:
+			lineWidth, a, b = segment[4], segment[5], segment[6]
+			area = area.united(QRectF(min(a[0], b[0]), min(a[1], b[1]), abs(a[0] - b[0]), abs(a[1] - b[1])).adjusted(-lineWidth, -lineWidth, lineWidth, lineWidth))
+			self._cells(a, b, lineWidth, cells)
 		box = area.intersected(QRectF(0, 0, w, h)).adjusted(-2, -2, 2, 2).intersected(QRectF(0, 0, w, h))
 		if box.isEmpty():
 			return
-		self._pendingTrails = (box, area, len(segments), scale, time.perf_counter(), cells)
+		self._pendingTrails = (box, area, len(segments), scale, time.perf_counter(), cells, kind, key, cut, drift, now)
 		engine.requestTrails((w, h), scale, segments, (box.x(), box.y(), box.width(), box.height()))
+
+	def _dropBody(self, body):
+		"""A body leaves the screen: repaint where it was."""
+		off = body.offset
+		self._invalidateRuns(body.runs, off, body.area.translated(*off))
+
+	def _invalidateRuns(self, runs, offset, fallback):
+		for rect in runs:
+			self._invalidateViewRect(rect.translated(*offset))
+		if not runs:
+			self._invalidateViewRect(fallback)
+
+	def _slideBodies(self, now=None):
+		"""Carry each cached body by the whole pixels the air has moved it since it was drawn, repainting the strip it left and the one it enters
+		(the cells it covers, moved; a slide of one pixel dirties no more than the cells under the trail)."""
+		now = time.monotonic() if now is None else now
+		for body in self._bodies.values():
+			offset = body.slid(now)
+			if offset != body.offset:
+				self._invalidateRuns(body.runs, body.offset, body.area.translated(*body.offset))
+				body.offset = offset
+				self._invalidateRuns(body.runs, offset, body.area.translated(*offset))
 
 	def _trailsDone(self, image, timings):
 		pending, self._pendingTrails = self._pendingTrails, None
 		scene = self.view.scene()
 		if self._broken or scene is None or pending is None:
 			return
-		box, area, count, scale, started, cells = pending
+		box, area, count, scale, started, cells, kind, key, cut, drift, asked = pending
 		spent = (timings.get('render', 0.0) + timings.get('readback', 0.0)) / 1000.0
+		stats = self.trailStats
+		stats['bodies' if kind == 'body' else 'heads'] += 1
+		stats['bodyMs' if kind == 'body' else 'headMs'] += spent * 1000.0
+		ox, oy = timings.get('origin', (box.x(), box.y()))  # the RHI cuts its box out on a pixel boundary
+		placed = QRectF(ox, oy, image.width() / scale, image.height() / scale)  # what the picture's pixels really span
+		if kind == 'body':
+			# Held until the head picture cut against it arrives: showing it now would draw the old head's segments over it twice.
+			self._newBodies[key] = _Body(image, placed, cells, self._runs(cells), area, asked, drift, cut)
+			self._trailAt = 0.0
+			if self._firstTrails:
+				self._dump('trail-body-1', image)
+			return
 		self._trailGpu = spent if self._trailGpu == 0.0 else 0.5 * self._trailGpu + 0.5 * spent
 		before, self._trailRect = self._trailRect, area
 		beforeCells, self._trailCells = self._trailCells, cells
 		self._trailRuns = self._runs(cells)
 		self._trailFrame = image
-		ox, oy = timings.get('origin', (box.x(), box.y()))  # the RHI cuts its box out on a pixel boundary
-		self._trailBox = QRectF(ox, oy, image.width() / scale, image.height() / scale)  # what the picture's pixels really span
+		self._trailBox = placed
 		with _step('trails to pixmap'):
 			self._trailPixmap = QPixmap.fromImage(image)
 		if self._firstTrails:
@@ -533,6 +622,13 @@ class CloudSkyDriver(SkySource):
 			            f'thread side render {timings.get("render", 0):.0f} ms, readback {timings.get("readback", 0):.0f} ms, request to picture {(time.perf_counter() - started) * 1000:.0f} ms')
 		with _step('trails invalidate'):
 			self._trailPaintDue = True
+			for key, body in self._newBodies.items():
+				if (old := self._bodies.get(key)) is not None:
+					self._dropBody(old)
+				self._bodies[key] = body
+				body.offset = body.slid(time.monotonic())
+				self._invalidateRuns(body.runs, body.offset, body.area.translated(*body.offset))
+			self._newBodies = {}
 			self._invalidateCells(beforeCells | cells, before.united(area))
 
 	def _trailsEnded(self):
@@ -541,7 +637,20 @@ class CloudSkyDriver(SkySource):
 		self._trailRuns = []
 		self._trailPixmap = None
 		self._trailFrame = None
+		for body in self._bodies.values():
+			self._dropBody(body)
+		self._bodies, self._newBodies = {}, {}
 		self._invalidateCells(beforeCells, before)
+
+	def trailReport(self, reset: bool = True) -> dict:
+		"""What the trails cost the engine since the last report: renders by kind, engine milliseconds, per second (`LEVITY_CLOUD_GPU_LOG`, the paint bench)."""
+		stats = self.trailStats
+		seconds = max(1e-3, time.monotonic() - stats['since'])
+		report = {'seconds': seconds, 'bodies': stats['bodies'], 'heads': stats['heads'], 'bodyMs': stats['bodyMs'], 'headMs': stats['headMs'],
+		          'msPerSecond': (stats['bodyMs'] + stats['headMs']) / seconds}
+		if reset:
+			self.trailStats = {'bodies': 0, 'heads': 0, 'bodyMs': 0.0, 'headMs': 0.0, 'since': time.monotonic()}
+		return report
 
 	def _observePaint(self, seconds: float):
 		"""The view reports each paint's duration: the first one after a trail frame is what that frame cost."""
@@ -669,37 +778,43 @@ class CloudSkyDriver(SkySource):
 		return True
 
 	def _trailScene(self, scene) -> QRectF:
-		"""Where the trail picture goes, in scene coordinates."""
+		"""Where the head's trail picture goes, in scene coordinates."""
+		return self._sceneRect(scene, self._trailBox)
+
+	def _sceneRect(self, scene, b: QRectF) -> QRectF:
 		sr = scene.sceneRect()
 		kx, ky = sr.width() / max(1.0, self.width()), sr.height() / max(1.0, self.height())
-		b = self._trailBox
 		return QRectF(sr.x() + b.x() * kx, sr.y() + b.y() * ky, b.width() * kx, b.height() * ky)
 
 	def paintTrails(self, painter, rect) -> None:
-		"""The contrail picture over `rect`, only where the trails are (`_trailRuns`): the picture's box is mostly empty, and
-		blending an empty area costs as much as a full one."""
+		"""The contrail pictures over `rect`: each cached body where the air has carried it, then the head picture, only where the trails
+		are (the runs of cells): a picture's box is mostly empty, and blending an empty area costs as much as a full one."""
 		scene = self.view.scene()
-		pixmap = self._trailPixmap
-		if pixmap is None or scene is None or not self.o.get('contrails') or self._skyIsOff():
+		if scene is None or not self.o.get('contrails') or self._skyIsOff():
 			return
-		whole = self._trailScene(scene)
+		painter.save()
+		painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
+		for body in self._bodies.values():
+			dx, dy = body.offset
+			self._paintLayer(painter, rect, scene, body.pixmap, body.box.translated(dx, dy), [r.translated(dx, dy) for r in body.runs])
+		self._paintLayer(painter, rect, scene, self._trailPixmap, self._trailBox, self._trailRuns)
+		painter.restore()
+
+	def _paintLayer(self, painter, rect, scene, pixmap, box: QRectF, runs) -> None:
+		if pixmap is None:
+			return
+		whole = self._sceneRect(scene, box)
 		if whole.isEmpty():
 			return
 		sr = scene.sceneRect()
 		kx, ky = sr.width() / max(1.0, self.width()), sr.height() / max(1.0, self.height())
-		if self._trailRuns:
-			places = [QRectF(sr.x() + r.x() * kx, sr.y() + r.y() * ky, r.width() * kx, r.height() * ky) for r in self._trailRuns]
-		else:
-			places = [whole]
+		places = [QRectF(sr.x() + r.x() * kx, sr.y() + r.y() * ky, r.width() * kx, r.height() * ky) for r in runs] if runs else [whole]
 		sx, sy = pixmap.width() / whole.width(), pixmap.height() / whole.height()
-		painter.save()
-		painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
 		for place in places:
 			target = rect.intersected(place).intersected(whole)
 			if target.isEmpty():
 				continue
 			painter.drawPixmap(target, pixmap, QRectF((target.x() - whole.x()) * sx, (target.y() - whole.y()) * sy, target.width() * sx, target.height() * sy))
-		painter.restore()
 
 	# -- the sky glass looks at ---------------------------------------------------------------------------------
 
@@ -737,9 +852,12 @@ class CloudSkyDriver(SkySource):
 		except Exception as error:  # noqa: BLE001 - the stars are a nicety; never take the sky down
 			log.debug(f'stars: {error!r}')
 		p.restore()
-		if self._trailFrame is not None and self.o.get('contrails'):
-			b = self._trailBox
-			p.drawImage(QRectF(b.x() * pw / max(1, self.width()), b.y() * ph / max(1, self.height()), b.width() * pw / max(1, self.width()), b.height() * ph / max(1, self.height())), self._trailFrame)
+		if self.o.get('contrails'):
+			layers = [(body.image, body.box.translated(*body.offset)) for body in self._bodies.values()]
+			if self._trailFrame is not None:
+				layers.append((self._trailFrame, self._trailBox))
+			for picture, b in layers:
+				p.drawImage(QRectF(b.x() * pw / max(1, self.width()), b.y() * ph / max(1, self.height()), b.width() * pw / max(1, self.width()), b.height() * ph / max(1, self.height())), picture)
 		p.end()
 		first = self._grabbed is None
 		self._grabbed = _owned(image)

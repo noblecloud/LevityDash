@@ -807,10 +807,15 @@ vec2 CTA = vec2(0.0), CTB = vec2(0.0);
 float CTFA = 0.0, CTFB = 0.0, CTK = 0.01;  // the stroke's ends (px), the seconds since the aircraft passed each, km per pixel
 float CTHEFT = 1.0;
 const float CT_E = 0.15;  // km each stroke runs past a joint (skysource.CROSSFADE)
+// A trail is ~10 km up and the clouds' window is scaled for a layer of 1-3 km, so a trail's own kilometre is DIST of a window kilometre:
+// its size on screen is (km / CTK) pixels with CTK = window km per pixel / DIST. (`skysource.CONTRAIL_DIST`, which sizes the strokes.)
+const float CT_DIST = 0.25;
 
-// Half-width scale of the plume, km, from its age. (`skysource._trailSegments` sizes the stroke from the same formula.)
+// Half-width scale of the plume, km, from its age: a few metres fresh, ~40 m a minute on, ~150 m after five. Only air that is ice
+// supersaturated (SPREAD above 1.1, `upperair.look`/`airframes.spreadFrom`) lets it spread into a band, up to a km or two across.
+// (`skysource.ctWidth` is the same formula and sizes the stroke.)
 float ctWidth(float age) {
-    return (0.004 + 0.0024 * pow(age, 0.72) + 0.0002 * max(age - 40.0, 0.0)) * SPREAD;
+    return 0.004 + 0.0022 * pow(age, 0.72) * min(SPREAD, 1.0) + max(SPREAD - 1.1, 0.0) * 0.001 * pow(age, 0.9);
 }
 
 // Column optical depth of the trail at pixel f (fine: with the eroded edge and the wobble; the sun samples take the plain lumps).
@@ -824,12 +829,15 @@ float ctTau(vec2 f, bool fine) {
     float sig = max(lw * 0.75, CTK * 0.9);  // a core thinner than a pixel is widened to one and dimmed to match
     float roll = smoothstep(0.0, 15.0, age);
     float gap = WINGSPAN * 0.3925 + 0.00035 * age;  // the vortex pair's half gap
-    // The beads and puffs: the noise runs on the trail's own time, with a rate that follows the plume's width (a puff is about two widths long).
-    float q = 4.5 * pow(age + 2.0, 0.28);
+    // The beads and puffs sit in the trail's own frame: the noise runs on the moment each bit of air was laid down (T is the clock
+    // now, age is how long ago), which does not change as the trail ages, so the whole pattern drifts as one rigid shape and only
+    // widens and fades. Detail finer than the pixels can hold (`crisp`: the plume a few pixels across) is not drawn at all.
+    float q = (T - age) * 0.045;
+    float crisp = smoothstep(1.5, 7.0, lw / CTK);
     float u = xs / sig;
     int lines = (ENGINES >= 3 && roll < 1.0) ? 4 : 2;
     float prof = 0.0;
-    float wob = fine ? (vnoise(vec3(q * 0.7, 2.0, 3.0)) - 0.5) * 1.6 * lw * smoothstep(5.0, 60.0, age) : 0.0;
+    float wob = fine ? (vnoise(vec3(q * 0.7, 2.0, 3.0)) - 0.5) * 0.5 * lw * smoothstep(5.0, 60.0, age) * crisp : 0.0;
     for (int e = 0; e < 4; e++) {
         if (e >= lines) break;
         float sideSign = (e % 2 == 0) ? 1.0 : -1.0;
@@ -843,15 +851,15 @@ float ctTau(vec2 f, bool fine) {
     float thin = pow(0.004 / max(lw, 1e-4), 0.45) * (lw * 0.75 / sig);
     float k = 0.0;
     if (fine) {
-        float erode = (0.6 * smoothstep(5.0, 90.0, age) + 0.35 * smoothstep(0.5 * LIFE, LIFE, age)) * mix(0.35, 1.2, FLUFF);
-        float bil = billow(vec3(q * 1.6 + 4.0, u * 0.7, 5.3), 2);
+        float erode = (0.6 * smoothstep(5.0, 90.0, age) + 0.35 * smoothstep(0.5 * LIFE, LIFE, age)) * mix(0.35, 1.0, FLUFF) * 0.6 * crisp;
+        float bil = 1.0 - 0.6 * (1.0 - fbm(vec3(q * 1.3 + 4.0, u * 0.9, 5.3), 2));  // soft, never ridged: ridges read as hair or rings
         k = erode * (1.0 - bil) * 1.15;
         // The erosion is known before the puffs are (those cost three octaves): with the puffs at their largest, is anything left?
-        float most = prof * mix(1.0, 1.6, smoothstep(3.0, 35.0, age)) * thin;
+        float most = prof * mix(1.0, 1.6, smoothstep(3.0, 35.0, age) * crisp) * thin;
         if (most < 1.0 && max(most - k, 0.0) / max(1.0 - k, 0.25) * fade * 3.2 * CTHEFT < 0.004) return 0.0;
     }
-    float bead = fbm(vec3(q, u * 0.4, 1.7), fine ? 3 : 2);
-    float lump = mix(1.0, 0.1 + 1.8 * bead, smoothstep(3.0, 35.0, age));
+    float bead = fbm(vec3(q, u * 0.8, 1.7), fine ? 2 : 1);
+    float lump = mix(1.0, 0.55 + 0.9 * bead, smoothstep(3.0, 35.0, age) * crisp);
     float d = prof * lump * thin;
     if (fine) d = max(d - k, 0.0) / max(1.0 - k, 0.25);
     d *= fade;
@@ -864,7 +872,7 @@ void ctSetup(vec2 res, float span) {
     CTB = unpackPx(data4.z);
     CTFA = floor(data1.z / 4096.0);
     CTFB = data1.z - CTFA * 4096.0;
-    CTK = span / res.y;
+    CTK = span / res.y / CT_DIST;
     CTHEFT = mix(0.75, 1.15, smoothstep(20.0, 70.0, WINGSPAN * 1000.0)) * mix(1.1, 0.85, smoothstep(9.0, 12.5, CALT));
 }
 
@@ -886,7 +894,7 @@ bool ctCull(vec2 f) {
     float sig = max(lw * 0.75, CTK * 0.9);
     float roll = smoothstep(0.0, 15.0, age);
     float gap = WINGSPAN * 0.3925 + 0.00035 * age;
-    float wobMax = 0.8 * lw * smoothstep(5.0, 60.0, age);
+    float wobMax = 0.25 * lw * smoothstep(5.0, 60.0, age);
     int lines = (ENGINES >= 3 && roll < 1.0) ? 4 : 2;
     float prof = 0.0;
     for (int e = 0; e < 4; e++) {
@@ -898,7 +906,7 @@ bool ctCull(vec2 f) {
         prof += exp(-0.5 * x * x) * (lines == 4 ? 0.65 : 1.0);
     }
     float thin = pow(0.004 / max(lw, 1e-4), 0.45) * (lw * 0.75 / sig);
-    float raw = prof * mix(1.0, 1.6, smoothstep(3.0, 35.0, age)) * thin;
+    float raw = prof * 1.8 * thin;
     return raw < 1.0 && raw * fade * 3.2 * CTHEFT < 0.004;
 }
 

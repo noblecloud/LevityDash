@@ -46,7 +46,7 @@ BACKDROPS = {
 MARKS = (15, 60, 300)
 
 
-def plane(source, w, h, count=1, kind='A320', xStart=-3.4, xEnd=3.4, rows=(0.0,)):
+def plane(source, w, h, count=1, kind='A320', xStart=-3.4, xEnd=3.4, rows=(0.0,), step=12.0):
 	"""`count` trails across the window (one per `rows` entry), newest end left, as `SkySource.planes`."""
 	life = None
 	planes = []
@@ -57,7 +57,7 @@ def plane(source, w, h, count=1, kind='A320', xStart=-3.4, xEnd=3.4, rows=(0.0,)
 		span = source.o['clouds-span']
 		k = (span * 0.5) / max(1.0, source.o['contrail-reach'])
 		_, up = source._view()
-		ages = [i * 12.0 for i in range(0, 49)]
+		ages = [i * step for i in range(0, 49)]
 		for age in reversed(ages):
 			x = xStart + (xEnd - xStart) * age / ages[-1]
 			y = row + 0.12 * math.sin(age / 90.0)
@@ -79,6 +79,7 @@ def main():
 	parser.add_argument('--type', default='A320')
 	parser.add_argument('--humidity', type=float, default=0.9)
 	parser.add_argument('--bench', type=int, default=0)
+	parser.add_argument('--demo', default='', help='write a 1:1 window with three trails of different ages (young, mid, a spread one) to this PNG and stop')
 	args = parser.parse_args(_ARGV)
 	out = Path(args.out)
 	out.mkdir(parents=True, exist_ok=True)
@@ -104,6 +105,34 @@ def main():
 		return 1
 	print('engine:', box['info'].get('device'))
 	ground = groundImage(sw, sh)
+	if args.demo:
+		el, az = LIGHTS['sun-high']
+		source.inputs.update(BACKDROPS['clear'])
+		source.inputs['sun'] = 55.0
+		source.sunAz = source.facing + az - 180.0
+		box.clear()
+		thread.requestSky((sw, sh), source._skyData(sw, sh, 2), ground, f'ground-{sw}', 1.0, 0, 'demo')
+		QTimer.singleShot(120000, loop.quit)
+		loop.exec()
+		image = QImage(w, h, QImage.Format.Format_ARGB32_Premultiplied)
+		p = QPainter(image)
+		p.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
+		p.drawImage(QRectF(0, 0, w, h), box['image'])
+		# (humidity, row, step of the path's ages, x start, x end): a young trail, a persistent one, a spread band
+		for humidity, row, step, x0, x1 in ((0.7, -1.4, 8.0, -2.2, 2.6), (0.85, -0.3, 12.0, -3.2, 3.2), (0.99, 0.9, 30.0, -3.6, 3.6)):
+			source.o['contrail-humidity'] = humidity
+			segments = plane(source, w, h, 1, args.type, xStart=x0, xEnd=x1, rows=(row,), step=step)
+			box.clear()
+			thread.requestTrails((w, h), args.scale, segments, (0.0, 0.0, float(w), float(h)), 'demo')
+			QTimer.singleShot(120000, loop.quit)
+			loop.exec()
+			ox, oy = box['ttimings']['origin']
+			t = box['trails']
+			p.drawImage(QRectF(ox, oy, t.width() / args.scale, t.height() / args.scale), t)
+		p.end()
+		image.save(args.demo)
+		print('wrote', args.demo)
+		return 0
 	names = list(LIGHTS) if args.panels == 'all' else args.panels.split(',')
 	panels = []
 	first = True
@@ -183,6 +212,30 @@ def main():
 			alpha = np.frombuffer(image.constBits(), np.uint8).reshape(image.height(), image.bytesPerLine())[:, :image.width() * 4].reshape(image.height(), image.width(), 4)[:, :, 3]
 			print(f'bench: {count} trails, {len(segs)} segments, full window {w}x{h} at scale {args.scale}: median render {statistics.median(times[1:]):.1f} ms (min {min(times[1:]):.1f}); '
 			      f'picture {image.width()}x{image.height()}, {int((alpha > 0).sum())} px with alpha > 0, {int((alpha > 8).sum())} above 8/255', flush=True)
+	if args.bench:
+		# The cached design (`skydriver`): the head of every trail each tick, a body now and then. Rendered one request at a time as the driver does.
+		def timed(segs):
+			xs = [p for s in segs for p in (s[5][0], s[6][0])]
+			ys = [p for s in segs for p in (s[5][1], s[6][1])]
+			pad = 14
+			rect = (max(0.0, min(xs) - pad), max(0.0, min(ys) - pad), min(w, max(xs) + pad) - max(0.0, min(xs) - pad), min(h, max(ys) + pad) - max(0.0, min(ys) - pad))
+			runs = []
+			for n in range(7):
+				box.clear()
+				thread.requestTrails((w, h), args.scale, segs, rect, 'bench')
+				QTimer.singleShot(120000, loop.quit)
+				loop.exec()
+				runs.append(box['ttimings']['render'])
+			return statistics.median(runs[1:])
+		plane(source, w, h, args.bench, args.type, rows=(-1.2, -0.6, 0.0, 0.6, 1.7, 1.2))
+		groups = list(source._trailGroups(w, h))
+		heads = [seg for g in groups for seg in g.segments[-2:]]
+		headMs = timed(heads)
+		bodyMs = [timed(g.segments[:-2]) for g in groups]
+		cut = 25.0
+		perSecond = headMs * 1.5 + sum(bodyMs) / cut
+		print(f'cached: {len(groups)} trails; head picture ({len(heads)} segments) {headMs:.1f} ms x 1.5/s; bodies {", ".join(f"{m:.1f}" for m in bodyMs)} ms, each every {cut:.0f} s; '
+		      f'= {perSecond:.1f} ms of engine time per second (uncached: whole list per tick, see the bench line above x 1.5/s)', flush=True)
 	# the sheet: all panels at half size, in rows by backdrop
 	cols = len(names)
 	rows = len(panels) // cols

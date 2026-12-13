@@ -33,7 +33,7 @@ DEFAULTS = {
 	'cloud-realism': 0.0,  # 0..1, needs the light cache: silver-lined edges, glowing interiors, sky occlusion (no air shafts yet: a screen-space pass is planned)
 	'contrail-budget': 0.04,  # `cloud-gpu` only: the share of the GUI thread the contrail repaints may take; a slower repaint spaces the trail frames out
 	'contrail-gpu': 0.06,  # `cloud-gpu` only: the share of the GPU's time trail frames may take; a slower frame spaces the next ones out (at most 2.5 s)
-	'contrail-scale': 0.4,  # `cloud-gpu` only: the trail picture's size as a share of the window (times the display's pixel ratio)
+	'contrail-scale': 1.0,  # `cloud-gpu` only: the trail picture's size as a share of the window (times the display's pixel ratio); trails are a few pixels thin, so keep it 1
 	'cloud-gpu-delay': 20.0,  # `cloud-gpu` only: seconds after the board is shown before the context is made and the first frame drawn (0: at once)
 	'cloud-gpu-max': 1280.0,  # `cloud-gpu` only: the longer side of a cloud frame in pixels, whatever the window and `clouds-scale` say
 	'grid': False,  # a white rule on the sky, to see what the glass bends (dev aid)
@@ -52,6 +52,15 @@ KEYS = {
 }
 #: Contrail segments overlap by this many km at each joint and cross-fade (`clouds.frag` `CT_E`).
 CROSSFADE = 0.15
+#: A trail's own kilometre is this share of a window kilometre: the window is scaled for the clouds (1-3 km up) and a trail is ~10 km up, so it is
+#: drawn at 1/4 the size (`clouds.frag` `CT_DIST`). A fresh trail is then 1-2 px wide, a minute-old one ~4, a spread band tens.
+CONTRAIL_DIST = 0.25
+
+
+def ctWidth(age: float, spread: float = 1.0) -> float:
+	"""Half-width scale of a trail's plume in km, `age` seconds after the aircraft (`clouds.frag` `ctWidth`, the same formula). `spread` above 1.1
+	(only supersaturated air, `upperair.look`) lets it widen into a band; below that it stays a thin line however long it lasts."""
+	return 0.004 + 0.0022 * age ** 0.72 * min(spread, 1.0) + max(spread - 1.1, 0.0) * 0.001 * age ** 0.9
 
 #: Aircraft slots read for contrails.
 SLOTS = 10
@@ -213,6 +222,23 @@ def _smooth01(x: float) -> float:
 	return x * x * (3 - 2 * x)
 
 
+class TrailGroup:
+	"""One aircraft's contrail: its segments (`SkySource._trailSegments` tuples, oldest first), the birth of each one's older end on the trails' noise
+	clock (seconds; what the shader's noise runs on, so a bit of trail keeps its birth as it ages) and `drift`, how far the air carries the trail
+	on screen per second (px, x right and y down)."""
+	__slots__ = ('key', 'drift', 'segments', 'births')
+
+	def __init__(self, key, drift, segments, births):
+		self.key, self.drift, self.segments, self.births = key, drift, segments, births
+
+	def indexOf(self, cut: float, tolerance: float = 0.75):
+		"""The index of the segment whose older end was born at `cut` (a cached body ended there), or None when no segment starts there any more."""
+		for i, birth in enumerate(self.births):
+			if abs(birth - cut) <= tolerance:
+				return i
+		return None
+
+
 class SkySource(QObject):
 	"""What both sky drivers share: the forecast and aircraft inputs, the sun and wind, the shader's four vec4 for a cloud
 	frame (`_skyData`) and the contrail segments (`_trailSegments`). It owns no picture and no widget: `CloudSky` draws
@@ -234,6 +260,7 @@ class SkySource(QObject):
 		self._sources = {}
 		self._slots = {}
 		self._pathSeen = {}
+		self._origin = time.monotonic()  # the zero of the trails' noise clock (see `_trailGroups`)
 		self.frameSeconds = []
 		# Contrails move every frame while there are any: the cloud frame (one every ten seconds) moved them in jumps.
 		self._trailTimer = QTimer(self)
@@ -346,6 +373,7 @@ class SkySource(QObject):
 			if seen is None or seen[0] != path:
 				self._pathSeen[n] = seen = (path, now)
 			row['seen'] = seen[1]
+			row['slot'] = n
 			planes.append(row)
 		self.planes = planes
 		if planes and self.o.get('contrails'):
@@ -437,7 +465,13 @@ class SkySource(QObject):
 		"""Every contrail segment to draw, oldest aircraft first: `(data1, data2, data3, data4, line width, a, b)`, the
 		shader's four vec4 (mode 1) as tuples, the stroke's width in pixels and its two ends. The brush path strokes them
 		(`paintContrails`); the GPU path (`cloudgpu.renderTrails`) draws the same list, so the two cannot disagree."""
-		from LevityDash.lib.airframes import airframe, persistence
+		for group in self._trailGroups(w, h):
+			yield from group.segments
+
+	def _trailGroups(self, w, h):
+		"""The same segments grouped by aircraft: `TrailGroup`s, each with the birth (seconds on the trails' noise clock) of every segment's older end
+		and the speed the trail's air drifts at on screen. A trail is a rigid shape that slides: what a cache of it needs to know (`skydriver`)."""
+		from LevityDash.lib.airframes import airframe, persistence, spreadFrom
 		from LevityDash.lib.plugins.builtin.Aircraft import decodePath
 		now = time.monotonic()
 		pack = lambda p: min(4095, max(0, round(p[0] + 1024))) * 4096 + min(4095, max(0, round(p[1] + 1024)))
@@ -448,9 +482,12 @@ class SkySource(QObject):
 		# The trail drifts downwind as the clouds do (`WINDV * 0.03` km/s in the shader), scaled into the window by
 		# the same `k` as the aircraft positions. Without `k` the trail drifted 16 times too fast against the plane
 		# laying it (40 km reach), so it bent into a curve behind the plane and raced off the screen (Neal, 12-06).
-		drift = 0.03 * (0.3 + wind) * self.o['contrail-drift'] * k
+		# (And at CONTRAIL_DIST of it: a trail ten kilometres up crosses the sky a quarter as fast as a cloud at three.)
+		drift = 0.03 * (0.3 + wind) * self.o['contrail-drift'] * k * CONTRAIL_DIST
 		dx, dz = math.sin(toward) * drift, math.cos(toward) * drift
-		for plane in self.planes:
+		noiseNow = time.monotonic() - self._origin
+		span = self.o['clouds-span']
+		for planeIndex, plane in enumerate(self.planes):
 			altitudeFt = _number(plane.get('altitude')) or 0.0
 			altitude = altitudeFt * 0.0003048
 			# Upper-air weather (lib/upperair.py) sets how long this trail lasts and how fluffy it is; a flight's own
@@ -459,7 +496,7 @@ class SkySource(QObject):
 			jitter = (hash((str(plane.get('type') or ''), round((_number(plane.get('heading')) or 0.0) / 15.0))) % 2001) / 1000.0 - 1.0
 			trail = upperair.look(self.air, altitude * 1000.0, jitter)
 			if trail is None:
-				trail = upperair.Look(min(upperair.MAX_LIFE, persistence(altitude, self.o['contrail-humidity'])), 0.3, 1.0)
+				trail = upperair.Look(min(upperair.MAX_LIFE, persistence(altitude, self.o['contrail-humidity'])), 0.3, spreadFrom(self.o['contrail-humidity']))
 			life, fluff, spreadBy = trail.life, trail.fluff, trail.spread
 			if life <= 0 or altitude < 6.0:
 				continue
@@ -475,7 +512,7 @@ class SkySource(QObject):
 			for age, bearing, dist in points:
 				px = self._toWindow(bearing, dist, altitude, w, h)
 				# Drift since that point was laid down (screen y is down, the shader's z is up).
-				pixels.append((age, (px[0] + dx * age / self.o['clouds-span'] * h, px[1] - dz * age / self.o['clouds-span'] * h)))
+				pixels.append((age, (px[0] + dx * age / span * h, px[1] - dz * age / span * h)))
 			if heading is not None and knots:
 				ahead = knots * 0.000514 * newest[0] * k  # km in the window
 				rel = math.radians(heading - self.facing)
@@ -486,7 +523,7 @@ class SkySource(QObject):
 			# `contrail`): a butt-capped stroke leaves a gap on the outside of a bend and a doubled wedge on the inside, which drew as a tick
 			# at every joint. So a segment is never shorter than twice that, and its stroke runs CROSSFADE past each joint (the trail's own
 			# two ends stay as they are: `data3.w` flags them).
-			ext = CROSSFADE / self.o['clouds-span'] * h
+			ext = CROSSFADE / span * h * CONTRAIL_DIST
 			kept = [pixels[0]]
 			for point in pixels[1:-1]:
 				if math.hypot(point[1][0] - kept[-1][1][0], point[1][1] - kept[-1][1][1]) >= 2.0 * ext:
@@ -496,7 +533,10 @@ class SkySource(QObject):
 					kept.pop()
 				kept.append(pixels[-1])
 			pairs = [((ageB, b), (ageA, a)) for (ageB, b), (ageA, a) in zip(kept, kept[1:]) if ageA < life and abs(a[0] - b[0]) + abs(a[1] - b[1]) >= 0.5]
+			group = TrailGroup(plane.get('slot', planeIndex), (dx / span * h, -dz / span * h), [], [])
+			spreadQ = 0.6 + 0.3 * min(9, max(0, round((spreadBy - 0.6) / 0.3)))  # what the shader is told
 			for index, ((ageB, b), (ageA, a)) in enumerate(pairs):
+				birth = noiseNow - ageB
 				ageB = min(ageB, life)
 				length = math.hypot(a[0] - b[0], a[1] - b[1])
 				ux, uy = (a[0] - b[0]) / length, (a[1] - b[1]) / length  # towards the newer end
@@ -514,6 +554,9 @@ class SkySource(QObject):
 					+ min(90, round(min(3.0, wind * self.o['contrail-drift']) * 30)))
 				packed, (low, mid, high, storm) = self._types(1)
 				d3 = (low, mid, high, storm + 2.0 * (int(head) + 2 * int(tail)))
-				d4 = (packed + 1000 * min(engines, 8) + 10000 * round(span_m), pack(a), pack(b), self.clock)
-				width = (span_m / 1000 * 0.4 + 0.00035 * ageB + 3.4 * spreadBy * (0.004 + 0.0024 * ageB ** 0.72 + 0.0002 * max(ageB - 40, 0))) / self.o['clouds-span'] * h  # half width: the plume's reach (clouds.frag ctWidth)
-				yield d1, d2, d3, d4, max(6.0, width * 2.0 + 4.0), a, b
+				d4 = (packed + 1000 * min(engines, 8) + 10000 * round(span_m), pack(a), pack(b), noiseNow)
+				width = (span_m / 1000 * 0.4 + 0.00035 * ageB + 3.4 * ctWidth(ageB, spreadQ)) / span * h * CONTRAIL_DIST  # half width: the plume's reach (clouds.frag ctWidth)
+				group.segments.append((d1, d2, d3, d4, max(6.0, width * 2.0 + 4.0), a, b))
+				group.births.append(birth)
+			if group.segments:
+				yield group

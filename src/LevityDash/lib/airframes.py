@@ -44,3 +44,9 @@ def persistence(altitude_km: float, humid: float = 0.5) -> float:
 		return 0.0
 	cold = min(1.0, (altitude_km - 7.5) / 3.5)
 	return (8.0 + 100.0 * cold) * (0.3 + 6.0 * humid ** 2)
+
+
+def spreadFrom(humid: float) -> float:
+	"""The width multiplier of a trail when only the constant `contrail-humidity` (0..1) is known: 1 (thin, however long it lasts) until
+	the air is nearly ice-saturated, then 1.2 to 3 (a spreading band, what `upperair.look` gives for supersaturated air). Rare by design."""
+	return 1.0 if humid < 0.85 else 1.2 + 1.8 * min(1.0, (humid - 0.85) / 0.15)

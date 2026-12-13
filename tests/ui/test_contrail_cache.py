@@ -1,0 +1,165 @@
+"""Contrails seen from far away, drifting rigidly, drawn once (`canvas/skysource.py` `ctWidth`, `_trailGroups`; `canvas/skydriver.py` bodies)."""
+import time
+
+import pytest
+
+from LevityDash.lib.airframes import spreadFrom
+from LevityDash.lib.ui.frontends.PySide.canvas import skysource
+from LevityDash.lib.ui.frontends.PySide.canvas.skysource import CONTRAIL_DIST, SkySource, TrailGroup, ctWidth
+
+PATH = ';'.join(f'{age}:90:{round(2 + age / 15, 2)}' for age in (300, 240, 180, 120, 90, 60, 30, 0))
+
+
+def _source(humidity=0.6):
+	source = SkySource(None)
+	source.air = None
+	source.o['contrails'] = True
+	source.o['contrail-humidity'] = humidity
+	source.planes = [{'path': PATH, 'type': 'A320', 'category': '', 'altitude': 36000, 'heading': 90, 'speed': 450, 'seen': time.monotonic(), 'slot': 3}]
+	return source
+
+
+def test_a_trail_is_drawn_as_far_away():
+	km = skysource.DEFAULTS['clouds-span'] / 800 / CONTRAIL_DIST  # a pixel of the window, in trail kilometres
+	assert 2 * ctWidth(0.0) / km < 2.0, 'a fresh trail is a pixel or two wide'
+	assert 2 * ctWidth(60.0) / km < 6.0, 'a minute on, a few pixels'
+	assert ctWidth(300.0) / km < 8.0
+
+
+def test_only_ice_supersaturated_air_spreads():
+	assert ctWidth(900.0, 1.0) < 0.35 and ctWidth(900.0, 0.7) < 0.35, 'dry air: thin however long it lasts'
+	assert ctWidth(900.0, 3.0) > 3 * ctWidth(900.0, 1.0), 'supersaturated: a band'
+	assert spreadFrom(0.6) == 1.0 and spreadFrom(0.8) == 1.0
+	assert spreadFrom(1.0) == pytest.approx(3.0) and spreadFrom(0.9) > 1.1
+
+
+def test_births_do_not_move_as_the_trail_ages():
+	"""The noise runs on the moment a bit of air was laid down, so the pattern is a rigid shape: waiting does not change any birth."""
+	source = _source(0.9)  # (a life long enough that no segment is clipped to it)
+	first = list(source._trailGroups(1280, 800))
+	assert len(first) == 1 and first[0].key == 3 and len(first[0].segments) >= 3
+	source.planes[0]['seen'] -= 40.0  # 40 seconds later, the same report
+	source._origin -= 40.0
+	later = list(source._trailGroups(1280, 800))[0]
+	for b in later.births[:-1]:  # (the oldest segments may have run out of life meanwhile, and the plane has flown on: a new head)
+		assert any(abs(a - b) < 0.5 for a in first[0].births), b
+	# What the shader is told about the clock (`data4.w`) minus a segment's age is that birth.
+	d1, d4 = later.segments[0][0], later.segments[0][3]
+	ageB = int(d1[2]) % 4096
+	assert d4[3] - ageB == pytest.approx(later.births[0], abs=1.0)
+	assert later.drift[0] != 0.0 or later.drift[1] != 0.0
+
+
+def test_a_group_finds_where_a_body_ended():
+	group = TrailGroup(1, (0.0, 0.0), [None] * 4, [10.0, 20.0, 31.0, 40.0])
+	assert group.indexOf(31.4) == 2 and group.indexOf(25.0) is None
+
+
+@pytest.fixture
+def driver(monkeypatch):
+	from PySide6.QtGui import QBrush, QColor, QImage
+	from PySide6.QtWidgets import QApplication, QGraphicsScene, QGraphicsView
+	from LevityDash.lib.ui.frontends.PySide.canvas.skydriver import CloudSkyDriver
+
+	class Scene(QGraphicsScene):
+		skyLayer = None
+		skyOff = False
+
+		def backdrop(self):
+			return QBrush(QColor(20, 60, 160))
+
+	scene = Scene(0, 0, 1280, 800)
+	view = QGraphicsView(scene)
+	view.resize(1280, 800)
+	view.show()
+	QApplication.processEvents()
+	sky = CloudSkyDriver(view)
+	sky._begun.stop()
+	sky._ready, sky._picture = True, QImage(4, 4, QImage.Format.Format_RGBA8888_Premultiplied)
+	sky.o['contrails'] = True
+	sky.o['contrail-humidity'] = 0.6
+	sky.air = None
+	sky.planes = _source().planes
+
+	class Engine:
+		trailsBusy = False
+
+		def __init__(self):
+			self.requests = []
+
+		def requestTrails(self, window, scale, segments, box, session=None):
+			self.requests.append((list(segments), box, scale))
+			self.trailsBusy = True
+			return True
+
+	engine = Engine()
+	monkeypatch.setattr(sky, '_engine', lambda: engine)
+	yield sky, engine
+	sky._inputsTimer.stop()
+	sky._trailTimer.stop()
+	view.close()
+
+
+def _answer(sky, engine):
+	"""The engine's picture for the last request, as the thread would hand it back."""
+	from PySide6.QtGui import QImage
+	segments, box, scale = engine.requests[-1]
+	image = QImage(max(1, round(box[2] * scale)), max(1, round(box[3] * scale)), QImage.Format.Format_RGBA8888_Premultiplied)
+	image.fill(0)
+	engine.trailsBusy = False
+	sky._trailsDone(image, {'render': 2.0, 'readback': 0.5, 'origin': (box[0], box[1])})
+
+
+def test_the_body_is_drawn_once_then_only_the_head(driver):
+	sky, engine = driver
+	sky._makeTrails()
+	body, _, _ = engine.requests[-1]
+	assert sky.trailReport(False)['bodies'] == 0
+	_answer(sky, engine)
+	assert sky.trailReport(False)['bodies'] == 1 and 3 in sky._newBodies and not sky._bodies, 'held until the head cut against it arrives'
+	sky._makeTrails()
+	head, _, _ = engine.requests[-1]
+	assert 0 < len(head) < len(body), 'the head is the newest segment(s) only'
+	_answer(sky, engine)
+	assert 3 in sky._bodies and not sky._newBodies and sky._trailPixmap is not None
+	assert sky.trailReport(False)['heads'] == 1
+	# Ticks go on: head pictures only, the body stays as it was drawn.
+	for _ in range(5):
+		sky._makeTrails()
+		assert len(engine.requests[-1][0]) == len(head)
+		_answer(sky, engine)
+	report = sky.trailReport()
+	assert report['bodies'] == 1 and report['heads'] == 6
+
+
+def test_the_body_slides_with_the_air_and_is_drawn_again_after_a_while(driver):
+	from LevityDash.lib.ui.frontends.PySide.canvas import skydriver
+	sky, engine = driver
+	sky.o['contrail-drift'] = 3.0  # a stiff wind, so that a short wait moves it
+	sky._makeTrails(); _answer(sky, engine); sky._makeTrails(); _answer(sky, engine)
+	body = sky._bodies[3]
+	assert body.offset == (0, 0)
+	vx, vy = body.drift
+	sky._slideBodies(body.t0 + 30.0)
+	assert body.offset == (round(vx * 30.0), round(vy * 30.0)) and body.offset != (0, 0) or abs(vx) + abs(vy) < 0.05
+	# Not yet due: a head picture. Due after BODY_REFRESH seconds: the body again.
+	sky._makeTrails()
+	assert len(engine.requests[-1][0]) < len(sky._bodies[3].image.size().toTuple()) + 99
+	_answer(sky, engine)
+	body.t0 -= skydriver.BODY_REFRESH + 1.0
+	count = len(engine.requests[-1][0])
+	sky._makeTrails()
+	assert len(engine.requests[-1][0]) > count, 'the whole body, drawn again'
+	_answer(sky, engine)
+	assert sky._newBodies[3] is not body
+	sky._makeTrails(); _answer(sky, engine)
+	assert sky._bodies[3] is not body, 'swapped in with the head picture cut against it'
+
+
+def test_a_trail_that_leaves_takes_its_body_with_it(driver):
+	sky, engine = driver
+	sky._makeTrails(); _answer(sky, engine); sky._makeTrails(); _answer(sky, engine)
+	assert sky._bodies
+	sky.planes = []
+	sky._makeTrails()
+	assert not sky._bodies and sky._trailPixmap is None
