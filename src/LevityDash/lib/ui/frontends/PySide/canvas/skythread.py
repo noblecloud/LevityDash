@@ -255,9 +255,12 @@ class _Session:
 		self.light = self.lightImage = None  # the baked light cache over the noise tile (a canvas and its image) and when it was baked
 		self.noise = self.noiseImage = None  # the noise tile alone (baked once; a light bake reads it)
 		self.lightKey = None
+		self.lightData = None
 		self.lightWall = 0.0
 		self.lightClock = 0.0
 		self.lightMs = 0.0
+		self.baked = False  # the last _bakeLight call baked
+		self.bakes = 0
 
 	def release(self, painter) -> None:
 		for canvas in (self.scratch, self.accum, self.trailCanvas, self.light, self.noise):
@@ -436,7 +439,8 @@ class RhiWorker(_Worker):
 			self.driver.beginPaint(session.noise, cb)
 			self._fillNoise(data, QRectF(0, 0, *skydraw.NOISE_SIZE))
 			_endPaint(self.driver)
-		if session.lightKey != key or now - session.lightWall > self.LIGHT_INTERVAL:
+		session.baked = False
+		if skydraw.rebakeDue(session.lightData, data, session.lightKey, now - session.lightWall, self.LIGHT_INTERVAL):
 			started = time.perf_counter()
 			self.driver.beginPaint(session.light, cb)
 			self.painter.resetTransform()
@@ -446,13 +450,17 @@ class RhiWorker(_Worker):
 			self.painter.setFillStyle(self.active)
 			self.painter.fillRect(QRectF(0, 0, *skydraw.LIGHT_SIZE))
 			self._fillNoise(data, QRectF(0, skydraw.LIGHT_SIZE[1], *skydraw.NOISE_SIZE))
-			# The second page (illuminated mass, light from below) reads the noise tile too and goes under the copy of it.
-			skydraw.setSkyData(self.active, skydraw.bakeData2(data, self.flip))
-			self.painter.setFillStyle(QCanvasImagePattern(session.noiseImage, 0.0, 0.0, float(skydraw.NOISE_SIZE[0]), float(skydraw.NOISE_SIZE[1])))
-			self.painter.setFillStyle(self.active)
-			self.painter.fillRect(QRectF(0, skydraw.PAGE2_ROW, *skydraw.LIGHT_SIZE))
+			if skydraw.lightRequest(data):
+				# The second page (illuminated mass, light from below) reads the noise tile too and goes under the copy of it.
+				# Only the realism pack reads it, so at realism 0 it is not drawn.
+				skydraw.setSkyData(self.active, skydraw.bakeData2(data, self.flip))
+				self.painter.setFillStyle(QCanvasImagePattern(session.noiseImage, 0.0, 0.0, float(skydraw.NOISE_SIZE[0]), float(skydraw.NOISE_SIZE[1])))
+				self.painter.setFillStyle(self.active)
+				self.painter.fillRect(QRectF(0, skydraw.PAGE2_ROW, *skydraw.LIGHT_SIZE))
 			_endPaint(self.driver)
-			session.lightKey, session.lightWall, session.lightClock = key, now, data[3][3]
+			session.lightKey, session.lightData, session.lightWall, session.lightClock = key, data, now, data[3][3]
+			session.baked = True
+			session.bakes += 1
 			session.lightMs = (time.perf_counter() - started) * 1000  # recording only: the GPU runs it with the frame
 		return session.lightImage
 
@@ -514,8 +522,8 @@ class RhiWorker(_Worker):
 		session.frames += 1
 		self.frames += 1
 		timings = {'record': (painted - started) * 1000, 'render': (waited - started) * 1000, 'readback': (done - waited) * 1000}
-		if light is not None:
-			timings['light'] = session.lightMs
+		if light is not None and session.baked:
+			timings['light'] = session.lightMs  # only on a frame that rebaked, so a report counts the rebakes
 		cloudgpu._note({'render': timings['render'], 'readback': timings['readback']})
 		self.sky.emit(image, timings)
 

@@ -7,7 +7,7 @@ from PySide6.QtCanvasPainter import QCanvasImagePattern, QCanvasPainter
 from PySide6.QtCore import QRectF
 from PySide6.QtGui import QVector4D
 
-__all__ = ['withoutLight', 'setSkyData', 'strokeSegments', 'drawGroundAndClouds', 'blendImage', 'LIGHT_SIZE', 'NOISE_SIZE', 'ATLAS_SIZE', 'noiseData', 'bakeData2', 'PAGE2_ROW', 'lightRequest', 'lightKey', 'bakeData', 'frameData']
+__all__ = ['withoutLight', 'setSkyData', 'strokeSegments', 'drawGroundAndClouds', 'blendImage', 'LIGHT_SIZE', 'NOISE_SIZE', 'ATLAS_SIZE', 'noiseData', 'bakeData2', 'PAGE2_ROW', 'lightRequest', 'lightKey', 'rebakeDue', 'bakeData', 'frameData']
 
 #: The light cache's picture (see the header of shaders/clouds.frag): 96 x 48 x 96 voxels per layer, two layers.
 LIGHT_SIZE = (1152, 768)
@@ -36,11 +36,41 @@ def withoutLight(data):
 	return (d1[0], d1[1], d1[2], d1[3] % 100000), d2, d3, d4
 
 
+#: Seconds a changed weather key waits before it bakes again (a structural change, a jump of a cover or of the sun does not wait).
+MIN_REBAKE = 15.0
+#: A cover that moves by more than this, or a sun by more than JUMP_SUN degrees, since the last bake, bakes at once.
+JUMP_COVER, JUMP_SUN = 0.25, 2.0
+#: The wind angle's bucket (radians) and the covers' (the wind's speed is not in the key: the shader follows the drift from the cache age).
+WIND_BUCKET, COVER_BUCKET = 0.3, 0.1
+
+
 def lightKey(data):
-	"""What a baked cache depends on: the view, the sun (to a quarter degree), the wind, the covers and cloud types. Not the clock or the clear window."""
+	"""What a baked cache depends on, as `(structure, weather)`: the view, the flags and the cloud types (a change of these bakes at
+	once), then the sun (a quarter degree), the wind's angle (0.3 rad) and the covers (0.1), coarse so gusty live data does not rebake
+	every frame. Not the wind's speed, the clock or the clear window."""
 	d1, d2, d3, d4 = data
-	return (round(d1[0]), round(d1[1]), int(d1[3] % 100000), int(d1[3] // 100000) & ~FLAG_FLIP, int(d4[0]) % 100, round(math.degrees(d2[0]) * 4), round(math.degrees(d2[1]) * 4),
-	        round(d2[2], 1), round(d2[3], 1), round(d3[0] * 50), round(d3[1] * 50), round(d3[3] * 20), int(d4[0] // 100) % 10 == 0 and round(d1[2], 1))
+	structure = (round(d1[0]), round(d1[1]), int(d1[3] % 100000), int(d1[3] // 100000) & ~FLAG_FLIP, int(d4[0]) % 100, int(d4[0] // 100) % 10 == 0 and round(d1[2], 1))
+	weather = (round(math.degrees(d2[0]) * 4), round(math.degrees(d2[1]) * 4), round(d2[2] / WIND_BUCKET),
+	           round(d3[0] / COVER_BUCKET), round(d3[1] / COVER_BUCKET), round(d3[3] / COVER_BUCKET))
+	return structure, weather
+
+
+def rebakeDue(last, data, lastKey, since: float, interval: float = 60.0, minimum: float = MIN_REBAKE) -> bool:
+	"""Whether the cache wants baking: `last` is the data of the previous bake (None: never), `lastKey` its key, `since` the seconds
+	since. Never baked, a changed structure, or `interval` seconds: yes. A changed weather key: only after `minimum` seconds, unless a
+	cover moved by more than `JUMP_COVER` or the sun by more than `JUMP_SUN` degrees."""
+	if last is None or lastKey is None:
+		return True
+	key = lightKey(data)
+	if key[0] != lastKey[0] or since > interval:
+		return True
+	if key[1] == lastKey[1]:
+		return False
+	if since >= minimum:
+		return True
+	covers = max(abs(data[2][i] - last[2][i]) for i in range(3))
+	sun = max(abs(math.degrees(data[1][i] - last[1][i])) for i in (0, 1))
+	return covers > JUMP_COVER or sun > JUMP_SUN
 
 
 def bakeData(data, flip: bool = False):

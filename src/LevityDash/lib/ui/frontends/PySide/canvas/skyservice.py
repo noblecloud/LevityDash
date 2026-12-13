@@ -144,8 +144,9 @@ class Engine(QObject):
 		self.inflight = {'sky': None, 'trails': None}
 
 	def _note(self, kind: str, timings: dict, written: float, started: float) -> None:
+		# 'light' is present only on a frame that rebaked the light cache, so its count in the report is the rebake count.
 		for name, value in (('render', timings.get('render', 0.0)), ('readback', timings.get('readback', 0.0)), ('ring', written),
-		                    ('request-to-notice', (time.perf_counter() - started) * 1000)):
+		                    ('request-to-notice', (time.perf_counter() - started) * 1000), *((('light', timings['light']),) if 'light' in timings else ())):
 			total, count = self.sums.get(f'{kind}-{name}', (0.0, 0))
 			self.sums[f'{kind}-{name}'] = (total + value, count + 1)
 

@@ -1,4 +1,6 @@
 """The cloud sky's light cache: the flags the host packs into the shader's data and what the bake and frame data make of them."""
+import math
+
 from LevityDash.lib.ui.frontends.PySide.canvas import skydraw
 
 BASE = ((640.0, 400.0, 1.3, 50125.0), (0.3, 0.7, 1.2, 1.0), (0.4, 0.1, 0.1, 0.0), (2.0 + 100 * 2, 0.15, 0.09, 12.5))
@@ -95,3 +97,42 @@ def test_noise_tile_frames_use_the_tile_build_of_the_shader():
 	worker.brush, worker.tileBrush = 'plain', None
 	assert worker._brushFor(withFlags(0.6)) == 'plain'
 	assert worker._brushFor(BASE) == 'plain'
+
+
+def moved(data, wind=0.0, cover=0.0, sun=0.0, speed=0.0):
+	d1, d2, d3, d4 = data
+	return d1, (d2[0], d2[1] + sun, d2[2] + wind, d2[3] + speed), (d3[0], d3[1] + cover, d3[2], d3[3]), d4
+
+
+def test_key_is_coarse_for_gusty_live_data():
+	a = withFlags(0.3)
+	assert skydraw.lightKey(a)[1] == skydraw.lightKey(moved(a, speed=0.8))[1]  # the wind's speed is not in the key
+	assert skydraw.lightKey(a) == skydraw.lightKey(moved(a, wind=0.04))
+	assert skydraw.lightKey(a) == skydraw.lightKey(moved(a, cover=0.03))
+	assert skydraw.lightKey(a) != skydraw.lightKey(moved(a, wind=0.4))
+	assert skydraw.lightKey(a) != skydraw.lightKey(moved(a, cover=0.15))
+
+
+def test_rebake_is_throttled_unless_the_sky_jumps():
+	a = withFlags(0.3)
+	key = skydraw.lightKey(a)
+	assert skydraw.rebakeDue(None, a, None, 0.0)
+	assert not skydraw.rebakeDue(a, moved(a, speed=1.0), key, 5.0)
+	changed = moved(a, cover=0.15)
+	assert skydraw.lightKey(changed) != key
+	assert not skydraw.rebakeDue(a, changed, key, 5.0)  # a new key inside 15 s waits
+	assert skydraw.rebakeDue(a, changed, key, 15.5)
+	assert skydraw.rebakeDue(a, moved(a, cover=0.3), key, 1.0)  # a cover jumped by more than 0.25
+	assert skydraw.rebakeDue(a, moved(a, sun=math.radians(2.5)), key, 1.0)
+	assert not skydraw.rebakeDue(a, moved(a, sun=math.radians(0.5)), key, 1.0)
+	assert skydraw.rebakeDue(a, a, key, 61.0)  # the interval
+	assert skydraw.rebakeDue(a, withFlags(0.4), key, 1.0)  # a structural change never waits
+
+
+def test_page_two_is_only_baked_with_realism():
+	assert not skydraw.lightRequest(withFlags(0.0))  # skythread._bakeLight skips the second page on this
+	assert skydraw.lightRequest(withFlags(0.1))
+	import inspect
+	from LevityDash.lib.ui.frontends.PySide.canvas import skythread
+	source = inspect.getsource(skythread.RhiWorker._bakeLight)
+	assert source.index('if skydraw.lightRequest(data):') < source.index('bakeData2')
