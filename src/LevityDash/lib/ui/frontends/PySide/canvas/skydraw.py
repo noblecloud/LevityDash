@@ -1,11 +1,52 @@
 """The drawing both Canvas Painter sky paths share: `CloudSky` (a widget's painter, inside a QRhiWidget frame) and the render
 thread's own `QCanvasPainter` (`skythread.py`, `RhiWorker`, no widget). Both stroke the same contrail segments and march the
 same custom brush, so the two cannot disagree. Nothing here makes a frame, a canvas or a thread; callers hand a painter in."""
-from PySide6.QtCanvasPainter import QCanvasPainter
+import math
+
+from PySide6.QtCanvasPainter import QCanvasImagePattern, QCanvasPainter
 from PySide6.QtCore import QRectF
 from PySide6.QtGui import QVector4D
 
-__all__ = ['setSkyData', 'strokeSegments', 'drawGroundAndClouds', 'blendImage']
+__all__ = ['withoutLight', 'setSkyData', 'strokeSegments', 'drawGroundAndClouds', 'blendImage', 'LIGHT_SIZE', 'lightRequest', 'lightKey', 'bakeData', 'frameData']
+
+#: The light cache's picture (see the header of shaders/clouds.frag): 96 x 48 x 96 voxels per layer, two layers.
+LIGHT_SIZE = (1152, 768)
+
+
+def lightRequest(data):
+	"""None, or the realism (0..1) when the frame's flags (`data1.w / 100000`, bit 0) ask for the light cache."""
+	flags = int(data[0][3] // 100000)
+	return (flags >> 2) / 10.0 if flags & 1 and int(data[3][0] // 100) % 10 in (0, 2) else None
+
+
+def withoutLight(data):
+	"""`data` with the light cache flags cleared (the own-context GL engine has no cache to read)."""
+	d1, d2, d3, d4 = data
+	if int(d1[3] // 100000) == 0 or int(d4[0] // 100) % 10 not in (0, 2):
+		return data
+	return (d1[0], d1[1], d1[2], d1[3] % 100000), d2, d3, d4
+
+
+def lightKey(data):
+	"""What a baked cache depends on: the view, the sun (to a quarter degree), the wind, the covers and cloud types. Not the clock or the clear window."""
+	d1, d2, d3, d4 = data
+	return (round(d1[0]), round(d1[1]), int(d1[3] % 100000), int(d4[0]) % 100, round(math.degrees(d2[0]) * 4), round(math.degrees(d2[1]) * 4),
+	        round(d2[2], 1), round(d2[3], 1), round(d3[0] * 50), round(d3[1] * 50), round(d3[3] * 20), int(d4[0] // 100) % 10 == 0 and round(d1[2], 1))
+
+
+def bakeData(data):
+	"""The same sky, as the shader's bake mode (3, or 4 where the frame is mode 0, which has wisps)."""
+	d1, d2, d3, d4 = data
+	mode = int(d4[0] // 100) % 10
+	return d1, d2, d3, (d4[0] + 100 * ((3 if mode == 2 else 4) - mode), d4[1], d4[2], d4[3])
+
+
+def frameData(data, flip: bool, age: float):
+	"""A frame's data with what the cache needs set: how the picture is stored (bit 1 of the flags) and the age of the bake (in
+	thousandths of the shader's T, x 4 above the wisp in `data1.z`)."""
+	d1, d2, d3, d4 = data
+	wisp = d1[2] % 4.0
+	return (d1[0], d1[1], wisp + 4.0 * max(0, round(age * 1000)), d1[3] + (200000.0 if flip else 0.0)), d2, d3, d4
 
 
 def setSkyData(brush, data) -> None:
@@ -32,14 +73,17 @@ def strokeSegments(painter, brush, segments) -> None:
 	painter.restore()
 
 
-def drawGroundAndClouds(painter, brush, rect: QRectF, ground, data, clouds: bool = True) -> None:
-	"""One opaque frame: the ground image over `rect`, then (`clouds`) the cloud shader over it (mode 2, premultiplied)."""
+def drawGroundAndClouds(painter, brush, rect: QRectF, ground, data, clouds: bool = True, light=None) -> None:
+	"""One opaque frame: the ground image over `rect`, then (`clouds`) the cloud shader over it (mode 2, premultiplied).
+	`light`: the baked light cache's image, set as the fill's pattern just before the brush so the shader reads it as `tex`."""
 	painter.resetTransform()
 	painter.setGlobalAlpha(1.0)
 	if ground is not None:
 		painter.drawImage(ground, rect)
 	if clouds:
 		setSkyData(brush, data)
+		if light is not None:
+			painter.setFillStyle(QCanvasImagePattern(light, 0.0, 0.0, float(LIGHT_SIZE[0]), float(LIGHT_SIZE[1])))
 		painter.setFillStyle(brush)
 		painter.fillRect(rect)
 

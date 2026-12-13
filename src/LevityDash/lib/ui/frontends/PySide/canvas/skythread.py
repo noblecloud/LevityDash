@@ -250,9 +250,14 @@ class _Session:
 		self.trailCanvas = None
 		self.trailSize = None
 		self.frames = 0
+		self.light = self.lightImage = None  # the baked light cache (a canvas and its image) and when it was baked
+		self.lightKey = None
+		self.lightWall = 0.0
+		self.lightClock = 0.0
+		self.lightMs = 0.0
 
 	def release(self, painter) -> None:
-		for canvas in (self.scratch, self.accum, self.trailCanvas):
+		for canvas in (self.scratch, self.accum, self.trailCanvas, self.light):
 			if canvas is not None:
 				try:
 					painter.destroyCanvas(canvas)
@@ -393,6 +398,33 @@ class RhiWorker(_Worker):
 		session.size = pixels
 		return True
 
+	#: Seconds before a baked light cache is baked again (the key below, a change of the view, the sun or the weather, bakes sooner).
+	LIGHT_INTERVAL = float(os.environ.get('LEVITY_CLOUD_LIGHT_INTERVAL', '60'))
+
+	def _bakeLight(self, session, data, cb):
+		"""Bake the layers' light into the session's cache picture when it is missing, stale or for another sky; returns its image.
+		Recorded into the frame being made (the caller has begun it), before the cloud pass that reads it."""
+		from PySide6.QtCanvasPainter import QCanvasOffscreenCanvas
+		key = skydraw.lightKey(data)
+		now = time.monotonic()
+		if session.light is None:
+			session.light = self.painter.createCanvas(QSize(*skydraw.LIGHT_SIZE), 1, QCanvasOffscreenCanvas.Flag(0))
+			session.light.setFillColor(QColor(0, 0, 0, 0))
+			session.lightImage = self.painter.addImage(session.light)
+			session.lightKey = None
+		if session.lightKey != key or now - session.lightWall > self.LIGHT_INTERVAL:
+			started = time.perf_counter()
+			self.driver.beginPaint(session.light, cb)
+			self.painter.resetTransform()
+			self.painter.setGlobalAlpha(1.0)
+			skydraw.setSkyData(self.brush, skydraw.bakeData(data))
+			self.painter.setFillStyle(self.brush)
+			self.painter.fillRect(QRectF(0, 0, *skydraw.LIGHT_SIZE))
+			_endPaint(self.driver)
+			session.lightKey, session.lightWall, session.lightClock = key, now, data[3][3]
+			session.lightMs = (time.perf_counter() - started) * 1000  # recording only: the GPU runs it with the frame
+		return session.lightImage
+
 	@Slot(object)
 	def renderSky(self, job):
 		if self.rhi is None:
@@ -410,12 +442,18 @@ class RhiWorker(_Worker):
 				session.groundKey = job['groundKey']
 			alpha = 1.0 if (job['alpha'] >= 0.999 or grown or session.frames == 0) else max(0.05, min(1.0, job['alpha']))
 			rect = QRectF(0, 0, w, h)
+			data = job['data']
+			realism = skydraw.lightRequest(data)
 			cb = _beginOffscreenFrame(self.rhi)
 			self.driver.resetForNewFrame()
+			light = None
+			if realism is not None:
+				light = self._bakeLight(session, data, cb)
+				data = skydraw.frameData(data, self.flip, data[3][3] - session.lightClock)
 			with _Trace.step('rhi beginPaint scratch'):
 				self.driver.beginPaint(session.scratch, cb)
 			with _Trace.step('rhi record clouds'):
-				skydraw.drawGroundAndClouds(self.painter, self.brush, rect, session.groundImage, job['data'], True)
+				skydraw.drawGroundAndClouds(self.painter, self.brush, rect, session.groundImage, data, True, light)
 			with _Trace.step('rhi endPaint scratch'):
 				_endPaint(self.driver)
 			with _Trace.step('rhi beginPaint accum'):
@@ -436,6 +474,8 @@ class RhiWorker(_Worker):
 		session.frames += 1
 		self.frames += 1
 		timings = {'record': (painted - started) * 1000, 'render': (waited - started) * 1000, 'readback': (done - waited) * 1000}
+		if light is not None:
+			timings['light'] = session.lightMs
 		cloudgpu._note({'render': timings['render'], 'readback': timings['readback']})
 		self.sky.emit(image, timings)
 
@@ -528,7 +568,7 @@ class GlWorker(_Worker):
 	def renderSky(self, job):
 		started = time.perf_counter()
 		w, h = job['pixels']
-		image = cloudgpu.renderSky(w, h, job['data'], job['ground'], job['groundKey'], job['alpha'], job.get('debug', 0), job.get('session'))
+		image = cloudgpu.renderSky(w, h, skydraw.withoutLight(job['data']), job['ground'], job['groundKey'], job['alpha'], job.get('debug', 0), job.get('session'))
 		if image is None:
 			self.failed.emit('the cloud frame could not be drawn')
 			return

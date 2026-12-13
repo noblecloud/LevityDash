@@ -113,6 +113,7 @@ uniform vec2 uView;        // the target, pixels
 uniform float uScale;      // target pixels per `fragCoord` unit (1 for the clouds, a share of the window for trails)
 uniform float uHalf;       // trail strokes: half the stroke width in `fragCoord` units
 uniform vec2 uOrigin;      // trails: where the target's top left is in `fragCoord` units (a picture of the area the trails cover)
+uniform sampler2D tex;     // the brush path's light cache; the GL path never sets it (`skydraw.withoutLight` clears the flag)
 uniform sampler2D uGround; // the ground the clouds go over (clouds only)
 uniform int uHasGround;
 uniform int uDebug;        // 0 normal; 1 alpha as grey, 2 raw rgb, 3 NaN/Inf map, 4 ground only (cloudMain skipped); a probe aid

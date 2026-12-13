@@ -18,6 +18,14 @@ QC_INCLUDE "customfrag.glsl"
 // its ends in pixels ((x + 1024) * 4096 + y + 1024, head first), data1.z the seconds since the aircraft
 // passed each end (head * 4096 + tail), data2.w the contrail life and wind (life s * 1000 + speed * 100).
 // The clouds below the contrail are marched cheaply so they // hide it.
+//
+// Light cache (opt-in, `[Sky] cloud-light-cache`): modes 3 (overlay) and 4 (full sky) do not draw the sky but bake it a
+// volume of per-cell light for each raymarched layer, into a 1152 x 768 picture (a 96 x 48 x 96 voxel grid per layer, the
+// slices tiled 12 across; layer 1 below layer 0): R = optical depth towards the sun (/ 24), G = how much sky is visible
+// upwards, B = how open the cell is to its neighbours, A = the densest of the cell and its neighbours (the march skips cells
+// where it is 0). The next frame sets that picture as the fill's image pattern before this brush (so it is `tex`) and the march
+// reads it instead of tracing a ray to the sun at every step. In modes 0 and 2, data1.w / 100000 carries the flags (bit 0 cache
+// on, bit 1 picture stored bottom up, realism * 10 from bit 2 up) and data1.z / 4 the seconds-ish since the bake (1/1000 T).
 
 float hash13(vec3 p) {
     p = fract(p * 0.1031);
@@ -122,6 +130,17 @@ struct Layer {
 
 float CLEAR = 1.0;  // 0 at the camera, 1 outside the clear window (set in main)
 
+// Light cache state (see the header). Set in main().
+int CACHE = 0;
+bool CFLIP = false;
+float CDT = 0.0;      // T since the bake
+float REAL = 0.0;     // realism 0..1: forward lobe, sky occlusion, interior glow, air shafts
+vec2 CRES = vec2(1.0);
+float CSPAN = 5.0, CTILT = 0.0;
+vec3 CLO = vec3(0.0), CHI = vec3(1.0);  // the current layer's cache box, km
+const float CNX = 96.0, CNY = 48.0, CNZ = 96.0, CCOLS = 12.0, CLAYER_ROWS = 384.0;
+const vec2 CATLAS = vec2(1152.0, 768.0);
+
 Layer layerFor(int which) {
     Layer L;
     float storm = data3.w;
@@ -147,6 +166,45 @@ Layer layerFor(int which) {
     }
     L.extinction *= mix(1.0, 1.6, storm);
     return L;
+}
+
+// The box of sky a layer's cache covers: every point the view rays pass through inside the layer's slab, a little padded.
+void cacheBox(Layer L, out vec3 lo, out vec3 hi) {
+    float aspect = CRES.x / CRES.y;
+    vec3 fwd = vec3(0.0, cos(CTILT), sin(CTILT));
+    vec3 up = vec3(0.0, -sin(CTILT), cos(CTILT));
+    vec2 mn = vec2(1e9), mx = vec2(-1e9);
+    for (int i = 0; i < 8; i++) {
+        float ux = (float(i % 2) - 0.5) * aspect;
+        float uy = float((i / 2) % 2) - 0.5;
+        float plane = (i / 4 == 0) ? L.base : L.top;
+        vec3 ro = (vec3(ux, 0.0, 0.0) + uy * up) * CSPAN;
+        float t = max((plane - ro.y) / max(fwd.y, 0.05), 0.0);
+        vec2 xz = (ro + fwd * t).xz;
+        mn = min(mn, xz);
+        mx = max(mx, xz);
+    }
+    vec2 pad = (mx - mn) * 0.03 + 0.1;
+    lo = vec3(mn.x - pad.x, L.base, mn.y - pad.y);
+    hi = vec3(mx.x + pad.x, L.top, mx.y + pad.y);
+}
+
+vec4 cacheTile(int li, vec2 xy, float k) {
+    float col = mod(k, CCOLS);
+    float row = floor(k / CCOLS);
+    vec2 uv = (vec2(col * CNX, row * CNY + float(li) * CLAYER_ROWS) + xy + 0.5) / CATLAS;
+    if (CFLIP) uv.y = 1.0 - uv.y;
+    return texture(tex, uv);
+}
+
+// Trilinear read of the layer's cache at a world point (CLO/CHI must hold that layer's box).
+vec4 cacheAt(int li, vec3 p) {
+    p.xz += WINDV * (0.06 * CDT);
+    vec3 c = (p - CLO) / (CHI - CLO) * vec3(CNX, CNY, CNZ) - 0.5;
+    c = clamp(c, vec3(0.0), vec3(CNX - 1.0, CNY - 1.0, CNZ - 1.0));
+    float z0 = floor(c.z);
+    float z1 = min(z0 + 1.0, CNZ - 1.0);
+    return mix(cacheTile(li, c.xy, z0), cacheTile(li, c.xy, z1), c.z - z0);
 }
 
 float coverage(vec2 xz, Layer L) {
@@ -313,6 +371,58 @@ vec2 slab(vec3 rd, float base, float top) {
     return vec2(t0, t1);
 }
 
+// One voxel of the light cache (modes 3 and 4): where `f` (a pixel of the 1152 x 768 picture) lies in the layer's grid, what the
+// light is there. See the header for the channels.
+vec4 bakeVoxel(vec2 f, vec3 sunDir) {
+    int li = f.y >= CLAYER_ROWS ? 1 : 0;
+    vec2 loc = vec2(f.x, f.y - float(li) * CLAYER_ROWS);
+    float col = floor(loc.x / CNX);
+    float row = floor(loc.y / CNY);
+    float k = row * CCOLS + col;
+    if (k >= CNZ || col >= CCOLS) return vec4(0.0);
+    vec3 ijk = vec3(floor(loc.x) - col * CNX, floor(loc.y) - row * CNY, k);
+    Layer L = layerFor(li);
+    if (L.cover <= 0.0) return vec4(0.0);
+    cacheBox(L, CLO, CHI);
+    vec3 cell = (CHI - CLO) / vec3(CNX, CNY, CNZ);
+    vec3 p = CLO + (ijk + 0.5) * cell;
+    float thick = L.top - L.base;
+    float own = density(p, L, false);
+
+    // Optical depth towards the sun: the same reach as the old per-sample march (about 4-5 km along the ray), 8 steps instead of 5.
+    float stp = 0.12 * thick / 1.8 * 0.65;
+    float s = 0.0, od = 0.0;
+    for (int i = 0; i < 8; i++) {
+        od += density(p + sunDir * (s + stp * 0.5), L, i > 1) * stp;
+        s += stp;
+        stp *= 1.35;
+    }
+    float odSun = clamp(od * L.extinction / 24.0, 0.0, 1.0);
+
+    // Sky above: how much cloud lies straight up (the sky's own light is blocked by it).
+    float up = 0.0;
+    stp = 0.1 * thick / 1.8;
+    s = 0.0;
+    for (int i = 0; i < 3; i++) {
+        up += density(p + vec3(0.0, s + stp * 0.5, 0.0), L, true) * stp;
+        s += stp;
+        stp *= 1.8;
+    }
+    float vis = exp(-up * L.extinction * 0.6);
+
+    // Openness: the cloud within a few hundred metres on all six sides. A fold between lumps (dense all round) is dark,
+    // a bulge is open. Also the occupancy: the densest of the cell and its neighbours at half a cell.
+    vec3 dirs[6] = vec3[6](vec3(1, 0, 0), vec3(-1, 0, 0), vec3(0, 1, 0), vec3(0, -1, 0), vec3(0, 0, 1), vec3(0, 0, -1));
+    float around = 0.0, occ = own;
+    for (int i = 0; i < 6; i++) {
+        vec3 n = dirs[i];
+        occ = max(occ, density(p + n * cell * 0.5, L, true));
+        around += density(p + n * 0.12 * thick / 1.8, L, true) * 0.12 + density(p + n * 0.36 * thick / 1.8, L, true) * 0.24;
+    }
+    float open = exp(-around / 6.0 * L.extinction * 1.2);
+    return vec4(odSun, vis, open, clamp(occ * 4.0, 0.0, 1.0));
+}
+
 // Raymarch one layer; returns colour added, updates transmittance.
 vec3 march(vec3 rd, Layer L, int steps, float mu, vec3 sunDir, vec3 sunCol, vec3 ambTop, vec3 ambBot, float phase, inout float transmit) {
     vec3 acc = vec3(0.0);
@@ -329,47 +439,72 @@ vec3 march(vec3 rd, Layer L, int steps, float mu, vec3 sunDir, vec3 sunCol, vec3
     float jitter = fract(ign + floor(fract(T * 61.7) * 64.0) * 0.6180339887 + L.base * 0.37);
     float before = transmit;
     float t = t0 + jitter * dt;
-    bool coarse = true;
+    // With the light cache the march keeps its fine stride through empty air (a cell's occupancy tells it where to skip the
+    // density, so a thin, backlit filament is never stepped over) and reads the light per step instead of tracing to the sun.
+    bool useCache = CACHE == 1;
+    int li = L.kind >= 4 ? 1 : 0;
+    if (useCache) cacheBox(L, CLO, CHI);
+    bool coarse = !useCache;
     int empty = 0;
     for (int i = 0; i < 320; i++) {
         if (t > t1) break;
         vec3 p = RO + rd * t;
         FAR = smoothstep(3.0, 14.0, t);
-        float d = density(p, L, FAR > 0.85);
+        vec4 cv = vec4(0.0);
+        if (useCache) cv = cacheAt(li, p);
+        float d = (useCache && cv.a < 0.002) ? 0.0 : density(p, L, FAR > 0.85);
         // Crossing empty air at a coarse stride: on the first hit, step back and come in at the fine stride.
         if (d > 0.002 && coarse) { coarse = false; empty = 0; t = max(t0, t - dt * 2.5); continue; }
         if (d > 0.002) {
             empty = 0;
-            float od = 0.0;
-            float ls = 0.12 * (L.top - L.base) / 1.8;
-            // The light ray starts at a jittered place too: with a low sun its fixed steps lie almost flat across
-            // the layer and printed the same lumps' shadows as diagonal streaks (Neal, 12-06 "weird dark folds").
-            float lj = fract(jitter * 1.618 + float(i) * 0.38196);
-            vec3 lp = p - sunDir * ls * lj;
-            for (int k = 0; k < 5; k++) {
-                lp += sunDir * ls;
-                od += density(lp, L, true) * ls;
-                ls *= 1.7;
-            }
             float h = clamp((p.y - L.base) / (L.top - L.base), 0.0, 1.0);
+            float odE;  // optical depth towards the sun, extinction included
+            if (useCache) {
+                odE = cv.r * 24.0 * 0.8;  // calibrated against the per-sample march (the baked one reads a little denser)
+            } else {
+                float od = 0.0;
+                float ls = 0.12 * (L.top - L.base) / 1.8;
+                // The light ray starts at a jittered place too: with a low sun its fixed steps lie almost flat across
+                // the layer and printed the same lumps' shadows as diagonal streaks (Neal, 12-06 "weird dark folds").
+                float lj = fract(jitter * 1.618 + float(i) * 0.38196);
+                vec3 lp = p - sunDir * ls * lj;
+                for (int k = 0; k < 5; k++) {
+                    lp += sunDir * ls;
+                    od += density(lp, L, true) * ls;
+                    ls *= 1.7;
+                }
+                odE = od * L.extinction;
+            }
             vec3 Ls = vec3(0.0);
             float a = 1.0, b = 1.0, c = 1.0;
             for (int o = 0; o < 3; o++) {
-                Ls += sunCol * a * exp(-od * L.extinction * 0.45 * b) * mix(1.0 / PI4, phase, c);
+                Ls += sunCol * a * exp(-odE * 0.45 * b) * mix(1.0 / PI4, phase, c);
                 a *= 0.5; b *= 0.35; c *= 0.5;
+            }
+            if (useCache && REAL > 0.0) {
+                // Silver lining: a narrow forward lobe, strongest where the cloud is thin and the sun behind it.
+                float edge = exp(-d * L.extinction * 0.35);
+                Ls += sunCol * exp(-odE * 0.3) * hg(mu, 0.88) * 0.3 * REAL * edge;
+                // Interior glow: light that diffused in from the lit side through many bounces (it only fades slowly with depth).
+                Ls += sunCol * (1.0 / PI4) * 0.45 * REAL * exp(-odE * 0.08) * (1.0 - 0.6 * cv.b);
             }
             Ls *= mix(0.55, 1.0, 1.0 - exp(-d * 6.0)) * L.grey;
             // Crease occlusion (after cloud-surfing, MIT): one coarse density probe a little towards the viewer
             // and up. Dense there means cloud on several sides, a fold between lumps: its sky light dims to a
             // blue-grey. Thin there means a bulge: it keeps its light and catches a brighter rim of sun.
             float occ = 1.0;
-            if (L.kind != 2 && L.kind != 5) {
+            if (L.kind != 2 && L.kind != 5 && useCache) {
+                occ = mix(0.75, 1.0, cv.b);  // the cache's openness stands in for the probe
+                Ls *= mix(0.85, 1.08, occ);
+            } else if (L.kind != 2 && L.kind != 5) {
                 float po = 0.16 * (L.top - L.base);
                 float dB = density(p - rd * po + vec3(0.0, po * 0.4, 0.0), L, true);
                 occ = mix(0.6, 1.0, exp(-dB * 1.4));  // a soft dimming: at 0.28 the folds read as dark cuts (Neal, 12-06)
                 Ls *= mix(0.85, 1.08, occ);
             }
-            Ls += mix(ambBot, ambTop, h) * (0.55 + 0.45 * h) * mix(0.75, 1.0, L.grey) * occ;
+            vec3 amb = mix(ambBot, ambTop, h) * (0.55 + 0.45 * h) * mix(0.75, 1.0, L.grey) * occ;
+            if (useCache && REAL > 0.0) amb *= mix(1.0, 0.7 + 0.3 * cv.g, REAL);  // cloud overhead blocks the sky's own light
+            Ls += amb;
             float s = exp(-d * L.extinction * dt);
             acc += transmit * Ls * (1.0 - s);
             transmit *= s;
@@ -379,7 +514,7 @@ vec3 march(vec3 rd, Layer L, int steps, float mu, vec3 sunDir, vec3 sunCol, vec3
             t += coarse ? dt * 3.0 : dt;
             // Back to the coarse stride only after a run of empty fine samples: one empty sample inside an
             // eroded cloud used to send the ray striding over the thin shell beyond it, leaving pinholes.
-            if (!coarse && d <= 0.0 && ++empty >= 4) coarse = true;
+            if (!useCache && !coarse && d <= 0.0 && ++empty >= 4) coarse = true;
         }
     }
     // Far clouds fade into the horizon haze.
@@ -501,7 +636,15 @@ void main()
     LOWK = pk % 4;
     MIDK = (pk % 100 / 4) % 2;
     HIGHK = (pk % 100 / 8) % 4;
-    WISP = MODE == 0 ? data1.z : 0.0;
+    WISP = (MODE == 0 || MODE == 4) ? mod(data1.z, 4.0) : 0.0;
+    CRES = res;
+    if (MODE != 1) {
+        float cf = floor(data1.w / 100000.0);
+        CACHE = int(mod(cf, 2.0));
+        CFLIP = mod(floor(cf / 2.0), 2.0) > 0.5;
+        REAL = floor(cf / 4.0) / 10.0;
+        CDT = floor(data1.z / 4.0) * 0.001;
+    }
     // In contrail mode data2.w also carries the contrail life, fluffiness, spread and wind (see below).
     // Packed as life s * 10000 + fluff 0..9 * 1000 + spread 0..9 * 100 + wind speed * 30.
     float windSpeed = MODE == 1 ? mod(data2.w, 100.0) / 30.0 : data2.w;
@@ -527,6 +670,8 @@ void main()
     // the zenith so cloud sides show; `span` is the width of sky across the screen height, in km.
     float span = floor(view / 1000.0) / 10.0;
     float tilt = radians(mod(view, 1000.0) - 100.0);
+    CSPAN = span;
+    CTILT = tilt;
     vec3 fwd = vec3(0.0, cos(tilt), sin(tilt));
     vec3 up = vec3(0.0, -sin(tilt), cos(tilt));
     vec3 right = vec3(1.0, 0.0, 0.0);
@@ -537,6 +682,10 @@ void main()
     vec3 vrd = normalize(fwd + (uv.x * right + uv.y * up) * fov);
     float alt = RO.y;
     vec3 sunDir = normalize(vec3(sin(data2.x) * cos(data2.y), sin(data2.y), cos(data2.x) * cos(data2.y)));
+    if (MODE >= 3) {
+        fragColor = bakeVoxel(fragCoord, sunDir);
+        return;
+    }
     float mu = dot(vrd, sunDir);
     float sunAngle = acos(clamp(mu, -1.0, 1.0));
     float day = smoothstep(-0.10, 0.15, sunDir.y);
@@ -650,6 +799,32 @@ void main()
         }
     }
 
+    // Air shafts: sunlight scattered by the air between the camera and the lowest cloud deck, brightest where the sun reaches it through
+    // gaps. Each of a few points up the view ray looks where the sun ray crosses the deck's base and reads how much of the sun that
+    // spot lets through (the cache's sun optical depth in its bottom cells).
+    vec3 shaft = vec3(0.0);
+    if (CACHE == 1 && REAL > 0.0 && sunDir.y > 0.03 && (MODE == 0 || MODE == 2)) {
+        bool lowOn = low.cover > 0.0 && low.kind != 2;
+        Layer SL = lowOn ? low : mid;
+        int sli = lowOn ? 0 : 1;
+        if (SL.cover > 0.0) {
+            cacheBox(SL, CLO, CHI);
+            float tb = max((SL.base - RO.y) / rd.y, 0.0);
+            float jit = fract(52.9829189 * fract(dot(fragCoord, vec2(0.06711056, 0.00583715))) + fract(T * 61.7));
+            float lit = 0.0;
+            for (int q = 0; q < 8; q++) {
+                vec3 p = RO + rd * ((float(q) + jit) / 8.0 * tb);
+                vec3 entry = p + sunDir * ((SL.base - p.y) / sunDir.y);
+                bool inside = entry.x > CLO.x && entry.x < CHI.x && entry.z > CLO.z && entry.z < CHI.z;
+                lit += inside ? exp(-cacheAt(sli, vec3(entry.x, SL.base + 0.01, entry.z)).r * 24.0 * 0.45) : 0.6;
+            }
+            lit /= 8.0;
+            float sunLow = 1.0 - smoothstep(0.1, 0.5, sunDir.y);
+            float beams = smoothstep(0.5, 1.0, lit);  // only the light that gets through, so the shafts have edges
+            shaft = sunCol * beams * beams * (hg(mu, 0.5) * 0.8 + 0.1 / PI4) * tb * REAL * (0.03 + 0.07 * sunLow) * (1.0 - storm) * day;
+        }
+    }
+
     if (overlay) {
         cover = 1.0 - (1.0 - cover) * transmitLow;
         // The colour is normalised by the cover, so a thin cloud reads as its full colour; how bright that colour
@@ -658,7 +833,8 @@ void main()
         vec3 c = col / max(cover, 1e-4);
         c = vec3(1.0) - exp(-c * 1.4);
         c = pow(c, vec3(1.0 / 1.1));
-        fragColor = vec4(c * cover, cover) * globalAlpha;
+        vec3 sh = vec3(1.0) - exp(-shaft * 1.4);  // light only: it adds under the cloud's own alpha
+        fragColor = vec4(c * cover + sh * (1.0 - cover), cover) * globalAlpha;
         return;
     }
     // Sun disc, glow, 22-degree halo and lens ghosts, dimmed by the clouds in front.
@@ -680,6 +856,7 @@ void main()
         }
     }
 
+    col += shaft;
     col = vec3(1.0) - exp(-col * 1.4);
     col = pow(col, vec3(1.0 / 1.1));
     fragColor = vec4(col, 1.0) * globalAlpha;

@@ -28,6 +28,8 @@ COVER_GAIN = 0.45
 DEFAULTS = {
 	'clouds-fps': 0.1, 'clouds-drift': 0.01, 'clouds-clear': 0.15, 'clouds-scale': 0.2, 'clouds-span': 5.0, 'clouds-tilt': 25.0, 'clouds-wisp': 1.3,
 	'clouds-accumulate': 0.3, 'contrail-reach': 40.0, 'contrail-humidity': 0.6, 'contrail-drift': 1.0, 'contrail-fps': 3.0, 'glass-refresh': 300.0,
+	'cloud-light-cache': False,  # bake the layers' light into a small volume and read it in the march (rhi backend; much cheaper per frame)
+	'cloud-realism': 0.0,  # 0..1, needs the light cache: silver-lined edges, glowing interiors, sky occlusion, air shafts
 	'contrail-budget': 0.04,  # `cloud-gpu` only: the share of the GUI thread the contrail repaints may take; a slower repaint spaces the trail frames out
 	'contrail-scale': 0.5,  # `cloud-gpu` only: the trail picture's size as a share of the window
 	'cloud-gpu-delay': 20.0,  # `cloud-gpu` only: seconds after the board is shown before the context is made and the first frame drawn (0: at once)
@@ -84,6 +86,9 @@ def settings() -> dict:
 			log.warning('[Sky] sky-process is deprecated: its child froze the board when the frontend still had a widget syncing. Use cloud-gpu = true with cloud-gpu-host = service (skyservice.py)')
 		# `cloud-draw = false` keeps this layer (ground, stars, contrails, glass) but marches no clouds: no raymarch cost.
 		values['cloud-draw'] = _flag(os.environ.get('LEVITY_CLOUD_DRAW') or config.get('Sky', 'cloud-draw', fallback=None), True)
+		values['cloud-light-cache'] = _flag(os.environ.get('LEVITY_CLOUD_LIGHT_CACHE') or config.get('Sky', 'cloud-light-cache', fallback=None), False)
+		if os.environ.get('LEVITY_CLOUD_REALISM'):
+			values['cloud-realism'] = float(os.environ['LEVITY_CLOUD_REALISM'])
 		values['gpu-glass'] = _flag(os.environ.get('LEVITY_GPU_GLASS') or config.get('Sky', 'gpu-glass', fallback=None), False)
 		# Each card's GPU glass kept as a picture, redrawn only when the card or the sky picture changes (default on).
 		values['glass-card-cache'] = _flag(os.environ.get('LEVITY_GLASS_CARD_CACHE') or config.get('Sky', 'glass-card-cache', fallback=None), True)
@@ -400,7 +405,10 @@ class SkySource(QObject):
 		# The window closes as the sky fills: a hole in an overcast deck reads as a void (Neal, 12-06). Full
 		# window up to half cover, none at 90%, judged on the thickest layer.
 		clear *= 1.0 - _smooth01((max(low, mid, high) - 0.5) / 0.4)
-		return ((w, h, self.o['clouds-wisp'], self._viewCode()), (sunAz, sunEl, wind, self._windSpeed()),
+		view = self._viewCode()
+		if mode in (0, 2) and _flag(self.o.get('cloud-light-cache')):
+			view += 100000 * (1 + 4 * round(max(0.0, min(1.0, float(self.o.get('cloud-realism') or 0.0))) * 10))  # the light cache, see skydraw.lightRequest
+		return ((w, h, self.o['clouds-wisp'], view), (sunAz, sunEl, wind, self._windSpeed()),
 		        (low, mid, high, storm), (packed, clear, clear * 0.6, self.clock))
 
 	def _toWindow(self, bearing, distanceNm, altitude, w, h):
