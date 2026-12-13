@@ -21,6 +21,7 @@ import json
 from concurrent.futures import Future
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from threading import Thread
+from time import monotonic
 from urllib.error import URLError
 from urllib.parse import parse_qs, urlencode, urlparse
 from urllib.request import urlopen
@@ -29,47 +30,78 @@ from PySide6.QtCore import QBuffer, QByteArray, QObject, QRectF, Qt, Signal, Slo
 from PySide6.QtGui import QImage, QPainter
 
 
+def encodePng(image: QImage) -> bytes:
+	"""PNG bytes of ``image``. Pure ``QImage`` work, so it runs on the request thread and never holds up the GUI."""
+	data = QByteArray()
+	buffer = QBuffer(data)
+	buffer.open(QBuffer.OpenModeFlag.WriteOnly)
+	image.save(buffer, 'PNG')
+	buffer.close()
+	return bytes(data)
+
+
 class _Grabber(QObject):
-	"""Lives on the GUI thread; a request thread hands it a ``Future`` and waits on that."""
+	"""Lives on the GUI thread; a request thread hands it a ``Future`` and waits on that.
+
+	The GUI thread only does what needs the scene: ``QGraphicsScene.render`` or ``QWidget.grab`` into a ``QImage``. Scaling
+	to the requested size and the PNG encode (the larger part of the cost on a Retina window: 160 ms for 2880x1800) happen on
+	the request thread, since a ``QImage`` handed over and no longer touched here is safe there. A grab at most ``CACHE_S``
+	old answers a request again without painting (a burst of requests, or two clients polling together).
+	"""
 	requested = Signal(object)
+	CACHE_S = 1.0
 
 	def __init__(self, window):
 		super().__init__()
 		self.window = window
+		self._cache: dict = {}
 		self.requested.connect(self._grab, Qt.ConnectionType.QueuedConnection)
 
 	@Slot(object)
 	def _grab(self, job):
 		future, mode, scale = job
 		try:
-			future.set_result(self.graphs() if mode == 'graphs' else self.png(mode, scale))
+			future.set_result(self.graphs() if mode == 'graphs' else self.image(mode, scale))
 		except Exception as e:  # noqa: BLE001 - the caller reports it as a 500
 			future.set_exception(e)
 
 	def graphs(self) -> bytes:
 		return json.dumps(describeGraphs(self.window.view.scene()), indent=1, default=str).encode()
 
-	def png(self, mode: str, scale: float) -> bytes:
+	def image(self, mode: str, scale: float) -> tuple:
+		"""``(image, scale still to apply)`` for the request thread to finish. GUI thread only."""
+		now = monotonic()
+		self._cache = {k: v for k, v in self._cache.items() if now - v[0] < self.CACHE_S}
+		key = (mode, scale)
+		if key in self._cache:
+			return self._cache[key][1], self._cache[key][2]
 		if mode == 'window':
-			image = self.window.grab().toImage()
-			if scale != 1.0:
-				image = image.scaledToWidth(max(1, round(image.width() * scale)), Qt.TransformationMode.SmoothTransformation)
+			# the real window at its device size; the scale is applied off the GUI thread
+			image, left = self.window.grab().toImage(), scale
 		else:
 			from LevityDash.lib.ui.colors import theme
 			scene = self.window.view.scene()
 			rect = scene.sceneRect()
-			image = QImage((rect.size() * scale).toSize(), QImage.Format.Format_ARGB32)
+			image = QImage((rect.size() * scale).toSize(), QImage.Format.Format_RGB32)
 			image.fill(theme.color('background').QColor)
 			painter = QPainter(image)
 			painter.setRenderHint(QPainter.RenderHint.Antialiasing)
 			scene.render(painter, QRectF(image.rect()), rect)
 			painter.end()
-		data = QByteArray()
-		buffer = QBuffer(data)
-		buffer.open(QBuffer.OpenModeFlag.WriteOnly)
-		image.save(buffer, 'PNG')
-		buffer.close()
-		return bytes(data)
+			left = 1.0
+		self._cache[key] = (now, image, left)
+		return image, left
+
+	def png(self, mode: str, scale: float) -> bytes:
+		"""Everything on one thread (tests and tools that already stand on the GUI thread)."""
+		return finish(*self.image(mode, scale))
+
+
+def finish(image: QImage, scale: float) -> bytes:
+	"""Scale a window grab and encode it. No GUI-thread state is read, so any thread may call it."""
+	if scale != 1.0:
+		image = image.scaledToWidth(max(1, round(image.width() * scale)), Qt.TransformationMode.SmoothTransformation)
+	return encodePng(image)
 
 
 def _rect(rect) -> list:
@@ -201,7 +233,7 @@ def start(window, port: int, *, base: int | None = None, index: int = 0, ids: li
 			future: Future = Future()
 			grabber.requested.emit((future, mode, scale))
 			try:
-				self._send(200, future.result(timeout=20), 'image/png')
+				self._send(200, finish(*future.result(timeout=20)), 'image/png')
 			except Exception as e:  # noqa: BLE001
 				self._send(500, f'{type(e).__name__}: {e}'.encode())
 
