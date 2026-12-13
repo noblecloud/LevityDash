@@ -33,13 +33,13 @@ def test_only_ice_supersaturated_air_spreads():
 	assert spreadFrom(1.0) == pytest.approx(3.0) and spreadFrom(0.9) > 1.1
 
 
-def test_births_do_not_move_as_the_trail_ages():
+def test_births_do_not_move_as_the_trail_ages(monkeypatch):
 	"""The noise runs on the moment a bit of air was laid down, so the pattern is a rigid shape: waiting does not change any birth."""
 	source = _source(0.9)  # (a life long enough that no segment is clipped to it)
 	first = list(source._trailGroups(1280, 800))
 	assert len(first) == 1 and first[0].key == 3 and len(first[0].segments) >= 3
-	source.planes[0]['seen'] -= 40.0  # 40 seconds later, the same report
-	source._origin -= 40.0
+	real = time.monotonic
+	monkeypatch.setattr(time, 'monotonic', lambda: real() + 40.0)  # 40 seconds later, the same report
 	later = list(source._trailGroups(1280, 800))[0]
 	for b in later.births[:-1]:  # (the oldest segments may have run out of life meanwhile, and the plane has flown on: a new head)
 		assert any(abs(a - b) < 0.5 for a in first[0].births), b
@@ -110,33 +110,44 @@ def _answer(sky, engine):
 	sky._trailsDone(image, {'render': 2.0, 'readback': 0.5, 'origin': (box[0], box[1])})
 
 
+def _settle(sky, engine):
+	"""A new trail's three pictures: the whole trail (it shows at once), its body, then the head cut against the body."""
+	for _ in range(3):
+		sky._makeTrails()
+		_answer(sky, engine)
+
+
 def test_the_body_is_drawn_once_then_only_the_head(driver):
 	sky, engine = driver
 	sky._makeTrails()
-	body, _, _ = engine.requests[-1]
+	whole, _, _ = engine.requests[-1]
 	assert sky.trailReport(False)['bodies'] == 0
+	_answer(sky, engine)
+	assert sky.trailReport(False)['heads'] == 1 and sky._trailPixmap is not None and not sky._bodies, 'a new trail is on screen after its first picture'
+	sky._makeTrails()
+	body, _, _ = engine.requests[-1]
 	_answer(sky, engine)
 	assert sky.trailReport(False)['bodies'] == 1 and 3 in sky._newBodies and not sky._bodies, 'held until the head cut against it arrives'
 	sky._makeTrails()
 	head, _, _ = engine.requests[-1]
-	assert 0 < len(head) < len(body), 'the head is the newest segment(s) only'
+	assert 0 < len(head) < len(whole) and len(body) + len(head) <= len(whole) + 1, 'the head is the newest segment(s) only'
 	_answer(sky, engine)
 	assert 3 in sky._bodies and not sky._newBodies and sky._trailPixmap is not None
-	assert sky.trailReport(False)['heads'] == 1
+	assert sky.trailReport(False)['heads'] == 2
 	# Ticks go on: head pictures only, the body stays as it was drawn.
 	for _ in range(5):
 		sky._makeTrails()
 		assert len(engine.requests[-1][0]) == len(head)
 		_answer(sky, engine)
 	report = sky.trailReport()
-	assert report['bodies'] == 1 and report['heads'] == 6
+	assert report['bodies'] == 1 and report['heads'] == 7
 
 
 def test_the_body_slides_with_the_air_and_is_drawn_again_after_a_while(driver):
 	from LevityDash.lib.ui.frontends.PySide.canvas import skydriver
 	sky, engine = driver
 	sky.o['contrail-drift'] = 3.0  # a stiff wind, so that a short wait moves it
-	sky._makeTrails(); _answer(sky, engine); sky._makeTrails(); _answer(sky, engine)
+	_settle(sky, engine)
 	body = sky._bodies[3]
 	assert body.offset == (0, 0)
 	vx, vy = body.drift
@@ -156,10 +167,14 @@ def test_the_body_slides_with_the_air_and_is_drawn_again_after_a_while(driver):
 	assert sky._bodies[3] is not body, 'swapped in with the head picture cut against it'
 
 
-def test_a_trail_that_leaves_takes_its_body_with_it(driver):
+def test_a_trail_whose_aircraft_left_stays_in_the_sky_until_its_life_is_over(driver, monkeypatch):
 	sky, engine = driver
-	sky._makeTrails(); _answer(sky, engine); sky._makeTrails(); _answer(sky, engine)
+	_settle(sky, engine)
 	assert sky._bodies
-	sky.planes = []
+	sky.planes = []  # gone from the feed
+	sky._makeTrails()
+	assert sky._bodies and sky._trailPixmap is not None, 'the trail is still there'
+	real = time.monotonic
+	monkeypatch.setattr(time, 'monotonic', lambda: real() + 3000.0)  # long past its life
 	sky._makeTrails()
 	assert not sky._bodies and sky._trailPixmap is None

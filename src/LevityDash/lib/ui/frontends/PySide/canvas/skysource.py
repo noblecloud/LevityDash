@@ -64,7 +64,7 @@ def ctWidth(age: float, spread: float = 1.0) -> float:
 
 #: Aircraft slots read for contrails.
 SLOTS = 10
-SLOT_FIELDS = ('path', 'type', 'category', 'altitude', 'heading', 'speed')
+SLOT_FIELDS = ('path', 'type', 'category', 'altitude', 'heading', 'speed', 'callsign')
 
 
 def _config():
@@ -222,14 +222,89 @@ def _smooth01(x: float) -> float:
 	return x * x * (3 - 2 * x)
 
 
+#: A remembered trail point older than this (upperair.MAX_LIFE plus a margin) is forgotten: it is past any trail's life.
+TRACK_KEEP = upperair.MAX_LIFE + 60.0
+#: Nautical miles between the newest fix of a track and the next one beyond which it is another aircraft (a reused callsign), not the same one.
+TRACK_JUMP = 40.0
+
+
+def _polarGap(a, b) -> float:
+	"""Nautical miles between two (bearing, distance) places."""
+	return math.sqrt(max(0.0, a[1] ** 2 + b[1] ** 2 - 2.0 * a[1] * b[1] * math.cos(math.radians(a[0] - b[0]))))
+
+
+class TrailTrack:
+	"""One aircraft's path as this display remembers it, on its own clock.
+
+	The Aircraft plugin republishes the whole path at every poll, as ages in whole seconds from the moment it published, decimated to 40 points
+	in a phase that shifts with every fix. Read afresh each time, the same bit of air had a different birth and a different shape at each poll
+	(the display notices a new path up to five seconds late, `_readAircraft`), so a cached body of the trail never matched the next path and was drawn
+	again, and dropped for a moment while it was. Here the first path is taken whole and then only its newest fix is added at each poll, with a time
+	on this display's clock that is never revised: a point keeps its `t` (and so the birth the noise runs on) for as long as it is remembered.
+
+	`key` is the aircraft (callsign, or the slot when it has none), so a trail keeps its identity when planes are re-ranked into other slots. `points` is
+	`[(t, bearing, distance)]`, oldest first; `chain` is the points thinned so that no two are closer than the strokes' overlap, thinned once as they come
+	(not afresh at each frame), so that which points a trail is drawn through does not change as the oldest ones age out."""
+	__slots__ = ('key', 'row', 'points', 'chain', 'path', 'chainKey', 'chainT', 'heard')
+
+	def __init__(self, key):
+		self.key, self.row, self.points, self.chain, self.path = key, None, [], [], None
+		self.chainKey, self.chainT, self.heard = None, None, 0.0
+
+	def ingest(self, row: dict, now: float) -> None:
+		"""Take a published row (`path`, `seen` and the rest) in; the same path twice adds nothing."""
+		from LevityDash.lib.plugins.builtin.Aircraft import decodePath
+		path = str(row.get('path') or '')
+		if not path:
+			return
+		self.row = row
+		self.heard = now
+		if path == self.path:
+			return
+		self.path = path
+		seen = row.get('seen', now)
+		decoded = [(seen - age, bearing, distance) for age, bearing, distance in decodePath(path)]
+		if not decoded:
+			return
+		newest = decoded[-1]
+		if not self.points or _polarGap(self.points[-1][1:], newest[1:]) > TRACK_JUMP or newest[0] < self.points[0][0]:
+			self.points, self.chain, self.chainT = sorted(decoded), [], None  # the first sight of it (or another aircraft under the same name)
+		elif newest[0] > self.points[-1][0] + 1.0 and newest[1:] != self.points[-1][1:]:
+			self.points.append((min(newest[0], now), newest[1], newest[2]))
+		cut = now - TRACK_KEEP
+		while len(self.points) > 2 and self.points[0][0] < cut:
+			self.points.pop(0)
+
+	def thin(self, key, place, minimum: float) -> None:
+		"""Keep `chain` up to date: a point joins it when its on-screen place (`place(point)`, undrifted pixels) is `minimum` px from the chain's last point.
+		`key` names the geometry (window, view): a new one starts the chain again."""
+		if key != self.chainKey:
+			self.chainKey, self.chain, self.chainT = key, [], None
+		floor = self.points[0][0] if self.points else 0.0
+		while self.chain and self.chain[0][0] < floor:
+			self.chain.pop(0)
+		for point in self.points:
+			if self.chainT is not None and point[0] <= self.chainT:
+				continue
+			if not self.chain:
+				self.chain.append(point)
+			else:
+				a, b = place(self.chain[-1]), place(point)
+				if math.hypot(a[0] - b[0], a[1] - b[1]) >= minimum:
+					self.chain.append(point)
+			self.chainT = point[0]
+
+
 class TrailGroup:
 	"""One aircraft's contrail: its segments (`SkySource._trailSegments` tuples, oldest first), the birth of each one's older end on the trails' noise
 	clock (seconds; what the shader's noise runs on, so a bit of trail keeps its birth as it ages) and `drift`, how far the air carries the trail
-	on screen per second (px, x right and y down)."""
-	__slots__ = ('key', 'drift', 'segments', 'births')
+	on screen per second (px, x right and y down). `cut` is the birth where a cached body ends and the head begins (the older end of the segment
+	after the last one that can still change shape), or None while the trail is too short to have a body; `live` is False for a trail whose
+	aircraft is no longer reported (it fades out at its newer end, `SkySource._trailGroups`)."""
+	__slots__ = ('key', 'drift', 'segments', 'births', 'cut', 'live')
 
-	def __init__(self, key, drift, segments, births):
-		self.key, self.drift, self.segments, self.births = key, drift, segments, births
+	def __init__(self, key, drift, segments, births, cut=None, live=True):
+		self.key, self.drift, self.segments, self.births, self.cut, self.live = key, drift, segments, births, cut, live
 
 	def indexOf(self, cut: float, tolerance: float = 0.75):
 		"""The index of the segment whose older end was born at `cut` (a cached body ended there), or None when no segment starts there any more."""
@@ -260,6 +335,7 @@ class SkySource(QObject):
 		self._sources = {}
 		self._slots = {}
 		self._pathSeen = {}
+		self._tracks = {}  # aircraft key -> TrailTrack: what each aircraft's trail is made of, kept while it is reported and after (`_trailGroups`)
 		self._origin = time.monotonic()  # the zero of the trails' noise clock (see `_trailGroups`)
 		self.frameSeconds = []
 		# Contrails move every frame while there are any: the cloud frame (one every ten seconds) moved them in jumps.
@@ -374,6 +450,7 @@ class SkySource(QObject):
 				self._pathSeen[n] = seen = (path, now)
 			row['seen'] = seen[1]
 			row['slot'] = n
+			row['key'] = str(row.get('callsign') or '').strip() or n  # who it is, not where it is ranked: slots are reshuffled as planes come and go
 			planes.append(row)
 		self.planes = planes
 		if planes and self.o.get('contrails'):
@@ -468,12 +545,37 @@ class SkySource(QObject):
 		for group in self._trailGroups(w, h):
 			yield from group.segments
 
+	#: A trail whose aircraft has not been reported for this many seconds is no longer being laid: its newer end fades out instead of stopping.
+	GHOST_AFTER = 20.0
+	#: The extrapolation from the newest fix to where the aircraft is now stops at this many seconds past it (a feed that has gone quiet).
+	EXTRAPOLATE_MAX = 90.0
+
+	def _updateTracks(self, now):
+		"""Feed `self.planes` into the per-aircraft tracks; forget those that are past any trail's life. Returns the tracks in the order they were first seen."""
+		taken = set()
+		for index, plane in enumerate(self.planes):
+			key = plane.get('key', plane.get('slot', index))
+			if key in taken:
+				key = f'{key}#{plane.get("slot", index)}'
+			taken.add(key)
+			track = self._tracks.get(key)
+			if track is None:
+				track = self._tracks[key] = TrailTrack(key)
+			track.ingest(plane, now)
+		for key in [k for k, t in self._tracks.items() if not t.points or (k not in taken and now - t.points[-1][0] > TRACK_KEEP)]:
+			del self._tracks[key]
+		return list(self._tracks.values())
+
 	def _trailGroups(self, w, h):
 		"""The same segments grouped by aircraft: `TrailGroup`s, each with the birth (seconds on the trails' noise clock) of every segment's older end
-		and the speed the trail's air drifts at on screen. A trail is a rigid shape that slides: what a cache of it needs to know (`skydriver`)."""
+		and the speed the trail's air drifts at on screen. A trail is a rigid shape that slides: what a cache of it needs to know (`skydriver`).
+
+		The points a trail is drawn through come from the aircraft's `TrailTrack`, not from the path string of this poll: they and their births stay
+		put from one frame to the next, and a trail stays after its aircraft is gone from the slots (`GHOST_AFTER`), fading out at its newer end as it
+		does at its older one: a trail has a soft end wherever it ends (`soft`, the per-end opacity `data3.w` carries)."""
 		from LevityDash.lib.airframes import airframe, persistence, spreadFrom
-		from LevityDash.lib.plugins.builtin.Aircraft import decodePath
 		now = time.monotonic()
+		tracks = self._updateTracks(now)
 		pack = lambda p: min(4095, max(0, round(p[0] + 1024))) * 4096 + min(4095, max(0, round(p[1] + 1024)))
 		k = (self.o['clouds-span'] * 0.5) / max(1.0, self.o['contrail-reach'])
 		wind = self._windSpeed()
@@ -485,9 +587,18 @@ class SkySource(QObject):
 		# (And at CONTRAIL_DIST of it: a trail ten kilometres up crosses the sky a quarter as fast as a cloud at three.)
 		drift = 0.03 * (0.3 + wind) * self.o['contrail-drift'] * k * CONTRAIL_DIST
 		dx, dz = math.sin(toward) * drift, math.cos(toward) * drift
-		noiseNow = time.monotonic() - self._origin
+		noiseNow = now - self._origin
 		span = self.o['clouds-span']
-		for planeIndex, plane in enumerate(self.planes):
+		# The strokes overlap each other by CROSSFADE km at each joint and the shader fades one out as the next fades in (`clouds.frag`,
+		# `contrail`): a butt-capped stroke leaves a gap on the outside of a bend and a doubled wedge on the inside, which drew as a tick
+		# at every joint. So a segment is never shorter than twice that, and its stroke runs CROSSFADE past each joint (the trail's own
+		# two ends stay as they are: `data3.w` flags them).
+		ext = CROSSFADE / span * h * CONTRAIL_DIST
+		geometry = (w, h, span, self.o['contrail-reach'], round(self.facing, 2), self.o.get('clouds-tilt'))
+		for track in tracks:
+			plane = track.row
+			if plane is None or not track.points:
+				continue
 			altitudeFt = _number(plane.get('altitude')) or 0.0
 			altitude = altitudeFt * 0.0003048
 			# Upper-air weather (lib/upperair.py) sets how long this trail lasts and how fluffy it is; a flight's own
@@ -501,59 +612,67 @@ class SkySource(QObject):
 			if life <= 0 or altitude < 6.0:
 				continue
 			span_m, engines = airframe(str(plane.get('type') or ''), str(plane.get('category') or ''))
-			since = now - plane['seen']
-			points = [(age + since, bearing, dist) for age, bearing, dist in decodePath(plane['path'])]
-			if not points:
+			track.thin(geometry, lambda p: self._toWindow(p[1], p[2], altitude, w, h), 2.0 * ext)
+			if not track.chain:
 				continue
-			# Extend to where the aircraft is now, from its heading and speed.
+			ghost = now - track.heard > self.GHOST_AFTER
+
+			def place(point):
+				"""(t, age, px) of a remembered point: where it is now, with the drift since it was laid down (screen y is down, the shader's z is up)."""
+				age = max(0.0, now - point[0])
+				x, y = self._toWindow(point[1], point[2], altitude, w, h)
+				return point[0], age, (x + dx * age / span * h, y - dz * age / span * h)
+
+			newest = track.points[-1]
+			pixels = [place(p) for p in track.chain]
+			end = place(newest)
 			heading, knots = _number(plane.get('heading')), _number(plane.get('speed'))
-			newest = points[-1]
-			pixels = []
-			for age, bearing, dist in points:
-				px = self._toWindow(bearing, dist, altitude, w, h)
-				# Drift since that point was laid down (screen y is down, the shader's z is up).
-				pixels.append((age, (px[0] + dx * age / span * h, px[1] - dz * age / span * h)))
-			if heading is not None and knots:
-				ahead = knots * 0.000514 * newest[0] * k  # km in the window
+			if not ghost and heading is not None and knots:
+				# Extend to where the aircraft is now, from its heading and speed.
+				ahead = knots * 0.000514 * min(end[1], self.EXTRAPOLATE_MAX) * k  # km in the window
 				rel = math.radians(heading - self.facing)
 				_, up = self._view()
-				hx, hy = pixels[-1][1]
-				pixels.append((0.0, (hx + ahead * math.sin(rel) / self.o['clouds-span'] * h, hy - ahead * math.cos(rel) * up[2] / self.o['clouds-span'] * h)))
-			# The strokes overlap each other by CROSSFADE km at each joint and the shader fades one out as the next fades in (`clouds.frag`,
-			# `contrail`): a butt-capped stroke leaves a gap on the outside of a bend and a doubled wedge on the inside, which drew as a tick
-			# at every joint. So a segment is never shorter than twice that, and its stroke runs CROSSFADE past each joint (the trail's own
-			# two ends stay as they are: `data3.w` flags them).
-			ext = CROSSFADE / span * h * CONTRAIL_DIST
-			kept = [pixels[0]]
-			for point in pixels[1:-1]:
-				if math.hypot(point[1][0] - kept[-1][1][0], point[1][1] - kept[-1][1][1]) >= 2.0 * ext:
-					kept.append(point)
-			if len(pixels) > 1:
-				if len(kept) > 1 and math.hypot(pixels[-1][1][0] - kept[-1][1][0], pixels[-1][1][1] - kept[-1][1][1]) < 2.0 * ext:
-					kept.pop()
-				kept.append(pixels[-1])
-			pairs = [((ageB, b), (ageA, a)) for (ageB, b), (ageA, a) in zip(kept, kept[1:]) if ageA < life and abs(a[0] - b[0]) + abs(a[1] - b[1]) >= 0.5]
-			group = TrailGroup(plane.get('slot', planeIndex), (dx / span * h, -dz / span * h), [], [])
+				hx, hy = end[2]
+				end = (end[0], 0.0, (hx + ahead * math.sin(rel) / span * h, hy - ahead * math.cos(rel) * up[2] / span * h))
+			kept = pixels
+			if len(kept) > 1 and math.hypot(end[2][0] - kept[-1][2][0], end[2][1] - kept[-1][2][1]) < 2.0 * ext:
+				kept = kept[:-1]
+			kept = kept + [end]
+			cutT = track.chain[-2][0] if len(track.chain) >= 3 else None
+			pairs = [(b, a) for b, a in zip(kept, kept[1:]) if a[1] < life and abs(a[2][0] - b[2][0]) + abs(a[2][1] - b[2][1]) >= 0.5]
+			group = TrailGroup(track.key, (dx / span * h, -dz / span * h), [], [], None, not ghost)
 			spreadQ = 0.6 + 0.3 * min(9, max(0, round((spreadBy - 0.6) / 0.3)))  # what the shader is told
-			for index, ((ageB, b), (ageA, a)) in enumerate(pairs):
-				birth = noiseNow - ageB
+			# Soft ends. The oldest remembered point (the path is only kept so long, and a trail begins where the aircraft was first seen) and, for a trail
+			# whose aircraft has gone, the newest, fade over `fadeFor` seconds of trail instead of ending on an edge; a trail that runs out of life first
+			# is already faded to nothing there.
+			oldest, youngest = now - track.chain[0][0], max(0.0, now - newest[0])
+			fadeFor = min(150.0, max(15.0, 0.35 * (oldest - youngest)))
+			soft = lambda age: ((_smooth01((oldest - age) / fadeFor) if oldest < life else 1.0) * (_smooth01((age - youngest) / fadeFor) if ghost else 1.0))
+			for index, ((tB, ageB, b), (tA, ageA, a)) in enumerate(pairs):
+				birth = tB - self._origin
+				if cutT is not None and group.cut is None and abs(tB - cutT) < 1e-6:
+					group.cut = birth
+				trueB = ageB
 				ageB = min(ageB, life)
 				length = math.hypot(a[0] - b[0], a[1] - b[1])
 				ux, uy = (a[0] - b[0]) / length, (a[1] - b[1]) / length  # towards the newer end
 				head, tail = index == len(pairs) - 1, index == 0
 				slope = (ageB - ageA) / length  # seconds per pixel, older towards b
+				trueSlope = (trueB - ageA) / length
 				if not head:
 					a = (a[0] + ux * ext, a[1] + uy * ext)
 					ageA = max(0.0, ageA - slope * ext)
 				if not tail:
 					b = (b[0] - ux * ext, b[1] - uy * ext)
 					ageB = ageB + slope * ext
+					trueB = trueB + trueSlope * ext
 				d1 = (w, h, min(4095, round(ageA)) * 4096 + min(4095, round(ageB)), self._viewCode(min(13.5, max(7.0, altitude))))
 				d2 = (math.radians(((self.sunAz - self.facing) + 180.0) % 360.0 - 180.0), math.radians(self.inputs.get('sun') or 0.0), windRad,
 					min(upperair.MAX_LIFE, round(life)) * 10000 + round(fluff * 9) * 1000 + min(9, max(0, round((spreadBy - 0.6) / 0.3))) * 100
 					+ min(90, round(min(3.0, wind * self.o['contrail-drift']) * 30)))
 				packed, (low, mid, high, storm) = self._types(1)
-				d3 = (low, mid, high, storm + 2.0 * (int(head) + 2 * int(tail)))
+				fadeA, fadeB = round((1.0 - soft(ageA)) * 100), round((1.0 - soft(trueB)) * 100)  # how much opacity each end gives up, in hundredths
+				d3 = (low, mid, high, storm + 2.0 * (int(head) + 2 * int(tail)) + 16.0 * (101 * fadeA + fadeB))
 				d4 = (packed + 1000 * min(engines, 8) + 10000 * round(span_m), pack(a), pack(b), noiseNow)
 				width = (span_m / 1000 * 0.4 + 0.00035 * ageB + 3.4 * ctWidth(ageB, spreadQ)) / span * h * CONTRAIL_DIST  # half width: the plume's reach (clouds.frag ctWidth)
 				group.segments.append((d1, d2, d3, d4, max(6.0, width * 2.0 + 4.0), a, b))

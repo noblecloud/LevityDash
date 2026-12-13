@@ -159,6 +159,8 @@ class CloudSkyDriver(SkySource):
 		self._trailCells = set()  # the grid cells the contrails cover now (`_cells`), so a trail frame repaints those and not their bounding box
 		self._bodies = {}  # aircraft key -> _Body: the cached trail bodies on screen
 		self._newBodies = {}  # drawn but not yet shown: they replace the old ones when the head picture made against them arrives
+		self._retired = []  # bodies that no longer fit their trail: still drawn, until the head picture that redraws the whole trail arrives
+		self._shown = set()  # aircraft keys the head picture on screen draws
 		self.trailStats = {'bodies': 0, 'heads': 0, 'bodyMs': 0.0, 'headMs': 0.0, 'since': time.monotonic()}  # renders asked for and engine ms spent (see `trailReport`)
 
 	# -- the window it is the background of ---------------------------------------------------------------------
@@ -295,7 +297,7 @@ class CloudSkyDriver(SkySource):
 			self._trailRect = QRectF()
 			self._trailCells = set()
 			self._trailRuns = []
-			self._bodies, self._newBodies = {}, {}
+			self._bodies, self._newBodies, self._retired, self._shown = {}, {}, [], set()
 			self._framesDone = 0
 		else:
 			self._fresh = True
@@ -516,17 +518,28 @@ class CloudSkyDriver(SkySource):
 		index = group.indexOf(body.cut)
 		return (body, index) if index is not None and index > 0 else (None, 0)
 
+	@staticmethod
+	def _onScreen(segments, window: QRectF) -> bool:
+		for segment in segments:
+			lineWidth, a, b = segment[4], segment[5], segment[6]
+			if QRectF(min(a[0], b[0]), min(a[1], b[1]), abs(a[0] - b[0]), abs(a[1] - b[1])).adjusted(-lineWidth, -lineWidth, lineWidth, lineWidth).intersects(window):
+				return True
+		return False
+
 	def _makeTrails(self):
 		scene = self.view.scene()
 		w, h = self.width(), self.height()
 		if self._broken or scene is None or w < 1 or h < 1:
 			return
-		groups = list(self._trailGroups(w, h))
+		window = QRectF(0, 0, w, h)
+		# A trail with no stroke inside the window has nothing to draw (and nothing to wait for: a body asked for with no box would be asked for for ever).
+		groups = [g for g in self._trailGroups(w, h) if self._onScreen(g.segments, window)]
 		live = {g.key for g in groups}
 		for key in [k for k in self._bodies if k not in live]:
 			self._dropBody(self._bodies.pop(key))
 		for key in [k for k in self._newBodies if k not in live]:
 			del self._newBodies[key]
+		self._shown &= live
 		if not groups:
 			# No trails: no GPU, no pixmap, and only the place the last ones were is repainted (once).
 			if self._trailPixmap is not None or self._trailFrame is not None or not self._trailRect.isEmpty():
@@ -538,32 +551,37 @@ class CloudSkyDriver(SkySource):
 			return  # not up yet, or the last trail picture is still being drawn: the next tick asks again
 		scale = max(0.1, min(1.0, self.o.get('contrail-scale', 1.0))) * self.devicePixelRatioF()
 		now = time.monotonic()
-		heads, due = [], None
+		heads, due, dueAt = [], None, 0
 		for group in groups:
 			body, index = self._bodyOf(group)
 			if body is None:
 				self._newBodies.pop(group.key, None)
 				if (old := self._bodies.pop(group.key, None)) is not None:
-					self._dropBody(old)
+					self._retired.append(old)  # the trail is drawn whole again by the next head picture; until it lands the old body stays up (no gap)
 			heads.extend(group.segments[index:])
-			stale = body is None or (group.key not in self._newBodies and now - body.t0 > BODY_REFRESH)
-			if due is None and stale and len(group.segments) >= 2 and group.key not in self._newBodies:
-				due = group
-		# One request at a time: a body that is due (a new trail, or one kept 25 s) goes first, the head picture follows on the next tick.
+			# A body is made for a trail that is already on screen (a new one is drawn whole by a head picture first, so it shows at once) and long enough
+			# to have one, and again when it has been kept `BODY_REFRESH` seconds.
+			cutAt = group.indexOf(group.cut) if group.cut is not None else None
+			if due is None and cutAt and group.key not in self._newBodies and self._onScreen(group.segments[:cutAt], window):
+				if (body is None and group.key in self._shown) or (body is not None and now - body.t0 > BODY_REFRESH):
+					due, dueAt = group, cutAt
+		# One request at a time: a body that is due goes first, the head picture follows on the next tick.
 		if due is not None:
-			segments = due.segments[:-1]
-			kind, key, cut, drift = 'body', due.key, due.births[-1], due.drift
+			segments = due.segments[:dueAt]
+			kind, key, cut, drift = 'body', due.key, due.births[dueAt], due.drift
+			shown = None
 		else:
 			segments, kind, key, cut, drift = heads, 'head', None, 0.0, (0.0, 0.0)
+			shown = {g.key for g in groups}
 		area, cells = QRectF(), set()
 		for segment in segments:
 			lineWidth, a, b = segment[4], segment[5], segment[6]
 			area = area.united(QRectF(min(a[0], b[0]), min(a[1], b[1]), abs(a[0] - b[0]), abs(a[1] - b[1])).adjusted(-lineWidth, -lineWidth, lineWidth, lineWidth))
 			self._cells(a, b, lineWidth, cells)
-		box = area.intersected(QRectF(0, 0, w, h)).adjusted(-2, -2, 2, 2).intersected(QRectF(0, 0, w, h))
+		box = area.intersected(window).adjusted(-2, -2, 2, 2).intersected(window)
 		if box.isEmpty():
 			return
-		self._pendingTrails = (box, area, len(segments), scale, time.perf_counter(), cells, kind, key, cut, drift, now)
+		self._pendingTrails = (box, area, len(segments), scale, time.perf_counter(), cells, kind, key, cut, drift, now, shown)
 		engine.requestTrails((w, h), scale, segments, (box.x(), box.y(), box.width(), box.height()))
 
 	def _dropBody(self, body):
@@ -581,7 +599,7 @@ class CloudSkyDriver(SkySource):
 		"""Carry each cached body by the whole pixels the air has moved it since it was drawn, repainting the strip it left and the one it enters
 		(the cells it covers, moved; a slide of one pixel dirties no more than the cells under the trail)."""
 		now = time.monotonic() if now is None else now
-		for body in self._bodies.values():
+		for body in list(self._bodies.values()) + self._retired:
 			offset = body.slid(now)
 			if offset != body.offset:
 				self._invalidateRuns(body.runs, body.offset, body.area.translated(*body.offset))
@@ -593,7 +611,7 @@ class CloudSkyDriver(SkySource):
 		scene = self.view.scene()
 		if self._broken or scene is None or pending is None:
 			return
-		box, area, count, scale, started, cells, kind, key, cut, drift, asked = pending
+		box, area, count, scale, started, cells, kind, key, cut, drift, asked, shown = pending
 		spent = (timings.get('render', 0.0) + timings.get('readback', 0.0)) / 1000.0
 		stats = self.trailStats
 		stats['bodies' if kind == 'body' else 'heads'] += 1
@@ -629,6 +647,10 @@ class CloudSkyDriver(SkySource):
 				body.offset = body.slid(time.monotonic())
 				self._invalidateRuns(body.runs, body.offset, body.area.translated(*body.offset))
 			self._newBodies = {}
+			for old in self._retired:  # the picture that has just landed draws these trails whole
+				self._dropBody(old)
+			self._retired = []
+			self._shown = set(shown)
 			self._invalidateCells(beforeCells | cells, before.united(area))
 
 	def _trailsEnded(self):
@@ -637,9 +659,9 @@ class CloudSkyDriver(SkySource):
 		self._trailRuns = []
 		self._trailPixmap = None
 		self._trailFrame = None
-		for body in self._bodies.values():
+		for body in list(self._bodies.values()) + self._retired:
 			self._dropBody(body)
-		self._bodies, self._newBodies = {}, {}
+		self._bodies, self._newBodies, self._retired, self._shown = {}, {}, [], set()
 		self._invalidateCells(beforeCells, before)
 
 	def trailReport(self, reset: bool = True) -> dict:
@@ -669,7 +691,10 @@ class CloudSkyDriver(SkySource):
 		box is most of the window; the squares along it are a fifth of that."""
 		cell, pad = self.CELL, lineWidth  # as wide as the bounding box was grown by
 		length = max(abs(b[0] - a[0]), abs(b[1] - a[1]))
-		steps = max(1, int(length / (cell * 0.5)) + 1)
+		# Samples no further apart than the stroke is wide: with a square of `pad` around each, no point of the stroke is ever in a cell that is not
+		# listed (at half a cell apart, a stroke clipping a corner of a cell between two samples was left out, and that bit of trail was not painted:
+		# a gap that came and went as the trail slid across the grid).
+		steps = max(1, int(length / max(2.0, min(lineWidth, cell * 0.5))) + 1)
 		for i in range(steps + 1):
 			t = i / steps
 			x, y = a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t
@@ -794,7 +819,7 @@ class CloudSkyDriver(SkySource):
 			return
 		painter.save()
 		painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
-		for body in self._bodies.values():
+		for body in list(self._bodies.values()) + self._retired:
 			dx, dy = body.offset
 			self._paintLayer(painter, rect, scene, body.pixmap, body.box.translated(dx, dy), [r.translated(dx, dy) for r in body.runs])
 		self._paintLayer(painter, rect, scene, self._trailPixmap, self._trailBox, self._trailRuns)

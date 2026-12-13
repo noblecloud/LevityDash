@@ -806,6 +806,7 @@ vec2 unpackPx(float v) {
 vec2 CTA = vec2(0.0), CTB = vec2(0.0);
 float CTFA = 0.0, CTFB = 0.0, CTK = 0.01;  // the stroke's ends (px), the seconds since the aircraft passed each, km per pixel
 float CTHEFT = 1.0;
+float CTMA = 1.0, CTMB = 1.0;  // the opacity left at the stroke's newer and older end (soft ends of a trail, `skysource` packs the fraction given up, in hundredths, in data3.w)
 const float CT_E = 0.15;  // km each stroke runs past a joint (skysource.CROSSFADE)
 // A trail is ~10 km up and the clouds' window is scaled for a layer of 1-3 km, so a trail's own kilometre is DIST of a window kilometre:
 // its size on screen is (km / CTK) pixels with CTK = window km per pixel / DIST. (`skysource.CONTRAIL_DIST`, which sizes the strokes.)
@@ -862,7 +863,7 @@ float ctTau(vec2 f, bool fine) {
     float lump = mix(1.0, 0.55 + 0.9 * bead, smoothstep(3.0, 35.0, age) * crisp);
     float d = prof * lump * thin;
     if (fine) d = max(d - k, 0.0) / max(1.0 - k, 0.25);
-    d *= fade;
+    d *= fade * mix(CTMA, CTMB, s);
     return d * 3.2 * CTHEFT;
 }
 
@@ -874,6 +875,10 @@ void ctSetup(vec2 res, float span) {
     CTFB = data1.z - CTFA * 4096.0;
     CTK = span / res.y / CT_DIST;
     CTHEFT = mix(0.75, 1.15, smoothstep(20.0, 70.0, WINGSPAN * 1000.0)) * mix(1.1, 0.85, smoothstep(9.0, 12.5, CALT));
+    float soft = floor(data3.w / 16.0);  // 101 * (newer end's share given up) + (older end's), each in hundredths
+    float softA = floor(soft / 101.0);
+    CTMA = 1.0 - softA * 0.01;
+    CTMB = 1.0 - (soft - softA * 101.0) * 0.01;
 }
 
 // True where the fragment is certainly too faint to draw (column optical depth under 0.004, which is under 1/255 of alpha), found
@@ -922,7 +927,7 @@ vec4 contrail(vec2 res, float span, vec3 rd, vec3 sunDir, vec3 sunCol, vec3 ambT
     float lw = ctWidth(age);
     // Cross-fade with the neighbouring strokes (they overlap by CT_E km at each joint): this one's alpha is 1 - (1 - A)^w, so that the two
     // layers over each other give exactly A where the weights sum to 1. The trail's own head and tail ends do not fade.
-    float flags = floor(data3.w * 0.5);
+    float flags = mod(floor(data3.w * 0.5), 8.0);
     float tAlong = dot(f - CTA, ab) / max(length(ab), 1e-3);
     float lenPx = length(ab), ePx = CT_E / CTK;
     float wt = ((mod(flags, 2.0) > 0.5) ? 1.0 : smoothstep(0.0, 2.0 * ePx, tAlong)) * ((flags > 1.5) ? 1.0 : 1.0 - smoothstep(lenPx - 2.0 * ePx, lenPx, tAlong));

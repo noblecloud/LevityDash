@@ -300,6 +300,7 @@ def test_trails_are_a_picture_of_their_own_area_and_end_with_one_repaint(driver)
 	assert sky._trailFrame.height() < sky.height() * sky.devicePixelRatioF() * 0.9 or sky._trailFrame.width() < sky.width()
 	assert sky._trailBox.height() < sky.height() and not sky._trailBox.isEmpty()
 	sky.planes = []
+	sky._tracks.clear()  # (an aircraft that leaves the feed keeps its trail until its life is over, `SkySource._trailGroups`: this one is forgotten)
 	QApplication.processEvents()
 	invalid = []
 	scene.changed.connect(lambda rects: invalid.extend(rects))
