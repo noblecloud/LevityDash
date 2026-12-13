@@ -27,12 +27,13 @@ COVER_GAIN = 0.45
 
 DEFAULTS = {
 	'clouds-fps': 0.1, 'clouds-drift': 0.01, 'clouds-clear': 0.15, 'clouds-scale': 0.2, 'clouds-span': 5.0, 'clouds-tilt': 25.0, 'clouds-wisp': 1.3,
-	'clouds-accumulate': 0.3, 'contrail-reach': 40.0, 'contrail-humidity': 0.6, 'contrail-drift': 1.0, 'contrail-fps': 3.0, 'glass-refresh': 300.0,
+	'clouds-accumulate': 0.3, 'contrail-reach': 40.0, 'contrail-humidity': 0.6, 'contrail-drift': 1.0, 'contrail-fps': 1.5, 'glass-refresh': 300.0,
 	'cloud-light-cache': False,  # bake the layers' light into a small volume and read it in the march (rhi backend; much cheaper per frame)
 	'cloud-noise-tile': False,  # read the value noise from the baked noise tile too (needs the light cache; a GPU may prefer the fetch to the hashes, llvmpipe does not)
 	'cloud-realism': 0.0,  # 0..1, needs the light cache: silver-lined edges, glowing interiors, sky occlusion (no air shafts yet: a screen-space pass is planned)
 	'contrail-budget': 0.04,  # `cloud-gpu` only: the share of the GUI thread the contrail repaints may take; a slower repaint spaces the trail frames out
-	'contrail-scale': 0.5,  # `cloud-gpu` only: the trail picture's size as a share of the window
+	'contrail-gpu': 0.06,  # `cloud-gpu` only: the share of the GPU's time trail frames may take; a slower frame spaces the next ones out (at most 2.5 s)
+	'contrail-scale': 0.4,  # `cloud-gpu` only: the trail picture's size as a share of the window (times the display's pixel ratio)
 	'cloud-gpu-delay': 20.0,  # `cloud-gpu` only: seconds after the board is shown before the context is made and the first frame drawn (0: at once)
 	'cloud-gpu-max': 1280.0,  # `cloud-gpu` only: the longer side of a cloud frame in pixels, whatever the window and `clouds-scale` say
 	'grid': False,  # a white rule on the sky, to see what the glass bends (dev aid)
@@ -514,5 +515,5 @@ class SkySource(QObject):
 				packed, (low, mid, high, storm) = self._types(1)
 				d3 = (low, mid, high, storm + 2.0 * (int(head) + 2 * int(tail)))
 				d4 = (packed + 1000 * min(engines, 8) + 10000 * round(span_m), pack(a), pack(b), self.clock)
-				width = (span_m / 1000 * 0.4 + 0.00035 * ageB + 5.0 * spreadBy * (0.004 + 0.0024 * ageB ** 0.72 + 0.0002 * max(ageB - 40, 0))) / self.o['clouds-span'] * h  # half width: the plume's reach (clouds.frag ctWidth)
+				width = (span_m / 1000 * 0.4 + 0.00035 * ageB + 3.4 * spreadBy * (0.004 + 0.0024 * ageB ** 0.72 + 0.0002 * max(ageB - 40, 0))) / self.o['clouds-span'] * h  # half width: the plume's reach (clouds.frag ctWidth)
 				yield d1, d2, d3, d4, max(6.0, width * 2.0 + 4.0), a, b

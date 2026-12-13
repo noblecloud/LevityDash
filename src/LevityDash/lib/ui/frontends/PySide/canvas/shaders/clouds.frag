@@ -404,10 +404,12 @@ float cumulusShape(vec3 p, float base, float cover, float towerTop) {
     return best * smoothstep(base, base + 0.06, p.y);
 }
 
+float COVHINT = -1.0;  // >= 0: the coverage to use instead of working it out (`cloudsBelow` takes it from two points of the ray)
+
 float density(vec3 p, Layer L, bool cheap) {
     float h = (p.y - L.base) / (L.top - L.base);
     if (h < 0.0 || h > 1.0) return 0.0;
-    float cov = coverage(p.xz, L);
+    float cov = COVHINT >= 0.0 ? COVHINT : coverage(p.xz, L);
     if (cov <= 0.0) return 0.0;
     vec3 q = p + vec3(WINDV.x, 0.0, WINDV.y) * T * 0.05 + vec3(0.0, -T * 0.01, 0.0);
     float d;
@@ -763,6 +765,7 @@ vec3 march(vec3 rd, Layer L, int steps, float mu, vec3 sunDir, vec3 sunCol, vec3
 
 // Transmittance of the low and mid layers between the camera and altitude `top`, cheaply (no jitter, so
 // it does not flicker without accumulation).
+const int CT_VIS = 7;
 float cloudsBelow(vec3 rd, float top) {
     float od = 0.0;
     for (int w = 0; w < 2; w++) {
@@ -770,11 +773,19 @@ float cloudsBelow(vec3 rd, float top) {
         if (L.cover <= 0.0) continue;
         vec2 s = slab(rd, L.base, min(L.top, top));
         if (s.x >= s.y) continue;
-        float dt = (s.y - s.x) / 14.0;
-        for (int i = 0; i < 14; i++) {
+        float dt = (s.y - s.x) / float(CT_VIS);
+        // The coverage field has features kilometres wide and a ray crosses a slab sideways by about a kilometre: two evaluations
+        // (where it enters and leaves) stand in for one per step, which was most of this walk's cost.
+        vec3 pa = RO + rd * s.x, pb = RO + rd * s.y;
+        float ca = coverage(pa.xz, L), cb = coverage(pb.xz, L);
+        if (ca <= 0.0 && cb <= 0.0) continue;
+        for (int i = 0; i < CT_VIS; i++) {
             vec3 p = RO + rd * (s.x + (float(i) + 0.5) * dt);
+            COVHINT = mix(ca, cb, (float(i) + 0.5) / float(CT_VIS));
             od += density(p, L, true) * L.extinction * dt;
+            if (od > 4.0) { COVHINT = -1.0; return 0.0; }  // exp(-4) is under 2%: nothing shows through
         }
+        COVHINT = -1.0;
     }
     return exp(-od);
 }
@@ -827,29 +838,72 @@ float ctTau(vec2 f, bool fine) {
         float x = (xs - centre) / sig;
         prof += exp(-0.5 * x * x) * (lines == 4 ? 0.65 : 1.0);
     }
-    float bead = fbm(vec3(q, u * 0.4, 1.7), fine ? 3 : 2);
-    float lump = mix(1.0, 0.1 + 1.8 * bead, smoothstep(3.0, 35.0, age));
+    // Forms ~100 m behind the aircraft, fades over the last four fifths of its life.
+    float fade = smoothstep(0.0, 0.45, age) * (1.0 - smoothstep(0.2 * LIFE, LIFE, age));
     float thin = pow(0.004 / max(lw, 1e-4), 0.45) * (lw * 0.75 / sig);
-    float d = prof * lump * thin;
+    float k = 0.0;
     if (fine) {
         float erode = (0.6 * smoothstep(5.0, 90.0, age) + 0.35 * smoothstep(0.5 * LIFE, LIFE, age)) * mix(0.35, 1.2, FLUFF);
         float bil = billow(vec3(q * 1.6 + 4.0, u * 0.7, 5.3), 2);
-        float k = erode * (1.0 - bil) * 1.15;
-        d = max(d - k, 0.0) / max(1.0 - k, 0.25);
+        k = erode * (1.0 - bil) * 1.15;
+        // The erosion is known before the puffs are (those cost three octaves): with the puffs at their largest, is anything left?
+        float most = prof * mix(1.0, 1.6, smoothstep(3.0, 35.0, age)) * thin;
+        if (most < 1.0 && max(most - k, 0.0) / max(1.0 - k, 0.25) * fade * 3.2 * CTHEFT < 0.004) return 0.0;
     }
-    // Forms ~100 m behind the aircraft, fades over the last four fifths of its life.
-    d *= smoothstep(0.0, 0.45, age) * (1.0 - smoothstep(0.2 * LIFE, LIFE, age));
+    float bead = fbm(vec3(q, u * 0.4, 1.7), fine ? 3 : 2);
+    float lump = mix(1.0, 0.1 + 1.8 * bead, smoothstep(3.0, 35.0, age));
+    float d = prof * lump * thin;
+    if (fine) d = max(d - k, 0.0) / max(1.0 - k, 0.25);
+    d *= fade;
     return d * 3.2 * CTHEFT;
 }
 
-vec4 contrail(vec2 res, float span, vec3 rd, vec3 sunDir, vec3 sunCol, vec3 ambTop, float mu, float golden, float day) {
-    float ALT = CALT;
+// The stroke's own numbers, set once per fragment before anything else: both the cull and the lighting read them.
+void ctSetup(vec2 res, float span) {
     CTA = unpackPx(data4.y);
     CTB = unpackPx(data4.z);
     CTFA = floor(data1.z / 4096.0);
     CTFB = data1.z - CTFA * 4096.0;
     CTK = span / res.y;
-    CTHEFT = mix(0.75, 1.15, smoothstep(20.0, 70.0, WINGSPAN * 1000.0)) * mix(1.1, 0.85, smoothstep(9.0, 12.5, ALT));
+    CTHEFT = mix(0.75, 1.15, smoothstep(20.0, 70.0, WINGSPAN * 1000.0)) * mix(1.1, 0.85, smoothstep(9.0, 12.5, CALT));
+}
+
+// True where the fragment is certainly too faint to draw (column optical depth under 0.004, which is under 1/255 of alpha), found
+// from an upper bound that needs no noise: the Gaussian cores at their nearest (the wobble moves a core by at most 0.8 widths),
+// the puffs at their largest (1.9) and the erosion not at all (it only takes density away). Most of a stroke's rectangle is such
+// air: the stroke is cut as wide as the plume's reach, the plume is a few pixels wide while young.
+bool ctCull(vec2 f) {
+    if (CTFA >= LIFE && CTFB >= LIFE) return true;
+    vec2 ab = CTB - CTA;
+    float along = dot(f - CTA, ab);
+    float s = clamp(along / max(dot(ab, ab), 1e-3), 0.0, 1.0);
+    vec2 sd = f - (CTA + ab * s);
+    float xs = length(sd) * CTK * sign(ab.x * sd.y - ab.y * sd.x);
+    float age = mix(CTFA, CTFB, s);
+    float fade = smoothstep(0.0, 0.45, age) * (1.0 - smoothstep(0.2 * LIFE, LIFE, age));
+    if (fade <= 0.0) return true;
+    float lw = ctWidth(age);
+    float sig = max(lw * 0.75, CTK * 0.9);
+    float roll = smoothstep(0.0, 15.0, age);
+    float gap = WINGSPAN * 0.3925 + 0.00035 * age;
+    float wobMax = 0.8 * lw * smoothstep(5.0, 60.0, age);
+    int lines = (ENGINES >= 3 && roll < 1.0) ? 4 : 2;
+    float prof = 0.0;
+    for (int e = 0; e < 4; e++) {
+        if (e >= lines) break;
+        float sideSign = (e % 2 == 0) ? 1.0 : -1.0;
+        float start = lines == 4 ? (e < 2 ? 0.13 : 0.3) * WINGSPAN : (ENGINES == 1 ? 0.0 : 0.15 * WINGSPAN);
+        float centre = sideSign * mix(start, gap, roll);
+        float x = max(abs(xs - centre) - wobMax, 0.0) / sig;
+        prof += exp(-0.5 * x * x) * (lines == 4 ? 0.65 : 1.0);
+    }
+    float thin = pow(0.004 / max(lw, 1e-4), 0.45) * (lw * 0.75 / sig);
+    float raw = prof * mix(1.0, 1.6, smoothstep(3.0, 35.0, age)) * thin;
+    return raw < 1.0 && raw * fade * 3.2 * CTHEFT < 0.004;
+}
+
+vec4 contrail(vec2 res, float span, vec3 rd, vec3 sunDir, vec3 sunCol, vec3 ambTop, float mu, float golden, float day) {
+    float ALT = CALT;
     vec2 f = fragCoord;
     if (CTFA >= LIFE && CTFB >= LIFE) return vec4(0.0);
     float tau = ctTau(f, true);
@@ -935,6 +989,14 @@ void main()
     WINDV = vec2(cos(data2.z), sin(data2.z)) * (0.3 + windSpeed);
     float storm = data3.w - 2.0 * floor(data3.w * 0.5);  // (contrail strokes carry flags above 2: bit 0 the head segment, bit 1 the tail)
     int highKind = HIGHK;
+    if (MODE == 1) {
+        // A contrail stroke: most of its rectangle is clear air. Decide that before the sky, the sun and the layers are worked out.
+        ctSetup(res, floor(view / 1000.0) / 10.0);
+        if (ctCull(fragCoord)) {
+            fragColor = vec4(0.0);
+            return;
+        }
+    }
 
     vec2 uv = (fragCoord - 0.5 * res) / res.y;
     uv.y = -uv.y;

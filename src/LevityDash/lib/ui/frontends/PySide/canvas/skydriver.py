@@ -131,6 +131,7 @@ class CloudSkyDriver(SkySource):
 		self._soon.timeout.connect(self.renderFrame)
 		self._trailTimer.timeout.connect(self._trailTick)
 		self._deviceSky = None  # (key, pixmap): the picture scaled to the window's device size, for a raster viewport (see `paintSky`)
+		self._trailGpu = 0.0  # seconds a trail frame takes on the engine (render + readback), smoothed: spaces the next trail frames
 		self._trailPaintCost = 0.0  # seconds the repaint after the last trail frame took (`_observePaint`): spaces the next trail frames
 		self._trailPaintDue = False
 		self._trailRuns = []  # the same cells as rectangles (viewport logical pixels): the only places `paintTrails` draws
@@ -471,6 +472,11 @@ class CloudSkyDriver(SkySource):
 		budget = max(0.005, self.o.get('contrail-budget', 0.04))
 		if now - self._trailAt < self._trailPaintCost / budget:
 			return  # the last trail frame's repaint cost more than `contrail-budget` of the time since: not yet
+		# The GPU's side of the same bargain: a trail frame that took 100 ms of the card is asked for no more often than every
+		# 100 ms / `contrail-gpu`, however fast the timer ticks (before this only the repaint was paced, never the render).
+		gpu = max(0.01, self.o.get('contrail-gpu', 0.06))
+		if now - self._trailAt < min(self.MAX_TRAIL_GAP, self._trailGpu / gpu):
+			return
 		self._trailAt = now
 		if self.o.get('contrails'):
 			self._makeTrails()
@@ -510,6 +516,8 @@ class CloudSkyDriver(SkySource):
 		if self._broken or scene is None or pending is None:
 			return
 		box, area, count, scale, started, cells = pending
+		spent = (timings.get('render', 0.0) + timings.get('readback', 0.0)) / 1000.0
+		self._trailGpu = spent if self._trailGpu == 0.0 else 0.5 * self._trailGpu + 0.5 * spent
 		before, self._trailRect = self._trailRect, area
 		beforeCells, self._trailCells = self._trailCells, cells
 		self._trailRuns = self._runs(cells)
@@ -540,6 +548,9 @@ class CloudSkyDriver(SkySource):
 		if self._trailPaintDue:
 			self._trailPaintDue = False
 			self._trailPaintCost = seconds if self._trailPaintCost == 0.0 else 0.5 * self._trailPaintCost + 0.5 * seconds
+
+	#: The longest a trail frame is held back by `contrail-gpu` pacing, seconds: trails never freeze, however slow the card.
+	MAX_TRAIL_GAP = 2.5
 
 	#: Side (viewport logical pixels) of the squares the contrails' repaint is made of.
 	CELL = 96

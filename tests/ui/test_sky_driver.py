@@ -406,3 +406,29 @@ def test_trail_cells_follow_the_stroke_not_its_bounding_box(driver):
 	box = (990 // sky.CELL + 1) * (590 // sky.CELL + 1)
 	assert 0 < len(cells) < box * 0.6, 'a diagonal touches far fewer squares than its box holds'
 	assert (0, 0) in cells and (990 // sky.CELL, 590 // sky.CELL) in cells
+
+
+def test_trail_frames_are_paced_by_the_engine_time_they_cost(driver, monkeypatch):
+	import time
+	sky, scene = driver
+	sky.o['contrails'] = True
+	sky._ready, sky._picture = True, object()
+	asked = []
+	monkeypatch.setattr(sky, '_makeTrails', lambda: asked.append(1))
+	monkeypatch.setattr(sky, '_skyIsOff', lambda: False)
+	sky._trailPaintCost = 0.0
+	sky._trailGpu = 0.0
+	sky._trailAt = time.monotonic() - 0.2
+	sky._trailTick()
+	assert asked, 'no cost known yet: the timer alone decides'
+	sky._trailGpu = 0.12  # 120 ms of GPU at a 6% share: one frame every 2 s
+	sky._trailAt = time.monotonic() - 1.0
+	sky._trailTick()
+	assert len(asked) == 1, 'a frame that cost 120 ms is not asked for again after 1 s'
+	sky._trailAt = time.monotonic() - 2.1
+	sky._trailTick()
+	assert len(asked) == 2
+	sky._trailGpu = 5.0  # never frozen, however slow
+	sky._trailAt = time.monotonic() - (sky.MAX_TRAIL_GAP + 0.1)
+	sky._trailTick()
+	assert len(asked) == 3

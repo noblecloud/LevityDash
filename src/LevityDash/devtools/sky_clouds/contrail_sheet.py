@@ -178,7 +178,11 @@ def main():
 				QTimer.singleShot(120000, loop.quit)
 				loop.exec()
 				times.append(box['ttimings']['render'])
-			print(f'bench: {count} trails, {len(segs)} segments, full window {w}x{h} at scale {args.scale}: median render {statistics.median(times[1:]):.1f} ms (min {min(times[1:]):.1f})', flush=True)
+			import numpy as np
+			image = box['trails']
+			alpha = np.frombuffer(image.constBits(), np.uint8).reshape(image.height(), image.bytesPerLine())[:, :image.width() * 4].reshape(image.height(), image.width(), 4)[:, :, 3]
+			print(f'bench: {count} trails, {len(segs)} segments, full window {w}x{h} at scale {args.scale}: median render {statistics.median(times[1:]):.1f} ms (min {min(times[1:]):.1f}); '
+			      f'picture {image.width()}x{image.height()}, {int((alpha > 0).sum())} px with alpha > 0, {int((alpha > 8).sum())} above 8/255', flush=True)
 	# the sheet: all panels at half size, in rows by backdrop
 	cols = len(names)
 	rows = len(panels) // cols
