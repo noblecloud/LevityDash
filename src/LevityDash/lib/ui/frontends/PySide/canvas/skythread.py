@@ -39,6 +39,8 @@ log = qtLogger.getChild('Clouds')
 __all__ = ['SkyThread', 'backendChoice', 'makeSurface']
 
 SHADER = os.path.join(os.path.dirname(__file__), 'shaders', 'clouds.frag.qsb')
+#: The same shader built with `-D NOISE_TILE`: value noise from the baked tile (`[Sky] cloud-noise-tile`). Compiled the first time a frame asks.
+TILE_SHADER = os.path.join(os.path.dirname(__file__), 'shaders', 'clouds-tile.frag.qsb')
 BACKENDS = ('rhi', 'gl')
 
 #: `QRhi::beginOffscreenFrame(QRhiCommandBuffer **cb, QFlags<BeginFrameFlag>)`, Itanium ABI (Linux, macOS).
@@ -284,6 +286,8 @@ class RhiWorker(_Worker):
 		self.painter = None
 		self.driver = None
 		self.brush = None
+		self.tileBrush = None  # the NOISE_TILE build of the shader, made the first time a frame asks for it
+		self.active = None  # the brush this frame draws and bakes with
 		self.flip = False
 		self.sessions: dict = {}  # session key -> _Session: what one window's sky keeps between frames (the engine above is shared)
 		self.frames = 0
@@ -353,8 +357,18 @@ class RhiWorker(_Worker):
 			for session in self.sessions.values():
 				session.release(self.painter)
 			self.sessions.clear()
-			self.painter = self.driver = self.brush = self.factory = None
+			self.painter = self.driver = self.brush = self.tileBrush = self.active = self.factory = None
 			self.rhi = None
+
+	def _brushFor(self, data):
+		"""The brush for a frame: the plain shader, or the NOISE_TILE build when the frame's flags ask for value noise from the tile."""
+		if not int(data[0][3] // 100000) & skydraw.FLAG_NOISE_TILE or not os.path.exists(TILE_SHADER):
+			return self.brush
+		if self.tileBrush is None:
+			from PySide6.QtCanvasPainter import QCanvasCustomBrush
+			self.tileBrush = QCanvasCustomBrush()
+			self.tileBrush.setFragmentShader(TILE_SHADER)
+		return self.tileBrush
 
 	def _session(self, key) -> _Session:
 		session = self.sessions.get(key)
@@ -427,11 +441,16 @@ class RhiWorker(_Worker):
 			self.driver.beginPaint(session.light, cb)
 			self.painter.resetTransform()
 			self.painter.setGlobalAlpha(1.0)
-			skydraw.setSkyData(self.brush, skydraw.bakeData(data, self.flip))
+			skydraw.setSkyData(self.active, skydraw.bakeData(data, self.flip))
 			self.painter.setFillStyle(QCanvasImagePattern(session.noiseImage, 0.0, 0.0, float(skydraw.NOISE_SIZE[0]), float(skydraw.NOISE_SIZE[1])))
-			self.painter.setFillStyle(self.brush)
+			self.painter.setFillStyle(self.active)
 			self.painter.fillRect(QRectF(0, 0, *skydraw.LIGHT_SIZE))
 			self._fillNoise(data, QRectF(0, skydraw.LIGHT_SIZE[1], *skydraw.NOISE_SIZE))
+			# The second page (illuminated mass, light from below) reads the noise tile too and goes under the copy of it.
+			skydraw.setSkyData(self.active, skydraw.bakeData2(data, self.flip))
+			self.painter.setFillStyle(QCanvasImagePattern(session.noiseImage, 0.0, 0.0, float(skydraw.NOISE_SIZE[0]), float(skydraw.NOISE_SIZE[1])))
+			self.painter.setFillStyle(self.active)
+			self.painter.fillRect(QRectF(0, skydraw.PAGE2_ROW, *skydraw.LIGHT_SIZE))
 			_endPaint(self.driver)
 			session.lightKey, session.lightWall, session.lightClock = key, now, data[3][3]
 			session.lightMs = (time.perf_counter() - started) * 1000  # recording only: the GPU runs it with the frame
@@ -441,8 +460,8 @@ class RhiWorker(_Worker):
 		"""Draw the noise tile (shader mode 5) over `rect`, in canvas pixels: its rows are the tile's, from `rect`'s top."""
 		self.painter.resetTransform()
 		self.painter.setGlobalAlpha(1.0)
-		skydraw.setSkyData(self.brush, skydraw.noiseData(data))
-		self.painter.setFillStyle(self.brush)
+		skydraw.setSkyData(self.active, skydraw.noiseData(data))
+		self.painter.setFillStyle(self.active)
 		self.painter.fillRect(rect)
 
 	@Slot(object)
@@ -464,6 +483,7 @@ class RhiWorker(_Worker):
 			rect = QRectF(0, 0, w, h)
 			data = job['data']
 			realism = skydraw.lightRequest(data)
+			self.active = self._brushFor(data)
 			cb = _beginOffscreenFrame(self.rhi)
 			self.driver.resetForNewFrame()
 			light = None
@@ -473,7 +493,7 @@ class RhiWorker(_Worker):
 			with _Trace.step('rhi beginPaint scratch'):
 				self.driver.beginPaint(session.scratch, cb)
 			with _Trace.step('rhi record clouds'):
-				skydraw.drawGroundAndClouds(self.painter, self.brush, rect, session.groundImage, data, True, light)
+				skydraw.drawGroundAndClouds(self.painter, self.active, rect, session.groundImage, data, True, light)
 			with _Trace.step('rhi endPaint scratch'):
 				_endPaint(self.driver)
 			with _Trace.step('rhi beginPaint accum'):

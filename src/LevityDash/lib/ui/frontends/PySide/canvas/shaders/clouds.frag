@@ -27,8 +27,11 @@ QC_INCLUDE "customfrag.glsl"
 // where it is 0). The next frame sets that picture as the fill's image pattern before this brush (so it is `tex`) and the march
 // reads it instead of tracing a ray to the sun at every step. Mode 5 bakes a tileable noise tile (96 slices of 96 x 96, tiled 12
 // across and 8 down, 16 lattice cells per tile; R value noise, G Worley, B and A the same two one slice further on, so a read is one fetch); the host puts it under
-// the light in one 1152 x 1536 picture (light rows 0..767, noise rows 768..1535) and `vnoise`/`worley` read it instead of hashing
-// (8 and 27 hashes a call) when the cache is on. During a light bake (modes 3 and 4) `tex` is the noise picture alone. In modes 0 and 2, data1.w / 100000 carries the flags (bit 0 cache
+// the light in one 1152 x 2304 picture (light rows 0..767, noise rows 768..1535, second light page rows 1536..2303) and `worley` reads
+// the noise instead of hashing (27 hashes a call) when the cache is on (`vnoise` too in the NOISE_TILE build, flag bit 6).
+// The second page (modes 6 and 7, the same grid, baked with the first): R the illuminated mass of the cell and its surroundings (sunlit
+// density, for light from neighbours), G the light from below (how much open ground the cell sees, for the ground bounce),
+// B the crease probe (density a little towards the viewer and up, one fetch instead of a density sample in the march). During a light bake (modes 3 and 4) `tex` is the noise picture alone. In modes 0 and 2, data1.w / 100000 carries the flags (bit 0 cache
 // on, bit 1 picture stored bottom up, realism * 10 from bit 2 up) and data1.z / 4 the seconds-ish since the bake (1/1000 T).
 
 float hash13(vec3 p) {
@@ -51,14 +54,16 @@ float vnoiseP(vec3 x) {
 int CACHE = 0;
 bool CFLIP = false;
 float CDT = 0.0;      // T since the bake
-float REAL = 0.0;     // realism 0..1: forward lobe, sky occlusion, interior glow, air shafts
+float REAL = 0.0;     // realism 0..1: scattering orders, forward lobe, neighbour light, ground bounce, back-lit relief, air shafts
+bool NTILE = false;   // value noise from the noise tile too (flag bit 6, `[Sky] cloud-noise-tile`)
 vec2 CRES = vec2(1.0);
 float CSPAN = 5.0, CTILT = 0.0;
 vec3 CLO = vec3(0.0), CHI = vec3(1.0);  // the current layer's cache box, km
 const float CNX = 96.0, CNY = 48.0, CNZ = 96.0, CCOLS = 12.0, CLAYER_ROWS = 384.0;
 const float NT = 96.0, NP = 16.0;  // the noise tile: texels a side, lattice cells a side
-vec2 TEXSZ = vec2(1152.0, 1536.0);  // the picture `tex` is
+vec2 TEXSZ = vec2(1152.0, 2304.0);  // the picture `tex` is
 float NOFF = 768.0;                 // the row where the noise tile starts in it
+const float PAGE2 = 1536.0;         // the row where the second light page starts in it
 
 // One texel of the noise tile, by integer coordinates; the tile wraps.
 vec4 noiseTexel(int k, ivec2 t) {
@@ -98,11 +103,16 @@ vec4 noiseAt(vec3 x) {
 
 // Value noise from the tile too? On Mesa llvmpipe (software) a fetch costs more than the 8 hashes it replaces (fbm and billow call
 // it dozens of times: cumulus-low-sun 75 -> 165 ms), and it changes the weather map (the coverage noise reads it). Worley, 27 hashes
-// a call, does win there (89 -> 75 ms) and only erodes the edges. A GPU may prefer the fetch: flip this and measure.
-const bool VNOISE_TILE = false;
-
+// a call, does win there (89 -> 75 ms) and only erodes the edges. A GPU may prefer the fetch: `[Sky] cloud-noise-tile` turns it on
+// (flag bit 6), and the bake reads the same noise as the march. That branch is only compiled into the NOISE_TILE build
+// (`clouds-tile.frag.qsb`, which the render thread loads for those frames): vnoise is inlined into every density sample, and carrying both
+// paths in one shader made the first compile three times as long (10 s -> 33 s on llvmpipe).
 float vnoise(vec3 x) {
-    return (VNOISE_TILE && CACHE == 1) ? noiseAt(x).r : vnoiseP(x);
+#ifdef NOISE_TILE
+    return (NTILE && CACHE == 1) ? noiseAt(x).r : vnoiseP(x);
+#else
+    return vnoiseP(x);
+#endif
 }
 
 float fbm(vec3 p, int octaves) {
@@ -301,10 +311,10 @@ float decodeTau(float r) {
     return (1.0 / max(r, 1.0 / 255.0) - 1.0) / 0.24;
 }
 
-vec4 cacheTile(int li, vec2 xy, float k) {
+vec4 cacheTile(int li, vec2 xy, float k, float page) {
     float col = mod(k, CCOLS);
     float row = floor(k / CCOLS);
-    vec2 uv = (vec2(col * CNX, row * CNY + float(li) * CLAYER_ROWS) + xy + 0.5) / TEXSZ;
+    vec2 uv = (vec2(col * CNX, row * CNY + float(li) * CLAYER_ROWS + page) + xy + 0.5) / TEXSZ;
     if (CFLIP) uv.y = 1.0 - uv.y;
     return texture(tex, uv);
 }
@@ -316,7 +326,19 @@ vec4 cacheAt(int li, vec3 p) {
     c = clamp(c, vec3(0.0), vec3(CNX - 1.0, CNY - 1.0, CNZ - 1.0));
     float z0 = floor(c.z);
     float z1 = min(z0 + 1.0, CNZ - 1.0);
-    return mix(cacheTile(li, c.xy, z0), cacheTile(li, c.xy, z1), c.z - z0);
+    return mix(cacheTile(li, c.xy, z0, 0.0), cacheTile(li, c.xy, z1, 0.0), c.z - z0);
+}
+
+// The second page (illuminated mass, light from below, see the header): trilinear at the point, or with `near` one fetch from the nearest slice (a
+// blur taken at a distance does not need the second).
+vec4 cache2At(int li, vec3 p, bool near) {
+    p.xz += WINDV * (0.06 * CDT);
+    vec3 c = (p - CLO) / (CHI - CLO) * vec3(CNX, CNY, CNZ) - 0.5;
+    c = clamp(c, vec3(0.0), vec3(CNX - 1.0, CNY - 1.0, CNZ - 1.0));
+    if (near) return cacheTile(li, c.xy, floor(c.z + 0.5), PAGE2);
+    float z0 = floor(c.z);
+    float z1 = min(z0 + 1.0, CNZ - 1.0);
+    return mix(cacheTile(li, c.xy, z0, PAGE2), cacheTile(li, c.xy, z1, PAGE2), c.z - z0);
 }
 
 float coverage(vec2 xz, Layer L) {
@@ -483,9 +505,10 @@ vec2 slab(vec3 rd, float base, float top) {
     return vec2(t0, t1);
 }
 
-// One voxel of the light cache (modes 3 and 4): where `f` (a pixel of the 1152 x 768 picture) lies in the layer's grid, what the
-// light is there. See the header for the channels.
-vec4 bakeVoxel(vec2 f, vec3 sunDir) {
+// One voxel of the light cache. `second` selects the page (see the header): modes 3 and 4 bake the first, 6 and 7 the second. Both are the
+// same loop over sample points with one density call in it, where each point has a role, so the shader holds one copy of the (large)
+// density function for the whole bake and not one per sample site.
+vec4 bakeVoxel(vec2 f, vec3 sunDir, bool second) {
     int li = f.y >= CLAYER_ROWS ? 1 : 0;
     vec2 loc = vec2(f.x, f.y - float(li) * CLAYER_ROWS);
     float col = floor(loc.x / CNX);
@@ -494,45 +517,102 @@ vec4 bakeVoxel(vec2 f, vec3 sunDir) {
     if (k >= CNZ || col >= CCOLS) return vec4(0.0);
     vec3 ijk = vec3(floor(loc.x) - col * CNX, floor(loc.y) - row * CNY, k);
     Layer L = layerFor(li);
-    if (L.cover <= 0.0) return vec4(1.0, 0.0, 0.0, 0.0);
+    if (L.cover <= 0.0) return second ? vec4(0.0, 1.0, 1.0, 1.0) : vec4(1.0, 0.0, 0.0, 0.0);
     cacheBox(L, CLO, CHI);
     vec3 cell = (CHI - CLO) / vec3(CNX, CNY, CNZ);
     vec3 p = CLO + (ijk + 0.5) * cell;
     float thick = L.top - L.base;
-    float own = density(p, L, false);
-
-    // Optical depth towards the sun: the same reach as the old per-sample march (about 4-5 km along the ray), 8 steps instead of 5.
-    float stp = 0.12 * thick / 1.8 * 0.65;
-    float s = 0.0, od = 0.0;
-    for (int i = 0; i < 8; i++) {
-        od += density(p + sunDir * (s + stp * 0.5), L, i > 1) * stp;
-        s += stp;
-        stp *= 1.35;
+    float unit = 0.1 * thick / 1.8;  // the old march's sample spacing: its light steps, the cache's up and sideways reaches
+    float stp0 = 0.12 * thick / 1.8 * 0.65;  // towards the sun, the same reach as the old per-sample march (about 4-5 km), 8 steps instead of 5
+    float own = 0.0, od = 0.0, up = 0.0, occ = 0.0, around = 0.0, below = 0.0, toward = 0.0;
+    int n = second ? 13 : 30;
+    for (int i = 0; i < 30; i++) {
+        if (i >= n) break;
+        vec3 q = p;
+        float w = 1.0;
+        int role = 0;
+        bool cheap = true;
+        if (i >= 1 && i < 9) {
+            // Towards the sun: steps growing by 1.35.
+            float g = pow(1.35, float(i - 1));
+            float stp = stp0 * g;
+            q = p + sunDir * (stp0 * (g - 1.0) / 0.35 + stp * 0.5);
+            w = stp; role = 1; cheap = i > 2;
+        } else if (i >= 9) {
+            int j = i - 9;
+            if (!second && j < 3) {
+                // Sky above: how much cloud lies straight up (steps growing by 1.8).
+                float g = pow(1.8, float(j));
+                float stp = unit * g;
+                q = p + vec3(0.0, unit * (g - 1.0) / 0.8 + stp * 0.5, 0.0);
+                w = stp; role = 2;
+            } else if (!second && j < 9) {
+                // Occupancy: the cell's six neighbours at half a cell.
+                int m = j - 3;
+                vec3 dir = vec3(0.0);
+                dir[m / 2] = (m % 2 == 0) ? 1.0 : -1.0;
+                q = p + dir * cell * 0.5;
+                role = 3;
+            } else if (!second) {
+                // Openness: the six sides at two reaches.
+                int m = j - 9;
+                vec3 dir = vec3(0.0);
+                int axis = m / 2;
+                dir[axis / 2] = (axis % 2 == 0) ? 1.0 : -1.0;
+                bool far = (m % 2) == 1;
+                q = p + dir * (far ? 0.36 : 0.12) * thick / 1.8;
+                w = far ? 0.24 : 0.12; role = 4;
+            } else if (j < 3) {
+                // Light from below (steps growing by 2).
+                float g = pow(2.0, float(j));
+                float stp = unit * 0.5 * g;
+                q = p - vec3(0.0, unit * 0.5 * (g - 1.0) + stp * 0.5, 0.0);
+                w = stp; role = 5;
+            } else {
+                // The crease probe of the per-sample march: a little towards the viewer and up (the view is parallel, so it is one offset for all).
+                float po = 0.16 * thick;
+                q = p - vec3(0.0, cos(CTILT), sin(CTILT)) * po + vec3(0.0, po * 0.4, 0.0);
+                role = 6;
+            }
+        } else {
+            cheap = false;
+        }
+        float d = density(q, L, cheap);
+        if (role == 0) own = d;
+        else if (role == 1) od += d * w;
+        else if (role == 2) up += d * w;
+        else if (role == 3) occ = max(occ, d);
+        else if (role == 4) around += d * w;
+        else if (role == 5) below += d * w;
+        else toward = d;
+    }
+    if (second) {
+        float mass = 0.0;
+        if (own > 0.0) {
+            float tau = od * L.extinction;
+            mass = own * (0.67 * exp(-0.21 * tau) + 0.33 * exp(-0.047 * tau));
+        }
+        return vec4(mass, exp(-below * L.extinction * 0.7), exp(-toward * 1.4), 1.0);
     }
     float odSun = 1.0 / (1.0 + 0.24 * od * L.extinction);  // nonlinear: thick interiors keep their steps
-
-    // Sky above: how much cloud lies straight up (the sky's own light is blocked by it).
-    float up = 0.0;
-    stp = 0.1 * thick / 1.8;
-    s = 0.0;
-    for (int i = 0; i < 3; i++) {
-        up += density(p + vec3(0.0, s + stp * 0.5, 0.0), L, true) * stp;
-        s += stp;
-        stp *= 1.8;
-    }
     float vis = exp(-up * L.extinction * 0.6);
-
-    // Openness: the cloud within a few hundred metres on all six sides. A fold between lumps (dense all round) is dark,
-    // a bulge is open. Also the occupancy: the densest of the cell and its neighbours at half a cell.
-    vec3 dirs[6] = vec3[6](vec3(1, 0, 0), vec3(-1, 0, 0), vec3(0, 1, 0), vec3(0, -1, 0), vec3(0, 0, 1), vec3(0, 0, -1));
-    float around = 0.0, occ = own;
-    for (int i = 0; i < 6; i++) {
-        vec3 n = dirs[i];
-        occ = max(occ, density(p + n * cell * 0.5, L, true));
-        around += density(p + n * 0.12 * thick / 1.8, L, true) * 0.12 + density(p + n * 0.36 * thick / 1.8, L, true) * 0.24;
-    }
+    // Openness: the cloud within a few hundred metres on all six sides. A fold between lumps (dense all round) is dark, a bulge is open.
     float open = exp(-around / 6.0 * L.extinction * 1.2);
-    return vec4(odSun, vis, open, clamp(occ * 4.0, 0.0, 1.0));
+    return vec4(odSun, vis, open, clamp(max(own, occ) * 4.0, 0.0, 1.0));
+}
+
+// Calibration of the cached march.
+const float FARTAU = 0.8;      // scale on the baked optical depth (it reads a little denser than the per-sample march)
+const float NEARCELLS = 1.5;   // cells along the sun the cache read is moved, and the length of the fresh-density stretch before it
+const float NEARMAX = 14.0;    // beyond this baked optical depth the sun is gone and the near stretch is skipped
+const float NEIGH1 = 0.31;     // weight of the neighbour light from the near ring
+const float NEIGH2 = 0.52;     // weight of the neighbour light from the wider ring
+const float BOUNCE = 0.12;     // warm light thrown back up from the ground onto undersides
+
+// Interleaved gradient noise (0..1) turned by the golden ratio each frame: the dither that keeps 8 bits from banding.
+float grain(vec2 f) {
+    float frame = floor(fract(T * 61.7) * 64.0);
+    return fract(52.9829189 * fract(dot(f, vec2(0.06711056, 0.00583715)) + frame * 0.6180339887 * 5.588238));
 }
 
 // Raymarch one layer; returns colour added, updates transmittance.
@@ -556,6 +636,10 @@ vec3 march(vec3 rd, Layer L, int steps, float mu, vec3 sunDir, vec3 sunCol, vec3
     bool useCache = CACHE == 1;
     int li = L.kind >= 4 ? 1 : 0;
     if (useCache) cacheBox(L, CLO, CHI);
+    // The cache is a grid of cells ~85 m wide, so the shadow a small lump casts on itself is lost in it: the first stretch towards the sun
+    // is taken from fresh density samples instead (sOff, a cell and a half along the sun) and the cache is read beyond it.
+    vec3 cellSz = (CHI - CLO) / vec3(CNX, CNY, CNZ);
+    float sOff = NEARCELLS * length(sunDir * cellSz);
     bool coarse = !useCache;
     int empty = 0;
     for (int i = 0; i < 320; i++) {
@@ -570,35 +654,62 @@ vec3 march(vec3 rd, Layer L, int steps, float mu, vec3 sunDir, vec3 sunCol, vec3
         if (d > 0.002) {
             empty = 0;
             float h = clamp((p.y - L.base) / (L.top - L.base), 0.0, 1.0);
-            float odE;  // optical depth towards the sun, extinction included
+            // Optical depth towards the sun, extinction included: the per-sample march's own trace, or with the cache its read at the point;
+            // with realism the first stretch from fresh samples instead (the lump's shadow on itself) and the cache read beyond it, a cell and
+            // a half along the sun. One loop and one `density` call for both: the function
+            // is large, and a copy for every call site made the shader compile three times as long.
+            float lj = fract(jitter * 1.618 + float(i) * 0.38196);
+            float ls = 0.12 * (L.top - L.base) / 1.8;
+            vec3 lp = p - sunDir * ls * lj;
+            float od = 0.0;
+            float farTau = 0.0;
+            bool near = false;
             if (useCache) {
-                odE = decodeTau(cv.r) * 0.8;  // calibrated against the per-sample march (the baked one reads a little denser)
-            } else {
-                float od = 0.0;
-                float ls = 0.12 * (L.top - L.base) / 1.8;
-                // The light ray starts at a jittered place too: with a low sun its fixed steps lie almost flat across
-                // the layer and printed the same lumps' shadows as diagonal streaks (Neal, 12-06 "weird dark folds").
-                float lj = fract(jitter * 1.618 + float(i) * 0.38196);
-                vec3 lp = p - sunDir * ls * lj;
-                for (int k = 0; k < 5; k++) {
+                farTau = decodeTau(cacheAt(li, REAL > 0.0 ? p + sunDir * sOff : p).r) * FARTAU;
+                near = REAL > 0.0 && farTau < NEARMAX;  // deep in a cloud the sun is gone whatever the first stretch adds
+            }
+            for (int k = 0; k < 5; k++) {
+                vec3 q;
+                float w;
+                bool ch = true;
+                if (useCache) {
+                    if (k >= 2 || !near) break;
+                    q = p + sunDir * ((k == 0 ? 0.3 : 1.0) * sOff);
+                    w = (k == 0 ? 0.5 : 0.35) * sOff;
+                } else {
+                    // The light ray starts at a jittered place too: with a low sun its fixed steps lie almost flat across
+                    // the layer and printed the same lumps' shadows as diagonal streaks (Neal, 12-06 "weird dark folds").
                     lp += sunDir * ls;
-                    od += density(lp, L, true) * ls;
+                    q = lp;
+                    w = ls;
                     ls *= 1.7;
                 }
-                odE = od * L.extinction;
+                od += density(q, L, ch) * w;
             }
+            float odE = od * L.extinction;
+            if (useCache) odE += near ? 0.15 * sOff * d * L.extinction + farTau : farTau;
             vec3 Ls = vec3(0.0);
             float a = 1.0, b = 1.0, c = 1.0;
             for (int o = 0; o < 3; o++) {
                 Ls += sunCol * a * exp(-odE * 0.45 * b) * mix(1.0 / PI4, phase, c);
                 a *= 0.5; b *= 0.35; c *= 0.5;
             }
+            vec4 c2 = useCache ? cache2At(li, p, true) : vec4(0.0, 1.0, 1.0, 1.0);  // second page: G light from below, B the crease probe
             if (useCache && REAL > 0.0) {
+                // Scattering in orders: the first keeps our phase (with an isotropic floor, as a real cloud has), the later ones lose
+                // optical depth and gain a broader, flatter lobe, so a thick cloud keeps a soft light well inside it.
+                float ms = (0.40 + 0.10 * mu) * exp(-0.30 * odE) + (0.22 + 0.02 * mu) * exp(-0.10 * odE) + 0.07 * exp(-0.03 * odE);
+                vec3 Lr = sunCol * mix(phase, 1.0 / PI4, 0.2) * exp(-odE * 0.45) + sunCol * (0.9 / PI4) * ms;
+                Ls = mix(Ls, Lr, REAL);
                 // Silver lining: a narrow forward lobe, strongest where the cloud is thin and the sun behind it.
                 float edge = exp(-d * L.extinction * 0.35);
                 Ls += sunCol * exp(-odE * 0.3) * hg(mu, 0.88) * 0.3 * REAL * edge;
-                // Interior glow: light that diffused in from the lit side through many bounces (it only fades slowly with depth).
-                Ls += sunCol * (1.0 / PI4) * 0.45 * REAL * exp(-odE * 0.08) * (1.0 - 0.6 * cv.b);
+                // Light from lit neighbours: the illuminated mass of the cells around, two fetches along x at the near radius and two along z at the
+                // wider one (a little up), stands in for the light a bright lump throws on the next one.
+                vec3 r1 = 2.0 * cellSz, r2 = 5.0 * cellSz;
+                float m1 = cache2At(li, p + vec3(r1.x, 0.0, 0.0), true).r + cache2At(li, p - vec3(r1.x, 0.0, 0.0), true).r;
+                float m2 = cache2At(li, p + vec3(0.0, r1.y, r2.z), true).r + cache2At(li, p + vec3(0.0, r1.y, -r2.z), true).r;
+                Ls += sunCol * (1.0 / PI4) * REAL * (m1 * 0.5 * NEIGH1 + m2 * 0.5 * NEIGH2);
             }
             Ls *= mix(0.55, 1.0, 1.0 - exp(-d * 6.0)) * L.grey;
             // Crease occlusion (after cloud-surfing, MIT): one coarse density probe a little towards the viewer
@@ -606,7 +717,7 @@ vec3 march(vec3 rd, Layer L, int steps, float mu, vec3 sunDir, vec3 sunCol, vec3
             // blue-grey. Thin there means a bulge: it keeps its light and catches a brighter rim of sun.
             float occ = 1.0;
             if (L.kind != 2 && L.kind != 5 && useCache) {
-                occ = mix(0.75, 1.0, cv.b);  // the cache's openness stands in for the probe
+                occ = mix(0.6, 1.0, c2.b);  // the baked probe (the same offset for every sample: the view is parallel)
                 Ls *= mix(0.85, 1.08, occ);
             } else if (L.kind != 2 && L.kind != 5) {
                 float po = 0.16 * (L.top - L.base);
@@ -615,8 +726,21 @@ vec3 march(vec3 rd, Layer L, int steps, float mu, vec3 sunDir, vec3 sunCol, vec3
                 Ls *= mix(0.85, 1.08, occ);
             }
             vec3 amb = mix(ambBot, ambTop, h) * (0.55 + 0.45 * h) * mix(0.75, 1.0, L.grey) * occ;
-            if (useCache && REAL > 0.0) amb *= mix(1.0, 0.7 + 0.3 * cv.g, REAL);  // cloud overhead blocks the sky's own light
+            if (useCache && REAL > 0.0) {
+                amb *= mix(1.0, 0.7 + 0.3 * cv.g, REAL);  // cloud overhead blocks the sky's own light
+                // The ground's bounce: sunlit earth lights the underside of the cloud with its own warm grey-green, where nothing
+                // sits between (c2.g) and the nearer the base the stronger.
+                float belly = c2.g * (1.0 - smoothstep(0.0, 0.6, h));
+                vec3 bounce = sunCol * max(sunDir.y, 0.0) * vec3(0.25, 0.22, 0.17) * BOUNCE + ambBot * vec3(1.0, 0.97, 0.88) * 0.25;
+                amb += bounce * belly * REAL * mix(0.75, 1.0, L.grey);
+            }
             Ls += amb;
+            if (useCache && REAL > 0.0) {
+                // Back-lit relief: with the sun behind the cloud the pockets that see little sky go darker than the ridges.
+                float back = smoothstep(0.03, 0.91, -mu);
+                float relief = mix(0.42, 1.0, cv.g);
+                Ls *= mix(1.0, 0.49 * relief + 0.06, back * REAL);
+            }
             float s = exp(-d * L.extinction * dt);
             acc += transmit * Ls * (1.0 - s);
             transmit *= s;
@@ -748,13 +872,14 @@ void main()
     LOWK = pk % 4;
     MIDK = (pk % 100 / 4) % 2;
     HIGHK = (pk % 100 / 8) % 4;
-    WISP = (MODE == 0 || MODE == 4) ? mod(data1.z, 4.0) : 0.0;
+    WISP = (MODE == 0 || MODE == 4 || MODE == 7) ? mod(data1.z, 4.0) : 0.0;
     CRES = res;
     if (MODE != 1) {
         float cf = floor(data1.w / 100000.0);
         CACHE = int(mod(cf, 2.0));
         CFLIP = mod(floor(cf / 2.0), 2.0) > 0.5;
-        REAL = floor(cf / 4.0) / 10.0;
+        REAL = floor(mod(cf, 64.0) / 4.0) / 10.0;
+        NTILE = floor(cf / 64.0) > 0.5;
         CDT = floor(data1.z / 4.0) * 0.001;
         if (MODE >= 3) { TEXSZ = vec2(1152.0, 768.0); NOFF = 0.0; }  // a light bake reads the noise picture alone
     }
@@ -800,7 +925,7 @@ void main()
         return;
     }
     if (MODE >= 3) {
-        fragColor = bakeVoxel(fragCoord, sunDir);
+        fragColor = bakeVoxel(vec2(fragCoord.x, mod(fragCoord.y, 768.0)), sunDir, MODE >= 6);
         return;
     }
     float mu = dot(vrd, sunDir);
@@ -920,6 +1045,7 @@ void main()
     // gaps. Each of a few points up the view ray looks where the sun ray crosses the deck's base and reads how much of the sun that
     // spot lets through (the cache's sun optical depth in its bottom cells).
     vec3 shaft = vec3(0.0);
+    float shade = 0.0;  // the share of the frame's light the cloud's shadow takes from the air below the deck
     if (CACHE == 1 && REAL > 0.0 && sunDir.y > 0.03 && (MODE == 0 || MODE == 2)) {
         bool lowOn = low.cover > 0.0 && low.kind != 2;
         Layer SL = lowOn ? low : mid;
@@ -938,6 +1064,7 @@ void main()
             lit /= 8.0;
             float sunLow = 1.0 - smoothstep(0.1, 0.5, sunDir.y);
             float beams = smoothstep(0.5, 1.0, lit);  // only the light that gets through, so the shafts have edges
+            shade = clamp(REAL * 0.2 * (1.0 - lit) * (1.0 - exp(-tb * 0.8)) * (1.0 - storm) * day, 0.0, 0.3);
             shaft = sunCol * beams * beams * (hg(mu, 0.5) * 0.8 + 0.1 / PI4) * tb * REAL * (0.03 + 0.07 * sunLow) * (1.0 - storm) * day;
         }
     }
@@ -951,7 +1078,16 @@ void main()
         c = vec3(1.0) - exp(-c * 1.4);
         c = pow(c, vec3(1.0 / 1.1));
         vec3 sh = vec3(1.0) - exp(-shaft * 1.4);  // light only: it adds under the cloud's own alpha
-        fragColor = vec4(c * cover + sh * (1.0 - cover), cover) * globalAlpha;
+        // The shadowed air is a dark film (black, alpha `shade`) between the cloud and the app's own sky.
+        float alpha = cover + (1.0 - cover) * shade;
+        vec3 rgb = c * cover + sh * (1.0 - cover);
+        if (CACHE == 1) {
+            // Grain: half a step of 8 bits either way, so smooth gradients do not band. The colour stays under the alpha it was under.
+            float n = grain(fragCoord) - 0.5;
+            if (alpha > 0.0) alpha = clamp(alpha + n / 255.0, 0.0, 1.0);
+            rgb = min(max(rgb + n / 255.0, vec3(0.0)), max(vec3(alpha), rgb));
+        }
+        fragColor = vec4(rgb, alpha) * globalAlpha;
         return;
     }
     // Sun disc, glow, 22-degree halo and lens ghosts, dimmed by the clouds in front.
@@ -973,8 +1109,10 @@ void main()
         }
     }
 
+    col *= 1.0 - shade;
     col += shaft;
     col = vec3(1.0) - exp(-col * 1.4);
     col = pow(col, vec3(1.0 / 1.1));
+    if (CACHE == 1) col = clamp(col + (grain(fragCoord) - 0.5) / 255.0, 0.0, 1.0);
     fragColor = vec4(col, 1.0) * globalAlpha;
 }
