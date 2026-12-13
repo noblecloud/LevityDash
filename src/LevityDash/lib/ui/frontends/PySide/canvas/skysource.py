@@ -49,6 +49,9 @@ KEYS = {
 	'windSpeed': 'environment.wind.speed.speed',
 	'sun': 'astronomy.sun.elevation',
 }
+#: Contrail segments overlap by this many km at each joint and cross-fade (`clouds.frag` `CT_E`).
+CROSSFADE = 0.15
+
 #: Aircraft slots read for contrails.
 SLOTS = 10
 SLOT_FIELDS = ('path', 'type', 'category', 'altitude', 'heading', 'speed')
@@ -478,16 +481,38 @@ class SkySource(QObject):
 				_, up = self._view()
 				hx, hy = pixels[-1][1]
 				pixels.append((0.0, (hx + ahead * math.sin(rel) / self.o['clouds-span'] * h, hy - ahead * math.cos(rel) * up[2] / self.o['clouds-span'] * h)))
-			for (ageB, b), (ageA, a) in zip(pixels, pixels[1:]):
-				if ageA >= life or abs(a[0] - b[0]) + abs(a[1] - b[1]) < 0.5:
-					continue
+			# The strokes overlap each other by CROSSFADE km at each joint and the shader fades one out as the next fades in (`clouds.frag`,
+			# `contrail`): a butt-capped stroke leaves a gap on the outside of a bend and a doubled wedge on the inside, which drew as a tick
+			# at every joint. So a segment is never shorter than twice that, and its stroke runs CROSSFADE past each joint (the trail's own
+			# two ends stay as they are: `data3.w` flags them).
+			ext = CROSSFADE / self.o['clouds-span'] * h
+			kept = [pixels[0]]
+			for point in pixels[1:-1]:
+				if math.hypot(point[1][0] - kept[-1][1][0], point[1][1] - kept[-1][1][1]) >= 2.0 * ext:
+					kept.append(point)
+			if len(pixels) > 1:
+				if len(kept) > 1 and math.hypot(pixels[-1][1][0] - kept[-1][1][0], pixels[-1][1][1] - kept[-1][1][1]) < 2.0 * ext:
+					kept.pop()
+				kept.append(pixels[-1])
+			pairs = [((ageB, b), (ageA, a)) for (ageB, b), (ageA, a) in zip(kept, kept[1:]) if ageA < life and abs(a[0] - b[0]) + abs(a[1] - b[1]) >= 0.5]
+			for index, ((ageB, b), (ageA, a)) in enumerate(pairs):
 				ageB = min(ageB, life)
+				length = math.hypot(a[0] - b[0], a[1] - b[1])
+				ux, uy = (a[0] - b[0]) / length, (a[1] - b[1]) / length  # towards the newer end
+				head, tail = index == len(pairs) - 1, index == 0
+				slope = (ageB - ageA) / length  # seconds per pixel, older towards b
+				if not head:
+					a = (a[0] + ux * ext, a[1] + uy * ext)
+					ageA = max(0.0, ageA - slope * ext)
+				if not tail:
+					b = (b[0] - ux * ext, b[1] - uy * ext)
+					ageB = ageB + slope * ext
 				d1 = (w, h, min(4095, round(ageA)) * 4096 + min(4095, round(ageB)), self._viewCode(min(13.5, max(7.0, altitude))))
 				d2 = (math.radians(((self.sunAz - self.facing) + 180.0) % 360.0 - 180.0), math.radians(self.inputs.get('sun') or 0.0), windRad,
 					min(upperair.MAX_LIFE, round(life)) * 10000 + round(fluff * 9) * 1000 + min(9, max(0, round((spreadBy - 0.6) / 0.3))) * 100
 					+ min(90, round(min(3.0, wind * self.o['contrail-drift']) * 30)))
 				packed, (low, mid, high, storm) = self._types(1)
-				d3 = (low, mid, high, storm)
+				d3 = (low, mid, high, storm + 2.0 * (int(head) + 2 * int(tail)))
 				d4 = (packed + 1000 * min(engines, 8) + 10000 * round(span_m), pack(a), pack(b), self.clock)
-				width = (span_m / 1000 * 0.4 + 0.00035 * ageB + 7.0 * spreadBy * (1.0 + 0.5 * fluff) * (0.002 + 0.0011 * ageB ** 0.72 + 0.00012 * max(ageB - 40, 0))) / self.o['clouds-span'] * h
+				width = (span_m / 1000 * 0.4 + 0.00035 * ageB + 5.0 * spreadBy * (0.004 + 0.0024 * ageB ** 0.72 + 0.0002 * max(ageB - 40, 0))) / self.o['clouds-span'] * h  # half width: the plume's reach (clouds.frag ctWidth)
 				yield d1, d2, d3, d4, max(6.0, width * 2.0 + 4.0), a, b

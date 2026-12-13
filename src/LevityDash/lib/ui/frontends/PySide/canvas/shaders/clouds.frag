@@ -17,7 +17,8 @@ QC_INCLUDE "customfrag.glsl"
 // them). Mode 1 draws one straight contrail segment as a stroke over it: data4.y and .z are
 // its ends in pixels ((x + 1024) * 4096 + y + 1024, head first), data1.z the seconds since the aircraft
 // passed each end (head * 4096 + tail), data2.w the contrail life and wind (life s * 1000 + speed * 100).
-// The clouds below the contrail are marched cheaply so they // hide it.
+// The clouds below the contrail are marched cheaply so they hide it. A contrail is lit as a small cloud (see `contrail` below): data3.w
+// also carries flags above 2 (bit 0 the trail's head segment, bit 1 its tail), strokes overlap by CT_E km and cross-fade.
 //
 // Light cache (opt-in, `[Sky] cloud-light-cache`): modes 3 (overlay) and 4 (full sky) do not draw the sky but bake it a
 // volume of per-cell light for each raymarched layer, into a 1152 x 768 picture (a 96 x 48 x 96 voxel grid per layer, the
@@ -260,7 +261,7 @@ float CLEAR = 1.0;  // 0 at the camera, 1 outside the clear window (set in main)
 
 Layer layerFor(int which) {
     Layer L;
-    float storm = data3.w;
+    float storm = data3.w - 2.0 * floor(data3.w * 0.5);  // (contrail strokes carry flags above 2: bit 0 the head segment, bit 1 the tail)
     if (which == 0) {
         int k = LOWK;
         L.cover = data3.x;
@@ -783,80 +784,122 @@ vec2 unpackPx(float v) {
     return vec2(a, v - a * 4096.0) - 1024.0;
 }
 
-// One contrail segment. A fresh trail is two thin bright lines (the engines) that merge within seconds,
-// then spreads into a soft band; lumps and fibres grow along it as it ages, and it fades at the end of its
-// life. Noise is in world space and drifts with the wind, like the trail itself.
-vec4 contrail(vec2 res, float span, vec3 rd, vec3 sunDir, vec3 sunCol, vec3 ambTop, float mu, float golden, float day) {
-    float ALT = CALT;
-    vec2 a = unpackPx(data4.y), b = unpackPx(data4.z);
-    float fa = floor(data1.z / 4096.0);
-    float fb = data1.z - fa * 4096.0;
-    vec2 f = fragCoord;
-    vec2 ab = b - a;
-    float s0 = dot(f - a, ab) / max(dot(ab, ab), 1e-3);
-    float s = clamp(s0, 0.0, 1.0);
-    float ends = 1.0 - smoothstep(0.0, 0.02, s0 - 1.0);  // no round cap at the old end
-    vec2 side = f - (a + ab * s);
-    float across = length(side) / res.y * span;  // km
-    float sgn = sign(ab.x * side.y - ab.y * side.x);
-    float age = mix(fa, fb, s);  // seconds since the aircraft passed this point
-    if (age >= LIFE) return vec4(0.0);
-    float t = (ALT - RO.y) / rd.y;
-    vec3 P = RO + rd * t;
-    vec2 w = P.xz + WINDV * T * 0.03;
-    // Two parallel lines, one from each side of the aircraft (the wingtip vortices keep them apart). Each
-    // spreads with age and they drift slowly apart, so they blur into one band only late in the trail.
-    vec2 dir = normalize(vec2(ab.x, -ab.y));
-    float along = dot(w, dir);
-    float xs = across * sgn;
-    // The exhaust starts as one line per engine (engines along ~0.7 of the span) and is wound into the two
-    // wingtip vortices, pi/4 of the span apart, within ~15 s. From then on each vortex line is its own
-    // cloud: it puffs out on its own (its own width, wobble and lumps), and the two drift slowly apart, so
-    // the trail stays two lines with sky between them rather than one band spreading as a whole.
+// One contrail segment, a small volumetric cloud. A trail is a tube: its column optical depth across the trail is the sum of
+// the vortex cores (one soft Gaussian per engine early, the two wingtip vortices from ~15 s on, merging as they widen), swollen
+// into rounded puffs along it by low-frequency noise whose coordinate is the trail's own age (so a segment's end and the next
+// segment's start agree: no seams), and eroded at the edge by billowy noise (cauliflower, never hair). It is lit like the clouds:
+// the optical depth towards the sun is taken from three samples of the same density along the sun's projected direction,
+// then Beer, the three scattering orders, the isotropic phase floor, the narrow forward lobe (silver lining), sky light from above,
+// the ground's bounce on the underside, the back-lit relief and the grain. Colour and alpha come apart as in the clouds'
+// overlay pass: alpha = 1 - exp(-tau), colour = the tone-mapped light, so a thin trail keeps its colour.
+vec2 CTA = vec2(0.0), CTB = vec2(0.0);
+float CTFA = 0.0, CTFB = 0.0, CTK = 0.01;  // the stroke's ends (px), the seconds since the aircraft passed each, km per pixel
+float CTHEFT = 1.0;
+const float CT_E = 0.15;  // km each stroke runs past a joint (skysource.CROSSFADE)
+
+// Half-width scale of the plume, km, from its age. (`skysource._trailSegments` sizes the stroke from the same formula.)
+float ctWidth(float age) {
+    return (0.004 + 0.0024 * pow(age, 0.72) + 0.0002 * max(age - 40.0, 0.0)) * SPREAD;
+}
+
+// Column optical depth of the trail at pixel f (fine: with the eroded edge and the wobble; the sun samples take the plain lumps).
+float ctTau(vec2 f, bool fine) {
+    vec2 ab = CTB - CTA;
+    float s = clamp(dot(f - CTA, ab) / max(dot(ab, ab), 1e-3), 0.0, 1.0);
+    vec2 sd = f - (CTA + ab * s);
+    float xs = length(sd) * CTK * sign(ab.x * sd.y - ab.y * sd.x);
+    float age = mix(CTFA, CTFB, s);
+    float lw = ctWidth(age);
+    float sig = max(lw * 0.75, CTK * 0.9);  // a core thinner than a pixel is widened to one and dimmed to match
     float roll = smoothstep(0.0, 15.0, age);
-    float gap = WINGSPAN * 0.785 * 0.5 + 0.00035 * age;
-    float heft = mix(0.75, 1.15, smoothstep(20.0, 70.0, WINGSPAN * 1000.0)) * mix(1.1, 0.85, smoothstep(9.0, 12.5, ALT));
-    float erode = (0.6 * smoothstep(5.0, 90.0, age) + 0.35 * smoothstep(0.5 * LIFE, LIFE, age)) * mix(0.35, 1.2, FLUFF);
+    float gap = WINGSPAN * 0.3925 + 0.00035 * age;  // the vortex pair's half gap
+    // The beads and puffs: the noise runs on the trail's own time, with a rate that follows the plume's width (a puff is about two widths long).
+    float q = 4.5 * pow(age + 2.0, 0.28);
+    float u = xs / sig;
     int lines = (ENGINES >= 3 && roll < 1.0) ? 4 : 2;
-    float dens = 0.0;
+    float prof = 0.0;
+    float wob = fine ? (vnoise(vec3(q * 0.7, 2.0, 3.0)) - 0.5) * 1.6 * lw * smoothstep(5.0, 60.0, age) : 0.0;
     for (int e = 0; e < 4; e++) {
         if (e >= lines) break;
-        float side = (e % 2 == 0) ? 1.0 : -1.0;
-        float id = float(e % 2) * 17.3;  // the two vortex lines differ; engine lines on one side share
+        float sideSign = (e % 2 == 0) ? 1.0 : -1.0;
         float start = lines == 4 ? (e < 2 ? 0.13 : 0.3) * WINGSPAN : (ENGINES == 1 ? 0.0 : 0.15 * WINGSPAN);
-        float centre = side * mix(start, gap, roll);
-        // Each line wobbles and swells along its length with its own noise.
-        float wob = (fbm(vec3(along * 3.0, id, 1.0), 3) - 0.5) * 0.9;
-        float swell = 0.55 + 0.9 * fbm(vec3(along * 4.0, id + 5.0, 2.0), 3);
-        float lw = (0.002 + 0.0011 * pow(age, 0.72) + 0.00012 * max(age - 40.0, 0.0)) * SPREAD * mix(1.0, swell, smoothstep(5.0, 60.0, age));
-        centre += wob * lw * smoothstep(5.0, 60.0, age);
-        // A fresh line is thinner than a pixel: widen it to one and dim it to match, or the pixel grid
-        // samples it into dots.
-        float px = span / res.y;
-        float lwDraw = max(lw, px * 0.8);
-        float x = (xs - centre) / lwDraw;
-        float core = exp(-x * x * mix(3.0, 1.4, smoothstep(0.0, 30.0, age)));
-        // Lumps along each line (the beads of an ageing vortex), then its edge eroded by fine noise.
-        float lumps = fbm(vec3(along * 18.0, x * 0.6 + id, 4.2), 3);
-        core *= mix(1.0, 0.65 + 0.6 * lumps, smoothstep(3.0, 40.0, age));
-        float n = fbm(vec3(w * 9.0 + id, 1.7), 4);
-        float k = erode * (1.0 - n);
-        core = clamp((core - k) / max(1.0 - k, 0.05), 0.0, 1.0);
-        // A soft, ragged halo of ice around each line, growing as it ages.
-        float halo = exp(-abs(x) * mix(1.4, 0.55, FLUFF)) * smoothstep(0.35, 0.75, fbm(vec3(w * 16.0 + id, 9.0), 3));
-        core = max(core, halo * mix(0.05, 0.9, FLUFF) * smoothstep(5.0, 60.0, age));
-        float thin = pow(0.002 / lw, 0.35) * (lw / lwDraw);
-        dens += core * thin * (lines == 4 ? 0.65 : 1.0);
+        float centre = sideSign * mix(start, gap, roll) + wob;
+        float x = (xs - centre) / sig;
+        prof += exp(-0.5 * x * x) * (lines == 4 ? 0.65 : 1.0);
     }
-    dens = min(dens, 1.0) * 1.1 * heft * ends;
-    // Forms ~100 m behind the aircraft, fades over the last half of its life.
-    dens *= smoothstep(0.0, 0.45, age) * (1.0 - smoothstep(0.2 * LIFE, LIFE, age));
-    dens *= cloudsBelow(rd, ALT);
-    float alpha = clamp(dens, 0.0, 1.0);
-    vec3 lit = sunCol * 0.16 * (0.8 + 2.5 * pow(max(mu, 0.0), 8.0)) + ambTop * 0.75;
-    vec3 c = vec3(1.0) - exp(-lit * 1.4);
+    float bead = fbm(vec3(q, u * 0.4, 1.7), fine ? 3 : 2);
+    float lump = mix(1.0, 0.1 + 1.8 * bead, smoothstep(3.0, 35.0, age));
+    float thin = pow(0.004 / max(lw, 1e-4), 0.45) * (lw * 0.75 / sig);
+    float d = prof * lump * thin;
+    if (fine) {
+        float erode = (0.6 * smoothstep(5.0, 90.0, age) + 0.35 * smoothstep(0.5 * LIFE, LIFE, age)) * mix(0.35, 1.2, FLUFF);
+        float bil = billow(vec3(q * 1.6 + 4.0, u * 0.7, 5.3), 2);
+        float k = erode * (1.0 - bil) * 1.15;
+        d = max(d - k, 0.0) / max(1.0 - k, 0.25);
+    }
+    // Forms ~100 m behind the aircraft, fades over the last four fifths of its life.
+    d *= smoothstep(0.0, 0.45, age) * (1.0 - smoothstep(0.2 * LIFE, LIFE, age));
+    return d * 3.2 * CTHEFT;
+}
+
+vec4 contrail(vec2 res, float span, vec3 rd, vec3 sunDir, vec3 sunCol, vec3 ambTop, float mu, float golden, float day) {
+    float ALT = CALT;
+    CTA = unpackPx(data4.y);
+    CTB = unpackPx(data4.z);
+    CTFA = floor(data1.z / 4096.0);
+    CTFB = data1.z - CTFA * 4096.0;
+    CTK = span / res.y;
+    CTHEFT = mix(0.75, 1.15, smoothstep(20.0, 70.0, WINGSPAN * 1000.0)) * mix(1.1, 0.85, smoothstep(9.0, 12.5, ALT));
+    vec2 f = fragCoord;
+    if (CTFA >= LIFE && CTFB >= LIFE) return vec4(0.0);
+    float tau = ctTau(f, true);
+    if (tau < 0.004) return vec4(0.0);
+    vec2 ab = CTB - CTA;
+    float s = clamp(dot(f - CTA, ab) / max(dot(ab, ab), 1e-3), 0.0, 1.0);
+    float age = mix(CTFA, CTFB, s);
+    float lw = ctWidth(age);
+    // Cross-fade with the neighbouring strokes (they overlap by CT_E km at each joint): this one's alpha is 1 - (1 - A)^w, so that the two
+    // layers over each other give exactly A where the weights sum to 1. The trail's own head and tail ends do not fade.
+    float flags = floor(data3.w * 0.5);
+    float tAlong = dot(f - CTA, ab) / max(length(ab), 1e-3);
+    float lenPx = length(ab), ePx = CT_E / CTK;
+    float wt = ((mod(flags, 2.0) > 0.5) ? 1.0 : smoothstep(0.0, 2.0 * ePx, tAlong)) * ((flags > 1.5) ? 1.0 : 1.0 - smoothstep(lenPx - 2.0 * ePx, lenPx, tAlong));
+    if (wt <= 0.0) return vec4(0.0);
+    float vis = cloudsBelow(rd, ALT);  // low clouds hide it
+    if (vis < 0.01) return vec4(0.0);
+    // Optical depth towards the sun: the ray leaves the tube after crossing half its thickness, which is a horizontal run of
+    // cot(elevation) times that; three samples of the same density along the sun's projected direction.
+    float sinE = max(sunDir.y, 0.0);
+    float cotE = sqrt(max(1.0 - sinE * sinE, 0.0)) / max(sinE, 0.05);
+    float D = min(1.1 * lw * cotE, 3.5 * lw) / CTK;  // px
+    vec2 sdir = normalize(vec2(sunDir.x, -sunDir.z) + vec2(1e-4));
+    float tS = 0.0;
+    for (int i = 1; i <= 3; i++) tS += ctTau(f + sdir * D * float(i) / 3.0, false);
+    tS = tS / 3.0 * 0.75 / clamp(sinE, 0.25, 1.0);
+    float storm = data3.w - 2.0 * floor(data3.w * 0.5);  // (contrail strokes carry flags above 2: bit 0 the head segment, bit 1 the tail)
+    float phase = mix(hg(mu, 0.6) * 0.6 + hg(mu, -0.25) * 0.4, 1.0 / PI4, storm);
+    float ms = (0.40 + 0.10 * mu) * exp(-0.30 * tS) + (0.22 + 0.02 * mu) * exp(-0.10 * tS) + 0.07 * exp(-0.03 * tS);
+    vec3 Ls = sunCol * mix(phase, 1.0 / PI4, 0.2) * exp(-tS * 0.45) + sunCol * (0.9 / PI4) * ms;
+    float edge = exp(-tau * 0.35);  // silver lining: a narrow forward lobe, where the trail is thin and the sun behind it
+    Ls += sunCol * exp(-tS * 0.3) * hg(mu, 0.88) * 0.3 * edge;
+    Ls *= 0.55 + 0.45 * (1.0 - exp(-tau * 6.0));
+    float skySee = exp(-tau * 0.5);  // how much sky the point sees above it
+    vec3 ambBot = ambTop * vec3(0.80, 0.83, 0.90);
+    vec3 amb = mix(ambBot, ambTop, 0.6) * 0.82 * mix(0.7, 1.0, skySee);
+    vec3 bounce = sunCol * max(sunDir.y, 0.0) * vec3(0.25, 0.22, 0.17) * 0.12 + ambBot * vec3(1.0, 0.97, 0.88) * 0.25;
+    amb += bounce * (1.0 - 0.5 * skySee);  // the ground lights the underside, which is what we see
+    Ls += amb;
+    float back = smoothstep(0.03, 0.91, -mu);  // back-lit relief: the pockets that see little sky go darker
+    Ls *= mix(1.0, 0.49 * mix(0.42, 1.0, skySee) + 0.06, back);
+    vec3 c = vec3(1.0) - exp(-Ls * 1.4);
     c = pow(c, vec3(1.0 / 1.1));
-    return vec4(c * alpha, alpha);
+    float alpha = clamp((1.0 - exp(-tau)) * vis, 0.0, 1.0);
+    alpha = 1.0 - pow(1.0 - alpha, wt);
+    vec3 rgb = c * alpha;
+    float n = grain(fragCoord) - 0.5;  // half a step of 8 bits either way, so a soft edge does not band
+    alpha = clamp(alpha + n / 255.0, 0.0, 1.0);
+    rgb = min(max(rgb + n / 255.0, vec3(0.0)), max(vec3(alpha), rgb));
+    return vec4(rgb, alpha);
 }
 
 void main()
@@ -890,7 +933,7 @@ void main()
     FLUFF = floor(mod(data2.w, 10000.0) / 1000.0) / 9.0;
     SPREAD = 0.6 + 0.3 * floor(mod(data2.w, 1000.0) / 100.0);
     WINDV = vec2(cos(data2.z), sin(data2.z)) * (0.3 + windSpeed);
-    float storm = data3.w;
+    float storm = data3.w - 2.0 * floor(data3.w * 0.5);  // (contrail strokes carry flags above 2: bit 0 the head segment, bit 1 the tail)
     int highKind = HIGHK;
 
     vec2 uv = (fragCoord - 0.5 * res) / res.y;
