@@ -32,6 +32,7 @@ DEFAULTS = {
 	'cloud-noise-tile': False,  # read the value noise from the baked noise tile too (needs the light cache; a GPU may prefer the fetch to the hashes, llvmpipe does not)
 	'cloud-realism': 0.0,  # 0..1, needs the light cache: silver-lined edges, glowing interiors, sky occlusion (no air shafts yet: a screen-space pass is planned)
 	'contrail-budget': 0.04,  # `cloud-gpu` only: the share of the GUI thread the contrail repaints may take; a slower repaint spaces the trail frames out
+	'contrail-body-mb': 64.0,  # `cloud-gpu` only: megabytes of cached trail bodies at device size; past it the least recently drawn go (their trails are drawn whole by the head picture)
 	'contrail-gpu': 0.06,  # `cloud-gpu` only: the share of the GPU's time trail frames may take; a slower frame spaces the next ones out (at most 2.5 s)
 	'contrail-scale': 1.0,  # `cloud-gpu` only: the trail picture's size as a share of the window (times the display's pixel ratio); trails are a few pixels thin, so keep it 1
 	'cloud-gpu-delay': 20.0,  # `cloud-gpu` only: seconds after the board is shown before the context is made and the first frame drawn (0: at once)
@@ -356,6 +357,9 @@ class SkySource(QObject):
 	_trailFrame = None  # QImage: the contrails drawn by `cloudgpu.renderTrails`
 	_trailFrameNew = False
 
+	def _trailsShown(self) -> bool:
+		return self._trailFrame is not None
+
 	def update(self):
 		"""Something the picture depends on changed (a frame is due): the subclass repaints."""
 
@@ -472,7 +476,7 @@ class SkySource(QObject):
 				self._trailTimer.start()
 		elif self._trailTimer.isActive():
 			self._trailTimer.stop()
-			if self._trailFrame is not None:
+			if self._trailsShown():
 				self._trailFrame, self._trailFrameNew = None, True  # the last picture of trails goes away with the last plane
 				self._trailsEnded()
 

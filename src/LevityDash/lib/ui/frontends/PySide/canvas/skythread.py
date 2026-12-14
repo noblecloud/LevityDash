@@ -401,10 +401,20 @@ class RhiWorker(_Worker):
 		cb.resourceUpdate(batch)
 		return result
 
-	def _image(self, result) -> QImage:
-		size = result.pixelSize
-		image = QImage(bytes(result.data), size.width(), size.height(), size.width() * 4, QImage.Format.Format_RGBA8888_Premultiplied)
-		return image.flipped(Qt.Orientation.Vertical) if self.flip else image.copy()
+	def _image(self, result, crop=None) -> QImage:
+		"""The read-back as a QImage that owns its pixels, upright; with `crop` (a QRect in the upright picture) only that part.
+
+		Built over the read-back's own bytes, with no `bytes()` copy of a frame that can be 20 MB, and a crop is taken before the flip, so a
+		box cut out of a window-sized canvas costs a box, not the window twice."""
+		size, data = result.pixelSize, result.data  # `data` stays alive until the copy below
+		image = QImage(memoryview(data), size.width(), size.height(), size.width() * 4, QImage.Format.Format_RGBA8888_Premultiplied)
+		if crop is None:
+			return image.flipped(Qt.Orientation.Vertical) if self.flip else image.copy()
+		if self.flip:
+			from PySide6.QtCore import QRect
+			crop = QRect(crop.x(), size.height() - crop.y() - crop.height(), crop.width(), crop.height())
+		part = image.copy(crop.intersected(image.rect()))
+		return part.flipped(Qt.Orientation.Vertical) if self.flip else part
 
 	def _canvases(self, session, pixels):
 		from PySide6.QtCanvasPainter import QCanvasOffscreenCanvas
@@ -579,7 +589,7 @@ class RhiWorker(_Worker):
 			painted = time.perf_counter()
 			_endOffscreenFrame(self.rhi)
 			waited = time.perf_counter()
-			image = self._image(result).copy(QRect(x0, y0, max(1, pw - x0), max(1, ph - y0)))  # the canvas may be bigger than the box needs
+			image = self._image(result, QRect(x0, y0, max(1, pw - x0), max(1, ph - y0)))  # the canvas may be bigger than the box needs
 			done = time.perf_counter()
 		except Exception as error:  # noqa: BLE001
 			self._failure('the contrail frame failed', error)

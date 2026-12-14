@@ -155,7 +155,7 @@ def test_the_body_slides_with_the_air_and_is_drawn_again_after_a_while(driver):
 	assert body.offset == (round(vx * 30.0), round(vy * 30.0)) and body.offset != (0, 0) or abs(vx) + abs(vy) < 0.05
 	# Not yet due: a head picture. Due after BODY_REFRESH seconds: the body again.
 	sky._makeTrails()
-	assert len(engine.requests[-1][0]) < len(sky._bodies[3].image.size().toTuple()) + 99
+	assert len(engine.requests[-1][0]) < len(sky._bodies[3].parts) + 99
 	_answer(sky, engine)
 	body.t0 -= skydriver.BODY_REFRESH + 1.0
 	count = len(engine.requests[-1][0])
@@ -178,3 +178,52 @@ def test_a_trail_whose_aircraft_left_stays_in_the_sky_until_its_life_is_over(dri
 	monkeypatch.setattr(time, 'monotonic', lambda: real() + 3000.0)  # long past its life
 	sky._makeTrails()
 	assert not sky._bodies and sky._trailPixmap is None
+
+
+def test_a_body_keeps_only_the_squares_under_the_trail(driver):
+	"""The engine's picture covers the trail's bounding box; a long diagonal makes that most of the window and mostly empty."""
+	from PySide6.QtCore import QRectF
+	from PySide6.QtGui import QImage
+	from LevityDash.lib.ui.frontends.PySide.canvas.skydriver import _Body
+	sky, engine = driver
+	box, scale = QRectF(0, 0, 960, 960), 2.0
+	image = QImage(1920, 1920, QImage.Format.Format_RGBA8888_Premultiplied)
+	image.fill(0)
+	cells = set()
+	sky._cells((0, 0), (960, 960), 4.0, cells)
+	body = _Body(image, box, scale, cells, sky._runs(cells), box, 0.0, (0.0, 0.0), 1.0)
+	assert 0 < body.bytes < 0.4 * image.sizeInBytes(), 'a diagonal costs a fraction of its bounding box'
+	assert body.bytes == sum(p.width() * p.height() * 4 for p, _ in body.parts)
+	# Rows are cut on the cell grid at whole pixels, so neighbouring rows meet exactly: nothing blended twice, nothing bare between them.
+	assert all(round(r.top() * scale) % round(sky.CELL * scale) == 0 for _, r in body.parts)
+	assert all(abs(r.top() * scale - round(r.top() * scale)) < 1e-6 and abs(r.bottom() * scale - round(r.bottom() * scale)) < 1e-6 for _, r in body.parts)
+
+
+def test_bodies_stay_under_the_cap_and_the_least_recently_drawn_goes(driver):
+	from LevityDash.lib.ui.frontends.PySide.canvas import skydriver
+	sky, engine = driver
+	_settle(sky, engine)
+	first = sky._bodies[3]
+	assert first.bytes > 0 and sky.bodyBytes() == first.bytes
+	# A second aircraft's body, drawn more recently, and a cap that holds only one of them.
+	second = skydriver._Body.__new__(skydriver._Body)
+	for name in skydriver._Body.__slots__:
+		setattr(second, name, getattr(first, name))
+	second.used = first.used + 10.0
+	sky._bodies[4] = second
+	sky.o['contrail-body-mb'] = first.bytes * 1.5 / 1048576
+	sky._trimBodies()
+	assert 3 not in sky._bodies and 4 in sky._bodies, 'the one drawn longest ago goes'
+	assert first in sky._retired, 'it stays on screen until the head picture that draws its trail whole lands'
+	assert sky._noBody[3] > time.monotonic(), 'and it is not made again at once'
+	sky.o['contrail-body-mb'] = 0.0
+	sky._trimBodies()
+	assert not sky._bodies
+
+
+def test_a_body_bigger_than_the_cap_is_not_kept(driver):
+	sky, engine = driver
+	sky.o['contrail-body-mb'] = 0.0
+	_settle(sky, engine)
+	assert not sky._bodies and not sky._newBodies and sky.bodyBytes() == 0
+	assert 3 in sky._noBody
