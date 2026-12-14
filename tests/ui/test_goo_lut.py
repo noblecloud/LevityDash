@@ -84,6 +84,26 @@ def test_a_colon_gets_its_orbiting_picture(dashboard):
 	assert plain.__dict__.get('_orbit') is None
 
 
+def test_the_orbit_bake_is_released_when_the_colon_stops_orbiting_or_the_item_goes(dashboard):
+	from LevityDash.lib.ui.frontends.PySide import texteffect
+	texteffect.ORBIT_START_AFTER = 10_000.0   # the workers wait; only their lifetime is under test
+	text, layer = _layer(dashboard, [{'style': 'goo', 'spread': 0.012, 'orbit': 0.5}, {'style': 'bevel'}])
+	made = layer.__dict__.get('_orbitBake')
+	patches = [p for p in made.patches if p is not None]
+	assert patches and not any(p.stop.is_set() for p in patches)
+	layer.stopOrbit()
+	assert layer.__dict__.get('_orbitBake') is None
+	assert all(p.stop.is_set() for p in patches)
+	assert all(not any(b is not None for b in p.baked) for p in patches)
+	# the orbit asked for again, then switched off by a new look: the same
+	layer.rebuild()
+	patches = [p for p in layer._orbitBake.patches if p is not None]
+	assert patches
+	layer.set(None)
+	assert layer.__dict__.get('_orbitBake') is None
+	assert all(p.stop.is_set() for p in patches)
+
+
 def test_a_flat_colon_orbits_too(dashboard):
 	"""No bevel, no shadow (a flat goo): there is no normal map to bake, the plain shapes are what is kept and shown."""
 	from PySide6.QtTest import QTest

@@ -547,6 +547,17 @@ class TextEffectLayer:
 		if (orbit := self.__dict__.pop('_orbit', None)) is not None:
 			orbit.timer.stop()
 
+	def stopOrbit(self) -> None:
+		"""Stop the workers baking this layer's colon windows and let go of what they made."""
+		made = self.__dict__.pop('_orbitBake', None)
+		if made is not None:
+			for p in made.patches:
+				if p is not None:
+					p.stop.set()
+					p.baked = [None] * len(p.baked)
+					p.images.clear()
+					p.pixmaps.clear()
+
 	@staticmethod
 	def _disposeAll(children) -> None:
 		from LevityDash.lib.ui.frontends.PySide import itemLifetime
@@ -607,6 +618,8 @@ class TextEffectLayer:
 		_wobblers.discard(self)
 		self._wobble = None
 		self._hover = None
+		if effect is None or effect.style != 'goo' or effect.orbit <= 0 or effect.wobble or effect.hover > 0 or not isValid(item):
+			self.stopOrbit()   # a window baked for a colon that is no longer drawn is ~100 MB and two threads for nothing
 		if effect is None or not isValid(item) or item.path().isEmpty():
 			self._disposeStale()
 			return
@@ -1313,7 +1326,8 @@ class TextEffectLayer:
 				with _ORBIT_WORKER:   # one window at a time: the GUI thread and the rest of the board come first
 					while time.monotonic() - _ORBIT_BORN < ORBIT_START_AFTER and not made.stop.is_set():
 						time.sleep(1.0)
-					if made.stop.is_set():
+					if made.stop.is_set() or not isValid(self.item):
+						made.stop.set()
 						return
 					base = make(None)
 					made.baked[0] = make(0)
@@ -1324,7 +1338,8 @@ class TextEffectLayer:
 						order += [k for k in range(0, frames, stride) if k not in seen]
 						seen.update(order)
 					for k in order:
-						if made.stop.is_set():
+						if made.stop.is_set() or not isValid(self.item):
+							made.stop.set()
 							return
 						if made.baked[k] is None:
 							made.baked[k] = make(k)
@@ -1342,6 +1357,9 @@ class TextEffectLayer:
 			done, snap, snapLight = {}, None, None
 			try:
 				while not made.stop.is_set():
+					if not isValid(self.item):   # the item is gone (a reload, a deleted dashboard): nobody will show these
+						made.stop.set()
+						break
 					want = made.want
 					if want is None or made.base is None:
 						time.sleep(0.5)
