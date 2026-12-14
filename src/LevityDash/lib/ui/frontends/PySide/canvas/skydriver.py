@@ -159,6 +159,7 @@ class CloudSkyDriver(SkySource):
 		self._trailCells = set()  # the grid cells the contrails cover now (`_cells`), so a trail frame repaints those and not their bounding box
 		self._bodies = {}  # aircraft key -> _Body: the cached trail bodies on screen
 		self._newBodies = {}  # drawn but not yet shown: they replace the old ones when the head picture made against them arrives
+		self._buildCost = 0.0  # seconds the GUI thread spends building one trail frame (`_makeTrails`), smoothed: it paces the next
 		self._retired = []  # bodies that no longer fit their trail: still drawn, until the head picture that redraws the whole trail arrives
 		self._shown = set()  # aircraft keys the head picture on screen draws
 		self.trailStats = {'bodies': 0, 'heads': 0, 'bodyMs': 0.0, 'headMs': 0.0, 'since': time.monotonic()}  # renders asked for and engine ms spent (see `trailReport`)
@@ -299,6 +300,10 @@ class CloudSkyDriver(SkySource):
 			self._trailRuns = []
 			self._bodies, self._newBodies, self._retired, self._shown = {}, {}, [], set()
 			self._framesDone = 0
+			self.planes = ()
+			self._tracks.clear()  # no trails are laid, so none are remembered
+			self._pathSeen.clear()
+			self._trailTimer.stop()
 		else:
 			self._fresh = True
 			self._soon.start(0)
@@ -505,9 +510,18 @@ class CloudSkyDriver(SkySource):
 		gpu = max(0.01, self.o.get('contrail-gpu', 0.06))
 		if now - self._trailAt < min(self.MAX_TRAIL_GAP, self._trailGpu / gpu):
 			return
+		# What building the trails costs the GUI thread is paced like the repaint: a frame whose build took more than `contrail-budget` of the gap
+		# since is not asked for again before that gap (at most `MAX_TRAIL_GAP`), so a busy sky cannot take the thread over.
+		if now - self._trailAt < min(self.MAX_TRAIL_GAP, self._buildCost / budget):
+			return
 		self._trailAt = now
 		if self.o.get('contrails'):
-			self._makeTrails()
+			started = time.perf_counter()
+			try:
+				self._makeTrails()
+			finally:
+				spent = time.perf_counter() - started
+				self._buildCost = spent if self._buildCost == 0.0 else 0.7 * self._buildCost + 0.3 * spent
 
 	def _bodyOf(self, group):
 		"""(body, index of the first head segment) for a group: the body shown or about to be (`_newBodies` first, since the head being asked

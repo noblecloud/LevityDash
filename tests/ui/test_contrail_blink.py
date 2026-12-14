@@ -208,3 +208,55 @@ def test_traffic_does_not_make_trails_blink(seed):
 		assert trace.bodyLosses <= 0.01 * trace.bodyChecks
 	finally:
 		sim.restore(sky)
+
+
+def test_a_gone_aircrafts_track_is_forgotten_when_its_trail_has_run_out(clock):
+	"""A busy sky left a ghost behind every plane for the longest life of all (26 minutes), and each was walked at every trail frame: the tick cost climbed
+	for half an hour. A track goes when its own trail has nothing left to draw."""
+	source = _source(humidity=0.0)  # a short life
+	now = clock['t']
+	source.planes = [_row(encodePath(_fixes(now, 120.0), now), now, 'GONE1')]
+	list(source._trailGroups(1280, 800))
+	track = source._tracks['GONE1']
+	assert track.life is not None and track.life < skysource.TRACK_KEEP
+	source.planes = []
+	clock['t'] += 5.0
+	list(source._trailGroups(1280, 800))
+	assert 'GONE1' in source._tracks, 'its trail is still in the sky'
+	clock['t'] += track.life + 30.0
+	list(source._trailGroups(1280, 800))
+	assert 'GONE1' not in source._tracks
+
+
+def test_the_tracks_are_bounded_in_a_busy_sky(clock):
+	"""Hundreds of callsigns passing by never leave more than `MAX_TRACKS` remembered, however long their trails last, and the live ones stay."""
+	source = _source(humidity=1.0)
+	for i in range(3 * skysource.MAX_TRACKS):
+		now = clock['t']
+		source.planes = [_row(encodePath(_fixes(now, 60.0), now), now, f'FL{i:03d}')]
+		list(source._trailGroups(1280, 800))
+		clock['t'] += 20.0
+	assert len(source._tracks) <= skysource.MAX_TRACKS
+	assert f'FL{3 * skysource.MAX_TRACKS - 1:03d}' in source._tracks
+
+
+def test_a_trail_far_outside_the_window_is_not_built(clock):
+	source = _source()
+	now = clock['t']
+	fixes = [(t, 90.0, d + 300.0) for t, _, d in _fixes(now, 120.0)]
+	source.planes = [_row(encodePath(fixes, now), now, 'FAR1')]
+	assert list(source._trailGroups(1280, 800)) == []
+	source.planes = [_row(encodePath(_fixes(now, 120.0), now), now, 'NEAR1')]
+	assert [g.key for g in source._trailGroups(1280, 800)] == ['NEAR1']
+
+
+def test_nothing_is_tracked_while_the_sky_is_off(clock):
+	"""`sky: false` (WeatherMap): the plane rows are not read, no track is made and the trail timer stays stopped."""
+	source = _source()
+	source._skyIsOff = lambda: True
+	now = clock['t']
+	source.planes = [_row(encodePath(_fixes(now, 120.0), now), now, 'OFF1')]
+	list(source._trailGroups(1280, 800))
+	assert source._tracks
+	source._readAircraft()
+	assert not source._tracks and not source.planes and not source._trailTimer.isActive()
