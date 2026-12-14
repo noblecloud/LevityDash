@@ -435,6 +435,8 @@ def main(argv=None) -> int:
 	app = QCoreApplication.instance()
 	_cleanStale()
 	service = Service(args.idle_exit)
+	from LevityDash.lib.ui.frontends.PySide import memwatch
+	service.memWatch = memwatch.install(None, 'skyservice')  # LEVITY_MEMWATCH=/dir, as the display's
 	if not service.listen():
 		return 1
 	log.warning(f'cloud sky service: pid {os.getpid()} listening on {skywire.socketName()}, '
