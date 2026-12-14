@@ -7,7 +7,7 @@ from PySide6.QtCanvasPainter import QCanvasImagePattern, QCanvasPainter
 from PySide6.QtCore import QRectF
 from PySide6.QtGui import QVector4D
 
-__all__ = ['withoutLight', 'setSkyData', 'strokeSegments', 'drawGroundAndClouds', 'blendImage', 'LIGHT_SIZE', 'NOISE_SIZE', 'ATLAS_SIZE', 'noiseData', 'bakeData2', 'PAGE2_ROW', 'lightRequest', 'lightKey', 'rebakeDue', 'bakeData', 'frameData']
+__all__ = ['withoutLight', 'setSkyData', 'strokeSegments', 'drawGroundAndClouds', 'blendImage', 'LIGHT_SIZE', 'NOISE_SIZE', 'ATLAS_SIZE', 'noiseData', 'bakeData2', 'PAGE2_ROW', 'lightRequest', 'lightKey', 'rebakeDue', 'bakeData', 'frameData', 'canvasExtent']
 
 #: The light cache's picture (see the header of shaders/clouds.frag): 96 x 48 x 96 voxels per layer, two layers.
 LIGHT_SIZE = (1152, 768)
@@ -20,6 +20,27 @@ ATLAS_SIZE = (1152, 2304)
 PAGE2_ROW = 1536
 #: The flags in `data1.w / 100000`: bit 0 the cache, bit 1 the picture stored bottom up, bits 2..5 the realism x 10, bit 6 the noise tile for value noise.
 FLAG_CACHE, FLAG_FLIP, FLAG_NOISE_TILE = 1, 2, 64
+
+
+#: Pixels a trail canvas grows by (its sides are rounded up to this), and how much bigger than needed it may stay before it is made smaller.
+CANVAS_STEP = 256
+CANVAS_SLACK = 4.0
+
+
+def canvasExtent(need, have=None, step: int = CANVAS_STEP, slack: float = CANVAS_SLACK):
+	"""The (width, height) of the canvas to draw a trail frame that needs `need` pixels, given the one already `have` (or None).
+	A trail's box changes size and place at every frame, and a canvas (a texture on the GPU) made for each exact size is made and
+	freed hundreds of times an hour: Metal keeps such a churn resident. So sizes are rounded up to `step`, a canvas that is big enough
+	is kept, one that is too small grows in the side that needs it and keeps the other (so the sizes only climb), and one with more
+	than `slack` times the area needed is replaced by a snug one. At most (window / step)^2 sizes exist."""
+	w, h = max(1, int(need[0])), max(1, int(need[1]))
+	snug = (-(-w // step) * step, -(-h // step) * step)
+	if have is None:
+		return snug
+	grown = (max(snug[0], have[0]), max(snug[1], have[1]))
+	if grown[0] * grown[1] > slack * snug[0] * snug[1]:
+		return snug
+	return grown
 
 
 def lightRequest(data):

@@ -251,6 +251,7 @@ class _Session:
 		self.groundImage = None
 		self.trailCanvas = None
 		self.trailSize = None
+		self.trailMade = 0  # trail canvases made so far (a test reads it: it must not grow with every frame)
 		self.frames = 0
 		self.light = self.lightImage = None  # the baked light cache over the noise tile (a canvas and its image) and when it was baked
 		self.noise = self.noiseImage = None  # the noise tile alone (baked once; a light bake reads it)
@@ -269,12 +270,15 @@ class _Session:
 					painter.destroyCanvas(canvas)
 				except Exception:  # noqa: BLE001 - at exit or after the painter went
 					pass
-		if self.groundImage is not None:
-			try:
-				painter.removeImage(self.groundImage)
-			except Exception:  # noqa: BLE001
-				pass
+		for image in (self.groundImage, self.scratchImage, self.accumImage, self.lightImage, self.noiseImage):
+			if image is not None:
+				try:
+					painter.removeImage(image)
+				except Exception:  # noqa: BLE001
+					pass
 		self.scratch = self.accum = self.trailCanvas = self.groundImage = self.scratchImage = self.accumImage = None
+		self.light = self.noise = self.lightImage = self.noiseImage = None
+		self.size = self.trailSize = None
 
 
 class RhiWorker(_Worker):
@@ -406,6 +410,9 @@ class RhiWorker(_Worker):
 		from PySide6.QtCanvasPainter import QCanvasOffscreenCanvas
 		if session.size == pixels:
 			return False
+		for image in (session.scratchImage, session.accumImage):
+			if image is not None:
+				self.painter.removeImage(image)  # the painter keeps an image's texture reference until it is told
 		for canvas in (session.scratch, session.accum):
 			if canvas is not None:
 				self.painter.destroyCanvas(canvas)
@@ -553,12 +560,14 @@ class RhiWorker(_Worker):
 			# The canvas runs from the window's own origin to the box's far corner (the shader needs real window coordinates), and the
 			# box is cut out of the read-back.
 			pw, ph = max(1, x1), max(1, y1)
-			if session.trailSize != (pw, ph):
+			extent = skydraw.canvasExtent((pw, ph), session.trailSize)
+			if session.trailSize != extent:
 				if session.trailCanvas is not None:
 					self.painter.destroyCanvas(session.trailCanvas)
-				session.trailCanvas = self.painter.createCanvas(QSize(pw, ph), 1, QCanvasOffscreenCanvas.Flag(0))
+				session.trailCanvas = self.painter.createCanvas(QSize(*extent), 1, QCanvasOffscreenCanvas.Flag(0))
 				session.trailCanvas.setFillColor(QColor(0, 0, 0, 0))
-				session.trailSize = (pw, ph)
+				session.trailSize = extent
+				session.trailMade += 1
 			cb = _beginOffscreenFrame(self.rhi)
 			self.driver.resetForNewFrame()
 			self.driver.beginPaint(session.trailCanvas, cb)
@@ -570,7 +579,7 @@ class RhiWorker(_Worker):
 			painted = time.perf_counter()
 			_endOffscreenFrame(self.rhi)
 			waited = time.perf_counter()
-			image = self._image(result).copy(QRect(x0, y0, max(1, pw - x0), max(1, ph - y0)))
+			image = self._image(result).copy(QRect(x0, y0, max(1, pw - x0), max(1, ph - y0)))  # the canvas may be bigger than the box needs
 			done = time.perf_counter()
 		except Exception as error:  # noqa: BLE001
 			self._failure('the contrail frame failed', error)

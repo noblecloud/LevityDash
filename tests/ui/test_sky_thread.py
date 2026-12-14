@@ -127,3 +127,66 @@ def test_the_two_engines_draw_the_same_clouds_and_trails():
 def test_stopping_ends_the_thread(thread):
 	t, got = thread
 	assert t.stop(5000) and t.dead
+
+
+def test_trail_canvas_sizes_are_bounded_and_not_remade_per_frame():
+	"""A trail's box changes size and place at every frame: the canvas under it must not (a texture made and freed per frame is what
+	grew the sky service on a Retina display)."""
+	from LevityDash.lib.ui.frontends.PySide.canvas import skydraw
+	import math
+	have, made = None, 0
+	sizes = set()
+	for i in range(2000):
+		need = (int(1000 + 800 * math.sin(i / 40.0)), int(600 + 450 * math.sin(i / 55.0 + 1)))  # a trail growing and shrinking as a plane crosses
+		extent = skydraw.canvasExtent(need, have)
+		assert extent[0] >= need[0] and extent[1] >= need[1], 'the box must fit'
+		assert extent[0] * extent[1] <= 4.0 * (-(-need[0] // 256) * 256) * (-(-need[1] // 256) * 256), 'and not be wasteful'
+		if extent != have:
+			made += 1
+		have = extent
+		sizes.add(extent)
+		assert extent[0] % 256 == 0 and extent[1] % 256 == 0
+	assert len(sizes) <= 8 * 5
+	assert made < 120, f'{made} canvases for 2000 frames'
+	assert skydraw.canvasExtent((300, 300), (512, 512)) == (512, 512), 'big enough and not wasteful: kept'
+	assert skydraw.canvasExtent((600, 300), (512, 768)) == (768, 768), 'one side grows, the other is kept'
+	assert skydraw.canvasExtent((100, 100), (2048, 2048)) == (256, 256), 'far too big: made snug'
+
+
+def test_the_rhi_engine_keeps_one_trail_canvas_while_boxes_wander():
+	if not _have_gl() or not _rhi_here():
+		pytest.skip('needs the rhi engine')
+	from PySide6.QtCore import QCoreApplication
+	from LevityDash.lib.ui.frontends.PySide.canvas.skysource import SkySource
+	source = SkySource(None)
+	source.facing = source.sunAz = 180.0
+	source.clock = 99.0
+	source.inputs.update({'low': 0.2, 'sun': 50.0})
+	source.planes = [{'path': '90:90:12;45:90:6;0:90:1', 'type': 'A320', 'category': '', 'altitude': 36000, 'heading': 90, 'speed': 450, 'seen': time.monotonic()}]
+	source.air = None
+	source.o['contrails'] = True
+	w, h = 640, 400
+	segments = list(source._trailSegments(w, h))
+	assert segments
+	cloudgpu.shutdown()
+	cloudgpu.enable()
+	cloudgpu.reset()
+	t = skythread.SkyThread('rhi')
+	got = {'trails': [], 'ready': [], 'failed': []}
+	t.started.connect(got['ready'].append)
+	t.trails.connect(lambda i, tm: got['trails'].append(i))
+	t.failed.connect(got['failed'].append)
+	t.begin()
+	try:
+		if not _settle(lambda: got['ready'] or got['failed'], 30.0) or got['failed']:
+			pytest.skip(f'rhi did not come up: {got["failed"]}')
+		for n in range(12):
+			x, y = 30 + 11 * n, 20 + 7 * n
+			t.requestTrails((w, h), 2.0, segments, (float(x), float(y), float(w - x - 3 * n), float(h - y - 2 * n)))
+			assert _settle(lambda: len(got['trails']) > n, 60.0)
+		session = t._worker._session(None)
+		assert session.trailMade <= 3, f'{session.trailMade} trail canvases for 12 frames of different boxes'
+	finally:
+		t.stop()
+		cloudgpu.shutdown()
+		cloudgpu.enable(False)
