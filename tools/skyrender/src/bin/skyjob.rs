@@ -44,6 +44,8 @@ struct Args {
     /// With --reproject: after every frame render a normal full frame at the same sky time and print the mean abs diff /255 against it
     /// (the first reprojected frame shows ghosting, the last one the convergence). The full renders do not touch the history.
     #[arg(long)] reproject_diff: bool,
+    /// Emulate the live host: every frame nudge the sun elevation by this many degrees and the wind speed by 0.01 (a reprojection history must survive that).
+    #[arg(long, default_value_t = 0.0)] drift: f32,
 }
 
 fn main() -> Result<()> {
@@ -67,6 +69,7 @@ fn main() -> Result<()> {
         for f in 0..a.frames {
             let mut j = job.clone();
             j.data[15] += f as f32 * a.step;
+            if a.drift != 0.0 { j.data[5] += (a.drift * f as f32).to_radians(); j.data[7] += 0.01 * f as f32; }
             let rebake = f == 0 || (a.rebake_every > 0 && f % a.rebake_every == 0);
             let since = if a.rebake_every > 0 { (f % a.rebake_every) as f32 * a.step } else { f as f32 * a.step };
             if a.reproject_reset == Some(f) { eng.reproject_reset(); }

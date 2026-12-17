@@ -148,6 +148,16 @@ fn pm(a: i32, s: i32) -> i32 { return ((a % s) + s) % s; }
 /// History of the reprojected frame: two full-resolution textures (read one, write the other, swap) and the quarter-resolution march target.
 struct Hist { w: u32, h: u32, cur: wgpu::Texture, cur_v: wgpu::TextureView, nxt: wgpu::Texture, nxt_v: wgpu::TextureView, q: (u32, u32), q_v: wgpu::TextureView,
               key: Vec<f32>, gen: u64, phases: u32, idx: usize }
+/// What invalidates the reprojection history: the structure exactly (size, flags, view, cloud types, the clear window), the weather coarsely, the way the host's
+/// own light-cache key does (sun to a quarter degree, wind angle to 0.3 rad, wind speed to 0.5, covers and storm to 0.1). The live host sends fresh data every
+/// frame (the sun creeps, the wind jitters), and a key that compared them exactly reset the history every frame, which is a full march each time (lev 12-17: 650 ms
+/// frames instead of 90). A small change is no problem for the history: it is clamped to the new samples and the three old phases are replaced within a cycle.
+pub fn repro_key(d: &[f32]) -> Vec<f32> {
+    let q = |x: f32, step: f32| (x / step).round();
+    vec![d[0], d[1], d[2] % 4.0, d[3], d[12], d[13], d[14],
+         q(d[4].to_degrees(), 0.25), q(d[5].to_degrees(), 0.25), q(d[6], 0.3), q(d[7], 0.5),
+         q(d[8], 0.1), q(d[9], 0.1), q(d[10], 0.1), q(d[11], 0.1)]
+}
 struct ResolvePipe { pipe: wgpu::RenderPipeline, bgl: wgpu::BindGroupLayout, ubuf: wgpu::Buffer }
 
 /// Compiles and caches one pipeline per (mode, NOISE_TILE). Cheap to clone (all handles), so a background thread can fill the same cache
@@ -596,8 +606,18 @@ impl Engine {
         use wgpu::TextureUsages as U;
         let ((sx, sy), seq) = rp.lattice();
         // what invalidates the history: anything in the job's sky parameters but the clock (data4.w) and the age part of data1.z (the f32 of wisp + 4*age is too coarse to compare); the atlas contents
-        let mut key = jdata.to_vec(); key[15] = 0.0; key[2] = key[2] % 4.0;
+        let key = repro_key(jdata);
         let frame_v = self.frame.as_ref().unwrap().3.clone();
+        const KEY_NAMES: [&str; 15] = ["width", "height", "wisp", "view-flags", "types", "clear-a", "clear-b", "sun-az", "sun-el", "wind-dir", "wind-speed", "cover-low", "cover-mid", "cover-high", "storm"];
+        let reason = match &self.hist {
+            None => "first".to_string(),
+            Some(hs) if hs.w != w || hs.h != h => "size".to_string(),
+            Some(hs) if hs.phases != rp.phases => "phases".to_string(),
+            Some(hs) if hs.key != key => format!("{}", hs.key.iter().zip(&key).position(|(a, b)| a != b).map(|i| KEY_NAMES[i]).unwrap_or("key")),
+            Some(hs) if hs.gen != self.atlas_gen => "atlas".to_string(),
+            _ if self.hist_reset => "forced".to_string(),
+            _ => String::new(),
+        };
         let fresh = match &self.hist { Some(hs) => hs.w != w || hs.h != h || hs.key != key || hs.gen != self.atlas_gen || hs.phases != rp.phases, None => true } || self.hist_reset;
         if self.hist.as_ref().map(|hs| (hs.w, hs.h, hs.phases)) != Some((w, h, rp.phases)) {
             let us = U::RENDER_ATTACHMENT | U::TEXTURE_BINDING | U::COPY_SRC | U::COPY_DST;
@@ -617,7 +637,7 @@ impl Engine {
                 wgpu::Extent3d { width: w, height: h, depth_or_array_layers: 1 });
             hs.key = key; hs.gen = self.atlas_gen; hs.idx = 1 % seq.len();
             self.hist_reset = false;
-            tm.repro = "reset".into();
+            tm.repro = format!("reset:{reason}");
             self.submit_wait(enc, tm);
             return;
         }
