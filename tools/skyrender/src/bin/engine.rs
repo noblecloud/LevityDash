@@ -11,14 +11,7 @@ use serde::Deserialize;
 use std::{path::PathBuf, time::Instant};
 use wgpu::util::DeviceExt;
 
-const SHIM: &str = r#"#version 440
-#define TAU 6.28318530718
-#define SQRT2 1.41421356237
-layout(location = 0) out vec4 fragColor;
-layout(std140, set = 0, binding = 0) uniform Params { vec4 data1; vec4 data2; vec4 data3; vec4 data4; };
-#define fragCoord vec2(gl_FragCoord.x, data1.y - gl_FragCoord.y)
-const float globalAlpha = 1.0;
-"#;
+#[path = "../sky.rs"] mod sky;
 
 const FULLSCREEN: &str = r#"
 struct VOut { @builtin(position) pos: vec4<f32>, @location(0) uv: vec2<f32> };
@@ -159,20 +152,9 @@ fn main() -> Result<()> {
     let (dev, queue) = pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor::default()))?;
     let fmt = wgpu::TextureFormat::Rgba8Unorm;
 
-    // --- sky pipeline (clouds.frag through the shim) ---
-    let src = include_str!("../../../../src/LevityDash/lib/ui/frontends/PySide/canvas/shaders/clouds.frag");
-    let mut glsl = String::new();
-    for l in src.lines() { if l.starts_with("#version") { continue; } if l.trim_start().starts_with("QC_INCLUDE") { glsl.push_str(SHIM); } else { glsl.push_str(l); } glsl.push('\n'); }
-    let sky_fs = dev.create_shader_module(wgpu::ShaderModuleDescriptor { label: Some("clouds"), source: wgpu::ShaderSource::Glsl { shader: glsl.into(), stage: wgpu::naga::ShaderStage::Fragment, defines: Default::default() } });
+    // --- sky: the multi-pass engine (sky.rs) on this device; its frame is copied into the half-resolution sky texture ---
+    let mut sky_eng = sky::Engine::with_device(dev.clone(), queue.clone(), info.name.clone())?;
     let vs_only = dev.create_shader_module(wgpu::ShaderModuleDescriptor { label: None, source: wgpu::ShaderSource::Wgsl(FULLSCREEN.into()) });
-    let sky_bgl = dev.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor { label: None, entries: &[wgpu::BindGroupLayoutEntry { binding: 0, visibility: wgpu::ShaderStages::FRAGMENT, ty: wgpu::BindingType::Buffer { ty: wgpu::BufferBindingType::Uniform, has_dynamic_offset: false, min_binding_size: None }, count: None }] });
-    let sky_pl = dev.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor { label: None, bind_group_layouts: &[&sky_bgl], push_constant_ranges: &[] });
-    let sky_pipe = dev.create_render_pipeline(&wgpu::RenderPipelineDescriptor { label: None, layout: Some(&sky_pl),
-        vertex: wgpu::VertexState { module: &vs_only, entry_point: Some("vs"), compilation_options: Default::default(), buffers: &[] },
-        fragment: Some(wgpu::FragmentState { module: &sky_fs, entry_point: Some("main"), compilation_options: Default::default(), targets: &[Some(fmt.into())] }),
-        primitive: Default::default(), depth_stencil: None, multisample: Default::default(), multiview: None, cache: None });
-    let sky_ubuf = dev.create_buffer(&wgpu::BufferDescriptor { label: None, size: 64, usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST, mapped_at_creation: false });
-    let sky_bind = dev.create_bind_group(&wgpu::BindGroupDescriptor { label: None, layout: &sky_bgl, entries: &[wgpu::BindGroupEntry { binding: 0, resource: sky_ubuf.as_entire_binding() }] });
 
     // --- blit / blur ---
     let img_bgl = dev.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor { label: None, entries: &[
@@ -189,7 +171,7 @@ fn main() -> Result<()> {
         wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::Sampler(&samp) },
         wgpu::BindGroupEntry { binding: 2, resource: u.as_entire_binding() } ] });
 
-    let (_sky_t, sky_v) = tex(&dev, sw, sh, wgpu::TextureUsages::empty());
+    let (sky_t, sky_v) = tex(&dev, sw, sh, wgpu::TextureUsages::COPY_DST);
     let (_q1_t, q1_v) = tex(&dev, qw, qh, wgpu::TextureUsages::empty());
     let (_q2_t, q2_v) = tex(&dev, qw, qh, wgpu::TextureUsages::empty());
     let (out_t, out_v) = tex(&dev, w, h, wgpu::TextureUsages::COPY_SRC);
@@ -265,7 +247,7 @@ fn main() -> Result<()> {
         let data: [f32; 16] = [sw as f32, sh as f32, s.wisp, (s.span * 10.0).round() * 1000.0 + s.tilt.clamp(0.0, 80.0) + 100.0,
             s.sun_az.to_radians(), s.sun_el.to_radians(), s.wind.to_radians(), s.wind_speed,
             s.low, s.mid, s.high, s.storm, 0.0, 0.15, 0.09, s.time + f as f32];
-        queue.write_buffer(&sky_ubuf, 0, bytemuck::cast_slice(&data));
+        sky_eng.render_gpu(&sky::Job { name: String::new(), pixels: [sw, sh], data: data.to_vec(), light: false, flip: false, contrails: Vec::new(), reference: None }, false, 0.0)?;
         // text areas: soft shadow copies first, then the text
         let mut areas = Vec::new();
         for p in &placed {
@@ -276,7 +258,8 @@ fn main() -> Result<()> {
         renderer.prepare(&dev, &queue, &mut fonts, &mut atlas, &viewport, areas, &mut swash).context("text prepare")?;
 
         let mut enc = dev.create_command_encoder(&Default::default());
-        { let mut p = pass(&mut enc, &sky_v, wgpu::LoadOp::Clear(wgpu::Color::BLACK)); p.set_pipeline(&sky_pipe); p.set_bind_group(0, &sky_bind, &[]); p.draw(0..3, 0..1); }
+        enc.copy_texture_to_texture(wgpu::TexelCopyTextureInfo { texture: sky_eng.frame_texture().unwrap(), mip_level: 0, origin: wgpu::Origin3d::ZERO, aspect: wgpu::TextureAspect::All },
+            wgpu::TexelCopyTextureInfo { texture: &sky_t, mip_level: 0, origin: wgpu::Origin3d::ZERO, aspect: wgpu::TextureAspect::All }, wgpu::Extent3d { width: sw, height: sh, depth_or_array_layers: 1 });
         { let mut p = pass(&mut enc, &q1_v, wgpu::LoadOp::Clear(wgpu::Color::BLACK)); p.set_pipeline(&blur_pipe); p.set_bind_group(0, &b_down_h, &[]); p.draw(0..3, 0..1); }
         { let mut p = pass(&mut enc, &q2_v, wgpu::LoadOp::Clear(wgpu::Color::BLACK)); p.set_pipeline(&blur_pipe); p.set_bind_group(0, &b_q1_v, &[]); p.draw(0..3, 0..1); }
         { let mut p = pass(&mut enc, &out_v, wgpu::LoadOp::Clear(wgpu::Color::BLACK));

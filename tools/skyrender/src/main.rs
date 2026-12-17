@@ -19,20 +19,7 @@ use std::sync::atomic::{fence, Ordering};
 const HEADER: usize = 128;
 const SLOT_HEAD: usize = 32;
 
-const SHIM: &str = r#"#version 440
-#define TAU 6.28318530718
-#define SQRT2 1.41421356237
-layout(location = 0) out vec4 fragColor;
-layout(std140, set = 0, binding = 0) uniform Params { vec4 data1; vec4 data2; vec4 data3; vec4 data4; };
-#define fragCoord vec2(gl_FragCoord.x, data1.y - gl_FragCoord.y)
-const float globalAlpha = 1.0;
-"#;
-
-const VERT: &str = r#"
-@vertex fn vs(@builtin(vertex_index) i: u32) -> @builtin(position) vec4<f32> {
-    let p = vec2<f32>(f32((i << 1u) & 2u), f32(i & 2u));
-    return vec4<f32>(p * 2.0 - 1.0, 0.0, 1.0);
-}"#;
+#[path = "sky.rs"] mod sky;
 
 #[derive(Parser)]
 struct Args {
@@ -63,108 +50,13 @@ struct Args {
     verbose: bool,
 }
 
-fn shader_source() -> String {
-    let src = include_str!("../../../src/LevityDash/lib/ui/frontends/PySide/canvas/shaders/clouds.frag");
-    let mut out = String::new();
-    for line in src.lines() {
-        if line.starts_with("#version") { continue; }
-        if line.trim_start().starts_with("QC_INCLUDE") { out.push_str(SHIM); out.push('\n'); continue; }
-        out.push_str(line); out.push('\n');
-    }
-    out
-}
-
-struct Gpu {
-    device: wgpu::Device,
-    queue: wgpu::Queue,
-    pipeline: wgpu::RenderPipeline,
-    bind: wgpu::BindGroup,
-    ubuf: wgpu::Buffer,
-    tex: wgpu::Texture,
-    view: wgpu::TextureView,
-    readback: wgpu::Buffer,
-    padded: u32,
-    w: u32,
-    h: u32,
-}
-
-impl Gpu {
-    fn new(w: u32, h: u32) -> Result<Self> {
-        let instance = wgpu::Instance::new(&wgpu::InstanceDescriptor::default());
-        let adapter = pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {
-            power_preference: wgpu::PowerPreference::HighPerformance,
-            ..Default::default()
-        })).context("no GPU adapter")?;
-        let info = adapter.get_info();
-        eprintln!("adapter: {} ({:?}, {:?})", info.name, info.backend, info.device_type);
-        let (device, queue) = pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor::default()))?;
-        let vs = device.create_shader_module(wgpu::ShaderModuleDescriptor { label: Some("vs"), source: wgpu::ShaderSource::Wgsl(VERT.into()) });
-        let fs = device.create_shader_module(wgpu::ShaderModuleDescriptor {
-            label: Some("clouds"),
-            source: wgpu::ShaderSource::Glsl { shader: shader_source().into(), stage: wgpu::naga::ShaderStage::Fragment, defines: Default::default() },
-        });
-        let bgl = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-            label: None,
-            entries: &[wgpu::BindGroupLayoutEntry {
-                binding: 0, visibility: wgpu::ShaderStages::FRAGMENT,
-                ty: wgpu::BindingType::Buffer { ty: wgpu::BufferBindingType::Uniform, has_dynamic_offset: false, min_binding_size: None },
-                count: None,
-            }],
-        });
-        let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor { label: None, bind_group_layouts: &[&bgl], push_constant_ranges: &[] });
-        let fmt = wgpu::TextureFormat::Rgba8Unorm;
-        let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-            label: None, layout: Some(&layout),
-            vertex: wgpu::VertexState { module: &vs, entry_point: Some("vs"), compilation_options: Default::default(), buffers: &[] },
-            fragment: Some(wgpu::FragmentState { module: &fs, entry_point: Some("main"), compilation_options: Default::default(),
-                targets: &[Some(fmt.into())] }),
-            primitive: Default::default(), depth_stencil: None, multisample: Default::default(), multiview: None, cache: None,
-        });
-        let ubuf = device.create_buffer(&wgpu::BufferDescriptor { label: None, size: 64, usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST, mapped_at_creation: false });
-        let bind = device.create_bind_group(&wgpu::BindGroupDescriptor { label: None, layout: &bgl, entries: &[wgpu::BindGroupEntry { binding: 0, resource: ubuf.as_entire_binding() }] });
-        let tex = device.create_texture(&wgpu::TextureDescriptor {
-            label: None, size: wgpu::Extent3d { width: w, height: h, depth_or_array_layers: 1 }, mip_level_count: 1, sample_count: 1,
-            dimension: wgpu::TextureDimension::D2, format: fmt,
-            usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC, view_formats: &[],
-        });
-        let view = tex.create_view(&Default::default());
-        let padded = (w * 4 + 255) / 256 * 256;
-        let readback = device.create_buffer(&wgpu::BufferDescriptor { label: None, size: (padded * h) as u64, usage: wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST, mapped_at_creation: false });
-        Ok(Self { device, queue, pipeline, bind, ubuf, tex, view, readback, padded, w, h })
-    }
-
-}
-
-fn render_into(g: &Gpu, data: &[f32; 16], dst: &mut [u8]) {
-    g.queue.write_buffer(&g.ubuf, 0, bytemuck::cast_slice(data));
-    let mut enc = g.device.create_command_encoder(&Default::default());
-    {
-        let mut pass = enc.begin_render_pass(&wgpu::RenderPassDescriptor {
-            label: None,
-            color_attachments: &[Some(wgpu::RenderPassColorAttachment { view: &g.view, resolve_target: None, ops: wgpu::Operations { load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT), store: wgpu::StoreOp::Store } })],
-            depth_stencil_attachment: None, timestamp_writes: None, occlusion_query_set: None,
-        });
-        pass.set_pipeline(&g.pipeline);
-        pass.set_bind_group(0, &g.bind, &[]);
-        pass.draw(0..3, 0..1);
-    }
-    enc.copy_texture_to_buffer(
-        wgpu::TexelCopyTextureInfo { texture: &g.tex, mip_level: 0, origin: wgpu::Origin3d::ZERO, aspect: wgpu::TextureAspect::All },
-        wgpu::TexelCopyBufferInfo { buffer: &g.readback, layout: wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(g.padded), rows_per_image: Some(g.h) } },
-        wgpu::Extent3d { width: g.w, height: g.h, depth_or_array_layers: 1 },
-    );
-    g.queue.submit([enc.finish()]);
-    let slice = g.readback.slice(..);
-    slice.map_async(wgpu::MapMode::Read, |r| r.expect("map"));
-    g.device.poll(wgpu::PollType::Wait).expect("poll");
-    {
-        let mapped = slice.get_mapped_range();
-        let row = (g.w * 4) as usize;
-        for y in 0..g.h as usize {
-            dst[y * row..(y + 1) * row].copy_from_slice(&mapped[y * g.padded as usize..y * g.padded as usize + row]);
-        }
-    }
-    g.readback.unmap();
+/// One frame through the multi-pass engine (`sky.rs`: noise tile, light bake, frame). The ring carries the frame's data only, so the
+/// bake is redone when the app writes a new parameter block (and `--rebake` seconds after the last one); the host will own that
+/// policy (`skydraw.rebakeDue`) once it sends jobs.
+fn render_into(eng: &mut sky::Engine, w: u32, h: u32, data: &[f32; 16], rebake: bool, since: f32, dst: &mut [u8]) {
+    let job = sky::Job { name: String::new(), pixels: [w, h], data: data.to_vec(), light: sky::light_request(data), flip: false, contrails: Vec::new(), reference: None };
+    let (px, _t) = eng.render(&job, rebake, since).expect("render");
+    dst.copy_from_slice(&px);
 }
 
 fn default_params(w: u32, h: u32) -> [f32; 16] {
@@ -177,7 +69,8 @@ fn default_params(w: u32, h: u32) -> [f32; 16] {
 
 fn main() -> Result<()> {
     let a = Args::parse();
-    let gpu = Gpu::new(a.width, a.height)?;
+    let mut eng = sky::Engine::new()?;
+    eprintln!("adapter: {}", eng.adapter);
     let frame_bytes = (a.width * a.height * 4) as usize;
     let mut params = match &a.params {
         Some(s) => { let v: Vec<f32> = s.split(',').map(|x| x.trim().parse().unwrap()).collect(); let mut p = [0f32; 16]; p.copy_from_slice(&v); p }
@@ -190,7 +83,7 @@ fn main() -> Result<()> {
         for i in 0..n {
             params[15] = i as f32 * a.step;
             let t = Instant::now();
-            render_into(&gpu, &params, &mut buf);
+            render_into(&mut eng, a.width, a.height, &params, i == 0, i as f32 * a.step, &mut buf);
             eprintln!("frame {i}: {:.1} ms", t.elapsed().as_secs_f64() * 1000.0);
             image::save_buffer(a.out.join(format!("frame_{i:03}.png")), &buf, a.width, a.height, image::ColorType::Rgba8)?;
         }
@@ -217,6 +110,8 @@ fn main() -> Result<()> {
     let mut base = Instant::now();
     let mut time0 = 0f32;
     let mut written = 0u64;
+    let mut rebake = true; // the first frame, a new parameter block, or a minute without one
+    let mut bake_t = 0f32;
     let mut scratch = vec![0u8; frame_bytes];
     eprintln!("skyrender ready: {} {}x{} x{} slots", path.display(), a.width, a.height, a.slots);
     loop {
@@ -228,14 +123,17 @@ fn main() -> Result<()> {
             let mut p = [0f32; 16];
             for i in 0..16 { p[i] = rd32(&mm, 32 + i * 4); }
             let t0 = rd32(&mm, 96);
-            if rd64(&mm, 24) == s1 { params = p; time0 = t0; base = Instant::now(); seen_params = s1; }
+            if rd64(&mm, 24) == s1 { params = p; time0 = t0; base = Instant::now(); seen_params = s1; rebake = true; }
         }
         let rate = rd32(&mm, 100);
         let fps = rd32(&mm, 104).max(0.01);
         let sky_t = time0 + base.elapsed().as_secs_f32() * rate;
         params[15] = sky_t;
+        if sky_t - bake_t > 60.0 { rebake = true; }
+        if rebake { bake_t = sky_t; }
         let t = Instant::now();
-        render_into(&gpu, &params, &mut scratch);
+        render_into(&mut eng, a.width, a.height, &params, rebake, sky_t - bake_t, &mut scratch);
+        rebake = false;
         let ms = t.elapsed().as_secs_f64() * 1000.0;
         let slot = (written % a.slots as u64) as usize;
         let o = HEADER + slot * slot_size;
