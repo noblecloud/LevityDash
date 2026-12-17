@@ -87,3 +87,149 @@ def test_liquid_middle_is_clear_and_the_rim_bends():
 
 def test_old_refraction_becomes_bend():
 	assert glass.decode({'style': 'liquid', 'refraction': 0.32}).bend == pytest.approx(0.32 / glass.Glass.depth)
+
+
+def test_edge_default_is_the_old_table():
+	assert glass.decode('liquid').edge == 'squircle'
+	assert np.array_equal(glass.edgeTable('squircle'), glass._SNELL)
+	assert np.array_equal(glass.edgeTable(4), glass._SNELL)
+	assert glass.Glass().key() != glass.Glass(edge='circle').key()
+	assert glass.decode({'style': 'liquid'}).key() == glass.decode({'style': 'liquid', 'edge': 'squircle'}).key()
+
+
+@pytest.mark.parametrize('edge', ['circle', 'chamfer', 'soft', 'ogee', 'lip', 2.5, 1, 8, [[0.3, 0.6]], [[0.2, 0.5], [0.6, 0.7]]])
+def test_edge_tables(edge):
+	g = glass.decode({'style': 'liquid', 'edge': edge})
+	table = glass.edgeTable(g.edge)
+	assert table.shape == (glass.SNELL_LUT,) and np.isfinite(table).all()
+	assert table.max() > 0 and table.min() >= 0
+	hash(g.edge)
+	assert not np.array_equal(table, glass._SNELL)
+	if edge in ('circle', 'soft', 2.5, 8):
+		assert table[-1] < 1e-6   # a bevel that meets the flat tangentially bends nothing there
+
+
+def test_edge_shapes_differ_and_pchip_is_monotone():
+	assert not np.array_equal(glass.edgeTable('circle'), glass.edgeTable('chamfer'))
+	xs = np.linspace(0, 1, 500)
+	h = glass.pchip([0, 0.1, 0.5, 1], [0, 0.6, 0.65, 1], xs)
+	assert np.all(np.diff(h) >= -1e-12) and h[0] == 0 and abs(h[-1] - 1) < 1e-12
+	# a point list on the squircle itself is close to the squircle's table
+	x = np.linspace(0, 1, 40)
+	pts = [[float(a), float((1 - (1 - a) ** 4) ** .25)] for a in x]
+	assert glass.edgeTable(glass.decodeEdge(pts)).shape == glass._SNELL.shape
+
+
+@pytest.mark.parametrize('edge', ['bogus', 0.5, 0, -2, True, [[0.5]], [[0.5, 2]], [[0.5, 0.5], [0.5, 0.6]], [[0.2, 0.8], [0.6, 0.3]], [], {'a': 1}, float('nan')])
+def test_edge_bad_values(edge):
+	with pytest.raises(ValueError):
+		glass.decode({'style': 'liquid', 'edge': edge})
+
+
+def test_chamfer_defaults_and_mapping():
+	assert glass.decodeEdge('chamfer') == 'chamfer'
+	assert glass.decodeEdge({'shape': 'chamfer'}) == 'chamfer'
+	assert glass.decodeEdge({'shape': 'chamfer', 'width': glass.CHAMFER_WIDTH, 'angle': glass.CHAMFER_ANGLE}) == 'chamfer'
+	custom = glass.decodeEdge({'shape': 'chamfer', 'width': 0.3, 'angle': 30})
+	assert custom == ('chamfer', 0.3, 30.0)
+	hash(custom)
+	assert glass.decodeEdge(custom) == custom   # a decoded edge decodes to itself
+	assert glass.decode({'style': 'liquid', 'edge': {'shape': 'chamfer', 'width': 0.3}}).edge == ('chamfer', 0.3, 45.0)
+	assert glass.decode({'style': 'liquid', 'edge': {'shape': 'chamfer', 'width': 0.3}}).key() != glass.decode({'style': 'liquid', 'edge': 'chamfer'}).key()
+
+
+def test_chamfer_does_not_meet_in_the_middle():
+	table = glass.edgeTable('chamfer')
+	x = np.linspace(0, 1, glass.SNELL_LUT)
+	flat = x > glass.CHAMFER_WIDTH + 0.01
+	assert np.all(table[flat] == 0) and np.all(table[x < glass.CHAMFER_WIDTH - 0.01] > 0)
+	# the ramp's height: width * tan(angle), flat after it
+	h = glass.edgeHeight(('chamfer', 0.3, 30.0), [0, 0.15, 0.3, 0.6, 1])
+	assert h == pytest.approx([0, 0.15 * np.tan(np.radians(30)), 0.3 * np.tan(np.radians(30))] + [0.3 * np.tan(np.radians(30))] * 2)
+
+
+def test_chamfer_width_and_angle_move_the_table():
+	base = glass.edgeTable('chamfer')
+	wide = glass.edgeTable({'shape': 'chamfer', 'width': 0.8})
+	steep = glass.edgeTable({'shape': 'chamfer', 'angle': 70})
+	assert wide[int(0.6 * (glass.SNELL_LUT - 1))] > 0 and base[int(0.6 * (glass.SNELL_LUT - 1))] == 0
+	assert steep[0] > base[0]
+	assert glass.edgeTable({'shape': 'chamfer', 'width': 1.0}).shape == base.shape
+
+
+@pytest.mark.parametrize('edge', [
+	{'shape': 'chamfer', 'width': 0}, {'shape': 'chamfer', 'width': 1.2}, {'shape': 'chamfer', 'width': -0.1},
+	{'shape': 'chamfer', 'angle': 0}, {'shape': 'chamfer', 'angle': 90}, {'shape': 'chamfer', 'angle': 120},
+	{'shape': 'chamfer', 'width': 'wide'}, {'shape': 'chamfer', 'angle': True}, {'shape': 'chamfer', 'angle': float('nan')},
+	{'shape': 'chamfer', 'depth': 1}, {'width': 0.3}, ('chamfer', 0.3),
+])
+def test_chamfer_bad_values(edge):
+	with pytest.raises(ValueError):
+		glass.decodeEdge(edge)
+
+
+def _old_squircle_table():
+	x = np.linspace(0.0, 1.0, glass.SNELL_LUT)
+	u = 1.0 - x
+	with np.errstate(divide='ignore', invalid='ignore'):
+		slope = u**3 * (1.0 - u**4) ** -.75
+	height = (1.0 - u**4) ** .25
+	a = np.arctan(np.nan_to_num(slope, posinf=1e9))
+	b = np.arcsin(np.sin(a) / glass.SNELL_INDEX)
+	return np.tan(a - b) * (glass.SNELL_BASE + height)
+
+
+def test_edge_default_width_and_height_change_nothing():
+	old = _old_squircle_table()
+	assert np.array_equal(glass.edgeTable('squircle'), old)
+	for edge in ({'shape': 'squircle'}, {'shape': 'squircle', 'width': 1, 'height': 1}, {'shape': 4, 'width': 1.0, 'height': 1.0}):
+		assert glass.decodeEdge(edge) == 'squircle'
+		assert np.array_equal(glass.edgeTable(edge), old)
+	assert glass.decodeEdge({'shape': 'circle', 'width': 1, 'height': 1}) == 'circle'
+	assert glass.decodeEdge({'shape': 2.5}) == 2.5
+	assert glass.decodeEdge({'shape': 'custom', 'points': [[0.3, 0.6]]}) == glass.decodeEdge([[0.3, 0.6]])
+
+
+@pytest.mark.parametrize('shape', ['squircle', 'soft', 'circle', 'ogee', 'lip', 2.5, 'custom'])
+def test_edge_width_cuts_the_bevel_short(shape):
+	edge = {'shape': shape, 'width': 0.5}
+	if shape == 'custom':
+		edge['points'] = [[0.3, 0.6]]
+	decoded = glass.decodeEdge(edge)
+	hash(decoded)
+	assert glass.decodeEdge(decoded) == decoded
+	table = glass.edgeTable(decoded)
+	x = np.linspace(0, 1, glass.SNELL_LUT)
+	assert np.all(table[x > 0.51] == 0) and np.all(table[x < 0.45] > 0)
+	h = glass.edgeHeight(decoded, [0, 0.5, 0.75, 1])
+	assert h[0] == 0 and h[1] == pytest.approx(1.0, abs=1e-3) and h[2] == pytest.approx(h[1]) and h[3] == pytest.approx(h[1])
+
+
+def test_edge_height_scales():
+	plain = glass.edgeHeight('circle', [0.2, 0.5, 1])
+	assert glass.edgeHeight({'shape': 'circle', 'height': 0.6}, [0.2, 0.5, 1]) == pytest.approx(plain * 0.6)
+	tall = glass.edgeHeight({'shape': 'circle', 'height': 2}, [0.2, 0.5, 1])
+	assert tall == pytest.approx(plain * 2)
+	assert glass.edgeTable({'shape': 'circle', 'height': 0.3})[10] != glass.edgeTable('circle')[10]
+	# width and height together: the shape at x / width, times height
+	both = glass.edgeHeight({'shape': 'squircle', 'width': 0.5, 'height': 0.6}, [0.25, 0.5, 0.9])
+	assert both == pytest.approx(0.6 * glass.edgeHeight('squircle', [0.5, 1.0, 1.0]))
+
+
+def test_chamfer_takes_height_or_angle():
+	via_height = glass.decodeEdge({'shape': 'chamfer', 'width': 0.4, 'height': 0.4})
+	assert via_height == ('chamfer', 0.4, pytest.approx(45.0))
+	assert glass.decodeEdge({'shape': 'chamfer', 'width': 0.4, 'angle': 45}) == ('chamfer', 0.4, 45.0) or via_height[2] == pytest.approx(45.0)
+	with pytest.raises(ValueError):
+		glass.decodeEdge({'shape': 'chamfer', 'angle': 30, 'height': 0.2})
+
+
+@pytest.mark.parametrize('edge', [
+	{'shape': 'squircle', 'width': 0}, {'shape': 'squircle', 'width': 1.1}, {'shape': 'squircle', 'height': 0}, {'shape': 'squircle', 'height': -1},
+	{'shape': 'squircle', 'width': 'x'}, {'shape': 'squircle', 'height': float('nan')}, {'shape': 'squircle', 'height': True},
+	{'shape': 'squircle', 'angle': 30}, {'shape': 'bogus'}, {'shape': 0.5}, {'shape': 'custom'}, {'shape': 'circle', 'points': [[0.3, 0.6]]},
+	{'points': [[0.3, 0.6], [0.2, 0.9], [0.25, 0.1]]}, {'width': 0.5}, {'shape': 'squircle', 'depth': 1}, ('shaped', 'squircle', 0, 1),
+])
+def test_edge_mapping_bad_values(edge):
+	with pytest.raises(ValueError):
+		glass.decodeEdge(edge)

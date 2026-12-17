@@ -413,7 +413,7 @@ class LevityScene(RendererScene):
 		if timer.isActive():
 			return
 		interval = 1000
-		if getattr(self, 'skyLayer', None) is None and len(self.glassBorders):
+		if not self.glassFollowsSky and len(self.glassBorders):
 			# No cloud layer to time it (it moves the sky on every `glass-refresh`): each refresh remakes every glass
 			# card's face, ~80% of a core on lev (12-09), and the sun moves the ground too little to see in minutes.
 			# The first refresh after a quiet spell is still prompt; the ones after it wait out the rest of the period.
@@ -426,7 +426,7 @@ class LevityScene(RendererScene):
 		"""The stars changed (a fade, a twinkle step): repaint the ground. With glass cards and no cloud layer the cards'
 		faces keep their ground until the next `glass-refresh`, since a star is too small to show through a pane and each
 		remake costs every card a numpy pass (12-09)."""
-		if getattr(self, 'skyLayer', None) is None and len(self.glassBorders):
+		if not self.glassFollowsSky and len(self.glassBorders):
 			self._backdropCache = None
 			self.invalidate(self.sceneRect(), QGraphicsScene.SceneLayer.BackgroundLayer)
 			for view in self.views():
@@ -490,10 +490,36 @@ class LevityScene(RendererScene):
 	#: The cloud sky layer under the view (`canvas/cloudsky.py`, `[Sky] clouds`), which draws the ground itself.
 	skyLayer = None
 	_paintingGround = False
+	#: The dashboard says `sky: false` (a whole-screen map, a board whose items cover the ground): no clouds are asked for or drawn.
+	skyOff = False
+
+	def setSkyOff(self, off: bool) -> None:
+		off = bool(off)
+		if off == self.skyOff:
+			return
+		self.skyOff = off
+		layer = self.skyLayer
+		if layer is not None and hasattr(layer, 'skyOffChanged'):
+			layer.skyOffChanged(off)
+		self.invalidate(self.sceneRect(), self.SceneLayer.BackgroundLayer)
+
+	@property
+	def glassFollowsSky(self) -> bool:
+		"""True when a cloud widget draws the sky and paces the glass faces; False without a layer, and with the widget-free
+		sky (`canvas/skydriver.py`), whose picture reaches glass through `skyChanged` at `glass-refresh` like the plain ground."""
+		layer = self.skyLayer
+		return layer is not None and not getattr(layer, 'paintsBackground', False)
 
 	def drawBackground(self, painter, rect):
-		if self.skyLayer is not None and not self._paintingGround:
-			return  # the cloud sky layer underneath draws the ground, the clouds and the stars
+		layer = self.skyLayer
+		if layer is not None and not self._paintingGround:
+			if not getattr(layer, 'paintsBackground', False):
+				return  # the cloud sky layer underneath draws the ground, the clouds and the stars
+			# The widget-free sky: its finished picture stands in for the ground, then the stars, then the contrails.
+			if layer.paintSky(painter, rect):
+				self._drawStars(painter, rect)
+				layer.paintTrails(painter, rect)
+				return
 		painter.fillRect(rect, self.backdrop())
 		self._drawStars(painter, rect)
 
@@ -683,6 +709,8 @@ class LevitySceneView(QGraphicsView):
 		# QPainter viewport to show it, so no OpenGL viewport.
 		# With the canvas renderer the sky joins the scene layer (one widget draws the whole frame); skia has no sky.
 		self.cloudSky = self.gpuRenderer != 'skia' and canvas.cloudsWanted()
+		# `[Sky] clouds` with `cloud-gpu`: no widget either, the sky is drawn into the scene's background (canvas/skydriver.py).
+		self.skyDriver = self.gpuRenderer is None and canvas.skyDriverWanted()
 		if self.cloudSky:
 			opengl = False
 		QApplication.instance().resizeFinished = self.resizeFinished
@@ -704,6 +732,8 @@ class LevitySceneView(QGraphicsView):
 		self.viewport().setPalette(colorPalette)
 		from LevityDash.lib.ui.frontends.PySide import frametiming
 		self.frameLog = frametiming.install(self)
+		from LevityDash.lib.ui.frontends.PySide import memwatch
+		self.memWatch = memwatch.install(self)
 		from LevityDash.lib.ui.frontends.PySide import sampler
 		self.sampler = sampler.install()
 		from LevityDash.lib.ui.frontends.PySide import stalls
@@ -928,19 +958,26 @@ class LevitySceneView(QGraphicsView):
 		self.viewport().setPalette(applyThemeToPalette(colorPalette, active))
 
 	frameLog = None
+	#: A callable taking one paint's duration in seconds, or None: the widget-free cloud sky sets it to learn what a repaint costs.
+	paintObserver = None
 
 	def paintEvent(self, event):
 		if self.canvasMode:
 			return  # the canvas layer underneath draws the scene; the viewport stays transparent
 		frameLog = self.frameLog
-		if frameLog is None:
+		observer = self.paintObserver
+		if frameLog is None and observer is None:
 			super().paintEvent(event)
 			return
 		started = perf_counter()
 		super().paintEvent(event)
-		viewport = self.viewport()
-		area = event.region().boundingRect()
-		frameLog.paint(started, perf_counter() - started, area.width() * area.height() / max(viewport.width() * viewport.height(), 1))
+		duration = perf_counter() - started
+		if frameLog is not None:
+			viewport = self.viewport()
+			area = event.region().boundingRect()
+			frameLog.paint(started, duration, area.width() * area.height() / max(viewport.width() * viewport.height(), 1))
+		if observer is not None:
+			observer(duration)
 
 	def resizeEvent(self, event):
 		super(LevitySceneView, self).resizeEvent(event)
@@ -1506,6 +1543,8 @@ class LevityMainWindow(QMainWindow):
 		if not view.canvasMode:
 			if getattr(view, 'cloudSky', False):
 				return self._wrapForClouds(view)
+			if getattr(view, 'skyDriver', False):
+				self._startSkyDriver(view)  # no widget at all: the sky is the scene's background (canvas/skydriver.py)
 			return view
 		if view.gpuRenderer == 'skia':
 			from LevityDash.lib.ui.frontends.PySide.skia.layer import SkiaSceneLayer as Layer
@@ -1531,6 +1570,11 @@ class LevityMainWindow(QMainWindow):
 		grid.addWidget(view, 0, 0)
 		self.canvasLayer.bind()
 		return holder
+
+	def _startSkyDriver(self, view):
+		from LevityDash.lib.ui.frontends.PySide.canvas.skydriver import CloudSkyDriver
+		self.skyDriver = CloudSkyDriver(view, self)
+		self.skyDriver.bind()
 
 	def _wrapForClouds(self, view):
 		from LevityDash.lib.ui.frontends.PySide.canvas.cloudsky import CloudSkyLayer

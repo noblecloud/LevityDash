@@ -1,3 +1,4 @@
+import os
 import asyncio
 import contextlib
 import re
@@ -158,8 +159,12 @@ class _GlassFaces:
 				(border, _tag), (key, job) = next(iter(self._pending.items()))
 				del self._pending[(border, _tag)]
 			ground, x, y, w, h, radius, glass, squircle, scale = job
+			started = time.perf_counter()
 			try:
 				pixels = np.ascontiguousarray((glassFaces.render(ground, x, y, w, h, radius, glass, squircle)*255 + .5).astype(np.uint8))
+				if os.environ.get('LEVITY_GLASS_TIMES'):  # one line per face: size, ms, and whether the C kernels did it
+					from LevityDash.lib import native
+					print(f'[glass] face {w}x{h} {glass.style} {(time.perf_counter() - started)*1000:.0f} ms native={native.ready()}', flush=True)
 				# Premultiplied here, off the GUI thread: a straight-alpha image is converted on every draw, which is
 				# every frame of a slide for every card. (A QImage is safe off the GUI thread.)
 				image = QImage(pixels.data, w, h, w*4, QImage.Format_RGBA8888).convertToFormat(QImage.Format_ARGB32_Premultiplied)
@@ -737,7 +742,7 @@ class Border(QGraphicsPathItem, Stateful, tag=...):
 				Border._faceWhyAt = now
 				print(f'glass faces by changed key fields (60 s): {dict(Border._faceWhy)}', flush=True)
 				Border._faceWhy.clear()
-		if diff and getattr(scene, 'skyLayer', None) is None and set(diff) <= self._GROUND_FIELDS:
+		if diff and not getattr(scene, 'glassFollowsSky', False) and set(diff) <= self._GROUND_FIELDS:
 			wait = last[1] + scene._glassPeriod() - now
 			if wait > 0:
 				timer = getattr(self, '_faceTimer', None)

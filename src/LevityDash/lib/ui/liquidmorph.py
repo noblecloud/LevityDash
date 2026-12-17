@@ -38,8 +38,8 @@ def _smooth(t: float) -> float:
 
 
 def _blur(a, sigma: float):
-	from scipy.ndimage import gaussian_filter
-	return gaussian_filter(a, sigma) if sigma >= 0.5 else a
+	from LevityDash.lib.ui import goonative
+	return goonative.gaussian(a, sigma) if sigma >= 0.5 else a
 
 
 def _cut(field, level: float = 0.5, gain: float = GAIN):
@@ -92,10 +92,10 @@ class Morph:
 			cell = (0.35 if style == 'blob' else 0.18) * self.px
 			self.noise = fbm((H * 2, W), cell, seed=seed)
 		if style == 'morph':
-			from scipy.ndimage import distance_transform_edt
+			from LevityDash.lib.ui.goonative import edt
 			def signed(m):
 				inside = m > 0.5
-				return (distance_transform_edt(inside) - distance_transform_edt(~inside)).astype(np.float32) + (m - 0.5)
+				return (edt(inside) - edt(~inside)).astype(np.float32) + (m - 0.5)
 			self.da, self.db = signed(self.a), signed(self.b)
 		ys = np.arange(H, dtype=np.float32)[:, None]
 		xs = np.arange(W, dtype=np.float32)[None, :]

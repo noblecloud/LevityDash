@@ -26,3 +26,22 @@ def test_the_still_goo_lands_after_a_change(dashboard):
 			assert layer.children, 'the still goo never landed'
 	finally:
 		DT.strftime = original
+
+
+def test_a_host_that_asks_gets_the_new_goo_on_a_worker_and_keeps_the_old_picture_up(dashboard):
+	box = Panel(parent=dashboard.scene.base, geometry={'x': '0%', 'y': '0%', 'width': '80%', 'height': '60%'})
+	item = ClockComponent(box, format='%-I:%M', **{'text-effect': [{'style': 'goo', 'spread': 0.012}]})
+	text = item.textBox
+	Text.updateTransform.__wrapped__(text, updatePath=True, reason='test')
+	layer = text._effectLayers[0]
+	assert layer.children
+	text._effectAsync = True
+	old = list(layer.children)
+	layer.rebuild()
+	assert layer.children == [] and all(c in layer._stale for c in old)   # nothing new yet, the old one still up
+	for _ in range(500):
+		QTest.qWait(10)
+		if layer.children:
+			break
+	assert layer.children, 'the goo never landed'
+	assert not layer.__dict__.get('_stale')   # the old picture went when the new one came

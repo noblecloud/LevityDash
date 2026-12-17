@@ -1,0 +1,15 @@
+[build-system]
+requires = ["maturin>=1.5,<2.0"]
+build-backend = "maturin"
+
+[project]
+name = "liquidglass"
+version = "0.1.0"
+description = "Liquid-glass CPU kernels for LevityDash"
+requires-python = ">=3.9"
+license = { text = "GPL-3.0-or-later" }
+dependencies = ["numpy"]
+
+[tool.maturin]
+module-name = "liquidglass"
+features = ["pyo3/extension-module"]

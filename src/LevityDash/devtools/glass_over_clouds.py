@@ -42,7 +42,10 @@ def main() -> int:
 		pump(app, args.wait)
 		from PySide6.QtCore import QTimer
 		layer = getattr(dashboard.scene, 'skyLayer', None)
-		print('sky layer', layer, 'frames', getattr(layer, 'frameId', None), 'glass cards', len(dashboard.scene.glassBorders), [(round(c[1]), round(c[0]), c[6].haze, c[6].depth) for c in layer._glassCards()] if layer else None)
+		print('sky layer', layer, 'frames', getattr(layer, 'frameId', None), 'glass cards', len(dashboard.scene.glassBorders), [(round(c[1]), round(c[0]), c[6].haze, c[6].depth) for c in layer._glassCards()] if layer is not None and hasattr(layer, '_glassCards') else None)
+		from PySide6.QtWidgets import QWidget
+		kinds = sorted({type(c).__name__ for c in window.findChildren(QWidget)} & {'CloudSkyLayer', 'CanvasSceneLayer', 'QCanvasPainterWidget', 'QRhiWidget'})
+		print('GPU widgets in the window tree:', kinds or 'none')
 		pump(app, 1.0)
 		if args.snap and layer is not None:
 			snap = layer.snapshot(int(w), int(h))

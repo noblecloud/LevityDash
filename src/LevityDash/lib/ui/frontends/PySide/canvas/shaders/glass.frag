@@ -108,6 +108,17 @@ vec3 skyBlur(vec2 s, vec4 d1, float dpr, float sigma) {
     return sum / weights;
 }
 
+// Snell through a convex squircle bevel, as high as it is wide, on a slab 0.3 bevel widths thick (glass.snellProfile):
+// where a ray straight down lands, in bevel widths, at x (0 the rim .. 1 the flat).
+float snell(float x) {
+    float u = 1.0 - clamp(x, 0.0, 1.0);
+    float u4 = u * u * u * u;
+    float slope = u * u * u * pow(max(1.0 - u4, 1e-9), -0.75);
+    float a = atan(slope);
+    float b = asin(sin(a) / 1.5);
+    return tan(a - b) * (0.3 + pow(max(1.0 - u4, 0.0), 0.25));
+}
+
 vec3 unpackTint(float packed) {
     // In integers: float division puts 16777215 / 65536 at 256.0.
     uint v = uint(packed);
@@ -155,8 +166,7 @@ void main() {
     float turn = min(max(rad, depth), shortSide * 0.5);
     vec2 q = abs(f) - half2 + turn;
     float into = smoothstep(0.0, 0.5 * turn, min(q.x, q.y));
-    float u = 1.0 - x;
-    float pull = 1.5 * min(data3.y, 1.0) * depth * u * u * (1.0 + u) * (1.0 + 0.55 * into);
+    float pull = min(data3.y, 1.0) * depth * snell(x);
 
     float r2 = max(1.0, floor(max(1.0, data4.x * shortSide * 0.5)));
     float soft = sqrt(r2 * (r2 + 1.0));

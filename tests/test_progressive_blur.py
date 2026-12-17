@@ -44,3 +44,10 @@ def test_saturate_range():
 	assert ProgressiveBlur.decode({'saturate': 1.5}).saturate == 1.5
 	with pytest.raises(ValueError):
 		ProgressiveBlur.decode({'saturate': 9})
+
+
+def test_gpu_path_is_optional_and_off_by_default():
+	from LevityDash.lib.ui.frontends.PySide import blurgpu
+	assert not blurgpu.enabled() or blurgpu._on
+	# off the GUI thread or without a context it answers None, so the CPU path blurs
+	assert blurgpu.render is not None

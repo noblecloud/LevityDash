@@ -75,8 +75,19 @@ def _tone(light: np.ndarray) -> np.ndarray:
 	"""Linear light to the display (0-1), once, at the end of the build: exposure, the ACES shoulder on the luminance,
 	that one scalar on every channel (so a warm star's core goes white by being bright, not by being painted over), and
 	the display gamma. Bright light keeps rising instead of flattening to a plate, so a body stays a dot."""
+	# A sky is mostly black: the curve below maps no light to no light, so only the pixels that have some pay for it
+	# (a few percent of the picture, where it used to be every pixel: this was the largest cost of a build).
+	flat = light.reshape(3, -1)
+	lit = np.flatnonzero((flat != 0).any(axis=0))
+	lit_tone = _toneLit(flat[:, lit])
+	out = np.zeros(flat.shape, dtype=lit_tone.dtype)
+	out[:, lit] = lit_tone
+	return out.reshape(light.shape)
+
+
+def _toneLit(light: np.ndarray) -> np.ndarray:
 	x = light * EXPOSURE
-	l = np.maximum((x * LUMA).sum(axis=0, keepdims=True), 0.0)
+	l = np.maximum((x * LUMA.reshape(3, 1)).sum(axis=0, keepdims=True), 0.0)
 	shoulder = l * (2.51 * l + 0.03) / (l * (2.43 * l + 0.59) + 0.14)
 	scaled = x * (shoulder / np.maximum(l, 1e-5))
 	top = np.maximum(scaled.max(axis=0, keepdims=True), 1.0)  # only a body brighter than display white is normalised
@@ -435,19 +446,31 @@ def _stars(size: tuple, scale: float, lat: float, lon: float, when: datetime, li
 def _pack(rgb: np.ndarray, alpha: np.ndarray, dither: bool = False) -> QImage:
 	"""A premultiplied ARGB image from light (3, H, W) and its coverage (H, W). ``dither`` adds a triangular half-step of
 	noise before rounding, so smooth faint gradients do not break into bands."""
-	a = np.clip(alpha, 0, 1)
-	c = np.minimum(np.clip(rgb, 0, 1), a[None])
-	scaleA, scaleC = a * 255, c * 255
-	if dither:
+	if not dither:
+		# No coverage packs to 0 whatever the light is, and a sky is mostly empty: only the covered pixels are worked out.
+		H, W = alpha.shape
+		covered = np.flatnonzero(alpha.reshape(-1) > 0)
+		a = np.clip(alpha.reshape(-1)[covered], 0, 1)
+		c = np.minimum(np.clip(rgb.reshape(3, -1)[:, covered], 0, 1), a[None])
+		A = np.clip(a * 255 + 0.5, 0, 255).astype(np.uint32)
+		C = np.clip(c * 255 + 0.5, 0, 255).astype(np.uint32)
+		C = np.minimum(C, A[None])
+		packed = np.zeros(H * W, dtype=np.uint32)
+		packed[covered] = (A << 24) | (C[0] << 16) | (C[1] << 8) | C[2]
+		packed = packed.reshape(H, W)
+	else:
+		a = np.clip(alpha, 0, 1)
+		c = np.minimum(np.clip(rgb, 0, 1), a[None])
+		scaleA, scaleC = a * 255, c * 255
 		rng = np.random.default_rng(7)
 		noise = (rng.random(a.shape, dtype=np.float32) - rng.random(a.shape, dtype=np.float32))
 		scaleA = scaleA + noise
 		scaleC = scaleC + noise[None]
 		scaleC = np.minimum(np.maximum(scaleC, 0), np.maximum(scaleA, 0)[None])
-	A = np.clip(scaleA + 0.5, 0, 255).astype(np.uint32)
-	C = np.clip(scaleC + 0.5, 0, 255).astype(np.uint32)
-	C = np.minimum(C, A[None])
-	packed = np.ascontiguousarray((A << 24) | (C[0] << 16) | (C[1] << 8) | C[2])
+		A = np.clip(scaleA + 0.5, 0, 255).astype(np.uint32)
+		C = np.clip(scaleC + 0.5, 0, 255).astype(np.uint32)
+		C = np.minimum(C, A[None])
+		packed = np.ascontiguousarray((A << 24) | (C[0] << 16) | (C[1] << 8) | C[2])
 	image = QImage(packed.data, packed.shape[1], packed.shape[0], packed.shape[1] * 4, QImage.Format.Format_ARGB32_Premultiplied)
 	return image.copy()  # own the memory
 

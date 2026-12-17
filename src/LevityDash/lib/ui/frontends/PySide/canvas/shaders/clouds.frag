@@ -17,7 +17,23 @@ QC_INCLUDE "customfrag.glsl"
 // them). Mode 1 draws one straight contrail segment as a stroke over it: data4.y and .z are
 // its ends in pixels ((x + 1024) * 4096 + y + 1024, head first), data1.z the seconds since the aircraft
 // passed each end (head * 4096 + tail), data2.w the contrail life and wind (life s * 1000 + speed * 100).
-// The clouds below the contrail are marched cheaply so they // hide it.
+// The clouds below the contrail are marched cheaply so they hide it. A contrail is lit as a small cloud (see `contrail` below): data3.w
+// also carries flags above 2 (bit 0 the trail's head segment, bit 1 its tail), strokes overlap by CT_E km and cross-fade.
+//
+// Light cache (opt-in, `[Sky] cloud-light-cache`): modes 3 (overlay) and 4 (full sky) do not draw the sky but bake it a
+// volume of per-cell light for each raymarched layer, into a 1152 x 768 picture (a 96 x 48 x 96 voxel grid per layer, the
+// slices tiled 12 across; layer 1 below layer 0): R = optical depth towards the sun as 1 / (1 + 0.24 tau) (tau includes the
+// extinction; nonlinear, so thick interiors keep their detail), G = how much sky is visible
+// upwards, B = how open the cell is to its neighbours, A = the densest of the cell and its neighbours (the march skips cells
+// where it is 0). The next frame sets that picture as the fill's image pattern before this brush (so it is `tex`) and the march
+// reads it instead of tracing a ray to the sun at every step. Mode 5 bakes a tileable noise tile (96 slices of 96 x 96, tiled 12
+// across and 8 down, 16 lattice cells per tile; R value noise, G Worley, B and A the same two one slice further on, so a read is one fetch); the host puts it under
+// the light in one 1152 x 2304 picture (light rows 0..767, noise rows 768..1535, second light page rows 1536..2303) and `worley` reads
+// the noise instead of hashing (27 hashes a call) when the cache is on (`vnoise` too in the NOISE_TILE build, flag bit 6).
+// The second page (modes 6 and 7, the same grid, baked with the first): R the illuminated mass of the cell and its surroundings (sunlit
+// density, for light from neighbours), G the light from below (how much open ground the cell sees, for the ground bounce),
+// B the crease probe (density a little towards the viewer and up, one fetch instead of a density sample in the march). During a light bake (modes 3 and 4) `tex` is the noise picture alone. In modes 0 and 2, data1.w / 100000 carries the flags (bit 0 cache
+// on, bit 1 picture stored bottom up, realism * 10 from bit 2 up) and data1.z / 4 the seconds-ish since the bake (1/1000 T).
 
 float hash13(vec3 p) {
     p = fract(p * 0.1031);
@@ -25,7 +41,7 @@ float hash13(vec3 p) {
     return fract((p.x + p.y) * p.z);
 }
 
-float vnoise(vec3 x) {
+float vnoiseP(vec3 x) {
     vec3 i = floor(x);
     vec3 f = fract(x);
     f = f * f * (3.0 - 2.0 * f);
@@ -33,6 +49,71 @@ float vnoise(vec3 x) {
                    mix(hash13(i + vec3(0, 1, 0)), hash13(i + vec3(1, 1, 0)), f.x), f.y),
                mix(mix(hash13(i + vec3(0, 0, 1)), hash13(i + vec3(1, 0, 1)), f.x),
                    mix(hash13(i + vec3(0, 1, 1)), hash13(i + vec3(1, 1, 1)), f.x), f.y), f.z);
+}
+
+// Light cache and noise tile state (see the header). Set in main().
+int CACHE = 0;
+bool CFLIP = false;
+float CDT = 0.0;      // T since the bake
+float REAL = 0.0;     // realism 0..1: scattering orders, forward lobe, neighbour light, ground bounce, back-lit relief (no air shafts: world-space ones drew as parallel streaks in the upward view; a screen-space pass is planned)
+bool NTILE = false;   // value noise from the noise tile too (flag bit 6, `[Sky] cloud-noise-tile`)
+vec2 CRES = vec2(1.0);
+float CSPAN = 5.0, CTILT = 0.0;
+vec3 CLO = vec3(0.0), CHI = vec3(1.0);  // the current layer's cache box, km
+const float CNX = 96.0, CNY = 48.0, CNZ = 96.0, CCOLS = 12.0, CLAYER_ROWS = 384.0;
+const float NT = 96.0, NP = 16.0;  // the noise tile: texels a side, lattice cells a side
+vec2 TEXSZ = vec2(1152.0, 2304.0);  // the picture `tex` is
+float NOFF = 768.0;                 // the row where the noise tile starts in it
+const float PAGE2 = 1536.0;         // the row where the second light page starts in it
+
+// One texel of the noise tile, by integer coordinates; the tile wraps.
+vec4 noiseTexel(int k, ivec2 t) {
+    int kk = (k + 96) % 96;
+    ivec2 w = ivec2((t.x + 96) % 96, (t.y + 96) % 96);
+    int x = (kk % 12) * 96 + w.x;
+    int y = (kk / 12) * 96 + w.y + int(NOFF);
+    if (CFLIP) y = int(TEXSZ.y) - 1 - y;
+    return texelFetch(tex, ivec2(x, y), 0);
+}
+
+// One slice, bilinear, at texel coordinates u (texel i has its centre at i). Inside the slice the hardware filter does it; across
+// the slice's edge the four texels are fetched and wrapped by hand, so a tile never bleeds into its neighbour in the picture.
+vec4 noiseSlice(int k, vec2 u) {
+    if (u.x >= 0.0 && u.y >= 0.0 && u.x < NT - 1.0 && u.y < NT - 1.0) {
+        int kk = (k + 96) % 96;
+        vec2 px = vec2(float(kk % 12) * NT, float(kk / 12) * NT + NOFF) + u + 0.5;
+        vec2 uv = px / TEXSZ;
+        if (CFLIP) uv.y = 1.0 - uv.y;
+        return texture(tex, uv);
+    }
+    vec2 f = floor(u);
+    vec2 w = u - f;
+    ivec2 i = ivec2(f);
+    return mix(mix(noiseTexel(k, i), noiseTexel(k, i + ivec2(1, 0)), w.x),
+               mix(noiseTexel(k, i + ivec2(0, 1)), noiseTexel(k, i + ivec2(1, 1)), w.x), w.y);
+}
+
+// The noise tile at a point: trilinear, wrapping on all three axes (period NP lattice cells). One fetch does it: a texel holds its
+// slice's value noise (R) and Worley (G) and the next slice's (B, A), so the blend along the slice axis happens in registers.
+vec4 noiseAt(vec3 x) {
+    vec3 u = fract(x * (1.0 / NP)) * NT - 0.5;
+    float z0 = floor(u.z);
+    vec4 t = noiseSlice(int(z0), u.xy);
+    return vec4(mix(t.rg, t.ba, u.z - z0), 0.0, 0.0);
+}
+
+// Value noise from the tile too? On Mesa llvmpipe (software) a fetch costs more than the 8 hashes it replaces (fbm and billow call
+// it dozens of times: cumulus-low-sun 75 -> 165 ms), and it changes the weather map (the coverage noise reads it). Worley, 27 hashes
+// a call, does win there (89 -> 75 ms) and only erodes the edges. A GPU may prefer the fetch: `[Sky] cloud-noise-tile` turns it on
+// (flag bit 6), and the bake reads the same noise as the march. That branch is only compiled into the NOISE_TILE build
+// (`clouds-tile.frag.qsb`, which the render thread loads for those frames): vnoise is inlined into every density sample, and carrying both
+// paths in one shader made the first compile three times as long (10 s -> 33 s on llvmpipe).
+float vnoise(vec3 x) {
+#ifdef NOISE_TILE
+    return (NTILE && CACHE == 1) ? noiseAt(x).r : vnoiseP(x);
+#else
+    return vnoiseP(x);
+#endif
 }
 
 float fbm(vec3 p, int octaves) {
@@ -61,7 +142,7 @@ float billow(vec3 p, int octaves) {
 }
 
 // Worley (cellular) noise, inverted so cell centres are 1: round, packed lumps.
-float worley(vec3 p) {
+float worleyP(vec3 p) {
     vec3 i = floor(p);
     vec3 f = fract(p);
     float best = 1.0;
@@ -76,8 +157,75 @@ float worley(vec3 p) {
     return 1.0 - sqrt(best);
 }
 
+float worley(vec3 p) {
+    return CACHE == 1 ? noiseAt(p).g : worleyP(p);
+}
+
+// A hash for the tile's lattice (PCG3D, Jarzynski and Olano 2020): hash13 is weak on the small whole numbers a 16 cell lattice has
+// (rows of equal values show up as streaks), and the tile is baked once so its cost does not matter.
+vec3 pcg3(ivec3 c, int seed) {
+    uvec3 v = uvec3(c + ivec3(seed * 7919, seed * 104729, seed * 1299709)) * 1664525u + 1013904223u;
+    v.x += v.y * v.z; v.y += v.z * v.x; v.z += v.x * v.y;
+    v ^= v >> 16u;
+    v.x += v.y * v.z; v.y += v.z * v.x; v.z += v.x * v.y;
+    return vec3(v) * (1.0 / 4294967295.0);
+}
+
+ivec3 wrapCell(ivec3 c) {
+    int P = int(NP);
+    return ivec3((c.x % P + P) % P, (c.y % P + P) % P, (c.z % P + P) % P);
+}
+
+// The two noises as the tile stores them: the lattice wraps every NP cells and `seed` picks another set of hashes.
+float vnoiseTile(vec3 x, int seed) {
+    ivec3 i = ivec3(floor(x));
+    vec3 f = fract(x);
+    f = f * f * (3.0 - 2.0 * f);
+    #define H(a, b, c) pcg3(wrapCell(i + ivec3(a, b, c)), seed).x
+    return mix(mix(mix(H(0, 0, 0), H(1, 0, 0), f.x), mix(H(0, 1, 0), H(1, 1, 0), f.x), f.y),
+               mix(mix(H(0, 0, 1), H(1, 0, 1), f.x), mix(H(0, 1, 1), H(1, 1, 1), f.x), f.y), f.z);
+    #undef H
+}
+
+float worleyTile(vec3 p, int seed) {
+    ivec3 i = ivec3(floor(p));
+    vec3 f = fract(p);
+    float best = 1.0;
+    for (int z = -1; z <= 1; z++)
+    for (int y = -1; y <= 1; y++)
+    for (int x = -1; x <= 1; x++) {
+        vec3 o = vec3(x, y, z);
+        vec3 c = o + pcg3(wrapCell(i + ivec3(x, y, z)), seed + 3);
+        vec3 dd = c - f;
+        best = min(best, dot(dd, dd));
+    }
+    return 1.0 - sqrt(best);
+}
+
+// One texel of the noise tile (mode 5): `f` is a pixel of the noise region, 96 slices of 96 x 96 tiled 12 across.
+vec4 bakeNoise(vec2 f) {
+    float col = floor(f.x / NT);
+    float row = floor(f.y / NT);
+    float k = row * 12.0 + col;
+    if (k >= 96.0 || col >= 12.0) return vec4(0.0);
+    vec3 p = (vec3(f.x - col * NT, f.y - row * NT, k) + 0.5) / NT * NP;  // texel centres
+    vec3 q = p + vec3(0.0, 0.0, NP / NT);  // the next slice (the lattice wraps, so slice 95 is followed by slice 0)
+    return clamp(vec4(vnoiseTile(p, 0), worleyTile(p, 0), vnoiseTile(q, 0), worleyTile(q, 0)), 0.0, 1.0);
+}
+
+// smoothstep with edges in either order, and no division by zero when they meet. GLSL leaves smoothstep undefined for
+// edge0 >= edge1: Mesa computes the clamped ramp (so a reversed pair falls off), another compiler may not, or may give NaN.
+float ssafe(float e0, float e1, float x) {
+    float d = e1 - e0;
+    d = abs(d) < 1e-6 ? (d < 0.0 ? -1e-6 : 1e-6) : d;
+    float t = clamp((x - e0) / d, 0.0, 1.0);
+    return t * t * (3.0 - 2.0 * t);
+}
+
 float remap(float v, float l0, float h0, float l1, float h1) {
-    return l1 + (clamp(v, l0, h0) - l0) / (h0 - l0) * (h1 - l1);
+    float span = h0 - l0;
+    span = abs(span) < 1e-6 ? 1e-6 : span;  // a cover so small that 1 - cover is 1: 0 / 0 is NaN, and a NaN is a black pixel
+    return l1 + (clamp(v, l0, h0) - l0) / span * (h1 - l1);
 }
 
 float hg(float c, float g) {
@@ -87,14 +235,15 @@ float hg(float c, float g) {
 
 const float PI4 = 12.5663706;
 
-float T;
-float WISP;
-float LIFE, FLUFF = 0.3, SPREAD = 1.0;
-int MODE, LOWK, MIDK, HIGHK, ENGINES;
-float WINGSPAN, CALT;
-vec2 WINDV;
-vec3 RO;  // camera position, km (y = altitude)
-float FAR;  // 0 near .. 1 far: drops fine detail that would only alias into grain at a distance
+// Every global starts at a value: an uninitialised global is zero on some compilers and anything on others.
+float T = 0.0;
+float WISP = 0.0;
+float LIFE = 0.0, FLUFF = 0.3, SPREAD = 1.0;
+int MODE = 0, LOWK = 0, MIDK = 0, HIGHK = 0, ENGINES = 1;
+float WINGSPAN = 0.0, CALT = 0.0;
+vec2 WINDV = vec2(0.0);
+vec3 RO = vec3(0.0);  // camera position, km (y = altitude)
+float FAR = 0.0;  // 0 near .. 1 far: drops fine detail that would only alias into grain at a distance
 
 // One raymarched layer: altitude slab, cover, type and the size of its cloud cells.
 struct Layer {
@@ -112,7 +261,7 @@ float CLEAR = 1.0;  // 0 at the camera, 1 outside the clear window (set in main)
 
 Layer layerFor(int which) {
     Layer L;
-    float storm = data3.w;
+    float storm = data3.w - 2.0 * floor(data3.w * 0.5);  // (contrail strokes carry flags above 2: bit 0 the head segment, bit 1 the tail)
     if (which == 0) {
         int k = LOWK;
         L.cover = data3.x;
@@ -135,6 +284,62 @@ Layer layerFor(int which) {
     }
     L.extinction *= mix(1.0, 1.6, storm);
     return L;
+}
+
+// The box of sky a layer's cache covers: every point the view rays pass through inside the layer's slab, a little padded.
+void cacheBox(Layer L, out vec3 lo, out vec3 hi) {
+    float aspect = CRES.x / CRES.y;
+    vec3 fwd = vec3(0.0, cos(CTILT), sin(CTILT));
+    vec3 up = vec3(0.0, -sin(CTILT), cos(CTILT));
+    vec2 mn = vec2(1e9), mx = vec2(-1e9);
+    for (int i = 0; i < 8; i++) {
+        float ux = (float(i % 2) - 0.5) * aspect;
+        float uy = float((i / 2) % 2) - 0.5;
+        float plane = (i / 4 == 0) ? L.base : L.top;
+        vec3 ro = (vec3(ux, 0.0, 0.0) + uy * up) * CSPAN;
+        float t = max((plane - ro.y) / max(fwd.y, 0.05), 0.0);
+        vec2 xz = (ro + fwd * t).xz;
+        mn = min(mn, xz);
+        mx = max(mx, xz);
+    }
+    vec2 pad = (mx - mn) * 0.03 + 0.1;
+    lo = vec3(mn.x - pad.x, L.base, mn.y - pad.y);
+    hi = vec3(mx.x + pad.x, L.top, mx.y + pad.y);
+}
+
+// The optical depth (extinction included) the cache's R channel stores as 1 / (1 + 0.24 tau).
+float decodeTau(float r) {
+    return (1.0 / max(r, 1.0 / 255.0) - 1.0) / 0.24;
+}
+
+vec4 cacheTile(int li, vec2 xy, float k, float page) {
+    float col = mod(k, CCOLS);
+    float row = floor(k / CCOLS);
+    vec2 uv = (vec2(col * CNX, row * CNY + float(li) * CLAYER_ROWS + page) + xy + 0.5) / TEXSZ;
+    if (CFLIP) uv.y = 1.0 - uv.y;
+    return texture(tex, uv);
+}
+
+// Trilinear read of the layer's cache at a world point (CLO/CHI must hold that layer's box).
+vec4 cacheAt(int li, vec3 p) {
+    p.xz += WINDV * (0.06 * CDT);
+    vec3 c = (p - CLO) / (CHI - CLO) * vec3(CNX, CNY, CNZ) - 0.5;
+    c = clamp(c, vec3(0.0), vec3(CNX - 1.0, CNY - 1.0, CNZ - 1.0));
+    float z0 = floor(c.z);
+    float z1 = min(z0 + 1.0, CNZ - 1.0);
+    return mix(cacheTile(li, c.xy, z0, 0.0), cacheTile(li, c.xy, z1, 0.0), c.z - z0);
+}
+
+// The second page (illuminated mass, light from below, see the header): trilinear at the point, or with `near` one fetch from the nearest slice (a
+// blur taken at a distance does not need the second).
+vec4 cache2At(int li, vec3 p, bool near) {
+    p.xz += WINDV * (0.06 * CDT);
+    vec3 c = (p - CLO) / (CHI - CLO) * vec3(CNX, CNY, CNZ) - 0.5;
+    c = clamp(c, vec3(0.0), vec3(CNX - 1.0, CNY - 1.0, CNZ - 1.0));
+    if (near) return cacheTile(li, c.xy, floor(c.z + 0.5), PAGE2);
+    float z0 = floor(c.z);
+    float z1 = min(z0 + 1.0, CNZ - 1.0);
+    return mix(cacheTile(li, c.xy, z0, PAGE2), cacheTile(li, c.xy, z1, PAGE2), c.z - z0);
 }
 
 float coverage(vec2 xz, Layer L) {
@@ -199,10 +404,12 @@ float cumulusShape(vec3 p, float base, float cover, float towerTop) {
     return best * smoothstep(base, base + 0.06, p.y);
 }
 
+float COVHINT = -1.0;  // >= 0: the coverage to use instead of working it out (`cloudsBelow` takes it from two points of the ray)
+
 float density(vec3 p, Layer L, bool cheap) {
     float h = (p.y - L.base) / (L.top - L.base);
     if (h < 0.0 || h > 1.0) return 0.0;
-    float cov = coverage(p.xz, L);
+    float cov = COVHINT >= 0.0 ? COVHINT : coverage(p.xz, L);
     if (cov <= 0.0) return 0.0;
     vec3 q = p + vec3(WINDV.x, 0.0, WINDV.y) * T * 0.05 + vec3(0.0, -T * 0.01, 0.0);
     float d;
@@ -250,14 +457,14 @@ float density(vec3 p, Layer L, bool cheap) {
         }
     } else if (L.kind == 2) {
         // Stratus: a soft, nearly featureless grey sheet.
-        d = smoothstep(0.0, 0.5, cov) * smoothstep(0.0, 0.25, h) * smoothstep(1.0, 0.4, h);
+        d = smoothstep(0.0, 0.5, cov) * smoothstep(0.0, 0.25, h) * ssafe(1.0, 0.4, h);
         if (d <= 0.0) return 0.0;
         d *= mix(0.55, 1.0, fbm(q * 0.6, cheap ? 1 : 3));
     } else if (L.kind == 3) {
         // Cumulonimbus: towers to the tropopause with an anvil that spreads out on top.
         float top = mix(0.15, 1.0, smoothstep(0.1, 0.7, cov));
-        float anvil = smoothstep(0.78, 0.92, h) * smoothstep(1.0, 0.94, h) * smoothstep(0.0, 0.25, cov);
-        float body = smoothstep(0.2, 0.5, cov) * smoothstep(0.0, 0.03, h) * smoothstep(top, top * 0.7, h);
+        float anvil = smoothstep(0.78, 0.92, h) * ssafe(1.0, 0.94, h) * smoothstep(0.0, 0.25, cov);
+        float body = smoothstep(0.2, 0.5, cov) * smoothstep(0.0, 0.03, h) * ssafe(top, top * 0.7, h);
         d = max(body, anvil * 0.8);
         if (d <= 0.0) return 0.0;
         d = remap(d, (1.0 - billow(q * vec3(0.9, 0.6, 0.9), cheap ? 2 : 4)) * 0.85, 1.0, 0.0, 1.0);
@@ -285,7 +492,7 @@ float density(vec3 p, Layer L, bool cheap) {
         }
     } else {
         // Altostratus: a thin, grey-blue veil the sun shows through as through ground glass.
-        d = smoothstep(0.0, 0.6, cov) * smoothstep(0.0, 0.3, h) * smoothstep(1.0, 0.5, h);
+        d = smoothstep(0.0, 0.6, cov) * smoothstep(0.0, 0.3, h) * ssafe(1.0, 0.5, h);
         if (d <= 0.0) return 0.0;
         d *= mix(0.4, 1.0, fbm(q * vec3(0.5, 1.0, 1.5), cheap ? 1 : 3));
     }
@@ -299,6 +506,116 @@ vec2 slab(vec3 rd, float base, float top) {
     float a = (base - y) / rd.y, b = (top - y) / rd.y;
     float t0 = max(min(a, b), 0.0), t1 = max(a, b);
     return vec2(t0, t1);
+}
+
+// One voxel of the light cache. `second` selects the page (see the header): modes 3 and 4 bake the first, 6 and 7 the second. Both are the
+// same loop over sample points with one density call in it, where each point has a role, so the shader holds one copy of the (large)
+// density function for the whole bake and not one per sample site.
+vec4 bakeVoxel(vec2 f, vec3 sunDir, bool second) {
+    int li = f.y >= CLAYER_ROWS ? 1 : 0;
+    vec2 loc = vec2(f.x, f.y - float(li) * CLAYER_ROWS);
+    float col = floor(loc.x / CNX);
+    float row = floor(loc.y / CNY);
+    float k = row * CCOLS + col;
+    if (k >= CNZ || col >= CCOLS) return vec4(0.0);
+    vec3 ijk = vec3(floor(loc.x) - col * CNX, floor(loc.y) - row * CNY, k);
+    Layer L = layerFor(li);
+    if (L.cover <= 0.0) return second ? vec4(0.0, 1.0, 1.0, 1.0) : vec4(1.0, 0.0, 0.0, 0.0);
+    cacheBox(L, CLO, CHI);
+    vec3 cell = (CHI - CLO) / vec3(CNX, CNY, CNZ);
+    vec3 p = CLO + (ijk + 0.5) * cell;
+    float thick = L.top - L.base;
+    float unit = 0.1 * thick / 1.8;  // the old march's sample spacing: its light steps, the cache's up and sideways reaches
+    float stp0 = 0.12 * thick / 1.8 * 0.65;  // towards the sun, the same reach as the old per-sample march (about 4-5 km), 8 steps instead of 5
+    float own = 0.0, od = 0.0, up = 0.0, occ = 0.0, around = 0.0, below = 0.0, toward = 0.0;
+    int n = second ? 13 : 30;
+    for (int i = 0; i < 30; i++) {
+        if (i >= n) break;
+        vec3 q = p;
+        float w = 1.0;
+        int role = 0;
+        bool cheap = true;
+        if (i >= 1 && i < 9) {
+            // Towards the sun: steps growing by 1.35.
+            float g = pow(1.35, float(i - 1));
+            float stp = stp0 * g;
+            q = p + sunDir * (stp0 * (g - 1.0) / 0.35 + stp * 0.5);
+            w = stp; role = 1; cheap = i > 2;
+        } else if (i >= 9) {
+            int j = i - 9;
+            if (!second && j < 3) {
+                // Sky above: how much cloud lies straight up (steps growing by 1.8).
+                float g = pow(1.8, float(j));
+                float stp = unit * g;
+                q = p + vec3(0.0, unit * (g - 1.0) / 0.8 + stp * 0.5, 0.0);
+                w = stp; role = 2;
+            } else if (!second && j < 9) {
+                // Occupancy: the cell's six neighbours at half a cell.
+                int m = j - 3;
+                vec3 dir = vec3(0.0);
+                dir[m / 2] = (m % 2 == 0) ? 1.0 : -1.0;
+                q = p + dir * cell * 0.5;
+                role = 3;
+            } else if (!second) {
+                // Openness: the six sides at two reaches.
+                int m = j - 9;
+                vec3 dir = vec3(0.0);
+                int axis = m / 2;
+                dir[axis / 2] = (axis % 2 == 0) ? 1.0 : -1.0;
+                bool far = (m % 2) == 1;
+                q = p + dir * (far ? 0.36 : 0.12) * thick / 1.8;
+                w = far ? 0.24 : 0.12; role = 4;
+            } else if (j < 3) {
+                // Light from below (steps growing by 2).
+                float g = pow(2.0, float(j));
+                float stp = unit * 0.5 * g;
+                q = p - vec3(0.0, unit * 0.5 * (g - 1.0) + stp * 0.5, 0.0);
+                w = stp; role = 5;
+            } else {
+                // The crease probe of the per-sample march: a little towards the viewer and up (the view is parallel, so it is one offset for all).
+                float po = 0.16 * thick;
+                q = p - vec3(0.0, cos(CTILT), sin(CTILT)) * po + vec3(0.0, po * 0.4, 0.0);
+                role = 6;
+            }
+        } else {
+            cheap = false;
+        }
+        float d = density(q, L, cheap);
+        if (role == 0) own = d;
+        else if (role == 1) od += d * w;
+        else if (role == 2) up += d * w;
+        else if (role == 3) occ = max(occ, d);
+        else if (role == 4) around += d * w;
+        else if (role == 5) below += d * w;
+        else toward = d;
+    }
+    if (second) {
+        float mass = 0.0;
+        if (own > 0.0) {
+            float tau = od * L.extinction;
+            mass = own * (0.67 * exp(-0.21 * tau) + 0.33 * exp(-0.047 * tau));
+        }
+        return vec4(mass, exp(-below * L.extinction * 0.7), exp(-toward * 1.4), 1.0);
+    }
+    float odSun = 1.0 / (1.0 + 0.24 * od * L.extinction);  // nonlinear: thick interiors keep their steps
+    float vis = exp(-up * L.extinction * 0.6);
+    // Openness: the cloud within a few hundred metres on all six sides. A fold between lumps (dense all round) is dark, a bulge is open.
+    float open = exp(-around / 6.0 * L.extinction * 1.2);
+    return vec4(odSun, vis, open, clamp(max(own, occ) * 4.0, 0.0, 1.0));
+}
+
+// Calibration of the cached march.
+const float FARTAU = 0.8;      // scale on the baked optical depth (it reads a little denser than the per-sample march)
+const float NEARCELLS = 1.5;   // cells along the sun the cache read is moved, and the length of the fresh-density stretch before it
+const float NEARMAX = 14.0;    // beyond this baked optical depth the sun is gone and the near stretch is skipped
+const float NEIGH1 = 0.31;     // weight of the neighbour light from the near ring
+const float NEIGH2 = 0.52;     // weight of the neighbour light from the wider ring
+const float BOUNCE = 0.12;     // warm light thrown back up from the ground onto undersides
+
+// Interleaved gradient noise (0..1) turned by the golden ratio each frame: the dither that keeps 8 bits from banding.
+float grain(vec2 f) {
+    float frame = floor(fract(T * 61.7) * 64.0);
+    return fract(52.9829189 * fract(dot(f, vec2(0.06711056, 0.00583715)) + frame * 0.6180339887 * 5.588238));
 }
 
 // Raymarch one layer; returns colour added, updates transmittance.
@@ -317,47 +634,116 @@ vec3 march(vec3 rd, Layer L, int steps, float mu, vec3 sunDir, vec3 sunCol, vec3
     float jitter = fract(ign + floor(fract(T * 61.7) * 64.0) * 0.6180339887 + L.base * 0.37);
     float before = transmit;
     float t = t0 + jitter * dt;
-    bool coarse = true;
+    // With the light cache the march keeps its fine stride through empty air (a cell's occupancy tells it where to skip the
+    // density, so a thin, backlit filament is never stepped over) and reads the light per step instead of tracing to the sun.
+    bool useCache = CACHE == 1;
+    int li = L.kind >= 4 ? 1 : 0;
+    if (useCache) cacheBox(L, CLO, CHI);
+    // The cache is a grid of cells ~85 m wide, so the shadow a small lump casts on itself is lost in it: the first stretch towards the sun
+    // is taken from fresh density samples instead (sOff, a cell and a half along the sun) and the cache is read beyond it.
+    vec3 cellSz = (CHI - CLO) / vec3(CNX, CNY, CNZ);
+    float sOff = NEARCELLS * length(sunDir * cellSz);
+    bool coarse = !useCache;
     int empty = 0;
     for (int i = 0; i < 320; i++) {
         if (t > t1) break;
         vec3 p = RO + rd * t;
         FAR = smoothstep(3.0, 14.0, t);
-        float d = density(p, L, FAR > 0.85);
+        vec4 cv = vec4(0.0);
+        if (useCache) cv = cacheAt(li, p);
+        float d = (useCache && cv.a < 0.002) ? 0.0 : density(p, L, FAR > 0.85);
         // Crossing empty air at a coarse stride: on the first hit, step back and come in at the fine stride.
         if (d > 0.002 && coarse) { coarse = false; empty = 0; t = max(t0, t - dt * 2.5); continue; }
         if (d > 0.002) {
             empty = 0;
-            float od = 0.0;
-            float ls = 0.12 * (L.top - L.base) / 1.8;
-            // The light ray starts at a jittered place too: with a low sun its fixed steps lie almost flat across
-            // the layer and printed the same lumps' shadows as diagonal streaks (Neal, 12-06 "weird dark folds").
-            float lj = fract(jitter * 1.618 + float(i) * 0.38196);
-            vec3 lp = p - sunDir * ls * lj;
-            for (int k = 0; k < 5; k++) {
-                lp += sunDir * ls;
-                od += density(lp, L, true) * ls;
-                ls *= 1.7;
-            }
             float h = clamp((p.y - L.base) / (L.top - L.base), 0.0, 1.0);
+            // Optical depth towards the sun, extinction included: the per-sample march's own trace, or with the cache its read at the point;
+            // with realism the first stretch from fresh samples instead (the lump's shadow on itself) and the cache read beyond it, a cell and
+            // a half along the sun. One loop and one `density` call for both: the function
+            // is large, and a copy for every call site made the shader compile three times as long.
+            float lj = fract(jitter * 1.618 + float(i) * 0.38196);
+            float ls = 0.12 * (L.top - L.base) / 1.8;
+            vec3 lp = p - sunDir * ls * lj;
+            float od = 0.0;
+            float farTau = 0.0;
+            bool near = false;
+            if (useCache) {
+                farTau = decodeTau(cacheAt(li, REAL > 0.0 ? p + sunDir * sOff : p).r) * FARTAU;
+                near = REAL > 0.0 && farTau < NEARMAX;  // deep in a cloud the sun is gone whatever the first stretch adds
+            }
+            for (int k = 0; k < 5; k++) {
+                vec3 q;
+                float w;
+                bool ch = true;
+                if (useCache) {
+                    if (k >= 2 || !near) break;
+                    q = p + sunDir * ((k == 0 ? 0.3 : 1.0) * sOff);
+                    w = (k == 0 ? 0.5 : 0.35) * sOff;
+                } else {
+                    // The light ray starts at a jittered place too: with a low sun its fixed steps lie almost flat across
+                    // the layer and printed the same lumps' shadows as diagonal streaks (Neal, 12-06 "weird dark folds").
+                    lp += sunDir * ls;
+                    q = lp;
+                    w = ls;
+                    ls *= 1.7;
+                }
+                od += density(q, L, ch) * w;
+            }
+            float odE = od * L.extinction;
+            if (useCache) odE += near ? 0.15 * sOff * d * L.extinction + farTau : farTau;
             vec3 Ls = vec3(0.0);
             float a = 1.0, b = 1.0, c = 1.0;
             for (int o = 0; o < 3; o++) {
-                Ls += sunCol * a * exp(-od * L.extinction * 0.45 * b) * mix(1.0 / PI4, phase, c);
+                Ls += sunCol * a * exp(-odE * 0.45 * b) * mix(1.0 / PI4, phase, c);
                 a *= 0.5; b *= 0.35; c *= 0.5;
+            }
+            vec4 c2 = useCache ? cache2At(li, p, true) : vec4(0.0, 1.0, 1.0, 1.0);  // second page: G light from below, B the crease probe
+            if (useCache && REAL > 0.0) {
+                // Scattering in orders: the first keeps our phase (with an isotropic floor, as a real cloud has), the later ones lose
+                // optical depth and gain a broader, flatter lobe, so a thick cloud keeps a soft light well inside it.
+                float ms = (0.40 + 0.10 * mu) * exp(-0.30 * odE) + (0.22 + 0.02 * mu) * exp(-0.10 * odE) + 0.07 * exp(-0.03 * odE);
+                vec3 Lr = sunCol * mix(phase, 1.0 / PI4, 0.2) * exp(-odE * 0.45) + sunCol * (0.9 / PI4) * ms;
+                Ls = mix(Ls, Lr, REAL);
+                // Silver lining: a narrow forward lobe, strongest where the cloud is thin and the sun behind it.
+                float edge = exp(-d * L.extinction * 0.35);
+                Ls += sunCol * exp(-odE * 0.3) * hg(mu, 0.88) * 0.3 * REAL * edge;
+                // Light from lit neighbours: the illuminated mass of the cells around, two fetches along x at the near radius and two along z at the
+                // wider one (a little up), stands in for the light a bright lump throws on the next one.
+                vec3 r1 = 2.0 * cellSz, r2 = 5.0 * cellSz;
+                float m1 = cache2At(li, p + vec3(r1.x, 0.0, 0.0), true).r + cache2At(li, p - vec3(r1.x, 0.0, 0.0), true).r;
+                float m2 = cache2At(li, p + vec3(0.0, r1.y, r2.z), true).r + cache2At(li, p + vec3(0.0, r1.y, -r2.z), true).r;
+                Ls += sunCol * (1.0 / PI4) * REAL * (m1 * 0.5 * NEIGH1 + m2 * 0.5 * NEIGH2);
             }
             Ls *= mix(0.55, 1.0, 1.0 - exp(-d * 6.0)) * L.grey;
             // Crease occlusion (after cloud-surfing, MIT): one coarse density probe a little towards the viewer
             // and up. Dense there means cloud on several sides, a fold between lumps: its sky light dims to a
             // blue-grey. Thin there means a bulge: it keeps its light and catches a brighter rim of sun.
             float occ = 1.0;
-            if (L.kind != 2 && L.kind != 5) {
+            if (L.kind != 2 && L.kind != 5 && useCache) {
+                occ = mix(0.6, 1.0, c2.b);  // the baked probe (the same offset for every sample: the view is parallel)
+                Ls *= mix(0.85, 1.08, occ);
+            } else if (L.kind != 2 && L.kind != 5) {
                 float po = 0.16 * (L.top - L.base);
                 float dB = density(p - rd * po + vec3(0.0, po * 0.4, 0.0), L, true);
                 occ = mix(0.6, 1.0, exp(-dB * 1.4));  // a soft dimming: at 0.28 the folds read as dark cuts (Neal, 12-06)
                 Ls *= mix(0.85, 1.08, occ);
             }
-            Ls += mix(ambBot, ambTop, h) * (0.55 + 0.45 * h) * mix(0.75, 1.0, L.grey) * occ;
+            vec3 amb = mix(ambBot, ambTop, h) * (0.55 + 0.45 * h) * mix(0.75, 1.0, L.grey) * occ;
+            if (useCache && REAL > 0.0) {
+                amb *= mix(1.0, 0.7 + 0.3 * cv.g, REAL);  // cloud overhead blocks the sky's own light
+                // The ground's bounce: sunlit earth lights the underside of the cloud with its own warm grey-green, where nothing
+                // sits between (c2.g) and the nearer the base the stronger.
+                float belly = c2.g * (1.0 - smoothstep(0.0, 0.6, h));
+                vec3 bounce = sunCol * max(sunDir.y, 0.0) * vec3(0.25, 0.22, 0.17) * BOUNCE + ambBot * vec3(1.0, 0.97, 0.88) * 0.25;
+                amb += bounce * belly * REAL * mix(0.75, 1.0, L.grey);
+            }
+            Ls += amb;
+            if (useCache && REAL > 0.0) {
+                // Back-lit relief: with the sun behind the cloud the pockets that see little sky go darker than the ridges.
+                float back = smoothstep(0.03, 0.91, -mu);
+                float relief = mix(0.42, 1.0, cv.g);
+                Ls *= mix(1.0, 0.49 * relief + 0.06, back * REAL);
+            }
             float s = exp(-d * L.extinction * dt);
             acc += transmit * Ls * (1.0 - s);
             transmit *= s;
@@ -367,7 +753,7 @@ vec3 march(vec3 rd, Layer L, int steps, float mu, vec3 sunDir, vec3 sunCol, vec3
             t += coarse ? dt * 3.0 : dt;
             // Back to the coarse stride only after a run of empty fine samples: one empty sample inside an
             // eroded cloud used to send the ray striding over the thin shell beyond it, leaving pinholes.
-            if (!coarse && d <= 0.0 && ++empty >= 4) coarse = true;
+            if (!useCache && !coarse && d <= 0.0 && ++empty >= 4) coarse = true;
         }
     }
     // Far clouds fade into the horizon haze.
@@ -379,6 +765,7 @@ vec3 march(vec3 rd, Layer L, int steps, float mu, vec3 sunDir, vec3 sunCol, vec3
 
 // Transmittance of the low and mid layers between the camera and altitude `top`, cheaply (no jitter, so
 // it does not flicker without accumulation).
+const int CT_VIS = 7;
 float cloudsBelow(vec3 rd, float top) {
     float od = 0.0;
     for (int w = 0; w < 2; w++) {
@@ -386,11 +773,19 @@ float cloudsBelow(vec3 rd, float top) {
         if (L.cover <= 0.0) continue;
         vec2 s = slab(rd, L.base, min(L.top, top));
         if (s.x >= s.y) continue;
-        float dt = (s.y - s.x) / 14.0;
-        for (int i = 0; i < 14; i++) {
+        float dt = (s.y - s.x) / float(CT_VIS);
+        // The coverage field has features kilometres wide and a ray crosses a slab sideways by about a kilometre: two evaluations
+        // (where it enters and leaves) stand in for one per step, which was most of this walk's cost.
+        vec3 pa = RO + rd * s.x, pb = RO + rd * s.y;
+        float ca = coverage(pa.xz, L), cb = coverage(pb.xz, L);
+        if (ca <= 0.0 && cb <= 0.0) continue;
+        for (int i = 0; i < CT_VIS; i++) {
             vec3 p = RO + rd * (s.x + (float(i) + 0.5) * dt);
+            COVHINT = mix(ca, cb, (float(i) + 0.5) / float(CT_VIS));
             od += density(p, L, true) * L.extinction * dt;
+            if (od > 4.0) { COVHINT = -1.0; return 0.0; }  // exp(-4) is under 2%: nothing shows through
         }
+        COVHINT = -1.0;
     }
     return exp(-od);
 }
@@ -400,80 +795,178 @@ vec2 unpackPx(float v) {
     return vec2(a, v - a * 4096.0) - 1024.0;
 }
 
-// One contrail segment. A fresh trail is two thin bright lines (the engines) that merge within seconds,
-// then spreads into a soft band; lumps and fibres grow along it as it ages, and it fades at the end of its
-// life. Noise is in world space and drifts with the wind, like the trail itself.
-vec4 contrail(vec2 res, float span, vec3 rd, vec3 sunDir, vec3 sunCol, vec3 ambTop, float mu, float golden, float day) {
-    float ALT = CALT;
-    vec2 a = unpackPx(data4.y), b = unpackPx(data4.z);
-    float fa = floor(data1.z / 4096.0);
-    float fb = data1.z - fa * 4096.0;
-    vec2 f = fragCoord;
-    vec2 ab = b - a;
-    float s0 = dot(f - a, ab) / max(dot(ab, ab), 1e-3);
-    float s = clamp(s0, 0.0, 1.0);
-    float ends = 1.0 - smoothstep(0.0, 0.02, s0 - 1.0);  // no round cap at the old end
-    vec2 side = f - (a + ab * s);
-    float across = length(side) / res.y * span;  // km
-    float sgn = sign(ab.x * side.y - ab.y * side.x);
-    float age = mix(fa, fb, s);  // seconds since the aircraft passed this point
-    if (age >= LIFE) return vec4(0.0);
-    float t = (ALT - RO.y) / rd.y;
-    vec3 P = RO + rd * t;
-    vec2 w = P.xz + WINDV * T * 0.03;
-    // Two parallel lines, one from each side of the aircraft (the wingtip vortices keep them apart). Each
-    // spreads with age and they drift slowly apart, so they blur into one band only late in the trail.
-    vec2 dir = normalize(vec2(ab.x, -ab.y));
-    float along = dot(w, dir);
-    float xs = across * sgn;
-    // The exhaust starts as one line per engine (engines along ~0.7 of the span) and is wound into the two
-    // wingtip vortices, pi/4 of the span apart, within ~15 s. From then on each vortex line is its own
-    // cloud: it puffs out on its own (its own width, wobble and lumps), and the two drift slowly apart, so
-    // the trail stays two lines with sky between them rather than one band spreading as a whole.
+// One contrail segment, a small volumetric cloud. A trail is a tube: its column optical depth across the trail is the sum of
+// the vortex cores (one soft Gaussian per engine early, the two wingtip vortices from ~15 s on, merging as they widen), swollen
+// into rounded puffs along it by low-frequency noise whose coordinate is the trail's own age (so a segment's end and the next
+// segment's start agree: no seams), and eroded at the edge by billowy noise (cauliflower, never hair). It is lit like the clouds:
+// the optical depth towards the sun is taken from three samples of the same density along the sun's projected direction,
+// then Beer, the three scattering orders, the isotropic phase floor, the narrow forward lobe (silver lining), sky light from above,
+// the ground's bounce on the underside, the back-lit relief and the grain. Colour and alpha come apart as in the clouds'
+// overlay pass: alpha = 1 - exp(-tau), colour = the tone-mapped light, so a thin trail keeps its colour.
+vec2 CTA = vec2(0.0), CTB = vec2(0.0);
+float CTFA = 0.0, CTFB = 0.0, CTK = 0.01;  // the stroke's ends (px), the seconds since the aircraft passed each, km per pixel
+float CTHEFT = 1.0;
+float CTMA = 1.0, CTMB = 1.0;  // the opacity left at the stroke's newer and older end (soft ends of a trail, `skysource` packs the fraction given up, in hundredths, in data3.w)
+const float CT_E = 0.15;  // km each stroke runs past a joint (skysource.CROSSFADE)
+// A trail is ~10 km up and the clouds' window is scaled for a layer of 1-3 km, so a trail's own kilometre is DIST of a window kilometre:
+// its size on screen is (km / CTK) pixels with CTK = window km per pixel / DIST. (`skysource.CONTRAIL_DIST`, which sizes the strokes.)
+const float CT_DIST = 0.25;
+
+// Half-width scale of the plume, km, from its age: a few metres fresh, ~40 m a minute on, ~150 m after five. Only air that is ice
+// supersaturated (SPREAD above 1.1, `upperair.look`/`airframes.spreadFrom`) lets it spread into a band, up to a km or two across.
+// (`skysource.ctWidth` is the same formula and sizes the stroke.)
+float ctWidth(float age) {
+    return 0.004 + 0.0022 * pow(age, 0.72) * min(SPREAD, 1.0) + max(SPREAD - 1.1, 0.0) * 0.001 * pow(age, 0.9);
+}
+
+// Column optical depth of the trail at pixel f (fine: with the eroded edge and the wobble; the sun samples take the plain lumps).
+float ctTau(vec2 f, bool fine) {
+    vec2 ab = CTB - CTA;
+    float s = clamp(dot(f - CTA, ab) / max(dot(ab, ab), 1e-3), 0.0, 1.0);
+    vec2 sd = f - (CTA + ab * s);
+    float xs = length(sd) * CTK * sign(ab.x * sd.y - ab.y * sd.x);
+    float age = mix(CTFA, CTFB, s);
+    float lw = ctWidth(age);
+    float sig = max(lw * 0.75, CTK * 0.9);  // a core thinner than a pixel is widened to one and dimmed to match
     float roll = smoothstep(0.0, 15.0, age);
-    float gap = WINGSPAN * 0.785 * 0.5 + 0.00035 * age;
-    float heft = mix(0.75, 1.15, smoothstep(20.0, 70.0, WINGSPAN * 1000.0)) * mix(1.1, 0.85, smoothstep(9.0, 12.5, ALT));
-    float erode = (0.6 * smoothstep(5.0, 90.0, age) + 0.35 * smoothstep(0.5 * LIFE, LIFE, age)) * mix(0.35, 1.2, FLUFF);
+    float gap = WINGSPAN * 0.3925 + 0.00035 * age;  // the vortex pair's half gap
+    // The beads and puffs sit in the trail's own frame: the noise runs on the moment each bit of air was laid down (T is the clock
+    // now, age is how long ago), which does not change as the trail ages, so the whole pattern drifts as one rigid shape and only
+    // widens and fades. Detail finer than the pixels can hold (`crisp`: the plume a few pixels across) is not drawn at all.
+    float q = (T - age) * 0.045;
+    float crisp = smoothstep(1.5, 7.0, lw / CTK);
+    float u = xs / sig;
     int lines = (ENGINES >= 3 && roll < 1.0) ? 4 : 2;
-    float dens = 0.0;
+    float prof = 0.0;
+    float wob = fine ? (vnoise(vec3(q * 0.7, 2.0, 3.0)) - 0.5) * 0.5 * lw * smoothstep(5.0, 60.0, age) * crisp : 0.0;
     for (int e = 0; e < 4; e++) {
         if (e >= lines) break;
-        float side = (e % 2 == 0) ? 1.0 : -1.0;
-        float id = float(e % 2) * 17.3;  // the two vortex lines differ; engine lines on one side share
+        float sideSign = (e % 2 == 0) ? 1.0 : -1.0;
         float start = lines == 4 ? (e < 2 ? 0.13 : 0.3) * WINGSPAN : (ENGINES == 1 ? 0.0 : 0.15 * WINGSPAN);
-        float centre = side * mix(start, gap, roll);
-        // Each line wobbles and swells along its length with its own noise.
-        float wob = (fbm(vec3(along * 3.0, id, 1.0), 3) - 0.5) * 0.9;
-        float swell = 0.55 + 0.9 * fbm(vec3(along * 4.0, id + 5.0, 2.0), 3);
-        float lw = (0.002 + 0.0011 * pow(age, 0.72) + 0.00012 * max(age - 40.0, 0.0)) * SPREAD * mix(1.0, swell, smoothstep(5.0, 60.0, age));
-        centre += wob * lw * smoothstep(5.0, 60.0, age);
-        // A fresh line is thinner than a pixel: widen it to one and dim it to match, or the pixel grid
-        // samples it into dots.
-        float px = span / res.y;
-        float lwDraw = max(lw, px * 0.8);
-        float x = (xs - centre) / lwDraw;
-        float core = exp(-x * x * mix(3.0, 1.4, smoothstep(0.0, 30.0, age)));
-        // Lumps along each line (the beads of an ageing vortex), then its edge eroded by fine noise.
-        float lumps = fbm(vec3(along * 18.0, x * 0.6 + id, 4.2), 3);
-        core *= mix(1.0, 0.65 + 0.6 * lumps, smoothstep(3.0, 40.0, age));
-        float n = fbm(vec3(w * 9.0 + id, 1.7), 4);
-        float k = erode * (1.0 - n);
-        core = clamp((core - k) / max(1.0 - k, 0.05), 0.0, 1.0);
-        // A soft, ragged halo of ice around each line, growing as it ages.
-        float halo = exp(-abs(x) * mix(1.4, 0.55, FLUFF)) * smoothstep(0.35, 0.75, fbm(vec3(w * 16.0 + id, 9.0), 3));
-        core = max(core, halo * mix(0.05, 0.9, FLUFF) * smoothstep(5.0, 60.0, age));
-        float thin = pow(0.002 / lw, 0.35) * (lw / lwDraw);
-        dens += core * thin * (lines == 4 ? 0.65 : 1.0);
+        float centre = sideSign * mix(start, gap, roll) + wob;
+        float x = (xs - centre) / sig;
+        prof += exp(-0.5 * x * x) * (lines == 4 ? 0.65 : 1.0);
     }
-    dens = min(dens, 1.0) * 1.1 * heft * ends;
-    // Forms ~100 m behind the aircraft, fades over the last half of its life.
-    dens *= smoothstep(0.0, 0.45, age) * (1.0 - smoothstep(0.2 * LIFE, LIFE, age));
-    dens *= cloudsBelow(rd, ALT);
-    float alpha = clamp(dens, 0.0, 1.0);
-    vec3 lit = sunCol * 0.16 * (0.8 + 2.5 * pow(max(mu, 0.0), 8.0)) + ambTop * 0.75;
-    vec3 c = vec3(1.0) - exp(-lit * 1.4);
+    // Forms ~100 m behind the aircraft, fades over the last four fifths of its life.
+    float fade = smoothstep(0.0, 0.45, age) * (1.0 - smoothstep(0.2 * LIFE, LIFE, age));
+    float thin = pow(0.004 / max(lw, 1e-4), 0.45) * (lw * 0.75 / sig);
+    float k = 0.0;
+    if (fine) {
+        float erode = (0.6 * smoothstep(5.0, 90.0, age) + 0.35 * smoothstep(0.5 * LIFE, LIFE, age)) * mix(0.35, 1.0, FLUFF) * 0.6 * crisp;
+        float bil = 1.0 - 0.6 * (1.0 - fbm(vec3(q * 1.3 + 4.0, u * 0.9, 5.3), 2));  // soft, never ridged: ridges read as hair or rings
+        k = erode * (1.0 - bil) * 1.15;
+        // The erosion is known before the puffs are (those cost three octaves): with the puffs at their largest, is anything left?
+        float most = prof * mix(1.0, 1.6, smoothstep(3.0, 35.0, age) * crisp) * thin;
+        if (most < 1.0 && max(most - k, 0.0) / max(1.0 - k, 0.25) * fade * 3.2 * CTHEFT < 0.004) return 0.0;
+    }
+    float bead = fbm(vec3(q, u * 0.8, 1.7), fine ? 2 : 1);
+    float lump = mix(1.0, 0.55 + 0.9 * bead, smoothstep(3.0, 35.0, age) * crisp);
+    float d = prof * lump * thin;
+    if (fine) d = max(d - k, 0.0) / max(1.0 - k, 0.25);
+    d *= fade * mix(CTMA, CTMB, s);
+    return d * 3.2 * CTHEFT;
+}
+
+// The stroke's own numbers, set once per fragment before anything else: both the cull and the lighting read them.
+void ctSetup(vec2 res, float span) {
+    CTA = unpackPx(data4.y);
+    CTB = unpackPx(data4.z);
+    CTFA = floor(data1.z / 4096.0);
+    CTFB = data1.z - CTFA * 4096.0;
+    CTK = span / res.y / CT_DIST;
+    CTHEFT = mix(0.75, 1.15, smoothstep(20.0, 70.0, WINGSPAN * 1000.0)) * mix(1.1, 0.85, smoothstep(9.0, 12.5, CALT));
+    float soft = floor(data3.w / 16.0);  // 101 * (newer end's share given up) + (older end's), each in hundredths
+    float softA = floor(soft / 101.0);
+    CTMA = 1.0 - softA * 0.01;
+    CTMB = 1.0 - (soft - softA * 101.0) * 0.01;
+}
+
+// True where the fragment is certainly too faint to draw (column optical depth under 0.004, which is under 1/255 of alpha), found
+// from an upper bound that needs no noise: the Gaussian cores at their nearest (the wobble moves a core by at most 0.8 widths),
+// the puffs at their largest (1.9) and the erosion not at all (it only takes density away). Most of a stroke's rectangle is such
+// air: the stroke is cut as wide as the plume's reach, the plume is a few pixels wide while young.
+bool ctCull(vec2 f) {
+    if (CTFA >= LIFE && CTFB >= LIFE) return true;
+    vec2 ab = CTB - CTA;
+    float along = dot(f - CTA, ab);
+    float s = clamp(along / max(dot(ab, ab), 1e-3), 0.0, 1.0);
+    vec2 sd = f - (CTA + ab * s);
+    float xs = length(sd) * CTK * sign(ab.x * sd.y - ab.y * sd.x);
+    float age = mix(CTFA, CTFB, s);
+    float fade = smoothstep(0.0, 0.45, age) * (1.0 - smoothstep(0.2 * LIFE, LIFE, age));
+    if (fade <= 0.0) return true;
+    float lw = ctWidth(age);
+    float sig = max(lw * 0.75, CTK * 0.9);
+    float roll = smoothstep(0.0, 15.0, age);
+    float gap = WINGSPAN * 0.3925 + 0.00035 * age;
+    float wobMax = 0.25 * lw * smoothstep(5.0, 60.0, age);
+    int lines = (ENGINES >= 3 && roll < 1.0) ? 4 : 2;
+    float prof = 0.0;
+    for (int e = 0; e < 4; e++) {
+        if (e >= lines) break;
+        float sideSign = (e % 2 == 0) ? 1.0 : -1.0;
+        float start = lines == 4 ? (e < 2 ? 0.13 : 0.3) * WINGSPAN : (ENGINES == 1 ? 0.0 : 0.15 * WINGSPAN);
+        float centre = sideSign * mix(start, gap, roll);
+        float x = max(abs(xs - centre) - wobMax, 0.0) / sig;
+        prof += exp(-0.5 * x * x) * (lines == 4 ? 0.65 : 1.0);
+    }
+    float thin = pow(0.004 / max(lw, 1e-4), 0.45) * (lw * 0.75 / sig);
+    float raw = prof * 1.8 * thin;
+    return raw < 1.0 && raw * fade * 3.2 * CTHEFT < 0.004;
+}
+
+vec4 contrail(vec2 res, float span, vec3 rd, vec3 sunDir, vec3 sunCol, vec3 ambTop, float mu, float golden, float day) {
+    float ALT = CALT;
+    vec2 f = fragCoord;
+    if (CTFA >= LIFE && CTFB >= LIFE) return vec4(0.0);
+    float tau = ctTau(f, true);
+    if (tau < 0.004) return vec4(0.0);
+    vec2 ab = CTB - CTA;
+    float s = clamp(dot(f - CTA, ab) / max(dot(ab, ab), 1e-3), 0.0, 1.0);
+    float age = mix(CTFA, CTFB, s);
+    float lw = ctWidth(age);
+    // Cross-fade with the neighbouring strokes (they overlap by CT_E km at each joint): this one's alpha is 1 - (1 - A)^w, so that the two
+    // layers over each other give exactly A where the weights sum to 1. The trail's own head and tail ends do not fade.
+    float flags = mod(floor(data3.w * 0.5), 8.0);
+    float tAlong = dot(f - CTA, ab) / max(length(ab), 1e-3);
+    float lenPx = length(ab), ePx = CT_E / CTK;
+    float wt = ((mod(flags, 2.0) > 0.5) ? 1.0 : smoothstep(0.0, 2.0 * ePx, tAlong)) * ((flags > 1.5) ? 1.0 : 1.0 - smoothstep(lenPx - 2.0 * ePx, lenPx, tAlong));
+    if (wt <= 0.0) return vec4(0.0);
+    float vis = cloudsBelow(rd, ALT);  // low clouds hide it
+    if (vis < 0.01) return vec4(0.0);
+    // Optical depth towards the sun: the ray leaves the tube after crossing half its thickness, which is a horizontal run of
+    // cot(elevation) times that; three samples of the same density along the sun's projected direction.
+    float sinE = max(sunDir.y, 0.0);
+    float cotE = sqrt(max(1.0 - sinE * sinE, 0.0)) / max(sinE, 0.05);
+    float D = min(1.1 * lw * cotE, 3.5 * lw) / CTK;  // px
+    vec2 sdir = normalize(vec2(sunDir.x, -sunDir.z) + vec2(1e-4));
+    float tS = 0.0;
+    for (int i = 1; i <= 3; i++) tS += ctTau(f + sdir * D * float(i) / 3.0, false);
+    tS = tS / 3.0 * 0.75 / clamp(sinE, 0.25, 1.0);
+    float storm = data3.w - 2.0 * floor(data3.w * 0.5);  // (contrail strokes carry flags above 2: bit 0 the head segment, bit 1 the tail)
+    float phase = mix(hg(mu, 0.6) * 0.6 + hg(mu, -0.25) * 0.4, 1.0 / PI4, storm);
+    float ms = (0.40 + 0.10 * mu) * exp(-0.30 * tS) + (0.22 + 0.02 * mu) * exp(-0.10 * tS) + 0.07 * exp(-0.03 * tS);
+    vec3 Ls = sunCol * mix(phase, 1.0 / PI4, 0.2) * exp(-tS * 0.45) + sunCol * (0.9 / PI4) * ms;
+    float edge = exp(-tau * 0.35);  // silver lining: a narrow forward lobe, where the trail is thin and the sun behind it
+    Ls += sunCol * exp(-tS * 0.3) * hg(mu, 0.88) * 0.3 * edge;
+    Ls *= 0.55 + 0.45 * (1.0 - exp(-tau * 6.0));
+    float skySee = exp(-tau * 0.5);  // how much sky the point sees above it
+    vec3 ambBot = ambTop * vec3(0.80, 0.83, 0.90);
+    vec3 amb = mix(ambBot, ambTop, 0.6) * 0.82 * mix(0.7, 1.0, skySee);
+    vec3 bounce = sunCol * max(sunDir.y, 0.0) * vec3(0.25, 0.22, 0.17) * 0.12 + ambBot * vec3(1.0, 0.97, 0.88) * 0.25;
+    amb += bounce * (1.0 - 0.5 * skySee);  // the ground lights the underside, which is what we see
+    Ls += amb;
+    float back = smoothstep(0.03, 0.91, -mu);  // back-lit relief: the pockets that see little sky go darker
+    Ls *= mix(1.0, 0.49 * mix(0.42, 1.0, skySee) + 0.06, back);
+    vec3 c = vec3(1.0) - exp(-Ls * 1.4);
     c = pow(c, vec3(1.0 / 1.1));
-    return vec4(c * alpha, alpha);
+    float alpha = clamp((1.0 - exp(-tau)) * vis, 0.0, 1.0);
+    alpha = 1.0 - pow(1.0 - alpha, wt);
+    vec3 rgb = c * alpha;
+    float n = grain(fragCoord) - 0.5;  // half a step of 8 bits either way, so a soft edge does not band
+    alpha = clamp(alpha + n / 255.0, 0.0, 1.0);
+    rgb = min(max(rgb + n / 255.0, vec3(0.0)), max(vec3(alpha), rgb));
+    return vec4(rgb, alpha);
 }
 
 void main()
@@ -489,7 +982,17 @@ void main()
     LOWK = pk % 4;
     MIDK = (pk % 100 / 4) % 2;
     HIGHK = (pk % 100 / 8) % 4;
-    WISP = MODE == 0 ? data1.z : 0.0;
+    WISP = (MODE == 0 || MODE == 4 || MODE == 7) ? mod(data1.z, 4.0) : 0.0;
+    CRES = res;
+    if (MODE != 1) {
+        float cf = floor(data1.w / 100000.0);
+        CACHE = int(mod(cf, 2.0));
+        CFLIP = mod(floor(cf / 2.0), 2.0) > 0.5;
+        REAL = floor(mod(cf, 64.0) / 4.0) / 10.0;
+        NTILE = floor(cf / 64.0) > 0.5;
+        CDT = floor(data1.z / 4.0) * 0.001;
+        if (MODE >= 3) { TEXSZ = vec2(1152.0, 768.0); NOFF = 0.0; }  // a light bake reads the noise picture alone
+    }
     // In contrail mode data2.w also carries the contrail life, fluffiness, spread and wind (see below).
     // Packed as life s * 10000 + fluff 0..9 * 1000 + spread 0..9 * 100 + wind speed * 30.
     float windSpeed = MODE == 1 ? mod(data2.w, 100.0) / 30.0 : data2.w;
@@ -497,8 +1000,16 @@ void main()
     FLUFF = floor(mod(data2.w, 10000.0) / 1000.0) / 9.0;
     SPREAD = 0.6 + 0.3 * floor(mod(data2.w, 1000.0) / 100.0);
     WINDV = vec2(cos(data2.z), sin(data2.z)) * (0.3 + windSpeed);
-    float storm = data3.w;
+    float storm = data3.w - 2.0 * floor(data3.w * 0.5);  // (contrail strokes carry flags above 2: bit 0 the head segment, bit 1 the tail)
     int highKind = HIGHK;
+    if (MODE == 1) {
+        // A contrail stroke: most of its rectangle is clear air. Decide that before the sky, the sun and the layers are worked out.
+        ctSetup(res, floor(view / 1000.0) / 10.0);
+        if (ctCull(fragCoord)) {
+            fragColor = vec4(0.0);
+            return;
+        }
+    }
 
     vec2 uv = (fragCoord - 0.5 * res) / res.y;
     uv.y = -uv.y;
@@ -515,6 +1026,8 @@ void main()
     // the zenith so cloud sides show; `span` is the width of sky across the screen height, in km.
     float span = floor(view / 1000.0) / 10.0;
     float tilt = radians(mod(view, 1000.0) - 100.0);
+    CSPAN = span;
+    CTILT = tilt;
     vec3 fwd = vec3(0.0, cos(tilt), sin(tilt));
     vec3 up = vec3(0.0, -sin(tilt), cos(tilt));
     vec3 right = vec3(1.0, 0.0, 0.0);
@@ -525,6 +1038,14 @@ void main()
     vec3 vrd = normalize(fwd + (uv.x * right + uv.y * up) * fov);
     float alt = RO.y;
     vec3 sunDir = normalize(vec3(sin(data2.x) * cos(data2.y), sin(data2.y), cos(data2.x) * cos(data2.y)));
+    if (MODE == 5) {
+        fragColor = bakeNoise(vec2(fragCoord.x, mod(fragCoord.y, 768.0)));
+        return;
+    }
+    if (MODE >= 3) {
+        fragColor = bakeVoxel(vec2(fragCoord.x, mod(fragCoord.y, 768.0)), sunDir, MODE >= 6);
+        return;
+    }
     float mu = dot(vrd, sunDir);
     float sunAngle = acos(clamp(mu, -1.0, 1.0));
     float day = smoothstep(-0.10, 0.15, sunDir.y);
@@ -605,7 +1126,7 @@ void main()
             vec2 r = w * vec2(1.2, 1.2);
             float grain = worley(vec3(r * 4.0, 1.0)) * 0.75 + vnoise(vec3(r * 12.0, 3.0)) * 0.25;
             float ripple = 0.5 + 0.5 * sin(r.y * 9.0 + fbm(vec3(r * 0.6, 3.0), 2) * 14.0);
-            float patches = smoothstep(1.0 - highCover, 1.0, fbm(vec3(w * 0.15, 2.0), 3) / 0.7);
+            float patches = ssafe(1.0 - highCover, 1.0, fbm(vec3(w * 0.15, 2.0), 3) / 0.7);
             // Secondary fractal density mask: domain-warped, so the sheet breaks into drifting
             // islands and clear lanes of different sizes instead of covering evenly.
             vec2 mw = w * 0.05 + (vec2(fbm(vec3(w * 0.03, 11.0), 3), fbm(vec3(w * 0.03, 17.0), 3)) - 0.5) * 2.5;
@@ -613,7 +1134,7 @@ void main()
             float cut = mix(0.6, 0.4, highCover);
             float dens = smoothstep(cut - 0.06, cut + 0.14, mask);
             // Thin the grains toward each island's edge rather than cutting them off.
-            float g = smoothstep(mix(0.9, 0.42, dens), 0.8, grain * (0.75 + 0.35 * ripple));
+            float g = ssafe(mix(0.9, 0.42, dens), 0.8, grain * (0.75 + 0.35 * ripple));
             m = g * patches * dens * fade * 0.9;
         } else {
             // Cirrus: wind-stretched, warped streaks.
@@ -646,7 +1167,15 @@ void main()
         vec3 c = col / max(cover, 1e-4);
         c = vec3(1.0) - exp(-c * 1.4);
         c = pow(c, vec3(1.0 / 1.1));
-        fragColor = vec4(c * cover, cover) * globalAlpha;
+        float alpha = cover;
+        vec3 rgb = c * cover;
+        if (CACHE == 1) {
+            // Grain: half a step of 8 bits either way, so smooth gradients do not band. The colour stays under the alpha it was under.
+            float n = grain(fragCoord) - 0.5;
+            if (alpha > 0.0) alpha = clamp(alpha + n / 255.0, 0.0, 1.0);
+            rgb = min(max(rgb + n / 255.0, vec3(0.0)), max(vec3(alpha), rgb));
+        }
+        fragColor = vec4(rgb, alpha) * globalAlpha;
         return;
     }
     // Sun disc, glow, 22-degree halo and lens ghosts, dimmed by the clouds in front.
@@ -670,5 +1199,6 @@ void main()
 
     col = vec3(1.0) - exp(-col * 1.4);
     col = pow(col, vec3(1.0 / 1.1));
+    if (CACHE == 1) col = clamp(col + (grain(fragCoord) - 0.5) / 255.0, 0.0, 1.0);
     fragColor = vec4(col, 1.0) * globalAlpha;
 }

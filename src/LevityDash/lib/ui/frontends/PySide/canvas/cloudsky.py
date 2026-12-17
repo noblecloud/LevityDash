@@ -19,8 +19,19 @@ height), ``clouds-scale`` (0.2, of the screen: the march is cheap and the sky is
 sky across the screen height, 5), ``clouds-tilt`` (degrees the view leans from straight up, 25), ``clouds-wisp``
 (1.3), ``clouds-accumulate`` (0.3), ``contrails`` (on), ``contrail-reach`` (km from you to the edge of the view,
 40: aircraft positions are scaled into the window, widths are not), ``contrail-humidity`` (0..1, how close the
-upper air is to ice saturation: how long a contrail lasts when the upper-air data (`lib/upperair.py`: Open-Meteo 300/250/200 hPa, fetched hourly) has not arrived, 0.6; with it each trail's life, fluffiness and spread come from ice saturation and wind shear at its flight level), ``contrail-fps`` (3, how often trails move while there are any; fewer when a frame is costly), ``glass-refresh`` (300; seconds between the times glass
+upper air is to ice saturation: how long a contrail lasts when the upper-air data (`lib/upperair.py`: Open-Meteo 300/250/200 hPa, fetched hourly) has not arrived, 0.6; with it each trail's life, fluffiness and spread come from ice saturation and wind shear at its flight level), ``contrail-fps`` (1.5, how often trails move while there are any; fewer when a frame is costly), ``glass-refresh`` (300; seconds between the times glass
 cards look at the sky again, 30).
+
+``cloud-gpu`` (off; `LEVITY_CLOUD_GPU=1`/`0`): the clouds and the contrails are drawn in an OpenGL 4.1 context of their own
+(`PySide/cloudgpu.py`, the pattern of `blurgpu.py`), outside the window's frame. With the QPainter renderer this means **no widget
+at all**: `skydriver.py`'s `CloudSkyDriver` (a plain QObject on `skysource.py`'s `SkySource`, shared with this class) renders a cloud frame
+on a timer at `clouds-fps`, accumulation included (the context keeps the sky and lerps each frame over it), reads back one finished
+picture, and `LevityScene.drawBackground` draws it (then the stars, then the contrail picture); no QCanvasPainterWidget or
+QRhiWidget exists, so nothing syncs with a repaint. `gpu-glass` is not supported there (CPU faces; logged once). No GL 4.1 or a
+failed frame: one warning and the plain ground sky, never a retry. With the Canvas renderer (`renderer = canvas`) the driver is not
+used and this component stays as the widget path, taking its cloud frames and trails from the own context as pictures
+(`_gpuPrepare`, `_makeTrails`; the layer still syncs per repaint). `LEVITY_CLOUD_GPU_LOG=1` (or `LEVITY_FRAME_LOG`) logs the
+average render and readback milliseconds once a minute. `devtools/cloud_gpu_compare.py` prints the difference from the brush path.
 
 Liquid glass cards (`border.glass: liquid`) are drawn here, on the GPU, every frame (`paintGlass`, `shaders/glass.frag`):
 each reads the kept sky picture as its texture, so the clouds bend through the rim as they drift, and the view's own
@@ -39,6 +50,9 @@ from PySide6.QtWidgets import QGraphicsItem
 from LevityDash.lib import upperair
 from LevityDash.lib.ui.frontends.PySide import qtLogger
 from .emissive import emissive
+from .skydraw import blendImage, drawGroundAndClouds, setSkyData, strokeSegments
+from .skysource import (COVER_GAIN, DEFAULTS, HIGH, KEYS, LOW, MID, SLOT_FIELDS, SLOTS, SkySource, _CLOUD_EPOCH, _config, _flag, _number,
+						_smooth01, cloudTypes, coverShare, facingDegrees, settings, shaderCover, sunAzimuth, sunPlace)
 
 __all__ = ['CloudSky', 'CloudSkyLayer', 'settings']
 
@@ -47,161 +61,7 @@ log = qtLogger.getChild('Clouds')
 SHADER = pathlib.Path(__file__).parent / 'shaders' / 'clouds.frag.qsb'
 GLASS_SHADER = pathlib.Path(__file__).parent / 'shaders' / 'glass.frag.qsb'
 
-#: Cloud types per layer, in the order the shader numbers them.
-LOW = ('cumulus', 'stratocumulus', 'stratus', 'cumulonimbus')
-MID = ('altocumulus', 'altostratus')
-HIGH = ('cirrus', 'cirrostratus', 'cirrocumulus')
-
-#: The shader's coverage field crosses its threshold late: a 33% forecast reads as almost clear, so the cover
-#: is lifted by this power before it reaches the shader (0 -> 0, 1 -> 1, 0.33 -> 0.6).
-COVER_GAIN = 0.45
-
-DEFAULTS = {
-	'clouds-fps': 0.1, 'clouds-drift': 0.01, 'clouds-clear': 0.15, 'clouds-scale': 0.2, 'clouds-span': 5.0, 'clouds-tilt': 25.0, 'clouds-wisp': 1.3,
-	'clouds-accumulate': 0.3, 'contrail-reach': 40.0, 'contrail-humidity': 0.6, 'contrail-drift': 1.0, 'contrail-fps': 3.0, 'glass-refresh': 300.0,
-	'grid': False,  # a white rule on the sky, to see what the glass bends (dev aid)
-	'gpu-glass': False,  # draw liquid faces with the shader (off: the CPU face in lib/ui/glass.py paints them)
-}
-
-#: Keys the sky follows. A key nothing publishes reads as None and leaves the default.
-KEYS = {
-	'low': 'environment.clouds.cover.low',
-	'mid': 'environment.clouds.cover.mid',
-	'high': 'environment.clouds.cover.high',
-	'code': 'environment.condition.weatherCode',
-	'windDirection': 'environment.wind.direction.direction',
-	'windSpeed': 'environment.wind.speed.speed',
-	'sun': 'astronomy.sun.elevation',
-}
-#: Aircraft slots read for contrails.
-SLOTS = 10
-SLOT_FIELDS = ('path', 'type', 'category', 'altitude', 'heading', 'speed')
-
-
-def _config():
-	from LevityDash.lib.config import userConfig
-	return userConfig
-
-
-def _flag(text, default=False) -> bool:
-	if text is None:
-		return default
-	return str(text).strip().lower() in ('1', 'true', 'yes', 'on')
-
-
-def settings() -> dict:
-	values = dict(DEFAULTS)
-	try:
-		config = _config()
-		for name, default in DEFAULTS.items():
-			if isinstance(default, bool):
-				continue  # switches are read below; `gpu-glass = true` used to warn that true is not a number
-			raw = config.get('Sky', name, fallback=None)
-			if raw not in (None, ''):
-				try:
-					values[name] = float(raw)
-				except ValueError:
-					log.warning(f'[Sky] {name} = {raw!r} is not a number; using {default}')
-		values['contrails'] = _flag(config.get('Sky', 'contrails', fallback=None), True)
-		values['grid'] = _flag(config.get('Sky', 'grid', fallback=None), False)
-		values['glass-cache'] = _flag(os.environ.get('LEVITY_GLASS_CACHE') or config.get('Sky', 'glass-cache', fallback=None), False)
-		# The cloud pass drawn by a child process, handed back as a picture (`skyproc.py`): the main thread no longer waits for it.
-		values['sky-process'] = _flag(os.environ.get('LEVITY_SKY_PROCESS') or config.get('Sky', 'sky-process', fallback=None), False)
-		# `cloud-draw = false` keeps this layer (ground, stars, contrails, glass) but marches no clouds: no raymarch cost.
-		values['cloud-draw'] = _flag(os.environ.get('LEVITY_CLOUD_DRAW') or config.get('Sky', 'cloud-draw', fallback=None), True)
-		values['gpu-glass'] = _flag(os.environ.get('LEVITY_GPU_GLASS') or config.get('Sky', 'gpu-glass', fallback=None), False)
-		# Each card's GPU glass kept as a picture, redrawn only when the card or the sky picture changes (default on).
-		values['glass-card-cache'] = _flag(os.environ.get('LEVITY_GLASS_CARD_CACHE') or config.get('Sky', 'glass-card-cache', fallback=None), True)
-	except Exception:  # noqa: BLE001 - no config: defaults
-		values['contrails'] = True
-		values.setdefault('cloud-draw', True)
-	if not values.get('cloud-draw', True):
-		# No clouds to average or to drift: a frame is only the ground, so one a few seconds is plenty, and each replaces the last.
-		values['clouds-fps'] = min(values['clouds-fps'], 0.5)
-		values['clouds-accumulate'] = 1.0
-		values['sky-process'] = False
-	return values
-
-
-def coverShare(value) -> float:
-	"""A cloud cover as a share 0..1: a reading already in shares stays as it is, a percentage is divided by 100.
-
-	The forecast's cover keys arrive as shares (0.33 for 33%: the wire keeps the unit's own value), while a
-	hand-written number is a percentage. Dividing a share by 100 again made every sky look clear.
-	"""
-	try:
-		number = float(value)
-	except (TypeError, ValueError):
-		return 0.0
-	number = max(0.0, number)
-	return number if number <= 1.0 else min(1.0, number / 100.0)
-
-
-def shaderCover(value) -> float:
-	"""A cover as the shader should hear it: what the forecast says, lifted so a partly clouded sky reads as one."""
-	return coverShare(value) ** COVER_GAIN
-
-
-def _number(value):
-	try:
-		return float(getattr(value, 'value', value))
-	except (TypeError, ValueError):
-		return None
-
-
-def cloudTypes(low: float, mid: float, high: float, code) -> tuple[int, int, int, float]:
-	"""(low type, mid type, high type, storm 0..1) from the cover (0..1 each) and the WMO weather code."""
-	code = int(code) if code is not None else 0
-	storm = 1.0 if code >= 95 else 0.6 if code in (65, 67, 75, 82, 86) else 0.35 if code >= 51 else 0.0
-	if code >= 95:
-		lowType = LOW.index('cumulonimbus')
-	elif low > 0.85 or code in (45, 48):
-		lowType = LOW.index('stratus')
-	elif low > 0.55:
-		lowType = LOW.index('stratocumulus')
-	else:
-		lowType = LOW.index('cumulus')
-	midType = MID.index('altostratus') if mid > 0.7 else MID.index('altocumulus')
-	highType = HIGH.index('cirrostratus') if high > 0.8 else HIGH.index('cirrus')
-	return lowType, midType, highType, storm
-
-
-def sunAzimuth() -> float | None:
-	"""The sun's azimuth in degrees from north, at the configured location, or None."""
-	place = sunPlace()
-	return None if place is None else place[0]
-
-
-def sunPlace() -> tuple[float, float] | None:
-	"""The sun's (azimuth, elevation) in degrees at the configured location, or None. Arithmetic, so it is right
-	from the first frame, before any plugin has published `astronomy.sun.elevation`."""
-	try:
-		import ephem
-		from datetime import datetime, timezone
-		config = _config()
-		observer = ephem.Observer()
-		observer.lat, observer.lon = str(float(config.lat)), str(float(config.lon))
-		observer.pressure = 0
-		observer.date = datetime.now(timezone.utc).replace(tzinfo=None)
-		sun = ephem.Sun(observer)
-		return math.degrees(float(sun.az)), math.degrees(float(sun.alt))
-	except Exception:  # noqa: BLE001 - no location: the sun stays where the default puts it
-		return None
-
-
-def facingDegrees() -> float:
-	try:
-		from LevityDash.lib import facing
-		value = facing.resolveFacing(None, facing.skyFacing(), default=180.0)
-		return 180.0 if value is None else float(value)
-	except Exception:  # noqa: BLE001
-		return 180.0
-
-
 _emissive = emissive
-
-#: The sky's clock starts here (2026-01-01 UTC), so `clock` is a share of the seconds since, whatever the process start.
-_CLOUD_EPOCH = 1767225600.0
 
 
 def _owned(image: QImage) -> QImage:
@@ -234,12 +94,7 @@ def setGlassUniforms(brush, layerW, layerH, x, y, cw, ch, radius, exponent, glas
 	brush.setData4(QVector4D(glass.blur, amount * 8192 + round(angle * 1000), haze * 4096 + shine, r * 65536 + g * 256 + b))
 
 
-def _smooth01(x: float) -> float:
-	x = max(0.0, min(1.0, x))
-	return x * x * (3 - 2 * x)
-
-
-class CloudSky(QObject):
+class CloudSky(SkySource):
 	"""The sky itself: ground, clouds, stars, contrails and the GPU glass faces. See the module docstring.
 
 	It owns no widget. It draws into whichever `QCanvasPainterWidget` hands it the painter: `CloudSkyLayer` (the sky
@@ -248,10 +103,8 @@ class CloudSky(QObject):
 	"""
 
 	def __init__(self, view, parent=None):
-		super().__init__(parent)
-		self.view = view
+		super().__init__(view, parent)
 		self.widget = None
-		self.o = settings()
 		self.brush = QCanvasCustomBrush()
 		self.brush.setFragmentShader(str(SHADER))
 		self.glassBrush = None
@@ -267,13 +120,16 @@ class CloudSky(QObject):
 		self._glassSrc = None
 		self._glassSrcImage = None
 		self._pixels = QSize()
-		self._fresh = True
 		self._ground = None  # (key, QCanvasImage)
 		self._groundQ = None  # the same ground as a QImage
 		self._proc = None
 		self._procImage = None
 		self._procPicture = None
 		self._procGroundKey = None
+		self._gpuBroken = False
+		self._gpuAheadFrame = None  # (key, QImage): the next cloud frame, drawn ahead by `_gpuPrepare`
+		self._gpuAheadPending = False
+		self._trailImage = None  # the layer's id of that picture
 		if self.o.get('sky-process'):
 			self._startProcess()
 		self._groundPending = None  # (key, QImage) made on the GUI thread, uploaded in prePaint
@@ -281,33 +137,11 @@ class CloudSky(QObject):
 		self._starsPending = None
 		self._started = time.monotonic()
 		self._nextFrame = 0.0
-		self.clock = 0.0
-		# The sun starts where it really is (a guess of 40 degrees drew the first frames as a bright noon sky, and with
-		# one cloud frame every 10 s blending in 30% at a time, those white clouds hung on for a minute at night).
-		place = sunPlace()
-		self.inputs = {'low': 0.3, 'mid': 0.0, 'high': 0.1, 'code': 0, 'windDirection': 270.0, 'windSpeed': 8.0,
-		               'sun': place[1] if place is not None else 40.0}
-		self.sunAz = 180.0
-		self.facing = facingDegrees()
-		self._sources = {}
-		self._slots = {}
-		self._pathSeen = {}
-		self.frameSeconds = []
 		self._timer = QTimer(self)
 		self._timer.setInterval(max(20, round(1000 / max(0.01, self.o['clouds-fps']))))
 		self._timer.timeout.connect(self.update)
-		# Contrails move every frame while there are any: the cloud frame (one every ten seconds) moved them in jumps.
 		# A repaint between cloud frames only blits the kept clouds and strokes the trails, so this is cheap.
-		self._trailTimer = QTimer(self)
-		self._trailTimer.setInterval(max(20, round(1000 / max(1.0, self.o.get('contrail-fps', 15.0)))))
 		self._trailTimer.timeout.connect(self._trailTick)
-		# Upper-air weather for the contrails: asked for once an hour on a thread, never in a frame.
-		self._airTimer = QTimer(self)
-		self._airTimer.setInterval(3600 * 1000)
-		self._airTimer.timeout.connect(self.refreshAir)
-		self._inputsTimer = QTimer(self)
-		self._inputsTimer.setInterval(5000)
-		self._inputsTimer.timeout.connect(self.readInputs)
 
 	# -- the widget this draws into -----------------------------------------------------------------------------
 
@@ -332,6 +166,8 @@ class CloudSky(QObject):
 				return
 			self._trailAt = now
 		self._trailVersion += 1
+		if self._gpuWanted() and self.o.get('contrails'):
+			self._makeTrails()
 		self.update()
 
 	def update(self):
@@ -358,98 +194,12 @@ class CloudSky(QObject):
 		self.readInputs()
 		self._timer.start()
 		self._inputsTimer.start()
+		self._startTimingLog()
 		if self.o.get('contrails'):
 			self._airTimer.start()
 			self.refreshAir()
 		if self.glassBrush is not None and self.o.get('gpu-glass'):
 			self._glassTimer.start()  # only the GPU faces need the layer to follow the cards
-
-	def _open(self):
-		if self._sources:
-			return
-		try:
-			from LevityDash.lib.valuesource import openValueSource
-		except Exception as error:  # noqa: BLE001
-			log.warning(f'clouds cannot read the forecast ({error}); they keep their defaults')
-			return
-		for name, key in KEYS.items():
-			self._sources[name] = openValueSource(key, f'cloud sky {name}', 'the clouds keep their default')
-		if self.o.get('contrails'):
-			for n in range(1, SLOTS + 1):
-				for field in SLOT_FIELDS:
-					self._slots[(n, field)] = openValueSource(f'aircraft.{n}.{field}', 'cloud sky contrail', 'no contrail')
-
-	def readInputs(self):
-		"""Poll the forecast and the aircraft on the GUI thread (a few times a minute is plenty for the sky)."""
-		for name, source in self._sources.items():
-			if source is None:
-				continue
-			try:
-				value = source.get()
-			except Exception:  # noqa: BLE001 - a key with no value yet
-				continue
-			if (number := _number(value)) is not None:
-				if name == 'sun':
-					# The dispatcher hands over its schema's epoch fill before the first real observation, which at
-					# night is a daytime elevation: the clouds then drew lit against a dark sky for the first frames.
-					# The sun's place is arithmetic, so a reading far from it is not this evening's sun: keep the real one.
-					# (Checked against the sun itself, by day or night: the light's own `body` is the moon after dark, so
-					# the old check let a daytime fill through at night, which is when it shows.)
-					place = sunPlace()
-					if place is not None and abs(number - place[1]) > 5.0:
-						number = place[1]
-					if abs(number - self.inputs.get('sun', number)) > 3.0:
-						self._fresh = True  # the light changed a lot: draw the next frame now and whole, not blended
-						self.update()
-				self.inputs[name] = number
-		if (az := sunAzimuth()) is not None:
-			self.sunAz = az
-		self._readAircraft()
-
-	def _readAircraft(self):
-		now = time.monotonic()
-		planes = []
-		for n in range(1, SLOTS + 1):
-			row = {}
-			for field in SLOT_FIELDS:
-				source = self._slots.get((n, field))
-				try:
-					value = source.get() if source is not None else None
-				except Exception:  # noqa: BLE001
-					value = None
-				row[field] = getattr(value, 'value', value)
-			path = str(row.get('path') or '')
-			if not path:
-				continue
-			# Ages in the path are as of when it was published: note when we first saw this one.
-			seen = self._pathSeen.get(n)
-			if seen is None or seen[0] != path:
-				self._pathSeen[n] = seen = (path, now)
-			row['seen'] = seen[1]
-			planes.append(row)
-		self.planes = planes
-		if planes and self.o.get('contrails'):
-			if not self._trailTimer.isActive():
-				self._trailTimer.start()
-		elif self._trailTimer.isActive():
-			self._trailTimer.stop()
-
-	planes = ()
-	#: `upperair.Air` for the hour, or None until the first answer (trails then use `contrail-humidity`).
-	air = None
-
-	def refreshAir(self):
-		import threading
-
-		def work():
-			try:
-				from LevityDash.lib.config import userConfig
-				lat, lon = float(userConfig.lat), float(userConfig.lon)
-			except Exception:  # noqa: BLE001 - no location: keep the constant
-				return
-			if (air := upperair.fetch(lat, lon)) is not None:
-				self.air = air  # one reference swap; the GUI thread only reads it
-		threading.Thread(target=work, name='contrail-air', daemon=True).start()
 
 	def resized(self):
 		self._fresh = True
@@ -510,52 +260,8 @@ class CloudSky(QObject):
 		self._ground = (key, painter.addImage(ground))
 		self._stars = (key, painter.addImage(stars))
 
-	def _view(self):
-		tilt = math.radians(max(0.0, min(80.0, self.o['clouds-tilt'])))
-		return (0.0, math.cos(tilt), math.sin(tilt)), (0.0, -math.sin(tilt), math.cos(tilt))
-
-	def _viewCode(self, altitude=None):
-		code = round(self.o['clouds-span'] * 10) * 1000 + max(0.0, min(80.0, self.o['clouds-tilt'])) + 100
-		if altitude is not None:
-			code += round(altitude * 10) * 100000
-		return code
-
-	def _types(self, mode):
-		i = self.inputs
-		low, mid, high = (shaderCover(i[k]) for k in ('low', 'mid', 'high'))
-		lowType, midType, highType, storm = cloudTypes(low, mid, high, i.get('code'))
-		return lowType + 4 * midType + 8 * highType + 100 * mode, (low, mid, high, storm)
-
-	def _windRelative(self):
-		"""Where the wind blows to, in degrees clockwise from the way the view faces (the forecast gives where from)."""
-		return ((self.inputs.get('windDirection') or 0.0) + 180.0 - self.facing) % 360.0
-
-	def _windAngle(self):
-		"""The shader's wind angle: its clouds move against `WINDV = (cos, sin)` in (x right, z up the screen)."""
-		return math.radians(-90.0 - self._windRelative())
-
-	def _windSpeed(self):
-		return max(0.0, min(3.0, (self.inputs.get('windSpeed') or 0.0) / 12.0))
-
 	def _setSky(self, w, h, mode=2):
-		data = self._skyData(w, h, mode)
-		self.brush.setData1(QVector4D(*data[0]))
-		self.brush.setData2(QVector4D(*data[1]))
-		self.brush.setData3(QVector4D(*data[2]))
-		self.brush.setData4(QVector4D(*data[3]))
-
-	def _skyData(self, w, h, mode=2):
-		"""The shader's four vec4 slots for a cloud frame, as tuples (the child process takes them as they are)."""
-		packed, (low, mid, high, storm) = self._types(mode)
-		sunAz = math.radians(((self.sunAz - self.facing) + 180.0) % 360.0 - 180.0)
-		sunEl = math.radians(self.inputs.get('sun') or 0.0)
-		wind = self._windAngle()
-		clear = max(0.0, min(0.49, self.o.get('clouds-clear', 0.0)))
-		# The window closes as the sky fills: a hole in an overcast deck reads as a void (Neal, 12-06). Full
-		# window up to half cover, none at 90%, judged on the thickest layer.
-		clear *= 1.0 - _smooth01((max(low, mid, high) - 0.5) / 0.4)
-		return ((w, h, self.o['clouds-wisp'], self._viewCode()), (sunAz, sunEl, wind, self._windSpeed()),
-		        (low, mid, high, storm), (packed, clear, clear * 0.6, self.clock))
+		setSkyData(self.brush, self._skyData(w, h, mode))
 
 	def prePaint(self, widget, painter):
 		self._prePaint(widget, painter)
@@ -686,6 +392,8 @@ class CloudSky(QObject):
 		# With the sky process the clouds were drawn ahead of time: the picture is taken now, when the frame is due, so
 		# this layer's GPU passes run in the same order as when it draws them itself. No picture yet: draw them here.
 		frame, picture = self._procTake(), None
+		if frame is None:
+			frame = self._gpuTake()
 		if frame is not None:
 			picture = painter.addImage(frame)
 		self._nextFrame = now + 1.0 / max(0.01, self.o['clouds-fps'])
@@ -696,23 +404,17 @@ class CloudSky(QObject):
 			self._accumImage = painter.addImage(self._accum)
 		# One opaque frame of ground plus clouds, then blended over the kept frames: a lerp, because the frame is opaque.
 		self.beginCanvasPainting(self._scratch)
-		painter.resetTransform()
-		painter.setGlobalAlpha(1.0)
 		if picture is not None:
+			painter.resetTransform()
+			painter.setGlobalAlpha(1.0)
 			painter.drawImage(picture, rect)
 		else:
-			if self._ground is not None:
-				painter.drawImage(self._ground[1], rect)
-			if self.o.get('cloud-draw', True):
-				self._setSky(w, h, 2)
-				painter.setFillStyle(self.brush)
-				painter.fillRect(rect)
+			drawGroundAndClouds(painter, self.brush, rect, self._ground[1] if self._ground is not None else None,
+			                    self._skyData(w, h, 2) if self.o.get('cloud-draw', True) else None, bool(self.o.get('cloud-draw', True)))
 		self.endCanvasPainting()
 		self.beginCanvasPainting(self._accum)
-		painter.resetTransform()
-		painter.setGlobalAlpha(1.0 if self._fresh else max(0.05, min(1.0, self.o['clouds-accumulate'])))
+		blendImage(painter, self._scratchImage, rect, 1.0 if self._fresh else max(0.05, min(1.0, self.o['clouds-accumulate'])))
 		self._fresh = False
-		painter.drawImage(self._scratchImage, rect)
 		self.endCanvasPainting()
 		# The picture the glass shader samples: the kept sky plus the stars (the stars are drawn on top of it, in
 		# their own image, so a pane would otherwise show clouds through but no stars).
@@ -728,6 +430,9 @@ class CloudSky(QObject):
 			self._procPicture = picture
 		if self._proc is not None and self._proc.ready:
 			self._procAsk(self._proc)  # the next frame, drawn while this one is shown
+		elif picture is not None and self._gpuWanted() and not self._gpuAheadPending:
+			self._gpuAheadPending = True  # the next cloud frame, drawn in our own context shortly before it is due
+			QTimer.singleShot(round(max(0.0, 0.8 / max(0.01, self.o['clouds-fps'])) * 1000), self._gpuPrepare)
 
 	def _blitKept(self, painter):
 		"""No new cloud frame: put the kept picture through a cheap blit (a prePaint that paints nothing makes Canvas
@@ -747,6 +452,85 @@ class CloudSky(QObject):
 			painter.setGlobalAlpha(1.0)
 			painter.drawImage(self._accumImage, rect)
 			self.endCanvasPainting()
+
+	# -- the cloud pass in an OpenGL context of our own (`cloudgpu.py`) ---------------------------------------------
+
+	def _gpuWanted(self) -> bool:
+		return bool(self.o.get('cloud-gpu')) and not self._gpuBroken and bool(self.o.get('cloud-draw', True))
+
+	def _gpuGive(self, what):
+		"""`what(cloudgpu)`, or None after one warning when the context is not there: the layer then draws as before."""
+		from LevityDash.lib.ui.frontends.PySide import cloudgpu
+		cloudgpu.enable()
+		if not cloudgpu.available():
+			self._gpuBroken = True
+			log.warning('[Sky] cloud-gpu is on but there is no OpenGL 4.1 context here; the clouds are drawn in the window as before')
+			return None
+		return what(cloudgpu)
+
+	def _gpuFrame(self, clock):
+		"""One cloud frame over the ground, as a picture, with the shader's clock at `clock`; None when it cannot be drawn here."""
+		if self._ground is None or self._groundQ is None:
+			return None
+		w, h = self._pixels.width(), self._pixels.height()
+		before, self.clock = self.clock, clock
+		try:
+			data = self._skyData(w, h, 2)
+		finally:
+			self.clock = before
+		image = self._gpuGive(lambda gpu: gpu.render(w, h, data, self._groundQ, self._ground[0]))
+		if image is None and not self._gpuBroken:
+			self._gpuBroken = True
+			log.warning('the cloud pass on the GPU failed; the clouds are drawn in the window as before')
+		return image
+
+	def _gpuTake(self):
+		"""The cloud frame for this paint: the one drawn ahead when it still fits (same size and ground, no big change of
+		light since), otherwise drawn now."""
+		if not self._gpuWanted():
+			return None
+		ahead, self._gpuAheadFrame = self._gpuAheadFrame, None
+		key = (self._pixels.width(), self._pixels.height(), self._ground[0] if self._ground is not None else None)
+		if ahead is not None and ahead[0] == key and not self._fresh:
+			return ahead[1]
+		return self._gpuFrame(self.clock)
+
+	def _gpuPrepare(self):
+		"""Draw the next cloud frame now, outside any paint, as it will be when it is due (the clock moved on to then)."""
+		self._gpuAheadPending = False
+		if not self._gpuWanted() or self._ground is None:
+			return
+		remaining = max(0.0, self._nextFrame - time.monotonic())
+		clock = (time.time() + remaining - _CLOUD_EPOCH) * max(0.0, self.o['clouds-drift'])
+		image = self._gpuFrame(clock)
+		if image is not None:
+			self._gpuAheadFrame = ((self._pixels.width(), self._pixels.height(), self._ground[0]), image)
+
+	def _makeTrails(self):
+		"""The contrails drawn in our own context, kept as one picture the layer blits until the next tick."""
+		w, h = self.width(), self.height()
+		if w < 1 or h < 1:
+			return
+		scale = max(0.1, min(1.0, self.o.get('contrail-scale', 0.5))) * self.devicePixelRatioF()
+		segments = []
+		for d1, d2, d3, d4, lineWidth, a, b in self._trailSegments(w, h):
+			segments.append(((d1, d2, d3, d4), lineWidth / 2.0, (a[0], a[1], b[0], b[1])))
+		image = self._gpuGive(lambda gpu: gpu.renderTrails(w, h, scale, segments))
+		if image is None:
+			self._gpuBroken = True
+			return
+		self._trailFrame, self._trailFrameNew = image, True
+
+	def _paintTrailPicture(self, painter, w, h):
+		if self._trailFrameNew:
+			if self._trailImage is not None:
+				painter.removeImage(self._trailImage)
+				self._trailImage = None
+			if self._trailFrame is not None:
+				self._trailImage = painter.addImage(self._trailFrame)
+			self._trailFrameNew = False
+		if self._trailImage is not None:
+			painter.drawImage(self._trailImage, QRectF(0, 0, w, h))
 
 	# -- the cloud pass in a child process (`skyproc.py`) --------------------------------------------------------
 
@@ -1079,7 +863,9 @@ class CloudSky(QObject):
 		painter.drawImage(self._accumImage, QRectF(0, 0, w, h))
 		if self._stars is not None:
 			painter.drawImage(self._stars[1], QRectF(0, 0, w, h))
-		if self.o.get('contrails'):
+		if self.o.get('contrails') and self._gpuWanted():
+			self._paintTrailPicture(painter, w, h)  # drawn in our own context at the trail tick (`_makeTrails`)
+		elif self.o.get('contrails'):
 			try:
 				self.paintContrails(painter, w, h)
 			except Exception as error:  # noqa: BLE001 - a bad path must not take the sky down
@@ -1104,86 +890,8 @@ class CloudSky(QObject):
 
 	# -- contrails ----------------------------------------------------------------------------------------------
 
-	def _toWindow(self, bearing, distanceNm, altitude, w, h):
-		"""A point `distanceNm` along `bearing` from you, at `altitude` km, to widget pixels: scaled into the window so
-		`contrail-reach` km lands at the edge, centred on the point straight overhead."""
-		span = self.o['clouds-span']
-		k = (span * 0.5) / max(1.0, self.o['contrail-reach'])
-		rel = math.radians(bearing - self.facing)
-		d = distanceNm * 1.852 * k
-		x, z = d * math.sin(rel), d * math.cos(rel)
-		_, up = self._view()
-		u = x / span
-		v = z * up[2] / span  # the centre of the view is the point overhead, so its own height drops out
-		return u * h + 0.5 * w, -v * h + 0.5 * h
-
 	def paintContrails(self, painter, w, h):
-		from LevityDash.lib.airframes import airframe, persistence
-		from LevityDash.lib.plugins.builtin.Aircraft import decodePath
-		now = time.monotonic()
-		pack = lambda p: min(4095, max(0, round(p[0] + 1024))) * 4096 + min(4095, max(0, round(p[1] + 1024)))
-		k = (self.o['clouds-span'] * 0.5) / max(1.0, self.o['contrail-reach'])
-		wind = self._windSpeed()
-		windRad = self._windAngle()
-		toward = math.radians(self._windRelative())
-		# The trail drifts downwind as the clouds do (`WINDV * 0.03` km/s in the shader), scaled into the window by
-		# the same `k` as the aircraft positions. Without `k` the trail drifted 16 times too fast against the plane
-		# laying it (40 km reach), so it bent into a curve behind the plane and raced off the screen (Neal, 12-06).
-		drift = 0.03 * (0.3 + wind) * self.o['contrail-drift'] * k
-		dx, dz = math.sin(toward) * drift, math.cos(toward) * drift
-		painter.save()
-		painter.setLineCap(QCanvasPainter.LineCap.Butt)
-		for plane in self.planes:
-			altitudeFt = _number(plane.get('altitude')) or 0.0
-			altitude = altitudeFt * 0.0003048
-			# Upper-air weather (lib/upperair.py) sets how long this trail lasts and how fluffy it is; a flight's own
-			# altitude picks its level, and its type and heading nudge the humidity so flights are not twins.
-			# Without the data (offline, not yet fetched) `contrail-humidity` stands in, crisp and fixed.
-			jitter = (hash((str(plane.get('type') or ''), round((_number(plane.get('heading')) or 0.0) / 15.0))) % 2001) / 1000.0 - 1.0
-			trail = upperair.look(self.air, altitude * 1000.0, jitter)
-			if trail is None:
-				trail = upperair.Look(min(upperair.MAX_LIFE, persistence(altitude, self.o['contrail-humidity'])), 0.3, 1.0)
-			life, fluff, spreadBy = trail.life, trail.fluff, trail.spread
-			if life <= 0 or altitude < 6.0:
-				continue
-			span_m, engines = airframe(str(plane.get('type') or ''), str(plane.get('category') or ''))
-			since = now - plane['seen']
-			points = [(age + since, bearing, dist) for age, bearing, dist in decodePath(plane['path'])]
-			if not points:
-				continue
-			# Extend to where the aircraft is now, from its heading and speed.
-			heading, knots = _number(plane.get('heading')), _number(plane.get('speed'))
-			newest = points[-1]
-			pixels = []
-			for age, bearing, dist in points:
-				px = self._toWindow(bearing, dist, altitude, w, h)
-				# Drift since that point was laid down (screen y is down, the shader's z is up).
-				pixels.append((age, (px[0] + dx * age / self.o['clouds-span'] * h, px[1] - dz * age / self.o['clouds-span'] * h)))
-			if heading is not None and knots:
-				ahead = knots * 0.000514 * newest[0] * k  # km in the window
-				rel = math.radians(heading - self.facing)
-				_, up = self._view()
-				hx, hy = pixels[-1][1]
-				pixels.append((0.0, (hx + ahead * math.sin(rel) / self.o['clouds-span'] * h, hy - ahead * math.cos(rel) * up[2] / self.o['clouds-span'] * h)))
-			for (ageB, b), (ageA, a) in zip(pixels, pixels[1:]):
-				if ageA >= life or abs(a[0] - b[0]) + abs(a[1] - b[1]) < 0.5:
-					continue
-				ageB = min(ageB, life)
-				self.brush.setData1(QVector4D(w, h, min(4095, round(ageA)) * 4096 + min(4095, round(ageB)), self._viewCode(min(13.5, max(7.0, altitude)))))
-				self.brush.setData2(QVector4D(math.radians(((self.sunAz - self.facing) + 180.0) % 360.0 - 180.0), math.radians(self.inputs.get('sun') or 0.0), windRad,
-					min(upperair.MAX_LIFE, round(life)) * 10000 + round(fluff * 9) * 1000 + min(9, max(0, round((spreadBy - 0.6) / 0.3))) * 100
-					+ min(90, round(min(3.0, wind * self.o['contrail-drift']) * 30))))
-				packed, (low, mid, high, storm) = self._types(1)
-				self.brush.setData3(QVector4D(low, mid, high, storm))
-				self.brush.setData4(QVector4D(packed + 1000 * min(engines, 8) + 10000 * round(span_m), pack(a), pack(b), self.clock))
-				width = (span_m / 1000 * 0.4 + 0.00035 * ageB + 7.0 * spreadBy * (1.0 + 0.5 * fluff) * (0.002 + 0.0011 * ageB ** 0.72 + 0.00012 * max(ageB - 40, 0))) / self.o['clouds-span'] * h
-				painter.setLineWidth(max(6.0, width * 2.0 + 4.0))
-				painter.setStrokeStyle(self.brush)
-				painter.beginPath()
-				painter.moveTo(*a)
-				painter.lineTo(*b)
-				painter.stroke()
-		painter.restore()
+		strokeSegments(painter, self.brush, self._trailSegments(w, h))
 
 
 class CloudSkyLayer(QCanvasPainterWidget):

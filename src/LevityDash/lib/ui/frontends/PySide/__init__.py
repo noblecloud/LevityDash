@@ -184,8 +184,9 @@ def _prepareRenderer():
 			clouds = None
 	try:
 		from LevityDash.lib.ui.frontends.PySide.canvas import cloudDrawWanted
-		if not cloudDrawWanted():
-			clouds = None
+		from LevityDash.lib.ui.frontends.PySide.canvas import skyDriverWanted
+		if not cloudDrawWanted() or skyDriverWanted():
+			clouds = None  # no cloud widget (cloud-draw off, or the widget-free sky): no QRhi needed for it
 	except Exception:  # noqa: BLE001
 		pass
 	if str(name).strip().lower() == 'canvas' or str(clouds).strip().lower() in ('1', 'true', 'yes', 'on'):
