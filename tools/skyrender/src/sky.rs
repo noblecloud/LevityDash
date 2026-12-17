@@ -149,13 +149,14 @@ fn pm(a: i32, s: i32) -> i32 { return ((a % s) + s) % s; }
 struct Hist { w: u32, h: u32, cur: wgpu::Texture, cur_v: wgpu::TextureView, nxt: wgpu::Texture, nxt_v: wgpu::TextureView, q: (u32, u32), q_v: wgpu::TextureView,
               key: Vec<f32>, gen: u64, phases: u32, idx: usize }
 /// What invalidates the reprojection history: the structure exactly (size, flags, view, cloud types, the clear window), the weather coarsely, the way the host's
-/// own light-cache key does (sun to a quarter degree, wind angle to 0.3 rad, wind speed to 0.5, covers and storm to 0.1). The live host sends fresh data every
+/// own light-cache key does (sun to 2 degrees, wind angle to 0.5 rad, wind speed ignored, covers and storm to 0.1). The live host sends fresh data every
 /// frame (the sun creeps, the wind jitters), and a key that compared them exactly reset the history every frame, which is a full march each time (lev 12-17: 650 ms
 /// frames instead of 90). A small change is no problem for the history: it is clamped to the new samples and the three old phases are replaced within a cycle.
 pub fn repro_key(d: &[f32]) -> Vec<f32> {
     let q = |x: f32, step: f32| (x / step).round();
+    // sun to 2 degrees (it creeps 0.25 degrees a minute; the history lags by at most a phase cycle meanwhile), wind angle to 0.5 rad, wind speed not at all
     vec![d[0], d[1], d[2] % 4.0, d[3], d[12], d[13], d[14],
-         q(d[4].to_degrees(), 0.25), q(d[5].to_degrees(), 0.25), q(d[6], 0.3), q(d[7], 0.5),
+         q(d[4].to_degrees(), 2.0), q(d[5].to_degrees(), 2.0), q(d[6], 0.5), 0.0,
          q(d[8], 0.1), q(d[9], 0.1), q(d[10], 0.1), q(d[11], 0.1)]
 }
 struct ResolvePipe { pipe: wgpu::RenderPipeline, bgl: wgpu::BindGroupLayout, ubuf: wgpu::Buffer }
@@ -220,7 +221,7 @@ pub struct Engine {
     pub baked_flip: Option<bool>,
     ts: Option<Ts>, ts_next: Cell<u32>, ts_used: RefCell<Vec<(usize, u32)>>,
     bake: Option<Bake>,
-    hist: Option<Hist>, resolve: Option<ResolvePipe>, hist_reset: bool, atlas_gen: u64,
+    hist: Option<Hist>, resolve: Option<ResolvePipe>, hist_reset: bool, atlas_gen: u64, atlas_swaps: u64,
     // the service's picture path (see `composite`, `render_trails`): the ground, the accumulated sky and its scratch, the trails box
     ground: Option<Tex>, accum: Option<Tex>, scratch: Option<Tex>, trail: Option<Tex>, blit: Option<Arc<Blit>>,
 }
@@ -347,7 +348,7 @@ impl Engine {
         } else { None };
         Self { dev, queue, adapter: name, opts: Options::default(), comp, bgl, samp, ubuf, slots, atlas, atlas_v, back, back_v, noise, noise_v, dummy_v,
                   noise_key: None, frame: None, readback: None, baked_flip: None, ts, ts_next: Cell::new(0), ts_used: RefCell::new(Vec::new()), bake: None,
-                  hist: None, resolve: None, hist_reset: false, atlas_gen: 0,
+                  hist: None, resolve: None, hist_reset: false, atlas_gen: 0, atlas_swaps: 0,
                   ground: None, accum: None, scratch: None, trail: None, blit: None }
     }
 
@@ -568,7 +569,7 @@ impl Engine {
         tm.slices = k1 - k0;
         if k1 >= SLICES {
             std::mem::swap(&mut self.atlas, &mut self.back); std::mem::swap(&mut self.atlas_v, &mut self.back_v);
-            self.baked_flip = Some(flip); self.bake = None; self.atlas_gen += 1;
+            self.baked_flip = Some(flip); self.bake = None; self.atlas_swaps += 1; // a spread rebake swaps in under the history: it refreshes within a phase cycle, no reset
         } else { self.bake.as_mut().unwrap().next = k1; }
     }
 

@@ -222,8 +222,8 @@ fn render_sky(s: &mut WSession, session: String, id: i64, pixels: [u32; 2], data
         static LOGGED: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
         let n = LOGGED.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         let verbose = std::env::var("LEVITY_SKYRENDER_LOG").map(|v| v == "1").unwrap_or(false);
-        // every frame with LEVITY_SKYRENDER_LOG=1; otherwise the first 30 and then one in 30, each with why the reprojection history restarted (if it did)
-        if verbose || n < 30 || n % 30 == 0 { log(&format!("frame {n} {}x{} total {total:.0} ms: {}", pixels[0], pixels[1], tm.line())); }
+        // every frame with LEVITY_SKYRENDER_LOG=1; otherwise the first 3 and then one in 300, each with why the reprojection history restarted (if it did)
+        if verbose || n < 3 || n % 300 == 0 { log(&format!("frame {n} {}x{} total {total:.0} ms: {}", pixels[0], pixels[1], tm.line())); }
     }
     Ok(Out::Frame { kind: "sky", session, id, w: pixels[0], h: pixels[1], px, timings: timings_json(&tm, rebake, total, ground_ms) })
 }

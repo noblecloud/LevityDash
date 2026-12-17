@@ -102,3 +102,6 @@ Note a cache frame that does not rebake draws the old atlas at its age (the cont
 
 **Windows**: the app's `QLocalSocket` is a named pipe (`\\.\pipe\...`); `skyserve` listens on Unix sockets only (`cfg(unix)`). TODO in `skyserve.rs`: a `cfg(windows)` listener
 over `CreateNamedPipeW` (or the `interprocess` crate), with `socketName()`'s pipe name. The protocol and mmap rings are portable.
+
+## Building on a board
+`tools/skyrender/build.sh` builds only when a source is newer than `target/release/skyserve` (nice 15, -j2). Put it in the start script after the pull, export `LEVITY_SKY_BACKEND=wgpu` (and `LEVITY_SKYRENDER_REPROJECT=4`); a missing binary falls back to the Python sky service with a warning.
