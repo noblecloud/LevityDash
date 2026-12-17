@@ -59,6 +59,7 @@ fn main() -> Result<()> {
     for path in &a.jobs {
         let job: sky::Job = serde_json::from_str(&std::fs::read_to_string(path)?).with_context(|| format!("job json {}", path.display()))?;
         let name = if job.name.is_empty() { path.file_stem().unwrap().to_string_lossy().to_string() } else { job.name.clone() };
+        if a.reproject { eng.warm_resolve(); }
         if a.warm { for (n, ms) in eng.warm(&job) { eprintln!("{name}: warm {n}: pipeline created in {ms:.0} ms"); } }
         if a.verify_spread { verify(&mut eng, &job, &name, if a.bake_slices == 0 { 12 } else { a.bake_slices })?; continue; }
         let mut last = Vec::new(); let mut fullpx: Option<Vec<u8>> = None;

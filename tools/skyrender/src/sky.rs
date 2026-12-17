@@ -535,6 +535,10 @@ impl Engine {
     /// Forget the reprojection history: the next frame marches in full (as after a bake change).
     pub fn reproject_reset(&mut self) { self.hist_reset = true; }
 
+    /// Create the reprojection resolve pipeline now (a host calls this next to `warm`, so the first reprojected frame does not compile it:
+    /// on Metal that was a 650 ms frame on lev).
+    pub fn warm_resolve(&mut self) { self.resolve_pipe(); }
+
     fn resolve_pipe(&mut self) -> &ResolvePipe {
         if self.resolve.is_none() {
             let sm = self.dev.create_shader_module(wgpu::ShaderModuleDescriptor { label: Some("resolve"), source: wgpu::ShaderSource::Wgsl(RESOLVE.into()) });
