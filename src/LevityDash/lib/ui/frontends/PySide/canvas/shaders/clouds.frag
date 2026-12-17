@@ -239,7 +239,14 @@ const float PI4 = 12.5663706;
 float T = 0.0;
 float WISP = 0.0;
 float LIFE = 0.0, FLUFF = 0.3, SPREAD = 1.0;
+#ifdef FORCE_MODE
+// A host that compiles one pipeline per pass kind (skyrender) defines FORCE_MODE: MODE is then a constant and the other modes' code drops out.
+// Qt never defines it, so this is the plain global below.
+#define MODE FORCE_MODE
+int LOWK = 0, MIDK = 0, HIGHK = 0, ENGINES = 1;
+#else
 int MODE = 0, LOWK = 0, MIDK = 0, HIGHK = 0, ENGINES = 1;
+#endif
 float WINGSPAN = 0.0, CALT = 0.0;
 vec2 WINDV = vec2(0.0);
 vec3 RO = vec3(0.0);  // camera position, km (y = altitude)
@@ -974,7 +981,9 @@ void main()
     vec2 res = data1.xy;
     T = data4.w;
     int pk = int(data4.x + 0.5);
+#ifndef FORCE_MODE
     MODE = (pk / 100) % 10;
+#endif
     ENGINES = max(1, (pk / 1000) % 10);
     WINGSPAN = float(pk / 10000) / 1000.0;  // km
     CALT = floor(data1.w / 100000.0) / 10.0;  // contrail altitude, km

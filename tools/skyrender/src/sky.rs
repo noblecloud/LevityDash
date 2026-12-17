@@ -4,7 +4,7 @@
 #![allow(dead_code)]
 use anyhow::{Context, Result};
 use serde::Deserialize;
-use std::{collections::HashMap, time::Instant};
+use std::{cell::{Cell, RefCell}, collections::HashMap, sync::{Arc, Mutex, OnceLock}, time::Instant};
 
 pub const SHADER: &str = include_str!("../../../src/LevityDash/lib/ui/frontends/PySide/canvas/shaders/clouds.frag");
 pub const ATLAS: (u32, u32) = (1152, 2304);
@@ -54,27 +54,95 @@ pub struct Job {
     #[serde(default)] pub reference: Option<String>,
 }
 
+/// Pass kinds, for the timings: noise tile, light page 1, light page 2, frame, contrail strokes.
+pub const STAGES: [&str; 5] = ["noise", "light", "page2", "frame", "contrails"];
+
+/// Per-stage times of one `render`: wall clock (submit + wait) in ms, and, when the adapter has timestamp queries, GPU ms summed over
+/// the stage's render passes (`gpu_ok`; otherwise `gpu` stays 0 and the wall clock is all there is).
 #[derive(Default, Clone, Debug)]
-pub struct Timings { pub noise: f64, pub light: f64, pub frame: f64, pub contrails: f64, pub readback: f64, pub compile: f64 }
+pub struct Timings { pub noise: f64, pub light: f64, pub page2: f64, pub frame: f64, pub contrails: f64, pub readback: f64, pub compile: f64,
+                     pub gpu: [f64; 5], pub gpu_ok: bool, pub slices: u32 }
+impl Timings {
+    pub fn wall(&self) -> [f64; 5] { [self.noise, self.light, self.page2, self.frame, self.contrails] }
+    /// The largest single stage this frame (wall), what one frame's pass costs the UI thread at worst.
+    pub fn worst_stage(&self) -> f64 { self.wall().iter().cloned().fold(0.0, f64::max) }
+    pub fn line(&self) -> String {
+        let w = self.wall(); let mut s = String::new();
+        for i in 0..5 {
+            if w[i] == 0.0 && self.gpu[i] == 0.0 { continue; }
+            if self.gpu_ok { s += &format!("{} {:.0} (gpu {:.1}) ", STAGES[i], w[i], self.gpu[i]); } else { s += &format!("{} {:.0} ", STAGES[i], w[i]); }
+        }
+        format!("{}readback {:.0} ms [{}] (pipelines {:.0} ms)", s, self.readback, if self.gpu_ok { "wall=submit+wait, gpu=timestamp queries" } else { "wall=submit+wait only, no timestamp queries" }, self.compile)
+    }
+}
 
 /// How the frame's fragCoord y relates to the image rows: `false` (the default, what Qt's canvas gives and what the Qt references
 /// match to 0.001/255) = rows from the top; `true` = y up (the old shim's `data1.y - gl_FragCoord.y`, which draws the sky upside down).
-pub struct Options { pub frame_y_up: bool }
-impl Default for Options { fn default() -> Self { Self { frame_y_up: false } } }
+/// `uber`: one pipeline with the runtime mode switch (the old behaviour) instead of one per mode. `bake_slices`: voxel slices baked per
+/// frame and page (0: the whole bake in one frame). `gpu_timing`: use timestamp queries when the device has them.
+pub struct Options { pub frame_y_up: bool, pub uber: bool, pub bake_slices: u32, pub gpu_timing: bool }
+impl Default for Options { fn default() -> Self { Self { frame_y_up: false, uber: false, bake_slices: 0, gpu_timing: true } } }
+
+/// Compiles and caches one pipeline per (mode, NOISE_TILE). Cheap to clone (all handles), so a background thread can fill the same cache
+/// the engine reads: `get` of a key someone else is compiling waits for that one instead of compiling twice.
+#[derive(Clone)]
+pub struct Compiler {
+    dev: wgpu::Device, vs: wgpu::ShaderModule, layout: wgpu::PipelineLayout,
+    pipes: Arc<Mutex<HashMap<(i32, bool), Arc<OnceLock<Arc<wgpu::RenderPipeline>>>>>>,
+}
+impl Compiler {
+    /// `mode` -1 builds the uber shader (the mode read from data4 at run time).
+    pub fn get(&self, mode: i32, tile: bool) -> (Arc<wgpu::RenderPipeline>, f64) {
+        let cell = self.pipes.lock().unwrap().entry((mode, tile)).or_default().clone();
+        let t = Instant::now();
+        let p = cell.get_or_init(|| Arc::new(self.build(mode, tile))).clone();
+        (p, t.elapsed().as_secs_f64() * 1000.0)
+    }
+    fn build(&self, mode: i32, tile: bool) -> wgpu::RenderPipeline {
+        let fs = self.dev.create_shader_module(wgpu::ShaderModuleDescriptor { label: Some("clouds"),
+            source: wgpu::ShaderSource::Glsl { shader: shader_source(tile, if mode >= 0 { Some(mode) } else { None }).into(), stage: wgpu::naga::ShaderStage::Fragment, defines: Default::default() } });
+        let premul = wgpu::BlendState { color: wgpu::BlendComponent { src_factor: wgpu::BlendFactor::One, dst_factor: wgpu::BlendFactor::OneMinusSrcAlpha, operation: wgpu::BlendOperation::Add },
+                                        alpha: wgpu::BlendComponent { src_factor: wgpu::BlendFactor::One, dst_factor: wgpu::BlendFactor::OneMinusSrcAlpha, operation: wgpu::BlendOperation::Add } };
+        self.dev.create_render_pipeline(&wgpu::RenderPipelineDescriptor { label: None, layout: Some(&self.layout),
+            vertex: wgpu::VertexState { module: &self.vs, entry_point: Some("vs"), compilation_options: Default::default(), buffers: &[] },
+            fragment: Some(wgpu::FragmentState { module: &fs, entry_point: Some("main"), compilation_options: Default::default(),
+                // Every pass draws over a cleared (transparent) target, where premultiplied blending leaves the shader's output exactly
+                // as it is (bake passes store data in alpha, so the blend must be a no-op there): one pipeline per mode serves its passes and the strokes.
+                targets: &[Some(wgpu::ColorTargetState { format: wgpu::TextureFormat::Rgba8Unorm, blend: Some(premul), write_mask: wgpu::ColorWrites::ALL })] }),
+            primitive: wgpu::PrimitiveState { topology: wgpu::PrimitiveTopology::TriangleStrip, ..Default::default() }, depth_stencil: None, multisample: Default::default(), multiview: None, cache: None })
+    }
+    fn key(&self, data: &[f32], uber: bool) -> i32 { if uber { -1 } else { mode_of(data) } }
+}
+
+/// The (mode, tile) pipelines a job needs, as (label, mode).
+pub fn modes_needed(job: &Job) -> Vec<i32> {
+    let mut m = vec![mode_of(&job.data)];
+    if job.light && light_request(&job.data) { m.push(5); m.push(mode_of(&bake_data(&job.data, false))); m.push(mode_of(&bake_data2(&job.data, false))); }
+    for c in &job.contrails { m.push(mode_of(&c.data)); }
+    m.sort(); m.dedup(); m
+}
+
+/// Timestamp queries for the passes of one encoder (2 per render pass), resolved at submit.
+struct Ts { qs: wgpu::QuerySet, resolve: wgpu::Buffer, read: wgpu::Buffer, period: f32, cap: u32 }
+
+/// A light bake spread over frames: back atlas filled `bake_slices` slices a frame (both pages), swapped in when all 96 are done.
+struct Bake { next: u32, data: Vec<f32>, flip: bool, tile: bool }
 
 pub struct Engine {
     pub dev: wgpu::Device, pub queue: wgpu::Queue, pub adapter: String,
     pub opts: Options,
-    vs: wgpu::ShaderModule, bgl: wgpu::BindGroupLayout, layout: wgpu::PipelineLayout, samp: wgpu::Sampler,
-    pipes: HashMap<bool, wgpu::RenderPipeline>,
+    comp: Compiler, bgl: wgpu::BindGroupLayout, samp: wgpu::Sampler,
     ubuf: wgpu::Buffer, slots: u64,
     atlas: wgpu::Texture, atlas_v: wgpu::TextureView,
+    back: wgpu::Texture, back_v: wgpu::TextureView,
     noise: wgpu::Texture, noise_v: wgpu::TextureView,
     dummy_v: wgpu::TextureView,
     noise_key: Option<(bool, bool)>,
     frame: Option<(u32, u32, wgpu::Texture, wgpu::TextureView)>,
     readback: Option<(u64, wgpu::Buffer)>,
     pub baked_flip: Option<bool>,
+    ts: Option<Ts>, ts_next: Cell<u32>, ts_used: RefCell<Vec<(usize, u32)>>,
+    bake: Option<Bake>,
 }
 
 fn mk_tex(dev: &wgpu::Device, w: u32, h: u32, usage: wgpu::TextureUsages) -> (wgpu::Texture, wgpu::TextureView) {
@@ -84,11 +152,18 @@ fn mk_tex(dev: &wgpu::Device, w: u32, h: u32, usage: wgpu::TextureUsages) -> (wg
     (t, v)
 }
 
-pub fn shader_source(noise_tile: bool) -> String {
+/// The shader with the Qt header replaced by the shim. `mode` Some(n) defines `FORCE_MODE n` (clouds.frag then reads MODE as a constant
+/// and the other passes' code is dead); None keeps the runtime switch on data4.x.
+pub fn shader_source(noise_tile: bool, mode: Option<i32>) -> String {
     let mut out = String::new();
     for l in SHADER.lines() {
         if l.starts_with("#version") { continue; }
-        if l.trim_start().starts_with("QC_INCLUDE") { out.push_str(SHIM); if noise_tile { out.push_str("#define NOISE_TILE\n"); } continue; }
+        if l.trim_start().starts_with("QC_INCLUDE") {
+            out.push_str(SHIM);
+            if noise_tile { out.push_str("#define NOISE_TILE\n"); }
+            if let Some(m) = mode { out.push_str(&format!("#define FORCE_MODE {m}\n")); }
+            continue;
+        }
         out.push_str(l); out.push('\n');
     }
     out
@@ -121,17 +196,24 @@ pub fn frame_data(d: &[f32], flip: bool, extra_age: f32) -> Vec<f32> {
 pub fn light_request(d: &[f32]) -> bool { flags_of(d) & 1 == 1 && matches!(mode_of(d), 0 | 2) }
 pub fn wants_tile(d: &[f32]) -> bool { (flags_of(d) >> 6) & 1 == 1 }
 
+/// Voxel slices per page: 12 columns x 8 rows of 96 x 48 cells, for each of the 2 layers (rows 0..383 and 384..767 of the page).
+pub const SLICES: u32 = 96;
+const CCOLS: u32 = 12; const CNX: u32 = 96; const CNY: u32 = 48; const LAYER_ROWS: u32 = 384;
+
 impl Engine {
     pub fn new() -> Result<Self> {
         let instance = wgpu::Instance::new(&wgpu::InstanceDescriptor::default());
         let adapter = pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions { power_preference: wgpu::PowerPreference::HighPerformance, ..Default::default() })).context("no GPU adapter")?;
         let info = adapter.get_info();
         let name = format!("{} ({:?}, {:?})", info.name, info.backend, info.device_type);
-        let (dev, queue) = pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor::default()))?;
+        // Timestamp queries only where the adapter has them; never required otherwise.
+        let features = adapter.features() & wgpu::Features::TIMESTAMP_QUERY;
+        let (dev, queue) = pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor { required_features: features, ..Default::default() }))?;
         Self::with_device(dev, queue, name)
     }
 
     /// An engine on a device the caller already has (the whole-frame `engine` binary draws the sky on its own device).
+    /// GPU timing is on when that device was created with `TIMESTAMP_QUERY`.
     pub fn with_device(dev: wgpu::Device, queue: wgpu::Queue, name: String) -> Result<Self> {
         let vs = dev.create_shader_module(wgpu::ShaderModuleDescriptor { label: Some("vs"), source: wgpu::ShaderSource::Wgsl(VS.into()) });
         let ent = |b: u32, ty: wgpu::BindingType| wgpu::BindGroupLayoutEntry { binding: b, visibility: wgpu::ShaderStages::VERTEX_FRAGMENT, ty, count: None };
@@ -145,30 +227,49 @@ impl Engine {
         let slots = 4096; // passes per frame: a few bakes plus one stroke per contrail segment
         let ubuf = dev.create_buffer(&wgpu::BufferDescriptor { label: None, size: slots * SLOT, usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST, mapped_at_creation: false });
         use wgpu::TextureUsages as U;
-        let (atlas, atlas_v) = mk_tex(&dev, ATLAS.0, ATLAS.1, U::RENDER_ATTACHMENT | U::TEXTURE_BINDING | U::COPY_DST);
+        let (atlas, atlas_v) = mk_tex(&dev, ATLAS.0, ATLAS.1, U::RENDER_ATTACHMENT | U::TEXTURE_BINDING | U::COPY_DST | U::COPY_SRC);
+        let (back, back_v) = mk_tex(&dev, ATLAS.0, ATLAS.1, U::RENDER_ATTACHMENT | U::TEXTURE_BINDING | U::COPY_DST | U::COPY_SRC);
         let (noise, noise_v) = mk_tex(&dev, NOISE.0, NOISE.1, U::RENDER_ATTACHMENT | U::TEXTURE_BINDING | U::COPY_SRC);
         let (_d, dummy_v) = mk_tex(&dev, 1, 1, U::TEXTURE_BINDING);
-        Ok(Self { dev, queue, adapter: name, opts: Options::default(), vs, bgl, layout, samp, pipes: HashMap::new(), ubuf, slots, atlas, atlas_v, noise, noise_v, dummy_v,
-                  noise_key: None, frame: None, readback: None, baked_flip: None })
+        let ts = if dev.features().contains(wgpu::Features::TIMESTAMP_QUERY) {
+            let cap = 4096u32;
+            Some(Ts { qs: dev.create_query_set(&wgpu::QuerySetDescriptor { label: None, ty: wgpu::QueryType::Timestamp, count: cap }),
+                      resolve: dev.create_buffer(&wgpu::BufferDescriptor { label: None, size: cap as u64 * 8, usage: wgpu::BufferUsages::QUERY_RESOLVE | wgpu::BufferUsages::COPY_SRC, mapped_at_creation: false }),
+                      read: dev.create_buffer(&wgpu::BufferDescriptor { label: None, size: cap as u64 * 8, usage: wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST, mapped_at_creation: false }),
+                      period: queue.get_timestamp_period(), cap })
+        } else { None };
+        let comp = Compiler { dev: dev.clone(), vs, layout, pipes: Default::default() };
+        Ok(Self { dev, queue, adapter: name, opts: Options::default(), comp, bgl, samp, ubuf, slots, atlas, atlas_v, back, back_v, noise, noise_v, dummy_v,
+                  noise_key: None, frame: None, readback: None, baked_flip: None, ts, ts_next: Cell::new(0), ts_used: RefCell::new(Vec::new()), bake: None })
     }
 
-    /// The pipeline for the plain or the NOISE_TILE build of the shader (compiled on first use; llvmpipe takes seconds).
-    fn pipeline(&mut self, tile: bool) -> f64 {
-        if self.pipes.contains_key(&tile) { return 0.0; }
-        let t = Instant::now();
-        let fs = self.dev.create_shader_module(wgpu::ShaderModuleDescriptor { label: Some("clouds"),
-            source: wgpu::ShaderSource::Glsl { shader: shader_source(tile).into(), stage: wgpu::naga::ShaderStage::Fragment, defines: Default::default() } });
-        let premul = wgpu::BlendState { color: wgpu::BlendComponent { src_factor: wgpu::BlendFactor::One, dst_factor: wgpu::BlendFactor::OneMinusSrcAlpha, operation: wgpu::BlendOperation::Add },
-                                        alpha: wgpu::BlendComponent { src_factor: wgpu::BlendFactor::One, dst_factor: wgpu::BlendFactor::OneMinusSrcAlpha, operation: wgpu::BlendOperation::Add } };
-        let p = self.dev.create_render_pipeline(&wgpu::RenderPipelineDescriptor { label: None, layout: Some(&self.layout),
-            vertex: wgpu::VertexState { module: &self.vs, entry_point: Some("vs"), compilation_options: Default::default(), buffers: &[] },
-            fragment: Some(wgpu::FragmentState { module: &fs, entry_point: Some("main"), compilation_options: Default::default(),
-                // Every pass draws over a cleared (transparent) target, where premultiplied blending leaves the shader's output exactly
-                // as it is (bake passes store data in alpha, so the blend must be a no-op there): one pipeline serves all passes and the strokes.
-                targets: &[Some(wgpu::ColorTargetState { format: wgpu::TextureFormat::Rgba8Unorm, blend: Some(premul), write_mask: wgpu::ColorWrites::ALL })] }),
-            primitive: wgpu::PrimitiveState { topology: wgpu::PrimitiveTopology::TriangleStrip, ..Default::default() }, depth_stencil: None, multisample: Default::default(), multiview: None, cache: None });
-        self.pipes.insert(tile, p);
-        t.elapsed().as_secs_f64() * 1000.0
+    /// Whether GPU timestamps will be taken (device has the feature and `opts.gpu_timing`).
+    pub fn gpu_timing(&self) -> bool { self.ts.is_some() && self.opts.gpu_timing }
+
+    /// A spread light bake is in progress (its slices land in the back atlas; the front one keeps being drawn from).
+    pub fn baking(&self) -> bool { self.bake.is_some() }
+
+    /// Compile every pipeline the job needs now, in parallel (one thread each), and say how long each took. A host calls this before the
+    /// first frame (or `warm_async` to do it off-thread) so no frame pays for a compile.
+    pub fn warm(&self, job: &Job) -> Vec<(String, f64)> {
+        let tile = wants_tile(&job.data);
+        let keys: Vec<i32> = if self.opts.uber { vec![-1] } else { modes_needed(job) };
+        std::thread::scope(|s| {
+            let hs: Vec<_> = keys.iter().map(|&m| { let c = &self.comp; s.spawn(move || (if m < 0 { "uber".to_string() } else { format!("mode {m}") }, c.get(m, tile).1)) }).collect();
+            hs.into_iter().map(|h| h.join().unwrap()).collect()
+        })
+    }
+
+    /// `warm` on a background thread; frames that run before it finishes wait only for the pipelines they themselves need.
+    pub fn warm_async(&self, job: &Job) -> std::thread::JoinHandle<Vec<(String, f64)>> {
+        let comp = self.comp.clone(); let tile = wants_tile(&job.data);
+        let keys: Vec<i32> = if self.opts.uber { vec![-1] } else { modes_needed(job) };
+        std::thread::spawn(move || keys.iter().map(|&m| (if m < 0 { "uber".to_string() } else { format!("mode {m}") }, comp.get(m, tile).1)).collect())
+    }
+
+    fn pipe(&self, data: &[f32], tile: bool, compile: &mut f64) -> Arc<wgpu::RenderPipeline> {
+        let (p, ms) = self.comp.get(self.comp.key(data, self.opts.uber), tile);
+        *compile += ms; p
     }
 
     fn write_slot(&self, slot: u64, data: &[f32], corners: [f32; 8], tgt: (u32, u32), map: [f32; 3]) {
@@ -180,8 +281,7 @@ impl Engine {
         self.queue.write_buffer(&self.ubuf, slot * SLOT, bytemuck::cast_slice(&v));
     }
 
-    fn bind(&self, tex: &wgpu::TextureView, slot: u64) -> wgpu::BindGroup {
-        let _ = slot;
+    fn bind(&self, tex: &wgpu::TextureView) -> wgpu::BindGroup {
         self.dev.create_bind_group(&wgpu::BindGroupDescriptor { label: None, layout: &self.bgl, entries: &[
             wgpu::BindGroupEntry { binding: 0, resource: wgpu::BindingResource::Buffer(wgpu::BufferBinding { buffer: &self.ubuf, offset: 0, size: wgpu::BufferSize::new(64) }) },
             wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::Buffer(wgpu::BufferBinding { buffer: &self.ubuf, offset: 256, size: wgpu::BufferSize::new(64) }) },
@@ -189,17 +289,45 @@ impl Engine {
             wgpu::BindGroupEntry { binding: 3, resource: wgpu::BindingResource::Sampler(&self.samp) } ] })
     }
 
-    fn submit_wait(&self, enc: wgpu::CommandEncoder) { self.queue.submit([enc.finish()]); self.dev.poll(wgpu::PollType::Wait).ok(); }
+    /// Submit and wait; resolves and reads back the timestamps of the passes drawn into `enc`, adding them to `tm.gpu`.
+    fn submit_wait(&self, mut enc: wgpu::CommandEncoder, tm: &mut Timings) {
+        let used = std::mem::take(&mut *self.ts_used.borrow_mut());
+        let n = self.ts_next.replace(0);
+        let ts = if n > 0 { self.ts.as_ref() } else { None };
+        if let Some(ts) = ts {
+            enc.resolve_query_set(&ts.qs, 0..n, &ts.resolve, 0);
+            enc.copy_buffer_to_buffer(&ts.resolve, 0, &ts.read, 0, n as u64 * 8);
+        }
+        self.queue.submit([enc.finish()]);
+        if let Some(ts) = ts {
+            let sl = ts.read.slice(..n as u64 * 8);
+            sl.map_async(wgpu::MapMode::Read, |r| r.expect("map ts"));
+            self.dev.poll(wgpu::PollType::Wait).ok();
+            {
+                let m = sl.get_mapped_range();
+                let q: &[u64] = bytemuck::cast_slice(&m);
+                for (stage, i) in used { let (a, b) = (q[i as usize], q[i as usize + 1]); tm.gpu[stage] += b.saturating_sub(a) as f64 * ts.period as f64 * 1e-6; }
+            }
+            ts.read.unmap();
+            tm.gpu_ok = true;
+        } else { self.dev.poll(wgpu::PollType::Wait).ok(); }
+    }
 
-    /// One draw of the shader into `rect` (x0,y0,x1,y1 in memory pixels of the target) with the given fragCoord map.
+    /// One draw of the shader into `rect` (x0,y0,x1,y1 in memory pixels of the target) with the given fragCoord map. `stage` indexes `STAGES`.
     fn draw(&self, enc: &mut wgpu::CommandEncoder, pipe: &wgpu::RenderPipeline, target: &wgpu::TextureView, tsize: (u32, u32), clear: bool, tex: &wgpu::TextureView,
-            slot: u64, data: &[f32], corners: [f32; 8], map: [f32; 3]) {
+            slot: u64, data: &[f32], corners: [f32; 8], map: [f32; 3], stage: usize) {
         self.write_slot(slot, data, corners, tsize, map);
-        let bind = self.bind(tex, slot);
+        let bind = self.bind(tex);
+        let tsw = match &self.ts {
+            Some(ts) if self.opts.gpu_timing && self.ts_next.get() + 2 <= ts.cap => {
+                let i = self.ts_next.get(); self.ts_next.set(i + 2); self.ts_used.borrow_mut().push((stage, i));
+                Some(wgpu::RenderPassTimestampWrites { query_set: &ts.qs, beginning_of_pass_write_index: Some(i), end_of_pass_write_index: Some(i + 1) })
+            }
+            _ => None };
         let mut p = enc.begin_render_pass(&wgpu::RenderPassDescriptor { label: None,
             color_attachments: &[Some(wgpu::RenderPassColorAttachment { view: target, resolve_target: None,
                 ops: wgpu::Operations { load: if clear { wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT) } else { wgpu::LoadOp::Load }, store: wgpu::StoreOp::Store } })],
-            depth_stencil_attachment: None, timestamp_writes: None, occlusion_query_set: None });
+            depth_stencil_attachment: None, timestamp_writes: tsw, occlusion_query_set: None });
         p.set_pipeline(pipe);
         p.set_bind_group(0, &bind, &[(slot * SLOT) as u32, (slot * SLOT) as u32]);
         let (x0, y0, x1, y1) = (corners[0].min(corners[2]).min(corners[4]).min(corners[6]).floor().max(0.0), corners[1].min(corners[3]).min(corners[5]).min(corners[7]).floor().max(0.0),
@@ -215,8 +343,20 @@ impl Engine {
         else { (Self::rect(0.0, y0 as f32, ATLAS.0 as f32, (y0 + LIGHT_H) as f32), [0.0, 1.0, 0.0]) }
     }
 
+    /// The atlas cells of slices `c0..c1` (columns, one slice row `row`) of `layer` on the page at canvas row `y0`: the memory rect and the same
+    /// fragCoord map `atlas_region` gives, so those pixels get exactly the coordinates (and so the values) the whole-page draw gives them.
+    fn slice_region(flip: bool, y0: u32, layer: u32, row: u32, c0: u32, c1: u32) -> ([f32; 8], [f32; 3]) {
+        let y = y0 + layer * LAYER_ROWS + row * CNY;
+        let m = if flip { ATLAS.1 - y - CNY } else { y };
+        (Self::rect((c0 * CNX) as f32, m as f32, (c1 * CNX) as f32, (m + CNY) as f32), if flip { [0.0, -1.0, ATLAS.1 as f32] } else { [0.0, 1.0, 0.0] })
+    }
+
     /// Render one frame of the protocol. `rebake`: bake the light grid (and its second page) into the atlas first (the first frame always does
     /// when `job.light`); `t_extra`: seconds since the bake, in sky time. Returns RGBA8 pixels, rows from the top.
+    ///
+    /// With `opts.bake_slices` N > 0 a rebake after the first one is spread: this call starts it (snapshot of `job.data`) and does N slices of
+    /// each page; every later call does the next N, and the one that finishes swaps the back atlas in. The frame keeps drawing from the old
+    /// atlas until then. `t_extra` should count from the call that asked for the rebake (the snapshot's time), as for an all-at-once bake.
     pub fn render(&mut self, job: &Job, rebake: bool, t_extra: f32) -> Result<(Vec<u8>, Timings)> {
         self.render_opt(job, rebake, t_extra, true)
     }
@@ -231,59 +371,135 @@ impl Engine {
     fn render_opt(&mut self, job: &Job, rebake: bool, t_extra: f32, read: bool) -> Result<(Vec<u8>, Timings)> {
         let mut tm = Timings::default();
         anyhow::ensure!(job.data.len() == 16, "data needs 16 floats");
-        let (w, h) = (job.pixels[0], job.pixels[1]);
-        let tile = wants_tile(&job.data);
-        tm.compile = self.pipeline(tile);
-        let pipe = self.pipes.remove(&tile).unwrap();
-        let r = self.render_inner(job, rebake, t_extra, &pipe, w, h, &mut tm, read);
-        self.pipes.insert(tile, pipe);
+        let r = self.render_inner(job, rebake, t_extra, &mut tm, read);
         r.map(|p| (p, tm))
     }
 
-    fn render_inner(&mut self, job: &Job, rebake: bool, t_extra: f32, pipe: &wgpu::RenderPipeline, w: u32, h: u32, tm: &mut Timings, read: bool) -> Result<Vec<u8>> {
+    /// Whole bake into the front atlas in one go (the first bake, a flip change, or `bake_slices` 0).
+    fn bake_all(&mut self, job: &Job, tile: bool, tm: &mut Timings, next: &dyn Fn() -> u64) {
         let flip = job.flip;
+        let (d1, d2) = (bake_data(&job.data, flip), bake_data2(&job.data, flip));
+        let (p1, p2) = (self.pipe(&d1, tile, &mut tm.compile), self.pipe(&d2, tile, &mut tm.compile));
+        let (atlas_v, noise_v) = (self.atlas_v.clone(), self.noise_v.clone());
+        let t = Instant::now();
+        let mut enc = self.dev.create_command_encoder(&Default::default());
+        // clear the whole atlas, then the light page, the noise copy and the second page go in over the clear
+        drop(enc.begin_render_pass(&wgpu::RenderPassDescriptor { label: None, color_attachments: &[Some(wgpu::RenderPassColorAttachment { view: &atlas_v, resolve_target: None,
+            ops: wgpu::Operations { load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT), store: wgpu::StoreOp::Store } })], depth_stencil_attachment: None, timestamp_writes: None, occlusion_query_set: None }));
+        let (c, m) = Self::atlas_region(flip, 0);
+        self.draw(&mut enc, &p1, &atlas_v, ATLAS, false, &noise_v, next(), &d1, c, m, 1);
+        self.submit_wait(enc, tm);
+        tm.light += t.elapsed().as_secs_f64() * 1000.0;
+        let t = Instant::now();
+        let mut enc = self.dev.create_command_encoder(&Default::default());
+        self.copy_noise(&mut enc, flip, false);
+        let (c, m) = Self::atlas_region(flip, PAGE2_ROW);
+        self.draw(&mut enc, &p2, &atlas_v, ATLAS, false, &noise_v, next(), &d2, c, m, 2);
+        self.submit_wait(enc, tm);
+        tm.page2 += t.elapsed().as_secs_f64() * 1000.0;
+        self.baked_flip = Some(flip);
+    }
+
+    /// The noise tile into the middle page of the front (or back) atlas.
+    fn copy_noise(&self, enc: &mut wgpu::CommandEncoder, flip: bool, back: bool) {
+        let m_noise = if flip { ATLAS.1 - 768 - LIGHT_H } else { 768 };
+        enc.copy_texture_to_texture(
+            wgpu::TexelCopyTextureInfo { texture: &self.noise, mip_level: 0, origin: wgpu::Origin3d::ZERO, aspect: wgpu::TextureAspect::All },
+            wgpu::TexelCopyTextureInfo { texture: if back { &self.back } else { &self.atlas }, mip_level: 0, origin: wgpu::Origin3d { x: 0, y: m_noise, z: 0 }, aspect: wgpu::TextureAspect::All },
+            wgpu::Extent3d { width: NOISE.0, height: NOISE.1, depth_or_array_layers: 1 });
+    }
+
+    /// Start a spread bake: clear the back atlas and put the noise tile in it.
+    fn bake_start(&mut self, job: &Job, tile: bool, tm: &mut Timings) {
+        let t = Instant::now();
+        let mut enc = self.dev.create_command_encoder(&Default::default());
+        drop(enc.begin_render_pass(&wgpu::RenderPassDescriptor { label: None, color_attachments: &[Some(wgpu::RenderPassColorAttachment { view: &self.back_v, resolve_target: None,
+            ops: wgpu::Operations { load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT), store: wgpu::StoreOp::Store } })], depth_stencil_attachment: None, timestamp_writes: None, occlusion_query_set: None }));
+        self.copy_noise(&mut enc, job.flip, true);
+        self.submit_wait(enc, tm);
+        tm.light += t.elapsed().as_secs_f64() * 1000.0;
+        self.bake = Some(Bake { next: 0, data: job.data.clone(), flip: job.flip, tile });
+    }
+
+    /// The next `bake_slices` slices of both pages into the back atlas; the last ones swap it in.
+    fn bake_advance(&mut self, tm: &mut Timings, next: &dyn Fn() -> u64) {
+        let (k0, data, flip, tile) = { let b = self.bake.as_ref().unwrap(); (b.next, b.data.clone(), b.flip, b.tile) };
+        let k1 = (k0 + self.opts.bake_slices.max(1)).min(SLICES);
+        let (d1, d2) = (bake_data(&data, flip), bake_data2(&data, flip));
+        let (p1, p2) = (self.pipe(&d1, tile, &mut tm.compile), self.pipe(&d2, tile, &mut tm.compile));
+        let noise_v = self.noise_v.clone(); let back_v = self.back_v.clone();
+        for (page, (y0, d, p, stage)) in [(0u32, &d1, &p1, 1usize), (PAGE2_ROW, &d2, &p2, 2usize)].into_iter().enumerate().map(|(i, x)| (i, x)) {
+            let _ = page;
+            let t = Instant::now();
+            let mut enc = self.dev.create_command_encoder(&Default::default());
+            let mut k = k0;
+            while k < k1 {                                  // runs of slices within one slice row are one rectangle
+                let row = k / CCOLS; let c0 = k % CCOLS;
+                let c1 = (k1 - row * CCOLS).min(CCOLS);
+                for layer in 0..2 {
+                    let (c, m) = Self::slice_region(flip, y0, layer, row, c0, c1);
+                    self.draw(&mut enc, p, &back_v, ATLAS, false, &noise_v, next(), d, c, m, stage);
+                }
+                k = row * CCOLS + c1;
+            }
+            self.submit_wait(enc, tm);
+            let ms = t.elapsed().as_secs_f64() * 1000.0;
+            if stage == 1 { tm.light += ms } else { tm.page2 += ms }
+        }
+        tm.slices = k1 - k0;
+        if k1 >= SLICES {
+            std::mem::swap(&mut self.atlas, &mut self.back); std::mem::swap(&mut self.atlas_v, &mut self.back_v);
+            self.baked_flip = Some(flip); self.bake = None;
+        } else { self.bake.as_mut().unwrap().next = k1; }
+    }
+
+    /// The front atlas as RGBA8 (1152 x 2304), for checks.
+    pub fn read_atlas(&self) -> Vec<u8> {
+        let (w, h) = ATLAS; let padded = (w * 4 + 255) / 256 * 256;
+        let rb = self.dev.create_buffer(&wgpu::BufferDescriptor { label: None, size: (padded * h) as u64, usage: wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST, mapped_at_creation: false });
+        let mut enc = self.dev.create_command_encoder(&Default::default());
+        enc.copy_texture_to_buffer(wgpu::TexelCopyTextureInfo { texture: &self.atlas, mip_level: 0, origin: wgpu::Origin3d::ZERO, aspect: wgpu::TextureAspect::All },
+            wgpu::TexelCopyBufferInfo { buffer: &rb, layout: wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(padded), rows_per_image: Some(h) } },
+            wgpu::Extent3d { width: w, height: h, depth_or_array_layers: 1 });
+        self.queue.submit([enc.finish()]);
+        let sl = rb.slice(..); sl.map_async(wgpu::MapMode::Read, |r| r.expect("map")); self.dev.poll(wgpu::PollType::Wait).ok();
+        let m = sl.get_mapped_range();
+        let mut px = vec![0u8; (w * h * 4) as usize];
+        for y in 0..h as usize { px[y * w as usize * 4..(y + 1) * w as usize * 4].copy_from_slice(&m[y * padded as usize..y * padded as usize + w as usize * 4]); }
+        px
+    }
+
+    fn render_inner(&mut self, job: &Job, rebake: bool, t_extra: f32, tm: &mut Timings, read: bool) -> Result<Vec<u8>> {
+        let (w, h) = (job.pixels[0], job.pixels[1]);
+        let flip = job.flip;
+        let tile = wants_tile(&job.data);
         let wants_light = job.light && light_request(&job.data);
-        let slot = std::cell::Cell::new(0u64);
+        let slot = Cell::new(0u64);
         let next = || { let s = slot.get(); slot.set(s + 1); s };
         let dummy = self.dummy_v.clone();
         let noise_v = self.noise_v.clone();
-        let atlas_v = self.atlas_v.clone();
         if wants_light {
             // noise tile alone, once (kept per flip and per build)
-            let t = Instant::now();
-            let nk = Some((flip, wants_tile(&job.data)));
+            let nk = Some((flip, tile));
             if self.noise_key != nk {
-                let mut enc = self.dev.create_command_encoder(&Default::default());
-                let map = if flip { [0.0, -1.0, NOISE.1 as f32] } else { [0.0, 1.0, 0.0] };
-                self.draw(&mut enc, pipe, &noise_v, NOISE, true, &dummy, next(), &noise_data(&bake_data(&job.data, flip)), Self::rect(0.0, 0.0, NOISE.0 as f32, NOISE.1 as f32), map);
-                self.submit_wait(enc);
-                self.noise_key = nk;
-                self.baked_flip = None;
-            }
-            tm.noise = t.elapsed().as_secs_f64() * 1000.0;
-            if rebake || self.baked_flip != Some(flip) {
+                let nd = noise_data(&bake_data(&job.data, flip));
+                let pn = self.pipe(&nd, tile, &mut tm.compile);
                 let t = Instant::now();
                 let mut enc = self.dev.create_command_encoder(&Default::default());
-                // clear the whole atlas, then the light page, the noise copy and the second page go in over the clear
-                drop(enc.begin_render_pass(&wgpu::RenderPassDescriptor { label: None, color_attachments: &[Some(wgpu::RenderPassColorAttachment { view: &atlas_v, resolve_target: None,
-                    ops: wgpu::Operations { load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT), store: wgpu::StoreOp::Store } })], depth_stencil_attachment: None, timestamp_writes: None, occlusion_query_set: None }));
-                let (c, m) = Self::atlas_region(flip, 0);
-                self.draw(&mut enc, pipe, &atlas_v, ATLAS, false, &noise_v, next(), &bake_data(&job.data, flip), c, m);
-                self.submit_wait(enc);
-                let mut enc = self.dev.create_command_encoder(&Default::default());
-                let m_noise = if flip { ATLAS.1 - 768 - LIGHT_H } else { 768 };
-                enc.copy_texture_to_texture(
-                    wgpu::TexelCopyTextureInfo { texture: &self.noise, mip_level: 0, origin: wgpu::Origin3d::ZERO, aspect: wgpu::TextureAspect::All },
-                    wgpu::TexelCopyTextureInfo { texture: &self.atlas, mip_level: 0, origin: wgpu::Origin3d { x: 0, y: m_noise, z: 0 }, aspect: wgpu::TextureAspect::All },
-                    wgpu::Extent3d { width: NOISE.0, height: NOISE.1, depth_or_array_layers: 1 });
-                {
-                    let (c, m) = Self::atlas_region(flip, PAGE2_ROW);
-                    self.draw(&mut enc, pipe, &atlas_v, ATLAS, false, &noise_v, next(), &bake_data2(&job.data, flip), c, m);
-                }
-                self.submit_wait(enc);
-                self.baked_flip = Some(flip);
-                tm.light = t.elapsed().as_secs_f64() * 1000.0;
+                let map = if flip { [0.0, -1.0, NOISE.1 as f32] } else { [0.0, 1.0, 0.0] };
+                self.draw(&mut enc, &pn, &noise_v, NOISE, true, &dummy, next(), &nd, Self::rect(0.0, 0.0, NOISE.0 as f32, NOISE.1 as f32), map, 0);
+                self.submit_wait(enc, tm);
+                self.noise_key = nk;
+                self.baked_flip = None; self.bake = None;
+                tm.noise = t.elapsed().as_secs_f64() * 1000.0;
             }
+            if self.baked_flip != Some(flip) {
+                self.bake_all(job, tile, tm, &next);          // nothing valid to draw from yet
+            } else if rebake {
+                if self.opts.bake_slices == 0 { self.bake = None; self.bake_all(job, tile, tm, &next); }
+                else { self.bake_start(job, tile, tm); }
+            }
+            if self.bake.is_some() { self.bake_advance(tm, &next); }
         }
         // the frame
         let need = match &self.frame { Some((fw, fh, _, _)) => (*fw, *fh) != (w, h), None => true };
@@ -293,19 +509,22 @@ impl Engine {
             self.frame = Some((w, h, t, v));
         }
         let frame_v = self.frame.as_ref().unwrap().3.clone();
+        let atlas_v = self.atlas_v.clone();                    // after a possible swap
         let fmap = if self.opts.frame_y_up { [0.0, -1.0, h as f32] } else { [0.0, 1.0, 0.0] };
-        let t = Instant::now();
         let fdata = if wants_light { frame_data(&job.data, flip, t_extra) } else { job.data.clone() };
+        let pf = self.pipe(&fdata, tile, &mut tm.compile);
+        let t = Instant::now();
         {
             let mut enc = self.dev.create_command_encoder(&Default::default());
             let tex = if wants_light { &atlas_v } else { &dummy };
-            self.draw(&mut enc, pipe, &frame_v, (w, h), true, tex, next(), &fdata, Self::rect(0.0, 0.0, w as f32, h as f32), fmap);
-            self.submit_wait(enc);
+            self.draw(&mut enc, &pf, &frame_v, (w, h), true, tex, next(), &fdata, Self::rect(0.0, 0.0, w as f32, h as f32), fmap, 3);
+            self.submit_wait(enc, tm);
         }
         tm.frame = t.elapsed().as_secs_f64() * 1000.0;
         // contrails: each segment's stroke rectangle, butt caps, in order, premultiplied over the frame
-        let t = Instant::now();
         if !job.contrails.is_empty() {
+            let pc = self.pipe(&job.contrails[0].data, tile, &mut tm.compile);
+            let t = Instant::now();
             let mut enc = self.dev.create_command_encoder(&Default::default());
             let ymem = |y: f32| if self.opts.frame_y_up { h as f32 - y } else { y };
             for c in &job.contrails {
@@ -318,11 +537,11 @@ impl Engine {
                 let s = next();
                 let tex = if wants_light { &atlas_v } else { &dummy };
                 // frame texture is the target and never bound for reading, so no conflict
-                self.draw(&mut enc, pipe, &frame_v, (w, h), false, tex, s, &c.data, corners, fmap);
+                self.draw(&mut enc, &pc, &frame_v, (w, h), false, tex, s, &c.data, corners, fmap, 4);
             }
-            self.submit_wait(enc);
+            self.submit_wait(enc, tm);
+            tm.contrails = t.elapsed().as_secs_f64() * 1000.0;
         }
-        tm.contrails = t.elapsed().as_secs_f64() * 1000.0;
         if !read { return Ok(Vec::new()); }
         // readback
         let t = Instant::now();

@@ -21,20 +21,32 @@ struct Args {
     #[arg(long)] compare: Option<PathBuf>,
     /// fragCoord y of the frame pass counts up from the bottom (the old shim; draws the sky upside down against Qt).
     #[arg(long)] y_up: bool,
+    /// Voxel slices baked per frame and page (0 = the whole light bake in one frame). A rebake after the first is spread over ceil(96/N) frames.
+    #[arg(long, default_value_t = 0)] bake_slices: u32,
+    /// One uber pipeline switching on the runtime mode (the old behaviour) instead of one pipeline per pass kind.
+    #[arg(long)] uber: bool,
+    /// Compile every pipeline each job needs up front (in parallel) and print the per-pipeline creation ms, before the first frame.
+    #[arg(long)] warm: bool,
+    /// Do not use GPU timestamp queries even if the adapter has them (wall clock only).
+    #[arg(long)] no_gpu_timing: bool,
+    /// Check that a spread bake (--bake-slices N, default 12) gives the same atlas and frame as the all-at-once bake, byte for byte.
+    #[arg(long)] verify_spread: bool,
 }
 
 fn main() -> Result<()> {
     let a = Args::parse();
     anyhow::ensure!(!a.jobs.is_empty(), "give at least one job.json");
     let mut eng = sky::Engine::new()?;
-    eng.opts.frame_y_up = a.y_up;
-    eprintln!("adapter: {}", eng.adapter);
+    eng.opts.frame_y_up = a.y_up; eng.opts.uber = a.uber; eng.opts.bake_slices = a.bake_slices; eng.opts.gpu_timing = !a.no_gpu_timing;
+    eprintln!("adapter: {}  timing: {}", eng.adapter, if eng.gpu_timing() { "GPU timestamp queries + wall clock" } else { "wall clock only (no TIMESTAMP_QUERY, or disabled)" });
     let multi = a.jobs.len() > 1;
     if multi { std::fs::create_dir_all(&a.out)?; }
     if let Some(c) = &a.compare { std::fs::create_dir_all(c)?; }
     for path in &a.jobs {
         let job: sky::Job = serde_json::from_str(&std::fs::read_to_string(path)?).with_context(|| format!("job json {}", path.display()))?;
         let name = if job.name.is_empty() { path.file_stem().unwrap().to_string_lossy().to_string() } else { job.name.clone() };
+        if a.warm { for (n, ms) in eng.warm(&job) { eprintln!("{name}: warm {n}: pipeline created in {ms:.0} ms"); } }
+        if a.verify_spread { verify(&mut eng, &job, &name, if a.bake_slices == 0 { 12 } else { a.bake_slices })?; continue; }
         let mut last = Vec::new();
         let mut tm = sky::Timings::default();
         for f in 0..a.frames {
@@ -43,7 +55,7 @@ fn main() -> Result<()> {
             let rebake = f == 0 || (a.rebake_every > 0 && f % a.rebake_every == 0);
             let since = if a.rebake_every > 0 { (f % a.rebake_every) as f32 * a.step } else { f as f32 * a.step };
             let (px, t) = eng.render(&j, rebake, since)?;
-            eprintln!("{name} frame {f}: noise {:.0} light {:.0} frame {:.0} contrails {:.0} readback {:.0} ms (pipeline {:.0} ms)", t.noise, t.light, t.frame, t.contrails, t.readback, t.compile);
+            eprintln!("{name} frame {f}: {}", t.line());
             last = px; tm = t;
         }
         let _ = tm;
@@ -75,5 +87,33 @@ fn main() -> Result<()> {
             }
         }
     }
+    Ok(())
+}
+
+/// Bake all at once, remember frame and atlas; rebake the same job spread over frames; compare both byte for byte.
+fn verify(eng: &mut sky::Engine, job: &sky::Job, name: &str, n: u32) -> Result<()> {
+    anyhow::ensure!(job.light, "{name}: cache off, nothing to verify");
+    let keep = eng.opts.bake_slices;
+    eng.opts.bake_slices = 0;
+    // fresh engine state for this job's flip/tile: the first render does the full bake (noise + atlas), then a forced all-at-once rebake is the reference
+    let (p0, t0) = eng.render(job, true, 0.0)?;
+    let (p0b, tb) = eng.render(job, true, 0.0)?;   // a second all-at-once rebake: the cost of a rebake without the noise tile
+    let a0 = eng.read_atlas();
+    eng.opts.bake_slices = n;
+    let mut worst = 0f64; let mut frames = 0; let mut tot = 0f64;
+    let (mut p1, mut tm) = eng.render(job, true, 0.0)?;
+    loop {
+        frames += 1; worst = worst.max(tm.light + tm.page2); tot += tm.light + tm.page2;
+        if !eng.baking() { break; }
+        let r = eng.render(job, false, 0.0)?; p1 = r.0; tm = r.1;
+        anyhow::ensure!(frames < 1000, "bake never finished");
+    }
+    let a1 = eng.read_atlas();
+    let diff = |x: &[u8], y: &[u8]| { let mut m = 0u8; let mut c = 0usize; for (p, q) in x.iter().zip(y) { let d = p.abs_diff(*q); if d > 0 { c += 1; m = m.max(d); } } (c, m) };
+    let (ca, ma) = diff(&a0, &a1); let (cf, mf) = diff(&p0, &p1); let _ = (p0b, t0);
+    let ref_bake = tb.light + tb.page2;
+    println!("{name}: spread bake {n} slices/frame/page over {frames} frames: atlas differs in {ca} bytes (max {ma}), frame differs in {cf} bytes (max {mf}) {}; bake wall per frame: worst {worst:.0} ms, mean {:.0} ms, all-at-once {ref_bake:.0} ms",
+        if ca == 0 && cf == 0 { "-> IDENTICAL" } else { "-> DIFFERENT" }, tot / frames as f64);
+    eng.opts.bake_slices = keep;
     Ok(())
 }
