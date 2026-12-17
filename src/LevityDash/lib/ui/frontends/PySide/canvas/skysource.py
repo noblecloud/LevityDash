@@ -432,6 +432,13 @@ class SkySource(QObject):
 					self._fresh = True
 					self.update()
 				self.inputs[name] = number
+		forced = os.environ.get('LEVITY_SKY_FORCE_COVER', '').strip()
+		if forced:  # a test aid: 'low,mid,high' as shares (0.6,0.2,0.3), so a clear day can still be benchmarked under cloud
+			try:
+				for name, share in zip(('low', 'mid', 'high'), (float(v) for v in forced.split(','))):
+					self.inputs[name] = share
+			except ValueError:
+				log.warning(f'LEVITY_SKY_FORCE_COVER={forced!r} is not low,mid,high as numbers; ignored')
 		if (az := sunAzimuth()) is not None:
 			self.sunAz = az
 		self._readAircraft()
