@@ -41,7 +41,7 @@ import sys
 import tempfile
 from pathlib import Path
 
-__all__ = ['PROTOCOL', 'serviceDir', 'socketName', 'lockPath', 'pack', 'Reader', 'FrameRing', 'FrameReader', 'servicePath', 'serviceCommand']
+__all__ = ['PROTOCOL', 'serviceDir', 'socketName', 'lockPath', 'pack', 'Reader', 'FrameRing', 'FrameReader', 'servicePath', 'wgpuServicePath', 'serviceCommand']
 
 PROTOCOL = 2  # 2: sessions (hello carries a `session` key; each keeps its own ground, accumulated sky and last picture)
 SLOTS = 3
@@ -87,9 +87,19 @@ def servicePath() -> Path:
 	return Path(__file__).with_name('skyservice.py')
 
 
+def wgpuServicePath() -> Path:
+	"""The Rust service (`tools/skyrender`, `skyserve`): `LEVITY_SKYRENDER_BIN`, else the release build in the repository."""
+	override = os.environ.get('LEVITY_SKYRENDER_BIN')
+	return Path(override).expanduser() if override else Path(__file__).resolve().parents[7] / 'tools' / 'skyrender' / 'target' / 'release' / 'skyserve'
+
+
 def serviceCommand(backend: str = 'rhi', idle: float = 0.0) -> list[str]:
 	"""The command that starts the service: the file run as a script with `-P`, so no package of this folder shadows anything and
-	`LevityDash` is imported only after the script has set its environment."""
+	`LevityDash` is imported only after the script has set its environment. With `LEVITY_SKY_BACKEND=wgpu` it is the Rust service
+	(`wgpuServicePath`) instead; it speaks this same protocol."""
+	if os.environ.get('LEVITY_SKY_BACKEND', '').strip().lower() == 'wgpu':
+		command = [str(wgpuServicePath())]
+		return command + ['--idle-exit', str(int(idle))] if idle > 0 else command
 	command = [sys.executable, '-P', str(servicePath()), '--backend', backend]
 	if idle > 0:
 		command += ['--idle-exit', str(int(idle))]

@@ -60,6 +60,13 @@ def test_the_socket_is_per_user_and_in_the_chosen_folder(monkeypatch):
 	monkeypatch.setenv('LEVITY_SKY_SERVICE_DIR', folder)
 	assert skywire.socketName() == os.path.join(folder, 'sky.sock')
 	assert skywire.serviceCommand('gl', 90)[-4:] == ['--backend', 'gl', '--idle-exit', '90']
+	monkeypatch.setenv('LEVITY_SKY_BACKEND', 'wgpu')  # the Rust service in tools/skyrender: same protocol, chosen only by this variable
+	monkeypatch.setenv('LEVITY_SKYRENDER_BIN', '/x/skyserve')
+	assert skywire.serviceCommand('rhi', 90) == ['/x/skyserve', '--idle-exit', '90'] and skywire.serviceCommand('rhi') == ['/x/skyserve']
+	monkeypatch.delenv('LEVITY_SKYRENDER_BIN')
+	assert skywire.wgpuServicePath().parts[-5:] == ('tools', 'skyrender', 'target', 'release', 'skyserve')
+	monkeypatch.setenv('LEVITY_SKY_BACKEND', 'rhi')
+	assert skywire.serviceCommand('gl', 90)[0] != '/x/skyserve'
 
 
 def test_host_choice(caplog):

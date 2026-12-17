@@ -1045,6 +1045,7 @@ dependencies = [
  "clap",
  "glyphon",
  "image",
+ "libc",
  "memmap2",
  "pollster",
  "serde",

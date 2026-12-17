@@ -68,3 +68,37 @@ sub-pixel phase per frame and rebuilds the rest from a persistent full-resolutio
 
 Results (llvmpipe, 640x400, steady-state frame pass; see `perf-1217.md` in the project files for the full table): about 0.3x the full frame pass,
 mean abs diff to a full render at the same time 0.9-1.6/255 (blend 0.25), 0.08/255 when the sky is static.
+
+## `skyserve`: the engine as the app's sky service (drop-in)
+
+`target/release/skyserve` speaks protocol 2 of `canvas/skywire.py` on the same socket (`<user cache dir>/sky/sky.sock`, or `LEVITY_SKY_SERVICE_DIR`; the
+`sky.lock` flock is shared with the Python service, so only one of them runs per user) and writes the same file-backed frame rings
+(`frames-<pid>-wgpu-<sky|trails>-<gen>.bin`, 3 slots, 16 byte slot headers, generations). The unmodified `SkyServiceClient` talks to it.
+
+    cargo build --release                       # skyserve, skyjob, ...
+    LEVITY_SKY_BACKEND=wgpu LevityDash          # the app: serviceCommand() launches skyserve instead of skyservice.py
+    # LEVITY_SKYRENDER_BIN=/path/skyserve       # default tools/skyrender/target/release/skyserve in the repo
+    skyserve [--idle-exit S] [--reproject [2|4]] [--bake-slices N] [--no-gpu-timing]
+
+Env: `LEVITY_SKYRENDER_REPROJECT=1|2|4` (reprojection, default off), `LEVITY_SKYRENDER_BAKE_SLICES` (default 12; 0 bakes whole), `LEVITY_CLOUD_LIGHT_INTERVAL`
+(60), `LEVITY_SKY_SESSION_IDLE` (600), `LEVITY_CLOUD_GPU_LOG=1` (per-minute averages), `LEVITY_SKYRENDER_NO_WARM`. Default behaviour of the app is unchanged without
+`LEVITY_SKY_BACKEND=wgpu` (only `skywire.serviceCommand` looks at it; the supervisor's `sky` child uses it too since it calls `serviceCommand`). There is no `[Sky]` config option yet.
+
+What it does as `skyservice.py` does: `hello`/`started` (the engine, one `wgpu::Device`, comes up on a thread; clients get `started`), `sky` jobs (ground upload and
+`groundKey` cache with `need-ground`; ground composited under the frame on the GPU; `clouds-accumulate` lerp over the session's previous picture; frame ring with
+`timings` render/readback/ring/light/noise/page2/frame/composite/compile/gpu-*), `trails` (segments rescaled as `RhiWorker._scaled` does and stroked into a transparent
+box-sized target, no sky; `origin`, `segments` timings), sessions by the hello `session` (one `Engine` each: atlas, noise tile, frame, history, ground, accumulated sky, last
+picture; they share the device and the pipeline cache; idle sessions freed; warm reconnect hands the last picture over through the ring), `ground-cpu` (accepted, ignored),
+`quit`, `failed {reason}` (no adapter, a panic, a render error). The light policy is ported (`src/serve/policy.rs`: `lightKey`, `rebakeDue`, MIN_REBAKE, LIGHT_INTERVAL,
+unit tests): a changed structure (view, flags, types) bakes the whole atlas in one frame; a weather change bakes spread over `--bake-slices` slices a frame and the frame keeps
+drawing from the old atlas, with the age counted from the bake's request, until the new one swaps in.
+
+Differences from the Python service: a request replaced in the queue by a newer one of the same window is answered `busy` (the Python one only does that for another client;
+the real client never double-sends); `ground-cpu` does nothing; frames report `backend: wgpu`.
+
+Check: `VK_ICD_FILENAMES=/usr/share/vulkan/icd.d/lvp_icd.json QT_QPA_PLATFORM=offscreen python src/LevityDash/devtools/sky_service_wgpu_check.py [--reproject]` (real client spawning
+the binary, the 11 jobs vs the Qt PNGs, accumulate, sessions, reconnect, trails box, ring generation, `need-ground`/`busy` over a raw socket, spread bake, reprojection).
+Note a cache frame that does not rebake draws the old atlas at its age (the contrail jobs t20/t40 share t00's weather), so it differs from Qt's fresh-baked reference by design.
+
+**Windows**: the app's `QLocalSocket` is a named pipe (`\\.\pipe\...`); `skyserve` listens on Unix sockets only (`cfg(unix)`). TODO in `skyserve.rs`: a `cfg(windows)` listener
+over `CreateNamedPipeW` (or the `interprocess` crate), with `socketName()`'s pipe name. The protocol and mmap rings are portable.
