@@ -487,7 +487,7 @@ fn clean_stale(dir: &std::path::Path) {
         let name = e.file_name().to_string_lossy().to_string();
         if !(name.starts_with("frames-") && name.ends_with(".bin")) { continue; }
         let pid = name.split('-').nth(1).and_then(|p| p.parse::<i32>().ok());
-        let dead = match pid { Some(p) => unsafe { libc::kill(p, 0) != 0 && *libc::__errno_location() == libc::ESRCH }, None => true };
+        let dead = match pid { Some(p) => unsafe { libc::kill(p, 0) != 0 && std::io::Error::last_os_error().raw_os_error() == Some(libc::ESRCH) }, None => true };
         if dead { let _ = std::fs::remove_file(e.path()); }
     }
 }
