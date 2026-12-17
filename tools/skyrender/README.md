@@ -43,3 +43,28 @@ contrails:[{data:[16], width, a:[x,y], b:[x,y]}], reference:"path.png"}`. Parity
 for all ten jobs (cache off or on, the three contrail frames; differences are llvmpipe float rounding); `flip: true` gives the same picture.
 The ring process (`skyrender`) draws through the same engine: it rebakes when the app writes a parameter block and after 60 s; contrail
 strokes and the host's rebake policy (`rebakeDue`) are not on the ring yet.
+
+### Temporal reprojection of the frame pass (`--reproject`, off by default)
+
+The frame pass (the cloud march, mode 0/2) dominates (100-490 ms at 640x400 on the 2014 MBP). `skyjob --reproject [--phases 4|2]` marches only one
+sub-pixel phase per frame and rebuilds the rest from a persistent full-resolution history. Without the flag nothing changes: the Qt parity
+(0.0006-0.0025/255) and `--verify-spread` IDENTICAL are as before. `clouds.frag` is **not** edited.
+
+- **March**: into a (w/2 x h/2) target (`--phases 4`, 2x2 checkerboard, visited (0,0) (1,1) (1,0) (0,1)) or (w/2 x h) (`--phases 2`, columns).
+  The pass block of the shim got a fifth vec4 `pph` = (sx, sy, ox, oy); `fragCoord = s * (gl_FragCoord - 0.5) + 0.5 + o`, so target pixel (i,j)
+  is the picture pixel (2i+ox, 2j+oy) and data1.xy stays the full resolution (uv maths untouched). The identity (1,1,0,0) returns `gl_FragCoord` exactly.
+- **Resolve** (small WGSL pass, `sky.rs` `RESOLVE`): pixels of the active phase take the new sample; the others take the history (zero motion
+  compensation), clamped to the min/max of the surrounding new samples +- `--reproject-eps` (2/255, covers the shader's per-frame grain), then mixed
+  `--reproject-blend` (0.25) towards the interpolated new samples. It writes two targets: the next history (ping-pong) and the frame.
+- **Contrails** are stroked after the resolve onto the frame only; the history never contains them.
+- **Reset** (one full march, copied into the history): first frame, size/phase change, `--reproject-reset N` / `Engine::reproject_reset()`, a new atlas
+  (bake finished or swapped), or any change of the job's sky parameters other than the clock (data4.w) and the bake age. A moving host changing wind,
+  sun, cover or flags therefore resets by itself.
+- No wind-shift compensation: with 1 s steps (and 5 s) the clamp alone keeps the error at 1-2/255, which comes mostly from cloud edges shimmering
+  with sky time rather than from drift. Add a shift only if lev shows streaking at edges.
+
+    skyjob jobs/cumulus-cache.json --reproject --reproject-diff --frames 8 --step 1 --out o.png --compare cmp/
+    # --reproject-diff renders a normal frame at the same sky time after each frame and prints the mean abs diff; cmp/ gets <name>-reproject.png (reprojected | full | diff x4)
+
+Results (llvmpipe, 640x400, steady-state frame pass; see `perf-1217.md` in the project files for the full table): about 0.3x the full frame pass,
+mean abs diff to a full render at the same time 0.9-1.6/255 (blend 0.25), 0.08/255 when the sky is static.

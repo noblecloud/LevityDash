@@ -17,16 +17,18 @@ const SLOT: u64 = 512;  // data1..4 at 0, the pass block at 256 (uniform offsets
 /// naga wants a separate texture and sampler, so `tex` is a macro that builds the combined sampler where it is used.
 /// fragCoord is the picture pixel the fragment belongs to, worked out from gl_FragCoord per pass (`map`: x origin,
 /// y sign, y offset), so a sub-rectangle of the atlas sees the same coordinates Qt's canvas does.
+/// `pph` (sx, sy, ox, oy) is the reprojection phase: a target pixel (i, j) stands for the picture pixel (sx*i + ox, sy*j + oy); (1,1,0,0) is the identity
+/// (gl_FragCoord comes back bit for bit, so output without `--reproject` is unchanged) and the shader's data1.xy stays the full resolution.
 const SHIM: &str = r#"#version 450
 #define TAU 6.28318530718
 #define SQRT2 1.41421356237
 layout(location = 0) out vec4 fragColor;
 layout(std140, set = 0, binding = 0) uniform Params { vec4 data1; vec4 data2; vec4 data3; vec4 data4; };
-layout(std140, set = 0, binding = 1) uniform Pass { vec4 pc0; vec4 pc1; vec4 ptgt; vec4 pmap; };
+layout(std140, set = 0, binding = 1) uniform Pass { vec4 pc0; vec4 pc1; vec4 ptgt; vec4 pmap; vec4 pph; };
 layout(set = 0, binding = 2) uniform texture2D tex_t;
 layout(set = 0, binding = 3) uniform sampler tex_s;
 #define tex sampler2D(tex_t, tex_s)
-#define fragCoord vec2(gl_FragCoord.x - pmap.x, pmap.y * gl_FragCoord.y + pmap.z)
+#define fragCoord vec2(pph.x * (gl_FragCoord.x - 0.5) + 0.5 + pph.z - pmap.x, pmap.y * (pph.y * (gl_FragCoord.y - 0.5) + 0.5 + pph.w) + pmap.z)
 const float globalAlpha = 1.0;
 "#;
 
@@ -61,7 +63,9 @@ pub const STAGES: [&str; 5] = ["noise", "light", "page2", "frame", "contrails"];
 /// the stage's render passes (`gpu_ok`; otherwise `gpu` stays 0 and the wall clock is all there is).
 #[derive(Default, Clone, Debug)]
 pub struct Timings { pub noise: f64, pub light: f64, pub page2: f64, pub frame: f64, pub contrails: f64, pub readback: f64, pub compile: f64,
-                     pub gpu: [f64; 5], pub gpu_ok: bool, pub slices: u32 }
+                     pub gpu: [f64; 5], pub gpu_ok: bool, pub slices: u32,
+                     /// `""` without reprojection, `"reset"` for a full frame into the history, `"phase n/m"` for a reprojected frame.
+                     pub repro: String }
 impl Timings {
     pub fn wall(&self) -> [f64; 5] { [self.noise, self.light, self.page2, self.frame, self.contrails] }
     /// The largest single stage this frame (wall), what one frame's pass costs the UI thread at worst.
@@ -72,7 +76,8 @@ impl Timings {
             if w[i] == 0.0 && self.gpu[i] == 0.0 { continue; }
             if self.gpu_ok { s += &format!("{} {:.0} (gpu {:.1}) ", STAGES[i], w[i], self.gpu[i]); } else { s += &format!("{} {:.0} ", STAGES[i], w[i]); }
         }
-        format!("{}readback {:.0} ms [{}] (pipelines {:.0} ms)", s, self.readback, if self.gpu_ok { "wall=submit+wait, gpu=timestamp queries" } else { "wall=submit+wait only, no timestamp queries" }, self.compile)
+        let rp = if self.repro.is_empty() { String::new() } else { format!("[reproject {}] ", self.repro) };
+        format!("{}{}readback {:.0} ms [{}] (pipelines {:.0} ms)", rp, s, self.readback, if self.gpu_ok { "wall=submit+wait, gpu=timestamp queries" } else { "wall=submit+wait only, no timestamp queries" }, self.compile)
     }
 }
 
@@ -80,8 +85,69 @@ impl Timings {
 /// match to 0.001/255) = rows from the top; `true` = y up (the old shim's `data1.y - gl_FragCoord.y`, which draws the sky upside down).
 /// `uber`: one pipeline with the runtime mode switch (the old behaviour) instead of one per mode. `bake_slices`: voxel slices baked per
 /// frame and page (0: the whole bake in one frame). `gpu_timing`: use timestamp queries when the device has them.
-pub struct Options { pub frame_y_up: bool, pub uber: bool, pub bake_slices: u32, pub gpu_timing: bool }
-impl Default for Options { fn default() -> Self { Self { frame_y_up: false, uber: false, bake_slices: 0, gpu_timing: true } } }
+///
+/// `reproject`: temporal reprojection of the frame pass (see `Reproject`); `None` = a full frame march every call, as before.
+pub struct Options { pub frame_y_up: bool, pub uber: bool, pub bake_slices: u32, pub gpu_timing: bool, pub reproject: Option<Reproject> }
+impl Default for Options { fn default() -> Self { Self { frame_y_up: false, uber: false, bake_slices: 0, gpu_timing: true, reproject: None } } }
+
+/// Temporal reprojection of the frame pass: each call marches only one of `phases` (4: the 2x2 checkerboard, a w/2 x h/2 target whose pixel
+/// (i,j) is picture pixel (2i+ox, 2j+oy); 2: w/2 x h, columns) sub-pixel phases; the resolve pass writes those samples in place and takes the
+/// other pixels from the history (zero motion compensation), clamped to the min/max of the surrounding new samples +- `eps` (0..1 units) and mixed
+/// `blend` (0..1) of the way towards the interpolated new samples. The first frame, a size/phase change, a changed bake (atlas generation),
+/// a changed sky parameter other than the clock, or `Engine::reproject_reset` marches one full frame into the history instead.
+#[derive(Clone, Copy, Debug)]
+pub struct Reproject { pub phases: u32, pub blend: f32, pub eps: f32 }
+impl Default for Reproject { fn default() -> Self { Self { phases: 4, blend: 0.25, eps: 2.0 / 255.0 } } }
+impl Reproject {
+    /// (sx, sy) subsampling and the phase offsets in the order they are visited (the last two of 4 are the off-diagonal ones, so the
+    /// frames in between never repeat a row or column).
+    pub fn lattice(&self) -> ((u32, u32), &'static [(u32, u32)]) {
+        if self.phases == 2 { ((2, 1), &[(0, 0), (1, 0)]) } else { ((2, 2), &[(0, 0), (1, 1), (1, 0), (0, 1)]) }
+    }
+}
+
+const RESOLVE: &str = r#"
+struct R { a: vec4<f32>, b: vec4<f32> };
+@group(0) @binding(0) var<uniform> r: R;
+@group(0) @binding(1) var newt: texture_2d<f32>;
+@group(0) @binding(2) var hist: texture_2d<f32>;
+@vertex fn vs(@builtin(vertex_index) i: u32) -> @builtin(position) vec4<f32> {
+    let p = vec2<f32>(f32((i << 1u) & 2u), f32(i & 2u));
+    return vec4<f32>(p * 2.0 - 1.0, 0.0, 1.0);
+}
+struct O { @location(0) h: vec4<f32>, @location(1) f: vec4<f32> };
+fn pm(a: i32, s: i32) -> i32 { return ((a % s) + s) % s; }
+@fragment fn fs(@builtin(position) pos: vec4<f32>) -> O {
+    let X = vec2<i32>(pos.xy);
+    let s = vec2<i32>(r.a.xy);
+    let o = vec2<i32>(r.a.zw);
+    let d = X - o;
+    let m = vec2<i32>(pm(d.x, s.x), pm(d.y, s.y));
+    let l0 = (d - m) / s;
+    let q = vec2<i32>(r.b.zw) - vec2<i32>(1);
+    let c0 = clamp(l0, vec2<i32>(0), q);
+    let c1 = clamp(l0 + vec2<i32>(select(0, 1, m.x > 0), select(0, 1, m.y > 0)), vec2<i32>(0), q);
+    let n00 = textureLoad(newt, c0, 0);
+    var out = n00;
+    if (m.x != 0 || m.y != 0) {
+        let n10 = textureLoad(newt, vec2<i32>(c1.x, c0.y), 0);
+        let n01 = textureLoad(newt, vec2<i32>(c0.x, c1.y), 0);
+        let n11 = textureLoad(newt, c1, 0);
+        let mn = min(min(n00, n10), min(n01, n11)) - vec4<f32>(r.b.y);
+        let mx = max(max(n00, n10), max(n01, n11)) + vec4<f32>(r.b.y);
+        let hc = clamp(textureLoad(hist, X, 0), mn, mx);
+        let w = vec2<f32>(m) / vec2<f32>(s);
+        let nb = mix(mix(n00, n10, w.x), mix(n01, n11, w.x), w.y);
+        out = mix(hc, nb, r.b.x);
+    }
+    return O(out, out);
+}
+"#;
+
+/// History of the reprojected frame: two full-resolution textures (read one, write the other, swap) and the quarter-resolution march target.
+struct Hist { w: u32, h: u32, cur: wgpu::Texture, cur_v: wgpu::TextureView, nxt: wgpu::Texture, nxt_v: wgpu::TextureView, q: (u32, u32), q_v: wgpu::TextureView,
+              key: Vec<f32>, gen: u64, phases: u32, idx: usize }
+struct ResolvePipe { pipe: wgpu::RenderPipeline, bgl: wgpu::BindGroupLayout, ubuf: wgpu::Buffer }
 
 /// Compiles and caches one pipeline per (mode, NOISE_TILE). Cheap to clone (all handles), so a background thread can fill the same cache
 /// the engine reads: `get` of a key someone else is compiling waits for that one instead of compiling twice.
@@ -143,6 +209,7 @@ pub struct Engine {
     pub baked_flip: Option<bool>,
     ts: Option<Ts>, ts_next: Cell<u32>, ts_used: RefCell<Vec<(usize, u32)>>,
     bake: Option<Bake>,
+    hist: Option<Hist>, resolve: Option<ResolvePipe>, hist_reset: bool, atlas_gen: u64,
 }
 
 fn mk_tex(dev: &wgpu::Device, w: u32, h: u32, usage: wgpu::TextureUsages) -> (wgpu::Texture, wgpu::TextureView) {
@@ -240,7 +307,8 @@ impl Engine {
         } else { None };
         let comp = Compiler { dev: dev.clone(), vs, layout, pipes: Default::default() };
         Ok(Self { dev, queue, adapter: name, opts: Options::default(), comp, bgl, samp, ubuf, slots, atlas, atlas_v, back, back_v, noise, noise_v, dummy_v,
-                  noise_key: None, frame: None, readback: None, baked_flip: None, ts, ts_next: Cell::new(0), ts_used: RefCell::new(Vec::new()), bake: None })
+                  noise_key: None, frame: None, readback: None, baked_flip: None, ts, ts_next: Cell::new(0), ts_used: RefCell::new(Vec::new()), bake: None,
+                  hist: None, resolve: None, hist_reset: false, atlas_gen: 0 })
     }
 
     /// Whether GPU timestamps will be taken (device has the feature and `opts.gpu_timing`).
@@ -272,19 +340,20 @@ impl Engine {
         *compile += ms; p
     }
 
-    fn write_slot(&self, slot: u64, data: &[f32], corners: [f32; 8], tgt: (u32, u32), map: [f32; 3]) {
-        let mut v = [0f32; 80];
+    fn write_slot(&self, slot: u64, data: &[f32], corners: [f32; 8], tgt: (u32, u32), map: [f32; 3], ph: [f32; 4]) {
+        let mut v = [0f32; 84];
         v[..16].copy_from_slice(&data[..16]);
         v[64..72].copy_from_slice(&corners);
         v[72] = tgt.0 as f32; v[73] = tgt.1 as f32;
         v[76] = map[0]; v[77] = map[1]; v[78] = map[2];
+        v[80..84].copy_from_slice(&ph);
         self.queue.write_buffer(&self.ubuf, slot * SLOT, bytemuck::cast_slice(&v));
     }
 
     fn bind(&self, tex: &wgpu::TextureView) -> wgpu::BindGroup {
         self.dev.create_bind_group(&wgpu::BindGroupDescriptor { label: None, layout: &self.bgl, entries: &[
             wgpu::BindGroupEntry { binding: 0, resource: wgpu::BindingResource::Buffer(wgpu::BufferBinding { buffer: &self.ubuf, offset: 0, size: wgpu::BufferSize::new(64) }) },
-            wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::Buffer(wgpu::BufferBinding { buffer: &self.ubuf, offset: 256, size: wgpu::BufferSize::new(64) }) },
+            wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::Buffer(wgpu::BufferBinding { buffer: &self.ubuf, offset: 256, size: wgpu::BufferSize::new(80) }) },
             wgpu::BindGroupEntry { binding: 2, resource: wgpu::BindingResource::TextureView(tex) },
             wgpu::BindGroupEntry { binding: 3, resource: wgpu::BindingResource::Sampler(&self.samp) } ] })
     }
@@ -316,14 +385,24 @@ impl Engine {
     /// One draw of the shader into `rect` (x0,y0,x1,y1 in memory pixels of the target) with the given fragCoord map. `stage` indexes `STAGES`.
     fn draw(&self, enc: &mut wgpu::CommandEncoder, pipe: &wgpu::RenderPipeline, target: &wgpu::TextureView, tsize: (u32, u32), clear: bool, tex: &wgpu::TextureView,
             slot: u64, data: &[f32], corners: [f32; 8], map: [f32; 3], stage: usize) {
-        self.write_slot(slot, data, corners, tsize, map);
-        let bind = self.bind(tex);
-        let tsw = match &self.ts {
+        self.draw_ph(enc, pipe, target, tsize, clear, tex, slot, data, corners, map, [1.0, 1.0, 0.0, 0.0], stage)
+    }
+
+    fn ts_writes(&self, stage: usize) -> Option<wgpu::RenderPassTimestampWrites<'_>> {
+        match &self.ts {
             Some(ts) if self.opts.gpu_timing && self.ts_next.get() + 2 <= ts.cap => {
                 let i = self.ts_next.get(); self.ts_next.set(i + 2); self.ts_used.borrow_mut().push((stage, i));
                 Some(wgpu::RenderPassTimestampWrites { query_set: &ts.qs, beginning_of_pass_write_index: Some(i), end_of_pass_write_index: Some(i + 1) })
             }
-            _ => None };
+            _ => None }
+    }
+
+    /// `draw` with a reprojection phase `ph` (sx, sy, ox, oy): target pixel (i,j) is picture pixel (sx*i+ox, sy*j+oy).
+    fn draw_ph(&self, enc: &mut wgpu::CommandEncoder, pipe: &wgpu::RenderPipeline, target: &wgpu::TextureView, tsize: (u32, u32), clear: bool, tex: &wgpu::TextureView,
+            slot: u64, data: &[f32], corners: [f32; 8], map: [f32; 3], ph: [f32; 4], stage: usize) {
+        self.write_slot(slot, data, corners, tsize, map, ph);
+        let bind = self.bind(tex);
+        let tsw = self.ts_writes(stage);
         let mut p = enc.begin_render_pass(&wgpu::RenderPassDescriptor { label: None,
             color_attachments: &[Some(wgpu::RenderPassColorAttachment { view: target, resolve_target: None,
                 ops: wgpu::Operations { load: if clear { wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT) } else { wgpu::LoadOp::Load }, store: wgpu::StoreOp::Store } })],
@@ -397,7 +476,7 @@ impl Engine {
         self.draw(&mut enc, &p2, &atlas_v, ATLAS, false, &noise_v, next(), &d2, c, m, 2);
         self.submit_wait(enc, tm);
         tm.page2 += t.elapsed().as_secs_f64() * 1000.0;
-        self.baked_flip = Some(flip);
+        self.baked_flip = Some(flip); self.atlas_gen += 1;
     }
 
     /// The noise tile into the middle page of the front (or back) atlas.
@@ -449,8 +528,89 @@ impl Engine {
         tm.slices = k1 - k0;
         if k1 >= SLICES {
             std::mem::swap(&mut self.atlas, &mut self.back); std::mem::swap(&mut self.atlas_v, &mut self.back_v);
-            self.baked_flip = Some(flip); self.bake = None;
+            self.baked_flip = Some(flip); self.bake = None; self.atlas_gen += 1;
         } else { self.bake.as_mut().unwrap().next = k1; }
+    }
+
+    /// Forget the reprojection history: the next frame marches in full (as after a bake change).
+    pub fn reproject_reset(&mut self) { self.hist_reset = true; }
+
+    fn resolve_pipe(&mut self) -> &ResolvePipe {
+        if self.resolve.is_none() {
+            let sm = self.dev.create_shader_module(wgpu::ShaderModuleDescriptor { label: Some("resolve"), source: wgpu::ShaderSource::Wgsl(RESOLVE.into()) });
+            let tx = |b: u32| wgpu::BindGroupLayoutEntry { binding: b, visibility: wgpu::ShaderStages::FRAGMENT, count: None,
+                ty: wgpu::BindingType::Texture { sample_type: wgpu::TextureSampleType::Float { filterable: false }, view_dimension: wgpu::TextureViewDimension::D2, multisampled: false } };
+            let bgl = self.dev.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor { label: None, entries: &[
+                wgpu::BindGroupLayoutEntry { binding: 0, visibility: wgpu::ShaderStages::FRAGMENT, count: None,
+                    ty: wgpu::BindingType::Buffer { ty: wgpu::BufferBindingType::Uniform, has_dynamic_offset: false, min_binding_size: None } }, tx(1), tx(2)] });
+            let layout = self.dev.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor { label: None, bind_group_layouts: &[&bgl], push_constant_ranges: &[] });
+            let tgt = || Some(wgpu::ColorTargetState { format: wgpu::TextureFormat::Rgba8Unorm, blend: None, write_mask: wgpu::ColorWrites::ALL });
+            let pipe = self.dev.create_render_pipeline(&wgpu::RenderPipelineDescriptor { label: None, layout: Some(&layout),
+                vertex: wgpu::VertexState { module: &sm, entry_point: Some("vs"), compilation_options: Default::default(), buffers: &[] },
+                fragment: Some(wgpu::FragmentState { module: &sm, entry_point: Some("fs"), compilation_options: Default::default(), targets: &[tgt(), tgt()] }),
+                primitive: Default::default(), depth_stencil: None, multisample: Default::default(), multiview: None, cache: None });
+            let ubuf = self.dev.create_buffer(&wgpu::BufferDescriptor { label: None, size: 32, usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST, mapped_at_creation: false });
+            self.resolve = Some(ResolvePipe { pipe, bgl, ubuf });
+        }
+        self.resolve.as_ref().unwrap()
+    }
+
+    /// The frame pass with temporal reprojection (see `Reproject`): a full march into the history on a reset, otherwise one phase marched at
+    /// 1/phases of the pixels and resolved against the history. Leaves the picture (without contrails) in `self.frame`.
+    fn frame_reprojected(&mut self, rp: Reproject, pf: &wgpu::RenderPipeline, jdata: &[f32], fdata: &[f32], tex: &wgpu::TextureView, w: u32, h: u32, wants_light: bool,
+                         tm: &mut Timings, next: &dyn Fn() -> u64) {
+        use wgpu::TextureUsages as U;
+        let ((sx, sy), seq) = rp.lattice();
+        // what invalidates the history: anything in the job's sky parameters but the clock (data4.w) and the age part of data1.z (the f32 of wisp + 4*age is too coarse to compare); the atlas contents
+        let mut key = jdata.to_vec(); key[15] = 0.0; key[2] = key[2] % 4.0;
+        let frame_v = self.frame.as_ref().unwrap().3.clone();
+        let fresh = match &self.hist { Some(hs) => hs.w != w || hs.h != h || hs.key != key || hs.gen != self.atlas_gen || hs.phases != rp.phases, None => true } || self.hist_reset;
+        if self.hist.as_ref().map(|hs| (hs.w, hs.h, hs.phases)) != Some((w, h, rp.phases)) {
+            let us = U::RENDER_ATTACHMENT | U::TEXTURE_BINDING | U::COPY_SRC | U::COPY_DST;
+            let (cur, cur_v) = mk_tex(&self.dev, w, h, us); let (nxt, nxt_v) = mk_tex(&self.dev, w, h, us);
+            let q = ((w + sx - 1) / sx, (h + sy - 1) / sy);
+            let (_qt, q_v) = mk_tex(&self.dev, q.0, q.1, U::RENDER_ATTACHMENT | U::TEXTURE_BINDING);
+            self.hist = Some(Hist { w, h, cur, cur_v, nxt, nxt_v, q, q_v, key: key.clone(), gen: self.atlas_gen, phases: rp.phases, idx: 0 });
+        }
+        let _ = wants_light;
+        let mut enc = self.dev.create_command_encoder(&Default::default());
+        if fresh {
+            self.draw(&mut enc, pf, &frame_v, (w, h), true, tex, next(), fdata, Self::rect(0.0, 0.0, w as f32, h as f32), [0.0, 1.0, 0.0], 3);
+            let hs = self.hist.as_mut().unwrap();
+            enc.copy_texture_to_texture(
+                wgpu::TexelCopyTextureInfo { texture: &self.frame.as_ref().unwrap().2, mip_level: 0, origin: wgpu::Origin3d::ZERO, aspect: wgpu::TextureAspect::All },
+                wgpu::TexelCopyTextureInfo { texture: &hs.cur, mip_level: 0, origin: wgpu::Origin3d::ZERO, aspect: wgpu::TextureAspect::All },
+                wgpu::Extent3d { width: w, height: h, depth_or_array_layers: 1 });
+            hs.key = key; hs.gen = self.atlas_gen; hs.idx = 1 % seq.len();
+            self.hist_reset = false;
+            tm.repro = "reset".into();
+            self.submit_wait(enc, tm);
+            return;
+        }
+        let (idx, q, q_v, cur_v, nxt_v) = { let hs = self.hist.as_ref().unwrap(); (hs.idx, hs.q, hs.q_v.clone(), hs.cur_v.clone(), hs.nxt_v.clone()) };
+        let (ox, oy) = seq[idx];
+        self.draw_ph(&mut enc, pf, &q_v, q, true, tex, next(), fdata, Self::rect(0.0, 0.0, q.0 as f32, q.1 as f32), [0.0, 1.0, 0.0], [sx as f32, sy as f32, ox as f32, oy as f32], 3);
+        // resolve: new samples in place, the rest from the history, into the next history and the frame
+        let (blend, eps) = (rp.blend, rp.eps);
+        self.resolve_pipe();
+        let rs = self.resolve.as_ref().unwrap();
+        self.queue.write_buffer(&rs.ubuf, 0, bytemuck::cast_slice(&[sx as f32, sy as f32, ox as f32, oy as f32, blend, eps, q.0 as f32, q.1 as f32]));
+        let bind = self.dev.create_bind_group(&wgpu::BindGroupDescriptor { label: None, layout: &rs.bgl, entries: &[
+            wgpu::BindGroupEntry { binding: 0, resource: rs.ubuf.as_entire_binding() },
+            wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::TextureView(&q_v) },
+            wgpu::BindGroupEntry { binding: 2, resource: wgpu::BindingResource::TextureView(&cur_v) }] });
+        {
+            let ops = wgpu::Operations { load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT), store: wgpu::StoreOp::Store };
+            let mut p = enc.begin_render_pass(&wgpu::RenderPassDescriptor { label: None, color_attachments: &[
+                Some(wgpu::RenderPassColorAttachment { view: &nxt_v, resolve_target: None, ops }), Some(wgpu::RenderPassColorAttachment { view: &frame_v, resolve_target: None, ops })],
+                depth_stencil_attachment: None, timestamp_writes: self.ts_writes(3), occlusion_query_set: None });
+            p.set_pipeline(&rs.pipe); p.set_bind_group(0, &bind, &[]); p.draw(0..3, 0..1);
+        }
+        self.submit_wait(enc, tm);
+        let hs = self.hist.as_mut().unwrap();
+        std::mem::swap(&mut hs.cur, &mut hs.nxt); std::mem::swap(&mut hs.cur_v, &mut hs.nxt_v);
+        hs.idx = (hs.idx + 1) % seq.len();
+        tm.repro = format!("phase {}/{}", idx, seq.len());
     }
 
     /// The front atlas as RGBA8 (1152 x 2304), for checks.
@@ -505,7 +665,7 @@ impl Engine {
         let need = match &self.frame { Some((fw, fh, _, _)) => (*fw, *fh) != (w, h), None => true };
         if need {
             use wgpu::TextureUsages as U;
-            let (t, v) = mk_tex(&self.dev, w, h, U::RENDER_ATTACHMENT | U::COPY_SRC);
+            let (t, v) = mk_tex(&self.dev, w, h, U::RENDER_ATTACHMENT | U::COPY_SRC | U::COPY_DST);
             self.frame = Some((w, h, t, v));
         }
         let frame_v = self.frame.as_ref().unwrap().3.clone();
@@ -513,12 +673,16 @@ impl Engine {
         let fmap = if self.opts.frame_y_up { [0.0, -1.0, h as f32] } else { [0.0, 1.0, 0.0] };
         let fdata = if wants_light { frame_data(&job.data, flip, t_extra) } else { job.data.clone() };
         let pf = self.pipe(&fdata, tile, &mut tm.compile);
+        let tex = if wants_light { &atlas_v } else { &dummy };
+        let rp = if self.opts.frame_y_up { None } else { self.opts.reproject };
         let t = Instant::now();
-        {
-            let mut enc = self.dev.create_command_encoder(&Default::default());
-            let tex = if wants_light { &atlas_v } else { &dummy };
-            self.draw(&mut enc, &pf, &frame_v, (w, h), true, tex, next(), &fdata, Self::rect(0.0, 0.0, w as f32, h as f32), fmap, 3);
-            self.submit_wait(enc, tm);
+        match rp {
+            None => {
+                let mut enc = self.dev.create_command_encoder(&Default::default());
+                self.draw(&mut enc, &pf, &frame_v, (w, h), true, tex, next(), &fdata, Self::rect(0.0, 0.0, w as f32, h as f32), fmap, 3);
+                self.submit_wait(enc, tm);
+            }
+            Some(rp) => self.frame_reprojected(rp, &pf, &job.data, &fdata, tex, w, h, wants_light, tm, &next),
         }
         tm.frame = t.elapsed().as_secs_f64() * 1000.0;
         // contrails: each segment's stroke rectangle, butt caps, in order, premultiplied over the frame

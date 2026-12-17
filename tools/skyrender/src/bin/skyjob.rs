@@ -31,6 +31,19 @@ struct Args {
     #[arg(long)] no_gpu_timing: bool,
     /// Check that a spread bake (--bake-slices N, default 12) gives the same atlas and frame as the all-at-once bake, byte for byte.
     #[arg(long)] verify_spread: bool,
+    /// Temporal reprojection of the frame pass: march one sub-pixel phase per frame (see --phases) and rebuild the rest from the history.
+    #[arg(long)] reproject: bool,
+    /// Phases of --reproject: 4 (2x2 checkerboard, a quarter of the pixels per frame) or 2 (column interleave, half).
+    #[arg(long, default_value_t = 4)] phases: u32,
+    /// Weight (0..1) of the interpolated new samples mixed into the reprojected pixels (0: history only, clamped; 0.25 default).
+    #[arg(long, default_value_t = 0.25)] reproject_blend: f32,
+    /// Neighbourhood clamp tolerance in 1/255 units.
+    #[arg(long, default_value_t = 2.0)] reproject_eps: f32,
+    /// Drop the history before this frame number: that frame is a full march.
+    #[arg(long)] reproject_reset: Option<u32>,
+    /// With --reproject: after every frame render a normal full frame at the same sky time and print the mean abs diff /255 against it
+    /// (the first reprojected frame shows ghosting, the last one the convergence). The full renders do not touch the history.
+    #[arg(long)] reproject_diff: bool,
 }
 
 fn main() -> Result<()> {
@@ -38,6 +51,7 @@ fn main() -> Result<()> {
     anyhow::ensure!(!a.jobs.is_empty(), "give at least one job.json");
     let mut eng = sky::Engine::new()?;
     eng.opts.frame_y_up = a.y_up; eng.opts.uber = a.uber; eng.opts.bake_slices = a.bake_slices; eng.opts.gpu_timing = !a.no_gpu_timing;
+    if a.reproject { anyhow::ensure!(!a.y_up, "--reproject needs the Qt orientation (no --y-up)"); anyhow::ensure!(a.phases == 2 || a.phases == 4, "--phases is 2 or 4"); eng.opts.reproject = Some(sky::Reproject { phases: a.phases, blend: a.reproject_blend, eps: a.reproject_eps / 255.0 }); }
     eprintln!("adapter: {}  timing: {}", eng.adapter, if eng.gpu_timing() { "GPU timestamp queries + wall clock" } else { "wall clock only (no TIMESTAMP_QUERY, or disabled)" });
     let multi = a.jobs.len() > 1;
     if multi { std::fs::create_dir_all(&a.out)?; }
@@ -47,18 +61,38 @@ fn main() -> Result<()> {
         let name = if job.name.is_empty() { path.file_stem().unwrap().to_string_lossy().to_string() } else { job.name.clone() };
         if a.warm { for (n, ms) in eng.warm(&job) { eprintln!("{name}: warm {n}: pipeline created in {ms:.0} ms"); } }
         if a.verify_spread { verify(&mut eng, &job, &name, if a.bake_slices == 0 { 12 } else { a.bake_slices })?; continue; }
-        let mut last = Vec::new();
+        let mut last = Vec::new(); let mut fullpx: Option<Vec<u8>> = None;
         let mut tm = sky::Timings::default();
         for f in 0..a.frames {
             let mut j = job.clone();
             j.data[15] += f as f32 * a.step;
             let rebake = f == 0 || (a.rebake_every > 0 && f % a.rebake_every == 0);
             let since = if a.rebake_every > 0 { (f % a.rebake_every) as f32 * a.step } else { f as f32 * a.step };
+            if a.reproject_reset == Some(f) { eng.reproject_reset(); }
             let (px, t) = eng.render(&j, rebake, since)?;
             eprintln!("{name} frame {f}: {}", t.line());
+            if a.reproject && a.reproject_diff {
+                // a full frame at the same sky time and bake age (no history use); the reprojection state is left as it was
+                let keep = eng.opts.reproject.take();
+                let (full, _) = eng.render(&j, false, since)?;
+                eng.opts.reproject = keep;
+                let d = px.chunks(4).zip(full.chunks(4)).map(|(p, q)| (0..3).map(|c| p[c].abs_diff(q[c]) as u64).sum::<u64>()).sum::<u64>() as f64 / (px.len() / 4 * 3) as f64;
+                println!("{name} frame {f}: reprojected vs full render at the same time: mean abs diff {d:.4}/255");
+                if f + 1 == a.frames { fullpx = Some(full); }
+            }
             last = px; tm = t;
         }
         let _ = tm;
+        if let (Some(full), Some(c)) = (&fullpx, &a.compare) {
+            // reprojected | full render | diff x4
+            let (w, h) = (job.pixels[0] as usize, job.pixels[1] as usize);
+            let mut sbs = vec![255u8; w * 3 * h * 4];
+            for y in 0..h { for x in 0..w { for ch in 0..4 {
+                let i = (y * w + x) * 4 + ch; let o = (y * w * 3 + x) * 4 + ch;
+                sbs[o] = last[i]; sbs[o + w * 4] = full[i]; sbs[o + w * 8] = if ch < 3 { last[i].abs_diff(full[i]).saturating_mul(4) } else { 255 };
+            } } }
+            image::save_buffer(c.join(format!("{name}-reproject.png")), &sbs, w as u32 * 3, h as u32, image::ColorType::Rgba8)?;
+        }
         let (w, h) = (job.pixels[0], job.pixels[1]);
         let out = if multi { a.out.join(format!("{name}.png")) } else { a.out.clone() };
         image::save_buffer(&out, &last, w, h, image::ColorType::Rgba8)?;
