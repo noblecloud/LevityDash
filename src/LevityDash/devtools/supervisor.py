@@ -115,6 +115,18 @@ SKY_SERVICE_SHARED = (SKY_DIR / 'canvas' / 'skywire.py', SKY_DIR / 'canvas' / 's
 SKY_SHADERS = SKY_DIR / 'canvas' / 'shaders'
 
 
+def skyServiceCommand(backend: str) -> list:
+	"""The sky child's command: the Python service, or with `LEVITY_SKY_BACKEND=wgpu` the Rust one (`tools/skyrender`, `skyserve`; binary
+	`LEVITY_SKYRENDER_BIN` or the release build in the repository). A missing binary falls back to the Python service with a warning, so a
+	board never starts without a sky because of it."""
+	if os.environ.get('LEVITY_SKY_BACKEND', '').strip().lower() == 'wgpu':
+		binary = Path(os.environ.get('LEVITY_SKYRENDER_BIN') or REPO_ROOT / 'tools' / 'skyrender' / 'target' / 'release' / 'skyserve').expanduser()
+		if binary.exists():
+			return [str(binary)]
+		print(f'[run] LEVITY_SKY_BACKEND=wgpu but {binary} does not exist (cargo build --release in tools/skyrender); using the Python sky service')
+	return [sys.executable, '-P', str(SKY_SERVICE_ONLY[0]), '--backend', backend]
+
+
 def _truthy(value) -> bool:
 	return str(value).strip().lower() in ('1', 'true', 'yes', 'on')
 
@@ -457,7 +469,7 @@ class Runner:
 				self.historyChild = Child('history', server.argv, REPO_ROOT, logDir=logDir, logMaxBytes=maxBytes, logBackups=args.log_backups)
 				self.children.append(self.historyChild)
 		if self.sky['wanted']:
-			self.skyChild = Child('sky', [sys.executable, '-P', str(SKY_SERVICE_ONLY[0]), '--backend', self.sky['backend']],
+			self.skyChild = Child('sky', skyServiceCommand(self.sky['backend']),
 			                      REPO_ROOT, logDir=logDir, logMaxBytes=maxBytes, logBackups=args.log_backups)
 			self.children.append(self.skyChild)
 		if wantBackend:

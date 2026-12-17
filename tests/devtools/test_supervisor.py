@@ -361,3 +361,15 @@ def test_the_frontend_starts_although_the_sky_service_start_hangs_or_fails(monke
 				await runner.stopAll()
 
 		asyncio.run(scenario())
+
+
+def test_the_sky_child_is_the_rust_service_only_when_asked_and_present(monkeypatch, tmp_path):
+	from LevityDash.devtools import supervisor
+	monkeypatch.delenv('LEVITY_SKY_BACKEND', raising=False)
+	assert supervisor.skyServiceCommand('rhi')[1:3] == ['-P', str(supervisor.SKY_SERVICE_ONLY[0])]
+	binary = tmp_path / 'skyserve'
+	monkeypatch.setenv('LEVITY_SKY_BACKEND', 'wgpu')
+	monkeypatch.setenv('LEVITY_SKYRENDER_BIN', str(binary))
+	assert supervisor.skyServiceCommand('rhi')[1] == '-P'  # no binary: the Python service, not a sky-less board
+	binary.write_text('')
+	assert supervisor.skyServiceCommand('rhi') == [str(binary)]
