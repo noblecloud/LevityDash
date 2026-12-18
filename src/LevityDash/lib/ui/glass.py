@@ -51,10 +51,15 @@ class Glass:
 	color: tuple[float, float, float] = (1.0, 1.0, 1.0)       # the sky's light (`light.sky`): the rim shines in it and the haze leans to it
 	haze: float = 0.0                                         # liquid: milky haze, thickest at the rim and the top, fading to clear inside
 	edge: Any = 'squircle'                                    # liquid: the bevel's cross-section (`decodeEdge`): a name, a superellipse exponent or a tuple of (x, h) points
+	blurRim: float = 0.0                                      # GPU only: extra blur toward the rim (0 flat, as before; 1 about 5% of the short side more at the rim)
+	blurFalloff: float = 0.15                                 # GPU only: how far in from the rim the extra blur and the fill rim reach, share of the short side
+	fill: float = 0.35                                        # GPU only (liquid): the fill rim, softer and wider than the key rim, on the sides away from the light, in `color`; share of the key's strength (0 off)
+	vibrancy: float = 0.0                                     # GPU only: 0..1 luma/chroma split of the backdrop: richer colour, the same brightness (0 off)
+	edgeBleed: float = 0.0                                    # GPU only: 0..1 colour of the backdrop just outside the pane bleeds into the rim (0 off)
 	rain: Any = field(default=None, compare=False)            # rain on the pane (`lib/ui/rainglass.py`): None, 'auto' (the live rain rate) or a fixed 0..1; not part of the face
 
 	def key(self) -> tuple:
-		return (self.style, self.tint, self.tintAmount, self.blur, self.refraction, self.shine, self.depth, self.bend, self.dispersion, self.saturate, self.zoom, self.haze, self.light, self.color, self.middleDispersion, self.edge)
+		return (self.style, self.tint, self.tintAmount, self.blur, self.refraction, self.shine, self.depth, self.bend, self.dispersion, self.saturate, self.zoom, self.haze, self.light, self.color, self.middleDispersion, self.edge, self.blurRim, self.blurFalloff, self.fill, self.vibrancy, self.edgeBleed)
 
 
 SNELL_INDEX = 1.5   # glass
@@ -309,7 +314,10 @@ _SNELL = snellProfile()
 
 
 def decode(value: Any) -> Glass | None:
-	"""``frost``, ``liquid``, or a mapping with ``style`` and any of ``tint``, ``tint-amount``, ``blur``, ``refraction``, ``shine``. ``None``/``false``/``off`` is no glass."""
+	"""``frost``, ``liquid``, or a mapping with ``style`` and any of ``tint``, ``tint-amount``, ``blur``, ``refraction``, ``shine``. ``None``/``false``/``off`` is no glass.
+
+	``blur-rim``, ``blur-falloff``, ``fill``, ``vibrancy`` and ``edge-bleed`` are read by the GPU tier only (`devtools/glass_gpu.py`);
+	the CPU face ignores them, so it is unchanged."""
 	if value in (None, False, 0, '', 'off', 'none', 'false'):
 		return None
 	if value is True:
@@ -328,7 +336,8 @@ def decode(value: Any) -> Glass | None:
 	if 'tint' in value:
 		fields['tint'] = _rgb(value['tint'])
 	for key, name in (('tint-amount', 'tintAmount'), ('blur', 'blur'), ('refraction', 'refraction'), ('shine', 'shine'),
-			('depth', 'depth'), ('bend', 'bend'), ('dispersion', 'dispersion'), ('middle-dispersion', 'middleDispersion'), ('saturate', 'saturate'), ('zoom', 'zoom'), ('haze', 'haze')):
+			('depth', 'depth'), ('bend', 'bend'), ('dispersion', 'dispersion'), ('middle-dispersion', 'middleDispersion'), ('saturate', 'saturate'), ('zoom', 'zoom'), ('haze', 'haze'),
+			('blur-rim', 'blurRim'), ('blur-falloff', 'blurFalloff'), ('fill', 'fill'), ('vibrancy', 'vibrancy'), ('edge-bleed', 'edgeBleed')):
 		if key in value:
 			number = float(value[key])
 			if number < 0:

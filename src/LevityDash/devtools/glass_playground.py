@@ -80,6 +80,11 @@ PARAMS = (  # name, low, high, step, tooltip
 	('tintAmount', 0.0, 1.0, 0.02, 'tint strength'),
 	('haze', 0.0, 1.0, 0.02, 'grey veil over the middle'),
 	('shine', 0.0, 1.5, 0.05, 'rim light'),
+	('blurRim', 0.0, 1.0, 0.02, 'GPU: extra blur toward the rim'),
+	('blurFalloff', 0.02, 0.5, 0.01, 'GPU: how far in the rim blur and fill rim reach'),
+	('fill', 0.0, 1.0, 0.02, 'GPU: fill rim, in the sky colour, away from the light'),
+	('vibrancy', 0.0, 1.0, 0.02, 'GPU: richer colour behind, same brightness'),
+	('edgeBleed', 0.0, 1.0, 0.02, 'GPU: colour from just outside the pane bleeds into the rim'),
 )
 
 
@@ -1058,7 +1063,7 @@ class Playground(QWidget):
 			self.setSlidersFor(None)
 		self.setNativeControls(card)
 
-	FROST_USES = ('blur', 'tintAmount', 'shine')
+	FROST_USES = ('blur', 'tintAmount', 'shine', 'blurRim', 'blurFalloff', 'vibrancy')
 
 	def setSlidersFor(self, liquid):
 		"""Which of our sliders mean something for the selected card: all for liquid, blur/tint/shine for frost, none for native."""
