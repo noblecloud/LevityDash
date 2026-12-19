@@ -15,4 +15,6 @@ Note: the repo also has its own `docs/tasks/` brief convention (AGENTS.md); thes
 
 Task 17 (display performance fix plan, measure-then-fix, from the 12-06 display profile) added 12-06: high priority.
 
+Task 26 (finish and release Borosilicate, the standalone glass library; takes over what is left of 23) added 12-19.
+
 Task 24 (clouds + contrails on an own-context GPU pass, like the graph blur) added 12-11.
