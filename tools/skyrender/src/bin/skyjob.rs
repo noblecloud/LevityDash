@@ -46,11 +46,20 @@ struct Args {
     #[arg(long)] reproject_diff: bool,
     /// Emulate the live host: every frame nudge the sun elevation by this many degrees and the wind speed by 0.01 (a reprojection history must survive that).
     #[arg(long, default_value_t = 0.0)] drift: f32,
+    /// Quality preset: low, medium, high (default, the shader as it is) or ultra (`[Sky] cloud-quality`).
+    #[arg(long, default_value = "high")] quality: String,
+    /// Extra compile-time defines of clouds.frag, `Q_NAME=value` (repeatable, a profiling aid), applied after the preset.
+    #[arg(long = "define")] defines: Vec<String>,
+    /// Parts switched off in the frame pass: the sum of the shader's DIS_ bits (data3.w = storm + 2 F; 1 silver, 2 orders, 4 neighbour, 8 sky occlusion, 16 bounce,
+    /// 32 relief, 64 self-shadow, 128 grain, 256 halo). 0 is the shader as it was.
+    #[arg(long, default_value_t = 0)] disable: u32,
 }
 
 fn main() -> Result<()> {
     let a = Args::parse();
     anyhow::ensure!(!a.jobs.is_empty(), "give at least one job.json");
+    let applied = sky::set_quality(&a.quality, &a.defines.join(","))?;
+    if !applied.is_empty() { eprintln!("quality {}: {}", a.quality, applied.iter().map(|(k, v)| format!("{k}={v}")).collect::<Vec<_>>().join(" ")); }
     let mut eng = sky::Engine::new()?;
     eng.opts.frame_y_up = a.y_up; eng.opts.uber = a.uber; eng.opts.bake_slices = a.bake_slices; eng.opts.gpu_timing = !a.no_gpu_timing;
     if a.reproject { anyhow::ensure!(!a.y_up, "--reproject needs the Qt orientation (no --y-up)"); anyhow::ensure!(a.phases == 2 || a.phases == 4, "--phases is 2 or 4"); eng.opts.reproject = Some(sky::Reproject { phases: a.phases, blend: a.reproject_blend, eps: a.reproject_eps / 255.0 }); }
@@ -69,6 +78,7 @@ fn main() -> Result<()> {
         for f in 0..a.frames {
             let mut j = job.clone();
             j.data[15] += f as f32 * a.step;
+            if a.disable != 0 { j.data[11] += 2.0 * a.disable as f32; }
             if a.drift != 0.0 { j.data[5] += (a.drift * f as f32).to_radians(); j.data[7] += 0.01 * f as f32; }
             let rebake = f == 0 || (a.rebake_every > 0 && f % a.rebake_every == 0);
             let since = if a.rebake_every > 0 { (f % a.rebake_every) as f32 * a.step } else { f as f32 * a.step };

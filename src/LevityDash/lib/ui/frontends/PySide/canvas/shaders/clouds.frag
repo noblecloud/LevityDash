@@ -34,6 +34,63 @@ QC_INCLUDE "customfrag.glsl"
 // density, for light from neighbours), G the light from below (how much open ground the cell sees, for the ground bounce),
 // B the crease probe (density a little towards the viewer and up, one fetch instead of a density sample in the march). During a light bake (modes 3 and 4) `tex` is the noise picture alone. In modes 0 and 2, data1.w / 100000 carries the flags (bit 0 cache
 // on, bit 1 picture stored bottom up, realism * 10 from bit 2 up) and data1.z / 4 the seconds-ish since the bake (1/1000 T).
+// Parts switched OFF (modes 0 and 2 and the bakes, never contrails): data3.w = storm + 2 * F, F = the sum of DIS_ bits below (0: everything on, the
+// shader's behaviour before the switches existed). Float32 holds F exactly; the storm loses precision only once a bit is set (F = 511: 6e-5).
+
+// Quality knobs (compile time). Every Q_ name below keeps the value the shader has always had unless the host defines it before this
+// file: Qt never does (so its output is unchanged), the wgpu engine (tools/skyrender) defines the set of a `[Sky] cloud-quality` preset.
+// The first group is the cost of a march, the second the detail it keeps. See README of tools/skyrender and CLAUDE.md "Sky quality".
+#ifndef Q_MARCH_MAX
+#define Q_MARCH_MAX 320      // iteration cap of one layer's march
+#endif
+#ifndef Q_STEPS_MID
+#define Q_STEPS_MID 48       // march steps over the mid layer's slab (the step is the slab length / steps, between Q_DT_MIN and Q_DT_MAX km)
+#endif
+#ifndef Q_STEPS_LOW
+#define Q_STEPS_LOW 64       // the same for cumulus and cumulonimbus
+#endif
+#ifndef Q_STEPS_LOW_FLAT
+#define Q_STEPS_LOW_FLAT 40  // and for stratocumulus and stratus
+#endif
+#ifndef Q_DT_MIN
+#define Q_DT_MIN 0.04
+#endif
+#ifndef Q_DT_MAX
+#define Q_DT_MAX 0.15
+#endif
+#ifndef Q_COARSE
+#define Q_COARSE 3.0         // stride multiplier through empty air (no light cache)
+#endif
+#ifndef Q_SHADOW_STEPS
+#define Q_SHADOW_STEPS 5     // density samples along the ray to the sun (no light cache)
+#endif
+#ifndef Q_CHEAP_FAR
+#define Q_CHEAP_FAR 0.85     // beyond this FAR (0 near .. 1 far) the density is the cheap one; lower = more cheap samples
+#endif
+#ifndef Q_FBM_MAX
+#define Q_FBM_MAX 6          // octave caps of fbm and billow
+#endif
+#ifndef Q_BILLOW_MAX
+#define Q_BILLOW_MAX 5
+#endif
+#ifndef Q_CU_OCT
+#define Q_CU_OCT 3           // octaves of the cumulus body's billow (full density)
+#endif
+#ifndef Q_CU_FINE
+#define Q_CU_FINE 1          // 1: the two finer lump scales of cumulus; 0: skip them
+#endif
+#ifndef Q_ERODE
+#define Q_ERODE 1            // 1: edge erosion with Worley fbm (wispy, torn edges); 0: none
+#endif
+#ifndef Q_TEX_OCT
+#define Q_TEX_OCT 3          // octaves of the texture inside cumulus and stratocumulus
+#endif
+#ifndef Q_CT_VIS
+#define Q_CT_VIS 7           // samples the contrail's "clouds below hide it" walk takes per layer
+#endif
+#ifndef Q_CT_SUN
+#define Q_CT_SUN 3           // samples of a contrail's optical depth towards the sun
+#endif
 
 float hash13(vec3 p) {
     p = fract(p * 0.1031);
@@ -55,6 +112,11 @@ float vnoiseP(vec3 x) {
 int CACHE = 0;
 bool CFLIP = false;
 float CDT = 0.0;      // T since the bake
+const int DIS_SILVER = 1, DIS_ORDERS = 2, DIS_NEIGH = 4, DIS_OCCL = 8, DIS_BOUNCE = 16, DIS_RELIEF = 32, DIS_SELF = 64, DIS_GRAIN = 128, DIS_HALO = 256;
+int DIS = 0;          // parts turned off (data3.w, see the header): realism's parts, the grain, the sun and halo
+bool off(int bit) { return (DIS & bit) != 0; }
+float R_SILVER = 0.0, R_ORDERS = 0.0, R_NEIGH = 0.0, R_OCCL = 0.0, R_BOUNCE = 0.0, R_RELIEF = 0.0;  // REAL, or 0 for a part that is off
+bool SELFSH = false;  // near-field self-shadow: realism on and the part not off
 float REAL = 0.0;     // realism 0..1: scattering orders, forward lobe, neighbour light, ground bounce, back-lit relief (no air shafts: world-space ones drew as parallel streaks in the upward view; a screen-space pass is planned)
 bool NTILE = false;   // value noise from the noise tile too (flag bit 6, `[Sky] cloud-noise-tile`)
 vec2 CRES = vec2(1.0);
@@ -119,7 +181,7 @@ float vnoise(vec3 x) {
 float fbm(vec3 p, int octaves) {
     float a = 0.5, t = 0.0, n = 0.0;
     for (int i = 0; i < 6; i++) {
-        if (i >= octaves) break;
+        if (i >= octaves || i >= Q_FBM_MAX) break;
         t += a * vnoise(p);
         n += a;
         p = p * 2.02 + vec3(17.1, 3.7, 9.3);
@@ -132,7 +194,7 @@ float fbm(vec3 p, int octaves) {
 float billow(vec3 p, int octaves) {
     float a = 0.5, t = 0.0, n = 0.0;
     for (int i = 0; i < 5; i++) {
-        if (i >= octaves) break;
+        if (i >= octaves || i >= Q_BILLOW_MAX) break;
         t += a * (1.0 - abs(vnoise(p) * 2.0 - 1.0));
         n += a;
         p = p * 2.13 + vec3(5.3, 11.9, 1.7);
@@ -359,6 +421,7 @@ float coverage(vec2 xz, Layer L) {
 // thin edges; it is inverted with height (wispy underneath, billowy on top), its sample point is pushed
 // along a flow field so edges tear into strands, and a fringe term thins the outermost shell into wisps.
 float erode(float d, vec3 q, float h, float cov, float scale) {
+    if (Q_ERODE == 0) return d;
     float wisp = WISP;
     float deck = smoothstep(0.5, 0.9, cov) * 0.6;
     vec2 flow = vec2(fbm(vec3(q.xz * 0.33, 1.3), 2), fbm(vec3(q.xz * 0.33 + 7.7, 4.1), 2)) * 2.0 - 1.0;
@@ -440,14 +503,16 @@ float density(vec3 p, Layer L, bool cheap) {
         }
         d = clamp((hmax - hb) * 4.0, 0.0, 1.0) * smoothstep(0.0, 0.05, hb);
         if (d <= 0.0) return veil;
-        d = remap(d, (1.0 - billow(q * 0.9, cheap ? 1 : 3)) * 0.45, 1.0, 0.0, 1.0);
+        d = remap(d, (1.0 - billow(q * 0.9, cheap ? 1 : Q_CU_OCT)) * 0.45, 1.0, 0.0, 1.0);
         if (!cheap && d > 0.0) {
             // Finer lumps on the surface (two more scales), then torn, wispy edges.
-            d = remap(d, (1.0 - billow(q * 3.2, 2)) * 0.42, 1.0, 0.0, 1.0);
-            d = remap(d, (1.0 - billow(q * 7.0, 1)) * 0.1, 1.0, 0.0, 1.0);
+            if (Q_CU_FINE != 0) {
+                d = remap(d, (1.0 - billow(q * 3.2, 2)) * 0.42, 1.0, 0.0, 1.0);
+                d = remap(d, (1.0 - billow(q * 7.0, 1)) * 0.1, 1.0, 0.0, 1.0);
+            }
             d = erode(d, q, h, cov, 1.0);
             // Texture inside: denser and thinner patches, so light and shadow break up across the face.
-            d *= mix(0.55, 1.0, fbm(q * 5.0, 3));
+            d *= mix(0.55, 1.0, fbm(q * 5.0, Q_TEX_OCT));
         }
         d = max(d, veil);
     } else if (L.kind == 1) {
@@ -460,7 +525,7 @@ float density(vec3 p, Layer L, bool cheap) {
         if (!cheap) {
             d = remap(d, (1.0 - billow(q * 6.0, 2)) * 0.35, 1.0, 0.0, 1.0);
             if (d > 0.0) d = erode(d, q, h, cov, 1.0);
-            d *= mix(0.5, 1.0, fbm(q * 5.0, 3));
+            d *= mix(0.5, 1.0, fbm(q * 5.0, Q_TEX_OCT));
         }
     } else if (L.kind == 2) {
         // Stratus: a soft, nearly featureless grey sheet.
@@ -634,7 +699,7 @@ vec3 march(vec3 rd, Layer L, int steps, float mu, vec3 sunDir, vec3 sunCol, vec3
     if (span.x >= span.y || t0 > 80.0) return acc;
     float t1 = min(span.y, t0 + (L.kind == 3 ? 70.0 : 30.0));
     // Steps no longer than ~300 m so small clouds are not stepped over; empty air is crossed at double stride.
-    float dt = clamp((t1 - t0) / float(steps), 0.04, 0.15);
+    float dt = clamp((t1 - t0) / float(steps), Q_DT_MIN, Q_DT_MAX);
     // Interleaved gradient noise, rotated every frame by the golden ratio: an even spread of start offsets
     // that temporal accumulation averages away (the bevy_atmos choice; a plain hash leaves banding).
     float ign = fract(52.9829189 * fract(dot(fragCoord, vec2(0.06711056, 0.00583715))));
@@ -652,13 +717,13 @@ vec3 march(vec3 rd, Layer L, int steps, float mu, vec3 sunDir, vec3 sunCol, vec3
     float sOff = NEARCELLS * length(sunDir * cellSz);
     bool coarse = !useCache;
     int empty = 0;
-    for (int i = 0; i < 320; i++) {
+    for (int i = 0; i < Q_MARCH_MAX; i++) {
         if (t > t1) break;
         vec3 p = RO + rd * t;
         FAR = smoothstep(3.0, 14.0, t);
         vec4 cv = vec4(0.0);
         if (useCache) cv = cacheAt(li, p);
-        float d = (useCache && cv.a < 0.002) ? 0.0 : density(p, L, FAR > 0.85);
+        float d = (useCache && cv.a < 0.002) ? 0.0 : density(p, L, FAR > Q_CHEAP_FAR);
         // Crossing empty air at a coarse stride: on the first hit, step back and come in at the fine stride.
         if (d > 0.002 && coarse) { coarse = false; empty = 0; t = max(t0, t - dt * 2.5); continue; }
         if (d > 0.002) {
@@ -675,10 +740,11 @@ vec3 march(vec3 rd, Layer L, int steps, float mu, vec3 sunDir, vec3 sunCol, vec3
             float farTau = 0.0;
             bool near = false;
             if (useCache) {
-                farTau = decodeTau(cacheAt(li, REAL > 0.0 ? p + sunDir * sOff : p).r) * FARTAU;
-                near = REAL > 0.0 && farTau < NEARMAX;  // deep in a cloud the sun is gone whatever the first stretch adds
+                farTau = decodeTau(cacheAt(li, SELFSH ? p + sunDir * sOff : p).r) * FARTAU;
+                near = SELFSH && farTau < NEARMAX;  // deep in a cloud the sun is gone whatever the first stretch adds
             }
-            for (int k = 0; k < 5; k++) {
+            for (int k = 0; k < 8; k++) {
+                if (k >= Q_SHADOW_STEPS && !useCache) break;
                 vec3 q;
                 float w;
                 bool ch = true;
@@ -705,21 +771,25 @@ vec3 march(vec3 rd, Layer L, int steps, float mu, vec3 sunDir, vec3 sunCol, vec3
                 a *= 0.5; b *= 0.35; c *= 0.5;
             }
             vec4 c2 = useCache ? cache2At(li, p, true) : vec4(0.0, 1.0, 1.0, 1.0);  // second page: G light from below, B the crease probe
-            if (useCache && REAL > 0.0) {
+            if (useCache && R_ORDERS > 0.0) {
                 // Scattering in orders: the first keeps our phase (with an isotropic floor, as a real cloud has), the later ones lose
                 // optical depth and gain a broader, flatter lobe, so a thick cloud keeps a soft light well inside it.
                 float ms = (0.40 + 0.10 * mu) * exp(-0.30 * odE) + (0.22 + 0.02 * mu) * exp(-0.10 * odE) + 0.07 * exp(-0.03 * odE);
                 vec3 Lr = sunCol * mix(phase, 1.0 / PI4, 0.2) * exp(-odE * 0.45) + sunCol * (0.9 / PI4) * ms;
-                Ls = mix(Ls, Lr, REAL);
+                Ls = mix(Ls, Lr, R_ORDERS);
+            }
+            if (useCache && R_SILVER > 0.0) {
                 // Silver lining: a narrow forward lobe, strongest where the cloud is thin and the sun behind it.
                 float edge = exp(-d * L.extinction * 0.35);
-                Ls += sunCol * exp(-odE * 0.3) * hg(mu, 0.88) * 0.3 * REAL * edge;
+                Ls += sunCol * exp(-odE * 0.3) * hg(mu, 0.88) * 0.3 * R_SILVER * edge;
+            }
+            if (useCache && R_NEIGH > 0.0) {
                 // Light from lit neighbours: the illuminated mass of the cells around, two fetches along x at the near radius and two along z at the
                 // wider one (a little up), stands in for the light a bright lump throws on the next one.
                 vec3 r1 = 2.0 * cellSz, r2 = 5.0 * cellSz;
                 float m1 = cache2At(li, p + vec3(r1.x, 0.0, 0.0), true).r + cache2At(li, p - vec3(r1.x, 0.0, 0.0), true).r;
                 float m2 = cache2At(li, p + vec3(0.0, r1.y, r2.z), true).r + cache2At(li, p + vec3(0.0, r1.y, -r2.z), true).r;
-                Ls += sunCol * (1.0 / PI4) * REAL * (m1 * 0.5 * NEIGH1 + m2 * 0.5 * NEIGH2);
+                Ls += sunCol * (1.0 / PI4) * R_NEIGH * (m1 * 0.5 * NEIGH1 + m2 * 0.5 * NEIGH2);
             }
             Ls *= mix(0.55, 1.0, 1.0 - exp(-d * 6.0)) * L.grey;
             // Crease occlusion (after cloud-surfing, MIT): one coarse density probe a little towards the viewer
@@ -736,20 +806,20 @@ vec3 march(vec3 rd, Layer L, int steps, float mu, vec3 sunDir, vec3 sunCol, vec3
                 Ls *= mix(0.85, 1.08, occ);
             }
             vec3 amb = mix(ambBot, ambTop, h) * (0.55 + 0.45 * h) * mix(0.75, 1.0, L.grey) * occ;
-            if (useCache && REAL > 0.0) {
-                amb *= mix(1.0, 0.7 + 0.3 * cv.g, REAL);  // cloud overhead blocks the sky's own light
+            if (useCache && R_OCCL > 0.0) amb *= mix(1.0, 0.7 + 0.3 * cv.g, R_OCCL);  // cloud overhead blocks the sky's own light
+            if (useCache && R_BOUNCE > 0.0) {
                 // The ground's bounce: sunlit earth lights the underside of the cloud with its own warm grey-green, where nothing
                 // sits between (c2.g) and the nearer the base the stronger.
                 float belly = c2.g * (1.0 - smoothstep(0.0, 0.6, h));
                 vec3 bounce = sunCol * max(sunDir.y, 0.0) * vec3(0.25, 0.22, 0.17) * BOUNCE + ambBot * vec3(1.0, 0.97, 0.88) * 0.25;
-                amb += bounce * belly * REAL * mix(0.75, 1.0, L.grey);
+                amb += bounce * belly * R_BOUNCE * mix(0.75, 1.0, L.grey);
             }
             Ls += amb;
-            if (useCache && REAL > 0.0) {
+            if (useCache && R_RELIEF > 0.0) {
                 // Back-lit relief: with the sun behind the cloud the pockets that see little sky go darker than the ridges.
                 float back = smoothstep(0.03, 0.91, -mu);
                 float relief = mix(0.42, 1.0, cv.g);
-                Ls *= mix(1.0, 0.49 * relief + 0.06, back * REAL);
+                Ls *= mix(1.0, 0.49 * relief + 0.06, back * R_RELIEF);
             }
             float s = exp(-d * L.extinction * dt);
             acc += transmit * Ls * (1.0 - s);
@@ -757,7 +827,7 @@ vec3 march(vec3 rd, Layer L, int steps, float mu, vec3 sunDir, vec3 sunCol, vec3
             if (transmit < 0.01) break;
             t += dt;
         } else {
-            t += coarse ? dt * 3.0 : dt;
+            t += coarse ? dt * Q_COARSE : dt;
             // Back to the coarse stride only after a run of empty fine samples: one empty sample inside an
             // eroded cloud used to send the ray striding over the thin shell beyond it, leaving pinholes.
             if (!useCache && !coarse && d <= 0.0 && ++empty >= 4) coarse = true;
@@ -772,7 +842,7 @@ vec3 march(vec3 rd, Layer L, int steps, float mu, vec3 sunDir, vec3 sunCol, vec3
 
 // Transmittance of the low and mid layers between the camera and altitude `top`, cheaply (no jitter, so
 // it does not flicker without accumulation).
-const int CT_VIS = 7;
+const int CT_VIS = Q_CT_VIS;
 float cloudsBelow(vec3 rd, float top) {
     float od = 0.0;
     for (int w = 0; w < 2; w++) {
@@ -948,8 +1018,8 @@ vec4 contrail(vec2 res, float span, vec3 rd, vec3 sunDir, vec3 sunCol, vec3 ambT
     float D = min(1.1 * lw * cotE, 3.5 * lw) / CTK;  // px
     vec2 sdir = normalize(vec2(sunDir.x, -sunDir.z) + vec2(1e-4));
     float tS = 0.0;
-    for (int i = 1; i <= 3; i++) tS += ctTau(f + sdir * D * float(i) / 3.0, false);
-    tS = tS / 3.0 * 0.75 / clamp(sinE, 0.25, 1.0);
+    for (int i = 1; i <= Q_CT_SUN; i++) tS += ctTau(f + sdir * D * float(i) / float(Q_CT_SUN), false);
+    tS = tS / float(Q_CT_SUN) * 0.75 / clamp(sinE, 0.25, 1.0);
     float storm = data3.w - 2.0 * floor(data3.w * 0.5);  // (contrail strokes carry flags above 2: bit 0 the head segment, bit 1 the tail)
     float phase = mix(hg(mu, 0.6) * 0.6 + hg(mu, -0.25) * 0.4, 1.0 / PI4, storm);
     float ms = (0.40 + 0.10 * mu) * exp(-0.30 * tS) + (0.22 + 0.02 * mu) * exp(-0.10 * tS) + 0.07 * exp(-0.03 * tS);
@@ -998,6 +1068,14 @@ void main()
         CACHE = int(mod(cf, 2.0));
         CFLIP = mod(floor(cf / 2.0), 2.0) > 0.5;
         REAL = floor(mod(cf, 64.0) / 4.0) / 10.0;
+        DIS = int(floor(data3.w * 0.5));  // parts switched off (header); 0 unless the host sets them
+        R_SILVER = off(DIS_SILVER) ? 0.0 : REAL;
+        R_ORDERS = off(DIS_ORDERS) ? 0.0 : REAL;
+        R_NEIGH = off(DIS_NEIGH) ? 0.0 : REAL;
+        R_OCCL = off(DIS_OCCL) ? 0.0 : REAL;
+        R_BOUNCE = off(DIS_BOUNCE) ? 0.0 : REAL;
+        R_RELIEF = off(DIS_RELIEF) ? 0.0 : REAL;
+        SELFSH = REAL > 0.0 && !off(DIS_SELF);
         NTILE = floor(cf / 64.0) > 0.5;
         CDT = floor(data1.z / 4.0) * 0.001;
         if (MODE >= 3) { TEXSZ = vec2(1152.0, 768.0); NOFF = 0.0; }  // a light bake reads the noise picture alone
@@ -1110,11 +1188,11 @@ void main()
         dist[pick] = -1.0;
         if (pick == 1) {
             float t = 1.0;
-            vec3 c = march(rd, mid, 48, mu, sunDir, sunCol, ambTop, ambBot, phase, t);
+            vec3 c = march(rd, mid, Q_STEPS_MID, mu, sunDir, sunCol, ambTop, ambBot, phase, t);
             col = col * t + c; transmit *= t; transmitLow *= t;
         } else if (pick == 2) {
             float t = 1.0;
-            vec3 c = march(rd, low, low.kind == 3 || low.kind == 0 ? 64 : 40, mu, sunDir, sunCol, ambTop, ambBot, phase, t);
+            vec3 c = march(rd, low, low.kind == 3 || low.kind == 0 ? Q_STEPS_LOW : Q_STEPS_LOW_FLAT, mu, sunDir, sunCol, ambTop, ambBot, phase, t);
             col = col * t + c; transmit *= t; transmitLow *= t;
         } else {
     // High layer: a thin sheet at ~9 km.
@@ -1178,7 +1256,7 @@ void main()
         c = pow(c, vec3(1.0 / 1.1));
         float alpha = cover;
         vec3 rgb = c * cover;
-        if (CACHE == 1) {
+        if (CACHE == 1 && !off(DIS_GRAIN)) {
             // Grain: half a step of 8 bits either way, so smooth gradients do not band. The colour stays under the alpha it was under.
             float n = grain(fragCoord) - 0.5;
             if (alpha > 0.0) alpha = clamp(alpha + n / 255.0, 0.0, 1.0);
@@ -1188,26 +1266,28 @@ void main()
         return;
     }
     // Sun disc, glow, 22-degree halo and lens ghosts, dimmed by the clouds in front.
-    float vis = day * (1.0 - storm) * transmit;
-    col += vec3(1.0, 0.95, 0.85) * (exp(-sunAngle * sunAngle * 9000.0) * 6.0 + exp(-sunAngle * 18.0) * 0.45) * vis;
-    float haloK = vis * (0.3 + highCover * (highKind == 1 ? 3.0 : 1.0));
-    float r22 = 0.3840;
-    col += vec3(1.0, 0.45, 0.35) * exp(-pow((sunAngle - r22 + 0.008) / 0.007, 2.0)) * 0.05 * haloK;
-    col += vec3(0.95, 0.95, 0.8) * exp(-pow((sunAngle - r22) / 0.010, 2.0)) * 0.05 * haloK;
-    col += vec3(0.4, 0.55, 1.0) * exp(-pow((sunAngle - r22 - 0.010) / 0.010, 2.0)) * 0.06 * haloK;
-    float sz = dot(sunDir, fwd);
-    if (sz > 0.0) {
-        vec2 sp = vec2(dot(sunDir, right), dot(sunDir, up)) / sz / fov;
-        for (int g = 0; g < 5; g++) {
-            float k = 0.35 + float(g) * 0.33;
-            vec2 gp = sp * (1.0 - 2.0 * k);
-            float rad = 0.012 + 0.010 * float((g * 7) % 3);
-            col += vec3(0.75, 0.85, 1.0) * smoothstep(rad, rad * 0.4, length(uv - gp)) * 0.05 * vis;
+    if (!off(DIS_HALO)) {
+        float vis = day * (1.0 - storm) * transmit;
+        col += vec3(1.0, 0.95, 0.85) * (exp(-sunAngle * sunAngle * 9000.0) * 6.0 + exp(-sunAngle * 18.0) * 0.45) * vis;
+        float haloK = vis * (0.3 + highCover * (highKind == 1 ? 3.0 : 1.0));
+        float r22 = 0.3840;
+        col += vec3(1.0, 0.45, 0.35) * exp(-pow((sunAngle - r22 + 0.008) / 0.007, 2.0)) * 0.05 * haloK;
+        col += vec3(0.95, 0.95, 0.8) * exp(-pow((sunAngle - r22) / 0.010, 2.0)) * 0.05 * haloK;
+        col += vec3(0.4, 0.55, 1.0) * exp(-pow((sunAngle - r22 - 0.010) / 0.010, 2.0)) * 0.06 * haloK;
+        float sz = dot(sunDir, fwd);
+        if (sz > 0.0) {
+            vec2 sp = vec2(dot(sunDir, right), dot(sunDir, up)) / sz / fov;
+            for (int g = 0; g < 5; g++) {
+                float k = 0.35 + float(g) * 0.33;
+                vec2 gp = sp * (1.0 - 2.0 * k);
+                float rad = 0.012 + 0.010 * float((g * 7) % 3);
+                col += vec3(0.75, 0.85, 1.0) * smoothstep(rad, rad * 0.4, length(uv - gp)) * 0.05 * vis;
+            }
         }
     }
 
     col = vec3(1.0) - exp(-col * 1.4);
     col = pow(col, vec3(1.0 / 1.1));
-    if (CACHE == 1) col = clamp(col + (grain(fragCoord) - 0.5) / 255.0, 0.0, 1.0);
+    if (CACHE == 1 && !off(DIS_GRAIN)) col = clamp(col + (grain(fragCoord) - 0.5) / 255.0, 0.0, 1.0);
     fragColor = vec4(col, 1.0) * globalAlpha;
 }

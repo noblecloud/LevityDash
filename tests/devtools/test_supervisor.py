@@ -373,3 +373,40 @@ def test_the_sky_child_is_the_rust_service_only_when_asked_and_present(monkeypat
 	assert supervisor.skyServiceCommand('rhi')[1] == '-P'  # no binary: the Python service, not a sky-less board
 	binary.write_text('')
 	assert supervisor.skyServiceCommand('rhi') == [str(binary)]
+
+
+def test_read_sky_config_carries_the_engine_settings(tmp_path, monkeypatch):
+	from LevityDash.devtools import supervisor
+	for name in ('LEVITY_SKY_ENGINE', 'LEVITY_SKY_BACKEND', 'LEVITY_SKYRENDER_REPROJECT', 'LEVITY_SKYRENDER_NICE', 'LEVITY_CLOUD_QUALITY', 'LEVITY_CLOUDS', 'LEVITY_CLOUD_GPU'):
+		monkeypatch.delenv(name, raising=False)
+	(tmp_path / 'config.toml').write_text('[Sky]\nclouds = true\ncloud-gpu = true\nsky-engine = "wgpu"\nengine-reproject = 4\nengine-nice = 8\nengine-log = true\ncloud-quality = "medium"\n')
+	sky = supervisor.readSkyConfig(tmp_path)
+	assert sky['wanted'] and sky['engine'] == 'wgpu'
+	assert sky['env'] == {'LEVITY_SKYRENDER_REPROJECT': '4', 'LEVITY_SKYRENDER_NICE': '8', 'LEVITY_SKYRENDER_LOG': '1', 'LEVITY_CLOUD_QUALITY': 'medium'}
+	# the environment outranks the file, and a variable that is set is not written over
+	monkeypatch.setenv('LEVITY_SKYRENDER_NICE', '0')
+	monkeypatch.setenv('LEVITY_SKY_ENGINE', 'python')
+	sky = supervisor.readSkyConfig(tmp_path)
+	assert sky['engine'] == 'python' and 'LEVITY_SKYRENDER_NICE' not in sky['env'] and sky['options']['engine-nice'] == 0
+
+
+def test_read_sky_config_without_engine_settings_changes_nothing(tmp_path, monkeypatch):
+	from LevityDash.devtools import supervisor
+	for name in ('LEVITY_SKY_ENGINE', 'LEVITY_SKY_BACKEND'):
+		monkeypatch.delenv(name, raising=False)
+	(tmp_path / 'config.toml').write_text('[Sky]\nclouds = true\ncloud-gpu = true\n')
+	sky = supervisor.readSkyConfig(tmp_path)
+	assert sky['engine'] == 'python' and sky['env'] == {}
+	assert supervisor.skyServiceCommand('rhi', sky['engine'])[1] == '-P'
+
+
+def test_sky_child_command_follows_the_configured_engine(tmp_path, monkeypatch):
+	from LevityDash.devtools import supervisor
+	binary = tmp_path / 'skyserve'
+	binary.write_text('')
+	monkeypatch.setenv('LEVITY_SKYRENDER_BIN', str(binary))
+	monkeypatch.delenv('LEVITY_SKY_BACKEND', raising=False)
+	assert supervisor.skyServiceCommand('rhi', 'wgpu') == [str(binary)]
+	assert supervisor.skyServiceCommand('rhi', 'python')[1] == '-P'
+	binary.unlink()
+	assert supervisor.skyServiceCommand('rhi', 'wgpu')[1] == '-P', 'no binary: the Python service, never a board without a sky'

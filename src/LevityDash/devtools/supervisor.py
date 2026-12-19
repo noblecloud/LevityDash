@@ -115,15 +115,27 @@ SKY_SERVICE_SHARED = (SKY_DIR / 'canvas' / 'skywire.py', SKY_DIR / 'canvas' / 's
 SKY_SHADERS = SKY_DIR / 'canvas' / 'shaders'
 
 
-def skyServiceCommand(backend: str) -> list:
-	"""The sky child's command: the Python service, or with `LEVITY_SKY_BACKEND=wgpu` the Rust one (`tools/skyrender`, `skyserve`; binary
-	`LEVITY_SKYRENDER_BIN` or the release build in the repository). A missing binary falls back to the Python service with a warning, so a
-	board never starts without a sky because of it."""
-	if os.environ.get('LEVITY_SKY_BACKEND', '').strip().lower() == 'wgpu':
+def _skywire():
+	"""`canvas/skywire.py` loaded from its file: it has no Qt and no LevityDash import, so the launcher parses the engine settings with the very code the app uses."""
+	import importlib.util
+	spec = importlib.util.spec_from_file_location('_levity_skywire', SKY_DIR / 'canvas' / 'skywire.py')
+	module = importlib.util.module_from_spec(spec)
+	sys.modules.setdefault('_levity_skywire', module)
+	spec.loader.exec_module(module)
+	return module
+
+
+def skyServiceCommand(backend: str, engine: Optional[str] = None) -> list:
+	"""The sky child's command: the Python service, or with `[Sky] sky-engine = wgpu` (`LEVITY_SKY_ENGINE`, or the older `LEVITY_SKY_BACKEND=wgpu`) the Rust one
+	(`tools/skyrender`, `skyserve`; binary `LEVITY_SKYRENDER_BIN` or the release build in the repository). A missing binary falls back to the Python
+	service with a warning, so a board never starts without a sky because of it."""
+	if engine is None:
+		engine = _skywire().engineName()
+	if engine == 'wgpu':
 		binary = Path(os.environ.get('LEVITY_SKYRENDER_BIN') or REPO_ROOT / 'tools' / 'skyrender' / 'target' / 'release' / 'skyserve').expanduser()
 		if binary.exists():
 			return [str(binary)]
-		print(f'[run] LEVITY_SKY_BACKEND=wgpu but {binary} does not exist (cargo build --release in tools/skyrender); using the Python sky service')
+		print(f'[run] sky-engine = wgpu but {binary} does not exist (cargo build --release in tools/skyrender); using the Python sky service')
 	return [sys.executable, '-P', str(SKY_SERVICE_ONLY[0]), '--backend', backend]
 
 
@@ -135,7 +147,10 @@ def readSkyConfig(configDir: Optional[Path] = None) -> Dict[str, object]:
 	"""``[Sky]`` from the real config, without importing LevityDash: whether the cloud sky runs in the sky service process.
 
 	`wanted` is true only with ``clouds = true``, ``cloud-gpu = true`` and ``cloud-gpu-host`` not ``thread`` (default ``service``);
-	the environment (`LEVITY_CLOUDS`, `LEVITY_CLOUD_GPU`, `LEVITY_CLOUD_GPU_HOST`, `LEVITY_CLOUD_GPU_BACKEND`) outranks the file, as in the app."""
+	the environment (`LEVITY_CLOUDS`, `LEVITY_CLOUD_GPU`, `LEVITY_CLOUD_GPU_HOST`, `LEVITY_CLOUD_GPU_BACKEND`) outranks the file, as in the app.
+
+	`engine`, `options` and `env` are the engine settings (`skywire.ENGINE_OPTIONS`: `sky-engine`, `engine-nice`, `engine-reproject`, ...): `env` is what the
+	file adds to the sky child's environment (the child inherits the real environment, which outranks it)."""
 	sky: dict = {}
 	try:
 		if configDir is None:
@@ -151,7 +166,9 @@ def readSkyConfig(configDir: Optional[Path] = None) -> Dict[str, object]:
 	host = str(os.environ.get('LEVITY_CLOUD_GPU_HOST') or sky.get('cloud-gpu-host') or 'service').strip().lower()
 	backend = str(os.environ.get('LEVITY_CLOUD_GPU_BACKEND') or sky.get('cloud-gpu-backend') or 'rhi').strip().lower()
 	draw = os.environ.get('LEVITY_CLOUD_DRAW') or sky.get('cloud-draw', True)
-	return {'wanted': _truthy(clouds) and _truthy(gpu) and host != 'thread' and _truthy(draw), 'host': host, 'backend': backend}
+	wire = _skywire()
+	return {'wanted': _truthy(clouds) and _truthy(gpu) and host != 'thread' and _truthy(draw), 'host': host, 'backend': backend,
+	        'engine': wire.engineName(sky), 'options': wire.engineOptions(sky), 'env': wire.engineEnv(sky)}
 
 
 @dataclass
@@ -469,8 +486,10 @@ class Runner:
 				self.historyChild = Child('history', server.argv, REPO_ROOT, logDir=logDir, logMaxBytes=maxBytes, logBackups=args.log_backups)
 				self.children.append(self.historyChild)
 		if self.sky['wanted']:
-			self.skyChild = Child('sky', skyServiceCommand(self.sky['backend']),
-			                      REPO_ROOT, logDir=logDir, logMaxBytes=maxBytes, logBackups=args.log_backups)
+			skyEnv = os.environ.copy()
+			skyEnv.update(self.sky.get('env') or {})  # [Sky] engine settings the environment does not set itself
+			self.skyChild = Child('sky', skyServiceCommand(self.sky['backend'], self.sky.get('engine')), REPO_ROOT, env=skyEnv,
+			                       logDir=logDir, logMaxBytes=maxBytes, logBackups=args.log_backups)
 			self.children.append(self.skyChild)
 		if wantBackend:
 			self.backendChild = Child('backend', [sys.executable, '-m', 'LevityDash.backend'],

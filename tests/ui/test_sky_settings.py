@@ -1,0 +1,150 @@
+"""`[Sky]` engine settings, quality and feature switches: parsing, precedence (environment over file), the data the host hands the shader, and what the
+shader and the Rust engine have to agree on (the `DIS_` bits, the `Q_` names)."""
+import re
+from pathlib import Path
+
+import pytest
+
+from LevityDash.lib.ui.frontends.PySide.canvas import skysource, skywire
+from LevityDash.lib.ui.frontends.PySide.canvas.skysource import SkySource
+
+SHADER = Path(skysource.__file__).parent / 'shaders' / 'clouds.frag'
+RUST = Path(skysource.__file__).parents[7] / 'tools' / 'skyrender' / 'src' / 'sky.rs'
+
+
+# -- engine settings ---------------------------------------------------------------------------------------------------------
+
+def test_engine_defaults_change_nothing():
+	options = skywire.engineOptions({}, {})
+	assert options == {'sky-engine': 'python', 'engine-nice': 15, 'engine-reproject': 0, 'engine-reproject-blend': 0.25, 'engine-bake-slices': 12, 'engine-log': False, 'cloud-quality': 'high'}
+	assert skywire.engineEnv({}, {}) == {}, 'no setting in the file: the child is started exactly as before'
+	assert skywire.serviceCommand('gl', 0, 'python')[0:2] != ['wgpu']
+
+
+def test_engine_file_values_become_the_childs_environment():
+	sky = {'sky-engine': 'wgpu', 'engine-nice': 5, 'engine-reproject': 4, 'engine-reproject-blend': 0.4, 'engine-bake-slices': 6, 'engine-log': True, 'cloud-quality': 'Ultra'}
+	assert skywire.engineName(sky, {}) == 'wgpu'
+	assert skywire.engineEnv(sky, {}) == {'LEVITY_SKYRENDER_NICE': '5', 'LEVITY_SKYRENDER_REPROJECT': '4', 'LEVITY_SKYRENDER_REPROJECT_BLEND': '0.4',
+	                                      'LEVITY_SKYRENDER_BAKE_SLICES': '6', 'LEVITY_SKYRENDER_LOG': '1', 'LEVITY_CLOUD_QUALITY': 'ultra'}
+
+
+def test_the_environment_outranks_the_file():
+	sky = {'sky-engine': 'wgpu', 'engine-reproject': 4, 'engine-nice': 5, 'cloud-quality': 'low'}
+	environ = {'LEVITY_SKY_ENGINE': 'python', 'LEVITY_SKYRENDER_REPROJECT': '2', 'LEVITY_CLOUD_QUALITY': 'ultra'}
+	options = skywire.engineOptions(sky, environ)
+	assert options['sky-engine'] == 'python' and options['engine-reproject'] == 2 and options['cloud-quality'] == 'ultra' and options['engine-nice'] == 5
+	assert skywire.engineEnv(sky, environ) == {'LEVITY_SKYRENDER_NICE': '5'}, 'a variable that is set already is not written over (the child inherits it)'
+
+
+def test_the_older_backend_variable_still_works_and_the_new_one_wins():
+	assert skywire.engineName({}, {'LEVITY_SKY_BACKEND': 'wgpu'}) == 'wgpu'
+	assert skywire.engineName({'sky-engine': 'wgpu'}, {'LEVITY_SKY_BACKEND': 'rhi'}) == 'python'
+	assert skywire.engineName({}, {'LEVITY_SKY_BACKEND': 'wgpu', 'LEVITY_SKY_ENGINE': 'python'}) == 'python'
+
+
+@pytest.mark.parametrize('name,bad', [('sky-engine', 'vulkan'), ('engine-reproject', 3), ('engine-nice', 'lots'), ('cloud-quality', 'extreme'), ('engine-log', 'maybe')])
+def test_an_invalid_value_warns_and_uses_the_default(name, bad, capsys):
+	assert skywire.engineOptions({name: bad}, {})[name] == skywire.ENGINE_OPTIONS[name][0]
+	assert name in capsys.readouterr().err
+
+
+def test_ranges_are_clamped():
+	options = skywire.engineOptions({'engine-nice': 40, 'engine-reproject-blend': 3, 'engine-reproject': 1, 'engine-bake-slices': -2}, {})
+	assert (options['engine-nice'], options['engine-reproject-blend'], options['engine-reproject'], options['engine-bake-slices']) == (19, 1.0, 4, 0)
+
+
+def test_service_command_follows_the_engine(monkeypatch):
+	monkeypatch.setenv('LEVITY_SKYRENDER_BIN', '/x/skyserve')
+	monkeypatch.delenv('LEVITY_SKY_BACKEND', raising=False)
+	monkeypatch.delenv('LEVITY_SKY_ENGINE', raising=False)
+	assert skywire.serviceCommand('rhi', 30, 'wgpu') == ['/x/skyserve', '--idle-exit', '30']
+	assert skywire.serviceCommand('rhi', 30, 'python')[1] == '-P'
+	assert skywire.serviceCommand('rhi', 30)[1] == '-P'
+	monkeypatch.setenv('LEVITY_SKY_ENGINE', 'wgpu')
+	assert skywire.serviceCommand('rhi') == ['/x/skyserve']
+
+
+# -- feature switches --------------------------------------------------------------------------------------------------------
+
+def test_realism_parts_convention():
+	every = set(skysource.REALISM_PARTS)
+	assert skysource.parseRealismParts('all') == (every, []) and skysource.parseRealismParts('') == (every, [])
+	assert skysource.parseRealismParts('none') == (set(), [])
+	assert skysource.parseRealismParts('silver, orders')[0] == {'silver', 'orders'}
+	assert skysource.parseRealismParts('all, -neighbour, -bounce')[0] == every - {'neighbour', 'bounce'}
+	assert skysource.parseRealismParts('-relief')[0] == every - {'relief'}, 'a list that starts with a minus starts from all'
+	assert skysource.parseRealismParts('glow,occlusion')[0] == {'orders', 'sky-occlusion'}
+	assert skysource.parseRealismParts('silver, sparkle') == ({'silver'}, ['sparkle'])
+
+
+def test_parts_off_is_zero_at_the_defaults_and_bits_otherwise():
+	assert skysource.partsOff(dict(skysource.DEFAULTS)) == 0
+	values = dict(skysource.DEFAULTS, **{'cloud-realism-parts': 'all, -silver, -relief', 'cloud-self-shadow': False, 'cloud-grain': False, 'cloud-halo': False})
+	assert skysource.partsOff(values) == 1 + 32 + 64 + 128 + 256
+	assert skysource.partsOff(dict(skysource.DEFAULTS, **{'cloud-realism-parts': 'none'})) == 63
+
+
+def test_the_bits_are_the_shaders():
+	text = SHADER.read_text()
+	declared = {name: int(value) for name, value in re.findall(r'DIS_(\w+) = (\d+)', 'DIS_SILVER' + text.split('const int DIS_SILVER', 1)[1].split(';', 1)[0])}
+	assert declared['SILVER'] == skysource.REALISM_PARTS['silver'] and declared['ORDERS'] == skysource.REALISM_PARTS['orders']
+	assert declared['NEIGH'] == skysource.REALISM_PARTS['neighbour'] and declared['OCCL'] == skysource.REALISM_PARTS['sky-occlusion']
+	assert declared['BOUNCE'] == skysource.REALISM_PARTS['bounce'] and declared['RELIEF'] == skysource.REALISM_PARTS['relief']
+	assert (declared['SELF'], declared['GRAIN'], declared['HALO']) == (skysource.DIS_SELF, skysource.DIS_GRAIN, skysource.DIS_HALO)
+	assert 2 * sum(declared.values()) + 1 < 2 ** 11, 'storm + 2 F keeps the storm to 1e-4 in a float32'
+
+
+def test_frame_data_is_unchanged_at_the_defaults_and_carries_the_flags_when_set():
+	source = SkySource(None)
+	source.o['cloud-light-cache'] = True
+	source.o['cloud-realism'] = 0.6
+	plain = source._skyData(640, 400, 2)
+	assert plain[2][3] == 0.0 or plain[2][3] <= 1.0, 'storm alone'
+	source.o['cloud-grain'] = False
+	source.o['cloud-realism-parts'] = 'all, -neighbour'
+	data = source._skyData(640, 400, 2)
+	assert data[2][3] == plain[2][3] + 2.0 * (4 + 128)
+	assert data[0] == plain[0] and data[3] == plain[3]
+	import numpy
+	assert float(numpy.float32(data[2][3])) - 2 * (4 + 128) == pytest.approx(plain[2][3], abs=1e-4)
+	assert source._skyData(640, 400, 1)[2][3] == plain[2][3], 'contrail strokes carry no switches'
+	source.o['cloud-wisps'] = False
+	assert source._skyData(640, 400, 2)[0][2] == 0.0
+	source.o['cloud-wisps'] = True
+	assert source._skyData(640, 400, 2)[0][2] == source.o['clouds-wisp']
+
+
+def test_the_light_key_ignores_the_switches():
+	from LevityDash.lib.ui.frontends.PySide.canvas import skydraw
+	base = ((640.0, 400.0, 1.3, 2550125.0), (0.3, 0.7, 1.2, 1.0), (0.4, 0.1, 0.1, 0.6), (2.0 + 100 * 2, 0.15, 0.09, 12.5))
+	off = (base[0], base[1], (0.4, 0.1, 0.1, 0.6 + 2.0 * 132), base[3])
+	assert skydraw.lightKey(base) == skydraw.lightKey(off)
+
+
+def test_settings_reads_the_switches_from_the_environment(monkeypatch):
+	monkeypatch.setenv('LEVITY_CLOUD_GRAIN', '0')
+	monkeypatch.setenv('LEVITY_CLOUD_REALISM_PARTS', 'silver')
+	monkeypatch.setenv('LEVITY_CLOUD_HALO', 'false')
+	values = skysource.settings()
+	assert values['cloud-grain'] is False and values['cloud-halo'] is False and values['cloud-realism-parts'] == 'silver'
+	assert skysource.partsOff(values) == (2 + 4 + 8 + 16 + 32) + 128 + 256
+
+
+# -- quality (the Rust engine's names) -----------------------------------------------------------------------------------------
+
+def test_every_quality_define_is_a_default_the_shader_has():
+	rust = RUST.read_text()
+	shader = SHADER.read_text()
+	used = set(re.findall(r'\("(Q_\w+)"', rust))
+	assert used, 'the presets are in sky.rs'
+	for name in used:
+		assert f'#ifndef {name}' in shader, f'{name} has no #ifndef default in clouds.frag'
+	for preset in ('PRESET_LOW', 'PRESET_MEDIUM', 'PRESET_ULTRA'):
+		assert preset in rust
+
+
+def test_quality_defaults_equal_the_old_literals():
+	text = SHADER.read_text()
+	defaults = dict(re.findall(r'#define (Q_\w+)\s+([0-9.]+)', text))
+	assert defaults['Q_MARCH_MAX'] == '320' and defaults['Q_STEPS_MID'] == '48' and defaults['Q_STEPS_LOW'] == '64' and defaults['Q_STEPS_LOW_FLAT'] == '40'
+	assert defaults['Q_DT_MIN'] == '0.04' and defaults['Q_DT_MAX'] == '0.15' and defaults['Q_CT_VIS'] == '7' and defaults['Q_SHADOW_STEPS'] == '5'

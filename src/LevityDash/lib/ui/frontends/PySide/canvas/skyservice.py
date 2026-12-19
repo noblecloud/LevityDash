@@ -441,6 +441,9 @@ def main(argv=None) -> int:
 		return 1
 	log.warning(f'cloud sky service: pid {os.getpid()} listening on {skywire.socketName()}, '
 	            f'platform {app.platformName() if hasattr(app, "platformName") else "?"}' + (f', leaves after {args.idle_exit:.0f} s without a client' if args.idle_exit else ''))
+	quality = (os.environ.get('LEVITY_CLOUD_QUALITY') or '').strip().lower()
+	if quality and quality != 'high':
+		log.warning(f'cloud sky service: [Sky] cloud-quality = {quality} is ignored by this (Python) engine, which renders what the shader has always rendered; it applies to sky-engine = wgpu')
 	if args.backend:
 		service.engines[skythread.backendChoice(args.backend)] = Engine(service, skythread.backendChoice(args.backend))
 	for number in (signal.SIGTERM, signal.SIGINT):

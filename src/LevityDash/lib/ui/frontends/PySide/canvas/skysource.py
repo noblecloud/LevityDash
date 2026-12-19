@@ -31,6 +31,11 @@ DEFAULTS = {
 	'cloud-light-cache': False,  # bake the layers' light into a small volume and read it in the march (rhi backend; much cheaper per frame)
 	'cloud-noise-tile': False,  # read the value noise from the baked noise tile too (needs the light cache; a GPU may prefer the fetch to the hashes, llvmpipe does not)
 	'cloud-realism': 0.0,  # 0..1, needs the light cache: silver-lined edges, glowing interiors, sky occlusion (no air shafts yet: a screen-space pass is planned)
+	'cloud-realism-parts': 'all',  # which parts of `cloud-realism` run: all, none, a list of parts to keep (`silver, orders`) or `all, -neighbour` to drop some (see REALISM_PARTS)
+	'cloud-grain': True,  # the per-frame dither against banding (with the light cache); off saves nothing much but is the old look
+	'cloud-halo': True,  # sun disc, glow, 22 degree halo and lens ghosts (the full-sky pass only: the service draws clouds over the app's own sky)
+	'cloud-wisps': True,  # the torn wispy edges and veils of cumulus (clouds-wisp sets how much); off draws none
+	'cloud-self-shadow': True,  # realism's near-field self-shadow: the dearest part of it (needs cloud-realism)
 	'contrail-budget': 0.04,  # `cloud-gpu` only: the share of the GUI thread the contrail repaints may take; a slower repaint spaces the trail frames out
 	'contrail-body-mb': 64.0,  # `cloud-gpu` only: megabytes of cached trail bodies at device size; past it the least recently drawn go (their trails are drawn whole by the head picture)
 	'contrail-gpu': 0.06,  # `cloud-gpu` only: the share of the GPU's time trail frames may take; a slower frame spaces the next ones out (at most 2.5 s)
@@ -68,6 +73,53 @@ SLOTS = 10
 SLOT_FIELDS = ('path', 'type', 'category', 'altitude', 'heading', 'speed', 'callsign')
 
 
+#: The parts of `cloud-realism` that `cloud-realism-parts` switches, and the bit of each in the shader's `DIS_` flags (data3.w = storm + 2 * bits that are OFF).
+REALISM_PARTS = {'silver': 1, 'orders': 2, 'neighbour': 4, 'sky-occlusion': 8, 'bounce': 16, 'relief': 32}
+#: The same flags for the other switches (`cloud-self-shadow`, `cloud-grain`, `cloud-halo`).
+DIS_SELF, DIS_GRAIN, DIS_HALO = 64, 128, 256
+_PART_ALIASES = {'glow': 'orders', 'interior-glow': 'orders', 'scattering': 'orders', 'neighbours': 'neighbour', 'neighbor': 'neighbour', 'occlusion': 'sky-occlusion', 'sky': 'sky-occlusion',
+                 'ground-bounce': 'bounce', 'back-lit': 'relief', 'backlit': 'relief', 'silver-lining': 'silver'}
+
+
+def parseRealismParts(text) -> tuple[set, list]:
+	"""`(parts that run, unknown words)` from `cloud-realism-parts`: a comma list read left to right, starting from all the parts when the list
+	begins with `all` or a `-part`, from none when it begins with `none` or a part. `all` and `none` set the whole set, `part` adds it, `-part` removes it.
+	So `all` (the default) is every part, `silver, orders` only those two, `all, -neighbour, -bounce` all but two, `none` plain `cloud-realism` without any of them."""
+	words = [w.strip().lower() for w in str(text if text is not None else 'all').replace(';', ',').split(',') if w.strip()]
+	if not words:
+		return set(REALISM_PARTS), []
+	current = set(REALISM_PARTS) if words[0] == 'all' or words[0].startswith('-') else set()
+	unknown = []
+	for word in words:
+		if word == 'all':
+			current = set(REALISM_PARTS)
+		elif word == 'none':
+			current = set()
+		else:
+			name = word[1:].strip() if word.startswith('-') else word
+			name = _PART_ALIASES.get(name, name)
+			if name not in REALISM_PARTS:
+				unknown.append(word)
+			elif word.startswith('-'):
+				current.discard(name)
+			else:
+				current.add(name)
+	return current, unknown
+
+
+def partsOff(values) -> int:
+	"""The shader's flags F of what is switched OFF (0 at the defaults), from the settings `values` (`settings()`): data3.w = storm + 2 F."""
+	running, _ = parseRealismParts(values.get('cloud-realism-parts', 'all'))
+	off = sum(bit for name, bit in REALISM_PARTS.items() if name not in running)
+	if not _flag(values.get('cloud-self-shadow'), True):
+		off += DIS_SELF
+	if not _flag(values.get('cloud-grain'), True):
+		off += DIS_GRAIN
+	if not _flag(values.get('cloud-halo'), True):
+		off += DIS_HALO
+	return off
+
+
 def _config():
 	from LevityDash.lib.config import userConfig
 	return userConfig
@@ -84,15 +136,20 @@ def settings() -> dict:
 	try:
 		config = _config()
 		for name, default in DEFAULTS.items():
-			if isinstance(default, bool):
-				continue  # switches are read below; `gpu-glass = true` used to warn that true is not a number
+			if isinstance(default, (bool, str)):
+				continue  # switches and words are read below; `gpu-glass = true` used to warn that true is not a number
 			raw = config.get('Sky', name, fallback=None)
 			if raw not in (None, ''):
 				try:
 					values[name] = float(raw)
 				except ValueError:
 					log.warning(f'[Sky] {name} = {raw!r} is not a number; using {default}')
-		values['contrails'] = _flag(config.get('Sky', 'contrails', fallback=None), True)
+		values['contrails'] = _flag(os.environ.get('LEVITY_CONTRAILS') or config.get('Sky', 'contrails', fallback=None), True)
+		for name, variable in (('cloud-grain', 'LEVITY_CLOUD_GRAIN'), ('cloud-halo', 'LEVITY_CLOUD_HALO'), ('cloud-wisps', 'LEVITY_CLOUD_WISPS'), ('cloud-self-shadow', 'LEVITY_CLOUD_SELF_SHADOW')):
+			values[name] = _flag(os.environ.get(variable) or config.get('Sky', name, fallback=None), True)
+		values['cloud-realism-parts'] = str(os.environ.get('LEVITY_CLOUD_REALISM_PARTS') or config.get('Sky', 'cloud-realism-parts', fallback=None) or 'all')
+		for word in parseRealismParts(values['cloud-realism-parts'])[1]:
+			log.warning(f"[Sky] cloud-realism-parts: {word!r} is not a part ({', '.join(REALISM_PARTS)}); ignored")
 		values['grid'] = _flag(config.get('Sky', 'grid', fallback=None), False)
 		values['glass-cache'] = _flag(os.environ.get('LEVITY_GLASS_CACHE') or config.get('Sky', 'glass-cache', fallback=None), False)
 		# The cloud pass drawn by a child process, handed back as a picture (`skyproc.py`): the main thread no longer waits for it.
@@ -547,7 +604,11 @@ class SkySource(QObject):
 			if _flag(self.o.get('cloud-noise-tile')):
 				flags += 64  # skydraw.FLAG_NOISE_TILE (that module needs Canvas Painter, this one must not)
 			view += 100000 * flags  # the light cache, see skydraw.lightRequest
-		return ((w, h, self.o['clouds-wisp'], view), (sunAz, sunEl, wind, self._windSpeed()),
+		off = partsOff(self.o) if mode in (0, 2) else 0
+		if off:
+			storm += 2.0 * off  # the shader's DIS_ flags above the storm (clouds.frag header); zero at the defaults, which leaves the frame data as it was
+		wisp = self.o['clouds-wisp'] if _flag(self.o.get('cloud-wisps'), True) else 0.0
+		return ((w, h, wisp, view), (sunAz, sunEl, wind, self._windSpeed()),
 		        (low, mid, high, storm), (packed, clear, clear * 0.6, self.clock))
 
 	def _toWindow(self, bearing, distanceNm, altitude, w, h):

@@ -41,7 +41,7 @@ import sys
 import tempfile
 from pathlib import Path
 
-__all__ = ['PROTOCOL', 'serviceDir', 'socketName', 'lockPath', 'pack', 'Reader', 'FrameRing', 'FrameReader', 'servicePath', 'wgpuServicePath', 'serviceCommand']
+__all__ = ['PROTOCOL', 'serviceDir', 'socketName', 'lockPath', 'pack', 'Reader', 'FrameRing', 'FrameReader', 'servicePath', 'wgpuServicePath', 'serviceCommand', 'ENGINE_OPTIONS', 'QUALITIES', 'engineOptions', 'engineEnv', 'engineName', 'skySection']
 
 PROTOCOL = 2  # 2: sessions (hello carries a `session` key; each keeps its own ground, accumulated sky and last picture)
 SLOTS = 3
@@ -93,11 +93,110 @@ def wgpuServicePath() -> Path:
 	return Path(override).expanduser() if override else Path(__file__).resolve().parents[7] / 'tools' / 'skyrender' / 'target' / 'release' / 'skyserve'
 
 
-def serviceCommand(backend: str = 'rhi', idle: float = 0.0) -> list[str]:
+#: The engine settings of `[Sky]`: name -> (default, environment variable of the child, what it is). All are read when the service starts, so a change
+#: needs the sky service restarted (the supervisor restarts it with the frontend's next start; `LevityDash-run` reads the file again then).
+ENGINE_OPTIONS = {
+	'sky-engine': ('python', 'LEVITY_SKY_ENGINE', 'python (the Qt/Python service) or wgpu (tools/skyrender, skyserve); LEVITY_SKY_BACKEND=wgpu is the older name of the variable'),
+	'engine-nice': (15, 'LEVITY_SKYRENDER_NICE', 'wgpu: priority (nice) of the service, 0 leaves it alone'),
+	'engine-reproject': (0, 'LEVITY_SKYRENDER_REPROJECT', 'wgpu: march 1/4 (4) or 1/2 (2) of the pixels per frame and rebuild the rest from the last ones; 0 off'),
+	'engine-reproject-blend': (0.25, 'LEVITY_SKYRENDER_REPROJECT_BLEND', 'wgpu: share of the new samples mixed into the reprojected pixels (0..1)'),
+	'engine-bake-slices': (12, 'LEVITY_SKYRENDER_BAKE_SLICES', 'wgpu: light bake slices per frame (0: a rebake in one frame)'),
+	'engine-log': (False, 'LEVITY_SKYRENDER_LOG', 'wgpu: log every frame, with its stage times'),
+	'cloud-quality': ('high', 'LEVITY_CLOUD_QUALITY', 'wgpu: low | medium | high | ultra, the cost of the march (the Python service ignores it)'),
+}
+QUALITIES = ('low', 'medium', 'high', 'ultra')
+_TRUE = ('1', 'true', 'yes', 'on')
+_FALSE = ('0', 'false', 'no', 'off')
+
+
+def _warn(message: str) -> None:
+	print(f'cloud sky: {message}', file=sys.stderr)
+
+
+def engineOptions(sky=None, environ=None) -> dict:
+	"""The engine settings, validated: `sky` is the `[Sky]` section (a mapping of strings or TOML values, or None), `environ` the environment
+	(default `os.environ`); the environment outranks the file, as for every option. An unknown value warns and gives the default. `sky-engine` also
+	hears the older `LEVITY_SKY_BACKEND` (`LEVITY_SKY_ENGINE` wins over it)."""
+	sky = sky or {}
+	environ = os.environ if environ is None else environ
+	out = {}
+	for name, (default, variable, _doc) in ENGINE_OPTIONS.items():
+		raw = environ.get(variable)
+		if name == 'sky-engine' and not (raw or '').strip():
+			raw = environ.get('LEVITY_SKY_BACKEND')
+		if raw is None or str(raw).strip() == '':
+			raw = sky.get(name)
+		if raw is None or str(raw).strip() == '':
+			out[name] = default
+			continue
+		text = str(raw).strip().lower()
+		try:
+			if name == 'sky-engine':
+				if text not in ('python', 'wgpu', 'rhi', 'gl'):
+					raise ValueError
+				text = 'wgpu' if text == 'wgpu' else 'python'
+				out[name] = text
+			elif name == 'cloud-quality':
+				if text not in QUALITIES:
+					raise ValueError
+				out[name] = text
+			elif isinstance(default, bool):
+				if text not in _TRUE + _FALSE:
+					raise ValueError
+				out[name] = text in _TRUE
+			elif name == 'engine-reproject':
+				value = int(float(text))
+				if value not in (0, 1, 2, 4):
+					raise ValueError
+				out[name] = 4 if value == 1 else value
+			elif name == 'engine-reproject-blend':
+				out[name] = min(1.0, max(0.0, float(text)))
+			elif name == 'engine-nice':
+				out[name] = min(19, max(0, int(float(text))))
+			else:
+				out[name] = max(0, int(float(text)))
+		except ValueError:
+			_warn(f'[Sky] {name} = {raw!r} is not valid ({ENGINE_OPTIONS[name][2]}); using {default}')
+			out[name] = default
+	return out
+
+
+def skySection() -> dict:
+	"""`[Sky]` of the app's config as a dict, or {} (no config yet): what the frontend hands `engineOptions` when nobody supervises it. Imports the app's
+	config lazily, which this module otherwise never does."""
+	try:
+		from LevityDash.lib.config import userConfig
+		return {name: userConfig.get('Sky', name, fallback=None) for name in ENGINE_OPTIONS}
+	except Exception:  # noqa: BLE001 - no config: the defaults
+		return {}
+
+
+def engineName(sky=None, environ=None) -> str:
+	"""`python` or `wgpu`: which service the sky child runs."""
+	return engineOptions(sky, environ)['sky-engine']
+
+
+def engineEnv(sky=None, environ=None) -> dict:
+	"""The environment entries that carry the engine settings the *file* sets into the child's environment: only those the file sets and the environment
+	does not already (the environment outranks the file and the child inherits it), so a board with no `[Sky]` engine settings starts its child exactly as before.
+	Values are what the Rust service reads (`engine-log` as 1)."""
+	sky = sky or {}
+	environ = os.environ if environ is None else environ
+	options = engineOptions(sky, environ)
+	env = {}
+	for name, (default, variable, _doc) in ENGINE_OPTIONS.items():
+		if name == 'sky-engine' or environ.get(variable) not in (None, '') or sky.get(name) in (None, ''):
+			continue
+		value = options[name]
+		env[variable] = ('1' if value else '0') if isinstance(value, bool) else str(value)
+	return env
+
+
+def serviceCommand(backend: str = 'rhi', idle: float = 0.0, engine: str | None = None) -> list[str]:
 	"""The command that starts the service: the file run as a script with `-P`, so no package of this folder shadows anything and
-	`LevityDash` is imported only after the script has set its environment. With `LEVITY_SKY_BACKEND=wgpu` it is the Rust service
-	(`wgpuServicePath`) instead; it speaks this same protocol."""
-	if os.environ.get('LEVITY_SKY_BACKEND', '').strip().lower() == 'wgpu':
+	`LevityDash` is imported only after the script has set its environment. With `engine` 'wgpu' (`engineName`: `[Sky] sky-engine`,
+	`LEVITY_SKY_ENGINE`, or the older `LEVITY_SKY_BACKEND=wgpu`) it is the Rust service (`wgpuServicePath`) instead; it speaks this same protocol."""
+	if (engine or engineName()) == 'wgpu':
 		command = [str(wgpuServicePath())]
 		return command + ['--idle-exit', str(int(idle))] if idle > 0 else command
 	command = [sys.executable, '-P', str(servicePath()), '--backend', backend]

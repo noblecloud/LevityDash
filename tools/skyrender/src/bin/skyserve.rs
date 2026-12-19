@@ -31,6 +31,8 @@ struct Args {
     #[arg(long, num_args = 0..=1, default_missing_value = "4")] reproject: Option<u32>,
     /// Voxel slices baked per frame and page after the first bake (0: a rebake in one frame). Env LEVITY_SKYRENDER_BAKE_SLICES.
     #[arg(long)] bake_slices: Option<u32>,
+    /// Cloud quality preset low|medium|high|ultra (env LEVITY_CLOUD_QUALITY; default high = the shader as it is). Compile-time: needs a restart.
+    #[arg(long)] quality: Option<String>,
     /// Do not use GPU timestamp queries.
     #[arg(long)] no_gpu_timing: bool,
 }
@@ -120,13 +122,20 @@ struct WSession {
 fn worker(rx: mpsc::Receiver<Work>, tx: mpsc::Sender<Ev>, args: Args) {
     thread_utility_qos();
     let began = Instant::now();
+    let quality = args.quality.clone().or_else(|| std::env::var("LEVITY_CLOUD_QUALITY").ok()).unwrap_or_default().trim().to_lowercase();
+    match sky::set_quality(&quality, &std::env::var("LEVITY_SKYRENDER_DEFINES").unwrap_or_default()) {
+        Ok(d) => log(&format!("quality {}{}", if quality.is_empty() { "high" } else { &quality }, if d.is_empty() { String::new() } else { format!(": {}", d.iter().map(|(k, v)| format!("{k}={v}")).collect::<Vec<_>>().join(" ")) })),
+        Err(e) => { log(&format!("{e:#}; using high")); let _ = sky::set_quality("high", ""); }
+    }
     let mut base = match sky::Engine::new() { Ok(e) => e, Err(e) => { let _ = tx.send(Ev::Out(Out::Failed(format!("no GPU adapter: {e:#}")))); return; } };
     base.opts.gpu_timing = !args.no_gpu_timing;
     let rp = args.reproject.or_else(|| match std::env::var("LEVITY_SKYRENDER_REPROJECT").unwrap_or_default().to_lowercase().as_str() {
         "" | "0" | "false" | "no" | "off" => None, "2" => Some(2), _ => Some(4) });
-    if let Some(p) = rp { base.opts.reproject = Some(sky::Reproject { phases: if p == 2 { 2 } else { 4 }, ..Default::default() }); base.warm_resolve(); }
+    let blend = env_f("LEVITY_SKYRENDER_REPROJECT_BLEND", 0.25).clamp(0.0, 1.0) as f32;
+    if let Some(p) = rp { base.opts.reproject = Some(sky::Reproject { phases: if p == 2 { 2 } else { 4 }, blend, ..Default::default() }); base.warm_resolve(); }
     base.opts.bake_slices = args.bake_slices.unwrap_or_else(|| env_f("LEVITY_SKYRENDER_BAKE_SLICES", 12.0) as u32);
-    let info = json!({"adapter": base.adapter, "engine": BACKEND, "gpu_timing": base.gpu_timing(), "reproject": rp.map(|p| p as i64).unwrap_or(0), "bake_slices": base.opts.bake_slices,
+    log(&format!("settings: reproject {}, blend {blend}, bake slices {}, nice {}", rp.map(|p| p as i64).unwrap_or(0), base.opts.bake_slices, std::env::var("LEVITY_SKYRENDER_NICE").unwrap_or_else(|_| "15".into())));
+    let info = json!({"adapter": base.adapter, "engine": BACKEND, "gpu_timing": base.gpu_timing(), "reproject": rp.map(|p| p as i64).unwrap_or(0), "reproject_blend": blend, "quality": quality, "bake_slices": base.opts.bake_slices,
                       "up_ms": (began.elapsed().as_secs_f64() * 1000.0).round()});
     // compile the pipelines of a cache sky with contrails in the background: a first frame then waits for what is left, not for all of it
     let mut d = vec![0.0f32; 16]; d[0] = 640.0; d[1] = 400.0; d[3] = 2500125.0;

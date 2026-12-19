@@ -198,7 +198,9 @@ class SkyServiceClient(QObject):
 			env = dict(os.environ)
 			for name in ('LEVITYDASH_CONFIG_DEBUG', 'LEVITYDASH_CONFIG_SEED'):
 				env.pop(name, None)
-			self.process = subprocess.Popen(skywire.serviceCommand(self.backend, idle), stdin=subprocess.DEVNULL, stdout=output, stderr=subprocess.STDOUT,
+			sky = skywire.skySection()  # the engine settings of [Sky] (the environment outranks them): a service started here is configured as the supervisor's is
+			env.update(skywire.engineEnv(sky))
+			self.process = subprocess.Popen(skywire.serviceCommand(self.backend, idle, skywire.engineName(sky)), stdin=subprocess.DEVNULL, stdout=output, stderr=subprocess.STDOUT,
 			                                start_new_session=True, env=env, close_fds=True)
 			output.close()
 			log.warning(f'cloud sky service: nobody was listening; started one (pid {self.process.pid}, output {logPath}). It outlives this display '

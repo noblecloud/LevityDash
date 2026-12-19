@@ -157,7 +157,7 @@ pub fn repro_key(d: &[f32]) -> Vec<f32> {
     // sun to 2 degrees (it creeps 0.25 degrees a minute; the history lags by at most a phase cycle meanwhile), wind angle to 0.5 rad, wind speed not at all
     vec![d[0], d[1], d[2] % 4.0, d[3], d[12], d[13], d[14],
          q(d[4].to_degrees(), 2.0), q(d[5].to_degrees(), 2.0), q(d[6], 0.5), 0.0,
-         q(d[8], 0.1), q(d[9], 0.1), q(d[10], 0.1), q(d[11], 0.1)]
+         q(d[8], 0.1), q(d[9], 0.1), q(d[10], 0.1), q(d[11] % 2.0, 0.1), (d[11] / 2.0).floor()]  // storm, then the parts switched off (data3.w = storm + 2 F)
 }
 struct ResolvePipe { pipe: wgpu::RenderPipeline, bgl: wgpu::BindGroupLayout, ubuf: wgpu::Buffer }
 
@@ -247,6 +247,42 @@ fn mk_tex(dev: &wgpu::Device, w: u32, h: u32, usage: wgpu::TextureUsages) -> (wg
     (t, v)
 }
 
+/// Compile-time quality (`clouds.frag` `Q_*` names): the preset's defines, then any `LEVITY_SKYRENDER_DEFINES="Q_A=1,Q_B=2.5"` (a dev aid) on top. Qt never
+/// defines them, so its shader is the default one. Set once before the first pipeline is built (`set_quality`); every pipeline of the process shares them.
+static DEFINES: std::sync::OnceLock<Vec<(String, String)>> = std::sync::OnceLock::new();
+fn defines() -> &'static [(String, String)] { DEFINES.get().map(|v| v.as_slice()).unwrap_or(&[]) }
+
+/// What a quality preset defines (`high` is the shader's own values: nothing). The numbers are the measured cost/detail trade of `tools/skyrender/README.md`.
+pub fn preset(name: &str) -> Option<Vec<(&'static str, &'static str)>> {
+    Some(match name.trim().to_lowercase().as_str() {
+        "" | "high" => vec![],
+        "low" => PRESET_LOW.to_vec(),
+        "medium" => PRESET_MEDIUM.to_vec(),
+        "ultra" => PRESET_ULTRA.to_vec(),
+        _ => return None,
+    })
+}
+const PRESET_LOW: &[(&str, &str)] = &[("Q_STEPS_MID", "32"), ("Q_STEPS_LOW", "44"), ("Q_STEPS_LOW_FLAT", "28"), ("Q_DT_MAX", "0.2"), ("Q_SHADOW_STEPS", "3"),
+    ("Q_CHEAP_FAR", "0.5"), ("Q_CU_FINE", "0"), ("Q_CU_OCT", "2"), ("Q_TEX_OCT", "2"), ("Q_FBM_MAX", "4"), ("Q_BILLOW_MAX", "4"), ("Q_CT_VIS", "5"), ("Q_CT_SUN", "2")];
+const PRESET_MEDIUM: &[(&str, &str)] = &[("Q_STEPS_MID", "40"), ("Q_STEPS_LOW", "54"), ("Q_STEPS_LOW_FLAT", "34"), ("Q_SHADOW_STEPS", "4"), ("Q_CHEAP_FAR", "0.7"),
+    ("Q_CU_OCT", "2"), ("Q_TEX_OCT", "2"), ("Q_CT_VIS", "6")];
+const PRESET_ULTRA: &[(&str, &str)] = &[("Q_MARCH_MAX", "480"), ("Q_STEPS_MID", "72"), ("Q_STEPS_LOW", "96"), ("Q_STEPS_LOW_FLAT", "60"), ("Q_DT_MIN", "0.025"),
+    ("Q_DT_MAX", "0.12"), ("Q_SHADOW_STEPS", "6"), ("Q_CHEAP_FAR", "0.95"), ("Q_CT_VIS", "10"), ("Q_CT_SUN", "4")];
+
+/// Select the quality (`low|medium|high|ultra`, or empty) and the extra defines. Returns the defines applied, for the log; an unknown name is an error.
+pub fn set_quality(name: &str, extra: &str) -> Result<Vec<(String, String)>> {
+    let mut v: Vec<(String, String)> = preset(name).ok_or_else(|| anyhow::anyhow!("unknown quality {name:?} (low, medium, high or ultra)"))?.into_iter().map(|(k, x)| (k.to_string(), x.to_string())).collect();
+    for item in extra.split(|c: char| c == ',' || c.is_whitespace()).filter(|t| !t.is_empty()) {
+        let (k, x) = item.split_once('=').ok_or_else(|| anyhow::anyhow!("define {item:?} is not NAME=value"))?;
+        anyhow::ensure!(k.starts_with("Q_") && k.chars().all(|c| c.is_ascii_alphanumeric() || c == '_'), "define {k:?}: only Q_ names of clouds.frag");
+        anyhow::ensure!(x.chars().all(|c| c.is_ascii_alphanumeric() || c == '.' || c == '-'), "define {k}={x:?}: a number only");
+        v.retain(|(n, _)| n != k);
+        v.push((k.to_string(), x.to_string()));
+    }
+    let _ = DEFINES.set(v.clone());
+    Ok(v)
+}
+
 /// The shader with the Qt header replaced by the shim. `mode` Some(n) defines `FORCE_MODE n` (clouds.frag then reads MODE as a constant
 /// and the other passes' code is dead); None keeps the runtime switch on data4.x.
 pub fn shader_source(noise_tile: bool, mode: Option<i32>) -> String {
@@ -256,6 +292,7 @@ pub fn shader_source(noise_tile: bool, mode: Option<i32>) -> String {
         if l.trim_start().starts_with("QC_INCLUDE") {
             out.push_str(SHIM);
             if noise_tile { out.push_str("#define NOISE_TILE\n"); }
+            for (k, v) in defines() { out.push_str(&format!("#define {k} {v}\n")); }
             if let Some(m) = mode { out.push_str(&format!("#define FORCE_MODE {m}\n")); }
             continue;
         }

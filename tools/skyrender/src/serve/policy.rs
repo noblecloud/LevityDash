@@ -28,7 +28,7 @@ pub fn light_key(d: &Data) -> Key {
     // structure: round(d1.x), round(d1.y), int(d1.w % 100000), flags without the flip bit, int(d4.x) % 100, and (mode 0 only) round(d1.z, 1)
     let structure = [round(d[0]), round(d[1]), d[3].rem_euclid(100000.0) as i64, flags(d) & !FLAG_FLIP, (d[12] as i64).rem_euclid(100)];
     let clear = if mode(d) == 0 { Some(round(d[2] * 10.0)) } else { None };
-    let weather = [round(d[4].to_degrees() * 4.0), round(d[5].to_degrees() * 4.0), round(d[6] / WIND_BUCKET), round(d[8] / COVER_BUCKET), round(d[9] / COVER_BUCKET), round(d[11] / COVER_BUCKET)];
+    let weather = [round(d[4].to_degrees() * 4.0), round(d[5].to_degrees() * 4.0), round(d[6] / WIND_BUCKET), round(d[8] / COVER_BUCKET), round(d[9] / COVER_BUCKET), round((d[11] % 2.0) / COVER_BUCKET)];
     Key { structure, clear, weather }
 }
 

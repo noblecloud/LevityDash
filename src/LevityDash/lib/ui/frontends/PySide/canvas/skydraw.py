@@ -72,7 +72,7 @@ def lightKey(data):
 	d1, d2, d3, d4 = data
 	structure = (round(d1[0]), round(d1[1]), int(d1[3] % 100000), int(d1[3] // 100000) & ~FLAG_FLIP, int(d4[0]) % 100, int(d4[0] // 100) % 10 == 0 and round(d1[2], 1))
 	weather = (round(math.degrees(d2[0]) * 4), round(math.degrees(d2[1]) * 4), round(d2[2] / WIND_BUCKET),
-	           round(d3[0] / COVER_BUCKET), round(d3[1] / COVER_BUCKET), round(d3[3] / COVER_BUCKET))
+	           round(d3[0] / COVER_BUCKET), round(d3[1] / COVER_BUCKET), round((d3[3] % 2.0) / COVER_BUCKET))  # the storm: data3.w also carries the parts switched off (2 * F), which are no part of the bake
 	return structure, weather
 
 
