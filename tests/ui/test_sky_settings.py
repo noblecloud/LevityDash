@@ -16,16 +16,16 @@ RUST = Path(skysource.__file__).parents[7] / 'tools' / 'skyrender' / 'src' / 'sk
 
 def test_engine_defaults_change_nothing():
 	options = skywire.engineOptions({}, {})
-	assert options == {'sky-engine': 'python', 'engine-nice': 15, 'engine-reproject': 0, 'engine-reproject-blend': 0.25, 'engine-bake-slices': 12, 'engine-log': False, 'cloud-quality': 'high'}
+	assert options == {'sky-engine': 'python', 'engine-nice': 15, 'engine-reproject': 0, 'engine-reproject-blend': 0.25, 'engine-bake-slices': 12, 'engine-chunks': 1, 'engine-yield-ratio': 0.0, 'engine-yield-ms': 0.0, 'engine-log': False, 'cloud-quality': 'high'}
 	assert skywire.engineEnv({}, {}) == {}, 'no setting in the file: the child is started exactly as before'
 	assert skywire.serviceCommand('gl', 0, 'python')[0:2] != ['wgpu']
 
 
 def test_engine_file_values_become_the_childs_environment():
-	sky = {'sky-engine': 'wgpu', 'engine-nice': 5, 'engine-reproject': 4, 'engine-reproject-blend': 0.4, 'engine-bake-slices': 6, 'engine-log': True, 'cloud-quality': 'Ultra'}
+	sky = {'sky-engine': 'wgpu', 'engine-nice': 5, 'engine-reproject': 4, 'engine-reproject-blend': 0.4, 'engine-bake-slices': 6, 'engine-chunks': 8, 'engine-yield-ratio': 1.5, 'engine-yield-ms': 2, 'engine-log': True, 'cloud-quality': 'Ultra'}
 	assert skywire.engineName(sky, {}) == 'wgpu'
 	assert skywire.engineEnv(sky, {}) == {'LEVITY_SKYRENDER_NICE': '5', 'LEVITY_SKYRENDER_REPROJECT': '4', 'LEVITY_SKYRENDER_REPROJECT_BLEND': '0.4',
-	                                      'LEVITY_SKYRENDER_BAKE_SLICES': '6', 'LEVITY_SKYRENDER_LOG': '1', 'LEVITY_CLOUD_QUALITY': 'ultra'}
+	                                      'LEVITY_SKYRENDER_BAKE_SLICES': '6', 'LEVITY_SKYRENDER_CHUNKS': '8', 'LEVITY_SKYRENDER_YIELD_RATIO': '1.5', 'LEVITY_SKYRENDER_YIELD_MS': '2.0', 'LEVITY_SKYRENDER_LOG': '1', 'LEVITY_CLOUD_QUALITY': 'ultra'}
 
 
 def test_the_environment_outranks_the_file():
@@ -42,7 +42,7 @@ def test_the_older_backend_variable_still_works_and_the_new_one_wins():
 	assert skywire.engineName({}, {'LEVITY_SKY_BACKEND': 'wgpu', 'LEVITY_SKY_ENGINE': 'python'}) == 'python'
 
 
-@pytest.mark.parametrize('name,bad', [('sky-engine', 'vulkan'), ('engine-reproject', 3), ('engine-nice', 'lots'), ('cloud-quality', 'extreme'), ('engine-log', 'maybe')])
+@pytest.mark.parametrize('name,bad', [('sky-engine', 'vulkan'), ('engine-reproject', 3), ('engine-nice', 'lots'), ('cloud-quality', 'extreme'), ('engine-log', 'maybe'), ('engine-chunks', 'many'), ('engine-yield-ratio', 'x')])
 def test_an_invalid_value_warns_and_uses_the_default(name, bad, capsys):
 	assert skywire.engineOptions({name: bad}, {})[name] == skywire.ENGINE_OPTIONS[name][0]
 	assert name in capsys.readouterr().err
@@ -51,6 +51,13 @@ def test_an_invalid_value_warns_and_uses_the_default(name, bad, capsys):
 def test_ranges_are_clamped():
 	options = skywire.engineOptions({'engine-nice': 40, 'engine-reproject-blend': 3, 'engine-reproject': 1, 'engine-bake-slices': -2}, {})
 	assert (options['engine-nice'], options['engine-reproject-blend'], options['engine-reproject'], options['engine-bake-slices']) == (19, 1.0, 4, 0)
+
+
+def test_yield_settings_are_clamped_and_chunks_is_at_least_one():
+	options = skywire.engineOptions({'engine-chunks': 0, 'engine-yield-ratio': -1, 'engine-yield-ms': 99999}, {})
+	assert (options['engine-chunks'], options['engine-yield-ratio'], options['engine-yield-ms']) == (1, 0.0, 2000.0)
+	assert skywire.engineOptions({'engine-chunks': 500}, {})['engine-chunks'] == 256
+	assert skywire.engineOptions({'engine-chunks': 4}, {'LEVITY_SKYRENDER_CHUNKS': '16'})['engine-chunks'] == 16, 'the environment outranks the file'
 
 
 def test_service_command_follows_the_engine(monkeypatch):

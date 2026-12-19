@@ -64,6 +64,8 @@ pub const STAGES: [&str; 5] = ["noise", "light", "page2", "frame", "contrails"];
 #[derive(Default, Clone, Debug)]
 pub struct Timings { pub noise: f64, pub light: f64, pub page2: f64, pub frame: f64, pub contrails: f64, pub readback: f64, pub compile: f64, pub composite: f64,
                      pub gpu: [f64; 5], pub gpu_ok: bool, pub slices: u32,
+                     /// The longest single submit + wait (wall ms) of this render, and the number of submits: the longest piece of GPU work the display had to wait behind.
+                     pub max_chunk: f64, pub submits: u32,
                      /// `""` without reprojection, `"reset"` for a full frame into the history, `"phase n/m"` for a reprojected frame.
                      pub repro: String }
 impl Timings {
@@ -77,7 +79,8 @@ impl Timings {
             if self.gpu_ok { s += &format!("{} {:.0} (gpu {:.1}) ", STAGES[i], w[i], self.gpu[i]); } else { s += &format!("{} {:.0} ", STAGES[i], w[i]); }
         }
         let rp = if self.repro.is_empty() { String::new() } else { format!("[reproject {}] ", self.repro) };
-        format!("{}{}readback {:.0} ms [{}] (pipelines {:.0} ms)", rp, s, self.readback, if self.gpu_ok { "wall=submit+wait, gpu=timestamp queries" } else { "wall=submit+wait only, no timestamp queries" }, self.compile)
+        let mc = format!("longest piece {:.0} ms of {} submits, ", self.max_chunk, self.submits);
+        format!("{}{}{}readback {:.0} ms [{}] (pipelines {:.0} ms)", rp, s, mc, self.readback, if self.gpu_ok { "wall=submit+wait, gpu=timestamp queries" } else { "wall=submit+wait only, no timestamp queries" }, self.compile)
     }
 }
 
@@ -88,8 +91,12 @@ impl Timings {
 ///
 /// `reproject`: temporal reprojection of the frame pass (see `Reproject`); `None` = a full frame march every call, as before.
 #[derive(Clone)]
-pub struct Options { pub frame_y_up: bool, pub uber: bool, pub bake_slices: u32, pub gpu_timing: bool, pub reproject: Option<Reproject> }
-impl Default for Options { fn default() -> Self { Self { frame_y_up: false, uber: false, bake_slices: 0, gpu_timing: true, reproject: None } } }
+pub struct Options { pub frame_y_up: bool, pub uber: bool, pub bake_slices: u32, pub gpu_timing: bool, pub reproject: Option<Reproject>,
+                   /// GPU yielding: the long passes (the frame march, the light bake) are cut into `chunks` pieces, each its own submit + wait (1: one piece, as before;
+                   /// the result is byte for byte the same), and the engine sleeps between pieces `max(yield_ms, yield_ratio * the piece's wall ms)`, so a display
+                   /// sharing the GPU gets its own work in. 0 / 0 = back to back.
+                   pub chunks: u32, pub yield_ratio: f32, pub yield_ms: f32 }
+impl Default for Options { fn default() -> Self { Self { frame_y_up: false, uber: false, bake_slices: 0, gpu_timing: true, reproject: None, chunks: 1, yield_ratio: 0.0, yield_ms: 0.0 } } }
 
 /// Temporal reprojection of the frame pass: each call marches only one of `phases` (4: the 2x2 checkerboard, a w/2 x h/2 target whose pixel
 /// (i,j) is picture pixel (2i+ox, 2j+oy); 2: w/2 x h, columns) sub-pixel phases; the resolve pass writes those samples in place and takes the
@@ -437,7 +444,8 @@ impl Engine {
     }
 
     /// Submit and wait; resolves and reads back the timestamps of the passes drawn into `enc`, adding them to `tm.gpu`.
-    fn submit_wait(&self, mut enc: wgpu::CommandEncoder, tm: &mut Timings) {
+    fn submit_wait(&self, mut enc: wgpu::CommandEncoder, tm: &mut Timings) -> f64 {
+        let t_sub = Instant::now();
         let used = std::mem::take(&mut *self.ts_used.borrow_mut());
         let n = self.ts_next.replace(0);
         let ts = if n > 0 { self.ts.as_ref() } else { None };
@@ -458,8 +466,22 @@ impl Engine {
             ts.read.unmap();
             tm.gpu_ok = true;
         } else { self.dev.poll(wgpu::PollType::Wait).ok(); }
+        let ms = t_sub.elapsed().as_secs_f64() * 1000.0;
+        tm.max_chunk = tm.max_chunk.max(ms); tm.submits += 1;
+        ms
     }
 
+    /// Sleep between two pieces of GPU work: `max(yield_ms, yield_ratio * chunk_ms)` (nothing with the defaults).
+    fn yield_gpu(&self, chunk_ms: f64) {
+        let ms = (self.opts.yield_ms as f64).max(self.opts.yield_ratio as f64 * chunk_ms);
+        if ms > 0.0 && ms.is_finite() { std::thread::sleep(std::time::Duration::from_secs_f64(ms.min(2000.0) / 1000.0)); }
+    }
+
+    /// `n` (`opts.chunks`, at most the row count) bands of the rows `y0..y1`, as even as possible.
+    fn bands(&self, y0: u32, y1: u32) -> Vec<(u32, u32)> {
+        let rows = y1.saturating_sub(y0); let n = self.opts.chunks.max(1).min(rows.max(1));
+        (0..n).map(|i| (y0 + rows * i / n, y0 + rows * (i + 1) / n)).filter(|(a, b)| b > a).collect()
+    }
     /// One draw of the shader into `rect` (x0,y0,x1,y1 in memory pixels of the target) with the given fragCoord map. `stage` indexes `STAGES`.
     fn draw(&self, enc: &mut wgpu::CommandEncoder, pipe: &wgpu::RenderPipeline, target: &wgpu::TextureView, tsize: (u32, u32), clear: bool, tex: &wgpu::TextureView,
             slot: u64, data: &[f32], corners: [f32; 8], map: [f32; 3], stage: usize) {
@@ -538,22 +560,27 @@ impl Engine {
         let (d1, d2) = (bake_data(&job.data, flip), bake_data2(&job.data, flip));
         let (p1, p2) = (self.pipe(&d1, tile, &mut tm.compile), self.pipe(&d2, tile, &mut tm.compile));
         let (atlas_v, noise_v) = (self.atlas_v.clone(), self.noise_v.clone());
-        let t = Instant::now();
-        let mut enc = self.dev.create_command_encoder(&Default::default());
-        // clear the whole atlas, then the light page, the noise copy and the second page go in over the clear
-        drop(enc.begin_render_pass(&wgpu::RenderPassDescriptor { label: None, color_attachments: &[Some(wgpu::RenderPassColorAttachment { view: &atlas_v, resolve_target: None,
-            ops: wgpu::Operations { load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT), store: wgpu::StoreOp::Store } })], depth_stencil_attachment: None, timestamp_writes: None, occlusion_query_set: None }));
-        let (c, m) = Self::atlas_region(flip, 0);
-        self.draw(&mut enc, &p1, &atlas_v, ATLAS, false, &noise_v, next(), &d1, c, m, 1);
-        self.submit_wait(enc, tm);
-        tm.light += t.elapsed().as_secs_f64() * 1000.0;
-        let t = Instant::now();
-        let mut enc = self.dev.create_command_encoder(&Default::default());
-        self.copy_noise(&mut enc, flip, false);
-        let (c, m) = Self::atlas_region(flip, PAGE2_ROW);
-        self.draw(&mut enc, &p2, &atlas_v, ATLAS, false, &noise_v, next(), &d2, c, m, 2);
-        self.submit_wait(enc, tm);
-        tm.page2 += t.elapsed().as_secs_f64() * 1000.0;
+        // each page in `chunks` bands of rows (one submit each, a pause between); the bands are sub-rectangles of the page's rectangle with its fragCoord map
+        for (page, (y0, d, p, stage)) in [(0u32, &d1, &p1, 1usize), (PAGE2_ROW, &d2, &p2, 2usize)].into_iter().enumerate() {
+            let t = Instant::now();
+            let (c, m) = Self::atlas_region(flip, y0);
+            let bands = self.bands(c[1] as u32, c[5] as u32);
+            for (i, (a, b)) in bands.iter().enumerate() {
+                let mut enc = self.dev.create_command_encoder(&Default::default());
+                if i == 0 {
+                    if page == 0 {
+                        // clear the whole atlas, then the light page, the noise copy and the second page go in over the clear
+                        drop(enc.begin_render_pass(&wgpu::RenderPassDescriptor { label: None, color_attachments: &[Some(wgpu::RenderPassColorAttachment { view: &atlas_v, resolve_target: None,
+                            ops: wgpu::Operations { load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT), store: wgpu::StoreOp::Store } })], depth_stencil_attachment: None, timestamp_writes: None, occlusion_query_set: None }));
+                    } else { self.copy_noise(&mut enc, flip, false); }
+                }
+                self.draw(&mut enc, p, &atlas_v, ATLAS, false, &noise_v, next(), d, Self::rect(0.0, *a as f32, ATLAS.0 as f32, *b as f32), m, stage);
+                let ms = self.submit_wait(enc, tm);
+                if i + 1 < bands.len() || page == 0 { self.yield_gpu(ms); }
+            }
+            let ms = t.elapsed().as_secs_f64() * 1000.0;
+            if page == 0 { tm.light += ms } else { tm.page2 += ms }
+        }
         self.baked_flip = Some(flip); self.atlas_gen += 1;
     }
 
@@ -588,18 +615,22 @@ impl Engine {
         for (page, (y0, d, p, stage)) in [(0u32, &d1, &p1, 1usize), (PAGE2_ROW, &d2, &p2, 2usize)].into_iter().enumerate().map(|(i, x)| (i, x)) {
             let _ = page;
             let t = Instant::now();
-            let mut enc = self.dev.create_command_encoder(&Default::default());
-            let mut k = k0;
-            while k < k1 {                                  // runs of slices within one slice row are one rectangle
-                let row = k / CCOLS; let c0 = k % CCOLS;
-                let c1 = (k1 - row * CCOLS).min(CCOLS);
-                for layer in 0..2 {
-                    let (c, m) = Self::slice_region(flip, y0, layer, row, c0, c1);
-                    self.draw(&mut enc, p, &back_v, ATLAS, false, &noise_v, next(), d, c, m, stage);
+            // the slices k0..k1 in `chunks` groups, one submit each
+            for (g0, g1) in self.bands(k0, k1) {
+                let mut enc = self.dev.create_command_encoder(&Default::default());
+                let mut k = g0;
+                while k < g1 {                                  // runs of slices within one slice row are one rectangle
+                    let row = k / CCOLS; let c0 = k % CCOLS;
+                    let c1 = (g1 - row * CCOLS).min(CCOLS);
+                    for layer in 0..2 {
+                        let (c, m) = Self::slice_region(flip, y0, layer, row, c0, c1);
+                        self.draw(&mut enc, p, &back_v, ATLAS, false, &noise_v, next(), d, c, m, stage);
+                    }
+                    k = row * CCOLS + c1;
                 }
-                k = row * CCOLS + c1;
+                let ms = self.submit_wait(enc, tm);
+                self.yield_gpu(ms);
             }
-            self.submit_wait(enc, tm);
             let ms = t.elapsed().as_secs_f64() * 1000.0;
             if stage == 1 { tm.light += ms } else { tm.page2 += ms }
         }
@@ -608,6 +639,19 @@ impl Engine {
             std::mem::swap(&mut self.atlas, &mut self.back); std::mem::swap(&mut self.atlas_v, &mut self.back_v);
             self.baked_flip = Some(flip); self.bake = None; self.atlas_swaps += 1; // a spread rebake swaps in under the history: it refreshes within a phase cycle, no reset
         } else { self.bake.as_mut().unwrap().next = k1; }
+    }
+
+    /// The end of a full frame march into the history: copy the picture into the history and submit the last band's encoder.
+    fn reset_tail(&mut self, mut enc: wgpu::CommandEncoder, w: u32, h: u32, key: Vec<f32>, phases: usize, reason: String, tm: &mut Timings) {
+        let hs = self.hist.as_mut().unwrap();
+        enc.copy_texture_to_texture(
+            wgpu::TexelCopyTextureInfo { texture: &self.frame.as_ref().unwrap().2, mip_level: 0, origin: wgpu::Origin3d::ZERO, aspect: wgpu::TextureAspect::All },
+            wgpu::TexelCopyTextureInfo { texture: &hs.cur, mip_level: 0, origin: wgpu::Origin3d::ZERO, aspect: wgpu::TextureAspect::All },
+            wgpu::Extent3d { width: w, height: h, depth_or_array_layers: 1 });
+        hs.key = key; hs.gen = self.atlas_gen; hs.idx = 1 % phases;
+        self.hist_reset = false;
+        tm.repro = format!("reset:{reason}");
+        self.submit_wait(enc, tm);
     }
 
     /// Forget the reprojection history: the next frame marches in full (as after a bake change).
@@ -665,23 +709,25 @@ impl Engine {
             self.hist = Some(Hist { w, h, cur, cur_v, nxt, nxt_v, q, q_v, key: key.clone(), gen: self.atlas_gen, phases: rp.phases, idx: 0 });
         }
         let _ = wants_light;
-        let mut enc = self.dev.create_command_encoder(&Default::default());
         if fresh {
-            self.draw(&mut enc, pf, &frame_v, (w, h), true, tex, next(), fdata, Self::rect(0.0, 0.0, w as f32, h as f32), [0.0, 1.0, 0.0], 3);
-            let hs = self.hist.as_mut().unwrap();
-            enc.copy_texture_to_texture(
-                wgpu::TexelCopyTextureInfo { texture: &self.frame.as_ref().unwrap().2, mip_level: 0, origin: wgpu::Origin3d::ZERO, aspect: wgpu::TextureAspect::All },
-                wgpu::TexelCopyTextureInfo { texture: &hs.cur, mip_level: 0, origin: wgpu::Origin3d::ZERO, aspect: wgpu::TextureAspect::All },
-                wgpu::Extent3d { width: w, height: h, depth_or_array_layers: 1 });
-            hs.key = key; hs.gen = self.atlas_gen; hs.idx = 1 % seq.len();
-            self.hist_reset = false;
-            tm.repro = format!("reset:{reason}");
-            self.submit_wait(enc, tm);
+            let bands = self.bands(0, h);
+            for (i, (a, b)) in bands.iter().enumerate() {
+                let mut enc = self.dev.create_command_encoder(&Default::default());
+                self.draw(&mut enc, pf, &frame_v, (w, h), i == 0, tex, next(), fdata, Self::rect(0.0, *a as f32, w as f32, *b as f32), [0.0, 1.0, 0.0], 3);
+                if i + 1 < bands.len() { let ms = self.submit_wait(enc, tm); self.yield_gpu(ms); continue; }
+                self.reset_tail(enc, w, h, key.clone(), seq.len(), reason.clone(), tm);
+            }
             return;
         }
         let (idx, q, q_v, cur_v, nxt_v) = { let hs = self.hist.as_ref().unwrap(); (hs.idx, hs.q, hs.q_v.clone(), hs.cur_v.clone(), hs.nxt_v.clone()) };
         let (ox, oy) = seq[idx];
-        self.draw_ph(&mut enc, pf, &q_v, q, true, tex, next(), fdata, Self::rect(0.0, 0.0, q.0 as f32, q.1 as f32), [0.0, 1.0, 0.0], [sx as f32, sy as f32, ox as f32, oy as f32], 3);
+        let bands = self.bands(0, q.1);
+        for (i, (a, b)) in bands.iter().enumerate() {
+            let mut enc = self.dev.create_command_encoder(&Default::default());
+            self.draw_ph(&mut enc, pf, &q_v, q, i == 0, tex, next(), fdata, Self::rect(0.0, *a as f32, q.0 as f32, *b as f32), [0.0, 1.0, 0.0], [sx as f32, sy as f32, ox as f32, oy as f32], 3);
+            let ms = self.submit_wait(enc, tm); self.yield_gpu(ms);
+        }
+        let mut enc = self.dev.create_command_encoder(&Default::default());
         // resolve: new samples in place, the rest from the history, into the next history and the frame
         let (blend, eps) = (rp.blend, rp.eps);
         self.resolve_pipe();
@@ -911,9 +957,13 @@ impl Engine {
         let t = Instant::now();
         match rp {
             None => {
-                let mut enc = self.dev.create_command_encoder(&Default::default());
-                self.draw(&mut enc, &pf, &frame_v, (w, h), true, tex, next(), &fdata, Self::rect(0.0, 0.0, w as f32, h as f32), fmap, 3);
-                self.submit_wait(enc, tm);
+                let bands = self.bands(0, h);
+                for (i, (a, b)) in bands.iter().enumerate() {
+                    let mut enc = self.dev.create_command_encoder(&Default::default());
+                    self.draw(&mut enc, &pf, &frame_v, (w, h), i == 0, tex, next(), &fdata, Self::rect(0.0, *a as f32, w as f32, *b as f32), fmap, 3);
+                    let ms = self.submit_wait(enc, tm);
+                    if i + 1 < bands.len() { self.yield_gpu(ms); }
+                }
             }
             Some(rp) => self.frame_reprojected(rp, &pf, &job.data, &fdata, tex, w, h, wants_light, tm, &next),
         }

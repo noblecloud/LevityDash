@@ -57,6 +57,12 @@ struct Args {
     #[arg(long)] wisp: Option<f32>,
     /// Draw no contrail strokes of the job (`contrails = false`).
     #[arg(long)] no_contrails: bool,
+    /// Cut the frame march and the light bake into N pieces, each its own submit (the picture is byte for byte the same; `[Sky] engine-chunks`).
+    #[arg(long, default_value_t = 1)] chunks: u32,
+    /// Sleep this many times a piece's wall time after each piece (`[Sky] engine-yield-ratio`).
+    #[arg(long, default_value_t = 0.0)] yield_ratio: f32,
+    /// Sleep at least this many ms after each piece (`[Sky] engine-yield-ms`).
+    #[arg(long, default_value_t = 0.0)] yield_ms: f32,
 }
 
 fn main() -> Result<()> {
@@ -66,6 +72,7 @@ fn main() -> Result<()> {
     if !applied.is_empty() { eprintln!("quality {}: {}", a.quality, applied.iter().map(|(k, v)| format!("{k}={v}")).collect::<Vec<_>>().join(" ")); }
     let mut eng = sky::Engine::new()?;
     eng.opts.frame_y_up = a.y_up; eng.opts.uber = a.uber; eng.opts.bake_slices = a.bake_slices; eng.opts.gpu_timing = !a.no_gpu_timing;
+    eng.opts.chunks = a.chunks.max(1); eng.opts.yield_ratio = a.yield_ratio.max(0.0); eng.opts.yield_ms = a.yield_ms.max(0.0);
     if a.reproject { anyhow::ensure!(!a.y_up, "--reproject needs the Qt orientation (no --y-up)"); anyhow::ensure!(a.phases == 2 || a.phases == 4, "--phases is 2 or 4"); eng.opts.reproject = Some(sky::Reproject { phases: a.phases, blend: a.reproject_blend, eps: a.reproject_eps / 255.0 }); }
     eprintln!("adapter: {}  timing: {}", eng.adapter, if eng.gpu_timing() { "GPU timestamp queries + wall clock" } else { "wall clock only (no TIMESTAMP_QUERY, or disabled)" });
     let multi = a.jobs.len() > 1;

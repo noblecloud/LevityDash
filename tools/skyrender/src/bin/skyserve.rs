@@ -1,4 +1,4 @@
-//! skyserve [--idle-exit S] [--reproject [2|4]] [--bake-slices N] [--backend X]
+//! skyserve [--idle-exit S] [--reproject [2|4]] [--bake-slices N] [--chunks N] [--yield-ratio R] [--yield-ms MS] [--backend X]
 //!
 //! The wgpu engine as a drop-in sky service for the app: speaks the sky wire protocol 2 of `canvas/skywire.py` on the same socket
 //! (`<user cache dir>/sky/sky.sock`, or `LEVITY_SKY_SERVICE_DIR`) and writes the same file-backed frame rings, so the unmodified
@@ -31,6 +31,12 @@ struct Args {
     #[arg(long, num_args = 0..=1, default_missing_value = "4")] reproject: Option<u32>,
     /// Voxel slices baked per frame and page after the first bake (0: a rebake in one frame). Env LEVITY_SKYRENDER_BAKE_SLICES.
     #[arg(long)] bake_slices: Option<u32>,
+    /// GPU pieces: the frame march and the light bake are cut into N pieces, each its own submit (1: one piece). Env LEVITY_SKYRENDER_CHUNKS.
+    #[arg(long)] chunks: Option<u32>,
+    /// Pause between pieces, this many times the piece's wall time (env LEVITY_SKYRENDER_YIELD_RATIO; default 0).
+    #[arg(long)] yield_ratio: Option<f32>,
+    /// Pause between pieces, at least this many ms (env LEVITY_SKYRENDER_YIELD_MS; default 0).
+    #[arg(long)] yield_ms: Option<f32>,
     /// Cloud quality preset low|medium|high|ultra (env LEVITY_CLOUD_QUALITY; default high = the shader as it is). Compile-time: needs a restart.
     #[arg(long)] quality: Option<String>,
     /// Do not use GPU timestamp queries.
@@ -134,8 +140,11 @@ fn worker(rx: mpsc::Receiver<Work>, tx: mpsc::Sender<Ev>, args: Args) {
     let blend = env_f("LEVITY_SKYRENDER_REPROJECT_BLEND", 0.25).clamp(0.0, 1.0) as f32;
     if let Some(p) = rp { base.opts.reproject = Some(sky::Reproject { phases: if p == 2 { 2 } else { 4 }, blend, ..Default::default() }); base.warm_resolve(); }
     base.opts.bake_slices = args.bake_slices.unwrap_or_else(|| env_f("LEVITY_SKYRENDER_BAKE_SLICES", 12.0) as u32);
-    log(&format!("settings: reproject {}, blend {blend}, bake slices {}, nice {}", rp.map(|p| p as i64).unwrap_or(0), base.opts.bake_slices, std::env::var("LEVITY_SKYRENDER_NICE").unwrap_or_else(|_| "15".into())));
-    let info = json!({"adapter": base.adapter, "engine": BACKEND, "gpu_timing": base.gpu_timing(), "reproject": rp.map(|p| p as i64).unwrap_or(0), "reproject_blend": blend, "quality": quality, "bake_slices": base.opts.bake_slices,
+    base.opts.chunks = args.chunks.unwrap_or_else(|| env_f("LEVITY_SKYRENDER_CHUNKS", 1.0).max(1.0) as u32).max(1);
+    base.opts.yield_ratio = args.yield_ratio.unwrap_or_else(|| env_f("LEVITY_SKYRENDER_YIELD_RATIO", 0.0) as f32).clamp(0.0, 100.0);
+    base.opts.yield_ms = args.yield_ms.unwrap_or_else(|| env_f("LEVITY_SKYRENDER_YIELD_MS", 0.0) as f32).clamp(0.0, 2000.0);
+    log(&format!("settings: reproject {}, blend {blend}, bake slices {}, chunks {}, yield ratio {} + {} ms, nice {}", rp.map(|p| p as i64).unwrap_or(0), base.opts.bake_slices, base.opts.chunks, base.opts.yield_ratio, base.opts.yield_ms, std::env::var("LEVITY_SKYRENDER_NICE").unwrap_or_else(|_| "15".into())));
+    let info = json!({"adapter": base.adapter, "engine": BACKEND, "gpu_timing": base.gpu_timing(), "reproject": rp.map(|p| p as i64).unwrap_or(0), "reproject_blend": blend, "quality": quality, "bake_slices": base.opts.bake_slices, "chunks": base.opts.chunks, "yield_ratio": base.opts.yield_ratio, "yield_ms": base.opts.yield_ms,
                       "up_ms": (began.elapsed().as_secs_f64() * 1000.0).round()});
     // compile the pipelines of a cache sky with contrails in the background: a first frame then waits for what is left, not for all of it
     let mut d = vec![0.0f32; 16]; d[0] = 640.0; d[1] = 400.0; d[3] = 2500125.0;
@@ -181,6 +190,7 @@ fn timings_json(tm: &sky::Timings, rebaked: bool, total: f64, ground_ms: f64) ->
     if tm.gpu_ok {
         for (i, n) in sky::STAGES.iter().enumerate() { if tm.gpu[i] > 0.0 { t.insert(format!("gpu-{n}"), json!(r(tm.gpu[i]))); } }
     }
+    if tm.submits > 0 { t.insert("max_chunk_ms".into(), json!(r(tm.max_chunk))); t.insert("submits".into(), json!(tm.submits)); }
     if tm.slices > 0 { t.insert("slices".into(), json!(tm.slices)); }
     if let Some(why) = tm.repro.strip_prefix("reset:") { t.insert("reproject-reset".into(), json!(1)); t.insert("reproject-reset-why".into(), json!(why)); }
     Value::Object(t)
@@ -423,7 +433,7 @@ impl Service {
                             if self.frames == 0 { log(&format!("first frame {w}x{h}: render {} ms (the shader compiles here), readback {} ms, request to notice {:.0} ms", timings["render"], timings["readback"], started.elapsed().as_secs_f64() * 1000.0)); }
                             self.frames += 1;
                         }
-                        for (n, v) in [("render", &timings["render"]), ("readback", &timings["readback"])] { if let Some(v) = v.as_f64() { let e = self.sums.entry(format!("{}-{n}", kind)).or_default(); e.0 += v; e.1 += 1; } }
+                        for (n, v) in [("render", &timings["render"]), ("readback", &timings["readback"]), ("max-chunk", &timings["max_chunk_ms"])] { if let Some(v) = v.as_f64() { let e = self.sums.entry(format!("{}-{n}", kind)).or_default(); e.0 += v; e.1 += 1; } }
                         let e = self.sums.entry(format!("{kind}-request-to-notice")).or_default(); e.0 += started.elapsed().as_secs_f64() * 1000.0; e.1 += 1;
                         if let Some((cid, _, _, _)) = inflight {
                             if let Some(c) = self.clients.get_mut(&cid) {

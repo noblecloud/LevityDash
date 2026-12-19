@@ -101,6 +101,9 @@ ENGINE_OPTIONS = {
 	'engine-reproject': (0, 'LEVITY_SKYRENDER_REPROJECT', 'wgpu: march 1/4 (4) or 1/2 (2) of the pixels per frame and rebuild the rest from the last ones; 0 off'),
 	'engine-reproject-blend': (0.25, 'LEVITY_SKYRENDER_REPROJECT_BLEND', 'wgpu: share of the new samples mixed into the reprojected pixels (0..1)'),
 	'engine-bake-slices': (12, 'LEVITY_SKYRENDER_BAKE_SLICES', 'wgpu: light bake slices per frame (0: a rebake in one frame)'),
+	'engine-chunks': (1, 'LEVITY_SKYRENDER_CHUNKS', 'wgpu: cut the frame march and the light bake into this many GPU submits, so the display gets its turn between them (1: one piece; the picture is the same)'),
+	'engine-yield-ratio': (0.0, 'LEVITY_SKYRENDER_YIELD_RATIO', 'wgpu: pause after each GPU piece, this many times its own duration (1.0: the display gets about half the GPU; 0 off)'),
+	'engine-yield-ms': (0.0, 'LEVITY_SKYRENDER_YIELD_MS', 'wgpu: pause after each GPU piece, at least this many ms (0 off)'),
 	'engine-log': (False, 'LEVITY_SKYRENDER_LOG', 'wgpu: log every frame, with its stage times'),
 	'cloud-quality': ('high', 'LEVITY_CLOUD_QUALITY', 'wgpu: low | medium | high | ultra, the cost of the march (the Python service ignores it)'),
 }
@@ -151,6 +154,12 @@ def engineOptions(sky=None, environ=None) -> dict:
 				out[name] = 4 if value == 1 else value
 			elif name == 'engine-reproject-blend':
 				out[name] = min(1.0, max(0.0, float(text)))
+			elif name == 'engine-yield-ratio':
+				out[name] = min(100.0, max(0.0, float(text)))
+			elif name == 'engine-yield-ms':
+				out[name] = min(2000.0, max(0.0, float(text)))
+			elif name == 'engine-chunks':
+				out[name] = min(256, max(1, int(float(text))))
 			elif name == 'engine-nice':
 				out[name] = min(19, max(0, int(float(text))))
 			else:

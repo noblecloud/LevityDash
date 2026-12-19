@@ -78,11 +78,24 @@ mean abs diff to a full render at the same time 0.9-1.6/255 (blend 0.25), 0.08/2
     cargo build --release                       # skyserve, skyjob, ...
     LEVITY_SKY_BACKEND=wgpu LevityDash          # the app: serviceCommand() launches skyserve instead of skyservice.py
     # LEVITY_SKYRENDER_BIN=/path/skyserve       # default tools/skyrender/target/release/skyserve in the repo
-    skyserve [--idle-exit S] [--reproject [2|4]] [--bake-slices N] [--no-gpu-timing]
+    skyserve [--idle-exit S] [--reproject [2|4]] [--bake-slices N] [--chunks N] [--yield-ratio R] [--yield-ms MS] [--no-gpu-timing]
 
 Env: `LEVITY_SKYRENDER_REPROJECT=1|2|4` (reprojection, default off), `LEVITY_SKYRENDER_BAKE_SLICES` (default 12; 0 bakes whole), `LEVITY_CLOUD_LIGHT_INTERVAL`
 (60), `LEVITY_SKY_SESSION_IDLE` (600), `LEVITY_CLOUD_GPU_LOG=1` (per-minute averages), `LEVITY_SKYRENDER_NO_WARM`. Default behaviour of the app is unchanged without
-`LEVITY_SKY_BACKEND=wgpu` (only `skywire.serviceCommand` looks at it; the supervisor's `sky` child uses it too since it calls `serviceCommand`). The `[Sky]` options `sky-engine`, `engine-nice`, `engine-reproject`, `engine-reproject-blend`, `engine-bake-slices`, `engine-log` and `cloud-quality` set these variables (CLAUDE.md "Sky settings"); `LEVITY_SKYRENDER_REPROJECT_BLEND` (0.25), `LEVITY_CLOUD_QUALITY` (low|medium|high|ultra), `LEVITY_SKYRENDER_DEFINES` (`Q_NAME=value` list, dev) are new. `skyjob` takes `--quality`, `--define`, `--disable BITS`, `--wisp`, `--no-contrails`.
+`LEVITY_SKY_BACKEND=wgpu` (only `skywire.serviceCommand` looks at it; the supervisor's `sky` child uses it too since it calls `serviceCommand`). The `[Sky]` options `sky-engine`, `engine-nice`, `engine-reproject`, `engine-reproject-blend`, `engine-bake-slices`, `engine-chunks`, `engine-yield-ratio`, `engine-yield-ms`, `engine-log` and `cloud-quality` set these variables (CLAUDE.md "Sky settings"); `LEVITY_SKYRENDER_REPROJECT_BLEND` (0.25), `LEVITY_CLOUD_QUALITY` (low|medium|high|ultra), `LEVITY_SKYRENDER_DEFINES` (`Q_NAME=value` list, dev) are new. `skyjob` takes `--quality`, `--define`, `--disable BITS`, `--wisp`, `--no-contrails`.
+
+### Yielding the GPU (`engine-chunks`, `engine-yield-ratio`, `engine-yield-ms`; `LEVITY_SKYRENDER_CHUNKS`, `_YIELD_RATIO`, `_YIELD_MS`; `skyjob --chunks --yield-ratio --yield-ms`)
+`nice` governs the CPU only; on a GPU shared with the compositor and the board a single long pass (546 ms of cloud frame on lev's GT 750M at clouds-scale 0.3) cannot
+be interleaved with their work. With `chunks` N the frame march (full march at reset, and the reprojected quarter-pixel march), each page of the first light bake and
+each spread bake step (the 12 slices of a frame, per page) are drawn in N pieces: horizontal bands (a sub-rectangle with the same fragCoord map; the first band clears,
+the others `LoadOp::Load`) or groups of slices, each its own encoder, submit and wait. After each piece the engine sleeps `max(yield_ms, yield_ratio x the piece's wall
+ms)`. Defaults 1 / 0 / 0 change nothing, and the output is byte for byte the same for any N (checked: all 11 jobs, plain, `--reproject --frames 6 --rebake-every 3`,
+`--y-up`). `Timings.max_chunk` / `submits` (the longest single submit + wait of the call, wall ms) are in the `engine-log` line ("longest piece"), in the `timings` the service
+sends (`max_chunk_ms`, `submits`) and in the per-minute log (`sky-max-chunk`). Choosing values on lev: run with `engine-log = true`, read "longest piece", and raise
+`engine-chunks` until it is under ~40 ms (the piece time falls roughly as 1/N; the cost of splitting is per-submit overhead, on llvmpipe 864x540 reprojected frame
+49 ms at 1 piece, 60 at 4, 65 at 8, 78 at 16, so prefer the smallest N that meets the budget). Then add `engine-yield-ratio` 0.5 to 1.0 (the display gets 1/3 to 1/2 of the GPU
+while the sky renders, the sky frame takes (1 + ratio) x as long wall-clock) and watch the board's paint time gap; `engine-yield-ms` 2-5 is a fixed pause when the piece
+time is steady. A pause adds latency to the sky frame only, the service already runs frames off the UI thread.
 
 What it does as `skyservice.py` does: `hello`/`started` (the engine, one `wgpu::Device`, comes up on a thread; clients get `started`), `sky` jobs (ground upload and
 `groundKey` cache with `need-ground`; ground composited under the frame on the GPU; `clouds-accumulate` lerp over the session's previous picture; frame ring with
