@@ -29,7 +29,15 @@ PRESETS = {name: ['--quality', name] for name in ('low', 'medium', 'high', 'ultr
 PARTS = {'silver': 1, 'orders': 2, 'neighbour': 4, 'sky-occlusion': 8, 'bounce': 16, 'relief': 32, 'self-shadow': 64, 'grain': 128, 'halo': 256}
 SUITES = {
 	'presets': PRESETS,
-	'parts': {'all on': [], **{f'no {name}': ['--disable', str(bit)] for name, bit in PARTS.items()}, 'all realism parts off': ['--disable', str(sum(list(PARTS.values())[:7]))]},
+	'parts': {f'no {name}': ['--disable', str(bit)] for name, bit in PARTS.items()},
+	'features': {
+		'no contrail strokes': ['--no-contrails'],
+		'wisps off': ['--wisp', '0'],
+		'grain off': ['--disable', '128'],
+		'halo off': ['--disable', '256'],
+		'realism parts: none': ['--disable', '63'],
+		'realism parts: none + no self-shadow': ['--disable', '127'],
+	},
 	'knobs': {
 		'march cap 200': ['--define', 'Q_MARCH_MAX=200'],
 		'steps 0.75x': ['--define', 'Q_STEPS_MID=36', '--define', 'Q_STEPS_LOW=48', '--define', 'Q_STEPS_LOW_FLAT=30'],
@@ -58,7 +66,7 @@ def run(binary: Path, job: Path, args: list[str], out: Path, frames: int) -> tup
 		if not match or int(match.group(1)) == 0:
 			continue
 		stages = {name: float(ms) for name, ms in re.findall(r'(\w+) (\d+(?:\.\d+)?) \(gpu', match.group(2))}
-		frameMs.append(stages.get('frame', 0.0))
+		frameMs.append(stages.get('contrails' if 'contrails' in job.name else 'frame', 0.0))
 	return (statistics.median(frameMs) if frameMs else 0.0), stages
 
 

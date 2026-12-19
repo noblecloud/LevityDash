@@ -53,6 +53,10 @@ struct Args {
     /// Parts switched off in the frame pass: the sum of the shader's DIS_ bits (data3.w = storm + 2 F; 1 silver, 2 orders, 4 neighbour, 8 sky occlusion, 16 bounce,
     /// 32 relief, 64 self-shadow, 128 grain, 256 halo). 0 is the shader as it was.
     #[arg(long, default_value_t = 0)] disable: u32,
+    /// Replace the wispiness (data1.z, `clouds-wisp`; `cloud-wisps = false` is 0) of the frame pass.
+    #[arg(long)] wisp: Option<f32>,
+    /// Draw no contrail strokes of the job (`contrails = false`).
+    #[arg(long)] no_contrails: bool,
 }
 
 fn main() -> Result<()> {
@@ -78,6 +82,8 @@ fn main() -> Result<()> {
         for f in 0..a.frames {
             let mut j = job.clone();
             j.data[15] += f as f32 * a.step;
+            if let Some(w) = a.wisp { j.data[2] = w + 4.0 * (j.data[2] / 4.0).floor(); }
+            if a.no_contrails { j.contrails.clear(); }
             if a.disable != 0 { j.data[11] += 2.0 * a.disable as f32; }
             if a.drift != 0.0 { j.data[5] += (a.drift * f as f32).to_radians(); j.data[7] += 0.01 * f as f32; }
             let rebake = f == 0 || (a.rebake_every > 0 && f % a.rebake_every == 0);

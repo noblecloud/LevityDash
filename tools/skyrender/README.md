@@ -82,7 +82,7 @@ mean abs diff to a full render at the same time 0.9-1.6/255 (blend 0.25), 0.08/2
 
 Env: `LEVITY_SKYRENDER_REPROJECT=1|2|4` (reprojection, default off), `LEVITY_SKYRENDER_BAKE_SLICES` (default 12; 0 bakes whole), `LEVITY_CLOUD_LIGHT_INTERVAL`
 (60), `LEVITY_SKY_SESSION_IDLE` (600), `LEVITY_CLOUD_GPU_LOG=1` (per-minute averages), `LEVITY_SKYRENDER_NO_WARM`. Default behaviour of the app is unchanged without
-`LEVITY_SKY_BACKEND=wgpu` (only `skywire.serviceCommand` looks at it; the supervisor's `sky` child uses it too since it calls `serviceCommand`). There is no `[Sky]` config option yet.
+`LEVITY_SKY_BACKEND=wgpu` (only `skywire.serviceCommand` looks at it; the supervisor's `sky` child uses it too since it calls `serviceCommand`). The `[Sky]` options `sky-engine`, `engine-nice`, `engine-reproject`, `engine-reproject-blend`, `engine-bake-slices`, `engine-log` and `cloud-quality` set these variables (CLAUDE.md "Sky settings"); `LEVITY_SKYRENDER_REPROJECT_BLEND` (0.25), `LEVITY_CLOUD_QUALITY` (low|medium|high|ultra), `LEVITY_SKYRENDER_DEFINES` (`Q_NAME=value` list, dev) are new. `skyjob` takes `--quality`, `--define`, `--disable BITS`, `--wisp`, `--no-contrails`.
 
 What it does as `skyservice.py` does: `hello`/`started` (the engine, one `wgpu::Device`, comes up on a thread; clients get `started`), `sky` jobs (ground upload and
 `groundKey` cache with `need-ground`; ground composited under the frame on the GPU; `clouds-accumulate` lerp over the session's previous picture; frame ring with
