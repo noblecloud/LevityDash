@@ -514,6 +514,34 @@ impl Engine {
         if x1 > x0 && y1 > y0 { p.set_scissor_rect(x0 as u32, y0 as u32, (x1 - x0) as u32, (y1 - y0) as u32); p.draw(0..4, 0..1); }
     }
 
+    /// Chunk `k` of `n` of a full-target draw: the target cut into TILE x TILE tiles, tile (tx, ty) belongs to chunk (tx + 5 ty) % n, so every chunk
+    /// draws tiles from all over the picture and the pieces cost about the same (contiguous bands do not: the cost is in the cloud, and a band
+    /// with the cumulus in it takes most of the frame, which is why a piece on lev stayed at 150 ms with 8 bands). The first chunk (`clear`)
+    /// clears the whole target; the others load it. Same uniforms and the same fragCoord map as `draw_ph` over the whole rect, so the picture is identical.
+    fn draw_chunk(&self, enc: &mut wgpu::CommandEncoder, pipe: &wgpu::RenderPipeline, target: &wgpu::TextureView, tsize: (u32, u32), clear: bool, tex: &wgpu::TextureView,
+            slot: u64, data: &[f32], map: [f32; 3], ph: [f32; 4], stage: usize, k: u32, n: u32) {
+        self.write_slot(slot, data, Self::rect(0.0, 0.0, tsize.0 as f32, tsize.1 as f32), tsize, map, ph);
+        let bind = self.bind(tex);
+        let tsw = self.ts_writes(stage);
+        let mut p = enc.begin_render_pass(&wgpu::RenderPassDescriptor { label: None,
+            color_attachments: &[Some(wgpu::RenderPassColorAttachment { view: target, resolve_target: None,
+                ops: wgpu::Operations { load: if clear { wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT) } else { wgpu::LoadOp::Load }, store: wgpu::StoreOp::Store } })],
+            depth_stencil_attachment: None, timestamp_writes: tsw, occlusion_query_set: None });
+        p.set_pipeline(pipe);
+        p.set_bind_group(0, &bind, &[(slot * SLOT) as u32, (slot * SLOT) as u32]);
+        const TILE: u32 = 32;
+        let (nx, ny) = ((tsize.0 + TILE - 1) / TILE, (tsize.1 + TILE - 1) / TILE);
+        for ty in 0..ny { for tx in 0..nx {
+            if n > 1 && (tx + 5 * ty) % n != k { continue; }
+            let (x, y) = (tx * TILE, ty * TILE);
+            p.set_scissor_rect(x, y, TILE.min(tsize.0 - x), TILE.min(tsize.1 - y));
+            p.draw(0..4, 0..1);
+        } }
+    }
+
+    /// The number of chunks for a pass of `rows` rows (`opts.chunks`, at least 1).
+    fn n_chunks(&self) -> u32 { self.opts.chunks.max(1) }
+
     fn rect(x0: f32, y0: f32, x1: f32, y1: f32) -> [f32; 8] { [x0, y0, x1, y0, x0, y1, x1, y1] }
 
     /// Memory rows of the atlas for the canvas rows `y0..y0+LIGHT_H`, and the fragCoord map of the atlas.
@@ -710,21 +738,21 @@ impl Engine {
         }
         let _ = wants_light;
         if fresh {
-            let bands = self.bands(0, h);
-            for (i, (a, b)) in bands.iter().enumerate() {
+            let n = self.n_chunks();
+            for k in 0..n {
                 let mut enc = self.dev.create_command_encoder(&Default::default());
-                self.draw(&mut enc, pf, &frame_v, (w, h), i == 0, tex, next(), fdata, Self::rect(0.0, *a as f32, w as f32, *b as f32), [0.0, 1.0, 0.0], 3);
-                if i + 1 < bands.len() { let ms = self.submit_wait(enc, tm); self.yield_gpu(ms); continue; }
+                self.draw_chunk(&mut enc, pf, &frame_v, (w, h), k == 0, tex, next(), fdata, [0.0, 1.0, 0.0], [1.0, 1.0, 0.0, 0.0], 3, k, n);
+                if k + 1 < n { let ms = self.submit_wait(enc, tm); self.yield_gpu(ms); continue; }
                 self.reset_tail(enc, w, h, key.clone(), seq.len(), reason.clone(), tm);
             }
             return;
         }
         let (idx, q, q_v, cur_v, nxt_v) = { let hs = self.hist.as_ref().unwrap(); (hs.idx, hs.q, hs.q_v.clone(), hs.cur_v.clone(), hs.nxt_v.clone()) };
         let (ox, oy) = seq[idx];
-        let bands = self.bands(0, q.1);
-        for (i, (a, b)) in bands.iter().enumerate() {
+        let n = self.n_chunks();
+        for k in 0..n {
             let mut enc = self.dev.create_command_encoder(&Default::default());
-            self.draw_ph(&mut enc, pf, &q_v, q, i == 0, tex, next(), fdata, Self::rect(0.0, *a as f32, q.0 as f32, *b as f32), [0.0, 1.0, 0.0], [sx as f32, sy as f32, ox as f32, oy as f32], 3);
+            self.draw_chunk(&mut enc, pf, &q_v, q, k == 0, tex, next(), fdata, [0.0, 1.0, 0.0], [sx as f32, sy as f32, ox as f32, oy as f32], 3, k, n);
             let ms = self.submit_wait(enc, tm); self.yield_gpu(ms);
         }
         let mut enc = self.dev.create_command_encoder(&Default::default());
@@ -957,12 +985,12 @@ impl Engine {
         let t = Instant::now();
         match rp {
             None => {
-                let bands = self.bands(0, h);
-                for (i, (a, b)) in bands.iter().enumerate() {
+                let n = self.n_chunks();
+                for k in 0..n {
                     let mut enc = self.dev.create_command_encoder(&Default::default());
-                    self.draw(&mut enc, &pf, &frame_v, (w, h), i == 0, tex, next(), &fdata, Self::rect(0.0, *a as f32, w as f32, *b as f32), fmap, 3);
+                    self.draw_chunk(&mut enc, &pf, &frame_v, (w, h), k == 0, tex, next(), &fdata, fmap, [1.0, 1.0, 0.0, 0.0], 3, k, n);
                     let ms = self.submit_wait(enc, tm);
-                    if i + 1 < bands.len() { self.yield_gpu(ms); }
+                    if k + 1 < n { self.yield_gpu(ms); }
                 }
             }
             Some(rp) => self.frame_reprojected(rp, &pf, &job.data, &fdata, tex, w, h, wants_light, tm, &next),
