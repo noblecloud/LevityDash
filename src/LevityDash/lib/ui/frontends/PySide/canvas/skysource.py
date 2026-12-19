@@ -490,6 +490,9 @@ class SkySource(QObject):
 					self.update()
 				self.inputs[name] = number
 		forced = os.environ.get('LEVITY_SKY_FORCE_COVER', '').strip()
+		if forced and not getattr(self, '_warnedForce', False):
+			self._warnedForce = True
+			log.warning(f'LEVITY_SKY_FORCE_COVER={forced}: the sky ignores the forecast cloud cover (a test aid; unset it for the real sky)')
 		if forced:  # a test aid: 'low,mid,high' as shares (0.6,0.2,0.3), so a clear day can still be benchmarked under cloud
 			try:
 				for name, share in zip(('low', 'mid', 'high'), (float(v) for v in forced.split(','))):
