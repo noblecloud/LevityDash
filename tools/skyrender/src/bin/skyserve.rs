@@ -118,6 +118,7 @@ struct WSession {
 }
 
 fn worker(rx: mpsc::Receiver<Work>, tx: mpsc::Sender<Ev>, args: Args) {
+    thread_utility_qos();
     let began = Instant::now();
     let mut base = match sky::Engine::new() { Ok(e) => e, Err(e) => { let _ = tx.send(Ev::Out(Out::Failed(format!("no GPU adapter: {e:#}")))); return; } };
     base.opts.gpu_timing = !args.no_gpu_timing;
@@ -501,8 +502,29 @@ fn clean_stale(dir: &std::path::Path) {
 
 #[cfg(unix)] extern "C" fn on_signal(_: libc::c_int) { QUIT.store(true, Ordering::SeqCst); }
 
+/// The sky is slow background work (one frame every few seconds): it runs at low OS priority so it cannot starve the board. `LEVITY_SKYRENDER_NICE`
+/// (default 15, 0 leaves the priority alone). On macOS the render thread also takes the utility QoS class (`worker`). The GPU itself has no priority we can set,
+/// so the frame passes are kept in small submits (reprojection) and the CPU side yields.
+#[cfg(unix)]
+fn lower_priority() {
+    let nice: i32 = std::env::var("LEVITY_SKYRENDER_NICE").ok().and_then(|v| v.trim().parse().ok()).unwrap_or(15);
+    if nice <= 0 { return; }
+    let r = unsafe { libc::setpriority(libc::PRIO_PROCESS, 0, nice) };
+    log(&if r == 0 { format!("priority: nice {nice}") } else { format!("priority: could not set nice {nice} ({})", std::io::Error::last_os_error()) });
+}
+#[cfg(not(unix))] fn lower_priority() {}
+
+/// The calling thread to the utility QoS class (macOS only; elsewhere nothing).
+fn thread_utility_qos() {
+    #[cfg(target_os = "macos")]
+    if std::env::var("LEVITY_SKYRENDER_NICE").ok().and_then(|v| v.trim().parse::<i32>().ok()).unwrap_or(15) > 0 {
+        unsafe { libc::pthread_set_qos_class_self_np(libc::qos_class_t::QOS_CLASS_UTILITY, 0); }
+    }
+}
+
 fn main() -> Result<()> {
     let args = Args::parse();
+    lower_priority();
     let dir = service_dir();
     #[cfg(unix)] let _lock = lock(&dir);
     #[cfg(unix)] clean_stale(&dir);
