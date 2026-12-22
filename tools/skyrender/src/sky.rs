@@ -247,6 +247,21 @@ struct V { @builtin(position) p: vec4<f32>, @location(0) uv: vec2<f32> };
 @fragment fn fs(v: V) -> @location(0) vec4<f32> { return textureSampleLevel(src, smp, v.uv, 0.0); }
 "#;
 
+/// The size of a trail canvas for a picture that needs `need` pixels, given the one already `have` (`skydraw.canvasExtent`: rounded up to STEP, kept while
+/// big enough, grown only in the side that needs it, replaced by a snug one past SLACK times the area needed).
+fn canvas_extent(need: (u32, u32), have: Option<(u32, u32)>) -> (u32, u32) {
+    const STEP: u32 = 256; const SLACK: u64 = 4;
+    let (w, h) = (need.0.max(1), need.1.max(1));
+    let snug = ((w + STEP - 1) / STEP * STEP, (h + STEP - 1) / STEP * STEP);
+    match have {
+        None => snug,
+        Some(hv) => {
+            let grown = (snug.0.max(hv.0), snug.1.max(hv.1));
+            if grown.0 as u64 * grown.1 as u64 > SLACK * snug.0 as u64 * snug.1 as u64 { snug } else { grown }
+        }
+    }
+}
+
 fn mk_tex(dev: &wgpu::Device, w: u32, h: u32, usage: wgpu::TextureUsages) -> (wgpu::Texture, wgpu::TextureView) {
     let t = dev.create_texture(&wgpu::TextureDescriptor { label: None, size: wgpu::Extent3d { width: w, height: h, depth_or_array_layers: 1 }, mip_level_count: 1, sample_count: 1,
         dimension: wgpu::TextureDimension::D2, format: wgpu::TextureFormat::Rgba8Unorm, usage, view_formats: &[] });
@@ -867,8 +882,12 @@ impl Engine {
 
     fn read_tex(&mut self, tex: &wgpu::Texture, w: u32, h: u32) -> Vec<u8> {
         let padded = ((w * 4 + 255) / 256 * 256) as u64;
-        if self.readback.as_ref().map(|r| r.0) != Some(padded * h as u64) {
-            self.readback = Some((padded * h as u64, self.dev.create_buffer(&wgpu::BufferDescriptor { label: None, size: padded * h as u64, usage: wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST, mapped_at_creation: false })));
+        // A buffer that is big enough is kept (a trail box changes size at every request; one buffer per exact size was made and freed hundreds of times
+        // an hour), grown in whole MiB, and replaced by a snug one only when it holds more than 4x what is needed.
+        let need = padded * h as u64;
+        if self.readback.as_ref().map(|r| r.0 < need || r.0 > 4 * need.max(1 << 20)) != Some(false) {
+            let cap = (need + (1 << 20) - 1) / (1 << 20) * (1 << 20);
+            self.readback = Some((cap, self.dev.create_buffer(&wgpu::BufferDescriptor { label: None, size: cap, usage: wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST, mapped_at_creation: false })));
         }
         let rb = &self.readback.as_ref().unwrap().1;
         let mut enc = self.dev.create_command_encoder(&Default::default());
@@ -889,8 +908,12 @@ impl Engine {
     pub fn render_trails(&mut self, segs: &[Contrail], origin: (u32, u32), size: (u32, u32), tm: &mut Timings) -> Result<Vec<u8>> {
         use wgpu::TextureUsages as U;
         let (w, h) = size;
-        if self.trail.as_ref().map(|t| (t.w, t.h)) != Some((w, h)) {
-            let (t, v) = mk_tex(&self.dev, w, h, U::RENDER_ATTACHMENT | U::COPY_SRC); self.trail = Some(Tex { w, h, t, v });
+        // The target is a canvas of rounded-up size that is kept while it is big enough (`skydraw.canvasExtent`, the same rule as the Qt path): a box of a
+        // new exact size every request made and freed a texture hundreds of times an hour, and Metal keeps such a churn resident. The picture is the
+        // (w, h) corner of it; drawing and clearing cover the whole canvas, so what is read back is what an exact-size target would give.
+        let (tw, th) = canvas_extent((w, h), self.trail.as_ref().map(|t| (t.w, t.h)));
+        if self.trail.as_ref().map(|t| (t.w, t.h)) != Some((tw, th)) {
+            let (t, v) = mk_tex(&self.dev, tw, th, U::RENDER_ATTACHMENT | U::COPY_SRC); self.trail = Some(Tex { w: tw, h: th, t, v });
         }
         let tv = self.trail.as_ref().unwrap().v.clone();
         let dummy = self.dummy_v.clone();
@@ -908,7 +931,7 @@ impl Engine {
             let (dx, dy) = (bx - ax, by - ay); let len = (dx * dx + dy * dy).sqrt().max(1e-6);
             let (nx, ny) = (-dy / len * c.width * 0.5, dx / len * c.width * 0.5);
             let corners = [ax + nx, ay + ny, ax - nx, ay - ny, bx + nx, by + ny, bx - nx, by - ny];
-            self.draw(&mut enc, &pc, &tv, (w, h), false, &dummy, slot, &c.data, corners, [-ox, 1.0, oy], 4);
+            self.draw(&mut enc, &pc, &tv, (tw, th), false, &dummy, slot, &c.data, corners, [-ox, 1.0, oy], 4);
             slot += 1;
         }
         self.submit_wait(enc, tm);
