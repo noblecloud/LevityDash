@@ -83,7 +83,7 @@ QC_INCLUDE "customfrag.glsl"
 #define Q_ERODE 1            // 1: edge erosion with Worley fbm (wispy, torn edges); 0: none
 #endif
 #ifndef Q_NAT
-#define Q_NAT 0              // 1: the natural cumulus build below (needs Q_NATURAL strength > 0)
+#define Q_NAT 0              // 1/2: the natural cumulus build below (2: billows at several sizes, each carrying smaller ones) (needs Q_NATURAL strength > 0)
 #endif
 #ifndef Q_EDGE
 #define Q_EDGE 0.0           // natural cumulus: > 0 drops the thin density fringe so clumps get a crisp outline (strength; ~1 normal)
@@ -548,7 +548,28 @@ float density(vec3 p, Layer L, bool cheap) {
         }
         d = clamp((hmax - hb) * 4.0, 0.0, 1.0) * smoothstep(0.0, 0.05, hb);
         if (d <= 0.0) return veil;
-#if Q_NAT == 1
+#if Q_NAT == 2
+        // Billows at several sizes, each carving only where the one above left a thin shell, so the outline and the body share one structure:
+        // big lobes, then mid billows on their surfaces, then small ones on those, and a faint fine grain on the thinnest edge only.
+        vec3 qw = q + (vec3(gnoise(q * 1.4), gnoise(q * 1.4 + 31.0), gnoise(q * 1.4 + 67.0)) * 2.0 - 1.0) * 0.07;
+        d = remap(d, (1.0 - perlinWorley(qw * 0.9)) * 0.5, 1.0, 0.0, 1.0);
+        if (!cheap && d > 0.0) {
+            float s1 = smoothstep(0.3, 0.8, worley(qw * 1.9 + 1.3));
+            d = remap(d, (1.0 - s1) * 0.9 * Q_NATURAL, 1.0, 0.0, 1.0);
+            float sh1 = 1.0 - smoothstep(0.1, 0.8, d);
+            float s2 = smoothstep(0.3, 0.8, worley(qw * 4.4 + 3.3));
+            d = remap(d, (1.0 - s2) * 0.85 * (0.3 + 0.7 * sh1) * Q_NATURAL, 1.0, 0.0, 1.0);
+            float sh2 = 1.0 - smoothstep(0.1, 0.7, d);
+            float s3 = smoothstep(0.3, 0.8, worley(qw * Q_BODY_FREQ * 0.75 + 7.1));
+            d = remap(d, (1.0 - s3) * 0.6 * (0.2 + 0.8 * sh2) * Q_NATURAL, 1.0, 0.0, 1.0);
+            float thin = 1.0 - smoothstep(0.03, 0.3, d);
+            float s4 = smoothstep(0.3, 0.8, worley(qw * Q_BODY_FREQ * 2.0 + 11.7) * 0.6 + worley(qw * Q_BODY_FREQ * 3.1 + 2.1) * 0.4);
+            d = remap(d, (1.0 - s4) * 0.3 * thin * min(Q_BODY, 1.0), 1.0, 0.0, 1.0);
+            d = erode(d, q, h, cov, 1.0);
+            d *= mix(0.7, 1.0, fbm(q * 5.0, Q_TEX_OCT));
+            if (Q_EDGE > 0.0) d *= smoothstep(0.015, 0.015 + 0.16 * Q_EDGE, d);
+        }
+#elif Q_NAT == 1
         vec3 qw = q + (vec3(gnoise(q * 1.7), gnoise(q * 1.7 + 31.0), gnoise(q * 1.7 + 67.0)) * 2.0 - 1.0) * 0.08 * min(Q_NATURAL, 1.2);
         d = remap(d, (1.0 - perlinWorley(qw * 0.9)) * 0.55, 1.0, 0.0, 1.0);
         if (!cheap && d > 0.0) {
