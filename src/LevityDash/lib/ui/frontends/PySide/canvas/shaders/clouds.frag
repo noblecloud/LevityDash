@@ -118,6 +118,18 @@ QC_INCLUDE "customfrag.glsl"
 #ifndef Q_SPH
 #define Q_SPH 0.0     // cumulus as a union of spheres at three sizes (a real 3D lumpy surface); replaces the dome density
 #endif
+#ifndef Q_SPH_CELL
+#define Q_SPH_CELL 1.9   // with Q_SPH: size in km of the grid the big heaps sit on (smaller = more, smaller heaps)
+#endif
+#ifndef Q_SPH_W1
+#define Q_SPH_W1 1.6     // with Q_SPH: frequency of the largest billow octave
+#endif
+#ifndef Q_DBG
+#define Q_DBG 0
+#endif
+#ifndef Q_EXT
+#define Q_EXT 1.0       // with Q_SPH: extinction multiplier (more = a thinner skin the light and the eye stop in)
+#endif
 #ifndef Q_SPH_FINE
 #define Q_SPH_FINE 1.0  // with Q_SPH: strength of the three finer billow octaves (0 = only the big heaps, much cheaper)
 #endif
@@ -385,7 +397,9 @@ float WINGSPAN = 0.0, CALT = 0.0;
 vec2 WINDV = vec2(0.0);
 vec3 RO = vec3(0.0);  // camera position, km (y = altitude)
 float FAR = 0.0;  // 0 near .. 1 far: drops fine detail that would only alias into grain at a distance
-float TEXV = 1.0;    // light multiplier the natural cumulus sets inside its body: dark creases between billows even where the cloud is too thick for the light cache to show them
+float TEXV = 1.0;
+float EXTX = 1.0;   // extinction multiplier the sphere cumulus sets: a denser skin, so the first lobes hide what is behind them
+vec3 SUNL = vec3(0.0, 1.0, 0.0);   // the direction the cumulus' small lobes are shaded against: the sun and the sky overhead, mixed    // light multiplier the natural cumulus sets inside its body: dark creases between billows even where the cloud is too thick for the light cache to show them
 
 // One raymarched layer: altitude slab, cover, type and the size of its cloud cells.
 struct Layer {
@@ -609,6 +623,15 @@ float sphereSDF(vec3 p, float cell, float rmul, float prob) {
     return best;
 }
 
+float sphDisp(vec3 q, float amp, float up) {
+    float w1 = clamp(worley(q * Q_SPH_W1 + 3.7), 0.0, 1.0);
+    float w2 = clamp(worley(q * 4.2 + 9.1), 0.0, 1.0);
+    float w3 = clamp(worley(q * 9.5 + 2.2), 0.0, 1.0);
+    float w4 = clamp(worley(q * 21.0 + 6.6), 0.0, 1.0);
+    w1 = sqrt(w1 * (2.0 - w1)); w2 = sqrt(w2 * (2.0 - w2)); w3 = sqrt(w3 * (2.0 - w3)); w4 = sqrt(w4 * (2.0 - w4));
+    return (w1 - 0.5) * 0.5 * up + ((w2 - 0.5) * 0.3 + (w3 - 0.5) * 0.17 + (w4 - 0.5) * 0.09) * amp;
+}
+
 float density(vec3 p, Layer L, bool cheap) {
     float h = (p.y - L.base) / (L.top - L.base);
     if (h < 0.0 || h > 1.0) return 0.0;
@@ -667,28 +690,38 @@ float density(vec3 p, Layer L, bool cheap) {
         d = clamp((hmax - hb) * (Q_BUMP > 0.0 ? Q_STEEP : 4.0), 0.0, 1.0) * smoothstep(0.0, 0.05, hb);
         if (Q_SPH > 0.0) {
             float thick = L.top - L.base;
-            float s0 = sphereSDF(q, 1.9, 0.78, 0.8);
+            float s0 = sphereSDF(q, Q_SPH_CELL, 0.78, 0.8);
             s0 += (0.62 - cov) * 1.3;                                  // thin cover shrinks the heaps
             // A wide flat base under the mass, as wide as the cover is thick: cumulus sit on a level floor, not on a stack of balls.
             float slab = (0.55 - cov) * 1.6 + max(abs(p.y - (L.base + 0.38)) - 0.32, 0.0);
             s0 = smin(s0, slab, 0.45);
             s0 += max(hb - hmax, 0.0) * thick * 1.6;                   // nothing above the mass's height
-            float lob = 0.5;
+            float lob = 0.5, lob2 = 0.6;
             if (!cheap && Q_SPH_FINE > 0.0) {
                 // Billows at four sizes, round domes pushing the surface out where they are high and in where they are low. The small ones act mostly
                 // on the sunlit upper sides and fade towards the flat base; the finest tears the outer shell into loose clumps.
                 float up = smoothstep(0.02, 0.5, h);
-                float w1 = clamp(worley(q * 1.6 + 3.7), 0.0, 1.0);
+                float w1 = clamp(worley(q * Q_SPH_W1 + 3.7), 0.0, 1.0);
                 float w2 = clamp(worley(q * 4.2 + 9.1), 0.0, 1.0);
                 float w3 = clamp(worley(q * 9.5 + 2.2), 0.0, 1.0);
                 float w4 = clamp(worley(q * 21.0 + 6.6), 0.0, 1.0);
                 w1 = sqrt(w1 * (2.0 - w1)); w2 = sqrt(w2 * (2.0 - w2)); w3 = sqrt(w3 * (2.0 - w3)); w4 = sqrt(w4 * (2.0 - w4));
-                float amp = Q_SPH_FINE * mix(0.45, 1.0, up);
+                float amp = Q_SPH_FINE * mix(0.8, 1.0, up);
                 s0 -= ((w1 - 0.5) * 0.5 + (w2 - 0.5) * 0.3 * amp + (w3 - 0.5) * 0.17 * amp + (w4 - 0.5) * 0.09 * amp) * Q_SPH;
                 s0 += (1.0 - w4) * (1.0 - w3) * 0.07 * smoothstep(-0.12, 0.0, s0) * Q_SPH_FINE;  // clumps torn off the outer shell
-                lob = w2 * 0.45 + w3 * 0.35 + w4 * 0.2;
+                lob = w1 * 0.25 + w2 * 0.35 + w3 * 0.28 + w4 * 0.12;
+                lob2 = w3 * 0.55 + w4 * 0.45;
             }
-            bumpTex = mix(1.0 - 0.22 * min(Q_SPH, 1.0), 1.0, smoothstep(-0.35, -0.02, s0)) * mix(0.42, 1.0, smoothstep(0.3, 0.7, lob));  // light stops at the surface; creases between billows are dark
+            float lobeLit = 0.5;
+            if (!cheap && Q_SPH_FINE > 0.0 && s0 < 0.1) {
+                // Which way each small lobe faces: its displacement falls towards the light = its surface looks at the light. Even in the shade of the whole mass the
+                // lobes then show a lit and a dark side, the way the sky lights a real cumulus' underside.
+                float ampL = Q_SPH_FINE * mix(0.8, 1.0, smoothstep(0.02, 0.5, h));
+                float dd = sphDisp(q, ampL, 0.0) - sphDisp(q + SUNL * 0.03, ampL, 0.0);  // the big octave is left out: only the small lobes shade themselves
+                lobeLit = smoothstep(-0.012, 0.012, dd);
+            }
+            EXTX = Q_EXT;
+            bumpTex = mix(1.0 - 0.22 * min(Q_SPH, 1.0), 1.0, smoothstep(-0.35, -0.02, s0)) * mix(0.75, 1.0, smoothstep(0.42, 0.66, lob)) * mix(0.86, 1.0, smoothstep(0.4, 0.7, lob2)) * mix(0.8, 1.12, lobeLit);  // light stops at the surface; creases between billows are dark
             d = clamp(-s0 * Q_STEEP2, 0.0, 1.0) * smoothstep(0.0, 0.05, hb);
         }
         if (d <= 0.0) return veil;
@@ -1005,7 +1038,10 @@ vec3 march(vec3 rd, Layer L, int steps, float mu, vec3 sunDir, vec3 sunCol, vec3
         vec4 cv = vec4(0.0);
         if (useCache) cv = cacheAt(li, p);
         TEXV = 1.0;
+        EXTX = 1.0;
         float d = (useCache && cv.a < 0.002) ? 0.0 : density(p, L, FAR > Q_CHEAP_FAR);
+        // The light and crease probes below call density too and would overwrite these two: keep this sample's own.
+        float texvKeep = TEXV, extxKeep = EXTX;
         // Crossing empty air at a coarse stride: on the first hit, step back and come in at the fine stride.
         if (d > 0.002 && coarse) { coarse = false; empty = 0; t = max(t0, t - dt * 2.5); continue; }
         if (d > 0.002) {
@@ -1103,8 +1139,12 @@ vec3 march(vec3 rd, Layer L, int steps, float mu, vec3 sunDir, vec3 sunCol, vec3
                 float relief = mix(0.42, 1.0, cv.g);
                 Ls *= mix(1.0, 0.49 * relief + 0.06, back * R_RELIEF);
             }
+            TEXV = texvKeep; EXTX = extxKeep;
             Ls *= TEXV;
-            float s = exp(-d * L.extinction * dt);
+#if Q_DBG == 1
+            Ls = vec3(TEXV * 0.5);
+#endif
+            float s = exp(-d * L.extinction * EXTX * dt);
             acc += transmit * Ls * (1.0 - s);
             transmit *= s;
             if (transmit < 0.01) break;
@@ -1408,6 +1448,7 @@ void main()
     vec3 vrd = normalize(fwd + (uv.x * right + uv.y * up) * fov);
     float alt = RO.y;
     vec3 sunDir = normalize(vec3(sin(data2.x) * cos(data2.y), sin(data2.y), cos(data2.x) * cos(data2.y)));
+    SUNL = normalize(sunDir + vec3(0.0, 0.7, 0.0));
     if (MODE == 5) {
         fragColor = bakeNoise(vec2(fragCoord.x, mod(fragCoord.y, 768.0)));
         return;
