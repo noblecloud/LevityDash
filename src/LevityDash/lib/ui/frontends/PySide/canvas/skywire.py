@@ -110,6 +110,7 @@ ENGINE_OPTIONS = {
 	'cloud-natural': (0.0, 'LEVITY_CLOUD_NATURAL', 'wgpu: 0 off; >0 builds cumulus from a Perlin-Worley base with a warp and an edge-weighted Worley carve (1.0 normal, up to 3); replaces cloud-clumps while on'),
 	'cloud-puff': (11.0, 'LEVITY_CLOUD_PUFF', 'wgpu: with cloud-natural, how small the puffs of the cloud body are (2 big .. 30 tiny)'),
 	'cloud-texture': (0.6, 'LEVITY_CLOUD_TEXTURE', 'wgpu: with cloud-natural, how strongly the whole cloud body breaks into denser and thinner lumps that light and shadow can catch (0..1)'),
+	'cloud-form': (0.0, 'LEVITY_CLOUD_FORM', 'wgpu: 0 off; >0 keeps the usual cumulus and adds big soft folds, a little billow at the thin edges and darker creases inside the body (1.0 normal, up to 1.5); ignored while cloud-natural is on'),
 }
 QUALITIES = ('low', 'medium', 'high', 'ultra')
 _TRUE = ('1', 'true', 'yes', 'on')
@@ -160,6 +161,8 @@ def engineOptions(sky=None, environ=None) -> dict:
 				out[name] = min(1.0, max(0.0, float(text)))
 			elif name == 'engine-yield-ratio':
 				out[name] = min(100.0, max(0.0, float(text)))
+			elif name == 'cloud-form':
+				out[name] = min(1.5, max(0.0, float(text)))
 			elif name == 'cloud-puff':
 				out[name] = min(30.0, max(2.0, float(text)))
 			elif name == 'cloud-texture':
