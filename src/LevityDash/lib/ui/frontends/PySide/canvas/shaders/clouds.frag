@@ -1535,12 +1535,17 @@ vec4 contrail(vec2 res, float span, vec3 rd, vec3 sunDir, vec3 sunCol, vec3 ambT
     vec3 bounce = sunCol * max(sunDir.y, 0.0) * vec3(0.25, 0.22, 0.17) * 0.12 + ambBot * vec3(1.0, 0.97, 0.88) * 0.25;
     amb += bounce * (1.0 - 0.5 * skySee);  // the ground lights the underside, which is what we see
     Ls += amb;
+    // Night: the sun and the sky's own light are gone, so Ls above is ~0 and the trail came out black over a navy sky (lev, 12-22 5:37 PM).
+    // A trail at night is lit faintly by the moon, the stars and the glow of the ground: a little paler than the sky behind it, and thin.
+    float nightK = 1.0 - smoothstep(-0.20, 0.06, sunDir.y);
+    Ls += vec3(0.13, 0.16, 0.25) * nightK * mix(0.75, 1.0, skySee);
     float back = smoothstep(0.03, 0.91, -mu);  // back-lit relief: the pockets that see little sky go darker
     Ls *= mix(1.0, 0.49 * mix(0.42, 1.0, skySee) + 0.06, back);
     vec3 c = vec3(1.0) - exp(-Ls * 1.4);
     c = pow(c, vec3(1.0 / 1.1));
     float alpha = clamp((1.0 - exp(-tau)) * vis, 0.0, 1.0);
     alpha = 1.0 - pow(1.0 - alpha, wt);
+    alpha *= 1.0 - 0.45 * nightK;  // fainter at night
     vec3 rgb = c * alpha;
     float n = grain(fragCoord) - 0.5;  // half a step of 8 bits either way, so a soft edge does not band
     alpha = clamp(alpha + n / 255.0, 0.0, 1.0);

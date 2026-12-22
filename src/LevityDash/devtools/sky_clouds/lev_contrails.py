@@ -56,6 +56,7 @@ def main():
 	ap.add_argument('--humidity', type=float, default=0.5)
 	ap.add_argument('--sun', type=float, default=38.0)
 	ap.add_argument('--cloud', type=float, default=0.0)
+	ap.add_argument('--night', action='store_true', help='dark navy ground')
 	ap.add_argument('--advance', type=float, default=240.0, help='seconds of the display clock to let pass (trails have a history)')
 	ap.add_argument('--only', default='old,new')
 	args = ap.parse_args(_ARGV)
@@ -76,6 +77,10 @@ def main():
 		return 1
 	sw, sh = 1280, 800
 	ground = groundImage(sw, sh)
+	if args.night:
+		from PySide6.QtGui import QImage, QColor
+		ground = QImage(sw, sh, QImage.Format.Format_RGBA8888_Premultiplied)
+		ground.fill(QColor(20, 24, 56))
 	for mode in args.only.split(','):
 		source = SkySource(None)
 		source.facing = 180.0
