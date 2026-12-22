@@ -558,20 +558,28 @@ float density(vec3 p, Layer L, bool cheap) {
         float wisp = WISP;
         // A thin veil around each mass: an inflated dome filled with wind-stretched streaks. Low density,
         // so it reads as translucent wisps torn off the edges rather than more solid cloud.
+        #if Q_NAT == 2
+        float veilShape = clamp((hmax + 0.09 - hb) * 3.5, 0.0, 1.0) * smoothstep(0.0, 0.05, hb);  // the natural build: wisps reach further round the billows
+#else
         float veilShape = clamp((hmax + 0.06 - hb) * 4.0, 0.0, 1.0) * smoothstep(0.0, 0.05, hb);
+#endif
         float veil = 0.0;
         if (veilShape > 0.0 && wisp > 0.0) {
             float ca = data2.z;
             vec2 w = mat2(cos(ca), -sin(ca), sin(ca), cos(ca)) * q.xz;
             float streak = fbm(vec3(w.x * 1.6, q.y * 3.0, w.y * 3.0) + vec3(0.0, 0.0, T * 0.02), cheap ? 2 : 4);
+            #if Q_NAT == 2
+            veil = veilShape * smoothstep(0.55, 0.8, streak) * 0.11 * wisp;
+#else
             veil = veilShape * smoothstep(0.55, 0.8, streak) * 0.07 * wisp;
+#endif
         }
         d = clamp((hmax - hb) * 4.0, 0.0, 1.0) * smoothstep(0.0, 0.05, hb);
         if (d <= 0.0) return veil;
 #if Q_NAT == 2
         // Billows at several sizes, each carving only where the one above left a thin shell, so the outline and the body share one structure:
         // big lobes, then mid billows on their surfaces, then small ones on those, and a faint fine grain on the thinnest edge only.
-        vec3 qw = q + (vec3(gnoise(q * 1.4), gnoise(q * 1.4 + 31.0), gnoise(q * 1.4 + 67.0)) * 2.0 - 1.0) * 0.07;
+        vec3 qw = q + (vec3(gnoise(q * 1.4), gnoise(q * 1.4 + 31.0), gnoise(q * 1.4 + 67.0)) * 2.0 - 1.0) * 0.16;
         d = remap(d, (1.0 - perlinWorley(qw * 0.9)) * 0.5, 1.0, 0.0, 1.0);
         if (!cheap && d > 0.0) {
             // The soft dappled lumps of the old build, kept under the billows: they give the body its patches of light and shade.
@@ -585,7 +593,10 @@ float density(vec3 p, Layer L, bool cheap) {
             float sh2 = 1.0 - smoothstep(0.1, 0.7, d);
             float s3 = smoothstep(0.3, 0.8, worley(qw * Q_BODY_FREQ * 0.75 + 7.1));
             d = remap(d, (1.0 - s3) * 0.6 * (0.2 + 0.8 * sh2) * Q_NATURAL, 1.0, 0.0, 1.0);
-            TEXV = mix(1.0 - 0.3 * min(Q_BODY, 1.0), 1.0, smoothstep(0.1, 0.9, s1 * 0.6 + s2 * 0.4));
+            // Folds of very different size: a few big deep creases, some calm stretches between them, the small ones only here and there.
+            float fold = smoothstep(0.25, 0.75, gnoise(qw * 0.8 + 21.0));
+            float calm = smoothstep(0.2, 0.7, gnoise(qw * 1.6 + 5.0));
+            TEXV = mix(1.0 - 0.34 * min(Q_BODY, 1.0) * mix(0.35, 1.0, fold), 1.0, smoothstep(0.1, 0.9, mix(s1 * 0.6 + s2 * 0.4, s1, calm * 0.6)));
             float thin = 1.0 - smoothstep(0.03, 0.3, d);
             float s4 = smoothstep(0.3, 0.8, worley(qw * Q_BODY_FREQ * 2.0 + 11.7) * 0.6 + worley(qw * Q_BODY_FREQ * 3.1 + 2.1) * 0.4);
             d = remap(d, (1.0 - s4) * 0.3 * thin * min(Q_BODY, 1.0), 1.0, 0.0, 1.0);
