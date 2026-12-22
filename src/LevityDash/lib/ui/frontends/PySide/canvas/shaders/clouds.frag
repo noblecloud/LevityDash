@@ -88,6 +88,9 @@ QC_INCLUDE "customfrag.glsl"
 #ifndef Q_EDGE
 #define Q_EDGE 0.0           // natural cumulus: > 0 drops the thin density fringe so clumps get a crisp outline (strength; ~1 normal)
 #endif
+#ifndef Q_BODY
+#define Q_BODY 0.0           // natural cumulus: > 0 breaks the whole body into denser and thinner lumps so light and shadow have texture to catch (strength, ~1)
+#endif
 #ifndef Q_NATURAL
 #define Q_NATURAL 1.0        // >0: Perlin-Worley base, curl-like warp and an edge-weighted Worley carve for cumulus (strength; 0 = the old value-noise build)
 #endif
@@ -543,16 +546,20 @@ float density(vec3 p, Layer L, bool cheap) {
         d = clamp((hmax - hb) * 4.0, 0.0, 1.0) * smoothstep(0.0, 0.05, hb);
         if (d <= 0.0) return veil;
 #if Q_NAT == 1
-        vec3 qw = q + (vec3(gnoise(q * 1.7), gnoise(q * 1.7 + 31.0), gnoise(q * 1.7 + 67.0)) * 2.0 - 1.0) * 0.22 * Q_NATURAL;
+        vec3 qw = q + (vec3(gnoise(q * 1.7), gnoise(q * 1.7 + 31.0), gnoise(q * 1.7 + 67.0)) * 2.0 - 1.0) * 0.08 * min(Q_NATURAL, 1.2);
         d = remap(d, (1.0 - perlinWorley(qw * 0.9)) * 0.55, 1.0, 0.0, 1.0);
         if (!cheap && d > 0.0) {
             // Worley carve, strongest at the thin edge: the fringe breaks along cell borders into clumps and shreds.
             float edge = 1.0 - smoothstep(0.05, 0.85, d);
-            float det = worley(qw * 3.5) * 0.55 + worley(qw * 8.0 + 3.3) * 0.3 + worley(qw * 17.0 + 7.1) * 0.15;
-            d = remap(d, (1.0 - det) * (0.12 + 0.7 * edge) * Q_NATURAL, 1.0, 0.0, 1.0);
+            float det = worley(qw * 2.6) * 0.5 + worley(qw * 6.0 + 3.3) * 0.32 + worley(qw * 13.0 + 7.1) * 0.18;
+            d = remap(d, (1.0 - smoothstep(0.3, 0.85, det)) * (0.1 + 0.6 * edge) * Q_NATURAL, 1.0, 0.0, 1.0);
             d = erode(d, q, h, cov, 1.0);
             d *= mix(0.55, 1.0, fbm(q * 5.0, Q_TEX_OCT));
             if (Q_EDGE > 0.0) d *= smoothstep(0.015, 0.015 + 0.16 * Q_EDGE, d);
+            if (Q_BODY > 0.0) {
+                float bt = worley(qw * 6.0 + 2.9) * 0.6 + worley(qw * 13.0 + 8.3) * 0.4;
+                d *= mix(1.0 - 0.8 * min(Q_BODY, 1.0), 1.0, smoothstep(0.35, 0.8, bt));
+            }
         }
 #else
         d = remap(d, (1.0 - billow(q * 0.9, cheap ? 1 : Q_CU_OCT)) * 0.45, 1.0, 0.0, 1.0);
