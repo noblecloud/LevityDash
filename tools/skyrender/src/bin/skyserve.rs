@@ -136,7 +136,7 @@ fn worker(rx: mpsc::Receiver<Work>, tx: mpsc::Sender<Ev>, args: Args) {
     }
     // `[Sky] cloud-natural`: Perlin-Worley base + warp + edge Worley carve for cumulus (Q_NAT/Q_NATURAL); 0 = off (default)
     let natural = env_f("LEVITY_CLOUD_NATURAL", 0.0);
-    if natural > 0.0 && natural <= 3.0 && !defines.contains("Q_NAT=") { defines = format!("{defines},Q_NAT=1,Q_NATURAL={natural},Q_CLUMP=0"); }
+    if natural > 0.0 && natural <= 3.0 && !defines.contains("Q_NAT=") { defines = format!("{defines},Q_NAT=1,Q_NATURAL={natural},Q_CLUMP=0,Q_EDGE=1.0"); }
     match sky::set_quality(&quality, &defines) {
         Ok(d) => log(&format!("quality {}{}", if quality.is_empty() { "high" } else { &quality }, if d.is_empty() { String::new() } else { format!(": {}", d.iter().map(|(k, v)| format!("{k}={v}")).collect::<Vec<_>>().join(" ")) })),
         Err(e) => { log(&format!("{e:#}; using high")); let _ = sky::set_quality("high", ""); }

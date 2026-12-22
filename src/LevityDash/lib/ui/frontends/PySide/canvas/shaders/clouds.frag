@@ -85,6 +85,9 @@ QC_INCLUDE "customfrag.glsl"
 #ifndef Q_NAT
 #define Q_NAT 0              // 1: the natural cumulus build below (needs Q_NATURAL strength > 0)
 #endif
+#ifndef Q_EDGE
+#define Q_EDGE 0.0           // natural cumulus: > 0 drops the thin density fringe so clumps get a crisp outline (strength; ~1 normal)
+#endif
 #ifndef Q_NATURAL
 #define Q_NATURAL 1.0        // >0: Perlin-Worley base, curl-like warp and an edge-weighted Worley carve for cumulus (strength; 0 = the old value-noise build)
 #endif
@@ -549,6 +552,7 @@ float density(vec3 p, Layer L, bool cheap) {
             d = remap(d, (1.0 - det) * (0.12 + 0.7 * edge) * min(Q_NATURAL, 1.5), 1.0, 0.0, 1.0);
             d = erode(d, q, h, cov, 1.0);
             d *= mix(0.55, 1.0, fbm(q * 5.0, Q_TEX_OCT));
+            if (Q_EDGE > 0.0) d *= smoothstep(0.015, 0.015 + 0.16 * Q_EDGE, d);
         }
 #else
         d = remap(d, (1.0 - billow(q * 0.9, cheap ? 1 : Q_CU_OCT)) * 0.45, 1.0, 0.0, 1.0);
