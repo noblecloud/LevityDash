@@ -373,6 +373,11 @@ class LevityScene(RendererScene):
 		"""The cloud layer has a new picture. Glass cards look at it one at a time, a few hundred ms apart, so no frame pays for them all."""
 		self._skyGeneration += 1
 		self._groundArray = None
+		try:
+			from LevityDash.lib.ui.frontends.PySide import texteffect
+			texteffect.skyChanged()   # `readable` labels look at the new sky
+		except Exception:  # noqa: BLE001 - a label's halo is a nicety, never break the sky
+			pass
 		queue = [b for b in list(self.glassBorders)]
 		queue.sort(key=lambda b: (b.mapToScene(0, 0).y(), b.mapToScene(0, 0).x()) if b.scene() is self else (0, 0))
 		self._glassQueue = queue

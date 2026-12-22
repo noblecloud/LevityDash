@@ -30,18 +30,41 @@ def test_white_text_over_dark_sky_wants_none():
 	assert readability.halo(1.0, readability.measure(picture(0.1)))[1] == 0.0
 
 
-def test_dark_text_over_dark_sky_wants_a_light_halo():
-	tone, strength = readability.halo(0.1, readability.measure(picture(0.15)))
-	assert tone == 'light' and strength > 0.9
-
-
 def test_halo_grows_smoothly_and_in_steps():
 	steps = [readability.halo(1.0, readability.Levels(luma=l))[1] for l in np.linspace(0.3, 1.0, 15)]
 	assert steps == sorted(steps) and all(abs(s * 10 - round(s * 10)) < 1e-6 for s in steps)
 
 
+def test_a_grey_label_over_a_mid_sky_is_lightened_not_haloed():
+	tone, mix, halo = readability.adapt(0.55, readability.Levels(luma=0.40))
+	assert tone == 'light' and 0.4 < mix < 0.8 and halo == 0.0
+
+
+def test_a_label_that_already_reads_is_left_alone():
+	assert readability.adapt(1.0, readability.Levels(luma=0.1)) == ('light', 0.0, 0.0)
+	assert readability.adapt(0.1, readability.Levels(luma=0.9)) == ('dark', 0.0, 0.0)
+
+
+def test_over_a_light_sky_the_ink_goes_dark():
+	tone, mix, halo = readability.adapt(0.6, readability.Levels(luma=0.85))
+	assert tone == "dark" and mix > 0.2
+
+
+def test_the_halo_is_only_a_fallback_for_the_mid_greys():
+	assert readability.adapt(0.2, readability.Levels(luma=0.5))[2] == 0.0   # darkening the ink is enough
+	assert max(readability.adapt(0.5, readability.Levels(luma=l))[2] for l in np.linspace(0, 1, 21)) <= readability.HALO_MAX
+
+
+def test_adapt_moves_in_steps_and_never_past_one():
+	for ink in np.linspace(0, 1, 11):
+		for luma in np.linspace(0, 1, 11):
+			tone, mix, halo = readability.adapt(float(ink), readability.Levels(luma=float(luma)))
+			assert 0.0 <= mix <= 1.0 and 0.0 <= halo <= readability.HALO_MAX + 1e-9
+			assert abs(mix * 10 - round(mix * 10)) < 1e-6
+
+
 def test_no_backdrop_means_no_halo():
-	assert readability.halo(0.5, None)[1] == 0.0
+	assert readability.halo(0.5, None)[1] == 0.0 and readability.adapt(0.5, None) == ('light', 0.0, 0.0)
 
 
 def test_readable_is_a_text_effect():

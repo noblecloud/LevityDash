@@ -98,6 +98,36 @@ def refreshAll() -> None:
 			_layers.discard(layer)
 
 
+READABLE_EVERY = 20.0   # seconds: the soonest a new sky picture makes the `readable` labels look again
+_readableAt = 0.0
+_readableTimer: Optional[QTimer] = None
+
+
+def skyChanged() -> None:
+	"""The sky has a new picture: look again at what the `readable` labels sit on, soon but not at every frame. Without
+	this a label built at start-up, before the sky is drawn, waits for the minute timer to get its halo."""
+	global _readableAt, _readableTimer
+	if not any(l.effect is not None and l.effect.style == 'readable' for l in list(_layers)):
+		return
+	if _readableTimer is None:
+		_readableTimer = QTimer()
+		_readableTimer.setSingleShot(True)
+		_readableTimer.timeout.connect(_refreshReadable)
+	if not _readableTimer.isActive():
+		_readableTimer.start(max(2000, int((_readableAt + READABLE_EVERY - time.monotonic()) * 1000)))   # after the glass cards have taken the picture
+
+
+def _refreshReadable() -> None:
+	global _readableAt
+	_readableAt = time.monotonic()
+	for layer in list(_layers):
+		try:
+			if layer.effect is not None and layer.effect.style == 'readable':
+				layer.refresh()
+		except RuntimeError:  # the item is already gone
+			_layers.discard(layer)
+
+
 def _ensureTimer() -> None:
 	global _timer
 	if _timer is None:
@@ -719,7 +749,7 @@ class TextEffectLayer:
 				pen.setJoinStyle(Qt.PenJoinStyle.RoundJoin)
 			self._child(path, QBrush(layer), pen, -1.0, offset, lightlib.shadowStrength(light))
 
-	_halo: tuple = ('dark', 0.0)   # (tone, strength) the `readable` look was built for
+	_halo: tuple = ('light', 0.0, 0.0)   # (tone, ink mix, halo) the `readable` look was built for
 
 	def _backdrop(self):
 		"""`readability.Levels` of the sky behind this label, from the scene's quarter-size ground (cheap and already
@@ -743,24 +773,27 @@ class TextEffectLayer:
 
 	def _readableWants(self) -> tuple:
 		ink = self._ink()
-		return readability.halo(readability.inkLuma(ink.redF(), ink.greenF(), ink.blueF()), self._backdrop())
+		return readability.adapt(readability.inkLuma(ink.redF(), ink.greenF(), ink.blueF()), self._backdrop())
 
 	def _build_readable(self, path: QPainterPath, h: float, light: lightlib.Light) -> None:
+		"""The ink moved toward white or black over the letters (an overlay of the same glyphs at `mix` opacity: no
+		recolouring of the item), and a halo only where that is not enough."""
 		effect = self.effect
-		tone, strength = self._halo = self._readableWants()
-		if strength <= 0:
-			return
-		colour = _colour(effect.color, QColor(0, 0, 0) if tone == 'dark' else QColor(255, 255, 255))
-		soft = effect.depth * h
-		each = 0.5 * effect.strength * strength / SHADOW_LAYERS * 1.6
-		for k in range(SHADOW_LAYERS):
-			layer = QColor(colour)
-			layer.setAlphaF(min(1.0, each))
-			pen = None
-			if k:
-				pen = QPen(layer, 2 * soft * k / (SHADOW_LAYERS - 1))
-				pen.setJoinStyle(Qt.PenJoinStyle.RoundJoin)
-			self._child(path, QBrush(layer), pen, -1.0)
+		tone, mix, strength = self._halo = self._readableWants()
+		if strength > 0:
+			colour = _colour(effect.color, QColor(0, 0, 0) if tone == 'light' else QColor(255, 255, 255))
+			soft = effect.depth * h
+			each = 0.5 * effect.strength * strength / SHADOW_LAYERS * 1.6
+			for k in range(SHADOW_LAYERS):
+				layer = QColor(colour)
+				layer.setAlphaF(min(1.0, each))
+				pen = None
+				if k:
+					pen = QPen(layer, 2 * soft * k / (SHADOW_LAYERS - 1))
+					pen.setJoinStyle(Qt.PenJoinStyle.RoundJoin)
+				self._child(path, QBrush(layer), pen, -1.0)
+		if mix > 0:
+			self._child(path, QBrush(QColor(255, 255, 255) if tone == 'light' else QColor(0, 0, 0)), None, 0.5, None, min(1.0, mix * effect.strength))
 
 	def _offset(self, light: lightlib.Light, h: float) -> QPointF:
 		"""Where a shadow sits: away from the light, longer as the sun gets lower (`lib/light.reach`)."""

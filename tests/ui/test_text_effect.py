@@ -477,7 +477,7 @@ def test_a_bevel_takes_the_colour_of_a_low_sun(dashboard, sandbox):
 
 # -- readable: a halo as strong as the sky behind the label needs --
 
-def test_readable_halo_follows_the_sky_behind_the_label(dashboard, sandbox, monkeypatch):
+def test_readable_label_follows_the_sky_behind_it(dashboard, sandbox, monkeypatch):
 	from LevityDash.lib.ui import readability
 	from LevityDash.lib.ui.frontends.PySide import texteffect
 	sky = {'luma': 0.0}
@@ -486,14 +486,13 @@ def test_readable_halo_follows_the_sky_behind_the_label(dashboard, sandbox, monk
 	layer = label.textBox._effectLayers[0]
 	ink = layer._ink()
 	inkLuma = readability.inkLuma(ink.redF(), ink.greenF(), ink.blueF())
-	sky['luma'] = 1.0 - inkLuma   # as far from the ink as the luma goes: the letters stand out, no halo
+	sky['luma'] = 1.0 - inkLuma if abs(inkLuma - 0.5) > 0.3 else 0.0 if inkLuma > 0.5 else 1.0   # far from the ink: it reads as it is
 	layer.rebuild()
 	assert layer.children == [] and layer._halo[1] == 0.0
-	sky['luma'] = inkLuma          # the sky matches the ink: the whole halo
+	sky['luma'] = inkLuma - 0.15   # a sky close to the ink: the ink is moved, with an overlay of the same letters above
 	layer.refresh()
-	assert len(layer.children) == 9 and layer._halo[1] == pytest.approx(1.0)
-	assert all(c.zValue() < 0 for c in layer.children)
-	sky['luma'] = 1.0 - inkLuma    # and gone again when the sky moves on
+	assert layer._halo[1] > 0 and any(c.zValue() > 0 for c in layer.children)
+	sky['luma'] = 1.0 if inkLuma < 0.5 else 0.0   # and left alone again when the sky moves on
 	layer.refresh()
 	assert layer.children == []
 
