@@ -118,6 +118,9 @@ QC_INCLUDE "customfrag.glsl"
 #ifndef Q_SPH
 #define Q_SPH 0.0     // cumulus as a union of spheres at three sizes (a real 3D lumpy surface); replaces the dome density
 #endif
+#ifndef Q_SPH_FINE
+#define Q_SPH_FINE 1.0  // with Q_SPH: strength of the three finer billow octaves (0 = only the big heaps, much cheaper)
+#endif
 #ifndef Q_STEEP2
 #define Q_STEEP2 7.0  // with Q_SPH: density rise per km just inside the surface
 #endif
@@ -665,20 +668,27 @@ float density(vec3 p, Layer L, bool cheap) {
         if (Q_SPH > 0.0) {
             float thick = L.top - L.base;
             float s0 = sphereSDF(q, 1.9, 0.78, 0.8);
-            s0 += (0.62 - cov) * 1.3;                                   // thin cover shrinks the heaps
+            s0 += (0.62 - cov) * 1.3;                                  // thin cover shrinks the heaps
+            // A wide flat base under the mass, as wide as the cover is thick: cumulus sit on a level floor, not on a stack of balls.
+            float slab = (0.55 - cov) * 1.6 + max(abs(p.y - (L.base + 0.38)) - 0.32, 0.0);
+            s0 = smin(s0, slab, 0.45);
             s0 += max(hb - hmax, 0.0) * thick * 1.6;                   // nothing above the mass's height
-            if (!cheap) {
-                // Billows: round domes at two sizes push the surface out where the dome is high and in where it is low, so every heap carries smaller ones.
-                if (s0 < 0.5) {
-                    float w1 = clamp(worley(q * 1.6 + 3.7), 0.0, 1.0);
-                    float w2 = clamp(worley(q * 4.2 + 9.1), 0.0, 1.0);
-                    float w3 = clamp(worley(q * 9.5 + 2.2), 0.0, 1.0);
-                    w1 = sqrt(w1 * (2.0 - w1)); w2 = sqrt(w2 * (2.0 - w2)); w3 = sqrt(w3 * (2.0 - w3));
-                    s0 -= ((w1 - 0.5) * 0.5 + (w2 - 0.5) * 0.28 + (w3 - 0.5) * 0.13) * Q_SPH;
-                }
-                s0 -= (gnoise(q * 3.3) - 0.5) * 0.14 + (gnoise(q * 9.0 + 4.0) - 0.5) * 0.06;  // the surface is never a clean sphere
+            float lob = 0.5;
+            if (!cheap && Q_SPH_FINE > 0.0) {
+                // Billows at four sizes, round domes pushing the surface out where they are high and in where they are low. The small ones act mostly
+                // on the sunlit upper sides and fade towards the flat base; the finest tears the outer shell into loose clumps.
+                float up = smoothstep(0.02, 0.5, h);
+                float w1 = clamp(worley(q * 1.6 + 3.7), 0.0, 1.0);
+                float w2 = clamp(worley(q * 4.2 + 9.1), 0.0, 1.0);
+                float w3 = clamp(worley(q * 9.5 + 2.2), 0.0, 1.0);
+                float w4 = clamp(worley(q * 21.0 + 6.6), 0.0, 1.0);
+                w1 = sqrt(w1 * (2.0 - w1)); w2 = sqrt(w2 * (2.0 - w2)); w3 = sqrt(w3 * (2.0 - w3)); w4 = sqrt(w4 * (2.0 - w4));
+                float amp = Q_SPH_FINE * mix(0.45, 1.0, up);
+                s0 -= ((w1 - 0.5) * 0.5 + (w2 - 0.5) * 0.3 * amp + (w3 - 0.5) * 0.17 * amp + (w4 - 0.5) * 0.09 * amp) * Q_SPH;
+                s0 += (1.0 - w4) * (1.0 - w3) * 0.07 * smoothstep(-0.12, 0.0, s0) * Q_SPH_FINE;  // clumps torn off the outer shell
+                lob = w2 * 0.45 + w3 * 0.35 + w4 * 0.2;
             }
-            bumpTex = mix(1.0 - 0.22 * min(Q_SPH, 1.0), 1.0, smoothstep(-0.35, -0.02, s0));  // light stops at the surface: deeper in is darker
+            bumpTex = mix(1.0 - 0.22 * min(Q_SPH, 1.0), 1.0, smoothstep(-0.35, -0.02, s0)) * mix(0.42, 1.0, smoothstep(0.3, 0.7, lob));  // light stops at the surface; creases between billows are dark
             d = clamp(-s0 * Q_STEEP2, 0.0, 1.0) * smoothstep(0.0, 0.05, hb);
         }
         if (d <= 0.0) return veil;
