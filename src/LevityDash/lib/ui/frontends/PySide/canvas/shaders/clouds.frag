@@ -130,6 +130,24 @@ QC_INCLUDE "customfrag.glsl"
 #ifndef Q_EXT
 #define Q_EXT 1.0       // with Q_SPH: extinction multiplier (more = a thinner skin the light and the eye stop in)
 #endif
+#ifndef Q_SPH_WM
+#define Q_SPH_WM 1.1     // with Q_SPH: frequency of the medium heaps (1/freq = their size in km)
+#endif
+#ifndef Q_SPH_MED
+#define Q_SPH_MED 0.5    // with Q_SPH: how far the medium heaps push the surface (km)
+#endif
+#ifndef Q_SPH_GAPS
+#define Q_SPH_GAPS 0.0   // with Q_SPH: depth of the valleys between the medium heaps (km); 0 = none
+#endif
+#ifndef Q_SPH_CALM
+#define Q_SPH_CALM 1.0   // with Q_SPH: share of the fine octaves left in the calm patches (1 = same everywhere)
+#endif
+#ifndef Q_LOBES
+#define Q_LOBES 1.0      // with Q_SPH: shading of the small lobes (an even layer of it reads as a texture filter, so keep it low)
+#endif
+#ifndef Q_HEAPS
+#define Q_HEAPS 0.0      // with Q_SPH: how much shading the medium heaps get from their own facing (0 = none, 1 = full)
+#endif
 #ifndef Q_SPH_FINE
 #define Q_SPH_FINE 1.0  // with Q_SPH: strength of the three finer billow octaves (0 = only the big heaps, much cheaper)
 #endif
@@ -629,7 +647,9 @@ float sphDisp(vec3 q, float amp, float up) {
     float w3 = clamp(worley(q * 9.5 + 2.2), 0.0, 1.0);
     float w4 = clamp(worley(q * 21.0 + 6.6), 0.0, 1.0);
     w1 = sqrt(w1 * (2.0 - w1)); w2 = sqrt(w2 * (2.0 - w2)); w3 = sqrt(w3 * (2.0 - w3)); w4 = sqrt(w4 * (2.0 - w4));
-    return (w1 - 0.5) * 0.5 * up + ((w2 - 0.5) * 0.3 + (w3 - 0.5) * 0.17 + (w4 - 0.5) * 0.09) * amp;
+    float wm = clamp(worley(q * Q_SPH_WM + 8.3), 0.0, 1.0);
+    wm = sqrt(wm * (2.0 - wm));
+    return (wm - 0.5) * Q_SPH_MED * up + (w1 - 0.5) * 0.32 * up + ((w2 - 0.5) * 0.3 + (w3 - 0.5) * 0.17 + (w4 - 0.5) * 0.09) * amp;
 }
 
 float density(vec3 p, Layer L, bool cheap) {
@@ -706,8 +726,12 @@ float density(vec3 p, Layer L, bool cheap) {
                 float w3 = clamp(worley(q * 9.5 + 2.2), 0.0, 1.0);
                 float w4 = clamp(worley(q * 21.0 + 6.6), 0.0, 1.0);
                 w1 = sqrt(w1 * (2.0 - w1)); w2 = sqrt(w2 * (2.0 - w2)); w3 = sqrt(w3 * (2.0 - w3)); w4 = sqrt(w4 * (2.0 - w4));
-                float amp = Q_SPH_FINE * mix(0.8, 1.0, up);
-                s0 -= ((w1 - 0.5) * 0.5 + (w2 - 0.5) * 0.3 * amp + (w3 - 0.5) * 0.17 * amp + (w4 - 0.5) * 0.09 * amp) * Q_SPH;
+                float crown = mix(Q_SPH_CALM, 1.0, smoothstep(0.45, 0.85, clamp(worley(q * Q_SPH_WM + 8.3), 0.0, 1.0)));
+                float amp = Q_SPH_FINE * crown * mix(0.8, 1.0, up) * mix(Q_SPH_CALM, 1.0, smoothstep(0.3, 0.7, gnoise(q * 0.7 + 11.0)));  // crisp in some places, soft in others
+                s0 -= sphDisp(q, amp, 1.0) * Q_SPH;
+                // Deep valleys between the medium heaps: along the edges of their cells the surface is pushed in, and now and then right through.
+                float wg = clamp(worley(q * Q_SPH_WM + 8.3), 0.0, 1.0);
+                s0 += pow(1.0 - wg, 3.0) * Q_SPH_GAPS * smoothstep(0.35, 0.65, gnoise(q * 0.45 + 2.0)) * smoothstep(-0.6, 0.0, s0);
                 s0 += (1.0 - w4) * (1.0 - w3) * 0.07 * smoothstep(-0.12, 0.0, s0) * Q_SPH_FINE;  // clumps torn off the outer shell
                 lob = w1 * 0.25 + w2 * 0.35 + w3 * 0.28 + w4 * 0.12;
                 lob2 = w3 * 0.55 + w4 * 0.45;
@@ -716,12 +740,20 @@ float density(vec3 p, Layer L, bool cheap) {
             if (!cheap && Q_SPH_FINE > 0.0 && s0 < 0.1) {
                 // Which way each small lobe faces: its displacement falls towards the light = its surface looks at the light. Even in the shade of the whole mass the
                 // lobes then show a lit and a dark side, the way the sky lights a real cumulus' underside.
-                float ampL = Q_SPH_FINE * mix(0.8, 1.0, smoothstep(0.02, 0.5, h));
+                float ampL = Q_SPH_FINE * mix(0.8, 1.0, smoothstep(0.02, 0.5, h)) * mix(Q_SPH_CALM, 1.0, smoothstep(0.3, 0.7, gnoise(q * 0.7 + 11.0)));
                 float dd = sphDisp(q, ampL, 0.0) - sphDisp(q + SUNL * 0.03, ampL, 0.0);  // the big octave is left out: only the small lobes shade themselves
                 lobeLit = smoothstep(-0.012, 0.012, dd);
             }
             EXTX = Q_EXT;
-            bumpTex = mix(1.0 - 0.22 * min(Q_SPH, 1.0), 1.0, smoothstep(-0.35, -0.02, s0)) * mix(0.75, 1.0, smoothstep(0.42, 0.66, lob)) * mix(0.86, 1.0, smoothstep(0.4, 0.7, lob2)) * mix(0.8, 1.12, lobeLit);  // light stops at the surface; creases between billows are dark
+            float heapLit = 0.5;
+            if (!cheap && s0 < 0.2) {
+                // The same for the medium heaps: each has a lit top and a shaded underside, which is what makes them read as heaps and not as texture.
+                float dm = sphDisp(q, 0.0, 1.0) - sphDisp(q + SUNL * 0.12, 0.0, 1.0);
+                heapLit = smoothstep(-0.07, 0.07, dm);
+            }
+            float fineTex = mix(0.75, 1.0, smoothstep(0.42, 0.66, lob)) * mix(0.86, 1.0, smoothstep(0.4, 0.7, lob2)) * mix(0.8, 1.12, lobeLit);
+            bumpTex = mix(1.0 - 0.22 * min(Q_SPH, 1.0), 1.0, smoothstep(-0.35, -0.02, s0)) * mix(1.0, fineTex, Q_LOBES)
+                * mix(1.0 - 0.45 * Q_HEAPS, 1.0 + 0.15 * Q_HEAPS, heapLit);  // light stops at the surface; heaps shade themselves, small lobes only as much as Q_LOBES
             d = clamp(-s0 * Q_STEEP2, 0.0, 1.0) * smoothstep(0.0, 0.05, hb);
         }
         if (d <= 0.0) return veil;
