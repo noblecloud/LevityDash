@@ -167,7 +167,7 @@ QC_INCLUDE "customfrag.glsl"
 #define Q_HEAP_BELLY 1.0  // how far the underside hangs in lobes
 #endif
 #ifndef Q_HEAP_FOLD
-#define Q_HEAP_FOLD 0.58  // how dark the folds of the underside go
+#define Q_HEAP_FOLD 0.48  // how dark the folds of the underside go
 #endif
 #ifndef Q_HEAP_SKY
 #define Q_HEAP_SKY 0.6
@@ -564,7 +564,7 @@ float gnoise(vec3 x) {
     return clamp(n * 0.8 + 0.5, 0.0, 1.0);
 }
 float coverage(vec2 xz, Layer L) {
-#if Q_COV_TURN == 1
+#if Q_COV_TURN == 1 || Q_HEAP == 1
     // Value-noise fbm as before, but each octave turned: one lattice line used to run straight through a mass (a cut along a cell edge).
     vec3 pc = vec3(xz * L.cell + WINDV * T * 0.02 * (L.cell / 0.22) + L.offset, 0.5);
     float c = 0.0, a = 0.5, an = 0.0;
@@ -905,9 +905,20 @@ float density(vec3 p, Layer L, bool cheap) {
         }
     } else if (L.kind == 2) {
         // Stratus: a soft, nearly featureless grey sheet.
+#if Q_HEAP == 1
+        // Seen from the side its edge shows, so it is torn into shreds there, and the sheet has slow swells and thin spots.
+        vec3 qs = q + (vec3(vnoise(q * 0.9), 0.0, vnoise(q * 0.9 + 31.0)) - 0.5) * 0.8;
+        float shred = fbm(qs * vec3(0.8, 2.2, 0.8), cheap ? 2 : 4);
+        cov = clamp(cov + (shred - 0.5) * 1.3 * (1.0 - smoothstep(0.3, 0.9, cov)), 0.0, 1.0);
+        h += (vnoise(q * 0.7 + 13.0) - 0.5) * 0.35;
+#endif
         d = smoothstep(0.0, 0.5, cov) * smoothstep(0.0, 0.25, h) * ssafe(1.0, 0.4, h);
         if (d <= 0.0) return 0.0;
+#if Q_HEAP == 1
+        d *= mix(0.2, 1.0, smoothstep(0.3, 0.68, shred));
+#else
         d *= mix(0.55, 1.0, fbm(q * 0.6, cheap ? 1 : 3));
+#endif
     } else if (L.kind == 3) {
         // Cumulonimbus: towers to the tropopause with an anvil that spreads out on top.
         float top = mix(0.15, 1.0, smoothstep(0.1, 0.7, cov));
@@ -940,9 +951,19 @@ float density(vec3 p, Layer L, bool cheap) {
         }
     } else {
         // Altostratus: a thin, grey-blue veil the sun shows through as through ground glass.
+#if Q_HEAP == 1
+        vec3 qs = q + (vec3(vnoise(q * 0.6), 0.0, vnoise(q * 0.6 + 31.0)) - 0.5) * 1.4;
+        float shred = fbm(qs * vec3(0.35, 1.6, 0.9), cheap ? 2 : 4);  // drawn out along the wind
+        cov = clamp(cov + (shred - 0.5) * 1.3 * (1.0 - smoothstep(0.3, 0.9, cov)), 0.0, 1.0);
+        h += (vnoise(q * 0.5 + 13.0) - 0.5) * 0.35;
+#endif
         d = smoothstep(0.0, 0.6, cov) * smoothstep(0.0, 0.3, h) * ssafe(1.0, 0.5, h);
         if (d <= 0.0) return 0.0;
+#if Q_HEAP == 1
+        d *= mix(0.12, 1.0, smoothstep(0.3, 0.68, shred));
+#else
         d *= mix(0.4, 1.0, fbm(q * vec3(0.5, 1.0, 1.5), cheap ? 1 : 3));
+#endif
     }
     return clamp(d, 0.0, 1.0);
 }
@@ -1229,7 +1250,19 @@ vec3 march(vec3 rd, Layer L, int steps, float mu, vec3 sunDir, vec3 sunCol, vec3
 // Heaped cumulus for a leaned-over view (wgpu only). Built so that all shading comes from light: whole clouds made of overlapping puffs with a flat
 // base, their surface broken by billows of falling size, and sun rays that march through those same billows, so heaps shade each other. (The earlier
 // builds traced the sun through a smooth stand-in and painted the lumps on afterwards, which read as a texture filter over a blob.)
-const float HP_CELL = Q_HEAP_CELL;
+// Every heaped type is the same build at another size (`heapKind`): all lengths below are in its own unit of HPS km.
+float HPS = 1.0;              // km per unit
+float HP_CELL = Q_HEAP_CELL;  // units between clouds
+float HPFLAT = 1.0;           // how much the puffs are squashed
+float HPTOW = 1.0;            // how high the towers pile up
+bool HPDECK = false;
+float HPCOVER = 0.0;
+float HPFILL = 1.15;          // how much of the grid a given cover fills
+
+void heapKind(int kind) {
+    if (kind == 1) { HPS = 0.75; HPDECK = true; }   // stratocumulus: one lumpy deck with gaps, not whole clouds (`heapDeck`)
+    else if (kind == 3) { HPS = 1.35; HP_CELL = 8.0; HPFLAT = 1.0; HPTOW = 1.5; HPFILL = 1.7; }  // cumulonimbus: few, huge and tall
+}
 
 // The clouds one pixel's ray can meet, worked out once per pixel (`heapGather`): a bounding sphere each, and the puffs they are made of. Hashing them
 // again at every sample was half of the march.
@@ -1249,12 +1282,12 @@ void heapGather(vec2 a, vec2 b, float base, float cover) {
     for (float z = lo.y; z <= hi.y; z += 1.0) for (float x = lo.x; x <= hi.x; x += 1.0) {
         vec2 id = vec2(x, z);
         float h0 = hash13(vec3(id, 3.1));
-        float size = smoothstep(h0 - 0.12, h0 + 0.55, cover * 1.15);
+        float size = smoothstep(h0 - 0.12, h0 + 0.55, cover * HPFILL);
         if (size < 0.05) continue;
         float R = HP_CELL * mix(0.16, 0.44, size) * mix(0.8, 1.1, hash13(vec3(id, 8.7)));
         vec2 c = (id + 0.5 + 0.5 * (vec2(hash13(vec3(id, 1.7)), hash13(vec3(id, 5.3))) - 0.5)) * HP_CELL;
         float along = clamp(dot(c - a, ab) / max(dot(ab, ab), 1e-4), 0.0, 1.0);
-        if (length(c - a - ab * along) > R * 1.9 + 2.6) continue;
+        if (length(c - a - ab * along) > R * 1.9 + 2.6 / HPFLAT) continue;
         // A full list keeps the nearest.
         float d = length(c - a);
         int slot = HPN;
@@ -1264,7 +1297,7 @@ void heapGather(vec2 a, vec2 b, float base, float cover) {
             if (far[slot] <= d) continue;
         } else HPN++;
         far[slot] = d;
-        HPB[slot] = vec4(c.x, base, c.y, R * 1.9);
+        HPB[slot] = vec4(c.x, base, c.y, R * max(1.9, 1.5 * HPTOW));
         HPK[slot] = 0.22 * R;
         float ang = hash13(vec3(id, 6.1)) * 6.2832;
         vec2 ax = vec2(cos(ang), sin(ang));
@@ -1276,16 +1309,30 @@ void heapGather(vec2 a, vec2 b, float base, float cover) {
             float al = tower ? (u - 0.5) * 0.9 : (fj + u) / 6.0 * 2.2 - 1.1;
             float side = (v - 0.5) * (tower ? 0.4 : 0.8);
             float r = R * (tower ? mix(0.28, 0.44, w) : mix(0.34, 0.52, w) * (1.0 - 0.35 * abs(al)));
-            float y = tower ? R * mix(0.45, 0.95, fract(w * 7.3 + u)) : r * mix(0.15, 0.6, v);
+            float y = tower ? R * HPTOW * mix(0.42, 0.85, fract(w * 7.3 + u)) : r * mix(0.15, 0.6, v);
             vec2 xz = c + (ax * al + vec2(-ax.y, ax.x) * side) * R;
             HPP[slot * 9 + j] = vec4(xz.x, base + y, xz.y, r);
         }
     }
 }
 
+// The same depth for a deck: a sheet whose thickness follows a slow field (each octave turned, so no lattice lines), gone where it runs out.
+float heapDeck(vec3 q) {
+    vec2 g = q.xz * 0.30;
+    float c = vnoise(vec3(g, 4.5)) * 0.55;
+    g = mat2(0.8, -0.6, 0.6, 0.8) * g * 2.1 + 7.3;
+    c += vnoise(vec3(g, 9.5)) * 0.30;
+    g = mat2(0.8, -0.6, 0.6, 0.8) * g * 2.1 + 3.1;
+    c += vnoise(vec3(g, 2.5)) * 0.15;
+    float half_ = min((c - mix(0.72, 0.22, HPCOVER)) * 3.2, 0.62);
+    return (half_ - abs(q.y - HPB[0].y - 0.45)) * 0.7;
+}
+
 // Depth below the surface of the bare puffs in km (negative outside, and then never closer than the true distance, so empty air can be strided).
 float heapShape(vec3 q) {
+    if (HPDECK) return heapDeck(q);
     float best = 1e3;
+    q.y = HPB[0].y + (q.y - HPB[0].y) * HPFLAT;
     for (int i = 0; i < HPN; i++) {
         float bound = length(q - HPB[i].xyz) - HPB[i].w;
         if (bound > best || bound > 1.5) { best = min(best, max(bound, 0.35)); continue; }
@@ -1296,10 +1343,10 @@ float heapShape(vec3 q) {
             best = min(best, dd) - hh * hh * k * 0.25;
         }
     }
-    return -best;
+    return -best / max(HPFLAT, 1.0);
 }
 
-vec3 heapDrift(vec3 p) { return p + vec3(WINDV.x, 0.0, WINDV.y) * T * 0.05; }
+vec3 heapDrift(vec3 p) { return p + vec3(WINDV.x, 0.0, WINDV.y) * T * 0.05 / HPS; }
 
 // Density 0..1 where the bare puffs are `s` deep. `lod` 0 is everything, 1 leaves out the crumbs, 2 keeps only the big billows (far along a sun ray).
 // `room` gets the distance that is surely free (or, close to a surface, a step that closes in on it).
@@ -1323,18 +1370,18 @@ float heapDetail(vec3 p, float s, float base, int lod, out float room) {
     float b2 = worley(qw * 2.7 + 11.3) - 0.52;
     f += b2 * 0.36 * mix(0.8, 1.0, lift);
     // The base: level from afar, hanging in lobes of every size close to.
-    float floorY = y * 1.05 + (vnoise(q * 0.9 + 9.0) - 0.45) * 0.40 + b1 * 0.30 * Q_HEAP_BELLY + b2 * 0.34 * Q_HEAP_BELLY;
+    float floorY = y * 1.05 + (vnoise(q * 0.9 + 9.0) - 0.45) * 0.40 + b1 * 0.30 * Q_HEAP_BELLY + b2 * 0.27 * Q_HEAP_BELLY;
     float rough = 0.8;
     if (lod < 2) {
         qw += (vec3(vnoise(q * 4.3), vnoise(q * 4.3 + 19.0), vnoise(q * 4.3 + 53.0)) - 0.5) * 0.06;
         rough = mix(0.4, 1.25, smoothstep(0.3, 0.7, vnoise(q * 0.9 + 23.0)));  // some faces crisp, some soft
         float b3 = worley(qw * 6.1 + 3.7) - 0.52;
-        f += b3 * 0.18 * rough * (1.0 + 0.8 * thin);
-        floorY += b3 * 0.15 * rough;
+        f += b3 * 0.15 * rough * (1.0 + 0.8 * thin);
+        floorY += b3 * 0.07 * rough;
         if (lod < 1 && min(f, floorY) < 0.25) {
             float b4 = ((worley(qw * 13.5 + 7.9) - 0.52) * 0.085 + (vnoise(qw * 29.0) - 0.5) * 0.035) * rough;
             f += b4 * (1.0 + 0.9 * thin);
-            floorY += b4 * 0.8;
+            floorY += b4 * 0.4;
         }
     }
     f = min(f, floorY);
@@ -1346,10 +1393,18 @@ float heapDetail(vec3 p, float s, float base, int lod, out float room) {
 
 vec3 marchHeap(vec3 rd, Layer L, vec3 sunDir, vec3 sunCol, vec3 ambTop, vec3 ambBot, float mu, inout float transmit) {
     vec3 acc = vec3(0.0);
-    vec2 span = slab(rd, L.base - 0.05, L.top + 0.6);
+    heapKind(L.kind);
+    vec3 ro = RO / HPS;
+    // Room for the tallest tower the puffs can make, so none is cut off flat.
+    float tallest = HP_CELL * 0.484 * (HPTOW * 0.85 + 0.44) / HPFLAT + 0.4;
+    if (HPDECK) tallest = 1.9;
+    vec2 span = slab(rd, L.base - 0.05 * HPS, L.base + tallest * HPS) / HPS;
+    L.base /= HPS;
     if (L.cover <= 0.0 || span.x >= span.y) return acc;
-    span.y = min(span.y, span.x + 45.0);
-    heapGather(heapDrift(RO + rd * span.x).xz, heapDrift(RO + rd * span.y).xz, L.base, L.cover);
+    span.y = min(span.y, span.x + 45.0 / HPS);
+    HPCOVER = L.cover;
+    if (HPDECK) { HPB[0] = vec4(0.0, L.base, 0.0, 0.0); HPN = 1; }
+    else heapGather(heapDrift(ro + rd * span.x).xz, heapDrift(ro + rd * span.y).xz, L.base, L.cover);
     if (HPN == 0) return acc;
     float before = transmit, t0 = -1.0;
     float ign = fract(52.9829189 * fract(dot(fragCoord, vec2(0.06711056, 0.00583715))));
@@ -1361,7 +1416,7 @@ vec3 marchHeap(vec3 rd, Layer L, vec3 sunDir, vec3 sunCol, vec3 ambTop, vec3 amb
     vec3 Ls = vec3(0.0);
     for (int i = 0; i < 260; i++) {
         if (t > span.y) break;
-        vec3 p = RO + rd * t;
+        vec3 p = ro + rd * t;
         float room;
         float sh = heapShape(heapDrift(p));
         float d = heapDetail(p, sh, L.base, 0, room);
@@ -1398,7 +1453,7 @@ vec3 marchHeap(vec3 rd, Layer L, vec3 sunDir, vec3 sunCol, vec3 ambTop, vec3 amb
         float ups = heapShape(heapDrift(p + vec3(0.0, 0.34, 0.0) - rd * 0.12));
         float up = heapDetail(p + vec3(0.0, 0.10, 0.0) - rd * 0.05, mix(sh, ups, 0.3), L.base, 1, r2) * 0.16
                  + heapDetail(p + vec3(0.0, 0.34, 0.0) - rd * 0.12, ups, L.base, 2, r2) * 0.4;
-        float h = clamp((p.y - L.base) / 2.2, 0.0, 1.0);
+        float h = clamp((p.y - L.base) / (2.2 * max(HPTOW, 0.6)), 0.0, 1.0);
         float vis = exp(-up * ext * 0.35);
         // The bases see the ground and the low sky instead: a probe down and towards the eye darkens the folds between their lumps,
         // and two out low over the ground on the sun's side, where the air is brightest, give each hanging lobe a light and a dark flank.
@@ -1417,7 +1472,7 @@ vec3 marchHeap(vec3 rd, Layer L, vec3 sunDir, vec3 sunCol, vec3 ambTop, vec3 amb
         t += dt;
     }
     // Far clouds fade into the horizon haze, as the others do.
-    float haze = exp(-max(t0, 0.0) * 0.012);
+    float haze = exp(-max(t0, 0.0) * HPS * 0.012);
     transmit = before - (before - transmit) * haze;
     return acc * haze;
 }
@@ -1777,7 +1832,7 @@ void main()
         } else if (pick == 2) {
             float t = 1.0;
 #if Q_HEAP == 1
-            vec3 c = low.kind == 0 ? marchHeap(rd, low, sunDir, sunCol, ambTop, ambBot, mu, t) : march(rd, low, Q_STEPS_LOW, mu, sunDir, sunCol, ambTop, ambBot, phase, t);
+            vec3 c = low.kind != 2 ? marchHeap(rd, low, sunDir, sunCol, ambTop, ambBot, mu, t) : march(rd, low, Q_STEPS_LOW, mu, sunDir, sunCol, ambTop, ambBot, phase, t);
 #else
             vec3 c = march(rd, low, low.kind == 3 || low.kind == 0 ? Q_STEPS_LOW : Q_STEPS_LOW_FLAT, mu, sunDir, sunCol, ambTop, ambBot, phase, t);
 #endif
@@ -1809,8 +1864,16 @@ void main()
             float cut = mix(0.6, 0.4, highCover);
             float dens = smoothstep(cut - 0.06, cut + 0.14, mask);
             // Thin the grains toward each island's edge rather than cutting them off.
+#if Q_HEAP == 1
+            // (Where the lower edge passes 0.8 the ramp below turns round and fills the clear sky, with a hard rim.)
+            vec2 rw = r + (vec2(vnoise(vec3(r * 1.3, 21.0)), vnoise(vec3(r * 1.3, 27.0))) - 0.5) * 0.5;
+            float fleece = worley(vec3(rw * 3.2, 1.0)) * 0.7 + worley(vec3(rw * 7.0, 4.0)) * 0.3;
+            float g = mix(0.16, 1.0, smoothstep(mix(0.62, 0.38, dens), mix(0.85, 0.72, dens), fleece * (0.8 + 0.3 * ripple)));
+            m = g * mix(0.5, 1.0, patches) * dens * fade * 0.85;
+#else
             float g = ssafe(mix(0.9, 0.42, dens), 0.8, grain * (0.75 + 0.35 * ripple));
             m = g * patches * dens * fade * 0.9;
+#endif
         } else {
             // Cirrus: wind-stretched, warped streaks.
             vec2 s = w * vec2(0.12, 0.5);
