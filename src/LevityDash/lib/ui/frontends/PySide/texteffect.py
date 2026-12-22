@@ -24,7 +24,7 @@ from shiboken6 import isValid
 from LevityDash.lib import facing as facinglib, light as lightlib
 from LevityDash.lib.ui import goonative as _native
 from LevityDash.lib.ui.goonative import edt as _edt
-from LevityDash.lib.ui import thermal as thermallib
+from LevityDash.lib.ui import readability, thermal as thermallib
 from LevityDash.lib.ui.text_effect import TextEffect
 
 __all__ = ['TextEffectLayer', 'refreshAll']
@@ -718,6 +718,49 @@ class TextEffectLayer:
 				pen = QPen(layer, 2 * soft * k / (SHADOW_LAYERS - 1))
 				pen.setJoinStyle(Qt.PenJoinStyle.RoundJoin)
 			self._child(path, QBrush(layer), pen, -1.0, offset, lightlib.shadowStrength(light))
+
+	_halo: tuple = ('dark', 0.0)   # (tone, strength) the `readable` look was built for
+
+	def _backdrop(self):
+		"""`readability.Levels` of the sky behind this label, from the scene's quarter-size ground (cheap and already
+		blurred); `None` when there is no scene or no ground to read."""
+		item = self.item
+		scene = item.scene() if isValid(item) else None
+		if scene is None or not hasattr(scene, 'blurredGround'):
+			return None
+		try:
+			image, scale = scene.blurredGround()
+			rect = item.mapRectToScene(item.boundingRect()).translated(-scene.sceneRect().topLeft())
+			x0, y0 = max(0, int(rect.left() * scale)), max(0, int(rect.top() * scale))
+			x1, y1 = min(image.width(), int(rect.right() * scale) + 1), min(image.height(), int(rect.bottom() * scale) + 1)
+			if x1 <= x0 or y1 <= y0:
+				return None
+			import numpy as np
+			picture = np.frombuffer(image.constBits(), np.uint8).reshape(image.height(), image.bytesPerLine() // 4, 4)
+			return readability.measure(picture[y0:y1, x0:x1, :3])
+		except Exception:  # noqa: BLE001 - a label must never fail to draw for want of a sky
+			return None
+
+	def _readableWants(self) -> tuple:
+		ink = self._ink()
+		return readability.halo(readability.inkLuma(ink.redF(), ink.greenF(), ink.blueF()), self._backdrop())
+
+	def _build_readable(self, path: QPainterPath, h: float, light: lightlib.Light) -> None:
+		effect = self.effect
+		tone, strength = self._halo = self._readableWants()
+		if strength <= 0:
+			return
+		colour = _colour(effect.color, QColor(0, 0, 0) if tone == 'dark' else QColor(255, 255, 255))
+		soft = effect.depth * h
+		each = 0.5 * effect.strength * strength / SHADOW_LAYERS * 1.6
+		for k in range(SHADOW_LAYERS):
+			layer = QColor(colour)
+			layer.setAlphaF(min(1.0, each))
+			pen = None
+			if k:
+				pen = QPen(layer, 2 * soft * k / (SHADOW_LAYERS - 1))
+				pen.setJoinStyle(Qt.PenJoinStyle.RoundJoin)
+			self._child(path, QBrush(layer), pen, -1.0)
 
 	def _offset(self, light: lightlib.Light, h: float) -> QPointF:
 		"""Where a shadow sits: away from the light, longer as the sun gets lower (`lib/light.reach`)."""
@@ -1658,6 +1701,10 @@ class TextEffectLayer:
 		key, built = self._lookKey(light), self._built
 		if built is None:
 			self.rebuild()
+			return
+		if effect.style == 'readable':
+			if self._readableWants() != self._halo:   # the sky behind the label changed enough to see
+				self.rebuild()
 			return
 		softer = abs(key[3] - built[3]) >= SOFTEN_STEP
 		if effect.style == 'shadow' and not softer:
