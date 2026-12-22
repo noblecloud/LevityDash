@@ -553,7 +553,10 @@ def backend() -> str:
 	if want in ('gl', 'wgpu'):
 		return want
 	from LevityDash.lib.ui.frontends.PySide import goowgpu
-	return 'wgpu' if goowgpu.available() else 'gl'
+	if goowgpu.available():
+		return 'wgpu'
+	import sys
+	return '' if sys.platform == 'darwin' else 'gl'   # Apple's OpenGL is the slow compile this exists to avoid: the CPU instead
 
 
 def available() -> bool:
@@ -566,6 +569,8 @@ def available() -> bool:
 	with _creating:
 		if _engine is not None:
 			return True
+		if not backend():
+			return False
 		try:
 			if backend() == 'wgpu':
 				from LevityDash.lib.ui.frontends.PySide import goowgpu

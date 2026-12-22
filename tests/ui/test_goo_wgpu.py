@@ -81,3 +81,23 @@ def test_melt_frames_on_the_gpu_match_the_cpu(dashboard):
 		diff = np.abs(a - b)
 		print(f'\nframe {i}: diff max {diff.max()} mean {diff.mean():.4f}')
 		assert diff.mean() < 0.5, f'frame {i}: mean {diff.mean():.3f}'
+
+
+def test_without_wgpu_the_cpu_makes_the_goo(monkeypatch):
+	"""A missing or broken wgpu never breaks the goo: nothing is made on the GPU and `render` answers None."""
+	import sys
+	from LevityDash.lib.ui.frontends.PySide import goowgpu
+	monkeypatch.setenv('LEVITY_GOO_GPU_BACKEND', 'auto')
+	monkeypatch.setattr(goowgpu, 'available', lambda: False)
+	monkeypatch.setattr(sys, 'platform', 'darwin')
+	monkeypatch.setattr(googpu, '_engine', None)
+	googpu.enable()
+	assert googpu.backend() == ''
+	assert not googpu.available()
+	monkeypatch.setattr(googpu, '_failed', False)
+	monkeypatch.setattr(sys, 'platform', 'linux')
+	monkeypatch.setattr(goowgpu, 'Engine', lambda: (_ for _ in ()).throw(RuntimeError('no adapter')))
+	monkeypatch.setenv('LEVITY_GOO_GPU_BACKEND', 'wgpu')
+	assert not googpu.available()
+	assert googpu._failed
+	googpu.enable(False)
