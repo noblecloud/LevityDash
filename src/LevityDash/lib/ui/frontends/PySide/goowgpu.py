@@ -345,6 +345,11 @@ class Engine:
 		if adapter is None:
 			raise RuntimeError('no wgpu adapter')
 		self.adapter = adapter
+		try:
+			info = adapter.info
+			print(f"goo wgpu adapter: {info.get('backend_type')} {info.get('device')} ({wgpu.__version__})", flush=True)
+		except Exception:
+			pass
 		limits = {}
 		have = adapter.limits
 		for key in ('max_storage_buffer_binding_size', 'max_texture_dimension_2d'):
