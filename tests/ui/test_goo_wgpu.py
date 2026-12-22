@@ -34,16 +34,33 @@ def test_wgpu(dashboard, effects):
 	ctx = layer._gooContext(path, path.boundingRect().height())
 	blob, core = te._gooField(ctx.mask(path), layer.effect, ctx.px)(0.0)
 	blob = layer._gooFinish(ctx, blob, core)
-	t=time.perf_counter()
-	cpu = _pixels(layer._gooPixmap(ctx, layer._gooArrays(ctx, blob, False)[0]))
-	tc=time.perf_counter()-t
-	googpu.render(layer, ctx, path)
-	t=time.perf_counter()
-	gpu = googpu.render(layer, ctx, path)
-	tg=time.perf_counter()-t
+	# CPU: the whole job (mask, field, finish, lighting), not only the lighting
+	t = time.perf_counter()
+	cpu_blob, cpu_core = te._gooField(ctx.mask(path), layer.effect, ctx.px)(0.0)
+	cpu_blob = layer._gooFinish(ctx, cpu_blob, cpu_core)
+	cpu = _pixels(layer._gooPixmap(ctx, layer._gooArrays(ctx, cpu_blob, False)[0]))
+	tc = time.perf_counter() - t
+	import os
+	def timed():
+		e = googpu._engine
+		if e is not None:
+			e.stats = e.newStats()
+		w0, c0 = time.perf_counter(), time.process_time()
+		img = googpu.render(layer, ctx, path)
+		w, c = time.perf_counter() - w0, time.process_time() - c0
+		st = dict(googpu._engine.stats) if googpu._engine else {}
+		return img, w, c, st
+	gpu, cold, cold_cpu, cst = timed()
+	warm = [timed() for _ in range(5)]
+	gpu = warm[-1][0]
+	best = min(warm, key=lambda r: r[1])
+	st = best[3]
+	print(f'\n{ctx.W}x{ctx.H} cpu {tc*1000:.0f}ms | gpu first {cold*1000:.0f}ms, warm ' + ' '.join(f'{r[1]*1000:.0f}' for r in warm)
+	      + f' ms | best: {st.get("passes", 0)} passes, encode {st.get("encode", 0)*1000:.0f}ms, submit+wait+readback {st.get("wait", 0)*1000:.0f}ms,'
+	      f' other {(best[1]-st.get("encode", 0)-st.get("wait", 0))*1000:.0f}ms, process cpu {best[2]*1000:.0f}ms | ' + ' '.join(f'{k}x{v}' for k, v in st.get('by', {}).items()))
 	assert gpu is not None
 	diff = np.abs(cpu - _pixels(gpu))
-	print(f'\n{ctx.W}x{ctx.H} cpu {tc*1000:.0f}ms gpu {tg*1000:.0f}ms diff max {diff.max()} mean {diff.mean():.4f}', googpu._engine.description)
+	assert googpu._engine.description
 	shadow = any(e['style'] == 'shadow' for e in effects)
 	assert diff.max() <= (8 if shadow else 2)
 	assert diff.mean() < (0.3 if shadow else 0.02)

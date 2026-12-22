@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import math
 import os
+import time
 import threading
 from typing import Optional
 
@@ -345,6 +346,11 @@ class Engine:
 		if adapter is None:
 			raise RuntimeError('no wgpu adapter')
 		self.adapter = adapter
+		try:
+			info = adapter.info
+			print(f"goo wgpu adapter: {info.get('backend_type')} {info.get('device')} ({wgpu.__version__})", flush=True)
+		except Exception:
+			pass
 		limits = {}
 		have = adapter.limits
 		for key in ('max_storage_buffer_binding_size', 'max_texture_dimension_2d'):
@@ -353,6 +359,7 @@ class Engine:
 		self.device = adapter.request_device_sync(required_limits=limits)
 		self.queue = self.device.queue
 		self.lock = threading.RLock()
+		self.stats = self.newStats()
 		self.pipelines: dict = {}
 		self.targets: dict = {}
 		self.uploads: dict = {}
@@ -450,6 +457,17 @@ class Engine:
 		"""Draw `program` over `target` (or only `rect`, x0 y0 x1 y1). `textures` is {name: texture} in the shader's order;
 		`uniforms` are the pass's numbers in the order its slots expect (`_pack`)."""
 		wgpu = self.wgpu
+		_t0 = time.perf_counter()
+		try:
+			return self._run(program, target, textures, uniforms, rect, linear)
+		finally:
+			self.stats['encode'] += time.perf_counter() - _t0
+			self.stats['passes'] += 1
+			self.stats.setdefault('by', {}).setdefault(program, 0)
+			self.stats['by'][program] += 1
+
+	def _run(self, program, target, textures, uniforms, rect=None, linear=()):
+		wgpu = self.wgpu
 		pipe = self._pipeline(program)
 		taps = uniforms.pop('taps', None) if isinstance(uniforms, dict) else None
 		data = _pack(program, uniforms)
@@ -515,10 +533,12 @@ class Engine:
 		buffer = self.device.create_buffer(size=row * h, usage=wgpu.BufferUsage.COPY_DST | wgpu.BufferUsage.MAP_READ)
 		self.encoder.copy_texture_to_buffer({'texture': target.texture},
 		                                    {'buffer': buffer, 'offset': 0, 'bytes_per_row': row, 'rows_per_image': h}, (w, h, 1))
+		_t0 = time.perf_counter()
 		self.submit()
 		buffer.map_sync(wgpu.MapMode.READ)
 		raw = np.frombuffer(buffer.read_mapped(copy=True), np.uint8)
 		buffer.unmap()
+		self.stats['wait'] += time.perf_counter() - _t0
 		return np.ascontiguousarray(raw.reshape(h, row)[:, :w * 4].reshape(h, w, 4))
 
 	def read_float(self, target) -> np.ndarray:
@@ -529,11 +549,17 @@ class Engine:
 		buffer = self.device.create_buffer(size=row * h, usage=wgpu.BufferUsage.COPY_DST | wgpu.BufferUsage.MAP_READ)
 		self.encoder.copy_texture_to_buffer({'texture': target.texture},
 		                                    {'buffer': buffer, 'offset': 0, 'bytes_per_row': row, 'rows_per_image': h}, (w, h, 1))
+		_t0 = time.perf_counter()
 		self.submit()
 		buffer.map_sync(wgpu.MapMode.READ)
 		raw = np.frombuffer(buffer.read_mapped(copy=True), np.uint8)
 		buffer.unmap()
+		self.stats['wait'] += time.perf_counter() - _t0
 		return np.ascontiguousarray(raw.reshape(h, row)[:, :w * 16].view(np.float32).reshape(h, w, 4)[..., 0])
+
+	@staticmethod
+	def newStats() -> dict:
+		return {'encode': 0.0, 'wait': 0.0, 'passes': 0}
 
 	def close(self) -> None:
 		with self.lock:
