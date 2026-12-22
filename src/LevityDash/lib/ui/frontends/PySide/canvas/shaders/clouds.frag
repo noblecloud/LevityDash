@@ -549,7 +549,7 @@ float density(vec3 p, Layer L, bool cheap) {
             // Worley carve, strongest at the thin edge: the fringe breaks along cell borders into clumps and shreds.
             float edge = 1.0 - smoothstep(0.05, 0.85, d);
             float det = worley(qw * 3.5) * 0.55 + worley(qw * 8.0 + 3.3) * 0.3 + worley(qw * 17.0 + 7.1) * 0.15;
-            d = remap(d, (1.0 - det) * (0.12 + 0.7 * edge) * min(Q_NATURAL, 1.5), 1.0, 0.0, 1.0);
+            d = remap(d, (1.0 - det) * (0.12 + 0.7 * edge) * Q_NATURAL, 1.0, 0.0, 1.0);
             d = erode(d, q, h, cov, 1.0);
             d *= mix(0.55, 1.0, fbm(q * 5.0, Q_TEX_OCT));
             if (Q_EDGE > 0.0) d *= smoothstep(0.015, 0.015 + 0.16 * Q_EDGE, d);
