@@ -107,6 +107,7 @@ ENGINE_OPTIONS = {
 	'engine-log': (False, 'LEVITY_SKYRENDER_LOG', 'wgpu: log every frame, with its stage times'),
 	'cloud-quality': ('high', 'LEVITY_CLOUD_QUALITY', 'wgpu: low | medium | high | ultra, the cost of the march (the Python service ignores it)'),
 	'cloud-clumps': (1.5, 'LEVITY_CLOUD_CLUMPS', 'wgpu: how much the fringe of cumulus breaks into small semi-detached clumps (0 off, the smooth edge; 1.5 default; up to 4)'),
+	'cloud-natural': (0.0, 'LEVITY_CLOUD_NATURAL', 'wgpu: 0 off; >0 builds cumulus from a Perlin-Worley base with a warp and an edge-weighted Worley carve (1.0 normal, up to 3); replaces cloud-clumps while on'),
 }
 QUALITIES = ('low', 'medium', 'high', 'ultra')
 _TRUE = ('1', 'true', 'yes', 'on')
@@ -157,6 +158,8 @@ def engineOptions(sky=None, environ=None) -> dict:
 				out[name] = min(1.0, max(0.0, float(text)))
 			elif name == 'engine-yield-ratio':
 				out[name] = min(100.0, max(0.0, float(text)))
+			elif name == 'cloud-natural':
+				out[name] = min(3.0, max(0.0, float(text)))
 			elif name == 'cloud-clumps':
 				out[name] = min(4.0, max(0.0, float(text)))
 			elif name == 'engine-yield-ms':

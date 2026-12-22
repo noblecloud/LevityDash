@@ -16,7 +16,7 @@ RUST = Path(skysource.__file__).parents[7] / 'tools' / 'skyrender' / 'src' / 'sk
 
 def test_engine_defaults_change_nothing():
 	options = skywire.engineOptions({}, {})
-	assert options == {'sky-engine': 'python', 'engine-nice': 15, 'engine-reproject': 0, 'engine-reproject-blend': 0.25, 'engine-bake-slices': 12, 'engine-chunks': 1, 'engine-yield-ratio': 0.0, 'engine-yield-ms': 0.0, 'engine-log': False, 'cloud-quality': 'high', 'cloud-clumps': 1.5}
+	assert options == {'sky-engine': 'python', 'engine-nice': 15, 'engine-reproject': 0, 'engine-reproject-blend': 0.25, 'engine-bake-slices': 12, 'engine-chunks': 1, 'engine-yield-ratio': 0.0, 'engine-yield-ms': 0.0, 'engine-log': False, 'cloud-quality': 'high', 'cloud-clumps': 1.5, 'cloud-natural': 0.0}
 	assert skywire.engineEnv({}, {}) == {}, 'no setting in the file: the child is started exactly as before'
 	assert skywire.serviceCommand('gl', 0, 'python')[0:2] != ['wgpu']
 

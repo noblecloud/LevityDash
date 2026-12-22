@@ -82,6 +82,12 @@ QC_INCLUDE "customfrag.glsl"
 #ifndef Q_ERODE
 #define Q_ERODE 1            // 1: edge erosion with Worley fbm (wispy, torn edges); 0: none
 #endif
+#ifndef Q_NAT
+#define Q_NAT 0              // 1: the natural cumulus build below (needs Q_NATURAL strength > 0)
+#endif
+#ifndef Q_NATURAL
+#define Q_NATURAL 1.0        // >0: Perlin-Worley base, curl-like warp and an edge-weighted Worley carve for cumulus (strength; 0 = the old value-noise build)
+#endif
 #ifndef Q_CLUMP
 #define Q_CLUMP 0.0          // >0: the fringe of cumulus breaks into small, semi-detached clumps (strength; 0 = off, the old look)
 #endif
@@ -423,6 +429,30 @@ float coverage(vec2 xz, Layer L) {
     return remap(c, 1.0 - L.cover, 1.0, 0.0, 1.0);
 }
 
+// Gradient (Perlin) noise: no lattice-aligned blobs like the value noise has. Used by the Q_NATURAL cumulus.
+vec3 ghash(vec3 i) { return normalize(vec3(hash13(i), hash13(i + 17.3), hash13(i + 41.7)) * 2.0 - 1.0 + 1e-4); }
+float gnoise(vec3 x) {
+    vec3 i = floor(x);
+    vec3 f = fract(x);
+    vec3 u = f * f * f * (f * (f * 6.0 - 15.0) + 10.0);
+    float n000 = dot(ghash(i), f);
+    float n100 = dot(ghash(i + vec3(1, 0, 0)), f - vec3(1, 0, 0));
+    float n010 = dot(ghash(i + vec3(0, 1, 0)), f - vec3(0, 1, 0));
+    float n110 = dot(ghash(i + vec3(1, 1, 0)), f - vec3(1, 1, 0));
+    float n001 = dot(ghash(i + vec3(0, 0, 1)), f - vec3(0, 0, 1));
+    float n101 = dot(ghash(i + vec3(1, 0, 1)), f - vec3(1, 0, 1));
+    float n011 = dot(ghash(i + vec3(0, 1, 1)), f - vec3(0, 1, 1));
+    float n111 = dot(ghash(i + vec3(1, 1, 1)), f - vec3(1, 1, 1));
+    float n = mix(mix(mix(n000, n100, u.x), mix(n010, n110, u.x), u.y), mix(mix(n001, n101, u.x), mix(n011, n111, u.x), u.y), u.z);
+    return clamp(n * 0.8 + 0.5, 0.0, 1.0);
+}
+// Perlin-Worley (the Nubis base): Perlin fbm lifted by Worley cells, round billows without the lattice look.
+float perlinWorley(vec3 p) {
+    float perl = gnoise(p) * 0.6 + gnoise(p * 2.03 + 5.1) * 0.3 + gnoise(p * 4.1 + 9.7) * 0.1;
+    float w = worley(p * 1.6);
+    return clamp(w * (1.0 - perl * 0.55) * 0.5 + perl * (1.0 - w * 0.5) * 0.7, 0.0, 1.0);
+}
+
 // Edge detail in the manner of Nubis and bevy_atmos (MIT/Apache, technique only): Worley fbm erodes the
 // thin edges; it is inverted with height (wispy underneath, billowy on top), its sample point is pushed
 // along a flow field so edges tear into strands, and a fringe term thins the outermost shell into wisps.
@@ -509,6 +539,18 @@ float density(vec3 p, Layer L, bool cheap) {
         }
         d = clamp((hmax - hb) * 4.0, 0.0, 1.0) * smoothstep(0.0, 0.05, hb);
         if (d <= 0.0) return veil;
+#if Q_NAT == 1
+        vec3 qw = q + (vec3(gnoise(q * 1.7), gnoise(q * 1.7 + 31.0), gnoise(q * 1.7 + 67.0)) * 2.0 - 1.0) * 0.22 * Q_NATURAL;
+        d = remap(d, (1.0 - perlinWorley(qw * 0.9)) * 0.55, 1.0, 0.0, 1.0);
+        if (!cheap && d > 0.0) {
+            // Worley carve, strongest at the thin edge: the fringe breaks along cell borders into clumps and shreds.
+            float edge = 1.0 - smoothstep(0.05, 0.85, d);
+            float det = worley(qw * 3.5) * 0.55 + worley(qw * 8.0 + 3.3) * 0.3 + worley(qw * 17.0 + 7.1) * 0.15;
+            d = remap(d, (1.0 - det) * (0.12 + 0.7 * edge) * min(Q_NATURAL, 1.5), 1.0, 0.0, 1.0);
+            d = erode(d, q, h, cov, 1.0);
+            d *= mix(0.55, 1.0, fbm(q * 5.0, Q_TEX_OCT));
+        }
+#else
         d = remap(d, (1.0 - billow(q * 0.9, cheap ? 1 : Q_CU_OCT)) * 0.45, 1.0, 0.0, 1.0);
         if (!cheap && d > 0.0) {
             // Finer lumps on the surface (two more scales), then torn, wispy edges.
@@ -527,6 +569,7 @@ float density(vec3 p, Layer L, bool cheap) {
             // Texture inside: denser and thinner patches, so light and shadow break up across the face.
             d *= mix(0.55, 1.0, fbm(q * 5.0, Q_TEX_OCT));
         }
+#endif
         d = max(d, veil);
     } else if (L.kind == 1) {
         // Stratocumulus: a lumpy, mostly joined deck with darker gaps between rolls.
