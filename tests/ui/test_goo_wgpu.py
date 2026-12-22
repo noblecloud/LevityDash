@@ -8,6 +8,12 @@ def _pixels(pixmap):
 	image = image.convertToFormat(image.Format.Format_RGBA8888_Premultiplied)
 	return np.frombuffer(image.constBits(), np.uint8).reshape(image.height(), image.bytesPerLine())[:, :image.width() * 4].astype(int)
 
+@pytest.fixture(autouse=True)
+def _gpu_off_afterwards():
+	yield
+	googpu.enable(False)
+
+
 @pytest.mark.parametrize('effects', [
 	[{'style': 'goo', 'spread': 0.03, 'round': 0.05}],
 	[{'style': 'goo', 'spread': 0.012, 'gloss': 0.5}, {'style': 'bevel', 'depth': 0.04}],
