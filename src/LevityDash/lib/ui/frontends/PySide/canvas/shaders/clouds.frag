@@ -115,6 +115,12 @@ QC_INCLUDE "customfrag.glsl"
 #ifndef Q_STEEP
 #define Q_STEEP 10.0  // with Q_BUMP: how steeply density rises just inside the surface
 #endif
+#ifndef Q_SPH
+#define Q_SPH 0.0     // cumulus as a union of spheres at three sizes (a real 3D lumpy surface); replaces the dome density
+#endif
+#ifndef Q_STEEP2
+#define Q_STEEP2 7.0  // with Q_SPH: density rise per km just inside the surface
+#endif
 #ifndef Q_TALL
 #define Q_TALL 0.0   // tall stacked-billow cumulus (1.2 is about a third taller); for side-on views
 #endif
@@ -580,6 +586,26 @@ float cumulusShape(vec3 p, float base, float cover, float towerTop) {
 
 float COVHINT = -1.0;  // >= 0: the coverage to use instead of working it out (`cloudsBelow` takes it from two points of the ray)
 
+// Heaped cumulus as a union of spheres: a jittered 3D grid, a sphere in most cells, blended with a polynomial smooth minimum. Returns the distance
+// to the surface in km (negative inside). Several grid sizes stack bigger heaps carrying smaller ones, so the surface itself is lumpy.
+float smin(float a, float b, float k) {
+    float h = max(k - abs(a - b), 0.0) / k;
+    return min(a, b) - h * h * k * 0.25;
+}
+float sphereSDF(vec3 p, float cell, float rmul, float prob) {
+    vec3 g = p / cell;
+    vec3 ic = floor(g);
+    float best = 1e3;
+    for (int z = -1; z <= 1; z++) for (int y = -1; y <= 1; y++) for (int x = -1; x <= 1; x++) {
+        vec3 id = ic + vec3(float(x), float(y), float(z));
+        if (hash13(id + 7.7) > prob) continue;
+        vec3 c = id + 0.15 + 0.7 * vec3(hash13(id + 1.3), hash13(id + 2.9), hash13(id + 4.1));
+        float r = cell * rmul * (0.55 + 0.45 * hash13(id + 3.3));
+        best = smin(best, length(g - c) * cell - r, cell * 0.3);
+    }
+    return best;
+}
+
 float density(vec3 p, Layer L, bool cheap) {
     float h = (p.y - L.base) / (L.top - L.base);
     if (h < 0.0 || h > 1.0) return 0.0;
@@ -636,6 +662,25 @@ float density(vec3 p, Layer L, bool cheap) {
 #endif
         }
         d = clamp((hmax - hb) * (Q_BUMP > 0.0 ? Q_STEEP : 4.0), 0.0, 1.0) * smoothstep(0.0, 0.05, hb);
+        if (Q_SPH > 0.0) {
+            float thick = L.top - L.base;
+            float s0 = sphereSDF(q, 1.9, 0.78, 0.8);
+            s0 += (0.62 - cov) * 1.3;                                   // thin cover shrinks the heaps
+            s0 += max(hb - hmax, 0.0) * thick * 1.6;                   // nothing above the mass's height
+            if (!cheap) {
+                // Billows: round domes at two sizes push the surface out where the dome is high and in where it is low, so every heap carries smaller ones.
+                if (s0 < 0.5) {
+                    float w1 = clamp(worley(q * 1.6 + 3.7), 0.0, 1.0);
+                    float w2 = clamp(worley(q * 4.2 + 9.1), 0.0, 1.0);
+                    float w3 = clamp(worley(q * 9.5 + 2.2), 0.0, 1.0);
+                    w1 = sqrt(w1 * (2.0 - w1)); w2 = sqrt(w2 * (2.0 - w2)); w3 = sqrt(w3 * (2.0 - w3));
+                    s0 -= ((w1 - 0.5) * 0.5 + (w2 - 0.5) * 0.28 + (w3 - 0.5) * 0.13) * Q_SPH;
+                }
+                s0 -= (gnoise(q * 3.3) - 0.5) * 0.14 + (gnoise(q * 9.0 + 4.0) - 0.5) * 0.06;  // the surface is never a clean sphere
+            }
+            bumpTex = mix(1.0 - 0.22 * min(Q_SPH, 1.0), 1.0, smoothstep(-0.35, -0.02, s0));  // light stops at the surface: deeper in is darker
+            d = clamp(-s0 * Q_STEEP2, 0.0, 1.0) * smoothstep(0.0, 0.05, hb);
+        }
         if (d <= 0.0) return veil;
         TEXV = bumpTex;
 #if Q_NAT == 2
