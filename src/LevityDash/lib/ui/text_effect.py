@@ -10,8 +10,8 @@ Styles:
 - ``bevel``: the letters have a chamfered edge, lit on the side toward the light and dark on the other.
 - ``extrude``: solid 3D letters: the face is extruded away from the light, with a darker side.
 - ``goo``: gooey letters: the gaps between neighbouring letters fill in with rounded blobs where they are close.
-- ``readable``: a soft halo, opposite to the ink (dark round light letters, light round dark ones), as strong as the sky
-  behind the label needs it: none where the letters already stand out, full where they match it (`lib/ui/readability.py`).
+- ``readable``: keeps the label readable over the sky: the ink moves toward white over a darker sky or black over a lighter
+  one just far enough to read, with a soft halo only for the mid greys where that is not enough (`lib/ui/readability.py`).
 
 Written as a style name, a style and a depth (``shadow 0.08``), or a mapping::
 
