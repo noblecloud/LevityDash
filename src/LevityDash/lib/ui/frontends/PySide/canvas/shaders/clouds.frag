@@ -91,6 +91,9 @@ QC_INCLUDE "customfrag.glsl"
 #ifndef Q_BODY
 #define Q_BODY 0.0           // natural cumulus: > 0 breaks the whole body into denser and thinner lumps so light and shadow have texture to catch (strength, ~1)
 #endif
+#ifndef Q_BODY_FREQ
+#define Q_BODY_FREQ 6.0      // size of the body's lumps (lower = bigger)
+#endif
 #ifndef Q_NATURAL
 #define Q_NATURAL 1.0        // >0: Perlin-Worley base, curl-like warp and an edge-weighted Worley carve for cumulus (strength; 0 = the old value-noise build)
 #endif
@@ -557,7 +560,7 @@ float density(vec3 p, Layer L, bool cheap) {
             d *= mix(0.55, 1.0, fbm(q * 5.0, Q_TEX_OCT));
             if (Q_EDGE > 0.0) d *= smoothstep(0.015, 0.015 + 0.16 * Q_EDGE, d);
             if (Q_BODY > 0.0) {
-                float bt = worley(qw * 6.0 + 2.9) * 0.6 + worley(qw * 13.0 + 8.3) * 0.4;
+                float bt = worley(qw * Q_BODY_FREQ + 2.9) * 0.7 + worley(qw * Q_BODY_FREQ * 2.3 + 8.3) * 0.3;
                 d *= mix(1.0 - 0.8 * min(Q_BODY, 1.0), 1.0, smoothstep(0.35, 0.8, bt));
             }
         }
