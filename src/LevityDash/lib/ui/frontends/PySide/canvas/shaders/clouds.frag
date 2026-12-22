@@ -146,7 +146,7 @@ QC_INCLUDE "customfrag.glsl"
 #define Q_HEAP 0          // 1: the heaped cumulus of `marchHeap` in place of the usual one (for a leaned-over view)
 #endif
 #ifndef Q_HEAP_CELL
-#define Q_HEAP_CELL 5.5   // km between clouds
+#define Q_HEAP_CELL 8.5   // km between clouds
 #endif
 #ifndef Q_HEAP_REACH
 #define Q_HEAP_REACH 0.75 // km the billows can push out of the bare puffs
@@ -160,6 +160,9 @@ QC_INCLUDE "customfrag.glsl"
 #ifndef Q_HEAP_SUN
 #define Q_HEAP_SUN 1.0
 #endif
+#ifndef Q_HEAP_SMOOTH
+#define Q_HEAP_SMOOTH 0.5  // 0..1: how smooth the surface is (`[Sky] cloud-side-smooth`): the small billows and the folds of the underside fade, the big shapes stay
+#endif
 #ifndef Q_HEAP_TEAR
 #define Q_HEAP_TEAR 0.45  // km the dry air bites out of the thin parts (gaps, torn edges)
 #endif
@@ -170,7 +173,7 @@ QC_INCLUDE "customfrag.glsl"
 #define Q_HEAP_FOLD 0.48  // how dark the folds of the underside go
 #endif
 #ifndef Q_HEAP_SKY
-#define Q_HEAP_SKY 0.6
+#define Q_HEAP_SKY 1.0
 #endif
 #ifndef Q_LOBES
 #define Q_LOBES 1.0      // with Q_SPH: shading of the small lobes (an even layer of it reads as a texture filter, so keep it low)
@@ -502,6 +505,9 @@ void cacheBox(Layer L, out vec3 lo, out vec3 hi) {
         float plane = (i / 4 == 0) ? L.base : L.top;
         vec3 ro = (vec3(ux, 0.0, 0.0) + uy * up) * CSPAN;
         float t = max((plane - ro.y) / max(fwd.y, 0.05), 0.0);
+#if Q_HEAP == 1
+        t = (plane - ro.y) / max(fwd.y, 0.05);  // (rays start below every layer, see main)
+#endif
         vec2 xz = (ro + fwd * t).xz;
         mn = min(mn, xz);
         mx = max(mx, xz);
@@ -686,6 +692,10 @@ float density(vec3 p, Layer L, bool cheap) {
     float h = (p.y - L.base) / (L.top - L.base);
     if (h < 0.0 || h > 1.0) return 0.0;
     float cov = COVHINT >= 0.0 ? COVHINT : coverage(p.xz, L);
+#if Q_HEAP == 1
+    float solid = L.kind == 2 || L.kind == 5 ? smoothstep(0.88, 0.97, L.cover) : 0.0;  // a full cover closes the sheets' holes
+    cov = max(cov, 0.4 * solid);
+#endif
     if (cov <= 0.0) return 0.0;
     vec3 q = p + vec3(WINDV.x, 0.0, WINDV.y) * T * 0.05 + vec3(0.0, -T * 0.01, 0.0);
     float d;
@@ -911,11 +921,12 @@ float density(vec3 p, Layer L, bool cheap) {
         float shred = fbm(qs * vec3(0.8, 2.2, 0.8), cheap ? 2 : 4);
         cov = clamp(cov + (shred - 0.5) * 1.3 * (1.0 - smoothstep(0.3, 0.9, cov)), 0.0, 1.0);
         h += (vnoise(q * 0.7 + 13.0) - 0.5) * 0.35;
+        cov = max(cov, 0.4 * solid);
 #endif
         d = smoothstep(0.0, 0.5, cov) * smoothstep(0.0, 0.25, h) * ssafe(1.0, 0.4, h);
         if (d <= 0.0) return 0.0;
 #if Q_HEAP == 1
-        d *= mix(0.2, 1.0, smoothstep(0.3, 0.68, shred));
+        d *= mix(mix(0.2, 0.6, solid), 1.0, smoothstep(0.3, 0.68, shred));
 #else
         d *= mix(0.55, 1.0, fbm(q * 0.6, cheap ? 1 : 3));
 #endif
@@ -956,11 +967,12 @@ float density(vec3 p, Layer L, bool cheap) {
         float shred = fbm(qs * vec3(0.35, 1.6, 0.9), cheap ? 2 : 4);  // drawn out along the wind
         cov = clamp(cov + (shred - 0.5) * 1.3 * (1.0 - smoothstep(0.3, 0.9, cov)), 0.0, 1.0);
         h += (vnoise(q * 0.5 + 13.0) - 0.5) * 0.35;
+        cov = max(cov, 0.4 * solid);
 #endif
         d = smoothstep(0.0, 0.6, cov) * smoothstep(0.0, 0.3, h) * ssafe(1.0, 0.5, h);
         if (d <= 0.0) return 0.0;
 #if Q_HEAP == 1
-        d *= mix(0.12, 1.0, smoothstep(0.3, 0.68, shred));
+        d *= mix(mix(0.12, 0.5, solid), 1.0, smoothstep(0.3, 0.68, shred));
 #else
         d *= mix(0.4, 1.0, fbm(q * vec3(0.5, 1.0, 1.5), cheap ? 1 : 3));
 #endif
@@ -1255,13 +1267,18 @@ float HPS = 1.0;              // km per unit
 float HP_CELL = Q_HEAP_CELL;  // units between clouds
 float HPFLAT = 1.0;           // how much the puffs are squashed
 float HPTOW = 1.0;            // how high the towers pile up
+float HPEXT = 1.0;             // extinction against Q_HEAP_EXT: thin high puffs let the light through
 bool HPDECK = false;
+vec2 HPOPEN = vec2(0.72, 0.22);  // the deck's threshold at no cover and at full cover
+float HPGROW = 0.35;             // how much bigger whole clouds get towards a full cover
 float HPCOVER = 0.0;
 float HPFILL = 1.15;          // how much of the grid a given cover fills
 
 void heapKind(int kind) {
-    if (kind == 1) { HPS = 0.75; HPDECK = true; }   // stratocumulus: one lumpy deck with gaps, not whole clouds (`heapDeck`)
-    else if (kind == 3) { HPS = 1.35; HP_CELL = 8.0; HPFLAT = 1.0; HPTOW = 1.5; HPFILL = 1.7; }  // cumulonimbus: few, huge and tall
+    HPS = 1.0; HP_CELL = Q_HEAP_CELL; HPFLAT = 1.0; HPTOW = 1.0; HPFILL = 1.15; HPDECK = false; HPOPEN = vec2(0.72, 0.22); HPGROW = 0.35; HPEXT = 1.0;
+    if (kind == 4) { HPS = 0.42; HPDECK = true; HPOPEN = vec2(0.75, 0.32); HPEXT = 0.45; }        // altocumulus: the same deck, small and high up
+    else if (kind == 1) { HPS = 0.75; HPDECK = true; HPOPEN = vec2(0.95, 0.24); }   // stratocumulus: one lumpy deck with gaps, not whole clouds (`heapDeck`)
+    else if (kind == 3) { HPS = 1.35; HP_CELL = 7.2; HPFLAT = 1.0; HPTOW = 1.5; HPFILL = 1.7; HPGROW = 0.5; }  // cumulonimbus: few, huge and tall
 }
 
 // The clouds one pixel's ray can meet, worked out once per pixel (`heapGather`): a bounding sphere each, and the puffs they are made of. Hashing them
@@ -1284,7 +1301,7 @@ void heapGather(vec2 a, vec2 b, float base, float cover) {
         float h0 = hash13(vec3(id, 3.1));
         float size = smoothstep(h0 - 0.12, h0 + 0.55, cover * HPFILL);
         if (size < 0.05) continue;
-        float R = HP_CELL * mix(0.16, 0.44, size) * mix(0.8, 1.1, hash13(vec3(id, 8.7)));
+        float R = HP_CELL * mix(0.16, 0.44, size) * mix(0.8, 1.1, hash13(vec3(id, 8.7))) * (1.0 + HPGROW * smoothstep(0.5, 0.95, cover));
         vec2 c = (id + 0.5 + 0.5 * (vec2(hash13(vec3(id, 1.7)), hash13(vec3(id, 5.3))) - 0.5)) * HP_CELL;
         float along = clamp(dot(c - a, ab) / max(dot(ab, ab), 1e-4), 0.0, 1.0);
         if (length(c - a - ab * along) > R * 1.9 + 2.6 / HPFLAT) continue;
@@ -1324,7 +1341,7 @@ float heapDeck(vec3 q) {
     c += vnoise(vec3(g, 9.5)) * 0.30;
     g = mat2(0.8, -0.6, 0.6, 0.8) * g * 2.1 + 3.1;
     c += vnoise(vec3(g, 2.5)) * 0.15;
-    float half_ = min((c - mix(0.72, 0.22, HPCOVER)) * 3.2, 0.62);
+    float half_ = min((c - mix(HPOPEN.x, HPOPEN.y, HPCOVER)) * 3.2, 0.62);
     return (half_ - abs(q.y - HPB[0].y - 0.45)) * 0.7;
 }
 
@@ -1367,19 +1384,20 @@ float heapDetail(vec3 p, float s, float base, int lod, out float room) {
     f -= Q_HEAP_TEAR * thin * smoothstep(0.42, 0.72, vnoise(qw * 1.9 + 43.0));
     if (f > 0.7 && y > 0.9) return 1.0;
     if (f < -0.40) { room = max(-f * 0.4, 0.03); return 0.0; }
+    const float FINE = mix(1.7, 0.3, Q_HEAP_SMOOTH), MEDIUM = mix(1.2, 0.8, Q_HEAP_SMOOTH);
     float b2 = worley(qw * 2.7 + 11.3) - 0.52;
-    f += b2 * 0.36 * mix(0.8, 1.0, lift);
+    f += b2 * 0.36 * MEDIUM * mix(0.8, 1.0, lift);
     // The base: level from afar, hanging in lobes of every size close to.
-    float floorY = y * 1.05 + (vnoise(q * 0.9 + 9.0) - 0.45) * 0.40 + b1 * 0.30 * Q_HEAP_BELLY + b2 * 0.27 * Q_HEAP_BELLY;
+    float floorY = y * 1.05 + (vnoise(q * 0.9 + 9.0) - 0.45) * 0.40 + b1 * 0.30 * Q_HEAP_BELLY + b2 * 0.27 * MEDIUM * Q_HEAP_BELLY;
     float rough = 0.8;
     if (lod < 2) {
         qw += (vec3(vnoise(q * 4.3), vnoise(q * 4.3 + 19.0), vnoise(q * 4.3 + 53.0)) - 0.5) * 0.06;
         rough = mix(0.4, 1.25, smoothstep(0.3, 0.7, vnoise(q * 0.9 + 23.0)));  // some faces crisp, some soft
         float b3 = worley(qw * 6.1 + 3.7) - 0.52;
-        f += b3 * 0.15 * rough * (1.0 + 0.8 * thin);
-        floorY += b3 * 0.07 * rough;
+        f += b3 * 0.15 * FINE * rough * (1.0 + 0.8 * thin);
+        floorY += b3 * 0.07 * FINE * rough;
         if (lod < 1 && min(f, floorY) < 0.25) {
-            float b4 = ((worley(qw * 13.5 + 7.9) - 0.52) * 0.085 + (vnoise(qw * 29.0) - 0.5) * 0.035) * rough;
+            float b4 = ((worley(qw * 13.5 + 7.9) - 0.52) * 0.085 + (vnoise(qw * 29.0) - 0.5) * 0.035) * rough * FINE;
             f += b4 * (1.0 + 0.9 * thin);
             floorY += b4 * 0.4;
         }
@@ -1391,26 +1409,37 @@ float heapDetail(vec3 p, float s, float base, int lod, out float room) {
     return d * d * (3.0 - 2.0 * d);
 }
 
-vec3 marchHeap(vec3 rd, Layer L, vec3 sunDir, vec3 sunCol, vec3 ambTop, vec3 ambBot, float mu, inout float transmit) {
-    vec3 acc = vec3(0.0);
+// Sets the build up for layer L and lists its clouds along the view ray. Returns the stretch of the ray to walk, and puts L.base, in the build's units.
+vec2 heapSetup(vec3 rd, inout Layer L, float ceiling) {
+    HPN = 0;
     heapKind(L.kind);
     vec3 ro = RO / HPS;
     // Room for the tallest tower the puffs can make, so none is cut off flat.
-    float tallest = HP_CELL * 0.484 * (HPTOW * 0.85 + 0.44) / HPFLAT + 0.4;
-    if (HPDECK) tallest = 1.9;
-    vec2 span = slab(rd, L.base - 0.05 * HPS, L.base + tallest * HPS) / HPS;
+    float tallest = HPDECK ? 1.9 : HP_CELL * 0.484 * (1.0 + HPGROW) * (HPTOW * 0.85 + 0.44) / HPFLAT + 0.4;
+    vec2 span = slab(rd, L.base - 0.05 * HPS, min(L.base + tallest * HPS, ceiling)) / HPS;
     L.base /= HPS;
-    if (L.cover <= 0.0 || span.x >= span.y) return acc;
+    if (L.cover <= 0.0 || span.x >= span.y) return vec2(1.0, 0.0);
     span.y = min(span.y, span.x + 45.0 / HPS);
     HPCOVER = L.cover;
     if (HPDECK) { HPB[0] = vec4(0.0, L.base, 0.0, 0.0); HPN = 1; }
     else heapGather(heapDrift(ro + rd * span.x).xz, heapDrift(ro + rd * span.y).xz, L.base, L.cover);
+    return span;
+}
+
+vec3 marchHeap(vec3 rd, Layer L, vec3 sunDir, vec3 sunCol, vec3 ambTop, vec3 ambBot, float mu, inout float transmit) {
+    vec3 acc = vec3(0.0);
+    vec2 span = heapSetup(rd, L, 1e3);
+    vec3 ro = RO / HPS;
+    if (span.x >= span.y) return acc;
     if (HPN == 0) return acc;
     float before = transmit, t0 = -1.0;
     float ign = fract(52.9829189 * fract(dot(fragCoord, vec2(0.06711056, 0.00583715))));
     float jitter = fract(ign + floor(fract(T * 61.7) * 64.0) * 0.6180339887);
-    float ext = Q_HEAP_EXT;
+    float ext = Q_HEAP_EXT * HPEXT;
     sunCol *= mix(vec3(1.12, 0.90, 0.66), vec3(1.0), smoothstep(0.06, 0.4, sunDir.y));  // a low sun stays gold where bright cloud would wash it out
+    // A low sun is let through a little more and the dome a little less, or golden hour goes grey.
+    float high = smoothstep(0.16, 0.65, sunDir.y);
+    float sunK = Q_HEAP_SUN * mix(2.2, 1.6, high), skyK = Q_HEAP_SKY * mix(0.9, 1.15, high);
     float t = span.x + jitter * 0.04;
     int lit = 0;
     vec3 Ls = vec3(0.0);
@@ -1432,7 +1461,7 @@ vec3 marchHeap(vec3 rd, Layer L, vec3 sunDir, vec3 sunCol, vec3 ambTop, vec3 amb
         float od = 0.0, a = 0.0, st = 0.035, r2;
         float slope = (heapShape(heapDrift(p + sunDir * 0.25)) - sh) * 4.0;
         for (int k = 0; k < 7; k++) {
-            float m = a + st * mix(0.42, 0.58, fract(jitter + float(i) * 0.61803 + float(k) * 0.38197));
+            float m = a + st * 0.5;
             vec3 ps = p + sunDir * m;
             float s2 = k < 4 ? sh + slope * m : heapShape(heapDrift(ps));
             if (k >= 4 && -s2 - Q_HEAP_REACH > 2.6) break;  // open air the rest of the way
@@ -1446,7 +1475,7 @@ vec3 marchHeap(vec3 rd, Layer L, vec3 sunDir, vec3 sunCol, vec3 ambTop, vec3 amb
         float aa = 1.0, bb = 1.0, cc = 1.0;
         for (int o = 0; o < 4; o++) {
             float ph = mix(1.0 / PI4, hg(mu, 0.55 * cc) * 0.6 + hg(mu, -0.2 * cc) * 0.4, cc);
-            Ls += sunCol * Q_HEAP_SUN * aa * ph * exp(-tau * bb);
+            Ls += sunCol * sunK * aa * ph * exp(-tau * bb);
             aa *= 0.62; bb *= 0.32; cc *= 0.5;
         }
         // Sky light: what the cloud overhead and out towards the eye leaves of the dome. (The puffs' depth grows about as fast as one goes down.)
@@ -1460,8 +1489,8 @@ vec3 marchHeap(vec3 rd, Layer L, vec3 sunDir, vec3 sunCol, vec3 ambTop, vec3 amb
         float dn = heapDetail(p + vec3(0.0, -0.08, 0.0) - rd * 0.07, sh, L.base, 1, r2);
         vec3 low = normalize(vec3(sunDir.x, -0.35 * length(sunDir.xz) - 0.05, sunDir.z));
         float dn2 = heapDetail(p + low * 0.10, sh, L.base, 1, r2) * 0.35 + heapDetail(p + low * 0.28, sh, L.base, 2, r2) * 0.9;
-        float open = mix(1.0 - Q_HEAP_FOLD, 1.0, exp(-dn * 1.2 - dn2 * 2.0));
-        Ls += mix(ambBot * 0.8, ambTop, 0.25 + 0.75 * h) * mix(0.45, 1.0, vis) * open * Q_HEAP_SKY;
+        float open = mix(1.0 - Q_HEAP_FOLD * mix(1.25, 0.75, Q_HEAP_SMOOTH), 1.0, exp(-dn * 1.2 - dn2 * 2.0));
+        Ls += mix(ambBot * 0.8, ambTop, 0.25 + 0.75 * h) * mix(0.45, 1.0, vis) * open * skyK;
         // Sunlit ground throws a little warm light back up onto the bases.
         Ls += sunCol * max(sunDir.y, 0.05) * vec3(0.036, 0.034, 0.030) * (1.0 - 0.7 * h) * open;
         }
@@ -1478,6 +1507,16 @@ vec3 marchHeap(vec3 rd, Layer L, vec3 sunDir, vec3 sunCol, vec3 ambTop, vec3 amb
 }
 #endif
 
+#if Q_HEAP == 1
+// Where the ray of window point uv starts, `span` km across the window's height, moved back below the lowest cloud base (see main).
+vec3 windowPoint(vec2 uv, float span, vec3 rd) {
+    vec3 up = vec3(0.0, -sin(CTILT), cos(CTILT));
+    vec3 o = (vec3(uv.x, 0.0, 0.0) + uv.y * up) * span;
+    if (rd.y > 0.05) o -= rd * max((0.5 * span * up.y - 0.4) / rd.y, 0.0);
+    return o;
+}
+#endif
+
 // Transmittance of the low and mid layers between the camera and altitude `top`, cheaply (no jitter, so
 // it does not flicker without accumulation).
 const int CT_VIS = Q_CT_VIS;
@@ -1486,6 +1525,23 @@ float cloudsBelow(vec3 rd, float top) {
     for (int w = 0; w < 2; w++) {
         Layer L = layerFor(w);
         if (L.cover <= 0.0) continue;
+#if Q_HEAP == 1
+        if (L.kind != 2 && L.kind != 5) {
+            // The heaps have their own shapes: walk those.
+            vec2 hs = heapSetup(rd, L, top);
+            if (HPN == 0 || hs.x >= hs.y) continue;
+            float t = hs.x, room;
+            for (int i = 0; i < 72 && t < hs.y; i++) {
+                vec3 p = RO / HPS + rd * t;
+                float d = heapDetail(p, heapShape(heapDrift(p)), L.base, 0, room);
+                float dt = d > 0.0 ? 0.08 : max(room * 0.9, 0.03);
+                od += d * Q_HEAP_EXT * HPEXT * 0.08;
+                if (od > 4.0) return 0.0;
+                t += dt;
+            }
+            continue;
+        }
+#endif
         vec2 s = slab(rd, L.base, min(L.top, top));
         if (s.x >= s.y) continue;
         float dt = (s.y - s.x) / float(CT_VIS);
@@ -1647,7 +1703,24 @@ vec4 contrail(vec2 res, float span, vec3 rd, vec3 sunDir, vec3 sunCol, vec3 ambT
     float lenPx = length(ab), ePx = CT_E / CTK;
     float wt = ((mod(flags, 2.0) > 0.5) ? 1.0 : smoothstep(0.0, 2.0 * ePx, tAlong)) * ((flags > 1.5) ? 1.0 : 1.0 - smoothstep(lenPx - 2.0 * ePx, lenPx, tAlong));
     if (wt <= 0.0) return vec4(0.0);
+#if Q_HEAP == 1
+    // The clouds that hide it are the ones of the last sky frame, at that frame's clock, wind and span (a stroke's own span only sizes the trail).
+    vec2 windKeep = WINDV;
+    float tKeep = T;
+    if (psky.z > 0.0) {
+        WINDV = psky.xy;
+        T = psky.z;
+        CACHE = 1;
+        vec2 at = (fragCoord - 0.5 * data1.xy) / data1.y;
+        RO = windowPoint(vec2(at.x, -at.y), psky.w, rd);
+    }
+#endif
     float vis = cloudsBelow(rd, ALT);  // low clouds hide it
+#if Q_HEAP == 1
+    CACHE = 0;
+    WINDV = windKeep;
+    T = tKeep;
+#endif
     if (vis < 0.01) return vec4(0.0);
     // Optical depth towards the sun: the ray leaves the tube after crossing half its thickness, which is a horizontal run of
     // cot(elevation) times that; three samples of the same density along the sun's projected direction.
@@ -1758,6 +1831,11 @@ void main()
     vec3 right = vec3(1.0, 0.0, 0.0);
     vec3 rd = fwd;
     RO = (uv.x * right + uv.y * up) * span;
+#if Q_HEAP == 1
+    // Leaned over, the upper rows of the window would start above the low clouds and look past them (an overcast deck filled two thirds of the
+    // picture). Start every ray below the lowest base instead; what a ray meets does not change, only that it now meets all of it.
+    RO = windowPoint(uv, span, rd);
+#endif
     // A virtual perspective ray only for sky colour, sun glow, halo and phase, so they sit in the frame.
     float fov = tan(radians(70.0) * 0.5) * 2.0;
     vec3 vrd = normalize(fwd + (uv.x * right + uv.y * up) * fov);
@@ -1825,18 +1903,24 @@ void main()
         for (int j = 0; j < 3; j++) if (dist[j] > far) { far = dist[j]; pick = j; }
         if (pick < 0) break;
         dist[pick] = -1.0;
+#if Q_HEAP == 1
+        if (pick > 0) {
+            Layer L;
+            if (pick == 1) L = mid; else L = low;
+            float t = 1.0;
+            vec3 c = L.kind != 2 && L.kind != 5 ? marchHeap(rd, L, sunDir, sunCol, ambTop, ambBot, mu, t)
+                   : march(rd, L, pick == 1 ? Q_STEPS_MID : Q_STEPS_LOW_FLAT, mu, sunDir, sunCol, ambTop, ambBot, phase, t);
+            col = col * t + c; transmit *= t; transmitLow *= t;
+#else
         if (pick == 1) {
             float t = 1.0;
             vec3 c = march(rd, mid, Q_STEPS_MID, mu, sunDir, sunCol, ambTop, ambBot, phase, t);
             col = col * t + c; transmit *= t; transmitLow *= t;
         } else if (pick == 2) {
             float t = 1.0;
-#if Q_HEAP == 1
-            vec3 c = low.kind != 2 ? marchHeap(rd, low, sunDir, sunCol, ambTop, ambBot, mu, t) : march(rd, low, Q_STEPS_LOW, mu, sunDir, sunCol, ambTop, ambBot, phase, t);
-#else
             vec3 c = march(rd, low, low.kind == 3 || low.kind == 0 ? Q_STEPS_LOW : Q_STEPS_LOW_FLAT, mu, sunDir, sunCol, ambTop, ambBot, phase, t);
-#endif
             col = col * t + c; transmit *= t; transmitLow *= t;
+#endif
         } else {
     // High layer: a thin sheet at ~9 km.
     {

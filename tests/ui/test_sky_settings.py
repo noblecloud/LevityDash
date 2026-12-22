@@ -16,7 +16,7 @@ RUST = Path(skysource.__file__).parents[7] / 'tools' / 'skyrender' / 'src' / 'sk
 
 def test_engine_defaults_change_nothing():
 	options = skywire.engineOptions({}, {})
-	assert options == {'sky-engine': 'python', 'engine-nice': 15, 'engine-reproject': 0, 'engine-reproject-blend': 0.25, 'engine-bake-slices': 12, 'engine-chunks': 1, 'engine-yield-ratio': 0.0, 'engine-yield-ms': 0.0, 'engine-log': False, 'cloud-quality': 'high', 'cloud-clumps': 1.5, 'cloud-natural': 0.0, 'cloud-form': 0.0, 'cloud-form-size': 7.0, 'cloud-puff': 11.0, 'cloud-texture': 0.6}
+	assert options == {'sky-engine': 'python', 'engine-nice': 15, 'engine-reproject': 0, 'engine-reproject-blend': 0.25, 'engine-bake-slices': 12, 'engine-chunks': 1, 'engine-yield-ratio': 0.0, 'engine-yield-ms': 0.0, 'engine-log': False, 'cloud-quality': 'high', 'cloud-clumps': 1.5, 'cloud-natural': 0.0, 'cloud-form': 0.0, 'cloud-form-size': 7.0, 'cloud-puff': 11.0, 'cloud-texture': 0.6, 'cloud-side': False, 'cloud-side-smooth': 0.5}
 	assert skywire.engineEnv({}, {}) == {}, 'no setting in the file: the child is started exactly as before'
 	assert skywire.serviceCommand('gl', 0, 'python')[0:2] != ['wgpu']
 
@@ -155,3 +155,55 @@ def test_quality_defaults_equal_the_old_literals():
 	defaults = dict(re.findall(r'#define (Q_\w+)\s+([0-9.]+)', text))
 	assert defaults['Q_MARCH_MAX'] == '320' and defaults['Q_STEPS_MID'] == '48' and defaults['Q_STEPS_LOW'] == '64' and defaults['Q_STEPS_LOW_FLAT'] == '40'
 	assert defaults['Q_DT_MIN'] == '0.04' and defaults['Q_DT_MAX'] == '0.15' and defaults['Q_CT_VIS'] == '7' and defaults['Q_SHADOW_STEPS'] == '5'
+
+
+# -- the side view -----------------------------------------------------------------------------------------------------------
+
+def _sideSource(monkeypatch, on=True, **sky):
+	values = {'cloud-side': 'true' if on else 'false', 'sky-engine': 'wgpu', **sky}
+
+	class Config:
+		@staticmethod
+		def get(section, name, fallback=None):
+			return values.get(name, fallback) if section == 'Sky' else fallback
+	for name in ('LEVITY_SKY_ENGINE', 'LEVITY_SKY_BACKEND', 'LEVITY_CLOUD_SIDE'):
+		monkeypatch.delenv(name, raising=False)
+	monkeypatch.setattr(skysource, '_config', lambda: Config)
+	source = SkySource(None)
+	source.o = skysource.settings()
+	source.facing, source.sunAz = 180.0, 200.0
+	return source
+
+
+def test_the_side_view_is_off_by_default_and_needs_the_wgpu_engine(monkeypatch):
+	assert _sideSource(monkeypatch, on=False).o['clouds-tilt'] == 25.0
+	python = _sideSource(monkeypatch, **{'sky-engine': 'python'})
+	assert python.o['cloud-side'] is False and python.o['clouds-tilt'] == 25.0
+	side = _sideSource(monkeypatch)
+	assert side.o['cloud-side'] and side._viewCode() == 70050 and side.o['cloud-light-cache']
+	assert _sideSource(monkeypatch, **{'cloud-side-tilt': '90', 'cloud-side-span': '40'})._viewCode() == 99025, 'clamped to what the view code can carry'
+	assert _sideSource(monkeypatch, on=False, **{'clouds-tilt': '-30'}).o['clouds-tilt'] == 0.0, 'the usual view never leans the other way'
+
+
+def test_the_side_view_looks_towards_the_horizon_it_faces(monkeypatch):
+	import math
+	up, side = _sideSource(monkeypatch, on=False), _sideSource(monkeypatch)
+	# The shader's z points away from that horizon, so the sun ahead of the board has a negative z and keeps its left or right.
+	for source, ahead in ((up, 1.0), (side, -1.0)):
+		angle = source._sunAngle()
+		assert math.sin(angle) == pytest.approx(math.sin(math.radians(20.0)))
+		assert math.cos(angle) == pytest.approx(ahead * math.cos(math.radians(20.0)))
+	# An aircraft further off in the facing direction is nearer the horizon: lower in the side view; left and right stay.
+	x, y = side._toWindow(180.0, 10.0, 10.0, 1280, 800)
+	assert x == pytest.approx(640.0) and y > 400.0
+	assert up._toWindow(180.0, 10.0, 10.0, 1280, 800)[1] < 400.0
+	assert side._toWindow(270.0, 10.0, 10.0, 1280, 800)[0] == pytest.approx(up._toWindow(270.0, 10.0, 10.0, 1280, 800)[0]) and side._toWindow(270.0, 10.0, 10.0, 1280, 800)[0] > 640.0
+	# Wind: the same sideways, turned round along z.
+	up.inputs['windDirection'] = side.inputs['windDirection'] = 230.0
+	assert math.cos(side._windAngle()) == pytest.approx(math.cos(up._windAngle())) and math.sin(side._windAngle()) == pytest.approx(-math.sin(up._windAngle()))
+
+
+def test_the_side_view_settings_reach_the_child():
+	sky = {'sky-engine': 'wgpu', 'cloud-side': True, 'cloud-side-smooth': 4}
+	assert skywire.engineEnv(sky, {}) == {'LEVITY_CLOUD_SIDE': '1', 'LEVITY_CLOUD_SIDE_SMOOTH': '1.0'}
+	assert 'LEVITY_CLOUD_SIDE_SMOOTH' in (RUST.parent / 'bin' / 'skyserve.rs').read_text()

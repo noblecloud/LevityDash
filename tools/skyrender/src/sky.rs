@@ -24,7 +24,7 @@ const SHIM: &str = r#"#version 450
 #define SQRT2 1.41421356237
 layout(location = 0) out vec4 fragColor;
 layout(std140, set = 0, binding = 0) uniform Params { vec4 data1; vec4 data2; vec4 data3; vec4 data4; };
-layout(std140, set = 0, binding = 1) uniform Pass { vec4 pc0; vec4 pc1; vec4 ptgt; vec4 pmap; vec4 pph; };
+layout(std140, set = 0, binding = 1) uniform Pass { vec4 pc0; vec4 pc1; vec4 ptgt; vec4 pmap; vec4 pph; vec4 psky; };
 layout(set = 0, binding = 2) uniform texture2D tex_t;
 layout(set = 0, binding = 3) uniform sampler tex_s;
 #define tex sampler2D(tex_t, tex_s)
@@ -228,7 +228,7 @@ pub struct Engine {
     pub baked_flip: Option<bool>,
     ts: Option<Ts>, ts_next: Cell<u32>, ts_used: RefCell<Vec<(usize, u32)>>,
     bake: Option<Bake>,
-    hist: Option<Hist>, resolve: Option<ResolvePipe>, hist_reset: bool, atlas_gen: u64, atlas_swaps: u64,
+    hist: Option<Hist>, resolve: Option<ResolvePipe>, hist_reset: bool, sky_air: [f32; 4], atlas_gen: u64, atlas_swaps: u64,
     // the service's picture path (see `composite`, `render_trails`): the ground, the accumulated sky and its scratch, the trails box
     ground: Option<Tex>, accum: Option<Tex>, scratch: Option<Tex>, trail: Option<Tex>, blit: Option<Arc<Blit>>,
 }
@@ -407,7 +407,7 @@ impl Engine {
         } else { None };
         Self { dev, queue, adapter: name, opts: Options::default(), comp, bgl, samp, ubuf, slots, atlas, atlas_v, back, back_v, noise, noise_v, dummy_v,
                   noise_key: None, frame: None, readback: None, baked_flip: None, ts, ts_next: Cell::new(0), ts_used: RefCell::new(Vec::new()), bake: None,
-                  hist: None, resolve: None, hist_reset: false, atlas_gen: 0, atlas_swaps: 0,
+                  hist: None, resolve: None, hist_reset: false, sky_air: [0.0; 4], atlas_gen: 0, atlas_swaps: 0,
                   ground: None, accum: None, scratch: None, trail: None, blit: None }
     }
 
@@ -441,19 +441,20 @@ impl Engine {
     }
 
     fn write_slot(&self, slot: u64, data: &[f32], corners: [f32; 8], tgt: (u32, u32), map: [f32; 3], ph: [f32; 4]) {
-        let mut v = [0f32; 84];
+        let mut v = [0f32; 88];
         v[..16].copy_from_slice(&data[..16]);
         v[64..72].copy_from_slice(&corners);
         v[72] = tgt.0 as f32; v[73] = tgt.1 as f32;
         v[76] = map[0]; v[77] = map[1]; v[78] = map[2];
         v[80..84].copy_from_slice(&ph);
+        v[84..88].copy_from_slice(&self.sky_air);  // only the side view's contrail strokes read it (`psky`)
         self.queue.write_buffer(&self.ubuf, slot * SLOT, bytemuck::cast_slice(&v));
     }
 
     fn bind(&self, tex: &wgpu::TextureView) -> wgpu::BindGroup {
         self.dev.create_bind_group(&wgpu::BindGroupDescriptor { label: None, layout: &self.bgl, entries: &[
             wgpu::BindGroupEntry { binding: 0, resource: wgpu::BindingResource::Buffer(wgpu::BufferBinding { buffer: &self.ubuf, offset: 0, size: wgpu::BufferSize::new(64) }) },
-            wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::Buffer(wgpu::BufferBinding { buffer: &self.ubuf, offset: 256, size: wgpu::BufferSize::new(80) }) },
+            wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::Buffer(wgpu::BufferBinding { buffer: &self.ubuf, offset: 256, size: wgpu::BufferSize::new(96) }) },
             wgpu::BindGroupEntry { binding: 2, resource: wgpu::BindingResource::TextureView(tex) },
             wgpu::BindGroupEntry { binding: 3, resource: wgpu::BindingResource::Sampler(&self.samp) } ] })
     }
@@ -910,6 +911,13 @@ impl Engine {
 
     /// A contrail picture: the segments (`data` and the ends already in the pixels of the window at its scale, as `RhiWorker._scaled` makes them),
     /// stroked in order over a transparent target of `size` that starts at `origin` of the window; no sky. Premultiplied RGBA8, rows from the top.
+    /// Tell the trail strokes which clouds are up: the wind, the clock and the span of the last sky frame. A stroke's own clock runs in real seconds and its wind is the
+    /// trail's (its span too, which sizes it), so the clouds it worked out for itself (to hide behind) were not the ones on screen.
+    pub fn set_sky_air(&mut self, data: &[f32]) {
+        let wind = 0.3 + data[7];
+        self.sky_air = [data[6].cos() * wind, data[6].sin() * wind, data[15], ((data[3] % 100000.0) / 1000.0).floor() / 10.0];
+    }
+
     pub fn render_trails(&mut self, segs: &[Contrail], origin: (u32, u32), size: (u32, u32), tm: &mut Timings) -> Result<Vec<u8>> {
         use wgpu::TextureUsages as U;
         let (w, h) = size;
@@ -921,7 +929,9 @@ impl Engine {
             let (t, v) = mk_tex(&self.dev, tw, th, U::RENDER_ATTACHMENT | U::COPY_SRC); self.trail = Some(Tex { w: tw, h: th, t, v });
         }
         let tv = self.trail.as_ref().unwrap().v.clone();
-        let dummy = self.dummy_v.clone();
+        // With the noise tile bound, the clouds a stroke hides behind are exactly the drawn ones; without it (nothing baked yet) it falls back to its own.
+        if self.baked_flip != Some(false) { self.sky_air = [0.0; 4]; }
+        let dummy = if self.sky_air[2] > 0.0 { self.atlas_v.clone() } else { self.dummy_v.clone() };
         let (ox, oy) = (origin.0 as f32, origin.1 as f32);
         let t = Instant::now();
         let mut enc = self.dev.create_command_encoder(&Default::default());

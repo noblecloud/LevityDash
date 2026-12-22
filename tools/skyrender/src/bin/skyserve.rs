@@ -140,6 +140,8 @@ fn worker(rx: mpsc::Receiver<Work>, tx: mpsc::Sender<Ev>, args: Args) {
     // `[Sky] cloud-form`: the old cumulus kept, plus soft folds, a little edge billow and creases inside the body (Q_HYB, with the turned coverage field); 0 = off
     let form = env_f("LEVITY_CLOUD_FORM", 0.0);
     if form > 0.0 && form <= 1.5 && natural <= 0.0 && !defines.contains("Q_HYB=") { defines = format!("{defines},Q_HYB={form},Q_COV_TURN=1,Q_AMB=0.7,Q_HYB_CREASE=0.16,Q_HYB_FOLD=0.08,Q_HYB_FINE=0.4,Q_HYB_FREQ={}", env_f("LEVITY_CLOUD_FORM_SIZE", 7.0).clamp(1.5, 12.0)); }
+    // `[Sky] cloud-side`: the heaped clouds of the side view (Q_HEAP); the host sends the matching upright camera. Replaces the two above.
+    if flag("LEVITY_CLOUD_SIDE") && !defines.contains("Q_HEAP=") { defines = format!("{defines},Q_HEAP=1,Q_HEAP_SMOOTH={}", env_f("LEVITY_CLOUD_SIDE_SMOOTH", 0.5).clamp(0.0, 1.0)); }
     match sky::set_quality(&quality, &defines) {
         Ok(d) => log(&format!("quality {}{}", if quality.is_empty() { "high" } else { &quality }, if d.is_empty() { String::new() } else { format!(": {}", d.iter().map(|(k, v)| format!("{k}={v}")).collect::<Vec<_>>().join(" ")) })),
         Err(e) => { log(&format!("{e:#}; using high")); let _ = sky::set_quality("high", ""); }
@@ -218,6 +220,7 @@ fn render_sky(s: &mut WSession, session: String, id: i64, pixels: [u32; 2], data
     // `RhiWorker._bakeLight`: bake when missing, stale or for another sky
     let wants = policy::light_request(&data);
     let clock = data[15];
+    s.eng.set_sky_air(&data.map(|v| v as f32));
     let mut rebake = false;
     let mut whole = false;
     let spread = s.eng.opts.bake_slices;

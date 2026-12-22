@@ -29,6 +29,9 @@ COVER_GAIN = 0.45
 DEFAULTS = {
 	'clouds-fps': 0.1, 'clouds-drift': 0.01, 'clouds-clear': 0.15, 'clouds-scale': 0.2, 'clouds-span': 5.0, 'clouds-tilt': 25.0, 'clouds-wisp': 1.3,
 	'clouds-accumulate': 0.3, 'contrail-reach': 40.0, 'contrail-humidity': 0.6, 'contrail-drift': 1.0, 'contrail-fps': 1.5, 'contrail-size': 1.7, 'contrail-variety': 1.0, 'glass-refresh': 300.0,
+	'cloud-side': False,  # wgpu engine only: look at the clouds from the side, upright towards the horizon, with cumulus, storms, stratocumulus and altocumulus built as heaps (dearer)
+	'cloud-side-tilt': 50.0,  # `cloud-side` only: degrees the view leans from straight up towards the horizon it faces (stands in for clouds-tilt)
+	'cloud-side-span': 7.0,  # `cloud-side` only: km of sky across the screen height (stands in for clouds-span; at most 9.9)
 	'cloud-light-cache': False,  # bake the layers' light into a small volume and read it in the march (rhi backend; much cheaper per frame)
 	'cloud-noise-tile': False,  # read the value noise from the baked noise tile too (needs the light cache; a GPU may prefer the fetch to the hashes, llvmpipe does not)
 	'cloud-realism': 0.0,  # 0..1, needs the light cache: silver-lined edges, glowing interiors, sky occlusion (no air shafts yet: a screen-space pass is planned)
@@ -173,6 +176,21 @@ def _flag(text, default=False) -> bool:
 	return str(text).strip().lower() in ('1', 'true', 'yes', 'on')
 
 
+def _sideView(values: dict, config) -> None:
+	"""`[Sky] cloud-side`: puts the side view's camera into `values`, if it is on and the wgpu engine runs (the Qt shader has only the straight-up look)."""
+	from LevityDash.lib.ui.frontends.PySide.canvas import skywire
+	names = ('sky-engine', 'cloud-side')
+	options = skywire.engineOptions({name: config.get('Sky', name, fallback=None) for name in names})
+	values['clouds-tilt'] = max(0.0, min(80.0, values['clouds-tilt']))
+	values['cloud-side'] = options['cloud-side'] and options['sky-engine'] == 'wgpu'
+	if options['cloud-side'] and not values['cloud-side']:
+		log.warning('[Sky] cloud-side needs sky-engine = wgpu; keeping the usual view')
+	if values['cloud-side']:
+		values['clouds-tilt'] = -max(20.0, min(75.0, values['cloud-side-tilt']))  # negative: the horizon is below the picture, not above it
+		values['clouds-span'] = max(2.0, min(9.9, values['cloud-side-span']))
+		values['cloud-light-cache'] = True  # the heaps read their noise from the tile that is baked with it, for half the cost
+
+
 def settings() -> dict:
 	values = dict(DEFAULTS)
 	try:
@@ -204,6 +222,7 @@ def settings() -> dict:
 		values['cloud-noise-tile'] = _flag(os.environ.get('LEVITY_CLOUD_NOISE_TILE') or config.get('Sky', 'cloud-noise-tile', fallback=None), False)
 		if os.environ.get('LEVITY_CLOUD_REALISM'):
 			values['cloud-realism'] = float(os.environ['LEVITY_CLOUD_REALISM'])
+		_sideView(values, config)
 		values['gpu-glass'] = _flag(os.environ.get('LEVITY_GPU_GLASS') or config.get('Sky', 'gpu-glass', fallback=None), False)
 		# Each card's GPU glass kept as a picture, redrawn only when the card or the sky picture changes (default on).
 		values['glass-card-cache'] = _flag(os.environ.get('LEVITY_GLASS_CARD_CACHE') or config.get('Sky', 'glass-card-cache', fallback=None), True)
@@ -607,12 +626,21 @@ class SkySource(QObject):
 				self.air = air  # one reference swap; the GUI thread only reads it
 		threading.Thread(target=work, name='contrail-air', daemon=True).start()
 
+	def _tilt(self):
+		"""Degrees the view leans from the zenith. Negative is the side view (`cloud-side`): it leans the other way, so the horizon it faces is below
+		the picture and clouds stand upright; the shader's z then points away from that horizon (`_ahead`)."""
+		return max(-80.0, min(80.0, self.o['clouds-tilt']))
+
+	def _ahead(self):
+		"""Which way along the shader's z the board faces: 1, or -1 in the side view."""
+		return -1.0 if self._tilt() < 0.0 else 1.0
+
 	def _view(self):
-		tilt = math.radians(max(0.0, min(80.0, self.o['clouds-tilt'])))
+		tilt = math.radians(self._tilt())
 		return (0.0, math.cos(tilt), math.sin(tilt)), (0.0, -math.sin(tilt), math.cos(tilt))
 
 	def _viewCode(self, altitude=None, span=None):
-		code = round((self.o['clouds-span'] if span is None else span) * 10) * 1000 + max(0.0, min(80.0, self.o['clouds-tilt'])) + 100
+		code = round((self.o['clouds-span'] if span is None else span) * 10) * 1000 + self._tilt() + 100
 		if altitude is not None:
 			code += round(altitude * 10) * 100000
 		return code
@@ -629,7 +657,12 @@ class SkySource(QObject):
 
 	def _windAngle(self):
 		"""The shader's wind angle: its clouds move against `WINDV = (cos, sin)` in (x right, z up the screen)."""
-		return math.radians(-90.0 - self._windRelative())
+		return self._ahead() * math.radians(-90.0 - self._windRelative())
+
+	def _sunAngle(self):
+		"""The shader's sun azimuth: from its +z towards +x (right). In the side view +z is behind the board, so it is counted from the other side."""
+		angle = math.radians(((self.sunAz - self.facing) + 180.0) % 360.0 - 180.0)
+		return angle if self._ahead() > 0.0 else math.pi - angle
 
 	def _windSpeed(self):
 		return max(0.0, min(3.0, (self.inputs.get('windSpeed') or 0.0) / 12.0))
@@ -637,7 +670,7 @@ class SkySource(QObject):
 	def _skyData(self, w, h, mode=2):
 		"""The shader's four vec4 slots for a cloud frame, as tuples (the child process takes them as they are)."""
 		packed, (low, mid, high, storm) = self._types(mode)
-		sunAz = math.radians(((self.sunAz - self.facing) + 180.0) % 360.0 - 180.0)
+		sunAz = self._sunAngle()
 		sunEl = math.radians(self.inputs.get('sun') or 0.0)
 		wind = self._windAngle()
 		clear = max(0.0, min(0.49, self.o.get('clouds-clear', 0.0)))
@@ -664,7 +697,7 @@ class SkySource(QObject):
 		k = (span * 0.5) / max(1.0, self.o['contrail-reach'])
 		rel = math.radians(bearing - self.facing)
 		d = distanceNm * 1.852 * k
-		x, z = d * math.sin(rel), d * math.cos(rel)
+		x, z = d * math.sin(rel), d * math.cos(rel) * self._ahead()
 		_, up = self._view()
 		u = x / span
 		v = z * up[2] / span  # the centre of the view is the point overhead, so its own height drops out
@@ -745,7 +778,7 @@ class SkySource(QObject):
 		# laying it (40 km reach), so it bent into a curve behind the plane and raced off the screen (Neal, 12-06).
 		# (And at CONTRAIL_DIST of it: a trail ten kilometres up crosses the sky a quarter as fast as a cloud at three.)
 		drift = 0.03 * (0.3 + wind) * self.o['contrail-drift'] * k * CONTRAIL_DIST
-		dx, dz = math.sin(toward) * drift, math.cos(toward) * drift
+		dx, dz = math.sin(toward) * drift, math.cos(toward) * drift * self._ahead()
 		noiseNow = now - self._origin
 		span = self.o['clouds-span']
 		# The strokes overlap each other by CROSSFADE km at each joint and the shader fades one out as the next fades in (`clouds.frag`,
@@ -760,7 +793,7 @@ class SkySource(QObject):
 		packedTypes, (low, mid, high, storm) = self._types(1)  # the same for every segment of the frame
 		# `_toWindow` with the frame's constants worked out once (it ran per point per frame, its view matrix and all).
 		_, up = self._view()
-		scaleK, upz, facing, cx, cy = k * 1.852, up[2] / span, self.facing, 0.5 * w, 0.5 * h
+		scaleK, upz, facing, cx, cy = k * 1.852, self._ahead() * up[2] / span, self.facing, 0.5 * w, 0.5 * h
 
 		def toWindow(bearing, distanceNm):
 			rel = math.radians(bearing - facing)
@@ -823,7 +856,7 @@ class SkySource(QObject):
 				rel = math.radians(heading - self.facing)
 				_, up = self._view()
 				hx, hy = end[2]
-				end = (end[0], 0.0, (hx + ahead * math.sin(rel) / span * h, hy - ahead * math.cos(rel) * up[2] / span * h))
+				end = (end[0], 0.0, (hx + ahead * math.sin(rel) / span * h, hy - ahead * math.cos(rel) * self._ahead() * up[2] / span * h))
 			if not ghost:
 				end = self._smoothHead(track, end, now, dx / span * h, -dz / span * h)
 			spreadQ = 0.6 + 0.3 * min(9, max(0, round((spreadBy - 0.6) / 0.3)))  # what the shader is told
@@ -876,7 +909,7 @@ class SkySource(QObject):
 					ageB = ageB + slope * trailExt
 					trueB = trueB + trueSlope * trailExt
 				d1 = (w, h, min(4095, round(ageA)) * 4096 + min(4095, round(ageB)), self._viewCode(min(13.5, max(7.0, altitude)), span10 / 10.0))
-				d2 = (math.radians(((self.sunAz - self.facing) + 180.0) % 360.0 - 180.0), math.radians(self.inputs.get('sun') or 0.0), windRad,
+				d2 = (self._sunAngle(), math.radians(self.inputs.get('sun') or 0.0), windRad,
 					min(upperair.MAX_LIFE, round(life)) * 10000 + round(fluff * 9) * 1000 + min(9, max(0, round((spreadBy - 0.6) / 0.3))) * 100
 					+ min(90, round(min(3.0, wind * self.o['contrail-drift']) * 30)))
 				packed = packedTypes
