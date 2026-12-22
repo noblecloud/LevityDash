@@ -106,6 +106,78 @@ QC_INCLUDE "customfrag.glsl"
 #ifndef Q_AMB
 #define Q_AMB 1.0            // multiplier of the sky light inside clouds: lower = darker shadow sides, more light-to-shadow contrast
 #endif
+#ifndef Q_FINE_TOP
+#define Q_FINE_TOP 0.0   // with Q_NAT=2: strength of the fine solid-clump texture laid over the billows
+#endif
+#ifndef Q_BUMP
+#define Q_BUMP 0.0    // lobes that displace the cumulus surface (needs Q_TALL for the height); 1.0 = full
+#endif
+#ifndef Q_STEEP
+#define Q_STEEP 10.0  // with Q_BUMP: how steeply density rises just inside the surface
+#endif
+#ifndef Q_SPH
+#define Q_SPH 0.0     // cumulus as a union of spheres at three sizes (a real 3D lumpy surface); replaces the dome density
+#endif
+#ifndef Q_SPH_CELL
+#define Q_SPH_CELL 1.9   // with Q_SPH: size in km of the grid the big heaps sit on (smaller = more, smaller heaps)
+#endif
+#ifndef Q_SPH_W1
+#define Q_SPH_W1 1.6     // with Q_SPH: frequency of the largest billow octave
+#endif
+#ifndef Q_DBG
+#define Q_DBG 0
+#endif
+#ifndef Q_EXT
+#define Q_EXT 1.0       // with Q_SPH: extinction multiplier (more = a thinner skin the light and the eye stop in)
+#endif
+#ifndef Q_SPH_WM
+#define Q_SPH_WM 1.1     // with Q_SPH: frequency of the medium heaps (1/freq = their size in km)
+#endif
+#ifndef Q_SPH_MED
+#define Q_SPH_MED 0.5    // with Q_SPH: how far the medium heaps push the surface (km)
+#endif
+#ifndef Q_SPH_GAPS
+#define Q_SPH_GAPS 0.0   // with Q_SPH: depth of the valleys between the medium heaps (km); 0 = none
+#endif
+#ifndef Q_SPH_CALM
+#define Q_SPH_CALM 1.0   // with Q_SPH: share of the fine octaves left in the calm patches (1 = same everywhere)
+#endif
+#ifndef Q_HEAP
+#define Q_HEAP 0          // 1: the heaped cumulus of `marchHeap` in place of the usual one (for a leaned-over view)
+#endif
+#ifndef Q_HEAP_CELL
+#define Q_HEAP_CELL 5.5   // km between clouds
+#endif
+#ifndef Q_HEAP_REACH
+#define Q_HEAP_REACH 0.75 // km the billows can push out of the bare puffs
+#endif
+#ifndef Q_HEAP_SOFT
+#define Q_HEAP_SOFT 0.16  // km over which a surface goes from air to full cloud
+#endif
+#ifndef Q_HEAP_EXT
+#define Q_HEAP_EXT 18.0   // extinction per km
+#endif
+#ifndef Q_HEAP_SUN
+#define Q_HEAP_SUN 1.0
+#endif
+#ifndef Q_HEAP_SKY
+#define Q_HEAP_SKY 0.6
+#endif
+#ifndef Q_LOBES
+#define Q_LOBES 1.0      // with Q_SPH: shading of the small lobes (an even layer of it reads as a texture filter, so keep it low)
+#endif
+#ifndef Q_HEAPS
+#define Q_HEAPS 0.0      // with Q_SPH: how much shading the medium heaps get from their own facing (0 = none, 1 = full)
+#endif
+#ifndef Q_SPH_FINE
+#define Q_SPH_FINE 1.0  // with Q_SPH: strength of the three finer billow octaves (0 = only the big heaps, much cheaper)
+#endif
+#ifndef Q_STEEP2
+#define Q_STEEP2 7.0  // with Q_SPH: density rise per km just inside the surface
+#endif
+#ifndef Q_TALL
+#define Q_TALL 0.0   // tall stacked-billow cumulus (1.2 is about a third taller); for side-on views
+#endif
 #ifndef Q_HYB_SOLID
 #define Q_HYB_SOLID 0
 #endif
@@ -364,7 +436,9 @@ float WINGSPAN = 0.0, CALT = 0.0;
 vec2 WINDV = vec2(0.0);
 vec3 RO = vec3(0.0);  // camera position, km (y = altitude)
 float FAR = 0.0;  // 0 near .. 1 far: drops fine detail that would only alias into grain at a distance
-float TEXV = 1.0;    // light multiplier the natural cumulus sets inside its body: dark creases between billows even where the cloud is too thick for the light cache to show them
+float TEXV = 1.0;
+float EXTX = 1.0;   // extinction multiplier the sphere cumulus sets: a denser skin, so the first lobes hide what is behind them
+vec3 SUNL = vec3(0.0, 1.0, 0.0);   // the direction the cumulus' small lobes are shaded against: the sun and the sky overhead, mixed    // light multiplier the natural cumulus sets inside its body: dark creases between billows even where the cloud is too thick for the light cache to show them
 
 // One raymarched layer: altitude slab, cover, type and the size of its cloud cells.
 struct Layer {
@@ -568,6 +642,37 @@ float cumulusShape(vec3 p, float base, float cover, float towerTop) {
 
 float COVHINT = -1.0;  // >= 0: the coverage to use instead of working it out (`cloudsBelow` takes it from two points of the ray)
 
+// Heaped cumulus as a union of spheres: a jittered 3D grid, a sphere in most cells, blended with a polynomial smooth minimum. Returns the distance
+// to the surface in km (negative inside). Several grid sizes stack bigger heaps carrying smaller ones, so the surface itself is lumpy.
+float smin(float a, float b, float k) {
+    float h = max(k - abs(a - b), 0.0) / k;
+    return min(a, b) - h * h * k * 0.25;
+}
+float sphereSDF(vec3 p, float cell, float rmul, float prob) {
+    vec3 g = p / cell;
+    vec3 ic = floor(g);
+    float best = 1e3;
+    for (int z = -1; z <= 1; z++) for (int y = -1; y <= 1; y++) for (int x = -1; x <= 1; x++) {
+        vec3 id = ic + vec3(float(x), float(y), float(z));
+        if (hash13(id + 7.7) > prob) continue;
+        vec3 c = id + 0.15 + 0.7 * vec3(hash13(id + 1.3), hash13(id + 2.9), hash13(id + 4.1));
+        float r = cell * rmul * (0.55 + 0.45 * hash13(id + 3.3));
+        best = smin(best, length(g - c) * cell - r, cell * 0.3);
+    }
+    return best;
+}
+
+float sphDisp(vec3 q, float amp, float up) {
+    float w1 = clamp(worley(q * Q_SPH_W1 + 3.7), 0.0, 1.0);
+    float w2 = clamp(worley(q * 4.2 + 9.1), 0.0, 1.0);
+    float w3 = clamp(worley(q * 9.5 + 2.2), 0.0, 1.0);
+    float w4 = clamp(worley(q * 21.0 + 6.6), 0.0, 1.0);
+    w1 = sqrt(w1 * (2.0 - w1)); w2 = sqrt(w2 * (2.0 - w2)); w3 = sqrt(w3 * (2.0 - w3)); w4 = sqrt(w4 * (2.0 - w4));
+    float wm = clamp(worley(q * Q_SPH_WM + 8.3), 0.0, 1.0);
+    wm = sqrt(wm * (2.0 - wm));
+    return (wm - 0.5) * Q_SPH_MED * up + (w1 - 0.5) * 0.32 * up + ((w2 - 0.5) * 0.3 + (w3 - 0.5) * 0.17 + (w4 - 0.5) * 0.09) * amp;
+}
+
 float density(vec3 p, Layer L, bool cheap) {
     float h = (p.y - L.base) / (L.top - L.base);
     if (h < 0.0 || h > 1.0) return 0.0;
@@ -582,6 +687,28 @@ float density(vec3 p, Layer L, bool cheap) {
         float tower = mix(0.35, 1.0, smoothstep(0.25, 0.75, fbm(vec3(p.xz * 0.06 + L.offset, 9.0), 2)));
         float hb = h - 0.02 * (fbm(vec3(p.xz * 0.8, 4.0), 2) - 0.5);
         float hmax = pow(cov, 0.6) * tower;
+        if (Q_TALL > 0.0) {
+            // Tall cumulus: the flat top becomes stacked billows. Big heaps (about 2 km) carry smaller ones (about 0.7 km); the middle of each mass rises, the rim stays low.
+            // Dome profile (sqrt of a circle) so the heaps are round and piled, not cones.
+            float hw = clamp(worley(vec3(p.x * 0.5, 2.0, p.z * 0.5)), 0.0, 1.0);
+            float sw = clamp(worley(vec3(p.x * 1.4, 6.0, p.z * 1.4)), 0.0, 1.0);
+            float heap = sqrt(clamp(hw * (2.0 - hw), 0.0, 1.0));
+            float sub = sqrt(clamp(sw * (2.0 - sw), 0.0, 1.0));
+            hmax = pow(cov, 0.6) * mix(0.55, 1.0, smoothstep(0.25, 0.75, fbm(vec3(p.xz * 0.06 + L.offset, 9.0), 2)));
+            hmax *= Q_TALL * (0.5 + 0.38 * heap + 0.12 * sub) * mix(0.6, 1.0, smoothstep(0.2, 0.9, cov));
+        }
+        float bumpTex = 1.0;
+        if (Q_BUMP > 0.0) {
+            // Lobes that move the surface itself (not only the density inside it): three sizes of round dome on the height, so each heap is a real
+            // bump with a valley between, then a steep rise of density just inside so light stops at the surface and every lobe shades itself.
+            float b1 = worley(q * 0.9 + vec3(1.7, 0.0, 3.1));
+            float b2 = worley(q * 2.4 + vec3(5.3, 2.0, 0.7));
+            float b3 = worley(q * 6.0 + vec3(9.1, 4.0, 6.3));
+            b1 = sqrt(clamp(b1 * (2.0 - b1), 0.0, 1.0)); b2 = sqrt(clamp(b2 * (2.0 - b2), 0.0, 1.0)); b3 = sqrt(clamp(b3 * (2.0 - b3), 0.0, 1.0));
+            float bump = b1 * 0.5 + b2 * 0.32 + b3 * 0.18;
+            hmax += (bump - 0.62) * Q_BUMP * 0.9;
+            bumpTex = mix(1.0 - 0.35 * min(Q_BUMP, 1.0), 1.0, smoothstep(0.3, 0.7, bump));
+        }
         float wisp = WISP;
         // A thin veil around each mass: an inflated dome filled with wind-stretched streaks. Low density,
         // so it reads as translucent wisps torn off the edges rather than more solid cloud.
@@ -601,8 +728,57 @@ float density(vec3 p, Layer L, bool cheap) {
             veil = veilShape * smoothstep(0.55, 0.8, streak) * 0.07 * wisp;
 #endif
         }
-        d = clamp((hmax - hb) * 4.0, 0.0, 1.0) * smoothstep(0.0, 0.05, hb);
+        d = clamp((hmax - hb) * (Q_BUMP > 0.0 ? Q_STEEP : 4.0), 0.0, 1.0) * smoothstep(0.0, 0.05, hb);
+        if (Q_SPH > 0.0) {
+            float thick = L.top - L.base;
+            float s0 = sphereSDF(q, Q_SPH_CELL, 0.78, 0.8);
+            s0 += (0.62 - cov) * 1.3;                                  // thin cover shrinks the heaps
+            // A wide flat base under the mass, as wide as the cover is thick: cumulus sit on a level floor, not on a stack of balls.
+            float slab = (0.55 - cov) * 1.6 + max(abs(p.y - (L.base + 0.38)) - 0.32, 0.0);
+            s0 = smin(s0, slab, 0.45);
+            s0 += max(hb - hmax, 0.0) * thick * 1.6;                   // nothing above the mass's height
+            float lob = 0.5, lob2 = 0.6;
+            if (!cheap && Q_SPH_FINE > 0.0) {
+                // Billows at four sizes, round domes pushing the surface out where they are high and in where they are low. The small ones act mostly
+                // on the sunlit upper sides and fade towards the flat base; the finest tears the outer shell into loose clumps.
+                float up = smoothstep(0.02, 0.5, h);
+                float w1 = clamp(worley(q * Q_SPH_W1 + 3.7), 0.0, 1.0);
+                float w2 = clamp(worley(q * 4.2 + 9.1), 0.0, 1.0);
+                float w3 = clamp(worley(q * 9.5 + 2.2), 0.0, 1.0);
+                float w4 = clamp(worley(q * 21.0 + 6.6), 0.0, 1.0);
+                w1 = sqrt(w1 * (2.0 - w1)); w2 = sqrt(w2 * (2.0 - w2)); w3 = sqrt(w3 * (2.0 - w3)); w4 = sqrt(w4 * (2.0 - w4));
+                float crown = mix(Q_SPH_CALM, 1.0, smoothstep(0.45, 0.85, clamp(worley(q * Q_SPH_WM + 8.3), 0.0, 1.0)));
+                float amp = Q_SPH_FINE * crown * mix(0.8, 1.0, up) * mix(Q_SPH_CALM, 1.0, smoothstep(0.3, 0.7, gnoise(q * 0.7 + 11.0)));  // crisp in some places, soft in others
+                s0 -= sphDisp(q, amp, 1.0) * Q_SPH;
+                // Deep valleys between the medium heaps: along the edges of their cells the surface is pushed in, and now and then right through.
+                float wg = clamp(worley(q * Q_SPH_WM + 8.3), 0.0, 1.0);
+                s0 += pow(1.0 - wg, 3.0) * Q_SPH_GAPS * smoothstep(0.35, 0.65, gnoise(q * 0.45 + 2.0)) * smoothstep(-0.6, 0.0, s0);
+                s0 += (1.0 - w4) * (1.0 - w3) * 0.07 * smoothstep(-0.12, 0.0, s0) * Q_SPH_FINE;  // clumps torn off the outer shell
+                lob = w1 * 0.25 + w2 * 0.35 + w3 * 0.28 + w4 * 0.12;
+                lob2 = w3 * 0.55 + w4 * 0.45;
+            }
+            float lobeLit = 0.5;
+            if (!cheap && Q_SPH_FINE > 0.0 && s0 < 0.1) {
+                // Which way each small lobe faces: its displacement falls towards the light = its surface looks at the light. Even in the shade of the whole mass the
+                // lobes then show a lit and a dark side, the way the sky lights a real cumulus' underside.
+                float ampL = Q_SPH_FINE * mix(0.8, 1.0, smoothstep(0.02, 0.5, h)) * mix(Q_SPH_CALM, 1.0, smoothstep(0.3, 0.7, gnoise(q * 0.7 + 11.0)));
+                float dd = sphDisp(q, ampL, 0.0) - sphDisp(q + SUNL * 0.03, ampL, 0.0);  // the big octave is left out: only the small lobes shade themselves
+                lobeLit = smoothstep(-0.012, 0.012, dd);
+            }
+            EXTX = Q_EXT;
+            float heapLit = 0.5;
+            if (!cheap && s0 < 0.2) {
+                // The same for the medium heaps: each has a lit top and a shaded underside, which is what makes them read as heaps and not as texture.
+                float dm = sphDisp(q, 0.0, 1.0) - sphDisp(q + SUNL * 0.12, 0.0, 1.0);
+                heapLit = smoothstep(-0.07, 0.07, dm);
+            }
+            float fineTex = mix(0.75, 1.0, smoothstep(0.42, 0.66, lob)) * mix(0.86, 1.0, smoothstep(0.4, 0.7, lob2)) * mix(0.8, 1.12, lobeLit);
+            bumpTex = mix(1.0 - 0.22 * min(Q_SPH, 1.0), 1.0, smoothstep(-0.35, -0.02, s0)) * mix(1.0, fineTex, Q_LOBES)
+                * mix(1.0 - 0.45 * Q_HEAPS, 1.0 + 0.15 * Q_HEAPS, heapLit);  // light stops at the surface; heaps shade themselves, small lobes only as much as Q_LOBES
+            d = clamp(-s0 * Q_STEEP2, 0.0, 1.0) * smoothstep(0.0, 0.05, hb);
+        }
         if (d <= 0.0) return veil;
+        TEXV = bumpTex;
 #if Q_NAT == 2
         // Billows at several sizes, each carving only where the one above left a thin shell, so the outline and the body share one structure:
         // big lobes, then mid billows on their surfaces, then small ones on those, and a faint fine grain on the thinnest edge only.
@@ -630,6 +806,13 @@ float density(vec3 p, Layer L, bool cheap) {
             d = erode(d, q, h, cov, 1.0);
             d *= mix(0.5, 1.0, fbm(q * 5.0, Q_TEX_OCT));
             if (Q_EDGE > 0.0) d *= smoothstep(0.015, 0.015 + 0.16 * Q_EDGE, d);
+            if (Q_FINE_TOP > 0.0) {
+                // The fine texture of Q_HYB_SOLID on top of the billows: crisp small gaps near the surface, a light dip in each.
+                float f3 = smoothstep(0.42, 0.58, worley(qw * Q_HYB_FREQ * 2.1 + 9.1) * 0.65 + worley(qw * Q_HYB_FREQ * 3.7 + 2.3) * 0.35);
+                float shell = 1.0 - smoothstep(0.1, 0.7, d);
+                d *= mix(1.0 - Q_FINE_TOP * mix(0.25, 1.0, shell), 1.0, f3);
+                TEXV *= mix(1.0 - 0.22 * min(Q_FINE_TOP, 1.0), 1.0, f3);
+            }
         }
 #elif Q_NAT == 1
         vec3 qw = q + (vec3(gnoise(q * 1.7), gnoise(q * 1.7 + 31.0), gnoise(q * 1.7 + 67.0)) * 2.0 - 1.0) * 0.08 * min(Q_NATURAL, 1.2);
@@ -694,7 +877,7 @@ float density(vec3 p, Layer L, bool cheap) {
                 float f4 = smoothstep(0.3, 0.8, worley(qf * Q_HYB_FREQ * 5.0 + 4.7));
                 float f5 = smoothstep(0.3, 0.8, worley(qf * Q_HYB_FREQ * 8.5 + 13.3));
                 float mot = f1 * Q_MOT_W.x + f2 * Q_MOT_W.y + f3 * Q_MOT_W.z + f4 * Q_MOT_W.w + f5 * Q_MOT_V;
-                TEXV = mix(1.0 - Q_HYB_CREASE * min(Q_HYB, 1.0) * mix(0.4, 1.0, fold), 1.0, smoothstep(0.15, 0.85, mot / (Q_MOT_W.x + Q_MOT_W.y + Q_MOT_W.z + Q_MOT_W.w + Q_MOT_V)));
+                TEXV = bumpTex * mix(1.0 - Q_HYB_CREASE * min(Q_HYB, 1.0) * mix(0.4, 1.0, fold), 1.0, smoothstep(0.15, 0.85, mot / (Q_MOT_W.x + Q_MOT_W.y + Q_MOT_W.z + Q_MOT_W.w + Q_MOT_V)));
             }
         }
 #endif
@@ -908,7 +1091,10 @@ vec3 march(vec3 rd, Layer L, int steps, float mu, vec3 sunDir, vec3 sunCol, vec3
         vec4 cv = vec4(0.0);
         if (useCache) cv = cacheAt(li, p);
         TEXV = 1.0;
+        EXTX = 1.0;
         float d = (useCache && cv.a < 0.002) ? 0.0 : density(p, L, FAR > Q_CHEAP_FAR);
+        // The light and crease probes below call density too and would overwrite these two: keep this sample's own.
+        float texvKeep = TEXV, extxKeep = EXTX;
         // Crossing empty air at a coarse stride: on the first hit, step back and come in at the fine stride.
         if (d > 0.002 && coarse) { coarse = false; empty = 0; t = max(t0, t - dt * 2.5); continue; }
         if (d > 0.002) {
@@ -1006,8 +1192,12 @@ vec3 march(vec3 rd, Layer L, int steps, float mu, vec3 sunDir, vec3 sunCol, vec3
                 float relief = mix(0.42, 1.0, cv.g);
                 Ls *= mix(1.0, 0.49 * relief + 0.06, back * R_RELIEF);
             }
+            TEXV = texvKeep; EXTX = extxKeep;
             Ls *= TEXV;
-            float s = exp(-d * L.extinction * dt);
+#if Q_DBG == 1
+            Ls = vec3(TEXV * 0.5);
+#endif
+            float s = exp(-d * L.extinction * EXTX * dt);
             acc += transmit * Ls * (1.0 - s);
             transmit *= s;
             if (transmit < 0.01) break;
@@ -1025,6 +1215,132 @@ vec3 march(vec3 rd, Layer L, int steps, float mu, vec3 sunDir, vec3 sunCol, vec3
     transmit = before - gained * haze;
     return acc * haze;
 }
+
+#if Q_HEAP == 1
+// Heaped cumulus for a leaned-over view (wgpu only). Built so that all shading comes from light: whole clouds made of overlapping puffs with a flat
+// base, their surface broken by billows of falling size, and sun rays that march through those same billows, so heaps shade each other. (The earlier
+// builds traced the sun through a smooth stand-in and painted the lumps on afterwards, which read as a texture filter over a blob.)
+const float HP_CELL = Q_HEAP_CELL;
+
+// Depth below the surface of the bare puffs in km (negative outside, and then never closer than the true distance, so empty air can be strided).
+float heapShape(vec3 q, float base, float cover) {
+    vec2 g = q.xz / HP_CELL;
+    vec2 ic = floor(g);
+    float best = 1e3;
+    for (int z = -1; z <= 1; z++) for (int x = -1; x <= 1; x++) {
+        vec2 id = ic + vec2(float(x), float(z));
+        float h0 = hash13(vec3(id, 3.1));
+        float size = smoothstep(h0 - 0.12, h0 + 0.55, cover * 1.15);
+        if (size < 0.05) continue;
+        float R = HP_CELL * mix(0.16, 0.44, size) * mix(0.8, 1.1, hash13(vec3(id, 8.7)));
+        vec2 c = (id + 0.5 + 0.5 * (vec2(hash13(vec3(id, 1.7)), hash13(vec3(id, 5.3))) - 0.5)) * HP_CELL;
+        vec3 o = vec3(q.x - c.x, q.y - base, q.z - c.y);
+        float bound = length(o) - R * 1.9;
+        if (bound > best || bound > 1.5) { best = min(best, max(bound, 0.35)); continue; }
+        float ang = hash13(vec3(id, 6.1)) * 6.2832;
+        vec2 ax = vec2(cos(ang), sin(ang));
+        for (int j = 0; j < 9; j++) {
+            float fj = float(j);
+            float u = hash13(vec3(id, 20.0 + fj)), v = hash13(vec3(id, 40.0 + fj)), w = hash13(vec3(id, 60.0 + fj));
+            // The first six spread along a long low body, the last three pile up into towers near its middle.
+            bool tower = j >= 6;
+            float along = tower ? (u - 0.5) * 0.9 : (fj + u) / 6.0 * 2.2 - 1.1;
+            float side = (v - 0.5) * (tower ? 0.4 : 0.8);
+            float r = R * (tower ? mix(0.28, 0.44, w) : mix(0.34, 0.52, w) * (1.0 - 0.35 * abs(along)));
+            float y = tower ? R * mix(0.45, 0.95, fract(w * 7.3 + u)) : r * mix(0.15, 0.6, v);
+            vec2 xz = (ax * along + vec2(-ax.y, ax.x) * side) * R;
+            float dd = length(o - vec3(xz.x, y, xz.y)) - r;
+            float k = 0.22 * R;
+            float hh = max(k - abs(best - dd), 0.0) / k;
+            best = min(best, dd) - hh * hh * k * 0.25;
+        }
+    }
+    return -best;
+}
+
+// Density 0..1. `lod` 0 is everything, 1 leaves out the crumbs, 2 keeps only the big billows (far along a sun ray). `room` gets the free distance.
+float heapDensity(vec3 p, Layer L, int lod, out float room) {
+    vec3 q = p + vec3(WINDV.x, 0.0, WINDV.y) * T * 0.05;
+    float s = heapShape(q, L.base, L.cover);
+    room = -s - Q_HEAP_REACH;
+    if (room > 0.0) return 0.0;
+    float y = p.y - L.base;
+    if (y < -0.05) return 0.0;
+    vec3 wp = vec3(vnoise(q * 1.1), vnoise(q * 1.1 + 37.0), vnoise(q * 1.1 + 71.0)) - 0.5;
+    vec3 qw = q + wp * 0.55 + vec3(0.0, -T * 0.004, 0.0);
+    float lift = smoothstep(0.0, 0.5, y);  // the base is calm, the crowns boil
+    float f = s + (vnoise(q * 0.7 + 5.0) - 0.5) * 0.5 + (worley(qw * 1.25) - 0.52) * 0.62;
+    if (f > 0.7 && y > 0.7) return 1.0;
+    if (f < -0.35) return 0.0;
+    float b2 = worley(qw * 2.7 + 11.3) - 0.52;
+    f += b2 * 0.36 * mix(0.7, 1.0, lift);
+    float floorY = y * 1.1 + (vnoise(q * 0.9 + 9.0) - 0.45) * 0.35 + b2 * 0.30;  // the base: level from afar, rolling and lumpy close to
+    if (lod < 2) {
+        qw += (vec3(vnoise(q * 4.3), vnoise(q * 4.3 + 19.0), vnoise(q * 4.3 + 53.0)) - 0.5) * 0.09;
+        float rough = mix(0.35, 1.2, smoothstep(0.3, 0.7, vnoise(q * 0.9 + 23.0)));  // some faces crisp, some soft
+        float b3 = worley(qw * 6.1 + 3.7) - 0.52;
+        f += b3 * 0.18 * rough;
+        floorY += b3 * 0.13 * rough;
+        if (lod < 1 && f < 0.25) f += ((worley(qw * 13.5 + 7.9) - 0.52) * 0.085 + (vnoise(qw * 29.0) - 0.5) * 0.035) * rough;
+    }
+    f = min(f, floorY);
+    // Crowns are crisp; flanks and bases fray into thinner air.
+    float d = clamp(f / (Q_HEAP_SOFT * mix(2.0, 0.85, smoothstep(0.1, 0.9, y + (vnoise(q * 0.8 + 61.0) - 0.5) * 1.2))), 0.0, 1.0);
+    return d * d * (3.0 - 2.0 * d);
+}
+
+vec3 marchHeap(vec3 rd, Layer L, vec3 sunDir, vec3 sunCol, vec3 ambTop, vec3 ambBot, float mu, inout float transmit) {
+    vec3 acc = vec3(0.0);
+    vec2 span = slab(rd, L.base - 0.05, L.top + 0.6);
+    if (L.cover <= 0.0 || span.x >= span.y) return acc;
+    float ign = fract(52.9829189 * fract(dot(fragCoord, vec2(0.06711056, 0.00583715))));
+    float jitter = fract(ign + floor(fract(T * 61.7) * 64.0) * 0.6180339887);
+    float ext = Q_HEAP_EXT;
+    sunCol *= mix(vec3(1.12, 0.90, 0.66), vec3(1.0), smoothstep(0.06, 0.4, sunDir.y));  // a low sun stays gold where bright cloud would wash it out
+    float t = span.x + jitter * 0.04;
+    for (int i = 0; i < 220; i++) {
+        if (t > span.y) break;
+        vec3 p = RO + rd * t;
+        float room;
+        float d = heapDensity(p, L, 0, room);
+        if (d < 0.003) { t += max(room * 0.9, 0.028); continue; }
+        // Towards the sun: short steps first, through the same billows the eye sees, then long ones through the bulk.
+        float od = 0.0, a = 0.0, st = 0.035, r2;
+        for (int k = 0; k < 7; k++) {
+            float m = a + st * mix(0.28, 0.72, fract(jitter + float(i) * 0.61803 + float(k) * 0.38197));
+            od += heapDensity(p + sunDir * m, L, k < 3 ? 1 : 2, r2) * st;
+            a += st;
+            st *= 1.85;
+        }
+        float tau = od * ext;
+        // Orders of scattering: each later one sees less cloud in its way and forgets the direction.
+        vec3 Ls = vec3(0.0);
+        float aa = 1.0, bb = 1.0, cc = 1.0;
+        for (int o = 0; o < 4; o++) {
+            float ph = mix(1.0 / PI4, hg(mu, 0.55 * cc) * 0.6 + hg(mu, -0.2 * cc) * 0.4, cc);
+            Ls += sunCol * Q_HEAP_SUN * aa * ph * exp(-tau * bb);
+            aa *= 0.62; bb *= 0.32; cc *= 0.5;
+        }
+        // Sky light: what the cloud overhead and out towards the eye leaves of the dome.
+        float up = heapDensity(p + vec3(0.0, 0.10, 0.0) - rd * 0.05, L, 1, r2) * 0.16 + heapDensity(p + vec3(0.0, 0.34, 0.0) - rd * 0.12, L, 2, r2) * 0.4;
+        float h = clamp((p.y - L.base) / 2.2, 0.0, 1.0);
+        float vis = exp(-up * ext * 0.35);
+        // The bases see the ground and the low sky instead: a probe down and towards the eye darkens the folds between their lumps.
+        float dn = heapDensity(p + vec3(0.0, -0.09, 0.0) - rd * 0.07, L, 1, r2);
+        float open = mix(0.66, 1.0, exp(-dn * 1.6));
+        Ls += mix(ambBot * 0.8, ambTop, 0.25 + 0.75 * h) * mix(0.45, 1.0, vis) * open * Q_HEAP_SKY;
+        // Sunlit ground throws a little warm light back up onto the bases.
+        Ls += sunCol * max(sunDir.y, 0.05) * vec3(0.036, 0.034, 0.030) * (1.0 - 0.7 * h) * open;
+        float dt = 0.022 + 0.026 * (1.0 - transmit);
+        float s = exp(-d * ext * dt);
+        acc += transmit * Ls * (1.0 - s);
+        transmit *= s;
+        if (transmit < 0.015) break;
+        t += dt;
+    }
+    return acc;
+}
+#endif
 
 // Transmittance of the low and mid layers between the camera and altitude `top`, cheaply (no jitter, so
 // it does not flicker without accumulation).
@@ -1311,6 +1627,7 @@ void main()
     vec3 vrd = normalize(fwd + (uv.x * right + uv.y * up) * fov);
     float alt = RO.y;
     vec3 sunDir = normalize(vec3(sin(data2.x) * cos(data2.y), sin(data2.y), cos(data2.x) * cos(data2.y)));
+    SUNL = normalize(sunDir + vec3(0.0, 0.7, 0.0));
     if (MODE == 5) {
         fragColor = bakeNoise(vec2(fragCoord.x, mod(fragCoord.y, 768.0)));
         return;
@@ -1378,7 +1695,11 @@ void main()
             col = col * t + c; transmit *= t; transmitLow *= t;
         } else if (pick == 2) {
             float t = 1.0;
+#if Q_HEAP == 1
+            vec3 c = low.kind == 0 ? marchHeap(rd, low, sunDir, sunCol, ambTop, ambBot, mu, t) : march(rd, low, Q_STEPS_LOW, mu, sunDir, sunCol, ambTop, ambBot, phase, t);
+#else
             vec3 c = march(rd, low, low.kind == 3 || low.kind == 0 ? Q_STEPS_LOW : Q_STEPS_LOW_FLAT, mu, sunDir, sunCol, ambTop, ambBot, phase, t);
+#endif
             col = col * t + c; transmit *= t; transmitLow *= t;
         } else {
     // High layer: a thin sheet at ~9 km.

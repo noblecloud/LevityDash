@@ -2,8 +2,8 @@
 
 The measuring follows Borosilicate's `readability.measure_levels` (github.com/noblecloud/Borosilicate, same author): a
 small deterministic grid of samples from a backdrop region gives its mean luma, its contrast and the share of bright
-samples. `halo` turns that and the label's own ink into how strong a halo the label wants, in steps, so a slow
-change of sky never makes the halo flicker.
+samples. `adapt` turns that and the label's own ink into how far to move the ink and, as a fallback, how strong a halo to
+add, in steps, so a slow change of sky never makes either flicker. `halo` is the halo alone.
 """
 from __future__ import annotations
 
@@ -11,7 +11,7 @@ from dataclasses import dataclass
 
 import numpy as np
 
-__all__ = ['LUMA', 'GRID', 'STEP', 'Levels', 'measure', 'smoothstep', 'inkLuma', 'halo']
+__all__ = ['LUMA', 'GRID', 'STEP', 'AIM', 'HALO_BELOW', 'HALO_MAX', 'Levels', 'measure', 'smoothstep', 'inkLuma', 'adapt', 'halo']
 
 LUMA = np.array((0.2126, 0.7152, 0.0722), np.float32)
 GRID = 16        # samples per side
@@ -53,6 +53,33 @@ def measure(rgb: np.ndarray) -> Levels | None:
 def inkLuma(r: float, g: float, b: float) -> float:
 	"""Luma of a colour given as 0..1 channels."""
 	return float(r * LUMA[0] + g * LUMA[1] + b * LUMA[2])
+
+
+#: The luma gap between ink and backdrop `adapt` aims for, and the one under which a halo is still wanted.
+AIM, HALO_BELOW = 0.42, 0.22
+HALO_MAX = 0.6
+
+
+def adapt(ink: float, levels: Levels | None) -> tuple[str, float, float]:
+	"""(tone, mix, halo) for a label of luma `ink` over `levels`. The ink is first moved toward white (over a darker
+	sky) or black (over a lighter one) by `mix`, 0..1 in steps of `STEP`, just far enough to put `AIM` of luma between it
+	and the sky, so a faint grey keeps being a faint grey where it already reads. A halo (`tone`, the opposite of the
+	moved ink, `halo` 0..`HALO_MAX`) is only a fallback for the mid greys where even that leaves the label too close to
+	the sky. `tone` is the colour the ink moves toward: `'light'` or `'dark'`."""
+	if levels is None:
+		return 'light', 0.0, 0.0
+	tone = 'light' if levels.luma < 0.55 else 'dark'
+	goal = min(1.0, levels.luma + AIM) if tone == 'light' else max(0.0, levels.luma - AIM)
+	if tone == 'light':
+		mix = (goal - ink) / (1.0 - ink) if goal > ink and ink < 1.0 else 0.0
+		after = ink + mix * (1.0 - ink)
+	else:
+		mix = (ink - goal) / ink if goal < ink and ink > 0.0 else 0.0
+		after = ink - mix * ink
+	mix = round(min(1.0, max(0.0, mix)) / STEP) * STEP
+	gap = abs(after - levels.luma)
+	halo = (1.0 - smoothstep(HALO_BELOW * 0.5, HALO_BELOW, gap)) * HALO_MAX
+	return tone, mix, round(halo / STEP) * STEP
 
 
 def halo(ink: float, levels: Levels | None) -> tuple[str, float]:

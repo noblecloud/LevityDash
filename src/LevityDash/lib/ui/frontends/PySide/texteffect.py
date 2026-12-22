@@ -98,6 +98,36 @@ def refreshAll() -> None:
 			_layers.discard(layer)
 
 
+READABLE_EVERY = 20.0   # seconds: the soonest a new sky picture makes the `readable` labels look again
+_readableAt = 0.0
+_readableTimer: Optional[QTimer] = None
+
+
+def skyChanged() -> None:
+	"""The sky has a new picture: look again at what the `readable` labels sit on, soon but not at every frame. Without
+	this a label built at start-up, before the sky is drawn, waits for the minute timer to get its halo."""
+	global _readableAt, _readableTimer
+	if not any(l.effect is not None and l.effect.style == 'readable' for l in list(_layers)):
+		return
+	if _readableTimer is None:
+		_readableTimer = QTimer()
+		_readableTimer.setSingleShot(True)
+		_readableTimer.timeout.connect(_refreshReadable)
+	if not _readableTimer.isActive():
+		_readableTimer.start(max(2000, int((_readableAt + READABLE_EVERY - time.monotonic()) * 1000)))   # after the glass cards have taken the picture
+
+
+def _refreshReadable() -> None:
+	global _readableAt
+	_readableAt = time.monotonic()
+	for layer in list(_layers):
+		try:
+			if layer.effect is not None and layer.effect.style == 'readable':
+				layer.refresh()
+		except RuntimeError:  # the item is already gone
+			_layers.discard(layer)
+
+
 def _ensureTimer() -> None:
 	global _timer
 	if _timer is None:
@@ -406,7 +436,10 @@ def _land() -> None:
 				layer._build_goo(path, h, None)
 				layer._disposeStale()
 				continue
-			shown = layer._gooItem(ctx, layer._gooPixmap(ctx, made[0]), layer.item)
+			if isinstance(made, QImage):   # the GPU's picture (googpu), made on the worker
+				shown = layer._gooItem(ctx, QPixmap.fromImage(made), layer.item)
+			else:
+				shown = layer._gooItem(ctx, layer._gooPixmap(ctx, made[0]), layer.item)
 			layer.children.append(shown)
 			layer._disposeStale()
 			layer._hover = None
@@ -612,7 +645,7 @@ class TextEffectLayer:
 		# never freezes the window); the old picture stays up until the new one lands.
 		lazy = (effect is not None and effect.style == 'goo' and not effect.wobble and effect.hover <= 0 and ASYNC_GOO
 		        and (getattr(item, '_changePending', False) or getattr(item, '_effectAsync', False)) and bool(self.children)
-		        and not self._gpuGoo())   # the GPU makes it in a few ms on this thread
+		        and not self._gpuGooHere())   # the OpenGL path makes it in a few ms on this thread; wgpu's still goes to a worker
 		self.clear(keep=lazy)
 		_layers.discard(self)
 		_wobblers.discard(self)
@@ -639,7 +672,7 @@ class TextEffectLayer:
 		dots = None
 		if effect.style == 'goo' and effect.orbit > 0 and not effect.wobble and effect.hover <= 0:
 			dots = _colonDots(path, h)   # the nodules are drawn over the still, which keeps the dots
-		if effect.style == 'goo' and not effect.wobble and effect.hover <= 0 and (getattr(item, '_changePending', False) or getattr(item, '_effectAsync', False)) and ASYNC_GOO and not self._gpuGoo():
+		if effect.style == 'goo' and not effect.wobble and effect.hover <= 0 and (getattr(item, '_changePending', False) or getattr(item, '_effectAsync', False)) and ASYNC_GOO and not self._gpuGooHere():
 			self._build_goo_async(path, h, light)
 		elif self._thermal is not None and self._thermal.solid is not None:
 			self._buildThermalSolid(path, h)   # cut ice: its own picture, not the bevel's strips
@@ -719,7 +752,7 @@ class TextEffectLayer:
 				pen.setJoinStyle(Qt.PenJoinStyle.RoundJoin)
 			self._child(path, QBrush(layer), pen, -1.0, offset, lightlib.shadowStrength(light))
 
-	_halo: tuple = ('dark', 0.0)   # (tone, strength) the `readable` look was built for
+	_halo: tuple = ('light', 0.0, 0.0)   # (tone, ink mix, halo) the `readable` look was built for
 
 	def _backdrop(self):
 		"""`readability.Levels` of the sky behind this label, from the scene's quarter-size ground (cheap and already
@@ -743,24 +776,27 @@ class TextEffectLayer:
 
 	def _readableWants(self) -> tuple:
 		ink = self._ink()
-		return readability.halo(readability.inkLuma(ink.redF(), ink.greenF(), ink.blueF()), self._backdrop())
+		return readability.adapt(readability.inkLuma(ink.redF(), ink.greenF(), ink.blueF()), self._backdrop())
 
 	def _build_readable(self, path: QPainterPath, h: float, light: lightlib.Light) -> None:
+		"""The ink moved toward white or black over the letters (an overlay of the same glyphs at `mix` opacity: no
+		recolouring of the item), and a halo only where that is not enough."""
 		effect = self.effect
-		tone, strength = self._halo = self._readableWants()
-		if strength <= 0:
-			return
-		colour = _colour(effect.color, QColor(0, 0, 0) if tone == 'dark' else QColor(255, 255, 255))
-		soft = effect.depth * h
-		each = 0.5 * effect.strength * strength / SHADOW_LAYERS * 1.6
-		for k in range(SHADOW_LAYERS):
-			layer = QColor(colour)
-			layer.setAlphaF(min(1.0, each))
-			pen = None
-			if k:
-				pen = QPen(layer, 2 * soft * k / (SHADOW_LAYERS - 1))
-				pen.setJoinStyle(Qt.PenJoinStyle.RoundJoin)
-			self._child(path, QBrush(layer), pen, -1.0)
+		tone, mix, strength = self._halo = self._readableWants()
+		if strength > 0:
+			colour = _colour(effect.color, QColor(0, 0, 0) if tone == 'light' else QColor(255, 255, 255))
+			soft = effect.depth * h
+			each = 0.5 * effect.strength * strength / SHADOW_LAYERS * 1.6
+			for k in range(SHADOW_LAYERS):
+				layer = QColor(colour)
+				layer.setAlphaF(min(1.0, each))
+				pen = None
+				if k:
+					pen = QPen(layer, 2 * soft * k / (SHADOW_LAYERS - 1))
+					pen.setJoinStyle(Qt.PenJoinStyle.RoundJoin)
+				self._child(path, QBrush(layer), pen, -1.0)
+		if mix > 0:
+			self._child(path, QBrush(QColor(255, 255, 255) if tone == 'light' else QColor(0, 0, 0)), None, 0.5, None, min(1.0, mix * effect.strength))
 
 	def _offset(self, light: lightlib.Light, h: float) -> QPointF:
 		"""Where a shadow sits: away from the light, longer as the sun gets lower (`lib/light.reach`)."""
@@ -888,7 +924,12 @@ class TextEffectLayer:
 		if self.effect is None or self.effect.style != 'goo' or not googpu.enabled() or (self._thermal is not None and self._thermal.overlay):
 			return False   # a frosted goo is drawn on the CPU (thermal_overlay.py); hot wax is the plain goo with other numbers
 		bevel = self._gooParts(self.effect)[0]
-		return googpu.eligible(self.effect, bevel) and googpu.available()
+		return googpu.eligible(self.effect, bevel) and googpu.usable()
+
+	def _gpuGooHere(self) -> bool:
+		"""The GPU makes this goo on the GUI thread (the OpenGL engine only works there); the wgpu one is given to a worker."""
+		from LevityDash.lib.ui.frontends.PySide import googpu
+		return self._gpuGoo() and googpu.backend() == 'gl'
 
 	def _build_goo_async(self, path: QPainterPath, h: float, light: lightlib.Light) -> None:
 		"""`_build_goo` for a still goo while a change animation is about to cover it: the item is hidden for the length
@@ -900,13 +941,20 @@ class TextEffectLayer:
 		ctx = self._gooContext(path, h)
 		self._asyncGeneration = generation = getattr(self, '_asyncGeneration', 0) + 1
 
+		gpu = self._gpuGoo()
+
 		def work():
 			try:
-				letters = ctx.mask(path)
-				shape = _gooField(letters, effect, ctx.px) if effect.model == 'field' else _gooRamp(letters, effect, ctx.px)
-				blob, core = shape(0.0)
-				blob = self._gooFinish(ctx, blob, core)
-				made = self._gooArrays(ctx, blob, False)
+				made = None
+				if gpu:   # the wgpu engine makes the whole picture on this worker (googpu.py); None: this look is the CPU's
+					from LevityDash.lib.ui.frontends.PySide import googpu
+					made = googpu.renderImage(self, ctx, path)
+				if made is None:
+					letters = ctx.mask(path)
+					shape = _gooField(letters, effect, ctx.px) if effect.model == 'field' else _gooRamp(letters, effect, ctx.px)
+					blob, core = shape(0.0)
+					blob = self._gooFinish(ctx, blob, core)
+					made = self._gooArrays(ctx, blob, False)
 			except Exception:  # noqa: BLE001 - the picture is then made on the GUI thread
 				made = None
 			_landed.append((weakref.ref(self), generation, ctx, path, h, made))
@@ -1165,8 +1213,15 @@ class TextEffectLayer:
 		h = max(new.boundingRect().height(), old.boundingRect().height(), 1e-6)
 		ctx = self._gooContext(new, h, extra=old, supersample=1, maxPixels=TRANSITION_PIXELS)
 
+		gpu = self._gpuGoo()   # the wgpu engine makes the shapes and the lit frames on the workers (googpu.py)
+
 		def shaped(path):
 			letters = ctx.mask(path)
+			if gpu:
+				from LevityDash.lib.ui.frontends.PySide import googpu
+				blob = googpu.blobArray(self, ctx, letters)
+				if blob is not None:
+					return blob
 			shape = _gooField(letters, effect, ctx.px) if effect.model == 'field' else _gooRamp(letters, effect, ctx.px)
 			blob, core = shape(0.0)
 			return self._gooFinish(ctx, blob, core)
@@ -1192,20 +1247,31 @@ class TextEffectLayer:
 			frame = baked.get(i)
 			if frame is None:
 				blob = getShapes().shape(i / (frames - 1))
-				frame = baked[i] = self._gooBake(ctx, blob) or blob
+				frame = baked[i] = blob if gpu else (self._gooBake(ctx, blob) or blob)
 			return frame
 
 		def arrays(i: int):
 			"""Frame i as arrays (`_gooArrays`), for a worker thread; `picture.pixmaps(arrays)` finishes it on the GUI thread."""
-			return self._gooArrays(ctx, bake(i), split=split)
+			import numpy as np
+			frame = bake(i)
+			if gpu and not split and isinstance(frame, np.ndarray):
+				from LevityDash.lib.ui.frontends.PySide import googpu
+				image = googpu.lightImage(self, ctx, frame)
+				if image is not None:
+					return image, None   # lit and composed on the GPU: a QImage, which `pixmaps` turns into a pixmap
+			return self._gooArrays(ctx, frame, split=split)
 
 		def picture(i: int):
 			body, ground = arrays(i)
+			if isinstance(body, QImage):
+				return QPixmap.fromImage(body)
 			body = self._gooPixmap(ctx, body)
 			return (body, self._gooPixmap(ctx, ground)) if split else body
 
 		def pixmaps(made):
 			body, ground = made
+			if isinstance(body, QImage):
+				return QPixmap.fromImage(body)
 			body = self._gooPixmap(ctx, body)
 			return (body, self._gooPixmap(ctx, ground)) if ground is not None else body
 

@@ -22,7 +22,7 @@ Examples: [`text-effects.levity`](https://github.com/noblecloud/LevityDash/blob/
 | `bevel` | A chamfered edge, lit on the side toward the light and shaded on the other. |
 | `extrude` | Solid 3D letters, extruded away from the light with a darker side. |
 | `goo` | Neighbouring letters run together into rounded blobs. |
-| `readable` | A soft halo opposite to the ink (dark round light letters, light round dark ones), as strong as the sky behind the label needs: none where the letters already stand out, all of it where they match the sky. It re-reads the sky once a minute and moves in steps of a tenth, so it never flickers. Use it on labels that sit straight on the sky. `depth` is how far it reaches (0.06), `strength` how strong at most, `color` overrides the halo colour. |
+| `readable` | Keeps a label readable over the sky. It moves the label's ink toward white over a darker sky or black over a lighter one, just far enough to read (a faint grey stays faint where it already reads), and adds a soft halo only for the mid greys where that is not enough. It re-reads the sky when the sky changes (and once a minute), in steps of a tenth, so it never flickers. Use it on labels that sit straight on the sky. `depth` is how far the halo reaches (0.06), `strength` scales the ink move and the halo, `color` overrides the halo colour. |
 
 ## Properties
 
