@@ -94,6 +94,9 @@ QC_INCLUDE "customfrag.glsl"
 #ifndef Q_BODY_FREQ
 #define Q_BODY_FREQ 6.0      // size of the body's lumps (lower = bigger)
 #endif
+#ifndef Q_COV_TURN
+#define Q_COV_TURN 0       // 1: turn each octave of the coverage field (no lattice line through a mass); moves every cloud, so it is opt-in
+#endif
 #ifndef Q_NATURAL
 #define Q_NATURAL 1.0        // >0: Perlin-Worley base, curl-like warp and an edge-weighted Worley carve for cumulus (strength; 0 = the old value-noise build)
 #endif
@@ -334,6 +337,7 @@ float WINGSPAN = 0.0, CALT = 0.0;
 vec2 WINDV = vec2(0.0);
 vec3 RO = vec3(0.0);  // camera position, km (y = altitude)
 float FAR = 0.0;  // 0 near .. 1 far: drops fine detail that would only alias into grain at a distance
+float TEXV = 1.0;    // light multiplier the natural cumulus sets inside its body: dark creases between billows even where the cloud is too thick for the light cache to show them
 
 // One raymarched layer: altitude slab, cover, type and the size of its cloud cells.
 struct Layer {
@@ -432,12 +436,6 @@ vec4 cache2At(int li, vec3 p, bool near) {
     return mix(cacheTile(li, c.xy, z0, PAGE2), cacheTile(li, c.xy, z1, PAGE2), c.z - z0);
 }
 
-float coverage(vec2 xz, Layer L) {
-    float c = fbm(vec3(xz * L.cell + WINDV * T * 0.02 * (L.cell / 0.22) + L.offset, 0.5), 4);
-    c = clamp((c - 0.28) / 0.44, 0.0, 1.0);  // value-noise fbm sits around 0.3..0.7: stretch it to 0..1
-    return remap(c, 1.0 - L.cover, 1.0, 0.0, 1.0);
-}
-
 // Gradient (Perlin) noise: no lattice-aligned blobs like the value noise has. Used by the Q_NATURAL cumulus.
 vec3 ghash(vec3 i) { return normalize(vec3(hash13(i), hash13(i + 17.3), hash13(i + 41.7)) * 2.0 - 1.0 + 1e-4); }
 float gnoise(vec3 x) {
@@ -455,6 +453,28 @@ float gnoise(vec3 x) {
     float n = mix(mix(mix(n000, n100, u.x), mix(n010, n110, u.x), u.y), mix(mix(n001, n101, u.x), mix(n011, n111, u.x), u.y), u.z);
     return clamp(n * 0.8 + 0.5, 0.0, 1.0);
 }
+float coverage(vec2 xz, Layer L) {
+#if Q_COV_TURN == 1
+    // Value-noise fbm as before, but each octave turned: one lattice line used to run straight through a mass (a cut along a cell edge).
+    vec3 pc = vec3(xz * L.cell + WINDV * T * 0.02 * (L.cell / 0.22) + L.offset, 0.5);
+    float c = 0.0, a = 0.5, an = 0.0;
+    mat2 rot = mat2(0.8, -0.6, 0.6, 0.8);
+    for (int i = 0; i < 4; i++) {
+        c += a * vnoise(pc);
+        an += a;
+        pc = vec3(rot * pc.xy * 2.02 + vec2(17.1, 3.7), pc.z + 9.3);
+        a *= 0.5;
+    }
+    c /= an;
+    c = clamp((c - 0.28) / 0.44, 0.0, 1.0);
+    return remap(c, 1.0 - L.cover, 1.0, 0.0, 1.0);
+#else
+    float c = fbm(vec3(xz * L.cell + WINDV * T * 0.02 * (L.cell / 0.22) + L.offset, 0.5), 4);
+    c = clamp((c - 0.28) / 0.44, 0.0, 1.0);  // value-noise fbm sits around 0.3..0.7: stretch it to 0..1
+    return remap(c, 1.0 - L.cover, 1.0, 0.0, 1.0);
+#endif
+}
+
 // Perlin-Worley (the Nubis base): Perlin fbm lifted by Worley cells, round billows without the lattice look.
 float perlinWorley(vec3 p) {
     float perl = gnoise(p) * 0.6 + gnoise(p * 2.03 + 5.1) * 0.3 + gnoise(p * 4.1 + 9.7) * 0.1;
@@ -554,6 +574,9 @@ float density(vec3 p, Layer L, bool cheap) {
         vec3 qw = q + (vec3(gnoise(q * 1.4), gnoise(q * 1.4 + 31.0), gnoise(q * 1.4 + 67.0)) * 2.0 - 1.0) * 0.07;
         d = remap(d, (1.0 - perlinWorley(qw * 0.9)) * 0.5, 1.0, 0.0, 1.0);
         if (!cheap && d > 0.0) {
+            // The soft dappled lumps of the old build, kept under the billows: they give the body its patches of light and shade.
+            d = remap(d, (1.0 - billow(q * 0.9, Q_CU_OCT)) * 0.3, 1.0, 0.0, 1.0);
+            d = remap(d, (1.0 - billow(q * 3.2, 2)) * 0.3, 1.0, 0.0, 1.0);
             float s1 = smoothstep(0.3, 0.8, worley(qw * 1.9 + 1.3));
             d = remap(d, (1.0 - s1) * 0.9 * Q_NATURAL, 1.0, 0.0, 1.0);
             float sh1 = 1.0 - smoothstep(0.1, 0.8, d);
@@ -562,11 +585,12 @@ float density(vec3 p, Layer L, bool cheap) {
             float sh2 = 1.0 - smoothstep(0.1, 0.7, d);
             float s3 = smoothstep(0.3, 0.8, worley(qw * Q_BODY_FREQ * 0.75 + 7.1));
             d = remap(d, (1.0 - s3) * 0.6 * (0.2 + 0.8 * sh2) * Q_NATURAL, 1.0, 0.0, 1.0);
+            TEXV = mix(1.0 - 0.3 * min(Q_BODY, 1.0), 1.0, smoothstep(0.1, 0.9, s1 * 0.6 + s2 * 0.4));
             float thin = 1.0 - smoothstep(0.03, 0.3, d);
             float s4 = smoothstep(0.3, 0.8, worley(qw * Q_BODY_FREQ * 2.0 + 11.7) * 0.6 + worley(qw * Q_BODY_FREQ * 3.1 + 2.1) * 0.4);
             d = remap(d, (1.0 - s4) * 0.3 * thin * min(Q_BODY, 1.0), 1.0, 0.0, 1.0);
             d = erode(d, q, h, cov, 1.0);
-            d *= mix(0.7, 1.0, fbm(q * 5.0, Q_TEX_OCT));
+            d *= mix(0.5, 1.0, fbm(q * 5.0, Q_TEX_OCT));
             if (Q_EDGE > 0.0) d *= smoothstep(0.015, 0.015 + 0.16 * Q_EDGE, d);
         }
 #elif Q_NAT == 1
@@ -819,6 +843,7 @@ vec3 march(vec3 rd, Layer L, int steps, float mu, vec3 sunDir, vec3 sunCol, vec3
         FAR = smoothstep(3.0, 14.0, t);
         vec4 cv = vec4(0.0);
         if (useCache) cv = cacheAt(li, p);
+        TEXV = 1.0;
         float d = (useCache && cv.a < 0.002) ? 0.0 : density(p, L, FAR > Q_CHEAP_FAR);
         // Crossing empty air at a coarse stride: on the first hit, step back and come in at the fine stride.
         if (d > 0.002 && coarse) { coarse = false; empty = 0; t = max(t0, t - dt * 2.5); continue; }
@@ -917,6 +942,7 @@ vec3 march(vec3 rd, Layer L, int steps, float mu, vec3 sunDir, vec3 sunCol, vec3
                 float relief = mix(0.42, 1.0, cv.g);
                 Ls *= mix(1.0, 0.49 * relief + 0.06, back * R_RELIEF);
             }
+            Ls *= TEXV;
             float s = exp(-d * L.extinction * dt);
             acc += transmit * Ls * (1.0 - s);
             transmit *= s;
