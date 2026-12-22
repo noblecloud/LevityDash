@@ -28,7 +28,7 @@ COVER_GAIN = 0.45
 
 DEFAULTS = {
 	'clouds-fps': 0.1, 'clouds-drift': 0.01, 'clouds-clear': 0.15, 'clouds-scale': 0.2, 'clouds-span': 5.0, 'clouds-tilt': 25.0, 'clouds-wisp': 1.3,
-	'clouds-accumulate': 0.3, 'contrail-reach': 40.0, 'contrail-humidity': 0.6, 'contrail-drift': 1.0, 'contrail-fps': 1.5, 'contrail-size': 1.35, 'contrail-variety': 1.0, 'glass-refresh': 300.0,
+	'clouds-accumulate': 0.3, 'contrail-reach': 40.0, 'contrail-humidity': 0.6, 'contrail-drift': 1.0, 'contrail-fps': 1.5, 'contrail-size': 1.7, 'contrail-variety': 1.0, 'glass-refresh': 300.0,
 	'cloud-light-cache': False,  # bake the layers' light into a small volume and read it in the march (rhi backend; much cheaper per frame)
 	'cloud-noise-tile': False,  # read the value noise from the baked noise tile too (needs the light cache; a GPU may prefer the fetch to the hashes, llvmpipe does not)
 	'cloud-realism': 0.0,  # 0..1, needs the light cache: silver-lined edges, glowing interiors, sky occlusion (no air shafts yet: a screen-space pass is planned)
@@ -72,6 +72,38 @@ def ctWidth(age: float, spread: float = 1.0) -> float:
 #: How far one trail's size and look may stray from the common one at `contrail-variety` 1 (a share either way): each aircraft draws its own number from its name, once.
 TRAIL_SIZE_SPREAD = 0.3
 TRAIL_LIFE_SPREAD = 0.3
+
+
+class TrailClass:
+	"""A kind of contrail, so that trails differ at a glance and not by a few percent: how long it lasts (`life` times, at least `floor` seconds), how it
+	disperses (`spread`: None keeps what the air says, else a range of the band's width; `fluff` added: ragged edges), how big it is drawn, whether the
+	twin lines of a two-engine aircraft are shown apart (`twin`: the wingspan the shader sees is multiplied, since a real pair is a few metres apart,
+	under a pixel from this far away) and whether it breaks up into pieces (`patchy`: the share of its segments left out)."""
+	__slots__ = ('name', 'weight', 'life', 'floor', 'spread', 'fluff', 'size', 'twin', 'patchy')
+
+	def __init__(self, name, weight, life=1.0, floor=0.0, spread=None, fluff=0.0, size=1.0, twin=1.0, patchy=0.0):
+		self.name, self.weight, self.life, self.floor, self.spread, self.fluff, self.size, self.twin, self.patchy = name, weight, life, floor, spread, fluff, size, twin, patchy
+
+
+#: What the aircraft of a sky are, by weight: mostly crisp short streaks and steady thin lines, some patchy ones that break up, long ones that outlast the rest,
+#: and rarely one that spreads into a wide band (Neal 12-13: big spread trails are liked but rare).
+TRAIL_CLASSES = (
+	TrailClass('crisp', 0.24, life=0.45, floor=70.0, spread=(0.7, 0.9), fluff=-0.15, size=0.9, twin=3.0),
+	TrailClass('steady', 0.31, life=1.0, floor=260.0, spread=(0.9, 1.0), size=1.1, twin=2.6),
+	TrailClass('patchy', 0.20, life=1.1, floor=300.0, spread=(0.9, 1.2), fluff=0.35, size=1.15, patchy=0.34),
+	TrailClass('long', 0.18, life=2.4, floor=700.0, spread=(1.0, 1.15), fluff=0.1, size=1.3, twin=2.0),
+	TrailClass('spreading', 0.07, life=1.8, floor=600.0, spread=(1.9, 3.0), fluff=0.3, size=1.1),
+)
+
+
+def trailClass(key) -> TrailClass:
+	"""The kind of trail this aircraft lays, fixed by its name."""
+	r = (trailSeed(key, 'class') + 1.0) / 2.0 * sum(c.weight for c in TRAIL_CLASSES)
+	for c in TRAIL_CLASSES:
+		r -= c.weight
+		if r <= 0.0:
+			return c
+	return TRAIL_CLASSES[-1]
 
 
 def trailSeed(key, salt: str = '') -> float:
@@ -722,7 +754,7 @@ class SkySource(QObject):
 		# two ends stay as they are: `data3.w` flags them).
 		baseSize = max(0.3, float(self.o.get('contrail-size', 1.0)))
 		variety = max(0.0, min(1.0, float(self.o.get('contrail-variety', 1.0))))
-		widest = baseSize * (1.0 + TRAIL_SIZE_SPREAD * variety)  # the biggest a trail is drawn: the chain's points are thinned for that, so any trail's strokes overlap
+		widest = baseSize * (1.0 + TRAIL_SIZE_SPREAD * variety) * (1.0 + 0.3 * variety)  # the biggest a trail is drawn: the chain's points are thinned for that, so any trail's strokes overlap
 		ext = CROSSFADE / span * h * CONTRAIL_DIST * widest
 		geometry = (w, h, span, self.o['contrail-reach'], round(self.facing, 2), self.o.get('clouds-tilt'), baseSize, variety)
 		packedTypes, (low, mid, high, storm) = self._types(1)  # the same for every segment of the frame
@@ -751,10 +783,16 @@ class SkySource(QObject):
 			if trail is None:
 				trail = upperair.Look(min(upperair.MAX_LIFE, persistence(altitude, self.o['contrail-humidity'])), 0.3, spreadFrom(self.o['contrail-humidity']))
 			life, fluff, spreadBy = trail.life, trail.fluff, trail.spread
-			life = min(upperair.MAX_LIFE, life * (1.0 + TRAIL_LIFE_SPREAD * variety * trailSeed(track.key, 'life')))
-			fluff = max(0.0, min(1.0, fluff + 0.25 * variety * trailSeed(track.key, 'fluff')))
+			kind = trailClass(track.key)
+			if life > 0:
+				life = min(upperair.MAX_LIFE, max(life * (1.0 + (kind.life - 1.0) * variety), kind.floor * variety)) * (1.0 + TRAIL_LIFE_SPREAD * variety * trailSeed(track.key, 'life'))
+				life = min(upperair.MAX_LIFE, life)
+			fluff = max(0.0, min(1.0, fluff + (kind.fluff + 0.2 * trailSeed(track.key, 'fluff')) * variety))
+			if kind.spread is not None:
+				lo, hi = kind.spread
+				spreadBy = spreadBy + (lo + (hi - lo) * (trailSeed(track.key, 'spread') + 1.0) / 2.0 - spreadBy) * variety
 			# This trail's size: the window's span is what the shader sizes a trail by (`CTK`), so a bigger trail is a smaller span in its own view code.
-			sizeT = baseSize * (1.0 + TRAIL_SIZE_SPREAD * variety * trailSeed(track.key, 'size'))
+			sizeT = baseSize * (1.0 + (kind.size - 1.0) * variety) * (1.0 + TRAIL_SIZE_SPREAD * variety * trailSeed(track.key, 'size'))
 			span10 = max(10, round(span * 10.0 / sizeT))
 			dist = CONTRAIL_DIST * span * 10.0 / span10  # the share of a window kilometre a trail kilometre is, as the shader will have it
 			trailExt = CROSSFADE / span * h * dist
@@ -762,6 +800,8 @@ class SkySource(QObject):
 			if life <= 0 or altitude < 6.0:
 				continue
 			span_m, engines = airframe(str(plane.get('type') or ''), str(plane.get('category') or ''))
+			if engines >= 2:
+				span_m *= 1.0 + (kind.twin - 1.0) * variety  # (the shader's twin lines sit a share of the wingspan apart)
 			track.thin(geometry, lambda p: toWindow(p[1], p[2]), 2.0 * ext)
 			if not track.chain:
 				continue
@@ -799,6 +839,17 @@ class SkySource(QObject):
 			kept = kept + [end]
 			cutT = track.chain[-2][0] if len(track.chain) >= 3 else None
 			pairs = [(b, a) for b, a in zip(kept, kept[1:]) if a[1] < life and abs(a[2][0] - b[2][0]) + abs(a[2][1] - b[2][1]) >= 0.5]
+			if kind.patchy and variety > 0.0 and len(pairs) > 4:
+				# Patches: a few segments of its middle left out. The neighbours fade towards the gap over the cross-fade, so the pieces have soft ends. A segment's
+				# birth does not change as the trail ages, so the same ones are always left out, and the one a body is cut at is always kept.
+				kept2, last = [], True
+				for i, pair in enumerate(pairs):
+					edge = i == 0 or i >= len(pairs) - 2 or (cutT is not None and abs(pair[0][0] - cutT) < 1e-6)
+					gap = not edge and last and (zlib.crc32(f'{track.key}|gap|{round(pair[0][0] - self._origin)}'.encode()) % 100) < kind.patchy * variety * 100
+					last = not gap
+					if not gap:
+						kept2.append(pair)
+				pairs = kept2
 			group = TrailGroup(track.key, (dx / span * h, -dz / span * h), [], [], None, not ghost)
 			# Soft ends. The oldest remembered point (the path is only kept so long, and a trail begins where the aircraft was first seen) and, for a trail
 			# whose aircraft has gone, the newest, fade over `fadeFor` seconds of trail instead of ending on an edge; a trail that runs out of life first
