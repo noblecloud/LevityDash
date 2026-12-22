@@ -66,6 +66,14 @@ def enabled() -> bool:
 	return _on and not _off and not _failed
 
 
+def usable() -> bool:
+	"""Whether a look this module can make would go to the GPU, without making the engine (the wgpu one is made by the
+	first worker that renders): on, not failed, and a backend that works off the GUI thread or is already up."""
+	if not enabled():
+		return False
+	return backend() == 'wgpu' or _engine is not None
+
+
 VERTEX = """#version 410 core
 void main() {
     vec2 p = vec2((gl_VertexID << 1) & 2, gl_VertexID & 2);
@@ -339,8 +347,7 @@ void main() {
 """
 
 
-class _TooBig(Exception):
-	"""A look past what one pass can do (a blur wider than MAXTAPS): the CPU makes it."""
+from LevityDash.lib.ui.frontends.PySide.goowgpu import TooBig as _TooBig   # one class for both engines
 
 
 class _Ints(tuple):
@@ -385,6 +392,38 @@ class _Engine:
 	def current(self):
 		if not self.context.makeCurrent(self.surface):
 			raise RuntimeError('cannot make the goo GPU context current')
+
+	# -- the interface `_render` shares with goowgpu.Engine --
+
+	def begin(self):
+		self.current()
+		self.vao.bind()
+
+	def end(self):
+		pass
+
+	def tex(self, fbo):
+		return fbo.texture()
+
+	def clear(self, fbo):
+		fbo.bind()
+		self.gl.glViewport(0, 0, fbo.width(), fbo.height())
+		self.gl.glClearColor(0, 0, 0, 0)
+		self.gl.glClear(0x4000)
+
+	def copy(self, source, target):
+		from PySide6.QtOpenGL import QOpenGLFramebufferObject
+		target.bind()
+		self.gl.glViewport(0, 0, target.width(), target.height())
+		QOpenGLFramebufferObject.blitFramebuffer(target, source)
+
+	def read(self, out):
+		w, h = out.width(), out.height()
+		rgba = np.empty((h, w, 4), np.uint8)
+		out.bind()
+		self.ex.glReadPixels(0, 0, w, h, GL_RGBA, GL_UNSIGNED_BYTE, rgba)
+		out.release()
+		return rgba
 
 	# -- resources --
 
@@ -505,23 +544,50 @@ class _Engine:
 		return self.conv(name + '-x', first, W, H, k, 0, mode)
 
 
+_creating = __import__('threading').Lock()
+
+
+def backend() -> str:
+	"""`wgpu` (any thread, Metal on a Mac), `gl` (the GUI thread, OpenGL 4.1) or '' when there is neither."""
+	want = os.environ.get('LEVITY_GOO_GPU_BACKEND', 'auto').lower()
+	if want in ('gl', 'wgpu'):
+		return want
+	from LevityDash.lib.ui.frontends.PySide import goowgpu
+	if goowgpu.available():
+		return 'wgpu'
+	import sys
+	return '' if sys.platform == 'darwin' else 'gl'   # Apple's OpenGL is the slow compile this exists to avoid: the CPU instead
+
+
 def available() -> bool:
-	"""Whether the GPU path is on and has a working context (made on first ask, on the GUI thread)."""
+	"""Whether the GPU path is on and has a working engine. The OpenGL engine is made on the GUI thread; wgpu's anywhere."""
 	global _engine, _failed
 	if not enabled():
 		return False
-	if _engine is None:
-		from PySide6.QtCore import QThread
-		from PySide6.QtWidgets import QApplication
-		app = QApplication.instance()
-		if app is None or QThread.currentThread() is not app.thread():
+	if _engine is not None:
+		return True
+	with _creating:
+		if _engine is not None:
+			return True
+		if not backend():
 			return False
 		try:
-			_engine = _Engine()
-		except Exception:  # noqa: BLE001 - no GL 4.1 here: the CPU makes every goo
+			if backend() == 'wgpu':
+				from LevityDash.lib.ui.frontends.PySide import goowgpu
+				_engine = goowgpu.Engine()
+			else:
+				from PySide6.QtCore import QThread
+				from PySide6.QtWidgets import QApplication
+				app = QApplication.instance()
+				if app is None or QThread.currentThread() is not app.thread():
+					return False
+				_engine = _Engine()
+				app.aboutToQuit.connect(_shutdown)
+		except Exception:  # noqa: BLE001 - no GPU here: the CPU makes every goo
+			import logging
+			logging.getLogger(__name__).warning('goo GPU engine unavailable, using the CPU', exc_info=True)
 			_failed = True
 			return False
-		app.aboutToQuit.connect(_shutdown)
 	return True
 
 
@@ -556,7 +622,16 @@ def eligible(effect, bevel) -> bool:
 
 
 def render(layer, ctx, path):
-	"""The goo picture of `path` for `layer` in `ctx` (texteffect `_gooContext`): a QPixmap, or None to use the CPU."""
+	"""The goo picture of `path` for `layer` in `ctx` (texteffect `_gooContext`): a QPixmap (GUI thread), or None to use the CPU."""
+	image = renderImage(layer, ctx, path)
+	if image is None:
+		return None
+	from PySide6.QtGui import QPixmap
+	return QPixmap.fromImage(image)
+
+
+def renderImage(layer, ctx, path):
+	"""`render` as a QImage, which a worker thread may make with the wgpu engine (the OpenGL one only on the GUI thread)."""
 	global _failed
 	try:
 		return _render(layer, ctx, path)
@@ -571,32 +646,49 @@ def render(layer, ctx, path):
 
 def _render(layer, ctx, path):
 	from PySide6.QtCore import QThread
-	from PySide6.QtGui import QImage, QPixmap
 	from PySide6.QtWidgets import QApplication
 	from LevityDash.lib.ui import goonative
-	from LevityDash.lib.ui.frontends.PySide import texteffect as fx
-	from LevityDash.lib import light as lightlib
-	effect, bevel, shadow = ctx.effect, ctx.bevel, ctx.shadow
+	from scipy.ndimage import label
+	effect, bevel = ctx.effect, ctx.bevel
 	if not eligible(effect, bevel) or not available():
 		return None
-	app = QApplication.instance()
-	if app is None or QThread.currentThread() is not app.thread():
-		return None
-	from scipy.ndimage import find_objects, label
+	if backend() == 'gl':
+		app = QApplication.instance()
+		if app is None or QThread.currentThread() is not app.thread():
+			return None
 	times = {}
 	start = time.perf_counter()
-	px, W, H = ctx.px, ctx.W, ctx.H
+	px = ctx.px
 	letters = ctx.mask(path)
 	solid = letters > 0.5
 	erode = effect.erode * px
 	core = solid & (goonative.edt(solid) > erode)
 	parts, count = label(core, structure=np.ones((3, 3), bool))
-	boxes = find_objects(parts) if count else []
 	times['cpu'] = time.perf_counter() - start
-
 	e = _engine
-	e.current()
-	e.vao.bind()
+	e.begin()
+	try:
+		blobTex = _shape(e, ctx, letters, parts, count, erode)
+		rgba = _light(e, layer, ctx, blobTex)
+	finally:
+		e.end()
+	times['total'] = time.perf_counter() - start
+	lastTimings.clear()
+	lastTimings.update({k: v * 1000 for k, v in times.items()})
+	return _image(rgba, ctx)
+
+
+def _image(rgba, ctx):
+	from PySide6.QtGui import QImage
+	return QImage(rgba.data, ctx.w, ctx.hh, ctx.w * 4, QImage.Format.Format_RGBA8888_Premultiplied).copy()
+
+
+def _shape(e, ctx, letters, parts, count, erode):
+	"""The finished blob (`_gooField` and `_gooFinish`) as an engine texture: the shape of the letters' goo."""
+	from scipy.ndimage import find_objects
+	from LevityDash.lib.ui.frontends.PySide import texteffect as fx
+	effect, px, W, H = ctx.effect, ctx.px, ctx.W, ctx.H
+	boxes = find_objects(parts) if count else []
 	k = max(0.25, effect.gooMerge * px)
 	lettersTex = e.upload('letters', letters)
 	if count:
@@ -611,10 +703,7 @@ def _render(layer, ctx, path):
 		# Parts are ids 1..count: `> 0.5` is the core. Each part's pull is added inside its box plus its reach.
 		reach = k * 12.0 + 2.0
 		total, spare = e.target('total', W, H), e.target('total~', W, H)
-		total.bind()
-		e.gl.glViewport(0, 0, W, H)
-		e.gl.glClearColor(0, 0, 0, 0)
-		e.gl.glClear(0x4000)
+		e.clear(total)
 		for index, where in enumerate(boxes, start=1):
 			if where is None:
 				continue
@@ -622,31 +711,31 @@ def _render(layer, ctx, path):
 			x0, x1 = max(0, int(where[1].start - reach)), min(W, int(where[1].stop + reach))
 			rect = (x0, y0, x1, y1)
 			seeds = e.distance('d-part', partsTex, W, H, match=True, target=float(index), rect=rect)
-			# outside the rect the total carries over unchanged
-			spare.bind()
-			e.gl.glViewport(0, 0, W, H)
-			from PySide6.QtOpenGL import QOpenGLFramebufferObject
-			QOpenGLFramebufferObject.blitFramebuffer(spare, total)
-			e.run('accum', spare, {'uTotal': total.texture(), 'uNearest': nearest.texture(), 'uParts': partsTex, 'uSeed': seeds},
+			e.copy(total, spare)   # outside the rect the total carries over unchanged
+			e.run('accum', spare, {'uTotal': e.tex(total), 'uNearest': e.tex(nearest), 'uParts': partsTex, 'uSeed': seeds},
 			      {'uTarget': float(index), 'uK': float(k)}, rect)
 			total, spare = spare, total
 		sdf = e.target('sdf', W, H)
-		e.run('sdf', sdf, {'uNearest': nearest.texture(), 'uTotal': total.texture()}, {'uK': float(k)})
-		sdfTex = sdf.texture()
+		e.run('sdf', sdf, {'uNearest': e.tex(nearest), 'uTotal': e.tex(total)}, {'uK': float(k)})
+		sdfTex = e.tex(sdf)
 	else:   # every stroke thinner than `erode`: the letters themselves
 		toIn = e.distance('d-core', lettersTex, W, H)
 		toOut = e.distance('d-rest', lettersTex, W, H, invert=True)
 		sdf = e.target('sdf', W, H)
 		e.run('signed', sdf, {'uMask': lettersTex, 'uToIn': toIn, 'uToOut': toOut}, {'uMatch': 0})
-		sdfTex = sdf.texture()
+		sdfTex = e.tex(sdf)
 	if (r := effect.gooRound * px) > 0.3:
 		sdfTex = e.gaussian('round', sdfTex, W, H, r)
 	grow = erode + effect.gooReach * px
 	blob = e.target('blob', W, H)
 	e.run('blob', blob, {'uSdf': sdfTex}, {'uErode': float(erode), 'uGrow': float(grow)})
-	blobTex = blob.texture()
+	return _finish(e, ctx, e.tex(blob))
 
-	# the finish (`_gooFinish`, field model)
+
+def _finish(e, ctx, blobTex):
+	"""The finish (`_gooFinish`, field model) over a blob texture whose green channel is the core."""
+	from LevityDash.lib.ui.frontends.PySide import texteffect as fx
+	effect, px, W, H = ctx.effect, ctx.px, ctx.W, ctx.H
 	if effect.blur > 0:
 		radius = max(1.0, effect.blur * px)
 		soft = e.conv('fin-x', blobTex, W, H, fx._kernel(effect.blurShape, radius), 0, 1)
@@ -654,15 +743,21 @@ def _render(layer, ctx, path):
 		out = e.target('fin', W, H)
 		e.run('finish', out, {'uSoft': soft, 'uBlob': blobTex},
 		      {'uCut': 1, 'uLow': float(effect.finishCut - effect.finishRange / 2), 'uRange': float(effect.finishRange)})
-		blobTex = out.texture()
+		blobTex = e.tex(out)
 	if effect.smooth > 0 and effect.smooth * px > 0.5:
 		soft = e.conv('sm-x', blobTex, W, H, fx._kernel('gaussian', effect.smooth * px), 0, 1)
 		soft = e.conv('sm-y', soft, W, H, fx._kernel('gaussian', max(0.5, effect.smooth * px)), 1, 1)
 		out = e.target('smooth', W, H)
 		e.run('finish', out, {'uSoft': soft, 'uBlob': blobTex}, {'uCut': 0, 'uLow': 0.0, 'uRange': 1.0})
-		blobTex = out.texture()
+		blobTex = e.tex(out)
+	return blobTex
 
-	# the surface (`_gooSurface`)
+
+def _light(e, layer, ctx, blobTex):
+	"""The surface (`_gooSurface`), the shadow (`_gooArrays`) and the compose (`_gooCompose`) of a finished blob texture:
+	the 8-bit premultiplied RGBA array of the picture."""
+	effect, bevel, shadow = ctx.effect, ctx.bevel, ctx.shadow
+	px, W, H = ctx.px, ctx.W, ctx.H
 	surface = bevel is not None and effect.shading == 'surface' or effect.gloss > 0 or effect.rim > 0 or effect.core is not None
 	zTex = blobTex
 	params, tone, tint = (0.0,) * 9, (0.0, 0.0, 0.0), (1.0, 1.0, 1.0)
@@ -671,13 +766,11 @@ def _render(layer, ctx, path):
 		toOut = e.distance('d-blob', blobTex, W, H, invert=True, reach=dome + 4.0)   # the dome is flat past `dome`
 		z = e.target('z', W, H)
 		e.run('dome', z, {'uBlob': blobTex, 'uToOut': toOut}, {'uDome': float(dome), 'uRelief': float(effect.relief)})
-		zTex = z.texture()
+		zTex = e.tex(z)
 		softness = 0.18 * dome + (bevel.spread * px if bevel is not None else 0.0)
 		if softness > 0.3:
 			zTex = e.gaussian('zsoft', zTex, W, H, softness)
 		params, tone, tint = layer._gooShadeParams(effect, bevel, ctx.tint)
-
-	# the shadow (`_gooArrays`, then `_gooCompose`)
 	castTex, castScale, sc = blobTex, 0.0, (0.0, 0.0, 0.0)
 	if shadow is not None:
 		sx, sy = round(ctx.offset.x() * ctx.scale * ctx.ss), round(ctx.offset.y() * ctx.scale * ctx.ss)
@@ -687,7 +780,7 @@ def _render(layer, ctx, path):
 		# raised._blur is three box passes of half-width r each way: a near gaussian of variance r(r + 1), here in
 		# output pixels
 		r = max(1, int(max(1.0, ctx.soft * px)))
-		castTex = e.gaussian('cast', down.texture(), w, hh, math.sqrt(r * (r + 1)) / ctx.ss, mode=1)
+		castTex = e.gaussian('cast', e.tex(down), w, hh, math.sqrt(r * (r + 1)) / ctx.ss, mode=1)
 		castScale, sc = layer._gooCast(shadow)
 	ink = ctx.ink
 	alpha = max(0.0, min(1.0, effect.strength)) * ink.alphaF()
@@ -696,12 +789,58 @@ def _render(layer, ctx, path):
 	      {'uSize': _Ints((W, H)), 'uSS': int(ctx.ss), 'uSurface': int(surface), 'uShadow': int(shadow is not None),
 	       'uInk': (ink.redF(), ink.greenF(), ink.blueF()), 'uLight': tuple(params[0:4]), 'uLook': tuple(params[4:8]),
 	       'uMix': float(params[8]), 'uTone': tone, 'uTint': tint, 'uShadowColour': sc, 'uCastScale': float(castScale), 'uAlpha': float(alpha)}, linear=('uCast',))
-	rgba = np.empty((ctx.hh, ctx.w, 4), np.uint8)
-	out.bind()
-	e.ex.glReadPixels(0, 0, ctx.w, ctx.hh, GL_RGBA, GL_UNSIGNED_BYTE, rgba)
-	out.release()
-	times['total'] = time.perf_counter() - start
-	lastTimings.clear()
-	lastTimings.update({k: v * 1000 for k, v in times.items()})
-	image = QImage(rgba.data, ctx.w, ctx.hh, ctx.w * 4, QImage.Format.Format_RGBA8888_Premultiplied).copy()
-	return QPixmap.fromImage(image)
+	return e.read(out)
+
+
+def blobArray(layer, ctx, letters):
+	"""The finished blob (field and finish) of a letters mask as a float32 array, from the GPU: what a change animation's
+	`Morph` starts from. None when the look or the engine is not up to it (the CPU makes it)."""
+	if backend() != 'wgpu' or not eligible(ctx.effect, ctx.bevel) or not available():
+		return None
+	global _failed
+	from LevityDash.lib.ui import goonative
+	from scipy.ndimage import label
+	try:
+		effect, px = ctx.effect, ctx.px
+		erode = effect.erode * px
+		solid = letters > 0.5
+		core = solid & (goonative.edt(solid) > erode)
+		parts, count = label(core, structure=np.ones((3, 3), bool))
+		e = _engine
+		e.begin()
+		try:
+			tex = _shape(e, ctx, letters, parts, count, erode)
+			return e.read_float(tex)
+		finally:
+			e.end()
+	except _TooBig:
+		return None
+	except Exception:  # noqa: BLE001
+		import logging
+		logging.getLogger(__name__).warning('goo shape on the GPU failed, using the CPU', exc_info=True)
+		_failed = True
+		return None
+
+
+def lightImage(layer, ctx, blob):
+	"""A QImage of a finished blob (float32 array at `ctx`'s size, one source pixel per output pixel) lit, shadowed and
+	composed on the GPU, or None."""
+	if backend() != 'wgpu' or not eligible(ctx.effect, ctx.bevel) or not available():
+		return None
+	global _failed
+	try:
+		e = _engine
+		e.begin()
+		try:
+			tex = e.upload('blob-in', np.ascontiguousarray(blob, np.float32))
+			rgba = _light(e, layer, ctx, tex)
+		finally:
+			e.end()
+		return _image(rgba, ctx)
+	except _TooBig:
+		return None
+	except Exception:  # noqa: BLE001
+		import logging
+		logging.getLogger(__name__).warning('goo light on the GPU failed, using the CPU', exc_info=True)
+		_failed = True
+		return None
