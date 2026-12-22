@@ -473,3 +473,31 @@ def test_a_bevel_takes_the_colour_of_a_low_sun(dashboard, sandbox):
 	label.textBox._effectLayers[0].refresh()             # recoloured: built again
 	noon = label.textBox._effectLayers[0].children[0].brush().color()
 	assert noon.redF() - noon.blueF() < lit.redF() - lit.blueF() - 0.2   # near white by day
+
+
+# -- readable: a halo as strong as the sky behind the label needs --
+
+def test_readable_halo_follows_the_sky_behind_the_label(dashboard, sandbox, monkeypatch):
+	from LevityDash.lib.ui import readability
+	from LevityDash.lib.ui.frontends.PySide import texteffect
+	sky = {'luma': 0.0}
+	monkeypatch.setattr(texteffect.TextEffectLayer, '_backdrop', lambda self: readability.Levels(luma=sky['luma']))
+	label = labelIn(sandbox, '72°', **{'text-effect': 'readable'})
+	layer = label.textBox._effectLayers[0]
+	ink = layer._ink()
+	inkLuma = readability.inkLuma(ink.redF(), ink.greenF(), ink.blueF())
+	sky['luma'] = 1.0 - inkLuma   # as far from the ink as the luma goes: the letters stand out, no halo
+	layer.rebuild()
+	assert layer.children == [] and layer._halo[1] == 0.0
+	sky['luma'] = inkLuma          # the sky matches the ink: the whole halo
+	layer.refresh()
+	assert len(layer.children) == 9 and layer._halo[1] == pytest.approx(1.0)
+	assert all(c.zValue() < 0 for c in layer.children)
+	sky['luma'] = 1.0 - inkLuma    # and gone again when the sky moves on
+	layer.refresh()
+	assert layer.children == []
+
+
+def test_readable_without_a_sky_draws_no_halo(dashboard, sandbox):
+	label = labelIn(sandbox, '72°', **{'text-effect': 'readable'})
+	assert list(effectChildren(label.textBox)) == []
