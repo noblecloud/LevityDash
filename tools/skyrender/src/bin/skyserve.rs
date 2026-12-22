@@ -129,7 +129,12 @@ fn worker(rx: mpsc::Receiver<Work>, tx: mpsc::Sender<Ev>, args: Args) {
     thread_utility_qos();
     let began = Instant::now();
     let quality = args.quality.clone().or_else(|| std::env::var("LEVITY_CLOUD_QUALITY").ok()).unwrap_or_default().trim().to_lowercase();
-    match sky::set_quality(&quality, &std::env::var("LEVITY_SKYRENDER_DEFINES").unwrap_or_default()) {
+    let mut defines = std::env::var("LEVITY_SKYRENDER_DEFINES").unwrap_or_default();
+    // `[Sky] cloud-clumps`: the ragged, clumpy fringe of cumulus (Q_CLUMP; unset = 1.5, 0 = the smooth old edge)
+    if !defines.contains("Q_CLUMP=") {
+        if let Some(c) = Some(env_f("LEVITY_CLOUD_CLUMPS", 1.5) as f32).filter(|c| *c > 0.0 && *c <= 4.0) { defines = format!("{defines},Q_CLUMP={c}"); }
+    }
+    match sky::set_quality(&quality, &defines) {
         Ok(d) => log(&format!("quality {}{}", if quality.is_empty() { "high" } else { &quality }, if d.is_empty() { String::new() } else { format!(": {}", d.iter().map(|(k, v)| format!("{k}={v}")).collect::<Vec<_>>().join(" ")) })),
         Err(e) => { log(&format!("{e:#}; using high")); let _ = sky::set_quality("high", ""); }
     }

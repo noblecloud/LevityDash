@@ -82,6 +82,12 @@ QC_INCLUDE "customfrag.glsl"
 #ifndef Q_ERODE
 #define Q_ERODE 1            // 1: edge erosion with Worley fbm (wispy, torn edges); 0: none
 #endif
+#ifndef Q_CLUMP
+#define Q_CLUMP 0.0          // >0: the fringe of cumulus breaks into small, semi-detached clumps (strength; 0 = off, the old look)
+#endif
+#ifndef Q_CLUMP_FREQ
+#define Q_CLUMP_FREQ 11.0    // size of those clumps (higher = smaller)
+#endif
 #ifndef Q_TEX_OCT
 #define Q_TEX_OCT 3          // octaves of the texture inside cumulus and stratocumulus
 #endif
@@ -509,6 +515,13 @@ float density(vec3 p, Layer L, bool cheap) {
             if (Q_CU_FINE != 0) {
                 d = remap(d, (1.0 - billow(q * 3.2, 2)) * 0.42, 1.0, 0.0, 1.0);
                 d = remap(d, (1.0 - billow(q * 7.0, 1)) * 0.1, 1.0, 0.0, 1.0);
+            }
+            if (Q_CLUMP > 0.0) {
+                // Ragged fringe: the thin shell is eaten by small billowy lumps (two scales), so the edge reads as
+                // clumps and shreds thinning out into clear sky while the heart of the cloud keeps its body.
+                float edge = 1.0 - smoothstep(0.08, 0.7, d);
+                d = remap(d, (1.0 - billow(q * Q_CLUMP_FREQ, 2)) * 0.85 * Q_CLUMP * edge, 1.0, 0.0, 1.0);
+                if (d > 0.0) d = remap(d, (1.0 - billow(q * Q_CLUMP_FREQ * 2.3 + 3.1, 1)) * 0.5 * Q_CLUMP * edge, 1.0, 0.0, 1.0);
             }
             d = erode(d, q, h, cov, 1.0);
             // Texture inside: denser and thinner patches, so light and shadow break up across the face.
