@@ -131,6 +131,7 @@ def test_the_oldest_end_of_a_trail_fades_instead_of_stopping(clock):
 
 def test_a_trail_that_runs_out_of_life_first_is_not_faded_twice(clock):
 	source = _source(0.6)  # life ~260 s
+	source.o['contrail-variety'] = 0.0  # (kinds of trail change the life)
 	now = clock['t']
 	source.planes = [_row(encodePath(_fixes(now, 600.0, every=5.0), now), now)]
 	group = list(source._trailGroups(1280, 800))[0]
