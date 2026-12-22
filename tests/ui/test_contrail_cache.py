@@ -227,3 +227,47 @@ def test_a_body_bigger_than_the_cap_is_not_kept(driver):
 	_settle(sky, engine)
 	assert not sky._bodies and not sky._newBodies and sky.bodyBytes() == 0
 	assert 3 in sky._noBody
+
+
+def _two(source, key, now):
+	row = {'path': PATH, 'type': 'A320', 'category': '', 'altitude': 36000, 'heading': 90, 'speed': 450, 'seen': now, 'slot': 0, 'key': key}
+	return row
+
+
+def test_trails_differ_from_each_other_and_stay_the_same_per_aircraft():
+	source = _source(0.9)
+	now = time.monotonic()
+	source.planes = [_two(source, k, now) for k in ('AAL1', 'DAL22', 'UAL333', 'SWA4')]
+	first = {g.key: g for g in source._trailGroups(1280, 800)}
+	sizes = {g.segments[0][0][3] for g in first.values()}
+	widths = {round(g.segments[-1][4], 1) for g in first.values()}
+	assert len(first) == 4 and len(sizes) > 1, 'each aircraft draws its trail at its own size (the span in its view code)'
+	assert len(widths) > 1
+	again = {g.key: g for g in source._trailGroups(1280, 800)}
+	assert {k: g.segments[0][0][3] for k, g in again.items()} == {k: g.segments[0][0][3] for k, g in first.items()}
+
+
+def test_no_variety_means_one_size():
+	source = _source(0.9)
+	source.o['contrail-variety'] = 0.0
+	now = time.monotonic()
+	source.planes = [_two(source, k, now) for k in ('AAL1', 'DAL22')]
+	assert len({g.segments[0][0][3] for g in source._trailGroups(1280, 800)}) == 1
+
+
+def test_the_head_does_not_hop_when_a_new_fix_lands(monkeypatch):
+	source = _source(0.9)
+	source.o['contrail-variety'] = 0.0
+	real = time.monotonic()
+	clock = [real]
+	monkeypatch.setattr(time, 'monotonic', lambda: clock[0])
+	now = clock[0]
+	row = _two(source, 'AAL1', now)
+	source.planes = [row]
+	head = lambda: list(source._trailGroups(1280, 800))[0].segments[-1][6]
+	before = head()
+	clock[0] += 30.0  # a new poll: the aircraft is 3 px further along than the guess said
+	row = dict(row, path=PATH.replace('0:90:' + str(round(2 + 0 / 15, 2)), '0:90:' + str(round(2 + 0 / 15, 2))) + ';0:90:2.9', seen=clock[0])
+	source.planes = [row]
+	after = head()
+	assert abs(after[0] - before[0]) < 40 and abs(after[1] - before[1]) < 40

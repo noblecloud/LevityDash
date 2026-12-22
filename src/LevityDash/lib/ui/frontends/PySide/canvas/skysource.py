@@ -8,6 +8,7 @@ the own GL context into the scene's background) both build on it. Nothing here i
 import math
 import os
 import time
+import zlib
 
 from PySide6.QtCore import QObject, QTimer
 
@@ -27,7 +28,7 @@ COVER_GAIN = 0.45
 
 DEFAULTS = {
 	'clouds-fps': 0.1, 'clouds-drift': 0.01, 'clouds-clear': 0.15, 'clouds-scale': 0.2, 'clouds-span': 5.0, 'clouds-tilt': 25.0, 'clouds-wisp': 1.3,
-	'clouds-accumulate': 0.3, 'contrail-reach': 40.0, 'contrail-humidity': 0.6, 'contrail-drift': 1.0, 'contrail-fps': 1.5, 'glass-refresh': 300.0,
+	'clouds-accumulate': 0.3, 'contrail-reach': 40.0, 'contrail-humidity': 0.6, 'contrail-drift': 1.0, 'contrail-fps': 1.5, 'contrail-size': 1.35, 'contrail-variety': 1.0, 'glass-refresh': 300.0,
 	'cloud-light-cache': False,  # bake the layers' light into a small volume and read it in the march (rhi backend; much cheaper per frame)
 	'cloud-noise-tile': False,  # read the value noise from the baked noise tile too (needs the light cache; a GPU may prefer the fetch to the hashes, llvmpipe does not)
 	'cloud-realism': 0.0,  # 0..1, needs the light cache: silver-lined edges, glowing interiors, sky occlusion (no air shafts yet: a screen-space pass is planned)
@@ -67,6 +68,15 @@ def ctWidth(age: float, spread: float = 1.0) -> float:
 	"""Half-width scale of a trail's plume in km, `age` seconds after the aircraft (`clouds.frag` `ctWidth`, the same formula). `spread` above 1.1
 	(only supersaturated air, `upperair.look`) lets it widen into a band; below that it stays a thin line however long it lasts."""
 	return 0.004 + 0.0022 * age ** 0.72 * min(spread, 1.0) + max(spread - 1.1, 0.0) * 0.001 * age ** 0.9
+
+#: How far one trail's size and look may stray from the common one at `contrail-variety` 1 (a share either way): each aircraft draws its own number from its name, once.
+TRAIL_SIZE_SPREAD = 0.3
+TRAIL_LIFE_SPREAD = 0.3
+
+
+def trailSeed(key, salt: str = '') -> float:
+	"""A number in -1..1 that belongs to this aircraft (and `salt`, another dimension of it): the same at every frame and in every run, unlike `hash()`."""
+	return (zlib.crc32(f'{key}|{salt}'.encode()) % 20001) / 10000.0 - 1.0
 
 #: Aircraft slots read for contrails.
 SLOTS = 10
@@ -306,10 +316,11 @@ class TrailTrack:
 	`key` is the aircraft (callsign, or the slot when it has none), so a trail keeps its identity when planes are re-ranked into other slots. `points` is
 	`[(t, bearing, distance)]`, oldest first; `chain` is the points thinned so that no two are closer than the strokes' overlap, thinned once as they come
 	(not afresh at each frame), so that which points a trail is drawn through does not change as the oldest ones age out."""
-	__slots__ = ('key', 'row', 'points', 'chain', 'path', 'chainKey', 'chainT', 'heard', 'life')
+	__slots__ = ('key', 'row', 'points', 'chain', 'path', 'chainKey', 'chainT', 'heard', 'life', 'headFix', 'headShown', 'headOffset', 'headT')
 
 	def __init__(self, key):
 		self.key, self.row, self.points, self.chain, self.path = key, None, [], [], None
+		self.headFix, self.headShown, self.headOffset, self.headT = None, None, (0.0, 0.0), 0.0  # the head's smoothing (`SkySource._smoothHead`)
 		self.chainKey, self.chainT, self.heard, self.life = None, None, 0.0, None  # `life`: seconds its trail lasts, once `_trailGroups` has worked it out
 
 	def ingest(self, row: dict, now: float) -> None:
@@ -568,8 +579,8 @@ class SkySource(QObject):
 		tilt = math.radians(max(0.0, min(80.0, self.o['clouds-tilt'])))
 		return (0.0, math.cos(tilt), math.sin(tilt)), (0.0, -math.sin(tilt), math.cos(tilt))
 
-	def _viewCode(self, altitude=None):
-		code = round(self.o['clouds-span'] * 10) * 1000 + max(0.0, min(80.0, self.o['clouds-tilt'])) + 100
+	def _viewCode(self, altitude=None, span=None):
+		code = round((self.o['clouds-span'] if span is None else span) * 10) * 1000 + max(0.0, min(80.0, self.o['clouds-tilt'])) + 100
 		if altitude is not None:
 			code += round(altitude * 10) * 100000
 		return code
@@ -660,6 +671,28 @@ class SkySource(QObject):
 				del self._tracks[key]
 		return list(self._tracks.values())
 
+	#: Seconds a trail's head takes to settle onto a new fix of its aircraft (the guess from the last fix is never quite right, and drew a hop at each poll).
+	HEAD_SETTLE = 6.0
+
+	def _smoothHead(self, track, end, now, driftX, driftY):
+		"""The head of a trail, `end` (age, px), without the hop when the aircraft's next fix lands: the head was extrapolated from the last fix, and at the next one it
+		is put where the aircraft really is. Instead of drawing that jump, the difference at the moment the fix arrives is carried and fades out over `HEAD_SETTLE` seconds."""
+		fix = track.points[-1][0]
+		x, y = end[2]
+		if track.headFix is not None and fix != track.headFix and track.headShown is not None:
+			dt = now - track.headT
+			# where the head was last drawn, carried on by the air's drift since
+			sx, sy = track.headShown[0] + driftX * dt, track.headShown[1] + driftY * dt
+			ox, oy = sx - x, sy - y
+			track.headOffset = (ox, oy) if math.hypot(ox, oy) < 80.0 else (0.0, 0.0)  # (further than that is another aircraft, not a correction)
+		elif track.headT:
+			k = math.exp(-max(0.0, now - track.headT) / self.HEAD_SETTLE)
+			track.headOffset = (track.headOffset[0] * k, track.headOffset[1] * k)
+		track.headFix = fix
+		shown = (x + track.headOffset[0], y + track.headOffset[1])
+		track.headShown, track.headT = shown, now
+		return (end[0], end[1], shown)
+
 	def _trailGroups(self, w, h):
 		"""The same segments grouped by aircraft: `TrailGroup`s, each with the birth (seconds on the trails' noise clock) of every segment's older end
 		and the speed the trail's air drifts at on screen. A trail is a rigid shape that slides: what a cache of it needs to know (`skydriver`).
@@ -687,8 +720,11 @@ class SkySource(QObject):
 		# `contrail`): a butt-capped stroke leaves a gap on the outside of a bend and a doubled wedge on the inside, which drew as a tick
 		# at every joint. So a segment is never shorter than twice that, and its stroke runs CROSSFADE past each joint (the trail's own
 		# two ends stay as they are: `data3.w` flags them).
-		ext = CROSSFADE / span * h * CONTRAIL_DIST
-		geometry = (w, h, span, self.o['contrail-reach'], round(self.facing, 2), self.o.get('clouds-tilt'))
+		baseSize = max(0.3, float(self.o.get('contrail-size', 1.0)))
+		variety = max(0.0, min(1.0, float(self.o.get('contrail-variety', 1.0))))
+		widest = baseSize * (1.0 + TRAIL_SIZE_SPREAD * variety)  # the biggest a trail is drawn: the chain's points are thinned for that, so any trail's strokes overlap
+		ext = CROSSFADE / span * h * CONTRAIL_DIST * widest
+		geometry = (w, h, span, self.o['contrail-reach'], round(self.facing, 2), self.o.get('clouds-tilt'), baseSize, variety)
 		packedTypes, (low, mid, high, storm) = self._types(1)  # the same for every segment of the frame
 		# `_toWindow` with the frame's constants worked out once (it ran per point per frame, its view matrix and all).
 		_, up = self._view()
@@ -708,11 +744,20 @@ class SkySource(QObject):
 			# Upper-air weather (lib/upperair.py) sets how long this trail lasts and how fluffy it is; a flight's own
 			# altitude picks its level, and its type and heading nudge the humidity so flights are not twins.
 			# Without the data (offline, not yet fetched) `contrail-humidity` stands in, crisp and fixed.
-			jitter = (hash((str(plane.get('type') or ''), round((_number(plane.get('heading')) or 0.0) / 15.0))) % 2001) / 1000.0 - 1.0
+			# (Its own number counts most: the type and heading alone made every airliner on a heading the same trail.)
+			jitter = max(-1.0, min(1.0, 0.35 * (zlib.crc32(f'{plane.get("type") or ""}|{round((_number(plane.get("heading")) or 0.0) / 15.0)}'.encode()) % 2001 / 1000.0 - 1.0)
+			                       + 1.3 * variety * trailSeed(track.key, 'humidity')))
 			trail = upperair.look(self.air, altitude * 1000.0, jitter)
 			if trail is None:
 				trail = upperair.Look(min(upperair.MAX_LIFE, persistence(altitude, self.o['contrail-humidity'])), 0.3, spreadFrom(self.o['contrail-humidity']))
 			life, fluff, spreadBy = trail.life, trail.fluff, trail.spread
+			life = min(upperair.MAX_LIFE, life * (1.0 + TRAIL_LIFE_SPREAD * variety * trailSeed(track.key, 'life')))
+			fluff = max(0.0, min(1.0, fluff + 0.25 * variety * trailSeed(track.key, 'fluff')))
+			# This trail's size: the window's span is what the shader sizes a trail by (`CTK`), so a bigger trail is a smaller span in its own view code.
+			sizeT = baseSize * (1.0 + TRAIL_SIZE_SPREAD * variety * trailSeed(track.key, 'size'))
+			span10 = max(10, round(span * 10.0 / sizeT))
+			dist = CONTRAIL_DIST * span * 10.0 / span10  # the share of a window kilometre a trail kilometre is, as the shader will have it
+			trailExt = CROSSFADE / span * h * dist
 			track.life = life
 			if life <= 0 or altitude < 6.0:
 				continue
@@ -739,15 +784,17 @@ class SkySource(QObject):
 				_, up = self._view()
 				hx, hy = end[2]
 				end = (end[0], 0.0, (hx + ahead * math.sin(rel) / span * h, hy - ahead * math.cos(rel) * up[2] / span * h))
+			if not ghost:
+				end = self._smoothHead(track, end, now, dx / span * h, -dz / span * h)
 			spreadQ = 0.6 + 0.3 * min(9, max(0, round((spreadBy - 0.6) / 0.3)))  # what the shader is told
 			# A trail with no stroke anywhere near the window is not built at all (the driver would drop it: it draws nothing). Nearest a stroke can reach
 			# is its widest, at the end of its life.
-			reach = 2.0 * (span_m / 1000 * 0.4 + 0.00035 * life + 3.4 * ctWidth(life, spreadQ)) / span * h * CONTRAIL_DIST + 4.0 + 2.0 * ext
+			reach = 2.0 * (span_m / 1000 * 0.4 + 0.00035 * life + 3.4 * ctWidth(life, spreadQ)) / span * h * dist + 4.0 + 2.0 * trailExt
 			xs, ys = [p[2][0] for p in pixels] + [end[2][0]], [p[2][1] for p in pixels] + [end[2][1]]
 			if max(xs) < -reach or min(xs) > w + reach or max(ys) < -reach or min(ys) > h + reach:
 				continue
 			kept = pixels
-			if len(kept) > 1 and math.hypot(end[2][0] - kept[-1][2][0], end[2][1] - kept[-1][2][1]) < 2.0 * ext:
+			if len(kept) > 1 and math.hypot(end[2][0] - kept[-1][2][0], end[2][1] - kept[-1][2][1]) < 2.0 * trailExt:
 				kept = kept[:-1]
 			kept = kept + [end]
 			cutT = track.chain[-2][0] if len(track.chain) >= 3 else None
@@ -771,13 +818,13 @@ class SkySource(QObject):
 				slope = (ageB - ageA) / length  # seconds per pixel, older towards b
 				trueSlope = (trueB - ageA) / length
 				if not head:
-					a = (a[0] + ux * ext, a[1] + uy * ext)
-					ageA = max(0.0, ageA - slope * ext)
+					a = (a[0] + ux * trailExt, a[1] + uy * trailExt)
+					ageA = max(0.0, ageA - slope * trailExt)
 				if not tail:
-					b = (b[0] - ux * ext, b[1] - uy * ext)
-					ageB = ageB + slope * ext
-					trueB = trueB + trueSlope * ext
-				d1 = (w, h, min(4095, round(ageA)) * 4096 + min(4095, round(ageB)), self._viewCode(min(13.5, max(7.0, altitude))))
+					b = (b[0] - ux * trailExt, b[1] - uy * trailExt)
+					ageB = ageB + slope * trailExt
+					trueB = trueB + trueSlope * trailExt
+				d1 = (w, h, min(4095, round(ageA)) * 4096 + min(4095, round(ageB)), self._viewCode(min(13.5, max(7.0, altitude)), span10 / 10.0))
 				d2 = (math.radians(((self.sunAz - self.facing) + 180.0) % 360.0 - 180.0), math.radians(self.inputs.get('sun') or 0.0), windRad,
 					min(upperair.MAX_LIFE, round(life)) * 10000 + round(fluff * 9) * 1000 + min(9, max(0, round((spreadBy - 0.6) / 0.3))) * 100
 					+ min(90, round(min(3.0, wind * self.o['contrail-drift']) * 30)))
@@ -785,7 +832,7 @@ class SkySource(QObject):
 				fadeA, fadeB = round((1.0 - soft(ageA)) * 100), round((1.0 - soft(trueB)) * 100)  # how much opacity each end gives up, in hundredths
 				d3 = (low, mid, high, storm + 2.0 * (int(head) + 2 * int(tail)) + 16.0 * (101 * fadeA + fadeB))
 				d4 = (packed + 1000 * min(engines, 8) + 10000 * round(span_m), pack(a), pack(b), noiseNow)
-				width = (span_m / 1000 * 0.4 + 0.00035 * ageB + 3.4 * ctWidth(ageB, spreadQ)) / span * h * CONTRAIL_DIST  # half width: the plume's reach (clouds.frag ctWidth)
+				width = (span_m / 1000 * 0.4 + 0.00035 * ageB + 3.4 * ctWidth(ageB, spreadQ)) / span * h * dist  # half width: the plume's reach (clouds.frag ctWidth)
 				group.segments.append((d1, d2, d3, d4, max(6.0, width * 2.0 + 4.0), a, b))
 				group.births.append(birth)
 			if group.segments:

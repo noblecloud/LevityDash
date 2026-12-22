@@ -52,6 +52,8 @@ liveUpdateTimedeltas = true
 # clouds-scale = 0.5
 # contrails = true
 # contrail-reach = 40
+# contrail-size = 1.35  # how big trails are drawn (1 = the old size); each aircraft then varies its own by contrail-variety
+# contrail-variety = 1.0  # 0..1, how much trails differ in size, life and fluff from one aircraft to the next (0: all alike)
 # contrail-humidity = 0.6  # fallback only: real upper-air weather sets each trail's life and fluff
 
 [QtOptions]
