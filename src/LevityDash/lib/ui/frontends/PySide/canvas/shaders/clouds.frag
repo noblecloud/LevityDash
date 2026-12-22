@@ -106,6 +106,21 @@ QC_INCLUDE "customfrag.glsl"
 #ifndef Q_AMB
 #define Q_AMB 1.0            // multiplier of the sky light inside clouds: lower = darker shadow sides, more light-to-shadow contrast
 #endif
+#ifndef Q_HYB_FINE
+#define Q_HYB_FINE 0.55     // strength of the fine chunks of Q_HYB (they read as fur when too strong)
+#endif
+#ifndef Q_HYB_CREASE
+#define Q_HYB_CREASE 0.17   // how dark the creases between the folds get inside the body (too much reads as splotches)
+#endif
+#ifndef Q_HYB_FOLD
+#define Q_HYB_FOLD 0.16     // how deep the big soft folds carve
+#endif
+#ifndef Q_MOT_V
+#define Q_MOT_V 0.2
+#endif
+#ifndef Q_MOT_W
+#define Q_MOT_W vec4(0.15, 0.2, 0.25, 0.2)   // weights of the five mottling scales of Q_HYB (big .. small)
+#endif
 #ifndef Q_NATURAL
 #define Q_NATURAL 1.0        // >0: Perlin-Worley base, curl-like warp and an edge-weighted Worley carve for cumulus (strength; 0 = the old value-noise build)
 #endif
@@ -662,11 +677,15 @@ float density(vec3 p, Layer L, bool cheap) {
                 vec3 qf = qh + (vec3(gnoise(q * 3.1 + 5.0), gnoise(q * 3.1 + 41.0), gnoise(q * 3.1 + 77.0)) * 2.0 - 1.0) * 0.1;
                 float f3 = smoothstep(0.25, 0.8, worley(qf * Q_HYB_FREQ * 2.1 + 9.1) * 0.65 + worley(qf * Q_HYB_FREQ * 3.7 + 2.3) * 0.35);
                 float shellH = 1.0 - smoothstep(0.1, 0.7, d);
-                d = remap(d, (1.0 - f1) * 0.16 * min(Q_HYB, 1.5), 1.0, 0.0, 1.0);
+                d = remap(d, (1.0 - f1) * Q_HYB_FOLD * min(Q_HYB, 1.5), 1.0, 0.0, 1.0);
                 d = remap(d, (1.0 - f2) * 0.3 * shellH * min(Q_HYB, 1.5), 1.0, 0.0, 1.0);
-                d *= mix(1.0 - 0.55 * min(Q_HYB, 1.0), 1.0, f3);  // the chunk texture, across body and edge alike
+                d *= mix(1.0 - Q_HYB_FINE * min(Q_HYB, 1.0), 1.0, f3);  // the chunk texture, across body and edge alike
                 float fold = smoothstep(0.25, 0.75, gnoise(qh * 0.8 + 21.0));
-                TEXV = mix(1.0 - 0.17 * min(Q_HYB, 1.0) * mix(0.3, 1.0, fold), 1.0, smoothstep(0.1, 0.9, f1 * 0.55 + f2 * 0.3 + f3 * 0.15));
+                // Mottling from five scales at once, the big ones weak and the small ones many: no single splotch size dominates.
+                float f4 = smoothstep(0.3, 0.8, worley(qf * Q_HYB_FREQ * 5.0 + 4.7));
+                float f5 = smoothstep(0.3, 0.8, worley(qf * Q_HYB_FREQ * 8.5 + 13.3));
+                float mot = f1 * Q_MOT_W.x + f2 * Q_MOT_W.y + f3 * Q_MOT_W.z + f4 * Q_MOT_W.w + f5 * Q_MOT_V;
+                TEXV = mix(1.0 - Q_HYB_CREASE * min(Q_HYB, 1.0) * mix(0.4, 1.0, fold), 1.0, smoothstep(0.15, 0.85, mot / (Q_MOT_W.x + Q_MOT_W.y + Q_MOT_W.z + Q_MOT_W.w + Q_MOT_V)));
             }
         }
 #endif
