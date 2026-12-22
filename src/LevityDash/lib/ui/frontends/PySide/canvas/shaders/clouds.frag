@@ -561,7 +561,12 @@ float density(vec3 p, Layer L, bool cheap) {
             if (Q_EDGE > 0.0) d *= smoothstep(0.015, 0.015 + 0.16 * Q_EDGE, d);
             if (Q_BODY > 0.0) {
                 float bt = worley(qw * Q_BODY_FREQ + 2.9) * 0.7 + worley(qw * Q_BODY_FREQ * 2.3 + 8.3) * 0.3;
-                d *= mix(1.0 - 0.8 * min(Q_BODY, 1.0), 1.0, smoothstep(0.35, 0.8, bt));
+                // The fine puffs live on the surface shell and fade in the thick heart; a few big lobes carry the shape there, so the
+                // light (self-shadow, relief) shades bulges and the lit tops carry the grain instead of one even speckle.
+                float shell = 1.0 - smoothstep(0.3, 0.95, d);
+                float amp = min(Q_BODY, 1.0) * (0.25 + 0.75 * shell);
+                d *= mix(1.0 - 0.85 * amp, 1.0, smoothstep(0.35, 0.8, bt));
+                d *= mix(1.0 - 0.45 * min(Q_BODY, 1.0), 1.0, smoothstep(0.3, 0.75, worley(qw * 1.7 + 5.0)));
             }
         }
 #else
