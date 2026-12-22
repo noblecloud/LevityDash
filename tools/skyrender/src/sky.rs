@@ -808,10 +808,15 @@ impl Engine {
     /// Keep `rgba` (premultiplied RGBA8, w x h) as the ground the frames are composited over (scaled to the frame with the sampler if it differs).
     pub fn set_ground(&mut self, w: u32, h: u32, rgba: &[u8]) {
         use wgpu::TextureUsages as U;
-        let (t, v) = mk_tex(&self.dev, w, h, U::TEXTURE_BINDING | U::COPY_DST);
+        // The ground changes whenever the backdrop does (new stars, a sky gradient moving with the sun): same size means the same texture, written again,
+        // not a new one made and the old freed each time.
+        if self.ground.as_ref().map(|g| (g.w, g.h)) != Some((w, h)) {
+            let (t, v) = mk_tex(&self.dev, w, h, U::TEXTURE_BINDING | U::COPY_DST);
+            self.ground = Some(Tex { w, h, t, v });
+        }
+        let t = self.ground.as_ref().unwrap().t.clone();
         self.queue.write_texture(wgpu::TexelCopyTextureInfo { texture: &t, mip_level: 0, origin: wgpu::Origin3d::ZERO, aspect: wgpu::TextureAspect::All }, rgba,
             wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(w * 4), rows_per_image: Some(h) }, wgpu::Extent3d { width: w, height: h, depth_or_array_layers: 1 });
-        self.ground = Some(Tex { w, h, t, v });
     }
 
     fn blit_pipes(&mut self) -> Arc<Blit> {
