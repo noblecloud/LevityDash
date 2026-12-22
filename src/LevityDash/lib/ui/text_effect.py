@@ -10,6 +10,8 @@ Styles:
 - ``bevel``: the letters have a chamfered edge, lit on the side toward the light and dark on the other.
 - ``extrude``: solid 3D letters: the face is extruded away from the light, with a darker side.
 - ``goo``: gooey letters: the gaps between neighbouring letters fill in with rounded blobs where they are close.
+- ``readable``: a soft halo, opposite to the ink (dark round light letters, light round dark ones), as strong as the sky
+  behind the label needs it: none where the letters already stand out, full where they match it (`lib/ui/readability.py`).
 
 Written as a style name, a style and a depth (``shadow 0.08``), or a mapping::
 
@@ -48,9 +50,9 @@ from typing import Any, Optional
 
 __all__ = ['BLUR_SHAPES', 'GOO_MODELS', 'GOO_SHADINGS', 'STYLES', 'DEFAULT_DEPTH', 'TextEffect', 'parse', 'parseAll']
 
-STYLES = ('none', 'shadow', 'emboss', 'deboss', 'bevel', 'extrude', 'goo')
+STYLES = ('none', 'shadow', 'emboss', 'deboss', 'bevel', 'extrude', 'goo', 'readable')
 #: How far each style reaches, as a share of the text's height.
-DEFAULT_DEPTH = {'shadow': 0.07, 'emboss': 0.03, 'deboss': 0.03, 'bevel': 0.035, 'extrude': 0.14, 'goo': 0.06}
+DEFAULT_DEPTH = {'shadow': 0.07, 'emboss': 0.03, 'deboss': 0.03, 'bevel': 0.035, 'extrude': 0.14, 'goo': 0.06, 'readable': 0.06}
 DEFAULT_SOFTNESS = 0.05
 #: The kernels the goo's finish blur can use.
 BLUR_SHAPES = ('box', 'tent', 'gaussian', 'exponential')
