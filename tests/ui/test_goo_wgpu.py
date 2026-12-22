@@ -41,3 +41,43 @@ def test_wgpu(dashboard, effects):
 	shadow = any(e['style'] == 'shadow' for e in effects)
 	assert diff.max() <= (8 if shadow else 2)
 	assert diff.mean() < (0.3 if shadow else 0.02)
+
+
+def _pixels_q(pixmap):
+	return _pixels(pixmap)
+
+
+def test_melt_frames_on_the_gpu_match_the_cpu(dashboard):
+	"""A change animation's shapes (field + finish) and its lit frames come from the GPU and look like the CPU's."""
+	from PySide6.QtGui import QTransform
+	from LevityDash.lib.ui.frontends.PySide.Modules import Panel
+	from LevityDash.lib.ui.frontends.PySide.Modules.Displays.DateTime import ClockComponent
+	from LevityDash.lib.ui.frontends.PySide.Modules.Displays.Text import Text
+	effects = [{'style': 'goo', 'spread': 0.012, 'gloss': 0.4}, {'style': 'bevel'}, {'style': 'shadow'}]
+	box = Panel(parent=dashboard.scene.base, geometry={'x': '0%', 'y': '0%', 'width': '80%', 'height': '60%'})
+	text = ClockComponent(box, format='%-I:%M', **{'text-effect': effects}).textBox
+	Text.updateTransform.__wrapped__(text, updatePath=True, reason='test')
+	layer = next(l for l in text._effectLayers if l.effect is not None and l.effect.style == 'goo')
+	old = layer.silhouette(text.path())
+	new = layer.silhouette(QTransform().translate(old.boundingRect().width() * 0.2, 0).map(text.path()))
+	googpu.enable(False)
+	cpu, _ = layer.gooTransition(old, new, 8, 0.09, 'goo')
+	googpu.enable()
+	assert googpu.available()
+	gpu, ctx = layer.gooTransition(old, new, 8, 0.09, 'goo')
+	calls = []
+	real = googpu.lightImage
+	googpu.lightImage = lambda *a: calls.append(1) or real(*a)
+	blobs = []
+	realBlob = googpu.blobArray
+	googpu.blobArray = lambda *a: blobs.append(1) or realBlob(*a)
+	try:
+		pictures = {i: gpu(i) for i in (0, 3, 7)}
+	finally:
+		googpu.lightImage, googpu.blobArray = real, realBlob
+	assert len(calls) == 3 and len(blobs) == 2, (calls, blobs)
+	for i in (0, 3, 7):
+		a, b = _pixels(cpu(i)), _pixels(pictures[i])
+		diff = np.abs(a - b)
+		print(f'\nframe {i}: diff max {diff.max()} mean {diff.mean():.4f}')
+		assert diff.mean() < 0.5, f'frame {i}: mean {diff.mean():.3f}'

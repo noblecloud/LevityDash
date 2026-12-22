@@ -66,6 +66,14 @@ def enabled() -> bool:
 	return _on and not _off and not _failed
 
 
+def usable() -> bool:
+	"""Whether a look this module can make would go to the GPU, without making the engine (the wgpu one is made by the
+	first worker that renders): on, not failed, and a backend that works off the GUI thread or is already up."""
+	if not enabled():
+		return False
+	return backend() == 'wgpu' or _engine is not None
+
+
 VERTEX = """#version 410 core
 void main() {
     vec2 p = vec2((gl_VertexID << 1) & 2, gl_VertexID & 2);
@@ -777,3 +785,57 @@ def _light(e, layer, ctx, blobTex):
 	       'uInk': (ink.redF(), ink.greenF(), ink.blueF()), 'uLight': tuple(params[0:4]), 'uLook': tuple(params[4:8]),
 	       'uMix': float(params[8]), 'uTone': tone, 'uTint': tint, 'uShadowColour': sc, 'uCastScale': float(castScale), 'uAlpha': float(alpha)}, linear=('uCast',))
 	return e.read(out)
+
+
+def blobArray(layer, ctx, letters):
+	"""The finished blob (field and finish) of a letters mask as a float32 array, from the GPU: what a change animation's
+	`Morph` starts from. None when the look or the engine is not up to it (the CPU makes it)."""
+	if backend() != 'wgpu' or not eligible(ctx.effect, ctx.bevel) or not available():
+		return None
+	global _failed
+	from LevityDash.lib.ui import goonative
+	from scipy.ndimage import label
+	try:
+		effect, px = ctx.effect, ctx.px
+		erode = effect.erode * px
+		solid = letters > 0.5
+		core = solid & (goonative.edt(solid) > erode)
+		parts, count = label(core, structure=np.ones((3, 3), bool))
+		e = _engine
+		e.begin()
+		try:
+			tex = _shape(e, ctx, letters, parts, count, erode)
+			return e.read_float(tex)
+		finally:
+			e.end()
+	except _TooBig:
+		return None
+	except Exception:  # noqa: BLE001
+		import logging
+		logging.getLogger(__name__).warning('goo shape on the GPU failed, using the CPU', exc_info=True)
+		_failed = True
+		return None
+
+
+def lightImage(layer, ctx, blob):
+	"""A QImage of a finished blob (float32 array at `ctx`'s size, one source pixel per output pixel) lit, shadowed and
+	composed on the GPU, or None."""
+	if backend() != 'wgpu' or not eligible(ctx.effect, ctx.bevel) or not available():
+		return None
+	global _failed
+	try:
+		e = _engine
+		e.begin()
+		try:
+			tex = e.upload('blob-in', np.ascontiguousarray(blob, np.float32))
+			rgba = _light(e, layer, ctx, tex)
+		finally:
+			e.end()
+		return _image(rgba, ctx)
+	except _TooBig:
+		return None
+	except Exception:  # noqa: BLE001
+		import logging
+		logging.getLogger(__name__).warning('goo light on the GPU failed, using the CPU', exc_info=True)
+		_failed = True
+		return None

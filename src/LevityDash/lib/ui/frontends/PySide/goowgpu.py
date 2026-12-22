@@ -521,6 +521,20 @@ class Engine:
 		buffer.unmap()
 		return np.ascontiguousarray(raw.reshape(h, row)[:, :w * 4].reshape(h, w, 4))
 
+	def read_float(self, target) -> np.ndarray:
+		"""The red channel of a float target (H x W float32), after submitting everything recorded."""
+		wgpu = self.wgpu
+		w, h = target.w, target.h
+		row = (w * 16 + 255) // 256 * 256
+		buffer = self.device.create_buffer(size=row * h, usage=wgpu.BufferUsage.COPY_DST | wgpu.BufferUsage.MAP_READ)
+		self.encoder.copy_texture_to_buffer({'texture': target.texture},
+		                                    {'buffer': buffer, 'offset': 0, 'bytes_per_row': row, 'rows_per_image': h}, (w, h, 1))
+		self.submit()
+		buffer.map_sync(wgpu.MapMode.READ)
+		raw = np.frombuffer(buffer.read_mapped(copy=True), np.uint8)
+		buffer.unmap()
+		return np.ascontiguousarray(raw.reshape(h, row)[:, :w * 16].view(np.float32).reshape(h, w, 4)[..., 0])
+
 	def close(self) -> None:
 		with self.lock:
 			self.targets.clear()

@@ -436,7 +436,10 @@ def _land() -> None:
 				layer._build_goo(path, h, None)
 				layer._disposeStale()
 				continue
-			shown = layer._gooItem(ctx, layer._gooPixmap(ctx, made[0]), layer.item)
+			if isinstance(made, QImage):   # the GPU's picture (googpu), made on the worker
+				shown = layer._gooItem(ctx, QPixmap.fromImage(made), layer.item)
+			else:
+				shown = layer._gooItem(ctx, layer._gooPixmap(ctx, made[0]), layer.item)
 			layer.children.append(shown)
 			layer._disposeStale()
 			layer._hover = None
@@ -642,7 +645,7 @@ class TextEffectLayer:
 		# never freezes the window); the old picture stays up until the new one lands.
 		lazy = (effect is not None and effect.style == 'goo' and not effect.wobble and effect.hover <= 0 and ASYNC_GOO
 		        and (getattr(item, '_changePending', False) or getattr(item, '_effectAsync', False)) and bool(self.children)
-		        and not self._gpuGoo())   # the GPU makes it in a few ms on this thread
+		        and not self._gpuGooHere())   # the OpenGL path makes it in a few ms on this thread; wgpu's still goes to a worker
 		self.clear(keep=lazy)
 		_layers.discard(self)
 		_wobblers.discard(self)
@@ -669,7 +672,7 @@ class TextEffectLayer:
 		dots = None
 		if effect.style == 'goo' and effect.orbit > 0 and not effect.wobble and effect.hover <= 0:
 			dots = _colonDots(path, h)   # the nodules are drawn over the still, which keeps the dots
-		if effect.style == 'goo' and not effect.wobble and effect.hover <= 0 and (getattr(item, '_changePending', False) or getattr(item, '_effectAsync', False)) and ASYNC_GOO and not self._gpuGoo():
+		if effect.style == 'goo' and not effect.wobble and effect.hover <= 0 and (getattr(item, '_changePending', False) or getattr(item, '_effectAsync', False)) and ASYNC_GOO and not self._gpuGooHere():
 			self._build_goo_async(path, h, light)
 		elif self._thermal is not None and self._thermal.solid is not None:
 			self._buildThermalSolid(path, h)   # cut ice: its own picture, not the bevel's strips
@@ -921,7 +924,12 @@ class TextEffectLayer:
 		if self.effect is None or self.effect.style != 'goo' or not googpu.enabled() or (self._thermal is not None and self._thermal.overlay):
 			return False   # a frosted goo is drawn on the CPU (thermal_overlay.py); hot wax is the plain goo with other numbers
 		bevel = self._gooParts(self.effect)[0]
-		return googpu.eligible(self.effect, bevel) and googpu.available()
+		return googpu.eligible(self.effect, bevel) and googpu.usable()
+
+	def _gpuGooHere(self) -> bool:
+		"""The GPU makes this goo on the GUI thread (the OpenGL engine only works there); the wgpu one is given to a worker."""
+		from LevityDash.lib.ui.frontends.PySide import googpu
+		return self._gpuGoo() and googpu.backend() == 'gl'
 
 	def _build_goo_async(self, path: QPainterPath, h: float, light: lightlib.Light) -> None:
 		"""`_build_goo` for a still goo while a change animation is about to cover it: the item is hidden for the length
@@ -933,13 +941,20 @@ class TextEffectLayer:
 		ctx = self._gooContext(path, h)
 		self._asyncGeneration = generation = getattr(self, '_asyncGeneration', 0) + 1
 
+		gpu = self._gpuGoo()
+
 		def work():
 			try:
-				letters = ctx.mask(path)
-				shape = _gooField(letters, effect, ctx.px) if effect.model == 'field' else _gooRamp(letters, effect, ctx.px)
-				blob, core = shape(0.0)
-				blob = self._gooFinish(ctx, blob, core)
-				made = self._gooArrays(ctx, blob, False)
+				made = None
+				if gpu:   # the wgpu engine makes the whole picture on this worker (googpu.py); None: this look is the CPU's
+					from LevityDash.lib.ui.frontends.PySide import googpu
+					made = googpu.renderImage(self, ctx, path)
+				if made is None:
+					letters = ctx.mask(path)
+					shape = _gooField(letters, effect, ctx.px) if effect.model == 'field' else _gooRamp(letters, effect, ctx.px)
+					blob, core = shape(0.0)
+					blob = self._gooFinish(ctx, blob, core)
+					made = self._gooArrays(ctx, blob, False)
 			except Exception:  # noqa: BLE001 - the picture is then made on the GUI thread
 				made = None
 			_landed.append((weakref.ref(self), generation, ctx, path, h, made))
@@ -1198,8 +1213,15 @@ class TextEffectLayer:
 		h = max(new.boundingRect().height(), old.boundingRect().height(), 1e-6)
 		ctx = self._gooContext(new, h, extra=old, supersample=1, maxPixels=TRANSITION_PIXELS)
 
+		gpu = self._gpuGoo()   # the wgpu engine makes the shapes and the lit frames on the workers (googpu.py)
+
 		def shaped(path):
 			letters = ctx.mask(path)
+			if gpu:
+				from LevityDash.lib.ui.frontends.PySide import googpu
+				blob = googpu.blobArray(self, ctx, letters)
+				if blob is not None:
+					return blob
 			shape = _gooField(letters, effect, ctx.px) if effect.model == 'field' else _gooRamp(letters, effect, ctx.px)
 			blob, core = shape(0.0)
 			return self._gooFinish(ctx, blob, core)
@@ -1225,20 +1247,31 @@ class TextEffectLayer:
 			frame = baked.get(i)
 			if frame is None:
 				blob = getShapes().shape(i / (frames - 1))
-				frame = baked[i] = self._gooBake(ctx, blob) or blob
+				frame = baked[i] = blob if gpu else (self._gooBake(ctx, blob) or blob)
 			return frame
 
 		def arrays(i: int):
 			"""Frame i as arrays (`_gooArrays`), for a worker thread; `picture.pixmaps(arrays)` finishes it on the GUI thread."""
-			return self._gooArrays(ctx, bake(i), split=split)
+			import numpy as np
+			frame = bake(i)
+			if gpu and not split and isinstance(frame, np.ndarray):
+				from LevityDash.lib.ui.frontends.PySide import googpu
+				image = googpu.lightImage(self, ctx, frame)
+				if image is not None:
+					return image, None   # lit and composed on the GPU: a QImage, which `pixmaps` turns into a pixmap
+			return self._gooArrays(ctx, frame, split=split)
 
 		def picture(i: int):
 			body, ground = arrays(i)
+			if isinstance(body, QImage):
+				return QPixmap.fromImage(body)
 			body = self._gooPixmap(ctx, body)
 			return (body, self._gooPixmap(ctx, ground)) if split else body
 
 		def pixmaps(made):
 			body, ground = made
+			if isinstance(body, QImage):
+				return QPixmap.fromImage(body)
 			body = self._gooPixmap(ctx, body)
 			return (body, self._gooPixmap(ctx, ground)) if ground is not None else body
 
