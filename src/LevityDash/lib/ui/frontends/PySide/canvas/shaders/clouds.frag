@@ -109,6 +109,12 @@ QC_INCLUDE "customfrag.glsl"
 #ifndef Q_FINE_TOP
 #define Q_FINE_TOP 0.0   // with Q_NAT=2: strength of the fine solid-clump texture laid over the billows
 #endif
+#ifndef Q_BUMP
+#define Q_BUMP 0.0    // lobes that displace the cumulus surface (needs Q_TALL for the height); 1.0 = full
+#endif
+#ifndef Q_STEEP
+#define Q_STEEP 10.0  // with Q_BUMP: how steeply density rises just inside the surface
+#endif
 #ifndef Q_TALL
 #define Q_TALL 0.0   // tall stacked-billow cumulus (1.2 is about a third taller); for side-on views
 #endif
@@ -598,6 +604,18 @@ float density(vec3 p, Layer L, bool cheap) {
             hmax = pow(cov, 0.6) * mix(0.55, 1.0, smoothstep(0.25, 0.75, fbm(vec3(p.xz * 0.06 + L.offset, 9.0), 2)));
             hmax *= Q_TALL * (0.5 + 0.38 * heap + 0.12 * sub) * mix(0.6, 1.0, smoothstep(0.2, 0.9, cov));
         }
+        float bumpTex = 1.0;
+        if (Q_BUMP > 0.0) {
+            // Lobes that move the surface itself (not only the density inside it): three sizes of round dome on the height, so each heap is a real
+            // bump with a valley between, then a steep rise of density just inside so light stops at the surface and every lobe shades itself.
+            float b1 = worley(q * 0.9 + vec3(1.7, 0.0, 3.1));
+            float b2 = worley(q * 2.4 + vec3(5.3, 2.0, 0.7));
+            float b3 = worley(q * 6.0 + vec3(9.1, 4.0, 6.3));
+            b1 = sqrt(clamp(b1 * (2.0 - b1), 0.0, 1.0)); b2 = sqrt(clamp(b2 * (2.0 - b2), 0.0, 1.0)); b3 = sqrt(clamp(b3 * (2.0 - b3), 0.0, 1.0));
+            float bump = b1 * 0.5 + b2 * 0.32 + b3 * 0.18;
+            hmax += (bump - 0.62) * Q_BUMP * 0.9;
+            bumpTex = mix(1.0 - 0.35 * min(Q_BUMP, 1.0), 1.0, smoothstep(0.3, 0.7, bump));
+        }
         float wisp = WISP;
         // A thin veil around each mass: an inflated dome filled with wind-stretched streaks. Low density,
         // so it reads as translucent wisps torn off the edges rather than more solid cloud.
@@ -617,8 +635,9 @@ float density(vec3 p, Layer L, bool cheap) {
             veil = veilShape * smoothstep(0.55, 0.8, streak) * 0.07 * wisp;
 #endif
         }
-        d = clamp((hmax - hb) * 4.0, 0.0, 1.0) * smoothstep(0.0, 0.05, hb);
+        d = clamp((hmax - hb) * (Q_BUMP > 0.0 ? Q_STEEP : 4.0), 0.0, 1.0) * smoothstep(0.0, 0.05, hb);
         if (d <= 0.0) return veil;
+        TEXV = bumpTex;
 #if Q_NAT == 2
         // Billows at several sizes, each carving only where the one above left a thin shell, so the outline and the body share one structure:
         // big lobes, then mid billows on their surfaces, then small ones on those, and a faint fine grain on the thinnest edge only.
@@ -717,7 +736,7 @@ float density(vec3 p, Layer L, bool cheap) {
                 float f4 = smoothstep(0.3, 0.8, worley(qf * Q_HYB_FREQ * 5.0 + 4.7));
                 float f5 = smoothstep(0.3, 0.8, worley(qf * Q_HYB_FREQ * 8.5 + 13.3));
                 float mot = f1 * Q_MOT_W.x + f2 * Q_MOT_W.y + f3 * Q_MOT_W.z + f4 * Q_MOT_W.w + f5 * Q_MOT_V;
-                TEXV = mix(1.0 - Q_HYB_CREASE * min(Q_HYB, 1.0) * mix(0.4, 1.0, fold), 1.0, smoothstep(0.15, 0.85, mot / (Q_MOT_W.x + Q_MOT_W.y + Q_MOT_W.z + Q_MOT_W.w + Q_MOT_V)));
+                TEXV = bumpTex * mix(1.0 - Q_HYB_CREASE * min(Q_HYB, 1.0) * mix(0.4, 1.0, fold), 1.0, smoothstep(0.15, 0.85, mot / (Q_MOT_W.x + Q_MOT_W.y + Q_MOT_W.z + Q_MOT_W.w + Q_MOT_V)));
             }
         }
 #endif
