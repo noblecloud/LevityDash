@@ -103,6 +103,9 @@ QC_INCLUDE "customfrag.glsl"
 #ifndef Q_HYB_FREQ
 #define Q_HYB_FREQ 4.2      // size of the middle folds of Q_HYB (lower = bigger); the fine chunks are about 2x and 3.7x this
 #endif
+#ifndef Q_AMB
+#define Q_AMB 1.0            // multiplier of the sky light inside clouds: lower = darker shadow sides, more light-to-shadow contrast
+#endif
 #ifndef Q_NATURAL
 #define Q_NATURAL 1.0        // >0: Perlin-Worley base, curl-like warp and an edge-weighted Worley carve for cumulus (strength; 0 = the old value-noise build)
 #endif
@@ -959,7 +962,7 @@ vec3 march(vec3 rd, Layer L, int steps, float mu, vec3 sunDir, vec3 sunCol, vec3
                 occ = mix(0.6, 1.0, exp(-dB * 1.4));  // a soft dimming: at 0.28 the folds read as dark cuts (Neal, 12-06)
                 Ls *= mix(0.85, 1.08, occ);
             }
-            vec3 amb = mix(ambBot, ambTop, h) * (0.55 + 0.45 * h) * mix(0.75, 1.0, L.grey) * occ;
+            vec3 amb = mix(ambBot, ambTop, h) * (0.55 + 0.45 * h) * mix(0.75, 1.0, L.grey) * occ * Q_AMB;
             if (useCache && R_OCCL > 0.0) amb *= mix(1.0, 0.7 + 0.3 * cv.g, R_OCCL);  // cloud overhead blocks the sky's own light
             if (useCache && R_BOUNCE > 0.0) {
                 // The ground's bounce: sunlit earth lights the underside of the cloud with its own warm grey-green, where nothing
