@@ -106,6 +106,9 @@ QC_INCLUDE "customfrag.glsl"
 #ifndef Q_AMB
 #define Q_AMB 1.0            // multiplier of the sky light inside clouds: lower = darker shadow sides, more light-to-shadow contrast
 #endif
+#ifndef Q_FINE_TOP
+#define Q_FINE_TOP 0.0   // with Q_NAT=2: strength of the fine solid-clump texture laid over the billows
+#endif
 #ifndef Q_TALL
 #define Q_TALL 0.0   // tall stacked-billow cumulus (1.2 is about a third taller); for side-on views
 #endif
@@ -587,10 +590,13 @@ float density(vec3 p, Layer L, bool cheap) {
         float hmax = pow(cov, 0.6) * tower;
         if (Q_TALL > 0.0) {
             // Tall cumulus: the flat top becomes stacked billows. Big heaps (about 2 km) carry smaller ones (about 0.7 km); the middle of each mass rises, the rim stays low.
-            float heap = smoothstep(0.15, 0.85, worley(vec3(p.x * 0.5, 2.0, p.z * 0.5)));
-            float sub = smoothstep(0.2, 0.8, worley(vec3(p.x * 1.4, 6.0, p.z * 1.4)));
+            // Dome profile (sqrt of a circle) so the heaps are round and piled, not cones.
+            float hw = clamp(worley(vec3(p.x * 0.5, 2.0, p.z * 0.5)), 0.0, 1.0);
+            float sw = clamp(worley(vec3(p.x * 1.4, 6.0, p.z * 1.4)), 0.0, 1.0);
+            float heap = sqrt(clamp(hw * (2.0 - hw), 0.0, 1.0));
+            float sub = sqrt(clamp(sw * (2.0 - sw), 0.0, 1.0));
             hmax = pow(cov, 0.6) * mix(0.55, 1.0, smoothstep(0.25, 0.75, fbm(vec3(p.xz * 0.06 + L.offset, 9.0), 2)));
-            hmax *= Q_TALL * (0.45 + 0.4 * heap + 0.25 * sub) * mix(0.6, 1.0, smoothstep(0.2, 0.9, cov));
+            hmax *= Q_TALL * (0.5 + 0.38 * heap + 0.12 * sub) * mix(0.6, 1.0, smoothstep(0.2, 0.9, cov));
         }
         float wisp = WISP;
         // A thin veil around each mass: an inflated dome filled with wind-stretched streaks. Low density,
@@ -640,6 +646,13 @@ float density(vec3 p, Layer L, bool cheap) {
             d = erode(d, q, h, cov, 1.0);
             d *= mix(0.5, 1.0, fbm(q * 5.0, Q_TEX_OCT));
             if (Q_EDGE > 0.0) d *= smoothstep(0.015, 0.015 + 0.16 * Q_EDGE, d);
+            if (Q_FINE_TOP > 0.0) {
+                // The fine texture of Q_HYB_SOLID on top of the billows: crisp small gaps near the surface, a light dip in each.
+                float f3 = smoothstep(0.42, 0.58, worley(qw * Q_HYB_FREQ * 2.1 + 9.1) * 0.65 + worley(qw * Q_HYB_FREQ * 3.7 + 2.3) * 0.35);
+                float shell = 1.0 - smoothstep(0.1, 0.7, d);
+                d *= mix(1.0 - Q_FINE_TOP * mix(0.25, 1.0, shell), 1.0, f3);
+                TEXV *= mix(1.0 - 0.22 * min(Q_FINE_TOP, 1.0), 1.0, f3);
+            }
         }
 #elif Q_NAT == 1
         vec3 qw = q + (vec3(gnoise(q * 1.7), gnoise(q * 1.7 + 31.0), gnoise(q * 1.7 + 67.0)) * 2.0 - 1.0) * 0.08 * min(Q_NATURAL, 1.2);
