@@ -106,6 +106,9 @@ QC_INCLUDE "customfrag.glsl"
 #ifndef Q_AMB
 #define Q_AMB 1.0            // multiplier of the sky light inside clouds: lower = darker shadow sides, more light-to-shadow contrast
 #endif
+#ifndef Q_TALL
+#define Q_TALL 0.0   // tall stacked-billow cumulus (1.2 is about a third taller); for side-on views
+#endif
 #ifndef Q_HYB_SOLID
 #define Q_HYB_SOLID 0
 #endif
@@ -582,6 +585,13 @@ float density(vec3 p, Layer L, bool cheap) {
         float tower = mix(0.35, 1.0, smoothstep(0.25, 0.75, fbm(vec3(p.xz * 0.06 + L.offset, 9.0), 2)));
         float hb = h - 0.02 * (fbm(vec3(p.xz * 0.8, 4.0), 2) - 0.5);
         float hmax = pow(cov, 0.6) * tower;
+        if (Q_TALL > 0.0) {
+            // Tall cumulus: the flat top becomes stacked billows. Big heaps (about 2 km) carry smaller ones (about 0.7 km); the middle of each mass rises, the rim stays low.
+            float heap = smoothstep(0.15, 0.85, worley(vec3(p.x * 0.5, 2.0, p.z * 0.5)));
+            float sub = smoothstep(0.2, 0.8, worley(vec3(p.x * 1.4, 6.0, p.z * 1.4)));
+            hmax = pow(cov, 0.6) * mix(0.55, 1.0, smoothstep(0.25, 0.75, fbm(vec3(p.xz * 0.06 + L.offset, 9.0), 2)));
+            hmax *= Q_TALL * (0.45 + 0.4 * heap + 0.25 * sub) * mix(0.6, 1.0, smoothstep(0.2, 0.9, cov));
+        }
         float wisp = WISP;
         // A thin veil around each mass: an inflated dome filled with wind-stretched streaks. Low density,
         // so it reads as translucent wisps torn off the edges rather than more solid cloud.
