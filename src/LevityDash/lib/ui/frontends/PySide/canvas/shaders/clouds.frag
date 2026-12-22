@@ -100,6 +100,9 @@ QC_INCLUDE "customfrag.glsl"
 #ifndef Q_HYB
 #define Q_HYB 0.0           // old cumulus kept as it is, plus a few big soft folds, a little billow at the lit edges and creases inside the body (strength; ~1)
 #endif
+#ifndef Q_HYB_FREQ
+#define Q_HYB_FREQ 4.2      // size of the middle folds of Q_HYB (lower = bigger); the fine chunks are about 2x and 3.7x this
+#endif
 #ifndef Q_NATURAL
 #define Q_NATURAL 1.0        // >0: Perlin-Worley base, curl-like warp and an edge-weighted Worley carve for cumulus (strength; 0 = the old value-noise build)
 #endif
@@ -651,12 +654,16 @@ float density(vec3 p, Layer L, bool cheap) {
                 // a light multiplier that darkens the creases between folds, so the heart shows form once the light is cheap enough to show it.
                 vec3 qh = q + (vec3(gnoise(q * 1.4), gnoise(q * 1.4 + 31.0), gnoise(q * 1.4 + 67.0)) * 2.0 - 1.0) * 0.12;
                 float f1 = smoothstep(0.3, 0.8, worley(qh * 1.7 + 1.3));
-                float f2 = smoothstep(0.3, 0.8, worley(qh * 4.2 + 3.3));
+                float f2 = smoothstep(0.3, 0.8, worley(qh * Q_HYB_FREQ + 3.3));
+                // Finer, less round chunks over the whole body (warped harder so they are not balls): the texture of the chunky build, smaller.
+                vec3 qf = qh + (vec3(gnoise(q * 3.1 + 5.0), gnoise(q * 3.1 + 41.0), gnoise(q * 3.1 + 77.0)) * 2.0 - 1.0) * 0.1;
+                float f3 = smoothstep(0.25, 0.8, worley(qf * Q_HYB_FREQ * 2.1 + 9.1) * 0.65 + worley(qf * Q_HYB_FREQ * 3.7 + 2.3) * 0.35);
                 float shellH = 1.0 - smoothstep(0.1, 0.7, d);
                 d = remap(d, (1.0 - f1) * 0.16 * min(Q_HYB, 1.5), 1.0, 0.0, 1.0);
                 d = remap(d, (1.0 - f2) * 0.3 * shellH * min(Q_HYB, 1.5), 1.0, 0.0, 1.0);
+                d *= mix(1.0 - 0.55 * min(Q_HYB, 1.0), 1.0, f3);  // the chunk texture, across body and edge alike
                 float fold = smoothstep(0.25, 0.75, gnoise(qh * 0.8 + 21.0));
-                TEXV = mix(1.0 - 0.17 * min(Q_HYB, 1.0) * mix(0.3, 1.0, fold), 1.0, smoothstep(0.1, 0.9, f1 * 0.65 + f2 * 0.35));
+                TEXV = mix(1.0 - 0.17 * min(Q_HYB, 1.0) * mix(0.3, 1.0, fold), 1.0, smoothstep(0.1, 0.9, f1 * 0.55 + f2 * 0.3 + f3 * 0.15));
             }
         }
 #endif
