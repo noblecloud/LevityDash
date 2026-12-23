@@ -158,7 +158,7 @@ QC_INCLUDE "customfrag.glsl"
 #define Q_HEAP_OUT 0.09    // km a fully soft edge starts further out, so the cover stays what the forecast says
 #endif
 #ifndef Q_HEAP_EDGE
-#define Q_HEAP_EDGE 0.0   // 0..1: how softly the edges melt into the sky (`[Sky] cloud-side-edge`): a wider, thinner rim around the same shapes
+#define Q_HEAP_EDGE 0.0   // 0..2: how softly the edges melt into the sky (`[Sky] cloud-side-edge`): a wider, thinner rim around the same shapes
 #endif
 #ifndef Q_HEAP_EXT
 #define Q_HEAP_EXT 18.0   // extinction per km
@@ -1393,7 +1393,7 @@ vec3 heapDrift(vec3 p) { return p + vec3(WINDV.x, 0.0, WINDV.y) * T * 0.05 / HPS
 // `room` gets the distance that is surely free (or, close to a surface, a step that closes in on it).
 float heapDetail(vec3 p, float s, float base, int lod, out float room) {
     // A soft edge starts further out and takes longer to fill, so the outline stays about where it was.
-    s += Q_HEAP_OUT * Q_HEAP_EDGE;
+    s += Q_HEAP_OUT * (Q_HEAP_EDGE + max(Q_HEAP_EDGE - 1.0, 0.0));
     room = -s - Q_HEAP_REACH;
     if (room > 0.0) return 0.0;
     float y = p.y - base;
@@ -1446,8 +1446,8 @@ float heapDetail(vec3 p, float s, float base, int lod, out float room) {
     f = min(f, floorY + 0.06 * Q_HEAP_EDGE);
     if (f <= 0.0) { room = max(-f * 0.4, 0.012); return 0.0; }
     // Crowns are crisp; flanks and bases fray into thinner air.
-    float d = clamp(f / ((Q_HEAP_SOFT + 0.44 * Q_HEAP_EDGE) * mix(2.0 - 0.7 * Q_HEAP_EDGE, 0.85, smoothstep(0.1, 0.9, y + (vnoise(q * 0.8 + 61.0) - 0.5) * 1.2))), 0.0, 1.0);
-    return d * d * mix(3.0 - 2.0 * d, 1.0, Q_HEAP_EDGE);
+    float d = clamp(f / ((Q_HEAP_SOFT + 0.44 * Q_HEAP_EDGE) * mix(2.0 - 0.7 * min(Q_HEAP_EDGE, 1.0), 0.85, smoothstep(0.1, 0.9, y + (vnoise(q * 0.8 + 61.0) - 0.5) * 1.2))), 0.0, 1.0);
+    return d * d * mix(mix(3.0 - 2.0 * d, 1.0, min(Q_HEAP_EDGE, 1.0)), d, clamp(Q_HEAP_EDGE - 1.0, 0.0, 1.0));
 }
 
 // Sets the build up for layer L and lists its clouds along the view ray. Returns the stretch of the ray to walk, and puts L.base, in the build's units.

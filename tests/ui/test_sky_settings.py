@@ -211,7 +211,7 @@ def test_the_side_view_settings_reach_the_child():
 	assert skywire.engineEnv(sky, {}) == {'LEVITY_CLOUD_SIDE': '1', 'LEVITY_CLOUD_SIDE_SMOOTH': '1.0'}
 	assert skywire.engineEnv(dict(sky, **{'cloud-side-quality': 'Full'}), {})['LEVITY_CLOUD_SIDE_QUALITY'] == 'full'
 	assert skywire.engineOptions({'cloud-side-quality': 'best'}, {})['cloud-side-quality'] == 'light', 'an unknown value gives the default'
-	assert skywire.engineOptions({'cloud-side-edge': 4}, {})['cloud-side-edge'] == 1.0
+	assert skywire.engineOptions({'cloud-side-edge': 4}, {})['cloud-side-edge'] == 2.0
 	assert 'LEVITY_CLOUD_SIDE_EDGE' in (RUST.parent / 'bin' / 'skyserve.rs').read_text()
 	assert 'LEVITY_CLOUD_SIDE_QUALITY' in (RUST.parent / 'bin' / 'skyserve.rs').read_text()
 	assert 'LEVITY_CLOUD_SIDE_SMOOTH' in (RUST.parent / 'bin' / 'skyserve.rs').read_text()
