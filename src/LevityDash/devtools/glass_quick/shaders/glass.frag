@@ -110,127 +110,197 @@ float snell(float x) {
 
 // ---- rain on the pane ------------------------------------------------------------------------------------------------
 // Drops are drawn procedurally in the card's own pixels, so they move with the card, cost nothing when `rain` is 0 and need
-// no simulation state: resting beads that swell and vanish on a per-cell clock, and drops that run down a column leaving a
-// wet trail. Each drop is a small lens that shows the ground behind it upside down (after the technique of MetalForge's
-// Rain Glass demo; the code is our own). Sizes are in logical px times `rainScale`.
+// no simulation state. Three things make up a wet pane: resting drops (many fine, few fat), runners (a heavy blunt body that
+// sticks and slips down the glass) and what a runner leaves: a path wiped clean of drops, with a broken row of small beads
+// that stay where they were shed. There is deliberately no drawn tail: a line behind a round head reads as a tadpole.
+// Each drop is a wide-angle lens showing the ground upside down (technique after MetalForge's Rain Glass demo; our own code).
+// Sizes are in logical px times `rainScale`.
 struct Wet {
 	vec2 shift;   // where to read the ground, relative to where the pixel is, through a drop
 	float mask;   // 1 inside a drop, 0 on dry glass
-	float lit;    // a bright catch on the side facing the light
-	float dark;   // the shaded edge away from it
+	float lit;    // light gathered or mirrored by the drop
+	float dark;   // the edge, where the ray is bent out of the scene
+	float clear_; // how freshly a runner wiped the glass here
+	float deep;   // px in from the edge of the drop this pixel belongs to: where drops touch, the deeper one has it, so they join
+};
+
+struct Run {
+	float on;     // 0: nothing in this column now
+	float x;
+	float y;      // the head
+	float r;
+	float len;    // how far behind the head the shed beads last
+	float id;
 };
 
 float hash21(vec2 p) {
-	return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453);
-}
-float hash11(float p) {
-	return fract(sin(p * 127.1) * 43758.5453);
+	vec3 q = fract(vec3(p.xyx) * vec3(0.1031, 0.1030, 0.0973));
+	q += dot(q, q.yzx + 33.33);
+	return fract((q.x + q.y) * q.z);
 }
 
-void dropLens(inout Wet w, vec2 p, vec2 c, float r, vec2 l, float stretch) {
-	vec2 d = p - c;
-	d.y /= stretch;
-	float dist = length(d);
-	if (dist >= r) return;
-	float t = dist / r;
-	float inside = 1.0 - smoothstep(0.80, 1.0, t);
-	if (inside <= w.mask) return;
+// `n` is where on the drop we are: 0 in the middle, length 1 at its edge. `r` its size in px.
+void surface(inout Wet w, vec2 n, float r, vec2 l) {
+	float t = length(n);
+	float inside = clamp((1.0 - t) * r + 0.5, 0.0, 1.0);   // one px of antialiasing, whatever the size
+	float deep = (1.0 - t) * r;
+	if (inside <= 0.0 || deep <= w.deep) return;
+	w.deep = deep;
 	w.mask = inside;
-	w.shift = -2.1 * d * vec2(1.0, stretch);   // the picture is inverted and magnified
-	vec2 n = d / max(dist, 1e-4);
-	float rim = smoothstep(0.55, 0.95, t);
-	w.dark = rim * (0.25 + 0.35 * max(-dot(n, l), 0.0));
-	float spot = exp(-dot(d + l * r * 0.45, d + l * r * 0.45) / (0.018 * r * r));
-	w.lit = clamp(0.55 * spot + 0.5 * rim * pow(max(dot(n, l), 0.0), 3.0), 0.0, 1.0);
+	float wide = 0.30 * min(viewSize.x, viewSize.y);
+	w.shift = -n * wide * (0.35 + 0.65 * t * t);
+	float edge = smoothstep(0.62, 1.0, t);
+	w.dark = edge * (0.42 - 0.22 * n.y) + 0.10 * smoothstep(0.1, -0.9, n.y);     // the top looks at the ground: darker
+	float across = dot(n, -l);
+	float gathered = smoothstep(0.25, 0.85, across) * (1.0 - smoothstep(0.80, 1.0, t));   // light focused on the far side
+	vec2 g = n - l * 0.50;
+	float glint = exp(-dot(g, g) * 38.0) * smoothstep(1.2, 3.0, r);
+	w.lit = clamp(0.30 * gathered + 0.75 * glint, 0.0, 1.0);
 }
 
-// A run's trail wanders a little, thins and breaks toward the top, and leaves small beads where it hesitated.
-float wander(float y, float cs, float r) {
-	return sin(y * 0.031 + cs * 6.0) * r * 0.35 + sin(y * 0.011 + cs * 3.0) * r * 0.55;
+// A resting drop: never quite round.
+void restingDrop(inout Wet w, vec2 p, vec2 c, float r, float h, float sag, vec2 l) {
+	vec2 d = p - c;
+	if (dot(d, d) > r * r * 1.7) return;
+	vec2 u = d / max(length(d), 1e-4);
+	float a = h * 6.2832;
+	float lumps = (u.x * u.x - u.y * u.y) * cos(a) + 2.0 * u.x * u.y * sin(a);
+	float three = u.x * (u.x * u.x - 3.0 * u.y * u.y);
+	float uneven = smoothstep(1.5, 5.0, r);
+	float rr = r * (1.0 + uneven * (0.10 * lumps + 0.06 * three * cos(a * 3.0) + sag * 0.10 * u.y));
+	surface(w, d / rr, rr, l);
 }
 
-void trailMark(inout Wet w, vec2 p, float x, float yHead, float r, float len, float cs, float pass, vec2 l) {
-	float dy = yHead - p.y;
-	if (dy <= 0.0 || dy >= len) return;
-	float along = dy / len;
-	float fade = pow(1.0 - along, 1.3);
-	// small beads left behind, one to a stretch of the trail, smaller and rarer the further up
-	float spacing = 17.0 * rainScale + 10.0 * rainScale * cs;
-	float seg = floor(dy / spacing);
-	float hs = hash21(vec2(seg, pass));
-	if (hs > 0.25 + 0.5 * fade) {
-		float yb = yHead - (seg + 0.3 + 0.4 * hs) * spacing;
-		float rb = r * (0.16 + 0.16 * hash21(vec2(pass, seg + 4.0))) * (0.5 + 0.5 * fade);
-		dropLens(w, p, vec2(x + wander(yb, cs, r), yb), rb, l, 1.0);
+// Down a pane a runner goes straight, then jogs sideways as it finds the next wet spot. A function of the height alone, so
+// what it left behind stays put.
+float pathX(Run k, float y) {
+	float s = y / (46.0 * rainScale) + hash21(vec2(k.id, 1.3)) * 7.0;
+	float i = floor(s);
+	float a = hash21(vec2(i, k.id + 2.7)) - 0.5;
+	float b = hash21(vec2(i + 1.0, k.id + 2.7)) - 0.5;
+	return k.x + mix(a, b, smoothstep(0.45, 1.0, s - i)) * 9.0 * rainScale;
+}
+
+Run runner(float i, float cellW, float speed, float density, float seed, float heavy) {
+	Run k = Run(0.0, 0.0, 0.0, 0.0, 0.0, 0.0);
+	float cs = hash21(vec2(i, seed));
+	k.len = (150.0 + 170.0 * cs) * rainScale;
+	float margin = 30.0 * rainScale;
+	float travel = viewSize.y + 2.0 * margin + k.len;       // on past the bottom until its beads have dried
+	float tt = rainTime * speed * (0.55 + 0.9 * cs) / travel + cs * 17.0;
+	float n = floor(tt);
+	k.id = i * 3.17 + n * 11.3 + seed;
+	if (hash21(vec2(k.id, 3.1)) > density) return k;
+	float f = tt - n;
+	float ph = hash21(vec2(k.id, 6.1)) * 6.2832;
+	f += 0.016 * sin(f * 35.0 + ph) + 0.0050 * sin(f * 81.0 + ph * 2.0) - 0.016 * sin(ph) - 0.0050 * sin(ph * 2.0);   // sticks and slips, never climbs
+	float fat = hash21(vec2(k.id, 9.7));
+	k.on = 1.0;
+	k.r = (3.6 + 2.6 * fat + heavy * 4.0 * fat * fat) * rainScale;
+	k.x = (i + 0.3 + 0.4 * hash21(vec2(k.id, 5.5))) * cellW;
+	k.y = f * travel - margin;
+	return k;
+}
+
+void drawRun(inout Wet w, vec2 p, Run k, vec2 l) {
+	float up = k.y - p.y;                                     // how far behind the head
+	if (up < -1.6 * k.r || up > k.len || abs(p.x - k.x) > 6.0 * rainScale + 2.0 * k.r) return;
+	float dx = p.x - pathX(k, p.y);
+	// the body: an egg, heavy end down, a little longer the bigger it is; it leans into a jog but does not bend
+	float body = k.r * (1.25 + 0.6 * hash21(vec2(k.id, 12.0)));
+	float v = up / (up < 0.0 ? 1.05 * k.r : body);
+	if (v < 1.1) {
+		float width = k.r * (up < 0.0 ? 1.0 : 1.0 - 0.08 * v);
+		float bx = p.x - mix(pathX(k, k.y), pathX(k, p.y), 0.35);
+		surface(w, vec2(bx / width, -v), width, l);
 	}
-	float wd = r * 0.55 * (1.0 - 0.65 * along);
-	float dx = p.x - (x + wander(p.y, cs, r));
-	float ax = abs(dx) / wd;
-	if (ax >= 1.0) return;
-	// the streak breaks into pieces further up
-	float piece = floor(dy / (9.0 * rainScale));
-	if (hash21(vec2(piece, pass + 2.0)) < 0.45 * along) return;
-	float m = (1.0 - smoothstep(0.55, 1.0, ax)) * (0.30 + 0.70 * fade);
-	if (m > w.mask) {
-		w.mask = m;
-		w.shift = vec2(-dx * 1.6, 0.0);
-		float edge = smoothstep(0.45, 0.9, ax);
-		w.dark = 0.10 * m + 0.30 * edge * (dx * l.x < 0.0 ? 1.0 : 0.3);
-		w.lit = 0.35 * edge * (dx * l.x > 0.0 ? 1.0 : 0.0) * fade;
+	// beads it shed: fixed to the glass, uneven, drying from the oldest
+	float step_ = 8.5 * rainScale;
+	float seg = floor(p.y / step_);
+	float h = hash21(vec2(seg, k.id + 4.0));
+	float h2 = hash21(vec2(seg, k.id + 8.0));
+	float yb = (seg + 0.35 + 0.3 * h2) * step_;
+	float behind = k.y - yb - body * 0.9;
+	float dry = 1.0 - behind / (k.len - body);
+	if (h < 0.78 && behind > 0.0 && dry > 0.0) {
+		float rb = min(k.r * (0.20 + 0.45 * h2 * h2) * sqrt(dry), 0.40 * step_);
+		restingDrop(w, p, vec2(pathX(k, yb) + (h / 0.78 - 0.5) * 0.8 * k.r, yb), rb, h2, 0.0, l);
 	}
+	// the wiped path: no edge of its own, just clearer glass
+	if (up > 0.0) w.clear_ = max(w.clear_, (1.0 - smoothstep(0.35, 0.95, abs(dx) / k.r)) * pow(1.0 - up / k.len, 2.0));
 }
 
-void beads(inout Wet w, vec2 p, float cell, float density, float seed, float heavy, vec2 l) {
-	vec2 g = floor(p / cell);
-	float h = hash21(g + seed);
-	if (h > density) return;
-	float life = 7.0 + 12.0 * hash21(g + seed + 1.7);
+const vec2 RUN_A = vec2(34.0, 0.0);
+const vec2 RUN_B = vec2(57.0, 100.0);
+
+Run runA(float i, float I, float heavy) {
+	return runner(i, RUN_A.x * rainScale, 62.0 * (0.6 + 0.9 * I) * rainScale, 0.06 + 0.62 * I, rainSeed + RUN_A.y, heavy);
+}
+Run runB(float i, float I, float heavy) {
+	return runner(i, RUN_B.x * rainScale, 48.0 * (0.6 + 0.9 * I) * rainScale, 0.04 + 0.66 * I, rainSeed + RUN_B.y, heavy);
+}
+
+bool swept(vec2 c, float r, Run k) {
+	if (k.on < 0.5) return false;
+	float up = k.y - c.y;
+	return up > -k.r && up < k.len * 0.85 && abs(c.x - pathX(k, c.y)) < k.r + r;
+}
+
+// Asked about a drop's centre, so a runner takes the whole drop and never slices it.
+bool wiped(vec2 c, float r, float I, float heavy) {
+	if (rainQuality < 1.0) return false;
+	float a = floor(c.x / (RUN_A.x * rainScale));
+	float b = floor(c.x / (RUN_B.x * rainScale));
+	for (int d = -1; d <= 1; d++) {
+		if (swept(c, r, runA(a + float(d), I, heavy))) return true;
+		if (rainQuality >= 2.0 && swept(c, r, runB(b + float(d), I, heavy))) return true;
+	}
+	return false;
+}
+
+// One resting drop to a cell, some cells empty. It lands at once, sits, and dries.
+void resting(inout Wet w, vec2 p, float cell, float density, float seed, float rMin, float rMax, float I, float heavy, vec2 l) {
+	float row = floor(p.y / cell);
+	vec2 q = vec2(p.x + hash21(vec2(row, seed)) * cell, p.y);   // rows slide against each other: no grid
+	vec2 g = vec2(floor(q.x / cell), row);
+	float life = 16.0 + 22.0 * hash21(g + seed + 1.7);
 	float tt = rainTime / life + hash21(g + seed + 3.1);
 	float cyc = floor(tt);
 	float ph = tt - cyc;
-	float grow = smoothstep(0.0, 0.18, ph) * (1.0 - smoothstep(0.8, 1.0, ph));
-	vec2 hh = vec2(hash21(g + seed + cyc * 1.3 + 5.0), hash21(g + seed + cyc * 1.7 + 8.0));
-	float size = hash21(g + seed + cyc * 2.1 + 11.0);
-	float r = (1.8 + (4.2 + 4.0 * heavy) * size * size) * rainScale * grow;
-	vec2 c = (g + 0.3 + 0.4 * hh) * cell;
-	dropLens(w, p, c, r, l, 1.0);
+	vec2 key = g + seed + cyc * 1.37;
+	if (hash21(key) > density) return;
+	float size = hash21(key + 11.0);
+	float r = mix(rMin, rMax, size * size * size) * rainScale;
+	r = min(r, 0.44 * cell) * smoothstep(0.0, 0.012, ph) * sqrt(clamp((1.0 - ph) / 0.35, 0.0, 1.0));
+	float m = 1.12 * r / cell;
+	vec2 at = mix(vec2(m), vec2(1.0 - m), vec2(hash21(key + 5.0), hash21(key + 8.0)));
+	vec2 c = (g + at) * cell + (p - q);
+	vec2 d = p - c;
+	if (r < 0.35 || dot(d, d) > r * r * 1.7) return;
+	if (wiped(c, r, I, heavy)) return;
+	restingDrop(w, p, c, r, hash21(key + 14.0), 1.0, l);
 }
 
-void sliders(inout Wet w, vec2 p, float cellW, float speed, float density, float seed, float heavy, vec2 l, vec2 size) {
-	float margin = 80.0 * rainScale;
-	float travel = size.y + 2.0 * margin;
-	float i0 = floor(p.x / cellW);
-	for (int di = -1; di <= 1; di++) {
-		float i = i0 + float(di);
-		float cs = hash11(i * 17.3 + seed);
-		float period = travel / (speed * (0.6 + 0.8 * cs));
-		float tt = rainTime + cs * period * 3.0;
-		float k = floor(tt / period);
-		float f = tt / period - k;
-		float pass = i * 31.7 + k * 7.13 + seed;
-		if (hash21(vec2(pass, 3.1)) > density) continue;
-		float fat = hash21(vec2(pass, 9.7));
-		float r = (4.5 + 4.5 * fat + heavy * 7.0 * fat * fat) * rainScale;   // a downpour has a few fat merged drops
-		float x = (i + 0.3 + 0.4 * hash21(vec2(pass, 5.5))) * cellW;
-		float ff = f + 0.025 * sin(f * 37.0 + cs * 20.0);   // it hesitates and goes on
-		float yHead = -margin + ff * travel;
-		x += wander(yHead, cs, r) * 0.0 + sin(yHead * 0.045 + cs * 9.0) * r * 0.1;
-		float len = min(yHead + margin, (110.0 + 150.0 * cs) * rainScale * (1.0 + 0.5 * heavy));
-		trailMark(w, p, x, yHead, r, len, cs, pass, l);
-		dropLens(w, p, vec2(x + wander(yHead, cs, r), yHead), r, l, 1.25);
-	}
-}
-
-Wet rainOn(vec2 p, vec2 size, vec2 l) {
-	Wet w = Wet(vec2(0.0), 0.0, 0.0, 0.0);
+Wet rainOn(vec2 p, vec2 l) {
+	Wet w = Wet(vec2(0.0), 0.0, 0.0, 0.0, 0.0, -1.0);
 	float I = clamp(rain, 0.0, 1.0);
-	float rs = max(rainScale, 0.25);
 	float heavy = smoothstep(0.45, 1.0, I);
-	float spd = 55.0 * (0.7 + 1.0 * I) * rs;
-	if (rainQuality >= 1.0) sliders(w, p, 34.0 * rs, spd, 0.08 + 0.60 * I, rainSeed, heavy, l, size);
-	if (rainQuality >= 2.0) sliders(w, p, 52.0 * rs, spd * 0.8, 0.04 + 0.50 * I, rainSeed + 100.0, heavy, l, size);
-	beads(w, p, 15.0 * rs, 0.14 + 0.45 * I, rainSeed + 200.0, heavy, l);
-	if (rainQuality >= 2.0) beads(w, p, 26.0 * rs, 0.06 + 0.28 * I, rainSeed + 300.0, heavy, l);
+	float rs = max(rainScale, 0.25);
+	if (rainQuality >= 1.0) {
+		float a = floor(p.x / (RUN_A.x * rainScale));
+		float b = floor(p.x / (RUN_B.x * rainScale));
+		for (int d = -1; d <= 1; d++) {
+			Run k = runA(a + float(d), I, heavy);
+			if (k.on > 0.5) drawRun(w, p, k, l);
+			if (rainQuality >= 2.0) {
+				k = runB(b + float(d), I, heavy);
+				if (k.on > 0.5) drawRun(w, p, k, l);
+			}
+		}
+	}
+	resting(w, p, 13.0 * rs, 0.20 + 0.50 * I, rainSeed + 200.0, 1.0, 5.0, I, heavy, l);
+	if (rainQuality >= 1.0) resting(w, p, 29.0 * rs, 0.10 + 0.45 * I, rainSeed + 300.0, 2.2, 7.0 + 5.0 * heavy, I, heavy, l);
+	if (rainQuality >= 2.0) resting(w, p, 6.0 * rs, 0.18 + 0.42 * I, rainSeed + 400.0, 0.5, 1.7, I, heavy, l);
 	return w;
 }
 
@@ -268,11 +338,11 @@ void main() {
 	float into = smoothstep(0.0, 0.5 * turn, min(q.x, q.y));
 
 	vec2 l = length(light) > 1e-6 ? normalize(light) : vec2(0.0, -1.0);
-	Wet wet = Wet(vec2(0.0), 0.0, 0.0, 0.0);
+	Wet wet = Wet(vec2(0.0), 0.0, 0.0, 0.0, 0.0, -1.0);
 	if (rain > 0.0) {
-		wet = rainOn(px, viewSize, l);
+		wet = rainOn(px, l);
 		float inPane = clamp(-sdfN / 6.0, 0.0, 1.0);   // dry at the very rim, where the bevel does the work
-		wet.mask *= inPane; wet.lit *= inPane; wet.dark *= inPane;
+		wet.mask *= inPane; wet.lit *= inPane; wet.dark *= inPane; wet.clear_ *= inPane;
 	}
 
 	float bendClamped = min(bend, 1.0);
@@ -290,11 +360,8 @@ void main() {
 		float reach = pull * (1.0 + 0.08 * dispersion * k * (1.0 - into));
 		vec2 s = half_ + f / zk - o * reach;
 		vec3 v = mix(groundAt(s), blurDisc(s, sigma), softMix);
-		if (wet.mask > 0.0) {
-			// through a drop the ground is sharp and inverted; the trails only bend it a little
-			vec2 sw = s + wet.shift * (1.0 + 0.03 * dispersion * k);
-			v = mix(v, groundAt(sw), clamp(wet.mask * 1.2, 0.0, 1.0));
-		}
+		if (wet.clear_ > 0.0) v = mix(v, groundAt(s), 0.8 * wet.clear_);
+		if (wet.mask > 0.0) v = mix(v, groundAt(s + wet.shift * (1.0 + 0.05 * dispersion * k)), wet.mask);
 		v = vibrant(v, vibrancy);
 		if (c == 0) shown.r = v.r; else if (c == 1) shown.g = v.g; else shown.b = v.b;
 	}
@@ -305,8 +372,8 @@ void main() {
 	float side = dot(f, l) / (0.5 * length(viewSize));
 	shown = clamp(shown * (1.0 + 0.10 * side) + 0.04 * max(side, 0.0), 0.0, 1.0);
 	if (wet.mask > 0.0) {
-		shown = shown * (1.0 - wet.dark * 0.7) * (1.0 + 0.06 * wet.mask);
-		shown = mix(shown, vec3(1.0), wet.lit);
+		shown *= 1.0 - wet.dark * wet.mask;
+		shown = mix(shown, mix(color.rgb, vec3(1.0), 0.5), wet.lit * wet.mask * clamp(0.35 + 0.65 * shine, 0.0, 1.0));
 	}
 	if (edgeBleed > 0.0) {
 		// edge bleed: the backdrop just outside the pane (not bent) seeps into the rim

@@ -31,6 +31,7 @@ def main() -> int:
 	p.add_argument('--frames')
 	p.add_argument('--seconds', type=float, default=6.0)
 	p.add_argument('--fps', type=int, default=24)
+	p.add_argument('--start', type=float, default=0.0, help='the second of rain a sequence starts at')
 	p.add_argument('--bench', action='store_true')
 	args = p.parse_args(_ARGV)
 	if args.api:
@@ -97,8 +98,8 @@ def main() -> int:
 		out = Path(args.frames)
 		out.mkdir(parents=True, exist_ok=True)
 		for i in range(int(args.seconds * args.fps)):
-			root.setProperty('freeze', i / args.fps)
-			pump(0.12)
+			root.setProperty('freeze', args.start + i / args.fps)
+			pump(0.03)
 			view.grabWindow().save(str(out / f'f{i:04d}.png'))
 		if shutil.which('ffmpeg'):
 			subprocess.run(['ffmpeg', '-y', '-loglevel', 'error', '-framerate', str(args.fps), '-i', str(out / 'f%04d.png'), '-pix_fmt', 'yuv420p', str(out / 'rain.mp4')])
