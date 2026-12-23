@@ -13,8 +13,8 @@ ShaderEffect {
 	property real rise: (clock / 8) % 1
 	property real shimmer: 0.045
 	property real heat: 1
-	property color edgeColour: "#ffd2a0"
-	property real edge: 0                   // strength of the light round every silhouette, 0..1
+	property color edgeColour: "#ffd08c"
+	property real edge: 1                   // strength of the light round every silhouette, 0..1
 	property vector4d edgeLight: Qt.vector4d(edgeColour.r, edgeColour.g, edgeColour.b, edge)
 	property real floor: 1.7                // where a falling drop has burnt out, in field units: the bottom edge of the card
 	property vector4d hang: Qt.vector4d(0.6953, 1.1733, 1.2912, 1.1667)

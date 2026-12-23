@@ -11,8 +11,8 @@ Item {
 	FrameAnimation { running: root.running && root.fps === 0; onTriggered: root.clock += Math.min(frameTime, 0.1) }
 	Timer { interval: 1000 / Math.max(1, root.fps); running: root.running && root.fps > 0; repeat: true; onTriggered: root.clock += interval / 1000 }
 	property real rest: 0
-	property real edge: 0
-	property color edgeColour: "#ffd2a0"
+	property real edge: 1
+	property color edgeColour: "#ffd08c"
 	property var values: [{ baked: "baked", hang: [[0.6953, 1.1733], [1.2912, 1.1667]] }]   // one per number, repeated to fill `count`
 	property real span: 0.62                // width of one value, as a share of the window
 	Item {
