@@ -89,6 +89,12 @@ def bench(args, app, window, dashboard, w, h) -> int:
 	import json
 	from PySide6.QtCore import QTimer, Qt
 	from LevityDash.devtools._boot import pump, shutdown
+	try:
+		from LevityDash.lib.ui.frontends.PySide.canvas.quickboard import _Log
+	except Exception:  # noqa: BLE001
+		_Log = None
+	mark = (lambda text: _Log.write('bench ' + text)) if _Log is not None else (lambda text: None)
+	mark('start')
 	board = None
 	frames = None
 	if args.mode == 'quick':
@@ -113,11 +119,15 @@ def bench(args, app, window, dashboard, w, h) -> int:
 		import cProfile, pstats
 		prof = cProfile.Profile()
 		prof.enable()
+		mark('phase idle start')
 		report['idle'] = _phase(app, args.seconds, frames, 'idle')
+		mark('phase idle done')
 		prof.disable()
 		pstats.Stats(prof).sort_stats('tottime').print_stats(14)
 	else:
+		mark('phase idle start')
 		report['idle'] = _phase(app, args.seconds, frames, 'idle')
+		mark('phase idle done')
 	if board is not None:
 		report['idle']['uploads'] = dict(board.totals)
 		board.totals.update({k: 0 for k in board.totals})
@@ -136,11 +146,15 @@ def bench(args, app, window, dashboard, w, h) -> int:
 			import cProfile, pstats
 			prof = cProfile.Profile()
 			prof.enable()
+			mark('phase slide start')
 			report['slide'] = _phase(app, args.seconds, frames, 'slide')
+			mark('phase slide done')
 			prof.disable()
 			pstats.Stats(prof).sort_stats('tottime').print_stats(18)
 		else:
+			mark('phase slide start')
 			report['slide'] = _phase(app, args.seconds, frames, 'slide')
+			mark('phase slide done')
 		mover.stop()
 		panel.setPos(base)
 		if board is not None:
@@ -154,7 +168,9 @@ def bench(args, app, window, dashboard, w, h) -> int:
 	print('BENCH', json.dumps(report), flush=True)
 	if args.out_json:
 		Path(args.out_json).write_text(json.dumps(report, indent=1))
+	mark('report written, shutting down')
 	shutdown(dashboard)
+	mark('shutdown returned')
 	sys.stdout.flush()
 	sys.stderr.flush()
 	os._exit(0)   # plugin threads keep a finished run alive; this is a bench, not the app
@@ -176,6 +192,10 @@ def main() -> int:
 	if args.mode == 'quick':
 		args.app = True
 
+	if args.mode == 'quick' and not os.environ.get('LEVITY_QUICK_BOARD_LOG'):
+		# a log that reaches the disk as the run goes, so a run that hangs still says how far it got (read at import time)
+		os.environ['LEVITY_QUICK_BOARD_LOG'] = (args.out_json or str(Path(args.out) / 'quick')) + '.log'
+		print('quick-board log:', os.environ['LEVITY_QUICK_BOARD_LOG'], flush=True)
 	from PySide6.QtCore import Qt   # noqa: F401 (bench uses it too)
 	from LevityDash.devtools._boot import boot, pump, render_image, shutdown
 	w, h = (int(v) for v in args.size.lower().split('x'))

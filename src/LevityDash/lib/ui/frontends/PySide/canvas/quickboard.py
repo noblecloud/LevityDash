@@ -14,9 +14,12 @@ them into scene events as always.
 """
 from __future__ import annotations
 
+import faulthandler
 import math
 import os
+import sys
 import time
+import traceback
 
 from PySide6.QtCore import QByteArray, QEvent, QPointF, QRect, QRectF, Qt, QTimer
 from PySide6.QtGui import QBrush, QImage, QKeyEvent, QMouseEvent, QPainter, QPainterPath, QPen, QRegion, QWheelEvent
@@ -64,6 +67,62 @@ def pathToSvg(path: QPainterPath) -> str:
 	return ''.join(out)
 
 
+class _Log:
+	"""A log that reaches the disk as the run goes (``LEVITY_QUICK_BOARD_LOG=/path/file.log``): one line per event, flushed and
+	synced, so a run that hangs or is killed still says how far it got. Off (every call a no-op) without the variable."""
+	path = os.environ.get('LEVITY_QUICK_BOARD_LOG', '')
+	_file = None
+	_t0 = time.monotonic()
+	_budget: dict = {}
+
+	@classmethod
+	def on(cls) -> bool:
+		return bool(cls.path)
+
+	@classmethod
+	def write(cls, text: str) -> None:
+		if not cls.path:
+			return
+		try:
+			if cls._file is None:
+				cls._file = open(cls.path, 'a', buffering=1)
+			cls._file.write(f'{time.monotonic() - cls._t0:8.2f} {text}\n')
+			cls._file.flush()
+			os.fsync(cls._file.fileno())
+		except OSError:
+			pass
+
+	@classmethod
+	def limited(cls, key: str, text: str, limit: int = 60) -> None:
+		"""Writes the first ``limit`` lines of a kind, then every 100th, so a busy event cannot fill the disk."""
+		n = cls._budget[key] = cls._budget.get(key, 0) + 1
+		if n <= limit or n % 100 == 0:
+			cls.write(f'{text} (#{n})')
+
+	@classmethod
+	def stack(cls, label: str) -> None:
+		cls.write(f'{label}\n{traceback.format_exc()}')
+
+	@classmethod
+	def stats(cls, image: QImage) -> str:
+		"""Size, share of non-transparent pixels and mean colour of a picture, from a 24 px thumbnail (cheap, and the point is only
+		to tell an empty tile from a drawn one)."""
+		try:
+			if image.isNull():
+				return 'null'
+			small = image.scaled(24, 24, Qt.AspectRatioMode.IgnoreAspectRatio, Qt.TransformationMode.FastTransformation).convertToFormat(QImage.Format.Format_ARGB32)
+			n, a, r, g, b = 0, 0, 0, 0, 0
+			for y in range(24):
+				for x in range(24):
+					c = small.pixelColor(x, y)
+					n += 1
+					a += c.alpha() > 8
+					r += c.red(); g += c.green(); b += c.blue()
+			return f'{image.width()}x{image.height()} dpr{image.devicePixelRatio():g} alpha {a / n:.2f} rgb {r // n},{g // n},{b // n}'
+		except Exception as error:  # noqa: BLE001
+			return f'stats failed {error!r}'
+
+
 def enabled() -> bool:
 	return os.environ.get('LEVITY_QUICK_BOARD', '').lower() not in ('', '0', 'false', 'no')
 
@@ -74,7 +133,10 @@ class _Tiles(QQuickImageProvider):
 		self.images: dict = {}
 
 	def requestImage(self, id, size, requested):
-		return self.images.get(id.split('/')[0]) or QImage(1, 1, QImage.Format.Format_ARGB32_Premultiplied)
+		image = self.images.get(id.split('/')[0])
+		if _Log.on():
+			_Log.limited('tile-request', f'tile request {id}: ' + ('missing, a 1x1 stands in' if image is None else f'{image.width()}x{image.height()}'), 300)
+		return image or QImage(1, 1, QImage.Format.Format_ARGB32_Premultiplied)
 
 
 class _FaceCapture(_Capture):
@@ -111,11 +173,16 @@ class _FaceCapture(_Capture):
 			if self._last is not None and self._last.size() == image.size() and self._last == image and self.name in layer._faces:
 				return   # drawn again with the same pixels: no new revision, no upload
 			self._last = image
+			if _Log.on():
+				_Log.limited('face', f'face {self.name} {_Log.stats(image)} at {shifted.x()},{shifted.y()}', 120)
 			layer.totals['faces_captured'] += 1
 			layer.totals['face_bytes'] += image.sizeInBytes()
 			layer.captured(self, image, shifted)
 		except RuntimeError:
 			pass
+		except Exception:  # noqa: BLE001
+			_Log.stack(f'face capture {self.name} raised')
+			raise
 
 
 class _HostView(QQuickView):
@@ -193,6 +260,67 @@ class QuickBoard(QuickGlassLayer):
 		self.root.setProperty('opaque', True)
 		self.root.setProperty('curveText', os.environ.get('LEVITY_QUICK_BOARD_SHAPE', 'geometry') == 'curve')
 		view.scene().changed.connect(self.sceneChanged)
+		self._frames = 0
+		self._startLog()
+		for ms in (1500, 5000, 15000):   # content that arrives while the window is still settling: paint every tile again
+			QTimer.singleShot(ms, self._repaintAll)
+
+	def _startLog(self) -> None:
+		"""Everything a run that never finishes should leave on disk: the platform, the graphics API actually used, scene graph
+		errors, Qt's own warnings, what each tile looked like when it was cut, whether Quick could load it, and a heartbeat."""
+		if not _Log.on():
+			return
+		import platform
+		from PySide6 import __version__ as pyside
+		from PySide6.QtCore import QtMsgType, qInstallMessageHandler
+		_Log.write(f'start python {sys.version.split()[0]} pyside {pyside} {platform.platform()} api-env {os.environ.get("QSG_RHI_BACKEND", "(unset)")}')
+		screen = self.quick.screen()
+		_Log.write(f'screen {screen.name() if screen else None} dpr {self.view.devicePixelRatioF():g} view {self.view.viewport().width()}x{self.view.viewport().height()} window {self.quick.width()}x{self.quick.height()}')
+		kinds = {QtMsgType.QtDebugMsg: 'debug', QtMsgType.QtInfoMsg: 'info', QtMsgType.QtWarningMsg: 'WARN', QtMsgType.QtCriticalMsg: 'CRIT', QtMsgType.QtFatalMsg: 'FATAL'}
+		previous = qInstallMessageHandler(None)
+
+		def handler(kind, context, message):
+			_Log.limited('qt-' + kinds.get(kind, '?'), f'qt {kinds.get(kind, "?")}: {message}', 200)
+			if previous is not None:
+				previous(kind, context, message)
+		qInstallMessageHandler(handler)
+		self.quick.frameSwapped.connect(self._frameSwapped)
+		self.quick.sceneGraphError.connect(lambda err, msg: _Log.write(f'SCENE GRAPH ERROR {err}: {msg}'))
+		self.quick.statusChanged.connect(lambda status: _Log.write(f'quick view status {status}'))
+		try:
+			self.root.imageStatus.connect(lambda name, status: _Log.limited('image-status', f'image {name} status {status} (0 null, 1 ready, 2 loading, 3 error)', 400))
+		except Exception as error:  # noqa: BLE001
+			_Log.write(f'image status signal unavailable: {error!r}')
+		self.quick.sceneGraphInitialized.connect(lambda: _Log.write('scene graph initialized'))
+		self.quick.sceneGraphInvalidated.connect(lambda: _Log.write('scene graph INVALIDATED'))
+		faulthandler.dump_traceback_later(30, repeat=True, file=_Log._file or open(_Log.path, 'a'))
+		self._beat = QTimer(self)
+		self._beat.setInterval(2000)
+		self._beat.timeout.connect(self._heartbeat)
+		self._beat.start()
+		self._lastBeat = time.monotonic()
+		_Log.write('log started')
+
+	def _repaintAll(self) -> None:
+		_Log.write(f'settle repaint: {len(self._tiles)} tiles held, viewport {self.view.viewport().width()}x{self.view.viewport().height()}')
+		self._allDirty = True
+		self.update()
+
+	def _frameSwapped(self) -> None:
+		self._frames += 1
+		if self._frames <= 5:
+			_Log.write(f'frame swapped #{self._frames}')
+
+	def _heartbeat(self) -> None:
+		now = time.monotonic()
+		late = (now - self._lastBeat - 2.0) * 1000
+		self._lastBeat = now
+		try:
+			d = self.describe()
+			d.pop('totals', None)
+			_Log.write(f'beat late {late:.0f} ms frames {self._frames} totals {self.totals} {d} dirty {len(self._dirtyTiles)} allDirty {self._allDirty}')
+		except Exception:  # noqa: BLE001
+			_Log.stack('heartbeat failed')
 
 	@staticmethod
 	def _target(border):
@@ -271,6 +399,7 @@ class QuickBoard(QuickGlassLayer):
 	# -- tiles --
 
 	def sceneChanged(self, rects) -> None:
+		_Log.limited('scene-changed', f'scene changed: {len(rects)} rects, first {[round(v) for v in rects[0].getRect()] if rects else None}', 40)
 		if not self._tiles and not self._allDirty:
 			self._allDirty = True
 		if os.environ.get('LEVITY_QUICK_BOARD_RECTS'):
@@ -335,9 +464,15 @@ class QuickBoard(QuickGlassLayer):
 
 	def _markView(self, area: QRect) -> None:
 		vp = self.view.viewport().rect()
-		area = area.intersected(vp)
-		if area.isEmpty():
+		clipped = area.intersected(vp)
+		if clipped.isEmpty():
+			# a change outside the viewport (or a viewport with no size yet, as the hidden window can have while the dashboard
+			# builds): dropping it silently left tiles empty until something else repainted them
+			_Log.limited('mark-dropped', f'tile mark dropped: area {area.getRect()} viewport {vp.getRect()}', 40)
+			if vp.width() < 2 or vp.height() < 2:
+				self._allDirty = True
 			return
+		area = clipped
 		for ty in range(area.top() // TILE, area.bottom() // TILE + 1):
 			for tx in range(area.left() // TILE, area.right() // TILE + 1):
 				self._dirtyTiles.add((tx, ty))
@@ -379,6 +514,8 @@ class QuickBoard(QuickGlassLayer):
 					scene.render(painter, QRectF(0, 0, block.width(), block.height()), self.view.mapToScene(block).boundingRect(), Qt.AspectRatioMode.IgnoreAspectRatio)
 				finally:
 					painter.end()
+				if _Log.on():
+					_Log.limited('cluster', f'cluster {len(cluster)} tiles block {block.getRect()} {_Log.stats(image)}', 150)
 				self._stats['painted'] += len(cluster)
 				self.totals['tiles_painted'] += len(cluster)
 				for tx, ty in cluster:
@@ -390,6 +527,8 @@ class QuickBoard(QuickGlassLayer):
 					old = self._tiles.get((tx, ty))
 					if old is not None and old[1].size() == piece.size() and old[1] == piece:
 						continue
+					if _Log.on():
+						_Log.limited('tile', f'tile {tx}_{ty} rev {(old[0] + 1) if old else 1} {_Log.stats(piece)}', 200)
 					self._stats['uploaded'] += 1
 					self.totals['tiles_uploaded'] += 1
 					self.totals['tile_bytes'] += piece.sizeInBytes()
@@ -401,6 +540,7 @@ class QuickBoard(QuickGlassLayer):
 		self._stats['ms'] += (time.perf_counter() - started) * 1000
 		self.totals['paint_ms'] += (time.perf_counter() - started) * 1000
 		if changed:
+			_Log.limited('rows', f'tileRows updated: {len(self._tiles)} tiles', 100)
 			self.tileRows.update([
 				{'id': f'{k[0]}_{k[1]}', 'tx': v[2].x(), 'ty': v[2].y(), 'tw': v[2].width(), 'th': v[2].height(), 'source': f'image://tiles/{k[0]}_{k[1]}/{v[0]}'}
 				for k, v in sorted(self._tiles.items())
@@ -468,6 +608,7 @@ class QuickBoard(QuickGlassLayer):
 		except Exception as error:  # noqa: BLE001
 			self.api = f'unknown ({error!r})'
 		print(f'[quick-board] graphics api: {self.api}', flush=True)
+		_Log.write(f'graphics api: {self.api}')
 
 	def describe(self) -> dict:
 		"""What the window holds right now: for the bench's report and a lev run that has to explain itself."""
@@ -591,8 +732,17 @@ class QuickBoard(QuickGlassLayer):
 				self.syncText()
 			self.renderTiles()
 		except RuntimeError:
+			_Log.stack('sync: RuntimeError (the tile pass is skipped)')
 			return
-		super().sync()
+		except Exception:  # noqa: BLE001
+			_Log.stack('sync: tile pass raised')
+			raise
+		try:
+			super().sync()
+		except Exception:  # noqa: BLE001
+			_Log.stack('sync: base layer raised')
+			raise
+		_Log.limited('sync', f'sync ok: cards {len(self.cardRows.rows)} faces {len(self._faces)}', 20)
 
 	# -- screenshots --
 
@@ -600,6 +750,7 @@ class QuickBoard(QuickGlassLayer):
 		return super().grabScene()
 
 	def close(self) -> None:
+		_Log.write('close')
 		for item in list(self._text):
 			try:
 				item.setFlag(_NO_CONTENTS, False)

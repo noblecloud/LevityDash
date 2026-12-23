@@ -11,7 +11,8 @@ Item {
 	property real skyH: 1
 	property int skyRev: 0
 	property bool curveText: true
-	property bool opaque: false   // the Quick board (canvas/quickboard.py) is the whole window
+	property bool opaque: false
+	signal imageStatus(string name, int status)   // the Quick board (canvas/quickboard.py) is the whole window
 	Rectangle { anchors.fill: parent; color: "black"; visible: root.opaque }
 
 	Image {
@@ -21,6 +22,7 @@ Item {
 		cache: false
 		fillMode: Image.Stretch
 		smooth: true
+		onStatusChanged: root.imageStatus("ground", status)
 	}
 	Repeater {
 		model: cardRows
@@ -77,6 +79,7 @@ Item {
 			source: model.source
 			cache: false
 			smooth: false
+			onStatusChanged: root.imageStatus(model.id + " " + model.source, status)
 		}
 	}
 }
