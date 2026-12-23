@@ -17,6 +17,7 @@ layout(std140, binding = 0) uniform buf {
 	vec4 dripB;
 	vec4 drops;       // distance fallen and stretch of the two loose drops (stretch 0 = none)
 	vec2 beads;       // radius of the loose drops
+	vec4 edgeLight;   // colour (sRGB) and strength of the light that wraps round every silhouette, 0 = off
 };
 layout(binding = 1) uniform sampler2D ground;
 layout(binding = 2) uniform sampler2D shape;
@@ -129,6 +130,15 @@ void main() {
 		float ember = 1.0 - smoothstep(0.004, 0.021, lift);
 		stone = mix(stone, vec3(0.98, 0.42, 0.12), ember * ember);
 		lava = mix(lava, stone, rock);
+		n = normalize(mix(n, cn, rock));
+	}
+
+	// Edge light: as if a wide soft light stood behind the digit. Where the surface turns away from us it catches it, the top more than the bottom.
+	if (edgeLight.a > 0.0) {
+		float turn = 1.0 - clamp(n.z, 0.0, 1.0);
+		float wrap = smoothstep(0.03, 0.92, turn) * (0.60 + 0.40 * n.y);
+		vec3 lamp = edgeLight.rgb * wrap * edgeLight.a;
+		lava = 1.0 - (1.0 - clamp(lava, 0.0, 1.0)) * (1.0 - clamp(lamp, 0.0, 1.0));
 	}
 
 	// Light spilled on what is behind. The film curve keeps it from ever clipping.
