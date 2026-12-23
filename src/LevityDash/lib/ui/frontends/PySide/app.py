@@ -1541,6 +1541,10 @@ class BackendConnectionStatusBarLabel(QLabel):
 		self.setStyleSheet(f'color: {color};')
 
 
+def _quickGlassWanted() -> bool:
+	return os.environ.get('LEVITY_GLASS_QUICK', '').lower() not in ('', '0', 'false', 'no')
+
+
 class LevityMainWindow(QMainWindow):
 
 	def __init__(self, *args, **kwargs):
@@ -1625,9 +1629,9 @@ class LevityMainWindow(QMainWindow):
 
 	def _startQuickGlass(self):
 		"""`LEVITY_GLASS_QUICK=1`: glass on a Qt Quick window under this one (canvas/glassquick.py). Off by default."""
+		if not _quickGlassWanted():
+			return  # checked here, so a board without it never loads Qt Quick
 		from LevityDash.lib.ui.frontends.PySide.canvas import glassquick
-		if not glassquick.enabled():
-			return
 		try:
 			self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
 			self.view.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
@@ -2108,8 +2112,8 @@ class LevityMainWindow(QMainWindow):
 		if self.quickBoard is not None:
 			self.quickBoard.enterFullscreen()
 			return
-		from LevityDash.lib.ui.frontends.PySide.canvas import glassquick
-		if glassquick.enabled():
+		if _quickGlassWanted():
+			from LevityDash.lib.ui.frontends.PySide.canvas import glassquick
 			screen = self.screen() or QApplication.primaryScreen()
 			self.setWindowFlag(Qt.WindowType.FramelessWindowHint, True)
 			self.setGeometry(screen.geometry())

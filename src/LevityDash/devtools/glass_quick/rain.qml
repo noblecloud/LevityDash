@@ -9,6 +9,11 @@ Item {
 	property int quality: 2
 	property real cardW: 330
 	property real cardH: 420
+	property real cardR: 48
+	property real scale_: 1.0
+	property real rate: 10
+	property real detail: 1.5
+	property bool everyFrame: false   // a speck that never stops, so a dry pane draws frames too (a still scene draws none)
 
 	Image { id: sky; anchors.fill: parent; source: root.skySource; fillMode: Image.Stretch }
 	Repeater {
@@ -16,7 +21,7 @@ Item {
 		GlassEffect {
 			x: 30 + index * (root.cardW + 24); y: 80
 			width: root.cardW; height: root.cardH
-			radius: 48
+			radius: root.cardR
 			backdropItem: sky
 			style: "liquid"
 			blur: 0.012; depth: 0.14; dispersion: 0.3; haze: 0.2
@@ -25,8 +30,12 @@ Item {
 			rainQuality: root.quality
 			rainSeed: 3 + index
 			rainFreeze: root.freeze
-			rainScale: 1.0
+			rainScale: root.scale_; rainRate: root.rate; rainDetail: root.detail
 		}
+	}
+	Rectangle {
+		visible: root.everyFrame; width: 2; height: 2; color: "#40808080"
+		NumberAnimation on x { running: root.everyFrame; from: 0; to: 20; duration: 700; loops: Animation.Infinite }
 	}
 	Text { x: 30; y: 20; color: "white"; font.pixelSize: 26; text: "rain  " + root.amounts.join("  /  ") }
 }
