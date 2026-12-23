@@ -342,7 +342,8 @@ class QuickGlassLayer(QObject):
 			try:
 				anchor = self.view.mapFromScene(effect.target.mapToScene(effect.target.boundingRect().topLeft()))
 				box = QRectF(anchor.x() + rec[1], anchor.y() + rec[2], rec[3], rec[4])
-				clip = self.clipOf(effect.target, box)
+				own = QRectF(self.view.mapFromScene(effect.target.mapToScene(effect.target.boundingRect())).boundingRect())
+				clip = self.clipOf(effect.target, box.intersected(own))   # the card's own rect: a mini graph's strip is 3x wider than its card
 				out.append({'id': effect.name, 'fx': box.x(), 'fy': box.y(), 'fw': rec[3], 'fh': rec[4], 'fopacity': effect.target.effectiveOpacity(), 'source': f'image://faces/{effect.name}/{rec[0]}',
 					'clipx': clip.x(), 'clipy': clip.y(), 'clipw': max(0.0, clip.width()), 'cliph': max(0.0, clip.height())})
 			except RuntimeError:

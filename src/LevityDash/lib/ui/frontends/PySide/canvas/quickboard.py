@@ -150,6 +150,8 @@ class _FaceCapture(_Capture):
 
 	def sourceChanged(self, flags):
 		self.dirty = True
+		if _Log.on():
+			_Log.limited('source-flags-' + str(flags), f'source changed {self.name} flags {flags}', 3)
 		if os.environ.get('LEVITY_QUICK_BOARD_RECTS'):
 			print('[quick-board] source changed', self.name, flags, flush=True)
 
@@ -495,6 +497,10 @@ class QuickBoard(QuickGlassLayer):
 				self.totals['changes_in_faces'] = self.totals.get('changes_in_faces', 0) + 1
 				continue
 			if os.environ.get('LEVITY_QUICK_BOARD_RECTS'):
+				targets = {id(e.target) for e in self._effects.values()}
+				inbox = self._boxRegion.contains(self.view.mapFromScene(rect).boundingRect())
+				hits = [i for i in self._foreign(targets) if rect.intersects(i)] if inbox else []
+				print('[quick-board] tile-why inbox', inbox, 'foreign', len(hits), [[round(v) for v in h.getRect()] for h in hits[:2]], [type(i).__name__ for i in self.view.scene().items(rect)[:2]], flush=True)
 				print('[quick-board] tile-dirty', [round(v) for v in rect.getRect()], [type(i).__name__ + ':' + str(getattr(i, 'key', '') or getattr(i, 'name', ''))[:24] for i in self.view.scene().items(rect)[:3]], flush=True)
 			area = self.view.mapFromScene(rect).boundingRect().adjusted(-2, -2, 2, 2)
 			self._markView(area)
@@ -522,6 +528,11 @@ class QuickBoard(QuickGlassLayer):
 			return cached[1]
 		scene = self.view.scene()
 		found, seen = [], set()
+		for effect in self._effects.values():   # what holds the cards (the band, the whole panel) is not over them: it draws nothing of its own there
+			parent = effect.target.parentItem()
+			while parent is not None:
+				seen.add(id(parent))
+				parent = parent.parentItem()
 		for effect in self._effects.values():
 			try:
 				box = effect.target.sceneBoundingRect()
@@ -564,7 +575,7 @@ class QuickBoard(QuickGlassLayer):
 			stale = [k for k in self._tiles if k[0] * TILE >= vp.width() or k[1] * TILE >= vp.height()]
 			for k in stale:
 				del self._tiles[k]
-		if not self._dirtyTiles:
+		if not self._dirtyTiles and not any(getattr(e, 'dirty', False) for e in self._effects.values()):
 			return
 		scene = self.view.scene()
 		ratio = max(1.0, self.view.devicePixelRatioF())
@@ -612,6 +623,7 @@ class QuickBoard(QuickGlassLayer):
 					self.tileProvider.images[f'{tx}_{ty}'] = piece
 					self._tiles[(tx, ty)] = [(old[0] + 1) if old else 1, piece, rect]
 					changed = True
+			self._captureStale(scene, ratio)
 		finally:
 			self.rendering = False
 		self._stats['ms'] += (time.perf_counter() - started) * 1000
@@ -623,6 +635,33 @@ class QuickBoard(QuickGlassLayer):
 				for k, v in sorted(self._tiles.items())
 			])
 		self._report()
+
+	def _captureStale(self, scene, ratio: float) -> None:
+		"""A card whose content changed but that lies in no dirty tile (its changes are ignored by the tiles, since the tiles do not
+		hold it) is painted alone into a scratch picture, so its effect takes the new face. Nothing else is repainted."""
+		for effect in list(self._effects.values()):
+			if not getattr(effect, 'dirty', False):
+				continue
+			try:
+				target = effect.target
+				block = self.view.mapFromScene(target.mapToScene(target.boundingRect())).boundingRect().adjusted(-1, -1, 1, 1)
+				if block.isEmpty() or block.width() > 4000 or block.height() > 4000:
+					effect.dirty = False
+					continue
+				image = QImage(math.ceil(block.width() * ratio), math.ceil(block.height() * ratio), QImage.Format.Format_ARGB32_Premultiplied)
+				image.setDevicePixelRatio(ratio)
+				image.fill(Qt.GlobalColor.transparent)
+				painter = QPainter(image)
+				painter.setRenderHints(self.view.renderHints())
+				self.tileOrigin = QPointF(block.topLeft())
+				try:
+					scene.render(painter, QRectF(0, 0, block.width(), block.height()), self.view.mapToScene(block).boundingRect(), Qt.AspectRatioMode.IgnoreAspectRatio)
+				finally:
+					painter.end()
+				self.totals['face_passes'] = self.totals.get('face_passes', 0) + 1
+				effect.dirty = False   # (a card that draws nothing this way, e.g. hidden, should not be asked again)
+			except RuntimeError:
+				continue
 
 	@staticmethod
 	def _clusters(tiles):

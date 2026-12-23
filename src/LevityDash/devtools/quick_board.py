@@ -252,6 +252,18 @@ def main() -> int:
 			QApplication.sendEvent(board.quick, QMouseEvent(kind, pos, board.quick.mapToGlobal(pos.toPoint()), Qt.MouseButton.LeftButton, buttons, Qt.KeyboardModifier.NoModifier))
 			pump(app, 0.2)
 		print('input forwarded to the view:', seen)
+	if os.environ.get('LEVITY_DIAG_FACES'):
+		for row in sorted(board.cards(), key=lambda r: r['cx']):
+			panel = row['_border'].parentItem()
+			print('CARD', type(panel).__name__, 'rect', [round(v) for v in (row['cx'], row['cy'], row['cw'], row['ch'])], 'panel bound', [round(v) for v in panel.boundingRect().getRect()], 'with children', [round(v) for v in panel.childrenBoundingRect().getRect()])
+			def walk(item, depth=0):
+				for c in item.childItems():
+					r = c.mapRectToItem(panel, c.boundingRect().united(c.childrenBoundingRect()))
+					if r.width() > panel.boundingRect().width() * 1.15 or r.x() < -20:
+						print('   WIDE', '  ' * depth, type(c).__name__, getattr(c, 'name', ''), [round(v) for v in r.getRect()], 'visible', c.isVisible(), 'op', c.opacity())
+						if depth < 3:
+							walk(c, depth + 1)
+			walk(panel)
 	if os.environ.get('LEVITY_SHIFT_LAST'):
 		# the last glass card pushed out of its band by this many px: lens and content must be cut at the band's edge
 		rows = sorted(board.cards(), key=lambda r: r['cx'])
