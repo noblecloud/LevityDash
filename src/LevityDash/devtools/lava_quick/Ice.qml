@@ -5,14 +5,14 @@ ShaderEffect {
 	id: ice
 	property Item groundItem: null
 	property string baked: "baked/ice"
-	property real frost: 0.6                // 0 clear .. 1 white all over
-	property real ferns: 1                  // the feathery lines of the frost, 0..1
-	property real cracks: 1
-	property real pale: 0                   // 0 deep blue .. 1 light blue
-	property real clear: 0                  // 0 cloudy .. 1 like glass: what is behind shows through, bent by the front, the back and the sides
-	property real veins: 0                  // 0..1, white that grows in from the edges as fur and branching roots, for clear ice
+	property real frost: 0                // 0 clear .. 1 white all over
+	property real ferns: 0                  // the feathery lines of the frost, 0..1
+	property real cracks: 0
+	property real pale: 1                   // 0 deep blue .. 1 light blue
+	property real clear: 1                  // 0 cloudy .. 1 like glass: what is behind shows through, bent by the front, the back and the sides
+	property real veins: 1                  // 0..1, white that grows in from the edges as fur and branching roots, for clear ice
 	property real bend: 0.050
-	property vector2d deep: Qt.vector2d(0.048, -0.088)      // how far, and which way on the screen, the back of the block lies: up and to the right shows its top and right side
+	property vector2d deep: Qt.vector2d(0, 0.058)      // how far, and which way on the screen, the back of the block lies: down shows its underside, up and to the right its top and right side
 	property color edgeColour: "#e4f4ff"
 	property real edge: 0.85
 	property vector4d edgeLight: Qt.vector4d(edgeColour.r, edgeColour.g, edgeColour.b, edge)
@@ -22,6 +22,7 @@ ShaderEffect {
 	property variant rime: Image { source: Qt.resolvedUrl("baked/frost.png"); smooth: true; visible: false }
 	property variant lines: Image { source: Qt.resolvedUrl("baked/lines.png"); smooth: true; visible: false }
 	property variant strands: Image { source: Qt.resolvedUrl(ice.baked + "/veins.png"); smooth: true; visible: false }
+	property variant curve: Image { source: Qt.resolvedUrl(ice.baked + "/lens.png"); smooth: true; visible: false }
 	blending: false
 	fragmentShader: Qt.resolvedUrl("shaders/ice.frag.qsb")
 }

@@ -6,14 +6,15 @@ Item {
 	property bool lava: true
 	property bool ice: false                // ice instead of lava
 	property string iceBaked: "baked/ice"
-	property real frost: 0.6
-	property real pale: 0
-	property real clear: 0
-	property real ferns: 1
-	property real cracks: 1
-	property real veins: 0
+	property real frost: 0
+	property real pale: 1
+	property real clear: 1
+	property real ferns: 0
+	property real cracks: 0
+	property real veins: 1
+	property bool card: true                // the card and the graph lines behind each number
 	property url behind: ""                 // a picture for the background
-	property real depth: 0.10               // of the ice, in field units
+	property vector2d deep: Qt.vector2d(0, 0.058)   // of the ice, see Ice.qml
 	property real shimmer: 0.045
 	property real clock: 0
 	property int fps: 0                     // 0 = every screen refresh, else a timer
@@ -31,7 +32,7 @@ Item {
 		Rectangle { anchors.fill: parent; gradient: Gradient { GradientStop { position: 0; color: "#1b1c2b" } GradientStop { position: 1; color: "#28324a" } } }
 		Image { anchors.fill: parent; source: root.behind; fillMode: Image.PreserveAspectCrop }
 		Repeater {
-			model: root.count
+			model: root.card ? root.count : 0
 			Item {
 				readonly property int across: root.count > 1 ? 2 : 1
 				readonly property real cell: root.width / across
@@ -69,7 +70,7 @@ Item {
 			readonly property real cellY: root.height / Math.ceil(root.count / across)
 			width: Math.min(cell * 1.0, cellY * 1.0 * 2.5 / 1.7); height: width * 1.7 / 2.5
 			x: (index % across + 0.5) * cell - width / 2; y: (Math.floor(index / across) + 0.5) * cellY - height / 2
-			groundItem: scene; baked: root.iceBaked; frost: root.frost; pale: root.pale; clear: root.clear; ferns: root.ferns; cracks: root.cracks; veins: root.veins; deep: Qt.vector2d(0.48 * root.depth, -0.877 * root.depth)
+			groundItem: scene; baked: root.iceBaked; frost: root.frost; pale: root.pale; clear: root.clear; ferns: root.ferns; cracks: root.cracks; veins: root.veins; deep: root.deep
 		}
 	}
 }

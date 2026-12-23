@@ -23,6 +23,7 @@ layout(binding = 3) uniform sampler2D light;
 layout(binding = 4) uniform sampler2D rime;
 layout(binding = 5) uniform sampler2D lines;
 layout(binding = 6) uniform sampler2D strands;
+layout(binding = 7) uniform sampler2D curve;
 
 const vec2 FIELD = vec2(2.5, 1.7);
 
@@ -38,9 +39,9 @@ vec2 facing(vec2 at) {                                                          
 }
 
 // Light through the block. Here x goes right, y down and z away from us; the block is `body` thick and what we see behind it hangs `GAP` further back.
-// We look a little from the side, along `deep`: that is what makes the walls visible.
-const float ICE = 1.31, GAP = 0.16;
-float body() { return length(deep) * 1.7; }
+// We look a little from the side or from below, along `deep`: that is what makes the walls visible.
+const float ICE = 1.31, GAP = 0.16, LENS = 0.70;
+float body() { return max(length(deep) * 1.7, 0.15); }      // seen nearly straight on it is still a thick block
 vec3 looking() { return normalize(vec3(-deep, body())); }
 // Follow a ray that is inside the ice, from `p` at `s` (0 front .. 1 back), until it is out again. Returns where on the ground it ends, as an offset
 // from `at`; `way` is how far it went through ice, `s` where it left, `lost` whether it was thrown back by a wall first.
@@ -73,7 +74,7 @@ vec2 through(vec2 at, vec2 p, inout float s, vec3 r, out float way, out float lo
 	return clamp(end + deep * (1.0 + GAP / thick) - at, -0.45, 0.45);
 }
 vec3 bent(vec2 at, vec2 off) {                                   // blue bends a little more than red
-	return vec3(texture(ground, (at + off * 0.985) / FIELD).r, texture(ground, (at + off) / FIELD).g, texture(ground, (at + off * 1.015) / FIELD).b);
+	return vec3(texture(ground, (at + off * 0.995) / FIELD).r, texture(ground, (at + off) / FIELD).g, texture(ground, (at + off * 1.005) / FIELD).b);
 }
 
 void main() {
@@ -108,21 +109,20 @@ void main() {
 			vec2 skin = q + vec2(side.x, -side.y) * s * size * 1.4;                      // along the outline, and back
 			vec3 mark = crystals(skin * 1.35 + 0.3);
 			float cloudy = (crystals(q * 0.42 + 0.13).r - 0.5) * 6.2;
-			float up = side.y;
+			float up = side.y * mix(1.0, 0.35, veins);                                   // clear ice hands light on to its undersides too
 			vec3 wallColour = mix(vec3(0.010, 0.170, 0.360), vec3(0.200, 0.500, 0.760), clamp(0.40 + 0.55 * up + 0.10 * (mark.r - 0.5) * 6.2, 0.0, 1.0));
 			wallColour = mix(wallColour, texture(ground, uv + side * vec2(1.0, -1.0) * 0.012).rgb, 0.18);
 			wallColour = mix(wallColour, vec3(0.52, 0.76, 0.92) * (0.78 + 0.22 * up), 0.62 * pale);
 			if (clear > 0.0) {
-				vec2 along = vec2(side.y, side.x) * 0.016;                                // the wall without its small wobbles, or it would tear what is behind
-				vec2 even = normalize(side * 1.01 + facing(q + along) + facing(q - along) + facing(q + along * 2.2) + facing(q - along * 2.2));
-				vec3 outward = vec3(even.x, -even.y, 0.0);
+				vec2 even = normalize(lower(curve, q / FIELD).rg * 2.0 - 1.0 + 1e-4);        // the wall without its small wobbles, or it would tear what is behind
+				vec3 outward = vec3(even, 0.0);
 				float t = s, way, lost;
 				vec2 off = through(at, q - outward.xy * 0.004, t, refract(looking(), outward, 1.0 / ICE), way, lost);
 				vec3 glass = bent(at, off) * exp(-way * vec3(1.9, 0.55, 0.20)) * (0.86 + 0.20 * up) + vec3(0.03, 0.06, 0.08) + vec3(0.10, 0.13, 0.15) * max(up, 0.0);
 				wallColour = mix(wallColour, glass, clear);
 			}
 			if (veins > 0.0) {                                                           // white along both edges of the wall, thin in between
-				float rims = 0.85 * exp(-s / 0.16) + 1.15 * exp(-(1.0 - s) / 0.13) + 0.12;
+				float rims = 0.85 * exp(-s / 0.16) + 1.15 * exp(-(1.0 - s) / 0.13) + 0.20;
 				rims *= 0.72 + 0.16 * (mark.r - 0.5) * 6.2;
 				wallColour = mix(wallColour, vec3(0.80, 0.93, 0.98) * (0.84 + 0.16 * up), clamp(rims, 0.0, 1.0) * 0.95 * veins);
 			}
@@ -130,7 +130,7 @@ void main() {
 			wallColour = mix(wallColour, mix(vec3(0.46, 0.60, 0.78), vec3(0.90, 0.95, 1.0), clamp(0.55 + 0.45 * up, 0.0, 1.0)), white * 0.92);
 			vec3 scored = drawn(skin * 0.80 + 0.21) * smoothstep(0.45, 0.85, abs(dot(vec2(side.x, -side.y), deep)) / size);   // too fine to draw on a wall seen edge on
 			wallColour = mix(wallColour, vec3(0.80, 0.92, 1.0), max(smoothstep(0.10, 0.62, scored.r) * ferns * 0.75, scored.g * cracks * 0.60));
-			wallColour *= 1.0 - 0.34 * s;                                                    // less light reaches the back
+			wallColour *= 1.0 - 0.34 * s * (1.0 - 0.7 * veins);                                                    // less light reaches the back
 			wallColour += vec3(0.42, 0.60, 0.70) * (smoothstep(0.86, 0.98, s) * 0.45);       // the far edge catches it again
 			back = mix(back, wallColour, hit);
 		}
@@ -186,10 +186,7 @@ void main() {
 	float wayOut = 0.0, mirror = 0.0, leaves = 0.0;
 	vec3 lens = vec3(0.0);
 	if (clear > 0.0 && size > 0.001) {
-		// The front bulges a little towards its middle, so it works as a lens, with only a hint of the slow waves.
-		vec2 bulge = facing(at) * smoothstep(-0.085, -0.004, d) * 0.55;
-		vec2 tilt = n.xy * 0.75 + bulge - wave * 0.22;
-		vec3 front = normalize(vec3(tilt.x, -tilt.y, -max(n.z, 0.35)));
+		vec3 front = normalize(vec3((upper(curve, uv).rg * 2.0 - 1.0) * LENS, -1.0));      // the front bulges, so the block works as a lens
 		vec2 to = through(at, at, leaves, refract(looking(), front, 1.0 / ICE), wayOut, mirror);
 		lens = bent(at, to) * exp(-wayOut * vec3(1.6, 0.42, 0.12));
 		lens = mix(lens * 1.12 + vec3(0.005, 0.022, 0.032), vec3(0.52, 0.76, 0.92), 0.30 * mirror);     // walls that throw the light back shine

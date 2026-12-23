@@ -20,12 +20,15 @@ Rebuild the shaders with `pyside6-qsb --glsl "100 es,120,150" --hlsl 50 --msl 12
 ### Frost lines and cracks on the ice
 
 `baked/lines.png` is one repeating tile, made by `python bake.py --tiles`: R frost plumes (grown by `../glass_quick/make_frost.py`, the same ones as on the
-frosted glass cards), G cracks, B the broken walls that go back into the block behind each crack. The walls are baked for the direction of the default
-`deep` in `Ice.qml`, so a block that leans another way needs the tile made again. `ferns` and `cracks` in `Ice.qml` (0..1) set how strongly each shows.
+frosted glass cards), G cracks, B the broken walls that go back into the block behind each crack. The walls are baked for a
+block that leans up and to the right (`deep: 0.048, -0.088`), so another angle needs the tile made again. `ferns` and `cracks` in `Ice.qml` (0..1) set how strongly each shows.
 
 `pale` in `Ice.qml` (0..1) makes the ice light blue. `clear` (0..1) makes it like glass: what is behind is refracted through the front, the back and the side
-walls (index 1.31), and walls that light hits too flat act as mirrors. Both are 0 by default. `behind` in `spike.qml` puts a picture behind the numbers.
+walls (index 1.31), and walls that light hits too flat act as mirrors. `behind` in `spike.qml` puts a picture behind the numbers.
 
-`veins` in `Ice.qml` (0..1, off by default) is for clear ice: white grows in from the edges as fur and branching roots, and the middle stays open. The strands
-are grown from each number's own outline and written to `veins.png` beside `shape.png` (`bake.py N° DIR --ice`): R fur, G roots, B the haze round them. The look
-is `veins: 1; clear: 1; pale: 1; frost: 0; ferns: 0; cracks: 0`.
+`veins` in `Ice.qml` (0..1) is for clear ice: white grows in from the edges as fur and branching roots, and the middle stays open. The strands
+are grown from each number's own outline and written to `veins.png` beside `shape.png` (`bake.py N° DIR --ice`): R fur, G roots, B the haze round them. This look
+(`veins: 1; clear: 1; pale: 1; frost: 0; ferns: 0; cracks: 0`, seen a little from below) is the default.
+
+`lens.png`, also per number, is what makes the bending smooth: above, how the bulging front leans (R x, G y); below, which way the sides face. To check how clear
+the ice is, set `card: false` in `spike.qml` and `behind` to a picture of a white grid on black.

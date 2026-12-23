@@ -408,6 +408,17 @@ def veins(field, seed=7) -> QImage:
 	return QImage(data.data, w, h, w * 3, QImage.Format.Format_RGB888).copy()
 
 
+def lens(field, swollen) -> QImage:
+	"""How clear ice bends what is behind it: above, which way its bulging front leans; below, which way its sides face, without their small wobbles."""
+	gy, gx = np.gradient(nd.gaussian_filter(np.maximum(swollen, 0), 2.0), 1 / R)
+	most = np.percentile(np.hypot(gx, gy)[field < -0.01], 95)
+	sy, sx = np.gradient(nd.gaussian_filter(field, 4.0), 1 / R)
+	size = np.maximum(np.hypot(sx, sy), 1e-3)
+	half = lambda a: _up(a * 0.5 + 0.5)
+	none = np.zeros_like(_up(field))
+	return _picture((half(-gx / most * 0.8), half(-gy / most * 0.8), none), (half(sx / size), half(sy / size), none))
+
+
 def _up(a, order=1):
 	return nd.zoom(a, 2, order=order, mode='nearest', grid_mode=True)
 
@@ -466,7 +477,9 @@ def main() -> None:
 	glow.save(str(out / 'light.png'))
 	if cold:
 		start = time.perf_counter()
-		veins(outline(text, cold)[0]).save(str(out / 'veins.png'))
+		field = outline(text, cold)[0]
+		veins(field).save(str(out / 'veins.png'))
+		lens(field, swell(field)).save(str(out / 'lens.png'))
 		times['veins'] = round((time.perf_counter() - start) * 1000)
 	(out / 'drips.json').write_text(json.dumps(hang))
 	print(text, sum(times.values()), 'ms', times, hang)
