@@ -51,9 +51,12 @@ class _FaceCapture(_Capture):
 	def __init__(self, layer, target, name):
 		super().__init__(layer, target, name)
 		self.dirty = True
+		self._last = None
 
 	def sourceChanged(self, flags):
 		self.dirty = True
+		if os.environ.get('LEVITY_QUICK_BOARD_RECTS'):
+			print('[quick-board] source changed', self.name, flags, flush=True)
 
 	def draw(self, painter):
 		try:
@@ -70,8 +73,12 @@ class _FaceCapture(_Capture):
 			ratio = max(1.0, layer.view.devicePixelRatioF())
 			origin = layer.tileOrigin
 			shifted = QPoint(offset.x() + round(origin.x() * ratio), offset.y() + round(origin.y() * ratio))
-			layer.captured(self, pixmap.toImage().convertToFormat(QImage.Format.Format_ARGB32_Premultiplied), shifted)
+			image = pixmap.toImage().convertToFormat(QImage.Format.Format_ARGB32_Premultiplied)
 			self.dirty = False
+			if self._last is not None and self._last.size() == image.size() and self._last == image and self.name in layer._faces:
+				return   # drawn again with the same pixels: no new revision, no upload
+			self._last = image
+			layer.captured(self, image, shifted)
 		except RuntimeError:
 			pass
 
@@ -127,6 +134,7 @@ class _HostView(QQuickView):
 
 class QuickBoard(QuickGlassLayer):
 	qmlFile = 'quickboard.qml'
+	isHost = True
 	captureClass = _FaceCapture
 
 	def __init__(self, window, view):
@@ -164,10 +172,34 @@ class QuickBoard(QuickGlassLayer):
 		scene = self.view.scene()
 		scene.quickGlass = self
 		scene.quickBoard = self
-		self.quick.resize(self.window.size())
+		self.quick.setGeometry(self.window.geometry())
 		self.quick.show()
 		self.window.hide()
 		self.hostResized(self.quick.size())
+
+	def isFullScreen(self) -> bool:
+		return self.quick.visibility() == QQuickView.Visibility.FullScreen or getattr(self, '_covering', False)
+
+	def enterFullscreen(self) -> None:
+		"""Native full screen by default; ``LEVITY_QUICK_BOARD_COVER=1`` covers the screen with a frameless window instead."""
+		if os.environ.get('LEVITY_QUICK_BOARD_COVER', '').lower() not in ('', '0', 'false', 'no'):
+			from .glassquick_mac import hideMenuBarAndDock
+			screen = self.quick.screen()
+			self.quick.setFlags(Qt.WindowType.FramelessWindowHint)
+			self.quick.setGeometry(screen.geometry())
+			self.quick.show()
+			self._covering = True
+			hideMenuBarAndDock()
+		else:
+			self.quick.showFullScreen()
+
+	def toggleFullScreen(self) -> None:
+		if getattr(self, '_covering', False):
+			return
+		if self.isFullScreen():
+			self.quick.showNormal()
+		else:
+			self.quick.showFullScreen()
 
 	def hostResized(self, size) -> None:
 		self.window.resize(size)
@@ -183,6 +215,9 @@ class QuickBoard(QuickGlassLayer):
 	def sceneChanged(self, rects) -> None:
 		if not self._tiles and not self._allDirty:
 			self._allDirty = True
+		if os.environ.get('LEVITY_QUICK_BOARD_RECTS'):
+			for r in rects:
+				print('[quick-board] changed', [round(v) for v in r.getRect()], [type(i).__name__ + ':' + str(getattr(i, 'key', '') or getattr(i, 'name', ''))[:30] for i in self.view.scene().items(r)[:4]], flush=True)
 		for rect in rects:
 			area = self.view.mapFromScene(rect).boundingRect().adjusted(-2, -2, 2, 2)
 			self._markView(area)
@@ -216,29 +251,38 @@ class QuickBoard(QuickGlassLayer):
 		changed = False
 		self.rendering = True
 		try:
-			for tx, ty in dirty:
-				rect = QRect(tx * TILE, ty * TILE, min(TILE, vp.width() - tx * TILE), min(TILE, vp.height() - ty * TILE))
-				if rect.isEmpty():
+			for cluster in self._clusters(dirty):
+				# one paint per cluster of neighbouring dirty tiles, then cut into tiles: an item as costly as the graph is
+				# painted once for the cluster, not once per tile it touches
+				x0, y0 = min(t[0] for t in cluster), min(t[1] for t in cluster)
+				x1, y1 = max(t[0] for t in cluster), max(t[1] for t in cluster)
+				block = QRect(x0 * TILE, y0 * TILE, min((x1 + 1) * TILE, vp.width()) - x0 * TILE, min((y1 + 1) * TILE, vp.height()) - y0 * TILE)
+				if block.isEmpty():
 					continue
-				image = QImage(math.ceil(rect.width() * ratio), math.ceil(rect.height() * ratio), QImage.Format.Format_ARGB32_Premultiplied)
+				image = QImage(math.ceil(block.width() * ratio), math.ceil(block.height() * ratio), QImage.Format.Format_ARGB32_Premultiplied)
 				image.setDevicePixelRatio(ratio)
 				image.fill(Qt.GlobalColor.transparent)
 				painter = QPainter(image)
 				painter.setRenderHints(self.view.renderHints())
-				self.tileOrigin = QPointF(rect.topLeft())
+				self.tileOrigin = QPointF(block.topLeft())
 				try:
-					scene.render(painter, QRectF(0, 0, rect.width(), rect.height()), self.view.mapToScene(rect).boundingRect(), Qt.AspectRatioMode.IgnoreAspectRatio)
+					scene.render(painter, QRectF(0, 0, block.width(), block.height()), self.view.mapToScene(block).boundingRect(), Qt.AspectRatioMode.IgnoreAspectRatio)
 				finally:
 					painter.end()
-				self._stats['painted'] += 1
-				old = self._tiles.get((tx, ty))
-				if old is not None and old[1].size() == image.size() and old[1] == image:
-					continue
-				self._stats['uploaded'] += 1
-				name = f'{tx}_{ty}'
-				self.tileProvider.images[name] = image
-				self._tiles[(tx, ty)] = [(old[0] + 1) if old else 1, image, rect]
-				changed = True
+				self._stats['painted'] += len(cluster)
+				for tx, ty in cluster:
+					rect = QRect(tx * TILE, ty * TILE, min(TILE, vp.width() - tx * TILE), min(TILE, vp.height() - ty * TILE))
+					if rect.isEmpty():
+						continue
+					piece = image.copy(round((rect.x() - block.x()) * ratio), round((rect.y() - block.y()) * ratio), math.ceil(rect.width() * ratio), math.ceil(rect.height() * ratio))
+					piece.setDevicePixelRatio(ratio)
+					old = self._tiles.get((tx, ty))
+					if old is not None and old[1].size() == piece.size() and old[1] == piece:
+						continue
+					self._stats['uploaded'] += 1
+					self.tileProvider.images[f'{tx}_{ty}'] = piece
+					self._tiles[(tx, ty)] = [(old[0] + 1) if old else 1, piece, rect]
+					changed = True
 		finally:
 			self.rendering = False
 		self._stats['ms'] += (time.perf_counter() - started) * 1000
@@ -248,6 +292,24 @@ class QuickBoard(QuickGlassLayer):
 				for k, v in sorted(self._tiles.items())
 			])
 		self._report()
+
+	@staticmethod
+	def _clusters(tiles):
+		"""Groups of dirty tiles that touch (also diagonally)."""
+		left, out = set(tiles), []
+		while left:
+			stack, group = [left.pop()], []
+			while stack:
+				t = stack.pop()
+				group.append(t)
+				for dx in (-1, 0, 1):
+					for dy in (-1, 0, 1):
+						n = (t[0] + dx, t[1] + dy)
+						if n in left:
+							left.discard(n)
+							stack.append(n)
+			out.append(group)
+		return out
 
 	def _report(self) -> None:
 		if not os.environ.get('LEVITY_QUICK_BOARD_DEBUG'):

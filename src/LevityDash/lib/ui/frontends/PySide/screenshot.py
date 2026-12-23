@@ -79,7 +79,10 @@ class _Grabber(QObject):
 			# the real window at its device size; the scale is applied off the GUI thread
 			image, left = self.window.grab().toImage(), scale
 			if (quick := getattr(self.window, 'quickGlass', None)) is not None:
-				image = self._overQuick(quick, image)
+				if getattr(quick, 'isHost', False):
+					image = quick.grab().convertToFormat(QImage.Format.Format_RGB32)   # one window: the picture is the whole thing
+				else:
+					image = self._overQuick(quick, image)
 		else:
 			from LevityDash.lib.ui.colors import theme
 			scene = self.window.view.scene()
@@ -87,13 +90,14 @@ class _Grabber(QObject):
 			image = QImage((rect.size() * scale).toSize(), QImage.Format.Format_RGB32)
 			quick = getattr(self.window, 'quickGlass', None)
 			if quick is not None:
-				image = self._overQuick(quick, image, fill=True)  # the ground and the glass come from the Quick window under the board
+				image = self._overQuick(quick, image, fill=True)   # (the Quick board's scene grab is already the finished picture)  # the ground and the glass come from the Quick window under the board
 			else:
 				image.fill(theme.color('background').QColor)
-			painter = QPainter(image)
-			painter.setRenderHint(QPainter.RenderHint.Antialiasing)
-			scene.render(painter, QRectF(image.rect()), rect)
-			painter.end()
+			if not getattr(quick, 'isHost', False):   # the Quick board's grab already has the board in it
+				painter = QPainter(image)
+				painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+				scene.render(painter, QRectF(image.rect()), rect)
+				painter.end()
 			left = 1.0
 		self._cache[key] = (now, image, left)
 		return image, left

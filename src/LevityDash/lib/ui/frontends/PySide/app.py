@@ -1553,8 +1553,11 @@ class LevityMainWindow(QMainWindow):
 
 		self.setCentralWidget(self._wrapForCanvas(self.view))
 		self._startQuickGlass()
+		self._startQuickBoard()
 		self._initConnectionIndicator()
 		self.show()
+		if self.quickBoard is not None:
+			self.quickBoard.bind()   # the Quick window takes over; this window stays alive, hidden
 		# The app-wide signal only fires when the *primary* screen changes; a window moved to another
 		# monitor needs its own, or its geometry and DPI stay those of the screen it started on.
 		if (handle := self.windowHandle()) is not None:
@@ -1603,6 +1606,20 @@ class LevityMainWindow(QMainWindow):
 		from LevityDash.lib.ui.frontends.PySide.canvas.skydriver import CloudSkyDriver
 		self.skyDriver = CloudSkyDriver(view, self)
 		self.skyDriver.bind()
+
+	quickBoard = None
+
+	def _startQuickBoard(self):
+		"""`LEVITY_QUICK_BOARD=1`: the whole board in one Qt Quick window (canvas/quickboard.py). Off by default."""
+		from LevityDash.lib.ui.frontends.PySide.canvas import quickboard
+		if not quickboard.enabled():
+			return
+		try:
+			self.quickBoard = self.quickGlass = quickboard.QuickBoard(self, self.view)
+		except Exception as error:  # noqa: BLE001 - a prototype: never take the board down
+			guiLog.error(f'quick board failed, the board keeps its own window: {error!r}')
+			self.quickBoard = self.quickGlass = None
+			self.view.scene().quickGlass = None
 
 	def _startQuickGlass(self):
 		"""`LEVITY_GLASS_QUICK=1`: glass on a Qt Quick window under this one (canvas/glassquick.py). Off by default."""
@@ -1665,7 +1682,7 @@ class LevityMainWindow(QMainWindow):
 		"""`kiosk`, `fullscreen` or `windowed`, as this window is now."""
 		if getattr(self, '_workspaceKiosk', False):
 			return 'kiosk'
-		return 'fullscreen' if self.isFullScreen() else 'windowed'
+		return 'fullscreen' if (self.isFullScreen() or (self.quickBoard is not None and self.quickBoard.isFullScreen())) else 'windowed'
 
 	def _noteScreenMoved(self, *args) -> None:
 		"""The window went to another monitor: only now may the workspace file's screen name change."""
@@ -2086,6 +2103,9 @@ class LevityMainWindow(QMainWindow):
 		"""`showFullScreen`, except with the Qt Quick glass layer (`LEVITY_GLASS_QUICK=1`): macOS puts a native full-screen window in
 		a Space of its own, and the Quick window under it cannot follow it there (lev showed only the wallpaper). The window
 		covers the screen as kiosk mode does instead, in the Space it is in."""
+		if self.quickBoard is not None:
+			self.quickBoard.enterFullscreen()
+			return
 		from LevityDash.lib.ui.frontends.PySide.canvas import glassquick
 		if glassquick.enabled():
 			screen = self.screen() or QApplication.primaryScreen()
@@ -2097,6 +2117,9 @@ class LevityMainWindow(QMainWindow):
 		self.showFullScreen()
 
 	def toggleFullScreen(self):
+		if self.quickBoard is not None:
+			self.quickBoard.toggleFullScreen()
+			return
 		if getattr(self, '_quickFullscreen', False):
 			return  # covering the screen, not native full screen: there is nothing to toggle back from
 		if self.isFullScreen():
