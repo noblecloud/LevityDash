@@ -119,6 +119,8 @@ class QuickGlassLayer(QObject):
 	"""Set as ``scene.skyLayer``-style glass layer by `LevityMainWindow._wrapForQuick`; see the module docstring."""
 
 	paintsBackground = False
+	qmlFile = 'layer.qml'
+	captureClass = None   # set after _Capture is defined; the board layer swaps in its own
 
 	def __init__(self, window, view):
 		super().__init__(window)
@@ -133,15 +135,15 @@ class QuickGlassLayer(QObject):
 		self.cardRows, self.faceRows = _Rows(CARD_ROLES), _Rows(FACE_ROLES)
 		self._effects: dict = {}   # target item -> _Capture
 		self._faces: dict = {}     # name -> [revision, rel x, rel y, w, h, target]
-		self.quick = QQuickView()
-		self.quick.setFlags(Qt.WindowType.FramelessWindowHint | Qt.WindowType.WindowDoesNotAcceptFocus)
+		self.quick = self.makeQuickView()
+		self.quick.setFlags(self.quickFlags())
 		self.quick.engine().addImageProvider('ground', self.ground)
 		self.quick.engine().addImageProvider('faces', self.facesProvider)
 		self.quick.engine().addImportPath(str(QML))
 		self.quick.rootContext().setContextProperty('cardRows', self.cardRows)
 		self.quick.rootContext().setContextProperty('faceRows', self.faceRows)
 		self.quick.setResizeMode(QQuickView.ResizeMode.SizeRootObjectToView)
-		self.quick.setSource(QUrl.fromLocalFile(str(QML / 'layer.qml')))
+		self.quick.setSource(QUrl.fromLocalFile(str(QML / self.qmlFile)))
 		self.root = self.quick.rootObject()
 		if self.root is None:
 			raise RuntimeError('glass quick: layer.qml failed to load')
@@ -152,6 +154,13 @@ class QuickGlassLayer(QObject):
 		self.timer.start(100)   # a safety net: cards say when they move (`update`), this catches what they do not
 		self._pending = False
 		window.installEventFilter(self)
+
+	def makeQuickView(self):
+		return QQuickView()
+
+	@staticmethod
+	def quickFlags():
+		return Qt.WindowType.FramelessWindowHint | Qt.WindowType.WindowDoesNotAcceptFocus
 
 	# -- the layer protocol cards use (`Border.glassHeld`, `drawsGlass`, `update`) --
 
@@ -264,7 +273,7 @@ class QuickGlassLayer(QObject):
 				wanted[id(target)] = target
 		for key, target in wanted.items():
 			if key not in self._effects:
-				effect = _Capture(self, target, f't{key}')
+				effect = (self.captureClass or _Capture)(self, target, f't{key}')
 				self._effects[key] = effect
 				target.setGraphicsEffect(effect)
 				target.update()

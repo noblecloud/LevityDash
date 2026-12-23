@@ -1,0 +1,59 @@
+// The app's glass layer + the whole board (canvas/quickboard.py: one window, the board is tiles above the glass).
+// The app's glass layer (lib/ui/frontends/PySide/canvas/glassquick.py): the ground picture, then one GlassEffect per glass card.
+// `cardRows` and `faceRows` are list models set from Python (`_Rows`), updated in place so no delegate is rebuilt per frame.
+import QtQuick
+
+Item {
+	id: root
+	property real skyX: 0
+	property real skyY: 0
+	property real skyW: 1
+	property real skyH: 1
+	property int skyRev: 0
+	Rectangle { anchors.fill: parent; color: "black" }
+
+	Image {
+		id: sky
+		x: root.skyX; y: root.skyY; width: root.skyW; height: root.skyH
+		source: "image://ground/" + root.skyRev
+		cache: false
+		fillMode: Image.Stretch
+		smooth: true
+	}
+	Repeater {
+		model: cardRows
+		GlassEffect {
+			x: model.cx; y: model.cy; width: model.cw; height: model.ch
+			opacity: model.copacity
+			radius: model.cr
+			backdropItem: sky
+			style: "liquid"
+			depth: model.depth; dispersion: model.dispersion; haze: model.haze
+			tint: model.tint; tintAmount: model.tintAmount
+			blur: model.blur; zoom: model.zoom; shine: model.shine
+			light: Qt.vector2d(model.lx, model.ly)
+			color: model.color
+			even: model.even
+		}
+	}
+	// Stage two: each card's (or band's) content, drawn here instead of on the board, so lens and content move in one frame.
+	Repeater {
+		model: faceRows
+		Image {
+			x: model.fx; y: model.fy; width: model.fw; height: model.fh
+			opacity: model.fopacity
+			source: model.source
+			cache: false
+		}
+	}
+	// Quick board: everything the board paints that is not a captured card is tiles of a retained picture, above lens and faces.
+	Repeater {
+		model: tileRows
+		Image {
+			x: model.tx; y: model.ty; width: model.tw; height: model.th
+			source: model.source
+			cache: false
+			smooth: false
+		}
+	}
+}
