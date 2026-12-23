@@ -316,7 +316,14 @@ def bench(args, app, window, dashboard, w, h) -> int:
 			if board is not None:   # the tiles after the last step: what changed while the pictures moved must have caught up
 				pump(app, 2.0)
 				board._sync()
-				report['stale_after_slides'] = len([b for b in board.verify() if b[0] > 0 and b[1] > 0 and b[4] > 40])
+				bad = [b for b in board.verify() if b[0] > 0 and b[1] > 0 and b[4] > 40]
+				report['stale_after_slides'] = len(bad)
+				if bad:   # where, and which items sit there
+					report['stale_cells'] = [list(b) for b in bad[:12]]
+					try:
+						report['stale_items'] = board._namesAt(bad[:12])
+					except Exception as error:  # noqa: BLE001
+						report['stale_items'] = repr(error)
 			report['slide']['slides'] = {'steps_started': int(started[0]), 'seconds': round(time.perf_counter() - clock, 2), 'transition_s': band._transition, 'quick_slides': board.totals.get('slides') if board is not None else None, 'band': band.name if hasattr(band, 'name') else ''}
 			if board is not None:
 				report['slide']['uploads'] = dict(board.totals)
