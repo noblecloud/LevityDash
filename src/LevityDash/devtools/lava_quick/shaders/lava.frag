@@ -137,13 +137,15 @@ void main() {
 	float cover = clamp(0.5 + H2 / grad, 0.0, 1.0);
 
 	// Heat follows how much liquid there is behind the point; the underside has cooled a little.
-	float hh = h / 0.158;
-	float t = pow(hh * hh, 0.8);
-	float lit = dot(n, vec3(-0.33, 0.71, 0.62));
-	t = min(t, 1.0) * max(lit * 1.2 + 0.256, 0.12) * 0.82 + 0.18 - 0.16 * max(0.25 - lit, 0.0);
+	// Form first: a round tube. Its hottest line runs along the top of the stroke, a little towards the upper left, and it cools steadily
+	// towards both sides and most underneath, so the eye reads a cylinder. The grain rides on that and never hides it.
+	float hh = min(h / 0.158, 1.0);
+	float lit = dot(n, vec3(-0.20, 0.40, 0.894));
+	float form = pow(clamp(lit, 0.0, 1.0), 6.5);
+	float t = 0.13 + 0.84 * form * (0.55 + 0.45 * hh) - 0.11 * clamp(-n.y, 0.0, 1.0);
 	vec2 drift = vec2(0.0, time * 0.006);
 	float grain = (tile(at * 1.9 + drift).r - 0.5) * 6.2 * 0.17 + (tile(at * 0.80 - drift.yx * 0.6).g - 0.5) * 6.2 * 0.05;
-	t = t * 0.92 + 0.045 + 0.16 * w * smoothstep(-0.02, 0.02, d) + grain * (0.5 + 0.5 * n.z) * 0.62;
+	t = t * 0.92 + 0.045 + 0.16 * w * smoothstep(-0.02, 0.02, d) + grain * (0.35 + 0.65 * form) * 0.84;
 	vec3 lava = glowColour(t * heat) * mix(vec3(0.94, 0.72, 0.60), vec3(1.0), rim);
 
 	// Crust: rough dark rock lit from the upper left, still hot where it is thin (cracks and broken edges) and lit by the liquid round it.
@@ -154,7 +156,7 @@ void main() {
 		float key = max(dot(cn, vec3(-0.62, 0.55, 0.56)), 0.0), cool = max(dot(cn, vec3(0.75, -0.30, 0.55)), 0.0);
 		float speck = tile(at * 4.7).r;
 		vec3 stone = vec3(0.150, 0.096, 0.078) + key * vec3(0.225, 0.158, 0.125) + cool * vec3(0.030, 0.034, 0.048);
-		stone *= 0.80 + 0.40 * speck;
+		stone *= (0.80 + 0.40 * speck) * (0.62 + 0.62 * form);
 		stone += vec3(0.62, 0.17, 0.03) * airy.b * (0.72 - 0.60 * cn.z);
 		float ember = 1.0 - smoothstep(0.004, 0.021, lift);
 		stone = mix(stone, mix(lava, vec3(0.98, 0.42, 0.12), crustLeft), ember * ember);
@@ -165,7 +167,7 @@ void main() {
 	// Edge light: as if a wide soft light stood behind the digit. Where the surface turns away from us it catches it, the top more than the bottom.
 	if (edgeLight.a > 0.0) {
 		float turn = 1.0 - clamp(n.z, 0.0, 1.0);
-		float wrap = smoothstep(0.03, 0.92, turn) * (0.60 + 0.40 * n.y);
+		float wrap = smoothstep(0.42, 0.97, turn) * (0.60 + 0.40 * n.y);
 		vec3 lamp = edgeLight.rgb * wrap * edgeLight.a;
 		lava = 1.0 - (1.0 - clamp(lava, 0.0, 1.0)) * (1.0 - clamp(lamp, 0.0, 1.0));
 	}
