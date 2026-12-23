@@ -670,8 +670,12 @@ class QuickBoard(QuickGlassLayer):
 				if any(box.intersects(r) for r in rects):
 					self._textDirty.add(item)
 		kept = []
+		t_in = time.perf_counter()
+		targets = {id(e.target) for e in self._effects.values()}
+		foreign = self._foreign(targets) if targets else []
+		region = self._boxRegion
 		for rect in rects:
-			if self._insideFaces(rect):
+			if targets and region.contains(self.view.mapFromScene(rect).boundingRect()) and not any(rect.intersects(r) for r in foreign):
 				self.totals['changes_in_faces'] = self.totals.get('changes_in_faces', 0) + 1
 				continue
 			if os.environ.get('LEVITY_QUICK_BOARD_RECTS'):
@@ -683,6 +687,7 @@ class QuickBoard(QuickGlassLayer):
 			area = self.view.mapFromScene(rect).boundingRect().adjusted(-2, -2, 2, 2)
 			self._markView(area)
 			kept.append(rect)
+		self.totals['ms_changes'] = self.totals.get('ms_changes', 0.0) + (time.perf_counter() - t_in) * 1000
 		if kept:
 			t0 = time.perf_counter()
 			for rect in self._merged(kept):   # one `items()` per cluster of changes: every call runs the Python `boundingRect` of each candidate

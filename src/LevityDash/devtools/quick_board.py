@@ -178,15 +178,26 @@ def bench(args, app, window, dashboard, w, h) -> int:
 							for r in board.faceRows.rows:
 								print('[rows] face', r['id'], round(r['fx']), round(r['fy']), round(r['fw']), 'clip', round(r['clipx']), round(r['clipw']), 'sd', r.get('sdx'), r.get('sdur'), r.get('fopacity'), flush=True)
 						QTimer.singleShot(150, dump)
-					if os.environ.get('LEVITY_BENCH_SHOTS') and started[0] == 2:
-						for ms in (0, 250, 500, 800, 1100, 1500, 2500):
-							QTimer.singleShot(ms, lambda ms=ms: board.quick.grabWindow().save(f"{os.environ['LEVITY_BENCH_SHOTS']}/slide-{ms:04d}.png"))
+					if started[0] in (2, 4):   # mid-slide frames, always (a slide lasts ~0.9 s): next to the json, or LEVITY_BENCH_SHOTS=dir
+						folder = os.environ.get('LEVITY_BENCH_SHOTS') or os.path.dirname(os.path.abspath(args.out_json or '/tmp/x.json'))
+						for ms in (0, 250, 450, 650, 900, 1500):
+							QTimer.singleShot(ms, lambda ms=ms, n=started[0]: board.quick.grabWindow().save(f"{folder}/slide{n}-{ms:04d}.png"))
 			kick = QTimer()
 			kick.timeout.connect(stepper)
 			kick.start(200)
 			mark('phase slide start')
 			clock = time.perf_counter()
+			prof = None
+			if os.environ.get('LEVITY_PROFILE') == 'slide':
+				import cProfile
+				prof = cProfile.Profile()
+				prof.enable()
 			report['slide'] = _phase(app, args.seconds, frames, 'slide')
+			if prof is not None:
+				import pstats
+				prof.disable()
+				pstats.Stats(prof).sort_stats('tottime').print_stats(22)
+				pstats.Stats(prof).sort_stats('cumulative').print_stats(30)
 			kick.stop()
 			report['slide']['slides'] = {'steps_started': int(started[0]), 'seconds': round(time.perf_counter() - clock, 2), 'transition_s': band._transition, 'quick_slides': board.totals.get('slides') if board is not None else None, 'band': band.name if hasattr(band, 'name') else ''}
 			if board is not None:
