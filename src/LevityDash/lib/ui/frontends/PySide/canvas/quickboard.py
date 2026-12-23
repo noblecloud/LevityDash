@@ -272,8 +272,27 @@ class _HostView(QQuickView):
 		QApplication.sendEvent(vp, QWheelEvent(e.position(), e.globalPosition(), e.pixelDelta(), e.angleDelta(), e.buttons(), e.modifiers(), e.phase(), e.inverted(), e.source()))
 		e.accept()
 
+	def _shortcut(self, e) -> bool:
+		"""The menus live on the hidden window, so its shortcuts never see a key pressed here: run the action whose shortcut matches.
+		(A native macOS menu bar takes its key equivalents first and the key never arrives, so nothing runs twice.)"""
+		from PySide6.QtGui import QAction, QKeySequence
+		if e.key() in (Qt.Key.Key_Control, Qt.Key.Key_Shift, Qt.Key.Key_Alt, Qt.Key.Key_Meta) or not (e.modifiers() & ~Qt.KeyboardModifier.KeypadModifier):
+			return False
+		try:
+			combo = QKeySequence(e.keyCombination())
+			for action in self.host.window.findChildren(QAction):
+				if action.isEnabled() and not action.menu() and any(combo == seq for seq in action.shortcuts()):
+					action.trigger()
+					return True
+		except Exception:  # noqa: BLE001
+			_Log.stack('shortcut')
+		return False
+
 	def _key(self, e, kind):
 		if self.host is None:
+			return
+		if kind == QEvent.Type.KeyPress and not e.isAutoRepeat() and self._shortcut(e):
+			e.accept()
 			return
 		target = QApplication.focusWidget() or self.host.view
 		QApplication.sendEvent(target, QKeyEvent(kind, e.key(), e.modifiers(), e.text(), e.isAutoRepeat(), e.count()))

@@ -59,9 +59,10 @@ def _frameProbe(quick) -> None:
 
 	def swapped():
 		now = time.perf_counter()
-		if state['swap'] is not None and MOVING():
+		moving = bool(MOVING())
+		if state['swap'] is not None and moving and state.get('was'):   # the first swap of a step is not a gap: nothing swaps while the board is still
 			FRAMES['gaps'].append((now - state['swap']) * 1000)
-		state['swap'] = now
+		state['swap'], state['was'] = now, moving
 	quick.frameSwapped.connect(swapped, D)
 	quick.beforeSynchronizing.connect(lambda: state.__setitem__('sync', time.perf_counter()), D)
 	quick.afterSynchronizing.connect(lambda: MOVING() and state['sync'] and FRAMES['sync'].append((time.perf_counter() - state['sync']) * 1000), D)
