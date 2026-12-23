@@ -31,6 +31,7 @@ def main() -> int:
 	p.add_argument('--busy', type=int, default=0, help='ms of fake GUI work every 100 ms, to see if lateness tracks it')
 	p.add_argument('--mode', choices=['layers', 'texture'], default='layers', help='layers = two windows; texture = card content drawn into the Quick scene as an image')
 	p.add_argument('--selftest-drag', action='store_true', help='post mouse events to our own window: press the card, drag it around for ~3 s, release; reports how far it moved')
+	p.add_argument('--animate-face', type=int, default=0, metavar='N', help='texture mode: N cards whose face image is replaced every frame (odometer/goo-like), at the window\'s device ratio, to cost the re-upload')
 	p.add_argument('--out')
 	p.add_argument('--shot')
 	args = p.parse_args(_ARGV)
@@ -72,6 +73,15 @@ def main() -> int:
 		def __init__(self):
 			super().__init__(QQuickImageProvider.ImageType.Image)
 		def requestImage(self, id, size, requested):
+			if args.animate_face:
+				ratio = 2 if h >= 800 else 1
+				img = QImage(420 * ratio, 260 * ratio, QImage.Format.Format_ARGB32_Premultiplied)
+				img.fill(Qt.GlobalColor.transparent)
+				q = QPainter(img); q.setRenderHint(QPainter.RenderHint.TextAntialiasing)
+				q.scale(ratio, ratio); q.setPen(Qt.GlobalColor.white); q.setFont(QFont('Helvetica', 44, QFont.Weight.DemiBold))
+				q.drawText(QRectF(28, 28, 360, 80), Qt.AlignmentFlag.AlignLeft, f'{int(id.split("/")[-1]) % 100:02d}°')
+				q.end()
+				return img
 			return face
 
 	view = QQuickView()
@@ -86,7 +96,7 @@ def main() -> int:
 	root = view.rootObject()
 	texture = args.mode == 'texture'
 	if root is not None:
-		root.setProperty('textureMode', texture); root.setProperty('period', args.period if texture else 0)
+		root.setProperty('textureMode', texture); root.setProperty('animateFaces', args.animate_face if texture else 0); root.setProperty('period', args.period if texture else 0)
 	if root is None:
 		print('QML failed to load', file=sys.stderr)
 		return 2

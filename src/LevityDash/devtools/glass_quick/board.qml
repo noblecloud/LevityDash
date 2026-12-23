@@ -11,6 +11,16 @@ Item {
 	property bool textureMode: false   // true: the card's content is a texture in this scene (one window, one frame), no board layer
 	property int period: 0
 	property bool dragActive: false
+	property int animateFaces: 0
+	property int faceRev: 0
+	Timer { interval: 16; repeat: true; running: root.animateFaces > 0; onTriggered: root.faceRev++ }
+	Repeater {
+		model: root.animateFaces
+		Item {
+			x: 40 + index * 120; y: 40 + index * 150; width: root.cardW; height: root.cardH
+			Image { anchors.fill: parent; source: "image://cardface/" + index + "/" + root.faceRev; cache: false; asynchronous: true }
+		}
+	}
 
 	Image {
 		id: sky
