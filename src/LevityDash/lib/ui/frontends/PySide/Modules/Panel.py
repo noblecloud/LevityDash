@@ -422,7 +422,7 @@ class Border(QGraphicsPathItem, Stateful, tag=...):
 	def _settleShare(self) -> 'float | None':
 		"""How much of the carried face still shows after a band step landed: 1 while it holds, falling to 0 at the end
 		of the settle; None when no band around this card landed within `GLASS_SETTLE_S`."""
-		if getattr(self.scene(), 'quickGlass', None) is not None:
+		if getattr(getattr(self, 'scene', lambda: None)(), 'quickGlass', None) is not None:
 			return None
 		parent = self.parentItem()
 		while parent is not None:
@@ -443,7 +443,7 @@ class Border(QGraphicsPathItem, Stateful, tag=...):
 		seconds between them. While a step lasts the layer leaves this card's face alone and the border paints the
 		picture it already has (`carriedFace`), which slides with the card at the cost of one blit.
 		"""
-		if getattr(self.scene(), 'quickGlass', None) is not None:
+		if getattr(getattr(self, 'scene', lambda: None)(), 'quickGlass', None) is not None:
 			return False  # the Quick layer draws the lens live through a step
 		parent = self.parentItem()
 		while parent is not None:
