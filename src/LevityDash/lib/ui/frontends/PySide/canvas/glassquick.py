@@ -99,8 +99,8 @@ class _Rows(QAbstractListModel):
 			self.dataChanged.emit(self.index(i), self.index(i))
 
 
-CARD_ROLES = ('id', 'cx', 'cy', 'cw', 'ch', 'cr', 'copacity', 'depth', 'dispersion', 'haze', 'tint', 'tintAmount', 'blur', 'zoom', 'shine', 'even', 'lx', 'ly', 'color', 'rain', 'rainScale', 'rainQuality', 'rainSeed')
-FACE_ROLES = ('id', 'fx', 'fy', 'fw', 'fh', 'fopacity', 'source')
+CARD_ROLES = ('id', 'cx', 'cy', 'cw', 'ch', 'cr', 'copacity', 'depth', 'dispersion', 'haze', 'tint', 'tintAmount', 'blur', 'zoom', 'shine', 'even', 'lx', 'ly', 'color', 'rain', 'rainScale', 'rainQuality', 'rainSeed', 'clipx', 'clipy', 'clipw', 'cliph')
+FACE_ROLES = ('id', 'fx', 'fy', 'fw', 'fh', 'fopacity', 'source', 'clipx', 'clipy', 'clipw', 'cliph')
 
 
 class _Faces(QQuickImageProvider):
@@ -169,6 +169,9 @@ class QuickGlassLayer(QObject):
 			self.quick.rootContext().setContextProperty('tileRows', self.tileRows)
 			self.textRows = _Rows(('id', 'cx', 'cy', 'cw', 'ch', 'alpha', 'm11', 'm12', 'm21', 'm22', 'dx', 'dy', 'color', 'svg'))
 			self.quick.rootContext().setContextProperty('textRows', self.textRows)
+		if self.quick.rootContext().contextProperty('layerRows') is None:
+			self.layerRows = _Rows(('id', 'lx', 'ly', 'lw', 'lh', 'lopacity', 'source', 'clipx', 'clipy', 'clipw', 'cliph'))
+			self.quick.rootContext().setContextProperty('layerRows', self.layerRows)
 		self.quick.setResizeMode(QQuickView.ResizeMode.SizeRootObjectToView)
 		self.quick.setSource(QUrl.fromLocalFile(str(QML / self.qmlFile)))
 		self.root = self.quick.rootObject()
@@ -317,10 +320,23 @@ class QuickGlassLayer(QObject):
 		image.setDevicePixelRatio(ratio)
 		anchor = self.view.mapFromScene(effect.target.mapToScene(effect.target.boundingRect().topLeft()))
 		self.facesProvider.images[effect.name] = image
+		if os.environ.get('LEVITY_FACE_DUMP'):
+			image.save(f"{os.environ['LEVITY_FACE_DUMP']}/{effect.name}.png")
 		old = self._faces.get(effect.name)
 		self._faces[effect.name] = [(old[0] + 1) if old else 1, offset.x() / ratio - anchor.x(), offset.y() / ratio - anchor.y(), image.width() / ratio, image.height() / ratio, effect.target]
 		self._lastKey = None   # push the new revision
 		self.update()
+
+	def clipOf(self, item, rect: QRectF) -> QRectF:
+		"""``rect`` (view coordinates) cut by every ancestor of ``item`` that clips its children: a card half out of its band shows
+		only the part the band shows, the lens and the content alike."""
+		clip = QRectF(rect)
+		parent = item.parentItem() if item is not None else None
+		while parent is not None:
+			if parent.flags() & QGraphicsItem.GraphicsItemFlag.ItemClipsChildrenToShape:
+				clip = clip.intersected(QRectF(self.view.mapFromScene(parent.mapToScene(parent.boundingRect())).boundingRect()))
+			parent = parent.parentItem()
+		return clip
 
 	def faceList(self) -> list:
 		out = []
@@ -330,7 +346,11 @@ class QuickGlassLayer(QObject):
 				continue
 			try:
 				anchor = self.view.mapFromScene(effect.target.mapToScene(effect.target.boundingRect().topLeft()))
-				out.append({'id': effect.name, 'fx': anchor.x() + rec[1], 'fy': anchor.y() + rec[2], 'fw': rec[3], 'fh': rec[4], 'fopacity': effect.target.effectiveOpacity(), 'source': f'image://faces/{effect.name}/{rec[0]}'})
+				box = QRectF(anchor.x() + rec[1], anchor.y() + rec[2], rec[3], rec[4])
+				own = QRectF(self.view.mapFromScene(effect.target.mapToScene(effect.target.boundingRect())).boundingRect())
+				clip = self.clipOf(effect.target, box.intersected(own))   # the card's own rect: a mini graph's strip is 3x wider than its card
+				out.append({'id': effect.name, 'fx': box.x(), 'fy': box.y(), 'fw': rec[3], 'fh': rec[4], 'fopacity': effect.target.effectiveOpacity(), 'source': f'image://faces/{effect.name}/{rec[0]}',
+					'clipx': clip.x(), 'clipy': clip.y(), 'clipw': max(0.0, clip.width()), 'cliph': max(0.0, clip.height())})
 			except RuntimeError:
 				continue
 		return out
@@ -367,6 +387,7 @@ class QuickGlassLayer(QObject):
 					'color': '#%02x%02x%02x' % (round(cr * 255), round(cg * 255), round(cb * 255)),
 					'rain': round(cardRain(glass), 2), 'rainScale': round(max(0.6, min(2.0, min(rect.width(), rect.height()) / 200.0)), 2),
 					'rainQuality': rainQuality(), 'rainSeed': float(id(border) % 97),
+					'clipx': clip.x(), 'clipy': clip.y(), 'clipw': clip.width(), 'cliph': clip.height(),
 					'_border': border, 'z': border.zValue(),
 				})
 			except RuntimeError:

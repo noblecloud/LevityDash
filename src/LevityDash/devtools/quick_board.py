@@ -89,6 +89,12 @@ def bench(args, app, window, dashboard, w, h) -> int:
 	import json
 	from PySide6.QtCore import QTimer, Qt
 	from LevityDash.devtools._boot import pump, shutdown
+	try:
+		from LevityDash.lib.ui.frontends.PySide.canvas.quickboard import _Log
+	except Exception:  # noqa: BLE001
+		_Log = None
+	mark = (lambda text: _Log.write('bench ' + text)) if _Log is not None else (lambda text: None)
+	mark('start')
 	board = None
 	frames = None
 	if args.mode == 'quick':
@@ -96,6 +102,13 @@ def bench(args, app, window, dashboard, w, h) -> int:
 		assert board is not None, 'the app did not start the Quick board'
 		board.quick.resize(w, h)
 		window.hide()
+		if os.environ.get('LEVITY_BENCH_RESHOW'):
+			# a slow GUI thread and a main window that is shown again at another size, as the boot of a harness does
+			window.resize(w - 200, h - 100)
+			window.show()
+			time.sleep(float(os.environ['LEVITY_BENCH_RESHOW']))
+			pump(app, 1.0)
+			print('RESHOW main visible', window.isVisible(), 'quick', board.quick.width(), board.quick.height(), 'main', window.width(), window.height(), flush=True)
 		frames = [0]
 		board.quick.frameSwapped.connect(lambda: frames.__setitem__(0, frames[0] + 1))
 	else:
@@ -113,13 +126,20 @@ def bench(args, app, window, dashboard, w, h) -> int:
 		import cProfile, pstats
 		prof = cProfile.Profile()
 		prof.enable()
+		mark('phase idle start')
 		report['idle'] = _phase(app, args.seconds, frames, 'idle')
+		mark('phase idle done')
 		prof.disable()
 		pstats.Stats(prof).sort_stats('tottime').print_stats(14)
+		pstats.Stats(prof).print_callers("QGraphicsScene' objects.*items")
 	else:
+		mark('phase idle start')
 		report['idle'] = _phase(app, args.seconds, frames, 'idle')
+		mark('phase idle done')
 	if board is not None:
 		report['idle']['uploads'] = dict(board.totals)
+		report['idle']['by_card'] = dict(board.__dict__.get('perCard', {}))
+		board.__dict__['perCard'] = {}
 		board.totals.update({k: 0 for k in board.totals})
 	# a card slides left and right (60 Hz) like a band step or a drag
 	scene = window.view.scene()
@@ -136,15 +156,20 @@ def bench(args, app, window, dashboard, w, h) -> int:
 			import cProfile, pstats
 			prof = cProfile.Profile()
 			prof.enable()
+			mark('phase slide start')
 			report['slide'] = _phase(app, args.seconds, frames, 'slide')
+			mark('phase slide done')
 			prof.disable()
 			pstats.Stats(prof).sort_stats('tottime').print_stats(18)
 		else:
+			mark('phase slide start')
 			report['slide'] = _phase(app, args.seconds, frames, 'slide')
+			mark('phase slide done')
 		mover.stop()
 		panel.setPos(base)
 		if board is not None:
 			report['slide']['uploads'] = dict(board.totals)
+			report['slide']['by_card'] = dict(board.__dict__.get('perCard', {}))
 	if board is not None:
 		report['quick'] = board.describe()
 	report['qt_messages'] = sorted(set(_MESSAGES))[:40]
@@ -154,7 +179,9 @@ def bench(args, app, window, dashboard, w, h) -> int:
 	print('BENCH', json.dumps(report), flush=True)
 	if args.out_json:
 		Path(args.out_json).write_text(json.dumps(report, indent=1))
+	mark('report written, shutting down')
 	shutdown(dashboard)
+	mark('shutdown returned')
 	sys.stdout.flush()
 	sys.stderr.flush()
 	os._exit(0)   # plugin threads keep a finished run alive; this is a bench, not the app
@@ -176,6 +203,10 @@ def main() -> int:
 	if args.mode == 'quick':
 		args.app = True
 
+	if args.mode == 'quick' and not os.environ.get('LEVITY_QUICK_BOARD_LOG'):
+		# a log that reaches the disk as the run goes, so a run that hangs still says how far it got (read at import time)
+		os.environ['LEVITY_QUICK_BOARD_LOG'] = (args.out_json or str(Path(args.out) / 'quick')) + '.log'
+		print('quick-board log:', os.environ['LEVITY_QUICK_BOARD_LOG'], flush=True)
 	from PySide6.QtCore import Qt   # noqa: F401 (bench uses it too)
 	from LevityDash.devtools._boot import boot, pump, render_image, shutdown
 	w, h = (int(v) for v in args.size.lower().split('x'))
@@ -200,6 +231,16 @@ def main() -> int:
 		window.quickGlass = board
 		board.bind()
 	pump(app, args.seconds)
+	if os.environ.get('LEVITY_RESIZE_TO'):
+		# the window grows after start-up, as lev's does (946x591 -> 1440x790)
+		nw, nh = (int(v) for v in os.environ['LEVITY_RESIZE_TO'].lower().split('x'))
+		window.resize(nw, nh)   # what lev does: the main window is resized and the Quick window follows
+		window.show()
+		pump(app, 1.0)
+		print('after window.resize: window', window.width(), window.height(), 'view', window.view.viewport().width(), window.view.viewport().height(), 'quick', board.quick.width(), board.quick.height(), flush=True)
+		board.quick.resize(nw, nh)
+		pump(app, args.seconds)
+		print('RESIZED quick', board.quick.width(), board.quick.height(), 'view', window.view.viewport().width(), window.view.viewport().height(), 'window', window.width(), window.height(), 'visibility', board.quick.visibility(), 'screen', board.quick.screen().availableGeometry().getRect(), flush=True)
 	if os.environ.get('LEVITY_TEXT_DIAG'):
 		from LevityDash.lib.ui.frontends.PySide.Modules.Displays.Text import Text
 		for it, rec in board._text.items():
@@ -225,6 +266,124 @@ def main() -> int:
 			QApplication.sendEvent(board.quick, QMouseEvent(kind, pos, board.quick.mapToGlobal(pos.toPoint()), Qt.MouseButton.LeftButton, buttons, Qt.KeyboardModifier.NoModifier))
 			pump(app, 0.2)
 		print('input forwarded to the view:', seen)
+	if os.environ.get('LEVITY_MOVE_TEST'):
+		# items that move: each of a few texts is shifted, and the retained tiles must show the old place empty again
+		from LevityDash.lib.ui.frontends.PySide.Modules.Displays.Text import Text
+		movers = [it for it in scene.items() if isinstance(it, Text) and it.isVisible() and it.parentItem() is not None and it.sceneBoundingRect().width() > 60 and type(it).__name__ in ('Text', 'ValueLabelTextBox')][:6]
+		for it in movers:
+			it.setPos(it.pos().x() + 37, it.pos().y() + 11)
+		pump(app, 1.5)
+		board._sync()
+		bad = [b for b in board.verify() if b[0] > 0 and b[1] > 0 and b[4] > 40]
+		print('moved_marks', board.totals.get('moved_marks'), 'ms_remember', round(board.totals.get('ms_remember', 0)), flush=True)
+		print('MOVE', len(movers), 'moved;', len(bad), 'cells stale', bad[:12], flush=True)
+		for it in movers:
+			print('   MOVER', type(it).__name__, repr(str(it.text))[:20], [round(v) for v in it.sceneBoundingRect().getRect()], 'eff', it.graphicsEffect(), 'cache', it.cacheMode(), 'tracked', id(it) in board.__dict__.get('_bounds', {}), flush=True)
+		for cell in bad[:4]:
+			pt = window.view.mapToScene(int(cell[0] + 8), int(cell[1] + 8))
+			print('   STALE', cell[:4], [type(i).__name__ + ':' + str(getattr(i, 'text', '') or getattr(i, 'name', ''))[:20] for i in scene.items(pt)[:6]], flush=True)
+	if os.environ.get('LEVITY_VERIFY_LOOP'):
+		# flush what is pending, then compare at once (no event pumping in between): a difference is a place the board did not repaint
+		end = time.monotonic() + float(os.environ['LEVITY_VERIFY_LOOP'])
+		n = 0
+		from PySide6.QtWidgets import QApplication as _QA
+		while time.monotonic() < end:
+			if os.environ.get('LEVITY_VERIFY_CHURN') and n % 2 == 0:
+				# values that change, as live data does: every text with a change animation takes other digits
+				import random
+				from LevityDash.lib.ui.frontends.PySide.Modules.Displays.Text import Text
+				changed = 0
+				for it in list(scene.items()):
+					if isinstance(it, Text) and it.isVisible() and it._effectiveChange() is not None:
+						t = it.text
+						if isinstance(t, str) and any(c.isdigit() for c in t):
+							try:
+								it.text = ''.join(str(random.randint(0, 9)) if c.isdigit() else c for c in t)
+								changed += 1
+							except Exception as e:   # noqa: BLE001
+								print('churn failed', type(e).__name__, e)
+								break
+				print('CHURN', changed, flush=True)
+			pump(app, 1.0)
+			board._sync()
+			bad = [b for b in board.verify() if b[0] > 0 and b[1] > 0 and b[4] > 40]
+			n += 1
+			print('LOOP', n, len(bad), bad[:12], flush=True)
+			if bad and os.environ.get('LEVITY_VERIFY_ITEMS'):
+				from PySide6.QtCore import QPointF as _P
+				for cell in bad[:6]:
+					pt = window.view.mapToScene(int(cell[0] + 8), int(cell[1] + 8))
+					names = [type(i).__name__ + ':' + str(getattr(i, 'key', '') or getattr(i, 'text', '') or getattr(i, 'name', ''))[:24] + ('+fx' if i.graphicsEffect() is not None else '') for i in scene.items(pt)[:5]]
+					print('   STALE', cell[:4], names, flush=True)
+			if bad and os.environ.get('LEVITY_VERIFY_DUMP'):
+				pass
+	if os.environ.get('LEVITY_VERIFY'):
+		bad = board.verify()
+		print('VERIFY', len(bad), 'cells differ from a fresh paint:', bad[:30], flush=True)
+		for area in ((440, 20, 110, 90), (700, 20, 120, 60), (60, 100, 200, 80)):
+			from PySide6.QtCore import QRect
+			board._markView(QRect(*area))
+			board.update()
+			pump(app, 1.0)
+		bad = board.verify()
+		print('VERIFY2 after small blocks', len(bad), [b for b in bad if b[1] > 0][:40], flush=True)
+		if os.environ.get('LEVITY_VERIFY') == 'slide':
+			pass
+	if os.environ.get('LEVITY_DIAG_FACES'):
+		for row in sorted(board.cards(), key=lambda r: r['cx']):
+			panel = row['_border'].parentItem()
+			print('CARD', type(panel).__name__, 'rect', [round(v) for v in (row['cx'], row['cy'], row['cw'], row['ch'])], 'panel bound', [round(v) for v in panel.boundingRect().getRect()], 'with children', [round(v) for v in panel.childrenBoundingRect().getRect()])
+			def walk(item, depth=0):
+				for c in item.childItems():
+					r = c.mapRectToItem(panel, c.boundingRect().united(c.childrenBoundingRect()))
+					if r.width() > panel.boundingRect().width() * 1.15 or r.x() < -20:
+						print('   WIDE', '  ' * depth, type(c).__name__, getattr(c, 'name', ''), [round(v) for v in r.getRect()], 'visible', c.isVisible(), 'op', c.opacity())
+						if depth < 3:
+							walk(c, depth + 1)
+			walk(panel)
+	if os.environ.get('LEVITY_SHIFT_LAST'):
+		# the last glass card pushed out of its band by this many px: lens and content must be cut at the band's edge
+		rows = sorted(board.cards(), key=lambda r: r['cx'])
+		print('CARDS', len(rows), len(getattr(scene, '_glassBorders', ()) or ()), len(board.cardRows.rows), flush=True)
+		panel = rows[-1]['_border'].parentItem()
+		panel.setPos(panel.pos().x() + float(os.environ['LEVITY_SHIFT_LAST']), panel.pos().y())
+		pump(app, 2.0)
+	if os.environ.get('LEVITY_FACE_REPORT'):
+		for c in sorted(board.cards(), key=lambda r: r['cx']):
+			print('CARDROW', [round(c[k]) for k in ('cx', 'cy', 'cw', 'ch', 'clipx', 'clipy', 'clipw', 'cliph')], flush=True)
+		for f in sorted(board.faceList(), key=lambda r: r['fx']):
+			print('FACEROW', f['id'][-5:], [round(f[k]) for k in ('fx', 'fy', 'fw', 'fh', 'clipx', 'clipy', 'clipw', 'cliph')], 'op', f['fopacity'], flush=True)
+	if os.environ.get('LEVITY_FREEZE_BAND'):
+		for it in list(scene.items()):
+			if type(it).__name__ == 'Band':
+				for name in ('_dwellTimer', '_preTimer', '_frameTimer', '_swipeTimer'):
+					getattr(it, name).stop()
+		pump(app, 3.0)
+		board._sync()
+		pump(app, 1.0)
+	if os.environ.get('LEVITY_RECAPTURE'):
+		shot0 = board.quick.grabWindow()
+		shot0.save(str(out / 'before-recapture.png'))
+		for e in board._effects.values():
+			e.dirty = True
+		board._allDirty = True
+		board.update()
+		pump(app, 3.0)
+	if os.environ.get('LEVITY_REF_PNG'):
+		# the same board by the old route: the scene painted whole, cards and all (the capture effects off, so cards paint their content)
+		for e in list(board._effects.values()):
+			e.target.setGraphicsEffect(None)
+		pump(app, 0.5)
+		from PySide6.QtGui import QImage as _QI, QPainter as _QP
+		vp = window.view.viewport().rect()
+		ratio = max(1.0, window.view.devicePixelRatioF())
+		ref = _QI(round(vp.width() * ratio), round(vp.height() * ratio), _QI.Format.Format_ARGB32_Premultiplied)
+		ref.setDevicePixelRatio(ratio)
+		ref.fill(0)
+		pp = _QP(ref)
+		window.view.render(pp) if False else scene.render(pp)
+		pp.end()
+		ref.save(os.environ['LEVITY_REF_PNG'])
 	shot = board.quick.grabWindow()
 	shot.save(str(out / 'quick.png'))
 	print('quick window', shot.width(), 'x', shot.height(), 'tiles', len(board._tiles), 'faces', len(board._faces), 'cards', len(board.cardRows.rows))

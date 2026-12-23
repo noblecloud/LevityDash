@@ -1033,7 +1033,11 @@ class WeatherMap(Panel, tag='map'):
 		font.setWeight(weight)
 		return font
 
+	quickLayer = True   # the Quick board (canvas/quickboard.py) shows this display as a picture of its own
+
 	def paint(self, painter: QPainter, option, widget=None):
+		if getattr(self, '_quickSkip', False) and not getattr(self, '_quickDrawing', False):
+			return   # hosted: the tiles and the card's face do not hold the map; its own picture does
 		rect = QRectF(self.rect())
 		if rect.width() < 8 or rect.height() < 8:
 			return

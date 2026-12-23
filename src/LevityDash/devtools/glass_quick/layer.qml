@@ -11,7 +11,8 @@ Item {
 	property real skyH: 1
 	property int skyRev: 0
 	property bool curveText: true
-	property bool opaque: false   // the Quick board (canvas/quickboard.py) is the whole window
+	property bool opaque: false
+	signal imageStatus(string name, int status)   // the Quick board (canvas/quickboard.py) is the whole window
 	Rectangle { anchors.fill: parent; color: "black"; visible: root.opaque }
 
 	Image {
@@ -21,11 +22,17 @@ Item {
 		cache: false
 		fillMode: Image.Stretch
 		smooth: true
+		onStatusChanged: root.imageStatus("ground", status)
 	}
 	Repeater {
 		model: cardRows
+		Item {
+			// a card half out of its band shows only what the band shows: lens and content are cut to the clip rect
+			x: model.clipx; y: model.clipy; width: model.clipw; height: model.cliph
+			clip: true
+			visible: width > 0 && height > 0
 		GlassEffect {
-			x: model.cx; y: model.cy; width: model.cw; height: model.ch
+			x: model.cx - model.clipx; y: model.cy - model.clipy; width: model.cw; height: model.ch
 			opacity: model.copacity
 			radius: model.cr
 			backdropItem: sky
@@ -38,15 +45,37 @@ Item {
 			even: model.even
 			rain: model.rain; rainScale: model.rainScale; rainQuality: model.rainQuality; rainSeed: model.rainSeed
 		}
+		}
 	}
 	// Stage two: each card's (or band's) content, drawn here instead of on the board, so lens and content move in one frame.
 	Repeater {
 		model: faceRows
-		Image {
-			x: model.fx; y: model.fy; width: model.fw; height: model.fh
+		Item {
+			x: model.clipx; y: model.clipy; width: model.clipw; height: model.cliph
+			clip: true
 			opacity: model.fopacity
-			source: model.source
-			cache: false
+			visible: width > 0 && height > 0
+			Image {
+				x: model.fx - model.clipx; y: model.fy - model.clipy; width: model.fw; height: model.fh
+				source: model.source
+				cache: false
+			}
+		}
+	}
+	// Quick board only: live displays that change on their own (the radar loop) as pictures of their own, above the faces.
+	Repeater {
+		model: layerRows
+		Item {
+			x: model.clipx; y: model.clipy; width: model.clipw; height: model.cliph
+			clip: true
+			opacity: model.lopacity
+			visible: width > 0 && height > 0
+			Image {
+				x: model.lx - model.clipx; y: model.ly - model.clipy; width: model.lw; height: model.lh
+				source: model.source
+				cache: false
+				smooth: true
+			}
 		}
 	}
 	// Quick board only: the board's plain text as vector outlines (Shape, curve renderer), drawn by the GPU above the faces.
@@ -77,6 +106,7 @@ Item {
 			source: model.source
 			cache: false
 			smooth: false
+			onStatusChanged: root.imageStatus(model.id + " " + model.source, status)
 		}
 	}
 }

@@ -367,7 +367,10 @@ class ProgressiveBlurEffect(QGraphicsEffect):
 		# holds days beyond the clip), so the blur is laid out over, and only drawn in, the item's own rect.
 		margin = self._margin()
 		box = transform.mapRect(self._owner.rect().adjusted(-margin, -margin, margin, margin)).toAlignedRect() if self._owner is not None else None
-		key = (round(transform.m11(), 4), round(transform.m22(), 4), round(transform.dx(), 2), round(transform.dy(), 2), setting)
+		# not the translation: the picture is kept relative to where the item lands, so painting the item again at another place (a
+		# scene.render of a region, a different block of the Quick board) reuses it instead of blurring the whole strip again
+		key = (round(transform.m11(), 4), round(transform.m22(), 4), round(transform.m12(), 4), round(transform.m21(), 4), setting)
+		here = QPoint(round(transform.dx()), round(transform.dy()))
 		if self._cache is None or self._key != key:
 			pixmap, offset = self._grab()
 			if pixmap.isNull():
@@ -385,11 +388,11 @@ class ProgressiveBlurEffect(QGraphicsEffect):
 				image, offset = canvas, box.topLeft()
 				pad = int(round(transform.m11() * margin)) if setting.edge in ('left', 'right') else int(round(transform.m22() * margin))
 			self._cache = _gpu(image, setting, pad) or blend(image, setting, pad)
-			self._offset = offset
+			self._offset = offset - here
 			self._key = key
 		painter.save()
 		painter.setWorldTransform(QTransform())
-		painter.drawImage(self._offset, self._cache)
+		painter.drawImage(self._offset + here, self._cache)
 		painter.restore()
 
 	def _placed(self) -> ProgressiveBlur:
