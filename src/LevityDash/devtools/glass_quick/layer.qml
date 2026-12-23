@@ -5,6 +5,7 @@ import QtQuick
 Item {
 	id: root
 	property var cards: []
+	property var faces: []
 	property int skyRev: 0
 
 	Image {
@@ -28,6 +29,16 @@ Item {
 			blur: modelData.blur; zoom: modelData.zoom; shine: modelData.shine
 			light: Qt.vector2d(modelData.lx, modelData.ly)
 			color: modelData.color
+		}
+	}
+	// Stage two: each card's (or band's) content, drawn here instead of on the board, so lens and content move in one frame.
+	Repeater {
+		model: root.faces
+		Image {
+			x: modelData.x; y: modelData.y; width: modelData.w; height: modelData.h
+			opacity: modelData.opacity
+			source: "image://faces/" + modelData.id + "/" + modelData.rev
+			cache: false
 		}
 	}
 }

@@ -17,10 +17,10 @@ import sys
 import time
 from pathlib import Path
 
-from PySide6.QtCore import QEvent, QObject, QRectF, Qt, QTimer, QUrl
+from PySide6.QtCore import QEvent, QObject, QPoint, QPointF, QRectF, Qt, QTimer, QUrl
 from PySide6.QtGui import QImage, QPainter
 from PySide6.QtQuick import QQuickImageProvider, QQuickView
-from PySide6.QtWidgets import QGraphicsItem
+from PySide6.QtWidgets import QGraphicsEffect, QGraphicsItem
 
 __all__ = ['QuickGlassLayer', 'enabled']
 
@@ -41,6 +41,40 @@ class _Ground(QQuickImageProvider):
 		return self.image
 
 
+class _Faces(QQuickImageProvider):
+	"""The cards' content (or a band's): one picture each, `image://faces/<id>/<revision>`."""
+
+	def __init__(self):
+		super().__init__(QQuickImageProvider.ImageType.Image)
+		self.images: dict = {}
+
+	def requestImage(self, id, size, requested):
+		return self.images.get(id.split('/')[0]) or QImage(1, 1, QImage.Format.Format_ARGB32_Premultiplied)
+
+
+class _Capture(QGraphicsEffect):
+	"""Stage two: sits on a glass card (or the band holding it) and, instead of drawing it on the board, hands its picture
+	to the Quick layer. Qt caches the source picture until the item's content changes, so a card that only moves is not
+	painted again; one that animates is, every frame, which is what a rolling odometer costs today as well."""
+
+	def __init__(self, layer, target, name):
+		super().__init__()
+		self.layer, self.target, self.name = layer, target, name
+
+	def draw(self, painter):
+		try:
+			viewport = self.layer.view.viewport()
+			if painter.device() is not viewport:
+				return  # a grab or a render at another scale: the Quick layer's own picture stands in for the card
+			offset = QPoint()
+			pixmap = self.sourcePixmap(Qt.CoordinateSystem.DeviceCoordinates, offset, QGraphicsEffect.PixmapPadMode.NoPad)
+			if pixmap.isNull():
+				return
+			self.layer.captured(self, pixmap.toImage().convertToFormat(QImage.Format.Format_ARGB32_Premultiplied), offset)
+		except RuntimeError:
+			pass
+
+
 class QuickGlassLayer(QObject):
 	"""Set as ``scene.skyLayer``-style glass layer by `LevityMainWindow._wrapForQuick`; see the module docstring."""
 
@@ -55,9 +89,13 @@ class QuickGlassLayer(QObject):
 		self._skyKey = None
 		self._debugged = False
 		self.ground = _Ground()
+		self.facesProvider = _Faces()
+		self._effects: dict = {}   # target item -> _Capture
+		self._faces: dict = {}     # name -> [revision, rel x, rel y, w, h, target]
 		self.quick = QQuickView()
 		self.quick.setFlags(Qt.WindowType.FramelessWindowHint | Qt.WindowType.WindowDoesNotAcceptFocus)
 		self.quick.engine().addImageProvider('ground', self.ground)
+		self.quick.engine().addImageProvider('faces', self.facesProvider)
 		self.quick.engine().addImportPath(str(QML))
 		self.quick.setResizeMode(QQuickView.ResizeMode.SizeRootObjectToView)
 		self.quick.setSource(QUrl.fromLocalFile(str(QML / 'layer.qml')))
@@ -142,6 +180,61 @@ class QuickGlassLayer(QObject):
 		if os.environ.get('LEVITY_GLASS_QUICK_DEBUG'):
 			print(f'[glass-quick] ground {w}x{h} {(time.perf_counter() - started) * 1000:.0f} ms', flush=True)
 
+	# -- card content (stage two) --
+
+	@staticmethod
+	def _target(border):
+		"""What is captured for a glass card: the band holding it (a band moves as one unit), else the card itself."""
+		panel = border.parentItem()
+		item = panel
+		while item is not None:
+			if type(item).__name__ == 'Band':
+				return item
+			item = item.parentItem()
+		return panel
+
+	def adopt(self, cards) -> None:
+		wanted = {}
+		for card in cards:
+			target = self._target(card['_border'])
+			if target is not None:
+				wanted[id(target)] = target
+		for key, target in wanted.items():
+			if key not in self._effects:
+				effect = _Capture(self, target, f't{key}')
+				self._effects[key] = effect
+				target.setGraphicsEffect(effect)
+				target.update()
+		for key in [k for k in self._effects if k not in wanted]:
+			effect = self._effects.pop(key)
+			self._faces.pop(effect.name, None)
+			try:
+				effect.target.setGraphicsEffect(None)
+			except RuntimeError:
+				pass
+
+	def captured(self, effect, image, offset) -> None:
+		ratio = max(1.0, self.view.devicePixelRatioF())
+		image.setDevicePixelRatio(ratio)
+		anchor = self.view.mapFromScene(effect.target.mapToScene(effect.target.boundingRect().topLeft()))
+		self.facesProvider.images[effect.name] = image
+		old = self._faces.get(effect.name)
+		self._faces[effect.name] = [(old[0] + 1) if old else 1, offset.x() / ratio - anchor.x(), offset.y() / ratio - anchor.y(), image.width() / ratio, image.height() / ratio, effect.target]
+		self._lastKey = None   # push the new revision
+
+	def faceList(self) -> list:
+		out = []
+		for effect in self._effects.values():
+			rec = self._faces.get(effect.name)
+			if rec is None:
+				continue
+			try:
+				anchor = self.view.mapFromScene(effect.target.mapToScene(effect.target.boundingRect().topLeft()))
+				out.append({'id': effect.name, 'rev': rec[0], 'x': anchor.x() + rec[1], 'y': anchor.y() + rec[2], 'w': rec[3], 'h': rec[4], 'opacity': effect.target.effectiveOpacity()})
+			except RuntimeError:
+				continue
+		return out
+
 	# -- cards --
 
 	def cards(self) -> list:
@@ -185,10 +278,14 @@ class QuickGlassLayer(QObject):
 			cards = self.cards()
 		except RuntimeError:  # the scene is going away
 			return
-		key = tuple(tuple(round(v, 1) if isinstance(v, float) else v for k, v in c.items() if k != '_border') for c in cards)
+		self.adopt(cards)
+		faces = self.faceList()
+		key = (tuple(tuple(round(v, 1) if isinstance(v, float) else v for k, v in c.items() if k != '_border') for c in cards),
+		       tuple(tuple(round(v, 1) if isinstance(v, float) else v for v in f.values()) for f in faces))
 		if key != self._lastKey:
 			self._lastKey = key
 			self.root.setProperty('cards', [{k: v for k, v in c.items() if k != '_border'} for c in cards])
+			self.root.setProperty('faces', faces)
 		if cards and not self._debugged and os.environ.get('LEVITY_GLASS_QUICK_DEBUG'):
 			self._debugged = True
 			self.logOverlaps(cards)
@@ -214,4 +311,10 @@ class QuickGlassLayer(QObject):
 
 	def close(self) -> None:
 		self.timer.stop()
+		for effect in list(self._effects.values()):
+			try:
+				effect.target.setGraphicsEffect(None)
+			except RuntimeError:
+				pass
+		self._effects.clear()
 		self.quick.close()
