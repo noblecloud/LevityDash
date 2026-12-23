@@ -186,7 +186,13 @@ void main() {
 	float chipped = smoothstep(0.02, 0.10, hurt.b);
 
 	// The front edge is a quarter of a round bar: flat where it leaves the face, square to it where it reaches the side.
-	float roll = bevel > 0.0005 ? clamp(1.0 + d / bevel, 0.0, 1.0) : 0.0;                      // 0 on the face .. 1 at the outline
+	float roll = 0.0;                                                                         // 0 on the face .. 1 at the outline
+	if (bevel > 0.0005) {
+		float depth = mix(-d, lower(curve, uv).b * 0.2, smoothstep(0.045, 0.070, -d));             // the fine distance stops at 0.08
+		roll = clamp(1.0 - depth / bevel, 0.0, 1.0);
+		vec2 up_ = vec2(lower(curve, uv + e / FIELD).b - lower(curve, uv - e / FIELD).b, lower(curve, uv + e.yx / FIELD).b - lower(curve, uv - e.yx / FIELD).b) * 0.2 / (2.0 * e.x);
+		roll *= mix(1.0, smoothstep(0.0, 0.85, length(up_)), smoothstep(0.02, 0.06, depth));       // where the two sides of a wide edge meet, they meet flat
+	}
 	vec2 over = normalize(lower(curve, uv).rg * 2.0 - 1.0 + 1e-4);                            // the way it turns, without the small wobbles; y down
 	vec3 round_ = vec3(over * roll, sqrt(max(1.0 - roll * roll, 0.0)));
 
@@ -219,7 +225,7 @@ void main() {
 	float wayOut = 0.0, mirror = 0.0, leaves = 0.0;
 	vec3 lens = vec3(0.0);
 	if (clear > 0.0 && size > 0.001) {
-		vec3 front = normalize(vec3((upper(curve, uv).rg * 2.0 - 1.0) * LENS * (1.0 - roll) + round_.xy * 1.1, -max(round_.z, 0.25)));      // the front bulges, so the block works as a lens, and its edge bends more
+		vec3 front = normalize(vec3((upper(curve, uv).rg * 2.0 - 1.0) * LENS * (1.0 - roll) + round_.xy * mix(1.1, 0.45, smoothstep(0.056, 0.120, bevel)), -max(round_.z, 0.25)));      // the front bulges, so the block works as a lens, and its edge bends more
 		vec2 to = through(at, at, leaves, refract(looking(), front, 1.0 / ICE), wayOut, mirror);
 		to += (sheet * vec2(0.055, -0.035) + chipped * (hurt.b - 0.5) * vec2(0.05, 0.06));           // broken faces bend it their own way
 		lens = bent(at, to) * exp(-wayOut * vec3(1.6, 0.42, 0.12));

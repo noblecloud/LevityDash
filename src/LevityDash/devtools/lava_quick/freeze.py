@@ -206,7 +206,7 @@ def veins(field, seed=7, wander=1.0, many=1.0) -> QImage:
 
 
 def lens(field, swollen, water=None) -> QImage:
-	"""How clear ice bends what is behind it: above, which way its bulging front leans; below, which way its sides face, without their small wobbles. The third channel above is the distance to hanging water / 0.16 + 0.5."""
+	"""How clear ice bends what is behind it: above, which way its bulging front leans; below, which way its sides face, without their small wobbles. The third channel above is the distance to hanging water / 0.16 + 0.5, below how deep inside the outline / 0.2."""
 	gy, gx = np.gradient(nd.gaussian_filter(np.maximum(swollen, 0), 2.0), 1 / R)
 	most = np.percentile(np.hypot(gx, gy)[field < -0.01], 95)
 	sy, sx = np.gradient(nd.gaussian_filter(field, 4.0), 1 / R)
@@ -214,7 +214,7 @@ def lens(field, swollen, water=None) -> QImage:
 	half = lambda a: _up(a * 0.5 + 0.5)
 	none = np.zeros_like(_up(field))
 	wet = none + 1 if water is None else _up(np.clip(water / 0.16 + 0.5, 0, 1).astype(np.float32))
-	return _picture((half(-gx / most * 0.8), half(-gy / most * 0.8), wet), (half(sx / size), half(sy / size), none))
+	return _picture((half(-gx / most * 0.8), half(-gy / most * 0.8), wet), (half(sx / size), half(sy / size), _up(np.clip(nd.gaussian_filter(-field, 3.0) / 0.2, 0, 1).astype(np.float32))))
 
 
 def sag(field, amount, seed=3) -> tuple[np.ndarray, np.ndarray]:
