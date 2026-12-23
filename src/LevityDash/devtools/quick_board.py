@@ -325,6 +325,11 @@ def main() -> int:
 		panel = rows[-1]['_border'].parentItem()
 		panel.setPos(panel.pos().x() + float(os.environ['LEVITY_SHIFT_LAST']), panel.pos().y())
 		pump(app, 2.0)
+	if os.environ.get('LEVITY_FACE_REPORT'):
+		for c in sorted(board.cards(), key=lambda r: r['cx']):
+			print('CARDROW', [round(c[k]) for k in ('cx', 'cy', 'cw', 'ch', 'clipx', 'clipy', 'clipw', 'cliph')], flush=True)
+		for f in sorted(board.faceList(), key=lambda r: r['fx']):
+			print('FACEROW', f['id'][-5:], [round(f[k]) for k in ('fx', 'fy', 'fw', 'fh', 'clipx', 'clipy', 'clipw', 'cliph')], 'op', f['fopacity'], flush=True)
 	if os.environ.get('LEVITY_FREEZE_BAND'):
 		for it in list(scene.items()):
 			if type(it).__name__ == 'Band':

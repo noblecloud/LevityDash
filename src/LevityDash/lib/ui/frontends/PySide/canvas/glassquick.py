@@ -320,6 +320,8 @@ class QuickGlassLayer(QObject):
 		image.setDevicePixelRatio(ratio)
 		anchor = self.view.mapFromScene(effect.target.mapToScene(effect.target.boundingRect().topLeft()))
 		self.facesProvider.images[effect.name] = image
+		if os.environ.get('LEVITY_FACE_DUMP'):
+			image.save(f"{os.environ['LEVITY_FACE_DUMP']}/{effect.name}.png")
 		old = self._faces.get(effect.name)
 		self._faces[effect.name] = [(old[0] + 1) if old else 1, offset.x() / ratio - anchor.x(), offset.y() / ratio - anchor.y(), image.width() / ratio, image.height() / ratio, effect.target]
 		self._lastKey = None   # push the new revision

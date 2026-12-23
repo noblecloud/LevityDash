@@ -207,6 +207,18 @@ class _FaceCapture(_Capture):
 			ratio = max(1.0, layer.view.devicePixelRatioF())
 			origin = layer.tileOrigin
 			shifted = QPoint(offset.x() + round(origin.x() * ratio), offset.y() + round(origin.y() * ratio))
+			# where the picture sits is a matter of geometry, not of which block happened to be painted when: its top left is the
+			# source's own corner (item coordinates), mapped to the view. The block origin plus Qt's device offset gave each card a
+			# different wrong place on lev (faces 100-200 px off, so the cut to the card's rect left nothing).
+			try:
+				corner = layer.view.mapFromScene(self.target.mapToScene(self.sourceBoundingRect(Qt.CoordinateSystem.LogicalCoordinates).topLeft()))
+				exact = QPoint(math.floor(corner.x() * ratio + 1e-6), math.floor(corner.y() * ratio + 1e-6))
+				if abs(exact.x() - shifted.x()) > 2 or abs(exact.y() - shifted.y()) > 2:
+					_Log.limited('face-origin', f'face {self.name}: block+offset {shifted.x()},{shifted.y()} but the source corner is at {exact.x()},{exact.y()} (origin {origin.x():.0f},{origin.y():.0f}, offset {offset.x()},{offset.y()})', 60)
+					layer.totals['face_origin_fixed'] = layer.totals.get('face_origin_fixed', 0) + 1
+				shifted = exact
+			except RuntimeError:
+				pass
 			image = pixmap.toImage().convertToFormat(QImage.Format.Format_ARGB32_Premultiplied)
 			self.dirty = False
 			self._where, self._when = where, now
