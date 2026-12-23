@@ -21,7 +21,7 @@ import sys
 import time
 import traceback
 
-from PySide6.QtCore import QByteArray, QEvent, QPointF, QRect, QRectF, Qt, QTimer
+from PySide6.QtCore import QByteArray, QEvent, QPoint, QPointF, QRect, QRectF, Qt, QTimer
 from PySide6.QtGui import QBrush, QImage, QKeyEvent, QMouseEvent, QPainter, QPainterPath, QPen, QRegion, QWheelEvent
 from PySide6.QtQuick import QQuickImageProvider, QQuickView
 from PySide6.QtWidgets import QApplication, QGraphicsEffect, QGraphicsItem, QGraphicsPathItem
@@ -31,6 +31,7 @@ from .glassquick import QuickGlassLayer, _Capture, _Rows
 __all__ = ['QuickBoard', 'enabled']
 
 TILE = 384   # logical px
+LAYER_ROLES = ('id', 'lx', 'ly', 'lw', 'lh', 'lopacity', 'source', 'clipx', 'clipy', 'clipw', 'cliph')
 TILE_ROLES = ('id', 'tx', 'ty', 'tw', 'th', 'source')
 _STYLE = ('depth', 'dispersion', 'haze', 'tint', 'tintAmount', 'blur', 'zoom', 'shine', 'even', 'lx', 'ly', 'color', 'cr')
 TEXT_ROLES = ('id', 'cx', 'cy', 'cw', 'ch', 'alpha', 'm11', 'm12', 'm21', 'm22', 'dx', 'dy', 'color', 'svg')
@@ -147,6 +148,25 @@ class _FaceCapture(_Capture):
 		super().__init__(layer, target, name)
 		self.dirty = True
 		self._last = None
+		self._where = None
+		self._when = 0.0
+
+	def label(self) -> str:
+		"""Which card this is, for the report: the first text or class names inside it."""
+		try:
+			t = self.target
+			names = []
+			stack = list(t.childItems())
+			while stack and len(names) < 3:
+				i = stack.pop(0)
+				n = type(i).__name__
+				k = getattr(i, 'key', None) or getattr(i, 'text', None)
+				if n in ('Polar', 'WeatherMap', 'MiniGraph', 'Gauge', 'Realtime', 'Text') and str(k):
+					names.append(f'{n}:{str(k)[:18]}')
+				stack.extend(i.childItems())
+			return ','.join(names) or type(t).__name__
+		except RuntimeError:
+			return '?'
 
 	def sourceChanged(self, flags):
 		self.dirty = True
@@ -163,8 +183,17 @@ class _FaceCapture(_Capture):
 			if not self.dirty and self.name in layer._faces:
 				return
 			from PySide6.QtCore import QPoint
+			# a card that is sliding: Qt invalidates its picture at every step (a device-coordinate picture depends on the place),
+			# but the content is the same, and Quick moves the picture it has. Capture again at most a few times a second then.
+			where = self.target.sceneBoundingRect().topLeft()
+			now = time.monotonic()
+			if self._where is not None and where != self._where and now - self._when < 0.25 and self.name in layer._faces:
+				QTimer.singleShot(300, layer.update)
+				return
 			offset = QPoint()
+			t0 = time.perf_counter()
 			pixmap = self.sourcePixmap(Qt.CoordinateSystem.DeviceCoordinates, offset, QGraphicsEffect.PixmapPadMode.NoPad)
+			layer.totals['ms_face_pixmap'] = layer.totals.get('ms_face_pixmap', 0.0) + (time.perf_counter() - t0) * 1000
 			if pixmap.isNull():
 				return
 			ratio = max(1.0, layer.view.devicePixelRatioF())
@@ -172,14 +201,20 @@ class _FaceCapture(_Capture):
 			shifted = QPoint(offset.x() + round(origin.x() * ratio), offset.y() + round(origin.y() * ratio))
 			image = pixmap.toImage().convertToFormat(QImage.Format.Format_ARGB32_Premultiplied)
 			self.dirty = False
+			self._where, self._when = where, now
 			if self._last is not None and self._last.size() == image.size() and self._last == image and self.name in layer._faces:
 				return   # drawn again with the same pixels: no new revision, no upload
 			self._last = image
 			if _Log.on():
 				_Log.limited('face', f'face {self.name} {_Log.stats(image)} at {shifted.x()},{shifted.y()}', 120)
 			layer.totals['faces_captured'] += 1
+			per = layer.__dict__.setdefault('perCard', {})
+			label = self.label()
+			per[label] = per.get(label, 0) + 1
 			layer.totals['face_bytes'] += image.sizeInBytes()
+			t0 = time.perf_counter()
 			layer.captured(self, image, shifted)
+			layer.totals['ms_face_hand_over'] = layer.totals.get('ms_face_hand_over', 0.0) + (time.perf_counter() - t0) * 1000
 		except RuntimeError:
 			pass
 		except Exception:  # noqa: BLE001
@@ -244,6 +279,7 @@ class QuickBoard(QuickGlassLayer):
 		self.rendering = False
 		self.tileOrigin = QPointF()
 		self._dirtyTiles: set = set()
+		self._dirtyRects: list = []
 		self._allDirty = True
 		self._tiles: dict = {}      # (tx, ty) -> [revision, QImage]
 		self._boxRegion = QRegion()
@@ -254,6 +290,8 @@ class QuickBoard(QuickGlassLayer):
 		self._stats = {'painted': 0, 'uploaded': 0, 'ms': 0.0, 'since': time.monotonic()}
 		self.totals = {'tiles_painted': 0, 'tiles_uploaded': 0, 'tile_bytes': 0, 'faces_captured': 0, 'face_bytes': 0, 'paint_ms': 0.0, 'sync_calls': 0, 'sync_ms': 0.0}
 		self.api = None
+		self._layers: dict = {}     # id -> {item, dirty, rev}: displays that animate on their own, shown as pictures
+		self._layerScan = 0.0
 		self.sgErrors: list = []
 		super().__init__(window, view)
 		self.quick.host = self
@@ -292,6 +330,7 @@ class QuickBoard(QuickGlassLayer):
 		qInstallMessageHandler(handler)
 		self.quick.frameSwapped.connect(self._frameSwapped)
 		self._traceUpdates()
+		self._sampleStacks()
 		self.quick.sceneGraphError.connect(lambda err, msg: _Log.write(f'SCENE GRAPH ERROR {err}: {msg}'))
 		self.quick.statusChanged.connect(lambda status: _Log.write(f'quick view status {status}'))
 		try:
@@ -327,6 +366,39 @@ class QuickBoard(QuickGlassLayer):
 				pass
 			return original(*args)
 		scene.update = traced
+
+	def _sampleStacks(self) -> None:
+		"""Where does the GUI thread spend its time? A thread looks at its stack every 25 ms and the log gets the top places every
+		10 s (``LEVITY_QUICK_BOARD_LOG`` only)."""
+		import threading
+		import collections
+		main = threading.main_thread().ident
+		counts = collections.Counter()
+		leaf = collections.Counter()
+		state = {'n': 0, 'last': time.monotonic()}
+
+		def run():
+			while True:
+				time.sleep(0.025)
+				frame = sys._current_frames().get(main)
+				if frame is None:
+					continue
+				stack = []
+				f = frame
+				while f is not None and len(stack) < 40:
+					stack.append(f'{os.path.basename(f.f_code.co_filename)}:{f.f_code.co_name}')
+					f = f.f_back
+				state['n'] += 1
+				leaf[stack[0]] += 1
+				for name in set(stack[:25]):
+					counts[name] += 1
+				now = time.monotonic()
+				if now - state['last'] >= 10:
+					top = ' | '.join(f'{c * 100 // max(1, state["n"])}% {n}' for n, c in counts.most_common(14))
+					low = ' | '.join(f'{c * 100 // max(1, state["n"])}% {n}' for n, c in leaf.most_common(8))
+					_Log.write(f'GUI stack, {state["n"]} samples. inclusive: {top}\n          leaf: {low}')
+					counts.clear(); leaf.clear(); state.update(n=0, last=now)
+		threading.Thread(target=run, daemon=True, name='quick-board-sampler').start()
 
 	def _repaintAll(self) -> None:
 		_Log.write(f'settle repaint: {len(self._tiles)} tiles held, viewport {self.view.viewport().width()}x{self.view.viewport().height()}')
@@ -389,6 +461,10 @@ class QuickBoard(QuickGlassLayer):
 		view.rootContext().setContextProperty('tileRows', self.tileRows)
 		self.textRows = _Rows(TEXT_ROLES)
 		view.rootContext().setContextProperty('textRows', self.textRows)
+		self.layerRows = _Rows(LAYER_ROLES)
+		self.layerProvider = _Tiles()
+		view.engine().addImageProvider('layers', self.layerProvider)
+		view.rootContext().setContextProperty('layerRows', self.layerRows)
 		return view
 
 	@staticmethod
@@ -561,6 +637,7 @@ class QuickBoard(QuickGlassLayer):
 				self._allDirty = True
 			return
 		area = clipped
+		self._dirtyRects.append(QRect(area))
 		for ty in range(area.top() // TILE, area.bottom() // TILE + 1):
 			for tx in range(area.left() // TILE, area.right() // TILE + 1):
 				self._dirtyTiles.add((tx, ty))
@@ -569,6 +646,7 @@ class QuickBoard(QuickGlassLayer):
 		vp = self.view.viewport().rect()
 		if vp.isEmpty():
 			return
+		everything = self._allDirty
 		if self._allDirty:
 			self._allDirty = False
 			self._dirtyTiles = {(tx, ty) for ty in range(math.ceil(vp.height() / TILE)) for tx in range(math.ceil(vp.width() / TILE))}
@@ -580,49 +658,71 @@ class QuickBoard(QuickGlassLayer):
 		scene = self.view.scene()
 		ratio = max(1.0, self.view.devicePixelRatioF())
 		started = time.perf_counter()
-		dirty, self._dirtyTiles = sorted(self._dirtyTiles), set()
+		self._dirtyTiles = set()
+		rects, self._dirtyRects = self._dirtyRects, []
+		if everything:
+			rects = [QRect(vp)]
 		changed = False
 		self.rendering = True
 		try:
-			for cluster in self._clusters(dirty):
-				# one paint per cluster of neighbouring dirty tiles, then cut into tiles: an item as costly as the graph is
-				# painted once for the cluster, not once per tile it touches
-				x0, y0 = min(t[0] for t in cluster), min(t[1] for t in cluster)
-				x1, y1 = max(t[0] for t in cluster), max(t[1] for t in cluster)
-				block = QRect(x0 * TILE, y0 * TILE, min((x1 + 1) * TILE, vp.width()) - x0 * TILE, min((y1 + 1) * TILE, vp.height()) - y0 * TILE)
-				if block.isEmpty():
-					continue
+			# paint what changed, not whole tiles: an item is painted once per merged block of dirty rectangles (a clock digit is a
+			# 60 px block, not a 384 px tile with the graph under it), and the block is copied into the tiles it overlaps
+			for block in self._merge(rects, vp):
 				image = QImage(math.ceil(block.width() * ratio), math.ceil(block.height() * ratio), QImage.Format.Format_ARGB32_Premultiplied)
 				image.setDevicePixelRatio(ratio)
 				image.fill(Qt.GlobalColor.transparent)
 				painter = QPainter(image)
 				painter.setRenderHints(self.view.renderHints())
 				self.tileOrigin = QPointF(block.topLeft())
+				t0 = time.perf_counter()
 				try:
 					scene.render(painter, QRectF(0, 0, block.width(), block.height()), self.view.mapToScene(block).boundingRect(), Qt.AspectRatioMode.IgnoreAspectRatio)
 				finally:
 					painter.end()
+				spent = (time.perf_counter() - t0) * 1000
+				self.totals['ms_scene_render'] = self.totals.get('ms_scene_render', 0.0) + spent
+				if spent > 150 and _Log.on():
+					_Log.limited('slow-block', f'slow block {spent:.0f} ms {block.getRect()} at dpr {ratio:g}', 40)
 				if _Log.on():
-					_Log.limited('cluster', f'cluster {len(cluster)} tiles block {block.getRect()} {_Log.stats(image)}', 150)
-				self._stats['painted'] += len(cluster)
-				self.totals['tiles_painted'] += len(cluster)
-				for tx, ty in cluster:
-					rect = QRect(tx * TILE, ty * TILE, min(TILE, vp.width() - tx * TILE), min(TILE, vp.height() - ty * TILE))
-					if rect.isEmpty():
-						continue
-					piece = image.copy(round((rect.x() - block.x()) * ratio), round((rect.y() - block.y()) * ratio), math.ceil(rect.width() * ratio), math.ceil(rect.height() * ratio))
-					piece.setDevicePixelRatio(ratio)
-					old = self._tiles.get((tx, ty))
-					if old is not None and old[1].size() == piece.size() and old[1] == piece:
-						continue
-					if _Log.on():
-						_Log.limited('tile', f'tile {tx}_{ty} rev {(old[0] + 1) if old else 1} {_Log.stats(piece)}', 200)
-					self._stats['uploaded'] += 1
-					self.totals['tiles_uploaded'] += 1
-					self.totals['tile_bytes'] += piece.sizeInBytes()
-					self.tileProvider.images[f'{tx}_{ty}'] = piece
-					self._tiles[(tx, ty)] = [(old[0] + 1) if old else 1, piece, rect]
-					changed = True
+					_Log.limited('cluster', f'block {block.getRect()} {_Log.stats(image)}', 150)
+				self._stats['painted'] += 1
+				self.totals['tiles_painted'] += 1
+				image.setDevicePixelRatio(1.0)
+				for ty in range(block.top() // TILE, block.bottom() // TILE + 1):
+					for tx in range(block.left() // TILE, block.right() // TILE + 1):
+						rect = QRect(tx * TILE, ty * TILE, min(TILE, vp.width() - tx * TILE), min(TILE, vp.height() - ty * TILE))
+						part = rect.intersected(block)
+						if part.isEmpty():
+							continue
+						old = self._tiles.get((tx, ty))
+						size = (math.ceil(rect.width() * ratio), math.ceil(rect.height() * ratio))
+						dx, dy = round((part.x() - rect.x()) * ratio), round((part.y() - rect.y()) * ratio)
+						sx, sy = round((part.x() - block.x()) * ratio), round((part.y() - block.y()) * ratio)
+						w, h = min(math.ceil(part.width() * ratio), size[0] - dx, image.width() - sx), min(math.ceil(part.height() * ratio), size[1] - dy, image.height() - sy)
+						if w <= 0 or h <= 0:
+							continue
+						if old is not None and old[1].width() == size[0] and old[1].height() == size[1]:
+							if old[1].copy(dx, dy, w, h) == image.copy(sx, sy, w, h):
+								continue   # painted again with the same pixels: nothing to upload
+							piece = old[1].copy()
+						else:
+							piece = QImage(size[0], size[1], QImage.Format.Format_ARGB32_Premultiplied)
+							piece.fill(Qt.GlobalColor.transparent)
+							old = None
+						piece.setDevicePixelRatio(1.0)
+						tile = QPainter(piece)
+						tile.setCompositionMode(QPainter.CompositionMode.CompositionMode_Source)
+						tile.drawImage(QPoint(dx, dy), image, QRect(sx, sy, w, h))
+						tile.end()
+						piece.setDevicePixelRatio(ratio)
+						if _Log.on():
+							_Log.limited('tile', f'tile {tx}_{ty} rev {(old[0] + 1) if old else 1} part {w}x{h} {_Log.stats(piece)}', 200)
+						self._stats['uploaded'] += 1
+						self.totals['tiles_uploaded'] += 1
+						self.totals['tile_bytes'] += piece.sizeInBytes()
+						self.tileProvider.images[f'{tx}_{ty}'] = piece
+						self._tiles[(tx, ty)] = [(old[0] + 1) if old else 1, piece, rect]
+						changed = True
 			self._captureStale(scene, ratio)
 		finally:
 			self.rendering = False
@@ -635,6 +735,100 @@ class QuickBoard(QuickGlassLayer):
 				for k, v in sorted(self._tiles.items())
 			])
 		self._report()
+
+	# -- live layers: displays that change on their own (the radar loop) --
+
+	def scanLayers(self) -> None:
+		"""Adopt the items that say `quickLayer`: they stop painting into tiles and faces, are painted alone into a picture when they
+		ask for an update, and Quick moves that picture with the card. Their own `update()` is what marks a change, so a card
+		that merely slides never repaints them (and the card's face is not invalidated by every frame of the loop)."""
+		now = time.monotonic()
+		if now - self._layerScan < 3.0:
+			return
+		self._layerScan = now
+		scene = self.view.scene()
+		live = {}
+		for item in scene.items():
+			if not getattr(item, 'quickLayer', False):
+				continue
+			live[id(item)] = item
+			if id(item) in self._layers:
+				continue
+			entry = {'item': item, 'dirty': True, 'rev': 0, 'size': None}
+			self._layers[id(item)] = entry
+			item._quickSkip = True
+			original = item.update
+
+			def mark(*args, _entry=entry, _item=item, _board=self):
+				_entry['dirty'] = True
+				try:
+					_board.update()
+				except RuntimeError:
+					pass
+			item.update = mark
+			item._quickUpdate = original
+			_Log.write(f'layer adopted: {type(item).__name__} {item.sceneBoundingRect().getRect()}')
+		for key in [k for k in self._layers if k not in live]:
+			entry = self._layers.pop(key)
+			self.layerProvider.images.pop(str(key), None)
+			_Log.write('layer dropped')
+
+	def renderLayers(self, ratio: float) -> None:
+		from LevityDash.lib.ui.frontends.PySide.snapshot import renderSubtree
+		rows = []
+		for key, entry in self._layers.items():
+			item = entry['item']
+			try:
+				if entry['dirty']:
+					entry['dirty'] = False
+					item._quickDrawing = True
+					try:
+						got = renderSubtree(item, ratio)
+					finally:
+						item._quickDrawing = False
+					if got is not None:
+						pixmap, local = got
+						entry['local'] = local
+						entry['rev'] += 1
+						self.layerProvider.images[str(key)] = pixmap.toImage()
+						self.totals['layer_renders'] = self.totals.get('layer_renders', 0) + 1
+					else:
+						entry['dirty'] = False
+				local = entry.get('local')
+				if local is None or not item.isVisible():
+					continue
+				box = QRectF(self.view.mapFromScene(item.mapToScene(local)).boundingRect())
+				clip = self.clipOf(item, box)
+				rows.append({'id': str(key), 'lx': box.x(), 'ly': box.y(), 'lw': box.width(), 'lh': box.height(), 'lopacity': item.effectiveOpacity(),
+					'source': f'image://layers/{key}/{entry["rev"]}', 'clipx': clip.x(), 'clipy': clip.y(), 'clipw': max(0.0, clip.width()), 'cliph': max(0.0, clip.height())})
+			except RuntimeError:
+				continue
+		self.layerRows.update(rows)
+
+	@staticmethod
+	def _merge(rects, vp: QRect) -> list:
+		"""Blocks that cover ``rects``: rectangles that touch (within 6 px) are joined until none do; more than ten blocks, or blocks
+		together over half the view, become one."""
+		blocks = [QRect(r) for r in rects if not r.isEmpty()]
+		changed = True
+		while changed and len(blocks) > 1:
+			changed = False
+			out = []
+			for r in blocks:
+				for i, o in enumerate(out):
+					if o.adjusted(-6, -6, 6, 6).intersects(r):
+						out[i] = o.united(r)
+						changed = True
+						break
+				else:
+					out.append(r)
+			blocks = out
+		if len(blocks) > 10 or sum(b.width() * b.height() for b in blocks) > 0.5 * vp.width() * vp.height():
+			united = QRect()
+			for b in blocks:
+				united = united.united(b)
+			blocks = [united] if not united.isEmpty() else []
+		return [b.intersected(vp) for b in blocks if not b.intersected(vp).isEmpty()]
 
 	def _captureStale(self, scene, ratio: float) -> None:
 		"""A card whose content changed but that lies in no dirty tile (its changes are ignored by the tiles, since the tiles do not
@@ -738,7 +932,7 @@ class QuickBoard(QuickGlassLayer):
 			'faces': len([f for f in faces if f is not None]), 'face_px': [(f.width(), f.height()) for f in faces if f is not None][:8],
 			'face_mb': round(sum(f.sizeInBytes() for f in faces if f is not None) / 1e6, 1),
 			'ground_px': [self.ground.image.width(), self.ground.image.height()], 'cards': len(self.cardRows.rows), 'text_rows': len(self.textRows.rows),
-			'scene_graph_errors': list(self.sgErrors), 'totals': dict(self.totals),
+			'scene_graph_errors': list(self.sgErrors), 'totals': dict(self.totals), 'captures_by_card': dict(self.__dict__.get('perCard', {})),
 		}
 
 	# -- text as vector outlines --
@@ -848,7 +1042,9 @@ class QuickBoard(QuickGlassLayer):
 		try:
 			if nativeText():
 				self.syncText()
+			self.scanLayers()
 			self.renderTiles()
+			self.renderLayers(max(1.0, self.view.devicePixelRatioF()))
 		except RuntimeError:
 			_Log.stack('sync: RuntimeError (the tile pass is skipped)')
 			return

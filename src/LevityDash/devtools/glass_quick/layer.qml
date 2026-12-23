@@ -62,6 +62,22 @@ Item {
 			}
 		}
 	}
+	// Quick board only: live displays that change on their own (the radar loop) as pictures of their own, above the faces.
+	Repeater {
+		model: layerRows
+		Item {
+			x: model.clipx; y: model.clipy; width: model.clipw; height: model.cliph
+			clip: true
+			opacity: model.lopacity
+			visible: width > 0 && height > 0
+			Image {
+				x: model.lx - model.clipx; y: model.ly - model.clipy; width: model.lw; height: model.lh
+				source: model.source
+				cache: false
+				smooth: true
+			}
+		}
+	}
 	// Quick board only: the board's plain text as vector outlines (Shape, curve renderer), drawn by the GPU above the faces.
 	Repeater {
 		model: textRows

@@ -137,6 +137,8 @@ def bench(args, app, window, dashboard, w, h) -> int:
 		mark('phase idle done')
 	if board is not None:
 		report['idle']['uploads'] = dict(board.totals)
+		report['idle']['by_card'] = dict(board.__dict__.get('perCard', {}))
+		board.__dict__['perCard'] = {}
 		board.totals.update({k: 0 for k in board.totals})
 	# a card slides left and right (60 Hz) like a band step or a drag
 	scene = window.view.scene()
@@ -166,6 +168,7 @@ def bench(args, app, window, dashboard, w, h) -> int:
 		panel.setPos(base)
 		if board is not None:
 			report['slide']['uploads'] = dict(board.totals)
+			report['slide']['by_card'] = dict(board.__dict__.get('perCard', {}))
 	if board is not None:
 		report['quick'] = board.describe()
 	report['qt_messages'] = sorted(set(_MESSAGES))[:40]
