@@ -13,7 +13,7 @@ which the app already has). Any temperature works; `drips.json` says where the d
 The skin boils like the sun's. `boil.png` holds one round of it, 32 pictures of 256 px that repeat in space and time (`python bake.py --tiles`): cells well up,
 spread, push each other aside and sink; slope x and y and height. `Lava.qml`: `churn` is how fast, `billow` how far the cells
 swell. The grain rides outwards from the tops of the cells. `time` wraps after an hour and every rate fits into that, so nothing jumps.
-`rays.png` (made with every number) holds three sets of streamers for `rays` in `Lava.qml`, off by default; they stand off the outline and swell and fade.
+`rays.png` (made with every number) holds two sets of broad streamers and two of fine ones; they stand off the outline and swell and fade. In `Lava.qml`, `rays` is how bright they are (0 = none), `rayContrast` how separate, `rayLength` how long, `rayFine` how thin.
 
 The pictures are opaque on purpose: Qt multiplies colour by alpha when it loads one, which would destroy the data.
 `Ice.qml` + `shaders/ice.frag` draw a cold one from the same two pictures, made with `python bake.py 14° DIR --ice` (thinner, flatter digits, no crust

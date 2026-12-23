@@ -18,6 +18,7 @@ import os
 import random
 import shutil
 import signal
+import subprocess
 import sys
 import tempfile
 import threading
@@ -58,7 +59,7 @@ LIVE = {
 		'deep.x': ('deep: sideways', -0.12, 0.12), 'deep.y': ('deep: up / down', -0.12, 0.12),
 	},
 	'lava': {
-		'edge': ('edge light', 0, 1), 'edgeColour': ('edge colour', None, None), 'relief': ('relief', 0, 2), 'churn': ('boil speed', 0, 3), 'billow': ('billow', 0, 2), 'rays': ('light rays', 0, 1), 'shimmer': ('shimmer', 0, 0.12),
+		'edge': ('edge light', 0, 1), 'edgeColour': ('edge colour', None, None), 'relief': ('relief', 0, 2), 'churn': ('boil speed', 0, 3), 'billow': ('billow', 0, 2), 'rays': ('ray strength', 0, 1.5), 'rayContrast': ('ray contrast', 0.5, 5), 'rayLength': ('ray length', 0.2, 3), 'rayFine': ('ray thinness', 0, 1), 'shimmer': ('shimmer', 0, 0.12),
 		'heat': ('heat', 0, 1.5), 'period': ('drip period, s', 2, 10), 'rest': ('drip rest, s', 0, 60),
 	},
 }
@@ -201,6 +202,14 @@ class Swatch(QPushButton):
 		colour = QColorDialog.getColor(self.value, self)
 		if colour.isValid():
 			self.pick(colour)
+
+
+def version() -> str:
+	"""The commit these files come from, so that settings can be read against the right defaults."""
+	try:
+		return subprocess.run(['git', '-C', str(HERE), 'rev-parse', '--short', 'HEAD'], capture_output=True, text=True, timeout=5, check=True).stdout.strip()
+	except (OSError, subprocess.SubprocessError):
+		return 'an unknown version'
 
 
 def plain(value) -> str:
@@ -383,7 +392,7 @@ class Playground(QWidget):
 		column.addWidget(self.graph)
 
 		column.addSpacing(10)
-		row(button('Reset', self.reset), button('Copy settings', self.copy), button('Save PNG', self.save))
+		row(button('Reset', self.reset), button('Copy for Claude', self.copy), button('Save PNG', self.save))
 		column.addStretch(1)
 
 		scroll = QScrollArea()
@@ -527,7 +536,7 @@ class Playground(QWidget):
 
 	def settings(self) -> str:
 		"""Only what differs from the defaults, as short YAML-like text."""
-		lines = [f'mode: {self.mode}']
+		lines = [f'playground settings, made with {version()}', f'mode: {self.mode}']
 		for mode in MODES:
 			own = []
 			if self.text[mode] != TEXT[mode]:
@@ -566,7 +575,7 @@ class Playground(QWidget):
 
 	def copy(self):
 		QApplication.clipboard().setText(self.settings())
-		self.line.setText('Copied the settings that differ from the defaults')
+		self.line.setText('Copied. Paste it in the chat')
 
 	def picture(self) -> QImage:
 		"""The preview at full resolution and full colour."""
@@ -797,7 +806,7 @@ def selftest(window: Playground) -> tuple[list, int]:
 	settled('graph lines')
 	window.copy()
 	text = QApplication.clipboard().text()
-	check(all(word in text for word in ('mode: ice', 'live:', 'graph lines: true')), f'copied settings look wrong: {text!r}')
+	check(all(word in text for word in ('made with', 'mode: ice', 'live:', 'graph lines: true')), f'copied settings look wrong: {text!r}')
 	saved = window.folder / 'saved.png'
 	window.save(str(saved))
 	back = QImage(str(saved))
@@ -805,7 +814,7 @@ def selftest(window: Playground) -> tuple[list, int]:
 	check(window.shot(str(window.folder / 'window.png')), 'the window shot was not written')
 	window.reset()
 	settled('reset')
-	check(window.settings() == 'mode: ice\n', f'after reset something still differs: {window.settings()!r}')
+	check(window.settings().splitlines()[1:] == ['mode: ice'], f'after reset something still differs: {window.settings()!r}')
 	driven += 3
 	check(not window.view.errors(), 'view.errors() is not empty')
 	check(not window.warnings, f'QML warnings: {window.warnings[:5]}')

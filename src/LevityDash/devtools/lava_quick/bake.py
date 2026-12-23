@@ -366,7 +366,8 @@ def bake(text: str, times: dict = None, cold=False, field=None, axes=None, path=
 
 
 def rays(shape: QImage, seed=9) -> QImage:
-	"""Three sets of soft streamers that stand off the outline, for `Lava.rays` to fade between. `shape` is the first picture of `bake`."""
+	"""Streamers that stand off the outline, for `Lava.rays`. Above two sets of broad ones and how far from the outline / 0.5, below two sets of fine ones and
+	how long they are, 0..1. `shape` is the first picture of `bake`."""
 	rng = np.random.default_rng(seed)
 	high, wide = shape.height() // 2, shape.width()
 	raw = np.frombuffer(shape.constBits(), np.uint8).reshape(shape.height(), shape.bytesPerLine())[:high, :wide * 3].reshape(high, wide, 3)
@@ -384,13 +385,12 @@ def rays(shape: QImage, seed=9) -> QImage:
 		going &= nd.map_coordinates(inside.astype(np.float32), (y, x), order=1) < 0.5
 	open_, _ = nd.label(~inside)
 	open_ = open_ == open_[0, 0]                                      # none in the holes of the digits: there they look like scratches
-	made = []
-	for _ in range(3):
-		foot = 0.65 * _noise(rng, y / R, x / R, 0.055) + 0.55 * _noise(rng, y / R, x / R, 0.022)
-		reach = 0.075 + 0.050 * np.clip(_noise(rng, y / R, x / R, 0.12), -1, 2)
-		streak = np.clip(0.20 + 0.42 * foot, 0, 1.3) * np.exp(-(run / R / reach) ** 1.3) * ~going * open_
-		made.append(_up(nd.gaussian_filter(streak * ~inside + 0.4 * inside, 1.0).astype(np.float32)))
-	out = (np.clip(np.stack(made, -1), 0, 1) * 255 + 0.5).astype(np.uint8).copy()
+	def streaks(size):
+		foot = 0.80 * _noise(rng, y / R, x / R, size) + 0.45 * _noise(rng, y / R, x / R, size * 0.45)
+		return _up(nd.gaussian_filter((np.clip(0.36 + 0.24 * foot, 0, 1) * open_).astype(np.float32), 0.8))
+	reach = np.clip(0.5 + 0.25 * _noise(rng, y / R, x / R, 0.12), 0, 1)
+	made = np.concatenate([np.stack([streaks(size), streaks(size), _up(nd.gaussian_filter(other.astype(np.float32), 1.0))], -1) for size, other in ((0.060, run / R / 0.5), (0.024, reach))])
+	out = (np.clip(made, 0, 1) * 255 + 0.5).astype(np.uint8).copy()
 	return QImage(out.data, out.shape[1], out.shape[0], out.shape[1] * 3, QImage.Format.Format_RGB888).copy()
 
 

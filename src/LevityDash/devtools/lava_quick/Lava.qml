@@ -37,7 +37,10 @@ ShaderEffect {
 	property variant light: Image { source: Qt.resolvedUrl(lava.baked + "/light.png"); smooth: true; visible: false }
 	property variant ripples: Image { source: Qt.resolvedUrl("baked/noise.png"); smooth: true; visible: false }
 	property variant boil: Image { source: Qt.resolvedUrl("baked/boil.png"); smooth: true; visible: false }
-	property real rays: 0                   // 0..1, soft streamers of light that stand off the outline, like the sun's corona
+	property real rays: 0.35                // 0..1, how bright the streamers of light are that stand off the outline, like the sun's corona
+	property real rayContrast: 2.2          // 0.5 one soft glow .. 5 separate rays with dark between them
+	property real rayLength: 0.8            // 0.2 .. 3
+	property real rayFine: 0.6              // 0 broad .. 1 thin
 	property variant streams: Image { source: lava.rays > 0 ? Qt.resolvedUrl(lava.baked + "/rays.png") : ""; smooth: true; visible: false }
 	property variant nextShape: Image { source: lava.next ? Qt.resolvedUrl(lava.next + "/shape.png") : ""; smooth: true; visible: false }
 	property variant nextLight: Image { source: lava.next ? Qt.resolvedUrl(lava.next + "/light.png") : ""; smooth: true; visible: false }

@@ -19,7 +19,10 @@ layout(std140, binding = 0) uniform buf {
 	vec2 beads;       // radius of the loose drops
 	vec4 edgeLight;   // colour (sRGB) and strength of the light that wraps round every silhouette, 0 = off
 	float churn;      // how fast the skin boils, 0 = still, 1 = the look
-	float rays;       // 0..1, streamers round the outline
+	float rays;       // brightness of the streamers round the outline
+	float rayContrast;
+	float rayLength;
+	float rayFine;    // 0 broad .. 1 thin
 	float billow;     // how far the cells swell
 	float relief;     // height of the bumps, 0 = smooth
 	float melt;       // 0..1 on the way from one number to the next
@@ -226,9 +229,14 @@ void main() {
 	// Light spilled on what is behind. The film curve keeps it from ever clipping.
 	float close = exp(-max(r.w, 0.0) / 0.030) * 0.10;
 	vec3 spill = l0.b * vec3(0.95, 0.150, 0.010) * heat + (airy.r + close) * vec3(0.80, 0.190, 0.012) * heat;
-	if (rays > 0.0) {                                     // three sets of streamers that swell and fade out of step, fainter while the number melts
-		vec3 beat = 0.5 + 0.5 * sin(turn * vec3(401.0, 523.0, 317.0) + vec3(0.0, 2.1, 4.2));
-		spill += dot(texture(streams, uv).rgb, beat * beat) * vec3(0.95, 0.34, 0.07) * rays * heat * (1.0 - 4.0 * flow * (1.0 - flow));
+	if (rays > 0.0) {                                     // two sets of streamers that swell and fade out of step, fainter while the number melts
+		vec3 broad = upper(streams, uv), thin = lower(streams, uv);
+		vec2 beat = 0.5 + 0.5 * sin(turn * vec2(401.0, 523.0) + at.xy * vec2(5.0, 7.0) + vec2(0.0, 2.6));
+		beat /= beat.x + beat.y + 0.15;
+		float streak = clamp(dot(mix(broad.rg, thin.rg, rayFine), beat) * 1.9, 0.0, 1.15);
+		vec2 inside = smoothstep(vec2(0.0), vec2(0.09), min(uv, 1.0 - uv));     // long rays fade out before the edge of the picture
+		float far = broad.b * 0.5 / (rayLength * (0.045 + 0.13 * thin.b));
+		spill += inside.x * inside.y * pow(streak, rayContrast) * exp(-pow(far, 1.3)) * vec3(0.95, 0.34, 0.07) * rays * heat * (1.0 - 4.0 * flow * (1.0 - flow));
 	}
 	vec3 back = behind + (1.0 - behind) * (1.0 - exp(-spill * 1.7));
 	vec3 c = mix(back, lava, cover);

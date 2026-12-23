@@ -14,17 +14,20 @@ Item {
 	property real cracks: 1
 	property real veins: 1
 	property real powder: 0.5
-	property real rim: 0.5
+	property real rim: 0.9
 	property real wet: 0
-	property real bevel: 0.056
+	property real bevel: 0.068
 	property real gloss: 1
-	property real shade: 1
+	property real shade: 0.35
 	property bool card: true                // the card and the graph lines behind each number
 	property url behind: ""                 // a picture for the background
 	property vector2d deep: Qt.vector2d(0, 0.058)   // of the ice, see Ice.qml
 	property real shimmer: 0.045
 	property real clock: 0
-	property real rays: 0
+	property real rays: 0.35
+	property real rayContrast: 2.2
+	property real rayLength: 0.8
+	property real rayFine: 0.6
 	property int fps: 0                     // 0 = every screen refresh, else a timer
 	property bool running: false
 	FrameAnimation { running: root.running && root.fps === 0; onTriggered: root.clock += Math.min(frameTime, 0.1) }
@@ -67,7 +70,7 @@ Item {
 			readonly property var value: root.values[index % root.values.length]
 			readonly property var none: [-9, 0]
 			baked: value.baked; hang: Qt.vector4d(...(value.hang[0] ?? none), ...(value.hang[1] ?? none))
-			groundItem: scene; clock: root.clock; lag: index * 1.37; rest: root.rest; edge: root.edge; edgeColour: root.edgeColour; shimmer: root.shimmer; rays: root.rays
+			groundItem: scene; clock: root.clock; lag: index * 1.37; rest: root.rest; edge: root.edge; edgeColour: root.edgeColour; shimmer: root.shimmer; rays: root.rays; rayContrast: root.rayContrast; rayLength: root.rayLength; rayFine: root.rayFine
 		}
 	}
 	Repeater {

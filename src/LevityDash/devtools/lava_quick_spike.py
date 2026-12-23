@@ -63,6 +63,7 @@ def main() -> int:
 	p.add_argument('--size', default='1440x900', help='logical pixels')
 	p.add_argument('--no-lava', action='store_true', help='the same window without the shader, as the baseline')
 	p.add_argument('--no-shimmer', action='store_true')
+	p.add_argument('--rays', type=float, help='strength of the light rays, 0 = none (default: what the look uses)')
 	p.add_argument('--ice', action='store_true', help='ice instead of lava')
 	p.add_argument('--out', help='write the report here as JSON')
 	p.add_argument('--shot', help='save a picture of the window at the end')
@@ -98,6 +99,8 @@ def main() -> int:
 		root.setProperty(name, value)
 	if args.no_shimmer:
 		root.setProperty('shimmer', 0.0)
+	if args.rays is not None:
+		root.setProperty('rays', args.rays)
 	baked, folder = {}, tempfile.TemporaryDirectory()
 	if args.ice:
 		sys.path.insert(0, str(HERE))

@@ -210,8 +210,9 @@ void main() {
 	if (bevel > 0.0005) {
 		float depth = mix(-d, lower(curve, uv).b * 0.2, smoothstep(0.045, 0.070, -d));             // the fine distance stops at 0.08
 		roll = clamp(1.0 - depth / bevel, 0.0, 1.0);
-		vec2 up_ = vec2(lower(curve, uv + e / FIELD).b - lower(curve, uv - e / FIELD).b, lower(curve, uv + e.yx / FIELD).b - lower(curve, uv - e.yx / FIELD).b) * 0.2 / (2.0 * e.x);
-		roll *= mix(1.0, smoothstep(0.0, 0.85, length(up_)), smoothstep(0.02, 0.06, depth));       // where the two sides of a wide edge meet, they meet flat
+		vec2 wide = vec2(0.036, 0.0) / FIELD;                                                  // looked at widely, so the turn from one side to the other is a curve and not a crease
+		vec2 up_ = vec2(lower(curve, uv + wide).b - lower(curve, uv - wide).b, lower(curve, uv + wide.yx * FIELD.x / FIELD.y).b - lower(curve, uv - wide.yx * FIELD.x / FIELD.y).b) * 0.2 / 0.072;
+		roll *= mix(1.0, smoothstep(0.0, 0.95, length(up_)), smoothstep(0.004, 0.030, depth));     // where the two sides of a wide edge meet, they meet flat
 		roll = sin(1.5707963 * roll * roll * (1.7 - 0.7 * roll));                                  // it begins to turn gently, so no line shows where the round starts
 	}
 	vec2 over = normalize(lower(curve, uv).rg * 2.0 - 1.0 + 1e-4);                            // the way it turns, without the small wobbles; y down

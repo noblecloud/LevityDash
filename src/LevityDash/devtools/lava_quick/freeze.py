@@ -250,7 +250,7 @@ def weather(celsius: float) -> tuple[dict, dict]:
 	thaw, bitter = ease(-9, 1), 1 - ease(-24, -8)
 	return (
 		{'rounded': 1.4 * thaw, 'melted': 1 - 0.4 * thaw, 'thaw': max(0.0, thaw - 0.35) / 0.65, 'chips': (1 + 0.6 * bitter) * max(0.0, 1 - 1.4 * thaw), 'cracks': (1 + 0.5 * bitter) * (1 - 0.92 * thaw), 'roots': 1 - 0.6 * thaw},
-		{'powder': 0.48 * (1 - thaw) + 0.16 * bitter, 'rim': 0.5 + 0.12 * bitter - 0.28 * thaw, 'wet': thaw, 'bevel': 0.056 + 0.020 * thaw - 0.012 * bitter},
+		{'powder': 0.48 * (1 - thaw) + 0.16 * bitter, 'rim': 0.9 + 0.08 * bitter - 0.5 * thaw, 'wet': thaw, 'bevel': 0.068 + 0.020 * thaw - 0.012 * bitter},
 	)
 
 
