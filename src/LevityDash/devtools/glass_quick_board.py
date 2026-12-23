@@ -28,6 +28,8 @@ def main() -> int:
 	p.add_argument('--size', default='1440x900', help='logical px')
 	p.add_argument('--period', type=int, default=2400, help='ms per slide across (0 = no sliding, drag only)')
 	p.add_argument('--busy', type=int, default=0, help='ms of fake GUI work every 100 ms, to see if lateness tracks it')
+	p.add_argument('--mode', choices=['layers', 'texture'], default='layers', help='layers = two windows; texture = card content drawn into the Quick scene as an image')
+	p.add_argument('--selftest-drag', action='store_true', help='post mouse events to our own window: press the card, drag it around for ~3 s, release; reports how far it moved')
 	p.add_argument('--out')
 	p.add_argument('--shot')
 	args = p.parse_args(_ARGV)
@@ -54,7 +56,25 @@ def main() -> int:
 		def requestImage(self, id, size, requested):
 			return skyImage
 
+	# The card face as a picture (what the board would hand to Quick in texture mode).
+	face = QImage(420, 260, QImage.Format.Format_ARGB32_Premultiplied)
+	face.fill(Qt.GlobalColor.transparent)
+	fp = QPainter(face)
+	fp.setRenderHint(QPainter.RenderHint.Antialiasing); fp.setRenderHint(QPainter.RenderHint.TextAntialiasing)
+	fp.setPen(Qt.GlobalColor.white); fp.setFont(QFont('Helvetica', 44, QFont.Weight.DemiBold))
+	fp.drawText(QRectF(28, 28, 360, 80), Qt.AlignmentFlag.AlignLeft, '72°')
+	fp.setFont(QFont('Helvetica', 18))
+	fp.drawText(QRectF(30, 120, 360, 40), Qt.AlignmentFlag.AlignLeft, 'drag me · glass stays live')
+	fp.end()
+
+	class Face(QQuickImageProvider):
+		def __init__(self):
+			super().__init__(QQuickImageProvider.ImageType.Image)
+		def requestImage(self, id, size, requested):
+			return face
+
 	view = QQuickView()
+	view.engine().addImageProvider('cardface', Face())
 	view.engine().addImageProvider('ground', Ground())
 	view.engine().addImportPath(str(HERE))
 	view.setResizeMode(QQuickView.ResizeMode.SizeRootObjectToView)
@@ -63,6 +83,9 @@ def main() -> int:
 	view.setFlags(Qt.WindowType.FramelessWindowHint)
 	view.show()
 	root = view.rootObject()
+	texture = args.mode == 'texture'
+	if root is not None:
+		root.setProperty('textureMode', texture); root.setProperty('period', args.period if texture else 0)
 	if root is None:
 		print('QML failed to load', file=sys.stderr)
 		return 2
@@ -96,10 +119,13 @@ def main() -> int:
 			super().mouseReleaseEvent(e)
 
 	pushes = [0]
+	pushT = [0.0]
 	def push():
 		r = card.pos()
 		root.setProperty('cardX', r.x()); root.setProperty('cardY', r.y())
 		pushes[0] += 1
+		if not pushT[0]:
+			pushT[0] = time.perf_counter()
 
 	scene = QGraphicsScene(0, 0, w, h)
 	scene.setBackgroundBrush(Qt.BrushStyle.NoBrush)
@@ -116,11 +142,12 @@ def main() -> int:
 	board.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
 	board.setViewportUpdateMode(QGraphicsView.ViewportUpdateMode.FullViewportUpdate)
 	board.setGeometry(view.geometry())
-	board.show()
+	if not texture:
+		board.show()
 
 	t0 = time.perf_counter()
 	def slide():
-		if args.period and not card.dragging:
+		if not texture and args.period and not card.dragging:
 			f = (time.perf_counter() - t0) * 1000 / args.period
 			card.setPos(40 + (w - 460) * math.sin(math.pi * f / 2) ** 2, card.pos().y())
 	late = []
@@ -135,7 +162,13 @@ def main() -> int:
 	timer = QTimer(); timer.setTimerType(Qt.TimerType.PreciseTimer); timer.timeout.connect(tick); timer.start(4)
 
 	frames = []
-	view.frameSwapped.connect(lambda: frames.append(time.perf_counter()))
+	lag = []
+	def swapped():
+		now = time.perf_counter()
+		frames.append(now)
+		if pushT[0]:
+			lag.append((now - pushT[0]) * 1000); pushT[0] = 0.0
+	view.frameSwapped.connect(swapped)
 	def finish():
 		if args.shot:
 			QGuiApplication.primaryScreen().grabWindow(0).save(args.shot)
@@ -148,12 +181,42 @@ def main() -> int:
 			'quick_gap_max_ms': round(max(ms), 1) if ms else None,
 			'gui_timer_late_median_ms': round(statistics.median(late), 2), 'gui_timer_late_p95_ms': round(late[int(len(late) * .95)], 2),
 			'gui_timer_late_max_ms': round(late[-1], 1), 'gui_late_over_25ms': sum(1 for x in late if x > 25), 'gui_late_over_60ms': sum(1 for x in late if x > 60),
-			'pushes': pushes[0], 'busy_ms': args.busy,
+			'mode': args.mode, 'pushes': pushes[0], 'busy_ms': args.busy,
+			'lens_latency_ms_median': round(statistics.median(lag), 1) if lag else None, 'lens_latency_ms_p95': round(sorted(lag)[int(len(lag) * .95)], 1) if lag else None,
+			'drag_selftest_moved_xy': drag['moved'],
 		}
 		print(json.dumps(rep, indent=1))
 		if args.out:
 			Path(args.out).write_text(json.dumps(rep, indent=1))
 		app.quit()
+	drag = {'moved': None}
+	def selftest():
+		from PySide6.QtCore import QEvent, QPoint
+		from PySide6.QtGui import QMouseEvent
+		target, pos0 = (view, QPointF(250, h / 2)) if texture else (board.viewport(), QPointF(250, h / 2))
+		def ev(kind, pt, buttons):
+			e = QMouseEvent(kind, pt, target.mapToGlobal(pt.toPoint()) if hasattr(target, 'mapToGlobal') else pt, Qt.MouseButton.LeftButton if kind != QEvent.Type.MouseMove else Qt.MouseButton.NoButton, buttons, Qt.KeyboardModifier.NoModifier)
+			QApplication.sendEvent(target, e)
+		start = (card.pos().x(), card.pos().y()) if not texture else (root.childItems()[-1].x(), root.childItems()[-1].y())
+		ev(QEvent.Type.MouseButtonPress, pos0, Qt.MouseButton.LeftButton)
+		ext = [0.0, 0.0]
+		n, t_start = 150, time.perf_counter()
+		def step(i=[0]):
+			i[0] += 1
+			f = i[0] / n
+			pt = QPointF(250 + 500 * math.sin(f * 2 * math.pi), h / 2 + 200 * math.sin(f * 4 * math.pi))
+			ev(QEvent.Type.MouseMove, pt, Qt.MouseButton.LeftButton)
+			cur = (card.pos().x(), card.pos().y()) if not texture else (root.childItems()[-1].x(), root.childItems()[-1].y())
+			ext[0] = max(ext[0], abs(cur[0] - start[0])); ext[1] = max(ext[1], abs(cur[1] - start[1]))
+			if i[0] < n:
+				QTimer.singleShot(20, step)
+			else:
+				ev(QEvent.Type.MouseButtonRelease, pt, Qt.MouseButton.NoButton)
+				end = (card.pos().x(), card.pos().y()) if not texture else (root.childItems()[-1].x(), root.childItems()[-1].y())
+				drag['moved'] = {'max_dx': round(ext[0], 1), 'max_dy': round(ext[1], 1), 'returned_to_start': abs(end[0] - start[0]) < 2}
+		QTimer.singleShot(50, step)
+	if args.selftest_drag:
+		QTimer.singleShot(1500, selftest)
 	QTimer.singleShot(int(args.seconds * 500) if args.shot else 10 ** 9, lambda: None)
 	QTimer.singleShot(int(args.seconds * 1000), finish)
 	return app.exec()
