@@ -143,7 +143,7 @@ void main() {
 	vec2 slope = vec2(dFdx(thick), dFdy(thick));
 	vec3 behind = scattered(px - slope * 9.0, 1.5 + 4.0 * thick);
 	float side = dot(f, l) / (0.5 * length(viewSize));
-	vec3 white = mix(color.rgb, vec3(1.0), 0.55);
+	vec3 white = mix(color.rgb, vec3(1.0), 0.82);   // ice is white first: under a low sun the full colour of its light turned it to copper
 	float relief = clamp(dot(slope, -l) * 1.6, -0.25, 0.35);        // the side of a vein facing the light catches it
 	float lift = clamp(0.30 + 0.75 * thick + 0.10 * side + relief, 0.0, 1.0);
 	vec3 col = mix(behind, white, lift);

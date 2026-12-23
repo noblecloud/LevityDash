@@ -21,6 +21,7 @@ layout(std140, binding = 0) uniform buf {
 	float quality;
 	float seed;
 	float time;
+	float drift;    // time * wind, added up as the wind changes
 };
 
 layout(binding = 1) uniform sampler2D atlas;   // not `noise`: a sampler of that name binds the wrong texture
@@ -59,13 +60,14 @@ float rainLayer(vec2 p, vec2 cell, float speed, vec2 len, float halfWidth, float
 	return across * profile * step(h.x, density) * (0.35 + 0.65 * g.z * g.z);
 }
 
+// `speed` is px a second: across at full wind, and down.
 // One depth of snow: a flake per cell that sways on its own. Its shape is baked; scaled up it is the soft blur of a flake too near to be sharp.
 // Returns coverage, and in `tone` how much of the light this flake catches.
 // The grid is turned by `lean` (its sine), a little differently per depth, so its columns never line up with the screen or each other.
 float snowLayer(vec2 p, float cell, vec2 speed, vec2 radius, float sway, float density, float layer, float lean, out float tone) {
 	float upright = sqrt(1.0 - lean * lean);
 	p = vec2(p.x * upright - p.y * lean, p.y * upright + p.x * lean);
-	p.x -= time * speed.x;
+	p.x -= drift * speed.x;
 	float col = floor(p.x / cell);
 	vec4 c = hash4(vec2(col, layer * 23.0 + seed + 5.0));
 	float y = p.y - time * speed.y * (0.78 + 0.44 * c.x) + c.y * 4096.0;
@@ -102,8 +104,8 @@ void main() {
 	// The sky's light, never plain white: a drop or flake is a greyer thing than a bright cloud and a lighter one than a blue or
 	// dark sky. At night it has less light to catch.
 	vec3 lit = mix(color.rgb, vec3(dot(color.rgb, vec3(0.2126, 0.7152, 0.0722))), 0.25) * mix(1.0, 0.84, night);
-	float gust = gustAt(vec2(p.x / 2600.0 - time * (0.008 + 0.022 * wind), p.y / 2200.0 - time * 0.012));   // wide: a steep warp would smear flakes
-	float sheet = gustAt(vec2((p.x - p.y * wind * 0.4) / 900.0 - time * (0.07 + 0.25 * wind), p.y / 1900.0 + 0.37));
+	float gust = gustAt(vec2(p.x / 2600.0 - (time * 0.008 + drift * 0.022), p.y / 2200.0 - time * 0.012));   // wide: a steep warp would smear flakes
+	float sheet = gustAt(vec2((p.x - p.y * wind * 0.4) / 900.0 - (time * 0.07 + drift * 0.25), p.y / 1900.0 + 0.37));
 	// by day part of what falls is darker than the sky (grey against a white cloud), the rest lighter (against blue)
 	float sunny = 1.0 - night;
 	vec3 shade = lit * mix(vec3(1.0), vec3(0.64, 0.67, 0.71), sunny);
@@ -144,19 +146,18 @@ void main() {
 	if (white > 0.0) {
 		float n = white * (1.0 + 0.9 * smoothstep(0.55, 1.0, I) * sheet);
 		vec2 q = p + vec2(gust * 40.0, gust * 12.0);
-		float blow = wind * 1.0;
 		// a flake against bright cloud is a shade greyer than it, never a dark speck, and there is less of it to see
 		vec3 dull = mix(speck, lit, 0.55);
-		float far = snowLayer(q, 17.0, vec2(52.0 * blow, 26.0), vec2(0.9, 2.3), 2.0, 0.04 + 0.60 * n * n + 0.10 * n, 1.0, 0.30, tone);
+		float far = snowLayer(q, 17.0, vec2(52.0, 26.0), vec2(0.9, 2.3), 2.0, 0.04 + 0.60 * n * n + 0.10 * n, 1.0, 0.30, tone);
 		lay(sum, mix(lit * (0.76 + 0.16 * tone), dull, sunny * step(tone, 0.45)), far * 1.1 * gain);
 		if (quality >= 1.0) {
-			float far2 = snowLayer(q + vec2(613.0, 0.0), 27.0, vec2(74.0 * blow, 40.0), vec2(1.5, 3.8), 4.0, 0.62 * n * n + 0.14 * n, 2.0, -0.21, tone);
+			float far2 = snowLayer(q + vec2(613.0, 0.0), 27.0, vec2(74.0, 40.0), vec2(1.5, 3.8), 4.0, 0.62 * n * n + 0.14 * n, 2.0, -0.21, tone);
 			lay(sum, mix(lit * (0.80 + 0.16 * tone), dull, sunny * step(tone, 0.45)), far2 * gain);
 		}
-		float mid = snowLayer(p + vec2(gust * 60.0, gust * 18.0), 40.0, vec2(115.0 * blow, 66.0), vec2(3.4, 9.5), 9.0, 0.03 + 0.85 * n, 3.0, 0.12, tone);
+		float mid = snowLayer(p + vec2(gust * 60.0, gust * 18.0), 40.0, vec2(115.0, 66.0), vec2(3.4, 9.5), 9.0, 0.03 + 0.85 * n, 3.0, 0.12, tone);
 		lay(sum, mix(lit * (0.84 + 0.16 * tone), dull, sunny * step(tone, 0.35)), mid * 0.95 * gain);
 		if (quality >= 1.0) {
-			float near = snowLayer(p + vec2(gust * 80.0, 0.0), 230.0, vec2(260.0 * blow, 165.0), vec2(14.0, 46.0), 34.0, 0.04 + 0.60 * n, 4.0, -0.08, tone);
+			float near = snowLayer(p + vec2(gust * 80.0, 0.0), 230.0, vec2(260.0, 165.0), vec2(14.0, 46.0), 34.0, 0.04 + 0.60 * n, 4.0, -0.08, tone);
 			lay(sum, lit * (0.90 + 0.10 * tone), near * mix(0.30, 0.40, sunny));
 		}
 	}

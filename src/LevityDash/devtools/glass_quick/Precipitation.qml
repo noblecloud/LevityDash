@@ -17,6 +17,15 @@ Item {
 	property real seed: 0.0
 	property real freeze: -1                  // >= 0 holds the fall at that second (stills for a render); -1 runs it
 	property real clock: 0.0
+	// How far the wind has carried the fall, in seconds of full wind: added up, so that a change of wind bends the path from here on
+	// and does not move everything already in the air.
+	property real carried: 0.0
+	property real lastClock: 0.0
+	onClockChanged: {
+		if (clock < lastClock) carried = 0          // the clock starts over, unseen: see the opacity below
+		else carried += wind * (clock - lastClock)
+		lastClock = clock
+	}
 
 	NumberAnimation on clock { running: root.amount > 0 && root.visible && root.freeze < 0; from: 0; to: 600; duration: 600000; loops: Animation.Infinite }
 
@@ -46,6 +55,8 @@ Item {
 				property real night: root.night
 				property real quality: root.quality
 				property real seed: root.seed
+				property real drift: root.freeze >= 0 ? root.freeze * root.wind : root.carried
+				opacity: root.freeze >= 0 ? 1 : Math.max(0, Math.min(1, root.clock / 1.5, (600 - root.clock) / 1.5))
 				property real time: root.freeze >= 0 ? root.freeze : root.clock
 				fragmentShader: Qt.resolvedUrl("shaders/precip.frag.qsb")
 			}

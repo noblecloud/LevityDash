@@ -18,7 +18,7 @@ import time
 from pathlib import Path
 
 from PySide6.QtCore import QAbstractListModel, QByteArray, QEvent, QModelIndex, QObject, QPoint, QPointF, QRectF, Qt, QTimer, QUrl
-from PySide6.QtGui import QImage, QPainter
+from PySide6.QtGui import QColor, QImage, QPainter
 from PySide6.QtQuick import QQuickImageProvider, QQuickView
 from PySide6.QtWidgets import QGraphicsEffect, QGraphicsItem
 
@@ -48,6 +48,20 @@ def cardRain(glass) -> float:
 		return float(rainIntensity())
 	try:
 		return max(0.0, min(1.0, float(rain)))
+	except (TypeError, ValueError):
+		return 0.0
+
+
+def cardIce(glass) -> float:
+	"""The frost on a card's pane, 0..1: `glass: {ice: auto | 0..1}` (`auto` follows the temperature and humidity outside)."""
+	ice = getattr(glass, 'ice', None)
+	if ice is None:
+		return 0.0
+	if ice == 'auto':
+		from LevityDash.lib.ui import weatherfeed
+		return weatherfeed.iceAmount()
+	try:
+		return max(0.0, min(1.0, float(ice)))
 	except (TypeError, ValueError):
 		return 0.0
 
@@ -99,7 +113,7 @@ class _Rows(QAbstractListModel):
 			self.dataChanged.emit(self.index(i), self.index(i))
 
 
-CARD_ROLES = ('id', 'cx', 'cy', 'cw', 'ch', 'cr', 'copacity', 'depth', 'dispersion', 'haze', 'tint', 'tintAmount', 'blur', 'zoom', 'shine', 'even', 'lx', 'ly', 'color', 'rain', 'rainScale', 'rainQuality', 'rainSeed', 'clipx', 'clipy', 'clipw', 'cliph')
+CARD_ROLES = ('id', 'cx', 'cy', 'cw', 'ch', 'cr', 'copacity', 'depth', 'dispersion', 'haze', 'tint', 'tintAmount', 'blur', 'zoom', 'shine', 'even', 'lx', 'ly', 'color', 'rain', 'rainScale', 'rainQuality', 'rainSeed', 'ice', 'iceScale', 'iceSeed', 'clipx', 'clipy', 'clipw', 'cliph')
 FACE_ROLES = ('id', 'fx', 'fy', 'fw', 'fh', 'fopacity', 'source', 'clipx', 'clipy', 'clipw', 'cliph')
 
 
@@ -178,6 +192,7 @@ class QuickGlassLayer(QObject):
 		if self.root is None:
 			raise RuntimeError('glass quick: layer.qml failed to load')
 		self.placeGround()
+		self.startPrecipitation()
 		self.timer = QTimer(self)
 		self.timer.setTimerType(Qt.TimerType.PreciseTimer)
 		self.timer.timeout.connect(self.sync)
@@ -247,6 +262,35 @@ class QuickGlassLayer(QObject):
 	def sceneRectInView(self) -> QRectF:
 		scene = self.view.scene()
 		return QRectF(self.view.mapFromScene(scene.sceneRect()).boundingRect())
+
+	def startPrecipitation(self) -> None:
+		"""Rain and snow behind the cards (`[Sky] precipitation`): the weather is looked at every few seconds, the fall itself is the GPU's."""
+		from LevityDash.lib.ui import weatherfeed
+		self.root.setProperty('keepPanes', os.environ.get('LEVITY_GLASS_KEEP', '').lower() not in ('', '0', 'false', 'no'))
+		self._precipitation = weatherfeed.setting()
+		self._precipitationTimer = None
+		if not self._precipitation:
+			return
+		self.root.setProperty('precipQuality', weatherfeed.quality())
+		self._precipitationTimer = QTimer(self)
+		self._precipitationTimer.setInterval(5000)
+		self._precipitationTimer.timeout.connect(self.syncPrecipitation)
+		self._precipitationTimer.start()
+		self.syncPrecipitation()
+
+	def syncPrecipitation(self) -> None:
+		from LevityDash.lib import light
+		from LevityDash.lib.ui import weatherfeed
+		now = weatherfeed.precipitationNow(self._precipitation)
+		for name, value in (('precipAmount', now.amount), ('precipSnow', now.snow), ('precipWind', now.wind)):
+			# what falls keeps its kind and slant while it stops
+			if now.amount > 0 or name == 'precipAmount':
+				self.root.setProperty(name, value)
+		if now.amount > 0:
+			sky = light.sky()
+			# whatever falls comes out of a cloud, so most of its light is the cloud's grey even while the sun is low and orange
+			self.root.setProperty('skyLight', QColor.fromRgbF(*(0.25 * (a + b) / 2 + 0.75 * c for a, b, c in zip(sky.key, sky.ambient, light.OVERCAST_KEY))))
+			self.root.setProperty('skyNight', 1.0 - sky.level)
 
 	def placeGround(self) -> None:
 		"""The ground picture is of the scene; the view may show it letterboxed or offset, and the cards are placed in view
@@ -378,6 +422,7 @@ class QuickGlassLayer(QObject):
 				scale = self.view.transform().m11() * border.sceneTransform().m11()
 				r, g, b = (max(0.0, min(1.0, c)) for c in glass.tint)
 				cr, cg, cb = (max(0.0, min(1.0, c)) for c in glass.color)
+				size = round(max(0.6, min(2.0, min(rect.width(), rect.height()) / 200.0)), 2)
 				out.append({
 					'id': id(border), 'cx': rect.x(), 'cy': rect.y(), 'cw': rect.width(), 'ch': rect.height(), 'cr': border.radius_px(local) * scale,
 					'copacity': border.effectiveOpacity(),
@@ -385,8 +430,9 @@ class QuickGlassLayer(QObject):
 					'tint': '#%02x%02x%02x' % (round(r * 255), round(g * 255), round(b * 255)), 'tintAmount': glass.tintAmount,
 					'blur': glass.blur, 'zoom': glass.zoom, 'shine': glass.shine, 'even': glass.even, 'lx': glass.light[0], 'ly': glass.light[1],
 					'color': '#%02x%02x%02x' % (round(cr * 255), round(cg * 255), round(cb * 255)),
-					'rain': round(cardRain(glass), 2), 'rainScale': round(max(0.6, min(2.0, min(rect.width(), rect.height()) / 200.0)), 2),
+					'rain': round(cardRain(glass), 2), 'rainScale': size,
 					'rainQuality': rainQuality(), 'rainSeed': float(id(border) % 97),
+					'ice': round(cardIce(glass), 2), 'iceScale': size, 'iceSeed': float(id(border) % 97),
 					'clipx': clip.x(), 'clipy': clip.y(), 'clipw': clip.width(), 'cliph': clip.height(),
 					'_border': border, 'z': border.zValue(),
 				})
@@ -442,6 +488,8 @@ class QuickGlassLayer(QObject):
 
 	def close(self) -> None:
 		self.timer.stop()
+		if self._precipitationTimer is not None:
+			self._precipitationTimer.stop()
 		for effect in list(self._effects.values()):
 			try:
 				effect.target.setGraphicsEffect(None)
