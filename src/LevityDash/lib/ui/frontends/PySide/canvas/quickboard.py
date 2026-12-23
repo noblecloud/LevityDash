@@ -18,8 +18,8 @@ import math
 import os
 import time
 
-from PySide6.QtCore import QByteArray, QEvent, QPointF, QRect, QRectF, Qt
-from PySide6.QtGui import QBrush, QImage, QKeyEvent, QMouseEvent, QPainter, QPainterPath, QPen, QWheelEvent
+from PySide6.QtCore import QByteArray, QEvent, QPointF, QRect, QRectF, Qt, QTimer
+from PySide6.QtGui import QBrush, QImage, QKeyEvent, QMouseEvent, QPainter, QPainterPath, QPen, QRegion, QWheelEvent
 from PySide6.QtQuick import QQuickImageProvider, QQuickView
 from PySide6.QtWidgets import QApplication, QGraphicsEffect, QGraphicsItem, QGraphicsPathItem
 
@@ -29,6 +29,7 @@ __all__ = ['QuickBoard', 'enabled']
 
 TILE = 384   # logical px
 TILE_ROLES = ('id', 'tx', 'ty', 'tw', 'th', 'source')
+_STYLE = ('depth', 'dispersion', 'haze', 'tint', 'tintAmount', 'blur', 'zoom', 'shine', 'even', 'lx', 'ly', 'color', 'cr')
 TEXT_ROLES = ('id', 'cx', 'cy', 'cw', 'ch', 'alpha', 'm11', 'm12', 'm21', 'm22', 'dx', 'dy', 'color', 'svg')
 _NO_CONTENTS = QGraphicsItem.GraphicsItemFlag.ItemHasNoContents
 _CLIPS = QGraphicsItem.GraphicsItemFlag.ItemClipsChildrenToShape
@@ -110,6 +111,8 @@ class _FaceCapture(_Capture):
 			if self._last is not None and self._last.size() == image.size() and self._last == image and self.name in layer._faces:
 				return   # drawn again with the same pixels: no new revision, no upload
 			self._last = image
+			layer.totals['faces_captured'] += 1
+			layer.totals['face_bytes'] += image.sizeInBytes()
 			layer.captured(self, image, shifted)
 		except RuntimeError:
 			pass
@@ -174,12 +177,19 @@ class QuickBoard(QuickGlassLayer):
 		self._dirtyTiles: set = set()
 		self._allDirty = True
 		self._tiles: dict = {}      # (tx, ty) -> [revision, QImage]
+		self._boxRegion = QRegion()
+		self._boxes: list = []     # view rects of the captured cards, now and at the last sync
 		self._text: dict = {}       # item -> [signature, svg]
 		self._textScan = 0.0
 		self._textDirty: set = set()
 		self._stats = {'painted': 0, 'uploaded': 0, 'ms': 0.0, 'since': time.monotonic()}
+		self.totals = {'tiles_painted': 0, 'tiles_uploaded': 0, 'tile_bytes': 0, 'faces_captured': 0, 'face_bytes': 0, 'paint_ms': 0.0, 'sync_calls': 0, 'sync_ms': 0.0}
+		self.api = None
+		self.sgErrors: list = []
 		super().__init__(window, view)
 		self.quick.host = self
+		self.quick.sceneGraphInitialized.connect(self._sgReady)
+		self.quick.sceneGraphError.connect(lambda err, msg: self.sgErrors.append(f'{err}: {msg}'))
 		self.root.setProperty('opaque', True)
 		self.root.setProperty('curveText', os.environ.get('LEVITY_QUICK_BOARD_SHAPE', 'geometry') == 'curve')
 		view.scene().changed.connect(self.sceneChanged)
@@ -212,6 +222,8 @@ class QuickBoard(QuickGlassLayer):
 		pass   # the Quick window is the window; it is the main window that follows it
 
 	def _filter(self, event):
+		if event.type() == QEvent.Type.Show:
+			QTimer.singleShot(0, self.window.hide)   # anything that shows the board's own window again (a harness, a reopen) must not
 		return False
 
 	def bind(self) -> None:
@@ -273,9 +285,53 @@ class QuickBoard(QuickGlassLayer):
 				if any(box.intersects(r) for r in rects):
 					self._textDirty.add(item)
 		for rect in rects:
+			if self._insideFaces(rect):
+				self.totals['changes_in_faces'] = self.totals.get('changes_in_faces', 0) + 1
+				continue
+			if os.environ.get('LEVITY_QUICK_BOARD_RECTS'):
+				print('[quick-board] tile-dirty', [round(v) for v in rect.getRect()], [type(i).__name__ + ':' + str(getattr(i, 'key', '') or getattr(i, 'name', ''))[:24] for i in self.view.scene().items(rect)[:3]], flush=True)
 			area = self.view.mapFromScene(rect).boundingRect().adjusted(-2, -2, 2, 2)
 			self._markView(area)
 		self.update()
+
+	def _insideFaces(self, rect) -> bool:
+		"""True when everything that changed in ``rect`` belongs to a captured card: a card that slides, or whose content animates,
+		changes only its own picture, which the tiles do not contain, so repainting the tiles under it would paint the same pixels.
+		A card's old place counts too (it is in the box of the last sync)."""
+		targets = {id(e.target) for e in self._effects.values()}
+		if not targets:
+			return False
+		view = self.view.mapFromScene(rect).boundingRect()
+		if not self._boxRegion.contains(view):
+			return False
+		return not any(rect.intersects(r) for r in self._foreign(targets))
+
+	def _foreign(self, targets) -> list:
+		"""Scene rects of the items that paint into the tiles but sit over a captured card (a snapshot, a hover area, an
+		overlay), refreshed once a second: `scene.items()` runs the Python `boundingRect` of every candidate, far too dear to
+		ask at every change."""
+		now = time.monotonic()
+		cached = self.__dict__.get('_foreignCache')
+		if cached is not None and now - cached[0] < 1.0:
+			return cached[1]
+		scene = self.view.scene()
+		found, seen = [], set()
+		for effect in self._effects.values():
+			try:
+				box = effect.target.sceneBoundingRect()
+				for item in scene.items(box):
+					if id(item) in seen or item.flags() & _NO_CONTENTS:
+						continue
+					seen.add(id(item))
+					parent = item
+					while parent is not None and id(parent) not in targets:
+						parent = parent.parentItem()
+					if parent is None:
+						found.append(item.sceneBoundingRect())
+			except RuntimeError:
+				continue
+		self._foreignCache = (now, found)
+		return found
 
 	def _markView(self, area: QRect) -> None:
 		vp = self.view.viewport().rect()
@@ -324,6 +380,7 @@ class QuickBoard(QuickGlassLayer):
 				finally:
 					painter.end()
 				self._stats['painted'] += len(cluster)
+				self.totals['tiles_painted'] += len(cluster)
 				for tx, ty in cluster:
 					rect = QRect(tx * TILE, ty * TILE, min(TILE, vp.width() - tx * TILE), min(TILE, vp.height() - ty * TILE))
 					if rect.isEmpty():
@@ -334,12 +391,15 @@ class QuickBoard(QuickGlassLayer):
 					if old is not None and old[1].size() == piece.size() and old[1] == piece:
 						continue
 					self._stats['uploaded'] += 1
+					self.totals['tiles_uploaded'] += 1
+					self.totals['tile_bytes'] += piece.sizeInBytes()
 					self.tileProvider.images[f'{tx}_{ty}'] = piece
 					self._tiles[(tx, ty)] = [(old[0] + 1) if old else 1, piece, rect]
 					changed = True
 		finally:
 			self.rendering = False
 		self._stats['ms'] += (time.perf_counter() - started) * 1000
+		self.totals['paint_ms'] += (time.perf_counter() - started) * 1000
 		if changed:
 			self.tileRows.update([
 				{'id': f'{k[0]}_{k[1]}', 'tx': v[2].x(), 'ty': v[2].y(), 'tw': v[2].width(), 'th': v[2].height(), 'source': f'image://tiles/{k[0]}_{k[1]}/{v[0]}'}
@@ -373,6 +433,54 @@ class QuickBoard(QuickGlassLayer):
 			s = self._stats
 			print(f"[quick-board] tiles painted {s['painted']} uploaded {s['uploaded']} in {s['ms']:.0f} ms over {now - s['since']:.1f} s", flush=True)
 			s.update(painted=0, uploaded=0, ms=0.0, since=now)
+
+	def cards(self) -> list:
+		"""The base layer's card rows, with the glass settings of each card (a dozen `glassFace()` reads, the sky's light, the
+		haze) taken twice a second, not at every sync: only the place and the opacity move with a slide."""
+		scene = self.view.scene()
+		now = time.monotonic()
+		cache = self.__dict__.setdefault('_cardStyle', {})
+		out = []
+		for border in list(getattr(scene, '_glassBorders', ()) or ()):
+			try:
+				if border.scene() is not scene or not border.isVisible():
+					continue
+				known = cache.get(id(border))
+				if known is None or now - known[0] > 0.5:
+					rows = QuickGlassLayer.cards(self)   # one full pass refreshes every card's style
+					cache.clear()
+					for row in rows:
+						cache[row['id']] = (now, {k: v for k, v in row.items() if k in _STYLE}, row)
+					return rows
+				row = dict(known[2])
+				local = border.path().boundingRect()
+				rect = self.view.mapFromScene(border.mapToScene(local)).boundingRect()
+				row.update(cx=rect.x(), cy=rect.y(), cw=rect.width(), ch=rect.height(), copacity=border.effectiveOpacity(), z=border.zValue())
+				out.append(row)
+			except RuntimeError:
+				continue
+		out.sort(key=lambda c: c['id'])
+		return out
+
+	def _sgReady(self) -> None:
+		try:
+			self.api = self.quick.rendererInterface().graphicsApi().name
+		except Exception as error:  # noqa: BLE001
+			self.api = f'unknown ({error!r})'
+		print(f'[quick-board] graphics api: {self.api}', flush=True)
+
+	def describe(self) -> dict:
+		"""What the window holds right now: for the bench's report and a lev run that has to explain itself."""
+		tiles = [v[1] for v in self._tiles.values()]
+		faces = [self.facesProvider.images.get(n) for n in list(self.facesProvider.images)]
+		return {
+			'graphics_api': self.api, 'window': [self.quick.width(), self.quick.height()], 'dpr': self.quick.devicePixelRatio(),
+			'tiles': len(tiles), 'tile_px': sorted({(t.width(), t.height()) for t in tiles})[:6], 'tile_mb': round(sum(t.sizeInBytes() for t in tiles) / 1e6, 1),
+			'faces': len([f for f in faces if f is not None]), 'face_px': [(f.width(), f.height()) for f in faces if f is not None][:8],
+			'face_mb': round(sum(f.sizeInBytes() for f in faces if f is not None) / 1e6, 1),
+			'ground_px': [self.ground.image.width(), self.ground.image.height()], 'cards': len(self.cardRows.rows), 'text_rows': len(self.textRows.rows),
+			'scene_graph_errors': list(self.sgErrors), 'totals': dict(self.totals),
+		}
 
 	# -- text as vector outlines --
 
@@ -457,7 +565,27 @@ class QuickBoard(QuickGlassLayer):
 			self.scanText()
 		self.textRows.update(self.textList())
 
+	def faceList(self) -> list:
+		out = super().faceList()
+		now = [QRect(round(f['fx']), round(f['fy']), round(f['fw']), round(f['fh'])).adjusted(-3, -3, 3, 3) for f in out]
+		old = getattr(self, '_prevBoxes', [])
+		self._prevBoxes = now
+		self._boxes = now + old
+		region = QRegion()
+		for box in self._boxes:
+			region = region.united(QRegion(box))
+		self._boxRegion = region
+		return out
+
 	def sync(self) -> None:
+		started = time.perf_counter()
+		try:
+			self._sync()
+		finally:
+			self.totals['sync_calls'] += 1
+			self.totals['sync_ms'] += (time.perf_counter() - started) * 1000
+
+	def _sync(self) -> None:
 		try:
 			if nativeText():
 				self.syncText()

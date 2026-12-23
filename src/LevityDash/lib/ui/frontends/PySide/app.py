@@ -1611,6 +1611,8 @@ class LevityMainWindow(QMainWindow):
 
 	def _startQuickBoard(self):
 		"""`LEVITY_QUICK_BOARD=1`: the whole board in one Qt Quick window (canvas/quickboard.py). Off by default."""
+		if os.environ.get('LEVITY_QUICK_BOARD', '').lower() in ('', '0', 'false', 'no'):
+			return   # checked before the import: Qt Quick is not loaded for a board that does not use it
 		from LevityDash.lib.ui.frontends.PySide.canvas import quickboard
 		if not quickboard.enabled():
 			return

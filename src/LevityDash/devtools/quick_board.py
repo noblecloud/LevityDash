@@ -26,27 +26,27 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent.parent))
 _ARGV, sys.argv = sys.argv[1:], sys.argv[:1]
 
 
-def bench(args, app, window, dashboard, w, h) -> int:
-	"""CPU and GUI-thread lateness over --seconds, the same board either way. Lateness = how long after its due time a 4 ms timer ran."""
-	import json
+_MESSAGES: list = []
+
+
+def _installMessageCapture() -> None:
+	"""Keep every Qt warning that names Quick, QML, RHI, shaders, textures or Metal, so a run explains itself."""
+	from PySide6.QtCore import qInstallMessageHandler
+	keys = ('qml', 'quick', 'rhi', 'shader', 'texture', 'metal', 'opengl', 'qsg', 'scenegraph', 'effect', 'qsb', 'image')
+
+	def handler(mode, context, message):
+		low = message.lower()
+		if any(k in low for k in keys) and len(_MESSAGES) < 400:
+			_MESSAGES.append(f'{mode.name}: {message}')
+		sys.stderr.write(message + '\n')
+	qInstallMessageHandler(handler)
+
+
+def _phase(app, seconds, frames, label):
+	"""CPU (process and GUI thread), GUI-timer lateness and frames over ``seconds``."""
 	import statistics
 	from PySide6.QtCore import QTimer, Qt
-	from LevityDash.devtools._boot import pump, shutdown
-	if args.mode == 'quick':
-		board = window.quickBoard
-		assert board is not None, 'the app did not start the Quick board'
-		board.quick.resize(w, h)
-		frames = [0]
-		board.quick.frameSwapped.connect(lambda: frames.__setitem__(0, frames[0] + 1))
-	else:
-		window.resize(w, h)
-		frames = None
-	counts = None
-	if os.environ.get('LEVITY_UPDATE_PROBE'):
-		sys.path.insert(0, '/tmp')
-		import updprobe
-		counts = updprobe.install()
-	pump(app, 6.0)   # settle: first paint, caches, the sky
+	from LevityDash.devtools._boot import pump
 	late, last = [], [time.perf_counter()]
 	timer = QTimer()
 	timer.setTimerType(Qt.TimerType.PreciseTimer)
@@ -60,44 +60,104 @@ def bench(args, app, window, dashboard, w, h) -> int:
 	if frames is not None:
 		frames[0] = 0
 	cpu0, wall0, gui0 = time.process_time(), time.perf_counter(), time.thread_time()
-	if os.environ.get('LEVITY_PROFILE'):
-		import cProfile, pstats
-		prof = cProfile.Profile()
-		prof.enable()
-		pump(app, args.seconds)
-		prof.disable()
-		st = pstats.Stats(prof)
-		if os.environ.get('LEVITY_PROFILE') == 'calls':
-			for (f, l, n), (cc, nc, tt, ct, callers) in sorted(st.stats.items(), key=lambda kv: -kv[1][1]):
-				if os.environ.get('LEVITY_PROFILE_FILTER', '') in f + n and nc >= 20 and 'LevityDash' in f:
-					print('CALLS', nc, f.split('LevityDash/')[-1], l, n, 'cum=%.3f' % ct)
-					if os.environ.get('LEVITY_PROFILE_CALLERS'):
-						for (cf, cl, cn), v in callers.items():
-							print('   CALLER', v[0], cf.split('LevityDash/')[-1], cl, cn)
-		else:
-			st.sort_stats('tottime').print_stats(14)
+	per_second = []
+	if frames is None:
+		pump(app, seconds)
 	else:
-		pump(app, args.seconds)
-	if counts is not None:
-		counts.clear()
-		pump(app, 10)
-		for k, v in counts.most_common(15):
-			print('UPDATE', v, k)
+		for _ in range(int(seconds)):
+			f0 = frames[0]
+			pump(app, 1.0)
+			per_second.append(frames[0] - f0)
 	cpu, wall, gui = time.process_time() - cpu0, time.perf_counter() - wall0, time.thread_time() - gui0
 	timer.stop()
 	late.sort()
-	report = {
-		'mode': args.mode, 'seconds': round(wall, 1), 'cpu_pct': round(cpu / wall * 100, 1), 'gui_thread_cpu_pct': round(gui / wall * 100, 1),
+	out = {
+		'phase': label, 'seconds': round(wall, 1), 'cpu_pct': round(cpu / wall * 100, 1), 'gui_thread_cpu_pct': round(gui / wall * 100, 1),
 		'late_ms_median': round(statistics.median(late), 1), 'late_ms_p95': round(late[int(len(late) * .95)], 1), 'late_ms_max': round(late[-1], 1),
 		'late_over_50ms': sum(1 for v in late if v > 50), 'ticks': len(late),
 	}
 	if frames is not None:
-		report['quick_fps'] = round(frames[0] / wall, 1)
-	print('BENCH', json.dumps(report))
+		out['quick_fps_mean'] = round(sum(per_second) / max(1, len(per_second)), 1)
+		out['quick_fps_per_second'] = per_second
+	return out
+
+
+def bench(args, app, window, dashboard, w, h) -> int:
+	"""Two phases on the same board: idle, then a card sliding back and forth (so frames are needed), each with CPU, GUI-timer
+	lateness and, for Quick, frames per second; then a description of the Quick window (backend, picture sizes, uploads) and
+	every Qt warning that mentions Quick, QML, shaders or textures."""
+	import json
+	from PySide6.QtCore import QTimer, Qt
+	from LevityDash.devtools._boot import pump, shutdown
+	board = None
+	frames = None
+	if args.mode == 'quick':
+		board = window.quickBoard
+		assert board is not None, 'the app did not start the Quick board'
+		board.quick.resize(w, h)
+		window.hide()
+		frames = [0]
+		board.quick.frameSwapped.connect(lambda: frames.__setitem__(0, frames[0] + 1))
+	else:
+		window.resize(w, h)
+	counts = None
+	if os.environ.get('LEVITY_UPDATE_PROBE'):
+		sys.path.insert(0, '/tmp')
+		import updprobe
+		counts = updprobe.install()
+	pump(app, 6.0)   # settle: first paint, caches, the sky
+	if board is not None:
+		board.totals.update({k: 0 for k in board.totals})
+	report = {'mode': args.mode, 'qt_platform': os.environ.get('QT_QPA_PLATFORM', ''), 'rhi_backend_env': os.environ.get('QSG_RHI_BACKEND', '(unset)')}
+	if os.environ.get('LEVITY_PROFILE') == 'idle':
+		import cProfile, pstats
+		prof = cProfile.Profile()
+		prof.enable()
+		report['idle'] = _phase(app, args.seconds, frames, 'idle')
+		prof.disable()
+		pstats.Stats(prof).sort_stats('tottime').print_stats(14)
+	else:
+		report['idle'] = _phase(app, args.seconds, frames, 'idle')
+	if board is not None:
+		report['idle']['uploads'] = dict(board.totals)
+		board.totals.update({k: 0 for k in board.totals})
+	# a card slides left and right (60 Hz) like a band step or a drag
+	scene = window.view.scene()
+	borders = [b for b in list(getattr(scene, '_glassBorders', ()) or ()) if b.scene() is scene]
+	if borders:
+		panel = borders[0].parentItem()
+		base = panel.pos()
+		clock = time.perf_counter()
+		mover = QTimer()
+		mover.setTimerType(Qt.TimerType.PreciseTimer)
+		mover.timeout.connect(lambda: panel.setPos(base.x() + 60 * (1 + __import__('math').sin((time.perf_counter() - clock) * 2.6)) / 2, base.y()))
+		mover.start(16)
+		if os.environ.get('LEVITY_PROFILE') == 'slide':
+			import cProfile, pstats
+			prof = cProfile.Profile()
+			prof.enable()
+			report['slide'] = _phase(app, args.seconds, frames, 'slide')
+			prof.disable()
+			pstats.Stats(prof).sort_stats('tottime').print_stats(18)
+		else:
+			report['slide'] = _phase(app, args.seconds, frames, 'slide')
+		mover.stop()
+		panel.setPos(base)
+		if board is not None:
+			report['slide']['uploads'] = dict(board.totals)
+	if board is not None:
+		report['quick'] = board.describe()
+	report['qt_messages'] = sorted(set(_MESSAGES))[:40]
+	if counts is not None:
+		for k, v in counts.most_common(15):
+			print('UPDATE', v, k)
+	print('BENCH', json.dumps(report), flush=True)
 	if args.out_json:
-		Path(args.out_json).write_text(json.dumps(report))
+		Path(args.out_json).write_text(json.dumps(report, indent=1))
 	shutdown(dashboard)
-	return 0
+	sys.stdout.flush()
+	sys.stderr.flush()
+	os._exit(0)   # plugin threads keep a finished run alive; this is a bench, not the app
 
 
 def main() -> int:
@@ -119,6 +179,7 @@ def main() -> int:
 	from PySide6.QtCore import Qt   # noqa: F401 (bench uses it too)
 	from LevityDash.devtools._boot import boot, pump, render_image, shutdown
 	w, h = (int(v) for v in args.size.lower().split('x'))
+	_installMessageCapture()
 	app, dashboard = boot(seed=args.seed, levity=args.levity, size=(w, h), windowed=True, settle=4.0)
 	window = app.main_window
 	from LevityDash.lib.ui.frontends.PySide.canvas import quickboard
