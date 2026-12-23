@@ -32,7 +32,7 @@ def main() -> int:
 	p.add_argument('--mode', choices=['layers', 'texture'], default='layers', help='layers = two windows; texture = card content drawn into the Quick scene as an image')
 	p.add_argument('--selftest-drag', action='store_true', help='post mouse events to our own window: press the card, drag it around for ~3 s, release; reports how far it moved')
 	p.add_argument('--animate-face', type=int, default=0, metavar='N', help='texture mode: N cards whose face image is replaced every frame (odometer/goo-like), at the window\'s device ratio, to cost the re-upload')
-	p.add_argument('--fullscreen', choices=['native', 'cover'], help='layers mode on the whole screen: native = showFullScreen (macOS gives it a Space of its own) or cover = a frameless window over the screen geometry. For finding out where the Quick window ends up; touches nothing else.')
+	p.add_argument('--fullscreen', choices=['cover'], help='layers mode on the whole screen: a frameless window over the screen geometry with the menu bar and Dock hidden (no permission needed). (A native showFullScreen() hung on lev with a transparent window over a Quick window, so it is not offered.)')
 	p.add_argument('--out')
 	p.add_argument('--shot')
 	args = p.parse_args(_ARGV)
@@ -160,11 +160,14 @@ def main() -> int:
 	board.setViewportUpdateMode(QGraphicsView.ViewportUpdateMode.FullViewportUpdate)
 	board.setGeometry(view.geometry())
 	if not texture:
-		if args.fullscreen == 'native':
-			board.showFullScreen()
-		else:
-			board.show()
-		print('quick window:', view.geometry().getRect(), 'visible', view.isVisible(), 'board:', board.geometry().getRect(), 'fullscreen', board.isFullScreen(), flush=True)
+		if args.fullscreen:
+			import importlib.util
+			spec = importlib.util.spec_from_file_location('glassquick_mac', Path(__file__).resolve().parents[1] / 'lib/ui/frontends/PySide/canvas/glassquick_mac.py')
+			mac = importlib.util.module_from_spec(spec); spec.loader.exec_module(mac)
+			hideMenuBarAndDock = mac.hideMenuBarAndDock
+			print('menu bar and Dock hidden:', hideMenuBarAndDock(), flush=True)
+		board.show()
+		print('quick window:', view.geometry().getRect(), 'visible', view.isVisible(), 'board:', board.geometry().getRect(), 'cover', bool(args.fullscreen), flush=True)
 
 	t0 = time.perf_counter()
 	def slide():
@@ -172,10 +175,13 @@ def main() -> int:
 			f = (time.perf_counter() - t0) * 1000 / args.period
 			card.setPos(40 + (w - 460) * math.sin(math.pi * f / 2) ** 2, card.pos().y())
 	late = []
+	lateAt = []
 	last = [time.perf_counter()]
 	def tick():
 		now = time.perf_counter()
 		late.append((now - last[0]) * 1000 - 4)
+		if late[-1] > 100:
+			lateAt.append((round(now - t0, 2), round(late[-1])))
 		last[0] = now
 		slide()
 		if args.busy and int(now * 10) % 1 == 0 and len(late) % 25 == 0:
@@ -208,6 +214,7 @@ def main() -> int:
 			'quick_gap_max_ms': round(max(ms), 1) if ms else None,
 			'gui_timer_late_median_ms': round(statistics.median(late), 2), 'gui_timer_late_p95_ms': round(late[int(len(late) * .95)], 2),
 			'gui_timer_late_max_ms': round(late[-1], 1), 'gui_late_over_25ms': sum(1 for x in late if x > 25), 'gui_late_over_60ms': sum(1 for x in late if x > 60),
+			'late_over_100ms_at_s_and_ms': lateAt[:20],
 			'mode': args.mode, 'pushes': pushes[0], 'busy_ms': args.busy,
 			# push -> next swap, so only layers mode has one; texture mode has no push (position and picture share the frame)
 			'lens_latency_ms_median': round(statistics.median(lag), 1) if lag and not texture else None, 'lens_latency_ms_p95': round(sorted(lag)[int(len(lag) * .95)], 1) if lag and not texture else None,

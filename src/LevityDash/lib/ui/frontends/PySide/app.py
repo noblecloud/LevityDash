@@ -2092,6 +2092,7 @@ class LevityMainWindow(QMainWindow):
 			self.setWindowFlag(Qt.WindowType.FramelessWindowHint, True)
 			self.setGeometry(screen.geometry())
 			self._quickFullscreen = True
+			glassquick.hideMenuBarAndDock()
 			return
 		self.showFullScreen()
 

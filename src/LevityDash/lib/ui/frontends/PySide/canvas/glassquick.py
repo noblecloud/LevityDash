@@ -27,6 +27,9 @@ __all__ = ['QuickGlassLayer', 'enabled']
 QML = Path(__file__).resolve().parents[5] / 'devtools' / 'glass_quick'
 
 
+from .glassquick_mac import hideMenuBarAndDock  # noqa: E402
+
+
 def enabled() -> bool:
 	return os.environ.get('LEVITY_GLASS_QUICK', '').lower() not in ('', '0', 'false', 'no')
 
