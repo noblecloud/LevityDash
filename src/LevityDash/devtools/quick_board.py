@@ -16,7 +16,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from _seed import seedEnvironment
 
 seedEnvironment()
-os.environ.setdefault('QSG_RHI_BACKEND', 'opengl')
+if sys.platform != 'darwin':
+	os.environ.setdefault('QSG_RHI_BACKEND', 'opengl')   # xvfb + llvmpipe; macOS keeps Metal
 os.environ['LEVITY_GLASS_QUICK'] = '0'
 if '--app' in sys.argv[1:] or '--mode' in sys.argv[1:] and 'quick' in sys.argv[1:]:
 	os.environ['LEVITY_QUICK_BOARD'] = '1'
