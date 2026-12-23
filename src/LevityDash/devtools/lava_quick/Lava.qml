@@ -16,6 +16,7 @@ ShaderEffect {
 	property color edgeColour: "#ffd08c"
 	property real edge: 1                   // strength of the light round every silhouette, 0..1
 	property vector4d edgeLight: Qt.vector4d(edgeColour.r, edgeColour.g, edgeColour.b, edge)
+	property real relief: 1                 // height of the bumps, 0 = smooth
 	property real floor: 1.7                // where a falling drop has burnt out, in field units: the bottom edge of the card
 	property vector4d hang: Qt.vector4d(0.6953, 1.1733, 1.2912, 1.1667)
 	readonly property var one: motion(phase(0), Math.min(0.27, floor - roots.y - 0.15), 0.0432)
@@ -33,6 +34,7 @@ ShaderEffect {
 	property variant shape: Image { source: Qt.resolvedUrl(lava.baked + "/shape.png"); smooth: true; visible: false }
 	property variant light: Image { source: Qt.resolvedUrl(lava.baked + "/light.png"); smooth: true; visible: false }
 	property variant ripples: Image { source: Qt.resolvedUrl("baked/noise.png"); smooth: true; visible: false }
+	property variant bumps: Image { source: Qt.resolvedUrl("baked/bumps.png"); smooth: true; visible: false }
 	property variant nextShape: Image { source: lava.next ? Qt.resolvedUrl(lava.next + "/shape.png") : ""; smooth: true; visible: false }
 	property variant nextLight: Image { source: lava.next ? Qt.resolvedUrl(lava.next + "/light.png") : ""; smooth: true; visible: false }
 	blending: false

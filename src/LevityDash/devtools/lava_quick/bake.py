@@ -26,6 +26,7 @@ SIZE = 1.04                 # em, in units
 WIDTH, HEIGHT = round(FIELD[0] * R), round(FIELD[1] * R)
 FONT = Path(__file__).resolve().parents[2] / 'resources' / 'fonts' / 'Allo' / 'AlloVariable.ttf'
 AXES = {'wght': 850, 'ROND': 100, 'opsz': 14}
+SLOPE = 40                  # the steepest the bumps can be, height per tile; the shader divides by it too
 SMALL = '°'                 # these get no drip
 
 
@@ -204,6 +205,29 @@ def light(field, cover) -> tuple:
 	return wide * fade, near, nd.gaussian_filter(air, 5) * fade, nd.gaussian_filter(hot, R * 0.035)
 
 
+def bumps(size=512, border=8, seed=11) -> QImage:
+	"""A repeating skin of rounded lumps, the same for every number: slope x and y, height. Written to `baked/bumps.png`."""
+	rng = np.random.default_rng(seed)
+	y, x = np.mgrid[0:size, 0:size] / size
+	soft = lambda s: nd.gaussian_filter(rng.standard_normal((size, size)), s, mode='wrap')
+	unit = lambda a: (a - a.mean()) / a.std()
+
+	def lumps(n, warp):
+		points = (np.stack(np.mgrid[0:n, 0:n], -1).reshape(-1, 2) + rng.random((n * n, 2)) * 0.9) / n
+		points = np.concatenate([points + (i, j) for i in (-1, 0, 1) for j in (-1, 0, 1)])
+		at = np.stack([y + warp * unit(soft(size / 18)), x + warp * unit(soft(size / 18))], -1).reshape(-1, 2)
+		d, _ = cKDTree(points).query(at, k=4)
+		near = -np.log(np.exp(-(d * n) ** 2 * 6).sum(1)) / 6                 # a soft nearest distance: round tops, soft valleys
+		return unit(-near.reshape(size, size))
+
+	height = lumps(7, 0.018) + 0.24 * lumps(15, 0.008)
+	height = np.tanh(unit(nd.gaussian_filter(height, 3.0, mode='wrap')) * 0.55)
+	gy, gx = ((np.roll(height, -1, axis) - np.roll(height, 1, axis)) * size / 2 for axis in (0, 1))
+	data = np.stack([gx / SLOPE * 0.5 + 0.5, gy / SLOPE * 0.5 + 0.5, height * 0.5 + 0.5], -1)
+	data = np.pad((np.clip(data, 0, 1) * 255 + 0.5).astype(np.uint8), ((border, border), (border, border), (0, 0)), mode='wrap').copy()
+	return QImage(data.data, data.shape[1], data.shape[0], data.shape[1] * 3, QImage.Format.Format_RGB888).copy()
+
+
 def _up(a, order=1):
 	return nd.zoom(a, 2, order=order, mode='nearest', grid_mode=True)
 
@@ -245,6 +269,9 @@ def main() -> None:
 	from PySide6.QtGui import QGuiApplication
 	app = QGuiApplication.instance() or QGuiApplication(sys.argv[:1])
 	text = sys.argv[1]
+	if text == '--bumps':
+		bumps().save(str(Path(__file__).resolve().parent / 'baked' / 'bumps.png'))
+		return
 	out = Path(sys.argv[2]) if len(sys.argv) > 2 else Path(__file__).resolve().parent / 'baked'
 	out.mkdir(parents=True, exist_ok=True)
 	times = {}

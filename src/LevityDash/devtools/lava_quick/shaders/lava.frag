@@ -18,18 +18,21 @@ layout(std140, binding = 0) uniform buf {
 	vec4 drops;       // distance fallen and stretch of the two loose drops (stretch 0 = none)
 	vec2 beads;       // radius of the loose drops
 	vec4 edgeLight;   // colour (sRGB) and strength of the light that wraps round every silhouette, 0 = off
+	float relief;     // height of the bumps, 0 = smooth
 	float melt;       // 0..1 on the way from one number to the next
 };
 layout(binding = 1) uniform sampler2D ground;
 layout(binding = 2) uniform sampler2D shape;
 layout(binding = 3) uniform sampler2D light;
 layout(binding = 4) uniform sampler2D ripples;
+layout(binding = 7) uniform sampler2D bumps;
 layout(binding = 5) uniform sampler2D nextShape;
 layout(binding = 6) uniform sampler2D nextLight;
 
 const vec2 FIELD = vec2(2.5, 1.7);
 
 vec3 tile(vec2 uv) { return texture(ripples, (fract(uv) * 256.0 + 8.0) / 272.0).rgb; }   // 256 px that repeat, with 8 px of border for the filter
+vec3 skinAt(vec2 uv) { return texture(bumps, (fract(uv) * 512.0 + 8.0) / 528.0).rgb; }                 // slope x, slope y, height
 vec3 upper(sampler2D t, vec2 uv) { return texture(t, vec2(uv.x, clamp(uv.y, 0.002, 0.998) * 0.5)).rgb; }
 vec3 lower(sampler2D t, vec2 uv) { return texture(t, vec2(uv.x, clamp(uv.y, 0.002, 0.998) * 0.5 + 0.5)).rgb; }
 
@@ -130,13 +133,6 @@ void main() {
 	h = sqrt(max(H2, 0.0));
 	vec2 slope = mix(n.xy, vec2(r.x, -r.y) / max(sqrt(max(r.z, 0.0) + dot(r.xy, r.xy)), 1e-4), w);
 	n = vec3(slope, sqrt(max(1.0 - dot(slope, slope), 0.0)));
-	float px = max(fwidth(at.y), 1e-4);
-	float edge = min(d, r.w);
-	float grad = max(length(vec2(dFdx(H2), dFdy(H2))), 1e-6);
-	float rim = smoothstep(0.0, 0.035, h);
-	float cover = clamp(0.5 + H2 / grad, 0.0, 1.0);
-
-	// Heat follows how much liquid there is behind the point; the underside has cooled a little.
 	// Where this point lies on the skin of the tube, not on the picture: distances are measured round the curve, so the pattern crowds together
 	// towards the edges and turns out of sight there.
 	float lean = min(length(n.xy), 0.985);
@@ -144,25 +140,47 @@ void main() {
 	float tube = mix(0.150, 0.040, w * smoothstep(-0.03, 0.03, d));              // radius of a stroke, or of a drip
 	vec2 skin = at + vec2(n.x, -n.y) / max(lean, 1e-4) * tube * 1.6 * (bend - lean);
 	vec2 drift = vec2(0.0, time * 0.006);
-	vec2 fine = skin * 1.9 + drift, wide = skin * 0.80 - drift.yx * 0.6;
-	float grain = (tile(fine).r - 0.5) * 6.2, slow = (tile(wide).g - 0.5) * 6.2;
+	float slow = (tile(skin * 0.80 - drift.yx * 0.6).g - 0.5) * 6.2;
 
-	// The cells of the pattern are swells in the liquid, so the light finds them too.
-	vec2 o = vec2(0.010, 0.0);
-	vec2 swell = vec2(tile(fine + o).r - tile(fine - o).r, tile(fine - o.yx).r - tile(fine + o.yx).r) * 1.5;
-	vec3 bump = normalize(vec3(n.xy - swell * (0.4 + 0.6 * n.z), n.z + 0.02));
+	// Real bumps on that skin. They tilt the surface, push the outline in and out, sit in each other's shadow and gather darkness between them.
+	const float SCALE = 1.30;                                                    // tiles per unit
+	const float TALL = 0.014;                                                      // units
+	vec2 on = skin * SCALE + drift;
+	vec3 lump = skinAt(on);
+	float high = lump.b * 2.0 - 1.0;
+	float strength = relief * mix(1.0, 0.25, w * smoothstep(-0.03, 0.03, d));    // drips are nearly smooth
+	H2 += high * TALL * 0.32 * tube * strength * smoothstep(-0.03, 0.0, H2);
+	float grad = max(length(vec2(dFdx(H2), dFdy(H2))), 1e-6);
+	float cover = clamp(0.5 + H2 / grad, 0.0, 1.0);
+	float rim = smoothstep(0.0, 0.035, h);
+	vec2 tilt = (lump.rg * 2.0 - 1.0) * 40.0 * SCALE * TALL * strength;
+	vec3 bump = normalize(vec3(n.x - tilt.x * max(n.z, 0.35), n.y + tilt.y * max(n.z, 0.35), n.z + 0.02));
+	float shade = 0.0;
+	for (int i = 1; i <= 4; i++) {
+		float far = float(i) * 0.011;
+		shade = max(shade, (skinAt(on + vec2(-0.45, -0.89) * SCALE * far).b * 2.0 - 1.0 - high) * TALL - far * 0.42);
+	}
+	shade = smoothstep(0.0, 0.008, shade) * min(strength, 1.0);
+	float hollow = smoothstep(0.25, -0.85, high) * min(strength, 1.0);
 
 	// A round tube: hottest along the top of the stroke, a little towards the upper left, cooling steadily to both sides, most underneath.
 	float hh = min(h / 0.158, 1.0);
 	float form = pow(clamp(dot(bump, vec3(-0.20, 0.40, 0.894)), 0.0, 1.0), 5.0);
 	float turned = pow(clamp(dot(n, vec3(-0.20, 0.40, 0.894)), 0.0, 1.0), 3.0);
-	float t = 0.15 + 0.74 * form * (0.55 + 0.45 * hh) - 0.11 * clamp(-n.y, 0.0, 1.0);
-	t += (grain * 0.105 + slow * 0.030) * 1.0;
+	float t = 0.15 + 0.74 * form * (0.55 + 0.45 * hh) - 0.20 * clamp(-n.y * 1.2 - 0.1, 0.0, 1.0);
+	t += slow * 0.030 + high * 0.085 * strength + (tile(skin * 1.9 + drift).r - 0.5) * 0.40;
+	t += clamp(dot(bump - n, vec3(-0.45, 0.80, 0.40)), -0.55, 0.45) * 0.60;      // light from the upper left rakes over the lumps
+	t -= shade * 0.24 + hollow * 0.13;
 	t = t * 0.92 + 0.045 + 0.16 * w * smoothstep(-0.02, 0.02, d);
 	t = t < 0.17 ? 0.17 + (t - 0.17) * 0.40 : t;            // the coolest parts keep their pattern and never go plain red
 	vec3 lava = glowColour(t * heat) * mix(vec3(0.94, 0.72, 0.60), vec3(1.0), rim);
 
 	// Crust: rough dark rock lit from the upper left, still hot where it is thin (cracks and broken edges) and lit by the liquid round it.
+	// It stands proud of the liquid, so it throws a soft shadow down and to the right.
+	float under = 0.0;
+	if (melt <= 0.0) for (int i = 1; i <= 6; i++) under += lower(shape, uv - vec2(0.0042, 0.0072) * float(i) / FIELD).g * (1.25 - 0.16 * float(i));
+	under = smoothstep(0.0, 1.0, under / 3.4);
+	lava *= mix(vec3(1.0), vec3(0.66, 0.42, 0.34), under * (1.0 - rock));
 	if (rock > 0.0) {
 		vec3 cn = vec3(crustTilt * 2.0 - 1.0, 0.0);
 		cn.z = sqrt(max(1.0 - dot(cn.xy, cn.xy), 0.0));
@@ -182,7 +200,7 @@ void main() {
 	// Edge light: as if a wide soft light stood behind the digit. Where the surface turns away from us it catches it, the top more than the bottom.
 	if (edgeLight.a > 0.0) {
 		float turn = 1.0 - clamp(bump.z, 0.0, 1.0);
-		float wrap = smoothstep(0.42, 0.97, turn) * (0.60 + 0.40 * bump.y);
+		float wrap = smoothstep(0.42, 0.97, turn) * (0.60 + 0.40 * bump.y) * (1.0 - 0.7 * smoothstep(-0.004, 0.003, d) * (1.0 - w));
 		vec3 lamp = edgeLight.rgb * wrap * edgeLight.a;
 		lava = 1.0 - (1.0 - clamp(lava, 0.0, 1.0)) * (1.0 - clamp(lamp, 0.0, 1.0));
 	}
