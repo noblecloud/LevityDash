@@ -12,6 +12,7 @@ layout(std140, binding = 0) uniform buf {
 	float cracks;     // 0..1
 	float pale;       // 0 deep blue .. 1 light blue
 	float clear;      // 0 cloudy .. 1 like glass
+	float veins;      // 0..1, fur and roots growing in from the edges
 	float bend;       // how strongly the ice bends what is behind
 	vec2 deep;        // from the front of the block to its back, in field units on the screen (0, 0 = flat)
 	vec4 edgeLight;   // colour (sRGB) and strength of the light that wraps round every silhouette
@@ -21,6 +22,7 @@ layout(binding = 2) uniform sampler2D shape;
 layout(binding = 3) uniform sampler2D light;
 layout(binding = 4) uniform sampler2D rime;
 layout(binding = 5) uniform sampler2D lines;
+layout(binding = 6) uniform sampler2D strands;
 
 const vec2 FIELD = vec2(2.5, 1.7);
 
@@ -111,13 +113,20 @@ void main() {
 			wallColour = mix(wallColour, texture(ground, uv + side * vec2(1.0, -1.0) * 0.012).rgb, 0.18);
 			wallColour = mix(wallColour, vec3(0.52, 0.76, 0.92) * (0.78 + 0.22 * up), 0.62 * pale);
 			if (clear > 0.0) {
-				vec3 outward = vec3(side.x, -side.y, 0.0);
+				vec2 along = vec2(side.y, side.x) * 0.016;                                // the wall without its small wobbles, or it would tear what is behind
+				vec2 even = normalize(side * 1.01 + facing(q + along) + facing(q - along) + facing(q + along * 2.2) + facing(q - along * 2.2));
+				vec3 outward = vec3(even.x, -even.y, 0.0);
 				float t = s, way, lost;
 				vec2 off = through(at, q - outward.xy * 0.004, t, refract(looking(), outward, 1.0 / ICE), way, lost);
 				vec3 glass = bent(at, off) * exp(-way * vec3(1.9, 0.55, 0.20)) * (0.86 + 0.20 * up) + vec3(0.03, 0.06, 0.08) + vec3(0.10, 0.13, 0.15) * max(up, 0.0);
 				wallColour = mix(wallColour, glass, clear);
 			}
-			float white = smoothstep(0.30, 0.95, 0.62 * up + 0.34 * cloudy + 0.24 * (mark.r - 0.5) * 6.2 + (frost - 0.5) * 1.4);
+			if (veins > 0.0) {                                                           // white along both edges of the wall, thin in between
+				float rims = 0.85 * exp(-s / 0.16) + 1.15 * exp(-(1.0 - s) / 0.13) + 0.12;
+				rims *= 0.72 + 0.16 * (mark.r - 0.5) * 6.2;
+				wallColour = mix(wallColour, vec3(0.80, 0.93, 0.98) * (0.84 + 0.16 * up), clamp(rims, 0.0, 1.0) * 0.95 * veins);
+			}
+			float white = smoothstep(0.30, 0.95, 0.62 * up + 0.34 * cloudy + 0.24 * (mark.r - 0.5) * 6.2 + (frost - 0.5) * 1.4) * (1.0 - veins);
 			wallColour = mix(wallColour, mix(vec3(0.46, 0.60, 0.78), vec3(0.90, 0.95, 1.0), clamp(0.55 + 0.45 * up, 0.0, 1.0)), white * 0.92);
 			vec3 scored = drawn(skin * 0.80 + 0.21) * smoothstep(0.45, 0.85, abs(dot(vec2(side.x, -side.y), deep)) / size);   // too fine to draw on a wall seen edge on
 			wallColour = mix(wallColour, vec3(0.80, 0.92, 1.0), max(smoothstep(0.10, 0.62, scored.r) * ferns * 0.75, scored.g * cracks * 0.60));
@@ -197,6 +206,26 @@ void main() {
 
 	ice = mix(ice, lens + vec3(0.035, 0.045, 0.05) * thin, clear);
 
+	// Clear ice is white only where it has been hurt or frozen fast: from the edges in, as fur and roots, and again fainter on layers further back.
+	if (veins > 0.0) {
+		vec3 near = texture(strands, uv).rgb, web = near;
+		vec2 slope = refract(looking(), vec3(0.0, 0.0, -1.0), 1.0 / ICE).xy;
+		float white = 0.0, deepest = 0.0;
+		for (int i = 1; i <= 3; i++) {
+			float t = float(i) / 3.0;
+			vec2 q = at + slope * body() * t * 1.1;
+			vec3 far = texture(strands, q / FIELD).rgb * step(away(q), 0.0);
+			white = max(white, (far.g * 0.75 + far.r * 0.35) * (1.0 - 0.45 * t));
+			deepest = max(deepest, far.b * (1.0 - 0.4 * t));
+		}
+		float glow = exp(min(d, 0.0) / 0.026), halo = exp(min(d, 0.0) / 0.052);
+		ice = mix(ice, ice * 0.66, (1.0 - halo) * veins);                                                  // the open middle stays darker than the sky
+		float milk = clamp(glow * 0.66 + halo * (0.08 + 0.30 * near.b + 0.22 * deepest) + 0.03 * near.b, 0.0, 1.0);
+		ice = mix(ice, vec3(0.66, 0.86, 0.95), milk * 0.85 * veins);
+		ice = mix(ice, vec3(0.72, 0.89, 0.96), white * 0.42 * veins);
+		ice = mix(ice, vec3(0.95, 0.99, 1.0), clamp(max(near.r * (0.20 + 0.75 * halo), near.g * 0.95), 0.0, 1.0) * veins);
+	}
+
 	// Frost is a rough white coat, lit from the upper left.
 	vec2 fine = vec2(crystals(at * 1.35 + e.xy * 0.4).g - crystals(at * 1.35 - e.xy * 0.4).g, crystals(at * 1.35 - e.yx * 0.4).g - crystals(at * 1.35 + e.yx * 0.4).g);
 	vec3 f = normalize(vec3(n.xy - fine * 1.1 - wave * 0.6, n.z + 0.25));
@@ -204,7 +233,7 @@ void main() {
 	vec3 white = mix(vec3(0.42, 0.56, 0.74), vec3(0.95, 0.98, 1.0), key);
 	ice = mix(ice, white, coat * (0.88 + 0.05 * clamp(grain, -2.0, 2.0)));
 	ice = mix(ice, vec3(0.62, 0.84, 0.97), sheet * 0.80);
-	ice = mix(ice, vec3(0.94, 0.985, 1.0), max(crack * 0.92, fern * 0.95));
+	ice = mix(ice, vec3(0.94, 0.985, 1.0), max(crack * 0.92 * (1.0 - veins), fern * 0.95));
 
 	// Light: a broad soft gleam on the upper left shoulder, and the bright edge all round.
 	vec3 gleam = normalize(vec3(-0.50, 0.62, 0.60));

@@ -332,6 +332,82 @@ def lines(size=1024, border=8, seed=21) -> QImage:
 	return QImage(data.data, data.shape[1], data.shape[0], data.shape[1] * 3, QImage.Format.Format_RGB888).copy()
 
 
+def veins(field, seed=7) -> QImage:
+	"""What grows into clear ice from its edges: R a dense fur of short fibres, G a few long roots that branch, B the haze round both.
+
+	Every strand is a walk that starts on the outline, heads inwards and drifts; it stops where the digit does.
+	"""
+	rng = np.random.default_rng(seed)
+	scale = 4 * R
+	w, h = round(FIELD[0] * scale), round(FIELD[1] * scale)
+	gy, gx = np.gradient(nd.gaussian_filter(field, 1.5))
+	rim = np.argwhere((field < -0.003) & (field > -0.012))
+	around = len(rim) / R / (0.009 * R)                          # length of the outline, in units
+
+	def walk(start, angle, length, steps, wander):
+		"""Many strands at once: points (strand, step, xy) in units and how many of each strand's points are inside."""
+		turn = rng.normal(0, wander, len(start))[:, None] + rng.normal(0, wander * 0.8, (len(start), steps))
+		a = angle[:, None] + np.cumsum(turn, 1)
+		points = start[:, None] + np.cumsum(np.stack([np.cos(a), np.sin(a)], -1) * (length / steps)[:, None, None], 1)
+		cell = np.clip((points * R).astype(int), 0, (WIDTH - 1, HEIGHT - 1))
+		inside = np.where((field[cell[..., 1], cell[..., 0]] > -0.002).any(1), (field[cell[..., 1], cell[..., 0]] > -0.002).argmax(1), steps)
+		return np.concatenate([start[:, None], points], 1), a, inside
+
+	def from_rim(count, spread):
+		at = rim[rng.integers(0, len(rim), count)]
+		inward = np.arctan2(-gy[at[:, 0], at[:, 1]], -gx[at[:, 0], at[:, 1]])
+		return (at[:, ::-1] + 0.5) / R, inward + rng.normal(0, spread, count)
+
+	def draw(layers, blur=0.0):
+		image = QImage(w, h, QImage.Format.Format_Grayscale8)
+		image.fill(0)
+		painter = QPainter(image)
+		painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+		for points, inside, wide, shade in layers:
+			steps = points.shape[1] - 1
+			for part in range(3):                                # thinner and fainter towards the tip
+				path = QPainterPath()
+				lo, hi = part * steps // 3, (part + 1) * steps // 3
+				for strand, last in zip(points * scale, inside):
+					if last > lo:
+						path.moveTo(*strand[lo])
+						for p in strand[lo + 1:min(hi, last) + 1]:
+							path.lineTo(*p)
+				pen = QPen(QColor.fromRgbF(1, 1, 1, shade * (1.0, 0.72, 0.42)[part]), max(wide * scale * (1.0, 0.72, 0.45)[part], 0.9))
+				pen.setCapStyle(Qt.PenCapStyle.RoundCap)
+				pen.setJoinStyle(Qt.PenJoinStyle.RoundJoin)
+				painter.setPen(pen)
+				painter.drawPath(path)
+		painter.end()
+		return np.frombuffer(image.constBits(), np.uint8).reshape(h, image.bytesPerLine())[:, :w].astype(np.float32) / 255
+
+	fur = []
+	for each, low, high, wide, shade in ((420, 0.015, 0.050, 0.0022, 0.42), (150, 0.04, 0.10, 0.0020, 0.50)):
+		start, angle = from_rim(int(around * each), 0.38)
+		points, _, inside = walk(start, angle, rng.uniform(low, high, len(start)), 9, 0.13)
+		fur.append((points, inside, wide, shade))
+	roots = []
+	start, angle = from_rim(max(int(around * 4.6), 4), 0.35)
+	reach = rng.uniform(0.14, 0.42, len(start))
+	for wide, shade, each in ((0.0044, 0.90, 5), (0.0029, 0.72, 3), (0.0019, 0.55, 0)):
+		steps = 18
+		points, a, inside = walk(start, angle, reach, steps, 0.075)
+		roots.append((points, inside, wide, shade))
+		if each:                                                 # side roots leave at a wide angle, shorter the further out they start
+			strand = np.repeat(np.arange(len(start)), each)
+			at = (rng.uniform(0.12, 0.85, len(strand)) * steps).astype(int)
+			keep = at < inside[strand]
+			strand, at = strand[keep], at[keep]
+			start = points[strand, at + 1]
+			angle = a[strand, at] + rng.choice([-1, 1], len(strand)) * rng.uniform(0.45, 1.0, len(strand))
+			reach = reach[strand] * (1 - at / steps) * rng.uniform(0.45, 0.9, len(strand)) + 0.02
+	fur, roots = draw(fur), draw(roots)
+	small = nd.gaussian_filter((np.maximum(fur * 0.6, roots))[::4, ::4], 2.4)
+	haze = nd.zoom(small, 4, order=1, mode='nearest', grid_mode=True)[:h, :w]
+	data = np.ascontiguousarray((np.clip(np.stack([fur, roots, haze * 2], -1), 0, 1) * 255 + 0.5).astype(np.uint8))
+	return QImage(data.data, w, h, w * 3, QImage.Format.Format_RGB888).copy()
+
+
 def _up(a, order=1):
 	return nd.zoom(a, 2, order=order, mode='nearest', grid_mode=True)
 
@@ -388,6 +464,10 @@ def main() -> None:
 	shape, glow, hang = bake(text, times, cold)
 	shape.save(str(out / 'shape.png'))
 	glow.save(str(out / 'light.png'))
+	if cold:
+		start = time.perf_counter()
+		veins(outline(text, cold)[0]).save(str(out / 'veins.png'))
+		times['veins'] = round((time.perf_counter() - start) * 1000)
 	(out / 'drips.json').write_text(json.dumps(hang))
 	print(text, sum(times.values()), 'ms', times, hang)
 

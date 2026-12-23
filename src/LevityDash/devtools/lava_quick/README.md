@@ -25,3 +25,7 @@ frosted glass cards), G cracks, B the broken walls that go back into the block b
 
 `pale` in `Ice.qml` (0..1) makes the ice light blue. `clear` (0..1) makes it like glass: what is behind is refracted through the front, the back and the side
 walls (index 1.31), and walls that light hits too flat act as mirrors. Both are 0 by default. `behind` in `spike.qml` puts a picture behind the numbers.
+
+`veins` in `Ice.qml` (0..1, off by default) is for clear ice: white grows in from the edges as fur and branching roots, and the middle stays open. The strands
+are grown from each number's own outline and written to `veins.png` beside `shape.png` (`bake.py N° DIR --ice`): R fur, G roots, B the haze round them. The look
+is `veins: 1; clear: 1; pale: 1; frost: 0; ferns: 0; cracks: 0`.
