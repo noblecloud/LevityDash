@@ -8,6 +8,8 @@ ShaderEffect {
 	property real frost: 0.6                // 0 clear .. 1 white all over
 	property real ferns: 1                  // the feathery lines of the frost, 0..1
 	property real cracks: 1
+	property real pale: 0                   // 0 deep blue .. 1 light blue
+	property real clear: 0                  // 0 cloudy .. 1 like glass: what is behind shows through, bent by the front, the back and the sides
 	property real bend: 0.050
 	property vector2d deep: Qt.vector2d(0.048, -0.088)      // how far, and which way on the screen, the back of the block lies: up and to the right shows its top and right side
 	property color edgeColour: "#e4f4ff"

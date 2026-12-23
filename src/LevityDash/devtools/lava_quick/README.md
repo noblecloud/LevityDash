@@ -22,3 +22,6 @@ Rebuild the shaders with `pyside6-qsb --glsl "100 es,120,150" --hlsl 50 --msl 12
 `baked/lines.png` is one repeating tile, made by `python bake.py --tiles`: R frost plumes (grown by `../glass_quick/make_frost.py`, the same ones as on the
 frosted glass cards), G cracks, B the broken walls that go back into the block behind each crack. The walls are baked for the direction of the default
 `deep` in `Ice.qml`, so a block that leans another way needs the tile made again. `ferns` and `cracks` in `Ice.qml` (0..1) set how strongly each shows.
+
+`pale` in `Ice.qml` (0..1) makes the ice light blue. `clear` (0..1) makes it like glass: what is behind is refracted through the front, the back and the side
+walls (index 1.31), and walls that light hits too flat act as mirrors. Both are 0 by default. `behind` in `spike.qml` puts a picture behind the numbers.

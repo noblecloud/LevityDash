@@ -10,6 +10,8 @@ layout(std140, binding = 0) uniform buf {
 	float frost;      // 0..1, how far the frost has crept in
 	float ferns;      // 0..1, the feathery lines of the frost
 	float cracks;     // 0..1
+	float pale;       // 0 deep blue .. 1 light blue
+	float clear;      // 0 cloudy .. 1 like glass
 	float bend;       // how strongly the ice bends what is behind
 	vec2 deep;        // from the front of the block to its back, in field units on the screen (0, 0 = flat)
 	vec4 edgeLight;   // colour (sRGB) and strength of the light that wraps round every silhouette
@@ -31,6 +33,45 @@ float away(vec2 at) { return (upper(shape, at / FIELD).g - 0.5) * 0.16; }       
 vec2 facing(vec2 at) {                                                                    // which way the outline faces there, y up
 	vec2 v = vec2(upper(shape, at / FIELD).b, lower(shape, at / FIELD).r) * 2.0 - 1.0;
 	return v / max(length(v), 1e-3);
+}
+
+// Light through the block. Here x goes right, y down and z away from us; the block is `body` thick and what we see behind it hangs `GAP` further back.
+// We look a little from the side, along `deep`: that is what makes the walls visible.
+const float ICE = 1.31, GAP = 0.16;
+float body() { return length(deep) * 1.7; }
+vec3 looking() { return normalize(vec3(-deep, body())); }
+// Follow a ray that is inside the ice, from `p` at `s` (0 front .. 1 back), until it is out again. Returns where on the ground it ends, as an offset
+// from `at`; `way` is how far it went through ice, `s` where it left, `lost` whether it was thrown back by a wall first.
+vec2 through(vec2 at, vec2 p, inout float s, vec3 r, out float way, out float lost) {
+	float thick = body(), start = s;
+	lost = 0.0; way = 0.0;
+	vec3 o = vec3(0.0);
+	for (int turn = 0; turn < 2; turn++) {
+		vec2 slope = r.xy / max(r.z, 0.12) * thick;
+		float speed = max(length(slope), 1e-4), from = s;
+		bool wall = false;
+		for (int i = 0; i < 14; i++) {
+			float gap = -away(p + slope * (s - from));
+			if (i > 1 && gap < 0.0010) { wall = true; break; }
+			if (s >= 1.0) break;
+			s = min(s + max(gap * 0.9, 0.004) / speed, 1.0);
+		}
+		p += slope * (s - from);
+		way += (s - from) * thick / max(r.z, 0.12);
+		if (!wall) { o = refract(r, vec3(0.0, 0.0, -1.0), ICE); break; }
+		vec2 side = facing(p);
+		vec3 into = vec3(-side.x, side.y, 0.0);
+		o = refract(r, into, ICE);
+		if (dot(o, o) > 0.01 || turn == 1) break;
+		r = reflect(r, into);                                    // too shallow to get out: the wall is a mirror
+		lost = smoothstep(0.0, 0.30, 1.0 - s);                   // none right at the back edge, so there is no seam
+	}
+	if (dot(o, o) < 0.01) o = r;
+	vec2 end = p + o.xy / max(o.z, 0.30) * ((1.0 - s) * thick + GAP);
+	return clamp(end + deep * (1.0 + GAP / thick) - at, -0.45, 0.45);
+}
+vec3 bent(vec2 at, vec2 off) {                                   // blue bends a little more than red
+	return vec3(texture(ground, (at + off * 0.985) / FIELD).r, texture(ground, (at + off) / FIELD).g, texture(ground, (at + off * 1.015) / FIELD).b);
 }
 
 void main() {
@@ -68,6 +109,14 @@ void main() {
 			float up = side.y;
 			vec3 wallColour = mix(vec3(0.010, 0.170, 0.360), vec3(0.200, 0.500, 0.760), clamp(0.40 + 0.55 * up + 0.10 * (mark.r - 0.5) * 6.2, 0.0, 1.0));
 			wallColour = mix(wallColour, texture(ground, uv + side * vec2(1.0, -1.0) * 0.012).rgb, 0.18);
+			wallColour = mix(wallColour, vec3(0.52, 0.76, 0.92) * (0.78 + 0.22 * up), 0.62 * pale);
+			if (clear > 0.0) {
+				vec3 outward = vec3(side.x, -side.y, 0.0);
+				float t = s, way, lost;
+				vec2 off = through(at, q - outward.xy * 0.004, t, refract(looking(), outward, 1.0 / ICE), way, lost);
+				vec3 glass = bent(at, off) * exp(-way * vec3(1.9, 0.55, 0.20)) * (0.86 + 0.20 * up) + vec3(0.03, 0.06, 0.08) + vec3(0.10, 0.13, 0.15) * max(up, 0.0);
+				wallColour = mix(wallColour, glass, clear);
+			}
 			float white = smoothstep(0.30, 0.95, 0.62 * up + 0.34 * cloudy + 0.24 * (mark.r - 0.5) * 6.2 + (frost - 0.5) * 1.4);
 			wallColour = mix(wallColour, mix(vec3(0.46, 0.60, 0.78), vec3(0.90, 0.95, 1.0), clamp(0.55 + 0.45 * up, 0.0, 1.0)), white * 0.92);
 			vec3 scored = drawn(skin * 0.80 + 0.21) * smoothstep(0.45, 0.85, abs(dot(vec2(side.x, -side.y), deep)) / size);   // too fine to draw on a wall seen edge on
@@ -124,14 +173,29 @@ void main() {
 	} else s = 1.0;
 	float inside = 1.0 - s;                                 // 0 where we look at the back, towards 1 at the walls
 	float corner = smoothstep(0.72, 0.96, s) * (1.0 - smoothstep(0.96, 1.0, s));     // the edge where they meet
-	vec3 through = seen * exp(-thick * (0.45 + 0.55 * s) * vec3(1.2, 0.30, 0.02));
+	vec3 passed = seen * exp(-thick * (0.45 + 0.55 * s) * vec3(1.2, 0.30, 0.02));
+	float wayOut = 0.0, mirror = 0.0, leaves = 0.0;
+	vec3 lens = vec3(0.0);
+	if (clear > 0.0 && size > 0.001) {
+		// The front bulges a little towards its middle, so it works as a lens, with only a hint of the slow waves.
+		vec2 bulge = facing(at) * smoothstep(-0.085, -0.004, d) * 0.55;
+		vec2 tilt = n.xy * 0.75 + bulge - wave * 0.22;
+		vec3 front = normalize(vec3(tilt.x, -tilt.y, -max(n.z, 0.35)));
+		vec2 to = through(at, at, leaves, refract(looking(), front, 1.0 / ICE), wayOut, mirror);
+		lens = bent(at, to) * exp(-wayOut * vec3(1.6, 0.42, 0.12));
+		lens = mix(lens * 1.12 + vec3(0.005, 0.022, 0.032), vec3(0.52, 0.76, 0.92), 0.30 * mirror);     // walls that throw the light back shine
+		lens *= 1.0 - 0.42 * (smoothstep(0.90, 0.985, leaves) - smoothstep(0.985, 1.0, leaves));      // the back edge, seen through the front
+	}
 	vec3 core = mix(vec3(0.015, 0.370, 0.660), vec3(0.440, 0.700, 0.900), smoothstep(-0.8, 1.0, -(crystals(at * 0.31 + 0.6).r - 0.5) * 5.0 + 0.7 * thin));
-	vec3 ice = mix(through, core, 0.44 + 0.30 * thick * (0.5 + 0.5 * s));
+	vec3 ice = mix(passed, core, 0.44 + 0.30 * thick * (0.5 + 0.5 * s));
+	ice = mix(ice, vec3(0.60, 0.82, 0.95), 0.55 * pale);
 	ice = mix(ice, vec3(0.36, 0.64, 0.86), smoothstep(0.0, 0.7, inside) * 0.42);
 	ice += vec3(0.07, 0.11, 0.13) * corner;
 	ice *= mix(1.0, 0.88, smoothstep(0.96, 1.0, s));
 	ice += vec3(0.14, 0.15, 0.12) * thin;
 	ice *= 1.0 - 0.22 * smoothstep(0.35, 0.05, wall) * (1.0 - thin) + 0.10 * smoothstep(0.2, 0.6, wall);
+
+	ice = mix(ice, lens + vec3(0.035, 0.045, 0.05) * thin, clear);
 
 	// Frost is a rough white coat, lit from the upper left.
 	vec2 fine = vec2(crystals(at * 1.35 + e.xy * 0.4).g - crystals(at * 1.35 - e.xy * 0.4).g, crystals(at * 1.35 - e.yx * 0.4).g - crystals(at * 1.35 + e.yx * 0.4).g);
