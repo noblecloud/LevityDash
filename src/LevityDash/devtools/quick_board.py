@@ -180,8 +180,8 @@ def bench(args, app, window, dashboard, w, h) -> int:
 						QTimer.singleShot(150, dump)
 					if started[0] in (2, 4):   # mid-slide frames, always (a slide lasts ~0.9 s): next to the json, or LEVITY_BENCH_SHOTS=dir
 						folder = os.environ.get('LEVITY_BENCH_SHOTS') or os.path.dirname(os.path.abspath(args.out_json or '/tmp/x.json'))
-						for ms in (0, 250, 450, 650, 900, 1500):
-							QTimer.singleShot(ms, lambda ms=ms, n=started[0]: board.quick.grabWindow().save(f"{folder}/slide{n}-{ms:04d}.png"))
+						for ms in [int(v) for v in os.environ.get("LEVITY_BENCH_SHOT_MS", "0,250,450,650,900,1500").split(",")]:
+							QTimer.singleShot(ms, lambda ms=ms, n=started[0]: board.quick.grabWindow().save(f"{folder}/slide{n}-{ms:04d}-at{int((time.monotonic() - board.__dict__.get('_slideT0', 0)) * 1000):04d}.png"))
 			kick = QTimer()
 			kick.timeout.connect(stepper)
 			kick.start(200)
@@ -205,6 +205,11 @@ def bench(args, app, window, dashboard, w, h) -> int:
 				report['slide']['by_card'] = dict(board.__dict__.get('perCard', {}))
 				report['quick'] = board.describe()
 			print('BENCH', json.dumps(report), flush=True)
+			try:
+				from LevityDash.lib.ui.frontends.PySide.Modules.Containers.Band import Band
+				report['slide_fallbacks'] = dict(Band.slideFallbacks)
+			except Exception:  # noqa: BLE001
+				pass
 			if args.out_json:
 				Path(args.out_json).write_text(json.dumps(report, indent=1))
 			shutdown(dashboard)

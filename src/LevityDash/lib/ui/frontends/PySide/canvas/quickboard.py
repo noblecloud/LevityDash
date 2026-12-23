@@ -1287,8 +1287,11 @@ class QuickBoard(QuickGlassLayer):
 		"""A band step moves its cards by pictures: ``plan`` is (card, QPixmap of it, its rect in its own coordinates, scene distance
 		along the band) for each card on show at either end. The scene does not move until the step lands (`endSlide`), so Python does
 		nothing per frame: Quick's own animation moves the lens and the picture of each card (layer.qml `prog`)."""
+		if self._slide is not None and self._slide.get('hold'):
+			self._dropSlide()   # the last step landed and its pictures wait for the cards to be captured again: this step's pictures replace them (refusing sent the step down the old, dear path)
 		if not self.slides or self._slide is not None or not plan:
 			return False
+		self._slideT0 = time.monotonic()
 		serial = self.__dict__.get('_slideSerial', 0) + 1
 		self._slideSerial = serial
 		viewRect = QRectF(self.view.viewport().rect())

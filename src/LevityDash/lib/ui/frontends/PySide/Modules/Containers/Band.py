@@ -517,9 +517,11 @@ class Band(Panel, tag='band'):
 			log.exception('band could not step; stopping it')
 
 	_slideEnd = None
+	slideFallbacks: dict = {}
 
 	@staticmethod
 	def _slideWhy(why: str) -> None:
+		Band.slideFallbacks[why[:90]] = Band.slideFallbacks.get(why[:90], 0) + 1   # every step that did not become a Quick slide, with its reason (the bench prints it)
 		if os.environ.get('LEVITY_QUICK_SLIDE_DEBUG'):
 			print('[band] quick slide', why, flush=True)
 
