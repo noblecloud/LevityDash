@@ -263,7 +263,7 @@ class QuickGlassLayer(QObject):
 					'opacity': border.effectiveOpacity(),
 					'depth': glass.depth, 'dispersion': glass.dispersion, 'haze': glass.haze,
 					'tint': '#%02x%02x%02x' % (round(r * 255), round(g * 255), round(b * 255)), 'tintAmount': glass.tintAmount,
-					'blur': glass.blur, 'zoom': glass.zoom, 'shine': glass.shine, 'lx': glass.light[0], 'ly': glass.light[1],
+					'blur': glass.blur, 'zoom': glass.zoom, 'shine': glass.shine, 'even': glass.even, 'lx': glass.light[0], 'ly': glass.light[1],
 					'color': '#%02x%02x%02x' % (round(cr * 255), round(cg * 255), round(cb * 255)),
 					'_border': border, 'z': border.zValue(),
 				})

@@ -32,6 +32,7 @@ ShaderEffect {
 	property real edgeBleed: 0.0
 	property real blurRim: 0.0
 	property real blurFalloff: 0.15
+	property real even: 0.0
 	property vector2d viewSize: Qt.vector2d(width, height)
 
 	property variant source: backdropSource

@@ -30,6 +30,7 @@ layout(std140, binding = 0) uniform buf {
 	float edgeBleed;
 	float blurRim;
 	float blurFalloff;
+	float even;
 };
 
 layout(binding = 1) uniform sampler2D source;
@@ -178,6 +179,7 @@ void main() {
 		float band = exp(min(sdfN, 0.0) / max(1.5, 0.014 * shortSide));
 		float towards = dot(n, l);
 		float facing = pow(max(towards, 0.0), 2.0) * 0.9 + pow(max(-towards, 0.0), 2.0) * 0.35 + 0.12;
+		facing = mix(facing, 0.4, even);   // haze and cloud: no side outshines the rest (glass.py `even`)
 		shown = mix(shown, vec3(1.0), clamp(band * facing * shine, 0.0, 1.0));
 		if (fill > 0.0) {
 			// the fill: the sky's light, softer and wider, on the sides the key does not reach

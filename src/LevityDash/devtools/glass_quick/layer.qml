@@ -29,6 +29,7 @@ Item {
 			blur: modelData.blur; zoom: modelData.zoom; shine: modelData.shine
 			light: Qt.vector2d(modelData.lx, modelData.ly)
 			color: modelData.color
+			even: modelData.even
 		}
 	}
 	// Stage two: each card's (or band's) content, drawn here instead of on the board, so lens and content move in one frame.
