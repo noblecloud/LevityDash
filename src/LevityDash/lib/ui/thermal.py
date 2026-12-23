@@ -4,7 +4,8 @@ Opt-in, on a ``goo`` text effect (made for a temperature value, ``72°``)::
 
 	text-effect:
 	  style: goo
-	  thermal: {temperature: 34}                         # a number in °C (or '93°F')
+	  thermal: {}                                        # follows the label's own temperature reading (the usual use)
+	  thermal: {temperature: 34}                         # a fixed number in °C (or '93°F'), for a lab or a render
 	  thermal: {temperature: 41, hot-above: 14, solid-at: 0.7, rond-cold: 0}
 
 Nothing here runs without a ``thermal`` key, and a temperature inside the comfort band is exactly the goo without it.
@@ -21,6 +22,9 @@ Nothing here runs without a ``thermal`` key, and a temperature inside the comfor
 - Colour: near comfort the app's own temperature scale (``$temperature``, ``TemperatureGradient``, anchored on
   ``[Comfort]``, mixed in Oklab) colours the letters; past ``palette-reach`` of the way out it hands over to the lava or
   ice palette, so the ends are clamped to realistic colours.
+
+With no ``temperature`` (or ``temperature: value``) each label follows its own reading, whatever unit it shows in, and a
+label with no number is left exactly as written.
 
 The pipeline is three pure steps, so a lab (or a test) can call each on its own:
 
@@ -83,7 +87,7 @@ class ThermalSpec:
 	rondOwn: Optional[float] = _f(None, 'Comfort roundness (ROND)', 'Shape', 0, 100, 1, 'optfloat', note='None: the label\'s own ROND (100 when it sets none)')
 	rondReach: float = _f(0.85, 'Roundness reach', 'Shape', 0.2, 1, 0.01, note='How far to full heat or cold the roundness is fully reached')
 	# the font's weight follows it too: cold thinner, comfort the label's own, hot heaviest (Allo's `wght` runs 100 to 900)
-	wghtCold: float = _f(500.0, 'Cold weight (wght)', 'Shape', 100, 900, 10, note='wght at full cold: thinner')
+	wghtCold: float = _f(560.0, 'Cold weight (wght)', 'Shape', 100, 900, 10, note='wght at full cold: thinner')
 	wghtHot: float = _f(900.0, 'Hot weight (wght)', 'Shape', 100, 900, 10, note='wght at full hot: heaviest')
 	wghtOwn: Optional[float] = _f(None, 'Comfort weight (wght)', 'Shape', 100, 900, 10, 'optfloat', note='None: the label\'s own wght (400 when it sets none)')
 	wghtReach: float = _f(0.85, 'Weight reach', 'Shape', 0.2, 1, 0.01, note='How far to full heat or cold the weight is fully reached')
@@ -450,12 +454,15 @@ class ThermalSetting:
 	"""What a ``thermal`` key parses to: a temperature (°C) and a spec."""
 	temperature: float = 0.0
 	spec: ThermalSpec = field(default_factory=ThermalSpec)
+	#: True when the key says ``temperature: value`` (or leaves it out): the look follows the label's own reading,
+	#: and ``temperature`` is only what a lab or a test shows when the label has no reading.
+	follow: bool = False
 
 	def withTemperature(self, temp: float) -> 'ThermalSetting':
 		return replace(self, temperature=float(temp))
 
 	def encode(self) -> dict:
-		out: dict = {'temperature': round(self.temperature, 2)}
+		out: dict = {'temperature': 'value' if self.follow else round(self.temperature, 2)}
 		defaults = ThermalSpec()
 		for f in fields(ThermalSpec):
 			value, default = getattr(self.spec, f.name), getattr(defaults, f.name)
@@ -464,12 +471,14 @@ class ThermalSetting:
 		return out
 
 
+#: What ``temperature:`` says to follow the label's own reading instead of a number.
+FOLLOW = ('value', 'auto', 'follow', 'live')
 _TEMP = re.compile(r'^\s*([-+]?(?:\d+\.?\d*|\.\d+))\s*°?\s*([cCfFkK]?)\s*$')
 
 
 def parseTemperature(value: Any) -> float:
-	"""A temperature in °C from a number, or text like ``31``, ``88°F``, ``300K``. A key (``environment.temperature``) is the
-	hook for a live temperature, not built yet."""
+	"""A temperature in °C from a number, or text like ``31``, ``88°F``, ``300K``. Following the
+	label's own reading is ``temperature: value`` (see ``FOLLOW``), handled by ``parse``."""
 	if isinstance(value, bool):
 		raise ValueError(f'thermal temperature must be a number, not {value!r}')
 	if isinstance(value, (int, float)):
@@ -477,9 +486,7 @@ def parseTemperature(value: Any) -> float:
 	elif isinstance(value, str):
 		match = _TEMP.match(value)
 		if not match:
-			# HOOK: binding `temperature` to a live data key (a value source of the item) goes here. Not implemented:
-			# the engine takes a number, and `TextEffectLayer._thermalTemperature` is the one place that would read a key.
-			raise ValueError(f'thermal temperature must be a number in °C (like 31 or 88°F); binding it to a key is not built yet: {value!r}')
+			raise ValueError(f'thermal temperature must be a number in °C (like 31 or 88°F), or "value" to follow the label: {value!r}')
 		number, unit = float(match.group(1)), (match.group(2) or 'C').upper()
 	else:
 		raise ValueError(f'thermal temperature must be a number, not {value!r}')
@@ -517,8 +524,6 @@ def parse(value: Any) -> Optional[ThermalSetting]:
 	unknown = set(map(str, value)) - known
 	if unknown:
 		raise ValueError(f'thermal takes {", ".join(sorted(known))}, not {", ".join(sorted(unknown))}')
-	if 'temperature' not in value:
-		raise ValueError('thermal needs a temperature (°C), like thermal: {temperature: 31}')
 	kwargs: dict = {}
 	for key, raw in value.items():
 		if key == 'temperature':
@@ -536,4 +541,7 @@ def parse(value: Any) -> Optional[ThermalSetting]:
 	spec = ThermalSpec(**kwargs)
 	if spec.comfortLow is not None and spec.comfortHigh is not None and not spec.comfortLow < spec.comfortHigh:
 		raise ValueError('thermal comfort-low must be below comfort-high')
-	return ThermalSetting(parseTemperature(value['temperature']), spec)
+	raw = value.get('temperature', 'value')
+	if isinstance(raw, str) and raw.strip().lower() in FOLLOW:
+		return ThermalSetting(0.0, spec, follow=True)
+	return ThermalSetting(parseTemperature(raw), spec)

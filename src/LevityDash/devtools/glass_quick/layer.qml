@@ -12,6 +12,18 @@ Item {
 	property int skyRev: 0
 	property bool curveText: true
 	property bool opaque: false
+	// rain and snow falling between the sky and the cards ([Sky] precipitation, lib/ui/weatherfeed.py); at amount 0 there is no such layer
+	property real precipAmount: 0
+	property real precipSnow: 0
+	property real precipWind: 0
+	property real precipDry: 0.35
+	property real precipQuality: 1
+	property color skyLight: "#ffffff"
+	property real skyNight: 0
+	property bool keepPanes: false   // hold every pane as a picture (GlassEffect.keep), LEVITY_GLASS_KEEP
+	Behavior on precipAmount { NumberAnimation { duration: 5000 } }
+	Behavior on precipSnow { NumberAnimation { duration: 5000 } }
+	Behavior on precipWind { NumberAnimation { duration: 5000; easing.type: Easing.InOutQuad } }
 	signal imageStatus(string name, int status)   // the Quick board (canvas/quickboard.py) is the whole window
 	Rectangle { anchors.fill: parent; color: "black"; visible: root.opaque }
 
@@ -23,6 +35,11 @@ Item {
 		fillMode: Image.Stretch
 		smooth: true
 		onStatusChanged: root.imageStatus("ground", status)
+	}
+	Precipitation {
+		x: root.skyX; y: root.skyY; width: root.skyW; height: root.skyH
+		amount: root.precipAmount; snow: root.precipSnow; wind: root.precipWind; dry: root.precipDry
+		quality: root.precipQuality; color: root.skyLight; night: root.skyNight
 	}
 	Repeater {
 		model: cardRows
@@ -44,6 +61,8 @@ Item {
 			color: model.color
 			even: model.even
 			rain: model.rain; rainScale: model.rainScale; rainQuality: model.rainQuality; rainSeed: model.rainSeed
+			ice: model.ice; iceScale: model.iceScale; iceSeed: model.iceSeed
+			keep: root.keepPanes
 		}
 		}
 	}

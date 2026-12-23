@@ -89,7 +89,7 @@ BASE = {'text': '72°', 'font': 'Allo Variable', 'wght': 700, 'rond': 100, 'colo
         'depth': 0.015, 'spread': 0.015, 'rim': 0.11, 'dome': 0.155, 'ground': 'dusk'}
 
 #: What the lab starts a spec with over `ThermalSpec`'s own defaults: the label is 700, so cold thins to 400 and hot thickens to 900.
-LAB_SPEC = {'wghtCold': 400.0}
+LAB_SPEC = {}
 
 #: Looks to start from: the fields of `ThermalSpec` they change (by their dataclass names).
 PRESETS = {
