@@ -49,6 +49,7 @@ sit side by side from that slot.
 Nothing here raises. A band that is not on screen does not tick.
 """
 import math
+import os
 import time
 from typing import Any, List, Optional
 
@@ -491,6 +492,8 @@ class Band(Panel, tag='band'):
 			if self._transition <= 0:
 				self._arrive(end % count)
 				return
+			if self._quickSlide(start, end, count):
+				return
 			# A glass card cannot be drawn into a picture while the sky layer draws its face, so a step moves it
 			# live: the border then paints the face it carries instead (see `Border.glassHeld`), for its length.
 			self._stepping = True
@@ -512,6 +515,75 @@ class Band(Panel, tag='band'):
 		except Exception:
 			self._stepping = False
 			log.exception('band could not step; stopping it')
+
+	_slideEnd = None
+
+	@staticmethod
+	def _slideWhy(why: str) -> None:
+		if os.environ.get('LEVITY_QUICK_SLIDE_DEBUG'):
+			print('[band] quick slide', why, flush=True)
+
+	def _quickSlide(self, start: float, end: float, count: int) -> bool:
+		"""In the Quick board a step is handed over whole: a picture of each card on show at either end, how far each travels and how
+		long, and Quick moves them itself. Nothing moves in the scene until the step lands, so the GUI thread does no work per frame.
+		False (nothing done) when the board cannot, or a card cannot be drawn into a picture: the step then runs as before."""
+		board = getattr(self.scene(), 'quickBoard', None)
+		if board is None or not getattr(board, 'slides', False) or self._transition <= 0 or motion.curveName() == 'spring':
+			self._slideWhy(f'no: board {board is not None} slides {getattr(board, "slides", None)} transition {self._transition} curve {motion.curveName()}')
+			return False
+		try:
+			only = self._onShowAt(start % count) | self._onShowAt(end % count)
+			if not only:
+				self._slideWhy('no card on show')
+				return False
+			before, after = self._slotsAt(start % count), self._slotsAt(end % count)
+			stride = self._stride() * self._length()
+			if os.environ.get('LEVITY_QUICK_SLIDE_DEBUG'):
+				for c in self.choices:
+					print(f'[band] choice {c.name if hasattr(c, "name") else type(c).__name__!s:.12} slot {before.get(c)} -> {after.get(c)} onshow {c in only} pinned {c in self.pinned} x {c.sceneBoundingRect().x():.0f} w {c.sceneBoundingRect().width():.0f} visible {c.isVisible()} dx {c.transform().dx():.0f}', flush=True)
+				print(f'[band] area {self.sceneBoundingRect().getRect()} stride {stride:.1f} start {start} end {end} count {count}', flush=True)
+			scale = self._deviceScale()
+			plan = []
+			# The ring is a loop: a card's slot is only known modulo its length, and one that comes in from the far end is at the
+			# wrong side of the band before the step. Slide every card by the common step; the ones that wrapped start a whole
+			# ring further along (`shift`), where they come in from.
+			ring = count * stride
+			steps = sorted(round((after[c] - before[c]) * stride, 2) for c in only if c in before and c in after)
+			common = steps[len(steps) // 2] if steps else 0.0
+			plan = []
+			for child in only:
+				if child not in before or child not in after:
+					self._slideWhy(f'{child} is not in both rings')
+					return False
+				drawn = board.cardPicture(child, scale)
+				if drawn is None:
+					why = [f'{type(i).__name__}:{type(i.graphicsEffect()).__name__}' for i in [child, *self._descendants(child)] if i.graphicsEffect() is not None and i.graphicsEffect().isEnabled() and i.isVisible()]
+					self._slideWhy(f'{type(child).__name__} cannot be drawn into a picture: effects {why[:4]}')
+					return False
+				along = round((after[child] - before[child]) * stride, 2)
+				wraps = round((along - common) / ring) if ring > 1.0 else 0
+				along -= wraps * ring
+				if abs(along - common) > 1.0:
+					along = common
+				shift = wraps * ring
+				plan.append((child, drawn[0], drawn[1], (0.0, along) if self.vertical else (along, 0.0), (0.0, shift) if self.vertical else (shift, 0.0)))
+			milliseconds = int(self._transition * 1000)
+			if not board.beginSlide(self, plan, milliseconds):
+				self._slideWhy('the board refused (a step is already on, or no plan)')
+				return False
+		except Exception:
+			log.exception('band could not hand a step to the Quick board; stepping as before')
+			return False
+		self._stepping = True
+		self._slideEnd = end % count
+		_pauseFaces(self._transition + 0.2)
+		QTimer.singleShot(milliseconds + 120, self._slideDone)
+		return True
+
+	def _slideDone(self) -> None:
+		end, self._slideEnd = self._slideEnd, None
+		if end is not None:
+			self._arrive(end)
 
 	# section swipe
 
@@ -543,6 +615,8 @@ class Band(Panel, tag='band'):
 	def _beginSwipe(self) -> None:
 		"""Stop the clock where it is, without settling, and slide pictures of the cards instead of repainting them."""
 		self._swiping = True
+		if self._slideEnd is not None:
+			self._slideDone()   # a hand on the band: land the step the board is moving first
 		self._dwellTimer.stop()
 		self._frameTimer.stop()
 		animation, self._animation = self._animation, None
@@ -596,6 +670,8 @@ class Band(Panel, tag='band'):
 			self._rotate()
 			self._pinArrived()
 		self.place()
+		if (board := getattr(self.scene(), 'quickBoard', None)) is not None:
+			board.endSlide(self)
 		self._startDwell()
 		# Once this step's faces have landed, build the faces the next step brings in from off screen, at the place they
 		# will land: they then slide in already wearing them instead of a stale face or the plain stand-in.
@@ -737,6 +813,11 @@ class Band(Panel, tag='band'):
 				drawn = None
 			if drawn is not None:
 				self._snapshots[child] = Snapshot(child, *drawn)
+
+	@staticmethod
+	def _ancestors(item):
+		while (item := item.parentItem()) is not None:
+			yield item
 
 	@staticmethod
 	def _descendants(item):

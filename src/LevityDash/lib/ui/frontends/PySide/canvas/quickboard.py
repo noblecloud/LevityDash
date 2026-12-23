@@ -223,6 +223,7 @@ class _FaceCapture(_Capture):
 			self.dirty = False
 			self._where, self._when = where, now
 			if self._last is not None and self._last.size() == image.size() and self._last == image and self.name in layer._faces:
+				layer.faceDone(self)
 				return   # drawn again with the same pixels: no new revision, no upload
 			self._last = image
 			if _Log.on():
@@ -234,6 +235,7 @@ class _FaceCapture(_Capture):
 			layer.totals['face_bytes'] += image.sizeInBytes()
 			t0 = time.perf_counter()
 			layer.captured(self, image, shifted)
+			layer.faceDone(self)
 			layer.totals['ms_face_hand_over'] = layer.totals.get('ms_face_hand_over', 0.0) + (time.perf_counter() - t0) * 1000
 		except RuntimeError:
 			pass
@@ -1116,6 +1118,7 @@ class QuickBoard(QuickGlassLayer):
 					cache.clear()
 					for row in rows:
 						cache[row['id']] = (now, {k: v for k, v in row.items() if k in _STYLE}, row)
+						self._slideRow(row, row['_border'])
 					return rows
 				row = dict(known[2])
 				local = border.path().boundingRect()
@@ -1123,11 +1126,28 @@ class QuickBoard(QuickGlassLayer):
 				clip = self.clipOf(border, QRectF(rect))
 				row.update(cx=rect.x(), cy=rect.y(), cw=rect.width(), ch=rect.height(), copacity=border.effectiveOpacity(), z=border.zValue(),
 					clipx=clip.x(), clipy=clip.y(), clipw=max(0.0, clip.width()), cliph=max(0.0, clip.height()))
+				self._slideRow(row, border)
 				out.append(row)
 			except RuntimeError:
 				continue
 		out.sort(key=lambda c: c['id'])
 		return out
+
+	def slideCard(self, border) -> bool:
+		slide = self._slide
+		return slide is not None and not slide['hold'] and id(border.parentItem()) in slide['cards']
+
+	def _slideRow(self, row, border) -> None:
+		slide = self._slide
+		panel = border.parentItem()
+		mine = slide['cards'].get(id(panel)) if slide is not None else None
+		if mine is None:
+			row.update(sdx=0.0, sdy=0.0, sdur=0, sser=slide['serial'] if slide is not None and slide['hold'] else 0)
+			return
+		dx, dy, clip, shx, shy = mine
+		row.update(sdx=dx, sdy=dy, sdur=0 if slide['hold'] else slide['duration'], sser=slide['serial'])
+		if not slide['hold']:
+			row.update(cx=row['cx'] + shx, cy=row['cy'] + shy, copacity=1.0, clipx=clip.x(), clipy=clip.y(), clipw=max(0.0, clip.width()), cliph=max(0.0, clip.height()))
 
 	def _sgReady(self) -> None:
 		try:
@@ -1233,9 +1253,124 @@ class QuickBoard(QuickGlassLayer):
 			self.scanText()
 		self.textRows.update(self.textList())
 
+	# -- a band step handled in Quick --
+
+	slides = os.environ.get('LEVITY_QUICK_SLIDE', '1').lower() not in ('0', 'false', 'no')
+
+	def beginSlide(self, band, plan, duration_ms: int) -> bool:
+		"""A band step moves its cards by pictures: ``plan`` is (card, QPixmap of it, its rect in its own coordinates, scene distance
+		along the band) for each card on show at either end. The scene does not move until the step lands (`endSlide`), so Python does
+		nothing per frame: Quick's own animation moves the lens and the picture of each card (layer.qml `prog`)."""
+		if not self.slides or self._slide is not None or not plan:
+			return False
+		serial = self.__dict__.get('_slideSerial', 0) + 1
+		self._slideSerial = serial
+		viewRect = QRectF(self.view.viewport().rect())
+		rows, cards = [], {}
+		try:
+			for index, (card, pixmap, rect, delta, shift) in enumerate(plan):
+				origin = card.mapToScene(rect.topLeft()) + QPointF(*shift)   # where it starts from: a card that wraps comes in from the far end
+				top = self.view.mapFromScene(origin)
+				here = self.view.mapFromScene(card.mapToScene(rect.topLeft()))
+				box = self.view.mapFromScene(card.mapToScene(rect)).boundingRect()
+				b = self.view.mapFromScene(origin + QPointF(*delta))
+				dx, dy = float(b.x() - top.x()), float(b.y() - top.y())
+				name = f's{serial}_{index}'
+				image = pixmap.toImage().convertToFormat(QImage.Format.Format_ARGB32_Premultiplied)
+				self.facesProvider.images[name] = image
+				clip = self.clipOf(card, QRectF(viewRect))
+				rows.append({'id': name, 'fx': float(top.x()), 'fy': float(top.y()), 'fw': float(box.width()), 'fh': float(box.height()), 'fopacity': 1.0,   # a card out of sight now is at opacity 0 until it lands; its picture is not
+					'source': f'image://faces/{name}/{serial}', 'clipx': clip.x(), 'clipy': clip.y(), 'clipw': max(0.0, clip.width()), 'cliph': max(0.0, clip.height()),
+					'sdx': dx, 'sdy': dy, 'sdur': int(duration_ms), 'sser': serial})
+				cards[id(card)] = (dx, dy, clip, float(top.x() - here.x()), float(top.y() - here.y()))
+				if os.environ.get('LEVITY_QUICK_SLIDE_DEBUG'):
+					image.save(f"/tmp/slide-img-{index}.png")
+					print(f'[slide] card {type(card).__name__} at {top.x()},{top.y()} {box.width()}x{box.height()} moves {dx:.0f},{dy:.0f} clip {clip.getRect()} opacity {card.effectiveOpacity()} visible {card.isVisible()} image {image.width()}x{image.height()}', flush=True)
+		except RuntimeError:
+			return False
+		effects = {e.name: e for e in self._effects.values() if any(e.target is c[0] or c[0].isAncestorOf(e.target) for c in plan)}
+		self._slide = {'band': band, 'effects': effects, 'serial': serial, 'duration': int(duration_ms), 'rows': rows, 'cards': cards, 'order': [c[0] for c in plan], 'hold': False, 'names': [r['id'] for r in rows]}
+		self.totals['slides'] = self.totals.get('slides', 0) + 1
+		self._lastKey = None
+		self._sigLast = None
+		self.sync()
+		return True
+
+	def endSlide(self, band) -> None:
+		"""The step landed (the scene moved to its end places): the pictures stay, at their end places, until the band's own picture of
+		the new layout lands; the lens rows jump to their end places at the same moment their offsets go to zero."""
+		slide = self._slide
+		if slide is None or slide['band'] is not band:
+			return
+		serial = slide['serial'] + 1
+		self._slideSerial = max(self.__dict__.get('_slideSerial', 0), serial)
+		serial = self._slideSerial
+		for row, plan in zip(slide['rows'], slide['order']):
+			row.update(fx=row['fx'] + row['sdx'], fy=row['fy'] + row['sdy'], sdx=0.0, sdy=0.0, sdur=0, sser=serial)
+			try:
+				row['fopacity'] = plan.effectiveOpacity() if plan.effectiveOpacity() > 0 else row['fopacity']   # a card that left is out of sight, hold what was
+			except RuntimeError:
+				pass
+		slide['cards'] = {k: (0.0, 0.0, v[2], 0.0, 0.0) for k, v in slide['cards'].items()}
+		slide['serial'] = serial
+		slide['hold'] = True
+		slide['wait'] = {name: e.__dict__.get('captures', 0) for name, e in slide['effects'].items()}
+		for e in slide['effects'].values():
+			e.dirty = True   # the cards are at their end places: look at each again
+		if not slide['wait']:
+			self._dropSlide()
+		else:
+			QTimer.singleShot(3000, self._dropSlide)   # a picture that never comes must not leave the stand-ins up
+		self._lastKey = None
+		self._sigLast = None
+		self.update()
+
+	def faceDone(self, effect) -> None:
+		"""A card's picture was taken again (the same pixels or not): the step's stand-in for it can go once every card has one."""
+		effect.captures = effect.__dict__.get('captures', 0) + 1
+		slide = self._slide
+		if slide is not None and slide.get('hold') and effect.name in slide.get('wait', {}) and effect.captures > slide['wait'][effect.name]:
+			slide['wait'].pop(effect.name, None)
+			if not slide['wait']:
+				QTimer.singleShot(60, self._dropSlide)   # the Quick scene draws the pictures first
+
+	def cardPicture(self, card, scale):
+		"""A picture of ``card`` painted now, wherever it is (a card half out of its band, or off screen, has no whole picture on the
+		board). Its capture effects are off for the moment, which `renderSubtree` needs."""
+		from LevityDash.lib.ui.frontends.PySide.snapshot import renderSubtree
+		effects = [e for e in self._effects.values() if e.target is card or card.isAncestorOf(e.target)]
+		state = [(e, e.dirty) for e in effects]
+		for e in effects:
+			e.setEnabled(False)
+		try:
+			return renderSubtree(card, scale)
+		finally:
+			for e, dirty in state:
+				e.setEnabled(True)
+				e.dirty = dirty
+
+	def _dropSlide(self) -> None:
+		slide, self._slide = self._slide, None
+		if slide is None:
+			return
+		for name in slide['names']:
+			self.facesProvider.images.pop(name, None)
+		self._lastKey = None
+		self._sigLast = None
+		self.update()
+
+	_slide = None
+
 	def faceList(self) -> list:
 		out = super().faceList()
-		now = [QRect(round(f['fx']), round(f['fy']), round(f['fw']), round(f['fh'])).adjusted(-3, -3, 3, 3) for f in out]
+		slide = self._slide
+		boxed = list(out)
+		if slide is not None:
+			# the band's own picture (the old layout) is not drawn while the step's pictures are
+			out = [f for f in out if f['id'] not in slide['effects']]
+			out = out + [dict(r) for r in slide['rows']]
+			boxed = boxed + [dict(r, fx=r['fx'] + r['sdx'], fy=r['fy'] + r['sdy']) for r in slide['rows']] + [dict(r) for r in slide['rows']]
+		now = [QRect(round(f['fx']), round(f['fy']), round(f['fw']), round(f['fh'])).adjusted(-3, -3, 3, 3) for f in boxed]
 		old = getattr(self, '_prevBoxes', [])
 		self._prevBoxes = now
 		self._boxes = now + old

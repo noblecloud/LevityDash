@@ -113,8 +113,8 @@ class _Rows(QAbstractListModel):
 			self.dataChanged.emit(self.index(i), self.index(i))
 
 
-CARD_ROLES = ('id', 'cx', 'cy', 'cw', 'ch', 'cr', 'copacity', 'depth', 'dispersion', 'haze', 'tint', 'tintAmount', 'blur', 'zoom', 'shine', 'even', 'lx', 'ly', 'color', 'rain', 'rainScale', 'rainQuality', 'rainSeed', 'ice', 'iceScale', 'iceSeed', 'clipx', 'clipy', 'clipw', 'cliph')
-FACE_ROLES = ('id', 'fx', 'fy', 'fw', 'fh', 'fopacity', 'source', 'clipx', 'clipy', 'clipw', 'cliph')
+CARD_ROLES = ('id', 'cx', 'cy', 'cw', 'ch', 'cr', 'copacity', 'depth', 'dispersion', 'haze', 'tint', 'tintAmount', 'blur', 'zoom', 'shine', 'even', 'lx', 'ly', 'color', 'rain', 'rainScale', 'rainQuality', 'rainSeed', 'ice', 'iceScale', 'iceSeed', 'clipx', 'clipy', 'clipw', 'cliph', 'sdx', 'sdy', 'sdur', 'sser')
+FACE_ROLES = ('id', 'fx', 'fy', 'fw', 'fh', 'fopacity', 'source', 'clipx', 'clipy', 'clipw', 'cliph', 'sdx', 'sdy', 'sdur', 'sser')
 
 
 class _Faces(QQuickImageProvider):
@@ -342,6 +342,10 @@ class QuickGlassLayer(QObject):
 	def extraTargets(self) -> list:
 		return []
 
+	def slideCard(self, border) -> bool:
+		"""Whether ``border``'s card is on its way in or out in a step the board moves itself (its row is wanted though it is out of sight now)."""
+		return False
+
 	def adopt(self, cards) -> None:
 		wanted = {}
 		for card in cards:
@@ -375,6 +379,9 @@ class QuickGlassLayer(QObject):
 		self._faces[effect.name] = [(old[0] + 1) if old else 1, offset.x() / ratio - anchor.x(), offset.y() / ratio - anchor.y(), image.width() / ratio, image.height() / ratio, effect.target]
 		self._lastKey = None   # push the new revision
 		self.update()
+
+	def faceDone(self, effect) -> None:
+		"""A capture of ``effect``'s target was taken (the Quick board ends a slide's stand-in pictures here)."""
 
 	def clipOf(self, item, rect: QRectF) -> QRectF:
 		"""``rect`` (view coordinates) cut by every ancestor of ``item`` that clips its children: a card half out of its band shows
@@ -426,7 +433,7 @@ class QuickGlassLayer(QObject):
 					if parent.flags() & QGraphicsItem.GraphicsItemFlag.ItemClipsChildrenToShape:
 						clip = clip.intersected(QRectF(self.view.mapFromScene(parent.mapToScene(parent.boundingRect())).boundingRect()))
 					parent = parent.parentItem()
-				if clip.width() < 1 or clip.height() < 1:
+				if (clip.width() < 1 or clip.height() < 1) and not self.slideCard(border):
 					continue
 				scale = self.view.transform().m11() * border.sceneTransform().m11()
 				r, g, b = (max(0.0, min(1.0, c)) for c in glass.tint)

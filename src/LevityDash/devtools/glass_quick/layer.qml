@@ -44,12 +44,19 @@ Item {
 	Repeater {
 		model: cardRows
 		Item {
+			id: cardRow
 			// a card half out of its band shows only what the band shows: lens and content are cut to the clip rect
 			x: model.clipx; y: model.clipy; width: model.clipw; height: model.cliph
 			clip: true
 			visible: width > 0 && height > 0
+			// a band step: Python hands over how far, how long and which way, and this item moves the card by itself
+			// (sdx, sdy: distance in view pixels, sdur: ms, sser: changes with each step)
+			property real prog: 0
+			readonly property int ser: model.sser || 0
+			NumberAnimation { id: slide; target: cardRow; property: "prog"; from: 0; to: 1; duration: Math.max(1, model.sdur || 1); easing.type: Easing.InOutCubic }
+			onSerChanged: { slide.stop(); prog = 0; if ((model.sdur || 0) > 0) slide.start() }
 		GlassEffect {
-			x: model.cx - model.clipx; y: model.cy - model.clipy; width: model.cw; height: model.ch
+			x: model.cx - model.clipx + (model.sdx || 0) * cardRow.prog; y: model.cy - model.clipy + (model.sdy || 0) * cardRow.prog; width: model.cw; height: model.ch
 			opacity: model.copacity
 			radius: model.cr
 			backdropItem: sky
@@ -70,12 +77,17 @@ Item {
 	Repeater {
 		model: faceRows
 		Item {
+			id: faceRow
+			property real prog: 0
+			readonly property int ser: model.sser || 0
+			NumberAnimation { id: fslide; target: faceRow; property: "prog"; from: 0; to: 1; duration: Math.max(1, model.sdur || 1); easing.type: Easing.InOutCubic }
+			onSerChanged: { fslide.stop(); prog = 0; if ((model.sdur || 0) > 0) fslide.start() }
 			x: model.clipx; y: model.clipy; width: model.clipw; height: model.cliph
 			clip: true
 			opacity: model.fopacity
 			visible: width > 0 && height > 0
 			Image {
-				x: model.fx - model.clipx; y: model.fy - model.clipy; width: model.fw; height: model.fh
+				x: model.fx - model.clipx + (model.sdx || 0) * faceRow.prog; y: model.fy - model.clipy + (model.sdy || 0) * faceRow.prog; width: model.fw; height: model.fh
 				source: model.source
 				cache: false
 			}

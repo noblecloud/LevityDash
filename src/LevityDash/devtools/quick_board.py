@@ -153,6 +153,45 @@ def bench(args, app, window, dashboard, w, h) -> int:
 		board.totals.update({k: 0 for k in board.totals})
 	# a card slides left and right (60 Hz) like a band step or a drag
 	scene = window.view.scene()
+	if os.environ.get('LEVITY_BENCH_BAND'):
+		# the real thing: the home band steps (its own animation, or the Quick board's), one step as soon as the last has landed
+		bands = [i for i in scene.items() if type(i).__name__ == 'Band']
+		if bands:
+			band = bands[0]
+			band._dwellTimer.stop()
+			done = [0]
+			started = [0.0, 0.0]
+			def stepper():
+				if not band._stepping and band._wanted():
+					started[0] += 1
+					band._advance()
+					if os.environ.get('LEVITY_BENCH_ROWS') and started[0] == 2:
+						def dump():
+							for r in board.cardRows.rows:
+								print('[rows] lens', round(r['cx']), round(r['cy']), round(r['cw']), 'clip', round(r['clipx']), round(r['clipw']), 'sd', r.get('sdx'), r.get('sdur'), r.get('copacity'), flush=True)
+							for r in board.faceRows.rows:
+								print('[rows] face', r['id'], round(r['fx']), round(r['fy']), round(r['fw']), 'clip', round(r['clipx']), round(r['clipw']), 'sd', r.get('sdx'), r.get('sdur'), r.get('fopacity'), flush=True)
+						QTimer.singleShot(150, dump)
+					if os.environ.get('LEVITY_BENCH_SHOTS') and started[0] == 2:
+						for ms in (0, 250, 500, 800, 1100, 1500, 2500):
+							QTimer.singleShot(ms, lambda ms=ms: board.quick.grabWindow().save(f"{os.environ['LEVITY_BENCH_SHOTS']}/slide-{ms:04d}.png"))
+			kick = QTimer()
+			kick.timeout.connect(stepper)
+			kick.start(200)
+			mark('phase slide start')
+			clock = time.perf_counter()
+			report['slide'] = _phase(app, args.seconds, frames, 'slide')
+			kick.stop()
+			report['slide']['slides'] = {'steps_started': int(started[0]), 'seconds': round(time.perf_counter() - clock, 2), 'transition_s': band._transition, 'quick_slides': board.totals.get('slides') if board is not None else None, 'band': band.name if hasattr(band, 'name') else ''}
+			if board is not None:
+				report['slide']['uploads'] = dict(board.totals)
+				report['slide']['by_card'] = dict(board.__dict__.get('perCard', {}))
+				report['quick'] = board.describe()
+			print('BENCH', json.dumps(report), flush=True)
+			if args.out_json:
+				Path(args.out_json).write_text(json.dumps(report, indent=1))
+			shutdown(dashboard)
+			os._exit(0)
 	borders = [b for b in list(getattr(scene, '_glassBorders', ()) or ()) if b.scene() is scene]
 	if borders:
 		panel = borders[0].parentItem()
