@@ -13,13 +13,14 @@ ShaderEffect {
 	property real rise: (clock / 8) % 1
 	property real shimmer: 0.045
 	property real heat: 1
+	property real floor: 1.7                // where a falling drop has burnt out, in field units: the bottom edge of the card
 	property vector4d hang: Qt.vector4d(0.6979, 1.18, 1.2944, 1.1733)
-	readonly property var one: motion(phase(0), 0.27, 0.0432)
-	readonly property var two: motion(phase(0.46), 0.31, 0.0444)
+	readonly property var one: motion(phase(0), Math.min(0.27, floor - hang.y - 0.15), 0.0432)
+	readonly property var two: motion(phase(0.46), Math.min(0.31, floor - hang.w - 0.15), 0.0444)
 	property vector4d dripA: Qt.vector4d(one.L, one.rb, one.neck, one.pinch)
 	property vector4d dripB: Qt.vector4d(two.L, two.rb, two.neck, two.pinch)
-	property vector4d drops: Qt.vector4d(one.fall, one.stretch, two.fall, two.stretch)
-	property vector2d beads: Qt.vector2d(0.0441, 0.0453)
+	property vector4d drops: Qt.vector4d(one.fall, beads.x > 0.002 ? one.stretch : 0, two.fall, beads.y > 0.002 ? two.stretch : 0)
+	property vector2d beads: Qt.vector2d(0.0441 * remains(hang.y + one.fall), 0.0453 * remains(hang.w + two.fall))
 	property variant ground: ShaderEffectSource { sourceItem: lava.groundItem; sourceRect: Qt.rect(lava.x, lava.y, lava.width, lava.height); hideSource: false; live: true }
 	property variant shape: Image { source: Qt.resolvedUrl(lava.baked + "/shape.png"); smooth: true; visible: false }
 	property variant light: Image { source: Qt.resolvedUrl(lava.baked + "/light.png"); smooth: true; visible: false }
@@ -31,6 +32,7 @@ ShaderEffect {
 		var whole = period + rest, t = ((clock + lag) / whole + offset) % 1 * whole
 		return t < period ? t / period : 0
 	}
+	function remains(y) { return 1 - ease(floor - 0.14, floor - 0.02, y) }   // share of the drop still glowing at height y
 	function ease(a, b, x) { var t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t) }
 	// A bead gathers, runs down ever faster, the neck gives way, the drop falls and what is left is pulled back up.
 	function motion(p, far, big) {

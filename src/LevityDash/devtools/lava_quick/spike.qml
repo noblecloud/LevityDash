@@ -40,6 +40,7 @@ Item {
 			readonly property real cellY: root.height / Math.ceil(root.count / across)
 			width: Math.min(cell * 1.0, cellY * 1.0 * 2.5 / 1.7); height: width * 1.7 / 2.5
 			x: (index % across + 0.5) * cell - width / 2; y: (Math.floor(index / across) + 0.5) * cellY - height / 2
+			floor: (0.5 + Math.min(cellY * 0.84, cell * 0.88 * 0.62) / 2 / height) * 1.7
 			groundItem: scene; clock: root.clock; lag: index * 1.37; rest: root.rest; shimmer: root.shimmer
 		}
 	}
