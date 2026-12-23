@@ -510,10 +510,21 @@ class TextEffectLayer:
 		self.effect = effect
 		self.rebuild()
 
-	def _thermalTemperature(self, setting) -> float:
-		"""The temperature (°C) a goo's `thermal` key asks for. HOOK: this is the one place to read a live data key
-		(a value source of the item) when `temperature` may name one; today it is the number written in the key."""
-		return setting.temperature
+	def _thermalTemperature(self, setting) -> Optional[float]:
+		"""The temperature (°C) this goo's `thermal` key asks for: the number written in it, or, when it follows the
+		label (`temperature: value`, the default), the reading the item shows, converted from whatever unit it has.
+		None when there is no reading yet (a placeholder, text): the effect is then left as written."""
+		if not setting.follow:
+			return setting.temperature
+		value = getattr(self.item, 'value', None)
+		if value is None or isinstance(value, (bool, str)):
+			return None
+		try:
+			value = getattr(value, 'celsius', value)   # a unitcorn temperature knows its Celsius; a plain number is taken as °C
+			celsius = float(value)
+		except (TypeError, ValueError, ArithmeticError):
+			return None
+		return celsius if celsius == celsius and -90.0 <= celsius <= 70.0 else None
 
 	def _thermalAxesSet(self, axes) -> bool:
 		"""Give the item the font axes (`ROND`, `wght`) this temperature asks for, or None for the label's own. The outline every
@@ -541,7 +552,10 @@ class TextEffectLayer:
 		if setting is None or base.style != 'goo':
 			return self._thermalAxesSet(None)
 		ownAxes = getattr(self.item, '_axisSettings', lambda own=False: {})(own=True)
-		resolved = thermallib.resolve(setting.spec, self._thermalTemperature(setting), ink=self._inkHex(), base=thermallib.baseOf(base),
+		temperature = self._thermalTemperature(setting)
+		if temperature is None:
+			return self._thermalAxesSet(None)
+		resolved = thermallib.resolve(setting.spec, temperature, ink=self._inkHex(), base=thermallib.baseOf(base),
 		                              rond=ownAxes.get('ROND'), wght=ownAxes.get('wght', getattr(self.item, '_ownWeight', lambda: None)()))
 		if resolved.neutral:
 			return self._thermalAxesSet(None)

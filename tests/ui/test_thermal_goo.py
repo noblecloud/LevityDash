@@ -4,7 +4,7 @@ import numpy as np
 import pytest
 
 from LevityDash.lib import light as lightlib
-from LevityDash.lib.ui import text_effect
+from LevityDash.lib.ui import text_effect, thermal
 from LevityDash.lib.ui.frontends.PySide.Modules import Panel
 from LevityDash.lib.ui.frontends.PySide.Modules.Displays.Label import Label
 from LevityDash.lib.ui.frontends.PySide.Modules.Displays.Text import Text
@@ -124,7 +124,26 @@ def test_the_roundness_changes_the_outline_the_effect_is_built_from(dashboard, s
 	comfy, _ = build(17)
 	own = comfy.path()
 	cold, layer = build(-20)
-	assert cold._thermalAxes['ROND'] == 0.0 and layer._thermal.rond == 0.0 and cold._thermalAxes['wght'] == 500.0
-	assert cold.path() != own and cold._axisSettings()['ROND'] == 0.0 and cold._axisSettings(own=True)['ROND'] == 100 and cold._axisSettings()['wght'] == 500.0 and cold._axisSettings(own=True)['wght'] == 800
+	assert cold._thermalAxes['ROND'] == 0.0 and layer._thermal.rond == 0.0 and cold._thermalAxes['wght'] == 560.0
+	assert cold.path() != own and cold._axisSettings()['ROND'] == 0.0 and cold._axisSettings(own=True)['ROND'] == 100 and cold._axisSettings()['wght'] == 560.0 and cold._axisSettings(own=True)['wght'] == 800
 	back, layer = build(17)
 	assert back._thermalAxes is None and back.path() == own and layer._thermal is None     # back at comfort the outline is the label's own
+
+
+def test_thermal_without_a_temperature_follows_the_label():
+	setting = thermal.parse({})
+	assert setting.follow and thermal.parse({'temperature': 'value'}).follow
+	assert not thermal.parse({'temperature': 31}).follow
+	assert thermal.parse(setting.encode()).follow
+
+
+def test_thermal_follow_reads_the_items_own_reading():
+	from types import SimpleNamespace
+	from unitcorn import Temperature
+	from LevityDash.lib.ui.frontends.PySide.texteffect import TextEffectLayer
+	setting = thermal.parse({})
+	layer = TextEffectLayer.__new__(TextEffectLayer)
+	for value, expected in ((Temperature.Fahrenheit(86), 30.0), (21.5, 21.5), (None, None), ('--', None), (float('nan'), None)):
+		layer.item = SimpleNamespace(value=value)
+		got = layer._thermalTemperature(setting)
+		assert got == expected if expected is None else abs(got - expected) < 0.01
