@@ -115,6 +115,7 @@ ENGINE_OPTIONS = {
 	'cloud-form-size': (7.0, 'LEVITY_CLOUD_FORM_SIZE', 'wgpu: with cloud-form, how small the chunks are (1.5 big .. 12 tiny; the finest chunks are 2x and 3.7x this)'),
 	'cloud-side': (False, 'LEVITY_CLOUD_SIDE', 'wgpu: true looks at the clouds from the side, upright, with cumulus, storms, stratocumulus and altocumulus built as heaps that shade each other (2 to 4 times the cost); cloud-side-tilt and cloud-side-span set the camera; replaces cloud-natural and cloud-form while on'),
 	'cloud-side-smooth': (0.5, 'LEVITY_CLOUD_SIDE_SMOOTH', 'wgpu: with cloud-side, how smooth the clouds are (0 crisp and lumpy .. 1 soft; the big shapes stay)'),
+	'cloud-side-edge': (1.0, 'LEVITY_CLOUD_SIDE_EDGE', 'wgpu: with cloud-side, how softly the edges of the clouds melt into the sky (0 crisp .. 1 soft .. 2 hazy; the shapes stay)'),
 	'cloud-side-quality': ('light', 'LEVITY_CLOUD_SIDE_QUALITY', 'wgpu: with cloud-side, light | full. The same clouds; light takes fewer samples (about twice the cost of the usual clouds, full five times)'),
 }
 QUALITIES = ('low', 'medium', 'high', 'ultra')
@@ -177,6 +178,8 @@ def engineOptions(sky=None, environ=None) -> dict:
 				out[name] = min(1.5, max(0.0, float(text)))
 			elif name == 'cloud-puff':
 				out[name] = min(30.0, max(2.0, float(text)))
+			elif name == 'cloud-side-edge':
+				out[name] = min(2.0, max(0.0, float(text)))
 			elif name == 'cloud-side-smooth':
 				out[name] = min(1.0, max(0.0, float(text)))
 			elif name == 'cloud-texture':

@@ -143,8 +143,9 @@ fn worker(rx: mpsc::Receiver<Work>, tx: mpsc::Sender<Ev>, args: Args) {
     let form = env_f("LEVITY_CLOUD_FORM", 0.0);
     if form > 0.0 && form <= 1.5 && natural <= 0.0 && !defines.contains("Q_HYB=") { defines = format!("{defines},Q_HYB={form},Q_COV_TURN=1,Q_AMB=0.7,Q_HYB_CREASE=0.16,Q_HYB_FOLD=0.08,Q_HYB_FINE=0.4,Q_HYB_FREQ={}", env_f("LEVITY_CLOUD_FORM_SIZE", 7.0).clamp(1.5, 12.0)); }
     // `[Sky] cloud-side`: the heaped clouds of the side view (Q_HEAP); the host sends the matching upright camera. Replaces the two above.
-    if flag("LEVITY_CLOUD_SIDE") && !defines.contains("Q_HEAP=") { defines = format!("{defines},Q_HEAP=1,Q_HEAP_SMOOTH={},Q_HEAP_LITE={}", env_f("LEVITY_CLOUD_SIDE_SMOOTH", 0.5).clamp(0.0, 1.0),
-        i32::from(std::env::var("LEVITY_CLOUD_SIDE_QUALITY").map_or(true, |v| !v.trim().eq_ignore_ascii_case("full")))); }
+    if flag("LEVITY_CLOUD_SIDE") && !defines.contains("Q_HEAP=") { defines = format!("{defines},Q_HEAP=1,Q_HEAP_SMOOTH={},Q_HEAP_LITE={},Q_HEAP_EDGE={}", env_f("LEVITY_CLOUD_SIDE_SMOOTH", 0.5).clamp(0.0, 1.0),
+        i32::from(std::env::var("LEVITY_CLOUD_SIDE_QUALITY").map_or(true, |v| !v.trim().eq_ignore_ascii_case("full"))),
+        env_f("LEVITY_CLOUD_SIDE_EDGE", 1.0).clamp(0.0, 2.0)); }
     match sky::set_quality(&quality, &defines) {
         Ok(d) => log(&format!("quality {}{}", if quality.is_empty() { "high" } else { &quality }, if d.is_empty() { String::new() } else { format!(": {}", d.iter().map(|(k, v)| format!("{k}={v}")).collect::<Vec<_>>().join(" ")) })),
         Err(e) => { log(&format!("{e:#}; using high")); let _ = sky::set_quality("high", ""); }

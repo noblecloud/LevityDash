@@ -154,6 +154,12 @@ QC_INCLUDE "customfrag.glsl"
 #ifndef Q_HEAP_SOFT
 #define Q_HEAP_SOFT 0.16  // km over which a surface goes from air to full cloud
 #endif
+#ifndef Q_HEAP_OUT
+#define Q_HEAP_OUT 0.09    // km a fully soft edge starts further out, so the cover stays what the forecast says
+#endif
+#ifndef Q_HEAP_EDGE
+#define Q_HEAP_EDGE 0.0   // 0..2: how softly the edges melt into the sky (`[Sky] cloud-side-edge`): a wider, thinner rim around the same shapes
+#endif
 #ifndef Q_HEAP_EXT
 #define Q_HEAP_EXT 18.0   // extinction per km
 #endif
@@ -1386,6 +1392,8 @@ vec3 heapDrift(vec3 p) { return p + vec3(WINDV.x, 0.0, WINDV.y) * T * 0.05 / HPS
 // Density 0..1 where the bare puffs are `s` deep. `lod` 0 is everything, 1 leaves out the crumbs, 2 keeps only the big billows (far along a sun ray).
 // `room` gets the distance that is surely free (or, close to a surface, a step that closes in on it).
 float heapDetail(vec3 p, float s, float base, int lod, out float room) {
+    // A soft edge starts further out and takes longer to fill, so the outline stays about where it was.
+    s += Q_HEAP_OUT * (Q_HEAP_EDGE + max(Q_HEAP_EDGE - 1.0, 0.0));
     room = -s - Q_HEAP_REACH;
     if (room > 0.0) return 0.0;
     float y = p.y - base;
@@ -1435,11 +1443,11 @@ float heapDetail(vec3 p, float s, float base, int lod, out float room) {
             floorY += b4 * 0.4;
         }
     }
-    f = min(f, floorY);
+    f = min(f, floorY + 0.06 * Q_HEAP_EDGE);
     if (f <= 0.0) { room = max(-f * 0.4, 0.012); return 0.0; }
     // Crowns are crisp; flanks and bases fray into thinner air.
-    float d = clamp(f / (Q_HEAP_SOFT * mix(2.0, 0.85, smoothstep(0.1, 0.9, y + (vnoise(q * 0.8 + 61.0) - 0.5) * 1.2))), 0.0, 1.0);
-    return d * d * (3.0 - 2.0 * d);
+    float d = clamp(f / ((Q_HEAP_SOFT + 0.44 * Q_HEAP_EDGE) * mix(2.0 - 0.7 * min(Q_HEAP_EDGE, 1.0), 0.85, smoothstep(0.1, 0.9, y + (vnoise(q * 0.8 + 61.0) - 0.5) * 1.2))), 0.0, 1.0);
+    return d * d * mix(mix(3.0 - 2.0 * d, 1.0, min(Q_HEAP_EDGE, 1.0)), d, clamp(Q_HEAP_EDGE - 1.0, 0.0, 1.0));
 }
 
 // Sets the build up for layer L and lists its clouds along the view ray. Returns the stretch of the ray to walk, and puts L.base, in the build's units.
@@ -1491,12 +1499,14 @@ vec3 marchHeap(vec3 rd, Layer L, vec3 sunDir, vec3 sunCol, vec3 ambTop, vec3 amb
 #endif
         if (t0 < 0.0) t0 = t;
 #if Q_HEAP_LITE == 1
-        float dt = 0.045 + 0.06 * (1.0 - transmit);
+        float dt = (0.045 + 0.06 * (1.0 - transmit)) * (1.0 + 0.5 * Q_HEAP_EDGE);  // (a wide rim needs no small steps)
 #else
-        float dt = 0.022 + 0.026 * (1.0 - transmit);
+        float dt = (0.022 + 0.026 * (1.0 - transmit)) * (1.0 + 0.5 * Q_HEAP_EDGE);
 #endif
         // The light changes slower than the density: work it out at every other sample, and at every one while the surface is still coming in.
+        // (Nor in the thin rim of a soft edge, once lit: a sample there adds a few hundredths at most.)
         if (lit > 0 && transmit < 0.75) lit = 0;
+        else if (Q_HEAP_EDGE > 0.0 && t0 < t && d * ext * dt < 0.04) {}
         else {
         lit = 1;
         // Towards the sun: short steps first, through the same billows the eye sees, then long ones through the bulk.
