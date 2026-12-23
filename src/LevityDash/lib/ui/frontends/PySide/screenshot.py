@@ -78,12 +78,18 @@ class _Grabber(QObject):
 		if mode == 'window':
 			# the real window at its device size; the scale is applied off the GUI thread
 			image, left = self.window.grab().toImage(), scale
+			if (quick := getattr(self.window, 'quickGlass', None)) is not None:
+				image = self._overQuick(quick, image)
 		else:
 			from LevityDash.lib.ui.colors import theme
 			scene = self.window.view.scene()
 			rect = scene.sceneRect()
 			image = QImage((rect.size() * scale).toSize(), QImage.Format.Format_RGB32)
-			image.fill(theme.color('background').QColor)
+			quick = getattr(self.window, 'quickGlass', None)
+			if quick is not None:
+				image = self._overQuick(quick, image, fill=True)  # the ground and the glass come from the Quick window under the board
+			else:
+				image.fill(theme.color('background').QColor)
 			painter = QPainter(image)
 			painter.setRenderHint(QPainter.RenderHint.Antialiasing)
 			scene.render(painter, QRectF(image.rect()), rect)
@@ -91,6 +97,18 @@ class _Grabber(QObject):
 			left = 1.0
 		self._cache[key] = (now, image, left)
 		return image, left
+
+	@staticmethod
+	def _overQuick(quick, board: QImage, fill: bool = False) -> QImage:
+		"""The Quick glass layer (`canvas/glassquick.py`) with ``board`` over it: a grab of the board alone has no ground or glass.
+		With ``fill`` ``board`` is only the size wanted and the layer alone is returned, scaled to it."""
+		layer = quick.grab().convertToFormat(QImage.Format.Format_RGB32)
+		if fill:
+			return layer.scaled(board.size(), Qt.AspectRatioMode.IgnoreAspectRatio, Qt.TransformationMode.SmoothTransformation)
+		painter = QPainter(layer)
+		painter.drawImage(layer.rect(), board)
+		painter.end()
+		return layer
 
 	def png(self, mode: str, scale: float) -> bytes:
 		"""Everything on one thread (tests and tools that already stand on the GUI thread)."""

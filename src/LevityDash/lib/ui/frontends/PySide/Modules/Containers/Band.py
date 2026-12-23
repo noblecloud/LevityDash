@@ -356,7 +356,7 @@ class Band(Panel, tag='band'):
 			# every frame, or the face follows the card a few times a second and the slide shows two frames. Not
 			# during a step: there the card carries its own face (`Border.glassHeld`), and a layer frame per slide
 			# frame is a whole-window composite (250 ms on the wall) that left a step with four frames in 2.5 s.
-			layer = getattr(self.scene(), 'skyLayer', None)
+			layer = (getattr(self.scene(), 'quickGlass', None) or getattr(self.scene(), 'skyLayer', None))
 			if layer is not None:
 				layer.update()
 

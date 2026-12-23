@@ -515,7 +515,13 @@ class LevityScene(RendererScene):
 		layer = self.skyLayer
 		return layer is not None and not getattr(layer, 'paintsBackground', False)
 
+	#: `canvas/glassquick.py` (LEVITY_GLASS_QUICK=1): a Qt Quick window under the board draws the ground and the glass, so the board paints neither.
+	quickGlass = None
+	_quickCapture = False
+
 	def drawBackground(self, painter, rect):
+		if self.quickGlass is not None and not self._paintingGround and not self._quickCapture:
+			return
 		layer = self.skyLayer
 		if layer is not None and not self._paintingGround:
 			if not getattr(layer, 'paintsBackground', False):
@@ -1546,6 +1552,7 @@ class LevityMainWindow(QMainWindow):
 		self.buildMenu()
 
 		self.setCentralWidget(self._wrapForCanvas(self.view))
+		self._startQuickGlass()
 		self._initConnectionIndicator()
 		self.show()
 		# The app-wide signal only fires when the *primary* screen changes; a window moved to another
@@ -1596,6 +1603,24 @@ class LevityMainWindow(QMainWindow):
 		from LevityDash.lib.ui.frontends.PySide.canvas.skydriver import CloudSkyDriver
 		self.skyDriver = CloudSkyDriver(view, self)
 		self.skyDriver.bind()
+
+	def _startQuickGlass(self):
+		"""`LEVITY_GLASS_QUICK=1`: glass on a Qt Quick window under this one (canvas/glassquick.py). Off by default."""
+		from LevityDash.lib.ui.frontends.PySide.canvas import glassquick
+		if not glassquick.enabled():
+			return
+		try:
+			self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
+			self.view.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
+			self.view.viewport().setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
+			self.view.viewport().setAutoFillBackground(False)
+			self.view.setBackgroundBrush(Qt.BrushStyle.NoBrush)
+			self.quickGlass = glassquick.QuickGlassLayer(self, self.view)
+			self.quickGlass.bind()
+		except Exception as error:  # noqa: BLE001 - a prototype: never take the board down
+			guiLog.error(f'glass quick failed, the board keeps its own glass: {error!r}')
+			self.quickGlass = None
+			self.view.scene().quickGlass = None
 
 	def _wrapForClouds(self, view):
 		from LevityDash.lib.ui.frontends.PySide.canvas.cloudsky import CloudSkyLayer
