@@ -282,7 +282,7 @@ class QuickGlassLayer(QObject):
 		from LevityDash.lib import light
 		from LevityDash.lib.ui import weatherfeed
 		now = weatherfeed.precipitationNow(self._precipitation)
-		for name, value in (('precipAmount', now.amount), ('precipSnow', now.snow), ('precipWind', now.wind), ('precipDry', now.dry)):
+		for name, value in (('precipAmount', now.amount), ('precipSnow', now.snow), ('precipWind', now.wind), ('precipDry', now.dry), ('precipHeft', now.heft)):
 			# what falls keeps its kind and slant while it stops
 			if now.amount > 0 or name == 'precipAmount':
 				self.root.setProperty(name, value)

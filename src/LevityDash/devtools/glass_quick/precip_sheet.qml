@@ -8,6 +8,8 @@ Item {
 	property alias snow: fall.snow
 	property alias wind: fall.wind
 	property alias dry: fall.dry
+	property alias heft: fall.heft
+	property alias shutter: fall.shutter
 	property alias skyColor: fall.color
 	property alias night: fall.night
 	property alias quality: fall.quality

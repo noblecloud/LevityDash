@@ -40,3 +40,11 @@ def test_wind_is_the_part_across_the_screen():
 	assert fromWeather(1, windSpeed=6, windDirection=180).wind == pytest.approx(0)
 	assert fromWeather(1, windSpeed=6, windDirection=270, facing=0).wind == pytest.approx(0.5)
 	assert fromWeather(1, windSpeed=6).wind == 0 and math.isfinite(fromWeather(1, windSpeed=float('nan'), windDirection=1).wind)
+
+
+def test_the_kind_of_rain():
+	drizzle, steady, downpour = (fromWeather(r, tempC=12).heft for r in (0.15, 2.0, 12.0))
+	assert drizzle == 0 and 0.4 < steady < 0.6 and downpour == 1
+	assert fromWeather(3.0, tempC=12, code=53).heft <= 0.15   # drizzle, however much of it
+	assert fromWeather(0.8, tempC=12, code=95).heft == 1      # thunder
+	assert fromWeather(0.8, tempC=12, code=80).heft >= 0.75   # a shower

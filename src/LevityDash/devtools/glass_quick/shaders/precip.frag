@@ -22,6 +22,8 @@ layout(std140, binding = 0) uniform buf {
 	float seed;
 	float time;
 	float drift;    // time * wind, added up as the wind changes
+	float heft;     // what kind of rain: 0 drizzle, 0.5 steady rain, 1 a storm's fat drops
+	float shutter;  // seconds a flake's movement is smeared over
 	float grain;    // pixels drawn per logical px
 	float dry;      // 0 wet snow near freezing, 1 dry snow in hard frost: which kinds fall
 };
@@ -42,24 +44,47 @@ float gustAt(vec2 uv) {
 	return texture(atlas, vec2(mirrored(uv.x), mirrored(uv.y))).g - 0.5;
 }
 
-// One depth of rain: thin streaks blurred by their fall, brightest near the lower end. Returns how much of the pixel they cover, and
-// in `tone` whether this one shows light or dark against the sky.
-float rainLayer(vec2 p, vec2 cell, float speed, vec2 len, float halfWidth, float density, float layer, out float tone) {
+// One depth of rain. No two drops are the same kind: most are plain streaks blurred by their fall, brightest near the lower end;
+// some are fat and short; some wobble as they fall, so their streak is a string of bright beads. `fat` is the share that is fat.
+// Returns how much of the pixel they cover, and in `tone` whether this one shows light or dark against the sky.
+float rainLayer(vec2 p, vec2 cell, float speed, vec2 len, float halfWidth, float density, float layer, float fat, out float tone) {
+	tone = 0.0;
+	if (density <= 0.0) return 0.0;
 	float col = floor(p.x / cell.x);
 	vec4 c = hash4(vec2(col, layer * 17.0 + seed));
 	float y = p.y - time * speed * (0.86 + 0.28 * c.x) + c.y * 4096.0;
 	float row = mod(floor(y / cell.y), 509.0);
 	vec4 h = hash4(vec2(col + layer * 71.0, row + seed * 13.0));
+	if (h.x > density) return 0.0;
 	vec4 g = hash4(vec2(row + layer * 29.0, col + 191.0));
-	float l = mix(len.x, len.y, h.y * h.y);
-	float w = halfWidth * (0.75 + 0.5 * g.x);
+	vec4 k = hash4(vec2(col + layer * 13.0 + 57.0, row + 401.0));
+	float big = step(k.x, fat), beaded = (1.0 - big) * step(k.y, 0.22) * step(100.0, len.y);   // on a short streak it would only be a dotted line
+	float l = mix(len.x, len.y, h.y * h.y) * mix(1.0, 0.62, big) * (1.0 + 0.35 * beaded);
+	l = min(l, cell.y);
+	float w = min(halfWidth * (0.7 + 0.6 * g.x) * mix(1.0, 1.6, big), cell.x * 0.5);
 	float along = (fract(y / cell.y) * cell.y - h.z * (cell.y - l)) / l;       // 0 the tail, 1 the head
+	if (along <= 0.0 || along >= 1.0) return 0.0;
 	float lean = (g.y - 0.5) * 0.035;                                         // no two quite parallel
 	float x = fract(p.x / cell.x) * cell.x - (w + h.w * (cell.x - 2.0 * w)) - (along - 0.5) * l * lean;
-	float across = max(0.0, 1.0 - x * x / (w * w));
+	// a fat drop's streak is as wide all the way and round in front; never a teardrop
+	float front = clamp(1.0 - (1.0 - along) * l / (1.6 * w), 0.0, 1.0);
+	float wide = max(w * mix(1.0, sqrt(1.0 - front * front), big), 0.05);
+	float across = max(0.0, 1.0 - x * x / (wide * wide));
 	tone = fract(g.w * 13.0);
-	float profile = smoothstep(0.0, 0.65, along) * (1.0 - smoothstep(0.86, 1.0, along));
-	return across * profile * step(h.x, density) * (0.35 + 0.65 * g.z * g.z);
+	float profile = smoothstep(0.0, 0.65, along) * (1.0 - smoothstep(0.86, 1.0, along) * (1.0 - big));
+	profile *= 1.0 - beaded * 0.8 * (0.5 + 0.5 * cos(6.2832 * (along * (3.0 + floor(k.z * 3.0)) + k.w)));
+	// light goes round the outside of a big drop, and its middle shows the sky
+	if (big > 0.5) across = mix(across, across * (1.35 - 0.75 * across), smoothstep(1.4, 3.0, w));
+	return across * profile * smoothstep(0.0, 0.06, density - h.x) * (0.35 + 0.65 * g.z * g.z) * mix(1.0, 1.1, big);
+}
+
+// Drizzle: fine drops too light to fall straight. They drift down slowly, each column at its own pace, and the air moves them about.
+float drizzleLayer(vec2 p, vec2 cell, vec2 speed, vec2 len, float halfWidth, float density, float layer) {
+	if (density <= 0.0) return 0.0;
+	float unused;
+	p.x -= drift * speed.x;
+	p.x += 5.0 * sin(p.y / 61.0 + time * 0.9 + layer * 2.0) + 3.0 * sin(p.y / 23.0 - time * 1.3 + p.x / 90.0);
+	return rainLayer(p, cell, speed.y, len, halfWidth, density, layer, 0.0, unused);
 }
 
 // One depth of snow: a flake per cell that sways, turns and tips over on its own. `speed` is px a second: across at full wind, and
@@ -91,6 +116,11 @@ float snowLayer(vec2 p, float cell, vec2 speed, vec2 radius, float sway, float d
 	vec2 centre = vec2(r + a + h.z * room + a * sin(turn), r + h.w * max(0.0, cell - 2.0 * r));
 	vec2 d = (vec2(fract(p.x / cell), fract(y / cell)) * cell - centre) / r;
 	if (dot(d, d) >= 1.0) return 0.0;
+	// Motion blur: the way it goes in half the shutter time, its own sway included, in flake radii. Drawn a little smaller so that the
+	// smear stays in its cell.
+	vec2 way = vec2(wind * speed.x + a * (0.5 + 1.1 * g.y) * cos(turn), speed.y * (0.78 + 0.44 * c.x)) * shutter * 0.5 / r;
+	float smear = length(way);
+	d *= 1.0 + 0.7 * min(smear, 1.0);
 	// it leans into its own sway, turns slowly either way, and tips so that now and then it is seen from the side
 	float spin = 6.2832 * k.y + time * (k.z - 0.5) * 0.9 + 0.35 * cos(turn);
 	vec2 cs = vec2(cos(spin), sin(spin));
@@ -101,7 +131,15 @@ float snowLayer(vec2 p, float cell, vec2 speed, vec2 radius, float sway, float d
 	vec2 up = clamp(uv - vec2(0.45 * cs.x + 0.89 * cs.y, 0.89 * cs.x - 0.45 * cs.y) * 0.07, 0.0, 1.0);   // a step toward the light, above and to the left
 	vec2 at = vec2(floor(g.w * 7.999), kind);
 	float blur = max(0.0, log2(64.0 / (r * grain)) + mix(soft.x, soft.y, fract(k.w * 7.0)));   // the mipmap, worked out here: past an early return there are no derivatives
-	vec3 t = textureLod(atlas, (at + uv) * vec2(0.125, 0.25), blur).rgb;
+	vec3 t;
+	if (smear * r * grain < 0.6) {
+		t = textureLod(atlas, (at + uv) * vec2(0.125, 0.25), blur).rgb;
+	} else {
+		vec2 step_ = vec2(way.x * cs.x + way.y * cs.y, way.y * cs.x - way.x * cs.y) * 0.25;   // half the way, in uv, over two steps
+		float lod = max(blur, log2(max(1.0, length(step_) * 128.0)));                        // each reading as wide as the gap to the next
+		t = vec3(0.0);
+		for (int i = -2; i <= 2; i++) t += textureLod(atlas, (at + clamp(uv + step_ * float(i), 0.0, 1.0)) * vec2(0.125, 0.25), lod).rgb * (i == -2 || i == 2 ? 0.125 : 0.25);
+	}
 	relief = clamp((t.b - textureLod(atlas, (at + up) * vec2(0.125, 0.25), blur + 1.0).b) * 2.2, -0.6, 1.0) * t.r * in_;
 	tone = fract(g.w * 61.0);
 	in_ *= smoothstep(0.0, 0.08, density - h.x);   // `density` drifts with the gusts: a flake fades in and out with it, it is never cut in two
@@ -143,21 +181,42 @@ void main() {
 		float slant = wind * 0.34 + gust * 0.05;
 		vec2 q = vec2(p.x - p.y * slant + gust * 10.0, p.y);
 		float heavy = smoothstep(0.55, 1.0, I);
-		float dense = 1.0 + heavy * (0.35 + 1.5 * sheet);
 		float gusting = 1.0 + heavy * 1.3 * sheet;      // sheets drifting across
-		float n = sqrt(wet) * sqrt(1.0 - S);
-		float share = mix(wet, n, 0.3);
-		float far = rainLayer(q, vec2(8.0, 66.0), 430.0, vec2(14.0, 36.0), 0.9, (0.05 + 0.90 * share * share) * dense * step(0.001, wet), 1.0, tone);
+		float share = mix(wet, sqrt(wet) * sqrt(1.0 - S), 0.3);
+		// `heft` is what kind of rain it is, and each kind has its own drops at its own speeds; between two, some of both
+		float fine = 1.0 - smoothstep(0.05, 0.45, heft);
+		float storm = smoothstep(0.55, 1.0, heft);
+		float dense = (1.0 + heavy * (0.35 + 1.5 * sheet)) * (1.0 - 0.96 * fine) * (1.0 - 0.15 * storm) * step(0.001, wet);
+		if (fine > 0.0) {
+			float there = fine * (0.12 + 0.88 * share);
+			vec2 m = vec2(p.x + gust * 90.0, p.y + gust * 30.0);
+			lay(sum, lit * 0.92, fine * share * (0.10 + 0.10 * down + 0.25 * gust) * mix(1.0, 0.6, night));      // the haze of it
+			float a = drizzleLayer(m, vec2(6.0, 23.0), vec2(120.0, 150.0), vec2(4.0, 9.0), 0.9, there * 0.95, 11.0);
+			lay(sum, mix(lit * 0.9, shade, sunny * 0.4), a * 0.50 * gain);
+			float b = drizzleLayer(m * vec2(1.0, 1.0) + vec2(211.0, 0.0), vec2(11.0, 38.0), vec2(170.0, 235.0), vec2(7.0, 16.0), 1.0, there * 0.80, 12.0);
+			lay(sum, mix(lit, shade, sunny * 0.3), b * 0.60 * gain);
+		}
+		float far = rainLayer(q, vec2(8.0, 66.0), 430.0, vec2(14.0, 36.0), 0.9, (0.05 + 0.90 * share * share) * dense, 1.0, 0.0, tone);
 		lay(sum, mix(lit * 0.86, shade, sunny * step(tone, 0.65)), far * (0.36 + 0.30 * I) * gusting * gain);
 		if (quality >= 1.0) {
-			float far2 = rainLayer(q + vec2(371.0, 0.0), vec2(13.0, 118.0), 610.0, vec2(20.0, 52.0), 0.9, (0.03 + 0.80 * share * share) * dense, 2.0, tone);
+			float far2 = rainLayer(q + vec2(371.0, 0.0), vec2(13.0, 118.0), 610.0, vec2(20.0, 58.0), 0.9, (0.03 + 0.80 * share * share) * dense, 2.0, 0.12, tone);
 			lay(sum, mix(lit * 0.93, shade, sunny * step(tone, 0.5)), far2 * 0.55 * gusting * gain);
 		}
-		float mid = rainLayer(q, vec2(27.0, 250.0), 960.0, vec2(46.0, 120.0), 1.1, (0.04 + 0.70 * share) * dense * step(0.001, wet), 3.0, tone);
+		float mid = rainLayer(q, vec2(27.0, 250.0), 960.0, vec2(40.0, 130.0), 1.15, (0.04 + 0.70 * share) * dense, 3.0, 0.22 + 0.25 * storm, tone);
 		lay(sum, mix(lit, shade, sunny * step(tone, 0.35)), mid * (0.62 + 0.08 * night) * gusting * gain);
 		if (quality >= 1.0 && I > 0.3) {
-			float near = rainLayer(vec2(q.x - p.y * wind * 0.04, q.y), vec2(86.0, 560.0), 1750.0, vec2(130.0, 320.0), 2.8, 0.04 + 0.55 * share, 4.0, tone);
+			float near = rainLayer(vec2(q.x - p.y * wind * 0.04, q.y), vec2(86.0, 560.0), 1750.0, vec2(130.0, 320.0), 2.8, (0.04 + 0.55 * share) * dense, 4.0, 0.15, tone);
 			lay(sum, lit, near * (0.30 + 0.14 * heavy) * gain);
+		}
+		if (storm > 0.0) {
+			// a storm's drops are fewer, fat and fast, and come in bursts
+			float burst = clamp(0.55 + 1.5 * sheet, 0.0, 1.0);
+			float a = rainLayer(q + vec2(97.0, 0.0), vec2(34.0, 210.0), 1240.0, vec2(60.0, 150.0), 1.5, storm * (0.12 + 0.78 * share) * burst, 5.0, 0.60, tone);
+			lay(sum, mix(lit, shade, sunny * step(tone, 0.4)), a * 0.80 * gain);
+			if (quality >= 1.0) {
+				float b = rainLayer(q + vec2(531.0, 0.0), vec2(74.0, 400.0), 1650.0, vec2(120.0, 250.0), 2.3, storm * (0.08 + 0.62 * share) * burst, 6.0, 0.72, tone);
+				lay(sum, mix(lit, shade, sunny * step(tone, 0.2)), b * 0.66 * gain);
+			}
 		}
 	}
 
