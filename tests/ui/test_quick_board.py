@@ -41,3 +41,24 @@ def test_clusters_group_touching_tiles_only():
 	groups = quickboard.QuickBoard._clusters([(0, 0), (1, 0), (1, 1), (5, 5), (6, 6)])
 	sizes = sorted(len(g) for g in groups)
 	assert sizes == [2, 3]
+
+
+def test_host_window_runs_the_action_for_a_shortcut():
+	"""The menus sit on the hidden window, so a key pressed in the Quick window runs the matching action itself."""
+	from types import SimpleNamespace
+	from PySide6.QtCore import QEvent, Qt
+	from PySide6.QtGui import QAction, QKeyEvent, QKeySequence
+	from PySide6.QtWidgets import QApplication, QMainWindow
+	from LevityDash.lib.ui.frontends.PySide.canvas.quickboard import _HostView
+	QApplication.instance() or QApplication([])
+	window = QMainWindow()
+	hits = []
+	action = QAction('reload', window)
+	action.setShortcut(QKeySequence('Ctrl+R'))
+	action.triggered.connect(lambda: hits.append(1))
+	window.addAction(action)
+	me = SimpleNamespace(host=SimpleNamespace(window=window))
+	press = QKeyEvent(QEvent.Type.KeyPress, Qt.Key.Key_R, Qt.KeyboardModifier.ControlModifier, 'r')
+	assert _HostView._shortcut(me, press) is True and hits == [1]
+	plain = QKeyEvent(QEvent.Type.KeyPress, Qt.Key.Key_R, Qt.KeyboardModifier.NoModifier, 'r')
+	assert _HostView._shortcut(me, plain) is False

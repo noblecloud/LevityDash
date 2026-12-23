@@ -11,7 +11,23 @@ Item {
 	property real skyH: 1
 	property int skyRev: 0
 	property bool curveText: true
-	property bool opaque: false   // the Quick board (canvas/quickboard.py) is the whole window
+	property bool opaque: false
+	// rain and snow falling between the sky and the cards ([Sky] precipitation, lib/ui/weatherfeed.py); at amount 0 there is no such layer
+	property real precipAmount: 0
+	property real precipSnow: 0
+	property real precipWind: 0
+	property real precipDry: 0.35
+	property real precipHeft: 0.5
+	property real precipQuality: 1
+	property color skyLight: "#ffffff"
+	property real skyNight: 0
+	property bool keepPanes: false   // hold every pane as a picture (GlassEffect.keep), LEVITY_GLASS_KEEP
+	Behavior on precipAmount { NumberAnimation { duration: 5000 } }
+	Behavior on precipDry { NumberAnimation { duration: 5000 } }
+	Behavior on precipHeft { NumberAnimation { duration: 5000 } }
+	Behavior on precipSnow { NumberAnimation { duration: 5000 } }
+	Behavior on precipWind { NumberAnimation { duration: 5000; easing.type: Easing.InOutQuad } }
+	signal imageStatus(string name, int status)   // the Quick board (canvas/quickboard.py) is the whole window
 	Rectangle { anchors.fill: parent; color: "black"; visible: root.opaque }
 
 	Image {
@@ -21,11 +37,29 @@ Item {
 		cache: false
 		fillMode: Image.Stretch
 		smooth: true
+		onStatusChanged: root.imageStatus("ground", status)
+	}
+	Precipitation {
+		x: root.skyX; y: root.skyY; width: root.skyW; height: root.skyH
+		amount: root.precipAmount; snow: root.precipSnow; wind: root.precipWind; dry: root.precipDry; heft: root.precipHeft
+		quality: root.precipQuality; color: root.skyLight; night: root.skyNight
 	}
 	Repeater {
 		model: cardRows
+		Item {
+			id: cardRow
+			// a card half out of its band shows only what the band shows: lens and content are cut to the clip rect
+			x: model.clipx; y: model.clipy; width: model.clipw; height: model.cliph
+			clip: true
+			visible: width > 0 && height > 0
+			// a band step: Python hands over how far, how long and which way, and this item moves the card by itself
+			// (sdx, sdy: distance in view pixels, sdur: ms, sser: changes with each step)
+			property real prog: 0
+			readonly property int ser: model.sser || 0
+			NumberAnimation { id: slide; target: cardRow; property: "prog"; from: 0; to: 1; duration: Math.max(1, model.sdur || 1); easing.type: Easing.InOutCubic }
+			onSerChanged: { slide.stop(); prog = 0; if ((model.sdur || 0) > 0) slide.start() }
 		GlassEffect {
-			x: model.cx; y: model.cy; width: model.cw; height: model.ch
+			x: model.cx - model.clipx + (model.sdx || 0) * cardRow.prog; y: model.cy - model.clipy + (model.sdy || 0) * cardRow.prog; width: model.cw; height: model.ch
 			opacity: model.copacity
 			radius: model.cr
 			backdropItem: sky
@@ -37,16 +71,45 @@ Item {
 			color: model.color
 			even: model.even
 			rain: model.rain; rainScale: model.rainScale; rainQuality: model.rainQuality; rainSeed: model.rainSeed
+			ice: model.ice; iceScale: model.iceScale; iceSeed: model.iceSeed
+			keep: root.keepPanes
+		}
 		}
 	}
 	// Stage two: each card's (or band's) content, drawn here instead of on the board, so lens and content move in one frame.
 	Repeater {
 		model: faceRows
-		Image {
-			x: model.fx; y: model.fy; width: model.fw; height: model.fh
+		Item {
+			id: faceRow
+			property real prog: 0
+			readonly property int ser: model.sser || 0
+			NumberAnimation { id: fslide; target: faceRow; property: "prog"; from: 0; to: 1; duration: Math.max(1, model.sdur || 1); easing.type: Easing.InOutCubic }
+			onSerChanged: { fslide.stop(); prog = 0; if ((model.sdur || 0) > 0) fslide.start() }
+			x: model.clipx; y: model.clipy; width: model.clipw; height: model.cliph
+			clip: true
 			opacity: model.fopacity
-			source: model.source
-			cache: false
+			visible: width > 0 && height > 0
+			Image {
+				x: model.fx - model.clipx + (model.sdx || 0) * faceRow.prog; y: model.fy - model.clipy + (model.sdy || 0) * faceRow.prog; width: model.fw; height: model.fh
+				source: model.source
+				cache: false
+			}
+		}
+	}
+	// Quick board only: live displays that change on their own (the radar loop) as pictures of their own, above the faces.
+	Repeater {
+		model: layerRows
+		Item {
+			x: model.clipx; y: model.clipy; width: model.clipw; height: model.cliph
+			clip: true
+			opacity: model.lopacity
+			visible: width > 0 && height > 0
+			Image {
+				x: model.lx - model.clipx; y: model.ly - model.clipy; width: model.lw; height: model.lh
+				source: model.source
+				cache: false
+				smooth: true
+			}
 		}
 	}
 	// Quick board only: the board's plain text as vector outlines (Shape, curve renderer), drawn by the GPU above the faces.
@@ -77,6 +140,7 @@ Item {
 			source: model.source
 			cache: false
 			smooth: false
+			onStatusChanged: root.imageStatus(model.id + " " + model.source, status)
 		}
 	}
 }

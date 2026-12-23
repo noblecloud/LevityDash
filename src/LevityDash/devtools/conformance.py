@@ -36,6 +36,7 @@ HERE = Path(__file__).resolve().parent
 REPO = HERE.parent.parent.parent
 CONFORMANCE = REPO / 'docs' / 'design-references' / 'conformance'
 GPU = ('canvas', 'skia')
+QUICK = ('quick', 'quick-moved', 'quick-melt')   # the Qt Quick board: plain, and after text changes, a window resize and moved items
 AMPLIFY = 4
 NOISY = 0.05
 
@@ -102,12 +103,92 @@ def heat(a, b):
 	return QImage(rgb.data, v.shape[1], v.shape[0], v.shape[1] * 4, QImage.Format.Format_RGBA8888).copy()
 
 
+def gooBox(qb, scene):
+	"""The window rect (device pixels) a goo text covers, with its children, or None."""
+	from PySide6.QtCore import QRect
+	ratio = max(1.0, qb.view.devicePixelRatioF())
+	boxes = [i.sceneBoundingRect().united(i.mapRectToScene(i.childrenBoundingRect())) for i in qb.extraTargets()]
+	if not boxes:
+		return None
+	r = boxes[0]
+	for b in boxes[1:]:
+		r = r.united(b)
+	v = qb.view.mapFromScene(r).boundingRect()
+	return QRect(round(v.x() * ratio), round(v.y() * ratio), round(v.width() * ratio), round(v.height() * ratio))
+
+
+def meanDiff(a, b):
+	import numpy as np
+	def arr(img):
+		img = img.convertToFormat(img.Format.Format_RGB32)
+		return np.frombuffer(img.constBits(), np.uint8).reshape(img.height(), img.bytesPerLine() // 4, 4)[:, :img.width(), :3].astype(np.int16)
+	x, y = arr(a), arr(b)
+	h, w = min(x.shape[0], y.shape[0]), min(x.shape[1], y.shape[1])
+	return np.abs(x[:h, :w] - y[:h, :w]).mean()
+
+
+def meltNow(app, scene, pump, result):
+	"""A goo clock mid-melt: change every goo text and take the picture while the transition is still running."""
+	from LevityDash.lib.ui.frontends.PySide.Modules.Displays.Text import Text
+	n = 0
+	for it in [i for i in scene.items() if isinstance(i, Text) and getattr(i, '_gooInk', False)]:
+		clock = getattr(it, 'parent', None)
+		was = it.text
+		if hasattr(clock, 'setTime') and hasattr(clock, 'offsetSeconds'):
+			clock._offset = (clock._offset or 0) + 4 * 3600 + 17 * 60   # the next 'minute change' lands on another time
+			clock.setTime()
+		else:
+			continue
+		n += 1
+		result.setdefault('meltDebug', []).append([was, it.text, type(it).__name__])
+	pump(app, 0.35)
+	result['perturbed'] = f'{n} goo texts changed, picture taken 0.35 s into the melt'
+
+
+def perturb(app, dashboard, scene, window, pump, settleAnimations, result):
+	"""What a live display does between two pictures: values change, the window is resized and goes back, items move."""
+	import random
+	from LevityDash.lib.ui.frontends.PySide.Modules.Displays.Text import Text
+	rnd = random.Random(7)
+	texts = [i for i in scene.items() if isinstance(i, Text) and i.isVisible()]
+	changed = moved = 0
+	for it in texts[::3]:
+		t = getattr(it, 'text', None)
+		if isinstance(t, str) and any(c.isdigit() for c in t):
+			try:
+				it.text = ''.join(str(rnd.randint(0, 9)) if c.isdigit() else c for c in t)
+				changed += 1
+			except Exception:   # noqa: BLE001
+				pass
+	pump(app, 0.5)
+	w, h = window.width(), window.height()
+	window.resize(w + 160, h + 90)
+	pump(app, 1.5)
+	window.resize(w, h)
+	pump(app, 2.0)
+	for it in [i for i in scene.items() if isinstance(i, Text) and i.isVisible() and i.parentItem() is not None][1::4][:12]:
+		try:
+			it.setPos(it.pos().x() + 9, it.pos().y() + 5)
+			moved += 1
+		except TypeError:   # an item with its own setPos (a gauge's tick text)
+			continue
+	pump(app, 1.0)
+	settleAnimations(dashboard)
+	pump(app, 1.0)
+	result['perturbed'] = f'{changed} texts changed, window {w}x{h} -> {w + 160}x{h + 90} -> back, {moved} items moved'
+
+
 def child(args):
 	"""Render one board with one frontend; write PNGs and `<board>-<frontend>.json`."""
 	frontend = args.frontend
+	quick = frontend in QUICK
 	gpu = frontend in GPU
-	os.environ['LEVITY_RENDERER'] = frontend
-	os.environ['QT_QPA_PLATFORM'] = 'xcb' if gpu else 'offscreen'
+	if quick:
+		os.environ['LEVITY_QUICK_BOARD'] = '1'
+		os.environ['LEVITY_GLASS_QUICK'] = '0'
+	else:
+		os.environ['LEVITY_RENDERER'] = frontend
+	os.environ['QT_QPA_PLATFORM'] = 'xcb' if (gpu or quick) else 'offscreen'
 	if args.scale != 1:
 		os.environ['QT_SCALE_FACTOR'] = str(args.scale)
 	from _seed import seedEnvironment
@@ -119,6 +200,7 @@ def child(args):
 	from LevityDash.devtools._boot import boot, pump, render_image, resizeScene, settleAnimations, settleSwitches, shutdown
 
 	board = args.board
+	board_name = board
 	out = Path(args.out)
 	out.mkdir(parents=True, exist_ok=True)
 	from datetime import datetime
@@ -140,7 +222,7 @@ def child(args):
 		scene = dashboard.scene
 		rect = scene.sceneRect()
 		want = parseSize(args.size)
-		if (round(rect.width()), round(rect.height())) != want:
+		if not quick and (round(rect.width()), round(rect.height())) != want:
 			result['error'] = f'scene is {rect.width():.0f}x{rect.height():.0f}, wanted {want[0]}x{want[1]}'
 			return 1
 		# Nothing may move after this point: beams on their own clock, switches, animations, graph plots.
@@ -168,6 +250,77 @@ def child(args):
 		def reference():
 			return render_image(scene, rect, args.scale)
 
+		if quick:
+			from PySide6.QtGui import QImage as _QImage
+			qb = getattr(window, 'quickBoard', None)
+			if qb is None:
+				result['error'] = 'the app did not start the Quick board'
+				return 1
+			pump(app, 2.0)
+			if frontend == 'quick-moved':
+				perturb(app, dashboard, scene, window, pump, settleAnimations, result)
+				rect = scene.sceneRect()
+			if frontend == 'quick-melt':
+				box = gooBox(qb, scene)
+				old = qb.quick.grabWindow().copy(box) if box is not None else None
+				meltNow(app, scene, pump, result)
+				qb._sync()
+				pump(app, 0.1)
+				qb._sync()
+				result['meltFaces'] = {'targets': len(qb.extraTargets()), 'effects': len(qb._effects), 'faces': {k: [round(x, 1) if isinstance(x, float) else x for x in v[:5]] for k, v in qb._faces.items()}, 'rows': [dict((k, (round(v, 1) if isinstance(v, float) else v)) for k, v in r.items()) for r in qb.faceRows.rows], 'dirty': [getattr(e, 'dirty', None) for e in qb._effects.values()]}
+			else:
+				for _ in range(4):
+					pump(app, 0.6)
+					qb._sync()
+				pump(app, 1.0)
+			rect = scene.sceneRect()
+			result['sceneNow'] = f'{rect.width():.0f}x{rect.height():.0f} viewport {view.viewport().width()}x{view.viewport().height()} window {window.width()}x{window.height()} quick {qb.quick.width()}x{qb.quick.height()}'
+			img = qb.quick.grabWindow()
+			# the reference: the same scene, painted whole by QPainter (the capture effects off, so cards paint their content)
+			for effect in list(qb._effects.values()):
+				effect.target.setGraphicsEffect(None)
+			pump(app, 0.5)
+			for it in scene.items():
+				if getattr(it, '_quickSkip', False):
+					it._quickSkip = False   # a live-layer display (the map) paints itself again for this picture
+			scene._quickCapture = True   # the scene paints its ground (sky, gradient, stars) only for the Quick board's own capture
+			try:
+				ref = reference()
+			finally:
+				scene._quickCapture = False
+			if frontend == 'quick-melt' and old is not None:
+				pump(app, 3.0)
+				qb._sync()
+				pump(app, 0.5)
+				new = qb.quick.grabWindow().copy(box)
+				mid = img.copy(box)
+				result['melt'] = {'mid_vs_old': float(meanDiff(mid, old)), 'mid_vs_new': float(meanDiff(mid, new)), 'old_vs_new': float(meanDiff(old, new))}
+			img.setDevicePixelRatio(1.0)
+			ref.setDevicePixelRatio(1.0)
+			w, h = min(img.width(), ref.width()), min(img.height(), ref.height())
+			result['sizeRef'] = f'{ref.width()}x{ref.height()}'
+			result['sizeFrontend'] = f'{img.width()}x{img.height()}'
+			img, ref = img.copy(0, 0, w, h), ref.copy(0, 0, w, h)
+			a, b = arrays(ref, img)
+			result.update(metrics(a, b))
+			result['noise'] = 0.0
+			result['recordMs'] = 0.0
+			result['lossy'] = {}
+			result['missing'] = {}
+			result['moved_marks'] = qb.totals.get('moved_marks')
+			if args.write_ref:
+				ref.save(str(out / f'{board_name}-qpainter.png'))
+			img.save(str(out / f'{board_name}-{frontend}.png'))
+			side = QImage(ref.width() + img.width() + 8, max(ref.height(), img.height()), QImage.Format.Format_RGB32)
+			side.fill(QColor('#888'))
+			p = QPainter(side)
+			p.drawImage(0, 0, ref)
+			p.drawImage(ref.width() + 8, 0, img)
+			p.end()
+			side.save(str(out / f'{board_name}-{frontend}-side.png'))
+			heat(a, b).save(str(out / f'{board_name}-{frontend}-diff.png'))
+			result['ok'] = True
+			return 0
 		if not gpu:
 			a = reference()
 			pump(app, 0.5)
@@ -252,6 +405,9 @@ def runOne(job):
 	env = {**os.environ, 'PYTHONPATH': str(REPO / 'src'), 'LEVITYDASH_CONFIG_DEBUG': '1'}
 	if frontend != 'qpainter':
 		env['QT_QPA_PLATFORM'] = 'xcb'
+	if frontend in QUICK:
+		env.setdefault('QSG_RHI_BACKEND', 'opengl')
+		env['LEVITY_QUICK_BOARD_LOG'] = str(out / f'{board}-{frontend}.qlog')
 	log = out / f'{board}-{frontend}.log'
 	with open(log, 'w') as f:
 		try:
@@ -339,13 +495,13 @@ def main():
 		return subprocess.call(['xvfb-run', '-a', '-s', '-screen 0 2400x1400x24', sys.executable, *sys.argv])
 	a.frontendList = [f.strip() for f in a.frontends.split(',') if f.strip()]
 	for f in a.frontendList:
-		if f != 'qpainter' and f not in GPU:
+		if f != 'qpainter' and f not in GPU and f not in QUICK:
 			ap.error(f'unknown frontend {f}')
 	boards = loadManifest(a.manifest)
 	prefixes = tuple(p for p in (a.only or '').split(',') if p)
 	boards = {k: v for k, v in boards.items() if k.startswith(prefixes)} if prefixes else boards
 	Path(a.out).mkdir(parents=True, exist_ok=True)
-	gpuList = [f for f in a.frontendList if f in GPU]
+	gpuList = [f for f in a.frontendList if f in GPU or f in QUICK]
 	# The reference PNG comes from the first GPU frontend's process (same state as its picture); with none, from a plain run.
 	a.writeRef = {b: gpuList[0] for b in boards} if gpuList else {}
 	jobs = []

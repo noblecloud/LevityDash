@@ -8,6 +8,9 @@ difference image. Under xvfb (llvmpipe) it proves the picture; the numbers that 
 """
 import argparse
 import os
+
+if os.environ.get("LEVITY_BENCH_NOBAKE"):   # the clock colon's orbit bake (330 frames a colon, a worker thread that starts 45 s in) shares the GIL with the GUI thread: off for a clean timing
+	os.environ.setdefault("LEVITY_ORBIT_START_AFTER", "86400")
 import sys
 import time
 from pathlib import Path
@@ -42,6 +45,72 @@ def _installMessageCapture() -> None:
 	qInstallMessageHandler(handler)
 
 
+FRAMES: dict = {}
+
+
+def _frameProbe(quick) -> None:
+	"""While a step moves: the gap between swaps, the GUI thread's blocked time per frame (beforeSynchronizing to afterSynchronizing),
+	the render thread's time (beforeRendering to afterRendering) and what they add up to. Direct connections: the callbacks run on the
+	render thread, so they cost a little GIL time; the numbers are for comparing, not for the absolute ms."""
+	from PySide6.QtCore import Qt
+	state = {'swap': None, 'sync': None, 'render': None}
+	FRAMES.update(gaps=[], sync=[], render=[])
+	D = Qt.ConnectionType.DirectConnection
+
+	def swapped():
+		now = time.perf_counter()
+		moving = bool(MOVING())
+		if state['swap'] is not None and moving and state.get('was'):   # the first swap of a step is not a gap: nothing swaps while the board is still
+			FRAMES['gaps'].append((now - state['swap']) * 1000)
+		state['swap'], state['was'] = now, moving
+	quick.frameSwapped.connect(swapped, D)
+	quick.beforeSynchronizing.connect(lambda: state.__setitem__('sync', time.perf_counter()), D)
+	quick.afterSynchronizing.connect(lambda: MOVING() and state['sync'] and FRAMES['sync'].append((time.perf_counter() - state['sync']) * 1000), D)
+	quick.beforeRendering.connect(lambda: state.__setitem__('render', time.perf_counter()), D)
+	quick.afterRendering.connect(lambda: MOVING() and state['render'] and FRAMES['render'].append((time.perf_counter() - state['render']) * 1000), D)
+
+
+def _paintProbe(window, frames) -> None:
+	"""The QPainter board's frames: each paint event of the view's viewport counts as one (what the screen gets), with the gap between them while a step moves."""
+	from PySide6.QtCore import QEvent, QObject
+	FRAMES.update(gaps=[], sync=[], render=[])
+	state = {'swap': None, 'was': False}
+
+	class Spy(QObject):
+		def eventFilter(self, obj, event):
+			if event.type() == QEvent.Type.Paint:
+				now = time.perf_counter()
+				frames[0] += 1
+				moving = bool(MOVING())
+				if state['swap'] is not None and moving and state['was']:
+					FRAMES['gaps'].append((now - state['swap']) * 1000)
+				state['swap'], state['was'] = now, moving
+			return False
+	spy = Spy(window)
+	window.view.viewport().installEventFilter(spy)
+	window._paintSpy = spy
+
+
+def _rss_mb() -> float:
+	try:
+		import psutil
+		return round(psutil.Process().memory_info().rss / 1048576, 1)
+	except Exception:  # noqa: BLE001
+		import resource
+		return round(resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / 1024, 1)
+
+
+def _spread(values) -> dict:
+	import statistics
+	if not values:
+		return {}
+	v = sorted(values)
+	return {'n': len(v), 'median': round(statistics.median(v), 1), 'p95': round(v[int(len(v) * .95)], 1), 'max': round(v[-1], 1), 'over_25ms': sum(1 for x in v if x > 25), 'over_40ms': sum(1 for x in v if x > 40)}
+
+
+MOVING = lambda: False   # true while a band step is on (set by the band bench): frames are counted over that time only
+
+
 def _phase(app, seconds, frames, label):
 	"""CPU (process and GUI thread), GUI-timer lateness and frames over ``seconds``."""
 	import statistics
@@ -51,15 +120,38 @@ def _phase(app, seconds, frames, label):
 	timer = QTimer()
 	timer.setTimerType(Qt.TimerType.PreciseTimer)
 
+	moved = [0, 0.0, 0]   # frames and seconds while a step moved, frames seen at the last tick
+
 	def tick():
 		now = time.perf_counter()
 		late.append((now - last[0] - 0.004) * 1000)
+		if frames is not None:
+			if MOVING():
+				moved[0] += frames[0] - moved[2]
+				moved[1] += now - last[0]
+			moved[2] = frames[0]
 		last[0] = now
 	timer.timeout.connect(tick)
 	timer.start(4)
+	# a thread beside the GUI thread: when a tick is a quarter second late (50 ms while a step moves) it records where the GUI thread is (what the stall is made of)
+	import sys, threading, traceback
+	stalls, stop = [], threading.Event()
+	main_id = threading.main_thread().ident
+
+	def watch():
+		seen = None
+		while not stop.wait(0.05):
+			behind = time.perf_counter() - last[0]
+			if behind > (0.05 if MOVING() else 0.25) and seen != last[0] and len(stalls) < 14:
+				seen = last[0]
+				frame = sys._current_frames().get(main_id)
+				stalls.append({'at_s': round(time.perf_counter() - wall0, 1), 'late_ms': round(behind * 1000), 'moving': bool(MOVING()),
+					'stack': [f'{f.filename.split("PySide/")[-1].split("LevityDash/")[-1]}:{f.lineno} {f.name}' for f in traceback.extract_stack(frame)[-9:]] if frame else []})
+	threading.Thread(target=watch, daemon=True).start()
 	if frames is not None:
 		frames[0] = 0
 	cpu0, wall0, gui0 = time.process_time(), time.perf_counter(), time.thread_time()
+	rss0 = _rss_mb()
 	per_second = []
 	if frames is None:
 		pump(app, seconds)
@@ -70,6 +162,7 @@ def _phase(app, seconds, frames, label):
 			per_second.append(frames[0] - f0)
 	cpu, wall, gui = time.process_time() - cpu0, time.perf_counter() - wall0, time.thread_time() - gui0
 	timer.stop()
+	stop.set()
 	late.sort()
 	out = {
 		'phase': label, 'seconds': round(wall, 1), 'cpu_pct': round(cpu / wall * 100, 1), 'gui_thread_cpu_pct': round(gui / wall * 100, 1),
@@ -79,6 +172,15 @@ def _phase(app, seconds, frames, label):
 	if frames is not None:
 		out['quick_fps_mean'] = round(sum(per_second) / max(1, len(per_second)), 1)
 		out['quick_fps_per_second'] = per_second
+		out['moving_seconds'] = round(moved[1], 1)
+		out['moving_fps'] = round(moved[0] / moved[1], 1) if moved[1] > 0.5 else None
+	out['rss_mb_start'], out['rss_mb_end'] = rss0, _rss_mb()
+	if FRAMES and label == 'slide':
+		out['frame_gap_ms'], out['gui_sync_ms'], out['render_ms'] = _spread(FRAMES['gaps']), _spread(FRAMES['sync']), _spread(FRAMES['render'])
+		for key in FRAMES:
+			FRAMES[key].clear()
+	if stalls:
+		out['stalls'] = stalls
 	return out
 
 
@@ -89,6 +191,12 @@ def bench(args, app, window, dashboard, w, h) -> int:
 	import json
 	from PySide6.QtCore import QTimer, Qt
 	from LevityDash.devtools._boot import pump, shutdown
+	try:
+		from LevityDash.lib.ui.frontends.PySide.canvas.quickboard import _Log
+	except Exception:  # noqa: BLE001
+		_Log = None
+	mark = (lambda text: _Log.write('bench ' + text)) if _Log is not None else (lambda text: None)
+	mark('start')
 	board = None
 	frames = None
 	if args.mode == 'quick':
@@ -96,16 +204,42 @@ def bench(args, app, window, dashboard, w, h) -> int:
 		assert board is not None, 'the app did not start the Quick board'
 		board.quick.resize(w, h)
 		window.hide()
+		if os.environ.get('LEVITY_BENCH_RESHOW'):
+			# a slow GUI thread and a main window that is shown again at another size, as the boot of a harness does
+			window.resize(w - 200, h - 100)
+			window.show()
+			time.sleep(float(os.environ['LEVITY_BENCH_RESHOW']))
+			pump(app, 1.0)
+			print('RESHOW main visible', window.isVisible(), 'quick', board.quick.width(), board.quick.height(), 'main', window.width(), window.height(), flush=True)
 		frames = [0]
 		board.quick.frameSwapped.connect(lambda: frames.__setitem__(0, frames[0] + 1))
+		_frameProbe(board.quick)
 	else:
 		window.resize(w, h)
+		frames = [0]
+		_paintProbe(window, frames)
 	counts = None
 	if os.environ.get('LEVITY_UPDATE_PROBE'):
 		sys.path.insert(0, '/tmp')
 		import updprobe
 		counts = updprobe.install()
 	pump(app, 6.0)   # settle: first paint, caches, the sky
+	radar = os.environ.get('LEVITY_BENCH_RADAR')   # pin: the radar card stays in the row (as if it rained); drop: it is taken out of the board
+	if radar:
+		from LevityDash.lib.ui.frontends.PySide.Modules.Displays.weathermap.item import WeatherMap
+		for it in [i for i in window.view.scene().items() if isinstance(i, WeatherMap)]:
+			if radar == 'pin':
+				it.hideWhenClear = False
+				parent = it
+				while parent is not None and not hasattr(parent, 'condition'):
+					parent = parent.parentItem()
+				if parent is not None:
+					parent.condition.block(it, False)   # the band hears of it and takes the card back into the ring
+					print('RADAR pinned: card', type(parent).__name__, 'holds', parent.condition.holds, flush=True)
+				it.setVisible(True)
+			elif radar == 'drop':
+				it.setVisible(False)
+		pump(app, 3.0)
 	if board is not None:
 		board.totals.update({k: 0 for k in board.totals})
 	report = {'mode': args.mode, 'qt_platform': os.environ.get('QT_QPA_PLATFORM', ''), 'rhi_backend_env': os.environ.get('QSG_RHI_BACKEND', '(unset)')}
@@ -113,16 +247,91 @@ def bench(args, app, window, dashboard, w, h) -> int:
 		import cProfile, pstats
 		prof = cProfile.Profile()
 		prof.enable()
+		mark('phase idle start')
 		report['idle'] = _phase(app, args.seconds, frames, 'idle')
+		mark('phase idle done')
 		prof.disable()
 		pstats.Stats(prof).sort_stats('tottime').print_stats(14)
+		pstats.Stats(prof).print_callers("QGraphicsScene' objects.*items")
 	else:
+		mark('phase idle start')
 		report['idle'] = _phase(app, args.seconds, frames, 'idle')
+		mark('phase idle done')
 	if board is not None:
 		report['idle']['uploads'] = dict(board.totals)
+		report['idle']['by_card'] = dict(board.__dict__.get('perCard', {}))
+		board.__dict__['perCard'] = {}
 		board.totals.update({k: 0 for k in board.totals})
 	# a card slides left and right (60 Hz) like a band step or a drag
 	scene = window.view.scene()
+	if os.environ.get('LEVITY_BENCH_BAND'):
+		# the real thing: the home band steps (its own animation, or the Quick board's), one step as soon as the last has landed
+		bands = [i for i in scene.items() if type(i).__name__ == 'Band']
+		if bands:
+			band = bands[0]
+			band._dwellTimer.stop()
+			globals()['MOVING'] = lambda: bool(band._stepping)
+			done = [0]
+			started = [0.0, 0.0]
+			dwell = float(os.environ.get('LEVITY_BENCH_DWELL', '0'))   # seconds between steps (the real band waits ~its dwell; 0 = back to back)
+			due = [time.monotonic() + dwell]
+			if dwell:
+				band._dwellTimer.remainingTime = lambda: max(0, int((due[0] - time.monotonic()) * 1000))
+			def stepper():
+				if time.monotonic() < due[0]:
+					return
+				if not band._stepping and band._wanted():
+					due[0] = time.monotonic() + dwell + band._transition
+					started[0] += 1
+					band._advance()
+					if os.environ.get('LEVITY_BENCH_ROWS') and started[0] == 2:
+						def dump():
+							for r in board.cardRows.rows:
+								print('[rows] lens', round(r['cx']), round(r['cy']), round(r['cw']), 'clip', round(r['clipx']), round(r['clipw']), 'sd', r.get('sdx'), r.get('sdur'), r.get('copacity'), flush=True)
+							for r in board.faceRows.rows:
+								print('[rows] face', r['id'], round(r['fx']), round(r['fy']), round(r['fw']), 'clip', round(r['clipx']), round(r['clipw']), 'sd', r.get('sdx'), r.get('sdur'), r.get('fopacity'), flush=True)
+						QTimer.singleShot(150, dump)
+					if os.environ.get('LEVITY_BENCH_SHOTS') and started[0] in (2, 4):   # mid-slide frames, always (a slide lasts ~0.9 s): next to the json, or LEVITY_BENCH_SHOTS=dir
+						folder = os.environ['LEVITY_BENCH_SHOTS']
+						for ms in [int(v) for v in os.environ.get("LEVITY_BENCH_SHOT_MS", "0,250,450,650,900,1500").split(",")]:
+							QTimer.singleShot(ms, lambda ms=ms, n=started[0]: board.quick.grabWindow().save(f"{folder}/slide{n}-{ms:04d}-at{int((time.monotonic() - board.__dict__.get('_slideT0', 0)) * 1000):04d}.png"))
+			kick = QTimer()
+			kick.timeout.connect(stepper)
+			kick.start(200)
+			mark('phase slide start')
+			clock = time.perf_counter()
+			prof = None
+			if os.environ.get('LEVITY_PROFILE') == 'slide':
+				import cProfile
+				prof = cProfile.Profile()
+				prof.enable()
+			report['slide'] = _phase(app, args.seconds, frames, 'slide')
+			if prof is not None:
+				import pstats
+				prof.disable()
+				pstats.Stats(prof).sort_stats('tottime').print_stats(22)
+				pstats.Stats(prof).sort_stats('cumulative').print_stats(30)
+				pstats.Stats(prof).print_callers('texteffect.*make')
+			kick.stop()
+			if board is not None:   # the tiles after the last step: what changed while the pictures moved must have caught up
+				pump(app, 2.0)
+				board._sync()
+				report['stale_after_slides'] = len([b for b in board.verify() if b[0] > 0 and b[1] > 0 and b[4] > 40])
+			report['slide']['slides'] = {'steps_started': int(started[0]), 'seconds': round(time.perf_counter() - clock, 2), 'transition_s': band._transition, 'quick_slides': board.totals.get('slides') if board is not None else None, 'band': band.name if hasattr(band, 'name') else ''}
+			if board is not None:
+				report['slide']['uploads'] = dict(board.totals)
+				report['slide']['by_card'] = dict(board.__dict__.get('perCard', {}))
+				report['quick'] = board.describe()
+			print('BENCH', json.dumps(report), flush=True)
+			try:
+				from LevityDash.lib.ui.frontends.PySide.Modules.Containers.Band import Band
+				report['slide_fallbacks'] = dict(Band.slideFallbacks)
+			except Exception:  # noqa: BLE001
+				pass
+			if args.out_json:
+				Path(args.out_json).write_text(json.dumps(report, indent=1))
+			shutdown(dashboard)
+			os._exit(0)
 	borders = [b for b in list(getattr(scene, '_glassBorders', ()) or ()) if b.scene() is scene]
 	if borders:
 		panel = borders[0].parentItem()
@@ -130,21 +339,33 @@ def bench(args, app, window, dashboard, w, h) -> int:
 		clock = time.perf_counter()
 		mover = QTimer()
 		mover.setTimerType(Qt.TimerType.PreciseTimer)
-		mover.timeout.connect(lambda: panel.setPos(base.x() + 60 * (1 + __import__('math').sin((time.perf_counter() - clock) * 2.6)) / 2, base.y()))
+		steps = [0]
+
+		def step():
+			steps[0] += 1
+			panel.setPos(base.x() + 60 * (1 + __import__('math').sin((time.perf_counter() - clock) * 2.6)) / 2, base.y())
+		mover.timeout.connect(step)
 		mover.start(16)
 		if os.environ.get('LEVITY_PROFILE') == 'slide':
 			import cProfile, pstats
 			prof = cProfile.Profile()
 			prof.enable()
+			mark('phase slide start')
 			report['slide'] = _phase(app, args.seconds, frames, 'slide')
+			mark('phase slide done')
 			prof.disable()
 			pstats.Stats(prof).sort_stats('tottime').print_stats(18)
 		else:
+			mark('phase slide start')
 			report['slide'] = _phase(app, args.seconds, frames, 'slide')
+			mark('phase slide done')
 		mover.stop()
 		panel.setPos(base)
+		took = time.perf_counter() - clock
+		report['slide']['slides'] = {'steps': steps[0], 'seconds': round(took, 2), 'steps_per_s': round(steps[0] / took, 1), 'wanted_per_s': 62.5, 'travel_px': 60, 'card': type(panel).__name__ + ':' + str(getattr(panel, 'name', '') or '')[:20]}
 		if board is not None:
 			report['slide']['uploads'] = dict(board.totals)
+			report['slide']['by_card'] = dict(board.__dict__.get('perCard', {}))
 	if board is not None:
 		report['quick'] = board.describe()
 	report['qt_messages'] = sorted(set(_MESSAGES))[:40]
@@ -154,7 +375,9 @@ def bench(args, app, window, dashboard, w, h) -> int:
 	print('BENCH', json.dumps(report), flush=True)
 	if args.out_json:
 		Path(args.out_json).write_text(json.dumps(report, indent=1))
+	mark('report written, shutting down')
 	shutdown(dashboard)
+	mark('shutdown returned')
 	sys.stdout.flush()
 	sys.stderr.flush()
 	os._exit(0)   # plugin threads keep a finished run alive; this is a bench, not the app
@@ -176,6 +399,10 @@ def main() -> int:
 	if args.mode == 'quick':
 		args.app = True
 
+	if args.mode == 'quick' and not os.environ.get('LEVITY_QUICK_BOARD_LOG'):
+		# a log that reaches the disk as the run goes, so a run that hangs still says how far it got (read at import time)
+		os.environ['LEVITY_QUICK_BOARD_LOG'] = (args.out_json or str(Path(args.out) / 'quick')) + '.log'
+		print('quick-board log:', os.environ['LEVITY_QUICK_BOARD_LOG'], flush=True)
 	from PySide6.QtCore import Qt   # noqa: F401 (bench uses it too)
 	from LevityDash.devtools._boot import boot, pump, render_image, shutdown
 	w, h = (int(v) for v in args.size.lower().split('x'))
@@ -200,6 +427,16 @@ def main() -> int:
 		window.quickGlass = board
 		board.bind()
 	pump(app, args.seconds)
+	if os.environ.get('LEVITY_RESIZE_TO'):
+		# the window grows after start-up, as lev's does (946x591 -> 1440x790)
+		nw, nh = (int(v) for v in os.environ['LEVITY_RESIZE_TO'].lower().split('x'))
+		window.resize(nw, nh)   # what lev does: the main window is resized and the Quick window follows
+		window.show()
+		pump(app, 1.0)
+		print('after window.resize: window', window.width(), window.height(), 'view', window.view.viewport().width(), window.view.viewport().height(), 'quick', board.quick.width(), board.quick.height(), flush=True)
+		board.quick.resize(nw, nh)
+		pump(app, args.seconds)
+		print('RESIZED quick', board.quick.width(), board.quick.height(), 'view', window.view.viewport().width(), window.view.viewport().height(), 'window', window.width(), window.height(), 'visibility', board.quick.visibility(), 'screen', board.quick.screen().availableGeometry().getRect(), flush=True)
 	if os.environ.get('LEVITY_TEXT_DIAG'):
 		from LevityDash.lib.ui.frontends.PySide.Modules.Displays.Text import Text
 		for it, rec in board._text.items():
@@ -225,6 +462,182 @@ def main() -> int:
 			QApplication.sendEvent(board.quick, QMouseEvent(kind, pos, board.quick.mapToGlobal(pos.toPoint()), Qt.MouseButton.LeftButton, buttons, Qt.KeyboardModifier.NoModifier))
 			pump(app, 0.2)
 		print('input forwarded to the view:', seen)
+	if os.environ.get('LEVITY_INPUT_TEST') and board is not None:
+		# what someone at the board does: drag the drawer handle, swipe the band with the trackpad, hover for a tooltip
+		from PySide6.QtCore import QEvent, QPoint, QPointF, Qt
+		from PySide6.QtGui import QMouseEvent, QWheelEvent
+		from PySide6.QtWidgets import QApplication, QToolTip
+		quick = board.quick
+
+		def toQuick(scenePoint):
+			return QPointF(window.view.mapFromScene(scenePoint))
+
+		def mouse(kind, pos, down=True):
+			QApplication.sendEvent(quick, QMouseEvent(kind, pos, quick.mapToGlobal(pos.toPoint()), Qt.MouseButton.LeftButton, Qt.MouseButton.LeftButton if down else Qt.MouseButton.NoButton, Qt.KeyboardModifier.NoModifier))
+		handles = [i for i in scene.items() if type(i).__name__ == 'DrawerHandle']
+		for handle in handles:
+			start = toQuick(handle.sceneBoundingRect().center())
+			before = handle.pos()
+			mouse(QEvent.Type.MouseButtonPress, start)
+			for k in range(1, 9):
+				mouse(QEvent.Type.MouseMove, start - QPointF(0, 30 * k))
+				pump(app, 0.03)
+			mouse(QEvent.Type.MouseButtonRelease, start - QPointF(0, 240), False)
+			pump(app, 0.6)
+			print('INPUT drawer handle moved', (handle.pos() - before).toTuple(), 'drawer visible', [type(i).__name__ for i in scene.items() if type(i).__name__ == 'PanelDrawer' and i.isVisible()], flush=True)
+		bands = [i for i in scene.items() if type(i).__name__ == 'Band']
+		for band in bands[:1]:
+			band._dwellTimer.stop()
+			centre = toQuick(band.sceneBoundingRect().center())
+			before = band._position
+			for phase, dx in ((Qt.ScrollPhase.ScrollBegin, 0), *[(Qt.ScrollPhase.ScrollUpdate, -40)] * 6, (Qt.ScrollPhase.ScrollEnd, 0)):
+				QApplication.sendEvent(quick, QWheelEvent(centre, quick.mapToGlobal(centre.toPoint()), QPoint(dx, 0), QPoint(dx * 2, 0), Qt.MouseButton.NoButton, Qt.KeyboardModifier.NoModifier, phase, False))
+				pump(app, 0.03)
+			pump(app, 2.0)
+			print('INPUT band swipe: position', before, '->', band._position, 'stepping', band._stepping, flush=True)
+		tips = [i for i in scene.items() if i.isVisible() and i.toolTip() and i.sceneBoundingRect().width() > 20]
+		print('INPUT items with a tooltip:', len(tips), [(type(i).__name__, i.toolTip()[:30]) for i in tips[:3]], flush=True)
+		for item in tips[:1]:
+			pos = toQuick(item.sceneBoundingRect().center())
+			QApplication.sendEvent(quick, QMouseEvent(QEvent.Type.MouseMove, pos, quick.mapToGlobal(pos.toPoint()), Qt.MouseButton.NoButton, Qt.MouseButton.NoButton, Qt.KeyboardModifier.NoModifier))
+			pump(app, 1.5)
+			print('INPUT tooltip showing:', QToolTip.isVisible(), repr(QToolTip.text())[:40], flush=True)
+	if os.environ.get('LEVITY_THEME_TEST') and board is not None:
+		# a theme change reloads the dashboard (new items, new scene content): the tiles must follow, with no cell left from the old look
+		import numpy as np
+		def mean():
+			image = board.quick.grabWindow().convertToFormat(__import__('PySide6.QtGui', fromlist=['QImage']).QImage.Format.Format_RGB888)
+			return np.frombuffer(image.constBits(), np.uint8).reshape(image.height(), image.bytesPerLine())[:, :image.width() * 3].mean()
+		print('THEME before', round(mean(), 1), flush=True)
+		for name in os.environ['LEVITY_THEME_TEST'].split(','):
+			ok = scene.base.setTheme(name)
+			if not ok:   # the file is outside saves/dashboards or cannot be written here: the menu then picks for this run only
+				from LevityDash.lib.ui.colors import theme as _theme
+				_theme.set_override(name)
+				scene.base.reload()
+			pump(app, 4.0)
+			board._sync()
+			bad = [b for b in board.verify() if b[0] > 0 and b[1] > 0 and b[4] > 40]
+			board.quick.grabWindow().save(f'/tmp/theme-{name}.png')
+			print('THEME', name, 'set', ok, 'mean', round(mean(), 1), 'stale cells', len(bad), bad[:4], 'cards', len(board.cardRows.rows), 'tiles', len(board._tiles), flush=True)
+	if os.environ.get('LEVITY_MOVE_TEST'):
+		# items that move: each of a few texts is shifted, and the retained tiles must show the old place empty again
+		from LevityDash.lib.ui.frontends.PySide.Modules.Displays.Text import Text
+		movers = [it for it in scene.items() if isinstance(it, Text) and it.isVisible() and it.parentItem() is not None and it.sceneBoundingRect().width() > 60 and type(it).__name__ in ('Text', 'ValueLabelTextBox')][:6]
+		for it in movers:
+			it.setPos(it.pos().x() + 37, it.pos().y() + 11)
+		pump(app, 1.5)
+		board._sync()
+		bad = [b for b in board.verify() if b[0] > 0 and b[1] > 0 and b[4] > 40]
+		print('moved_marks', board.totals.get('moved_marks'), 'ms_remember', round(board.totals.get('ms_remember', 0)), flush=True)
+		print('MOVE', len(movers), 'moved;', len(bad), 'cells stale', bad[:12], flush=True)
+		for it in movers:
+			print('   MOVER', type(it).__name__, repr(str(it.text))[:20], [round(v) for v in it.sceneBoundingRect().getRect()], 'eff', it.graphicsEffect(), 'cache', it.cacheMode(), 'tracked', id(it) in board.__dict__.get('_bounds', {}), flush=True)
+		for cell in bad[:4]:
+			pt = window.view.mapToScene(int(cell[0] + 8), int(cell[1] + 8))
+			print('   STALE', cell[:4], [type(i).__name__ + ':' + str(getattr(i, 'text', '') or getattr(i, 'name', ''))[:20] for i in scene.items(pt)[:6]], flush=True)
+	if os.environ.get('LEVITY_VERIFY_LOOP'):
+		# flush what is pending, then compare at once (no event pumping in between): a difference is a place the board did not repaint
+		end = time.monotonic() + float(os.environ['LEVITY_VERIFY_LOOP'])
+		n = 0
+		from PySide6.QtWidgets import QApplication as _QA
+		while time.monotonic() < end:
+			if os.environ.get('LEVITY_VERIFY_CHURN') and n % 2 == 0:
+				# values that change, as live data does: every text with a change animation takes other digits
+				import random
+				from LevityDash.lib.ui.frontends.PySide.Modules.Displays.Text import Text
+				changed = 0
+				for it in list(scene.items()):
+					if isinstance(it, Text) and it.isVisible() and it._effectiveChange() is not None:
+						t = it.text
+						if isinstance(t, str) and any(c.isdigit() for c in t):
+							try:
+								it.text = ''.join(str(random.randint(0, 9)) if c.isdigit() else c for c in t)
+								changed += 1
+							except Exception as e:   # noqa: BLE001
+								print('churn failed', type(e).__name__, e)
+								break
+				print('CHURN', changed, flush=True)
+			pump(app, 1.0)
+			board._sync()
+			bad = [b for b in board.verify() if b[0] > 0 and b[1] > 0 and b[4] > 40]
+			n += 1
+			print('LOOP', n, len(bad), bad[:12], flush=True)
+			if bad and os.environ.get('LEVITY_VERIFY_ITEMS'):
+				from PySide6.QtCore import QPointF as _P
+				for cell in bad[:6]:
+					pt = window.view.mapToScene(int(cell[0] + 8), int(cell[1] + 8))
+					names = [type(i).__name__ + ':' + str(getattr(i, 'key', '') or getattr(i, 'text', '') or getattr(i, 'name', ''))[:24] + ('+fx' if i.graphicsEffect() is not None else '') for i in scene.items(pt)[:5]]
+					print('   STALE', cell[:4], names, flush=True)
+			if bad and os.environ.get('LEVITY_VERIFY_DUMP'):
+				pass
+	if os.environ.get('LEVITY_VERIFY'):
+		bad = board.verify()
+		print('VERIFY', len(bad), 'cells differ from a fresh paint:', bad[:30], flush=True)
+		for area in ((440, 20, 110, 90), (700, 20, 120, 60), (60, 100, 200, 80)):
+			from PySide6.QtCore import QRect
+			board._markView(QRect(*area))
+			board.update()
+			pump(app, 1.0)
+		bad = board.verify()
+		print('VERIFY2 after small blocks', len(bad), [b for b in bad if b[1] > 0][:40], flush=True)
+		if os.environ.get('LEVITY_VERIFY') == 'slide':
+			pass
+	if os.environ.get('LEVITY_DIAG_FACES'):
+		for row in sorted(board.cards(), key=lambda r: r['cx']):
+			panel = row['_border'].parentItem()
+			print('CARD', type(panel).__name__, 'rect', [round(v) for v in (row['cx'], row['cy'], row['cw'], row['ch'])], 'panel bound', [round(v) for v in panel.boundingRect().getRect()], 'with children', [round(v) for v in panel.childrenBoundingRect().getRect()])
+			def walk(item, depth=0):
+				for c in item.childItems():
+					r = c.mapRectToItem(panel, c.boundingRect().united(c.childrenBoundingRect()))
+					if r.width() > panel.boundingRect().width() * 1.15 or r.x() < -20:
+						print('   WIDE', '  ' * depth, type(c).__name__, getattr(c, 'name', ''), [round(v) for v in r.getRect()], 'visible', c.isVisible(), 'op', c.opacity())
+						if depth < 3:
+							walk(c, depth + 1)
+			walk(panel)
+	if os.environ.get('LEVITY_SHIFT_LAST'):
+		# the last glass card pushed out of its band by this many px: lens and content must be cut at the band's edge
+		rows = sorted(board.cards(), key=lambda r: r['cx'])
+		print('CARDS', len(rows), len(getattr(scene, '_glassBorders', ()) or ()), len(board.cardRows.rows), flush=True)
+		panel = rows[-1]['_border'].parentItem()
+		panel.setPos(panel.pos().x() + float(os.environ['LEVITY_SHIFT_LAST']), panel.pos().y())
+		pump(app, 2.0)
+	if os.environ.get('LEVITY_FACE_REPORT'):
+		for c in sorted(board.cards(), key=lambda r: r['cx']):
+			print('CARDROW', [round(c[k]) for k in ('cx', 'cy', 'cw', 'ch', 'clipx', 'clipy', 'clipw', 'cliph')], flush=True)
+		for f in sorted(board.faceList(), key=lambda r: r['fx']):
+			print('FACEROW', f['id'][-5:], [round(f[k]) for k in ('fx', 'fy', 'fw', 'fh', 'clipx', 'clipy', 'clipw', 'cliph')], 'op', f['fopacity'], flush=True)
+	if os.environ.get('LEVITY_FREEZE_BAND'):
+		for it in list(scene.items()):
+			if type(it).__name__ == 'Band':
+				for name in ('_dwellTimer', '_preTimer', '_frameTimer', '_swipeTimer'):
+					getattr(it, name).stop()
+		pump(app, 3.0)
+		board._sync()
+		pump(app, 1.0)
+	if os.environ.get('LEVITY_RECAPTURE'):
+		shot0 = board.quick.grabWindow()
+		shot0.save(str(out / 'before-recapture.png'))
+		for e in board._effects.values():
+			e.dirty = True
+		board._allDirty = True
+		board.update()
+		pump(app, 3.0)
+	if os.environ.get('LEVITY_REF_PNG'):
+		# the same board by the old route: the scene painted whole, cards and all (the capture effects off, so cards paint their content)
+		for e in list(board._effects.values()):
+			e.target.setGraphicsEffect(None)
+		pump(app, 0.5)
+		from PySide6.QtGui import QImage as _QI, QPainter as _QP
+		vp = window.view.viewport().rect()
+		ratio = max(1.0, window.view.devicePixelRatioF())
+		ref = _QI(round(vp.width() * ratio), round(vp.height() * ratio), _QI.Format.Format_ARGB32_Premultiplied)
+		ref.setDevicePixelRatio(ratio)
+		ref.fill(0)
+		pp = _QP(ref)
+		window.view.render(pp) if False else scene.render(pp)
+		pp.end()
+		ref.save(os.environ['LEVITY_REF_PNG'])
 	shot = board.quick.grabWindow()
 	shot.save(str(out / 'quick.png'))
 	print('quick window', shot.width(), 'x', shot.height(), 'tiles', len(board._tiles), 'faces', len(board._faces), 'cards', len(board.cardRows.rows))

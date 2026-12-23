@@ -1,0 +1,63 @@
+# Steady snow on a north-east wind, about 3 pm in December: 21 F, everything frozen.
+#
+# For the frost (`glass: {ice: auto}`) and the falling snow (`[Sky] precipitation = auto`).
+# How a scenario reads is in src/LevityDash/lib/plugins/builtin/Fixture.py.
+# The snowfall key is `environment.precipitation.show`, and as Open-Meteo sends it the number is cm an hour, whatever the unit says.
+name: snowy-day
+description: Steady snow, 1.5 cm an hour. 21 F, overcast, north-east wind 14 mph.
+keys:
+  environment.temperature.temperature:
+    value: 21
+    unit: f
+    series: [27, 26, 26, 25, 24, 23, 22, 22, 22, 23, 23, 22, 22, 21, 21, 21, 20, 19, 18, 17, 17, 16, 15, 15]
+  environment.temperature.feelsLike:
+    value: 9
+    unit: f
+    series: [17, 16, 16, 15, 13, 12, 11, 11, 11, 12, 12, 11, 10, 9, 9, 9, 8, 7, 6, 5, 5, 4, 3, 3]
+  environment.temperature.dewpoint:
+    value: 18
+    unit: f
+  environment.temperature.high:
+    value: 27
+    unit: f
+  environment.temperature.low:
+    value: 15
+    unit: f
+  environment.humidity.humidity:
+    value: 88
+    unit: '%'
+    series: [84, 85, 85, 86, 86, 87, 88, 88, 89, 89, 88, 88, 88, 88, 88, 88, 89, 90, 90, 91, 91, 90, 90, 89]
+  environment.pressure.pressure:
+    value: 1004
+    unit: hPa
+    series: [1012, 1012, 1011, 1011, 1010, 1010, 1009, 1008, 1008, 1007, 1006, 1006, 1005, 1004, 1004, 1004, 1003, 1003, 1003, 1004, 1004, 1005, 1005, 1006]
+  environment.wind.speed.speed:
+    value: 14
+    unit: [mi, hr]
+    type: wind
+    series: [6, 6, 7, 7, 8, 9, 10, 10, 11, 12, 12, 13, 13, 14, 14, 14, 15, 15, 14, 13, 12, 11, 10, 9]
+  environment.wind.speed.gust:
+    value: 27
+    unit: [mi, hr]
+    type: wind
+  environment.wind.direction.direction:
+    value: 45
+    unit: º
+    type: direction
+  environment.clouds.cover.cover:
+    value: 100
+    unit: '%c'
+    type: cloudcover
+  environment.precipitation.precipitation:
+    value: 2.1
+    unit: [mm, hr]
+    type: precipitationHourly
+  environment.light.uvi:
+    value: 0
+    unit: uvi
+    type: index
+    title: UV Index
+  environment.precipitation.show:
+    value: 1.5
+    unit: [mm, hr]
+    type: precipitationHourly
