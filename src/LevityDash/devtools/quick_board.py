@@ -424,6 +424,64 @@ def main() -> int:
 			QApplication.sendEvent(board.quick, QMouseEvent(kind, pos, board.quick.mapToGlobal(pos.toPoint()), Qt.MouseButton.LeftButton, buttons, Qt.KeyboardModifier.NoModifier))
 			pump(app, 0.2)
 		print('input forwarded to the view:', seen)
+	if os.environ.get('LEVITY_INPUT_TEST') and board is not None:
+		# what someone at the board does: drag the drawer handle, swipe the band with the trackpad, hover for a tooltip
+		from PySide6.QtCore import QEvent, QPoint, QPointF, Qt
+		from PySide6.QtGui import QMouseEvent, QWheelEvent
+		from PySide6.QtWidgets import QApplication, QToolTip
+		quick = board.quick
+
+		def toQuick(scenePoint):
+			return QPointF(window.view.mapFromScene(scenePoint))
+
+		def mouse(kind, pos, down=True):
+			QApplication.sendEvent(quick, QMouseEvent(kind, pos, quick.mapToGlobal(pos.toPoint()), Qt.MouseButton.LeftButton, Qt.MouseButton.LeftButton if down else Qt.MouseButton.NoButton, Qt.KeyboardModifier.NoModifier))
+		handles = [i for i in scene.items() if type(i).__name__ == 'DrawerHandle']
+		for handle in handles:
+			start = toQuick(handle.sceneBoundingRect().center())
+			before = handle.pos()
+			mouse(QEvent.Type.MouseButtonPress, start)
+			for k in range(1, 9):
+				mouse(QEvent.Type.MouseMove, start - QPointF(0, 30 * k))
+				pump(app, 0.03)
+			mouse(QEvent.Type.MouseButtonRelease, start - QPointF(0, 240), False)
+			pump(app, 0.6)
+			print('INPUT drawer handle moved', (handle.pos() - before).toTuple(), 'drawer visible', [type(i).__name__ for i in scene.items() if type(i).__name__ == 'PanelDrawer' and i.isVisible()], flush=True)
+		bands = [i for i in scene.items() if type(i).__name__ == 'Band']
+		for band in bands[:1]:
+			band._dwellTimer.stop()
+			centre = toQuick(band.sceneBoundingRect().center())
+			before = band._position
+			for phase, dx in ((Qt.ScrollPhase.ScrollBegin, 0), *[(Qt.ScrollPhase.ScrollUpdate, -40)] * 6, (Qt.ScrollPhase.ScrollEnd, 0)):
+				QApplication.sendEvent(quick, QWheelEvent(centre, quick.mapToGlobal(centre.toPoint()), QPoint(dx, 0), QPoint(dx * 2, 0), Qt.MouseButton.NoButton, Qt.KeyboardModifier.NoModifier, phase, False))
+				pump(app, 0.03)
+			pump(app, 2.0)
+			print('INPUT band swipe: position', before, '->', band._position, 'stepping', band._stepping, flush=True)
+		tips = [i for i in scene.items() if i.isVisible() and i.toolTip() and i.sceneBoundingRect().width() > 20]
+		print('INPUT items with a tooltip:', len(tips), [(type(i).__name__, i.toolTip()[:30]) for i in tips[:3]], flush=True)
+		for item in tips[:1]:
+			pos = toQuick(item.sceneBoundingRect().center())
+			QApplication.sendEvent(quick, QMouseEvent(QEvent.Type.MouseMove, pos, quick.mapToGlobal(pos.toPoint()), Qt.MouseButton.NoButton, Qt.MouseButton.NoButton, Qt.KeyboardModifier.NoModifier))
+			pump(app, 1.5)
+			print('INPUT tooltip showing:', QToolTip.isVisible(), repr(QToolTip.text())[:40], flush=True)
+	if os.environ.get('LEVITY_THEME_TEST') and board is not None:
+		# a theme change reloads the dashboard (new items, new scene content): the tiles must follow, with no cell left from the old look
+		import numpy as np
+		def mean():
+			image = board.quick.grabWindow().convertToFormat(__import__('PySide6.QtGui', fromlist=['QImage']).QImage.Format.Format_RGB888)
+			return np.frombuffer(image.constBits(), np.uint8).reshape(image.height(), image.bytesPerLine())[:, :image.width() * 3].mean()
+		print('THEME before', round(mean(), 1), flush=True)
+		for name in os.environ['LEVITY_THEME_TEST'].split(','):
+			ok = scene.base.setTheme(name)
+			if not ok:   # the file is outside saves/dashboards or cannot be written here: the menu then picks for this run only
+				from LevityDash.lib.ui.colors import theme as _theme
+				_theme.set_override(name)
+				scene.base.reload()
+			pump(app, 4.0)
+			board._sync()
+			bad = [b for b in board.verify() if b[0] > 0 and b[1] > 0 and b[4] > 40]
+			board.quick.grabWindow().save(f'/tmp/theme-{name}.png')
+			print('THEME', name, 'set', ok, 'mean', round(mean(), 1), 'stale cells', len(bad), bad[:4], 'cards', len(board.cardRows.rows), 'tiles', len(board._tiles), flush=True)
 	if os.environ.get('LEVITY_MOVE_TEST'):
 		# items that move: each of a few texts is shifted, and the retained tiles must show the old place empty again
 		from LevityDash.lib.ui.frontends.PySide.Modules.Displays.Text import Text

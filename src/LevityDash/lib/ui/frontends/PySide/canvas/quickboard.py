@@ -260,15 +260,54 @@ class _HostView(QQuickView):
 		QApplication.sendEvent(vp, ev)
 		event.accept()
 
-	def mousePressEvent(self, e): self._mouse(e, QEvent.Type.MouseButtonPress)
+	def _tipLater(self, pos, still: bool) -> None:
+		"""Tooltips: Qt makes them from real hovers over a widget, and the hidden view never gets one, so after the pointer rests 600 ms
+		the item under it that has a tooltip shows it."""
+		from PySide6.QtWidgets import QToolTip
+		timer = self.__dict__.get('_tipTimer')
+		if timer is None:
+			timer = self._tipTimer = QTimer()
+			timer.setSingleShot(True)
+			timer.timeout.connect(self._tipShow)
+		self._tipPos = pos
+		timer.stop()
+		if not still:
+			QToolTip.hideText()
+			return
+		timer.start(600)
+
+	def _tipShow(self) -> None:
+		from PySide6.QtWidgets import QToolTip
+		vp = self._viewport()
+		if vp is None or self.host is None:
+			return
+		try:
+			view = self.host.view
+			for item in view.scene().items(view.mapToScene(self._tipPos.toPoint())):
+				tip = item.toolTip()
+				if tip:
+					QToolTip.showText(self.mapToGlobal(self._tipPos.toPoint()), tip)
+					return
+			QToolTip.hideText()
+		except RuntimeError:
+			pass
+
+	def mousePressEvent(self, e):
+		self._tipLater(e.position(), False)
+		self._mouse(e, QEvent.Type.MouseButtonPress)
+
 	def mouseReleaseEvent(self, e): self._mouse(e, QEvent.Type.MouseButtonRelease)
-	def mouseMoveEvent(self, e): self._mouse(e, QEvent.Type.MouseMove)
+
+	def mouseMoveEvent(self, e):
+		self._tipLater(e.position(), not e.buttons())
+		self._mouse(e, QEvent.Type.MouseMove)
 	def mouseDoubleClickEvent(self, e): self._mouse(e, QEvent.Type.MouseButtonDblClick)
 
 	def wheelEvent(self, e):
 		vp = self._viewport()
 		if vp is None:
 			return
+		self._tipLater(e.position(), False)
 		QApplication.sendEvent(vp, QWheelEvent(e.position(), e.globalPosition(), e.pixelDelta(), e.angleDelta(), e.buttons(), e.modifiers(), e.phase(), e.inverted(), e.source()))
 		e.accept()
 
