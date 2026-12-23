@@ -51,3 +51,5 @@ To check how clear the ice is, set `card: false` in `spike.qml` and `behind` to 
 
 `python playground.py` opens a window with the live number and a control for everything here, for ice and lava: font, damage, look, angle and ground. It needs
 PySide6, numpy and scipy, not the app. `rim` in `Ice.qml` is how white and solid the edges are.
+
+Place `Ice` and `Lava` on whole pixels (x, y, width and height): `Ice` keeps its finished picture, and between pixels everything behind it lands one pixel off.

@@ -49,7 +49,7 @@ Item {
 				readonly property real cell: root.width / across
 				readonly property real cellY: root.height / Math.ceil(root.count / across)
 				width: cell * 0.88; height: Math.min(cellY * 0.84, width * 0.62)
-				x: (index % across + 0.5) * cell - width / 2; y: (Math.floor(index / across) + 0.5) * cellY - height / 2
+				x: Math.round((index % across + 0.5) * cell - width / 2); y: Math.round((Math.floor(index / across) + 0.5) * cellY - height / 2)
 				Rectangle { anchors.fill: parent; radius: height * 0.04; color: root.behind == "" ? "#3a3a46" : "#283a3a46"; border.color: "#4c4c58" }
 				Canvas {   // a small graph behind the number, for the hot air to bend
 					anchors.fill: parent
@@ -64,8 +64,8 @@ Item {
 			readonly property int across: root.count > 1 ? 2 : 1
 			readonly property real cell: root.width / across
 			readonly property real cellY: root.height / Math.ceil(root.count / across)
-			width: Math.min(cell * 1.0, cellY * 1.0 * 2.5 / 1.7); height: width * 1.7 / 2.5
-			x: (index % across + 0.5) * cell - width / 2; y: (Math.floor(index / across) + 0.5) * cellY - height / 2
+			width: Math.round(Math.min(cell, cellY * 2.5 / 1.7)); height: Math.round(width * 1.7 / 2.5)   // whole pixels, or a kept picture sits one off
+			x: Math.round((index % across + 0.5) * cell - width / 2); y: Math.round((Math.floor(index / across) + 0.5) * cellY - height / 2)
 			floor: (0.5 + Math.min(cellY * 0.84, cell * 0.88 * 0.62) / 2 / height) * 1.7
 			readonly property var value: root.values[index % root.values.length]
 			readonly property var none: [-9, 0]
@@ -79,8 +79,8 @@ Item {
 			readonly property int across: root.count > 1 ? 2 : 1
 			readonly property real cell: root.width / across
 			readonly property real cellY: root.height / Math.ceil(root.count / across)
-			width: Math.min(cell * 1.0, cellY * 1.0 * 2.5 / 1.7); height: width * 1.7 / 2.5
-			x: (index % across + 0.5) * cell - width / 2; y: (Math.floor(index / across) + 0.5) * cellY - height / 2
+			width: Math.round(Math.min(cell, cellY * 2.5 / 1.7)); height: Math.round(width * 1.7 / 2.5)   // whole pixels, or a kept picture sits one off
+			x: Math.round((index % across + 0.5) * cell - width / 2); y: Math.round((Math.floor(index / across) + 0.5) * cellY - height / 2)
 			groundItem: scene; baked: root.iceValues.length ? root.iceValues[index % root.iceValues.length] : root.iceBaked; frost: root.frost; pale: root.pale; clear: root.clear; ferns: root.ferns; cracks: root.cracks; veins: root.veins; powder: root.powder; rim: root.rim; wet: root.wet; bevel: root.bevel; gloss: root.gloss; shade: root.shade; deep: root.deep
 		}
 	}
