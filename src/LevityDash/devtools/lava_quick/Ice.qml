@@ -11,7 +11,7 @@ ShaderEffect {
 	property real pale: 1                   // 0 deep blue .. 1 light blue
 	property real clear: 1                  // 0 cloudy .. 1 like glass: what is behind shows through, bent by the front, the back and the sides
 	property real veins: 1                  // 0..1, white that grows in from the edges as fur and branching roots, for clear ice
-	property real powder: 0.6               // 0..1, dry white frost that has settled on it, mostly on what faces up and along the edges
+	property real powder: 0.5               // 0..1, dry white frost that has settled on it, mostly on what faces up and along the edges
 	property real bend: 0.050
 	property vector2d deep: Qt.vector2d(0, 0.058)      // how far, and which way on the screen, the back of the block lies: down shows its underside, up and to the right its top and right side
 	property color edgeColour: "#e4f4ff"

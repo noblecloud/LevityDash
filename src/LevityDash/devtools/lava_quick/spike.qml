@@ -12,7 +12,7 @@ Item {
 	property real ferns: 0
 	property real cracks: 1
 	property real veins: 1
-	property real powder: 0.6
+	property real powder: 0.5
 	property bool card: true                // the card and the graph lines behind each number
 	property url behind: ""                 // a picture for the background
 	property vector2d deep: Qt.vector2d(0, 0.058)   // of the ice, see Ice.qml

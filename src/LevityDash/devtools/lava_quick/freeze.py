@@ -37,7 +37,7 @@ def _inside(polygon, at, x, y):
 	return np.max([(x - at[0]) * s[0] + (y - at[1]) * s[1] - f for s, f in zip(sides, far)], 0)
 
 
-def chip(field, amount=1.0, seed=3) -> tuple[np.ndarray, list]:
+def chip(field, amount=1.0, seed=3, size=1.0) -> tuple[np.ndarray, list]:
 	"""The outline with chips bitten out, mostly at its corners, and the broken faces they leave: (where, polygon, out, size)."""
 	rng = np.random.default_rng(seed)
 	rim, out, around = _rim(field)
@@ -45,9 +45,9 @@ def chip(field, amount=1.0, seed=3) -> tuple[np.ndarray, list]:
 	weight = corner / max(corner.max(), 1e-6) + 0.06
 	y, x = np.mgrid[0:HEIGHT, 0:WIDTH].astype(np.float32) / R + 0.5 / R
 	field, chips = field.copy(), []
-	for _ in range(round(around * 0.8 * amount)):
+	for _ in range(round(around * 0.36 * amount)):
 		k = rng.choice(len(rim), p=weight / weight.sum())
-		at, r = (rim[k][::-1] + 0.5) / R, rng.uniform(0.022, 0.056)
+		at, r = (rim[k][::-1] + 0.5) / R, rng.uniform(0.022, 0.056) * size
 		weight = weight * (np.hypot(*(rim[:, ::-1] / R - at).T) > 0.30) + 1e-9
 		field = np.maximum(field, -_inside(_polygon(rng, r, 0.55, 0.8), at + out[k] * r * 0.45, x, y))
 		chips.append((at, _polygon(rng, r, 0.7, 1.15), out[k], r))
@@ -97,7 +97,7 @@ def breaks(field, chips, amount=1.0, seed=5) -> QImage:
 		return points
 
 	weight = np.ones(len(rim))
-	for _ in range(round(around * 0.75 * amount)):
+	for _ in range(round(around * 0.24 * amount)):
 		k = rng.choice(len(rim), p=weight / weight.sum())
 		at = (rim[k][::-1] + 0.5) / R
 		weight = weight * (np.hypot(*(rim[:, ::-1] / R - at).T) > 0.30) + 1e-9
@@ -105,7 +105,7 @@ def breaks(field, chips, amount=1.0, seed=5) -> QImage:
 		across = heading + rng.choice([-1, 1]) * np.pi / 2 + rng.normal(0, 0.3)
 		slant = np.array([np.cos(across), np.sin(across)]) * rng.uniform(0.045, 0.10)
 		main = split(at, heading, rng.uniform(0.22, 0.60), 0.0042, slant)
-		if len(main) > 3 and rng.random() < 0.65:                # a branch, thinner
+		if len(main) > 3 and rng.random() < 0.35:                # a branch, thinner
 			split(main[rng.integers(1, len(main) - 1)], heading + rng.choice([-1, 1]) * rng.uniform(0.6, 1.1), rng.uniform(0.08, 0.25), 0.0026, slant * 0.6)
 	for painter in painters:
 		painter.end()
@@ -126,7 +126,7 @@ def breaks(field, chips, amount=1.0, seed=5) -> QImage:
 	return QImage(data.data, w, h, w * 3, QImage.Format.Format_RGB888).copy()
 
 
-def veins(field, seed=7, wander=1.0) -> QImage:
+def veins(field, seed=7, wander=1.0, many=1.0) -> QImage:
 	"""What grows into clear ice from its edges: R a dense fur of short fibres, G a few long roots that branch, B the haze round both.
 
 	Every strand is a walk that starts on the outline, heads inwards and drifts; it stops where the digit does.
@@ -184,9 +184,9 @@ def veins(field, seed=7, wander=1.0) -> QImage:
 		points, _, inside = walk(start, angle, rng.uniform(low, high, len(start)), 10, 0.22)
 		fur.append((points, inside, wide, shade))
 	roots = []
-	start, angle = from_rim(max(int(around * 4.6), 4), 0.35)
+	start, angle = from_rim(max(int(around * 0.7 * many), 1), 0.35)
 	reach = rng.uniform(0.14, 0.42, len(start))
-	for wide, shade, each in ((0.0044, 0.90, 5), (0.0029, 0.72, 3), (0.0019, 0.55, 0)):
+	for wide, shade, each in ((0.0040, 0.85, 3), (0.0027, 0.66, 2), (0.0018, 0.50, 0)):
 		steps = 30
 		points, a, inside = walk(start, angle, reach, steps, 0.30)
 		roots.append((points, inside, wide, shade))
@@ -216,9 +216,9 @@ def lens(field, swollen) -> QImage:
 	return _picture((half(-gx / most * 0.8), half(-gy / most * 0.8), none), (half(sx / size), half(sy / size), none))
 
 
-def freeze(text: str, axes=None, path=FONT, melted=1.0, chips=1.0, cracks=1.0, wander=1.0, seed=None, times: dict = None) -> dict:
-	"""The pictures for `text` by name: shape, light, veins, lens, breaks. `melted` is how lumpy the outline is, `chips` and `cracks` how many there are,
-	`wander` how much the roots sway. The same text always breaks the same way, unless `seed` says otherwise."""
+def freeze(text: str, axes=None, path=FONT, melted=1.0, chips=1.0, chipSize=0.4, cracks=1.0, roots=1.0, wander=1.0, seed=None, times: dict = None) -> dict:
+	"""The pictures for `text` by name: shape, light, veins, lens, breaks. `melted` is how lumpy the outline is, `chips`, `cracks` and `roots` how many there are
+	(1 is the look), `chipSize` how big the chips are, `wander` how much the roots sway. The same text always breaks the same way, unless `seed` says otherwise."""
 	times = {} if times is None else times
 	seed = zlib.crc32(text.encode()) if seed is None else seed
 
@@ -229,11 +229,11 @@ def freeze(text: str, axes=None, path=FONT, melted=1.0, chips=1.0, cracks=1.0, w
 		return result
 
 	field, _ = timed('outline', outline, text, True, axes, path, melted)
-	field, broken = timed('chips', chip, field, chips, seed)
+	field, broken = timed('chips', chip, field, chips, seed, chipSize)
 	shape, light, _ = bake(text, {}, True, field)
 	return {
 		'shape': shape, 'light': light,
-		'veins': timed('veins', veins, field, seed, wander),
+		'veins': timed('veins', veins, field, seed, wander, roots),
 		'lens': timed('lens', lens, field, swell(field)),
 		'breaks': timed('breaks', breaks, field, broken, cracks, seed),
 	}
