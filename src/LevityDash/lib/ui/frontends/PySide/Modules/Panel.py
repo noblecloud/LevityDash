@@ -654,6 +654,8 @@ class Border(QGraphicsPathItem, Stateful, tag=...):
 		glass = getattr(self, '_glass', None)
 		if glass is None or glass.rain is None:
 			return
+		if getattr(scene, 'quickGlass', None) is not None:
+			return  # the Quick layer rains on the pane itself; its picture of this card must not carry a second set of drops
 		from LevityDash.lib.ui import rainglass
 		import numpy as np
 		intensity = rainIntensity() if glass.rain == 'auto' else float(glass.rain)

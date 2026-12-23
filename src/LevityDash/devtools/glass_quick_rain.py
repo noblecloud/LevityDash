@@ -3,7 +3,9 @@
   python src/LevityDash/devtools/glass_quick_rain.py --out sheet.png                # four cards, dry to a downpour, one moment
   python src/LevityDash/devtools/glass_quick_rain.py --frames DIR --seconds 6 --fps 24   # a sequence (and DIR/rain.mp4 if ffmpeg is there)
 
-Run as a plain script. `--bench` times the frames instead (fps with the rain running).
+  python src/LevityDash/devtools/glass_quick_rain.py --bench --home                 # frame times, dry then light then heavy, at the home board's card sizes
+
+Run as a plain script. `--bench` draws a frame at every refresh, dry or not, so dry is the baseline for the same window.
 """
 import argparse
 import json
@@ -23,7 +25,7 @@ def main() -> int:
 	p = argparse.ArgumentParser(description=__doc__.split('\n')[0])
 	p.add_argument('--api', choices=['metal', 'opengl', 'vulkan', 'd3d11'])
 	p.add_argument('--size', default='1440x540', help='logical px')
-	p.add_argument('--amounts', default='0,0.25,0.6,1.0')
+	p.add_argument('--amounts', help='rain per card; with --bench one number is every card, and none given runs 0, 0.35 and 1 in turn')
 	p.add_argument('--quality', type=int, default=2)
 	p.add_argument('--time', type=float, default=4.0, help='the moment of the still, in seconds of rain')
 	p.add_argument('--sky', choices=['day', 'night'], default='day')
@@ -33,6 +35,10 @@ def main() -> int:
 	p.add_argument('--fps', type=int, default=24)
 	p.add_argument('--start', type=float, default=0.0, help='the second of rain a sequence starts at')
 	p.add_argument('--bench', action='store_true')
+	p.add_argument('--home', action='store_true', help='the card band of the home board (four cards) instead of cards as tall as the window')
+	p.add_argument('--rate', type=float, default=10.0, help='how often the resting drops are baked, per second')
+	p.add_argument('--detail', type=float, default=1.5, help='texture px per logical px for the resting drops')
+	p.add_argument('--bench-seconds', type=float, default=8.0)
 	args = p.parse_args(_ARGV)
 	if args.api:
 		os.environ['QSG_RHI_BACKEND'] = args.api
@@ -73,15 +79,26 @@ def main() -> int:
 		print('QML errors:', [e.toString() for e in view.errors()])
 		return 2
 	root = view.rootObject()
-	amounts = [float(a) for a in args.amounts.split(',')]
+	amounts = [float(a) for a in (args.amounts or ('0,0.25,0.6,1.0' if not args.bench else '1')).split(',')]
+	if args.home or args.bench:
+		amounts = amounts * 4 if len(amounts) == 1 else amounts
 	root.setProperty('skySource', QUrl.fromLocalFile(str(sky)).toString())
 	root.setProperty('amounts', amounts)
 	root.setProperty('quality', args.quality)
 	root.setProperty('cardW', (w - 30 - 24 * len(amounts)) / len(amounts))
 	root.setProperty('cardH', h - 110)
+	if args.home:   # docs/design-references/showcase/home.levity: a band 77.28% x 29.5% of the board, four to a view
+		cw, ch = w * 0.7728 / 4 - 12, h * 0.295
+		root.setProperty('cardW', cw)
+		root.setProperty('cardH', ch)
+		root.setProperty('cardR', 28)
+		root.setProperty('scale_', max(0.6, min(2.0, min(cw, ch) / 200)))   # as canvas/glassquick.py sets it
+	root.setProperty('rate', args.rate)
+	root.setProperty('detail', args.detail)
 	root.setProperty('freeze', args.time if not (args.frames or args.bench) else 0.0)
 	if args.bench:
 		root.setProperty('freeze', -1.0)
+		root.setProperty('everyFrame', True)
 	view.resize(w, h)
 	view.show()
 
@@ -107,10 +124,15 @@ def main() -> int:
 	if args.bench:
 		stamps = []
 		view.frameSwapped.connect(lambda: stamps.append(time.perf_counter()))
-		pump(8.0)
-		gaps = [(b - a) * 1000 for a, b in zip(stamps, stamps[1:])]
-		print(json.dumps({'amounts': amounts, 'quality': args.quality, 'size': [w, h], 'ratio': view.devicePixelRatio(), 'fps': round(len(gaps) / (sum(gaps) / 1000), 1) if gaps else 0,
-		                  'gap_p95_ms': round(sorted(gaps)[int(len(gaps) * .95) - 1], 1) if gaps else None, 'gap_max_ms': round(max(gaps), 1) if gaps else None}))
+		for run in ([amounts] if args.amounts else [[0.0] * 4, [0.35] * 4, [1.0] * 4]):
+			root.setProperty('amounts', run)
+			pump(1.0)
+			stamps.clear()
+			pump(args.bench_seconds)
+			gaps = [(b - a) * 1000 for a, b in zip(stamps, stamps[1:])] or [0.0]
+			print(json.dumps({'rain': run[0] if len(set(run)) == 1 else run, 'quality': args.quality, 'home': args.home, 'size': [w, h], 'ratio': view.devicePixelRatio(),
+			                  'fps': round(1000 * len(gaps) / max(sum(gaps), 1e-6), 1), 'gap_mean_ms': round(statistics.mean(gaps), 1),
+			                  'gap_p95_ms': round(sorted(gaps)[max(0, int(len(gaps) * .95) - 1)], 1), 'gap_max_ms': round(max(gaps), 1)}), flush=True)
 	return 0
 
 
