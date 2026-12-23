@@ -9,7 +9,8 @@ ShaderEffect {
 	property real period: 4                 // seconds for one drip, start to start
 	property real rest: 0                   // seconds a digit waits between drips
 	property real lag: 0
-	property real time: clock
+	property real time: clock % 3600       // every pattern in the shader repeats after an hour, so the numbers stay small on a board that runs for weeks
+	property real churn: 1                  // how fast the skin flows and turns over, 0 = still
 	property real rise: (clock / 8) % 1
 	property real shimmer: 0.045
 	property real heat: 1

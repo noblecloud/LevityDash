@@ -11,6 +11,9 @@ which the app already has). Any temperature works; `drips.json` says where the d
 - `bumps.png`: slope x and y and height of the lumps in the skin; 512 px that repeat, 8 px border. Same for every number: `python bake.py --tiles`.
 - `noise.png`: grain, slow brightness, ripples; 256 px that repeat with an 8 px border.
 
+The skin flows: `churn` in `Lava.qml` is how fast (0 stands still). The lumps and the grain follow slow eddies and a little pull downwards, and hot patches well
+up and fade. Two copies of the pattern take turns, so it never smears. `time` wraps after an hour and every rate fits into that, so nothing jumps.
+
 The pictures are opaque on purpose: Qt multiplies colour by alpha when it loads one, which would destroy the data.
 `Ice.qml` + `shaders/ice.frag` draw a cold one from the same two pictures, made with `python bake.py 14° DIR --ice` (thinner, flatter digits, no crust
 or drips). `frost.png` holds crystals and grain. Set `ice: true` in `spike.qml` to see it.

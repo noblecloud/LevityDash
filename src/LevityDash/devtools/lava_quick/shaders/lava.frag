@@ -18,6 +18,7 @@ layout(std140, binding = 0) uniform buf {
 	vec4 drops;       // distance fallen and stretch of the two loose drops (stretch 0 = none)
 	vec2 beads;       // radius of the loose drops
 	vec4 edgeLight;   // colour (sRGB) and strength of the light that wraps round every silhouette, 0 = off
+	float churn;      // how fast the skin flows, 0 = still, 1 = the look
 	float relief;     // height of the bumps, 0 = smooth
 	float melt;       // 0..1 on the way from one number to the next
 };
@@ -35,6 +36,30 @@ vec3 tile(vec2 uv) { return texture(ripples, (fract(uv) * 256.0 + 8.0) / 272.0).
 vec3 skinAt(vec2 uv) { return texture(bumps, (fract(uv) * 512.0 + 8.0) / 528.0).rgb; }                 // slope x, slope y, height
 vec3 upper(sampler2D t, vec2 uv) { return texture(t, vec2(uv.x, clamp(uv.y, 0.002, 0.998) * 0.5)).rgb; }
 vec3 lower(sampler2D t, vec2 uv) { return texture(t, vec2(uv.x, clamp(uv.y, 0.002, 0.998) * 0.5 + 0.5)).rgb; }
+
+// The skin flows: it runs slowly down and turns in wide eddies. Following a flow for long would smear the pattern to threads, so two copies
+// of it each follow for one LAP, fade out and start over somewhere else, half a lap apart. Every rate here fits a whole number of times into an hour.
+const float LAP = 8.0;
+struct Flow { vec2 a, b; float mixed, sharp; };
+Flow flowing(vec2 skin) {
+	float laps = time / LAP;
+	float turn = time * 6.2831853 / 3600.0;
+	// Along the contours of a few crossing waves, so nothing piles up. Sines, because a flow read from an 8 bit picture shows its pixels.
+	vec4 way = cos(vec4(dot(skin, vec2(8.1, 5.3)) + turn * 90.0, dot(skin, vec2(-6.2, 9.4)) - turn * 71.0, dot(skin, vec2(13.7, -4.1)) + turn * 113.0, dot(skin, vec2(3.9, 14.9)) + turn * 127.0 + 1.7));
+	vec2 eddy = way.x * vec2(0.55, -0.84) * 0.022 + way.y * vec2(0.83, 0.55) * 0.022 + way.z * vec2(-0.29, -0.96) * 0.015 + way.w * vec2(0.97, -0.25) * 0.015;
+	vec2 speed = (eddy + vec2(0.0, 0.010)) * churn;
+	float pa = fract(laps), pb = fract(laps + 0.5);
+	Flow f;
+	f.a = -speed * (pa - 0.5) * LAP + fract(floor(laps) * vec2(0.38, 0.62));
+	f.b = -speed * (pb - 0.5) * LAP + fract(floor(laps + 0.5) * vec2(0.38, 0.62) + 0.31);
+	f.mixed = abs(2.0 * pa - 1.0);
+	f.mixed = f.mixed * f.mixed * (3.0 - 2.0 * f.mixed);                                                // 0 shows a, 1 shows b
+	f.sharp = 1.0 / sqrt(f.mixed * f.mixed + (1.0 - f.mixed) * (1.0 - f.mixed));                        // two patterns averaged are flatter than one
+	return f;
+}
+vec3 skinFlow(Flow f, vec2 on, float scale) {
+	return (mix(skinAt(on + f.a * scale), skinAt(on + f.b * scale), f.mixed) - 0.5) * mix(1.0, f.sharp, 0.85) + 0.5;
+}
 
 // Deep orange at the rim through orange to a soft yellow core, as the picture shows it (sRGB).
 vec3 glowColour(float t) {
@@ -139,14 +164,16 @@ void main() {
 	float bend = asin(lean);
 	float tube = mix(0.150, 0.040, w * smoothstep(-0.03, 0.03, d));              // radius of a stroke, or of a drip
 	vec2 skin = at + vec2(n.x, -n.y) / max(lean, 1e-4) * tube * 1.6 * (bend - lean);
-	vec2 drift = vec2(0.0, time * 0.006);
-	float slow = (tile(skin * 0.80 - drift.yx * 0.6).g - 0.5) * 6.2;
+	Flow f = flowing(skin);
+	float slow = (tile(skin * 0.80 - vec2(time * 13.0 / 3600.0, 0.0) * churn).g - 0.5) * 6.2;
+	// Heat wells up from below in broad patches that come and go.
+	float well = (tile(skin * 0.55 + vec2(time * 31.0, -time * 47.0) / 3600.0 * churn).g + tile(skin * 0.47 + vec2(-time * 37.0, -time * 23.0) / 3600.0 * churn + 0.4).g - 1.0) * 4.4;
 
 	// Real bumps on that skin. They tilt the surface, push the outline in and out, sit in each other's shadow and gather darkness between them.
 	const float SCALE = 1.30;                                                    // tiles per unit
 	const float TALL = 0.010;                                                      // units
-	vec2 on = skin * SCALE + drift;
-	vec3 lump = skinAt(on);
+	vec2 on = skin * SCALE;
+	vec3 lump = skinFlow(f, on, SCALE);
 	float high = lump.b * 2.0 - 1.0;
 	float strength = relief * mix(1.0, 0.25, w * smoothstep(-0.03, 0.03, d));    // drips are nearly smooth
 	H2 += high * TALL * 0.32 * tube * strength * smoothstep(-0.03, 0.0, H2);
@@ -158,7 +185,7 @@ void main() {
 	float shade = 0.0;
 	for (int i = 1; i <= 4; i++) {
 		float far = float(i) * 0.011;
-		shade = max(shade, (skinAt(on + vec2(-0.45, -0.89) * SCALE * far).b * 2.0 - 1.0 - high) * TALL - far * 0.42);
+		shade = max(shade, (skinFlow(f, on + vec2(-0.45, -0.89) * SCALE * far, SCALE).b * 2.0 - 1.0 - high) * TALL - far * 0.42);
 	}
 	shade = smoothstep(0.0, 0.008, shade) * min(strength, 1.0);
 	float hollow = smoothstep(0.25, -0.85, high) * min(strength, 1.0);
@@ -168,7 +195,7 @@ void main() {
 	float form = pow(clamp(dot(bump, vec3(-0.20, 0.40, 0.894)), 0.0, 1.0), 5.0);
 	float turned = pow(clamp(dot(n, vec3(-0.20, 0.40, 0.894)), 0.0, 1.0), 3.0);
 	float t = 0.15 + 0.74 * form * (0.55 + 0.45 * hh) - 0.20 * clamp(-n.y * 1.2 - 0.1, 0.0, 1.0);
-	t += slow * 0.030 + high * 0.085 * strength + (tile(skin * 1.9 + drift).r - 0.5) * 0.40;
+	t += slow * 0.030 + high * 0.085 * strength + (mix(tile(skin * 1.9 + f.a * 1.9).r, tile(skin * 1.9 + f.b * 1.9).r, f.mixed) - 0.5) * 0.40 * f.sharp + well * 0.075 * churn;
 	t += clamp(dot(bump - n, vec3(-0.45, 0.80, 0.40)), -0.55, 0.45) * 0.45;      // light from the upper left rakes over the lumps
 	t -= shade * 0.22 + hollow * 0.13;
 	t = t * 0.92 + 0.045 + 0.16 * w * smoothstep(-0.02, 0.02, d);
