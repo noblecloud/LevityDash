@@ -30,6 +30,7 @@ layout(std140, binding = 0) uniform buf {
 	float edgeBleed;
 	float blurRim;
 	float blurFalloff;
+	float even;
 };
 
 layout(binding = 1) uniform sampler2D source;
@@ -101,6 +102,7 @@ float snell(float x) {
 	return tan(a - b) * (0.3 + height);
 }
 
+
 void main() {
 	vec2 px = qt_TexCoord0 * viewSize;
 	vec2 half_ = viewSize * 0.5;
@@ -134,6 +136,7 @@ void main() {
 	vec2 q = abs(f) - half_ + turn;
 	float into = smoothstep(0.0, 0.5 * turn, min(q.x, q.y));
 
+	vec2 l = length(light) > 1e-6 ? normalize(light) : vec2(0.0, -1.0);
 	float bendClamped = min(bend, 1.0);
 	float pull = bendClamped * d * snell(x);
 	float z = max(0.25, zoom);
@@ -156,7 +159,6 @@ void main() {
 	shown = clamp(vec3(grey) + (shown - vec3(grey)) * saturate, 0.0, 1.0);
 	float inner = exp(min(sdfN, 0.0) / (0.18 * shortSide));
 	shown = mix(shown, tint.rgb, tintAmount * ((1.0 - x) * 0.85 + x * (0.85 + 0.15 * inner)));
-	vec2 l = length(light) > 1e-6 ? normalize(light) : vec2(0.0, -1.0);
 	float side = dot(f, l) / (0.5 * length(viewSize));
 	shown = clamp(shown * (1.0 + 0.10 * side) + 0.04 * max(side, 0.0), 0.0, 1.0);
 	if (edgeBleed > 0.0) {
@@ -178,6 +180,7 @@ void main() {
 		float band = exp(min(sdfN, 0.0) / max(1.5, 0.014 * shortSide));
 		float towards = dot(n, l);
 		float facing = pow(max(towards, 0.0), 2.0) * 0.9 + pow(max(-towards, 0.0), 2.0) * 0.35 + 0.12;
+		facing = mix(facing, 0.4, even);   // haze and cloud: no side outshines the rest (glass.py `even`)
 		shown = mix(shown, vec3(1.0), clamp(band * facing * shine, 0.0, 1.0));
 		if (fill > 0.0) {
 			// the fill: the sky's light, softer and wider, on the sides the key does not reach

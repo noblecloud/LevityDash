@@ -422,6 +422,8 @@ class Border(QGraphicsPathItem, Stateful, tag=...):
 	def _settleShare(self) -> 'float | None':
 		"""How much of the carried face still shows after a band step landed: 1 while it holds, falling to 0 at the end
 		of the settle; None when no band around this card landed within `GLASS_SETTLE_S`."""
+		if getattr(getattr(self, 'scene', lambda: None)(), 'quickGlass', None) is not None:
+			return None
 		parent = self.parentItem()
 		while parent is not None:
 			landed = getattr(parent, '_landedAt', None)
@@ -441,6 +443,8 @@ class Border(QGraphicsPathItem, Stateful, tag=...):
 		seconds between them. While a step lasts the layer leaves this card's face alone and the border paints the
 		picture it already has (`carriedFace`), which slides with the card at the cost of one blit.
 		"""
+		if getattr(getattr(self, 'scene', lambda: None)(), 'quickGlass', None) is not None:
+			return False  # the Quick layer draws the lens live through a step
 		parent = self.parentItem()
 		while parent is not None:
 			if getattr(parent, '_stepping', False):
@@ -459,7 +463,7 @@ class Border(QGraphicsPathItem, Stateful, tag=...):
 		no clouds); keyed on this, it is built again once the clouds arrive, while the card keeps showing it meanwhile
 		(Neal 12-08: the cloud behind a card vanished on every slide; making the card wait instead left it with no
 		glass at all before a slide)."""
-		layer = getattr(self.scene(), 'skyLayer', None)
+		layer = (getattr(self.scene(), 'quickGlass', None) or getattr(self.scene(), 'skyLayer', None))
 		return layer is None or not hasattr(layer, 'snapshot') or getattr(layer, '_grabbed', None) is not None
 
 	def carriedFace(self) -> None:
@@ -524,7 +528,7 @@ class Border(QGraphicsPathItem, Stateful, tag=...):
 		scene = self.scene()
 		if scene is None or not hasattr(scene, 'groundArray') or not self.isVisible() or not self._glassed():
 			return
-		layer = getattr(scene, 'skyLayer', None)
+		layer = (getattr(scene, 'quickGlass', None) or getattr(scene, 'skyLayer', None))
 		if layer is not None and hasattr(layer, 'drawsGlass') and layer.drawsGlass(self._glass):
 			return  # `[Sky] gpu-glass`: the layer draws the face wherever the card is
 		rect = self.path().boundingRect()
@@ -567,7 +571,7 @@ class Border(QGraphicsPathItem, Stateful, tag=...):
 		if scene is None or not hasattr(scene, "groundArray"):
 			return
 		scene.glassBorders.add(self)
-		layer = getattr(scene, 'skyLayer', None)
+		layer = (getattr(scene, 'quickGlass', None) or getattr(scene, 'skyLayer', None))
 		rect = self.path().boundingRect()
 		scale = round(painter.worldTransform().m11()*(painter.device().devicePixelRatioF() if painter.device() else 1.0), 2) or 1.0
 		# A grab (the screenshot server, the timelapse, a render) paints this item into a device of another scale. Asking
@@ -650,6 +654,8 @@ class Border(QGraphicsPathItem, Stateful, tag=...):
 		glass = getattr(self, '_glass', None)
 		if glass is None or glass.rain is None:
 			return
+		if getattr(scene, 'quickGlass', None) is not None:
+			return  # the Quick layer rains on the pane itself; its picture of this card must not carry a second set of drops
 		from LevityDash.lib.ui import rainglass
 		import numpy as np
 		intensity = rainIntensity() if glass.rain == 'auto' else float(glass.rain)
@@ -1262,7 +1268,7 @@ class Border(QGraphicsPathItem, Stateful, tag=...):
 			# With `[Sky] gpu-glass` the face is painted by the sky layer behind the scene: moving the card has to
 			# redraw that layer, or the glass stays where the card was while the card slides out from under it.
 			scene = self.scene()
-			layer = getattr(scene, 'skyLayer', None) if scene is not None else None
+			layer = (getattr(scene, 'quickGlass', None) or getattr(scene, 'skyLayer', None)) if scene is not None else None
 			if layer is not None and layer.drawsGlass(self._glass):
 				layer.update()
 		return super().itemChange(change, value)

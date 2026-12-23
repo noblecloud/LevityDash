@@ -1,12 +1,12 @@
-// Borosilicate QML GPU path: liquid or frost glass over the item behind it, as a ShaderEffect.
+// Borosilicate QML GPU path: liquid or frost glass over the item behind it, with optional rain on it.
 //
-// Give it the item drawn behind (`backdropItem`); the internal ShaderEffectSource follows that item's live pixels and
-// the fragment shader refracts them. Properties mirror the `Glass` model fields. Needs a GPU scene graph backend
-// (Metal, Vulkan, D3D or OpenGL); with the Qt Quick `software` backend ShaderEffect is not rendered, so use the `Glass`
-// CPU item instead.
+// Give it the item drawn behind (`backdropItem`): the pane follows that item's live pixels and refracts them (GlassPane.qml).
+// Rain is drawn over the pane, not in its shader: while it rains the finished pane is kept as a picture and is only redrawn when the
+// ground or the card changes, the drops that sit still are baked `rainRate` times a second, and only the running ones are drawn
+// every frame. A dry card has none of this.
 import QtQuick
 
-ShaderEffect {
+Item {
 	id: root
 
 	property Item backdropItem: null
@@ -32,26 +32,79 @@ ShaderEffect {
 	property real edgeBleed: 0.0
 	property real blurRim: 0.0
 	property real blurFalloff: 0.15
-	property vector2d viewSize: Qt.vector2d(width, height)
-
-	property variant source: backdropSource
+	property real even: 0.0
+	property real rain: 0.0                  // 0 dry .. 1 a downpour; 0 costs nothing
+	property real rainQuality: 2.0           // 0 beads, 1 + running drops, 2 + runners of two sizes and a second bead layer
+	property real rainScale: 1.0             // drop size, 1 for a card of about 200 px on the short side
+	property real rainSeed: 0.0
+	property real rainRate: 10               // how often the resting drops are drawn again, per second
+	property real rainDetail: 1.5            // texture px per logical px for the resting drops, never more than the screen has
+	property real rainFreeze: -1             // >= 0 holds the rain at that second (stills for a render); -1 runs it
+	property real rainClock: 0.0
+	property real rainTime: rainFreeze >= 0 ? rainFreeze : rainClock
+	NumberAnimation on rainClock { running: root.rain > 0 && root.rainFreeze < 0; from: 0; to: 3600; duration: 3600000; loops: Animation.Infinite }
 
 	visible: root.backdropItem !== null && root.width > 0 && root.height > 0
-	fragmentShader: root.style === "frost" ? Qt.resolvedUrl("shaders/frost.frag.qsb") : Qt.resolvedUrl("shaders/glass.frag.qsb")
 
-	ShaderEffectSource {
-		id: backdropSource
-		sourceItem: root.backdropItem
-		live: true
-		hideSource: false
-		recursive: false
-		smooth: true
-		visible: false
-		sourceRect: {
-			if (!root.backdropItem) return Qt.rect(0, 0, 0, 0)
-			var p = root.mapToItem(root.backdropItem, 0, 0)
-			var moved = root.x + root.y + root.width + root.height
-			return Qt.rect(p.x + 0 * moved, p.y + 0 * moved, root.width, root.height)
+	GlassPane {
+		id: pane
+		card: root
+		anchors.fill: parent
+		layer.enabled: root.rain > 0
+		layer.smooth: true
+	}
+
+	Loader {
+		anchors.fill: parent
+		active: root.rain > 0
+		sourceComponent: Item {
+			ShaderEffect {
+				id: beadField
+				anchors.fill: parent
+				blending: false
+				property vector2d viewSize: pane.viewSize
+				property real rain: root.rain
+				property real rainScale: root.rainScale
+				property real rainQuality: root.rainQuality
+				property real rainSeed: root.rainSeed
+				// Steps `rainRate` times a second, each card at its own moment so they do not all bake in one frame. One step ahead of the
+				// clock: a bead is gone just before the runner's body covers it, never left standing behind it.
+				readonly property real offset: (root.rainSeed * 0.618) % 1
+				property real rainTime: (Math.floor(root.rainTime * root.rainRate + offset) - offset + 1) / root.rainRate
+				fragmentShader: Qt.resolvedUrl("shaders/rain_beads.frag.qsb")
+			}
+			ShaderEffectSource {
+				id: beadTexture
+				sourceItem: beadField
+				hideSource: true
+				visible: false
+				smooth: true
+				readonly property real detail: Math.min(root.rainDetail, Screen.devicePixelRatio)
+				textureSize: Qt.size(Math.ceil(root.width * detail), Math.ceil(root.height * detail))
+			}
+			ShaderEffect {
+				anchors.fill: parent
+				property variant source: pane.ground
+				property variant beads: beadTexture
+				property vector2d viewSize: pane.viewSize
+				property vector2d light: root.light
+				property color tint: root.tint
+				property color color: root.color
+				property real radius: root.radius
+				property bool squircle: root.squircle
+				property real tintAmount: root.tintAmount
+				property real dispersion: root.dispersion
+				property real saturate: root.saturate
+				property real zoom: root.zoom
+				property real haze: root.haze
+				property real shine: root.shine
+				property real rain: root.rain
+				property real rainTime: root.rainTime
+				property real rainScale: root.rainScale
+				property real rainQuality: root.rainQuality
+				property real rainSeed: root.rainSeed
+				fragmentShader: Qt.resolvedUrl("shaders/rain_drops.frag.qsb")
+			}
 		}
 	}
 }

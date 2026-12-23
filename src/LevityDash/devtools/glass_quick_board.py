@@ -5,7 +5,8 @@ QGraphicsView sits exactly over it and draws the card's content with QPainter. T
 rectangle to Quick each frame while the card slides on its own or is dragged with the mouse, so the glass stays live.
 Measures how late a 4 ms GUI-thread timer fires (the stall number the 12-09 QRhiWidget path failed).
 
-  python -m LevityDash.devtools.glass_quick_board --seconds 20 [--api metal|opengl] [--size 1440x900] [--out report.json]
+  python src/LevityDash/devtools/glass_quick_board.py --seconds 20   (run as a plain script: -m imports the package, which reads the arguments)
+  e.g. --seconds 20 [--api metal|opengl] [--size 1440x900] [--out report.json]
 """
 import argparse
 import json
@@ -30,6 +31,8 @@ def main() -> int:
 	p.add_argument('--busy', type=int, default=0, help='ms of fake GUI work every 100 ms, to see if lateness tracks it')
 	p.add_argument('--mode', choices=['layers', 'texture'], default='layers', help='layers = two windows; texture = card content drawn into the Quick scene as an image')
 	p.add_argument('--selftest-drag', action='store_true', help='post mouse events to our own window: press the card, drag it around for ~3 s, release; reports how far it moved')
+	p.add_argument('--animate-face', type=int, default=0, metavar='N', help='texture mode: N cards whose face image is replaced every frame (odometer/goo-like), at the window\'s device ratio, to cost the re-upload')
+	p.add_argument('--fullscreen', choices=['cover'], help='layers mode on the whole screen: a frameless window over the screen geometry with the menu bar and Dock hidden (no permission needed). (A native showFullScreen() hung on lev with a transparent window over a Quick window, so it is not offered.)')
 	p.add_argument('--out')
 	p.add_argument('--shot')
 	args = p.parse_args(_ARGV)
@@ -71,6 +74,15 @@ def main() -> int:
 		def __init__(self):
 			super().__init__(QQuickImageProvider.ImageType.Image)
 		def requestImage(self, id, size, requested):
+			if args.animate_face:
+				ratio = 2 if h >= 800 else 1
+				img = QImage(420 * ratio, 260 * ratio, QImage.Format.Format_ARGB32_Premultiplied)
+				img.fill(Qt.GlobalColor.transparent)
+				q = QPainter(img); q.setRenderHint(QPainter.RenderHint.TextAntialiasing)
+				q.scale(ratio, ratio); q.setPen(Qt.GlobalColor.white); q.setFont(QFont('Helvetica', 44, QFont.Weight.DemiBold))
+				q.drawText(QRectF(28, 28, 360, 80), Qt.AlignmentFlag.AlignLeft, f'{int(id.split("/")[-1]) % 100:02d}°')
+				q.end()
+				return img
 			return face
 
 	view = QQuickView()
@@ -79,13 +91,18 @@ def main() -> int:
 	view.engine().addImportPath(str(HERE))
 	view.setResizeMode(QQuickView.ResizeMode.SizeRootObjectToView)
 	view.setSource(QUrl.fromLocalFile(str(HERE / 'board.qml')))
-	view.resize(w, h)
+	screen = QGuiApplication.primaryScreen()
+	if args.fullscreen:
+		w, h = screen.size().width(), screen.size().height()
+		view.setGeometry(screen.geometry())
+	else:
+		view.resize(w, h)
 	view.setFlags(Qt.WindowType.FramelessWindowHint)
 	view.show()
 	root = view.rootObject()
 	texture = args.mode == 'texture'
 	if root is not None:
-		root.setProperty('textureMode', texture); root.setProperty('period', args.period if texture else 0)
+		root.setProperty('textureMode', texture); root.setProperty('animateFaces', args.animate_face if texture else 0); root.setProperty('period', args.period if texture else 0)
 	if root is None:
 		print('QML failed to load', file=sys.stderr)
 		return 2
@@ -143,7 +160,14 @@ def main() -> int:
 	board.setViewportUpdateMode(QGraphicsView.ViewportUpdateMode.FullViewportUpdate)
 	board.setGeometry(view.geometry())
 	if not texture:
+		if args.fullscreen:
+			import importlib.util
+			spec = importlib.util.spec_from_file_location('glassquick_mac', Path(__file__).resolve().parents[1] / 'lib/ui/frontends/PySide/canvas/glassquick_mac.py')
+			mac = importlib.util.module_from_spec(spec); spec.loader.exec_module(mac)
+			hideMenuBarAndDock = mac.hideMenuBarAndDock
+			print('menu bar and Dock hidden:', hideMenuBarAndDock(), flush=True)
 		board.show()
+		print('quick window:', view.geometry().getRect(), 'visible', view.isVisible(), 'board:', board.geometry().getRect(), 'cover', bool(args.fullscreen), flush=True)
 
 	t0 = time.perf_counter()
 	def slide():
@@ -151,10 +175,13 @@ def main() -> int:
 			f = (time.perf_counter() - t0) * 1000 / args.period
 			card.setPos(40 + (w - 460) * math.sin(math.pi * f / 2) ** 2, card.pos().y())
 	late = []
+	lateAt = []
 	last = [time.perf_counter()]
 	def tick():
 		now = time.perf_counter()
 		late.append((now - last[0]) * 1000 - 4)
+		if late[-1] > 100:
+			lateAt.append((round(now - t0, 2), round(late[-1])))
 		last[0] = now
 		slide()
 		if args.busy and int(now * 10) % 1 == 0 and len(late) % 25 == 0:
@@ -174,6 +201,12 @@ def main() -> int:
 			QGuiApplication.primaryScreen().grabWindow(0).save(args.shot)
 		late.sort()
 		ms = [(b - a) * 1000 for a, b in zip(frames, frames[1:])]
+		def phase(lo, hi):
+			g = [((b - a) * 1000, a - t0) for a, b in zip(frames, frames[1:]) if lo <= a <= hi]
+			n = sum(1 for a in frames if lo <= a <= hi)
+			return {'seconds': round(hi - lo, 1), 'fps': round(n / max(hi - lo, 1e-6), 1), 'gap_max_ms': round(max((x for x, _ in g), default=0), 1),
+			        'gaps_over_100ms_at_s': [round(at, 2) for x, at in g if x > 100][:12]}
+		phases = {'startup_before_drag': phase(frames[0], drag['t0']), 'drag': phase(drag['t0'], drag['t1']), 'after': phase(drag['t1'], frames[-1])} if drag.get('t1') else None
 		rep = {
 			'api': os.environ.get('QSG_RHI_BACKEND', 'default'), 'window_logical': [w, h], 'device_ratio': view.devicePixelRatio(),
 			'seconds': args.seconds, 'quick_frames': len(frames), 'quick_fps': round(len(frames) / args.seconds, 1),
@@ -181,8 +214,11 @@ def main() -> int:
 			'quick_gap_max_ms': round(max(ms), 1) if ms else None,
 			'gui_timer_late_median_ms': round(statistics.median(late), 2), 'gui_timer_late_p95_ms': round(late[int(len(late) * .95)], 2),
 			'gui_timer_late_max_ms': round(late[-1], 1), 'gui_late_over_25ms': sum(1 for x in late if x > 25), 'gui_late_over_60ms': sum(1 for x in late if x > 60),
+			'late_over_100ms_at_s_and_ms': lateAt[:20],
 			'mode': args.mode, 'pushes': pushes[0], 'busy_ms': args.busy,
-			'lens_latency_ms_median': round(statistics.median(lag), 1) if lag else None, 'lens_latency_ms_p95': round(sorted(lag)[int(len(lag) * .95)], 1) if lag else None,
+			# push -> next swap, so only layers mode has one; texture mode has no push (position and picture share the frame)
+			'lens_latency_ms_median': round(statistics.median(lag), 1) if lag and not texture else None, 'lens_latency_ms_p95': round(sorted(lag)[int(len(lag) * .95)], 1) if lag and not texture else None,
+			'phases': phases,
 			'drag_selftest_moved_xy': drag['moved'],
 		}
 		print(json.dumps(rep, indent=1))
@@ -201,6 +237,7 @@ def main() -> int:
 		ev(QEvent.Type.MouseButtonPress, pos0, Qt.MouseButton.LeftButton)
 		ext = [0.0, 0.0]
 		n, t_start = 150, time.perf_counter()
+		drag['t0'] = time.perf_counter()
 		def step(i=[0]):
 			i[0] += 1
 			f = i[0] / n
@@ -213,6 +250,7 @@ def main() -> int:
 			else:
 				ev(QEvent.Type.MouseButtonRelease, pt, Qt.MouseButton.NoButton)
 				end = (card.pos().x(), card.pos().y()) if not texture else (root.childItems()[-1].x(), root.childItems()[-1].y())
+				drag['t1'] = time.perf_counter()
 				drag['moved'] = {'max_dx': round(ext[0], 1), 'max_dy': round(ext[1], 1), 'returned_to_start': abs(end[0] - start[0]) < 2}
 		QTimer.singleShot(50, step)
 	if args.selftest_drag:

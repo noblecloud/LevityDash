@@ -1,0 +1,236 @@
+"""Dev: the whole board in one Qt Quick window (canvas/quickboard.py), against the QPainter board.
+
+Boots a dashboard with a fixture scenario (like render_dashboard.py, but with a real window), swaps the window for the Quick
+host, lets it settle, saves what the Quick window shows and, with --compare, the QPainter render of the same scene beside a
+difference image. Under xvfb (llvmpipe) it proves the picture; the numbers that matter come from a GPU (lev).
+
+  xvfb-run -a python src/LevityDash/devtools/quick_board.py OUT_DIR --levity X.levity --seed src/LevityDash/devtools/design-seed --scenario hot-clear-day [--compare] [--seconds 5]
+"""
+import argparse
+import os
+import sys
+import time
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from _seed import seedEnvironment
+
+seedEnvironment()
+if sys.platform != 'darwin':
+	os.environ.setdefault('QSG_RHI_BACKEND', 'opengl')   # xvfb + llvmpipe; macOS keeps Metal
+os.environ['LEVITY_GLASS_QUICK'] = '0'
+if '--app' in sys.argv[1:] or '--mode' in sys.argv[1:] and 'quick' in sys.argv[1:]:
+	os.environ['LEVITY_QUICK_BOARD'] = '1'
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent.parent))
+_ARGV, sys.argv = sys.argv[1:], sys.argv[:1]
+
+
+_MESSAGES: list = []
+
+
+def _installMessageCapture() -> None:
+	"""Keep every Qt warning that names Quick, QML, RHI, shaders, textures or Metal, so a run explains itself."""
+	from PySide6.QtCore import qInstallMessageHandler
+	keys = ('qml', 'quick', 'rhi', 'shader', 'texture', 'metal', 'opengl', 'qsg', 'scenegraph', 'effect', 'qsb', 'image')
+
+	def handler(mode, context, message):
+		low = message.lower()
+		if any(k in low for k in keys) and len(_MESSAGES) < 400:
+			_MESSAGES.append(f'{mode.name}: {message}')
+		sys.stderr.write(message + '\n')
+	qInstallMessageHandler(handler)
+
+
+def _phase(app, seconds, frames, label):
+	"""CPU (process and GUI thread), GUI-timer lateness and frames over ``seconds``."""
+	import statistics
+	from PySide6.QtCore import QTimer, Qt
+	from LevityDash.devtools._boot import pump
+	late, last = [], [time.perf_counter()]
+	timer = QTimer()
+	timer.setTimerType(Qt.TimerType.PreciseTimer)
+
+	def tick():
+		now = time.perf_counter()
+		late.append((now - last[0] - 0.004) * 1000)
+		last[0] = now
+	timer.timeout.connect(tick)
+	timer.start(4)
+	if frames is not None:
+		frames[0] = 0
+	cpu0, wall0, gui0 = time.process_time(), time.perf_counter(), time.thread_time()
+	per_second = []
+	if frames is None:
+		pump(app, seconds)
+	else:
+		for _ in range(int(seconds)):
+			f0 = frames[0]
+			pump(app, 1.0)
+			per_second.append(frames[0] - f0)
+	cpu, wall, gui = time.process_time() - cpu0, time.perf_counter() - wall0, time.thread_time() - gui0
+	timer.stop()
+	late.sort()
+	out = {
+		'phase': label, 'seconds': round(wall, 1), 'cpu_pct': round(cpu / wall * 100, 1), 'gui_thread_cpu_pct': round(gui / wall * 100, 1),
+		'late_ms_median': round(statistics.median(late), 1), 'late_ms_p95': round(late[int(len(late) * .95)], 1), 'late_ms_max': round(late[-1], 1),
+		'late_over_50ms': sum(1 for v in late if v > 50), 'ticks': len(late),
+	}
+	if frames is not None:
+		out['quick_fps_mean'] = round(sum(per_second) / max(1, len(per_second)), 1)
+		out['quick_fps_per_second'] = per_second
+	return out
+
+
+def bench(args, app, window, dashboard, w, h) -> int:
+	"""Two phases on the same board: idle, then a card sliding back and forth (so frames are needed), each with CPU, GUI-timer
+	lateness and, for Quick, frames per second; then a description of the Quick window (backend, picture sizes, uploads) and
+	every Qt warning that mentions Quick, QML, shaders or textures."""
+	import json
+	from PySide6.QtCore import QTimer, Qt
+	from LevityDash.devtools._boot import pump, shutdown
+	board = None
+	frames = None
+	if args.mode == 'quick':
+		board = window.quickBoard
+		assert board is not None, 'the app did not start the Quick board'
+		board.quick.resize(w, h)
+		window.hide()
+		frames = [0]
+		board.quick.frameSwapped.connect(lambda: frames.__setitem__(0, frames[0] + 1))
+	else:
+		window.resize(w, h)
+	counts = None
+	if os.environ.get('LEVITY_UPDATE_PROBE'):
+		sys.path.insert(0, '/tmp')
+		import updprobe
+		counts = updprobe.install()
+	pump(app, 6.0)   # settle: first paint, caches, the sky
+	if board is not None:
+		board.totals.update({k: 0 for k in board.totals})
+	report = {'mode': args.mode, 'qt_platform': os.environ.get('QT_QPA_PLATFORM', ''), 'rhi_backend_env': os.environ.get('QSG_RHI_BACKEND', '(unset)')}
+	if os.environ.get('LEVITY_PROFILE') == 'idle':
+		import cProfile, pstats
+		prof = cProfile.Profile()
+		prof.enable()
+		report['idle'] = _phase(app, args.seconds, frames, 'idle')
+		prof.disable()
+		pstats.Stats(prof).sort_stats('tottime').print_stats(14)
+	else:
+		report['idle'] = _phase(app, args.seconds, frames, 'idle')
+	if board is not None:
+		report['idle']['uploads'] = dict(board.totals)
+		board.totals.update({k: 0 for k in board.totals})
+	# a card slides left and right (60 Hz) like a band step or a drag
+	scene = window.view.scene()
+	borders = [b for b in list(getattr(scene, '_glassBorders', ()) or ()) if b.scene() is scene]
+	if borders:
+		panel = borders[0].parentItem()
+		base = panel.pos()
+		clock = time.perf_counter()
+		mover = QTimer()
+		mover.setTimerType(Qt.TimerType.PreciseTimer)
+		mover.timeout.connect(lambda: panel.setPos(base.x() + 60 * (1 + __import__('math').sin((time.perf_counter() - clock) * 2.6)) / 2, base.y()))
+		mover.start(16)
+		if os.environ.get('LEVITY_PROFILE') == 'slide':
+			import cProfile, pstats
+			prof = cProfile.Profile()
+			prof.enable()
+			report['slide'] = _phase(app, args.seconds, frames, 'slide')
+			prof.disable()
+			pstats.Stats(prof).sort_stats('tottime').print_stats(18)
+		else:
+			report['slide'] = _phase(app, args.seconds, frames, 'slide')
+		mover.stop()
+		panel.setPos(base)
+		if board is not None:
+			report['slide']['uploads'] = dict(board.totals)
+	if board is not None:
+		report['quick'] = board.describe()
+	report['qt_messages'] = sorted(set(_MESSAGES))[:40]
+	if counts is not None:
+		for k, v in counts.most_common(15):
+			print('UPDATE', v, k)
+	print('BENCH', json.dumps(report), flush=True)
+	if args.out_json:
+		Path(args.out_json).write_text(json.dumps(report, indent=1))
+	shutdown(dashboard)
+	sys.stdout.flush()
+	sys.stderr.flush()
+	os._exit(0)   # plugin threads keep a finished run alive; this is a bench, not the app
+
+
+def main() -> int:
+	p = argparse.ArgumentParser(description=__doc__.split('\n')[0])
+	p.add_argument('out')
+	p.add_argument('--levity')
+	p.add_argument('--seed')
+	p.add_argument('--scenario')
+	p.add_argument('--size', default='1440x900')
+	p.add_argument('--seconds', type=float, default=4.0)
+	p.add_argument('--out-json')
+	p.add_argument('--compare', action='store_true')
+	p.add_argument('--mode', choices=['quick', 'qpainter'], help='benchmark: run the same board for --seconds in the Quick host or in the plain QPainter window and print CPU and GUI-lateness numbers (implies --app for quick)')
+	p.add_argument('--app', action='store_true', help='use the app\'s own LEVITY_QUICK_BOARD=1 path (window.quickBoard) instead of building the board here; also self-tests input forwarding')
+	args = p.parse_args(_ARGV)
+	if args.mode == 'quick':
+		args.app = True
+
+	from PySide6.QtCore import Qt   # noqa: F401 (bench uses it too)
+	from LevityDash.devtools._boot import boot, pump, render_image, shutdown
+	w, h = (int(v) for v in args.size.lower().split('x'))
+	_installMessageCapture()
+	app, dashboard = boot(seed=args.seed, levity=args.levity, size=(w, h), windowed=True, settle=4.0)
+	window = app.main_window
+	from LevityDash.lib.ui.frontends.PySide.canvas import quickboard
+	out = Path(args.out)
+	out.mkdir(parents=True, exist_ok=True)
+	scene = window.view.scene()
+	if args.mode:
+		return bench(args, app, window, dashboard, w, h)
+	if args.compare:
+		image = render_image(scene, scene.sceneRect())
+		image.save(str(out / 'qpainter.png'))
+	if args.app:
+		board = window.quickBoard
+		assert board is not None, 'the app did not start the Quick board'
+		board.quick.resize(w, h)
+	else:
+		board = quickboard.QuickBoard(window, window.view)
+		window.quickGlass = board
+		board.bind()
+	pump(app, args.seconds)
+	if os.environ.get('LEVITY_TEXT_DIAG'):
+		from LevityDash.lib.ui.frontends.PySide.Modules.Displays.Text import Text
+		for it, rec in board._text.items():
+			t = str(it.text)
+			if any(k in t for k in os.environ['LEVITY_TEXT_DIAG'].split(',')):
+				par = it.parentItem()
+				print('DIAG', repr(t), type(it).__name__, 'op', it.opacity(), 'eff', it.effectiveOpacity(), 'brush', it.brush().color().getRgb(), 'fill', it.path().fillRule(), 'parent', type(par).__name__, par.opacity() if par else None, flush=True)
+	if args.app:
+		from PySide6.QtCore import QEvent, QObject, QPointF, Qt
+		from PySide6.QtGui import QMouseEvent
+		from PySide6.QtWidgets import QApplication
+		seen = []
+
+		class Spy(QObject):
+			def eventFilter(self, obj, event):
+				if event.type() in (QEvent.Type.MouseButtonPress, QEvent.Type.MouseMove, QEvent.Type.MouseButtonRelease):
+					seen.append(event.type().name)
+				return False
+		spy = Spy()
+		window.view.viewport().installEventFilter(spy)
+		pos = QPointF(300, 700)
+		for kind, buttons in ((QEvent.Type.MouseButtonPress, Qt.MouseButton.LeftButton), (QEvent.Type.MouseMove, Qt.MouseButton.LeftButton), (QEvent.Type.MouseButtonRelease, Qt.MouseButton.NoButton)):
+			QApplication.sendEvent(board.quick, QMouseEvent(kind, pos, board.quick.mapToGlobal(pos.toPoint()), Qt.MouseButton.LeftButton, buttons, Qt.KeyboardModifier.NoModifier))
+			pump(app, 0.2)
+		print('input forwarded to the view:', seen)
+	shot = board.quick.grabWindow()
+	shot.save(str(out / 'quick.png'))
+	print('quick window', shot.width(), 'x', shot.height(), 'tiles', len(board._tiles), 'faces', len(board._faces), 'cards', len(board.cardRows.rows))
+	shutdown(dashboard)
+	return 0
+
+
+if __name__ == '__main__':
+	raise SystemExit(main())

@@ -1,0 +1,82 @@
+// The app's glass layer (lib/ui/frontends/PySide/canvas/glassquick.py): the ground picture, then one GlassEffect per glass card.
+// `cardRows` and `faceRows` are list models set from Python (`_Rows`), updated in place so no delegate is rebuilt per frame.
+import QtQuick
+import QtQuick.Shapes
+
+Item {
+	id: root
+	property real skyX: 0
+	property real skyY: 0
+	property real skyW: 1
+	property real skyH: 1
+	property int skyRev: 0
+	property bool curveText: true
+	property bool opaque: false   // the Quick board (canvas/quickboard.py) is the whole window
+	Rectangle { anchors.fill: parent; color: "black"; visible: root.opaque }
+
+	Image {
+		id: sky
+		x: root.skyX; y: root.skyY; width: root.skyW; height: root.skyH
+		source: "image://ground/" + root.skyRev
+		cache: false
+		fillMode: Image.Stretch
+		smooth: true
+	}
+	Repeater {
+		model: cardRows
+		GlassEffect {
+			x: model.cx; y: model.cy; width: model.cw; height: model.ch
+			opacity: model.copacity
+			radius: model.cr
+			backdropItem: sky
+			style: "liquid"
+			depth: model.depth; dispersion: model.dispersion; haze: model.haze
+			tint: model.tint; tintAmount: model.tintAmount
+			blur: model.blur; zoom: model.zoom; shine: model.shine
+			light: Qt.vector2d(model.lx, model.ly)
+			color: model.color
+			even: model.even
+			rain: model.rain; rainScale: model.rainScale; rainQuality: model.rainQuality; rainSeed: model.rainSeed
+		}
+	}
+	// Stage two: each card's (or band's) content, drawn here instead of on the board, so lens and content move in one frame.
+	Repeater {
+		model: faceRows
+		Image {
+			x: model.fx; y: model.fy; width: model.fw; height: model.fh
+			opacity: model.fopacity
+			source: model.source
+			cache: false
+		}
+	}
+	// Quick board only: the board's plain text as vector outlines (Shape, curve renderer), drawn by the GPU above the faces.
+	Repeater {
+		model: textRows
+		Item {
+			x: model.cx; y: model.cy; width: model.cw; height: model.ch
+			clip: true
+			opacity: model.alpha
+			Shape {
+				x: -parent.x; y: -parent.y
+				preferredRendererType: root.curveText ? Shape.CurveRenderer : Shape.GeometryRenderer
+				transform: Matrix4x4 { matrix: Qt.matrix4x4(model.m11, model.m21, 0, model.dx, model.m12, model.m22, 0, model.dy, 0, 0, 1, 0, 0, 0, 0, 1) }
+				ShapePath {
+					fillColor: model.color
+					strokeWidth: -1
+					fillRule: ShapePath.WindingFill
+					PathSvg { path: model.svg }
+				}
+			}
+		}
+	}
+	// Quick board only: what the board paints beyond the captured cards, as retained tiles above lens and faces (empty otherwise).
+	Repeater {
+		model: tileRows
+		Image {
+			x: model.tx; y: model.ty; width: model.tw; height: model.th
+			source: model.source
+			cache: false
+			smooth: false
+		}
+	}
+}

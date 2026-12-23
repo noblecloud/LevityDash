@@ -515,7 +515,13 @@ class LevityScene(RendererScene):
 		layer = self.skyLayer
 		return layer is not None and not getattr(layer, 'paintsBackground', False)
 
+	#: `canvas/glassquick.py` (LEVITY_GLASS_QUICK=1): a Qt Quick window under the board draws the ground and the glass, so the board paints neither.
+	quickGlass = None
+	_quickCapture = False
+
 	def drawBackground(self, painter, rect):
+		if self.quickGlass is not None and not self._paintingGround and not self._quickCapture:
+			return
 		layer = self.skyLayer
 		if layer is not None and not self._paintingGround:
 			if not getattr(layer, 'paintsBackground', False):
@@ -1535,6 +1541,10 @@ class BackendConnectionStatusBarLabel(QLabel):
 		self.setStyleSheet(f'color: {color};')
 
 
+def _quickGlassWanted() -> bool:
+	return os.environ.get('LEVITY_GLASS_QUICK', '').lower() not in ('', '0', 'false', 'no')
+
+
 class LevityMainWindow(QMainWindow):
 
 	def __init__(self, *args, **kwargs):
@@ -1546,8 +1556,12 @@ class LevityMainWindow(QMainWindow):
 		self.buildMenu()
 
 		self.setCentralWidget(self._wrapForCanvas(self.view))
+		self._startQuickGlass()
+		self._startQuickBoard()
 		self._initConnectionIndicator()
 		self.show()
+		if self.quickBoard is not None:
+			self.quickBoard.bind()   # the Quick window takes over; this window stays alive, hidden
 		# The app-wide signal only fires when the *primary* screen changes; a window moved to another
 		# monitor needs its own, or its geometry and DPI stay those of the screen it started on.
 		if (handle := self.windowHandle()) is not None:
@@ -1597,6 +1611,40 @@ class LevityMainWindow(QMainWindow):
 		self.skyDriver = CloudSkyDriver(view, self)
 		self.skyDriver.bind()
 
+	quickBoard = None
+
+	def _startQuickBoard(self):
+		"""`LEVITY_QUICK_BOARD=1`: the whole board in one Qt Quick window (canvas/quickboard.py). Off by default."""
+		if os.environ.get('LEVITY_QUICK_BOARD', '').lower() in ('', '0', 'false', 'no'):
+			return   # checked before the import: Qt Quick is not loaded for a board that does not use it
+		from LevityDash.lib.ui.frontends.PySide.canvas import quickboard
+		if not quickboard.enabled():
+			return
+		try:
+			self.quickBoard = self.quickGlass = quickboard.QuickBoard(self, self.view)
+		except Exception as error:  # noqa: BLE001 - a prototype: never take the board down
+			guiLog.error(f'quick board failed, the board keeps its own window: {error!r}')
+			self.quickBoard = self.quickGlass = None
+			self.view.scene().quickGlass = None
+
+	def _startQuickGlass(self):
+		"""`LEVITY_GLASS_QUICK=1`: glass on a Qt Quick window under this one (canvas/glassquick.py). Off by default."""
+		if not _quickGlassWanted():
+			return  # checked here, so a board without it never loads Qt Quick
+		from LevityDash.lib.ui.frontends.PySide.canvas import glassquick
+		try:
+			self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
+			self.view.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
+			self.view.viewport().setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
+			self.view.viewport().setAutoFillBackground(False)
+			self.view.setBackgroundBrush(Qt.BrushStyle.NoBrush)
+			self.quickGlass = glassquick.QuickGlassLayer(self, self.view)
+			self.quickGlass.bind()
+		except Exception as error:  # noqa: BLE001 - a prototype: never take the board down
+			guiLog.error(f'glass quick failed, the board keeps its own glass: {error!r}')
+			self.quickGlass = None
+			self.view.scene().quickGlass = None
+
 	def _wrapForClouds(self, view):
 		from LevityDash.lib.ui.frontends.PySide.canvas.cloudsky import CloudSkyLayer
 		holder = QWidget(self)
@@ -1640,7 +1688,7 @@ class LevityMainWindow(QMainWindow):
 		"""`kiosk`, `fullscreen` or `windowed`, as this window is now."""
 		if getattr(self, '_workspaceKiosk', False):
 			return 'kiosk'
-		return 'fullscreen' if self.isFullScreen() else 'windowed'
+		return 'fullscreen' if (self.isFullScreen() or (self.quickBoard is not None and self.quickBoard.isFullScreen())) else 'windowed'
 
 	def _noteScreenMoved(self, *args) -> None:
 		"""The window went to another monitor: only now may the workspace file's screen name change."""
@@ -1736,7 +1784,7 @@ class LevityMainWindow(QMainWindow):
 			# The file says how the window opens, so the "this looks nearly fullscreen" heuristic is not a vote.
 			if launch.mode == 'fullscreen':
 				guiLog.debug('Starting fullscreen (a workspace file says so)')
-				self.showFullScreen()
+				self._enterFullscreen()
 			else:
 				guiLog.debug(f'Starting windowed (a workspace file places it: {g.x()},{g.y()} {g.width()}x{g.height()})')
 		elif shouldStartFullscreen(
@@ -1746,7 +1794,7 @@ class LevityMainWindow(QMainWindow):
 			similarity=similarity,
 		):
 			guiLog.debug(f'Starting fullscreen ({fullscreen=}, {fullscreenIsExplicit=}, {similarity=:.3f})')
-			self.showFullScreen()
+			self._enterFullscreen()
 		else:
 			guiLog.debug(f'Starting windowed ({fullscreen=}, {fullscreenIsExplicit=}, {similarity=:.3f})')
 
@@ -2057,7 +2105,29 @@ class LevityMainWindow(QMainWindow):
 		showCurrent()
 		return menu
 
+	def _enterFullscreen(self) -> None:
+		"""`showFullScreen`, except with the Qt Quick glass layer (`LEVITY_GLASS_QUICK=1`): macOS puts a native full-screen window in
+		a Space of its own, and the Quick window under it cannot follow it there (lev showed only the wallpaper). The window
+		covers the screen as kiosk mode does instead, in the Space it is in."""
+		if self.quickBoard is not None:
+			self.quickBoard.enterFullscreen()
+			return
+		if _quickGlassWanted():
+			from LevityDash.lib.ui.frontends.PySide.canvas import glassquick
+			screen = self.screen() or QApplication.primaryScreen()
+			self.setWindowFlag(Qt.WindowType.FramelessWindowHint, True)
+			self.setGeometry(screen.geometry())
+			self._quickFullscreen = True
+			glassquick.hideMenuBarAndDock()
+			return
+		self.showFullScreen()
+
 	def toggleFullScreen(self):
+		if self.quickBoard is not None:
+			self.quickBoard.toggleFullScreen()
+			return
+		if getattr(self, '_quickFullscreen', False):
+			return  # covering the screen, not native full screen: there is nothing to toggle back from
 		if self.isFullScreen():
 			self.showNormal()
 		else:

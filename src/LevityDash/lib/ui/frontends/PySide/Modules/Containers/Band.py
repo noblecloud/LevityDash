@@ -356,7 +356,7 @@ class Band(Panel, tag='band'):
 			# every frame, or the face follows the card a few times a second and the slide shows two frames. Not
 			# during a step: there the card carries its own face (`Border.glassHeld`), and a layer frame per slide
 			# frame is a whole-window composite (250 ms on the wall) that left a step with four frames in 2.5 s.
-			layer = getattr(self.scene(), 'skyLayer', None)
+			layer = (getattr(self.scene(), 'quickGlass', None) or getattr(self.scene(), 'skyLayer', None))
 			if layer is not None:
 				layer.update()
 
@@ -420,6 +420,8 @@ class Band(Panel, tag='band'):
 			self._stepping = True
 			try:
 				for child in only:
+					if self._quickHost() and self._hasGlass(child):
+						continue   # the Quick board draws a glass card from its own picture: no snapshot to slide
 					drawn = renderSubtree(child, scale)
 					if drawn is not None:
 						self._ready[child] = drawn
@@ -699,6 +701,10 @@ class Band(Panel, tag='band'):
 				shown.add(child)
 		return shown
 
+	def _quickHost(self) -> bool:
+		"""The whole board is one Qt Quick window (`canvas/quickboard.py`): a glass card is a picture there and slides as one."""
+		return getattr(self.scene(), 'quickBoard', None) is not None
+
 	def _freeze(self, only: Optional[set] = None) -> None:
 		"""Before a step: draw each item once and slide the pictures, so a frame is a few blits instead of
 		repainting every item in every card. An item that cannot be drawn this way (it has an effect) moves live,
@@ -715,7 +721,7 @@ class Band(Panel, tag='band'):
 			if child in ready and self._stepping:
 				self._snapshots[child] = Snapshot(child, *ready[child])
 				continue
-			if self._hasGlass(child) and not self._stepping:
+			if self._hasGlass(child) and (not self._stepping or self._quickHost()):
 				# Its face is painted by the sky layer, so it moves live; its contents move as cached pictures
 				# (a translation of a device-coordinate cache is a blit), so a frame does not repaint every text.
 				self._liveGlass.add(child)
