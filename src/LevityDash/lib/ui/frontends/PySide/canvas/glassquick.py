@@ -99,8 +99,8 @@ class _Rows(QAbstractListModel):
 			self.dataChanged.emit(self.index(i), self.index(i))
 
 
-CARD_ROLES = ('id', 'cx', 'cy', 'cw', 'ch', 'cr', 'copacity', 'depth', 'dispersion', 'haze', 'tint', 'tintAmount', 'blur', 'zoom', 'shine', 'even', 'lx', 'ly', 'color', 'rain', 'rainScale', 'rainQuality', 'rainSeed')
-FACE_ROLES = ('id', 'fx', 'fy', 'fw', 'fh', 'fopacity', 'source')
+CARD_ROLES = ('id', 'cx', 'cy', 'cw', 'ch', 'cr', 'copacity', 'depth', 'dispersion', 'haze', 'tint', 'tintAmount', 'blur', 'zoom', 'shine', 'even', 'lx', 'ly', 'color', 'rain', 'rainScale', 'rainQuality', 'rainSeed', 'clipx', 'clipy', 'clipw', 'cliph')
+FACE_ROLES = ('id', 'fx', 'fy', 'fw', 'fh', 'fopacity', 'source', 'clipx', 'clipy', 'clipw', 'cliph')
 
 
 class _Faces(QQuickImageProvider):
@@ -322,6 +322,17 @@ class QuickGlassLayer(QObject):
 		self._lastKey = None   # push the new revision
 		self.update()
 
+	def clipOf(self, item, rect: QRectF) -> QRectF:
+		"""``rect`` (view coordinates) cut by every ancestor of ``item`` that clips its children: a card half out of its band shows
+		only the part the band shows, the lens and the content alike."""
+		clip = QRectF(rect)
+		parent = item.parentItem() if item is not None else None
+		while parent is not None:
+			if parent.flags() & QGraphicsItem.GraphicsItemFlag.ItemClipsChildrenToShape:
+				clip = clip.intersected(QRectF(self.view.mapFromScene(parent.mapToScene(parent.boundingRect())).boundingRect()))
+			parent = parent.parentItem()
+		return clip
+
 	def faceList(self) -> list:
 		out = []
 		for effect in self._effects.values():
@@ -330,7 +341,10 @@ class QuickGlassLayer(QObject):
 				continue
 			try:
 				anchor = self.view.mapFromScene(effect.target.mapToScene(effect.target.boundingRect().topLeft()))
-				out.append({'id': effect.name, 'fx': anchor.x() + rec[1], 'fy': anchor.y() + rec[2], 'fw': rec[3], 'fh': rec[4], 'fopacity': effect.target.effectiveOpacity(), 'source': f'image://faces/{effect.name}/{rec[0]}'})
+				box = QRectF(anchor.x() + rec[1], anchor.y() + rec[2], rec[3], rec[4])
+				clip = self.clipOf(effect.target, box)
+				out.append({'id': effect.name, 'fx': box.x(), 'fy': box.y(), 'fw': rec[3], 'fh': rec[4], 'fopacity': effect.target.effectiveOpacity(), 'source': f'image://faces/{effect.name}/{rec[0]}',
+					'clipx': clip.x(), 'clipy': clip.y(), 'clipw': max(0.0, clip.width()), 'cliph': max(0.0, clip.height())})
 			except RuntimeError:
 				continue
 		return out
@@ -367,6 +381,7 @@ class QuickGlassLayer(QObject):
 					'color': '#%02x%02x%02x' % (round(cr * 255), round(cg * 255), round(cb * 255)),
 					'rain': round(cardRain(glass), 2), 'rainScale': round(max(0.6, min(2.0, min(rect.width(), rect.height()) / 200.0)), 2),
 					'rainQuality': rainQuality(), 'rainSeed': float(id(border) % 97),
+					'clipx': clip.x(), 'clipy': clip.y(), 'clipw': clip.width(), 'cliph': clip.height(),
 					'_border': border, 'z': border.zValue(),
 				})
 			except RuntimeError:

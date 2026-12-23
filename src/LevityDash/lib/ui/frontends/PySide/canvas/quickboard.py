@@ -289,6 +289,7 @@ class QuickBoard(QuickGlassLayer):
 				previous(kind, context, message)
 		qInstallMessageHandler(handler)
 		self.quick.frameSwapped.connect(self._frameSwapped)
+		self._traceUpdates()
 		self.quick.sceneGraphError.connect(lambda err, msg: _Log.write(f'SCENE GRAPH ERROR {err}: {msg}'))
 		self.quick.statusChanged.connect(lambda status: _Log.write(f'quick view status {status}'))
 		try:
@@ -305,6 +306,25 @@ class QuickBoard(QuickGlassLayer):
 		self._lastBeat = time.monotonic()
 		self._windows()
 		_Log.write('log started')
+
+	def _traceUpdates(self) -> None:
+		"""Who asks the whole scene to repaint? The log says a full-scene change comes every second or two, and a full repaint is
+		0.7-1 s at Retina size. Python callers of `scene.update()` with no rect (or a big one) are counted by call site."""
+		scene = self.view.scene()
+		original = scene.update
+		self._updateCallers: dict = {}
+
+		def traced(*args):
+			try:
+				big = not args or (len(args) == 1 and isinstance(args[0], QRectF) and args[0].width() * args[0].height() > 0.4 * scene.sceneRect().width() * scene.sceneRect().height())
+				if big:
+					frames = traceback.extract_stack(limit=6)[:-1]
+					key = ' < '.join(f'{os.path.basename(f.filename)}:{f.lineno} {f.name}' for f in reversed(frames))
+					self._updateCallers[key] = self._updateCallers.get(key, 0) + 1
+			except Exception:  # noqa: BLE001
+				pass
+			return original(*args)
+		scene.update = traced
 
 	def _repaintAll(self) -> None:
 		_Log.write(f'settle repaint: {len(self._tiles)} tiles held, viewport {self.view.viewport().width()}x{self.view.viewport().height()}')
@@ -335,6 +355,10 @@ class QuickBoard(QuickGlassLayer):
 			_Log.write('main window is visible: hiding it')
 			self.window.hide()
 		self._windows()
+		if self._updateCallers:
+			top = sorted(self._updateCallers.items(), key=lambda kv: -kv[1])[:4]
+			_Log.write('whole-scene update() callers: ' + ' || '.join(f'{n}x {k}' for k, n in top))
+			self._updateCallers.clear()
 		now = time.monotonic()
 		late = (now - self._lastBeat - 2.0) * 1000
 		self._lastBeat = now
@@ -390,13 +414,24 @@ class QuickBoard(QuickGlassLayer):
 		if geometry.size().isEmpty() or geometry == self.quick.geometry() or geometry.size() == getattr(self, '_hostSize', None):
 			return   # (the window is a little taller than the Quick one by its chrome: that is hostResized's own doing)
 		_Log.limited('follow', f'quick window follows the board window: {self.quick.geometry().getRect()} -> {geometry.getRect()}')
-		self.quick.setGeometry(geometry)
+		self.quick.setGeometry(self._onScreen(geometry))
+
+	def _onScreen(self, geometry: QRect) -> QRect:
+		"""The board window's saved place can put the Quick window's right or bottom edge off the screen (lev: 1440 wide at x=247)."""
+		screen = self.quick.screen()
+		if screen is None:
+			return geometry
+		avail = screen.availableGeometry()
+		w, h = min(geometry.width(), avail.width()), min(geometry.height(), avail.height())
+		x = min(max(geometry.x(), avail.x()), avail.right() + 1 - w)
+		y = min(max(geometry.y(), avail.y()), avail.bottom() + 1 - h)
+		return QRect(x, y, w, h)
 
 	def bind(self) -> None:
 		scene = self.view.scene()
 		scene.quickGlass = self
 		scene.quickBoard = self
-		self.quick.setGeometry(self.window.geometry())
+		self.quick.setGeometry(self._onScreen(self.window.geometry()))
 		self.quick.show()
 		# never a native window: if anything shows it (macOS kept one on screen over the Quick window in a lev run, hidden as far as
 		# Qt knew), it is laid out and painted off screen
@@ -637,7 +672,9 @@ class QuickBoard(QuickGlassLayer):
 				row = dict(known[2])
 				local = border.path().boundingRect()
 				rect = self.view.mapFromScene(border.mapToScene(local)).boundingRect()
-				row.update(cx=rect.x(), cy=rect.y(), cw=rect.width(), ch=rect.height(), copacity=border.effectiveOpacity(), z=border.zValue())
+				clip = self.clipOf(border, QRectF(rect))
+				row.update(cx=rect.x(), cy=rect.y(), cw=rect.width(), ch=rect.height(), copacity=border.effectiveOpacity(), z=border.zValue(),
+					clipx=clip.x(), clipy=clip.y(), clipw=max(0.0, clip.width()), cliph=max(0.0, clip.height()))
 				out.append(row)
 			except RuntimeError:
 				continue

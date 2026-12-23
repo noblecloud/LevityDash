@@ -252,6 +252,13 @@ def main() -> int:
 			QApplication.sendEvent(board.quick, QMouseEvent(kind, pos, board.quick.mapToGlobal(pos.toPoint()), Qt.MouseButton.LeftButton, buttons, Qt.KeyboardModifier.NoModifier))
 			pump(app, 0.2)
 		print('input forwarded to the view:', seen)
+	if os.environ.get('LEVITY_SHIFT_LAST'):
+		# the last glass card pushed out of its band by this many px: lens and content must be cut at the band's edge
+		rows = sorted(board.cards(), key=lambda r: r['cx'])
+		print('CARDS', len(rows), len(getattr(scene, '_glassBorders', ()) or ()), len(board.cardRows.rows), flush=True)
+		panel = rows[-1]['_border'].parentItem()
+		panel.setPos(panel.pos().x() + float(os.environ['LEVITY_SHIFT_LAST']), panel.pos().y())
+		pump(app, 2.0)
 	shot = board.quick.grabWindow()
 	shot.save(str(out / 'quick.png'))
 	print('quick window', shot.width(), 'x', shot.height(), 'tiles', len(board._tiles), 'faces', len(board._faces), 'cards', len(board.cardRows.rows))
