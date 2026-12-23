@@ -137,15 +137,29 @@ void main() {
 	float cover = clamp(0.5 + H2 / grad, 0.0, 1.0);
 
 	// Heat follows how much liquid there is behind the point; the underside has cooled a little.
-	// Form first: a round tube. Its hottest line runs along the top of the stroke, a little towards the upper left, and it cools steadily
-	// towards both sides and most underneath, so the eye reads a cylinder. The grain rides on that and never hides it.
-	float hh = min(h / 0.158, 1.0);
-	float lit = dot(n, vec3(-0.20, 0.40, 0.894));
-	float form = pow(clamp(lit, 0.0, 1.0), 6.5);
-	float t = 0.13 + 0.84 * form * (0.55 + 0.45 * hh) - 0.11 * clamp(-n.y, 0.0, 1.0);
+	// Where this point lies on the skin of the tube, not on the picture: distances are measured round the curve, so the pattern crowds together
+	// towards the edges and turns out of sight there.
+	float lean = min(length(n.xy), 0.985);
+	float bend = asin(lean);
+	float tube = mix(0.150, 0.040, w * smoothstep(-0.03, 0.03, d));              // radius of a stroke, or of a drip
+	vec2 skin = at + vec2(n.x, -n.y) / max(lean, 1e-4) * tube * 1.6 * (bend - lean);
 	vec2 drift = vec2(0.0, time * 0.006);
-	float grain = (tile(at * 1.9 + drift).r - 0.5) * 6.2 * 0.17 + (tile(at * 0.80 - drift.yx * 0.6).g - 0.5) * 6.2 * 0.05;
-	t = t * 0.92 + 0.045 + 0.16 * w * smoothstep(-0.02, 0.02, d) + grain * (0.35 + 0.65 * form) * 0.84;
+	vec2 fine = skin * 1.9 + drift, wide = skin * 0.80 - drift.yx * 0.6;
+	float grain = (tile(fine).r - 0.5) * 6.2, slow = (tile(wide).g - 0.5) * 6.2;
+
+	// The cells of the pattern are swells in the liquid, so the light finds them too.
+	vec2 o = vec2(0.010, 0.0);
+	vec2 swell = vec2(tile(fine + o).r - tile(fine - o).r, tile(fine - o.yx).r - tile(fine + o.yx).r) * 1.5;
+	vec3 bump = normalize(vec3(n.xy - swell * (0.4 + 0.6 * n.z), n.z + 0.02));
+
+	// A round tube: hottest along the top of the stroke, a little towards the upper left, cooling steadily to both sides, most underneath.
+	float hh = min(h / 0.158, 1.0);
+	float form = pow(clamp(dot(bump, vec3(-0.20, 0.40, 0.894)), 0.0, 1.0), 5.0);
+	float turned = pow(clamp(dot(n, vec3(-0.20, 0.40, 0.894)), 0.0, 1.0), 3.0);
+	float t = 0.15 + 0.74 * form * (0.55 + 0.45 * hh) - 0.11 * clamp(-n.y, 0.0, 1.0);
+	t += (grain * 0.105 + slow * 0.030) * 1.0;
+	t = t * 0.92 + 0.045 + 0.16 * w * smoothstep(-0.02, 0.02, d);
+	t = t < 0.17 ? 0.17 + (t - 0.17) * 0.40 : t;            // the coolest parts keep their pattern and never go plain red
 	vec3 lava = glowColour(t * heat) * mix(vec3(0.94, 0.72, 0.60), vec3(1.0), rim);
 
 	// Crust: rough dark rock lit from the upper left, still hot where it is thin (cracks and broken edges) and lit by the liquid round it.
@@ -156,18 +170,19 @@ void main() {
 		float key = max(dot(cn, vec3(-0.62, 0.55, 0.56)), 0.0), cool = max(dot(cn, vec3(0.75, -0.30, 0.55)), 0.0);
 		float speck = tile(at * 4.7).r;
 		vec3 stone = vec3(0.150, 0.096, 0.078) + key * vec3(0.225, 0.158, 0.125) + cool * vec3(0.030, 0.034, 0.048);
-		stone *= (0.80 + 0.40 * speck) * (0.62 + 0.62 * form);
+		stone *= (0.80 + 0.40 * speck) * (0.42 + 0.95 * turned);
 		stone += vec3(0.62, 0.17, 0.03) * airy.b * (0.72 - 0.60 * cn.z);
 		float ember = 1.0 - smoothstep(0.004, 0.021, lift);
-		stone = mix(stone, mix(lava, vec3(0.98, 0.42, 0.12), crustLeft), ember * ember);
+		stone = mix(stone, mix(lava, vec3(0.98, 0.42, 0.12), 0.45 * crustLeft), ember * ember);
 		lava = mix(lava, stone, rock);
-		n = normalize(mix(n, cn, rock * crustLeft));
+		bump = normalize(mix(bump, cn, rock * crustLeft));
+		cover = max(cover, rock * smoothstep(0.6, 1.0, crustLeft));   // it stands out from the outline
 	}
 
 	// Edge light: as if a wide soft light stood behind the digit. Where the surface turns away from us it catches it, the top more than the bottom.
 	if (edgeLight.a > 0.0) {
-		float turn = 1.0 - clamp(n.z, 0.0, 1.0);
-		float wrap = smoothstep(0.42, 0.97, turn) * (0.60 + 0.40 * n.y);
+		float turn = 1.0 - clamp(bump.z, 0.0, 1.0);
+		float wrap = smoothstep(0.42, 0.97, turn) * (0.60 + 0.40 * bump.y);
 		vec3 lamp = edgeLight.rgb * wrap * edgeLight.a;
 		lava = 1.0 - (1.0 - clamp(lava, 0.0, 1.0)) * (1.0 - clamp(lamp, 0.0, 1.0));
 	}

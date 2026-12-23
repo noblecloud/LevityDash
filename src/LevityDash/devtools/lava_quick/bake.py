@@ -142,10 +142,12 @@ def crust(field, h2, amount=0.16, thick=0.036, scale=0.17, seed=3) -> tuple:
 	y, x = ni[i, j] / FINE + 0.5 * (0.15 - z), nj[i, j] / FINE               # steep sides are longer than they look
 	facing = np.clip(z / 0.12, 0, 1)
 	body = nd.maximum_filter(h2[::2, ::2], round(0.05 * R))[ni[i, j] // 2, nj[i, j] // 2]
-	big = _noise(rng, y, x, 0.20) + 0.10 * _noise(rng, y, x, 0.045) + 0.02 * _noise(rng, y, x, 0.018) + 0.30 * facing - 3 * np.clip(1 - body / 0.0085, 0, 1)
+	big = _noise(rng, y, x, 0.20) + 0.10 * _noise(rng, y, x, 0.045) + 0.02 * _noise(rng, y, x, 0.018) - 0.55 * facing - 3 * np.clip(1 - body / 0.0085, 0, 1)
 	seen = inside[i, j] & (facing > 0.2)
 	on = np.zeros(h2.shape, bool)
 	on[i, j] = big > np.quantile(big[seen], 1 - amount)
+	on = nd.gaussian_filter(on.astype(np.float32), 2.5) > 0.5
+	on &= reach
 	labels, _ = nd.label(on)
 	area = np.bincount(labels.ravel())
 	on &= area[labels] > 0.006 * FINE ** 2                                     # no crumbs
