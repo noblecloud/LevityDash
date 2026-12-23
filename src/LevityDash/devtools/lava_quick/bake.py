@@ -42,6 +42,8 @@ def font(axes, path=FONT) -> QFont:
 		f.setVariableAxis(QFont.Tag(axis), value)
 	four = QPainterPath()                                        # every font gets digits as tall as Allo's
 	four.addText(QPointF(0, 0), f, '4')
+	if four.isEmpty():                                           # a font of symbols or bitmaps: nothing to size by, and glyph() takes Allo instead
+		return f
 	f.setPixelSize(round(TALL * R * OVER * 1000 / four.boundingRect().height()))
 	return f
 
@@ -60,11 +62,13 @@ def glyph(char: str, axes=HOT, path=FONT) -> tuple:
 	w, h = (int(advance / OVER) + 2 * margin) * OVER, HEIGHT * OVER
 	image = QImage(w, h, QImage.Format.Format_Grayscale8)
 	image.fill(0)
-	path = QPainterPath()
-	path.addText(QPointF(margin * OVER, h * 0.5 + 0.30 * R * OVER), f, char)
-	path.setFillRule(Qt.FillRule.WindingFill)
+	drawn = QPainterPath()
+	drawn.addText(QPointF(margin * OVER, h * 0.5 + 0.30 * R * OVER), f, char)
+	if drawn.isEmpty() and path != FONT:                         # the font has no such character
+		return glyph(char, axes, FONT)
+	drawn.setFillRule(Qt.FillRule.WindingFill)
 	painter = QPainter(image)
-	painter.fillPath(path, Qt.GlobalColor.white)
+	painter.fillPath(drawn, Qt.GlobalColor.white)
 	painter.end()
 	ink = np.frombuffer(image.constBits(), np.uint8).reshape(h, image.bytesPerLine())[:, :w] > 127
 	distance = (nd.distance_transform_edt(~ink) - nd.distance_transform_edt(ink)).astype(np.float32) / (R * OVER)
@@ -83,10 +87,14 @@ def outline(text: str, cold=False, axes=None, path=FONT, melted=1.0) -> tuple[np
 		moved = nd.shift(distance, (0, left - whole), order=1, mode='nearest')
 		field = np.full((HEIGHT, WIDTH), 0.32, np.float32)
 		a, b = max(whole, 0), min(whole + moved.shape[1], WIDTH)
-		field[:, a:b] = moved[:, a - whole:b - whole]
+		if b > a:
+			field[:, a:b] = moved[:, a - whole:b - whole]
 		parts.append(field)
 		x += advance + gap
-	lowest = max(np.nonzero((p < 0).any(1))[0].max() for p in parts) / R
+	shown = [bool((p < 0).any()) for p in parts]                 # a wide font can push a character right out of the box
+	if not any(shown):
+		raise ValueError(f'{text!r} has nothing to draw')
+	lowest = max(np.nonzero((p < 0).any(1))[0].max() for p, there in zip(parts, shown) if there) / R
 	down = np.clip((np.arange(HEIGHT, dtype=np.float32)[:, None] / R - (lowest - 0.75)) / 0.75, 0, 1) ** 1.5
 	for i, char in enumerate(text):
 		if cold:
@@ -103,13 +111,15 @@ def outline(text: str, cold=False, axes=None, path=FONT, melted=1.0) -> tuple[np
 		return (merged + melted * (0.0065 * _noise(rng, y, x, 0.16) + 0.0015 * _noise(rng, y, x, 0.05))).astype(np.float32), hang
 	for i, (char, part) in enumerate(zip(text, parts)):
 		inside = part < 0
-		if char in SMALL or np.ptp(np.nonzero(inside.any(1))[0]) < 0.4 * R:  # nor does a minus sign
+		if char in SMALL or not (part < -0.03).any() or np.ptp(np.nonzero(inside.any(1))[0]) < 0.4 * R:  # nor does a minus sign
 			continue
 		edge = np.where(inside.any(0), HEIGHT - 1 - np.argmax(inside[::-1], 0), 0)
 		columns = np.nonzero((part < -0.03).any(0))[0] / R
 		low = np.nonzero(edge >= edge.max() - 1)[0].mean() / R
 		at = np.clip(low + (0.06, -0.12)[i % 2] * np.ptp(columns), columns.min() + 0.07, columns.max() - 0.07)
-		hang.append((round(float(at), 4), round(float(np.nonzero(merged[:, int(at * R)] < 0)[0].max() / R), 4)))
+		below = np.nonzero(merged[:, int(np.clip(at * R, 0, WIDTH - 1))] < 0)[0]
+		if below.size:
+			hang.append((round(float(at), 4), round(float(below.max() / R), 4)))
 	return merged, hang
 
 
@@ -158,7 +168,8 @@ def crust(field, h2, amount=0.16, thick=0.036, scale=0.17, seed=3) -> tuple:
 	big = _noise(rng, y, x, 0.20) + 0.10 * _noise(rng, y, x, 0.045) + 0.02 * _noise(rng, y, x, 0.018) - 0.55 * facing - 3 * np.clip(1 - body / 0.0085, 0, 1)
 	seen = inside[i, j] & (facing > 0.2)
 	on = np.zeros(h2.shape, bool)
-	on[i, j] = big > np.quantile(big[seen], 1 - amount)
+	if seen.any():                                                             # hairlines have no room for crust
+		on[i, j] = big > np.quantile(big[seen], 1 - amount)
 	on = nd.gaussian_filter(on.astype(np.float32), 2.5) > 0.5
 	on &= reach
 	labels, _ = nd.label(on)

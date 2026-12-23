@@ -27,6 +27,8 @@ ShaderEffect {
 	property variant strands: Image { source: Qt.resolvedUrl(ice.baked + "/veins.png"); smooth: true; visible: false }
 	property variant curve: Image { source: Qt.resolvedUrl(ice.baked + "/lens.png"); smooth: true; visible: false }
 	property variant broken: Image { source: Qt.resolvedUrl(ice.baked + "/breaks.png"); smooth: true; visible: false }
+	property bool still: true               // keep the finished picture and draw it again only when the ground, the number or a setting changes
+	layer.enabled: still
 	blending: false
 	fragmentShader: Qt.resolvedUrl("shaders/ice.frag.qsb")
 }

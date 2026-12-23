@@ -660,7 +660,9 @@ class Playground(QWidget):
 			return
 		now = time.perf_counter()
 		self.stamps = [t for t in self.stamps if now - t <= 2.0]
-		if len(self.stamps) > 2:
+		if self.mode == 'ice':
+			rate = 'drawn only when something changes'       # so a frame rate would say nothing
+		elif len(self.stamps) > 2:
 			rate = f'{(len(self.stamps) - 1) / max(self.stamps[-1] - self.stamps[0], 1e-6):.0f} fps'
 		else:
 			rate = 'still (nothing moving)'
