@@ -45,6 +45,38 @@ def _installMessageCapture() -> None:
 	qInstallMessageHandler(handler)
 
 
+FRAMES: dict = {}
+
+
+def _frameProbe(quick) -> None:
+	"""While a step moves: the gap between swaps, the GUI thread's blocked time per frame (beforeSynchronizing to afterSynchronizing),
+	the render thread's time (beforeRendering to afterRendering) and what they add up to. Direct connections: the callbacks run on the
+	render thread, so they cost a little GIL time; the numbers are for comparing, not for the absolute ms."""
+	from PySide6.QtCore import Qt
+	state = {'swap': None, 'sync': None, 'render': None}
+	FRAMES.update(gaps=[], sync=[], render=[])
+	D = Qt.ConnectionType.DirectConnection
+
+	def swapped():
+		now = time.perf_counter()
+		if state['swap'] is not None and MOVING():
+			FRAMES['gaps'].append((now - state['swap']) * 1000)
+		state['swap'] = now
+	quick.frameSwapped.connect(swapped, D)
+	quick.beforeSynchronizing.connect(lambda: state.__setitem__('sync', time.perf_counter()), D)
+	quick.afterSynchronizing.connect(lambda: MOVING() and state['sync'] and FRAMES['sync'].append((time.perf_counter() - state['sync']) * 1000), D)
+	quick.beforeRendering.connect(lambda: state.__setitem__('render', time.perf_counter()), D)
+	quick.afterRendering.connect(lambda: MOVING() and state['render'] and FRAMES['render'].append((time.perf_counter() - state['render']) * 1000), D)
+
+
+def _spread(values) -> dict:
+	import statistics
+	if not values:
+		return {}
+	v = sorted(values)
+	return {'n': len(v), 'median': round(statistics.median(v), 1), 'p95': round(v[int(len(v) * .95)], 1), 'max': round(v[-1], 1), 'over_25ms': sum(1 for x in v if x > 25), 'over_40ms': sum(1 for x in v if x > 40)}
+
+
 MOVING = lambda: False   # true while a band step is on (set by the band bench): frames are counted over that time only
 
 
@@ -70,7 +102,7 @@ def _phase(app, seconds, frames, label):
 		last[0] = now
 	timer.timeout.connect(tick)
 	timer.start(4)
-	# a thread beside the GUI thread: when a tick is a quarter second late it records where the GUI thread is (what the stall is made of)
+	# a thread beside the GUI thread: when a tick is a quarter second late (50 ms while a step moves) it records where the GUI thread is (what the stall is made of)
 	import sys, threading, traceback
 	stalls, stop = [], threading.Event()
 	main_id = threading.main_thread().ident
@@ -79,7 +111,7 @@ def _phase(app, seconds, frames, label):
 		seen = None
 		while not stop.wait(0.05):
 			behind = time.perf_counter() - last[0]
-			if behind > 0.25 and seen != last[0] and len(stalls) < 14:
+			if behind > (0.05 if MOVING() else 0.25) and seen != last[0] and len(stalls) < 14:
 				seen = last[0]
 				frame = sys._current_frames().get(main_id)
 				stalls.append({'at_s': round(time.perf_counter() - wall0, 1), 'late_ms': round(behind * 1000), 'moving': bool(MOVING()),
@@ -110,6 +142,10 @@ def _phase(app, seconds, frames, label):
 		out['quick_fps_per_second'] = per_second
 		out['moving_seconds'] = round(moved[1], 1)
 		out['moving_fps'] = round(moved[0] / moved[1], 1) if moved[1] > 0.5 else None
+	if FRAMES and label == 'slide':
+		out['frame_gap_ms'], out['gui_sync_ms'], out['render_ms'] = _spread(FRAMES['gaps']), _spread(FRAMES['sync']), _spread(FRAMES['render'])
+		for key in FRAMES:
+			FRAMES[key].clear()
 	if stalls:
 		out['stalls'] = stalls
 	return out
@@ -144,6 +180,7 @@ def bench(args, app, window, dashboard, w, h) -> int:
 			print('RESHOW main visible', window.isVisible(), 'quick', board.quick.width(), board.quick.height(), 'main', window.width(), window.height(), flush=True)
 		frames = [0]
 		board.quick.frameSwapped.connect(lambda: frames.__setitem__(0, frames[0] + 1))
+		_frameProbe(board.quick)
 	else:
 		window.resize(w, h)
 	counts = None
@@ -201,8 +238,15 @@ def bench(args, app, window, dashboard, w, h) -> int:
 			globals()['MOVING'] = lambda: bool(band._stepping)
 			done = [0]
 			started = [0.0, 0.0]
+			dwell = float(os.environ.get('LEVITY_BENCH_DWELL', '0'))   # seconds between steps (the real band waits ~its dwell; 0 = back to back)
+			due = [time.monotonic() + dwell]
+			if dwell:
+				band._dwellTimer.remainingTime = lambda: max(0, int((due[0] - time.monotonic()) * 1000))
 			def stepper():
+				if time.monotonic() < due[0]:
+					return
 				if not band._stepping and band._wanted():
+					due[0] = time.monotonic() + dwell + band._transition
 					started[0] += 1
 					band._advance()
 					if os.environ.get('LEVITY_BENCH_ROWS') and started[0] == 2:

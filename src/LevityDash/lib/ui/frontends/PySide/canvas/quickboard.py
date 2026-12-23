@@ -669,6 +669,7 @@ class QuickBoard(QuickGlassLayer):
 					continue
 				if any(box.intersects(r) for r in rects):
 					self._textDirty.add(item)
+		self._dropPictures(rects)
 		kept = []
 		t_in = time.perf_counter()
 		targets = {id(e.target) for e in self._effects.values()}
@@ -1365,7 +1366,22 @@ class QuickBoard(QuickGlassLayer):
 
 	def cardPicture(self, card, scale):
 		"""A picture of ``card`` painted now, wherever it is (a card half out of its band, or off screen, has no whole picture on the
-		board). Its capture effects are off for the moment, which `renderSubtree` needs."""
+		board). Its capture effects are off for the moment, which `renderSubtree` needs. A picture made while the board was idle
+		(`prepare`) is used when nothing under the card has changed since (`sceneChanged` drops it then)."""
+		cache = self.__dict__.setdefault('_pics', {})
+		hit = cache.get(id(card))
+		if hit is not None and hit[0] is card and hit[1] == scale:
+			self.totals['pic_hits'] = self.totals.get('pic_hits', 0) + 1
+			return hit[2]
+		t0 = time.perf_counter()
+		drawn = self._drawCard(card, scale)
+		self.totals['pic_made'] = self.totals.get('pic_made', 0) + 1
+		self.totals['ms_pictures'] = self.totals.get('ms_pictures', 0.0) + (time.perf_counter() - t0) * 1000
+		if drawn is not None:
+			cache[id(card)] = [card, scale, drawn, 1]   # 1: the change report of our own drawing (the effects are switched off and on) comes next and says nothing
+		return drawn
+
+	def _drawCard(self, card, scale):
 		from LevityDash.lib.ui.frontends.PySide.snapshot import renderSubtree
 		effects = [e for e in self._effects.values() if e.target is card or card.isAncestorOf(e.target)]
 		state = [(e, e.dirty) for e in effects]
@@ -1377,6 +1393,49 @@ class QuickBoard(QuickGlassLayer):
 			for e, dirty in state:
 				e.setEnabled(True)
 				e.dirty = dirty
+
+	def watchBand(self, band) -> None:
+		"""A band that steps by pictures asks to be prepared ahead: twice a second each one makes the next step's pictures, in the
+		last seconds before it (`Band.prepareSlide`)."""
+		import weakref
+		bands = self.__dict__.setdefault('_bands', weakref.WeakSet())
+		if band in bands:
+			return
+		bands.add(band)
+		if self.__dict__.get('_prepTimer') is None:
+			self._prepTimer = QTimer(self)
+			self._prepTimer.setInterval(250)
+			self._prepTimer.timeout.connect(lambda: [b.prepareSlide() for b in list(self._bands)])
+			self._prepTimer.start()
+
+	def prepare(self, cards, scale) -> int:
+		"""Makes (or refreshes) the pictures of the cards a band's next step will move, while the board is idle, one per call so no
+		call costs more than one card. Returns how many are still missing."""
+		cache = self.__dict__.setdefault('_pics', {})
+		missing = [c for c in cards if (cache.get(id(c)) or (None, None))[0] is not c or cache[id(c)][1] != scale]
+		if missing and self._slide is None:
+			self.cardPicture(missing[0], scale)
+			return len(missing) - 1
+		return len(missing)
+
+	def _dropPictures(self, rects) -> None:
+		"""A change under a card's place makes its prepared picture stale (a move of the card counts: it is made again before the step)."""
+		cache = self.__dict__.get('_pics')
+		if not cache:
+			return
+		for key, (card, _scale, _drawn, own) in list(cache.items()):
+			if own:
+				cache[key][3] = 0
+				continue
+			try:
+				box = card.sceneBoundingRect()
+				hit = next((r for r in rects if box.intersects(r)), None)
+				if hit is not None:
+					del cache[key]
+					if os.environ.get('LEVITY_QUICK_PIC_DEBUG'):
+						print('[pic] dropped', type(card).__name__, [round(v) for v in hit.getRect()], [type(i).__name__ for i in self.view.scene().items(hit)[:3]], flush=True)
+			except RuntimeError:
+				del cache[key]
 
 	def _dropSlide(self) -> None:
 		slide, self._slide = self._slide, None

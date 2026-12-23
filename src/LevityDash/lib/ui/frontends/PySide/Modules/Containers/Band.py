@@ -530,6 +530,8 @@ class Band(Panel, tag='band'):
 		long, and Quick moves them itself. Nothing moves in the scene until the step lands, so the GUI thread does no work per frame.
 		False (nothing done) when the board cannot, or a card cannot be drawn into a picture: the step then runs as before."""
 		board = getattr(self.scene(), 'quickBoard', None)
+		if board is not None and hasattr(board, 'watchBand'):
+			board.watchBand(self)
 		if board is None or not getattr(board, 'slides', False) or self._transition <= 0 or motion.curveName() == 'spring':
 			self._slideWhy(f'no: board {board is not None} slides {getattr(board, "slides", None)} transition {self._transition} curve {motion.curveName()}')
 			return False
@@ -581,6 +583,24 @@ class Band(Panel, tag='band'):
 		_pauseFaces(self._transition + 0.2)
 		QTimer.singleShot(milliseconds + 120, self._slideDone)
 		return True
+
+	def prepareSlide(self) -> None:
+		"""Called by the Quick board a few times a second: in the last seconds before the next step, makes the pictures that step will
+		need (one card per call), so the step itself only hands them over."""
+		board = getattr(self.scene(), 'quickBoard', None)
+		if board is None or not getattr(board, 'slides', False) or self._stepping or self._transition <= 0 or not self.running:
+			return
+		try:
+			left = self._dwellTimer.remainingTime()
+			if left < 0 or left > 1500 or not self._wanted():
+				return
+			count = len(self.shown)
+			step = self._stepSize if self._stepSize else max(1.0, math.floor(self._visible))
+			start = self._position
+			cards = self._onShowAt(start % count) | self._onShowAt((start + step * self.sign) % count)
+			board.prepare(cards, self._deviceScale())
+		except Exception:
+			log.debug('slide preparation failed', exc_info=True)
 
 	def _slideDone(self) -> None:
 		end, self._slideEnd = self._slideEnd, None
