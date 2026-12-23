@@ -216,8 +216,8 @@ def lens(field, swollen) -> QImage:
 	return _picture((half(-gx / most * 0.8), half(-gy / most * 0.8), none), (half(sx / size), half(sy / size), none))
 
 
-def freeze(text: str, axes=None, path=FONT, melted=1.0, chips=1.0, chipSize=0.4, cracks=1.0, roots=1.0, wander=1.0, seed=None, times: dict = None) -> dict:
-	"""The pictures for `text` by name: shape, light, veins, lens, breaks. `melted` is how lumpy the outline is, `chips`, `cracks` and `roots` how many there are
+def freeze(text: str, axes=None, path=FONT, melted=1.0, rounded=1.0, chips=1.0, chipSize=0.4, cracks=1.0, roots=1.0, wander=1.0, seed=None, times: dict = None) -> dict:
+	"""The pictures for `text` by name: shape, light, veins, lens, breaks. `melted` is how lumpy the outline is, `rounded` how soft its corners and edges are, `chips`, `cracks` and `roots` how many there are
 	(1 is the look), `chipSize` how big the chips are, `wander` how much the roots sway. The same text always breaks the same way, unless `seed` says otherwise."""
 	times = {} if times is None else times
 	seed = zlib.crc32(text.encode()) if seed is None else seed
@@ -229,8 +229,10 @@ def freeze(text: str, axes=None, path=FONT, melted=1.0, chips=1.0, chipSize=0.4,
 		return result
 
 	field, _ = timed('outline', outline, text, True, axes, path, melted)
+	if rounded > 0:
+		field = nd.gaussian_filter(field, 0.021 * R * rounded)        # blurring the distance to the outline rounds its corners and leaves straight edges where they are
 	field, broken = timed('chips', chip, field, chips, seed, chipSize)
-	shape, light, _ = bake(text, {}, True, field)
+	shape, light, _ = bake(text, {}, True, field, rounded=rounded)
 	return {
 		'shape': shape, 'light': light,
 		'veins': timed('veins', veins, field, seed, wander, roots),

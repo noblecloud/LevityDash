@@ -135,6 +135,12 @@ void main() {
 			wallColour = mix(wallColour, vec3(0.80, 0.92, 1.0), smoothstep(0.10, 0.62, scored.r) * ferns * 0.75);
 			wallColour *= 1.0 - 0.34 * s * (1.0 - 0.7 * veins);                                                    // less light reaches the back
 			wallColour += vec3(0.42, 0.60, 0.70) * (smoothstep(0.86, 0.98, s) * 0.45);       // the far edge catches it again
+			if (veins > 0.0) {                                                           // the edge is rounded: the front's light rolls over it onto the wall, and off again at the back
+				float turned = 1.0 - smoothstep(0.0, 0.42, s), leaving = smoothstep(0.80, 1.0, s);
+				vec3 rolled = mix(texture(ground, uv).rgb, vec3(0.70, 0.87, 0.96), 0.34 + 0.40 * rim);
+				wallColour = mix(wallColour, rolled, turned * turned * 0.90 * veins);
+				wallColour *= 1.0 - 0.22 * leaving * veins;
+			}
 			back = mix(back, wallColour, hit);
 		}
 	}

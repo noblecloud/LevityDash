@@ -303,7 +303,7 @@ def _picture(upper, lower) -> QImage:
 	return QImage(data.data, data.shape[1], data.shape[0], data.shape[1] * 3, QImage.Format.Format_RGB888).copy()
 
 
-def bake(text: str, times: dict = None, cold=False, field=None, axes=None, path=FONT) -> tuple[QImage, QImage, list]:
+def bake(text: str, times: dict = None, cold=False, field=None, axes=None, path=FONT, rounded=0.0) -> tuple[QImage, QImage, list]:
 	"""The `shape` and `light` pictures for `text`, and where its drips hang. `field` is the outline when it is already known."""
 	times = {} if times is None else times
 	start = time.perf_counter()
@@ -315,8 +315,9 @@ def bake(text: str, times: dict = None, cold=False, field=None, axes=None, path=
 	field, hang = outline(text, cold, axes, path) if field is None else (field, [])
 	lap('outline')
 	h2 = _up(swell(field), 3)
-	if cold:  # a flatter slab with rounded shoulders
-		h2 = np.where(h2 > 0, 0.015 * (1 - np.exp(-np.maximum(h2, 0) * 3.6 / 0.015)), h2 * 3.6)
+	if cold:  # a flatter slab with rounded shoulders, wider ones the rounder it is
+		steep = 3.6 / (1 + 0.9 * rounded)
+		h2 = np.where(h2 > 0, 0.015 * (1 - np.exp(-np.maximum(h2, 0) * steep / 0.015)), h2 * steep)
 	fine = _up(field)
 	gy, gx = np.gradient(h2 * 0.5, 1 / FINE)
 	n = np.sqrt(gx ** 2 + gy ** 2 + np.maximum(h2, 1e-5))

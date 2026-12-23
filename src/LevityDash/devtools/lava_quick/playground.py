@@ -49,7 +49,7 @@ GROUNDS = {'night': 'Night', 'sunset': 'Sunset', 'day': 'Bright day', 'grid': 'B
 ALLO = str(bake.FONT)
 
 #: freeze() arguments: label, lowest, highest.
-BAKED = {'melted': ('melted', 0, 2), 'chips': ('chips', 0, 3), 'chipSize': ('chip size', 0.1, 1.5), 'cracks': ('cracks', 0, 3), 'roots': ('roots', 0, 4), 'wander': ('wander', 0, 2)}
+BAKED = {'melted': ('melted', 0, 2), 'rounded': ('rounded', 0, 3), 'chips': ('chips', 0, 3), 'chipSize': ('chip size', 0.1, 1.5), 'cracks': ('cracks', 0, 3), 'roots': ('roots', 0, 4), 'wander': ('wander', 0, 2)}
 #: Live properties of the QML items.
 LIVE = {
 	'ice': {
