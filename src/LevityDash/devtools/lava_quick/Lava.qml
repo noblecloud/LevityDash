@@ -18,16 +18,23 @@ ShaderEffect {
 	property vector4d edgeLight: Qt.vector4d(edgeColour.r, edgeColour.g, edgeColour.b, edge)
 	property real floor: 1.7                // where a falling drop has burnt out, in field units: the bottom edge of the card
 	property vector4d hang: Qt.vector4d(0.6953, 1.1733, 1.2912, 1.1667)
-	readonly property var one: motion(phase(0), Math.min(0.27, floor - hang.y - 0.15), 0.0432)
-	readonly property var two: motion(phase(0.46), Math.min(0.31, floor - hang.w - 0.15), 0.0444)
-	property vector4d dripA: Qt.vector4d(one.L, one.rb, one.neck, one.pinch)
-	property vector4d dripB: Qt.vector4d(two.L, two.rb, two.neck, two.pinch)
+	readonly property var one: motion(phase(0), Math.min(0.27, floor - roots.y - 0.15), 0.0432)
+	readonly property var two: motion(phase(0.46), Math.min(0.31, floor - roots.w - 0.15), 0.0444)
+	property vector4d dripA: drawn(one)
+	property vector4d dripB: drawn(two)
 	property vector4d drops: Qt.vector4d(one.fall, beads.x > 0.002 ? one.stretch : 0, two.fall, beads.y > 0.002 ? two.stretch : 0)
-	property vector2d beads: Qt.vector2d(0.0441 * remains(hang.y + one.fall), 0.0453 * remains(hang.w + two.fall))
+	property real melt: 0                   // 0..1 on the way to the number in `next`; the owner then moves `next` into `baked` and goes back to 0
+	property string next: ""
+	property vector4d nextHang: hang
+	readonly property vector4d roots: melt < 0.5 ? hang : nextHang
+	readonly property real hold: melt <= 0 || melt >= 1 ? 1 : 1 - ease(0, 0.22, melt) + ease(0.80, 1, melt)   // drips are drawn in while the number melts
+	property vector2d beads: Qt.vector2d(0.0441 * hold * remains(roots.y + one.fall), 0.0453 * hold * remains(roots.w + two.fall))
 	property variant ground: ShaderEffectSource { sourceItem: lava.groundItem; sourceRect: Qt.rect(lava.x, lava.y, lava.width, lava.height); hideSource: false; live: true }
 	property variant shape: Image { source: Qt.resolvedUrl(lava.baked + "/shape.png"); smooth: true; visible: false }
 	property variant light: Image { source: Qt.resolvedUrl(lava.baked + "/light.png"); smooth: true; visible: false }
 	property variant ripples: Image { source: Qt.resolvedUrl("baked/noise.png"); smooth: true; visible: false }
+	property variant nextShape: Image { source: lava.next ? Qt.resolvedUrl(lava.next + "/shape.png") : ""; smooth: true; visible: false }
+	property variant nextLight: Image { source: lava.next ? Qt.resolvedUrl(lava.next + "/light.png") : ""; smooth: true; visible: false }
 	blending: false
 	fragmentShader: Qt.resolvedUrl("shaders/lava.frag.qsb")
 
@@ -35,6 +42,7 @@ ShaderEffect {
 		var whole = period + rest, t = ((clock + lag) / whole + offset) % 1 * whole
 		return t < period ? t / period : 0
 	}
+	function drawn(m) { return Qt.vector4d(-0.075 + (m.L + 0.075) * hold, m.rb * (0.05 + 0.95 * hold), m.neck * (0.05 + 0.95 * hold), m.pinch) }
 	function remains(y) { return 1 - ease(floor - 0.14, floor - 0.02, y) }   // share of the drop still glowing at height y
 	function ease(a, b, x) { var t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t) }
 	// A bead gathers, runs down ever faster, the neck gives way, the drop falls and what is left is pulled back up.

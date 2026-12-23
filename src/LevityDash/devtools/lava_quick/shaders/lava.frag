@@ -12,17 +12,20 @@ layout(std140, binding = 0) uniform buf {
 	float rise;       // 0..1, repeating: how far the hot air has risen
 	float shimmer;    // strength of the bend, 0 = off
 	float heat;       // 0..1 brightness of the core
-	vec4 hang;        // x, y of the two drips' roots, in field units (field = 2.5 x 1.7)
+	vec4 roots;       // x, y of the two drips' roots, in field units (field = 2.5 x 1.7)
 	vec4 dripA;       // length, bead radius, neck radius, pinch
 	vec4 dripB;
 	vec4 drops;       // distance fallen and stretch of the two loose drops (stretch 0 = none)
 	vec2 beads;       // radius of the loose drops
 	vec4 edgeLight;   // colour (sRGB) and strength of the light that wraps round every silhouette, 0 = off
+	float melt;       // 0..1 on the way from one number to the next
 };
 layout(binding = 1) uniform sampler2D ground;
 layout(binding = 2) uniform sampler2D shape;
 layout(binding = 3) uniform sampler2D light;
 layout(binding = 4) uniform sampler2D ripples;
+layout(binding = 5) uniform sampler2D nextShape;
+layout(binding = 6) uniform sampler2D nextLight;
 
 const vec2 FIELD = vec2(2.5, 1.7);
 
@@ -69,6 +72,8 @@ void main() {
 	vec2 uv = qt_TexCoord0;
 	vec2 at = uv * FIELD;
 	vec3 airy = lower(light, uv);                         // near light, hot air, light from round about
+	float flow = smoothstep(0.0, 1.0, melt);
+	if (melt > 0.0) airy = mix(airy, lower(nextLight, uv), flow);
 
 	// Hot air: ripples rise and bend what is behind, each colour a hair apart, as in the glass shader.
 	vec3 behind;
@@ -90,9 +95,34 @@ void main() {
 	float h = s0.r * 0.22, d = (s0.g - 0.5) * 0.16;
 	vec3 n = vec3(s0.b * 2.0 - 1.0, s1.r * 2.0 - 1.0, 0.0);
 	float h2 = d < 0.0 ? h * h : -0.09 * d;
+	float rock = s1.g;
+	vec2 crustTilt = l0.rg;
+	float crustLeft = 1.0;                                // goes to 0 as the crust sinks back into the liquid
+
+	// Between two numbers the liquid of one drains into the other: their heights squared flow over, with a little extra on the way so the
+	// strokes stay joined. The crust sinks first and a new one forms at the end.
+	if (melt > 0.0) {
+		vec3 t0 = upper(nextShape, uv), t1 = lower(nextShape, uv), m0 = upper(nextLight, uv);
+		float g = t0.r * 0.22, e = (t0.g - 0.5) * 0.16;
+		float g2 = e < 0.0 ? g * g : -0.09 * e;
+		vec2 m = vec2(t0.b * 2.0 - 1.0, t1.r * 2.0 - 1.0);
+		float between = 4.0 * flow * (1.0 - flow);
+		// weights for the direction: whichever number holds more of the liquid here
+		float ha = max(h2, 0.0) * (1.0 - flow), hb = max(g2, 0.0) * flow;
+		float share = hb / max(ha + hb, 1e-6);
+		h2 = mix(h2, g2, flow) - 0.0008 * between;
+		n.xy = mix(n.xy, m, share) * (1.0 - 0.35 * between);
+		d = h2 > 0.0 ? -sqrt(h2) * 0.5 : -h2 / 0.09;
+		airy.r = mix(airy.r, 0.85 * max(exp(-max(d, 0.0) / 0.026) - 0.07, 0.0), min(between * 1.6, 1.0));
+		bool old = melt < 0.5;
+		if (!old) { s1 = t1; crustTilt = m0.rg; }
+		crustLeft = old ? 1.0 - smoothstep(0.0, 0.34, melt) : smoothstep(0.68, 1.0, melt);
+		rock = s1.g * smoothstep(0.0, 0.25, crustLeft);
+		l0.b = mix(l0.b, m0.b, flow);
+	}
 
 	// The drips flow out of the digit: a smooth maximum of the two heights, squared.
-	vec4 a = drip(at - hang.xy, dripA, drops.xy, beads.x), b = drip(at - hang.zw, dripB, drops.zw, beads.y);
+	vec4 a = drip(at - roots.xy, dripA, drops.xy, beads.x), b = drip(at - roots.zw, dripB, drops.zw, beads.y);
 	vec4 r = a.w < b.w ? a : b;
 	float K = 0.0075;
 	float w = clamp(0.5 + 0.5 * (r.z - h2) / K, 0.0, 1.0);
@@ -117,20 +147,19 @@ void main() {
 	vec3 lava = glowColour(t * heat) * mix(vec3(0.94, 0.72, 0.60), vec3(1.0), rim);
 
 	// Crust: rough dark rock lit from the upper left, still hot where it is thin (cracks and broken edges) and lit by the liquid round it.
-	float rock = s1.g;
 	if (rock > 0.0) {
-		vec3 cn = vec3(l0.r * 2.0 - 1.0, l0.g * 2.0 - 1.0, 0.0);
+		vec3 cn = vec3(crustTilt * 2.0 - 1.0, 0.0);
 		cn.z = sqrt(max(1.0 - dot(cn.xy, cn.xy), 0.0));
-		float lift = s1.b * 0.06;
+		float lift = max(s1.b * 0.06 - 0.040 * (1.0 - crustLeft), 0.0);
 		float key = max(dot(cn, vec3(-0.62, 0.55, 0.56)), 0.0), cool = max(dot(cn, vec3(0.75, -0.30, 0.55)), 0.0);
 		float speck = tile(at * 4.7).r;
 		vec3 stone = vec3(0.150, 0.096, 0.078) + key * vec3(0.225, 0.158, 0.125) + cool * vec3(0.030, 0.034, 0.048);
 		stone *= 0.80 + 0.40 * speck;
 		stone += vec3(0.62, 0.17, 0.03) * airy.b * (0.72 - 0.60 * cn.z);
 		float ember = 1.0 - smoothstep(0.004, 0.021, lift);
-		stone = mix(stone, vec3(0.98, 0.42, 0.12), ember * ember);
+		stone = mix(stone, mix(lava, vec3(0.98, 0.42, 0.12), crustLeft), ember * ember);
 		lava = mix(lava, stone, rock);
-		n = normalize(mix(n, cn, rock));
+		n = normalize(mix(n, cn, rock * crustLeft));
 	}
 
 	// Edge light: as if a wide soft light stood behind the digit. Where the surface turns away from us it catches it, the top more than the bottom.
