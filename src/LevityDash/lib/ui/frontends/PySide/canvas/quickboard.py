@@ -85,7 +85,7 @@ class _Log:
 			return
 		try:
 			if cls._file is None:
-				cls._file = open(cls.path, 'a', buffering=1)
+				cls._file = open(cls.path, 'w', buffering=1)
 			cls._file.write(f'{time.monotonic() - cls._t0:8.2f} {text}\n')
 			cls._file.flush()
 			os.fsync(cls._file.fileno())
@@ -268,8 +268,6 @@ class QuickBoard(QuickGlassLayer):
 		self._guardTimer.setInterval(250)
 		self._guardTimer.timeout.connect(self._guard)
 		self._guardTimer.start()
-		for ms in (1500, 5000, 15000):   # content that arrives while the window is still settling: paint every tile again
-			QTimer.singleShot(ms, self._repaintAll)
 
 	def _startLog(self) -> None:
 		"""Everything a run that never finishes should leave on disk: the platform, the graphics API actually used, scene graph
@@ -375,11 +373,24 @@ class QuickBoard(QuickGlassLayer):
 		pass   # the Quick window is the window; it is the main window that follows it
 
 	def _filter(self, event):
-		if _Log.on() and event.type() in (QEvent.Type.Show, QEvent.Type.Hide, QEvent.Type.WindowActivate):
-			_Log.limited('main-window-event', f'main window event {event.type().name} visible {self.window.isVisible()} title {self.window.windowTitle()!r}', 80)
-		if event.type() == QEvent.Type.Show:
+		kind = event.type()
+		if _Log.on() and kind in (QEvent.Type.Show, QEvent.Type.Hide, QEvent.Type.WindowActivate, QEvent.Type.Resize):
+			_Log.limited('main-window-event', f'main window event {kind.name} visible {self.window.isVisible()} {self.window.width()}x{self.window.height()} title {self.window.windowTitle()!r}', 80)
+		if kind in (QEvent.Type.Show, QEvent.Type.Resize, QEvent.Type.Move):
+			# the board's window is where the Quick window goes: a saved geometry restored after bind(), a harness that resizes it
+			QTimer.singleShot(0, self._follow)
+		if kind == QEvent.Type.Show:
 			QTimer.singleShot(0, self.window.hide)   # anything that shows the board's own window again (a harness, a reopen) must not
 		return False
+
+	def _follow(self) -> None:
+		if self.isFullScreen() or self.quick.visibility() == QQuickView.Visibility.Hidden:
+			return
+		geometry = self.window.geometry()
+		if geometry.size().isEmpty() or geometry == self.quick.geometry() or geometry.size() == getattr(self, '_hostSize', None):
+			return   # (the window is a little taller than the Quick one by its chrome: that is hostResized's own doing)
+		_Log.limited('follow', f'quick window follows the board window: {self.quick.geometry().getRect()} -> {geometry.getRect()}')
+		self.quick.setGeometry(geometry)
 
 	def bind(self) -> None:
 		scene = self.view.scene()
@@ -387,6 +398,9 @@ class QuickBoard(QuickGlassLayer):
 		scene.quickBoard = self
 		self.quick.setGeometry(self.window.geometry())
 		self.quick.show()
+		# never a native window: if anything shows it (macOS kept one on screen over the Quick window in a lev run, hidden as far as
+		# Qt knew), it is laid out and painted off screen
+		self.window.setAttribute(Qt.WidgetAttribute.WA_DontShowOnScreen, True)
 		self.window.hide()
 		self.hostResized(self.quick.size())
 
@@ -419,6 +433,7 @@ class QuickBoard(QuickGlassLayer):
 		vp = self.view.viewport().size()
 		if vp != size:   # menu bar, frame: grow the hidden window until the viewport matches the visible one
 			self.window.resize(size.width() + size.width() - vp.width(), size.height() + size.height() - vp.height())
+		self._hostSize = self.window.size()
 		self._allDirty = True
 		self.placeGround()
 		self.update()

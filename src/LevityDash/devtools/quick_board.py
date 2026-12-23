@@ -102,6 +102,13 @@ def bench(args, app, window, dashboard, w, h) -> int:
 		assert board is not None, 'the app did not start the Quick board'
 		board.quick.resize(w, h)
 		window.hide()
+		if os.environ.get('LEVITY_BENCH_RESHOW'):
+			# a slow GUI thread and a main window that is shown again at another size, as the boot of a harness does
+			window.resize(w - 200, h - 100)
+			window.show()
+			time.sleep(float(os.environ['LEVITY_BENCH_RESHOW']))
+			pump(app, 1.0)
+			print('RESHOW main visible', window.isVisible(), 'quick', board.quick.width(), board.quick.height(), 'main', window.width(), window.height(), flush=True)
 		frames = [0]
 		board.quick.frameSwapped.connect(lambda: frames.__setitem__(0, frames[0] + 1))
 	else:
