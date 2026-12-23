@@ -8,6 +8,8 @@ layout(std140, binding = 0) uniform buf {
 	mat4 qt_Matrix;
 	float qt_Opacity;
 	float frost;      // 0..1, how far the frost has crept in
+	float ferns;      // 0..1, the feathery lines of the frost
+	float cracks;     // 0..1
 	float bend;       // how strongly the ice bends what is behind
 	vec2 deep;        // from the front of the block to its back, in field units on the screen (0, 0 = flat)
 	vec4 edgeLight;   // colour (sRGB) and strength of the light that wraps round every silhouette
@@ -16,10 +18,12 @@ layout(binding = 1) uniform sampler2D ground;
 layout(binding = 2) uniform sampler2D shape;
 layout(binding = 3) uniform sampler2D light;
 layout(binding = 4) uniform sampler2D rime;
+layout(binding = 5) uniform sampler2D lines;
 
 const vec2 FIELD = vec2(2.5, 1.7);
 
 vec3 crystals(vec2 uv) { return texture(rime, (fract(uv) * 512.0 + 8.0) / 528.0).rgb; }    // feathers, grain, cracks
+vec3 drawn(vec2 at) { return texture(lines, (fract(at) * 1024.0 + 8.0) / 1040.0).rgb; }     // frost plumes, cracks, the broken walls behind them
 vec3 upper(sampler2D t, vec2 uv) { return texture(t, vec2(uv.x, clamp(uv.y, 0.002, 0.998) * 0.5)).rgb; }
 vec3 lower(sampler2D t, vec2 uv) { return texture(t, vec2(uv.x, clamp(uv.y, 0.002, 0.998) * 0.5 + 0.5)).rgb; }
 
@@ -66,6 +70,8 @@ void main() {
 			wallColour = mix(wallColour, texture(ground, uv + side * vec2(1.0, -1.0) * 0.012).rgb, 0.18);
 			float white = smoothstep(0.30, 0.95, 0.62 * up + 0.34 * cloudy + 0.24 * (mark.r - 0.5) * 6.2 + (frost - 0.5) * 1.4);
 			wallColour = mix(wallColour, mix(vec3(0.46, 0.60, 0.78), vec3(0.90, 0.95, 1.0), clamp(0.55 + 0.45 * up, 0.0, 1.0)), white * 0.92);
+			vec3 scored = drawn(skin * 0.80 + 0.21) * smoothstep(0.45, 0.85, abs(dot(vec2(side.x, -side.y), deep)) / size);   // too fine to draw on a wall seen edge on
+			wallColour = mix(wallColour, vec3(0.80, 0.92, 1.0), max(smoothstep(0.10, 0.62, scored.r) * ferns * 0.75, scored.g * cracks * 0.60));
 			wallColour *= 1.0 - 0.34 * s;                                                    // less light reaches the back
 			wallColour += vec3(0.42, 0.60, 0.70) * (smoothstep(0.86, 0.98, s) * 0.45);       // the far edge catches it again
 			back = mix(back, wallColour, hit);
@@ -84,7 +90,14 @@ void main() {
 	float reach = wall * 0.42 + 0.26 * n.y + 0.66 * cloud + 0.20 * feather + 0.05 * grain + (frost - 0.5) * 1.6;
 	float coat = smoothstep(0.42, 0.86, reach);
 	float thin = smoothstep(-0.35, 0.75, reach - 0.10 * feather);          // a breath of it further in
-	float crack = tex.b * (1.0 - coat) * smoothstep(0.0, 0.05, -d);
+	float plume = drawn(at * 0.80 + 0.21).r;
+	float veil = smoothstep(-1.00, 0.10, reach);                                              // the ferns run ahead of the frost
+	float fern = smoothstep(0.10, 0.62, plume) * veil * ferns;
+	coat *= 1.0 - 0.45 * ferns * (1.0 - fern) * smoothstep(0.02, 0.10, plume);               // so the feathers still show where the frost is white
+	// A crack is a sheet, not a scratch: a bright line on the face, and the broken wall behind it going back into the block.
+	vec2 split = at * 0.95 + vec2(0.37, 0.10);
+	float crack = max(drawn(split).g, tex.b * 0.5) * cracks * (1.0 - 0.6 * coat);
+	float sheet = drawn(split).b * cracks * (1.0 - crack) * (1.0 - 0.8 * coat) * step(0.001, size);
 
 	vec3 m = normalize(vec3(n.xy - wave * 0.9, n.z + 0.02));
 	vec2 off = -(m.xy * vec2(1.0, -1.0)) * bend * (0.35 + h * 5.0) / FIELD + crack * 0.01;
@@ -126,7 +139,8 @@ void main() {
 	float key = clamp(dot(f, normalize(vec3(-0.45, 0.65, 0.62))) * 0.55 + 0.45, 0.0, 1.0);
 	vec3 white = mix(vec3(0.42, 0.56, 0.74), vec3(0.95, 0.98, 1.0), key);
 	ice = mix(ice, white, coat * (0.88 + 0.05 * clamp(grain, -2.0, 2.0)));
-	ice = mix(ice, vec3(0.86, 0.95, 1.0), crack * 0.60);
+	ice = mix(ice, vec3(0.62, 0.84, 0.97), sheet * 0.80);
+	ice = mix(ice, vec3(0.94, 0.985, 1.0), max(crack * 0.92, fern * 0.95));
 
 	// Light: a broad soft gleam on the upper left shoulder, and the bright edge all round.
 	vec3 gleam = normalize(vec3(-0.50, 0.62, 0.60));

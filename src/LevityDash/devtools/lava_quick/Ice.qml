@@ -6,6 +6,8 @@ ShaderEffect {
 	property Item groundItem: null
 	property string baked: "baked/ice"
 	property real frost: 0.6                // 0 clear .. 1 white all over
+	property real ferns: 1                  // the feathery lines of the frost, 0..1
+	property real cracks: 1
 	property real bend: 0.050
 	property vector2d deep: Qt.vector2d(0.048, -0.088)      // how far, and which way on the screen, the back of the block lies: up and to the right shows its top and right side
 	property color edgeColour: "#e4f4ff"
@@ -15,6 +17,7 @@ ShaderEffect {
 	property variant shape: Image { source: Qt.resolvedUrl(ice.baked + "/shape.png"); smooth: true; visible: false }
 	property variant light: Image { source: Qt.resolvedUrl(ice.baked + "/light.png"); smooth: true; visible: false }
 	property variant rime: Image { source: Qt.resolvedUrl("baked/frost.png"); smooth: true; visible: false }
+	property variant lines: Image { source: Qt.resolvedUrl("baked/lines.png"); smooth: true; visible: false }
 	blending: false
 	fragmentShader: Qt.resolvedUrl("shaders/ice.frag.qsb")
 }

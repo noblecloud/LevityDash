@@ -16,3 +16,9 @@ The pictures are opaque on purpose: Qt multiplies colour by alpha when it loads 
 or drips). `frost` 0..1 says how far the frost has crept in; `frost.png` holds its crystals, grain and cracks. Set `ice: true` in `spike.qml` to see it.
 
 Rebuild the shaders with `pyside6-qsb --glsl "100 es,120,150" --hlsl 50 --msl 12 -o lava.frag.qsb lava.frag` (same for `ice.frag`).
+
+### Frost lines and cracks on the ice
+
+`baked/lines.png` is one repeating tile, made by `python bake.py --tiles`: R frost plumes (grown by `../glass_quick/make_frost.py`, the same ones as on the
+frosted glass cards), G cracks, B the broken walls that go back into the block behind each crack. The walls are baked for the direction of the default
+`deep` in `Ice.qml`, so a block that leans another way needs the tile made again. `ferns` and `cracks` in `Ice.qml` (0..1) set how strongly each shows.

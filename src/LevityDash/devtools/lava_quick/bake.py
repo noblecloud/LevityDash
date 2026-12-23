@@ -13,7 +13,7 @@ from pathlib import Path
 
 import numpy as np
 from PySide6.QtCore import QPointF, Qt
-from PySide6.QtGui import QFont, QFontDatabase, QFontMetricsF, QImage, QPainter, QPainterPath
+from PySide6.QtGui import QColor, QFont, QFontDatabase, QFontMetricsF, QImage, QPainter, QPainterPath, QPen
 from scipy import ndimage as nd, sparse
 from scipy.sparse.linalg import spsolve
 from scipy.spatial import cKDTree
@@ -263,6 +263,75 @@ def frost(size=512, border=8, seed=5) -> QImage:
 	return QImage(data.data, data.shape[1], data.shape[0], data.shape[1] * 3, QImage.Format.Format_RGB888).copy()
 
 
+def _plumes(size, seed):
+	"""How thick the frost is on a repeating tile: the same plumes that grow on the frosted glass cards."""
+	sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'glass_quick'))
+	from make_frost import Sheet
+
+	half = size // 2
+	grown = Sheet(size * 2, size * 2, seed)
+	rng = grown.rng
+	n = 5
+	for k in range(n * n):
+		at = half + (np.array([k % n, k // n]) + rng.random(2)) * size / n
+		length = rng.uniform(190, 430)
+		grown.plume(at[0], at[1], rng.uniform(0, 2 * np.pi), length, length * rng.uniform(0.24, 0.36), rng.uniform(0, 0.4))
+	# What grew over a side comes back in at the other one; where two meet, the first to arrive stays.
+	fold = lambda a: np.roll(a, (-half, -half), (0, 1)).reshape(2, size, 2, size).transpose(0, 2, 1, 3).reshape(4, size, size)
+	first = fold(grown.arrive).argmin(0)[None]
+	return np.take_along_axis(fold(grown.thick), first, 0)[0]
+
+
+def _cracks(size, seed):
+	"""Straight runs with sudden small turns, splitting now and then, on a repeating tile."""
+	rng = np.random.default_rng(seed)
+	strokes = []
+
+	def crack(at, angle, length, level=0):
+		points = [at]
+		while length > 0:
+			run = rng.uniform(0.012, 0.055)
+			heading = angle + rng.normal(0, 0.42)
+			points.append(points[-1] + np.array([np.cos(heading), np.sin(heading)]) * run)
+			length -= run
+			if level < 2 and rng.random() < 0.28:
+				crack(points[-1], heading + rng.choice([-1, 1]) * rng.uniform(0.5, 1.1), length * rng.uniform(0.25, 0.6), level + 1)
+		strokes.append((points, (0.0030, 0.0020, 0.0014)[level], (1.0, 0.8, 0.6)[level]))
+
+	for i in range(3):
+		for j in range(2):
+			crack(np.array([i / 3, j / 2]) + rng.random(2) / 3, rng.uniform(0, 2 * np.pi), rng.uniform(0.25, 0.55))
+	image = QImage(size, size, QImage.Format.Format_Grayscale8)
+	image.fill(0)
+	painter = QPainter(image)
+	painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+	for points, wide, shade in strokes:
+		points = np.asarray(points) * size
+		pen = QPen(QColor.fromRgbF(1, 1, 1, shade))
+		pen.setCapStyle(Qt.PenCapStyle.RoundCap)
+		for k, (a, b) in enumerate(zip(points, points[1:])):
+			pen.setWidthF(max(wide * size * (1 - 0.75 * k / len(points)), 0.7))    # thinner towards the tip
+			painter.setPen(pen)
+			for dx in (-size, 0, size):
+				for dy in (-size, 0, size):
+					painter.drawLine(QPointF(a[0] + dx, a[1] + dy), QPointF(b[0] + dx, b[1] + dy))
+	painter.end()
+	return np.frombuffer(image.constBits(), np.uint8).reshape(size, image.bytesPerLine())[:, :size].astype(np.float32) / 255
+
+
+def lines(size=1024, border=8, seed=21) -> QImage:
+	"""What is drawn on and in the ice, on a repeating tile: frost plumes, cracks, and the broken walls behind the cracks. Written to `baked/lines.png`."""
+	cracks = _cracks(size, seed)
+	# A crack goes back into the block (up and to the right on the screen), fainter the deeper it is.
+	walls, steps = np.zeros_like(cracks), 56
+	for k in range(steps):
+		walls = np.maximum(walls, nd.shift(cracks, (-0.877 * k, 0.48 * k), order=1, mode='grid-wrap') * (1 - k / steps))
+	walls = nd.gaussian_filter(walls, 1.0, mode='wrap')
+	data = np.stack([_plumes(size, seed), cracks, walls], -1)
+	data = np.pad((np.clip(data, 0, 1) * 255 + 0.5).astype(np.uint8), ((border, border), (border, border), (0, 0)), mode='wrap').copy()
+	return QImage(data.data, data.shape[1], data.shape[0], data.shape[1] * 3, QImage.Format.Format_RGB888).copy()
+
+
 def _up(a, order=1):
 	return nd.zoom(a, 2, order=order, mode='nearest', grid_mode=True)
 
@@ -310,6 +379,7 @@ def main() -> None:
 	text = sys.argv[1]
 	if text == '--tiles':
 		bumps().save(str(Path(__file__).resolve().parent / 'baked' / 'bumps.png'))
+		lines().save(str(Path(__file__).resolve().parent / 'baked' / 'lines.png'))
 		frost().save(str(Path(__file__).resolve().parent / 'baked' / 'frost.png'))
 		return
 	out = Path(sys.argv[2]) if len(sys.argv) > 2 else Path(__file__).resolve().parent / 'baked'
