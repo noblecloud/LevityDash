@@ -555,12 +555,45 @@ class QuickBoard(QuickGlassLayer):
 		try:
 			bad = [b for b in self.verify() if b[0] > 0 and b[1] > 0 and b[4] > 40]
 			_Log.write(f'self-check: {len(bad)} cells stale {bad[:24]}')
+			if bad:
+				_Log.write(f'self-check: the items at those cells: {self._namesAt(bad)}')
 			self._allDirty = True
 			for effect in list(self._effects.values()):
 				effect.dirty = True
 			self.update()
 		except Exception as e:   # noqa: BLE001
 			_Log.write(f'self-check failed: {type(e).__name__} {e}')
+
+	def _namesAt(self, cells) -> list:
+		"""The topmost items under each stale cell (device pixels from `verify`), as `Type:key/text`, with the cards that hold them,
+		so a log line says which item left its old picture behind."""
+		ratio = max(1.0, self.view.devicePixelRatioF())
+		scene = self.view.scene()
+		seen, out = set(), []
+		for x, y, w, h, _worst in cells[:60]:
+			rect = self.view.mapToScene(QRect(round(x / ratio), round(y / ratio), max(1, round(w / ratio)), max(1, round(h / ratio)))).boundingRect()
+			names = []
+			for item in scene.items(rect)[:4]:
+				label = type(item).__name__
+				extra = str(getattr(item, 'key', '') or getattr(item, 'name', '') or '')[:24]
+				try:
+					text = item.__dict__.get('_tickText') or ''
+				except Exception:   # noqa: BLE001
+					text = ''
+				owner = ''
+				parent = item.parentItem()
+				while parent is not None and not owner:
+					if id(parent) in {id(e.target) for e in self._effects.values()}:
+						owner = '>' + type(parent).__name__
+					parent = parent.parentItem()
+				names.append(f'{label}:{extra or text}{owner}')
+			key = tuple(names)
+			if key not in seen:
+				seen.add(key)
+				out.append(f'({x},{y}) {names}')
+			if len(out) >= 10:
+				break
+		return out
 
 	def isFullScreen(self) -> bool:
 		return self.quick.visibility() == QQuickView.Visibility.FullScreen or getattr(self, '_covering', False)
@@ -634,13 +667,6 @@ class QuickBoard(QuickGlassLayer):
 					continue
 				if any(box.intersects(r) for r in rects):
 					self._textDirty.add(item)
-		goo = self._gooAreas()
-		if goo:
-			rects = list(rects)
-			for rect in list(rects):
-				for box in goo:
-					if rect.intersects(box):
-						rects.append(box)   # a goo clock's pictures come and go with no scene change of their own: repaint the whole reach
 		for rect in rects:
 			if self._insideFaces(rect):
 				self.totals['changes_in_faces'] = self.totals.get('changes_in_faces', 0) + 1
@@ -672,29 +698,16 @@ class QuickBoard(QuickGlassLayer):
 				pass
 		return box
 
-	def _gooAreas(self) -> list:
-		"""Everything a goo text has ever covered (its glyphs plus its melt and picture children), grown only. The melt swaps its
-		pictures and disposes the old ones; the scene reports neither the old picture's place nor a change for each frame."""
+	def extraTargets(self) -> list:
+		"""Goo texts (the melting clock): captured whole like a card, so a tile never holds part of a melt. Rescanned every 3 s."""
 		now = time.monotonic()
-		boxes = self.__dict__.setdefault('_gooBoxes', {})
-		if now - self.__dict__.get("_gooScan", 0.0) >= 3.0:
+		scans = self.__dict__.get('_gooScans', 0)
+		if now - self.__dict__.get('_gooScan', -9.0) >= (0.5 if scans < 12 else 3.0):   # often at start, while the looks are being applied
 			self._gooScan = now
+			self._gooScans = scans + 1
 			from LevityDash.lib.ui.frontends.PySide.Modules.Displays.Text import Text
-			live = set()
-			for item in self.view.scene().items():
-				if not isinstance(item, Text) or not getattr(item, '_gooInk', False):
-					continue
-				try:
-					box = item.sceneBoundingRect().united(item.mapRectToScene(item.childrenBoundingRect()))
-				except RuntimeError:
-					continue
-				key = id(item)
-				live.add(key)
-				old = boxes.get(key)
-				boxes[key] = box if old is None else old.united(box)
-			for key in [k for k in boxes if k not in live]:
-				del boxes[key]
-		return list(boxes.values())
+			self._gooItems = [i for i in self.view.scene().items() if isinstance(i, Text) and getattr(i, '_gooInk', False)]
+		return self.__dict__.get('_gooItems', [])
 
 	def _remember(self, block: QRect) -> None:
 		t0 = time.perf_counter()

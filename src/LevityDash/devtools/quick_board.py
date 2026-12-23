@@ -119,6 +119,16 @@ def bench(args, app, window, dashboard, w, h) -> int:
 		import updprobe
 		counts = updprobe.install()
 	pump(app, 6.0)   # settle: first paint, caches, the sky
+	radar = os.environ.get('LEVITY_BENCH_RADAR')   # pin: the radar card stays in the row (as if it rained); drop: it is taken out of the board
+	if radar:
+		from LevityDash.lib.ui.frontends.PySide.Modules.Displays.weathermap.item import WeatherMap
+		for it in [i for i in window.view.scene().items() if isinstance(i, WeatherMap)]:
+			if radar == 'pin':
+				it.hideWhenClear = False
+				it.setVisible(True)
+			elif radar == 'drop':
+				it.setVisible(False)
+		pump(app, 3.0)
 	if board is not None:
 		board.totals.update({k: 0 for k in board.totals})
 	report = {'mode': args.mode, 'qt_platform': os.environ.get('QT_QPA_PLATFORM', ''), 'rhi_backend_env': os.environ.get('QSG_RHI_BACKEND', '(unset)')}
@@ -150,7 +160,12 @@ def bench(args, app, window, dashboard, w, h) -> int:
 		clock = time.perf_counter()
 		mover = QTimer()
 		mover.setTimerType(Qt.TimerType.PreciseTimer)
-		mover.timeout.connect(lambda: panel.setPos(base.x() + 60 * (1 + __import__('math').sin((time.perf_counter() - clock) * 2.6)) / 2, base.y()))
+		steps = [0]
+
+		def step():
+			steps[0] += 1
+			panel.setPos(base.x() + 60 * (1 + __import__('math').sin((time.perf_counter() - clock) * 2.6)) / 2, base.y())
+		mover.timeout.connect(step)
 		mover.start(16)
 		if os.environ.get('LEVITY_PROFILE') == 'slide':
 			import cProfile, pstats
@@ -167,6 +182,8 @@ def bench(args, app, window, dashboard, w, h) -> int:
 			mark('phase slide done')
 		mover.stop()
 		panel.setPos(base)
+		took = time.perf_counter() - clock
+		report['slide']['slides'] = {'steps': steps[0], 'seconds': round(took, 2), 'steps_per_s': round(steps[0] / took, 1), 'wanted_per_s': 62.5, 'travel_px': 60, 'card': type(panel).__name__ + ':' + str(getattr(panel, 'name', '') or '')[:20]}
 		if board is not None:
 			report['slide']['uploads'] = dict(board.totals)
 			report['slide']['by_card'] = dict(board.__dict__.get('perCard', {}))

@@ -103,18 +103,44 @@ def heat(a, b):
 	return QImage(rgb.data, v.shape[1], v.shape[0], v.shape[1] * 4, QImage.Format.Format_RGBA8888).copy()
 
 
+def gooBox(qb, scene):
+	"""The window rect (device pixels) a goo text covers, with its children, or None."""
+	from PySide6.QtCore import QRect
+	ratio = max(1.0, qb.view.devicePixelRatioF())
+	boxes = [i.sceneBoundingRect().united(i.mapRectToScene(i.childrenBoundingRect())) for i in qb.extraTargets()]
+	if not boxes:
+		return None
+	r = boxes[0]
+	for b in boxes[1:]:
+		r = r.united(b)
+	v = qb.view.mapFromScene(r).boundingRect()
+	return QRect(round(v.x() * ratio), round(v.y() * ratio), round(v.width() * ratio), round(v.height() * ratio))
+
+
+def meanDiff(a, b):
+	import numpy as np
+	def arr(img):
+		img = img.convertToFormat(img.Format.Format_RGB32)
+		return np.frombuffer(img.constBits(), np.uint8).reshape(img.height(), img.bytesPerLine() // 4, 4)[:, :img.width(), :3].astype(np.int16)
+	x, y = arr(a), arr(b)
+	h, w = min(x.shape[0], y.shape[0]), min(x.shape[1], y.shape[1])
+	return np.abs(x[:h, :w] - y[:h, :w]).mean()
+
+
 def meltNow(app, scene, pump, result):
 	"""A goo clock mid-melt: change every goo text and take the picture while the transition is still running."""
 	from LevityDash.lib.ui.frontends.PySide.Modules.Displays.Text import Text
 	n = 0
 	for it in [i for i in scene.items() if isinstance(i, Text) and getattr(i, '_gooInk', False)]:
-		t = getattr(it, 'text', None)
-		if isinstance(t, str) and any(c.isdigit() for c in t):
-			try:
-				it.text = ''.join(str((int(c) + 3) % 10) if c.isdigit() else c for c in t)
-				n += 1
-			except Exception:   # noqa: BLE001
-				pass
+		clock = getattr(it, 'parent', None)
+		was = it.text
+		if hasattr(clock, 'setTime') and hasattr(clock, 'offsetSeconds'):
+			clock._offset = (clock._offset or 0) + 4 * 3600 + 17 * 60   # the next 'minute change' lands on another time
+			clock.setTime()
+		else:
+			continue
+		n += 1
+		result.setdefault('meltDebug', []).append([was, it.text, type(it).__name__])
 	pump(app, 0.35)
 	result['perturbed'] = f'{n} goo texts changed, picture taken 0.35 s into the melt'
 
@@ -235,10 +261,13 @@ def child(args):
 				perturb(app, dashboard, scene, window, pump, settleAnimations, result)
 				rect = scene.sceneRect()
 			if frontend == 'quick-melt':
+				box = gooBox(qb, scene)
+				old = qb.quick.grabWindow().copy(box) if box is not None else None
 				meltNow(app, scene, pump, result)
 				qb._sync()
 				pump(app, 0.1)
 				qb._sync()
+				result['meltFaces'] = {'targets': len(qb.extraTargets()), 'effects': len(qb._effects), 'faces': {k: [round(x, 1) if isinstance(x, float) else x for x in v[:5]] for k, v in qb._faces.items()}, 'rows': [dict((k, (round(v, 1) if isinstance(v, float) else v)) for k, v in r.items()) for r in qb.faceRows.rows], 'dirty': [getattr(e, 'dirty', None) for e in qb._effects.values()]}
 			else:
 				for _ in range(4):
 					pump(app, 0.6)
@@ -259,6 +288,13 @@ def child(args):
 				ref = reference()
 			finally:
 				scene._quickCapture = False
+			if frontend == 'quick-melt' and old is not None:
+				pump(app, 3.0)
+				qb._sync()
+				pump(app, 0.5)
+				new = qb.quick.grabWindow().copy(box)
+				mid = img.copy(box)
+				result['melt'] = {'mid_vs_old': float(meanDiff(mid, old)), 'mid_vs_new': float(meanDiff(mid, new)), 'old_vs_new': float(meanDiff(old, new))}
 			img.setDevicePixelRatio(1.0)
 			ref.setDevicePixelRatio(1.0)
 			w, h = min(img.width(), ref.width()), min(img.height(), ref.height())

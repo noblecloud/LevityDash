@@ -295,12 +295,17 @@ class QuickGlassLayer(QObject):
 			item = item.parentItem()
 		return panel
 
+	def extraTargets(self) -> list:
+		return []
+
 	def adopt(self, cards) -> None:
 		wanted = {}
 		for card in cards:
 			target = self._target(card['_border'])
 			if target is not None:
 				wanted[id(target)] = target
+		for target in self.extraTargets():
+			wanted[id(target)] = target
 		for key, target in wanted.items():
 			if key not in self._effects:
 				effect = (self.captureClass or _Capture)(self, target, f't{key}')
@@ -348,8 +353,12 @@ class QuickGlassLayer(QObject):
 				anchor = self.view.mapFromScene(effect.target.mapToScene(effect.target.boundingRect().topLeft()))
 				box = QRectF(anchor.x() + rec[1], anchor.y() + rec[2], rec[3], rec[4])
 				own = QRectF(self.view.mapFromScene(effect.target.mapToScene(effect.target.boundingRect())).boundingRect())
+				opacity = effect.target.effectiveOpacity()
+				if effect.target in self.extraTargets():
+					own = box   # a goo text's pictures reach past its own rect
+					opacity = 1.0   # the text itself is faded out while its goo pictures (which ignore that) are the letters
 				clip = self.clipOf(effect.target, box.intersected(own))   # the card's own rect: a mini graph's strip is 3x wider than its card
-				out.append({'id': effect.name, 'fx': box.x(), 'fy': box.y(), 'fw': rec[3], 'fh': rec[4], 'fopacity': effect.target.effectiveOpacity(), 'source': f'image://faces/{effect.name}/{rec[0]}',
+				out.append({'id': effect.name, 'fx': box.x(), 'fy': box.y(), 'fw': rec[3], 'fh': rec[4], 'fopacity': opacity, 'source': f'image://faces/{effect.name}/{rec[0]}',
 					'clipx': clip.x(), 'clipy': clip.y(), 'clipw': max(0.0, clip.width()), 'cliph': max(0.0, clip.height())})
 			except RuntimeError:
 				continue
