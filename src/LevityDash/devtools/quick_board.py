@@ -41,6 +41,11 @@ def bench(args, app, window, dashboard, w, h) -> int:
 	else:
 		window.resize(w, h)
 		frames = None
+	counts = None
+	if os.environ.get('LEVITY_UPDATE_PROBE'):
+		sys.path.insert(0, '/tmp')
+		import updprobe
+		counts = updprobe.install()
 	pump(app, 6.0)   # settle: first paint, caches, the sky
 	late, last = [], [time.perf_counter()]
 	timer = QTimer()
@@ -61,9 +66,23 @@ def bench(args, app, window, dashboard, w, h) -> int:
 		prof.enable()
 		pump(app, args.seconds)
 		prof.disable()
-		pstats.Stats(prof).sort_stats('tottime').print_stats(14)
+		st = pstats.Stats(prof)
+		if os.environ.get('LEVITY_PROFILE') == 'calls':
+			for (f, l, n), (cc, nc, tt, ct, callers) in sorted(st.stats.items(), key=lambda kv: -kv[1][1]):
+				if os.environ.get('LEVITY_PROFILE_FILTER', '') in f + n and nc >= 20 and 'LevityDash' in f:
+					print('CALLS', nc, f.split('LevityDash/')[-1], l, n, 'cum=%.3f' % ct)
+					if os.environ.get('LEVITY_PROFILE_CALLERS'):
+						for (cf, cl, cn), v in callers.items():
+							print('   CALLER', v[0], cf.split('LevityDash/')[-1], cl, cn)
+		else:
+			st.sort_stats('tottime').print_stats(14)
 	else:
 		pump(app, args.seconds)
+	if counts is not None:
+		counts.clear()
+		pump(app, 10)
+		for k, v in counts.most_common(15):
+			print('UPDATE', v, k)
 	cpu, wall, gui = time.process_time() - cpu0, time.perf_counter() - wall0, time.thread_time() - gui0
 	timer.stop()
 	late.sort()

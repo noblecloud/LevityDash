@@ -148,6 +148,14 @@ class QuickBoard(QuickGlassLayer):
 		self.root.setProperty('opaque', True)
 		view.scene().changed.connect(self.sceneChanged)
 
+	@staticmethod
+	def _target(border):
+		"""What is captured for a glass card: the card alone (the glass layer captures the whole band, so one animating card
+		repainted all of them). `LEVITY_QUICK_BOARD_FACE=band` brings the band back."""
+		if os.environ.get('LEVITY_QUICK_BOARD_FACE', '') == 'band':
+			return QuickGlassLayer._target(border)
+		return border.parentItem()
+
 	# -- window --
 
 	def makeQuickView(self):
