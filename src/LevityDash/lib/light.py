@@ -17,7 +17,7 @@ from dataclasses import dataclass
 from datetime import datetime, timezone
 from typing import Optional
 
-__all__ = ['Light', 'SkyLight', 'FIXED', 'current', 'override', 'lean', 'fixed', 'parse', 'sky', 'tint', 'reach', 'soften', 'surface', 'setSky', 'overcast', 'shadowStrength']
+__all__ = ['Light', 'SkyLight', 'FIXED', 'current', 'override', 'lean', 'fixed', 'parse', 'sky', 'tint', 'reach', 'soften', 'surface', 'setSky', 'overcast', 'hazeShare', 'shadowStrength']
 
 #: How long a light is reused. The sun moves a quarter of a degree a minute: more often is wasted work.
 MAX_AGE = 30.0
@@ -242,6 +242,19 @@ def overcast() -> float:
 		return max(0.0, min(1.0, (share - 0.2) / 0.7))
 	if cover is not None:
 		return max(0.0, min(1.0, (cover - 0.4) / 0.55)) ** 1.3
+	return 0.0
+
+
+def hazeShare() -> float:
+	"""How much of the sunlight is scattered, 0 (clear, hard sun) to 1 (thick cloud). Unlike :func:`overcast` it starts to
+	count in a partly cloudy or hazy sky (a glass rim shines less well there; a shadow still reads), so a rim can go
+	dimmer and more even while the shadows stay."""
+	direct, diffuse, cover = _sky['direct'], _sky['diffuse'], _sky['cover']
+	if direct is not None and diffuse is not None and direct + diffuse > 25.0:
+		share = diffuse / (direct + diffuse)
+		return max(0.0, min(1.0, (share - 0.15) / 0.6))
+	if cover is not None:
+		return max(0.0, min(1.0, (cover - 0.1) / 0.75))
 	return 0.0
 
 

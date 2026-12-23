@@ -56,10 +56,11 @@ class Glass:
 	fill: float = 0.35                                        # GPU only (liquid): the fill rim, softer and wider than the key rim, on the sides away from the light, in `color`; share of the key's strength (0 off)
 	vibrancy: float = 0.0                                     # GPU only: 0..1 luma/chroma split of the backdrop: richer colour, the same brightness (0 off)
 	edgeBleed: float = 0.0                                    # GPU only: 0..1 colour of the backdrop just outside the pane bleeds into the rim (0 off)
+	even: float = 0.0                                         # 0..1 how evenly the rim is lit all round: 0 one-sided key light (clear sun), 1 the same everywhere (haze, cloud)
 	rain: Any = field(default=None, compare=False)            # rain on the pane (`lib/ui/rainglass.py`): None, 'auto' (the live rain rate) or a fixed 0..1; not part of the face
 
 	def key(self) -> tuple:
-		return (self.style, self.tint, self.tintAmount, self.blur, self.refraction, self.shine, self.depth, self.bend, self.dispersion, self.saturate, self.zoom, self.haze, self.light, self.color, self.middleDispersion, self.edge, self.blurRim, self.blurFalloff, self.fill, self.vibrancy, self.edgeBleed)
+		return (self.style, self.tint, self.tintAmount, self.blur, self.refraction, self.shine, self.depth, self.bend, self.dispersion, self.saturate, self.zoom, self.haze, self.light, self.color, self.middleDispersion, self.edge, self.blurRim, self.blurFalloff, self.fill, self.vibrancy, self.edgeBleed, self.even)
 
 
 SNELL_INDEX = 1.5   # glass
@@ -480,13 +481,13 @@ KEY = np.array((-0.7071, -0.7071), np.float32)
 _GEOMETRY: dict = {}
 
 
-def _geometry(w, h, rad, squircle, depth, short, sdf, light=(-0.672, -0.740)):
+def _geometry(w, h, rad, squircle, depth, short, sdf, light=(-0.672, -0.740), even=0.0):
 	"""Everything about a liquid face that depends only on the card's shape, not on the picture behind it: built once
 	per (size, radius, corners, bevel) and kept, so a face rebuilt for a new sky only pays for the sampling."""
 	lx, ly = light
 	norm = math.hypot(lx, ly) or 1.0
 	lx, ly = lx / norm, ly / norm
-	key = (w, h, round(rad, 2), squircle, round(depth, 2), round(lx, 2), round(ly, 2))
+	key = (w, h, round(rad, 2), squircle, round(depth, 2), round(lx, 2), round(ly, 2), round(even, 2))
 	hit = _GEOMETRY.get(key)
 	if hit is not None:
 		return hit
@@ -515,6 +516,8 @@ def _geometry(w, h, rad, squircle, depth, short, sdf, light=(-0.672, -0.740)):
 	band = np.exp(np.minimum(sdf, 0) / max(1.5, .014 * short))
 	towards = nx * lx + ny * ly
 	facing = np.maximum(towards, 0) ** 2 * .9 + np.maximum(-towards, 0) ** 2 * .35 + .12
+	if even > 0:   # haze and cloud: no one side outshines the rest, the same total of light spread round the rim
+		facing = facing * (1 - even) + .4 * even
 	rimLight = (band * facing).astype(np.float32)
 	hairline = (np.clip(1 + sdf / 1.25, 0, 1) * (.08 + .13 * oy**2)).astype(np.float32)
 	hit = (fx, fy, qx, qy, turn, x, ox, oy, into, rimLight, hairline)
@@ -542,7 +545,7 @@ def _liquid(big, pad, w, h, rad, sdf, glass: Glass, short, squircle, collect: Op
 	# lose their arc once the inset passes the corner radius, and every contour deeper than that is a sharp
 	# rectangle: that corner is the diagonal crease the bend used to fold. With the radius kept at the bevel width
 	# every contour stays an arc, and the slight blur removes the C0 kink where an arc meets a side.
-	fx, fy, qx, qy, turn, x, ox, oy, into, rimLight, hairline = _geometry(w, h, rad, squircle, depth, short, sdf, glass.light)
+	fx, fy, qx, qy, turn, x, ox, oy, into, rimLight, hairline = _geometry(w, h, rad, squircle, depth, short, sdf, glass.light, glass.even)
 	soft = boxBlur(big, max(1.0, glass.blur * short * .5))
 	zoom = max(.25, glass.zoom)
 	if collect is None:

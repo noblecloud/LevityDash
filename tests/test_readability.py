@@ -71,3 +71,18 @@ def test_readable_is_a_text_effect():
 	effect = text_effect.parse('readable')
 	assert effect.style == 'readable' and effect.depth == text_effect.DEFAULT_DEPTH['readable']
 	assert text_effect.parse({'style': 'readable', 'depth': 0.1, 'color': '#123'}).depth == 0.1
+
+
+def test_haze_share_counts_partly_cloudy_and_rim_goes_even():
+	from LevityDash.lib import light
+	light.setSky(700, 100, 5); clear = light.hazeShare()
+	light.setSky(220, 230, 55); partly = light.hazeShare()
+	light.setSky(40, 230, 95); over = light.hazeShare()
+	light.setSky(None, None, None)
+	assert clear == 0.0 and 0.4 < partly < 0.9 and over > 0.95
+	import numpy as np
+	from LevityDash.lib.ui import glass
+	ground = np.full((200, 300, 3), 0.5, np.float32)
+	one = glass.render(ground, 20, 20, 160, 120, 30, glass.Glass(style='liquid'), True)
+	even = glass.render(ground, 20, 20, 160, 120, 30, glass.Glass(style='liquid', even=0.85), True)
+	assert float(np.abs(one - even).max()) > 0.02

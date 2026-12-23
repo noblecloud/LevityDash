@@ -339,6 +339,22 @@ class Border(QGraphicsPathItem, Stateful, tag=...):
 			gen = self._groundGen = getattr(self.scene(), '_skyGeneration', 0)
 		return gen
 
+	_scatterAt = 0.0
+
+	@staticmethod
+	def _skyScatter() -> float:
+		"""`light.hazeShare()` once the forecast has been read (re-read at most every 30 s; the text effects read it too)."""
+		import time
+		from LevityDash.lib import light as lightlib
+		if time.monotonic() - Border._scatterAt > 30.0:
+			Border._scatterAt = time.monotonic()
+			try:
+				from LevityDash.lib.ui.frontends.PySide import texteffect
+				texteffect.readSky()
+			except Exception:  # noqa: BLE001 - no data layer: clear sky
+				pass
+		return lightlib.hazeShare()
+
 	def glassFace(self) -> 'Glass | None':
 		"""The glass this card shows: its `glass:` block, lit by the real sun and stained with the card's own fill.
 
@@ -387,8 +403,11 @@ class Border(QGraphicsPathItem, Stateful, tag=...):
 		# GPU path packs 4 bits a channel) keep the face cache from rebuilding for every shade.
 		key = lightlib.sky(light).key
 		color = tuple(round((1.0 - 0.75 * (1.0 - c)) * 15) / 15 for c in key)
-		return replace(glass, tint=tint, color=color, tintAmount=amount * (1.0 - 0.55 * night),
-		               shine=glass.shine * (0.4 + 0.6 * strength), haze=glass.haze * strength, blur=(glass.blur + GLASS_DAY_BLUR) * strength / GLASS_DAY_STRENGTH,
+		# Haze and cloud scatter the sun: the rim shines less and no side outshines the rest (Neal 12-23: a partly
+		# cloudy, hazy sky had rims shining as in clear sun). Steps of 1/8 keep the face cache from rebuilding.
+		scatter = round(self._skyScatter() * 8) / 8
+		return replace(glass, tint=tint, color=color, tintAmount=amount * (1.0 - 0.55 * night), even=round(scatter * 0.85, 3),
+		               shine=glass.shine * (0.4 + 0.6 * strength) * (1.0 - 0.55 * scatter), haze=glass.haze * strength, blur=(glass.blur + GLASS_DAY_BLUR) * strength / GLASS_DAY_STRENGTH,
 		               dispersion=glass.dispersion * night, light=toward)
 
 	#: After a band step lands, the carried face stays on top, whole, for `GLASS_HOLD_S` (the sky layer needs a poll and a
