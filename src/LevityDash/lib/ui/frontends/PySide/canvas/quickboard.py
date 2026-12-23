@@ -669,6 +669,7 @@ class QuickBoard(QuickGlassLayer):
 					continue
 				if any(box.intersects(r) for r in rects):
 					self._textDirty.add(item)
+		kept = []
 		for rect in rects:
 			if self._insideFaces(rect):
 				self.totals['changes_in_faces'] = self.totals.get('changes_in_faces', 0) + 1
@@ -681,10 +682,30 @@ class QuickBoard(QuickGlassLayer):
 				print('[quick-board] tile-dirty', [round(v) for v in rect.getRect()], [type(i).__name__ + ':' + str(getattr(i, 'key', '') or getattr(i, 'name', ''))[:24] for i in self.view.scene().items(rect)[:3]], flush=True)
 			area = self.view.mapFromScene(rect).boundingRect().adjusted(-2, -2, 2, 2)
 			self._markView(area)
+			kept.append(rect)
+		if kept:
 			t0 = time.perf_counter()
-			self._markMoved(rect)
+			for rect in self._merged(kept):   # one `items()` per cluster of changes: every call runs the Python `boundingRect` of each candidate
+				self._markMoved(rect)
 			self.totals['ms_moved'] = self.totals.get('ms_moved', 0.0) + (time.perf_counter() - t0) * 1000
 		self.update()
+
+	@staticmethod
+	def _merged(rects) -> list:
+		out = []
+		for r in rects:
+			r = QRectF(r)
+			again = True
+			while again:
+				again = False
+				for o in out:
+					if r.adjusted(-6, -6, 6, 6).intersects(o):
+						r = r.united(o)
+						out.remove(o)
+						again = True
+						break
+			out.append(r)
+		return out
 
 	# Qt learns where an item was last painted only when a real view paints it; the board paints with `scene.render`, so a moved,
 	# resized or re-effected item reports its NEW place as changed and its old picture stays in the tiles (a "pm" cut to a sliver,

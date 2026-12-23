@@ -125,6 +125,12 @@ def bench(args, app, window, dashboard, w, h) -> int:
 		for it in [i for i in window.view.scene().items() if isinstance(i, WeatherMap)]:
 			if radar == 'pin':
 				it.hideWhenClear = False
+				parent = it
+				while parent is not None and not hasattr(parent, 'condition'):
+					parent = parent.parentItem()
+				if parent is not None:
+					parent.condition.block(it, False)   # the band hears of it and takes the card back into the ring
+					print('RADAR pinned: card', type(parent).__name__, 'holds', parent.condition.holds, flush=True)
 				it.setVisible(True)
 			elif radar == 'drop':
 				it.setVisible(False)
