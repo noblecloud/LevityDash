@@ -32,6 +32,7 @@ Item {
 			light: Qt.vector2d(model.lx, model.ly)
 			color: model.color
 			even: model.even
+			rain: model.rain; rainScale: model.rainScale; rainQuality: model.rainQuality; rainSeed: model.rainSeed
 		}
 	}
 	// Stage two: each card's (or band's) content, drawn here instead of on the board, so lens and content move in one frame.

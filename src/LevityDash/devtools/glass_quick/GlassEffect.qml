@@ -33,6 +33,14 @@ ShaderEffect {
 	property real blurRim: 0.0
 	property real blurFalloff: 0.15
 	property real even: 0.0
+	property real rain: 0.0                  // 0 dry .. 1 a downpour; 0 costs nothing
+	property real rainQuality: 2.0           // 0 beads, 1 + running drops, 2 + trails of two sizes and a second bead layer
+	property real rainScale: 1.0             // drop size, 1 for a card of about 200 px on the short side
+	property real rainSeed: 0.0
+	property real rainFreeze: -1             // >= 0 holds the rain at that second (stills for a render); -1 runs it
+	property real rainClock: 0.0
+	property real rainTime: rainFreeze >= 0 ? rainFreeze : rainClock
+	NumberAnimation on rainClock { running: root.rain > 0 && root.rainFreeze < 0; from: 0; to: 3600; duration: 3600000; loops: Animation.Infinite }
 	property vector2d viewSize: Qt.vector2d(width, height)
 
 	property variant source: backdropSource
