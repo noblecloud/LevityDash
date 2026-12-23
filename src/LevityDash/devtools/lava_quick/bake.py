@@ -228,27 +228,48 @@ def light(field, cover) -> tuple:
 	return wide * fade, near, nd.gaussian_filter(air, 5) * fade, nd.gaussian_filter(hot, R * 0.035)
 
 
-def bumps(size=512, border=8, seed=11) -> QImage:
-	"""A repeating skin of rounded lumps, the same for every number: slope x and y, height. Written to `baked/bumps.png`."""
+def boil(size=256, frames=32, border=8, across=7, seed=17) -> QImage:
+	"""The skin boiling like the sun's: cells well up, spread, push their neighbours aside and sink again. `frames` tiles, 8 across, that repeat in both
+	directions and in time; slope x and y (/ SLOPE * 0.5 + 0.5) and height. The same for every number. Written to `baked/boil.png`."""
 	rng = np.random.default_rng(seed)
-	y, x = np.mgrid[0:size, 0:size] / size
-	soft = lambda s: nd.gaussian_filter(rng.standard_normal((size, size)), s, mode='wrap')
+	y, x = (np.mgrid[0:size, 0:size] / size).astype(np.float32)
+	soft = lambda s: nd.gaussian_filter(rng.standard_normal((size, size)), s, mode='wrap').astype(np.float32)
 	unit = lambda a: (a - a.mean()) / a.std()
-
-	def lumps(n, warp):
-		points = (np.stack(np.mgrid[0:n, 0:n], -1).reshape(-1, 2) + rng.random((n * n, 2)) * 0.9) / n
-		points = np.concatenate([points + (i, j) for i in (-1, 0, 1) for j in (-1, 0, 1)])
-		at = np.stack([y + warp * unit(soft(size / 18)), x + warp * unit(soft(size / 18))], -1).reshape(-1, 2)
-		d, _ = cKDTree(points).query(at, k=4)
-		near = -np.log(np.exp(-(d * n) ** 2 * 6).sum(1)) / 6                 # a soft nearest distance: round tops, soft valleys
-		return unit(-near.reshape(size, size))
-
-	height = lumps(7, 0.018) + 0.24 * lumps(15, 0.008)
-	height = np.tanh(unit(nd.gaussian_filter(height, 3.0, mode='wrap')) * 0.55)
-	gy, gx = ((np.roll(height, -1, axis) - np.roll(height, 1, axis)) * size / 2 for axis in (0, 1))
-	data = np.stack([gx / SLOPE * 0.5 + 0.5, gy / SLOPE * 0.5 + 0.5, height * 0.5 + 0.5], -1)
-	data = np.pad((np.clip(data, 0, 1) * 255 + 0.5).astype(np.uint8), ((border, border), (border, border), (0, 0)), mode='wrap').copy()
-	return QImage(data.data, data.shape[1], data.shape[0], data.shape[1] * 3, QImage.Format.Format_RGB888).copy()
+	wrap = lambda a: a - np.round(a)
+	warp = [(unit(soft(size / 16)) * 0.013, unit(soft(size / 16)) * 0.013) for _ in range(2)]
+	grain = unit(soft(size / 42) + 0.45 * soft(size / 85) * 2)
+	# Two scattered sets that take turns, so where one cell sinks another is on its way up.
+	places = np.stack(np.mgrid[0:across, 0:across], -1).reshape(-1, 2)
+	cells = 2 * len(places)
+	home = np.concatenate([places + shift + rng.uniform(-0.36, 0.36, places.shape) for shift in (0, 0.5)]) / across
+	first = rng.random(len(places))
+	born = np.concatenate([first, first + 0.5 + rng.uniform(-0.12, 0.12, len(places))]) % 1
+	peak, lasts, away = rng.uniform(0.8, 1.2, cells), rng.uniform(0.62, 0.92, cells), rng.random((cells, 2))
+	tall = []
+	for frame in range(frames):
+		turn = frame / frames * 2 * np.pi
+		wy, wx = (np.cos(turn) * warp[0][k] + np.sin(turn) * warp[1][k] for k in (0, 1))
+		total, inner = np.zeros((size, size), np.float32), np.zeros((size, size), np.float32)
+		for (cy, cx), start, top, last, (oy, ox) in zip(home, born, peak, lasts, away):
+			age = ((frame / frames - start) % 1) / last
+			if age >= 1:
+				continue
+			swell = np.sin(np.pi * age ** 0.62) ** 1.2                                       # up quickly, down slowly
+			dy, dx = wrap(y + wy - cy), wrap(x + wx - cx)
+			weight = np.exp(7.5 * (top * swell - (dy * dy + dx * dx) * 52 * (1.15 - 0.45 * age))) * swell
+			spread = 0.55 + 1.1 * age                                                        # what is on top of it is carried outwards
+			total += weight
+			inner += weight * nd.map_coordinates(grain, ((dy / spread + oy) * size, (dx / spread + ox) * size), order=1, mode='grid-wrap')
+		tall.append(np.log(total + 0.06) / 7.5 + 0.050 * inner / (total + 0.06))
+	tall = np.stack(tall)
+	tall = nd.gaussian_filter(tall, (0.6, 1.7, 1.7), mode='wrap')
+	tall = np.tanh((tall - tall.mean()) / tall.std() * 0.62)
+	gy, gx = ((np.roll(tall, -1, axis) - np.roll(tall, 1, axis)) * size / 2 for axis in (1, 2))
+	data = (np.clip(np.stack([gx / SLOPE * 0.5 + 0.5, gy / SLOPE * 0.5 + 0.5, tall * 0.5 + 0.5], -1), 0, 1) * 255 + 0.5).astype(np.uint8)
+	data = np.pad(data, ((0, 0), (border, border), (border, border), (0, 0)), mode='wrap')
+	side = size + 2 * border
+	sheet = data.reshape(frames // 8, 8, side, side, 3).swapaxes(1, 2).reshape(frames // 8 * side, 8 * side, 3).copy()
+	return QImage(sheet.data, sheet.shape[1], sheet.shape[0], sheet.shape[1] * 3, QImage.Format.Format_RGB888).copy()
 
 
 def frost(size=512, border=8, seed=5) -> QImage:
@@ -344,6 +365,35 @@ def bake(text: str, times: dict = None, cold=False, field=None, axes=None, path=
 	return shape, glow, hang
 
 
+def rays(shape: QImage, seed=9) -> QImage:
+	"""Three sets of soft streamers that stand off the outline, for `Lava.rays` to fade between. `shape` is the first picture of `bake`."""
+	rng = np.random.default_rng(seed)
+	high, wide = shape.height() // 2, shape.width()
+	raw = np.frombuffer(shape.constBits(), np.uint8).reshape(shape.height(), shape.bytesPerLine())[:high, :wide * 3].reshape(high, wide, 3)
+	inside = raw[::2, ::2, 1] < 127
+	near = sum(nd.gaussian_filter(inside.astype(np.float32), s * R) * w for s, w in ((0.03, 1.0), (0.09, 0.8), (0.25, 0.6)))
+	gy, gx = np.gradient(np.log(near + 1e-5))
+	size = np.hypot(gy, gx) + 1e-6
+	gy, gx = gy / size, gx / size
+	y, x = np.mgrid[0:inside.shape[0], 0:inside.shape[1]].astype(np.float32)
+	run, going, step = np.zeros_like(y), ~inside, 1.5
+	for _ in range(60):                                             # walk home along the slope of the glow, to where the streamer stands
+		sample = lambda a: nd.map_coordinates(a, (y, x), order=1, mode='nearest')
+		dy, dx = sample(gy), sample(gx)
+		y, x, run = y + dy * step * going, x + dx * step * going, run + step * going
+		going &= nd.map_coordinates(inside.astype(np.float32), (y, x), order=1) < 0.5
+	open_, _ = nd.label(~inside)
+	open_ = open_ == open_[0, 0]                                      # none in the holes of the digits: there they look like scratches
+	made = []
+	for _ in range(3):
+		foot = 0.65 * _noise(rng, y / R, x / R, 0.055) + 0.55 * _noise(rng, y / R, x / R, 0.022)
+		reach = 0.075 + 0.050 * np.clip(_noise(rng, y / R, x / R, 0.12), -1, 2)
+		streak = np.clip(0.20 + 0.42 * foot, 0, 1.3) * np.exp(-(run / R / reach) ** 1.3) * ~going * open_
+		made.append(_up(nd.gaussian_filter(streak * ~inside + 0.4 * inside, 1.0).astype(np.float32)))
+	out = (np.clip(np.stack(made, -1), 0, 1) * 255 + 0.5).astype(np.uint8).copy()
+	return QImage(out.data, out.shape[1], out.shape[0], out.shape[1] * 3, QImage.Format.Format_RGB888).copy()
+
+
 def main() -> None:
 	from PySide6.QtGui import QGuiApplication
 	app = QGuiApplication.instance() or QGuiApplication(sys.argv[:1])
@@ -351,7 +401,7 @@ def main() -> None:
 	sys.argv = [a for a in sys.argv if a != '--ice']
 	text = sys.argv[1]
 	if text == '--tiles':
-		bumps().save(str(Path(__file__).resolve().parent / 'baked' / 'bumps.png'))
+		boil().save(str(Path(__file__).resolve().parent / 'baked' / 'boil.png'), 'PNG', 20)
 		lines().save(str(Path(__file__).resolve().parent / 'baked' / 'lines.png'))
 		frost().save(str(Path(__file__).resolve().parent / 'baked' / 'frost.png'))
 		return
@@ -367,6 +417,7 @@ def main() -> None:
 	shape, glow, hang = bake(text, times)
 	shape.save(str(out / 'shape.png'))
 	glow.save(str(out / 'light.png'))
+	rays(shape).save(str(out / 'rays.png'))
 	(out / 'drips.json').write_text(json.dumps(hang))
 	print(text, sum(times.values()), 'ms', times, hang)
 

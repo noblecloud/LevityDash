@@ -10,7 +10,8 @@ ShaderEffect {
 	property real rest: 0                   // seconds a digit waits between drips
 	property real lag: 0
 	property real time: clock % 3600       // every pattern in the shader repeats after an hour, so the numbers stay small on a board that runs for weeks
-	property real churn: 1                  // how fast the skin flows and turns over, 0 = still
+	property real churn: 1                  // how fast the skin boils, 0 = still
+	property real billow: 1                 // how far the cells swell, in brightness and at the outline
 	property real rise: (clock / 8) % 1
 	property real shimmer: 0.045
 	property real heat: 1
@@ -35,7 +36,9 @@ ShaderEffect {
 	property variant shape: Image { source: Qt.resolvedUrl(lava.baked + "/shape.png"); smooth: true; visible: false }
 	property variant light: Image { source: Qt.resolvedUrl(lava.baked + "/light.png"); smooth: true; visible: false }
 	property variant ripples: Image { source: Qt.resolvedUrl("baked/noise.png"); smooth: true; visible: false }
-	property variant bumps: Image { source: Qt.resolvedUrl("baked/bumps.png"); smooth: true; visible: false }
+	property variant boil: Image { source: Qt.resolvedUrl("baked/boil.png"); smooth: true; visible: false }
+	property real rays: 0                   // 0..1, soft streamers of light that stand off the outline, like the sun's corona
+	property variant streams: Image { source: lava.rays > 0 ? Qt.resolvedUrl(lava.baked + "/rays.png") : ""; smooth: true; visible: false }
 	property variant nextShape: Image { source: lava.next ? Qt.resolvedUrl(lava.next + "/shape.png") : ""; smooth: true; visible: false }
 	property variant nextLight: Image { source: lava.next ? Qt.resolvedUrl(lava.next + "/light.png") : ""; smooth: true; visible: false }
 	blending: false

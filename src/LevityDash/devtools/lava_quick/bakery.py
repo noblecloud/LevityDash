@@ -36,7 +36,7 @@ def job(number: int, unit='f', look='ice', font=None, axes=None) -> dict:
 
 def make(job: dict, folder: Path) -> Path:
 	"""Bakes one job into `folder`/key. The folder appears complete or not at all."""
-	from bake import FONT, bake
+	from bake import FONT, bake, rays
 	from freeze import freeze, weather
 	out, part = folder / job['key'], folder / f"{job['key']}.{os.getpid()}.part"
 	font, axes = job['font'] or FONT, tuple(map(tuple, job['axes'])) if job['axes'] else None
@@ -46,7 +46,7 @@ def make(job: dict, folder: Path) -> Path:
 		pictures = freeze(job['text'], axes, font, **arguments)
 	else:
 		shape, light, about['hang'] = bake(job['text'], {}, axes=axes, path=font)
-		pictures = {'shape': shape, 'light': light}
+		pictures = {'shape': shape, 'light': light, 'rays': rays(shape)}
 	shutil.rmtree(part, ignore_errors=True)
 	part.mkdir(parents=True)
 	for name, picture in pictures.items():

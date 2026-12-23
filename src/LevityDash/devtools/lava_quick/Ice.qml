@@ -12,7 +12,9 @@ ShaderEffect {
 	property real clear: 1                  // 0 cloudy .. 1 like glass: what is behind shows through, bent by the front, the back and the sides
 	property real veins: 1                  // 0..1, white that grows in from the edges as fur and branching roots, for clear ice
 	property real wet: 0                    // 0..1, a film of meltwater: sharp shine, less fur
-	property real bevel: 0.036              // how wide the front edge rolls over into the sides, in field units: 0 sharp .. 0.14 round all the way across
+	property real bevel: 0.056              // how wide the front edge rolls over into the sides, in field units: 0 sharp .. 0.14 round all the way across
+	property real gloss: 1                  // how brightly the round edge shines, 0 dull .. 2
+	property real shade: 1                  // how dark the undersides are: ice that lets more light through has less
 	property real rim: 0.5                  // 0..1, how white and solid the edges are
 	property real powder: 0.5               // 0..1, dry white frost that has settled on it, mostly on what faces up and along the edges
 	property real bend: 0.050

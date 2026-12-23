@@ -8,11 +8,12 @@ which the app already has). Any temperature works; `drips.json` says where the d
 
 - `shape.png`, upper half: height of the liquid / 0.22, signed distance to the outline / 0.16 + 0.5, normal x. Lower half: normal y, crust cover, crust thickness / 0.06.
 - `light.png`, upper half: crust normal x and y, wide spill. Lower half: near spill, column of hot air, liquid light reaching the crust.
-- `bumps.png`: slope x and y and height of the lumps in the skin; 512 px that repeat, 8 px border. Same for every number: `python bake.py --tiles`.
 - `noise.png`: grain, slow brightness, ripples; 256 px that repeat with an 8 px border.
 
-The skin flows: `churn` in `Lava.qml` is how fast (0 stands still). The lumps and the grain follow slow eddies and a little pull downwards, and hot patches well
-up and fade. Two copies of the pattern take turns, so it never smears. `time` wraps after an hour and every rate fits into that, so nothing jumps.
+The skin boils like the sun's. `boil.png` holds one round of it, 32 pictures of 256 px that repeat in space and time (`python bake.py --tiles`): cells well up,
+spread, push each other aside and sink; slope x and y and height. `Lava.qml`: `churn` is how fast, `billow` how far the cells
+swell. The grain rides outwards from the tops of the cells. `time` wraps after an hour and every rate fits into that, so nothing jumps.
+`rays.png` (made with every number) holds three sets of streamers for `rays` in `Lava.qml`, off by default; they stand off the outline and swell and fade.
 
 The pictures are opaque on purpose: Qt multiplies colour by alpha when it loads one, which would destroy the data.
 `Ice.qml` + `shaders/ice.frag` draw a cold one from the same two pictures, made with `python bake.py 14° DIR --ice` (thinner, flatter digits, no crust

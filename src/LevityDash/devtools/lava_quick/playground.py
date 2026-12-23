@@ -53,12 +53,12 @@ BAKED = {'melted': ('melted', 0, 2), 'rounded': ('rounded', 0, 3), 'thaw': ('tha
 #: Live properties of the QML items.
 LIVE = {
 	'ice': {
-		'veins': ('veins', 0, 1), 'cracks': ('crack strength', 0, 1), 'powder': ('powder', 0, 1), 'rim': ('white edges', 0, 1), 'bevel': ('round front edge', 0, 0.14), 'wet': ('wet', 0, 1), 'clear': ('clear', 0, 1), 'pale': ('pale', 0, 1),
+		'veins': ('veins', 0, 1), 'cracks': ('crack strength', 0, 1), 'powder': ('powder', 0, 1), 'rim': ('white edges', 0, 1), 'bevel': ('round front edge', 0, 0.14), 'gloss': ('edge shine', 0, 2), 'shade': ('underside shade', 0, 1.5), 'wet': ('wet', 0, 1), 'clear': ('clear', 0, 1), 'pale': ('pale', 0, 1),
 		'frost': ('frost', 0, 1), 'ferns': ('ferns', 0, 1), 'edge': ('edge light', 0, 1), 'edgeColour': ('edge colour', None, None), 'bend': ('bend', 0, 0.12),
 		'deep.x': ('deep: sideways', -0.12, 0.12), 'deep.y': ('deep: up / down', -0.12, 0.12),
 	},
 	'lava': {
-		'edge': ('edge light', 0, 1), 'edgeColour': ('edge colour', None, None), 'relief': ('relief', 0, 2), 'churn': ('flow speed', 0, 3), 'shimmer': ('shimmer', 0, 0.12),
+		'edge': ('edge light', 0, 1), 'edgeColour': ('edge colour', None, None), 'relief': ('relief', 0, 2), 'churn': ('boil speed', 0, 3), 'billow': ('billow', 0, 2), 'rays': ('light rays', 0, 1), 'shimmer': ('shimmer', 0, 0.12),
 		'heat': ('heat', 0, 1.5), 'period': ('drip period, s', 2, 10), 'rest': ('drip rest, s', 0, 60),
 	},
 }
@@ -120,7 +120,7 @@ class Baker(QObject):
 			pictures = freeze(job['text'], job['axes'], job['font'], times=times, **job['freeze'])
 		else:
 			shape, light, hang = bake.bake(job['text'], times, axes=job['axes'], path=job['font'])
-			pictures = {'shape': shape, 'light': light}
+			pictures = {'shape': shape, 'light': light, 'rays': bake.rays(shape)}
 		self.count += 1
 		out = self.folder / f'{self.count:05d}'
 		out.mkdir()
@@ -266,7 +266,7 @@ class Playground(QWidget):
 		out.mkdir()
 		picture = QImage(4, 4, QImage.Format.Format_RGB888)
 		picture.fill(0)
-		for name in ('shape', 'light', 'veins', 'lens', 'breaks'):
+		for name in ('shape', 'light', 'rays', 'veins', 'lens', 'breaks'):
 			picture.save(str(out / f'{name}.png'))
 		return QUrl.fromLocalFile(str(out)).toString()
 
