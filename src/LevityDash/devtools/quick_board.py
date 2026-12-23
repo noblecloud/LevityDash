@@ -8,6 +8,9 @@ difference image. Under xvfb (llvmpipe) it proves the picture; the numbers that 
 """
 import argparse
 import os
+
+if os.environ.get("LEVITY_BENCH_NOBAKE"):   # the clock colon's orbit bake (330 frames a colon, a worker thread that starts 45 s in) shares the GIL with the GUI thread: off for a clean timing
+	os.environ.setdefault("LEVITY_ORBIT_START_AFTER", "86400")
 import sys
 import time
 from pathlib import Path
@@ -42,6 +45,9 @@ def _installMessageCapture() -> None:
 	qInstallMessageHandler(handler)
 
 
+MOVING = lambda: False   # true while a band step is on (set by the band bench): frames are counted over that time only
+
+
 def _phase(app, seconds, frames, label):
 	"""CPU (process and GUI thread), GUI-timer lateness and frames over ``seconds``."""
 	import statistics
@@ -51,12 +57,34 @@ def _phase(app, seconds, frames, label):
 	timer = QTimer()
 	timer.setTimerType(Qt.TimerType.PreciseTimer)
 
+	moved = [0, 0.0, 0]   # frames and seconds while a step moved, frames seen at the last tick
+
 	def tick():
 		now = time.perf_counter()
 		late.append((now - last[0] - 0.004) * 1000)
+		if frames is not None:
+			if MOVING():
+				moved[0] += frames[0] - moved[2]
+				moved[1] += now - last[0]
+			moved[2] = frames[0]
 		last[0] = now
 	timer.timeout.connect(tick)
 	timer.start(4)
+	# a thread beside the GUI thread: when a tick is a quarter second late it records where the GUI thread is (what the stall is made of)
+	import sys, threading, traceback
+	stalls, stop = [], threading.Event()
+	main_id = threading.main_thread().ident
+
+	def watch():
+		seen = None
+		while not stop.wait(0.05):
+			behind = time.perf_counter() - last[0]
+			if behind > 0.25 and seen != last[0] and len(stalls) < 14:
+				seen = last[0]
+				frame = sys._current_frames().get(main_id)
+				stalls.append({'at_s': round(time.perf_counter() - wall0, 1), 'late_ms': round(behind * 1000), 'moving': bool(MOVING()),
+					'stack': [f'{f.filename.split("PySide/")[-1].split("LevityDash/")[-1]}:{f.lineno} {f.name}' for f in traceback.extract_stack(frame)[-9:]] if frame else []})
+	threading.Thread(target=watch, daemon=True).start()
 	if frames is not None:
 		frames[0] = 0
 	cpu0, wall0, gui0 = time.process_time(), time.perf_counter(), time.thread_time()
@@ -70,6 +98,7 @@ def _phase(app, seconds, frames, label):
 			per_second.append(frames[0] - f0)
 	cpu, wall, gui = time.process_time() - cpu0, time.perf_counter() - wall0, time.thread_time() - gui0
 	timer.stop()
+	stop.set()
 	late.sort()
 	out = {
 		'phase': label, 'seconds': round(wall, 1), 'cpu_pct': round(cpu / wall * 100, 1), 'gui_thread_cpu_pct': round(gui / wall * 100, 1),
@@ -79,6 +108,10 @@ def _phase(app, seconds, frames, label):
 	if frames is not None:
 		out['quick_fps_mean'] = round(sum(per_second) / max(1, len(per_second)), 1)
 		out['quick_fps_per_second'] = per_second
+		out['moving_seconds'] = round(moved[1], 1)
+		out['moving_fps'] = round(moved[0] / moved[1], 1) if moved[1] > 0.5 else None
+	if stalls:
+		out['stalls'] = stalls
 	return out
 
 
@@ -165,6 +198,7 @@ def bench(args, app, window, dashboard, w, h) -> int:
 		if bands:
 			band = bands[0]
 			band._dwellTimer.stop()
+			globals()['MOVING'] = lambda: bool(band._stepping)
 			done = [0]
 			started = [0.0, 0.0]
 			def stepper():
@@ -178,8 +212,8 @@ def bench(args, app, window, dashboard, w, h) -> int:
 							for r in board.faceRows.rows:
 								print('[rows] face', r['id'], round(r['fx']), round(r['fy']), round(r['fw']), 'clip', round(r['clipx']), round(r['clipw']), 'sd', r.get('sdx'), r.get('sdur'), r.get('fopacity'), flush=True)
 						QTimer.singleShot(150, dump)
-					if started[0] in (2, 4):   # mid-slide frames, always (a slide lasts ~0.9 s): next to the json, or LEVITY_BENCH_SHOTS=dir
-						folder = os.environ.get('LEVITY_BENCH_SHOTS') or os.path.dirname(os.path.abspath(args.out_json or '/tmp/x.json'))
+					if os.environ.get('LEVITY_BENCH_SHOTS') and started[0] in (2, 4):   # mid-slide frames, always (a slide lasts ~0.9 s): next to the json, or LEVITY_BENCH_SHOTS=dir
+						folder = os.environ['LEVITY_BENCH_SHOTS']
 						for ms in [int(v) for v in os.environ.get("LEVITY_BENCH_SHOT_MS", "0,250,450,650,900,1500").split(",")]:
 							QTimer.singleShot(ms, lambda ms=ms, n=started[0]: board.quick.grabWindow().save(f"{folder}/slide{n}-{ms:04d}-at{int((time.monotonic() - board.__dict__.get('_slideT0', 0)) * 1000):04d}.png"))
 			kick = QTimer()
@@ -198,6 +232,7 @@ def bench(args, app, window, dashboard, w, h) -> int:
 				prof.disable()
 				pstats.Stats(prof).sort_stats('tottime').print_stats(22)
 				pstats.Stats(prof).sort_stats('cumulative').print_stats(30)
+				pstats.Stats(prof).print_callers('texteffect.*make')
 			kick.stop()
 			report['slide']['slides'] = {'steps_started': int(started[0]), 'seconds': round(time.perf_counter() - clock, 2), 'transition_s': band._transition, 'quick_slides': board.totals.get('slides') if board is not None else None, 'band': band.name if hasattr(band, 'name') else ''}
 			if board is not None:
