@@ -8,8 +8,11 @@ which the app already has). Any temperature works; `drips.json` says where the d
 
 - `shape.png`, upper half: height of the liquid / 0.22, signed distance to the outline / 0.16 + 0.5, normal x. Lower half: normal y, crust cover, crust thickness / 0.06.
 - `light.png`, upper half: crust normal x and y, wide spill. Lower half: near spill, column of hot air, liquid light reaching the crust.
-- `bumps.png`: slope x and y and height of the lumps in the skin; 512 px that repeat, 8 px border. Same for every number: `python bake.py --bumps`.
+- `bumps.png`: slope x and y and height of the lumps in the skin; 512 px that repeat, 8 px border. Same for every number: `python bake.py --tiles`.
 - `noise.png`: grain, slow brightness, ripples; 256 px that repeat with an 8 px border.
 
 The pictures are opaque on purpose: Qt multiplies colour by alpha when it loads one, which would destroy the data.
-Rebuild the shader with `pyside6-qsb --glsl "100 es,120,150" --hlsl 50 --msl 12 -o lava.frag.qsb lava.frag`.
+`Ice.qml` + `shaders/ice.frag` draw a cold one from the same two pictures, made with `python bake.py 14° DIR --ice` (thinner, flatter digits, no crust
+or drips). `frost` 0..1 says how far the frost has crept in; `frost.png` holds its crystals, grain and cracks. Set `ice: true` in `spike.qml` to see it.
+
+Rebuild the shaders with `pyside6-qsb --glsl "100 es,120,150" --hlsl 50 --msl 12 -o lava.frag.qsb lava.frag` (same for `ice.frag`).

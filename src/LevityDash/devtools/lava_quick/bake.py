@@ -1,5 +1,5 @@
 #!/usr/bin/env python
-"""Works out everything about a lava number that only changes with the number: `python bake.py 98° [OUTDIR]`.
+"""Works out everything about a lava number that only changes with the number: `python bake.py 98° [OUTDIR] [--ice]`.
 
 The result is two opaque pictures for `shaders/lava.frag` (README.md has the layout) and where the drips hang. The digits are a signed field in a
 box of 2.5 x 1.7 units, merged with a smooth minimum and swollen like a liquid (Poisson equation). The crust needs no volume: its plates are cut
@@ -25,17 +25,18 @@ OVER = 4                    # oversampling of the font outline
 SIZE = 1.04                 # em, in units
 WIDTH, HEIGHT = round(FIELD[0] * R), round(FIELD[1] * R)
 FONT = Path(__file__).resolve().parents[2] / 'resources' / 'fonts' / 'Allo' / 'AlloVariable.ttf'
-AXES = {'wght': 850, 'ROND': 100, 'opsz': 14}
+HOT = (('wght', 850), ('ROND', 100), ('opsz', 14))
+COLD = (('wght', 700), ('ROND', 30), ('opsz', 14))
 SLOPE = 40                  # the steepest the bumps can be, height per tile; the shader divides by it too
 SMALL = '°'                 # these get no drip
 
 
-def font() -> QFont:
+def font(axes) -> QFont:
 	families = QFontDatabase.applicationFontFamilies(_fontId())
 	f = QFont(families[0])
 	f.setPixelSize(round(SIZE * R * OVER))
 	f.setHintingPreference(QFont.HintingPreference.PreferNoHinting)
-	for axis, value in AXES.items():
+	for axis, value in axes:
 		f.setVariableAxis(QFont.Tag(axis), value)
 	return f
 
@@ -46,9 +47,9 @@ def _fontId() -> int:
 
 
 @lru_cache(32)
-def glyph(char: str) -> tuple:
+def glyph(char: str, axes=HOT) -> tuple:
 	"""Signed distance to one character's outline (inside < 0), in units, with its margin and its advance."""
-	f = font()
+	f = font(axes)
 	margin = round(0.32 * R)
 	advance = QFontMetricsF(f).horizontalAdvance(char)
 	w, h = (int(advance / OVER) + 2 * margin) * OVER, HEIGHT * OVER
@@ -65,10 +66,10 @@ def glyph(char: str) -> tuple:
 	return distance.reshape(h // OVER, OVER, w // OVER, OVER).mean((1, 3)), margin, advance / OVER
 
 
-def outline(text: str) -> tuple[np.ndarray, list]:
+def outline(text: str, cold=False) -> tuple[np.ndarray, list]:
 	"""The merged digits as one signed field, and each digit's (x, y) where a drip hangs."""
-	gap = 0.004 * R
-	glyphs = [glyph(c) for c in text]
+	gap = (0.012 if cold else 0.004) * R
+	glyphs = [glyph(c, COLD if cold else HOT) for c in text]
 	x = WIDTH / 2 - (sum(g[2] for g in glyphs) + gap * (len(text) - 1)) / 2 + 0.02 * R
 	parts = []
 	for distance, margin, advance in glyphs:
@@ -83,12 +84,18 @@ def outline(text: str) -> tuple[np.ndarray, list]:
 	lowest = max(np.nonzero((p < 0).any(1))[0].max() for p in parts) / R
 	down = np.clip((np.arange(HEIGHT, dtype=np.float32)[:, None] / R - (lowest - 0.75)) / 0.75, 0, 1) ** 1.5
 	for i, char in enumerate(text):
-		if char not in SMALL:  # weight sinks: lower strokes are fatter
+		if cold:
+			parts[i] = nd.gaussian_filter(parts[i], 1.2)
+		elif char not in SMALL:  # weight sinks: lower strokes are fatter
 			parts[i] = nd.gaussian_filter(parts[i], 1 + 0.014 * R) - 0.002 - 0.018 * down
-	k = 0.0212
+	k = 0.008 if cold else 0.0212
 	merged = -k * np.log(sum(np.exp(-np.clip(p, -2, 2) / k) for p in parts))
 	merged = nd.gaussian_filter(merged, 1.2)
 	hang = []
+	if cold:  # the outline has melted a little and frozen again
+		y, x = np.mgrid[0:HEIGHT, 0:WIDTH] / R
+		rng = np.random.default_rng(4)
+		return (merged + 0.0065 * _noise(rng, y, x, 0.16) + 0.0015 * _noise(rng, y, x, 0.05)).astype(np.float32), hang
 	for i, (char, part) in enumerate(zip(text, parts)):
 		inside = part < 0
 		if char in SMALL or np.ptp(np.nonzero(inside.any(1))[0]) < 0.4 * R:  # nor does a minus sign
@@ -228,6 +235,34 @@ def bumps(size=512, border=8, seed=11) -> QImage:
 	return QImage(data.data, data.shape[1], data.shape[0], data.shape[1] * 3, QImage.Format.Format_RGB888).copy()
 
 
+def frost(size=512, border=8, seed=5) -> QImage:
+	"""A repeating skin of frost: feathered crystals, fine grain and a few cracks. Written to `baked/frost.png`."""
+	rng = np.random.default_rng(seed)
+	y, x = np.mgrid[0:size, 0:size].astype(np.float32)
+	soft = lambda s: nd.gaussian_filter(rng.standard_normal((size, size)), s, mode='wrap')
+	unit = lambda a: (a - a.mean()) / a.std()
+
+	def ridges(stretch, across, turn):
+		"""Needles: noise drawn out along directions that wander slowly."""
+		noise, angle = rng.standard_normal((size, size)), unit(soft(size / 14)) * 0.9 + turn
+		total = np.zeros((size, size))
+		for step in np.linspace(-1, 1, 15):
+			total += nd.map_coordinates(noise, (y + np.sin(angle) * step * stretch, x + np.cos(angle) * step * stretch), order=1, mode='grid-wrap') * (1 - 0.7 * abs(step))
+		return unit(nd.gaussian_filter(total, across, mode='wrap'))
+
+	needles = np.maximum(ridges(9, 1.3, 0.4), ridges(9, 1.3, 1.9))
+	clouds = unit(sum(unit(soft(sigma)) * weight for sigma, weight in ((40, 1.0), (18, 0.50), (8, 0.34), (3.5, 0.24), (1.6, 0.16))))
+	feathers = unit(clouds + 0.20 * unit(needles))
+	points = rng.random((9, 2)) * size
+	points = np.concatenate([points + (i * size, j * size) for i in (-1, 0, 1) for j in (-1, 0, 1)])
+	at = np.stack([y + 13 * unit(soft(26)) + 4 * unit(soft(7)), x + 13 * unit(soft(26)) + 4 * unit(soft(7))], -1).reshape(-1, 2)
+	d, _ = cKDTree(points).query(at, k=2)
+	crack = np.exp(-((d[:, 1] - d[:, 0]).reshape(size, size) / 2.6) ** 2) * np.clip(unit(soft(34)) * 0.8 + 0.25, 0, 1)
+	data = np.stack([feathers * 0.16 + 0.5, unit(needles + 0.6 * unit(soft(0.8))) * 0.16 + 0.5, crack], -1)
+	data = np.pad((np.clip(data, 0, 1) * 255 + 0.5).astype(np.uint8), ((border, border), (border, border), (0, 0)), mode='wrap').copy()
+	return QImage(data.data, data.shape[1], data.shape[0], data.shape[1] * 3, QImage.Format.Format_RGB888).copy()
+
+
 def _up(a, order=1):
 	return nd.zoom(a, 2, order=order, mode='nearest', grid_mode=True)
 
@@ -238,7 +273,7 @@ def _picture(upper, lower) -> QImage:
 	return QImage(data.data, data.shape[1], data.shape[0], data.shape[1] * 3, QImage.Format.Format_RGB888).copy()
 
 
-def bake(text: str, times: dict = None) -> tuple[QImage, QImage, list]:
+def bake(text: str, times: dict = None, cold=False) -> tuple[QImage, QImage, list]:
 	"""The `shape` and `light` pictures for `text`, and where its drips hang."""
 	times = {} if times is None else times
 	start = time.perf_counter()
@@ -247,14 +282,16 @@ def bake(text: str, times: dict = None) -> tuple[QImage, QImage, list]:
 		nonlocal start
 		times[name], start = round((time.perf_counter() - start) * 1000), time.perf_counter()
 
-	field, hang = outline(text)
+	field, hang = outline(text, cold)
 	lap('outline')
 	h2 = _up(swell(field), 3)
+	if cold:  # a flatter slab with rounded shoulders
+		h2 = np.where(h2 > 0, 0.015 * (1 - np.exp(-np.maximum(h2, 0) * 2.2 / 0.015)), h2 * 2.2)
 	fine = _up(field)
 	gy, gx = np.gradient(h2 * 0.5, 1 / FINE)
 	n = np.sqrt(gx ** 2 + gy ** 2 + np.maximum(h2, 1e-5))
 	lap('swell')
-	cover, layer, cx, cy = crust(fine, h2)
+	cover, layer, cx, cy = crust(fine, h2) if not cold else (np.zeros_like(fine),) * 4
 	lap('crust')
 	wide, near, air, inner = (_up(c) for c in light(field, cover[::2, ::2]))
 	lap('light')
@@ -268,14 +305,17 @@ def bake(text: str, times: dict = None) -> tuple[QImage, QImage, list]:
 def main() -> None:
 	from PySide6.QtGui import QGuiApplication
 	app = QGuiApplication.instance() or QGuiApplication(sys.argv[:1])
+	cold = '--ice' in sys.argv
+	sys.argv = [a for a in sys.argv if a != '--ice']
 	text = sys.argv[1]
-	if text == '--bumps':
+	if text == '--tiles':
 		bumps().save(str(Path(__file__).resolve().parent / 'baked' / 'bumps.png'))
+		frost().save(str(Path(__file__).resolve().parent / 'baked' / 'frost.png'))
 		return
 	out = Path(sys.argv[2]) if len(sys.argv) > 2 else Path(__file__).resolve().parent / 'baked'
 	out.mkdir(parents=True, exist_ok=True)
 	times = {}
-	shape, glow, hang = bake(text, times)
+	shape, glow, hang = bake(text, times, cold)
 	shape.save(str(out / 'shape.png'))
 	glow.save(str(out / 'light.png'))
 	(out / 'drips.json').write_text(json.dumps(hang))

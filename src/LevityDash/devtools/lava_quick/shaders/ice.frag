@@ -1,0 +1,88 @@
+#version 440
+// Ice digits in one pass: a clear slab that bends and blurs what is behind it, deep blue where it is thick, white where it turns away,
+// with frost creeping in from the walls and a few cracks. Reads the same baked pictures as lava.frag (bake.py --ice).
+layout(location = 0) in vec2 qt_TexCoord0;
+layout(location = 0) out vec4 fragColor;
+
+layout(std140, binding = 0) uniform buf {
+	mat4 qt_Matrix;
+	float qt_Opacity;
+	float frost;      // 0..1, how far the frost has crept in
+	float bend;       // how strongly the ice bends what is behind
+	vec4 edgeLight;   // colour (sRGB) and strength of the light that wraps round every silhouette
+};
+layout(binding = 1) uniform sampler2D ground;
+layout(binding = 2) uniform sampler2D shape;
+layout(binding = 3) uniform sampler2D light;
+layout(binding = 4) uniform sampler2D rime;
+
+const vec2 FIELD = vec2(2.5, 1.7);
+
+vec3 crystals(vec2 uv) { return texture(rime, (fract(uv) * 512.0 + 8.0) / 528.0).rgb; }    // feathers, grain, cracks
+vec3 upper(sampler2D t, vec2 uv) { return texture(t, vec2(uv.x, clamp(uv.y, 0.002, 0.998) * 0.5)).rgb; }
+vec3 lower(sampler2D t, vec2 uv) { return texture(t, vec2(uv.x, clamp(uv.y, 0.002, 0.998) * 0.5 + 0.5)).rgb; }
+
+void main() {
+	vec2 uv = qt_TexCoord0, at = uv * FIELD;
+	vec2 e = vec2(0.012, 0.0);
+	vec2 broad = at * 0.42 + 0.13;
+	vec3 s0 = upper(shape, uv), s1 = lower(shape, uv);
+	float h = s0.r * 0.22, d = (s0.g - 0.5) * 0.16;
+	vec3 n = vec3(s0.b * 2.0 - 1.0, s1.r * 2.0 - 1.0, 0.0);
+	n.z = sqrt(max(1.0 - dot(n.xy, n.xy), 0.0));
+	float cover = clamp(0.5 - d / max(fwidth(d), 1e-5), 0.0, 1.0);
+
+	// Behind the digit: its soft shadow, and the blue light it lets through in the middle of it.
+	vec3 behind = texture(ground, uv).rgb;
+	float shadow = upper(light, uv - vec2(0.020, 0.034) / FIELD).b;
+	vec3 back = behind * mix(vec3(1.0), vec3(0.50, 0.58, 0.72), clamp(shadow * 1.25, 0.0, 1.0));
+	if (cover <= 0.0) { fragColor = vec4(back, 1.0) * qt_Opacity; return; }
+
+	// The surface is not machined: slow waves all over, crystals where it is frosted.
+	float cloud = (crystals(broad).r - 0.5) * 6.2;
+	vec2 wave = vec2(crystals(broad + e).r - crystals(broad - e).r, crystals(broad - e.yx).r - crystals(broad + e.yx).r);
+	vec3 tex = crystals(at * 1.35);
+	float feather = (tex.r - 0.5) * 6.2, grain = (tex.g - 0.5) * 6.2;
+
+	// Frost holds on to the walls and to what faces up, and reaches in with a ragged front.
+	float wall = 1.0 - n.z;
+	float reach = wall * 0.50 + 0.26 * n.y + 0.66 * cloud + 0.20 * feather + 0.05 * grain + (frost - 0.5) * 1.6;
+	float coat = smoothstep(0.42, 0.86, reach);
+	float thin = smoothstep(-0.35, 0.75, reach - 0.10 * feather);          // a breath of it further in
+	float crack = tex.b * (1.0 - coat) * smoothstep(0.0, 0.05, -d);
+
+	vec3 m = normalize(vec3(n.xy - wave * 0.9, n.z + 0.02));
+	vec2 off = -(m.xy * vec2(1.0, -1.0)) * bend * (0.35 + h * 5.0) / FIELD + crack * 0.01;
+	vec3 seen = vec3(0.0);
+	float haze = 0.004 + 0.018 * thin;
+	for (int i = 0; i < 6; i++) {
+		float turn = float(i) * 2.4 + 0.6, far = haze * sqrt((float(i) + 0.5) / 6.0);
+		vec2 q = uv + off + vec2(cos(turn), sin(turn)) * far / FIELD;
+		seen += vec3(texture(ground, q + off * 0.05).r, texture(ground, q).g, texture(ground, q - off * 0.05).b);
+	}
+	seen /= 6.0;
+
+	// Blue comes from depth: red goes first, then green. Clear parts are deepest, cloudy ones glow with the light caught in them.
+	float deep = clamp(h / 0.12, 0.0, 1.0);
+	vec3 through = seen * exp(-deep * vec3(1.2, 0.30, 0.02));
+	vec3 core = mix(vec3(0.015, 0.370, 0.660), vec3(0.440, 0.700, 0.900), smoothstep(-0.8, 1.0, -(crystals(at * 0.31 + 0.6).r - 0.5) * 5.0 + 0.7 * thin));
+	vec3 ice = mix(through, core, 0.44 + 0.30 * deep);
+	ice += vec3(0.14, 0.15, 0.12) * thin;
+	ice *= 1.0 - 0.22 * smoothstep(0.35, 0.05, wall) * (1.0 - thin) + 0.10 * smoothstep(0.2, 0.6, wall);
+
+	// Frost is a rough white coat, lit from the upper left.
+	vec2 fine = vec2(crystals(at * 1.35 + e.xy * 0.4).g - crystals(at * 1.35 - e.xy * 0.4).g, crystals(at * 1.35 - e.yx * 0.4).g - crystals(at * 1.35 + e.yx * 0.4).g);
+	vec3 f = normalize(vec3(n.xy - fine * 1.1 - wave * 0.6, n.z + 0.25));
+	float key = clamp(dot(f, normalize(vec3(-0.45, 0.65, 0.62))) * 0.55 + 0.45, 0.0, 1.0);
+	vec3 white = mix(vec3(0.42, 0.56, 0.74), vec3(0.95, 0.98, 1.0), key);
+	ice = mix(ice, white, coat * (0.88 + 0.05 * clamp(grain, -2.0, 2.0)));
+	ice = mix(ice, vec3(0.86, 0.95, 1.0), crack * 0.60);
+
+	// Light: a broad soft gleam on the upper left shoulder, and the bright edge all round.
+	vec3 gleam = normalize(vec3(-0.50, 0.62, 0.60));
+	float shine = pow(max(dot(m, gleam), 0.0), 26.0) * (1.0 - 0.8 * coat);
+	float edge = smoothstep(0.10, 0.80, wall) * (0.62 + 0.38 * n.y) * edgeLight.a;
+	vec3 lamp = clamp(vec3(0.92, 0.97, 1.0) * shine * 0.55 + edgeLight.rgb * edge, 0.0, 1.0);
+	ice = 1.0 - (1.0 - clamp(ice, 0.0, 1.0)) * (1.0 - lamp);
+	fragColor = vec4(mix(back, ice, cover), 1.0) * qt_Opacity;
+}
