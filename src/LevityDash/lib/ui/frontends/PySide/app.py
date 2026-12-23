@@ -581,6 +581,8 @@ class LevityScene(RendererScene):
 		pixmap = self.starPixmap(scale)
 		if pixmap is None:
 			return
+		if (openSky := getattr(self.skyLayer, 'openSky', None)) is not None:
+			pixmap = self._starsBehindClouds(pixmap, openSky)
 		painter.save()
 		# Starlight is emitted light: it adds to the ground, it does not paint over it. SourceOver here is what turned a
 		# faint halo into a grey smudge at dawn (a semi-transparent dark sheet over a bright ground). The layer's alpha is
@@ -588,6 +590,20 @@ class LevityScene(RendererScene):
 		painter.setCompositionMode(QPainter.CompositionMode.CompositionMode_Plus)
 		painter.drawPixmap(scene.topLeft(), pixmap)
 		painter.restore()
+
+	def _starsBehindClouds(self, pixmap, openSky):
+		"""The star layer cut out by the clouds that are drawn (`openSky`, the side view's mask), kept until either changes."""
+		key = (pixmap.cacheKey(), openSky.cacheKey())
+		kept = getattr(self, '_maskedStars', None)
+		if kept is None or kept[0] != key:
+			masked = QPixmap(pixmap)
+			p = QPainter(masked)
+			p.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
+			p.setCompositionMode(QPainter.CompositionMode.CompositionMode_DestinationIn)
+			p.drawImage(QRectF(0, 0, pixmap.width() / pixmap.devicePixelRatio(), pixmap.height() / pixmap.devicePixelRatio()), openSky)
+			p.end()
+			kept = self._maskedStars = (key, masked)
+		return kept[1]
 
 	def addBusyBlocker(self):
 		self.busyBlocker.setZValue(100)

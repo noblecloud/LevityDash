@@ -207,3 +207,40 @@ def test_the_side_view_settings_reach_the_child():
 	sky = {'sky-engine': 'wgpu', 'cloud-side': True, 'cloud-side-smooth': 4}
 	assert skywire.engineEnv(sky, {}) == {'LEVITY_CLOUD_SIDE': '1', 'LEVITY_CLOUD_SIDE_SMOOTH': '1.0'}
 	assert 'LEVITY_CLOUD_SIDE_SMOOTH' in (RUST.parent / 'bin' / 'skyserve.rs').read_text()
+
+
+def test_the_side_view_picks_cloud_types_from_the_forecasts_own_cover(monkeypatch):
+	"""The cover is lifted for the shader (30% is sent as 58%); types picked from the lifted number made a partly cloudy sky stratocumulus."""
+	from LevityDash.lib.ui.frontends.PySide.canvas.skysource import LOW, MID
+	kinds = {}
+	for low, code in ((0.35, 2), (0.70, 3), (0.95, 3), (0.9, 95)):
+		source = _sideSource(monkeypatch)
+		source.inputs.update(low=low, mid=0.5, high=0.0, code=code)
+		packed = source._types(2)[0]
+		kinds[low] = LOW[packed % 4]
+		assert MID[packed % 100 // 4 % 2] == 'altocumulus'
+	assert kinds == {0.35: 'cumulus', 0.70: 'stratocumulus', 0.95: 'stratus', 0.9: 'cumulonimbus'}
+
+
+def test_the_side_views_open_sky_comes_off_the_picture_as_a_mask(monkeypatch):
+	"""Its alpha channel carries how much sky each pixel has left (for the stars): the client splits it off and the picture is opaque."""
+	from PySide6.QtGui import QImage
+	from LevityDash.lib.ui.frontends.PySide.canvas import skyclient
+	pixels = bytes([10, 200, 30, 0, 5, 6, 7, 128])
+
+	class Frames:
+		def read(self, path, slot, frame, size, make):
+			return make(pixels)
+
+		def release(self, path):
+			pass
+
+	client = skyclient.SkyServiceClient.__new__(skyclient.SkyServiceClient)
+	client._frames = Frames()
+	notice = {'path': '', 'slot': 0, 'frameId': 1, 'nbytes': 8, 'w': 2, 'h': 1, 'timings': {'render': 1.0, 'openSky': 1}}
+	image, timings = skyclient.SkyServiceClient._read(client, notice)
+	assert bytes(image.constBits()) == bytes([10, 200, 30, 255, 5, 6, 7, 255]) and image.format() == skyclient.PREMULTIPLIED
+	assert timings['openSky'].format() == QImage.Format.Format_Alpha8 and bytes(timings['openSky'].constBits())[:2] == bytes([0, 128])
+	notice['timings'] = {'render': 1.0}
+	image, timings = skyclient.SkyServiceClient._read(client, notice)
+	assert bytes(image.constBits()) == pixels and 'openSky' not in timings, 'the usual view is handed on as it came'

@@ -175,6 +175,7 @@ class CloudSkyDriver(SkySource):
 		self.backend = backendChoice(self.o.get('cloud-gpu-backend'))
 		self.host = hostChoice(self.o.get('cloud-gpu-host'))  # `service`: the engine lives in the sky service process (skyservice.py)
 		self._connectedAt = None
+		self.openSky = None  # `cloud-side` only: an Alpha8 image, how much open sky each pixel of the picture has left, for the stars
 		self._grabbed = None  # the picture glass cards look at (`snapshot`): sky, stars and trails as of the last offer
 		self._snap = None
 		self._glassAt = 0.0
@@ -371,6 +372,7 @@ class CloudSkyDriver(SkySource):
 			return
 		image = _owned(image) if image.format() != QImage.Format.Format_RGBA8888_Premultiplied else image
 		self._picture = image
+		self.openSky = timings.get('openSky')
 		self._pixmap = QPixmap.fromImage(image)
 		self._deviceSky = None
 		self.frameId += 1
@@ -483,6 +485,7 @@ class CloudSkyDriver(SkySource):
 			return
 		self._framesDone += 1
 		self._picture = image
+		self.openSky = timings.get('openSky')
 		with _step('picture to pixmap'):
 			self._pixmap = QPixmap.fromImage(image)
 		self._deviceSky = None

@@ -163,6 +163,9 @@ QC_INCLUDE "customfrag.glsl"
 #ifndef Q_HEAP_SMOOTH
 #define Q_HEAP_SMOOTH 0.5  // 0..1: how smooth the surface is (`[Sky] cloud-side-smooth`): the small billows and the folds of the underside fade, the big shapes stay
 #endif
+#ifndef Q_HEAP_RELIEF
+#define Q_HEAP_RELIEF 1.8  // how much light the lumps of a shaded storm wall catch against its hollows
+#endif
 #ifndef Q_HEAP_TEAR
 #define Q_HEAP_TEAR 0.45  // km the dry air bites out of the thin parts (gaps, torn edges)
 #endif
@@ -1272,12 +1275,16 @@ bool HPDECK = false;
 vec2 HPOPEN = vec2(0.72, 0.22);  // the deck's threshold at no cover and at full cover
 float HPGROW = 0.35;             // how much bigger whole clouds get towards a full cover
 float HPCOVER = 0.0;
+float HPFIELD = 0.30;           // patches of a deck per unit: lower gives fewer, wider patches with open sky between
+float HPSOFT = 0.0;              // 0 billowing .. 1 a smooth sheet (stratus, altostratus): the small billows go, the sun only glows through
 float HPFILL = 1.15;          // how much of the grid a given cover fills
 
 void heapKind(int kind) {
-    HPS = 1.0; HP_CELL = Q_HEAP_CELL; HPFLAT = 1.0; HPTOW = 1.0; HPFILL = 1.15; HPDECK = false; HPOPEN = vec2(0.72, 0.22); HPGROW = 0.35; HPEXT = 1.0;
-    if (kind == 4) { HPS = 0.42; HPDECK = true; HPOPEN = vec2(0.75, 0.32); HPEXT = 0.45; }        // altocumulus: the same deck, small and high up
-    else if (kind == 1) { HPS = 0.75; HPDECK = true; HPOPEN = vec2(0.95, 0.24); }   // stratocumulus: one lumpy deck with gaps, not whole clouds (`heapDeck`)
+    HPS = 1.0; HP_CELL = Q_HEAP_CELL; HPFLAT = 1.0; HPTOW = 1.0; HPFILL = 1.15; HPDECK = false; HPOPEN = vec2(0.72, 0.22); HPGROW = 0.35; HPEXT = 1.0; HPSOFT = 0.0; HPFIELD = 0.30;
+    if (kind == 4) { HPS = 0.42; HPDECK = true; HPOPEN = vec2(0.75, 0.32); HPEXT = 0.45; HPFIELD = 0.13; }        // altocumulus: the same deck, small and high up
+    else if (kind == 1) { HPS = 0.75; HPDECK = true; HPOPEN = vec2(0.95, 0.24); HPFIELD = 0.20; }   // stratocumulus: one lumpy deck with gaps, not whole clouds (`heapDeck`)
+    else if (kind == 2) { HPS = 1.5; HPDECK = true; HPOPEN = vec2(0.95, -0.2); HPSOFT = 1.0; }    // stratus: a deck that closes, with a soft underside
+    else if (kind == 5) { HPS = 1.8; HPDECK = true; HPOPEN = vec2(0.90, 0.05); HPSOFT = 1.0; HPEXT = 0.25; }  // altostratus: the same, thinner and higher
     else if (kind == 3) { HPS = 1.35; HP_CELL = 7.2; HPFLAT = 1.0; HPTOW = 1.5; HPFILL = 1.7; HPGROW = 0.5; }  // cumulonimbus: few, huge and tall
 }
 
@@ -1334,14 +1341,17 @@ void heapGather(vec2 a, vec2 b, float base, float cover) {
 }
 
 // The same depth for a deck: a sheet whose thickness follows a slow field (each octave turned, so no lattice lines), gone where it runs out.
-float heapDeck(vec3 q) {
-    vec2 g = q.xz * 0.30;
-    float c = vnoise(vec3(g, 4.5)) * 0.55;
+float heapField(vec2 xz) {
+    vec2 g = xz * HPFIELD;
+    float c = vnoise(vec3(g, 4.5)) * 0.62;
     g = mat2(0.8, -0.6, 0.6, 0.8) * g * 2.1 + 7.3;
-    c += vnoise(vec3(g, 9.5)) * 0.30;
+    c += vnoise(vec3(g, 9.5)) * 0.28;
     g = mat2(0.8, -0.6, 0.6, 0.8) * g * 2.1 + 3.1;
-    c += vnoise(vec3(g, 2.5)) * 0.15;
-    float half_ = min((c - mix(HPOPEN.x, HPOPEN.y, HPCOVER)) * 3.2, 0.62);
+    return c + vnoise(vec3(g, 2.5)) * 0.10;
+}
+
+float heapDeck(vec3 q) {
+    float half_ = min((heapField(q.xz) - mix(HPOPEN.x, HPOPEN.y, HPCOVER)) * 3.2, 0.62);
     return (half_ - abs(q.y - HPB[0].y - 0.45)) * 0.7;
 }
 
@@ -1378,9 +1388,19 @@ float heapDetail(vec3 p, float s, float base, int lod, out float room) {
     vec3 qw = q + wp * 0.30 + vec3(0.0, -T * 0.004, 0.0);
     float lift = smoothstep(0.0, 0.5, y);  // the base is calm, the crowns boil
     float b1 = worley(qw * 1.25) - 0.52;
-    float f = s + (vnoise(q * 0.7 + 5.0) - 0.5) * 0.5 + b1 * 0.62;
+    float f = s + (vnoise(q * 0.7 + 5.0) - 0.5) * 0.5 + b1 * 0.62 * (1.0 - 0.85 * HPSOFT);
+    if (HPDECK) f += min(s, 0.0) * 1.6;  // crumbs only right at a deck's edges: the open sky between its patches stays open
     // Thin parts are torn: dry air eats gaps into them that the thick middle closes over.
     float thin = 1.0 - smoothstep(0.05, 0.75, s);
+    if (HPSOFT > 0.0) {
+        // A sheet has no billows: soft rags drawn out sideways, and an underside that sags where it is thick.
+        vec3 qr = qw * vec3(0.8, 1.6, 1.5);
+        float rag = (vnoise(qr) - 0.5) + (vnoise(qr * 2.3 + 17.0) - 0.5) * 0.55 + (lod < 2 ? (vnoise(qr * 5.1 + 31.0) - 0.5) * 0.3 : 0.0);
+        f = min(f + rag * 0.25, y * 0.8 + 0.12 + rag * 0.55);
+        if (f <= 0.0) { room = max(-f * 0.5, 0.03); return 0.0; }
+        float ds = clamp(f / 0.7, 0.0, 1.0);
+        return ds * ds * (3.0 - 2.0 * ds);
+    }
     f -= Q_HEAP_TEAR * thin * smoothstep(0.42, 0.72, vnoise(qw * 1.9 + 43.0));
     if (f > 0.7 && y > 0.9) return 1.0;
     if (f < -0.40) { room = max(-f * 0.4, 0.03); return 0.0; }
@@ -1426,7 +1446,7 @@ vec2 heapSetup(vec3 rd, inout Layer L, float ceiling) {
     return span;
 }
 
-vec3 marchHeap(vec3 rd, Layer L, vec3 sunDir, vec3 sunCol, vec3 ambTop, vec3 ambBot, float mu, inout float transmit) {
+vec3 marchHeap(vec3 rd, Layer L, vec3 sunDir, vec3 sunCol, vec3 ambTop, vec3 ambBot, vec3 air, float mu, inout float transmit) {
     vec3 acc = vec3(0.0);
     vec2 span = heapSetup(rd, L, 1e3);
     vec3 ro = RO / HPS;
@@ -1440,6 +1460,7 @@ vec3 marchHeap(vec3 rd, Layer L, vec3 sunDir, vec3 sunCol, vec3 ambTop, vec3 amb
     // A low sun is let through a little more and the dome a little less, or golden hour goes grey.
     float high = smoothstep(0.16, 0.65, sunDir.y);
     float sunK = Q_HEAP_SUN * mix(2.2, 1.6, high), skyK = Q_HEAP_SKY * mix(0.9, 1.15, high);
+    sunK *= 1.0 - 0.5 * HPSOFT;
     float t = span.x + jitter * 0.04;
     int lit = 0;
     vec3 Ls = vec3(0.0);
@@ -1490,6 +1511,10 @@ vec3 marchHeap(vec3 rd, Layer L, vec3 sunDir, vec3 sunCol, vec3 ambTop, vec3 amb
         vec3 low = normalize(vec3(sunDir.x, -0.35 * length(sunDir.xz) - 0.05, sunDir.z));
         float dn2 = heapDetail(p + low * 0.10, sh, L.base, 1, r2) * 0.35 + heapDetail(p + low * 0.28, sh, L.base, 2, r2) * 0.9;
         float open = mix(1.0 - Q_HEAP_FOLD * mix(1.25, 0.75, Q_HEAP_SMOOTH), 1.0, exp(-dn * 1.2 - dn2 * 2.0));
+        // Deep in a storm's shade both probes are fully blocked and a whole wall came out one flat grey. What light there is still reaches the lumps that stand
+        // out of the bare puffs before the hollows between them.
+        if (HPTOW > 1.2) open *= mix(mix(Q_HEAP_RELIEF, 0.7, smoothstep(-0.10, 0.50, sh)), 1.0, vis) * (1.0 + 0.5 * h * (1.0 - vis));  // (high up a wall also sees the horizon)
+        if (HPSOFT > 0.0) open *= mix(1.45, 0.75, smoothstep(0.25, 0.75, heapField(heapDrift(p).xz * 0.6 + 40.0)));  // a sheet's thickness shows as slow light and dark
         Ls += mix(ambBot * 0.8, ambTop, 0.25 + 0.75 * h) * mix(0.45, 1.0, vis) * open * skyK;
         // Sunlit ground throws a little warm light back up onto the bases.
         Ls += sunCol * max(sunDir.y, 0.05) * vec3(0.036, 0.034, 0.030) * (1.0 - 0.7 * h) * open;
@@ -1500,10 +1525,9 @@ vec3 marchHeap(vec3 rd, Layer L, vec3 sunDir, vec3 sunCol, vec3 ambTop, vec3 amb
         if (transmit < 0.015) break;
         t += dt;
     }
-    // Far clouds fade into the horizon haze, as the others do.
+    // Far clouds fade into the air in front of them, not away: as mere transparency it let the clouds behind show through as outlines.
     float haze = exp(-max(t0, 0.0) * HPS * 0.012);
-    transmit = before - (before - transmit) * haze;
-    return acc * haze;
+    return acc * haze + air * (before - transmit) * (1.0 - haze);
 }
 #endif
 
@@ -1526,7 +1550,7 @@ float cloudsBelow(vec3 rd, float top) {
         Layer L = layerFor(w);
         if (L.cover <= 0.0) continue;
 #if Q_HEAP == 1
-        if (L.kind != 2 && L.kind != 5) {
+        {
             // The heaps have their own shapes: walk those.
             vec2 hs = heapSetup(rd, L, top);
             if (HPN == 0 || hs.x >= hs.y) continue;
@@ -1539,9 +1563,8 @@ float cloudsBelow(vec3 rd, float top) {
                 if (od > 4.0) return 0.0;
                 t += dt;
             }
-            continue;
         }
-#endif
+#else
         vec2 s = slab(rd, L.base, min(L.top, top));
         if (s.x >= s.y) continue;
         float dt = (s.y - s.x) / float(CT_VIS);
@@ -1557,6 +1580,7 @@ float cloudsBelow(vec3 rd, float top) {
             if (od > 4.0) { COVHINT = -1.0; return 0.0; }  // exp(-4) is under 2%: nothing shows through
         }
         COVHINT = -1.0;
+#endif
     }
     return exp(-od);
 }
@@ -1883,6 +1907,9 @@ void main()
     // lit only on the sun's side (Neal, 12-06 7 AM, against photos of an altocumulus deck at dawn).
     vec3 ambTop = mix(vec3(0.52, 0.64, 0.88), vec3(0.42, 0.46, 0.52), storm) * mix(0.008, 1.0, skyDay);
     ambTop = mix(ambTop, vec3(0.64, 0.63, 0.76) * mix(0.008, 1.0, skyDay), golden * (1.0 - storm));
+#if Q_HEAP == 1
+    ambTop += vec3(0.060, 0.072, 0.105) * (1.0 - skyDay);  // night: moon, stars and the glow of the ground, or whole clouds are black holes in the stars
+#endif
     vec3 ambBot = ambTop * vec3(0.80, 0.83, 0.90);
     float phase = mix(hg(mu, 0.6) * 0.6 + hg(mu, -0.25) * 0.4, 1.0 / PI4, storm);
     const float HIGH_ALT = 9.0;
@@ -1899,6 +1926,9 @@ void main()
     dist[1] = (mid.cover > 0.0 && sm.x < sm.y) ? sm.x : -1.0;
     vec2 sl = slab(rd, low.base, low.top);
     dist[2] = (low.cover > 0.0 && sl.x < sl.y) ? sl.x : -1.0;
+#if Q_HEAP == 1
+    if (low.kind == 2 && low.cover > 0.96) dist[0] = dist[1] = -1.0;  // nothing shows through a closed deck
+#endif
     float transmit = 1.0;
     float transmitLow = 1.0;  // the raymarched layers only (the high sheet keeps its own cover)
     float veil = 0.0;
@@ -1913,8 +1943,7 @@ void main()
             Layer L;
             if (pick == 1) L = mid; else L = low;
             float t = 1.0;
-            vec3 c = L.kind != 2 && L.kind != 5 ? marchHeap(rd, L, sunDir, sunCol, ambTop, ambBot, mu, t)
-                   : march(rd, L, pick == 1 ? Q_STEPS_MID : Q_STEPS_LOW_FLAT, mu, sunDir, sunCol, ambTop, ambBot, phase, t);
+            vec3 c = marchHeap(rd, L, sunDir, sunCol, ambTop, ambBot, sky, mu, t);
             col = col * t + c; transmit *= t; transmitLow *= t;
 #else
         if (pick == 1) {

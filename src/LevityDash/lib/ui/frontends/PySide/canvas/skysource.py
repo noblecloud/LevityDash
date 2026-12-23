@@ -648,7 +648,9 @@ class SkySource(QObject):
 	def _types(self, mode):
 		i = self.inputs
 		low, mid, high = (shaderCover(i[k]) for k in ('low', 'mid', 'high'))
-		lowType, midType, highType, storm = cloudTypes(low, mid, high, i.get('code'))
+		# The side view's types go by the forecast's own shares: the lift above would call a 30% sky stratocumulus and never show whole cumulus in it.
+		shares = (coverShare(i[k]) for k in ('low', 'mid', 'high')) if _flag(self.o.get('cloud-side')) else (low, mid, high)
+		lowType, midType, highType, storm = cloudTypes(*shares, i.get('code'))
 		return lowType + 4 * midType + 8 * highType + 100 * mode, (low, mid, high, storm)
 
 	def _windRelative(self):

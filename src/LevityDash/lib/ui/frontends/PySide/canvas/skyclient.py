@@ -331,6 +331,13 @@ class SkyServiceClient(QObject):
 		if 'origin' in timings:
 			timings['origin'] = tuple(timings['origin'])
 		timings.setdefault('record', 0.0)
+		if image is not None and timings.get('openSky'):
+			# The side view's alpha channel is not opacity but how much open sky each pixel has left (255: no cloud). Take it off as the stars' mask;
+			# the picture itself is opaque.
+			timings['openSky'] = image.convertToFormat(QImage.Format.Format_Alpha8)
+			image.reinterpretAsFormat(QImage.Format.Format_RGBA8888)
+			image = image.convertToFormat(QImage.Format.Format_RGBX8888)  # (sets every alpha to 255 and leaves the colours alone)
+			image.reinterpretAsFormat(PREMULTIPLIED)
 		return image, timings
 
 	def _frame(self, notice: dict) -> None:

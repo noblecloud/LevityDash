@@ -259,7 +259,9 @@ fn render_sky(s: &mut WSession, session: String, id: i64, pixels: [u32; 2], data
         // every frame with LEVITY_SKYRENDER_LOG=1; otherwise the first 3 and then one in 300, each with why the reprojection history restarted (if it did)
         if verbose || n < 3 || n % 300 == 0 { log(&format!("frame {n} {}x{} total {total:.0} ms: {}", pixels[0], pixels[1], tm.line())); }
     }
-    Ok(Out::Frame { kind: "sky", session, id, w: pixels[0], h: pixels[1], px, timings: timings_json(&tm, rebake, total, ground_ms) })
+    let mut timings = timings_json(&tm, rebake, total, ground_ms);
+    if sky::side_view() { timings["openSky"] = json!(1); }  // the alpha channel carries the open sky (`Engine::composite`); never on a trail picture, whose alpha is its own
+    Ok(Out::Frame { kind: "sky", session, id, w: pixels[0], h: pixels[1], px, timings })
 }
 
 fn render_trails(s: &mut WSession, session: String, id: i64, scale: f64, segments: &[Value], b: [f64; 4]) -> Result<Out> {

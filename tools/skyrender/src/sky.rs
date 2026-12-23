@@ -235,7 +235,7 @@ pub struct Engine {
 
 struct Tex { w: u32, h: u32, t: wgpu::Texture, v: wgpu::TextureView }
 /// Fullscreen textured draws: `replace` (a copy, scaling with the sampler), `over` (premultiplied source-over) and `lerp` (src * c + dst * (1 - c), c the blend constant).
-struct Blit { bgl: wgpu::BindGroupLayout, replace: wgpu::RenderPipeline, over: wgpu::RenderPipeline, lerp: wgpu::RenderPipeline }
+struct Blit { bgl: wgpu::BindGroupLayout, replace: wgpu::RenderPipeline, over: wgpu::RenderPipeline, holes: wgpu::RenderPipeline, lerp: wgpu::RenderPipeline }
 const BLIT: &str = r#"
 @group(0) @binding(0) var src: texture_2d<f32>;
 @group(0) @binding(1) var smp: sampler;
@@ -273,6 +273,10 @@ fn mk_tex(dev: &wgpu::Device, w: u32, h: u32, usage: wgpu::TextureUsages) -> (wg
 /// defines them, so its shader is the default one. Set once before the first pipeline is built (`set_quality`); every pipeline of the process shares them.
 static DEFINES: std::sync::OnceLock<Vec<(String, String)>> = std::sync::OnceLock::new();
 fn defines() -> &'static [(String, String)] { DEFINES.get().map(|v| v.as_slice()).unwrap_or(&[]) }
+
+/// The side view (`Q_HEAP`). Its pictures are opaque like the others, but their alpha channel says how much of the open sky is left at each pixel (255: no cloud), so
+/// the host can put its stars behind the clouds; the client takes it off again (`skyclient.py`, `openSky` in the timings).
+pub fn side_view() -> bool { defines().iter().any(|(k, v)| k == "Q_HEAP" && v == "1") }
 
 /// What a quality preset defines (`high` is the shader's own values: nothing). The numbers are the measured cost/detail trade of `tools/skyrender/README.md`.
 pub fn preset(name: &str) -> Option<Vec<(&'static str, &'static str)>> {
@@ -836,8 +840,9 @@ impl Engine {
             let comp = |s, d| wgpu::BlendComponent { src_factor: s, dst_factor: d, operation: wgpu::BlendOperation::Add };
             use wgpu::BlendFactor as F;
             let over = wgpu::BlendState { color: comp(F::One, F::OneMinusSrcAlpha), alpha: comp(F::One, F::OneMinusSrcAlpha) };
+            let holes = wgpu::BlendState { color: comp(F::One, F::OneMinusSrcAlpha), alpha: comp(F::Zero, F::OneMinusSrcAlpha) };
             let lerp = wgpu::BlendState { color: comp(F::Constant, F::OneMinusConstant), alpha: comp(F::Constant, F::OneMinusConstant) };
-            self.blit = Some(Arc::new(Blit { replace: mk(None), over: mk(Some(over)), lerp: mk(Some(lerp)), bgl }));
+            self.blit = Some(Arc::new(Blit { replace: mk(None), over: mk(Some(over)), holes: mk(Some(holes)), lerp: mk(Some(lerp)), bgl }));
         }
         self.blit.clone().unwrap()
     }
@@ -875,7 +880,7 @@ impl Engine {
             None => drop(enc.begin_render_pass(&wgpu::RenderPassDescriptor { label: None, color_attachments: &[Some(wgpu::RenderPassColorAttachment { view: tgt, resolve_target: None,
                 ops: wgpu::Operations { load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT), store: wgpu::StoreOp::Store } })], depth_stencil_attachment: None, timestamp_writes: None, occlusion_query_set: None })),
         }
-        self.blit_draw(&mut enc, &b, &b.over, &frame_v, tgt, false, 1.0);
+        self.blit_draw(&mut enc, &b, if side_view() { &b.holes } else { &b.over }, &frame_v, tgt, false, 1.0);
         if !direct { self.blit_draw(&mut enc, &b, &b.lerp, &scratch_v, &accum_v, false, alpha as f64); }
         self.submit_wait(enc, tm);
         tm.composite = t0.elapsed().as_secs_f64() * 1000.0;
