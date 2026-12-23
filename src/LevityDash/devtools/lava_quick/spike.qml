@@ -6,6 +6,7 @@ Item {
 	property bool lava: true
 	property bool ice: false                // ice instead of lava
 	property string iceBaked: "baked/ice"
+	property var iceValues: []              // folders, one per number, instead of iceBaked for all
 	property real frost: 0
 	property real pale: 1
 	property real clear: 1
@@ -72,7 +73,7 @@ Item {
 			readonly property real cellY: root.height / Math.ceil(root.count / across)
 			width: Math.min(cell * 1.0, cellY * 1.0 * 2.5 / 1.7); height: width * 1.7 / 2.5
 			x: (index % across + 0.5) * cell - width / 2; y: (Math.floor(index / across) + 0.5) * cellY - height / 2
-			groundItem: scene; baked: root.iceBaked; frost: root.frost; pale: root.pale; clear: root.clear; ferns: root.ferns; cracks: root.cracks; veins: root.veins; powder: root.powder; rim: root.rim; deep: root.deep
+			groundItem: scene; baked: root.iceValues.length ? root.iceValues[index % root.iceValues.length] : root.iceBaked; frost: root.frost; pale: root.pale; clear: root.clear; ferns: root.ferns; cracks: root.cracks; veins: root.veins; powder: root.powder; rim: root.rim; deep: root.deep
 		}
 	}
 }
