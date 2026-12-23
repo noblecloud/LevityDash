@@ -30,6 +30,28 @@ QML = Path(__file__).resolve().parents[5] / 'devtools' / 'glass_quick'
 from .glassquick_mac import hideMenuBarAndDock  # noqa: E402
 
 
+def rainQuality() -> int:
+	"""0 resting beads only, 1 plus running drops, 2 (default) plus trails of two sizes and a second bead layer: `LEVITY_GLASS_RAIN_QUALITY`."""
+	try:
+		return max(0, min(2, int(os.environ.get('LEVITY_GLASS_RAIN_QUALITY', '2'))))
+	except ValueError:
+		return 2
+
+
+def cardRain(glass) -> float:
+	"""The rain on a card's pane, 0..1: `glass: {rain: auto | 0..1}` (`auto` follows the live rain rate)."""
+	rain = getattr(glass, 'rain', None)
+	if rain is None:
+		return 0.0
+	if rain == 'auto':
+		from LevityDash.lib.ui.frontends.PySide.Modules.Panel import rainIntensity
+		return float(rainIntensity())
+	try:
+		return max(0.0, min(1.0, float(rain)))
+	except (TypeError, ValueError):
+		return 0.0
+
+
 def enabled() -> bool:
 	return os.environ.get('LEVITY_GLASS_QUICK', '').lower() not in ('', '0', 'false', 'no')
 
@@ -77,7 +99,7 @@ class _Rows(QAbstractListModel):
 			self.dataChanged.emit(self.index(i), self.index(i))
 
 
-CARD_ROLES = ('id', 'cx', 'cy', 'cw', 'ch', 'cr', 'copacity', 'depth', 'dispersion', 'haze', 'tint', 'tintAmount', 'blur', 'zoom', 'shine', 'even', 'lx', 'ly', 'color')
+CARD_ROLES = ('id', 'cx', 'cy', 'cw', 'ch', 'cr', 'copacity', 'depth', 'dispersion', 'haze', 'tint', 'tintAmount', 'blur', 'zoom', 'shine', 'even', 'lx', 'ly', 'color', 'rain', 'rainScale', 'rainQuality', 'rainSeed')
 FACE_ROLES = ('id', 'fx', 'fy', 'fw', 'fh', 'fopacity', 'source')
 
 
@@ -338,6 +360,8 @@ class QuickGlassLayer(QObject):
 					'tint': '#%02x%02x%02x' % (round(r * 255), round(g * 255), round(b * 255)), 'tintAmount': glass.tintAmount,
 					'blur': glass.blur, 'zoom': glass.zoom, 'shine': glass.shine, 'even': glass.even, 'lx': glass.light[0], 'ly': glass.light[1],
 					'color': '#%02x%02x%02x' % (round(cr * 255), round(cg * 255), round(cb * 255)),
+					'rain': round(cardRain(glass), 2), 'rainScale': round(max(0.6, min(2.0, min(rect.width(), rect.height()) / 200.0)), 2),
+					'rainQuality': rainQuality(), 'rainSeed': float(id(border) % 97),
 					'_border': border, 'z': border.zValue(),
 				})
 			except RuntimeError:
