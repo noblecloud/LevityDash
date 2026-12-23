@@ -133,7 +133,6 @@ class _HostView(QQuickView):
 
 
 class QuickBoard(QuickGlassLayer):
-	qmlFile = 'quickboard.qml'
 	isHost = True
 	captureClass = _FaceCapture
 
@@ -146,6 +145,7 @@ class QuickBoard(QuickGlassLayer):
 		self._stats = {'painted': 0, 'uploaded': 0, 'ms': 0.0, 'since': time.monotonic()}
 		super().__init__(window, view)
 		self.quick.host = self
+		self.root.setProperty('opaque', True)
 		view.scene().changed.connect(self.sceneChanged)
 
 	# -- window --

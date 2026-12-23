@@ -9,6 +9,8 @@ Item {
 	property real skyW: 1
 	property real skyH: 1
 	property int skyRev: 0
+	property bool opaque: false   // the Quick board (canvas/quickboard.py) is the whole window
+	Rectangle { anchors.fill: parent; color: "black"; visible: root.opaque }
 
 	Image {
 		id: sky
@@ -43,6 +45,16 @@ Item {
 			opacity: model.fopacity
 			source: model.source
 			cache: false
+		}
+	}
+	// Quick board only: what the board paints beyond the captured cards, as retained tiles above lens and faces (empty otherwise).
+	Repeater {
+		model: tileRows
+		Image {
+			x: model.tx; y: model.ty; width: model.tw; height: model.th
+			source: model.source
+			cache: false
+			smooth: false
 		}
 	}
 }
