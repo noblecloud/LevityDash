@@ -262,6 +262,12 @@ class QuickBoard(QuickGlassLayer):
 		view.scene().changed.connect(self.sceneChanged)
 		self._frames = 0
 		self._startLog()
+		# the QMainWindow must stay hidden (it only owns layout and items): a lev capture showed it on screen, painted without
+		# sky or cards, so keep checking, log or not
+		self._guardTimer = QTimer(self)
+		self._guardTimer.setInterval(250)
+		self._guardTimer.timeout.connect(self._guard)
+		self._guardTimer.start()
 		for ms in (1500, 5000, 15000):   # content that arrives while the window is still settling: paint every tile again
 			QTimer.singleShot(ms, self._repaintAll)
 
@@ -299,6 +305,7 @@ class QuickBoard(QuickGlassLayer):
 		self._beat.timeout.connect(self._heartbeat)
 		self._beat.start()
 		self._lastBeat = time.monotonic()
+		self._windows()
 		_Log.write('log started')
 
 	def _repaintAll(self) -> None:
@@ -306,12 +313,30 @@ class QuickBoard(QuickGlassLayer):
 		self._allDirty = True
 		self.update()
 
+	def _guard(self) -> None:
+		if self.window.isVisible():
+			_Log.limited('guard-hide', 'guard: the board window was visible, hidden again')
+			self.window.hide()
+
 	def _frameSwapped(self) -> None:
 		self._frames += 1
 		if self._frames <= 5:
 			_Log.write(f'frame swapped #{self._frames}')
 
+	def _windows(self) -> None:
+		"""Which windows exist and which are on screen: a capture of lev showed the board's own window, not the Quick one."""
+		try:
+			from PySide6.QtGui import QGuiApplication
+			rows = [f'{type(w).__name__}({w.title()!r}) visible {w.isVisible()} exposed {w.isExposed()} {w.width()}x{w.height()}+{w.x()}+{w.y()} opacity {w.opacity():g}' for w in QGuiApplication.allWindows()]
+			_Log.write(f'windows: main visible {self.window.isVisible()} | quick visible {self.quick.isVisible()} exposed {self.quick.isExposed()} vis {self.quick.visibility()} | ' + ' ; '.join(rows))
+		except Exception:  # noqa: BLE001
+			_Log.stack('windows failed')
+
 	def _heartbeat(self) -> None:
+		if self.window.isVisible():
+			_Log.write('main window is visible: hiding it')
+			self.window.hide()
+		self._windows()
 		now = time.monotonic()
 		late = (now - self._lastBeat - 2.0) * 1000
 		self._lastBeat = now
@@ -350,6 +375,8 @@ class QuickBoard(QuickGlassLayer):
 		pass   # the Quick window is the window; it is the main window that follows it
 
 	def _filter(self, event):
+		if _Log.on() and event.type() in (QEvent.Type.Show, QEvent.Type.Hide, QEvent.Type.WindowActivate):
+			_Log.limited('main-window-event', f'main window event {event.type().name} visible {self.window.isVisible()} title {self.window.windowTitle()!r}', 80)
 		if event.type() == QEvent.Type.Show:
 			QTimer.singleShot(0, self.window.hide)   # anything that shows the board's own window again (a harness, a reopen) must not
 		return False
