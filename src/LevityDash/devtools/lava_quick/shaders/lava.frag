@@ -144,7 +144,7 @@ void main() {
 
 	// Real bumps on that skin. They tilt the surface, push the outline in and out, sit in each other's shadow and gather darkness between them.
 	const float SCALE = 1.30;                                                    // tiles per unit
-	const float TALL = 0.014;                                                      // units
+	const float TALL = 0.010;                                                      // units
 	vec2 on = skin * SCALE + drift;
 	vec3 lump = skinAt(on);
 	float high = lump.b * 2.0 - 1.0;
@@ -169,8 +169,8 @@ void main() {
 	float turned = pow(clamp(dot(n, vec3(-0.20, 0.40, 0.894)), 0.0, 1.0), 3.0);
 	float t = 0.15 + 0.74 * form * (0.55 + 0.45 * hh) - 0.20 * clamp(-n.y * 1.2 - 0.1, 0.0, 1.0);
 	t += slow * 0.030 + high * 0.085 * strength + (tile(skin * 1.9 + drift).r - 0.5) * 0.40;
-	t += clamp(dot(bump - n, vec3(-0.45, 0.80, 0.40)), -0.55, 0.45) * 0.60;      // light from the upper left rakes over the lumps
-	t -= shade * 0.24 + hollow * 0.13;
+	t += clamp(dot(bump - n, vec3(-0.45, 0.80, 0.40)), -0.55, 0.45) * 0.45;      // light from the upper left rakes over the lumps
+	t -= shade * 0.22 + hollow * 0.13;
 	t = t * 0.92 + 0.045 + 0.16 * w * smoothstep(-0.02, 0.02, d);
 	t = t < 0.17 ? 0.17 + (t - 0.17) * 0.40 : t;            // the coolest parts keep their pattern and never go plain red
 	vec3 lava = glowColour(t * heat) * mix(vec3(0.94, 0.72, 0.60), vec3(1.0), rim);
