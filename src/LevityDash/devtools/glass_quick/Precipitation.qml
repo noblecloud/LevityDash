@@ -11,6 +11,8 @@ Item {
 	property real amount: 0.0                 // 0 none .. 1 a downpour or a heavy fall
 	property real snow: 0.0                   // share of it that is snow; between, sleet
 	property real dry: 0.35                   // 0 wet snow near freezing, fat clumps .. 1 dry snow in hard frost, smaller and looser
+	property real shutter: 0.06               // motion blur on the snow: the seconds of movement a flake is smeared over, 0 none
+	property real heft: 0.5                   // what kind of rain: 0 drizzle, 0.5 steady rain, 1 a storm's fat drops
 	property real wind: 0.0                   // -1 blowing to the left .. 1 to the right
 	property color color: "#ffffff"           // the sky's light
 	property real night: 0.0                  // 0 day .. 1 night
@@ -56,6 +58,8 @@ Item {
 				property real amount: root.amount
 				property real snow: root.snow
 				property real dry: root.dry
+				property real heft: root.heft
+				property real shutter: root.shutter
 				property real wind: root.wind
 				property real night: root.night
 				property real quality: root.quality

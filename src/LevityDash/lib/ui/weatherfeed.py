@@ -26,6 +26,7 @@ KEYS = {
 	'snowfall': ('environment.precipitation.show', 'mm/h'),
 	'windSpeed': ('environment.wind.speed.speed', 'm/s'),
 	'windDirection': ('environment.wind.direction.direction', 'deg'),
+	'code': ('environment.condition.weatherCode', 'code'),
 }
 
 _LENGTHS = {'mm': 0.001, 'cm': 0.01, 'm': 1.0, 'km': 1000.0, 'in': 0.0254, 'ft': 0.3048, 'mi': 1609.344, 'nmi': 1852.0}
@@ -45,7 +46,7 @@ def _perSecond(unit: str) -> Optional[float]:
 
 
 def number(value: Any, want: str) -> Optional[float]:
-	"""A reading as a plain number in ``want`` (`C`, `%`, `mm/h`, `m/s`, `deg`), whatever unit it is shown in. None if it is not one.
+	"""A reading as a plain number in ``want`` (`C`, `%`, `mm/h`, `m/s`, `deg`, `code`), whatever unit it is shown in. None if it is not one.
 
 	A number without a unit is taken to be in ``want`` already."""
 	if isinstance(value, bool):
@@ -113,7 +114,8 @@ class Setting(NamedTuple):
 
 
 def parseSetting(text: Any) -> Setting:
-	"""`off` (or nothing), `auto`, or up to four numbers: how heavy (0..1), the share that is snow (0..1), the wind (-1..1) and how dry the snow is (0 fat wet clumps .. 1)."""
+	"""`off` (or nothing), `auto`, or up to five numbers: how heavy (0..1), the share that is snow (0..1), the wind (-1..1), how dry the snow is (0 fat wet
+	clumps .. 1) and what kind of rain it is (0 drizzle .. 1 a storm)."""
 	text = str(text if text is not None else '').strip().casefold()
 	if text in ('', 'off', 'none', 'false', 'no', '0'):
 		return Setting()
@@ -121,13 +123,13 @@ def parseSetting(text: Any) -> Setting:
 		return Setting(auto=True)
 	try:
 		parts = [float(p) for p in text.split(',')]
-		if not 1 <= len(parts) <= 4 or not all(math.isfinite(p) for p in parts):
+		if not 1 <= len(parts) <= 5 or not all(math.isfinite(p) for p in parts):
 			raise ValueError
 	except ValueError:
-		log.warning(f'[Sky] precipitation = {text!r} is not off, auto or up to four numbers (amount, snow, wind, dry); it stays off')
+		log.warning(f'[Sky] precipitation = {text!r} is not off, auto or up to five numbers (amount, snow, wind, dry, heft); it stays off')
 		return Setting()
-	amount, snow, wind, dry = (*parts, *(0.0, 0.0, 0.0, 0.35)[len(parts):])
-	return Setting(fixed=precipitation.Precipitation(max(0.0, min(1.0, amount)), max(0.0, min(1.0, snow)), max(-1.0, min(1.0, wind)), max(0.0, min(1.0, dry))))
+	amount, snow, wind, dry, heft = (*parts, *(0.0, 0.0, 0.0, 0.35, 0.5)[len(parts):])
+	return Setting(fixed=precipitation.Precipitation(max(0.0, min(1.0, amount)), max(0.0, min(1.0, snow)), max(-1.0, min(1.0, wind)), max(0.0, min(1.0, dry)), max(0.0, min(1.0, heft))))
 
 
 def _option(name: str, variable: str) -> Any:
@@ -167,4 +169,4 @@ def precipitationNow(chosen: Setting) -> precipitation.Precipitation:
 		return chosen.fixed
 	if not chosen.auto:
 		return precipitation.Precipitation(0.0, 0.0, 0.0)
-	return precipitation.fromWeather(_follow('rate'), _follow('snowfall'), _follow('temperature'), _follow('windSpeed'), _follow('windDirection'), _facing())
+	return precipitation.fromWeather(_follow('rate'), _follow('snowfall'), _follow('temperature'), _follow('windSpeed'), _follow('windDirection'), _facing(), _follow('code'))

@@ -37,7 +37,7 @@ def test_number_is_none_for_no_reading(value):
 	('0.6', weatherfeed.Setting(fixed=Precipitation(0.6, 0.0, 0.0))),
 	('0.6, 1, -0.3', weatherfeed.Setting(fixed=Precipitation(0.6, 1.0, -0.3))),
 	('7, 2, -9', weatherfeed.Setting(fixed=Precipitation(1.0, 1.0, -1.0))),
-	('heavy', weatherfeed.Setting()), ('1,2,3,4,5', weatherfeed.Setting()),
+	('heavy', weatherfeed.Setting()), ('1,2,3,4,5,6', weatherfeed.Setting()),
 	('0.6, 1, 0, 0.9', weatherfeed.Setting(fixed=Precipitation(0.6, 1.0, 0.0, 0.9))), ('nan', weatherfeed.Setting()),
 ])
 def test_setting(text, expected):
