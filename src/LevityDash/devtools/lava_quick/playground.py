@@ -59,7 +59,7 @@ LIVE = {
 		'deep.x': ('deep: sideways', -0.12, 0.12), 'deep.y': ('deep: up / down', -0.12, 0.12),
 	},
 	'lava': {
-		'edge': ('edge light', 0, 1), 'edgeColour': ('edge colour', None, None), 'relief': ('relief', 0, 2), 'churn': ('boil speed', 0, 3), 'billow': ('billow', 0, 2), 'rays': ('ray strength', 0, 1.5), 'rayContrast': ('ray contrast', 0.5, 5), 'rayLength': ('ray length', 0.2, 3), 'rayFine': ('ray thinness', 0, 1), 'shimmer': ('shimmer', 0, 0.12),
+		'edge': ('edge light', 0, 1), 'edgeColour': ('edge colour', None, None), 'relief': ('relief', 0, 2), 'churn': ('boil speed', 0, 3), 'billow': ('billow', 0, 2), 'rays': ('ray strength', 0, 1.5), 'rayContrast': ('ray contrast', 0.5, 5), 'rayLength': ('ray length', 0.05, 3), 'rayFine': ('ray thinness', 0, 1), 'shimmer': ('shimmer', 0, 0.12),
 		'heat': ('heat', 0, 1.5), 'period': ('drip period, s', 2, 10), 'rest': ('drip rest, s', 0, 60),
 	},
 }

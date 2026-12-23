@@ -24,17 +24,17 @@ Item {
 	property vector2d deep: Qt.vector2d(0, 0.058)   // of the ice, see Ice.qml
 	property real shimmer: 0.045
 	property real clock: 0
-	property real rays: 0.35
-	property real rayContrast: 2.2
-	property real rayLength: 0.8
-	property real rayFine: 0.6
+	property real rays: 0.63
+	property real rayContrast: 4.25
+	property real rayLength: 0.2
+	property real rayFine: 0.83
 	property int fps: 0                     // 0 = every screen refresh, else a timer
 	property bool running: false
 	FrameAnimation { running: root.running && root.fps === 0; onTriggered: root.clock += Math.min(frameTime, 0.1) }
 	Timer { interval: 1000 / Math.max(1, root.fps); running: root.running && root.fps > 0; repeat: true; onTriggered: root.clock += interval / 1000 }
-	property real rest: 0
+	property real rest: 7.1
 	property real edge: 1
-	property color edgeColour: "#ffd08c"
+	property color edgeColour: "#ff932c"
 	property var values: [{ baked: "baked", hang: [[0.6953, 1.1733], [1.2912, 1.1667]] }]   // one per number, repeated to fill `count`
 	property real span: 0.62                // width of one value, as a share of the window
 	Item {

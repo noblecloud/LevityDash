@@ -18,7 +18,7 @@ layout(std140, binding = 0) uniform buf {
 	vec4 drops;       // distance fallen and stretch of the two loose drops (stretch 0 = none)
 	vec2 beads;       // radius of the loose drops
 	vec4 edgeLight;   // colour (sRGB) and strength of the light that wraps round every silhouette, 0 = off
-	float churn;      // how fast the skin boils, 0 = still, 1 = the look
+	float churn;      // how fast the skin boils, 0 = still, 2 = the look; whole numbers only, or it jumps once an hour
 	float rays;       // brightness of the streamers round the outline
 	float rayContrast;
 	float rayLength;
