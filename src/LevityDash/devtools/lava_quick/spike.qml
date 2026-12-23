@@ -10,8 +10,9 @@ Item {
 	property real pale: 1
 	property real clear: 1
 	property real ferns: 0
-	property real cracks: 0
+	property real cracks: 1
 	property real veins: 1
+	property real powder: 0.6
 	property bool card: true                // the card and the graph lines behind each number
 	property url behind: ""                 // a picture for the background
 	property vector2d deep: Qt.vector2d(0, 0.058)   // of the ice, see Ice.qml
@@ -70,7 +71,7 @@ Item {
 			readonly property real cellY: root.height / Math.ceil(root.count / across)
 			width: Math.min(cell * 1.0, cellY * 1.0 * 2.5 / 1.7); height: width * 1.7 / 2.5
 			x: (index % across + 0.5) * cell - width / 2; y: (Math.floor(index / across) + 0.5) * cellY - height / 2
-			groundItem: scene; baked: root.iceBaked; frost: root.frost; pale: root.pale; clear: root.clear; ferns: root.ferns; cracks: root.cracks; veins: root.veins; deep: root.deep
+			groundItem: scene; baked: root.iceBaked; frost: root.frost; pale: root.pale; clear: root.clear; ferns: root.ferns; cracks: root.cracks; veins: root.veins; powder: root.powder; deep: root.deep
 		}
 	}
 }

@@ -7,10 +7,11 @@ ShaderEffect {
 	property string baked: "baked/ice"
 	property real frost: 0                // 0 clear .. 1 white all over
 	property real ferns: 0                  // the feathery lines of the frost, 0..1
-	property real cracks: 0
+	property real cracks: 1                 // 0..1, how strongly the cracks and chips show
 	property real pale: 1                   // 0 deep blue .. 1 light blue
 	property real clear: 1                  // 0 cloudy .. 1 like glass: what is behind shows through, bent by the front, the back and the sides
 	property real veins: 1                  // 0..1, white that grows in from the edges as fur and branching roots, for clear ice
+	property real powder: 0.6               // 0..1, dry white frost that has settled on it, mostly on what faces up and along the edges
 	property real bend: 0.050
 	property vector2d deep: Qt.vector2d(0, 0.058)      // how far, and which way on the screen, the back of the block lies: down shows its underside, up and to the right its top and right side
 	property color edgeColour: "#e4f4ff"
@@ -23,6 +24,7 @@ ShaderEffect {
 	property variant lines: Image { source: Qt.resolvedUrl("baked/lines.png"); smooth: true; visible: false }
 	property variant strands: Image { source: Qt.resolvedUrl(ice.baked + "/veins.png"); smooth: true; visible: false }
 	property variant curve: Image { source: Qt.resolvedUrl(ice.baked + "/lens.png"); smooth: true; visible: false }
+	property variant broken: Image { source: Qt.resolvedUrl(ice.baked + "/breaks.png"); smooth: true; visible: false }
 	blending: false
 	fragmentShader: Qt.resolvedUrl("shaders/ice.frag.qsb")
 }

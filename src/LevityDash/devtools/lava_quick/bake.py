@@ -22,7 +22,7 @@ FIELD = 2.5, 1.7
 R = 150                     # samples per unit for the shape; the pictures have twice that
 FINE = 2 * R
 OVER = 4                    # oversampling of the font outline
-SIZE = 1.04                 # em, in units
+TALL = 0.75665               # height of the digits, in units (Allo at 1.04 units per em)
 WIDTH, HEIGHT = round(FIELD[0] * R), round(FIELD[1] * R)
 FONT = Path(__file__).resolve().parents[2] / 'resources' / 'fonts' / 'Allo' / 'AlloVariable.ttf'
 HOT = (('wght', 850), ('ROND', 100), ('opsz', 14))
@@ -31,25 +31,30 @@ SLOPE = 40                  # the steepest the bumps can be, height per tile; th
 SMALL = '°'                 # these get no drip
 
 
-def font(axes) -> QFont:
-	families = QFontDatabase.applicationFontFamilies(_fontId())
-	f = QFont(families[0])
-	f.setPixelSize(round(SIZE * R * OVER))
+def font(axes, path=FONT) -> QFont:
+	"""`path` is a font file, or the name of an installed family."""
+	f = QFont(QFontDatabase.applicationFontFamilies(_fontId(str(path)))[0] if Path(path).is_file() else str(path))
+	f.setPixelSize(1000)
 	f.setHintingPreference(QFont.HintingPreference.PreferNoHinting)
 	for axis, value in axes:
+		if axis == 'wght':
+			f.setWeight(QFont.Weight(round(value)))
 		f.setVariableAxis(QFont.Tag(axis), value)
+	four = QPainterPath()                                        # every font gets digits as tall as Allo's
+	four.addText(QPointF(0, 0), f, '4')
+	f.setPixelSize(round(TALL * R * OVER * 1000 / four.boundingRect().height()))
 	return f
 
 
-@lru_cache(1)
-def _fontId() -> int:
-	return QFontDatabase.addApplicationFont(str(FONT))
-
-
 @lru_cache(32)
-def glyph(char: str, axes=HOT) -> tuple:
+def _fontId(path: str) -> int:
+	return QFontDatabase.addApplicationFont(path)
+
+
+@lru_cache(64)
+def glyph(char: str, axes=HOT, path=FONT) -> tuple:
 	"""Signed distance to one character's outline (inside < 0), in units, with its margin and its advance."""
-	f = font(axes)
+	f = font(axes, path)
 	margin = round(0.32 * R)
 	advance = QFontMetricsF(f).horizontalAdvance(char)
 	w, h = (int(advance / OVER) + 2 * margin) * OVER, HEIGHT * OVER
@@ -66,10 +71,10 @@ def glyph(char: str, axes=HOT) -> tuple:
 	return distance.reshape(h // OVER, OVER, w // OVER, OVER).mean((1, 3)), margin, advance / OVER
 
 
-def outline(text: str, cold=False) -> tuple[np.ndarray, list]:
+def outline(text: str, cold=False, axes=None, path=FONT, melted=1.0) -> tuple[np.ndarray, list]:
 	"""The merged digits as one signed field, and each digit's (x, y) where a drip hangs."""
 	gap = (0.012 if cold else 0.004) * R
-	glyphs = [glyph(c, COLD if cold else HOT) for c in text]
+	glyphs = [glyph(c, axes or (COLD if cold else HOT), path) for c in text]
 	x = WIDTH / 2 - (sum(g[2] for g in glyphs) + gap * (len(text) - 1)) / 2 + 0.02 * R
 	parts = []
 	for distance, margin, advance in glyphs:
@@ -95,7 +100,7 @@ def outline(text: str, cold=False) -> tuple[np.ndarray, list]:
 	if cold:  # the outline has melted a little and frozen again
 		y, x = np.mgrid[0:HEIGHT, 0:WIDTH] / R
 		rng = np.random.default_rng(4)
-		return (merged + 0.0065 * _noise(rng, y, x, 0.16) + 0.0015 * _noise(rng, y, x, 0.05)).astype(np.float32), hang
+		return (merged + melted * (0.0065 * _noise(rng, y, x, 0.16) + 0.0015 * _noise(rng, y, x, 0.05))).astype(np.float32), hang
 	for i, (char, part) in enumerate(zip(text, parts)):
 		inside = part < 0
 		if char in SMALL or np.ptp(np.nonzero(inside.any(1))[0]) < 0.4 * R:  # nor does a minus sign
@@ -282,141 +287,10 @@ def _plumes(size, seed):
 	return np.take_along_axis(fold(grown.thick), first, 0)[0]
 
 
-def _cracks(size, seed):
-	"""Straight runs with sudden small turns, splitting now and then, on a repeating tile."""
-	rng = np.random.default_rng(seed)
-	strokes = []
-
-	def crack(at, angle, length, level=0):
-		points = [at]
-		while length > 0:
-			run = rng.uniform(0.012, 0.055)
-			heading = angle + rng.normal(0, 0.42)
-			points.append(points[-1] + np.array([np.cos(heading), np.sin(heading)]) * run)
-			length -= run
-			if level < 2 and rng.random() < 0.28:
-				crack(points[-1], heading + rng.choice([-1, 1]) * rng.uniform(0.5, 1.1), length * rng.uniform(0.25, 0.6), level + 1)
-		strokes.append((points, (0.0030, 0.0020, 0.0014)[level], (1.0, 0.8, 0.6)[level]))
-
-	for i in range(3):
-		for j in range(2):
-			crack(np.array([i / 3, j / 2]) + rng.random(2) / 3, rng.uniform(0, 2 * np.pi), rng.uniform(0.25, 0.55))
-	image = QImage(size, size, QImage.Format.Format_Grayscale8)
-	image.fill(0)
-	painter = QPainter(image)
-	painter.setRenderHint(QPainter.RenderHint.Antialiasing)
-	for points, wide, shade in strokes:
-		points = np.asarray(points) * size
-		pen = QPen(QColor.fromRgbF(1, 1, 1, shade))
-		pen.setCapStyle(Qt.PenCapStyle.RoundCap)
-		for k, (a, b) in enumerate(zip(points, points[1:])):
-			pen.setWidthF(max(wide * size * (1 - 0.75 * k / len(points)), 0.7))    # thinner towards the tip
-			painter.setPen(pen)
-			for dx in (-size, 0, size):
-				for dy in (-size, 0, size):
-					painter.drawLine(QPointF(a[0] + dx, a[1] + dy), QPointF(b[0] + dx, b[1] + dy))
-	painter.end()
-	return np.frombuffer(image.constBits(), np.uint8).reshape(size, image.bytesPerLine())[:, :size].astype(np.float32) / 255
-
-
 def lines(size=1024, border=8, seed=21) -> QImage:
-	"""What is drawn on and in the ice, on a repeating tile: frost plumes, cracks, and the broken walls behind the cracks. Written to `baked/lines.png`."""
-	cracks = _cracks(size, seed)
-	# A crack goes back into the block (up and to the right on the screen), fainter the deeper it is.
-	walls, steps = np.zeros_like(cracks), 56
-	for k in range(steps):
-		walls = np.maximum(walls, nd.shift(cracks, (-0.877 * k, 0.48 * k), order=1, mode='grid-wrap') * (1 - k / steps))
-	walls = nd.gaussian_filter(walls, 1.0, mode='wrap')
-	data = np.stack([_plumes(size, seed), cracks, walls], -1)
-	data = np.pad((np.clip(data, 0, 1) * 255 + 0.5).astype(np.uint8), ((border, border), (border, border), (0, 0)), mode='wrap').copy()
-	return QImage(data.data, data.shape[1], data.shape[0], data.shape[1] * 3, QImage.Format.Format_RGB888).copy()
-
-
-def veins(field, seed=7) -> QImage:
-	"""What grows into clear ice from its edges: R a dense fur of short fibres, G a few long roots that branch, B the haze round both.
-
-	Every strand is a walk that starts on the outline, heads inwards and drifts; it stops where the digit does.
-	"""
-	rng = np.random.default_rng(seed)
-	scale = 4 * R
-	w, h = round(FIELD[0] * scale), round(FIELD[1] * scale)
-	gy, gx = np.gradient(nd.gaussian_filter(field, 1.5))
-	rim = np.argwhere((field < -0.003) & (field > -0.012))
-	around = len(rim) / R / (0.009 * R)                          # length of the outline, in units
-
-	def walk(start, angle, length, steps, wander):
-		"""Many strands at once: points (strand, step, xy) in units and how many of each strand's points are inside."""
-		turn = rng.normal(0, wander, len(start))[:, None] + rng.normal(0, wander * 0.8, (len(start), steps))
-		a = angle[:, None] + np.cumsum(turn, 1)
-		points = start[:, None] + np.cumsum(np.stack([np.cos(a), np.sin(a)], -1) * (length / steps)[:, None, None], 1)
-		cell = np.clip((points * R).astype(int), 0, (WIDTH - 1, HEIGHT - 1))
-		inside = np.where((field[cell[..., 1], cell[..., 0]] > -0.002).any(1), (field[cell[..., 1], cell[..., 0]] > -0.002).argmax(1), steps)
-		return np.concatenate([start[:, None], points], 1), a, inside
-
-	def from_rim(count, spread):
-		at = rim[rng.integers(0, len(rim), count)]
-		inward = np.arctan2(-gy[at[:, 0], at[:, 1]], -gx[at[:, 0], at[:, 1]])
-		return (at[:, ::-1] + 0.5) / R, inward + rng.normal(0, spread, count)
-
-	def draw(layers, blur=0.0):
-		image = QImage(w, h, QImage.Format.Format_Grayscale8)
-		image.fill(0)
-		painter = QPainter(image)
-		painter.setRenderHint(QPainter.RenderHint.Antialiasing)
-		for points, inside, wide, shade in layers:
-			steps = points.shape[1] - 1
-			for part in range(3):                                # thinner and fainter towards the tip
-				path = QPainterPath()
-				lo, hi = part * steps // 3, (part + 1) * steps // 3
-				for strand, last in zip(points * scale, inside):
-					if last > lo:
-						path.moveTo(*strand[lo])
-						for p in strand[lo + 1:min(hi, last) + 1]:
-							path.lineTo(*p)
-				pen = QPen(QColor.fromRgbF(1, 1, 1, shade * (1.0, 0.72, 0.42)[part]), max(wide * scale * (1.0, 0.72, 0.45)[part], 0.9))
-				pen.setCapStyle(Qt.PenCapStyle.RoundCap)
-				pen.setJoinStyle(Qt.PenJoinStyle.RoundJoin)
-				painter.setPen(pen)
-				painter.drawPath(path)
-		painter.end()
-		return np.frombuffer(image.constBits(), np.uint8).reshape(h, image.bytesPerLine())[:, :w].astype(np.float32) / 255
-
-	fur = []
-	for each, low, high, wide, shade in ((420, 0.015, 0.050, 0.0022, 0.42), (150, 0.04, 0.10, 0.0020, 0.50)):
-		start, angle = from_rim(int(around * each), 0.38)
-		points, _, inside = walk(start, angle, rng.uniform(low, high, len(start)), 9, 0.13)
-		fur.append((points, inside, wide, shade))
-	roots = []
-	start, angle = from_rim(max(int(around * 4.6), 4), 0.35)
-	reach = rng.uniform(0.14, 0.42, len(start))
-	for wide, shade, each in ((0.0044, 0.90, 5), (0.0029, 0.72, 3), (0.0019, 0.55, 0)):
-		steps = 18
-		points, a, inside = walk(start, angle, reach, steps, 0.075)
-		roots.append((points, inside, wide, shade))
-		if each:                                                 # side roots leave at a wide angle, shorter the further out they start
-			strand = np.repeat(np.arange(len(start)), each)
-			at = (rng.uniform(0.12, 0.85, len(strand)) * steps).astype(int)
-			keep = at < inside[strand]
-			strand, at = strand[keep], at[keep]
-			start = points[strand, at + 1]
-			angle = a[strand, at] + rng.choice([-1, 1], len(strand)) * rng.uniform(0.45, 1.0, len(strand))
-			reach = reach[strand] * (1 - at / steps) * rng.uniform(0.45, 0.9, len(strand)) + 0.02
-	fur, roots = draw(fur), draw(roots)
-	small = nd.gaussian_filter((np.maximum(fur * 0.6, roots))[::4, ::4], 2.4)
-	haze = nd.zoom(small, 4, order=1, mode='nearest', grid_mode=True)[:h, :w]
-	data = np.ascontiguousarray((np.clip(np.stack([fur, roots, haze * 2], -1), 0, 1) * 255 + 0.5).astype(np.uint8))
-	return QImage(data.data, w, h, w * 3, QImage.Format.Format_RGB888).copy()
-
-
-def lens(field, swollen) -> QImage:
-	"""How clear ice bends what is behind it: above, which way its bulging front leans; below, which way its sides face, without their small wobbles."""
-	gy, gx = np.gradient(nd.gaussian_filter(np.maximum(swollen, 0), 2.0), 1 / R)
-	most = np.percentile(np.hypot(gx, gy)[field < -0.01], 95)
-	sy, sx = np.gradient(nd.gaussian_filter(field, 4.0), 1 / R)
-	size = np.maximum(np.hypot(sx, sy), 1e-3)
-	half = lambda a: _up(a * 0.5 + 0.5)
-	none = np.zeros_like(_up(field))
-	return _picture((half(-gx / most * 0.8), half(-gy / most * 0.8), none), (half(sx / size), half(sy / size), none))
+	"""The frost plumes, on a repeating tile. Written to `baked/lines.png`."""
+	data = np.pad((np.clip(_plumes(size, seed), 0, 1) * 255 + 0.5).astype(np.uint8), border, mode='wrap').copy()
+	return QImage(data.data, data.shape[1], data.shape[0], data.shape[1], QImage.Format.Format_Grayscale8).copy()
 
 
 def _up(a, order=1):
@@ -429,8 +303,8 @@ def _picture(upper, lower) -> QImage:
 	return QImage(data.data, data.shape[1], data.shape[0], data.shape[1] * 3, QImage.Format.Format_RGB888).copy()
 
 
-def bake(text: str, times: dict = None, cold=False) -> tuple[QImage, QImage, list]:
-	"""The `shape` and `light` pictures for `text`, and where its drips hang."""
+def bake(text: str, times: dict = None, cold=False, field=None, axes=None, path=FONT) -> tuple[QImage, QImage, list]:
+	"""The `shape` and `light` pictures for `text`, and where its drips hang. `field` is the outline when it is already known."""
 	times = {} if times is None else times
 	start = time.perf_counter()
 
@@ -438,7 +312,7 @@ def bake(text: str, times: dict = None, cold=False) -> tuple[QImage, QImage, lis
 		nonlocal start
 		times[name], start = round((time.perf_counter() - start) * 1000), time.perf_counter()
 
-	field, hang = outline(text, cold)
+	field, hang = outline(text, cold, axes, path) if field is None else (field, [])
 	lap('outline')
 	h2 = _up(swell(field), 3)
 	if cold:  # a flatter slab with rounded shoulders
@@ -472,15 +346,15 @@ def main() -> None:
 	out = Path(sys.argv[2]) if len(sys.argv) > 2 else Path(__file__).resolve().parent / 'baked'
 	out.mkdir(parents=True, exist_ok=True)
 	times = {}
-	shape, glow, hang = bake(text, times, cold)
+	if cold:
+		from freeze import freeze
+		for name, picture in freeze(text, times=times).items():
+			picture.save(str(out / f'{name}.png'))
+		print(text, sum(times.values()), 'ms', times)
+		return
+	shape, glow, hang = bake(text, times)
 	shape.save(str(out / 'shape.png'))
 	glow.save(str(out / 'light.png'))
-	if cold:
-		start = time.perf_counter()
-		field = outline(text, cold)[0]
-		veins(field).save(str(out / 'veins.png'))
-		lens(field, swell(field)).save(str(out / 'lens.png'))
-		times['veins'] = round((time.perf_counter() - start) * 1000)
 	(out / 'drips.json').write_text(json.dumps(hang))
 	print(text, sum(times.values()), 'ms', times, hang)
 

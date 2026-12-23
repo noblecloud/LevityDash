@@ -13,6 +13,7 @@ layout(std140, binding = 0) uniform buf {
 	float pale;       // 0 deep blue .. 1 light blue
 	float clear;      // 0 cloudy .. 1 like glass
 	float veins;      // 0..1, fur and roots growing in from the edges
+	float powder;     // 0..1, dry white frost that has settled on it
 	float bend;       // how strongly the ice bends what is behind
 	vec2 deep;        // from the front of the block to its back, in field units on the screen (0, 0 = flat)
 	vec4 edgeLight;   // colour (sRGB) and strength of the light that wraps round every silhouette
@@ -24,11 +25,12 @@ layout(binding = 4) uniform sampler2D rime;
 layout(binding = 5) uniform sampler2D lines;
 layout(binding = 6) uniform sampler2D strands;
 layout(binding = 7) uniform sampler2D curve;
+layout(binding = 8) uniform sampler2D broken;
 
 const vec2 FIELD = vec2(2.5, 1.7);
 
 vec3 crystals(vec2 uv) { return texture(rime, (fract(uv) * 512.0 + 8.0) / 528.0).rgb; }    // feathers, grain, cracks
-vec3 drawn(vec2 at) { return texture(lines, (fract(at) * 1024.0 + 8.0) / 1040.0).rgb; }     // frost plumes, cracks, the broken walls behind them
+vec3 drawn(vec2 at) { return texture(lines, (fract(at) * 1024.0 + 8.0) / 1040.0).rgb; }     // frost plumes
 vec3 upper(sampler2D t, vec2 uv) { return texture(t, vec2(uv.x, clamp(uv.y, 0.002, 0.998) * 0.5)).rgb; }
 vec3 lower(sampler2D t, vec2 uv) { return texture(t, vec2(uv.x, clamp(uv.y, 0.002, 0.998) * 0.5 + 0.5)).rgb; }
 
@@ -129,7 +131,7 @@ void main() {
 			float white = smoothstep(0.30, 0.95, 0.62 * up + 0.34 * cloudy + 0.24 * (mark.r - 0.5) * 6.2 + (frost - 0.5) * 1.4) * (1.0 - veins);
 			wallColour = mix(wallColour, mix(vec3(0.46, 0.60, 0.78), vec3(0.90, 0.95, 1.0), clamp(0.55 + 0.45 * up, 0.0, 1.0)), white * 0.92);
 			vec3 scored = drawn(skin * 0.80 + 0.21) * smoothstep(0.45, 0.85, abs(dot(vec2(side.x, -side.y), deep)) / size);   // too fine to draw on a wall seen edge on
-			wallColour = mix(wallColour, vec3(0.80, 0.92, 1.0), max(smoothstep(0.10, 0.62, scored.r) * ferns * 0.75, scored.g * cracks * 0.60));
+			wallColour = mix(wallColour, vec3(0.80, 0.92, 1.0), smoothstep(0.10, 0.62, scored.r) * ferns * 0.75);
 			wallColour *= 1.0 - 0.34 * s * (1.0 - 0.7 * veins);                                                    // less light reaches the back
 			wallColour += vec3(0.42, 0.60, 0.70) * (smoothstep(0.86, 0.98, s) * 0.45);       // the far edge catches it again
 			back = mix(back, wallColour, hit);
@@ -152,10 +154,10 @@ void main() {
 	float veil = smoothstep(-1.00, 0.10, reach);                                              // the ferns run ahead of the frost
 	float fern = smoothstep(0.10, 0.62, plume) * veil * ferns;
 	coat *= 1.0 - 0.45 * ferns * (1.0 - fern) * smoothstep(0.02, 0.10, plume);               // so the feathers still show where the frost is white
-	// A crack is a sheet, not a scratch: a bright line on the face, and the broken wall behind it going back into the block.
-	vec2 split = at * 0.95 + vec2(0.37, 0.10);
-	float crack = max(drawn(split).g, tex.b * 0.5) * cracks * (1.0 - 0.6 * coat);
-	float sheet = drawn(split).b * cracks * (1.0 - crack) * (1.0 - 0.8 * coat) * step(0.001, size);
+	// A crack is a sheet, not a scratch: sharp edges, and the broken faces between them slanting into the block. A chip is a face at the edge.
+	vec3 hurt = texture(broken, uv).rgb * cracks;
+	float crack = hurt.r * (1.0 - 0.6 * coat), sheet = hurt.g * (1.0 - 0.8 * coat);
+	float chipped = smoothstep(0.02, 0.10, hurt.b);
 
 	vec3 m = normalize(vec3(n.xy - wave * 0.9, n.z + 0.02));
 	vec2 off = -(m.xy * vec2(1.0, -1.0)) * bend * (0.35 + h * 5.0) / FIELD + crack * 0.01;
@@ -188,6 +190,7 @@ void main() {
 	if (clear > 0.0 && size > 0.001) {
 		vec3 front = normalize(vec3((upper(curve, uv).rg * 2.0 - 1.0) * LENS, -1.0));      // the front bulges, so the block works as a lens
 		vec2 to = through(at, at, leaves, refract(looking(), front, 1.0 / ICE), wayOut, mirror);
+		to += (sheet * vec2(0.055, -0.035) + chipped * (hurt.b - 0.5) * vec2(0.05, 0.06));           // broken faces bend it their own way
 		lens = bent(at, to) * exp(-wayOut * vec3(1.6, 0.42, 0.12));
 		lens = mix(lens * 1.12 + vec3(0.005, 0.022, 0.032), vec3(0.52, 0.76, 0.92), 0.30 * mirror);     // walls that throw the light back shine
 		lens *= 1.0 - 0.42 * (smoothstep(0.90, 0.985, leaves) - smoothstep(0.985, 1.0, leaves));      // the back edge, seen through the front
@@ -229,8 +232,21 @@ void main() {
 	float key = clamp(dot(f, normalize(vec3(-0.45, 0.65, 0.62))) * 0.55 + 0.45, 0.0, 1.0);
 	vec3 white = mix(vec3(0.42, 0.56, 0.74), vec3(0.95, 0.98, 1.0), key);
 	ice = mix(ice, white, coat * (0.88 + 0.05 * clamp(grain, -2.0, 2.0)));
-	ice = mix(ice, vec3(0.62, 0.84, 0.97), sheet * 0.80);
-	ice = mix(ice, vec3(0.94, 0.985, 1.0), max(crack * 0.92 * (1.0 - veins), fern * 0.95));
+	ice = mix(ice, vec3(0.94, 0.985, 1.0), fern * 0.95);
+	ice = mix(ice, vec3(0.70, 0.90, 0.99), sheet * 0.62);
+	ice = mix(ice, mix(lens * clear + vec3(0.12, 0.19, 0.23), vec3(0.86, 0.96, 1.0), smoothstep(0.30, 0.90, hurt.b)), chipped * 0.72);      // a clean break: no fur on it
+	ice = mix(ice, vec3(0.97, 1.0, 1.0), crack * 0.95);
+
+	// Powder is grains, not a film: it lies thick where it is caught and thins out into single specks.
+	if (powder > 0.0) {
+		vec2 g = at * 1.9 + 0.37;
+		float speck = (crystals(g).g - 0.5) * 6.2, finer = (crystals(g * 2.3 + 0.4).g - 0.5) * 6.2;
+		float lies = 0.95 * exp(min(d, 0.0) / 0.045) * (0.55 + 0.45 * facing(at).y) + 0.80 * cloud + 0.20 * feather + (powder - 0.5) * 2.2 - 0.42;
+		float bed = smoothstep(-0.15, 1.10, lies + 0.10 * finer) * (0.80 + 0.10 * speck + 0.08 * finer);          // the soft heap, and loose grains at its edge
+		float dust = clamp(max(bed, 0.75 * smoothstep(0.35, 0.95, lies + 0.34 * speck + 0.30 * finer)), 0.0, 1.0) * (1.0 - 0.75 * chipped);
+		float relief = (crystals(g + vec2(0.004, 0.004)).g - crystals(g - vec2(0.004, 0.004)).g) * 6.2;
+		ice = mix(ice, vec3(0.90, 0.955, 1.0) * clamp(0.90 + 0.10 * relief + 0.05 * finer, 0.62, 1.06), dust * 0.90);
+	}
 
 	// Light: a broad soft gleam on the upper left shoulder, and the bright edge all round.
 	vec3 gleam = normalize(vec3(-0.50, 0.62, 0.60));
