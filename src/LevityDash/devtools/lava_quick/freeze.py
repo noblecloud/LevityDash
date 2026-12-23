@@ -205,19 +205,57 @@ def veins(field, seed=7, wander=1.0, many=1.0) -> QImage:
 	return QImage(data.data, w, h, w * 3, QImage.Format.Format_RGB888).copy()
 
 
-def lens(field, swollen) -> QImage:
-	"""How clear ice bends what is behind it: above, which way its bulging front leans; below, which way its sides face, without their small wobbles."""
+def lens(field, swollen, water=None) -> QImage:
+	"""How clear ice bends what is behind it: above, which way its bulging front leans; below, which way its sides face, without their small wobbles. The third channel above is the distance to hanging water / 0.16 + 0.5."""
 	gy, gx = np.gradient(nd.gaussian_filter(np.maximum(swollen, 0), 2.0), 1 / R)
 	most = np.percentile(np.hypot(gx, gy)[field < -0.01], 95)
 	sy, sx = np.gradient(nd.gaussian_filter(field, 4.0), 1 / R)
 	size = np.maximum(np.hypot(sx, sy), 1e-3)
 	half = lambda a: _up(a * 0.5 + 0.5)
 	none = np.zeros_like(_up(field))
-	return _picture((half(-gx / most * 0.8), half(-gy / most * 0.8), none), (half(sx / size), half(sy / size), none))
+	wet = none + 1 if water is None else _up(np.clip(water / 0.16 + 0.5, 0, 1).astype(np.float32))
+	return _picture((half(-gx / most * 0.8), half(-gy / most * 0.8), wet), (half(sx / size), half(sy / size), none))
 
 
-def freeze(text: str, axes=None, path=FONT, melted=1.0, rounded=1.0, chips=1.0, chipSize=0.4, cracks=1.0, roots=1.0, wander=1.0, seed=None, times: dict = None) -> dict:
-	"""The pictures for `text` by name: shape, light, veins, lens, breaks. `melted` is how lumpy the outline is, `rounded` how soft its corners and edges are, `chips`, `cracks` and `roots` how many there are
+def sag(field, amount, seed=3) -> tuple[np.ndarray, np.ndarray]:
+	"""The outline half melted, lower strokes fat, and the signed distance to the water that hangs in drops from its lowest edges."""
+	rng = np.random.default_rng(seed)
+	inside = field < 0
+	rows = np.nonzero(inside.any(1))[0] / R
+	y, x = np.mgrid[0:HEIGHT, 0:WIDTH].astype(np.float32) / R
+	down = np.clip((y - rows.min()) / np.ptp(rows), 0, 1) ** 2
+	field = (field - 0.013 * amount * down + 0.006 * amount * (1 - down)).astype(np.float32)
+	water = np.full_like(field, 0.08)
+	labels, count = nd.label(field < 0)
+	for part in range(1, count + 1):
+		shape = labels == part
+		columns = np.nonzero(shape.any(0))[0]
+		if np.ptp(columns) < 0.12 * R:
+			continue
+		edge = np.where(shape.any(0), HEIGHT - 1 - np.argmax(shape[::-1], 0), 0)
+		low = columns[edge[columns] >= edge.max() - 0.02 * R]
+		spots = [rng.uniform(0.25, 0.75)] if np.ptp(low) < 0.2 * R else [rng.uniform(0.12, 0.38), rng.uniform(0.62, 0.90)]
+		for k, spot in enumerate(spots):
+			at, r = np.quantile(low, spot) / R, 0.029 * amount * rng.uniform(0.75, 1.1) * (0.7 if k else 1)
+			top, long = edge[int(at * R)] / R, r * rng.uniform(0.7, 1.7)
+			along = np.clip((y - top) / long, 0, 1)              # a drop: narrow where it clings, a round belly below
+			wide = r * (0.62 + 0.38 * along * along * (3 - 2 * along))
+			water = np.minimum(water, np.hypot(x - at, y - top - along * long) - wide)
+	return field, nd.gaussian_filter(water, 0.7)
+
+
+def weather(celsius: float) -> tuple[dict, dict]:
+	"""How ice looks at a temperature: arguments for `freeze` and properties for `Ice.qml`. Sharp, dry and broken when it is bitter, round and wet as it thaws."""
+	ease = lambda a, b: (lambda t: t * t * (3 - 2 * t))(float(np.clip((celsius - a) / (b - a), 0, 1)))
+	thaw, bitter = ease(-9, 1), 1 - ease(-24, -8)
+	return (
+		{'rounded': 0.35 + 1.15 * thaw, 'melted': 1 - 0.4 * thaw, 'thaw': max(0.0, thaw - 0.35) / 0.65, 'chips': (1 + 0.6 * bitter) * max(0.0, 1 - 1.4 * thaw), 'cracks': (1 + 0.5 * bitter) * (1 - 0.92 * thaw), 'roots': 1 - 0.6 * thaw},
+		{'powder': 0.48 * (1 - thaw) + 0.16 * bitter, 'rim': 0.5 + 0.12 * bitter - 0.28 * thaw, 'wet': thaw},
+	)
+
+
+def freeze(text: str, axes=None, path=FONT, melted=1.0, rounded=0.35, thaw=0.0, chips=1.0, chipSize=0.4, cracks=1.0, roots=1.0, wander=1.0, seed=None, times: dict = None) -> dict:
+	"""The pictures for `text` by name: shape, light, veins, lens, breaks. `melted` is how lumpy the outline is, `rounded` how soft its corners and edges are, `thaw` how far it has started to melt, `chips`, `cracks` and `roots` how many there are
 	(1 is the look), `chipSize` how big the chips are, `wander` how much the roots sway. The same text always breaks the same way, unless `seed` says otherwise."""
 	times = {} if times is None else times
 	seed = zlib.crc32(text.encode()) if seed is None else seed
@@ -231,11 +269,14 @@ def freeze(text: str, axes=None, path=FONT, melted=1.0, rounded=1.0, chips=1.0, 
 	field, _ = timed('outline', outline, text, True, axes, path, melted)
 	if rounded > 0:
 		field = nd.gaussian_filter(field, 0.021 * R * rounded)        # blurring the distance to the outline rounds its corners and leaves straight edges where they are
+	water = None
+	if thaw > 0:
+		field, water = timed('thaw', sag, field, thaw, seed)
 	field, broken = timed('chips', chip, field, chips, seed, chipSize)
 	shape, light, _ = bake(text, {}, True, field, rounded=rounded)
 	return {
 		'shape': shape, 'light': light,
 		'veins': timed('veins', veins, field, seed, wander, roots),
-		'lens': timed('lens', lens, field, swell(field)),
+		'lens': timed('lens', lens, field, swell(field), water),
 		'breaks': timed('breaks', breaks, field, broken, cracks, seed),
 	}

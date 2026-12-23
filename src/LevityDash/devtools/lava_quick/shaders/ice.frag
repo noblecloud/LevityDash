@@ -13,6 +13,7 @@ layout(std140, binding = 0) uniform buf {
 	float pale;       // 0 deep blue .. 1 light blue
 	float clear;      // 0 cloudy .. 1 like glass
 	float veins;      // 0..1, fur and roots growing in from the edges
+	float wet;        // 0..1, a film of meltwater
 	float rim;        // 0..1, how white and solid the edges are
 	float powder;     // 0..1, dry white frost that has settled on it
 	float bend;       // how strongly the ice bends what is behind
@@ -80,6 +81,23 @@ vec3 bent(vec2 at, vec2 off) {                                   // blue bends a
 	return vec3(texture(ground, (at + off * 0.995) / FIELD).r, texture(ground, (at + off) / FIELD).g, texture(ground, (at + off * 1.005) / FIELD).b);
 }
 
+// Drops of meltwater that hang from the block's lower back edge. Each is a small ball lens: it shows what is behind it upside down, with a bright foot and one glint.
+float hanging(vec2 at) { return (upper(curve, at / FIELD).b - 0.5) * 0.16; }
+vec3 drops(vec2 at, vec3 colour) {
+	vec2 p = at - deep, e = vec2(0.009, 0.0);
+	float w = hanging(p);
+	if (w > 0.004) return colour;
+	vec2 g = vec2(hanging(p + e) - hanging(p - e), hanging(p + e.yx) - hanging(p - e.yx));
+	g /= max(length(g), 1e-4);
+	float side = clamp(1.0 + w / 0.024, 0.0, 1.0);                                            // 0 in the middle of the drop, 1 at its outline
+	vec2 lean = g * side;
+	vec3 inside = texture(ground, (at - lean * 0.13) / FIELD).rgb * (0.95 - 0.30 * side * smoothstep(0.4, -0.8, g.y));
+	inside = mix(inside, vec3(0.62, 0.82, 0.95), 0.16 + 0.22 * side * side);
+	inside += vec3(0.34, 0.42, 0.46) * smoothstep(0.45, 1.0, dot(lean, normalize(vec2(0.35, 0.94))));
+	inside += vec3(0.95) * smoothstep(0.24, 0.08, length(lean - vec2(-0.42, -0.30)));
+	return mix(colour, clamp(inside, 0.0, 1.0), (1.0 - smoothstep(-0.0012, 0.0012, w)) * smoothstep(-0.016, 0.004, away(p)));   // it melts into the wall it hangs from
+}
+
 void main() {
 	vec2 uv = qt_TexCoord0, at = uv * FIELD;
 	vec2 e = vec2(0.012, 0.0);
@@ -144,7 +162,7 @@ void main() {
 			back = mix(back, wallColour, hit);
 		}
 	}
-	if (cover <= 0.0) { fragColor = vec4(back, 1.0) * qt_Opacity; return; }
+	if (cover <= 0.0) { fragColor = vec4(wet > 0.0 ? drops(at, back) : back, 1.0) * qt_Opacity; return; }
 
 	// The surface is not machined: slow waves all over, crystals where it is frosted.
 	float cloud = (crystals(broad).r - 0.5) * 6.2;
@@ -230,7 +248,7 @@ void main() {
 		float milk = clamp(glow * 0.66 + halo * (0.08 + 0.30 * near.b + 0.22 * deepest) + 0.03 * near.b, 0.0, 1.0);
 		ice = mix(ice, vec3(0.66, 0.86, 0.95), milk * 0.85 * rim * veins);
 		ice = mix(ice, vec3(0.72, 0.89, 0.96), white * 0.42 * (0.35 + 0.65 * rim) * veins);
-		ice = mix(ice, vec3(0.95, 0.99, 1.0), clamp(max(near.r * (0.20 + 0.75 * halo) * (0.12 + 0.88 * rim), near.g * 0.95), 0.0, 1.0) * veins);
+		ice = mix(ice, vec3(0.95, 0.99, 1.0), clamp(max(near.r * (1.0 - 0.55 * wet) * (0.20 + 0.75 * halo) * (0.12 + 0.88 * rim), near.g * 0.95), 0.0, 1.0) * veins);
 	}
 
 	// Frost is a rough white coat, lit from the upper left.
@@ -259,6 +277,13 @@ void main() {
 	vec3 gleam = normalize(vec3(-0.50, 0.62, 0.60));
 	float shine = pow(max(dot(m, gleam), 0.0), 26.0) * (1.0 - 0.8 * coat);
 	float edge = smoothstep(0.24, 0.86, wall) * (0.62 + 0.38 * n.y) * edgeLight.a * mix(1.0, 0.12 + 0.88 * rim, veins);
+	if (wet > 0.0) {                                                          // water smooths the face, so the light collects in small hard glints and a line along the shoulder
+		vec2 lean = upper(curve, uv).rg * 2.0 - 1.0;
+		vec3 film = normalize(vec3(lean.x * 0.95, -lean.y * 0.95, 0.62));
+		float glint = pow(max(dot(film, normalize(vec3(-0.50, 0.70, 0.52))), 0.0), 160.0) * 0.75 + pow(max(dot(film, normalize(vec3(0.60, -0.45, 0.66))), 0.0), 90.0) * 0.16;
+		shine += glint * wet * 1.2;
+		ice = mix(ice, ice * vec3(0.90, 0.97, 1.02), wet * 0.6);
+	}
 	vec3 lamp = clamp(vec3(0.92, 0.97, 1.0) * shine * 0.55 + edgeLight.rgb * edge, 0.0, 1.0);
 	ice = 1.0 - (1.0 - clamp(ice, 0.0, 1.0)) * (1.0 - lamp);
 	fragColor = vec4(mix(back, ice, cover), 1.0) * qt_Opacity;

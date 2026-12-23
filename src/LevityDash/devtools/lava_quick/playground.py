@@ -40,7 +40,7 @@ from PySide6.QtWidgets import (
 )
 
 import bake
-from freeze import freeze
+from freeze import freeze, weather
 
 MODES = 'ice', 'lava'
 TEXT = {'ice': '14°', 'lava': '98°'}
@@ -49,11 +49,11 @@ GROUNDS = {'night': 'Night', 'sunset': 'Sunset', 'day': 'Bright day', 'grid': 'B
 ALLO = str(bake.FONT)
 
 #: freeze() arguments: label, lowest, highest.
-BAKED = {'melted': ('melted', 0, 2), 'rounded': ('rounded', 0, 3), 'chips': ('chips', 0, 3), 'chipSize': ('chip size', 0.1, 1.5), 'cracks': ('cracks', 0, 3), 'roots': ('roots', 0, 4), 'wander': ('wander', 0, 2)}
+BAKED = {'melted': ('melted', 0, 2), 'rounded': ('rounded', 0, 3), 'thaw': ('thaw', 0, 1), 'chips': ('chips', 0, 3), 'chipSize': ('chip size', 0.1, 1.5), 'cracks': ('cracks', 0, 3), 'roots': ('roots', 0, 4), 'wander': ('wander', 0, 2)}
 #: Live properties of the QML items.
 LIVE = {
 	'ice': {
-		'veins': ('veins', 0, 1), 'cracks': ('crack strength', 0, 1), 'powder': ('powder', 0, 1), 'rim': ('white edges', 0, 1), 'clear': ('clear', 0, 1), 'pale': ('pale', 0, 1),
+		'veins': ('veins', 0, 1), 'cracks': ('crack strength', 0, 1), 'powder': ('powder', 0, 1), 'rim': ('white edges', 0, 1), 'wet': ('wet', 0, 1), 'clear': ('clear', 0, 1), 'pale': ('pale', 0, 1),
 		'frost': ('frost', 0, 1), 'ferns': ('ferns', 0, 1), 'edge': ('edge light', 0, 1), 'edgeColour': ('edge colour', None, None), 'bend': ('bend', 0, 0.12),
 		'deep.x': ('deep: sideways', -0.12, 0.12), 'deep.y': ('deep: up / down', -0.12, 0.12),
 	},
@@ -345,6 +345,9 @@ class Playground(QWidget):
 				self.breakButton = button('Break it differently', self.breakAnew)
 				self.ownButton = button("The number's own", lambda: self.breakAnew(own=True))
 				row(self.breakButton, self.ownButton, parent=inner)
+				self.weatherButton = button('Set for this temperature (°F)', self.followNumber)
+				self.weatherButton.setToolTip('Moves the sliders to the look the number calls for: sharp and frosty when bitter, round and dripping near freezing')
+				inner.addWidget(self.weatherButton)
 			heading('Live', inner)
 			for name, default in self.defaults[mode].items():
 				label, low, high = LIVE[mode][name]
@@ -450,6 +453,21 @@ class Playground(QWidget):
 
 	def breakAnew(self, own=False):
 		self.seed = None if own else random.randrange(1, 100000)
+		self.want()
+
+	def followNumber(self):
+		"""Puts the ice sliders where `weather()` wants them for the number in the box, read as °F."""
+		try:
+			celsius = (float(self.text['ice'].replace('°', '')) - 32) / 1.8
+		except ValueError:
+			self.line.setText('Type a number first')
+			return
+		baked, live = weather(celsius)
+		for name, value in baked.items():
+			self.bakedSliders[name].set(value)
+		for name, value in live.items():
+			self.live['ice'][name].set(value)
+			self.apply('ice', name)
 		self.want()
 
 	def apply(self, mode: str, name: str):
@@ -729,6 +747,12 @@ def selftest(window: Playground) -> tuple[list, int]:
 			window.ownButton.click()
 			check(window.seed is None, "the number's own did not clear the seed")
 			settled('own')
+			window.field.setText('32°')
+			window.weatherButton.click()
+			settled('set for the temperature')
+			check(abs(window.items['ice'].property('wet') - weather(0)[1]['wet']) < 1e-5 and window.bakedSliders['thaw'].value > 0.5, 'set for the temperature did not move the sliders')
+			window.reset()
+			settled('reset after the temperature')
 		before = window.submitted
 		for name, control in window.live[mode].items():
 			if isinstance(control, Swatch):

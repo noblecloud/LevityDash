@@ -31,6 +31,10 @@ the rest follows from it:
 `cracks`, `powder`, `clear`, `pale`, `deep` (which way and how far the block goes back; the default is straight on, a little from below). `ferns` draws window
 frost from `baked/lines.png` (made by `python bake.py --tiles` with `../glass_quick/make_frost.py`), off by default, like the cloudy `frost`.
 
+`weather(celsius)` in `freeze.py` ties the look to the temperature. It returns arguments for `freeze()` and properties for `Ice.qml`: sharp, powdery, chipped
+and cracked when it is bitter; from about 15 °F up the corners round off, the powder goes, a wet shine comes (`wet`) and the lower strokes sag (`thaw`); near
+freezing drops hang from the lowest edges. The third channel of the upper half of `lens.png` is the distance to those drops / 0.16 + 0.5.
+
 To check how clear the ice is, set `card: false` in `spike.qml` and `behind` to a picture of a white grid on black.
 
 `fonts/` holds candidates for the ice, all under the Open Font License.
