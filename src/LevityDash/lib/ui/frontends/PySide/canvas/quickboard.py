@@ -608,7 +608,7 @@ class QuickBoard(QuickGlassLayer):
 				pass
 			elif vp.width() != size.width() or vp.height() != size.height():
 				_Log.limited('fit', f'view {vp.width()}x{vp.height()} is not the Quick window {size.width()}x{size.height()}: window resized again')
-				self.window.resize(size.width() + size.width() - vp.width(), size.height() + size.height() - vp.height())
+				self.window.resize(self.window.width() + size.width() - vp.width(), self.window.height() + size.height() - vp.height())
 				self._hostSize = self.window.size()
 			self._allDirty = True
 			for effect in list(self._effects.values()):
@@ -646,7 +646,49 @@ class QuickBoard(QuickGlassLayer):
 				print('[quick-board] tile-dirty', [round(v) for v in rect.getRect()], [type(i).__name__ + ':' + str(getattr(i, 'key', '') or getattr(i, 'name', ''))[:24] for i in self.view.scene().items(rect)[:3]], flush=True)
 			area = self.view.mapFromScene(rect).boundingRect().adjusted(-2, -2, 2, 2)
 			self._markView(area)
+			self._markMoved(rect)
 		self.update()
+
+	# Qt learns where an item was last painted only when a real view paints it; the board paints with `scene.render`, so a moved,
+	# resized or re-effected item reports its NEW place as changed and its old picture stays in the tiles (a "pm" cut to a sliver,
+	# "6a6a", a doubled edge). The board keeps where it painted each item and marks that old place too.
+	@staticmethod
+	def _painted(item) -> QRectF:
+		box = item.sceneBoundingRect()
+		effect = item.graphicsEffect()
+		if effect is not None:
+			try:
+				box = box.united(item.mapRectToScene(effect.boundingRectFor(item.boundingRect())))
+			except RuntimeError:
+				pass
+		return box
+
+	def _remember(self, block: QRect) -> None:
+		t0 = time.perf_counter()
+		bounds = self.__dict__.setdefault('_bounds', {})
+		if len(bounds) > 60000:
+			bounds.clear()
+		for item in self.view.scene().items(self.view.mapToScene(block).boundingRect()):
+			try:
+				bounds[id(item)] = self._painted(item)
+			except RuntimeError:
+				continue
+		self.totals['ms_remember'] = self.totals.get('ms_remember', 0.0) + (time.perf_counter() - t0) * 1000
+
+	def _markMoved(self, rect) -> None:
+		bounds = self.__dict__.get('_bounds')
+		if not bounds or os.environ.get('LEVITY_QUICK_BOARD_NOTRACK'):
+			return
+		for item in self.view.scene().items(rect):
+			old = bounds.get(id(item))
+			if old is None:
+				continue
+			try:
+				if old != self._painted(item):
+					self._markView(self.view.mapFromScene(old).boundingRect().adjusted(-2, -2, 2, 2))
+					self.totals['moved_marks'] = self.totals.get('moved_marks', 0) + 1
+			except RuntimeError:
+				continue
 
 	def _insideFaces(self, rect) -> bool:
 		"""True when everything that changed in ``rect`` belongs to a captured card: a card that slides, or whose content animates,
@@ -757,6 +799,7 @@ class QuickBoard(QuickGlassLayer):
 				finally:
 					painter.end()
 				spent = (time.perf_counter() - t0) * 1000
+				self._remember(block)
 				self.totals['ms_scene_render'] = self.totals.get('ms_scene_render', 0.0) + spent
 				if spent > 150 and _Log.on():
 					_Log.limited('slow-block', f'slow block {spent:.0f} ms {block.getRect()} at dpr {ratio:g}', 40)
@@ -1178,11 +1221,33 @@ class QuickBoard(QuickGlassLayer):
 			_Log.stack('sync: tile pass raised')
 			raise
 		try:
-			super().sync()
+			# the cards and faces are worked out again only when a card moved or changed, or once a second (glass settings, the
+			# light): at idle most syncs are an animation inside a card, which changes neither
+			now = time.monotonic()
+			sig = self._cardSignature()
+			if self._lastKey is None or sig != self.__dict__.get('_sigLast') or now - self.__dict__.get('_sigAt', 0.0) > 1.0:
+				self._sigLast, self._sigAt = sig, now
+				super().sync()
+			else:
+				self.totals['sync_skipped'] = self.totals.get('sync_skipped', 0) + 1
 		except Exception:  # noqa: BLE001
 			_Log.stack('sync: base layer raised')
 			raise
 		_Log.limited('sync', f'sync ok: cards {len(self.cardRows.rows)} faces {len(self._faces)}', 20)
+
+	def _cardSignature(self):
+		scene = self.view.scene()
+		try:
+			parts = [self.view.viewport().size().width(), self.view.viewport().size().height(), id(self.view.scene())]
+			for effect in self._effects.values():
+				r = effect.target.sceneBoundingRect()
+				parts.append((round(r.x(), 1), round(r.y(), 1), round(r.width(), 1), round(r.height(), 1), effect.target.isVisible(), round(effect.target.effectiveOpacity(), 2)))
+			for border in getattr(scene, '_glassBorders', ()) or ():
+				r = border.sceneBoundingRect()
+				parts.append((round(r.x(), 1), round(r.y(), 1), border.isVisible()))
+			return tuple(parts)
+		except RuntimeError:
+			return None
 
 	# -- screenshots --
 

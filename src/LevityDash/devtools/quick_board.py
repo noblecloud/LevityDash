@@ -131,6 +131,7 @@ def bench(args, app, window, dashboard, w, h) -> int:
 		mark('phase idle done')
 		prof.disable()
 		pstats.Stats(prof).sort_stats('tottime').print_stats(14)
+		pstats.Stats(prof).print_callers("QGraphicsScene' objects.*items")
 	else:
 		mark('phase idle start')
 		report['idle'] = _phase(app, args.seconds, frames, 'idle')
@@ -265,6 +266,22 @@ def main() -> int:
 			QApplication.sendEvent(board.quick, QMouseEvent(kind, pos, board.quick.mapToGlobal(pos.toPoint()), Qt.MouseButton.LeftButton, buttons, Qt.KeyboardModifier.NoModifier))
 			pump(app, 0.2)
 		print('input forwarded to the view:', seen)
+	if os.environ.get('LEVITY_MOVE_TEST'):
+		# items that move: each of a few texts is shifted, and the retained tiles must show the old place empty again
+		from LevityDash.lib.ui.frontends.PySide.Modules.Displays.Text import Text
+		movers = [it for it in scene.items() if isinstance(it, Text) and it.isVisible() and it.parentItem() is not None and it.sceneBoundingRect().width() > 60 and type(it).__name__ in ('Text', 'ValueLabelTextBox')][:6]
+		for it in movers:
+			it.setPos(it.pos().x() + 37, it.pos().y() + 11)
+		pump(app, 1.5)
+		board._sync()
+		bad = [b for b in board.verify() if b[0] > 0 and b[1] > 0 and b[4] > 40]
+		print('moved_marks', board.totals.get('moved_marks'), 'ms_remember', round(board.totals.get('ms_remember', 0)), flush=True)
+		print('MOVE', len(movers), 'moved;', len(bad), 'cells stale', bad[:12], flush=True)
+		for it in movers:
+			print('   MOVER', type(it).__name__, repr(str(it.text))[:20], [round(v) for v in it.sceneBoundingRect().getRect()], 'eff', it.graphicsEffect(), 'cache', it.cacheMode(), 'tracked', id(it) in board.__dict__.get('_bounds', {}), flush=True)
+		for cell in bad[:4]:
+			pt = window.view.mapToScene(int(cell[0] + 8), int(cell[1] + 8))
+			print('   STALE', cell[:4], [type(i).__name__ + ':' + str(getattr(i, 'text', '') or getattr(i, 'name', ''))[:20] for i in scene.items(pt)[:6]], flush=True)
 	if os.environ.get('LEVITY_VERIFY_LOOP'):
 		# flush what is pending, then compare at once (no event pumping in between): a difference is a place the board did not repaint
 		end = time.monotonic() + float(os.environ['LEVITY_VERIFY_LOOP'])
@@ -292,6 +309,12 @@ def main() -> int:
 			bad = [b for b in board.verify() if b[0] > 0 and b[1] > 0 and b[4] > 40]
 			n += 1
 			print('LOOP', n, len(bad), bad[:12], flush=True)
+			if bad and os.environ.get('LEVITY_VERIFY_ITEMS'):
+				from PySide6.QtCore import QPointF as _P
+				for cell in bad[:6]:
+					pt = window.view.mapToScene(int(cell[0] + 8), int(cell[1] + 8))
+					names = [type(i).__name__ + ':' + str(getattr(i, 'key', '') or getattr(i, 'text', '') or getattr(i, 'name', ''))[:24] + ('+fx' if i.graphicsEffect() is not None else '') for i in scene.items(pt)[:5]]
+					print('   STALE', cell[:4], names, flush=True)
 			if bad and os.environ.get('LEVITY_VERIFY_DUMP'):
 				pass
 	if os.environ.get('LEVITY_VERIFY'):
