@@ -1,0 +1,257 @@
+#!/usr/bin/env python
+"""Works out everything about a lava number that only changes with the number: `python bake.py 98° [OUTDIR]`.
+
+The result is two opaque pictures for `shaders/lava.frag` (README.md has the layout) and where the drips hang. The digits are a signed field in a
+box of 2.5 x 1.7 units, merged with a smooth minimum and swollen like a liquid (Poisson equation). The crust needs no volume: its plates are cut
+at points on the visible surface, and the liquid's own radius of curvature says how far a layer of rock pushes the surface out.
+"""
+import json
+import sys
+import time
+from functools import lru_cache
+from pathlib import Path
+
+import numpy as np
+from PySide6.QtCore import QPointF, Qt
+from PySide6.QtGui import QFont, QFontDatabase, QFontMetricsF, QImage, QPainter, QPainterPath
+from scipy import ndimage as nd, sparse
+from scipy.sparse.linalg import spsolve
+from scipy.spatial import cKDTree
+
+FIELD = 2.5, 1.7
+R = 150                     # samples per unit for the shape; the pictures have twice that
+FINE = 2 * R
+OVER = 4                    # oversampling of the font outline
+SIZE = 1.04                 # em, in units
+WIDTH, HEIGHT = round(FIELD[0] * R), round(FIELD[1] * R)
+FONT = Path(__file__).resolve().parents[2] / 'resources' / 'fonts' / 'Allo' / 'AlloVariable.ttf'
+AXES = {'wght': 850, 'ROND': 100, 'opsz': 14}
+SMALL = '°'                 # these get no drip
+
+
+def font() -> QFont:
+	families = QFontDatabase.applicationFontFamilies(_fontId())
+	f = QFont(families[0])
+	f.setPixelSize(round(SIZE * R * OVER))
+	f.setHintingPreference(QFont.HintingPreference.PreferNoHinting)
+	for axis, value in AXES.items():
+		f.setVariableAxis(QFont.Tag(axis), value)
+	return f
+
+
+@lru_cache(1)
+def _fontId() -> int:
+	return QFontDatabase.addApplicationFont(str(FONT))
+
+
+@lru_cache(32)
+def glyph(char: str) -> tuple:
+	"""Signed distance to one character's outline (inside < 0), in units, with its margin and its advance."""
+	f = font()
+	margin = round(0.32 * R)
+	advance = QFontMetricsF(f).horizontalAdvance(char)
+	w, h = (int(advance / OVER) + 2 * margin) * OVER, HEIGHT * OVER
+	image = QImage(w, h, QImage.Format.Format_Grayscale8)
+	image.fill(0)
+	path = QPainterPath()
+	path.addText(QPointF(margin * OVER, h * 0.5 + 0.30 * R * OVER), f, char)
+	path.setFillRule(Qt.FillRule.WindingFill)
+	painter = QPainter(image)
+	painter.fillPath(path, Qt.GlobalColor.white)
+	painter.end()
+	ink = np.frombuffer(image.constBits(), np.uint8).reshape(h, image.bytesPerLine())[:, :w] > 127
+	distance = (nd.distance_transform_edt(~ink) - nd.distance_transform_edt(ink)).astype(np.float32) / (R * OVER)
+	return distance.reshape(h // OVER, OVER, w // OVER, OVER).mean((1, 3)), margin, advance / OVER
+
+
+def outline(text: str) -> tuple[np.ndarray, list]:
+	"""The merged digits as one signed field, and each digit's (x, y) where a drip hangs."""
+	gap = 0.004 * R
+	glyphs = [glyph(c) for c in text]
+	x = WIDTH / 2 - (sum(g[2] for g in glyphs) + gap * (len(text) - 1)) / 2 + 0.02 * R
+	parts = []
+	for distance, margin, advance in glyphs:
+		left = x - margin
+		whole = int(np.floor(left))
+		moved = nd.shift(distance, (0, left - whole), order=1, mode='nearest')
+		field = np.full((HEIGHT, WIDTH), 0.32, np.float32)
+		a, b = max(whole, 0), min(whole + moved.shape[1], WIDTH)
+		field[:, a:b] = moved[:, a - whole:b - whole]
+		parts.append(field)
+		x += advance + gap
+	lowest = max(np.nonzero((p < 0).any(1))[0].max() for p in parts) / R
+	down = np.clip((np.arange(HEIGHT, dtype=np.float32)[:, None] / R - (lowest - 0.75)) / 0.75, 0, 1) ** 1.5
+	for i, char in enumerate(text):
+		if char not in SMALL:  # weight sinks: lower strokes are fatter
+			parts[i] = nd.gaussian_filter(parts[i], 1 + 0.014 * R) - 0.002 - 0.018 * down
+	k = 0.0212
+	merged = -k * np.log(sum(np.exp(-np.clip(p, -2, 2) / k) for p in parts))
+	merged = nd.gaussian_filter(merged, 1.2)
+	hang = []
+	for i, (char, part) in enumerate(zip(text, parts)):
+		inside = part < 0
+		if char in SMALL or np.ptp(np.nonzero(inside.any(1))[0]) < 0.4 * R:  # nor does a minus sign
+			continue
+		edge = np.where(inside.any(0), HEIGHT - 1 - np.argmax(inside[::-1], 0), 0)
+		columns = np.nonzero((part < -0.03).any(0))[0] / R
+		low = np.nonzero(edge >= edge.max() - 1)[0].mean() / R
+		at = np.clip(low + (0.06, -0.12)[i % 2] * np.ptp(columns), columns.min() + 0.07, columns.max() - 0.07)
+		hang.append((round(float(at), 4), round(float(np.nonzero(merged[:, int(at * R)] < 0)[0].max() / R), 4)))
+	return merged, hang
+
+
+def swell(field: np.ndarray) -> np.ndarray:
+	"""Height squared of the liquid over the outline: surface tension as a Poisson equation. Negative outside."""
+	inside = field < 0
+	inside[[0, -1]] = inside[:, [0, -1]] = False
+	n = int(inside.sum())
+	index = np.full(inside.shape, -1)
+	index[inside] = np.arange(n)
+	i, j = np.nonzero(inside)
+	rows, columns = [np.arange(n)], [np.arange(n)]
+	for di, dj in (1, 0), (-1, 0), (0, 1), (0, -1):
+		q = index[i + di, j + dj]
+		rows.append(np.nonzero(q >= 0)[0])
+		columns.append(q[q >= 0])
+	values = np.concatenate([np.full(n, 4.0), np.full(sum(map(len, rows[1:])), -1.0)])
+	matrix = sparse.csc_matrix((values, (np.concatenate(rows), np.concatenate(columns))), (n, n))
+	height = -0.09 * nd.distance_transform_edt(~inside) / R
+	height[inside] = spsolve(matrix, np.full(n, 1 / R ** 2), permc_spec='MMD_AT_PLUS_A')
+	return nd.gaussian_filter(1.25 * 1.6 * height, 1.41).astype(np.float32)
+
+
+def _noise(rng, y, x, size: float) -> np.ndarray:
+	"""Smooth noise of about unit strength at the points y, x; `size` in units."""
+	step = size / 5
+	grid = nd.gaussian_filter(rng.standard_normal([int(side / step) + 14 for side in (FIELD[1] + 0.4, FIELD[0])]).astype(np.float32), 2.5)
+	return nd.map_coordinates(grid / grid.std(), (y / step + 2.5, x / step + 2.5), order=1, mode='nearest')
+
+
+def crust(field, h2, amount=0.16, thick=0.036, scale=0.17, seed=3) -> tuple:
+	"""Plates of cooled rock on part of the surface: cover, thickness, normal x and y. All at the fine size."""
+	rng = np.random.default_rng(seed)
+	gy, gx = np.gradient(h2 * 0.5, 1 / FINE)
+	inside = h2 > 0
+	reach = field < thick * 1.4
+	away, (ni, nj) = nd.distance_transform_edt(~inside, return_indices=True)
+	radius = np.sqrt(np.maximum(h2, 0) + gx ** 2 + gy ** 2)[ni, nj]           # of the round surface under each point
+	under = np.where(inside, h2, -away / FINE * (2 * radius + away / FINE))    # carried on past the outline as the same circle
+	h = np.sqrt(np.maximum(h2, 0))[ni, nj]
+	i, j = np.nonzero(reach)
+	z = h[i, j]
+	y, x = ni[i, j] / FINE + 0.5 * (0.15 - z), nj[i, j] / FINE               # steep sides are longer than they look
+	facing = np.clip(z / 0.12, 0, 1)
+	body = nd.maximum_filter(h2[::2, ::2], round(0.05 * R))[ni[i, j] // 2, nj[i, j] // 2]
+	big = _noise(rng, y, x, 0.20) + 0.10 * _noise(rng, y, x, 0.045) + 0.02 * _noise(rng, y, x, 0.018) + 0.30 * facing - 3 * np.clip(1 - body / 0.0085, 0, 1)
+	seen = inside[i, j] & (facing > 0.2)
+	on = np.zeros(h2.shape, bool)
+	on[i, j] = big > np.quantile(big[seen], 1 - amount)
+	labels, _ = nd.label(on)
+	area = np.bincount(labels.ravel())
+	on &= area[labels] > 0.006 * FINE ** 2                                     # no crumbs
+	keep = on[i, j]
+	i, j, y, x, z = i[keep], j[keep], y[keep], x[keep], z[keep]
+	warp = np.stack([_noise(rng, y, x, 0.06) * 0.016 + _noise(rng, y, x, 0.02) * 0.004 for _ in range(3)], -1)
+	sites = rng.uniform((0, 0, -0.1), (FIELD[1] + 0.1, FIELD[0], 0.45), (int(FIELD[0] * FIELD[1] * 0.66 / scale ** 3), 3))
+	d, k = cKDTree(sites).query(np.stack([y, x, z], -1) + warp, k=2)
+	gap = (d[:, 1] - d[:, 0]) * 0.5
+	plate = np.clip((gap - 0.0025) / (0.0095 + 0.003 * np.clip(_noise(rng, y, x, 0.08), -1, 2)), 0, 1)     # 0 in the cracks
+	lift = rng.uniform(-0.16, 0.14, len(sites))[k[:, 0]] * plate - (1 - plate ** 0.7) * 0.92 + 0.10 * _noise(rng, y, x, 0.03)
+	side = nd.distance_transform_edt(on)[i, j] / FINE
+	wall = np.sqrt(1 - (1 - np.clip(side / 0.016, 0, 1)) ** 2)                 # rounded, broken edge
+	layer = np.zeros(h2.shape, np.float32)
+	layer[i, j] = np.maximum(thick * (1 + lift) * wall, 0)
+	layer = nd.gaussian_filter(layer, 0.9)
+	top = under + layer * (2 * radius + layer)
+	cover = np.clip(nd.gaussian_filter((on & (top > 0)).astype(np.float32), 0.9) * 2 - 0.5, 0, 1)
+	gy, gx = np.gradient(top * 0.5, 1 / FINE)
+	height = np.sqrt(np.maximum(top, 4e-4))
+	rough = rng.standard_normal(h2.shape).astype(np.float32)
+	a, b = nd.gaussian_filter(rough, 2.2), nd.gaussian_filter(rough[::-1], 1.1)
+	ry, rx = np.gradient(0.0012 * a / a.std() + 0.0005 * b / b.std(), 1 / FINE)
+	gx, gy = gx / height + rx, gy / height + ry
+	n = np.sqrt(gx ** 2 + gy ** 2 + 1)
+	return cover, layer, -gx / n, gy / n
+
+
+def _blur(a, sigma):
+	"""A wide blur, done small."""
+	step = max(1, int(sigma / 5))
+	if step == 1:
+		return nd.gaussian_filter(a, sigma)
+	h, w = (-(-s // step) * step for s in a.shape)
+	small = np.pad(a, ((0, h - a.shape[0]), (0, w - a.shape[1]))).reshape(h // step, step, w // step, step).mean((1, 3))
+	pad = int(3 * sigma / step)
+	small = nd.gaussian_filter(np.pad(small, pad), sigma / step)[pad:-pad, pad:-pad]
+	at = [(np.arange(s) + 0.5) / step - 0.5 for s in a.shape]
+	return nd.map_coordinates(small, np.meshgrid(*at, indexing='ij'), order=1, mode='nearest')
+
+
+def light(field, cover) -> tuple:
+	"""What the liquid spills round it: wide, near, the column of hot air above it, and the light reaching the crust."""
+	hot = np.clip(0.5 - field * R, 0, 1) * (1 - 0.95 * cover)
+	reach = 2.653 * R
+	wide = sum(w * _blur(hot, s * reach) for s, w in ((0.030, 0.030), (0.080, 0.020), (0.20, 0.012))) / 0.062
+	near = sum(w * _blur(hot, s * reach) for s, w in ((0.003, 0.070), (0.010, 0.045))) / 0.115
+	source, row, air = np.clip(0.5 - field / 0.05, 0, 1), np.zeros(field.shape[1]), np.zeros_like(field)
+	for y in range(len(field) - 1, -1, -1):
+		row = np.maximum(nd.gaussian_filter1d(row, 1.0) * 0.985, source[y])
+		air[y] = row
+	ease = lambda size: np.clip(np.minimum(np.arange(size) + 0.5, size - np.arange(size) - 0.5) / (0.22 * R), 0, 1) ** 2
+	fade = np.sqrt(np.outer(ease(field.shape[0]), ease(field.shape[1])))       # to nothing at the edge of the box, or the box shows
+	return wide * fade, near, nd.gaussian_filter(air, 5) * fade, nd.gaussian_filter(hot, R * 0.035)
+
+
+def _up(a, order=1):
+	return nd.zoom(a, 2, order=order, mode='nearest', grid_mode=True)
+
+
+def _picture(upper, lower) -> QImage:
+	data = np.concatenate([np.stack(upper, -1), np.stack(lower, -1)])
+	data = np.ascontiguousarray((np.clip(data, 0, 1) * 255 + 0.5).astype(np.uint8))
+	return QImage(data.data, data.shape[1], data.shape[0], data.shape[1] * 3, QImage.Format.Format_RGB888).copy()
+
+
+def bake(text: str, times: dict = None) -> tuple[QImage, QImage, list]:
+	"""The `shape` and `light` pictures for `text`, and where its drips hang."""
+	times = {} if times is None else times
+	start = time.perf_counter()
+
+	def lap(name):
+		nonlocal start
+		times[name], start = round((time.perf_counter() - start) * 1000), time.perf_counter()
+
+	field, hang = outline(text)
+	lap('outline')
+	h2 = _up(swell(field), 3)
+	fine = _up(field)
+	gy, gx = np.gradient(h2 * 0.5, 1 / FINE)
+	n = np.sqrt(gx ** 2 + gy ** 2 + np.maximum(h2, 1e-5))
+	lap('swell')
+	cover, layer, cx, cy = crust(fine, h2)
+	lap('crust')
+	wide, near, air, inner = (_up(c) for c in light(field, cover[::2, ::2]))
+	lap('light')
+	half = lambda a: a * 0.5 + 0.5
+	shape = _picture((np.sqrt(np.maximum(h2, 0)) / 0.22, fine / 0.16 + 0.5, half(-gx / n)), (half(gy / n), cover, layer / 0.06))
+	glow = _picture((half(cx), half(cy), wide), (near, air, inner))
+	lap('pictures')
+	return shape, glow, hang
+
+
+def main() -> None:
+	from PySide6.QtGui import QGuiApplication
+	app = QGuiApplication.instance() or QGuiApplication(sys.argv[:1])
+	text = sys.argv[1]
+	out = Path(sys.argv[2]) if len(sys.argv) > 2 else Path(__file__).resolve().parent / 'baked'
+	out.mkdir(parents=True, exist_ok=True)
+	times = {}
+	shape, glow, hang = bake(text, times)
+	shape.save(str(out / 'shape.png'))
+	glow.save(str(out / 'light.png'))
+	(out / 'drips.json').write_text(json.dumps(hang))
+	print(text, sum(times.values()), 'ms', times, hang)
+
+
+if __name__ == '__main__':
+	main()

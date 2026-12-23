@@ -14,7 +14,7 @@ ShaderEffect {
 	property real shimmer: 0.045
 	property real heat: 1
 	property real floor: 1.7                // where a falling drop has burnt out, in field units: the bottom edge of the card
-	property vector4d hang: Qt.vector4d(0.6979, 1.18, 1.2944, 1.1733)
+	property vector4d hang: Qt.vector4d(0.6953, 1.1733, 1.2912, 1.1667)
 	readonly property var one: motion(phase(0), Math.min(0.27, floor - hang.y - 0.15), 0.0432)
 	readonly property var two: motion(phase(0.46), Math.min(0.31, floor - hang.w - 0.15), 0.0444)
 	property vector4d dripA: Qt.vector4d(one.L, one.rb, one.neck, one.pinch)
@@ -24,7 +24,7 @@ ShaderEffect {
 	property variant ground: ShaderEffectSource { sourceItem: lava.groundItem; sourceRect: Qt.rect(lava.x, lava.y, lava.width, lava.height); hideSource: false; live: true }
 	property variant shape: Image { source: Qt.resolvedUrl(lava.baked + "/shape.png"); smooth: true; visible: false }
 	property variant light: Image { source: Qt.resolvedUrl(lava.baked + "/light.png"); smooth: true; visible: false }
-	property variant ripples: Image { source: Qt.resolvedUrl(lava.baked + "/noise.png"); smooth: true; visible: false }
+	property variant ripples: Image { source: Qt.resolvedUrl("baked/noise.png"); smooth: true; visible: false }
 	blending: false
 	fragmentShader: Qt.resolvedUrl("shaders/lava.frag.qsb")
 

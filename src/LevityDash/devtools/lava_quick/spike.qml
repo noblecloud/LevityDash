@@ -11,6 +11,7 @@ Item {
 	FrameAnimation { running: root.running && root.fps === 0; onTriggered: root.clock += Math.min(frameTime, 0.1) }
 	Timer { interval: 1000 / Math.max(1, root.fps); running: root.running && root.fps > 0; repeat: true; onTriggered: root.clock += interval / 1000 }
 	property real rest: 0
+	property var values: [{ baked: "baked", hang: [[0.6953, 1.1733], [1.2912, 1.1667]] }]   // one per number, repeated to fill `count`
 	property real span: 0.62                // width of one value, as a share of the window
 	Item {
 		id: scene
@@ -41,6 +42,9 @@ Item {
 			width: Math.min(cell * 1.0, cellY * 1.0 * 2.5 / 1.7); height: width * 1.7 / 2.5
 			x: (index % across + 0.5) * cell - width / 2; y: (Math.floor(index / across) + 0.5) * cellY - height / 2
 			floor: (0.5 + Math.min(cellY * 0.84, cell * 0.88 * 0.62) / 2 / height) * 1.7
+			readonly property var value: root.values[index % root.values.length]
+			readonly property var none: [-9, 0]
+			baked: value.baked; hang: Qt.vector4d(...(value.hang[0] ?? none), ...(value.hang[1] ?? none))
 			groundItem: scene; clock: root.clock; lag: index * 1.37; rest: root.rest; shimmer: root.shimmer
 		}
 	}
