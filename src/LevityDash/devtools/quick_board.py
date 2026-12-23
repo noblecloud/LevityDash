@@ -70,6 +70,36 @@ def _frameProbe(quick) -> None:
 	quick.afterRendering.connect(lambda: MOVING() and state['render'] and FRAMES['render'].append((time.perf_counter() - state['render']) * 1000), D)
 
 
+def _paintProbe(window, frames) -> None:
+	"""The QPainter board's frames: each paint event of the view's viewport counts as one (what the screen gets), with the gap between them while a step moves."""
+	from PySide6.QtCore import QEvent, QObject
+	FRAMES.update(gaps=[], sync=[], render=[])
+	state = {'swap': None, 'was': False}
+
+	class Spy(QObject):
+		def eventFilter(self, obj, event):
+			if event.type() == QEvent.Type.Paint:
+				now = time.perf_counter()
+				frames[0] += 1
+				moving = bool(MOVING())
+				if state['swap'] is not None and moving and state['was']:
+					FRAMES['gaps'].append((now - state['swap']) * 1000)
+				state['swap'], state['was'] = now, moving
+			return False
+	spy = Spy(window)
+	window.view.viewport().installEventFilter(spy)
+	window._paintSpy = spy
+
+
+def _rss_mb() -> float:
+	try:
+		import psutil
+		return round(psutil.Process().memory_info().rss / 1048576, 1)
+	except Exception:  # noqa: BLE001
+		import resource
+		return round(resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / 1024, 1)
+
+
 def _spread(values) -> dict:
 	import statistics
 	if not values:
@@ -121,6 +151,7 @@ def _phase(app, seconds, frames, label):
 	if frames is not None:
 		frames[0] = 0
 	cpu0, wall0, gui0 = time.process_time(), time.perf_counter(), time.thread_time()
+	rss0 = _rss_mb()
 	per_second = []
 	if frames is None:
 		pump(app, seconds)
@@ -143,6 +174,7 @@ def _phase(app, seconds, frames, label):
 		out['quick_fps_per_second'] = per_second
 		out['moving_seconds'] = round(moved[1], 1)
 		out['moving_fps'] = round(moved[0] / moved[1], 1) if moved[1] > 0.5 else None
+	out['rss_mb_start'], out['rss_mb_end'] = rss0, _rss_mb()
 	if FRAMES and label == 'slide':
 		out['frame_gap_ms'], out['gui_sync_ms'], out['render_ms'] = _spread(FRAMES['gaps']), _spread(FRAMES['sync']), _spread(FRAMES['render'])
 		for key in FRAMES:
@@ -184,6 +216,8 @@ def bench(args, app, window, dashboard, w, h) -> int:
 		_frameProbe(board.quick)
 	else:
 		window.resize(w, h)
+		frames = [0]
+		_paintProbe(window, frames)
 	counts = None
 	if os.environ.get('LEVITY_UPDATE_PROBE'):
 		sys.path.insert(0, '/tmp')
@@ -279,6 +313,10 @@ def bench(args, app, window, dashboard, w, h) -> int:
 				pstats.Stats(prof).sort_stats('cumulative').print_stats(30)
 				pstats.Stats(prof).print_callers('texteffect.*make')
 			kick.stop()
+			if board is not None:   # the tiles after the last step: what changed while the pictures moved must have caught up
+				pump(app, 2.0)
+				board._sync()
+				report['stale_after_slides'] = len([b for b in board.verify() if b[0] > 0 and b[1] > 0 and b[4] > 40])
 			report['slide']['slides'] = {'steps_started': int(started[0]), 'seconds': round(time.perf_counter() - clock, 2), 'transition_s': band._transition, 'quick_slides': board.totals.get('slides') if board is not None else None, 'band': band.name if hasattr(band, 'name') else ''}
 			if board is not None:
 				report['slide']['uploads'] = dict(board.totals)

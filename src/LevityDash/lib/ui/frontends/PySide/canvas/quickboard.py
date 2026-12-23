@@ -713,6 +713,16 @@ class QuickBoard(QuickGlassLayer):
 	# -- tiles --
 
 	def sceneChanged(self, rects) -> None:
+		if self.slideMoving():   # kept, and handled once when the step has landed (`endSlide`)
+			kept = self.__dict__.setdefault('_deferredRects', [])
+			kept.extend(QRectF(r) for r in rects)
+			if len(kept) > 4000:
+				whole = QRectF()
+				for r in kept:
+					whole = whole.united(r)
+				self._deferredRects = [whole]
+			self.totals['changes_deferred'] = self.totals.get('changes_deferred', 0) + len(rects)
+			return
 		_Log.limited('scene-changed', f'scene changed: {len(rects)} rects, first {[round(v) for v in rects[0].getRect()] if rects else None}', 40)
 		if not self._tiles and not self._allDirty:
 			self._allDirty = True
@@ -1377,11 +1387,12 @@ class QuickBoard(QuickGlassLayer):
 		except RuntimeError:
 			return False
 		effects = {e.name: e for e in self._effects.values() if any(e.target is c[0] or c[0].isAncestorOf(e.target) for c in plan)}
-		self._slide = {'band': band, 'effects': effects, 'serial': serial, 'duration': int(duration_ms), 'rows': rows, 'cards': cards, 'order': [c[0] for c in plan], 'hold': False, 'names': [r['id'] for r in rows]}
+		self._slide = {'t0': time.monotonic(), 'moving': False, 'band': band, 'effects': effects, 'serial': serial, 'duration': int(duration_ms), 'rows': rows, 'cards': cards, 'order': [c[0] for c in plan], 'hold': False, 'names': [r['id'] for r in rows]}
 		self.totals['slides'] = self.totals.get('slides', 0) + 1
 		self._lastKey = None
 		self._sigLast = None
 		self.sync()
+		self._slide['moving'] = True   # from here the pictures move by themselves
 		return True
 
 	def endSlide(self, band) -> None:
@@ -1402,6 +1413,7 @@ class QuickBoard(QuickGlassLayer):
 		slide['cards'] = {k: (0.0, 0.0, v[2], 0.0, 0.0) for k, v in slide['cards'].items()}
 		slide['serial'] = serial
 		slide['hold'] = True
+		slide['moving'] = False
 		slide['wait'] = {name: e.__dict__.get('captures', 0) for name, e in slide['effects'].items()}
 		for e in slide['effects'].values():
 			e.dirty = True   # the cards are at their end places: look at each again
@@ -1411,6 +1423,9 @@ class QuickBoard(QuickGlassLayer):
 			QTimer.singleShot(3000, self._dropSlide)   # a picture that never comes must not leave the stand-ins up
 		self._lastKey = None
 		self._sigLast = None
+		late, self._deferredRects = self.__dict__.get('_deferredRects', []), []
+		if late:
+			self.sceneChanged(late)   # what changed while the pictures moved
 		self.update()
 
 	def faceDone(self, effect) -> None:
@@ -1503,6 +1518,9 @@ class QuickBoard(QuickGlassLayer):
 			self.facesProvider.images.pop(name, None)
 		self._lastKey = None
 		self._sigLast = None
+		late, self._deferredRects = self.__dict__.get('_deferredRects', []), []
+		if late:
+			self.sceneChanged(late)
 		self.update()
 
 	_slide = None
@@ -1535,6 +1553,9 @@ class QuickBoard(QuickGlassLayer):
 			self.totals['sync_ms'] += (time.perf_counter() - started) * 1000
 
 	def _sync(self) -> None:
+		if self.slideMoving():
+			self.totals['sync_deferred'] = self.totals.get('sync_deferred', 0) + 1
+			return
 		try:
 			if nativeText():
 				self.syncText()
@@ -1561,6 +1582,14 @@ class QuickBoard(QuickGlassLayer):
 			_Log.stack('sync: base layer raised')
 			raise
 		_Log.limited('sync', f'sync ok: cards {len(self.cardRows.rows)} faces {len(self._faces)}', 20)
+
+	def slideMoving(self) -> bool:
+		"""True while a band step's pictures are on their way: nothing under them needs the tiles or the cards' pictures to be made
+		again until they land (a card that changed mid-slide shows it after landing), and doing it then costs the slide its frames."""
+		slide = self._slide
+		if slide is None or slide['hold'] or not slide.get('moving'):
+			return False
+		return time.monotonic() - slide['t0'] < slide['duration'] / 1000 + 1.0   # a step that never lands must not freeze the board
 
 	def _cardSignature(self):
 		scene = self.view.scene()
