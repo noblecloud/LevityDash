@@ -16,7 +16,7 @@ RUST = Path(skysource.__file__).parents[7] / 'tools' / 'skyrender' / 'src' / 'sk
 
 def test_engine_defaults_change_nothing():
 	options = skywire.engineOptions({}, {})
-	assert options == {'sky-engine': 'python', 'engine-nice': 15, 'engine-reproject': 0, 'engine-reproject-blend': 0.25, 'engine-bake-slices': 12, 'engine-chunks': 1, 'engine-yield-ratio': 0.0, 'engine-yield-ms': 0.0, 'engine-log': False, 'cloud-quality': 'high', 'cloud-clumps': 1.5, 'cloud-natural': 0.0, 'cloud-form': 0.0, 'cloud-form-size': 7.0, 'cloud-puff': 11.0, 'cloud-texture': 0.6, 'cloud-side': False, 'cloud-side-smooth': 0.5, 'cloud-side-quality': 'light'}
+	assert options == {'sky-engine': 'python', 'engine-nice': 15, 'engine-reproject': 0, 'engine-reproject-blend': 0.25, 'engine-bake-slices': 12, 'engine-chunks': 1, 'engine-piece-ms': 0.0, 'engine-yield-ratio': 0.0, 'engine-yield-ms': 0.0, 'engine-log': False, 'cloud-quality': 'high', 'cloud-clumps': 1.5, 'cloud-natural': 0.0, 'cloud-form': 0.0, 'cloud-form-size': 7.0, 'cloud-puff': 11.0, 'cloud-texture': 0.6, 'cloud-side': False, 'cloud-side-smooth': 0.5, 'cloud-side-quality': 'light'}
 	assert skywire.engineEnv({}, {}) == {}, 'no setting in the file: the child is started exactly as before'
 	assert skywire.serviceCommand('gl', 0, 'python')[0:2] != ['wgpu']
 
@@ -57,6 +57,9 @@ def test_yield_settings_are_clamped_and_chunks_is_at_least_one():
 	options = skywire.engineOptions({'engine-chunks': 0, 'engine-yield-ratio': -1, 'engine-yield-ms': 99999}, {})
 	assert (options['engine-chunks'], options['engine-yield-ratio'], options['engine-yield-ms']) == (1, 0.0, 2000.0)
 	assert skywire.engineOptions({'engine-chunks': 500}, {})['engine-chunks'] == 256
+	assert skywire.engineOptions({'engine-piece-ms': 5000}, {})['engine-piece-ms'] == 1000.0
+	assert skywire.engineEnv({'engine-piece-ms': 60}, {})['LEVITY_SKYRENDER_PIECE_MS'] == '60.0'
+	assert 'LEVITY_SKYRENDER_PIECE_MS' in (RUST.parent / 'bin' / 'skyserve.rs').read_text()
 	assert skywire.engineOptions({'engine-chunks': 4}, {'LEVITY_SKYRENDER_CHUNKS': '16'})['engine-chunks'] == 16, 'the environment outranks the file'
 
 

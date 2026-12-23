@@ -11,6 +11,8 @@ pub const ATLAS: (u32, u32) = (1152, 2304);
 pub const NOISE: (u32, u32) = (1152, 768);
 pub const LIGHT_H: u32 = 768;
 pub const PAGE2_ROW: u32 = 1536;
+const TILE: u32 = 32;  // the march's pieces are made of tiles this many pixels a side
+fn gcd(a: u32, b: u32) -> u32 { if b == 0 { a } else { gcd(b, a % b) } }
 const SLOT: u64 = 512;  // data1..4 at 0, the pass block at 256 (uniform offsets align to 256)
 
 /// Replaces `QC_INCLUDE "customfrag.glsl"` (Qt's header: `tex` at binding 2 as a sampler2D, fragCoord, fragColor, data1..4).
@@ -66,6 +68,8 @@ pub struct Timings { pub noise: f64, pub light: f64, pub page2: f64, pub frame: 
                      pub gpu: [f64; 5], pub gpu_ok: bool, pub slices: u32,
                      /// The longest single submit + wait (wall ms) of this render, and the number of submits: the longest piece of GPU work the display had to wait behind.
                      pub max_chunk: f64, pub submits: u32,
+                     /// The longest piece of the cloud march alone, and its number of pieces (0 with `piece_ms` off).
+                     pub max_march: f64, pub marches: u32,
                      /// `""` without reprojection, `"reset"` for a full frame into the history, `"phase n/m"` for a reprojected frame.
                      pub repro: String }
 impl Timings {
@@ -79,7 +83,8 @@ impl Timings {
             if self.gpu_ok { s += &format!("{} {:.0} (gpu {:.1}) ", STAGES[i], w[i], self.gpu[i]); } else { s += &format!("{} {:.0} ", STAGES[i], w[i]); }
         }
         let rp = if self.repro.is_empty() { String::new() } else { format!("[reproject {}] ", self.repro) };
-        let mc = format!("longest piece {:.0} ms of {} submits, ", self.max_chunk, self.submits);
+        let march = if self.marches > 0 { format!(" (the march {:.0} ms of {})", self.max_march, self.marches) } else { String::new() };
+        let mc = format!("longest piece {:.0} ms of {} submits{march}, ", self.max_chunk, self.submits);
         format!("{}{}{}readback {:.0} ms [{}] (pipelines {:.0} ms)", rp, s, mc, self.readback, if self.gpu_ok { "wall=submit+wait, gpu=timestamp queries" } else { "wall=submit+wait only, no timestamp queries" }, self.compile)
     }
 }
@@ -95,8 +100,10 @@ pub struct Options { pub frame_y_up: bool, pub uber: bool, pub bake_slices: u32,
                    /// GPU yielding: the long passes (the frame march, the light bake) are cut into `chunks` pieces, each its own submit + wait (1: one piece, as before;
                    /// the result is byte for byte the same), and the engine sleeps between pieces `max(yield_ms, yield_ratio * the piece's wall ms)`, so a display
                    /// sharing the GPU gets its own work in. 0 / 0 = back to back.
-                   pub chunks: u32, pub yield_ratio: f32, pub yield_ms: f32 }
-impl Default for Options { fn default() -> Self { Self { frame_y_up: false, uber: false, bake_slices: 0, gpu_timing: true, reproject: None, chunks: 1, yield_ratio: 0.0, yield_ms: 0.0 } } }
+                   pub chunks: u32, pub yield_ratio: f32, pub yield_ms: f32,
+                  /// Aim every piece of the march at this many ms instead of a fixed count (`march_pieces`; 0 off).
+                  pub piece_ms: f32 }
+impl Default for Options { fn default() -> Self { Self { frame_y_up: false, uber: false, bake_slices: 0, gpu_timing: true, reproject: None, chunks: 1, yield_ratio: 0.0, yield_ms: 0.0, piece_ms: 0.0 } } }
 
 /// Temporal reprojection of the frame pass: each call marches only one of `phases` (4: the 2x2 checkerboard, a w/2 x h/2 target whose pixel
 /// (i,j) is picture pixel (2i+ox, 2j+oy); 2: w/2 x h, columns) sub-pixel phases; the resolve pass writes those samples in place and takes the
@@ -222,6 +229,7 @@ pub struct Engine {
     back: wgpu::Texture, back_v: wgpu::TextureView,
     noise: wgpu::Texture, noise_v: wgpu::TextureView,
     dummy_v: wgpu::TextureView,
+    tile_ms: Cell<f64>,  // what a march tile took lately (march_pieces)
     noise_key: Option<(bool, bool)>,
     frame: Option<(u32, u32, wgpu::Texture, wgpu::TextureView)>,
     readback: Option<(u64, wgpu::Buffer)>,
@@ -410,7 +418,7 @@ impl Engine {
                       period: queue.get_timestamp_period(), cap })
         } else { None };
         Self { dev, queue, adapter: name, opts: Options::default(), comp, bgl, samp, ubuf, slots, atlas, atlas_v, back, back_v, noise, noise_v, dummy_v,
-                  noise_key: None, frame: None, readback: None, baked_flip: None, ts, ts_next: Cell::new(0), ts_used: RefCell::new(Vec::new()), bake: None,
+                  noise_key: None, tile_ms: Cell::new(0.0), frame: None, readback: None, baked_flip: None, ts, ts_next: Cell::new(0), ts_used: RefCell::new(Vec::new()), bake: None,
                   hist: None, resolve: None, hist_reset: false, sky_air: [0.0; 4], atlas_gen: 0, atlas_swaps: 0,
                   ground: None, accum: None, scratch: None, trail: None, blit: None }
     }
@@ -549,7 +557,6 @@ impl Engine {
             depth_stencil_attachment: None, timestamp_writes: tsw, occlusion_query_set: None });
         p.set_pipeline(pipe);
         p.set_bind_group(0, &bind, &[(slot * SLOT) as u32, (slot * SLOT) as u32]);
-        const TILE: u32 = 32;
         let (nx, ny) = ((tsize.0 + TILE - 1) / TILE, (tsize.1 + TILE - 1) / TILE);
         for ty in 0..ny { for tx in 0..nx {
             if n > 1 && (tx + 5 * ty) % n != k { continue; }
@@ -557,6 +564,53 @@ impl Engine {
             p.set_scissor_rect(x, y, TILE.min(tsize.0 - x), TILE.min(tsize.1 - y));
             p.draw(0..4, 0..1);
         } }
+    }
+
+    /// The whole march in pieces of about `opts.piece_ms` each, all submitted, a pause after every one. A fixed number of pieces makes them as long as the
+    /// frame is heavy: a storm's are three times a fair day's, and a frame without history (four times the pixels) four times a reprojected one's.
+    /// Here a tile is the unit: how long one takes is measured on every piece and kept between frames, and the next piece gets as many as fit.
+    /// The tiles are small and taken in golden-ratio strides over the picture, so neighbours in a cloud do not end up in one piece, and a piece is never
+    /// less than `LEAST` of them: a GPU (and llvmpipe more so) runs a lone tile so badly that the next piece would be sized smaller still. Same pixels as `draw_chunk`.
+    fn march_pieces(&self, pipe: &wgpu::RenderPipeline, target: &wgpu::TextureView, tsize: (u32, u32), tex: &wgpu::TextureView, slot: u64, data: &[f32],
+                    map: [f32; 3], ph: [f32; 4], tm: &mut Timings) {
+        self.write_slot(slot, data, Self::rect(0.0, 0.0, tsize.0 as f32, tsize.1 as f32), tsize, map, ph);
+        let bind = self.bind(tex);
+        const TILE: u32 = 16;
+        const LEAST: u32 = 16;
+        let (nx, ny) = ((tsize.0 + TILE - 1) / TILE, (tsize.1 + TILE - 1) / TILE);
+        let total = nx * ny;
+        let mut stride = ((total as f64 * 0.618) as u32).max(1);
+        while gcd(stride, total) != 1 { stride += 1; }
+        let (goal, mut done, mut last) = (self.opts.piece_ms as f64, 0u32, 0u32);
+        while done < total {
+            let est = self.tile_ms.get();
+            // nothing measured yet: a small piece first; and never more than twice the last one, a clear corner says little about the cloud
+            let mut m = if est > 0.0 { (goal / est) as u32 } else { total / 64 };
+            if last > 0 { m = m.min(last * 2); }
+            let m = m.max(LEAST).min(total - done);
+            let mut enc = self.dev.create_command_encoder(&Default::default());
+            {
+                let mut p = enc.begin_render_pass(&wgpu::RenderPassDescriptor { label: None,
+                    color_attachments: &[Some(wgpu::RenderPassColorAttachment { view: target, resolve_target: None,
+                        ops: wgpu::Operations { load: if done == 0 { wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT) } else { wgpu::LoadOp::Load }, store: wgpu::StoreOp::Store } })],
+                    depth_stencil_attachment: None, timestamp_writes: self.ts_writes(3), occlusion_query_set: None });
+                p.set_pipeline(pipe);
+                p.set_bind_group(0, &bind, &[(slot * SLOT) as u32, (slot * SLOT) as u32]);
+                for i in done..done + m {
+                    let t = (i as u64 * stride as u64 % total as u64) as u32;
+                    let (x, y) = (t % nx * TILE, t / nx * TILE);
+                    p.set_scissor_rect(x, y, TILE.min(tsize.0 - x), TILE.min(tsize.1 - y));
+                    p.draw(0..4, 0..1);
+                }
+            }
+            let ms = self.submit_wait(enc, tm);
+            tm.max_march = tm.max_march.max(ms); tm.marches += 1;
+            // up faster than down: too short a piece costs a little time, too long a one holds the display up (a last scrap of a piece says nothing)
+            let one = ms / m as f64;
+            if est <= 0.0 { self.tile_ms.set(one) } else if m >= LEAST { self.tile_ms.set(est + (one - est) * if one > est { 0.6 } else { 0.25 }) }
+            done += m; last = m;
+            self.yield_gpu(ms);
+        }
     }
 
     /// The number of chunks for a pass of `rows` rows (`opts.chunks`, at least 1).
@@ -769,6 +823,13 @@ impl Engine {
             self.hist = Some(Hist { w, h, cur, cur_v, nxt, nxt_v, q, q_v, key: key.clone(), gen: self.atlas_gen, phases: rp.phases, idx: 0 });
         }
         let _ = wants_light;
+        let pieces = self.opts.piece_ms > 0.0;
+        if fresh && pieces {
+            self.march_pieces(pf, &frame_v, (w, h), tex, next(), fdata, [0.0, 1.0, 0.0], [1.0, 1.0, 0.0, 0.0], tm);
+            let enc = self.dev.create_command_encoder(&Default::default());
+            self.reset_tail(enc, w, h, key, seq.len(), reason, tm);
+            return;
+        }
         if fresh {
             let n = self.n_chunks();
             for k in 0..n {
@@ -781,7 +842,8 @@ impl Engine {
         }
         let (idx, q, q_v, cur_v, nxt_v) = { let hs = self.hist.as_ref().unwrap(); (hs.idx, hs.q, hs.q_v.clone(), hs.cur_v.clone(), hs.nxt_v.clone()) };
         let (ox, oy) = seq[idx];
-        let n = self.n_chunks();
+        if pieces { self.march_pieces(pf, &q_v, q, tex, next(), fdata, [0.0, 1.0, 0.0], [sx as f32, sy as f32, ox as f32, oy as f32], tm); }
+        let n = if pieces { 0 } else { self.n_chunks() };
         for k in 0..n {
             let mut enc = self.dev.create_command_encoder(&Default::default());
             self.draw_chunk(&mut enc, pf, &q_v, q, k == 0, tex, next(), fdata, [0.0, 1.0, 0.0], [sx as f32, sy as f32, ox as f32, oy as f32], 3, k, n);
@@ -1039,6 +1101,7 @@ impl Engine {
         let rp = if self.opts.frame_y_up { None } else { self.opts.reproject };
         let t = Instant::now();
         match rp {
+            None if self.opts.piece_ms > 0.0 => self.march_pieces(&pf, &frame_v, (w, h), tex, next(), &fdata, fmap, [1.0, 1.0, 0.0, 0.0], tm),
             None => {
                 let n = self.n_chunks();
                 for k in 0..n {

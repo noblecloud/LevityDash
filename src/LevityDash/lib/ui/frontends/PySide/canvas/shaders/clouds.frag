@@ -1502,6 +1502,7 @@ vec3 marchHeap(vec3 rd, Layer L, vec3 sunDir, vec3 sunCol, vec3 ambTop, vec3 amb
         // Towards the sun: short steps first, through the same billows the eye sees, then long ones through the bulk.
         // Close by, the bare puffs are as good as flat, so their depth is carried along a slope; only the billows on them are looked up again.
         float od = 0.0, a = 0.0, r2;
+        if (sunCol.r > 0.0) {  // (after dark the depth towards the sun lights nothing, and it is half the cost)
 #if Q_HEAP_LITE == 1
         const int RAYS = 4, NEAR = 3, FINER = 1;
         const float GROW = 2.6;
@@ -1520,6 +1521,7 @@ vec3 marchHeap(vec3 rd, Layer L, vec3 sunDir, vec3 sunCol, vec3 ambTop, vec3 amb
             od += heapDetail(ps, s2, L.base, k < FINER ? 1 : 2, r2) * st;
             a += st;
             st *= GROW;
+        }
         }
         float tau = od * ext;
         // Orders of scattering: each later one sees less cloud in its way and forgets the direction.

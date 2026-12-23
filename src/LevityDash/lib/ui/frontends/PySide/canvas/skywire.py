@@ -102,6 +102,7 @@ ENGINE_OPTIONS = {
 	'engine-reproject-blend': (0.25, 'LEVITY_SKYRENDER_REPROJECT_BLEND', 'wgpu: share of the new samples mixed into the reprojected pixels (0..1)'),
 	'engine-bake-slices': (12, 'LEVITY_SKYRENDER_BAKE_SLICES', 'wgpu: light bake slices per frame (0: a rebake in one frame)'),
 	'engine-chunks': (1, 'LEVITY_SKYRENDER_CHUNKS', 'wgpu: cut the frame march and the light bake into this many GPU submits, so the display gets its turn between them (1: one piece; the picture is the same)'),
+	'engine-piece-ms': (0.0, 'LEVITY_SKYRENDER_PIECE_MS', 'wgpu: cut the frame march into pieces of about this many ms, as many as the frame needs, in place of engine-chunks (0 off; the picture is the same)'),
 	'engine-yield-ratio': (0.0, 'LEVITY_SKYRENDER_YIELD_RATIO', 'wgpu: pause after each GPU piece, this many times its own duration (1.0: the display gets about half the GPU; 0 off)'),
 	'engine-yield-ms': (0.0, 'LEVITY_SKYRENDER_YIELD_MS', 'wgpu: pause after each GPU piece, at least this many ms (0 off)'),
 	'engine-log': (False, 'LEVITY_SKYRENDER_LOG', 'wgpu: log every frame, with its stage times'),
@@ -184,6 +185,8 @@ def engineOptions(sky=None, environ=None) -> dict:
 				out[name] = min(3.0, max(0.0, float(text)))
 			elif name == 'cloud-clumps':
 				out[name] = min(4.0, max(0.0, float(text)))
+			elif name == 'engine-piece-ms':
+				out[name] = min(1000.0, max(0.0, float(text)))
 			elif name == 'engine-yield-ms':
 				out[name] = min(2000.0, max(0.0, float(text)))
 			elif name == 'engine-chunks':

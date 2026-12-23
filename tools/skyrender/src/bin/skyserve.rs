@@ -37,6 +37,8 @@ struct Args {
     #[arg(long)] yield_ratio: Option<f32>,
     /// Pause between pieces, at least this many ms (env LEVITY_SKYRENDER_YIELD_MS; default 0).
     #[arg(long)] yield_ms: Option<f32>,
+    /// Aim every piece of the march at this many ms instead of a fixed count (env LEVITY_SKYRENDER_PIECE_MS; default 0, off).
+    #[arg(long)] piece_ms: Option<f32>,
     /// Cloud quality preset low|medium|high|ultra (env LEVITY_CLOUD_QUALITY; default high = the shader as it is). Compile-time: needs a restart.
     #[arg(long)] quality: Option<String>,
     /// Do not use GPU timestamp queries.
@@ -157,8 +159,9 @@ fn worker(rx: mpsc::Receiver<Work>, tx: mpsc::Sender<Ev>, args: Args) {
     base.opts.chunks = args.chunks.unwrap_or_else(|| env_f("LEVITY_SKYRENDER_CHUNKS", 1.0).max(1.0) as u32).max(1);
     base.opts.yield_ratio = args.yield_ratio.unwrap_or_else(|| env_f("LEVITY_SKYRENDER_YIELD_RATIO", 0.0) as f32).clamp(0.0, 100.0);
     base.opts.yield_ms = args.yield_ms.unwrap_or_else(|| env_f("LEVITY_SKYRENDER_YIELD_MS", 0.0) as f32).clamp(0.0, 2000.0);
-    log(&format!("settings: reproject {}, blend {blend}, bake slices {}, chunks {}, yield ratio {} + {} ms, nice {}", rp.map(|p| p as i64).unwrap_or(0), base.opts.bake_slices, base.opts.chunks, base.opts.yield_ratio, base.opts.yield_ms, std::env::var("LEVITY_SKYRENDER_NICE").unwrap_or_else(|_| "15".into())));
-    let info = json!({"adapter": base.adapter, "engine": BACKEND, "gpu_timing": base.gpu_timing(), "reproject": rp.map(|p| p as i64).unwrap_or(0), "reproject_blend": blend, "quality": quality, "bake_slices": base.opts.bake_slices, "chunks": base.opts.chunks, "yield_ratio": base.opts.yield_ratio, "yield_ms": base.opts.yield_ms,
+    base.opts.piece_ms = args.piece_ms.unwrap_or_else(|| env_f("LEVITY_SKYRENDER_PIECE_MS", 0.0) as f32).clamp(0.0, 1000.0);
+    log(&format!("settings: reproject {}, blend {blend}, bake slices {}, chunks {}, piece {} ms, yield ratio {} + {} ms, nice {}", rp.map(|p| p as i64).unwrap_or(0), base.opts.bake_slices, base.opts.chunks, base.opts.piece_ms, base.opts.yield_ratio, base.opts.yield_ms, std::env::var("LEVITY_SKYRENDER_NICE").unwrap_or_else(|_| "15".into())));
+    let info = json!({"adapter": base.adapter, "engine": BACKEND, "gpu_timing": base.gpu_timing(), "reproject": rp.map(|p| p as i64).unwrap_or(0), "reproject_blend": blend, "quality": quality, "bake_slices": base.opts.bake_slices, "chunks": base.opts.chunks, "piece_ms": base.opts.piece_ms, "yield_ratio": base.opts.yield_ratio, "yield_ms": base.opts.yield_ms,
                       "up_ms": (began.elapsed().as_secs_f64() * 1000.0).round()});
     // compile the pipelines of a cache sky with contrails in the background: a first frame then waits for what is left, not for all of it
     let mut d = vec![0.0f32; 16]; d[0] = 640.0; d[1] = 400.0; d[3] = 2500125.0;
