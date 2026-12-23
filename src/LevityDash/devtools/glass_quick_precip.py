@@ -64,6 +64,9 @@ def main() -> int:
 	p.add_argument('--wind', type=float, default=0.25)
 	p.add_argument('--sky', choices=list(LIGHT), default='overcast')
 	p.add_argument('--quality', type=int, default=1)
+	p.add_argument('--ice', type=float, default=0.0, help='frost on the cards, 0..1')
+	p.add_argument('--rain', type=float, default=0.0, help='drops on the cards, 0..1')
+	p.add_argument('--no-keep', action='store_true', help='cards redraw their pane every frame instead of keeping it (what `keep` saves)')
 	p.add_argument('--time', type=float, default=7.3, help='the moment of the still, in seconds')
 	p.add_argument('--out')
 	p.add_argument('--frames')
@@ -92,6 +95,7 @@ def main() -> int:
 	colour, night = LIGHT[args.sky]
 	for name, value in (('skySource', QUrl.fromLocalFile(str(sky)).toString()), ('skyColor', QColor(colour)), ('night', night),
 	                    ('amount', args.amount), ('snow', args.snow), ('wind', args.wind), ('quality', args.quality),
+	                    ('ice', args.ice), ('rain', args.rain), ('keep', not args.no_keep),
 	                    ('freeze', -1.0 if args.bench else args.time), ('everyFrame', args.bench)):
 		root.setProperty(name, value)
 	view.resize(w, h)

@@ -13,7 +13,7 @@ Item {
 	property real wind: 0.0                   // -1 blowing to the left .. 1 to the right
 	property color color: "#ffffff"           // the sky's light
 	property real night: 0.0                  // 0 day .. 1 night
-	property real quality: 1                  // 0 two depths, 1 three, at one texture px per logical px; 2 four, at the screen's own px
+	property real quality: 1                  // 0 two depths, 1 four, at one texture px per logical px; 2 the same at the screen's own px
 	property real seed: 0.0
 	property real freeze: -1                  // >= 0 holds the fall at that second (stills for a render); -1 runs it
 	property real clock: 0.0

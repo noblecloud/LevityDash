@@ -56,33 +56,35 @@ float noise2(vec2 p) {
 	return mix(mix(hash21(i), hash21(i + vec2(1.0, 0.0)), f.x), mix(hash21(i + vec2(0.0, 1.0)), hash21(i + 1.0), f.x), f.y);
 }
 
-// What one reading of the ice adds: x how much ice is here now, y which way it faces.
-vec2 grown(vec3 t, float late, float reach) {
-	return vec2(t.g * smoothstep(0.0, 0.09, reach - t.r - late), t.b);
+// One reading of the ice: x how thick it is here now, y which way it faces, z when it came.
+vec3 grown(vec3 t, float late, float reach) {
+	// young ice is thin: a frond fades out toward its growing tips, its veins reaching further than the film between them
+	float age = reach - t.r - late + 0.22 * t.g - 0.06;
+	return vec3(t.g * smoothstep(0.0, 0.34, age), t.b, t.r + late);
 }
 
-vec2 thicker(vec2 a, vec2 b) {
-	return b.x > a.x ? b : a;
+// The ice that came first has the glass; what comes later stops at it, so growth from two sides meets and never overlaps.
+vec3 first(vec3 a, vec3 b) {
+	return (b.x > 0.012 && (a.x <= 0.012 || b.z < a.z)) ? b : a;
 }
 
 // One edge's strip: `along` the edge and `inward` from it, in logical px.
-vec2 fromEdge(float along, float len, float inward, float side, float late, float reach) {
+vec3 fromEdge(float along, float len, float inward, float side, float late, float reach) {
 	float k = TEXEL * iceScale;
 	// a stretch of the strip as long as the edge, from anywhere it fits
 	float u = (along / k + hash11(iceSeed * 7.13 + side * 3.7) * max(EDGE_SIZE.x - len / k, 0.0)) / EDGE_SIZE.x;
 	u = 1.0 - abs(mod(u, 2.0) - 1.0);      // there and back, so a long edge has no seam
 	if (hash11(iceSeed * 3.31 + side * 9.1) > 0.5) u = 1.0 - u;
 	float v = inward / k / EDGE_SIZE.y;
-	vec2 g = grown(texture(edgeMap, vec2(u, clamp(v, 0.0, 1.0))).rgb, late, reach);
+	vec3 g = grown(texture(edgeMap, vec2(u, clamp(v, 0.0, 1.0))).rgb, late, reach);
 	g.x *= 1.0 - smoothstep(0.9, 1.0, v);
-	g.x *= mix(0.5, 1.0, smoothstep(0.0, 55.0 * iceScale, min(along, len - along)));   // the corner's own fan leads there
 	return g;
 }
 
-vec2 fromCorner(vec2 d, float corner, float late, float reach) {
+vec3 fromCorner(vec2 d, float corner, float late, float reach) {
 	d /= TEXEL * iceScale * CORNER_SIZE;   // the fan starts in the very corner; a rounded card just has its root cut off
 	if (hash11(iceSeed * 5.77 + corner * 2.3) > 0.5) d = d.yx;
-	vec2 g = grown(texture(cornerMap, clamp(d, 0.0, 1.0)).rgb, late - 0.04, reach);   // corners are first to freeze
+	vec3 g = grown(texture(cornerMap, clamp(d, 0.0, 1.0)).rgb, late + (hash11(iceSeed * 2.9 + corner * 5.1) - 0.35) * 0.35, reach);   // some corners freeze first, others are taken by the edges
 	g.x *= (1.0 - smoothstep(0.85, 1.0, max(d.x, d.y)));
 	return g;
 }
@@ -118,17 +120,17 @@ void main() {
 	float patchy = noise2(px / (62.0 * iceScale) + iceSeed * 13.7);
 	float deep = max(inside / shortSide - 0.11, 0.0);
 	float middle = 1.0 - smoothstep(0.30, 0.75, length(f / half_));   // where the labels are
-	float late = (patchy - 0.45) * 0.30 + deep * (1.4 + 3.6 * deep) + 0.55 * middle;
-	float reach = ice * 1.20 - 0.03;
+	float late = (patchy - 0.40) * 0.75 + deep * (0.9 + 3.2 * deep) + 0.45 * middle;
+	float reach = ice * 1.35 - 0.02;
 
-	vec2 g = fromEdge(px.x, viewSize.x, px.y, 0.0, late, reach);
-	g = thicker(g, fromEdge(px.x, viewSize.x, viewSize.y - px.y, 1.0, late, reach));
-	g = thicker(g, fromEdge(px.y, viewSize.y, px.x, 2.0, late, reach));
-	g = thicker(g, fromEdge(px.y, viewSize.y, viewSize.x - px.x, 3.0, late, reach));
-	g = thicker(g, fromCorner(px, 0.0, late, reach));
-	g = thicker(g, fromCorner(vec2(viewSize.x - px.x, px.y), 1.0, late, reach));
-	g = thicker(g, fromCorner(vec2(px.x, viewSize.y - px.y), 2.0, late, reach));
-	g = thicker(g, fromCorner(viewSize - px, 3.0, late, reach));
+	vec3 g = fromEdge(px.x, viewSize.x, px.y, 0.0, late, reach);
+	g = first(g, fromEdge(px.x, viewSize.x, viewSize.y - px.y, 1.0, late, reach));
+	g = first(g, fromEdge(px.y, viewSize.y, px.x, 2.0, late, reach));
+	g = first(g, fromEdge(px.y, viewSize.y, viewSize.x - px.x, 3.0, late, reach));
+	g = first(g, fromCorner(px, 0.0, late, reach));
+	g = first(g, fromCorner(vec2(viewSize.x - px.x, px.y), 1.0, late, reach));
+	g = first(g, fromCorner(vec2(px.x, viewSize.y - px.y), 2.0, late, reach));
+	g = first(g, fromCorner(viewSize - px, 3.0, late, reach));
 	float thick = g.x;
 
 	// the white edge where the pane is coldest, broken up by grain
@@ -143,14 +145,14 @@ void main() {
 	float side = dot(f, l) / (0.5 * length(viewSize));
 	vec3 white = mix(color.rgb, vec3(1.0), 0.55);
 	float relief = clamp(dot(slope, -l) * 1.6, -0.25, 0.35);        // the side of a vein facing the light catches it
-	float lift = clamp(0.16 + 0.70 * thick * thick + 0.10 * side + relief, 0.0, 1.0);
+	float lift = clamp(0.30 + 0.75 * thick + 0.10 * side + relief, 0.0, 1.0);
 	vec3 col = mix(behind, white, lift);
 	// now and then a crystal face throws the light straight back
 	float turn = atan(l.y, l.x) / 6.2831853;
 	float glint = pow(0.5 + 0.5 * cos(6.2831853 * (g.y - turn)), 40.0) * smoothstep(0.45, 0.9, thick) * step(0.72, noise2(px / (3.0 * iceScale) + 7.0));
 	col = mix(col, vec3(1.0), glint * 0.9);
 
-	float alpha = clamp(thick * (0.42 + 0.54 * thick) + glint * 0.3, 0.0, 1.0);
+	float alpha = clamp(1.55 * thick / (0.55 + thick) + glint * 0.3, 0.0, 0.97);
 	// the rim and the mist lie under the fronds
 	float under = 1.0 - (1.0 - rim * 0.75) * (1.0 - mist);
 	vec3 underColor = mix(mix(behind, white, 0.35), white, rim);

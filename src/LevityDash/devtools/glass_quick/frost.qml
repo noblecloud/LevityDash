@@ -33,7 +33,7 @@ Item {
 			rainFreeze: 4.0
 			Column {
 				anchors.centerIn: parent
-				Text { anchors.horizontalCenter: parent.horizontalCenter; color: "white"; font.pixelSize: parent.parent.height * 0.26; text: (index * 3 - 7) + "°" }
+				Text { anchors.horizontalCenter: parent.horizontalCenter; color: "white"; font.pixelSize: parent.parent.height * 0.26; text: [-2, -6, -12, -18][index % 4] + "°" }
 				Text { anchors.horizontalCenter: parent.horizontalCenter; color: "#e0ffffff"; font.pixelSize: parent.parent.height * 0.08; text: "Feels like" }
 			}
 		}

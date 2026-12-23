@@ -59,9 +59,12 @@ float rainLayer(vec2 p, vec2 cell, float speed, vec2 len, float halfWidth, float
 	return across * profile * step(h.x, density) * (0.35 + 0.65 * g.z * g.z);
 }
 
-// One depth of snow: a flake per cell that sways on its own. `soft` is an out-of-focus disc; otherwise a baked irregular flake.
+// One depth of snow: a flake per cell that sways on its own. Its shape is baked; scaled up it is the soft blur of a flake too near to be sharp.
 // Returns coverage, and in `tone` how much of the light this flake catches.
-float snowLayer(vec2 p, float cell, vec2 speed, vec2 radius, float sway, float density, float soft, float layer, out float tone) {
+// The grid is turned by `lean` (its sine), a little differently per depth, so its columns never line up with the screen or each other.
+float snowLayer(vec2 p, float cell, vec2 speed, vec2 radius, float sway, float density, float layer, float lean, out float tone) {
+	float upright = sqrt(1.0 - lean * lean);
+	p = vec2(p.x * upright - p.y * lean, p.y * upright + p.x * lean);
 	p.x -= time * speed.x;
 	float col = floor(p.x / cell);
 	vec4 c = hash4(vec2(col, layer * 23.0 + seed + 5.0));
@@ -76,16 +79,11 @@ float snowLayer(vec2 p, float cell, vec2 speed, vec2 radius, float sway, float d
 	vec2 centre = vec2(r + a + h.z * room + a * sin(turn), r + h.w * max(0.0, cell - 2.0 * r));
 	vec2 d = (vec2(fract(p.x / cell), fract(y / cell)) * cell - centre) / r;
 	float shape;
-	if (soft > 0.5) {
-		float q = length(d);
-		shape = (1.0 - smoothstep(0.45, 1.0, q)) * (0.8 + 0.2 * smoothstep(0.2, 0.7, q));
-	} else {
-		float variant = floor(g.w * 15.999);
-		vec2 uv = clamp(d * 0.5 + 0.5, 0.0, 1.0);
-		if (h.z > 0.5) uv.x = 1.0 - uv.x;
-		shape = texture(atlas, (vec2(mod(variant, 8.0), floor(variant / 8.0)) + uv) * vec2(0.125, 0.5)).r
-			* (1.0 - step(1.0, max(abs(d.x), abs(d.y))));
-	}
+	float variant = floor(g.w * 15.999);
+	vec2 uv = clamp(d * 0.5 + 0.5, 0.0, 1.0);
+	if (h.z > 0.5) uv.x = 1.0 - uv.x;
+	shape = texture(atlas, (vec2(mod(variant, 8.0), floor(variant / 8.0)) + uv) * vec2(0.125, 0.5)).r
+		* (1.0 - step(1.0, max(abs(d.x), abs(d.y))));
 	tone = g.w;
 	return shape * step(h.x, density) * (0.45 + 0.55 * fract(g.w * 7.0));
 }
@@ -103,12 +101,12 @@ void main() {
 	float down = clamp(p.y / viewSize.y, 0.0, 1.0);
 	// The sky's light, never plain white: a drop or flake is a greyer thing than a bright cloud and a lighter one than a blue or
 	// dark sky. At night it has less light to catch.
-	vec3 lit = mix(color.rgb, vec3(dot(color.rgb, vec3(0.2126, 0.7152, 0.0722))), 0.25) * mix(1.0, 0.72, night);
+	vec3 lit = mix(color.rgb, vec3(dot(color.rgb, vec3(0.2126, 0.7152, 0.0722))), 0.25) * mix(1.0, 0.84, night);
 	float gust = gustAt(vec2(p.x / 2600.0 - time * (0.008 + 0.022 * wind), p.y / 2200.0 - time * 0.012));   // wide: a steep warp would smear flakes
 	float sheet = gustAt(vec2((p.x - p.y * wind * 0.4) / 900.0 - time * (0.07 + 0.25 * wind), p.y / 1900.0 + 0.37));
 	// by day part of what falls is darker than the sky (grey against a white cloud), the rest lighter (against blue)
 	float sunny = 1.0 - night;
-	vec3 shade = lit * mix(vec3(1.0), vec3(0.60, 0.65, 0.73), sunny);
+	vec3 shade = lit * mix(vec3(1.0), vec3(0.64, 0.67, 0.71), sunny);
 	float gain = mix(1.0, 1.25, sunny);
 	vec3 speck = mix(shade, lit, 0.2);              // a flake is never as dark as a drop
 	float tone;
@@ -118,28 +116,28 @@ void main() {
 	float white = I * S;
 
 	// the veil first: what is too far to see one by one, thicker toward the bottom
-	float veil = smoothstep(0.35, 1.0, I) * (0.07 + 0.17 * down * down + 0.13 * S) * (1.0 + 1.1 * gust + 0.7 * sheet * (1.0 - S));
+	float veil = smoothstep(0.35, 1.0, I) * (0.10 + 0.30 * down * down + 0.13 * S) * (1.0 + 1.1 * gust + 1.6 * sheet * (1.0 - S));
 	lay(sum, lit * mix(0.80, 0.92, S) * mix(1.0, 0.9, sunny), veil * mix(0.85, 1.0, S) * mix(1.0, 0.6, night));
 
 	if (wet > 0.0) {
 		float slant = wind * 0.34 + gust * 0.05;
 		vec2 q = vec2(p.x - p.y * slant + gust * 10.0, p.y);
 		float heavy = smoothstep(0.55, 1.0, I);
-		float dense = 1.0 + heavy * 1.5 * sheet;
+		float dense = 1.0 + heavy * (0.35 + 1.5 * sheet);
 		float gusting = 1.0 + heavy * 1.3 * sheet;      // sheets drifting across
 		float n = sqrt(wet) * sqrt(1.0 - S);
 		float share = mix(wet, n, 0.3);
 		float far = rainLayer(q, vec2(8.0, 66.0), 430.0, vec2(14.0, 36.0), 0.9, (0.05 + 0.90 * share * share) * dense * step(0.001, wet), 1.0, tone);
 		lay(sum, mix(lit * 0.86, shade, sunny * step(tone, 0.65)), far * (0.36 + 0.30 * I) * gusting * gain);
-		if (quality >= 2.0) {
+		if (quality >= 1.0) {
 			float far2 = rainLayer(q + vec2(371.0, 0.0), vec2(13.0, 118.0), 610.0, vec2(20.0, 52.0), 0.9, (0.03 + 0.80 * share * share) * dense, 2.0, tone);
 			lay(sum, mix(lit * 0.93, shade, sunny * step(tone, 0.5)), far2 * 0.55 * gusting * gain);
 		}
 		float mid = rainLayer(q, vec2(27.0, 250.0), 960.0, vec2(46.0, 120.0), 1.1, (0.04 + 0.70 * share) * dense * step(0.001, wet), 3.0, tone);
 		lay(sum, mix(lit, shade, sunny * step(tone, 0.35)), mid * (0.62 + 0.08 * night) * gusting * gain);
-		if (quality >= 1.0) {
+		if (quality >= 1.0 && I > 0.3) {
 			float near = rainLayer(vec2(q.x - p.y * wind * 0.04, q.y), vec2(86.0, 560.0), 1750.0, vec2(130.0, 320.0), 2.8, 0.04 + 0.55 * share, 4.0, tone);
-			lay(sum, lit, near * (0.36 + 0.06 * night) * gain);
+			lay(sum, lit, near * (0.30 + 0.14 * heavy) * gain);
 		}
 	}
 
@@ -147,17 +145,19 @@ void main() {
 		float n = white * (1.0 + 0.9 * smoothstep(0.55, 1.0, I) * sheet);
 		vec2 q = p + vec2(gust * 40.0, gust * 12.0);
 		float blow = wind * 1.0;
-		float far = snowLayer(q, 13.0, vec2(52.0 * blow, 26.0), vec2(0.9, 2.1), 3.0, 0.03 + 0.55 * n * n + 0.12 * n, 0.0, 1.0, tone);
-		lay(sum, mix(lit * (0.76 + 0.16 * tone), speck, sunny * step(tone, 0.45)), far * 1.1 * gain);
-		if (quality >= 2.0) {
-			float far2 = snowLayer(q + vec2(613.0, 0.0), 27.0, vec2(68.0 * blow, 40.0), vec2(1.6, 3.6), 5.0, 0.70 * n * n + 0.05 * n, 0.0, 2.0, tone);
-			lay(sum, mix(lit * (0.80 + 0.16 * tone), speck, sunny * step(tone, 0.45)), far2 * 0.9 * gain);
-		}
-		float mid = snowLayer(p + vec2(gust * 60.0, gust * 18.0), 42.0, vec2(115.0 * blow, 64.0), vec2(3.2, 9.5), 12.0, 0.02 + 0.78 * n, 0.0, 3.0, tone);
-		lay(sum, mix(lit * (0.82 + 0.18 * tone), speck, sunny * step(tone, 0.4)), mid * 0.92 * gain);
+		// a flake against bright cloud is a shade greyer than it, never a dark speck, and there is less of it to see
+		vec3 dull = mix(speck, lit, 0.55);
+		float far = snowLayer(q, 17.0, vec2(52.0 * blow, 26.0), vec2(0.9, 2.3), 2.0, 0.04 + 0.60 * n * n + 0.10 * n, 1.0, 0.30, tone);
+		lay(sum, mix(lit * (0.76 + 0.16 * tone), dull, sunny * step(tone, 0.45)), far * 1.1 * gain);
 		if (quality >= 1.0) {
-			float near = snowLayer(p + vec2(gust * 80.0, 0.0), 205.0, vec2(260.0 * blow, 150.0), vec2(11.0, 34.0), 34.0, 0.05 + 0.55 * n, 1.0, 4.0, tone);
-			lay(sum, mix(lit, speck, sunny * step(tone, 0.3)), near * 0.40 * gain);
+			float far2 = snowLayer(q + vec2(613.0, 0.0), 27.0, vec2(74.0 * blow, 40.0), vec2(1.5, 3.8), 4.0, 0.62 * n * n + 0.14 * n, 2.0, -0.21, tone);
+			lay(sum, mix(lit * (0.80 + 0.16 * tone), dull, sunny * step(tone, 0.45)), far2 * gain);
+		}
+		float mid = snowLayer(p + vec2(gust * 60.0, gust * 18.0), 40.0, vec2(115.0 * blow, 66.0), vec2(3.4, 9.5), 9.0, 0.03 + 0.85 * n, 3.0, 0.12, tone);
+		lay(sum, mix(lit * (0.84 + 0.16 * tone), dull, sunny * step(tone, 0.35)), mid * 0.95 * gain);
+		if (quality >= 1.0) {
+			float near = snowLayer(p + vec2(gust * 80.0, 0.0), 230.0, vec2(260.0 * blow, 165.0), vec2(14.0, 46.0), 34.0, 0.04 + 0.60 * n, 4.0, -0.08, tone);
+			lay(sum, lit * (0.90 + 0.10 * tone), near * mix(0.30, 0.40, sunny));
 		}
 	}
 

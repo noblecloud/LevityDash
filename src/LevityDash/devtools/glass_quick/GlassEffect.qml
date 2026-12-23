@@ -50,12 +50,14 @@ Item {
 	property real iceSeed: rainSeed          // which ice: cards with different seeds do not look alike
 	property real iceScale: 1.0              // size of the fronds, 1 for a card of about 200 px on the short side
 
+	property bool keep: false                // keep the finished pane as a picture although it is dry: for when the window redraws anyway (Precipitation.qml)
+
 	visible: root.backdropItem !== null && root.width > 0 && root.height > 0
 
 	Item {
 		id: picture
 		anchors.fill: parent
-		layer.enabled: root.rain > 0 || root.ice > 0
+		layer.enabled: root.keep || root.rain > 0 || root.ice > 0
 		layer.smooth: true
 
 		GlassPane {
