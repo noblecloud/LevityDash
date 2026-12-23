@@ -16,7 +16,7 @@ RUST = Path(skysource.__file__).parents[7] / 'tools' / 'skyrender' / 'src' / 'sk
 
 def test_engine_defaults_change_nothing():
 	options = skywire.engineOptions({}, {})
-	assert options == {'sky-engine': 'python', 'engine-nice': 15, 'engine-reproject': 0, 'engine-reproject-blend': 0.25, 'engine-bake-slices': 12, 'engine-chunks': 1, 'engine-piece-ms': 0.0, 'engine-yield-ratio': 0.0, 'engine-yield-ms': 0.0, 'engine-log': False, 'cloud-quality': 'high', 'cloud-clumps': 1.5, 'cloud-natural': 0.0, 'cloud-form': 0.0, 'cloud-form-size': 7.0, 'cloud-puff': 11.0, 'cloud-texture': 0.6, 'cloud-side': False, 'cloud-side-smooth': 0.5, 'cloud-side-quality': 'light'}
+	assert options == {'sky-engine': 'python', 'engine-nice': 15, 'engine-reproject': 0, 'engine-reproject-blend': 0.25, 'engine-bake-slices': 12, 'engine-chunks': 1, 'engine-piece-ms': 0.0, 'engine-yield-ratio': 0.0, 'engine-yield-ms': 0.0, 'engine-log': False, 'cloud-quality': 'high', 'cloud-clumps': 1.5, 'cloud-natural': 0.0, 'cloud-form': 0.0, 'cloud-form-size': 7.0, 'cloud-puff': 11.0, 'cloud-texture': 0.6, 'cloud-side': False, 'cloud-side-smooth': 0.5, 'cloud-side-edge': 0.8, 'cloud-side-quality': 'light'}
 	assert skywire.engineEnv({}, {}) == {}, 'no setting in the file: the child is started exactly as before'
 	assert skywire.serviceCommand('gl', 0, 'python')[0:2] != ['wgpu']
 
@@ -211,6 +211,8 @@ def test_the_side_view_settings_reach_the_child():
 	assert skywire.engineEnv(sky, {}) == {'LEVITY_CLOUD_SIDE': '1', 'LEVITY_CLOUD_SIDE_SMOOTH': '1.0'}
 	assert skywire.engineEnv(dict(sky, **{'cloud-side-quality': 'Full'}), {})['LEVITY_CLOUD_SIDE_QUALITY'] == 'full'
 	assert skywire.engineOptions({'cloud-side-quality': 'best'}, {})['cloud-side-quality'] == 'light', 'an unknown value gives the default'
+	assert skywire.engineOptions({'cloud-side-edge': 4}, {})['cloud-side-edge'] == 1.0
+	assert 'LEVITY_CLOUD_SIDE_EDGE' in (RUST.parent / 'bin' / 'skyserve.rs').read_text()
 	assert 'LEVITY_CLOUD_SIDE_QUALITY' in (RUST.parent / 'bin' / 'skyserve.rs').read_text()
 	assert 'LEVITY_CLOUD_SIDE_SMOOTH' in (RUST.parent / 'bin' / 'skyserve.rs').read_text()
 
