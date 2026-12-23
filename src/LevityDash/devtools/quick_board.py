@@ -239,7 +239,7 @@ def main() -> int:
 		print('after window.resize: window', window.width(), window.height(), 'view', window.view.viewport().width(), window.view.viewport().height(), 'quick', board.quick.width(), board.quick.height(), flush=True)
 		board.quick.resize(nw, nh)
 		pump(app, args.seconds)
-		print('RESIZED quick', board.quick.width(), board.quick.height(), 'view', window.view.viewport().width(), window.view.viewport().height(), flush=True)
+		print('RESIZED quick', board.quick.width(), board.quick.height(), 'view', window.view.viewport().width(), window.view.viewport().height(), 'window', window.width(), window.height(), 'visibility', board.quick.visibility(), 'screen', board.quick.screen().availableGeometry().getRect(), flush=True)
 	if os.environ.get('LEVITY_TEXT_DIAG'):
 		from LevityDash.lib.ui.frontends.PySide.Modules.Displays.Text import Text
 		for it, rec in board._text.items():
@@ -265,6 +265,35 @@ def main() -> int:
 			QApplication.sendEvent(board.quick, QMouseEvent(kind, pos, board.quick.mapToGlobal(pos.toPoint()), Qt.MouseButton.LeftButton, buttons, Qt.KeyboardModifier.NoModifier))
 			pump(app, 0.2)
 		print('input forwarded to the view:', seen)
+	if os.environ.get('LEVITY_VERIFY_LOOP'):
+		# flush what is pending, then compare at once (no event pumping in between): a difference is a place the board did not repaint
+		end = time.monotonic() + float(os.environ['LEVITY_VERIFY_LOOP'])
+		n = 0
+		from PySide6.QtWidgets import QApplication as _QA
+		while time.monotonic() < end:
+			if os.environ.get('LEVITY_VERIFY_CHURN') and n % 2 == 0:
+				# values that change, as live data does: every text with a change animation takes other digits
+				import random
+				from LevityDash.lib.ui.frontends.PySide.Modules.Displays.Text import Text
+				changed = 0
+				for it in list(scene.items()):
+					if isinstance(it, Text) and it.isVisible() and it._effectiveChange() is not None:
+						t = it.text
+						if isinstance(t, str) and any(c.isdigit() for c in t):
+							try:
+								it.text = ''.join(str(random.randint(0, 9)) if c.isdigit() else c for c in t)
+								changed += 1
+							except Exception as e:   # noqa: BLE001
+								print('churn failed', type(e).__name__, e)
+								break
+				print('CHURN', changed, flush=True)
+			pump(app, 1.0)
+			board._sync()
+			bad = [b for b in board.verify() if b[0] > 0 and b[1] > 0 and b[4] > 40]
+			n += 1
+			print('LOOP', n, len(bad), bad[:12], flush=True)
+			if bad and os.environ.get('LEVITY_VERIFY_DUMP'):
+				pass
 	if os.environ.get('LEVITY_VERIFY'):
 		bad = board.verify()
 		print('VERIFY', len(bad), 'cells differ from a fresh paint:', bad[:30], flush=True)
@@ -296,6 +325,37 @@ def main() -> int:
 		panel = rows[-1]['_border'].parentItem()
 		panel.setPos(panel.pos().x() + float(os.environ['LEVITY_SHIFT_LAST']), panel.pos().y())
 		pump(app, 2.0)
+	if os.environ.get('LEVITY_FREEZE_BAND'):
+		for it in list(scene.items()):
+			if type(it).__name__ == 'Band':
+				for name in ('_dwellTimer', '_preTimer', '_frameTimer', '_swipeTimer'):
+					getattr(it, name).stop()
+		pump(app, 3.0)
+		board._sync()
+		pump(app, 1.0)
+	if os.environ.get('LEVITY_RECAPTURE'):
+		shot0 = board.quick.grabWindow()
+		shot0.save(str(out / 'before-recapture.png'))
+		for e in board._effects.values():
+			e.dirty = True
+		board._allDirty = True
+		board.update()
+		pump(app, 3.0)
+	if os.environ.get('LEVITY_REF_PNG'):
+		# the same board by the old route: the scene painted whole, cards and all (the capture effects off, so cards paint their content)
+		for e in list(board._effects.values()):
+			e.target.setGraphicsEffect(None)
+		pump(app, 0.5)
+		from PySide6.QtGui import QImage as _QI, QPainter as _QP
+		vp = window.view.viewport().rect()
+		ratio = max(1.0, window.view.devicePixelRatioF())
+		ref = _QI(round(vp.width() * ratio), round(vp.height() * ratio), _QI.Format.Format_ARGB32_Premultiplied)
+		ref.setDevicePixelRatio(ratio)
+		ref.fill(0)
+		pp = _QP(ref)
+		window.view.render(pp) if False else scene.render(pp)
+		pp.end()
+		ref.save(os.environ['LEVITY_REF_PNG'])
 	shot = board.quick.grabWindow()
 	shot.save(str(out / 'quick.png'))
 	print('quick window', shot.width(), 'x', shot.height(), 'tiles', len(board._tiles), 'faces', len(board._faces), 'cards', len(board.cardRows.rows))

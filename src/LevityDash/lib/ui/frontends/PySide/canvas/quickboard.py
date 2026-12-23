@@ -500,7 +500,13 @@ class QuickBoard(QuickGlassLayer):
 		if geometry.size().isEmpty() or geometry == self.quick.geometry() or geometry.size() == getattr(self, '_hostSize', None):
 			return   # (the window is a little taller than the Quick one by its chrome: that is hostResized's own doing)
 		_Log.limited('follow', f'quick window follows the board window: {self.quick.geometry().getRect()} -> {geometry.getRect()}')
-		self.quick.setGeometry(self._onScreen(geometry))
+		placed = self._onScreen(geometry)
+		self.quick.setGeometry(placed)
+		if placed.size() != geometry.size():
+			# the screen is smaller than the board window: the board is laid out for the size that fits, not the one it asked for
+			# (lev: a view 873 high under a Quick window 762 high, the lower cards off the bottom)
+			_Log.limited('clamp', f'board window {geometry.width()}x{geometry.height()} does not fit the screen: resized to {placed.width()}x{placed.height()}')
+			self.window.resize(placed.size())
 
 	def _onScreen(self, geometry: QRect) -> QRect:
 		"""The board window's saved place can put the Quick window's right or bottom edge off the screen (lev: 1440 wide at x=247)."""
@@ -524,6 +530,25 @@ class QuickBoard(QuickGlassLayer):
 		self.window.setAttribute(Qt.WidgetAttribute.WA_DontShowOnScreen, True)
 		self.window.hide()
 		self.hostResized(self.quick.size())
+		every = os.environ.get('LEVITY_QUICK_BOARD_VERIFY')
+		if every:
+			# a self-check for a display: every N seconds the retained tiles are compared with one fresh paint and the cells that
+			# differ are logged (the interior only), then everything is painted again. A cell that is wrong before the repaint was
+			# stale (a change the board never saw); one that is wrong after it is drawn wrong by the item itself.
+			self._verifyTimer = QTimer(self)
+			self._verifyTimer.timeout.connect(self._selfCheck)
+			self._verifyTimer.start(max(5, int(float(every))) * 1000)
+
+	def _selfCheck(self) -> None:
+		try:
+			bad = [b for b in self.verify() if b[0] > 0 and b[1] > 0 and b[4] > 40]
+			_Log.write(f'self-check: {len(bad)} cells stale {bad[:24]}')
+			self._allDirty = True
+			for effect in list(self._effects.values()):
+				effect.dirty = True
+			self.update()
+		except Exception as e:   # noqa: BLE001
+			_Log.write(f'self-check failed: {type(e).__name__} {e}')
 
 	def isFullScreen(self) -> bool:
 		return self.quick.visibility() == QQuickView.Visibility.FullScreen or getattr(self, '_covering', False)
@@ -558,6 +583,27 @@ class QuickBoard(QuickGlassLayer):
 		self._allDirty = True
 		self.placeGround()
 		self.update()
+		# the hidden window is laid out after this returns, and the dashboard reflows after that (the band, the cards' content):
+		# look again that the view is the Quick window's size, and paint everything once more when the layout has settled
+		for delay in (250, 1500, 4000):
+			QTimer.singleShot(delay, self._fit)
+
+	def _fit(self) -> None:
+		try:
+			size = self.quick.size()
+			vp = self.view.viewport().size()
+			if size.isEmpty() or self.isFullScreen():
+				pass
+			elif vp.width() != size.width() or vp.height() != size.height():
+				_Log.limited('fit', f'view {vp.width()}x{vp.height()} is not the Quick window {size.width()}x{size.height()}: window resized again')
+				self.window.resize(size.width() + size.width() - vp.width(), size.height() + size.height() - vp.height())
+				self._hostSize = self.window.size()
+			self._allDirty = True
+			for effect in list(self._effects.values()):
+				effect.dirty = True
+			self.update()
+		except RuntimeError:
+			pass
 
 	# -- tiles --
 
