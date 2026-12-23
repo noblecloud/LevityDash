@@ -7,6 +7,7 @@ ShaderEffect {
 	property string baked: "baked/ice"
 	property real frost: 0.6                // 0 clear .. 1 white all over
 	property real bend: 0.050
+	property vector2d deep: Qt.vector2d(0.048, -0.088)      // how far, and which way on the screen, the back of the block lies: up and to the right shows its top and right side
 	property color edgeColour: "#e4f4ff"
 	property real edge: 0.85
 	property vector4d edgeLight: Qt.vector4d(edgeColour.r, edgeColour.g, edgeColour.b, edge)

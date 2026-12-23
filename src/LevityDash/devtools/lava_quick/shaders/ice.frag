@@ -9,6 +9,7 @@ layout(std140, binding = 0) uniform buf {
 	float qt_Opacity;
 	float frost;      // 0..1, how far the frost has crept in
 	float bend;       // how strongly the ice bends what is behind
+	vec2 deep;        // from the front of the block to its back, in field units on the screen (0, 0 = flat)
 	vec4 edgeLight;   // colour (sRGB) and strength of the light that wraps round every silhouette
 };
 layout(binding = 1) uniform sampler2D ground;
@@ -21,6 +22,12 @@ const vec2 FIELD = vec2(2.5, 1.7);
 vec3 crystals(vec2 uv) { return texture(rime, (fract(uv) * 512.0 + 8.0) / 528.0).rgb; }    // feathers, grain, cracks
 vec3 upper(sampler2D t, vec2 uv) { return texture(t, vec2(uv.x, clamp(uv.y, 0.002, 0.998) * 0.5)).rgb; }
 vec3 lower(sampler2D t, vec2 uv) { return texture(t, vec2(uv.x, clamp(uv.y, 0.002, 0.998) * 0.5 + 0.5)).rgb; }
+
+float away(vec2 at) { return (upper(shape, at / FIELD).g - 0.5) * 0.16; }                  // distance to the outline, inside < 0
+vec2 facing(vec2 at) {                                                                    // which way the outline faces there, y up
+	vec2 v = vec2(upper(shape, at / FIELD).b, lower(shape, at / FIELD).r) * 2.0 - 1.0;
+	return v / max(length(v), 1e-3);
+}
 
 void main() {
 	vec2 uv = qt_TexCoord0, at = uv * FIELD;
@@ -36,6 +43,34 @@ void main() {
 	vec3 behind = texture(ground, uv).rgb;
 	float shadow = upper(light, uv - vec2(0.020, 0.034) / FIELD).b;
 	vec3 back = behind * mix(vec3(1.0), vec3(0.50, 0.58, 0.72), clamp(shadow * 1.25, 0.0, 1.0));
+	float size = length(deep);
+	float px = max(fwidth(at.y), 1e-5);
+
+	// The block goes back from the front face. Beside the face we look at its walls: walk back until the outline, moved along, covers this point.
+	if (cover < 1.0 && size > 0.001) {
+		float s = 0.0, least = 1.0;
+		for (int i = 0; i < 32; i++) {
+			float gap = away(at - deep * s);
+			least = min(least, gap);
+			if (gap < 0.0006 || s >= 1.0) break;
+			s = min(s + max(gap * 0.9, 0.0012) / size, 1.0);
+		}
+		float hit = 1.0 - smoothstep(0.0, 1.5 * px, least);
+		if (hit > 0.0) {
+			vec2 q = at - deep * s, side = facing(q);
+			vec2 skin = q + vec2(side.x, -side.y) * s * size * 1.4;                      // along the outline, and back
+			vec3 mark = crystals(skin * 1.35 + 0.3);
+			float cloudy = (crystals(q * 0.42 + 0.13).r - 0.5) * 6.2;
+			float up = side.y;
+			vec3 wallColour = mix(vec3(0.010, 0.170, 0.360), vec3(0.200, 0.500, 0.760), clamp(0.40 + 0.55 * up + 0.10 * (mark.r - 0.5) * 6.2, 0.0, 1.0));
+			wallColour = mix(wallColour, texture(ground, uv + side * vec2(1.0, -1.0) * 0.012).rgb, 0.18);
+			float white = smoothstep(0.30, 0.95, 0.62 * up + 0.34 * cloudy + 0.24 * (mark.r - 0.5) * 6.2 + (frost - 0.5) * 1.4);
+			wallColour = mix(wallColour, mix(vec3(0.46, 0.60, 0.78), vec3(0.90, 0.95, 1.0), clamp(0.55 + 0.45 * up, 0.0, 1.0)), white * 0.92);
+			wallColour *= 1.0 - 0.34 * s;                                                    // less light reaches the back
+			wallColour += vec3(0.42, 0.60, 0.70) * (smoothstep(0.86, 0.98, s) * 0.45);       // the far edge catches it again
+			back = mix(back, wallColour, hit);
+		}
+	}
 	if (cover <= 0.0) { fragColor = vec4(back, 1.0) * qt_Opacity; return; }
 
 	// The surface is not machined: slow waves all over, crystals where it is frosted.
@@ -63,10 +98,25 @@ void main() {
 	seen /= 6.0;
 
 	// Blue comes from depth: red goes first, then green. Clear parts are deepest, cloudy ones glow with the light caught in them.
-	float deep = clamp(h / 0.12, 0.0, 1.0);
-	vec3 through = seen * exp(-deep * vec3(1.2, 0.30, 0.02));
+	float thick = clamp(h / 0.12, 0.0, 1.0);
+	// Looking in through the front, the far left and lower walls show from the inside: the way back is short there and more light comes through.
+	float s = 0.0;
+	if (size > 0.001) {
+		vec2 from = at - n.xy * vec2(1.0, -1.0) * bend * 0.5;
+		for (int i = 0; i < 16; i++) {
+			float gap = -away(from - deep * 0.80 * s);
+			if (gap < 0.0008 || s >= 1.0) break;
+			s = min(s + max(gap * 0.85, 0.004) / (size * 0.80), 1.0);
+		}
+	} else s = 1.0;
+	float inside = 1.0 - s;                                 // 0 where we look at the back, towards 1 at the walls
+	float corner = smoothstep(0.72, 0.96, s) * (1.0 - smoothstep(0.96, 1.0, s));     // the edge where they meet
+	vec3 through = seen * exp(-thick * (0.45 + 0.55 * s) * vec3(1.2, 0.30, 0.02));
 	vec3 core = mix(vec3(0.015, 0.370, 0.660), vec3(0.440, 0.700, 0.900), smoothstep(-0.8, 1.0, -(crystals(at * 0.31 + 0.6).r - 0.5) * 5.0 + 0.7 * thin));
-	vec3 ice = mix(through, core, 0.44 + 0.30 * deep);
+	vec3 ice = mix(through, core, 0.44 + 0.30 * thick * (0.5 + 0.5 * s));
+	ice = mix(ice, vec3(0.36, 0.64, 0.86), smoothstep(0.0, 0.7, inside) * 0.42);
+	ice += vec3(0.07, 0.11, 0.13) * corner;
+	ice *= mix(1.0, 0.88, smoothstep(0.96, 1.0, s));
 	ice += vec3(0.14, 0.15, 0.12) * thin;
 	ice *= 1.0 - 0.22 * smoothstep(0.35, 0.05, wall) * (1.0 - thin) + 0.10 * smoothstep(0.2, 0.6, wall);
 
