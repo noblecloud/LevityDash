@@ -8,7 +8,7 @@ from LevityDash.lib.ui.precipitation import fromWeather
 
 def test_dry_is_nothing():
 	for rate in (None, 0, 0.01, float('nan'), -1):
-		assert fromWeather(rate, tempC=-5, windSpeed=8, windDirection=90) == (0, 0, 0)
+		assert fromWeather(rate, tempC=-5, windSpeed=8, windDirection=90)[:3] == (0, 0, 0)
 
 
 def test_amount_grows_with_the_rate_and_tops_out():

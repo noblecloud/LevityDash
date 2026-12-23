@@ -10,6 +10,7 @@ Item {
 
 	property real amount: 0.0                 // 0 none .. 1 a downpour or a heavy fall
 	property real snow: 0.0                   // share of it that is snow; between, sleet
+	property real dry: 0.35                   // 0 wet snow near freezing, fat clumps .. 1 dry snow in hard frost, smaller and looser
 	property real wind: 0.0                   // -1 blowing to the left .. 1 to the right
 	property color color: "#ffffff"           // the sky's light
 	property real night: 0.0                  // 0 day .. 1 night
@@ -44,13 +45,17 @@ Item {
 				anchors.fill: parent
 				// Drawn small and scaled up on a dense screen: everything here is soft or moving, and it is a quarter of the pixels.
 				layer.enabled: root.quality < 2 && Screen.devicePixelRatio > 1
-				layer.textureSize: Qt.size(Math.ceil(width), Math.ceil(height))
+				// Snow has edges to see, so it gets half as many again each way.
+				readonly property real shrunk: root.snow > 0 ? Math.min(1.5, Screen.devicePixelRatio) : 1
+				property real grain: layer.enabled ? shrunk : Screen.devicePixelRatio
+				layer.textureSize: Qt.size(Math.ceil(width * shrunk), Math.ceil(height * shrunk))
 				layer.smooth: true
 				property variant atlas: atlasImage
 				property vector2d viewSize: Qt.vector2d(width, height)
 				property color color: root.color
 				property real amount: root.amount
 				property real snow: root.snow
+				property real dry: root.dry
 				property real wind: root.wind
 				property real night: root.night
 				property real quality: root.quality

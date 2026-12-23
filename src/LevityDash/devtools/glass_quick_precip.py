@@ -62,6 +62,7 @@ def main() -> int:
 	p.add_argument('--amount', type=float, default=0.6)
 	p.add_argument('--snow', type=float, default=0.0)
 	p.add_argument('--wind', type=float, default=0.25)
+	p.add_argument('--dry', type=float, default=0.35, help='0 wet snow, fat clumps .. 1 dry snow, smaller and looser')
 	p.add_argument('--sky', choices=list(LIGHT), default='overcast')
 	p.add_argument('--quality', type=int, default=1)
 	p.add_argument('--ice', type=float, default=0.0, help='frost on the cards, 0..1')
@@ -94,7 +95,7 @@ def main() -> int:
 	root = view.rootObject()
 	colour, night = LIGHT[args.sky]
 	for name, value in (('skySource', QUrl.fromLocalFile(str(sky)).toString()), ('skyColor', QColor(colour)), ('night', night),
-	                    ('amount', args.amount), ('snow', args.snow), ('wind', args.wind), ('quality', args.quality),
+	                    ('amount', args.amount), ('snow', args.snow), ('wind', args.wind), ('dry', args.dry), ('quality', args.quality),
 	                    ('ice', args.ice), ('rain', args.rain), ('keep', not args.no_keep),
 	                    ('freeze', -1.0 if args.bench else args.time), ('everyFrame', args.bench)):
 		root.setProperty(name, value)

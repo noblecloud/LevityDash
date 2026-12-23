@@ -7,6 +7,7 @@ Item {
 	property alias amount: fall.amount
 	property alias snow: fall.snow
 	property alias wind: fall.wind
+	property alias dry: fall.dry
 	property alias skyColor: fall.color
 	property alias night: fall.night
 	property alias quality: fall.quality

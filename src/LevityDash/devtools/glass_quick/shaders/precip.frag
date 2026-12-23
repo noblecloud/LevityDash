@@ -22,6 +22,8 @@ layout(std140, binding = 0) uniform buf {
 	float seed;
 	float time;
 	float drift;    // time * wind, added up as the wind changes
+	float grain;    // pixels drawn per logical px
+	float dry;      // 0 wet snow near freezing, 1 dry snow in hard frost: which kinds fall
 };
 
 layout(binding = 1) uniform sampler2D atlas;   // not `noise`: a sampler of that name binds the wrong texture
@@ -60,11 +62,13 @@ float rainLayer(vec2 p, vec2 cell, float speed, vec2 len, float halfWidth, float
 	return across * profile * step(h.x, density) * (0.35 + 0.65 * g.z * g.z);
 }
 
-// `speed` is px a second: across at full wind, and down.
-// One depth of snow: a flake per cell that sways on its own. Its shape is baked; scaled up it is the soft blur of a flake too near to be sharp.
-// Returns coverage, and in `tone` how much of the light this flake catches.
+// One depth of snow: a flake per cell that sways, turns and tips over on its own. `speed` is px a second: across at full wind, and
+// down. `soft` is how far out of focus it is, in mipmaps. Returns coverage, in `tone` how much of the light this flake catches and in
+// `relief` how the light falls on its lumps, -1 to 1.
+// What falls is one of four kinds (a row each of the atlas): fat clumps, loose clumps, long tufts and small pellets. Wet snow is
+// mostly fat clumps; the dryer it is the more it is loose, small and hard.
 // The grid is turned by `lean` (its sine), a little differently per depth, so its columns never line up with the screen or each other.
-float snowLayer(vec2 p, float cell, vec2 speed, vec2 radius, float sway, float density, float layer, float lean, out float tone) {
+float snowLayer(vec2 p, float cell, vec2 speed, vec2 radius, float sway, float density, float layer, float lean, vec2 soft, out float tone, out float relief) {
 	float upright = sqrt(1.0 - lean * lean);
 	p = vec2(p.x * upright - p.y * lean, p.y * upright + p.x * lean);
 	p.x -= drift * speed.x;
@@ -73,21 +77,34 @@ float snowLayer(vec2 p, float cell, vec2 speed, vec2 radius, float sway, float d
 	float y = p.y - time * speed.y * (0.78 + 0.44 * c.x) + c.y * 4096.0;
 	float row = mod(floor(y / cell), 509.0);
 	vec4 h = hash4(vec2(col + layer * 53.0, row + seed * 7.0));
+	tone = 0.0;
+	relief = 0.0;
+	if (h.x > density) return 0.0;      // most cells are empty and most of the rest is sky: leave before the dear part
 	vec4 g = hash4(vec2(row + layer * 37.0, col + 97.0));
-	float r = mix(radius.x, radius.y, h.y * h.y);
+	vec4 k = hash4(vec2(col + layer * 11.0 + 311.0, row + 173.0));
+	float fat = mix(0.50, 0.12, dry), loose = fat + mix(0.26, 0.34, dry), tuft = loose + mix(0.16, 0.24, dry);
+	float kind = step(fat, k.x) + step(loose, k.x) + step(tuft, k.x);
+	float r = mix(radius.x, radius.y, h.y * h.y) * (kind > 2.5 ? 0.42 : 1.0) * mix(1.0, 0.8, dry);
 	float a = min(sway * (0.4 + 0.6 * g.x), max(0.0, cell * 0.5 - r));
 	float room = max(0.0, cell - 2.0 * (r + a));
 	float turn = time * (0.5 + 1.1 * g.y) + 6.2832 * g.z;
 	vec2 centre = vec2(r + a + h.z * room + a * sin(turn), r + h.w * max(0.0, cell - 2.0 * r));
 	vec2 d = (vec2(fract(p.x / cell), fract(y / cell)) * cell - centre) / r;
-	float shape;
-	float variant = floor(g.w * 15.999);
-	vec2 uv = clamp(d * 0.5 + 0.5, 0.0, 1.0);
-	if (h.z > 0.5) uv.x = 1.0 - uv.x;
-	shape = texture(atlas, (vec2(mod(variant, 8.0), floor(variant / 8.0)) + uv) * vec2(0.125, 0.5)).r
-		* (1.0 - step(1.0, max(abs(d.x), abs(d.y))));
-	tone = g.w;
-	return shape * step(h.x, density) * (0.45 + 0.55 * fract(g.w * 7.0));
+	if (dot(d, d) >= 1.0) return 0.0;
+	// it leans into its own sway, turns slowly either way, and tips so that now and then it is seen from the side
+	float spin = 6.2832 * k.y + time * (k.z - 0.5) * 0.9 + 0.35 * cos(turn);
+	vec2 cs = vec2(cos(spin), sin(spin));
+	vec2 e = vec2(d.x * cs.x + d.y * cs.y, d.y * cs.x - d.x * cs.y);
+	e.x /= 0.84 + 0.16 * cos(turn * 0.7 + 6.2832 * k.w);
+	float in_ = 1.0 - smoothstep(0.72, 1.0, max(dot(d, d), dot(e, e)));   // out of focus, a flake may reach its cell's rim
+	vec2 uv = clamp(e * 0.5 + 0.5, 0.0, 1.0);
+	vec2 up = clamp(uv - vec2(0.45 * cs.x + 0.89 * cs.y, 0.89 * cs.x - 0.45 * cs.y) * 0.07, 0.0, 1.0);   // a step toward the light, above and to the left
+	vec2 at = vec2(floor(g.w * 7.999), kind);
+	float blur = max(0.0, log2(64.0 / (r * grain)) + mix(soft.x, soft.y, fract(k.w * 7.0)));   // the mipmap, worked out here: past an early return there are no derivatives
+	vec3 t = textureLod(atlas, (at + uv) * vec2(0.125, 0.25), blur).rgb;
+	relief = clamp((t.b - textureLod(atlas, (at + up) * vec2(0.125, 0.25), blur + 1.0).b) * 2.2, -0.6, 1.0) * t.r * in_;
+	tone = fract(g.w * 61.0);
+	return t.r * in_ * (0.70 + 0.30 * fract(g.w * 7.0)) * (0.55 + 0.60 * t.b);
 }
 
 // Over, premultiplied.
@@ -148,17 +165,18 @@ void main() {
 		vec2 q = p + vec2(gust * 40.0, gust * 12.0);
 		// a flake against bright cloud is a shade greyer than it, never a dark speck, and there is less of it to see
 		vec3 dull = mix(speck, lit, 0.55);
-		float far = snowLayer(q, 17.0, vec2(52.0, 26.0), vec2(0.9, 2.3), 2.0, 0.04 + 0.60 * n * n + 0.10 * n, 1.0, 0.30, tone);
-		lay(sum, mix(lit * (0.76 + 0.16 * tone), dull, sunny * step(tone, 0.45)), far * 1.1 * gain);
+		float relief;
+		float far = snowLayer(q, 22.0, vec2(52.0, 27.0), vec2(1.4, 3.8), 2.0, 0.03 + 0.50 * n * n + 0.10 * n, 1.0, 0.30, vec2(0.2), tone, relief);
+		lay(sum, mix(lit * (0.76 + 0.16 * tone), dull, sunny * step(tone, 0.45)), far * 1.2 * gain);
 		if (quality >= 1.0) {
-			float far2 = snowLayer(q + vec2(613.0, 0.0), 27.0, vec2(74.0, 40.0), vec2(1.5, 3.8), 4.0, 0.62 * n * n + 0.14 * n, 2.0, -0.21, tone);
-			lay(sum, mix(lit * (0.80 + 0.16 * tone), dull, sunny * step(tone, 0.45)), far2 * gain);
+			float far2 = snowLayer(q + vec2(613.0, 0.0), 43.0, vec2(74.0, 41.0), vec2(4.0, 11.0), 5.0, 0.66 * n * n + 0.16 * n, 2.0, -0.21, vec2(0.2, 0.6), tone, relief);
+			lay(sum, mix(lit * (0.80 + 0.16 * tone), dull, sunny * step(tone, 0.45)) * (1.0 + 0.2 * relief), far2 * 1.2 * gain);
 		}
-		float mid = snowLayer(p + vec2(gust * 60.0, gust * 18.0), 40.0, vec2(115.0, 66.0), vec2(3.4, 9.5), 9.0, 0.03 + 0.85 * n, 3.0, 0.12, tone);
-		lay(sum, mix(lit * (0.84 + 0.16 * tone), dull, sunny * step(tone, 0.35)), mid * 0.95 * gain);
+		float mid = snowLayer(p + vec2(gust * 60.0, gust * 18.0), 96.0, vec2(115.0, 68.0), vec2(11.0, 32.0), 14.0, 0.04 + 0.86 * n, 3.0, 0.12, vec2(0.1, 0.9), tone, relief);
+		lay(sum, mix(lit * (0.86 + 0.14 * tone), dull, sunny * step(tone, 0.35)) * (1.0 + 0.4 * relief), mid * 1.2 * gain);
 		if (quality >= 1.0) {
-			float near = snowLayer(p + vec2(gust * 80.0, 0.0), 230.0, vec2(260.0, 165.0), vec2(14.0, 46.0), 34.0, 0.04 + 0.60 * n, 4.0, -0.08, tone);
-			lay(sum, lit * (0.90 + 0.10 * tone), near * mix(0.30, 0.40, sunny));
+			float near = snowLayer(p + vec2(gust * 80.0, 0.0), 216.0, vec2(230.0, 125.0), vec2(28.0, 70.0), 34.0, 0.04 + 0.56 * n, 4.0, -0.08, vec2(0.3, 2.2), tone, relief);
+			lay(sum, lit * (0.90 + 0.10 * tone) * (1.0 + 0.45 * relief), near * mix(0.85, 0.95, sunny));
 		}
 	}
 

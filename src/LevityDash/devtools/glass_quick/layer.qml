@@ -16,6 +16,7 @@ Item {
 	property real precipAmount: 0
 	property real precipSnow: 0
 	property real precipWind: 0
+	property real precipDry: 0.35
 	property real precipQuality: 1
 	property color skyLight: "#ffffff"
 	property real skyNight: 0
@@ -37,7 +38,7 @@ Item {
 	}
 	Precipitation {
 		x: root.skyX; y: root.skyY; width: root.skyW; height: root.skyH
-		amount: root.precipAmount; snow: root.precipSnow; wind: root.precipWind
+		amount: root.precipAmount; snow: root.precipSnow; wind: root.precipWind; dry: root.precipDry
 		quality: root.precipQuality; color: root.skyLight; night: root.skyNight
 	}
 	Repeater {

@@ -113,7 +113,7 @@ class Setting(NamedTuple):
 
 
 def parseSetting(text: Any) -> Setting:
-	"""`off` (or nothing), `auto`, or up to three numbers: how heavy (0..1), the share that is snow (0..1) and the wind (-1..1)."""
+	"""`off` (or nothing), `auto`, or up to four numbers: how heavy (0..1), the share that is snow (0..1), the wind (-1..1) and how dry the snow is (0 fat wet clumps .. 1)."""
 	text = str(text if text is not None else '').strip().casefold()
 	if text in ('', 'off', 'none', 'false', 'no', '0'):
 		return Setting()
@@ -121,13 +121,13 @@ def parseSetting(text: Any) -> Setting:
 		return Setting(auto=True)
 	try:
 		parts = [float(p) for p in text.split(',')]
-		if not 1 <= len(parts) <= 3 or not all(math.isfinite(p) for p in parts):
+		if not 1 <= len(parts) <= 4 or not all(math.isfinite(p) for p in parts):
 			raise ValueError
 	except ValueError:
-		log.warning(f'[Sky] precipitation = {text!r} is not off, auto or up to three numbers (amount, snow, wind); it stays off')
+		log.warning(f'[Sky] precipitation = {text!r} is not off, auto or up to four numbers (amount, snow, wind, dry); it stays off')
 		return Setting()
-	amount, snow, wind = (*parts, 0.0, 0.0)[:3]
-	return Setting(fixed=precipitation.Precipitation(max(0.0, min(1.0, amount)), max(0.0, min(1.0, snow)), max(-1.0, min(1.0, wind))))
+	amount, snow, wind, dry = (*parts, *(0.0, 0.0, 0.0, 0.35)[len(parts):])
+	return Setting(fixed=precipitation.Precipitation(max(0.0, min(1.0, amount)), max(0.0, min(1.0, snow)), max(-1.0, min(1.0, wind)), max(0.0, min(1.0, dry))))
 
 
 def _option(name: str, variable: str) -> Any:

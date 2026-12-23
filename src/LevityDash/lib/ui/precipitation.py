@@ -1,7 +1,8 @@
 """The weather as the inputs of the falling rain and snow behind the board (glass_quick/Precipitation.qml). Qt-free.
 
 `fromWeather` gives `amount` (0 nothing .. 1 a downpour or a heavy fall), `snow` (the share of it that is snow, between
-for sleet) and `wind` (-1 blowing to the left of the screen .. 1 to the right).
+for sleet), `wind` (-1 blowing to the left of the screen .. 1 to the right) and `dry` (what kinds of flake: 0 wet snow in fat
+clumps .. 1 dry snow, smaller and looser).
 """
 from __future__ import annotations
 
@@ -23,6 +24,9 @@ MM_PER_CM = 10 / 7
 #: Without a snowfall figure the temperature says which it is: snow at or under the first, rain at or over the second (°C).
 ALL_SNOW, ALL_RAIN = 0.0, 2.5
 
+#: Snow at or over the first is wet and sticks together in fat clumps; at or under the second it is dry (°C).
+WET_SNOW, DRY_SNOW = -1.0, -12.0
+
 #: Wind across the screen (m/s) that slants the fall all the way.
 FULL_WIND = 12.0
 
@@ -31,6 +35,7 @@ class Precipitation(NamedTuple):
 	amount: float
 	snow: float
 	wind: float
+	dry: float = 0.35
 
 
 def _number(value) -> Optional[float]:
@@ -69,4 +74,5 @@ def fromWeather(rate: Optional[float], snowfall: Optional[float] = None, tempC: 
 	if speed is not None and direction is not None:
 		across = speed * math.sin(math.radians(direction + 180.0 - facing))   # + toward the right of the screen
 		wind = max(-1.0, min(1.0, across / FULL_WIND))
-	return Precipitation(round(amount, 3), round(share, 3), round(wind, 3))
+	dry = 0.35 if tempC is None else min(1.0, max(0.0, (WET_SNOW - tempC) / (WET_SNOW - DRY_SNOW)))
+	return Precipitation(round(amount, 3), round(share, 3), round(wind, 3), round(dry, 3))

@@ -37,7 +37,8 @@ def test_number_is_none_for_no_reading(value):
 	('0.6', weatherfeed.Setting(fixed=Precipitation(0.6, 0.0, 0.0))),
 	('0.6, 1, -0.3', weatherfeed.Setting(fixed=Precipitation(0.6, 1.0, -0.3))),
 	('7, 2, -9', weatherfeed.Setting(fixed=Precipitation(1.0, 1.0, -1.0))),
-	('heavy', weatherfeed.Setting()), ('1,2,3,4', weatherfeed.Setting()), ('nan', weatherfeed.Setting()),
+	('heavy', weatherfeed.Setting()), ('1,2,3,4,5', weatherfeed.Setting()),
+	('0.6, 1, 0, 0.9', weatherfeed.Setting(fixed=Precipitation(0.6, 1.0, 0.0, 0.9))), ('nan', weatherfeed.Setting()),
 ])
 def test_setting(text, expected):
 	assert weatherfeed.parseSetting(text) == expected
@@ -81,6 +82,7 @@ def test_auto_follows_the_weather(readings):
 	served.update(rate=1.43, snowfall=1.0, temperature=-6.0, humidity=90.0, windSpeed=6.0, windDirection=270.0)
 	now = weatherfeed.precipitationNow(weatherfeed.Setting(auto=True))
 	assert now.amount > 0.5 and now.snow == pytest.approx(1.0, abs=0.01) and now.wind == pytest.approx(-0.5, abs=0.01)
+	assert now.dry == pytest.approx(0.45, abs=0.01)
 	assert 0.1 < weatherfeed.iceAmount() < weatherfeed.AUTO_ICE_MOST
 
 
