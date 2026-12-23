@@ -1,6 +1,7 @@
 // The app's glass layer (lib/ui/frontends/PySide/canvas/glassquick.py): the ground picture, then one GlassEffect per glass card.
 // `cardRows` and `faceRows` are list models set from Python (`_Rows`), updated in place so no delegate is rebuilt per frame.
 import QtQuick
+import QtQuick.Shapes
 
 Item {
 	id: root
@@ -9,6 +10,7 @@ Item {
 	property real skyW: 1
 	property real skyH: 1
 	property int skyRev: 0
+	property bool curveText: true
 	property bool opaque: false   // the Quick board (canvas/quickboard.py) is the whole window
 	Rectangle { anchors.fill: parent; color: "black"; visible: root.opaque }
 
@@ -45,6 +47,26 @@ Item {
 			opacity: model.fopacity
 			source: model.source
 			cache: false
+		}
+	}
+	// Quick board only: the board's plain text as vector outlines (Shape, curve renderer), drawn by the GPU above the faces.
+	Repeater {
+		model: textRows
+		Item {
+			x: model.cx; y: model.cy; width: model.cw; height: model.ch
+			clip: true
+			opacity: model.alpha
+			Shape {
+				x: -parent.x; y: -parent.y
+				preferredRendererType: root.curveText ? Shape.CurveRenderer : Shape.GeometryRenderer
+				transform: Matrix4x4 { matrix: Qt.matrix4x4(model.m11, model.m21, 0, model.dx, model.m12, model.m22, 0, model.dy, 0, 0, 1, 0, 0, 0, 0, 1) }
+				ShapePath {
+					fillColor: model.color
+					strokeWidth: -1
+					fillRule: ShapePath.WindingFill
+					PathSvg { path: model.svg }
+				}
+			}
 		}
 	}
 	// Quick board only: what the board paints beyond the captured cards, as retained tiles above lens and faces (empty otherwise).

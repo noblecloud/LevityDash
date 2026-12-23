@@ -167,6 +167,8 @@ class QuickGlassLayer(QObject):
 		if self.quick.rootContext().contextProperty('tileRows') is None:
 			self.tileRows = _Rows(('id', 'tx', 'ty', 'tw', 'th', 'source'))
 			self.quick.rootContext().setContextProperty('tileRows', self.tileRows)
+			self.textRows = _Rows(('id', 'cx', 'cy', 'cw', 'ch', 'alpha', 'm11', 'm12', 'm21', 'm22', 'dx', 'dy', 'color', 'svg'))
+			self.quick.rootContext().setContextProperty('textRows', self.textRows)
 		self.quick.setResizeMode(QQuickView.ResizeMode.SizeRootObjectToView)
 		self.quick.setSource(QUrl.fromLocalFile(str(QML / self.qmlFile)))
 		self.root = self.quick.rootObject()

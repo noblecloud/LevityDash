@@ -139,6 +139,13 @@ def main() -> int:
 		window.quickGlass = board
 		board.bind()
 	pump(app, args.seconds)
+	if os.environ.get('LEVITY_TEXT_DIAG'):
+		from LevityDash.lib.ui.frontends.PySide.Modules.Displays.Text import Text
+		for it, rec in board._text.items():
+			t = str(it.text)
+			if any(k in t for k in os.environ['LEVITY_TEXT_DIAG'].split(',')):
+				par = it.parentItem()
+				print('DIAG', repr(t), type(it).__name__, 'op', it.opacity(), 'eff', it.effectiveOpacity(), 'brush', it.brush().color().getRgb(), 'fill', it.path().fillRule(), 'parent', type(par).__name__, par.opacity() if par else None, flush=True)
 	if args.app:
 		from PySide6.QtCore import QEvent, QObject, QPointF, Qt
 		from PySide6.QtGui import QMouseEvent

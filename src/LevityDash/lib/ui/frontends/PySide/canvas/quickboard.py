@@ -19,9 +19,9 @@ import os
 import time
 
 from PySide6.QtCore import QByteArray, QEvent, QPointF, QRect, QRectF, Qt
-from PySide6.QtGui import QImage, QKeyEvent, QMouseEvent, QPainter, QWheelEvent
+from PySide6.QtGui import QBrush, QImage, QKeyEvent, QMouseEvent, QPainter, QPainterPath, QPen, QWheelEvent
 from PySide6.QtQuick import QQuickImageProvider, QQuickView
-from PySide6.QtWidgets import QApplication, QGraphicsEffect
+from PySide6.QtWidgets import QApplication, QGraphicsEffect, QGraphicsItem, QGraphicsPathItem
 
 from .glassquick import QuickGlassLayer, _Capture, _Rows
 
@@ -29,6 +29,38 @@ __all__ = ['QuickBoard', 'enabled']
 
 TILE = 384   # logical px
 TILE_ROLES = ('id', 'tx', 'ty', 'tw', 'th', 'source')
+TEXT_ROLES = ('id', 'cx', 'cy', 'cw', 'ch', 'alpha', 'm11', 'm12', 'm21', 'm22', 'dx', 'dy', 'color', 'svg')
+_NO_CONTENTS = QGraphicsItem.GraphicsItemFlag.ItemHasNoContents
+_CLIPS = QGraphicsItem.GraphicsItemFlag.ItemClipsChildrenToShape
+
+
+def nativeText() -> bool:
+	"""`LEVITY_QUICK_BOARD_TEXT=1` draws the board's plain text as GPU vector outlines (Shape) instead of in the tile and face
+	pictures. Off by default: unvalidated on a real GPU (in the llvmpipe container thin strokes come out about half as strong,
+	and the curve renderer drops some counters; `LEVITY_QUICK_BOARD_SHAPE=curve` picks it, geometry is the default)."""
+	return os.environ.get('LEVITY_QUICK_BOARD_TEXT', '0').lower() not in ('', '0', 'false', 'no')
+
+
+def pathToSvg(path: QPainterPath) -> str:
+	"""A QPainterPath as an SVG path string (lines and cubic curves; every sub-path closed, as a fill does)."""
+	out, i, n, open_ = [], 0, path.elementCount(), False
+	while i < n:
+		e = path.elementAt(i)
+		if e.isMoveTo():
+			if open_:
+				out.append('Z')
+			out.append(f'M{e.x:.3f},{e.y:.3f}')
+			open_ = True
+		elif e.isLineTo():
+			out.append(f'L{e.x:.3f},{e.y:.3f}')
+		else:   # a cubic: this element and the two data elements after it
+			c1, c2 = path.elementAt(i + 1), path.elementAt(i + 2)
+			out.append(f'C{e.x:.3f},{e.y:.3f} {c1.x:.3f},{c1.y:.3f} {c2.x:.3f},{c2.y:.3f}')
+			i += 2
+		i += 1
+	if open_:
+		out.append('Z')
+	return ''.join(out)
 
 
 def enabled() -> bool:
@@ -142,10 +174,14 @@ class QuickBoard(QuickGlassLayer):
 		self._dirtyTiles: set = set()
 		self._allDirty = True
 		self._tiles: dict = {}      # (tx, ty) -> [revision, QImage]
+		self._text: dict = {}       # item -> [signature, svg]
+		self._textScan = 0.0
+		self._textDirty: set = set()
 		self._stats = {'painted': 0, 'uploaded': 0, 'ms': 0.0, 'since': time.monotonic()}
 		super().__init__(window, view)
 		self.quick.host = self
 		self.root.setProperty('opaque', True)
+		self.root.setProperty('curveText', os.environ.get('LEVITY_QUICK_BOARD_SHAPE', 'geometry') == 'curve')
 		view.scene().changed.connect(self.sceneChanged)
 
 	@staticmethod
@@ -164,6 +200,8 @@ class QuickBoard(QuickGlassLayer):
 		view = _HostView()
 		view.engine().addImageProvider('tiles', self.tileProvider)
 		view.rootContext().setContextProperty('tileRows', self.tileRows)
+		self.textRows = _Rows(TEXT_ROLES)
+		view.rootContext().setContextProperty('textRows', self.textRows)
 		return view
 
 	@staticmethod
@@ -226,6 +264,14 @@ class QuickBoard(QuickGlassLayer):
 		if os.environ.get('LEVITY_QUICK_BOARD_RECTS'):
 			for r in rects:
 				print('[quick-board] changed', [round(v) for v in r.getRect()], [type(i).__name__ + ':' + str(getattr(i, 'key', '') or getattr(i, 'name', ''))[:30] for i in self.view.scene().items(r)[:4]], flush=True)
+		if self._text:
+			for item in self._text:
+				try:
+					box = item.sceneBoundingRect()
+				except RuntimeError:
+					continue
+				if any(box.intersects(r) for r in rects):
+					self._textDirty.add(item)
 		for rect in rects:
 			area = self.view.mapFromScene(rect).boundingRect().adjusted(-2, -2, 2, 2)
 			self._markView(area)
@@ -328,8 +374,93 @@ class QuickBoard(QuickGlassLayer):
 			print(f"[quick-board] tiles painted {s['painted']} uploaded {s['uploaded']} in {s['ms']:.0f} ms over {now - s['since']:.1f} s", flush=True)
 			s.update(painted=0, uploaded=0, ms=0.0, since=now)
 
+	# -- text as vector outlines --
+
+	def scanText(self) -> None:
+		"""Adopt every plain `Text` item: solid fill, no outline, no effect of its own. The board then no longer paints it
+		(`ItemHasNoContents`: layout and everything else go on as before); Quick draws its outline instead."""
+		from LevityDash.lib.ui.frontends.PySide.Modules.Displays.Text import Text
+		scene = self.view.scene()
+		found = {}
+		for item in scene.items():
+			if not isinstance(item, Text):
+				continue
+			try:
+				if self._plain(item):
+					found[item] = True
+			except RuntimeError:
+				continue
+		for item in [i for i in self._text if i not in found]:
+			self._text.pop(item, None)
+			try:
+				item.setFlag(_NO_CONTENTS, False)
+				item.update()
+			except RuntimeError:
+				pass
+		for item in found:
+			if item not in self._text:
+				self._text[item] = [None, '']
+				item.setFlag(_NO_CONTENTS, True)
+
+	def _plain(self, item) -> bool:
+		if type(item).paint is not QGraphicsPathItem.paint:
+			return False   # paints something of its own (a watermark with sliver shading, ...): the board keeps drawing it
+		if item.path().isEmpty() or item.pen().style() != Qt.PenStyle.NoPen or item.brush().style() != Qt.BrushStyle.SolidPattern:
+			return False
+		parent = item
+		while parent is not None:
+			effect = parent.graphicsEffect()
+			if effect is not None and effect.isEnabled() and not isinstance(effect, _Capture):
+				return False
+			parent = parent.parentItem()
+		return True
+
+	def textList(self) -> list:
+		rows = []
+		vt = self.view.viewportTransform()
+		vp = QRectF(self.view.viewport().rect())
+		for item, rec in list(self._text.items()):
+			try:
+				if not item.isVisible() or not item.scene():
+					continue
+				alpha = item.effectiveOpacity()
+				if alpha <= 0.002:
+					continue
+				path = item.path()
+				sig = (path.elementCount(), path.boundingRect().getRect())
+				if rec[0] != sig or item in self._textDirty:
+					rec[0], rec[1] = sig, pathToSvg(path)
+					self._textDirty.discard(item)
+				t = item.sceneTransform() * vt
+				clip = vp
+				parent = item.parentItem()
+				while parent is not None:
+					if parent.flags() & _CLIPS:
+						clip = clip.intersected(vt.map(parent.sceneTransform().map(parent.boundingRect())).boundingRect())
+					parent = parent.parentItem()
+				if clip.isEmpty():
+					continue
+				c = item.brush().color()
+				rows.append({
+					'id': id(item), 'cx': clip.x(), 'cy': clip.y(), 'cw': clip.width(), 'ch': clip.height(), 'alpha': alpha * c.alphaF(),
+					'm11': t.m11(), 'm12': t.m12(), 'm21': t.m21(), 'm22': t.m22(), 'dx': t.dx(), 'dy': t.dy(),
+					'color': '#%02x%02x%02x' % (c.red(), c.green(), c.blue()), 'svg': rec[1],
+				})
+			except RuntimeError:
+				self._text.pop(item, None)
+		return rows
+
+	def syncText(self) -> None:
+		now = time.monotonic()
+		if now - self._textScan > 3.0:
+			self._textScan = now
+			self.scanText()
+		self.textRows.update(self.textList())
+
 	def sync(self) -> None:
 		try:
+			if nativeText():
+				self.syncText()
 			self.renderTiles()
 		except RuntimeError:
 			return
@@ -341,6 +472,12 @@ class QuickBoard(QuickGlassLayer):
 		return super().grabScene()
 
 	def close(self) -> None:
+		for item in list(self._text):
+			try:
+				item.setFlag(_NO_CONTENTS, False)
+			except RuntimeError:
+				pass
+		self._text.clear()
 		try:
 			self.view.scene().changed.disconnect(self.sceneChanged)
 		except (RuntimeError, TypeError):
