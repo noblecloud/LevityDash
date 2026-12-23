@@ -46,7 +46,7 @@ void main() {
 
 	// Frost holds on to the walls and to what faces up, and reaches in with a ragged front.
 	float wall = 1.0 - n.z;
-	float reach = wall * 0.50 + 0.26 * n.y + 0.66 * cloud + 0.20 * feather + 0.05 * grain + (frost - 0.5) * 1.6;
+	float reach = wall * 0.42 + 0.26 * n.y + 0.66 * cloud + 0.20 * feather + 0.05 * grain + (frost - 0.5) * 1.6;
 	float coat = smoothstep(0.42, 0.86, reach);
 	float thin = smoothstep(-0.35, 0.75, reach - 0.10 * feather);          // a breath of it further in
 	float crack = tex.b * (1.0 - coat) * smoothstep(0.0, 0.05, -d);
@@ -81,7 +81,7 @@ void main() {
 	// Light: a broad soft gleam on the upper left shoulder, and the bright edge all round.
 	vec3 gleam = normalize(vec3(-0.50, 0.62, 0.60));
 	float shine = pow(max(dot(m, gleam), 0.0), 26.0) * (1.0 - 0.8 * coat);
-	float edge = smoothstep(0.10, 0.80, wall) * (0.62 + 0.38 * n.y) * edgeLight.a;
+	float edge = smoothstep(0.24, 0.86, wall) * (0.62 + 0.38 * n.y) * edgeLight.a;
 	vec3 lamp = clamp(vec3(0.92, 0.97, 1.0) * shine * 0.55 + edgeLight.rgb * edge, 0.0, 1.0);
 	ice = 1.0 - (1.0 - clamp(ice, 0.0, 1.0)) * (1.0 - lamp);
 	fragColor = vec4(mix(back, ice, cover), 1.0) * qt_Opacity;

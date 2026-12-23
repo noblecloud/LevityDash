@@ -26,7 +26,7 @@ SIZE = 1.04                 # em, in units
 WIDTH, HEIGHT = round(FIELD[0] * R), round(FIELD[1] * R)
 FONT = Path(__file__).resolve().parents[2] / 'resources' / 'fonts' / 'Allo' / 'AlloVariable.ttf'
 HOT = (('wght', 850), ('ROND', 100), ('opsz', 14))
-COLD = (('wght', 700), ('ROND', 30), ('opsz', 14))
+COLD = (('wght', 700), ('ROND', 12), ('opsz', 14))
 SLOPE = 40                  # the steepest the bumps can be, height per tile; the shader divides by it too
 SMALL = '°'                 # these get no drip
 
@@ -85,12 +85,12 @@ def outline(text: str, cold=False) -> tuple[np.ndarray, list]:
 	down = np.clip((np.arange(HEIGHT, dtype=np.float32)[:, None] / R - (lowest - 0.75)) / 0.75, 0, 1) ** 1.5
 	for i, char in enumerate(text):
 		if cold:
-			parts[i] = nd.gaussian_filter(parts[i], 1.2)
+			parts[i] = nd.gaussian_filter(parts[i], 0.7)
 		elif char not in SMALL:  # weight sinks: lower strokes are fatter
 			parts[i] = nd.gaussian_filter(parts[i], 1 + 0.014 * R) - 0.002 - 0.018 * down
 	k = 0.008 if cold else 0.0212
 	merged = -k * np.log(sum(np.exp(-np.clip(p, -2, 2) / k) for p in parts))
-	merged = nd.gaussian_filter(merged, 1.2)
+	merged = nd.gaussian_filter(merged, 0.7 if cold else 1.2)
 	hang = []
 	if cold:  # the outline has melted a little and frozen again
 		y, x = np.mgrid[0:HEIGHT, 0:WIDTH] / R
@@ -286,7 +286,7 @@ def bake(text: str, times: dict = None, cold=False) -> tuple[QImage, QImage, lis
 	lap('outline')
 	h2 = _up(swell(field), 3)
 	if cold:  # a flatter slab with rounded shoulders
-		h2 = np.where(h2 > 0, 0.015 * (1 - np.exp(-np.maximum(h2, 0) * 2.2 / 0.015)), h2 * 2.2)
+		h2 = np.where(h2 > 0, 0.015 * (1 - np.exp(-np.maximum(h2, 0) * 3.6 / 0.015)), h2 * 3.6)
 	fine = _up(field)
 	gy, gx = np.gradient(h2 * 0.5, 1 / FINE)
 	n = np.sqrt(gx ** 2 + gy ** 2 + np.maximum(h2, 1e-5))
