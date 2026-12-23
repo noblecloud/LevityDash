@@ -32,6 +32,7 @@ def main() -> int:
 	p.add_argument('--mode', choices=['layers', 'texture'], default='layers', help='layers = two windows; texture = card content drawn into the Quick scene as an image')
 	p.add_argument('--selftest-drag', action='store_true', help='post mouse events to our own window: press the card, drag it around for ~3 s, release; reports how far it moved')
 	p.add_argument('--animate-face', type=int, default=0, metavar='N', help='texture mode: N cards whose face image is replaced every frame (odometer/goo-like), at the window\'s device ratio, to cost the re-upload')
+	p.add_argument('--fullscreen', choices=['native', 'cover'], help='layers mode on the whole screen: native = showFullScreen (macOS gives it a Space of its own) or cover = a frameless window over the screen geometry. For finding out where the Quick window ends up; touches nothing else.')
 	p.add_argument('--out')
 	p.add_argument('--shot')
 	args = p.parse_args(_ARGV)
@@ -90,7 +91,12 @@ def main() -> int:
 	view.engine().addImportPath(str(HERE))
 	view.setResizeMode(QQuickView.ResizeMode.SizeRootObjectToView)
 	view.setSource(QUrl.fromLocalFile(str(HERE / 'board.qml')))
-	view.resize(w, h)
+	screen = QGuiApplication.primaryScreen()
+	if args.fullscreen:
+		w, h = screen.size().width(), screen.size().height()
+		view.setGeometry(screen.geometry())
+	else:
+		view.resize(w, h)
 	view.setFlags(Qt.WindowType.FramelessWindowHint)
 	view.show()
 	root = view.rootObject()
@@ -154,7 +160,11 @@ def main() -> int:
 	board.setViewportUpdateMode(QGraphicsView.ViewportUpdateMode.FullViewportUpdate)
 	board.setGeometry(view.geometry())
 	if not texture:
-		board.show()
+		if args.fullscreen == 'native':
+			board.showFullScreen()
+		else:
+			board.show()
+		print('quick window:', view.geometry().getRect(), 'visible', view.isVisible(), 'board:', board.geometry().getRect(), 'fullscreen', board.isFullScreen(), flush=True)
 
 	t0 = time.perf_counter()
 	def slide():

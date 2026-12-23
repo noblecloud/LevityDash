@@ -17,7 +17,7 @@ import sys
 import time
 from pathlib import Path
 
-from PySide6.QtCore import QEvent, QObject, QPoint, QPointF, QRectF, Qt, QTimer, QUrl
+from PySide6.QtCore import QAbstractListModel, QByteArray, QEvent, QModelIndex, QObject, QPoint, QPointF, QRectF, Qt, QTimer, QUrl
 from PySide6.QtGui import QImage, QPainter
 from PySide6.QtQuick import QQuickImageProvider, QQuickView
 from PySide6.QtWidgets import QGraphicsEffect, QGraphicsItem
@@ -39,6 +39,43 @@ class _Ground(QQuickImageProvider):
 
 	def requestImage(self, id, size, requested):
 		return self.image
+
+
+class _Rows(QAbstractListModel):
+	"""Rows of dicts for a QML Repeater. Updated in place: a plain JS array handed to a Repeater rebuilds every delegate
+	(and the lens' ShaderEffectSource with it) each time it is set, which at one set per frame of a slide is what made the
+	first lev trial cost 30 to 37% CPU against 12%."""
+
+	def __init__(self, names):
+		super().__init__()
+		self.names = list(names)
+		self.rows: list = []
+
+	def roleNames(self):
+		return {Qt.ItemDataRole.UserRole + i: QByteArray(n.encode()) for i, n in enumerate(self.names)}
+
+	def rowCount(self, parent=QModelIndex()):
+		return 0 if parent.isValid() else len(self.rows)
+
+	def data(self, index, role=Qt.ItemDataRole.DisplayRole):
+		if not index.isValid() or not (Qt.ItemDataRole.UserRole <= role < Qt.ItemDataRole.UserRole + len(self.names)):
+			return None
+		return self.rows[index.row()].get(self.names[role - Qt.ItemDataRole.UserRole])
+
+	def update(self, rows: list) -> None:
+		if len(rows) != len(self.rows) or [r.get('id') for r in rows] != [r.get('id') for r in self.rows]:
+			self.beginResetModel()
+			self.rows = rows
+			self.endResetModel()
+			return
+		changed = [i for i, (a, b) in enumerate(zip(self.rows, rows)) if a != b]
+		self.rows = rows
+		for i in changed:
+			self.dataChanged.emit(self.index(i), self.index(i))
+
+
+CARD_ROLES = ('id', 'cx', 'cy', 'cw', 'ch', 'cr', 'copacity', 'depth', 'dispersion', 'haze', 'tint', 'tintAmount', 'blur', 'zoom', 'shine', 'even', 'lx', 'ly', 'color')
+FACE_ROLES = ('id', 'fx', 'fy', 'fw', 'fh', 'fopacity', 'source')
 
 
 class _Faces(QQuickImageProvider):
@@ -90,6 +127,7 @@ class QuickGlassLayer(QObject):
 		self._debugged = False
 		self.ground = _Ground()
 		self.facesProvider = _Faces()
+		self.cardRows, self.faceRows = _Rows(CARD_ROLES), _Rows(FACE_ROLES)
 		self._effects: dict = {}   # target item -> _Capture
 		self._faces: dict = {}     # name -> [revision, rel x, rel y, w, h, target]
 		self.quick = QQuickView()
@@ -97,15 +135,19 @@ class QuickGlassLayer(QObject):
 		self.quick.engine().addImageProvider('ground', self.ground)
 		self.quick.engine().addImageProvider('faces', self.facesProvider)
 		self.quick.engine().addImportPath(str(QML))
+		self.quick.rootContext().setContextProperty('cardRows', self.cardRows)
+		self.quick.rootContext().setContextProperty('faceRows', self.faceRows)
 		self.quick.setResizeMode(QQuickView.ResizeMode.SizeRootObjectToView)
 		self.quick.setSource(QUrl.fromLocalFile(str(QML / 'layer.qml')))
 		self.root = self.quick.rootObject()
 		if self.root is None:
 			raise RuntimeError('glass quick: layer.qml failed to load')
+		self.placeGround()
 		self.timer = QTimer(self)
 		self.timer.setTimerType(Qt.TimerType.PreciseTimer)
 		self.timer.timeout.connect(self.sync)
-		self.timer.start(16)
+		self.timer.start(100)   # a safety net: cards say when they move (`update`), this catches what they do not
+		self._pending = False
 		window.installEventFilter(self)
 
 	# -- the layer protocol cards use (`Border.glassHeld`, `drawsGlass`, `update`) --
@@ -122,7 +164,13 @@ class QuickGlassLayer(QObject):
 		return glass is not None and getattr(glass, 'style', None) == 'liquid'
 
 	def update(self, *args) -> None:
-		QTimer.singleShot(0, self.sync)
+		if not self._pending:   # one sync per event-loop turn however many cards moved
+			self._pending = True
+			QTimer.singleShot(0, self._syncNow)
+
+	def _syncNow(self) -> None:
+		self._pending = False
+		self.sync()
 
 	def skyOffChanged(self, off: bool) -> None:
 		self._skyKey = None
@@ -154,6 +202,17 @@ class QuickGlassLayer(QObject):
 
 	# -- ground picture --
 
+	def sceneRectInView(self) -> QRectF:
+		scene = self.view.scene()
+		return QRectF(self.view.mapFromScene(scene.sceneRect()).boundingRect())
+
+	def placeGround(self) -> None:
+		"""The ground picture is of the scene; the view may show it letterboxed or offset, and the cards are placed in view
+		pixels, so the picture has to sit where the scene is, not be stretched over the whole viewport."""
+		r = self.sceneRectInView()
+		for name, value in (('skyX', r.x()), ('skyY', r.y()), ('skyW', r.width()), ('skyH', r.height())):
+			self.root.setProperty(name, value)
+
 	def syncGround(self) -> None:
 		scene = self.view.scene()
 		scale = max(1.0, self.view.devicePixelRatioF())
@@ -177,6 +236,7 @@ class QuickGlassLayer(QObject):
 		self.ground.image = image
 		w, h = image.width(), image.height()
 		self.root.setProperty('skyRev', int(self.root.property('skyRev')) + 1)
+		self.placeGround()
 		if os.environ.get('LEVITY_GLASS_QUICK_DEBUG'):
 			print(f'[glass-quick] ground {w}x{h} {(time.perf_counter() - started) * 1000:.0f} ms', flush=True)
 
@@ -221,6 +281,7 @@ class QuickGlassLayer(QObject):
 		old = self._faces.get(effect.name)
 		self._faces[effect.name] = [(old[0] + 1) if old else 1, offset.x() / ratio - anchor.x(), offset.y() / ratio - anchor.y(), image.width() / ratio, image.height() / ratio, effect.target]
 		self._lastKey = None   # push the new revision
+		self.update()
 
 	def faceList(self) -> list:
 		out = []
@@ -230,7 +291,7 @@ class QuickGlassLayer(QObject):
 				continue
 			try:
 				anchor = self.view.mapFromScene(effect.target.mapToScene(effect.target.boundingRect().topLeft()))
-				out.append({'id': effect.name, 'rev': rec[0], 'x': anchor.x() + rec[1], 'y': anchor.y() + rec[2], 'w': rec[3], 'h': rec[4], 'opacity': effect.target.effectiveOpacity()})
+				out.append({'id': effect.name, 'fx': anchor.x() + rec[1], 'fy': anchor.y() + rec[2], 'fw': rec[3], 'fh': rec[4], 'fopacity': effect.target.effectiveOpacity(), 'source': f'image://faces/{effect.name}/{rec[0]}'})
 			except RuntimeError:
 				continue
 		return out
@@ -259,8 +320,8 @@ class QuickGlassLayer(QObject):
 				r, g, b = (max(0.0, min(1.0, c)) for c in glass.tint)
 				cr, cg, cb = (max(0.0, min(1.0, c)) for c in glass.color)
 				out.append({
-					'x': rect.x(), 'y': rect.y(), 'w': rect.width(), 'h': rect.height(), 'r': border.radius_px(local) * scale,
-					'opacity': border.effectiveOpacity(),
+					'id': id(border), 'cx': rect.x(), 'cy': rect.y(), 'cw': rect.width(), 'ch': rect.height(), 'cr': border.radius_px(local) * scale,
+					'copacity': border.effectiveOpacity(),
 					'depth': glass.depth, 'dispersion': glass.dispersion, 'haze': glass.haze,
 					'tint': '#%02x%02x%02x' % (round(r * 255), round(g * 255), round(b * 255)), 'tintAmount': glass.tintAmount,
 					'blur': glass.blur, 'zoom': glass.zoom, 'shine': glass.shine, 'even': glass.even, 'lx': glass.light[0], 'ly': glass.light[1],
@@ -269,11 +330,12 @@ class QuickGlassLayer(QObject):
 				})
 			except RuntimeError:
 				continue
-		out.sort(key=lambda c: (c['y'], c['x']))
+		out.sort(key=lambda c: c['id'])   # a stable order, so the Repeater keeps its delegates while cards move
 		return out
 
 	def sync(self) -> None:
 		try:
+			self.placeGround()
 			self.syncGround()
 			cards = self.cards()
 		except RuntimeError:  # the scene is going away
@@ -284,8 +346,8 @@ class QuickGlassLayer(QObject):
 		       tuple(tuple(round(v, 1) if isinstance(v, float) else v for v in f.values()) for f in faces))
 		if key != self._lastKey:
 			self._lastKey = key
-			self.root.setProperty('cards', [{k: v for k, v in c.items() if k != '_border'} for c in cards])
-			self.root.setProperty('faces', faces)
+			self.cardRows.update([{k: v for k, v in c.items() if k != '_border'} for c in cards])
+			self.faceRows.update(faces)
 		if cards and not self._debugged and os.environ.get('LEVITY_GLASS_QUICK_DEBUG'):
 			self._debugged = True
 			self.logOverlaps(cards)
@@ -304,6 +366,13 @@ class QuickGlassLayer(QObject):
 					if name in ('QGraphicsPathItem', 'QGraphicsRectItem') and not item.isVisible():
 						continue
 					print(f'[glass-quick] below a glass card: {name} {getattr(item, "key", "")!s:.40} z={item.zValue()} (card z={border.zValue()})', flush=True)
+
+	def grabScene(self) -> QImage:
+		"""The part of this layer that is the scene (what a screenshot of the scene shows), at the layer's own scale."""
+		image = self.quick.grabWindow()
+		ratio = image.width() / max(1, self.quick.width())
+		r = self.sceneRectInView()
+		return image.copy(round(r.x() * ratio), round(r.y() * ratio), round(r.width() * ratio), round(r.height() * ratio))
 
 	def grab(self) -> QImage:
 		"""This layer's picture, for screenshots (the board's own grab does not include it)."""

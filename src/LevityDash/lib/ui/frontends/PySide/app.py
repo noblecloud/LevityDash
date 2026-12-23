@@ -1761,7 +1761,7 @@ class LevityMainWindow(QMainWindow):
 			# The file says how the window opens, so the "this looks nearly fullscreen" heuristic is not a vote.
 			if launch.mode == 'fullscreen':
 				guiLog.debug('Starting fullscreen (a workspace file says so)')
-				self.showFullScreen()
+				self._enterFullscreen()
 			else:
 				guiLog.debug(f'Starting windowed (a workspace file places it: {g.x()},{g.y()} {g.width()}x{g.height()})')
 		elif shouldStartFullscreen(
@@ -1771,7 +1771,7 @@ class LevityMainWindow(QMainWindow):
 			similarity=similarity,
 		):
 			guiLog.debug(f'Starting fullscreen ({fullscreen=}, {fullscreenIsExplicit=}, {similarity=:.3f})')
-			self.showFullScreen()
+			self._enterFullscreen()
 		else:
 			guiLog.debug(f'Starting windowed ({fullscreen=}, {fullscreenIsExplicit=}, {similarity=:.3f})')
 
@@ -2082,7 +2082,22 @@ class LevityMainWindow(QMainWindow):
 		showCurrent()
 		return menu
 
+	def _enterFullscreen(self) -> None:
+		"""`showFullScreen`, except with the Qt Quick glass layer (`LEVITY_GLASS_QUICK=1`): macOS puts a native full-screen window in
+		a Space of its own, and the Quick window under it cannot follow it there (lev showed only the wallpaper). The window
+		covers the screen as kiosk mode does instead, in the Space it is in."""
+		from LevityDash.lib.ui.frontends.PySide.canvas import glassquick
+		if glassquick.enabled():
+			screen = self.screen() or QApplication.primaryScreen()
+			self.setWindowFlag(Qt.WindowType.FramelessWindowHint, True)
+			self.setGeometry(screen.geometry())
+			self._quickFullscreen = True
+			return
+		self.showFullScreen()
+
 	def toggleFullScreen(self):
+		if getattr(self, '_quickFullscreen', False):
+			return  # covering the screen, not native full screen: there is nothing to toggle back from
 		if self.isFullScreen():
 			self.showNormal()
 		else:

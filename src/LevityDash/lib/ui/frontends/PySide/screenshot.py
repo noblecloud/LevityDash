@@ -102,7 +102,7 @@ class _Grabber(QObject):
 	def _overQuick(quick, board: QImage, fill: bool = False) -> QImage:
 		"""The Quick glass layer (`canvas/glassquick.py`) with ``board`` over it: a grab of the board alone has no ground or glass.
 		With ``fill`` ``board`` is only the size wanted and the layer alone is returned, scaled to it."""
-		layer = quick.grab().convertToFormat(QImage.Format.Format_RGB32)
+		layer = (quick.grab() if not fill else quick.grabScene()).convertToFormat(QImage.Format.Format_RGB32)
 		if fill:
 			return layer.scaled(board.size(), Qt.AspectRatioMode.IgnoreAspectRatio, Qt.TransformationMode.SmoothTransformation)
 		painter = QPainter(layer)

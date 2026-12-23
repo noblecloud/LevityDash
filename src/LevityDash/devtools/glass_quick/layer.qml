@@ -1,44 +1,46 @@
 // The app's glass layer (lib/ui/frontends/PySide/canvas/glassquick.py): the ground picture, then one GlassEffect per glass card.
-// `cards` is a list of {x, y, w, h, r, opacity, depth, dispersion, haze, tint, tintAmount, blur, zoom, shine, lx, ly, color}.
+// `cardRows` and `faceRows` are list models set from Python (`_Rows`), updated in place so no delegate is rebuilt per frame.
 import QtQuick
 
 Item {
 	id: root
-	property var cards: []
-	property var faces: []
+	property real skyX: 0
+	property real skyY: 0
+	property real skyW: 1
+	property real skyH: 1
 	property int skyRev: 0
 
 	Image {
 		id: sky
-		anchors.fill: parent
+		x: root.skyX; y: root.skyY; width: root.skyW; height: root.skyH
 		source: "image://ground/" + root.skyRev
 		cache: false
 		fillMode: Image.Stretch
 		smooth: true
 	}
 	Repeater {
-		model: root.cards
+		model: cardRows
 		GlassEffect {
-			x: modelData.x; y: modelData.y; width: modelData.w; height: modelData.h
-			opacity: modelData.opacity
-			radius: modelData.r
+			x: model.cx; y: model.cy; width: model.cw; height: model.ch
+			opacity: model.copacity
+			radius: model.cr
 			backdropItem: sky
 			style: "liquid"
-			depth: modelData.depth; dispersion: modelData.dispersion; haze: modelData.haze
-			tint: modelData.tint; tintAmount: modelData.tintAmount
-			blur: modelData.blur; zoom: modelData.zoom; shine: modelData.shine
-			light: Qt.vector2d(modelData.lx, modelData.ly)
-			color: modelData.color
-			even: modelData.even
+			depth: model.depth; dispersion: model.dispersion; haze: model.haze
+			tint: model.tint; tintAmount: model.tintAmount
+			blur: model.blur; zoom: model.zoom; shine: model.shine
+			light: Qt.vector2d(model.lx, model.ly)
+			color: model.color
+			even: model.even
 		}
 	}
 	// Stage two: each card's (or band's) content, drawn here instead of on the board, so lens and content move in one frame.
 	Repeater {
-		model: root.faces
+		model: faceRows
 		Image {
-			x: modelData.x; y: modelData.y; width: modelData.w; height: modelData.h
-			opacity: modelData.opacity
-			source: "image://faces/" + modelData.id + "/" + modelData.rev
+			x: model.fx; y: model.fy; width: model.fw; height: model.fh
+			opacity: model.fopacity
+			source: model.source
 			cache: false
 		}
 	}
