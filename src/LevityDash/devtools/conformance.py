@@ -36,7 +36,7 @@ HERE = Path(__file__).resolve().parent
 REPO = HERE.parent.parent.parent
 CONFORMANCE = REPO / 'docs' / 'design-references' / 'conformance'
 GPU = ('canvas', 'skia')
-QUICK = ('quick', 'quick-moved')   # the Qt Quick board: plain, and after text changes, a window resize and moved items
+QUICK = ('quick', 'quick-moved', 'quick-melt')   # the Qt Quick board: plain, and after text changes, a window resize and moved items
 AMPLIFY = 4
 NOISY = 0.05
 
@@ -101,6 +101,22 @@ def heat(a, b):
 	rgb[..., 3] = 255
 	rgb = np.ascontiguousarray(rgb)
 	return QImage(rgb.data, v.shape[1], v.shape[0], v.shape[1] * 4, QImage.Format.Format_RGBA8888).copy()
+
+
+def meltNow(app, scene, pump, result):
+	"""A goo clock mid-melt: change every goo text and take the picture while the transition is still running."""
+	from LevityDash.lib.ui.frontends.PySide.Modules.Displays.Text import Text
+	n = 0
+	for it in [i for i in scene.items() if isinstance(i, Text) and getattr(i, '_gooInk', False)]:
+		t = getattr(it, 'text', None)
+		if isinstance(t, str) and any(c.isdigit() for c in t):
+			try:
+				it.text = ''.join(str((int(c) + 3) % 10) if c.isdigit() else c for c in t)
+				n += 1
+			except Exception:   # noqa: BLE001
+				pass
+	pump(app, 0.35)
+	result['perturbed'] = f'{n} goo texts changed, picture taken 0.35 s into the melt'
 
 
 def perturb(app, dashboard, scene, window, pump, settleAnimations, result):
@@ -218,10 +234,16 @@ def child(args):
 			if frontend == 'quick-moved':
 				perturb(app, dashboard, scene, window, pump, settleAnimations, result)
 				rect = scene.sceneRect()
-			for _ in range(4):
-				pump(app, 0.6)
+			if frontend == 'quick-melt':
+				meltNow(app, scene, pump, result)
 				qb._sync()
-			pump(app, 1.0)
+				pump(app, 0.1)
+				qb._sync()
+			else:
+				for _ in range(4):
+					pump(app, 0.6)
+					qb._sync()
+				pump(app, 1.0)
 			rect = scene.sceneRect()
 			result['sceneNow'] = f'{rect.width():.0f}x{rect.height():.0f} viewport {view.viewport().width()}x{view.viewport().height()} window {window.width()}x{window.height()} quick {qb.quick.width()}x{qb.quick.height()}'
 			img = qb.quick.grabWindow()

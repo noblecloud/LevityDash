@@ -634,6 +634,13 @@ class QuickBoard(QuickGlassLayer):
 					continue
 				if any(box.intersects(r) for r in rects):
 					self._textDirty.add(item)
+		goo = self._gooAreas()
+		if goo:
+			rects = list(rects)
+			for rect in list(rects):
+				for box in goo:
+					if rect.intersects(box):
+						rects.append(box)   # a goo clock's pictures come and go with no scene change of their own: repaint the whole reach
 		for rect in rects:
 			if self._insideFaces(rect):
 				self.totals['changes_in_faces'] = self.totals.get('changes_in_faces', 0) + 1
@@ -646,7 +653,9 @@ class QuickBoard(QuickGlassLayer):
 				print('[quick-board] tile-dirty', [round(v) for v in rect.getRect()], [type(i).__name__ + ':' + str(getattr(i, 'key', '') or getattr(i, 'name', ''))[:24] for i in self.view.scene().items(rect)[:3]], flush=True)
 			area = self.view.mapFromScene(rect).boundingRect().adjusted(-2, -2, 2, 2)
 			self._markView(area)
+			t0 = time.perf_counter()
 			self._markMoved(rect)
+			self.totals['ms_moved'] = self.totals.get('ms_moved', 0.0) + (time.perf_counter() - t0) * 1000
 		self.update()
 
 	# Qt learns where an item was last painted only when a real view paints it; the board paints with `scene.render`, so a moved,
@@ -662,6 +671,30 @@ class QuickBoard(QuickGlassLayer):
 			except RuntimeError:
 				pass
 		return box
+
+	def _gooAreas(self) -> list:
+		"""Everything a goo text has ever covered (its glyphs plus its melt and picture children), grown only. The melt swaps its
+		pictures and disposes the old ones; the scene reports neither the old picture's place nor a change for each frame."""
+		now = time.monotonic()
+		boxes = self.__dict__.setdefault('_gooBoxes', {})
+		if now - self.__dict__.get("_gooScan", 0.0) >= 3.0:
+			self._gooScan = now
+			from LevityDash.lib.ui.frontends.PySide.Modules.Displays.Text import Text
+			live = set()
+			for item in self.view.scene().items():
+				if not isinstance(item, Text) or not getattr(item, '_gooInk', False):
+					continue
+				try:
+					box = item.sceneBoundingRect().united(item.mapRectToScene(item.childrenBoundingRect()))
+				except RuntimeError:
+					continue
+				key = id(item)
+				live.add(key)
+				old = boxes.get(key)
+				boxes[key] = box if old is None else old.united(box)
+			for key in [k for k in boxes if k not in live]:
+				del boxes[key]
+		return list(boxes.values())
 
 	def _remember(self, block: QRect) -> None:
 		t0 = time.perf_counter()
