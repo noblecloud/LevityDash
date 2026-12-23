@@ -34,3 +34,6 @@ frost from `baked/lines.png` (made by `python bake.py --tiles` with `../glass_qu
 To check how clear the ice is, set `card: false` in `spike.qml` and `behind` to a picture of a white grid on black.
 
 `fonts/` holds candidates for the ice, all under the Open Font License.
+
+`python playground.py` opens a window with the live number and a control for everything here, for ice and lava: font, damage, look, angle and ground. It needs
+PySide6, numpy and scipy, not the app. `rim` in `Ice.qml` is how white and solid the edges are.
