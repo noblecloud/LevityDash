@@ -605,6 +605,18 @@ impl Engine {
     /// Whole bake into the front atlas in one go (the first bake, a flip change, or `bake_slices` 0).
     fn bake_all(&mut self, job: &Job, tile: bool, tm: &mut Timings, next: &dyn Fn() -> u64) {
         let flip = job.flip;
+        if side_view() {
+            // The side view's clouds light themselves; all they read from the atlas is the noise tile, which never changes.
+            let t = Instant::now();
+            let mut enc = self.dev.create_command_encoder(&Default::default());
+            drop(enc.begin_render_pass(&wgpu::RenderPassDescriptor { label: None, color_attachments: &[Some(wgpu::RenderPassColorAttachment { view: &self.atlas_v, resolve_target: None,
+                ops: wgpu::Operations { load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT), store: wgpu::StoreOp::Store } })], depth_stencil_attachment: None, timestamp_writes: None, occlusion_query_set: None }));
+            self.copy_noise(&mut enc, flip, false);
+            self.submit_wait(enc, tm);
+            tm.light += t.elapsed().as_secs_f64() * 1000.0;
+            self.baked_flip = Some(flip); self.atlas_gen += 1;
+            return;
+        }
         let (d1, d2) = (bake_data(&job.data, flip), bake_data2(&job.data, flip));
         let (p1, p2) = (self.pipe(&d1, tile, &mut tm.compile), self.pipe(&d2, tile, &mut tm.compile));
         let (atlas_v, noise_v) = (self.atlas_v.clone(), self.noise_v.clone());
@@ -1005,7 +1017,7 @@ impl Engine {
             }
             if self.baked_flip != Some(flip) {
                 self.bake_all(job, tile, tm, &next);          // nothing valid to draw from yet
-            } else if rebake {
+            } else if rebake && !side_view() {
                 if self.opts.bake_slices == 0 { self.bake = None; self.bake_all(job, tile, tm, &next); }
                 else { self.bake_start(job, tile, tm); }
             }

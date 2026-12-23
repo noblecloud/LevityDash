@@ -163,6 +163,9 @@ QC_INCLUDE "customfrag.glsl"
 #ifndef Q_HEAP_SMOOTH
 #define Q_HEAP_SMOOTH 0.5  // 0..1: how smooth the surface is (`[Sky] cloud-side-smooth`): the small billows and the folds of the underside fade, the big shapes stay
 #endif
+#ifndef Q_HEAP_LITE
+#define Q_HEAP_LITE 0     // 1: the same shapes and light from far fewer samples, for an old GPU (`[Sky] cloud-side-quality = light`)
+#endif
 #ifndef Q_HEAP_RELIEF
 #define Q_HEAP_RELIEF 1.8  // how much light the lumps of a shaded storm wall catch against its hollows
 #endif
@@ -1364,7 +1367,12 @@ float heapShape(vec3 q) {
         float bound = length(q - HPB[i].xyz) - HPB[i].w;
         if (bound > best || bound > 1.5) { best = min(best, max(bound, 0.35)); continue; }
         float k = HPK[i], ik = 1.0 / k;
-        for (int j = i * 9; j < i * 9 + 9; j++) {
+        // The long body (the first six puffs) and the towers (the last three) each have a bound of their own; one that is out of reach changes nothing.
+        float R = k * 4.545, reach = best + k;
+        vec3 away = q - HPB[i].xyz;
+        bool body = away.y - 0.84 * R < reach && length(away.xz) - 1.95 * R < reach;
+        bool towers = length(away - vec3(0.0, 0.635 * HPTOW * R, 0.0)) - 1.04 * R < reach;
+        for (int j = i * 9 + (body ? 0 : 6); j < i * 9 + (towers ? 9 : 6); j++) {
             float dd = length(q - HPP[j].xyz) - HPP[j].w;
             float hh = max(k - abs(best - dd), 0.0) * ik;
             best = min(best, dd) - hh * hh * k * 0.25;
@@ -1384,6 +1392,11 @@ float heapDetail(vec3 p, float s, float base, int lod, out float room) {
     room = 0.03;
     if (y < -0.12) return 0.0;
     vec3 q = heapDrift(p);
+#if Q_HEAP_LITE == 1
+    // Too far out for even the biggest billow: known from one lookup, before the seven others.
+    float most = s + (vnoise(q * 0.7 + 5.0) - 0.5) * 0.5 + 0.30;
+    if (HPSOFT == 0.0 && most < -0.05) { room = max(-most * 0.6, 0.04); return 0.0; }
+#endif
     vec3 wp = vec3(vnoise(q * 1.1), vnoise(q * 1.1 + 37.0), vnoise(q * 1.1 + 71.0)) - 0.5;
     vec3 qw = q + wp * 0.30 + vec3(0.0, -T * 0.004, 0.0);
     float lift = smoothstep(0.0, 0.5, y);  // the base is calm, the crowns boil
@@ -1469,26 +1482,44 @@ vec3 marchHeap(vec3 rd, Layer L, vec3 sunDir, vec3 sunCol, vec3 ambTop, vec3 amb
         vec3 p = ro + rd * t;
         float room;
         float sh = heapShape(heapDrift(p));
+#if Q_HEAP_LITE == 1
+        float d = heapDetail(p, sh, L.base, 1, room);
+        if (d < 0.003) { t += max(room * 0.95, 0.03); continue; }
+#else
         float d = heapDetail(p, sh, L.base, 0, room);
         if (d < 0.003) { t += max(room * 0.9, 0.012); continue; }
+#endif
         if (t0 < 0.0) t0 = t;
+#if Q_HEAP_LITE == 1
+        float dt = 0.045 + 0.06 * (1.0 - transmit);
+#else
         float dt = 0.022 + 0.026 * (1.0 - transmit);
+#endif
         // The light changes slower than the density: work it out at every other sample, and at every one while the surface is still coming in.
         if (lit > 0 && transmit < 0.75) lit = 0;
         else {
         lit = 1;
         // Towards the sun: short steps first, through the same billows the eye sees, then long ones through the bulk.
         // Close by, the bare puffs are as good as flat, so their depth is carried along a slope; only the billows on them are looked up again.
-        float od = 0.0, a = 0.0, st = 0.035, r2;
+        float od = 0.0, a = 0.0, r2;
+#if Q_HEAP_LITE == 1
+        const int RAYS = 4, NEAR = 3, FINER = 1;
+        const float GROW = 2.6;
+        float st = 0.07;
+#else
+        const int RAYS = 7, NEAR = 4, FINER = 3;
+        const float GROW = 1.85;
+        float st = 0.035;
+#endif
         float slope = (heapShape(heapDrift(p + sunDir * 0.25)) - sh) * 4.0;
-        for (int k = 0; k < 7; k++) {
+        for (int k = 0; k < RAYS; k++) {
             float m = a + st * 0.5;
             vec3 ps = p + sunDir * m;
-            float s2 = k < 4 ? sh + slope * m : heapShape(heapDrift(ps));
-            if (k >= 4 && -s2 - Q_HEAP_REACH > 2.6) break;  // open air the rest of the way
-            od += heapDetail(ps, s2, L.base, k < 3 ? 1 : 2, r2) * st;
+            float s2 = k < NEAR ? sh + slope * m : heapShape(heapDrift(ps));
+            if (k >= NEAR && -s2 - Q_HEAP_REACH > 2.6) break;  // open air the rest of the way
+            od += heapDetail(ps, s2, L.base, k < FINER ? 1 : 2, r2) * st;
             a += st;
-            st *= 1.85;
+            st *= GROW;
         }
         float tau = od * ext;
         // Orders of scattering: each later one sees less cloud in its way and forgets the direction.
@@ -1501,15 +1532,25 @@ vec3 marchHeap(vec3 rd, Layer L, vec3 sunDir, vec3 sunCol, vec3 ambTop, vec3 amb
         }
         // Sky light: what the cloud overhead and out towards the eye leaves of the dome. (The puffs' depth grows about as fast as one goes down.)
         float ups = heapShape(heapDrift(p + vec3(0.0, 0.34, 0.0) - rd * 0.12));
+#if Q_HEAP_LITE == 1
+        float up = heapDetail(p + vec3(0.0, 0.26, 0.0) - rd * 0.09, mix(sh, ups, 0.75), L.base, 2, r2) * 0.5;
+#else
         float up = heapDetail(p + vec3(0.0, 0.10, 0.0) - rd * 0.05, mix(sh, ups, 0.3), L.base, 1, r2) * 0.16
                  + heapDetail(p + vec3(0.0, 0.34, 0.0) - rd * 0.12, ups, L.base, 2, r2) * 0.4;
+#endif
         float h = clamp((p.y - L.base) / (2.2 * max(HPTOW, 0.6)), 0.0, 1.0);
         float vis = exp(-up * ext * 0.35);
         // The bases see the ground and the low sky instead: a probe down and towards the eye darkens the folds between their lumps,
         // and two out low over the ground on the sun's side, where the air is brightest, give each hanging lobe a light and a dark flank.
+#if Q_HEAP_LITE == 0
         float dn = heapDetail(p + vec3(0.0, -0.08, 0.0) - rd * 0.07, sh, L.base, 1, r2);
+#endif
         vec3 low = normalize(vec3(sunDir.x, -0.35 * length(sunDir.xz) - 0.05, sunDir.z));
+#if Q_HEAP_LITE == 1
+        float dn = heapDetail(p + low * 0.16 - rd * 0.05, sh, L.base, 2, r2), dn2 = dn * 0.95;
+#else
         float dn2 = heapDetail(p + low * 0.10, sh, L.base, 1, r2) * 0.35 + heapDetail(p + low * 0.28, sh, L.base, 2, r2) * 0.9;
+#endif
         float open = mix(1.0 - Q_HEAP_FOLD * mix(1.25, 0.75, Q_HEAP_SMOOTH), 1.0, exp(-dn * 1.2 - dn2 * 2.0));
         // Deep in a storm's shade both probes are fully blocked and a whole wall came out one flat grey. What light there is still reaches the lumps that stand
         // out of the bare puffs before the hollows between them.
@@ -1927,7 +1968,10 @@ void main()
     vec2 sl = slab(rd, low.base, low.top);
     dist[2] = (low.cover > 0.0 && sl.x < sl.y) ? sl.x : -1.0;
 #if Q_HEAP == 1
-    if (low.kind == 2 && low.cover > 0.96) dist[0] = dist[1] = -1.0;  // nothing shows through a closed deck
+    // The low clouds come first, since where they are thick nothing behind them has to be worked out.
+    float tFront = 1.0;
+    vec3 front = dist[2] >= 0.0 ? marchHeap(rd, low, sunDir, sunCol, ambTop, ambBot, sky, mu, tFront) : vec3(0.0);
+    if (tFront < 0.02) dist[0] = dist[1] = -1.0;
 #endif
     float transmit = 1.0;
     float transmitLow = 1.0;  // the raymarched layers only (the high sheet keeps its own cover)
@@ -1940,10 +1984,8 @@ void main()
         dist[pick] = -1.0;
 #if Q_HEAP == 1
         if (pick > 0) {
-            Layer L;
-            if (pick == 1) L = mid; else L = low;
-            float t = 1.0;
-            vec3 c = marchHeap(rd, L, sunDir, sunCol, ambTop, ambBot, sky, mu, t);
+            float t = pick == 2 ? tFront : 1.0;
+            vec3 c = pick == 2 ? front : marchHeap(rd, mid, sunDir, sunCol, ambTop, ambBot, sky, mu, t);
             col = col * t + c; transmit *= t; transmitLow *= t;
 #else
         if (pick == 1) {

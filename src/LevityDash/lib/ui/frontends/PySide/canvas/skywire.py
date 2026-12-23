@@ -114,8 +114,10 @@ ENGINE_OPTIONS = {
 	'cloud-form-size': (7.0, 'LEVITY_CLOUD_FORM_SIZE', 'wgpu: with cloud-form, how small the chunks are (1.5 big .. 12 tiny; the finest chunks are 2x and 3.7x this)'),
 	'cloud-side': (False, 'LEVITY_CLOUD_SIDE', 'wgpu: true looks at the clouds from the side, upright, with cumulus, storms, stratocumulus and altocumulus built as heaps that shade each other (2 to 4 times the cost); cloud-side-tilt and cloud-side-span set the camera; replaces cloud-natural and cloud-form while on'),
 	'cloud-side-smooth': (0.5, 'LEVITY_CLOUD_SIDE_SMOOTH', 'wgpu: with cloud-side, how smooth the clouds are (0 crisp and lumpy .. 1 soft; the big shapes stay)'),
+	'cloud-side-quality': ('light', 'LEVITY_CLOUD_SIDE_QUALITY', 'wgpu: with cloud-side, light | full. The same clouds; light takes fewer samples (about twice the cost of the usual clouds, full five times)'),
 }
 QUALITIES = ('low', 'medium', 'high', 'ultra')
+SIDE_QUALITIES = ('light', 'full')
 _TRUE = ('1', 'true', 'yes', 'on')
 _FALSE = ('0', 'false', 'no', 'off')
 
@@ -149,6 +151,10 @@ def engineOptions(sky=None, environ=None) -> dict:
 				out[name] = text
 			elif name == 'cloud-quality':
 				if text not in QUALITIES:
+					raise ValueError
+				out[name] = text
+			elif name == 'cloud-side-quality':
+				if text not in SIDE_QUALITIES:
 					raise ValueError
 				out[name] = text
 			elif isinstance(default, bool):
