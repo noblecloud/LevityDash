@@ -104,6 +104,7 @@ float snowLayer(vec2 p, float cell, vec2 speed, vec2 radius, float sway, float d
 	vec3 t = textureLod(atlas, (at + uv) * vec2(0.125, 0.25), blur).rgb;
 	relief = clamp((t.b - textureLod(atlas, (at + up) * vec2(0.125, 0.25), blur + 1.0).b) * 2.2, -0.6, 1.0) * t.r * in_;
 	tone = fract(g.w * 61.0);
+	in_ *= smoothstep(0.0, 0.08, density - h.x);   // `density` drifts with the gusts: a flake fades in and out with it, it is never cut in two
 	return t.r * in_ * (0.70 + 0.30 * fract(g.w * 7.0)) * (0.55 + 0.60 * t.b);
 }
 
