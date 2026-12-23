@@ -144,26 +144,43 @@ void dropLens(inout Wet w, vec2 p, vec2 c, float r, vec2 l, float stretch) {
 	w.lit = clamp(0.55 * spot + 0.5 * rim * pow(max(dot(n, l), 0.0), 3.0), 0.0, 1.0);
 }
 
-void trailMark(inout Wet w, vec2 p, float x, float yHead, float width, float len, vec2 l) {
+// A run's trail wanders a little, thins and breaks toward the top, and leaves small beads where it hesitated.
+float wander(float y, float cs, float r) {
+	return sin(y * 0.031 + cs * 6.0) * r * 0.35 + sin(y * 0.011 + cs * 3.0) * r * 0.55;
+}
+
+void trailMark(inout Wet w, vec2 p, float x, float yHead, float r, float len, float cs, float pass, vec2 l) {
 	float dy = yHead - p.y;
 	if (dy <= 0.0 || dy >= len) return;
 	float along = dy / len;
-	float wd = width * (1.0 - 0.4 * along);
-	float dx = p.x - x;
+	float fade = pow(1.0 - along, 1.3);
+	// small beads left behind, one to a stretch of the trail, smaller and rarer the further up
+	float spacing = 17.0 * rainScale + 10.0 * rainScale * cs;
+	float seg = floor(dy / spacing);
+	float hs = hash21(vec2(seg, pass));
+	if (hs > 0.25 + 0.5 * fade) {
+		float yb = yHead - (seg + 0.3 + 0.4 * hs) * spacing;
+		float rb = r * (0.16 + 0.16 * hash21(vec2(pass, seg + 4.0))) * (0.5 + 0.5 * fade);
+		dropLens(w, p, vec2(x + wander(yb, cs, r), yb), rb, l, 1.0);
+	}
+	float wd = r * 0.55 * (1.0 - 0.65 * along);
+	float dx = p.x - (x + wander(p.y, cs, r));
 	float ax = abs(dx) / wd;
 	if (ax >= 1.0) return;
-	float fade = 1.0 - along;
-	float m = (1.0 - smoothstep(0.55, 1.0, ax)) * (0.35 + 0.65 * fade);
+	// the streak breaks into pieces further up
+	float piece = floor(dy / (9.0 * rainScale));
+	if (hash21(vec2(piece, pass + 2.0)) < 0.45 * along) return;
+	float m = (1.0 - smoothstep(0.55, 1.0, ax)) * (0.30 + 0.70 * fade);
 	if (m > w.mask) {
 		w.mask = m;
-		w.shift = vec2(-dx * 1.6, 0.0);                       // a thin lens across the streak
+		w.shift = vec2(-dx * 1.6, 0.0);
 		float edge = smoothstep(0.45, 0.9, ax);
 		w.dark = 0.10 * m + 0.30 * edge * (dx * l.x < 0.0 ? 1.0 : 0.3);
 		w.lit = 0.35 * edge * (dx * l.x > 0.0 ? 1.0 : 0.0) * fade;
 	}
 }
 
-void beads(inout Wet w, vec2 p, float cell, float density, float seed, vec2 l) {
+void beads(inout Wet w, vec2 p, float cell, float density, float seed, float heavy, vec2 l) {
 	vec2 g = floor(p / cell);
 	float h = hash21(g + seed);
 	if (h > density) return;
@@ -174,12 +191,12 @@ void beads(inout Wet w, vec2 p, float cell, float density, float seed, vec2 l) {
 	float grow = smoothstep(0.0, 0.18, ph) * (1.0 - smoothstep(0.8, 1.0, ph));
 	vec2 hh = vec2(hash21(g + seed + cyc * 1.3 + 5.0), hash21(g + seed + cyc * 1.7 + 8.0));
 	float size = hash21(g + seed + cyc * 2.1 + 11.0);
-	float r = (1.8 + 4.2 * size * size) * rainScale * grow;
+	float r = (1.8 + (4.2 + 4.0 * heavy) * size * size) * rainScale * grow;
 	vec2 c = (g + 0.3 + 0.4 * hh) * cell;
 	dropLens(w, p, c, r, l, 1.0);
 }
 
-void sliders(inout Wet w, vec2 p, float cellW, float speed, float density, float seed, vec2 l, vec2 size) {
+void sliders(inout Wet w, vec2 p, float cellW, float speed, float density, float seed, float heavy, vec2 l, vec2 size) {
 	float margin = 80.0 * rainScale;
 	float travel = size.y + 2.0 * margin;
 	float i0 = floor(p.x / cellW);
@@ -192,14 +209,15 @@ void sliders(inout Wet w, vec2 p, float cellW, float speed, float density, float
 		float f = tt / period - k;
 		float pass = i * 31.7 + k * 7.13 + seed;
 		if (hash21(vec2(pass, 3.1)) > density) continue;
-		float r = (5.0 + 5.0 * hash21(vec2(pass, 9.7))) * rainScale;
+		float fat = hash21(vec2(pass, 9.7));
+		float r = (4.5 + 4.5 * fat + heavy * 7.0 * fat * fat) * rainScale;   // a downpour has a few fat merged drops
 		float x = (i + 0.3 + 0.4 * hash21(vec2(pass, 5.5))) * cellW;
 		float ff = f + 0.025 * sin(f * 37.0 + cs * 20.0);   // it hesitates and goes on
 		float yHead = -margin + ff * travel;
-		x += sin(yHead * 0.045 + cs * 9.0) * r * 0.25;
-		float len = min(yHead + margin, (120.0 + 140.0 * cs) * rainScale);
-		trailMark(w, p, x, yHead, r * 0.55, len, l);
-		dropLens(w, p, vec2(x, yHead), r, l, 1.25);
+		x += wander(yHead, cs, r) * 0.0 + sin(yHead * 0.045 + cs * 9.0) * r * 0.1;
+		float len = min(yHead + margin, (110.0 + 150.0 * cs) * rainScale * (1.0 + 0.5 * heavy));
+		trailMark(w, p, x, yHead, r, len, cs, pass, l);
+		dropLens(w, p, vec2(x + wander(yHead, cs, r), yHead), r, l, 1.25);
 	}
 }
 
@@ -207,11 +225,12 @@ Wet rainOn(vec2 p, vec2 size, vec2 l) {
 	Wet w = Wet(vec2(0.0), 0.0, 0.0, 0.0);
 	float I = clamp(rain, 0.0, 1.0);
 	float rs = max(rainScale, 0.25);
-	float spd = 55.0 * (0.7 + 0.8 * I) * rs;
-	if (rainQuality >= 1.0) sliders(w, p, 34.0 * rs, spd, 0.10 + 0.50 * I, rainSeed, l, size);
-	if (rainQuality >= 2.0) sliders(w, p, 52.0 * rs, spd * 0.8, 0.05 + 0.35 * I, rainSeed + 100.0, l, size);
-	beads(w, p, 15.0 * rs, 0.14 + 0.55 * I, rainSeed + 200.0, l);
-	if (rainQuality >= 2.0) beads(w, p, 26.0 * rs, 0.06 + 0.30 * I, rainSeed + 300.0, l);
+	float heavy = smoothstep(0.45, 1.0, I);
+	float spd = 55.0 * (0.7 + 1.0 * I) * rs;
+	if (rainQuality >= 1.0) sliders(w, p, 34.0 * rs, spd, 0.08 + 0.60 * I, rainSeed, heavy, l, size);
+	if (rainQuality >= 2.0) sliders(w, p, 52.0 * rs, spd * 0.8, 0.04 + 0.50 * I, rainSeed + 100.0, heavy, l, size);
+	beads(w, p, 15.0 * rs, 0.14 + 0.45 * I, rainSeed + 200.0, heavy, l);
+	if (rainQuality >= 2.0) beads(w, p, 26.0 * rs, 0.06 + 0.28 * I, rainSeed + 300.0, heavy, l);
 	return w;
 }
 
