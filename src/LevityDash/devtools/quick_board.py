@@ -230,6 +230,16 @@ def main() -> int:
 		window.quickGlass = board
 		board.bind()
 	pump(app, args.seconds)
+	if os.environ.get('LEVITY_RESIZE_TO'):
+		# the window grows after start-up, as lev's does (946x591 -> 1440x790)
+		nw, nh = (int(v) for v in os.environ['LEVITY_RESIZE_TO'].lower().split('x'))
+		window.resize(nw, nh)   # what lev does: the main window is resized and the Quick window follows
+		window.show()
+		pump(app, 1.0)
+		print('after window.resize: window', window.width(), window.height(), 'view', window.view.viewport().width(), window.view.viewport().height(), 'quick', board.quick.width(), board.quick.height(), flush=True)
+		board.quick.resize(nw, nh)
+		pump(app, args.seconds)
+		print('RESIZED quick', board.quick.width(), board.quick.height(), 'view', window.view.viewport().width(), window.view.viewport().height(), flush=True)
 	if os.environ.get('LEVITY_TEXT_DIAG'):
 		from LevityDash.lib.ui.frontends.PySide.Modules.Displays.Text import Text
 		for it, rec in board._text.items():

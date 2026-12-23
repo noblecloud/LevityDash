@@ -175,6 +175,14 @@ class _FaceCapture(_Capture):
 		if os.environ.get('LEVITY_QUICK_BOARD_RECTS'):
 			print('[quick-board] source changed', self.name, flags, flush=True)
 
+	def sliding(self) -> bool:
+		"""True while `draw` would put the capture off (the card moved in the last 0.25 s): painting the card then captures nothing."""
+		try:
+			return (self._where is not None and self.target.sceneBoundingRect().topLeft() != self._where
+					and time.monotonic() - self._when < 0.25 and self.name in self.layer._faces)
+		except RuntimeError:
+			return False
+
 	def draw(self, painter):
 		try:
 			layer = self.layer
@@ -646,6 +654,17 @@ class QuickBoard(QuickGlassLayer):
 		vp = self.view.viewport().rect()
 		if vp.isEmpty():
 			return
+		if vp.size() != getattr(self, '_seenViewport', None):
+			# the hidden window is laid out after hostResized has run (and again by the dashboard's own reflow): whatever was painted
+			# for the old size sits at old places, so tiles and faces are made again from nothing
+			if getattr(self, '_seenViewport', None) is not None:
+				_Log.limited('viewport', f'viewport {self._seenViewport.width()}x{self._seenViewport.height()} -> {vp.width()}x{vp.height()}: everything repainted')
+				self._tiles.clear()
+				self._dirtyRects = []
+				for effect in list(self._effects.values()):
+					effect.dirty = True
+			self._seenViewport = vp.size()
+			self._allDirty = True
 		everything = self._allDirty
 		if self._allDirty:
 			self._allDirty = False
@@ -882,6 +901,9 @@ class QuickBoard(QuickGlassLayer):
 		for effect in list(self._effects.values()):
 			if not getattr(effect, 'dirty', False):
 				continue
+			if getattr(effect, 'sliding', None) and effect.sliding():
+				QTimer.singleShot(300, self.update)
+				continue   # the capture would be put off anyway: painting the card now only costs
 			try:
 				target = effect.target
 				block = self.view.mapFromScene(target.mapToScene(target.boundingRect())).boundingRect().adjusted(-1, -1, 1, 1)
