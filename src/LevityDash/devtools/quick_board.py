@@ -255,6 +255,18 @@ def main() -> int:
 			QApplication.sendEvent(board.quick, QMouseEvent(kind, pos, board.quick.mapToGlobal(pos.toPoint()), Qt.MouseButton.LeftButton, buttons, Qt.KeyboardModifier.NoModifier))
 			pump(app, 0.2)
 		print('input forwarded to the view:', seen)
+	if os.environ.get('LEVITY_VERIFY'):
+		bad = board.verify()
+		print('VERIFY', len(bad), 'cells differ from a fresh paint:', bad[:30], flush=True)
+		for area in ((440, 20, 110, 90), (700, 20, 120, 60), (60, 100, 200, 80)):
+			from PySide6.QtCore import QRect
+			board._markView(QRect(*area))
+			board.update()
+			pump(app, 1.0)
+		bad = board.verify()
+		print('VERIFY2 after small blocks', len(bad), [b for b in bad if b[1] > 0][:40], flush=True)
+		if os.environ.get('LEVITY_VERIFY') == 'slide':
+			pass
 	if os.environ.get('LEVITY_DIAG_FACES'):
 		for row in sorted(board.cards(), key=lambda r: r['cx']):
 			panel = row['_border'].parentItem()

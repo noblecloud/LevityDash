@@ -805,6 +805,52 @@ class QuickBoard(QuickGlassLayer):
 				continue
 		self.layerRows.update(rows)
 
+	def verify(self) -> list:
+		"""Compare what the retained tiles hold with one fresh paint of the whole view: the places where they differ by more than a
+		little, as (x, y, w, h, worst difference). A tile that was painted block by block and came out wrong shows up here."""
+		vp = self.view.viewport().rect()
+		ratio = max(1.0, self.view.devicePixelRatioF())
+		scene = self.view.scene()
+		fresh = QImage(math.ceil(vp.width() * ratio), math.ceil(vp.height() * ratio), QImage.Format.Format_ARGB32_Premultiplied)
+		fresh.setDevicePixelRatio(ratio)
+		fresh.fill(Qt.GlobalColor.transparent)
+		painter = QPainter(fresh)
+		painter.setRenderHints(self.view.renderHints())
+		self.rendering = True
+		self.tileOrigin = QPointF(0, 0)
+		try:
+			scene.render(painter, QRectF(0, 0, vp.width(), vp.height()), self.view.mapToScene(vp).boundingRect(), Qt.AspectRatioMode.IgnoreAspectRatio)
+		finally:
+			painter.end()
+			self.rendering = False
+		fresh.setDevicePixelRatio(1.0)
+		held = QImage(fresh.size(), QImage.Format.Format_ARGB32_Premultiplied)
+		held.fill(Qt.GlobalColor.transparent)
+		painter = QPainter(held)
+		for (tx, ty), (_rev, piece, rect) in self._tiles.items():
+			copy = piece.copy()
+			copy.setDevicePixelRatio(1.0)
+			painter.drawImage(QPoint(round(rect.x() * ratio), round(rect.y() * ratio)), copy)
+		painter.end()
+		if os.environ.get('LEVITY_VERIFY_DUMP'):
+			fresh.save(os.environ['LEVITY_VERIFY_DUMP'] + '-fresh.png')
+			held.save(os.environ['LEVITY_VERIFY_DUMP'] + '-held.png')
+		bad = []
+		step = 32
+		for y in range(0, fresh.height(), step):
+			for x in range(0, fresh.width(), step):
+				a = fresh.copy(x, y, min(step, fresh.width() - x), min(step, fresh.height() - y))
+				b = held.copy(x, y, min(step, held.width() - x), min(step, held.height() - y))
+				if a != b:
+					worst = 0
+					for j in range(0, a.height(), 4):
+						for i in range(0, a.width(), 4):
+							ca, cb = a.pixelColor(i, j), b.pixelColor(i, j)
+							worst = max(worst, abs(ca.red() - cb.red()), abs(ca.green() - cb.green()), abs(ca.blue() - cb.blue()), abs(ca.alpha() - cb.alpha()))
+					if worst > 24:
+						bad.append((round(x / ratio), round(y / ratio), round(step / ratio), round(step / ratio), worst))
+		return bad
+
 	@staticmethod
 	def _merge(rects, vp: QRect) -> list:
 		"""Blocks that cover ``rects``: rectangles that touch (within 6 px) are joined until none do; more than ten blocks, or blocks
