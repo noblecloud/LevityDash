@@ -14,6 +14,7 @@ layout(std140, binding = 0) uniform buf {
 	float clear;      // 0 cloudy .. 1 like glass
 	float veins;      // 0..1, fur and roots growing in from the edges
 	float wet;        // 0..1, a film of meltwater
+	float bevel;      // width of the rounded edge between the front and the sides, in field units
 	float rim;        // 0..1, how white and solid the edges are
 	float powder;     // 0..1, dry white frost that has settled on it
 	float bend;       // how strongly the ice bends what is behind
@@ -184,6 +185,11 @@ void main() {
 	float crack = hurt.r * (1.0 - 0.6 * coat), sheet = hurt.g * (1.0 - 0.8 * coat);
 	float chipped = smoothstep(0.02, 0.10, hurt.b);
 
+	// The front edge is a quarter of a round bar: flat where it leaves the face, square to it where it reaches the side.
+	float roll = bevel > 0.0005 ? clamp(1.0 + d / bevel, 0.0, 1.0) : 0.0;                      // 0 on the face .. 1 at the outline
+	vec2 over = normalize(lower(curve, uv).rg * 2.0 - 1.0 + 1e-4);                            // the way it turns, without the small wobbles; y down
+	vec3 round_ = vec3(over * roll, sqrt(max(1.0 - roll * roll, 0.0)));
+
 	vec3 m = normalize(vec3(n.xy - wave * 0.9, n.z + 0.02));
 	vec2 off = -(m.xy * vec2(1.0, -1.0)) * bend * (0.35 + h * 5.0) / FIELD + crack * 0.01;
 	vec3 seen = vec3(0.0);
@@ -213,7 +219,7 @@ void main() {
 	float wayOut = 0.0, mirror = 0.0, leaves = 0.0;
 	vec3 lens = vec3(0.0);
 	if (clear > 0.0 && size > 0.001) {
-		vec3 front = normalize(vec3((upper(curve, uv).rg * 2.0 - 1.0) * LENS, -1.0));      // the front bulges, so the block works as a lens
+		vec3 front = normalize(vec3((upper(curve, uv).rg * 2.0 - 1.0) * LENS * (1.0 - roll) + round_.xy * 1.1, -max(round_.z, 0.25)));      // the front bulges, so the block works as a lens, and its edge bends more
 		vec2 to = through(at, at, leaves, refract(looking(), front, 1.0 / ICE), wayOut, mirror);
 		to += (sheet * vec2(0.055, -0.035) + chipped * (hurt.b - 0.5) * vec2(0.05, 0.06));           // broken faces bend it their own way
 		lens = bent(at, to) * exp(-wayOut * vec3(1.6, 0.42, 0.12));
@@ -245,10 +251,10 @@ void main() {
 		}
 		float glow = exp(min(d, 0.0) / 0.026), halo = exp(min(d, 0.0) / 0.052);
 		ice = mix(ice, ice * 0.66, (1.0 - halo) * veins);                                                  // the open middle stays darker than the sky
-		float milk = clamp(glow * 0.66 + halo * (0.08 + 0.30 * near.b + 0.22 * deepest) + 0.03 * near.b, 0.0, 1.0);
+		float milk = clamp(glow * 0.66 + halo * (0.08 + 0.30 * near.b + 0.22 * deepest) + 0.03 * near.b, 0.0, 1.0) * (1.0 - 0.45 * smoothstep(0.0, 0.4, roll));
 		ice = mix(ice, vec3(0.66, 0.86, 0.95), milk * 0.85 * rim * veins);
 		ice = mix(ice, vec3(0.72, 0.89, 0.96), white * 0.42 * (0.35 + 0.65 * rim) * veins);
-		ice = mix(ice, vec3(0.95, 0.99, 1.0), clamp(max(near.r * (1.0 - 0.55 * wet) * (0.20 + 0.75 * halo) * (0.12 + 0.88 * rim), near.g * 0.95), 0.0, 1.0) * veins);
+		ice = mix(ice, vec3(0.95, 0.99, 1.0), clamp(max(near.r * (1.0 - 0.55 * wet) * (0.20 + 0.75 * halo) * (0.12 + 0.88 * rim), near.g * 0.95), 0.0, 1.0) * veins * (1.0 - 0.72 * smoothstep(0.05, 0.55, roll)));      // the rounded edge is polished: the fur stays under it
 	}
 
 	// Frost is a rough white coat, lit from the upper left.
@@ -273,10 +279,23 @@ void main() {
 		ice = mix(ice, vec3(0.90, 0.955, 1.0) * clamp(0.90 + 0.10 * relief + 0.05 * finer, 0.62, 1.06), dust * 0.90);
 	}
 
+	if (roll > 0.0) {                                                         // what faces up catches the sky, what faces down goes dark, and it ends as the side begins
+		float up = -round_.y;
+		vec3 lit = mix(ice, vec3(0.80, 0.92, 0.99), 0.34 * max(up, 0.0) + 0.10 * roll);
+		ice = mix(lit, lit * vec3(0.66, 0.78, 0.90), 0.75 * max(-up, 0.0));
+		vec3 rolled = mix(texture(ground, uv).rgb, vec3(0.70, 0.87, 0.96), 0.34 + 0.40 * rim) * (1.0 + 0.10 * up);
+		ice = mix(ice, rolled, smoothstep(0.72, 1.0, roll) * 0.75 * veins);
+	}
+
 	// Light: a broad soft gleam on the upper left shoulder, and the bright edge all round.
 	vec3 gleam = normalize(vec3(-0.50, 0.62, 0.60));
 	float shine = pow(max(dot(m, gleam), 0.0), 26.0) * (1.0 - 0.8 * coat);
 	float edge = smoothstep(0.24, 0.86, wall) * (0.62 + 0.38 * n.y) * edgeLight.a * mix(1.0, 0.12 + 0.88 * rim, veins);
+	if (roll > 0.0) {                                                         // a line of light runs along the edge wherever it faces the lamp, and a faint one opposite
+		float toLamp = dot(vec2(over.x, -over.y), vec2(-0.56, 0.83)), at_ = roll + wave.x * 0.10;
+		float line = exp(-pow((at_ - 0.60) / 0.17, 2.0));
+		shine += line * (0.16 + 1.05 * smoothstep(-0.15, 0.95, toLamp) + 0.22 * smoothstep(0.55, 1.0, -toLamp)) * (1.0 - 0.6 * coat);
+	}
 	if (wet > 0.0) {                                                          // water smooths the face, so the light collects in small hard glints and a line along the shoulder
 		vec2 lean = upper(curve, uv).rg * 2.0 - 1.0;
 		vec3 film = normalize(vec3(lean.x * 0.95, -lean.y * 0.95, 0.62));

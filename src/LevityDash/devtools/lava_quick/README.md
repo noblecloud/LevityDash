@@ -35,6 +35,12 @@ frost from `baked/lines.png` (made by `python bake.py --tiles` with `../glass_qu
 and cracked when it is bitter; from about 15 °F up the corners round off, the powder goes, a wet shine comes (`wet`) and the lower strokes sag (`thaw`); near
 freezing drops hang from the lowest edges. The third channel of the upper half of `lens.png` is the distance to those drops / 0.16 + 0.5.
 
+`bevel` in `Ice.qml` is how wide the front edge rolls over into the sides; `rounded` in `freeze()` is something else, the corners of the digits' outline.
+
+`bakery.py` is how a program should bake: `Bakery` runs a process of its own at low priority, keeps the finished numbers on disk, bakes the numbers one degree
+up and down ahead of time, and says `ready` when there is something to show. Keep the old number up until then. `still` in `Ice.qml` keeps the finished picture
+of the ice, so it is only drawn again when what is behind it changes.
+
 To check how clear the ice is, set `card: false` in `spike.qml` and `behind` to a picture of a white grid on black.
 
 `fonts/` holds candidates for the ice, all under the Open Font License.

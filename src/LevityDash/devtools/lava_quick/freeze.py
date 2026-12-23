@@ -249,13 +249,13 @@ def weather(celsius: float) -> tuple[dict, dict]:
 	ease = lambda a, b: (lambda t: t * t * (3 - 2 * t))(float(np.clip((celsius - a) / (b - a), 0, 1)))
 	thaw, bitter = ease(-9, 1), 1 - ease(-24, -8)
 	return (
-		{'rounded': 0.35 + 1.15 * thaw, 'melted': 1 - 0.4 * thaw, 'thaw': max(0.0, thaw - 0.35) / 0.65, 'chips': (1 + 0.6 * bitter) * max(0.0, 1 - 1.4 * thaw), 'cracks': (1 + 0.5 * bitter) * (1 - 0.92 * thaw), 'roots': 1 - 0.6 * thaw},
-		{'powder': 0.48 * (1 - thaw) + 0.16 * bitter, 'rim': 0.5 + 0.12 * bitter - 0.28 * thaw, 'wet': thaw},
+		{'rounded': 1.4 * thaw, 'melted': 1 - 0.4 * thaw, 'thaw': max(0.0, thaw - 0.35) / 0.65, 'chips': (1 + 0.6 * bitter) * max(0.0, 1 - 1.4 * thaw), 'cracks': (1 + 0.5 * bitter) * (1 - 0.92 * thaw), 'roots': 1 - 0.6 * thaw},
+		{'powder': 0.48 * (1 - thaw) + 0.16 * bitter, 'rim': 0.5 + 0.12 * bitter - 0.28 * thaw, 'wet': thaw, 'bevel': 0.036 + 0.010 * thaw - 0.008 * bitter},
 	)
 
 
-def freeze(text: str, axes=None, path=FONT, melted=1.0, rounded=0.35, thaw=0.0, chips=1.0, chipSize=0.4, cracks=1.0, roots=1.0, wander=1.0, seed=None, times: dict = None) -> dict:
-	"""The pictures for `text` by name: shape, light, veins, lens, breaks. `melted` is how lumpy the outline is, `rounded` how soft its corners and edges are, `thaw` how far it has started to melt, `chips`, `cracks` and `roots` how many there are
+def freeze(text: str, axes=None, path=FONT, melted=1.0, rounded=0.0, thaw=0.0, chips=1.0, chipSize=0.4, cracks=1.0, roots=1.0, wander=1.0, seed=None, times: dict = None) -> dict:
+	"""The pictures for `text` by name: shape, light, veins, lens, breaks. `melted` is how lumpy the outline is, `rounded` how soft the corners of the outline are (the front edge is `bevel` in Ice.qml), `thaw` how far it has started to melt, `chips`, `cracks` and `roots` how many there are
 	(1 is the look), `chipSize` how big the chips are, `wander` how much the roots sway. The same text always breaks the same way, unless `seed` says otherwise."""
 	times = {} if times is None else times
 	seed = zlib.crc32(text.encode()) if seed is None else seed
