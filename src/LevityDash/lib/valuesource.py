@@ -42,12 +42,14 @@ class _Feed(QObject):
 		self._multi.getPreferredSourceContainer(self, AnySource, self._attach)
 		self._multi.onRankChange(self.reconsiderSource)
 
-	def reconsiderSource(self):
+	def reconsiderSource(self, reason=None):
 		"""Listen to the ranked source once it has a value, having started on whichever answered first."""
 		try:
 			if self._closed or self._connected is None:
 				return
 			best = self._multi.getRealtimeContainer(AnySource) or self._multi.getRealtimeContainer(AnySource, False)
+			if reason:
+				log.warning(f'value source {self._owner.key} re-check after {reason}: connected to {self._connected!r}, ranked is {best!r}')
 			if best is None or best is self._connected:
 				return
 			if not best.channel.connectSlot(self.updateSlot):

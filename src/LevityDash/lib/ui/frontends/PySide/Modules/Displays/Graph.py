@@ -731,14 +731,24 @@ class GraphItemData(Stateful, tag=...):
 
 		self.setContainer()
 
-	def reconsiderSource(self) -> None:
+	def reconsiderSource(self, reason=None) -> None:
 		"""A graph that takes any source connected to whichever answered first; once the ranked one has its series, move over to it.
 		(lev 12-24: PirateWeather answered 0.15 s before OpenMeteo, so after some starts the rain plot drew 7 days of PirateWeather
 		and after others 16 days of OpenMeteo.)"""
 		try:
 			if self.source is not AnySource or self.container is None or self.__connectedContainer is None:
+				if reason:
+					log.warning(
+						f'GraphItem {self.key.name} re-check after {reason}: stays, source={self.source!r} '
+						f'container={self.container is not None} connected={self.__connectedContainer is not None}'
+					)
 				return
 			ranked = self.container.getTimeseries(AnySource, strict=True)
+			if reason:
+				log.warning(
+					f'GraphItem {self.key.name} re-check after {reason}: connected to {self.__connectedContainer!r}, ranked is {ranked!r}'
+					f'{" (same)" if ranked is self.__connectedContainer else ""}'
+				)
 			if ranked is not None and ranked is not self.__connectedContainer:
 				log.warning(f'GraphItem {self.key.name}: moving from {self.__connectedContainer!r} to the ranked source {ranked!r}')
 				self.connectTimeseries(ranked)
