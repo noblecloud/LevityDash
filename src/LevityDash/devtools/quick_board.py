@@ -23,6 +23,8 @@ import sys
 import time
 from pathlib import Path
 
+STARTED = time.perf_counter()   # the process start, for the 'how long until the first text' numbers
+
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from _seed import seedEnvironment
 
@@ -282,6 +284,7 @@ def _spread(values) -> dict:
 	return {'n': len(v), 'median': round(statistics.median(v), 1), 'p95': round(v[int(len(v) * .95)], 1), 'max': round(v[-1], 1), 'over_25ms': sum(1 for x in v if x > 25), 'over_40ms': sum(1 for x in v if x > 40)}
 
 
+STARTUP: dict = {}
 BOARD = [None]   # the Quick board of the run, for the phases' counters
 
 
@@ -298,6 +301,37 @@ def _threadCpu() -> dict:
 		return out
 	except Exception:  # noqa: BLE001
 		return {}
+
+
+def _textCounts(scene) -> tuple:
+	"""(texts that could show something, texts that show a real value now) over the scene's visible Text items."""
+	from LevityDash.lib.ui.frontends.PySide.Modules.Displays.Text import Text
+	total = filled = 0
+	for item in scene.items():
+		if isinstance(item, Text) and item.isVisible():
+			total += 1
+			if (item.text or '') not in Text._PLACEHOLDERS:
+				filled += 1
+	return total, filled
+
+
+def _waitLoaded(app, scene, limit: float) -> dict:
+	"""Pump until the board has text and the number of filled texts has not grown for 5 s (or `limit` seconds): when the first text and the full board
+	were there, as seconds since the process started. Nothing is timed before this."""
+	from LevityDash.devtools._boot import pump
+	first = None
+	best, since = 0, time.perf_counter()
+	begun = time.perf_counter()
+	while time.perf_counter() - begun < limit:
+		pump(app, 1.0)
+		total, filled = _textCounts(scene)
+		if first is None and filled:
+			first = time.perf_counter() - STARTED
+		if filled > best:
+			best, since = filled, time.perf_counter()
+		elif time.perf_counter() - since >= 5.0 and best:
+			break
+	return {'first_text_s': round(first, 1) if first is not None else None, 'full_board_s': round(since - STARTED, 1), 'texts': total, 'filled': best, 'waited_s': round(time.perf_counter() - begun, 1)}
 
 
 def _orbitBlits() -> int:
@@ -414,12 +448,17 @@ def bench(args, app, window, dashboard, w, h) -> int:
 		_Log = None
 	mark = (lambda text: _Log.write('bench ' + text)) if _Log is not None else (lambda text: None)
 	mark('start')
+	screen = app.primaryScreen().availableGeometry()   # both modes get the same size and place, whole on the screen
+	if w > screen.width() or h > screen.height():
+		print(f'size {w}x{h} does not fit the screen ({screen.width()}x{screen.height()}): both modes use ', end='')
+		w, h = min(w, screen.width()), min(h, screen.height())
+		print(f'{w}x{h}', flush=True)
 	board = None
 	frames = None
 	if args.mode == 'quick':
 		board = window.quickBoard
 		assert board is not None, 'the app did not start the Quick board'
-		board.quick.resize(w, h)
+		board.quick.setGeometry(0, 0, w, h)
 		window.hide()
 		if os.environ.get('LEVITY_BENCH_RESHOW'):
 			# a slow GUI thread and a main window that is shown again at another size, as the boot of a harness does
@@ -432,7 +471,7 @@ def bench(args, app, window, dashboard, w, h) -> int:
 		board.quick.frameSwapped.connect(lambda: frames.__setitem__(0, frames[0] + 1))
 		_frameProbe(board.quick, board.totals)
 	else:
-		window.resize(w, h)
+		window.setGeometry(0, 0, w, h)
 		frames = [0]
 		_paintProbe(window, frames)
 	counts = None
@@ -441,6 +480,8 @@ def bench(args, app, window, dashboard, w, h) -> int:
 		import updprobe
 		counts = updprobe.install()
 	pump(app, 6.0)   # settle: first paint, caches, the sky
+	STARTUP.update(_waitLoaded(app, window.view.scene(), float(os.environ.get('LEVITY_BENCH_LOAD_WAIT', '240'))))
+	print('STARTUP', STARTUP, flush=True)
 	if os.environ.get('LEVITY_VALUE_TEST') and board is not None:
 		# a temperature that changes (the hitch lev showed at every value change): the GUI thread's gaps and what it was doing, for each reading in turn
 		from unitcorn.temperature import Fahrenheit
@@ -588,7 +629,7 @@ def bench(args, app, window, dashboard, w, h) -> int:
 		pump(app, 3.0)
 	if board is not None:
 		board.totals.update({k: 0 for k in board.totals})
-	report = {'mode': args.mode, 'qt_platform': os.environ.get('QT_QPA_PLATFORM', ''), 'rhi_backend_env': os.environ.get('QSG_RHI_BACKEND', '(unset)')}
+	report = {'startup': STARTUP, 'mode': args.mode, 'qt_platform': os.environ.get('QT_QPA_PLATFORM', ''), 'rhi_backend_env': os.environ.get('QSG_RHI_BACKEND', '(unset)')}
 	if os.environ.get('LEVITY_PROFILE') == 'idle':
 		import cProfile, pstats
 		prof = cProfile.Profile()
