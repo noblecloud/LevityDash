@@ -227,7 +227,7 @@ class MultiSourceContainer(dict):
 		except IndexError:
 			return None
 
-	def getTimeseries(self, preferredSource: Plugin | SomePlugin = AnySource, strict=False) -> Container | None:
+	def getTimeseries(self, preferredSource: Plugin | SomePlugin = AnySource, strict=False, fetched=True) -> Container | None:
 		"""
 		Returns a container that has timeseries source.  If a source is specified, it will try to return that
 		source first, but will always fall back to any container with a timeseries source.
@@ -251,14 +251,14 @@ class MultiSourceContainer(dict):
 		# a live Container, so live-mode behavior is unchanged.
 		try:
 			preferred = self[preferredSource if preferredSource is not AnySource else None or self.preferredSource]
-			if preferred.timeseries is not None and (preferred.isForecast or (not strict and preferred.isDaily) or self._historyOnly(preferred)):
+			if (preferred.timeseries is not None or not fetched) and (preferred.isForecast or (not strict and preferred.isDaily) or self._historyOnly(preferred)):
 				return preferred
 		except KeyError:
 			pass
 		timeseriesContainers = sorted(
 			[
 				c for c in self.values()
-				if c.timeseries is not None and (c.isForecast or (c.isDaily and not strict) or self._historyOnly(c))
+				if (c.timeseries is not None or not fetched) and (c.isForecast or (c.isDaily and not strict) or self._historyOnly(c))
 			],
 			key=lambda c: (c.isForecast, _rank(c.source)), reverse=True
 		)

@@ -48,6 +48,7 @@ from LevityDash.lib.plugins.expressions import Expression, ExpressionError
 from LevityDash.lib.ui.frontends.PySide.Modules.Displays.polar.series import derive, number, Series
 from LevityDash.lib.plugins.dispatcher import MultiSourceContainer
 from LevityDash.lib.plugins.observation import MeasurementTimeSeries, TimeAwareValue, TimeSeriesItem
+from LevityDash.lib.plugins.utils import Request
 from LevityDash.lib.plugins.plugin import AnySource, SomePlugin
 from LevityDash.lib.stateful import DefaultGroup, Stateful, StateProperty
 from LevityDash.lib.valuesource import KeySource, openValueSource
@@ -731,6 +732,12 @@ class GraphItemData(Stateful, tag=...):
 
 		self.setContainer()
 
+	__rankedFetchPending = False
+
+	def _rankedFetched(self) -> None:
+		self.__rankedFetchPending = False
+		self.reconsiderSource()
+
 	def reconsiderSource(self, reason=None) -> None:
 		"""A graph that takes any source connected to whichever answered first; once the ranked one has its series, move over to it.
 		(lev 12-24: PirateWeather answered 0.15 s before OpenMeteo, so after some starts the rain plot drew 7 days of PirateWeather
@@ -743,7 +750,14 @@ class GraphItemData(Stateful, tag=...):
 						f'container={self.container is not None} connected={self.__connectedContainer is not None}'
 					)
 				return
-			ranked = self.container.getTimeseries(AnySource, strict=True)
+			ranked = self.container.getTimeseries(AnySource, strict=True, fetched=False)
+			if ranked is not None and ranked is not self.__connectedContainer and ranked.timeseries is None:
+				# mode=remote: the ranked source's series is not here yet. Ask for it, and look again once it is.
+				if not self.__rankedFetchPending:
+					self.__rankedFetchPending = True
+					log.warning(f'GraphItem {self.key.name}: asking {ranked!r} for its series, it ranks above {self.__connectedContainer!r}')
+					ranked.prepare_for_ts_connection(Request(self, self._rankedFetched))
+				return
 			if reason:
 				log.warning(
 					f'GraphItem {self.key.name} re-check after {reason}: connected to {self.__connectedContainer!r}, ranked is {ranked!r}'
