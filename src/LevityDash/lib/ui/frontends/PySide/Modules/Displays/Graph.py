@@ -740,10 +740,10 @@ class GraphItemData(Stateful, tag=...):
 				return
 			ranked = self.container.getTimeseries(AnySource, strict=True)
 			if ranked is not None and ranked is not self.__connectedContainer:
-				log.debug(f'GraphItem {self.key.name}: moving from {self.__connectedContainer!r} to the ranked source {ranked!r}')
+				log.warning(f'GraphItem {self.key.name}: moving from {self.__connectedContainer!r} to the ranked source {ranked!r}')
 				self.connectTimeseries(ranked)
 		except Exception:
-			log.debug(f'GraphItem {self.key.name}: could not reconsider its source', exc_info=True)
+			log.warning(f'GraphItem {self.key.name}: could not move to the ranked source', exc_info=True)
 
 	def setContainer(self, trigger=None) -> None:
 		if self.figure.scene().view.status != 'Ready':
