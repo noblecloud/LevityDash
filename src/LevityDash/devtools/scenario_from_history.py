@@ -195,6 +195,10 @@ def main() -> int:
 	first = hours(body['hourly']['time'])[0]
 	length = len(body['hourly']['time'])
 	keys = forecastKeys(export, first, length, zone)
+	# The condition text and glyph are derived from the codes by the plugin; a scenario has to say them itself.
+	codes = keys['environment.condition.weatherCode']['series']
+	keys['environment.condition.condition'] = {'series': list(codes), 'type': 'WeatherCode'}
+	keys['environment.condition.icon'] = {'series': list(codes)}
 	keys.update(sunKeys(first, length, zone, keys['environment.light.sunrise']['series'], keys['environment.light.sunset']['series']))
 	keys.update(indoorKeys(export, first, length, zone, [r for r in args.indoor.split(',') if r]))
 	aircraft = yaml.safe_load((SCENARIOS / 'aircraft-near.yaml').read_text())['keys']

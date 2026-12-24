@@ -1,0 +1,3506 @@
+type: dashboard
+beam: null
+background: {sky: true, haze: environment.clouds.cover.cover, stars: true}
+items:
+- name: board
+  movable: false
+  resizable: false
+  type: group
+  beam: null
+  shared:
+    display:
+      valueLabel: {change-animation: roll}
+  items:
+  - name: clock
+    frozen: true
+    geometry: {width: 36%, height: 22.2%, x: 2%, y: 1.6%}
+    movable: false
+    resizable: false
+    type: clock
+    beam: null
+    items:
+    - format: '%A, %B %-d'
+      text-effect: {style: shadow, depth: 0.05, softness: 0.07, strength: 0.22}
+      alignment: Right
+      filters: [AddOrdinal]
+      geometry: {width: 98.6%, height: 27%, x: 0%, y: 0%}
+      margins: {left: 0%, top: 0%, right: 0%, bottom: 0%}
+      beam: null
+    - type: stack
+      direction: horizontal
+      geometry: {width: 100%, height: 73%, x: 0%, y: 27%}
+      flex: {justify: center, align-items: stretch}
+      spacing: 12%
+      items:
+        - format: '%-I:%M'
+          name: time
+          font: Allo Variable
+          font-axes:
+            wght: 900
+            ROND: 100
+            fallback: {wght: 900, ROND: 100}
+          tracking: -0.056
+          color: '#fbf7ec'
+          text-effect: {style: goo, depth: 0.015, spread: 0.015, rim: 0.11, dome: 0.155, orbit: 0.45, orbit-radius: 0.9}
+          change-animation: {style: morph, duration: 900ms}
+          alignment: BottomRight
+          format-hint: '10:00'
+          flex: {basis: auto, grow: 0, shrink: 1}
+        - type: stack
+          direction: vertical
+          flex: {basis: auto, grow: 0, shrink: 0, justify: space-between}
+          items:
+            - type: moon
+              glow: false
+              interval: {minutes: 20}
+              flex: {basis: 58%, grow: 0}
+              alignment: Left
+              align-to: {to: time, y: ink-top}
+            - format: '%p'
+              font: Allo Variable
+              font-axes: {wght: 700, ROND: 100}
+              tracking: 0.03
+              corner: 0.05
+              color: '#fbf7ec'
+              change-animation: shuffle 900ms
+              text-effect: {style: goo, spread: 0.04, liquidity: 0.65, tone: '#4d5568', dome: 0.1445, cast: 0.2, cast-softness: 0.09, cast-color: '#0c1424'}
+              alignment: BottomLeft
+              filters: [Lower]
+              format-hint: pm
+              flex: {basis: 34%, grow: 0}
+              align-to: {to: time, y: baseline}
+  - name: yearDay
+    type: clock
+    frozen: true
+    movable: false
+    resizable: false
+    geometry: {width: 35.5%, height: 1.5%, x: 2%, y: 25.4%}
+    beam: null
+    items:
+    - format: WK %V · DAY %j
+      text-effect: {style: readable}
+      alignment: BottomLeft
+      color: $faint
+      font: $mono
+      italic: false
+      weight: DemiBold
+      tracking: 0.12
+      matchingGroup: {group: global.cap, matchAll: true}
+      geometry: {width: 100%, height: 100%, x: 0%, y: 0%}
+      beam: null
+    - format: SD %{stardate}
+      text-effect: {style: readable}
+      alignment: BottomRight
+      color: $faint
+      font: $mono
+      italic: false
+      weight: DemiBold
+      tracking: 0.12
+      matchingGroup: {group: global.cap, matchAll: true}
+      geometry: {width: 100%, height: 100%, x: 0%, y: 0%}
+      beam: null
+  - text: OUTSIDE
+    alignment: BottomLeft
+    color: $accent
+    font: Barlow Condensed
+    format-hint: HEADING
+    geometry: {width: 12%, height: 1.5%, x: 39.5%, y: 2.8%}
+    matchingGroup: {group: global.cap, matchAll: true}
+    movable: false
+    resizable: false
+    tracking: 0.16
+    type: text
+    weight: DemiBold
+    beam: null
+    text-effect: {style: readable}
+  - text: HIGH
+    text-effect: {style: readable}
+    alignment: BottomLeft
+    color: $faint
+    font: Barlow Condensed
+    format-hint: HEADING
+    geometry: {width: 7%, height: 1.5%, x: 56.1%, y: 2.8%}
+    matchingGroup: {group: global.cap, matchAll: true}
+    movable: false
+    resizable: false
+    tracking: 0.16
+    type: text
+    weight: DemiBold
+    beam: null
+  - text: LOW
+    text-effect: {style: readable}
+    alignment: BottomLeft
+    color: $faint
+    font: Barlow Condensed
+    format-hint: HEADING
+    geometry: {width: 7%, height: 1.5%, x: 56.1%, y: 12.4%}
+    matchingGroup: {group: global.cap, matchAll: true}
+    movable: false
+    resizable: false
+    tracking: 0.16
+    type: text
+    weight: DemiBold
+    beam: null
+  - text: feels
+    alignment: Right
+    color: $faint
+    geometry: {width: 3.6%, height: 2.4%, x: 49.7%, y: 23.6%}
+    italic: false
+    matchingGroup: {group: global.detail, matchAll: true}
+    movable: false
+    resizable: false
+    type: text
+    weight: Medium
+    beam: null
+    text-effect: {style: readable}
+  - text: RH
+    text-effect: {style: readable}
+    alignment: BottomLeft
+    color: $faint
+    font: Barlow Condensed
+    format-hint: HEADING
+    geometry: {width: 4.6%, height: 1.5%, x: 62.9%, y: 2.8%}
+    matchingGroup: {group: global.cap, matchAll: true}
+    movable: false
+    resizable: false
+    tracking: 0.16
+    type: text
+    weight: DemiBold
+    beam: null
+  - text: DEW
+    alignment: BottomLeft
+    color: $faint
+    font: Barlow Condensed
+    format-hint: HEADING
+    geometry: {width: 4.6%, height: 1.5%, x: 62.9%, y: 12.4%}
+    matchingGroup: {group: global.cap, matchAll: true}
+    movable: false
+    resizable: false
+    tracking: 0.16
+    type: text
+    weight: DemiBold
+    beam: null
+    text-effect: {style: readable}
+  - text: DAYLIGHT LEFT
+    alignment: BottomLeft
+    color: $warn
+    font: Barlow Condensed
+    format-hint: HEADING
+    geometry: {width: 16%, height: 1.5%, x: 68.5%, y: 2.8%}
+    matchingGroup: {group: global.cap, matchAll: true}
+    movable: false
+    resizable: false
+    tracking: 0.16
+    type: text
+    weight: DemiBold
+    beam: null
+    text-effect: {style: readable}
+  - text: SUNRISE
+    text-effect: {style: readable}
+    alignment: BottomRight
+    color: $faint
+    font: Barlow Condensed
+    format-hint: HEADING
+    geometry: {width: 9.6%, height: 1.5%, x: 88.3%, y: 2.8%}
+    matchingGroup: {group: global.cap, matchAll: true}
+    movable: false
+    resizable: false
+    tracking: 0.16
+    type: text
+    weight: DemiBold
+    beam: null
+  - text: SUNSET
+    alignment: BottomRight
+    color: $faint
+    font: Barlow Condensed
+    format-hint: HEADING
+    geometry: {width: 9.6%, height: 1.5%, x: 88.3%, y: 10.4%}
+    matchingGroup: {group: global.cap, matchAll: true}
+    movable: false
+    resizable: false
+    tracking: 0.16
+    type: text
+    weight: DemiBold
+    beam: null
+    text-effect: {style: readable}
+  - text: SUN · W/M²
+    alignment: BottomRight
+    color: $faint
+    font: Barlow Condensed
+    format-hint: HEADING
+    geometry: {width: 9.6%, height: 1.5%, x: 88.3%, y: 18%}
+    matchingGroup: {group: global.cap, matchAll: true}
+    movable: false
+    resizable: false
+    tracking: 0.16
+    type: text
+    weight: DemiBold
+    beam: null
+    text-effect: {style: readable}
+  - text: BEDROOM
+    when: 'indoor.temperature.temperature#bedroom > 0°F'
+    name: bedroom
+    alignment: BottomLeft
+    color: $series-2
+    font: Barlow Condensed
+    format-hint: HEADING
+    geometry: {width: 25.5%, height: 1.5%, x: 72.5%, y: 28.5%}
+    matchingGroup: {group: global.cap, matchAll: true}
+    movable: false
+    resizable: false
+    tracking: 0.16
+    type: text
+    weight: DemiBold
+    beam: null
+    text-effect: {style: readable}
+  - text: HUMIDITY
+    when: 'indoor.temperature.temperature#bedroom > 0°F'
+    alignment: BottomLeft
+    color: $faint
+    font: Barlow Condensed
+    format-hint: HEADING
+    geometry: {width: 9.6%, height: 1.5%, x: 88.4%, y: 30.8%}
+    matchingGroup: {group: global.cap, matchAll: true}
+    movable: false
+    resizable: false
+    tracking: 0.16
+    type: text
+    weight: DemiBold
+    beam: null
+    text-effect: {style: readable}
+  - text: DEW POINT
+    when: 'indoor.temperature.temperature#bedroom > 0°F'
+    alignment: BottomLeft
+    color: $faint
+    font: Barlow Condensed
+    format-hint: HEADING
+    geometry: {width: 9.6%, height: 1.5%, x: 88.4%, y: 38.4%}
+    matchingGroup: {group: global.cap, matchAll: true}
+    movable: false
+    resizable: false
+    tracking: 0.16
+    type: text
+    weight: DemiBold
+    beam: null
+    text-effect: {style: readable}
+  - text: TERRARIUM
+    when: 'indoor.temperature.temperature#terrarium > 0°F'
+    name: terrarium
+    alignment: BottomLeft
+    color: $good
+    font: Barlow Condensed
+    format-hint: HEADING
+    geometry: {width: 25.5%, height: 1.5%, x: 72.5%, y: 48.1%}
+    matchingGroup: {group: global.cap, matchAll: true}
+    movable: false
+    resizable: false
+    tracking: 0.16
+    type: text
+    weight: DemiBold
+    beam: null
+    text-effect: {style: readable}
+  - text: HUMIDITY
+    when: 'indoor.temperature.temperature#terrarium > 0°F'
+    alignment: BottomLeft
+    color: $faint
+    font: Barlow Condensed
+    format-hint: HEADING
+    geometry: {width: 9.6%, height: 1.5%, x: 88.4%, y: 50.4%}
+    matchingGroup: {group: global.cap, matchAll: true}
+    movable: false
+    resizable: false
+    tracking: 0.16
+    type: text
+    weight: DemiBold
+    beam: null
+    text-effect: {style: readable}
+  - text: DEW POINT
+    when: 'indoor.temperature.temperature#terrarium > 0°F'
+    alignment: BottomLeft
+    color: $faint
+    font: Barlow Condensed
+    format-hint: HEADING
+    geometry: {width: 9.6%, height: 1.5%, x: 88.4%, y: 58%}
+    matchingGroup: {group: global.cap, matchAll: true}
+    movable: false
+    resizable: false
+    tracking: 0.16
+    type: text
+    weight: DemiBold
+    beam: null
+    text-effect: {style: readable}
+  - key: environment.temperature.temperature
+    display:
+      valueLabel:
+        text-effect: {style: shadow, depth: 0.05, softness: 0.07, strength: 0.22}
+        alignment: Left
+        color: {scale: $temperature, of: environment.temperature.temperature}
+        fill-gradient: {scale: $temperature, of: environment.temperature.temperature, spread: 5°F, angle: 180}
+        font: Allo Variable
+        font-axes:
+          range: [32°F, 95°F]
+          wght:
+            from: 340
+            to: 900
+            range: [32°F, 120°F]
+          ROND: [0, 100]
+          opsz: 32
+          corner: [0, 0.05]
+        margins: {left: 0%, top: 0%, right: 10%, bottom: 0%}
+        tracking: -0.04
+        weight: ExtraBlack
+        beam: null
+      format-hint: 00°
+      precision: 0
+      unitLabel: {beam: null}
+      unitPosition: inline
+      beam: null
+    title: false
+    geometry: {width: 15.4%, height: 15.6%, x: 39.5%, y: 4.6%}
+    movable: false
+    resizable: false
+    type: realtime.text
+    beam: null
+  - key: max(environment.temperature.temperature, today)
+    display:
+      valueLabel:
+        text-effect: {style: shadow, depth: 0.05, softness: 0.07, strength: 0.22}
+        alignment: Left
+        color: $bad
+        font: Allo Variable
+        font-axes:
+          range: [32°F, 95°F]
+          wght:
+            from: 200
+            to: 900
+            range: [32°F, 120°F]
+          ROND: [0, 100]
+          opsz: 32
+          corner: [0, 0.05]
+        margins: {left: 0%, top: 0%, right: 10%, bottom: 0%}
+        matchingGroup: {group: global.room, matchAll: true}
+        weight: Bold
+        beam: null
+      format: {unit_symbol: false}
+      format-hint: '00'
+      precision: 0
+      unitLabel: {beam: null}
+      unitPosition: hidden
+      beam: null
+    title: false
+    geometry: {width: 8%, height: 5.8%, x: 56.1%, y: 5%}
+    movable: false
+    resizable: false
+    type: realtime.text
+    beam: null
+  - key: min(environment.temperature.temperature, today)
+    display:
+      valueLabel:
+        text-effect: {style: shadow, depth: 0.05, softness: 0.07, strength: 0.22}
+        alignment: Left
+        color: $info
+        font: Allo Variable
+        font-axes:
+          range: [32°F, 95°F]
+          wght:
+            from: 200
+            to: 900
+            range: [32°F, 120°F]
+          ROND: [0, 100]
+          opsz: 32
+          corner: [0, 0.05]
+        margins: {left: 0%, top: 0%, right: 10%, bottom: 0%}
+        matchingGroup: {group: global.room, matchAll: true}
+        weight: Bold
+        beam: null
+      format: {unit_symbol: false}
+      format-hint: '00'
+      precision: 0
+      unitLabel: {beam: null}
+      unitPosition: hidden
+      beam: null
+    title: false
+    geometry: {width: 8%, height: 5.8%, x: 56.1%, y: 14.6%}
+    movable: false
+    resizable: false
+    type: realtime.text
+    beam: null
+  - key: environment.temperature.temperature
+    display:
+      fill:
+        color: $accent
+        from: min(environment.temperature.temperature, today)
+        to: max(environment.temperature.temperature, today)
+        gradient: $temperature
+        weight: 42%
+        glow: {strength: 1.2, reach: 2.0, passes: 6}
+      pointer: {type: line, color: $accent, size: 100%}
+      track: {weight: 42%, color: $rule}
+      value-label: {visible: false}
+      beam: null
+      range: {max: 100, min: 30}
+    title: false
+    geometry: {width: 24.6%, height: 2.2%, x: 39.5%, y: 20.9%}
+    movable: false
+    resizable: false
+    type: realtime.bar
+    beam: null
+  - key: environment.condition.icon
+    display:
+      valueLabel: {icon: 'wi:day-sunny', alignment: Left, color: $muted, beam: null}
+      unitLabel: {beam: null}
+      beam: null
+    title: false
+    geometry: {width: 2.2%, height: 2.4%, x: 39.5%, y: 23.6%}
+    movable: false
+    resizable: false
+    type: realtime.text
+    beam: null
+  - key: environment.condition.condition
+    display:
+      valueLabel:
+        text-effect: {style: shadow, depth: 0.05, softness: 0.07, strength: 0.22}
+        alignment: Left
+        color: $muted
+        italic: false
+        matchingGroup: {group: global.detail, matchAll: true}
+        weight: Medium
+        beam: null
+      unitLabel: {beam: null}
+      beam: null
+    title: false
+    geometry: {width: 7.9%, height: 2.4%, x: 41.8%, y: 23.6%}
+    movable: false
+    resizable: false
+    type: realtime.text
+    beam: null
+  - key: environment.temperature.feelsLike
+    display:
+      valueLabel:
+        text-effect: {style: shadow, depth: 0.05, softness: 0.07, strength: 0.22}
+        alignment: Left
+        color: $text
+        font: $mono
+        margins: {left: 0%, top: 0%, right: 10%, bottom: 0%}
+        matchingGroup: {group: global.detail, matchAll: true}
+        weight: DemiBold
+        beam: null
+      format-hint: 00°
+      precision: 0
+      unitLabel: {beam: null}
+      unitPosition: inline
+      beam: null
+    title: false
+    geometry: {width: 4%, height: 2.4%, x: 53.7%, y: 23.6%}
+    movable: false
+    resizable: false
+    type: realtime.text
+    beam: null
+  - key: environment.humidity.humidity
+    display:
+      valueLabel:
+        alignment: Left
+        color: $info
+        font: $mono
+        margins: {left: 0%, top: 0%, right: 10%, bottom: 0%}
+        matchingGroup: {group: global.detail, matchAll: true}
+        beam: null
+        text-effect: {style: readable}
+        weight: Medium
+      format-hint: 00%
+      precision: 0
+      unitLabel: {beam: null}
+      unitPosition: inline
+      beam: null
+    title: false
+    geometry: {width: 4.6%, height: 3.6%, x: 62.9%, y: 4.7%}
+    movable: false
+    resizable: false
+    type: realtime.text
+    beam: null
+  - key: environment.temperature.dewpoint
+    display:
+      valueLabel:
+        alignment: Left
+        color: $good
+        font: $mono
+        margins: {left: 0%, top: 0%, right: 10%, bottom: 0%}
+        matchingGroup: {group: global.detail, matchAll: true}
+        beam: null
+        text-effect: {style: readable}
+        weight: Medium
+      format-hint: 00°
+      precision: 0
+      unitLabel: {beam: null}
+      unitPosition: inline
+      beam: null
+    title: false
+    geometry: {width: 4.6%, height: 3.6%, x: 62.9%, y: 14.3%}
+    movable: false
+    resizable: false
+    type: realtime.text
+    beam: null
+  - key: astronomy.sun.remaining
+    display:
+      valueLabel:
+        text-effect: {style: shadow, depth: 0.05, softness: 0.07, strength: 0.22}
+        alignment: Left
+        color: $text
+        font: $mono
+        margins: {left: 0%, top: 0%, right: 10%, bottom: 0%}
+        matchingGroup: {group: global.room, matchAll: true}
+        tracking: -0.04
+        weight: Medium
+        beam: null
+      format: duration
+      format-hint: 00h 00m
+      precision: 0
+      unitLabel: {beam: null}
+      unitPosition: hidden
+      beam: null
+    title: false
+    geometry: {width: 18%, height: 9%, x: 68.5%, y: 4.6%}
+    movable: false
+    resizable: false
+    type: realtime.text
+    beam: null
+  - key: astronomy.sun.remaining
+    display:
+      fill:
+        color: $accent
+        gradient: {0: $accent, 1: $warn}
+        segments: 16
+        gap: 18%
+        weight: 100%
+        glow: {strength: 1.2, reach: 2.0, passes: 6}
+      track: {weight: 100%, color: $rule, segments: 16, gap: 18%}
+      value-label: {visible: false}
+      beam: null
+      range: {max: 960}
+    title: false
+    geometry: {width: 19.6%, height: 2.2%, x: 67.7%, y: 21.2%}
+    movable: false
+    resizable: false
+    type: realtime.bar
+    beam: null
+  - key: environment.light.sunrise
+    display:
+      valueLabel:
+        alignment: Right
+        color: $warn
+        font: $mono
+        margins: {left: 10%, top: 0%, right: 0%, bottom: 0%}
+        matchingGroup: {group: global.detail, matchAll: true}
+        beam: null
+        text-effect: {style: readable}
+        weight: Medium
+      format: '%-I:%M'
+      format-hint: 0:00
+      precision: 0
+      unitLabel: {beam: null}
+      unitPosition: hidden
+      beam: null
+    title: false
+    geometry: {width: 9.6%, height: 3.6%, x: 88.3%, y: 4.7%}
+    movable: false
+    resizable: false
+    type: realtime.text
+    beam: null
+  - type: text
+    text: x
+    font: $display
+    weight: Medium
+    color: $warn
+    alignment: CenterRight
+    geometry: {x: 89.5%, y: 4.7%, width: 2.6%, height: 3.6%}
+    icon: mdi:weather-sunset-up
+  - type: text
+    text: x
+    font: $display
+    weight: Medium
+    color: $accent
+    alignment: CenterRight
+    geometry: {x: 89.5%, y: 12.3%, width: 2.6%, height: 3.6%}
+    icon: mdi:weather-sunset-down
+  - key: environment.light.sunset
+    display:
+      valueLabel:
+        alignment: Right
+        color: $accent
+        font: $mono
+        margins: {left: 10%, top: 0%, right: 0%, bottom: 0%}
+        matchingGroup: {group: global.detail, matchAll: true}
+        beam: null
+        text-effect: {style: readable}
+        weight: Medium
+      format: '%-I:%M'
+      format-hint: 0:00
+      precision: 0
+      unitLabel: {beam: null}
+      unitPosition: hidden
+      beam: null
+    title: false
+    geometry: {width: 9.6%, height: 3.6%, x: 88.3%, y: 12.3%}
+    movable: false
+    resizable: false
+    type: realtime.text
+    beam: null
+  - key: environment.light.irradiance.irradiance
+    display:
+      valueLabel:
+        alignment: Right
+        color: $warn
+        font: $mono
+        margins: {left: 10%, top: 0%, right: 0%, bottom: 0%}
+        matchingGroup: {group: global.detail, matchAll: true}
+        beam: null
+        text-effect: {style: readable}
+        weight: Medium
+      format-hint: '000'
+      precision: 0
+      unitLabel: {beam: null}
+      unitPosition: hidden
+      beam: null
+    title: false
+    geometry: {width: 9.6%, height: 3.6%, x: 88.3%, y: 19.9%}
+    movable: false
+    resizable: false
+    type: realtime.text
+    beam: null
+  - key: indoor.battery.battery#bedroom
+    when: 'indoor.temperature.temperature#bedroom > 0°F'
+    type: realtime.bar
+    title: false
+    movable: false
+    resizable: false
+    geometry: {x: 78.37%, y: 28.55%, width: 1.45%, height: 1.5%}
+    display:
+      style: battery
+      fill: {color: zone}
+      value-label: {visible: false}
+      zones:
+      - {to: 10, color: $bad, opacity: 0}
+      - {from: 10, to: 25, color: $warn, opacity: 0}
+      - {from: 25, color: $faint, opacity: 0}
+    beam: null
+  - key: indoor.temperature.temperature#bedroom
+    when: 'indoor.temperature.temperature#bedroom > 0°F'
+    display:
+      valueLabel:
+        alignment: Left
+        color: $text
+        decimal-scale: 0.36
+        font: Allo Variable
+        font-axes:
+          range: [32°F, 95°F]
+          wght:
+            from: 200
+            to: 900
+            range: [32°F, 120°F]
+          ROND: [0, 100]
+          opsz: 32
+          corner: [0, 0.05]
+        margins: {left: 0%, top: 0%, right: 10%, bottom: 0%}
+        matchingGroup: {group: global.room, matchAll: true}
+        tracking: -0.035
+        weight: Bold
+        beam: null
+      format-hint: 00.0°
+      precision: 1
+      unitLabel: {beam: null}
+      unitPosition: inline
+      beam: null
+    title: false
+    geometry: {width: 14.5%, height: 9.4%, x: 72.5%, y: 30.8%}
+    movable: false
+    resizable: false
+    type: realtime.text
+    beam: null
+  - key: indoor.humidity.humidity#bedroom
+    when: 'indoor.temperature.temperature#bedroom > 0°F'
+    display:
+      valueLabel:
+        alignment: Left
+        color: $info
+        font: Allo Variable
+        margins: {left: 0%, top: 0%, right: 10%, bottom: 0%}
+        matchingGroup: {group: global.side, matchAll: true}
+        weight: Medium
+        beam: null
+      format-hint: 00%
+      precision: 0
+      unitLabel: {beam: null}
+      unitPosition: inline
+      beam: null
+    title: false
+    geometry: {width: 6.5%, height: 4.2%, x: 88.4%, y: 32.6%}
+    movable: false
+    resizable: false
+    type: realtime.text
+    beam: null
+  - type: text
+    when: 'indoor.temperature.temperature#bedroom > 0°F'
+    text: x
+    font: $display
+    weight: Medium
+    color: $faint
+    alignment: BottomLeft
+    geometry: {x: 94.928%, y: 33.15%, width: 1.0%, height: 1.55%}
+    matchingGroup: {group: global.hlmark, matchAll: true}
+    icon: vec:arrow-up
+  - key: max(indoor.humidity.humidity#bedroom, 24h)
+    when: 'indoor.temperature.temperature#bedroom > 0°F'
+    display:
+      valueLabel:
+        alignment: Left
+        color: $muted
+        font: $mono
+        margins: {left: 0%, top: 0%, right: 0%, bottom: 0%}
+        matchingGroup: {group: global.detail, matchAll: true}
+        weight: Medium
+        beam: null
+      format-hint: '00'
+      precision: 0
+      unitLabel: {beam: null}
+      unitPosition: hidden
+      beam: null
+      format: {unit_symbol: false}
+    title: false
+    geometry: {width: 2.1%, height: 3.6%, x: 95.9%, y: 31.55%}
+    movable: false
+    resizable: false
+    type: realtime.text
+    beam: null
+  - key: min(indoor.humidity.humidity#bedroom, 24h)
+    when: 'indoor.temperature.temperature#bedroom > 0°F'
+    display:
+      valueLabel:
+        alignment: Left
+        color: $muted
+        font: $mono
+        margins: {left: 0%, top: 0%, right: 0%, bottom: 0%}
+        matchingGroup: {group: global.detail, matchAll: true}
+        weight: Medium
+        beam: null
+      format-hint: '00'
+      precision: 0
+      unitLabel: {beam: null}
+      unitPosition: hidden
+      beam: null
+      format: {unit_symbol: false}
+    title: false
+    geometry: {width: 2.1%, height: 3.6%, x: 95.9%, y: 34.25%}
+    movable: false
+    resizable: false
+    type: realtime.text
+    beam: null
+  - key: indoor.temperature.dewpoint#bedroom
+    when: 'indoor.temperature.temperature#bedroom > 0°F'
+    display:
+      valueLabel:
+        alignment: Left
+        color: $good
+        font: Allo Variable
+        margins: {left: 0%, top: 0%, right: 10%, bottom: 0%}
+        matchingGroup: {group: global.side, matchAll: true}
+        weight: Medium
+        beam: null
+      format-hint: 00°
+      precision: 0
+      unitLabel: {beam: null}
+      unitPosition: inline
+      beam: null
+    title: false
+    geometry: {width: 6.5%, height: 4.2%, x: 88.4%, y: 40.1%}
+    movable: false
+    resizable: false
+    type: realtime.text
+    beam: null
+  - key: max(indoor.temperature.dewpoint#bedroom, 24h)
+    when: 'indoor.temperature.temperature#bedroom > 0°F'
+    display:
+      valueLabel:
+        alignment: Left
+        color: $muted
+        font: $mono
+        margins: {left: 0%, top: 0%, right: 0%, bottom: 0%}
+        matchingGroup: {group: global.detail, matchAll: true}
+        weight: Medium
+        beam: null
+      format-hint: '00'
+      precision: 0
+      unitLabel: {beam: null}
+      unitPosition: hidden
+      beam: null
+    title: false
+    geometry: {width: 2.1%, height: 3.6%, x: 95.9%, y: 39.15%}
+    movable: false
+    resizable: false
+    type: realtime.text
+    beam: null
+  - key: min(indoor.temperature.dewpoint#bedroom, 24h)
+    when: 'indoor.temperature.temperature#bedroom > 0°F'
+    display:
+      valueLabel:
+        alignment: Left
+        color: $muted
+        font: $mono
+        margins: {left: 0%, top: 0%, right: 0%, bottom: 0%}
+        matchingGroup: {group: global.detail, matchAll: true}
+        weight: Medium
+        beam: null
+      format-hint: '00'
+      precision: 0
+      unitLabel: {beam: null}
+      unitPosition: hidden
+      beam: null
+    title: false
+    geometry: {width: 2.1%, height: 3.6%, x: 95.9%, y: 41.85%}
+    movable: false
+    resizable: false
+    type: realtime.text
+    beam: null
+  - key: indoor.battery.battery#terrarium
+    when: 'indoor.temperature.temperature#terrarium > 0°F'
+    type: realtime.bar
+    title: false
+    movable: false
+    resizable: false
+    geometry: {x: 79.57%, y: 48.15%, width: 1.45%, height: 1.5%}
+    display:
+      style: battery
+      fill: {color: zone}
+      value-label: {visible: false}
+      zones:
+      - {to: 10, color: $bad, opacity: 0}
+      - {from: 10, to: 25, color: $warn, opacity: 0}
+      - {from: 25, color: $faint, opacity: 0}
+    beam: null
+  - key: indoor.temperature.temperature#terrarium
+    when: 'indoor.temperature.temperature#terrarium > 0°F'
+    display:
+      valueLabel:
+        alignment: Left
+        color: $text
+        decimal-scale: 0.36
+        font: Allo Variable
+        font-axes:
+          range: [32°F, 95°F]
+          wght:
+            from: 200
+            to: 900
+            range: [32°F, 120°F]
+          ROND: [0, 100]
+          opsz: 32
+          corner: [0, 0.05]
+        margins: {left: 0%, top: 0%, right: 10%, bottom: 0%}
+        matchingGroup: {group: global.room, matchAll: true}
+        tracking: -0.035
+        weight: Bold
+        beam: null
+      format-hint: 00.0°
+      precision: 1
+      unitLabel: {beam: null}
+      unitPosition: inline
+      beam: null
+    title: false
+    geometry: {width: 14.5%, height: 9.4%, x: 72.5%, y: 50.4%}
+    movable: false
+    resizable: false
+    type: realtime.text
+    beam: null
+  - key: indoor.humidity.humidity#terrarium
+    when: 'indoor.temperature.temperature#terrarium > 0°F'
+    display:
+      valueLabel:
+        alignment: Left
+        color: $info
+        font: Allo Variable
+        margins: {left: 0%, top: 0%, right: 10%, bottom: 0%}
+        matchingGroup: {group: global.side, matchAll: true}
+        weight: Medium
+        beam: null
+      format-hint: 00%
+      precision: 0
+      unitLabel: {beam: null}
+      unitPosition: inline
+      beam: null
+    title: false
+    geometry: {width: 6.5%, height: 4.2%, x: 88.4%, y: 52.2%}
+    movable: false
+    resizable: false
+    type: realtime.text
+    beam: null
+  - type: text
+    when: 'indoor.temperature.temperature#terrarium > 0°F'
+    text: x
+    font: $display
+    weight: Medium
+    color: $faint
+    alignment: BottomLeft
+    geometry: {x: 94.928%, y: 52.75%, width: 1.0%, height: 1.55%}
+    matchingGroup: {group: global.hlmark, matchAll: true}
+    icon: vec:arrow-up
+  - key: max(indoor.humidity.humidity#terrarium, 24h)
+    when: 'indoor.temperature.temperature#terrarium > 0°F'
+    display:
+      valueLabel:
+        alignment: Left
+        color: $muted
+        font: $mono
+        margins: {left: 0%, top: 0%, right: 0%, bottom: 0%}
+        matchingGroup: {group: global.detail, matchAll: true}
+        weight: Medium
+        beam: null
+      format-hint: '00'
+      precision: 0
+      unitLabel: {beam: null}
+      unitPosition: hidden
+      beam: null
+      format: {unit_symbol: false}
+    title: false
+    geometry: {width: 2.1%, height: 3.6%, x: 95.9%, y: 51.15%}
+    movable: false
+    resizable: false
+    type: realtime.text
+    beam: null
+  - key: min(indoor.humidity.humidity#terrarium, 24h)
+    when: 'indoor.temperature.temperature#terrarium > 0°F'
+    display:
+      valueLabel:
+        alignment: Left
+        color: $muted
+        font: $mono
+        margins: {left: 0%, top: 0%, right: 0%, bottom: 0%}
+        matchingGroup: {group: global.detail, matchAll: true}
+        weight: Medium
+        beam: null
+      format-hint: '00'
+      precision: 0
+      unitLabel: {beam: null}
+      unitPosition: hidden
+      beam: null
+      format: {unit_symbol: false}
+    title: false
+    geometry: {width: 2.1%, height: 3.6%, x: 95.9%, y: 53.85%}
+    movable: false
+    resizable: false
+    type: realtime.text
+    beam: null
+  - key: indoor.temperature.dewpoint#terrarium
+    when: 'indoor.temperature.temperature#terrarium > 0°F'
+    display:
+      valueLabel:
+        alignment: Left
+        color: $good
+        font: Allo Variable
+        margins: {left: 0%, top: 0%, right: 10%, bottom: 0%}
+        matchingGroup: {group: global.side, matchAll: true}
+        weight: Medium
+        beam: null
+      format-hint: 00°
+      precision: 0
+      unitLabel: {beam: null}
+      unitPosition: inline
+      beam: null
+    title: false
+    geometry: {width: 6.5%, height: 4.2%, x: 88.4%, y: 59.8%}
+    movable: false
+    resizable: false
+    type: realtime.text
+    beam: null
+  - key: max(indoor.temperature.dewpoint#terrarium, 24h)
+    when: 'indoor.temperature.temperature#terrarium > 0°F'
+    display:
+      valueLabel:
+        alignment: Left
+        color: $muted
+        font: $mono
+        margins: {left: 0%, top: 0%, right: 0%, bottom: 0%}
+        matchingGroup: {group: global.detail, matchAll: true}
+        weight: Medium
+        beam: null
+      format-hint: '00'
+      precision: 0
+      unitLabel: {beam: null}
+      unitPosition: hidden
+      beam: null
+    title: false
+    geometry: {width: 2.1%, height: 3.6%, x: 95.9%, y: 58.75%}
+    movable: false
+    resizable: false
+    type: realtime.text
+    beam: null
+  - key: min(indoor.temperature.dewpoint#terrarium, 24h)
+    when: 'indoor.temperature.temperature#terrarium > 0°F'
+    display:
+      valueLabel:
+        alignment: Left
+        color: $muted
+        font: $mono
+        margins: {left: 0%, top: 0%, right: 0%, bottom: 0%}
+        matchingGroup: {group: global.detail, matchAll: true}
+        weight: Medium
+        beam: null
+      format-hint: '00'
+      precision: 0
+      unitLabel: {beam: null}
+      unitPosition: hidden
+      beam: null
+    title: false
+    geometry: {width: 2.1%, height: 3.6%, x: 95.9%, y: 61.45%}
+    movable: false
+    resizable: false
+    type: realtime.text
+    beam: null
+  - timeframe:
+      hours: 24
+      lookback: {hours: 48}
+      offset: {hours: -24}
+    annotations:
+      dayLabels: false
+      hourLabels: false
+      lines: {enabled: false}
+    geometry: {width: 18%, height: 13.6%, x: 68.5%, y: 7%}
+    movable: false
+    resizable: false
+    type: mini-graph
+    beam: null
+    figures:
+    - figure: lightIrradiance
+      margins: {top: 25%, bottom: 0%}
+      resizable: false
+      beam: null
+      environment.light.irradiance.irradiance:
+        plot:
+          type: plot
+          color: $warn
+          fill: {opacity: 0.35, fade: true}
+          glow: {strength: 1.2, reach: 2.0, passes: 6}
+          opacity: 0.75
+          weight: 0.5
+      min: 0
+      max: 1000
+  - timeframe:
+      hours: 24
+      lookback: {hours: 48}
+      offset: {hours: -24}
+    annotations:
+      dayLabels: false
+      hourLabels: false
+      lines: {enabled: false}
+    geometry: {width: 14.5%, height: 15.1%, x: 72.5%, y: 30.8%}
+    movable: false
+    resizable: false
+    type: mini-graph
+    beam: null
+    figures:
+    - figure: temperature
+      margins: {top: 66%, bottom: 0%}
+      resizable: false
+      beam: null
+      indoor.temperature.temperature#bedroom:
+        plot:
+          type: plot
+          color: $series-2
+          fill: {opacity: 0.3, fade: true}
+          glow: {strength: 1.2, reach: 2.0, passes: 6}
+          opacity: 0.8
+          weight: 0.5
+  - timeframe:
+      hours: 24
+      lookback: {hours: 48}
+      offset: {hours: -24}
+    annotations:
+      dayLabels: false
+      hourLabels: false
+      lines: {enabled: false}
+    geometry: {width: 14.5%, height: 15.1%, x: 72.5%, y: 50.4%}
+    movable: false
+    resizable: false
+    type: mini-graph
+    beam: null
+    figures:
+    - figure: temperature
+      margins: {top: 66%, bottom: 0%}
+      resizable: false
+      beam: null
+      indoor.temperature.temperature#terrarium:
+        plot:
+          type: plot
+          color: $good
+          fill: {opacity: 0.3, fade: true}
+          glow: {strength: 1.2, reach: 2.0, passes: 6}
+          opacity: 0.8
+          weight: 0.5
+  - name: forecast
+    behind: true
+    safe-area: {until: [bedroom, terrarium], gap: 6%}
+    progressive-blur: {under: [bedroom, terrarium], lead: 9%, ramp: 13%, radius: 2.4%, saturate: 1.35, aberration: 0.2%, dim: 0.38}
+    timeframe:
+      days: 3
+      hours: 23
+      offset: {hours: -7.5}
+    annotations:
+      dayLabels: {height: 38%, opacity: 40%, position: center}
+      hourLabels: {height: 7.5%, spacingIntervals: '6, 12'}
+      lines: {spacing: 12 mm, weight: 0.4}
+    geometry: {width: 100%, height: 37%, x: 0%, y: 28.5%}
+    movable: false
+    resizable: false
+    type: graph
+    beam: null
+    figures:
+    - figure: sky
+      margins: {top: 9%, bottom: 81%}
+      resizable: false
+      beam: null
+      environment.temperature.dewpoint:
+        plot:
+          type: strip
+          pins:
+            key: environment.clouds.cover.cover
+            size: 30
+            at: 0.5
+            color: $muted
+            spacing: 3.2
+            steps:
+            - [0, 'wi:day-sunny']
+            - [0.2, 'wi:day-sunny-overcast']
+            - [0.45, 'wi:day-cloudy']
+            - [0.65, 'wi:cloudy']
+            - [0.9, 'wi:cloudy']
+            - [1.0, 'wi:cloudy']
+    - figure: arrows
+      margins: {top: 19%, bottom: 75%}
+      resizable: false
+      beam: null
+      environment.temperature.dewpoint:
+        plot:
+          type: strip
+          pins: {key: environment.wind.direction.direction, glyph: 'wi:direction-up', rotate: 180, size: 24, at: 0.5, spacing: 3.4, color: $faint}
+    - figure: temperature
+      margins: {top: 28%, bottom: 30%}
+      resizable: false
+      beam: null
+      environment.temperature.temperature:
+        labels: true
+        plot:
+          type: plot
+          fill: {opacity: 0.35, fade: true}
+          glow: {strength: 1.2, reach: 2.0, passes: 6}
+          gradient: TemperatureGradient
+          weight: 1.0
+        resolution: 2
+      environment.temperature.feelsLike:
+        plot: {type: plot, gradient: TemperatureGradient, opacity: 0.75, weight: 0.4}
+      environment.temperature.dewpoint:
+        plot: {type: plot, cap: square, color: $good, dashPattern: '5, 5', weight: 0.5}
+    - figure: cloudsCover
+      margins: {top: 72%, bottom: 1%}
+      resizable: false
+      beam: null
+      environment.clouds.cover.cover:
+        plot:
+          type: plot
+          color: $faint
+          fill: {opacity: 0.12, fade: true}
+          opacity: 0.8
+          weight: 0.4
+      min: 0
+      max: 1
+    - figure: precipitation
+      margins: {top: 70%, bottom: 1%}
+      resizable: false
+      beam: null
+      environment.precipitation.precipitation:
+        plot:
+          type: bar
+          color: $info
+          glow: {strength: 1.2, reach: 2.0, passes: 6}
+          radius: 0.5
+          width: 0.62
+        smooth: false
+      min: 0
+      max: 0.4
+  - type: text
+    when: 'indoor.temperature.temperature#bedroom > 0°F'
+    text: x
+    font: $display
+    weight: Medium
+    color: $faint
+    alignment: BottomLeft
+    geometry: {x: 94.928%, y: 36.15%, width: 1.0%, height: 1.55%}
+    matchingGroup: {group: global.hlmark, matchAll: true}
+    icon: vec:arrow-down
+  - type: text
+    when: 'indoor.temperature.temperature#bedroom > 0°F'
+    text: x
+    font: $display
+    weight: Medium
+    color: $faint
+    alignment: BottomLeft
+    geometry: {x: 94.928%, y: 40.75%, width: 1.0%, height: 1.55%}
+    matchingGroup: {group: global.hlmark, matchAll: true}
+    icon: vec:arrow-up
+  - type: text
+    when: 'indoor.temperature.temperature#bedroom > 0°F'
+    text: x
+    font: $display
+    weight: Medium
+    color: $faint
+    alignment: BottomLeft
+    geometry: {x: 94.928%, y: 43.75%, width: 1.0%, height: 1.55%}
+    matchingGroup: {group: global.hlmark, matchAll: true}
+    icon: vec:arrow-down
+  - type: text
+    when: 'indoor.temperature.temperature#terrarium > 0°F'
+    text: x
+    font: $display
+    weight: Medium
+    color: $faint
+    alignment: BottomLeft
+    geometry: {x: 94.928%, y: 55.75%, width: 1.0%, height: 1.55%}
+    matchingGroup: {group: global.hlmark, matchAll: true}
+    icon: vec:arrow-down
+  - type: text
+    when: 'indoor.temperature.temperature#terrarium > 0°F'
+    text: x
+    font: $display
+    weight: Medium
+    color: $faint
+    alignment: BottomLeft
+    geometry: {x: 94.928%, y: 60.35%, width: 1.0%, height: 1.55%}
+    matchingGroup: {group: global.hlmark, matchAll: true}
+    icon: vec:arrow-up
+  - type: text
+    when: 'indoor.temperature.temperature#terrarium > 0°F'
+    text: x
+    font: $display
+    weight: Medium
+    color: $faint
+    alignment: BottomLeft
+    geometry: {x: 94.928%, y: 63.35%, width: 1.0%, height: 1.55%}
+    matchingGroup: {group: global.hlmark, matchAll: true}
+    icon: vec:arrow-down
+  - name: cards
+    geometry: {width: 76.6%, height: 29.5%, x: 2%, y: 68.5%}
+    movable: false
+    resizable: false
+    type: band
+    beam: null
+    visible: 4.0
+    gap: 1.1%
+    dwell: 12.0
+    transition: 0.9
+    items:
+    - name: windCard
+      border:
+        color: '#ffffff'
+        enabled: true
+        fill:
+          color:
+            color: $surface
+            mix:
+              with: $series-6
+              by: 0.14
+          alpha: 0.66
+        radius: 8%
+        weight: 0.0
+        corners: round
+        glass: {style: liquid, haze: 0.45, tint: '#131e2b', tint-amount: 0.6, depth: 0.15, bend: 1, dispersion: 0.7}
+      resizable: false
+      type: group
+      beam: null
+      items:
+      - text: WIND · MPH
+        alignment: BottomLeft
+        color: $series-6
+        font: Barlow Condensed
+        format-hint: HEADING
+        geometry: {width: 86.8%, height: 5.1%, x: 6.6%, y: 6.1%}
+        matchingGroup: {group: global.cap, matchAll: true}
+        movable: false
+        resizable: false
+        tracking: 0.16
+        type: text
+        weight: DemiBold
+        beam: null
+      - text: GUST
+        alignment: BottomLeft
+        color: $faint
+        font: Barlow Condensed
+        format-hint: HEADING
+        geometry: {width: 27.1%, height: 5.1%, x: 6.6%, y: 60.3%}
+        matchingGroup: {group: global.cap, matchAll: true}
+        movable: false
+        resizable: false
+        tracking: 0.16
+        type: text
+        weight: DemiBold
+        beam: null
+      - text: PEAK
+        alignment: BottomLeft
+        color: $faint
+        font: Barlow Condensed
+        format-hint: HEADING
+        geometry: {width: 27.1%, height: 5.1%, x: 36.4%, y: 60.3%}
+        matchingGroup: {group: global.cap, matchAll: true}
+        movable: false
+        resizable: false
+        tracking: 0.16
+        type: text
+        weight: DemiBold
+        beam: null
+      - text: FROM
+        alignment: BottomLeft
+        color: $faint
+        font: Barlow Condensed
+        format-hint: HEADING
+        geometry: {width: 27.1%, height: 5.1%, x: 66.3%, y: 60.3%}
+        matchingGroup: {group: global.cap, matchAll: true}
+        movable: false
+        resizable: false
+        tracking: 0.16
+        type: text
+        weight: DemiBold
+        beam: null
+      - text: AVG
+        alignment: BottomLeft
+        color: $faint
+        font: Barlow Condensed
+        format-hint: HEADING
+        geometry: {width: 27.1%, height: 5.1%, x: 6.6%, y: 79.3%}
+        matchingGroup: {group: global.cap, matchAll: true}
+        movable: false
+        resizable: false
+        tracking: 0.16
+        type: text
+        weight: DemiBold
+        beam: null
+      - text: MAX
+        alignment: BottomLeft
+        color: $faint
+        font: Barlow Condensed
+        format-hint: HEADING
+        geometry: {width: 27.1%, height: 5.1%, x: 36.4%, y: 79.3%}
+        matchingGroup: {group: global.cap, matchAll: true}
+        movable: false
+        resizable: false
+        tracking: 0.16
+        type: text
+        weight: DemiBold
+        beam: null
+      - text: +6 H
+        alignment: BottomLeft
+        color: $faint
+        font: Barlow Condensed
+        format-hint: HEADING
+        geometry: {width: 27.1%, height: 5.1%, x: 66.3%, y: 79.3%}
+        matchingGroup: {group: global.cap, matchAll: true}
+        movable: false
+        resizable: false
+        tracking: 0.16
+        type: text
+        weight: DemiBold
+        beam: null
+      - key: environment.wind.speed.speed
+        display:
+          valueLabel:
+            alignment: Left
+            color: $series-6
+            font: $mono
+            margins: {left: 0%, top: 0%, right: 10%, bottom: 0%}
+            matchingGroup: {group: global.room, matchAll: true}
+            tracking: -0.03
+            weight: Bold
+            beam: null
+          format-hint: '00'
+          precision: 0
+          unitLabel: {beam: null}
+          unitPosition: hidden
+          beam: null
+        title: false
+        geometry: {width: 42.8%, height: 30.5%, x: 6.6%, y: 13.2%}
+        movable: false
+        resizable: false
+        type: realtime.text
+        beam: null
+      - key: environment.wind.speed.gust
+        display:
+          valueLabel:
+            alignment: Left
+            color: $warn
+            font: $mono
+            margins: {left: 0%, top: 0%, right: 10%, bottom: 0%}
+            matchingGroup: {group: global.detail, matchAll: true}
+            beam: null
+          format-hint: '00'
+          precision: 0
+          unitLabel: {beam: null}
+          unitPosition: hidden
+          beam: null
+        title: false
+        geometry: {width: 27.1%, height: 12.2%, x: 6.6%, y: 66.8%}
+        movable: false
+        resizable: false
+        type: realtime.text
+        beam: null
+      - key: max(environment.wind.speed.gust, today)
+        display:
+          valueLabel:
+            alignment: Left
+            color: $bad
+            font: $mono
+            margins: {left: 0%, top: 0%, right: 10%, bottom: 0%}
+            matchingGroup: {group: global.detail, matchAll: true}
+            beam: null
+          format-hint: '00'
+          precision: 0
+          unitLabel: {beam: null}
+          unitPosition: hidden
+          beam: null
+        title: false
+        geometry: {width: 27.1%, height: 12.2%, x: 36.4%, y: 66.8%}
+        movable: false
+        resizable: false
+        type: realtime.text
+        beam: null
+      - key: environment.wind.direction.direction
+        display:
+          valueLabel:
+            alignment: Left
+            color: $info
+            font: $mono
+            margins: {left: 0%, top: 0%, right: 10%, bottom: 0%}
+            matchingGroup: {group: global.detail, matchAll: true}
+            beam: null
+          format-hint: SSW
+          precision: 0
+          unitLabel: {beam: null}
+          unitPosition: hidden
+          beam: null
+        title: false
+        geometry: {width: 27.1%, height: 12.2%, x: 66.3%, y: 66.8%}
+        movable: false
+        resizable: false
+        type: realtime.text
+        beam: null
+      - key: avg(environment.wind.speed.speed, 24h)
+        display:
+          valueLabel:
+            alignment: Left
+            color: $series-6
+            font: $mono
+            margins: {left: 0%, top: 0%, right: 10%, bottom: 0%}
+            matchingGroup: {group: global.detail, matchAll: true}
+            beam: null
+          format-hint: '00'
+          precision: 0
+          unitLabel: {beam: null}
+          unitPosition: hidden
+          beam: null
+        title: false
+        geometry: {width: 27.1%, height: 12.2%, x: 6.6%, y: 85.8%}
+        movable: false
+        resizable: false
+        type: realtime.text
+        beam: null
+      - key: max(environment.wind.speed.gust, 24h)
+        display:
+          valueLabel:
+            alignment: Left
+            color: $warn
+            font: $mono
+            margins: {left: 0%, top: 0%, right: 10%, bottom: 0%}
+            matchingGroup: {group: global.detail, matchAll: true}
+            beam: null
+          format-hint: '00'
+          precision: 0
+          unitLabel: {beam: null}
+          unitPosition: hidden
+          beam: null
+        title: false
+        geometry: {width: 27.1%, height: 12.2%, x: 36.4%, y: 85.8%}
+        movable: false
+        resizable: false
+        type: realtime.text
+        beam: null
+      - key: at(environment.wind.speed.speed, 6h)
+        display:
+          valueLabel:
+            alignment: Left
+            color: $muted
+            font: $mono
+            margins: {left: 0%, top: 0%, right: 10%, bottom: 0%}
+            matchingGroup: {group: global.detail, matchAll: true}
+            beam: null
+          format-hint: '00'
+          precision: 0
+          unitLabel: {beam: null}
+          unitPosition: hidden
+          beam: null
+        title: false
+        geometry: {width: 27.1%, height: 12.2%, x: 66.3%, y: 85.8%}
+        movable: false
+        resizable: false
+        type: realtime.text
+        beam: null
+      - name: rose
+        compass: 4
+        direction: environment.wind.direction.direction
+        geometry: {width: 47.1%, height: 42.7%, x: 49.3%, y: 2%}
+        gradient: WindSpeedGradient
+        legend: false
+        movable: false
+        resizable: false
+        rings: 3
+        speed: environment.wind.speed.speed
+        type: polar
+        window: 24h
+        beam: null
+      - timeframe: {days: 1}
+        annotations:
+          dayLabels: false
+          hourLabels: false
+          lines: {enabled: false}
+        geometry: {width: 86.8%, height: 13.6%, x: 6.6%, y: 45.1%}
+        movable: false
+        resizable: false
+        type: mini-graph
+        beam: null
+        figures:
+        - figure: windSpeedGust
+          margins: {top: 8%, bottom: 0%}
+          resizable: false
+          beam: null
+          environment.wind.speed.gust:
+            plot:
+              type: plot
+              color: $warn
+              fill: {opacity: 0.15, fade: true}
+              opacity: 0.5
+              weight: 0.35
+          min: 0
+      - timeframe: {days: 1}
+        annotations:
+          dayLabels: false
+          hourLabels: false
+          lines: {enabled: false}
+        geometry: {width: 86.8%, height: 13.6%, x: 6.6%, y: 45.1%}
+        movable: false
+        resizable: false
+        type: mini-graph
+        beam: null
+        figures:
+        - figure: windSpeed
+          margins: {top: 8%, bottom: 0%}
+          resizable: false
+          beam: null
+          environment.wind.speed.speed:
+            plot:
+              type: plot
+              color: $series-6
+              fill: {opacity: 0.25, fade: true}
+              glow: {strength: 1.2, reach: 2.0, passes: 6}
+              opacity: 0.6
+              weight: 0.45
+          min: 0
+      when: environment.wind.speed.speed >= 0
+    - name: rainCard
+      resizable: false
+      border:
+        enabled: true
+        radius: 8%
+        fill:
+          color:
+            color: $surface
+            mix: {with: $info, by: 0.14}
+          alpha: 0.66
+        weight: 0
+        corners: round
+        glass: {style: liquid, haze: 0.45, tint: '#131e2b', tint-amount: 0.6, depth: 0.15, bend: 1, dispersion: 0.7}
+      type: group
+      beam: null
+      when: max(environment.precipitation.precipitation, 24h) > 0 or at(environment.precipitation.precipitation, 6h) > 0
+      sticky: at(environment.precipitation.precipitation, 1h) > 0.1 mm/hr or environment.precipitation.precipitation > 0.1 mm/hr
+      items:
+      - type: text
+        text: RAIN · INCHES
+        font: Barlow Condensed
+        weight: SemiBold
+        color: $info
+        alignment: BottomLeft
+        geometry: {x: 6.579%, y: 6.102%, width: 86.842%, height: 5.085%}
+        matchingGroup: {group: global.cap, matchAll: true}
+        tracking: 0.16
+        format-hint: HEADING
+      - type: realtime.text
+        key: to(event(environment.precipitation.precipitation, 6h), 'in')
+        title: false
+        alignment: BottomLeft
+        display:
+          unitPosition: Hidden
+          precision: 2
+          valueLabel:
+            color: $info
+            font: $mono
+            weight: Bold
+            matchingGroup: {group: global.room, matchAll: true}
+            tracking: -0.03
+            alignment: BottomLeft
+            margins: {left: 0, right: 10%, top: 0, bottom: 0}
+          format-hint: '0.00'
+        geometry: {x: 6.579%, y: 13.22%, width: 52.632%, height: 30.508%}
+        margins: {left: 0, right: 0, top: 0, bottom: 0}
+      - type: text
+        text: event
+        font: $body
+        weight: Medium
+        color: $faint
+        alignment: BottomLeft
+        geometry: {x: 60.307%, y: 31.525%, width: 32.895%, height: 8.814%}
+        italic: false
+      - type: mini-graph
+        geometry: {x: 6.579%, y: 45.085%, width: 86.842%, height: 13.559%}
+        timeframe:
+          hours: 24
+          lookback: {hours: 0}
+          offset: {hours: 0}
+        annotations:
+          dayLabels: {enabled: false}
+          hourLabels: {enabled: false}
+          lines: {enabled: false}
+        indicator: {opacity: 0}
+        figures:
+        - figure: fig6
+          margins: {top: 4%, bottom: 0%}
+          environment.precipitation.precipitation:
+            plot:
+              type: bar
+              opacity: 1
+              width: 0.6
+              color: $info
+              glow: {strength: 1.2, reach: 2.0, passes: 6}
+              radius: 0.5
+            smooth: false
+          min: 0
+          max: 0.4
+      - type: text
+        text: 24 H
+        font: Barlow Condensed
+        weight: SemiBold
+        color: $faint
+        alignment: BottomLeft
+        geometry: {x: 6.579%, y: 60.339%, width: 27.122%, height: 5.085%}
+        matchingGroup: {group: global.cap, matchAll: true}
+        tracking: 0.16
+        format-hint: HEADING
+      - type: realtime.text
+        key: to(sum(environment.precipitation.precipitation, 24h), 'in')
+        title: false
+        alignment: BottomLeft
+        display:
+          unitPosition: Hidden
+          precision: 2
+          valueLabel:
+            color: $info
+            font: $mono
+            weight: Regular
+            matchingGroup: {group: global.detail, matchAll: true}
+            alignment: BottomLeft
+            margins: {left: 0, right: 10%, top: 0, bottom: 0}
+          format-hint: '0.00'
+        geometry: {x: 6.579%, y: 66.78%, width: 27.122%, height: 12.203%}
+        margins: {left: 0, right: 0, top: 0, bottom: 0}
+      - type: text
+        text: TODAY
+        font: Barlow Condensed
+        weight: SemiBold
+        color: $faint
+        alignment: BottomLeft
+        geometry: {x: 36.442%, y: 60.339%, width: 27.122%, height: 5.085%}
+        matchingGroup: {group: global.cap, matchAll: true}
+        tracking: 0.16
+        format-hint: HEADING
+      - type: realtime.text
+        key: environment.precipitation.rainDaily
+        title: false
+        alignment: BottomLeft
+        display:
+          unitPosition: Hidden
+          precision: 2
+          valueLabel:
+            color: $series-4
+            font: $mono
+            weight: Regular
+            matchingGroup: {group: global.detail, matchAll: true}
+            alignment: BottomLeft
+            margins: {left: 0, right: 10%, top: 0, bottom: 0}
+          format-hint: '0.00'
+        geometry: {x: 36.442%, y: 66.78%, width: 27.122%, height: 12.203%}
+        margins: {left: 0, right: 0, top: 0, bottom: 0}
+      - type: text
+        text: NOW
+        font: Barlow Condensed
+        weight: SemiBold
+        color: $faint
+        alignment: BottomLeft
+        geometry: {x: 66.299%, y: 60.339%, width: 27.122%, height: 5.085%}
+        matchingGroup: {group: global.cap, matchAll: true}
+        tracking: 0.16
+        format-hint: HEADING
+      - type: realtime.text
+        key: environment.precipitation.precipitation
+        title: false
+        alignment: BottomLeft
+        display:
+          unitPosition: Hidden
+          precision: 2
+          valueLabel:
+            color: $info
+            font: $mono
+            weight: Regular
+            matchingGroup: {group: global.detail, matchAll: true}
+            alignment: BottomLeft
+            margins: {left: 0, right: 10%, top: 0, bottom: 0}
+          format-hint: '0.00'
+        geometry: {x: 66.299%, y: 66.78%, width: 27.122%, height: 12.203%}
+        margins: {left: 0, right: 0, top: 0, bottom: 0}
+      - type: text
+        text: PEAK
+        font: Barlow Condensed
+        weight: SemiBold
+        color: $faint
+        alignment: BottomLeft
+        geometry: {x: 6.579%, y: 79.322%, width: 27.122%, height: 5.085%}
+        matchingGroup: {group: global.cap, matchAll: true}
+        tracking: 0.16
+        format-hint: HEADING
+      - type: realtime.text
+        key: max(environment.precipitation.precipitation, today)
+        title: false
+        alignment: BottomLeft
+        display:
+          unitPosition: Hidden
+          precision: 2
+          valueLabel:
+            color: $series-4
+            font: $mono
+            weight: Regular
+            matchingGroup: {group: global.detail, matchAll: true}
+            alignment: BottomLeft
+            margins: {left: 0, right: 10%, top: 0, bottom: 0}
+          format-hint: '0.00'
+        geometry: {x: 6.579%, y: 85.763%, width: 27.122%, height: 12.203%}
+        margins: {left: 0, right: 0, top: 0, bottom: 0}
+      - type: text
+        text: +3 H
+        font: Barlow Condensed
+        weight: SemiBold
+        color: $faint
+        alignment: BottomLeft
+        geometry: {x: 36.442%, y: 79.322%, width: 27.122%, height: 5.085%}
+        matchingGroup: {group: global.cap, matchAll: true}
+        tracking: 0.16
+        format-hint: HEADING
+      - type: realtime.text
+        key: at(environment.precipitation.precipitation, 3h)
+        title: false
+        alignment: BottomLeft
+        display:
+          unitPosition: Hidden
+          precision: 2
+          valueLabel:
+            color: $muted
+            font: $mono
+            weight: Regular
+            matchingGroup: {group: global.detail, matchAll: true}
+            alignment: BottomLeft
+            margins: {left: 0, right: 10%, top: 0, bottom: 0}
+          format-hint: '0.00'
+        geometry: {x: 36.442%, y: 85.763%, width: 27.122%, height: 12.203%}
+        margins: {left: 0, right: 0, top: 0, bottom: 0}
+      - type: text
+        text: +6 H
+        font: Barlow Condensed
+        weight: SemiBold
+        color: $faint
+        alignment: BottomLeft
+        geometry: {x: 66.299%, y: 79.322%, width: 27.122%, height: 5.085%}
+        matchingGroup: {group: global.cap, matchAll: true}
+        tracking: 0.16
+        format-hint: HEADING
+      - type: realtime.text
+        key: at(environment.precipitation.precipitation, 6h)
+        title: false
+        alignment: BottomLeft
+        display:
+          unitPosition: Hidden
+          precision: 2
+          valueLabel:
+            color: $muted
+            font: $mono
+            weight: Regular
+            matchingGroup: {group: global.detail, matchAll: true}
+            alignment: BottomLeft
+            margins: {left: 0, right: 10%, top: 0, bottom: 0}
+          format-hint: '0.00'
+        geometry: {x: 66.299%, y: 85.763%, width: 27.122%, height: 12.203%}
+        margins: {left: 0, right: 0, top: 0, bottom: 0}
+    - type: group
+      name: radarCard
+      sticky: at(environment.precipitation.precipitation, 1h) > 0.1 mm/hr or environment.precipitation.precipitation > 0.1 mm/hr
+      items:
+      - type: text
+        text: RADAR
+        font: Barlow Condensed
+        weight: SemiBold
+        color: $info
+        alignment: BottomLeft
+        geometry: {x: 6.579%, y: 6.102%, width: 86.842%, height: 5.085%}
+        matchingGroup: {group: global.cap, matchAll: true}
+        tracking: 0.16
+        format-hint: HEADING
+      - type: map
+        name: radar
+        zoom-close: 8.5
+        close-km: 120
+        layer: radar
+        scheme: darksky
+        zoom: 7
+        borders: 1.6
+        legend: false
+        place: false
+        radius: 4%
+        hide-when-clear: true
+        smooth: flow
+        geometry: {x: 6.579%, y: 13.22%, width: 86.842%, height: 80.678%}
+      border:
+        enabled: true
+        radius: 8%
+        fill:
+          color:
+            color: $surface
+            mix: {with: $info, by: 0.14}
+          alpha: 0.66
+        weight: 0
+        corners: round
+        glass: {style: liquid, haze: 0.45, tint: '#131e2b', tint-amount: 0.6, depth: 0.15, bend: 1, dispersion: 0.7}
+    - name: pressureCard
+      border:
+        color: '#ffffff'
+        enabled: true
+        fill:
+          color:
+            color: $surface
+            mix:
+              with: $series-4
+              by: 0.14
+          alpha: 0.66
+        radius: 8%
+        weight: 0.0
+        corners: round
+        glass: {style: liquid, haze: 0.45, tint: '#131e2b', tint-amount: 0.6, depth: 0.15, bend: 1, dispersion: 0.7}
+      resizable: false
+      type: group
+      beam: null
+      items:
+      - text: PRESSURE · INHG
+        alignment: BottomLeft
+        color: $series-4
+        font: Barlow Condensed
+        format-hint: HEADING
+        geometry: {width: 56%, height: 5.1%, x: 6.6%, y: 6.1%}
+        matchingGroup: {group: global.cap, matchAll: true}
+        movable: false
+        resizable: false
+        tracking: 0.16
+        type: text
+        weight: DemiBold
+        beam: null
+      - text: −3 H
+        alignment: BottomLeft
+        color: $faint
+        font: Barlow Condensed
+        format-hint: HEADING
+        geometry: {width: 27.1%, height: 5.1%, x: 6.6%, y: 60.3%}
+        matchingGroup: {group: global.cap, matchAll: true}
+        movable: false
+        resizable: false
+        tracking: 0.16
+        type: text
+        weight: DemiBold
+        beam: null
+      - text: −24 H
+        alignment: BottomLeft
+        color: $faint
+        font: Barlow Condensed
+        format-hint: HEADING
+        geometry: {width: 27.1%, height: 5.1%, x: 36.4%, y: 60.3%}
+        matchingGroup: {group: global.cap, matchAll: true}
+        movable: false
+        resizable: false
+        tracking: 0.16
+        type: text
+        weight: DemiBold
+        beam: null
+      - text: +12 H
+        alignment: BottomLeft
+        color: $faint
+        font: Barlow Condensed
+        format-hint: HEADING
+        geometry: {width: 27.1%, height: 5.1%, x: 66.3%, y: 60.3%}
+        matchingGroup: {group: global.cap, matchAll: true}
+        movable: false
+        resizable: false
+        tracking: 0.16
+        type: text
+        weight: DemiBold
+        beam: null
+      - text: HIGH
+        alignment: BottomLeft
+        color: $faint
+        font: Barlow Condensed
+        format-hint: HEADING
+        geometry: {width: 27.1%, height: 5.1%, x: 6.6%, y: 79.3%}
+        matchingGroup: {group: global.cap, matchAll: true}
+        movable: false
+        resizable: false
+        tracking: 0.16
+        type: text
+        weight: DemiBold
+        beam: null
+      - text: LOW
+        alignment: BottomLeft
+        color: $faint
+        font: Barlow Condensed
+        format-hint: HEADING
+        geometry: {width: 27.1%, height: 5.1%, x: 36.4%, y: 79.3%}
+        matchingGroup: {group: global.cap, matchAll: true}
+        movable: false
+        resizable: false
+        tracking: 0.16
+        type: text
+        weight: DemiBold
+        beam: null
+      - text: +24 H
+        alignment: BottomLeft
+        color: $faint
+        font: Barlow Condensed
+        format-hint: HEADING
+        geometry: {width: 27.1%, height: 5.1%, x: 66.3%, y: 79.3%}
+        matchingGroup: {group: global.cap, matchAll: true}
+        movable: false
+        resizable: false
+        tracking: 0.16
+        type: text
+        weight: DemiBold
+        beam: null
+      - timeframe: {days: 1}
+        annotations:
+          dayLabels: false
+          hourLabels: false
+          lines: {enabled: false}
+        geometry: {width: 86.8%, height: 13.6%, x: 6.6%, y: 45.1%}
+        movable: false
+        resizable: false
+        type: mini-graph
+        beam: null
+        figures:
+        - figure: pressure
+          margins: {top: 8%, bottom: 0%}
+          resizable: false
+          beam: null
+          environment.pressure.pressure:
+            plot:
+              type: plot
+              color: $series-4
+              fill: {opacity: 0.3, fade: true}
+              glow: {strength: 1.2, reach: 2.0, passes: 6}
+              opacity: 0.8
+              weight: 0.6
+      - key: environment.pressure.pressure
+        display:
+          valueLabel:
+            alignment: Left
+            color: $text
+            font: $mono
+            margins: {left: 0%, top: 0%, right: 10%, bottom: 0%}
+            matchingGroup: {group: global.room, matchAll: true}
+            tracking: -0.03
+            weight: Bold
+            beam: null
+          format-hint: '00.00'
+          precision: 2
+          unitLabel: {beam: null}
+          unitPosition: hidden
+          beam: null
+        title: false
+        geometry: {width: 86.8%, height: 30.5%, x: 6.6%, y: 13.2%}
+        movable: false
+        resizable: false
+        type: realtime.text
+        beam: null
+      - key: environment.pressure.pressure - at(environment.pressure.pressure, -3h)
+        display:
+          valueLabel:
+            alignment: Left
+            color: $info
+            font: $mono
+            margins: {left: 0%, top: 0%, right: 10%, bottom: 0%}
+            matchingGroup: {group: global.detail, matchAll: true}
+            beam: null
+          format-hint: '-0.00'
+          precision: 2
+          unitLabel: {beam: null}
+          unitPosition: hidden
+          beam: null
+        title: false
+        geometry: {width: 27.1%, height: 12.2%, x: 6.6%, y: 66.8%}
+        movable: false
+        resizable: false
+        type: realtime.text
+        beam: null
+      - key: environment.pressure.pressure - at(environment.pressure.pressure, -24h)
+        display:
+          valueLabel:
+            alignment: Left
+            color: $info
+            font: $mono
+            margins: {left: 0%, top: 0%, right: 10%, bottom: 0%}
+            matchingGroup: {group: global.detail, matchAll: true}
+            beam: null
+          format-hint: '-0.00'
+          precision: 2
+          unitLabel: {beam: null}
+          unitPosition: hidden
+          beam: null
+        title: false
+        geometry: {width: 27.1%, height: 12.2%, x: 36.4%, y: 66.8%}
+        movable: false
+        resizable: false
+        type: realtime.text
+        beam: null
+      - key: at(environment.pressure.pressure, 12h)
+        display:
+          valueLabel:
+            alignment: Left
+            color: $series-4
+            font: $mono
+            margins: {left: 0%, top: 0%, right: 10%, bottom: 0%}
+            matchingGroup: {group: global.detail, matchAll: true}
+            beam: null
+          format-hint: '00.00'
+          precision: 2
+          unitLabel: {beam: null}
+          unitPosition: hidden
+          beam: null
+        title: false
+        geometry: {width: 27.1%, height: 12.2%, x: 66.3%, y: 66.8%}
+        movable: false
+        resizable: false
+        type: realtime.text
+        beam: null
+      - key: max(environment.pressure.pressure, 24h)
+        display:
+          valueLabel:
+            alignment: Left
+            color: $muted
+            font: $mono
+            margins: {left: 0%, top: 0%, right: 10%, bottom: 0%}
+            matchingGroup: {group: global.detail, matchAll: true}
+            beam: null
+          format-hint: '00.00'
+          precision: 2
+          unitLabel: {beam: null}
+          unitPosition: hidden
+          beam: null
+        title: false
+        geometry: {width: 27.1%, height: 12.2%, x: 6.6%, y: 85.8%}
+        movable: false
+        resizable: false
+        type: realtime.text
+        beam: null
+      - key: min(environment.pressure.pressure, 24h)
+        display:
+          valueLabel:
+            alignment: Left
+            color: $muted
+            font: $mono
+            margins: {left: 0%, top: 0%, right: 10%, bottom: 0%}
+            matchingGroup: {group: global.detail, matchAll: true}
+            beam: null
+          format-hint: '00.00'
+          precision: 2
+          unitLabel: {beam: null}
+          unitPosition: hidden
+          beam: null
+        title: false
+        geometry: {width: 27.1%, height: 12.2%, x: 36.4%, y: 85.8%}
+        movable: false
+        resizable: false
+        type: realtime.text
+        beam: null
+      - key: at(environment.pressure.pressure, 24h)
+        display:
+          valueLabel:
+            alignment: Left
+            color: $series-4
+            font: $mono
+            margins: {left: 0%, top: 0%, right: 10%, bottom: 0%}
+            matchingGroup: {group: global.detail, matchAll: true}
+            beam: null
+          format-hint: '00.00'
+          precision: 2
+          unitLabel: {beam: null}
+          unitPosition: hidden
+          beam: null
+        title: false
+        geometry: {width: 27.1%, height: 12.2%, x: 66.3%, y: 85.8%}
+        movable: false
+        resizable: false
+        type: realtime.text
+        beam: null
+      - name: tendency
+        geometry: {width: 33.4%, height: 5.1%, x: 60%, y: 6.1%}
+        movable: false
+        resizable: false
+        type: switch
+        beam: null
+        hold: 600.0
+        fade: 0.4
+        items:
+        - {text: RISING, alignment: BottomRight, color: $good, font: Barlow Condensed, movable: false, resizable: false, tracking: 0.16, type: text, weight: DemiBold, beam: null, when: 'environment.pressure.pressure - at(environment.pressure.pressure, -3h) > 0.02 inHg', format-hint: HEADING, matchingGroup: {group: global.cap, matchAll: true}}
+        - {text: FALLING, alignment: BottomRight, color: $bad, font: Barlow Condensed, movable: false, resizable: false, tracking: 0.16, type: text, weight: DemiBold, beam: null, when: 'at(environment.pressure.pressure, -3h) - environment.pressure.pressure > 0.02 inHg', format-hint: HEADING, matchingGroup: {group: global.cap, matchAll: true}}
+        - {text: STEADY, alignment: BottomRight, color: $faint, font: Barlow Condensed, movable: false, resizable: false, tracking: 0.16, type: text, weight: DemiBold, beam: null, format-hint: HEADING, matchingGroup: {group: global.cap, matchAll: true}}
+      when: environment.pressure.pressure > 0
+    - name: skyCard
+      border:
+        color: '#ffffff'
+        enabled: true
+        fill:
+          color:
+            color: $surface
+            mix:
+              with: $muted
+              by: 0.14
+          alpha: 0.66
+        radius: 8%
+        weight: 0.0
+        corners: round
+        glass: {style: liquid, haze: 0.45, tint: '#131e2b', tint-amount: 0.6, depth: 0.15, bend: 1, dispersion: 0.7}
+      resizable: false
+      type: group
+      beam: null
+      items:
+      - text: CLOUD COVER · %
+        alignment: BottomLeft
+        color: $muted
+        font: Barlow Condensed
+        format-hint: HEADING
+        geometry: {width: 86.8%, height: 5.1%, x: 6.6%, y: 6.1%}
+        matchingGroup: {group: global.cap, matchAll: true}
+        movable: false
+        resizable: false
+        tracking: 0.16
+        type: text
+        weight: DemiBold
+        beam: null
+      - text: L
+        color: $faint
+        font: Barlow Condensed
+        format-hint: M
+        geometry: {width: 13.2%, height: 5.1%, x: 56.5%, y: 38.3%}
+        matchingGroup: {group: global.layer, matchAll: true}
+        movable: false
+        resizable: false
+        type: text
+        weight: DemiBold
+        beam: null
+        alignment: Center
+      - text: M
+        color: $faint
+        font: Barlow Condensed
+        format-hint: M
+        geometry: {width: 13.2%, height: 5.1%, x: 69.6%, y: 38.3%}
+        matchingGroup: {group: global.layer, matchAll: true}
+        movable: false
+        resizable: false
+        type: text
+        weight: DemiBold
+        beam: null
+        alignment: Center
+      - text: H
+        color: $faint
+        font: Barlow Condensed
+        format-hint: M
+        geometry: {width: 13.2%, height: 5.1%, x: 82.8%, y: 38.3%}
+        matchingGroup: {group: global.layer, matchAll: true}
+        movable: false
+        resizable: false
+        type: text
+        weight: DemiBold
+        beam: null
+        alignment: Center
+      - text: RH
+        alignment: BottomLeft
+        color: $faint
+        font: Barlow Condensed
+        format-hint: HEADING
+        geometry: {width: 27.1%, height: 5.1%, x: 6.6%, y: 60.3%}
+        matchingGroup: {group: global.cap, matchAll: true}
+        movable: false
+        resizable: false
+        tracking: 0.16
+        type: text
+        weight: DemiBold
+        beam: null
+      - text: DEW
+        alignment: BottomLeft
+        color: $faint
+        font: Barlow Condensed
+        format-hint: HEADING
+        geometry: {width: 27.1%, height: 5.1%, x: 36.4%, y: 60.3%}
+        matchingGroup: {group: global.cap, matchAll: true}
+        movable: false
+        resizable: false
+        tracking: 0.16
+        type: text
+        weight: DemiBold
+        beam: null
+      - text: VPD
+        alignment: BottomLeft
+        color: $faint
+        font: Barlow Condensed
+        format-hint: HEADING
+        geometry: {width: 27.1%, height: 5.1%, x: 66.3%, y: 60.3%}
+        matchingGroup: {group: global.cap, matchAll: true}
+        movable: false
+        resizable: false
+        tracking: 0.16
+        type: text
+        weight: DemiBold
+        beam: null
+      - text: +6 H
+        alignment: BottomLeft
+        color: $faint
+        font: Barlow Condensed
+        format-hint: HEADING
+        geometry: {width: 27.1%, height: 5.1%, x: 6.6%, y: 79.3%}
+        matchingGroup: {group: global.cap, matchAll: true}
+        movable: false
+        resizable: false
+        tracking: 0.16
+        type: text
+        weight: DemiBold
+        beam: null
+      - text: HI CLD
+        alignment: BottomLeft
+        color: $faint
+        font: Barlow Condensed
+        format-hint: HEADING
+        geometry: {width: 27.1%, height: 5.1%, x: 36.4%, y: 79.3%}
+        matchingGroup: {group: global.cap, matchAll: true}
+        movable: false
+        resizable: false
+        tracking: 0.16
+        type: text
+        weight: DemiBold
+        beam: null
+      - text: MIN RH
+        alignment: BottomLeft
+        color: $faint
+        font: Barlow Condensed
+        format-hint: HEADING
+        geometry: {width: 27.1%, height: 5.1%, x: 66.3%, y: 79.3%}
+        matchingGroup: {group: global.cap, matchAll: true}
+        movable: false
+        resizable: false
+        tracking: 0.16
+        type: text
+        weight: DemiBold
+        beam: null
+      - key: environment.clouds.cover.cover
+        display:
+          valueLabel:
+            alignment: Left
+            color: $text
+            font: $mono
+            margins: {left: 0%, top: 0%, right: 10%, bottom: 0%}
+            matchingGroup: {group: global.room, matchAll: true}
+            tracking: -0.03
+            weight: Bold
+            beam: null
+          format: {unit_symbol: false}
+          format-hint: '000'
+          precision: 0
+          unitLabel: {beam: null}
+          unitPosition: hidden
+          beam: null
+        title: false
+        geometry: {width: 46.1%, height: 30.5%, x: 6.6%, y: 13.2%}
+        movable: false
+        resizable: false
+        type: realtime.text
+        beam: null
+      - key: environment.clouds.cover.low
+        display:
+          fill: {color: $muted, weight: 100%}
+          orientation: vertical
+          track: {weight: 100%, color: $rule}
+          value-label: {visible: false}
+          beam: null
+        title: false
+        geometry: {width: 9.9%, height: 23.7%, x: 58.1%, y: 13.2%}
+        movable: false
+        resizable: false
+        type: realtime.bar
+        beam: null
+      - key: environment.clouds.cover.mid
+        display:
+          fill: {color: $muted, weight: 100%}
+          orientation: vertical
+          track: {weight: 100%, color: $rule}
+          value-label: {visible: false}
+          beam: null
+        title: false
+        geometry: {width: 9.9%, height: 23.7%, x: 71.3%, y: 13.2%}
+        movable: false
+        resizable: false
+        type: realtime.bar
+        beam: null
+      - key: environment.clouds.cover.high
+        display:
+          fill: {color: $muted, weight: 100%}
+          orientation: vertical
+          track: {weight: 100%, color: $rule}
+          value-label: {visible: false}
+          beam: null
+        title: false
+        geometry: {width: 9.9%, height: 23.7%, x: 84.4%, y: 13.2%}
+        movable: false
+        resizable: false
+        type: realtime.bar
+        beam: null
+      - key: environment.humidity.humidity
+        display:
+          valueLabel:
+            alignment: Left
+            color: $info
+            font: $mono
+            margins: {left: 0%, top: 0%, right: 10%, bottom: 0%}
+            matchingGroup: {group: global.detail, matchAll: true}
+            beam: null
+          format-hint: 00%
+          precision: 0
+          unitLabel: {beam: null}
+          unitPosition: inline
+          beam: null
+        title: false
+        geometry: {width: 27.1%, height: 12.2%, x: 6.6%, y: 66.8%}
+        movable: false
+        resizable: false
+        type: realtime.text
+        beam: null
+      - key: environment.temperature.dewpoint
+        display:
+          valueLabel:
+            alignment: Left
+            color: $good
+            font: $mono
+            margins: {left: 0%, top: 0%, right: 10%, bottom: 0%}
+            matchingGroup: {group: global.detail, matchAll: true}
+            beam: null
+          format-hint: 00°
+          precision: 0
+          unitLabel: {beam: null}
+          unitPosition: inline
+          beam: null
+        title: false
+        geometry: {width: 27.1%, height: 12.2%, x: 36.4%, y: 66.8%}
+        movable: false
+        resizable: false
+        type: realtime.text
+        beam: null
+      - key: environment.pressure.vaporPressureDeficit
+        display:
+          valueLabel:
+            alignment: Left
+            color: $good
+            font: $mono
+            margins: {left: 0%, top: 0%, right: 10%, bottom: 0%}
+            matchingGroup: {group: global.detail, matchAll: true}
+            beam: null
+          format: {unit_symbol: false}
+          format-hint: '0.00'
+          precision: 2
+          unitLabel: {beam: null}
+          unitPosition: hidden
+          beam: null
+        title: false
+        geometry: {width: 27.1%, height: 12.2%, x: 66.3%, y: 66.8%}
+        movable: false
+        resizable: false
+        type: realtime.text
+        beam: null
+      - key: at(environment.clouds.cover.cover, 6h)
+        display:
+          valueLabel:
+            alignment: Left
+            color: $muted
+            font: $mono
+            margins: {left: 0%, top: 0%, right: 10%, bottom: 0%}
+            matchingGroup: {group: global.detail, matchAll: true}
+            beam: null
+          format: {unit_symbol: false}
+          format-hint: '000'
+          precision: 0
+          unitLabel: {beam: null}
+          unitPosition: hidden
+          beam: null
+        title: false
+        geometry: {width: 27.1%, height: 12.2%, x: 6.6%, y: 85.8%}
+        movable: false
+        resizable: false
+        type: realtime.text
+        beam: null
+      - key: environment.clouds.cover.high
+        display:
+          valueLabel:
+            alignment: Left
+            color: $faint
+            font: $mono
+            margins: {left: 0%, top: 0%, right: 10%, bottom: 0%}
+            matchingGroup: {group: global.detail, matchAll: true}
+            beam: null
+          format: {unit_symbol: false}
+          format-hint: '000'
+          precision: 0
+          unitLabel: {beam: null}
+          unitPosition: hidden
+          beam: null
+        title: false
+        geometry: {width: 27.1%, height: 12.2%, x: 36.4%, y: 85.8%}
+        movable: false
+        resizable: false
+        type: realtime.text
+        beam: null
+      - key: min(environment.humidity.humidity, 24h)
+        display:
+          valueLabel:
+            alignment: Left
+            color: $info
+            font: $mono
+            margins: {left: 0%, top: 0%, right: 10%, bottom: 0%}
+            matchingGroup: {group: global.detail, matchAll: true}
+            beam: null
+          format-hint: 00%
+          precision: 0
+          unitLabel: {beam: null}
+          unitPosition: inline
+          beam: null
+        title: false
+        geometry: {width: 27.1%, height: 12.2%, x: 66.3%, y: 85.8%}
+        movable: false
+        resizable: false
+        type: realtime.text
+        beam: null
+      - timeframe: {days: 1}
+        annotations:
+          dayLabels: false
+          hourLabels: false
+          lines: {enabled: false}
+        geometry: {width: 86.8%, height: 13.6%, x: 6.6%, y: 45.1%}
+        movable: false
+        resizable: false
+        type: mini-graph
+        beam: null
+        figures:
+        - figure: cloudsCover
+          margins: {top: 6%, bottom: 0%}
+          resizable: false
+          beam: null
+          environment.clouds.cover.cover:
+            plot:
+              type: plot
+              color: $muted
+              fill: {opacity: 0.25, fade: true}
+              opacity: 0.7
+              weight: 0.35
+          min: 0
+          max: 1
+    - name: soilCard
+      border:
+        color: '#ffffff'
+        enabled: true
+        fill:
+          color:
+            color: $surface
+            mix:
+              with: $good
+              by: 0.14
+          alpha: 0.66
+        radius: 8%
+        weight: 0.0
+        corners: round
+        glass: {style: liquid, haze: 0.45, tint: '#131e2b', tint-amount: 0.6, depth: 0.15, bend: 1, dispersion: 0.7}
+      resizable: false
+      type: group
+      beam: null
+      items:
+      - text: SOIL · °F
+        alignment: BottomLeft
+        color: $good
+        font: Barlow Condensed
+        format-hint: HEADING
+        geometry: {width: 41.7%, height: 5.1%, x: 6.6%, y: 6.1%}
+        matchingGroup: {group: global.cap, matchAll: true}
+        movable: false
+        resizable: false
+        tracking: 0.16
+        type: text
+        weight: DemiBold
+        beam: null
+      - text: '1'
+        alignment: Right
+        color: $faint
+        font: $mono
+        geometry: {width: 8.8%, height: 10.5%, x: 51.5%, y: 6.1%}
+        matchingGroup: {group: global.detail, matchAll: true}
+        movable: false
+        resizable: false
+        type: text
+        weight: Medium
+        beam: null
+      - text: '3'
+        alignment: Right
+        color: $faint
+        font: $mono
+        geometry: {width: 8.8%, height: 10.5%, x: 51.5%, y: 16.6%}
+        matchingGroup: {group: global.detail, matchAll: true}
+        movable: false
+        resizable: false
+        type: text
+        weight: Medium
+        beam: null
+      - text: '9'
+        alignment: Right
+        color: $faint
+        font: $mono
+        geometry: {width: 8.8%, height: 10.5%, x: 51.5%, y: 27.1%}
+        matchingGroup: {group: global.detail, matchAll: true}
+        movable: false
+        resizable: false
+        type: text
+        weight: Medium
+        beam: null
+      - text: '27'
+        alignment: Right
+        color: $faint
+        font: $mono
+        geometry: {width: 8.8%, height: 10.5%, x: 51.5%, y: 37.6%}
+        matchingGroup: {group: global.detail, matchAll: true}
+        movable: false
+        resizable: false
+        type: text
+        weight: Medium
+        beam: null
+      - text: '81'
+        alignment: Right
+        color: $faint
+        font: $mono
+        geometry: {width: 8.8%, height: 10.5%, x: 51.5%, y: 48.1%}
+        matchingGroup: {group: global.detail, matchAll: true}
+        movable: false
+        resizable: false
+        type: text
+        weight: Medium
+        beam: null
+      - text: 6 CM
+        alignment: BottomLeft
+        color: $faint
+        font: Barlow Condensed
+        format-hint: HEADING
+        geometry: {width: 27.1%, height: 5.1%, x: 6.6%, y: 60.3%}
+        matchingGroup: {group: global.cap, matchAll: true}
+        movable: false
+        resizable: false
+        tracking: 0.16
+        type: text
+        weight: DemiBold
+        beam: null
+      - text: 18 CM
+        alignment: BottomLeft
+        color: $faint
+        font: Barlow Condensed
+        format-hint: HEADING
+        geometry: {width: 27.1%, height: 5.1%, x: 36.4%, y: 60.3%}
+        matchingGroup: {group: global.cap, matchAll: true}
+        movable: false
+        resizable: false
+        tracking: 0.16
+        type: text
+        weight: DemiBold
+        beam: null
+      - text: 54 CM
+        alignment: BottomLeft
+        color: $faint
+        font: Barlow Condensed
+        format-hint: HEADING
+        geometry: {width: 27.1%, height: 5.1%, x: 66.3%, y: 60.3%}
+        matchingGroup: {group: global.cap, matchAll: true}
+        movable: false
+        resizable: false
+        tracking: 0.16
+        type: text
+        weight: DemiBold
+        beam: null
+      - text: WET
+        alignment: BottomLeft
+        color: $faint
+        font: Barlow Condensed
+        format-hint: HEADING
+        geometry: {width: 27.1%, height: 5.1%, x: 6.6%, y: 79.3%}
+        matchingGroup: {group: global.cap, matchAll: true}
+        movable: false
+        resizable: false
+        tracking: 0.16
+        type: text
+        weight: DemiBold
+        beam: null
+      - text: DEEP
+        alignment: BottomLeft
+        color: $faint
+        font: Barlow Condensed
+        format-hint: HEADING
+        geometry: {width: 27.1%, height: 5.1%, x: 36.4%, y: 79.3%}
+        matchingGroup: {group: global.cap, matchAll: true}
+        movable: false
+        resizable: false
+        tracking: 0.16
+        type: text
+        weight: DemiBold
+        beam: null
+      - text: +6 H
+        alignment: BottomLeft
+        color: $faint
+        font: Barlow Condensed
+        format-hint: HEADING
+        geometry: {width: 27.1%, height: 5.1%, x: 66.3%, y: 79.3%}
+        matchingGroup: {group: global.cap, matchAll: true}
+        movable: false
+        resizable: false
+        tracking: 0.16
+        type: text
+        weight: DemiBold
+        beam: null
+      - key: environment.soil.temperature.temperature
+        display:
+          valueLabel:
+            alignment: Left
+            color: $good
+            font: $mono
+            margins: {left: 0%, top: 0%, right: 10%, bottom: 0%}
+            matchingGroup: {group: global.room, matchAll: true}
+            tracking: -0.03
+            weight: Bold
+            beam: null
+          format-hint: 00°
+          precision: 0
+          unitLabel: {beam: null}
+          unitPosition: inline
+          beam: null
+        title: false
+        geometry: {width: 41.7%, height: 30.5%, x: 6.6%, y: 13.2%}
+        movable: false
+        resizable: false
+        type: realtime.text
+        beam: null
+      - key: environment.soil.moisture.moisture
+        display:
+          fill:
+            color: $info
+            glow: {strength: 1.2, reach: 2.0, passes: 6}
+            weight: 100%
+          track: {weight: 100%, color: $rule}
+          value-label: {visible: false}
+          beam: null
+          range: {max: 0.5}
+        title: false
+        geometry: {width: 30.9%, height: 5.3%, x: 62.5%, y: 8.7%}
+        movable: false
+        resizable: false
+        type: realtime.bar
+        beam: null
+      - key: environment.soil.moisture.1-3cm
+        display:
+          fill:
+            color: $info
+            glow: {strength: 1.2, reach: 2.0, passes: 6}
+            weight: 100%
+          track: {weight: 100%, color: $rule}
+          value-label: {visible: false}
+          beam: null
+          range: {max: 0.5}
+        title: false
+        geometry: {width: 30.9%, height: 5.3%, x: 62.5%, y: 19.2%}
+        movable: false
+        resizable: false
+        type: realtime.bar
+        beam: null
+      - key: environment.soil.moisture.3-9cm
+        display:
+          fill:
+            color: $info
+            glow: {strength: 1.2, reach: 2.0, passes: 6}
+            weight: 100%
+          track: {weight: 100%, color: $rule}
+          value-label: {visible: false}
+          beam: null
+          range: {max: 0.5}
+        title: false
+        geometry: {width: 30.9%, height: 5.3%, x: 62.5%, y: 29.7%}
+        movable: false
+        resizable: false
+        type: realtime.bar
+        beam: null
+      - key: environment.soil.moisture.9-27cm
+        display:
+          fill:
+            color: $info
+            glow: {strength: 1.2, reach: 2.0, passes: 6}
+            weight: 100%
+          track: {weight: 100%, color: $rule}
+          value-label: {visible: false}
+          beam: null
+          range: {max: 0.5}
+        title: false
+        geometry: {width: 30.9%, height: 5.3%, x: 62.5%, y: 40.3%}
+        movable: false
+        resizable: false
+        type: realtime.bar
+        beam: null
+      - key: environment.soil.moisture.27-81cm
+        display:
+          fill:
+            color: $info
+            glow: {strength: 1.2, reach: 2.0, passes: 6}
+            weight: 100%
+          track: {weight: 100%, color: $rule}
+          value-label: {visible: false}
+          beam: null
+          range: {max: 0.5}
+        title: false
+        geometry: {width: 30.9%, height: 5.3%, x: 62.5%, y: 50.8%}
+        movable: false
+        resizable: false
+        type: realtime.bar
+        beam: null
+      - key: environment.soil.temperature.6cm
+        display:
+          valueLabel:
+            alignment: Left
+            color: $good
+            font: $mono
+            margins: {left: 0%, top: 0%, right: 10%, bottom: 0%}
+            matchingGroup: {group: global.detail, matchAll: true}
+            beam: null
+          format-hint: 00°
+          precision: 0
+          unitLabel: {beam: null}
+          unitPosition: inline
+          beam: null
+        title: false
+        geometry: {width: 27.1%, height: 12.2%, x: 6.6%, y: 66.8%}
+        movable: false
+        resizable: false
+        type: realtime.text
+        beam: null
+      - key: environment.soil.temperature.18cm
+        display:
+          valueLabel:
+            alignment: Left
+            color: $good
+            font: $mono
+            margins: {left: 0%, top: 0%, right: 10%, bottom: 0%}
+            matchingGroup: {group: global.detail, matchAll: true}
+            beam: null
+          format-hint: 00°
+          precision: 0
+          unitLabel: {beam: null}
+          unitPosition: inline
+          beam: null
+        title: false
+        geometry: {width: 27.1%, height: 12.2%, x: 36.4%, y: 66.8%}
+        movable: false
+        resizable: false
+        type: realtime.text
+        beam: null
+      - key: environment.soil.temperature.54cm
+        display:
+          valueLabel:
+            alignment: Left
+            color: $muted
+            font: $mono
+            margins: {left: 0%, top: 0%, right: 10%, bottom: 0%}
+            matchingGroup: {group: global.detail, matchAll: true}
+            beam: null
+          format-hint: 00°
+          precision: 0
+          unitLabel: {beam: null}
+          unitPosition: inline
+          beam: null
+        title: false
+        geometry: {width: 27.1%, height: 12.2%, x: 66.3%, y: 66.8%}
+        movable: false
+        resizable: false
+        type: realtime.text
+        beam: null
+      - key: environment.soil.moisture.moisture
+        display:
+          valueLabel:
+            alignment: Left
+            color: $info
+            font: $mono
+            margins: {left: 0%, top: 0%, right: 10%, bottom: 0%}
+            matchingGroup: {group: global.detail, matchAll: true}
+            beam: null
+          format-hint: 00%
+          precision: 0
+          unitLabel: {beam: null}
+          unitPosition: inline
+          beam: null
+        title: false
+        geometry: {width: 27.1%, height: 12.2%, x: 6.6%, y: 85.8%}
+        movable: false
+        resizable: false
+        type: realtime.text
+        beam: null
+      - key: environment.soil.moisture.27-81cm
+        display:
+          valueLabel:
+            alignment: Left
+            color: $info
+            font: $mono
+            margins: {left: 0%, top: 0%, right: 10%, bottom: 0%}
+            matchingGroup: {group: global.detail, matchAll: true}
+            beam: null
+          format-hint: 00%
+          precision: 0
+          unitLabel: {beam: null}
+          unitPosition: inline
+          beam: null
+        title: false
+        geometry: {width: 27.1%, height: 12.2%, x: 36.4%, y: 85.8%}
+        movable: false
+        resizable: false
+        type: realtime.text
+        beam: null
+      - key: at(environment.soil.temperature.temperature, 6h)
+        display:
+          valueLabel:
+            alignment: Left
+            color: $muted
+            font: $mono
+            margins: {left: 0%, top: 0%, right: 10%, bottom: 0%}
+            matchingGroup: {group: global.detail, matchAll: true}
+            beam: null
+          format-hint: 00°
+          precision: 0
+          unitLabel: {beam: null}
+          unitPosition: inline
+          beam: null
+        title: false
+        geometry: {width: 27.1%, height: 12.2%, x: 66.3%, y: 85.8%}
+        movable: false
+        resizable: false
+        type: realtime.text
+        beam: null
+      - timeframe: {days: 1}
+        annotations:
+          dayLabels: false
+          hourLabels: false
+          lines: {enabled: false}
+        geometry: {width: 39.5%, height: 13.6%, x: 6.6%, y: 45.1%}
+        movable: false
+        resizable: false
+        type: mini-graph
+        beam: null
+        figures:
+        - figure: soilTemperature
+          margins: {top: 10%, bottom: 0%}
+          resizable: false
+          beam: null
+          environment.soil.temperature.temperature:
+            plot:
+              type: plot
+              color: $good
+              fill: {opacity: 0.3, fade: true}
+              glow: {strength: 1.2, reach: 2.0, passes: 6}
+              opacity: 0.6
+              weight: 0.5
+      when: environment.soil.moisture.moisture >= 0
+    - name: lightCard
+      border:
+        color: '#ffffff'
+        enabled: true
+        fill:
+          color:
+            color: $surface
+            mix:
+              with: $warn
+              by: 0.14
+          alpha: 0.66
+        radius: 8%
+        weight: 0.0
+        corners: round
+        glass: {style: liquid, haze: 0.45, tint: '#131e2b', tint-amount: 0.6, depth: 0.15, bend: 1, dispersion: 0.7}
+      resizable: false
+      type: group
+      beam: null
+      items:
+      - text: LIGHT · W/M²
+        alignment: BottomLeft
+        color: $warn
+        font: Barlow Condensed
+        format-hint: HEADING
+        geometry: {width: 86.8%, height: 5.1%, x: 6.6%, y: 6.1%}
+        matchingGroup: {group: global.cap, matchAll: true}
+        movable: false
+        resizable: false
+        tracking: 0.16
+        type: text
+        weight: DemiBold
+        beam: null
+      - text: DIRECT
+        alignment: BottomLeft
+        color: $faint
+        font: Barlow Condensed
+        format-hint: HEADING
+        geometry: {width: 27.1%, height: 5.1%, x: 6.6%, y: 60.3%}
+        matchingGroup: {group: global.cap, matchAll: true}
+        movable: false
+        resizable: false
+        tracking: 0.16
+        type: text
+        weight: DemiBold
+        beam: null
+      - text: DIFFUSE
+        alignment: BottomLeft
+        color: $faint
+        font: Barlow Condensed
+        format-hint: HEADING
+        geometry: {width: 27.1%, height: 5.1%, x: 36.4%, y: 60.3%}
+        matchingGroup: {group: global.cap, matchAll: true}
+        movable: false
+        resizable: false
+        tracking: 0.16
+        type: text
+        weight: DemiBold
+        beam: null
+      - text: DAY MJ
+        alignment: BottomLeft
+        color: $faint
+        font: Barlow Condensed
+        format-hint: HEADING
+        geometry: {width: 27.1%, height: 5.1%, x: 66.3%, y: 60.3%}
+        matchingGroup: {group: global.cap, matchAll: true}
+        movable: false
+        resizable: false
+        tracking: 0.16
+        type: text
+        weight: DemiBold
+        beam: null
+      - text: PEAK
+        alignment: BottomLeft
+        color: $faint
+        font: Barlow Condensed
+        format-hint: HEADING
+        geometry: {width: 27.1%, height: 5.1%, x: 6.6%, y: 79.3%}
+        matchingGroup: {group: global.cap, matchAll: true}
+        movable: false
+        resizable: false
+        tracking: 0.16
+        type: text
+        weight: DemiBold
+        beam: null
+      - text: +3 H
+        alignment: BottomLeft
+        color: $faint
+        font: Barlow Condensed
+        format-hint: HEADING
+        geometry: {width: 27.1%, height: 5.1%, x: 36.4%, y: 79.3%}
+        matchingGroup: {group: global.cap, matchAll: true}
+        movable: false
+        resizable: false
+        tracking: 0.16
+        type: text
+        weight: DemiBold
+        beam: null
+      - text: +6 H
+        alignment: BottomLeft
+        color: $faint
+        font: Barlow Condensed
+        format-hint: HEADING
+        geometry: {width: 27.1%, height: 5.1%, x: 66.3%, y: 79.3%}
+        matchingGroup: {group: global.cap, matchAll: true}
+        movable: false
+        resizable: false
+        tracking: 0.16
+        type: text
+        weight: DemiBold
+        beam: null
+      - key: environment.light.irradiance.irradiance
+        display:
+          valueLabel:
+            alignment: Left
+            color: $warn
+            font: $mono
+            margins: {left: 0%, top: 0%, right: 10%, bottom: 0%}
+            matchingGroup: {group: global.room, matchAll: true}
+            tracking: -0.03
+            weight: Bold
+            beam: null
+          format-hint: '000'
+          precision: 0
+          unitLabel: {beam: null}
+          unitPosition: hidden
+          beam: null
+        title: false
+        geometry: {width: 49.3%, height: 30.5%, x: 6.6%, y: 13.2%}
+        movable: false
+        resizable: false
+        type: realtime.text
+        beam: null
+      - key: environment.light.irradiance.irradiance
+        display:
+          arc: {cap: round, color: $rule, end-angle: 360, start-angle: 0, weight: 12%}
+          fill:
+            weight: 12%
+            color: $warn
+            cap: round
+            glow: {strength: 1.2, reach: 2.0, passes: 6}
+          major: {enabled: false, labels: true}
+          micro: false
+          minor: false
+          needle: {length: <Unset>, visible: false, width: <Unset>}
+          unit-label: {visible: false, beam: null}
+          value-label: {visible: false, beam: null}
+          beam: null
+          radius: 96%
+          range: {max: 1000}
+        title: false
+        geometry: {width: 35.1%, height: 35.3%, x: 58.3%, y: 4.1%}
+        movable: false
+        resizable: false
+        type: realtime.gauge
+        beam: null
+      - key: environment.light.irradiance.direct
+        display:
+          valueLabel:
+            alignment: Left
+            color: $warn
+            font: $mono
+            margins: {left: 0%, top: 0%, right: 10%, bottom: 0%}
+            matchingGroup: {group: global.detail, matchAll: true}
+            beam: null
+          format-hint: '000'
+          precision: 0
+          unitLabel: {beam: null}
+          unitPosition: hidden
+          beam: null
+        title: false
+        geometry: {width: 27.1%, height: 12.2%, x: 6.6%, y: 66.8%}
+        movable: false
+        resizable: false
+        type: realtime.text
+        beam: null
+      - key: environment.light.irradiance.diffuse
+        display:
+          valueLabel:
+            alignment: Left
+            color: $muted
+            font: $mono
+            margins: {left: 0%, top: 0%, right: 10%, bottom: 0%}
+            matchingGroup: {group: global.detail, matchAll: true}
+            beam: null
+          format-hint: '000'
+          precision: 0
+          unitLabel: {beam: null}
+          unitPosition: hidden
+          beam: null
+        title: false
+        geometry: {width: 27.1%, height: 12.2%, x: 36.4%, y: 66.8%}
+        movable: false
+        resizable: false
+        type: realtime.text
+        beam: null
+      - key: environment.light.irradiance.daily
+        display:
+          valueLabel:
+            alignment: Left
+            color: $accent
+            margins: {left: 0%, top: 0%, right: 10%, bottom: 0%}
+            matchingGroup: {group: global.detail, matchAll: true}
+            beam: null
+            font: $mono
+          format-hint: '00.0'
+          precision: 1
+          unitLabel: {beam: null}
+          unitPosition: hidden
+          beam: null
+        title: false
+        geometry: {width: 27.1%, height: 12.2%, x: 66.3%, y: 66.8%}
+        movable: false
+        resizable: false
+        type: realtime.text
+        beam: null
+      - key: max(environment.light.irradiance.irradiance, 24h)
+        display:
+          valueLabel:
+            alignment: Left
+            color: $warn
+            font: $mono
+            margins: {left: 0%, top: 0%, right: 10%, bottom: 0%}
+            matchingGroup: {group: global.detail, matchAll: true}
+            beam: null
+          format-hint: '000'
+          precision: 0
+          unitLabel: {beam: null}
+          unitPosition: hidden
+          beam: null
+        title: false
+        geometry: {width: 27.1%, height: 12.2%, x: 6.6%, y: 85.8%}
+        movable: false
+        resizable: false
+        type: realtime.text
+        beam: null
+      - key: at(environment.light.irradiance.irradiance, 3h)
+        display:
+          valueLabel:
+            alignment: Left
+            color: $muted
+            font: $mono
+            margins: {left: 0%, top: 0%, right: 10%, bottom: 0%}
+            matchingGroup: {group: global.detail, matchAll: true}
+            beam: null
+          format-hint: '000'
+          precision: 0
+          unitLabel: {beam: null}
+          unitPosition: hidden
+          beam: null
+        title: false
+        geometry: {width: 27.1%, height: 12.2%, x: 36.4%, y: 85.8%}
+        movable: false
+        resizable: false
+        type: realtime.text
+        beam: null
+      - key: at(environment.light.irradiance.irradiance, 6h)
+        display:
+          valueLabel:
+            alignment: Left
+            color: $muted
+            font: $mono
+            margins: {left: 0%, top: 0%, right: 10%, bottom: 0%}
+            matchingGroup: {group: global.detail, matchAll: true}
+            beam: null
+          format-hint: '000'
+          precision: 0
+          unitLabel: {beam: null}
+          unitPosition: hidden
+          beam: null
+        title: false
+        geometry: {width: 27.1%, height: 12.2%, x: 66.3%, y: 85.8%}
+        movable: false
+        resizable: false
+        type: realtime.text
+        beam: null
+      - timeframe: {days: 1}
+        annotations:
+          dayLabels: false
+          hourLabels: false
+          lines: {enabled: false}
+        geometry: {width: 86.8%, height: 13.6%, x: 6.6%, y: 45.1%}
+        movable: false
+        resizable: false
+        type: mini-graph
+        beam: null
+        figures:
+        - figure: lightIrradianceDiffuse
+          margins: {top: 8%, bottom: 0%}
+          resizable: false
+          beam: null
+          environment.light.irradiance.diffuse:
+            plot:
+              type: plot
+              color: $muted
+              fill: {opacity: 0.2, fade: true}
+              opacity: 0.6
+              weight: 0.35
+          min: 0
+          max: 1000
+      - timeframe: {days: 1}
+        annotations:
+          dayLabels: false
+          hourLabels: false
+          lines: {enabled: false}
+        geometry: {width: 86.8%, height: 13.6%, x: 6.6%, y: 45.1%}
+        movable: false
+        resizable: false
+        type: mini-graph
+        beam: null
+        figures:
+        - figure: lightIrradianceDirect
+          margins: {top: 8%, bottom: 0%}
+          resizable: false
+          beam: null
+          environment.light.irradiance.direct:
+            plot:
+              type: plot
+              color: $warn
+              fill: {opacity: 0.3, fade: true}
+              glow: {strength: 1.2, reach: 2.0, passes: 6}
+              opacity: 0.6
+              weight: 0.5
+          min: 0
+          max: 1000
+  - name: todayCard
+    border:
+      glass: {style: liquid, haze: 0.45, tint: '#131e2b', tint-amount: 0.6, depth: 0.15, bend: 1, dispersion: 0.7}
+      color: '#ffffff'
+      enabled: true
+      radius: 8%
+      weight: 0.0
+      fill:
+        color:
+          color: $surface
+          mix:
+            with: $info
+            by: 0.14
+        alpha: 0.66
+      corners: round
+    geometry: {width: 18.2%, height: 29.5%, x: 79.8%, y: 68.5%}
+    movable: false
+    resizable: false
+    type: group
+    beam: null
+    items:
+    - name: skyOrClock
+      geometry: {width: 86.8%, height: 87.8%, x: 6.6%, y: 6.1%}
+      movable: false
+      resizable: false
+      type: switch
+      beam: null
+      hold: 0.0
+      fade: 0.4
+      items:
+      - name: planes
+        movable: false
+        resizable: false
+        type: group
+        beam: null
+        when: aircraft.active
+        items:
+        - text: OVERHEAD · NM
+          alignment: BottomLeft
+          color: $info
+          font: Barlow Condensed
+          format-hint: HEADING
+          geometry: {width: 60%, height: 5.8%, x: 0%, y: 0%}
+          matchingGroup: {group: global.cap, matchAll: true}
+          movable: false
+          resizable: false
+          tracking: 0.16
+          type: text
+          weight: DemiBold
+          beam: null
+        - text: FLIGHT
+          alignment: BottomLeft
+          color: $faint
+          font: Barlow Condensed
+          format-hint: HEADING
+          geometry: {width: 31.2%, height: 5.8%, x: 0%, y: 83.4%}
+          matchingGroup: {group: global.cap, matchAll: true}
+          movable: false
+          resizable: false
+          tracking: 0.16
+          type: text
+          weight: DemiBold
+          beam: null
+        - text: NM
+          alignment: BottomLeft
+          color: $faint
+          font: Barlow Condensed
+          format-hint: HEADING
+          geometry: {width: 31.2%, height: 5.8%, x: 34.4%, y: 83.4%}
+          matchingGroup: {group: global.cap, matchAll: true}
+          movable: false
+          resizable: false
+          tracking: 0.16
+          type: text
+          weight: DemiBold
+          beam: null
+        - text: FT
+          alignment: BottomLeft
+          color: $faint
+          font: Barlow Condensed
+          format-hint: HEADING
+          geometry: {width: 31.2%, height: 5.8%, x: 68.8%, y: 83.4%}
+          matchingGroup: {group: global.cap, matchAll: true}
+          movable: false
+          resizable: false
+          tracking: 0.16
+          type: text
+          weight: DemiBold
+          beam: null
+        - key: aircraft.count
+          display:
+            valueLabel:
+              alignment: Right
+              color: $info
+              font: $mono
+              margins: {left: 0%, top: 0%, right: 10%, bottom: 0%}
+              weight: Bold
+              beam: null
+            format-hint: '00'
+            precision: 0
+            unitLabel: {beam: null}
+            unitPosition: hidden
+            beam: null
+          title: false
+          geometry: {width: 40%, height: 8.9%, x: 60%, y: -1.5%}
+          movable: false
+          resizable: false
+          type: realtime.text
+          beam: null
+        - key: aircraft.1.callsign
+          display:
+            valueLabel:
+              alignment: Left
+              color: $text
+              margins: {left: 0%, top: 0%, right: 10%, bottom: 0%}
+              matchingGroup: {group: global.callsign, matchAll: true}
+              beam: null
+              font: $mono
+            format-hint: AAL000
+            precision: 0
+            unitLabel: {beam: null}
+            unitPosition: hidden
+            beam: null
+          title: false
+          geometry: {width: 31.2%, height: 13.9%, x: 0%, y: 90.7%}
+          movable: false
+          resizable: false
+          type: realtime.text
+          beam: null
+        - key: aircraft.1.distance
+          display:
+            valueLabel:
+              alignment: Left
+              color: $info
+              margins: {left: 0%, top: 0%, right: 10%, bottom: 0%}
+              matchingGroup: {group: global.detail, matchAll: true}
+              beam: null
+              font: $mono
+            format-hint: '00.0'
+            precision: 1
+            unitLabel: {beam: null}
+            unitPosition: hidden
+            beam: null
+          title: false
+          geometry: {width: 31.2%, height: 13.9%, x: 34.4%, y: 90.7%}
+          movable: false
+          resizable: false
+          type: realtime.text
+          beam: null
+        - key: aircraft.1.altitude
+          display:
+            valueLabel:
+              alignment: Left
+              color: $warn
+              margins: {left: 0%, top: 0%, right: 10%, bottom: 0%}
+              matchingGroup: {group: global.detail, matchAll: true}
+              beam: null
+              font: $mono
+            format-hint: '00000'
+            precision: 0
+            unitLabel: {beam: null}
+            unitPosition: hidden
+            beam: null
+          title: false
+          geometry: {width: 31.2%, height: 13.9%, x: 68.8%, y: 90.7%}
+          movable: false
+          resizable: false
+          type: realtime.text
+          beam: null
+        - name: radar
+          accent: $info
+          basemap: outline
+          geometry: {width: 105.1%, height: 73.7%, x: -2.5%, y: 8.1%}
+          gradient: {0: $bad, 8000: $warn, 40000: $info}
+          labels: 4
+          max: 10.0
+          max-altitude: 13333.0
+          movable: false
+          plot: radar
+          resizable: false
+          rings: 3
+          slots: 15
+          sweep: true
+          type: polar
+          beam: null
+      - name: dayClock
+        movable: false
+        resizable: false
+        type: group
+        beam: null
+        items:
+        - name: dayClock
+          geometry: {width: 100%, height: 100%, x: 0%, y: 0%}
+          gradient: TemperatureGradient
+          key: environment.temperature.temperature
+          marks: false
+          movable: false
+          plot: clock
+          resizable: false
+          type: polar
+          beam: null
+# Colours in Oklch (L C H): data colours sit at L .84 to .90 so they clear 4.5:1 over the middle of the day sky;
+# `bad` stays at L .76 to read as red (about 3.3:1 there, enough for large figures).
+# The cards' glass tint #131e2b is oklch(0.23 0.03 255). The sky scales keep the night and dusk stops and
+# darken only the day ones (12 degrees of sun and up), where light text used to fall to 1.7:1.
+theme:
+  colors:
+    moon-shade: {color: '#000000', alpha: 0.2}
+    bad: oklch(0.84 0.16 18)
+    warn: oklch(0.87 0.155 85)
+    good: oklch(0.88 0.17 152)
+    info: oklch(0.86 0.105 224)
+    accent: oklch(0.84 0.125 65)
+    muted: oklch(0.95 0.012 255)
+    faint: oklch(0.9 0.02 255)
+    series-2: oklch(0.86 0.08 255)
+    series-4: oklch(0.85 0.095 302)
+    series-6: oklch(0.89 0.17 125)
+  scales:
+    sky-mid:
+      -18: '#050813'
+      -12: '#0b1124'
+      -6: '#2c2152'
+      -2: '#5b2f6c'
+      0: '#7c3b73'
+      4: '#5a5f99'
+      12: oklch(0.44 0.11 256)
+      30: oklch(0.43 0.125 256)
+      60: oklch(0.43 0.12 254)
+    sky-horizon:
+      -18: '#070a14'
+      -12: '#0d1426'
+      -6: '#3a2850'
+      -2: '#9a3f55'
+      0: '#e0682f'
+      3: '#e8964a'
+      8: '#c8905a'
+      20: oklch(0.54 0.11 250)
+      60: oklch(0.56 0.105 246)
