@@ -411,7 +411,7 @@ def board(rooms=INDOOR):
 		capsules(mini(PR, g(x, pic, iw, 4), color='$info', hours=24, lo=0, hi=0.4, kind='bar', top='4%', bottom='0%', opacity=1, glow=GLOW,
 		              smooth=False)),
 		*six(x, [('24 H', RAIN_WINDOW, '$info', {'precision': 2, 'hint': '0.00'}),
-		         ('TODAY', 'environment.precipitation.rainDaily', '$series-4', {'precision': 2, 'hint': '0.00'}),
+		         ('TODAY', "to(sum(environment.precipitation.precipitation, sofar), 'in')", '$series-4', {'precision': 2, 'hint': '0.00'}),
 		         ('NOW', PR, '$info', {'precision': 2, 'hint': '0.00'}),
 		         ('PEAK', f'max({PR}, today)', '$series-4', {'precision': 2, 'hint': '0.00'}),
 		         ('+3 H', f'at({PR}, 3h)', '$muted', {'precision': 2, 'hint': '0.00'}),
