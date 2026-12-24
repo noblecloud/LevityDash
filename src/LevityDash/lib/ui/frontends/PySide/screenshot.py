@@ -79,19 +79,21 @@ class _Grabber(QObject):
 			future.set_result((cached[1], cached[2]))
 			return
 
+		factor = min(1.0, scale) if mode == 'window' else 1.0   # a small picture is made small where it is drawn
+
 		def done(image, error):
 			if image is None or image.isNull():
 				future.set_exception(RuntimeError(error or 'no picture'))
 				return
 			image = image.convertToFormat(QImage.Format.Format_RGB32)
-			left = scale
+			left = scale * (quick.width() * quick.devicePixelRatio()) / max(1, image.width())   # whatever size the grab running at the time had
 			if mode != 'window':   # the scene's own size times the scale (a whole-dashboard picture)
 				rect = self.window.view.scene().sceneRect()
 				image = image.scaled((rect.size() * scale).toSize(), Qt.AspectRatioMode.IgnoreAspectRatio, Qt.TransformationMode.SmoothTransformation)
 				left = 1.0
 			self._cache[key] = (monotonic(), image, left)
 			future.set_result((image, left))
-		quick.grabAsync(done)
+		quick.grabAsync(done, factor=factor)
 
 	def graphs(self) -> bytes:
 		return json.dumps(describeGraphs(self.window.view.scene()), indent=1, default=str).encode()

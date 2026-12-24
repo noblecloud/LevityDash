@@ -46,6 +46,7 @@ def _installMessageCapture() -> None:
 
 
 FRAMES: dict = {}
+STAMPS: dict = {}   # when the last frame passed afterAnimating, beforeSynchronizing, afterSynchronizing (perf_counter)
 
 
 def _frameProbe(quick) -> None:
@@ -55,6 +56,8 @@ def _frameProbe(quick) -> None:
 	from PySide6.QtCore import Qt
 	state = {'swap': None, 'sync': None, 'render': None}
 	FRAMES.update(gaps=[], sync=[], render=[])
+	STAMPS.update(anim=0.0, before=0.0, after=0.0)
+	quick.afterAnimating.connect(lambda: STAMPS.__setitem__('anim', time.perf_counter()), Qt.ConnectionType.DirectConnection)
 	D = Qt.ConnectionType.DirectConnection
 
 	def swapped():
@@ -64,8 +67,8 @@ def _frameProbe(quick) -> None:
 			FRAMES['gaps'].append((now - state['swap']) * 1000)
 		state['swap'], state['was'] = now, moving
 	quick.frameSwapped.connect(swapped, D)
-	quick.beforeSynchronizing.connect(lambda: state.__setitem__('sync', time.perf_counter()), D)
-	quick.afterSynchronizing.connect(lambda: MOVING() and state['sync'] and FRAMES['sync'].append((time.perf_counter() - state['sync']) * 1000), D)
+	quick.beforeSynchronizing.connect(lambda: (state.__setitem__('sync', time.perf_counter()), STAMPS.__setitem__('before', time.perf_counter())), D)
+	quick.afterSynchronizing.connect(lambda: (STAMPS.__setitem__('after', time.perf_counter()), MOVING()) and state['sync'] and FRAMES['sync'].append((time.perf_counter() - state['sync']) * 1000), D)
 	quick.beforeRendering.connect(lambda: state.__setitem__('render', time.perf_counter()), D)
 	quick.afterRendering.connect(lambda: MOVING() and state['render'] and FRAMES['render'].append((time.perf_counter() - state['render']) * 1000), D)
 
@@ -86,6 +89,11 @@ def _eventTimes(app) -> None:
 				dt = (now - state['t']) * 1000
 				if dt > 30:
 					key = state['what']
+					if key.startswith('UpdateRequest') and state.get('ustart') and len(EVENTS.setdefault('parts', [])) < 14:
+						u0 = state['ustart']
+						a, b, c = STAMPS.get('anim', 0), STAMPS.get('before', 0), STAMPS.get('after', 0)
+						if a >= u0 and b >= a and c >= b:   # one frame's stamps, in order: to the animation step, polish and the wait for the render thread, the synchronisation itself, the rest
+							EVENTS['parts'].append({'total': round(dt), 'to_animating': round((a - u0) * 1000), 'polish_and_wait': round((b - a) * 1000), 'sync': round((c - b) * 1000), 'after': round((now - c) * 1000)})
 					entry = EVENTS['by'].setdefault(key, [0, 0.0])
 					entry[0] += 1
 					entry[1] += dt
@@ -95,6 +103,8 @@ def _eventTimes(app) -> None:
 			except Exception:  # noqa: BLE001
 				state['what'] = f'{int(event.type())}>{type(obj).__name__}'
 			state['t'] = now
+			if state['what'].startswith('UpdateRequest'):
+				state['ustart'] = now
 			return False
 	spy = Spy(app)
 	app.installEventFilter(spy)
@@ -243,6 +253,7 @@ def _phase(app, seconds, frames, label):
 	if EVENTS['by'] and label == 'slide':
 		out['slow_events'] = sorted(({'what': k, 'n': v[0], 'ms': round(v[1])} for k, v in EVENTS['by'].items()), key=lambda e: -e['ms'])[:10]
 		out['slowest_events'] = sorted(EVENTS['worst'], reverse=True)[:10]
+		out['update_request_parts'] = EVENTS.get('parts', [])
 	if stalls:
 		out['stalls'] = stalls
 	return out
@@ -385,6 +396,7 @@ def bench(args, app, window, dashboard, w, h) -> int:
 				report['grabs'] = {**{k: v for k, v in GRABS.items() if k != 'ms'}, **_spread(GRABS['ms'])}
 			if board is not None:   # the tiles after the last step: what changed while the pictures moved must have caught up
 				pump(app, 2.0)
+				report['rss_mb_after'] = _rss_mb()
 				board._sync()
 				bad = [b for b in board.verify() if b[0] > 0 and b[1] > 0 and b[4] > 40]
 				report['stale_after_slides'] = len(bad)
