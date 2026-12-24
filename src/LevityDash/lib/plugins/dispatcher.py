@@ -3,6 +3,7 @@ from collections import defaultdict
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from functools import cached_property, partial, total_ordering
+from weakref import WeakMethod
 from typing import Callable, Coroutine, Dict, Iterable, List, Set, Type
 
 from itertools import groupby
@@ -417,15 +418,34 @@ class MultiSourceContainer(dict):
 					log.verbose(f"Issuing callback for {request.requester!s}", verbosity=2)
 					container.prepare_for_ts_connection(request)
 
-	def onRankChange(self, callback: Callable) -> None:
-		"""Call `callback()` (on the GUI thread) each time a source of this key arrives or has new data, so a consumer that
-		connected to whichever source answered first can move over to the ranked one once that has its series."""
-		if callback not in self.rankListeners:
-			self.rankListeners.append(callback)
+	RECHECK_AFTER = (3, 10, 30, 90, 240)
+	"""Seconds after a consumer connects at which it looks again for a better ranked source, in case the event that
+	announced that source came before the consumer was listening."""
+
+	def onRankChange(self, callback: Callable, recheck: bool = True) -> None:
+		"""Call `callback()` (on the GUI thread) each time a source of this key arrives or has new data, and a few times
+		after connecting, so a consumer that took whichever source answered first moves to the ranked one once it is there.
+		Held weakly: a consumer that is gone drops out by itself."""
+		ref = WeakMethod(callback) if hasattr(callback, '__self__') else (lambda: callback)
+		if any(known() == callback for known in self.rankListeners):
+			return
+		self.rankListeners.append(ref)
+		if recheck:
+			for seconds in self.RECHECK_AFTER:
+				singleShotSafe(int(seconds * 1000), partial(self._callListener, ref))
+
+	@staticmethod
+	def _callListener(ref):
+		if (callback := ref()) is not None:
+			try:
+				callback()
+			except Exception:
+				log.debug('a source re-check failed', exc_info=True)
 
 	def _notifyRankListeners(self):
-		for callback in tuple(self.rankListeners):
-			singleShotSafe(1, callback)
+		self.rankListeners = [ref for ref in self.rankListeners if ref() is not None]
+		for ref in tuple(self.rankListeners):
+			singleShotSafe(1, partial(self._callListener, ref))
 
 	def addValue(self, plugin: Plugin, container: Container):
 		self[plugin.name] = container

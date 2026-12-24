@@ -697,6 +697,25 @@ class Realtime(Panel, tag='realtime'):
 			startConnecting()
 		else:
 			self._action_pool.add(startConnecting)
+		if self.source is AnySource:
+			container.onRankChange(self.reconsiderSource)
+
+	def reconsiderSource(self) -> None:
+		"""A panel that takes any source uses whichever answered first, then moves to the ranked one once that has a value
+		(not the other way round: a source that has gone quiet is passed over by the ranking itself)."""
+		try:
+			connected = self.__connectedContainer
+			if self.source is not AnySource or connected is None or self._container is None:
+				return
+			best = self._container.getDaily(AnySource) if self.forecast else self._container.getRealtimeContainer(AnySource)
+			if best is None or best is connected:
+				return
+			if not self.forecast and not (best.isRealtime or best.isRealtimeApproximate):
+				return
+			log.warning(f'Realtime {self.key.name}: moving from {connected!r} to the ranked source {best!r}')
+			self.connectRealtime(best)
+		except Exception:
+			log.warning(f'Realtime {self.key.name}: could not move to the ranked source', exc_info=True)
 
 	# @thread_safe
 	def connectRealtime(self, container: Container):
