@@ -837,3 +837,9 @@ footer div.docsify-footer-container small {
 		grid-template-columns: minmax(0, 1fr);
 	}
 }
+
+/* ---- Long names and paths in `code` wrap instead of running off a narrow screen ---- */
+.markdown-section :not(pre) > code {
+	white-space: normal !important;
+	overflow-wrap: anywhere;
+}
