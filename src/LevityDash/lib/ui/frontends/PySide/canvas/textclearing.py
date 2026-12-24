@@ -204,7 +204,7 @@ def thinCloud(scene, picture: QImage, ground: QImage, strength: float, style: st
 	if not boxes or strength <= 0:
 		return kept
 	st = STYLES[style]
-	area, floor = scene.sceneRect(), closedShare(picture, ground)
+	area, floor = (scene if isinstance(scene, QRectF) else scene.sceneRect()), closedShare(picture, ground)
 	size = (picture.width(), picture.height())
 	step = area.height() / 200.0
 	key = (size, ground.cacheKey(), strength, floor, style, frozenset((round(b.x() / step), round(b.y() / step), round(b.width() / step), round(b.height() / step), round(s, 1)) for b, s in boxes))
