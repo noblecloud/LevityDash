@@ -54,8 +54,8 @@ Item {
 				anchors.fill: parent
 				// Rain is drawn small and scaled up on a dense screen: it is soft and moving, and a quarter of the pixels.
 				layer.enabled: root.quality < 2 && Screen.devicePixelRatio > 1
-				// Snow has edges to see, so it gets them all.
-				readonly property real shrunk: root.snow > 0 ? Math.min(2, Screen.devicePixelRatio) : 1
+				// Snow has edges to see, so it gets half as many again each way; all of them cost lev a third of its frames.
+				readonly property real shrunk: root.snow > 0 ? Math.min(1.5, Screen.devicePixelRatio) : 1
 				property real grain: layer.enabled ? shrunk : Screen.devicePixelRatio
 				layer.textureSize: Qt.size(Math.ceil(width * shrunk), Math.ceil(height * shrunk))
 				layer.smooth: true
