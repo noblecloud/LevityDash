@@ -27,8 +27,10 @@ layout(std140, binding = 0) uniform buf {
 	float grain;    // pixels drawn per logical px
 	float pace;     // how fast the snow goes, 1 a lazy fall
 	float fallen;   // time * pace, added up as the pace changes
-	float aim;      // the way the snow goes, radians: 0 straight down, + to the right
+	float swing;    // how much quicker the flakes tumble in a strong wind, 1 in an ordinary fall
+	float swung;    // time * swing, added up as it changes
 	float gale;     // 0 an ordinary fall .. 1 a blizzard
+	vec2 aim;       // the way the snow goes: cosine and sine of its angle from straight down, + to the right
 	float dry;      // 0 wet snow near freezing, 1 dry snow in hard frost: which kinds fall
 };
 
@@ -37,10 +39,16 @@ layout(binding = 1) uniform sampler2D atlas;   // not `noise`: a sampler of that
 // Snow's grid of cells lies along the way the snow goes, turned about the middle of the screen, so that each column of it is a lane
 // with a speed of its own whichever way the wind blows.
 vec2 along(vec2 p, float lean) {
-	float a = aim + lean * (1.0 - 0.7 * gale);
-	vec2 cs = vec2(cos(a), sin(a));
+	float s = lean * (1.0 - 0.7 * gale), c = sqrt(1.0 - s * s);
+	vec2 cs = vec2(aim.x * c - aim.y * s, aim.y * c + aim.x * s);
 	p -= viewSize * 0.5;
 	return vec2(p.x * cs.x - p.y * cs.y, p.x * cs.y + p.y * cs.x);
+}
+
+// Near enough sin(6.2832 * v), without the sine: this runs for every pixel at every depth, flake or none.
+float wave(float v) {
+	float f = abs(fract(v - 0.25) * 2.0 - 1.0);
+	return f * f * (6.0 - 4.0 * f) - 1.0;
 }
 
 vec4 hash4(vec2 p) {
@@ -108,6 +116,10 @@ float drizzleLayer(vec2 p, vec2 cell, vec2 speed, vec2 len, float halfWidth, flo
 // The grid is turned by `lean` (its sine), a little differently per depth, so its columns never line up with the screen or each other.
 float snowLayer(vec2 p, float cell, float speed, vec2 radius, float sway, float density, float layer, float lean, vec2 soft, float detail, out float tone, out float relief) {
 	p = along(p, lean);
+	// Eddies: the air itself snakes about, so the lanes bend, and a flake follows its lane round the bends. They are carried along slower
+	// than the snow, and are as big beside a flake at every depth.
+	float k_ = 1.0 / (6.5 * cell), u = p.y - fallen * speed * 0.35;
+	p.x += mix(0.032, 0.054, gale) / k_ * (0.65 * wave(k_ * (u + 0.35 * p.x) + layer * 0.38) + 0.25 * wave(k_ * (1.9 * u - 0.8 * p.x) + layer * 0.81));
 	float col = floor(p.x / cell);
 	vec4 c = hash4(vec2(col, layer * 23.0 + seed + 5.0));
 	float y = p.y - fallen * speed * (0.78 + 0.44 * c.x) + c.y * 4096.0;
@@ -121,13 +133,20 @@ float snowLayer(vec2 p, float cell, float speed, vec2 radius, float sway, float 
 	// Motion blur: a flake is drawn out along its way by what it covers while the shutter is open. Across its way it stays sharp.
 	float reach = min(r + pace * speed * (0.78 + 0.44 * c.x) * shutter * 0.5, cell * 0.5);
 	float smear = 1.0 - r / reach;      // 0 none, toward 1 all streak
-	float dy = (in_cell.y - reach - h.w * max(0.0, cell - 2.0 * reach)) / reach;
-	if (abs(dy) >= 1.0) return 0.0;     // above or below it: known before any of the rest
+	float spare = max(0.0, cell - 2.0 * reach), stall = 0.16 * spare;
+	float high = in_cell.y - reach - stall - h.w * (spare - 2.0 * stall);
+	if (abs(high) >= reach + stall) return 0.0;     // above or below it wherever it is in its swing: known before any of the rest
 	vec4 g = hash4(vec2(row + layer * 37.0, col + 97.0));
-	float a = min(sway * (0.4 + 0.6 * g.x), max(0.0, cell * 0.5 - r));
+	// It tumbles, and the way it lies to the air steers it: it slips to one side, stalls when it lies flat, slips back the other way.
+	// Never quite the same swing twice.
+	float rate = 1.6 + 3.4 * g.y;
+	float turn = swung * rate + 6.2832 * g.z + 1.1 * sin(swung * rate * 0.43 + 6.2832 * g.w);
+	float dy = (high - stall * sin(2.0 * turn)) / reach;
+	if (abs(dy) >= 1.0) return 0.0;
+	float a = min(sway * (0.35 + 0.65 * g.x), max(0.0, cell * 0.5 - r) * 0.95);
 	float room = max(0.0, cell - 2.0 * (r + a));
-	float turn = time * (1.1 + 2.2 * g.y) + 6.2832 * g.z;
-	vec2 d = vec2((in_cell.x - r - a - h.z * room - a * sin(turn)) / r, dy);
+	float veer = smear * clamp(a * rate * swing * cos(turn) / (pace * speed), -0.4, 0.4);      // a streak points the way the flake is going just then
+	vec2 d = vec2((in_cell.x - r - a - h.z * room - a * sin(turn) - veer * dy * reach) / r, dy);
 	if (dot(d, d) >= 1.0) return 0.0;
 	vec4 k = hash4(vec2(col + layer * 11.0 + 311.0, row + 173.0));
 	float fat = mix(0.50, 0.12, dry), loose = fat + mix(0.26, 0.34, dry), tuft = loose + mix(0.16, 0.24, dry);
@@ -140,14 +159,14 @@ float snowLayer(vec2 p, float cell, float speed, vec2 radius, float sway, float 
 		smear = 1.0 - r / reach;
 		if (dot(d, d) >= 1.0) return 0.0;
 	}
-	// it leans into its own sway, turns slowly either way, and tips so that now and then it is seen from the side
-	float spin = 6.2832 * k.y + time * (k.z - 0.5) * (0.9 + 2.0 * gale) + 0.35 * cos(turn);
+	// it tips as it swings, so that now and then it is seen from the side
+	float spin = 6.2832 * k.y + (k.z < 0.5 ? 0.9 * cos(turn) : (k.z < 0.75 ? turn : -turn) * 0.7);      // half of them rock, the rest go right over
 	vec2 cs = vec2(cos(spin), sin(spin));
 	vec2 e = vec2(d.x * cs.x + d.y * cs.y, d.y * cs.x - d.x * cs.y);
-	e.x /= 0.84 + 0.16 * cos(turn * 0.7 + 6.2832 * k.w);
+	e.x /= 0.74 + 0.26 * cos(turn * 0.7 + 6.2832 * k.w);
 	float in_ = 1.0 - smoothstep(0.90, 1.0, max(dot(d, d), dot(e, e)));   // out of focus, a flake may reach its cell's rim
 	vec2 uv = clamp(e * 0.5 + 0.5, 0.0, 1.0);
-	vec2 sun = vec2(0.45 * cos(aim) - 0.89 * sin(aim), 0.45 * sin(aim) + 0.89 * cos(aim));   // away from the light, which is above and to the left
+	vec2 sun = vec2(0.45 * aim.x - 0.89 * aim.y, 0.45 * aim.y + 0.89 * aim.x);   // away from the light, which is above and to the left
 	vec2 up = clamp(uv - vec2(sun.x * cs.x + sun.y * cs.y, sun.y * cs.x - sun.x * cs.y) * 0.045, 0.0, 1.0);
 	vec2 at = vec2(floor(g.w * 7.999), kind);
 	float blur = max(0.0, log2(64.0 / (r * grain)) + mix(soft.x, soft.y, fract(k.w * 7.0)));   // the mipmap, worked out here: past an early return there are no derivatives
@@ -249,16 +268,16 @@ void main() {
 			float blown = gustAt(vec2(s.x / 1100.0 + 0.21, (s.y - fallen * 45.0) / 2400.0)) + 0.5 * gustAt(vec2(s.x / 480.0 + 0.67, (s.y - fallen * 70.0) / 1300.0));
 			lay(sum, lit * 0.95, gale * I * clamp(0.17 + 0.60 * blown, 0.0, 0.5) * (0.55 + 0.45 * down) * mix(1.0, 0.7, night));
 		}
-		float far = snowLayer(q, 22.0, 27.0, vec2(1.4, 3.8), 2.0, 0.03 + 0.50 * n * n + 0.10 * n, 1.0, 0.30, vec2(-0.3), 0.0, tone, relief);
+		float far = snowLayer(q, 22.0, 27.0, vec2(1.4, 3.8), 9.0, 0.03 + 0.50 * n * n + 0.10 * n, 1.0, 0.30, vec2(-0.3), 0.0, tone, relief);
 		lay(sum, mix(lit * (0.76 + 0.16 * tone), dull, sunny * step(tone, 0.45)), far * 1.2 * gain);
 		if (quality >= 1.0) {
-			float far2 = snowLayer(q + vec2(613.0, 0.0), 43.0, 41.0, vec2(4.0, 11.0), 5.0, 0.66 * n * n + 0.16 * n, 2.0, -0.21, vec2(-0.5, -0.2), 1.0, tone, relief);
+			float far2 = snowLayer(q + vec2(613.0, 0.0), 43.0, 41.0, vec2(4.0, 11.0), 18.0, 0.66 * n * n + 0.16 * n, 2.0, -0.21, vec2(-0.5, -0.2), 1.0, tone, relief);
 			lay(sum, mix(lit * (0.80 + 0.16 * tone), dull, sunny * step(tone, 0.45)) * (1.0 + 0.2 * relief), far2 * 1.2 * gain);
 		}
-		float mid = snowLayer(p + vec2(gust * 60.0, gust * 18.0), 96.0, 68.0, vec2(11.0, 32.0), 14.0, 0.04 + 0.86 * n, 3.0, 0.12, vec2(-0.5, -0.2), 2.0, tone, relief);
+		float mid = snowLayer(p + vec2(gust * 60.0, gust * 18.0), 96.0, 68.0, vec2(11.0, 32.0), 42.0, 0.04 + 0.86 * n, 3.0, 0.12, vec2(-0.5, -0.2), 2.0, tone, relief);
 		lay(sum, mix(lit * (0.86 + 0.14 * tone), dull, sunny * step(tone, 0.35)) * (1.0 + 0.4 * relief), mid * 1.2 * gain);
 		if (quality >= 1.0) {
-			float near = snowLayer(p + vec2(gust * 80.0, 0.0), 216.0, 125.0, vec2(28.0, 70.0), 34.0, 0.04 + 0.56 * n, 4.0, -0.08, vec2(-0.4, 0.4), 2.0, tone, relief);
+			float near = snowLayer(p + vec2(gust * 80.0, 0.0), 216.0, 125.0, vec2(28.0, 70.0), 95.0, 0.04 + 0.56 * n, 4.0, -0.08, vec2(-0.4, 0.4), 2.0, tone, relief);
 			lay(sum, lit * (0.90 + 0.10 * tone) * (1.0 + 0.45 * relief), near * 0.95);
 		}
 	}

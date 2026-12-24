@@ -18,6 +18,7 @@ Item {
 	readonly property real sideways: 3.7 * wind * (1 + 6 * wind * wind)
 	readonly property real speed: Math.hypot(pace, sideways)
 	readonly property real aim: Math.atan2(sideways, pace)      // the way it goes: 0 straight down, + to the right
+	readonly property real swing: Math.pow(Math.max(1, speed / 6), 0.9)      // the faster the air goes by, the quicker they tumble
 	readonly property real gale: { let g = Math.max(0, Math.min(1, (Math.abs(wind) - 0.35) / 0.45)); return g * g * (3 - 2 * g) }
 	property real heft: 0.5                   // what kind of rain: 0 drizzle, 0.5 steady rain, 1 a storm's fat drops
 	property real wind: 0.0                   // -1 blowing to the left .. 1 to the right
@@ -31,6 +32,7 @@ Item {
 	// and does not move everything already in the air.
 	property real carried: 0.0
 	property real fallen: 0.0                 // the same for the snow, along its own way
+	property real swung: 0.0                  // and for their tumbling
 	// Strong wind comes in gusts: the snow surges and slackens. `surged` is the sum of that up to `t`, for a wind that holds.
 	function surge(t) { return 1 + gale * (0.22 * Math.sin(0.9 * t) + 0.13 * Math.sin(2.3 * t + 1)) }
 	function surged(t) { return t - gale * (0.22 / 0.9 * Math.cos(0.9 * t) + 0.13 / 2.3 * Math.cos(2.3 * t + 1)) }
@@ -39,8 +41,10 @@ Item {
 		if (clock < lastClock) {                    // the clock starts over, unseen: see the opacity below
 			carried = 0
 			fallen = 0
+			swung = 0
 		} else {
 			carried += wind * (clock - lastClock)
+			swung += swing * (clock - lastClock)
 			fallen += speed * surge(clock) * (clock - lastClock)
 		}
 		lastClock = clock
@@ -74,8 +78,10 @@ Item {
 				property real amount: root.amount
 				property real snow: root.snow
 				property real pace: root.speed * root.surge(time)
-				property real aim: root.aim
+				property vector2d aim: Qt.vector2d(Math.cos(root.aim), Math.sin(root.aim))
 				property real gale: root.gale
+				property real swing: root.swing
+				property real swung: root.freeze >= 0 ? root.freeze * root.swing : root.swung
 				property real fallen: root.freeze >= 0 ? root.surged(root.freeze) * root.speed : root.fallen
 				property real dry: root.dry
 				property real heft: root.heft
