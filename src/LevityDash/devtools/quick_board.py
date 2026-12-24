@@ -49,6 +49,25 @@ FRAMES: dict = {}
 STAMPS: dict = {}   # when the last frame passed afterAnimating, beforeSynchronizing, afterSynchronizing (perf_counter)
 
 
+def _boxes(cells) -> list:
+	"""Cells (x, y, w, h, diff) joined into boxes of touching cells: [x, y, w, h, count, worst diff], largest first."""
+	rest, out = [tuple(c) for c in cells], []
+	while rest:
+		group = [rest.pop()]
+		grown = True
+		while grown:
+			grown = False
+			for c in rest[:]:
+				if any(abs(c[0] - g[0]) <= g[2] and abs(c[1] - g[1]) <= g[3] for g in group):
+					group.append(c)
+					rest.remove(c)
+					grown = True
+		x0, y0 = min(g[0] for g in group), min(g[1] for g in group)
+		x1, y1 = max(g[0] + g[2] for g in group), max(g[1] + g[3] for g in group)
+		out.append([x0, y0, x1 - x0, y1 - y0, len(group), max(g[4] for g in group)])
+	return sorted(out, key=lambda b: -b[4])[:12]
+
+
 def _frameProbe(quick, totals=None) -> None:
 	"""While a step moves: the gap between swaps, the GUI thread's blocked time per frame (beforeSynchronizing to afterSynchronizing),
 	the render thread's time (beforeRendering to afterRendering) and what they add up to. Direct connections: the callbacks run on the
@@ -325,6 +344,35 @@ def bench(args, app, window, dashboard, w, h) -> int:
 		import updprobe
 		counts = updprobe.install()
 	pump(app, 6.0)   # settle: first paint, caches, the sky
+	if os.environ.get('LEVITY_VALUE_TEST') and board is not None:
+		# a temperature that changes (the hitch lev showed at every value change): the GUI thread's gaps and what it was doing, for each reading in turn
+		from unitcorn.temperature import Fahrenheit
+		from LevityDash.devtools.gui_gaps import Gaps
+		from LevityDash.lib.ui.frontends.PySide.Modules.Displays.Text import Text
+		items = [i for i in window.view.scene().items() if isinstance(i, Text) and '\u00b0' in (i.text or '')][:6]
+		print('VALUE TEST items', len(items), flush=True)
+		gaps = Gaps()
+		for degrees in os.environ['LEVITY_VALUE_TEST'].split(','):
+			gaps.begin()
+			prof = None
+			if os.environ.get('LEVITY_VALUE_PROFILE'):
+				import cProfile
+				prof = cProfile.Profile()
+				prof.enable()
+			for item in items:
+				item._valueAccessor = lambda degrees=degrees: Fahrenheit(float(degrees))
+				item._textAccessor = lambda degrees=degrees: degrees + '\u00b0'
+				item.updateTransform(reason='test')
+			pump(app, 3.0)
+			if prof is not None:
+				import pstats
+				prof.disable()
+				pstats.Stats(prof).sort_stats('tottime').print_stats(16)
+			print('VALUE', degrees, 'worst gui gaps ms', gaps.worst(), flush=True)
+			seen = gaps.report()
+			if seen:
+				print(seen, flush=True)
+		gaps.close()
 	if os.environ.get('LEVITY_MINUTE_TEST') and board is not None:
 		# the clock's melt at the minute change: tiles against a fresh paint at 2, 8 and 25 s after it (cells wrong that stay wrong are a lost update)
 		import datetime
@@ -468,10 +516,11 @@ def bench(args, app, window, dashboard, w, h) -> int:
 						bad = [b for b in board.verify() if b[0] > 0 and b[1] > 0 and b[4] > 40]
 					report['stale_settled_after_s'] = waited
 				report['stale_after_slides'] = len(bad)
-				if bad:   # where, and which items sit there
+				if bad:   # where, and which items sit there: every cell, as boxes of cells that touch (the list alone said only the first 12)
+					report['stale_boxes'] = _boxes(bad)
 					report['stale_cells'] = [list(b) for b in bad[:12]]
 					try:
-						report['stale_items'] = board._namesAt(bad[:12])
+						report['stale_items'] = board._namesAt([(b[0], b[1], 16, 16, 255) for b in report['stale_boxes']])
 					except Exception as error:  # noqa: BLE001
 						report['stale_items'] = repr(error)
 			report['slide']['slides'] = {'steps_started': int(started[0]), 'seconds': round(time.perf_counter() - clock, 2), 'transition_s': band._transition, 'quick_slides': board.totals.get('slides') if board is not None else None, 'band': band.name if hasattr(band, 'name') else ''}

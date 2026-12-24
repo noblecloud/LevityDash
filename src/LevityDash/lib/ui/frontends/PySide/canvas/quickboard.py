@@ -37,6 +37,7 @@ TILE_ROLES = ('id', 'tx', 'ty', 'tw', 'th', 'source')
 _STYLE = ('depth', 'dispersion', 'haze', 'tint', 'tintAmount', 'blur', 'zoom', 'shine', 'even', 'lx', 'ly', 'color', 'cr')
 TEXT_ROLES = ('id', 'cx', 'cy', 'cw', 'ch', 'alpha', 'm11', 'm12', 'm21', 'm22', 'dx', 'dy', 'color', 'svg')
 _NO_CONTENTS = QGraphicsItem.GraphicsItemFlag.ItemHasNoContents
+SLICE_MS = float(os.environ.get('LEVITY_QUICK_SLICE_MS', '25'))   # the most one sync call spends painting tile blocks before it leaves the rest to the next (0 = never)
 _CLIPS = QGraphicsItem.GraphicsItemFlag.ItemClipsChildrenToShape
 
 
@@ -825,6 +826,8 @@ class QuickBoard(QuickGlassLayer):
 			bounds.clear()
 		for item in self.view.scene().items(self.view.mapToScene(block).boundingRect()):
 			try:
+				if id(item) in bounds or item.flags() & _NO_CONTENTS:
+					continue   # known already (`_markMoved` keeps a moved item's place up to date), or paints nothing itself (a container): what it holds is remembered on its own
 				bounds[id(item)] = self._painted(item)
 			except RuntimeError:
 				continue
@@ -836,10 +839,12 @@ class QuickBoard(QuickGlassLayer):
 			return
 		for item in self.view.scene().items(rect):
 			old = bounds.get(id(item))
-			if old is None:
+			if old is None:   # (also every item that paints nothing: `_remember` leaves those out)
 				continue
 			try:
-				if old != self._painted(item):
+				now = self._painted(item)
+				if old != now:
+					bounds[id(item)] = now   # it is painted there next
 					self._markView(self.view.mapFromScene(old).boundingRect().adjusted(-2, -2, 2, 2))
 					self.totals['moved_marks'] = self.totals.get('moved_marks', 0) + 1
 			except RuntimeError:
@@ -987,7 +992,20 @@ class QuickBoard(QuickGlassLayer):
 		try:
 			# paint what changed, not whole tiles: an item is painted once per merged block of dirty rectangles (a clock digit is a
 			# 60 px block, not a 384 px tile with the graph under it), and the block is copied into the tiles it overlaps
-			for block in self._merge(rects, vp):
+			blocks = self._merge(rects, vp)
+			budget = self.__dict__.get('_sliceBudget')   # ms: set by `sync` (the timer's call), not by a direct `_sync` (a test or a bench wants it all now)
+			for index, block in enumerate(blocks):
+				if budget and index and not everything and (time.perf_counter() - started) * 1000 > budget:
+					# a value change used to be one 150-200 ms call on the GUI thread (texts, graphs and a clock at once): what is left is
+					# painted by the next call, a frame later, so no single call holds the thread for long
+					for rest in blocks[index:]:
+						self._dirtyRects.append(QRect(rest))
+						for ty in range(rest.top() // TILE, rest.bottom() // TILE + 1):
+							for tx in range(rest.left() // TILE, rest.right() // TILE + 1):
+								self._dirtyTiles.add((tx, ty))
+					self.totals['tile_slices'] = self.totals.get('tile_slices', 0) + 1
+					self.update()
+					break
 				image = QImage(math.ceil(block.width() * ratio), math.ceil(block.height() * ratio), QImage.Format.Format_ARGB32_Premultiplied)
 				image.setDevicePixelRatio(ratio)
 				image.fill(Qt.GlobalColor.transparent)
@@ -1631,9 +1649,11 @@ class QuickBoard(QuickGlassLayer):
 
 	def sync(self) -> None:
 		started = time.perf_counter()
+		self._sliceBudget = SLICE_MS
 		try:
 			self._sync()
 		finally:
+			self._sliceBudget = None
 			self.totals['sync_calls'] += 1
 			self.totals['sync_ms'] += (time.perf_counter() - started) * 1000
 
