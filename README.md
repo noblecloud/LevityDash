@@ -9,11 +9,14 @@
   	A lightweight, desktop native, multi-source dashboard for macOS, Windows and Linux
   </p>
 
-<picture>
-	<source srcset="docs/_images/screenshot-readme.webp" type="image/webp">
-	<source srcset="docs/_images/screenshot-readme.avif" type="image/avif">
-	<img alt="Screenshot" src="docs/_images/screenshot-readme.png">
-</picture>
+<img alt="The home board at sunset: clock, temperature and daylight on top, two days of weather with two rooms beside it, and a row of cards" src="docs/_images/examples/home-sunset.webp">
+
+<p align="center">
+	<img alt="Rain or Shine, showing snow" src="docs/_images/examples/rain-or-shine-snow.webp" width="32%">
+	<img alt="Seven Days" src="docs/_images/examples/seven-days.webp" width="32%">
+	<img alt="Workbench" src="docs/_images/examples/workbench.webp" width="32%">
+</p>
+<p align="center">More, with their files, in the <a href="docs/gallery.md">gallery</a>.</p>
 
 </div>
 

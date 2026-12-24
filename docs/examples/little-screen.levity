@@ -1,0 +1,75 @@
+# Little screen: a Raspberry Pi 7 inch touchscreen on a kitchen shelf. The time and the temperature read from three
+# metres; the row in the middle is for when you stand in front of it.
+# Screen: 800x480 (5:3); it also scales to 1600x960. Plugins: OpenMeteo and Astronomy, no accounts.
+# Render: render_dashboard.py little.png --levity docs/examples/little-screen.levity --freeze-time 2026-12-22T14:00:00 --size 800x480
+theme: {extends: default, colors: {background: '#05070c', surface: '#111824', soft: '#c8d0e0', cyan: '#14d8f0', amber: '#ffb224', lime: '#9be22d'}}
+vars:
+  cap: &cap {type: text, margins: 0, font: Nunito, weight: ExtraBold, color: $soft, alignment: Center, format-hint: Humidity, matchingGroup: {group: global.cap, matchAll: true}}
+  val: &val {margins: 0, font: Nunito, weight: Black, color: '#ffffff', alignment: Center, matchingGroup: {group: global.val, matchAll: true}}
+  card: &card {enabled: true, weight: 0, radius: 14%, fill: $surface}
+items:
+# The time, over the day
+- type: clock
+  geometry: {x: 3%, y: 3%, width: 54%, height: 45%}
+  items:
+  - {format: '%-I:%M', format-hint: '10:00', font: Allo Variable, font-axes: {wght: 850, ROND: 100}, color: '#ffffff', alignment: CenterLeft, margins: 0, geometry: {x: 0%, y: 2%, width: 100%, height: 72%}}
+  - {format: '%A, %B %-d', format-hint: 'Wednesday, December 30', font: Nunito, weight: ExtraBold, color: $soft, alignment: CenterLeft, margins: 0, geometry: {x: 0%, y: 81%, width: 92%, height: 19%}}
+# Outside, in the colour of how warm it is, and the sky
+- type: realtime.text
+  key: environment.temperature.temperature
+  title: false
+  geometry: {x: 59%, y: 6%, width: 24%, height: 29%}
+  display: {precision: 0, unit-string: '°', unitPosition: inline, format-hint: 88°, valueLabel: {margins: 0, font: Allo Variable, font-axes: {wght: 850, ROND: 100}, alignment: CenterLeft, color: {scale: $temperature, of: environment.temperature.temperature}}}
+- type: switch
+  hold: 30s
+  geometry: {x: 86.5%, y: 9%, width: 10.5%, height: 22%}
+  items:
+  - {type: text, text: '', icon: 'wi:night-clear', margins: 0, alignment: Center, color: $amber, when: astronomy.sun.elevation < 0 and environment.clouds.cover.cover < 30%}
+  - {type: realtime.text, key: environment.condition.icon, title: false, display: {valueLabel: {margins: 0, color: $amber}}}
+- {type: realtime.text, key: environment.condition.condition, title: false, geometry: {x: 59%, y: 39%, width: 38%, height: 9%}, display: {valueLabel: {margins: 0, font: Nunito, weight: Black, color: '#ffffff', alignment: CenterLeft}}}
+# Five readings on cards
+- type: group
+  geometry: {x: 3.0%, y: 52%, width: 17.6%, height: 21%}
+  border: *card
+  items:
+  - {<<: *cap, text: High, geometry: {x: 5%, y: 10%, width: 90%, height: 27%}}
+  - {type: realtime.text, key: environment.temperature.high, title: false, geometry: {x: 6%, y: 42%, width: 88%, height: 48%}, display: {precision: 0, unit-string: '°', unitPosition: inline, format-hint: 88°, valueLabel: {<<: *val, color: $amber}}}
+- type: group
+  geometry: {x: 22.1%, y: 52%, width: 17.6%, height: 21%}
+  border: *card
+  items:
+  - {<<: *cap, text: Low, geometry: {x: 5%, y: 10%, width: 90%, height: 27%}}
+  - {type: realtime.text, key: environment.temperature.low, title: false, geometry: {x: 6%, y: 42%, width: 88%, height: 48%}, display: {precision: 0, unit-string: '°', unitPosition: inline, format-hint: 88°, valueLabel: {<<: *val, color: $cyan}}}
+- type: group
+  geometry: {x: 41.2%, y: 52%, width: 17.6%, height: 21%}
+  border: *card
+  items:
+  - {<<: *cap, text: Wind, geometry: {x: 5%, y: 10%, width: 90%, height: 27%}}
+  - {type: realtime.text, key: environment.wind.speed.speed, title: false, geometry: {x: 6%, y: 42%, width: 88%, height: 48%}, display: {precision: 0, unitPosition: hidden, format-hint: '88', valueLabel: {<<: *val, color: $lime}}}
+- type: group
+  geometry: {x: 60.3%, y: 52%, width: 17.6%, height: 21%}
+  border: *card
+  items:
+  - {<<: *cap, text: Humidity, geometry: {x: 5%, y: 10%, width: 90%, height: 27%}}
+  - {type: realtime.text, key: environment.humidity.humidity, title: false, geometry: {x: 6%, y: 42%, width: 88%, height: 48%}, display: {precision: 0, unit-string: '%', unitPosition: inline, format-hint: '88%', valueLabel: {<<: *val}}}
+- type: group
+  geometry: {x: 79.4%, y: 52%, width: 17.6%, height: 21%}
+  border: *card
+  items:
+  - {<<: *cap, text: Sunset, geometry: {x: 5%, y: 10%, width: 90%, height: 27%}}
+  - {type: realtime.text, key: environment.light.sunset, title: false, geometry: {x: 6%, y: 42%, width: 88%, height: 48%}, display: {format: '%-I:%M', format-hint: '8:88', valueLabel: {<<: *val, color: $amber}}}
+# The next 12 hours: temperature as a filled line, with any rain as bars in front of it
+- type: mini-graph
+  geometry: {x: 0%, y: 75%, width: 100%, height: 25%}
+  timeframe: {hours: 12, offset: {hours: 0}, lookback: {hours: 2}, whole-hours: true}
+  annotations: {dayLabels: {enabled: false}, lines: {enabled: false}, hourLabels: {enabled: true, position: bottom, height: 30%}}
+  indicator: {opacity: 0}
+  figures:
+  - figure: temperature
+    margins: {top: 4%, bottom: 14%}
+    environment.temperature.temperature: {plot: {type: plot, gradient: TemperatureGradient, weight: 2, fill: {opacity: 0.4, fade: true}}, labels: {enabled: false}}
+  - figure: rain
+    margins: {top: 4%, bottom: 14%}
+    min: 0
+    max: 0.4
+    environment.precipitation.precipitation: {plot: {type: bar, color: '#14d8f0', width: 0.7, radius: 0.2}, labels: {enabled: false}}

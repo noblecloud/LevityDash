@@ -1,0 +1,33 @@
+# One reading at five values; its colour follows the value.
+theme:
+  extends: default
+  colors: {background: '#0d1322', text: '#f4f7fd', muted: '#c3cde2', faint: '#8d99b5', rule: '#2c3756', accent: '#ffb224', surface: '#18213a'}
+  fonts: {display: Nunito, body: Nunito, mono: Roboto Mono}
+items:
+- type: group
+  items:
+  - type: group
+    border: {enabled: true, radius: 10%, weight: 0, fill: '#18213a'}
+    geometry: {x: 1.5%, y: 14%, width: 18%, height: 72%}
+    items:
+    - {type: realtime.text, key: 'at(environment.temperature.temperature, 113h)', title: false, geometry: {x: 4%, y: 20%, width: 92%, height: 60%}, display: {weight: ExtraBold, precision: 0, valueLabel: {color: {scale: {30°F: '#4aa3ff', 40°F: '#14d8f0', 50°F: '#9be22d', 60°F: '#ffd23f', 70°F: '#ff5a4d'}, of: 'at(environment.temperature.temperature, 113h)'}, matchingGroup: {group: global.value, matchAll: true}}}}
+  - type: group
+    border: {enabled: true, radius: 10%, weight: 0, fill: '#18213a'}
+    geometry: {x: 21.1%, y: 14%, width: 18%, height: 72%}
+    items:
+    - {type: realtime.text, key: 'at(environment.temperature.temperature, 73h)', title: false, geometry: {x: 4%, y: 20%, width: 92%, height: 60%}, display: {weight: ExtraBold, precision: 0, valueLabel: {color: {scale: {30°F: '#4aa3ff', 40°F: '#14d8f0', 50°F: '#9be22d', 60°F: '#ffd23f', 70°F: '#ff5a4d'}, of: 'at(environment.temperature.temperature, 73h)'}, matchingGroup: {group: global.value, matchAll: true}}}}
+  - type: group
+    border: {enabled: true, radius: 10%, weight: 0, fill: '#18213a'}
+    geometry: {x: 40.7%, y: 14%, width: 18%, height: 72%}
+    items:
+    - {type: realtime.text, key: 'at(environment.temperature.temperature, 5h)', title: false, geometry: {x: 4%, y: 20%, width: 92%, height: 60%}, display: {weight: ExtraBold, precision: 0, valueLabel: {color: {scale: {30°F: '#4aa3ff', 40°F: '#14d8f0', 50°F: '#9be22d', 60°F: '#ffd23f', 70°F: '#ff5a4d'}, of: 'at(environment.temperature.temperature, 5h)'}, matchingGroup: {group: global.value, matchAll: true}}}}
+  - type: group
+    border: {enabled: true, radius: 10%, weight: 0, fill: '#18213a'}
+    geometry: {x: 60.300000000000004%, y: 14%, width: 18%, height: 72%}
+    items:
+    - {type: realtime.text, key: 'environment.temperature.temperature', title: false, geometry: {x: 4%, y: 20%, width: 92%, height: 60%}, display: {weight: ExtraBold, precision: 0, valueLabel: {color: {scale: {30°F: '#4aa3ff', 40°F: '#14d8f0', 50°F: '#9be22d', 60°F: '#ffd23f', 70°F: '#ff5a4d'}, of: 'environment.temperature.temperature'}, matchingGroup: {group: global.value, matchAll: true}}}}
+  - type: group
+    border: {enabled: true, radius: 10%, weight: 0, fill: '#18213a'}
+    geometry: {x: 79.9%, y: 14%, width: 18%, height: 72%}
+    items:
+    - {type: realtime.text, key: 'at(environment.temperature.temperature, 24h)', title: false, geometry: {x: 4%, y: 20%, width: 92%, height: 60%}, display: {weight: ExtraBold, precision: 0, valueLabel: {color: {scale: {30°F: '#4aa3ff', 40°F: '#14d8f0', 50°F: '#9be22d', 60°F: '#ffd23f', 70°F: '#ff5a4d'}, of: 'at(environment.temperature.temperature, 24h)'}, matchingGroup: {group: global.value, matchAll: true}}}}

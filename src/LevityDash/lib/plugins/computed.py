@@ -46,6 +46,7 @@ through a queued signal. Each expression has at most one computation in
 flight; an input change during it marks the expression stale and one more
 computation follows (the ``RemoteContainer._refetchTimeseries`` pattern).
 """
+import os
 from collections import defaultdict
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta
@@ -178,12 +179,15 @@ class _SnapshotResolver:
 			return None
 		# A recorded reading with no entry yet answers NoValue (a bare object()); a max over it would publish that.
 		live = [(item.timestamp, value) for item in timeseries[start:end] if (value := item.value) is not NoValue] if len(timeseries) else []
+		liveCount = len(live)
 		# A restart empties the plugin's own series, and a plugin without a log never gets it back: read what the
 		# history stored before the first live reading, so `max(rain, 24h)` still sees last night's rain.
 		earliest = min((t for t, _ in live), default=end)
 		if earliest > start and (plugin := getattr(timeseries, '_source', None)) is not None and hasattr(plugin, 'name'):
 			stored = [(t, v) for t, v in history.readSeries(plugin, key, start, earliest) if t < earliest]
 			live = stored + live
+		if os.environ.get('LEVITY_DEBUG_SERIES'):
+			_describeSeries(key, timeseries, start, end, live, liveCount)
 		return live or None
 
 	def at(self, key: CategoryItem, when: datetime) -> Any:
@@ -196,6 +200,31 @@ class _SnapshotResolver:
 			return None
 		value = getattr(item, 'value', None)
 		return None if value is NoValue else value
+
+
+def _describeSeries(key, timeseries, start, end, points, liveCount) -> None:
+	"""`LEVITY_DEBUG_SERIES=1`: log (WARNING) which source an expression read a series from and what is in it, so a total
+	that looks too big can be traced: rows per source period, the largest rate, and the sum of rate x step per hour."""
+	try:
+		source = getattr(timeseries, '_source', None)
+		rows = sorted(points, key=lambda p: p[0])
+		perHour: Dict[str, float] = {}
+		for i, (t, v) in enumerate(rows):
+			nxt = rows[i + 1][0] if i + 1 < len(rows) else end
+			hours = max(min((nxt - t).total_seconds(), 7200), 0) / 3600
+			try:
+				perHour[t.strftime('%H')] = perHour.get(t.strftime('%H'), 0.0) + float(v) * hours
+			except (TypeError, ValueError):
+				pass
+		biggest = max(rows, key=lambda p: float(p[1]), default=None)
+		log.warning(
+			f'series {key} from {getattr(source, "name", source)!r}: {len(rows)} rows ({liveCount} live, {len(rows) - liveCount} stored) '
+			f'{start:%m-%d %H:%M}..{end:%m-%d %H:%M}, largest {biggest[1]!r} at {biggest[0]:%H:%M:%S} '
+			f'amount by hour {{{", ".join(f"{h}: {a:.3f}" for h, a in sorted(perHour.items()))}}}'
+			if rows else f'series {key} from {getattr(source, "name", source)!r}: no rows in {start}..{end}'
+		)
+	except Exception:
+		log.warning('LEVITY_DEBUG_SERIES could not describe a series', exc_info=True)
 
 
 def _msUntilNextMidnight(at: Optional[float] = None) -> int:

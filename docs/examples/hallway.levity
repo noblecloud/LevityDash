@@ -1,0 +1,281 @@
+# Hallway: a monitor on its side by the front door. It answers "what do I need before I go out?"
+# Screen: 1080x1920 portrait (also 2160x3840). Plugins: OpenMeteo and Astronomy, no accounts.
+# Top to bottom: date and time, temperature, one line of advice, the next six hours, daylight.
+# Render: render_dashboard.py hall.png --levity docs/examples/hallway.levity --size 1080x1920
+theme: {extends: default, colors: {background: '#070a12', surface: '#111726', muted: '#c5cfe4', rule: '#27304a'}}
+vars:
+  rain: environment.precipitation.precipitation
+  # Shared text styles: captions, numbers, the edge-to-edge card.
+  cap: &cap {font: Barlow Condensed, weight: SemiBold, tracking: 0.12, format-hint: HEADING, margins: 0, matchingGroup: {group: global.cap, matchAll: true}}
+  num: &num {font: Allo Variable, weight: ExtraBold, font-axes: {wght: 800, ROND: 100}}
+  card: &card {enabled: true, radius: 6%, weight: 0, fill: $surface}
+items:
+- type: group
+  name: board
+  items:
+
+  # Time on the left, date on the right.
+  - type: clock
+    name: clock
+    geometry: {x: 6%, y: 2%, width: 88%, height: 8%}
+    items:
+    - {format: '%-I:%M', <<: *num, color: '#ffffff', alignment: CenterLeft, margins: 0, format-hint: '10:00', geometry: {x: 0%, y: 0%, width: 50%, height: 100%}}
+    - {format: '%A', font: Nunito, weight: ExtraBold, color: '#ffffff', alignment: BottomRight, margins: 0, geometry: {x: 50%, y: 2%, width: 50%, height: 34%}}
+    - {format: '%B %-d', font: Nunito, weight: Bold, color: '$muted', alignment: TopRight, margins: 0, geometry: {x: 50%, y: 60%, width: 50%, height: 30%}}
+
+  # The temperature outside, coloured by how warm it is.
+  - type: realtime.text
+    key: environment.temperature.temperature
+    title: false
+    alignment: CenterLeft
+    margins: 0
+    geometry: {x: 2%, y: 11%, width: 41%, height: 17%}
+    display:
+      precision: 0
+      unitPosition: inline
+      format-hint: 00°
+      valueLabel: {<<: *num, alignment: CenterLeft, color: {scale: $temperature, of: environment.temperature.temperature}}
+  - {type: text, text: FEELS LIKE, <<: *cap, color: '$muted', alignment: Center, geometry: {x: 67%, y: 13%, width: 30%, height: 2.6%}}
+  - {type: realtime.text, key: 'environment.temperature.feelsLike', title: false, alignment: Center, margins: 0, geometry: {x: 67%, y: 16%, width: 30%, height: 7%}, display: {precision: 0, unitPosition: inline, format-hint: '00°', valueLabel: {<<: *num, alignment: Center, color: '#ffffff', matchingGroup: {group: global.feels, matchAll: true}}}}
+  - {type: realtime.text, key: environment.condition.condition, title: false, alignment: Center, margins: 0, geometry: {x: 64%, y: 24%, width: 35%, height: 3.6%}, display: {valueLabel: {font: Nunito, weight: ExtraBold, alignment: Center, color: '$muted'}}}
+
+  # One line of advice: the first card whose condition holds wins.
+  - type: switch
+    name: advice
+    hold: 1m
+    geometry: {x: 6%, y: 29%, width: 88%, height: 21%}
+    items:
+    - type: group
+      name: snow
+      when: 'max(environment.precipitation.showDaily, today) > 0'
+      border: {<<: *card, fill: '#34508f'}
+      items:
+      - {type: text, text: '', icon: 'wi:snow', color: '#ffffff', alignment: Center, margins: 0, geometry: {x: 30%, y: 14%, width: 40%, height: 21%}}
+      - {type: text, text: 'Snow today', font: Nunito, weight: Black, color: '#ffffff', alignment: Center, margins: 0, format-hint: 'Hold on to your hat', geometry: {x: 4%, y: 37%, width: 92%, height: 24%}}
+      - {type: text, text: 'FELL TODAY', <<: *cap, color: '#d5def2', alignment: Center, geometry: {x: 4%, y: 64%, width: 44%, height: 12.5%}}
+      - {type: realtime.text, key: 'to(max(environment.precipitation.showDaily, today) * 1d, inch)', title: false, alignment: Center, margins: 0, geometry: {x: 10%, y: 78%, width: 24%, height: 20%}, display: {precision: 2, unitPosition: hidden, format-hint: '0.00', valueLabel: {<<: *num, alignment: Center, color: '#ffffff', matchingGroup: {group: global.support, matchAll: true}}}}
+      - {type: text, text: in, font: Nunito, weight: Bold, color: '#d5def2', alignment: Center, margins: 0, geometry: {x: 32%, y: 81%, width: 9%, height: 14%}}
+      - {type: text, text: 'FEELS LIKE', <<: *cap, color: '#d5def2', alignment: Center, geometry: {x: 52%, y: 64%, width: 44%, height: 12.5%}}
+      - {type: realtime.text, key: 'environment.temperature.feelsLike', title: false, alignment: Center, margins: 0, geometry: {x: 54%, y: 78%, width: 40%, height: 20%}, display: {precision: 0, unitPosition: inline, format-hint: '00°', valueLabel: {<<: *num, alignment: Center, color: '#ffffff', matchingGroup: {group: global.support, matchAll: true}}}}
+    - type: group
+      name: umbrella
+      when: 'max($rain, at($rain, 1h), at($rain, 2h), at($rain, 3h), at($rain, 4h), at($rain, 5h), at($rain, 6h)) > 0.01 in/hr'
+      border: {<<: *card, fill: '#12497e'}
+      items:
+      - {type: text, text: '', icon: 'wi:umbrella', color: '#ffffff', alignment: Center, margins: 0, geometry: {x: 30%, y: 14%, width: 40%, height: 21%}}
+      - {type: text, text: 'Take an umbrella', font: Nunito, weight: Black, color: '#ffffff', alignment: Center, margins: 0, format-hint: 'Hold on to your hat', geometry: {x: 4%, y: 37%, width: 92%, height: 24%}}
+      - {type: text, text: 'HARDEST HOUR', <<: *cap, color: '#d5def2', alignment: Center, geometry: {x: 4%, y: 64%, width: 44%, height: 12.5%}}
+      - {type: realtime.text, key: 'to(max($rain, at($rain, 1h), at($rain, 2h), at($rain, 3h), at($rain, 4h), at($rain, 5h), at($rain, 6h)) * 1h, inch)', title: false, alignment: Center, margins: 0, geometry: {x: 10%, y: 78%, width: 24%, height: 20%}, display: {precision: 2, unitPosition: hidden, format-hint: '0.00', valueLabel: {<<: *num, alignment: Center, color: '#ffffff', matchingGroup: {group: global.support, matchAll: true}}}}
+      - {type: text, text: in, font: Nunito, weight: Bold, color: '#d5def2', alignment: Center, margins: 0, geometry: {x: 32%, y: 81%, width: 9%, height: 14%}}
+      - {type: text, text: 'RAIN TODAY', <<: *cap, color: '#d5def2', alignment: Center, geometry: {x: 52%, y: 64%, width: 44%, height: 12.5%}}
+      - {type: realtime.text, key: 'to(environment.precipitation.daily * 1d, inch)', title: false, alignment: Center, margins: 0, geometry: {x: 58%, y: 78%, width: 24%, height: 20%}, display: {precision: 2, unitPosition: hidden, format-hint: '0.00', valueLabel: {<<: *num, alignment: Center, color: '#ffffff', matchingGroup: {group: global.support, matchAll: true}}}}
+      - {type: text, text: in, font: Nunito, weight: Bold, color: '#d5def2', alignment: Center, margins: 0, geometry: {x: 80%, y: 81%, width: 9%, height: 14%}}
+    - type: group
+      name: icy
+      when: 'environment.temperature.temperature < 32°F'
+      border: {<<: *card, fill: '#0f6472'}
+      items:
+      - {type: text, text: '', icon: 'wi:snowflake-cold', color: '#ffffff', alignment: Center, margins: 0, geometry: {x: 30%, y: 14%, width: 40%, height: 21%}}
+      - {type: text, text: 'Icy out', font: Nunito, weight: Black, color: '#ffffff', alignment: Center, margins: 0, format-hint: 'Hold on to your hat', geometry: {x: 4%, y: 37%, width: 92%, height: 24%}}
+      - {type: text, text: 'FEELS LIKE', <<: *cap, color: '#d5def2', alignment: Center, geometry: {x: 4%, y: 64%, width: 44%, height: 12.5%}}
+      - {type: realtime.text, key: 'environment.temperature.feelsLike', title: false, alignment: Center, margins: 0, geometry: {x: 6%, y: 78%, width: 40%, height: 20%}, display: {precision: 0, unitPosition: inline, format-hint: '00°', valueLabel: {<<: *num, alignment: Center, color: '#ffffff', matchingGroup: {group: global.support, matchAll: true}}}}
+      - {type: text, text: 'TODAY’S LOW', <<: *cap, color: '#d5def2', alignment: Center, geometry: {x: 52%, y: 64%, width: 44%, height: 12.5%}}
+      - {type: realtime.text, key: 'environment.temperature.low', title: false, alignment: Center, margins: 0, geometry: {x: 54%, y: 78%, width: 40%, height: 20%}, display: {precision: 0, unitPosition: inline, format-hint: '00°', valueLabel: {<<: *num, alignment: Center, color: '#ffffff', matchingGroup: {group: global.support, matchAll: true}}}}
+    - type: group
+      name: wind
+      when: 'environment.wind.speed.gust > 30 mph'
+      border: {<<: *card, fill: '#7a560f'}
+      items:
+      - {type: text, text: '', icon: 'wi:strong-wind', color: '#ffffff', alignment: Center, margins: 0, geometry: {x: 30%, y: 14%, width: 40%, height: 21%}}
+      - {type: text, text: 'Hold on to your hat', font: Nunito, weight: Black, color: '#ffffff', alignment: Center, margins: 0, format-hint: 'Hold on to your hat', geometry: {x: 4%, y: 37%, width: 92%, height: 24%}}
+      - {type: text, text: 'GUSTS NOW', <<: *cap, color: '#d5def2', alignment: Center, geometry: {x: 4%, y: 64%, width: 44%, height: 12.5%}}
+      - {type: realtime.text, key: 'environment.wind.speed.gust', title: false, alignment: Center, margins: 0, geometry: {x: 6%, y: 78%, width: 40%, height: 20%}, display: {precision: 0, unitPosition: inline, format-hint: '00 mph', valueLabel: {<<: *num, alignment: Center, color: '#ffffff', matchingGroup: {group: global.support, matchAll: true}}}}
+      - {type: text, text: 'WIND', <<: *cap, color: '#d5def2', alignment: Center, geometry: {x: 52%, y: 64%, width: 44%, height: 12.5%}}
+      - {type: realtime.text, key: 'environment.wind.speed.speed', title: false, alignment: Center, margins: 0, geometry: {x: 54%, y: 78%, width: 40%, height: 20%}, display: {precision: 0, unitPosition: inline, format-hint: '00 mph', valueLabel: {<<: *num, alignment: Center, color: '#ffffff', matchingGroup: {group: global.support, matchAll: true}}}}
+    - type: group
+      name: cold
+      when: 'environment.temperature.temperature < 40°F'
+      border: {<<: *card, fill: '#4a3a8c'}
+      items:
+      - {type: text, text: '', icon: 'wi:thermometer-exterior', color: '#ffffff', alignment: Center, margins: 0, geometry: {x: 30%, y: 14%, width: 40%, height: 21%}}
+      - {type: text, text: 'Bundle up', font: Nunito, weight: Black, color: '#ffffff', alignment: Center, margins: 0, format-hint: 'Hold on to your hat', geometry: {x: 4%, y: 37%, width: 92%, height: 24%}}
+      - {type: text, text: 'FEELS LIKE', <<: *cap, color: '#d5def2', alignment: Center, geometry: {x: 4%, y: 64%, width: 44%, height: 12.5%}}
+      - {type: realtime.text, key: 'environment.temperature.feelsLike', title: false, alignment: Center, margins: 0, geometry: {x: 6%, y: 78%, width: 40%, height: 20%}, display: {precision: 0, unitPosition: inline, format-hint: '00°', valueLabel: {<<: *num, alignment: Center, color: '#ffffff', matchingGroup: {group: global.support, matchAll: true}}}}
+      - {type: text, text: 'TODAY’S HIGH', <<: *cap, color: '#d5def2', alignment: Center, geometry: {x: 52%, y: 64%, width: 44%, height: 12.5%}}
+      - {type: realtime.text, key: 'environment.temperature.high', title: false, alignment: Center, margins: 0, geometry: {x: 54%, y: 78%, width: 40%, height: 20%}, display: {precision: 0, unitPosition: inline, format-hint: '00°', valueLabel: {<<: *num, alignment: Center, color: '#ffffff', matchingGroup: {group: global.support, matchAll: true}}}}
+    - type: group
+      name: sunny
+      when: 'astronomy.sun.elevation > 0 and environment.clouds.cover.cover < 30%'
+      border: {<<: *card, fill: '#8a5200'}
+      items:
+      - {type: text, text: '', icon: 'wi:day-sunny', color: '#ffffff', alignment: Center, margins: 0, geometry: {x: 30%, y: 14%, width: 40%, height: 21%}}
+      - {type: text, text: 'Sunglasses', font: Nunito, weight: Black, color: '#ffffff', alignment: Center, margins: 0, format-hint: 'Hold on to your hat', geometry: {x: 4%, y: 37%, width: 92%, height: 24%}}
+      - {type: text, text: 'TODAY’S HIGH', <<: *cap, color: '#d5def2', alignment: Center, geometry: {x: 4%, y: 64%, width: 44%, height: 12.5%}}
+      - {type: realtime.text, key: 'environment.temperature.high', title: false, alignment: Center, margins: 0, geometry: {x: 6%, y: 78%, width: 40%, height: 20%}, display: {precision: 0, unitPosition: inline, format-hint: '00°', valueLabel: {<<: *num, alignment: Center, color: '#ffffff', matchingGroup: {group: global.support, matchAll: true}}}}
+      - {type: text, text: 'CLOUD', <<: *cap, color: '#d5def2', alignment: Center, geometry: {x: 52%, y: 64%, width: 44%, height: 12.5%}}
+      - {type: realtime.text, key: 'environment.clouds.cover.cover', title: false, alignment: Center, margins: 0, geometry: {x: 54%, y: 78%, width: 40%, height: 20%}, display: {precision: 0, unitPosition: inline, format-hint: '00%', valueLabel: {<<: *num, alignment: Center, color: '#ffffff', matchingGroup: {group: global.support, matchAll: true}}}}
+    - type: group
+      name: calm
+      border: {<<: *card, fill: '#1d5440'}
+      items:
+      - {type: text, text: '', icon: 'wi:horizon-alt', color: '#ffffff', alignment: Center, margins: 0, geometry: {x: 30%, y: 14%, width: 40%, height: 21%}}
+      - {type: text, text: 'Nothing special', font: Nunito, weight: Black, color: '#ffffff', alignment: Center, margins: 0, format-hint: 'Hold on to your hat', geometry: {x: 4%, y: 37%, width: 92%, height: 24%}}
+      - {type: text, text: 'TODAY’S HIGH', <<: *cap, color: '#d5def2', alignment: Center, geometry: {x: 4%, y: 64%, width: 44%, height: 12.5%}}
+      - {type: realtime.text, key: 'environment.temperature.high', title: false, alignment: Center, margins: 0, geometry: {x: 6%, y: 78%, width: 40%, height: 20%}, display: {precision: 0, unitPosition: inline, format-hint: '00°', valueLabel: {<<: *num, alignment: Center, color: '#ffffff', matchingGroup: {group: global.support, matchAll: true}}}}
+      - {type: text, text: 'TONIGHT’S LOW', <<: *cap, color: '#d5def2', alignment: Center, geometry: {x: 52%, y: 64%, width: 44%, height: 12.5%}}
+      - {type: realtime.text, key: 'environment.temperature.low', title: false, alignment: Center, margins: 0, geometry: {x: 54%, y: 78%, width: 40%, height: 20%}, display: {precision: 0, unitPosition: inline, format-hint: '00°', valueLabel: {<<: *num, alignment: Center, color: '#ffffff', matchingGroup: {group: global.support, matchAll: true}}}}
+
+  # The next six hours, one row each. Rain shows in place of wind in any hour that has it.
+  - type: group
+    name: hours
+    geometry: {x: 6%, y: 52%, width: 88%, height: 31%}
+    border: *card
+    items:
+    - {type: text, text: TIME, <<: *cap, color: '$muted', alignment: CenterLeft, geometry: {x: 5%, y: 2%, width: 22%, height: 9%}}
+    - {type: text, text: SKY, <<: *cap, color: '$muted', alignment: Center, geometry: {x: 30%, y: 2%, width: 15%, height: 9%}}
+    - {type: text, text: TEMP, <<: *cap, color: '$muted', alignment: CenterRight, geometry: {x: 48%, y: 2%, width: 18%, height: 9%}}
+    - {type: text, text: RAIN OR WIND, <<: *cap, color: '$muted', alignment: CenterRight, geometry: {x: 68%, y: 2%, width: 27%, height: 9%}}
+    - {type: clock, geometry: {x: 5%, y: 14.4%, width: 22%, height: 10%}, items: [{format: '%-I %p', offset: 1h, <<: *num, color: '#ffffff', alignment: CenterLeft, margins: 0, format-hint: '00 PM', geometry: {x: 0%, y: 0%, width: 100%, height: 100%}}]}
+    - type: switch  # no sunlight that hour and a clear sky: a moon, else the forecast's own icon
+      hold: 1m
+      geometry: {x: 30%, y: 14.0%, width: 15%, height: 11%}
+      items:
+      - {type: text, text: '', icon: 'wi:night-clear', color: '#ffd978', alignment: Center, margins: 22%, when: 'at(environment.light.irradiance.irradiance, 1h) <= 0 and at(environment.clouds.cover.cover, 1h) < 30%'}
+      - {type: realtime.text, key: 'at(environment.condition.icon, 1h)', title: false, margins: 0, display: {valueLabel: {color: '#ffd978'}}}
+    - {type: realtime.text, key: 'at(environment.temperature.temperature, 1h)', title: false, alignment: CenterRight, margins: 0, geometry: {x: 48%, y: 13.0%, width: 18%, height: 13%}, display: {precision: 0, unitPosition: inline, format-hint: '00°', valueLabel: {<<: *num, alignment: CenterRight, color: {scale: $temperature, of: 'at(environment.temperature.temperature, 1h)'}, matchingGroup: {group: global.row, matchAll: true}}}}
+    - type: switch
+      hold: 1m
+      geometry: {x: 68%, y: 13.0%, width: 27%, height: 13%}
+      items:
+      - type: group
+        when: at($rain, 1h) > 0.005 in/hr
+        items:
+        - {type: realtime.text, key: 'to(at($rain, 1h) * 1h, inch)', title: false, alignment: CenterRight, margins: 0, geometry: {x: 0%, y: 0%, width: 68%, height: 100%}, display: {precision: 2, unitPosition: hidden, format-hint: '0.00', valueLabel: {<<: *num, alignment: CenterRight, color: '#14d8f0', matchingGroup: {group: global.row, matchAll: true}}}}
+        - {type: text, text: in, font: Nunito, weight: Bold, color: '#14d8f0', alignment: CenterLeft, margins: 0, format-hint: mph, matchingGroup: {group: global.unit, matchAll: true}, geometry: {x: 72%, y: 30%, width: 28%, height: 70%}}
+      - type: group
+        items:
+        - {type: realtime.text, key: 'at(environment.wind.speed.speed, 1h)', title: false, alignment: CenterRight, margins: 0, geometry: {x: 0%, y: 0%, width: 68%, height: 100%}, display: {precision: 0, unitPosition: hidden, format-hint: '00', valueLabel: {<<: *num, alignment: CenterRight, color: '#ffffff', matchingGroup: {group: global.row, matchAll: true}}}}
+        - {type: text, text: mph, font: Nunito, weight: Bold, color: '$muted', alignment: CenterLeft, margins: 0, format-hint: mph, matchingGroup: {group: global.unit, matchAll: true}, geometry: {x: 72%, y: 30%, width: 28%, height: 70%}}
+    - {type: clock, geometry: {x: 5%, y: 28.6%, width: 22%, height: 10%}, items: [{format: '%-I %p', offset: 2h, <<: *num, color: '#ffffff', alignment: CenterLeft, margins: 0, format-hint: '00 PM', geometry: {x: 0%, y: 0%, width: 100%, height: 100%}}]}
+    - type: switch  # no sunlight that hour and a clear sky: a moon, else the forecast's own icon
+      hold: 1m
+      geometry: {x: 30%, y: 28.2%, width: 15%, height: 11%}
+      items:
+      - {type: text, text: '', icon: 'wi:night-clear', color: '#ffd978', alignment: Center, margins: 22%, when: 'at(environment.light.irradiance.irradiance, 2h) <= 0 and at(environment.clouds.cover.cover, 2h) < 30%'}
+      - {type: realtime.text, key: 'at(environment.condition.icon, 2h)', title: false, margins: 0, display: {valueLabel: {color: '#ffd978'}}}
+    - {type: realtime.text, key: 'at(environment.temperature.temperature, 2h)', title: false, alignment: CenterRight, margins: 0, geometry: {x: 48%, y: 27.2%, width: 18%, height: 13%}, display: {precision: 0, unitPosition: inline, format-hint: '00°', valueLabel: {<<: *num, alignment: CenterRight, color: {scale: $temperature, of: 'at(environment.temperature.temperature, 2h)'}, matchingGroup: {group: global.row, matchAll: true}}}}
+    - type: switch
+      hold: 1m
+      geometry: {x: 68%, y: 27.2%, width: 27%, height: 13%}
+      items:
+      - type: group
+        when: at($rain, 2h) > 0.005 in/hr
+        items:
+        - {type: realtime.text, key: 'to(at($rain, 2h) * 1h, inch)', title: false, alignment: CenterRight, margins: 0, geometry: {x: 0%, y: 0%, width: 68%, height: 100%}, display: {precision: 2, unitPosition: hidden, format-hint: '0.00', valueLabel: {<<: *num, alignment: CenterRight, color: '#14d8f0', matchingGroup: {group: global.row, matchAll: true}}}}
+        - {type: text, text: in, font: Nunito, weight: Bold, color: '#14d8f0', alignment: CenterLeft, margins: 0, format-hint: mph, matchingGroup: {group: global.unit, matchAll: true}, geometry: {x: 72%, y: 30%, width: 28%, height: 70%}}
+      - type: group
+        items:
+        - {type: realtime.text, key: 'at(environment.wind.speed.speed, 2h)', title: false, alignment: CenterRight, margins: 0, geometry: {x: 0%, y: 0%, width: 68%, height: 100%}, display: {precision: 0, unitPosition: hidden, format-hint: '00', valueLabel: {<<: *num, alignment: CenterRight, color: '#ffffff', matchingGroup: {group: global.row, matchAll: true}}}}
+        - {type: text, text: mph, font: Nunito, weight: Bold, color: '$muted', alignment: CenterLeft, margins: 0, format-hint: mph, matchingGroup: {group: global.unit, matchAll: true}, geometry: {x: 72%, y: 30%, width: 28%, height: 70%}}
+    - {type: clock, geometry: {x: 5%, y: 42.8%, width: 22%, height: 10%}, items: [{format: '%-I %p', offset: 3h, <<: *num, color: '#ffffff', alignment: CenterLeft, margins: 0, format-hint: '00 PM', geometry: {x: 0%, y: 0%, width: 100%, height: 100%}}]}
+    - type: switch  # no sunlight that hour and a clear sky: a moon, else the forecast's own icon
+      hold: 1m
+      geometry: {x: 30%, y: 42.4%, width: 15%, height: 11%}
+      items:
+      - {type: text, text: '', icon: 'wi:night-clear', color: '#ffd978', alignment: Center, margins: 22%, when: 'at(environment.light.irradiance.irradiance, 3h) <= 0 and at(environment.clouds.cover.cover, 3h) < 30%'}
+      - {type: realtime.text, key: 'at(environment.condition.icon, 3h)', title: false, margins: 0, display: {valueLabel: {color: '#ffd978'}}}
+    - {type: realtime.text, key: 'at(environment.temperature.temperature, 3h)', title: false, alignment: CenterRight, margins: 0, geometry: {x: 48%, y: 41.4%, width: 18%, height: 13%}, display: {precision: 0, unitPosition: inline, format-hint: '00°', valueLabel: {<<: *num, alignment: CenterRight, color: {scale: $temperature, of: 'at(environment.temperature.temperature, 3h)'}, matchingGroup: {group: global.row, matchAll: true}}}}
+    - type: switch
+      hold: 1m
+      geometry: {x: 68%, y: 41.4%, width: 27%, height: 13%}
+      items:
+      - type: group
+        when: at($rain, 3h) > 0.005 in/hr
+        items:
+        - {type: realtime.text, key: 'to(at($rain, 3h) * 1h, inch)', title: false, alignment: CenterRight, margins: 0, geometry: {x: 0%, y: 0%, width: 68%, height: 100%}, display: {precision: 2, unitPosition: hidden, format-hint: '0.00', valueLabel: {<<: *num, alignment: CenterRight, color: '#14d8f0', matchingGroup: {group: global.row, matchAll: true}}}}
+        - {type: text, text: in, font: Nunito, weight: Bold, color: '#14d8f0', alignment: CenterLeft, margins: 0, format-hint: mph, matchingGroup: {group: global.unit, matchAll: true}, geometry: {x: 72%, y: 30%, width: 28%, height: 70%}}
+      - type: group
+        items:
+        - {type: realtime.text, key: 'at(environment.wind.speed.speed, 3h)', title: false, alignment: CenterRight, margins: 0, geometry: {x: 0%, y: 0%, width: 68%, height: 100%}, display: {precision: 0, unitPosition: hidden, format-hint: '00', valueLabel: {<<: *num, alignment: CenterRight, color: '#ffffff', matchingGroup: {group: global.row, matchAll: true}}}}
+        - {type: text, text: mph, font: Nunito, weight: Bold, color: '$muted', alignment: CenterLeft, margins: 0, format-hint: mph, matchingGroup: {group: global.unit, matchAll: true}, geometry: {x: 72%, y: 30%, width: 28%, height: 70%}}
+    - {type: clock, geometry: {x: 5%, y: 57.0%, width: 22%, height: 10%}, items: [{format: '%-I %p', offset: 4h, <<: *num, color: '#ffffff', alignment: CenterLeft, margins: 0, format-hint: '00 PM', geometry: {x: 0%, y: 0%, width: 100%, height: 100%}}]}
+    - type: switch  # no sunlight that hour and a clear sky: a moon, else the forecast's own icon
+      hold: 1m
+      geometry: {x: 30%, y: 56.6%, width: 15%, height: 11%}
+      items:
+      - {type: text, text: '', icon: 'wi:night-clear', color: '#ffd978', alignment: Center, margins: 22%, when: 'at(environment.light.irradiance.irradiance, 4h) <= 0 and at(environment.clouds.cover.cover, 4h) < 30%'}
+      - {type: realtime.text, key: 'at(environment.condition.icon, 4h)', title: false, margins: 0, display: {valueLabel: {color: '#ffd978'}}}
+    - {type: realtime.text, key: 'at(environment.temperature.temperature, 4h)', title: false, alignment: CenterRight, margins: 0, geometry: {x: 48%, y: 55.6%, width: 18%, height: 13%}, display: {precision: 0, unitPosition: inline, format-hint: '00°', valueLabel: {<<: *num, alignment: CenterRight, color: {scale: $temperature, of: 'at(environment.temperature.temperature, 4h)'}, matchingGroup: {group: global.row, matchAll: true}}}}
+    - type: switch
+      hold: 1m
+      geometry: {x: 68%, y: 55.6%, width: 27%, height: 13%}
+      items:
+      - type: group
+        when: at($rain, 4h) > 0.005 in/hr
+        items:
+        - {type: realtime.text, key: 'to(at($rain, 4h) * 1h, inch)', title: false, alignment: CenterRight, margins: 0, geometry: {x: 0%, y: 0%, width: 68%, height: 100%}, display: {precision: 2, unitPosition: hidden, format-hint: '0.00', valueLabel: {<<: *num, alignment: CenterRight, color: '#14d8f0', matchingGroup: {group: global.row, matchAll: true}}}}
+        - {type: text, text: in, font: Nunito, weight: Bold, color: '#14d8f0', alignment: CenterLeft, margins: 0, format-hint: mph, matchingGroup: {group: global.unit, matchAll: true}, geometry: {x: 72%, y: 30%, width: 28%, height: 70%}}
+      - type: group
+        items:
+        - {type: realtime.text, key: 'at(environment.wind.speed.speed, 4h)', title: false, alignment: CenterRight, margins: 0, geometry: {x: 0%, y: 0%, width: 68%, height: 100%}, display: {precision: 0, unitPosition: hidden, format-hint: '00', valueLabel: {<<: *num, alignment: CenterRight, color: '#ffffff', matchingGroup: {group: global.row, matchAll: true}}}}
+        - {type: text, text: mph, font: Nunito, weight: Bold, color: '$muted', alignment: CenterLeft, margins: 0, format-hint: mph, matchingGroup: {group: global.unit, matchAll: true}, geometry: {x: 72%, y: 30%, width: 28%, height: 70%}}
+    - {type: clock, geometry: {x: 5%, y: 71.2%, width: 22%, height: 10%}, items: [{format: '%-I %p', offset: 5h, <<: *num, color: '#ffffff', alignment: CenterLeft, margins: 0, format-hint: '00 PM', geometry: {x: 0%, y: 0%, width: 100%, height: 100%}}]}
+    - type: switch  # no sunlight that hour and a clear sky: a moon, else the forecast's own icon
+      hold: 1m
+      geometry: {x: 30%, y: 70.8%, width: 15%, height: 11%}
+      items:
+      - {type: text, text: '', icon: 'wi:night-clear', color: '#ffd978', alignment: Center, margins: 22%, when: 'at(environment.light.irradiance.irradiance, 5h) <= 0 and at(environment.clouds.cover.cover, 5h) < 30%'}
+      - {type: realtime.text, key: 'at(environment.condition.icon, 5h)', title: false, margins: 0, display: {valueLabel: {color: '#ffd978'}}}
+    - {type: realtime.text, key: 'at(environment.temperature.temperature, 5h)', title: false, alignment: CenterRight, margins: 0, geometry: {x: 48%, y: 69.8%, width: 18%, height: 13%}, display: {precision: 0, unitPosition: inline, format-hint: '00°', valueLabel: {<<: *num, alignment: CenterRight, color: {scale: $temperature, of: 'at(environment.temperature.temperature, 5h)'}, matchingGroup: {group: global.row, matchAll: true}}}}
+    - type: switch
+      hold: 1m
+      geometry: {x: 68%, y: 69.8%, width: 27%, height: 13%}
+      items:
+      - type: group
+        when: at($rain, 5h) > 0.005 in/hr
+        items:
+        - {type: realtime.text, key: 'to(at($rain, 5h) * 1h, inch)', title: false, alignment: CenterRight, margins: 0, geometry: {x: 0%, y: 0%, width: 68%, height: 100%}, display: {precision: 2, unitPosition: hidden, format-hint: '0.00', valueLabel: {<<: *num, alignment: CenterRight, color: '#14d8f0', matchingGroup: {group: global.row, matchAll: true}}}}
+        - {type: text, text: in, font: Nunito, weight: Bold, color: '#14d8f0', alignment: CenterLeft, margins: 0, format-hint: mph, matchingGroup: {group: global.unit, matchAll: true}, geometry: {x: 72%, y: 30%, width: 28%, height: 70%}}
+      - type: group
+        items:
+        - {type: realtime.text, key: 'at(environment.wind.speed.speed, 5h)', title: false, alignment: CenterRight, margins: 0, geometry: {x: 0%, y: 0%, width: 68%, height: 100%}, display: {precision: 0, unitPosition: hidden, format-hint: '00', valueLabel: {<<: *num, alignment: CenterRight, color: '#ffffff', matchingGroup: {group: global.row, matchAll: true}}}}
+        - {type: text, text: mph, font: Nunito, weight: Bold, color: '$muted', alignment: CenterLeft, margins: 0, format-hint: mph, matchingGroup: {group: global.unit, matchAll: true}, geometry: {x: 72%, y: 30%, width: 28%, height: 70%}}
+    - {type: clock, geometry: {x: 5%, y: 85.4%, width: 22%, height: 10%}, items: [{format: '%-I %p', offset: 6h, <<: *num, color: '#ffffff', alignment: CenterLeft, margins: 0, format-hint: '00 PM', geometry: {x: 0%, y: 0%, width: 100%, height: 100%}}]}
+    - type: switch  # no sunlight that hour and a clear sky: a moon, else the forecast's own icon
+      hold: 1m
+      geometry: {x: 30%, y: 85.0%, width: 15%, height: 11%}
+      items:
+      - {type: text, text: '', icon: 'wi:night-clear', color: '#ffd978', alignment: Center, margins: 22%, when: 'at(environment.light.irradiance.irradiance, 6h) <= 0 and at(environment.clouds.cover.cover, 6h) < 30%'}
+      - {type: realtime.text, key: 'at(environment.condition.icon, 6h)', title: false, margins: 0, display: {valueLabel: {color: '#ffd978'}}}
+    - {type: realtime.text, key: 'at(environment.temperature.temperature, 6h)', title: false, alignment: CenterRight, margins: 0, geometry: {x: 48%, y: 84.0%, width: 18%, height: 13%}, display: {precision: 0, unitPosition: inline, format-hint: '00°', valueLabel: {<<: *num, alignment: CenterRight, color: {scale: $temperature, of: 'at(environment.temperature.temperature, 6h)'}, matchingGroup: {group: global.row, matchAll: true}}}}
+    - type: switch
+      hold: 1m
+      geometry: {x: 68%, y: 84.0%, width: 27%, height: 13%}
+      items:
+      - type: group
+        when: at($rain, 6h) > 0.005 in/hr
+        items:
+        - {type: realtime.text, key: 'to(at($rain, 6h) * 1h, inch)', title: false, alignment: CenterRight, margins: 0, geometry: {x: 0%, y: 0%, width: 68%, height: 100%}, display: {precision: 2, unitPosition: hidden, format-hint: '0.00', valueLabel: {<<: *num, alignment: CenterRight, color: '#14d8f0', matchingGroup: {group: global.row, matchAll: true}}}}
+        - {type: text, text: in, font: Nunito, weight: Bold, color: '#14d8f0', alignment: CenterLeft, margins: 0, format-hint: mph, matchingGroup: {group: global.unit, matchAll: true}, geometry: {x: 72%, y: 30%, width: 28%, height: 70%}}
+      - type: group
+        items:
+        - {type: realtime.text, key: 'at(environment.wind.speed.speed, 6h)', title: false, alignment: CenterRight, margins: 0, geometry: {x: 0%, y: 0%, width: 68%, height: 100%}, display: {precision: 0, unitPosition: hidden, format-hint: '00', valueLabel: {<<: *num, alignment: CenterRight, color: '#ffffff', matchingGroup: {group: global.row, matchAll: true}}}}
+        - {type: text, text: mph, font: Nunito, weight: Bold, color: '$muted', alignment: CenterLeft, margins: 0, format-hint: mph, matchingGroup: {group: global.unit, matchAll: true}, geometry: {x: 72%, y: 30%, width: 28%, height: 70%}}
+
+  # Sunrise, sunset, and how much of today's daylight is still to come.
+  - {type: text, text: SUNRISE, <<: *cap, color: '$muted', alignment: Center, geometry: {x: 3.5%, y: 85%, width: 27%, height: 2.6%}}
+  - {type: text, text: SUNSET, <<: *cap, color: '$muted', alignment: Center, geometry: {x: 69.5%, y: 85%, width: 27%, height: 2.6%}}
+  - {type: realtime.text, key: environment.light.sunrise, title: false, alignment: Center, margins: 0, geometry: {x: 3.5%, y: 88%, width: 27%, height: 4.6%}, display: {format: '%-I:%M %p', valueLabel: {<<: *num, color: '#ffb224', alignment: Center, matchingGroup: {group: global.sun, matchAll: true}}}}
+  - {type: realtime.text, key: environment.light.sunset, title: false, alignment: Center, margins: 0, geometry: {x: 69.5%, y: 88%, width: 27%, height: 4.6%}, display: {format: '%-I:%M %p', valueLabel: {<<: *num, color: '#ffb224', alignment: Center, matchingGroup: {group: global.sun, matchAll: true}}}}
+  # The share of daylight left: minutes remaining times 60 over the day's length (which is a duration).
+  - type: realtime.bar
+    key: astronomy.sun.remaining * 60 / (environment.light.sunset - environment.light.sunrise)
+    title: false
+    geometry: {x: 6%, y: 93.4%, width: 88%, height: 2.4%}
+    display:
+      range: {min: 0, max: 1}
+      track: {weight: 100%}
+      fill: {weight: 100%, color: '#ffb224'}
+      value-label: {visible: false}
+  - {type: text, text: 'DAYLIGHT LEFT', <<: *cap, color: '$muted', alignment: Center, when: astronomy.sun.elevation > 0, geometry: {x: 6%, y: 96.6%, width: 88%, height: 2.6%}}
+  - {type: text, text: 'THE SUN IS DOWN', <<: *cap, color: '$muted', alignment: Center, when: astronomy.sun.elevation <= 0, geometry: {x: 6%, y: 96.6%, width: 88%, height: 2.6%}}

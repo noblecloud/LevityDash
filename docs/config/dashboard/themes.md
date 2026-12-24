@@ -2,6 +2,8 @@
 
 A theme is a set of named colors, fonts, and gradients. A dashboard uses the names instead of the values. When you change the theme, the whole dashboard changes with it.
 
+![The same small dashboard in nine themes: default, dusk, paper, neon, neon-day, mono, ember, eink and contrast](../../_images/docs/themes.webp)
+
 A name that starts with `$` is called a token. `$accent` is a token for a color. `$mono` is a token for a font. `$temperature` is a token for a gradient.
 
 ## Choose a theme

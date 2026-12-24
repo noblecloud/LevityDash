@@ -2,6 +2,8 @@
 
 `preset: table` lays out readings as rows and columns with the labels written once: each row's label once on the left, each column's name and unit once in its head. The cells show only the number. It is a preset whose item is built from its properties, so it is used like any other preset and saves back in the short form.
 
+![A table with a row for each day and columns for high, low, rain and gust](../../_images/docs/table.webp)
+
 ```yaml
 - preset: table
   geometry: {x: 4%, y: 6%, width: 92%, height: 40%}

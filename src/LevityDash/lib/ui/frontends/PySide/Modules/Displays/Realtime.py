@@ -697,6 +697,27 @@ class Realtime(Panel, tag='realtime'):
 			startConnecting()
 		else:
 			self._action_pool.add(startConnecting)
+		if self.source is AnySource:
+			container.onRankChange(self.reconsiderSource)
+
+	def reconsiderSource(self, reason=None) -> None:
+		"""A panel that takes any source uses whichever answered first, then moves to the ranked one once that has a value
+		(not the other way round: a source that has gone quiet is passed over by the ranking itself)."""
+		try:
+			connected = self.__connectedContainer
+			if self.source is not AnySource or connected is None or self._container is None:
+				return
+			best = self._container.getDaily(AnySource) if self.forecast else self._container.getRealtimeContainer(AnySource)
+			if reason:
+				log.warning(f'Realtime {self.key.name} re-check after {reason}: connected to {connected!r}, ranked is {best!r}{" (same)" if best is connected else ""}')
+			if best is None or best is connected:
+				return
+			if not self.forecast and not (best.isRealtime or best.isRealtimeApproximate):
+				return
+			log.warning(f'Realtime {self.key.name}: moving from {connected!r} to the ranked source {best!r}')
+			self.connectRealtime(best)
+		except Exception:
+			log.warning(f'Realtime {self.key.name}: could not move to the ranked source', exc_info=True)
 
 	# @thread_safe
 	def connectRealtime(self, container: Container):
@@ -711,6 +732,7 @@ class Realtime(Panel, tag='realtime'):
 
 		if connected := container.channel.connectSlot(self.updateSlot):
 			self.__connectedContainer = container
+			self.__connectedKey = self._key
 			log.verbose(f'Realtime {self.key.name} connected to {self.__connectedContainer.log_repr}', verbosity=1)
 		else:
 			log.warning(f'Realtime {self.key.name} failed to connect to {container.log_repr}')
@@ -738,7 +760,7 @@ class Realtime(Panel, tag='realtime'):
 
 	def disconnectRealtime(self) -> bool:
 		if self.__connectedContainer is not None:
-			disconnected = self.__connectedContainer.source.publisher.disconnectChannel(self._key, self.updateSlot)
+			disconnected = self.__connectedContainer.source.publisher.disconnectChannel(getattr(self, '_Realtime__connectedKey', None) or self._key, self.updateSlot)
 			if disconnected:
 				log.debug(f'Realtime {self.key.name} disconnected from {self.__connectedContainer}')
 				self.__connectedContainer = None

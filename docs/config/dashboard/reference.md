@@ -186,6 +186,7 @@ Tag: `group`  ·  class `Panel`
 | `border` | `Stateful` |  |
 | `opacity` | `1.0` | How opaque the item and everything in it is, 0 to 1. A mapping `{of, from, to}` makes it follow a value (see `ui/bound_number.py`). |
 | `when` | `None` | Show this item only while the condition holds. A key, an expression, or a bool; a missing value counts as false. A `switch` picks among its children by this. |
+| `sticky` | `None` | In a `band`: pin this item at the band's `sticky-slot` while the condition holds (a key, an expression or a bool), and show it even when `when:` does not. The other items keep cycling through the remaining slots. |
 | `beam` | `Stateful` | A travelling or breathing glow around the panel. Off unless the file has a `beam:` section that turns it on. |
 | `name` | `None` |  |
 | `items` | `DefaultGroup(None, [])` |  |
@@ -208,7 +209,7 @@ Class `Border`
 | `weight` | `1.0` |  |
 | `color` | `DefaultGroup(Color('#ffffff'), colo...` |  |
 | `fill` | `None` | A colour that fills the inside of a border on all edges, following its `radius`. With `weight: 0` there is no line, only the fill. Colours take the usual forms, `$tokens` and `alpha` included. Example Config -------------- ```yaml border: {enabled: true, radius: 16px, fill: '#ffffff22', weight: 0} ``` |
-| `glass` | `None` | Makes the border a pane of glass over the dashboard's ground: `frost` or `liquid`, on all edges, following `radius`. `frost` blurs and stains the ground behind the card. `liquid` is Apple's liquid glass: a clear middle, saturated, and a rounded bevel at the rim that bends the ground through it as real glass would (most at the very edge), red, green and blue a little apart, with a thin rim lit from the top left. Only the ground (with `[Sky] clouds`, the clouds) is behind the glass, not other cards. Sizes are shares of the card's shorter side. A mapping takes `style`, `tint` (a colour), `tint-amount` (0 to 1), `blur` and `shine`; liquid also `depth` (bevel width, 0.35), `bend` (how hard the rim pulls, 0 to 1, 1), `dispersion` (0.6), `edge` (the bevel's cross-section: `squircle` (default), `soft`, `circle`, `chamfer`, `ogee`, `lip`, an exponent from 1 up such as `2.5`, `{shape: chamfer, width: 0.35, angle: 45}` (a straight ramp of `angle` degrees, above 0 and under 90, over the first `width` of the bevel, above 0 up to 1, and flat after it; plain `chamfer` uses those defaults), or a list of `[x, h]` points from the rim to the flat, 0 to 1 each, joined by a smooth monotone curve; every edge also takes the mapping `{shape: <name | exponent | custom>, points: [[x, h], ...], width: 0.5, height: 0.6}`: the shape is squeezed into the first `width` of the bevel, above 0 up to 1 (the rest is flat), and made `height` bevel widths tall, above 0 (1 as drawn; plain names, exponents and point lists are width 1, height 1; a chamfer takes `angle` or `height`, not both, `height = width * tan(angle)`; `points` go with `shape: custom`)), `saturate` (1.5) and `zoom` (the whole pane magnified, 1.06). The old `refraction` is read as a `bend`. With `weight: 0` there is no line. Example Config -------------- ```yaml border: {enabled: true, radius: 14%, weight: 0, glass: liquid} border: {enabled: true, radius: 14%, weight: 0, glass: {style: frost, tint: '#0a1a30', tint-amount: 0.35, blur: 0.06}} ``` |
+| `glass` | `None` | Makes the border a pane of glass over the dashboard's ground: `frost` or `liquid`, on all edges, following `radius`. `frost` blurs and stains the ground behind the card. `liquid` is Apple's liquid glass: a clear middle, saturated, and a rounded bevel at the rim that bends the ground through it as real glass would (most at the very edge), red, green and blue a little apart, with a thin rim lit from the top left. Only the ground (with `[Sky] clouds`, the clouds) is behind the glass, not other cards. Sizes are shares of the card's shorter side. A mapping takes `style`, `tint` (a colour), `tint-amount` (0 to 1), `blur` and `shine`; liquid also `depth` (bevel width, 0.35), `bend` (how hard the rim pulls, 0 to 1, 1), `dispersion` (0.6), `saturate` (1.5), `zoom` (the whole pane magnified, 1.06) and `haze` (a milky haze, thickest at the rim and the top and fading to clear in the middle, 0.5). The old `refraction` is read as a `bend`. With `weight: 0` there is no line. Example Config -------------- ```yaml border: {enabled: true, radius: 14%, weight: 0, glass: liquid} border: {enabled: true, radius: 14%, weight: 0, glass: {style: liquid, depth: 0.3, tint-amount: 0.05}} border: {enabled: true, radius: 14%, weight: 0, glass: {style: frost, tint: '#0a1a30', tint-amount: 0.35, blur: 0.06}} ``` |
 | `raised` | `None` | Lifts a card with a fill (or glass) off the ground: a soft shadow below, a lighter top fading to darker, a bright line inside the top edge and a hairline edge. `soft`, `classic` (all four, the look before macOS Big Sur) or `rim` (edge and top line, no shadow); or a mapping with `shadow`, `shadow-blur`, `shadow-offset`, `gradient`, `highlight` and `edge` (each 0 to 1 except the two shadow sizes, which are shares of the card's shorter side). Only on a border on all edges that has a `fill` or `glass`. Example Config -------------- ```yaml border: {enabled: true, radius: 12%, weight: 0, fill: '#ffffff22', raised: classic} ``` |
 | `enabled` | `False` |  |
 | `opacity` | `1.0` |  |
@@ -264,6 +265,9 @@ Tag: `dashboard`  ·  class `CentralPanel`
 |---|---|---|
 | `items` |  |  |
 | `theme` | `None` | The colour theme: a name, or ``{extends: name, colors: {...}}``. Tokens such as ``$accent`` read from it. |
+| `night` | `None` | Switch to a night theme and dim after dark: `night: true`, or `{theme: ember, dim: 0.35, sun: [0, -8]}`, or by the clock `{from: '22:00', to: '06:30'}`. `lib/ui/nightmode.py` |
+| `density` | `None` | How much room type and spacing get: a name from the theme's `densities:` (`room` for reading across a room, `near` for up close). Unset, the theme's `sizes:` are used as they are. `density.select(name)` at run time wins over this. `lib/ui/density.py` |
+| `sky` | `True` | `sky: false` leaves the cloud sky (`[Sky] clouds`) off for this dashboard: the ground is the plain background and the sky service is asked for nothing. For a board whose items cover the whole window (a full-screen map), where the clouds would be drawn for nothing; the default is true. |
 | `background` | `None` | The ground of the dashboard: a colour, a theme token (`$background`, or a scale such as `$sky` for a gradient), or a gradient written in place. `{gradient: $sky, angle: 160}` sets the direction. `lib/ui/colors/backdrop.py` |
 | `vars` | `None` | Named values for the file: `vars: {hot: 90°F}`, used as `$hot`. Applied when the file loads (`lib/variables.py`); a save writes the `$name` uses back where the value is unchanged. |
 
@@ -356,6 +360,7 @@ Tag: `band`  ·  class `Band`
 | `step` | `1.0` | Step mode: items per move. `page` moves a whole page (`visible` items). |
 | `speed` | `0.25` | Continuous mode: items per second (`0.25` is four seconds an item). `0` stands still. |
 | `fps` | `30.0` | Continuous mode: frames per second. Lower it on a slow machine. |
+| `sticky-slot` | `'first'` | Where an item with `sticky:` stands while it is sticky: `first` (the default), `last`, or a slot number (0 is the first; negative counts from the end). |
 | `cache` | `True` | Draw each item once and move the picture: all the time in continuous mode, during each move in step mode. Turn it off for an item that changes every frame. |
 
 #### `type: titled-group`
@@ -392,8 +397,8 @@ Tag: `label`  ·  class `Label`
 | `decimal-scale` | `None` | Draw the fractional digits (the `.7` of `67.7`, with their point) smaller than the integer part. A share of the text size (`0.6`, or `60%`) or an absolute size for the small digits (`12px`, `9pt`, `3mm`, `0.2cm`, `0.1in`: the em size they end up at on screen, so they keep it while the main number grows). The integer digits keep their size, so with `tabular` or `number-align` they still line up; a unit or degree sign after the fraction keeps the full size. Off (`null`, `1`) by default. Where the fraction sits is `decimal-align`. |
 | `decimal-align` | `'baseline'` | Where the small decimals sit: `baseline` (on the line, as in a price), `top` (their tops level with the integer digits' tops, as a superscript) or `center`. |
 | `tabular` | `False` | `font-variant-numeric: tabular-nums`: digits of one width. On whenever `number-align` is set. |
-| `change-animation` | `None` | How the text moves when the value it shows changes: `fade` (the old text fades out as the new one fades in), `slide` (the old text leaves and the new one arrives along the vertical, upward when the number rose and downward when it fell; with the theme's `motion: spring` it settles with a small overshoot), `flash` (the new text glows in the theme's `accent` for a moment), `tint` (the same in `good` when the number rose and `bad` when it fell), `roll` (an odometer: only the characters that changed roll, each in its own column), `slot` (a slot machine: a changed digit spins through the digits between), `count` (the number counts from the old value to the new), `pop` (the new text springs in from a little smaller), `flip` (a split-flap board: the old text folds away, the new one folds in), `glow` (a soft halo in the theme's `accent` swells around the new text and fades), `shake` (the new text shakes sideways a little, for an alert), `delta` (a small badge with the difference, `+3` or `−0.4`, floats up from the text's top right, in `good` or `bad`; text with no number tints instead), `blur` (a numeric-text swap: the old text fades out stretching, the new one settles in from a stretch and a little below), `wipe` (an edge sweeps left to right, revealing the new text and wiping the old), `typewriter` (the new characters appear one at a time), `scramble` (changed digits and letters decode through random ones), `drum` (`roll` on a 3D drum: the digits tilt as they turn and land with a small overshoot), `crossfade` (only the changed digits fade, in place), `goo` (a gooey metaball melt between old and new), the liquids `blob`, `morph`, `drip`, `fill` and `boil` (see the dashboard docs) or `none` (the default). `stagger` after `fade`, `slide` or `blur` runs it character by character. A time may follow, `slide 500ms`, or write `{style: fade, duration: 0.6s}`; the default is 350ms (roll 600ms, slot 800ms, count 700ms, flip 500ms, pop 450ms, tint 800ms, glow 900ms, shake 450ms, delta 1.2s, blur 400ms, wipe 500ms, typewriter 600ms, scramble 700ms, drum 700ms, crossfade 400ms, goo 800ms) and the most 2s. The first value after loading never animates. Cascades through `shared:` like any label property, so `shared.display.valueLabel.change-animation: slide` sets it for every reading below a container. `LEVITY_CHANGE_ANIMATION=0` in the environment turns every change animation off. |
-| `text-effect` | `None` | A lit look for the letters, opt-in: `shadow` (a soft drop shadow thrown by the real sun above the `[Location]`, long and sideways at sunrise and sunset, short and straight down at noon, a faint one from the moon at night; `[Display] facing-direction` says which way the screen looks), `emboss`, `deboss`, `bevel`, `extrude` (solid 3D letters) or `goo` (gaps between letters fill in with blobs). A depth may follow, `shadow 0.08`, or write `{style, depth, light, color, softness, strength}`; sizes are shares of the text height. `light` is `sun`, `top`, `top-left`, `top-right` or `{azimuth, altitude}`. A list stacks several (`[goo, bevel, shadow]`). See [Text effects](text-effects.md). |
+| `change-animation` | `None` | How the text moves when the value it shows changes: `fade` (the old text fades out as the new one fades in), `slide` (the old text leaves and the new one arrives along the vertical, upward when the number rose and downward when it fell; with the theme's `motion: spring` it settles with a small overshoot), `flash` (the new text glows in the theme's `accent` for a moment), `tint` (the same in `good` when the number rose and `bad` when it fell), `roll` (an odometer: only the characters that changed roll, each in its own column), `slot` (a slot machine: a changed digit spins through the digits between), `count` (the number counts from the old value to the new), `pop` (the new text springs in from a little smaller), `flip` (a split-flap board: the old text folds away, the new one folds in), `glow` (a soft halo in the theme's `accent` swells around the new text and fades), `shake` (the new text shakes sideways a little, for an alert), `delta` (a small badge with the difference, `+3` or `−0.4`, floats up from the text's top right, in `good` or `bad`; text with no number tints instead), `blur` (a numeric-text swap: the old text fades out stretching, the new one settles in from a stretch and a little below), `wipe` (an edge sweeps left to right, revealing the new text and wiping the old), `typewriter` (the new characters appear one at a time), `scramble` (changed digits and letters decode through random ones), `drum` (`roll` on a 3D drum: the digits tilt as they turn and land with a small overshoot), `crossfade` (only the changed digits fade, in place) or `none` (the default). `stagger` after `fade`, `slide` or `blur` runs it character by character. A time may follow, `slide 500ms`, or write `{style: fade, duration: 0.6s}`; the default is 350ms (roll 600ms, slot 800ms, count 700ms, flip 500ms, pop 450ms, tint 800ms, glow 900ms, shake 450ms, delta 1.2s, blur 400ms, wipe 500ms, typewriter 600ms, scramble 700ms, drum 700ms, crossfade 400ms) and the most 2s. The first value after loading never animates. Cascades through `shared:` like any label property, so `shared.display.valueLabel.change-animation: slide` sets it for every reading below a container. `LEVITY_CHANGE_ANIMATION=0` in the environment turns every change animation off. |
+| `text-effect` | `None` | A lit look for the letters, drawn from their outline (opt-in; plain text is the default): `shadow` (a soft drop shadow thrown by the real sun above the `[Location]`: long and sideways at sunrise and sunset, short and straight down at noon, a faint one from the moon at night, none in the dark; `[Display] facing-direction` says which way the screen looks), `emboss`, `deboss`, `bevel`, `extrude` (solid 3D letters) or `goo` (gaps between letters fill in with rounded blobs). A depth may follow, `shadow 0.08`, or write `{style: extrude, depth: 0.12, light: top-left, color: "#334", softness: 0.05, strength: 1}`. Every size is a share of the text's height. `light` is `sun`, `top`, `top-left`, `top-right` or `{azimuth, altitude}`: a shadow follows the sun unless told otherwise, the other looks are lit from the top left unless `light: sun`. A list stacks several, `[goo, bevel, shadow]`; with a `goo` in it the others follow the blob. Cascades through `shared:` like any label property. |
 | `italic` | `False` | The font's italic, or a slanted regular where the family has none. |
 | `font-axes` | `None` | Variable-font axes that follow the value shown: `font-axes: {range: [20°F, 95°F], wght: [500, 800], ROND: [0, 100]}` makes a hot number heavy and round and a cold one lean and sharp (see `lib/ui/font_axes.py`). |
 | `lava-ice` | `None` | Opt-in, for a temperature: glowing lava when it is hot and clear ice when it freezes, `lava-ice: true` or `{lava-from: 90°F, ice-until: 28°F}`. Drawn by the Quick board; anywhere else, and between the two, the label looks as it always does (see `lib/ui/lava_ice.py`). |
@@ -641,7 +646,7 @@ Class `Bar`
 | Key | Default | What it does |
 |---|---|---|
 | `orientation` | `'horizontal'` | ``horizontal`` (the minimum at the left) or ``vertical`` (the minimum at the bottom). |
-| `style` | `'bar'` | ``bar`` (a plain track), ``battery`` (an outlined cell with a terminal) or ``thermometer`` (a tube with a bulb at the minimum; stands up whatever ``orientation`` says). |
+| `style` | `'bar'` | ``bar`` (a plain track), ``battery`` (a solid cell with a terminal nub, no outline), ``pips`` (a row of rounded cells, five unless the fill or track says ``segments``, lit up to the value) or ``thermometer`` (a tube with a bulb at the minimum; stands up whatever ``orientation`` says). |
 | `track` | `None` | The track under the data: ``{color, weight, cap, segments, gap}``. ``weight`` is a size (default 28% of the cross extent); ``cap`` is ``round`` (default), ``square`` or ``flat``; ``segments`` and ``gap`` cut it into cells (a segmented ``fill`` cuts it the same way unless this says ``segments: false``). |
 | `pointer` | `None` | A marker shape riding the value, as a needle does on a dial: ``{type: triangle\|line\|dot\|notch, color, size, side}``. Left out, there is none. |
 | `font` | `None` | The text's font family, or a theme font token such as ``$mono``. |
@@ -666,6 +671,9 @@ Tag: `graph`  ·  class `GraphPanel`
 | Key | Default | What it does |
 |---|---|---|
 | `annotations` | `Stateful` |  |
+| `behind` | `False` | Draw this graph under every sibling in its container, so readings laid over it stay sharp and clear of its blur (`true`). Off by default: items draw in the order the container gives them. |
+| `safe-area` | `None` | Where the graph's labels stop (hour, value and peak labels hide past it; the strip, day names and blur run on): `{right: 28%}` leaves that share of the graph's width at the right edge label-free, `{until: [bedroom, terrarium], gap: 1%}` stops them just short of the named siblings' left edge. Off by default. |
+| `progressive-blur` | `None` | The graph blurs more and more toward one side, as when a full-width strip passes behind a card: ``true`` or ``{from, to, radius, dim, edge}``. Off by default. See `lib/ui/progressiveblur.py`. |
 | `scrollable` | `True` |  |
 | `indicator` | `Stateful` |  |
 | `figures` | `[]` |  |
@@ -687,6 +695,7 @@ Class `Figure`
 | `items` |  |  |
 | `figure` |  |  |
 | `y-axis` | `None` | Round values down one edge of the figure, at the height each stands at on the plot. `{side: left, ticks: 4, format: '{:.0f}°', size: 12, color: '#888', grid: true, inset: 4}`. `side` is `left` or `right`. `ticks` is about how many marks to show (the step is a round one, so 0 to 100 asked for 4 gives 0, 50, 100), or a list of the values to mark. `format` is a format spec (`'{:.0f}°'`, `.1f`); with none the digits follow the step. `size` is pixels, `color` any colour (default the text colour, dimmed), `grid` draws a faint line across at each mark, `inset` is the gap to the edge in pixels. `y-axis: true` takes every default. |
+| `rule` | `None` | One faint line across the figure at a value: `{at: 0, color: $faint, opacity: 0.35, weight: 0.3}`. A horizon on an altitude graph, a zero line under a trace. `at` is in the figure's own units; the line follows the axis. `color` defaults to a faint theme colour, `opacity` to 0.35, `weight` to 0.3. |
 | `max` | `inf` |  |
 | `min` | `-inf` |  |
 | `margins` |  |  |
@@ -706,6 +715,7 @@ Class `GraphItemData`
 | `interpolation-type` | `'cubic'` |  |
 | `key` |  |  |
 | `source` | `AnySource` |  |
+| `series` | `None` | A computed series drawn in place of a key: `series: sun-altitude` or `moon-altitude`. The plot needs no container and no history: the series is sampled across the graph's own window when it is drawn (`lib/altitudes.py`), from the configured place. `key` still names the plot. |
 | `resolution` | `5` | The number of points per pixel to use when drawing the graph. |
 
 #### Every plot
@@ -720,6 +730,7 @@ Class `Plot`
 | `type` |  |  |
 | `dashPattern` | `DefaultGroup(Qt.SolidLine, 'solid',...` |  |
 | `cap` | `DefaultGroup(Qt.RoundCap, 'round')` |  |
+| `cascade` | `None` | This line's place in a cascade of layers over one scale, as a share of the plot height. `0.12` (or `12%`) lifts the layer's zero line 12% of the plot height above the bottom and squeezes its range into what is left, so several layers of one quantity — cloud at three heights, soil at four depths — read as separate bands even when they all sit at zero. Write `0` (or leave it out) for the bottom layer. A cascade layer also fades toward transparent as its values fall to zero, so an empty layer stays behind the filled one below it. |
 
 #### `type: line`
 Class `LinePlot`
@@ -750,6 +761,7 @@ Class `BarPlot`
 | Key | Default | What it does |
 |---|---|---|
 | `radius` | `0.2` |  |
+| `peak-labels` | `None` |  |
 | `align` | `'center'` |  |
 
 #### `type: band`
@@ -841,6 +853,7 @@ Tag: `moon`  ·  class `Moon`
 | `interval` | `timedelta(minutes=5)` |  |
 | `alignment` | `None` |  |
 | `rotate` | `True` |  |
+| `facing` | `None` | The compass bearing of the sky picture this Moon sits in, or None. None leaves the disc as it has always been drawn: the Moon as the eye sees it, zenith up. A bearing turns it by the picture's roll at the Moon's own place in the sky, so its north agrees with a sky picture facing that way; the item's setting wins over the sky's, which wins over `[Display] facing-direction` (`lib/facing.py`). |
 
 #### `type: polar`
 Tag: `polar`  ·  class `Polar`
@@ -852,14 +865,16 @@ Tag: `polar`  ·  class `Polar`
 | `direction` | `None` |  |
 | `speed` | `None` |  |
 | `prefix` | `'aircraft'` |  |
+| `facing` | `None` | The compass bearing drawn at the top of this plot, in degrees clockwise from north, or None. None follows the plugin's own ``facing`` (``[Aircraft] facing``) and then ``[Display] facing-direction`` in config.toml; see `lib/facing.py`. Unset everywhere is north up, the radar's long-standing picture. The rose and the trail read it too: ``facing: 180`` puts south at the top and turns the petals and the letters with it. |
 | `slots` | `20` |  |
 | `labels` | `6` |  |
 | `ceiling` | `40000.0` |  |
+| `max-altitude` | `0.0` | Blips above this altitude (feet) are left out of this radar only; 0 for none. Military ones always show. |
 | `sweep` | `False` |  |
 | `glyphs` | `True` |  |
 | `glyph-scale` | `1.0` |  |
 | `trail` | `True` |  |
-| `basemap` | `'off'` | `off` \| `outline` \| `roads`: land, coast and borders, and optionally the major roads, under a radar. |
+| `basemap` | `'off'` | What to draw under the radar: ``off`` (nothing), ``outline`` (land, coast, borders) or ``roads``. |
 | `altitudes` | `True` |  |
 | `window` | `'today'` |  |
 | `sectors` | `16` |  |
@@ -875,7 +890,9 @@ Tag: `polar`  ·  class `Polar`
 | `smooth` | `True` |  |
 | `stamps` | `6` |  |
 | `legend` | `True` |  |
-| `style` | `'plain'` |  |
+| `form` | `'spokes'` | Rose: ``spokes`` (default), ``petals``, ``dial`` or ``classic``. |
+| `style` | `'plain'` | ``plain`` (the quiet default) or ``vivid`` (a soft glow under the petals and the trail). |
+| `daylight` | `True` | Clock: light the face between today's sunrise and sunset. |
 | `marks` | `True` |  |
 
 <!-- /GENERATED:other -->

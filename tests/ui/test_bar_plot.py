@@ -140,3 +140,50 @@ def test_pins_only_on_the_turns_of_the_line():
 	config = {**PIN_DEFAULTS, 'only': 'extremes', 'size': 12, 'offset': 0.0, 'spacing': 0.0}
 	path = pinPath(times, times * 10, ys, times, [str(i) for i in times], config, 96)
 	assert not path.isEmpty()
+
+
+def _hourlyFrom(times, xs, ys, align='center'):
+	from types import SimpleNamespace
+
+	import numpy as np
+	from LevityDash.lib.ui.frontends.PySide.Modules.Displays.Graph import BarPlot
+
+	fake = SimpleNamespace(data=SimpleNamespace(data=(np.array(times, float), None)), _align=align)
+	fake._foldHours = lambda *a: BarPlot._foldHours(fake, *a)
+	return BarPlot._hourly(fake, np.array(xs, float), np.array(ys, float))
+
+
+def test_minutely_samples_fold_into_one_bar_per_hour():
+	# 3 hours of per-minute rows at 1 px a minute, then three hourly forecast rows stamped at their hour's end
+	minutes = [h * 3600 + m * 60 for h in range(3) for m in range(60)]
+	coarse = [3 * 3600 + 3600 * k for k in range(1, 4)]
+	times = minutes + coarse
+	xs = [t / 60 for t in times]
+	ys = [10.0 if t < 3600 else 20.0 for t in minutes] + [30.0, 40.0, 50.0]
+	centres, means, slot = _hourlyFrom(times, xs, ys, align='end')
+	assert slot == pytest.approx(60)
+	# hours 0-2 from the minutes; the forecast row stamped 04:00 covers 03:00-04:00 (`end`)
+	assert list(means) == [10.0, 20.0, 20.0, 30.0, 40.0, 50.0][:len(means)]
+	assert len(means) == 6
+	assert list(centres) == pytest.approx([30 + 60 * k for k in range(6)])
+
+
+def test_an_hourly_series_is_left_to_the_usual_path():
+	times = [3600.0 * k for k in range(10)]
+	assert _hourlyFrom(times, [k * 60 for k in range(10)], [1.0] * 10) is None
+
+
+
+def test_two_sources_rows_at_one_hour_stamp_are_not_taken_for_fine_samples():
+	"""OpenMeteo and PirateWeather both stamp the hour: equal times are not minute-level readings, so those hours stay on the `align` grid."""
+	import numpy as np
+	from LevityDash.lib.ui.frontends.PySide.Modules.Displays.Graph import BarPlot
+
+	class Fake: pass
+	fake = Fake()
+	fake._align = 'end'
+	hours = np.arange(10, 16) * 3600.0
+	times = np.sort(np.concatenate([hours, hours]))
+	values = np.tile([2.0, 4.0], 6)
+	got, (means,) = BarPlot._foldHours(fake, times, values) or (None, (None,))
+	assert got is None  # a plain hourly series: left to the usual path

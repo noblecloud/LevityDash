@@ -1,0 +1,11 @@
+# A wind rose, a wind trail and a day clock.
+theme:
+  extends: default
+  colors: {background: '#0d1322', text: '#f4f7fd', muted: '#c3cde2', faint: '#8d99b5', rule: '#2c3756', accent: '#ffb224', surface: '#18213a'}
+  fonts: {display: Nunito, body: Nunito, mono: Roboto Mono}
+items:
+- type: group
+  items:
+  - {preset: polar-card, geometry: {x: 1.5%, y: 5%, width: 31%, height: 90%}, props: {title: Wind rose, plot: rose, title_color: $text, style: vivid, window: 24h}}
+  - {preset: polar-card, geometry: {x: 34.5%, y: 5%, width: 31%, height: 90%}, props: {title: Wind trail, plot: trail, title_color: $text, style: vivid, window: 24h}}
+  - {preset: polar-card, geometry: {x: 67.5%, y: 5%, width: 31%, height: 90%}, props: {title: Temperature clock, plot: clock, title_color: $text, style: vivid, window: 24h, gradient: [{at: 35°F, color: '#4aa3ff'}, {at: 50°F, color: '#14e3c0'}, {at: 60°F, color: '#ffd400'}, {at: 70°F, color: '#ff5a4d'}]}}

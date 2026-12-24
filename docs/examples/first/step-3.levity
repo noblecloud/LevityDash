@@ -1,0 +1,25 @@
+# Step 3: a graph of the next day across the width.
+- type: group
+  items:
+  - type: clock
+    geometry: {x: 4%, y: 3%, width: 56%, height: 52%}
+    items:
+    - format: '%-I:%M'
+      format-hint: '00:00'
+  - type: text
+    text: Outside
+    geometry: {x: 64%, y: 9%, width: 32%, height: 10%}
+  - type: realtime.text
+    key: environment.temperature.temperature
+    title: false
+    geometry: {x: 64%, y: 20%, width: 32%, height: 31%}
+  - type: graph
+    geometry: {x: 0%, y: 58%, width: 100%, height: 42%}
+    timeframe: {hours: 24, lookback: {hours: 3}}
+    annotations:
+      dayLabels: {enabled: false}
+    figures:
+    - figure: temperature
+      margins: {top: 10%, bottom: 24%}
+      environment.temperature.temperature:
+        plot: {type: plot, gradient: TemperatureGradient, weight: 1.5}

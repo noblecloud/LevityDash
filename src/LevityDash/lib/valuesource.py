@@ -40,6 +40,29 @@ class _Feed(QObject):
 		self._closed = False
 		self._multi = LevityDashboard.get_container(source.key)
 		self._multi.getPreferredSourceContainer(self, AnySource, self._attach)
+		self._multi.onRankChange(self.reconsiderSource)
+
+	def reconsiderSource(self, reason=None):
+		"""Listen to the ranked source once it has a value, having started on whichever answered first."""
+		try:
+			if self._closed or self._connected is None:
+				return
+			best = self._multi.getRealtimeContainer(AnySource) or self._multi.getRealtimeContainer(AnySource, False)
+			if reason:
+				log.warning(f'value source {self._owner.key} re-check after {reason}: connected to {self._connected!r}, ranked is {best!r}')
+			if best is None or best is self._connected:
+				return
+			if not best.channel.connectSlot(self.updateSlot):
+				return
+			log.warning(f'value source {self._owner.key} moves to the ranked source {best!r}')
+			try:
+				self._connected.channel.disconnectSlot(self.updateSlot)
+			except Exception:
+				pass
+			self._connected = best
+			self.updateSlot()
+		except Exception:
+			log.warning(f'value source {self._owner.key} could not move to the ranked source', exc_info=True)
 
 	def _attach(self):
 		if self._closed or self._connected is not None:

@@ -2,6 +2,8 @@
 
 A band shows a row of items and scrolls through the ones that do not fit. Use it for a bottom row of cards that holds eight cards on a screen with room for four, or a column of readings that turns on its own.
 
+![A row of cards that runs off the right edge: feels like, humidity, gust and the start of the next one](../../_images/docs/band.webp)
+
 ```yaml
 - type: band
   name: cards
@@ -54,4 +56,4 @@ An important card can pin itself to the band while it matters. Give the item `st
       sticky: at(environment.precipitation.precipitation, 1h) > 0.1 mm/hr or environment.precipitation.precipitation > 0.1 mm/hr
 ```
 
-While `sticky:` holds the item is on the band even if its `when:` (or a radar map's `hide-when-clear`) says no. It is queued as the next item to come in, slides like the others until it reaches the sticky slot (at once for `last`), and stays there. The other items keep cycling through the remaining slots and slide under it. Several sticky items sit side by side from the slot. When `sticky:` stops holding, the item rejoins the ring where it stands and slides off in turn.
+While `sticky:` holds the item is on the band even if its `when:` (or a radar map's `hide-when-clear`) says no. It is queued as the next item to come in, slides like the others until it reaches the sticky slot (at once for `last`), and stays there. The other items keep cycling through the remaining slots and slide under it. Several sticky items sit side by side from the slot. When `sticky:` stops holding, the item stays pinned for `sticky-hold` seconds (default 300, 0 for none) so a reading that hovers around its threshold does not pin and release it over and over, moving every card each time. Then it rejoins the ring where it stands and slides off in turn.

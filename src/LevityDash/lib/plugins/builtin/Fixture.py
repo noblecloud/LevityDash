@@ -29,6 +29,11 @@ midnight today, so the scenario has a yesterday as well:
 	    unit: f
 	    series: [71, 70, ...]
 
+A key may also carry ``minutely: {hours: [47, 56], jitter: 0.6, seed: 1}``: the finer rows a real station and a
+realtime feed leave in the history. Between those hours of the key's own ``series`` (counted like ``edit``'s) the plugin
+writes one realtime snapshot a minute to the history store, the series interpolated and scaled by a repeatable ripple
+of up to ``jitter`` either way, each stamped with its own time. A rain graph given only hourly values hides what per-minute rows do to it.
+
 A scenario can build on another: ``extends: live-week`` starts from that scenario's keys, ``drop: [indoor., aircraft.]``
 removes every key that starts with one of the prefixes, and a key listed again is merged over the base key. On a key
 with a base series, ``edit`` changes it without copying it: a list of ``{hours: [from, to], scale: 1.5, offset: -2, set: 95}``
@@ -313,7 +318,42 @@ class Fixture(LifecyclePlugin, realtime=True, hourly=True, logged=False):
 				self.hourly.update(datagram)
 				series += len(hourly) - 1
 
-		log.info(f"Fixture: published {values} values, {series} series")
+		minutes = self._publishMinutely(keys, groups, first)
+		log.info(f"Fixture: published {values} values, {series} series, {minutes} minutely rows")
+
+	def _publishMinutely(self, keys: dict, groups: dict, first: datetime) -> int:
+		"""The `minutely` rows of every key that asks for them, written to the history as realtime snapshots.
+
+		That is where a real board's past comes from: the plugin's own series keeps the latest reading, and a graph is
+		seeded with what the history holds (`MeasurementTimeSeries.backfill`). So the rows go in the store, and a
+		render with no store (history off) shows none of them.
+		"""
+		import random
+		from LevityDash.lib.plugins import history
+		store = history.historyStore()
+		count = 0
+		for identity, items in groups.items():
+			rows: Dict[int, dict] = {}
+			for key, sourceKey, entry in items:
+				spec = entry.get('minutely') if isinstance(entry, dict) else None
+				hours = entry.get('series') if isinstance(entry, dict) else None
+				if not spec or not hours:
+					continue
+				low, high = (int(h) for h in spec.get('hours', (0, len(hours) - 1)))
+				rng = random.Random(f"{spec.get('seed', 0)}:{key}")
+				jitter = float(spec.get('jitter', 0.5))
+				for minute in range(low * 60, high * 60):
+					here, ahead = hours[minute // 60], hours[min(minute // 60 + 1, len(hours) - 1)]
+					if not isinstance(here, (int, float)) or not isinstance(ahead, (int, float)):
+						continue
+					value = here + (ahead - here) * (minute % 60) / 60
+					rows.setdefault(minute, {})[key.partition('#')[0]] = round(max(0.0, value * (1 + rng.uniform(-jitter, jitter))), 4)
+			if store is None:
+				continue
+			for minute, values in sorted(rows.items()):
+				store.write(self.name, first + timedelta(minutes=minute), values, stream=history.REALTIME)
+				count += 1
+		return count
 
 
 __plugin__ = Fixture

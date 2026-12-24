@@ -48,6 +48,7 @@ from LevityDash.lib.plugins.expressions import Expression, ExpressionError
 from LevityDash.lib.ui.frontends.PySide.Modules.Displays.polar.series import derive, number, Series
 from LevityDash.lib.plugins.dispatcher import MultiSourceContainer
 from LevityDash.lib.plugins.observation import MeasurementTimeSeries, TimeAwareValue, TimeSeriesItem
+from LevityDash.lib.plugins.utils import Request
 from LevityDash.lib.plugins.plugin import AnySource, SomePlugin
 from LevityDash.lib.stateful import DefaultGroup, Stateful, StateProperty
 from LevityDash.lib.valuesource import KeySource, openValueSource
@@ -731,6 +732,43 @@ class GraphItemData(Stateful, tag=...):
 
 		self.setContainer()
 
+	__rankedFetchPending = False
+
+	def _rankedFetched(self) -> None:
+		self.__rankedFetchPending = False
+		self.reconsiderSource()
+
+	def reconsiderSource(self, reason=None) -> None:
+		"""A graph that takes any source connected to whichever answered first; once the ranked one has its series, move over to it.
+		(lev 12-24: PirateWeather answered 0.15 s before OpenMeteo, so after some starts the rain plot drew 7 days of PirateWeather
+		and after others 16 days of OpenMeteo.)"""
+		try:
+			if self.source is not AnySource or self.container is None or self.__connectedContainer is None:
+				if reason:
+					log.warning(
+						f'GraphItem {self.key.name} re-check after {reason}: stays, source={self.source!r} '
+						f'container={self.container is not None} connected={self.__connectedContainer is not None}'
+					)
+				return
+			ranked = self.container.getTimeseries(AnySource, strict=True, fetched=False)
+			if ranked is not None and ranked is not self.__connectedContainer and ranked.timeseries is None:
+				# mode=remote: the ranked source's series is not here yet. Ask for it, and look again once it is.
+				if not self.__rankedFetchPending:
+					self.__rankedFetchPending = True
+					log.warning(f'GraphItem {self.key.name}: asking {ranked!r} for its series, it ranks above {self.__connectedContainer!r}')
+					ranked.prepare_for_ts_connection(Request(self, self._rankedFetched))
+				return
+			if reason:
+				log.warning(
+					f'GraphItem {self.key.name} re-check after {reason}: connected to {self.__connectedContainer!r}, ranked is {ranked!r}'
+					f'{" (same)" if ranked is self.__connectedContainer else ""}'
+				)
+			if ranked is not None and ranked is not self.__connectedContainer:
+				log.warning(f'GraphItem {self.key.name}: moving from {self.__connectedContainer!r} to the ranked source {ranked!r}')
+				self.connectTimeseries(ranked)
+		except Exception:
+			log.warning(f'GraphItem {self.key.name}: could not move to the ranked source', exc_info=True)
+
 	def setContainer(self, trigger=None) -> None:
 		if self.figure.scene().view.status != 'Ready':
 			self.__pendingActions.append(partial(self.setContainer, 'pendingActions'))
@@ -757,6 +795,8 @@ class GraphItemData(Stateful, tag=...):
 			self._waitingForPreferredSourceTimeout = None
 
 			self.connectTimeseries(timeSeriesContainer)
+			if self.source is AnySource:
+				multiSourceContainer.onRankChange(self.reconsiderSource)
 
 			return
 		elif timeSeriesContainer is not None:
@@ -1288,16 +1328,27 @@ class PlotTip(QToolTip):
 Effect = TypeVar('Effect', bound=QGraphicsEffect)
 
 
+#: How many times smaller than the plot its shadow is blurred; Qt's smooth scaling grows it back.
+SHADOW_DOWNSCALE = 3
+#: How dark the plot's shadow is in full sun.
+PLOT_SHADOW_DARK = 0.6
+
+
 class SunShadow(SoftShadow):
-	"""The plot's drop shadow, pointed away from the real sun. It is built fresh for every bake, so it reads the
-	light as it is then: a low sun throws the shadow long and sideways, a high one drops it short, and it fades
-	with the light's strength (a moonlit night keeps a soft one rather than none)."""
+	"""The plot's drop shadow, pointed away from the real sun: the three layers of `lib/shadowstack.py`. It is built fresh
+	for every bake, so it reads the light as it is then: a low sun throws the shadow long and sideways, a high one drops
+	it short, and it fades with the light's strength (a moonlit night keeps a soft one rather than none) and under an
+	overcast sky. `offset()` and `blurRadius()` are the far layer's."""
 
 	def __init__(self, owner=None, *args, **kwargs):
 		super().__init__(owner=owner, *args, **kwargs)
-		from LevityDash.lib import light as lightlib
+		from LevityDash.lib import facing, light as lightlib
 		light = lightlib.current()
-		dx, dy = lightlib.lean(light)
+		try:
+			bearing = facing.resolveFacing(default=None) if light.body != 'fixed' else None
+		except facing.FacingError:
+			bearing = None
+		dx, dy = lightlib.lean(light, bearing)
 		height = owner.boundingRect().height() if owner is not None else 0.0
 		reach = (height or 1.0) * 0.035
 		self.setOffset(dx * reach, dy * reach)
@@ -1305,8 +1356,38 @@ class SunShadow(SoftShadow):
 		# sun a tight one. Fixed at 60 it only ever read as an even halo, which is why the old shadow looked harsh.
 		self.setBlurRadius(max(18.0, min(90.0, reach * 2.4)))
 		color = QColor(0, 0, 0)
-		color.setAlphaF(min(0.7, 0.45 * max(0.25, light.strength)))
+		clear = 1.0 if light.body == 'fixed' else 1.0 - 0.88 * lightlib.overcast()
+		color.setAlphaF(min(0.9, PLOT_SHADOW_DARK * max(0.25, light.strength) * clear))
 		self.setColor(color)
+
+	def draw(self, painter) -> None:
+		import numpy as np
+		from LevityDash.lib import shadowstack
+		from LevityDash.lib.ui.raised import _blur
+		at = QPoint()
+		source = self.sourcePixmap(Qt.CoordinateSystem.DeviceCoordinates, at)
+		if source.isNull():
+			return
+		f = SHADOW_DOWNSCALE
+		ratio = (painter.worldTransform().m11() or 1.0) / f
+		image = source.toImage().convertToFormat(QImage.Format.Format_ARGB32_Premultiplied)
+		w, h = image.width(), image.height()
+		alpha = np.frombuffer(image.constBits(), np.uint8).reshape(h, image.bytesPerLine())[:, 3:w * 4:4]   # little-endian ARGB
+		sh, sw = -(-h // f), -(-w // f)
+		padded = np.zeros((sh * f, sw * f), np.uint8)
+		padded[:h, :w] = alpha
+		mask = padded.reshape(sh, f, sw, f).mean(axis=(1, 3), dtype=np.float32) / 255
+		offset = self.offset()
+		layers = shadowstack.stack(offset.x() * ratio, offset.y() * ratio, self.blurRadius() / 2 * ratio)   # Qt's radius is about two sigma
+		rgba = np.zeros((sh, sw, 4), np.uint8)
+		rgba[..., 3] = shadowstack.blurStack(mask, layers, _blur) * self.color().alphaF() * 255 + 0.5
+		shadow = QImage(rgba.data, sw, sh, sw * 4, QImage.Format.Format_RGBA8888_Premultiplied)
+		painter.save()
+		painter.setWorldTransform(QTransform())
+		painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
+		painter.drawImage(QRect(at.x(), at.y(), sw * f, sh * f), shadow)
+		painter.drawPixmap(at, source)
+		painter.restore()
 
 
 PlotShadow = SunShadow
@@ -1550,6 +1631,10 @@ class Plot(GlowMixin, QGraphicsPixmapItem, Stateful):
 
 	def valueAnchor(self) -> Optional[float]:
 		"""A value the figure's axis must include, or None. Bars are rooted at one."""
+		return None
+
+	def valueExtent(self) -> tuple[float, float] | None:
+		"""The least and most this plot draws, when that is not simply the extremes of its samples."""
 		return None
 
 	@plotType.encode
@@ -2750,6 +2835,9 @@ class FilledPlot(Plot):
 		painter.setPen(Qt.NoPen)
 		painter.setBrush(brush)
 		painter.drawPath(path)
+		if (labels := (extras or {}).get('labels')) is not None:
+			painter.setBrush(extras.get('labelColor') or brush)
+			painter.drawPath(labels)
 		painter.end()
 		return img
 
@@ -2807,6 +2895,85 @@ class BarPlot(BasedPlot):
 	def radius(value: float) -> float:
 		return round(value, 3)
 
+	_peakLabels: Optional[dict] = None
+	_marks: tuple = ()
+	_markOrigin: float = 0.0
+
+	@StateProperty(key='peak-labels', default=None, after=Plot.updateAppearance)
+	def peakLabels(self) -> Optional[dict]:
+		return self._peakLabels
+
+	@peakLabels.setter
+	def peakLabels(self, value: Optional[dict]):
+		self._peakLabels = value
+		self._pathDirty = True
+
+	@peakLabels.decode
+	def peakLabels(value) -> Optional[dict]:
+		"""A small number over each bar that stands out: `true`, or `{size: 3mm, precision: 2, prominence: 0.2, min: 0.15, offset: 0.25, color}`.
+
+		A peak is a bar higher than both sides by `prominence` of the axis, and at least `min` of the axis tall; `precision`
+		is the decimals of the value, in the data's own unit; `offset` is the gap above the bar in sizes.
+		"""
+		if value in (None, False):
+			return None
+		value = {} if value is True else dict(value)
+		return {
+			'size': value.get('size', '3mm'), 'precision': int(value.get('precision', 2)),
+			'prominence': clamp(float(value.get('prominence', 0.2)), 0.01, 1.0), 'min': clamp(float(value.get('min', 0.15)), 0.0, 1.0),
+			'offset': float(value.get('offset', 0.25)), 'color': value.get('color'),
+		}
+
+	@peakLabels.encode
+	def peakLabels(value: Optional[dict]) -> Optional[dict]:
+		return value
+
+	def _renderExtras(self, path: QPainterPath) -> dict:
+		if self._peakLabels is None or not self._marks:
+			return {}
+		config = self._peakLabels
+		size = pinSizePx({'size': config['size']}, getDPI(self.scene().view.screen()))
+		font = QFont(QApplication.font())
+		font.setPixelSize(max(int(round(size)), 1))
+		font.setWeight(QFont.Weight.DemiBold)
+		metrics = QFontMetricsF(font)
+		dx = path.elementAt(0).x - self._markOrigin
+		dy = self.img_padding.height() / 2
+		labels = QPainterPath()
+		for x, y, value in self._marks:
+			text = f"{value:.{config['precision']}f}"
+			labels.addText(QPointF(x + dx - metrics.horizontalAdvance(text) / 2, y + dy - config['offset'] * size - metrics.descent()), font, text)
+		extras = {'labels': labels}
+		if config.get('color'):
+			extras['labelColor'] = Color.decode(config['color']).QColor
+		return extras
+
+	def _labelRoom(self) -> float:
+		"""Pixels kept clear above the tallest bar for its label, so the figure's own space holds it."""
+		if self._peakLabels is None:
+			return 0.0
+		return pinSizePx({'size': self._peakLabels['size']}, getDPI(self.scene().view.screen())) * (1.25 + self._peakLabels['offset'])
+
+	def _findMarks(self, xs: np.ndarray, ys: np.ndarray, base: float, top: float, bottom: float, centre: float, squeeze: float = 1.0) -> tuple:
+		"""`(x, tip y, value)` for each bar that stands out, from the unclipped pixel heights (`squeeze` is how far the bars were shortened)."""
+		config = self._peakLabels
+		if config is None or len(ys) < 1 or bottom <= top:
+			return ()
+		axis = self.figure.dataValueRange
+		span = bottom - top
+		height = base - np.asarray(ys, dtype=float)
+		found, _ = find_peaks(np.concatenate(([0.0], height, [0.0])), prominence=config['prominence'] * span)
+		marks = []
+		for i in found:
+			i -= 1
+			if not 0 <= i < len(xs) or height[i] < config['min'] * span:
+				continue
+			value = axis.min + (bottom - ys[i]) / span * (axis.max - axis.min)
+			if round(value, config['precision']) == 0:
+				continue
+			marks.append((float(xs[i]) + centre, float(base - height[i] * squeeze), float(value)))
+		return tuple(marks)
+
 	@StateProperty(default='center', after=Plot.updateAppearance)
 	def align(self) -> str:
 		return self._align
@@ -2823,17 +2990,92 @@ class BarPlot(BasedPlot):
 			raise ValueError(f'bar align must be center, start or end, not {value!r}')
 		return value
 
+	def _foldHours(self, times, *columns: np.ndarray):
+		"""`(hours, [mean of each column per hour])` for a series with finer-than-hourly samples, else None.
+
+		History arrives as per-minute and realtime rows, the forecast as hourly ones. A sample that has finer
+		neighbours falls in the clock hour it was taken in; a sample on the hourly grid belongs to the hour `align`
+		says (`end`: the hour that ended at it). Where an hour holds both, only the fine samples count: they are the
+		readings, and the forecast rows beside them (another source's, often another model) are not averaged in.
+		"""
+		times = np.asarray(times, dtype=float)
+		if len(times) < 3:
+			return None
+		gaps = np.diff(times)
+		if not np.any(gaps > 0) or float(np.median(gaps[gaps > 0])) >= 2700:
+			return None
+		# the neighbour is the nearest *other* moment: two sources' rows at one stamp are not finer samples
+		moments = np.unique(times)
+		spacing = np.diff(moments)
+		before = np.concatenate(([np.inf], spacing))
+		after = np.concatenate((spacing, [np.inf]))
+		nearest = np.minimum(before, after)
+		fine = nearest[np.searchsorted(moments, times)] < 2700
+		hour = np.floor(times / 3600)
+		coarse = ~fine
+		if self._align == 'end':
+			hour[coarse] = np.ceil(times[coarse] / 3600) - 1
+		elif self._align == 'center':
+			hour[coarse] = np.round(times[coarse] / 3600 - 0.5)
+		hours = np.unique(hour)
+		keep = np.zeros(len(times), dtype=bool)
+		for h in hours:
+			inHour = hour == h
+			finer = inHour & fine
+			keep |= finer if finer.any() else inHour
+		means = [np.array([column[keep & (hour == h)].mean() for h in hours]) for column in columns]
+		return hours, means
+
+	def _hourly(self, xs: np.ndarray, ys: np.ndarray) -> tuple[np.ndarray, np.ndarray, float] | None:
+		"""Finer-than-hourly samples as one bar for each clock hour: `(centres, pixel heights, slot width)`.
+
+		Drawn as they are, the median gap between samples is a few minutes, so the past is a wall of slivers and
+		the hourly forecast beside it needles. None when the series has no such fine samples, so a plain hourly
+		series is drawn as before.
+		"""
+		times = self.data.data[0]
+		if len(times) != len(xs) or len(times) < 3:
+			return None
+		times = np.asarray(times, dtype=float)
+		span = times[-1] - times[0]
+		if span <= 0 or (folded := self._foldHours(times, ys)) is None:
+			return None
+		hours, (means,) = folded
+		pps = (xs[-1] - xs[0]) / span
+		return xs[0] + (hours * 3600 + 1800 - times[0]) * pps, means, 3600 * pps
+
+	def valueExtent(self) -> tuple[float, float] | None:
+		"""The least and most the bars reach in the data's unit, so the axis fits the hours drawn and not each minute."""
+		values = np.asarray(self.data.data[1], dtype=float)
+		if (folded := self._foldHours(self.data.data[0], values)) is None:
+			return None
+		return float(folded[1][0].min()), float(folded[1][0].max())
+
 	def _shapes(self, xs: np.ndarray, ys: np.ndarray) -> QPainterPath:
 		path = QPainterPath()
 		if not len(xs):
 			return path
-		xs, ys = self._onePerSlot(xs, ys)
+		align = self._align
+		if (hourly := self._hourly(xs, ys)) is not None:
+			xs, ys, slot = hourly
+			align = 'center'  # the bins are already the hours they cover
+		else:
+			xs, ys = self._onePerSlot(xs, ys)
+			slot = self._slotPixels(xs)
 		base = self._baselineY()
-		slot = self._slotPixels(xs)
+		# A bar never leaves its figure: rain heavier than the axis reaches stops at the top.
+		edges = [self.figure.figureTransform.map(QPointF(0, share)).y() for share in (0.0, 1.0)]
+		top, bottom = min(edges), max(edges)
 		width = max(slot * self._barWidth, 1.0)
 		self._barPixels = width
-		slotLeft = {'center': -slot / 2, 'start': 0.0, 'end': -slot}[self._align]
+		slotLeft = {'center': -slot / 2, 'start': 0.0, 'end': -slot}[align]
 		inset = slotLeft + (slot - width) / 2
+		squeeze = 1.0
+		if self._peakLabels is not None and bottom > top:
+			# the bars give up the room their labels need, so the figure's own space holds them
+			squeeze = max((bottom - top - self._labelRoom()) / (bottom - top), 0.3)
+		self._marks = self._findMarks(xs, ys, base, top, bottom, slotLeft + slot / 2, squeeze)
+		ys = np.clip(base + (ys - base) * squeeze, top, bottom)
 
 		path.moveTo(xs[0] + inset, base)
 		for x, y in zip(xs, ys):
@@ -2852,6 +3094,8 @@ class BarPlot(BasedPlot):
 			path.quadTo(left + width, y, left + width, y - tip * r)
 			path.lineTo(left + width, base)
 			path.closeSubpath()
+		# Qt folds the leading moveTo into the first bar's, so the item is placed from that element.
+		self._markOrigin = float(path.elementAt(0).x) if path.elementCount() else 0.0
 		return path
 
 

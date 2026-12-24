@@ -2,6 +2,8 @@
 
 A bar shows one value on a straight track. It is the same idea as a gauge: a value, a range, zones, a fill, markers, ticks and labels. The track is a line instead of an arc.
 
+![Four bars: a progress bar at 97%, a battery at 90%, a segmented bar and a thermometer](../../_images/docs/bar.webp)
+
 Use `type: realtime.bar`. It takes the key, the title and the geometry that every `realtime` item takes. Everything below goes under `display:`.
 
 ```yaml

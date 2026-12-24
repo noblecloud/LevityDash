@@ -1,0 +1,26 @@
+# Three readings in boxes of different width, in one size group.
+theme:
+  extends: default
+  colors: {background: '#0d1322', text: '#f4f7fd', muted: '#c3cde2', faint: '#8d99b5', rule: '#2c3756', accent: '#ffb224', surface: '#18213a'}
+  fonts: {display: Nunito, body: Nunito, mono: Roboto Mono}
+items:
+- type: group
+  items:
+  - type: group
+    border: {enabled: true, radius: 10%, weight: 0, fill: '#18213a'}
+    geometry: {x: 2%, y: 8%, width: 46%, height: 84%}
+    items:
+    - {type: text, text: Temp, color: $muted, matchingGroup: {group: global.head, matchAll: true}, geometry: {x: 6%, y: 8%, width: 88%, height: 13%}}
+    - {type: realtime.text, key: environment.temperature.temperature, title: false, geometry: {x: 6%, y: 30%, width: 88%, height: 62%}, display: {weight: ExtraBold, precision: 0, unitPosition: Hidden, valueLabel: {color: '#ffb224', matchingGroup: {group: global.value, matchAll: true}}}}
+  - type: group
+    border: {enabled: true, radius: 10%, weight: 0, fill: '#18213a'}
+    geometry: {x: 51%, y: 8%, width: 27%, height: 84%}
+    items:
+    - {type: text, text: Humidity, color: $muted, matchingGroup: {group: global.head, matchAll: true}, geometry: {x: 6%, y: 8%, width: 88%, height: 13%}}
+    - {type: realtime.text, key: environment.humidity.humidity, title: false, geometry: {x: 6%, y: 30%, width: 88%, height: 62%}, display: {weight: ExtraBold, precision: 0, unitPosition: Hidden, valueLabel: {color: '#14d8f0', matchingGroup: {group: global.value, matchAll: true}}}}
+  - type: group
+    border: {enabled: true, radius: 10%, weight: 0, fill: '#18213a'}
+    geometry: {x: 81%, y: 8%, width: 17%, height: 84%}
+    items:
+    - {type: text, text: Wind, color: $muted, matchingGroup: {group: global.head, matchAll: true}, geometry: {x: 6%, y: 8%, width: 88%, height: 13%}}
+    - {type: realtime.text, key: environment.wind.speed.speed, title: false, geometry: {x: 6%, y: 30%, width: 88%, height: 62%}, display: {weight: ExtraBold, precision: 0, unitPosition: Hidden, valueLabel: {color: '#9be22d', matchingGroup: {group: global.value, matchAll: true}}}}

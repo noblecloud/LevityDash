@@ -27,6 +27,7 @@ from PySide6.QtWidgets import (
 	QApplication, QFileDialog, QGraphicsItem, QGraphicsItemGroup, QGraphicsPathItem, QGraphicsSceneDragDropEvent,
 	QGraphicsSceneMouseEvent, QStyleOptionGraphicsItem
 )
+from shiboken6 import isValid
 from rich.repr import auto
 
 from LevityDash.lib.config import userConfig
@@ -295,8 +296,8 @@ class Border(QGraphicsPathItem, Stateful, tag=...):
 		if self._raised():
 			style = self._raisedStyle
 			if style.shadow > 0:
-				short = min(rect.width(), rect.height())
-				reach = (style.shadowBlur*2 + style.shadowOffset)*short
+				from LevityDash.lib.ui import raised as raisedFaces
+				reach = raisedFaces.shadowMargin(rect.width(), rect.height(), style)
 				rect = rect.adjusted(-reach, -reach, reach, reach)
 		return rect
 
@@ -310,20 +311,60 @@ class Border(QGraphicsPathItem, Stateful, tag=...):
 		if raised:
 			self._paintRaised(painter)
 
+	def _neighbours(self, rect: QRectF) -> list[tuple[tuple, QPainterPath]]:
+		"""The cards beside this one, which its shadow must not fall on because they lie on the same ground: (where, outline)
+		of each near enough to be reached, from this card's top left."""
+		from LevityDash.lib.ui import raised as raisedFaces
+		holder = self.parent.parentItem()
+		if holder is None:
+			return []
+		reach = raisedFaces.shadowMargin(rect.width(), rect.height(), self._raisedStyle)
+		near, found = rect.adjusted(-reach, -reach, reach, reach), []
+		for panel in holder.childItems():
+			other = getattr(panel, '_border', None) if panel is not self.parent else None
+			if not isinstance(other, Border) or not other.isVisible() or other.edges != LocationFlag.Edges:
+				continue
+			if getattr(other, '_fill', None) is None and not other._glassed():
+				continue
+			shape = self.mapFromItem(other, other.path())
+			box = shape.boundingRect()
+			if box.intersects(near):
+				shape.translate(-rect.topLeft())
+				at = (box.left() - rect.left(), box.top() - rect.top(), box.width(), box.height(), other.radius_px(other.path().boundingRect()))
+				found.append((tuple(round(x, 1) for x in at), shape))
+		return found
+
 	def _paintShadow(self, painter) -> None:
 		"""A soft shadow under the card, cached as one image (see `lib/ui/raised.py`)."""
 		style = self._raisedStyle
 		if style.shadow <= 0:
 			return
 		from LevityDash.lib.ui import raised as raisedFaces
+		from LevityDash.lib import light as lightlib, facing as facinglib
 		rect = self.path().boundingRect()
 		scale = round(painter.worldTransform().m11()*(painter.device().devicePixelRatioF() if painter.device() else 1.0), 2) or 1.0
-		key = (rect.width(), rect.height(), scale, style, self.radius_px(rect), self.corners)
+		light = lightlib.current()
+		try:
+			bearing = facinglib.resolveFacing(default=None) if light.body != 'fixed' else None
+		except facinglib.FacingError:
+			bearing = None
+		sun = raisedFaces.shadowKey(light, bearing)   # the stack leans away from the sun and stretches as it sinks
+		others = self._neighbours(rect)
+		key = (rect.width(), rect.height(), scale, style, self.radius_px(rect), self.corners, sun, tuple(at for at, _ in others))
 		cache = getattr(self, '_shadow', None)
 		if cache is None or cache[0] != key:
-			image, margin = raisedFaces.shadowImage(rect.width(), rect.height(), self.radius_px(rect), style, scale, self.corners)
-			cache = self._shadow = (key, image, margin)
-		painter.drawImage(rect.topLeft() - QPointF(cache[2], cache[2]), cache[1])
+			image, bounds = raisedFaces.shadowImage(rect.width(), rect.height(), self.radius_px(rect), style, scale, self.corners, sun, [shape for _, shape in others])
+			if cache is not None:
+				QTimer.singleShot(0, lambda: isValid(self) and self.update())   # this repaint may cover only part of the card: show the new shadow whole
+			cache = self._shadow = (key, image, bounds)
+		strength = lightlib.shadowStrength(light)
+		if strength <= 0:
+			return
+		painter.save()
+		painter.setOpacity(painter.opacity()*min(1.0, strength))
+		painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
+		painter.drawImage(cache[2].translated(rect.topLeft()), cache[1])
+		painter.restore()
 
 	def _paintRaised(self, painter) -> None:
 		"""Over the fill: a lighter top fading to darker below, a bright line just inside the top edge, a hairline edge."""

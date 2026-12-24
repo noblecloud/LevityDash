@@ -2402,7 +2402,7 @@ items:
         tracking: 0.16
         format-hint: HEADING
       - type: realtime.text
-        key: environment.precipitation.rainDaily
+        key: to(sum(environment.precipitation.precipitation, sofar), 'in')
         title: false
         alignment: BottomLeft
         display:

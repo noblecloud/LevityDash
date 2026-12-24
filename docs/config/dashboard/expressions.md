@@ -10,6 +10,8 @@ Some properties take a value source. A value source is the thing that gives the 
 
 An expression is a small calculation. It can use keys, numbers, units, and the history of a key. The result updates when its keys update. An item that uses an expression looks the same as one that uses a key.
 
+![Three expressions and what each works out to: the high of today, the change in three hours, the temperature this time tomorrow](../../_images/docs/expressions.webp)
+
 ## Where you can use an expression
 
 | Property | Used for |
@@ -162,6 +164,7 @@ A source that does not have the key gives no value, so the result has no value. 
 A window is the span of time that a function reads.
 
 - `today` is from midnight to the next midnight, in your time zone. It includes the data that has been recorded and the forecast.
+- `sofar` is `today` cut off at now: from midnight to this moment, so the forecast hours still to come are left out. Use it for a total so far, such as `sum(environment.precipitation.precipitation, sofar)`.
 - `yesterday` is the day before `today`, from midnight to midnight.
 - A duration, such as `24h`, is the last 24 hours. It ends now.
 

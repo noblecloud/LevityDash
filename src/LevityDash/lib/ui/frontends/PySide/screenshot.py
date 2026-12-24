@@ -29,6 +29,11 @@ from urllib.request import urlopen
 from PySide6.QtWidgets import QApplication
 from PySide6.QtCore import QBuffer, QByteArray, QObject, QRectF, Qt, Signal, Slot
 from PySide6.QtGui import QImage, QPainter
+from PySide6.QtWidgets import QApplication
+
+
+class NotReady(Exception):
+	"""The scene is being built or taken down: the port answers 503 and the caller asks again."""
 
 
 class NotReady(Exception):

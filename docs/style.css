@@ -797,3 +797,43 @@ footer div.docsify-footer-container small {
 		background-color: rgba(11, 13, 19, 0.66) !important;
 	}
 }
+
+/* ---- Pictures: dashboards in the docs and the gallery ---- */
+.markdown-section p > img:not(.emoji) {
+	display: block;
+	border-radius: 12px;
+	box-shadow: var(--shadow-float);
+}
+
+.shots {
+	display: grid;
+	grid-template-columns: repeat(2, minmax(0, 1fr));
+	gap: 16px;
+	margin: 1.2em 0;
+}
+
+.shots-3 {
+	grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+.shots > p {
+	display: contents;
+}
+
+.shots img {
+	display: block;
+	width: 100%;
+	margin: 0;
+	border-radius: 10px;
+	box-shadow: var(--shadow-float);
+}
+
+.shots br {
+	display: none;
+}
+
+@media (max-width: 560px) {
+	.shots:not(.shots-3) {
+		grid-template-columns: minmax(0, 1fr);
+	}
+}

@@ -230,6 +230,17 @@ DOWN = """
 }
 """
 
+# The three blurred layers of a cast shadow (lib/shadowstack.py) laid over each other. t0 near, t1 middle, t2 far;
+# fv[0].xyz = how dark each is
+STACK = """
+@fragment fn fs(@builtin(position) fc: vec4<f32>) -> @location(0) vec4<f32> {
+    let p = vec2<i32>(fc.xy);
+    let dark = vec3<f32>(textureLoad(t0, p, 0).r, textureLoad(t1, p, 0).r, textureLoad(t2, p, 0).r);
+    let through = vec3<f32>(1.0) - clamp(dark, vec3<f32>(0.0), vec3<f32>(1.0)) * u.fv[0].xyz;
+    return vec4<f32>(1.0 - through.x * through.y * through.z, 0.0, 0.0, 0.0);
+}
+"""
+
 # Light, compose and the supersample average, into the 8-bit picture. The lighting is goo_shade in lib/native/kernels.c,
 # line for line; the compose is `_gooCompose`. t0 blob, t1 height, t2 shadow strength (at the output size).
 # iv[0] = (size.xy, ss, surface), iv[1].x = shadow; fv: [0] ink.rgb + mix, [1] light xyz + amount, [2] dark gloss shine rim,
@@ -320,7 +331,7 @@ _PASSES = {
 	'seed': (SEED, 1, _F32, False), 'jfa': (JFA, 1, _F32, False), 'signed': (SIGNED, 3, _F32, False),
 	'accum': (ACCUM, 4, _F32, False), 'sdf': (SDF, 2, _F32, False), 'conv': (CONV, 1, _F32, True),
 	'blob': (BLOB, 1, _F32, False), 'finish': (FINISH, 2, _F32, False), 'dome': (DOME, 2, _F32, False),
-	'down': (DOWN, 1, _F32, False), 'compose': (COMPOSE, 3, _U8, False),
+	'down': (DOWN, 1, _F32, False), 'stack': (STACK, 3, _F32, False), 'compose': (COMPOSE, 3, _U8, False),
 }
 
 
@@ -585,6 +596,7 @@ _LAYOUT = {
 	'finish': (('uCut',), ('uLow', 'uRange')),
 	'dome': ((), ('uDome', 'uRelief')),
 	'down': (('uShift', 'uSize', 'uSS'), ()),
+	'stack': ((), ('uWeights',)),
 	'compose': (('uSize', 'uSS', 'uSurface', 'uShadow'),
 	            ('uInk', 'uMix', 'uLight', 'uLook', 'uTone', 'uCastScale', 'uTint', 'uAlpha', 'uShadowColour')),
 }

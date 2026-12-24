@@ -1,0 +1,32 @@
+# Four ready-made graph looks, one preset each.
+theme:
+  extends: default
+  colors: {background: '#0d1322', text: '#f4f7fd', muted: '#c3cde2', faint: '#8d99b5', rule: '#2c3756', accent: '#ffb224', surface: '#18213a'}
+  fonts: {display: Nunito, body: Nunito, mono: Roboto Mono}
+items:
+- type: group
+  items:
+  - type: group
+    border: {enabled: true, radius: 5%, weight: 0, fill: '#18213a'}
+    geometry: {x: 1%, y: 1.5%, width: 48.5%, height: 47.5%}
+    items:
+    - {type: text, text: graph-vivid, font: Roboto Mono, weight: Bold, alignment: CenterLeft, matchingGroup: {group: global.head, matchAll: true}, geometry: {x: 4%, y: 4%, width: 70%, height: 13%}}
+    - {preset: graph-vivid, geometry: {x: 1%, y: 18%, width: 98%, height: 81%}, props: {weight: 3, hours: 36}}
+  - type: group
+    border: {enabled: true, radius: 5%, weight: 0, fill: '#18213a'}
+    geometry: {x: 50.5%, y: 1.5%, width: 48.5%, height: 47.5%}
+    items:
+    - {type: text, text: graph-forecast, font: Roboto Mono, weight: Bold, alignment: CenterLeft, matchingGroup: {group: global.head, matchAll: true}, geometry: {x: 4%, y: 4%, width: 70%, height: 13%}}
+    - {preset: graph-forecast, geometry: {x: 1%, y: 18%, width: 98%, height: 81%}, props: {icon_size: 34}}
+  - type: group
+    border: {enabled: true, radius: 5%, weight: 0, fill: '#18213a'}
+    geometry: {x: 1%, y: 51%, width: 48.5%, height: 47.5%}
+    items:
+    - {type: text, text: graph-wind, font: Roboto Mono, weight: Bold, alignment: CenterLeft, matchingGroup: {group: global.head, matchAll: true}, geometry: {x: 4%, y: 4%, width: 70%, height: 13%}}
+    - {preset: graph-wind, geometry: {x: 1%, y: 18%, width: 98%, height: 81%}}
+  - type: group
+    border: {enabled: true, radius: 5%, weight: 0, fill: '#18213a'}
+    geometry: {x: 50.5%, y: 51%, width: 48.5%, height: 47.5%}
+    items:
+    - {type: text, text: graph-gusts, font: Roboto Mono, weight: Bold, alignment: CenterLeft, matchingGroup: {group: global.head, matchAll: true}, geometry: {x: 4%, y: 4%, width: 70%, height: 13%}}
+    - {preset: graph-gusts, geometry: {x: 1%, y: 18%, width: 98%, height: 81%}}

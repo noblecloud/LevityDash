@@ -2,7 +2,8 @@ import os
 from collections import defaultdict
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
-from functools import cached_property, partial
+from functools import cached_property, partial, total_ordering
+from weakref import WeakMethod
 from typing import Callable, Coroutine, Dict, Iterable, List, Set, Type
 
 from itertools import groupby
@@ -24,15 +25,31 @@ from unitcorn import Measurement, auto as wu_auto
 log = LevityPluginLog.getChild('Dispatcher')
 
 
+@total_ordering
+class _Earlier:
+	"""A name that ranks higher the earlier it sorts, so two sources that tie on priority and `defaultFor` are always chosen
+	in the same order, not by whichever answered first after a start (a stable sort keeps arrival order for ties)."""
+	__slots__ = ('name',)
+
+	def __init__(self, name: str):
+		self.name = name
+
+	def __eq__(self, other):
+		return self.name == other.name
+
+	def __lt__(self, other):
+		return self.name > other.name
+
+
 def _rank(source) -> tuple:
 	"""Sort key for choosing between sources of one key; the larger wins.
 
 	The source's ``priority`` (config ``priority``, else the plugin's ``sourcePriority``) first, so a
 	user-trusted or accurate source beats a weak one; how many keys it claims in ``defaultFor`` only
-	breaks ties. Works for a plugin and for a ``RemoteSource``.
+	breaks ties, then the plugin's name (alphabetical), so the choice never depends on arrival order. Works for a plugin and for a ``RemoteSource``.
 	"""
 	config = source.config
-	return float(getattr(config, 'priority', 0) or 0), len(config.defaultFor)
+	return float(getattr(config, 'priority', 0) or 0), len(config.defaultFor), _Earlier(str(getattr(source, 'name', '')))
 
 
 def _isStale(container) -> bool:
@@ -87,6 +104,7 @@ class MultiSourceContainer(dict):
 		self.waitingForTimeseries = defaultdict(set)
 		self.waitingForTrueRealtime = defaultdict(set)
 		self.waitingForDaily = defaultdict(set)
+		self.rankListeners = []
 		self.preferredSource = preferredSource
 		self.key = key
 
@@ -209,7 +227,7 @@ class MultiSourceContainer(dict):
 		except IndexError:
 			return None
 
-	def getTimeseries(self, preferredSource: Plugin | SomePlugin = AnySource, strict=False) -> Container | None:
+	def getTimeseries(self, preferredSource: Plugin | SomePlugin = AnySource, strict=False, fetched=True) -> Container | None:
 		"""
 		Returns a container that has timeseries source.  If a source is specified, it will try to return that
 		source first, but will always fall back to any container with a timeseries source.
@@ -233,14 +251,14 @@ class MultiSourceContainer(dict):
 		# a live Container, so live-mode behavior is unchanged.
 		try:
 			preferred = self[preferredSource if preferredSource is not AnySource else None or self.preferredSource]
-			if preferred.timeseries is not None and (preferred.isForecast or (not strict and preferred.isDaily) or self._historyOnly(preferred)):
+			if (preferred.timeseries is not None or not fetched) and (preferred.isForecast or (not strict and preferred.isDaily) or self._historyOnly(preferred)):
 				return preferred
 		except KeyError:
 			pass
 		timeseriesContainers = sorted(
 			[
 				c for c in self.values()
-				if c.timeseries is not None and (c.isForecast or (c.isDaily and not strict) or self._historyOnly(c))
+				if (c.timeseries is not None or not fetched) and (c.isForecast or (c.isDaily and not strict) or self._historyOnly(c))
 			],
 			key=lambda c: (c.isForecast, _rank(c.source)), reverse=True
 		)
@@ -400,17 +418,85 @@ class MultiSourceContainer(dict):
 					log.verbose(f"Issuing callback for {request.requester!s}", verbosity=2)
 					container.prepare_for_ts_connection(request)
 
+	RECHECK_AFTER = (3, 10, 30, 90, 240)
+	"""Seconds after a consumer connects at which it looks again for a better ranked source, in case the event that
+	announced that source came before the consumer was listening."""
+
+	def onRankChange(self, callback: Callable, recheck: bool = True) -> None:
+		"""Call `callback()` (on the GUI thread) each time a source of this key arrives or has new data, and a few times
+		after connecting, so a consumer that took whichever source answered first moves to the ranked one once it is there.
+		Held weakly: a consumer that is gone drops out by itself."""
+		ref = WeakMethod(callback) if hasattr(callback, '__self__') else (lambda: callback)
+		if any(known() == callback for known in self.rankListeners):
+			return
+		self.rankListeners.append(ref)
+		if recheck:
+			for seconds in self.RECHECK_AFTER:
+				singleShotSafe(int(seconds * 1000), partial(self._timedCheck, ref, seconds))
+
+	def describe(self) -> str:
+		"""One line on how this key ranks its sources right now: for every container whether it is a forecast, daily,
+		realtime and has a series, its priority, its `defaultFor` count; then what each accessor would return."""
+		parts = []
+		for name, c in self.items():
+			try:
+				config = c.source.config
+				parts.append(
+					f'{name}[forecast={c.isForecast} daily={c.isDaily} realtime={c.isRealtime} series={c.timeseries is not None} '
+					f'priority={float(getattr(config, "priority", 0) or 0):g} defaultFor={len(config.defaultFor)}]'
+				)
+			except Exception as e:
+				parts.append(f'{name}[unreadable: {e!r}]')
+
+		def named(c):
+			return getattr(getattr(c, 'source', None), 'name', None)
+
+		try:
+			picks = (
+				f'timeseries={named(self.getTimeseries(AnySource, strict=True))} daily={named(self.getDaily(AnySource))} '
+				f'realtime={named(self.getRealtimeContainer(AnySource))} preferredSource={self.preferredSource!r}'
+			)
+		except Exception as e:
+			picks = f'picks unreadable: {e!r}'
+		return f'{self.key}: ' + ' '.join(parts) + ' -> ' + picks
+
+	def _timedCheck(self, ref, seconds):
+		"""A re-check a few seconds after connecting. The first listener of each delay also logs how the key ranks its
+		sources (WARNING, so a board that logs only warnings shows it), and the listener says why it stayed put."""
+		if (callback := ref()) is None:
+			return
+		logged = self.__dict__.setdefault('_describedAt', set())
+		if seconds not in logged:
+			logged.add(seconds)
+			log.warning(f'source re-check after {seconds}s: {self.describe()}')
+		self._callListener(ref, f'{seconds}s')
+
+	@staticmethod
+	def _callListener(ref, reason=None):
+		if (callback := ref()) is not None:
+			try:
+				callback(reason)
+			except Exception:
+				log.debug('a source re-check failed', exc_info=True)
+
+	def _notifyRankListeners(self):
+		self.rankListeners = [ref for ref in self.rankListeners if ref() is not None]
+		for ref in tuple(self.rankListeners):
+			singleShotSafe(1, partial(self._callListener, ref))
+
 	def addValue(self, plugin: Plugin, container: Container):
 		self[plugin.name] = container
 		self.relay.listen_to_container(container)
 		clearCacheAttr(self, 'defaultContainer', 'default_source')
 		log.verbose(f'Added {plugin.name} to {self.key}', verbosity=0)
 		self.checkAwaiting(container)
+		self._notifyRankListeners()
 
 	def onUpdates(self, observations: Iterable[Observation]):
 		containers = {obs.source[self.key] for obs in observations}
 		for container in containers:
 			self.checkAwaiting(container)
+		self._notifyRankListeners()
 
 	def toDict(self):
 		state = {'key': str(self.key)}

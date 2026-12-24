@@ -246,3 +246,13 @@ def test_every_requested_air_quality_value_has_a_key():
 	for gas in ('carbonMonoxide', 'nitrogenDioxide', 'sulphurDioxide', 'ozone'):
 		assert f'environment.airQuality.{gas}' in keys
 	assert len([k for k in keys if k.startswith('environment.airQuality.')]) == len(air_quality_params)
+
+
+def test_the_daily_rain_keys_read_the_daily_sums_and_snow_is_in_centimetres():
+	from LevityDash.lib.plugins.builtin import OpenMeteo
+
+	text = open(OpenMeteo.__file__).read()
+	for key, field in (('rainDaily', 'rain_sum'), ('showersDaily', 'showers_sum'), ('showDaily', 'snowfall_sum')):
+		assert f"'sourceKey':      '{field}'" in text, key
+		assert f"'{field}'," in text.split('dailyParams = [')[1].split(']')[0], field
+	assert "['cm', 'hr']" in text and "['cm', 'day']" in text

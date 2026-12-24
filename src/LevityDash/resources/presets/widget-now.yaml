@@ -43,7 +43,7 @@ template:
             color: '#f4f8ff'
             tracking: -0.02
             text-effect: {style: snow, cap: 0.65, crumbs: 0.3}
-        when: environment.precipitation.showDaily > 0
+        when: environment.precipitation.show > 0
       - type: realtime.text
         key: $key
         title: false
@@ -202,7 +202,7 @@ template:
             color: '#f4f8ff'
             tracking: -0.02
             text-effect: {style: snow, cap: 0.65, crumbs: 0.3}
-        when: environment.precipitation.showDaily > 0
+        when: environment.precipitation.show > 0
       - type: realtime.text
         key: $key
         title: false

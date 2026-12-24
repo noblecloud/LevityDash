@@ -46,3 +46,24 @@ def test_the_shadow_fades_with_the_light():
 	assert _shadow().color().alpha() > 90
 	lightlib.override(lightlib.Light(90, 45, 0.0, 'none'))
 	assert _shadow().color().alpha() < 90
+
+
+def test_the_stacked_shadow_bakes_under_the_plot():
+	"""The effect's own draw: a plot with a hard edge gets a soft shadow below it and keeps its own pixels."""
+	from PySide6.QtGui import QColor, QImage, QPainter, QPixmap
+	from PySide6.QtWidgets import QGraphicsPixmapItem
+	from LevityDash.lib.ui.frontends.PySide.Modules.Displays.Graph import SunShadow
+	lightlib.override(lightlib.Light(180, 30, 1.0, 'sun'))
+	source = QPixmap(300, 200)
+	source.fill(QColor(0, 0, 0, 0))
+	painter = QPainter(source)
+	painter.fillRect(100, 60, 100, 40, QColor(255, 255, 255))
+	painter.end()
+	item = QGraphicsPixmapItem(source)
+	from LevityDash.lib.ui.frontends.PySide.utils import RendererScene
+	scene = RendererScene()
+	scene.addItem(item)
+	item.setGraphicsEffect(SunShadow(owner=item))
+	out = scene.renderItem(item, dispose=True).toImage()
+	assert out.pixelColor(150, 80) == QColor(255, 255, 255)
+	assert out.pixelColor(150, 108).alpha() > 0          # soft shadow just below the plot's bottom edge

@@ -1,0 +1,169 @@
+# Workbench: the second screen on a desk. Left two thirds, this computer; right third, the world outside.
+# Screen: 16:9 (made at 1920x1080). Plugins: OpenMeteo, Astronomy and Host (off by default: set `enabled = true` in plugins/Host.toml).
+# Host publishes a percentage as a share of 1, so the board multiplies it by 100. Host keeps no history, so the computer is shown as live meters, not graphs. A Mac reports no temperature: that card shows the battery, else counts processes.
+# Render: render_dashboard.py OUT.png --levity docs/examples/workbench.levity --seed src/LevityDash/devtools/design-seed
+#           --scenario workbench --freeze-time 2026-12-22T13:00:00 --size 1920x1080 --scale 2
+theme:
+  extends: default
+  colors: {background: '#05070b', surface: '#0f141d', muted: '#b9c6da', cyan: '#14d8f0', lime: '#9be22d', amber: '#ffb224', coral: '#ff5a4d', violet: '#b394ff', well: '#1b2331'}
+  scales:
+    charge: {0: $coral, 20: $amber, 40: $lime}                       # a battery, low is bad
+    charged: {0: $coral, 0.2: $amber, 0.4: $lime}
+    heat: {60: $cyan, 130: $lime, 160: $amber, 190: $coral}          # meters, in the unit shown
+    vital: {0: $cyan, 50: $lime, 70: $amber, 85: $coral}
+    share: {0: $cyan, 0.5: $lime, 0.7: $amber, 0.85: $coral}          # the same steps for a number colour, which reads a percentage as 0 to 1
+# Shared looks, written once: captions, the big numbers and the list-sized numbers
+vars:
+  captions: &cap {type: text, font: Barlow Condensed, weight: SemiBold, tracking: 0.12, color: $muted, alignment: CenterLeft, format-hint: HEADING, matchingGroup: {group: global.cap, matchAll: true}}
+  big: &big {margins: 0, font: Nunito, weight: Black, matchingGroup: {group: global.room, matchAll: true}}
+  small: &small {margins: 0, font: Nunito, weight: ExtraBold, matchingGroup: {group: global.row, matchAll: true}}
+items:
+# CPU: the number over a segmented meter that climbs cyan, lime, amber, red
+- type: group
+  border: {enabled: true, radius: 4.7%, weight: 0, fill: $surface}
+  geometry: {x: 1.0%, y: 1.78%, width: 15.47%, height: 47%}
+  items:
+  - {<<: *cap, text: CPU, geometry: {x: 8%, y: 3.5%, width: 84%, height: 9%}}
+  - {type: realtime.text, key: system.cpu.usage * 100, title: false, geometry: {x: 8%, y: 14%, width: 84%, height: 34%},
+      display: {precision: 0, unit-string: '%', unitPosition: inline, format-hint: '99%', valueLabel: {<<: *big, color: {scale: $share, of: system.cpu.usage * 100, step: true}}}}
+  - {type: realtime.bar, key: system.cpu.usage * 100, title: false, geometry: {x: 8%, y: 52%, width: 84%, height: 43%},
+      display: {orientation: vertical, range: {min: 0, max: 100}, track: {weight: 100%, cap: flat, color: $well}, fill: {weight: 100%, gradient: $vital, segments: 12, gap: 1.6%}, value-label: {visible: false}}}
+# Memory: the number over a segmented meter that climbs cyan, lime, amber, red
+- type: group
+  border: {enabled: true, radius: 4.7%, weight: 0, fill: $surface}
+  geometry: {x: 17.47%, y: 1.78%, width: 15.47%, height: 47%}
+  items:
+  - {<<: *cap, text: MEMORY, geometry: {x: 8%, y: 3.5%, width: 84%, height: 9%}}
+  - {type: realtime.text, key: system.memory.usage * 100, title: false, geometry: {x: 8%, y: 14%, width: 84%, height: 34%},
+      display: {precision: 0, unit-string: '%', unitPosition: inline, format-hint: '99%', valueLabel: {<<: *big, color: {scale: $share, of: system.memory.usage * 100, step: true}}}}
+  - {type: realtime.bar, key: system.memory.usage * 100, title: false, geometry: {x: 8%, y: 52%, width: 84%, height: 43%},
+      display: {orientation: vertical, range: {min: 0, max: 100}, track: {weight: 100%, cap: flat, color: $well}, fill: {weight: 100%, gradient: $vital, segments: 12, gap: 1.6%}, value-label: {visible: false}}}
+# Disk: the number over a segmented meter that climbs cyan, lime, amber, red
+- type: group
+  border: {enabled: true, radius: 4.7%, weight: 0, fill: $surface}
+  geometry: {x: 33.94%, y: 1.78%, width: 15.47%, height: 47%}
+  items:
+  - {<<: *cap, text: DISK, geometry: {x: 8%, y: 3.5%, width: 84%, height: 9%}}
+  - {type: realtime.text, key: system.disk.usage * 100, title: false, geometry: {x: 8%, y: 14%, width: 84%, height: 34%},
+      display: {precision: 0, unit-string: '%', unitPosition: inline, format-hint: '99%', valueLabel: {<<: *big, color: {scale: $share, of: system.disk.usage * 100, step: true}}}}
+  - {type: realtime.bar, key: system.disk.usage * 100, title: false, geometry: {x: 8%, y: 52%, width: 84%, height: 43%},
+      display: {orientation: vertical, range: {min: 0, max: 100}, track: {weight: 100%, cap: flat, color: $well}, fill: {weight: 100%, gradient: $vital, segments: 12, gap: 1.6%}, value-label: {visible: false}}}
+# Temperature; where the computer reports none, the battery, or else the number of processes
+- type: group
+  border: {enabled: true, radius: 4.7%, weight: 0, fill: $surface}
+  geometry: {x: 50.41%, y: 1.78%, width: 15.47%, height: 47%}
+  items:
+  - type: switch
+    items:
+    - type: group
+      when: system.cpu.temperature
+      items:
+      - {<<: *cap, text: CORE TEMP, geometry: {x: 8%, y: 3.5%, width: 84%, height: 9%}}
+      - {type: realtime.text, key: system.cpu.temperature, title: false, geometry: {x: 8%, y: 14%, width: 84%, height: 34%},
+          display: {precision: 0, unitPosition: inline, format-hint: '199°', valueLabel: {<<: *big, color: {scale: $heat, of: system.cpu.temperature, step: true}}}}
+      - {type: realtime.bar, key: system.cpu.temperature, title: false, geometry: {x: 8%, y: 52%, width: 84%, height: 43%},
+          display: {orientation: vertical, range: {min: 60, max: 212}, track: {weight: 100%, cap: flat, color: $well}, fill: {weight: 100%, gradient: $heat, segments: 12, gap: 1.6%}, value-label: {visible: false}}}
+    - type: group
+      when: system.battery.charge
+      items:
+      - {<<: *cap, text: BATTERY, geometry: {x: 8%, y: 3.5%, width: 84%, height: 9%}}
+      - {type: realtime.text, key: system.battery.charge * 100, title: false, geometry: {x: 8%, y: 14%, width: 84%, height: 34%},
+          display: {precision: 0, unit-string: '%', unitPosition: inline, format-hint: '99%', valueLabel: {<<: *big, color: {scale: $charged, of: system.battery.charge * 100, step: true}}}}
+      - {type: realtime.bar, key: system.battery.charge * 100, title: false, geometry: {x: 8%, y: 52%, width: 84%, height: 43%},
+          display: {orientation: vertical, range: {min: 0, max: 100}, track: {weight: 100%, cap: flat, color: $well}, fill: {weight: 100%, gradient: $charge, segments: 12, gap: 1.6%}, value-label: {visible: false}}}
+    - type: group
+      items:
+      - {<<: *cap, text: PROCESSES, geometry: {x: 8%, y: 3.5%, width: 84%, height: 9%}}
+      - {type: realtime.text, key: system.process.count, title: false, geometry: {x: 8%, y: 38%, width: 84%, height: 34%}, display: {precision: 0, unitPosition: hidden, valueLabel: {<<: *big, color: $cyan}}}
+# Network: kilobytes a second in and out, each on a bar that is full at a fast home line
+- type: group
+  border: {enabled: true, radius: 2.7%, weight: 0, fill: $surface}
+  geometry: {x: 1.0%, y: 50.56%, width: 31.94%, height: 47.66%}
+  items:
+  - {<<: *cap, text: NETWORK KB/S, geometry: {x: 4%, y: 3.5%, width: 60%, height: 9%}}
+  - {<<: *cap, text: DOWN, geometry: {x: 4%, y: 25%, width: 24%, height: 9%}, color: $cyan}
+  - {type: realtime.text, key: system.network.down, title: false, geometry: {x: 30%, y: 17%, width: 66%, height: 25%},
+      display: {precision: 0, unitPosition: hidden, format-hint: '88888', valueLabel: {<<: *big, color: $cyan, alignment: CenterRight}}}
+  - {type: realtime.bar, key: system.network.down, title: false, geometry: {x: 4%, y: 44%, width: 92%, height: 8%},
+      display: {range: {min: 0, max: 5000}, track: {weight: 100%, color: $well}, fill: {weight: 100%, color: $cyan}, value-label: {visible: false}}}
+  - {<<: *cap, text: UP, geometry: {x: 4%, y: 66%, width: 24%, height: 9%}, color: $violet}
+  - {type: realtime.text, key: system.network.up, title: false, geometry: {x: 30%, y: 58%, width: 66%, height: 25%},
+      display: {precision: 0, unitPosition: hidden, format-hint: '88888', valueLabel: {<<: *big, color: $violet, alignment: CenterRight}}}
+  - {type: realtime.bar, key: system.network.up, title: false, geometry: {x: 4%, y: 85%, width: 92%, height: 8%},
+      display: {range: {min: 0, max: 1000}, track: {weight: 100%, color: $well}, fill: {weight: 100%, color: $violet}, value-label: {visible: false}}}
+# Processes: the five using the most processor right now
+- type: group
+  border: {enabled: true, radius: 2.7%, weight: 0, fill: $surface}
+  geometry: {x: 33.94%, y: 50.56%, width: 31.94%, height: 47.66%}
+  items:
+  - {<<: *cap, text: BUSIEST, geometry: {x: 4%, y: 3.5%, width: 40%, height: 9%}}
+  - {<<: *cap, text: CPU, geometry: {x: 56%, y: 3.5%, width: 20%, height: 9%}, alignment: CenterRight}
+  - {<<: *cap, text: MEM, geometry: {x: 76%, y: 3.5%, width: 20%, height: 9%}, alignment: CenterRight}
+  - {type: realtime.text, key: system.process.top.1.name, title: false, geometry: {x: 4%, y: 16.0%, width: 50%, height: 15%}, display: {format-hint: video-encoder, valueLabel: {<<: *small, alignment: CenterLeft}}}
+  - {type: realtime.text, key: system.process.top.1.cpu * 100, title: false, geometry: {x: 56%, y: 16.0%, width: 20%, height: 15%}, display: {precision: 1, unit-string: '%', unitPosition: inline, format-hint: 88.8%, valueLabel: {<<: *small, color: $lime, alignment: CenterRight}}}
+  - {type: realtime.text, key: system.process.top.1.memory * 100, title: false, geometry: {x: 76%, y: 16.0%, width: 20%, height: 15%}, display: {precision: 1, unit-string: '%', unitPosition: inline, format-hint: 88.8%, valueLabel: {<<: *small, color: $violet, alignment: CenterRight}}}
+  - {type: realtime.text, key: system.process.top.2.name, title: false, geometry: {x: 4%, y: 32.2%, width: 50%, height: 15%}, display: {format-hint: video-encoder, valueLabel: {<<: *small, alignment: CenterLeft}}}
+  - {type: realtime.text, key: system.process.top.2.cpu * 100, title: false, geometry: {x: 56%, y: 32.2%, width: 20%, height: 15%}, display: {precision: 1, unit-string: '%', unitPosition: inline, format-hint: 88.8%, valueLabel: {<<: *small, color: $lime, alignment: CenterRight}}}
+  - {type: realtime.text, key: system.process.top.2.memory * 100, title: false, geometry: {x: 76%, y: 32.2%, width: 20%, height: 15%}, display: {precision: 1, unit-string: '%', unitPosition: inline, format-hint: 88.8%, valueLabel: {<<: *small, color: $violet, alignment: CenterRight}}}
+  - {type: realtime.text, key: system.process.top.3.name, title: false, geometry: {x: 4%, y: 48.4%, width: 50%, height: 15%}, display: {format-hint: video-encoder, valueLabel: {<<: *small, alignment: CenterLeft}}}
+  - {type: realtime.text, key: system.process.top.3.cpu * 100, title: false, geometry: {x: 56%, y: 48.4%, width: 20%, height: 15%}, display: {precision: 1, unit-string: '%', unitPosition: inline, format-hint: 88.8%, valueLabel: {<<: *small, color: $lime, alignment: CenterRight}}}
+  - {type: realtime.text, key: system.process.top.3.memory * 100, title: false, geometry: {x: 76%, y: 48.4%, width: 20%, height: 15%}, display: {precision: 1, unit-string: '%', unitPosition: inline, format-hint: 88.8%, valueLabel: {<<: *small, color: $violet, alignment: CenterRight}}}
+  - {type: realtime.text, key: system.process.top.4.name, title: false, geometry: {x: 4%, y: 64.6%, width: 50%, height: 15%}, display: {format-hint: video-encoder, valueLabel: {<<: *small, alignment: CenterLeft}}}
+  - {type: realtime.text, key: system.process.top.4.cpu * 100, title: false, geometry: {x: 56%, y: 64.6%, width: 20%, height: 15%}, display: {precision: 1, unit-string: '%', unitPosition: inline, format-hint: 88.8%, valueLabel: {<<: *small, color: $lime, alignment: CenterRight}}}
+  - {type: realtime.text, key: system.process.top.4.memory * 100, title: false, geometry: {x: 76%, y: 64.6%, width: 20%, height: 15%}, display: {precision: 1, unit-string: '%', unitPosition: inline, format-hint: 88.8%, valueLabel: {<<: *small, color: $violet, alignment: CenterRight}}}
+  - {type: realtime.text, key: system.process.top.5.name, title: false, geometry: {x: 4%, y: 80.8%, width: 50%, height: 15%}, display: {format-hint: video-encoder, valueLabel: {<<: *small, alignment: CenterLeft}}}
+  - {type: realtime.text, key: system.process.top.5.cpu * 100, title: false, geometry: {x: 56%, y: 80.8%, width: 20%, height: 15%}, display: {precision: 1, unit-string: '%', unitPosition: inline, format-hint: 88.8%, valueLabel: {<<: *small, color: $lime, alignment: CenterRight}}}
+  - {type: realtime.text, key: system.process.top.5.memory * 100, title: false, geometry: {x: 76%, y: 80.8%, width: 20%, height: 15%}, display: {precision: 1, unit-string: '%', unitPosition: inline, format-hint: 88.8%, valueLabel: {<<: *small, color: $violet, alignment: CenterRight}}}
+# Clock and date
+- type: group
+  border: {enabled: true, radius: 7.0%, weight: 0, fill: $surface}
+  geometry: {x: 66.88%, y: 1.78%, width: 32.12%, height: 18.5%}
+  items:
+  - type: clock
+    geometry: {x: 4%, y: 4%, width: 92%, height: 92%}
+    items:
+    - {format: '%-I:%M', font: Allo Variable, font-axes: {wght: 800, ROND: 100}, color: $text, alignment: CenterLeft, margins: 0, geometry: {x: 0%, y: 0%, width: 58%, height: 100%}}
+    - {format: '%A', font: Barlow Condensed, weight: SemiBold, color: $muted, alignment: CenterRight, margins: 0, geometry: {x: 62%, y: 14%, width: 38%, height: 34%}}
+    - {format: '%b %-d', font: Barlow Condensed, weight: SemiBold, color: $text, alignment: CenterRight, margins: 0, geometry: {x: 62%, y: 52%, width: 38%, height: 34%}}
+# Outside now: temperature, sky, today's high and low
+- type: group
+  border: {enabled: true, radius: 4.9%, weight: 0, fill: $surface}
+  geometry: {x: 66.88%, y: 22.06%, width: 32.12%, height: 26.72%}
+  items:
+  - {<<: *cap, text: OUTSIDE, geometry: {x: 4%, y: 6%, width: 40%, height: 15%}}
+  - {type: realtime.text, key: environment.temperature.temperature, title: false, geometry: {x: 4%, y: 26%, width: 48%, height: 44%},
+      display: {precision: 0, unitPosition: inline, format-hint: 100º, valueLabel: {<<: *big, color: $text, alignment: CenterLeft}}}
+  - {type: realtime.text, key: environment.condition.condition, title: false, geometry: {x: 4%, y: 77%, width: 92%, height: 18%}, display: {valueLabel: {<<: *small, color: $cyan, alignment: CenterLeft}}}
+  - {<<: *cap, text: HIGH, geometry: {x: 58%, y: 28%, width: 18%, height: 15%}}
+  - {type: realtime.text, key: environment.temperature.high, title: false, geometry: {x: 76%, y: 24%, width: 20%, height: 24%}, display: {precision: 0, unitPosition: inline, format-hint: 100º, valueLabel: {<<: *small, color: $amber, alignment: CenterRight}}}
+  - {<<: *cap, text: LOW, geometry: {x: 58%, y: 54%, width: 18%, height: 15%}}
+  - {type: realtime.text, key: environment.temperature.low, title: false, geometry: {x: 76%, y: 50%, width: 20%, height: 24%}, display: {precision: 0, unitPosition: inline, format-hint: 100º, valueLabel: {<<: *small, color: $cyan, alignment: CenterRight}}}
+# The next twelve hours of temperature
+- type: group
+  border: {enabled: true, radius: 4.4%, weight: 0, fill: $surface}
+  geometry: {x: 66.88%, y: 50.56%, width: 32.12%, height: 29.6%}
+  items:
+  - {<<: *cap, text: NEXT 12 HOURS, geometry: {x: 4%, y: 5%, width: 60%, height: 14%}}
+  - type: mini-graph
+    geometry: {x: 0%, y: 22%, width: 100%, height: 76%}
+    timeframe: {hours: 12, lookback: {hours: 0}, offset: {hours: 0}}
+    annotations: {dayLabels: {enabled: false}, hourLabels: {enabled: true, position: bottom, height: 14%}, lines: {enabled: false}}
+    indicator: {opacity: 0}
+    figures:
+    - figure: temperature
+      margins: {top: 22%, bottom: 22%}
+      environment.temperature.temperature:
+        plot: {type: plot, color: $cyan, weight: 1.6, fill: {opacity: 0.45, base: 20}}
+        labels: {enabled: false}
+# Sunset and the daylight left; after dark, tonight's moon
+- type: group
+  border: {enabled: true, radius: 8.0%, weight: 0, fill: $surface}
+  geometry: {x: 66.88%, y: 81.94%, width: 32.12%, height: 16.28%}
+  items:
+  - {<<: *cap, text: SUNSET, geometry: {x: 4%, y: 8%, width: 40%, height: 24%}}
+  - {<<: *cap, text: DAYLIGHT LEFT, geometry: {x: 52%, y: 8%, width: 44%, height: 24%}, alignment: CenterRight, when: astronomy.sun.remaining > 0}
+  - {<<: *cap, text: TONIGHT, geometry: {x: 52%, y: 8%, width: 44%, height: 24%}, alignment: CenterRight, when: astronomy.sun.remaining == 0}
+  - {type: realtime.text, key: environment.light.sunset, title: false, geometry: {x: 4%, y: 42%, width: 50%, height: 48%}, display: {format: '%-I:%M', valueLabel: {<<: *big, color: $amber, alignment: CenterLeft}}}
+  - {type: realtime.text, key: astronomy.sun.remaining / 60, title: false, geometry: {x: 52%, y: 42%, width: 44%, height: 48%}, when: astronomy.sun.remaining > 0,
+      display: {precision: 1, unit-string: h, unitPosition: inline, valueLabel: {<<: *small, color: $text, alignment: CenterRight}}}
+  - {type: moon, when: astronomy.sun.remaining == 0, alignment: CenterRight, geometry: {x: 68%, y: 38%, width: 28%, height: 56%}}

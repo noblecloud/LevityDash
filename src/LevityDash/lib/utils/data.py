@@ -299,6 +299,14 @@ def _anchor(item) -> float | None:
 	return graphic.valueAnchor() if graphic is not None else None
 
 
+def _extent(item) -> tuple[float, float]:
+	"""The least and most a graph item's plot draws: what it says itself (a bar plot folds minutes into hours), else its samples'."""
+	graphic = getattr(item, '_graphic', None)
+	if graphic is not None and (own := getattr(graphic, 'valueExtent', lambda: None)()) is not None:
+		return own
+	return min(item.data[1]), max(item.data[1])
+
+
 RAIN_SPAN_INCHES = 0.1
 """A rain rate figure with no `max` of its own spans at least this many inches an hour: a trace never fills the figure, and any real rain stands tall."""
 
@@ -372,7 +380,7 @@ class AxisMetaData(QObject):
 	@property
 	def __actualMin(self) -> Numeric:
 		if plots := self._link.plots:
-			value = min(min(i.data[1]) for i in plots)
+			value = min(_extent(i)[0] for i in plots)
 			# a bar plot is rooted at its base, so the axis has to reach it
 			value = min([value, *(a for i in plots if (a := _anchor(i)) is not None)])
 		else:
@@ -400,7 +408,7 @@ class AxisMetaData(QObject):
 	@property
 	def __actualMax(self) -> Numeric:
 		if plots := self._link.plots:
-			value = max(max(i.data[1]) for i in plots)
+			value = max(_extent(i)[1] for i in plots)
 			value = max([value, *(a for i in plots if (a := _anchor(i)) is not None)])
 			if self._link.upperLimit is inf:
 				# A figure that sets no `max` fits the data, with a floor on how tight that fit may be:

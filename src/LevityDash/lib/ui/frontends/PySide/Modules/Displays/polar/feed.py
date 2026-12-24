@@ -16,6 +16,7 @@ from LevityDash.lib.log import LevityPluginLog
 from LevityDash.lib.plugins.categories import CategoryItem
 from LevityDash.lib.plugins.expressions import Expression, ExpressionError
 from LevityDash.lib.plugins.plugin import AnySource
+from LevityDash.lib.plugins.utils import Request
 from LevityDash.lib.ui.frontends.PySide.Modules.Displays.polar.series import Series, derive, number
 from LevityDash.lib.utils.shared import now as localNow
 
@@ -42,6 +43,40 @@ class SeriesFeed(QObject):
 		self._series = Series()
 		self._multi = LevityDashboard.get_container(self.key)
 		self._multi.getPreferredSourceContainer(self, AnySource, self._attach, timeseriesOnly=True)
+		self._multi.onRankChange(self.reconsiderSource)
+
+	_fetching = False
+	_connected = None
+
+	def _fetched(self):
+		self._fetching = False
+		self.reconsiderSource()
+
+	def reconsiderSource(self, reason=None):
+		"""Follow the ranked source's series once it has one, having started on whichever answered first."""
+		try:
+			if self._closed or self._timeseries is None:
+				return
+			container = self._multi.getTimeseries(AnySource, strict=False, fetched=False)
+			timeseries = getattr(container, 'timeseries', None)
+			if container is not None and timeseries is None and container is not self._connected:
+				if not self._fetching:
+					self._fetching = True
+					container.prepare_for_ts_connection(Request(self, self._fetched))
+				return
+			if reason:
+				log.warning(f'polar: {self.key} re-check after {reason}: ranked is {container!r}{" (same)" if timeseries is self._timeseries else ""}')
+			if timeseries is None or timeseries is self._timeseries:
+				return
+			log.warning(f'polar: {self.key} moves to the ranked source {container!r}')
+			try:
+				self._timeseries.signals.disconnectSlot(self.changed)
+			except Exception:
+				pass
+			self._timeseries = None
+			self._attach()
+		except Exception:
+			log.warning(f'polar: {self.key} could not move to the ranked source', exc_info=True)
 
 	@property
 	def series(self) -> Series:
@@ -56,6 +91,7 @@ class SeriesFeed(QObject):
 			return
 		container = self._multi.getTimeseries()
 		timeseries = getattr(container, 'timeseries', None)
+		self._connected = container if timeseries is not None else None
 		if timeseries is None:
 			log.warning(f'polar: {self.key} has no timeseries yet; the plot stays empty')
 			return

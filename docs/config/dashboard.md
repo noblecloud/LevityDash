@@ -623,6 +623,8 @@ Scenarios are in `docs/design-references/scenarios/`.
 
 ## Graph
 
+![Four graph styles: a glowing temperature line, a forecast with weather symbols, wind, and gusts with arrows](../_images/docs/graph-styles.webp)
+
 ```yaml
 - type: graph
   timeframe:
@@ -682,11 +684,11 @@ display:
     labels: {matchingGroup: {group: parent.ticks, matchAll: true}}
 ```
 
-Labels only match inside one height tier (see the size-group rules), so graphs or dials of very different size keep their own sizes. Example dashboards, with renders: [day labels](design-references/size-groups/day-labels-group.levity) and [gauge tick labels](design-references/size-groups/tick-labels-group.levity).
+Labels only match inside one height tier (see the size-group rules), so graphs or dials of very different size keep their own sizes. Example dashboards, with renders: [day labels](../design-references/size-groups/day-labels-group.levity) and [gauge tick labels](../design-references/size-groups/tick-labels-group.levity).
 
-![Day labels without and with a size group](design-references/size-groups/day-labels-compare.png)
+![Day labels without and with a size group](../design-references/size-groups/day-labels-compare.png)
 
-![Gauge tick labels without and with a size group](design-references/size-groups/tick-labels-compare.png)
+![Gauge tick labels without and with a size group](../design-references/size-groups/tick-labels-compare.png)
 
 ### Figures
 
@@ -1162,6 +1164,8 @@ If a key gives an icon, the pin shows that icon, and you do not need `steps` or 
 Pins update when the plot updates, not on their own.
 
 ## Clock
+
+![A large amber clock over the day and date, next to a clock made of milk](../_images/docs/clock.webp)
 
 <!-- panels:start -->
 

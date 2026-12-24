@@ -1220,9 +1220,10 @@ items:
           glow: {strength: 1.2, reach: 2.0, passes: 6}
           radius: 0.5
           width: 0.62
+          align: end
+          peak-labels: true
         smooth: false
       min: 0
-      max: 0.4
   - type: text
     when: 'indoor.temperature.temperature#bedroom > 0°F'
     text: x
@@ -1680,12 +1681,12 @@ items:
               type: bar
               opacity: 1
               width: 0.6
+              align: end
               color: $info
               glow: {strength: 1.2, reach: 2.0, passes: 6}
               radius: 0.5
             smooth: false
           min: 0
-          max: 0.4
       - type: text
         text: 24 H
         font: Barlow Condensed
@@ -1724,7 +1725,7 @@ items:
         tracking: 0.16
         format-hint: HEADING
       - type: realtime.text
-        key: environment.precipitation.rainDaily
+        key: to(sum(environment.precipitation.precipitation, sofar), 'in')
         title: false
         alignment: BottomLeft
         display:
