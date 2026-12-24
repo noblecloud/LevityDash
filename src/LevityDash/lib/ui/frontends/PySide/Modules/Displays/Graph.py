@@ -731,6 +731,20 @@ class GraphItemData(Stateful, tag=...):
 
 		self.setContainer()
 
+	def reconsiderSource(self) -> None:
+		"""A graph that takes any source connected to whichever answered first; once the ranked one has its series, move over to it.
+		(lev 12-24: PirateWeather answered 0.15 s before OpenMeteo, so after some starts the rain plot drew 7 days of PirateWeather
+		and after others 16 days of OpenMeteo.)"""
+		try:
+			if self.source is not AnySource or self.container is None or self.__connectedContainer is None:
+				return
+			ranked = self.container.getTimeseries(AnySource, strict=True)
+			if ranked is not None and ranked is not self.__connectedContainer:
+				log.debug(f'GraphItem {self.key.name}: moving from {self.__connectedContainer!r} to the ranked source {ranked!r}')
+				self.connectTimeseries(ranked)
+		except Exception:
+			log.debug(f'GraphItem {self.key.name}: could not reconsider its source', exc_info=True)
+
 	def setContainer(self, trigger=None) -> None:
 		if self.figure.scene().view.status != 'Ready':
 			self.__pendingActions.append(partial(self.setContainer, 'pendingActions'))
@@ -757,6 +771,8 @@ class GraphItemData(Stateful, tag=...):
 			self._waitingForPreferredSourceTimeout = None
 
 			self.connectTimeseries(timeSeriesContainer)
+			if self.source is AnySource:
+				multiSourceContainer.onRankChange(self.reconsiderSource)
 
 			return
 		elif timeSeriesContainer is not None:
