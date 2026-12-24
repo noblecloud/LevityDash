@@ -49,7 +49,7 @@ FRAMES: dict = {}
 STAMPS: dict = {}   # when the last frame passed afterAnimating, beforeSynchronizing, afterSynchronizing (perf_counter)
 
 
-def _frameProbe(quick) -> None:
+def _frameProbe(quick, totals=None) -> None:
 	"""While a step moves: the gap between swaps, the GUI thread's blocked time per frame (beforeSynchronizing to afterSynchronizing),
 	the render thread's time (beforeRendering to afterRendering) and what they add up to. Direct connections: the callbacks run on the
 	render thread, so they cost a little GIL time; the numbers are for comparing, not for the absolute ms."""
@@ -69,8 +69,25 @@ def _frameProbe(quick) -> None:
 	quick.frameSwapped.connect(swapped, D)
 	quick.beforeSynchronizing.connect(lambda: (state.__setitem__('sync', time.perf_counter()), STAMPS.__setitem__('before', time.perf_counter())), D)
 	quick.afterSynchronizing.connect(lambda: (STAMPS.__setitem__('after', time.perf_counter()), MOVING()) and state['sync'] and FRAMES['sync'].append((time.perf_counter() - state['sync']) * 1000), D)
-	quick.beforeRendering.connect(lambda: state.__setitem__('render', time.perf_counter()), D)
-	quick.afterRendering.connect(lambda: MOVING() and state['render'] and FRAMES['render'].append((time.perf_counter() - state['render']) * 1000), D)
+	keys = ('tiles_uploaded', 'tile_bytes', 'faces_captured', 'face_bytes', 'tiles_painted')
+	FRAMES['slow_render'] = []
+
+	def before():
+		state['render'] = time.perf_counter()
+		if totals is not None:
+			state['was_totals'] = {k: totals.get(k, 0) for k in keys}
+
+	def after():
+		if not (MOVING() and state['render']):
+			return
+		ms = (time.perf_counter() - state['render']) * 1000
+		FRAMES['render'].append(ms)
+		if ms > 40 and totals is not None and len(FRAMES['slow_render']) < 30:   # what was handed to the GPU since the frame before
+			# (the totals are bumped on the GUI thread between frames; the render thread reads them, so they are close, not exact)
+			FRAMES['slow_render'].append({'render_ms': round(ms), **{k: totals.get(k, 0) - state.get('prev', {}).get(k, 0) for k in keys}})
+		state['prev'] = {k: totals.get(k, 0) for k in keys}
+	quick.beforeRendering.connect(before, D)
+	quick.afterRendering.connect(after, D)
 
 
 EVENTS: dict = {'worst': [], 'by': {}}
@@ -135,7 +152,7 @@ def _grabLoad(board, every_ms: int) -> 'QTimer':
 			else:
 				GRABS['ok'] += 1
 				GRABS['ms'].append((time.perf_counter() - t0) * 1000)
-		board.grabAsync(done)
+		board.grabAsync(done, factor=float(os.environ.get('LEVITY_BENCH_GRAB_FACTOR', '1')))
 	timer.timeout.connect(fire)
 	timer.start(every_ms)
 	return timer
@@ -248,6 +265,7 @@ def _phase(app, seconds, frames, label):
 	out['rss_mb_start'], out['rss_mb_end'] = rss0, _rss_mb()
 	if FRAMES and label == 'slide':
 		out['frame_gap_ms'], out['gui_sync_ms'], out['render_ms'] = _spread(FRAMES['gaps']), _spread(FRAMES['sync']), _spread(FRAMES['render'])
+		out['slow_render_frames'] = FRAMES.get('slow_render', [])
 		for key in FRAMES:
 			FRAMES[key].clear()
 	if EVENTS['by'] and label == 'slide':
@@ -288,7 +306,7 @@ def bench(args, app, window, dashboard, w, h) -> int:
 			print('RESHOW main visible', window.isVisible(), 'quick', board.quick.width(), board.quick.height(), 'main', window.width(), window.height(), flush=True)
 		frames = [0]
 		board.quick.frameSwapped.connect(lambda: frames.__setitem__(0, frames[0] + 1))
-		_frameProbe(board.quick)
+		_frameProbe(board.quick, board.totals)
 	else:
 		window.resize(w, h)
 		frames = [0]
@@ -399,6 +417,13 @@ def bench(args, app, window, dashboard, w, h) -> int:
 				report['rss_mb_after'] = _rss_mb()
 				board._sync()
 				bad = [b for b in board.verify() if b[0] > 0 and b[1] > 0 and b[4] > 40]
+				report['stale_first'] = len(bad)
+				if bad:   # a clock that melts or a number that rolls is a different picture at each look, and a busy machine runs the tiles a frame behind: look again after a pause
+					first = [list(b) for b in bad[:12]]
+					pump(app, 1.5)
+					board._sync()
+					bad = [b for b in board.verify() if b[0] > 0 and b[1] > 0 and b[4] > 40]
+					report['stale_first_cells'] = first
 				report['stale_after_slides'] = len(bad)
 				if bad:   # where, and which items sit there
 					report['stale_cells'] = [list(b) for b in bad[:12]]
