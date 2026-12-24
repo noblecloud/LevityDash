@@ -46,7 +46,6 @@ DEFAULTS = {
 	'contrail-scale': 1.0,  # `cloud-gpu` only: the trail picture's size as a share of the window (times the display's pixel ratio); trails are a few pixels thin, so keep it 1
 	'cloud-gpu-delay': 20.0,  # `cloud-gpu` only: seconds after the board is shown before the context is made and the first frame drawn (0: at once)
 	'cloud-clear-text': 0.0,  # `cloud-gpu` only: how far cloud is brought down toward the sky behind labels (`textclearing.py`), 0..1
-	'cloud-clear-style': 'patch',  # how `cloud-clear-text` makes room: patch (a soft patch of sky colour) | thin | thin-dim | drift (the cloud itself thins, see `textclearing.STYLES`)
 	'cloud-gpu-max': 1280.0,  # `cloud-gpu` only: the longer side of a cloud frame in pixels, whatever the window and `clouds-scale` say
 	'grid': False,  # a white rule on the sky, to see what the glass bends (dev aid)
 	'gpu-glass': False,  # draw liquid faces with the shader (off: the CPU face in lib/ui/glass.py paints them)
@@ -222,12 +221,6 @@ def settings() -> dict:
 		values['cloud-draw'] = _flag(os.environ.get('LEVITY_CLOUD_DRAW') or config.get('Sky', 'cloud-draw', fallback=None), True)
 		values['cloud-light-cache'] = _flag(os.environ.get('LEVITY_CLOUD_LIGHT_CACHE') or config.get('Sky', 'cloud-light-cache', fallback=None), False)
 		values['cloud-noise-tile'] = _flag(os.environ.get('LEVITY_CLOUD_NOISE_TILE') or config.get('Sky', 'cloud-noise-tile', fallback=None), False)
-		from . import textclearing
-		style = str(os.environ.get('LEVITY_CLOUD_CLEAR_STYLE') or config.get('Sky', 'cloud-clear-style', fallback=None) or 'patch').strip().lower()
-		if style != 'patch' and style not in textclearing.STYLES:
-			log.warning(f"[Sky] cloud-clear-style = {style!r} is not patch, {', '.join(textclearing.STYLES)}; using patch")
-			style = 'patch'
-		values['cloud-clear-style'] = style
 		if os.environ.get('LEVITY_CLOUD_CLEAR_TEXT'):
 			values['cloud-clear-text'] = float(os.environ['LEVITY_CLOUD_CLEAR_TEXT'])
 		if os.environ.get('LEVITY_CLOUD_REALISM'):

@@ -21,7 +21,7 @@ from PySide6.QtGui import QColor, QImage, QPainter
 
 from LevityDash.lib.ui.readability import LUMA, smoothstep
 
-__all__ = ['textBoxes', 'clearing', 'clearText', 'thinCloud', 'STYLES']
+__all__ = ['textBoxes', 'clearing', 'clearText']
 
 #: The mask is drawn this wide and scaled up: it is all soft edges, equally soft at every picture size.
 WIDTH = 144
@@ -76,7 +76,7 @@ def textBoxes(scene) -> List[Tuple[QRectF, float]]:
 	return boxes
 
 
-def clearing(boxes, area: QRectF, pixels: Tuple[int, int], strength: float, floor: float = 0.0, grow: float = 1.0) -> QImage:
+def clearing(boxes, area: QRectF, pixels: Tuple[int, int], strength: float, floor: float = 0.0) -> QImage:
 	"""The mask as a small picture: alpha = how far the cloud gives way, a soft patch around each box, and `floor` everywhere else."""
 	w, h = WIDTH, max(4, round(WIDTH * pixels[1] / max(1, pixels[0])))
 	mask = QImage(w, h, QImage.Format.Format_ARGB32_Premultiplied)
@@ -86,7 +86,7 @@ def clearing(boxes, area: QRectF, pixels: Tuple[int, int], strength: float, floo
 	p.setPen(Qt.PenStyle.NoPen)
 	p.setCompositionMode(QPainter.CompositionMode.CompositionMode_Source)  # patches do not add up where they meet
 	kx, ky = w / max(1.0, area.width()), h / max(1.0, area.height())
-	reach = area.height() * 0.016 * grow  # (the blur below eats into a small patch from all sides)
+	reach = area.height() * 0.016  # (the blur below eats into a small patch from all sides)
 	for box, share in sorted(boxes, key=lambda b: b[1]):
 		grown = box.adjusted(-reach * 1.6, -reach, reach * 1.6, reach)
 		r = QRectF((grown.x() - area.x()) * kx, (grown.y() - area.y()) * ky, grown.width() * kx, grown.height() * ky)
@@ -144,92 +144,4 @@ def clearText(scene, picture: QImage, ground: QImage, strength: float, kept=None
 	p.setCompositionMode(QPainter.CompositionMode.CompositionMode_Darken)
 	p.drawImage(0, 0, kept[1])
 	p.end()
-	return kept
-
-
-#: How the cloud gives way (`[Sky] cloud-clear-style`). `patch`: the first version, a soft patch of the sky's colour laid over the cloud behind each label.
-#: The others thin the cloud itself (`thinCloud`): its thinnest parts go first, so what is left behind a label is the cores of its billows.
-#: T: how much of the cloud's own thickness the mask can remove (1 = all of it at the mask's full strength), W: how soft the cut is in thickness,
-#: dim: how far what is left of the cloud is brought down toward the goal, open: the same for the open sky, grow: how far the mask reaches past a label (1 = as the patches do).
-STYLES = {
-	'thin': dict(T=0.90, W=0.30, dim=0.0, open=0.0, grow=1.0),
-	'thin-dim': dict(T=0.70, W=0.30, dim=0.8, open=0.35, grow=1.0),
-	'drift': dict(T=0.55, W=0.50, dim=0.9, open=0.50, grow=2.2),
-}
-
-
-def _mask(boxes, area, size, strength, floor, grow):
-	"""The clearing mask as a float32 array 0..1 at the picture's size."""
-	small = clearing(boxes, area, size, strength, floor, grow)
-	big = small.scaled(size[0], size[1], Qt.AspectRatioMode.IgnoreAspectRatio, Qt.TransformationMode.SmoothTransformation).convertToFormat(QImage.Format.Format_RGBA8888)
-	h, w = size[1], size[0]
-	return np.frombuffer(big.constBits(), np.uint8).reshape(h, big.bytesPerLine() // 4, 4)[:, :w, 3].astype(np.float32) / 255.0
-
-
-def _smooth(edge0, edge1, x):
-	t = np.clip((x - edge0) / np.maximum(edge1 - edge0, 1e-6), 0.0, 1.0)
-	return t * t * (3.0 - 2.0 * t)
-
-
-def _up(field, w, h):
-	"""A 0..1 field at half size as int16 0..64 at full size (smooth scaling of an 8-bit copy); 64 is exactly 1."""
-	small = np.ascontiguousarray(np.clip(field * 255.0 + 0.5, 0, 255).astype(np.uint8))
-	image = QImage(small.data, small.shape[1], small.shape[0], small.shape[1], QImage.Format.Format_Grayscale8)
-	big = image.scaled(w, h, Qt.AspectRatioMode.IgnoreAspectRatio, Qt.TransformationMode.SmoothTransformation)
-	return (np.frombuffer(big.constBits(), np.uint8).reshape(h, big.bytesPerLine())[:, :w].astype(np.int16) + 2) >> 2
-
-
-def _rgb(image: QImage):
-	image = image.convertToFormat(QImage.Format.Format_RGBA8888)
-	# a copy: the converted picture is gone when this returns, and a view would read freed memory
-	return np.frombuffer(image.constBits(), np.uint8).reshape(image.height(), image.bytesPerLine() // 4, 4)[:, :image.width(), :3].copy()
-
-
-def closedShare(picture: QImage, ground: QImage) -> float:
-	"""How closed the sky is, 0..`CLOSED`: nothing while there is open sky to see, the full share when cloud is everywhere (a hole in a closed deck would
-	be a hole). From the share of the picture that is cloud, in steps."""
-	small = picture.scaled(48, 30, Qt.AspectRatioMode.IgnoreAspectRatio, Qt.TransformationMode.SmoothTransformation)
-	flat = ground.scaled(48, 30, Qt.AspectRatioMode.IgnoreAspectRatio, Qt.TransformationMode.SmoothTransformation)
-	lum, lg = _rgb(small).astype(np.float32) @ LUMA, _rgb(flat).astype(np.float32) @ LUMA
-	cover = float((((lum - lg) / np.maximum(0.9 * 255 - lg, 40.0)) > 0.25).mean())
-	return round(CLOSED * smoothstep(0.6, 0.9, cover), 1)
-
-
-def thinCloud(scene, picture: QImage, ground: QImage, strength: float, style: str, kept=None, boxes=None):
-	"""Thin the cloud in `picture` (RGBA8888 premultiplied, opaque, in place) behind the labels of `scene`. Where the mask is strong a cloud keeps only
-	what is thicker than the mask lets through, so its own billows set the new edge and it moves with them; what is left is darkened as a thick cloud
-	is, and open sky hardly at all, so there is no patch to see. Returns what was built, to pass as `kept` the next time."""
-	if boxes is None:
-		boxes = textBoxes(scene)
-	if not boxes or strength <= 0:
-		return kept
-	st = STYLES[style]
-	area, floor = scene.sceneRect(), closedShare(picture, ground)
-	size = (picture.width(), picture.height())
-	step = area.height() / 200.0
-	key = (size, ground.cacheKey(), strength, floor, style, frozenset((round(b.x() / step), round(b.y() / step), round(b.width() / step), round(b.height() / step), round(s, 1)) for b, s in boxes))
-	h, w = size[1], size[0]
-	hh, hw = h // 2, w // 2
-	if kept is None or kept[0] != key:
-		patches = np.maximum(_mask(boxes, area, (hw, hh), strength, 0.0, st['grow']), floor * strength)  # a closed deck thins all over, so no patch shows
-		goal = goalImage(ground).scaled(w, h, Qt.AspectRatioMode.IgnoreAspectRatio, Qt.TransformationMode.SmoothTransformation)
-		flat = _rgb(ground).astype(np.int16)
-		half = flat[:hh * 2:2, :hw * 2:2].astype(np.float32)
-		kept = (key, patches, _rgb(goal).astype(np.int16), flat, half @ LUMA)
-	_, patches, goal, flat, lg = kept
-	pix = np.frombuffer(picture.bits(), np.uint8).reshape(h, picture.bytesPerLine() // 4, 4)[:, :w]
-	rgb = pix[..., :3].astype(np.int16)
-	# the fields (how much cloud, how much of it stays, how far it is darkened) are smooth: found at half size, then scaled up
-	lum = pix[:hh * 2:2, :hw * 2:2, :3] @ LUMA
-	lgf = lg
-	a = np.clip((lum - lgf) / np.maximum(0.9 * 255 - lgf, 40.0), 0.0, 1.0)  # how much cloud: 0 open sky .. 1 bright body
-	t = patches * st['T']
-	keep = 1.0 - patches * (1.0 - _smooth(t, t + st['W'], a))  # no mask, no change at all
-	share = patches * (st['open'] + (st['dim'] - st['open']) * np.clip(a * 2.0, 0.0, 1.0) * keep) if st['dim'] > 0 else None
-	keepFull = _up(keep, w, h)
-	out = flat + (((rgb - flat) * keepFull[..., None]) >> 6)
-	if share is not None:
-		shareFull = _up(share, w, h)
-		out = out + (((np.minimum(out, goal) - out) * shareFull[..., None]) >> 6)
-	pix[..., :3] = np.clip(out, 0, 255).astype(np.uint8)
 	return kept
