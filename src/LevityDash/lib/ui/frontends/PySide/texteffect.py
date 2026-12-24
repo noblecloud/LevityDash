@@ -338,7 +338,25 @@ import threading as _threading
 _ORBIT_WORKER = _threading.Lock()
 _ORBIT_BORN = time.monotonic()
 #: Seconds after the app starts before a colon window is baked: the start-up has the CPU first.
-def _steps(value, step: float = 0.02):
+ORBIT_LIGHT_STEP = float(_os.environ.get('LEVITY_ORBIT_LIGHT_STEP', '0.1'))   # the light that re-lights every nodule picture moves in steps this big (was 0.03: a relight every couple of minutes at low sun)
+ORBIT_DUTY = float(_os.environ.get('LEVITY_ORBIT_DUTY', '0.25'))   # the lighting thread rests so that it is busy at most this share of the time
+ORBIT_BAKE_DUTY = float(_os.environ.get('LEVITY_ORBIT_BAKE_DUTY', '0.4'))   # the first bake is busy at most this share of the time (it was back to back: a core for ~10 minutes on lev)
+_ORBIT_LOG = bool(_os.environ.get('LEVITY_ORBIT_LOG'))
+
+
+def _orbitLog(text: str) -> None:
+	import sys
+	print(f'[orbit {time.monotonic():.1f}] {text}', file=sys.stderr, flush=True)
+
+
+def _why(old, new) -> str:
+	if old is None:
+		return 'first'
+	names = ('light vector', 'tint', 'ink', 'sky/soften')
+	return ', '.join(f'{n} {a} -> {b}' for n, a, b in zip(names, old, new) if a != b) or 'equal?'
+
+
+def _steps(value, step: float = 0.05):
 	"""A key made of floats, rounded to `step`: the sky's ambient colour moves a little at every reading, and a key that follows it exactly
 	made the orbit's lighting thread start over on all ~330 pictures again and again (lev run 33b: 21-47% CPU at idle with the bake on)."""
 	if isinstance(value, (tuple, list)):
@@ -1357,6 +1375,7 @@ class TextEffectLayer:
 			return
 		bevel = self._gooParts(effect)[0]
 		state = {}
+		held = [0.0, None]
 
 		def tick():
 			"""A blit: the picture for now from what the lighting thread has made (`_bake_orbit`); nothing is computed here."""
@@ -1367,10 +1386,14 @@ class TextEffectLayer:
 			for p, s in shown:
 				if p.base is None:   # the first pictures are still being made, off the GUI thread
 					continue
-				if light is None:   # what the lighting thread works toward: the light, ink and tint of now
-					ink, tint = self._ink(), self._gooTint(effect)
-					vector = self._gooLightVector(bevel if bevel is not None else effect)
-					light = (tuple(round(v / 0.03) for v in vector), tuple(round(v, 1) for v in tint), ink.rgba(), _steps(self._lookKey(self._lightFor(bevel if bevel is not None else effect))[4:]))
+				if light is None:   # what the lighting thread works toward: the light, ink and tint of now (read twice a second: the tick runs 60 times a second)
+					if held[1] is not None and now - held[0] < 0.5:
+						light, ink, tint = held[1]
+					else:
+						ink, tint = self._ink(), self._gooTint(effect)
+						vector = self._gooLightVector(bevel if bevel is not None else effect)
+						light = (tuple(round(v / ORBIT_LIGHT_STEP) for v in vector), tuple(round(v, 1) for v in tint), ink.rgba(), _steps(self._lookKey(self._lightFor(bevel if bevel is not None else effect))[4:]))
+						held[0], held[1] = now, (light, ink, tint)
 				p.want = (light, ink, tint)
 				k = int(now * p.fps) % p.frames
 				fresh = p.images.pop(k, None)
@@ -1477,9 +1500,12 @@ class TextEffectLayer:
 							made.stop.set()
 							return
 						if made.baked[k] is None:
+							began = time.perf_counter()
 							made.baked[k] = make(k)
 							made.done += 1
-							time.sleep(0.05)   # a frame at a time keeps the GUI thread its share
+							if _ORBIT_LOG and made.done in (1, frames // 2, frames - 1):
+								_orbitLog(f'bake {made.done}/{frames} frames, {(time.perf_counter() - began) * 1000:.0f} ms the last')
+							time.sleep(max(0.05, (time.perf_counter() - began) * (1 - ORBIT_BAKE_DUTY) / ORBIT_BAKE_DUTY))   # a frame at a time, and rests: it shares the GIL with the GUI thread
 			except Exception:  # noqa: BLE001 - the nodule then holds at the last picture made
 				import traceback
 				traceback.print_exc()
@@ -1500,6 +1526,8 @@ class TextEffectLayer:
 						time.sleep(0.5)
 						continue
 					light, ink, tint = want
+					if snapLight != light and _ORBIT_LOG:
+						_orbitLog(f'relight start: {_why(snapLight, light)}; frames with an old light {sum(1 for v in done.values() if v != light)}')
 					if snapLight != light:
 						snap = copy(ctx)
 						snap.ink, snap.tint, snap.litTable = ink, tint, None
@@ -1513,11 +1541,15 @@ class TextEffectLayer:
 							break
 						if made.baked[k] is None or done.get(k) == light:
 							continue
+						began = time.perf_counter()
 						made.images[k] = self._orbitImage(_orbitDelta(self._gooArrays(snap, made.baked[k], False)[0], base))
 						done[k] = light
 						worked = True
-						time.sleep(0.01)
+						time.sleep(max(0.01, (time.perf_counter() - began) * (1 - ORBIT_DUTY) / max(0.05, ORBIT_DUTY)))   # it shares the GIL with the GUI thread
 					if not worked:
+						if _ORBIT_LOG and done and snapLight == light and not getattr(made, 'logged', None) == light:
+							made.logged = light
+							_orbitLog(f'relight done: {len(done)} frames')
 						time.sleep(0.4)
 			except Exception:  # noqa: BLE001
 				import traceback
