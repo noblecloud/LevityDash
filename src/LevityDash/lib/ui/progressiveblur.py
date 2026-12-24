@@ -392,16 +392,27 @@ class ProgressiveBlurEffect(QGraphicsEffect):
 			self._cache = None
 		super().sourceChanged(flags)
 
+	def _repaint(self) -> None:
+		"""Ask for a repaint of the strip without invalidating the source: `QGraphicsEffect.update()` (and an item's) tells the effect that its
+		source changed, which, after every landed blur, made the next blur, for ever (47 blurs a second on an idle board). The scene's own
+		`update(rect)` repaints the region and leaves the items' caches alone."""
+		owner = self._owner
+		scene = owner.scene() if owner is not None else None
+		if scene is None:
+			return
+		m = self._margin()
+		scene.update(owner.sceneBoundingRect().adjusted(-m, -m, m, m))
+
 	def _land(self, result) -> None:
 		generation, image, offset, key, version = result
 		self._pending = False
 		if generation != self._generation or key != self._key:
-			self.update()
+			self._repaint()
 			return
 		if image is not None:
 			self._cache, self._offset = image, offset
 		self._stale = version != self._sourceVersion   # the source moved on while it was blurred: draw makes ONE more, of the newest source (never a queue of old ones)
-		self.update()
+		self._repaint()
 
 	def draw(self, painter: QPainter):
 		if not self.sourceIsPixmap() and self.sourceBoundingRect().isEmpty():

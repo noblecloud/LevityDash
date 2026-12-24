@@ -73,3 +73,32 @@ def test_two_scales_keep_one_picture_each():
 		assert len(calls) == 2   # one blur for each scale, not one for each draw
 	finally:
 		pb.blend = real
+
+
+def test_an_idle_strip_is_not_blurred_again_and_again():
+	"""Landing a blur asks for a repaint; that must not count as a change of the source (it once blurred 47 times a second on an idle board)."""
+	import LevityDash.lib.ui.progressiveblur as pb
+	from PySide6.QtWidgets import QGraphicsView
+	app = QApplication.instance() or QApplication([])
+	scene = QGraphicsScene(0, 0, 300, 100)
+	item = QGraphicsRectItem(0, 0, 300, 100)
+	item.setBrush(QColor('white'))
+	scene.addItem(item)
+	effect = ProgressiveBlurEffect(ProgressiveBlur(), owner=item)
+	item.setGraphicsEffect(effect)
+	calls = []
+	real = pb.blend
+	pb.blend = lambda *a, **k: (calls.append(1), real(*a, **k))[1]
+	view = QGraphicsView(scene)
+	view.resize(320, 120)
+	view.show()
+	try:
+		_pump(app, lambda: False, 0.8)
+		item.setBrush(QColor('red'))
+		_pump(app, lambda: False, 1.5)
+		counted = len(calls)
+		_pump(app, lambda: False, 1.5)
+		assert len(calls) == counted and counted <= 3   # one for the start, one for the change, none while idle
+	finally:
+		pb.blend = real
+		view.close()
