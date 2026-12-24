@@ -287,7 +287,8 @@ schema = {
 	},
 	'environment.precipitation.show':               {
 		'type':           'precipitationHourly',
-		'sourceUnit':     ['mm', 'hr'],
+		# Open-Meteo reports snowfall in centimetres, whatever the other precipitation fields are
+		'sourceUnit':     ['cm', 'hr'],
 		'title':          'Snow',
 		'description':    'Snow',
 		'sourceKey':      'snowfall',
@@ -298,7 +299,7 @@ schema = {
 		'sourceUnit':     ['mm', 'day'],
 		'title':          'Showers Daily',
 		'description':    'Showers Daily',
-		'sourceKey':      'showers',
+		'sourceKey':      'showers_sum',
 		'timeseriesOnly': True,
 	},
 	'environment.precipitation.rainDaily':          {
@@ -306,15 +307,15 @@ schema = {
 		'sourceUnit':     ['mm', 'day'],
 		'title':          'Rain Daily',
 		'description':    'Rain Daily',
-		'sourceKey':      'rain',
+		'sourceKey':      'rain_sum',
 		'timeseriesOnly': True,
 	},
 	'environment.precipitation.showDaily':          {
 		'type':           'precipitationDaily',
-		'sourceUnit':     ['mm', 'day'],
+		'sourceUnit':     ['cm', 'day'],
 		'title':          'Snow Daily',
 		'description':    'Snow Daily',
-		'sourceKey':      'snowfall',
+		'sourceKey':      'snowfall_sum',
 		'timeseriesOnly': True,
 	},
 	'environment.precipitation.precipitation':      {
@@ -698,6 +699,9 @@ dailyParams = [
 	'sunrise',
 	'sunset',
 	'precipitation_sum',
+	'rain_sum',
+	'showers_sum',
+	'snowfall_sum',
 	'precipitation_hours',
 	'windspeed_10m_max',
 	'windgusts_10m_max',
