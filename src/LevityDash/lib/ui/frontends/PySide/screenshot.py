@@ -26,8 +26,13 @@ from urllib.error import URLError
 from urllib.parse import parse_qs, urlencode, urlparse
 from urllib.request import urlopen
 
+from PySide6.QtWidgets import QApplication
 from PySide6.QtCore import QBuffer, QByteArray, QObject, QRectF, Qt, Signal, Slot
 from PySide6.QtGui import QImage, QPainter
+
+
+class NotReady(Exception):
+	"""The scene is being built or taken down: the port answers 503 and the caller asks again."""
 
 
 def encodePng(image: QImage) -> bytes:
@@ -56,10 +61,33 @@ class _Grabber(QObject):
 		self.window = window
 		self._cache: dict = {}
 		self.requested.connect(self._grab, Qt.ConnectionType.QueuedConnection)
+		app = QApplication.instance()
+		if app is not None:
+			app.aboutToQuit.connect(lambda: self.__dict__.__setitem__('quitting', True))
+
+	def notReady(self) -> str | None:
+		"""Why a picture cannot be made now, or None: the scene is being built (a load or reload) or taken down (quit), or the window is not there.
+		Painting then walks items that are half made or gone (lev 12-24: SIGSEGV in QGraphicsView::paintEvent, a window grab a minute after start)."""
+		app = QApplication.instance()
+		if app is None or app.closingDown() or self.__dict__.get('quitting'):
+			return 'the app is quitting'
+		try:
+			scene = self.window.view.scene()
+			base = getattr(scene, 'base', None)
+			if base is None:
+				return 'the dashboard is not built yet'
+			if base.__dict__.get('loadingDepth', 0):
+				return 'the dashboard is loading'
+		except RuntimeError:
+			return 'the window is gone'
+		return None
 
 	@Slot(object)
 	def _grab(self, job):
 		future, mode, scale = job
+		if mode != 'graphs' and (why := self.notReady()) is not None:
+			future.set_exception(NotReady(why))
+			return
 		quick = getattr(self.window, 'quickGlass', None)
 		if mode not in ('graphs', 'state') and quick is not None and getattr(quick, 'isHost', False):
 			self._grabQuick(quick, future, mode, scale)
@@ -306,6 +334,8 @@ def start(window, port: int, *, base: int | None = None, index: int = 0, ids: li
 				grabber.requested.emit((future, url.path[1:], 1.0))
 				try:
 					return self._send(200, future.result(timeout=20), 'application/json')
+				except NotReady as e:
+					return self._send(503, f'not ready: {e}'.encode())
 				except Exception as e:  # noqa: BLE001
 					return self._send(500, f'{type(e).__name__}: {e}'.encode())
 			mode = query.get('mode', ['scene'])[0]
@@ -319,6 +349,8 @@ def start(window, port: int, *, base: int | None = None, index: int = 0, ids: li
 			grabber.requested.emit((future, mode, scale))
 			try:
 				self._send(200, finish(*future.result(timeout=20)), 'image/png')
+			except NotReady as e:
+				self._send(503, f'not ready: {e}'.encode())
 			except Exception as e:  # noqa: BLE001
 				self._send(500, f'{type(e).__name__}: {e}'.encode())
 

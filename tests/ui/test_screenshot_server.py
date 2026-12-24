@@ -136,3 +136,32 @@ def test_state_answers_json_without_a_picture(dashboard):
 			assert 'moving' in band and all('rect' in c for c in band['cards'])
 	finally:
 		server.shutdown()
+
+
+def test_a_grab_while_the_dashboard_loads_answers_not_ready(dashboard):
+	"""Painting a scene that is being built or taken down crashed lev once (SIGSEGV in paintEvent): the port says 503 and paints nothing."""
+	from LevityDash.lib.ui.frontends.PySide.screenshot import start
+	window = dashboard.app.main_window
+	base = window.view.scene().base
+	port = _free_port()
+	server = start(window, port)
+	try:
+		for path in ('/screenshot', '/screenshot?mode=window', '/state'):
+			base.__dict__['loadingDepth'] = 1
+			try:
+				out = []
+				t = threading.Thread(target=_get, args=(port, path, out))
+				t.start()
+				while t.is_alive():
+					pump(dashboard.app, 0.05)
+				assert out[0][0] == 0 and b'503' in out[0][1], (path, out[0])   # urllib raises on a 503
+			finally:
+				base.__dict__['loadingDepth'] = 0
+		out = []
+		t = threading.Thread(target=_get, args=(port, '/screenshot', out))
+		t.start()
+		while t.is_alive():
+			pump(dashboard.app, 0.05)
+		assert out[0][0] == 200
+	finally:
+		server.shutdown()
