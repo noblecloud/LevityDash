@@ -623,22 +623,28 @@ class Band(Panel, tag='band'):
 			# wrong side of the band before the step. Slide every card by the common step; the ones that wrapped start a whole
 			# ring further along (`shift`), where they come in from.
 			ring = count * stride
-			steps = sorted(round((after[c] - before[c]) * stride, 2) for c in only if c in before and c in after)
+			# Pinned cards stay put (0), so counting them lets two pinned cards outvote the moving ones: the median becomes 0 and every
+			# moving card is told it travels nowhere, then jumps when the step lands. Only the cards that move set the common step.
+			steps = sorted(round((after[c] - before[c]) * stride, 2) for c in only if c in before and c in after and c not in self.pinned)
 			common = steps[len(steps) // 2] if steps else 0.0
 			plan = []
 			for child in only:
 				if child not in before or child not in after:
 					self._slideWhy(f'{child} is not in both rings')
 					return False
+				if not child.isVisible():
+					continue   # parked behind the pinned cards (or hidden): nothing to see move, and no picture to take. Refusing it sent the whole step down the live path, which bounced
 				drawn = board.cardPicture(child, scale)
 				if drawn is None:
 					why = [f'{type(i).__name__}:{type(i.graphicsEffect()).__name__}' for i in [child, *self._descendants(child)] if i.graphicsEffect() is not None and i.graphicsEffect().isEnabled() and i.isVisible()]
 					self._slideWhy(f'{type(child).__name__} cannot be drawn into a picture: effects {why[:4]}')
 					return False
 				along = round((after[child] - before[child]) * stride, 2)
-				wraps = round((along - common) / ring) if ring > 1.0 else 0
+				wraps = round((along - common) / ring) if ring > 1.0 and child not in self.pinned else 0
 				along -= wraps * ring
-				if abs(along - common) > 1.0:
+				if child in self.pinned:
+					along, wraps = 0.0, 0   # a pinned card is not carried by the step
+				elif abs(along - common) > 1.0:
 					along = common
 				shift = wraps * ring
 				plan.append((child, drawn[0], drawn[1], (0.0, along) if self.vertical else (along, 0.0), (0.0, shift) if self.vertical else (shift, 0.0)))
