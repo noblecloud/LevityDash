@@ -25,6 +25,7 @@ from LevityDash.lib import facing as facinglib, light as lightlib
 from LevityDash.lib.ui import goonative as _native
 from LevityDash.lib.ui.goonative import edt as _edt
 from LevityDash.lib.ui import readability, thermal as thermallib
+from LevityDash.lib.ui.lava_ice import celsiusOf
 from LevityDash.lib.ui.text_effect import TextEffect
 
 __all__ = ['TextEffectLayer', 'refreshAll']
@@ -520,7 +521,8 @@ class TextEffectLayer:
 		if value is None or isinstance(value, (bool, str)):
 			return None
 		try:
-			value = getattr(value, 'celsius', value)   # a unitcorn temperature knows its Celsius; a plain number is taken as °C
+			known = celsiusOf(value)   # a unitcorn temperature, wrapped in an observation or not, knows its Celsius; a plain number is taken as °C
+			value = value if known is None else known
 			celsius = float(value)
 		except (TypeError, ValueError, ArithmeticError):
 			return None

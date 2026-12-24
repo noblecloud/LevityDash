@@ -53,3 +53,7 @@ To check how clear the ice is, set `card: false` in `spike.qml` and `behind` to 
 PySide6, numpy and scipy, not the app. `rim` in `Ice.qml` is how white and solid the edges are.
 
 Place `Ice` and `Lava` on whole pixels (x, y, width and height): `Ice` keeps its finished picture, and between pixels everything behind it lands one pixel off.
+
+In the app: `lava-ice: true` on a label (`lib/ui/lava_ice.py`), drawn on the Quick board by `canvas/quickthermal.py` and `glass_quick/ThermalValue.qml`. `inner` in `Ice.qml` is
+light the ice gives off itself; the board raises it with a dark sky behind, where clear ice would be as dark as the night. `LEVITY_LAVA_TEST=98,99,60,31,8` in
+`devtools/quick_board.py` steps every such label through those readings; `LEVITY_THERMAL_FPS` (30) is how often lava moves.

@@ -37,23 +37,26 @@ def _extent(root: QGraphicsItem) -> QRectF:
 	return rect
 
 
-def _paintOrder(root: QGraphicsItem) -> Iterator[QGraphicsItem]:
+def _paintOrder(root: QGraphicsItem, skip=()) -> Iterator[QGraphicsItem]:
 	"""`root` and every descendant, in the order the scene paints them: an item, then its children by `z`
 
 	`childItems()` is already in stacking order, and a stable sort by `zValue()` keeps that order among equals,
 	which is how Qt orders siblings too. The tree is walked rather than the scene index so an item outside the
 	scene rectangle is still found.
 	"""
+	if root in skip:
+		return
 	yield root
 	for child in sorted(root.childItems(), key=lambda item: item.zValue()):
-		yield from _paintOrder(child)
+		yield from _paintOrder(child, skip)
 
 
-def renderSubtree(root: QGraphicsItem, scale: float) -> Optional[Tuple[QPixmap, QRectF]]:
+def renderSubtree(root: QGraphicsItem, scale: float, skip=()) -> Optional[Tuple[QPixmap, QRectF]]:
 	"""Paint `root` and its visible descendants into a pixmap with `scale` device pixels per unit of `root`.
 
 	Returns the pixmap (its device pixel ratio set to `scale`) and the rectangle it covers in `root`'s coordinates,
 	or None when the subtree cannot be drawn faithfully this way (an effect, nothing to draw, too large).
+	The items in `skip`, and all in them, are left out.
 	"""
 	scene = root.scene()
 	if scene is None or not root.isVisible():
@@ -61,7 +64,7 @@ def renderSubtree(root: QGraphicsItem, scale: float) -> Optional[Tuple[QPixmap, 
 	local = _extent(root)
 	if local.isEmpty() or local.width() * local.height() * scale * scale > MAX_PIXELS:
 		return None
-	items = list(_paintOrder(root))
+	items = list(_paintOrder(root, skip))
 	for item in items:
 		effect = item.graphicsEffect()
 		if effect is not None and effect.isEnabled() and item.isVisible():

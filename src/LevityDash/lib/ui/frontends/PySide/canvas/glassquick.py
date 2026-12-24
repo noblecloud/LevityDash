@@ -186,6 +186,7 @@ class QuickGlassLayer(QObject):
 		if self.quick.rootContext().contextProperty('layerRows') is None:
 			self.layerRows = _Rows(('id', 'lx', 'ly', 'lw', 'lh', 'lopacity', 'source', 'clipx', 'clipy', 'clipw', 'cliph'))
 			self.quick.rootContext().setContextProperty('layerRows', self.layerRows)
+			self.quick.rootContext().setContextProperty('thermalRows', _Rows(('id',)))
 		self.quick.setResizeMode(QQuickView.ResizeMode.SizeRootObjectToView)
 		self.quick.setSource(QUrl.fromLocalFile(str(QML / self.qmlFile)))
 		self.root = self.quick.rootObject()
@@ -407,7 +408,7 @@ class QuickGlassLayer(QObject):
 				opacity = effect.target.effectiveOpacity()
 				if effect.target in self.extraTargets():
 					own = box   # a goo text's pictures reach past its own rect
-					opacity = 1.0   # the text itself is faded out while its goo pictures (which ignore that) are the letters
+					opacity = 1.0 if getattr(effect.target, '_gooInk', False) else opacity   # the text itself is faded out while its goo pictures (which ignore that) are the letters
 				clip = self.clipOf(effect.target, box.intersected(own))   # the card's own rect: a mini graph's strip is 3x wider than its card
 				out.append({'id': effect.name, 'fx': box.x(), 'fy': box.y(), 'fw': rec[3], 'fh': rec[4], 'fopacity': opacity, 'source': f'image://faces/{effect.name}/{rec[0]}',
 					'clipx': clip.x(), 'clipy': clip.y(), 'clipw': max(0.0, clip.width()), 'cliph': max(0.0, clip.height())})

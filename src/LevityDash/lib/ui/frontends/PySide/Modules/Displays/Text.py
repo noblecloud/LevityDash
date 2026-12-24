@@ -631,6 +631,9 @@ class Text(QGraphicsPathItem):
 
 	_textEffect = None
 	_effectLayers = ()
+	#: `lava-ice` (`lib/ui/lava_ice.py`): the Quick board draws a hot or freezing reading as lava or ice.
+	_lavaIce = None
+
 	#: A goo picture is the silhouette: the item stops painting its own glyphs (`_applyInk`) and the picture takes
 	#: this ink, so no sharp letter can show beside or through a soft goo edge.
 	_gooInk = False

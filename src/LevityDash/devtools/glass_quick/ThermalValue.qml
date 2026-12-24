@@ -1,0 +1,76 @@
+// One temperature as lava or ice on the Quick board (canvas/quickthermal.py). Loads the pictures of a new number off the GUI thread behind the one
+// on show, and only then fades it in, so a new reading neither blinks nor holds up a frame. It draws over everything of the label, whatever is behind.
+import QtQuick
+import "../lava_quick"
+
+Item {
+	id: value
+	property Item groundItem: null
+	property point origin: Qt.point(x, y)   // where this item is on `groundItem`
+	property real clock: 0
+	property var made: null                 // {look, folder, props, hang}, or null for nothing
+	property real floor: 1.7
+	property real inner: 0                  // light the ice gives off itself
+	Behavior on inner { NumberAnimation { duration: 3000 } }
+	property int front: -1                  // which of the two holds the number on show
+	signal shown(bool there)
+
+	onMadeChanged: take()
+	Component.onCompleted: take()
+
+	function take() {
+		if (!made) {
+			first.made = second.made = null
+			if (front >= 0) { front = -1; shown(false) }
+			return
+		}
+		var now = front === 0 ? first : front === 1 ? second : null
+		var back = front === 0 ? second : first
+		if (now && now.made && now.made.folder === made.folder) { back.made = null; return }   // back to the number on show before the new one was up
+		if (!back.made || back.made.folder !== made.folder) back.made = made
+	}
+	function up(index) {
+		if (front === index) return
+		var first_ = front < 0
+		front = index
+		if (first_) shown(true)
+	}
+
+	component Slot: Loader {
+		id: slot
+		property int index: 0
+		property var made: null
+		readonly property bool ready: item !== null && item.ready
+		anchors.fill: parent
+		z: value.front === index ? 1 : 0
+		opacity: value.front === index ? 1 : 0
+		visible: opacity > 0
+		sourceComponent: made === null ? null : made.look === "ice" ? ice : lava
+		onReadyChanged: if (ready) value.up(index)
+		Behavior on opacity {
+			enabled: value.front === slot.index   // the new one fades in over the old, which goes when it is covered
+			NumberAnimation { duration: 500; easing.type: Easing.InOutQuad; onRunningChanged: if (!running) value.settle() }
+		}
+		Component {
+			id: lava
+			Lava {
+				groundItem: value.groundItem; origin: value.origin; background: true
+				baked: slot.made.folder; hang: Qt.vector4d(...slot.made.hang); clock: value.clock; floor: value.floor
+			}
+		}
+		Component {
+			id: ice
+			Ice {
+				groundItem: value.groundItem; origin: value.origin; background: true
+				baked: slot.made.folder; inner: value.inner
+				powder: slot.made.props.powder; rim: slot.made.props.rim; wet: slot.made.props.wet; bevel: slot.made.props.bevel
+			}
+		}
+	}
+	function settle() {
+		var old = front === 0 ? second : first
+		if (front >= 0 && made && (front === 0 ? first : second).made.folder === made.folder) old.made = null
+	}
+	Slot { id: first; index: 0 }
+	Slot { id: second; index: 1 }
+}

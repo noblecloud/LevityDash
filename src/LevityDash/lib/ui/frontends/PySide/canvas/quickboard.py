@@ -27,6 +27,7 @@ from PySide6.QtQuick import QQuickImageProvider, QQuickView
 from PySide6.QtWidgets import QApplication, QGraphicsEffect, QGraphicsItem, QGraphicsPathItem
 
 from .glassquick import QuickGlassLayer, _Capture, _Rows
+from .quickthermal import ThermalValues
 
 __all__ = ['QuickBoard', 'enabled']
 
@@ -378,6 +379,8 @@ class QuickBoard(QuickGlassLayer):
 		self.quick.sceneGraphInitialized.connect(self._sgReady)
 		self.quick.sceneGraphError.connect(lambda err, msg: self.sgErrors.append(f'{err}: {msg}'))
 		self.root.setProperty('opaque', True)
+		self.root.setProperty('thermalFps', max(1.0, float(os.environ.get('LEVITY_THERMAL_FPS') or 30)))
+		self.root.thermalShown.connect(self.thermal.shown)
 		self.root.setProperty('curveText', os.environ.get('LEVITY_QUICK_BOARD_SHAPE', 'geometry') == 'curve')
 		view.scene().changed.connect(self.sceneChanged)
 		self._frames = 0
@@ -545,6 +548,8 @@ class QuickBoard(QuickGlassLayer):
 		self.layerProvider = _Tiles()
 		view.engine().addImageProvider('layers', self.layerProvider)
 		view.rootContext().setContextProperty('layerRows', self.layerRows)
+		self.thermal = ThermalValues(self)
+		view.rootContext().setContextProperty('thermalRows', self.thermal.rows)
 		return view
 
 	@staticmethod
@@ -804,7 +809,7 @@ class QuickBoard(QuickGlassLayer):
 			self._gooScans = scans + 1
 			from LevityDash.lib.ui.frontends.PySide.Modules.Displays.Text import Text
 			self._gooItems = [i for i in self.view.scene().items() if isinstance(i, Text) and getattr(i, '_gooInk', False)]
-		return self.__dict__.get('_gooItems', [])
+		return self.__dict__.get('_gooItems', []) + [i for i in self.thermal.targets() if not i._gooInk]
 
 	def _remember(self, block: QRect) -> None:
 		t0 = time.perf_counter()
@@ -1461,7 +1466,7 @@ class QuickBoard(QuickGlassLayer):
 		for e in effects:
 			e.setEnabled(False)
 		try:
-			return renderSubtree(card, scale)
+			return renderSubtree(card, scale, skip=[e.target for e in effects if self.thermal.hides(e.target)])   # those numbers are Quick's
 		finally:
 			for e, dirty in state:
 				e.setEnabled(True)
@@ -1542,7 +1547,8 @@ class QuickBoard(QuickGlassLayer):
 		for box in self._boxes:
 			region = region.united(QRegion(box))
 		self._boxRegion = region
-		return out
+		hidden = {e.name for e in self._effects.values() if self.thermal.hides(e.target)}
+		return [f for f in out if f['id'] not in hidden]   # lava and ice stand there instead
 
 	def sync(self) -> None:
 		started = time.perf_counter()
@@ -1581,6 +1587,7 @@ class QuickBoard(QuickGlassLayer):
 		except Exception:  # noqa: BLE001
 			_Log.stack('sync: base layer raised')
 			raise
+		self.thermal.sync()
 		_Log.limited('sync', f'sync ok: cards {len(self.cardRows.rows)} faces {len(self._faces)}', 20)
 
 	def slideMoving(self) -> bool:
@@ -1612,6 +1619,7 @@ class QuickBoard(QuickGlassLayer):
 
 	def close(self) -> None:
 		_Log.write('close')
+		self.thermal.close()
 		for item in list(self._text):
 			try:
 				item.setFlag(_NO_CONTENTS, False)

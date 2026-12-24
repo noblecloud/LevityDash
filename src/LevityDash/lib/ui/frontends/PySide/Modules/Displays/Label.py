@@ -22,6 +22,7 @@ from LevityDash.lib.ui.frontends.PySide.Modules.Menus import EditableLabelContex
 from LevityDash.lib.ui.frontends.PySide.utils import addRect, DebugPaint
 from LevityDash.lib.ui.Geometry import Alignment, AlignmentFlag, Geometry, parseSize, Position, Size, Margins
 from LevityDash.lib.ui.fill_gradient import decodeFillGradient, FillGradient
+from LevityDash.lib.ui.lava_ice import decode as decodeLavaIce, LavaIce
 from LevityDash.lib.ui.font_axes import decodeFontAxes, FontAxes
 from LevityDash.lib.ui.text_effect import TextEffect
 from LevityDash.lib.ui.value_change import ChangeSpec, parse as parseChange
@@ -587,6 +588,25 @@ class Label(Panel, ColorMixin, tag='label'):
 	@fillGradient.encode
 	def fillGradient(value: FillGradient | None):
 		return None if value is None else dict(value.spec)
+
+	@StateProperty(key='lava-ice', default=None, allowNone=True)
+	def lavaIce(self) -> LavaIce | None:
+		"""Opt-in, for a temperature: glowing lava when it is hot and clear ice when it freezes, `lava-ice: true` or
+		`{lava-from: 90°F, ice-until: 28°F}`. Drawn by the Quick board; anywhere else, and between the two, the label
+		looks as it always does (see `lib/ui/lava_ice.py`)."""
+		return self.textBox._lavaIce
+
+	@lavaIce.setter
+	def lavaIce(self, value: LavaIce | None):
+		self.textBox._lavaIce = value
+
+	@lavaIce.decode
+	def lavaIce(self, value) -> LavaIce | None:
+		return decodeLavaIce(value)
+
+	@lavaIce.encode
+	def lavaIce(value: LavaIce | None):
+		return None if value is None else value.encode()
 
 	@StateProperty(key='tracking', default=0.0, dependencies={'geometry', 'text'})
 	def tracking(self) -> float:
