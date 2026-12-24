@@ -62,7 +62,7 @@ def main() -> int:
 	p.add_argument('--amount', type=float, default=0.6)
 	p.add_argument('--snow', type=float, default=0.0)
 	p.add_argument('--wind', type=float, default=0.25)
-	p.add_argument('--shutter', type=float, default=0.0, help='motion blur on the snow, seconds')
+	p.add_argument('--shutter', type=float, help='motion blur on the snow, seconds (without it, the wind decides)')
 	p.add_argument('--heft', type=float, default=0.5, help='what kind of rain: 0 drizzle, 0.5 steady, 1 storm drops')
 	p.add_argument('--dry', type=float, default=0.35, help='0 wet snow, fat clumps .. 1 dry snow, smaller and looser')
 	p.add_argument('--sky', choices=list(LIGHT), default='overcast')
@@ -97,10 +97,12 @@ def main() -> int:
 	root = view.rootObject()
 	colour, night = LIGHT[args.sky]
 	for name, value in (('skySource', QUrl.fromLocalFile(str(sky)).toString()), ('skyColor', QColor(colour)), ('night', night),
-	                    ('amount', args.amount), ('snow', args.snow), ('wind', args.wind), ('dry', args.dry), ('heft', args.heft), ('shutter', args.shutter), ('quality', args.quality),
+	                    ('amount', args.amount), ('snow', args.snow), ('wind', args.wind), ('dry', args.dry), ('heft', args.heft), ('quality', args.quality),
 	                    ('ice', args.ice), ('rain', args.rain), ('keep', not args.no_keep),
 	                    ('freeze', -1.0 if args.bench else args.time), ('everyFrame', args.bench)):
 		root.setProperty(name, value)
+	if args.shutter is not None:
+		root.setProperty('shutter', args.shutter)
 	view.resize(w, h)
 	view.show()
 
@@ -126,10 +128,12 @@ def main() -> int:
 	if args.bench:
 		stamps = []
 		view.frameSwapped.connect(lambda: stamps.append(time.perf_counter()))
-		for label, amount, snow, heft in (('none', 0.0, 0.0, 0.5), ('drizzle', 0.35, 0.0, 0.0), ('steady rain', 0.6, 0.0, 0.5), ('storm', 1.0, 0.0, 1.0), ('heavy snow', 1.0, 1.0, 0.5)):
+		for label, amount, snow, heft, wind in (('none', 0.0, 0.0, 0.5, 0.25), ('drizzle', 0.35, 0.0, 0.0, 0.25), ('steady rain', 0.6, 0.0, 0.5, 0.25), ('storm', 1.0, 0.0, 1.0, 0.25),
+		                                        ('heavy snow', 1.0, 1.0, 0.5, 0.25), ('blizzard', 1.0, 1.0, 0.5, 1.0)):
 			root.setProperty('amount', amount)
 			root.setProperty('snow', snow)
 			root.setProperty('heft', heft)
+			root.setProperty('wind', wind)
 			pump(1.0)
 			stamps.clear()
 			pump(args.bench_seconds)
