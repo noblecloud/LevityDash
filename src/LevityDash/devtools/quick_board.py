@@ -18,6 +18,8 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from _seed import seedEnvironment
 
+if '--scenario' not in sys.argv[1:] and not os.environ.get('LEVITYDASH_FIXTURE'):
+	sys.argv += ['--scenario', 'live-week']   # the real week (12-22 to 01-07): a half-empty board makes every number wrong; the clock is not frozen
 seedEnvironment()
 if sys.platform != 'darwin':
 	os.environ.setdefault('QSG_RHI_BACKEND', 'opengl')   # xvfb + llvmpipe; macOS keeps Metal
@@ -730,7 +732,7 @@ def main() -> int:
 	p.add_argument('out')
 	p.add_argument('--levity')
 	p.add_argument('--seed')
-	p.add_argument('--scenario')
+	p.add_argument('--scenario', default='live-week', help='fixture scenario (default live-week: the real week, covers 12-22 to 01-07)')
 	p.add_argument('--size', default='1440x900')
 	p.add_argument('--seconds', type=float, default=4.0)
 	p.add_argument('--out-json')
