@@ -112,7 +112,7 @@ class _Log:
 		"""Writes the first ``limit`` lines of a kind, then every 100th, so a busy event cannot fill the disk."""
 		n = cls._budget[key] = cls._budget.get(key, 0) + 1
 		if n <= limit or n % 100 == 0:
-			cls.write(f'{text} (#{n})')
+			cls.write(f'{text() if callable(text) else text} (#{n})')   # (a callable is made only for a line that is written: `stats` walks a thumbnail)
 
 	@classmethod
 	def stack(cls, label: str) -> None:
@@ -246,7 +246,7 @@ class _FaceCapture(_Capture):
 				return   # drawn again with the same pixels: no new revision, no upload
 			self._last = image
 			if _Log.on():
-				_Log.limited('face', f'face {self.name} {_Log.stats(image)} at {shifted.x()},{shifted.y()}', 120)
+				_Log.limited('face', lambda: f'face {self.name} {_Log.stats(image)} at {shifted.x()},{shifted.y()}', 120)
 			layer.totals['faces_captured'] += 1
 			per = layer.__dict__.setdefault('perCard', {})
 			label = self.label()
@@ -1216,7 +1216,7 @@ class QuickBoard(QuickGlassLayer):
 				if spent > 150 and _Log.on():
 					_Log.limited('slow-block', f'slow block {spent:.0f} ms {block.getRect()} at dpr {ratio:g}', 40)
 				if _Log.on():
-					_Log.limited('cluster', f'block {block.getRect()} {_Log.stats(image)}', 150)
+					_Log.limited('cluster', lambda: f'block {block.getRect()} {_Log.stats(image)}', 150)
 				self._stats['painted'] += 1
 				self.totals['tiles_painted'] += 1
 				image.setDevicePixelRatio(1.0)
@@ -1248,7 +1248,7 @@ class QuickBoard(QuickGlassLayer):
 						tile.end()
 						piece.setDevicePixelRatio(ratio)
 						if _Log.on():
-							_Log.limited('tile', f'tile {tx}_{ty} rev {(old[0] + 1) if old else 1} part {w}x{h} {_Log.stats(piece)}', 200)
+							_Log.limited('tile', lambda: f'tile {tx}_{ty} rev {(old[0] + 1) if old else 1} part {w}x{h} {_Log.stats(piece)}', 200)
 						self._stats['uploaded'] += 1
 						self.totals['tiles_uploaded'] += 1
 						self.totals['tile_bytes'] += piece.sizeInBytes()

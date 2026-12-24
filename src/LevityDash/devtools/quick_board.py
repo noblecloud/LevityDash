@@ -870,6 +870,8 @@ def main() -> int:
 			os._exit(3)
 		sys.excepthook = strict
 	window = app.main_window
+	STARTUP['boot_s'] = round(time.perf_counter() - STARTED, 1)   # the process start to a dashboard built, plugins started and 4 s settled
+	STARTUP['texts_after_boot'] = _textCounts(window.view.scene())
 	from LevityDash.lib.ui.frontends.PySide.canvas import quickboard
 	out = Path(args.out)
 	out.mkdir(parents=True, exist_ok=True)
