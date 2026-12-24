@@ -1,0 +1,14 @@
+# live-week with 21 C added to the temperatures on the clear, cold first day: a hot, dry, sunny day built from real
+# hours (sun, cloud, wind and the daily rhythm are the real ones). Render with:
+#   --scenario live-heat --freeze-time 2026-12-22T15:00:00   (about 36 C, 97 F, clear)
+name: live-heat
+description: The clear first day of live-week at 97 F, a heat day. Dew point and soil temperatures follow.
+extends: live-week
+keys:
+  environment.temperature.temperature: {scale: 1, offset: 21}
+  environment.temperature.feelsLike: {offset: 24}
+  environment.temperature.dewpoint: {offset: 10}
+  environment.soil.temperature.temperature: {offset: 8}
+  environment.soil.temperature.6cm: {offset: 8}
+  environment.soil.temperature.18cm: {offset: 6}
+  environment.soil.temperature.54cm: {offset: 4}
