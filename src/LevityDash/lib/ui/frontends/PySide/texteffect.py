@@ -33,9 +33,11 @@ __all__ = ['TextEffectLayer', 'refreshAll']
 REFRESH_MS = 60_000
 #: A rebuilt look waits until the light has turned this many degrees.
 TURN_DEGREES = 4.0
-#: Layers a soft shadow is made of (the core and the wider, fainter ones around it).
-SHADOW_LAYERS = 9   # the readable halo's strokes
-SHADOW_STEPS = (2, 4, 8)   # strokes per layer of a stacked shadow, near to far: the far layer is the widest, so it needs the most to stay smooth
+#: Strokes a `readable` halo is made of (the core and the wider, fainter ones around it).
+SHADOW_LAYERS = 9
+#: How dark a `shadow` of strength 1 is, before the light's own strength. It goes with the square root of the strength,
+#: because the blur thins a faint shadow out of sight long before a strong one: at 0.2 it still lifts a number off the sky.
+SHADOW_DARK = 0.75
 #: Copies a 3D extrusion is swept from.
 EXTRUDE_STEPS = 6
 #: Nested strips a soft bevel is made of.
@@ -53,6 +55,8 @@ LIGHT_TINT = 0.35
 SKY_MIX = 0.25
 #: A look is rebuilt when the light's colour has moved this far (0-1 per channel), or a shadow's softness this much.
 TINT_STEP, SOFTEN_STEP = 0.04, 0.08
+#: A shadow is made again once the sun has moved its far layer this many pixels.
+SHADOW_STEP_PX = 1.0
 #: A hovering goo moves once it has travelled this many device pixels.
 HOVER_STEP_PX = 0.25
 
@@ -289,23 +293,23 @@ def _unit(dx: float, dy: float) -> tuple[float, float]:
 	return dx / n, dy / n
 
 
-def _stackedCast(blurred, blob, sx: int, sy: int, radius: float = 1.0):
-	"""A goo's cast shadow as the stack of `lib/shadowstack.py`: three blurs of the blob, each shifted by its share of
-	the offset (1/16, 1/4, all) and summed by weight. Give ``blurred`` (a (3, H, W) array from the bake, any dtype, each layer
-	blurred but not shifted), or ``blob`` and ``radius`` to blur here."""
+def _stackedCast(blurred, sx: int, sy: int):
+	"""A goo's cast shadow from the blurred copies of its blob (one per layer of `lib/shadowstack.py`, not yet moved):
+	each is moved by its share of (sx, sy) and laid over the others."""
+	import numpy as np
+	through = None
+	for one, layer in zip(blurred, shadowstack.stack(sx, sy, 0.0)):
+		one = _shift2d(one, round(layer.dx), round(layer.dy))
+		one = 1.0 - one.astype(np.float32) * (layer.weight / 255 if one.dtype == np.uint8 else layer.weight)
+		through = one if through is None else through * one
+	return np.clip(1.0 - through, 0.0, 1.0)
+
+
+def _castBlurs(blob, radius: float):
+	"""The blurred copies of a blob `_stackedCast` takes; ``radius`` is the far layer's, in pixels."""
 	import numpy as np
 	from LevityDash.lib.ui.raised import _blur
-	total = None
-	for i, layer in enumerate(shadowstack.LAYERS):
-		x, y = round(sx * layer.scale), round(sy * layer.scale)
-		if blurred is not None:
-			one = _shift2d(blurred[i], x, y)
-			if one.dtype == np.uint8:
-				one = one.astype(np.float32) / 255
-		else:
-			one = _blur(_shift2d(blob, x, y), max(1.0, radius * layer.scale))
-		total = one * layer.weight if total is None else total + one * layer.weight
-	return total
+	return np.stack([_blur(blob, max(1.0, layer.blur)) for layer in shadowstack.stack(0, 0, radius)])
 
 
 def _blankPixmap():
@@ -319,14 +323,7 @@ def _blankPixmap():
 
 def _shift2d(a, sx: int, sy: int):
 	"""`a` moved by (sx, sy) with zero fill: the raster twin of `path.translated`."""
-	import numpy as np
-	out = np.zeros_like(a)
-	h, w = a.shape[:2]
-	xs0, xs1 = max(0, sx), min(w, w + sx)
-	ys0, ys1 = max(0, sy), min(h, h + sy)
-	if xs1 > xs0 and ys1 > ys0:
-		out[ys0:ys1, xs0:xs1] = a[ys0 - sy:ys1 - sy, xs0 - sx:xs1 - sx]
-	return out
+	return shadowstack.shift(a, sx, sy)
 
 
 #: `LEVITY_ASYNC_GOO=0` builds a still goo on the GUI thread again.
@@ -807,25 +804,42 @@ class TextEffectLayer:
 			path = path.united(stroker.createStroke(path))
 		return path
 
+	def _shadowBlur(self, light: lightlib.Light, h: float) -> float:
+		"""The far layer's blur radius for this light, in the text's units."""
+		return self.effect.softness * h * lightlib.soften(light) * shadowstack.SPREAD
+
 	def _build_shadow(self, path: QPainterPath, h: float, light: lightlib.Light) -> None:
-		"""Three layers (`lib/shadowstack.py`): a tight one, a middle one and a far one, each its own offset and blur,
-		each built of a few strokes of growing width so the blur is cached geometry and not a live filter."""
-		effect = self.effect
-		colour = _colour(effect.color, QColor(0, 0, 0))
-		strength = lightlib.shadowStrength(light)
-		for layer, steps in zip(shadowstack.LAYERS, SHADOW_STEPS):
-			scale = layer.scale
-			soft = effect.softness * h * lightlib.soften(light) * scale * shadowstack.SOFTEN
-			each = 0.55 * effect.strength * shadowstack.STRENGTH * layer.weight / steps
-			for k in range(steps):
-				stroke = QColor(colour)
-				stroke.setAlphaF(min(1.0, each))
-				pen = None
-				if k:
-					pen = QPen(stroke, 2 * soft * k / (steps - 1))
-					pen.setJoinStyle(Qt.PenJoinStyle.RoundJoin)
-				child = self._child(path, QBrush(stroke), pen, -1.0, self._offset(light, h, scale), strength)
-				child._stackScale = scale
+		"""The three layers of `lib/shadowstack.py`, baked into one picture (`lib/ui/shadows.py`) behind the letters. The
+		light's own strength is the item's opacity, so a fading light costs nothing."""
+		from PySide6.QtGui import QPixmap
+		from PySide6.QtWidgets import QGraphicsPixmapItem
+		from LevityDash.lib.ui import shadows
+		if path.isEmpty() or h <= 0:
+			return
+		effect, scale = self.effect, self._viewScale()
+		offset = self._offset(light, h)
+		layers = shadowstack.stack(offset.x(), offset.y(), self._shadowBlur(light, h))
+		image, box = shadows.stackImage(path, layers, scale, _colour(effect.color, QColor(0, 0, 0)), min(1.0, SHADOW_DARK * math.sqrt(max(0.0, effect.strength))))
+		child = QGraphicsPixmapItem(QPixmap.fromImage(image), self.item)
+		child.setTransformationMode(Qt.TransformationMode.SmoothTransformation)
+		child.setFlag(QGraphicsItem.GraphicsItemFlag.ItemStacksBehindParent, True)
+		child.setZValue(-1.0)
+		child.setAcceptedMouseButtons(Qt.MouseButton.NoButton)
+		child.setAcceptHoverEvents(False)
+		child.setPos(box.topLeft())
+		child.setScale(box.width() / image.width())
+		child.setOpacity(lightlib.shadowStrength(light))
+		self.children.append(child)
+		self._shadowAt = (offset, scale)
+
+	_shadowAt: tuple = (QPointF(0, 0), 1.0)   # the far layer's offset the shadow was built for, and device pixels per unit
+
+	def _viewScale(self) -> float:
+		"""Device pixels per unit of the text's own coordinates."""
+		if (scene := self.item.scene()) is not None and scene.views():
+			t = self.item.deviceTransform(scene.views()[0].viewportTransform())
+			return math.hypot(t.m11(), t.m12()) or 1.0
+		return 1.0
 
 	_halo: tuple = ('light', 0.0, 0.0)   # (tone, ink mix, halo) the `readable` look was built for
 
@@ -873,11 +887,12 @@ class TextEffectLayer:
 		if mix > 0:
 			self._child(path, QBrush(QColor(255, 255, 255) if tone == 'light' else QColor(0, 0, 0)), None, 0.5, None, min(1.0, mix * effect.strength))
 
-	def _offset(self, light: lightlib.Light, h: float, scale: float = 1.0) -> QPointF:
-		"""Where a shadow sits: away from the light, longer as the sun gets lower (`lib/light.reach`). ``scale`` is the
-		share of the full reach a stacked layer has."""
+	def _offset(self, light: lightlib.Light, h: float) -> QPointF:
+		"""Where a shadow's far layer lies: away from the light, longer as the sun gets lower (`lib/light.reach`)."""
 		dx, dy = _unit(*self._lean(light))
-		reach = self.effect.depth * h * lightlib.reach(light) * scale * (shadowstack.REACH if self.effect.style == 'shadow' else 1.0)
+		reach = self.effect.depth * h * lightlib.reach(light)
+		if self.effect.style == 'shadow':
+			reach *= shadowstack.REACH
 		return QPointF(dx * reach, dy * reach)
 
 	def _toward(self, light: lightlib.Light, h: float) -> QPointF:
@@ -1061,8 +1076,8 @@ class TextEffectLayer:
 			shadowLight = self._lightFor(shadow)
 			offset = self._offset(shadowLight, h)
 			self.effect = saved
-			soft = shadow.softness * lightlib.soften(shadowLight)
-			reach = max(abs(offset.x()), abs(offset.y())) + soft * h * 2.5 * shadowstack.SOFTEN
+			soft = shadow.softness * lightlib.soften(shadowLight) * shadowstack.SPREAD
+			reach = max(abs(offset.x()), abs(offset.y())) + soft * h * shadowstack.EXTENT
 		grow = effect.gooReach + (effect.gooMerge + effect.gooRound + effect.erode if effect.model == 'field' else 0.0) + effect.blur
 		thermal = self._thermal if (self._thermal is not None and self._thermal.overlay and extra is None and maxPixels is None) else None
 		pad = max(grow * h * 2.0 + effect.wobble * h, reach, 0.12 * h)
@@ -1122,7 +1137,6 @@ class TextEffectLayer:
 		is not already read, so a change animation can make its frames on a worker thread. `blob` is the finished
 		shape, or a `_gooBake` of it, lit from its normal map."""
 		import numpy as np
-		from LevityDash.lib.ui.raised import _blur
 		effect, bevel, shadow, ink, px = ctx.effect, ctx.bevel, ctx.shadow, ctx.ink, ctx.px
 		if not isinstance(blob, np.ndarray):
 			return self._gooLit(ctx, blob, split)
@@ -1144,7 +1158,7 @@ class TextEffectLayer:
 		cast = None
 		if shadow is not None:
 			sx, sy = round(ctx.offset.x() * ctx.scale * ctx.ss), round(ctx.offset.y() * ctx.scale * ctx.ss)
-			cast = _stackedCast(None, blob, sx, sy, max(1.0, ctx.soft * px * shadowstack.SOFTEN))
+			cast = _stackedCast(_castBlurs(blob, ctx.soft * px), sx, sy)
 		body, ground = self._gooCompose(ctx, rgb, blob, cast, split)
 		return body, ground
 
@@ -1191,7 +1205,6 @@ class TextEffectLayer:
 		bevel's strips, a flat ink): `_gooArrays` then lights the plain blob as before."""
 		import numpy as np
 		from types import SimpleNamespace
-		from LevityDash.lib.ui.raised import _blur
 		effect, bevel, shadow, px = ctx.effect, ctx.bevel, ctx.shadow, ctx.px
 		surface = bevel is not None and effect.shading == 'surface' or effect.gloss > 0 or effect.rim > 0 or effect.core is not None
 		if ctx.thermal is not None or not surface or (effect.core is not None and effect.coreAmount > 0) or not LUT_SHADING:
@@ -1207,7 +1220,7 @@ class TextEffectLayer:
 			iy = np.rint((np.clip(ny, -1, 1) * 0.5 + 0.5) * (n - 1)).astype(np.uint16)
 			index = iy * n + ix
 		# one blur per layer of the stack, not yet shifted: the sun moves them, the blur does not
-		cast = np.stack([_blur(blob, max(1.0, ctx.soft * px * l.scale * shadowstack.SOFTEN)) for l in shadowstack.LAYERS]) if shadow is not None else None
+		cast = _castBlurs(blob, ctx.soft * px) if shadow is not None else None
 		return SimpleNamespace(blob=blob, index=index, cast=cast)
 
 	def _gooLitTable(self, ctx):
@@ -1244,7 +1257,7 @@ class TextEffectLayer:
 			finally:
 				self.effect = saved
 			sx, sy = round(offset.x() * ctx.scale * ctx.ss), round(offset.y() * ctx.scale * ctx.ss)
-			cast = _stackedCast(baked.cast, None, sx, sy)
+			cast = _stackedCast(baked.cast, sx, sy)
 		blob = baked.blob
 		if blob.dtype == np.uint8:   # kept in 8 bits (`_bake_orbit`)
 			blob = blob.astype(np.float32) / 255
@@ -1856,9 +1869,12 @@ class TextEffectLayer:
 		softer = abs(key[3] - built[3]) >= SOFTEN_STEP
 		if effect.style == 'shadow' and not softer:
 			h = item.path().boundingRect().height()
+			offset, (was, scale) = self._offset(light, h), self._shadowAt
+			if math.hypot(offset.x() - was.x(), offset.y() - was.y()) * scale >= SHADOW_STEP_PX:
+				self.rebuild()   # far enough to see: a big number every few minutes, a caption hardly ever
+				return
 			for child in self.children:
 				if isValid(child):
-					child.setPos(self._offset(light, h, getattr(child, '_stackScale', 1.0)))   # the length follows the sun's height, so it moves every minute
 					child.setOpacity(lightlib.shadowStrength(light))
 			return
 		turned = math.hypot(key[0] - built[0], key[1] - built[1]) >= TURN_DEGREES

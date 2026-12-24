@@ -130,7 +130,7 @@ def test_plain_text_has_no_effect_children(dashboard, sandbox):
 	assert label.textBox._effectLayers == () and label.textBox._textEffect is None
 
 
-@pytest.mark.parametrize('style, count', [('shadow', 14), ('emboss', 2), ('deboss', 2), ('bevel', 12), ('extrude', 1), ('goo', 1)])
+@pytest.mark.parametrize('style, count', [('shadow', 1), ('emboss', 2), ('deboss', 2), ('bevel', 12), ('extrude', 1), ('goo', 1)])
 def test_each_style_builds_children_behind_or_over_the_text(dashboard, sandbox, style, count):
 	lightlib.override(lightlib.Light(100, 35, 1, 'sun'))
 	label = labelIn(sandbox, '72°', **{'text-effect': style})
@@ -142,16 +142,22 @@ def test_each_style_builds_children_behind_or_over_the_text(dashboard, sandbox, 
 		assert all(c.zValue() < 0 for c in effectChildren(box))
 
 
-def test_shadow_moves_with_the_sun_without_rebuilding(dashboard, sandbox):
+def _middle(child):
+	return child.mapRectToParent(child.boundingRect()).center()
+
+
+def test_shadow_moves_with_the_sun(dashboard, sandbox):
 	lightlib.override(lightlib.Light(90, 30, 1, 'sun'))
 	label = labelIn(sandbox, '72°', **{'text-effect': 'shadow'})
 	box = label.textBox
-	children = list(effectChildren(box))
-	morning = children[0].pos()
+	text = box.path().boundingRect().center().x()
+	assert _middle(effectChildren(box)[0]).x() > text
+	before = effectChildren(box)
+	box._effectLayers[0].refresh()
+	assert effectChildren(box) == before        # the sun has not moved: the same picture stays
 	lightlib.override(lightlib.Light(270, 30, 1, 'sun'))
 	box._effectLayers[0].refresh()
-	assert effectChildren(box) == children       # the same items, moved
-	assert children[0].pos().x() < 0 < morning.x()
+	assert len(effectChildren(box)) == 1 and _middle(effectChildren(box)[0]).x() < text
 
 
 def test_shadow_fades_when_the_light_goes(dashboard, sandbox):
@@ -455,13 +461,15 @@ def test_a_low_sun_throws_a_longer_softer_shadow(dashboard, sandbox):
 	lightlib.override(lightlib.Light(180, 60, 1, 'sun'))
 	label = labelIn(sandbox, '72°', **{'text-effect': 'shadow'})
 	layer = label.textBox._effectLayers[0]
-	high = layer.children[0].pos()
-	highPen = layer.children[-1].pen().widthF()
+	text = layer.item.path().boundingRect()
+
+	def drop():
+		return _middle(layer.children[0]).y() - text.center().y(), layer.children[0].sceneBoundingRect().width()
+	high, narrow = drop()
 	lightlib.override(lightlib.Light(180, 6, 1, 'sun'))
-	layer.refresh()                                  # softer by a step: built again
-	low = layer.children[0].pos()
-	assert math.hypot(low.x(), low.y()) > 2 * math.hypot(high.x(), high.y())
-	assert layer.children[-1].pen().widthF() > 1.5 * highPen
+	layer.refresh()
+	low, wide = drop()
+	assert low > 1.5 * high and wide > narrow
 
 
 def test_a_bevel_takes_the_colour_of_a_low_sun(dashboard, sandbox):

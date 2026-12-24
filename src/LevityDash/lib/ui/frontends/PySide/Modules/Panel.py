@@ -27,6 +27,7 @@ from PySide6.QtWidgets import (
 	QApplication, QFileDialog, QGraphicsItem, QGraphicsItemGroup, QGraphicsPathItem, QGraphicsSceneDragDropEvent,
 	QGraphicsSceneMouseEvent, QStyleOptionGraphicsItem
 )
+from shiboken6 import isValid
 from rich.repr import auto
 
 from LevityDash.lib.config import userConfig
@@ -310,6 +311,29 @@ class Border(QGraphicsPathItem, Stateful, tag=...):
 		if raised:
 			self._paintRaised(painter)
 
+	def _neighbours(self, rect: QRectF) -> list[tuple[tuple, QPainterPath]]:
+		"""The cards beside this one, which its shadow must not fall on because they lie on the same ground: (where, outline)
+		of each near enough to be reached, from this card's top left."""
+		from LevityDash.lib.ui import raised as raisedFaces
+		holder = self.parent.parentItem()
+		if holder is None:
+			return []
+		reach = raisedFaces.shadowMargin(rect.width(), rect.height(), self._raisedStyle)
+		near, found = rect.adjusted(-reach, -reach, reach, reach), []
+		for panel in holder.childItems():
+			other = getattr(panel, '_border', None) if panel is not self.parent else None
+			if not isinstance(other, Border) or not other.isVisible() or other.edges != LocationFlag.Edges:
+				continue
+			if getattr(other, '_fill', None) is None and not other._glassed():
+				continue
+			shape = self.mapFromItem(other, other.path())
+			box = shape.boundingRect()
+			if box.intersects(near):
+				shape.translate(-rect.topLeft())
+				at = (box.left() - rect.left(), box.top() - rect.top(), box.width(), box.height(), other.radius_px(other.path().boundingRect()))
+				found.append((tuple(round(x, 1) for x in at), shape))
+		return found
+
 	def _paintShadow(self, painter) -> None:
 		"""A soft shadow under the card, cached as one image (see `lib/ui/raised.py`)."""
 		style = self._raisedStyle
@@ -325,17 +349,21 @@ class Border(QGraphicsPathItem, Stateful, tag=...):
 		except facinglib.FacingError:
 			bearing = None
 		sun = raisedFaces.shadowKey(light, bearing)   # the stack leans away from the sun and stretches as it sinks
-		key = (rect.width(), rect.height(), scale, style, self.radius_px(rect), self.corners, sun)
+		others = self._neighbours(rect)
+		key = (rect.width(), rect.height(), scale, style, self.radius_px(rect), self.corners, sun, tuple(at for at, _ in others))
 		cache = getattr(self, '_shadow', None)
 		if cache is None or cache[0] != key:
-			image, margin = raisedFaces.shadowImage(rect.width(), rect.height(), self.radius_px(rect), style, scale, self.corners, sun)
-			cache = self._shadow = (key, image, margin)
+			image, bounds = raisedFaces.shadowImage(rect.width(), rect.height(), self.radius_px(rect), style, scale, self.corners, sun, [shape for _, shape in others])
+			if cache is not None:
+				QTimer.singleShot(0, lambda: isValid(self) and self.update())   # this repaint may cover only part of the card: show the new shadow whole
+			cache = self._shadow = (key, image, bounds)
 		strength = lightlib.shadowStrength(light)
 		if strength <= 0:
 			return
 		painter.save()
 		painter.setOpacity(painter.opacity()*min(1.0, strength))
-		painter.drawImage(rect.topLeft() - QPointF(cache[2], cache[2]), cache[1])
+		painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
+		painter.drawImage(cache[2].translated(rect.topLeft()), cache[1])
 		painter.restore()
 
 	def _paintRaised(self, painter) -> None:

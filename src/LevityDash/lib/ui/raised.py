@@ -2,14 +2,16 @@
 
 The look cards had before macOS Big Sur: light comes from above, so the top of a card is a little lighter, a bright line
 runs just inside the top edge, a dark hairline outlines it and a soft shadow sits below. Every size is a share of the
-card's shorter side, so it looks the same on any display. The shadow is one cached image; the rest is a few strokes.
+card's shorter side, so it looks the same on any display. The shadow (three soft layers, thrown by the sun) is one cached image; the rest is a few strokes.
 """
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass
 from typing import Any
 
 import numpy as np
+from LevityDash.lib import shadowstack
 from LevityDash.lib.ui import corners as corner
 from PySide6.QtCore import QRectF, Qt
 from PySide6.QtGui import QColor, QImage, QLinearGradient, QPainter, QPainterPath, QPen
@@ -83,64 +85,46 @@ def _blurNumpy(a: np.ndarray, radius: float) -> np.ndarray:
 	return a
 
 
-#: The most a card's shadow can stretch and soften with a low sun (`lib/light.reach` tops out at 1.6, and `soften` is held here).
-MAX_REACH, MAX_SOFT = 1.6, 2.6
+#: The most a low or hidden sun stretches (`lib/light.reach`) and softens (`lib/light.soften`) a card's shadow.
+MAX_REACH, MAX_SOFT = 1.6, 2.0
+
+
+def shadowKey(light=None, facing: float = None) -> tuple[float, float, float]:
+	"""How the light throws a card's shadow: (degrees on the screen, clockwise from the right; reach; softness), in steps
+	coarse enough that a card's shadow is built again only a few times a day. No light: straight down."""
+	if light is None:
+		return 90.0, 1.0, 1.0
+	from LevityDash.lib import light as lightlib
+	dx, dy = lightlib.lean(light, facing)
+	return (round(math.degrees(math.atan2(dy, dx))/5)*5.0, round(min(MAX_REACH, lightlib.reach(light)), 1),
+	        round(min(MAX_SOFT, lightlib.soften(light))*5)/5)
+
+
+def _shadowLayers(width: float, height: float, style: Raised, key: tuple) -> tuple:
+	angle, reach, soft = key
+	short = min(width, height)
+	far = style.shadowOffset*short*reach*shadowstack.REACH
+	return shadowstack.stack(math.cos(math.radians(angle))*far, math.sin(math.radians(angle))*far, style.shadowBlur*short*soft)
 
 
 def shadowMargin(width: float, height: float, style: Raised) -> float:
-	"""How far the shadow can reach past the card, in scene units: the worst case, so the card's bounds never change with the sun."""
-	short = min(width, height)
-	return (style.shadowBlur*2*MAX_SOFT + style.shadowOffset*MAX_REACH)*short
+	"""How far the shadow can ever reach past the card, in scene units, so the card's bounds do not change with the sun."""
+	return (style.shadowBlur*MAX_SOFT*shadowstack.EXTENT + style.shadowOffset*MAX_REACH*shadowstack.REACH)*min(width, height)
 
 
-def shadowKey(light=None, facing=None) -> tuple:
-	"""What a built shadow depends on, in steps coarse enough that it is rebuilt a few times a day: the direction (15 degrees),
-	the reach (0.1) and the softness (0.25). No light is the plain shadow straight down."""
-	if light is None:
-		return (0, 1.0, 1.0, 0.0)
-	import math
-	from LevityDash.lib import light as lightlib
-	dx, dy = lightlib.lean(light, facing)
-	angle = round(math.degrees(math.atan2(dy, dx))/15)*15
-	reach = round(min(MAX_REACH, lightlib.reach(light))/0.1)*0.1
-	soft = round(min(MAX_SOFT, lightlib.soften(light))/0.25)*0.25
-	return (angle, round(reach, 2), round(soft, 2), 1.0)
-
-
-def shadowImage(width: float, height: float, radius: float, style: Raised, scale: float = 1.0, corners: str = 'squircle', key: tuple = None) -> tuple[QImage, float]:
-	"""The shadow as an image the size of the card plus a margin, and that margin in scene units. Draw it at the card's top left minus the margin.
-
-	It is a stack of three layers (`lib/shadowstack.py`): a tight one, a middle one and a far one, each its own offset and blur, in one image.
-	``key`` is :func:`shadowKey` (the sun's direction, reach and softness); without it the shadow falls straight down. The image is black at
-	full strength; draw it with the light's `shadowStrength` as opacity."""
-	import math
-	from LevityDash.lib import shadowstack
-	short = min(width, height)
-	margin = shadowMargin(width, height, style)
-	angle, reach, soft, _ = key or (90, 1.0, 1.0, 0.0)
-	dirx, diry = math.cos(math.radians(angle)), math.sin(math.radians(angle))
-	w, h = max(1, round((width + 2*margin)*scale)), max(1, round((height + 2*margin)*scale))
-	total = np.zeros((h, w), np.float32)
-	for layer in shadowstack.LAYERS:
-		mask = QImage(w, h, QImage.Format_Alpha8)
-		mask.fill(0)
-		painter = QPainter(mask)
-		painter.setRenderHint(QPainter.Antialiasing)
-		painter.setPen(Qt.NoPen)
-		painter.setBrush(QColor(255, 255, 255))
-		shape = QPainterPath()
-		drop = style.shadowOffset*short*reach*layer.scale
-		corner.addCard(shape, QRectF((margin + dirx*drop)*scale, (margin + diry*drop)*scale, width*scale, height*scale), radius*scale, corners)
-		painter.drawPath(shape)
-		painter.end()
-		raw = np.frombuffer(mask.constBits(), np.uint8).reshape(h, mask.bytesPerLine())[:, :w].astype(np.float32)/255
-		total += np.clip(_blur(raw, max(1.0, style.shadowBlur*short*soft*layer.scale*scale)), 0, 1)*layer.weight
-	alpha = np.ascontiguousarray((np.clip(total, 0, 1)*min(1.0, style.shadow*shadowstack.STRENGTH*0.8)*255 + .5).astype(np.uint8))
-	rgba = np.zeros((h, w, 4), np.uint8)
-	rgba[..., 3] = alpha                      # black, premultiplied: colour stays 0
-	image = QImage(rgba.data, w, h, w*4, QImage.Format_RGBA8888_Premultiplied).copy()
-	image.setDevicePixelRatio(scale)
-	return image, margin
+def shadowImage(width: float, height: float, radius: float, style: Raised, scale: float = 1.0, corners: str = 'squircle', key: tuple = None, others: list = ()) -> tuple[QImage, QRectF]:
+	"""The card's shadow at full light, and the rectangle to draw it in, for a card whose top left is (0, 0): the three
+	layers of `lib/shadowstack.py` in one picture. ``key`` is :func:`shadowKey`. Nothing is drawn under the card itself, so a
+	see-through card is not darkened by its own shadow, nor on the outlines in ``others``, the cards beside it."""
+	from LevityDash.lib.ui import shadows
+	shape = QPainterPath()
+	corner.addCard(shape, QRectF(0, 0, width, height), radius, corners)
+	image, bounds = shadows.stackImage(shape, _shadowLayers(width, height, style, key or shadowKey()), scale, strength=style.shadow)
+	inside, seam = QPainterPath(), 1.0/scale      # under the card's edge by a pixel, or the sky shows through the seam
+	corner.addCard(inside, QRectF(seam, seam, width - 2*seam, height - 2*seam), max(0.0, radius - seam), corners)
+	for shape in (inside, *others):
+		shadows.knockOut(image, bounds, shape)
+	return image, bounds
 
 
 def paintFace(painter: QPainter, rect: QRectF, radius: float, style: Raised, corners: str = 'squircle') -> None:
