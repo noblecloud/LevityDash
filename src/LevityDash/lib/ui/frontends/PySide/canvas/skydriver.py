@@ -54,10 +54,9 @@ import os
 import re
 import pathlib
 import time
-from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 
-from PySide6.QtCore import QCoreApplication, QEvent, QRectF, Qt, QTimer, Signal
+from PySide6.QtCore import QCoreApplication, QEvent, QRectF, Qt, QTimer
 from PySide6.QtGui import QImage, QPainter, QPixmap
 from PySide6.QtOpenGLWidgets import QOpenGLWidget
 
@@ -151,8 +150,6 @@ class _Body:
 class CloudSkyDriver(SkySource):
 	"""See the module docstring. `view` is the `LevitySceneView` whose scene's background this sky is."""
 
-	_thinned = Signal(object, object)  # (picture, timings) from the thinning worker
-
 	paintsBackground = True
 	frameId = 0
 
@@ -200,9 +197,6 @@ class CloudSkyDriver(SkySource):
 		self._trailTimer.timeout.connect(self._trailTick)
 		self._textBoxes, self._textAt = None, 0.0
 		self._textVeil = None  # what `cloud-clear-text` lays over the clouds (`textclearing.py`)
-		self._thinning = False  # a thinning job is on the worker (`_thinWork`)
-		self._pool = ThreadPoolExecutor(1, 'sky-thin')
-		self._thinned.connect(self._thinnedDone, Qt.ConnectionType.QueuedConnection)
 		self._deviceSky = None  # (key, pixmap): the picture scaled to the window's device size, for a raster viewport (see `paintSky`)
 		self._trailGpu = 0.0  # seconds a trail frame takes on the engine (render + readback), smoothed: spaces the next trail frames
 		self._trailPaintCost = 0.0  # seconds the repaint after the last trail frame took (`_observePaint`): spaces the next trail frames
@@ -497,37 +491,8 @@ class CloudSkyDriver(SkySource):
 			return
 		self._framesDone += 1
 		if self.o.get('cloud-clear-text', 0.0) > 0:
-			style = self.o.get('cloud-clear-style', 'patch')
-			if style != 'patch' and not self._thinning:
-				# the thinning is a few dozen ms of numpy (a few hundred on a slow Mac): done on a worker, the picture shown when it lands
-				with _step('find labels'):
-					boxes = self._findLabels(scene)
-				self._thinning = True
-				self._pool.submit(self._thinWork, scene.sceneRect(), image, ground, style, min(1.0, self.o['cloud-clear-text']), boxes, timings)
-				return
-			if style == 'patch':
-				with _step('clear text'):
-					self._clearText(scene, image, ground)
-		self._skyShow(scene, image, timings)
-
-	def _thinWork(self, area, image, ground, style, strength, boxes, timings):
-		"""On the worker: thin the cloud behind the labels (the mask is kept between pictures; only one job runs at a time)."""
-		try:
-			self._textVeil = thinCloud(area, image, ground, strength, style, self._textVeil, boxes)
-		except Exception as error:  # a picture without the thinning is better than none
-			log.warning(f'cloud-clear-style {style}: {error!r}; showing the picture as it is')
-		self._thinned.emit(image, timings)
-
-	def _thinnedDone(self, image, timings):
-		"""The thinned picture, back on the GUI thread."""
-		self._thinning = False
-		scene = self.view.scene()
-		if self._broken or scene is None or self._skyIsOff():
-			return
-		self._skyShow(scene, image, timings)
-
-	def _skyShow(self, scene, image, timings):
-		"""Show a finished (and, if asked for, cleared) cloud picture."""
+			with _step('clear text'):
+				self._clearText(scene, image, ground)
 		self._picture = image
 		self.openSky = timings.get('openSky')
 		with _step('picture to pixmap'):
@@ -544,17 +509,12 @@ class CloudSkyDriver(SkySource):
 		if self._fresh:
 			self._soon.start(0)
 
-	def _findLabels(self, scene):
-		"""Where the board's labels are. Most of the work of `cloud-clear-text` is this walk over every item, so it is done
+	def _clearText(self, scene, image, ground):
+		"""Quieter clouds behind the board's labels, in `image` itself. Finding the labels is most of the work (a walk over every item), so it is done
 		every `TEXT_EVERY` seconds, and on each of the first pictures, while the board is still being laid out."""
 		now = time.monotonic()
 		if self._textBoxes is None or self._framesDone < 6 or now >= self._textAt:
 			self._textBoxes, self._textAt = textBoxes(scene), now + TEXT_EVERY
-		return self._textBoxes
-
-	def _clearText(self, scene, image, ground):
-		"""Quieter clouds behind the board's labels, in `image` itself (the patch style; the thinning styles run on a worker)."""
-		self._findLabels(scene)
 		style, strength = self.o.get('cloud-clear-style', 'patch'), min(1.0, self.o['cloud-clear-text'])
 		if style == 'patch':
 			self._textVeil = clearText(scene, image, ground, strength, self._textVeil, self._textBoxes)

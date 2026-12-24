@@ -436,25 +436,3 @@ def test_trail_frames_are_paced_by_the_engine_time_they_cost(driver, monkeypatch
 	sky._trailAt = time.monotonic() - (sky.MAX_TRAIL_GAP + 0.1)
 	sky._trailTick()
 	assert len(asked) == 3
-
-
-def test_the_thinning_style_runs_on_a_worker_and_shows_the_picture_when_it_lands(driver, monkeypatch):
-	import threading
-	import numpy as np
-	from PySide6.QtGui import QImage
-	sky, scene = driver
-	_gl_only(sky)
-	sky.o['cloud-clear-text'], sky.o['cloud-clear-style'] = 1.0, 'drift'
-	seen = {}
-
-	def thin(area, image, ground, strength, style, kept, boxes):
-		seen['thread'] = threading.current_thread()
-		seen['style'] = style
-		return kept
-
-	monkeypatch.setattr('LevityDash.lib.ui.frontends.PySide.canvas.skydriver.thinCloud', thin)
-	monkeypatch.setattr('LevityDash.lib.ui.frontends.PySide.canvas.skydriver.textBoxes', lambda scene: [])
-	assert _frame(sky)
-	assert _settle(lambda: sky.frameId == 1), 'the picture is shown once the worker is done'
-	assert seen['style'] == 'drift' and seen['thread'] is not threading.main_thread()
-	assert not sky._thinning
