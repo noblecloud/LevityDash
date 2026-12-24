@@ -1311,7 +1311,7 @@ class SunShadow(SoftShadow):
 		# sun a tight one. Fixed at 60 it only ever read as an even halo, which is why the old shadow looked harsh.
 		self.setBlurRadius(max(18.0, min(90.0, reach * 2.4)))
 		color = QColor(0, 0, 0)
-		color.setAlphaF(min(0.7, 0.45 * max(0.25, light.strength) * (1.0 - 0.88 * lightlib.overcast() if light.body != 'fixed' else 1.0)))
+		color.setAlphaF(min(0.85, 0.45 * 1.5 * max(0.25, light.strength) * (1.0 - 0.88 * lightlib.overcast() if light.body != 'fixed' else 1.0)))
 		self.setColor(color)
 
 	def draw(self, painter) -> None:

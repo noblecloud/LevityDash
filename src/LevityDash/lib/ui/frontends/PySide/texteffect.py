@@ -35,7 +35,7 @@ REFRESH_MS = 60_000
 TURN_DEGREES = 4.0
 #: Layers a soft shadow is made of (the core and the wider, fainter ones around it).
 SHADOW_LAYERS = 9   # the readable halo's strokes
-SHADOW_STEPS = (2, 4, 6)   # strokes per layer of a stacked shadow, near to far: the far layer is the widest, so it needs the most to stay smooth
+SHADOW_STEPS = (2, 4, 8)   # strokes per layer of a stacked shadow, near to far: the far layer is the widest, so it needs the most to stay smooth
 #: Copies a 3D extrusion is swept from.
 EXTRUDE_STEPS = 6
 #: Nested strips a soft bevel is made of.
@@ -806,8 +806,8 @@ class TextEffectLayer:
 		strength = lightlib.shadowStrength(light)
 		for layer, steps in zip(shadowstack.LAYERS, SHADOW_STEPS):
 			scale = layer.scale
-			soft = effect.softness * h * lightlib.soften(light) * scale
-			each = 0.55 * effect.strength * 1.9 * layer.weight / steps
+			soft = effect.softness * h * lightlib.soften(light) * scale * shadowstack.SOFTEN
+			each = 0.55 * effect.strength * shadowstack.STRENGTH * layer.weight / steps
 			for k in range(steps):
 				stroke = QColor(colour)
 				stroke.setAlphaF(min(1.0, each))
@@ -868,7 +868,7 @@ class TextEffectLayer:
 		"""Where a shadow sits: away from the light, longer as the sun gets lower (`lib/light.reach`). ``scale`` is the
 		share of the full reach a stacked layer has."""
 		dx, dy = _unit(*self._lean(light))
-		reach = self.effect.depth * h * lightlib.reach(light) * scale
+		reach = self.effect.depth * h * lightlib.reach(light) * scale * (shadowstack.REACH if self.effect.style == 'shadow' else 1.0)
 		return QPointF(dx * reach, dy * reach)
 
 	def _toward(self, light: lightlib.Light, h: float) -> QPointF:
@@ -1053,7 +1053,7 @@ class TextEffectLayer:
 			offset = self._offset(shadowLight, h)
 			self.effect = saved
 			soft = shadow.softness * lightlib.soften(shadowLight)
-			reach = max(abs(offset.x()), abs(offset.y())) + soft * h * 2.5
+			reach = max(abs(offset.x()), abs(offset.y())) + soft * h * 2.5 * shadowstack.SOFTEN
 		grow = effect.gooReach + (effect.gooMerge + effect.gooRound + effect.erode if effect.model == 'field' else 0.0) + effect.blur
 		thermal = self._thermal if (self._thermal is not None and self._thermal.overlay and extra is None and maxPixels is None) else None
 		pad = max(grow * h * 2.0 + effect.wobble * h, reach, 0.12 * h)
@@ -1135,7 +1135,7 @@ class TextEffectLayer:
 		cast = None
 		if shadow is not None:
 			sx, sy = round(ctx.offset.x() * ctx.scale * ctx.ss), round(ctx.offset.y() * ctx.scale * ctx.ss)
-			cast = _stackedCast(None, blob, sx, sy, max(1.0, ctx.soft * px))
+			cast = _stackedCast(None, blob, sx, sy, max(1.0, ctx.soft * px * shadowstack.SOFTEN))
 		body, ground = self._gooCompose(ctx, rgb, blob, cast, split)
 		return body, ground
 
@@ -1198,7 +1198,7 @@ class TextEffectLayer:
 			iy = np.rint((np.clip(ny, -1, 1) * 0.5 + 0.5) * (n - 1)).astype(np.uint16)
 			index = iy * n + ix
 		# one blur per layer of the stack, not yet shifted: the sun moves them, the blur does not
-		cast = np.stack([_blur(blob, max(1.0, ctx.soft * px * l.scale)) for l in shadowstack.LAYERS]) if shadow is not None else None
+		cast = np.stack([_blur(blob, max(1.0, ctx.soft * px * l.scale * shadowstack.SOFTEN)) for l in shadowstack.LAYERS]) if shadow is not None else None
 		return SimpleNamespace(blob=blob, index=index, cast=cast)
 
 	def _gooLitTable(self, ctx):

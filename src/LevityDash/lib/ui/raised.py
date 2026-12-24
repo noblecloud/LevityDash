@@ -135,7 +135,7 @@ def shadowImage(width: float, height: float, radius: float, style: Raised, scale
 		painter.end()
 		raw = np.frombuffer(mask.constBits(), np.uint8).reshape(h, mask.bytesPerLine())[:, :w].astype(np.float32)/255
 		total += np.clip(_blur(raw, max(1.0, style.shadowBlur*short*soft*layer.scale*scale)), 0, 1)*layer.weight
-	alpha = np.ascontiguousarray((np.clip(total, 0, 1)*style.shadow*255 + .5).astype(np.uint8))
+	alpha = np.ascontiguousarray((np.clip(total, 0, 1)*min(1.0, style.shadow*shadowstack.STRENGTH*0.8)*255 + .5).astype(np.uint8))
 	rgba = np.zeros((h, w, 4), np.uint8)
 	rgba[..., 3] = alpha                      # black, premultiplied: colour stays 0
 	image = QImage(rgba.data, w, h, w*4, QImage.Format_RGBA8888_Premultiplied).copy()

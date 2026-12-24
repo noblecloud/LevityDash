@@ -19,6 +19,12 @@ __all__ = ['Layer', 'LAYERS', 'LAYER_COUNT', 'layers', 'dark']
 #: Shares of the far layer: how much of the full offset and of the full blur each layer has (1/16, 1/4, 1).
 SCALES = (1 / 16, 1 / 4, 1.0)
 LAYER_COUNT = len(SCALES)
+#: The post's far layer blurs twice as wide as it is far (32 over 16); the text effects' `softness` is a tighter default,
+#: so the stack widens it, and it darkens the stack so several light layers still lift a number off a bright sky.
+SOFTEN = 2.0
+STRENGTH = 3.2
+#: How much further the far layer falls than the effect's `depth` says (the single shadow it replaces sat at `depth`).
+REACH = 1.5
 #: How much of the shadow's darkness each layer carries (equal, the post's three 6% layers).
 WEIGHTS = (1 / 3, 1 / 3, 1 / 3)
 

@@ -130,7 +130,7 @@ def test_plain_text_has_no_effect_children(dashboard, sandbox):
 	assert label.textBox._effectLayers == () and label.textBox._textEffect is None
 
 
-@pytest.mark.parametrize('style, count', [('shadow', 12), ('emboss', 2), ('deboss', 2), ('bevel', 12), ('extrude', 1), ('goo', 1)])
+@pytest.mark.parametrize('style, count', [('shadow', 14), ('emboss', 2), ('deboss', 2), ('bevel', 12), ('extrude', 1), ('goo', 1)])
 def test_each_style_builds_children_behind_or_over_the_text(dashboard, sandbox, style, count):
 	lightlib.override(lightlib.Light(100, 35, 1, 'sun'))
 	label = labelIn(sandbox, '72°', **{'text-effect': style})
