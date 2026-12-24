@@ -201,7 +201,9 @@ class Band(Panel, tag='band'):
 
 	@property
 	def pinned(self) -> List[Panel]:
-		return [child for child in self._pinned if self._present(child)]
+		# in the order of the board file, whichever locked first, so the same cards always stand in the same places
+		order = {child: index for index, child in enumerate(self.choices)}
+		return sorted((child for child in self._pinned if self._present(child)), key=lambda child: order.get(child, len(order)))
 
 	def childConditionChanged(self, child: Panel) -> None:
 		"""An item's `when:` or `sticky:` changed: it leaves or joins the ring, and the others close up around it."""
