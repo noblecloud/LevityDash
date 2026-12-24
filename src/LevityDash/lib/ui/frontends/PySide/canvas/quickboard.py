@@ -48,8 +48,8 @@ def _paintsNothing(item) -> bool:
 	"""An item that is not shown (or fully clear) draws nothing: a hover area over a card is not an overlay that reaches the tiles, so a
 	change under it need not repaint them (lev: every nodule frame did, ~1.5 tiles)."""
 	try:
-		return not item.isVisible() or item.opacity() <= 0.0
-	except RuntimeError:
+		return not QGraphicsItem.isVisible(item) or QGraphicsItem.opacity(item) <= 0.0   # (some items have a Python `opacity` of their own)
+	except (RuntimeError, TypeError):
 		return True
 
 
