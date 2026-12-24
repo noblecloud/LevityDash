@@ -340,6 +340,7 @@ _ORBIT_BORN = time.monotonic()
 #: Seconds after the app starts before a colon window is baked: the start-up has the CPU first.
 ORBIT_LIGHT_STEP = float(_os.environ.get('LEVITY_ORBIT_LIGHT_STEP', '0.1'))   # the light that re-lights every nodule picture moves in steps this big (was 0.03: a relight every couple of minutes at low sun)
 ORBIT_DUTY = float(_os.environ.get('LEVITY_ORBIT_DUTY', '0.25'))   # the lighting thread rests so that it is busy at most this share of the time
+ORBIT_SIGNATURE_REACH = float(_os.environ.get('LEVITY_ORBIT_SIGNATURE_REACH', '0.8'))   # share of a window's half size inside which a changed outline makes the set again (the ones digit's edge is in the rest, and changed every minute)
 ORBIT_BAKE_DUTY = float(_os.environ.get('LEVITY_ORBIT_BAKE_DUTY', '0.4'))   # the first bake is busy at most this share of the time (it was back to back: a core for ~10 minutes on lev)
 _ORBIT_LOG = bool(_os.environ.get('LEVITY_ORBIT_LOG'))
 
@@ -389,9 +390,29 @@ def orbitStatus(layer) -> list:
 	return [] if made is None else [p.status() for p in made.patches if p is not None]
 
 
+class _Signature(list):
+	"""The points of `_orbitSignature`, and how far from the dot they were taken (`reach`)."""
+	reach: float = 0.0
+
+
 def _sameSignature(a, b, tolerance: float = 1.0) -> bool:
-	"""Whether two `_orbitSignature`s are the same outline near a dot (to a pixel or so: the colon moves with the digits)."""
-	return len(a) == len(b) and all(i == j and abs(x - u) <= tolerance and abs(y - v) <= tolerance for (i, x, y), (j, u, v) in zip(a, b))
+	"""Whether two `_orbitSignature`s are the same outline near a dot (to a pixel or so: the colon moves with the digits). The points
+	are matched by place, not by their number in the path: a digit of another width or shape elsewhere in the string moves the numbering
+	of everything after it. A point that has no partner but lies at the very edge of the reach is not a difference: the colon moves a
+	pixel or two with the digits and an outline crosses that edge back and forth (lev run 35: a 150 and a 180 frame set made again at
+	most minutes, though nothing inside the window had changed)."""
+	edge = max(getattr(a, 'reach', 0.0), getattr(b, 'reach', 0.0))
+	slack = 3.0 * tolerance if edge else -1.0
+	free = [(u, v) for _, u, v in b]
+	for _, x, y in a:
+		for n, (u, v) in enumerate(free):
+			if abs(x - u) <= tolerance and abs(y - v) <= tolerance:
+				del free[n]
+				break
+		else:
+			if max(abs(x), abs(y)) < edge - slack:
+				return False
+	return all(max(abs(u), abs(v)) >= edge - slack for u, v in free)
 
 
 def _orbitDelta(body, base):
@@ -1342,9 +1363,11 @@ class TextEffectLayer:
 		reach = radius + 0.25 * nodule if effect.orbitRadius is None else max(0.0, effect.orbitRadius) * radius   # centre to centre: the nodule overlaps its dot, so it reads as a bump on it
 		grow = effect.gooReach + (effect.gooMerge + effect.gooRound + effect.erode if effect.model == 'field' else 0.0) + effect.blur
 		span = reach + nodule + max(2.0 * grow * h, 0.06 * h)   # how far from a dot's centre a nodule can change anything
-		key = (round(radius, 1), round(h, 1), effect.orbit, effect.orbitTop, effect.orbitBottom, effect.orbitRadius)
+		key = (round(radius, 1), round(math.log(max(h, 1e-6)) / 0.06), effect.orbit, effect.orbitTop, effect.orbitBottom, effect.orbitRadius)
 		made = self.__dict__.get('_orbitBake')
 		if made is None or made.key != key or made.effect != effect or made.stack != tuple(self.stack):
+			if _ORBIT_LOG:
+				_orbitLog('orbit sets dropped: ' + ('first' if made is None else ', '.join(n for n, c in (('key', made.key != key), ('effect', made.effect != effect), ('stack', made.stack != tuple(self.stack))) if c) + (f' key {made.key} -> {key}' if made.key != key else '')) + f' text {getattr(self.item, "text", None)!r}')
 			if made is not None:
 				for p in made.patches:
 					if p is not None:
@@ -1363,6 +1386,8 @@ class TextEffectLayer:
 			sig = self._orbitSignature(path, centre, span)
 			old = made.patches[i]
 			if old is None or not _sameSignature(old.sig, sig):
+				if _ORBIT_LOG:
+					_orbitLog(f'dot {i} set made again: ' + ('none yet' if old is None else f'outline near the dot changed: {len(old.sig)} -> {len(sig)} points, first differences {[(a, b) for a, b in zip(old.sig, sig) if a != b][:2]}') + f' text {getattr(self.item, "text", None)!r}')
 				if old is not None:
 					old.stop.set()
 				old = made.patches[i] = self._bake_orbit(path, centre, sig, span, radius, nodule, reach, h, *looks[i])
@@ -1433,8 +1458,9 @@ class TextEffectLayer:
 	@staticmethod
 	def _orbitSignature(path: QPainterPath, centre: QPointF, span: float):
 		"""The points of the outline near a dot, relative to it: what a window made there depends on."""
-		reach = 1.6 * span
-		points = []
+		reach = ORBIT_SIGNATURE_REACH * span   # the part of the window where a neighbour's outline changes what the nodule draws; a digit's far edge only fogs it a little
+		points = _Signature()
+		points.reach = reach
 		for i in range(path.elementCount()):
 			e = path.elementAt(i)
 			dx, dy = e.x - centre.x(), e.y - centre.y()
