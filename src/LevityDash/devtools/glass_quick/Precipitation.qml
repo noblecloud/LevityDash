@@ -1,4 +1,5 @@
-// Rain and snow falling across the whole board, behind the glass cards and the text (shaders/precip.frag).
+// Rain and snow falling across the whole board, behind the glass cards and the text: rain, haze and driven snow in shaders/precip.frag,
+// snowflakes in shaders/flakes.vert and flakes.frag.
 //
 // Put it over the ground picture and under the cards; give it the weather as `amount`, `snow` and `wind` (lib/ui/precipitation.py).
 // At amount 0 nothing exists: no texture, no shader, no clock. While it falls, a frame is drawn at every refresh.
@@ -18,7 +19,7 @@ Item {
 	readonly property real sideways: 3.7 * wind * (1 + 6 * wind * wind)
 	readonly property real speed: Math.hypot(pace, sideways)
 	readonly property real aim: Math.atan2(sideways, pace)      // the way it goes: 0 straight down, + to the right
-	readonly property real swing: Math.pow(Math.max(1, speed / 6), 0.9)      // the faster the air goes by, the quicker they tumble
+	readonly property real swing: Math.pow(Math.max(1, speed / 6), 0.4)      // the faster the air goes by, the quicker they tumble
 	readonly property real gale: { let g = Math.max(0, Math.min(1, (Math.abs(wind) - 0.35) / 0.45)); return g * g * (3 - 2 * g) }
 	property real heft: 0.5                   // what kind of rain: 0 drizzle, 0.5 steady rain, 1 a storm's fat drops
 	property real wind: 0.0                   // -1 blowing to the left .. 1 to the right
@@ -34,9 +35,10 @@ Item {
 	property real fallen: 0.0                 // the same for the snow, along its own way
 	property real swung: 0.0                  // and for their tumbling
 	// Strong wind comes in gusts: the snow surges and slackens. `surged` is the sum of that up to `t`, for a wind that holds.
-	function surge(t) { return 1 + gale * (0.16 * Math.sin(0.53 * t) + 0.12 * Math.sin(1.37 * t + 1) + 0.08 * Math.sin(3.11 * t + 2)) }
-	function surged(t) { return t - gale * (0.16 / 0.53 * Math.cos(0.53 * t) + 0.12 / 1.37 * Math.cos(1.37 * t + 1) + 0.08 / 3.11 * Math.cos(3.11 * t + 2)) }
+	function surge(t) { return 1 + gale * (0.22 * Math.sin(0.53 * t) + 0.15 * Math.sin(1.37 * t + 1) + 0.09 * Math.sin(3.11 * t + 2)) }
+	function surged(t) { return t - gale * (0.22 / 0.53 * Math.cos(0.53 * t) + 0.15 / 1.37 * Math.cos(1.37 * t + 1) + 0.09 / 3.11 * Math.cos(3.11 * t + 2)) }
 	property real lastClock: 0.0
+	readonly property real dip: freeze >= 0 ? 1 : Math.max(0, Math.min(1, clock / 1.5, (600 - clock) / 1.5))
 	onClockChanged: {
 		if (clock < lastClock) {                    // the clock starts over, unseen: see the opacity below
 			carried = 0
@@ -56,6 +58,7 @@ Item {
 		anchors.fill: parent
 		active: root.amount > 0 && root.width > 0 && root.height > 0
 		sourceComponent: Item {
+			clip: true      // flakes are drawn where they are, off the edge too
 			Image {
 				id: atlasImage
 				source: Qt.resolvedUrl("precip_atlas.png")
@@ -66,34 +69,57 @@ Item {
 			ShaderEffect {
 				anchors.fill: parent
 				// Rain is drawn small and scaled up on a dense screen: it is soft and moving, and a quarter of the pixels.
-				layer.enabled: root.quality < 2 && Screen.devicePixelRatio > 1
-				// Snow has edges to see, so it gets half as many again each way; all of them cost lev a third of its frames.
-				readonly property real shrunk: root.snow > 0 ? Math.min(1.5, Screen.devicePixelRatio) : 1
-				property real grain: layer.enabled ? shrunk : Screen.devicePixelRatio
-				layer.textureSize: Qt.size(Math.ceil(width * shrunk), Math.ceil(height * shrunk))
+				// With no rain in it there is only haze, and half of that will do.
+				readonly property real small: root.snow < 1 ? 1 : 0.5
+				layer.enabled: root.quality < 2 && Screen.devicePixelRatio > small
+				layer.textureSize: Qt.size(Math.ceil(width * small), Math.ceil(height * small))
 				layer.smooth: true
 				property variant atlas: atlasImage
 				property vector2d viewSize: Qt.vector2d(width, height)
 				property color color: root.color
 				property real amount: root.amount
 				property real snow: root.snow
-				property real pace: root.speed * root.surge(time)
 				property vector2d aim: Qt.vector2d(Math.cos(root.aim), Math.sin(root.aim))
 				property real gale: root.gale
-				property real swing: root.swing
-				property real swung: root.freeze >= 0 ? root.freeze * root.swing : root.swung
 				property real fallen: root.freeze >= 0 ? root.surged(root.freeze) * root.speed : root.fallen
-				property real dry: root.dry
 				property real heft: root.heft
-				property real shutter: root.shutter
 				property real wind: root.wind
 				property real night: root.night
 				property real quality: root.quality
 				property real seed: root.seed
 				property real drift: root.freeze >= 0 ? root.freeze * root.wind : root.carried
-				opacity: root.freeze >= 0 ? 1 : Math.max(0, Math.min(1, root.clock / 1.5, (600 - root.clock) / 1.5))
+				opacity: root.dip
 				property real time: root.freeze >= 0 ? root.freeze : root.clock
 				fragmentShader: Qt.resolvedUrl("shaders/precip.frag.qsb")
+			}
+			ShaderEffect {
+				id: flakes
+				// At the screen's own pixels: only those under a flake are drawn.
+				anchors.fill: parent
+				visible: root.snow > 0
+				readonly property real side: Math.hypot(width, height) + 360                  // as in flakes.vert
+				// 1.856e-3 px^-2: the flakes of all four depths in the heaviest fall. The mesh cannot have more than 65535 corners.
+				property real count: Math.min(8190, Math.ceil(side * side * 1.856e-3))
+				mesh: GridMesh { resolution: Qt.size(4 * flakes.count - 1, 1) }
+				property variant atlas: atlasImage
+				property vector2d viewSize: Qt.vector2d(width, height)
+				property color color: root.color
+				property vector2d aim: Qt.vector2d(Math.cos(root.aim), Math.sin(root.aim))
+				property real white: root.amount * root.snow
+				property real night: root.night
+				property real quality: root.quality
+				property real seed: root.seed
+				property real dry: root.dry
+				property real gale: root.gale
+				property real pace: root.speed * root.surge(root.freeze >= 0 ? root.freeze : root.clock)
+				property real fallen: root.freeze >= 0 ? root.surged(root.freeze) * root.speed : root.fallen
+				property real swing: root.swing
+				property real swung: root.freeze >= 0 ? root.freeze * root.swing : root.swung
+				property real shutter: root.shutter
+				property real grain: Screen.devicePixelRatio
+				opacity: root.dip
+				vertexShader: Qt.resolvedUrl("shaders/flakes.vert.qsb")
+				fragmentShader: Qt.resolvedUrl("shaders/flakes.frag.qsb")
 			}
 		}
 	}
