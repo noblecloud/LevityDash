@@ -16,7 +16,7 @@ from math import atan2, cos, degrees, radians, sin, tan
 
 import ephem
 
-__all__ = ['brightLimbAngle', 'parallacticAngle', 'brightLimbFromZenith', 'moonIllumination', 'moonPosition']
+__all__ = ['moonPhaseAngle', 'brightLimbAngle', 'parallacticAngle', 'brightLimbFromZenith', 'moonIllumination', 'moonPosition']
 
 
 def _observer(lat: float, lon: float, when: datetime) -> ephem.Observer:
@@ -79,3 +79,14 @@ def moonIllumination(lat: float, lon: float, when: datetime) -> float:
 	"""Fraction of the disc that is lit, 0..1."""
 	_, moon, _ = _sunMoon(lat, lon, when)
 	return float(moon.phase)/100
+
+
+def moonPhaseAngle(when: datetime) -> float:
+	"""The Moon's phase as the angle it stands ahead of the Sun along the ecliptic, degrees [0, 360): 0 new, 90 first
+	quarter, 180 full, 270 last quarter. The lit share is (1 - cos(angle)) / 2, so a drawing that places its terminator
+	from this angle shows the true lit share (the Moon's age as a share of the month does not: the month is uneven)."""
+	if when.tzinfo is not None:
+		when = when.astimezone(timezone.utc)
+	date = when.strftime('%Y/%m/%d %H:%M:%S')
+	moon, sun = ephem.Moon(date), ephem.Sun(date)
+	return degrees(float(ephem.Ecliptic(moon, epoch=date).lon) - float(ephem.Ecliptic(sun, epoch=date).lon))%360
