@@ -1,0 +1,14 @@
+# The live home board, old board vs Quick, in the states it really shows (run by src/LevityDash/devtools/compare_live.py).
+# file: the board to draw (relative to this folder). Times are the ones in docs/design-references/scenarios/live-week.yaml.
+defaults:
+  size: 1440x790
+  settle: 8
+  scale: 1
+  scenario: live-week
+  file: ../../../src/LevityDash/devtools/design-seed/saves/dashboards/default.levity
+boards:
+  live-day: {freeze: '2026-12-22T13:00:00'}
+  live-sunset: {freeze: '2026-12-22T16:28:00'}
+  live-night: {freeze: '2026-12-23T22:30:00'}
+  live-rain: {freeze: '2026-12-24T13:00:00'}
+  live-snow: {freeze: '2026-12-25T14:00:00'}

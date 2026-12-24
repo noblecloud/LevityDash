@@ -209,7 +209,7 @@ def child(args):
 	result = {'board': board, 'frontend': frontend, 'scale': args.scale, 'ok': False}
 	started = time.perf_counter()
 	app, dashboard = boot(
-		seed=None, levity=str(CONFORMANCE / f'{board}.levity'), size=parseSize(args.size), settle=args.settle,
+		seed=None, levity=args.file or str(CONFORMANCE / f'{board}.levity'), size=parseSize(args.size), settle=args.settle,
 		windowed=True, freeze=when,
 	)
 	try:
@@ -399,6 +399,7 @@ def runOne(job):
 		sys.executable, str(Path(__file__).resolve()), str(out), '--one', '--board', board, '--frontend', frontend,
 		'--scenario', scenarioPath(Path(a.manifest).parent, str(cfg['scenario'])), '--size', str(cfg['size']),
 		'--freeze', str(cfg['freeze']), '--settle', str(cfg['settle']), '--scale', str(a.scale),
+		*(['--file', str((Path(a.manifest).parent / str(cfg['file'])).resolve())] if cfg.get('file') else []),
 	]
 	if a.writeRef.get(board) == frontend:
 		cmd.append('--write-ref')
@@ -481,6 +482,7 @@ def main():
 	ap.add_argument('--timeout', type=int, default=300)
 	ap.add_argument('--one', action='store_true', help=argparse.SUPPRESS)
 	ap.add_argument('--board', help=argparse.SUPPRESS)
+	ap.add_argument('--file', help=argparse.SUPPRESS)
 	ap.add_argument('--frontend', help=argparse.SUPPRESS)
 	ap.add_argument('--scenario', help=argparse.SUPPRESS)
 	ap.add_argument('--size', default='1800x1100', help=argparse.SUPPRESS)
