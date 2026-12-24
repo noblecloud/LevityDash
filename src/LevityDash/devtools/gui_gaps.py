@@ -2,7 +2,7 @@
 the GUI thread's stack whenever a tick is overdue. `begin()` before a step, `report()` after it.
 
 A late tick is not always a freeze: while Qt Quick animates, its frames can crowd the timer out. With the Quick window given, each gap also says how many
-frames were shown in it and how long the picture stood still at most."""
+frames were shown in it and the longest wait for one."""
 from __future__ import annotations
 
 import collections
@@ -55,6 +55,7 @@ class Gaps:
 		"""Forgets what came before, the caller's own work included."""
 		self.gaps.clear()
 		self.stalls.clear()
+		self.frames.clear()
 		if self._window is not None and self._joined is None:
 			from PySide6.QtCore import Qt
 			self._joined = self._window.frameSwapped.connect(lambda: self.frames.append(time.perf_counter()), Qt.ConnectionType.DirectConnection)
@@ -77,10 +78,11 @@ class Gaps:
 		for when, late, stacks, others in sorted((s for s in list(self.stalls) if s[1] >= self.over), key=lambda s: -s[1])[:count]:
 			line = f'  gap {late:.0f} ms at +{when - self.start:.2f} s, {sum(stacks.values())} looks'   # few looks: something held Python's lock
 			if self.frames:
-				shown = [t for t in list(self.frames) if when - 1 < t]
-				inside = [t for t in shown if when < t < when + late / 1000]
-				around = [t for t in shown if t <= when][-1:] + inside + [t for t in shown if t >= when + late / 1000][:1]
-				line += f', {len(inside)} frames shown in it, longest still {max((b - a for a, b in zip(around, around[1:])), default=0) * 1000:.0f} ms'
+				# counted from the start of the gap: before it nothing may have asked for a frame (ice and plain text stand still)
+				after = when + late / 1000
+				inside = [t for t in list(self.frames) if when < t < after]
+				around = [when, *inside, after]
+				line += f', {len(inside)} frames shown in it, longest wait for one {max(b - a for a, b in zip(around, around[1:])) * 1000:.0f} ms'
 			lines.append(line)
 			total, share, order = sum(stacks.values()), collections.Counter(), {}
 			for stack, times in stacks.items():
