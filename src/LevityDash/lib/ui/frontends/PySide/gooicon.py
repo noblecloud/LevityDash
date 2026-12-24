@@ -255,12 +255,22 @@ def _linear(colour) -> tuple:
 	return tuple(c ** 2.2 for c in QColor(colour).getRgbF()[:3])
 
 
+def _enlarge(a, q: int, size: int):
+	"""`a` with `q` rows for each of its own, the first `size` of them, straight lines between the rows' centres."""
+	import numpy as np
+	at = np.clip((np.arange(size) + .5) / q - .5, 0, a.shape[0] - 1)
+	low = np.minimum(at.astype(int), max(a.shape[0] - 2, 0))
+	high = np.minimum(low + 1, a.shape[0] - 1)
+	part = (at - low).astype(np.float32)[:, None, None]
+	return a[low] * (1 - part) + a[high] * part
+
+
 def paint(ctx, made: IconGoo, ink: QColor):
 	"""The ink of every pixel of a goo picture (`ctx`, texteffect `_gooContext`) as float RGB: each part's own colour, run into
 	its neighbour's over a few hundredths of the text's height, mixed in linear light. Colour varies slowly, so it is made at a
 	quarter of the size. Touches no Qt item: a worker may make it."""
 	import numpy as np
-	from scipy.ndimage import gaussian_filter, zoom
+	from scipy.ndimage import gaussian_filter
 	px = ctx.px
 	q = 4 if px >= 80 else 2 if px >= 40 else 1
 	H, W = -(-ctx.H // q), -(-ctx.W // q)
@@ -283,5 +293,5 @@ def paint(ctx, made: IconGoo, ink: QColor):
 		weight += w
 	rgb = (total / weight[..., None]) ** (1 / 2.2)
 	if q > 1:
-		rgb = zoom(rgb, (q, q, 1), order=1, grid_mode=True, mode='nearest')[:ctx.H, :ctx.W]
+		rgb = _enlarge(_enlarge(rgb, q, ctx.H).transpose(1, 0, 2), q, ctx.W).transpose(1, 0, 2)
 	return np.ascontiguousarray(np.clip(rgb, 0, 1), np.float32)
