@@ -761,7 +761,7 @@ def main() -> int:
 		# readings for every label with `lava-ice`, one after the other: 98,99,60,31,-3 (°F), each on show for LEVITY_LAVA_HOLD seconds (default 4), a picture of each
 		from unitcorn.temperature import Fahrenheit
 		from LevityDash.devtools.gui_gaps import Gaps
-		gaps = Gaps()
+		gaps = Gaps(window=board.quick)
 		for degrees in os.environ['LEVITY_LAVA_TEST'].split(','):
 			gaps.begin()   # after the picture of the number before, which takes half a second to write
 			for item in board.thermal.scan():
@@ -771,8 +771,9 @@ def main() -> int:
 				item.updateTransform(reason='test')
 			pump(app, float(os.environ.get('LEVITY_LAVA_HOLD', '4')))
 			worst, seen = gaps.worst(), gaps.report()
+			gaps.rest()
 			board.quick.grabWindow().save(str(out / f'lava-{degrees}.png'))
-			print('LAVA', degrees, 'up', len(board.thermal.showing), 'of', len(board.thermal.scan()), 'rows', [(r['look'], r['shown'], r['tx'], r['ty'], r['tw']) for r in board.thermal.rows.rows], 'worst gui gaps ms', worst, flush=True)
+			print('LAVA', degrees, 'up', len(board.thermal.showing), 'of', len(board.thermal.scan()), 'rows', [(r['look'], r['shown'], r['tx'], r['ty'], r['tw']) for r in board.thermal.rows.rows], 'bakes left', len(board.thermal.bakery.asked) if board.thermal.bakery else 0, 'worst gui gaps ms', worst, flush=True)
 			if seen:
 				print(seen, flush=True)
 		gaps.close()

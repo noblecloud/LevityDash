@@ -67,6 +67,11 @@ def test_three_digits_stay_inside_the_labels_box():
 	assert 2.0 * box.width() / quickthermal.FIELD_W == pytest.approx(150)
 
 
+def test_one_digit_is_as_tall_as_the_label_when_its_box_has_room():
+	box = quickthermal.place(QRectF(0, 0, 60, 100), (0.8, 1.7), align=0.5, room=300)
+	assert box.height() / quickthermal.FIELD_H * quickthermal.TALL == pytest.approx(100)
+
+
 def test_labels_take_the_key(dashboard):
 	from LevityDash.lib.ui.frontends.PySide.Modules import Panel
 	from LevityDash.lib.ui.frontends.PySide.Modules.Displays.Label import Label

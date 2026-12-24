@@ -36,6 +36,8 @@ LAYER_ROLES = ('id', 'lx', 'ly', 'lw', 'lh', 'lopacity', 'source', 'clipx', 'cli
 TILE_ROLES = ('id', 'tx', 'ty', 'tw', 'th', 'source')
 _STYLE = ('depth', 'dispersion', 'haze', 'tint', 'tintAmount', 'blur', 'zoom', 'shine', 'even', 'lx', 'ly', 'color', 'cr')
 TEXT_ROLES = ('id', 'cx', 'cy', 'cw', 'ch', 'alpha', 'm11', 'm12', 'm21', 'm22', 'dx', 'dy', 'color', 'svg')
+# `scene.items` by bounding box: by shape, the default, it tests the star field's outlines (15000 points each) for 10 ms and more a call
+_BY_BOX = Qt.ItemSelectionMode.IntersectsItemBoundingRect
 _NO_CONTENTS = QGraphicsItem.GraphicsItemFlag.ItemHasNoContents
 SLICE_MS = float(os.environ.get('LEVITY_QUICK_SLICE_MS', '25'))   # the most one sync call spends painting tile blocks before it leaves the rest to the next (0 = never)
 _CLIPS = QGraphicsItem.GraphicsItemFlag.ItemClipsChildrenToShape
@@ -809,22 +811,23 @@ class QuickBoard(QuickGlassLayer):
 		return box
 
 	def extraTargets(self) -> list:
-		"""Goo texts (the melting clock): captured whole like a card, so a tile never holds part of a melt. Rescanned every 3 s."""
-		now = time.monotonic()
-		scans = self.__dict__.get('_gooScans', 0)
-		if now - self.__dict__.get('_gooScan', -9.0) >= (0.5 if scans < 12 else 3.0):   # often at start, while the looks are being applied
-			self._gooScan = now
-			self._gooScans = scans + 1
-			from LevityDash.lib.ui.frontends.PySide.Modules.Displays.Text import Text
-			self._gooItems = [i for i in self.view.scene().items() if isinstance(i, Text) and getattr(i, '_gooInk', False)]
-		return self.__dict__.get('_gooItems', []) + [i for i in self.thermal.targets() if not i._gooInk]
+		"""Goo texts (the melting clock): captured whole like a card, so a tile never holds part of a melt."""
+		from LevityDash.lib.ui.frontends.PySide.Modules.Displays.Text import Text
+		scene, goo = self.view.scene(), []
+		for item in sorted(Text._gooTexts, key=id):
+			try:
+				if item._gooInk and item.scene() is scene:
+					goo.append(item)
+			except RuntimeError:   # deleted
+				Text._gooTexts.discard(item)
+		return goo + [i for i in self.thermal.targets() if not i._gooInk]
 
 	def _remember(self, block: QRect) -> None:
 		t0 = time.perf_counter()
 		bounds = self.__dict__.setdefault('_bounds', {})
 		if len(bounds) > 60000:
 			bounds.clear()
-		for item in self.view.scene().items(self.view.mapToScene(block).boundingRect()):
+		for item in self.view.scene().items(self.view.mapToScene(block).boundingRect(), _BY_BOX):
 			try:
 				if id(item) in bounds or item.flags() & _NO_CONTENTS:
 					continue   # known already (`_markMoved` keeps a moved item's place up to date), or paints nothing itself (a container): what it holds is remembered on its own
@@ -837,7 +840,7 @@ class QuickBoard(QuickGlassLayer):
 		bounds = self.__dict__.get('_bounds')
 		if not bounds or os.environ.get('LEVITY_QUICK_BOARD_NOTRACK'):
 			return
-		for item in self.view.scene().items(rect):
+		for item in self.view.scene().items(rect, _BY_BOX):
 			old = bounds.get(id(item))
 			if old is None:   # (also every item that paints nothing: `_remember` leaves those out)
 				continue
@@ -880,14 +883,16 @@ class QuickBoard(QuickGlassLayer):
 		for effect in self._effects.values():
 			try:
 				box = effect.target.sceneBoundingRect()
-				for item in scene.items(box):
+				for item in scene.items(box, _BY_BOX):
 					if id(item) in seen or item.flags() & _NO_CONTENTS:
 						continue
-					seen.add(id(item))
 					parent = item
 					while parent is not None and id(parent) not in targets:
 						parent = parent.parentItem()
-					if parent is None:
+					if parent is not None:
+						seen.add(id(item))
+					elif item.shape().intersects(item.mapRectFromScene(box)):
+						seen.add(id(item))
 						found.append(item.sceneBoundingRect())
 			except RuntimeError:
 				continue
