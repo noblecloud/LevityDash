@@ -1,0 +1,160 @@
+# "What do I need outside?" One answer from the next 12 hours of forecast, and the numbers behind it.
+# Order: snow (half an inch or more, or any, falling or lying, with temperatures near freezing), rain with wind, rain, heat, cold, cool, else nothing.
+doc: One or two words for what to take outside, from the next 12 hours of forecast
+props:
+  title: {default: Outside · next 12 hours, type: text, doc: The caption on top}
+template:
+  type: group
+  items:
+    - {type: text, text: $title, font: Barlow Condensed, weight: DemiBold, tracking: 0.14, filters: [Upper], color: '#ffffff', alignment: Center, format-hint: HEADING, matchingGroup: {group: global.cap, matchAll: true}, geometry: {x: 5%, y: 9%, width: 90%, height: 5%}}
+    - type: switch
+      geometry: {x: 7%, y: 22%, width: 86%, height: 42%}
+      items:
+        - type: text
+          text: Snow boots
+          when: environment.precipitation.snowDepth >= 0.5 in or (environment.precipitation.showDaily + at(environment.precipitation.showDaily, 1h) + at(environment.precipitation.showDaily, 2h) + at(environment.precipitation.showDaily, 3h) + at(environment.precipitation.showDaily, 4h) + at(environment.precipitation.showDaily, 5h) + at(environment.precipitation.showDaily, 6h) + at(environment.precipitation.showDaily, 7h) + at(environment.precipitation.showDaily, 8h) + at(environment.precipitation.showDaily, 9h) + at(environment.precipitation.showDaily, 10h) + at(environment.precipitation.showDaily, 11h) + at(environment.precipitation.showDaily, 12h)) * 1d >= 0.5 in or ((max(environment.precipitation.showDaily, at(environment.precipitation.showDaily, 1h), at(environment.precipitation.showDaily, 2h), at(environment.precipitation.showDaily, 3h), at(environment.precipitation.showDaily, 4h), at(environment.precipitation.showDaily, 5h), at(environment.precipitation.showDaily, 6h), at(environment.precipitation.showDaily, 7h), at(environment.precipitation.showDaily, 8h), at(environment.precipitation.showDaily, 9h), at(environment.precipitation.showDaily, 10h), at(environment.precipitation.showDaily, 11h), at(environment.precipitation.showDaily, 12h)) > 0 or environment.precipitation.snowDepth > 0) and min(environment.temperature.temperature, at(environment.temperature.temperature, 1h), at(environment.temperature.temperature, 2h), at(environment.temperature.temperature, 3h), at(environment.temperature.temperature, 4h), at(environment.temperature.temperature, 5h), at(environment.temperature.temperature, 6h), at(environment.temperature.temperature, 7h), at(environment.temperature.temperature, 8h), at(environment.temperature.temperature, 9h), at(environment.temperature.temperature, 10h), at(environment.temperature.temperature, 11h), at(environment.temperature.temperature, 12h)) <= 34°F)
+          alignment: Center
+          font: Nunito
+          weight: Black
+          color: '#ffffff'
+          text-effect: {style: snow, cap: 0.55, blue: 0.75}
+        - type: text
+          text: Raincoat
+          when: (at(environment.precipitation.precipitation, 1h) + at(environment.precipitation.precipitation, 2h) + at(environment.precipitation.precipitation, 3h) + at(environment.precipitation.precipitation, 4h) + at(environment.precipitation.precipitation, 5h) + at(environment.precipitation.precipitation, 6h) + at(environment.precipitation.precipitation, 7h) + at(environment.precipitation.precipitation, 8h) + at(environment.precipitation.precipitation, 9h) + at(environment.precipitation.precipitation, 10h) + at(environment.precipitation.precipitation, 11h) + at(environment.precipitation.precipitation, 12h)) * 1h >= 1mm and max(environment.wind.speed.gust, at(environment.wind.speed.gust, 1h), at(environment.wind.speed.gust, 2h), at(environment.wind.speed.gust, 3h), at(environment.wind.speed.gust, 4h), at(environment.wind.speed.gust, 5h), at(environment.wind.speed.gust, 6h), at(environment.wind.speed.gust, 7h), at(environment.wind.speed.gust, 8h), at(environment.wind.speed.gust, 9h), at(environment.wind.speed.gust, 10h), at(environment.wind.speed.gust, 11h), at(environment.wind.speed.gust, 12h)) >= 25mph
+          alignment: Center
+          font: Nunito
+          weight: Black
+          color: '#eaf6ff'
+          text-effect: {style: water, droplets: 0.45, body: 1, tint: '#2a8cff'}
+        - type: text
+          text: Umbrella
+          when: (at(environment.precipitation.precipitation, 1h) + at(environment.precipitation.precipitation, 2h) + at(environment.precipitation.precipitation, 3h) + at(environment.precipitation.precipitation, 4h) + at(environment.precipitation.precipitation, 5h) + at(environment.precipitation.precipitation, 6h) + at(environment.precipitation.precipitation, 7h) + at(environment.precipitation.precipitation, 8h) + at(environment.precipitation.precipitation, 9h) + at(environment.precipitation.precipitation, 10h) + at(environment.precipitation.precipitation, 11h) + at(environment.precipitation.precipitation, 12h)) * 1h >= 1mm
+          alignment: Center
+          font: Nunito
+          weight: Black
+          color: '#eaf6ff'
+          text-effect: {style: water, droplets: 0.55, body: 1, tint: '#2a8cff'}
+        - type: text
+          text: Hat + water
+          when: max(environment.temperature.temperature, at(environment.temperature.temperature, 1h), at(environment.temperature.temperature, 2h), at(environment.temperature.temperature, 3h), at(environment.temperature.temperature, 4h), at(environment.temperature.temperature, 5h), at(environment.temperature.temperature, 6h), at(environment.temperature.temperature, 7h), at(environment.temperature.temperature, 8h), at(environment.temperature.temperature, 9h), at(environment.temperature.temperature, 10h), at(environment.temperature.temperature, 11h), at(environment.temperature.temperature, 12h)) >= 88°F
+          alignment: Center
+          font: Nunito
+          weight: Black
+          color: '#ffb224'
+          text-effect: {style: shadow, depth: 0.05, softness: 0.07, strength: 0.35}
+        - type: text
+          text: Coat
+          when: min(environment.temperature.temperature, at(environment.temperature.temperature, 1h), at(environment.temperature.temperature, 2h), at(environment.temperature.temperature, 3h), at(environment.temperature.temperature, 4h), at(environment.temperature.temperature, 5h), at(environment.temperature.temperature, 6h), at(environment.temperature.temperature, 7h), at(environment.temperature.temperature, 8h), at(environment.temperature.temperature, 9h), at(environment.temperature.temperature, 10h), at(environment.temperature.temperature, 11h), at(environment.temperature.temperature, 12h)) < 38°F
+          alignment: Center
+          font: Nunito
+          weight: Black
+          color: '#ffffff'
+          text-effect: {style: shadow, depth: 0.05, softness: 0.07, strength: 0.35}
+        - type: text
+          text: Jacket
+          when: min(environment.temperature.temperature, at(environment.temperature.temperature, 1h), at(environment.temperature.temperature, 2h), at(environment.temperature.temperature, 3h), at(environment.temperature.temperature, 4h), at(environment.temperature.temperature, 5h), at(environment.temperature.temperature, 6h), at(environment.temperature.temperature, 7h), at(environment.temperature.temperature, 8h), at(environment.temperature.temperature, 9h), at(environment.temperature.temperature, 10h), at(environment.temperature.temperature, 11h), at(environment.temperature.temperature, 12h)) < 58°F
+          alignment: Center
+          font: Nunito
+          weight: Black
+          color: '#ffffff'
+          text-effect: {style: shadow, depth: 0.05, softness: 0.07, strength: 0.35}
+        - type: text
+          text: Just go
+          when: min(environment.temperature.temperature, at(environment.temperature.temperature, 1h), at(environment.temperature.temperature, 2h), at(environment.temperature.temperature, 3h), at(environment.temperature.temperature, 4h), at(environment.temperature.temperature, 5h), at(environment.temperature.temperature, 6h), at(environment.temperature.temperature, 7h), at(environment.temperature.temperature, 8h), at(environment.temperature.temperature, 9h), at(environment.temperature.temperature, 10h), at(environment.temperature.temperature, 11h), at(environment.temperature.temperature, 12h)) >= 58°F
+          alignment: Center
+          font: Nunito
+          weight: Black
+          color: '#c4f27a'
+          text-effect: {style: shadow, depth: 0.05, softness: 0.07, strength: 0.35}
+        - type: text
+          text: Check the sky
+          alignment: Center
+          font: Nunito
+          weight: Black
+          color: '#ffffff'
+          text-effect: {style: shadow, depth: 0.05, softness: 0.07, strength: 0.35}
+    - type: switch
+      geometry: {x: 0%, y: 72%, width: 100%, height: 19%}
+      items:
+        - type: group
+          when: (environment.precipitation.snowDepth >= 0.5 in or (environment.precipitation.showDaily + at(environment.precipitation.showDaily, 1h) + at(environment.precipitation.showDaily, 2h) + at(environment.precipitation.showDaily, 3h) + at(environment.precipitation.showDaily, 4h) + at(environment.precipitation.showDaily, 5h) + at(environment.precipitation.showDaily, 6h) + at(environment.precipitation.showDaily, 7h) + at(environment.precipitation.showDaily, 8h) + at(environment.precipitation.showDaily, 9h) + at(environment.precipitation.showDaily, 10h) + at(environment.precipitation.showDaily, 11h) + at(environment.precipitation.showDaily, 12h)) * 1d >= 0.5 in or ((max(environment.precipitation.showDaily, at(environment.precipitation.showDaily, 1h), at(environment.precipitation.showDaily, 2h), at(environment.precipitation.showDaily, 3h), at(environment.precipitation.showDaily, 4h), at(environment.precipitation.showDaily, 5h), at(environment.precipitation.showDaily, 6h), at(environment.precipitation.showDaily, 7h), at(environment.precipitation.showDaily, 8h), at(environment.precipitation.showDaily, 9h), at(environment.precipitation.showDaily, 10h), at(environment.precipitation.showDaily, 11h), at(environment.precipitation.showDaily, 12h)) > 0 or environment.precipitation.snowDepth > 0) and min(environment.temperature.temperature, at(environment.temperature.temperature, 1h), at(environment.temperature.temperature, 2h), at(environment.temperature.temperature, 3h), at(environment.temperature.temperature, 4h), at(environment.temperature.temperature, 5h), at(environment.temperature.temperature, 6h), at(environment.temperature.temperature, 7h), at(environment.temperature.temperature, 8h), at(environment.temperature.temperature, 9h), at(environment.temperature.temperature, 10h), at(environment.temperature.temperature, 11h), at(environment.temperature.temperature, 12h)) <= 34°F)) and max(environment.temperature.temperature, at(environment.temperature.temperature, 1h), at(environment.temperature.temperature, 2h), at(environment.temperature.temperature, 3h), at(environment.temperature.temperature, 4h), at(environment.temperature.temperature, 5h), at(environment.temperature.temperature, 6h), at(environment.temperature.temperature, 7h), at(environment.temperature.temperature, 8h), at(environment.temperature.temperature, 9h), at(environment.temperature.temperature, 10h), at(environment.temperature.temperature, 11h), at(environment.temperature.temperature, 12h)) < 999°F
+          items:
+            - {type: text, text: LOW, font: Barlow Condensed, weight: DemiBold, tracking: 0.14, filters: [Upper], color: '#d5dbe6', alignment: Center, format-hint: HEADING, matchingGroup: {group: global.cap, matchAll: true}, geometry: {x: 8%, y: 0%, width: 42%, height: 19%}}
+            - type: realtime.text
+              key: min(environment.temperature.temperature, at(environment.temperature.temperature, 1h), at(environment.temperature.temperature, 2h), at(environment.temperature.temperature, 3h), at(environment.temperature.temperature, 4h), at(environment.temperature.temperature, 5h), at(environment.temperature.temperature, 6h), at(environment.temperature.temperature, 7h), at(environment.temperature.temperature, 8h), at(environment.temperature.temperature, 9h), at(environment.temperature.temperature, 10h), at(environment.temperature.temperature, 11h), at(environment.temperature.temperature, 12h))
+              title: false
+              display:
+                format-hint: '00°'
+                precision: 0
+                unitPosition: Inline
+                valueLabel: {alignment: Center, font: Nunito, weight: ExtraBold, color: '#14d8f0', matchingGroup: {group: global.detail, matchAll: true}}
+              geometry: {x: 8%, y: 36%, width: 42%, height: 64%}
+            - {type: text, text: HIGH, font: Barlow Condensed, weight: DemiBold, tracking: 0.14, filters: [Upper], color: '#d5dbe6', alignment: Center, format-hint: HEADING, matchingGroup: {group: global.cap, matchAll: true}, geometry: {x: 50%, y: 0%, width: 42%, height: 19%}}
+            - type: realtime.text
+              key: max(environment.temperature.temperature, at(environment.temperature.temperature, 1h), at(environment.temperature.temperature, 2h), at(environment.temperature.temperature, 3h), at(environment.temperature.temperature, 4h), at(environment.temperature.temperature, 5h), at(environment.temperature.temperature, 6h), at(environment.temperature.temperature, 7h), at(environment.temperature.temperature, 8h), at(environment.temperature.temperature, 9h), at(environment.temperature.temperature, 10h), at(environment.temperature.temperature, 11h), at(environment.temperature.temperature, 12h))
+              title: false
+              display:
+                format-hint: '00°'
+                precision: 0
+                unitPosition: Inline
+                valueLabel: {alignment: Center, font: Nunito, weight: ExtraBold, color: '#ffb224', matchingGroup: {group: global.detail, matchAll: true}}
+              geometry: {x: 50%, y: 36%, width: 42%, height: 64%}
+        - type: group
+          when: ((at(environment.precipitation.precipitation, 1h) + at(environment.precipitation.precipitation, 2h) + at(environment.precipitation.precipitation, 3h) + at(environment.precipitation.precipitation, 4h) + at(environment.precipitation.precipitation, 5h) + at(environment.precipitation.precipitation, 6h) + at(environment.precipitation.precipitation, 7h) + at(environment.precipitation.precipitation, 8h) + at(environment.precipitation.precipitation, 9h) + at(environment.precipitation.precipitation, 10h) + at(environment.precipitation.precipitation, 11h) + at(environment.precipitation.precipitation, 12h)) * 1h >= 1mm) and max(environment.wind.speed.gust, at(environment.wind.speed.gust, 1h), at(environment.wind.speed.gust, 2h), at(environment.wind.speed.gust, 3h), at(environment.wind.speed.gust, 4h), at(environment.wind.speed.gust, 5h), at(environment.wind.speed.gust, 6h), at(environment.wind.speed.gust, 7h), at(environment.wind.speed.gust, 8h), at(environment.wind.speed.gust, 9h), at(environment.wind.speed.gust, 10h), at(environment.wind.speed.gust, 11h), at(environment.wind.speed.gust, 12h)) >= 0mph
+          items:
+            - {type: text, text: RAIN, font: Barlow Condensed, weight: DemiBold, tracking: 0.14, filters: [Upper], color: '#d5dbe6', alignment: Center, format-hint: HEADING, matchingGroup: {group: global.cap, matchAll: true}, geometry: {x: 8%, y: 0%, width: 42%, height: 19%}}
+            - type: realtime.text
+              key: (at(environment.precipitation.precipitation, 1h) + at(environment.precipitation.precipitation, 2h) + at(environment.precipitation.precipitation, 3h) + at(environment.precipitation.precipitation, 4h) + at(environment.precipitation.precipitation, 5h) + at(environment.precipitation.precipitation, 6h) + at(environment.precipitation.precipitation, 7h) + at(environment.precipitation.precipitation, 8h) + at(environment.precipitation.precipitation, 9h) + at(environment.precipitation.precipitation, 10h) + at(environment.precipitation.precipitation, 11h) + at(environment.precipitation.precipitation, 12h)) * 1h
+              title: false
+              display:
+                format-hint: '0.00 in'
+                precision: 1
+                unitPosition: Inline
+                valueLabel: {alignment: Center, font: Nunito, weight: ExtraBold, color: '#14d8f0', matchingGroup: {group: global.detail, matchAll: true}}
+              geometry: {x: 8%, y: 36%, width: 42%, height: 64%}
+            - {type: text, text: GUSTS UP TO, font: Barlow Condensed, weight: DemiBold, tracking: 0.14, filters: [Upper], color: '#d5dbe6', alignment: Center, format-hint: HEADING, matchingGroup: {group: global.cap, matchAll: true}, geometry: {x: 50%, y: 0%, width: 42%, height: 19%}}
+            - type: realtime.text
+              key: max(environment.wind.speed.gust, at(environment.wind.speed.gust, 1h), at(environment.wind.speed.gust, 2h), at(environment.wind.speed.gust, 3h), at(environment.wind.speed.gust, 4h), at(environment.wind.speed.gust, 5h), at(environment.wind.speed.gust, 6h), at(environment.wind.speed.gust, 7h), at(environment.wind.speed.gust, 8h), at(environment.wind.speed.gust, 9h), at(environment.wind.speed.gust, 10h), at(environment.wind.speed.gust, 11h), at(environment.wind.speed.gust, 12h))
+              title: false
+              display:
+                format-hint: '00 mph'
+                precision: 0
+                unitPosition: Inline
+                valueLabel: {alignment: Center, font: Nunito, weight: ExtraBold, color: '#ffb224', matchingGroup: {group: global.detail, matchAll: true}}
+              geometry: {x: 50%, y: 36%, width: 42%, height: 64%}
+        - type: group
+          when: (at(environment.precipitation.precipitation, 1h) + at(environment.precipitation.precipitation, 2h) + at(environment.precipitation.precipitation, 3h) + at(environment.precipitation.precipitation, 4h) + at(environment.precipitation.precipitation, 5h) + at(environment.precipitation.precipitation, 6h) + at(environment.precipitation.precipitation, 7h) + at(environment.precipitation.precipitation, 8h) + at(environment.precipitation.precipitation, 9h) + at(environment.precipitation.precipitation, 10h) + at(environment.precipitation.precipitation, 11h) + at(environment.precipitation.precipitation, 12h)) * 1h >= 1mm
+          items:
+            - {type: text, text: RAIN, font: Barlow Condensed, weight: DemiBold, tracking: 0.14, filters: [Upper], color: '#d5dbe6', alignment: Center, format-hint: HEADING, matchingGroup: {group: global.cap, matchAll: true}, geometry: {x: 8%, y: 0%, width: 84%, height: 19%}}
+            - type: realtime.text
+              key: (at(environment.precipitation.precipitation, 1h) + at(environment.precipitation.precipitation, 2h) + at(environment.precipitation.precipitation, 3h) + at(environment.precipitation.precipitation, 4h) + at(environment.precipitation.precipitation, 5h) + at(environment.precipitation.precipitation, 6h) + at(environment.precipitation.precipitation, 7h) + at(environment.precipitation.precipitation, 8h) + at(environment.precipitation.precipitation, 9h) + at(environment.precipitation.precipitation, 10h) + at(environment.precipitation.precipitation, 11h) + at(environment.precipitation.precipitation, 12h)) * 1h
+              title: false
+              display:
+                format-hint: '0.00 in'
+                precision: 1
+                unitPosition: Inline
+                valueLabel: {alignment: Center, font: Nunito, weight: ExtraBold, color: '#14d8f0', matchingGroup: {group: global.detail, matchAll: true}}
+              geometry: {x: 8%, y: 36%, width: 84%, height: 64%}
+        - type: group
+          when: max(environment.temperature.temperature, at(environment.temperature.temperature, 1h), at(environment.temperature.temperature, 2h), at(environment.temperature.temperature, 3h), at(environment.temperature.temperature, 4h), at(environment.temperature.temperature, 5h), at(environment.temperature.temperature, 6h), at(environment.temperature.temperature, 7h), at(environment.temperature.temperature, 8h), at(environment.temperature.temperature, 9h), at(environment.temperature.temperature, 10h), at(environment.temperature.temperature, 11h), at(environment.temperature.temperature, 12h)) < 999°F
+          items:
+            - {type: text, text: LOW, font: Barlow Condensed, weight: DemiBold, tracking: 0.14, filters: [Upper], color: '#d5dbe6', alignment: Center, format-hint: HEADING, matchingGroup: {group: global.cap, matchAll: true}, geometry: {x: 8%, y: 0%, width: 42%, height: 19%}}
+            - type: realtime.text
+              key: min(environment.temperature.temperature, at(environment.temperature.temperature, 1h), at(environment.temperature.temperature, 2h), at(environment.temperature.temperature, 3h), at(environment.temperature.temperature, 4h), at(environment.temperature.temperature, 5h), at(environment.temperature.temperature, 6h), at(environment.temperature.temperature, 7h), at(environment.temperature.temperature, 8h), at(environment.temperature.temperature, 9h), at(environment.temperature.temperature, 10h), at(environment.temperature.temperature, 11h), at(environment.temperature.temperature, 12h))
+              title: false
+              display:
+                format-hint: '00°'
+                precision: 0
+                unitPosition: Inline
+                valueLabel: {alignment: Center, font: Nunito, weight: ExtraBold, color: '#14d8f0', matchingGroup: {group: global.detail, matchAll: true}}
+              geometry: {x: 8%, y: 36%, width: 42%, height: 64%}
+            - {type: text, text: HIGH, font: Barlow Condensed, weight: DemiBold, tracking: 0.14, filters: [Upper], color: '#d5dbe6', alignment: Center, format-hint: HEADING, matchingGroup: {group: global.cap, matchAll: true}, geometry: {x: 50%, y: 0%, width: 42%, height: 19%}}
+            - type: realtime.text
+              key: max(environment.temperature.temperature, at(environment.temperature.temperature, 1h), at(environment.temperature.temperature, 2h), at(environment.temperature.temperature, 3h), at(environment.temperature.temperature, 4h), at(environment.temperature.temperature, 5h), at(environment.temperature.temperature, 6h), at(environment.temperature.temperature, 7h), at(environment.temperature.temperature, 8h), at(environment.temperature.temperature, 9h), at(environment.temperature.temperature, 10h), at(environment.temperature.temperature, 11h), at(environment.temperature.temperature, 12h))
+              title: false
+              display:
+                format-hint: '00°'
+                precision: 0
+                unitPosition: Inline
+                valueLabel: {alignment: Center, font: Nunito, weight: ExtraBold, color: '#ffb224', matchingGroup: {group: global.detail, matchAll: true}}
+              geometry: {x: 50%, y: 36%, width: 42%, height: 64%}

@@ -1,0 +1,433 @@
+# Greenhouse: a vivarium at night, for a 15in 16:10 screen beside the terrarium. For someone who grows
+# carnivorous plants, moss and cultures: dew point, VPD and photoperiod are shown as they are.
+#
+# Layout, on one 12 column grid: columns 1-8 are the terrarium. Humidity (in moss) and temperature are the two
+# heroes, a row of readings sits under them over a 48 hour graph of both, and the bedroom mirrors that row below.
+# Columns 9-12 are outside: air, high and tonight, photoperiod, sunlight, soil by depth.
+# VPD (leaf VPD, leaf taken to be at air temperature) is worked out from temperature and dew point.
+#
+# Render: render_dashboard.py OUT.png --levity docs/design-references/dashboards/greenhouse.levity
+#           --seed src/LevityDash/devtools/design-seed --scenario live-week --size 2880x1800 --freeze-time 2026-12-23T22:30:00
+theme:
+  extends: default
+  colors:
+    background: '#020703'
+    text: '#eef6e8'
+    muted: '#c3d3c4'
+    faint: '#86a08c'
+    rule: '#2a4433'
+    accent: '#9be22d'
+    lime: '#9be22d'
+    amber: '#ffb224'
+    cyan: '#14d8f0'
+    coral: '#ff5a4d'
+  fonts:
+    display: Allo Variable
+    mono: Nunito
+    body: Nunito
+  scales:
+    ground: {0: '#020604', 0.45: '#061309', 1: '#0c2012'}
+background: {gradient: $ground, angle: 165}
+items:
+- type: group
+  name: board
+  items:
+  - {type: text, text: 'TERRARIUM  ·  RELATIVE HUMIDITY', font: Barlow Condensed, weight: DemiBold, tracking: 0.12, color: '$lime', alignment: BottomLeft, format-hint: 'HIPQ', matchingGroup: {group: global.cap, matchAll: true}, geometry: {x: 2.50%, y: 2.6%, width: 32.00%, height: 1.8%}}
+  - {type: text, text: ' ', geometry: {x: 2.50%, y: 5.8%, width: 62.80%, height: 0.14%}, border: {enabled: true, weight: 0, fill: $rule}}
+  - type: switch
+    name: terrarium
+    hold: 30s
+    geometry: {x: 0%, y: 0%, width: 100%, height: 100%}
+    items:
+    - type: group
+      when: 'indoor.temperature.temperature#terrarium'
+      items:
+      - {type: text, text: 'AIR TEMPERATURE', font: Barlow Condensed, weight: DemiBold, tracking: 0.12, color: '$amber', alignment: BottomLeft, format-hint: 'HIPQ', matchingGroup: {group: global.cap, matchAll: true}, geometry: {x: 34.70%, y: 2.6%, width: 23.95%, height: 1.8%}}
+      # 48 hours of the terrarium, behind the numbers. Humidity runs in the upper band, temperature below it.
+      - type: graph
+        name: terrarium-graph
+        timeframe: {hours: 36, lookback: {hours: 36}, offset: {hours: -34}}
+        geometry: {x: 2.5%, y: 40%, width: 62.80%, height: 40%}
+        indicator: {enabled: false}
+        annotations:
+          dayLabels: {enabled: false}
+          hourLabels: {alignment: BottomCenter, spacingIntervals: '6, 12'}
+          lines: {spacing: 8 mm, weight: 0.3, opacity: 40%}
+        figures:
+        - figure: humidity
+          margins: {top: 24%, bottom: 48%}
+          indoor.humidity.humidity#terrarium:
+            plot: {type: plot, color: '$cyan', weight: 0.8, fill: {opacity: 0.16, fade: true},
+              pins: {key: indoor.humidity.humidity#terrarium, only: extremes, prominence: 0.18, size: 5.5mm, offset: -0.9, color: '$cyan'}}
+        - figure: temperature
+          margins: {top: 56%, bottom: 12%}
+          indoor.temperature.temperature#terrarium:
+            plot: {type: plot, color: '$amber', weight: 0.8, fill: {opacity: 0.16, fade: true},
+              pins: {key: indoor.temperature.temperature#terrarium, only: extremes, prominence: 0.18, size: 5.5mm, offset: -0.9, color: '$amber'}}
+      # The hero: humidity grown in moss. Wetter moss when the air is wet, mushrooms glow once the sun is down.
+      - type: switch
+        name: humidity
+        hold: 0
+        geometry: {x: 2.50%, y: 0%, width: 30.60%, height: 27%}
+        items:
+        - type: realtime.text
+          name: moss-night-dry
+          when: 'astronomy.sun.elevation < 0 and indoor.humidity.humidity#terrarium < 80%'
+          key: indoor.humidity.humidity#terrarium
+          title: false
+          display:
+            precision: 0
+            unitPosition: inline
+            format-hint: '99%'
+            valueLabel:
+              alignment: BottomLeft
+              margins: {left: 0, top: 0, right: 0, bottom: 0}
+              font: Allo Variable
+              font-axes: {wght: 800, ROND: 100}
+              color: '#9be22d'
+              matchingGroup: {group: global.room, matchAll: true}
+              text-effect: {style: moss, wet: 0.3, glow: 1, fuzz: 0.45, spores: 0.6}
+        - type: realtime.text
+          name: moss-night
+          when: 'astronomy.sun.elevation < 0'
+          key: indoor.humidity.humidity#terrarium
+          title: false
+          display:
+            precision: 0
+            unitPosition: inline
+            format-hint: '99%'
+            valueLabel:
+              alignment: BottomLeft
+              margins: {left: 0, top: 0, right: 0, bottom: 0}
+              font: Allo Variable
+              font-axes: {wght: 800, ROND: 100}
+              color: '#9be22d'
+              matchingGroup: {group: global.room, matchAll: true}
+              text-effect: {style: moss, wet: 0.9, glow: 1, fuzz: 0.45, spores: 0.6}
+        - type: realtime.text
+          name: moss-day-dry
+          when: 'indoor.humidity.humidity#terrarium < 80%'
+          key: indoor.humidity.humidity#terrarium
+          title: false
+          display:
+            precision: 0
+            unitPosition: inline
+            format-hint: '99%'
+            valueLabel:
+              alignment: BottomLeft
+              margins: {left: 0, top: 0, right: 0, bottom: 0}
+              font: Allo Variable
+              font-axes: {wght: 800, ROND: 100}
+              color: '#9be22d'
+              matchingGroup: {group: global.room, matchAll: true}
+              text-effect: {style: moss, wet: 0.3, glow: 0, fuzz: 0.45, spores: 0.6}
+        - type: realtime.text
+          name: moss-day
+          key: indoor.humidity.humidity#terrarium
+          title: false
+          display:
+            precision: 0
+            unitPosition: inline
+            format-hint: '99%'
+            valueLabel:
+              alignment: BottomLeft
+              margins: {left: 0, top: 0, right: 0, bottom: 0}
+              font: Allo Variable
+              font-axes: {wght: 800, ROND: 100}
+              color: '#9be22d'
+              matchingGroup: {group: global.room, matchAll: true}
+              text-effect: {style: moss, wet: 0.85, glow: 0, fuzz: 0.45, spores: 0.6}
+      - type: realtime.text
+        name: temperature
+        key: indoor.temperature.temperature#terrarium
+        title: false
+        geometry: {x: 34.70%, y: 0%, width: 30.60%, height: 27%}
+        display:
+          precision: 1
+          unitPosition: inline
+          format-hint: '88.8'
+          valueLabel:
+            alignment: BottomLeft
+            margins: {left: 0, top: 0, right: 0, bottom: 0}
+            decimal-scale: 0.55
+            font: Allo Variable
+            font-axes: {wght: 800, ROND: 100}
+            color: '#f4f8ee'
+            matchingGroup: {group: global.room, matchAll: true}
+      - {type: text, text: 'RH HIGH', font: Barlow Condensed, weight: DemiBold, tracking: 0.12, color: '$muted', alignment: BottomLeft, format-hint: 'HIPQ', matchingGroup: {group: global.cap, matchAll: true}, geometry: {x: 2.50%, y: 31.2%, width: 7.85%, height: 1.8%}}
+      - type: realtime.text
+        key: 'max(indoor.humidity.humidity#terrarium, today)'
+        title: false
+        geometry: {x: 2.50%, y: 33.8%, width: 6.45%, height: 4.4%}
+        display: {precision: 0, unitPosition: inline, format-hint: '000.0°', valueLabel: {alignment: BottomLeft, margins: {left: 0, top: 0, right: 0, bottom: 0}, color: '$cyan', font: Nunito, weight: ExtraBold, matchingGroup: {group: global.detail, matchAll: true}}}
+      - {type: text, text: 'RH LOW', font: Barlow Condensed, weight: DemiBold, tracking: 0.12, color: '$muted', alignment: BottomLeft, format-hint: 'HIPQ', matchingGroup: {group: global.cap, matchAll: true}, geometry: {x: 10.55%, y: 31.2%, width: 7.85%, height: 1.8%}}
+      - type: realtime.text
+        key: 'min(indoor.humidity.humidity#terrarium, today)'
+        title: false
+        geometry: {x: 10.55%, y: 33.8%, width: 6.45%, height: 4.4%}
+        display: {precision: 0, unitPosition: inline, format-hint: '000.0°', valueLabel: {alignment: BottomLeft, margins: {left: 0, top: 0, right: 0, bottom: 0}, color: '$cyan', font: Nunito, weight: ExtraBold, matchingGroup: {group: global.detail, matchAll: true}}}
+      - {type: text, text: 'DEW POINT', font: Barlow Condensed, weight: DemiBold, tracking: 0.12, color: '$muted', alignment: BottomLeft, format-hint: 'HIPQ', matchingGroup: {group: global.cap, matchAll: true}, geometry: {x: 18.60%, y: 31.2%, width: 7.85%, height: 1.8%}}
+      - type: realtime.text
+        key: 'indoor.temperature.dewpoint#terrarium'
+        title: false
+        geometry: {x: 18.60%, y: 33.8%, width: 6.45%, height: 4.4%}
+        display: {precision: 1, unitPosition: inline, format-hint: '000.0°', valueLabel: {alignment: BottomLeft, margins: {left: 0, top: 0, right: 0, bottom: 0}, color: '$cyan', font: Nunito, weight: ExtraBold, matchingGroup: {group: global.detail, matchAll: true}}}
+      - {type: text, text: 'DEW GAP', font: Barlow Condensed, weight: DemiBold, tracking: 0.12, color: '$muted', alignment: BottomLeft, format-hint: 'HIPQ', matchingGroup: {group: global.cap, matchAll: true}, geometry: {x: 26.65%, y: 31.2%, width: 7.85%, height: 1.8%}}
+      - type: realtime.text
+        key: 'indoor.temperature.temperature#terrarium - indoor.temperature.dewpoint#terrarium'
+        title: false
+        geometry: {x: 26.65%, y: 33.8%, width: 6.45%, height: 4.4%}
+        display: {precision: 1, unitPosition: inline, format-hint: '000.0°', valueLabel: {alignment: BottomLeft, margins: {left: 0, top: 0, right: 0, bottom: 0}, color: '$cyan', font: Nunito, weight: ExtraBold, matchingGroup: {group: global.detail, matchAll: true}}}
+      - {type: text, text: 'HIGH', font: Barlow Condensed, weight: DemiBold, tracking: 0.12, color: '$muted', alignment: BottomLeft, format-hint: 'HIPQ', matchingGroup: {group: global.cap, matchAll: true}, geometry: {x: 34.70%, y: 31.2%, width: 7.85%, height: 1.8%}}
+      - type: realtime.text
+        key: 'max(indoor.temperature.temperature#terrarium, today)'
+        title: false
+        geometry: {x: 34.70%, y: 33.8%, width: 6.45%, height: 4.4%}
+        display: {precision: 1, unitPosition: inline, format-hint: '000.0°', valueLabel: {alignment: BottomLeft, margins: {left: 0, top: 0, right: 0, bottom: 0}, color: '$amber', font: Nunito, weight: ExtraBold, matchingGroup: {group: global.detail, matchAll: true}}}
+      - {type: text, text: 'LOW', font: Barlow Condensed, weight: DemiBold, tracking: 0.12, color: '$muted', alignment: BottomLeft, format-hint: 'HIPQ', matchingGroup: {group: global.cap, matchAll: true}, geometry: {x: 42.75%, y: 31.2%, width: 7.85%, height: 1.8%}}
+      - type: realtime.text
+        key: 'min(indoor.temperature.temperature#terrarium, today)'
+        title: false
+        geometry: {x: 42.75%, y: 33.8%, width: 6.45%, height: 4.4%}
+        display: {precision: 1, unitPosition: inline, format-hint: '000.0°', valueLabel: {alignment: BottomLeft, margins: {left: 0, top: 0, right: 0, bottom: 0}, color: '$amber', font: Nunito, weight: ExtraBold, matchingGroup: {group: global.detail, matchAll: true}}}
+      - {type: text, text: 'SWING', font: Barlow Condensed, weight: DemiBold, tracking: 0.12, color: '$muted', alignment: BottomLeft, format-hint: 'HIPQ', matchingGroup: {group: global.cap, matchAll: true}, geometry: {x: 50.80%, y: 31.2%, width: 7.85%, height: 1.8%}}
+      - type: realtime.text
+        key: 'max(indoor.temperature.temperature#terrarium, today) - min(indoor.temperature.temperature#terrarium, today)'
+        title: false
+        geometry: {x: 50.80%, y: 33.8%, width: 6.45%, height: 4.4%}
+        display: {precision: 1, unitPosition: inline, format-hint: '000.0°', valueLabel: {alignment: BottomLeft, margins: {left: 0, top: 0, right: 0, bottom: 0}, color: '$amber', font: Nunito, weight: ExtraBold, matchingGroup: {group: global.detail, matchAll: true}}}
+      - {type: text, text: 'VPD KPA', font: Barlow Condensed, weight: DemiBold, tracking: 0.12, color: '$lime', alignment: BottomLeft, format-hint: 'HIPQ', matchingGroup: {group: global.cap, matchAll: true}, geometry: {x: 58.85%, y: 31.2%, width: 7.85%, height: 1.8%}}
+      - type: realtime.text
+        key: "(0.611489 + (to(indoor.temperature.temperature#terrarium, 'K') / (to(indoor.temperature.temperature#terrarium, 'K') - to(indoor.temperature.temperature#terrarium - 1°C, 'K')) - 273.15) * (0.0437373 + (to(indoor.temperature.temperature#terrarium, 'K') / (to(indoor.temperature.temperature#terrarium, 'K') - to(indoor.temperature.temperature#terrarium - 1°C, 'K')) - 273.15) * (0.00154451 + (to(indoor.temperature.temperature#terrarium, 'K') / (to(indoor.temperature.temperature#terrarium, 'K') - to(indoor.temperature.temperature#terrarium - 1°C, 'K')) - 273.15) * (0.0000174839 + (to(indoor.temperature.temperature#terrarium, 'K') / (to(indoor.temperature.temperature#terrarium, 'K') - to(indoor.temperature.temperature#terrarium - 1°C, 'K')) - 273.15) * 0.000000556648)))) - (0.611489 + (to(indoor.temperature.dewpoint#terrarium, 'K') / (to(indoor.temperature.dewpoint#terrarium, 'K') - to(indoor.temperature.dewpoint#terrarium - 1°C, 'K')) - 273.15) * (0.0437373 + (to(indoor.temperature.dewpoint#terrarium, 'K') / (to(indoor.temperature.dewpoint#terrarium, 'K') - to(indoor.temperature.dewpoint#terrarium - 1°C, 'K')) - 273.15) * (0.00154451 + (to(indoor.temperature.dewpoint#terrarium, 'K') / (to(indoor.temperature.dewpoint#terrarium, 'K') - to(indoor.temperature.dewpoint#terrarium - 1°C, 'K')) - 273.15) * (0.0000174839 + (to(indoor.temperature.dewpoint#terrarium, 'K') / (to(indoor.temperature.dewpoint#terrarium, 'K') - to(indoor.temperature.dewpoint#terrarium - 1°C, 'K')) - 273.15) * 0.000000556648))))"
+        title: false
+        geometry: {x: 58.85%, y: 33.8%, width: 6.45%, height: 4.4%}
+        display: {precision: 2, unitPosition: hidden, format-hint: '000.0°', valueLabel: {alignment: BottomLeft, margins: {left: 0, top: 0, right: 0, bottom: 0}, color: '$lime', font: Nunito, weight: ExtraBold, matchingGroup: {group: global.detail, matchAll: true}}}
+      - {type: text, when: 'indoor.battery.battery#terrarium < 30%', text: 'SENSOR BATTERY LOW', font: Barlow Condensed, weight: DemiBold, tracking: 0.12, color: '$coral', alignment: BottomRight, format-hint: 'HIPQ', matchingGroup: {group: global.cap, matchAll: true}, geometry: {x: 49.40%, y: 2.6%, width: 15.90%, height: 1.8%}}
+    - type: group
+      items:
+      - type: text
+        text: silent
+        font: Allo Variable
+        font-axes: {wght: 800, ROND: 100}
+        color: '#9be22d'
+        alignment: BottomLeft
+        margins: {left: 0, top: 0, right: 0, bottom: 0}
+        text-effect: {style: moss, wet: 0.2, fuzz: 0.45, spores: 0.6}
+        geometry: {x: 2.50%, y: 10%, width: 38.65%, height: 27%}
+      - {type: text, text: 'No reading from the terrarium sensor.', font: Nunito, weight: SemiBold, color: $text, alignment: BottomLeft, matchingGroup: {group: global.detail, matchAll: true}, geometry: {x: 2.50%, y: 43%, width: 46.70%, height: 4.4%}}
+      - {type: text, text: 'Check its battery and Bluetooth range.', font: Nunito, weight: SemiBold, color: $muted, alignment: BottomLeft, matchingGroup: {group: global.detail, matchAll: true}, geometry: {x: 2.50%, y: 49%, width: 46.70%, height: 4.4%}}
+  - {type: text, text: ' ', geometry: {x: 2.50%, y: 81.5%, width: 62.80%, height: 0.14%}, border: {enabled: true, weight: 0, fill: $rule}}
+  - {type: text, text: 'BEDROOM, FOR COMPARISON', font: Barlow Condensed, weight: DemiBold, tracking: 0.12, color: '$text', alignment: BottomLeft, format-hint: 'HIPQ', matchingGroup: {group: global.cap, matchAll: true}, geometry: {x: 2.50%, y: 83.5%, width: 23.95%, height: 1.8%}}
+  - type: switch
+    name: bedroom
+    hold: 30s
+    geometry: {x: 0%, y: 0%, width: 100%, height: 100%}
+    items:
+    - type: group
+      when: 'indoor.temperature.temperature#bedroom'
+      items:
+      - {type: text, text: 'HUMIDITY', font: Barlow Condensed, weight: DemiBold, tracking: 0.12, color: '$muted', alignment: BottomLeft, format-hint: 'HIPQ', matchingGroup: {group: global.cap, matchAll: true}, geometry: {x: 2.50%, y: 88.5%, width: 7.85%, height: 1.8%}}
+      - type: realtime.text
+        key: 'indoor.humidity.humidity#bedroom'
+        title: false
+        geometry: {x: 2.50%, y: 91.4%, width: 6.45%, height: 4.4%}
+        display: {precision: 0, unitPosition: inline, format-hint: '000.0°', valueLabel: {alignment: BottomLeft, margins: {left: 0, top: 0, right: 0, bottom: 0}, color: '$text', font: Nunito, weight: ExtraBold, matchingGroup: {group: global.detail, matchAll: true}}}
+      - {type: text, text: 'RH HIGH', font: Barlow Condensed, weight: DemiBold, tracking: 0.12, color: '$muted', alignment: BottomLeft, format-hint: 'HIPQ', matchingGroup: {group: global.cap, matchAll: true}, geometry: {x: 10.55%, y: 88.5%, width: 7.85%, height: 1.8%}}
+      - type: realtime.text
+        key: 'max(indoor.humidity.humidity#bedroom, today)'
+        title: false
+        geometry: {x: 10.55%, y: 91.4%, width: 6.45%, height: 4.4%}
+        display: {precision: 0, unitPosition: inline, format-hint: '000.0°', valueLabel: {alignment: BottomLeft, margins: {left: 0, top: 0, right: 0, bottom: 0}, color: '$muted', font: Nunito, weight: ExtraBold, matchingGroup: {group: global.detail, matchAll: true}}}
+      - {type: text, text: 'RH LOW', font: Barlow Condensed, weight: DemiBold, tracking: 0.12, color: '$muted', alignment: BottomLeft, format-hint: 'HIPQ', matchingGroup: {group: global.cap, matchAll: true}, geometry: {x: 18.60%, y: 88.5%, width: 7.85%, height: 1.8%}}
+      - type: realtime.text
+        key: 'min(indoor.humidity.humidity#bedroom, today)'
+        title: false
+        geometry: {x: 18.60%, y: 91.4%, width: 6.45%, height: 4.4%}
+        display: {precision: 0, unitPosition: inline, format-hint: '000.0°', valueLabel: {alignment: BottomLeft, margins: {left: 0, top: 0, right: 0, bottom: 0}, color: '$muted', font: Nunito, weight: ExtraBold, matchingGroup: {group: global.detail, matchAll: true}}}
+      - {type: text, text: 'DEW POINT', font: Barlow Condensed, weight: DemiBold, tracking: 0.12, color: '$muted', alignment: BottomLeft, format-hint: 'HIPQ', matchingGroup: {group: global.cap, matchAll: true}, geometry: {x: 26.65%, y: 88.5%, width: 7.85%, height: 1.8%}}
+      - type: realtime.text
+        key: 'indoor.temperature.dewpoint#bedroom'
+        title: false
+        geometry: {x: 26.65%, y: 91.4%, width: 6.45%, height: 4.4%}
+        display: {precision: 1, unitPosition: inline, format-hint: '000.0°', valueLabel: {alignment: BottomLeft, margins: {left: 0, top: 0, right: 0, bottom: 0}, color: '$text', font: Nunito, weight: ExtraBold, matchingGroup: {group: global.detail, matchAll: true}}}
+      - {type: text, text: 'TEMP', font: Barlow Condensed, weight: DemiBold, tracking: 0.12, color: '$muted', alignment: BottomLeft, format-hint: 'HIPQ', matchingGroup: {group: global.cap, matchAll: true}, geometry: {x: 34.70%, y: 88.5%, width: 7.85%, height: 1.8%}}
+      - type: realtime.text
+        key: 'indoor.temperature.temperature#bedroom'
+        title: false
+        geometry: {x: 34.70%, y: 91.4%, width: 6.45%, height: 4.4%}
+        display: {precision: 1, unitPosition: inline, format-hint: '000.0°', valueLabel: {alignment: BottomLeft, margins: {left: 0, top: 0, right: 0, bottom: 0}, color: '$text', font: Nunito, weight: ExtraBold, matchingGroup: {group: global.detail, matchAll: true}}}
+      - {type: text, text: 'HIGH', font: Barlow Condensed, weight: DemiBold, tracking: 0.12, color: '$muted', alignment: BottomLeft, format-hint: 'HIPQ', matchingGroup: {group: global.cap, matchAll: true}, geometry: {x: 42.75%, y: 88.5%, width: 7.85%, height: 1.8%}}
+      - type: realtime.text
+        key: 'max(indoor.temperature.temperature#bedroom, today)'
+        title: false
+        geometry: {x: 42.75%, y: 91.4%, width: 6.45%, height: 4.4%}
+        display: {precision: 1, unitPosition: inline, format-hint: '000.0°', valueLabel: {alignment: BottomLeft, margins: {left: 0, top: 0, right: 0, bottom: 0}, color: '$muted', font: Nunito, weight: ExtraBold, matchingGroup: {group: global.detail, matchAll: true}}}
+      - {type: text, text: 'LOW', font: Barlow Condensed, weight: DemiBold, tracking: 0.12, color: '$muted', alignment: BottomLeft, format-hint: 'HIPQ', matchingGroup: {group: global.cap, matchAll: true}, geometry: {x: 50.80%, y: 88.5%, width: 7.85%, height: 1.8%}}
+      - type: realtime.text
+        key: 'min(indoor.temperature.temperature#bedroom, today)'
+        title: false
+        geometry: {x: 50.80%, y: 91.4%, width: 6.45%, height: 4.4%}
+        display: {precision: 1, unitPosition: inline, format-hint: '000.0°', valueLabel: {alignment: BottomLeft, margins: {left: 0, top: 0, right: 0, bottom: 0}, color: '$muted', font: Nunito, weight: ExtraBold, matchingGroup: {group: global.detail, matchAll: true}}}
+      - {type: text, text: 'VPD KPA', font: Barlow Condensed, weight: DemiBold, tracking: 0.12, color: '$muted', alignment: BottomLeft, format-hint: 'HIPQ', matchingGroup: {group: global.cap, matchAll: true}, geometry: {x: 58.85%, y: 88.5%, width: 7.85%, height: 1.8%}}
+      - type: realtime.text
+        key: "(0.611489 + (to(indoor.temperature.temperature#bedroom, 'K') / (to(indoor.temperature.temperature#bedroom, 'K') - to(indoor.temperature.temperature#bedroom - 1°C, 'K')) - 273.15) * (0.0437373 + (to(indoor.temperature.temperature#bedroom, 'K') / (to(indoor.temperature.temperature#bedroom, 'K') - to(indoor.temperature.temperature#bedroom - 1°C, 'K')) - 273.15) * (0.00154451 + (to(indoor.temperature.temperature#bedroom, 'K') / (to(indoor.temperature.temperature#bedroom, 'K') - to(indoor.temperature.temperature#bedroom - 1°C, 'K')) - 273.15) * (0.0000174839 + (to(indoor.temperature.temperature#bedroom, 'K') / (to(indoor.temperature.temperature#bedroom, 'K') - to(indoor.temperature.temperature#bedroom - 1°C, 'K')) - 273.15) * 0.000000556648)))) - (0.611489 + (to(indoor.temperature.dewpoint#bedroom, 'K') / (to(indoor.temperature.dewpoint#bedroom, 'K') - to(indoor.temperature.dewpoint#bedroom - 1°C, 'K')) - 273.15) * (0.0437373 + (to(indoor.temperature.dewpoint#bedroom, 'K') / (to(indoor.temperature.dewpoint#bedroom, 'K') - to(indoor.temperature.dewpoint#bedroom - 1°C, 'K')) - 273.15) * (0.00154451 + (to(indoor.temperature.dewpoint#bedroom, 'K') / (to(indoor.temperature.dewpoint#bedroom, 'K') - to(indoor.temperature.dewpoint#bedroom - 1°C, 'K')) - 273.15) * (0.0000174839 + (to(indoor.temperature.dewpoint#bedroom, 'K') / (to(indoor.temperature.dewpoint#bedroom, 'K') - to(indoor.temperature.dewpoint#bedroom - 1°C, 'K')) - 273.15) * 0.000000556648))))"
+        title: false
+        geometry: {x: 58.85%, y: 91.4%, width: 6.45%, height: 4.4%}
+        display: {precision: 2, unitPosition: hidden, format-hint: '000.0°', valueLabel: {alignment: BottomLeft, margins: {left: 0, top: 0, right: 0, bottom: 0}, color: '$text', font: Nunito, weight: ExtraBold, matchingGroup: {group: global.detail, matchAll: true}}}
+      - {type: text, text: 'SENSOR BATTERY LOW', when: 'indoor.battery.battery#bedroom < 30%', font: Barlow Condensed, weight: DemiBold, tracking: 0.12, color: $coral, alignment: BottomRight, format-hint: 'HIPQ', matchingGroup: {group: global.cap, matchAll: true}, geometry: {x: 42.75%, y: 83.5%, width: 22.55%, height: 1.8%}}
+    - type: group
+      items:
+      - {type: text, text: 'No reading from the bedroom sensor.', font: Nunito, weight: SemiBold, color: $muted, alignment: BottomLeft, matchingGroup: {group: global.detail, matchAll: true}, geometry: {x: 2.50%, y: 91.4%, width: 46.70%, height: 4.4%}}
+  - {type: text, text: 'OUTSIDE', font: Barlow Condensed, weight: DemiBold, tracking: 0.12, color: '$cyan', alignment: BottomLeft, format-hint: 'HIPQ', matchingGroup: {group: global.cap, matchAll: true}, geometry: {x: 66.90%, y: 2.6%, width: 15.90%, height: 1.8%}}
+  - {type: text, text: ' ', geometry: {x: 66.90%, y: 5.8%, width: 30.60%, height: 0.14%}, border: {enabled: true, weight: 0, fill: $rule}}
+  - {type: text, text: 'TEMP', font: Barlow Condensed, weight: DemiBold, tracking: 0.12, color: '$muted', alignment: BottomLeft, format-hint: 'HIPQ', matchingGroup: {group: global.cap, matchAll: true}, geometry: {x: 66.90%, y: 8.2%, width: 7.85%, height: 1.8%}}
+  - type: realtime.text
+    key: 'environment.temperature.temperature'
+    title: false
+    geometry: {x: 66.90%, y: 11%, width: 6.45%, height: 4.4%}
+    display: {precision: 0, unitPosition: inline, format-hint: '000.0°', valueLabel: {alignment: BottomLeft, margins: {left: 0, top: 0, right: 0, bottom: 0}, color: '$text', font: Nunito, weight: ExtraBold, matchingGroup: {group: global.detail, matchAll: true}}}
+  - {type: text, text: 'HUMIDITY', font: Barlow Condensed, weight: DemiBold, tracking: 0.12, color: '$muted', alignment: BottomLeft, format-hint: 'HIPQ', matchingGroup: {group: global.cap, matchAll: true}, geometry: {x: 74.95%, y: 8.2%, width: 7.85%, height: 1.8%}}
+  - type: realtime.text
+    key: 'environment.humidity.humidity'
+    title: false
+    geometry: {x: 74.95%, y: 11%, width: 6.45%, height: 4.4%}
+    display: {precision: 0, unitPosition: inline, format-hint: '000.0°', valueLabel: {alignment: BottomLeft, margins: {left: 0, top: 0, right: 0, bottom: 0}, color: '$text', font: Nunito, weight: ExtraBold, matchingGroup: {group: global.detail, matchAll: true}}}
+  - {type: text, text: 'DEW POINT', font: Barlow Condensed, weight: DemiBold, tracking: 0.12, color: '$muted', alignment: BottomLeft, format-hint: 'HIPQ', matchingGroup: {group: global.cap, matchAll: true}, geometry: {x: 83.00%, y: 8.2%, width: 7.85%, height: 1.8%}}
+  - type: realtime.text
+    key: 'environment.temperature.dewpoint'
+    title: false
+    geometry: {x: 83.00%, y: 11%, width: 6.45%, height: 4.4%}
+    display: {precision: 0, unitPosition: inline, format-hint: '000.0°', valueLabel: {alignment: BottomLeft, margins: {left: 0, top: 0, right: 0, bottom: 0}, color: '$cyan', font: Nunito, weight: ExtraBold, matchingGroup: {group: global.detail, matchAll: true}}}
+  - {type: text, text: 'VPD KPA', when: 'environment.pressure.vaporPressureDeficit', font: Barlow Condensed, weight: DemiBold, tracking: 0.12, color: $muted, alignment: BottomLeft, format-hint: 'HIPQ', matchingGroup: {group: global.cap, matchAll: true}, geometry: {x: 91.05%, y: 8.2%, width: 6.45%, height: 1.8%}}
+  - type: realtime.text
+    key: 'environment.pressure.vaporPressureDeficit'
+    title: false
+    geometry: {x: 91.05%, y: 11%, width: 6.45%, height: 4.4%}
+    when: 'environment.pressure.vaporPressureDeficit'
+    display: {precision: 2, unitPosition: hidden, format-hint: '000.0°', valueLabel: {alignment: BottomLeft, margins: {left: 0, top: 0, right: 0, bottom: 0}, color: '$lime', font: Nunito, weight: ExtraBold, matchingGroup: {group: global.detail, matchAll: true}}}
+  - {type: text, text: 'DAY HIGH', font: Barlow Condensed, weight: DemiBold, tracking: 0.12, color: '$muted', alignment: BottomLeft, format-hint: 'HIPQ', matchingGroup: {group: global.cap, matchAll: true}, geometry: {x: 66.90%, y: 18.2%, width: 7.85%, height: 1.8%}}
+  - type: realtime.text
+    key: 'environment.temperature.high'
+    title: false
+    geometry: {x: 66.90%, y: 20.8%, width: 6.45%, height: 4.4%}
+    display: {precision: 0, unitPosition: inline, format-hint: '000.0°', valueLabel: {alignment: BottomLeft, margins: {left: 0, top: 0, right: 0, bottom: 0}, color: '$amber', font: Nunito, weight: ExtraBold, matchingGroup: {group: global.detail, matchAll: true}}}
+  - {type: text, text: 'TONIGHT', font: Barlow Condensed, weight: DemiBold, tracking: 0.12, color: '$muted', alignment: BottomLeft, format-hint: 'HIPQ', matchingGroup: {group: global.cap, matchAll: true}, geometry: {x: 74.95%, y: 18.2%, width: 7.85%, height: 1.8%}}
+  - type: realtime.text
+    key: 'min(at(environment.temperature.temperature, 2h), at(environment.temperature.temperature, 4h), at(environment.temperature.temperature, 6h), at(environment.temperature.temperature, 8h), at(environment.temperature.temperature, 10h), at(environment.temperature.temperature, 12h), at(environment.temperature.temperature, 14h), at(environment.temperature.temperature, 16h), at(environment.temperature.temperature, 18h), environment.temperature.temperature)'
+    title: false
+    geometry: {x: 74.95%, y: 20.8%, width: 6.45%, height: 4.4%}
+    display: {precision: 0, unitPosition: inline, format-hint: '000.0°', valueLabel: {alignment: BottomLeft, margins: {left: 0, top: 0, right: 0, bottom: 0}, color: '$cyan', font: Nunito, weight: ExtraBold, matchingGroup: {group: global.detail, matchAll: true}}}
+  - {type: text, when: 'astronomy.sun.remaining > 0', text: 'TO DUSK', font: Barlow Condensed, weight: DemiBold, tracking: 0.12, color: '$muted', alignment: BottomLeft, format-hint: 'HIPQ', matchingGroup: {group: global.cap, matchAll: true}, geometry: {x: 83.00%, y: 18.2%, width: 15.90%, height: 1.8%}}
+  - type: realtime.text
+    key: 'astronomy.sun.remaining'
+    title: false
+    geometry: {x: 83.00%, y: 20.8%, width: 14.50%, height: 4.4%}
+    when: 'astronomy.sun.remaining > 0'
+    display: {precision: 0, unitPosition: null, format-hint: '000.0°', format: duration, valueLabel: {alignment: BottomLeft, margins: {left: 0, top: 0, right: 0, bottom: 0}, color: '$amber', font: Nunito, weight: ExtraBold, matchingGroup: {group: global.detail, matchAll: true}}}
+  - {type: text, when: 'astronomy.sun.remaining <= 0', text: 'CLOUD', font: Barlow Condensed, weight: DemiBold, tracking: 0.12, color: '$muted', alignment: BottomLeft, format-hint: 'HIPQ', matchingGroup: {group: global.cap, matchAll: true}, geometry: {x: 83.00%, y: 18.2%, width: 15.90%, height: 1.8%}}
+  - type: realtime.text
+    key: 'environment.clouds.cover.cover'
+    title: false
+    geometry: {x: 83.00%, y: 20.8%, width: 14.50%, height: 4.4%}
+    when: 'astronomy.sun.remaining <= 0'
+    display: {precision: 0, unitPosition: inline, format-hint: '000.0°', valueLabel: {alignment: BottomLeft, margins: {left: 0, top: 0, right: 0, bottom: 0}, color: '$text', font: Nunito, weight: ExtraBold, matchingGroup: {group: global.detail, matchAll: true}}}
+  - {type: text, text: ' ', geometry: {x: 66.90%, y: 27.6%, width: 30.60%, height: 0.14%}, border: {enabled: true, weight: 0, fill: $rule}}
+  - {type: text, text: 'SUNRISE', font: Barlow Condensed, weight: DemiBold, tracking: 0.12, color: '$muted', alignment: BottomLeft, format-hint: 'HIPQ', matchingGroup: {group: global.cap, matchAll: true}, geometry: {x: 66.90%, y: 30.4%, width: 7.85%, height: 1.8%}}
+  - type: realtime.text
+    key: 'environment.light.sunrise'
+    title: false
+    geometry: {x: 66.90%, y: 33%, width: 6.45%, height: 4.4%}
+    display: {precision: 0, unitPosition: hidden, format-hint: '000.0°', format: '%-H:%M', valueLabel: {alignment: BottomLeft, margins: {left: 0, top: 0, right: 0, bottom: 0}, color: '$text', font: Nunito, weight: ExtraBold, matchingGroup: {group: global.detail, matchAll: true}}}
+  - {type: text, text: 'SUNSET', font: Barlow Condensed, weight: DemiBold, tracking: 0.12, color: '$muted', alignment: BottomLeft, format-hint: 'HIPQ', matchingGroup: {group: global.cap, matchAll: true}, geometry: {x: 74.95%, y: 30.4%, width: 7.85%, height: 1.8%}}
+  - type: realtime.text
+    key: 'environment.light.sunset'
+    title: false
+    geometry: {x: 74.95%, y: 33%, width: 6.45%, height: 4.4%}
+    display: {precision: 0, unitPosition: hidden, format-hint: '000.0°', format: '%-H:%M', valueLabel: {alignment: BottomLeft, margins: {left: 0, top: 0, right: 0, bottom: 0}, color: '$text', font: Nunito, weight: ExtraBold, matchingGroup: {group: global.detail, matchAll: true}}}
+  - {type: text, text: 'DAY LENGTH', font: Barlow Condensed, weight: DemiBold, tracking: 0.12, color: '$muted', alignment: BottomLeft, format-hint: 'HIPQ', matchingGroup: {group: global.cap, matchAll: true}, geometry: {x: 83.00%, y: 30.4%, width: 15.90%, height: 1.8%}}
+  - type: realtime.text
+    key: '1s * (environment.light.sunset - environment.light.sunrise) / 60'
+    title: false
+    geometry: {x: 83.00%, y: 33%, width: 14.50%, height: 4.4%}
+    display: {precision: 0, unitPosition: hidden, format-hint: '000.0°', format: duration, valueLabel: {alignment: BottomLeft, margins: {left: 0, top: 0, right: 0, bottom: 0}, color: '$amber', font: Nunito, weight: ExtraBold, matchingGroup: {group: global.detail, matchAll: true}}}
+  - {type: text, text: 'SUN W/M²', font: Barlow Condensed, weight: DemiBold, tracking: 0.12, color: '$amber', alignment: BottomLeft, format-hint: 'HIPQ', matchingGroup: {group: global.cap, matchAll: true}, geometry: {x: 66.90%, y: 43%, width: 7.85%, height: 1.8%}}
+  - type: realtime.text
+    key: 'environment.light.irradiance.irradiance'
+    title: false
+    geometry: {x: 66.90%, y: 45.6%, width: 6.45%, height: 4.4%}
+    display: {precision: 0, unitPosition: hidden, format-hint: '000.0°', valueLabel: {alignment: BottomLeft, margins: {left: 0, top: 0, right: 0, bottom: 0}, color: '$amber', font: Nunito, weight: ExtraBold, matchingGroup: {group: global.detail, matchAll: true}}}
+  # The sun now on a 0 to 800 scale; the tick is today's brightest hour.
+  - type: realtime.bar
+    name: sun-bar
+    key: environment.light.irradiance.irradiance
+    title: false
+    geometry: {x: 74.95%, y: 46.2%, width: 22.55%, height: 3.4%}
+    display:
+      range: {min: 0, max: 800}
+      track: {color: $rule, weight: 34%}
+      fill: {color: $amber, weight: 34%}
+      markers:
+      - {value: 'max(environment.light.irradiance.irradiance, today)', type: line, color: $amber}
+      value-label: {visible: false}
+      major: false
+      minor: false
+  - {type: text, text: ' ', geometry: {x: 66.90%, y: 55.2%, width: 30.60%, height: 0.14%}, border: {enabled: true, weight: 0, fill: $rule}}
+  - type: switch
+    name: soil
+    hold: 30s
+    geometry: {x: 0%, y: 0%, width: 100%, height: 100%}
+    items:
+    - type: group
+      when: 'environment.soil.temperature.temperature'
+      items:
+      - {type: text, text: 'SOIL DEPTH', font: Barlow Condensed, weight: DemiBold, tracking: 0.12, color: '$lime', alignment: BottomLeft, format-hint: 'HIPQ', matchingGroup: {group: global.cap, matchAll: true}, geometry: {x: 66.90%, y: 57.8%, width: 7.85%, height: 1.8%}}
+      - {type: text, text: 'TEMP', font: Barlow Condensed, weight: DemiBold, tracking: 0.12, color: '$muted', alignment: BottomLeft, format-hint: 'HIPQ', matchingGroup: {group: global.cap, matchAll: true}, geometry: {x: 83.00%, y: 57.8%, width: 7.85%, height: 1.8%}}
+      - {type: text, text: 'WATER %', font: Barlow Condensed, weight: DemiBold, tracking: 0.12, color: '$muted', alignment: BottomLeft, format-hint: 'HIPQ', matchingGroup: {group: global.cap, matchAll: true}, geometry: {x: 91.05%, y: 57.8%, width: 7.85%, height: 1.8%}}
+      - {type: text, text: '0 cm', font: Nunito, weight: ExtraBold, color: $muted, alignment: BottomLeft, format-hint: '54 cm', matchingGroup: {group: global.detail, matchAll: true}, geometry: {x: 66.90%, y: 64%, width: 6.45%, height: 4.4%}}
+      - type: realtime.text
+        key: 'environment.soil.temperature.temperature'
+        title: false
+        geometry: {x: 83.00%, y: 64%, width: 6.45%, height: 4.4%}
+        display: {precision: 1, unitPosition: inline, format-hint: '000.0°', valueLabel: {alignment: BottomLeft, margins: {left: 0, top: 0, right: 0, bottom: 0}, color: '$amber', font: Nunito, weight: ExtraBold, matchingGroup: {group: global.detail, matchAll: true}}}
+      - type: realtime.text
+        key: 'environment.soil.moisture.1-3cm * 100'
+        title: false
+        geometry: {x: 91.05%, y: 64%, width: 6.45%, height: 4.4%}
+        display: {precision: 0, unitPosition: hidden, format-hint: '000.0°', valueLabel: {alignment: BottomLeft, margins: {left: 0, top: 0, right: 0, bottom: 0}, color: '$cyan', font: Nunito, weight: ExtraBold, matchingGroup: {group: global.detail, matchAll: true}}}
+      - {type: text, text: '6 cm', font: Nunito, weight: ExtraBold, color: $muted, alignment: BottomLeft, format-hint: '54 cm', matchingGroup: {group: global.detail, matchAll: true}, geometry: {x: 66.90%, y: 73.1%, width: 6.45%, height: 4.4%}}
+      - type: realtime.text
+        key: 'environment.soil.temperature.6cm'
+        title: false
+        geometry: {x: 83.00%, y: 73.1%, width: 6.45%, height: 4.4%}
+        display: {precision: 1, unitPosition: inline, format-hint: '000.0°', valueLabel: {alignment: BottomLeft, margins: {left: 0, top: 0, right: 0, bottom: 0}, color: '$amber', font: Nunito, weight: ExtraBold, matchingGroup: {group: global.detail, matchAll: true}}}
+      - type: realtime.text
+        key: 'environment.soil.moisture.3-9cm * 100'
+        title: false
+        geometry: {x: 91.05%, y: 73.1%, width: 6.45%, height: 4.4%}
+        display: {precision: 0, unitPosition: hidden, format-hint: '000.0°', valueLabel: {alignment: BottomLeft, margins: {left: 0, top: 0, right: 0, bottom: 0}, color: '$cyan', font: Nunito, weight: ExtraBold, matchingGroup: {group: global.detail, matchAll: true}}}
+      - {type: text, text: '18 cm', font: Nunito, weight: ExtraBold, color: $muted, alignment: BottomLeft, format-hint: '54 cm', matchingGroup: {group: global.detail, matchAll: true}, geometry: {x: 66.90%, y: 82.2%, width: 6.45%, height: 4.4%}}
+      - type: realtime.text
+        key: 'environment.soil.temperature.18cm'
+        title: false
+        geometry: {x: 83.00%, y: 82.2%, width: 6.45%, height: 4.4%}
+        display: {precision: 1, unitPosition: inline, format-hint: '000.0°', valueLabel: {alignment: BottomLeft, margins: {left: 0, top: 0, right: 0, bottom: 0}, color: '$amber', font: Nunito, weight: ExtraBold, matchingGroup: {group: global.detail, matchAll: true}}}
+      - type: realtime.text
+        key: 'environment.soil.moisture.9-27cm * 100'
+        title: false
+        geometry: {x: 91.05%, y: 82.2%, width: 6.45%, height: 4.4%}
+        display: {precision: 0, unitPosition: hidden, format-hint: '000.0°', valueLabel: {alignment: BottomLeft, margins: {left: 0, top: 0, right: 0, bottom: 0}, color: '$cyan', font: Nunito, weight: ExtraBold, matchingGroup: {group: global.detail, matchAll: true}}}
+      - {type: text, text: '54 cm', font: Nunito, weight: ExtraBold, color: $muted, alignment: BottomLeft, format-hint: '54 cm', matchingGroup: {group: global.detail, matchAll: true}, geometry: {x: 66.90%, y: 92.0%, width: 6.45%, height: 4.4%}}
+      - type: realtime.text
+        key: 'environment.soil.temperature.54cm'
+        title: false
+        geometry: {x: 83.00%, y: 91.4%, width: 6.45%, height: 4.4%}
+        display: {precision: 1, unitPosition: inline, format-hint: '000.0°', valueLabel: {alignment: BottomLeft, margins: {left: 0, top: 0, right: 0, bottom: 0}, color: '$amber', font: Nunito, weight: ExtraBold, matchingGroup: {group: global.detail, matchAll: true}}}
+      - type: realtime.text
+        key: 'environment.soil.moisture.27-81cm * 100'
+        title: false
+        geometry: {x: 91.05%, y: 91.4%, width: 6.45%, height: 4.4%}
+        display: {precision: 0, unitPosition: hidden, format-hint: '000.0°', valueLabel: {alignment: BottomLeft, margins: {left: 0, top: 0, right: 0, bottom: 0}, color: '$cyan', font: Nunito, weight: ExtraBold, matchingGroup: {group: global.detail, matchAll: true}}}
+    - type: group
+      items:
+      - {type: text, text: 'SOIL', font: Barlow Condensed, weight: DemiBold, tracking: 0.12, color: $lime, alignment: BottomLeft, format-hint: 'HIPQ', matchingGroup: {group: global.cap, matchAll: true}, geometry: {x: 66.90%, y: 57.8%, width: 14.50%, height: 1.8%}}
+      - {type: text, text: 'No soil data.', font: Nunito, weight: SemiBold, color: $muted, alignment: BottomLeft, matchingGroup: {group: global.detail, matchAll: true}, geometry: {x: 66.90%, y: 64%, width: 30.60%, height: 4.4%}}

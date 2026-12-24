@@ -1,0 +1,5 @@
+# The terrarium widget on a dark, warm green-black ground. Layout: name; humidity in moss; its last day; temperature and dew point.
+# Render: render_dashboard.py OUT.png --levity THIS --seed src/LevityDash/devtools/design-seed --scenario live-week --size 800x800 --freeze-time 2026-12-23T22:30:00
+background: {gradient: {0.0: '#0a0d08', 0.6: '#121a0e', 1.0: '#171a10'}, angle: 180}
+items:
+  - {preset: widget-terrarium, geometry: {x: 0%, y: 0%, width: 100%, height: 100%}}

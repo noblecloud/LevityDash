@@ -1,0 +1,237 @@
+# Neon Night: the evening and night board for a dark room, a city-window feeling.
+# 15 inch 1440x900 (16:10). The night sky is the ground; the clock is amber neon, the outside temperature cyan
+# neon at the same digit height, the moon in the sky behind it. Below: a tonight row and a tomorrow row on six columns, and the next 12 hours along the bottom.
+# The right slot speaks only for rain now, strong gusts or frost by morning. A dry night gives the
+# temperature line the whole bottom strip.
+# Missing bedroom or gust data hides that column.
+# Render (TZ set to the seed's zone): TZ=America/New_York render_dashboard.py OUT.png --levity docs/design-references/dashboards/neon-night.levity
+#           --seed src/LevityDash/devtools/design-seed --scenario live-week --size 2880x1800 --freeze-time 2026-12-23T22:30:00
+theme:
+  extends: default
+  colors:
+    text: '#f1ece2'
+    muted: '#c3c4cc'
+    faint: '#9a9ca8'
+    rule: '#39415a'
+background: {sky: true, haze: environment.clouds.cover.cover, stars: true, star-moon: true}
+items:
+- type: group
+  name: board
+  items:
+  - type: clock
+    name: date
+    geometry: {x: 6%, y: 6%, width: 56%, height: 2.6%}
+    items:
+    - {format: '%A, %B %-d', alignment: BottomLeft, font: Barlow Condensed, weight: DemiBold, tracking: 0.14, filters: [Upper], color: $text, matchingGroup: {group: global.cap, matchAll: true}, geometry: {x: 0%, y: 0%, width: 100%, height: 100%}}
+  - type: clock
+    name: time
+    geometry: {x: 3%, y: 14%, width: 62%, height: 33%}
+    items:
+    - format: '%-I:%M'
+      alignment: Center
+      matchingGroup: {group: global.room, matchAll: true}
+      format-hint: '10:00'
+      font: Allo Variable
+      font-axes: {wght: 800, ROND: 100}
+      tracking: 0.02
+      text-effect: {style: neon, colour: '#ff9124', tube: 0.032, glow: 0.5, reach: 0.34}
+      geometry: {x: 0%, y: 0%, width: 100%, height: 100%}
+  - {type: text, text: OUTSIDE, alignment: Bottom, font: Barlow Condensed, color: $muted, tracking: 0.14, weight: DemiBold, matchingGroup: {group: global.cap, matchAll: true}, geometry: {x: 66%, y: 43%, width: 30%, height: 2.6%}}
+  - type: realtime.text
+    key: environment.temperature.temperature
+    title: false
+    geometry: {x: 66%, y: 13.1%, width: 30%, height: 33%}
+    display:
+      precision: 0
+      format-hint: '00°'
+      unitPosition: Inline
+      valueLabel: {alignment: Center, margins: 0px, matchingGroup: {group: global.room, matchAll: true}, font: Allo Variable, font-axes: {wght: 800, ROND: 100}, tracking: 0.04, text-effect: {style: neon, colour: '#14d8f0', tube: 0.034, glow: 0.45, reach: 0.32}}
+  - {type: text, text: LOW TONIGHT, alignment: BottomLeft, font: Barlow Condensed, color: $muted, tracking: 0.14, weight: DemiBold, matchingGroup: {group: global.cap, matchAll: true}, geometry: {x: 6%, y: 53.5%, width: 14%, height: 2.6%}}
+  - {type: text, text: SUNRISE, alignment: BottomLeft, font: Barlow Condensed, color: $muted, tracking: 0.14, weight: DemiBold, matchingGroup: {group: global.cap, matchAll: true}, geometry: {x: 21%, y: 53.5%, width: 14%, height: 2.6%}}
+  - {type: text, text: DARK HOURS, alignment: BottomLeft, font: Barlow Condensed, color: $muted, tracking: 0.14, weight: DemiBold, matchingGroup: {group: global.cap, matchAll: true}, geometry: {x: 36%, y: 53.5%, width: 14%, height: 2.6%}}
+  - {type: text, when: 'indoor.temperature.temperature#bedroom', text: BEDROOM, alignment: BottomLeft, font: Barlow Condensed, color: $muted, tracking: 0.14, weight: DemiBold, matchingGroup: {group: global.cap, matchAll: true}, geometry: {x: 51%, y: 53.5%, width: 14%, height: 2.6%}}
+  - {type: text, when: 'indoor.humidity.humidity#bedroom', text: HUMIDITY, alignment: BottomLeft, font: Barlow Condensed, color: $muted, tracking: 0.14, weight: DemiBold, matchingGroup: {group: global.cap, matchAll: true}, geometry: {x: 66%, y: 53.5%, width: 14%, height: 2.6%}}
+  - type: realtime.text
+    key: min(environment.temperature.temperature, at(environment.temperature.temperature, 1h), at(environment.temperature.temperature, 2h), at(environment.temperature.temperature, 3h), at(environment.temperature.temperature, 4h), at(environment.temperature.temperature, 5h), at(environment.temperature.temperature, 6h), at(environment.temperature.temperature, 7h), at(environment.temperature.temperature, 8h), at(environment.temperature.temperature, 9h), at(environment.temperature.temperature, 10h), at(environment.temperature.temperature, 11h), at(environment.temperature.temperature, 12h), at(environment.temperature.temperature, 13h), at(environment.temperature.temperature, 14h), at(environment.temperature.temperature, 15h), at(environment.temperature.temperature, 16h))
+    title: false
+    geometry: {x: 6%, y: 57.8%, width: 14%, height: 6%}
+    display:
+      precision: 0
+      format-hint: '00°'
+      unitPosition: Inline
+      valueLabel: {alignment: BottomLeft, font: Nunito, weight: Bold, margins: 0px, color: '#14d8f0', matchingGroup: {group: global.value, matchAll: true}}
+  - type: realtime.text
+    key: environment.light.sunrise
+    title: false
+    geometry: {x: 21%, y: 57.8%, width: 14%, height: 6%}
+    display:
+      precision: 0
+      format-hint: '0:00'
+      unitPosition: Hidden
+      format: '%-I:%M'
+      valueLabel: {alignment: BottomLeft, font: Nunito, weight: Bold, margins: 0px, color: '#ffb224', matchingGroup: {group: global.value, matchAll: true}}
+  - type: realtime.text
+    key: 0 + (1 if at(environment.light.irradiance.irradiance, 1h) <= 0 else 0) + (1 if at(environment.light.irradiance.irradiance, 2h) <= 0 else 0) + (1 if at(environment.light.irradiance.irradiance, 3h) <= 0 else 0) + (1 if at(environment.light.irradiance.irradiance, 4h) <= 0 else 0) + (1 if at(environment.light.irradiance.irradiance, 5h) <= 0 else 0) + (1 if at(environment.light.irradiance.irradiance, 6h) <= 0 else 0) + (1 if at(environment.light.irradiance.irradiance, 7h) <= 0 else 0) + (1 if at(environment.light.irradiance.irradiance, 8h) <= 0 else 0) + (1 if at(environment.light.irradiance.irradiance, 9h) <= 0 else 0) + (1 if at(environment.light.irradiance.irradiance, 10h) <= 0 else 0) + (1 if at(environment.light.irradiance.irradiance, 11h) <= 0 else 0) + (1 if at(environment.light.irradiance.irradiance, 12h) <= 0 else 0) + (1 if at(environment.light.irradiance.irradiance, 13h) <= 0 else 0) + (1 if at(environment.light.irradiance.irradiance, 14h) <= 0 else 0) + (1 if at(environment.light.irradiance.irradiance, 15h) <= 0 else 0) + (1 if at(environment.light.irradiance.irradiance, 16h) <= 0 else 0)
+    title: false
+    geometry: {x: 36%, y: 57.8%, width: 14%, height: 6%}
+    display:
+      precision: 0
+      format-hint: '00'
+      unitPosition: Hidden
+      valueLabel: {alignment: BottomLeft, font: Nunito, weight: Bold, margins: 0px, color: '$text', matchingGroup: {group: global.value, matchAll: true}}
+  - type: realtime.text
+    when: 'indoor.temperature.temperature#bedroom'
+    key: 'indoor.temperature.temperature#bedroom'
+    title: false
+    geometry: {x: 51%, y: 57.8%, width: 14%, height: 6%}
+    display:
+      precision: 0
+      format-hint: '00°'
+      unitPosition: Inline
+      valueLabel: {alignment: BottomLeft, font: Nunito, weight: Bold, margins: 0px, color: '$text', matchingGroup: {group: global.value, matchAll: true}}
+  - type: realtime.text
+    when: 'indoor.humidity.humidity#bedroom'
+    key: 'indoor.humidity.humidity#bedroom'
+    title: false
+    geometry: {x: 66%, y: 57.8%, width: 14%, height: 6%}
+    display:
+      precision: 0
+      format-hint: '00%'
+      unitPosition: Inline
+      valueLabel: {alignment: BottomLeft, font: Nunito, weight: Bold, margins: 0px, color: '$text', matchingGroup: {group: global.value, matchAll: true}}
+  - {type: text, text: TOMORROW, alignment: BottomLeft, font: Barlow Condensed, color: $muted, tracking: 0.14, weight: DemiBold, matchingGroup: {group: global.cap, matchAll: true}, geometry: {x: 6%, y: 67.6%, width: 14%, height: 2.6%}}
+  - {type: text, text: HIGH, alignment: BottomLeft, font: Barlow Condensed, color: $muted, tracking: 0.14, weight: DemiBold, matchingGroup: {group: global.cap, matchAll: true}, geometry: {x: 21%, y: 67.6%, width: 14%, height: 2.6%}}
+  - {type: text, text: LOW, alignment: BottomLeft, font: Barlow Condensed, color: $muted, tracking: 0.14, weight: DemiBold, matchingGroup: {group: global.cap, matchAll: true}, geometry: {x: 36%, y: 67.6%, width: 14%, height: 2.6%}}
+  - {type: text, text: RAIN IN, alignment: BottomLeft, font: Barlow Condensed, color: $muted, tracking: 0.14, weight: DemiBold, matchingGroup: {group: global.cap, matchAll: true}, geometry: {x: 51%, y: 67.6%, width: 14%, height: 2.6%}}
+  - {type: text, when: 'at(environment.wind.speed.gustMax, 1d)', text: GUST MPH, alignment: BottomLeft, font: Barlow Condensed, color: $muted, tracking: 0.14, weight: DemiBold, matchingGroup: {group: global.cap, matchAll: true}, geometry: {x: 66%, y: 67.6%, width: 14%, height: 2.6%}}
+  - type: switch
+    name: tomorrow-sky
+    hold: 0
+    geometry: {x: 6%, y: 73.9%, width: 6%, height: 5%}
+    items:
+    - {type: text, when: 'at(environment.precipitation.showDaily, 1d) > 0', text: x, icon: 'wi:snow', alignment: CenterLeft, color: $text}
+    - {type: text, when: 'at(environment.precipitation.daily, 1d) * 1d > 1mm', text: x, icon: 'wi:rain', alignment: CenterLeft, color: $text}
+    - {type: text, when: 'at(environment.clouds.cover.cover, 1d) > 60%', text: x, icon: 'wi:cloudy', alignment: CenterLeft, color: $text}
+    - {type: text, text: x, icon: 'wi:day-sunny', alignment: CenterLeft, color: $text}
+  - type: realtime.text
+    key: at(environment.temperature.high, 1d)
+    title: false
+    geometry: {x: 21%, y: 71.9%, width: 14%, height: 6%}
+    display:
+      precision: 0
+      format-hint: '00°'
+      unitPosition: Inline
+      valueLabel: {alignment: BottomLeft, font: Nunito, weight: Bold, margins: 0px, color: '#ffb224', matchingGroup: {group: global.value, matchAll: true}}
+  - type: realtime.text
+    key: at(environment.temperature.low, 1d)
+    title: false
+    geometry: {x: 36%, y: 71.9%, width: 14%, height: 6%}
+    display:
+      precision: 0
+      format-hint: '00°'
+      unitPosition: Inline
+      valueLabel: {alignment: BottomLeft, font: Nunito, weight: Bold, margins: 0px, color: '#14d8f0', matchingGroup: {group: global.value, matchAll: true}}
+  - type: realtime.text
+    key: at(environment.precipitation.daily, 1d) * 1d
+    title: false
+    geometry: {x: 51%, y: 71.9%, width: 14%, height: 6%}
+    display:
+      precision: 2
+      format-hint: '0.00'
+      unitPosition: Hidden
+      valueLabel: {alignment: BottomLeft, font: Nunito, weight: Bold, margins: 0px, color: '$text', matchingGroup: {group: global.value, matchAll: true}}
+  - type: realtime.text
+    when: 'at(environment.wind.speed.gustMax, 1d)'
+    key: at(environment.wind.speed.gustMax, 1d)
+    title: false
+    geometry: {x: 66%, y: 71.9%, width: 14%, height: 6%}
+    display:
+      precision: 0
+      format-hint: '00'
+      unitPosition: Hidden
+      valueLabel: {alignment: BottomLeft, font: Nunito, weight: Bold, margins: 0px, color: '$text', matchingGroup: {group: global.value, matchAll: true}}
+  - type: switch
+    name: watch
+    hold: 0
+    geometry: {x: 81%, y: 53.5%, width: 16%, height: 10.3%}
+    items:
+    - type: group
+      name: rain-now
+      when: environment.precipitation.precipitation > 0.01 in/hr
+      items:
+      - {type: text, text: RAIN NOW IN/HR, alignment: BottomLeft, font: Barlow Condensed, color: '#14d8f0', tracking: 0.14, weight: DemiBold, matchingGroup: {group: global.cap, matchAll: true}, geometry: {x: 0%, y: 0%, width: 100%, height: 25.2%}}
+      - type: realtime.text
+        key: environment.precipitation.precipitation
+        title: false
+        geometry: {x: 0%, y: 41.7%, width: 100%, height: 58.3%}
+        display:
+          precision: 2
+          format-hint: '0.00'
+          unitPosition: Hidden
+          valueLabel: {alignment: BottomLeft, font: Nunito, weight: Bold, margins: 0px, color: '#14d8f0', matchingGroup: {group: global.value, matchAll: true}}
+    - type: group
+      name: gusts
+      when: environment.wind.speed.gust > 30 mph
+      items:
+      - {type: text, text: GUSTS NOW MPH, alignment: BottomLeft, font: Barlow Condensed, color: '#ffb224', tracking: 0.14, weight: DemiBold, matchingGroup: {group: global.cap, matchAll: true}, geometry: {x: 0%, y: 0%, width: 100%, height: 25.2%}}
+      - type: realtime.text
+        key: environment.wind.speed.gust
+        title: false
+        geometry: {x: 0%, y: 41.7%, width: 100%, height: 58.3%}
+        display:
+          precision: 0
+          format-hint: '00'
+          unitPosition: Hidden
+          valueLabel: {alignment: BottomLeft, font: Nunito, weight: Bold, margins: 0px, color: '#ffb224', matchingGroup: {group: global.value, matchAll: true}}
+    - type: group
+      name: frost
+      when: 'min(environment.temperature.temperature, at(environment.temperature.temperature, 1h), at(environment.temperature.temperature, 2h), at(environment.temperature.temperature, 3h), at(environment.temperature.temperature, 4h), at(environment.temperature.temperature, 5h), at(environment.temperature.temperature, 6h), at(environment.temperature.temperature, 7h), at(environment.temperature.temperature, 8h), at(environment.temperature.temperature, 9h), at(environment.temperature.temperature, 10h), at(environment.temperature.temperature, 11h), at(environment.temperature.temperature, 12h), at(environment.temperature.temperature, 13h), at(environment.temperature.temperature, 14h), at(environment.temperature.temperature, 15h), at(environment.temperature.temperature, 16h)) < 34°F'
+      items:
+      - {type: text, text: FROST HOURS, alignment: BottomLeft, font: Barlow Condensed, color: '#14d8f0', tracking: 0.14, weight: DemiBold, matchingGroup: {group: global.cap, matchAll: true}, geometry: {x: 0%, y: 0%, width: 100%, height: 25.2%}}
+      - type: realtime.text
+        key: 0 + (1 if at(environment.temperature.temperature, 1h) < 34°F else 0) + (1 if at(environment.temperature.temperature, 2h) < 34°F else 0) + (1 if at(environment.temperature.temperature, 3h) < 34°F else 0) + (1 if at(environment.temperature.temperature, 4h) < 34°F else 0) + (1 if at(environment.temperature.temperature, 5h) < 34°F else 0) + (1 if at(environment.temperature.temperature, 6h) < 34°F else 0) + (1 if at(environment.temperature.temperature, 7h) < 34°F else 0) + (1 if at(environment.temperature.temperature, 8h) < 34°F else 0) + (1 if at(environment.temperature.temperature, 9h) < 34°F else 0) + (1 if at(environment.temperature.temperature, 10h) < 34°F else 0) + (1 if at(environment.temperature.temperature, 11h) < 34°F else 0) + (1 if at(environment.temperature.temperature, 12h) < 34°F else 0) + (1 if at(environment.temperature.temperature, 13h) < 34°F else 0) + (1 if at(environment.temperature.temperature, 14h) < 34°F else 0) + (1 if at(environment.temperature.temperature, 15h) < 34°F else 0) + (1 if at(environment.temperature.temperature, 16h) < 34°F else 0)
+        title: false
+        geometry: {x: 0%, y: 41.7%, width: 100%, height: 58.3%}
+        display:
+          precision: 0
+          format-hint: '00'
+          unitPosition: Hidden
+          valueLabel: {alignment: BottomLeft, font: Nunito, weight: Bold, margins: 0px, color: '#14d8f0', matchingGroup: {group: global.value, matchAll: true}}
+  - type: switch
+    name: next-hours
+    hold: 0
+    geometry: {x: 4%, y: 79%, width: 92%, height: 20.5%}
+    items:
+    - type: mini-graph
+      name: wet
+      when: 'max(at(environment.precipitation.precipitation, 1h), at(environment.precipitation.precipitation, 2h), at(environment.precipitation.precipitation, 3h), at(environment.precipitation.precipitation, 4h), at(environment.precipitation.precipitation, 5h), at(environment.precipitation.precipitation, 6h), at(environment.precipitation.precipitation, 7h), at(environment.precipitation.precipitation, 8h), at(environment.precipitation.precipitation, 9h), at(environment.precipitation.precipitation, 10h), at(environment.precipitation.precipitation, 11h), environment.precipitation.precipitation) > 0.002 in/hr'
+      timeframe: {hours: 12, lookback: {minutes: -30}, offset: {minutes: -30}}
+      indicator: {opacity: 0}
+      annotations:
+        dayLabels: {enabled: false}
+        hourLabels: {alignment: BottomCenter, spacingIntervals: '1, 2, 3'}
+        lines: {enabled: false}
+      figures:
+      - figure: temperature
+        margins: {top: 26%, bottom: 52%}
+        environment.temperature.temperature:
+          plot: {type: plot, color: '#f1ece2', weight: 0.6, pins: {key: environment.temperature.temperature, size: 5.5mm, spacing: 9, offset: -1.3, color: '#c3c4cc'}}
+      - figure: rain
+        margins: {top: 55%, bottom: 14%}
+        min: 0
+        max: 0.2
+        environment.precipitation.precipitation:
+          plot: {type: bar, color: '#14d8f0', width: 0.7, radius: 0.2, opacity: 0.85}
+    - type: mini-graph
+      name: dry
+      timeframe: {hours: 12, lookback: {minutes: -30}, offset: {minutes: -30}}
+      indicator: {opacity: 0}
+      annotations:
+        dayLabels: {enabled: false}
+        hourLabels: {alignment: BottomCenter, spacingIntervals: '1, 2, 3'}
+        lines: {enabled: false}
+      figures:
+      - figure: temperature
+        margins: {top: 28%, bottom: 22%}
+        environment.temperature.temperature:
+          plot: {type: plot, color: '#f1ece2', weight: 0.6, pins: {key: environment.temperature.temperature, size: 5.5mm, spacing: 9, offset: -1.3, color: '#c3c4cc'}}

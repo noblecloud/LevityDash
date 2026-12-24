@@ -1,0 +1,3 @@
+background: {sky: true, stars: true, star-moon: false, haze: environment.clouds.cover.cover}
+items:
+  - {preset: widget-wind, geometry: {x: 0%, y: 0%, width: 100%, height: 100%}}

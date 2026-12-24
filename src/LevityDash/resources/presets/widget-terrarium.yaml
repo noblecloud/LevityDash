@@ -1,0 +1,105 @@
+# A terrarium's humidity grown in moss. After sunset tiny mushrooms light up; under 60% the moss dries out.
+doc: A terrarium's humidity in moss letters, with temperature, dew point and the last 24 hours
+props:
+  key: {default: 'indoor.humidity.humidity#terrarium', type: key, doc: The humidity the moss spells}
+  title: {default: Terrarium, type: text, doc: The name on top}
+  temp_key: {default: 'indoor.temperature.temperature#terrarium', type: key, doc: The temperature under it}
+  dew_key: {default: 'indoor.temperature.dewpoint#terrarium', type: key, doc: The dew point under it}
+template:
+  type: group
+  items:
+    - {type: text, text: $title, font: Barlow Condensed, weight: DemiBold, tracking: 0.14, filters: [Upper], color: '#cfe3b4', alignment: Center, format-hint: HEADING, matchingGroup: {group: global.cap, matchAll: true}, geometry: {x: 5%, y: 5%, width: 90%, height: 3.3%}}
+    - type: switch
+      geometry: {x: 4%, y: 9%, width: 92%, height: 58%}
+      fade: 0.6s
+      items:
+        - type: realtime.text
+          key: $key
+          title: false
+          when: astronomy.sun.elevation < 0 and $key >= 0% and $key < 60%
+          display:
+            format-hint: 00%
+            precision: 0
+            unitPosition: Inline
+            valueLabel:
+              alignment: Center
+              font: Allo Variable
+              font-axes: {wght: 900, ROND: 100}
+              color: '#8fbf3a'
+              text-effect: {style: moss, wet: 0.2, glow: 1}
+        - type: realtime.text
+          key: $key
+          title: false
+          when: astronomy.sun.elevation < 0 and $key >= 0%
+          display:
+            format-hint: 00%
+            precision: 0
+            unitPosition: Inline
+            valueLabel:
+              alignment: Center
+              font: Allo Variable
+              font-axes: {wght: 900, ROND: 100}
+              color: '#8fbf3a'
+              text-effect: {style: moss, wet: 0.75, glow: 1}
+        - type: realtime.text
+          key: $key
+          title: false
+          when: $key < 60%
+          display:
+            format-hint: 00%
+            precision: 0
+            unitPosition: Inline
+            valueLabel:
+              alignment: Center
+              font: Allo Variable
+              font-axes: {wght: 900, ROND: 100}
+              color: '#8fbf3a'
+              text-effect: {style: moss, wet: 0.2, glow: 0}
+        - type: realtime.text
+          key: $key
+          title: false
+          when: $key >= 0%
+          display:
+            format-hint: 00%
+            precision: 0
+            unitPosition: Inline
+            valueLabel:
+              alignment: Center
+              font: Allo Variable
+              font-axes: {wght: 900, ROND: 100}
+              color: '#8fbf3a'
+              text-effect: {style: moss, wet: 0.75, glow: 0}
+        - {type: text, text: No sensor, font: Nunito, weight: Black, color: '#6f8a55', alignment: Center, geometry: {x: 0%, y: 0%, width: 100%, height: 100%}}
+    - type: mini-graph
+      geometry: {x: 8%, y: 66%, width: 84%, height: 11%}
+      timeframe: {hours: 24, offset: {hours: -24}, lookback: {hours: 48}}
+      annotations: {dayLabels: {enabled: false}, hourLabels: {enabled: false}, lines: {enabled: false}}
+      indicator: {opacity: 0}
+      margins: {top: 8%, bottom: 8%}
+      figures:
+        - figure: humidity
+          $key: {plot: {type: plot, color: '#6f9c45', weight: 0.6, opacity: 0.7, fill: {opacity: 0.18, fade: true}}}
+    - type: group
+      when: $key >= 0%
+      geometry: {x: 0%, y: 81%, width: 100%, height: 15.6%}
+      items:
+        - {type: text, text: TEMPERATURE, font: Barlow Condensed, weight: DemiBold, tracking: 0.14, filters: [Upper], color: '#d5dbe6', alignment: Center, format-hint: HEADING, matchingGroup: {group: global.cap, matchAll: true}, geometry: {x: 8%, y: 0%, width: 42%, height: 21%}}
+        - {type: text, text: DEW POINT, font: Barlow Condensed, weight: DemiBold, tracking: 0.14, filters: [Upper], color: '#d5dbe6', alignment: Center, format-hint: HEADING, matchingGroup: {group: global.cap, matchAll: true}, geometry: {x: 50%, y: 0%, width: 42%, height: 21%}}
+        - type: realtime.text
+          key: $temp_key
+          title: false
+          display:
+            format-hint: '00.0°'
+            precision: 1
+            unitPosition: Inline
+            valueLabel: {alignment: Center, font: Nunito, weight: ExtraBold, color: '#ffb224', matchingGroup: {group: global.detail, matchAll: true}}
+          geometry: {x: 8%, y: 36%, width: 42%, height: 64%}
+        - type: realtime.text
+          key: $dew_key
+          title: false
+          display:
+            format-hint: '00°'
+            precision: 0
+            unitPosition: Inline
+            valueLabel: {alignment: Center, font: Nunito, weight: ExtraBold, color: '#14d8f0', matchingGroup: {group: global.detail, matchAll: true}}
+          geometry: {x: 50%, y: 36%, width: 42%, height: 64%}

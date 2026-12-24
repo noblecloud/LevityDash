@@ -1,0 +1,5 @@
+# The "what do I need outside" widget on the live sky. Layout: caption; the answer; two numbers that explain it.
+# Render: render_dashboard.py OUT.png --levity THIS --seed src/LevityDash/devtools/design-seed --scenario live-week --size 800x800 --freeze-time 2026-12-23T22:30:00
+background: {sky: true, haze: environment.clouds.cover.cover}
+items:
+  - {preset: widget-outside, geometry: {x: 0%, y: 0%, width: 100%, height: 100%}}

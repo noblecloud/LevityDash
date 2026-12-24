@@ -1,0 +1,255 @@
+# The nearest aircraft: who it is, what it is, how high, how far, and which way to look. "Clear skies" when none.
+# Layout: caption, call sign, type, a bearing needle, then altitude and distance (the needle is the bearing).
+# In a wide box the call sign and type sit left of a larger needle.
+# Render: render_dashboard.py OUT.png --levity docs/design-references/widgets/overhead.levity
+#           --seed src/LevityDash/devtools/design-seed --scenario live-week --freeze-time 2026-12-23T22:30:00
+doc: The nearest aircraft overhead with its type, altitude, distance and a bearing needle
+props:
+  title: {default: Nearest aircraft, type: text, doc: The caption on top}
+template:
+  type: group
+  items:
+  - type: switch
+    hold: 30s
+    geometry: {x: 0%, y: 0%, width: 100%, height: 100%}
+    items:
+    - type: group
+      geometry: {x: 0%, y: 0%, width: 100%, height: 100%}
+      items:
+      - type: text
+        text: $title
+        font: Barlow Condensed
+        weight: DemiBold
+        tracking: 0.18
+        color: '#ffffff'
+        alignment: Center
+        format-hint: HEADING
+        matchingGroup: {group: global.cap, matchAll: true}
+        geometry: {x: 5%, y: 4%, width: 90%, height: 3.5%}
+        filters: [Upper]
+      - type: group
+        geometry: {x: 0%, y: 0%, width: 100%, height: 100%}
+        items:
+        - type: realtime.text
+          key: aircraft.1.callsign
+          title: false
+          display:
+            precision: 0
+            unitPosition: Hidden
+            format-hint: AAL0000
+            valueLabel:
+              alignment: Center
+              font: Nunito
+              weight: Black
+              color: '#ffffff'
+              text-effect: {style: shadow, depth: 0.05, softness: 0.07, strength: 0.35}
+          geometry: {x: 4%, y: 11%, width: 92%, height: 27%}
+        - type: realtime.text
+          key: aircraft.1.type
+          title: false
+          geometry: {x: 25%, y: 41%, width: 50%, height: 10%}
+          display:
+            precision: 0
+            unitPosition: Hidden
+            format-hint: B739
+            valueLabel:
+              font: Nunito
+              color: '#c4f27a'
+              matchingGroup: {group: global.detail, matchAll: true}
+              weight: ExtraBold
+        - type: realtime.gauge
+          key: aircraft.1.bearing
+          title: false
+          geometry: {x: 20%, y: 56.5%, width: 60%, height: 23%}
+          display:
+            radius: 100%
+            arc: {start-angle: 0, end-angle: 360, weight: 4%, color: '#ffffff66'}
+            range: {min: 0, max: 360, wrap: true}
+            major:
+              interval: 90
+              length: 12%
+              width: 2px
+              color: '#ffffffaa'
+              labels: {position: inside, offset: 12%, height: 26%, rotate: false, text: compass}
+            minor: {enabled: false}
+            micro: {enabled: false}
+            needle: {type: arrow, length: 96%, width: 7%, head: 34%, tail: 0%, color: '#ffb224'}
+            value-label: {visible: false}
+            unit-label: {visible: false}
+        - type: text
+          text: ALTITUDE FT
+          font: Barlow Condensed
+          weight: DemiBold
+          tracking: 0.18
+          color: '#ffffff'
+          alignment: Center
+          format-hint: HEADING
+          matchingGroup: {group: global.cap, matchAll: true}
+          geometry: {x: 8%, y: 81%, width: 40%, height: 3.5%}
+        - type: realtime.text
+          key: aircraft.1.altitude
+          title: false
+          geometry: {x: 8%, y: 88%, width: 40%, height: 10%}
+          display:
+            precision: 0
+            unitPosition: Hidden
+            format-hint: '00000'
+            valueLabel:
+              font: Nunito
+              color: '#ffb224'
+              matchingGroup: {group: global.detail, matchAll: true}
+              weight: ExtraBold
+        - type: text
+          text: DISTANCE NM
+          font: Barlow Condensed
+          weight: DemiBold
+          tracking: 0.18
+          color: '#ffffff'
+          alignment: Center
+          format-hint: HEADING
+          matchingGroup: {group: global.cap, matchAll: true}
+          geometry: {x: 52%, y: 81%, width: 40%, height: 3.5%}
+        - type: realtime.text
+          key: aircraft.1.distance
+          title: false
+          geometry: {x: 52%, y: 88%, width: 40%, height: 10%}
+          display:
+            precision: 1
+            unitPosition: Hidden
+            format-hint: '00.0'
+            valueLabel:
+              font: Nunito
+              color: '#14d8f0'
+              matchingGroup: {group: global.detail, matchAll: true}
+              weight: ExtraBold
+        when: {of: parent, max-aspect: 1.49}
+      - type: group
+        geometry: {x: 0%, y: 0%, width: 100%, height: 100%}
+        items:
+        - type: realtime.text
+          key: aircraft.1.callsign
+          title: false
+          display:
+            precision: 0
+            unitPosition: Hidden
+            format-hint: AAL0000
+            valueLabel:
+              alignment: Center
+              font: Nunito
+              weight: Black
+              color: '#ffffff'
+              text-effect: {style: shadow, depth: 0.05, softness: 0.07, strength: 0.35}
+          geometry: {x: 2%, y: 17%, width: 60%, height: 34%}
+        - type: realtime.text
+          key: aircraft.1.type
+          title: false
+          geometry: {x: 7%, y: 56%, width: 50%, height: 10%}
+          display:
+            precision: 0
+            unitPosition: Hidden
+            format-hint: B739
+            valueLabel:
+              font: Nunito
+              color: '#c4f27a'
+              matchingGroup: {group: global.detail, matchAll: true}
+              weight: ExtraBold
+        - type: realtime.gauge
+          key: aircraft.1.bearing
+          title: false
+          geometry: {x: 63%, y: 14%, width: 34%, height: 58%}
+          display:
+            radius: 100%
+            arc: {start-angle: 0, end-angle: 360, weight: 4%, color: '#ffffff66'}
+            range: {min: 0, max: 360, wrap: true}
+            major:
+              interval: 90
+              length: 12%
+              width: 2px
+              color: '#ffffffaa'
+              labels: {position: inside, offset: 12%, height: 26%, rotate: false, text: compass}
+            minor: {enabled: false}
+            micro: {enabled: false}
+            needle: {type: arrow, length: 96%, width: 7%, head: 34%, tail: 0%, color: '#ffb224'}
+            value-label: {visible: false}
+            unit-label: {visible: false}
+        - type: text
+          text: ALTITUDE FT
+          font: Barlow Condensed
+          weight: DemiBold
+          tracking: 0.18
+          color: '#ffffff'
+          alignment: Center
+          format-hint: HEADING
+          matchingGroup: {group: global.cap, matchAll: true}
+          geometry: {x: 8%, y: 77%, width: 40%, height: 3.5%}
+        - type: realtime.text
+          key: aircraft.1.altitude
+          title: false
+          geometry: {x: 8%, y: 85%, width: 40%, height: 10%}
+          display:
+            precision: 0
+            unitPosition: Hidden
+            format-hint: '00000'
+            valueLabel:
+              font: Nunito
+              color: '#ffb224'
+              matchingGroup: {group: global.detail, matchAll: true}
+              weight: ExtraBold
+        - type: text
+          text: DISTANCE NM
+          font: Barlow Condensed
+          weight: DemiBold
+          tracking: 0.18
+          color: '#ffffff'
+          alignment: Center
+          format-hint: HEADING
+          matchingGroup: {group: global.cap, matchAll: true}
+          geometry: {x: 52%, y: 77%, width: 40%, height: 3.5%}
+        - type: realtime.text
+          key: aircraft.1.distance
+          title: false
+          geometry: {x: 52%, y: 85%, width: 40%, height: 10%}
+          display:
+            precision: 1
+            unitPosition: Hidden
+            format-hint: '00.0'
+            valueLabel:
+              font: Nunito
+              color: '#14d8f0'
+              matchingGroup: {group: global.detail, matchAll: true}
+              weight: ExtraBold
+        when: {of: parent, min-aspect: 1.5}
+      when: aircraft.count > 0
+    - type: group
+      geometry: {x: 0%, y: 0%, width: 100%, height: 100%}
+      items:
+      - type: text
+        text: $title
+        font: Barlow Condensed
+        weight: DemiBold
+        tracking: 0.18
+        color: '#ffffff'
+        alignment: Center
+        format-hint: HEADING
+        matchingGroup: {group: global.cap, matchAll: true}
+        geometry: {x: 5%, y: 4%, width: 90%, height: 3.5%}
+        filters: [Upper]
+      - type: text
+        text: Clear skies
+        font: Nunito
+        weight: Black
+        color: '#ffffff'
+        alignment: Center
+        margins: {left: 6%, right: 6%}
+        text-effect: {style: shadow, depth: 0.05, softness: 0.07, strength: 0.35}
+        geometry: {x: 6%, y: 32%, width: 88%, height: 30%}
+      - type: text
+        text: NOTHING OVERHEAD
+        font: Barlow Condensed
+        weight: DemiBold
+        tracking: 0.18
+        color: '#d5dbe6'
+        alignment: Center
+        format-hint: HEADING
+        matchingGroup: {group: global.cap, matchAll: true}
+        geometry: {x: 5%, y: 66%, width: 90%, height: 3.5%}

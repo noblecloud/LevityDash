@@ -1,0 +1,5 @@
+# The neon clock widget on a near-black wall. Layout: the time in neon, the date under it, nothing else.
+# Render: render_dashboard.py OUT.png --levity THIS --seed src/LevityDash/devtools/design-seed --scenario live-week --size 1200x600 --freeze-time 2026-12-23T22:30:00
+background: {gradient: {0.0: '#100d10', 0.55: '#0c0a0d', 1.0: '#070608'}, angle: 180}
+items:
+  - {preset: widget-neon-clock, geometry: {x: 0%, y: 0%, width: 100%, height: 100%}}

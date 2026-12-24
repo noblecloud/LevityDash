@@ -1,0 +1,320 @@
+# Cloud cover in letters made of cloud, straight on the sky, with the three layers and the next 24 hours under it.
+# Layout: caption, the big percentage, LOW / MID / HIGH, the cover of the coming day as a soft bank.
+# In a wide box the layers stack at the right. Under 5% cover the number is replaced by a quiet "Clear".
+# Render: render_dashboard.py OUT.png --levity docs/design-references/widgets/clouds.levity
+#           --seed src/LevityDash/devtools/design-seed --scenario live-week --freeze-time 2026-12-24T13:00:00
+doc: Cloud cover in cloud letters, with low, mid and high layers and the next 24 hours
+props:
+  title: {default: CLOUD COVER, type: text, doc: Caption over the number}
+  key: {default: environment.clouds.cover.cover, type: key, doc: Total cloud cover}
+  cap_color: {default: '#dfe6f2', type: color, doc: Colour of the captions}
+template:
+  type: group
+  items:
+  - type: text
+    text: $title
+    font: Barlow Condensed
+    weight: DemiBold
+    tracking: 0.18
+    color: $cap_color
+    alignment: Center
+    format-hint: HEADING
+    matchingGroup: {group: global.cap, matchAll: true}
+    text-effect: {style: shadow, depth: 0.05, softness: 0.07, strength: 0.35}
+    geometry: {x: 2%, y: 3%, width: 96%, height: 5%}
+  - type: group
+    geometry: {x: 0%, y: 0%, width: 100%, height: 100%}
+    items:
+    - type: switch
+      hold: 30s
+      geometry: {x: 4%, y: 11%, width: 92%, height: 44%}
+      items:
+      - type: realtime.text
+        key: $key
+        title: false
+        display:
+          precision: 0
+          unitPosition: inline
+          format-hint: 100%
+          valueLabel:
+            font: Allo Variable
+            font-axes: {wght: 900, ROND: 100}
+            tracking: 0.03
+            text-effect: {style: cloud, puff: 0.5, wisps: 0.45, shade: 0.6, softness: 0.45, light: sun}
+        when: environment.clouds.cover.cover >= 5%
+      - type: text
+        text: Clear
+        font: Nunito
+        weight: Black
+        color: '#f2f6fc'
+        alignment: Center
+        margins: {left: 6%, right: 6%}
+        text-effect: {style: shadow, depth: 0.1, softness: 0.09, strength: 0.4}
+        when: environment.clouds.cover.cover < 5%
+      - type: text
+        text: No reading
+        font: Nunito
+        weight: Black
+        color: '#f2f6fc'
+        alignment: Center
+        margins: {left: 6%, right: 6%}
+        text-effect: {style: shadow, depth: 0.1, softness: 0.09, strength: 0.4}
+      fade: 0.6s
+    - type: text
+      text: LOW
+      font: Barlow Condensed
+      weight: DemiBold
+      tracking: 0.18
+      color: $cap_color
+      alignment: Center
+      format-hint: HEADING
+      matchingGroup: {group: global.cap, matchAll: true}
+      text-effect: {style: shadow, depth: 0.05, softness: 0.07, strength: 0.35}
+      geometry: {x: 3%, y: 57%, width: 30%, height: 6%}
+    - type: text
+      text: MID
+      font: Barlow Condensed
+      weight: DemiBold
+      tracking: 0.18
+      color: $cap_color
+      alignment: Center
+      format-hint: HEADING
+      matchingGroup: {group: global.cap, matchAll: true}
+      text-effect: {style: shadow, depth: 0.05, softness: 0.07, strength: 0.35}
+      geometry: {x: 35%, y: 57%, width: 30%, height: 6%}
+    - type: text
+      text: HIGH
+      font: Barlow Condensed
+      weight: DemiBold
+      tracking: 0.18
+      color: $cap_color
+      alignment: Center
+      format-hint: HEADING
+      matchingGroup: {group: global.cap, matchAll: true}
+      text-effect: {style: shadow, depth: 0.05, softness: 0.07, strength: 0.35}
+      geometry: {x: 67%, y: 57%, width: 30%, height: 6%}
+    - type: realtime.text
+      key: environment.clouds.cover.low
+      title: false
+      geometry: {x: 3%, y: 64%, width: 30%, height: 13%}
+      display:
+        precision: 0
+        unitPosition: inline
+        format-hint: '1000'
+        valueLabel:
+          font: Allo Variable
+          color: '#ffffff'
+          matchingGroup: {group: global.detail, matchAll: true}
+          text-effect: {style: shadow, depth: 0.05, softness: 0.07, strength: 0.35}
+          font-axes: {wght: 800, ROND: 100}
+    - type: realtime.text
+      key: environment.clouds.cover.mid
+      title: false
+      geometry: {x: 35%, y: 64%, width: 30%, height: 13%}
+      display:
+        precision: 0
+        unitPosition: inline
+        format-hint: '1000'
+        valueLabel:
+          font: Allo Variable
+          color: '#ffffff'
+          matchingGroup: {group: global.detail, matchAll: true}
+          text-effect: {style: shadow, depth: 0.05, softness: 0.07, strength: 0.35}
+          font-axes: {wght: 800, ROND: 100}
+    - type: realtime.text
+      key: environment.clouds.cover.high
+      title: false
+      geometry: {x: 67%, y: 64%, width: 30%, height: 13%}
+      display:
+        precision: 0
+        unitPosition: inline
+        format-hint: '1000'
+        valueLabel:
+          font: Allo Variable
+          color: '#ffffff'
+          matchingGroup: {group: global.detail, matchAll: true}
+          text-effect: {style: shadow, depth: 0.05, softness: 0.07, strength: 0.35}
+          font-axes: {wght: 800, ROND: 100}
+    - type: text
+      text: NEXT 24 HOURS
+      font: Barlow Condensed
+      weight: DemiBold
+      tracking: 0.18
+      color: $cap_color
+      alignment: Center
+      format-hint: HEADING
+      matchingGroup: {group: global.cap, matchAll: true}
+      text-effect: {style: shadow, depth: 0.05, softness: 0.07, strength: 0.35}
+      geometry: {x: 2%, y: 79%, width: 96%, height: 5%}
+    - type: mini-graph
+      timeframe:
+        hours: 24
+        lookback: {hours: 0}
+        offset: {hours: 0}
+      annotations:
+        dayLabels: {enabled: false}
+        hourLabels: {enabled: false}
+        lines: {enabled: false}
+      indicator: {color: white, opacity: 0}
+      margins: {top: 4%, bottom: 0%}
+      geometry: {x: 0%, y: 85%, width: 100%, height: 15%}
+      figures:
+      - figure: strip
+        min: -0.02
+        max: 1.05
+        environment.clouds.cover.cover:
+          plot:
+            type: line
+            color: '#eef3fb'
+            weight: 0.35
+            opacity: 0.75
+            fill: {opacity: 0.4, base: -0.02}
+    when: {of: parent, max-aspect: 1.49}
+  - type: group
+    geometry: {x: 0%, y: 0%, width: 100%, height: 100%}
+    items:
+    - type: switch
+      hold: 30s
+      geometry: {x: 1%, y: 12%, width: 66%, height: 60%}
+      items:
+      - type: realtime.text
+        key: $key
+        title: false
+        display:
+          precision: 0
+          unitPosition: inline
+          format-hint: 100%
+          valueLabel:
+            font: Allo Variable
+            font-axes: {wght: 900, ROND: 100}
+            tracking: 0.03
+            text-effect: {style: cloud, puff: 0.5, wisps: 0.45, shade: 0.6, softness: 0.45, light: sun}
+        when: environment.clouds.cover.cover >= 5%
+      - type: text
+        text: Clear
+        font: Nunito
+        weight: Black
+        color: '#f2f6fc'
+        alignment: Center
+        margins: {left: 6%, right: 6%}
+        text-effect: {style: shadow, depth: 0.1, softness: 0.09, strength: 0.4}
+        when: environment.clouds.cover.cover < 5%
+      - type: text
+        text: No reading
+        font: Nunito
+        weight: Black
+        color: '#f2f6fc'
+        alignment: Center
+        margins: {left: 6%, right: 6%}
+        text-effect: {style: shadow, depth: 0.1, softness: 0.09, strength: 0.4}
+      fade: 0.6s
+    - type: text
+      text: LOW
+      font: Barlow Condensed
+      weight: DemiBold
+      tracking: 0.18
+      color: $cap_color
+      alignment: Center
+      format-hint: HEADING
+      matchingGroup: {group: global.cap, matchAll: true}
+      text-effect: {style: shadow, depth: 0.05, softness: 0.07, strength: 0.35}
+      geometry: {x: 68%, y: 10%, width: 30%, height: 6%}
+    - type: text
+      text: MID
+      font: Barlow Condensed
+      weight: DemiBold
+      tracking: 0.18
+      color: $cap_color
+      alignment: Center
+      format-hint: HEADING
+      matchingGroup: {group: global.cap, matchAll: true}
+      text-effect: {style: shadow, depth: 0.05, softness: 0.07, strength: 0.35}
+      geometry: {x: 68%, y: 33%, width: 30%, height: 6%}
+    - type: text
+      text: HIGH
+      font: Barlow Condensed
+      weight: DemiBold
+      tracking: 0.18
+      color: $cap_color
+      alignment: Center
+      format-hint: HEADING
+      matchingGroup: {group: global.cap, matchAll: true}
+      text-effect: {style: shadow, depth: 0.05, softness: 0.07, strength: 0.35}
+      geometry: {x: 68%, y: 56%, width: 30%, height: 6%}
+    - type: realtime.text
+      key: environment.clouds.cover.low
+      title: false
+      geometry: {x: 68%, y: 17%, width: 30%, height: 11%}
+      display:
+        precision: 0
+        unitPosition: inline
+        format-hint: '1000'
+        valueLabel:
+          font: Allo Variable
+          color: '#ffffff'
+          matchingGroup: {group: global.detail, matchAll: true}
+          text-effect: {style: shadow, depth: 0.05, softness: 0.07, strength: 0.35}
+          font-axes: {wght: 800, ROND: 100}
+    - type: realtime.text
+      key: environment.clouds.cover.mid
+      title: false
+      geometry: {x: 68%, y: 40%, width: 30%, height: 11%}
+      display:
+        precision: 0
+        unitPosition: inline
+        format-hint: '1000'
+        valueLabel:
+          font: Allo Variable
+          color: '#ffffff'
+          matchingGroup: {group: global.detail, matchAll: true}
+          text-effect: {style: shadow, depth: 0.05, softness: 0.07, strength: 0.35}
+          font-axes: {wght: 800, ROND: 100}
+    - type: realtime.text
+      key: environment.clouds.cover.high
+      title: false
+      geometry: {x: 68%, y: 63%, width: 30%, height: 11%}
+      display:
+        precision: 0
+        unitPosition: inline
+        format-hint: '1000'
+        valueLabel:
+          font: Allo Variable
+          color: '#ffffff'
+          matchingGroup: {group: global.detail, matchAll: true}
+          text-effect: {style: shadow, depth: 0.05, softness: 0.07, strength: 0.35}
+          font-axes: {wght: 800, ROND: 100}
+    - type: text
+      text: NEXT 24 HOURS
+      font: Barlow Condensed
+      weight: DemiBold
+      tracking: 0.18
+      color: $cap_color
+      alignment: Center
+      format-hint: HEADING
+      matchingGroup: {group: global.cap, matchAll: true}
+      text-effect: {style: shadow, depth: 0.05, softness: 0.07, strength: 0.35}
+      geometry: {x: 2%, y: 76%, width: 96%, height: 5%}
+    - type: mini-graph
+      timeframe:
+        hours: 24
+        lookback: {hours: 0}
+        offset: {hours: 0}
+      annotations:
+        dayLabels: {enabled: false}
+        hourLabels: {enabled: false}
+        lines: {enabled: false}
+      indicator: {color: white, opacity: 0}
+      margins: {top: 4%, bottom: 0%}
+      geometry: {x: 0%, y: 83%, width: 100%, height: 17%}
+      figures:
+      - figure: strip
+        min: -0.02
+        max: 1.05
+        environment.clouds.cover.cover:
+          plot:
+            type: line
+            color: '#eef3fb'
+            weight: 0.35
+            opacity: 0.75
+            fill: {opacity: 0.4, base: -0.02}
+    when: {of: parent, min-aspect: 1.5}

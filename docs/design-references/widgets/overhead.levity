@@ -1,0 +1,5 @@
+# The overhead widget on the live sky. Layout: callsign; type; a compass needle to look along; altitude, distance.
+# Render: render_dashboard.py OUT.png --levity THIS --seed src/LevityDash/devtools/design-seed --scenario live-week --size 800x800 --freeze-time 2026-12-23T22:30:00
+background: {sky: true, haze: environment.clouds.cover.cover, stars: true, star-moon: false}
+items:
+  - {preset: widget-overhead, geometry: {x: 0%, y: 0%, width: 100%, height: 100%}}
