@@ -84,10 +84,12 @@ class Window:
 	``span=None`` is a calendar day: ``today`` (``day=0``) is local midnight to
 	the next local midnight, so it covers observed and forecast points for the
 	day; ``yesterday`` (``day=-1``) is the day before. A duration covers the
-	past, ending now: ``24h`` is the last 24 hours.
+	past, ending now: ``24h`` is the last 24 hours. ``sofar`` is ``today`` cut off
+	at now: local midnight to this moment, observed points only.
 	"""
 	span: Optional[timedelta] = None
 	day: int = 0
+	untilNow: bool = False
 
 	def bounds(self, now: datetime) -> Tuple[datetime, datetime]:
 		if self.span is None:
@@ -96,12 +98,12 @@ class Window:
 			midnight = now.replace(hour=0, minute=0, second=0, microsecond=0)
 			start = (midnight + timedelta(days=self.day, hours=3)).replace(hour=0)
 			end = (start + timedelta(days=1, hours=3)).replace(hour=0)
-			return start, end
+			return (start, min(end, now)) if self.untilNow else (start, end)
 		return now - abs(self.span), now
 
 	def __str__(self):
 		if self.span is None:
-			return _DAY_NAMES[self.day]
+			return _SOFAR if self.untilNow else _DAY_NAMES[self.day]
 		return _formatDuration(self.span)
 
 
@@ -191,11 +193,13 @@ _DURATION_PREFIX = '__duration'
 #: Names an expression may use besides keys.
 _TODAY = 'today'
 _YESTERDAY = 'yesterday'
+#: Local midnight to now: `today` without the hours still to come.
+_SOFAR = 'sofar'
 _VALUE = 'value'
 #: The calendar-day windows: name to days from today.
-_DAYS = {_TODAY: 0, _YESTERDAY: -1}
-_DAY_NAMES = {day: name for name, day in _DAYS.items()}
-_RESERVED_NAMES = frozenset({_TODAY, _YESTERDAY, _VALUE})
+_DAYS = {_TODAY: 0, _YESTERDAY: -1, _SOFAR: 0}
+_DAY_NAMES = {0: _TODAY, -1: _YESTERDAY}
+_RESERVED_NAMES = frozenset({_TODAY, _YESTERDAY, _SOFAR, _VALUE})
 
 _WINDOW_FUNCTIONS = frozenset({'min', 'max', 'avg', 'sum', 'event', 'event_age', 'event_length'})
 #: Functions that can take keys at a place, and the one that counts them.
@@ -567,7 +571,7 @@ def _durationOf(node: ast.AST, placeholders: Mapping[str, Any]) -> Optional[time
 
 def _windowOf(node: ast.AST, placeholders: Mapping[str, Any]) -> Optional[Window]:
 	if isinstance(node, ast.Name) and node.id in _DAYS:
-		return Window(day=_DAYS[node.id])
+		return Window(day=_DAYS[node.id], untilNow=node.id == _SOFAR)
 	if (span := _durationOf(node, placeholders)) is not None:
 		return Window(span)
 	return None

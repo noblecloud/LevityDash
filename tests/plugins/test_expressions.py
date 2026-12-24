@@ -613,6 +613,24 @@ def test_event_age_is_missing_when_it_has_not_rained():
 
 
 def test_a_rain_total_since_midnight_parses():
-	# the rain card's TODAY box: the card's key stays right whatever the OpenMeteo daily fields hold
-	expression = Expression.parse("to(sum(environment.precipitation.precipitation, today), 'in')")
-	assert expression.key
+	assert Expression.parse(f"to(sum({RATE}, sofar), 'in')").key
+
+
+def test_sofar_stops_at_now_where_today_runs_on_into_the_forecast():
+	from LevityDash.lib.plugins.expressions import Window
+
+	assert Window(day=0, untilNow=True).bounds(NOW)[1] == NOW
+	assert Window(day=0).bounds(NOW)[1] > NOW
+	assert Window(day=0, untilNow=True).bounds(NOW)[0] == Window(day=0).bounds(NOW)[0]
+	assert str(Expression.parse(f'max({TEMP}, sofar)')) != str(Expression.parse(f'max({TEMP}, today)'))
+	# a day of 1 mm/hr readings, half of them still to come at 15:00
+	resolver = FakeResolver(series={RATE: _rain_day(1.0)})
+	whole = float(Expression.parse(f'sum({RATE}, today)').evaluate(resolver, NOW))
+	sofar = float(Expression.parse(f'sum({RATE}, sofar)').evaluate(resolver, NOW))
+	assert sofar < whole
+	assert sofar == pytest.approx(15.0, abs=1.01)
+	assert whole == pytest.approx(24.0, abs=1.01)
+
+
+def _rain_day(mm):
+	return hourly(*[wu.Precipitation.Hourly(Millimeter(mm)) for _ in range(24)])
