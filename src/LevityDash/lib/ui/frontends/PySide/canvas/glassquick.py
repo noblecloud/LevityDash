@@ -498,6 +498,36 @@ class QuickGlassLayer(QObject):
 		r = self.sceneRectInView()
 		return image.copy(round(r.x() * ratio), round(r.y() * ratio), round(r.width() * ratio), round(r.height() * ratio))
 
+	def grabAsync(self, done, timeout_ms: int = 4000) -> None:
+		"""The window's picture without ever waiting for the render thread: ``QQuickItemGrabResult`` renders it there and tells us when
+		it is ready (``QQuickWindow.grabWindow`` blocks the GUI thread until then, and on the threaded loop that can wedge the board).
+		``done(image, error)`` is called once, from the GUI thread: with the picture, or with an error text after ``timeout_ms``."""
+		from PySide6.QtCore import QSize
+		state = {'over': False}
+		pending = self.__dict__.setdefault('_grabResults', [])   # keeps each result alive until it answers (a shared pointer is not hashable)
+
+		def finish(image, error):
+			if state['over']:
+				return
+			state['over'] = True
+			if result_holder[0] in pending:
+				pending.remove(result_holder[0])
+			done(image, error)
+		result_holder = [None]
+		root = self.quick.rootObject()
+		if root is None or not self.quick.isExposed():
+			finish(None, 'the Quick window is not showing')
+			return
+		ratio = self.quick.devicePixelRatio()
+		result = root.grabToImage(QSize(max(1, int(root.width() * ratio)), max(1, int(root.height() * ratio))))
+		if result is None:
+			finish(None, 'the Quick window refused the grab')
+			return
+		result_holder[0] = result
+		pending.append(result)
+		result.ready.connect(lambda: finish(result.image(), None))
+		QTimer.singleShot(timeout_ms, lambda: finish(None, f'the Quick window gave no picture in {timeout_ms} ms'))
+
 	def grab(self) -> QImage:
 		"""This layer's picture, for screenshots (the board's own grab does not include it)."""
 		return self.quick.grabWindow()

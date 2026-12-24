@@ -70,6 +70,67 @@ def _frameProbe(quick) -> None:
 	quick.afterRendering.connect(lambda: MOVING() and state['render'] and FRAMES['render'].append((time.perf_counter() - state['render']) * 1000), D)
 
 
+EVENTS: dict = {'worst': [], 'by': {}}
+
+
+def _eventTimes(app) -> None:
+	"""What the GUI thread spends its time on while a step moves: an application-wide filter sees each event as it is dispatched, so the gap to the
+	next one is (about) what the previous one took. Gaps over 30 ms are kept by event type and receiver, and the worst ones listed."""
+	from PySide6.QtCore import QEvent, QObject
+	state = {'t': None, 'what': None}
+
+	class Spy(QObject):
+		def eventFilter(self, obj, event):
+			now = time.perf_counter()
+			if state['t'] is not None and MOVING():
+				dt = (now - state['t']) * 1000
+				if dt > 30:
+					key = state['what']
+					entry = EVENTS['by'].setdefault(key, [0, 0.0])
+					entry[0] += 1
+					entry[1] += dt
+					EVENTS['worst'].append((round(dt), key))
+			try:
+				state['what'] = f'{QEvent.Type(event.type()).name}>{type(obj).__name__}'
+			except Exception:  # noqa: BLE001
+				state['what'] = f'{int(event.type())}>{type(obj).__name__}'
+			state['t'] = now
+			return False
+	spy = Spy(app)
+	app.installEventFilter(spy)
+	app._eventSpy = spy
+
+
+def _grabTo(board, path) -> None:
+	"""A picture of the Quick window by its asynchronous grab (never waits for the render thread)."""
+	board.grabAsync(lambda image, error: image.save(path) if image is not None else print('grab failed:', error, flush=True))
+
+
+GRABS: dict = {'asked': 0, 'ok': 0, 'failed': 0, 'ms': []}
+
+
+def _grabLoad(board, every_ms: int) -> 'QTimer':
+	"""Many grabs in a row while cards slide (LEVITY_BENCH_GRABS=ms): counts the answers, the failures and how long each took."""
+	from PySide6.QtCore import QTimer
+	timer = QTimer()
+
+	def fire():
+		t0 = time.perf_counter()
+		GRABS['asked'] += 1
+
+		def done(image, error):
+			if image is None:
+				GRABS['failed'] += 1
+				print('grab failed:', error, flush=True)
+			else:
+				GRABS['ok'] += 1
+				GRABS['ms'].append((time.perf_counter() - t0) * 1000)
+		board.grabAsync(done)
+	timer.timeout.connect(fire)
+	timer.start(every_ms)
+	return timer
+
+
 def _paintProbe(window, frames) -> None:
 	"""The QPainter board's frames: each paint event of the view's viewport counts as one (what the screen gets), with the gap between them while a step moves."""
 	from PySide6.QtCore import QEvent, QObject
@@ -179,6 +240,9 @@ def _phase(app, seconds, frames, label):
 		out['frame_gap_ms'], out['gui_sync_ms'], out['render_ms'] = _spread(FRAMES['gaps']), _spread(FRAMES['sync']), _spread(FRAMES['render'])
 		for key in FRAMES:
 			FRAMES[key].clear()
+	if EVENTS['by'] and label == 'slide':
+		out['slow_events'] = sorted(({'what': k, 'n': v[0], 'ms': round(v[1])} for k, v in EVENTS['by'].items()), key=lambda e: -e['ms'])[:10]
+		out['slowest_events'] = sorted(EVENTS['worst'], reverse=True)[:10]
 	if stalls:
 		out['stalls'] = stalls
 	return out
@@ -294,7 +358,10 @@ def bench(args, app, window, dashboard, w, h) -> int:
 					if os.environ.get('LEVITY_BENCH_SHOTS') and started[0] in (2, 4):   # mid-slide frames, always (a slide lasts ~0.9 s): next to the json, or LEVITY_BENCH_SHOTS=dir
 						folder = os.environ['LEVITY_BENCH_SHOTS']
 						for ms in [int(v) for v in os.environ.get("LEVITY_BENCH_SHOT_MS", "0,250,450,650,900,1500").split(",")]:
-							QTimer.singleShot(ms, lambda ms=ms, n=started[0]: board.quick.grabWindow().save(f"{folder}/slide{n}-{ms:04d}-at{int((time.monotonic() - board.__dict__.get('_slideT0', 0)) * 1000):04d}.png"))
+							QTimer.singleShot(ms, lambda ms=ms, n=started[0]: _grabTo(board, f"{folder}/slide{n}-{ms:04d}-at{int((time.monotonic() - board.__dict__.get('_slideT0', 0)) * 1000):04d}.png"))
+			if os.environ.get('LEVITY_BENCH_EVENTS', '1') != '0':
+				_eventTimes(app)
+			grabs = _grabLoad(board, int(os.environ['LEVITY_BENCH_GRABS'])) if os.environ.get('LEVITY_BENCH_GRABS') and board is not None else None
 			kick = QTimer()
 			kick.timeout.connect(stepper)
 			kick.start(200)
@@ -313,6 +380,9 @@ def bench(args, app, window, dashboard, w, h) -> int:
 				pstats.Stats(prof).sort_stats('cumulative').print_stats(30)
 				pstats.Stats(prof).print_callers('texteffect.*make')
 			kick.stop()
+			if grabs is not None:
+				grabs.stop()
+				report['grabs'] = {**{k: v for k, v in GRABS.items() if k != 'ms'}, **_spread(GRABS['ms'])}
 			if board is not None:   # the tiles after the last step: what changed while the pictures moved must have caught up
 				pump(app, 2.0)
 				board._sync()
