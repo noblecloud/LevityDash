@@ -41,6 +41,11 @@ surface and one with a ``cast`` throws its shadow without a stacked ``bevel`` or
 see ``lib/ui/thermal.py``; nothing changes without it); ``float`` and ``float-period`` (``goo``: the blob hovers and slowly bobs over its shadow, which
 stays on the ground and fades a little as the blob rises); ``strength`` (0 to 3,
 how visible, default 1; past 1 it overdrives the lit and dark edges). Sizes are always shares of the text's height, never pixels.
+
+**Looks** (``cloud``, ``water``, ``neon``, ``moss``, ``snow``, ``wind``; ``lib/ui/textlooks``) replace the letters with a
+picture of them made of something. They take ``style``, ``light`` and their own module's ``SETTINGS``, nothing else::
+
+	text-effect: {style: cloud, puff: 0.4, light: sun}
 """
 from __future__ import annotations
 
@@ -120,10 +125,16 @@ class TextEffect:
 	castSoftness: float = 0.08  # goo, written `cast-softness`: the cast shadow's blur, a share of the height
 	castColor: Any = None     # goo, written `cast-color`: the cast shadow's colour; black when unset
 	castStrength: float = 1.0  # goo, written `cast-strength`: how dark the cast shadow is, 0-3
+	look: tuple = ()          # looks only: what the dashboard set of the look's own `SETTINGS`, as sorted (name, value) pairs
 
 	def __post_init__(self):
 		if self.depth is None:
-			object.__setattr__(self, 'depth', DEFAULT_DEPTH[self.style])
+			object.__setattr__(self, 'depth', DEFAULT_DEPTH.get(self.style, 0.0))   # a look has no depth
+
+	@property
+	def isLook(self) -> bool:
+		"""True for the styles of `lib/ui/textlooks`, which are pictures that replace the letters."""
+		return self.style not in STYLES
 
 	# -- what the goo's three physical controls come to (an explicit `cut`, `range` or `blur` wins) --
 
@@ -176,6 +187,11 @@ class TextEffect:
 
 	def encode(self) -> str | dict:
 		out = {'style': self.style}
+		if self.isLook:
+			if self.light is not None:
+				out['light'] = self.light
+			out.update(self.look)
+			return self.style if len(out) == 1 else out
 		if self.depth != DEFAULT_DEPTH[self.style]:
 			out['depth'] = self.depth
 		if self.softness != DEFAULT_SOFTNESS:
@@ -223,6 +239,11 @@ class TextEffect:
 		return self.style if len(out) == 1 else out
 
 
+def _styleNames() -> str:
+	from LevityDash.lib.ui.textlooks import LOOKS
+	return ', '.join((*STYLES, *LOOKS))
+
+
 def _share(value: Any, name: str, top: float = 1.0) -> float:
 	if isinstance(value, bool) or not isinstance(value, (int, float, str)):
 		raise ValueError(f'text-effect {name} must be a number, not {value!r}')
@@ -236,6 +257,46 @@ def _share(value: Any, name: str, top: float = 1.0) -> float:
 	if not 0 <= number <= top:
 		raise ValueError(f'text-effect {name} must be between 0 and {top:g}, not {value!r}')
 	return number
+
+
+def _lookSettings(name: str) -> Optional[dict]:
+	"""The `SETTINGS` of the look called `name`, or None when there is no such look. The module is imported only here
+	and when the picture is made, so a dashboard with no look never loads it (nor numpy and scipy for it)."""
+	from LevityDash.lib.ui import textlooks
+	if name not in textlooks.LOOKS:
+		return None
+	try:
+		return textlooks.load(name).SETTINGS
+	except Exception as error:  # noqa: BLE001 - a broken or missing look is a mistake in the dashboard's terms, not a crash
+		raise ValueError(f'text-effect {name} could not be loaded: {error}') from error
+
+
+def _parseLook(style: str, settings: dict, value: Any) -> TextEffect:
+	fields: dict = {}
+	if isinstance(value, str):
+		if len(value.split()) > 1:
+			raise ValueError(f'text-effect {style} has no depth: write {{style: {style}, ...}}, not {value!r}')
+		return TextEffect(style)
+	allowed = ['style', 'light', *(key for key in settings if key not in ('style', 'light'))]
+	if unknown := set(value) - set(allowed):
+		raise ValueError(f'text-effect {style} takes {", ".join(allowed)}, not {", ".join(sorted(map(str, unknown)))}')
+	if value.get('light') is not None:
+		from LevityDash.lib import light as lightlib
+		lightlib.parse(value['light'])  # raises for a light that does not exist
+		fields['light'] = value['light']
+	chosen = []
+	for key in sorted(set(value) - {'style', 'light'}):
+		default, low, high = settings[key][:3]
+		given = value[key]
+		if isinstance(default, str):
+			if not isinstance(given, str):
+				raise ValueError(f'text-effect {style} {key} is text (a colour like "#19e3ff"), not {given!r}')
+		elif isinstance(given, bool) and not isinstance(default, bool) or not isinstance(given, (int, float)):
+			raise ValueError(f'text-effect {style} {key} must be a number, not {given!r}')
+		elif low is not None and not given >= low or high is not None and not given <= high:
+			raise ValueError(f'text-effect {style} {key} must be between {low:g} and {high:g}, not {given!r}')
+		chosen.append((key, given))
+	return TextEffect(style, look=tuple(chosen), **fields)
 
 
 def parseAll(value: Any) -> tuple[TextEffect, ...]:
@@ -256,15 +317,19 @@ def parse(value: Any) -> Optional[TextEffect]:
 	if isinstance(value, str):
 		words = value.strip().split()
 		style = words[0].lower() if words else ''
+		if (settings := _lookSettings(style) if style and style not in STYLES else None) is not None:
+			return _parseLook(style, settings, value)
 		if len(words) > 2:
 			raise ValueError(f'text-effect is a style and a depth, like "shadow 0.08", not {value!r}')
 		if len(words) == 2:
 			fields['depth'] = _share(words[1], 'depth', 0.5)
 	elif isinstance(value, dict):
+		style = str(value.get('style', '')).strip().lower()
+		if style not in STYLES and (settings := _lookSettings(style)) is not None:
+			return _parseLook(style, settings, value)
 		unknown = set(value) - _KEYS
 		if unknown:
 			raise ValueError(f'text-effect takes {", ".join(sorted(_KEYS))}, not {", ".join(sorted(map(str, unknown)))}')
-		style = str(value.get('style', '')).strip().lower()
 		if 'depth' in value:
 			fields['depth'] = _share(value['depth'], 'depth', 0.5)
 		if 'softness' in value:
@@ -372,9 +437,9 @@ def parse(value: Any) -> Optional[TextEffect]:
 			lightlib.parse(value['light'])  # raises for a light that does not exist
 			fields['light'] = value['light']
 	else:
-		raise ValueError(f'text-effect must be {", ".join(STYLES)}, not {value!r}')
+		raise ValueError(f'text-effect must be {_styleNames()}, not {value!r}')
 	if style not in STYLES:
-		raise ValueError(f'text-effect must be {", ".join(STYLES)}, not {style!r}')
+		raise ValueError(f'text-effect must be {_styleNames()}, not {style!r}')
 	if style == 'none':
 		return None
 	return TextEffect(style, **fields)

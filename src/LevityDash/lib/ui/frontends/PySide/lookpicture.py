@@ -1,0 +1,370 @@
+"""The pictures of the text looks (`text-effect: cloud`, `lib/ui/textlooks`) on a label.
+
+A look is one still picture of the letters, made by numpy from their outline. It takes tens to hundreds of
+milliseconds, so it is only ever made on one worker thread, for every label in turn; a newer request for a label
+replaces its waiting one. The plain letters show until the first picture lands, and after that the old picture stays
+up until the new one is ready. While a picture is up the label paints nothing itself (`Text._lookInk`).
+
+Finished pictures are kept (by bytes) and shared by every label, so a value that goes back costs nothing.
+"""
+from __future__ import annotations
+
+import math
+import threading
+import time
+import weakref
+from collections import OrderedDict
+from types import SimpleNamespace
+from typing import Optional
+
+from PySide6.QtCore import QObject, QRectF, QTimer, Signal
+from PySide6.QtGui import QColor, QFontMetricsF, QImage, QPainter, QPainterPath, QPixmap, Qt
+from PySide6.QtWidgets import QGraphicsPixmapItem
+from shiboken6 import isValid
+
+from LevityDash.lib import light as lightlib
+from LevityDash.lib.ui import textlooks
+from LevityDash.lib.ui.frontends.PySide import itemLifetime, qtLogger
+
+__all__ = ['request', 'drop', 'inkChanged', 'lightKey', 'busy', 'wait', 'MAX_LOOK_PIXELS']
+
+log = qtLogger.getChild('Look')
+
+#: Pixels a look may be made at; past this the picture is made smaller and scaled up.
+MAX_LOOK_PIXELS = 700_000
+#: Bytes of finished pictures kept for every label together.
+CACHE_BYTES = 48 * 1024 * 1024
+#: The light is rounded to these steps, so it only makes a new picture once it has visibly changed.
+LIGHT_DEGREES, LIGHT_COLOUR = 4.0, 0.04
+#: One seed for every label: the same text is then the same picture, and can be shared.
+SEED = 1
+
+_lock = threading.Condition()
+_cache: 'OrderedDict[tuple, QImage]' = OrderedDict()
+_cacheSize = 0
+_starting: dict = {}             # id(layer) -> weakref, waiting for the event loop to lay the text out
+_queue: 'OrderedDict[int, SimpleNamespace]' = OrderedDict()   # id(layer) -> job, waiting for the worker
+_running = 0
+_done: list = []                 # (job, picture or None) for the GUI thread
+_worker: Optional[threading.Thread] = None
+_lander: Optional[QObject] = None
+_failed: set = set()             # looks that have already been complained about
+
+
+class _Lander(QObject):
+	"""Lives on the GUI thread, so the worker's signal runs `_land` there."""
+	ready = Signal()
+
+
+def _gui() -> _Lander:
+	global _lander
+	if _lander is None or not isValid(_lander):
+		_lander = _Lander()
+		_lander.ready.connect(_land, Qt.ConnectionType.QueuedConnection)
+	return _lander
+
+
+# -- the light --
+
+def _step(value: float, step: float) -> float:
+	return round(round(value / step) * step, 3)
+
+
+def lightKey(layer) -> tuple:
+	"""The light on this layer, rounded: `(azimuth, altitude, key, ambient, level, overcast)`, where the first two are
+	of the vector toward the light in picture coordinates. A fixed light has neutral daylight and no sky."""
+	x, y, z, _ = layer._gooLightVector(layer.effect)
+	azimuth = _step(math.degrees(math.atan2(x, -y)), LIGHT_DEGREES) % 360
+	altitude = _step(math.degrees(math.asin(max(-1.0, min(1.0, z)))), LIGHT_DEGREES)
+	if not layer.effect.usesSun:
+		return azimuth, altitude, None, None, None, None
+	sky = lightlib.sky(lightlib.current())
+	colour = lambda c: tuple(_step(v, LIGHT_COLOUR) for v in c)   # noqa: E731
+	return azimuth, altitude, colour(sky.key), colour(sky.ambient), _step(sky.level, LIGHT_COLOUR), _step(lightlib.overcast(), LIGHT_COLOUR)
+
+
+def _lit(key: tuple) -> textlooks.Lit:
+	azimuth, altitude, sun, ambient, level, overcast = key
+	a, e = math.radians(azimuth), math.radians(altitude)
+	toward = (math.cos(e) * math.sin(a), -math.cos(e) * math.cos(a), math.sin(e))
+	if sun is None:
+		return textlooks.Lit(toward=toward)
+	return textlooks.Lit(toward=toward, key=sun, ambient=ambient, level=level, overcast=overcast)
+
+
+# -- asking for a picture (GUI thread) --
+
+def _shape(path: QPainterPath, scale: float) -> int:
+	"""A hash of the outline wherever it sits, to the nearest `1 / scale`."""
+	box = path.boundingRect()
+	left, top = box.left(), box.top()
+	points = []
+	for i in range(path.elementCount()):
+		e = path.elementAt(i)
+		points.append((round((e.x - left) * scale), round((e.y - top) * scale), int(getattr(e.type, 'value', e.type))))
+	return hash((tuple(points), int(getattr(path.fillRule(), 'value', 0))))
+
+
+def request(layer) -> None:
+	"""Have a picture of this layer's look made and put on its item. Cheap: the work starts from the event loop, when
+	the text has its final transform, and runs on the worker."""
+	item = layer.item
+	outline = _shape(layer.silhouette(item.path()), 16.0)
+	# A change animation moves the plain letters from the old text to the new one; a picture of the old text left
+	# over them would hide all of it.
+	if getattr(item, '_changePending', False) and layer.__dict__.get('_lookItem') is not None and outline != layer._lookShape:
+		_unshow(layer)
+	layer._lookOutline = outline
+	layer._lookGeneration = layer.__dict__.get('_lookGeneration', 0) + 1
+	layer._lookAsked = (lightKey(layer), layer._ink().rgba())
+	with _lock:
+		_queue.pop(id(layer), None)
+	if not _starting:
+		QTimer.singleShot(0, _start)
+	_starting[id(layer)] = weakref.ref(layer)
+
+
+def inkChanged(layer) -> None:
+	"""The label's colour changed: a picture in the old one is made again."""
+	asked = layer.__dict__.get('_lookAsked')
+	if asked is not None and layer.effect is not None and layer.effect.isLook and layer._ink().rgba() != asked[1]:
+		request(layer)
+
+
+def drop(layer) -> None:
+	"""This layer has no look any more: forget what was asked and give the letters back."""
+	layer._lookGeneration = layer.__dict__.get('_lookGeneration', 0) + 1
+	layer._lookAsked = None
+	_starting.pop(id(layer), None)
+	with _lock:
+		_queue.pop(id(layer), None)
+	_unshow(layer)
+
+
+def _figureHeight(item, path: QPainterPath) -> float:
+	"""The height of a figure in the label's font, so that a lone '-' or '.' is not drawn giant; the outline's own
+	height for an icon, or when the font has no figure."""
+	if not getattr(item, 'isIcon', False):
+		if (height := QFontMetricsF(item.font()).tightBoundingRect('4').height()) > 0:
+			return height
+	return path.boundingRect().height()
+
+
+def _job(layer) -> Optional[SimpleNamespace]:
+	item, effect = layer.item, layer.effect
+	path = layer.silhouette(item.path())
+	rect = path.boundingRect()
+	px = _figureHeight(item, path)
+	if rect.isEmpty() or px <= 0:
+		return None
+	look = textlooks.load(effect.style)
+	device = 1.0
+	if (scene := item.scene()) is not None and scene.views():
+		t = item.deviceTransform(scene.views()[0].viewportTransform())
+		device = math.hypot(t.m11(), t.m12()) or 1.0
+	left, top, right, bottom = (r * px for r in look.REACH)
+	box = rect.adjusted(-left, -top, right, bottom)
+	scale = device
+	for _ in range(2):   # the margin is in device pixels, so it depends on the scale the budget gives
+		margin = 2.0 / scale
+		padded = box.adjusted(-margin, -margin, margin, margin)
+		scale = min(device, math.sqrt(MAX_LOOK_PIXELS / (padded.width() * padded.height())))
+	w, h = max(2, int(padded.width() * scale)), max(2, int(padded.height() * scale))
+	padded = QRectF(padded.left(), padded.top(), w / scale, h / scale)
+	light, ink = layer._lookAsked[0], layer._ink()
+	key = (effect.style, effect.look, _shape(path, scale * 2), w, h, round(px * scale * 2), ink.rgba(), light, SEED)
+	return SimpleNamespace(layer=weakref.ref(layer), id=id(layer), generation=layer._lookGeneration, key=key, look=look, name=effect.style,
+	                       settings=dict(effect.look), path=QPainterPath(path), box=padded, scale=scale, w=w, h=h, px=px * scale,
+	                       ink=ink.getRgbF(), light=light, outline=layer._lookOutline)
+
+
+def _start() -> None:
+	global _worker
+	waiting = list(_starting.values())
+	_starting.clear()
+	for ref in waiting:
+		layer = ref()
+		if layer is None or not isValid(layer.item) or layer.effect is None or not layer.effect.isLook:
+			continue
+		try:
+			job = _job(layer)
+		except Exception:  # noqa: BLE001 - a label must never fail to draw for want of a look
+			_complain(layer.effect.style)
+			_unshow(layer)
+			continue
+		if job is None:
+			_unshow(layer)
+			continue
+		if (picture := _cached(job.key)) is not None:
+			_done.append((job, picture))
+			continue
+		with _lock:
+			_queue[job.id] = job
+			_lock.notify()
+		if _worker is None:
+			_gui()
+			_worker = threading.Thread(target=_work, name='text-looks', daemon=True)
+			_worker.start()
+	if _done:
+		_land()
+
+
+# -- making it (worker thread) --
+
+def _cached(key: tuple) -> Optional[QImage]:
+	with _lock:
+		picture = _cache.get(key)
+		if picture is not None:
+			_cache.move_to_end(key)
+		return picture
+
+
+def _keep(key: tuple, picture: QImage) -> None:
+	global _cacheSize
+	with _lock:
+		if key not in _cache:
+			_cache[key] = picture
+			_cacheSize += picture.sizeInBytes()
+		while _cacheSize > CACHE_BYTES and len(_cache) > 1:
+			_cacheSize -= _cache.popitem(last=False)[1].sizeInBytes()
+
+
+def _render(job) -> QImage:
+	import numpy as np
+	image = QImage(job.w, job.h, QImage.Format.Format_Alpha8)
+	image.fill(0)
+	painter = QPainter(image)
+	painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+	painter.scale(job.scale, job.scale)
+	painter.translate(-job.box.left(), -job.box.top())
+	painter.fillPath(job.path, QColor(255, 255, 255))
+	painter.end()
+	mask = np.frombuffer(image.constBits(), np.uint8).reshape(job.h, image.bytesPerLine())[:, :job.w].astype(np.float32) / 255
+	canvas = textlooks.Canvas(mask, float(job.px), tuple(job.ink[:3]), _lit(job.light), SEED)
+	defaults = {name: setting[0] for name, setting in job.look.SETTINGS.items()}
+	out = job.look.render(canvas, **{**defaults, **job.settings})
+	if out.shape != (job.h, job.w, 4):
+		raise ValueError(f'{job.name} drew {out.shape} for a {(job.h, job.w, 4)} canvas')
+	data = (np.clip(np.nan_to_num(out) * job.ink[3], 0, 1) * 255 + 0.5).astype(np.uint8)
+	return QImage(data.tobytes(), job.w, job.h, job.w * 4, QImage.Format.Format_RGBA8888_Premultiplied).copy()
+
+
+def _complain(name: str) -> None:
+	if name not in _failed:
+		_failed.add(name)
+		log.exception(f'the {name} text effect failed; the letters are drawn plain')
+
+
+def _work() -> None:
+	global _running
+	from LevityDash.lib.ui.frontends.PySide.texteffect import _backgroundThread
+	_backgroundThread()
+	while True:
+		with _lock:
+			while not _queue:
+				_lock.wait()
+			_, job = _queue.popitem(last=False)
+			_running += 1
+		picture = None
+		try:
+			if (picture := _cached(job.key)) is None:   # another label with the same text may have just made it
+				picture = _render(job)
+				_keep(job.key, picture)
+		except Exception:  # noqa: BLE001 - the label keeps its plain letters
+			_complain(job.name)
+		finally:
+			with _lock:
+				_done.append((job, picture))
+				_running -= 1
+			_lander.ready.emit()
+
+
+# -- putting it up (GUI thread) --
+
+def _moving(item) -> bool:
+	animator = getattr(item, '_changeAnimator', None)
+	return getattr(item, '_pendingChange', None) is not None or (animator is not None and animator.running)
+
+
+def _land() -> None:
+	with _lock:
+		ready = _done[:]
+		_done.clear()
+	held = []
+	for job, picture in ready:
+		layer = job.layer()
+		if layer is None or not isValid(layer.item) or layer.__dict__.get('_lookGeneration') != job.generation:
+			continue
+		if _moving(layer.item):   # the letters are being animated: the picture would cover it, so it waits
+			held.append((job, picture))
+			continue
+		try:
+			if picture is None:
+				_unshow(layer)
+			else:
+				_show(layer, job, picture)
+		except RuntimeError:  # the item is going away
+			pass
+	if held:
+		with _lock:
+			_done.extend(held)
+		QTimer.singleShot(50, _land)
+
+
+def _show(layer, job, picture: QImage) -> None:
+	item = layer.item
+	shown = layer.__dict__.get('_lookItem')
+	if shown is None or not isValid(shown):
+		shown = QGraphicsPixmapItem(item)
+		shown.setTransformationMode(Qt.TransformationMode.SmoothTransformation)
+		shown.setZValue(0.05)
+		shown.setAcceptedMouseButtons(Qt.MouseButton.NoButton)
+		layer._lookItem = shown
+		layer.children.append(shown)
+	shown.setPixmap(QPixmap.fromImage(picture))
+	shown.setPos(job.box.topLeft())
+	shown.setScale(1.0 / job.scale)
+	layer._lookShape = job.outline
+	_ink(item, layer, True)
+
+
+def _unshow(layer) -> None:
+	shown = layer.__dict__.pop('_lookItem', None)
+	if shown is None:
+		return
+	if shown in layer.children:
+		layer.children.remove(shown)
+	if isValid(shown):
+		itemLifetime.dispose(shown)
+	_ink(layer.item, layer, False)
+
+
+def _ink(item, layer, covered: bool) -> None:
+	"""Stop the label painting its own letters while any of its layers has a picture up, and start again after."""
+	if not isValid(item):
+		return
+	layers = item.__dict__.setdefault('_lookCovering', weakref.WeakSet())
+	(layers.add if covered else layers.discard)(layer)
+	if bool(layers) != item._lookInk:
+		item._lookInk = bool(layers)
+		item._applyInk()
+
+
+# -- waiting (tests and render tools) --
+
+def busy() -> bool:
+	"""True while any label is still waiting for its picture."""
+	with _lock:
+		return bool(_starting or _queue or _running or _done)
+
+
+def wait(app, timeout: float = 30.0) -> bool:
+	"""Run the event loop until every picture asked for is up; False if `timeout` passed first."""
+	end = time.monotonic() + timeout
+	while busy():
+		if time.monotonic() > end:
+			return False
+		app.processEvents()
+		time.sleep(0.005)
+	app.processEvents()
+	return True

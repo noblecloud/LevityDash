@@ -1,0 +1,27 @@
+# The time bent in neon tube on a dark wall, with the day and date under it.
+doc: The time in neon tubing with the day and date
+props:
+  color: {default: '#ff9d2e', type: color, doc: 'The gas, as #rrggbb'}
+template:
+  type: group
+  items:
+    - type: clock
+      frozen: true
+      geometry: {x: 0%, y: 0%, width: 100%, height: 100%}
+      items:
+        - format: '%-I:%M'
+          alignment: Center
+          font: Allo Variable
+          font-axes: {wght: 800, ROND: 100}
+          tracking: 0.04
+          color: $color
+          text-effect: {style: neon, colour: $color, glow: 0.65, reach: 0.4, tube: 0.038}
+          geometry: {x: 4%, y: 20%, width: 92%, height: 52%}
+        - format: '%A, %B %-d'
+          alignment: Center
+          font: Barlow Condensed
+          weight: DemiBold
+          tracking: 0.16
+          filters: [Upper]
+          color: '#d5dbe6'
+          geometry: {x: 6%, y: 78%, width: 88%, height: 4.6%}

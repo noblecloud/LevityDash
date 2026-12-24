@@ -1,0 +1,343 @@
+# The outside temperature, drawn in whatever the weather is doing: snow while it snows, water while it rains, wind
+# when gusts pass 25 mph, cloud over 60% cover, else solid numbers with a soft sun shadow.
+# Layout: caption on top, the number filling the middle, FEELS / HIGH / LOW under it. In a wide box the three
+# readings stack at the right and the number takes the full height.
+# Render: render_dashboard.py OUT.png --levity docs/design-references/widgets/now.levity
+#           --seed src/LevityDash/devtools/design-seed --scenario live-week --freeze-time 2026-12-24T13:00:00
+doc: Outside temperature made of the weather (snow, water, wind, cloud or plain), with feels, high and low
+props:
+  title: {default: OUTSIDE, type: text, doc: Caption over the number}
+  key: {default: environment.temperature.temperature, type: key, doc: The temperature}
+  cap_color: {default: '#dfe6f2', type: color, doc: Colour of the captions}
+template:
+  type: group
+  items:
+  - type: text
+    text: $title
+    font: Barlow Condensed
+    weight: DemiBold
+    tracking: 0.18
+    color: $cap_color
+    alignment: Center
+    format-hint: HEADING
+    matchingGroup: {group: global.cap, matchAll: true}
+    text-effect: {style: shadow, depth: 0.05, softness: 0.07, strength: 0.35}
+    geometry: {x: 2%, y: 3%, width: 96%, height: 5%}
+  - type: group
+    geometry: {x: 0%, y: 0%, width: 100%, height: 100%}
+    items:
+    - type: switch
+      hold: 30s
+      geometry: {x: 4%, y: 13%, width: 92%, height: 57%}
+      items:
+      - type: realtime.text
+        key: $key
+        title: false
+        display:
+          precision: 0
+          unitPosition: inline
+          format-hint: 00°
+          valueLabel:
+            font: Allo Variable
+            font-axes: {wght: 850, ROND: 100}
+            color: '#f4f8ff'
+            tracking: -0.02
+            text-effect: {style: snow, cap: 0.65, crumbs: 0.3}
+        when: environment.precipitation.showDaily > 0
+      - type: realtime.text
+        key: $key
+        title: false
+        display:
+          precision: 0
+          unitPosition: inline
+          format-hint: 00°
+          valueLabel:
+            font: Allo Variable
+            font-axes: {wght: 900, ROND: 100}
+            tracking: 0.0
+            text-effect: {style: water, droplets: 0.45, body: 0.7}
+        when: environment.precipitation.precipitation > 0.01 in/hr
+      - type: realtime.text
+        key: $key
+        title: false
+        display:
+          precision: 0
+          unitPosition: inline
+          format-hint: 00°
+          valueLabel:
+            font: Allo Variable
+            font-axes: {wght: 850, ROND: 100}
+            color: '#ffffff'
+            text-effect: {style: wind, speed: 0.6, body: 0.8}
+        when: environment.wind.speed.gust > 25 mph
+      - type: realtime.text
+        key: $key
+        title: false
+        display:
+          precision: 0
+          unitPosition: inline
+          format-hint: 00°
+          valueLabel:
+            font: Allo Variable
+            font-axes: {wght: 900, ROND: 100}
+            tracking: 0.02
+            text-effect: {style: cloud, puff: 0.45, wisps: 0.35, shade: 0.6, light: sun}
+        when: environment.clouds.cover.cover > 60%
+      - type: realtime.text
+        key: $key
+        title: false
+        display:
+          precision: 0
+          unitPosition: inline
+          format-hint: 00°
+          valueLabel:
+            font: Allo Variable
+            font-axes: {wght: 900, ROND: 100}
+            color: '#ffffff'
+            tracking: -0.02
+            text-effect: {style: shadow, depth: 0.14, softness: 0.09, strength: 0.45, light: sun}
+        when: environment.temperature.temperature < 200°F
+      - type: text
+        text: No reading
+        font: Nunito
+        weight: Black
+        color: $cap_color
+        alignment: Center
+        margins: {left: 6%, right: 6%}
+        text-effect: {style: shadow, depth: 0.1, softness: 0.09, strength: 0.4}
+      fade: 0.6s
+    - type: text
+      text: FEELS
+      font: Barlow Condensed
+      weight: DemiBold
+      tracking: 0.18
+      color: $cap_color
+      alignment: Center
+      format-hint: HEADING
+      matchingGroup: {group: global.cap, matchAll: true}
+      text-effect: {style: shadow, depth: 0.05, softness: 0.07, strength: 0.35}
+      geometry: {x: 8%, y: 73%, width: 24%, height: 5%}
+    - type: text
+      text: HIGH
+      font: Barlow Condensed
+      weight: DemiBold
+      tracking: 0.18
+      color: $cap_color
+      alignment: Center
+      format-hint: HEADING
+      matchingGroup: {group: global.cap, matchAll: true}
+      text-effect: {style: shadow, depth: 0.05, softness: 0.07, strength: 0.35}
+      geometry: {x: 38%, y: 73%, width: 24%, height: 5%}
+    - type: text
+      text: LOW
+      font: Barlow Condensed
+      weight: DemiBold
+      tracking: 0.18
+      color: $cap_color
+      alignment: Center
+      format-hint: HEADING
+      matchingGroup: {group: global.cap, matchAll: true}
+      text-effect: {style: shadow, depth: 0.05, softness: 0.07, strength: 0.35}
+      geometry: {x: 68%, y: 73%, width: 24%, height: 5%}
+    - type: realtime.text
+      key: environment.temperature.feelsLike
+      title: false
+      geometry: {x: 8%, y: 80%, width: 24%, height: 13%}
+      display:
+        precision: 0
+        unitPosition: inline
+        format-hint: 00°
+        valueLabel:
+          font: Allo Variable
+          color: '#ffffff'
+          matchingGroup: {group: global.detail, matchAll: true}
+          text-effect: {style: shadow, depth: 0.05, softness: 0.07, strength: 0.35}
+          font-axes: {wght: 800, ROND: 100}
+    - type: realtime.text
+      key: environment.temperature.high
+      title: false
+      geometry: {x: 38%, y: 80%, width: 24%, height: 13%}
+      display:
+        precision: 0
+        unitPosition: inline
+        format-hint: 00°
+        valueLabel:
+          font: Allo Variable
+          color: '#ffb224'
+          matchingGroup: {group: global.detail, matchAll: true}
+          text-effect: {style: shadow, depth: 0.05, softness: 0.07, strength: 0.35}
+          font-axes: {wght: 800, ROND: 100}
+    - type: realtime.text
+      key: environment.temperature.low
+      title: false
+      geometry: {x: 68%, y: 80%, width: 24%, height: 13%}
+      display:
+        precision: 0
+        unitPosition: inline
+        format-hint: 00°
+        valueLabel:
+          font: Allo Variable
+          color: '#14d8f0'
+          matchingGroup: {group: global.detail, matchAll: true}
+          text-effect: {style: shadow, depth: 0.05, softness: 0.07, strength: 0.35}
+          font-axes: {wght: 800, ROND: 100}
+    when: {of: parent, max-aspect: 1.49}
+  - type: group
+    geometry: {x: 0%, y: 0%, width: 100%, height: 100%}
+    items:
+    - type: switch
+      hold: 30s
+      geometry: {x: 1%, y: 11%, width: 66%, height: 88%}
+      items:
+      - type: realtime.text
+        key: $key
+        title: false
+        display:
+          precision: 0
+          unitPosition: inline
+          format-hint: 00°
+          valueLabel:
+            font: Allo Variable
+            font-axes: {wght: 850, ROND: 100}
+            color: '#f4f8ff'
+            tracking: -0.02
+            text-effect: {style: snow, cap: 0.65, crumbs: 0.3}
+        when: environment.precipitation.showDaily > 0
+      - type: realtime.text
+        key: $key
+        title: false
+        display:
+          precision: 0
+          unitPosition: inline
+          format-hint: 00°
+          valueLabel:
+            font: Allo Variable
+            font-axes: {wght: 900, ROND: 100}
+            tracking: 0.0
+            text-effect: {style: water, droplets: 0.45, body: 0.7}
+        when: environment.precipitation.precipitation > 0.01 in/hr
+      - type: realtime.text
+        key: $key
+        title: false
+        display:
+          precision: 0
+          unitPosition: inline
+          format-hint: 00°
+          valueLabel:
+            font: Allo Variable
+            font-axes: {wght: 850, ROND: 100}
+            color: '#ffffff'
+            text-effect: {style: wind, speed: 0.6, body: 0.8}
+        when: environment.wind.speed.gust > 25 mph
+      - type: realtime.text
+        key: $key
+        title: false
+        display:
+          precision: 0
+          unitPosition: inline
+          format-hint: 00°
+          valueLabel:
+            font: Allo Variable
+            font-axes: {wght: 900, ROND: 100}
+            tracking: 0.02
+            text-effect: {style: cloud, puff: 0.45, wisps: 0.35, shade: 0.6, light: sun}
+        when: environment.clouds.cover.cover > 60%
+      - type: realtime.text
+        key: $key
+        title: false
+        display:
+          precision: 0
+          unitPosition: inline
+          format-hint: 00°
+          valueLabel:
+            font: Allo Variable
+            font-axes: {wght: 900, ROND: 100}
+            color: '#ffffff'
+            tracking: -0.02
+            text-effect: {style: shadow, depth: 0.14, softness: 0.09, strength: 0.45, light: sun}
+        when: environment.temperature.temperature < 200°F
+      - type: text
+        text: No reading
+        font: Nunito
+        weight: Black
+        color: $cap_color
+        alignment: Center
+        margins: {left: 6%, right: 6%}
+        text-effect: {style: shadow, depth: 0.1, softness: 0.09, strength: 0.4}
+      fade: 0.6s
+    - type: text
+      text: FEELS
+      font: Barlow Condensed
+      weight: DemiBold
+      tracking: 0.18
+      color: $cap_color
+      alignment: Center
+      format-hint: HEADING
+      matchingGroup: {group: global.cap, matchAll: true}
+      text-effect: {style: shadow, depth: 0.05, softness: 0.07, strength: 0.35}
+      geometry: {x: 68%, y: 13%, width: 30%, height: 5%}
+    - type: text
+      text: HIGH
+      font: Barlow Condensed
+      weight: DemiBold
+      tracking: 0.18
+      color: $cap_color
+      alignment: Center
+      format-hint: HEADING
+      matchingGroup: {group: global.cap, matchAll: true}
+      text-effect: {style: shadow, depth: 0.05, softness: 0.07, strength: 0.35}
+      geometry: {x: 68%, y: 41%, width: 30%, height: 5%}
+    - type: text
+      text: LOW
+      font: Barlow Condensed
+      weight: DemiBold
+      tracking: 0.18
+      color: $cap_color
+      alignment: Center
+      format-hint: HEADING
+      matchingGroup: {group: global.cap, matchAll: true}
+      text-effect: {style: shadow, depth: 0.05, softness: 0.07, strength: 0.35}
+      geometry: {x: 68%, y: 69%, width: 30%, height: 5%}
+    - type: realtime.text
+      key: environment.temperature.feelsLike
+      title: false
+      geometry: {x: 68%, y: 20%, width: 30%, height: 13%}
+      display:
+        precision: 0
+        unitPosition: inline
+        format-hint: 00°
+        valueLabel:
+          font: Allo Variable
+          color: '#ffffff'
+          matchingGroup: {group: global.detail, matchAll: true}
+          text-effect: {style: shadow, depth: 0.05, softness: 0.07, strength: 0.35}
+          font-axes: {wght: 800, ROND: 100}
+    - type: realtime.text
+      key: environment.temperature.high
+      title: false
+      geometry: {x: 68%, y: 48%, width: 30%, height: 13%}
+      display:
+        precision: 0
+        unitPosition: inline
+        format-hint: 00°
+        valueLabel:
+          font: Allo Variable
+          color: '#ffb224'
+          matchingGroup: {group: global.detail, matchAll: true}
+          text-effect: {style: shadow, depth: 0.05, softness: 0.07, strength: 0.35}
+          font-axes: {wght: 800, ROND: 100}
+    - type: realtime.text
+      key: environment.temperature.low
+      title: false
+      geometry: {x: 68%, y: 76%, width: 30%, height: 13%}
+      display:
+        precision: 0
+        unitPosition: inline
+        format-hint: 00°
+        valueLabel:
+          font: Allo Variable
+          color: '#14d8f0'
+          matchingGroup: {group: global.detail, matchAll: true}
+          text-effect: {style: shadow, depth: 0.05, softness: 0.07, strength: 0.35}
+          font-axes: {wght: 800, ROND: 100}
+    when: {of: parent, min-aspect: 1.5}

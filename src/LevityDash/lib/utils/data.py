@@ -574,6 +574,7 @@ class TimeFrameWindow(QObject):
 		value: timedelta = None,
 		offset: timedelta = timedelta(hours=-6),
 		lookback: timedelta = timedelta(hours=-18),
+		wholeHours: bool = False,
 		**kwargs):
 		"""
 		:param value: The length of time to display on the graph
@@ -590,6 +591,7 @@ class TimeFrameWindow(QObject):
 
 		self.offset = offset
 		self.lookback = lookback
+		self.wholeHours = bool(kwargs.pop('whole-hours', wholeHours))
 
 		if isinstance(value, dict):
 			value = timedelta(**value)
@@ -647,7 +649,12 @@ class TimeFrameWindow(QObject):
 
 	@property
 	def displayPosition(self):
-		return self.start + self.offset
+		position = self.start + self.offset
+		if self.wholeHours:
+			# the edge sits halfway between two hours, so a bar or label centred on an hour is never cut
+			half = timedelta(minutes=30)
+			return (position + half).replace(minute=0) - half
+		return position
 
 	@property
 	def end(self):
@@ -762,7 +769,8 @@ class TimeFrameWindow(QObject):
 		state = {
 			**self.__exportTimedelta(self.range),
 			'offset':   self.__exportTimedelta(self.offset),
-			'lookback': self.__exportTimedelta(self.lookback)
+			'lookback': self.__exportTimedelta(self.lookback),
+			'whole-hours': self.wholeHours
 		}
 		return {k: v for k, v in state.items() if v}
 
@@ -770,6 +778,7 @@ class TimeFrameWindow(QObject):
 	def state(self, value):
 		self.offset = value.pop('offset', None)
 		self.lookback = value.pop('lookback', None)
+		self.wholeHours = bool(value.pop('whole-hours', False))
 		if isinstance(value, dict):
 			value = timedelta(**value)
 		self._range = value

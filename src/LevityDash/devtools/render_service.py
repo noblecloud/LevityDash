@@ -96,6 +96,7 @@ from LevityDash.devtools._boot import (
 	pump,
 	render_png_bytes,
 	resizeScene,
+	settleLooks,
 )
 
 DEFAULT_PORT = 8670  # one above backend_watch's 8669
@@ -193,6 +194,7 @@ class QtRenderer:
 	def renderFull(self, size: Optional[Tuple[int, int]], scale: float) -> bytes:
 		if size is not None:
 			self._resize(size)
+		settleLooks(self._app)
 		scene = self._dashboard.scene
 		self.renders += 1
 		return render_png_bytes(scene, scene.sceneRect(), scale=scale)
@@ -205,6 +207,7 @@ class QtRenderer:
 		rect = item.sceneBoundingRect()
 		if pad:
 			rect = rect.adjusted(-pad, -pad, pad, pad)
+		settleLooks(self._app)
 		self.renders += 1
 		return render_png_bytes(self._dashboard.scene, rect, scale=scale)
 
@@ -287,6 +290,7 @@ class QtRenderer:
 		rect = item.sceneBoundingRect()
 		if pad:
 			rect = rect.adjusted(-pad, -pad, pad, pad)
+		settleLooks(self._app)
 		self.renders += 1
 		return render_png_bytes(self._dashboard.scene, rect, scale=scale)
 

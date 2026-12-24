@@ -29,6 +29,13 @@ midnight today, so the scenario has a yesterday as well:
 	    unit: f
 	    series: [71, 70, ...]
 
+A scenario can build on another: ``extends: live-week`` starts from that scenario's keys, ``drop: [indoor., aircraft.]``
+removes every key that starts with one of the prefixes, and a key listed again is merged over the base key. On a key
+with a base series, ``edit`` changes it without copying it: a list of ``{hours: [from, to], scale: 1.5, offset: -2, set: 95}``
+(hour numbers counted from the series' first hour, the end excluded; no ``hours`` means the whole series; ``set`` gives
+``null`` for a gap). ``scale`` and ``offset`` also apply to a ``value``. This is how ``live-heat``, ``live-storm`` and
+``live-missing`` are made from the real week without a second 200 KB copy of it.
+
 ``unit`` is a key from ``schema/units.py`` (``f``, ``c``, ``%%``, ``hPa``).
 A compound unit is a pair, ``[mi, hr]``, and needs ``type: wind`` (or another
 ``unitDict['special']`` name). ``title`` is optional. A key that OpenMeteo also
@@ -74,11 +81,65 @@ def findScenario(name: str) -> Path:
 	raise FileNotFoundError(f'no scenario {name!r}: tried {candidate} and {SCENARIO_DIR / (name + ".yaml")}')
 
 
-def loadScenario(name: str) -> dict:
+def _edited(series: list, edits: list) -> list:
+	"""``series`` with each edit of ``{hours, scale, offset, set}`` applied in order."""
+	series = list(series)
+	for edit in edits:
+		low, high = edit.get('hours') or (0, len(series))
+		for i in range(max(0, low), min(len(series), high)):
+			if 'set' in edit:
+				series[i] = edit['set']
+			elif isinstance(series[i], (int, float)):
+				series[i] = round(series[i] * edit.get('scale', 1) + edit.get('offset', 0), 4)
+	return series
+
+
+def _extend(scenario: dict, depth: int = 0) -> dict:
+	"""Fold a scenario's ``extends`` base into it (see the module docstring)."""
+	base = scenario.get('extends')
+	if not base:
+		return scenario
+	if depth > 4:
+		raise ValueError('scenarios extend each other too deeply')
+	parent = _extend(loadScenario(str(base), _extending=True), depth + 1)
+	keys = deepcopy(parent['keys'])
+	for prefix in scenario.get('drop') or ():
+		for key in [k for k in keys if k.startswith(prefix)]:
+			del keys[key]
+	for key, patch in (scenario.get('keys') or {}).items():
+		patch = patch if isinstance(patch, dict) else {'value': patch}
+		old = keys.get(key)
+		if old is None:
+			keys[key] = patch
+			continue
+		old = old if isinstance(old, dict) else {'value': old}
+		merged = {**old, **{k: v for k, v in patch.items() if k not in ('edit', 'scale', 'offset')}}
+		edits = list(patch.get('edit') or ())
+		if 'scale' in patch or 'offset' in patch:
+			edits.insert(0, {'scale': patch.get('scale', 1), 'offset': patch.get('offset', 0)})
+		if edits and merged.get('series') is not None:
+			merged['series'] = _edited(merged['series'], edits)
+		if edits and isinstance(merged.get('value'), (int, float)) and 'value' not in patch:
+			merged['value'] = _edited([merged['value']], [e for e in edits if 'hours' not in e])[0]
+		keys[key] = merged
+	out = {k: v for k, v in parent.items() if k not in ('keys', 'name', 'description', 'path')}
+	out.update({k: v for k, v in scenario.items() if k not in ('keys', 'extends', 'drop')})
+	out['keys'] = keys
+	return out
+
+
+def loadScenario(name: str, _extending: bool = False) -> dict:
 	"""Read and check a scenario. Raises ``ValueError`` naming the problem."""
 	path = findScenario(name)
 	with open(path, 'r') as file:
 		scenario = yaml.safe_load(file)
+	if isinstance(scenario, dict) and scenario.get('extends') and not _extending:
+		scenario['path'] = str(path)
+		scenario = _extend(scenario)
+	elif isinstance(scenario, dict) and _extending:
+		scenario.setdefault('name', path.stem)
+		scenario['path'] = str(path)
+		return scenario
 	if not isinstance(scenario, dict) or not isinstance(scenario.get('keys'), dict) or not scenario['keys']:
 		raise ValueError(f'{path}: a scenario needs a non-empty `keys:` mapping')
 	scenario.setdefault('name', path.stem)
@@ -206,12 +267,19 @@ class Fixture(LifecyclePlugin, realtime=True, hourly=True, logged=False):
 		keys = self.scenario['keys']
 		now = datetime.now().replace(microsecond=0)
 		midnight = now.replace(hour=0, minute=0, second=0)
+		anchor = self.scenario.get('date')
+		if anchor:
+			day = str(anchor)[:10]
+			midnight = datetime.strptime(day, '%Y-%m-%d').replace(tzinfo=now.tzinfo)
 		# One time axis for every series: the longest one sets how many days it holds.
 		longest = max((len(e['series']) for e in keys.values() if isinstance(e, dict) and e.get('series') is not None), default=24)
 		# `start: -24` begins every series that many hours from midnight today, so a board has a
 		# yesterday to look back on (`at(key, -24h)`, a graph of the last day).
 		start = int(self.scenario.get('start', 0) or 0)
-		times = [(midnight + timedelta(hours=h + start)).strftime(_TIME_FORMAT) for h in range(max(24, longest))]
+		first = midnight + timedelta(hours=start)
+		times = [(first + timedelta(hours=h)).strftime(_TIME_FORMAT) for h in range(max(24, longest))]
+		hourFloat = (now - first).total_seconds() / 3600
+		hourNow = int(hourFloat // 1)
 
 		groups: Dict[str | None, list] = {}
 		for key, entry in keys.items():
@@ -224,6 +292,11 @@ class Fixture(LifecyclePlugin, realtime=True, hourly=True, logged=False):
 			hourly = {'time': times}
 			for key, sourceKey, entry in items:
 				value = entry.get('value') if isinstance(entry, dict) else entry
+				if value is None and isinstance(entry, dict) and entry.get('series') and 0 <= hourNow < len(entry['series']):
+					value = entry['series'][hourNow]
+					ahead = entry['series'][hourNow + 1] if hourNow + 1 < len(entry['series']) else None
+					if entry.get('interpolate') and isinstance(value, (int, float)) and isinstance(ahead, (int, float)):
+						value = round(value + (ahead - value) * (hourFloat - hourNow), 4)
 				if value is not None:
 					realtime[sourceKey] = value
 				hours = entry.get('series') if isinstance(entry, dict) else None

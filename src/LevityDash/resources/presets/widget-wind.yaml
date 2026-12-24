@@ -1,0 +1,236 @@
+# Wind speed in letters of blown thread, inside a compass ring whose arrow marks where the wind comes from.
+# Layout: caption, a ring with N E S W and the speed in the middle, then FROM (compass point) and GUST under it.
+# In a wide box FROM and GUST sit either side of a taller ring.
+# Under 3 mph: a quiet "Calm".
+# Render: render_dashboard.py OUT.png --levity docs/design-references/widgets/wind.levity
+#           --seed src/LevityDash/devtools/design-seed --scenario live-week --freeze-time 2026-12-24T13:00:00
+doc: Wind speed in wind letters inside a compass ring, with direction and gust; a quiet Calm when still
+props:
+  cap_color: {default: '#dfe6f2', type: color, doc: "Colour of the captions"}
+  arrow_color: {default: '#ffb224', type: color, doc: "Colour of the arrow on the ring"}
+template:
+  type: group
+  items:
+    - type: text
+      text: WIND
+      font: Barlow Condensed
+      weight: DemiBold
+      tracking: 0.18
+      color: $cap_color
+      alignment: Center
+      format-hint: HEADING
+      matchingGroup: {group: global.cap, matchAll: true}
+      text-effect: {style: shadow, depth: 0.05, softness: 0.07, strength: 0.3}
+      geometry: {x: 2%, y: 3%, width: 96%, height: 6%}
+    - type: group
+      when: {of: parent, min-aspect: 1.5}
+      geometry: {x: 0%, y: 11%, width: 100%, height: 88%}
+      items:
+        - type: realtime.gauge
+          when: environment.wind.speed.speed < 500 mph
+          key: environment.wind.direction.direction
+          title: false
+          geometry: {x: 0%, y: 4%, width: 100%, height: 91%}
+          display:
+            radius: 88%
+            arc: {start-angle: 0, end-angle: 360, weight: 1%, color: '#ffffff44'}
+            range: {min: 0, max: 360, wrap: true}
+            major: {interval: 90, length: 5%, width: 4px, color: '#e8eef8', labels: {position: inside, offset: 12%, height: 19%, rotate: false, text: compass}}
+            minor: {interval: 22.5, length: 50%, width: 2px, color: '#ffffff66'}
+            micro: {enabled: false}
+            needle: {type: triangle, length: 11%, width: 9%, color: $arrow_color}
+            value-label: {visible: false}
+            unit-label: {visible: false}
+        - type: switch
+          hold: 30s
+          fade: 0.6s
+          geometry: {x: 30%, y: 22%, width: 40%, height: 48%}
+          items:
+            - type: realtime.text
+              when: environment.wind.speed.speed >= 3 mph
+              key: environment.wind.speed.speed
+              title: false
+              display:
+                precision: 0
+                unitPosition: hidden
+                format-hint: '00'
+                valueLabel: {font: Allo Variable, font-axes: {wght: 900, ROND: 100}, color: '#ffffff', text-effect: {style: wind, speed: 0.55, body: 0.85, density: 0.5}}
+            - type: text
+              text: Calm
+              margins: {left: 17%, right: 17%}
+              when: environment.wind.speed.speed < 3 mph
+              font: Nunito
+              weight: Black
+              color: '#f2f6fc'
+              alignment: Center
+              text-effect: {style: shadow, depth: 0.1, softness: 0.09, strength: 0.4}
+            - type: text
+              text: No data
+              margins: {left: 9%, right: 9%}
+              font: Nunito
+              weight: Black
+              color: '#f2f6fc'
+              alignment: Center
+              text-effect: {style: shadow, depth: 0.1, softness: 0.09, strength: 0.4}
+        - type: text
+          text: MPH
+          when: environment.wind.speed.speed >= 3 mph
+          font: Barlow Condensed
+          weight: DemiBold
+          tracking: 0.18
+          color: $cap_color
+          alignment: Center
+          format-hint: HEADING
+          matchingGroup: {group: global.cap, matchAll: true}
+          text-effect: {style: shadow, depth: 0.05, softness: 0.07, strength: 0.3}
+          geometry: {x: 40%, y: 73%, width: 20%, height: 8%}
+        - type: text
+          when: environment.wind.speed.speed < 500 mph
+          text: FROM
+          font: Barlow Condensed
+          weight: DemiBold
+          tracking: 0.18
+          color: $cap_color
+          alignment: Center
+          format-hint: HEADING
+          matchingGroup: {group: global.cap, matchAll: true}
+          text-effect: {style: shadow, depth: 0.05, softness: 0.07, strength: 0.3}
+          geometry: {x: 2%, y: 36%, width: 24%, height: 8%}
+        - type: text
+          when: environment.wind.speed.speed < 500 mph
+          text: GUST
+          font: Barlow Condensed
+          weight: DemiBold
+          tracking: 0.18
+          color: $cap_color
+          alignment: Center
+          format-hint: HEADING
+          matchingGroup: {group: global.cap, matchAll: true}
+          text-effect: {style: shadow, depth: 0.05, softness: 0.07, strength: 0.3}
+          geometry: {x: 74%, y: 36%, width: 24%, height: 8%}
+        - type: realtime.text
+          when: environment.wind.speed.speed < 500 mph
+          key: environment.wind.direction.direction
+          title: false
+          geometry: {x: 2%, y: 47%, width: 24%, height: 18%}
+          display:
+            precision: 0
+            unitPosition: hidden
+            format-hint: 'WWW'
+            valueLabel: {font: Nunito, weight: ExtraBold, color: '#ffb224', matchingGroup: {group: global.detail, matchAll: true}, text-effect: {style: shadow, depth: 0.05, softness: 0.07, strength: 0.35}}
+        - type: realtime.text
+          when: environment.wind.speed.speed < 500 mph
+          key: environment.wind.speed.gust
+          title: false
+          geometry: {x: 74%, y: 47%, width: 24%, height: 18%}
+          display:
+            precision: 0
+            unitPosition: hidden
+            format-hint: '00'
+            valueLabel: {font: Nunito, weight: ExtraBold, color: '#14d8f0', matchingGroup: {group: global.detail, matchAll: true}, text-effect: {style: shadow, depth: 0.05, softness: 0.07, strength: 0.35}}
+    - type: group
+      when: {of: parent, max-aspect: 1.49}
+      geometry: {x: 0%, y: 0%, width: 100%, height: 100%}
+      items:
+        - type: realtime.gauge
+          when: environment.wind.speed.speed < 500 mph
+          key: environment.wind.direction.direction
+          title: false
+          geometry: {x: 0%, y: 12%, width: 100%, height: 63%}
+          display:
+            radius: 88%
+            arc: {start-angle: 0, end-angle: 360, weight: 1%, color: '#ffffff44'}
+            range: {min: 0, max: 360, wrap: true}
+            major: {interval: 90, length: 5%, width: 4px, color: '#e8eef8', labels: {position: inside, offset: 12%, height: 19%, rotate: false, text: compass}}
+            minor: {interval: 22.5, length: 50%, width: 2px, color: '#ffffff66'}
+            micro: {enabled: false}
+            needle: {type: triangle, length: 11%, width: 9%, color: $arrow_color}
+            value-label: {visible: false}
+            unit-label: {visible: false}
+        - type: switch
+          hold: 30s
+          fade: 0.6s
+          geometry: {x: 22%, y: 26%, width: 56%, height: 31%}
+          items:
+            - type: realtime.text
+              when: environment.wind.speed.speed >= 3 mph
+              key: environment.wind.speed.speed
+              title: false
+              display:
+                precision: 0
+                unitPosition: hidden
+                format-hint: '00'
+                valueLabel: {font: Allo Variable, font-axes: {wght: 900, ROND: 100}, color: '#ffffff', text-effect: {style: wind, speed: 0.55, body: 0.85, density: 0.5}}
+            - type: text
+              text: Calm
+              margins: {left: 17%, right: 17%}
+              when: environment.wind.speed.speed < 3 mph
+              font: Nunito
+              weight: Black
+              color: '#f2f6fc'
+              alignment: Center
+              text-effect: {style: shadow, depth: 0.1, softness: 0.09, strength: 0.4}
+            - type: text
+              text: No data
+              margins: {left: 9%, right: 9%}
+              font: Nunito
+              weight: Black
+              color: '#f2f6fc'
+              alignment: Center
+              text-effect: {style: shadow, depth: 0.1, softness: 0.09, strength: 0.4}
+        - type: text
+          text: MPH
+          when: environment.wind.speed.speed >= 3 mph
+          font: Barlow Condensed
+          weight: DemiBold
+          tracking: 0.18
+          color: $cap_color
+          alignment: Center
+          format-hint: HEADING
+          matchingGroup: {group: global.cap, matchAll: true}
+          text-effect: {style: shadow, depth: 0.05, softness: 0.07, strength: 0.3}
+          geometry: {x: 30%, y: 59%, width: 40%, height: 5%}
+        - type: text
+          when: environment.wind.speed.speed < 500 mph
+          text: FROM
+          font: Barlow Condensed
+          weight: DemiBold
+          tracking: 0.18
+          color: $cap_color
+          alignment: Center
+          format-hint: HEADING
+          matchingGroup: {group: global.cap, matchAll: true}
+          text-effect: {style: shadow, depth: 0.05, softness: 0.07, strength: 0.3}
+          geometry: {x: 8%, y: 80%, width: 40%, height: 5%}
+        - type: text
+          when: environment.wind.speed.speed < 500 mph
+          text: GUST
+          font: Barlow Condensed
+          weight: DemiBold
+          tracking: 0.18
+          color: $cap_color
+          alignment: Center
+          format-hint: HEADING
+          matchingGroup: {group: global.cap, matchAll: true}
+          text-effect: {style: shadow, depth: 0.05, softness: 0.07, strength: 0.3}
+          geometry: {x: 52%, y: 80%, width: 40%, height: 5%}
+        - type: realtime.text
+          when: environment.wind.speed.speed < 500 mph
+          key: environment.wind.direction.direction
+          title: false
+          geometry: {x: 8%, y: 86%, width: 40%, height: 12%}
+          display:
+            precision: 0
+            unitPosition: hidden
+            format-hint: 'WWW'
+            valueLabel: {font: Nunito, weight: ExtraBold, color: '#ffb224', matchingGroup: {group: global.detail, matchAll: true}, text-effect: {style: shadow, depth: 0.05, softness: 0.07, strength: 0.35}}
+        - type: realtime.text
+          when: environment.wind.speed.speed < 500 mph
+          key: environment.wind.speed.gust
+          title: false
+          geometry: {x: 52%, y: 86%, width: 40%, height: 12%}
+          display:
+            precision: 0
+            unitPosition: hidden
+            format-hint: '00'
+            valueLabel: {font: Nunito, weight: ExtraBold, color: '#14d8f0', matchingGroup: {group: global.detail, matchAll: true}, text-effect: {style: shadow, depth: 0.05, softness: 0.07, strength: 0.35}}

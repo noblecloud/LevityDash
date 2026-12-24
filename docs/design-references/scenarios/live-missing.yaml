@@ -1,0 +1,11 @@
+# live-week with data missing the way it goes missing on a real display: the indoor sensors and aircraft are gone,
+# pressure, wind and soil keys never arrived, and temperature and humidity have a gap from 09:00 to 20:00 on the 24th.
+# Render with:
+#   --scenario live-missing --freeze-time 2026-12-24T13:00:00
+name: live-missing
+description: Sensors and sources missing, plus a half-day gap in temperature and humidity.
+extends: live-week
+drop: [indoor., aircraft., environment.pressure., environment.wind., environment.soil.]
+keys:
+  environment.temperature.temperature: {edit: [{hours: [57, 68], set: null}]}
+  environment.humidity.humidity: {edit: [{hours: [57, 68], set: null}]}

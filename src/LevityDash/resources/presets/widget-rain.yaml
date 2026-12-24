@@ -1,0 +1,707 @@
+# Rain that matters now, in letters of water: the rate while it rains, else today's total, else tomorrow's.
+# Layout: a caption saying which, the big number and its unit, two readings that add to it (never a repeat),
+# the next 24 hours as bars. In a wide box the two readings stack at the right.
+# With no rain today or in the next 24 hours: a large "Dry" and when rain is next.
+# Render: render_dashboard.py OUT.png --levity docs/design-references/widgets/rain.levity
+#           --seed src/LevityDash/devtools/design-seed --scenario live-week --freeze-time 2026-12-24T13:00:00
+doc: Rain rate or total in water letters with an hourly bar strip; a large Dry when there is none
+props:
+  cap_color: {default: '#dfe6f2', type: color, doc: Colour of the captions}
+template:
+  type: group
+  items:
+  - type: switch
+    hold: 30s
+    geometry: {x: 2%, y: 3%, width: 96%, height: 5%}
+    items:
+    - type: text
+      text: RAINING NOW
+      font: Barlow Condensed
+      weight: DemiBold
+      tracking: 0.18
+      color: $cap_color
+      alignment: Center
+      format-hint: HEADING
+      matchingGroup: {group: global.cap, matchAll: true}
+      text-effect: {style: shadow, depth: 0.05, softness: 0.07, strength: 0.35}
+      geometry: {x: 0%, y: 0%, width: 100%, height: 100%}
+      when: environment.precipitation.precipitation > 0.01 in/hr
+    - type: text
+      text: RAIN TODAY
+      font: Barlow Condensed
+      weight: DemiBold
+      tracking: 0.18
+      color: $cap_color
+      alignment: Center
+      format-hint: HEADING
+      matchingGroup: {group: global.cap, matchAll: true}
+      text-effect: {style: shadow, depth: 0.05, softness: 0.07, strength: 0.35}
+      geometry: {x: 0%, y: 0%, width: 100%, height: 100%}
+      when: environment.precipitation.daily > 0
+    - type: text
+      text: RAIN TOMORROW
+      font: Barlow Condensed
+      weight: DemiBold
+      tracking: 0.18
+      color: $cap_color
+      alignment: Center
+      format-hint: HEADING
+      matchingGroup: {group: global.cap, matchAll: true}
+      text-effect: {style: shadow, depth: 0.05, softness: 0.07, strength: 0.35}
+      geometry: {x: 0%, y: 0%, width: 100%, height: 100%}
+      when: max(at(environment.precipitation.precipitation, 1h), at(environment.precipitation.precipitation, 2h), at(environment.precipitation.precipitation, 3h), at(environment.precipitation.precipitation, 4h), at(environment.precipitation.precipitation, 5h), at(environment.precipitation.precipitation, 6h), at(environment.precipitation.precipitation, 7h), at(environment.precipitation.precipitation, 8h), at(environment.precipitation.precipitation, 9h), at(environment.precipitation.precipitation, 10h), at(environment.precipitation.precipitation, 11h), at(environment.precipitation.precipitation, 12h), at(environment.precipitation.precipitation, 13h), at(environment.precipitation.precipitation, 14h), at(environment.precipitation.precipitation, 15h), at(environment.precipitation.precipitation, 16h), at(environment.precipitation.precipitation, 17h), at(environment.precipitation.precipitation, 18h), at(environment.precipitation.precipitation, 19h), at(environment.precipitation.precipitation, 20h), at(environment.precipitation.precipitation, 21h), at(environment.precipitation.precipitation, 22h), at(environment.precipitation.precipitation, 23h), at(environment.precipitation.precipitation, 24h)) > 0
+    - type: text
+      text: RAIN
+      font: Barlow Condensed
+      weight: DemiBold
+      tracking: 0.18
+      color: $cap_color
+      alignment: Center
+      format-hint: HEADING
+      matchingGroup: {group: global.cap, matchAll: true}
+      text-effect: {style: shadow, depth: 0.05, softness: 0.07, strength: 0.35}
+      geometry: {x: 0%, y: 0%, width: 100%, height: 100%}
+  - type: switch
+    hold: 30s
+    geometry: {x: 0%, y: 0%, width: 100%, height: 100%}
+    items:
+    - type: group
+      geometry: {x: 0%, y: 0%, width: 100%, height: 100%}
+      items:
+      - type: group
+        geometry: {x: 0%, y: 0%, width: 100%, height: 100%}
+        items:
+        - type: switch
+          hold: 30s
+          geometry: {x: 3%, y: 10%, width: 94%, height: 37%}
+          items:
+          - type: realtime.text
+            key: to(environment.precipitation.precipitation * 1h, inch)
+            title: false
+            display:
+              precision: 2
+              unitPosition: hidden
+              format-hint: '0.00'
+              valueLabel:
+                font: Nunito
+                weight: Black
+                tracking: 0.02
+                text-effect: {style: water, droplets: 0.55, body: 0.8}
+            when: environment.precipitation.precipitation > 0.01 in/hr
+          - type: realtime.text
+            key: to(environment.precipitation.daily * 1d, inch)
+            title: false
+            display:
+              precision: 2
+              unitPosition: hidden
+              format-hint: '0.00'
+              valueLabel:
+                font: Nunito
+                weight: Black
+                tracking: 0.02
+                text-effect: {style: water, droplets: 0.55, body: 0.8}
+            when: environment.precipitation.daily > 0
+          - type: realtime.text
+            key: to(at(environment.precipitation.daily, 1d) * 1d, inch)
+            title: false
+            display:
+              precision: 2
+              unitPosition: hidden
+              format-hint: '0.00'
+              valueLabel:
+                font: Nunito
+                weight: Black
+                tracking: 0.02
+                text-effect: {style: water, droplets: 0.55, body: 0.8}
+            when: max(at(environment.precipitation.precipitation, 1h), at(environment.precipitation.precipitation, 2h), at(environment.precipitation.precipitation, 3h), at(environment.precipitation.precipitation, 4h), at(environment.precipitation.precipitation, 5h), at(environment.precipitation.precipitation, 6h), at(environment.precipitation.precipitation, 7h), at(environment.precipitation.precipitation, 8h), at(environment.precipitation.precipitation, 9h), at(environment.precipitation.precipitation, 10h), at(environment.precipitation.precipitation, 11h), at(environment.precipitation.precipitation, 12h), at(environment.precipitation.precipitation, 13h), at(environment.precipitation.precipitation, 14h), at(environment.precipitation.precipitation, 15h), at(environment.precipitation.precipitation, 16h), at(environment.precipitation.precipitation, 17h), at(environment.precipitation.precipitation, 18h), at(environment.precipitation.precipitation, 19h), at(environment.precipitation.precipitation, 20h), at(environment.precipitation.precipitation, 21h), at(environment.precipitation.precipitation, 22h), at(environment.precipitation.precipitation, 23h), at(environment.precipitation.precipitation, 24h)) > 0
+          fade: 0.6s
+        - type: switch
+          hold: 30s
+          geometry: {x: 2%, y: 48%, width: 96%, height: 5%}
+          items:
+          - type: text
+            text: INCHES PER HOUR
+            font: Barlow Condensed
+            weight: DemiBold
+            tracking: 0.18
+            color: $cap_color
+            alignment: Center
+            format-hint: HEADING
+            matchingGroup: {group: global.cap, matchAll: true}
+            text-effect: {style: shadow, depth: 0.05, softness: 0.07, strength: 0.35}
+            geometry: {x: 0%, y: 0%, width: 100%, height: 100%}
+            when: environment.precipitation.precipitation > 0.01 in/hr
+          - type: text
+            text: INCHES
+            font: Barlow Condensed
+            weight: DemiBold
+            tracking: 0.18
+            color: $cap_color
+            alignment: Center
+            format-hint: HEADING
+            matchingGroup: {group: global.cap, matchAll: true}
+            text-effect: {style: shadow, depth: 0.05, softness: 0.07, strength: 0.35}
+            geometry: {x: 0%, y: 0%, width: 100%, height: 100%}
+        - type: switch
+          hold: 30s
+          geometry: {x: 0%, y: 0%, width: 100%, height: 100%}
+          items:
+          - type: group
+            geometry: {x: 0%, y: 0%, width: 100%, height: 100%}
+            items:
+            - type: text
+              text: TODAY
+              font: Barlow Condensed
+              weight: DemiBold
+              tracking: 0.18
+              color: $cap_color
+              alignment: Center
+              format-hint: HEADING
+              matchingGroup: {group: global.cap, matchAll: true}
+              text-effect: {style: shadow, depth: 0.05, softness: 0.07, strength: 0.35}
+              geometry: {x: 2%, y: 58%, width: 46%, height: 5%}
+            - type: realtime.text
+              key: to(environment.precipitation.daily * 1d, inch)
+              title: false
+              geometry: {x: 2%, y: 65%, width: 46%, height: 13%}
+              display:
+                precision: 2
+                unitPosition: hidden
+                format-hint: '0.00'
+                valueLabel:
+                  font: Nunito
+                  color: '#14d8f0'
+                  matchingGroup: {group: global.detail, matchAll: true}
+                  text-effect: {style: shadow, depth: 0.05, softness: 0.07, strength: 0.35}
+                  weight: ExtraBold
+            - type: text
+              text: TOMORROW
+              font: Barlow Condensed
+              weight: DemiBold
+              tracking: 0.18
+              color: $cap_color
+              alignment: Center
+              format-hint: HEADING
+              matchingGroup: {group: global.cap, matchAll: true}
+              text-effect: {style: shadow, depth: 0.05, softness: 0.07, strength: 0.35}
+              geometry: {x: 52%, y: 58%, width: 46%, height: 5%}
+            - type: realtime.text
+              key: to(at(environment.precipitation.daily, 1d) * 1d, inch)
+              title: false
+              geometry: {x: 52%, y: 65%, width: 46%, height: 13%}
+              display:
+                precision: 2
+                unitPosition: hidden
+                format-hint: '0.00'
+                valueLabel:
+                  font: Nunito
+                  color: '#ffffff'
+                  matchingGroup: {group: global.detail, matchAll: true}
+                  text-effect: {style: shadow, depth: 0.05, softness: 0.07, strength: 0.35}
+                  weight: ExtraBold
+            when: environment.precipitation.precipitation > 0.01 in/hr
+          - type: group
+            geometry: {x: 0%, y: 0%, width: 100%, height: 100%}
+            items:
+            - type: text
+              text: TOMORROW
+              font: Barlow Condensed
+              weight: DemiBold
+              tracking: 0.18
+              color: $cap_color
+              alignment: Center
+              format-hint: HEADING
+              matchingGroup: {group: global.cap, matchAll: true}
+              text-effect: {style: shadow, depth: 0.05, softness: 0.07, strength: 0.35}
+              geometry: {x: 2%, y: 58%, width: 46%, height: 5%}
+            - type: realtime.text
+              key: to(at(environment.precipitation.daily, 1d) * 1d, inch)
+              title: false
+              geometry: {x: 2%, y: 65%, width: 46%, height: 13%}
+              display:
+                precision: 2
+                unitPosition: hidden
+                format-hint: '0.00'
+                valueLabel:
+                  font: Nunito
+                  color: '#14d8f0'
+                  matchingGroup: {group: global.detail, matchAll: true}
+                  text-effect: {style: shadow, depth: 0.05, softness: 0.07, strength: 0.35}
+                  weight: ExtraBold
+            - type: text
+              text: RAIN HOURS
+              font: Barlow Condensed
+              weight: DemiBold
+              tracking: 0.18
+              color: $cap_color
+              alignment: Center
+              format-hint: HEADING
+              matchingGroup: {group: global.cap, matchAll: true}
+              text-effect: {style: shadow, depth: 0.05, softness: 0.07, strength: 0.35}
+              geometry: {x: 52%, y: 58%, width: 46%, height: 5%}
+            - type: realtime.text
+              key: environment.precipitation.time
+              title: false
+              geometry: {x: 52%, y: 65%, width: 46%, height: 13%}
+              display:
+                precision: 0
+                unitPosition: hidden
+                format-hint: '00'
+                valueLabel:
+                  font: Nunito
+                  color: '#ffffff'
+                  matchingGroup: {group: global.detail, matchAll: true}
+                  text-effect: {style: shadow, depth: 0.05, softness: 0.07, strength: 0.35}
+                  weight: ExtraBold
+            when: environment.precipitation.daily > 0
+          - type: group
+            geometry: {x: 0%, y: 0%, width: 100%, height: 100%}
+            items:
+            - type: text
+              text: RAIN HOURS
+              font: Barlow Condensed
+              weight: DemiBold
+              tracking: 0.18
+              color: $cap_color
+              alignment: Center
+              format-hint: HEADING
+              matchingGroup: {group: global.cap, matchAll: true}
+              text-effect: {style: shadow, depth: 0.05, softness: 0.07, strength: 0.35}
+              geometry: {x: 2%, y: 58%, width: 46%, height: 5%}
+            - type: realtime.text
+              key: at(environment.precipitation.time, 1d)
+              title: false
+              geometry: {x: 2%, y: 65%, width: 46%, height: 13%}
+              display:
+                precision: 0
+                unitPosition: hidden
+                format-hint: '00'
+                valueLabel:
+                  font: Nunito
+                  color: '#14d8f0'
+                  matchingGroup: {group: global.detail, matchAll: true}
+                  text-effect: {style: shadow, depth: 0.05, softness: 0.07, strength: 0.35}
+                  weight: ExtraBold
+            - type: text
+              text: PEAK/HOUR
+              font: Barlow Condensed
+              weight: DemiBold
+              tracking: 0.18
+              color: $cap_color
+              alignment: Center
+              format-hint: HEADING
+              matchingGroup: {group: global.cap, matchAll: true}
+              text-effect: {style: shadow, depth: 0.05, softness: 0.07, strength: 0.35}
+              geometry: {x: 52%, y: 58%, width: 46%, height: 5%}
+            - type: realtime.text
+              key: to(max(at(environment.precipitation.precipitation, 1h), at(environment.precipitation.precipitation, 2h), at(environment.precipitation.precipitation, 3h), at(environment.precipitation.precipitation, 4h), at(environment.precipitation.precipitation, 5h), at(environment.precipitation.precipitation, 6h), at(environment.precipitation.precipitation, 7h), at(environment.precipitation.precipitation, 8h), at(environment.precipitation.precipitation, 9h), at(environment.precipitation.precipitation, 10h), at(environment.precipitation.precipitation, 11h), at(environment.precipitation.precipitation, 12h), at(environment.precipitation.precipitation, 13h), at(environment.precipitation.precipitation, 14h), at(environment.precipitation.precipitation, 15h), at(environment.precipitation.precipitation, 16h), at(environment.precipitation.precipitation, 17h), at(environment.precipitation.precipitation, 18h), at(environment.precipitation.precipitation, 19h), at(environment.precipitation.precipitation, 20h), at(environment.precipitation.precipitation, 21h), at(environment.precipitation.precipitation, 22h), at(environment.precipitation.precipitation, 23h), at(environment.precipitation.precipitation, 24h)) * 1h, inch)
+              title: false
+              geometry: {x: 52%, y: 65%, width: 46%, height: 13%}
+              display:
+                precision: 2
+                unitPosition: hidden
+                format-hint: '0.00'
+                valueLabel:
+                  font: Nunito
+                  color: '#ffffff'
+                  matchingGroup: {group: global.detail, matchAll: true}
+                  text-effect: {style: shadow, depth: 0.05, softness: 0.07, strength: 0.35}
+                  weight: ExtraBold
+        - type: text
+          text: NEXT 24 HOURS
+          font: Barlow Condensed
+          weight: DemiBold
+          tracking: 0.18
+          color: $cap_color
+          alignment: Center
+          format-hint: HEADING
+          matchingGroup: {group: global.cap, matchAll: true}
+          text-effect: {style: shadow, depth: 0.05, softness: 0.07, strength: 0.35}
+          geometry: {x: 2%, y: 79%, width: 96%, height: 5%}
+        - type: mini-graph
+          timeframe:
+            hours: 23
+            minutes: 30
+            lookback: {minutes: 30}
+            offset: {hours: 0}
+          annotations:
+            dayLabels: {enabled: false}
+            hourLabels: {enabled: false}
+            lines: {enabled: false}
+          indicator: {color: white, opacity: 0}
+          margins: {top: 0%, bottom: 0%, left: 3%, right: 3%}
+          geometry: {x: 3%, y: 85%, width: 94%, height: 12%}
+          figures:
+          - figure: rain
+            min: -0.006
+            max: 0.16
+            environment.precipitation.precipitation:
+              plot: {type: bar, color: '#14d8f0', width: 0.7, radius: 0.3}
+        when: {of: parent, max-aspect: 1.49}
+      - type: group
+        geometry: {x: 0%, y: 0%, width: 100%, height: 100%}
+        items:
+        - type: switch
+          hold: 30s
+          geometry: {x: 1%, y: 11%, width: 63%, height: 49%}
+          items:
+          - type: realtime.text
+            key: to(environment.precipitation.precipitation * 1h, inch)
+            title: false
+            display:
+              precision: 2
+              unitPosition: hidden
+              format-hint: '0.00'
+              valueLabel:
+                font: Nunito
+                weight: Black
+                tracking: 0.02
+                text-effect: {style: water, droplets: 0.55, body: 0.8}
+            when: environment.precipitation.precipitation > 0.01 in/hr
+          - type: realtime.text
+            key: to(environment.precipitation.daily * 1d, inch)
+            title: false
+            display:
+              precision: 2
+              unitPosition: hidden
+              format-hint: '0.00'
+              valueLabel:
+                font: Nunito
+                weight: Black
+                tracking: 0.02
+                text-effect: {style: water, droplets: 0.55, body: 0.8}
+            when: environment.precipitation.daily > 0
+          - type: realtime.text
+            key: to(at(environment.precipitation.daily, 1d) * 1d, inch)
+            title: false
+            display:
+              precision: 2
+              unitPosition: hidden
+              format-hint: '0.00'
+              valueLabel:
+                font: Nunito
+                weight: Black
+                tracking: 0.02
+                text-effect: {style: water, droplets: 0.55, body: 0.8}
+            when: max(at(environment.precipitation.precipitation, 1h), at(environment.precipitation.precipitation, 2h), at(environment.precipitation.precipitation, 3h), at(environment.precipitation.precipitation, 4h), at(environment.precipitation.precipitation, 5h), at(environment.precipitation.precipitation, 6h), at(environment.precipitation.precipitation, 7h), at(environment.precipitation.precipitation, 8h), at(environment.precipitation.precipitation, 9h), at(environment.precipitation.precipitation, 10h), at(environment.precipitation.precipitation, 11h), at(environment.precipitation.precipitation, 12h), at(environment.precipitation.precipitation, 13h), at(environment.precipitation.precipitation, 14h), at(environment.precipitation.precipitation, 15h), at(environment.precipitation.precipitation, 16h), at(environment.precipitation.precipitation, 17h), at(environment.precipitation.precipitation, 18h), at(environment.precipitation.precipitation, 19h), at(environment.precipitation.precipitation, 20h), at(environment.precipitation.precipitation, 21h), at(environment.precipitation.precipitation, 22h), at(environment.precipitation.precipitation, 23h), at(environment.precipitation.precipitation, 24h)) > 0
+          fade: 0.6s
+        - type: switch
+          hold: 30s
+          geometry: {x: 1%, y: 61%, width: 63%, height: 5%}
+          items:
+          - type: text
+            text: INCHES PER HOUR
+            font: Barlow Condensed
+            weight: DemiBold
+            tracking: 0.18
+            color: $cap_color
+            alignment: Center
+            format-hint: HEADING
+            matchingGroup: {group: global.cap, matchAll: true}
+            text-effect: {style: shadow, depth: 0.05, softness: 0.07, strength: 0.35}
+            geometry: {x: 0%, y: 0%, width: 100%, height: 100%}
+            when: environment.precipitation.precipitation > 0.01 in/hr
+          - type: text
+            text: INCHES
+            font: Barlow Condensed
+            weight: DemiBold
+            tracking: 0.18
+            color: $cap_color
+            alignment: Center
+            format-hint: HEADING
+            matchingGroup: {group: global.cap, matchAll: true}
+            text-effect: {style: shadow, depth: 0.05, softness: 0.07, strength: 0.35}
+            geometry: {x: 0%, y: 0%, width: 100%, height: 100%}
+        - type: switch
+          hold: 30s
+          geometry: {x: 0%, y: 0%, width: 100%, height: 100%}
+          items:
+          - type: group
+            geometry: {x: 0%, y: 0%, width: 100%, height: 100%}
+            items:
+            - type: text
+              text: TODAY
+              font: Barlow Condensed
+              weight: DemiBold
+              tracking: 0.18
+              color: $cap_color
+              alignment: Center
+              format-hint: HEADING
+              matchingGroup: {group: global.cap, matchAll: true}
+              text-effect: {style: shadow, depth: 0.05, softness: 0.07, strength: 0.35}
+              geometry: {x: 65%, y: 13%, width: 34%, height: 5%}
+            - type: realtime.text
+              key: to(environment.precipitation.daily * 1d, inch)
+              title: false
+              geometry: {x: 65%, y: 20%, width: 34%, height: 13%}
+              display:
+                precision: 2
+                unitPosition: hidden
+                format-hint: '0.00'
+                valueLabel:
+                  font: Nunito
+                  color: '#14d8f0'
+                  matchingGroup: {group: global.detail, matchAll: true}
+                  text-effect: {style: shadow, depth: 0.05, softness: 0.07, strength: 0.35}
+                  weight: ExtraBold
+            - type: text
+              text: TOMORROW
+              font: Barlow Condensed
+              weight: DemiBold
+              tracking: 0.18
+              color: $cap_color
+              alignment: Center
+              format-hint: HEADING
+              matchingGroup: {group: global.cap, matchAll: true}
+              text-effect: {style: shadow, depth: 0.05, softness: 0.07, strength: 0.35}
+              geometry: {x: 65%, y: 41%, width: 34%, height: 5%}
+            - type: realtime.text
+              key: to(at(environment.precipitation.daily, 1d) * 1d, inch)
+              title: false
+              geometry: {x: 65%, y: 48%, width: 34%, height: 13%}
+              display:
+                precision: 2
+                unitPosition: hidden
+                format-hint: '0.00'
+                valueLabel:
+                  font: Nunito
+                  color: '#ffffff'
+                  matchingGroup: {group: global.detail, matchAll: true}
+                  text-effect: {style: shadow, depth: 0.05, softness: 0.07, strength: 0.35}
+                  weight: ExtraBold
+            when: environment.precipitation.precipitation > 0.01 in/hr
+          - type: group
+            geometry: {x: 0%, y: 0%, width: 100%, height: 100%}
+            items:
+            - type: text
+              text: TOMORROW
+              font: Barlow Condensed
+              weight: DemiBold
+              tracking: 0.18
+              color: $cap_color
+              alignment: Center
+              format-hint: HEADING
+              matchingGroup: {group: global.cap, matchAll: true}
+              text-effect: {style: shadow, depth: 0.05, softness: 0.07, strength: 0.35}
+              geometry: {x: 65%, y: 13%, width: 34%, height: 5%}
+            - type: realtime.text
+              key: to(at(environment.precipitation.daily, 1d) * 1d, inch)
+              title: false
+              geometry: {x: 65%, y: 20%, width: 34%, height: 13%}
+              display:
+                precision: 2
+                unitPosition: hidden
+                format-hint: '0.00'
+                valueLabel:
+                  font: Nunito
+                  color: '#14d8f0'
+                  matchingGroup: {group: global.detail, matchAll: true}
+                  text-effect: {style: shadow, depth: 0.05, softness: 0.07, strength: 0.35}
+                  weight: ExtraBold
+            - type: text
+              text: RAIN HOURS
+              font: Barlow Condensed
+              weight: DemiBold
+              tracking: 0.18
+              color: $cap_color
+              alignment: Center
+              format-hint: HEADING
+              matchingGroup: {group: global.cap, matchAll: true}
+              text-effect: {style: shadow, depth: 0.05, softness: 0.07, strength: 0.35}
+              geometry: {x: 65%, y: 41%, width: 34%, height: 5%}
+            - type: realtime.text
+              key: environment.precipitation.time
+              title: false
+              geometry: {x: 65%, y: 48%, width: 34%, height: 13%}
+              display:
+                precision: 0
+                unitPosition: hidden
+                format-hint: '00'
+                valueLabel:
+                  font: Nunito
+                  color: '#ffffff'
+                  matchingGroup: {group: global.detail, matchAll: true}
+                  text-effect: {style: shadow, depth: 0.05, softness: 0.07, strength: 0.35}
+                  weight: ExtraBold
+            when: environment.precipitation.daily > 0
+          - type: group
+            geometry: {x: 0%, y: 0%, width: 100%, height: 100%}
+            items:
+            - type: text
+              text: RAIN HOURS
+              font: Barlow Condensed
+              weight: DemiBold
+              tracking: 0.18
+              color: $cap_color
+              alignment: Center
+              format-hint: HEADING
+              matchingGroup: {group: global.cap, matchAll: true}
+              text-effect: {style: shadow, depth: 0.05, softness: 0.07, strength: 0.35}
+              geometry: {x: 65%, y: 13%, width: 34%, height: 5%}
+            - type: realtime.text
+              key: at(environment.precipitation.time, 1d)
+              title: false
+              geometry: {x: 65%, y: 20%, width: 34%, height: 13%}
+              display:
+                precision: 0
+                unitPosition: hidden
+                format-hint: '00'
+                valueLabel:
+                  font: Nunito
+                  color: '#14d8f0'
+                  matchingGroup: {group: global.detail, matchAll: true}
+                  text-effect: {style: shadow, depth: 0.05, softness: 0.07, strength: 0.35}
+                  weight: ExtraBold
+            - type: text
+              text: PEAK/HOUR
+              font: Barlow Condensed
+              weight: DemiBold
+              tracking: 0.18
+              color: $cap_color
+              alignment: Center
+              format-hint: HEADING
+              matchingGroup: {group: global.cap, matchAll: true}
+              text-effect: {style: shadow, depth: 0.05, softness: 0.07, strength: 0.35}
+              geometry: {x: 65%, y: 41%, width: 34%, height: 5%}
+            - type: realtime.text
+              key: to(max(at(environment.precipitation.precipitation, 1h), at(environment.precipitation.precipitation, 2h), at(environment.precipitation.precipitation, 3h), at(environment.precipitation.precipitation, 4h), at(environment.precipitation.precipitation, 5h), at(environment.precipitation.precipitation, 6h), at(environment.precipitation.precipitation, 7h), at(environment.precipitation.precipitation, 8h), at(environment.precipitation.precipitation, 9h), at(environment.precipitation.precipitation, 10h), at(environment.precipitation.precipitation, 11h), at(environment.precipitation.precipitation, 12h), at(environment.precipitation.precipitation, 13h), at(environment.precipitation.precipitation, 14h), at(environment.precipitation.precipitation, 15h), at(environment.precipitation.precipitation, 16h), at(environment.precipitation.precipitation, 17h), at(environment.precipitation.precipitation, 18h), at(environment.precipitation.precipitation, 19h), at(environment.precipitation.precipitation, 20h), at(environment.precipitation.precipitation, 21h), at(environment.precipitation.precipitation, 22h), at(environment.precipitation.precipitation, 23h), at(environment.precipitation.precipitation, 24h)) * 1h, inch)
+              title: false
+              geometry: {x: 65%, y: 48%, width: 34%, height: 13%}
+              display:
+                precision: 2
+                unitPosition: hidden
+                format-hint: '0.00'
+                valueLabel:
+                  font: Nunito
+                  color: '#ffffff'
+                  matchingGroup: {group: global.detail, matchAll: true}
+                  text-effect: {style: shadow, depth: 0.05, softness: 0.07, strength: 0.35}
+                  weight: ExtraBold
+        - type: text
+          text: NEXT 24 HOURS
+          font: Barlow Condensed
+          weight: DemiBold
+          tracking: 0.18
+          color: $cap_color
+          alignment: Center
+          format-hint: HEADING
+          matchingGroup: {group: global.cap, matchAll: true}
+          text-effect: {style: shadow, depth: 0.05, softness: 0.07, strength: 0.35}
+          geometry: {x: 2%, y: 70%, width: 96%, height: 5%}
+        - type: mini-graph
+          timeframe:
+            hours: 23
+            minutes: 30
+            lookback: {minutes: 30}
+            offset: {hours: 0}
+          annotations:
+            dayLabels: {enabled: false}
+            hourLabels: {enabled: false}
+            lines: {enabled: false}
+          indicator: {color: white, opacity: 0}
+          margins: {top: 0%, bottom: 0%, left: 3%, right: 3%}
+          geometry: {x: 3%, y: 77%, width: 94%, height: 20%}
+          figures:
+          - figure: rain
+            min: -0.006
+            max: 0.16
+            environment.precipitation.precipitation:
+              plot: {type: bar, color: '#14d8f0', width: 0.7, radius: 0.3}
+        when: {of: parent, min-aspect: 1.5}
+      when: environment.precipitation.precipitation > 0.01 in/hr or environment.precipitation.daily > 0 or max(at(environment.precipitation.precipitation, 1h), at(environment.precipitation.precipitation, 2h), at(environment.precipitation.precipitation, 3h), at(environment.precipitation.precipitation, 4h), at(environment.precipitation.precipitation, 5h), at(environment.precipitation.precipitation, 6h), at(environment.precipitation.precipitation, 7h), at(environment.precipitation.precipitation, 8h), at(environment.precipitation.precipitation, 9h), at(environment.precipitation.precipitation, 10h), at(environment.precipitation.precipitation, 11h), at(environment.precipitation.precipitation, 12h), at(environment.precipitation.precipitation, 13h), at(environment.precipitation.precipitation, 14h), at(environment.precipitation.precipitation, 15h), at(environment.precipitation.precipitation, 16h), at(environment.precipitation.precipitation, 17h), at(environment.precipitation.precipitation, 18h), at(environment.precipitation.precipitation, 19h), at(environment.precipitation.precipitation, 20h), at(environment.precipitation.precipitation, 21h), at(environment.precipitation.precipitation, 22h), at(environment.precipitation.precipitation, 23h), at(environment.precipitation.precipitation, 24h)) > 0
+    - type: group
+      geometry: {x: 0%, y: 0%, width: 100%, height: 100%}
+      items:
+      - type: text
+        text: Dry
+        font: Nunito
+        weight: Black
+        color: '#f2f6fc'
+        alignment: Center
+        margins: {left: 6%, right: 6%}
+        text-effect: {style: shadow, depth: 0.1, softness: 0.09, strength: 0.4}
+        geometry: {x: 4%, y: 18%, width: 92%, height: 48%}
+      - type: switch
+        hold: 30s
+        geometry: {x: 4%, y: 67%, width: 92%, height: 13%}
+        items:
+        - type: text
+          text: Rain tomorrow
+          font: Nunito
+          weight: ExtraBold
+          color: '#14d8f0'
+          alignment: Center
+          matchingGroup: {group: global.detail, matchAll: true}
+          text-effect: {style: shadow, depth: 0.05, softness: 0.07, strength: 0.35}
+          when: at(environment.precipitation.daily, 1d) > 0
+          geometry: {x: 0%, y: 0%, width: 100%, height: 100%}
+        - type: text
+          text: Rain in 2 days
+          font: Nunito
+          weight: ExtraBold
+          color: '#14d8f0'
+          alignment: Center
+          matchingGroup: {group: global.detail, matchAll: true}
+          text-effect: {style: shadow, depth: 0.05, softness: 0.07, strength: 0.35}
+          when: at(environment.precipitation.daily, 2d) > 0
+          geometry: {x: 0%, y: 0%, width: 100%, height: 100%}
+        - type: text
+          text: Rain in 3 days
+          font: Nunito
+          weight: ExtraBold
+          color: '#14d8f0'
+          alignment: Center
+          matchingGroup: {group: global.detail, matchAll: true}
+          text-effect: {style: shadow, depth: 0.05, softness: 0.07, strength: 0.35}
+          when: at(environment.precipitation.daily, 3d) > 0
+          geometry: {x: 0%, y: 0%, width: 100%, height: 100%}
+        - type: text
+          text: Rain in 4 days
+          font: Nunito
+          weight: ExtraBold
+          color: '#14d8f0'
+          alignment: Center
+          matchingGroup: {group: global.detail, matchAll: true}
+          text-effect: {style: shadow, depth: 0.05, softness: 0.07, strength: 0.35}
+          when: at(environment.precipitation.daily, 4d) > 0
+          geometry: {x: 0%, y: 0%, width: 100%, height: 100%}
+        - type: text
+          text: Rain in 5 days
+          font: Nunito
+          weight: ExtraBold
+          color: '#14d8f0'
+          alignment: Center
+          matchingGroup: {group: global.detail, matchAll: true}
+          text-effect: {style: shadow, depth: 0.05, softness: 0.07, strength: 0.35}
+          when: at(environment.precipitation.daily, 5d) > 0
+          geometry: {x: 0%, y: 0%, width: 100%, height: 100%}
+        - type: text
+          text: Rain in 6 days
+          font: Nunito
+          weight: ExtraBold
+          color: '#14d8f0'
+          alignment: Center
+          matchingGroup: {group: global.detail, matchAll: true}
+          text-effect: {style: shadow, depth: 0.05, softness: 0.07, strength: 0.35}
+          when: at(environment.precipitation.daily, 6d) > 0
+          geometry: {x: 0%, y: 0%, width: 100%, height: 100%}
+        - type: text
+          text: No rain this week
+          font: Nunito
+          weight: ExtraBold
+          color: '#14d8f0'
+          alignment: Center
+          matchingGroup: {group: global.detail, matchAll: true}
+          text-effect: {style: shadow, depth: 0.05, softness: 0.07, strength: 0.35}
+          geometry: {x: 0%, y: 0%, width: 100%, height: 100%}
+      when: environment.precipitation.precipitation < 1000 mm/hr and not (environment.precipitation.precipitation > 0.01 in/hr or environment.precipitation.daily > 0 or max(at(environment.precipitation.precipitation, 1h), at(environment.precipitation.precipitation, 2h), at(environment.precipitation.precipitation, 3h), at(environment.precipitation.precipitation, 4h), at(environment.precipitation.precipitation, 5h), at(environment.precipitation.precipitation, 6h), at(environment.precipitation.precipitation, 7h), at(environment.precipitation.precipitation, 8h), at(environment.precipitation.precipitation, 9h), at(environment.precipitation.precipitation, 10h), at(environment.precipitation.precipitation, 11h), at(environment.precipitation.precipitation, 12h), at(environment.precipitation.precipitation, 13h), at(environment.precipitation.precipitation, 14h), at(environment.precipitation.precipitation, 15h), at(environment.precipitation.precipitation, 16h), at(environment.precipitation.precipitation, 17h), at(environment.precipitation.precipitation, 18h), at(environment.precipitation.precipitation, 19h), at(environment.precipitation.precipitation, 20h), at(environment.precipitation.precipitation, 21h), at(environment.precipitation.precipitation, 22h), at(environment.precipitation.precipitation, 23h), at(environment.precipitation.precipitation, 24h)) > 0)
+    - type: text
+      text: No reading
+      font: Nunito
+      weight: Black
+      color: '#f2f6fc'
+      alignment: Center
+      margins: {left: 6%, right: 6%}
+      text-effect: {style: shadow, depth: 0.1, softness: 0.09, strength: 0.4}
+      geometry: {x: 4%, y: 30%, width: 92%, height: 30%}
+    fade: 0.6s
