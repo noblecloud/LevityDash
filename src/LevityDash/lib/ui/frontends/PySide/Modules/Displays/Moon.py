@@ -15,7 +15,7 @@ from LevityDash.lib.ui.frontends.PySide.utils import colorPalette
 from LevityDash.lib.ui.frontends.PySide.Modules.Panel import Panel
 from LevityDash.lib.ui.Geometry import Alignment, AlignmentFlag
 from LevityDash.lib import facing as facingLib, skymap
-from LevityDash.lib.moonorientation import brightLimbFromZenith, moonPosition
+from LevityDash.lib.moonorientation import brightLimbFromZenith, moonPhaseAngle, moonPosition
 from LevityDash.lib.utils.shared import now
 from LevityDash.lib.stateful import StateProperty
 from LevityDash.lib.config import userConfig
@@ -447,7 +447,7 @@ class Moon(Panel, tag="moon"):
 	def refreshData(self):
 		self._date = now()
 		self._moonInfo.update(tuple(self._date.timetuple()[:-3]))
-		self._phase = self._moonInfo.fractional_age()*360
+		self._phase = moonPhaseAngle(self._date)
 
 	def updateMoon(self):
 		self.refreshData()
