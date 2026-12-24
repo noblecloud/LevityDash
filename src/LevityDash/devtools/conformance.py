@@ -43,6 +43,14 @@ NOISY = 0.05
 sys.path.insert(0, str(HERE))
 
 
+def platformFor(frontend):
+	"""The Qt platform plugin a frontend is drawn on. A Mac has no xcb or X: every frontend uses cocoa there, so both sides of a comparison
+	share fonts and text rendering. Elsewhere the GPU frontends and Quick need X and QPainter draws offscreen."""
+	if sys.platform == 'darwin':
+		return 'cocoa'
+	return 'xcb' if (frontend in GPU or frontend in QUICK) else 'offscreen'
+
+
 def parseSize(text):
 	w, _, h = str(text).lower().partition('x')
 	return int(w), int(h)
@@ -188,7 +196,7 @@ def child(args):
 		os.environ['LEVITY_GLASS_QUICK'] = '0'
 	else:
 		os.environ['LEVITY_RENDERER'] = frontend
-	os.environ['QT_QPA_PLATFORM'] = 'xcb' if (gpu or quick) else 'offscreen'
+	os.environ['QT_QPA_PLATFORM'] = platformFor(frontend)
 	if args.scale != 1:
 		os.environ['QT_SCALE_FACTOR'] = str(args.scale)
 	from _seed import seedEnvironment
@@ -404,10 +412,10 @@ def runOne(job):
 	if a.writeRef.get(board) == frontend:
 		cmd.append('--write-ref')
 	env = {**os.environ, 'PYTHONPATH': str(REPO / 'src'), 'LEVITYDASH_CONFIG_DEBUG': '1'}
-	if frontend != 'qpainter':
-		env['QT_QPA_PLATFORM'] = 'xcb'
+	env['QT_QPA_PLATFORM'] = platformFor(frontend)
 	if frontend in QUICK:
-		env.setdefault('QSG_RHI_BACKEND', 'opengl')
+		if sys.platform != 'darwin':
+			env.setdefault('QSG_RHI_BACKEND', 'opengl')   # on a Mac Quick takes Metal itself
 		env['LEVITY_QUICK_BOARD_LOG'] = str(out / f'{board}-{frontend}.qlog')
 	log = out / f'{board}-{frontend}.log'
 	with open(log, 'w') as f:
