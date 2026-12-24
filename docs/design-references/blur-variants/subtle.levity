@@ -1576,6 +1576,7 @@ items:
               opacity: 0.6
               weight: 0.45
           min: 0
+      when: environment.wind.speed.speed >= 0
     - name: rainCard
       resizable: false
       border:
@@ -2140,9 +2141,10 @@ items:
         hold: 600.0
         fade: 0.4
         items:
-        - {text: RISING ▲, alignment: BottomRight, color: $good, font: Barlow Condensed, movable: false, resizable: false, tracking: 0.16, type: text, weight: DemiBold, beam: null, when: 'environment.pressure.pressure - at(environment.pressure.pressure, -3h) > 0.02 inHg', format-hint: HEADING, matchingGroup: {group: global.cap, matchAll: true}}
-        - {text: FALLING ▼, alignment: BottomRight, color: $bad, font: Barlow Condensed, movable: false, resizable: false, tracking: 0.16, type: text, weight: DemiBold, beam: null, when: 'at(environment.pressure.pressure, -3h) - environment.pressure.pressure > 0.02 inHg', format-hint: HEADING, matchingGroup: {group: global.cap, matchAll: true}}
+        - {text: RISING, alignment: BottomRight, color: $good, font: Barlow Condensed, movable: false, resizable: false, tracking: 0.16, type: text, weight: DemiBold, beam: null, when: 'environment.pressure.pressure - at(environment.pressure.pressure, -3h) > 0.02 inHg', format-hint: HEADING, matchingGroup: {group: global.cap, matchAll: true}}
+        - {text: FALLING, alignment: BottomRight, color: $bad, font: Barlow Condensed, movable: false, resizable: false, tracking: 0.16, type: text, weight: DemiBold, beam: null, when: 'at(environment.pressure.pressure, -3h) - environment.pressure.pressure > 0.02 inHg', format-hint: HEADING, matchingGroup: {group: global.cap, matchAll: true}}
         - {text: STEADY, alignment: BottomRight, color: $faint, font: Barlow Condensed, movable: false, resizable: false, tracking: 0.16, type: text, weight: DemiBold, beam: null, format-hint: HEADING, matchingGroup: {group: global.cap, matchAll: true}}
+      when: environment.pressure.pressure > 0
     - name: skyCard
       border:
         color: '#ffffff'
@@ -2178,9 +2180,9 @@ items:
       - text: L
         color: $faint
         font: Barlow Condensed
-        format-hint: HEADING
+        format-hint: M
         geometry: {width: 13.2%, height: 5.1%, x: 56.5%, y: 38.3%}
-        matchingGroup: {group: global.cap, matchAll: true}
+        matchingGroup: {group: global.layer, matchAll: true}
         movable: false
         resizable: false
         type: text
@@ -2190,9 +2192,9 @@ items:
       - text: M
         color: $faint
         font: Barlow Condensed
-        format-hint: HEADING
+        format-hint: M
         geometry: {width: 13.2%, height: 5.1%, x: 69.6%, y: 38.3%}
-        matchingGroup: {group: global.cap, matchAll: true}
+        matchingGroup: {group: global.layer, matchAll: true}
         movable: false
         resizable: false
         type: text
@@ -2202,9 +2204,9 @@ items:
       - text: H
         color: $faint
         font: Barlow Condensed
-        format-hint: HEADING
+        format-hint: M
         geometry: {width: 13.2%, height: 5.1%, x: 82.8%, y: 38.3%}
-        matchingGroup: {group: global.cap, matchAll: true}
+        matchingGroup: {group: global.layer, matchAll: true}
         movable: false
         resizable: false
         type: text
@@ -2908,6 +2910,7 @@ items:
               glow: {strength: 1.2, reach: 2.0, passes: 6}
               opacity: 0.6
               weight: 0.5
+      when: environment.soil.moisture.moisture >= 0
     - name: lightCard
       border:
         color: '#ffffff'
@@ -3433,7 +3436,8 @@ items:
           resizable: false
           type: polar
           beam: null
-# Colours in Oklch (L C H): data colours sit at L .84 to .90 so they clear 4.5:1 over the day sky and the cards.
+# Colours in Oklch (L C H): data colours sit at L .84 to .90 so they clear 4.5:1 over the middle of the day sky;
+# `bad` stays at L .76 to read as red (about 3.3:1 there, enough for large figures).
 # The cards' glass tint #131e2b is oklch(0.23 0.03 255). The sky scales keep the night and dusk stops and
 # darken only the day ones (12 degrees of sun and up), where light text used to fall to 1.7:1.
 theme:
