@@ -201,7 +201,6 @@ class CloudSkyDriver(SkySource):
 		self._textBoxes, self._textAt = None, 0.0
 		self._textVeil = None  # what `cloud-clear-text` lays over the clouds (`textclearing.py`)
 		self._thinning = False  # a thinning job is on the worker (`_thinWork`)
-		self._thinWaiting = None  # the newest picture that came meanwhile
 		self._pool = ThreadPoolExecutor(1, 'sky-thin')
 		self._thinned.connect(self._thinnedDone, Qt.ConnectionType.QueuedConnection)
 		self._deviceSky = None  # (key, pixmap): the picture scaled to the window's device size, for a raster viewport (see `paintSky`)
@@ -499,17 +498,12 @@ class CloudSkyDriver(SkySource):
 		self._framesDone += 1
 		if self.o.get('cloud-clear-text', 0.0) > 0:
 			style = self.o.get('cloud-clear-style', 'patch')
-			if style != 'patch':
-				# the thinning is a few dozen ms of numpy (a few hundred on a slow Mac): done on a worker, the picture shown when it lands.
-				# A picture that comes while a job runs waits (the newest only); the last thinned one stays on screen, so nothing flickers.
+			if style != 'patch' and not self._thinning:
+				# the thinning is a few dozen ms of numpy (a few hundred on a slow Mac): done on a worker, the picture shown when it lands
 				with _step('find labels'):
 					boxes = self._findLabels(scene)
-				job = (scene.sceneRect(), image, ground, style, min(1.0, self.o['cloud-clear-text']), boxes, timings)
-				if self._thinning:
-					self._thinWaiting = job
-				else:
-					self._thinning = True
-					self._pool.submit(self._thinWork, *job)
+				self._thinning = True
+				self._pool.submit(self._thinWork, scene.sceneRect(), image, ground, style, min(1.0, self.o['cloud-clear-text']), boxes, timings)
 				return
 			if style == 'patch':
 				with _step('clear text'):
@@ -527,14 +521,10 @@ class CloudSkyDriver(SkySource):
 	def _thinnedDone(self, image, timings):
 		"""The thinned picture, back on the GUI thread."""
 		self._thinning = False
-		waiting, self._thinWaiting = self._thinWaiting, None
 		scene = self.view.scene()
 		if self._broken or scene is None or self._skyIsOff():
 			return
 		self._skyShow(scene, image, timings)
-		if waiting is not None:
-			self._thinning = True
-			self._pool.submit(self._thinWork, *waiting)
 
 	def _skyShow(self, scene, image, timings):
 		"""Show a finished (and, if asked for, cleared) cloud picture."""
