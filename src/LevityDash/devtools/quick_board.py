@@ -68,6 +68,32 @@ def _boxes(cells) -> list:
 	return sorted(out, key=lambda b: -b[4])[:12]
 
 
+def _cropStale(out, boxes, ratio) -> None:
+	"""stale-<n>.png: the shown tiles | the fresh paint | the difference (x8, as a white-on-black heatmap), for each box of stale cells, from the
+	two whole pictures `verify` just dumped (`stale-held.png`, `stale-fresh.png`)."""
+	from PySide6.QtGui import QImage, QPainter, QColor
+	from PySide6.QtCore import QRect
+	held, fresh = QImage(str(out / 'stale-held.png')), QImage(str(out / 'stale-fresh.png'))
+	for n, (x, y, w, h, *_rest) in enumerate(boxes):
+		r = QRect(int((x - 8) * ratio), int((y - 8) * ratio), int((w + 16) * ratio), int((h + 16) * ratio)).intersected(held.rect())
+		a, b = held.copy(r).convertToFormat(QImage.Format.Format_ARGB32), fresh.copy(r).convertToFormat(QImage.Format.Format_ARGB32)
+		diff = QImage(r.size(), QImage.Format.Format_ARGB32)
+		for j in range(r.height()):
+			for i in range(r.width()):
+				ca, cb = a.pixelColor(i, j), b.pixelColor(i, j)
+				d = min(255, 8 * max(abs(ca.red() - cb.red()), abs(ca.green() - cb.green()), abs(ca.blue() - cb.blue()), abs(ca.alpha() - cb.alpha())))
+				diff.setPixelColor(i, j, QColor(d, d, d))
+		sheet = QImage(r.width() * 3 + 8, r.height(), QImage.Format.Format_ARGB32)
+		sheet.fill(QColor('#303030'))
+		painter = QPainter(sheet)
+		for k, image in enumerate((a, b, diff)):
+			# (a checker under the first two so that a transparent hole shows)
+			painter.fillRect(k * (r.width() + 4), 0, r.width(), r.height(), QColor('#707070'))
+			painter.drawImage(k * (r.width() + 4), 0, image)
+		painter.end()
+		sheet.save(str(out / f'stale-box{n}.png'))
+
+
 def _frameProbe(quick, totals=None) -> None:
 	"""While a step moves: the gap between swaps, the GUI thread's blocked time per frame (beforeSynchronizing to afterSynchronizing),
 	the render thread's time (beforeRendering to afterRendering) and what they add up to. Direct connections: the callbacks run on the
@@ -166,10 +192,15 @@ def _grabLoad(board, every_ms: int) -> 'QTimer':
 
 		if os.environ.get('LEVITY_BENCH_GRAB_MODE') == 'scene':   # the screenshot port's cheap scale<=1 answer: items drawn on the GUI thread
 			GRABS['ok'] += 1
-			board.sceneImage(1.0)
-			GRABS['ms'].append((time.perf_counter() - t0) * 1000)
-			if os.environ.get('LEVITY_BENCH_GRAB_SAVE') and GRABS['ok'] == 3:
-				board.sceneImage(1.0).save(os.environ['LEVITY_BENCH_GRAB_SAVE'])
+			if os.environ.get('LEVITY_BENCH_GRAB_STRIPS') == '0':
+				board.sceneImage(1.0)
+				GRABS['ms'].append((time.perf_counter() - t0) * 1000)
+				return
+			def shot(image):
+				GRABS['ms'].append((time.perf_counter() - t0) * 1000)   # (the time to the finished picture; the GUI thread was held for a strip at a time)
+				if os.environ.get('LEVITY_BENCH_GRAB_SAVE') and GRABS['ok'] == 3 and image is not None:
+					image.save(os.environ['LEVITY_BENCH_GRAB_SAVE'])
+			board.sceneImageAsync(1.0, shot)
 			return
 
 		def done(image, error):
@@ -367,7 +398,7 @@ def bench(args, app, window, dashboard, w, h) -> int:
 			if prof is not None:
 				import pstats
 				prof.disable()
-				pstats.Stats(prof).sort_stats('tottime').print_stats(16)
+				pstats.Stats(prof).sort_stats(os.environ.get('LEVITY_VALUE_SORT', 'tottime')).print_stats(*([os.environ['LEVITY_VALUE_FILTER']] if os.environ.get('LEVITY_VALUE_FILTER') else []), 25)
 			print('VALUE', degrees, 'worst gui gaps ms', gaps.worst(), flush=True)
 			seen = gaps.report()
 			if seen:
@@ -515,7 +546,25 @@ def bench(args, app, window, dashboard, w, h) -> int:
 						board._sync()
 						bad = [b for b in board.verify() if b[0] > 0 and b[1] > 0 and b[4] > 40]
 					report['stale_settled_after_s'] = waited
+				if os.environ.get('LEVITY_BENCH_CORRUPT'):   # proves the stale report and its crops: one tile is painted over
+					from PySide6.QtGui import QPainter as _P, QColor as _C
+					tile = next(iter(board._tiles.values()))
+					_p = _P(tile[1])
+					_p.fillRect(60, 60, 120, 40, _C('red'))
+					_p.end()
+				if os.environ.get('LEVITY_BENCH_CORRUPT'):
+					bad = [b for b in board.verify() if b[0] > 0 and b[1] > 0 and b[4] > 40]
 				report['stale_after_slides'] = len(bad)
+				if bad:   # what a person would see: the tiles as shown, the fresh paint they are compared with, and where they differ (the largest boxes)
+					try:
+						outdir = Path(args.out)
+						os.environ['LEVITY_VERIFY_DUMP'] = str(outdir / 'stale')
+						board.verify()
+						_cropStale(outdir, _boxes(bad)[:4], max(1.0, board.view.devicePixelRatioF()))
+					except Exception as error:  # noqa: BLE001
+						report['stale_crops'] = repr(error)
+					finally:
+						os.environ.pop('LEVITY_VERIFY_DUMP', None)
 				if bad:   # where, and which items sit there: every cell, as boxes of cells that touch (the list alone said only the first 12)
 					report['stale_boxes'] = _boxes(bad)
 					report['stale_cells'] = [list(b) for b in bad[:12]]

@@ -1163,6 +1163,53 @@ class QuickBoard(QuickGlassLayer):
 			self.shotDrawing = False
 		return image
 
+	def sceneImageAsync(self, scale: float, done, strips: int = 8) -> None:
+		"""`sceneImage` in horizontal strips, one per event-loop turn, so that no single call holds the GUI thread for the whole picture (one
+		call took 190 ms on lev, each strip a few tens). The strips are drawn a few frames apart, which a screenshot does not mind. ``done(image)``
+		is called on the GUI thread with the finished picture; one picture at a time is made, and a request made meanwhile gets that one."""
+		waiting = self.__dict__.setdefault('_shotWaiting', [])
+		waiting.append(done)
+		if self.__dict__.get('_shotActive'):
+			return
+		from LevityDash.lib.ui.colors import theme
+		scene = self.view.scene()
+		rect = scene.sceneRect()
+		image = QImage((rect.size() * scale).toSize(), QImage.Format.Format_RGB32)
+		image.fill(theme.color('background').QColor)
+		self._shotActive = True
+		state = {'n': 0}
+
+		def finish(result):
+			self._shotActive = False
+			callbacks, self._shotWaiting = list(self._shotWaiting), []
+			for callback in callbacks:
+				callback(result)
+
+		def step():
+			try:
+				n = state['n']
+				top, bottom = image.height() * n // strips, image.height() * (n + 1) // strips
+				if bottom > top:
+					painter = QPainter(image)
+					painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+					self.shotDrawing = True
+					try:
+						# only this strip is exposed, so the items outside it are not painted at all (a clip would still paint them)
+						height = rect.height() * (bottom - top) / image.height()
+						scene.render(painter, QRectF(0, top, image.width(), bottom - top), QRectF(rect.x(), rect.y() + rect.height() * top / image.height(), rect.width(), height), Qt.AspectRatioMode.IgnoreAspectRatio)
+					finally:
+						painter.end()
+						self.shotDrawing = False
+				state['n'] += 1
+			except RuntimeError:
+				finish(None)
+				return
+			if state['n'] >= strips:
+				finish(image)
+			else:
+				QTimer.singleShot(0, step)
+		step()
+
 	def verify(self) -> list:
 		"""Compare what the retained tiles hold with one fresh paint of the whole view: the places where they differ by more than a
 		little, as (x, y, w, h, worst difference). A tile that was painted block by block and came out wrong shows up here."""

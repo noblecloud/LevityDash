@@ -82,9 +82,13 @@ class _Grabber(QObject):
 		if mode != 'window' and scale <= 1.0 and hasattr(quick, 'sceneImage'):
 			# the cheap one, for a caller that asks often (the timelapse's card-row check): the items drawn on the GUI thread, nothing for the
 			# render thread to do. A bigger scale, or mode=window, is the finished picture (sky, glass) and takes the grab below.
-			image = quick.sceneImage(scale)
-			self._cache[key] = (now, image, 1.0)
-			future.set_result((image, 1.0))
+			def shot(image):
+				if image is None:
+					future.set_exception(RuntimeError('no picture'))
+					return
+				self._cache[key] = (monotonic(), image, 1.0)
+				future.set_result((image, 1.0))
+			quick.sceneImageAsync(scale, shot)
 			return
 
 		factor = min(1.0, scale) if mode == 'window' else 1.0   # a small picture is made small where it is drawn
