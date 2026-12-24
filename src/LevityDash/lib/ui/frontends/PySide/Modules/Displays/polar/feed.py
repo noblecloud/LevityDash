@@ -42,6 +42,26 @@ class SeriesFeed(QObject):
 		self._series = Series()
 		self._multi = LevityDashboard.get_container(self.key)
 		self._multi.getPreferredSourceContainer(self, AnySource, self._attach, timeseriesOnly=True)
+		self._multi.onRankChange(self.reconsiderSource)
+
+	def reconsiderSource(self):
+		"""Follow the ranked source's series once it has one, having started on whichever answered first."""
+		try:
+			if self._closed or self._timeseries is None:
+				return
+			container = self._multi.getTimeseries()
+			timeseries = getattr(container, 'timeseries', None)
+			if timeseries is None or timeseries is self._timeseries:
+				return
+			log.warning(f'polar: {self.key} moves to the ranked source {container!r}')
+			try:
+				self._timeseries.signals.disconnectSlot(self.changed)
+			except Exception:
+				pass
+			self._timeseries = None
+			self._attach()
+		except Exception:
+			log.warning(f'polar: {self.key} could not move to the ranked source', exc_info=True)
 
 	@property
 	def series(self) -> Series:

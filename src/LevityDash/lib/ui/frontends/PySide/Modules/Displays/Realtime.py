@@ -712,7 +712,7 @@ class Realtime(Panel, tag='realtime'):
 				return
 			if not self.forecast and not (best.isRealtime or best.isRealtimeApproximate):
 				return
-			log.warning(f'Realtime {self.key.name}: moving from {connected.log_repr} to the ranked source {best.log_repr}')
+			log.warning(f'Realtime {self.key.name}: moving from {connected!r} to the ranked source {best!r}')
 			self.connectRealtime(best)
 		except Exception:
 			log.warning(f'Realtime {self.key.name}: could not move to the ranked source', exc_info=True)

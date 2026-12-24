@@ -25,10 +25,28 @@ from LevityDash.lib.ui.frontends.PySide.Modules.Displays.Graph import Figure
 from LevityDash.lib.ui.frontends.PySide.Modules.Displays.Realtime import Realtime
 
 
+from LevityDash.lib.valuesource import openValueSource
+from LevityDash.lib.ui.frontends.PySide.Modules.Displays.polar.feed import openFeed
+
+RAIN = 'environment.precipitation.precipitation'
+TEMP = 'environment.temperature.temperature'
+if '--missed-events' in sys.argv:
+	# the announcement of the late source goes by before anything listens: only the timed re-checks can move a consumer
+	from LevityDash.lib.plugins.dispatcher import MultiSourceContainer
+	MultiSourceContainer._notifyRankListeners = lambda self: None
+gauge = openValueSource(TEMP)
+gauge.subscribe(lambda value: None)
+feed = openFeed(RAIN, lambda: None)
+pump(app, 2)
+
+
 def report(tag):
 	graphs = sorted({p.currentSource.name for f in dash.scene.items() if isinstance(f, Figure) for p in f.plots if str(p.key).endswith('precipitation.precipitation') and p.currentSource is not None})
 	panels = sorted({getattr(r, '_Realtime__connectedContainer').source.name for r in dash.scene.items() if isinstance(r, Realtime) and getattr(r, '_Realtime__connectedContainer', None) is not None})
-	print(f'PROBE {tag} graphs={graphs} panels={panels}', flush=True)
+	values = getattr(gauge._feed._connected, 'source', None)
+	series = getattr(getattr(feed, '_timeseries', None), 'source', None)
+	series = getattr(series, 'name', None) or getattr(getattr(series, 'source', None), 'name', None)
+	print(f'PROBE {tag} graphs={graphs} panels={panels} values={getattr(values, "name", None)} feed={series}', flush=True)
 
 
 report('before')
@@ -44,6 +62,6 @@ late.manager = LD.plugins
 LD.plugins.dispatcher.connect_plugin(late)
 late.publish()
 late.thread.start()
-pump(app, 10)
+pump(app, 14 if '--missed-events' in sys.argv else 10)
 report('after')
 shutdown(dash)

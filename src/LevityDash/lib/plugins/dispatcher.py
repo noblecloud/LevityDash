@@ -418,7 +418,7 @@ class MultiSourceContainer(dict):
 					log.verbose(f"Issuing callback for {request.requester!s}", verbosity=2)
 					container.prepare_for_ts_connection(request)
 
-	RECHECK_AFTER = (3, 15, 60, 180)
+	RECHECK_AFTER = (3, 10, 30, 90, 240)
 	"""Seconds after a consumer connects at which it looks again for a better ranked source, in case the event that
 	announced that source came before the consumer was listening."""
 
