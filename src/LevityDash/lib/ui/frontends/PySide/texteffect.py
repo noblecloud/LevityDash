@@ -338,6 +338,16 @@ import threading as _threading
 _ORBIT_WORKER = _threading.Lock()
 _ORBIT_BORN = time.monotonic()
 #: Seconds after the app starts before a colon window is baked: the start-up has the CPU first.
+def _steps(value, step: float = 0.02):
+	"""A key made of floats, rounded to `step`: the sky's ambient colour moves a little at every reading, and a key that follows it exactly
+	made the orbit's lighting thread start over on all ~330 pictures again and again (lev run 33b: 21-47% CPU at idle with the bake on)."""
+	if isinstance(value, (tuple, list)):
+		return tuple(_steps(v, step) for v in value)
+	if isinstance(value, float):
+		return round(value / step) * step
+	return value
+
+
 ORBIT_START_AFTER = float(_os.environ.get('LEVITY_ORBIT_START_AFTER', '45'))
 
 
@@ -1360,7 +1370,7 @@ class TextEffectLayer:
 				if light is None:   # what the lighting thread works toward: the light, ink and tint of now
 					ink, tint = self._ink(), self._gooTint(effect)
 					vector = self._gooLightVector(bevel if bevel is not None else effect)
-					light = (tuple(round(v / 0.03) for v in vector), tuple(round(v, 1) for v in tint), ink.rgba(), self._lookKey(self._lightFor(bevel if bevel is not None else effect))[4:])
+					light = (tuple(round(v / 0.03) for v in vector), tuple(round(v, 1) for v in tint), ink.rgba(), _steps(self._lookKey(self._lightFor(bevel if bevel is not None else effect))[4:]))
 				p.want = (light, ink, tint)
 				k = int(now * p.fps) % p.frames
 				fresh = p.images.pop(k, None)

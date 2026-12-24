@@ -1561,7 +1561,11 @@ class LevityMainWindow(QMainWindow):
 		self._initConnectionIndicator()
 		self.show()
 		if self.quickBoard is not None:
-			self.quickBoard.bind()   # the Quick window takes over; this window stays alive, hidden
+			try:
+				self.quickBoard.bind()   # the Quick window takes over; this window stays alive, hidden
+			except Exception as error:  # noqa: BLE001 - a trial must never leave the display dark
+				guiLog.error(f'quick board failed to start, the board keeps its own window: {error!r}')
+				self.quickBoard.fallBack(f'bind raised {error!r}')
 		# The app-wide signal only fires when the *primary* screen changes; a window moved to another
 		# monitor needs its own, or its geometry and DPI stay those of the screen it started on.
 		if (handle := self.windowHandle()) is not None:

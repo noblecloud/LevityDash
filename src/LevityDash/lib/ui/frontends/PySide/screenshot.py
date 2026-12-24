@@ -86,9 +86,8 @@ class _Grabber(QObject):
 				if image is None:
 					future.set_exception(RuntimeError('no picture'))
 					return
-				left = 1.0 / max(1.0, getattr(quick, '_shotRatio', 1.0))   # the picture is at device scale; finish() shrinks it off the GUI thread
-				self._cache[key] = (monotonic(), image, left)
-				future.set_result((image, left))
+				self._cache[key] = (monotonic(), image, 1.0)
+				future.set_result((image, 1.0))
 			quick.sceneImageAsync(scale, shot)
 			return
 

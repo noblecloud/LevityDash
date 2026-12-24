@@ -387,6 +387,8 @@ class QuickBoard(QuickGlassLayer):
 		self.quick.host = self
 		self.quick.sceneGraphInitialized.connect(self._sgReady)
 		self.quick.sceneGraphError.connect(lambda err, msg: self.sgErrors.append(f'{err}: {msg}'))
+		self.quick.sceneGraphError.connect(lambda err, msg: QTimer.singleShot(0, lambda: self.fallBack(f'scene graph error {err}: {msg}')))
+		self.quick.frameSwapped.connect(self._frameSwapped)
 		self.root.setProperty('opaque', True)
 		self.root.setProperty('thermalFps', max(1.0, float(os.environ.get('LEVITY_THERMAL_FPS') or 30)))
 		self.root.thermalShown.connect(self.thermal.shown)
@@ -420,7 +422,6 @@ class QuickBoard(QuickGlassLayer):
 			if previous is not None:
 				previous(kind, context, message)
 		qInstallMessageHandler(handler)
-		self.quick.frameSwapped.connect(self._frameSwapped)
 		self._traceUpdates()
 		self._sampleStacks()
 		self.quick.sceneGraphError.connect(lambda err, msg: _Log.write(f'SCENE GRAPH ERROR {err}: {msg}'))
@@ -431,7 +432,10 @@ class QuickBoard(QuickGlassLayer):
 			_Log.write(f'image status signal unavailable: {error!r}')
 		self.quick.sceneGraphInitialized.connect(lambda: _Log.write('scene graph initialized'))
 		self.quick.sceneGraphInvalidated.connect(lambda: _Log.write('scene graph INVALIDATED'))
-		faulthandler.dump_traceback_later(30, repeat=True, file=_Log._file or open(_Log.path, 'a'))
+		if os.environ.get('LEVITY_QUICK_BOARD_DUMP'):
+			# faulthandler reads other threads' frames while they run: on lev (run 33b) the 30 s dump itself crashed the process (SIGSEGV in
+			# _PyObject_IsFreed) while the main thread freed wrappers. It repeated every 30 s whether or not anything hung, so it is opt-in now.
+			faulthandler.dump_traceback_later(max(5.0, float(os.environ['LEVITY_QUICK_BOARD_DUMP'])), repeat=True, file=_Log._file or open(_Log.path, 'a'))
 		self._beat = QTimer(self)
 		self._beat.setInterval(2000)
 		self._beat.timeout.connect(self._heartbeat)
@@ -501,6 +505,71 @@ class QuickBoard(QuickGlassLayer):
 		if self.window.isVisible():
 			_Log.limited('guard-hide', 'guard: the board window was visible, hidden again')
 			self.window.hide()
+
+	def _shareMenuBar(self) -> None:
+		"""macOS: the native menu bar belongs to the board's own window, which is hidden, so with the Quick window in front the
+		application would show no menus. A menu bar without a parent is Qt's default one, shown whenever the active window has none:
+		it gets the same actions (shared, not copied). Not seen on a Mac yet; `LEVITY_QUICK_BOARD_MENU=0` leaves it out."""
+		import platform
+		if platform.system() != 'Darwin' or os.environ.get('LEVITY_QUICK_BOARD_MENU', '1').lower() in ('0', 'false', 'no'):
+			return
+		try:
+			from PySide6.QtWidgets import QMenuBar
+			bar = QMenuBar()
+			for action in self.window.menuBar().actions():
+				bar.addAction(action)
+			self._defaultMenuBar = bar
+		except Exception:  # noqa: BLE001 - menus are not worth the board
+			_Log.stack('shared menu bar')
+
+	FIRST_FRAME_S = float(os.environ.get('LEVITY_QUICK_BOARD_FIRST_FRAME_S', '30'))
+	fellBack = False
+
+	def fallBack(self, reason: str) -> bool:
+		"""Give the screen back to the board's own window: the Quick window could not start (an exception in `bind`, a scene graph error,
+		no frame within `FIRST_FRAME_S`). A trial of the Quick board must never leave the display dark, so this is the one way out: the
+		Quick window closes without closing the application, the board window shows again, the items go back to painting themselves."""
+		if self.fellBack:
+			return False
+		self.fellBack = True
+		_Log.write(f'FALL BACK: {reason}')
+		import logging
+		logging.getLogger('LevityDash').error(f'quick board stopped, the board keeps its own window: {reason}')
+		window = self.window
+		wasFull = self.isFullScreen()
+		for name in ('_guardTimer', '_healTimer', '_verifyTimer', '_beat', '_prepTimer', '_watchdog'):
+			timer = self.__dict__.get(name)
+			if timer is not None:
+				timer.stop()
+		try:
+			window.removeEventFilter(self)
+		except RuntimeError:
+			pass
+		self.quick.host = None   # its closeEvent would close the application
+		try:
+			self.view.scene().changed.disconnect(self.sceneChanged)
+		except (RuntimeError, TypeError):
+			pass
+		try:
+			self.close()
+		except Exception:  # noqa: BLE001
+			_Log.stack('fall back: close')
+		scene = self.view.scene()
+		scene.quickGlass = None
+		scene.quickBoard = None
+		if getattr(window, 'quickBoard', None) is self:
+			window.quickBoard = window.quickGlass = None
+		window.setAttribute(Qt.WidgetAttribute.WA_DontShowOnScreen, False)
+		window.showFullScreen() if wasFull else window.show()
+		window.raise_()
+		window.activateWindow()
+		scene.update()
+		self.view.viewport().update()
+		return True
+
+	def _noFrame(self) -> None:
+		if self._frames == 0 and not self.fellBack:
+			self.fallBack(f'no frame in {self.FIRST_FRAME_S:g} s')
 
 	def _frameSwapped(self) -> None:
 		self._frames += 1
@@ -616,6 +685,12 @@ class QuickBoard(QuickGlassLayer):
 		self.window.setAttribute(Qt.WidgetAttribute.WA_DontShowOnScreen, True)
 		self.window.hide()
 		self.hostResized(self.quick.size())
+		self._shareMenuBar()
+		if self.FIRST_FRAME_S > 0:
+			self._watchdog = QTimer(self)
+			self._watchdog.setSingleShot(True)
+			self._watchdog.timeout.connect(self._noFrame)
+			self._watchdog.start(int(self.FIRST_FRAME_S * 1000))
 		every = os.environ.get('LEVITY_QUICK_BOARD_VERIFY')
 		if every:
 			# a self-check for a display: every N seconds the retained tiles are compared with one fresh paint and the cells that
@@ -1247,12 +1322,7 @@ class QuickBoard(QuickGlassLayer):
 		from LevityDash.lib.ui.colors import theme
 		scene = self.view.scene()
 		rect = scene.sceneRect()
-		# drawn at the board's own device scale (scale x ratio) and shrunk by the caller on its own thread: an item with a device-coordinate
-		# cache keeps ONE picture for painters that have no widget, so a picture at another scale re-rasterised every cached item and the next
-		# tile paint paid for it again (250-380 ms right after each screenshot on lev)
-		ratio = max(1.0, self.view.devicePixelRatioF())
-		self._shotRatio = ratio
-		image = QImage((rect.size() * scale * ratio).toSize(), QImage.Format.Format_RGB32)
+		image = QImage((rect.size() * scale).toSize(), QImage.Format.Format_RGB32)
 		image.fill(theme.color('background').QColor)
 		self._shotActive = True
 		state = {'n': 0}
