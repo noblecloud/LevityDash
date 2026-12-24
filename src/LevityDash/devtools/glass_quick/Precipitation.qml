@@ -34,8 +34,8 @@ Item {
 	property real fallen: 0.0                 // the same for the snow, along its own way
 	property real swung: 0.0                  // and for their tumbling
 	// Strong wind comes in gusts: the snow surges and slackens. `surged` is the sum of that up to `t`, for a wind that holds.
-	function surge(t) { return 1 + gale * (0.22 * Math.sin(0.9 * t) + 0.13 * Math.sin(2.3 * t + 1)) }
-	function surged(t) { return t - gale * (0.22 / 0.9 * Math.cos(0.9 * t) + 0.13 / 2.3 * Math.cos(2.3 * t + 1)) }
+	function surge(t) { return 1 + gale * (0.16 * Math.sin(0.53 * t) + 0.12 * Math.sin(1.37 * t + 1) + 0.08 * Math.sin(3.11 * t + 2)) }
+	function surged(t) { return t - gale * (0.16 / 0.53 * Math.cos(0.53 * t) + 0.12 / 1.37 * Math.cos(1.37 * t + 1) + 0.08 / 3.11 * Math.cos(3.11 * t + 2)) }
 	property real lastClock: 0.0
 	onClockChanged: {
 		if (clock < lastClock) {                    // the clock starts over, unseen: see the opacity below
