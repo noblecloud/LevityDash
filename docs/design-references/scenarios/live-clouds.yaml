@@ -1,0 +1,10 @@
+# live-week with broken cloud on the first two days, so the board pictures have clouds in the sky (the real
+# first day of that week was clear). Everything else is the real week's. The rain day keeps its own overcast.
+name: live-clouds
+description: The live week with broken cumulus on 12-22 and 12-23
+extends: live-week
+keys:
+  environment.clouds.cover.cover: {edit: [{hours: [0, 48], set: 45}]}
+  environment.clouds.cover.low: {edit: [{hours: [0, 48], set: 38}]}
+  environment.clouds.cover.mid: {edit: [{hours: [0, 48], set: 14}]}
+  environment.clouds.cover.high: {edit: [{hours: [0, 48], set: 22}]}
