@@ -865,7 +865,12 @@ class QuickBoard(QuickGlassLayer):
 		targets = {id(e.target) for e in self._effects.values()}
 		foreign = self._foreign(targets) if targets else []
 		region = self._boxRegion
+		nodules = self._noduleBoxes()
 		for rect in rects:
+			if nodules and any(box.contains(rect) for box in nodules):   # the colon's nodules: their own card; the shadows and hover areas that overlap it do not change
+				self.totals['changes_in_faces'] = self.totals.get('changes_in_faces', 0) + 1
+				self._recheckSoon()
+				continue
 			if targets and region.contains(self.view.mapFromScene(rect).boundingRect()) and not any(rect.intersects(r) for r in foreign):
 				self.totals['changes_in_faces'] = self.totals.get('changes_in_faces', 0) + 1
 				self._recheckSoon()
@@ -874,8 +879,8 @@ class QuickBoard(QuickGlassLayer):
 				targets = {id(e.target) for e in self._effects.values()}
 				inbox = self._boxRegion.contains(self.view.mapFromScene(rect).boundingRect())
 				hits = [i for i in self._foreign(targets) if rect.intersects(i)] if inbox else []
-				print('[quick-board] tile-why inbox', inbox, 'foreign', len(hits), [[round(v) for v in h.getRect()] for h in hits[:2]], [type(i).__name__ for i in self.view.scene().items(rect)[:2]], flush=True)
-				print('[quick-board] tile-dirty', [round(v) for v in rect.getRect()], [type(i).__name__ + ':' + str(getattr(i, 'key', '') or getattr(i, 'name', ''))[:24] for i in self.view.scene().items(rect)[:3]], flush=True)
+				print('[quick-board] tile-why nodules', [[round(v) for v in b.getRect()] for b in nodules], 'rect', [round(v) for v in rect.getRect()], 'inbox', inbox, 'foreign', len(hits), [self.__dict__.get('_foreignNames', {}).get(tuple(h.getRect()), '?') + str([round(v) for v in h.getRect()]) for h in hits[:6]], [type(i).__name__ for i in self.view.scene().items(rect)[:2]], flush=True)
+				print('[quick-board] tile-dirty', [round(v) for v in rect.getRect()], [type(i).__name__ + ':' + str(getattr(i, 'key', '') or getattr(i, 'name', ''))[:24] + str([round(v) for v in i.sceneBoundingRect().getRect()]) for i in self.view.scene().items(rect)[:12] if i.isVisible()], flush=True)
 			area = self.view.mapFromScene(rect).boundingRect().adjusted(-2, -2, 2, 2)
 			self._markView(area)
 			kept.append(rect)
@@ -1024,6 +1029,28 @@ class QuickBoard(QuickGlassLayer):
 			return False
 		return not any(rect.intersects(r) for r in self._foreign(targets))
 
+	def _noduleBoxes(self) -> list:
+		"""Scene rects (a little padded) where a change is a nodule frame: the holders the colon's nodules live in and, while a nodule picture
+		has just been put on screen (within 0.15 s), the clock's text box too, which Qt reports whole for it. The clock's digits are a card
+		of their own, so what the tiles hold there (shadows, hover areas) does not change with a nodule."""
+		from LevityDash.lib.ui.frontends.PySide.Modules.Displays.Text import Text
+		from LevityDash.lib.ui.frontends.PySide import texteffect
+		now, blits = time.monotonic(), texteffect.ORBIT_STATS['blits']
+		seen = self.__dict__.setdefault('_noduleBlits', [blits, 0.0])
+		if blits != seen[0]:
+			seen[0], seen[1] = blits, now
+		recent = now - seen[1] < 0.15
+		boxes, scene = [], self.view.scene()
+		for holder in list(Text._orbitHolders):
+			try:
+				if holder.scene() is scene and holder.childItems() and holder.isVisible():
+					boxes.append(holder.mapRectToScene(holder.childrenBoundingRect()).united(holder.sceneBoundingRect()).adjusted(-3, -3, 3, 3))
+					if recent and holder.parentItem() is not None:
+						boxes.append(holder.parentItem().sceneBoundingRect().adjusted(-3, -3, 3, 3))
+			except RuntimeError:
+				Text._orbitHolders.discard(holder)
+		return boxes
+
 	def _foreign(self, targets) -> list:
 		"""Scene rects of the items that paint into the tiles but sit over a captured card (a snapshot, a hover area, an
 		overlay), refreshed once a second: `scene.items()` runs the Python `boundingRect` of every candidate, far too dear to
@@ -1053,6 +1080,8 @@ class QuickBoard(QuickGlassLayer):
 					elif item.shape().intersects(item.mapRectFromScene(box)):
 						seen.add(id(item))
 						found.append(item.sceneBoundingRect())
+						if os.environ.get('LEVITY_QUICK_BOARD_RECTS'):
+							self.__dict__.setdefault('_foreignNames', {})[tuple(found[-1].getRect())] = f'{type(item).__name__} z={item.zValue():g} parent={type(item.parentItem()).__name__}'
 			except RuntimeError:
 				continue
 		# What sits over a card can change inside the second this list is kept: an overlay (a melting clock's picture) that appeared in it was

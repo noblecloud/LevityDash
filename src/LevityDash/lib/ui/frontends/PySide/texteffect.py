@@ -1514,6 +1514,12 @@ class TextEffectLayer:
 				ORBIT_STATS['blits'] += 1
 				s.setPixmap(shot[0])
 				s.setOffset(shot[1], shot[2])
+				if holder is not None:   # the holder is as big as the pictures now shown, so the board captures a few hundred pixels, not the two windows
+					area = QRectF()
+					for _, s_ in shown:
+						area = area.united(s_.mapRectToParent(s_.boundingRect()))
+					if area != holder.rect():
+						holder.setRect(area)
 
 		timer = QTimer()   # the layer is not a QObject: the timer is held, not parented
 		timer.setInterval(max(10, 1000 // (2 * max(p.fps for p, _ in shown))))   # twice a frame of the fastest
