@@ -11,8 +11,8 @@ Item {
 	property real amount: 0.0                 // 0 none .. 1 a downpour or a heavy fall
 	property real snow: 0.0                   // share of it that is snow; between, sleet
 	property real dry: 0.35                   // 0 wet snow near freezing, fat clumps .. 1 dry snow in hard frost, smaller and looser
-	property real pace: 1.7 + 1.8 * amount    // how fast the snow falls: the heavier, the faster
-	property real shutter: 0.035              // motion blur on the snow: the seconds of movement a flake is smeared over, 0 none
+	property real pace: 3.0 + 3.0 * amount    // how fast the snow falls: the heavier, the faster
+	property real shutter: 0.0                // motion blur on the snow: the seconds of movement a flake is smeared over, 0 none
 	property real heft: 0.5                   // what kind of rain: 0 drizzle, 0.5 steady rain, 1 a storm's fat drops
 	property real wind: 0.0                   // -1 blowing to the left .. 1 to the right
 	property color color: "#ffffff"           // the sky's light
@@ -52,9 +52,9 @@ Item {
 			}
 			ShaderEffect {
 				anchors.fill: parent
-				// Drawn small and scaled up on a dense screen: everything here is soft or moving, and it is a quarter of the pixels.
+				// Rain is drawn small and scaled up on a dense screen: it is soft and moving, and a quarter of the pixels.
 				layer.enabled: root.quality < 2 && Screen.devicePixelRatio > 1
-				// Snow has edges to see, so it gets half as many again each way.
+				// Snow has edges to see, so it gets half as many again each way; all of them cost lev a third of its frames.
 				readonly property real shrunk: root.snow > 0 ? Math.min(1.5, Screen.devicePixelRatio) : 1
 				property real grain: layer.enabled ? shrunk : Screen.devicePixelRatio
 				layer.textureSize: Qt.size(Math.ceil(width * shrunk), Math.ceil(height * shrunk))

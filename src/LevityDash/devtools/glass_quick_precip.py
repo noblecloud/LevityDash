@@ -62,7 +62,7 @@ def main() -> int:
 	p.add_argument('--amount', type=float, default=0.6)
 	p.add_argument('--snow', type=float, default=0.0)
 	p.add_argument('--wind', type=float, default=0.25)
-	p.add_argument('--shutter', type=float, default=0.035, help='motion blur on the snow, seconds')
+	p.add_argument('--shutter', type=float, default=0.0, help='motion blur on the snow, seconds')
 	p.add_argument('--heft', type=float, default=0.5, help='what kind of rain: 0 drizzle, 0.5 steady, 1 storm drops')
 	p.add_argument('--dry', type=float, default=0.35, help='0 wet snow, fat clumps .. 1 dry snow, smaller and looser')
 	p.add_argument('--sky', choices=list(LIGHT), default='overcast')

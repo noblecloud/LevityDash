@@ -130,7 +130,12 @@ def flake(rng: np.random.Generator, row: int, col: int) -> tuple[np.ndarray, np.
 		ragged = _blurred(rng.normal(size=(n, n)), n / 45)
 		fill = np.clip(_blurred(cover, wide) * gain * (1 + 0.22 * ragged / ragged.std()) - 0.10, 0, 1)
 		cover = 1 - (1 - cover) * (1 - fill * dense)
-		thick = np.clip(0.20 * cover + 0.72 * _blurred(cover, n / 22), 0, 1)
+		thick = 0.20 * cover + 0.62 * _blurred(cover, n / 22)
+		# lumps on the lumps, so that a big flake close by is not smooth
+		for size, much in ((n / 34, 0.06), (n / 75, 0.03)):
+			lumps = _blurred(rng.normal(size=(n, n)), size)
+			thick = thick * (1 + much * lumps / lumps.std())
+		thick = np.clip(thick, 0, 1)
 	x, y = _grid()
 	cover = cover * np.clip((0.485 - np.hypot(x, y)) / 0.03, 0, 1)
 
