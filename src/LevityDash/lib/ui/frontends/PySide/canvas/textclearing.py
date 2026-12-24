@@ -52,13 +52,14 @@ def _onCard(item, seen: dict) -> bool:
 
 def textBoxes(scene) -> List[Tuple[QRectF, float]]:
 	"""(ink box in scene coordinates, strength 0..1) of every visible light label that stands on the open sky."""
+	from LevityDash.lib.ui.frontends.PySide.Modules.Displays.Graph import DayLabel
 	from LevityDash.lib.ui.frontends.PySide.Modules.Displays.Text import Text
 	area = scene.sceneRect()
 	height = max(1.0, area.height())
 	boxes, seen = [], {}
 	for item in scene.items():
-		if not isinstance(item, Text):
-			continue
+		if not isinstance(item, Text) or isinstance(item, DayLabel):
+			continue  # a day name is a hole cut in the board: clearing the cloud behind it would make a second, bigger one
 		try:
 			if not item.isVisible() or item.effectiveOpacity() < 0.05 or _onCard(item, seen):
 				continue

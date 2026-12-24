@@ -110,3 +110,14 @@ def test_the_veil_is_kept_until_a_label_moves(scene):
 	assert textclearing.clearText(scene, _picture(CLOUD), ground, 1.0, first) is first
 	label.setPos(0, 300)
 	assert textclearing.clearText(scene, _picture(CLOUD), ground, 1.0, first) is not first
+
+
+def test_a_day_name_is_left_alone(scene, monkeypatch):
+	# it is a hole cut in the board; clearing cloud behind it makes a second, bigger hole
+	class Day(_Label):
+		pass
+
+	monkeypatch.setattr(sys.modules['LevityDash.lib.ui.frontends.PySide.Modules.Displays.Graph'], 'DayLabel', Day)
+	scene.addItem(_Label(QRectF(200, 0, 100, 20)))
+	scene.addItem(Day(QRectF(600, 0, 300, 200)))
+	assert [round(b.x()) for b, _ in textclearing.textBoxes(scene)] == [200]
