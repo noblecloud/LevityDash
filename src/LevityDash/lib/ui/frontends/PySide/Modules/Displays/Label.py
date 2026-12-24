@@ -599,6 +599,8 @@ class Label(Panel, ColorMixin, tag='label'):
 	@lavaIce.setter
 	def lavaIce(self, value: LavaIce | None):
 		self.textBox._lavaIce = value
+		if value is not None:
+			self.textBox._lavaIceLabels.add(self.textBox)
 
 	@lavaIce.decode
 	def lavaIce(self, value) -> LavaIce | None:

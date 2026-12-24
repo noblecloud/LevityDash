@@ -50,6 +50,8 @@ ShaderEffect {
 	blending: false
 	fragmentShader: Qt.resolvedUrl("shaders/lava.frag.qsb")
 
+	readonly property bool lively: [phase(0), phase(0.46)].some(p => p > 0.5)   // a drop is about to fall, falls, or the rest springs back: worth more frames than the slow boil
+
 	function phase(offset) {
 		var whole = period + rest, t = ((clock + lag) / whole + offset) % 1 * whole
 		return t < period ? t / period : 0

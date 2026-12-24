@@ -11,6 +11,7 @@ from rich.repr import rich_repr
 from typing import Any, Callable, List, Optional, TYPE_CHECKING, Union, get_type_hints, Set
 
 import re
+from weakref import WeakSet
 import unitcorn as wu
 from LevityDash.lib.plugins import Container
 from LevityDash.lib.plugins.observation import TimeHash
@@ -633,6 +634,8 @@ class Text(QGraphicsPathItem):
 	_effectLayers = ()
 	#: `lava-ice` (`lib/ui/lava_ice.py`): the Quick board draws a hot or freezing reading as lava or ice.
 	_lavaIce = None
+	_lavaIceUp = False   # the board has its lava or ice up: a new value is faded in there, so the text itself does not animate
+	_lavaIceLabels = WeakSet()   # every text that has it, so the board need not search the scene
 
 	#: A goo picture is the silhouette: the item stops painting its own glyphs (`_applyInk`) and the picture takes
 	#: this ink, so no sharp letter can show beside or through a soft goo edge.
@@ -698,7 +701,7 @@ class Text(QGraphicsPathItem):
 			# opacity captured are the finished ones
 			animator.stop()
 		old = self._builtText
-		if old is None or old in self._PLACEHOLDERS or self.path().isEmpty() or self.scene() is None or not self.isVisible():
+		if self._lavaIceUp or old is None or old in self._PLACEHOLDERS or self.path().isEmpty() or self.scene() is None or not self.isVisible():
 			return None
 		if not enabled():
 			return None

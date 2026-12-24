@@ -150,6 +150,7 @@ class _FaceCapture(_Capture):
 		self.dirty = True
 		self._last = None
 		self._where = None
+		self._size = None
 		self._when = 0.0
 
 	def label(self) -> str:
@@ -180,7 +181,7 @@ class _FaceCapture(_Capture):
 		"""True while `draw` would put the capture off (the card moved in the last 0.25 s): painting the card then captures nothing."""
 		try:
 			return (self._where is not None and self.target.sceneBoundingRect().topLeft() != self._where
-					and time.monotonic() - self._when < 0.25 and self.name in self.layer._faces)
+					and self.target.sceneBoundingRect().size() == self._size and time.monotonic() - self._when < 0.25 and self.name in self.layer._faces)
 		except RuntimeError:
 			return False
 
@@ -198,7 +199,8 @@ class _FaceCapture(_Capture):
 			# but the content is the same, and Quick moves the picture it has. Capture again at most a few times a second then.
 			where = self.target.sceneBoundingRect().topLeft()
 			now = time.monotonic()
-			if self._where is not None and where != self._where and now - self._when < 0.25 and self.name in layer._faces:
+			size = self.target.sceneBoundingRect().size()   # another size is not a slide: the old picture would stand at a wrong place
+			if self._where is not None and where != self._where and size == self._size and now - self._when < 0.25 and self.name in layer._faces:
 				QTimer.singleShot(300, layer.update)
 				return
 			offset = QPoint()
@@ -224,7 +226,7 @@ class _FaceCapture(_Capture):
 				pass
 			image = pixmap.toImage().convertToFormat(QImage.Format.Format_ARGB32_Premultiplied)
 			self.dirty = False
-			self._where, self._when = where, now
+			self._where, self._size, self._when = where, size, now
 			layer.settleSoon(self)
 			if self._last is not None and self._last.size() == image.size() and self._last == image and self.name in layer._faces:
 				layer.faceDone(self)
@@ -721,6 +723,7 @@ class QuickBoard(QuickGlassLayer):
 	# -- tiles --
 
 	def sceneChanged(self, rects) -> None:
+		self.thermal.touched(rects)
 		if self.slideMoving():   # kept, and handled once when the step has landed (`endSlide`)
 			kept = self.__dict__.setdefault('_deferredRects', [])
 			kept.extend(QRectF(r) for r in rects)
@@ -1655,7 +1658,9 @@ class QuickBoard(QuickGlassLayer):
 			# light): at idle most syncs are an animation inside a card, which changes neither
 			now = time.monotonic()
 			sig = self._cardSignature()
-			if self._lastKey is None or sig != self.__dict__.get('_sigLast') or now - self.__dict__.get('_sigAt', 0.0) > 1.0:
+			moved = self._lastKey is None or sig != self.__dict__.get('_sigLast') or now - self.__dict__.get('_sigAt', 0.0) > 1.0
+			self.thermal.sync(moved)   # first: a number that goes hands over to the label's own picture in the same pass
+			if moved or self._lastKey is None:
 				self._sigLast, self._sigAt = sig, now
 				super().sync()
 			else:
@@ -1663,7 +1668,6 @@ class QuickBoard(QuickGlassLayer):
 		except Exception:  # noqa: BLE001
 			_Log.stack('sync: base layer raised')
 			raise
-		self.thermal.sync()
 		_Log.limited('sync', f'sync ok: cards {len(self.cardRows.rows)} faces {len(self._faces)}', 20)
 
 	def slideMoving(self) -> bool:
