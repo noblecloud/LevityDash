@@ -16,6 +16,7 @@ layout(std140, binding = 0) uniform buf {
 	float wet;        // 0..1, a film of meltwater
 	float bevel;      // width of the rounded edge between the front and the sides, in field units
 	float gloss;      // how brightly the round edge shines
+	float inner;      // 0..1, light that the ice gives off itself
 	float shade;      // how dark the undersides are
 	float rim;        // 0..1, how white and solid the edges are
 	float powder;     // 0..1, dry white frost that has settled on it
@@ -94,6 +95,8 @@ vec3 lit(vec3 colour, vec3 face, float gloss) {
 	float key = max(dot(face, LAMP), 0.0);
 	return colour + vec3(0.92, 0.97, 1.0) * gloss * (0.34 * max(pow(key, 9.0) - 0.0124, 0.0) + 0.62 * pow(key, 60.0));
 }
+// Clear ice is as dark as the night behind it, so at night a little light comes from inside: it gathers along the edges like in a lit block.
+vec3 lantern(vec3 colour, float strength) { return 1.0 - (1.0 - clamp(colour, 0.0, 1.0)) * (1.0 - vec3(0.36, 0.66, 0.86) * inner * strength); }
 // What the skin shows where the front has turned into the side: the same on both, so there is no seam.
 vec3 turning(vec2 uv, vec2 side) {
 	vec3 far = texture(ground, uv + vec2(side.x, -side.y) * 0.020).rgb;
@@ -180,6 +183,7 @@ void main() {
 				} else wallColour = mix(wallColour, mix(texture(ground, uv).rgb, vec3(0.70, 0.87, 0.96), 0.34 + 0.40 * rim), turned * turned * 0.90 * veins);
 				wallColour *= 1.0 - 0.22 * leaving * veins;
 			}
+			if (inner > 0.0) wallColour = lantern(wallColour, 0.55 - 0.20 * s);
 			back = mix(back, wallColour, hit);
 		}
 	}
@@ -325,6 +329,7 @@ void main() {
 		shine += glint * wet * 1.2;
 		ice = mix(ice, ice * vec3(0.90, 0.97, 1.02), wet * 0.6);
 	}
+	if (inner > 0.0) ice = lantern(ice, 0.42 + 0.58 * exp(min(d, 0.0) / 0.050) * (1.0 - 0.5 * roll));
 	vec3 lamp = clamp(vec3(0.92, 0.97, 1.0) * shine * 0.55 + edgeLight.rgb * edge, 0.0, 1.0);
 	ice = 1.0 - (1.0 - clamp(ice, 0.0, 1.0)) * (1.0 - lamp);
 	fragColor = vec4(mix(back, ice, cover), 1.0) * qt_Opacity;

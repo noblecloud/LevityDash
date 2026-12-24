@@ -4,6 +4,9 @@ import QtQuick
 ShaderEffect {
 	id: lava
 	property Item groundItem: null
+	property point origin: Qt.point(x, y)   // where it is on `groundItem`, when that is not its own parent
+	property bool background: false         // load the pictures off the GUI thread; `ready` says when they are all there
+	readonly property bool ready: [shape, light, ripples, boil].every(image => image.status === Image.Ready) && (rays <= 0 || streams.status === Image.Ready)
 	property string baked: "baked"
 	property real clock: 0                  // seconds; whoever owns the frame rate drives it
 	property real period: 4                 // seconds for one drip, start to start
@@ -32,20 +35,22 @@ ShaderEffect {
 	readonly property vector4d roots: melt < 0.5 ? hang : nextHang
 	readonly property real hold: melt <= 0 || melt >= 1 ? 1 : 1 - ease(0, 0.22, melt) + ease(0.80, 1, melt)   // drips are drawn in while the number melts
 	property vector2d beads: Qt.vector2d(0.0441 * hold * remains(roots.y + one.fall), 0.0453 * hold * remains(roots.w + two.fall))
-	property variant ground: ShaderEffectSource { sourceItem: lava.groundItem; sourceRect: Qt.rect(lava.x, lava.y, lava.width, lava.height); hideSource: false; live: true }
-	property variant shape: Image { source: Qt.resolvedUrl(lava.baked + "/shape.png"); smooth: true; visible: false }
-	property variant light: Image { source: Qt.resolvedUrl(lava.baked + "/light.png"); smooth: true; visible: false }
-	property variant ripples: Image { source: Qt.resolvedUrl("baked/noise.png"); smooth: true; visible: false }
-	property variant boil: Image { source: Qt.resolvedUrl("baked/boil.png"); smooth: true; visible: false }
+	property variant ground: ShaderEffectSource { sourceItem: lava.groundItem; sourceRect: Qt.rect(lava.origin.x, lava.origin.y, lava.width, lava.height); hideSource: false; live: true }
+	property variant shape: Image { source: Qt.resolvedUrl(lava.baked + "/shape.png"); smooth: true; asynchronous: lava.background; visible: false }
+	property variant light: Image { source: Qt.resolvedUrl(lava.baked + "/light.png"); smooth: true; asynchronous: lava.background; visible: false }
+	property variant ripples: Image { source: Qt.resolvedUrl("baked/noise.png"); smooth: true; asynchronous: lava.background; visible: false }
+	property variant boil: Image { source: Qt.resolvedUrl("baked/boil.png"); smooth: true; asynchronous: lava.background; visible: false }
 	property real rays: 0.63                // 0..1, how bright the streamers of light are that stand off the outline, like the sun's corona
 	property real rayContrast: 4.25         // 0.5 one soft glow .. 5 separate rays with dark between them
 	property real rayLength: 0.2            // 0.05 .. 3
 	property real rayFine: 0.83             // 0 broad .. 1 thin
-	property variant streams: Image { source: lava.rays > 0 ? Qt.resolvedUrl(lava.baked + "/rays.png") : ""; smooth: true; visible: false }
-	property variant nextShape: Image { source: lava.next ? Qt.resolvedUrl(lava.next + "/shape.png") : ""; smooth: true; visible: false }
-	property variant nextLight: Image { source: lava.next ? Qt.resolvedUrl(lava.next + "/light.png") : ""; smooth: true; visible: false }
+	property variant streams: Image { source: lava.rays > 0 ? Qt.resolvedUrl(lava.baked + "/rays.png") : ""; smooth: true; asynchronous: lava.background; visible: false }
+	property variant nextShape: Image { source: lava.next ? Qt.resolvedUrl(lava.next + "/shape.png") : ""; smooth: true; asynchronous: lava.background; visible: false }
+	property variant nextLight: Image { source: lava.next ? Qt.resolvedUrl(lava.next + "/light.png") : ""; smooth: true; asynchronous: lava.background; visible: false }
 	blending: false
 	fragmentShader: Qt.resolvedUrl("shaders/lava.frag.qsb")
+
+	readonly property bool lively: [phase(0), phase(0.46)].some(p => p > 0.5)   // a drop is about to fall, falls, or the rest springs back: worth more frames than the slow boil
 
 	function phase(offset) {
 		var whole = period + rest, t = ((clock + lag) / whole + offset) % 1 * whole

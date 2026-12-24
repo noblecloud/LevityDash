@@ -19,6 +19,7 @@ Item {
 	property real bevel: 0.068
 	property real gloss: 1
 	property real shade: 0.35
+	property real inner: 0
 	property bool card: true                // the card and the graph lines behind each number
 	property url behind: ""                 // a picture for the background
 	property vector2d deep: Qt.vector2d(0, 0.058)   // of the ice, see Ice.qml
@@ -81,7 +82,7 @@ Item {
 			readonly property real cellY: root.height / Math.ceil(root.count / across)
 			width: Math.round(Math.min(cell, cellY * 2.5 / 1.7)); height: Math.round(width * 1.7 / 2.5)   // whole pixels, or a kept picture sits one off
 			x: Math.round((index % across + 0.5) * cell - width / 2); y: Math.round((Math.floor(index / across) + 0.5) * cellY - height / 2)
-			groundItem: scene; baked: root.iceValues.length ? root.iceValues[index % root.iceValues.length] : root.iceBaked; frost: root.frost; pale: root.pale; clear: root.clear; ferns: root.ferns; cracks: root.cracks; veins: root.veins; powder: root.powder; rim: root.rim; wet: root.wet; bevel: root.bevel; gloss: root.gloss; shade: root.shade; deep: root.deep
+			groundItem: scene; baked: root.iceValues.length ? root.iceValues[index % root.iceValues.length] : root.iceBaked; frost: root.frost; pale: root.pale; clear: root.clear; ferns: root.ferns; cracks: root.cracks; veins: root.veins; powder: root.powder; rim: root.rim; wet: root.wet; bevel: root.bevel; gloss: root.gloss; shade: root.shade; inner: root.inner; deep: root.deep
 		}
 	}
 }

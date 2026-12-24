@@ -28,10 +28,21 @@ def _code() -> str:
 	return hashlib.sha1(b''.join((HERE / name).read_bytes() for name in ('bake.py', 'freeze.py', 'bakery.py'))).hexdigest()
 
 
-def job(number: int, unit='f', look='ice', font=None, axes=None) -> dict:
-	"""What to bake for a whole number of degrees. `key` names the result, and changes with the code too."""
-	made = {'text': f'{number}°', 'celsius': round((number - 32) / 1.8 if unit == 'f' else number, 3), 'look': look, 'font': font, 'axes': axes}
+def job(number: int, unit='f', look='ice', font=None, axes=None, sign='°') -> dict:
+	"""What to bake for a whole number of degrees, followed by `sign`. `key` names the result, and changes with the code too."""
+	made = {'text': f'{number}{sign}', 'celsius': round((number - 32) / 1.8 if unit == 'f' else number, 3), 'look': look, 'font': font, 'axes': axes}
 	return {**made, 'key': hashlib.sha1((_code() + json.dumps(made, sort_keys=True)).encode()).hexdigest()[:20]}
+
+
+def across(shape) -> list:
+	"""Where the digits begin and end from left to right, in field units, from the first picture of `bake` (upper half, green: the distance to the outline)."""
+	import numpy as np
+	from bake import FIELD
+	from PySide6.QtGui import QImage
+	picture = shape.convertToFormat(QImage.Format.Format_RGB888)
+	pixels = np.frombuffer(picture.constBits(), np.uint8).reshape(picture.height(), picture.bytesPerLine())[:, :picture.width() * 3]
+	inside = np.nonzero((pixels[:picture.height() // 2, 1::3] < 127).any(0))[0]
+	return [round(float(x) / picture.width() * FIELD[0], 4) for x in (inside.min(), inside.max() + 1)]
 
 
 def make(job: dict, folder: Path) -> Path:
@@ -47,6 +58,7 @@ def make(job: dict, folder: Path) -> Path:
 	else:
 		shape, light, about['hang'] = bake(job['text'], {}, axes=axes, path=font)
 		pictures = {'shape': shape, 'light': light, 'rays': rays(shape)}
+	about['ink'] = across(pictures['shape'])
 	shutil.rmtree(part, ignore_errors=True)
 	part.mkdir(parents=True)
 	for name, picture in pictures.items():
@@ -119,7 +131,7 @@ from PySide6.QtCore import QObject, QProcess, QTimer, Signal
 
 class Bakery(QObject):
 	"""Lives on the GUI thread and never waits."""
-	#: slot, then {'folder': path of the pictures, 'text', 'look', 'props' for Ice.qml, 'hang' for Lava.qml}
+	#: slot, then {'folder': path of the pictures, 'text', 'look', 'props' for Ice.qml, 'hang' for Lava.qml, 'ink' left and right end of the digits}
 	ready = Signal(str, object)
 	#: slot, reason. The old number is still right to show.
 	failed = Signal(str, str)
@@ -131,15 +143,20 @@ class Bakery(QObject):
 		self.wanted, self.asked, self.next = {}, {}, {}                  # slot -> key, key -> job sent and not answered, slot -> neighbours to bake after it
 		self.process, self.deaths, self.rest = None, 0, b''
 
-	def want(self, slot: str, degrees: float, unit='f', look='ice', font=None, axes=None, neighbours=True):
+	def want(self, slot: str, degrees: float, unit='f', look='ice', font=None, axes=None, neighbours=True, sign='°'):
 		number = round(degrees)
-		asked = job(number, unit, look, font, axes)
+		asked = job(number, unit, look, font, axes, sign)
 		if self.wanted.get(slot) == asked['key']:
 			return
 		self.wanted[slot] = asked['key']
-		self.next[slot] = [job(number + step, unit, look, font, axes) for step in (1, -1)] if neighbours else []
+		self.next[slot] = [job(number + step, unit, look, font, axes, sign) for step in (1, -1)] if neighbours else []
 		if not self._deliver(asked['key']):
 			self._send(asked)
+
+	def forget(self, slot: str):
+		"""Nobody waits for this slot's number any more."""
+		self.wanted.pop(slot, None)
+		self.next.pop(slot, None)
 
 	def stop(self):
 		process, self.process = self.process, None

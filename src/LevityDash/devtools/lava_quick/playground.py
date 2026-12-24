@@ -54,7 +54,7 @@ BAKED = {'melted': ('melted', 0, 2), 'rounded': ('rounded', 0, 3), 'thaw': ('tha
 #: Live properties of the QML items.
 LIVE = {
 	'ice': {
-		'veins': ('veins', 0, 1), 'cracks': ('crack strength', 0, 1), 'powder': ('powder', 0, 1), 'rim': ('white edges', 0, 1), 'bevel': ('round front edge', 0, 0.14), 'gloss': ('edge shine', 0, 2), 'shade': ('underside shade', 0, 1.5), 'wet': ('wet', 0, 1), 'clear': ('clear', 0, 1), 'pale': ('pale', 0, 1),
+		'veins': ('veins', 0, 1), 'cracks': ('crack strength', 0, 1), 'powder': ('powder', 0, 1), 'rim': ('white edges', 0, 1), 'bevel': ('round front edge', 0, 0.14), 'gloss': ('edge shine', 0, 2), 'shade': ('underside shade', 0, 1.5), 'inner': ('light inside', 0, 1), 'wet': ('wet', 0, 1), 'clear': ('clear', 0, 1), 'pale': ('pale', 0, 1),
 		'frost': ('frost', 0, 1), 'ferns': ('ferns', 0, 1), 'edge': ('edge light', 0, 1), 'edgeColour': ('edge colour', None, None), 'bend': ('bend', 0, 0.12),
 		'deep.x': ('deep: sideways', -0.12, 0.12), 'deep.y': ('deep: up / down', -0.12, 0.12),
 	},
