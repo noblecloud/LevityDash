@@ -97,4 +97,3 @@ humidity = { precision = 0, digit_budget = 2 }
 
 [Sky]
 # How far bright cloud is brought down behind labels that stand on no card (0 to 1). Does nothing unless `cloud-gpu` is on.
-cloud-clear-text = 1.0
