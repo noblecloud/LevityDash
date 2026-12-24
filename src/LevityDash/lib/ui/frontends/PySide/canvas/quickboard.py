@@ -39,6 +39,7 @@ TEXT_ROLES = ('id', 'cx', 'cy', 'cw', 'ch', 'alpha', 'm11', 'm12', 'm21', 'm22',
 # `scene.items` by bounding box: by shape, the default, it tests the star field's outlines (15000 points each) for 10 ms and more a call
 _BY_BOX = Qt.ItemSelectionMode.IntersectsItemBoundingRect
 _NO_CONTENTS = QGraphicsItem.GraphicsItemFlag.ItemHasNoContents
+SLICE_MS = float(os.environ.get('LEVITY_QUICK_SLICE_MS', '25'))   # the most one sync call spends painting tile blocks before it leaves the rest to the next (0 = never)
 _CLIPS = QGraphicsItem.GraphicsItemFlag.ItemClipsChildrenToShape
 
 
@@ -828,6 +829,8 @@ class QuickBoard(QuickGlassLayer):
 			bounds.clear()
 		for item in self.view.scene().items(self.view.mapToScene(block).boundingRect(), _BY_BOX):
 			try:
+				if id(item) in bounds or item.flags() & _NO_CONTENTS:
+					continue   # known already (`_markMoved` keeps a moved item's place up to date), or paints nothing itself (a container): what it holds is remembered on its own
 				bounds[id(item)] = self._painted(item)
 			except RuntimeError:
 				continue
@@ -839,10 +842,12 @@ class QuickBoard(QuickGlassLayer):
 			return
 		for item in self.view.scene().items(rect, _BY_BOX):
 			old = bounds.get(id(item))
-			if old is None:
+			if old is None:   # (also every item that paints nothing: `_remember` leaves those out)
 				continue
 			try:
-				if old != self._painted(item):
+				now = self._painted(item)
+				if old != now:
+					bounds[id(item)] = now   # it is painted there next
 					self._markView(self.view.mapFromScene(old).boundingRect().adjusted(-2, -2, 2, 2))
 					self.totals['moved_marks'] = self.totals.get('moved_marks', 0) + 1
 			except RuntimeError:
@@ -992,7 +997,20 @@ class QuickBoard(QuickGlassLayer):
 		try:
 			# paint what changed, not whole tiles: an item is painted once per merged block of dirty rectangles (a clock digit is a
 			# 60 px block, not a 384 px tile with the graph under it), and the block is copied into the tiles it overlaps
-			for block in self._merge(rects, vp):
+			blocks = self._merge(rects, vp)
+			budget = self.__dict__.get('_sliceBudget')   # ms: set by `sync` (the timer's call), not by a direct `_sync` (a test or a bench wants it all now)
+			for index, block in enumerate(blocks):
+				if budget and index and not everything and (time.perf_counter() - started) * 1000 > budget:
+					# a value change used to be one 150-200 ms call on the GUI thread (texts, graphs and a clock at once): what is left is
+					# painted by the next call, a frame later, so no single call holds the thread for long
+					for rest in blocks[index:]:
+						self._dirtyRects.append(QRect(rest))
+						for ty in range(rest.top() // TILE, rest.bottom() // TILE + 1):
+							for tx in range(rest.left() // TILE, rest.right() // TILE + 1):
+								self._dirtyTiles.add((tx, ty))
+					self.totals['tile_slices'] = self.totals.get('tile_slices', 0) + 1
+					self.update()
+					break
 				image = QImage(math.ceil(block.width() * ratio), math.ceil(block.height() * ratio), QImage.Format.Format_ARGB32_Premultiplied)
 				image.setDevicePixelRatio(ratio)
 				image.fill(Qt.GlobalColor.transparent)
@@ -1149,6 +1167,53 @@ class QuickBoard(QuickGlassLayer):
 			painter.end()
 			self.shotDrawing = False
 		return image
+
+	def sceneImageAsync(self, scale: float, done, strips: int = 8) -> None:
+		"""`sceneImage` in horizontal strips, one per event-loop turn, so that no single call holds the GUI thread for the whole picture (one
+		call took 190 ms on lev, each strip a few tens). The strips are drawn a few frames apart, which a screenshot does not mind. ``done(image)``
+		is called on the GUI thread with the finished picture; one picture at a time is made, and a request made meanwhile gets that one."""
+		waiting = self.__dict__.setdefault('_shotWaiting', [])
+		waiting.append(done)
+		if self.__dict__.get('_shotActive'):
+			return
+		from LevityDash.lib.ui.colors import theme
+		scene = self.view.scene()
+		rect = scene.sceneRect()
+		image = QImage((rect.size() * scale).toSize(), QImage.Format.Format_RGB32)
+		image.fill(theme.color('background').QColor)
+		self._shotActive = True
+		state = {'n': 0}
+
+		def finish(result):
+			self._shotActive = False
+			callbacks, self._shotWaiting = list(self._shotWaiting), []
+			for callback in callbacks:
+				callback(result)
+
+		def step():
+			try:
+				n = state['n']
+				top, bottom = image.height() * n // strips, image.height() * (n + 1) // strips
+				if bottom > top:
+					painter = QPainter(image)
+					painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+					self.shotDrawing = True
+					try:
+						# only this strip is exposed, so the items outside it are not painted at all (a clip would still paint them)
+						height = rect.height() * (bottom - top) / image.height()
+						scene.render(painter, QRectF(0, top, image.width(), bottom - top), QRectF(rect.x(), rect.y() + rect.height() * top / image.height(), rect.width(), height), Qt.AspectRatioMode.IgnoreAspectRatio)
+					finally:
+						painter.end()
+						self.shotDrawing = False
+				state['n'] += 1
+			except RuntimeError:
+				finish(None)
+				return
+			if state['n'] >= strips:
+				finish(image)
+			else:
+				QTimer.singleShot(0, step)
+		step()
 
 	def verify(self) -> list:
 		"""Compare what the retained tiles hold with one fresh paint of the whole view: the places where they differ by more than a
@@ -1636,9 +1701,11 @@ class QuickBoard(QuickGlassLayer):
 
 	def sync(self) -> None:
 		started = time.perf_counter()
+		self._sliceBudget = SLICE_MS
 		try:
 			self._sync()
 		finally:
+			self._sliceBudget = None
 			self.totals['sync_calls'] += 1
 			self.totals['sync_ms'] += (time.perf_counter() - started) * 1000
 

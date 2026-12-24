@@ -38,18 +38,21 @@ def main() -> None:
 	state['t0'] = 0.0
 	view.frameSwapped.connect(swapped, Qt.ConnectionType.DirectConnection)
 	QTimer.singleShot(3000, lambda: state.__setitem__('t0', 1.0))   # settle first
-	done = {}
-	QTimer.singleShot(int(3000 + args.seconds * 1000), lambda: done.__setitem__('over', True) or app.quit())
+	def finish():
+		"""Write the numbers and leave from inside the timer: asking the loop to quit and tearing the window down hung on lev (twice, no output at all)."""
+		gaps.sort()
+		n = len(gaps)
+		out = {'frames': n, 'fps': round(n / args.seconds, 1), 'gap_ms': {'median': round(gaps[n // 2], 1), 'p95': round(gaps[int(n * .95)], 1), 'max': round(gaps[-1], 1)}, 'over_40ms': sum(g > 40 for g in gaps)} if n else {'frames': 0}
+		print(json.dumps(out), flush=True)
+		if args.out_json:
+			with open(args.out_json, 'w') as handle:
+				handle.write(json.dumps(out))
+				handle.flush()
+				os.fsync(handle.fileno())
+		os.unlink(f.name)
+		os._exit(0)
+	QTimer.singleShot(int(3000 + args.seconds * 1000), finish)
 	app.exec()
-	os.unlink(f.name)
-	gaps.sort()
-	n = len(gaps)
-	out = {'frames': n, 'fps': round(n / args.seconds, 1), 'gap_ms': {'median': round(gaps[n // 2], 1), 'p95': round(gaps[int(n * .95)], 1), 'max': round(gaps[-1], 1)}, 'over_40ms': sum(g > 40 for g in gaps)}
-	print(json.dumps(out))
-	if args.out_json:
-		open(args.out_json, 'w').write(json.dumps(out))
-	sys.stdout.flush()
-	os._exit(0)   # tearing the window down hung on lev (the render thread never answered the quit): the numbers are written, so leave now
 
 
 main()

@@ -2112,6 +2112,9 @@ class Text(QGraphicsPathItem):
 		# rotation = self.rotation() or self.parent.rotation()
 		newTextRect = size_hint_rect #if not abs(rotation) else QTransform().rotate(rotation).map(pathSizeHint).boundingRect()
 
+		# a value that changes (97° to 98°) is fitted against the format hint, so its rectangle is the same one and the size group has
+		# nothing to work out again: the group's fit reads this rectangle, the item's own place and size, and nothing else of the text
+		shapeMoved = self._textRect is None or newTextRect != self._textRect
 		self._textRect = newTextRect
 		self._builtSignature = self._layoutSignature()
 		self._sizeHintRect = newTextRect
@@ -2137,7 +2140,7 @@ class Text(QGraphicsPathItem):
 			self._stopAnimatedGlyph()
 		self._changeAfter(before, text)
 
-		if update_others and (group := getattr(self, '_sized', None)) is not None:
+		if update_others and shapeMoved and (group := getattr(self, '_sized', None)) is not None:
 			group: 'SizeGroup'
 			# this item's text/size changed; the group's shared fit is stale.
 			# Mark it dirty so the next fit pull recomputes for all members.
