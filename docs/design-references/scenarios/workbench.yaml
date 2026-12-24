@@ -1,0 +1,30 @@
+# A desk computer on a quiet afternoon, over the real week's weather: the data behind docs/examples/workbench.levity.
+# Every system.* key is one the Host plugin publishes; the values are made up (mostly healthy, one thing warm) and the
+# process names are generic. Percentages are shares of 1 (0.34 is 34 %), as the plugin publishes them. The Host plugin keeps no history, so these are current values only, with no series.
+# Use it with --freeze-time 2026-12-22T13:00:00.
+extends: live-week
+name: workbench
+description: 'live-week plus a desk computer: CPU 34 %, memory 61 %, disk 47 %, a warm 76 C core, five processes.'
+keys:
+  system.cpu.usage: {value: 0.34, unit: '%', title: CPU}
+  system.memory.usage: {value: 0.61, unit: '%', title: Memory}
+  system.disk.usage: {value: 0.47, unit: '%', title: Disk}
+  system.cpu.temperature: {value: 76, unit: c, title: CPU temperature}
+  system.network.down: {value: 1840, unit: int, title: Download (kB/s)}
+  system.network.up: {value: 312, unit: int, title: Upload (kB/s)}
+  system.process.count: {value: 284, unit: int, title: Processes}
+  system.process.top.1.name: {value: video-encoder, unit: str, title: Name}
+  system.process.top.1.cpu: {value: 0.142, unit: '%', title: CPU}
+  system.process.top.1.memory: {value: 0.081, unit: '%', title: Mem}
+  system.process.top.2.name: {value: web-browser, unit: str, title: Name}
+  system.process.top.2.cpu: {value: 0.096, unit: '%', title: CPU}
+  system.process.top.2.memory: {value: 0.174, unit: '%', title: Mem}
+  system.process.top.3.name: {value: code-editor, unit: str, title: Name}
+  system.process.top.3.cpu: {value: 0.048, unit: '%', title: CPU}
+  system.process.top.3.memory: {value: 0.063, unit: '%', title: Mem}
+  system.process.top.4.name: {value: database, unit: str, title: Name}
+  system.process.top.4.cpu: {value: 0.023, unit: '%', title: CPU}
+  system.process.top.4.memory: {value: 0.039, unit: '%', title: Mem}
+  system.process.top.5.name: {value: music-player, unit: str, title: Name}
+  system.process.top.5.cpu: {value: 0.011, unit: '%', title: CPU}
+  system.process.top.5.memory: {value: 0.016, unit: '%', title: Mem}

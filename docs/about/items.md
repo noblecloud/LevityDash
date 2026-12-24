@@ -10,9 +10,13 @@ Single line text with support for showing units and titles and mapping glyphs/em
 
 A radial gauge display for realtime values with customizable arcs, tick marks, needles, and value-mapped gradient coloring. Markers and fills can follow an [expression](/config/dashboard/expressions.md), such as the high of today.
 
+![Four dials: temperature with coloured zones, a wind compass, a humidity ring and a pressure needle](../_images/docs/gauges.webp)
+
 ## Graph  <!-- {docsify-ignore} -->
 
 ### Figures  <!-- {docsify-ignore} -->
+
+![Four graph styles: a glowing temperature line, a forecast with weather symbols, wind, and gusts with arrows](../_images/docs/graph-styles.webp)
 
 A figure is a collection of plots. Figures can be resized within the graph and contain multiple plot types. Generally figure is limited to categorically similar values such as temperature, dewpoint, and apparent temperature.
 
@@ -44,6 +48,24 @@ A compact graph (`type: mini-graph`) for embedding a small timeseries plot insid
 
 A customizable clock that can have whatever formatting you want and values can be placed wherever you want.
 
+![A large amber clock over the day and date, next to a clock made of milk](../_images/docs/clock.webp)
+
+## Bar  <!-- {docsify-ignore} -->
+
+One value on a straight track: a progress bar, a battery, segments or a thermometer. See [Bars](/config/dashboard/bar.md).
+
+![Four bars: a progress bar at 97%, a battery at 90%, a segmented bar and a thermometer](../_images/docs/bar.webp)
+
+## Polar  <!-- {docsify-ignore} -->
+
+Readings on a circle (`type: polar`): a wind rose, the path of the wind through the day, a reading round a 24 hour clock, or a radar of what flies nearby.
+
+![Three polar plots: a wind rose, a wind trail and the temperature round a 24 hour clock](../_images/docs/polar.webp)
+
+## Weather map  <!-- {docsify-ignore} -->
+
+Rain radar, temperature, wind or cloud on a map (`type: map`). See [Weather maps](/config/dashboard/map.md).
+
 ## Moon Phase  <!-- {docsify-ignore} -->
 
 Displays the current moon phase. The moon tilts as it looks in the sky at your location.
@@ -61,7 +83,6 @@ Containers lay out other items:
 
 ## Planned Items  <!-- {docsify-ignore} -->
 
-- Weather Radar
 - Multiline Text
 - RSS Feeds
 - Calendar

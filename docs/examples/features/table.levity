@@ -1,0 +1,20 @@
+# A week as a table: labels once, numbers in the cells.
+theme:
+  extends: default
+  colors: {background: '#0d1322', text: '#f4f7fd', muted: '#c3cde2', faint: '#8d99b5', rule: '#2c3756', accent: '#ffb224', surface: '#18213a'}
+  fonts: {display: Nunito, body: Nunito, mono: Roboto Mono}
+items:
+- preset: table
+  geometry: {x: 3%, y: 4%, width: 94%, height: 92%}
+  props:
+    labelWidth: 1.2fr
+    columns:
+      - {head: High, unit: °F, color: '#ff7a5c', hint: '00'}
+      - {head: Low, unit: °F, color: '#5cc8ff', hint: '00'}
+      - {head: Rain, unit: in, color: '#14d8f0', precision: 2, hint: '0.00'}
+      - {head: Gust, unit: mph, color: '#ffd23f', precision: 0, hint: '00'}
+    rows:
+      - {label: Tue, keys: [environment.temperature.high, environment.temperature.low, environment.precipitation.daily, environment.wind.speed.gustMax]}
+      - {label: Wed, keys: ['at(environment.temperature.high, 1d)', 'at(environment.temperature.low, 1d)', 'at(environment.precipitation.daily, 1d)', 'at(environment.wind.speed.gustMax, 1d)']}
+      - {label: Thu, keys: ['at(environment.temperature.high, 2d)', 'at(environment.temperature.low, 2d)', 'at(environment.precipitation.daily, 2d)', 'at(environment.wind.speed.gustMax, 2d)']}
+      - {label: Fri, keys: ['at(environment.temperature.high, 3d)', 'at(environment.temperature.low, 3d)', 'at(environment.precipitation.daily, 3d)', 'at(environment.wind.speed.gustMax, 3d)']}

@@ -2,6 +2,8 @@
 
 A setting can follow a value. Write a mapping in place of the plain value; it names a key or expression (`of`), and the setting changes when the value does. A plain value is the same setting with nothing to follow, so nothing else about the item changes.
 
+![Five temperatures from 38 to 66 degrees, each in its own colour from blue to coral](../../_images/docs/bindings.webp)
+
 `of` is read as a value source, as for any `key:` in a dashboard, so it may be an expression, and it need not be the key the item shows.
 
 ## A colour that follows a value

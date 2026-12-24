@@ -1,0 +1,33 @@
+# Two sides and a divider you can drag.
+theme:
+  extends: default
+  colors: {background: '#0d1322', text: '#f4f7fd', muted: '#c3cde2', faint: '#8d99b5', rule: '#2c3756', accent: '#ffb224', surface: '#18213a'}
+  fonts: {display: Nunito, body: Nunito, mono: Roboto Mono}
+items:
+- type: split
+  orientation: vertical
+  ratio: 0.62
+  geometry: {x: 2%, y: 4%, width: 96%, height: 92%}
+  items:
+  - type: group
+    margins: 1.2%
+    border: {enabled: true, radius: 10%, weight: 0, fill: '#18213a'}
+    items:
+    - {type: text, text: Outside, color: $muted, geometry: {x: 8%, y: 8%, width: 84%, height: 12%}}
+    - {type: realtime.text, key: environment.temperature.temperature, title: false, geometry: {x: 6%, y: 25%, width: 88%, height: 66%}, display: {weight: ExtraBold, valueLabel: {color: $accent}}}
+  - type: split
+    orientation: horizontal
+    ratio: 0.5
+    items:
+    - type: group
+      margins: 1.2%
+      border: {enabled: true, radius: 10%, weight: 0, fill: '#18213a'}
+      items:
+      - {type: text, text: Humidity, color: $muted, geometry: {x: 8%, y: 8%, width: 84%, height: 22%}}
+      - {type: realtime.text, key: environment.humidity.humidity, title: false, geometry: {x: 8%, y: 34%, width: 84%, height: 58%}, display: {weight: Bold, valueLabel: {color: '#14d8f0'}}}
+    - type: group
+      margins: 1.2%
+      border: {enabled: true, radius: 10%, weight: 0, fill: '#18213a'}
+      items:
+      - {type: text, text: Wind, color: $muted, geometry: {x: 8%, y: 8%, width: 84%, height: 22%}}
+      - {type: realtime.text, key: environment.wind.speed.speed, title: false, geometry: {x: 8%, y: 34%, width: 84%, height: 58%}, display: {weight: Bold, precision: 0, unitPosition: baseline, valueLabel: {color: '#9be22d'}}}

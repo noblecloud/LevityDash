@@ -1,0 +1,62 @@
+# Nine presets that come with the app, each one line to use.
+theme:
+  extends: default
+  colors: {background: '#0d1322', text: '#f4f7fd', muted: '#c3cde2', faint: '#8d99b5', rule: '#2c3756', accent: '#ffb224', surface: '#18213a'}
+  fonts: {display: Nunito, body: Nunito, mono: Roboto Mono}
+items:
+- type: group
+  items:
+  - type: group
+    border: {enabled: true, radius: 6%, weight: 0, fill: '#18213a'}
+    geometry: {x: 1%, y: 1%, width: 32%, height: 32%}
+    items:
+    - {type: text, text: milk-clock, font: Roboto Mono, weight: Bold, color: $text, matchingGroup: {group: global.cell, matchAll: true}, geometry: {x: 4%, y: 3%, width: 92%, height: 13%}}
+    - {preset: milk-clock, geometry: {x: 5%, y: 19%, width: 90%, height: 77%}}
+  - type: group
+    border: {enabled: true, radius: 6%, weight: 0, fill: '#18213a'}
+    geometry: {x: 34%, y: 1%, width: 32%, height: 32%}
+    items:
+    - {type: text, text: sparkline, font: Roboto Mono, weight: Bold, color: $text, matchingGroup: {group: global.cell, matchAll: true}, geometry: {x: 4%, y: 3%, width: 92%, height: 13%}}
+    - {preset: sparkline, geometry: {x: 5%, y: 19%, width: 90%, height: 77%}, props: {plot: {type: plot, color: '#ff7a5c', weight: 4, glow: {strength: 0.6, reach: 2, passes: 3}}}}
+  - type: group
+    border: {enabled: true, radius: 6%, weight: 0, fill: '#18213a'}
+    geometry: {x: 67%, y: 1%, width: 32%, height: 32%}
+    items:
+    - {type: text, text: ring-reading, font: Roboto Mono, weight: Bold, color: $text, matchingGroup: {group: global.cell, matchAll: true}, geometry: {x: 4%, y: 3%, width: 92%, height: 13%}}
+    - {preset: ring-reading, geometry: {x: 5%, y: 19%, width: 90%, height: 77%}, props: {title: Humidity, color: '#14d8f0', weight: 10%, weight_text: Bold, hint: '100%'}}
+  - type: group
+    border: {enabled: true, radius: 6%, weight: 0, fill: '#18213a'}
+    geometry: {x: 1%, y: 34%, width: 32%, height: 32%}
+    items:
+    - {type: text, text: zone-dial, font: Roboto Mono, weight: Bold, color: $text, matchingGroup: {group: global.cell, matchAll: true}, geometry: {x: 4%, y: 3%, width: 92%, height: 13%}}
+    - {preset: zone-dial, geometry: {x: 5%, y: 19%, width: 90%, height: 77%}, props: {min: 0, max: 100, zones: [{from: 0, to: 40, color: '#4aa3ff'}, {from: 40, to: 70, color: '#9be22d'}, {from: 70, to: 100, color: '#ff5a4d'}]}, display: {minor: {enabled: false}, major: {length: 9%}, value-label: {position: below, size: 20%}}}
+  - type: group
+    border: {enabled: true, radius: 6%, weight: 0, fill: '#18213a'}
+    geometry: {x: 34%, y: 34%, width: 32%, height: 32%}
+    items:
+    - {type: text, text: compass, font: Roboto Mono, weight: Bold, color: $text, matchingGroup: {group: global.cell, matchAll: true}, geometry: {x: 4%, y: 3%, width: 92%, height: 13%}}
+    - {preset: compass, geometry: {x: 5%, y: 19%, width: 90%, height: 77%}, props: {arc_weight: 7%, caption_size: 28%, label_size: 11%}}
+  - type: group
+    border: {enabled: true, radius: 6%, weight: 0, fill: '#18213a'}
+    geometry: {x: 67%, y: 34%, width: 32%, height: 32%}
+    items:
+    - {type: text, text: range-bar, font: Roboto Mono, weight: Bold, color: $text, matchingGroup: {group: global.cell, matchAll: true}, geometry: {x: 4%, y: 3%, width: 92%, height: 13%}}
+    - {preset: range-bar, geometry: {x: 5%, y: 19%, width: 90%, height: 77%}, props: {min: 30, max: 70}}
+  - type: group
+    border: {enabled: true, radius: 6%, weight: 0, fill: '#18213a'}
+    geometry: {x: 1%, y: 67%, width: 32%, height: 32%}
+    items:
+    - {type: text, text: polar-card, font: Roboto Mono, weight: Bold, color: $text, matchingGroup: {group: global.cell, matchAll: true}, geometry: {x: 4%, y: 3%, width: 92%, height: 13%}}
+    - {preset: polar-card, geometry: {x: 5%, y: 19%, width: 90%, height: 77%}, props: {title: ' ', plot: clock, style: vivid, window: 24h}}
+  - type: group
+    border: {enabled: true, radius: 6%, weight: 0, fill: '#18213a'}
+    geometry: {x: 34%, y: 67%, width: 32%, height: 32%}
+    items:
+    - {type: text, text: graph-vivid, font: Roboto Mono, weight: Bold, color: $text, matchingGroup: {group: global.cell, matchAll: true}, geometry: {x: 4%, y: 3%, width: 92%, height: 13%}}
+    - {preset: graph-vivid, geometry: {x: 5%, y: 19%, width: 90%, height: 77%}, props: {weight: 1.4, key2: null, top: 24%, bottom: 24%}}
+  - type: group
+    border: {enabled: true, radius: 6%, weight: 0, fill: '#18213a'}
+    geometry: {x: 67%, y: 67%, width: 32%, height: 32%}
+    items:
+    - {type: text, text: readout-bar, font: Roboto Mono, weight: Bold, color: $text, matchingGroup: {group: global.cell, matchAll: true}, geometry: {x: 4%, y: 3%, width: 92%, height: 13%}}
+    - {preset: readout-bar, geometry: {x: 5%, y: 19%, width: 90%, height: 77%}, props: {weight: 34%}, display: {fill: {color: '#14d8f0'}, value-label: {position: above, size: 48%}}}

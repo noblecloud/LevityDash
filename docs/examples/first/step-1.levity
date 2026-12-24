@@ -1,0 +1,12 @@
+# Step 1: a clock above a temperature. A stack places its items for you.
+- type: stack
+  direction: vertical
+  padding: 6%
+  items:
+  - type: clock
+    items:
+    - format: '%-I:%M'
+      format-hint: '00:00'
+  - type: realtime.text
+    key: environment.temperature.temperature
+    title: false

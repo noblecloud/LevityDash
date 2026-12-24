@@ -1,0 +1,31 @@
+# Four dials: zones, a compass, a ring and a needle.
+theme:
+  extends: default
+  colors: {background: '#0d1322', text: '#f4f7fd', muted: '#c3cde2', faint: '#8d99b5', rule: '#2c3756', accent: '#ffb224', surface: '#18213a'}
+  fonts: {display: Nunito, body: Nunito, mono: Roboto Mono}
+items:
+- type: group
+  items:
+  - {type: text, text: Temperature, color: $muted, matchingGroup: {group: global.head, matchAll: true}, geometry: {x: 1%, y: 12%, width: 23%, height: 9%}}
+  - {type: text, text: Wind, color: $muted, matchingGroup: {group: global.head, matchAll: true}, geometry: {x: 26%, y: 12%, width: 23%, height: 9%}}
+  - {type: text, text: Humidity, color: $muted, matchingGroup: {group: global.head, matchAll: true}, geometry: {x: 51%, y: 12%, width: 23%, height: 9%}}
+  - {type: text, text: Pressure, color: $muted, matchingGroup: {group: global.head, matchAll: true}, geometry: {x: 76%, y: 12%, width: 23%, height: 9%}}
+  - preset: zone-dial
+    geometry: {x: 1%, y: 27%, width: 23%, height: 58%}
+    props:
+      interval: 25
+      zones: [{from: 0, to: 40, color: '#4aa3ff'}, {from: 40, to: 70, color: '#9be22d'}, {from: 70, to: 100, color: '#ff5a4d'}]
+    display: {value-label: {position: below, size: 18%}, needle: {type: tapered, color: $accent, hub: 0.12}}
+  - {preset: compass, geometry: {x: 26%, y: 27%, width: 23%, height: 58%}, props: {arc_weight: 5%}}
+  - {preset: ring-reading, geometry: {x: 51%, y: 27%, width: 23%, height: 58%}, props: {color: '#14d8f0', weight: 9%, weight_text: Bold}}
+  - type: realtime.gauge
+    key: environment.pressure.pressure
+    title: false
+    geometry: {x: 76%, y: 27%, width: 23%, height: 58%}
+    display:
+      range: {min: 29, max: 31}
+      arc: {start-angle: -135, end-angle: 135, weight: 6%}
+      needle: {type: tapered, color: $accent, hub: 0.12}
+      major: {interval: 0.5, labels: {position: inside, height: 11%}}
+      value-label: {position: below, size: 18%, format: {precision: 2}}
+      unit-label: {visible: false}

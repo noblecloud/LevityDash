@@ -1,0 +1,70 @@
+# The four bar styles: progress, battery, segments, thermometer.
+theme:
+  extends: default
+  colors: {background: '#0d1322', text: '#f4f7fd', muted: '#c3cde2', faint: '#8d99b5', rule: '#2c3756', accent: '#ffb224', surface: '#18213a'}
+  fonts: {display: Nunito, body: Nunito, mono: Roboto Mono}
+items:
+- type: group
+  items:
+  - type: group
+    border: {enabled: true, radius: 10%, weight: 0, fill: '#18213a'}
+    geometry: {x: 2%, y: 4%, width: 47%, height: 44%}
+    items:
+    - {type: text, text: Progress, color: $muted, alignment: CenterLeft, geometry: {x: 6%, y: 8%, width: 60%, height: 17%}}
+    - type: realtime.bar
+      key: 'indoor.battery.battery#terrarium'
+      title: false
+      geometry: {x: 6%, y: 32%, width: 88%, height: 58%}
+      display:
+        range: {min: 0, max: 100}
+        track: {weight: 30%}
+        fill: {color: '#14d8f0', weight: 30%}
+        value-label: {position: above, size: 46%, format: {precision: 0}}
+  - type: group
+    border: {enabled: true, radius: 10%, weight: 0, fill: '#18213a'}
+    geometry: {x: 51%, y: 4%, width: 47%, height: 44%}
+    items:
+    - {type: text, text: Battery, color: $muted, alignment: CenterLeft, geometry: {x: 6%, y: 8%, width: 60%, height: 17%}}
+    - type: realtime.bar
+      key: 'indoor.battery.battery#bedroom'
+      title: false
+      geometry: {x: 6%, y: 32%, width: 88%, height: 58%}
+      display:
+        style: battery
+        range: {min: 0, max: 100}
+        fill: {color: zone}
+        zones:
+          - {to: 20, color: $bad, opacity: 0}
+          - {from: 20, to: 50, color: $warn, opacity: 0}
+          - {from: 50, color: '#9be22d', opacity: 0}
+        value-label: {position: end, size: 58%, format: {precision: 0}}
+  - type: group
+    border: {enabled: true, radius: 10%, weight: 0, fill: '#18213a'}
+    geometry: {x: 2%, y: 52%, width: 47%, height: 44%}
+    items:
+    - {type: text, text: Segments, color: $muted, alignment: CenterLeft, geometry: {x: 6%, y: 8%, width: 60%, height: 17%}}
+    - type: realtime.bar
+      key: environment.humidity.humidity
+      title: false
+      geometry: {x: 6%, y: 32%, width: 88%, height: 58%}
+      display:
+        range: {min: 0, max: 100}
+        track: {weight: 42%, cap: flat}
+        fill: {color: '#ffb224', segments: 10, gap: 5%, weight: 42%}
+        value-label: {position: above, size: 46%, format: {precision: 0}}
+  - type: group
+    border: {enabled: true, radius: 10%, weight: 0, fill: '#18213a'}
+    geometry: {x: 51%, y: 52%, width: 47%, height: 44%}
+    items:
+    - {type: text, text: Thermometer, color: $muted, alignment: CenterLeft, geometry: {x: 6%, y: 8%, width: 54%, height: 17%}}
+    - type: realtime.bar
+      key: environment.temperature.temperature
+      title: false
+      geometry: {x: 62%, y: 8%, width: 36%, height: 84%}
+      display:
+        style: thermometer
+        range: {min: 20, max: 90}
+        fill: {gradient: TemperatureGradient}
+        major: {interval: 20, side: after, labels: true, size: 14%}
+        value-label: {visible: false}
+    - {type: realtime.text, key: environment.temperature.temperature, title: false, geometry: {x: 6%, y: 32%, width: 44%, height: 60%}, display: {weight: ExtraBold, valueLabel: {color: $accent}}}

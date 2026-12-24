@@ -1,0 +1,54 @@
+# A bento grid. The name in each cell is its area in `grid.areas`.
+theme:
+  extends: default
+  colors: {background: '#0d1322', text: '#f4f7fd', muted: '#c3cde2', faint: '#8d99b5', rule: '#2c3756', accent: '#ffb224', surface: '#18213a'}
+  fonts: {display: Nunito, body: Nunito, mono: Roboto Mono}
+items:
+- type: grid
+  geometry: {x: 2%, y: 3%, width: 96%, height: 94%}
+  spacing: 2.5mm
+  grid:
+    columns: repeat(4, 1fr)
+    rows: repeat(3, 1fr)
+    areas:
+    - hero hero wind rain
+    - hero hero wind sky
+    - graph graph graph sky
+  items:
+    - type: group
+      grid: {area: hero}
+      border: {enabled: true, radius: 10%, weight: 0, fill: '#2a2440'}
+      items:
+      - {type: text, text: hero, color: '#ffb224', font: Roboto Mono, weight: Bold, geometry: {x: 10%, y: 7%, width: 80%, height: 13%}}
+      - {type: realtime.text, key: environment.temperature.temperature, title: false, geometry: {x: 6%, y: 32%, width: 88%, height: 60%}, display: {weight: ExtraBold, precision: 0, valueLabel: {color: '#ffb224'}}}
+    - type: group
+      grid: {area: wind}
+      border: {enabled: true, radius: 10%, weight: 0, fill: '#17303a'}
+      items:
+      - {type: text, text: wind, color: '#9be22d', font: Roboto Mono, weight: Bold, geometry: {x: 10%, y: 7%, width: 80%, height: 13%}}
+      - {type: realtime.text, key: environment.wind.speed.speed, title: false, geometry: {x: 8%, y: 36%, width: 84%, height: 44%}, display: {weight: ExtraBold, precision: 0, unitPosition: below, valueLabel: {color: '#9be22d'}}}
+    - type: group
+      grid: {area: rain}
+      border: {enabled: true, radius: 10%, weight: 0, fill: '#132c46'}
+      items:
+      - {type: text, text: rain, color: '#14d8f0', font: Roboto Mono, weight: Bold, geometry: {x: 10%, y: 7%, width: 80%, height: 26%}}
+      - {type: realtime.text, key: environment.precipitation.precipitation, title: false, geometry: {x: 8%, y: 36%, width: 84%, height: 54%}, display: {weight: ExtraBold, precision: 0, unitPosition: Hidden, valueLabel: {color: '#14d8f0'}}}
+    - type: group
+      grid: {area: sky}
+      border: {enabled: true, radius: 10%, weight: 0, fill: '#24234a'}
+      items:
+      - {type: text, text: sky, color: '#c9b6ff', font: Roboto Mono, weight: Bold, geometry: {x: 10%, y: 7%, width: 80%, height: 13%}}
+      - {type: realtime.text, key: environment.clouds.cover.cover, title: false, geometry: {x: 8%, y: 36%, width: 84%, height: 44%}, display: {weight: ExtraBold, precision: 0, valueLabel: {color: '#c9b6ff'}}}
+    - type: group
+      grid: {area: graph}
+      border: {enabled: true, radius: 10%, weight: 0, fill: '#2c2038'}
+      items:
+      - {type: text, text: graph, color: '#ff7a5c', font: Roboto Mono, weight: Bold, geometry: {x: 10%, y: 7%, width: 80%, height: 26%}}
+      - type: graph
+        geometry: {x: 2%, y: 30%, width: 96%, height: 66%}
+        timeframe: {hours: 24}
+        annotations: {dayLabels: {enabled: false}, hourLabels: {enabled: false}, lines: {weight: 0}}
+        figures:
+        - figure: temperature
+          environment.temperature.temperature:
+            plot: {type: plot, color: '#ff7a5c', weight: 2, fill: {opacity: 0.3}}

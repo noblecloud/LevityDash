@@ -2,6 +2,8 @@
 
 A switch shows one of several items. The switch keeps its place in the layout. The space that one item does not need goes to the item that replaces it. It does not go blank.
 
+![One switch at three moments: the humidity on a dry day, the rain rate while it rains, the temperature when it freezes](../../_images/docs/switch.webp)
+
 Use a switch to show UV while it is dry and rain detail while it rains. Use a switch to turn through a few gauges, one at a time, in the same place.
 
 ## Choose with a condition

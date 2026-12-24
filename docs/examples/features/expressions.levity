@@ -1,0 +1,26 @@
+# Three expressions and what each works out to. `temp` is environment.temperature.temperature.
+theme:
+  extends: default
+  colors: {background: '#0d1322', text: '#f4f7fd', muted: '#c3cde2', faint: '#8d99b5', rule: '#2c3756', accent: '#ffb224', surface: '#18213a'}
+  fonts: {display: Nunito, body: Nunito, mono: Roboto Mono}
+items:
+- type: group
+  items:
+  - type: group
+    border: {enabled: true, radius: 10%, weight: 0, fill: '#18213a'}
+    geometry: {x: 2%, y: 3%, width: 96%, height: 30%}
+    items:
+    - {type: text, text: 'max(temp, today)', font: Roboto Mono, weight: Bold, alignment: CenterLeft, color: $text, matchingGroup: {group: global.head, matchAll: true}, geometry: {x: 4%, y: 28%, width: 64%, height: 44%}}
+    - {type: realtime.text, key: 'max(environment.temperature.temperature, today)', title: false, geometry: {x: 70%, y: 6%, width: 28%, height: 88%}, display: {weight: ExtraBold, precision: 0, valueLabel: {color: '#ff7a5c', matchingGroup: {group: global.value, matchAll: true}}}}
+  - type: group
+    border: {enabled: true, radius: 10%, weight: 0, fill: '#18213a'}
+    geometry: {x: 2%, y: 35%, width: 96%, height: 30%}
+    items:
+    - {type: text, text: 'temp - at(temp, -3h)', font: Roboto Mono, weight: Bold, alignment: CenterLeft, color: $text, matchingGroup: {group: global.head, matchAll: true}, geometry: {x: 4%, y: 28%, width: 64%, height: 44%}}
+    - {type: realtime.text, key: 'environment.temperature.temperature - at(environment.temperature.temperature, -3h)', title: false, geometry: {x: 70%, y: 6%, width: 28%, height: 88%}, display: {weight: ExtraBold, precision: 0, valueLabel: {color: '#9be22d', matchingGroup: {group: global.value, matchAll: true}}}}
+  - type: group
+    border: {enabled: true, radius: 10%, weight: 0, fill: '#18213a'}
+    geometry: {x: 2%, y: 67%, width: 96%, height: 30%}
+    items:
+    - {type: text, text: 'at(temp, 24h)', font: Roboto Mono, weight: Bold, alignment: CenterLeft, color: $text, matchingGroup: {group: global.head, matchAll: true}, geometry: {x: 4%, y: 28%, width: 64%, height: 44%}}
+    - {type: realtime.text, key: 'at(environment.temperature.temperature, 24h)', title: false, geometry: {x: 70%, y: 6%, width: 28%, height: 88%}, display: {weight: ExtraBold, precision: 0, valueLabel: {color: '#14d8f0', matchingGroup: {group: global.value, matchAll: true}}}}

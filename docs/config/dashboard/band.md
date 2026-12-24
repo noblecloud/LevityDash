@@ -2,6 +2,8 @@
 
 A band shows a row of items and scrolls through the ones that do not fit. Use it for a bottom row of cards that holds eight cards on a screen with room for four, or a column of readings that turns on its own.
 
+![A row of cards that runs off the right edge: feels like, humidity, gust and the start of the next one](../../_images/docs/band.webp)
+
 ```yaml
 - type: band
   name: cards

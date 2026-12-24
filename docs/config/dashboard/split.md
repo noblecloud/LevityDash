@@ -2,6 +2,8 @@
 
 A split puts two items on either side of a divider. Each item fills its side. Drag the divider to change how much space each side has.
 
+![A large outside temperature on the left; humidity above wind on the right](../../_images/docs/split.webp)
+
 Use a split when two parts of a dashboard should share a space in a fixed proportion, and you want to move that proportion by hand. For automatic layout of more items, use a [stack](/about/items.md) or [flex and grid](/config/dashboard/layout.md).
 
 ```yaml

@@ -2,6 +2,8 @@
 
 A `stack` puts its items in a line. By default, an item with a `size:` keeps that size, and the items without one share what is left equally. This does not change. Add `flex:` to a stack or to one of its items and the stack uses CSS flexbox rules instead. Use `type: grid` for rows and columns.
 
+![A grid of coloured cells of different sizes, named hero, wind, rain, sky and graph](../../_images/docs/layout.webp)
+
 Layout follows the CSS specifications. If you know CSS, the words mean what you expect.
 
 ## Flex

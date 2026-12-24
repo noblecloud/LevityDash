@@ -1,0 +1,18 @@
+# A plain clock, the day and date, and the milk clock.
+theme:
+  extends: default
+  colors: {background: '#0d1322', text: '#f4f7fd', muted: '#c3cde2', faint: '#8d99b5', rule: '#2c3756', accent: '#ffb224', surface: '#18213a'}
+  fonts: {display: Nunito, body: Nunito, mono: Roboto Mono}
+items:
+- type: group
+  items:
+  - type: clock
+    geometry: {x: 2%, y: 6%, width: 56%, height: 42%}
+    items:
+    - {format: '%-I:%M', format-hint: '00:00', weight: ExtraBold, color: $accent}
+  - type: clock
+    geometry: {x: 2%, y: 52%, width: 56%, height: 42%}
+    items:
+    - {format: '%A', alignment: CenterLeft, color: $muted, geometry: {x: 0%, y: 0%, width: 100%, height: 45%}}
+    - {format: '%B %-d', alignment: CenterLeft, weight: ExtraBold, geometry: {x: 0%, y: 45%, width: 100%, height: 55%}}
+  - {preset: milk-clock, geometry: {x: 61%, y: 12%, width: 37%, height: 76%}}

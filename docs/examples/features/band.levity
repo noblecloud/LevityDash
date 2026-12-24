@@ -1,0 +1,59 @@
+# A band: three and a half cards on screen, the rest scroll in.
+theme:
+  extends: default
+  colors: {background: '#0d1322', text: '#f4f7fd', muted: '#c3cde2', faint: '#8d99b5', rule: '#2c3756', accent: '#ffb224', surface: '#18213a'}
+  fonts: {display: Nunito, body: Nunito, mono: Roboto Mono}
+items:
+- type: group
+  items:
+  - type: band
+    visible: 3.5
+    gap: 2%
+    dwell: 10s
+    geometry: {x: 2%, y: 8%, width: 98%, height: 84%}
+    items:
+    - type: group
+      border: {enabled: true, radius: 10%, weight: 0, fill: '#18213a'}
+      items:
+      - {type: text, text: Feels like, color: $muted, matchingGroup: {group: global.head, matchAll: true}, geometry: {x: 6%, y: 10%, width: 88%, height: 13%}}
+      - type: realtime.text
+        key: environment.temperature.feelsLike
+        title: false
+        geometry: {x: 8%, y: 30%, width: 84%, height: 56%}
+        display: {weight: ExtraBold, precision: 0, valueLabel: {color: '#ffb224', matchingGroup: {group: global.value, matchAll: true}}}
+    - type: group
+      border: {enabled: true, radius: 10%, weight: 0, fill: '#18213a'}
+      items:
+      - {type: text, text: Humidity, color: $muted, matchingGroup: {group: global.head, matchAll: true}, geometry: {x: 6%, y: 10%, width: 88%, height: 13%}}
+      - type: realtime.text
+        key: environment.humidity.humidity
+        title: false
+        geometry: {x: 8%, y: 30%, width: 84%, height: 56%}
+        display: {weight: ExtraBold, precision: 0, valueLabel: {color: '#14d8f0', matchingGroup: {group: global.value, matchAll: true}}}
+    - type: group
+      border: {enabled: true, radius: 10%, weight: 0, fill: '#18213a'}
+      items:
+      - {type: text, text: Gust, color: $muted, matchingGroup: {group: global.head, matchAll: true}, geometry: {x: 6%, y: 10%, width: 88%, height: 13%}}
+      - type: realtime.text
+        key: environment.wind.speed.gust
+        title: false
+        geometry: {x: 8%, y: 30%, width: 84%, height: 56%}
+        display: {weight: ExtraBold, precision: 0, unitPosition: baseline, valueLabel: {color: '#9be22d', matchingGroup: {group: global.value, matchAll: true}}}
+    - type: group
+      border: {enabled: true, radius: 10%, weight: 0, fill: '#18213a'}
+      items:
+      - {type: text, text: Cloud, color: $muted, matchingGroup: {group: global.head, matchAll: true}, geometry: {x: 6%, y: 10%, width: 88%, height: 13%}}
+      - type: realtime.text
+        key: environment.clouds.cover.cover
+        title: false
+        geometry: {x: 8%, y: 30%, width: 84%, height: 56%}
+        display: {weight: ExtraBold, precision: 0, valueLabel: {color: '#c9b6ff', matchingGroup: {group: global.value, matchAll: true}}}
+    - type: group
+      border: {enabled: true, radius: 10%, weight: 0, fill: '#18213a'}
+      items:
+      - {type: text, text: Dew point, color: $muted, matchingGroup: {group: global.head, matchAll: true}, geometry: {x: 6%, y: 10%, width: 88%, height: 13%}}
+      - type: realtime.text
+        key: environment.temperature.dewpoint
+        title: false
+        geometry: {x: 8%, y: 30%, width: 84%, height: 56%}
+        display: {weight: ExtraBold, precision: 0, valueLabel: {color: '#ff7a5c', matchingGroup: {group: global.value, matchAll: true}}}

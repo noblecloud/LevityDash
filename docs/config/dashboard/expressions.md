@@ -10,6 +10,8 @@ Some properties take a value source. A value source is the thing that gives the 
 
 An expression is a small calculation. It can use keys, numbers, units, and the history of a key. The result updates when its keys update. An item that uses an expression looks the same as one that uses a key.
 
+![Three expressions and what each works out to: the high of today, the change in three hours, the temperature this time tomorrow](../../_images/docs/expressions.webp)
+
 ## Where you can use an expression
 
 | Property | Used for |

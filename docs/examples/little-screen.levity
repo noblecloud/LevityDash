@@ -1,0 +1,103 @@
+# Little screen: a Raspberry Pi 7 inch touchscreen on a kitchen shelf, read from three metres.
+# Screen: 800x480 (5:3); it also scales to 1600x960. Plugins: OpenMeteo and Astronomy, no accounts.
+# Top: the time. Middle: temperature (coloured by its value) and the sky. Bottom: the next 12 hours.
+# Render: render_dashboard.py little.png --levity docs/examples/little-screen.levity --size 800x480
+theme: {extends: default, colors: {background: '#05070c', muted: '#c8d0e0'}}
+vars:
+  temp: environment.temperature.temperature
+items:
+- type: group
+  name: board
+  items:
+
+  # The clock, the hero of the board.
+  - type: clock
+    name: clock
+    geometry: {x: 3%, y: 3%, width: 94%, height: 43%}
+    items:
+    - format: '%-I:%M'
+      font: Allo Variable
+      font-axes: {wght: 850, ROND: 100}
+      color: '#ffffff'
+      alignment: Center
+      format-hint: '10:00'
+      margins: 0
+      geometry: {x: 0%, y: 0%, width: 100%, height: 100%}
+
+  # Outside temperature, in the colour of how warm it is.
+  - type: realtime.text
+    key: $temp
+    title: false
+    alignment: CenterLeft
+    geometry: {x: 3.4%, y: 45%, width: 31%, height: 27%}
+    display:
+      precision: 0
+      unitPosition: inline
+      format-hint: 00°
+      valueLabel:
+        alignment: CenterLeft
+        font: Allo Variable
+        font-axes: {wght: 850, ROND: 100}
+        color: {scale: $temperature, of: $temp}
+
+  # The sky: a moon on a clear night, else the condition's own icon; then the word.
+  - type: switch
+    name: icon
+    hold: 30s
+    geometry: {x: 38%, y: 47%, width: 17%, height: 24%}
+    items:
+    - type: text
+      text: ''
+      icon: wi:night-clear
+      margins: 20%
+      alignment: Center
+      color: '#ffd978'
+      when: astronomy.sun.elevation < 0 and environment.clouds.cover.cover < 30%
+    - type: realtime.text
+      key: environment.condition.icon
+      title: false
+      display: {valueLabel: {color: '#ffd978'}}
+  - type: realtime.text
+    key: environment.condition.condition
+    title: false
+    alignment: CenterRight
+    geometry: {x: 57%, y: 49%, width: 43.4%, height: 20%}
+    display:
+      valueLabel: {font: Nunito, weight: ExtraBold, color: '#ffffff', alignment: CenterRight}
+
+  # The next 12 hours: temperature as a filled line...
+  - type: mini-graph
+    name: hours
+    geometry: {x: 4%, y: 73%, width: 92%, height: 11%}
+    margins: {top: 0%, bottom: 0%, left: 0%, right: 0%}
+    timeframe: {hours: 12, lookback: {minutes: 30}}
+    annotations: {dayLabels: {enabled: false}, hourLabels: {enabled: false}, lines: {enabled: false}}
+    indicator: {opacity: 0}
+    figures:
+    - figure: temperature
+      margins: {top: 8%, bottom: 4%}
+      environment.temperature.temperature:
+        plot:
+          type: plot
+          gradient: TemperatureGradient  # a preset name (graph lines do not take $tokens)
+          weight: 1.6
+          fill: {opacity: 0.3, fade: true}
+
+  # ...with the rain under it as bars, and the hour names along the floor.
+  - type: mini-graph
+    name: rain
+    geometry: {x: 4%, y: 83%, width: 92%, height: 17%}
+    margins: {top: 0%, bottom: 0%, left: 0%, right: 0%}
+    timeframe: {hours: 12, lookback: {minutes: 30}}
+    annotations:
+      dayLabels: {enabled: false}
+      lines: {enabled: false}
+      hourLabels: {height: 40%, alignment: BottomCenter, spacingIntervals: '3'}
+    indicator: {opacity: 0}
+    figures:
+    - figure: rain
+      margins: {top: 0%, bottom: 0%}
+      min: 0
+      max: 0.1
+      environment.precipitation.precipitation:
+        plot: {type: bar, color: '#14d8f0', width: 0.7, radius: 0.2}

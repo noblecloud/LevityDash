@@ -1,0 +1,118 @@
+# Seven Days: the week as a poster. Each day has its name, sky, high, a bar from low to high and its rain.
+# Screen: 16:10 (made for 2880x1800). Plugins: OpenMeteo only, no account needed.
+# The bars share one scale, so together they draw the shape of the week. Change bottom/top for your climate.
+# Render: python src/LevityDash/devtools/render_dashboard.py OUT.png --levity docs/examples/seven-days.levity
+#           --seed src/LevityDash/devtools/design-seed --scenario live-week --freeze-time 2026-12-23T09:00:00 --size 2880x1800
+theme:
+  extends: paper
+  colors: {text: '#14213d', accent: '#e4572e', info: '#1565c0', faint: '#5d6474'}
+  scales:
+    week: {20°F: '#3a46c8', 35°F: '#1e88e5', 48°F: '#12a89d', 60°F: '#f2a900', 72°F: '#f26522', 90°F: '#d7263d'}
+vars:
+  bottom: 22
+  top: 74
+  day: {font: Nunito, weight: Black, color: $text, alignment: Center, matchingGroup: {group: global.day, matchAll: true}}
+  hi: {font: Nunito, weight: Black, color: $text, alignment: Center, matchingGroup: {group: global.value, matchAll: true}}
+  lo: {font: Nunito, weight: Black, color: $info, alignment: Center, matchingGroup: {group: global.value, matchAll: true}}
+  wet: {font: Nunito, weight: ExtraBold, color: $info, alignment: Center, matchingGroup: {group: global.rain, matchAll: true}}
+items:
+- type: group
+  name: board
+  items:
+  # Title, with the sky and temperature now on the same baseline
+  - {type: text, text: The week ahead, font: Nunito, weight: Black, color: $text, alignment: BottomLeft, geometry: {x: 3%, y: 3%, width: 48%, height: 12%}}
+  - type: realtime.text
+    key: environment.condition.condition
+    title: false
+    geometry: {x: 56%, y: 6%, width: 20%, height: 8.5%}
+    display: {valueLabel: {font: Nunito, weight: ExtraBold, color: $faint, alignment: BottomRight, margins: 0%}}
+  - type: realtime.text
+    key: environment.temperature.temperature
+    title: false
+    geometry: {x: 79%, y: 2%, width: 18%, height: 13%}
+    display: {precision: 0, unitPosition: Inline, valueLabel: {font: Nunito, weight: Black, color: $accent, alignment: BottomRight, margins: 0%}}
+  - {type: text, text: ' ', geometry: {x: 3%, y: 17%, width: 94%, height: 0.6%}, border: {enabled: true, edges: top, weight: 2, color: $text}}
+  # Weekday names (today in the accent colour): a clock moved on a day at a time
+  - type: stack
+    name: names
+    direction: horizontal
+    spacing: 0
+    geometry: {x: 2%, y: 19.8%, width: 96%, height: 6.4%}
+    items:
+    - {type: clock, items: [{format: '%a', format-hint: Wed, offset: 0h, font: Nunito, weight: Black, color: $accent, alignment: Center, matchingGroup: {group: global.day, matchAll: true}, geometry: {x: 0%, y: 0%, width: 100%, height: 100%}}]}
+    - {type: clock, items: [{format: '%a', format-hint: Wed, offset: 24h, font: Nunito, weight: Black, color: $text, alignment: Center, matchingGroup: {group: global.day, matchAll: true}, geometry: {x: 0%, y: 0%, width: 100%, height: 100%}}]}
+    - {type: clock, items: [{format: '%a', format-hint: Wed, offset: 48h, font: Nunito, weight: Black, color: $text, alignment: Center, matchingGroup: {group: global.day, matchAll: true}, geometry: {x: 0%, y: 0%, width: 100%, height: 100%}}]}
+    - {type: clock, items: [{format: '%a', format-hint: Wed, offset: 72h, font: Nunito, weight: Black, color: $text, alignment: Center, matchingGroup: {group: global.day, matchAll: true}, geometry: {x: 0%, y: 0%, width: 100%, height: 100%}}]}
+    - {type: clock, items: [{format: '%a', format-hint: Wed, offset: 96h, font: Nunito, weight: Black, color: $text, alignment: Center, matchingGroup: {group: global.day, matchAll: true}, geometry: {x: 0%, y: 0%, width: 100%, height: 100%}}]}
+    - {type: clock, items: [{format: '%a', format-hint: Wed, offset: 120h, font: Nunito, weight: Black, color: $text, alignment: Center, matchingGroup: {group: global.day, matchAll: true}, geometry: {x: 0%, y: 0%, width: 100%, height: 100%}}]}
+    - {type: clock, items: [{format: '%a', format-hint: Wed, offset: 144h, font: Nunito, weight: Black, color: $text, alignment: Center, matchingGroup: {group: global.day, matchAll: true}, geometry: {x: 0%, y: 0%, width: 100%, height: 100%}}]}
+  # The sky at this hour of each day, or rain when the day brings more than a tenth of an inch
+  - type: stack
+    name: icons
+    direction: horizontal
+    spacing: 0
+    geometry: {x: 2%, y: 27%, width: 96%, height: 12%}
+    items:
+    - {type: switch, fade: 0, items: [{type: text, text: '', icon: 'wi:rain', color: $info, margins: 20%, when: 'environment.precipitation.daily > 0.1 in/d'}, {type: realtime.text, key: environment.condition.icon, title: false, display: {valueLabel: {color: $accent, alignment: Center}}}]}
+    - {type: switch, fade: 0, items: [{type: text, text: '', icon: 'wi:rain', color: $info, margins: 20%, when: 'at(environment.precipitation.daily, 1d) > 0.1 in/d'}, {type: realtime.text, key: 'at(environment.condition.icon, 1d)', title: false, display: {valueLabel: {color: $accent, alignment: Center}}}]}
+    - {type: switch, fade: 0, items: [{type: text, text: '', icon: 'wi:rain', color: $info, margins: 20%, when: 'at(environment.precipitation.daily, 2d) > 0.1 in/d'}, {type: realtime.text, key: 'at(environment.condition.icon, 2d)', title: false, display: {valueLabel: {color: $accent, alignment: Center}}}]}
+    - {type: switch, fade: 0, items: [{type: text, text: '', icon: 'wi:rain', color: $info, margins: 20%, when: 'at(environment.precipitation.daily, 3d) > 0.1 in/d'}, {type: realtime.text, key: 'at(environment.condition.icon, 3d)', title: false, display: {valueLabel: {color: $accent, alignment: Center}}}]}
+    - {type: switch, fade: 0, items: [{type: text, text: '', icon: 'wi:rain', color: $info, margins: 20%, when: 'at(environment.precipitation.daily, 4d) > 0.1 in/d'}, {type: realtime.text, key: 'at(environment.condition.icon, 4d)', title: false, display: {valueLabel: {color: $accent, alignment: Center}}}]}
+    - {type: switch, fade: 0, items: [{type: text, text: '', icon: 'wi:rain', color: $info, margins: 20%, when: 'at(environment.precipitation.daily, 5d) > 0.1 in/d'}, {type: realtime.text, key: 'at(environment.condition.icon, 5d)', title: false, display: {valueLabel: {color: $accent, alignment: Center}}}]}
+    - {type: switch, fade: 0, items: [{type: text, text: '', icon: 'wi:rain', color: $info, margins: 20%, when: 'at(environment.precipitation.daily, 6d) > 0.1 in/d'}, {type: realtime.text, key: 'at(environment.condition.icon, 6d)', title: false, display: {valueLabel: {color: $accent, alignment: Center}}}]}
+  # Highs
+  - type: stack
+    name: highs
+    direction: horizontal
+    spacing: 0
+    geometry: {x: 2%, y: 40%, width: 96%, height: 9%}
+    items:
+    - {type: realtime.text, key: environment.temperature.high, title: false, display: {precision: 0, valueLabel: $hi}}
+    - {type: realtime.text, key: 'at(environment.temperature.high, 1d)', title: false, display: {precision: 0, valueLabel: $hi}}
+    - {type: realtime.text, key: 'at(environment.temperature.high, 2d)', title: false, display: {precision: 0, valueLabel: $hi}}
+    - {type: realtime.text, key: 'at(environment.temperature.high, 3d)', title: false, display: {precision: 0, valueLabel: $hi}}
+    - {type: realtime.text, key: 'at(environment.temperature.high, 4d)', title: false, display: {precision: 0, valueLabel: $hi}}
+    - {type: realtime.text, key: 'at(environment.temperature.high, 5d)', title: false, display: {precision: 0, valueLabel: $hi}}
+    - {type: realtime.text, key: 'at(environment.temperature.high, 6d)', title: false, display: {precision: 0, valueLabel: $hi}}
+  # One bar a day, low to high, all on the same scale
+  - type: stack
+    name: bars
+    direction: horizontal
+    spacing: 0
+    geometry: {x: 2%, y: 50%, width: 96%, height: 29%}
+    items:
+    - {type: realtime.bar, key: environment.temperature.high, title: false, display: {orientation: vertical, range: {min: $bottom, max: $top}, track: {weight: 26%}, fill: {from: environment.temperature.low, to: environment.temperature.high, gradient: $week, weight: 26%, cap: round}, value-label: {visible: false}}}
+    - {type: realtime.bar, key: 'at(environment.temperature.high, 1d)', title: false, display: {orientation: vertical, range: {min: $bottom, max: $top}, track: {weight: 26%}, fill: {from: 'at(environment.temperature.low, 1d)', to: 'at(environment.temperature.high, 1d)', gradient: $week, weight: 26%, cap: round}, value-label: {visible: false}}}
+    - {type: realtime.bar, key: 'at(environment.temperature.high, 2d)', title: false, display: {orientation: vertical, range: {min: $bottom, max: $top}, track: {weight: 26%}, fill: {from: 'at(environment.temperature.low, 2d)', to: 'at(environment.temperature.high, 2d)', gradient: $week, weight: 26%, cap: round}, value-label: {visible: false}}}
+    - {type: realtime.bar, key: 'at(environment.temperature.high, 3d)', title: false, display: {orientation: vertical, range: {min: $bottom, max: $top}, track: {weight: 26%}, fill: {from: 'at(environment.temperature.low, 3d)', to: 'at(environment.temperature.high, 3d)', gradient: $week, weight: 26%, cap: round}, value-label: {visible: false}}}
+    - {type: realtime.bar, key: 'at(environment.temperature.high, 4d)', title: false, display: {orientation: vertical, range: {min: $bottom, max: $top}, track: {weight: 26%}, fill: {from: 'at(environment.temperature.low, 4d)', to: 'at(environment.temperature.high, 4d)', gradient: $week, weight: 26%, cap: round}, value-label: {visible: false}}}
+    - {type: realtime.bar, key: 'at(environment.temperature.high, 5d)', title: false, display: {orientation: vertical, range: {min: $bottom, max: $top}, track: {weight: 26%}, fill: {from: 'at(environment.temperature.low, 5d)', to: 'at(environment.temperature.high, 5d)', gradient: $week, weight: 26%, cap: round}, value-label: {visible: false}}}
+    - {type: realtime.bar, key: 'at(environment.temperature.high, 6d)', title: false, display: {orientation: vertical, range: {min: $bottom, max: $top}, track: {weight: 26%}, fill: {from: 'at(environment.temperature.low, 6d)', to: 'at(environment.temperature.high, 6d)', gradient: $week, weight: 26%, cap: round}, value-label: {visible: false}}}
+  # Lows
+  - type: stack
+    name: lows
+    direction: horizontal
+    spacing: 0
+    geometry: {x: 2%, y: 80%, width: 96%, height: 8.5%}
+    items:
+    - {type: realtime.text, key: environment.temperature.low, title: false, display: {precision: 0, valueLabel: $lo}}
+    - {type: realtime.text, key: 'at(environment.temperature.low, 1d)', title: false, display: {precision: 0, valueLabel: $lo}}
+    - {type: realtime.text, key: 'at(environment.temperature.low, 2d)', title: false, display: {precision: 0, valueLabel: $lo}}
+    - {type: realtime.text, key: 'at(environment.temperature.low, 3d)', title: false, display: {precision: 0, valueLabel: $lo}}
+    - {type: realtime.text, key: 'at(environment.temperature.low, 4d)', title: false, display: {precision: 0, valueLabel: $lo}}
+    - {type: realtime.text, key: 'at(environment.temperature.low, 5d)', title: false, display: {precision: 0, valueLabel: $lo}}
+    - {type: realtime.text, key: 'at(environment.temperature.low, 6d)', title: false, display: {precision: 0, valueLabel: $lo}}
+  # Rain (and melted snow) in inches: a dry day fades to nothing
+  - type: stack
+    name: rain
+    direction: horizontal
+    spacing: 0
+    geometry: {x: 2%, y: 89.5%, width: 96%, height: 7%}
+    items:
+    - {type: realtime.text, key: environment.precipitation.daily, title: false, opacity: {of: environment.precipitation.daily, from: [0, 0.05], to: [0, 1]}, display: {precision: 1, unitPosition: Inline, unit-string: in, valueLabel: $wet}}
+    - {type: realtime.text, key: 'at(environment.precipitation.daily, 1d)', title: false, opacity: {of: 'at(environment.precipitation.daily, 1d)', from: [0, 0.05], to: [0, 1]}, display: {precision: 1, unitPosition: Inline, unit-string: in, valueLabel: $wet}}
+    - {type: realtime.text, key: 'at(environment.precipitation.daily, 2d)', title: false, opacity: {of: 'at(environment.precipitation.daily, 2d)', from: [0, 0.05], to: [0, 1]}, display: {precision: 1, unitPosition: Inline, unit-string: in, valueLabel: $wet}}
+    - {type: realtime.text, key: 'at(environment.precipitation.daily, 3d)', title: false, opacity: {of: 'at(environment.precipitation.daily, 3d)', from: [0, 0.05], to: [0, 1]}, display: {precision: 1, unitPosition: Inline, unit-string: in, valueLabel: $wet}}
+    - {type: realtime.text, key: 'at(environment.precipitation.daily, 4d)', title: false, opacity: {of: 'at(environment.precipitation.daily, 4d)', from: [0, 0.05], to: [0, 1]}, display: {precision: 1, unitPosition: Inline, unit-string: in, valueLabel: $wet}}
+    - {type: realtime.text, key: 'at(environment.precipitation.daily, 5d)', title: false, opacity: {of: 'at(environment.precipitation.daily, 5d)', from: [0, 0.05], to: [0, 1]}, display: {precision: 1, unitPosition: Inline, unit-string: in, valueLabel: $wet}}
+    - {type: realtime.text, key: 'at(environment.precipitation.daily, 6d)', title: false, opacity: {of: 'at(environment.precipitation.daily, 6d)', from: [0, 0.05], to: [0, 1]}, display: {precision: 1, unitPosition: Inline, unit-string: in, valueLabel: $wet}}

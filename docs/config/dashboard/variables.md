@@ -2,6 +2,8 @@
 
 A variable gives a name to a value. You write the value once. You use the name in as many places as you like.
 
+![One dashboard twice: a single variable turns its highlights from cyan to amber](../../_images/docs/variables.webp)
+
 Use a variable to keep a number the same on several gauges, to name a key you use often, or to change one setting for the whole dashboard.
 
 ## Define a variable

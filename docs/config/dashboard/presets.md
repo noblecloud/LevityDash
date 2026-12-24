@@ -2,6 +2,8 @@
 
 A preset is an item that you write once and use many times. A preset has its own properties. A property has a default. Each use of a preset in a dashboard is an instance. An instance holds only the properties and fields that are different.
 
+![Nine presets, each with its name: milk-clock, sparkline, ring-reading, zone-dial, compass, range-bar, polar-card, graph-vivid and readout-bar](../../_images/docs/presets.webp)
+
 Use a preset for an item that you repeat with different keys, such as an Indoor box and an Outdoor box. Use it for a gauge style that you want on many gauges.
 
 ## Write a preset
