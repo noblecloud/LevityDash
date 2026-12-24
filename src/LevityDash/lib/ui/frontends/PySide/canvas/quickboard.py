@@ -40,8 +40,15 @@ TEXT_ROLES = ('id', 'cx', 'cy', 'cw', 'ch', 'alpha', 'm11', 'm12', 'm21', 'm22',
 # `scene.items` by bounding box: by shape, the default, it tests the star field's outlines (15000 points each) for 10 ms and more a call
 _BY_BOX = Qt.ItemSelectionMode.IntersectsItemBoundingRect
 _NO_CONTENTS = QGraphicsItem.GraphicsItemFlag.ItemHasNoContents
-SLICE_MS = float(os.environ.get('LEVITY_QUICK_SLICE_MS', '25'))   # the most one sync call spends painting tile blocks before it leaves the rest to the next (0 = never)
-_CLIPS = QGraphicsItem.GraphicsItemFlag.ItemClipsChildrenToShape
+
+
+def _paintsNothing(item) -> bool:
+	"""An item that is not shown (or fully clear) draws nothing: a hover area over a card is not an overlay that reaches the tiles, so a
+	change under it need not repaint them (lev: every nodule frame did, ~1.5 tiles)."""
+	try:
+		return not item.isVisible() or item.opacity() <= 0.0
+	except RuntimeError:
+		return True
 
 
 def nativeText() -> bool:
@@ -1034,7 +1041,7 @@ class QuickBoard(QuickGlassLayer):
 			try:
 				box = effect.target.sceneBoundingRect()
 				for item in scene.items(box, _BY_BOX):
-					if id(item) in seen or item.flags() & _NO_CONTENTS:
+					if id(item) in seen or item.flags() & _NO_CONTENTS or _paintsNothing(item):
 						continue
 					parent = item
 					while parent is not None and id(parent) not in targets:
