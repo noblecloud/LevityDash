@@ -458,3 +458,29 @@ def test_the_thinning_style_runs_on_a_worker_and_shows_the_picture_when_it_lands
 	assert _settle(lambda: sky.frameId == 1), 'the picture is shown once the worker is done'
 	assert seen['style'] == 'drift' and seen['thread'] is not threading.main_thread()
 	assert not sky._thinning
+
+
+def test_a_picture_that_comes_while_thinning_waits_instead_of_showing_unthinned(driver, monkeypatch):
+	import threading
+	sky, scene = driver
+	_gl_only(sky)
+	sky.o['cloud-clear-text'], sky.o['cloud-clear-style'] = 1.0, 'drift'
+	sky._checked = 3
+	gate, shown, calls = threading.Event(), [], []
+
+	def thin(area, image, ground, strength, style, kept, boxes):
+		calls.append(image)
+		gate.wait(5)
+		return kept
+
+	monkeypatch.setattr('LevityDash.lib.ui.frontends.PySide.canvas.skydriver.thinCloud', thin)
+	monkeypatch.setattr('LevityDash.lib.ui.frontends.PySide.canvas.skydriver.textBoxes', lambda scene: [])
+	monkeypatch.setattr(sky, '_skyShow', lambda scene, image, timings: shown.append(image))
+	black = _black(*sky.cloudPixels())
+	ground = sky._groundImage(sky.cloudPixels())[1]
+	for _ in range(3):
+		sky._pending = (ground, 0.0, sky.cloudPixels())
+		sky._skyDone(black.copy(), {})
+	assert shown == [] and len(calls) <= 1, 'nothing unthinned is shown while the job runs'
+	gate.set()
+	assert _settle(lambda: len(shown) == 2), 'the first picture, then only the newest of the others'
