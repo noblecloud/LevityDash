@@ -1,0 +1,309 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Snow playground</title>
+<meta name="claude:search" content="A live falling-snow playground. Sliders set how heavily it snows, the wind and its gusts, how the flakes move and how they look, over a dashboard with a clock and glass cards. Has presets from flurries to blizzard, sleet and rain, a live wind trace, and a button that copies the settings as text.">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Nunito:wght@300;500;700&display=swap">
+<style>
+:root{color-scheme:dark;--ink:#eef3ff;--soft:#a9b5d6;--panel:#141b38;--line:#2c376a;--hot:#ffb38a}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%;margin:0}
+body{display:grid;grid-template-columns:minmax(0,1fr) 340px;background:#0c1128;color:var(--ink);font:500 16px/1.4 Nunito,system-ui,sans-serif;overflow:hidden}
+body.bare{grid-template-columns:minmax(0,1fr) 0}
+body.bare aside{display:none}
+main{position:relative;overflow:hidden;container-type:size;background:radial-gradient(circle at 79% 21%,#dfe6f5 0,#aab4cd 4%,#4a5478 11%,transparent 24%),linear-gradient(#141b3c,#1e2650 55%,#39426e)}
+main[data-sky=overcast]{background:radial-gradient(circle at 70% 20%,#c3cbd6,transparent 45%),radial-gradient(circle at 25% 65%,#8a96a8,transparent 50%),linear-gradient(#97a3b3,#aeb7c4)}
+main[data-sky=day]{background:radial-gradient(circle at 75% 15%,#fff 0,#dcecff 7%,transparent 30%),linear-gradient(#3f7fcb,#a9cdf0)}
+#air{position:absolute;inset:0;width:100%;height:100%}
+#clock{position:absolute;left:8%;top:11%;font:300 min(24cqw,34cqh)/1 Nunito,sans-serif;letter-spacing:-.02em}
+#say{position:absolute;left:8.6%;top:calc(13% + min(24cqw,34cqh));font-size:clamp(14px,2.4cqw,24px)}
+#cards{position:absolute;inset:auto 8% 7% 8%;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px}
+#cards div{height:min(24cqh,18cqw);display:grid;place-content:center;text-align:center;border-radius:18px;background:#1c2656;box-shadow:inset 0 1px 1px #ffffff66,inset 0 0 14px #ffffff1c;font-size:clamp(13px,1.6cqw,18px)}
+main[data-sky=overcast]{color:#17203f}[data-sky=overcast] #cards div{background:#c4cdd9}[data-sky=day] #cards div{background:#5c8fcb}
+#cards b{font-weight:300;font-size:clamp(20px,4.6cqw,54px);line-height:1.1}
+#show{position:absolute;right:12px;top:12px;display:none}
+.bare #show{display:block}
+#oops{position:absolute;inset:40% 10% auto;text-align:center;font-size:20px}
+aside{background:var(--panel);overflow-y:auto;padding:16px 18px 28px}
+h1{font-size:22px;line-height:1.1;margin:0 0 12px;font-weight:700}
+h2{font-size:17px;margin:22px 0 4px;font-weight:700}
+button,select{font:inherit;color:var(--ink);background:#232d5a;border:1px solid var(--line);border-radius:10px;min-height:44px;padding:0 14px;cursor:pointer}
+button:hover{background:#2e3a72}
+button[aria-pressed=true]{background:var(--hot);color:#2b1408;border-color:var(--hot)}
+:focus-visible{outline:2px solid var(--hot);outline-offset:2px}
+.row{display:flex;flex-wrap:wrap;gap:8px}
+.row button{flex:1 1 auto}
+label{display:grid;grid-template-columns:1fr auto;padding-top:8px}
+label small{grid-column:1/-1;font-size:13px;color:var(--soft);line-height:1.3}
+label output{font-variant-numeric:tabular-nums;color:var(--soft)}
+label.moved output{color:var(--hot)}
+input[type=range]{grid-column:1/-1;width:100%;height:32px;margin:0;accent-color:var(--hot);cursor:pointer}
+#trace{display:block;width:100%;height:64px;background:#0e1430;border-radius:10px;margin-top:8px}
+#now{display:flex;justify-content:space-between;font-size:14px;color:var(--soft);padding-top:4px;font-variant-numeric:tabular-nums}
+textarea{width:100%;height:150px;margin-top:8px;background:#0e1430;color:var(--ink);border:1px solid var(--line);border-radius:10px;padding:10px;font:13px/1.4 ui-monospace,monospace;resize:vertical}
+@media(max-width:820px){#cards{inset:auto 4% 5%;gap:8px}body{grid-template-columns:minmax(0,1fr);grid-template-rows:42% minmax(0,1fr)}body.bare{grid-template-columns:minmax(0,1fr);grid-template-rows:100% 0}}
+</style>
+</head>
+<body>
+<main id="scene" data-sky="night">
+	<canvas id="air"></canvas>
+	<div id="clock">10:42</div>
+	<div id="say"></div>
+	<div id="cards"><div>Temperature<b id="temp"></b></div><div>Humidity<b>87%</b></div><div>Wind<b id="mph"></b></div><div>Pressure<b>1008</b></div></div>
+	<button id="show">Show controls</button>
+</main>
+<aside>
+	<h1>Snow playground</h1>
+	<div class="row" id="presets"></div>
+	<canvas id="trace" aria-label="The wind over the last twenty seconds"></canvas>
+	<div id="now"><span id="blow"></span><span id="rate"></span></div>
+	<div id="sliders"></div>
+	<h2>Sky</h2>
+	<div class="row" id="skies"></div>
+	<h2>Take it with you</h2>
+	<div class="row"><button id="copy">Copy settings</button><button id="reset">Reset all</button><button id="pause" aria-pressed="false">Pause</button><button id="hide">Hide controls</button></div>
+	<textarea id="text" readonly aria-label="The settings as text"></textarea>
+</aside>
+<script>
+/*SHADERS*/
+/*ATLAS*/
+</script>
+<script>
+/*FALL*/
+</script>
+<script>
+{
+const $ = id => document.getElementById(id)
+const MPH = 26.8      // full wind, 12 m/s
+// name, label, least, most, step, as the board has it, what it does
+const GROUPS = {
+	'Snow': [
+		['amount', 'How heavily', 0, 1, .01, .7, ''],
+		['snow', 'Rain to snow', 0, 1, .01, 1, '0 is all rain, 1 all snow, sleet between'],
+		['dry', 'Wet to dry flakes', 0, 1, .01, .3, 'Wet snow sticks together in fat clumps'],
+		['size', 'Flake size', .4, 2, .01, 1, ''],
+		['heft', 'Kind of rain', 0, 1, .01, .5, 'Drizzle, steady rain, a storm’s fat drops'],
+	],
+	'Wind': [
+		['wind', 'Wind', -1, 1, .01, .25, 'Negative blows to the left; 1 is a full gale'],
+		['variance', 'Variance', 0, 1, .01, .35, 'How far it rises, drops and shifts'],
+		['gustLength', 'Seconds between gusts', 1, 20, .1, 5, ''],
+	],
+	'Movement': [
+		['fall', 'Fall speed', .2, 3, .01, 1, ''],
+		['spread', 'Scatter of headings', 0, 1.2, .01, .45, 'How differently the flakes are aimed'],
+		['swells', 'Bend of the paths', 0, 2.5, .01, 1, ''],
+		['flutter', 'Flutter', 0, 3, .01, 1, 'In light wind only'],
+		['roll', 'Tumbling', 0, 4, .01, 1, 'How quickly they roll over'],
+	],
+	'Lens': [
+		['dof', 'Depth of field', 0, 3, .01, 1, 'Softens the nearest flakes most'],
+		['shutter', 'Motion blur', 0, .12, .001, .042, 'In strong wind only'],
+	],
+}
+const ALL = Object.values(GROUPS).flat(), START = Object.fromEntries(ALL.map(s => [s[0], s[5]]))
+const PRESETS = {
+	'Flurries': { amount: .3, wind: .1, variance: .5 },
+	'Normal': { amount: .7, wind: .15 },
+	'Windy': { amount: .9, wind: .55 },
+	'Gusty': { amount: .85, wind: .4, variance: .9, gustLength: 4 },
+	'Blizzard': { amount: 1, wind: 1 },
+	'Sleet': { amount: .7, snow: .45, dry: 0, wind: .35 },
+}
+// the sky's light and how much night it is
+const SKIES = { night: ['Night', [.788, .831, .941], 1], overcast: ['Overcast', [.93, .945, .965], 0], day: ['Blue sky', [1, 1, 1], 0] }
+
+let set = { ...START }, sky = 'night', paused = false
+try {
+	const kept = JSON.parse(localStorage.getItem('snow-playground') || '{}')
+	for (const [n, , lo, hi] of ALL) if (Number.isFinite(kept[n])) set[n] = Math.min(hi, Math.max(lo, kept[n]))
+	if (SKIES[kept.sky]) sky = kept.sky
+} catch { }
+
+const shown = (n, v) => n === 'wind' ? `${v.toFixed(2)}  (${Math.round(Math.abs(v) * MPH)} mph)` : n === 'shutter' ? `${Math.round(v * 1000)} ms` : v.toFixed(n === 'gustLength' ? 1 : 2)
+$('sliders').innerHTML = Object.entries(GROUPS).map(([title, list]) => `<h2>${title}</h2>` + list.map(([n, label, lo, hi, by, , what]) =>
+	`<label id="l-${n}"><span>${label}</span><output></output><input type="range" id="${n}" min="${lo}" max="${hi}" step="${by}">${what ? `<small>${what}</small>` : ''}</label>`).join('')).join('')
+$('presets').innerHTML = Object.keys(PRESETS).map(n => `<button data-p="${n}">${n}</button>`).join('')
+$('skies').innerHTML = Object.entries(SKIES).map(([k, v]) => `<button data-s="${k}">${v[0]}</button>`).join('')
+
+const asText = () => {
+	const f = v => String(+v.toFixed(3))
+	const moved = ALL.filter(([n, , , , , d]) => Math.abs(set[n] - d) > 1e-9)
+	return `[Sky] precipitation = ${['amount', 'snow', 'wind', 'dry', 'heft'].map(n => f(set[n])).join(', ')}\n`
+		+ ALL.map(([n]) => `${n}: ${f(set[n])}`).join('\n') + `\nsky: ${sky}\nchanged: ${moved.map(m => m[0]).join(', ') || 'nothing'}`
+}
+const refresh = () => {
+	for (const [n, , , , , d] of ALL) {
+		$(n).value = set[n]
+		$('l-' + n).querySelector('output').textContent = shown(n, set[n])
+		$('l-' + n).classList.toggle('moved', Math.abs(set[n] - d) > 1e-9)
+	}
+	for (const b of $('presets').children) {
+		const p = { ...START, ...PRESETS[b.dataset.p] }
+		b.setAttribute('aria-pressed', ALL.every(([n]) => Math.abs(p[n] - set[n]) < 1e-9))
+	}
+	for (const b of $('skies').children) b.setAttribute('aria-pressed', b.dataset.s === sky)
+	$('scene').dataset.sky = sky
+	$('text').value = asText()
+	$('temp').textContent = set.snow > .9 ? (set.dry > .5 ? '12°' : '29°') : set.snow > .1 ? '34°' : '46°'
+	$('say').textContent = set.amount === 0 ? 'Dry' : (set.amount < .4 ? 'Light ' : set.amount > .85 ? 'Heavy ' : 'Steady ') + (set.snow > .9 ? 'snow' : set.snow > .1 ? 'sleet' : 'rain')
+	try { localStorage.setItem('snow-playground', JSON.stringify({ ...set, sky })) } catch { }
+}
+$('sliders').addEventListener('input', e => { set[e.target.id] = +e.target.value; refresh() })
+$('sliders').addEventListener('dblclick', e => { const l = e.target.closest('label'); if (l) { const n = l.id.slice(2); set[n] = START[n]; refresh() } })
+$('presets').addEventListener('click', e => { const p = e.target.dataset.p; if (p) { set = { ...START, ...PRESETS[p] }; refresh() } })
+$('skies').addEventListener('click', e => { const s = e.target.dataset.s; if (s) { sky = s; refresh() } })
+$('reset').addEventListener('click', () => { set = { ...START }; refresh() })
+$('pause').addEventListener('click', () => { paused = !paused; $('pause').setAttribute('aria-pressed', paused); $('pause').textContent = paused ? 'Play' : 'Pause' })
+const bare = on => { document.body.classList.toggle('bare', on); (on ? $('show') : $('hide')).focus() }
+$('hide').addEventListener('click', () => bare(true))
+$('show').addEventListener('click', () => bare(false))
+$('copy').addEventListener('click', async () => {
+	let done = false
+	try { await navigator.clipboard.writeText($('text').value); done = true } catch { $('text').focus(); $('text').select() }
+	$('copy').textContent = done ? 'Copied' : 'Press Cmd or Ctrl + C'
+	setTimeout(() => { $('copy').textContent = 'Copy settings' }, 1800)
+})
+refresh()
+
+// The board's own shaders
+const canvas = $("air"), gl = canvas.getContext('webgl2', { alpha: true, premultipliedAlpha: true, antialias: false })
+const fail = words => { const p = document.createElement('p'); p.id = 'oops'; p.textContent = words; $('scene').append(p) }
+const program = (vert, frag) => {
+	const p = gl.createProgram()
+	for (const [kind, text] of [[gl.VERTEX_SHADER, vert], [gl.FRAGMENT_SHADER, frag]]) {
+		const s = gl.createShader(kind)
+		gl.shaderSource(s, text)
+		gl.compileShader(s)
+		if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw Error(gl.getShaderInfoLog(s))
+		gl.attachShader(p, s)
+	}
+	gl.bindAttribLocation(p, 0, 'qt_Vertex')
+	gl.bindAttribLocation(p, 1, 'qt_MultiTexCoord0')
+	gl.linkProgram(p)
+	if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw Error(gl.getProgramInfoLog(p))
+	const at = []      // the two shaders have a copy each of the settings
+	for (let i = 0; i < gl.getProgramParameter(p, gl.ACTIVE_UNIFORMS); i++) {
+		const u = gl.getActiveUniform(p, i)
+		at.push([u.name.split('.').pop(), gl.getUniformLocation(p, u.name), u.type])
+	}
+	return { p, at }
+}
+const fill = ({ at }, values) => {
+	for (const [name, where, type] of at) {
+		const v = values[name]
+		if (type === gl.FLOAT) gl.uniform1f(where, v)
+		else if (type === gl.FLOAT_VEC2) gl.uniform2fv(where, v)
+		else if (type === gl.FLOAT_VEC4) gl.uniform4fv(where, v)
+		else if (type === gl.FLOAT_MAT4) gl.uniformMatrix4fv(where, false, v)
+	}
+}
+// `n` columns of corners, two rows, as one strip: x and y 0..1
+const strip = n => {
+	const xy = new Float32Array(n * 4)
+	for (let i = 0; i < n; i++) xy.set([i / (n - 1), 0, i / (n - 1), 1], i * 4)
+	const b = gl.createBuffer()
+	gl.bindBuffer(gl.ARRAY_BUFFER, b)
+	gl.bufferData(gl.ARRAY_BUFFER, xy, gl.STATIC_DRAW)
+	return { b, n: n * 2 }
+}
+const draw = s => {
+	gl.bindBuffer(gl.ARRAY_BUFFER, s.b)
+	gl.enableVertexAttribArray(1)
+	gl.vertexAttribPointer(1, 2, gl.FLOAT, false, 0, 0)
+	gl.vertexAttrib4f(0, 0, 0, 0, 1)
+	gl.drawArrays(gl.TRIANGLE_STRIP, 0, s.n)
+}
+
+const trace = $('trace'), pen = trace.getContext('2d'), past = []
+const sketch = () => {
+	const d = devicePixelRatio || 1, w = trace.clientWidth, h = trace.clientHeight
+	if (!w) return
+	if (trace.width !== Math.round(w * d)) { trace.width = Math.round(w * d); trace.height = Math.round(h * d) }
+	pen.setTransform(d, 0, 0, d, 0, 0)
+	pen.clearRect(0, 0, w, h)
+	pen.fillStyle = '#2c376a'
+	pen.fillRect(0, h / 2, w, 1)
+	pen.strokeStyle = '#ffb38a'
+	pen.lineWidth = 2
+	pen.beginPath()
+	const last = past.length ? past[past.length - 1][0] : 0
+	for (const [t, v] of past) pen.lineTo(w - (last - t) / 20 * w, h / 2 - v / 1.15 * (h / 2 - 3))
+	pen.stroke()
+}
+
+const main = () => {
+	if (!gl) return fail('This browser has no WebGL 2, so the snow can’t be drawn here.')
+	const sheet = program('#version 300 es\nin vec2 qt_MultiTexCoord0; out vec2 qt_TexCoord0; uniform vec2 none;\nvoid main() { qt_TexCoord0 = qt_MultiTexCoord0; gl_Position = vec4(qt_MultiTexCoord0.x * 2.0 - 1.0, 1.0 - qt_MultiTexCoord0.y * 2.0, 0.0, 1.0); }', SHADERS.precip_frag)
+	const flakes = program(SHADERS.flakes_vert, SHADERS.flakes_frag)
+	const whole = strip(2)
+	let mesh = null, count = 0
+	const image = new Image()
+	image.onload = () => {
+		gl.bindTexture(gl.TEXTURE_2D, gl.createTexture())
+		gl.pixelStorei(gl.UNPACK_COLORSPACE_CONVERSION_WEBGL, gl.NONE)
+		gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, image)
+		gl.generateMipmap(gl.TEXTURE_2D)
+		gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR)
+		gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE)
+		gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE)
+		requestAnimationFrame(frame)
+	}
+	image.onerror = () => fail('The flake pictures didn’t load. Reload the page to try again.')
+	image.src = ATLAS
+	const eased = { amount: set.amount, wind: set.wind }      // a new setting comes on over a second or so
+	let now = start(), before = 0, frames = 0, since = 0
+	const frame = ms => {
+		requestAnimationFrame(frame)
+		const dt = before ? Math.min(.05, (ms - before) / 1000) : 0
+		before = ms
+		frames++
+		if (ms - since > 1000) {
+			$('rate').textContent = `${Math.round(frames * 1000 / (ms - since))} fps`
+			since = ms
+			frames = 0
+		}
+		if (!paused) {
+			for (const n in eased) eased[n] += (set[n] - eased[n]) * (1 - Math.exp(-dt / .5))
+			now = step(now, { ...set, ...eased, pace: (3 + 3 * eased.amount) * set.fall }, dt)
+			past.push([now.t, now.wind])
+			while (past.length && now.t - past[0][0] > 20) past.shift()
+			const mph = Math.round(Math.abs(now.wind) * MPH)
+			$('blow').textContent = `Wind now ${mph} mph ${mph === 0 ? '' : now.wind < 0 ? 'to the left' : 'to the right'}`
+			$('mph').textContent = mph
+			sketch()
+		}
+		const w = canvas.clientWidth, h = canvas.clientHeight, grain = Math.min(2, devicePixelRatio || 1)
+		if (!w || !h) return
+		if (canvas.width !== Math.round(w * grain) || canvas.height !== Math.round(h * grain)) { canvas.width = Math.round(w * grain); canvas.height = Math.round(h * grain) }
+		const n = Math.min(8190, Math.ceil((w + 660) * (h + 660) * 1.856e-3))
+		if (n !== count) { if (mesh) gl.deleteBuffer(mesh.b); mesh = strip(4 * n); count = n }
+		const [, light, night] = SKIES[sky]
+		const v = {
+			...set, ...eased, ...now, qt_Opacity: 1, viewSize: [w, h], color: [...light, 1], night, quality: 1, seed: 2, grain, count: n, white: eased.amount * set.snow, time: now.t, drift: now.carried,
+			going: [now.goingX, now.goingY], gone: [now.goneX, now.goneY], strewn: [now.strewnX, now.strewnY], none: [0, 0],
+			qt_Matrix: [2 / w, 0, 0, 0, 0, -2 / h, 0, 0, 0, 0, 1, 0, -1, 1, 0, 1],
+		}
+		gl.viewport(0, 0, canvas.width, canvas.height)
+		gl.clearColor(0, 0, 0, 0)
+		gl.clear(gl.COLOR_BUFFER_BIT)
+		if (eased.amount <= .002) return
+		gl.enable(gl.BLEND)
+		gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA)
+		gl.useProgram(sheet.p)
+		fill(sheet, v)
+		draw(whole)
+		if (set.snow > 0) {
+			gl.useProgram(flakes.p)
+			fill(flakes, v)
+			draw(mesh)
+		}
+	}
+}
+try { main() } catch (e) { fail('The snow shaders didn’t start here: ' + e.message) }
+}
+</script>
+</body>
+</html>
