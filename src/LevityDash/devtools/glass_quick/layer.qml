@@ -28,7 +28,9 @@ Item {
 	Behavior on precipSnow { NumberAnimation { duration: 5000 } }
 	Behavior on precipWind { NumberAnimation { duration: 5000; easing.type: Easing.InOutQuad } }
 	property bool thermalLive: false   // a lava number is on show, so its clock runs
-	property real thermalFps: 30
+	property real thermalFps: 30       // while a drop falls
+	property real thermalCalm: 20      // while the lava only boils
+	property bool thermalLively: false
 	property real thermalClock: 0
 	signal thermalShown(string slot, bool there)
 	signal imageStatus(string name, int status)   // the Quick board (canvas/quickboard.py) is the whole window
@@ -125,12 +127,18 @@ Item {
 	Timer {
 		running: root.thermalLive
 		repeat: true
-		interval: 1000 / root.thermalFps
+		interval: 1000 / (root.thermalLively ? root.thermalFps : Math.min(root.thermalFps, root.thermalCalm))
 		property double since: 0
 		onRunningChanged: if (running) since = Date.now() - root.thermalClock * 1000
-		onTriggered: root.thermalClock = (Date.now() - since) / 1000
+		onTriggered: {
+			root.thermalClock = (Date.now() - since) / 1000
+			var lively = false
+			for (var i = 0; i < thermalItems.count; i++) lively = lively || (thermalItems.itemAt(i)?.lively ?? false)
+			root.thermalLively = lively
+		}
 	}
 	Repeater {
+		id: thermalItems
 		model: thermalRows
 		Item {
 			id: thermalRow
@@ -142,9 +150,12 @@ Item {
 			clip: true
 			opacity: model.topacity
 			visible: model.shown && width > 0 && height > 0
+			readonly property bool lively: visible && number.lively
 			ThermalValue {
+				id: number
 				x: origin.x - model.clipx; y: origin.y - model.clipy; width: model.tw; height: model.th
 				origin: Qt.point(model.tx + model.sdx * thermalRow.prog, model.ty + model.sdy * thermalRow.prog)
+				before: Qt.rect(model.px - model.tx, model.py - model.ty, model.pw, model.ph)
 				groundItem: behind
 				clock: root.thermalClock
 				floor: model.floor; inner: model.inner

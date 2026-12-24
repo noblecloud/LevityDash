@@ -20,7 +20,7 @@ from pathlib import Path
 from PySide6.QtCore import QAbstractListModel, QByteArray, QEvent, QModelIndex, QObject, QPoint, QPointF, QRectF, Qt, QTimer, QUrl
 from PySide6.QtGui import QColor, QImage, QPainter
 from PySide6.QtQuick import QQuickImageProvider, QQuickView
-from PySide6.QtWidgets import QGraphicsEffect, QGraphicsItem
+from PySide6.QtWidgets import QGraphicsEffect, QGraphicsItem, QGraphicsPathItem
 
 __all__ = ['QuickGlassLayer', 'enabled']
 
@@ -369,10 +369,18 @@ class QuickGlassLayer(QObject):
 			except RuntimeError:
 				pass
 
+	def _anchor(self, target):
+		"""The view point a capture is placed from: a card's top left. A text's outline changes with its value and during a change animation, before
+		the next capture is taken, so a text is held by its place in its parent and the old picture stays where it was."""
+		if isinstance(target, QGraphicsPathItem):
+			parent = target.parentItem()
+			return self.view.mapFromScene(target.pos() if parent is None else parent.mapToScene(target.pos()))
+		return self.view.mapFromScene(target.mapToScene(target.boundingRect().topLeft()))
+
 	def captured(self, effect, image, offset) -> None:
 		ratio = max(1.0, self.view.devicePixelRatioF())
 		image.setDevicePixelRatio(ratio)
-		anchor = self.view.mapFromScene(effect.target.mapToScene(effect.target.boundingRect().topLeft()))
+		anchor = self._anchor(effect.target)
 		self.facesProvider.images[effect.name] = image
 		if os.environ.get('LEVITY_FACE_DUMP'):
 			image.save(f"{os.environ['LEVITY_FACE_DUMP']}/{effect.name}.png")
@@ -402,7 +410,7 @@ class QuickGlassLayer(QObject):
 			if rec is None:
 				continue
 			try:
-				anchor = self.view.mapFromScene(effect.target.mapToScene(effect.target.boundingRect().topLeft()))
+				anchor = self._anchor(effect.target)
 				box = QRectF(anchor.x() + rec[1], anchor.y() + rec[2], rec[3], rec[4])
 				own = QRectF(self.view.mapFromScene(effect.target.mapToScene(effect.target.boundingRect())).boundingRect())
 				opacity = effect.target.effectiveOpacity()

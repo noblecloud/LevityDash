@@ -623,28 +623,22 @@ def main() -> int:
 	if os.environ.get('LEVITY_LAVA_TEST') and board is not None:
 		# readings for every label with `lava-ice`, one after the other: 98,99,60,31,-3 (°F), each on show for LEVITY_LAVA_HOLD seconds (default 4), a picture of each
 		from unitcorn.temperature import Fahrenheit
-		gaps, last = [], [time.perf_counter()]
-		from PySide6.QtCore import QTimer
-		beat = QTimer()
-		beat.setInterval(5)
-
-		def tick():
-			now = time.perf_counter()
-			gaps.append((now - last[0]) * 1000)
-			last[0] = now
-		beat.timeout.connect(tick)
-		beat.start()
+		from LevityDash.devtools.gui_gaps import Gaps
+		gaps = Gaps()
 		for degrees in os.environ['LEVITY_LAVA_TEST'].split(','):
-			gaps.clear()
+			gaps.begin()   # after the picture of the number before, which takes half a second to write
 			for item in board.thermal.scan():
 				sign = item.__dict__.setdefault('_testSign', '°' if '°' in (item.text or '') else '')
 				item._valueAccessor = lambda degrees=degrees: Fahrenheit(float(degrees))
 				item._textAccessor = lambda degrees=degrees, sign=sign: degrees + sign
 				item.updateTransform(reason='test')
 			pump(app, float(os.environ.get('LEVITY_LAVA_HOLD', '4')))
-			worst = sorted(gaps)[-3:]
+			worst, seen = gaps.worst(), gaps.report()
 			board.quick.grabWindow().save(str(out / f'lava-{degrees}.png'))
-			print('LAVA', degrees, 'up', len(board.thermal.showing), 'of', len(board.thermal.scan()), 'rows', [(r['look'], r['shown'], r['tx'], r['ty'], r['tw']) for r in board.thermal.rows.rows], 'worst gui gaps ms', [round(w) for w in worst], flush=True)
+			print('LAVA', degrees, 'up', len(board.thermal.showing), 'of', len(board.thermal.scan()), 'rows', [(r['look'], r['shown'], r['tx'], r['ty'], r['tw']) for r in board.thermal.rows.rows], 'worst gui gaps ms', worst, flush=True)
+			if seen:
+				print(seen, flush=True)
+		gaps.close()
 	if os.environ.get('LEVITY_THEME_TEST') and board is not None:
 		# a theme change reloads the dashboard (new items, new scene content): the tiles must follow, with no cell left from the old look
 		import numpy as np

@@ -7,12 +7,14 @@ Item {
 	id: value
 	property Item groundItem: null
 	property point origin: Qt.point(x, y)   // where this item is on `groundItem`
+	property rect before: Qt.rect(0, 0, width, height)   // where the number before stood, seen from here: it stays there while the new one covers it
 	property real clock: 0
 	property var made: null                 // {look, folder, props, hang}, or null for nothing
 	property real floor: 1.7
 	property real inner: 0                  // light the ice gives off itself
 	Behavior on inner { NumberAnimation { duration: 3000 } }
 	property int front: -1                  // which of the two holds the number on show
+	readonly property bool lively: [first, second].some(slot => slot.visible && slot.item !== null && slot.item.lively === true)
 	signal shown(bool there)
 
 	onMadeChanged: take()
@@ -41,7 +43,12 @@ Item {
 		property int index: 0
 		property var made: null
 		readonly property bool ready: item !== null && item.ready
-		anchors.fill: parent
+		readonly property bool old: made !== null && value.made !== null && made.folder !== value.made.folder
+		readonly property point origin: Qt.point(value.origin.x + x, value.origin.y + y)
+		x: old ? value.before.x : 0
+		y: old ? value.before.y : 0
+		width: old ? value.before.width : value.width
+		height: old ? value.before.height : value.height
 		z: value.front === index ? 1 : 0
 		opacity: value.front === index ? 1 : 0
 		visible: opacity > 0
@@ -54,14 +61,14 @@ Item {
 		Component {
 			id: lava
 			Lava {
-				groundItem: value.groundItem; origin: value.origin; background: true
+				groundItem: value.groundItem; origin: slot.origin; background: true
 				baked: slot.made.folder; hang: Qt.vector4d(...slot.made.hang); clock: value.clock; floor: value.floor
 			}
 		}
 		Component {
 			id: ice
 			Ice {
-				groundItem: value.groundItem; origin: value.origin; background: true
+				groundItem: value.groundItem; origin: slot.origin; background: true
 				baked: slot.made.folder; inner: value.inner
 				powder: slot.made.props.powder; rim: slot.made.props.rim; wet: slot.made.props.wet; bevel: slot.made.props.bevel
 			}

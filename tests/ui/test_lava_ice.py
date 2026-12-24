@@ -77,3 +77,41 @@ def test_labels_take_the_key(dashboard):
 	assert asked.textBox._lavaIce.lavaFrom == pytest.approx(32.2, abs=0.1) and plain.textBox._lavaIce is None
 	assert asked.state['lava-ice'] == {'lava-from': '90°F'} and 'lava-ice' not in plain.state
 	dashboard.scene.removeItem(box)
+
+
+def _values(item, **asked):
+	"""A `ThermalValues` without a board: only what it knows about ``item``."""
+	values = quickthermal.ThermalValues.__new__(quickthermal.ThermalValues)
+	values.spots, values.asked = {}, {'a': lava_ice.Reading(**asked)}
+	return values
+
+
+def test_a_number_keeps_its_place_until_the_next_one_is_baked():
+	from PySide6.QtGui import QPainterPath
+	from PySide6.QtWidgets import QGraphicsPathItem
+
+	class Label(QGraphicsPathItem):
+		_changeAnimator = None
+		align = SimpleNamespace(asQtAlignment=quickthermal.Qt.AlignmentFlag.AlignCenter)
+
+	def outline(width):
+		path = QPainterPath()
+		path.addRect(QRectF(0, 0, width, 100))
+		return path
+	label = Label(outline(200))
+	made = {'look': 'ice', 'text': '31°', 'ink': [0.6, 2.0]}
+	values = _values(label, number=31, unit='f', sign='°', look='ice')
+	at = values._spot('a', label, made)[0]
+	label.setPath(outline(60))                    # the label already says 8°
+	values.asked['a'] = lava_ice.Reading(8, 'f', '°', 'ice')
+	assert values._spot('a', label, made)[0] == at
+	label._changeAnimator = SimpleNamespace(running=True)
+	values.asked['a'] = lava_ice.Reading(31, 'f', '°', 'ice')
+	assert values._spot('a', label, made)[0] == at   # a piece of a change animation is not the number either
+
+
+def test_the_text_does_not_animate_under_a_number_that_is_up(dashboard):
+	from LevityDash.lib.ui.frontends.PySide.Modules.Displays.Text import Text
+	label = Text(dashboard.scene.base, '98°')
+	label._builtText, label._lavaIceUp = '98°', True
+	assert label._changeBefore() is None
