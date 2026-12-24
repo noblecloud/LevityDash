@@ -18,11 +18,12 @@ it looks the same on any display), ``dim`` the opacity left at ``to`` (1 = none 
 from __future__ import annotations
 
 import os
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, replace
 from math import ceil, log2
 from typing import Any, Mapping, Optional
 
-from PySide6.QtCore import QPoint, QRect, Qt
+from PySide6.QtCore import QObject, QPoint, QRect, Qt, Signal
 from PySide6.QtGui import QColor, QImage, QLinearGradient, QPainter, QTransform
 from PySide6.QtWidgets import QGraphicsEffect
 
@@ -319,6 +320,24 @@ def _tent(k: int, n: int, a: float, b: float, reverse: bool) -> list[tuple[float
 	return sorted(stops, key=lambda t: t[0])
 
 
+PROGRESSIVE_ASYNC = os.environ.get('LEVITY_BLUR_ASYNC', '1') != '0'   # a changed source is blurred off the GUI thread (0: on it, as before)
+
+
+class _Landed(QObject):
+	"""Carries a finished blur from the worker thread to the GUI thread (a queued signal, as the object lives on the GUI thread)."""
+	ready = Signal(object)
+
+
+_WORKER: ThreadPoolExecutor | None = None
+
+
+def _worker() -> ThreadPoolExecutor:
+	global _WORKER
+	if _WORKER is None:
+		_WORKER = ThreadPoolExecutor(max_workers=1, thread_name_prefix='progressive-blur')
+	return _WORKER
+
+
 class ProgressiveBlurEffect(QGraphicsEffect):
 	"""The effect. Draws the source blurred as ``setting`` says; the result is kept until the source or the scale changes."""
 
@@ -329,6 +348,15 @@ class ProgressiveBlurEffect(QGraphicsEffect):
 		self._cache: QImage | None = None
 		self._key = None
 		self._offset = QPoint()
+		# The source changed (a value on the graph ticked) but the scale and the setting did not: the last picture stays up while the
+		# new one is blurred on a worker thread, so the GUI thread is not held for the blend (800 ms on lev's 2014 Mac). A change of
+		# scale or setting is blurred at once: the old picture would be the wrong size.
+		self._stale = False
+		self._pending = False
+		self._generation = 0
+		self._sourceVersion = 0
+		self._landed = _Landed()
+		self._landed.ready.connect(self._land)
 
 	def setting(self) -> ProgressiveBlur:
 		return self._setting
@@ -355,8 +383,23 @@ class ProgressiveBlurEffect(QGraphicsEffect):
 		return rect.adjusted(-m, -m, m, m)
 
 	def sourceChanged(self, flags):
-		self._cache = None
+		self._sourceVersion += 1
+		if self._cache is not None and PROGRESSIVE_ASYNC:
+			self._stale = True   # `draw` makes the new picture off the GUI thread and keeps this one up meanwhile
+		else:
+			self._cache = None
 		super().sourceChanged(flags)
+
+	def _land(self, result) -> None:
+		generation, image, offset, key, version = result
+		self._pending = False
+		if generation != self._generation or key != self._key:
+			self.update()
+			return
+		if image is not None:
+			self._cache, self._offset = image, offset
+		self._stale = version != self._sourceVersion   # the source moved on while it was blurred: draw makes ONE more, of the newest source (never a queue of old ones)
+		self.update()
 
 	def draw(self, painter: QPainter):
 		if not self.sourceIsPixmap() and self.sourceBoundingRect().isEmpty():
@@ -371,7 +414,10 @@ class ProgressiveBlurEffect(QGraphicsEffect):
 		# scene.render of a region, a different block of the Quick board) reuses it instead of blurring the whole strip again
 		key = (round(transform.m11(), 4), round(transform.m22(), 4), round(transform.m12(), 4), round(transform.m21(), 4), setting)
 		here = QPoint(round(transform.dx()), round(transform.dy()))
-		if self._cache is None or self._key != key:
+		if self._cache is not None and self._key == key and self._stale and self._pending:
+			pass   # a newer picture is being made: this one stays up
+		elif self._cache is None or self._key != key or self._stale:
+			asynchronous = self._cache is not None and self._key == key and self._stale
 			pixmap, offset = self._grab()
 			if pixmap.isNull():
 				return
@@ -387,9 +433,21 @@ class ProgressiveBlurEffect(QGraphicsEffect):
 				cp.end()
 				image, offset = canvas, box.topLeft()
 				pad = int(round(transform.m11() * margin)) if setting.edge in ('left', 'right') else int(round(transform.m22() * margin))
-			self._cache = _gpu(image, setting, pad) or blend(image, setting, pad)
-			self._offset = offset - here
-			self._key = key
+			if asynchronous:
+				self._generation += 1
+				self._pending = True
+				generation, landed, shift, version = self._generation, self._landed, offset - here, self._sourceVersion
+				def job():
+					try:
+						landed.ready.emit((generation, _gpu(image, setting, pad) or blend(image, setting, pad), shift, key, version))
+					except Exception:   # noqa: BLE001 - a failed blur keeps the old picture; the next change tries again
+						landed.ready.emit((generation, None, shift, key, version))
+				_worker().submit(job)
+			else:
+				self._cache = _gpu(image, setting, pad) or blend(image, setting, pad)
+				self._offset = offset - here
+				self._key = key
+				self._stale = False
 		painter.save()
 		painter.setWorldTransform(QTransform())
 		painter.drawImage(self._offset + here, self._cache)
