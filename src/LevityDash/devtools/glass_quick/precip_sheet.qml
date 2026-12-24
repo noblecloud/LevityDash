@@ -10,6 +10,7 @@ Item {
 	property alias dry: fall.dry
 	property alias heft: fall.heft
 	property alias shutter: fall.shutter
+	property alias dof: fall.dof
 	property alias skyColor: fall.color
 	property alias night: fall.night
 	property alias quality: fall.quality

@@ -21,6 +21,7 @@ Item {
 	readonly property real aim: Math.atan2(sideways, pace)      // the way it goes: 0 straight down, + to the right
 	readonly property real swing: Math.pow(Math.max(1, speed / 6), 0.4)      // the faster the air goes by, the quicker they tumble
 	readonly property real gale: { let g = Math.max(0, Math.min(1, (Math.abs(wind) - 0.35) / 0.45)); return g * g * (3 - 2 * g) }
+	property real dof: 1.0                    // depth of field on the snow: 0 all sharp, 1 slight, 2 plain to see
 	property real heft: 0.5                   // what kind of rain: 0 drizzle, 0.5 steady rain, 1 a storm's fat drops
 	property real wind: 0.0                   // -1 blowing to the left .. 1 to the right
 	property color color: "#ffffff"           // the sky's light
@@ -117,6 +118,7 @@ Item {
 				property real swung: root.freeze >= 0 ? root.freeze * root.swing : root.swung
 				property real shutter: root.shutter
 				property real grain: Screen.devicePixelRatio
+				property real dof: root.dof
 				opacity: root.dip
 				vertexShader: Qt.resolvedUrl("shaders/flakes.vert.qsb")
 				fragmentShader: Qt.resolvedUrl("shaders/flakes.frag.qsb")

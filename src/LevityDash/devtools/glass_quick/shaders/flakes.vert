@@ -14,6 +14,7 @@ layout(location = 1) in vec2 qt_MultiTexCoord0;
 layout(location = 0) out vec4 place;    // -1..1 over the rectangle, along the way it goes in y; cosine and sine of its turn
 layout(location = 1) out vec4 look;     // its shape's column and row in the atlas, the mipmap, how much its lumps show
 layout(location = 2) out vec4 light;    // its colour and how much it covers
+layout(location = 4) out float loose_;  // how far out of focus it is, in its own radii
 layout(location = 3) out vec4 cast_;    // the step toward the light in the atlas; how thin it is seen from the side; how smeared it is
 
 layout(std140, binding = 0) uniform buf {
@@ -35,6 +36,7 @@ layout(std140, binding = 0) uniform buf {
 	float swung;    // time * swing, added up as it changes
 	float shutter;  // seconds a flake's movement is smeared over
 	float grain;    // pixels drawn per logical px
+	float dof;      // depth of field: 0 all sharp, 1 slight
 };
 
 vec4 hash4(vec2 p) {
@@ -105,6 +107,8 @@ void main() {
 	float fat = mix(0.50, 0.12, dry), loose = fat + mix(0.26, 0.34, dry), tuft = loose + mix(0.16, 0.24, dry);
 	float kind = step(fat, k.x) + step(loose, k.x) + step(tuft, k.x);
 	float r = mix(radius.x, radius.y, h.y * h.y) * mix(1.0, 0.8, dry) * (1.0 - 0.28 * gale);      // strong wind breaks the big ones up
+	// Depth of field: the eye is on the middle distance. The nearest are the biggest, and the nearer the softer; the farthest are a touch soft.
+	float unsharp = dof * (layer > 3.5 ? 0.10 + 0.30 * smoothstep(0.0, 0.5, h.y * h.y) : (layer < 1.5 ? 0.30 : 0.0));
 	if (kind > 2.5) r *= 0.42;
 
 	// Its path, worked out where it is now and where it was a moment ago. Nothing pulls it back to a line it came from, or it would be
@@ -139,7 +143,7 @@ void main() {
 	// as the snow gets heavier or lighter, flakes come and go one by one
 	float there = smoothstep(0.0, 0.006, density - h.x * 0.994);
 	vec2 spot = middle;
-	if (there > 0.0) spot += right * corner.x * r + down * corner.y * reach;
+	if (there > 0.0) spot += right * corner.x * r * (1.0 + unsharp) + down * corner.y * (reach + r * unsharp);
 	gl_Position = qt_Matrix * vec4(spot, 0.0, 1.0);
 
 	// It rolls over, slowly and at one rate, as a loose thing in the air does: round in the plane of the screen, and head over heels, so
@@ -148,7 +152,8 @@ void main() {
 	float over = 6.2832 * k.w + (0.35 + 1.1 * m.w) * swung;
 	float narrow = sqrt(1.0 - 0.66 * sin(over) * sin(over));
 	vec2 cs = vec2(cos(spin), sin(spin));
-	place = vec4(corner, cs);
+	place = vec4(corner * vec2(1.0 + unsharp, 1.0 + unsharp * r / reach), cs);
+	loose_ = unsharp;
 	vec2 sun = vec2(0.45 * right.x + 0.89 * right.y, 0.45 * down.x + 0.89 * down.y);      // away from the light, which is above and to the left
 	cast_ = vec4(vec2(sun.x * cs.x + sun.y * cs.y, sun.y * cs.x - sun.x * cs.y) * 0.045, 1.0 / narrow, smear);
 	look = vec4(floor(g.w * 7.999), kind, max(0.0, log2(64.0 / (r * grain)) + mix(soft.x, soft.y, fract(k.w * 7.0))), detail);
