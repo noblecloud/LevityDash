@@ -133,6 +133,7 @@ class Band(Panel, tag='band'):
 		self._frameTimer.timeout.connect(self._frame)
 		self._animation: Optional[QVariantAnimation] = None
 		self._snapshots: dict = {}
+		self._faded: set = set()
 		self._liveGlass: set = set()  # glass cards that move live during a step
 		self._stepCached: list = []  # items given a cache for the length of a step
 		self._swiping = False
@@ -365,6 +366,14 @@ class Band(Panel, tag='band'):
 		for child, slot in placed.items():
 			# a pinned item stands over the ones that slide behind it; one that has slid fully behind is out of sight
 			hidden = child in parked
+			# a pinned glass card is see-through, so a card slipping behind it fades out as it goes
+			cover = 0.0
+			if pinned and child not in self._pinned and not hidden and self._exitsBehind(blockEnd - len(pinned), len(pinned)):
+				cover = max(0.0, min(1.0, (blockEnd - slot) if self.sign > 0 else (slot - (blockEnd - len(pinned) - 1))))
+			if cover or child in self._faded:
+				for target in {self._snapshots.get(child) or child}:
+					target.setOpacity(1.0 - cover)
+				self._faded.discard(child) if not cover else self._faded.add(child)
 			if pinned and child not in self._pinned and not hidden and slot < blockEnd:
 				for target in {child, self._snapshots.get(child)} - {None}:
 					target.stackBefore(self._snapshots.get(top) or top)
