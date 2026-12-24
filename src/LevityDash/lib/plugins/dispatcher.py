@@ -2,7 +2,7 @@ import os
 from collections import defaultdict
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
-from functools import cached_property, partial
+from functools import cached_property, partial, total_ordering
 from typing import Callable, Coroutine, Dict, Iterable, List, Set, Type
 
 from itertools import groupby
@@ -24,15 +24,31 @@ from unitcorn import Measurement, auto as wu_auto
 log = LevityPluginLog.getChild('Dispatcher')
 
 
+@total_ordering
+class _Earlier:
+	"""A name that ranks higher the earlier it sorts, so two sources that tie on priority and `defaultFor` are always chosen
+	in the same order, not by whichever answered first after a start (a stable sort keeps arrival order for ties)."""
+	__slots__ = ('name',)
+
+	def __init__(self, name: str):
+		self.name = name
+
+	def __eq__(self, other):
+		return self.name == other.name
+
+	def __lt__(self, other):
+		return self.name > other.name
+
+
 def _rank(source) -> tuple:
 	"""Sort key for choosing between sources of one key; the larger wins.
 
 	The source's ``priority`` (config ``priority``, else the plugin's ``sourcePriority``) first, so a
 	user-trusted or accurate source beats a weak one; how many keys it claims in ``defaultFor`` only
-	breaks ties. Works for a plugin and for a ``RemoteSource``.
+	breaks ties, then the plugin's name (alphabetical), so the choice never depends on arrival order. Works for a plugin and for a ``RemoteSource``.
 	"""
 	config = source.config
-	return float(getattr(config, 'priority', 0) or 0), len(config.defaultFor)
+	return float(getattr(config, 'priority', 0) or 0), len(config.defaultFor), _Earlier(str(getattr(source, 'name', '')))
 
 
 def _isStale(container) -> bool:
@@ -87,6 +103,7 @@ class MultiSourceContainer(dict):
 		self.waitingForTimeseries = defaultdict(set)
 		self.waitingForTrueRealtime = defaultdict(set)
 		self.waitingForDaily = defaultdict(set)
+		self.rankListeners = []
 		self.preferredSource = preferredSource
 		self.key = key
 
@@ -400,17 +417,29 @@ class MultiSourceContainer(dict):
 					log.verbose(f"Issuing callback for {request.requester!s}", verbosity=2)
 					container.prepare_for_ts_connection(request)
 
+	def onRankChange(self, callback: Callable) -> None:
+		"""Call `callback()` (on the GUI thread) each time a source of this key arrives or has new data, so a consumer that
+		connected to whichever source answered first can move over to the ranked one once that has its series."""
+		if callback not in self.rankListeners:
+			self.rankListeners.append(callback)
+
+	def _notifyRankListeners(self):
+		for callback in tuple(self.rankListeners):
+			singleShotSafe(1, callback)
+
 	def addValue(self, plugin: Plugin, container: Container):
 		self[plugin.name] = container
 		self.relay.listen_to_container(container)
 		clearCacheAttr(self, 'defaultContainer', 'default_source')
 		log.verbose(f'Added {plugin.name} to {self.key}', verbosity=0)
 		self.checkAwaiting(container)
+		self._notifyRankListeners()
 
 	def onUpdates(self, observations: Iterable[Observation]):
 		containers = {obs.source[self.key] for obs in observations}
 		for container in containers:
 			self.checkAwaiting(container)
+		self._notifyRankListeners()
 
 	def toDict(self):
 		state = {'key': str(self.key)}

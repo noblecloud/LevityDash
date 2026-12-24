@@ -55,3 +55,31 @@ def test_realtime_key_is_opened_through_open_value_source(dashboard):
 			sandbox.scene().removeItem(sandbox)
 	finally:
 		installStandIn(saved)
+
+
+def test_a_panel_leaves_the_channel_it_joined_when_its_key_has_changed():
+	"""A live reload that edits a key sets the new key first; the panel must still leave the channel it joined under the old one.
+	(lev 12-24: 'Realtime ... failed to disconnect', and the TODAY sum stayed on its old value.)"""
+	from types import SimpleNamespace
+
+	class K(SimpleNamespace):
+		def __eq__(self, other):
+			return self.name == other.name
+
+	left = []
+
+	class Publisher:
+		def disconnectChannel(self, key, slot):
+			left.append(key)
+			return True
+
+	class Container:
+		source = type('S', (), {'publisher': Publisher()})()
+
+	panel = Realtime.__new__(Realtime)
+	panel.__dict__['_Realtime__connectedContainer'] = Container()
+	panel.__dict__['_Realtime__connectedKey'] = K(name='old')
+	panel.__dict__['_key'] = K(name='new')
+	panel.__dict__['updateSlot'] = None
+	assert Realtime.disconnectRealtime(panel) is True
+	assert left == [K(name='old')]

@@ -36,7 +36,9 @@ schema = {
 	'environment.storm.bearing': {'type': 'bearing', 'sourceUnit': 'º', 'title': 'Nearest Storm Bearing', 'sourceKey': 'nearestStormBearing', 'requires': {'environment.storm.distance': {'gt': 0}}},
 
 	# Precipitation
-	'environment.precipitation': {'sourceUnit': ['mm', '@period']},
+	# Pirate Weather reports every rate in the request's units (SI: mm per hour), whichever endpoint the row is from.
+	# `@period` here read a minutely row as mm per minute (60 times too much) and a daily row as mm per day.
+	'environment.precipitation': {'sourceUnit': ['mm', 'hr']},
 	'environment.precipitation.precipitation': {'type': 'precipitationRate', 'title': 'Precipitation', 'sourceKey': 'precipIntensity'},
 	'environment.precipitation.error': {'type': 'precipitationRate', 'title': 'Precipitation Error', 'sourceKey': 'precipIntensityError'},
 	'environment.precipitation.accumulation': {'type': 'precipitationRate', 'title': 'Precipitation Accumulation', 'sourceKey': 'precipAccumulation', 'timeSeriesOnly': True},

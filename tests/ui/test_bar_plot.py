@@ -172,3 +172,18 @@ def test_an_hourly_series_is_left_to_the_usual_path():
 	times = [3600.0 * k for k in range(10)]
 	assert _hourlyFrom(times, [k * 60 for k in range(10)], [1.0] * 10) is None
 
+
+
+def test_two_sources_rows_at_one_hour_stamp_are_not_taken_for_fine_samples():
+	"""OpenMeteo and PirateWeather both stamp the hour: equal times are not minute-level readings, so those hours stay on the `align` grid."""
+	import numpy as np
+	from LevityDash.lib.ui.frontends.PySide.Modules.Displays.Graph import BarPlot
+
+	class Fake: pass
+	fake = Fake()
+	fake._align = 'end'
+	hours = np.arange(10, 16) * 3600.0
+	times = np.sort(np.concatenate([hours, hours]))
+	values = np.tile([2.0, 4.0], 6)
+	got, (means,) = BarPlot._foldHours(fake, times, values) or (None, (None,))
+	assert got is None  # a plain hourly series: left to the usual path

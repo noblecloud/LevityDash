@@ -109,7 +109,7 @@ items:
     hold: 0
     geometry: {x: 6%, y: 73.9%, width: 6%, height: 5%}
     items:
-    - {type: text, when: 'at(environment.precipitation.showDaily, 1d) > 0', text: x, icon: 'wi:snow', alignment: CenterLeft, color: $text}
+    - {type: text, when: 'at(environment.precipitation.show, 1d) > 0', text: x, icon: 'wi:snow', alignment: CenterLeft, color: $text}
     - {type: text, when: 'at(environment.precipitation.daily, 1d) * 1d > 1mm', text: x, icon: 'wi:rain', alignment: CenterLeft, color: $text}
     - {type: text, when: 'at(environment.clouds.cover.cover, 1d) > 60%', text: x, icon: 'wi:cloudy', alignment: CenterLeft, color: $text}
     - {type: text, text: x, icon: 'wi:day-sunny', alignment: CenterLeft, color: $text}

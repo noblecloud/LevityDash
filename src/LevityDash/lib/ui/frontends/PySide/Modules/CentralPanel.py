@@ -474,6 +474,14 @@ class CentralPanel(Panel, tag="dashboard"):
 		return {'state': state, 'written': written, 'usesPresets': usesPresets, 'sharedVars': sharedVars, 'resolved': deepcopy(state)}
 
 	def _load(self, path: Path | EasyPathFile | None = None, interactive: bool = True, text: str | None = None):
+		"""`_loadNow` with a flag that says the scene is being built (the screenshot port answers 'not ready' meanwhile)."""
+		self.__dict__['loadingDepth'] = self.__dict__.get('loadingDepth', 0) + 1
+		try:
+			return self._loadNow(path, interactive, text)
+		finally:
+			self.__dict__['loadingDepth'] -= 1
+
+	def _loadNow(self, path: Path | EasyPathFile | None = None, interactive: bool = True, text: str | None = None):
 		"""Load a dashboard file.
 
 		`interactive=False` is for a caller that has no user in front of it (the control socket): a missing

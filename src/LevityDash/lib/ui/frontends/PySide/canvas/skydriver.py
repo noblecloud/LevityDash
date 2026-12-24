@@ -64,7 +64,7 @@ from LevityDash.lib.ui.frontends.PySide import cloudgpu
 from .skyclient import SkyServiceClient, hostChoice
 from .skythread import SkyThread, backendChoice
 from .skysource import SkySource, _CLOUD_EPOCH, log
-from .textclearing import clearText, textBoxes
+from .textclearing import clearText, textBoxes, thinCloud
 
 __all__ = ['CloudSkyDriver']
 
@@ -515,7 +515,11 @@ class CloudSkyDriver(SkySource):
 		now = time.monotonic()
 		if self._textBoxes is None or self._framesDone < 6 or now >= self._textAt:
 			self._textBoxes, self._textAt = textBoxes(scene), now + TEXT_EVERY
-		self._textVeil = clearText(scene, image, ground, min(1.0, self.o['cloud-clear-text']), self._textVeil, self._textBoxes)
+		style, strength = self.o.get('cloud-clear-style', 'patch'), min(1.0, self.o['cloud-clear-text'])
+		if style == 'patch':
+			self._textVeil = clearText(scene, image, ground, strength, self._textVeil, self._textBoxes)
+		else:
+			self._textVeil = thinCloud(scene, image, ground, strength, style, self._textVeil, self._textBoxes)
 
 	# -- checking the first pictures ------------------------------------------------------------------------------
 

@@ -1221,6 +1221,7 @@ items:
           radius: 0.5
           width: 0.62
           align: end
+          peak-labels: true
         smooth: false
       min: 0
   - type: text
@@ -1724,7 +1725,7 @@ items:
         tracking: 0.16
         format-hint: HEADING
       - type: realtime.text
-        key: environment.precipitation.rainDaily
+        key: to(sum(environment.precipitation.precipitation, sofar), 'in')
         title: false
         alignment: BottomLeft
         display:
