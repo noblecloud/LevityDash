@@ -2754,6 +2754,9 @@ class FilledPlot(Plot):
 		painter.setPen(Qt.NoPen)
 		painter.setBrush(brush)
 		painter.drawPath(path)
+		if (labels := (extras or {}).get('labels')) is not None:
+			painter.setBrush(extras.get('labelColor') or brush)
+			painter.drawPath(labels)
 		painter.end()
 		return img
 
@@ -2810,6 +2813,85 @@ class BarPlot(BasedPlot):
 	@radius.encode
 	def radius(value: float) -> float:
 		return round(value, 3)
+
+	_peakLabels: Optional[dict] = None
+	_marks: tuple = ()
+	_markOrigin: float = 0.0
+
+	@StateProperty(key='peak-labels', default=None, after=Plot.updateAppearance)
+	def peakLabels(self) -> Optional[dict]:
+		return self._peakLabels
+
+	@peakLabels.setter
+	def peakLabels(self, value: Optional[dict]):
+		self._peakLabels = value
+		self._pathDirty = True
+
+	@peakLabels.decode
+	def peakLabels(value) -> Optional[dict]:
+		"""A small number over each bar that stands out: `true`, or `{size: 3mm, precision: 2, prominence: 0.2, min: 0.15, offset: 0.25, color}`.
+
+		A peak is a bar higher than both sides by `prominence` of the axis, and at least `min` of the axis tall; `precision`
+		is the decimals of the value, in the data's own unit; `offset` is the gap above the bar in sizes.
+		"""
+		if value in (None, False):
+			return None
+		value = {} if value is True else dict(value)
+		return {
+			'size': value.get('size', '3mm'), 'precision': int(value.get('precision', 2)),
+			'prominence': clamp(float(value.get('prominence', 0.2)), 0.01, 1.0), 'min': clamp(float(value.get('min', 0.15)), 0.0, 1.0),
+			'offset': float(value.get('offset', 0.25)), 'color': value.get('color'),
+		}
+
+	@peakLabels.encode
+	def peakLabels(value: Optional[dict]) -> Optional[dict]:
+		return value
+
+	def _renderExtras(self, path: QPainterPath) -> dict:
+		if self._peakLabels is None or not self._marks:
+			return {}
+		config = self._peakLabels
+		size = pinSizePx({'size': config['size']}, getDPI(self.scene().view.screen()))
+		font = QFont(QApplication.font())
+		font.setPixelSize(max(int(round(size)), 1))
+		font.setWeight(QFont.Weight.DemiBold)
+		metrics = QFontMetricsF(font)
+		dx = path.elementAt(0).x - self._markOrigin
+		dy = self.img_padding.height() / 2
+		labels = QPainterPath()
+		for x, y, value in self._marks:
+			text = f"{value:.{config['precision']}f}"
+			labels.addText(QPointF(x + dx - metrics.horizontalAdvance(text) / 2, y + dy - config['offset'] * size - metrics.descent()), font, text)
+		extras = {'labels': labels}
+		if config.get('color'):
+			extras['labelColor'] = Color.decode(config['color']).QColor
+		return extras
+
+	def _labelRoom(self) -> float:
+		"""Pixels kept clear above the tallest bar for its label, so the figure's own space holds it."""
+		if self._peakLabels is None:
+			return 0.0
+		return pinSizePx({'size': self._peakLabels['size']}, getDPI(self.scene().view.screen())) * (1.25 + self._peakLabels['offset'])
+
+	def _findMarks(self, xs: np.ndarray, ys: np.ndarray, base: float, top: float, bottom: float, centre: float, squeeze: float = 1.0) -> tuple:
+		"""`(x, tip y, value)` for each bar that stands out, from the unclipped pixel heights (`squeeze` is how far the bars were shortened)."""
+		config = self._peakLabels
+		if config is None or len(ys) < 1 or bottom <= top:
+			return ()
+		axis = self.figure.dataValueRange
+		span = bottom - top
+		height = base - np.asarray(ys, dtype=float)
+		found, _ = find_peaks(np.concatenate(([0.0], height, [0.0])), prominence=config['prominence'] * span)
+		marks = []
+		for i in found:
+			i -= 1
+			if not 0 <= i < len(xs) or height[i] < config['min'] * span:
+				continue
+			value = axis.min + (bottom - ys[i]) / span * (axis.max - axis.min)
+			if round(value, config['precision']) == 0:
+				continue
+			marks.append((float(xs[i]) + centre, float(base - height[i] * squeeze), float(value)))
+		return tuple(marks)
 
 	@StateProperty(default='center', after=Plot.updateAppearance)
 	def align(self) -> str:
@@ -2899,11 +2981,16 @@ class BarPlot(BasedPlot):
 		# A bar never leaves its figure: rain heavier than the axis reaches stops at the top.
 		edges = [self.figure.figureTransform.map(QPointF(0, share)).y() for share in (0.0, 1.0)]
 		top, bottom = min(edges), max(edges)
-		ys = np.clip(ys, top, bottom)
 		width = max(slot * self._barWidth, 1.0)
 		self._barPixels = width
 		slotLeft = {'center': -slot / 2, 'start': 0.0, 'end': -slot}[align]
 		inset = slotLeft + (slot - width) / 2
+		squeeze = 1.0
+		if self._peakLabels is not None and bottom > top:
+			# the bars give up the room their labels need, so the figure's own space holds them
+			squeeze = max((bottom - top - self._labelRoom()) / (bottom - top), 0.3)
+		self._marks = self._findMarks(xs, ys, base, top, bottom, slotLeft + slot / 2, squeeze)
+		ys = np.clip(base + (ys - base) * squeeze, top, bottom)
 
 		path.moveTo(xs[0] + inset, base)
 		for x, y in zip(xs, ys):
@@ -2922,6 +3009,8 @@ class BarPlot(BasedPlot):
 			path.quadTo(left + width, y, left + width, y - tip * r)
 			path.lineTo(left + width, base)
 			path.closeSubpath()
+		# Qt folds the leading moveTo into the first bar's, so the item is placed from that element.
+		self._markOrigin = float(path.elementAt(0).x) if path.elementCount() else 0.0
 		return path
 
 

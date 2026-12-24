@@ -1221,6 +1221,7 @@ items:
           radius: 0.5
           width: 0.62
           align: end
+          peak-labels: true
         smooth: false
       min: 0
   - type: text
