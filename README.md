@@ -9,7 +9,7 @@
   	A lightweight, desktop native, multi-source dashboard for macOS, Windows and Linux
   </p>
 
-<img alt="Big Sky: a large temperature over a purple evening sky, with tomorrow's temperature line across the lower half" src="docs/_images/examples/big-sky-sunset.webp">
+<img alt="The home board at sunset: clock, temperature and daylight on top, two days of weather with two rooms beside it, and a row of cards" src="docs/_images/examples/home-sunset.webp">
 
 <p align="center">
 	<img alt="Rain or Shine, showing snow" src="docs/_images/examples/rain-or-shine-snow.webp" width="32%">

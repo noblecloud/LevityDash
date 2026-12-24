@@ -30,7 +30,7 @@ SEED = ROOT / 'src' / 'LevityDash' / 'devtools' / 'design-seed'
 FONT = ROOT / 'src' / 'LevityDash' / 'resources' / 'fonts' / 'Nunito' / 'Nunito-Bold.ttf'
 
 NOON = '2026-12-22T13:00:00'
-SUNSET = '2026-12-22T16:50:00'
+SUNSET = '2026-12-22T16:28:00'
 NIGHT = '2026-12-23T22:30:00'
 RAIN = '2026-12-24T13:00:00'
 SNOW = '2026-12-25T20:00:00'
@@ -47,6 +47,7 @@ class Shot:
 	theme: str | None = None
 	scenario: str = 'live-week'
 	width: int | None = None        # width of the saved picture; default is the render's
+	edits: tuple = ()               # (old, new) text changes made to a copy of the file before the render
 
 
 @dataclass
@@ -108,17 +109,23 @@ PICTURES.update({
 })
 
 # larger boards for the gallery: the text looks need sensors, the showcase boards run on made-up data
-for name, time in (('elements', RAIN), ('greenhouse', NIGHT), ('neon-night', NIGHT)):
+for name, time in (('greenhouse', NIGHT), ('neon-night', NIGHT)):
 	PICTURES[f'examples/{name}'] = Shot(f'design-references/dashboards/{name}.levity', size='2880x1800', time=time, width=2000)
+# The home board: the dashboard LevityDash is developed on, straight from the design seed. In a headless render its moon
+# comes out larger than in a window and touches the am/pm, so the pictures draw it a little smaller.
+HOME = '../src/LevityDash/devtools/design-seed/saves/dashboards/default.levity'
+for label, time in (('noon', NOON), ('sunset', SUNSET), ('night', NIGHT), ('rain', RAIN)):
+	PICTURES[f'examples/home-{label}'] = Shot(
+		HOME, size='2880x1800', time=time, width=2000, edits=(('flex: {basis: 58%, grow: 0}', 'flex: {basis: 46%, grow: 0}'),),
+	)
 # pictures that exist already (path relative to docs/), only made smaller
 COPIES = {f'examples/showcase-{name}': f'design-references/showcase/{name}.png' for name in ('grid', 'grow', 'rack', 'tide')}
 
 
 # boards that change with the weather get one picture per moment
 MOMENTS = {
-	'big-sky': {'noon': NOON, 'sunset': SUNSET, 'night': NIGHT, 'rain': RAIN, 'snow': SNOW},
 	'rain-or-shine': {
-		'sun': NOON, 'rain': '2026-12-24T09:00:00', 'wind': '2026-12-23T15:00:00', 'snow': SNOW, 'night': '2026-12-22T22:30:00',
+		'sun': '2026-12-22T14:00:00', 'rain': '2026-12-24T06:30:00', 'wind': '2026-12-23T15:00:00', 'snow': SNOW,
 	},
 	'hallway': {'rain': NIGHT, 'sun': NOON, 'snow': '2026-12-25T14:00:00'},
 }
@@ -158,13 +165,24 @@ def examplePictures() -> dict:
 
 
 def render(shot: Shot, out: Path) -> None:
+	levity = DOCS / shot.levity
+	if shot.edits:
+		text = levity.read_text(encoding='utf-8')
+		for old, new in shot.edits:
+			if old not in text:
+				raise RuntimeError(f'{shot.levity} no longer says {old!r}')
+			text = text.replace(old, new)
+		levity = out.with_name(levity.name)
+		levity.write_text(text, encoding='utf-8')
 	command = [
-		sys.executable, str(RENDER), str(out), '--levity', str(DOCS / shot.levity), '--seed', str(SEED),
+		sys.executable, str(RENDER), str(out), '--levity', str(levity), '--seed', str(SEED),
 		'--scenario', shot.scenario, '--size', shot.size, '--freeze-time', shot.time,
 	]
 	if shot.theme:
 		command += ['--theme', shot.theme]
 	env = {**os.environ, 'TZ': 'America/New_York', 'QT_QPA_PLATFORM': 'offscreen'}
+	# no network, so no live radar: two runs draw the same picture
+	env.update({name: 'http://127.0.0.1:9' for name in ('HTTP_PROXY', 'HTTPS_PROXY', 'http_proxy', 'https_proxy')})
 	env['PYTHONPATH'] = os.pathsep.join(filter(None, [str(ROOT / 'src'), env.get('PYTHONPATH')]))
 	done = subprocess.run(command, env=env, capture_output=True, text=True, timeout=240)
 	log = done.stdout + done.stderr

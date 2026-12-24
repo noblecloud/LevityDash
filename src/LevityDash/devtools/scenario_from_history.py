@@ -147,10 +147,31 @@ def indoorKeys(export: Path, first: datetime, length: int, zone: ZoneInfo, rooms
 	return out
 
 
+def publicSunTimes(first: datetime, length: int, zone: ZoneInfo) -> dict:
+	"""Sunrise and sunset at the seed's public place, by the hour. The forecast's own pair gives away its latitude
+	and longitude to a few miles, so a scenario never carries it."""
+	import ephem
+	here = ephem.Observer()
+	here.lat, here.lon, here.elevation, here.pressure, here.horizon = str(SEED_PLACE[0]), str(SEED_PLACE[1]), 0, 0, '-0:34'
+	rises, sets = [], []
+	for i in range(length):
+		noon = (first + timedelta(hours=i)).replace(hour=12, minute=0, tzinfo=zone)
+		here.date = noon.astimezone(timezone.utc).replace(tzinfo=None)
+		for out, when in (
+			(rises, here.previous_rising(ephem.Sun(), use_center=True)), (sets, here.next_setting(ephem.Sun(), use_center=True)),
+		):
+			stamp = when.datetime().replace(tzinfo=timezone.utc).timestamp()
+			out.append(round(stamp / 60) * 60)
+	return {
+		'environment.light.sunrise': {'unit': 'epoch', 'type': 'datetime', 'series': rises},
+		'environment.light.sunset': {'unit': 'epoch', 'type': 'datetime', 'series': sets},
+	}
+
+
 def sunKeys(first: datetime, length: int, zone: ZoneInfo, sunrise: list, sunset: list) -> dict:
 	"""astronomy.sun.hour / remaining / elevation by the hour; a scenario's keys win over the plugin.
 
-	Remaining follows the forecast's own sunrise and sunset (epoch lists); elevation is the seed's place (a public one).
+	Remaining follows the given sunrise and sunset (epoch lists); elevation is the seed's place (a public one).
 	"""
 	import ephem
 	here = ephem.Observer()
@@ -199,6 +220,7 @@ def main() -> int:
 	codes = keys['environment.condition.weatherCode']['series']
 	keys['environment.condition.condition'] = {'series': list(codes), 'type': 'WeatherCode'}
 	keys['environment.condition.icon'] = {'series': list(codes)}
+	keys.update(publicSunTimes(first, length, zone))
 	keys.update(sunKeys(first, length, zone, keys['environment.light.sunrise']['series'], keys['environment.light.sunset']['series']))
 	keys.update(indoorKeys(export, first, length, zone, [r for r in args.indoor.split(',') if r]))
 	aircraft = yaml.safe_load((SCENARIOS / 'aircraft-near.yaml').read_text())['keys']
@@ -208,7 +230,7 @@ def main() -> int:
 		'# Real days of weather, from one stored OpenMeteo pull (12-24 02:41 UTC) and two indoor sensors. Made by\n'
 		'# devtools/scenario_from_history.py; nothing here names a place, and the aircraft are made up.\n'
 		f'# Covers {first:%Y-%m-%d} to {last:%Y-%m-%d} local, hourly. Render it with --freeze-time inside those days:\n'
-		'#   2026-12-22T13:00:00  bright, clear, cold          2026-12-22T16:50:00  sunset\n'
+		'#   2026-12-22T13:00:00  bright, clear, cold          2026-12-22T16:28:00  sunset\n'
 		'#   2026-12-23T22:30:00  night, cloud arriving        2026-12-24T13:00:00  heavy rain, warm and windy\n'
 		'#   2026-12-25T14:00:00  snow showers, cooling        2026-12-29T12:30:00  clear, frosty\n'
 		'# Indoor sensors repeat one daily rhythm over every day. Values read the series at the app clock.\n'

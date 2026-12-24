@@ -1,145 +1,155 @@
-# Rain or shine: a board that changes its left half with the weather, to show `switch` and `when`.
-# In order: snow, rain today, strong wind, daylight, night. The right half never changes.
-# Screen: 16:10 (made at 1920x1200). Plugins: OpenMeteo and Astronomy, both on in a fresh install.
+# Rain or shine: one card that shows whatever matters about the weather now, built with `switch` and `when`.
+# In order: snow lying, snow falling, rain today, strong wind, daylight, night. Use it alone, or copy the switch into a corner of a board.
+# Screen: 4:3 (made at 1200x900). Plugins: OpenMeteo and Astronomy, both on in a fresh install.
 # Render: render_dashboard.py OUT.png --levity docs/examples/rain-or-shine.levity --seed src/LevityDash/devtools/design-seed
-#           --scenario live-week --freeze-time 2026-12-24T13:00:00 --size 1920x1200 --scale 2
-background: {sky: true, stars: true, star-moon: true}
+#           --scenario live-week --freeze-time 2026-12-24T09:00:00 --size 1200x900
+background: {sky: true, stars: true, star-moon: false}
 theme:
   extends: default
   colors: {soft: '#dfe6f2', ice: '#a8d8ff', rain: '#14d8f0', wind: '#9be22d', sun: '#ffb224', moonlight: '#c9bfff', well: '#ffffff33'}
 # Looks written once. Every state uses the same boxes, so its number lands at the same place and size.
 vars:
-  cap: &cap {type: text, font: Barlow Condensed, weight: SemiBold, tracking: 0.14, alignment: CenterLeft, format-hint: HEADING, matchingGroup: {group: global.cap, matchAll: true}, text-effect: {style: shadow, depth: 0.05, softness: 0.07, strength: 0.4}}
-  line: &line {type: text, font: Nunito, weight: ExtraBold, color: '#ffffff', alignment: CenterLeft, format-hint: A full line saying what the number is, matchingGroup: {group: global.line, matchAll: true}, text-effect: {style: shadow, depth: 0.05, softness: 0.07, strength: 0.4}}
+  head: &head {type: text, margins: 0, font: Nunito, weight: Black, alignment: CenterLeft, format-hint: Snow on the ground, matchingGroup: {group: global.head, matchAll: true}, text-effect: {style: shadow, depth: 0.04, softness: 0.07, strength: 0.35}}
+  cap: &cap {type: text, margins: 0, font: Nunito, weight: ExtraBold, color: $soft, alignment: CenterLeft, format-hint: Humidity, matchingGroup: {group: global.cap, matchAll: true}, text-effect: {style: shadow, depth: 0.04, softness: 0.07, strength: 0.35}}
   hero: &hero {margins: 0, font: Nunito, weight: Black, alignment: CenterLeft, color: '#ffffff', matchingGroup: {group: global.hero, matchAll: true}}
-  side: &side {margins: 0, font: Nunito, weight: ExtraBold, color: '#ffffff', matchingGroup: {group: global.side, matchAll: true}, text-effect: {style: shadow, depth: 0.05, softness: 0.07, strength: 0.4}}
-  big: &big {type: realtime.text, title: false, geometry: {x: 0%, y: 9%, width: 100%, height: 45%}}
-  under: &under {x: 0%, y: 57%, width: 100%, height: 7%}
-  top: &top {x: 0%, y: 0%, width: 100%, height: 6%}
+  side: &side {margins: 0, font: Nunito, weight: Black, color: '#ffffff', alignment: CenterLeft, matchingGroup: {group: global.side, matchAll: true}, text-effect: {style: shadow, depth: 0.04, softness: 0.07, strength: 0.35}}
+  big: &big {type: realtime.text, title: false, geometry: {x: 0%, y: 12%, width: 65%, height: 43%}}
+  top: &top {x: 0%, y: 0%, width: 100%, height: 9%}
+  graph: &graph {x: -5.5%, y: 62%, width: 111%, height: 45%}
+  hours: &hours {dayLabels: {enabled: false}, hourLabels: {enabled: true, position: bottom, height: 17%}, lines: {enabled: false}}
 items:
-# The weather half: the first child whose `when:` holds is shown, the last one has none
+# The first child whose `when:` holds is shown; the last one has none
 - type: switch
   hold: 2m
   fade: 0.8s
-  geometry: {x: 3.5%, y: 6%, width: 49%, height: 89%}
+  geometry: {x: 5%, y: 6%, width: 90%, height: 88%}
   items:
   # Snow lying: how deep it is, and whether the next hours will melt it
   - type: group
     when: environment.precipitation.snowDepth > 0
     items:
-    - {<<: *cap, text: SNOW, color: $ice, geometry: *top}
-    - {<<: *big, key: 'to(environment.precipitation.snowDepth, inch)', display: {precision: 1, unitPosition: hidden, format-hint: '8.88', valueLabel: {<<: *hero, text-effect: {style: snow, cap: 0.7, crumbs: 0.35, sparkle: 0.7, blue: 0.7}}}}
-    - {<<: *line, text: inches lying on the ground, geometry: *under}
-    - {<<: *cap, text: THE NEXT 12 HOURS, color: $soft, geometry: {x: 0%, y: 69%, width: 100%, height: 6%}}
+    - {<<: *head, text: 'Inches of snow', color: $ice, geometry: *top}
     - type: mini-graph
-      geometry: {x: 0%, y: 77%, width: 100%, height: 23%}
+      geometry: *graph
       timeframe: {hours: 12, offset: {hours: 0}, lookback: {hours: 2}, whole-hours: true}
-      annotations: {dayLabels: {enabled: false}, hourLabels: {enabled: true, position: bottom, height: 18%}, lines: {enabled: false}}
+      annotations: *hours
       indicator: {opacity: 0}
       figures:
-      - figure: thaw
-        margins: {top: 10%, bottom: 26%}
-        environment.temperature.temperature: {plot: {type: plot, color: $ice, weight: 2, fill: {opacity: 0.35, fade: true}}, labels: {enabled: false}}
+      - figure: line
+        margins: {top: 4%, bottom: 20%}
+        environment.temperature.temperature: {plot: {type: plot, color: $ice, weight: 2.5, fill: {opacity: 0.4, fade: true}}, labels: {enabled: false}}
+    - {<<: *big, key: 'to(environment.precipitation.snowDepth, inch)', display: {precision: 1, unit-string: '″', unitPosition: hidden, format-hint: '8.88', valueLabel: {<<: *hero, text-effect: {style: snow, cap: 0.7, crumbs: 0.35, sparkle: 0.7, blue: 0.7}}}}
+    - {<<: *cap, text: 'Outside', geometry: {x: 70%, y: 10.5%, width: 30%, height: 5.4%}}
+    - {type: realtime.text, key: 'environment.temperature.temperature', title: false, geometry: {x: 70%, y: 16.1%, width: 30%, height: 8.6%}, display: {precision: 0, unit-string: '°', unitPosition: inline, format-hint: 88°, valueLabel: {<<: *side}}}
+    - {<<: *cap, text: 'Feels like', geometry: {x: 70%, y: 28.1%, width: 30%, height: 5.4%}}
+    - {type: realtime.text, key: 'environment.temperature.feelsLike', title: false, geometry: {x: 70%, y: 33.7%, width: 30%, height: 8.6%}, display: {precision: 0, unit-string: '°', unitPosition: inline, format-hint: 88°, valueLabel: {<<: *side, color: $ice}}}
+    - {<<: *cap, text: "Today's low", geometry: {x: 70%, y: 45.7%, width: 30%, height: 5.4%}}
+    - {type: realtime.text, key: 'environment.temperature.low', title: false, geometry: {x: 70%, y: 51.300000000000004%, width: 30%, height: 8.6%}, display: {precision: 0, unit-string: '°', unitPosition: inline, format-hint: 88°, valueLabel: {<<: *side, color: $ice}}}
   # Snow falling but not yet lying: today's total
   - type: group
     when: environment.precipitation.show > 0
     items:
-    - {<<: *cap, text: SNOWING, color: $ice, geometry: *top}
-    - {<<: *big, key: 'to(environment.precipitation.showDaily * 1d, inch)', display: {precision: 1, unitPosition: hidden, format-hint: '8.88', valueLabel: {<<: *hero, text-effect: {style: snow, cap: 0.7, crumbs: 0.35, sparkle: 0.7, blue: 0.7}}}}
-    - {<<: *line, text: inches of snow expected today, geometry: *under}
+    - {<<: *head, text: 'Inches of snow today', color: $ice, geometry: *top}
+    - type: mini-graph
+      geometry: *graph
+      timeframe: {hours: 12, offset: {hours: 0}, lookback: {hours: 2}, whole-hours: true}
+      annotations: *hours
+      indicator: {opacity: 0}
+      figures:
+      - figure: line
+        margins: {top: 4%, bottom: 20%}
+        environment.temperature.temperature: {plot: {type: plot, color: $ice, weight: 2.5, fill: {opacity: 0.4, fade: true}}, labels: {enabled: false}}
+    - {<<: *big, key: 'to(environment.precipitation.showDaily * 1d, inch)', display: {precision: 1, unit-string: '″', unitPosition: hidden, format-hint: '8.88', valueLabel: {<<: *hero, text-effect: {style: snow, cap: 0.7, crumbs: 0.35, sparkle: 0.7, blue: 0.7}}}}
+    - {<<: *cap, text: 'Outside', geometry: {x: 70%, y: 10.5%, width: 30%, height: 5.4%}}
+    - {type: realtime.text, key: 'environment.temperature.temperature', title: false, geometry: {x: 70%, y: 16.1%, width: 30%, height: 8.6%}, display: {precision: 0, unit-string: '°', unitPosition: inline, format-hint: 88°, valueLabel: {<<: *side}}}
+    - {<<: *cap, text: 'Feels like', geometry: {x: 70%, y: 28.1%, width: 30%, height: 5.4%}}
+    - {type: realtime.text, key: 'environment.temperature.feelsLike', title: false, geometry: {x: 70%, y: 33.7%, width: 30%, height: 8.6%}, display: {precision: 0, unit-string: '°', unitPosition: inline, format-hint: 88°, valueLabel: {<<: *side, color: $ice}}}
+    - {<<: *cap, text: 'Wind', geometry: {x: 70%, y: 45.7%, width: 30%, height: 5.4%}}
+    - {type: realtime.text, key: 'environment.wind.speed.speed', title: false, geometry: {x: 70%, y: 51.300000000000004%, width: 30%, height: 8.6%}, display: {precision: 0, unitPosition: hidden, format-hint: '88', valueLabel: {<<: *side}}}
   # Rain now, or more than a trace since midnight: the total over the rain bars
   - type: group
     when: environment.precipitation.precipitation > 0.01 inch/hr or sum(environment.precipitation.precipitation, sofar) > 0.01 inch
     items:
-    - {<<: *cap, text: RAIN, color: $rain, geometry: *top}
-    - {<<: *big, key: 'to(sum(environment.precipitation.precipitation, sofar), inch)', display: {precision: 2, unitPosition: hidden, format-hint: '8.88', valueLabel: {<<: *hero, text-effect: {style: water, droplets: 0.55, body: 0.8}}}}
-    - {<<: *line, text: inches since midnight, geometry: *under}
-    - {<<: *cap, text: NOW, color: $soft, geometry: {x: 66%, y: 57%, width: 16%, height: 6%}}
-    - {type: realtime.text, key: 'to(environment.precipitation.precipitation * 1h, inch)', title: false, geometry: {x: 80%, y: 57%, width: 20%, height: 7%}, display: {precision: 2, unitPosition: hidden, format-hint: '0.00', valueLabel: {<<: *side, color: $rain, alignment: CenterRight}}}
-    - {<<: *cap, text: 'RAIN RATE, LAST 12 HOURS', color: $soft, geometry: {x: 0%, y: 69%, width: 100%, height: 6%}}
+    - {<<: *head, text: 'Inches of rain today', color: $rain, geometry: *top}
     - type: mini-graph
-      geometry: {x: 0%, y: 77%, width: 100%, height: 23%}
+      geometry: *graph
       timeframe: {hours: 12, offset: {hours: -12}, lookback: {hours: 14}, whole-hours: true}
-      annotations: {dayLabels: {enabled: false}, hourLabels: {enabled: false}, lines: {enabled: false}}
+      annotations: *hours
       indicator: {opacity: 0}
       figures:
-      - figure: rain
+      - figure: line
+        margins: {top: 4%, bottom: 20%}
         min: 0
         max: 0.4
-        environment.precipitation.precipitation: {plot: {type: bar, color: $rain, width: 0.75, radius: 0.3}}
-  # A strong wind: the gust, and where it comes from on a compass
+        environment.precipitation.precipitation: {plot: {type: bar, color: $rain, width: 0.75, radius: 0.3}, labels: {enabled: false}}
+    - {<<: *big, key: 'to(sum(environment.precipitation.precipitation, sofar), inch)', display: {precision: 2, unitPosition: hidden, format-hint: '8.88', valueLabel: {<<: *hero, text-effect: {style: water, droplets: 0.55, body: 0.8}}}}
+    - {<<: *cap, text: 'This hour', geometry: {x: 70%, y: 10.5%, width: 30%, height: 5.4%}}
+    - {type: realtime.text, key: 'to(environment.precipitation.precipitation * 1h, inch)', title: false, geometry: {x: 70%, y: 16.1%, width: 30%, height: 8.6%}, display: {precision: 2, unitPosition: hidden, format-hint: '0.00', valueLabel: {<<: *side, color: $rain}}}
+    - {<<: *cap, text: 'Outside', geometry: {x: 70%, y: 28.1%, width: 30%, height: 5.4%}}
+    - {type: realtime.text, key: 'environment.temperature.temperature', title: false, geometry: {x: 70%, y: 33.7%, width: 30%, height: 8.6%}, display: {precision: 0, unit-string: '°', unitPosition: inline, format-hint: 88°, valueLabel: {<<: *side}}}
+    - {<<: *cap, text: 'Humidity', geometry: {x: 70%, y: 45.7%, width: 30%, height: 5.4%}}
+    - {type: realtime.text, key: 'environment.humidity.humidity', title: false, geometry: {x: 70%, y: 51.300000000000004%, width: 30%, height: 8.6%}, display: {precision: 0, unit-string: '%', unitPosition: inline, format-hint: '88%', valueLabel: {<<: *side}}}
+  # A strong wind: the gust, where it comes from, and the last twelve hours
   - type: group
     when: environment.wind.speed.gust > 25 mph
     items:
-    - {<<: *cap, text: WIND, color: $wind, geometry: *top}
-    - {<<: *big, key: environment.wind.speed.gust, display: {precision: 0, unitPosition: hidden, format-hint: '8.88', valueLabel: {<<: *hero, text-effect: {style: wind, speed: 0.55, body: 0.85, density: 0.5}}}}
-    - {<<: *line, text: miles an hour in the gusts, geometry: *under}
-    - type: realtime.gauge
-      key: environment.wind.direction.direction
-      title: false
-      geometry: {x: 0%, y: 68%, width: 40%, height: 32%}
-      display:
-        radius: 96%
-        arc: {start-angle: 0, end-angle: 360, weight: 2%, color: $well}
-        range: {min: 0, max: 360, wrap: true}
-        major: {interval: 90, length: 8%, width: 4px, color: '#ffffff', labels: {position: inside, offset: 12%, height: 17%, rotate: false, text: compass}}
-        minor: {interval: 22.5, length: 50%, width: 2px, color: '#ffffff66'}
-        micro: {enabled: false}
-        needle: {type: triangle, length: 22%, width: 17%, color: $wind}
-        value-label: {visible: false}
-        unit-label: {visible: false}
-    - {<<: *cap, text: FROM THE, color: $soft, geometry: {x: 48%, y: 72%, width: 40%, height: 6%}}
-    - {type: realtime.text, key: environment.wind.direction.direction, title: false, geometry: {x: 48%, y: 79%, width: 40%, height: 17%}, display: {valueLabel: {<<: *side, color: $wind, alignment: CenterLeft}}}
-  # Daylight: how long until the sun sets, and where the day has got to
+    - {<<: *head, text: 'Gusts, miles an hour', color: $wind, geometry: *top}
+    - type: mini-graph
+      geometry: *graph
+      timeframe: {hours: 12, offset: {hours: -12}, lookback: {hours: 14}, whole-hours: true}
+      annotations: *hours
+      indicator: {opacity: 0}
+      figures:
+      - figure: line
+        margins: {top: 4%, bottom: 20%}
+        min: 0
+        environment.wind.speed.gust: {plot: {type: plot, color: $wind, weight: 2.5, fill: {opacity: 0.4, fade: true}}, labels: {enabled: false}}
+    - {<<: *big, key: 'environment.wind.speed.gust', display: {precision: 0, unitPosition: hidden, format-hint: '8.88', valueLabel: {<<: *hero, text-effect: {style: wind, speed: 0.55, body: 0.85, density: 0.5}}}}
+    - {<<: *cap, text: 'From the', geometry: {x: 70%, y: 10.5%, width: 30%, height: 5.4%}}
+    - {type: realtime.text, key: 'environment.wind.direction.direction', title: false, geometry: {x: 70%, y: 16.1%, width: 30%, height: 8.6%}, display: {format-hint: SSW, valueLabel: {<<: *side, color: $wind}}}
+    - {<<: *cap, text: 'Steady', geometry: {x: 70%, y: 28.1%, width: 30%, height: 5.4%}}
+    - {type: realtime.text, key: 'environment.wind.speed.speed', title: false, geometry: {x: 70%, y: 33.7%, width: 30%, height: 8.6%}, display: {precision: 0, unitPosition: hidden, format-hint: '88', valueLabel: {<<: *side}}}
+    - {<<: *cap, text: "Today's peak", geometry: {x: 70%, y: 45.7%, width: 30%, height: 5.4%}}
+    - {type: realtime.text, key: 'environment.wind.speed.gustMax', title: false, geometry: {x: 70%, y: 51.300000000000004%, width: 30%, height: 8.6%}, display: {precision: 0, unitPosition: hidden, format-hint: '88', valueLabel: {<<: *side}}}
+  # Daylight: how long until the sun sets, over the light of the day
   - type: group
     when: astronomy.sun.remaining > 0
     items:
-    - {<<: *cap, text: DAYLIGHT, color: $sun, geometry: *top}
-    - {<<: *big, key: astronomy.sun.remaining / 60, display: {precision: 1, unitPosition: hidden, format-hint: '8.88', valueLabel: {<<: *hero, color: $sun, text-effect: {style: shadow, depth: 0.03, softness: 0.06, strength: 0.3}}}}
-    - {<<: *line, text: hours of light left, geometry: *under}
-    - {type: realtime.bar, key: astronomy.sun.hour, title: false, geometry: {x: 0%, y: 68%, width: 100%, height: 13%}, display: {range: {min: 0, max: 24}, track: {weight: 30%, color: $well}, fill: {weight: 30%, color: $sun}, value-label: {visible: false}}}
-    - {<<: *cap, text: SUNRISE, color: $soft, geometry: {x: 0%, y: 84%, width: 30%, height: 6%}}
-    - {<<: *cap, text: SUNSET, color: $soft, geometry: {x: 36%, y: 84%, width: 30%, height: 6%}}
-    - {type: realtime.text, key: environment.light.sunrise, title: false, geometry: {x: 0%, y: 91%, width: 30%, height: 9%}, display: {format: '%-I:%M', valueLabel: {<<: *side, alignment: CenterLeft}}}
-    - {type: realtime.text, key: environment.light.sunset, title: false, geometry: {x: 36%, y: 91%, width: 30%, height: 9%}, display: {format: '%-I:%M', valueLabel: {<<: *side, color: $sun, alignment: CenterLeft}}}
+    - {<<: *head, text: 'Hours of light left', color: $sun, geometry: *top}
+    - type: mini-graph
+      geometry: *graph
+      timeframe: {hours: 24, offset: {hours: -12}, lookback: {hours: 14}, whole-hours: true}
+      annotations: *hours
+      indicator: {color: '#ffffff', opacity: 0.8}
+      figures:
+      - figure: line
+        margins: {top: 4%, bottom: 20%}
+        min: 0
+        environment.light.irradiance.irradiance: {plot: {type: plot, color: $sun, weight: 2.5, fill: {opacity: 0.4, fade: true}}, labels: {enabled: false}}
+    - {<<: *big, key: 'astronomy.sun.remaining / 60', display: {precision: 1, unitPosition: hidden, format-hint: '8.88', valueLabel: {<<: *hero, color: $sun, text-effect: {style: shadow, depth: 0.03, softness: 0.06, strength: 0.3}}}}
+    - {<<: *cap, text: 'Sunset', geometry: {x: 70%, y: 10.5%, width: 30%, height: 5.4%}}
+    - {type: realtime.text, key: 'environment.light.sunset', title: false, geometry: {x: 70%, y: 16.1%, width: 30%, height: 8.6%}, display: {format: '%-I:%M', format-hint: '8:88', valueLabel: {<<: *side, color: $sun}}}
+    - {<<: *cap, text: 'Outside', geometry: {x: 70%, y: 28.1%, width: 30%, height: 5.4%}}
+    - {type: realtime.text, key: 'environment.temperature.temperature', title: false, geometry: {x: 70%, y: 33.7%, width: 30%, height: 8.6%}, display: {precision: 0, unit-string: '°', unitPosition: inline, format-hint: 88°, valueLabel: {<<: *side}}}
+    - {<<: *cap, text: 'High today', geometry: {x: 70%, y: 45.7%, width: 30%, height: 5.4%}}
+    - {type: realtime.text, key: 'environment.temperature.high', title: false, geometry: {x: 70%, y: 51.300000000000004%, width: 30%, height: 8.6%}, display: {precision: 0, unit-string: '°', unitPosition: inline, format-hint: 88°, valueLabel: {<<: *side}}}
   # Night: how cold it gets, over the next twelve hours
   - type: group
     items:
-    - {<<: *cap, text: TONIGHT, color: $moonlight, geometry: *top}
-    - {<<: *big, key: 'min(at(environment.temperature.temperature, 2h), at(environment.temperature.temperature, 4h), at(environment.temperature.temperature, 6h), at(environment.temperature.temperature, 8h), at(environment.temperature.temperature, 10h))', display: {precision: 0, unit-string: '°', unitPosition: inline, format-hint: '8.88', valueLabel: {<<: *hero, color: $moonlight, text-effect: {style: shadow, depth: 0.03, softness: 0.06, strength: 0.3}}}}
-    - {<<: *line, text: the coldest in the next ten hours, geometry: *under}
-    - {<<: *cap, text: THE NEXT 12 HOURS, color: $soft, geometry: {x: 0%, y: 69%, width: 100%, height: 6%}}
+    - {<<: *head, text: 'The coldest tonight', color: $moonlight, geometry: *top}
     - type: mini-graph
-      geometry: {x: 0%, y: 77%, width: 100%, height: 23%}
+      geometry: *graph
       timeframe: {hours: 12, offset: {hours: 0}, lookback: {hours: 2}, whole-hours: true}
-      annotations: {dayLabels: {enabled: false}, hourLabels: {enabled: true, position: bottom, height: 18%}, lines: {enabled: false}}
+      annotations: *hours
       indicator: {opacity: 0}
       figures:
-      - figure: night
-        margins: {top: 10%, bottom: 26%}
-        environment.temperature.temperature: {plot: {type: plot, color: $moonlight, weight: 2, fill: {opacity: 0.35, fade: true}}, labels: {enabled: false}}
-# The other half: the time
-- {type: text, text: ' ', geometry: {x: 56%, y: 6%, width: 0.15%, height: 89%}, border: {enabled: true, weight: 0, fill: $well}}
-- type: clock
-  geometry: {x: 60%, y: 6%, width: 36.5%, height: 24%}
-  items:
-  - {format: '%A, %B %-d', font: Barlow Condensed, weight: SemiBold, color: $soft, alignment: CenterLeft, margins: 0, geometry: {x: 0%, y: 2%, width: 100%, height: 19%}}
-  - {format: '%-I:%M', font: Allo Variable, font-axes: {wght: 850, ROND: 100}, color: '#ffffff', alignment: CenterLeft, margins: 0, format-hint: '00:00', geometry: {x: 0%, y: 26%, width: 100%, height: 74%}}
-# Outside now, with today's high and low
-- {<<: *cap, text: OUTSIDE, color: $soft, geometry: {x: 60%, y: 36%, width: 20%, height: 5.3%}}
-- {type: realtime.text, key: environment.temperature.temperature, title: false, geometry: {x: 60%, y: 42.5%, width: 22%, height: 20%}, display: {precision: 0, unit-string: '°', unitPosition: inline, format-hint: 100°, valueLabel: {<<: *hero, matchingGroup: {group: global.now, matchAll: true}, text-effect: {style: shadow, depth: 0.03, softness: 0.06, strength: 0.3}}}}
-- {<<: *cap, text: HIGH, color: $soft, geometry: {x: 83%, y: 44%, width: 6%, height: 5.3%}}
-- {<<: *cap, text: LOW, color: $soft, geometry: {x: 83%, y: 54%, width: 6%, height: 5.3%}}
-- {type: realtime.text, key: environment.temperature.high, title: false, geometry: {x: 89%, y: 43%, width: 7.5%, height: 7.5%}, display: {precision: 0, unit-string: '°', unitPosition: inline, format-hint: 100°, valueLabel: {<<: *side, color: $sun, alignment: CenterRight}}}
-- {type: realtime.text, key: environment.temperature.low, title: false, geometry: {x: 89%, y: 53%, width: 7.5%, height: 7.5%}, display: {precision: 0, unit-string: '°', unitPosition: inline, format-hint: 100°, valueLabel: {<<: *side, color: $rain, alignment: CenterRight}}}
-# The next day of temperature
-- {<<: *cap, text: NEXT 24 HOURS, color: $soft, geometry: {x: 60%, y: 69%, width: 36.5%, height: 5.3%}}
-- type: mini-graph
-  geometry: {x: 60%, y: 75%, width: 36.5%, height: 20%}
-  timeframe: {hours: 25, offset: {hours: 0}, lookback: {hours: 2}, whole-hours: true}
-  annotations: {dayLabels: {enabled: false}, hourLabels: {enabled: true, position: bottom, height: 18%}, lines: {enabled: false}}
-  indicator: {opacity: 0}
-  figures:
-  - figure: temperature
-    margins: {top: 14%, bottom: 26%}
-    environment.temperature.temperature: {plot: {type: plot, gradient: TemperatureGradient, weight: 2, fill: {opacity: 0.35, fade: true}}, labels: {enabled: false}}
+      - figure: line
+        margins: {top: 4%, bottom: 20%}
+        environment.temperature.temperature: {plot: {type: plot, color: $moonlight, weight: 2.5, fill: {opacity: 0.4, fade: true}}, labels: {enabled: false}}
+    - {<<: *big, key: 'min(at(environment.temperature.temperature, 2h), at(environment.temperature.temperature, 4h), at(environment.temperature.temperature, 6h), at(environment.temperature.temperature, 8h), at(environment.temperature.temperature, 10h))', display: {precision: 0, unit-string: '°', unitPosition: inline, format-hint: '8.88', valueLabel: {<<: *hero, color: $moonlight, text-effect: {style: shadow, depth: 0.03, softness: 0.06, strength: 0.3}}}}
+    - {<<: *cap, text: 'Outside now', geometry: {x: 70%, y: 10.5%, width: 30%, height: 5.4%}}
+    - {type: realtime.text, key: 'environment.temperature.temperature', title: false, geometry: {x: 70%, y: 16.1%, width: 30%, height: 8.6%}, display: {precision: 0, unit-string: '°', unitPosition: inline, format-hint: 88°, valueLabel: {<<: *side}}}
+    - {<<: *cap, text: 'Feels like', geometry: {x: 70%, y: 28.1%, width: 30%, height: 5.4%}}
+    - {type: realtime.text, key: 'environment.temperature.feelsLike', title: false, geometry: {x: 70%, y: 33.7%, width: 30%, height: 8.6%}, display: {precision: 0, unit-string: '°', unitPosition: inline, format-hint: 88°, valueLabel: {<<: *side}}}
+    - {<<: *cap, text: 'Sunrise', geometry: {x: 70%, y: 45.7%, width: 30%, height: 5.4%}}
+    - {type: realtime.text, key: 'environment.light.sunrise', title: false, geometry: {x: 70%, y: 51.300000000000004%, width: 30%, height: 8.6%}, display: {format: '%-I:%M', format-hint: '8:88', valueLabel: {<<: *side, color: $sun}}}
