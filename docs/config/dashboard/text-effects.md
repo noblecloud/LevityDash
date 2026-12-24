@@ -82,6 +82,99 @@ Grouped as the lab groups them, in the order the picture is built. Every size is
 
 Every size is a share of the text's height, never pixels, so a label looks the same at any size. A size written in pixels is rejected. The property cascades through `shared:` like any label property.
 
+## Looks
+
+A look draws the letters as something else. It is one still picture made from their outline, and it replaces the plain letters.
+
+| Look | The letters are |
+|---|---|
+| `cloud` | Puffs of cloud. |
+| `water` | Water, with drops around it. |
+| `neon` | Bent neon tube, glowing. |
+| `moss` | Grown over with moss. |
+| `snow` | Heaped with snow. |
+| `wind` | Blown into streaks. |
+
+```yaml
+- type: text
+  text: 72°
+  text-effect: {style: cloud, puff: 0.4, light: sun}
+```
+
+`text-effect: cloud` takes every default. Besides `style` and `light` (as for the other styles), a look takes only its own settings, which are listed below (`SETTINGS` in `src/LevityDash/lib/ui/textlooks/<name>.py`); `depth`, `color`, `strength` and the rest of the keys above do not apply unless a look lists one of the same name. Settings are fixed values and cannot be bound to data. A `shadow` stacked with a look (`[shadow, cloud]`) is the shadow of the plain letters.
+
+Pictures are made off the screen's thread: the plain letters show until the first one is ready, and after a value changes the old picture stays up until the new one is. A look does not change the size the text is fitted at, so it may spill a little past its box.
+
+### Settings of each look
+
+**`cloud`**
+
+| Setting | Default | Range | |
+|---|---|---|---|
+| `puff` | 0.7 | 0 to 1 | How far the billows swell |
+| `detail` | 0.6 | 0 to 1 | How much fine lumps break up the big ones |
+| `wisps` | 0.5 | 0 to 1 | Ragged tufts around the rim |
+| `softness` | 0.5 | 0 to 1 | How soft the rim is |
+| `shade` | 0.55 | 0 to 1 | How dark the undersides are |
+| `storm` | 0.0 | 0 to 1 | From fair-weather white to a dark thundercloud base |
+
+**`water`**
+
+| Setting | Default | Range | |
+|---|---|---|---|
+| `droplets` | 0.5 | 0 to 1 | How many separate drops lie around the letters |
+| `body` | 0.5 | 0 to 1 | How much the middle of the water shows |
+| `gloss` | 0.7 | 0 to 1 | Strength of the glints and the bright rim |
+| `caustic` | 0.7 | 0 to 1 | Strength of the crescent gathered on the far side and the light thrown into the shadow |
+| `tint` | #62a9ea |  | Colour of the water |
+| `wobble` | 0.4 | 0 to 1 | How uneven the outline is |
+
+**`neon`**
+
+| Setting | Default | Range | |
+|---|---|---|---|
+| `colour` | unset |  | The gas, '#rrggbb'; empty takes the ink, or cyan for white ink |
+| `tube` | 0.042 | 0.02 to 0.07 | Radius of the tube, a share of the height |
+| `glow` | 0.55 | 0 to 1 | Strength of the light on the wall |
+| `reach` | 0.42 | 0.1 to 0.45 | How far that light falls, a share of the height |
+| `flicker` | 0.0 | 0 to 1 | How unevenly the tube burns |
+| `ends` | 1.0 | 0 to 1 | Blacked-out electrode ends |
+
+**`moss`**
+
+| Setting | Default | Range | |
+|---|---|---|---|
+| `wet` | 0.7 | 0 to 1 | Dry, pale and curled (0) to lush with beads of dew (1) |
+| `fuzz` | 0.5 | 0 to 1 | Length of the shoots |
+| `spores` | 0.6 | 0 to 1 | How many spore stalks stand on the top edges, up to 12 |
+| `glow` | 0.0 | 0 to 1 | Tiny bioluminescent mushrooms and their light |
+
+**`snow`**
+
+| Setting | Default | Range | |
+|---|---|---|---|
+| `cap` | 0.5 | 0 to 1 | Thickness of the drifted snow on the top edges |
+| `grain` | 0.5 | 0 to 1 | Fine grain where the light grazes |
+| `sparkle` | 0.5 | 0 to 1 | How many single crystals glint |
+| `soft` | 0.6 | 0 to 1 | How wide the rounded shoulders are |
+| `blue` | 0.6 | 0 to 1 | How blue the shadows are |
+| `crumbs` | 0.25 | 0 to 1 | Loose snow fallen along the base |
+
+**`wind`**
+
+| Setting | Default | Range | |
+|---|---|---|---|
+| `speed` | 0.45 | 0 to 1 | How hard it blows: 0 calm and tidy, 1 a gale with long streamers |
+| `angle` | 0.0 | -180 to 180 | Where the wind blows to on screen, degrees anticlockwise from rightward |
+| `density` | 0.5 | 0 to 1 | How many threads |
+| `fine` | 0.5 | 0 to 1 | How fine the threads are: 0 thick yarn, 1 hair |
+| `curl` | 0.35 | 0 to 1 | How turbulent the air is |
+| `body` | 0.6 | 0 to 1 | How solid the letter is beneath the threads |
+
+![The six looks](../../design-references/text-looks.png)
+
+Pictures of a look without the app: `python src/LevityDash/devtools/text_looks.py cloud out.png --vary puff=0.2,0.5,0.8`.
+
 ## The sun
 
 An overcast sky spreads the light: with OpenMeteo's `environment.light.irradiance.direct` and `.diffuse` the share of diffuse light decides it (else `environment.clouds.cover.cover`, once well over half), and shadows grow up to four times softer and fade to almost nothing (`lib/light.overcast`).

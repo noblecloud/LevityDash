@@ -583,6 +583,9 @@ class TextEffectLayer:
 
 	def clear(self, keep: bool = False) -> None:
 		"""Drop the children. With `keep` they stay on screen (as `_stale`) until the picture being made on a worker lands."""
+		if '_lookGeneration' in self.__dict__:
+			from LevityDash.lib.ui.frontends.PySide import lookpicture
+			lookpicture.drop(self)
 		self._asyncGeneration = getattr(self, '_asyncGeneration', 0) + 1  # a picture still being made for the old look is dropped
 		if keep:
 			self.__dict__.setdefault('_stale', []).extend(self.children)
@@ -655,6 +658,9 @@ class TextEffectLayer:
 		elif getattr(self.item, '_thermalAxes', None) is not None and self._thermalAxesSet(None):
 			return
 		effect, item = self.effect, self.item
+		if effect is not None and effect.isLook and isValid(item) and not item.path().isEmpty():
+			self._rebuildLook()
+			return
 		# A still goo is made on a worker when a change animation covers it, or the host asks (the lab, so a slider
 		# never freezes the window); the old picture stays up until the new one lands.
 		lazy = (effect is not None and effect.style == 'goo' and not effect.wobble and effect.hover <= 0 and ASYNC_GOO
@@ -695,6 +701,27 @@ class TextEffectLayer:
 		if dots is not None:
 			self._build_orbit(path, dots, h)
 		self._built = self._lookKey(light)
+
+	def _rebuildLook(self) -> None:
+		"""A look (`lib/ui/textlooks`) is a picture made on a worker (`lookpicture.py`): the one already up stays until
+		the new one lands, so only what another style left behind is cleared here."""
+		from LevityDash.lib.ui.frontends.PySide import lookpicture
+		picture = self.__dict__.get('_lookItem')
+		self._asyncGeneration = getattr(self, '_asyncGeneration', 0) + 1
+		self._disposeAll([c for c in self.children if c is not picture])
+		self._disposeStale()
+		self.children = [] if picture is None else [picture]
+		self._built = self._wobble = self._hover = None
+		_wobblers.discard(self)
+		self.stopOrbit()
+		if (orbit := self.__dict__.pop('_orbit', None)) is not None:
+			orbit.timer.stop()
+		if self.effect.usesSun:
+			_layers.add(self)
+			_ensureTimer()
+		else:
+			_layers.discard(self)
+		lookpicture.request(self)
 
 	def _buildThermalSolid(self, path: QPainterPath, h: float) -> None:
 		"""A goo that has gone cold is cut ice: the letters as one picture (`thermal_overlay.ice`): the ice gradient across
@@ -1776,6 +1803,12 @@ class TextEffectLayer:
 		light has turned enough to see."""
 		effect, item = self.effect, self.item
 		if effect is None or not isValid(item):
+			return
+		if effect.isLook:
+			from LevityDash.lib.ui.frontends.PySide import lookpicture
+			asked = self.__dict__.get('_lookAsked')
+			if asked is None or lookpicture.lightKey(self) != asked[0]:
+				self.rebuild()
 			return
 		light = self._stackLight()
 		key, built = self._lookKey(light), self._built

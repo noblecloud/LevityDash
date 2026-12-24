@@ -294,7 +294,16 @@ def boot(
 	app.main_window.view._refitAllText()
 	pump(app, 0.3)
 	settleGraphs(app, LevityDashboard)
+	settleLooks(app)
 	return app, LevityDashboard
+
+
+def settleLooks(app, timeout: float = 60.0) -> None:
+	"""Wait for the text looks (`text-effect: cloud`...), which are made on a worker: a capture before they land shows
+	plain letters. Nothing to do when no dashboard has used one."""
+	looks = sys.modules.get('LevityDash.lib.ui.frontends.PySide.lookpicture')
+	if looks is not None and not looks.wait(app, timeout):
+		print(f'text looks still not made after {timeout:g} s', file=sys.stderr)
 
 
 def settleGraphs(app, dashboard, timeout: float = 10.0) -> None:

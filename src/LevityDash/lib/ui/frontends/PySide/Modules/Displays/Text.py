@@ -635,6 +635,9 @@ class Text(QGraphicsPathItem):
 	#: this ink, so no sharp letter can show beside or through a soft goo edge.
 	_gooInk = False
 	_effectInk = None
+	#: The same for a look (`cloud`, `water`...), but only while its picture is up: it is made on a worker, and the
+	#: plain letters show until then (`frontends/PySide/lookpicture.py`).
+	_lookInk = False
 
 	def setTextEffect(self, effect):
 		"""Lit looks for the letters (a sun-cast shadow, emboss, bevel, extrude, goo; a tuple stacks them), or `None`."""
@@ -748,14 +751,18 @@ class Text(QGraphicsPathItem):
 			pen.setCosmetic(True)
 			pen.setJoinStyle(Qt.RoundJoin)
 			fill = brush if outline.get('fill', False) else QBrush(Qt.NoBrush)
-		if self._gooInk:
+		if self._gooInk or self._lookInk:
 			self._effectInk = fill.color() if fill.style() != Qt.BrushStyle.NoBrush else pen.color()
 			self.setPen(QPen(Qt.NoPen))
 			self.setBrush(QBrush(Qt.NoBrush))
-			return
-		self._effectInk = None
-		self.setPen(pen)
-		self.setBrush(fill)
+		else:
+			self._effectInk = None
+			self.setPen(pen)
+			self.setBrush(fill)
+		if any(layer.effect is not None and layer.effect.isLook for layer in self._effectLayers):
+			from LevityDash.lib.ui.frontends.PySide import lookpicture
+			for layer in self._effectLayers:
+				lookpicture.inkChanged(layer)
 
 	def setTabular(self, value: bool):
 		self._tabular = bool(value)

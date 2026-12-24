@@ -1361,7 +1361,9 @@ class ChangeAnimator:
 	def capture(item, text: str, transform: Optional[QTransform] = None) -> Before:
 		"""`transform` is the one the text was last shown with; the item's own may already be reset for a rebuild."""
 		transform = QTransform(transform if transform is not None else item.transform())
-		return Before(QPainterPath(item.path()), transform, QBrush(item.brush()), QPen(item.pen()), text)
+		# under a look the item paints nothing itself: the letters that leave are drawn plain, in the colour it kept
+		brush = QBrush(item._effectInk) if getattr(item, '_lookInk', False) else QBrush(item.brush())
+		return Before(QPainterPath(item.path()), transform, brush, QPen(item.pen()), text)
 
 	def plan(self, spec: ChangeSpec) -> str:
 		"""The liquid the next change will use: for `shuffle`, one picked now (never the one before) and kept for
