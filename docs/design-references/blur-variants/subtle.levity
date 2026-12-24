@@ -238,6 +238,7 @@ items:
     beam: null
     text-effect: {style: readable}
   - text: BEDROOM
+    when: 'indoor.temperature.temperature#bedroom > 0°F'
     name: bedroom
     alignment: BottomLeft
     color: $series-2
@@ -253,6 +254,7 @@ items:
     beam: null
     text-effect: {style: readable}
   - text: HUMIDITY
+    when: 'indoor.temperature.temperature#bedroom > 0°F'
     alignment: BottomLeft
     color: $faint
     font: Barlow Condensed
@@ -267,6 +269,7 @@ items:
     beam: null
     text-effect: {style: readable}
   - text: DEW POINT
+    when: 'indoor.temperature.temperature#bedroom > 0°F'
     alignment: BottomLeft
     color: $faint
     font: Barlow Condensed
@@ -281,6 +284,7 @@ items:
     beam: null
     text-effect: {style: readable}
   - text: TERRARIUM
+    when: 'indoor.temperature.temperature#terrarium > 0°F'
     name: terrarium
     alignment: BottomLeft
     color: $good
@@ -296,6 +300,7 @@ items:
     beam: null
     text-effect: {style: readable}
   - text: HUMIDITY
+    when: 'indoor.temperature.temperature#terrarium > 0°F'
     alignment: BottomLeft
     color: $faint
     font: Barlow Condensed
@@ -310,6 +315,7 @@ items:
     beam: null
     text-effect: {style: readable}
   - text: DEW POINT
+    when: 'indoor.temperature.temperature#terrarium > 0°F'
     alignment: BottomLeft
     color: $faint
     font: Barlow Condensed
@@ -662,6 +668,7 @@ items:
     type: realtime.text
     beam: null
   - key: indoor.battery.battery#bedroom
+    when: 'indoor.temperature.temperature#bedroom > 0°F'
     type: realtime.bar
     title: false
     movable: false
@@ -677,6 +684,7 @@ items:
       - {from: 25, color: $faint, opacity: 0}
     beam: null
   - key: indoor.temperature.temperature#bedroom
+    when: 'indoor.temperature.temperature#bedroom > 0°F'
     display:
       valueLabel:
         alignment: Left
@@ -709,6 +717,7 @@ items:
     type: realtime.text
     beam: null
   - key: indoor.humidity.humidity#bedroom
+    when: 'indoor.temperature.temperature#bedroom > 0°F'
     display:
       valueLabel:
         alignment: Left
@@ -730,6 +739,7 @@ items:
     type: realtime.text
     beam: null
   - type: text
+    when: 'indoor.temperature.temperature#bedroom > 0°F'
     text: x
     font: $display
     weight: Medium
@@ -739,6 +749,7 @@ items:
     matchingGroup: {group: global.hlmark, matchAll: true}
     icon: vec:arrow-up
   - key: max(indoor.humidity.humidity#bedroom, 24h)
+    when: 'indoor.temperature.temperature#bedroom > 0°F'
     display:
       valueLabel:
         alignment: Left
@@ -761,6 +772,7 @@ items:
     type: realtime.text
     beam: null
   - key: min(indoor.humidity.humidity#bedroom, 24h)
+    when: 'indoor.temperature.temperature#bedroom > 0°F'
     display:
       valueLabel:
         alignment: Left
@@ -783,6 +795,7 @@ items:
     type: realtime.text
     beam: null
   - key: indoor.temperature.dewpoint#bedroom
+    when: 'indoor.temperature.temperature#bedroom > 0°F'
     display:
       valueLabel:
         alignment: Left
@@ -804,6 +817,7 @@ items:
     type: realtime.text
     beam: null
   - key: max(indoor.temperature.dewpoint#bedroom, 24h)
+    when: 'indoor.temperature.temperature#bedroom > 0°F'
     display:
       valueLabel:
         alignment: Left
@@ -825,6 +839,7 @@ items:
     type: realtime.text
     beam: null
   - key: min(indoor.temperature.dewpoint#bedroom, 24h)
+    when: 'indoor.temperature.temperature#bedroom > 0°F'
     display:
       valueLabel:
         alignment: Left
@@ -846,6 +861,7 @@ items:
     type: realtime.text
     beam: null
   - key: indoor.battery.battery#terrarium
+    when: 'indoor.temperature.temperature#terrarium > 0°F'
     type: realtime.bar
     title: false
     movable: false
@@ -861,6 +877,7 @@ items:
       - {from: 25, color: $faint, opacity: 0}
     beam: null
   - key: indoor.temperature.temperature#terrarium
+    when: 'indoor.temperature.temperature#terrarium > 0°F'
     display:
       valueLabel:
         alignment: Left
@@ -893,6 +910,7 @@ items:
     type: realtime.text
     beam: null
   - key: indoor.humidity.humidity#terrarium
+    when: 'indoor.temperature.temperature#terrarium > 0°F'
     display:
       valueLabel:
         alignment: Left
@@ -914,6 +932,7 @@ items:
     type: realtime.text
     beam: null
   - type: text
+    when: 'indoor.temperature.temperature#terrarium > 0°F'
     text: x
     font: $display
     weight: Medium
@@ -923,6 +942,7 @@ items:
     matchingGroup: {group: global.hlmark, matchAll: true}
     icon: vec:arrow-up
   - key: max(indoor.humidity.humidity#terrarium, 24h)
+    when: 'indoor.temperature.temperature#terrarium > 0°F'
     display:
       valueLabel:
         alignment: Left
@@ -945,6 +965,7 @@ items:
     type: realtime.text
     beam: null
   - key: min(indoor.humidity.humidity#terrarium, 24h)
+    when: 'indoor.temperature.temperature#terrarium > 0°F'
     display:
       valueLabel:
         alignment: Left
@@ -967,6 +988,7 @@ items:
     type: realtime.text
     beam: null
   - key: indoor.temperature.dewpoint#terrarium
+    when: 'indoor.temperature.temperature#terrarium > 0°F'
     display:
       valueLabel:
         alignment: Left
@@ -988,6 +1010,7 @@ items:
     type: realtime.text
     beam: null
   - key: max(indoor.temperature.dewpoint#terrarium, 24h)
+    when: 'indoor.temperature.temperature#terrarium > 0°F'
     display:
       valueLabel:
         alignment: Left
@@ -1009,6 +1032,7 @@ items:
     type: realtime.text
     beam: null
   - key: min(indoor.temperature.dewpoint#terrarium, 24h)
+    when: 'indoor.temperature.temperature#terrarium > 0°F'
     display:
       valueLabel:
         alignment: Left
@@ -1200,6 +1224,7 @@ items:
       min: 0
       max: 0.4
   - type: text
+    when: 'indoor.temperature.temperature#bedroom > 0°F'
     text: x
     font: $display
     weight: Medium
@@ -1209,6 +1234,7 @@ items:
     matchingGroup: {group: global.hlmark, matchAll: true}
     icon: vec:arrow-down
   - type: text
+    when: 'indoor.temperature.temperature#bedroom > 0°F'
     text: x
     font: $display
     weight: Medium
@@ -1218,6 +1244,7 @@ items:
     matchingGroup: {group: global.hlmark, matchAll: true}
     icon: vec:arrow-up
   - type: text
+    when: 'indoor.temperature.temperature#bedroom > 0°F'
     text: x
     font: $display
     weight: Medium
@@ -1227,6 +1254,7 @@ items:
     matchingGroup: {group: global.hlmark, matchAll: true}
     icon: vec:arrow-down
   - type: text
+    when: 'indoor.temperature.temperature#terrarium > 0°F'
     text: x
     font: $display
     weight: Medium
@@ -1236,6 +1264,7 @@ items:
     matchingGroup: {group: global.hlmark, matchAll: true}
     icon: vec:arrow-down
   - type: text
+    when: 'indoor.temperature.temperature#terrarium > 0°F'
     text: x
     font: $display
     weight: Medium
@@ -1245,6 +1274,7 @@ items:
     matchingGroup: {group: global.hlmark, matchAll: true}
     icon: vec:arrow-up
   - type: text
+    when: 'indoor.temperature.temperature#terrarium > 0°F'
     text: x
     font: $display
     weight: Medium
@@ -3443,7 +3473,7 @@ items:
 theme:
   colors:
     moon-shade: {color: '#000000', alpha: 0.2}
-    bad: oklch(0.76 0.16 18)
+    bad: oklch(0.84 0.16 18)
     warn: oklch(0.87 0.155 85)
     good: oklch(0.88 0.17 152)
     info: oklch(0.86 0.105 224)
