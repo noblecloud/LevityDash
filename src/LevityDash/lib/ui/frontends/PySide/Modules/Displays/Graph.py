@@ -1288,6 +1288,10 @@ class PlotTip(QToolTip):
 Effect = TypeVar('Effect', bound=QGraphicsEffect)
 
 
+#: How much smaller than the plot the stacked shadow is blurred (it is grown back with a smooth scale).
+SHADOW_DOWNSCALE = 3
+
+
 class SunShadow(SoftShadow):
 	"""The plot's drop shadow, pointed away from the real sun: three layers (`lib/shadowstack.py`), a tight, a middle and a far
 	one, so the edge stays crisp and the shadow fades out gently. It is built fresh for every bake, so it reads the light as it
@@ -1314,24 +1318,25 @@ class SunShadow(SoftShadow):
 		import numpy as np
 		from LevityDash.lib import shadowstack
 		from LevityDash.lib.ui.raised import _blur
-		source, at = self.sourcePixmap(Qt.CoordinateSystem.DeviceCoordinates)
+		at = QPoint()
+		source = self.sourcePixmap(Qt.CoordinateSystem.DeviceCoordinates, at)
 		if source.isNull():
 			return
 		ratio = painter.worldTransform().m11() or 1.0
 		image = source.toImage().convertToFormat(QImage.Format.Format_ARGB32_Premultiplied)
 		w, h = image.width(), image.height()
-		alpha = np.frombuffer(image.constBits(), np.uint8).reshape(h, image.bytesPerLine())[:, :w * 4].reshape(h, w, 4)[..., 3].astype(np.float32) / 255
+		f = SHADOW_DOWNSCALE
+		alpha = np.frombuffer(image.constBits(), np.uint8).reshape(h, image.bytesPerLine())[:, :w * 4].reshape(h, w, 4)[..., 3]
 		blur = self.blurRadius() * ratio / 2          # the box blur's radius; Qt's blurRadius is about twice that
 		opacity = self.color().alphaF()
-		total = None
-		for layer in shadowstack.LAYERS:
-			dx, dy = self.direction
-			shifted = np.roll(alpha, (round(dy * self.far * layer.scale * ratio), round(dx * self.far * layer.scale * ratio)), axis=(0, 1))
-			soft = np.clip(_blur(shifted, max(1.0, blur * layer.scale)), 0, 1) * layer.weight
-			total = soft if total is None else total + soft
-		rgba = np.zeros((h, w, 4), np.uint8)
+		dx, dy = self.direction
+		# blurred at a third of the size, then grown back by Qt's smooth scaler (numpy's would cost four times the old shadow)
+		total = shadowstack.blurStack(alpha.astype(np.float32) * (1 / 255), (dx * self.far * ratio, dy * self.far * ratio), blur, _blur, f, grow=False)
+		sh, sw = total.shape
+		rgba = np.zeros((sh, sw, 4), np.uint8)
 		rgba[..., 3] = np.ascontiguousarray((np.clip(total, 0, 1) * opacity * 255 + .5).astype(np.uint8))
-		shadow = QImage(rgba.data, w, h, w * 4, QImage.Format.Format_RGBA8888_Premultiplied).copy()
+		small = QImage(rgba.data, sw, sh, sw * 4, QImage.Format.Format_RGBA8888_Premultiplied)
+		shadow = small.scaled(sw * f, sh * f, Qt.AspectRatioMode.IgnoreAspectRatio, Qt.TransformationMode.SmoothTransformation).copy(0, 0, w, h)
 		painter.save()
 		painter.setWorldTransform(QTransform())
 		painter.drawImage(at, shadow)

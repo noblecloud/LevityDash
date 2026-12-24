@@ -289,6 +289,25 @@ def _unit(dx: float, dy: float) -> tuple[float, float]:
 	return dx / n, dy / n
 
 
+def _stackedCast(blurred, blob, sx: int, sy: int, radius: float = 1.0):
+	"""A goo's cast shadow as the stack of `lib/shadowstack.py`: three blurs of the blob, each shifted by its share of
+	the offset (1/16, 1/4, all) and summed by weight. Give ``blurred`` (a (3, H, W) array from the bake, any dtype, each layer
+	blurred but not shifted), or ``blob`` and ``radius`` to blur here."""
+	import numpy as np
+	from LevityDash.lib.ui.raised import _blur
+	total = None
+	for i, layer in enumerate(shadowstack.LAYERS):
+		x, y = round(sx * layer.scale), round(sy * layer.scale)
+		if blurred is not None:
+			one = _shift2d(blurred[i], x, y)
+			if one.dtype == np.uint8:
+				one = one.astype(np.float32) / 255
+		else:
+			one = _blur(_shift2d(blob, x, y), max(1.0, radius * layer.scale))
+		total = one * layer.weight if total is None else total + one * layer.weight
+	return total
+
+
 def _shift2d(a, sx: int, sy: int):
 	"""`a` moved by (sx, sy) with zero fill: the raster twin of `path.translated`."""
 	import numpy as np
@@ -1116,7 +1135,7 @@ class TextEffectLayer:
 		cast = None
 		if shadow is not None:
 			sx, sy = round(ctx.offset.x() * ctx.scale * ctx.ss), round(ctx.offset.y() * ctx.scale * ctx.ss)
-			cast = _blur(_shift2d(blob, sx, sy), max(1.0, ctx.soft * px))
+			cast = _stackedCast(None, blob, sx, sy, max(1.0, ctx.soft * px))
 		body, ground = self._gooCompose(ctx, rgb, blob, cast, split)
 		return body, ground
 
@@ -1178,7 +1197,8 @@ class TextEffectLayer:
 			ix = np.rint((np.clip(nx, -1, 1) * 0.5 + 0.5) * (n - 1)).astype(np.uint16)
 			iy = np.rint((np.clip(ny, -1, 1) * 0.5 + 0.5) * (n - 1)).astype(np.uint16)
 			index = iy * n + ix
-		cast = _blur(blob, max(1.0, ctx.soft * px)) if shadow is not None else None
+		# one blur per layer of the stack, not yet shifted: the sun moves them, the blur does not
+		cast = np.stack([_blur(blob, max(1.0, ctx.soft * px * l.scale)) for l in shadowstack.LAYERS]) if shadow is not None else None
 		return SimpleNamespace(blob=blob, index=index, cast=cast)
 
 	def _gooLitTable(self, ctx):
@@ -1215,9 +1235,7 @@ class TextEffectLayer:
 			finally:
 				self.effect = saved
 			sx, sy = round(offset.x() * ctx.scale * ctx.ss), round(offset.y() * ctx.scale * ctx.ss)
-			cast = _shift2d(baked.cast, sx, sy)
-			if cast.dtype == np.uint8:
-				cast = cast.astype(np.float32) / 255
+			cast = _stackedCast(baked.cast, None, sx, sy)
 		blob = baked.blob
 		if blob.dtype == np.uint8:   # kept in 8 bits (`_bake_orbit`)
 			blob = blob.astype(np.float32) / 255

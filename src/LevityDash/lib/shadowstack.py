@@ -49,3 +49,33 @@ def layers(light: lightlib.Light, size: float, depth: float, softness: float, di
 def dark(light: lightlib.Light) -> float:
 	"""How dark the whole stack is for this light, 0 to 1 (a share of the shadow's own strength)."""
 	return lightlib.shadowStrength(light)
+
+
+def blurStack(alpha, offsets, radius: float, blur, downscale: int = 3, grow: bool = True):
+	"""The stack's shadow of ``alpha`` (a float32 2-D array, 0 to 1) as one array, weights summed, for a picture too big
+	to blur three times at full size (the graph plot).
+
+	``offsets`` is the far layer's ``(dx, dy)`` in pixels, ``radius`` its blur radius in pixels and ``blur`` the function
+	that blurs ``(array, radius)``. The mask is shrunk by ``downscale`` once, the three layers are shifted and blurred at
+	that size (a ninth of the pixels at 3), summed, and grown back once with a linear filter: a shadow is soft by nature,
+	so only the near layer's edge loses anything, and it keeps a pixel or two of softness. With ``grow`` false the
+	result stays at the shrunk size (the caller scales it up, a picture-scaling call being faster than numpy's)."""
+	import numpy as np
+	h, w = alpha.shape
+	f = max(1, int(downscale))
+	if f > 1:
+		hh, ww = -(-h // f), -(-w // f)
+		pad = np.zeros((hh * f, ww * f), np.float32)
+		pad[:h, :w] = alpha
+		small = pad.reshape(hh, f, ww, f).mean(axis=(1, 3), dtype=np.float32)
+	else:
+		small = alpha
+	total = np.zeros(small.shape, np.float32)
+	for layer in LAYERS:
+		x, y = round(offsets[0] * layer.scale / f), round(offsets[1] * layer.scale / f)
+		shifted = np.roll(small, (y, x), axis=(0, 1))
+		total += np.clip(blur(np.ascontiguousarray(shifted), max(1.0, radius * layer.scale / f)), 0, 1) * layer.weight
+	if f > 1 and grow:
+		from scipy import ndimage
+		total = ndimage.zoom(total, f, order=1)[:h, :w]
+	return total
