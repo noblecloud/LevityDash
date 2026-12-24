@@ -11,6 +11,14 @@ import os
 
 if os.environ.get("LEVITY_BENCH_NOBAKE"):   # the clock colon's orbit bake (330 frames a colon, a worker thread that starts 45 s in) shares the GIL with the GUI thread: off for a clean timing
 	os.environ.setdefault("LEVITY_ORBIT_START_AFTER", "86400")
+_ORBIT_MODE = os.environ.get("LEVITY_BENCH_ORBIT")   # wait: the colon's sets are baked at once and the phases start when they are made and lit (no bake, no re-light later); still: the same, and the nodules stand still
+if _ORBIT_MODE in ("wait", "still"):
+	os.environ["LEVITY_ORBIT_START_AFTER"] = "0"
+	os.environ.setdefault("LEVITY_ORBIT_BAKE_DUTY", "0.95")
+	os.environ.setdefault("LEVITY_ORBIT_DUTY", "0.95")
+	os.environ["LEVITY_ORBIT_LIGHT_LOCK"] = "1"
+	if _ORBIT_MODE == "still":
+		os.environ["LEVITY_ORBIT_FREEZE"] = "1"
 import sys
 import time
 from pathlib import Path
@@ -274,6 +282,32 @@ def _spread(values) -> dict:
 	return {'n': len(v), 'median': round(statistics.median(v), 1), 'p95': round(v[int(len(v) * .95)], 1), 'max': round(v[-1], 1), 'over_25ms': sum(1 for x in v if x > 25), 'over_40ms': sum(1 for x in v if x > 40)}
 
 
+BOARD = [None]   # the Quick board of the run, for the phases' counters
+
+
+def _threadCpu() -> dict:
+	"""{thread name: cpu seconds} of this process (psutil gives the ids, `threading` the names the app gave them)."""
+	import threading
+	try:
+		import psutil
+		names = {t.native_id: t.name for t in threading.enumerate()}
+		out = {}
+		for t in psutil.Process().threads():
+			name = names.get(t.id, f'native-{t.id}')
+			out[name] = out.get(name, 0.0) + t.user_time + t.system_time
+		return out
+	except Exception:  # noqa: BLE001
+		return {}
+
+
+def _orbitBlits() -> int:
+	try:
+		from LevityDash.lib.ui.frontends.PySide import texteffect
+		return texteffect.ORBIT_STATS['blits']
+	except Exception:  # noqa: BLE001
+		return 0
+
+
 MOVING = lambda: False   # true while a band step is on (set by the band bench): frames are counted over that time only
 
 
@@ -317,6 +351,8 @@ def _phase(app, seconds, frames, label):
 	if frames is not None:
 		frames[0] = 0
 	cpu0, wall0, gui0 = time.process_time(), time.perf_counter(), time.thread_time()
+	threads0, blits0 = _threadCpu(), _orbitBlits()
+	totals0 = dict(BOARD[0].totals) if BOARD[0] is not None else {}
 	rss0 = _rss_mb()
 	per_second = []
 	if frames is None:
@@ -341,6 +377,16 @@ def _phase(app, seconds, frames, label):
 		out['moving_seconds'] = round(moved[1], 1)
 		out['moving_fps'] = round(moved[0] / moved[1], 1) if moved[1] > 0.5 else None
 	out['rss_mb_start'], out['rss_mb_end'] = rss0, _rss_mb()
+	threads1 = _threadCpu()
+	spent = {k: round((v - threads0.get(k, 0.0)) / wall * 100, 1) for k, v in threads1.items()}
+	out['threads_cpu_pct'] = dict(sorted(((k, v) for k, v in spent.items() if v >= 0.3), key=lambda kv: -kv[1])[:10])
+	blits = _orbitBlits() - blits0
+	out['orbit_blits'] = blits
+	if BOARD[0] is not None:
+		delta = {k: BOARD[0].totals.get(k, 0) - totals0.get(k, 0) for k in ('tiles_painted', 'tiles_uploaded', 'faces_captured', 'sync_calls')}
+		out['board_delta'] = {k: round(v, 1) for k, v in delta.items()}
+		if blits:
+			out['per_orbit_blit'] = {k: round(v / blits, 2) for k, v in delta.items()}
 	if FRAMES and label == 'slide':
 		out['frame_gap_ms'], out['gui_sync_ms'], out['render_ms'] = _spread(FRAMES['gaps']), _spread(FRAMES['sync']), _spread(FRAMES['render'])
 		out['slow_render_frames'] = FRAMES.get('slow_render', [])
@@ -528,6 +574,17 @@ def bench(args, app, window, dashboard, w, h) -> int:
 				it.setVisible(True)
 			elif radar == 'drop':
 				it.setVisible(False)
+		pump(app, 3.0)
+	BOARD[0] = board
+	if _ORBIT_MODE in ('wait', 'still'):   # the colon's sets first, then the numbers: no bake or re-light runs while a phase is timed
+		from LevityDash.lib.ui.frontends.PySide import texteffect
+		began = time.perf_counter()
+		while time.perf_counter() - began < float(os.environ.get('LEVITY_BENCH_ORBIT_WAIT', '600')):
+			pump(app, 2.0)
+			state = texteffect.orbitState()
+			if state['ready']:
+				break
+		print('ORBIT', texteffect.orbitState(), f'after {time.perf_counter() - began:.0f} s', flush=True)
 		pump(app, 3.0)
 	if board is not None:
 		board.totals.update({k: 0 for k in board.totals})

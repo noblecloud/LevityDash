@@ -367,6 +367,36 @@ def _steps(value, step: float = 0.05):
 	return value
 
 
+def _sticky(prev, value, step: float):
+	"""`_steps` with a dead band: the old rounded value is kept until the new one is clearly (0.75 of a step) away from it, so a reading that
+	sits on a rounding boundary does not flip the key back and forth (lev run 36: the height key flipped 74/75 six times in 28 minutes)."""
+	if isinstance(value, (tuple, list)):
+		prev = prev if isinstance(prev, tuple) and len(prev) == len(value) else (None,) * len(value)
+		return tuple(_sticky(p, v, step) for p, v in zip(prev, value))
+	if isinstance(value, float):
+		if isinstance(prev, float) and abs(value - prev) < 0.75 * step:
+			return prev
+		return round(value / step) * step
+	return value
+
+
+ORBIT_RELIGHT_GAP = float(_os.environ.get('LEVITY_ORBIT_RELIGHT_GAP', '60'))   # seconds: the light that re-lights every nodule picture changes at most this often
+ORBIT_FREEZE = bool(_os.environ.get('LEVITY_ORBIT_FREEZE'))   # bench: the sets are made and shown, but the nodules stand still (frame 0)
+ORBIT_LIGHT_LOCK = bool(_os.environ.get('LEVITY_ORBIT_LIGHT_LOCK'))   # bench: the first light is the only one, so a finished set is never lit again
+ORBIT_SETS: list = []   # every set made (bench: `orbitState`)
+ORBIT_STATS = {'blits': 0}   # pictures put on screen by the blit tick
+
+
+def orbitState() -> dict:
+	"""For the bench: how far the orbit sets are (frames made, lit with the wanted light) and how many nodule pictures were shown."""
+	live = [m for m in ORBIT_SETS if m is not None and not m.stop.is_set()]
+	ORBIT_SETS[:] = live
+	made = sum(m.status()['made'] for m in live)
+	frames = sum(m.frames for m in live)
+	lit = all(m.want is not None and m.lit == m.want[0] for m in live)
+	return {'sets': len(live), 'made': made, 'frames': frames, 'ready': bool(live) and made == frames and lit, 'blits': ORBIT_STATS['blits']}
+
+
 ORBIT_START_AFTER = float(_os.environ.get('LEVITY_ORBIT_START_AFTER', '45'))
 
 
@@ -1390,7 +1420,11 @@ class TextEffectLayer:
 		reach = radius + 0.25 * nodule if effect.orbitRadius is None else max(0.0, effect.orbitRadius) * radius   # centre to centre: the nodule overlaps its dot, so it reads as a bump on it
 		grow = effect.gooReach + (effect.gooMerge + effect.gooRound + effect.erode if effect.model == 'field' else 0.0) + effect.blur
 		span = reach + nodule + max(2.0 * grow * h, 0.06 * h)   # how far from a dot's centre a nodule can change anything
-		key = (round(radius, 1), round(math.log(max(h, 1e-6)) / 0.06), effect.orbit, effect.orbitTop, effect.orbitBottom, effect.orbitRadius)
+		logh = math.log(max(h, 1e-6)) / 0.06
+		previous = self.__dict__.get('_orbitBake')
+		if previous is not None and abs(logh - previous.logh) < 1.5:   # a dead band: a height near a rounding boundary does not flip the sets
+			logh = previous.logh
+		key = (round(radius, 1), round(logh), effect.orbit, effect.orbitTop, effect.orbitBottom, effect.orbitRadius)
 		made = self.__dict__.get('_orbitBake')
 		if made is None or made.key != key or made.effect != effect or made.stack != tuple(self.stack):
 			if _ORBIT_LOG:
@@ -1399,7 +1433,7 @@ class TextEffectLayer:
 				for p in made.patches:
 					if p is not None:
 						p.stop.set()
-			made = self._orbitBake = SimpleNamespace(key=key, effect=effect, stack=tuple(self.stack), patches=[None, None])
+			made = self._orbitBake = SimpleNamespace(logh=logh, key=key, effect=effect, stack=tuple(self.stack), patches=[None, None])
 		looks = [(period, max(1, min(30, round(fps * base / period))) if period else 0)
 		         for period, (base, fps) in zip((effect.orbitTop, effect.orbitBottom), ((ORBIT_TOP_S, ORBIT_TOP_FPS), (ORBIT_BOTTOM_S, ORBIT_BOTTOM_FPS)))]   # the same pixels a frame at any speed
 		shown = []
@@ -1427,7 +1461,7 @@ class TextEffectLayer:
 			return
 		bevel = self._gooParts(effect)[0]
 		state = {}
-		held = [0.0, None]
+		held = [0.0, None, 0.0, None]   # when read, what was read, when the key last changed, the key
 
 		def tick():
 			"""A blit: the picture for now from what the lighting thread has made (`_bake_orbit`); nothing is computed here."""
@@ -1439,15 +1473,20 @@ class TextEffectLayer:
 				if p.base is None:   # the first pictures are still being made, off the GUI thread
 					continue
 				if light is None:   # what the lighting thread works toward: the light, ink and tint of now (read twice a second: the tick runs 60 times a second)
-					if held[1] is not None and now - held[0] < 0.5:
+					if held[1] is not None and (now - held[0] < 0.5 or ORBIT_LIGHT_LOCK):
 						light, ink, tint = held[1]
 					else:
 						ink, tint = self._ink(), self._gooTint(effect)
 						vector = self._gooLightVector(bevel if bevel is not None else effect)
-						light = (tuple(round(v / ORBIT_LIGHT_STEP) for v in vector), tuple(round(v, 1) for v in tint), ink.rgba(), _steps(self._lookKey(self._lightFor(bevel if bevel is not None else effect))[4:]))
+						before = held[1][0] if held[1] is not None else None
+						light = (_sticky(before[0] if before else None, tuple(float(v) for v in vector), ORBIT_LIGHT_STEP), _sticky(before[1] if before else None, tuple(float(v) for v in tint), 0.1), ink.rgba(), _sticky(before[3] if before else None, self._lookKey(self._lightFor(bevel if bevel is not None else effect))[4:], 0.05))
+						if before is not None and light != before and now - held[2] < ORBIT_RELIGHT_GAP:   # lit again at most once in a while
+							light, ink, tint = held[1]
+						elif light != before:
+							held[2] = now
 						held[0], held[1] = now, (light, ink, tint)
 				p.want = (light, ink, tint)
-				k = int(now * p.fps) % p.frames
+				k = 0 if ORBIT_FREEZE else int(now * p.fps) % p.frames
 				fresh = p.images.pop(k, None)
 				if fresh is not None:
 					p.pixmaps[k] = (QPixmap.fromImage(fresh[0]) if fresh[0] is not None else QPixmap(1, 1), fresh[1], fresh[2])
@@ -1459,6 +1498,7 @@ class TextEffectLayer:
 				if state.get(id(s)) is shot:
 					continue
 				state[id(s)] = shot
+				ORBIT_STATS['blits'] += 1
 				s.setPixmap(shot[0])
 				s.setOffset(shot[1], shot[2])
 
@@ -1508,7 +1548,8 @@ class TextEffectLayer:
 		frames = int(period * fps)
 		content = QPainterPath(path)
 		made = SimpleNamespace(ctx=ctx, base=None, baked=[None] * frames, frames=frames, fps=fps, sig=sig, centre=QPointF(centre),
-		                       stop=threading.Event(), want=None, images={}, pixmaps={}, done=0)
+		                       stop=threading.Event(), want=None, images={}, pixmaps={}, done=0, lit=None)
+		ORBIT_SETS.append(made)
 
 		def pack(baked):
 			if isinstance(baked, np.ndarray):
@@ -1600,6 +1641,8 @@ class TextEffectLayer:
 						worked = True
 						time.sleep(max(0.01, (time.perf_counter() - began) * (1 - ORBIT_DUTY) / max(0.05, ORBIT_DUTY)))   # it shares the GIL with the GUI thread
 					if not worked:
+						if done and snapLight == light and all(v == light for v in done.values()) and len(done) == sum(b is not None for b in made.baked):
+							made.lit = light
 						if _ORBIT_LOG and done and snapLight == light and not getattr(made, 'logged', None) == light:
 							made.logged = light
 							_orbitLog(f'relight done: {len(done)} frames')
