@@ -137,6 +137,11 @@ class Band(Panel, tag='band'):
 		self._snapshots: dict = {}
 		self._faded: set = set()
 		self._stickySeen: dict = {}
+		self._placedSlots: dict = {}   # where `place` last put each item, as a slot of the band
+		self._pinKey: tuple = ()       # which items were pinned, in order, at the last `place`
+		self._morphFrom: dict = {}     # slots to slide from after the pinned block changed
+		self._morphT = 1.0
+		self._morph: Optional[QVariantAnimation] = None
 		self._holdTimers: set = set()
 		self._liveGlass: set = set()  # glass cards that move live during a step
 		self._stepCached: list = []  # items given a cache for the length of a step
@@ -202,7 +207,9 @@ class Band(Panel, tag='band'):
 
 	@property
 	def pinned(self) -> List[Panel]:
-		return [child for child in self._pinned if self._present(child)]
+		# in the order of the board file, whichever locked first, so the same cards always stand in the same places
+		order = {child: index for index, child in enumerate(self.choices)}
+		return sorted((child for child in self._pinned if self._present(child)), key=lambda child: order.get(child, len(order)))
 
 	def childConditionChanged(self, child: Panel) -> None:
 		"""An item's `when:` or `sticky:` changed: it leaves or joins the ring, and the others close up around it."""
@@ -387,6 +394,7 @@ class Band(Panel, tag='band'):
 		placed = self._slotsAt(self._position)
 		if not placed:
 			return
+		placed = self._morphed(placed)
 		length = self._length()
 		stride = self._stride() * length
 		moved = False
@@ -431,6 +439,54 @@ class Band(Panel, tag='band'):
 			layer = (getattr(self.scene(), 'quickGlass', None) or getattr(self.scene(), 'skyLayer', None))
 			if layer is not None:
 				layer.update()
+
+	MORPH_MAX = 3.5   # slots: a move longer than this is a card wrapping round, not one that should slide
+
+	def _morphed(self, placed: dict) -> dict:
+		"""When the block of pinned cards changes (one locks or lets go, or two swap their order), slide every card that
+		moves to its new place with the band's own easing, instead of jumping there."""
+		key = tuple(self.pinned)
+		if key != self._pinKey:
+			first = not self._pinKey and not self._placedSlots
+			self._pinKey = key
+			if self._placedSlots and not first and self._transition > 0 and self.isVisible():
+				self._morphFrom = dict(self._placedSlots)
+				self._startMorph()
+		if self._morphT < 1.0 and self._morphFrom:
+			e = QEasingCurve(QEasingCurve.Type.InOutCubic).valueForProgress(self._morphT)
+			blended = {}
+			for child, slot in placed.items():
+				old = self._morphFrom.get(child)
+				blended[child] = slot if old is None or abs(slot - old) > self.MORPH_MAX else old + (slot - old) * e
+			placed = blended
+		self._placedSlots = dict(placed)
+		return placed
+
+	def _startMorph(self) -> None:
+		if self._morph is not None:
+			self._morph.stop()
+		self._morphT = 0.0
+		animation = QVariantAnimation()
+		animation.setStartValue(0.0)
+		animation.setEndValue(1.0)
+		animation.setDuration(int(max(0.25, self._transition) * 1000))
+
+		def tick(value) -> None:
+			self._morphT = float(value)
+			if not self._stepping:  # a step is placing the band every frame already
+				self.place()
+
+		def done() -> None:
+			self._morphT = 1.0
+			self._morphFrom = {}
+			self._morph = None
+			if not self._stepping:
+				self.place()
+
+		animation.valueChanged.connect(tick)
+		animation.finished.connect(done)
+		self._morph = animation
+		animation.start()
 
 	def afterSurface(self):
 		"""The band was sized or moved: translations are in pixels, so work them out again for the new length."""
