@@ -542,6 +542,21 @@ class QuickBoard(QuickGlassLayer):
 		except Exception:  # noqa: BLE001 - menus are not worth the board
 			_Log.stack('shared menu bar')
 
+	def quiesce(self) -> None:
+		"""Stop everything that draws or syncs, hide the window: a one-shot process ends without a paint reaching a half-torn board."""
+		for name in ('_guardTimer', '_healTimer', '_verifyTimer', '_beat', '_prepTimer', '_watchdog'):
+			timer = self.__dict__.get(name)
+			if timer is not None:
+				timer.stop()
+		try:
+			self.view.scene().changed.disconnect(self.sceneChanged)
+		except (RuntimeError, TypeError, AttributeError):
+			pass
+		try:
+			self.quick.hide()
+		except RuntimeError:
+			pass
+
 	FIRST_FRAME_S = float(os.environ.get('LEVITY_QUICK_BOARD_FIRST_FRAME_S', '30'))
 	fellBack = False
 
@@ -581,8 +596,9 @@ class QuickBoard(QuickGlassLayer):
 			window.quickBoard = window.quickGlass = None
 		window.setAttribute(Qt.WidgetAttribute.WA_DontShowOnScreen, False)
 		window.showFullScreen() if wasFull else window.show()
-		window.raise_()
-		window.activateWindow()
+		if not self._noFront():
+			window.raise_()
+			window.activateWindow()
 		scene.update()
 		self.view.viewport().update()
 		return True
@@ -694,11 +710,18 @@ class QuickBoard(QuickGlassLayer):
 		y = min(max(geometry.y(), avail.y()), avail.bottom() + 1 - h)
 		return QRect(x, y, w, h)
 
+	@staticmethod
+	def _noFront() -> bool:
+		"""`LEVITY_NO_FRONT=1` (a test run beside the live board): no window is raised, activated or given focus."""
+		return os.environ.get('LEVITY_NO_FRONT', '').lower() not in ('', '0', 'false', 'no')
+
 	def bind(self) -> None:
 		scene = self.view.scene()
 		scene.quickGlass = self
 		scene.quickBoard = self
 		self.quick.setGeometry(self._onScreen(self.window.geometry()))
+		if self._noFront():
+			self.quick.setFlags(self.quick.flags() | Qt.WindowType.WindowStaysOnBottomHint | Qt.WindowType.WindowDoesNotAcceptFocus)
 		self.quick.show()
 		# never a native window: if anything shows it (macOS kept one on screen over the Quick window in a lev run, hidden as far as
 		# Qt knew), it is laid out and painted off screen
@@ -1919,6 +1942,9 @@ class QuickBoard(QuickGlassLayer):
 			self.totals['sync_ms'] += (time.perf_counter() - started) * 1000
 
 	def _sync(self) -> None:
+		from .. import itemLifetime
+		if itemLifetime.quitting:
+			return
 		if self.slideMoving():
 			self.totals['sync_deferred'] = self.totals.get('sync_deferred', 0) + 1
 			return

@@ -197,6 +197,8 @@ def child(args):
 	else:
 		os.environ['LEVITY_RENDERER'] = frontend
 	os.environ['QT_QPA_PLATFORM'] = platformFor(frontend)
+	if sys.platform == 'darwin':
+		os.environ['LEVITY_NO_FRONT'] = '1'   # a test beside the live board never takes the front
 	if args.scale != 1:
 		os.environ['QT_SCALE_FACTOR'] = str(args.scale)
 	from _seed import seedEnvironment
@@ -260,8 +262,11 @@ def child(args):
 
 		result['geometry'] = f'window {window.width()}x{window.height()} view {view.width()}x{view.height()} viewport {view.viewport().width()}x{view.viewport().height()} scene {rect.width():.0f}x{rect.height():.0f} layer {getattr(layer, "width", lambda: 0)()}x{getattr(layer, "height", lambda: 0)()} dpr {view.devicePixelRatioF()}'
 
+		# at the window's own pixel ratio: on a Retina screen the Quick window is grabbed at 2x, so the reference is drawn at 2x too
+		refScale = args.scale * (view.devicePixelRatioF() if quick else 1.0)
+
 		def reference():
-			return render_image(scene, rect, args.scale)
+			return render_image(scene, rect, refScale)
 
 		if quick:
 			from PySide6.QtGui import QImage as _QImage
@@ -398,6 +403,14 @@ def child(args):
 		result['seconds'] = time.perf_counter() - started
 		(out / f'{board}-{frontend}.json').write_text(json.dumps(result, indent=1))
 		print(f"{board} [{frontend}] ok={result['ok']} mean={result.get('mean')} noise={result.get('noise')}")
+		try:
+			from LevityDash.lib.ui.frontends.PySide import itemLifetime
+			itemLifetime.beginQuit()   # no paint reaches a view or the Quick window from here
+			qb = getattr(getattr(dashboard.app, 'main_window', None), 'quickBoard', None)
+			if qb is not None:
+				qb.quiesce()
+		except Exception as e:  # noqa: BLE001
+			print(f'quiesce: {type(e).__name__}: {e}', file=sys.stderr)
 		shutdown(dashboard)
 		sys.stdout.flush()
 		os._exit(0 if result['ok'] else 1)  # a plugin thread must not hold a one-shot process open

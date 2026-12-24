@@ -268,6 +268,10 @@ def boot(
 	pump(app, min(1.5, settle))
 	if windowed:
 		app.main_window.resize(*size)
+		from LevityDash.devtools import _nofront
+		if _nofront.enabled():
+			_nofront.accessory()
+			_nofront.quiet(app.main_window)
 		app.main_window.show()
 	else:
 		resizeScene(app, size)
