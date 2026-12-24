@@ -131,3 +131,22 @@ def test_condition_icon_aliases_are_complete_dark_sky_set():
 		'cloudy', 'partly-cloudy-day', 'partly-cloudy-night',
 	}
 	assert set(schema.aliases['@conditionIcons'].keys()) == expected
+
+
+def test_precipitation_rates_are_millimetres_an_hour_on_every_endpoint():
+	"""`units=si` gives mm/h for the minutely, hourly and daily rows alike. Reading the unit from the endpoint's period
+	made a minutely 0.65 a rate of 0.65 mm/min = 1.54 in/h (lev 12-24: a 1.5 in bar on a drizzle)."""
+	from datetime import timedelta
+	class Endpoint:
+		dataName = 'x'
+
+		def __init__(self, period):
+			self.period = period
+
+		def __contains__(self, item):
+			return False
+
+	meta = make_schema().getExact(CategoryItem('environment.precipitation.precipitation'))
+	for period in (timedelta(minutes=1), timedelta(hours=1), timedelta(days=1)):
+		value = meta.getConvertFunc(Endpoint(period))(0.65)
+		assert round(float(value['mm/hr']), 3) == 0.65, (period, value)
