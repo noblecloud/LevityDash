@@ -2298,6 +2298,10 @@ class LinePlot(Plot):
 			rowY = None
 			if config.get('at') is not None:
 				rowY = self.figure.figureTransform.map(QPointF(0, config['at'])).y() + self.img_padding.height() / 2  # the path is already inside the padding
+			if self.data.graph.timeframe.wholeHours:
+				# the live reading joins the hourly ones at the present minute, where the window's edge could cut its pin
+				onHour = [(t, v) for t, v in zip(*side) if t % 3600 == 0]
+				side = [t for t, _ in onHour], [v for _, v in onHour]
 			extras['pins'] = pinPath(times, xs[1:count - tail], ys[1:count - tail], *side, config, getDPI(screen), rowY)
 			color = self._pins.get('color')
 			# A row has no line to borrow its colour from: the text colour, unless the pins say.
@@ -4835,10 +4839,9 @@ class GraphPanel(Panel, tag='graph'):
 
 	@defer
 	def syncDisplay(self):
-		t = min(
-			self.timeframe.displayPosition,
-			min((figure.figureMinStart for figure in self.figures), default=self.timeframe.displayPosition)
-		)
+		t = self.timeframe.displayPosition
+		if not self.timeframe.wholeHours:  # that window steps by the hour, wherever its data starts
+			t = min(t, min((figure.figureMinStart for figure in self.figures), default=t))
 		if self.historyOnly:
 			# end the window at now, on the right edge
 			t = min(t, self.timeframe.start - self.timeframe.range)

@@ -642,6 +642,8 @@ Scenarios are in `docs/design-references/scenarios/`.
 
 Like the previous Realtime, the Graph item also a collection of sub-items. It only has two of the shared properties, `geometry` and `type` along with two additional options, `figures` and `timeframe`.
 
+`timeframe: {hours: 12, offset: {hours: 0}, lookback: {hours: 2}, whole-hours: true}` moves the window one hour at a time instead of sliding with the clock. Its edges sit halfway between two hours, so hourly bars, pins and hour labels are never cut in half. Pins are drawn only for samples on the hour. Keep `lookback` at an hour or more past the offset, so there is data at the left edge.
+
 ### Background Annotations
 
 This section is how you adjust the background annotations, such as the hourly lines and timestamp markers.

@@ -205,7 +205,7 @@ items:
     - type: mini-graph
       name: wet
       when: 'max(at(environment.precipitation.precipitation, 1h), at(environment.precipitation.precipitation, 2h), at(environment.precipitation.precipitation, 3h), at(environment.precipitation.precipitation, 4h), at(environment.precipitation.precipitation, 5h), at(environment.precipitation.precipitation, 6h), at(environment.precipitation.precipitation, 7h), at(environment.precipitation.precipitation, 8h), at(environment.precipitation.precipitation, 9h), at(environment.precipitation.precipitation, 10h), at(environment.precipitation.precipitation, 11h), environment.precipitation.precipitation) > 0.002 in/hr'
-      timeframe: {hours: 12, lookback: {minutes: -30}, offset: {minutes: -30}}
+      timeframe: {hours: 12, lookback: {hours: 2}, offset: {hours: 0}, whole-hours: true}
       indicator: {opacity: 0}
       annotations:
         dayLabels: {enabled: false}
@@ -224,7 +224,7 @@ items:
           plot: {type: bar, color: '#14d8f0', width: 0.7, radius: 0.2, opacity: 0.85}
     - type: mini-graph
       name: dry
-      timeframe: {hours: 12, lookback: {minutes: -30}, offset: {minutes: -30}}
+      timeframe: {hours: 12, lookback: {hours: 2}, offset: {hours: 0}, whole-hours: true}
       indicator: {opacity: 0}
       annotations:
         dayLabels: {enabled: false}
