@@ -110,6 +110,7 @@ class Band(Panel, tag='band'):
 	_fps: float = 30.0
 	_cache: bool = True
 	_stickySlot: Any = 'first'
+	_stickyHold: float = 300.0
 
 	def __init__(self, *args, **kwargs):
 		self._position = 0.0
@@ -134,6 +135,8 @@ class Band(Panel, tag='band'):
 		self._animation: Optional[QVariantAnimation] = None
 		self._snapshots: dict = {}
 		self._faded: set = set()
+		self._stickySeen: dict = {}
+		self._holdTimers: set = set()
 		self._liveGlass: set = set()  # glass cards that move live during a step
 		self._stepCached: list = []  # items given a cache for the length of a step
 		self._swiping = False
@@ -151,14 +154,41 @@ class Band(Panel, tag='band'):
 	def choices(self) -> List[Panel]:
 		return [child for child in self.childItems() if isinstance(child, Panel) and hasattr(child, 'condition')]
 
-	@staticmethod
-	def _present(child: Panel) -> bool:
+	def _present(self, child: Panel) -> bool:
 		"""Whether an item is on the band at all: its `when:` holds, or it is sticky (sticky wins over `when:`)."""
-		return child.condition.holds or ((sticky := child.__dict__.get('_stickyCondition')) is not None and sticky.holds)
+		return child.condition.holds or self._stickyHolds(child)
 
-	@staticmethod
-	def _isSticky(child: Panel) -> bool:
-		return (sticky := child.__dict__.get('_stickyCondition')) is not None and sticky.holds
+	def _isSticky(self, child: Panel) -> bool:
+		return self._stickyHolds(child)
+
+	def _stickyHolds(self, child: Panel) -> bool:
+		"""Whether an item is sticky now. One that stops being sticky is held for `sticky-hold` seconds first, so a
+		reading that hovers around its threshold (rain at 0.1 mm/hr) does not pin and release the card over and over,
+		each time moving every card in the band."""
+		if (sticky := child.__dict__.get('_stickyCondition')) is None:
+			return False
+		now = time.monotonic()
+		if sticky.holds:
+			self._stickySeen[child] = now
+			return True
+		seen = self._stickySeen.get(child)
+		if seen is None or self._stickyHold <= 0:
+			return False
+		left = seen + self._stickyHold - now
+		if left <= 0:
+			self._stickySeen.pop(child, None)
+			return False
+		if child not in self._holdTimers:
+			self._holdTimers.add(child)
+			QTimer.singleShot(int(left * 1000) + 50, lambda c=child: self._holdOver(c))
+		return True
+
+	def _holdOver(self, child: Panel) -> None:
+		self._holdTimers.discard(child)
+		try:
+			self._reflowShown()
+		except RuntimeError:
+			pass  # the band is gone
 
 	@property
 	def shown(self) -> List[Panel]:
@@ -1043,6 +1073,19 @@ class Band(Panel, tag='band'):
 		if not 1 <= number <= 120:
 			raise ValueError('fps is between 1 and 120')
 		return number
+
+	@StateProperty(key='sticky-hold', default=300.0, allowNone=False, sortOrder=71)
+	def stickyHold(self) -> float:
+		"""Seconds an item stays pinned after its `sticky:` stops holding (0: release at once)."""
+		return self._stickyHold
+
+	@stickyHold.setter
+	def stickyHold(self, value: float):
+		self._stickyHold = max(0.0, float(value))
+
+	@stickyHold.decode
+	def stickyHold(self, value) -> float:
+		return float(value)
 
 	@StateProperty(key='sticky-slot', default='first', allowNone=False, sortOrder=70)
 	def stickySlot(self) -> str | int:

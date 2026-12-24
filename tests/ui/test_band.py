@@ -314,7 +314,7 @@ def test_a_sticky_item_at_the_last_slot_pins_as_it_comes_in(dashboard, slot):
 
 
 def test_a_sticky_item_that_stops_being_sticky_slides_off_with_the_rest(dashboard, slot):
-	band = make(slot, gap='0%', **{'sticky-slot': 'last'})
+	band = make(slot, gap='0%', **{'sticky-slot': 'last', 'sticky-hold': 0})
 	pump(dashboard.app, 0.3)
 	c3 = child(band, 'c3')
 	c3.sticky = True
@@ -364,3 +364,17 @@ def test_cards_slide_behind_a_pinned_block_at_the_exit_edge_and_park(dashboard, 
 	assert all(x(c) == pytest.approx(0, abs=1) for c in band._parkedItems)
 	for c in band.shown:  # nothing slides left of the pinned card's slot
 		assert x(c) >= -1
+
+
+def test_a_sticky_item_stays_pinned_for_the_hold_after_it_stops_holding(dashboard, slot):
+	band = make(slot, gap='0%', **{'sticky-hold': 600})
+	pump(dashboard.app, 0.3)
+	c3 = child(band, 'c3')
+	c3.sticky = True
+	pump(dashboard.app, 0.1)
+	for _ in range(3):
+		band._advance()
+	assert band.pinned == [c3]
+	c3.sticky = False
+	pump(dashboard.app, 0.1)
+	assert band.pinned == [c3]  # a flicker of the reading does not release it
