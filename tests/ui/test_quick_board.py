@@ -100,3 +100,39 @@ def test_grabs_share_one_picture_and_leave_nothing_behind():
 	import gc
 	layer.__dict__['_grabResults'] if '_grabResults' in layer.__dict__ else None
 	assert layer._grabActive and len(layer._grabWaiting) == 3
+
+
+def _undefinedGlobals(module) -> list:
+	"""Names a function of `module` reads as globals that the module does not have (a NameError waiting for the path that uses it)."""
+	import builtins
+	import symtable
+	from pathlib import Path
+	table = symtable.symtable(Path(module.__file__).read_text(), module.__file__, 'exec')
+	missing = []
+
+	def walk(scope):
+		for symbol in scope.get_symbols():
+			name = symbol.get_name()
+			if scope.get_type() != 'module' and symbol.is_referenced() and symbol.is_global() and not hasattr(module, name) and not hasattr(builtins, name):
+				missing.append(f'{scope.get_name()}:{name}')
+		for child in scope.get_children():
+			walk(child)
+	walk(table)
+	return missing
+
+
+@pytest.mark.parametrize('name', ['quickboard', 'glassquick'])
+def test_no_function_reads_a_global_that_does_not_exist(name):
+	"""`sync` read a `SLICE_MS` that a bad edit had removed: every sync raised, no tile was painted and nothing in the suite noticed."""
+	import importlib
+	module = importlib.import_module(f'LevityDash.lib.ui.frontends.PySide.canvas.{name}')
+	assert _undefinedGlobals(module) == []
+
+
+def test_the_check_finds_a_missing_global(tmp_path):
+	import types
+	path = tmp_path / 'broken.py'
+	path.write_text('def f():\n\treturn NOT_THERE\n')
+	module = types.ModuleType('broken')
+	module.__file__ = str(path)
+	assert _undefinedGlobals(module) == ['f:NOT_THERE']

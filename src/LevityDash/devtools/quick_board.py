@@ -862,6 +862,13 @@ def main() -> int:
 	w, h = (int(v) for v in args.size.lower().split('x'))
 	_installMessageCapture()
 	app, dashboard = boot(seed=args.seed, levity=args.levity, size=(w, h), windowed=True, settle=4.0)
+	if args.mode and os.environ.get('LEVITY_BENCH_STRICT', '1') != '0':
+		def strict(kind, value, trace):   # an exception in a slot (a sync that raises paints nothing): a bench of a broken board must stop, not time it
+			import traceback
+			traceback.print_exception(kind, value, trace)
+			print('BENCH FAILED: an exception reached the top of the event loop (LEVITY_BENCH_STRICT=0 allows it)', flush=True)
+			os._exit(3)
+		sys.excepthook = strict
 	window = app.main_window
 	from LevityDash.lib.ui.frontends.PySide.canvas import quickboard
 	out = Path(args.out)

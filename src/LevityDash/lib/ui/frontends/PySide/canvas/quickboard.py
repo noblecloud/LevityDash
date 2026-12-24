@@ -40,6 +40,8 @@ TEXT_ROLES = ('id', 'cx', 'cy', 'cw', 'ch', 'alpha', 'm11', 'm12', 'm21', 'm22',
 # `scene.items` by bounding box: by shape, the default, it tests the star field's outlines (15000 points each) for 10 ms and more a call
 _BY_BOX = Qt.ItemSelectionMode.IntersectsItemBoundingRect
 _NO_CONTENTS = QGraphicsItem.GraphicsItemFlag.ItemHasNoContents
+SLICE_MS = float(os.environ.get('LEVITY_QUICK_SLICE_MS', '25'))   # the most one sync call spends painting tile blocks before it leaves the rest to the next (0 = never)
+_CLIPS = QGraphicsItem.GraphicsItemFlag.ItemClipsChildrenToShape
 
 
 def _paintsNothing(item) -> bool:
