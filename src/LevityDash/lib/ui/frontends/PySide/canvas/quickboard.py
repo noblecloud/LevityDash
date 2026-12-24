@@ -188,6 +188,8 @@ class _FaceCapture(_Capture):
 		try:
 			layer = self.layer
 			if not layer.rendering:
+				if layer.__dict__.get('shotDrawing'):
+					self.drawSource(painter)   # a screenshot of the items (`sceneImage`): the card is drawn as it is, there is no Quick picture in this image
 				return   # a grab at another scale or anything but our tile pass: the Quick picture stands in for the card
 			if not self.dirty and self.name in layer._faces:
 				return
@@ -1072,6 +1074,25 @@ class QuickBoard(QuickGlassLayer):
 			except RuntimeError:
 				continue
 		self.layerRows.update(rows)
+
+	def sceneImage(self, scale: float) -> QImage:
+		"""The dashboard's items alone (no sky, no glass pass) at the scene's size times ``scale``: one ``scene.render`` on the GUI thread
+		into an image, with the board's own paint hooks told to draw the captured cards as they are (`shotDrawing`). It never reaches the render thread, so
+		a screenshot taken this way costs the drawing nothing. The same picture the QPainter board's ``mode=scene`` gives."""
+		from LevityDash.lib.ui.colors import theme
+		scene = self.view.scene()
+		rect = scene.sceneRect()
+		image = QImage((rect.size() * scale).toSize(), QImage.Format.Format_RGB32)
+		image.fill(theme.color('background').QColor)
+		painter = QPainter(image)
+		painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+		self.shotDrawing = True
+		try:
+			scene.render(painter, QRectF(image.rect()), rect)
+		finally:
+			painter.end()
+			self.shotDrawing = False
+		return image
 
 	def verify(self) -> list:
 		"""Compare what the retained tiles hold with one fresh paint of the whole view: the places where they differ by more than a

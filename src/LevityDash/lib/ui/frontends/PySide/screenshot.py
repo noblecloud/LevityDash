@@ -9,7 +9,7 @@ Off by default. Set this in the config, then restart::
 	screenshot-port = 8671
 
 ``GET http://127.0.0.1:<port>/screenshot`` answers a PNG. Options: ``?mode=scene`` (default, ``QGraphicsScene.render``,
-no GL context involved; glow effects come out flat) or ``?mode=window`` (the real window, ``QWidget.grab``);
+no GL context involved; glow effects come out flat; on the Quick board a scale above 1 is a grab of the whole Quick window instead, with the sky and the glass) or ``?mode=window`` (the real window, ``QWidget.grab``);
 ``?scale=`` (0.1 to 4, default 1). In a multi-window workspace, ``?window=`` picks the window: its id, or its
 position counting from 1 (``?window=2``). Window N of the file serves on ``port + N - 1`` and the first window's
 server forwards to it, so one port answers for every window. ``GET /graphs`` answers JSON about every graph in the window as the running process computed it
@@ -77,6 +77,14 @@ class _Grabber(QObject):
 		cached = self._cache.get(key)
 		if cached is not None and now - cached[0] < self.CACHE_S:
 			future.set_result((cached[1], cached[2]))
+			return
+
+		if mode != 'window' and scale <= 1.0 and hasattr(quick, 'sceneImage'):
+			# the cheap one, for a caller that asks often (the timelapse's card-row check): the items drawn on the GUI thread, nothing for the
+			# render thread to do. A bigger scale, or mode=window, is the finished picture (sky, glass) and takes the grab below.
+			image = quick.sceneImage(scale)
+			self._cache[key] = (now, image, 1.0)
+			future.set_result((image, 1.0))
 			return
 
 		factor = min(1.0, scale) if mode == 'window' else 1.0   # a small picture is made small where it is drawn

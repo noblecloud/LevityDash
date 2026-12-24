@@ -145,6 +145,14 @@ def _grabLoad(board, every_ms: int) -> 'QTimer':
 		t0 = time.perf_counter()
 		GRABS['asked'] += 1
 
+		if os.environ.get('LEVITY_BENCH_GRAB_MODE') == 'scene':   # the screenshot port's cheap scale<=1 answer: items drawn on the GUI thread
+			GRABS['ok'] += 1
+			board.sceneImage(1.0)
+			GRABS['ms'].append((time.perf_counter() - t0) * 1000)
+			if os.environ.get('LEVITY_BENCH_GRAB_SAVE') and GRABS['ok'] == 3:
+				board.sceneImage(1.0).save(os.environ['LEVITY_BENCH_GRAB_SAVE'])
+			return
+
 		def done(image, error):
 			if image is None:
 				GRABS['failed'] += 1
