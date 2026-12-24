@@ -225,6 +225,7 @@ class _FaceCapture(_Capture):
 			image = pixmap.toImage().convertToFormat(QImage.Format.Format_ARGB32_Premultiplied)
 			self.dirty = False
 			self._where, self._when = where, now
+			layer.settleSoon(self)
 			if self._last is not None and self._last.size() == image.size() and self._last == image and self.name in layer._faces:
 				layer.faceDone(self)
 				return   # drawn again with the same pixels: no new revision, no upload
@@ -753,6 +754,7 @@ class QuickBoard(QuickGlassLayer):
 		for rect in rects:
 			if targets and region.contains(self.view.mapFromScene(rect).boundingRect()) and not any(rect.intersects(r) for r in foreign):
 				self.totals['changes_in_faces'] = self.totals.get('changes_in_faces', 0) + 1
+				self._recheckSoon()
 				continue
 			if os.environ.get('LEVITY_QUICK_BOARD_RECTS'):
 				targets = {id(e.target) for e in self._effects.values()}
@@ -881,8 +883,54 @@ class QuickBoard(QuickGlassLayer):
 						found.append(item.sceneBoundingRect())
 			except RuntimeError:
 				continue
+		# What sits over a card can change inside the second this list is kept: an overlay (a melting clock's picture) that appeared in it was
+		# taken for part of the card, so its frames were skipped and never reached the tiles, and one that left it was too. When the list
+		# is made again, the places that came or went are painted.
+		before = {tuple(r.getRect()) for r in (cached[1] if cached is not None else [])}
+		after = {tuple(r.getRect()) for r in found}
 		self._foreignCache = (now, found)
+		for rect in before ^ after:
+			self._markView(self.view.mapFromScene(QRectF(*rect)).boundingRect().adjusted(-2, -2, 2, 2))
+			self._foreignMarked = True
 		return found
+
+	def settleSoon(self, effect) -> None:
+		"""A card that has just been captured again: once it has been quiet for 1.5 s, the tiles under it are painted once more. Whatever
+		the board judged to lie inside the card while it changed (an overlay that came or went, a change left out because the list of
+		overlays was a second old) then cannot stay in the tiles wrong: lev showed 27 cells of the clock's melt wrong for over 20 s."""
+		timers = self.__dict__.setdefault('_settleTimers', {})
+		timer = timers.get(effect.name)
+		if timer is None:
+			timer = timers[effect.name] = QTimer(self)
+			timer.setSingleShot(True)
+			timer.timeout.connect(lambda e=effect: self._settle(e))
+		timer.start(1500)
+
+	def _settle(self, effect) -> None:
+		try:
+			box = self._painted(effect.target)
+		except RuntimeError:
+			return
+		self._markView(self.view.mapFromScene(box).boundingRect().adjusted(-4, -4, 4, 4))
+		self.totals['settle_repaints'] = self.totals.get('settle_repaints', 0) + 1
+		self.update()
+
+	def _recheckSoon(self) -> None:
+		"""A change was left out because it lay inside a card: look again once the overlay list has expired, in case it was not."""
+		if self.__dict__.get('_recheckPending'):
+			return
+		self._recheckPending = True
+		QTimer.singleShot(1100, self._recheck)
+
+	def _recheck(self) -> None:
+		self._recheckPending = False
+		targets = {id(e.target) for e in self._effects.values()}
+		if not targets:
+			return
+		self._foreignMarked = False
+		self._foreign(targets)
+		if self._foreignMarked:
+			self.update()
 
 	def _markView(self, area: QRect) -> None:
 		vp = self.view.viewport().rect()

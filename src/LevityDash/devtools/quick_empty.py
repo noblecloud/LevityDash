@@ -4,7 +4,7 @@
 
     QSG_RHI_BACKEND=opengl xvfb-run -a python quick_empty.py --seconds 15 --size 1440x790 [--out-json F]
 """
-import argparse, json, sys, time
+import argparse, json, os, sys, time
 
 from PySide6.QtCore import QTimer, Qt, QUrl
 from PySide6.QtGui import QGuiApplication
@@ -38,7 +38,8 @@ def main() -> None:
 	state['t0'] = 0.0
 	view.frameSwapped.connect(swapped, Qt.ConnectionType.DirectConnection)
 	QTimer.singleShot(3000, lambda: state.__setitem__('t0', 1.0))   # settle first
-	QTimer.singleShot(int(3000 + args.seconds * 1000), app.quit)
+	done = {}
+	QTimer.singleShot(int(3000 + args.seconds * 1000), lambda: done.__setitem__('over', True) or app.quit())
 	app.exec()
 	os.unlink(f.name)
 	gaps.sort()
@@ -47,6 +48,8 @@ def main() -> None:
 	print(json.dumps(out))
 	if args.out_json:
 		open(args.out_json, 'w').write(json.dumps(out))
+	sys.stdout.flush()
+	os._exit(0)   # tearing the window down hung on lev (the render thread never answered the quit): the numbers are written, so leave now
 
 
 main()

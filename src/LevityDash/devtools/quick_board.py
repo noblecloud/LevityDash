@@ -325,6 +325,37 @@ def bench(args, app, window, dashboard, w, h) -> int:
 		import updprobe
 		counts = updprobe.install()
 	pump(app, 6.0)   # settle: first paint, caches, the sky
+	if os.environ.get('LEVITY_MINUTE_TEST') and board is not None:
+		# the clock's melt at the minute change: tiles against a fresh paint at 2, 8 and 25 s after it (cells wrong that stay wrong are a lost update)
+		import datetime
+		wait = 61 - datetime.datetime.now().second
+		print('MINUTE TEST waits', wait, 's', flush=True)
+		pump(app, wait)
+		for after in (2, 6, 17):
+			pump(app, after if after == 2 else after - (2 if after == 6 else 6))
+			board._sync()
+			bad = [b for b in board.verify() if b[0] > 0 and b[1] > 0 and b[4] > 40]
+			print('MINUTE TEST +%ds stale cells' % after, len(bad), bad[:6], flush=True)
+	if os.environ.get('LEVITY_OVERLAY_TEST') and board is not None:
+		# an overlay picture (like a melting clock's frames) that appears over a captured card and leaves again within a second: the tiles must
+		# not keep it. Prints how many cells are wrong after it has gone.
+		from PySide6.QtGui import QPixmap, QColor
+		from PySide6.QtWidgets import QGraphicsPixmapItem
+		effect = next(iter(board._effects.values()))
+		box = effect.target.sceneBoundingRect()
+		pix = QPixmap(60, 30)
+		pix.fill(QColor('red'))
+		item = QGraphicsPixmapItem(pix)
+		item.setPos(box.center())
+		window.view.scene().addItem(item)
+		pump(app, 0.35)
+		item.moveBy(10, 0)
+		pump(app, 0.2)
+		window.view.scene().removeItem(item)
+		pump(app, 3.0)
+		board._sync()
+		bad = [b for b in board.verify() if b[0] > 0 and b[1] > 0 and b[4] > 40]
+		print('OVERLAY TEST stale cells', len(bad), bad[:6], flush=True)
 	radar = os.environ.get('LEVITY_BENCH_RADAR')   # pin: the radar card stays in the row (as if it rained); drop: it is taken out of the board
 	if radar:
 		from LevityDash.lib.ui.frontends.PySide.Modules.Displays.weathermap.item import WeatherMap
