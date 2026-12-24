@@ -149,6 +149,7 @@ def _hourlyFrom(times, xs, ys, align='center'):
 	from LevityDash.lib.ui.frontends.PySide.Modules.Displays.Graph import BarPlot
 
 	fake = SimpleNamespace(data=SimpleNamespace(data=(np.array(times, float), None)), _align=align)
+	fake._foldHours = lambda *a: BarPlot._foldHours(fake, *a)
 	return BarPlot._hourly(fake, np.array(xs, float), np.array(ys, float))
 
 
@@ -170,3 +171,4 @@ def test_minutely_samples_fold_into_one_bar_per_hour():
 def test_an_hourly_series_is_left_to_the_usual_path():
 	times = [3600.0 * k for k in range(10)]
 	assert _hourlyFrom(times, [k * 60 for k in range(10)], [1.0] * 10) is None
+

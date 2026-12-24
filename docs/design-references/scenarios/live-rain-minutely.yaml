@@ -1,0 +1,11 @@
+# live-week with last night's rain the way lev's history holds it: per-minute readings for the hours before the
+# app clock, hourly forecast rows after it, and the heaviest hours pushed past 15 mm/h. Render at 2026-12-24T13:00.
+# A rain graph that sizes its bars from the gap between samples draws a wall for the past and needles for the future.
+name: live-rain-minutely
+extends: live-week
+description: 'live-week with per-minute rain readings from 12-23 22:00 to 12-24 13:00, peaking over 15 mm/h.'
+keys:
+  environment.precipitation.precipitation:
+    edit:
+    - {hours: [49, 54], scale: 1.8}
+    minutely: {hours: [46, 61], jitter: 0.6, seed: 1}
