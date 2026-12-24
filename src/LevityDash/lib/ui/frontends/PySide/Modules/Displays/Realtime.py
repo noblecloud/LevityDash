@@ -711,6 +711,7 @@ class Realtime(Panel, tag='realtime'):
 
 		if connected := container.channel.connectSlot(self.updateSlot):
 			self.__connectedContainer = container
+			self.__connectedKey = self._key
 			log.verbose(f'Realtime {self.key.name} connected to {self.__connectedContainer.log_repr}', verbosity=1)
 		else:
 			log.warning(f'Realtime {self.key.name} failed to connect to {container.log_repr}')
@@ -738,7 +739,7 @@ class Realtime(Panel, tag='realtime'):
 
 	def disconnectRealtime(self) -> bool:
 		if self.__connectedContainer is not None:
-			disconnected = self.__connectedContainer.source.publisher.disconnectChannel(self._key, self.updateSlot)
+			disconnected = self.__connectedContainer.source.publisher.disconnectChannel(getattr(self, '_Realtime__connectedKey', None) or self._key, self.updateSlot)
 			if disconnected:
 				log.debug(f'Realtime {self.key.name} disconnected from {self.__connectedContainer}')
 				self.__connectedContainer = None
