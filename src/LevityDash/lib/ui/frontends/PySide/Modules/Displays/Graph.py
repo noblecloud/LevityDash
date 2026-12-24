@@ -2823,16 +2823,59 @@ class BarPlot(BasedPlot):
 			raise ValueError(f'bar align must be center, start or end, not {value!r}')
 		return value
 
+	def _hourly(self, xs: np.ndarray, ys: np.ndarray) -> tuple[np.ndarray, np.ndarray, float] | None:
+		"""Finer-than-hourly samples folded into one bar for each clock hour, the mean of their rates.
+
+		History arrives as per-minute and realtime rows, the forecast as hourly ones. Drawn as they are,
+		the median gap between samples is a few minutes, so the bars are needles and the past is a wall.
+		A sample that has finer neighbours falls in the hour it was taken in; a sample on the hourly
+		grid belongs to the hour `align` says (`end`: the hour that ended at it). None when the series
+		has no such fine samples, so a plain hourly series is drawn as before.
+		"""
+		times = self.data.data[0]
+		if len(times) != len(xs) or len(times) < 3:
+			return None
+		times = np.asarray(times, dtype=float)
+		gaps = np.diff(times)
+		if not np.any(gaps > 0) or float(np.median(gaps[gaps > 0])) >= 2700:
+			return None
+		span = times[-1] - times[0]
+		if span <= 0:
+			return None
+		pps = (xs[-1] - xs[0]) / span
+		before = np.concatenate(([np.inf], gaps))
+		after = np.concatenate((gaps, [np.inf]))
+		fine = np.minimum(before, after) < 2700
+		hour = np.floor(times / 3600)
+		coarse = ~fine
+		if self._align == 'end':
+			hour[coarse] = np.ceil(times[coarse] / 3600) - 1
+		elif self._align == 'center':
+			hour[coarse] = np.round(times[coarse] / 3600 - 0.5)
+		hours = np.unique(hour)
+		means = np.array([ys[hour == h].mean() for h in hours])
+		centres = xs[0] + (hours * 3600 + 1800 - times[0]) * pps
+		return centres, means, 3600 * pps
+
 	def _shapes(self, xs: np.ndarray, ys: np.ndarray) -> QPainterPath:
 		path = QPainterPath()
 		if not len(xs):
 			return path
-		xs, ys = self._onePerSlot(xs, ys)
+		align = self._align
+		if (hourly := self._hourly(xs, ys)) is not None:
+			xs, ys, slot = hourly
+			align = 'center'  # the bins are already the hours they cover
+		else:
+			xs, ys = self._onePerSlot(xs, ys)
+			slot = self._slotPixels(xs)
 		base = self._baselineY()
-		slot = self._slotPixels(xs)
+		# A bar never leaves its figure: rain heavier than the axis reaches stops at the top.
+		edges = [self.figure.figureTransform.map(QPointF(0, share)).y() for share in (0.0, 1.0)]
+		top, bottom = min(edges), max(edges)
+		ys = np.clip(ys, top, bottom)
 		width = max(slot * self._barWidth, 1.0)
 		self._barPixels = width
-		slotLeft = {'center': -slot / 2, 'start': 0.0, 'end': -slot}[self._align]
+		slotLeft = {'center': -slot / 2, 'start': 0.0, 'end': -slot}[align]
 		inset = slotLeft + (slot - width) / 2
 
 		path.moveTo(xs[0] + inset, base)
