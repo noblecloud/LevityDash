@@ -133,6 +133,7 @@ class Band(Panel, tag='band'):
 		self._frameTimer.timeout.connect(self._frame)
 		self._animation: Optional[QVariantAnimation] = None
 		self._snapshots: dict = {}
+		self._faded: set = set()
 		self._liveGlass: set = set()  # glass cards that move live during a step
 		self._stepCached: list = []  # items given a cache for the length of a step
 		self._swiping = False
@@ -210,17 +211,36 @@ class Band(Panel, tag='band'):
 			return room
 		return min(room, slot) if slot >= 0 else max(0, whole + slot - pinned + 1)
 
-	@staticmethod
-	def _open(x: float, start: int, pinned: int) -> float:
+	def _open(self, x: float, start: int, pinned: int) -> float:
 		"""A ring slot as a slot of the band, with room made for the block of pinned items at `start`.
 
 		Slots before the block stay; slots from it on move past it; the stretch between is stretched, so an item
-		crossing the block slides under it rather than jumping."""
-		if pinned == 0 or x <= start - 1:
+		crossing the block slides under it rather than jumping. When the block stands at the edge the ring leaves by
+		(`first` going toward the start, `last` going toward the end) the items have nowhere to emerge, so they slide
+		just one step, behind the block, and park there out of sight (see `_parked`)."""
+		if pinned == 0:
+			return x
+		if self._exitsBehind(start, pinned):
+			if self.sign > 0:
+				return x + pinned if x > start - 1 else start + pinned - 1
+			return min(x, start)
+		if x <= start - 1:
 			return x
 		if x >= start:
 			return x + pinned
 		return x + pinned * (x - (start - 1))
+
+	def _exitsBehind(self, start: int, pinned: int) -> bool:
+		"""Whether the pinned block stands on the edge that the ring leaves by."""
+		if self.sign > 0:
+			return start == 0
+		return start + pinned >= max(1, int(math.floor(self._visible + 1e-9)))
+
+	def _parked(self, x: float, start: int, pinned: int) -> bool:
+		"""Whether a ring item at ring slot `x` has slid completely behind the pinned block and is out of sight."""
+		if not pinned or not self._exitsBehind(start, pinned):
+			return False
+		return x <= start - 1 + 1e-6 if self.sign > 0 else x >= start - 1e-6
 
 	def _slotsAt(self, position: float) -> dict:
 		"""Where each item on the band sits with the ring at `position`, as a slot of the band."""
@@ -235,6 +255,7 @@ class Band(Panel, tag='band'):
 		else:
 			xs = []
 		where = {child: self._open(x, start, k) for child, x in zip(ring, xs)}
+		self._parkedItems = {child for child, x in zip(ring, xs) if self._parked(x, start, k)}
 		for index, child in enumerate(pinned):
 			where[child] = start + index
 		return where
@@ -338,7 +359,27 @@ class Band(Panel, tag='band'):
 		length = self._length()
 		stride = self._stride() * length
 		moved = False
+		parked = getattr(self, '_parkedItems', set())
+		pinned = self.pinned
+		top = pinned[0] if pinned else None
+		blockEnd = self._blockStart(len(pinned)) + len(pinned)
 		for child, slot in placed.items():
+			# a pinned item stands over the ones that slide behind it; one that has slid fully behind is out of sight
+			hidden = child in parked
+			# a pinned glass card is see-through, so a card slipping behind it fades out as it goes
+			cover = 0.0
+			if pinned and child not in self._pinned and not hidden and self._exitsBehind(blockEnd - len(pinned), len(pinned)):
+				cover = max(0.0, min(1.0, (blockEnd - slot) if self.sign > 0 else (slot - (blockEnd - len(pinned) - 1))))
+			if cover or child in self._faded:
+				for target in {self._snapshots.get(child) or child}:
+					target.setOpacity(1.0 - cover)
+				self._faded.discard(child) if not cover else self._faded.add(child)
+			if pinned and child not in self._pinned and not hidden and slot < blockEnd:
+				for target in {child, self._snapshots.get(child)} - {None}:
+					target.stackBefore(self._snapshots.get(top) or top)
+			for target in {child, self._snapshots.get(child)} - {None}:
+				if hidden == target.isVisible():
+					target.setVisible(not hidden and self._present(child))
 			# Each item was laid out at its place in the file; a hidden one before it leaves a gap to close.
 			delta = round((slot - every.index(child)) * stride, 2)
 			transform = QTransform.fromTranslate(0.0, delta) if self.vertical else QTransform.fromTranslate(delta, 0.0)
