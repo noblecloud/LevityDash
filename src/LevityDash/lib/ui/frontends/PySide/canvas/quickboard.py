@@ -21,6 +21,7 @@ import sys
 import time
 import traceback
 
+import shiboken6
 from PySide6.QtCore import QByteArray, QEvent, QPoint, QPointF, QRect, QRectF, Qt, QTimer
 from PySide6.QtGui import QBrush, QImage, QKeyEvent, QMouseEvent, QPainter, QPainterPath, QPen, QRegion, QWheelEvent
 from PySide6.QtQuick import QQuickImageProvider, QQuickView
@@ -623,6 +624,29 @@ class QuickBoard(QuickGlassLayer):
 			self._verifyTimer = QTimer(self)
 			self._verifyTimer.timeout.connect(self._selfCheck)
 			self._verifyTimer.start(max(5, int(float(every))) * 1000)
+		elif os.environ.get('LEVITY_QUICK_BOARD_HEAL', '90') != '0':
+			# the board's safety net: the tiles are compared with one fresh paint every 90 s, and the places that differ are painted again. A tile
+			# that ever kept something old (a change animation's leftover, a change Qt never reported) then lasts a minute at most, not until the
+			# next restart. Costs one scene render (about a tenth of a second on lev) per period; LEVITY_QUICK_BOARD_HEAL=<seconds>, 0 = off.
+			self._healTimer = QTimer(self)
+			self._healTimer.timeout.connect(self._heal)
+			self._healTimer.start(max(10, int(float(os.environ.get('LEVITY_QUICK_BOARD_HEAL', '90')))) * 1000)
+
+	def _heal(self) -> None:
+		if self.slideMoving() or self._allDirty or self._dirtyTiles:
+			return   # not while something is on its way: the comparison would see the work in flight
+		try:
+			bad = [b for b in self.verify() if b[0] > 0 and b[1] > 0 and b[4] > 40]
+		except Exception as e:   # noqa: BLE001
+			_Log.write(f'heal failed: {type(e).__name__} {e}')
+			return
+		if not bad:
+			return
+		for x, y, w, h, _worst in bad:
+			self._markView(QRect(x, y, w, h).adjusted(-2, -2, 2, 2))
+		self.totals['healed'] = self.totals.get('healed', 0) + len(bad)
+		_Log.write(f'heal: {len(bad)} cells painted again {bad[:12]}')
+		self.update()
 
 	def _selfCheck(self) -> None:
 		try:
@@ -772,6 +796,10 @@ class QuickBoard(QuickGlassLayer):
 			self._markView(area)
 			kept.append(rect)
 		self.totals['ms_changes'] = self.totals.get('ms_changes', 0.0) + (time.perf_counter() - t_in) * 1000
+		self._reap()
+		if not self.__dict__.get('_reapPending'):   # (a removal reports nothing, so look again once the changes have stopped)
+			self._reapPending = True
+			QTimer.singleShot(350, self._reapLater)
 		if kept:
 			t0 = time.perf_counter()
 			for rect in self._merged(kept):   # one `items()` per cluster of changes: every call runs the Python `boundingRect` of each candidate
@@ -829,12 +857,52 @@ class QuickBoard(QuickGlassLayer):
 			bounds.clear()
 		for item in self.view.scene().items(self.view.mapToScene(block).boundingRect(), _BY_BOX):
 			try:
-				if id(item) in bounds or item.flags() & _NO_CONTENTS:
+				held = self.__dict__.setdefault('_boundItems', {})
+				if held.get(id(item)) is item or item.flags() & _NO_CONTENTS:
 					continue   # known already (`_markMoved` keeps a moved item's place up to date), or paints nothing itself (a container): what it holds is remembered on its own
+				# (the item is held: while it is, no other object can take its `id`, which a short-lived overlay's picture otherwise did, and
+				# then inherited the dead one's place as "where it was painted"; `_reap` lets go of it when it leaves the scene)
 				bounds[id(item)] = self._painted(item)
+				held[id(item)] = item
 			except RuntimeError:
 				continue
 		self.totals['ms_remember'] = self.totals.get('ms_remember', 0.0) + (time.perf_counter() - t0) * 1000
+
+	def _reapLater(self) -> None:
+		self._reapPending = False
+		self._reapAt = 0.0
+		self._reap()
+
+	def _reap(self) -> None:
+		"""Items the board painted that have left the scene (a value change's outgoing picture, a hidden overlay deleted): Qt reports no change
+		for a removed item, since it only knows where a real view painted it, so the place it was painted at is painted again here. At most every 0.2 s."""
+		now = time.monotonic()
+		if now - self.__dict__.get('_reapAt', 0.0) < 0.2:
+			return
+		self._reapAt = now
+		held = self.__dict__.get('_boundItems')
+		bounds = self.__dict__.get('_bounds')
+		if not held or bounds is None:
+			return
+		scene = self.view.scene()
+		gone = []
+		for key, item in held.items():
+			try:
+				if not shiboken6.isValid(item) or item.scene() is not scene:
+					gone.append(key)
+			except RuntimeError:
+				gone.append(key)
+		if not gone:
+			return
+		for key in gone:
+			held.pop(key, None)
+			old = bounds.pop(key, None)
+			if old is not None and len(gone) <= 200:
+				self._markView(self.view.mapFromScene(old).boundingRect().adjusted(-2, -2, 2, 2))
+		if len(gone) > 200:
+			self._allDirty = True
+		self.totals['reaped'] = self.totals.get('reaped', 0) + len(gone)
+		self.update()
 
 	def _markMoved(self, rect) -> None:
 		bounds = self.__dict__.get('_bounds')

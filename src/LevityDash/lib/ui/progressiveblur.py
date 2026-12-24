@@ -355,6 +355,7 @@ class ProgressiveBlurEffect(QGraphicsEffect):
 		self._pending = False
 		self._generation = 0
 		self._sourceVersion = 0
+		self._spare: dict = {}   # key -> (picture, offset): the other scale a screenshot draws at (see `draw`)
 		self._landed = _Landed()
 		self._landed.ready.connect(self._land)
 
@@ -384,6 +385,7 @@ class ProgressiveBlurEffect(QGraphicsEffect):
 
 	def sourceChanged(self, flags):
 		self._sourceVersion += 1
+		self._spare.clear()
 		if self._cache is not None and PROGRESSIVE_ASYNC:
 			self._stale = True   # `draw` makes the new picture off the GUI thread and keeps this one up meanwhile
 		else:
@@ -414,6 +416,15 @@ class ProgressiveBlurEffect(QGraphicsEffect):
 		# scene.render of a region, a different block of the Quick board) reuses it instead of blurring the whole strip again
 		key = (round(transform.m11(), 4), round(transform.m22(), 4), round(transform.m12(), 4), round(transform.m21(), 4), setting)
 		here = QPoint(round(transform.dx()), round(transform.dy()))
+		if self._cache is not None and self._key != key and not self._stale and not self._pending:
+			# Painted at another scale than the picture on hand: a screenshot of the board at scale 1 while the board is at 2 (or the reverse).
+			# Each scale keeps its own picture, so alternating between them does not blur the whole strip again every time (it was 800 ms).
+			self._spare[self._key] = (self._cache, self._offset)
+			if len(self._spare) > 3:
+				self._spare.pop(next(iter(self._spare)))
+			if key in self._spare:
+				self._cache, self._offset = self._spare.pop(key)
+				self._key = key
 		if self._cache is not None and self._key == key and self._stale and self._pending:
 			pass   # a newer picture is being made: this one stays up
 		elif self._cache is None or self._key != key or self._stale:

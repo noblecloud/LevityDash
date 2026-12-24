@@ -68,12 +68,12 @@ def _boxes(cells) -> list:
 	return sorted(out, key=lambda b: -b[4])[:12]
 
 
-def _cropStale(out, boxes, ratio) -> None:
+def _cropStale(out, boxes, ratio, prefix='stale') -> None:
 	"""stale-<n>.png: the shown tiles | the fresh paint | the difference (x8, as a white-on-black heatmap), for each box of stale cells, from the
 	two whole pictures `verify` just dumped (`stale-held.png`, `stale-fresh.png`)."""
 	from PySide6.QtGui import QImage, QPainter, QColor
 	from PySide6.QtCore import QRect
-	held, fresh = QImage(str(out / 'stale-held.png')), QImage(str(out / 'stale-fresh.png'))
+	held, fresh = QImage(str(out / f'{prefix}-held.png')), QImage(str(out / f'{prefix}-fresh.png'))
 	for n, (x, y, w, h, *_rest) in enumerate(boxes):
 		r = QRect(int((x - 8) * ratio), int((y - 8) * ratio), int((w + 16) * ratio), int((h + 16) * ratio)).intersected(held.rect())
 		a, b = held.copy(r).convertToFormat(QImage.Format.Format_ARGB32), fresh.copy(r).convertToFormat(QImage.Format.Format_ARGB32)
@@ -91,7 +91,25 @@ def _cropStale(out, boxes, ratio) -> None:
 			painter.fillRect(k * (r.width() + 4), 0, r.width(), r.height(), QColor('#707070'))
 			painter.drawImage(k * (r.width() + 4), 0, image)
 		painter.end()
-		sheet.save(str(out / f'stale-box{n}.png'))
+		sheet.save(str(out / f'{prefix}-box{n}.png'))
+
+
+def _changing(out, boxes, ratio) -> list:
+	"""For each box: how many pixels differ between two fresh paints taken 0.4 s apart (`stale-fresh.png`, `stale2-fresh.png`), by more than 24."""
+	from PySide6.QtGui import QImage
+	from PySide6.QtCore import QRect
+	a, b = QImage(str(out / 'stale-fresh.png')), QImage(str(out / 'stale2-fresh.png'))
+	result = []
+	for x, y, w, h, *_rest in boxes:
+		r = QRect(int(x * ratio), int(y * ratio), int(w * ratio), int(h * ratio)).intersected(a.rect())
+		count = 0
+		for j in range(0, r.height(), 2):
+			for i in range(0, r.width(), 2):
+				ca, cb = a.pixelColor(r.x() + i, r.y() + j), b.pixelColor(r.x() + i, r.y() + j)
+				if max(abs(ca.red() - cb.red()), abs(ca.green() - cb.green()), abs(ca.blue() - cb.blue()), abs(ca.alpha() - cb.alpha())) > 24:
+					count += 1
+		result.append({'box': [x, y, w, h], 'pixels_changed_by_itself': count})
+	return result
 
 
 def _frameProbe(quick, totals=None) -> None:
@@ -382,6 +400,10 @@ def bench(args, app, window, dashboard, w, h) -> int:
 		from LevityDash.lib.ui.frontends.PySide.Modules.Displays.Text import Text
 		items = [i for i in window.view.scene().items() if isinstance(i, Text) and '\u00b0' in (i.text or '')][:6]
 		print('VALUE TEST items', len(items), flush=True)
+		if os.environ.get('LEVITY_VALUE_ANIM'):   # the board's own change animation (lev's home uses odometer on every text)
+			from LevityDash.lib.ui.value_change import parse
+			for item in items:
+				item.setChangeAnimation(parse(os.environ['LEVITY_VALUE_ANIM']))
 		gaps = Gaps()
 		for degrees in os.environ['LEVITY_VALUE_TEST'].split(','):
 			gaps.begin()
@@ -400,6 +422,16 @@ def bench(args, app, window, dashboard, w, h) -> int:
 				prof.disable()
 				pstats.Stats(prof).sort_stats(os.environ.get('LEVITY_VALUE_SORT', 'tottime')).print_stats(*([os.environ['LEVITY_VALUE_FILTER']] if os.environ.get('LEVITY_VALUE_FILTER') else []), 25)
 			print('VALUE', degrees, 'worst gui gaps ms', gaps.worst(), flush=True)
+			pump(app, 2.0)
+			board._sync()
+			bad = [b for b in board.verify() if b[0] > 0 and b[1] > 0 and b[4] > 40]
+			print('VALUE', degrees, 'stale cells', len(bad), _boxes(bad)[:4], board._namesAt([(b[0], b[1], 16, 16, 255) for b in _boxes(bad)[:4]]) if bad else '', flush=True)
+			if bad:
+				outdir = Path(args.out)
+				os.environ['LEVITY_VERIFY_DUMP'] = str(outdir / f'value{degrees}')
+				board.verify()
+				os.environ.pop('LEVITY_VERIFY_DUMP', None)
+				_cropStale(outdir, _boxes(bad)[:3], max(1.0, board.view.devicePixelRatioF()), prefix=f'value{degrees}')
 			seen = gaps.report()
 			if seen:
 				print(seen, flush=True)
@@ -415,6 +447,50 @@ def bench(args, app, window, dashboard, w, h) -> int:
 			board._sync()
 			bad = [b for b in board.verify() if b[0] > 0 and b[1] > 0 and b[4] > 40]
 			print('MINUTE TEST +%ds stale cells' % after, len(bad), bad[:6], flush=True)
+	if os.environ.get('LEVITY_CHURN_TEST') and board is not None:
+		# many short-lived items, as a change animation makes them: each is painted, moved and removed, and its wrapper freed (its `id` can then be taken by the next)
+		import random
+		from PySide6.QtGui import QColor, QPainterPath
+		from PySide6.QtWidgets import QGraphicsPathItem
+		random.seed(4)
+		path = QPainterPath()
+		path.addRoundedRect(0, 0, 90, 30, 6, 6)
+		scene_ = window.view.scene()
+		for n in range(int(os.environ['LEVITY_CHURN_TEST'])):
+			item = QGraphicsPathItem(path)
+			item.setBrush(QColor(255, 60, 60))
+			x, y = random.randint(200, 1100), random.randint(330, 700)
+			item.setPos(x, y)
+			scene_.addItem(item)
+			pump(app, 0.07)
+			item.setPos(x + 70, y + 20)
+			pump(app, 0.07)
+			scene_.removeItem(item)
+			del item
+		pump(app, 2.0)
+		board._sync()
+		bad = [b for b in board.verify() if b[0] > 0 and b[1] > 0 and b[4] > 40]
+		board._heal()
+		pump(app, 1.0)
+		board._sync()
+		print('CHURN TEST healed so far', board.totals.get('healed', 0), 'stale after', len([b for b in board.verify() if b[0] > 0 and b[1] > 0 and b[4] > 40]), flush=True)
+		print('CHURN TEST stale cells', len(bad), _boxes(bad)[:4], flush=True)
+	if os.environ.get('LEVITY_REMOVE_TEST') and board is not None:
+		# an item that was painted and is then removed (a value change's outgoing picture): Qt reports nothing for it, the tiles must not keep it
+		from PySide6.QtGui import QColor, QPainterPath
+		from PySide6.QtWidgets import QGraphicsPathItem
+		path = QPainterPath()
+		path.addRoundedRect(0, 0, 120, 40, 8, 8)
+		item = QGraphicsPathItem(path)
+		item.setBrush(QColor('red'))
+		item.setPos(300, 420)
+		window.view.scene().addItem(item)
+		pump(app, 1.5)
+		window.view.scene().removeItem(item)
+		pump(app, 2.0)
+		board._sync()
+		bad = [b for b in board.verify() if b[0] > 0 and b[1] > 0 and b[4] > 40]
+		print('REMOVE TEST stale cells', len(bad), bad[:6], flush=True)
 	if os.environ.get('LEVITY_OVERLAY_TEST') and board is not None:
 		# an overlay picture (like a melting clock's frames) that appears over a captured card and leaves again within a second: the tiles must
 		# not keep it. Prints how many cells are wrong after it has gone.
@@ -554,6 +630,11 @@ def bench(args, app, window, dashboard, w, h) -> int:
 					_p.end()
 				if os.environ.get('LEVITY_BENCH_CORRUPT'):
 					bad = [b for b in board.verify() if b[0] > 0 and b[1] > 0 and b[4] > 40]
+					board._heal()   # the board's own safety net must paint the corrupted cells again
+					pump(app, 1.0)
+					board._sync()
+					report['healed_cells'] = board.totals.get('healed', 0)
+					report['stale_after_heal'] = len([b for b in board.verify() if b[0] > 0 and b[1] > 0 and b[4] > 40])
 				report['stale_after_slides'] = len(bad)
 				if bad:   # what a person would see: the tiles as shown, the fresh paint they are compared with, and where they differ (the largest boxes)
 					try:
@@ -561,6 +642,12 @@ def bench(args, app, window, dashboard, w, h) -> int:
 						os.environ['LEVITY_VERIFY_DUMP'] = str(outdir / 'stale')
 						board.verify()
 						_cropStale(outdir, _boxes(bad)[:4], max(1.0, board.view.devicePixelRatioF()))
+						# does the fresh paint itself keep changing? A second one 0.4 s later: where the two differ, the comparison is between two moments
+						# of something that animates, and nothing is stale
+						pump(app, 0.4)
+						os.environ['LEVITY_VERIFY_DUMP'] = str(outdir / 'stale2')
+						board.verify()
+						report['stale_animating'] = _changing(outdir, _boxes(bad)[:4], max(1.0, board.view.devicePixelRatioF()))
 					except Exception as error:  # noqa: BLE001
 						report['stale_crops'] = repr(error)
 					finally:

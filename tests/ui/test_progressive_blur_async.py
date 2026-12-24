@@ -46,3 +46,30 @@ def test_a_changed_source_is_blurred_off_the_gui_thread_and_the_newest_wins():
 	after = render()
 	pixel = after.pixelColor(10, 30)
 	assert pixel.green() > pixel.red() and pixel.green() > pixel.blue()   # it ends on the newest source
+
+
+def test_two_scales_keep_one_picture_each():
+	"""A screenshot at scale 1 while the board draws at 2 must not blur the strip again every time it alternates."""
+	import LevityDash.lib.ui.progressiveblur as pb
+	app = QApplication.instance() or QApplication([])
+	scene = QGraphicsScene(0, 0, 200, 60)
+	item = QGraphicsRectItem(0, 0, 200, 60)
+	item.setBrush(QColor('white'))
+	scene.addItem(item)
+	effect = ProgressiveBlurEffect(ProgressiveBlur(), owner=item)
+	item.setGraphicsEffect(effect)
+	calls = []
+	real = pb.blend
+	pb.blend = lambda *a, **k: (calls.append(1), real(*a, **k))[1]
+	try:
+		def render(ratio):
+			image = QImage(int(200 * ratio), int(60 * ratio), QImage.Format.Format_ARGB32_Premultiplied)
+			image.fill(Qt.GlobalColor.black)
+			painter = QPainter(image)
+			scene.render(painter, image.rect().toRectF(), scene.sceneRect())
+			painter.end()
+		for ratio in (1, 2, 1, 2, 1):
+			render(ratio)
+		assert len(calls) == 2   # one blur for each scale, not one for each draw
+	finally:
+		pb.blend = real
