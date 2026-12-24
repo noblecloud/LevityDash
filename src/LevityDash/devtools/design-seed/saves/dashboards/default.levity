@@ -13,7 +13,7 @@ items:
   items:
   - name: clock
     frozen: true
-    geometry: {width: 36%, height: 22.2%, x: 2%, y: 1.6%}
+    geometry: {width: 36.6%, height: 22.2%, x: 2%, y: 1.6%}
     movable: false
     resizable: false
     type: clock
@@ -28,9 +28,9 @@ items:
       beam: null
     - type: stack
       direction: horizontal
-      geometry: {width: 100%, height: 73%, x: 0%, y: 27%}
-      flex: {justify: center, align-items: stretch}
-      spacing: 12%
+      geometry: {width: 98.6%, height: 70.5%, x: 0%, y: 33.5%}
+      flex: {justify: end, align-items: stretch}
+      spacing: 7%
       items:
         - format: '%-I:%M'
           name: time
@@ -41,19 +41,19 @@ items:
             fallback: {wght: 900, ROND: 100}
           tracking: -0.056
           color: '#fbf7ec'
-          text-effect: {style: goo, depth: 0.015, spread: 0.015, rim: 0.11, dome: 0.155, orbit: 0.45, orbit-radius: 0.9}
+          text-effect: {style: goo, depth: 0.015, spread: 0.015, rim: 0.11, dome: 0.155, orbit: 0.45, orbit-radius: 0.9, icon: true}
           change-animation: {style: morph, duration: 900ms}
-          alignment: BottomRight
-          format-hint: '10:00'
+          alignment: CenterRight
+          format-hint: ['0:00', '10:00']
           flex: {basis: auto, grow: 0, shrink: 1}
         - type: stack
           direction: vertical
-          flex: {basis: auto, grow: 0, shrink: 0, justify: space-between}
+          flex: {basis: 14.2%, grow: 0, shrink: 0, justify: space-between}
           items:
             - type: moon
               glow: false
               interval: {minutes: 20}
-              flex: {basis: 58%, grow: 0}
+              flex: {basis: 52%, grow: 0}
               alignment: Left
               align-to: {to: time, y: ink-top}
             - format: '%p'
@@ -67,14 +67,14 @@ items:
               alignment: BottomLeft
               filters: [Lower]
               format-hint: pm
-              flex: {basis: 34%, grow: 0}
+              flex: {basis: 37%, grow: 0}
               align-to: {to: time, y: baseline}
   - name: yearDay
     type: clock
     frozen: true
     movable: false
     resizable: false
-    geometry: {width: 35.5%, height: 1.5%, x: 2%, y: 25.4%}
+    geometry: {width: 36.1%, height: 1.5%, x: 2%, y: 25.4%}
     beam: null
     items:
     - format: WK %V · DAY %j

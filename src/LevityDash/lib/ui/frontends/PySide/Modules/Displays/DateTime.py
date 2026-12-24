@@ -45,6 +45,20 @@ class ClockComponent(Label, tag=...):
 
 	class ClockTextBox(Text):
 		_scaleType = ScaleType.fill
+		#: `format-hint` as written: a text, or several of different lengths, of which the one as long as the time counts.
+		_formatHints = None
+
+		@property
+		def _formatHint(self):
+			hints = self._formatHints
+			if not isinstance(hints, (list, tuple)):
+				return hints
+			shown = len(self._specText if self._specText is not None else self.text or '')
+			return min(hints, key=lambda hint: (abs(len(hint) - shown), -len(hint)), default=None)
+
+		@_formatHint.setter
+		def _formatHint(self, value):
+			self._formatHints = value
 
 		@property
 		def value(self) -> Now:
@@ -121,6 +135,8 @@ class ClockComponent(Label, tag=...):
 			text = self.textAt(wait + 0.5)
 		except Exception:  # noqa: BLE001 - a format this cannot read ahead is made when it comes
 			return
+		if isinstance(box._formatHints, (list, tuple)) and len(text or '') != len(box.text or ''):
+			return   # the digits change size with the hint, so the outline made now would not be the one that comes
 		if text and text != getattr(box, '_builtText', None):
 			box.prebakeChange(text)
 
@@ -161,8 +177,9 @@ class ClockComponent(Label, tag=...):
 		self._scheduleBake()
 		box._laidOutLength = now = len(shown if shown is not None else (box.text or ''))
 		# A time sized by its text in a flex stack (`basis: auto`, no `format-hint`) grows a digit at 10:00 and loses
-		# one at 1:00: the stack shares the line again so the group stays centred on what is drawn.
-		if now != before and not getattr(self.textBox, '_formatHint', None):
+		# one at 1:00: the stack shares the line again so the group stays centred on what is drawn. So does one whose hint
+		# goes by the text's length.
+		if now != before and (not box._formatHint or isinstance(box._formatHints, (list, tuple))):
 			if callable(relayout := getattr(self.parentItem(), 'setGeometries', None)) and getattr(self.parentItem(), 'usesCssLayout', False):
 				relayout()
 
@@ -180,6 +197,18 @@ class ClockComponent(Label, tag=...):
 	def format(self):
 		self.textBox.updateText()
 		self._scheduleBake()
+
+	# A property of its own: Label's reads the hint in force, which would be saved in place of the list.
+	@StateProperty(key='format-hint', default=None)
+	def formatHint(self) -> str | list:
+		"""What the text is sized for: the widest time it shows (`'10:00'`), so its size never changes; or a list of texts of
+		different lengths (`['0:00', '10:00']`), and the one as long as the time counts: one-digit hours are then drawn larger,
+		and the size changes at 10:00 and 1:00."""
+		return self.textBox._formatHints
+
+	@formatHint.setter
+	def formatHint(self, value):
+		self.textBox._formatHints = [str(hint) for hint in value] if isinstance(value, (list, tuple)) else value
 
 	_offset: float = 0.0
 

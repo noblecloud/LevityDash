@@ -465,6 +465,8 @@ This property is used to override the string used for sizing/alignment. If you l
 For example, wind speed frequently changes between 0 and some non-zero float causing the text to constantly resize.
 To fix this, `format-hint` can be set to `'10.0'`.  Note, the quotes are required, without the quotes, the value will be interpreted as a float and the decimal will be dropped.  Since this string will be used to determine the size of the text, it is important that the string is the same length as the longest string that will be displayed.
 
+On a clock the hint may be a list of texts of different lengths, `format-hint: ['0:00', '10:00']`: the one as long as the time counts, so one-digit hours are drawn larger and the size changes at 10:00 and at 1:00.
+
 #### <div class=mono>number-align: end | decimal | char:X | nth:N | special:N | match:REGEX </div>
 
 Lines a column of values up on the number and not on the whole string. Without it a `72.4°` and a `44%` in one column end at the same edge, so their digits do not line up.

@@ -628,6 +628,8 @@ def eligible(effect, bevel) -> bool:
 	"""Whether `render` can make this look (else the CPU does)."""
 	if effect.model != 'field' or effect.wobble or effect.hover > 0:
 		return False
+	if effect.icon is not None:
+		return False   # its parts have colours of their own, and the shaders take one ink
 	if effect.core is not None and effect.coreAmount > 0:
 		return False
 	surface = bevel is not None and effect.shading == 'surface' or effect.gloss > 0 or effect.rim > 0 or effect.core is not None

@@ -488,6 +488,9 @@ class TextEffectLayer:
 		self._base: Optional[TextEffect] = None   # the effect as written; `effect` is this with the thermal look laid over it
 		self._baseStack: tuple = ()
 		self._stackDerived = False
+		self._iconFeed = None                     # (key, feed) the goo's `icon` follows
+		self._iconMade: list = []                 # the newest few `gooicon.IconGoo`: outlines with their icon, and whose colours are where
+		self._iconShown: Optional[str] = None     # the kind the picture up now was built with
 		self._thermal = None                      # the `thermal.Resolved` in force (None: no thermal key, or a comfortable temperature)
 
 	# -- what the light is --
@@ -534,7 +537,108 @@ class TextEffectLayer:
 		self._base = effect
 		self._baseStack = tuple(self.stack)
 		self.effect = effect
+		self._followIcon()
 		self.rebuild()
+
+	# -- the weather icon (`icon`, gooicon.py) --
+
+	def _followIcon(self) -> None:
+		"""Listen to the key this goo's `icon` follows, and let go of the one before."""
+		icon = self._base.icon if self._base is not None else None
+		key = icon.key if icon is not None and icon.kind is None else None
+		if self._iconFeed is not None:
+			if self._iconFeed[0] == key:
+				return
+			self._iconFeed[1].close()
+			self._iconFeed = None
+		if key is None:
+			return
+		from LevityDash.lib.ui.frontends.PySide.Modules.Displays.polar.feed import openCurrent
+		ref = weakref.ref(self)
+
+		def changed(_value=None):
+			if (layer := ref()) is not None:
+				layer._iconChanged()
+
+		self._iconFeed = (key, openCurrent(key, changed))
+
+	def _iconChanged(self) -> None:
+		"""The weather (or day into night) changed: build the goo again if that is another icon, on a worker, with the old one up until then."""
+		if not isValid(self.item):
+			if self._iconFeed is not None:
+				self._iconFeed[1].close()
+				self._iconFeed = None
+			return
+		if self.effect is None or self.iconKind() == self._iconShown or self.item.path().isEmpty():
+			return
+		self._iconLater = True
+		try:
+			self.rebuild()
+		finally:
+			self._iconLater = False
+
+	def iconKind(self) -> Optional[str]:
+		"""The icon this goo shows now, or None: no `icon`, or no reading yet."""
+		icon = self.effect.icon if self.effect is not None and self.effect.style == 'goo' else None
+		if icon is None:
+			return None
+		if icon.kind is not None:
+			return icon.kind
+		if self._iconFeed is None:
+			return None
+		from LevityDash.lib.ui.frontends.PySide import gooicon
+		light = lightlib.current()
+		night = light.sun < -0.8 if light.sun is not None else light.body in ('moon', 'none')
+		return gooicon.kindOf(self._iconFeed[1].get(), night)
+
+	def _withIcon(self, path: QPainterPath) -> QPainterPath:
+		"""`path`, a silhouette, with the weather joined to it."""
+		kind = self.iconKind()
+		if kind is None or path.isEmpty():
+			return path
+		made = next((m for m in self._iconMade if m.kind == kind and m.text == path), None)
+		if made is None:
+			from LevityDash.lib.ui.frontends.PySide import gooicon
+			icon = self.effect.icon
+			dots = _colonDots(path, path.boundingRect().height())
+			middle = (dots[0].top() + dots[1].bottom()) / 2 if dots is not None else None
+			made = gooicon.join(kind, QPainterPath(path), icon.size, icon.gap, icon.neck, middle)
+			if made is None:
+				return path
+			self._iconMade = [*self._iconMade[-3:], made]
+		return made.path
+
+	def _iconOf(self, path: Optional[QPainterPath]):
+		return next((m for m in self._iconMade if m.path == path), None) if path is not None and self._iconMade else None
+
+	def _iconPaint(self, ctx, new, old=None):
+		"""What gives a picture its colours when it holds an icon: `paint(t)`, the ink of every pixel, `t` of the way from `old`'s to
+		`new`'s through a change. None without an icon. The colours are worked out on first use, on whatever thread that is."""
+		if new is None and old is None:
+			return None
+		import threading
+		from LevityDash.lib.ui.frontends.PySide import gooicon
+		lock, kept, ink = threading.Lock(), {}, QColor(ctx.ink)
+
+		def one(which, made):
+			with lock:
+				if which not in kept:
+					kept[which] = gooicon.paint(ctx, made, ink)
+				return kept[which]
+
+		def flat():
+			return (ink.redF(), ink.greenF(), ink.blueF())
+
+		def paint(t: float = 1.0):
+			import numpy as np
+			if old is None and t >= 1.0 or old is new:
+				return one('new', new)
+			t = t * t * (3 - 2 * t)
+			a = one('old', old) if old is not None else np.array(flat(), np.float32)
+			b = one('new', new) if new is not None else np.array(flat(), np.float32)
+			return (a + (b - a) * np.float32(t)).astype(np.float32)
+
+		return paint
 
 	def _thermalTemperature(self, setting) -> Optional[float]:
 		"""The temperature (°C) this goo's `thermal` key asks for: the number written in it, or, when it follows the
@@ -690,7 +794,7 @@ class TextEffectLayer:
 		# A still goo is made on a worker when a change animation covers it, or the host asks (the lab, so a slider
 		# never freezes the window); the old picture stays up until the new one lands.
 		lazy = (effect is not None and effect.style == 'goo' and not effect.wobble and effect.hover <= 0 and ASYNC_GOO
-		        and (getattr(item, '_changePending', False) or getattr(item, '_effectAsync', False)) and bool(self.children)
+		        and (getattr(item, '_changePending', False) or getattr(item, '_effectAsync', False) or self.__dict__.get('_iconLater', False)) and bool(self.children)
 		        and not self._gpuGooHere())   # the OpenGL path makes it in a few ms on this thread; wgpu's still goes to a worker
 		self.clear(keep=lazy)
 		_layers.discard(self)
@@ -704,6 +808,7 @@ class TextEffectLayer:
 			return
 		path = self.silhouette(item.path())
 		h = path.boundingRect().height()
+		self._iconShown = self.iconKind()
 		if h <= 0:
 			self._disposeStale()
 			return
@@ -717,8 +822,9 @@ class TextEffectLayer:
 			return  # the goo draws these two itself, from its own blob
 		dots = None
 		if effect.style == 'goo' and effect.orbit > 0 and not effect.wobble and effect.hover <= 0:
-			dots = _colonDots(path, h)   # the nodules are drawn over the still, which keeps the dots
-		if effect.style == 'goo' and not effect.wobble and effect.hover <= 0 and (getattr(item, '_changePending', False) or getattr(item, '_effectAsync', False)) and ASYNC_GOO and not self._gpuGooHere():
+			made = self._iconOf(path)   # raindrops are not the colon's dots
+			dots = _colonDots(path if made is None else made.text, h)   # the nodules are drawn over the still, which keeps the dots
+		if effect.style == 'goo' and not effect.wobble and effect.hover <= 0 and (getattr(item, '_changePending', False) or getattr(item, '_effectAsync', False) or self.__dict__.get('_iconLater', False)) and ASYNC_GOO and not self._gpuGooHere():
 			self._build_goo_async(path, h, light)
 		elif self._thermal is not None and self._thermal.solid is not None:
 			self._buildThermalSolid(path, h)   # cut ice: its own picture, not the bevel's strips
@@ -802,7 +908,7 @@ class TextEffectLayer:
 			stroker.setJoinStyle(Qt.PenJoinStyle.RoundJoin)
 			stroker.setCapStyle(Qt.PenCapStyle.RoundCap)
 			path = path.united(stroker.createStroke(path))
-		return path
+		return self._withIcon(path) if self.effect is not None and self.effect.icon is not None else path
 
 	def _shadowBlur(self, light: lightlib.Light, h: float) -> float:
 		"""The far layer's blur radius for this light, in the text's units."""
@@ -1086,7 +1192,11 @@ class TextEffectLayer:
 		if (scene := item.scene()) is not None and scene.views():
 			t = item.deviceTransform(scene.views()[0].viewportTransform())
 			scale = math.hypot(t.m11(), t.m12()) or 1.0
-		scale = min(scale, math.sqrt((maxPixels or MAX_GOO_PIXELS) / max(box.width() * box.height(), 1e-6)))
+		pixels = maxPixels or MAX_GOO_PIXELS
+		made, was = self._iconOf(path), self._iconOf(extra)
+		if made is not None:   # the icon brings its own pixels, so the letters stay as fine as without it
+			pixels *= max(1.0, rect.width() / max(made.text.boundingRect().width(), 1e-6))
+		scale = min(scale, math.sqrt(pixels / max(box.width() * box.height(), 1e-6)))
 		ss = max(1, int(effect.supersample if supersample is None else supersample))
 		w, hh = max(2, math.ceil(box.width() * scale)), max(2, math.ceil(box.height() * scale))
 		W, H = w * ss, hh * ss
@@ -1104,9 +1214,11 @@ class TextEffectLayer:
 			painter.end()
 			return np.frombuffer(image.constBits(), np.uint8).reshape(H, image.bytesPerLine())[:, :W].astype(np.float32) / 255
 
-		return SimpleNamespace(effect=effect, bevel=bevel, shadow=shadow, offset=offset, box=box, scale=scale, ss=ss,
+		ctx = SimpleNamespace(effect=effect, bevel=bevel, shadow=shadow, offset=offset, box=box, scale=scale, ss=ss,
 		                       w=w, hh=hh, W=W, H=H, px=h * scale * ss, h=h, mask=mask, ink=self._thermalInk(), soft=soft,
 		                       tint=(thermal.overlay.get('lightTint') if thermal is not None else None) or self._gooTint(effect), thermal=thermal)
+		ctx.paint = self._iconPaint(ctx, made, was if extra is not None else None) if made is not None or was is not None else None
+		return ctx
 
 	def _gooFinish(self, ctx, blob, core):
 		"""The finish over the assembled shape: blur it, then cut it. The blur runs nearby shapes together; the cut
@@ -1132,19 +1244,21 @@ class TextEffectLayer:
 		body = self._gooPixmap(ctx, body)
 		return (body, self._gooPixmap(ctx, ground)) if split else body
 
-	def _gooArrays(self, ctx, blob, split: bool = False):
+	def _gooArrays(self, ctx, blob, split: bool = False, t: float = 1.0):
 		"""The numpy half of `_gooPicture`: (body, ground or None) as float RGBA arrays. Touches no Qt object that
 		is not already read, so a change animation can make its frames on a worker thread. `blob` is the finished
-		shape, or a `_gooBake` of it, lit from its normal map."""
+		shape, or a `_gooBake` of it, lit from its normal map. `t` is how far a change has come (an icon's colours move with it)."""
 		import numpy as np
 		effect, bevel, shadow, ink, px = ctx.effect, ctx.bevel, ctx.shadow, ctx.ink, ctx.px
 		if not isinstance(blob, np.ndarray):
-			return self._gooLit(ctx, blob, split)
+			return self._gooLit(ctx, blob, split, t)
 		H, W = blob.shape
 		rgb = None
 		if ctx.thermal is not None:   # the colour gradient across each glyph (thermal_overlay.base)
 			from LevityDash.lib.ui import thermal_overlay
 			rgb = thermal_overlay.base(blob, px, ctx.thermal.overlay)
+		if rgb is None and ctx.paint is not None:
+			rgb = ctx.paint(t).copy()
 		if rgb is None:
 			rgb = np.empty((H, W, 3), np.float32)
 			rgb[:] = (ink.redF(), ink.greenF(), ink.blueF())
@@ -1244,11 +1358,26 @@ class TextEffectLayer:
 		ctx.litTable = (key, table)
 		return table
 
-	def _gooLit(self, ctx, baked, split: bool):
+	def _gooLitInks(self, ctx):
+		"""The lit table for black ink and for white. The light mixes into an ink by the same share whatever its colour, so any
+		ink's lit colour lies between the two, which is how a picture with a colour per pixel is lit from tables."""
+		from copy import copy
+		inks = getattr(ctx, 'litInks', None)
+		if inks is None:
+			inks = []
+			for colour in (QColor(0, 0, 0), QColor(255, 255, 255)):
+				one = copy(ctx)
+				one.ink, one.litTable = colour, None
+				inks.append(one)
+			ctx.litInks = inks
+		return self._gooLitTable(inks[0]), self._gooLitTable(inks[1])
+
+	def _gooLit(self, ctx, baked, split: bool, t: float = 1.0):
 		"""A frame from its `_gooBake`: one lookup per pixel in the lit table, the shadow shifted to where the light
 		throws it now, then composed. A few ms where lighting the whole picture was tens."""
 		import numpy as np
-		table = self._gooLitTable(ctx)
+		paint = ctx.paint(t) if ctx.paint is not None else None
+		table = self._gooLitTable(ctx) if paint is None else None
 		cast = None
 		if baked.cast is not None:
 			saved, self.effect = self.effect, ctx.shadow
@@ -1261,6 +1390,9 @@ class TextEffectLayer:
 		blob = baked.blob
 		if blob.dtype == np.uint8:   # kept in 8 bits (`_bake_orbit`)
 			blob = blob.astype(np.float32) / 255
+		if paint is not None:
+			black, white = (lit[baked.index] for lit in self._gooLitInks(ctx))
+			return self._gooCompose(ctx, black + (white - black) * paint, blob, cast, split)
 		return self._gooCompose(ctx, None, blob, cast, split, table=table, index=baked.index)
 
 	@staticmethod
@@ -1347,7 +1479,7 @@ class TextEffectLayer:
 				image = googpu.lightImage(self, ctx, frame)
 				if image is not None:
 					return image, None   # lit and composed on the GPU: a QImage, which `pixmaps` turns into a pixmap
-			return self._gooArrays(ctx, frame, split=split)
+			return self._gooArrays(ctx, frame, split=split, t=i / (frames - 1))
 
 		def picture(i: int):
 			body, ground = arrays(i)
@@ -1600,7 +1732,7 @@ class TextEffectLayer:
 		if built is None:
 			return None
 		picture, ctx = built
-		melt = SimpleNamespace(layer=self, effect=self.effect, built=built, morph=morph, frames=frames, stop=threading.Event(),
+		melt = SimpleNamespace(layer=self, effect=self.effect, built=built, morph=morph, frames=frames, stop=threading.Event(), icon=self.iconKind(),
 		                       old=old.boundingRect(), new=new.boundingRect(), ink=QColor(ctx.ink), failed=False, made=time.monotonic())
 
 		def work():
@@ -1850,6 +1982,9 @@ class TextEffectLayer:
 		light has turned enough to see."""
 		effect, item = self.effect, self.item
 		if effect is None or not isValid(item):
+			return
+		if effect.icon is not None and self.iconKind() != self._iconShown:   # day turned into night
+			self._iconChanged()
 			return
 		if effect.isLook:
 			from LevityDash.lib.ui.frontends.PySide import lookpicture

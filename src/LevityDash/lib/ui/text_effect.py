@@ -37,6 +37,8 @@ after the finish ``blur``, its own knob); ``supersample`` (``goo``: 1 to 4, buil
 how strongly the surface is shaded, 1 when unset) and ``cast``, ``cast-softness``, ``cast-color``, ``cast-strength`` (``goo``: its own cast shadow, as
 ``depth``, ``softness``, ``color`` and ``strength`` of a stacked ``shadow``; ``cast`` 0 is none): a goo with a ``tone`` or ``shade`` is lit as a rounded
 surface and one with a ``cast`` throws its shadow without a stacked ``bevel`` or ``shadow`` (those still work and win);
+``icon`` (``goo``, a clock: the current weather as a gooey icon that runs into the first digit from the left; ``true``, a key, or
+``{key, kind, size, gap, neck}``, see ``frontends/PySide/gooicon.py``);
 ``wobble-frames``; ``thermal`` (``goo``, opt-in: ``{temperature: 34, ...}``, the goo turns to hot wax when warm and to frosted solid letters when cold, in the temperature scale's colour,
 see ``lib/ui/thermal.py``; nothing changes without it); ``float`` and ``float-period`` (``goo``: the blob hovers and slowly bobs over its shadow, which
 stays on the ground and fades a little as the blob rises); ``strength`` (0 to 3,
@@ -70,7 +72,55 @@ GOO_SHADINGS = ('surface', 'strips')
 _KEYS = {'style', 'depth', 'softness', 'spread', 'light', 'color', 'strength', 'wobble', 'wobble-speed', 'wobble-size', 'edge', 'cut', 'range', 'blur', 'erode', 'liquidity', 'viscosity', 'blur-shape', 'blur-aspect', 'smooth',
          'model', 'merge', 'round', 'finish-cut', 'finish-range', 'supersample', 'shading', 'gloss', 'shine', 'rim', 'ambient',
          'dome', 'relief', 'wobble-frames', 'float', 'float-period', 'core', 'core-depth', 'core-amount', 'orbit', 'orbit-top', 'orbit-bottom', 'orbit-radius', 'thermal',
-         'tone', 'shade', 'cast', 'cast-softness', 'cast-color', 'cast-strength'}
+         'tone', 'shade', 'cast', 'cast-softness', 'cast-color', 'cast-strength', 'icon'}
+
+
+#: The key a goo's `icon: true` follows: a WMO weather code.
+ICON_KEY = 'environment.condition.weatherCode'
+#: The icons a goo can show (`frontends/PySide/gooicon.py` draws them).
+ICON_KINDS = ('clear', 'clear-night', 'partly', 'partly-night', 'cloud', 'fog', 'rain', 'storm', 'snow')
+
+
+@dataclass(frozen=True)
+class GooIcon:
+	"""`icon` on a goo: the weather `key` it follows, or a fixed `kind`; its `size`, its `gap` to the first letter and how thick
+	the `neck` between them is, as shares of the text's height."""
+	key: str = ICON_KEY
+	kind: Optional[str] = None
+	size: float = 0.64
+	gap: float = 0.075
+	neck: float = 0.10
+
+	def encode(self) -> bool | str | dict:
+		out = {name: value for name, value, default in (('key', self.key, ICON_KEY), ('kind', self.kind, None), ('size', self.size, 0.64),
+		                                                ('gap', self.gap, 0.075), ('neck', self.neck, 0.10)) if value != default}
+		if not out:
+			return True
+		return out['key'] if set(out) == {'key'} else out
+
+
+def _parseIcon(value: Any) -> Optional[GooIcon]:
+	if value is None or value is False:
+		return None
+	if value is True:
+		return GooIcon()
+	if isinstance(value, GooIcon):
+		return value
+	if isinstance(value, str):
+		return GooIcon(kind=value) if value in ICON_KINDS else GooIcon(key=value)
+	if not isinstance(value, dict):
+		raise ValueError(f'text-effect icon is true, a key, or a mapping, not {value!r}')
+	if unknown := set(value) - {'key', 'kind', 'size', 'gap', 'neck'}:
+		raise ValueError(f'text-effect icon takes key, kind, size, gap and neck, not {", ".join(sorted(map(str, unknown)))}')
+	if (kind := value.get('kind')) is not None and kind not in ICON_KINDS:
+		raise ValueError(f'text-effect icon kind is one of {", ".join(ICON_KINDS)}, not {kind!r}')
+	key = value.get('key', ICON_KEY)
+	if not isinstance(key, str) or not key:
+		raise ValueError(f'text-effect icon key is a key, not {key!r}')
+	sizes = {name: _share(value[name], f'icon {name}', top) for name, top in (('size', 1.5), ('gap', 0.5), ('neck', 0.5)) if name in value}
+	if 'size' in sizes and sizes['size'] < 0.1:
+		raise ValueError('text-effect icon size must be at least 0.1')
+	return GooIcon(key, kind, **sizes)
 
 
 @dataclass(frozen=True)
@@ -125,6 +175,7 @@ class TextEffect:
 	castSoftness: float = 0.08  # goo, written `cast-softness`: the cast shadow's blur, a share of the height
 	castColor: Any = None     # goo, written `cast-color`: the cast shadow's colour; black when unset
 	castStrength: float = 1.0  # goo, written `cast-strength`: how dark the cast shadow is, 0-3
+	icon: Optional[GooIcon] = None  # goo: the weather as part of the liquid, left of the text; None is none
 	look: tuple = ()          # looks only: what the dashboard set of the look's own `SETTINGS`, as sorted (name, value) pairs
 
 	def __post_init__(self):
@@ -236,6 +287,8 @@ class TextEffect:
 				out[key] = getattr(self, attr)
 		if self.style == 'goo' and self.thermal is not None:
 			out['thermal'] = self.thermal.encode()
+		if self.style == 'goo' and self.icon is not None:
+			out['icon'] = self.icon.encode()
 		return self.style if len(out) == 1 else out
 
 
@@ -386,6 +439,10 @@ def parse(value: Any) -> Optional[TextEffect]:
 				raise ValueError('text-effect thermal belongs to the goo style')
 			from LevityDash.lib.ui import thermal as thermallib
 			fields['thermal'] = thermallib.parse(value['thermal'])
+		if (icon := _parseIcon(value.get('icon'))) is not None:
+			if style != 'goo':
+				raise ValueError('text-effect icon belongs to the goo style')
+			fields['icon'] = icon
 		for key, attr, top in (('shade', 'shade', 3.0), ('cast', 'cast', 0.5), ('cast-softness', 'castSoftness', 0.5), ('cast-strength', 'castStrength', 3.0)):
 			if key in value:
 				fields[attr] = _share(value[key], key, top)
