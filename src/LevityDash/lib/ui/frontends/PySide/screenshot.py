@@ -61,11 +61,11 @@ class _Grabber(QObject):
 	def _grab(self, job):
 		future, mode, scale = job
 		quick = getattr(self.window, 'quickGlass', None)
-		if mode != 'graphs' and quick is not None and getattr(quick, 'isHost', False):
+		if mode not in ('graphs', 'state') and quick is not None and getattr(quick, 'isHost', False):
 			self._grabQuick(quick, future, mode, scale)
 			return
 		try:
-			future.set_result(self.graphs() if mode == 'graphs' else self.image(mode, scale))
+			future.set_result(self.graphs() if mode == 'graphs' else self.state() if mode == 'state' else self.image(mode, scale))
 		except Exception as e:  # noqa: BLE001 - the caller reports it as a 500
 			future.set_exception(e)
 
@@ -86,8 +86,9 @@ class _Grabber(QObject):
 				if image is None:
 					future.set_exception(RuntimeError('no picture'))
 					return
-				self._cache[key] = (monotonic(), image, 1.0)
-				future.set_result((image, 1.0))
+				left = 1.0 / max(1.0, getattr(quick, '_shotRatio', 1.0))   # the picture is at device scale; finish() shrinks it off the GUI thread
+				self._cache[key] = (monotonic(), image, left)
+				future.set_result((image, left))
 			quick.sceneImageAsync(scale, shot)
 			return
 
@@ -106,6 +107,27 @@ class _Grabber(QObject):
 			self._cache[key] = (monotonic(), image, left)
 			future.set_result((image, left))
 		quick.grabAsync(done, factor=factor)
+
+	def state(self) -> bytes:
+		"""What a caller that only wants to know whether the board is at rest needs, without a picture: each band's moving flag, position
+		and the cards it shows (name, scene rectangle in whole pixels, visible), and whether the Quick board has a slide running."""
+		from LevityDash.lib.ui.frontends.PySide.Modules.Containers.Band import Band
+		scene = self.window.view.scene()
+		bands = []
+		for item in scene.items():
+			if isinstance(item, Band):
+				cards = []
+				for card in _safe(item.shown, []):
+					name = _safe(lambda: card.name) or type(card).__name__
+					cards.append({'name': str(name), 'rect': _rect(card.sceneBoundingRect()), 'visible': bool(card.isVisible())})
+				bands.append({'name': str(_safe(lambda: item.name) or ''), 'moving': bool(item._moving), 'scrolls': bool(_safe(lambda: item.running, False)),
+				              'position': _safe(lambda: round(float(item.position), 3)), 'cards': cards})
+		quick = getattr(self.window, 'quickGlass', None)
+		slide = getattr(quick, '_slide', None) if quick is not None else None
+		return json.dumps({'bands': bands, 'quickBoard': quick is not None and getattr(quick, 'isHost', False),
+		                   'slideRunning': slide is not None, 'slideHold': bool(slide and slide.get('hold')),
+		                   'slideSerial': getattr(quick, '_slideSerial', None) if quick is not None else None,
+		                   'scene': _rect(scene.sceneRect())}, default=str).encode()
 
 	def graphs(self) -> bytes:
 		return json.dumps(describeGraphs(self.window.view.scene()), indent=1, default=str).encode()
@@ -266,8 +288,8 @@ def start(window, port: int, *, base: int | None = None, index: int = 0, ids: li
 			url = urlparse(self.path)
 			if url.path == '/health':
 				return self._send(200, b'ok')
-			if url.path not in ('/screenshot', '/graphs'):
-				return self._send(404, b'try /screenshot or /graphs')
+			if url.path not in ('/screenshot', '/graphs', '/state'):
+				return self._send(404, b'try /screenshot, /graphs or /state')
 			query = parse_qs(url.query)
 			selector = query.pop('window', [None])[0]
 			if selector is not None:
@@ -280,9 +302,9 @@ def start(window, port: int, *, base: int | None = None, index: int = 0, ids: li
 							return self._send(200, reply.read(), 'image/png')
 					except (URLError, OSError) as e:
 						return self._send(502, f'window {selector} did not answer on port {base + target}: {e}'.encode())
-			if url.path == '/graphs':
+			if url.path in ('/graphs', '/state'):
 				future: Future = Future()
-				grabber.requested.emit((future, 'graphs', 1.0))
+				grabber.requested.emit((future, url.path[1:], 1.0))
 				try:
 					return self._send(200, future.result(timeout=20), 'application/json')
 				except Exception as e:  # noqa: BLE001

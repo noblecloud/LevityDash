@@ -1247,7 +1247,12 @@ class QuickBoard(QuickGlassLayer):
 		from LevityDash.lib.ui.colors import theme
 		scene = self.view.scene()
 		rect = scene.sceneRect()
-		image = QImage((rect.size() * scale).toSize(), QImage.Format.Format_RGB32)
+		# drawn at the board's own device scale (scale x ratio) and shrunk by the caller on its own thread: an item with a device-coordinate
+		# cache keeps ONE picture for painters that have no widget, so a picture at another scale re-rasterised every cached item and the next
+		# tile paint paid for it again (250-380 ms right after each screenshot on lev)
+		ratio = max(1.0, self.view.devicePixelRatioF())
+		self._shotRatio = ratio
+		image = QImage((rect.size() * scale * ratio).toSize(), QImage.Format.Format_RGB32)
 		image.fill(theme.color('background').QColor)
 		self._shotActive = True
 		state = {'n': 0}
