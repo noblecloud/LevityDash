@@ -1437,6 +1437,7 @@ class TextEffectLayer:
 		looks = [(period, max(1, min(30, round(fps * base / period))) if period else 0)
 		         for period, (base, fps) in zip((effect.orbitTop, effect.orbitBottom), ((ORBIT_TOP_S, ORBIT_TOP_FPS), (ORBIT_BOTTOM_S, ORBIT_BOTTOM_FPS)))]   # the same pixels a frame at any speed
 		shown = []
+		holder = self._orbitHolder()   # on the Quick board the nodules are a card of their own, so a nodule frame does not capture the whole clock again
 		for i, dot in enumerate(dots):
 			if not looks[i][0]:   # a period of 0 leaves the dot alone
 				if made.patches[i] is not None:
@@ -1452,13 +1453,23 @@ class TextEffectLayer:
 				if old is not None:
 					old.stop.set()
 				old = made.patches[i] = self._bake_orbit(path, centre, sig, span, radius, nodule, reach, h, *looks[i])
-			item_ = self._gooItem(old.ctx, QPixmap(1, 1), item)
+			item_ = self._gooItem(old.ctx, QPixmap(1, 1), holder if holder is not None else item)
 			item_.setPos(old.ctx.box.topLeft() + (centre - old.centre))
 			item_.setZValue(0.06)
-			self.children.append(item_)
+			if holder is None:
+				self.children.append(item_)
 			shown.append((old, item_))
 		if not shown:
 			return
+		if holder is not None:
+			area = QRectF()
+			for p, s_ in shown:   # the holder's own rectangle holds every window: the board paints (and skips) by what an item reports
+				area = area.united(QRectF(s_.pos(), p.ctx.box.size()))
+			holder.setRect(area)
+			self.children.append(holder)
+			follow = self._orbitFollow(holder)
+		else:
+			follow = None
 		bevel = self._gooParts(effect)[0]
 		state = {}
 		held = [0.0, None, 0.0, None]   # when read, what was read, when the key last changed, the key
@@ -1467,6 +1478,8 @@ class TextEffectLayer:
 			"""A blit: the picture for now from what the lighting thread has made (`_bake_orbit`); nothing is computed here."""
 			if not all(isValid(s) for _, s in shown):
 				return
+			if follow is not None:
+				follow()
 			now = time.time()
 			light = None
 			for p, s in shown:
@@ -1505,9 +1518,52 @@ class TextEffectLayer:
 		timer = QTimer()   # the layer is not a QObject: the timer is held, not parented
 		timer.setInterval(max(10, 1000 // (2 * max(p.fps for p, _ in shown))))   # twice a frame of the fastest
 		timer.timeout.connect(tick)
+		if follow is not None:
+			follow()
 		self._orbit = SimpleNamespace(timer=timer, shown=shown[0][1], tick=tick)
 		tick()
 		timer.start()
+
+	def _orbitHolder(self):
+		"""A bare item beside the text (same parent), where the nodules live when the Quick board is on: the board captures it as its own
+		small card, so a nodule frame is one small picture and the clock's digits are not captured again (lev run 36: ~0.75 clock captures
+		a nodule frame). None on the other boards, where the nodules stay children of the text."""
+		from PySide6.QtWidgets import QGraphicsRectItem
+		item = self.item
+		parent = item.parentItem()
+		if parent is None or not (_os.environ.get('LEVITY_QUICK_BOARD') or getattr(item.scene(), 'quickBoard', None) is not None):
+			return None
+		holder = QGraphicsRectItem(QRectF(0, 0, 1, 1), parent)
+		holder.setPen(Qt.PenStyle.NoPen)
+		holder.setBrush(Qt.BrushStyle.NoBrush)
+		holder.setAcceptedMouseButtons(Qt.MouseButton.NoButton)
+		from LevityDash.lib.ui.frontends.PySide.Modules.Displays.Text import Text
+		Text._orbitHolders.add(holder)
+		return holder
+
+	def _orbitFollow(self, holder):
+		"""A function that makes `holder` stand where the text stands (place, transform, opacity, stacking) and returns whether it changed."""
+		item = self.item
+		last = [None]
+
+		def follow():
+			try:
+				now = (item.pos(), item.transform(), item.scale(), item.rotation(), item.transformOriginPoint(), item.opacity(), item.isVisible(), item.zValue())
+			except RuntimeError:
+				return
+			if now == last[0]:
+				return
+			last[0] = now
+			pos, transform, scale, rotation, origin, opacity, visible, z = now
+			holder.setTransformOriginPoint(origin)
+			holder.setPos(pos)
+			holder.setTransform(transform)
+			holder.setScale(scale)
+			holder.setRotation(rotation)
+			holder.setOpacity(opacity)
+			holder.setVisible(visible)
+			holder.setZValue(z + 0.001)
+		return follow
 
 	@staticmethod
 	def _orbitImage(delta):

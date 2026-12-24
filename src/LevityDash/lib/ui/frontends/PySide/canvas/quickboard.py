@@ -923,7 +923,14 @@ class QuickBoard(QuickGlassLayer):
 					goo.append(item)
 			except RuntimeError:   # deleted
 				Text._gooTexts.discard(item)
-		return goo + [i for i in self.thermal.targets() if not i._gooInk]
+		holders = []
+		for holder in list(Text._orbitHolders):
+			try:
+				if holder.scene() is scene and holder.childItems():
+					holders.append(holder)
+			except RuntimeError:
+				Text._orbitHolders.discard(holder)
+		return goo + sorted(holders, key=id) + [i for i in self.thermal.targets() if not i._gooInk]
 
 	def _remember(self, block: QRect) -> None:
 		t0 = time.perf_counter()

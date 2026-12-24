@@ -640,6 +640,7 @@ class Text(QGraphicsPathItem):
 	#: A goo picture is the silhouette: the item stops painting its own glyphs (`_applyInk`) and the picture takes
 	#: this ink, so no sharp letter can show beside or through a soft goo edge.
 	_gooInk = False
+	_orbitHolders = WeakSet()   # the colon's nodules on the Quick board: a card of their own (texteffect `_orbitHolder`)
 	_gooTexts = WeakSet()   # every text that ever had one, so the Quick board need not search the scene
 	_effectInk = None
 	#: The same for a look (`cloud`, `water`...), but only while its picture is up: it is made on a worker, and the
