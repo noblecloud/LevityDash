@@ -308,6 +308,15 @@ def _stackedCast(blurred, blob, sx: int, sy: int, radius: float = 1.0):
 	return total
 
 
+def _blankPixmap():
+	"""A 1x1 pixmap with nothing in it. `QPixmap(1, 1)` is not empty, it is whatever the memory held: as a nodule's
+	stand-in it showed up as one stray coloured pixel on the clock's first digit, a new colour each run."""
+	from PySide6.QtGui import QPixmap
+	blank = QPixmap(1, 1)
+	blank.fill(Qt.GlobalColor.transparent)
+	return blank
+
+
 def _shift2d(a, sx: int, sy: int):
 	"""`a` moved by (sx, sy) with zero fill: the raster twin of `path.translated`."""
 	import numpy as np
@@ -1388,7 +1397,7 @@ class TextEffectLayer:
 				if old is not None:
 					old.stop.set()
 				old = made.patches[i] = self._bake_orbit(path, centre, sig, span, radius, nodule, reach, h, *looks[i])
-			item_ = self._gooItem(old.ctx, QPixmap(1, 1), item)
+			item_ = self._gooItem(old.ctx, _blankPixmap(), item)
 			item_.setPos(old.ctx.box.topLeft() + (centre - old.centre))
 			item_.setZValue(0.06)
 			self.children.append(item_)
@@ -1415,7 +1424,7 @@ class TextEffectLayer:
 				k = int(now * p.fps) % p.frames
 				fresh = p.images.pop(k, None)
 				if fresh is not None:
-					p.pixmaps[k] = (QPixmap.fromImage(fresh[0]) if fresh[0] is not None else QPixmap(1, 1), fresh[1], fresh[2])
+					p.pixmaps[k] = (QPixmap.fromImage(fresh[0]) if fresh[0] is not None else _blankPixmap(), fresh[1], fresh[2])
 				if k not in p.pixmaps:   # not made yet: the nearest one made, either side (the coarse pass comes first)
 					k = next((j % p.frames for d in range(1, p.frames // 2 + 1) for j in (k - d, k + d) if (j % p.frames) in p.pixmaps), None)
 					if k is None:

@@ -42,3 +42,9 @@ def test_a_card_shadow_follows_the_light_key():
 	b, _ = raised.shadowImage(200, 100, 12, style, 1.0, 'squircle', west)
 	assert a.width() == b.width() == round(200 + 2 * margin) and a != b
 	assert margin == raised.shadowMargin(200, 100, style)
+
+
+def test_a_blank_nodule_stand_in_is_transparent():
+	"""`QPixmap(1, 1)` holds whatever the memory had; the orbit's stand-in showed it as a stray pixel on the clock."""
+	from LevityDash.lib.ui.frontends.PySide.texteffect import _blankPixmap
+	assert _blankPixmap().toImage().pixelColor(0, 0).alpha() == 0
