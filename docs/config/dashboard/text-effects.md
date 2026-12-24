@@ -36,7 +36,7 @@ text-effect: {style: extrude, depth: 0.12, light: top-left, color: "#334"}
 |---|---|
 | `style` | One of the styles above. |
 | `depth` | How far the effect reaches, as a share of the text's height. Every style has its own default (shadow 0.07, emboss 0.03, bevel 0.035, extrude 0.14, goo 0.06). |
-| `softness` | `shadow` only: how blurred it is, as a share of the text's height (0.05). |
+| `softness` | `shadow` only: how blurred it is, as a share of the text's height (0.05). A shadow is three soft layers, a tight one at the letters, a middle one and a far one; `depth` and `softness` set the far one and the others keep their ratio to it. |
 | `spread` | `bevel` only: how large and soft the shading is, a share of the text height (0, a crisp edge). |
 | `strength` | 0 to 3: how visible it is (1); past 1 the lit and dark edges overdrive. |
 | `color` | The shadow, the dark side of an emboss or bevel, or the extruded side. Black, or a darker tone of the text, when unset. |
@@ -184,7 +184,7 @@ A `shadow` falls away from the real sun above your `[Location]`: long and sidewa
 
 `[Display] facing-direction` (see [Application configuration](../app.md)) says which compass direction the screen looks toward, south if unset. A sun to the right of that direction lights the text from the right, so the shadow falls left. With the sun in line with the screen the shadow still drops a little downward, so it never disappears. A fixed `light` ignores the time and the facing direction.
 
-The shadow follows the sun once a minute by moving its layers, which costs nothing. A sun-lit `emboss`, `bevel` or `extrude` (`light: sun`) is rebuilt when the light has turned 4 degrees.
+The shadow follows the sun: once a minute its strength is set again, and its picture is made again when the sun has moved it a pixel or its softness has changed. A sun-lit `emboss`, `bevel` or `extrude` (`light: sun`) is rebuilt when the light has turned 4 degrees.
 
 ## Stacking
 
@@ -203,9 +203,9 @@ A `goo` in the list draws the bevel and the shadow itself, from the blob, so the
 
 Nothing here uses `paint()` in Python or a `QGraphicsEffect`, so a dashboard full of text stays smooth.
 
-**Vector styles** (`shadow`, `emboss`, `deboss`, `bevel`, `extrude`). Each look is a few child path items of the text item, built once from the letters' outline. A child inherits the text's transform, so it scales and turns with the letters and every size is naturally a share of the height. Layers behind the text have a negative z and `ItemStacksBehindParent`; the lit and dark edges of a `bevel` sit above it.
+**Vector styles** (`shadow`, `emboss`, `deboss`, `bevel`, `extrude`). Each look is one or a few child items of the text item, built once from the letters' outline. A child inherits the text's transform, so it scales and turns with the letters and every size is naturally a share of the height. Layers behind the text have a negative z and `ItemStacksBehindParent`; the lit and dark edges of a `bevel` sit above it.
 
-- `shadow` is nine stacked copies, each wider and fainter than the last (a stroke around the outline), so the falloff is soft with no blur filter.
+- `shadow` is one picture behind the letters: the outline blurred three times, tight, middle and far (`lib/shadowstack.py` has the ratios, `lib/ui/shadows.py` paints them). It is made when the text or the light changes and only copied after that. Cards with `raised`, the graph's lines and a goo's `cast` use the same three layers.
 - `bevel` is six nested strips: each is the part of the letters within a distance of the edge toward (lit) or away from (shaded) the light, found by subtracting the outline moved toward the light from itself. The strips pile up at the edge, so the light fades smoothly inward.
 - `extrude` sweeps the outline along the shadow direction in six steps.
 

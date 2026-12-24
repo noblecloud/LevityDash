@@ -280,6 +280,20 @@ void main() {
 }
 """
 
+# The three blurred layers of a cast shadow (lib/shadowstack.py) laid over each other, each as dark as its weight.
+STACK = HEAD + """
+uniform sampler2D uNear;
+uniform sampler2D uMiddle;
+uniform sampler2D uFar;
+uniform vec3 uWeights;
+void main() {
+    ivec2 p = P();
+    vec3 cast = vec3(texelFetch(uNear, p, 0).r, texelFetch(uMiddle, p, 0).r, texelFetch(uFar, p, 0).r);
+    vec3 through = 1.0 - clamp(cast, 0.0, 1.0) * uWeights;
+    color = vec4(1.0 - through.x * through.y * through.z, 0.0, 0.0, 0.0);
+}
+"""
+
 # Light, compose and the supersample average, into the 8-bit picture (one output pixel per uSS x uSS source pixels).
 # The lighting is goo_shade in lib/native/kernels.c, line for line; the compose is `_gooCompose`.
 COMPOSE = HEAD + """
@@ -347,6 +361,7 @@ void main() {
 """
 
 
+from LevityDash.lib import shadowstack
 from LevityDash.lib.ui.frontends.PySide.goowgpu import TooBig as _TooBig   # one class for both engines
 
 
@@ -377,7 +392,7 @@ class _Engine:
 		self.vao.create()
 		self.programs = {}
 		for name, source in (('seed', SEED), ('jfa', JFA), ('signed', SIGNED), ('accum', ACCUM), ('sdf', SDF), ('conv', CONV),
-		                     ('blob', BLOB), ('finish', FINISH), ('dome', DOME), ('down', DOWN), ('compose', COMPOSE)):
+		                     ('blob', BLOB), ('finish', FINISH), ('dome', DOME), ('down', DOWN), ('stack', STACK), ('compose', COMPOSE)):
 			program = QOpenGLShaderProgram()
 			ok = program.addShaderFromSourceCode(QOpenGLShader.ShaderTypeBit.Vertex, VERTEX)
 			ok = ok and program.addShaderFromSourceCode(QOpenGLShader.ShaderTypeBit.Fragment, source)
@@ -775,12 +790,17 @@ def _light(e, layer, ctx, blobTex):
 	if shadow is not None:
 		sx, sy = round(ctx.offset.x() * ctx.scale * ctx.ss), round(ctx.offset.y() * ctx.scale * ctx.ss)
 		w, hh = ctx.w, ctx.hh
-		down = e.target('cast-down', w, hh)
-		e.run('down', down, {'uBlob': blobTex}, {'uShift': _Ints((sx, sy)), 'uSize': _Ints((W, H)), 'uSS': int(ctx.ss)})
 		# raised._blur is three box passes of half-width r each way: a near gaussian of variance r(r + 1), here in
 		# output pixels
-		r = max(1, int(max(1.0, ctx.soft * px)))
-		castTex = e.gaussian('cast', e.tex(down), w, hh, math.sqrt(r * (r + 1)) / ctx.ss, mode=1)
+		blurred, layers = [], shadowstack.stack(sx, sy, ctx.soft * px)
+		for name, layer_ in zip(('near', 'middle', 'far'), layers):
+			down = e.target(f'cast-down-{name}', w, hh)
+			e.run('down', down, {'uBlob': blobTex}, {'uShift': _Ints((round(layer_.dx), round(layer_.dy))), 'uSize': _Ints((W, H)), 'uSS': int(ctx.ss)})
+			r = max(1, int(layer_.blur))
+			blurred.append(e.gaussian(f'cast-{name}', e.tex(down), w, hh, math.sqrt(r * (r + 1)) / ctx.ss, mode=1))
+		stacked = e.target('cast-stack', w, hh)
+		e.run('stack', stacked, dict(zip(('uNear', 'uMiddle', 'uFar'), blurred)), {'uWeights': tuple(l.weight for l in layers)})
+		castTex = e.tex(stacked)
 		castScale, sc = layer._gooCast(shadow)
 	ink = ctx.ink
 	alpha = max(0.0, min(1.0, effect.strength)) * ink.alphaF()
