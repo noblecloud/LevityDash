@@ -2923,9 +2923,13 @@ class BarPlot(BasedPlot):
 		gaps = np.diff(times)
 		if not np.any(gaps > 0) or float(np.median(gaps[gaps > 0])) >= 2700:
 			return None
-		before = np.concatenate(([np.inf], gaps))
-		after = np.concatenate((gaps, [np.inf]))
-		fine = np.minimum(before, after) < 2700
+		# the neighbour is the nearest *other* moment: two sources' rows at one stamp are not finer samples
+		moments = np.unique(times)
+		spacing = np.diff(moments)
+		before = np.concatenate(([np.inf], spacing))
+		after = np.concatenate((spacing, [np.inf]))
+		nearest = np.minimum(before, after)
+		fine = nearest[np.searchsorted(moments, times)] < 2700
 		hour = np.floor(times / 3600)
 		coarse = ~fine
 		if self._align == 'end':
