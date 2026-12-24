@@ -64,7 +64,6 @@ from LevityDash.lib.ui.frontends.PySide import cloudgpu
 from .skyclient import SkyServiceClient, hostChoice
 from .skythread import SkyThread, backendChoice
 from .skysource import SkySource, _CLOUD_EPOCH, log
-from .textclearing import clearText, textBoxes
 
 __all__ = ['CloudSkyDriver']
 
@@ -86,9 +85,6 @@ def _owned(image: QImage) -> QImage:
 	converted = image.convertToFormat(QImage.Format.Format_RGBA8888)
 	return converted.copy() if not converted.isNull() else converted
 
-
-#: Seconds between two looks at where the board's labels are (`cloud-clear-text`).
-TEXT_EVERY = 30.0
 
 #: Seconds a cached trail body is kept before it is drawn again (it widens and fades meanwhile: ~0.02 to 0.04 px a second).
 BODY_REFRESH = 25.0
@@ -195,8 +191,6 @@ class CloudSkyDriver(SkySource):
 		self._soon.setSingleShot(True)
 		self._soon.timeout.connect(self.renderFrame)
 		self._trailTimer.timeout.connect(self._trailTick)
-		self._textBoxes, self._textAt = None, 0.0
-		self._textVeil = None  # what `cloud-clear-text` lays over the clouds (`textclearing.py`)
 		self._deviceSky = None  # (key, pixmap): the picture scaled to the window's device size, for a raster viewport (see `paintSky`)
 		self._trailGpu = 0.0  # seconds a trail frame takes on the engine (render + readback), smoothed: spaces the next trail frames
 		self._trailPaintCost = 0.0  # seconds the repaint after the last trail frame took (`_observePaint`): spaces the next trail frames
@@ -490,9 +484,6 @@ class CloudSkyDriver(SkySource):
 		if self._checked < 3 and not self._check(ground, image):
 			return
 		self._framesDone += 1
-		if self.o.get('cloud-clear-text', 0.0) > 0:
-			with _step('clear text'):
-				self._clearText(scene, image, ground)
 		self._picture = image
 		self.openSky = timings.get('openSky')
 		with _step('picture to pixmap'):
@@ -508,14 +499,6 @@ class CloudSkyDriver(SkySource):
 			scene.invalidate(scene.sceneRect(), scene.SceneLayer.BackgroundLayer)
 		if self._fresh:
 			self._soon.start(0)
-
-	def _clearText(self, scene, image, ground):
-		"""Quieter clouds behind the board's labels, in `image` itself. Finding the labels is most of the work (a walk over every item), so it is done
-		every `TEXT_EVERY` seconds, and on each of the first pictures, while the board is still being laid out."""
-		now = time.monotonic()
-		if self._textBoxes is None or self._framesDone < 6 or now >= self._textAt:
-			self._textBoxes, self._textAt = textBoxes(scene), now + TEXT_EVERY
-		self._textVeil = clearText(scene, image, ground, min(1.0, self.o['cloud-clear-text']), self._textVeil, self._textBoxes)
 
 	# -- checking the first pictures ------------------------------------------------------------------------------
 
