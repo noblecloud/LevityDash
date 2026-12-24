@@ -44,13 +44,15 @@ class SeriesFeed(QObject):
 		self._multi.getPreferredSourceContainer(self, AnySource, self._attach, timeseriesOnly=True)
 		self._multi.onRankChange(self.reconsiderSource)
 
-	def reconsiderSource(self):
+	def reconsiderSource(self, reason=None):
 		"""Follow the ranked source's series once it has one, having started on whichever answered first."""
 		try:
 			if self._closed or self._timeseries is None:
 				return
 			container = self._multi.getTimeseries()
 			timeseries = getattr(container, 'timeseries', None)
+			if reason:
+				log.warning(f'polar: {self.key} re-check after {reason}: ranked is {container!r}{" (same)" if timeseries is self._timeseries else ""}')
 			if timeseries is None or timeseries is self._timeseries:
 				return
 			log.warning(f'polar: {self.key} moves to the ranked source {container!r}')

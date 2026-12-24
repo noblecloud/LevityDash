@@ -432,13 +432,50 @@ class MultiSourceContainer(dict):
 		self.rankListeners.append(ref)
 		if recheck:
 			for seconds in self.RECHECK_AFTER:
-				singleShotSafe(int(seconds * 1000), partial(self._callListener, ref))
+				singleShotSafe(int(seconds * 1000), partial(self._timedCheck, ref, seconds))
+
+	def describe(self) -> str:
+		"""One line on how this key ranks its sources right now: for every container whether it is a forecast, daily,
+		realtime and has a series, its priority, its `defaultFor` count; then what each accessor would return."""
+		parts = []
+		for name, c in self.items():
+			try:
+				config = c.source.config
+				parts.append(
+					f'{name}[forecast={c.isForecast} daily={c.isDaily} realtime={c.isRealtime} series={c.timeseries is not None} '
+					f'priority={float(getattr(config, "priority", 0) or 0):g} defaultFor={len(config.defaultFor)}]'
+				)
+			except Exception as e:
+				parts.append(f'{name}[unreadable: {e!r}]')
+
+		def named(c):
+			return getattr(getattr(c, 'source', None), 'name', None)
+
+		try:
+			picks = (
+				f'timeseries={named(self.getTimeseries(AnySource, strict=True))} daily={named(self.getDaily(AnySource))} '
+				f'realtime={named(self.getRealtimeContainer(AnySource))} preferredSource={self.preferredSource!r}'
+			)
+		except Exception as e:
+			picks = f'picks unreadable: {e!r}'
+		return f'{self.key}: ' + ' '.join(parts) + ' -> ' + picks
+
+	def _timedCheck(self, ref, seconds):
+		"""A re-check a few seconds after connecting. The first listener of each delay also logs how the key ranks its
+		sources (WARNING, so a board that logs only warnings shows it), and the listener says why it stayed put."""
+		if (callback := ref()) is None:
+			return
+		logged = self.__dict__.setdefault('_describedAt', set())
+		if seconds not in logged:
+			logged.add(seconds)
+			log.warning(f'source re-check after {seconds}s: {self.describe()}')
+		self._callListener(ref, f'{seconds}s')
 
 	@staticmethod
-	def _callListener(ref):
+	def _callListener(ref, reason=None):
 		if (callback := ref()) is not None:
 			try:
-				callback()
+				callback(reason)
 			except Exception:
 				log.debug('a source re-check failed', exc_info=True)
 

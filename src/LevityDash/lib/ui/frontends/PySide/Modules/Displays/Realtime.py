@@ -700,7 +700,7 @@ class Realtime(Panel, tag='realtime'):
 		if self.source is AnySource:
 			container.onRankChange(self.reconsiderSource)
 
-	def reconsiderSource(self) -> None:
+	def reconsiderSource(self, reason=None) -> None:
 		"""A panel that takes any source uses whichever answered first, then moves to the ranked one once that has a value
 		(not the other way round: a source that has gone quiet is passed over by the ranking itself)."""
 		try:
@@ -708,6 +708,8 @@ class Realtime(Panel, tag='realtime'):
 			if self.source is not AnySource or connected is None or self._container is None:
 				return
 			best = self._container.getDaily(AnySource) if self.forecast else self._container.getRealtimeContainer(AnySource)
+			if reason:
+				log.warning(f'Realtime {self.key.name} re-check after {reason}: connected to {connected!r}, ranked is {best!r}{" (same)" if best is connected else ""}')
 			if best is None or best is connected:
 				return
 			if not self.forecast and not (best.isRealtime or best.isRealtimeApproximate):
