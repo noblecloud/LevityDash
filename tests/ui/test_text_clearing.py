@@ -121,3 +121,50 @@ def test_a_day_name_is_left_alone(scene, monkeypatch):
 	scene.addItem(_Label(QRectF(200, 0, 100, 20)))
 	scene.addItem(Day(QRectF(600, 0, 300, 200)))
 	assert [round(b.x()) for b, _ in textclearing.textBoxes(scene)] == [200]
+
+
+def _broken(picture, ground=SKY):
+	"""A cloud with a thick core and thin, bright fringe in the top 40 rows, over open sky, to see what thinning keeps."""
+	from PySide6.QtGui import QPainter
+	p = QPainter(picture)
+	p.fillRect(0, 0, 300, 40, QColor(*CLOUD))
+	p.end()
+	pixels = np.frombuffer(picture.bits(), np.uint8).reshape(200, 300, 4)
+	# fringe: the left half of the cloud is thin (half way to the sky), the right half is body
+	pixels[:40, :150, :3] = (np.array(SKY) * 0.55 + np.array(CLOUD) * 0.45).astype(np.uint8)
+	return picture
+
+
+@pytest.mark.parametrize('style', sorted(textclearing.STYLES))
+def test_thinning_takes_the_thin_cloud_first_and_leaves_the_rest(scene, style):
+	scene.addItem(_Label(QRectF(100, 100, 600, 30)))
+	picture = _broken(_picture(SKY))
+	before = _pixels(picture).copy()
+	textclearing.thinCloud(scene, picture, _picture(SKY), 1.0, style)
+	after = _pixels(picture)
+	assert (after[:40, :150].mean() < before[:40, :150].mean() - 5) or style == 'thin-dim', 'the thin part gives way (thin-dim only darkens it)'
+	assert after[:38, 150:].mean() <= before[:38, 150:].mean(), 'the body does not get brighter'
+	assert np.abs(after[100:] - before[100:]).max() <= 1, 'open sky far from the label is left alone'
+
+
+@pytest.mark.parametrize('style', sorted(textclearing.STYLES))
+def test_thinning_far_from_labels_changes_nothing(scene, style):
+	scene.addItem(_Label(QRectF(1000, 800, 100, 30)))
+	picture = _broken(_picture(SKY))
+	before = _pixels(picture).copy()
+	textclearing.thinCloud(scene, picture, _picture(SKY), 1.0, style)
+	assert np.abs(_pixels(picture)[:60] - before[:60]).max() <= 1, 'cloud away from every label is left alone'
+
+
+def test_thinning_keeps_its_mask_until_a_label_moves(scene):
+	label = _Label(QRectF(100, 100, 200, 30))
+	scene.addItem(label)
+	ground = _picture(SKY)
+	first = textclearing.thinCloud(scene, _picture(CLOUD), ground, 1.0, 'drift')
+	assert textclearing.thinCloud(scene, _picture(CLOUD), ground, 1.0, 'drift', first) is first
+	label.setPos(0, 300)
+	assert textclearing.thinCloud(scene, _picture(CLOUD), ground, 1.0, 'drift', first) is not first
+
+
+def test_the_style_defaults_to_the_patch():
+	assert skysource.DEFAULTS['cloud-clear-style'] == 'patch'
