@@ -74,6 +74,11 @@ def install_signals():
 			return
 
 		log.info(f'Caught signal {sig}, closing...')
+		try:
+			from LevityDash.lib.ui.frontends.PySide import itemLifetime
+			itemLifetime.beginQuit()   # no paint from the confirmed quit on (the crash of 12-24 18:07 followed two Ctrl+C)
+		except Exception:  # noqa: BLE001
+			pass
 		if signalQuit.count == 2:
 			QApplication.instance().quit()
 		elif signalQuit.count == 3:
