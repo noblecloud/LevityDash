@@ -144,3 +144,28 @@ def test_deleting_a_panel_leaves_none_of_its_children_in_the_scene(dashboard):
 	pump(dashboard.app, 0.1)
 	# Nothing left to paint, and painting anyway must be clean.
 	_render(dashboard.scene, QRectF(0, 0, 200, 200))
+
+
+def test_a_paint_after_detach_view_is_harmless(dashboard):
+	"""Quitting detaches the view, then blocks the GUI thread (closeChildren, up to 3 s); the repaint that waited meanwhile used to reach
+	`QGraphicsView::paintEvent` on a view with no scene, which is the SIGSEGV in every shutdown crash dump of 12-22. After `detachView`
+	the view and its window take no updates, and a paint event that still arrives draws nothing."""
+	from PySide6.QtCore import QRect
+	from PySide6.QtGui import QPaintEvent
+	view, scene, app = dashboard.view, dashboard.scene, dashboard.app
+	window = view.window()
+	try:
+		itemLifetime.detachView(view)
+		assert view.scene() is None
+		assert not view.updatesEnabled() and not view.viewport().updatesEnabled() and not window.updatesEnabled()
+		assert type(view).paintEvent(view, QPaintEvent(QRect(0, 0, 40, 40))) is None   # the guard: nothing painted, nothing raised
+		view.viewport().update()
+		window.update()
+		pump(app, 0.3)
+		assert view.grab().width() > 0   # an explicit grab of a detached view does not crash either
+	finally:
+		window.setUpdatesEnabled(True)
+		view.setUpdatesEnabled(True)
+		view.viewport().setUpdatesEnabled(True)
+		view.setScene(scene)
+		pump(app, 0.2)
