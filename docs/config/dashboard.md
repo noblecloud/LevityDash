@@ -4,7 +4,7 @@
 
 All dashboard configurations in the YAML format with the extension `.levity`.
 You can get a general understanding of how these work by looking at
-the [template dashboards](https://github.com/noblecloud/LevityDash/tree/main/src/LevityDash/resources/example-config/templates/dashboards).
+the [template dashboards](https://github.com/noblecloud/LevityDash/tree/docs/src/LevityDash/resources/example-config/templates/dashboards).
 
 The current anatomy of a dashboard file is strictly a list of item properties like so:
 

@@ -1,4 +1,4 @@
-# A clear October afternoon, about 3:40 pm: sunrise 7:04, sunset 6:41, UV peaked at 5.6,
+# A clear October afternoon, about 3:40 pm: sunrise 6:59, sunset 6:28, UV peaked at 5.6,
 # high cloud sliding in and cloud cover 38 %. Use it with --freeze-time 2026-10-07T15:40:00
 # (the series count from today's midnight). The sun arc reads the astronomy.sun keys the
 # scenario supplies; a real dashboard has no plugin for them yet.
@@ -103,11 +103,11 @@ keys:
     value: 61200
     unit: lux
   environment.light.sunrise:
-    value: 1791356640
+    value: 1791356340
     unit: epoch
     type: datetime
   environment.light.sunset:
-    value: 1791398460
+    value: 1791397680
     unit: epoch
     type: datetime
   environment.precipitation.probability:
@@ -132,7 +132,7 @@ keys:
     unit: int
     title: 'Hour of day'
   astronomy.sun.remaining:
-    value: 181
+    value: 168
     unit: int
     title: 'Daylight left (minutes)'
   astronomy.sun.elevation:

@@ -378,3 +378,50 @@ def test_a_sticky_item_stays_pinned_for_the_hold_after_it_stops_holding(dashboar
 	c3.sticky = False
 	pump(dashboard.app, 0.1)
 	assert band.pinned == [c3]  # a flicker of the reading does not release it
+
+
+@pytest.mark.parametrize('first', ['c1', 'c3'])
+def test_pinned_cards_stand_in_file_order_whichever_locks_first(dashboard, slot, first):
+	band = make(slot, count=6, gap='0%', **{'sticky-hold': 0})
+	pump(dashboard.app, 0.3)
+	second = 'c3' if first == 'c1' else 'c1'
+	child(band, first).sticky = True
+	pump(dashboard.app, 0.1)
+	for _ in range(8):
+		band._advance()
+	assert [c.stateName for c in band.pinned] == [first]
+	child(band, second).sticky = True
+	pump(dashboard.app, 0.1)
+	for _ in range(8):
+		band._advance()
+	assert [c.stateName for c in band.pinned] == ['c1', 'c3']
+	third = band.rect().width() / 3
+	assert x(child(band, 'c1')) == pytest.approx(0, abs=1)
+	assert x(child(band, 'c3')) == pytest.approx(third, abs=1)
+
+
+def test_a_pinned_card_slides_over_when_another_locks_before_it(dashboard, slot):
+	band = make(slot, count=6, gap='0%', transition=0.5, dwell=3600, **{'sticky-hold': 0})
+	pump(dashboard.app, 0.3)
+	third = band.rect().width() / 3
+	child(band, 'c3').sticky = True
+	pump(dashboard.app, 0.2)
+	for _ in range(8):
+		band._advance()
+		pump(dashboard.app, 0.7)
+	assert band.pinned == [child(band, 'c3')]
+	assert x(child(band, 'c3')) == pytest.approx(0, abs=1)
+	child(band, 'c1').sticky = True  # earlier in the file, so it stands first and c3 moves over
+	pump(dashboard.app, 0.2)
+	for _ in range(8):
+		band._advance()
+		pump(dashboard.app, 0.7)
+		if [c.stateName for c in band.pinned] == ['c1', 'c3']:
+			break
+	assert [c.stateName for c in band.pinned] == ['c1', 'c3']
+	pump(dashboard.app, 0.1)
+	moving = x(child(band, 'c3'))
+	assert 0 < moving < third  # part way along, not already there and not still at the old place
+	pump(dashboard.app, 0.8)
+	assert x(child(band, 'c3')) == pytest.approx(third, abs=1)
+	assert x(child(band, 'c1')) == pytest.approx(0, abs=1)

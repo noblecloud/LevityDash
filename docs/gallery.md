@@ -12,7 +12,7 @@ The board LevityDash is built on, and the one that runs all day. The top row rea
 
 It uses two Govee Bluetooth thermometers for the rooms and the Aircraft plugin for the planes. Without them, take the version for a fresh install, which needs only the forecast.
 
-[Look at the file](https://github.com/noblecloud/LevityDash/blob/main/src/LevityDash/devtools/design-seed/saves/dashboards/default.levity) · [Raw, to save](https://raw.githubusercontent.com/noblecloud/LevityDash/main/src/LevityDash/devtools/design-seed/saves/dashboards/default.levity) · [The version without sensors](https://github.com/noblecloud/LevityDash/blob/main/src/LevityDash/resources/example-config/templates/dashboards/OpenMeteo.levity)
+[Look at the file](https://github.com/noblecloud/LevityDash/blob/docs/src/LevityDash/devtools/design-seed/saves/dashboards/default.levity) · [Raw, to save](https://raw.githubusercontent.com/noblecloud/LevityDash/docs/src/LevityDash/devtools/design-seed/saves/dashboards/default.levity) · [The version without sensors](https://github.com/noblecloud/LevityDash/blob/docs/src/LevityDash/resources/example-config/templates/dashboards/OpenMeteo.levity)
 
 <div class="shots shots-3">
 
@@ -28,7 +28,7 @@ It uses two Govee Bluetooth thermometers for the rooms and the Aircraft plugin f
 
 A second monitor for a desk: the computer on the left, the world outside on the right. It also needs the Host plugin, which reads the computer LevityDash runs on. Turn it on with `enabled = true` in `plugins/Host.toml`.
 
-[Look at the file](https://github.com/noblecloud/LevityDash/blob/main/docs/examples/workbench.levity) · [Raw, to save](https://raw.githubusercontent.com/noblecloud/LevityDash/main/docs/examples/workbench.levity)
+[Look at the file](https://github.com/noblecloud/LevityDash/blob/docs/docs/examples/workbench.levity) · [Raw, to save](https://raw.githubusercontent.com/noblecloud/LevityDash/docs/docs/examples/workbench.levity)
 
 ## Seven Days
 
@@ -36,7 +36,7 @@ A second monitor for a desk: the computer on the left, the world outside on the 
 
 The week as a poster, in the light `paper` theme. Each day is one row, and all seven bars share one scale, so you see the cold arrive on Friday before you read a number.
 
-[Look at the file](https://github.com/noblecloud/LevityDash/blob/main/docs/examples/seven-days.levity) · [Raw, to save](https://raw.githubusercontent.com/noblecloud/LevityDash/main/docs/examples/seven-days.levity)
+[Look at the file](https://github.com/noblecloud/LevityDash/blob/docs/docs/examples/seven-days.levity) · [Raw, to save](https://raw.githubusercontent.com/noblecloud/LevityDash/docs/docs/examples/seven-days.levity)
 
 ## Hallway
 
@@ -50,7 +50,7 @@ The week as a poster, in the light `paper` theme. Each day is one row, and all s
 
 A monitor on its side by the front door. It answers one question: what do I need before I go out? The card in the middle finds the answer in the forecast.
 
-[Look at the file](https://github.com/noblecloud/LevityDash/blob/main/docs/examples/hallway.levity) · [Raw, to save](https://raw.githubusercontent.com/noblecloud/LevityDash/main/docs/examples/hallway.levity)
+[Look at the file](https://github.com/noblecloud/LevityDash/blob/docs/docs/examples/hallway.levity) · [Raw, to save](https://raw.githubusercontent.com/noblecloud/LevityDash/docs/docs/examples/hallway.levity)
 
 ## Little Screen
 
@@ -58,7 +58,7 @@ A monitor on its side by the front door. It answers one question: what do I need
 
 For a 7 inch Raspberry Pi touchscreen (800 x 480) on a shelf. The time and temperature read from across the kitchen; the cards are for when you stand in front of it.
 
-[Look at the file](https://github.com/noblecloud/LevityDash/blob/main/docs/examples/little-screen.levity) · [Raw, to save](https://raw.githubusercontent.com/noblecloud/LevityDash/main/docs/examples/little-screen.levity)
+[Look at the file](https://github.com/noblecloud/LevityDash/blob/docs/docs/examples/little-screen.levity) · [Raw, to save](https://raw.githubusercontent.com/noblecloud/LevityDash/docs/docs/examples/little-screen.levity)
 
 ## Rain or Shine
 
@@ -73,7 +73,7 @@ For a 7 inch Raspberry Pi touchscreen (800 x 480) on a shelf. The time and tempe
 
 One card that shows whatever matters now: snow, rain, a strong wind, the daylight left or the cold tonight. A [switch](/config/dashboard/switch.md) picks the first one that is true. Use it on a small screen of its own, or copy the switch into a corner of a bigger board.
 
-[Look at the file](https://github.com/noblecloud/LevityDash/blob/main/docs/examples/rain-or-shine.levity) · [Raw, to save](https://raw.githubusercontent.com/noblecloud/LevityDash/main/docs/examples/rain-or-shine.levity)
+[Look at the file](https://github.com/noblecloud/LevityDash/blob/docs/docs/examples/rain-or-shine.levity) · [Raw, to save](https://raw.githubusercontent.com/noblecloud/LevityDash/docs/docs/examples/rain-or-shine.levity)
 
 ## With sensors, or with a plan
 
@@ -81,11 +81,11 @@ These need more than a weather forecast. The first two use a Bluetooth thermomet
 
 <div class="shots">
 
-[![Greenhouse: a terrarium at night, humidity written in moss](_images/examples/greenhouse.webp)](https://github.com/noblecloud/LevityDash/blob/main/docs/design-references/dashboards/greenhouse.levity ':ignore')
-[![Neon Night: an amber neon clock under a dark sky](_images/examples/neon-night.webp)](https://github.com/noblecloud/LevityDash/blob/main/docs/design-references/dashboards/neon-night.levity ':ignore')
-[![Grid: solar, battery and car in a home](_images/examples/showcase-grid.webp)](https://github.com/noblecloud/LevityDash/blob/main/docs/design-references/showcase/grid.levity ':ignore')
-[![Grow: a greenhouse as a printed almanac](_images/examples/showcase-grow.webp)](https://github.com/noblecloud/LevityDash/blob/main/docs/design-references/showcase/grow.levity ':ignore')
-[![Rack: a home server in dot-matrix green](_images/examples/showcase-rack.webp)](https://github.com/noblecloud/LevityDash/blob/main/docs/design-references/showcase/rack.levity ':ignore')
-[![Tide: sea level, wind and swell](_images/examples/showcase-tide.webp)](https://github.com/noblecloud/LevityDash/blob/main/docs/design-references/showcase/tide.levity ':ignore')
+[![Greenhouse: a terrarium at night, humidity written in moss](_images/examples/greenhouse.webp)](https://github.com/noblecloud/LevityDash/blob/docs/docs/design-references/dashboards/greenhouse.levity ':ignore')
+[![Neon Night: an amber neon clock under a dark sky](_images/examples/neon-night.webp)](https://github.com/noblecloud/LevityDash/blob/docs/docs/design-references/dashboards/neon-night.levity ':ignore')
+[![Grid: solar, battery and car in a home](_images/examples/showcase-grid.webp)](https://github.com/noblecloud/LevityDash/blob/docs/docs/design-references/showcase/grid.levity ':ignore')
+[![Grow: a greenhouse as a printed almanac](_images/examples/showcase-grow.webp)](https://github.com/noblecloud/LevityDash/blob/docs/docs/design-references/showcase/grow.levity ':ignore')
+[![Rack: a home server in dot-matrix green](_images/examples/showcase-rack.webp)](https://github.com/noblecloud/LevityDash/blob/docs/docs/design-references/showcase/rack.levity ':ignore')
+[![Tide: sea level, wind and swell](_images/examples/showcase-tide.webp)](https://github.com/noblecloud/LevityDash/blob/docs/docs/design-references/showcase/tide.levity ':ignore')
 
 </div>

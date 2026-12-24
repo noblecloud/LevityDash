@@ -39,8 +39,8 @@ This section is pretty self explanatory. If blank, Levity will guess the locatio
 ```toml
 [Location]
 timezone = "America/New_York"
-latitude = 37.8
-longitude = -76.1
+latitude = 40.7
+longitude = -74.0
 ```
 
 ## Display
