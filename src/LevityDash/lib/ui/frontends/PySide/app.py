@@ -989,8 +989,8 @@ class LevitySceneView(QGraphicsView):
 	paintObserver = None
 
 	def paintEvent(self, event):
-		if self.canvasMode:
-			return  # the canvas layer underneath draws the scene; the viewport stays transparent
+		if self.canvasMode or self.scene() is None:
+			return  # the canvas layer underneath draws the scene; the viewport stays transparent. No scene: the view was detached for quitting (`itemLifetime.detachView`), and Qt must not paint it
 		frameLog = self.frameLog
 		observer = self.paintObserver
 		if frameLog is None and observer is None:

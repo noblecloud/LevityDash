@@ -7,16 +7,18 @@ ShaderEffect {
 	property string baked: "baked"
 	property real clock: 0                  // seconds; whoever owns the frame rate drives it
 	property real period: 4                 // seconds for one drip, start to start
-	property real rest: 0                   // seconds a digit waits between drips
+	property real rest: 7.1                 // seconds a digit waits between drips
 	property real lag: 0
-	property real time: clock
+	property real time: clock % 3600       // every pattern in the shader repeats after an hour, so the numbers stay small on a board that runs for weeks
+	property real churn: 2                  // how fast the skin boils, 0 = still; a whole number, or it jumps once an hour
+	property real billow: 1.15              // how far the cells swell, in brightness and at the outline
 	property real rise: (clock / 8) % 1
 	property real shimmer: 0.045
 	property real heat: 1
-	property color edgeColour: "#ffd08c"
+	property color edgeColour: "#ff932c"
 	property real edge: 1                   // strength of the light round every silhouette, 0..1
 	property vector4d edgeLight: Qt.vector4d(edgeColour.r, edgeColour.g, edgeColour.b, edge)
-	property real relief: 1                 // height of the bumps, 0 = smooth
+	property real relief: 0.6               // height of the bumps, 0 = smooth
 	property real floor: 1.7                // where a falling drop has burnt out, in field units: the bottom edge of the card
 	property vector4d hang: Qt.vector4d(0.6953, 1.1733, 1.2912, 1.1667)
 	readonly property var one: motion(phase(0), Math.min(0.27, floor - roots.y - 0.15), 0.0432)
@@ -34,7 +36,12 @@ ShaderEffect {
 	property variant shape: Image { source: Qt.resolvedUrl(lava.baked + "/shape.png"); smooth: true; visible: false }
 	property variant light: Image { source: Qt.resolvedUrl(lava.baked + "/light.png"); smooth: true; visible: false }
 	property variant ripples: Image { source: Qt.resolvedUrl("baked/noise.png"); smooth: true; visible: false }
-	property variant bumps: Image { source: Qt.resolvedUrl("baked/bumps.png"); smooth: true; visible: false }
+	property variant boil: Image { source: Qt.resolvedUrl("baked/boil.png"); smooth: true; visible: false }
+	property real rays: 0.63                // 0..1, how bright the streamers of light are that stand off the outline, like the sun's corona
+	property real rayContrast: 4.25         // 0.5 one soft glow .. 5 separate rays with dark between them
+	property real rayLength: 0.2            // 0.05 .. 3
+	property real rayFine: 0.83             // 0 broad .. 1 thin
+	property variant streams: Image { source: lava.rays > 0 ? Qt.resolvedUrl(lava.baked + "/rays.png") : ""; smooth: true; visible: false }
 	property variant nextShape: Image { source: lava.next ? Qt.resolvedUrl(lava.next + "/shape.png") : ""; smooth: true; visible: false }
 	property variant nextLight: Image { source: lava.next ? Qt.resolvedUrl(lava.next + "/light.png") : ""; smooth: true; visible: false }
 	blending: false

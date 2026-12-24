@@ -8,8 +8,48 @@ which the app already has). Any temperature works; `drips.json` says where the d
 
 - `shape.png`, upper half: height of the liquid / 0.22, signed distance to the outline / 0.16 + 0.5, normal x. Lower half: normal y, crust cover, crust thickness / 0.06.
 - `light.png`, upper half: crust normal x and y, wide spill. Lower half: near spill, column of hot air, liquid light reaching the crust.
-- `bumps.png`: slope x and y and height of the lumps in the skin; 512 px that repeat, 8 px border. Same for every number: `python bake.py --bumps`.
 - `noise.png`: grain, slow brightness, ripples; 256 px that repeat with an 8 px border.
 
+The skin boils like the sun's. `boil.png` holds one round of it, 32 pictures of 256 px that repeat in space and time (`python bake.py --tiles`): cells well up,
+spread, push each other aside and sink; slope x and y and height. `Lava.qml`: `churn` is how fast, `billow` how far the cells
+swell. The grain rides outwards from the tops of the cells. `time` wraps after an hour and every rate fits into that, so nothing jumps.
+`rays.png` (made with every number) holds two sets of broad streamers and two of fine ones; they stand off the outline and swell and fade. In `Lava.qml`, `rays` is how bright they are (0 = none), `rayContrast` how separate, `rayLength` how long, `rayFine` how thin.
+
 The pictures are opaque on purpose: Qt multiplies colour by alpha when it loads one, which would destroy the data.
-Rebuild the shader with `pyside6-qsb --glsl "100 es,120,150" --hlsl 50 --msl 12 -o lava.frag.qsb lava.frag`.
+`Ice.qml` + `shaders/ice.frag` draw a cold one from the same two pictures, made with `python bake.py 14° DIR --ice` (thinner, flatter digits, no crust
+or drips). `frost.png` holds crystals and grain. Set `ice: true` in `spike.qml` to see it.
+
+Rebuild the shaders with `pyside6-qsb --glsl "100 es,120,150" --hlsl 50 --msl 12 -o lava.frag.qsb lava.frag` (same for `ice.frag`).
+
+### Ice
+
+`python bake.py 14° DIR --ice` runs `freeze.py`, which writes everything `Ice.qml` reads for one number. Chips are bitten out of the outline first, then
+the rest follows from it:
+
+- `shape.png`, `light.png`: as for the lava.
+- `veins.png`: R fur, G roots, B the haze round them, all growing in from the edges.
+- `lens.png`: what makes the bending smooth. Above, how the bulging front leans (R x, G y); below, which way the sides face.
+- `breaks.png`: R sharp edges of cracks and chips, G crack faces that slant into the block, B faces of the chips.
+
+`freeze()` takes the font, how lumpy the outline is, how many chips and cracks there are and how much the roots wander. `Ice.qml` has the rest, live: `veins`,
+`cracks`, `powder`, `clear`, `pale`, `deep` (which way and how far the block goes back; the default is straight on, a little from below). `ferns` draws window
+frost from `baked/lines.png` (made by `python bake.py --tiles` with `../glass_quick/make_frost.py`), off by default, like the cloudy `frost`.
+
+`weather(celsius)` in `freeze.py` ties the look to the temperature. It returns arguments for `freeze()` and properties for `Ice.qml`: sharp, powdery, chipped
+and cracked when it is bitter; from about 15 °F up the corners round off, the powder goes, a wet shine comes (`wet`) and the lower strokes sag (`thaw`); near
+freezing drops hang from the lowest edges. The third channel of the upper half of `lens.png` is the distance to those drops / 0.16 + 0.5.
+
+`bevel` in `Ice.qml` is how wide the front edge rolls over into the sides; `rounded` in `freeze()` is something else, the corners of the digits' outline.
+
+`bakery.py` is how a program should bake: `Bakery` runs a process of its own at low priority, keeps the finished numbers on disk, bakes the numbers one degree
+up and down ahead of time, and says `ready` when there is something to show. Keep the old number up until then. `still` in `Ice.qml` keeps the finished picture
+of the ice, so it is only drawn again when what is behind it changes.
+
+To check how clear the ice is, set `card: false` in `spike.qml` and `behind` to a picture of a white grid on black.
+
+`fonts/` holds candidates for the ice, all under the Open Font License.
+
+`python playground.py` opens a window with the live number and a control for everything here, for ice and lava: font, damage, look, angle and ground. It needs
+PySide6, numpy and scipy, not the app. `rim` in `Ice.qml` is how white and solid the edges are.
+
+Place `Ice` and `Lava` on whole pixels (x, y, width and height): `Ice` keeps its finished picture, and between pixels everything behind it lands one pixel off.

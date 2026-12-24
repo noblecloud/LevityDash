@@ -18,6 +18,12 @@ layout(std140, binding = 0) uniform buf {
 	vec4 drops;       // distance fallen and stretch of the two loose drops (stretch 0 = none)
 	vec2 beads;       // radius of the loose drops
 	vec4 edgeLight;   // colour (sRGB) and strength of the light that wraps round every silhouette, 0 = off
+	float churn;      // how fast the skin boils, 0 = still, 2 = the look; whole numbers only, or it jumps once an hour
+	float rays;       // brightness of the streamers round the outline
+	float rayContrast;
+	float rayLength;
+	float rayFine;    // 0 broad .. 1 thin
+	float billow;     // how far the cells swell
 	float relief;     // height of the bumps, 0 = smooth
 	float melt;       // 0..1 on the way from one number to the next
 };
@@ -25,14 +31,20 @@ layout(binding = 1) uniform sampler2D ground;
 layout(binding = 2) uniform sampler2D shape;
 layout(binding = 3) uniform sampler2D light;
 layout(binding = 4) uniform sampler2D ripples;
-layout(binding = 7) uniform sampler2D bumps;
+layout(binding = 7) uniform sampler2D boil;
+layout(binding = 8) uniform sampler2D streams;
 layout(binding = 5) uniform sampler2D nextShape;
 layout(binding = 6) uniform sampler2D nextLight;
 
 const vec2 FIELD = vec2(2.5, 1.7);
 
 vec3 tile(vec2 uv) { return texture(ripples, (fract(uv) * 256.0 + 8.0) / 272.0).rgb; }   // 256 px that repeat, with 8 px of border for the filter
-vec3 skinAt(vec2 uv) { return texture(bumps, (fract(uv) * 512.0 + 8.0) / 528.0).rgb; }                 // slope x, slope y, height
+// The boiling skin, 32 pictures of 256 px with 8 px of border, 8 across: slope x, slope y, height. `turn` 0..1 is once through all of them.
+vec3 boilOne(vec2 uv, float n) { return texture(boil, (vec2(mod(n, 8.0), floor(n / 8.0)) * 272.0 + fract(uv) * 256.0 + 8.0) / vec2(2176.0, 1088.0)).rgb; }
+vec3 boilAt(vec2 uv, float turn) {
+	float n = fract(turn) * 32.0, whole = floor(n);
+	return mix(boilOne(uv, whole), boilOne(uv, mod(whole + 1.0, 32.0)), n - whole);
+}
 vec3 upper(sampler2D t, vec2 uv) { return texture(t, vec2(uv.x, clamp(uv.y, 0.002, 0.998) * 0.5)).rgb; }
 vec3 lower(sampler2D t, vec2 uv) { return texture(t, vec2(uv.x, clamp(uv.y, 0.002, 0.998) * 0.5 + 0.5)).rgb; }
 
@@ -139,38 +151,47 @@ void main() {
 	float bend = asin(lean);
 	float tube = mix(0.150, 0.040, w * smoothstep(-0.03, 0.03, d));              // radius of a stroke, or of a drip
 	vec2 skin = at + vec2(n.x, -n.y) / max(lean, 1e-4) * tube * 1.6 * (bend - lean);
-	vec2 drift = vec2(0.0, time * 0.006);
-	float slow = (tile(skin * 0.80 - drift.yx * 0.6).g - 0.5) * 6.2;
+	float hour = time / 3600.0, turn = hour * 6.2831853;                          // every rate fits a whole number of times into an hour, where `time` starts over
+	float slow = (tile(skin * 0.80 - vec2(hour * 13.0, 0.0)).g - 0.5) * 6.2;
+	// Broad billows heave under the cells, and the whole skin sways a little, which also hides that the pattern repeats.
+	vec2 sway = vec2(sin(skin.y * 7.0 + turn * 160.0) + sin(skin.x * 4.1 - turn * 97.0), sin(skin.x * 6.2 + turn * 131.0) + sin(skin.y * 3.7 + turn * 113.0)) * 0.012;
+	vec3 heave = boilAt((skin + sway) * 0.43 + 0.21, hour * 241.0 * churn);
+	float swell = heave.b * 2.0 - 1.0;
 
 	// Real bumps on that skin. They tilt the surface, push the outline in and out, sit in each other's shadow and gather darkness between them.
 	const float SCALE = 1.30;                                                    // tiles per unit
-	const float TALL = 0.014;                                                      // units
-	vec2 on = skin * SCALE + drift;
-	vec3 lump = skinAt(on);
+	const float TALL = 0.010;                                                      // units
+	vec2 on = (skin + sway) * SCALE;
+	float now = hour * 360.0 * churn;
+	vec3 lump = boilAt(on, now);
 	float high = lump.b * 2.0 - 1.0;
 	float strength = relief * mix(1.0, 0.25, w * smoothstep(-0.03, 0.03, d));    // drips are nearly smooth
-	H2 += high * TALL * 0.32 * tube * strength * smoothstep(-0.03, 0.0, H2);
+	H2 += (high * 0.32 + swell * 0.75 * billow) * TALL * tube * strength * smoothstep(-0.03, 0.0, H2);
 	float grad = max(length(vec2(dFdx(H2), dFdy(H2))), 1e-6);
 	float cover = clamp(0.5 + H2 / grad, 0.0, 1.0);
 	float rim = smoothstep(0.0, 0.035, h);
-	vec2 tilt = (lump.rg * 2.0 - 1.0) * 40.0 * SCALE * TALL * strength;
+	vec2 tilt = ((lump.rg * 2.0 - 1.0) * SCALE + (heave.rg * 2.0 - 1.0) * 0.43 * 1.6 * billow) * 40.0 * TALL * strength;
 	vec3 bump = normalize(vec3(n.x - tilt.x * max(n.z, 0.35), n.y + tilt.y * max(n.z, 0.35), n.z + 0.02));
 	float shade = 0.0;
 	for (int i = 1; i <= 4; i++) {
 		float far = float(i) * 0.011;
-		shade = max(shade, (skinAt(on + vec2(-0.45, -0.89) * SCALE * far).b * 2.0 - 1.0 - high) * TALL - far * 0.42);
+		shade = max(shade, (boilOne(on + vec2(-0.45, -0.89) * SCALE * far, floor(fract(now) * 32.0 + 0.5) - 32.0 * floor((floor(fract(now) * 32.0 + 0.5)) / 32.0)).b * 2.0 - 1.0 - high) * TALL - far * 0.42);
 	}
 	shade = smoothstep(0.0, 0.008, shade) * min(strength, 1.0);
 	float hollow = smoothstep(0.25, -0.85, high) * min(strength, 1.0);
+
+	// The fine grain rides on the cells, outwards from their tops. It follows for four seconds and starts over; two copies take turns.
+	vec2 carried = (lump.rg * 2.0 - 1.0) * 0.16 * churn;
+	float pa = fract(time * 0.25) - 0.5, pb = fract(time * 0.25 + 0.5) - 0.5, fade = smoothstep(0.0, 1.0, abs(2.0 * pa));
 
 	// A round tube: hottest along the top of the stroke, a little towards the upper left, cooling steadily to both sides, most underneath.
 	float hh = min(h / 0.158, 1.0);
 	float form = pow(clamp(dot(bump, vec3(-0.20, 0.40, 0.894)), 0.0, 1.0), 5.0);
 	float turned = pow(clamp(dot(n, vec3(-0.20, 0.40, 0.894)), 0.0, 1.0), 3.0);
 	float t = 0.15 + 0.74 * form * (0.55 + 0.45 * hh) - 0.20 * clamp(-n.y * 1.2 - 0.1, 0.0, 1.0);
-	t += slow * 0.030 + high * 0.085 * strength + (tile(skin * 1.9 + drift).r - 0.5) * 0.40;
-	t += clamp(dot(bump - n, vec3(-0.45, 0.80, 0.40)), -0.55, 0.45) * 0.60;      // light from the upper left rakes over the lumps
-	t -= shade * 0.24 + hollow * 0.13;
+	t += slow * 0.030 + (high * 0.130 + swell * 0.085) * billow * strength + (mix(tile((skin - carried * pa) * 1.9).r, tile((skin - carried * pb) * 1.9 + 0.37).r, fade) - 0.5) * 0.42;
+	t += clamp(dot(bump - n, vec3(-0.45, 0.80, 0.40)), -0.55, 0.45) * 0.45;      // light from the upper left rakes over the lumps
+	t -= shade * 0.22 + hollow * 0.13;
 	t = t * 0.92 + 0.045 + 0.16 * w * smoothstep(-0.02, 0.02, d);
 	t = t < 0.17 ? 0.17 + (t - 0.17) * 0.40 : t;            // the coolest parts keep their pattern and never go plain red
 	vec3 lava = glowColour(t * heat) * mix(vec3(0.94, 0.72, 0.60), vec3(1.0), rim);
@@ -208,6 +229,15 @@ void main() {
 	// Light spilled on what is behind. The film curve keeps it from ever clipping.
 	float close = exp(-max(r.w, 0.0) / 0.030) * 0.10;
 	vec3 spill = l0.b * vec3(0.95, 0.150, 0.010) * heat + (airy.r + close) * vec3(0.80, 0.190, 0.012) * heat;
+	if (rays > 0.0) {                                     // two sets of streamers that swell and fade out of step, fainter while the number melts
+		vec3 broad = upper(streams, uv), thin = lower(streams, uv);
+		vec2 beat = 0.5 + 0.5 * sin(turn * vec2(401.0, 523.0) + at.xy * vec2(5.0, 7.0) + vec2(0.0, 2.6));
+		beat /= beat.x + beat.y + 0.15;
+		float streak = clamp(dot(mix(broad.rg, thin.rg, rayFine), beat) * 1.9, 0.0, 1.15);
+		vec2 inside = smoothstep(vec2(0.0), vec2(0.09), min(uv, 1.0 - uv));     // long rays fade out before the edge of the picture
+		float far = broad.b * 0.5 / (rayLength * (0.045 + 0.13 * thin.b));
+		spill += inside.x * inside.y * pow(streak, rayContrast) * exp(-pow(far, 1.3)) * vec3(0.95, 0.34, 0.07) * rays * heat * (1.0 - 4.0 * flow * (1.0 - flow));
+	}
 	vec3 back = behind + (1.0 - behind) * (1.0 - exp(-spill * 1.7));
 	vec3 c = mix(back, lava, cover);
 	fragColor = vec4(c, 1.0) * qt_Opacity;
