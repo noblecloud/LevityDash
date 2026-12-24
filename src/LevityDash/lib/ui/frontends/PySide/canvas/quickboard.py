@@ -170,6 +170,12 @@ class _FaceCapture(_Capture):
 		"""Which card this is, for the report: the first text or class names inside it."""
 		try:
 			t = self.target
+			try:
+				from LevityDash.lib.ui.frontends.PySide.Modules.Displays.Text import Text
+				if t in Text._orbitHolders:
+					return 'orbit nodules'   # the clock colon's circling nodules: one new picture at every blit
+			except ImportError:
+				pass
 			names = []
 			stack = list(t.childItems())
 			while stack and len(names) < 3:
@@ -252,10 +258,15 @@ class _FaceCapture(_Capture):
 			label = self.label()
 			per[label] = per.get(label, 0) + 1
 			layer.totals['face_bytes'] += image.sizeInBytes()
+			bytesBy = layer.__dict__.setdefault('perCardBytes', {})
+			bytesBy[label] = bytesBy.get(label, 0) + image.sizeInBytes()
 			t0 = time.perf_counter()
 			layer.captured(self, image, shifted)
 			layer.faceDone(self)
-			layer.totals['ms_face_hand_over'] = layer.totals.get('ms_face_hand_over', 0.0) + (time.perf_counter() - t0) * 1000
+			spent = (time.perf_counter() - t0) * 1000
+			layer.totals['ms_face_hand_over'] = layer.totals.get('ms_face_hand_over', 0.0) + spent
+			msBy = layer.__dict__.setdefault('perCardMs', {})
+			msBy[label] = round(msBy.get(label, 0.0) + spent, 1)
 		except RuntimeError:
 			pass
 		except Exception:  # noqa: BLE001
@@ -1597,7 +1608,7 @@ class QuickBoard(QuickGlassLayer):
 			'faces': len([f for f in faces if f is not None]), 'face_px': [(f.width(), f.height()) for f in faces if f is not None][:8],
 			'face_mb': round(sum(f.sizeInBytes() for f in faces if f is not None) / 1e6, 1),
 			'ground_px': [self.ground.image.width(), self.ground.image.height()], 'cards': len(self.cardRows.rows), 'text_rows': len(self.textRows.rows),
-			'scene_graph_errors': list(self.sgErrors), 'totals': dict(self.totals), 'captures_by_card': dict(self.__dict__.get('perCard', {})),
+			'scene_graph_errors': list(self.sgErrors), 'totals': dict(self.totals), 'captures_by_card': dict(self.__dict__.get('perCard', {})), 'capture_bytes_by_card': dict(self.__dict__.get('perCardBytes', {})), 'hand_over_ms_by_card': dict(self.__dict__.get('perCardMs', {})),
 		}
 
 	# -- text as vector outlines --
