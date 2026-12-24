@@ -60,10 +60,40 @@ class _Grabber(QObject):
 	@Slot(object)
 	def _grab(self, job):
 		future, mode, scale = job
+		quick = getattr(self.window, 'quickGlass', None)
+		if mode != 'graphs' and quick is not None and getattr(quick, 'isHost', False):
+			self._grabQuick(quick, future, mode, scale)
+			return
 		try:
 			future.set_result(self.graphs() if mode == 'graphs' else self.image(mode, scale))
 		except Exception as e:  # noqa: BLE001 - the caller reports it as a 500
 			future.set_exception(e)
+
+	def _grabQuick(self, quick, future, mode: str, scale: float) -> None:
+		"""The Quick board is one window and its picture is the whole screenshot. It is taken by the window's own asynchronous grab, so a
+		render thread that is busy (or stuck) can never hold the GUI thread: the request gets an error after a few seconds instead."""
+		now = monotonic()
+		key = (mode, scale)
+		cached = self._cache.get(key)
+		if cached is not None and now - cached[0] < self.CACHE_S:
+			future.set_result((cached[1], cached[2]))
+			return
+
+		factor = min(1.0, scale) if mode == 'window' else 1.0   # a small picture is made small where it is drawn
+
+		def done(image, error):
+			if image is None or image.isNull():
+				future.set_exception(RuntimeError(error or 'no picture'))
+				return
+			image = image.convertToFormat(QImage.Format.Format_RGB32)
+			left = scale * (quick.width() * quick.devicePixelRatio()) / max(1, image.width())   # whatever size the grab running at the time had
+			if mode != 'window':   # the scene's own size times the scale (a whole-dashboard picture)
+				rect = self.window.view.scene().sceneRect()
+				image = image.scaled((rect.size() * scale).toSize(), Qt.AspectRatioMode.IgnoreAspectRatio, Qt.TransformationMode.SmoothTransformation)
+				left = 1.0
+			self._cache[key] = (monotonic(), image, left)
+			future.set_result((image, left))
+		quick.grabAsync(done, factor=factor)
 
 	def graphs(self) -> bytes:
 		return json.dumps(describeGraphs(self.window.view.scene()), indent=1, default=str).encode()

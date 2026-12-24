@@ -118,6 +118,14 @@ def detachView(view) -> None:
 	if not isMainThread() or view is None:
 		return
 	try:
+		# No repaint may be delivered from here on: `closeChildren` blocks the GUI thread for up to 3 s next, and the update request
+		# that waited meanwhile painted into a view with no scene (the SIGSEGV in `QGraphicsView::paintEvent` found in every
+		# shutdown crash dump of 12-22).
+		view.setUpdatesEnabled(False)
+		view.viewport().setUpdatesEnabled(False)
+		window = view.window()
+		if window is not None:
+			window.setUpdatesEnabled(False)
 		if view.scene() is not None:
 			view.setScene(None)
 	except RuntimeError:

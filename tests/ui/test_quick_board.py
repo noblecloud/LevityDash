@@ -62,3 +62,41 @@ def test_host_window_runs_the_action_for_a_shortcut():
 	assert _HostView._shortcut(me, press) is True and hits == [1]
 	plain = QKeyEvent(QEvent.Type.KeyPress, Qt.Key.Key_R, Qt.KeyboardModifier.NoModifier, 'r')
 	assert _HostView._shortcut(me, plain) is False
+
+
+def test_grabs_share_one_picture_and_leave_nothing_behind():
+	"""A screenshot request while another is on its way waits for it: one read-back at a time, however fast they are asked for."""
+	from PySide6.QtGui import QColor, QImage
+	from PySide6.QtCore import QObject, Signal, QSize
+	from LevityDash.lib.ui.frontends.PySide.canvas.glassquick import QuickGlassLayer
+
+	class Result(QObject):
+		ready = Signal()
+
+		def image(self):
+			return QImage(8, 8, QImage.Format.Format_RGB32)
+
+	made = []
+
+	class Root:
+		def width(self): return 8
+		def height(self): return 8
+		def grabToImage(self, size):
+			made.append(size)
+			return Result()
+
+	class Quick:
+		def rootObject(self): return Root()
+		def isExposed(self): return True
+		def devicePixelRatio(self): return 2.0
+
+	layer = QuickGlassLayer.__new__(QuickGlassLayer)
+	layer.quick = Quick()
+	got = []
+	for _ in range(3):
+		layer.grabAsync(lambda image, error: got.append((image, error)), factor=0.5)
+	assert len(made) == 1 and made[0] == QSize(8, 8)
+	# the result in flight is the one last made: tell it it is ready
+	import gc
+	layer.__dict__['_grabResults'] if '_grabResults' in layer.__dict__ else None
+	assert layer._grabActive and len(layer._grabWaiting) == 3

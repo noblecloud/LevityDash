@@ -499,6 +499,51 @@ class QuickGlassLayer(QObject):
 		r = self.sceneRectInView()
 		return image.copy(round(r.x() * ratio), round(r.y() * ratio), round(r.width() * ratio), round(r.height() * ratio))
 
+	def grabAsync(self, done, timeout_ms: int = 4000, factor: float = 1.0) -> None:
+		"""The window's picture without ever waiting for the render thread: ``QQuickItemGrabResult`` renders it there and tells us when
+		it is ready (``QQuickWindow.grabWindow`` blocks the GUI thread until then, and on the threaded loop that can wedge the board).
+		``done(image, error)`` is called once, from the GUI thread: with the picture, or with an error text after ``timeout_ms``.
+
+		One grab at a time: a request that comes while one is on its way waits for it and gets the same picture (a 2880x1800 grab is
+		20 MB, and a request every half second used to pile them up: 7 GB). ``factor`` (at most 1) shrinks the picture on the render
+		thread, so a small screenshot is not read back whole; a waiting request gets the picture of the grab already running."""
+		waiting = self.__dict__.setdefault('_grabWaiting', [])
+		waiting.append(done)
+		if self.__dict__.get('_grabActive'):
+			return
+		self._grabActive = True
+		from PySide6.QtCore import QSize
+		state = {'over': False, 'result': None}
+
+		def finish(image, error):
+			if state['over']:
+				return
+			state['over'] = True
+			result, state['result'] = state['result'], None
+			if result is not None:
+				try:
+					result.ready.disconnect()
+				except (RuntimeError, TypeError):
+					pass
+			self._grabActive = False
+			callbacks, self._grabWaiting = list(self._grabWaiting), []
+			if image is not None:
+				image = image.copy()   # ours alone: the result's own picture goes with the result
+			for callback in callbacks:
+				callback(image, error)
+		root = self.quick.rootObject()
+		if root is None or not self.quick.isExposed():
+			finish(None, 'the Quick window is not showing')
+			return
+		ratio = self.quick.devicePixelRatio() * max(0.05, min(1.0, factor))
+		result = root.grabToImage(QSize(max(1, int(root.width() * ratio)), max(1, int(root.height() * ratio))))
+		if result is None:
+			finish(None, 'the Quick window refused the grab')
+			return
+		state['result'] = result
+		result.ready.connect(lambda: finish(result.image(), None))   # (the connection is cut in `finish`: it holds `result`)
+		QTimer.singleShot(timeout_ms, lambda: finish(None, f'the Quick window gave no picture in {timeout_ms} ms'))
+
 	def grab(self) -> QImage:
 		"""This layer's picture, for screenshots (the board's own grab does not include it)."""
 		return self.quick.grabWindow()

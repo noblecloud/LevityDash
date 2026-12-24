@@ -1358,6 +1358,13 @@ class QuickBoard(QuickGlassLayer):
 	slides = os.environ.get('LEVITY_QUICK_SLIDE', '1').lower() not in ('0', 'false', 'no')
 
 	def beginSlide(self, band, plan, duration_ms: int) -> bool:
+		t0 = time.perf_counter()
+		try:
+			return self._beginSlide(band, plan, duration_ms)
+		finally:
+			self.totals['ms_begin_slide'] = self.totals.get('ms_begin_slide', 0.0) + (time.perf_counter() - t0) * 1000
+
+	def _beginSlide(self, band, plan, duration_ms: int) -> bool:
 		"""A band step moves its cards by pictures: ``plan`` is (card, QPixmap of it, its rect in its own coordinates, scene distance
 		along the band) for each card on show at either end. The scene does not move until the step lands (`endSlide`), so Python does
 		nothing per frame: Quick's own animation moves the lens and the picture of each card (layer.qml `prog`)."""
