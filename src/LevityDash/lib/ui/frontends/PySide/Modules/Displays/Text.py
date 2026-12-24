@@ -640,6 +640,7 @@ class Text(QGraphicsPathItem):
 	#: A goo picture is the silhouette: the item stops painting its own glyphs (`_applyInk`) and the picture takes
 	#: this ink, so no sharp letter can show beside or through a soft goo edge.
 	_gooInk = False
+	_gooTexts = WeakSet()   # every text that ever had one, so the Quick board need not search the scene
 	_effectInk = None
 
 	def setTextEffect(self, effect):
@@ -663,6 +664,8 @@ class Text(QGraphicsPathItem):
 		goo = next((e for e in effects if e.style == 'goo'), None)
 		if (goo is not None) != self._gooInk:
 			self._gooInk = goo is not None
+			if goo is not None:
+				self._gooTexts.add(self)
 			self._applyInk()
 		for layer, effect in zip(layers, effects):
 			layer.stack = effects

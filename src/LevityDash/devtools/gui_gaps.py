@@ -1,5 +1,8 @@
 """How long the GUI thread leaves its events waiting, and what it was doing meanwhile. A 5 ms timer ticks on the GUI thread; a thread beside it takes
-the GUI thread's stack whenever a tick is overdue. `begin()` before a step, `report()` after it."""
+the GUI thread's stack whenever a tick is overdue. `begin()` before a step, `report()` after it.
+
+A late tick is not always a freeze: while Qt Quick animates, its frames can crowd the timer out. With the Quick window given, each gap also says how many
+frames were shown in it and how long the picture stood still at most."""
 from __future__ import annotations
 
 import collections
@@ -7,11 +10,15 @@ import sys
 import threading
 import time
 
+IDLE = ('threading.py', 'selectors.py', 'queue.py', 'socket.py', 'subprocess.py', 'thread.py', 'pool.py')   # where a waiting thread sits
+
 
 class Gaps:
-	def __init__(self, over: float = 40.0):
+	def __init__(self, over: float = 40.0, window=None):
 		from PySide6.QtCore import QTimer, Qt
-		self.over, self.gaps, self.stalls = over, [], []   # ms, ms each, [when, ms, Counter of stacks]
+		self.over, self.gaps, self.stalls = over, [], []   # ms, ms each, [when, ms, Counter of stacks, Counter of what other threads ran]
+		self.frames = collections.deque(maxlen=20000)   # when each was shown
+		self._window, self._joined = window, None
 		self.last = self.start = time.perf_counter()
 		self._gui, self._stop = threading.get_ident(), threading.Event()
 		self.timer = QTimer()
@@ -29,7 +36,7 @@ class Gaps:
 		seen = None
 		while not self._stop.wait(0.005):
 			last, late = self.last, (time.perf_counter() - self.last) * 1000
-			if late < self.over * 0.5 or (frame := sys._current_frames().get(self._gui)) is None:
+			if late < self.over * 0.5 or (frame := (running := sys._current_frames()).get(self._gui)) is None:
 				continue
 			stack = []
 			while frame is not None:
@@ -37,15 +44,29 @@ class Gaps:
 				frame = frame.f_back
 			if seen != last:
 				seen = last
-				self.stalls.append([last, late, collections.Counter()])
+				self.stalls.append([last, late, collections.Counter(), collections.Counter()])
 			self.stalls[-1][1] = late
 			self.stalls[-1][2][tuple(stack)] += 1
+			for ident, other in running.items():
+				if ident not in (self._gui, threading.get_ident()) and other.f_code.co_filename.rsplit('/', 1)[-1] not in IDLE:
+					self.stalls[-1][3][f'{other.f_code.co_filename.rsplit("/", 1)[-1]}:{other.f_lineno} {other.f_code.co_name}'] += 1
 
 	def begin(self) -> None:
 		"""Forgets what came before, the caller's own work included."""
 		self.gaps.clear()
 		self.stalls.clear()
+		if self._window is not None and self._joined is None:
+			from PySide6.QtCore import Qt
+			self._joined = self._window.frameSwapped.connect(lambda: self.frames.append(time.perf_counter()), Qt.ConnectionType.DirectConnection)
 		self.start = self.last = time.perf_counter()
+
+	def rest(self) -> None:
+		"""No Python on the render thread until the next `begin()`. Needed before `grabWindow`, which waits for that thread while it holds
+		Python's lock."""
+		if self._joined is not None:
+			self._window.frameSwapped.disconnect(self._joined)
+			self._joined = None
+			time.sleep(0.05)   # a call on its way gets the lock and ends
 
 	def worst(self, count: int = 3) -> list:
 		return [round(g) for g in sorted(self.gaps)[-count:]]
@@ -53,8 +74,14 @@ class Gaps:
 	def report(self, count: int = 3) -> str:
 		"""The longest gaps, each with the lines the GUI thread was seen in for a sixth of the time or more."""
 		lines = []
-		for when, late, stacks in sorted((s for s in list(self.stalls) if s[1] >= self.over), key=lambda s: -s[1])[:count]:
-			lines.append(f'  gap {late:.0f} ms at +{when - self.start:.2f} s')
+		for when, late, stacks, others in sorted((s for s in list(self.stalls) if s[1] >= self.over), key=lambda s: -s[1])[:count]:
+			line = f'  gap {late:.0f} ms at +{when - self.start:.2f} s, {sum(stacks.values())} looks'   # few looks: something held Python's lock
+			if self.frames:
+				shown = [t for t in list(self.frames) if when - 1 < t]
+				inside = [t for t in shown if when < t < when + late / 1000]
+				around = [t for t in shown if t <= when][-1:] + inside + [t for t in shown if t >= when + late / 1000][:1]
+				line += f', {len(inside)} frames shown in it, longest still {max((b - a for a, b in zip(around, around[1:])), default=0) * 1000:.0f} ms'
+			lines.append(line)
 			total, share, order = sum(stacks.values()), collections.Counter(), {}
 			for stack, times in stacks.items():
 				for depth, line in enumerate(dict.fromkeys(reversed(stack))):
@@ -63,8 +90,12 @@ class Gaps:
 			for line in sorted((l for l in share if share[l] * 6 >= total), key=lambda l: order[l]):
 				if not line.startswith(('quick_board.py', '_boot.py')):
 					lines.append(f'    {share[line] * 100 // total:3d}% {line}')
+			for line, times in others.most_common(3):
+				if times * 6 >= total:
+					lines.append(f'    {times * 100 // total:3d}% (another thread) {line}')
 		return '\n'.join(lines)
 
 	def close(self) -> None:
+		self.rest()
 		self._stop.set()
 		self.timer.stop()

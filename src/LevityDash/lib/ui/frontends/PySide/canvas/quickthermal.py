@@ -29,7 +29,7 @@ LAVA_QUICK = Path(__file__).resolve().parents[5] / 'devtools' / 'lava_quick'
 ROLES = ('id', 'tx', 'ty', 'tw', 'th', 'shown', 'topacity', 'look', 'folder', 'props', 'inner', 'hang', 'floor', 'clipx', 'clipy', 'clipw', 'cliph', 'sdx', 'sdy', 'sdur', 'sser', 'px', 'py', 'pw', 'ph')
 # The field the numbers are baked in (`bake.py`: FIELD, TALL and where `glyph` puts the baseline), in its units.
 FIELD_W, FIELD_H, TALL, BASELINE = 2.5, 1.7, 0.75665, 1.15
-SPARE = 1.04       # how much wider than the label the digits may get
+SPARE = 1.04       # how much wider than the label the digits may get when it has no box
 LINGER = 0.09       # seconds a number stays up after its label left the range, while the label's new text is painted under it
 LANTERN = 0.55      # how much light ice gives off itself with a black sky behind it
 SMALLEST = 34      # view pixels: digits smaller than this keep the label's own look, because lava or ice that small can't be read
@@ -41,11 +41,11 @@ def enabled() -> bool:
 
 def place(ink: QRectF, across, align: float = 0.5, room: float = math.inf) -> QRectF:
 	"""Where the baked field goes so that its digits stand where the label's do: on the same line and as tall, or a little smaller where the
-	heavy lava digits would run into the neighbours. ``ink`` is the label's outline, ``across`` where the baked digits begin and end in the
-	field, ``align`` which part of the width stays put: 0 the left end, 1 the right, ``room`` the width of the
-	label's box: a label may run over it with three digits, these don't."""
+	heavy lava digits would run out of the label's box. ``ink`` is the label's outline, ``across`` where the baked digits begin and end in the
+	field, ``align`` which part of the width stays put: 0 the left end, 1 the right, ``room`` the width of that box:
+	a label may run over it with three digits, these don't."""
 	left, right = across
-	unit = min(ink.height() / TALL, min(ink.width() * SPARE, room) / (right - left))
+	unit = min(ink.height() / TALL, (room if math.isfinite(room) else ink.width() * SPARE) / (right - left))
 	x = ink.left() + ink.width() * align - (left + (right - left) * align) * unit
 	return QRectF(x, ink.bottom() - BASELINE * unit, FIELD_W * unit, FIELD_H * unit)
 
