@@ -296,7 +296,7 @@ def test_a_sticky_item_slides_in_then_stays_at_the_first_slot(dashboard, slot):
 	for _ in range(4):  # the others cycle through the two slots left
 		band._advance()
 		assert x(c3) == pytest.approx(0, abs=1)
-		assert sorted(round(x(c) / third) for c in band.shown if -0.5 < x(c) / third < 2.5) == [1, 2]
+		assert sorted(round(x(c) / third) for c in band.shown if c.isVisible() and -0.5 < x(c) / third < 2.5) == [1, 2]  # one waits behind the pinned card, out of sight
 
 
 def test_a_sticky_item_at_the_last_slot_pins_as_it_comes_in(dashboard, slot):
@@ -347,3 +347,20 @@ def test_sticky_slot_is_checked(dashboard, slot):
 	assert band.stickySlot == -1
 	band.state = {'sticky-slot': 'last'}
 	assert band.stickySlot == 'last'
+
+
+def test_cards_slide_behind_a_pinned_block_at_the_exit_edge_and_park(dashboard, slot):
+	band = make(slot, gap='0%')
+	pump(dashboard.app, 0.3)
+	c3 = child(band, 'c3')
+	c3.sticky = True
+	pump(dashboard.app, 0.1)
+	for _ in range(3):
+		band._advance()
+	assert band.pinned == [c3]
+	band.place(band.position + 0.5)
+	assert c3.zValue() > 0
+	assert all(not c.isVisible() for c in band._parkedItems)
+	assert all(x(c) == pytest.approx(0, abs=1) for c in band._parkedItems)
+	for c in band.shown:  # nothing slides left of the pinned card's slot
+		assert x(c) >= -1
