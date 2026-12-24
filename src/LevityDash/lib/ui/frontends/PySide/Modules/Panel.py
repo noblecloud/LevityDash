@@ -295,8 +295,8 @@ class Border(QGraphicsPathItem, Stateful, tag=...):
 		if self._raised():
 			style = self._raisedStyle
 			if style.shadow > 0:
-				short = min(rect.width(), rect.height())
-				reach = (style.shadowBlur*2 + style.shadowOffset)*short
+				from LevityDash.lib.ui import raised as raisedFaces
+				reach = raisedFaces.shadowMargin(rect.width(), rect.height(), style)
 				rect = rect.adjusted(-reach, -reach, reach, reach)
 		return rect
 
@@ -316,14 +316,27 @@ class Border(QGraphicsPathItem, Stateful, tag=...):
 		if style.shadow <= 0:
 			return
 		from LevityDash.lib.ui import raised as raisedFaces
+		from LevityDash.lib import light as lightlib, facing as facinglib
 		rect = self.path().boundingRect()
 		scale = round(painter.worldTransform().m11()*(painter.device().devicePixelRatioF() if painter.device() else 1.0), 2) or 1.0
-		key = (rect.width(), rect.height(), scale, style, self.radius_px(rect), self.corners)
+		light = lightlib.current()
+		try:
+			bearing = facinglib.resolveFacing(default=None) if light.body != 'fixed' else None
+		except facinglib.FacingError:
+			bearing = None
+		sun = raisedFaces.shadowKey(light, bearing)   # the stack leans away from the sun and stretches as it sinks
+		key = (rect.width(), rect.height(), scale, style, self.radius_px(rect), self.corners, sun)
 		cache = getattr(self, '_shadow', None)
 		if cache is None or cache[0] != key:
-			image, margin = raisedFaces.shadowImage(rect.width(), rect.height(), self.radius_px(rect), style, scale, self.corners)
+			image, margin = raisedFaces.shadowImage(rect.width(), rect.height(), self.radius_px(rect), style, scale, self.corners, sun)
 			cache = self._shadow = (key, image, margin)
+		strength = lightlib.shadowStrength(light)
+		if strength <= 0:
+			return
+		painter.save()
+		painter.setOpacity(painter.opacity()*min(1.0, strength))
 		painter.drawImage(rect.topLeft() - QPointF(cache[2], cache[2]), cache[1])
+		painter.restore()
 
 	def _paintRaised(self, painter) -> None:
 		"""Over the fill: a lighter top fading to darker below, a bright line just inside the top edge, a hairline edge."""

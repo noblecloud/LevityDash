@@ -21,7 +21,7 @@ from PySide6.QtGui import QBrush, QColor, QImage, QPainterPath, QPainterPathStro
 from PySide6.QtWidgets import QGraphicsItem, QGraphicsPathItem
 from shiboken6 import isValid
 
-from LevityDash.lib import facing as facinglib, light as lightlib
+from LevityDash.lib import facing as facinglib, light as lightlib, shadowstack
 from LevityDash.lib.ui import goonative as _native
 from LevityDash.lib.ui.goonative import edt as _edt
 from LevityDash.lib.ui import readability, thermal as thermallib
@@ -34,7 +34,8 @@ REFRESH_MS = 60_000
 #: A rebuilt look waits until the light has turned this many degrees.
 TURN_DEGREES = 4.0
 #: Layers a soft shadow is made of (the core and the wider, fainter ones around it).
-SHADOW_LAYERS = 9
+SHADOW_LAYERS = 9   # the readable halo's strokes
+SHADOW_STEPS = (2, 4, 6)   # strokes per layer of a stacked shadow, near to far: the far layer is the widest, so it needs the most to stay smooth
 #: Copies a 3D extrusion is swept from.
 EXTRUDE_STEPS = 6
 #: Nested strips a soft bevel is made of.
@@ -779,19 +780,24 @@ class TextEffectLayer:
 		return path
 
 	def _build_shadow(self, path: QPainterPath, h: float, light: lightlib.Light) -> None:
+		"""Three layers (`lib/shadowstack.py`): a tight one, a middle one and a far one, each its own offset and blur,
+		each built of a few strokes of growing width so the blur is cached geometry and not a live filter."""
 		effect = self.effect
 		colour = _colour(effect.color, QColor(0, 0, 0))
-		soft = effect.softness * h * lightlib.soften(light)
-		each = 0.55 * effect.strength / SHADOW_LAYERS * 1.6
-		offset = self._offset(light, h)
-		for k in range(SHADOW_LAYERS):
-			layer = QColor(colour)
-			layer.setAlphaF(min(1.0, each))
-			pen = None
-			if k:
-				pen = QPen(layer, 2 * soft * k / (SHADOW_LAYERS - 1))
-				pen.setJoinStyle(Qt.PenJoinStyle.RoundJoin)
-			self._child(path, QBrush(layer), pen, -1.0, offset, lightlib.shadowStrength(light))
+		strength = lightlib.shadowStrength(light)
+		for layer, steps in zip(shadowstack.LAYERS, SHADOW_STEPS):
+			scale = layer.scale
+			soft = effect.softness * h * lightlib.soften(light) * scale
+			each = 0.55 * effect.strength * 1.9 * layer.weight / steps
+			for k in range(steps):
+				stroke = QColor(colour)
+				stroke.setAlphaF(min(1.0, each))
+				pen = None
+				if k:
+					pen = QPen(stroke, 2 * soft * k / (steps - 1))
+					pen.setJoinStyle(Qt.PenJoinStyle.RoundJoin)
+				child = self._child(path, QBrush(stroke), pen, -1.0, self._offset(light, h, scale), strength)
+				child._stackScale = scale
 
 	_halo: tuple = ('light', 0.0, 0.0)   # (tone, ink mix, halo) the `readable` look was built for
 
@@ -839,10 +845,11 @@ class TextEffectLayer:
 		if mix > 0:
 			self._child(path, QBrush(QColor(255, 255, 255) if tone == 'light' else QColor(0, 0, 0)), None, 0.5, None, min(1.0, mix * effect.strength))
 
-	def _offset(self, light: lightlib.Light, h: float) -> QPointF:
-		"""Where a shadow sits: away from the light, longer as the sun gets lower (`lib/light.reach`)."""
+	def _offset(self, light: lightlib.Light, h: float, scale: float = 1.0) -> QPointF:
+		"""Where a shadow sits: away from the light, longer as the sun gets lower (`lib/light.reach`). ``scale`` is the
+		share of the full reach a stacked layer has."""
 		dx, dy = _unit(*self._lean(light))
-		reach = self.effect.depth * h * lightlib.reach(light)
+		reach = self.effect.depth * h * lightlib.reach(light) * scale
 		return QPointF(dx * reach, dy * reach)
 
 	def _toward(self, light: lightlib.Light, h: float) -> QPointF:
@@ -1822,10 +1829,9 @@ class TextEffectLayer:
 		softer = abs(key[3] - built[3]) >= SOFTEN_STEP
 		if effect.style == 'shadow' and not softer:
 			h = item.path().boundingRect().height()
-			offset = self._offset(light, h)   # the length follows the sun's height, so it moves every minute
 			for child in self.children:
 				if isValid(child):
-					child.setPos(offset)
+					child.setPos(self._offset(light, h, getattr(child, '_stackScale', 1.0)))   # the length follows the sun's height, so it moves every minute
 					child.setOpacity(lightlib.shadowStrength(light))
 			return
 		turned = math.hypot(key[0] - built[0], key[1] - built[1]) >= TURN_DEGREES

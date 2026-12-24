@@ -14,7 +14,7 @@ from LevityDash.lib.ui import corners as corner
 from PySide6.QtCore import QRectF, Qt
 from PySide6.QtGui import QColor, QImage, QLinearGradient, QPainter, QPainterPath, QPen
 
-__all__ = ('Raised', 'decode', 'encode', 'shadowImage', 'paintFace', 'PRESETS')
+__all__ = ('Raised', 'decode', 'encode', 'shadowImage', 'paintFace', 'PRESETS', 'shadowKey', 'shadowMargin')
 
 _FIELDS = {'shadow': 'shadow', 'shadow-blur': 'shadowBlur', 'shadow-offset': 'shadowOffset', 'gradient': 'gradient', 'highlight': 'highlight', 'edge': 'edge'}
 
@@ -83,23 +83,59 @@ def _blurNumpy(a: np.ndarray, radius: float) -> np.ndarray:
 	return a
 
 
-def shadowImage(width: float, height: float, radius: float, style: Raised, scale: float = 1.0, corners: str = 'squircle') -> tuple[QImage, float]:
-	"""The shadow as an image the size of the card plus a margin, and that margin in scene units. Draw it at the card's top left minus the margin."""
+#: The most a card's shadow can stretch and soften with a low sun (`lib/light.reach` tops out at 1.6, and `soften` is held here).
+MAX_REACH, MAX_SOFT = 1.6, 2.6
+
+
+def shadowMargin(width: float, height: float, style: Raised) -> float:
+	"""How far the shadow can reach past the card, in scene units: the worst case, so the card's bounds never change with the sun."""
 	short = min(width, height)
-	margin = (style.shadowBlur*2 + style.shadowOffset)*short
+	return (style.shadowBlur*2*MAX_SOFT + style.shadowOffset*MAX_REACH)*short
+
+
+def shadowKey(light=None, facing=None) -> tuple:
+	"""What a built shadow depends on, in steps coarse enough that it is rebuilt a few times a day: the direction (15 degrees),
+	the reach (0.1) and the softness (0.25). No light is the plain shadow straight down."""
+	if light is None:
+		return (0, 1.0, 1.0, 0.0)
+	import math
+	from LevityDash.lib import light as lightlib
+	dx, dy = lightlib.lean(light, facing)
+	angle = round(math.degrees(math.atan2(dy, dx))/15)*15
+	reach = round(min(MAX_REACH, lightlib.reach(light))/0.1)*0.1
+	soft = round(min(MAX_SOFT, lightlib.soften(light))/0.25)*0.25
+	return (angle, round(reach, 2), round(soft, 2), 1.0)
+
+
+def shadowImage(width: float, height: float, radius: float, style: Raised, scale: float = 1.0, corners: str = 'squircle', key: tuple = None) -> tuple[QImage, float]:
+	"""The shadow as an image the size of the card plus a margin, and that margin in scene units. Draw it at the card's top left minus the margin.
+
+	It is a stack of three layers (`lib/shadowstack.py`): a tight one, a middle one and a far one, each its own offset and blur, in one image.
+	``key`` is :func:`shadowKey` (the sun's direction, reach and softness); without it the shadow falls straight down. The image is black at
+	full strength; draw it with the light's `shadowStrength` as opacity."""
+	import math
+	from LevityDash.lib import shadowstack
+	short = min(width, height)
+	margin = shadowMargin(width, height, style)
+	angle, reach, soft, _ = key or (90, 1.0, 1.0, 0.0)
+	dirx, diry = math.cos(math.radians(angle)), math.sin(math.radians(angle))
 	w, h = max(1, round((width + 2*margin)*scale)), max(1, round((height + 2*margin)*scale))
-	mask = QImage(w, h, QImage.Format_Alpha8)
-	mask.fill(0)
-	painter = QPainter(mask)
-	painter.setRenderHint(QPainter.Antialiasing)
-	painter.setPen(Qt.NoPen)
-	painter.setBrush(QColor(255, 255, 255))
-	shape = QPainterPath()
-	corner.addCard(shape, QRectF(margin*scale, (margin + style.shadowOffset*short)*scale, width*scale, height*scale), radius*scale, corners)
-	painter.drawPath(shape)
-	painter.end()
-	raw = np.frombuffer(mask.constBits(), np.uint8).reshape(h, mask.bytesPerLine())[:, :w].astype(np.float32)/255
-	alpha = np.ascontiguousarray((np.clip(_blur(raw, style.shadowBlur*short*scale), 0, 1)*style.shadow*255 + .5).astype(np.uint8))
+	total = np.zeros((h, w), np.float32)
+	for layer in shadowstack.LAYERS:
+		mask = QImage(w, h, QImage.Format_Alpha8)
+		mask.fill(0)
+		painter = QPainter(mask)
+		painter.setRenderHint(QPainter.Antialiasing)
+		painter.setPen(Qt.NoPen)
+		painter.setBrush(QColor(255, 255, 255))
+		shape = QPainterPath()
+		drop = style.shadowOffset*short*reach*layer.scale
+		corner.addCard(shape, QRectF((margin + dirx*drop)*scale, (margin + diry*drop)*scale, width*scale, height*scale), radius*scale, corners)
+		painter.drawPath(shape)
+		painter.end()
+		raw = np.frombuffer(mask.constBits(), np.uint8).reshape(h, mask.bytesPerLine())[:, :w].astype(np.float32)/255
+		total += np.clip(_blur(raw, max(1.0, style.shadowBlur*short*soft*layer.scale*scale)), 0, 1)*layer.weight
+	alpha = np.ascontiguousarray((np.clip(total, 0, 1)*style.shadow*255 + .5).astype(np.uint8))
 	rgba = np.zeros((h, w, 4), np.uint8)
 	rgba[..., 3] = alpha                      # black, premultiplied: colour stays 0
 	image = QImage(rgba.data, w, h, w*4, QImage.Format_RGBA8888_Premultiplied).copy()

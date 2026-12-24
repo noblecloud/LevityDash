@@ -1289,24 +1289,54 @@ Effect = TypeVar('Effect', bound=QGraphicsEffect)
 
 
 class SunShadow(SoftShadow):
-	"""The plot's drop shadow, pointed away from the real sun. It is built fresh for every bake, so it reads the
-	light as it is then: a low sun throws the shadow long and sideways, a high one drops it short, and it fades
-	with the light's strength (a moonlit night keeps a soft one rather than none)."""
+	"""The plot's drop shadow, pointed away from the real sun: three layers (`lib/shadowstack.py`), a tight, a middle and a far
+	one, so the edge stays crisp and the shadow fades out gently. It is built fresh for every bake, so it reads the light as it
+	is then: a low sun throws it long, sideways and soft, a high one drops it short, and it fades with the light's strength
+	(a moonlit night keeps a soft one rather than none, an overcast day nearly none). `offset()` is the far layer's."""
 
 	def __init__(self, owner=None, *args, **kwargs):
 		super().__init__(owner=owner, *args, **kwargs)
 		from LevityDash.lib import light as lightlib
-		light = lightlib.current()
+		light = self.light = lightlib.current()
 		dx, dy = lightlib.lean(light)
+		self.direction = (dx, dy)
 		height = owner.boundingRect().height() if owner is not None else 0.0
-		reach = (height or 1.0) * 0.035
+		reach = self.far = (height or 1.0) * 0.035
 		self.setOffset(dx * reach, dy * reach)
 		# The blur is the shadow's own size, so it follows the reach: a low sun throws a wide, far shadow, a high
 		# sun a tight one. Fixed at 60 it only ever read as an even halo, which is why the old shadow looked harsh.
 		self.setBlurRadius(max(18.0, min(90.0, reach * 2.4)))
 		color = QColor(0, 0, 0)
-		color.setAlphaF(min(0.7, 0.45 * max(0.25, light.strength)))
+		color.setAlphaF(min(0.7, 0.45 * max(0.25, light.strength) * (1.0 - 0.88 * lightlib.overcast() if light.body != 'fixed' else 1.0)))
 		self.setColor(color)
+
+	def draw(self, painter) -> None:
+		import numpy as np
+		from LevityDash.lib import shadowstack
+		from LevityDash.lib.ui.raised import _blur
+		source, at = self.sourcePixmap(Qt.CoordinateSystem.DeviceCoordinates)
+		if source.isNull():
+			return
+		ratio = painter.worldTransform().m11() or 1.0
+		image = source.toImage().convertToFormat(QImage.Format.Format_ARGB32_Premultiplied)
+		w, h = image.width(), image.height()
+		alpha = np.frombuffer(image.constBits(), np.uint8).reshape(h, image.bytesPerLine())[:, :w * 4].reshape(h, w, 4)[..., 3].astype(np.float32) / 255
+		blur = self.blurRadius() * ratio / 2          # the box blur's radius; Qt's blurRadius is about twice that
+		opacity = self.color().alphaF()
+		total = None
+		for layer in shadowstack.LAYERS:
+			dx, dy = self.direction
+			shifted = np.roll(alpha, (round(dy * self.far * layer.scale * ratio), round(dx * self.far * layer.scale * ratio)), axis=(0, 1))
+			soft = np.clip(_blur(shifted, max(1.0, blur * layer.scale)), 0, 1) * layer.weight
+			total = soft if total is None else total + soft
+		rgba = np.zeros((h, w, 4), np.uint8)
+		rgba[..., 3] = np.ascontiguousarray((np.clip(total, 0, 1) * opacity * 255 + .5).astype(np.uint8))
+		shadow = QImage(rgba.data, w, h, w * 4, QImage.Format.Format_RGBA8888_Premultiplied).copy()
+		painter.save()
+		painter.setWorldTransform(QTransform())
+		painter.drawImage(at, shadow)
+		painter.drawPixmap(at, source)
+		painter.restore()
 
 
 PlotShadow = SunShadow
