@@ -610,3 +610,9 @@ def test_event_age_and_length_say_when_it_began_and_how_long_it_rained():
 def test_event_age_is_missing_when_it_has_not_rained():
 	resolver = FakeResolver(series={RATE: _rain(*([0] * 10))})
 	assert Expression.parse(f'event_age({RATE}, 6h)').evaluate(resolver, NOW) is Missing
+
+
+def test_a_rain_total_since_midnight_parses():
+	# the rain card's TODAY box: the card's key stays right whatever the OpenMeteo daily fields hold
+	expression = Expression.parse("to(sum(environment.precipitation.precipitation, today), 'in')")
+	assert expression.key
