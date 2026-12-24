@@ -1,0 +1,12 @@
+# live-week, with the warm wet afternoon of 24 Dec turned into a thunderstorm: weather code 95 from 12:00 to 19:00,
+# six times the rain and gusts and wind 1.8 and 1.5 times stronger. No alert key exists in the app, so this is the
+# severe state a board can show. Render with:
+#   --scenario live-storm --freeze-time 2026-12-24T15:00:00
+name: live-storm
+description: 'Thunderstorm: heavy rain, gusts near 80 mph, weather code 95 on the 24th afternoon.'
+extends: live-week
+keys:
+  environment.condition.weatherCode: {edit: [{hours: [60, 67], set: 95}]}
+  environment.precipitation.precipitation: {edit: [{hours: [60, 67], scale: 6}]}
+  environment.wind.speed.gust: {edit: [{hours: [60, 67], scale: 1.8}]}
+  environment.wind.speed.speed: {edit: [{hours: [60, 67], scale: 1.5}]}
