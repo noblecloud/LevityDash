@@ -14,16 +14,21 @@ layout(std140, binding = 0) uniform buf {
 	float count;    // flakes in the mesh
 	vec2 viewSize;
 	vec4 color;     // the sky's light
-	vec2 aim;       // the way the snow goes: cosine and sine of its angle from straight down, + to the right
+	vec2 going;     // how fast the snow goes, across and down
+	vec2 gone;      // and how far it has come: `going` added up over time
+	vec2 strewn;    // the same times `spread`
 	float white;    // how heavily it snows, 0..1
 	float night;
 	float quality;
 	float seed;
 	float dry;      // 0 wet snow near freezing, 1 dry snow in hard frost: which kinds fall
 	float gale;     // 0 an ordinary fall .. 1 a blizzard
-	float pace;     // how fast the snow goes, 1 a lazy fall
-	float fallen;   // time * pace, added up as the pace changes
-	float swing;    // how much quicker the flakes tumble in a strong wind, 1 in an ordinary fall
+	float run;      // how far it has come along its way, bends and all
+	float spread;   // how much the flakes' headings differ, radians
+	float swells;   // how strongly the air bends their ways, 1 as it comes
+	float flutter;  // how much they flutter in light wind, 1 as it comes
+	float size;     // of the flakes, 1 as they come
+	float swing;    // how quickly the flakes roll over, 1 in an ordinary fall
 	float swung;    // time * swing, added up as it changes
 	float shutter;  // seconds a flake's movement is smeared over
 	float grain;    // pixels drawn per logical px

@@ -23,16 +23,21 @@ layout(std140, binding = 0) uniform buf {
 	float count;    // flakes in the mesh
 	vec2 viewSize;
 	vec4 color;     // the sky's light
-	vec2 aim;       // the way the snow goes: cosine and sine of its angle from straight down, + to the right
+	vec2 going;     // how fast the snow goes, across and down
+	vec2 gone;      // and how far it has come: `going` added up over time
+	vec2 strewn;    // the same times `spread`
 	float white;    // how heavily it snows, 0..1
 	float night;
 	float quality;
 	float seed;
 	float dry;      // 0 wet snow near freezing, 1 dry snow in hard frost: which kinds fall
 	float gale;     // 0 an ordinary fall .. 1 a blizzard
-	float pace;     // how fast the snow goes, 1 a lazy fall
-	float fallen;   // time * pace, added up as the pace changes
-	float swing;    // how much quicker the flakes tumble in a strong wind, 1 in an ordinary fall
+	float run;      // how far it has come along its way, bends and all
+	float spread;   // how much the flakes' headings differ, radians
+	float swells;   // how strongly the air bends their ways, 1 as it comes
+	float flutter;  // how much they flutter in light wind, 1 as it comes
+	float size;     // of the flakes, 1 as they come
+	float swing;    // how quickly the flakes roll over, 1 in an ordinary fall
 	float swung;    // time * swing, added up as it changes
 	float shutter;  // seconds a flake's movement is smeared over
 	float grain;    // pixels drawn per logical px
@@ -91,65 +96,60 @@ void main() {
 		density = step(1.0, quality) * (0.04 + 0.56 * w) / 0.60;
 	}
 
-	// It falls through a square as wide as the screen is from corner to corner, whichever way the snow goes, and comes in again at the
-	// top as another flake: `born` counts that.
-	float side = length(viewSize) + 360.0;
-	vec4 c = hash4(vec2(n, seed + 5.0));
-	float own = speed * (0.55 + 0.45 * c.x + 0.75 * c.z * c.z);
-	float y = c.y * side + fallen * own;
-	float born = floor(y / side);
-	y -= born * side;
-	vec2 who = vec2(n + 0.5, born + seed * 7.0);
+	// It moves through a box somewhat larger than the screen; when it leaves on one side it comes in on the other as another flake: `born`
+	// counts that. Its speed and its heading are its own for good.
+	vec2 box = viewSize + 660.0;
+	vec4 c = hash4(vec2(n, seed + 5.0)), e = hash4(vec2(n + 0.5, seed + 71.0));
+	float own = speed * (0.55 + 0.45 * c.x + 0.75 * c.z * c.z), heading = e.x + e.y - 1.0;
+	vec2 spot = c.yw * box + own * (gone + heading * vec2(strewn.y, -strewn.x));
+	vec2 born = floor(spot / box);
+	spot -= born * box + 330.0;
+	vec2 who = vec2(n + 0.5, mod(born.x * 13.0 + born.y * 31.0, 997.0) + seed * 7.0);
 	vec4 h = hash4(who), g = hash4(who + vec2(37.0, 97.0)), k = hash4(who + vec2(311.0, 173.0));
 
 	// What falls is one of four kinds (a row each of the atlas): fat clumps, loose clumps, long tufts and small pellets. Wet snow is
 	// mostly fat clumps; the dryer it is the more it is loose, small and hard.
 	float fat = mix(0.50, 0.12, dry), loose = fat + mix(0.26, 0.34, dry), tuft = loose + mix(0.16, 0.24, dry);
 	float kind = step(fat, k.x) + step(loose, k.x) + step(tuft, k.x);
-	float r = mix(radius.x, radius.y, h.y * h.y) * mix(1.0, 0.8, dry) * (1.0 - 0.28 * gale);      // strong wind breaks the big ones up
+	float r = size * mix(radius.x, radius.y, h.y * h.y) * mix(1.0, 0.8, dry) * (1.0 - 0.28 * gale);      // strong wind breaks the big ones up
 	// Depth of field: the eye is on the middle distance. The nearest are the biggest, and the nearer the softer; the farthest are a touch soft.
 	float unsharp = dof * (layer > 3.5 ? 0.10 + 0.30 * smoothstep(0.0, 0.5, h.y * h.y) : (layer < 1.5 ? 0.30 : 0.0));
 	if (kind > 2.5) r *= 0.42;
 
 	// Its path, worked out where it is now and where it was a moment ago. Nothing pulls it back to a line it came from, or it would be
-	// seen to weave: it comes in on a heading of its own, and turns, gains or loses speed once or twice on its way across, and that is all.
-	// The big slow swells of the air take neighbours along together, a bend as wide as the screen. Only in light wind does it also
-	// flutter, some much more than others.
-	vec4 m = hash4(who + vec2(531.0, 19.0));
-	float heading = (h.w + m.x - 1.0) * mix(0.42, 0.54, gale), bend = (m.y - 0.5) * 1.1, twist = (g.w - 0.5) * mix(2.4, 1.5, gale), rush = (m.z - 0.5) * 0.36;
-	float rate = 0.45 + 1.1 * g.y * g.y, push = sway * (0.3 + 1.5 * g.x * g.x) * (1.0 - smoothstep(0.3, 1.0, gale));
+	// seen to weave: it bends a little once or twice on its way across, and that is all. The big slow swells of the air take neighbours
+	// along together, a bend as wide as the screen. Only in light wind does it also flutter, some much more than others.
+	float rate = 0.45 + 1.1 * g.y * g.y, push = flutter * sway * (0.3 + 1.5 * g.x * g.x) * (1.0 - smoothstep(0.3, 1.0, gale));
 	float back = max(shutter, 0.008);
 	vec2 at[2];
 	for (int i = 1; i >= 0; i--) {
 		float ago = float(i) * back;
-		float s = (y - ago * pace * own) / side - 0.5;                 // how far across it is, -0.5..0.5
-		vec2 q = vec2((h.z - 0.5) * 1.2 + s * (heading + s * (bend + s * twist)), s + rush * (s * s - 0.25)) * side;
-		vec2 air = vec2(q.x, q.y - (fallen - ago * pace) * speed * 0.55) / (mix(620.0, 900.0, gale) + 2.0 * cell) + layer * 19.0;
-		q += (110.0 + 0.8 * cell) * mix(1.0, 1.4, gale) * eddy(air);
+		vec2 q = spot - ago * own * (going + heading * spread * vec2(going.y, -going.x));
+		vec2 air = (q - (gone - ago * going) * speed * 0.55) / (760.0 + 2.0 * cell) + layer * 19.0;
+		q += swells * (100.0 + 0.5 * cell) * eddy(air);
+		q += swells * 130.0 * wander(e.zw, (run - ago * length(going)) * own / 700.0).xy;
 		q += push * wander(g.zw, (swung - ago * swing) * rate).xy;
 		at[i] = q;
 	}
-	vec2 gone = at[0] - at[1];
-	float far_ = length(gone);
-	vec2 way = far_ > 0.001 ? gone / far_ : vec2(0.0, 1.0);            // a streak points the way the flake is going just then
+	vec2 moved = at[0] - at[1];
+	float far_ = length(moved);
+	vec2 way = far_ > 0.001 ? moved / far_ : vec2(0.0, 1.0);            // a streak points the way the flake is going just then
 	float trail = shutter > 0.0 ? 0.5 * far_ : 0.0;
 	// With no streak to draw it lies as it tumbles, whichever way it goes
 	way = normalize(mix(vec2(0.0, 1.0), way, smoothstep(0.0, 0.25, trail / r)) + vec2(0.0, 0.0001));
 	float reach = r + trail, smear = 1.0 - r / reach;                 // 0 no blur, toward 1 all streak
 
-	// from the snow's way to the screen's
-	vec2 middle = vec2(at[0].x * aim.x + at[0].y * aim.y, at[0].y * aim.x - at[0].x * aim.y) + 0.5 * viewSize;
-	vec2 down = vec2(way.x * aim.x + way.y * aim.y, way.y * aim.x - way.x * aim.y), right = vec2(down.y, -down.x);
+	vec2 down = way, right = vec2(way.y, -way.x);
 	// as the snow gets heavier or lighter, flakes come and go one by one
 	float there = smoothstep(0.0, 0.006, density - h.x * 0.994);
-	vec2 spot = middle;
-	if (there > 0.0) spot += right * corner.x * r * (1.0 + unsharp) + down * corner.y * (reach + r * unsharp);
-	gl_Position = qt_Matrix * vec4(spot, 0.0, 1.0);
+	vec2 corner_ = at[0];
+	if (there > 0.0) corner_ += right * corner.x * r * (1.0 + unsharp) + down * corner.y * (reach + r * unsharp);
+	gl_Position = qt_Matrix * vec4(corner_, 0.0, 1.0);
 
 	// It rolls over, slowly and at one rate, as a loose thing in the air does: round in the plane of the screen, and head over heels, so
 	// that it is seen from the side in turn. It is a lump, not a disc: from the side it is still more than half as wide.
 	float spin = 6.2832 * k.y + (k.z - 0.5) * 1.8 * swung;
-	float over = 6.2832 * k.w + (0.35 + 1.1 * m.w) * swung;
+	float over = 6.2832 * k.w + (0.35 + 1.1 * fract(k.x * 23.0)) * swung;
 	float narrow = sqrt(1.0 - 0.66 * sin(over) * sin(over));
 	vec2 cs = vec2(cos(spin), sin(spin));
 	place = vec4(corner * vec2(1.0 + unsharp, 1.0 + unsharp * r / reach), cs);

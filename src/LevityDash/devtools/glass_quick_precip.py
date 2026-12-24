@@ -62,7 +62,8 @@ def main() -> int:
 	p.add_argument('--amount', type=float, default=0.6)
 	p.add_argument('--snow', type=float, default=0.0)
 	p.add_argument('--wind', type=float, default=0.25)
-	p.add_argument('--shutter', type=float, help='motion blur on the snow, seconds (without it, the wind decides)')
+	p.add_argument('--variance', type=float, default=0.35, help='how much the wind rises, drops and shifts: 0 steady .. 1 wild')
+	p.add_argument('--shutter', type=float, help='motion blur on the snow in a blizzard, seconds')
 	p.add_argument('--dof', type=float, default=1.0, help='depth of field on the snow: 0 all sharp, 1 slight, 2 plain to see')
 	p.add_argument('--heft', type=float, default=0.5, help='what kind of rain: 0 drizzle, 0.5 steady, 1 storm drops')
 	p.add_argument('--dry', type=float, default=0.35, help='0 wet snow, fat clumps .. 1 dry snow, smaller and looser')
@@ -98,7 +99,7 @@ def main() -> int:
 	root = view.rootObject()
 	colour, night = LIGHT[args.sky]
 	for name, value in (('skySource', QUrl.fromLocalFile(str(sky)).toString()), ('skyColor', QColor(colour)), ('night', night),
-	                    ('amount', args.amount), ('snow', args.snow), ('wind', args.wind), ('dry', args.dry), ('heft', args.heft), ('dof', args.dof), ('quality', args.quality),
+	                    ('amount', args.amount), ('snow', args.snow), ('wind', args.wind), ('dry', args.dry), ('heft', args.heft), ('dof', args.dof), ('variance', args.variance), ('quality', args.quality),
 	                    ('ice', args.ice), ('rain', args.rain), ('keep', not args.no_keep),
 	                    ('freeze', -1.0 if args.bench else args.time), ('everyFrame', args.bench)):
 		root.setProperty(name, value)

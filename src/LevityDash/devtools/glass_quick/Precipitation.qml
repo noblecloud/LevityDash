@@ -5,6 +5,7 @@
 // At amount 0 nothing exists: no texture, no shader, no clock. While it falls, a frame is drawn at every refresh.
 import QtQuick
 import QtQuick.Window
+import "fall.js" as Fall
 
 Item {
 	id: root
@@ -13,45 +14,30 @@ Item {
 	property real snow: 0.0                   // share of it that is snow; between, sleet
 	property real dry: 0.35                   // 0 wet snow near freezing, fat clumps .. 1 dry snow in hard frost, smaller and looser
 	property real pace: 3.0 + 3.0 * amount    // how fast the snow falls: the heavier, the faster
-	property real shutter: 0.042 * gale       // motion blur on the snow: the seconds of movement a flake is smeared over. None in an ordinary fall
-	// Wind takes snow along far more than rain. A breeze only slants the fall; from about half of full wind it is driving snow, and at
-	// full wind a blizzard, close to level and several times as fast. `sideways` is in the same measure as `pace`.
-	readonly property real sideways: 3.7 * wind * (1 + 6 * wind * wind)
-	readonly property real speed: Math.hypot(pace, sideways)
-	readonly property real aim: Math.atan2(sideways, pace)      // the way it goes: 0 straight down, + to the right
-	readonly property real swing: Math.pow(Math.max(1, speed / 6), 0.4)      // the faster the air goes by, the quicker they tumble
-	readonly property real gale: { let g = Math.max(0, Math.min(1, (Math.abs(wind) - 0.35) / 0.45)); return g * g * (3 - 2 * g) }
+	property real shutter: 0.042              // motion blur on the snow in a blizzard: the seconds of movement a flake is smeared over, 0 none
+	property real spread: 0.45                // how much the flakes' headings differ, radians
+	property real swells: 1.0                 // how strongly the air bends their ways
+	property real flutter: 1.0                // how much they flutter in light wind
+	property real roll: 1.0                   // how quickly they roll over
+	property real size: 1.0                   // of the flakes
 	property real dof: 1.0                    // depth of field on the snow: 0 all sharp, 1 slight, 2 plain to see
 	property real heft: 0.5                   // what kind of rain: 0 drizzle, 0.5 steady rain, 1 a storm's fat drops
-	property real wind: 0.0                   // -1 blowing to the left .. 1 to the right
+	property real wind: 0.0                   // -1 blowing to the left .. 1 to the right, a gale: what the wind keeps coming back to
+	property real variance: 0.35              // how much it rises, drops and shifts around that, 0 steady .. 1 wild
+	property real gustLength: 5.0             // seconds from one gust to the next, about
 	property color color: "#ffffff"           // the sky's light
 	property real night: 0.0                  // 0 day .. 1 night
 	property real quality: 1                  // 0 two depths, 1 four, at one texture px per logical px; 2 the same at the screen's own px
 	property real seed: 0.0
 	property real freeze: -1                  // >= 0 holds the fall at that second (stills for a render); -1 runs it
 	property real clock: 0.0
-	// How far the wind has carried the fall, in seconds of full wind: added up, so that a change of wind bends the path from here on
-	// and does not move everything already in the air.
-	property real carried: 0.0
-	property real fallen: 0.0                 // the same for the snow, along its own way
-	property real swung: 0.0                  // and for their tumbling
-	// Strong wind comes in gusts: the snow surges and slackens. `surged` is the sum of that up to `t`, for a wind that holds.
-	function surge(t) { return 1 + gale * (0.22 * Math.sin(0.53 * t) + 0.15 * Math.sin(1.37 * t + 1) + 0.09 * Math.sin(3.11 * t + 2)) }
-	function surged(t) { return t - gale * (0.22 / 0.53 * Math.cos(0.53 * t) + 0.15 / 1.37 * Math.cos(1.37 * t + 1) + 0.09 / 3.11 * Math.cos(3.11 * t + 2)) }
-	property real lastClock: 0.0
+	// The wind just now and how far it has carried everything (fall.js)
+	readonly property var settings: ({ wind: wind, variance: variance, gustLength: Math.max(0.5, gustLength), pace: pace, spread: spread, roll: roll, shutter: shutter })
+	property var live: Fall.step(Fall.start(), settings, 0)
+	readonly property var now: freeze >= 0 ? Fall.at(freeze, settings) : live
 	readonly property real dip: freeze >= 0 ? 1 : Math.max(0, Math.min(1, clock / 1.5, (600 - clock) / 1.5))
-	onClockChanged: {
-		if (clock < lastClock) {                    // the clock starts over, unseen: see the opacity below
-			carried = 0
-			fallen = 0
-			swung = 0
-		} else {
-			carried += wind * (clock - lastClock)
-			swung += swing * (clock - lastClock)
-			fallen += speed * surge(clock) * (clock - lastClock)
-		}
-		lastClock = clock
-	}
+	// the clock starts over every ten minutes, unseen: `dip`
+	onClockChanged: if (freeze < 0) live = Fall.step(clock < live.t ? Fall.start() : live, settings, clock < live.t ? clock : clock - live.t)
 
 	NumberAnimation on clock { running: root.amount > 0 && root.visible && root.freeze < 0; from: 0; to: 600; duration: 600000; loops: Animation.Infinite }
 
@@ -80,15 +66,14 @@ Item {
 				property color color: root.color
 				property real amount: root.amount
 				property real snow: root.snow
-				property vector2d aim: Qt.vector2d(Math.cos(root.aim), Math.sin(root.aim))
-				property real gale: root.gale
-				property real fallen: root.freeze >= 0 ? root.surged(root.freeze) * root.speed : root.fallen
+				property vector2d gone: Qt.vector2d(root.now.goneX, root.now.goneY)
+				property real gale: root.now.gale
 				property real heft: root.heft
-				property real wind: root.wind
+				property real wind: root.now.wind
 				property real night: root.night
 				property real quality: root.quality
 				property real seed: root.seed
-				property real drift: root.freeze >= 0 ? root.freeze * root.wind : root.carried
+				property real drift: root.now.carried
 				opacity: root.dip
 				property real time: root.freeze >= 0 ? root.freeze : root.clock
 				fragmentShader: Qt.resolvedUrl("shaders/precip.frag.qsb")
@@ -98,25 +83,29 @@ Item {
 				// At the screen's own pixels: only those under a flake are drawn.
 				anchors.fill: parent
 				visible: root.snow > 0
-				readonly property real side: Math.hypot(width, height) + 360                  // as in flakes.vert
-				// 1.856e-3 px^-2: the flakes of all four depths in the heaviest fall. The mesh cannot have more than 65535 corners.
-				property real count: Math.min(8190, Math.ceil(side * side * 1.856e-3))
+				// The box they move in is 660 px larger than the screen (flakes.vert). 1.856e-3 px^-2: the flakes of all four depths in the heaviest fall. The mesh cannot have more than 65535 corners.
+				property real count: Math.min(8190, Math.ceil((width + 660) * (height + 660) * 1.856e-3))
 				mesh: GridMesh { resolution: Qt.size(4 * flakes.count - 1, 1) }
 				property variant atlas: atlasImage
 				property vector2d viewSize: Qt.vector2d(width, height)
 				property color color: root.color
-				property vector2d aim: Qt.vector2d(Math.cos(root.aim), Math.sin(root.aim))
+				property vector2d going: Qt.vector2d(root.now.goingX, root.now.goingY)
+				property vector2d gone: Qt.vector2d(root.now.goneX, root.now.goneY)
+				property vector2d strewn: Qt.vector2d(root.now.strewnX, root.now.strewnY)
+				property real run: root.now.run
+				property real spread: root.spread
+				property real swells: root.swells
+				property real flutter: root.flutter
+				property real size: root.size
 				property real white: root.amount * root.snow
 				property real night: root.night
 				property real quality: root.quality
 				property real seed: root.seed
 				property real dry: root.dry
-				property real gale: root.gale
-				property real pace: root.speed * root.surge(root.freeze >= 0 ? root.freeze : root.clock)
-				property real fallen: root.freeze >= 0 ? root.surged(root.freeze) * root.speed : root.fallen
-				property real swing: root.swing
-				property real swung: root.freeze >= 0 ? root.freeze * root.swing : root.swung
-				property real shutter: root.shutter
+				property real gale: root.now.gale
+				property real swing: root.now.swing
+				property real swung: root.now.swung
+				property real shutter: root.now.shutter
 				property real grain: Screen.devicePixelRatio
 				property real dof: root.dof
 				opacity: root.dip

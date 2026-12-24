@@ -23,18 +23,11 @@ layout(std140, binding = 0) uniform buf {
 	float time;
 	float drift;    // time * wind, added up as the wind changes
 	float heft;     // what kind of rain: 0 drizzle, 0.5 steady rain, 1 a storm's fat drops
-	float fallen;   // time * pace, added up as the pace changes
 	float gale;     // 0 an ordinary fall .. 1 a blizzard
-	vec2 aim;       // the way the snow goes: cosine and sine of its angle from straight down, + to the right
+	vec2 gone;      // how far the snow has come, across and down
 };
 
 layout(binding = 1) uniform sampler2D atlas;   // not `noise`: a sampler of that name binds the wrong texture
-
-// Across and along the way the snow goes, from the middle of the screen.
-vec2 along(vec2 p) {
-	p -= viewSize * 0.5;
-	return vec2(p.x * aim.x - p.y * aim.y, p.x * aim.y + p.y * aim.x);
-}
 
 vec4 hash4(vec2 p) {
 	vec4 q = fract(vec4(p.xyxy) * vec4(0.1031, 0.1030, 0.0973, 0.1099));
@@ -168,8 +161,8 @@ void main() {
 
 	if (white * gale > 0.0) {
 		// driven snow too fine and too fast to see as flakes: pale billows of it racing by, never stripes
-		vec2 s = along(p);
-		float blown = gustAt(vec2((s.x + 260.0 * gust) / 2600.0 + 0.21, (s.y - fallen * 45.0) / 1900.0)) + 0.5 * gustAt(vec2((s.x - 0.35 * s.y - 200.0 * gust) / 1300.0 + 0.67, (s.y - fallen * 62.0) / 1150.0));
+		vec2 a = (p - gone * 45.0) / vec2(2300.0, 2000.0), b = (p - gone * 60.0) / vec2(1250.0, 1150.0);
+		float blown = gustAt(a + vec2(0.11, 0.21) * gust + 0.21) + 0.5 * gustAt(b - vec2(0.17, 0.13) * gust + 0.67);
 		lay(sum, min(lit * mix(1.0, 1.16, night), vec3(1.0)) * 0.95, gale * I * clamp(0.17 + 0.60 * blown, 0.0, 0.5) * (0.55 + 0.45 * down) * mix(1.0, 0.7, night));
 	}
 
