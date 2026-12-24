@@ -420,10 +420,14 @@ def bench(args, app, window, dashboard, w, h) -> int:
 				report['stale_first'] = len(bad)
 				if bad:   # a clock that melts or a number that rolls is a different picture at each look, and a busy machine runs the tiles a frame behind: look again after a pause
 					first = [list(b) for b in bad[:12]]
-					pump(app, 1.5)
-					board._sync()
-					bad = [b for b in board.verify() if b[0] > 0 and b[1] > 0 and b[4] > 40]
 					report['stale_first_cells'] = first
+					waited = 0.0
+					while bad and waited < 20.0:   # a melt or a roll is over in seconds; a lost update stays: the cells that are still wrong after 20 s were never repainted
+						pump(app, 1.5)
+						waited += 1.5
+						board._sync()
+						bad = [b for b in board.verify() if b[0] > 0 and b[1] > 0 and b[4] > 40]
+					report['stale_settled_after_s'] = waited
 				report['stale_after_slides'] = len(bad)
 				if bad:   # where, and which items sit there
 					report['stale_cells'] = [list(b) for b in bad[:12]]
