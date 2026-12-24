@@ -1,7 +1,7 @@
 # Dashboard
 
 All dashboard configurations in the YAML format. You can get a general understanding of how these work by looking at
-the [default dashboard](https://github.com/noblecloud/LevityDash/blob/main/src/LevityDash/example-config/saves/dashboards/default.levity).
+the [default dashboard](https://github.com/noblecloud/LevityDash/blob/docs/src/LevityDash/resources/example-config/templates/dashboards/OpenMeteo.levity).
 
 The current anatomy of a dashboard file is strictly a list of items like so:
 

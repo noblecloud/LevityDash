@@ -10,7 +10,7 @@
 
 ![The effects side by side](../../design-references/text-effects.png)
 
-Examples: [`text-effects.levity`](https://github.com/noblecloud/LevityDash/blob/dev/docs/design-references/text-effects.levity) (every style), [`milk-clock.levity`](https://github.com/noblecloud/LevityDash/blob/dev/docs/design-references/milk-clock.levity) (all three stacked) and the `milk-clock` [preset](presets.md).
+Examples: [`text-effects.levity`](https://github.com/noblecloud/LevityDash/blob/docs/docs/design-references/text-effects.levity) (every style), [`milk-clock.levity`](https://github.com/noblecloud/LevityDash/blob/docs/docs/design-references/milk-clock.levity) (all three stacked) and the `milk-clock` [preset](presets.md).
 
 ## Styles
 
@@ -284,7 +284,7 @@ The text effect lab is a dev-only window for playing with these numbers and copy
 poetry run python src/LevityDash/devtools/text_effect_lab.py
 ```
 
-It draws a real label on a gradient ground (the dusky `milk-clock` ground by default; a toggle for the live sky, a light or a dark ground) and edits it through the label's own properties, so the preview is what a dashboard gets. On the right: the text and its font (`wght`, `ROND`, `corner`, `tracking`, colour); the effects list (add, remove, reorder; each entry shows only the controls its style reads); the light (a fake sun swept through a day, the facing direction, the moon or no light, or the real sky); and the change animation, with a button that changes the value so it plays. *Presets* starts from the shipped looks in [`text-effects.levity`](https://github.com/noblecloud/LevityDash/blob/dev/docs/design-references/text-effects.levity) or the `milk-clock` preset.
+It draws a real label on a gradient ground (the dusky `milk-clock` ground by default; a toggle for the live sky, a light or a dark ground) and edits it through the label's own properties, so the preview is what a dashboard gets. On the right: the text and its font (`wght`, `ROND`, `corner`, `tracking`, colour); the effects list (add, remove, reorder; each entry shows only the controls its style reads); the light (a fake sun swept through a day, the facing direction, the moon or no light, or the real sky); and the change animation, with a button that changes the value so it plays. *Presets* starts from the shipped looks in [`text-effects.levity`](https://github.com/noblecloud/LevityDash/blob/docs/docs/design-references/text-effects.levity) or the `milk-clock` preset.
 
 *Copy code* puts the `text-effect:` (and `font-axes`, `change-animation`) YAML on the clipboard with only what differs from the defaults; *Save as…* writes a one-label `.levity`; *Save PNG (2x)* writes the preview at twice its size in full colour. It runs on its own stage and reads no user config.
 
