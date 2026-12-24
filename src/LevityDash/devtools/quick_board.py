@@ -603,6 +603,9 @@ def bench(args, app, window, dashboard, w, h) -> int:
 		mark('phase idle start')
 		report['idle'] = _phase(app, args.seconds, frames, 'idle')
 		mark('phase idle done')
+	if board is not None and os.environ.get('LEVITY_BENCH_PICTURE'):   # a picture of the Quick window after the idle phase
+		_grabTo(board, os.environ['LEVITY_BENCH_PICTURE'])
+		pump(app, 2.0)
 	if board is not None:
 		report['idle']['uploads'] = dict(board.totals)
 		report['idle']['by_card'] = dict(board.__dict__.get('perCard', {}))
