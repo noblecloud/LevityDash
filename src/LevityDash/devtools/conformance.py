@@ -227,10 +227,15 @@ def child(args):
 		view = window.view
 		resizeScene(app, parseSize(args.size))
 		pump(app, 1.5)  # the scene follows the view on a later turn: without this it stayed 70 px short and the GPU layer drew it stretched
+		if quick and getattr(window, 'quickBoard', None) is not None:
+			# the board's own window is hidden, so it is not laid out when this tool resizes it: tell the board its Quick window is the size
+			# (what a resize of the real window does), and let it grow the hidden window until the view matches
+			window.quickBoard.hostResized(window.quickBoard.quick.size())
+			pump(app, 2.0)
 		scene = dashboard.scene
 		rect = scene.sceneRect()
 		want = parseSize(args.size)
-		if not quick and (round(rect.width()), round(rect.height())) != want:
+		if (round(rect.width()), round(rect.height())) != want:
 			result['error'] = f'scene is {rect.width():.0f}x{rect.height():.0f}, wanted {want[0]}x{want[1]}'
 			return 1
 		# Nothing may move after this point: beams on their own clock, switches, animations, graph plots.

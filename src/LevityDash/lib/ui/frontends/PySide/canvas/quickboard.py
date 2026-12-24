@@ -811,11 +811,20 @@ class QuickBoard(QuickGlassLayer):
 		else:
 			self.quick.showFullScreen()
 
+	def _layoutNow(self) -> None:
+		"""A hidden window is not laid out when it is resized (Qt delivers the resize when it is next shown): the view then keeps its old size
+		under a bigger Quick window and the dashboard is drawn short (the conformance run: scene 720 high under a 790 window). It is shown
+		for a moment instead, off screen (`WA_DontShowOnScreen`), which lays it out; `_filter` hides it again on the next turn."""
+		if not self.window.isVisible():
+			self.window.show()
+
 	def hostResized(self, size) -> None:
 		self.window.resize(size)
+		self._layoutNow()
 		vp = self.view.viewport().size()
 		if vp != size:   # menu bar, frame: grow the hidden window until the viewport matches the visible one
 			self.window.resize(size.width() + size.width() - vp.width(), size.height() + size.height() - vp.height())
+			self._layoutNow()
 		self._hostSize = self.window.size()
 		self._allDirty = True
 		self.placeGround()
@@ -834,6 +843,7 @@ class QuickBoard(QuickGlassLayer):
 			elif vp.width() != size.width() or vp.height() != size.height():
 				_Log.limited('fit', f'view {vp.width()}x{vp.height()} is not the Quick window {size.width()}x{size.height()}: window resized again')
 				self.window.resize(self.window.width() + size.width() - vp.width(), self.window.height() + size.height() - vp.height())
+				self._layoutNow()
 				self._hostSize = self.window.size()
 			self._allDirty = True
 			for effect in list(self._effects.values()):
