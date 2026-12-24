@@ -42,6 +42,11 @@ class LevityDashApp(QApplication):
 		QApplication.setApplicationVersion(LevityDashboard.__version__)
 		QApplication.setOrganizationName('LevityDash')
 		QApplication.setOrganizationDomain('LevityDash.app')
+		# First of all: nothing paints from the moment the quit starts. `plugins.stop` waits on threads and can pump events; the paint that
+		# was queued meanwhile reached items the interpreter was already freeing (the crash of 12-24 18:07, QGraphicsView::paintEvent).
+		from . import itemLifetime
+		connectSignal(self.aboutToQuit, itemLifetime.beginQuit)
+		self.lastWindowClosed.connect(itemLifetime.beginQuit)
 		connectSignal(self.aboutToQuit, LevityDashboard.plugins.stop)
 		# Last, once the plugins have stopped writing to them: stop the view
 		# painting while the view still exists. The items are Python objects,
