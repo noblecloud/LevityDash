@@ -315,6 +315,13 @@ def _textCounts(scene) -> tuple:
 	return total, filled
 
 
+def _durations(scene) -> list:
+	"""The texts that read like '4h 53m' (the daylight left, a duration): for comparing the two boards' answers."""
+	import re
+	from LevityDash.lib.ui.frontends.PySide.Modules.Displays.Text import Text
+	return sorted(str(i.text) for i in scene.items() if isinstance(i, Text) and re.fullmatch(r'\d+h\s*\d+m|\d+m', str(i.text or '').strip()))
+
+
 def _waitLoaded(app, scene, limit: float) -> dict:
 	"""Pump until the board has text and the number of filled texts has not grown for 5 s (or `limit` seconds): when the first text and the full board
 	were there, as seconds since the process started. Nothing is timed before this."""
@@ -481,6 +488,7 @@ def bench(args, app, window, dashboard, w, h) -> int:
 		counts = updprobe.install()
 	pump(app, 6.0)   # settle: first paint, caches, the sky
 	STARTUP.update(_waitLoaded(app, window.view.scene(), float(os.environ.get('LEVITY_BENCH_LOAD_WAIT', '240'))))
+	STARTUP['durations_at_start'] = _durations(window.view.scene())
 	print('STARTUP', STARTUP, flush=True)
 	if os.environ.get('LEVITY_VALUE_TEST') and board is not None:
 		# a temperature that changes (the hitch lev showed at every value change): the GUI thread's gaps and what it was doing, for each reading in turn
@@ -644,6 +652,7 @@ def bench(args, app, window, dashboard, w, h) -> int:
 		mark('phase idle start')
 		report['idle'] = _phase(app, args.seconds, frames, 'idle')
 		mark('phase idle done')
+	STARTUP['durations_after_idle'] = _durations(window.view.scene())
 	if board is not None and os.environ.get('LEVITY_BENCH_PICTURE'):   # a picture of the Quick window after the idle phase
 		_grabTo(board, os.environ['LEVITY_BENCH_PICTURE'])
 		pump(app, 2.0)
