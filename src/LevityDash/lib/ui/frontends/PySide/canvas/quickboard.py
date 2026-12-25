@@ -369,6 +369,17 @@ class _HostView(QQuickView):
 		QApplication.sendEvent(target, QKeyEvent(kind, e.key(), e.modifiers(), e.text(), e.isAutoRepeat(), e.count()))
 		e.accept()
 
+	def event(self, e):
+		# A right click (or Ctrl-click on a Mac): Qt hands the window a ContextMenu event, which a QWindow does not turn into anything. The
+		# view's own handler (the item menus) gets it, at the viewport's own global position like the mouse events.
+		if e.type() == QEvent.Type.ContextMenu and (vp := self._viewport()) is not None:
+			from PySide6.QtGui import QContextMenuEvent
+			pos = e.pos()
+			QApplication.sendEvent(vp, QContextMenuEvent(e.reason(), pos, vp.mapToGlobal(pos), e.modifiers()))
+			e.accept()
+			return True
+		return super().event(e)
+
 	def keyPressEvent(self, e): self._key(e, QEvent.Type.KeyPress)
 	def keyReleaseEvent(self, e): self._key(e, QEvent.Type.KeyRelease)
 
