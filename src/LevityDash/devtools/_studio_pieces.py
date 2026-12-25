@@ -74,12 +74,15 @@ def leaves(piece: model.Piece, path: tuple) -> List[tuple]:
 
 
 def flatten(piece: model.Piece, path: tuple, rects: Dict[tuple, Rect]) -> Dict[tuple, tuple]:
-	"""Turn the stack at `path` into a group whose items are all its leaves, each placed where `rects` has it.
+	"""Turn the stack at `path` into a group whose items are all its leaves, each placed where `rects` has it. A stack in a
+	`clock` gives its leaves to the clock itself: only a clock and a stack in one can hold a bare `format:` item.
 
 	Returns old path -> new path for the leaves. Raises ValueError when an item is shorthand or has no rectangle.
 	"""
 	found = leaves(piece, path)
-	outer = rects.get(path)
+	parent = piece.node(path[:-1]) if path else None
+	spliced = parent is not None and str(parent.get('type')) == 'clock'
+	outer = rects.get(path[:-1] if spliced else path)
 	if not found or outer is None or outer[2] <= 0 or outer[3] <= 0:
 		raise ValueError('This stack is not on the stage')
 	items, moved = [], {}
@@ -93,9 +96,11 @@ def flatten(piece: model.Piece, path: tuple, rects: Dict[tuple, Rect]) -> Dict[t
 			'width': pct(r[2] / outer[2] * 100), 'height': pct(r[3] / outer[3] * 100),
 		}
 		items.append(item)
-		moved[at] = path + (n,)
+		moved[at] = path[:-1] + (path[-1] + n,) if spliced else path + (n,)
+	if spliced:
+		parent[model.ITEMS_KEY][path[-1]:path[-1] + 1] = items
+		return moved
 	node = piece.node(path)
-	parent = piece.node(path[:-1]) if path else None
 	placed = parent is not None and str(parent.get('type')) == 'stack'
 	for key in STACK_KEYS:
 		if not (key == 'flex' and placed):
@@ -136,13 +141,15 @@ def flat(node: dict, prefix: str = '') -> Dict[str, Any]:
 Ink = Dict[tuple, Rect]
 
 
-def changes(old: model.Piece, new: model.Piece, oldInk: Ink, newInk: Ink) -> str:
-	"""Only what differs: per item its name and path, ink boxes in board px and changed keys, then the YAML of each."""
-	before, after = signed(old), signed(new)
+def changedPaths(old: model.Piece, new: model.Piece) -> List[tuple]:
+	"""The items of `new` that are not in `old`, or not the same there."""
+	before = signed(old)
+	return [path for name, (path, node) in signed(new).items() if path and (name not in before or flat(before[name][1]) != flat(node))]
 
-	def box(ink: Ink, path: Optional[tuple]) -> str:
-		r = ink.get(path)
-		return 'none' if r is None else f'x {r[0]:.1f}, y {r[1]:.1f}, {r[2]:.1f} x {r[3]:.1f}'
+
+def changes(old: model.Piece, new: model.Piece, ink: Ink) -> str:
+	"""Only what differs: per item its name and path, where its ink is (board px) and the changed keys, then the YAML of each."""
+	before, after = signed(old), signed(new)
 
 	lines, changed = [], []
 	for name in list(before) + [n for n in after if n not in before]:
@@ -150,13 +157,11 @@ def changes(old: model.Piece, new: model.Piece, oldInk: Ink, newInk: Ink) -> str
 		fa, fb = flat(a[1]) if a else {}, flat(b[1]) if b else {}
 		keys = [k for k in {**fa, **fb} if fa.get(k) != fb.get(k)]
 		pa, pb = a[0] if a else None, b[0] if b else None
-		ra, rb = oldInk.get(pa), newInk.get(pb)
-		shifted = bool(ra and rb) and any(abs(x - y) > 1 for x, y in zip(ra, rb))
-		if not keys and not shifted:
+		if not keys:
 			continue
 		lines.append(f'{name}  (path {"/".join(map(str, pb if b else pa))})' + ('' if a else '  added') + ('' if b else '  removed'))
-		lines.append(f'  ink before: {box(oldInk, pa)}')
-		lines.append(f'  ink after:  {box(newInk, pb)}')
+		if (box := ink.get(pb)) is not None:
+			lines.append('  ink: x {:.1f}, y {:.1f}, {:.1f} x {:.1f}'.format(*box))
 		for k in keys:
 			lines.append(f'  {k}: {fa.get(k, "(unset)")} -> {fb.get(k, "(unset)")}')
 		if keys and b:
@@ -169,3 +174,63 @@ def changes(old: model.Piece, new: model.Piece, oldInk: Ink, newInk: Ink) -> str
 		lines.append(f'\n# {name}')
 		lines.append(yaml.safe_dump([node], sort_keys=False, allow_unicode=True, width=120).rstrip())
 	return '\n'.join(lines)
+
+
+def movedOnly(before: list, after: list) -> Optional[Dict[str, dict]]:
+	"""The items whose `geometry` differs, by name, when nothing else does; None when anything else changed."""
+	moved: Dict[str, dict] = {}
+
+	def same(a, b) -> bool:
+		if isinstance(a, list) and isinstance(b, list):
+			return len(a) == len(b) and all(map(same, a, b))
+		if not (isinstance(a, dict) and isinstance(b, dict)):
+			return a == b
+		if a.get('name') != b.get('name') or a.keys() != b.keys():
+			return False
+		for key in a:
+			if key == 'items':
+				if not same(a[key], b[key]):
+					return False
+			elif a[key] != b[key]:
+				if key != 'geometry' or not isinstance(b[key], dict) or 'name' not in b or not isinstance(a[key], dict) or a[key].keys() != b[key].keys():
+					return False
+				moved[b['name']] = b[key]
+		return True
+
+	return moved if same(before, after) else None
+
+
+def followNames(root: dict, known: Dict[str, List[tuple]], names: Dict[str, tuple]) -> None:
+	"""The preview gives every item a temporary name; point each `align-to` at the temporary name of the item it means:
+	of those with that name, the one nearest in the tree. `known` has the paths of each written name."""
+	temporary = {path: name for name, path in names.items()}
+
+	def near(path: tuple, other: tuple) -> int:
+		return next((i for i, (a, b) in enumerate(zip(path, other)) if a != b), min(len(path), len(other)))
+
+	def walk(node: dict, path: tuple):
+		spec = node.get('align-to')
+		to = spec if isinstance(spec, str) else spec.get('to') if isinstance(spec, dict) else None
+		if to in known:
+			name = temporary[max(known[to], key=lambda p: near(path, p))]
+			node['align-to'] = name if isinstance(spec, str) else {**spec, 'to': name}
+		for i, kid in enumerate(node.get('items') or []):
+			if isinstance(kid, dict):
+				walk(kid, path + (i,))
+
+	walk(root, ())
+
+
+
+def carried(boxes: Dict[tuple, Any], path: tuple, moved: Dict[tuple, tuple]) -> Dict[tuple, Any]:
+	"""`boxes` by path after `flatten` freed the stack at `path`: its leaves under their new paths, later siblings moved along."""
+	spliced = all(len(new) == len(path) for new in moved.values())
+	out = {}
+	for p, box in boxes.items():
+		if p in moved:
+			out[moved[p]] = box
+		elif p == path and not spliced or p[:len(path)] != path:
+			if spliced and p[:len(path) - 1] == path[:-1] and len(p) >= len(path) and p[len(path) - 1] > path[-1]:
+				p = path[:-1] + (p[len(path) - 1] + len(moved) - 1,) + p[len(path):]
+			out[p] = box
+	return out

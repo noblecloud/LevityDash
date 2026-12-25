@@ -4,7 +4,7 @@ from typing import Optional, Tuple
 
 import numpy as np
 from PySide6.QtCore import QRectF, Qt
-from PySide6.QtGui import QImage, QPainter
+from PySide6.QtGui import QBrush, QImage, QPainter
 from PySide6.QtWidgets import QGraphicsItem
 
 #: How far outside its box an item's ink may reach (glows, shadows, the goo's icon), in board px.
@@ -24,10 +24,10 @@ def _render(scene, source: QRectF, scale: float) -> QImage:
 @contextmanager
 def _alone(scene, item):
 	"""Only `item` and what is inside it paints: no ground, no ancestors, no other items."""
-	kind = type(scene)
-	saved = {n: kind.__dict__.get(n) for n in ('drawBackground', 'drawForeground')}
-	for n in saved:
-		setattr(kind, n, lambda *_: None)
+	# Qt keeps the first `drawBackground` it finds, so the ground is taken away through what that method calls.
+	stand = {'backdrop': lambda *_: QBrush(Qt.GlobalColor.transparent), '_drawStars': lambda *_: None, '_nightDim': 0.0}
+	saved = {n: scene.__dict__[n] for n in stand if n in scene.__dict__}
+	scene.__dict__.update(stand)
 	hidden, empty = [], []
 	node = item
 	while node is not None:
@@ -47,11 +47,9 @@ def _alone(scene, item):
 			other.setOpacity(opacity)
 		for parent in empty:
 			parent.setFlag(QGraphicsItem.GraphicsItemFlag.ItemHasNoContents, False)
-		for n, fn in saved.items():
-			if fn is None:
-				delattr(kind, n)
-			else:
-				setattr(kind, n, fn)
+		for n in stand:
+			scene.__dict__.pop(n, None)
+		scene.__dict__.update(saved)
 
 
 def alone(scene, item, scale: float = 2.0) -> Tuple[QImage, QRectF]:

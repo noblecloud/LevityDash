@@ -36,7 +36,7 @@ def test_parse_time(text, hm):
 
 def test_only_changes_are_reported():
 	old, new = board(), board()
-	assert pieces.changes(old, new, {}, {}) == 'Nothing changed.'
+	assert pieces.changes(old, new, {}) == 'Nothing changed.'
 	new.node((0, 0, 0))['tracking'] = 0.1
-	text = pieces.changes(old, new, {}, {})
+	text = pieces.changes(old, new, {})
 	assert 'tracking: (unset) -> 0.1' in text and 'moon' not in text

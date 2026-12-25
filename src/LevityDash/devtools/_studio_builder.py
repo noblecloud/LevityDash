@@ -555,6 +555,7 @@ class PreviewEngine:
 		self.directory = Path(panel.filePath.path).parent
 		self.panel = panel
 		self.error = ''
+		self._drawn: Optional[tuple] = None  # (items, root) as last loaded, to tell a move from any other edit
 		self.groups: list = []
 		self.scenario = os.environ.get('LEVITYDASH_FIXTURE', '')
 		editors.knownKeys()
@@ -569,7 +570,36 @@ class PreviewEngine:
 		"""Draw `items` (a dashboard's item list, each carrying a `name` from `names`) and return the image and each item's rectangle.
 
 		`root` is a dashboard's other keys (`theme`, `vars`, `background`); the file is then a mapping with `items:` beside them.
+		An edit that only moves or resizes items puts them in place; anything else loads the dashboard again, which takes seconds.
 		"""
+		moved = None if self._drawn is None or self._drawn[1] != root else pieces.movedOnly(self._drawn[0], items)
+		self._drawn = None  # until it is on the stage: a failure must not be taken for the last drawing
+		if moved is None or not self._place(moved):
+			self._reload(items, root)
+		self._drawn = (copy.deepcopy(items), copy.deepcopy(root))
+		return self._grab(names)
+
+	def _place(self, moved: Dict[str, dict]) -> bool:
+		"""Give live items a new `geometry`, by their temporary names. False when one is not there."""
+		if not moved:
+			return True
+		from LevityDash.lib.ui.Geometry import Geometry
+		live = self._boot.named_items(self.dashboard.scene)
+		if any(name not in live for name in moved):
+			return False
+		for name, geometry in moved.items():
+			item = live[name]
+			item._geometry = Geometry(surface=item, **geometry)  # the property itself decodes only what a file can hold
+			item.geometry.updateSurface()
+		self._settle()
+		return True
+
+	def _settle(self):
+		self._boot.pump(self.app, 0.05)
+		self.app.main_window.view._refitAllText()
+		self._boot.pump(self.app, 0.05)
+
+	def _reload(self, items: List[dict], root: Optional[Dict[str, Any]]):
 		# A changed path makes the dashboard clear the old items first; the same path reconciles them in place, and an item
 		# whose key changed then fails to disconnect from its old value. So the two names take turns.
 		self._turn = not getattr(self, '_turn', False)
@@ -583,6 +613,9 @@ class PreviewEngine:
 		self._boot.pump(self.app, 0.5)
 		self.app.processEvents()
 		self._boot.pump(self.app, 0.4)
+		self._boot.settleLooks(self.app)
+
+	def _grab(self, names: Dict[str, tuple]) -> Tuple[QImage, Dict[tuple, QRectF]]:
 		scene = self.dashboard.scene
 		rect = scene.sceneRect()
 		image = self._boot.render_image(scene, rect, scale=RENDER_SCALE)
@@ -598,7 +631,7 @@ class PreviewEngine:
 		return image, found
 
 	def setTime(self, text: str) -> bool:
-		"""Move the preview's clock. The next render builds every item again, so no clock is caught mid-change."""
+		"""Move the preview's clock: every clock on the stage shows the new time at once, without a change animation."""
 		when = pieces.parseTime(text)
 		if when is None:
 			return False
@@ -607,7 +640,16 @@ class PreviewEngine:
 		plugin = self.dashboard.plugins.get('Fixture', None)
 		if plugin is not None:
 			plugin.publish()
+		for item in self.dashboard.scene.items():
+			if hasattr(item, 'offsetSeconds') and callable(getattr(item, 'setTime', None)):
+				item.setTime()
+		self._settle()
 		return True
+
+	def boxes(self, paths) -> Dict[tuple, QRectF]:
+		"""Where the items at `paths` are now, in board pixels."""
+		origin = self.dashboard.scene.sceneRect().topLeft()
+		return {p: self.items[p].mapRectToScene(self.items[p].rect()).translated(-origin) for p in paths if p in self.items}
 
 	def inkRect(self, path: tuple) -> Optional[QRectF]:
 		item = self.items.get(path)
@@ -638,35 +680,19 @@ def previewDocument(piece: model.Piece, given: Dict[str, Any], fields: Optional[
 	def tag(node: dict, path: tuple):
 		name = '_n' + '_'.join(map(str, path)) if path else '_n'
 		if path and node.get('name'):
-			siblings.setdefault(path[:-1], {})[node['name']] = (name,)
+			known.setdefault(str(node['name']), []).append(path)
 		node['name'] = name
 		names[name] = path
 		for i, kid in enumerate(node.get(model.ITEMS_KEY) or []):
 			if isinstance(kid, dict) and not model.opaque(kid):
 				tag(kid, path + (i,))
-		# `align-to` names a sibling, so it has to follow the sibling's temporary name.
-		renamed = {was: names_[0] for was, names_ in siblings.pop(path, {}).items()}
-		for kid in node.get(model.ITEMS_KEY) or []:
-			spec = kid.get('align-to') if isinstance(kid, dict) else None
-			if isinstance(spec, dict) and spec.get('to') in renamed:
-				kid['align-to'] = {**spec, 'to': renamed[spec['to']]}
 
-	siblings: Dict[tuple, dict] = {}
+	known: Dict[str, List[tuple]] = {}
 	tag(root, ())
+	pieces.followNames(root, known, names)
 	root.setdefault('geometry', {'x': '0%', 'y': '0%', 'width': '100%', 'height': '100%'})
 	stage = {'type': 'group', 'name': '_stage', 'geometry': {'x': '0%', 'y': '0%', 'width': '100%', 'height': '100%'}, 'items': [root]}
 	return [stage], names
-
-
-def pruned(items: List[dict], path: tuple) -> List[dict]:
-	"""A preview document cut down to the item at `path` and what holds it: the same sizes, far quicker to draw."""
-	items = copy.deepcopy(items)
-	node = items[0][model.ITEMS_KEY][0]
-	for i in path:
-		kid = node[model.ITEMS_KEY][i]
-		node[model.ITEMS_KEY] = [kid]
-		node = kid
-	return items
 
 
 #: Items that are slow to draw: the preview can leave them out while something else is being moved.
@@ -2795,19 +2821,17 @@ class Builder(QWidget):
 		hinted = [p for p in leaves if isinstance((self.piece.node(p) or {}).get('format-hint'), list)]
 		if hinted and getattr(self.engine, 'time', ''):
 			now = self.engine.time
-			items, names = self._document()
-			small = pruned(previewDocument(self.piece, self.given, self.fields)[0], path)
-			busy, self._busy = self._busy, True  # rendering runs the event loop
+			busy, self._busy = self._busy, True  # settling runs the event loop
 			try:
 				for text in pieces.HINT_TIMES:
 					self.engine.setTime(text)
-					_, found = self.engine.render(small, names, self.piece.root)
-					for p in hinted:
-						rects[p] = rects[p].united(found[p])
+					for p, box in self.engine.boxes(hinted).items():
+						rects[p] = rects[p].united(box)
 				self.engine.setTime(now)
-				self.engine.render(items, names, self.piece.root)
 			finally:
 				self._busy = busy
+		if path[:-1] in self.stage.rects:
+			rects[path[:-1]] = QRectF(self.stage.rects[path[:-1]])
 		out = {p: (r.x(), r.y(), r.width(), r.height()) for p, r in rects.items()}
 		self._stackCache[key] = out
 		return out
@@ -2820,11 +2844,8 @@ class Builder(QWidget):
 		except ValueError as e:
 			self.status.setText(str(e))
 			return None
-		kept = {p: r for p, r in self.stage.rects.items() if p[:len(path)] != path or p == path}
-		kept.update({new: QRectF(*rects[old]) for old, new in moved.items()})
-		ink = {p: r for p, r in self.stage.ink.items() if p[:len(path)] != path}
-		ink.update({new: self.stage.ink[old] for old, new in moved.items() if old in self.stage.ink})
-		self.stage.rects, self.stage.ink = kept, ink
+		boxes = {**self.stage.rects, **{p: QRectF(*rects[p]) for p in moved}}
+		self.stage.rects, self.stage.ink = pieces.carried(boxes, path, moved), pieces.carried(self.stage.ink, path, moved)
 		return moved
 
 	def moveFreely(self):
@@ -2835,17 +2856,17 @@ class Builder(QWidget):
 		self.redraw()
 		self.push()
 		done = None
-		for path in stacks:
+		for path in reversed(stacks):  # freeing one moves the paths of the items after it
 			moved = self._free(path)
 			if moved is not None:
-				done = moved.get(self.selection, path)
+				done = moved.get(self.selection, path if path in self.stage.rects else path[:-1])
 		if done is None:
 			self._dropPush()
 			return
 		self.selection = done
 		self.rebuildAll()
 		self.redraw()
-		self.status.setText('The stack is now a group: drag its pieces anywhere. Undo puts the stack back.')
+		self.status.setText('The pieces are free: drag them anywhere. Undo puts the stack back.')
 
 	def _dragStarted(self):
 		"""The first movement of a drag: take the pictures, and free the stack that places the item."""
@@ -2869,28 +2890,16 @@ class Builder(QWidget):
 		if layers is not None:
 			self.stage.layers = (*layers, box)
 
-	def _inkOf(self, piece: model.Piece) -> Dict[tuple, tuple]:
-		items, names = self._document(piece)
-		busy, self._busy = self._busy, True
-		try:
-			self.engine.render(items, names, piece.root)
-		finally:
-			self._busy = busy
-		out = {}
-		for p, node in piece.walk():
-			if p and not node.get(model.ITEMS_KEY):
-				r = self.engine.inkRect(p)
-				if r is not None:
-					out[p] = (r.x(), r.y(), r.width(), r.height())
-		return out
-
 	def changeText(self) -> str:
 		if self.original is None:
 			return 'Nothing changed.'
-		old = self._inkOf(self.original) if hasattr(self.engine, 'inkRect') else {}
-		new = self._inkOf(self.piece) if hasattr(self.engine, 'inkRect') else {}
+		ink = {}
+		for path in pieces.changedPaths(self.original, self.piece):
+			if hasattr(self.engine, 'inkRect') and (r := self.engine.inkRect(path)) is not None:
+				ink[path] = (r.x(), r.y(), r.width(), r.height())
 		at = getattr(self.engine, 'time', '')
-		return (f'# ink boxes in board px at {at}\n' if at else '') + pieces.changes(self.original, self.piece, old, new)
+		size = '{}x{}'.format(*self.stageSize())
+		return (f'# ink boxes in px of a {size} board at {at}\n' if at else '') + pieces.changes(self.original, self.piece, ink)
 
 	def copyChanges(self):
 		text = self.changeText()
