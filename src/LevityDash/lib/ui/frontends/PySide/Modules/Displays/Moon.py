@@ -1,12 +1,13 @@
 import math
 from datetime import datetime, timedelta, timezone
+from dataclasses import replace
 from functools import cached_property
 from typing import Iterable, Tuple, TYPE_CHECKING
 
 import numpy as np
 from pylunar import MoonInfo as _MoonInfo
 from PySide6.QtCore import QPointF, QRectF, Qt, QTimer, Signal
-from PySide6.QtGui import QBrush, QColor, QPainter, QPainterPath, QPen, QTransform
+from PySide6.QtGui import QBrush, QColor, QImage, QPainter, QPainterPath, QPen, QTransform
 from PySide6.QtWidgets import QGraphicsPathItem, QGraphicsItem, QGraphicsDropShadowEffect
 from ephem import previous_new_moon, next_new_moon
 
@@ -14,7 +15,7 @@ from LevityDash.lib.ui.colors import Color, theme
 from LevityDash.lib.ui.frontends.PySide.utils import colorPalette
 from LevityDash.lib.ui.frontends.PySide.Modules.Panel import Panel
 from LevityDash.lib.ui.Geometry import Alignment, AlignmentFlag
-from LevityDash.lib import facing as facingLib, skymap
+from LevityDash.lib import facing as facingLib, moonrealistic, skymap
 from LevityDash.lib.moonorientation import brightLimbFromZenith, moonPhaseAngle, moonPosition
 from LevityDash.lib.utils.shared import now
 from LevityDash.lib.stateful import StateProperty
@@ -253,6 +254,66 @@ class MoonFront(QGraphicsPathItem):
 		super().paint(painter, option, widget)
 
 
+class MoonRealistic(QGraphicsItem):
+	"""The photographic Moon (`look: realistic`): NASA's surface with the real slopes, lit from the sun's direction.
+
+	`lib/moonrealistic.py` makes the picture at the device's own resolution, once for each phase, turn, size and look;
+	a paint is one `drawImage`. It stands where `MoonFront` does and takes its place (the flat paths are hidden).
+	"""
+	if TYPE_CHECKING:
+		def parentItem(self) -> 'Moon':
+			...
+
+	CACHE = 4
+
+	def __init__(self, parent: 'Moon'):
+		super().__init__()
+		self.setParentItem(parent)
+		self.setAcceptHoverEvents(False)
+		self.setAcceptedMouseButtons(Qt.NoButton)
+		self.setZValue(1)
+		self._pictures: dict = {}
+
+	def boundingRect(self) -> QRectF:
+		r = self.parentItem().radius + 2
+		return QRectF(-r, -r, 2*r, 2*r)
+
+	def invalidate(self):
+		self._pictures.clear()
+		self.prepareGeometryChange()
+		self.update()
+
+	def picture(self, scale: float) -> QImage | None:
+		moon = self.parentItem()
+		look = moon.moonLook()
+		radius = moon.radius*scale
+		if radius < 1:
+			return None
+		key = (round(radius, 1), round(moon.phase, 1), round(moon.getAngle(), 1), look)
+		if (image := self._pictures.get(key)) is None:
+			try:
+				pixels = np.ascontiguousarray(moonrealistic.sprite(radius, moon.phase, moon.getAngle(), look))
+			except Exception as error:  # a missing texture must not take the board down
+				log.error(f'moon: the realistic look failed ({error!r}); drawing the flat one')
+				moon.look = 'flat'
+				return None
+			h, w = pixels.shape[:2]
+			image = QImage(pixels.data, w, h, 4*w, QImage.Format.Format_RGBA8888).copy()
+			if len(self._pictures) >= self.CACHE:
+				self._pictures.pop(next(iter(self._pictures)))
+			self._pictures[key] = image
+		return image
+
+	def paint(self, painter: QPainter, option, widget = None):
+		tW = painter.worldTransform()
+		scale = min(tW.m11(), tW.m22()) or 1.0
+		if (image := self.picture(scale)) is None:
+			return
+		painter.setRenderHint(QPainter.SmoothPixmapTransform)
+		w, h = image.width()/scale, image.height()/scale
+		painter.drawImage(QRectF(-w/2, -h/2, w, h), image)
+
+
 class MoonGlowEffect(QGraphicsDropShadowEffect):
 	def __init__(self, parent, strength):
 		super().__init__(None)
@@ -288,6 +349,8 @@ class Moon(Panel, tag="moon"):
 
 	def __init__(self, *args, **kwargs):
 		self.__phase = 0
+		self._look = 'flat'
+		self._moonLook = moonrealistic.MoonLook()
 		self.__rotate = True
 		self._facing: float | None = None
 		self.lat, self.lon = userConfig.loc
@@ -340,6 +403,10 @@ class Moon(Panel, tag="moon"):
 	@cached_property
 	def moonPath(self) -> MoonFront:
 		return MoonFront(self)
+
+	@cached_property
+	def moonReal(self) -> MoonRealistic:
+		return MoonRealistic(self)
 
 	@cached_property
 	def _moonInfo(self) -> MoonInfo:
@@ -457,6 +524,8 @@ class Moon(Panel, tag="moon"):
 	def redrawMoon(self):
 		self.moonPath.draw()
 		self.moonFull.draw()
+		if 'moonReal' in self.__dict__ and self._look == 'realistic':
+			self.moonReal.update()
 
 	@StateProperty(default=True, allowNone=False, after=redrawMoon)
 	def rotate(self) -> bool:
@@ -465,6 +534,112 @@ class Moon(Panel, tag="moon"):
 	@rotate.setter
 	def rotate(self, value: bool):
 		self.__rotate = value
+
+	LOOKS = ('flat', 'realistic')
+
+	def applyLook(self):
+		"""Show the picture or the flat paths, whichever `look` names."""
+		if 'moonPath' not in self.__dict__:
+			return
+		real = self._look == 'realistic'
+		self.moonPath.setVisible(not real)
+		self.moonFull.setVisible(not real)
+		if real:
+			self.moonReal.setPos(self.moonPath.pos())
+			self.moonReal.invalidate()
+		elif 'moonReal' in self.__dict__:
+			self.moonReal.setVisible(False)
+			return
+		self.moonReal.setVisible(real)
+
+
+	@StateProperty(default='flat', allowNone=False, after=applyLook)
+	def look(self) -> str:
+		"""`flat` (the plain lit disc, the default) or `realistic` (NASA's surface lit from the sun; settings below)."""
+		return self._look
+
+	@look.setter
+	def look(self, value: str):
+		self._look = value
+
+	@look.decode
+	def look(value: str) -> str:
+		value = str(value).lower()
+		if value not in Moon.LOOKS:
+			raise ValueError(f"look must be one of {', '.join(Moon.LOOKS)}, not {value!r}")
+		return value
+
+	def moonLook(self) -> moonrealistic.MoonLook:
+		return self._moonLook
+
+	def _setLook(self, name: str, value: float):
+		low, high = moonrealistic.MoonLook.RANGES[name]
+		self._moonLook = replace(self._moonLook, **{name: min(max(float(value), low), high)})
+		if getattr(self, '_look', 'flat') == 'realistic' and 'moonReal' in self.__dict__:
+			self.moonReal.invalidate()
+
+	@StateProperty(default = 1.0, allowNone = False)
+	def brightness(self) -> float:
+		"""0.5 to 1.5: gain on the lit face (`look: realistic`)."""
+		return self._moonLook.brightness
+
+	@brightness.setter
+	def brightness(self, value: float):
+		self._setLook('brightness', value)
+
+	@StateProperty(default = 1.0, allowNone = False)
+	def contrast(self) -> float:
+		"""0.5 to 1.8: how far maria and highlands are pulled apart."""
+		return self._moonLook.contrast
+
+	@contrast.setter
+	def contrast(self, value: float):
+		self._setLook('contrast', value)
+
+	@StateProperty(default = 0.0, allowNone = False)
+	def warmth(self) -> float:
+		"""-1 (cool) to 1 (warm)."""
+		return self._moonLook.warmth
+
+	@warmth.setter
+	def warmth(self, value: float):
+		self._setLook('warmth', value)
+
+	@StateProperty(default = 1.5, allowNone = False)
+	def softness(self) -> float:
+		"""0 to 2: how gradually the surface turns dark towards the terminator."""
+		return self._moonLook.softness
+
+	@softness.setter
+	def softness(self, value: float):
+		self._setLook('softness', value)
+
+	@StateProperty(default = 0.7, allowNone = False)
+	def fade(self) -> float:
+		"""0.2 to 1.5: how gently the lit face fades into the sky; higher is longer and softer."""
+		return self._moonLook.fade
+
+	@fade.setter
+	def fade(self, value: float):
+		self._setLook('fade', value)
+
+	@StateProperty(default = 1.0, allowNone = False)
+	def earthshine(self) -> float:
+		"""0 to 3: the blue glow of the dark side, which only a thin phase shows."""
+		return self._moonLook.earthshine
+
+	@earthshine.setter
+	def earthshine(self, value: float):
+		self._setLook('earthshine', value)
+
+	@StateProperty(default = 1.0, allowNone = False)
+	def detail(self) -> float:
+		"""0 to 2: crater relief."""
+		return self._moonLook.detail
+
+	@detail.setter
+	def detail(self, value: float):
+		self._setLook('detail', value)
 
 	@StateProperty(key='facing', default=None, after=redrawMoon)
 	def facing(self) -> float | None:
@@ -539,6 +714,9 @@ class Moon(Panel, tag="moon"):
 		self.moonPath.draw()
 		self.moonFull.setPos(*pos)
 		self.moonFull.draw()
+		if 'moonReal' in self.__dict__:
+			self.moonReal.setPos(*pos)
+			self.moonReal.invalidate()
 
 		self.setCacheMode(QGraphicsItem.CacheMode.ItemCoordinateCache)
 		if self.glow and (effect := self.moonPath.graphicsEffect()):

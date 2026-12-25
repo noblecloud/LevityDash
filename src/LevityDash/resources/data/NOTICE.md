@@ -48,3 +48,11 @@ in the user's own cache, not redistributed with this application.
 
 Requests send a named `User-Agent` (`LevityDash-basemap/1.0`), fetch once per radar centre and range, and refresh at
 most weekly. `LEVITY_BASEMAP_CACHE` moves the cache for a test or a read-only home.
+
+## moon_realistic.npz
+
+The moon the clock draws with `look: realistic` (`lib/moonrealistic.py`), from NASA's **CGI Moon Kit**, NASA/Goddard
+Space Flight Center Scientific Visualization Studio (https://svs.gsfc.nasa.gov/4720): the LRO/LROC colour mosaic
+(`lroc_color_16bit_srgb_4k.tif`) and the LRO/LOLA elevation map (`ldem_16_uint.tif`), reprojected to a 512 px
+azimuthal-equidistant picture about the sub-Earth point and reduced to colour plus east and north slopes
+(`devtools/make_moon_realistic.py`). NASA imagery is not copyrighted.
