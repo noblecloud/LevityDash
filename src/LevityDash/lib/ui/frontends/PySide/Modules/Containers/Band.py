@@ -404,16 +404,19 @@ class Band(Panel, tag='band'):
 		for child, slot in placed.items():
 			# a pinned item stands over the ones that slide behind it; one that has slid fully behind is out of sight
 			hidden = child in parked
-			# a card slipping behind the pinned block is cut at the block's edge with a short alpha ramp (the pinned
-			# cards are glass, so it must not show through them, nor draw over them)
-			cut = None
+			# A card is cut with a short alpha ramp where it leaves the band, and where it slips behind the pinned block
+			# (the pinned cards are glass, so it must not show through them, nor draw over them). `lo` and `hi` are
+			# where what shows starts and ends, in pixels along the band from the card's own start.
+			width = self._share() * length
+			lo, hi = -slot * stride, length - slot * stride
 			if pinned and child not in self._pinned and not hidden and self._exitsBehind(blockEnd - len(pinned), len(pinned)):
-				width = self._share() * length
-				if self.sign > 0 and slot < blockEnd:
-					cut = (blockEnd - 1) * stride + width - slot * stride
-				elif self.sign < 0 and slot > blockEnd - len(pinned) - 1:
-					cut = (blockEnd - len(pinned)) * stride - slot * stride
-			self._maskAt(child, cut, self._share() * length)
+				if self.sign > 0:
+					lo = max(lo, (blockEnd - 1) * stride + width - slot * stride)
+				else:
+					hi = min(hi, (blockEnd - len(pinned)) * stride - slot * stride)
+			if hidden or child in self._pinned or (lo <= 1e-3 and hi >= width - 1e-3) or hi <= 1e-3 or lo >= width - 1e-3:
+				lo = hi = None   # all of it shows, or none of it does (off the band): nothing to cut
+			self._maskAt(child, lo, hi, width)
 			if pinned and child not in self._pinned and not hidden and slot < blockEnd:
 				for target in {child, self._snapshots.get(child)} - {None}:
 					target.stackBefore(self._snapshots.get(top) or top)
@@ -443,12 +446,12 @@ class Band(Panel, tag='band'):
 
 	RAMP = 0.1   # the alpha ramp at the cut, as a share of a card's length
 
-	def _maskAt(self, child: Panel, cut: Optional[float], width: float) -> None:
-		"""Cut `child` at `cut` (pixels along the band, from the card's own start) with a short alpha ramp; the part
-		beyond it, the pinned block's side, is gone. None takes the mask off."""
+	def _maskAt(self, child: Panel, lo: Optional[float], hi: Optional[float], width: float) -> None:
+		"""Cut `child` where what shows starts (`lo`) and ends (`hi`), in pixels along the band from the card's own
+		start, with a short alpha ramp inside each cut. Both None takes the mask off."""
 		target = self._snapshots.get(child) or child
 		held = self._masks.get(child)
-		if cut is None:
+		if lo is None and hi is None:
 			if held is not None:
 				effect, was = held
 				try:
@@ -473,16 +476,33 @@ class Band(Panel, tag='band'):
 		rect = target.boundingRect() if target is not child else child.boundingRect().united(child.childrenBoundingRect())
 		ramp = max(1.0, self.RAMP * width)
 		vertical = self.vertical
-		left = rect.top() if vertical else rect.left()
-		at = cut - left
+		origin = rect.top() if vertical else rect.left()
 		size = rect.height() if vertical else rect.width()
-		if self.sign > 0:   # the cut is the start of what shows
-			start, end, near, far = at, at + ramp, 0.0, 1.0
-		else:               # the cut is the end of what shows
-			start, end, near, far = at - ramp, at, 1.0, 0.0
-		gradient = QLinearGradient(0.0, start, 0.0, end) if vertical else QLinearGradient(start, 0.0, end, 0.0)
-		gradient.setColorAt(0.0, QColor(0, 0, 0, round(255 * near)))
-		gradient.setColorAt(1.0, QColor(0, 0, 0, round(255 * far)))
+		a = (lo - origin) if lo is not None and lo > 0 else None     # a cut that is inside the card
+		b = (hi - origin) if hi is not None and hi < width else None
+		start = a if a is not None else 0.0
+		end = b if b is not None else size
+		if end - start < 2 * ramp:   # cuts closer than two ramps: one smooth bump
+			ramp = max(0.5, (end - start) / 2)
+		gradient = QLinearGradient(0.0, 0.0, 0.0, size) if vertical else QLinearGradient(0.0, 0.0, size, 0.0)
+		size = max(size, 1e-6)
+		stops = []
+		if a is not None:
+			stops += [(a, 0.0), (a + ramp, 1.0)]
+		else:
+			stops += [(0.0, 1.0)]
+		if b is not None:
+			stops += [(b - ramp, 1.0), (b, 0.0)]
+		else:
+			stops += [(size, 1.0)]
+		last = -1.0
+		for position, alpha in stops:
+			at = min(1.0, max(0.0, position / size))
+			at = max(at, last)   # stops must not run backwards
+			gradient.setColorAt(at, QColor(0, 0, 0, round(255 * alpha)))
+			last = at
+		if a is not None and a >= size:
+			gradient.setColorAt(1.0, QColor(0, 0, 0, 0))
 		gradient.setSpread(QLinearGradient.Spread.PadSpread)
 		effect.setOpacityMask(QBrush(gradient))
 
