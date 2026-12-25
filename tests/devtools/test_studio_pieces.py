@@ -68,3 +68,28 @@ def test_align_to_follows_the_nearest_of_two_items_with_one_name():
 	root = {'name': 'r', 'items': [{'name': 'x'}, {'name': 'g', 'items': [{'name': 'y'}, {'name': 'z', 'align-to': {'to': 'time', 'y': 'baseline'}}]}]}
 	pieces.followNames(root, {'time': [(0,), (1, 0)]}, {'x': (0,), 'y': (1, 0)})
 	assert root['items'][1]['items'][1]['align-to'] == {'to': 'y', 'y': 'baseline'}
+
+
+def test_an_item_whose_opacity_is_a_setting_can_be_pictured():
+	"""A map has an `opacity` setting, which hides Qt's method of that name: dragging the radar card raised."""
+	from PySide6.QtCore import QRectF
+	from PySide6.QtGui import QBrush, QColor
+	from PySide6.QtWidgets import QApplication, QGraphicsItem, QGraphicsRectItem, QGraphicsScene
+	from LevityDash.devtools import _studio_layers as layers
+
+	app = QApplication.instance() or QApplication([])  # noqa: F841 - pictures need one
+
+	class Map(QGraphicsRectItem):
+		opacity = None
+
+	scene = QGraphicsScene(QRectF(0, 0, 40, 20))
+	items = [Map(0, 0, 20, 20), Map(20, 0, 20, 20)]
+	for item in items:
+		item.setBrush(QBrush(QColor('red')))
+		scene.addItem(item)
+	left = layers.without(scene, items[0], 1.0)
+	assert left.pixelColor(10, 10).alpha() == 0 and left.pixelColor(30, 10).alpha() == 255
+	picture, source = layers.alone(scene, items[0], 1.0)
+	assert picture.pixelColor(int(10 - source.x()), 10 - int(source.y())).alpha() == 255
+	assert picture.pixelColor(int(30 - source.x()), 10 - int(source.y())).alpha() == 0
+	assert [QGraphicsItem.opacity(i) for i in items] == [1.0, 1.0]

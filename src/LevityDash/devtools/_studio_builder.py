@@ -648,6 +648,14 @@ class PreviewEngine:
 		self.app.main_window.view._refitAllText()
 		self._boot.pump(self.app, 0.05)
 
+	def _holdBands(self):
+		"""Keep every sliding band on its first cards: a card that moves on by itself cannot be edited."""
+		from LevityDash.lib.ui.frontends.PySide.Modules.Containers.Band import Band
+		for item in self.dashboard.scene.items():
+			if isinstance(item, Band):
+				item._wanted = lambda: False
+				item._stopClock()
+
 	def _reload(self, items: List[dict], root: Optional[Dict[str, Any]]):
 		# A changed path makes the dashboard clear the old items first; the same path reconciles them in place, and an item
 		# whose key changed then fails to disconnect from its old value. So the two names take turns.
@@ -659,6 +667,7 @@ class PreviewEngine:
 			document.setdefault(model.ITEMS_KEY, items)
 		target.write_text(yaml.safe_dump(document, sort_keys=False, allow_unicode=True), encoding='utf-8')
 		self.panel._load(target)
+		self._holdBands()
 		self._boot.pump(self.app, 0.5)
 		self.app.processEvents()
 		self._boot.pump(self.app, 0.4)

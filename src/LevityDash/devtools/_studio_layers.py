@@ -10,6 +10,9 @@ from PySide6.QtWidgets import QGraphicsItem
 #: How far outside its box an item's ink may reach (glows, shadows, the goo's icon), in board px.
 PAD = 60
 
+# Called on the class: an item may have a setting of the same name (a map's `opacity`), which hides the method.
+_opacity, _setOpacity = QGraphicsItem.opacity, QGraphicsItem.setOpacity
+
 
 def _render(scene, source: QRectF, scale: float) -> QImage:
 	image = QImage((source.size() * scale).toSize(), QImage.Format.Format_ARGB32_Premultiplied)
@@ -34,8 +37,8 @@ def _alone(scene, item):
 		parent = node.parentItem()
 		for other in (parent.childItems() if parent is not None else [i for i in scene.items() if i.parentItem() is None]):
 			if other is not node and other.isVisible():
-				hidden.append((other, other.opacity()))
-				other.setOpacity(0)
+				hidden.append((other, _opacity(other)))
+				_setOpacity(other, 0)
 		if parent is not None and not parent.flags() & QGraphicsItem.GraphicsItemFlag.ItemHasNoContents:
 			parent.setFlag(QGraphicsItem.GraphicsItemFlag.ItemHasNoContents, True)
 			empty.append(parent)
@@ -44,7 +47,7 @@ def _alone(scene, item):
 		yield
 	finally:
 		for other, opacity in hidden:
-			other.setOpacity(opacity)
+			_setOpacity(other, opacity)
 		for parent in empty:
 			parent.setFlag(QGraphicsItem.GraphicsItemFlag.ItemHasNoContents, False)
 		for n in stand:
@@ -63,12 +66,12 @@ def alone(scene, item, scale: float = 2.0) -> Tuple[QImage, QRectF]:
 
 def without(scene, item, scale: float = 2.0) -> QImage:
 	"""The whole scene, `item` left out."""
-	opacity = item.opacity()
-	item.setOpacity(0)
+	opacity = _opacity(item)
+	_setOpacity(item, 0)
 	try:
 		return _render(scene, scene.sceneRect(), scale)
 	finally:
-		item.setOpacity(opacity)
+		_setOpacity(item, opacity)
 
 
 def ink(image: QImage, source: QRectF, floor: int = 110) -> Optional[QRectF]:
