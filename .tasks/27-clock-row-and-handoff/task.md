@@ -1,14 +1,14 @@
 ---
-status: TODO
+status: IN_PROGRESS
 priority: high
 depends_on: []
 finishes_after: []
 assignee: null
-claimed_by: null
-claimed_at: null
-claimed_session: null
+claimed_by: blackfish
+claimed_at: "2026-12-25T16:37:48Z"
+claimed_session: hermes-20261225-clock-row
 created: "2026-12-25T02:15:00Z"
-updated: "2026-12-25T02:15:00Z"
+updated: "2026-12-25T16:37:48Z"
 ---
 
 # Widen the moon and am/pm column in the clock row (part 1), and catch up on everything else (part 2)
