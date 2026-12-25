@@ -1455,7 +1455,8 @@ class Plot(GlowMixin, QGraphicsPixmapItem, Stateful):
 		self.setParentItem(self.figure)
 		self.setFlag(QGraphicsItem.ItemIsMovable, False)
 		self.setFlag(QGraphicsItem.ItemClipsToShape, False)
-		self.addEffect(PlotShadow, name='shadow')
+		# No drop shadow on a plot: baked for the whole figure pixmap it darkened a fifth of the board
+		# under the curves (a dark smear, far below the lines). The lines already carry their own glow.
 		self.figure.signals.clicked.connect(self.showToolTip)
 		self.setTransformationMode(Qt.SmoothTransformation)
 		self.setShapeMode(QGraphicsPixmapItem.BoundingRectShape)
@@ -2076,7 +2077,7 @@ class Plot(GlowMixin, QGraphicsPixmapItem, Stateful):
 		# are GUI-thread-only operations, so they happen here.
 		log.verbose(f'{self.log_repr}: Rendering complete', verbosity=3)
 		pix = QPixmap.fromImage(image) if isinstance(image, QImage) else image
-		if self.effects and self._drawsLine:  # a strip is marks only: a blurred copy of its glyphs is not a drop shadow
+		if self.effects:
 			pix = _get_shadow_renderer_scene().bakeEffects(pix, *self.effects.values())
 		self._setPixmap(pix)
 		self.data.pendingUpdate = None
