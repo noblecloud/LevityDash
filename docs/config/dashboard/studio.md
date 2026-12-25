@@ -53,3 +53,16 @@ Studio has a size groups tab. It lists each group and the labels in it. A label 
 ## Layout
 
 The Item tab has a **Layout** section with `flex` and `grid` popovers. These edit the same keys as in [Flex and grid](/config/dashboard/layout.md).
+
+## The home board: moving pieces by hand
+
+`studio.py --home` opens the Studio's own copy of the home board, on the `live-week` scenario. The copy is `boards/home.levity` in the Studio folder. It is kept between runs. `--fresh` makes a new copy and keeps the old one as `home-<time>.levity`. Save writes the copy only.
+
+- **Move freely** (above the stage, and in the tree's right-click menu): turns a stack, and the stacks inside it, into a group. Each piece keeps a place and size in % of that group. `flex`, `align-to` and the stack's spacing are removed. One undo step. Dragging a piece that a stack places does this by itself.
+- **Zoom to selection**: the button, `Z` on the stage, or the tree menu.
+- **Corners** keep the shape of text, moon and clock items. Hold Shift to change it.
+- **Arrow keys**: Ctrl/Cmd moves by one board pixel.
+- **Snapping** also uses the drawn edges of pieces in other containers. A thin second outline shows the drawn edges of the selected piece. Alt turns snapping off.
+- **Time**: buttons above the stage, or type any time. The preview date is 24 December 2026.
+- **Copy changes**: copies only what changed since the file was opened, and shows it in a window.
+- **Skip graphs**: leaves graphs, maps and polar plots out of the preview so it draws faster. It is on for the home board. The file is not changed.

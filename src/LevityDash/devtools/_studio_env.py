@@ -33,7 +33,7 @@ def prepare(argv=None) -> None:
 	os.environ['LEVITYDASH_CONFIG_DEBUG'] = '1'
 	os.environ.pop('LEVITYDASH_CONFIG_SEED', None)
 	if _runsBuilder(argv):
-		os.environ['LEVITYDASH_FIXTURE'] = parseFlag(argv, '--scenario') or DEFAULT_SCENARIO
+		os.environ['LEVITYDASH_FIXTURE'] = parseFlag(argv, '--scenario') or ('live-week' if '--home' in argv else DEFAULT_SCENARIO)
 		# Values arrive after the first (blank) dashboard settles, so every preview's displays find them already published.
 		os.environ.setdefault('LEVITYDASH_FIXTURE_DELAY_MS', 'end')
 		os.environ['LEVITYDASH_CONFIG_SEED'] = parseFlag(argv, '--seed') or str(DEFAULT_SEED)

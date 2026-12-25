@@ -62,6 +62,8 @@ def classify(path: Path) -> str:
 		return DASHBOARD
 	if isinstance(data, dict) and 'template' in data:
 		return PRESET
+	if isinstance(data, dict) and data.get('type') == 'dashboard':
+		return DASHBOARD  # a whole board, whatever it holds
 	types = set(_types(data))
 	if 'polar' in types:
 		return POLAR

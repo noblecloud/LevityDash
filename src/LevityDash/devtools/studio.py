@@ -37,6 +37,7 @@ import argparse
 import copy
 import math
 import re
+import shutil
 import signal
 import sys
 import time
@@ -1549,6 +1550,18 @@ def makeSuite(path: Optional[Path] = None, mode: Optional[str] = None, engine=No
 	return Suite(path, mode, gauge=gauge, cells=showcaseExamples, dashboard=dashboard, polar=lambda: PolarStudio(None))
 
 
+def homeBoard(fresh: bool = False) -> Path:
+	"""The Studio's own copy of the seed's home board. `fresh` copies it again and keeps the old one beside it."""
+	from LevityDash.devtools import _studio_state
+	target = _studio_state.stateDir() / 'boards' / 'home.levity'
+	if target.exists() and fresh:
+		target.rename(target.with_name(f'home-{time.strftime("%Y%m%d-%H%M%S")}.levity'))
+	if not target.exists():
+		target.parent.mkdir(parents=True, exist_ok=True)
+		shutil.copy(Path(__file__).resolve().parent / 'design-seed' / 'saves' / 'dashboards' / 'default.levity', target)
+	return target
+
+
 def main(argv: Optional[List[str]] = None) -> int:
 	parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
 	parser.add_argument('fragment', nargs='?', help='a .levity file to open: a dashboard or a preset (with --gauge or --polar, a gauge or plot, reloaded when it changes on disk)')
@@ -1556,8 +1569,12 @@ def main(argv: Optional[List[str]] = None) -> int:
 	parser.add_argument('--polar', action='store_true', help='start in the polar editor')
 	parser.add_argument('--scenario', help='the fixture scenario the builder previews on (default hot-clear-day)')
 	parser.add_argument('--seed', help="a config dir to seed the builder's preview dashboard from")
+	parser.add_argument('--home', action='store_true', help="open the Studio's own copy of the home board, zoomed to the clock (scenario live-week)")
+	parser.add_argument('--fresh', action='store_true', help='with --home: start from a new copy of the board, keeping the old one')
 	args = parser.parse_args(argv)
 	fragment = Path(args.fragment).expanduser().resolve() if args.fragment else None
+	if args.home:
+		fragment = homeBoard(args.fresh)
 	if fragment is not None and not fragment.exists():
 		parser.error(f'no such file: {fragment}')
 	app = QApplication.instance() or QApplication(sys.argv)
@@ -1565,6 +1582,9 @@ def main(argv: Optional[List[str]] = None) -> int:
 	identify(app)
 	window = makeSuite(fragment, 'gauge' if args.gauge else 'polar' if args.polar else None)
 	window.show()
+	if args.home:
+		app.processEvents()
+		window.mode('dashboard').showPiece('clock')
 	app.lastWindowClosed.connect(app.quit)
 	# Quit through Qt on SIGTERM/SIGINT, so macOS drops the Dock tile. The timer wakes Python
 	# so it can run the handlers while Qt's loop is busy.
