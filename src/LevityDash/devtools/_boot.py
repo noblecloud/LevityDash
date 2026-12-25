@@ -250,9 +250,12 @@ def boot(
 	LevityDashboard.plugins.load_all()
 	app = LevityDashboard.app
 
-	from PySide6.QtCore import QTimer
+	from PySide6.QtCore import Qt, QTimer
 
 	app.init_app()
+	if not windowed:
+		# In a program with a real screen (Studio) QApplication is not offscreen, and this window would open beside it.
+		app.main_window.setAttribute(Qt.WidgetAttribute.WA_DontShowOnScreen)
 	QTimer.singleShot(10, LevityDashboard.load_dashboard)
 	if fixture:
 		# When the scenario's values arrive. Displays format a value once, on
