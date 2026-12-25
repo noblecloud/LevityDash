@@ -425,3 +425,16 @@ def test_a_pinned_card_slides_over_when_another_locks_before_it(dashboard, slot)
 	pump(dashboard.app, 0.8)
 	assert x(child(band, 'c3')) == pytest.approx(third, abs=1)
 	assert x(child(band, 'c1')) == pytest.approx(0, abs=1)
+
+
+def test_a_card_crossing_the_band_edge_fades_there_and_has_no_mask_at_rest(dashboard, slot):
+	band = make(slot, gap='0%', dwell=3600)
+	pump(dashboard.app, 0.3)
+	band._stopClock()
+	assert all(c.graphicsEffect() is None for c in band.choices)
+	base = band.position
+	band.place(base + 0.5)
+	crossing = [c for c in band.choices if c.graphicsEffect() is not None]
+	assert crossing, 'the card half off the start of the band is cut with a ramp'
+	band.place(base)
+	assert all(c.graphicsEffect() is None for c in band.choices)

@@ -107,6 +107,17 @@ def dispose(*items: Optional[QGraphicsItem]) -> None:
 	_schedule()
 
 
+#: True once the application is going: no view may paint, whatever re-enabled its updates or queued a request first.
+quitting = False
+
+
+def beginQuit() -> None:
+	"""Called as early as the quit starts (terminate signal, last window closing, `aboutToQuit`): paints stop at once, in the Python
+	`paintEvent` of the view and in the Quick board's sync, before anything else in the quit can pump events."""
+	global quitting
+	quitting = True
+
+
 def detachView(view) -> None:
 	"""Take the scene off ``view``, so a paint during teardown cannot reach an item.
 
@@ -115,6 +126,7 @@ def detachView(view) -> None:
 	items stay exactly as they were - only the view stops looking at them (it
 	never owned the scene, so nothing is deleted here).
 	"""
+	beginQuit()
 	if not isMainThread() or view is None:
 		return
 	try:

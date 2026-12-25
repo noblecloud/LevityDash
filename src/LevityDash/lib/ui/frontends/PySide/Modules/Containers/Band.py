@@ -53,8 +53,8 @@ import time
 from typing import Any, List, Optional
 
 from PySide6.QtCore import QEasingCurve, QTimer, QVariantAnimation
-from PySide6.QtGui import QTransform
-from PySide6.QtWidgets import QGraphicsItem
+from PySide6.QtGui import QBrush, QColor, QLinearGradient, QTransform
+from PySide6.QtWidgets import QGraphicsItem, QGraphicsOpacityEffect
 
 from LevityDash.lib.stateful import DefaultGroup, StateProperty
 from LevityDash.lib.ui import UILogger as guiLog, motion
@@ -134,7 +134,7 @@ class Band(Panel, tag='band'):
 		self._frameTimer.timeout.connect(self._frame)
 		self._animation: Optional[QVariantAnimation] = None
 		self._snapshots: dict = {}
-		self._faded: set = set()
+		self._masks: dict = {}
 		self._stickySeen: dict = {}
 		self._placedSlots: dict = {}   # where `place` last put each item, as a slot of the band
 		self._pinKey: tuple = ()       # which items were pinned, in order, at the last `place`
@@ -404,14 +404,19 @@ class Band(Panel, tag='band'):
 		for child, slot in placed.items():
 			# a pinned item stands over the ones that slide behind it; one that has slid fully behind is out of sight
 			hidden = child in parked
-			# a pinned glass card is see-through, so a card slipping behind it fades out as it goes
-			cover = 0.0
+			# A card is cut with a short alpha ramp where it leaves the band, and where it slips behind the pinned block
+			# (the pinned cards are glass, so it must not show through them, nor draw over them). `lo` and `hi` are
+			# where what shows starts and ends, in pixels along the band from the card's own start.
+			width = self._share() * length
+			lo, hi = -slot * stride, length - slot * stride
 			if pinned and child not in self._pinned and not hidden and self._exitsBehind(blockEnd - len(pinned), len(pinned)):
-				cover = max(0.0, min(1.0, (blockEnd - slot) if self.sign > 0 else (slot - (blockEnd - len(pinned) - 1))))
-			if cover or child in self._faded:
-				for target in {self._snapshots.get(child) or child}:
-					target.setOpacity(1.0 - cover)
-				self._faded.discard(child) if not cover else self._faded.add(child)
+				if self.sign > 0:
+					lo = max(lo, (blockEnd - 1) * stride + width - slot * stride)
+				else:
+					hi = min(hi, (blockEnd - len(pinned)) * stride - slot * stride)
+			if hidden or child in self._pinned or (lo <= 1e-3 and hi >= width - 1e-3) or hi <= 1e-3 or lo >= width - 1e-3:
+				lo = hi = None   # all of it shows, or none of it does (off the band): nothing to cut
+			self._maskAt(child, lo, hi, width)
 			if pinned and child not in self._pinned and not hidden and slot < blockEnd:
 				for target in {child, self._snapshots.get(child)} - {None}:
 					target.stackBefore(self._snapshots.get(top) or top)
@@ -438,6 +443,68 @@ class Band(Panel, tag='band'):
 			layer = (getattr(self.scene(), 'quickGlass', None) or getattr(self.scene(), 'skyLayer', None))
 			if layer is not None:
 				layer.update()
+
+	RAMP = 0.1   # the alpha ramp at the cut, as a share of a card's length
+
+	def _maskAt(self, child: Panel, lo: Optional[float], hi: Optional[float], width: float) -> None:
+		"""Cut `child` where what shows starts (`lo`) and ends (`hi`), in pixels along the band from the card's own
+		start, with a short alpha ramp inside each cut. Both None takes the mask off."""
+		target = self._snapshots.get(child) or child
+		held = self._masks.get(child)
+		if lo is None and hi is None:
+			if held is not None:
+				effect, was = held
+				try:
+					if was.graphicsEffect() is effect:
+						was.setGraphicsEffect(None)
+				except RuntimeError:
+					pass  # the snapshot it was on is gone
+				del self._masks[child]
+			return
+		if held is not None and held[1] is not target:
+			try:
+				if held[1].graphicsEffect() is held[0]:
+					held[1].setGraphicsEffect(None)
+			except RuntimeError:
+				pass  # the snapshot it was on is gone
+			held = None
+		if held is None:
+			effect = QGraphicsOpacityEffect()
+			target.setGraphicsEffect(effect)
+			held = self._masks[child] = (effect, target)
+		effect = held[0]
+		rect = target.boundingRect() if target is not child else child.boundingRect().united(child.childrenBoundingRect())
+		ramp = max(1.0, self.RAMP * width)
+		vertical = self.vertical
+		origin = rect.top() if vertical else rect.left()
+		size = rect.height() if vertical else rect.width()
+		a = (lo - origin) if lo is not None and lo > 0 else None     # a cut that is inside the card
+		b = (hi - origin) if hi is not None and hi < width else None
+		start = a if a is not None else 0.0
+		end = b if b is not None else size
+		if end - start < 2 * ramp:   # cuts closer than two ramps: one smooth bump
+			ramp = max(0.5, (end - start) / 2)
+		gradient = QLinearGradient(0.0, 0.0, 0.0, size) if vertical else QLinearGradient(0.0, 0.0, size, 0.0)
+		size = max(size, 1e-6)
+		stops = []
+		if a is not None:
+			stops += [(a, 0.0), (a + ramp, 1.0)]
+		else:
+			stops += [(0.0, 1.0)]
+		if b is not None:
+			stops += [(b - ramp, 1.0), (b, 0.0)]
+		else:
+			stops += [(size, 1.0)]
+		last = -1.0
+		for position, alpha in stops:
+			at = min(1.0, max(0.0, position / size))
+			at = max(at, last)   # stops must not run backwards
+			gradient.setColorAt(at, QColor(0, 0, 0, round(255 * alpha)))
+			last = at
+		if a is not None and a >= size:
+			gradient.setColorAt(1.0, QColor(0, 0, 0, 0))
+		gradient.setSpread(QLinearGradient.Spread.PadSpread)
+		effect.setOpacityMask(QBrush(gradient))
 
 	MORPH_MAX = 3.5   # slots: a move longer than this is a card wrapping round, not one that should slide
 

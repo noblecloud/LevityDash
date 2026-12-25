@@ -9,6 +9,7 @@ import math
 import os
 import time
 import zlib
+from datetime import datetime, timezone
 
 from PySide6.QtCore import QObject, QTimer
 
@@ -311,7 +312,6 @@ def sunPlace() -> tuple[float, float] | None:
 	from the first frame, before any plugin has published `astronomy.sun.elevation`."""
 	try:
 		import ephem
-		from datetime import datetime, timezone
 		config = _config()
 		observer = ephem.Observer()
 		observer.lat, observer.lon = str(float(config.lat)), str(float(config.lon))
