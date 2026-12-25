@@ -33,6 +33,15 @@ DEFAULT_SIZE = (1800, 1090)
 FROZEN_TIME = datetime(2025, 6, 18, 14, 30, 0, tzinfo=timezone.utc).astimezone()
 
 
+#: The instant the frozen clock shows; `set_frozen` moves it.
+_CLOCK = [FROZEN_TIME]
+
+
+def set_frozen(when: datetime) -> None:
+	"""Move a clock `freeze_time` has pinned. Items already built keep their text until they are built again."""
+	_CLOCK[0] = when if when.tzinfo else when.astimezone()
+
+
 def freeze_time(when: Optional[datetime] = None) -> dict:
 	"""Pin the clock so a one-shot render is repeatable. Returns what was pinned.
 
@@ -58,6 +67,8 @@ def freeze_time(when: Optional[datetime] = None) -> dict:
 	if when.tzinfo is None:
 		when = when.astimezone()
 
+	_CLOCK[0] = when
+
 	class _FrozenMeta(type):
 		# A module that checks `isinstance(x, datetime)` still has to accept the real
 		# datetimes the rest of the app passes around.
@@ -67,15 +78,15 @@ def freeze_time(when: Optional[datetime] = None) -> dict:
 	class _FrozenDatetime(_dt.datetime, metaclass=_FrozenMeta):
 		@classmethod
 		def now(cls, tz=None):
-			return when.astimezone(tz) if tz else when
+			return _CLOCK[0].astimezone(tz) if tz else _CLOCK[0]
 
 		@classmethod
 		def utcnow(cls):
-			return when.astimezone(_dt.timezone.utc).replace(tzinfo=None)
+			return _CLOCK[0].astimezone(_dt.timezone.utc).replace(tzinfo=None)
 
 		@classmethod
 		def today(cls):
-			return when
+			return _CLOCK[0]
 
 	pinned = {}
 
@@ -92,7 +103,7 @@ def freeze_time(when: Optional[datetime] = None) -> dict:
 	# The app-wide clock.
 	shared = import_module('LevityDash.lib.utils.shared')
 	original_now = shared.now
-	pin('LevityDash.lib.utils.shared', 'now', lambda: when)
+	pin('LevityDash.lib.utils.shared', 'now', lambda: _CLOCK[0])
 
 	# `from ...shared import now` COPIES the function into a module's namespace at
 	# import time, so patching `shared.now` alone leaves every one of those
@@ -106,11 +117,11 @@ def freeze_time(when: Optional[datetime] = None) -> dict:
 			continue
 		for attr, value in list(vars(module).items()):
 			if value is original_now:
-				setattr(module, attr, lambda: when)
+				setattr(module, attr, lambda: _CLOCK[0])
 				pinned[f'{name.split(".")[-1]}.{attr}'] = True
 
 	try:
-		shared.Now.now = classmethod(lambda cls, **kw: when)
+		shared.Now.now = classmethod(lambda cls, **kw: _CLOCK[0])
 		pinned['Now.now'] = True
 	except Exception:  # noqa: BLE001
 		pass
@@ -141,7 +152,7 @@ def freeze_time(when: Optional[datetime] = None) -> dict:
 	from LevityDash.lib.ui.frontends.PySide.Modules.Displays import DateTime as _DateTime
 
 	if hasattr(_DateTime, 'strftime'):
-		_DateTime.strftime = lambda fmt: when.strftime(fmt)
+		_DateTime.strftime = lambda fmt: _CLOCK[0].strftime(fmt)
 		pinned['DateTime.strftime'] = True
 
 	# Graph binds `partial(datetime.now, tz=LOCAL_TIMEZONE)` on the class that
@@ -150,7 +161,7 @@ def freeze_time(when: Optional[datetime] = None) -> dict:
 	_Graph = import_module('LevityDash.lib.ui.frontends.PySide.Modules.Displays.Graph')
 	indicator = getattr(_Graph, 'CurrentTimeIndicator', None)
 	if indicator is not None and hasattr(indicator, '_time'):
-		indicator._time = staticmethod(lambda: when)
+		indicator._time = staticmethod(lambda: _CLOCK[0])
 		pinned['CurrentTimeIndicator._time'] = True
 
 	pinned['when'] = when.isoformat()
@@ -239,9 +250,13 @@ def boot(
 	LevityDashboard.plugins.load_all()
 	app = LevityDashboard.app
 
-	from PySide6.QtCore import QTimer
+	from PySide6.QtCore import Qt, QTimer
 
 	app.init_app()
+	if not windowed:
+		# In a program with a real screen (Studio) QApplication is not offscreen, and this window would open beside it.
+		app.main_window.setAttribute(Qt.WidgetAttribute.WA_DontShowOnScreen)
+		app.main_window.setAttribute(Qt.WidgetAttribute.WA_QuitOnClose, False)  # and closing Studio's window would not end the program
 	QTimer.singleShot(10, LevityDashboard.load_dashboard)
 	if fixture:
 		# When the scenario's values arrive. Displays format a value once, on

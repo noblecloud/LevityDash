@@ -25,6 +25,7 @@ import copy
 import os
 import re
 import tempfile
+import time
 from pathlib import Path
 from typing import Any, Callable, Dict, Iterator, List, Optional, Tuple
 
@@ -46,6 +47,8 @@ from LevityDash.devtools import _yamlpatch as yamlpatch
 from LevityDash.lib.ui.colors import theme
 from LevityDash.devtools import _studio_layout as layout
 from LevityDash.lib import presets as lib
+from LevityDash.devtools import _studio_layers as layers
+from LevityDash.devtools import _studio_pieces as pieces
 from LevityDash.devtools import _studio_preset as model
 from LevityDash.devtools import _studio_state as state
 from LevityDash.devtools._studio_stage import presetForKey
@@ -61,6 +64,8 @@ DISPLAYS = ['realtime.text', 'realtime.gauge', 'realtime.bar', 'text', 'label', 
 LAYOUT_PARENTS = ('stack', 'value-stack', 'grid', 'switch', 'band')
 STAGES = {'Card 640x400': (640, 400), 'Wide 960x400': (960, 400), 'Tall 400x640': (400, 640), 'Dashboard 1280x800': (1280, 800), 'Dashboard 1440x900': (1440, 900)}
 SETTLE_MS = 350
+#: The preview is rendered at this scale, to stay sharp when zoomed.
+RENDER_SCALE = 2.0
 
 #: The fields the Item tab edits, in order: (field, label, kind). `kind` picks the editor and the property type a `$` binds to.
 GEOMETRY = [('geometry.x', 'x', 'w'), ('geometry.y', 'y', 'h'), ('geometry.width', 'width', 'w'), ('geometry.height', 'height', 'h')]
@@ -232,6 +237,50 @@ class BoolEdit(Editor):
 
 	def value(self):
 		return self.check.isChecked()
+
+
+class IconEdit(Editor):
+	"""A goo clock's weather icon (`text-effect.icon`): on or off, its size, its gap to the first digit and how thick the join is."""
+
+	def __init__(self):
+		super().__init__()
+		self.kept: dict = {}  # `key` and `kind`, which have no control here
+		box = QVBoxLayout(self)
+		box.setContentsMargins(0, 0, 0, 0)
+		self.check = QCheckBox('joined to the first digit')
+		self.check.toggled.connect(self._emit)
+		box.addWidget(self.check)
+		self.numbers: Dict[str, editors.NumberEdit] = {}
+		for name, (standard, lo, hi) in pieces.ICON_SLIDERS.items():
+			row = QHBoxLayout()
+			label = QLabel(name)
+			label.setMinimumWidth(36)
+			edit = editors.NumberEdit(lo=lo, hi=hi, step=0.01, decimals=3)
+			edit.setValue(standard)
+			edit.changed.connect(self._emit)
+			row.addWidget(label)
+			row.addWidget(edit, 1)
+			box.addLayout(row)
+			self.numbers[name] = edit
+
+	def setValue(self, value):
+		with QSignalBlocker(self.check):
+			self.check.setChecked(bool(value))
+		given = value if isinstance(value, dict) else {'kind' if value in pieces.ICON_KINDS else 'key': value} if isinstance(value, str) else {}
+		self.kept = {k: v for k, v in given.items() if k not in self.numbers}
+		for name, edit in self.numbers.items():
+			with QSignalBlocker(edit):
+				edit.setValue(given.get(name, pieces.ICON_SLIDERS[name][0]))
+			edit.setEnabled(bool(value))
+
+	def value(self):
+		if not self.check.isChecked():
+			return None
+		sizes = {n: round(e.value(), 3) for n, e in self.numbers.items() if abs(e.value() - pieces.ICON_SLIDERS[n][0]) > 1e-6}
+		return {**self.kept, **sizes} or True
+
+	def isEditing(self) -> bool:
+		return any(e.isEditing() for e in self.numbers.values())
 
 
 _MEASURED = re.compile(r'^\s*(-?\d+(?:\.\d+)?)\s*(.*?)\s*$')
@@ -543,11 +592,15 @@ class PreviewEngine:
 		# Boot on an empty dashboard: the seed's own dashboard draws graphs that are still working when the first preview replaces them.
 		blank = Path(tempfile.mkdtemp(prefix='levity-builder-')) / 'blank.levity'
 		blank.write_text('- type: group\n  name: blank\n')
-		self.app, self.dashboard = _boot.boot(levity=str(blank), size=size, settle=2.0, freeze=_boot.FROZEN_TIME)
+		home = os.environ.get('LEVITYDASH_FIXTURE', '') == 'live-week'
+		when = pieces.parseTime('2:47 pm') if home else _boot.FROZEN_TIME
+		self.time = '2:47 pm' if home else ''
+		self.app, self.dashboard = _boot.boot(levity=str(blank), size=size, settle=2.0, freeze=when)
 		panel = self.dashboard.CENTRAL_PANEL
 		self.directory = Path(panel.filePath.path).parent
 		self.panel = panel
 		self.error = ''
+		self._drawn: Optional[tuple] = None  # (items, root) as last loaded, to tell a move from any other edit
 		self.groups: list = []
 		self.scenario = os.environ.get('LEVITYDASH_FIXTURE', '')
 		editors.knownKeys()
@@ -562,7 +615,48 @@ class PreviewEngine:
 		"""Draw `items` (a dashboard's item list, each carrying a `name` from `names`) and return the image and each item's rectangle.
 
 		`root` is a dashboard's other keys (`theme`, `vars`, `background`); the file is then a mapping with `items:` beside them.
+		An edit that only moves or resizes items, or turns one of the `pieces.LIVE` settings, is made in place; anything else loads the dashboard again, which takes seconds.
 		"""
+		moved = None if self._drawn is None or self._drawn[1] != root else pieces.liveOnly(self._drawn[0], items)
+		self._drawn = None  # until it is on the stage: a failure must not be taken for the last drawing
+		if moved is None or not self._place(moved):
+			self._reload(items, root)
+		self._drawn = (copy.deepcopy(items), copy.deepcopy(root))
+		return self._grab(names)
+
+	def _place(self, moved: Dict[str, dict]) -> bool:
+		"""Give live items the changed `geometry` and look, by their temporary names. False when one is not there."""
+		if not moved:
+			return True
+		from LevityDash.lib.ui.Geometry import Geometry
+		live = self._boot.named_items(self.dashboard.scene)
+		if any(name not in live for name in moved):
+			return False
+		for name, changed in moved.items():
+			item = live[name]
+			for key, value in changed.items():
+				if key == 'geometry':
+					item._geometry = Geometry(surface=item, **value)  # the property itself decodes only what a file can hold
+					item.geometry.updateSurface()
+				else:
+					setattr(item, pieces.LIVE[key], value)
+		self._settle()
+		return True
+
+	def _settle(self):
+		self._boot.pump(self.app, 0.05)
+		self.app.main_window.view._refitAllText()
+		self._boot.pump(self.app, 0.05)
+
+	def _holdBands(self):
+		"""Keep every sliding band on its first cards: a card that moves on by itself cannot be edited."""
+		from LevityDash.lib.ui.frontends.PySide.Modules.Containers.Band import Band
+		for item in self.dashboard.scene.items():
+			if isinstance(item, Band):
+				item._wanted = lambda: False
+				item._stopClock()
+
+	def _reload(self, items: List[dict], root: Optional[Dict[str, Any]]):
 		# A changed path makes the dashboard clear the old items first; the same path reconciles them in place, and an item
 		# whose key changed then fails to disconnect from its old value. So the two names take turns.
 		self._turn = not getattr(self, '_turn', False)
@@ -573,18 +667,64 @@ class PreviewEngine:
 			document.setdefault(model.ITEMS_KEY, items)
 		target.write_text(yaml.safe_dump(document, sort_keys=False, allow_unicode=True), encoding='utf-8')
 		self.panel._load(target)
+		self._holdBands()
 		self._boot.pump(self.app, 0.5)
 		self.app.processEvents()
 		self._boot.pump(self.app, 0.4)
+		self._boot.settleLooks(self.app)
+
+	def _grab(self, names: Dict[str, tuple]) -> Tuple[QImage, Dict[tuple, QRectF]]:
 		scene = self.dashboard.scene
 		rect = scene.sceneRect()
-		image = self._boot.render_image(scene, rect)
+		image = self._boot.render_image(scene, rect, scale=RENDER_SCALE)
+		image.setDevicePixelRatio(RENDER_SCALE)
+		self.items = {}
 		found = {}
 		for name, item in self._boot.named_items(scene).items():
 			if name in names:
-				found[names[name]] = item.sceneBoundingRect().translated(-rect.topLeft())
+				box = item.mapRectToScene(item.rect()) if callable(getattr(item, 'rect', None)) else item.sceneBoundingRect()
+				found[names[name]] = box.translated(-rect.topLeft())
+				self.items[names[name]] = item
 		self.groups = groups.collect(scene, names)
 		return image, found
+
+	def setTime(self, text: str) -> bool:
+		"""Move the preview's clock: every clock on the stage shows the new time at once, without a change animation."""
+		when = pieces.parseTime(text)
+		if when is None:
+			return False
+		self.time = text
+		self._boot.set_frozen(when)
+		plugin = self.dashboard.plugins.get('Fixture', None)
+		if plugin is not None:
+			plugin.publish()
+		for item in self.dashboard.scene.items():
+			if hasattr(item, 'offsetSeconds') and callable(getattr(item, 'setTime', None)):
+				item.setTime()
+		self._settle()
+		return True
+
+	def boxes(self, paths) -> Dict[tuple, QRectF]:
+		"""Where the items at `paths` are now, in board pixels."""
+		origin = self.dashboard.scene.sceneRect().topLeft()
+		return {p: self.items[p].mapRectToScene(self.items[p].rect()).translated(-origin) for p in paths if p in self.items}
+
+	def inkRect(self, path: tuple) -> Optional[QRectF]:
+		item = self.items.get(path)
+		if item is None:
+			return None
+		scene = self.dashboard.scene
+		found = layers.ink(*layers.alone(scene, item, RENDER_SCALE))
+		return None if found is None else found.translated(-scene.sceneRect().topLeft())
+
+	def dragLayers(self, path: tuple) -> Optional[Tuple[QImage, QImage, QRectF]]:
+		"""The scene without the item, the item alone, and where the second picture goes."""
+		item = self.items.get(path)
+		if item is None:
+			return None
+		scene = self.dashboard.scene
+		image, source = layers.alone(scene, item, RENDER_SCALE)
+		return layers.without(scene, item, RENDER_SCALE), image, source.translated(-scene.sceneRect().topLeft())
 
 	def stop(self):
 		self._boot.shutdown(self.dashboard)
@@ -597,16 +737,35 @@ def previewDocument(piece: model.Piece, given: Dict[str, Any], fields: Optional[
 
 	def tag(node: dict, path: tuple):
 		name = '_n' + '_'.join(map(str, path)) if path else '_n'
+		if path and node.get('name'):
+			known.setdefault(str(node['name']), []).append(path)
 		node['name'] = name
 		names[name] = path
 		for i, kid in enumerate(node.get(model.ITEMS_KEY) or []):
 			if isinstance(kid, dict) and not model.opaque(kid):
 				tag(kid, path + (i,))
 
+	known: Dict[str, List[tuple]] = {}
 	tag(root, ())
+	pieces.followNames(root, known, names)
 	root.setdefault('geometry', {'x': '0%', 'y': '0%', 'width': '100%', 'height': '100%'})
 	stage = {'type': 'group', 'name': '_stage', 'geometry': {'x': '0%', 'y': '0%', 'width': '100%', 'height': '100%'}, 'items': [root]}
 	return [stage], names
+
+
+#: Items that are slow to draw: the preview can leave them out while something else is being moved.
+SLOW_TYPES = ('graph', 'mini-graph', 'polar', 'map')
+SLOW_PRESETS = ('graph-', 'sparkline', 'day-column', 'hour-column', 'polar-')
+
+
+def withoutSlow(node: Any) -> Any:
+	"""The preview document without graphs, maps and polar plots. Items keep their temporary names, so their paths hold."""
+	if isinstance(node, list):
+		return [withoutSlow(k) for k in node if not (isinstance(k, dict) and (str(k.get('type')) in SLOW_TYPES or 'figures' in k
+			or str(k.get('preset', '')).startswith(SLOW_PRESETS)))]
+	if isinstance(node, dict) and model.ITEMS_KEY in node:
+		return {**node, model.ITEMS_KEY: withoutSlow(node[model.ITEMS_KEY])}
+	return node
 
 
 def snapEdges(values: List[float], targets: List[float], reach: float) -> Tuple[float, Optional[float]]:
@@ -621,7 +780,7 @@ def snapEdges(values: List[float], targets: List[float], reach: float) -> Tuple[
 	return best
 
 
-def snapDrag(rect: QRectF, mode: str, corner: Optional[str], parent: QRectF, others: List[QRectF], reach: float) -> Tuple[QRectF, List[float], List[float]]:
+def snapDrag(rect: QRectF, mode: str, corner: Optional[str], parent: QRectF, others: List[QRectF], reach: float, ink: Optional[QRectF] = None) -> Tuple[QRectF, List[float], List[float]]:
 	"""Snap a dragged rect to the parent's and the siblings' edges and centres.
 
 	A move snaps its left, centre and right (and top, middle, bottom); a resize snaps only the edges it drags. Returns the rect and the
@@ -634,8 +793,9 @@ def snapDrag(rect: QRectF, mode: str, corner: Optional[str], parent: QRectF, oth
 		ys += [o.top(), o.center().y(), o.bottom()]
 	out = QRectF(rect)
 	if mode == 'move':
-		dx, gx = snapEdges([rect.left(), rect.center().x(), rect.right()], xs, reach)
-		dy, gy = snapEdges([rect.top(), rect.center().y(), rect.bottom()], ys, reach)
+		mine = [rect] if ink is None else [rect, ink]
+		dx, gx = snapEdges([v for r in mine for v in (r.left(), r.center().x(), r.right())], xs, reach)
+		dy, gy = snapEdges([v for r in mine for v in (r.top(), r.center().y(), r.bottom())], ys, reach)
 		out.translate(dx, dy)
 	else:
 		corner = corner or ''
@@ -739,6 +899,7 @@ class Stage(QWidget):
 	parentAsked = Signal()  # Esc: select the selected item's parent
 	siblingAsked = Signal(int)  # [ and ]: select the previous or next item in the same container
 	keyDropped = Signal(tuple, str)  # item path, key dragged from the Keys tab
+	dragStarted = Signal()  # the first movement of a drag or a nudge, before anything is moved
 
 	HANDLE = 9
 	SNAP = 6  # view pixels
@@ -750,6 +911,10 @@ class Stage(QWidget):
 		self.path: Optional[tuple] = None
 		self.movable = False
 		self._drag: Optional[tuple] = None
+		self.stacked = False  # the selected item is placed by a stack: dragging it frees the stack first
+		self.keepRatio = False  # corners keep the item's shape; Shift frees it
+		self.ink: Dict[tuple, QRectF] = {}  # where each item's drawn pixels are
+		self.layers: Optional[tuple] = None  # (scene without the item, the item alone, its place, the item's box) while dragging
 		self.snap = True  # drags stick to the parent's and the siblings' edges and centres; Alt held turns it off
 		self.guides: Tuple[List[float], List[float]] = ([], [])
 		self.marks: List[QRectF] = []  # boxes the Size groups tab points at, in scene pixels
@@ -787,26 +952,36 @@ class Stage(QWidget):
 			return self.parentAsked.emit()
 		if event.key() in (Qt.Key.Key_BracketLeft, Qt.Key.Key_BracketRight):
 			return self.siblingAsked.emit(-1 if event.key() == Qt.Key.Key_BracketLeft else 1)
+		if event.key() == Qt.Key.Key_Z and not event.modifiers() & Qt.KeyboardModifier.ControlModifier:
+			return self.zoomToSelection()
 		step = {Qt.Key.Key_Left: (-1, 0), Qt.Key.Key_Right: (1, 0), Qt.Key.Key_Up: (0, -1), Qt.Key.Key_Down: (0, 1)}.get(event.key())
 		rect = self.rects.get(self.path) if self.path else None
-		if step is None or rect is None or not self.movable:
+		if step is None or rect is None or not (self.movable or self.stacked):
 			return super().keyPressEvent(event)
+		if self.stacked:
+			self.dragStarted.emit()
+			rect = self.rects.get(self.path)
+			if self.stacked or rect is None:
+				return
 		mods = event.modifiers()
 		size = 5 if mods & Qt.KeyboardModifier.ShiftModifier else 0.1 if mods & Qt.KeyboardModifier.AltModifier else 1
 		parent = self.rects.get(self.path[:-1])
 		if parent is None:
-			parent = QRectF(0, 0, self.image.width(), self.image.height()) if self.image else QRectF(0, 0, 1, 1)
+			parent = QRectF(QPointF(), self.sceneSize()) if self.image else QRectF(0, 0, 1, 1)
 		if parent.width() <= 0 or parent.height() <= 0:
 			return
+		if mods & Qt.KeyboardModifier.ControlModifier:  # exactly one board pixel
+			size = 100 / (parent.width() if step[0] else parent.height())
 		x = (rect.x() - parent.x()) / parent.width() * 100 + step[0] * size
 		y = (rect.y() - parent.y()) / parent.height() * 100 + step[1] * size
 		self.rects[self.path] = rect.translated(step[0] * size * parent.width() / 100, step[1] * size * parent.height() / 100)
 		self.update()
-		self.dragged.emit(self.path, {'x': f'{x:.1f}%', 'y': f'{y:.1f}%'})
+		self.dragged.emit(self.path, {'x': pieces.pct(x), 'y': pieces.pct(y)})
 		self.dragDone.emit()
 
 	def show_(self, image: QImage, rects: Dict[tuple, QRectF]):
 		self.image, self.rects = image, rects
+		self.layers, self.ink = None, {}
 		self.update()
 
 	def select(self, path: Optional[tuple], movable: bool):
@@ -826,12 +1001,29 @@ class Stage(QWidget):
 		self.marks = list(rects)
 		self.update()
 
+	def sceneSize(self):
+		"""The picture's size in board pixels (it is rendered larger, to stay sharp when zoomed)."""
+		return self.image.deviceIndependentSize()
+
+	def zoomToSelection(self):
+		rect = self.rects.get(self.path) if self.path is not None else None
+		if self.image is None or rect is None or rect.isEmpty():
+			return
+		size = self.sceneSize()
+		fit = min(self.width() / size.width(), self.height() / size.height())
+		want = min(self.width() / rect.width(), self.height() / rect.height()) * 0.85
+		self.zoom, self.pan = max(1.0, min(8.0, want / fit)), QPointF()
+		if self.zoom > 1.0:
+			self.pan = QPointF(self.width() / 2, self.height() / 2) - self._toView(rect).center()
+		self.update()
+
 	def _fit(self) -> Tuple[float, QPointF]:
 		if self.image is None:
 			return 1.0, QPointF()
-		fit = min(self.width() / self.image.width(), self.height() / self.image.height())
+		size = self.sceneSize()
+		fit = min(self.width() / size.width(), self.height() / size.height())
 		scale = fit * self.zoom
-		return scale, QPointF((self.width() - self.image.width() * scale) / 2, (self.height() - self.image.height() * scale) / 2) + self.pan
+		return scale, QPointF((self.width() - size.width() * scale) / 2, (self.height() - size.height() * scale) / 2) + self.pan
 
 	def resetView(self):
 		self.zoom, self.pan = 1.0, QPointF()
@@ -872,7 +1064,15 @@ class Stage(QWidget):
 			return
 		scale, off = self._fit()
 		p.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
-		p.drawImage(QRectF(off.x(), off.y(), self.image.width() * scale, self.image.height() * scale), self.image)
+		whole = QRectF(off, self.sceneSize() * scale)
+		if self.layers is None:
+			p.drawImage(whole, self.image)
+		else:
+			under, over, place, box = self.layers
+			p.drawImage(whole, under)
+			now = self.rects.get(self.path, box)
+			sx, sy = now.width() / box.width(), now.height() / box.height()
+			p.drawImage(self._toView(QRectF(now.x() + (place.x() - box.x()) * sx, now.y() + (place.y() - box.y()) * sy, place.width() * sx, place.height() * sy)), over)
 		if self.marks:
 			p.setPen(QPen(QColor('#ffb020'), 2))
 			p.setBrush(QColor(255, 176, 32, 50))
@@ -900,6 +1100,10 @@ class Stage(QWidget):
 			p.setPen(QPen(QColor('#2f81f7'), 2))
 			p.setBrush(Qt.BrushStyle.NoBrush)
 			p.drawRect(r)
+			inked = self.inkNow()
+			if inked is not None:
+				p.setPen(QPen(QColor('#2ee6c8'), 1))
+				p.drawRect(self._toView(inked))
 			p.setPen(QPen(QColor('#ff3d9a'), 1, Qt.PenStyle.DashLine))
 			for x in self.guides[0]:
 				v = self._toView(QRectF(x, 0, 0, 0)).x()
@@ -908,18 +1112,27 @@ class Stage(QWidget):
 				v = self._toView(QRectF(0, y, 0, 0)).y()
 				p.drawLine(QPointF(0, v), QPointF(self.width(), v))
 			p.setPen(QPen(QColor('#2f81f7'), 2))
-			if self.movable:
+			if self.movable or self.stacked:
 				p.setBrush(QColor('#2f81f7'))
 				for c in (r.topLeft(), r.topRight(), r.bottomLeft(), r.bottomRight()):
 					p.drawRect(QRectF(c.x() - self.HANDLE / 2, c.y() - self.HANDLE / 2, self.HANDLE, self.HANDLE))
 			self._paintBadge(p, r)
+
+	def inkNow(self) -> Optional[QRectF]:
+		"""The selected item's ink box, carried along with its box during a drag."""
+		found = self.ink.get(self.path)
+		if found is None or self.layers is None:
+			return found
+		box, now = self.layers[3], self.rects.get(self.path, self.layers[3])
+		sx, sy = now.width() / box.width(), now.height() / box.height()
+		return QRectF(now.x() + (found.x() - box.x()) * sx, now.y() + (found.y() - box.y()) * sy, found.width() * sx, found.height() * sy)
 
 	def sizeText(self, path: tuple) -> str:
 		"""The selected item's size in dashboard pixels and as a share of its parent, for the badge under it."""
 		rect = self.rects[path]
 		parent = self.rects.get(path[:-1]) if path else None
 		if parent is None:
-			parent = QRectF(0, 0, self.image.width(), self.image.height()) if self.image else rect
+			parent = QRectF(QPointF(), self.sceneSize()) if self.image else rect
 		share = (rect.width() / parent.width() * 100 if parent.width() else 0, rect.height() / parent.height() * 100 if parent.height() else 0)
 		return f'{rect.width():.0f} × {rect.height():.0f} px  ·  {share[0]:.1f}% × {share[1]:.1f}%'
 
@@ -935,7 +1148,7 @@ class Stage(QWidget):
 		p.drawText(box, Qt.AlignmentFlag.AlignCenter, text)
 
 	def _corner(self, pos: QPointF) -> Optional[str]:
-		if self.path is None or self.path not in self.rects or not self.movable:
+		if self.path is None or self.path not in self.rects or not (self.movable or self.stacked):
 			return None
 		r = self._toView(self.rects[self.path])
 		for name, c in (('tl', r.topLeft()), ('tr', r.topRight()), ('bl', r.bottomLeft()), ('br', r.bottomRight())):
@@ -960,13 +1173,19 @@ class Stage(QWidget):
 		corner = self._corner(pos)
 		if corner:
 			self._drag = ('resize', corner, pos, QRectF(self.rects[self.path]))
+			self._moved = False
 			return
-		if self.path in self.rects and self.movable and self._toView(self.rects[self.path]).contains(pos):
+		if self.path in self.rects and (self.movable or self.stacked) and self._toView(self.rects[self.path]).contains(pos):
 			self._drag = ('move', None, pos, QRectF(self.rects[self.path]))
+			self._moved = False
 			return
 		hit = self.hit(self._toScene(pos))
 		if hit is not None:
 			self.selected.emit(hit)
+			# A piece a stack places can be picked up and moved in one gesture.
+			if self.stacked and self.path == hit and hit in self.rects:
+				self._drag = ('move', None, pos, QRectF(self.rects[hit]))
+				self._moved = False
 
 	def mouseMoveEvent(self, event):
 		pos = event.position()
@@ -981,6 +1200,14 @@ class Stage(QWidget):
 			self.setCursor(Qt.CursorShape.SizeFDiagCursor if corner in ('tl', 'br') else Qt.CursorShape.SizeBDiagCursor if corner else Qt.CursorShape.ArrowCursor)
 			return
 		mode, corner, start, rect = self._drag
+		if not self._moved:
+			if (pos - start).manhattanLength() < 3:
+				return
+			self._moved = True
+			self.dragStarted.emit()
+			if self.stacked:  # it could not be freed
+				self._drag = None
+				return
 		scale, _ = self._fit()
 		dx, dy = (pos.x() - start.x()) / scale, (pos.y() - start.y()) / scale
 		new = QRectF(rect)
@@ -996,20 +1223,32 @@ class Stage(QWidget):
 			if 'b' in corner:
 				new.setBottom(rect.bottom() + dy)
 			new = new.normalized()
+			if self.keepRatio and not event.modifiers() & Qt.KeyboardModifier.ShiftModifier and rect.width() > 0 and rect.height() > 0:
+				sx, sy = new.width() / rect.width(), new.height() / rect.height()
+				k = sx if abs(sx - 1) >= abs(sy - 1) else sy
+				w, h = rect.width() * k, rect.height() * k
+				new = QRectF(rect.right() - w if 'l' in corner else rect.left(), rect.bottom() - h if 't' in corner else rect.top(), w, h)
 		parent = self.rects.get(self.path[:-1]) if self.path else None
 		if parent is None:
-			parent = QRectF(0, 0, self.image.width(), self.image.height()) if self.image else QRectF(0, 0, 1, 1)
+			parent = QRectF(QPointF(), self.sceneSize()) if self.image else QRectF(0, 0, 1, 1)
 		if parent.width() <= 0 or parent.height() <= 0:
 			return
 		if self.snap and not event.modifiers() & Qt.KeyboardModifier.AltModifier:
 			others = [r for p, r in self.rects.items() if p and p != self.path and p[:-1] == self.path[:-1]]
-			new, gx, gy = snapDrag(new, mode, corner, parent, others, self.SNAP / scale)
+			others += [r for p, r in self.ink.items() if p and p[:len(self.path)] != self.path and self.path[:len(p)] != p]
+			inked = self.ink.get(self.path)
+			if inked is not None and mode == 'move':
+				inked = inked.translated(new.topLeft() - rect.topLeft())
+			before = QRectF(new)
+			new, gx, gy = snapDrag(new, mode, corner, parent, others, self.SNAP / scale, inked if mode == 'move' else None)
+			if mode == 'resize' and self.keepRatio and not event.modifiers() & Qt.KeyboardModifier.ShiftModifier:
+				new, gx, gy = before, [], []
 			self.guides = (gx, gy)
 		else:
 			self.guides = ([], [])
 		geometry = {
-			'x': f'{(new.x() - parent.x()) / parent.width() * 100:.1f}%', 'y': f'{(new.y() - parent.y()) / parent.height() * 100:.1f}%',
-			'width': f'{new.width() / parent.width() * 100:.1f}%', 'height': f'{new.height() / parent.height() * 100:.1f}%',
+			'x': pieces.pct((new.x() - parent.x()) / parent.width() * 100), 'y': pieces.pct((new.y() - parent.y()) / parent.height() * 100),
+			'width': pieces.pct(new.width() / parent.width() * 100), 'height': pieces.pct(new.height() / parent.height() * 100),
 		}
 		if mode == 'move':
 			geometry = {k: geometry[k] for k in ('x', 'y')}  # a move keeps the size the item already has
@@ -1213,6 +1452,19 @@ class ItemTab(QWidget):
 				if gridItem:
 					edit.setAreaNames(layout.areaNames((parent.get('grid') or {}).get('areas')))
 				self._row(arrange, 'grid', 'grid', edit, bindable=False, value=node.get('grid'))
+
+		if kind == 'moon':
+			moon = Section('Moon', expanded=True)
+			self.layout_.addWidget(moon)
+			self._row(moon, 'look', 'look', editors.ChoiceEdit([('flat', None), ('realistic', 'realistic')]), bindable=False, value=node.get('look'))
+			if node.get('look') == 'realistic':
+				for name, (standard, lo, hi) in pieces.MOON_SLIDERS.items():
+					self._row(moon, name, name, editors.NumberEdit(lo=lo, hi=hi, step=0.05, decimals=2), bindable=False, value=node.get(name, standard))
+		effect = node.get('text-effect')
+		if 'format' in node and isinstance(effect, dict) and effect.get('style') == 'goo':
+			icon = Section('Weather icon', expanded=True)
+			self.layout_.addWidget(icon)
+			self._row(icon, 'text-effect.icon', '', IconEdit(), bindable=False, value=effect.get('icon'))
 
 		where = Section('Geometry' + (' (a share of its parent; in a stack it sets the size)' if inLayout else ' (a share of its parent)'), expanded=True)
 		self.layout_.addWidget(where)
@@ -1570,6 +1822,7 @@ class Builder(QWidget):
 		bar.addWidget(self.snapBox)
 		bar.addWidget(self.themeButton)
 		outer.addLayout(bar)
+		outer.addLayout(self._pieceBar())
 
 		split = QSplitter(Qt.Orientation.Horizontal)
 		outer.addWidget(split, 1)
@@ -1643,6 +1896,7 @@ class Builder(QWidget):
 		self.stage = Stage()
 		self.stage.selected.connect(self.select)
 		self.stage.dragged.connect(self._dragged)
+		self.stage.dragStarted.connect(self._dragStarted)
 		self.snapBox.toggled.connect(lambda on: setattr(self.stage, 'snap', on))
 		self.stage.dragDone.connect(self._dragDone)
 		self.stage.parentAsked.connect(self.selectParent)
@@ -1683,6 +1937,7 @@ class Builder(QWidget):
 		self.source = source
 		self.saved = piece.dashboard() if piece.root is not None else None
 		self.fields = {}
+		self.original = piece.copy() if piece.root is not None else None
 		self._applyMode()
 		self._searchPath()
 		self.history.clear()
@@ -1812,6 +2067,9 @@ class Builder(QWidget):
 		except (OSError, yaml.YAMLError, ValueError) as e:
 			self.status.setText(f'Could not open {path.name}: {e}')
 			return
+		# The home board's graphs take many seconds to draw each time; its own copy starts without them.
+		with QSignalBlocker(self.skipGraphs):
+			self.skipGraphs.setChecked(path.parent.name == 'boards' and path.name == 'home.levity')
 		self.stageBox.setCurrentText('Dashboard 1440x900')
 		theme.set_override(None)
 		self.loadPiece(piece, {}, path, text)
@@ -1903,7 +2161,10 @@ class Builder(QWidget):
 
 	# history
 
+	_lastEdit = None  # (field, selection, when) of the last edit, None after an undo or another kind of change
+
 	def push(self):
+		self._lastEdit = None
 		self.history.append((self.piece.copy(), dict(self.given)))
 		del self.history[:-100]
 		self.future.clear()
@@ -1932,6 +2193,7 @@ class Builder(QWidget):
 			self._restored()
 
 	def _restored(self):
+		self._lastEdit = None
 		if self.piece.node(self.selection or ()) is None:
 			self.selection = ()
 		with QSignalBlocker(self.name):
@@ -1951,8 +2213,8 @@ class Builder(QWidget):
 				elif model.opaque(node):
 					label, detail = 'shorthand', str(next(iter(node)))
 				else:
-					label = str(node.get('type') or (f"preset: {node[model.PRESET_KEY]}" if model.PRESET_KEY in node else 'group' if model.ITEMS_KEY in node else '?'))
-					detail = node.get('name') or node.get('key') or node.get('text')
+					label = str(node.get('type') or (f"preset: {node[model.PRESET_KEY]}" if model.PRESET_KEY in node else 'group' if model.ITEMS_KEY in node else 'text' if 'format' in node else '?'))
+					detail = node.get('name') or node.get('key') or node.get('text') or {'%p': 'am/pm'}.get(node.get('format'), node.get('format'))
 					if not path and self.piece.root is not None:
 						label, detail = 'dashboard', self.path.name if self.path else self.piece.name
 				row = QTreeWidgetItem([f'{label}  ·  {detail}' if detail else label])
@@ -2065,7 +2327,13 @@ class Builder(QWidget):
 
 	def _syncStage(self):
 		self.stage.areaTags = self._areaTags()
-		self.stage.select(self.selection, self._movable())
+		path = self.selection
+		self.stage.stacked = bool(path) and str((self.piece.node(path[:-1]) or {}).get('type')) == 'stack'
+		node = self.piece.node(path) if path else None
+		self.stage.keepRatio = node is not None and (str(node.get('type')) in ('moon', 'text', 'label', 'clock') or 'format' in node or 'text' in node)
+		self.stage.select(path, self._movable())
+		self.freeButton.setEnabled(bool(self._freeable()))
+		self._ready.start()
 		editors.CONTEXT.ref = self._refPixels
 
 	def _refPixels(self, kind: str = 'w') -> float:
@@ -2204,6 +2472,9 @@ class Builder(QWidget):
 		menu.addAction('Put in group', self.wrapItem, QKeySequence('Ctrl+G'))
 		menu.addAction('Ungroup', self.unwrapItem, QKeySequence('Ctrl+Shift+G'))
 		menu.addSeparator()
+		menu.addAction('Move freely', self.moveFreely).setEnabled(bool(self._freeable()))
+		menu.addAction('Zoom to selection', self.stage.zoomToSelection, QKeySequence('Z'))
+		menu.addSeparator()
 		menu.addAction('Expand all', lambda: self.foldAll(True))
 		menu.addAction('Collapse all', lambda: self.foldAll(False))
 		menu.exec(self.tree.viewport().mapToGlobal(at))
@@ -2283,7 +2554,12 @@ class Builder(QWidget):
 		node = self.piece.node(self.selection) if self.selection is not None else None
 		if node is None and not (field == '=' and self.selection and isinstance(self.piece.raw(self.selection), str)) and not field.startswith('#'):
 			return
-		self.push()
+		# A slider sends a value for every step of a drag: those are one undo step.
+		now, last = time.monotonic(), self._lastEdit
+		slides = not isinstance(value, bool) and (isinstance(value, (int, float)) or field.endswith('.icon') and isinstance(value, dict))
+		if not slides or last is None or last[:2] != (field, self.selection) or now - last[2] > 0.8 or not self.history:
+			self.push()
+		self._lastEdit = (field, self.selection, now)
 		if field in ('#theme', '#vars'):
 			extras = {k: v for k, v in (self.piece.root or {}).items() if k != model.ITEMS_KEY}
 			key = field[1:]
@@ -2497,22 +2773,225 @@ class Builder(QWidget):
 		return STAGES[self.stageBox.currentText()]
 
 	def redraw(self):
+		if self._busy:
+			return self.schedule()
 		self.timer.stop()
 		problems = self.piece.problems(self.given)
 		self.engine.resize(self.stageSize())
-		items, names = previewDocument(self.piece, self.given, self.fields)
+		items, names = self._document()
+		self._busy = True
 		try:
 			image, rects = self.engine.render(items, names, self.piece.root) if self.piece.root else self.engine.render(items, names)
 		except Exception as e:  # noqa: BLE001 - a bad preset must not close the builder
 			self.status.setText(f'The preview failed: {type(e).__name__}: {e}')
 			return
+		finally:
+			self._busy = False
 		self.stage.show_(image, rects)
+		self._layers = None
 		self.stage.setMarks([])
 		self.groupsTab.load(getattr(self.engine, "groups", []))
 		self._syncThemePicker()
 		self._syncStage()
 		self.status.setText(('; '.join(problems) + '. ') if problems else '')
 		self.refreshYaml()
+
+	# pieces moved by hand
+
+	def _pieceBar(self) -> QHBoxLayout:
+		"""Free placement, zoom, the preview's time of day and the change report."""
+		row = QHBoxLayout()
+		row.setContentsMargins(8, 0, 8, 0)
+
+		def button(text, fn, tip=''):
+			b = QPushButton(text)
+			b.setToolTip(tip)
+			b.clicked.connect(lambda _=False: fn())
+			row.addWidget(b)
+			return b
+
+		self.freeButton = button('Move freely', self.moveFreely, 'Turn the selected stack into items you can drag anywhere')
+		button('Zoom to selection', lambda: self.stage.zoomToSelection(), 'Z')
+		row.addSpacing(16)
+		row.addWidget(QLabel('Time'))
+		for text in pieces.TIMES:
+			button(text, lambda t=text: self.setTime(t))
+		self.timeBox = QLineEdit()
+		self.timeBox.setPlaceholderText('any time')
+		self.timeBox.setMaximumWidth(100)
+		self.timeBox.returnPressed.connect(lambda: self.setTime(self.timeBox.text()))
+		row.addWidget(self.timeBox)
+		row.addStretch(1)
+		self.skipGraphs = QCheckBox('Skip graphs')
+		self.skipGraphs.setToolTip('Leave graphs, maps and polar plots out of the preview, so it redraws quickly. The file is not changed.')
+		self.skipGraphs.toggled.connect(lambda _: self.schedule())
+		row.addWidget(self.skipGraphs)
+		button('Copy changes', self.copyChanges, 'Only what changed since the file was opened')
+		# Pictures for dragging, ink boxes and stack sizes are made once the window is idle after a selection.
+		self._ready = QTimer(self)
+		self._ready.setSingleShot(True)
+		self._ready.setInterval(10)
+		self._ready.timeout.connect(self._prepare)
+		self._layers: Optional[tuple] = None
+		self._busy = False
+		self._stackCache: Dict[str, dict] = {}
+		self.original: Optional[model.Piece] = None
+		return row
+
+	def _document(self, piece: Optional[model.Piece] = None) -> Tuple[List[dict], Dict[str, tuple]]:
+		items, names = previewDocument(piece or self.piece, self.given, self.fields)
+		return (withoutSlow(items) if self.skipGraphs.isChecked() else items), names
+
+	def setTime(self, text: str):
+		if not hasattr(self.engine, 'setTime') or not self.engine.setTime(text):
+			self.status.setText(f'Not a time: {text}')
+			return
+		self.redraw()
+
+	def showPiece(self, name: str):
+		"""Draw now, select the item called `name` and zoom the stage to it."""
+		self.redraw()
+		QApplication.processEvents()
+		for path, node in self.piece.walk():
+			if node.get('name') == name:
+				self.select(path)
+				self.stage.zoomToSelection()
+				self.stage.setFocus()
+				return
+
+	def _inks(self) -> Dict[tuple, QRectF]:
+		"""The ink boxes of the pieces around the selection: every named or leaf item under its two nearest containers."""
+		if not hasattr(self.engine, 'inkRect') or not self.selection:
+			return {}
+		top = self.selection[:max(1, len(self.selection) - 2)]
+		near = self.piece.walk()
+		paths = [p for p, n in near if p and (p == self.selection or not n.get(model.ITEMS_KEY)) and (p[:len(top)] == top or (len(p) <= 3 and p[:1] == top[:1]))]
+		found = {p: self.engine.inkRect(p) for p in paths[:24]}
+		return {p: r for p, r in found.items() if r is not None}
+
+	def _prepare(self):
+		if not hasattr(self.engine, 'dragLayers') or self.selection is None or self.stage.image is None or self.stage._drag is not None or self.timer.isActive():
+			return
+		if self._busy:
+			return self._ready.start(200)
+		for p, r in self._inks().items():
+			self.stage.ink[p] = r
+		if self.selection and (self.stage.movable or self.stage.stacked):
+			self._layers = (self.selection, self.engine.dragLayers(self.selection))
+		for path in pieces.stacksUnder(self.piece, self.selection)[:2] if self.selection else []:
+			self._stackRects(path)
+		self.stage.update()
+
+	def _freeable(self) -> List[tuple]:
+		if self.selection is None:
+			return []
+		outer = pieces.outerStack(self.piece, self.selection)
+		if outer is not None:
+			return [outer]
+		return pieces.stacksUnder(self.piece, self.selection) if self.selection else []
+
+	def _stackRects(self, path: tuple) -> Dict[tuple, tuple]:
+		"""Where the stack's pieces go when freed: their boxes now, widened for a `format-hint` list to hold the box it
+		gets at a one-digit hour and at a two-digit one."""
+		key = repr((self.piece.dashboard(), path, getattr(self.engine, 'time', ''), self.engine.size))
+		if key in self._stackCache:
+			return self._stackCache[key]
+		leaves = pieces.leaves(self.piece, path)
+		rects = {p: QRectF(self.stage.rects[p]) for p in [path, *leaves] if p in self.stage.rects}
+		hinted = [p for p in leaves if isinstance((self.piece.node(p) or {}).get('format-hint'), list)]
+		if hinted and getattr(self.engine, 'time', ''):
+			now = self.engine.time
+			busy, self._busy = self._busy, True  # settling runs the event loop
+			try:
+				for text in pieces.HINT_TIMES:
+					self.engine.setTime(text)
+					for p, box in self.engine.boxes(hinted).items():
+						rects[p] = rects[p].united(box)
+				self.engine.setTime(now)
+			finally:
+				self._busy = busy
+		if path[:-1] in self.stage.rects:
+			rects[path[:-1]] = QRectF(self.stage.rects[path[:-1]])
+		out = {p: (r.x(), r.y(), r.width(), r.height()) for p, r in rects.items()}
+		self._stackCache[key] = out
+		return out
+
+	def _free(self, path: tuple) -> Optional[Dict[tuple, tuple]]:
+		"""Flatten one stack (no undo step of its own) and carry the stage's boxes over to the new paths."""
+		try:
+			rects = self._stackRects(path)
+			moved = pieces.flatten(self.piece, path, rects)
+		except ValueError as e:
+			self.status.setText(str(e))
+			return None
+		boxes = {**self.stage.rects, **{p: QRectF(*rects[p]) for p in moved}}
+		self.stage.rects, self.stage.ink = pieces.carried(boxes, path, moved), pieces.carried(self.stage.ink, path, moved)
+		return moved
+
+	def moveFreely(self):
+		stacks = self._freeable()
+		if not stacks:
+			self.status.setText('Pick a stack, or an item inside one')
+			return
+		self.redraw()
+		self.push()
+		done = None
+		for path in reversed(stacks):  # freeing one moves the paths of the items after it
+			moved = self._free(path)
+			if moved is not None:
+				done = moved.get(self.selection, path if path in self.stage.rects else path[:-1])
+		if done is None:
+			self._dropPush()
+			return
+		self.selection = done
+		self.rebuildAll()
+		self.redraw()
+		self.status.setText('The pieces are free: drag them anywhere. Undo puts the stack back.')
+
+	def _dragStarted(self):
+		"""The first movement of a drag: take the pictures, and free the stack that places the item."""
+		layers = None
+		if hasattr(self.engine, 'dragLayers'):
+			layers = self._layers[1] if self._layers and self._layers[0] == self.selection else self.engine.dragLayers(self.selection)
+		box = QRectF(self.stage.rects[self.selection])
+		if self.stage.stacked:
+			stack = pieces.outerStack(self.piece, self.selection[:-1])
+			self.push()
+			moved = self._free(stack)
+			if moved is None or self.selection not in moved:
+				self._dropPush()
+				return
+			self._dragPushed = True
+			self.selection = self.stage.path = moved[self.selection]
+			self.stage.stacked, self.stage.movable = False, True
+			box = QRectF(self.stage.rects[self.selection])
+			self.rebuildAll()
+			self.status.setText('The stack was freed so this piece can move. One Undo puts both back.')
+		if layers is not None:
+			self.stage.layers = (*layers, box)
+
+	def changeText(self) -> str:
+		if self.original is None:
+			return 'Nothing changed.'
+		ink = {}
+		for path in pieces.changedPaths(self.original, self.piece):
+			if hasattr(self.engine, 'inkRect') and (r := self.engine.inkRect(path)) is not None:
+				ink[path] = (r.x(), r.y(), r.width(), r.height())
+		at = getattr(self.engine, 'time', '')
+		size = '{}x{}'.format(*self.stageSize())
+		return (f'# ink boxes in px of a {size} board at {at}\n' if at else '') + pieces.changes(self.original, self.piece, ink)
+
+	def copyChanges(self):
+		text = self.changeText()
+		QApplication.clipboard().setText(text)
+		self.changesWindow = QPlainTextEdit(self)
+		self.changesWindow.setWindowFlag(Qt.WindowType.Window)
+		self.changesWindow.setWindowTitle('Changes (copied)')
+		self.changesWindow.setReadOnly(True)
+		self.changesWindow.setPlainText(text)
+		self.changesWindow.resize(640, 520)
+		self.changesWindow.show()
+		self.status.setText('Copied the changes')
 
 	def refreshYaml(self):
 		piece = self.piece

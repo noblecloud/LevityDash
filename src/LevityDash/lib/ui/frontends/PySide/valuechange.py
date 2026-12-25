@@ -1256,6 +1256,8 @@ class _Goo(_Effect):
 			why = 'other liquid'
 		elif not close(melt.old, old.boundingRect()) or not close(melt.new, new.boundingRect()):
 			why = 'outline moved'
+		elif melt.icon != layer.iconKind():
+			why = 'other weather'
 		elif melt.ink != QColor(layer._ink()):
 			why = 'ink changed'
 		if why is not None:

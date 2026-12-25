@@ -33,7 +33,11 @@ def prepare(argv=None) -> None:
 	os.environ['LEVITYDASH_CONFIG_DEBUG'] = '1'
 	os.environ.pop('LEVITYDASH_CONFIG_SEED', None)
 	if _runsBuilder(argv):
-		os.environ['LEVITYDASH_FIXTURE'] = parseFlag(argv, '--scenario') or DEFAULT_SCENARIO
+		# The preview is a still: goo letters are made before the picture is taken, text changes at once, and no colon starts to orbit.
+		os.environ.setdefault('LEVITY_ASYNC_GOO', '0')
+		os.environ.setdefault('LEVITY_CHANGE_ANIMATION', '0')
+		os.environ.setdefault('LEVITY_ORBIT_START_AFTER', '1e9')
+		os.environ['LEVITYDASH_FIXTURE'] = parseFlag(argv, '--scenario') or ('live-week' if '--home' in argv else DEFAULT_SCENARIO)
 		# Values arrive after the first (blank) dashboard settles, so every preview's displays find them already published.
 		os.environ.setdefault('LEVITYDASH_FIXTURE_DELAY_MS', 'end')
 		os.environ['LEVITYDASH_CONFIG_SEED'] = parseFlag(argv, '--seed') or str(DEFAULT_SEED)

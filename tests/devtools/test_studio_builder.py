@@ -108,6 +108,23 @@ def test_undo_and_redo_restore_the_template_and_the_properties(builder):
 	assert builder.piece.props and builder.piece.template['items']
 
 
+def test_a_slider_drag_is_one_undo_step_and_two_picks_are_two(builder):
+	builder.addItem('moon')
+	builder.select((0,))
+	steps = len(builder.history)
+	for value in (0.1, 0.2, 0.3):
+		builder.editField('warmth', value)
+	assert len(builder.history) == steps + 1
+	builder.undo()
+	assert 'warmth' not in builder.piece.node((0,))
+	builder.editField('warmth', 0.4)  # an edit right after an undo starts a step of its own
+	builder.undo()
+	assert 'warmth' not in builder.piece.node((0,))
+	builder.editField('look', 'realistic')
+	builder.editField('look', 'flat')
+	assert len(builder.history) == steps + 2
+
+
 def test_dragging_on_the_stage_writes_geometry_in_percent_of_the_parent(builder):
 	builder.addItem('realtime.text')
 	builder.redraw()
