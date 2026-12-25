@@ -3,8 +3,8 @@ astronomy.moon.phase	live	PirateWeather	%	number	47.0%
 astronomy.sun.elevation	live	Astronomy		number	-29		
 astronomy.sun.hour	live	Astronomy		number	20.7		
 astronomy.sun.remaining	live	Astronomy		number	0		
-astronomy.sun.rise	live	PirateWeather,WeatherFlow	epoch	time	2026-10-25 11:22:20+00:00		
-astronomy.sun.set	live	PirateWeather,WeatherFlow	epoch	time	2026-10-25 22:15:25+00:00		
+astronomy.sun.rise	live	PirateWeather,WeatherFlow	epoch	time	2026-10-25 11:18:23+00:00		
+astronomy.sun.set	live	PirateWeather,WeatherFlow	epoch	time	2026-10-25 22:01:12+00:00		
 device.@deviceSerial	off	WeatherFlow		number			
 device.@deviceSerial.RSSI	off	WeatherFlow	rssi	number			
 device.@deviceSerial.battery	off	WeatherFlow	volts	number			
@@ -36,8 +36,8 @@ environment.light.irradiance.direct	live	OpenMeteo		number	0 W/m²
 environment.light.irradiance.directNormal	live	OpenMeteo		number	0 W/m²		
 environment.light.irradiance.global	waiting	OpenMeteo	W/m^2	number			
 environment.light.irradiance.irradiance	live	OpenMeteo		number	0 W/m²		
-environment.light.sunrise	live	OpenWeatherMap,OpenMeteo	ISO8601	time	2026-10-24 11:20:54+00:00		
-environment.light.sunset	live	OpenWeatherMap,OpenMeteo	ISO8601	time	2026-10-24 22:17:26+00:00		
+environment.light.sunrise	live	OpenWeatherMap,OpenMeteo	ISO8601	time	2026-10-24 11:17:15+00:00		
+environment.light.sunset	live	OpenWeatherMap,OpenMeteo	ISO8601	time	2026-10-24 22:02:34+00:00		
 environment.light.uvi	live	PirateWeather,WeatherFlow	uvi	number	0		
 environment.lightning.count1hr	off	WeatherFlow	strike	number			
 environment.lightning.count3hr	off	WeatherFlow	strike	number			

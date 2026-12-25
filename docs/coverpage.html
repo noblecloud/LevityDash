@@ -78,12 +78,19 @@
 
 	.skyStage {
 		perspective: 1600px;
+		display: flex;
+		justify-content: center;
+	}
+
+	@media (max-width: 700px) {
+		.skyStage .screenshotAlpha { width: 100% !important; }
 	}
 
 	/* the same dashboard at noon, sunset, night and in the rain: each picture fades in over the last */
 	.skyStage .screenshotAlpha {
 		position: relative;
-		width: min(88vw, 88vh, 1000px);
+		flex: none;
+		width: min(94vw, 1640px);
 		aspect-ratio: 16 / 10;
 		overflow: hidden;
 	}

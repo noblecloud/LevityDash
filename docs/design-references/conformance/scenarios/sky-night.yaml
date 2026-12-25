@@ -11,7 +11,7 @@ keys:
   astronomy.sun.remaining:
     title: Daylight left (minutes)
     unit: int
-    value: 181
+    value: 168
   environment.clouds.cover.cover:
     series:
     - 8
@@ -201,11 +201,11 @@ keys:
   environment.light.sunrise:
     type: datetime
     unit: epoch
-    value: 1791356640
+    value: 1791356340
   environment.light.sunset:
     type: datetime
     unit: epoch
-    value: 1791398460
+    value: 1791397680
   environment.light.uvi:
     series:
     - 0.0

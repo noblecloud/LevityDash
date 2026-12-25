@@ -17,7 +17,7 @@ So that you see each change when you save, turn on [live reload](/development/li
 live-reload = true
 ```
 
-Each step below is the whole file. Replace what you have and save. The finished files are in [`docs/examples/first/`](https://github.com/noblecloud/LevityDash/tree/main/docs/examples/first).
+Each step below is the whole file. Replace what you have and save. The finished files are in [`docs/examples/first/`](https://github.com/noblecloud/LevityDash/tree/docs/docs/examples/first).
 
 ## 1. A clock and a temperature
 

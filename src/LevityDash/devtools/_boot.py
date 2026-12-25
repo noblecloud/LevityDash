@@ -129,6 +129,9 @@ def freeze_time(when: Optional[datetime] = None) -> dict:
 		'LevityDash.lib.plugins.observation',
 		'LevityDash.lib.plugins.expressions',
 		'LevityDash.lib.plugins.computed',
+		# Where the sun is: the cloud sky and the text light ask it what time it is.
+		'LevityDash.lib.light',
+		'LevityDash.lib.ui.frontends.PySide.canvas.skysource',
 		# The graph's window (TimeFrameWindow.start) reads the clock here.
 		'LevityDash.lib.utils.data',
 	):

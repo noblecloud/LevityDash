@@ -11,6 +11,8 @@ label under it. Data is the Fixture scenario at a frozen time, in America/New_Yo
 """
 import argparse
 import os
+import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -48,6 +50,7 @@ class Shot:
 	scenario: str = 'live-week'
 	width: int | None = None        # width of the saved picture; default is the render's
 	edits: tuple = ()               # (old, new) text changes made to a copy of the file before the render
+	sky: bool = False               # draw the cloud sky too (needs the sky engine and a display, see `skySeed`)
 
 
 @dataclass
@@ -116,7 +119,7 @@ for name, time in (('greenhouse', NIGHT), ('neon-night', NIGHT)):
 HOME = '../src/LevityDash/devtools/design-seed/saves/dashboards/default.levity'
 for label, time in (('noon', NOON), ('sunset', SUNSET), ('night', NIGHT), ('rain', RAIN)):
 	PICTURES[f'examples/home-{label}'] = Shot(
-		HOME, size='2880x1800', time=time, width=2000, edits=(('flex: {basis: 58%, grow: 0}', 'flex: {basis: 46%, grow: 0}'),),
+		HOME, size='2880x1800', time=time, width=2000, scenario='live-clouds', sky=True, edits=(('flex: {basis: 58%, grow: 0}', 'flex: {basis: 46%, grow: 0}'),),
 	)
 # pictures that exist already (path relative to docs/), only made smaller
 COPIES = {f'examples/showcase-{name}': f'design-references/showcase/{name}.png' for name in ('grid', 'grow', 'rack', 'tide')}
@@ -164,6 +167,45 @@ def examplePictures() -> dict:
 	return found
 
 
+# The live display's [Sky] settings, for the pictures that show its clouds. They need `tools/skyrender` built
+# (`cargo build --release` there) and an X display: run this script under `xvfb-run` on a machine without one.
+SKY = '''
+[Sky]
+clouds = true
+cloud-gpu = true
+cloud-gpu-delay = 0
+sky-engine = "wgpu"
+cloud-light-cache = true
+cloud-side = true
+cloud-side-quality = "light"
+cloud-realism = 0.0
+clouds-wisp = 2.0
+clouds-scale = 0.3
+clouds-span = 3
+luminosity = 1.0
+star-max-scale = 1
+contrails = true
+contrail-reach = 46
+engine-chunks = 8
+engine-yield-ratio = 1.0
+gpu-glass = false
+'''
+SKY_BINARY = ROOT / 'tools' / 'skyrender' / 'target' / 'release' / 'skyserve'
+
+
+def skySeed(folder: Path) -> Path:
+	"""A copy of the design seed with `SKY` added to its config."""
+	if not SKY_BINARY.exists():
+		raise RuntimeError(f'build the sky engine first: cargo build --release in {SKY_BINARY.parents[2]}')
+	seed = folder / 'sky-seed'
+	if not seed.exists():
+		shutil.copytree(SEED, seed)
+		config = seed / 'config.toml'
+		text = re.sub(r'(?ms)^\[Sky\]\n.*?(?=^\[|\Z)', '', config.read_text(encoding='utf-8'))
+		config.write_text(text + SKY, encoding='utf-8')
+	return seed
+
+
 def render(shot: Shot, out: Path) -> None:
 	levity = DOCS / shot.levity
 	if shot.edits:
@@ -174,17 +216,28 @@ def render(shot: Shot, out: Path) -> None:
 			text = text.replace(old, new)
 		levity = out.with_name(levity.name)
 		levity.write_text(text, encoding='utf-8')
+	seed = skySeed(out.parent) if shot.sky else SEED
 	command = [
-		sys.executable, str(RENDER), str(out), '--levity', str(levity), '--seed', str(SEED),
+		sys.executable, str(RENDER), str(out), '--levity', str(levity), '--seed', str(seed),
 		'--scenario', shot.scenario, '--size', shot.size, '--freeze-time', shot.time,
 	]
+	if shot.sky:
+		command += ['--settle', '90']  # the sky's first frame compiles its shaders
 	if shot.theme:
 		command += ['--theme', shot.theme]
 	env = {**os.environ, 'TZ': 'America/New_York', 'QT_QPA_PLATFORM': 'offscreen'}
 	# no network, so no live radar: two runs draw the same picture
 	env.update({name: 'http://127.0.0.1:9' for name in ('HTTP_PROXY', 'HTTPS_PROXY', 'http_proxy', 'https_proxy')})
+	if shot.sky:
+		env.update(
+			QT_QPA_PLATFORM='xcb' if sys.platform.startswith('linux') else env.get('QT_QPA_PLATFORM', ''),
+			LEVITY_SKY_ENGINE='wgpu', LEVITY_SKYRENDER_BIN=str(SKY_BINARY), LEVITY_SKY_SERVICE_DIR=str(out.parent / 'svc'),
+			LEVITY_SKY_SERVICE_IDLE='30',
+		)
+		if sys.platform == 'darwin':
+			del env['QT_QPA_PLATFORM']
 	env['PYTHONPATH'] = os.pathsep.join(filter(None, [str(ROOT / 'src'), env.get('PYTHONPATH')]))
-	done = subprocess.run(command, env=env, capture_output=True, text=True, timeout=240)
+	done = subprocess.run(command, env=env, capture_output=True, text=True, timeout=600 if shot.sky else 240)
 	log = done.stdout + done.stderr
 	# 'could not be dumped' only concerns saving (the milk-clock preset raises it), not the picture
 	bad = [
