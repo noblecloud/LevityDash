@@ -118,3 +118,47 @@ def test_a_flat_colon_orbits_too(dashboard):
 	assert layer._orbit.shown.pixmap().width() > 1
 	for p in layer._orbitBake.patches:
 		p.stop.set()
+
+
+def test_the_orbit_delta_lays_nothing_where_the_frame_lost_the_ink():
+	"""A frame can lose ink the base had (the field reflows): the still shows it, so the delta is empty there,
+	not an opaque black patch (the black bulge the orbit painted when a hole was cut in the dot)."""
+	import numpy as np
+	from LevityDash.lib.ui.frontends.PySide import texteffect
+	base = np.zeros((4, 4, 4), np.float32)
+	base[..., :3] = (0.9, 0.8, 0.7)
+	base[..., 3] = 1.0
+	body = np.zeros_like(base)
+	delta = texteffect._orbitDelta(body, base)
+	assert float(delta[..., 3].max()) == 0.0
+
+
+def test_the_orbit_letters_take_the_nodule_as_a_union_not_as_an_outline_hole():
+	"""A joined icon's path is odd-even filled: an ellipse added to that outline is a hole where it overlaps a dot.
+	The nodule goes into the mask as a union instead, so the overlap is ink."""
+	import numpy as np
+	from PySide6.QtCore import QRectF, Qt
+	from PySide6.QtGui import QColor, QImage, QPainter, QPainterPath
+	from LevityDash.lib.ui.frontends.PySide import texteffect
+
+	def mask(path):
+		image = QImage(64, 64, QImage.Format.Format_ARGB32)
+		image.fill(0)
+		painter = QPainter(image)
+		painter.setPen(Qt.PenStyle.NoPen)
+		painter.setBrush(QColor(255, 255, 255))
+		painter.drawPath(path)
+		painter.end()
+		buf = np.frombuffer(image.constBits(), np.uint8).reshape(64, image.bytesPerLine())
+		return buf[:, 3:64 * 4:4].astype(np.float32) / 255
+
+	dot = QPainterPath()
+	dot.setFillRule(Qt.FillRule.OddEvenFill)
+	dot.addEllipse(QRectF(20, 20, 24, 24))
+	nodule = QPainterPath()
+	nodule.addEllipse(QRectF(36, 14, 14, 14))   # overlaps the dot's upper right
+	combined = QPainterPath(dot)
+	combined.addEllipse(QRectF(36, 14, 14, 14))
+	assert mask(combined)[21, 36] == 0.0        # the outline route holes the overlap
+	letters = texteffect._orbitLetters(mask, dot, nodule)
+	assert letters[21, 36] > 0.5                # the union does not

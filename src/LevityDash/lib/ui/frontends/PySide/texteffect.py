@@ -391,16 +391,30 @@ def _sameSignature(a, b, tolerance: float = 1.0) -> bool:
 	return len(a) == len(b) and all(i == j and abs(x - u) <= tolerance and abs(y - v) <= tolerance for (i, x, y), (j, u, v) in zip(a, b))
 
 
+def _orbitLetters(mask, content, nodule=None):
+	"""The window's letters with the nodule: the content's mask, and the nodule's disk laid over it. The disk goes
+	into the mask and not into the outline, because an outline's fill rule is its own: a joined icon comes back
+	odd-even filled, where an ellipse overlapping a stroke would be a hole, not a bump."""
+	import numpy as np
+	letters = mask(content)
+	if nodule is not None:
+		letters = np.maximum(letters, mask(nodule))
+	return letters
+
+
 def _orbitDelta(body, base):
 	"""What a nodule adds to the picture of the still: premultiplied RGBA that, laid over `base` with source-over, gives
 	`body`. Where body is no more than base there is nothing (alpha 0); where it covers more (the nodule's ink, the
-	bridge it throws, its shadow) the alpha is the share of what was uncovered; and where base is solid and the shading
-	has moved (the light on a dot as a nodule runs into it) the colour is replaced."""
+	bridge it throws, its shadow) the alpha is the share of what was uncovered; and where base and body are solid and
+	the shading has moved (the light on a dot as a nodule runs into it) the colour is replaced."""
 	import numpy as np
 	a0, a = base[..., 3], body[..., 3]
 	grow = np.where(a - a0 > 0.004, np.clip((a - a0) / np.maximum(1.0 - a0, 1e-3), 0.0, 1.0), 0.0)
 	moved = np.abs(body[..., :3] - base[..., :3]).max(axis=-1)
-	ax = np.maximum(grow, np.clip(moved * 10.0, 0.0, 1.0) * np.clip((a0 - 0.95) * 20.0, 0.0, 1.0))
+	# A moved shade is a colour change on ink still there; where the frame has no ink under a solid base
+	# (the field reflowed, or an odd-even overlap cut a hole) there is nothing to lay over the still.
+	solid = np.clip((a0 - 0.95) * 20.0, 0.0, 1.0) * np.clip((a - 0.95) * 20.0, 0.0, 1.0)
+	ax = np.maximum(grow, np.clip(moved * 10.0, 0.0, 1.0) * solid)
 	out = np.empty_like(body)
 	out[..., :3] = np.minimum(np.clip(body[..., :3] - base[..., :3] * (1.0 - ax)[..., None], 0.0, None), ax[..., None])
 	out[..., 3] = ax
@@ -1639,11 +1653,12 @@ class TextEffectLayer:
 			return baked
 
 		def make(k):
-			outline = QPainterPath(content)
+			blob = None
 			if k is not None:
 				angle = 2 * math.pi * ((k / fps) % period) / period   # clockwise from 12 o'clock
-				outline.addEllipse(QPointF(centre.x() + reach * math.sin(angle), centre.y() - reach * math.cos(angle)), nodule, nodule)
-			letters = ctx.mask(outline)
+				blob = QPainterPath()
+				blob.addEllipse(QPointF(centre.x() + reach * math.sin(angle), centre.y() - reach * math.cos(angle)), nodule, nodule)
+			letters = _orbitLetters(ctx.mask, content, blob)
 			shape = _gooField(letters, effect, ctx.px) if effect.model == 'field' else _gooRamp(letters, effect, ctx.px)
 			blob, core = shape(0.0)
 			blob = self._gooFinish(ctx, blob, core)
