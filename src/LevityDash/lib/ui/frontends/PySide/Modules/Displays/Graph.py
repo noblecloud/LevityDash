@@ -3455,13 +3455,8 @@ class PlotLabel(GraphAnnotationText):
 		self.__x, self.__y = 0, 0
 		super(PlotLabel, self).__init__(**kwargs)
 		self.setFlag(QGraphicsItem.ItemSendsGeometryChanges, True)
-		# dropShadow = QGraphicsDropShadowEffect()
-		# dropShadow.setBlurRadius(5)
-		# dropShadow.setOffset(0, 0)
-		# dropShadow.setColor(Qt.black)
-		self.setGraphicsEffect(SoftShadow(owner=self))
-
-	# self.setGraphicsEffect(AnnotationText.shadow())
+		# No graphics effect: every label casts itself a black halo, soft and wider than the glyph and
+		# far too heavy on a dark graph. The text reads clean without one.
 
 	@AnnotationText.value.setter
 	def value(self, value):
