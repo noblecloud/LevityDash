@@ -406,9 +406,10 @@ class QuickGlassLayer(QObject):
 			parent = parent.parentItem()
 		return clip
 
-	def cutFields(self, item, clip: QRectF) -> dict:
+	def cutFields(self, item, clip: QRectF, rect: QRectF, travel=(0.0, 0.0)) -> dict:
 		"""The alpha ramp of a band's card (`Band.cutWindow`): where it slides behind the pinned block or off the band's end it is cut
-		in the scene's own pixels, the card's picture fading over a tenth of a card. Only a row whose clip rect reaches a ramp gets one."""
+		in the scene's own pixels, the card's picture fading over a tenth of a card. As on the current board a card has a ramp only while it
+		crosses a cut: `rect` is the card in view pixels and `travel` how far it moves, so a card at rest inside the band has none."""
 		none = {'mq': False}
 		cuts = self.__dict__.get('_bandCuts')
 		if not cuts or item is None:
@@ -424,7 +425,9 @@ class QuickGlassLayer(QObject):
 		pos = lambda v: axis(view.mapFromScene(QPointF(0.0, v) if vertical else QPointF(v, 0.0)))
 		a, b, r = pos(lo), pos(hi), pos(lo + ramp) - pos(lo)
 		origin, size = (clip.top(), clip.height()) if vertical else (clip.left(), clip.width())
-		if size <= 0.5 or (origin >= a + r - 0.01 and origin + size <= b - r + 0.01):
+		c0, c1 = (rect.top(), rect.bottom()) if vertical else (rect.left(), rect.right())
+		d = travel[1] if vertical else travel[0]
+		if size <= 0.5 or (min(c0, c0 + d) >= a - 0.5 and max(c1, c1 + d) <= b + 0.5):
 			return none
 		stops = [min(1.0, max(0.0, (v - origin) / size)) for v in (a, a + r, b - r, b)]
 		for i in range(1, 4):
@@ -456,7 +459,7 @@ class QuickGlassLayer(QObject):
 					opacity = 1.0 if getattr(effect.target, '_gooInk', False) else opacity   # the text itself is faded out while its goo pictures (which ignore that) are the letters
 				clip = self.clipOf(effect.target, box.intersected(own))   # the card's own rect: a mini graph's strip is 3x wider than its card
 				out.append({'id': effect.name, 'fx': box.x(), 'fy': box.y(), 'fw': rec[3], 'fh': rec[4], 'fopacity': opacity, 'source': f'image://faces/{effect.name}/{rec[0]}',
-					'clipx': clip.x(), 'clipy': clip.y(), 'clipw': max(0.0, clip.width()), 'cliph': max(0.0, clip.height()), **self.cutFields(effect.target, clip)})
+					'clipx': clip.x(), 'clipy': clip.y(), 'clipw': max(0.0, clip.width()), 'cliph': max(0.0, clip.height()), **self.cutFields(effect.target, clip, own)})
 			except RuntimeError:
 				continue
 		return out

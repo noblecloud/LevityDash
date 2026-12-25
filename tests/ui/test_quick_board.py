@@ -136,3 +136,60 @@ def test_the_check_finds_a_missing_global(tmp_path):
 	module = types.ModuleType('broken')
 	module.__file__ = str(path)
 	assert _undefinedGlobals(module) == ['f:NOT_THERE']
+
+
+class _Item:
+	def __init__(self, parent=None, pinned=()):
+		self._parent, self.pinned = parent, list(pinned)
+
+	def parentItem(self):
+		return self._parent
+
+
+class _View:
+	def mapFromScene(self, point):
+		return point.toPoint() if hasattr(point, 'toPoint') else point
+
+
+def _cuts(rest, locked=False, travel=0.0):
+	"""`cutFields` for a card of a horizontal band 0..1000 px with cards 200 wide, `locked` cards pinned at the front."""
+	from types import SimpleNamespace
+	from PySide6.QtCore import QRectF
+	from LevityDash.lib.ui.frontends.PySide.canvas.glassquick import QuickGlassLayer
+	band = _Item()
+	pinned = _Item(band)
+	card = _Item(band)
+	if locked:
+		band.pinned = [pinned]
+	window = (False, 400.0 if locked else 0.0, 1000.0, 20.0)
+	board = SimpleNamespace(view=_View(), _bandCuts={band: window})
+	out = []
+	for x in rest:
+		rect = QRectF(x, 0, 200, 100)
+		out.append(QuickGlassLayer.cutFields(board, card, rect, rect, (travel, 0.0))['mq'])
+	return out
+
+
+def test_cards_at_rest_inside_the_band_have_no_ramp():
+	"""As on the current board: a ramp exists only while a card crosses a cut, never for one that rests inside the band."""
+	assert _cuts([0, 200, 400, 600, 800]) == [False] * 5
+	assert _cuts([400, 600, 800], locked=True) == [False] * 3
+
+
+def test_a_card_crossing_a_cut_has_a_ramp():
+	assert _cuts([-100, 900]) == [True, True]                  # half off the band's ends
+	assert _cuts([300], locked=True) == [True]                 # half behind the locked block
+	assert _cuts([600], locked=True, travel=-300.0) == [True]  # sliding into it during a step
+	assert _cuts([0], travel=100.0) == [False]                 # a step that stays inside
+
+
+def test_a_locked_card_is_never_cut():
+	from types import SimpleNamespace
+	from PySide6.QtCore import QRectF
+	from LevityDash.lib.ui.frontends.PySide.canvas.glassquick import QuickGlassLayer
+	band = _Item()
+	pinned = _Item(band)
+	band.pinned = [pinned]
+	board = SimpleNamespace(view=_View(), _bandCuts={band: (False, 400.0, 1000.0, 20.0)})
+	rect = QRectF(300, 0, 200, 100)
+	assert QuickGlassLayer.cutFields(board, pinned, rect, rect)['mq'] is False
