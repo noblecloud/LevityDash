@@ -26,6 +26,10 @@
   - the brief's 60/40 with `align-to` dropped still overlaps by 0.2 px at 10:00/12:58 (moon bottom 98.5, am/pm top 98.3) -> 58/42 is the nearest that passes (0.5 px)
 - Renders: `~/.hermes/cache/scratch/clock-base-{1447,1000}.png` (before) and `clock-varC2c-{1447,1000}.png` (after).
 
-## Next
-1. Tests green, then commit (claim + board) on `feat/clock-row-25` and merge to `dev`.
+## State
+- On `dev`: b095ee52 (board), d7ff3fbf (claim + findings). Handed to noblecloud (PAUSED): the sizes and the lev copy wait on Neal.
+- Coverage: `tests/test_config_toml.py`, `tests/ui/test_css_layout.py`, `tests/ui/test_stack_child_geometry.py`, `tests/ui/test_ranked_source_switch.py` = 36 passed, 1 failed (`test_first_start_moves_a_real_ini_config_over`, KeyError 'low' in the old-ini conversion — unrelated, pre-existing). Full suite is not green on dev by itself (3742 tests, ~26 failures before 75% incl. showcase timestamp tz drift and test_text_effect_lab; `test_report_sections` takes 3m45 alone). `tests/test_glass_playground.py` fails to collect: Pillow is not in the venv and not in pyproject dev deps.
+
+## Next (for Neal)
+1. Pick moon / am-pm `size:` shares; 58% / 42% is the nearest pair that passes (60/40 overlaps by 0.2 px at 10:00/12:58).
 2. Lev: its board is older (column `basis: auto` 54.5 wide, moon 50.3, am/pm 41x21.1, one `format-hint: '10:00'`). Applying the same row there keeps the moon at 50.3 (58% of its taller 86.7 row) and grows the am/pm to 49.5x26, but the digits shrink 64.6 -> 58.1 at 14:47 (and 65.6 -> 59.1 at 10:00) because without the `['0:00','10:00']` hint list a 4-char time is fitted as if it were 5 chars. Ask Neal whether to port the hint list with it (he may also want the icon/realistic moon); lev has `[Display] live-reload = true`, so writing `home.levity` applies it live.
