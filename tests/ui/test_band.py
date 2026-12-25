@@ -438,3 +438,13 @@ def test_a_card_crossing_the_band_edge_fades_there_and_has_no_mask_at_rest(dashb
 	assert crossing, 'the card half off the start of the band is cut with a ramp'
 	band.place(base)
 	assert all(c.graphicsEffect() is None for c in band.choices)
+
+
+def test_focused_panel_bounding_rect_does_not_recurse(dashboard):
+	"""A focused panel's rect includes its handles; asking `clipPath()` for it asks `boundingRect()` again (endless recursion before)."""
+	from LevityDash.lib.ui.frontends.PySide.Modules.Panel import Panel
+	panel = next(p for p in dashboard.scene.items() if type(p) is Panel and p.isVisible())
+	panel.resizeHandles.setEnabled(True)
+	panel.setFocus()
+	panel.__dict__.pop('_focusedBoundingRect', None)
+	assert panel.boundingRect().width() > 0

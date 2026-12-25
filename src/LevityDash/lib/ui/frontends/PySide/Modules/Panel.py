@@ -2664,13 +2664,19 @@ class Panel(_Panel, Stateful, tag='group'):
 
 	@cached_property
 	def _focusedBoundingRect(self) -> QRectF:
-		path = self.clipPath()
-		for handle in self.resizeHandles.childItems():
-			path += self.mapFromItem(handle, handle.shape())
-		return path.boundingRect()
+		# `clipPath()` asks this item's own `boundingRect()`, which asks for this very property while it is still being made: endless
+		# recursion on the first click on a panel (and a resize drag after it gave a 4000 px panel). While it is made, the plain rect answers.
+		self._makingFocusedRect = True
+		try:
+			path = self.clipPath()
+			for handle in self.resizeHandles.childItems():
+				path += self.mapFromItem(handle, handle.shape())
+			return path.boundingRect()
+		finally:
+			self._makingFocusedRect = False
 
 	def boundingRect(self) -> QRectF:
-		if self.hasFocus() and self.resizeHandles.isEnabled():
+		if self.hasFocus() and self.resizeHandles.isEnabled() and not self.__dict__.get('_makingFocusedRect'):
 			return self._focusedBoundingRect
 		return super().boundingRect()
 
