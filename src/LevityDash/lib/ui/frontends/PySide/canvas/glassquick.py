@@ -453,7 +453,7 @@ class QuickGlassLayer(QObject):
 				anchor = self._anchor(effect.target)
 				box = QRectF(anchor.x() + rec[1], anchor.y() + rec[2], rec[3], rec[4])
 				own = QRectF(self.view.mapFromScene(effect.target.mapToScene(effect.target.boundingRect())).boundingRect())
-				opacity = effect.target.effectiveOpacity()
+				opacity = effect.target.effectiveOpacity() if effect.target.isVisible() else 0.0   # a card hidden behind the pinned block (Band parks it) keeps its last picture otherwise
 				if effect.target in self.extraTargets():
 					own = box   # a goo text's pictures reach past its own rect
 					opacity = 1.0 if getattr(effect.target, '_gooInk', False) else opacity   # the text itself is faded out while its goo pictures (which ignore that) are the letters
