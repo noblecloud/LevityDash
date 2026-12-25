@@ -256,6 +256,7 @@ def boot(
 	if not windowed:
 		# In a program with a real screen (Studio) QApplication is not offscreen, and this window would open beside it.
 		app.main_window.setAttribute(Qt.WidgetAttribute.WA_DontShowOnScreen)
+		app.main_window.setAttribute(Qt.WidgetAttribute.WA_QuitOnClose, False)  # and closing Studio's window would not end the program
 	QTimer.singleShot(10, LevityDashboard.load_dashboard)
 	if fixture:
 		# When the scenario's values arrive. Displays format a value once, on
