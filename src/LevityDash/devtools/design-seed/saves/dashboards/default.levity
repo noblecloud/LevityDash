@@ -54,6 +54,7 @@ items:
               interval: {minutes: 20}
               size: 58%
               alignment: Left
+              align-to: {to: time, y: center, self-y: center, offset: {y: -4mm}}
             - format: '%p'
               font: Allo Variable
               font-axes: {wght: 700, ROND: 100}
