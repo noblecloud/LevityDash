@@ -212,7 +212,12 @@ def identify(app: QApplication) -> None:
 	and not the Python rocket, and not the LevityDash display either."""
 	app.setApplicationName(state.NAME)  # also names the state folder
 	app.setApplicationDisplayName('LevityDash Studio')
+	app.setProperty('ownIcon', True)  # the previewed app leaves the icon alone (LevityDashApp.init_app)
 	art = REPO / 'src' / 'LevityDash' / 'resources' / 'ui-elements' / 'icon-studio.png'
+	if sys.platform == 'darwin':
+		# AppKit loads the file itself. Qt's own way crashed the process here (SIGTRAP in QImage::toCGImage), which no `except` can catch.
+		_identity.apply(art)
+		return
 	icon = QIcon(str(art))
 	if icon.isNull():
 		pixmap = QPixmap(256, 256)

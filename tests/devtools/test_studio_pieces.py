@@ -93,3 +93,34 @@ def test_an_item_whose_opacity_is_a_setting_can_be_pictured():
 	assert picture.pixelColor(int(10 - source.x()), 10 - int(source.y())).alpha() == 255
 	assert picture.pixelColor(int(30 - source.x()), 10 - int(source.y())).alpha() == 0
 	assert [QGraphicsItem.opacity(i) for i in items] == [1.0, 1.0]
+
+
+def test_no_icon_reaches_macos_with_a_colour_profile(monkeypatch):
+	"""Studio died at start on a Mac: Qt made the Dock icon from a PNG that carried a colour profile."""
+	from pathlib import Path
+	from PySide6.QtGui import QImage
+	from PySide6.QtWidgets import QApplication
+	from LevityDash.lib.ui.frontends.PySide import plainIcon
+
+	app = QApplication.instance() or QApplication([])  # noqa: F841
+	art = Path(LevityDash.__file__).parent / 'resources' / 'ui-elements'
+	assert not QImage(str(art / 'icon-studio.png')).colorSpace().isValid()
+	icon = plainIcon(str(art / 'icon.icns'))
+	assert icon.availableSizes()
+	for size in icon.availableSizes():
+		image = icon.pixmap(size, 1.0).toImage()
+		assert not image.colorSpace().isValid() and image.pixelColor(size.width() // 2, size.height() // 2).alpha()
+
+
+def test_studio_on_a_mac_does_not_set_its_icon_through_qt(monkeypatch):
+	import sys
+	from LevityDash.devtools import studio
+
+	calls = []
+	class App:
+		def __getattr__(self, name): return lambda *a: calls.append((name, *a))
+	monkeypatch.setattr(sys, 'platform', 'darwin')
+	monkeypatch.setattr(studio._identity, 'apply', lambda art: calls.append(('native', art.name)))
+	studio.identify(App())
+	assert ('native', 'icon-studio.png') in calls and ('setProperty', 'ownIcon', True) in calls
+	assert not any(c[0] == 'setWindowIcon' for c in calls)
