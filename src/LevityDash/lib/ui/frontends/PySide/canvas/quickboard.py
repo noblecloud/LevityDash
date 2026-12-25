@@ -286,7 +286,9 @@ class _HostView(QQuickView):
 		vp = self._viewport()
 		if vp is None:
 			return
-		ev = QMouseEvent(kind, event.position(), event.globalPosition(), event.button(), event.buttons(), event.modifiers())
+		# The viewport's own global position, not the Quick window's: the scene finds items that ignore transformations (the edit-mode
+		# handles) through the screen position, so a press at the handle's place fell through to the item under it.
+		ev = QMouseEvent(kind, event.position(), QPointF(vp.mapToGlobal(event.position().toPoint())), event.button(), event.buttons(), event.modifiers())
 		QApplication.sendEvent(vp, ev)
 		event.accept()
 
@@ -338,7 +340,7 @@ class _HostView(QQuickView):
 		if vp is None:
 			return
 		self._tipLater(e.position(), False)
-		QApplication.sendEvent(vp, QWheelEvent(e.position(), e.globalPosition(), e.pixelDelta(), e.angleDelta(), e.buttons(), e.modifiers(), e.phase(), e.inverted(), e.source()))
+		QApplication.sendEvent(vp, QWheelEvent(e.position(), QPointF(vp.mapToGlobal(e.position().toPoint())), e.pixelDelta(), e.angleDelta(), e.buttons(), e.modifiers(), e.phase(), e.inverted(), e.source()))
 		e.accept()
 
 	def _shortcut(self, e) -> bool:
@@ -542,6 +544,13 @@ class QuickBoard(QuickGlassLayer):
 		except Exception:  # noqa: BLE001 - menus are not worth the board
 			_Log.stack('shared menu bar')
 
+	def _followActive(self) -> None:
+		scene = self.view.scene()
+		if scene is not None and not self.fellBack:
+			active = self.quick.isActive()
+			if scene.isActive() != active:
+				QApplication.sendEvent(scene, QEvent(QEvent.Type.WindowActivate if active else QEvent.Type.WindowDeactivate))
+
 	def quiesce(self) -> None:
 		"""Stop everything that draws or syncs, hide the window: a one-shot process ends without a paint reaching a half-torn board."""
 		for name in ('_guardTimer', '_healTimer', '_verifyTimer', '_beat', '_prepTimer', '_watchdog'):
@@ -722,7 +731,11 @@ class QuickBoard(QuickGlassLayer):
 		self.quick.setGeometry(self._onScreen(self.window.geometry()))
 		if self._noFront():
 			self.quick.setFlags(self.quick.flags() | Qt.WindowType.WindowStaysOnBottomHint | Qt.WindowType.WindowDoesNotAcceptFocus)
+		# The board's own window is hidden and is never the active window, so its scene would stay inactive: items would get no focus
+		# (edit-mode handles show on focus, keys reach the focused item). The scene follows the Quick window instead.
+		self.quick.activeChanged.connect(self._followActive)
 		self.quick.show()
+		self._followActive()
 		# never a native window: if anything shows it (macOS kept one on screen over the Quick window in a lev run, hidden as far as
 		# Qt knew), it is laid out and painted off screen
 		self.window.setAttribute(Qt.WidgetAttribute.WA_DontShowOnScreen, True)
