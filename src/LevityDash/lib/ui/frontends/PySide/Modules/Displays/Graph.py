@@ -2076,7 +2076,7 @@ class Plot(GlowMixin, QGraphicsPixmapItem, Stateful):
 		# are GUI-thread-only operations, so they happen here.
 		log.verbose(f'{self.log_repr}: Rendering complete', verbosity=3)
 		pix = QPixmap.fromImage(image) if isinstance(image, QImage) else image
-		if self.effects:
+		if self.effects and self._drawsLine:  # a strip is marks only: a blurred copy of its glyphs is not a drop shadow
 			pix = _get_shadow_renderer_scene().bakeEffects(pix, *self.effects.values())
 		self._setPixmap(pix)
 		self.data.pendingUpdate = None
