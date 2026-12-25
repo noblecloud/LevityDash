@@ -66,3 +66,5 @@ The Item tab has a **Layout** section with `flex` and `grid` popovers. These edi
 - **Time**: buttons above the stage, or type any time. The preview date is 24 December 2026.
 - **Copy changes**: copies only what changed since the file was opened, and shows it in a window.
 - **Skip graphs**: leaves graphs, maps and polar plots out of the preview so it draws faster. It is on for the home board. The file is not changed.
+- **Weather icon** (Item tab, a clock with a goo text effect): turns the joined icon on or off, and sets its size, its gap to the first digit and how thick the join is, as shares of the digit height.
+- **Moon** (Item tab): the look, and for the realistic one a slider each for brightness, contrast, warmth, softness, fade, earthshine and detail. See [Moon](/config/dashboard/moon.md).

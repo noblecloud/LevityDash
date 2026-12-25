@@ -168,3 +168,12 @@ def test_a_hint_for_each_length_sizes_one_digit_hours_larger(clock):
 	assert narrow < long.textBox.contentAspect()
 	fixed, _ = clock('2:47', None, **{'format-hint': '10:00'})
 	assert fixed.textBox._formatHint == '10:00'
+
+
+def test_another_icon_size_is_drawn_at_once(clock):
+	"""The joined outlines are kept by weather and text; a new size on a clock already drawn used to keep the old one."""
+	item, layer = clock('2:47', {'kind': 'cloud', 'size': .5})
+	small = layer.silhouette(item.textBox.path()).boundingRect().width()
+	item.textEffect = {'style': 'goo', 'icon': {'kind': 'cloud', 'size': .9}}
+	layer = item.textBox._effectLayers[0]
+	assert layer.silhouette(item.textBox.path()).boundingRect().width() > small * 1.05

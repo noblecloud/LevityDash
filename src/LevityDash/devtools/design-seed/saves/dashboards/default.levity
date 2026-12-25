@@ -51,6 +51,7 @@ items:
           flex: {basis: 14.2%, grow: 0, shrink: 0, justify: space-between}
           items:
             - type: moon
+              look: realistic
               glow: false
               interval: {minutes: 20}
               flex: {basis: 52%, grow: 0}

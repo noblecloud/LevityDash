@@ -25,6 +25,7 @@ import copy
 import os
 import re
 import tempfile
+import time
 from pathlib import Path
 from typing import Any, Callable, Dict, Iterator, List, Optional, Tuple
 
@@ -236,6 +237,50 @@ class BoolEdit(Editor):
 
 	def value(self):
 		return self.check.isChecked()
+
+
+class IconEdit(Editor):
+	"""A goo clock's weather icon (`text-effect.icon`): on or off, its size, its gap to the first digit and how thick the join is."""
+
+	def __init__(self):
+		super().__init__()
+		self.kept: dict = {}  # `key` and `kind`, which have no control here
+		box = QVBoxLayout(self)
+		box.setContentsMargins(0, 0, 0, 0)
+		self.check = QCheckBox('joined to the first digit')
+		self.check.toggled.connect(self._emit)
+		box.addWidget(self.check)
+		self.numbers: Dict[str, editors.NumberEdit] = {}
+		for name, (standard, lo, hi) in pieces.ICON_SLIDERS.items():
+			row = QHBoxLayout()
+			label = QLabel(name)
+			label.setMinimumWidth(36)
+			edit = editors.NumberEdit(lo=lo, hi=hi, step=0.01, decimals=3)
+			edit.setValue(standard)
+			edit.changed.connect(self._emit)
+			row.addWidget(label)
+			row.addWidget(edit, 1)
+			box.addLayout(row)
+			self.numbers[name] = edit
+
+	def setValue(self, value):
+		with QSignalBlocker(self.check):
+			self.check.setChecked(bool(value))
+		given = value if isinstance(value, dict) else {'kind' if value in pieces.ICON_KINDS else 'key': value} if isinstance(value, str) else {}
+		self.kept = {k: v for k, v in given.items() if k not in self.numbers}
+		for name, edit in self.numbers.items():
+			with QSignalBlocker(edit):
+				edit.setValue(given.get(name, pieces.ICON_SLIDERS[name][0]))
+			edit.setEnabled(bool(value))
+
+	def value(self):
+		if not self.check.isChecked():
+			return None
+		sizes = {n: round(e.value(), 3) for n, e in self.numbers.items() if abs(e.value() - pieces.ICON_SLIDERS[n][0]) > 1e-6}
+		return {**self.kept, **sizes} or True
+
+	def isEditing(self) -> bool:
+		return any(e.isEditing() for e in self.numbers.values())
 
 
 _MEASURED = re.compile(r'^\s*(-?\d+(?:\.\d+)?)\s*(.*?)\s*$')
@@ -570,9 +615,9 @@ class PreviewEngine:
 		"""Draw `items` (a dashboard's item list, each carrying a `name` from `names`) and return the image and each item's rectangle.
 
 		`root` is a dashboard's other keys (`theme`, `vars`, `background`); the file is then a mapping with `items:` beside them.
-		An edit that only moves or resizes items puts them in place; anything else loads the dashboard again, which takes seconds.
+		An edit that only moves or resizes items, or turns one of the `pieces.LIVE` settings, is made in place; anything else loads the dashboard again, which takes seconds.
 		"""
-		moved = None if self._drawn is None or self._drawn[1] != root else pieces.movedOnly(self._drawn[0], items)
+		moved = None if self._drawn is None or self._drawn[1] != root else pieces.liveOnly(self._drawn[0], items)
 		self._drawn = None  # until it is on the stage: a failure must not be taken for the last drawing
 		if moved is None or not self._place(moved):
 			self._reload(items, root)
@@ -580,17 +625,21 @@ class PreviewEngine:
 		return self._grab(names)
 
 	def _place(self, moved: Dict[str, dict]) -> bool:
-		"""Give live items a new `geometry`, by their temporary names. False when one is not there."""
+		"""Give live items the changed `geometry` and look, by their temporary names. False when one is not there."""
 		if not moved:
 			return True
 		from LevityDash.lib.ui.Geometry import Geometry
 		live = self._boot.named_items(self.dashboard.scene)
 		if any(name not in live for name in moved):
 			return False
-		for name, geometry in moved.items():
+		for name, changed in moved.items():
 			item = live[name]
-			item._geometry = Geometry(surface=item, **geometry)  # the property itself decodes only what a file can hold
-			item.geometry.updateSurface()
+			for key, value in changed.items():
+				if key == 'geometry':
+					item._geometry = Geometry(surface=item, **value)  # the property itself decodes only what a file can hold
+					item.geometry.updateSurface()
+				else:
+					setattr(item, pieces.LIVE[key], value)
 		self._settle()
 		return True
 
@@ -1395,6 +1444,19 @@ class ItemTab(QWidget):
 					edit.setAreaNames(layout.areaNames((parent.get('grid') or {}).get('areas')))
 				self._row(arrange, 'grid', 'grid', edit, bindable=False, value=node.get('grid'))
 
+		if kind == 'moon':
+			moon = Section('Moon', expanded=True)
+			self.layout_.addWidget(moon)
+			self._row(moon, 'look', 'look', editors.ChoiceEdit([('flat', None), ('realistic', 'realistic')]), bindable=False, value=node.get('look'))
+			if node.get('look') == 'realistic':
+				for name, (standard, lo, hi) in pieces.MOON_SLIDERS.items():
+					self._row(moon, name, name, editors.NumberEdit(lo=lo, hi=hi, step=0.05, decimals=2), bindable=False, value=node.get(name, standard))
+		effect = node.get('text-effect')
+		if 'format' in node and isinstance(effect, dict) and effect.get('style') == 'goo':
+			icon = Section('Weather icon', expanded=True)
+			self.layout_.addWidget(icon)
+			self._row(icon, 'text-effect.icon', '', IconEdit(), bindable=False, value=effect.get('icon'))
+
 		where = Section('Geometry' + (' (a share of its parent; in a stack it sets the size)' if inLayout else ' (a share of its parent)'), expanded=True)
 		self.layout_.addWidget(where)
 		for field, label, ref in GEOMETRY:
@@ -2090,7 +2152,10 @@ class Builder(QWidget):
 
 	# history
 
+	_lastEdit = None  # (field, selection, when) of the last edit, None after an undo or another kind of change
+
 	def push(self):
+		self._lastEdit = None
 		self.history.append((self.piece.copy(), dict(self.given)))
 		del self.history[:-100]
 		self.future.clear()
@@ -2119,6 +2184,7 @@ class Builder(QWidget):
 			self._restored()
 
 	def _restored(self):
+		self._lastEdit = None
 		if self.piece.node(self.selection or ()) is None:
 			self.selection = ()
 		with QSignalBlocker(self.name):
@@ -2138,8 +2204,8 @@ class Builder(QWidget):
 				elif model.opaque(node):
 					label, detail = 'shorthand', str(next(iter(node)))
 				else:
-					label = str(node.get('type') or (f"preset: {node[model.PRESET_KEY]}" if model.PRESET_KEY in node else 'group' if model.ITEMS_KEY in node else '?'))
-					detail = node.get('name') or node.get('key') or node.get('text')
+					label = str(node.get('type') or (f"preset: {node[model.PRESET_KEY]}" if model.PRESET_KEY in node else 'group' if model.ITEMS_KEY in node else 'text' if 'format' in node else '?'))
+					detail = node.get('name') or node.get('key') or node.get('text') or {'%p': 'am/pm'}.get(node.get('format'), node.get('format'))
 					if not path and self.piece.root is not None:
 						label, detail = 'dashboard', self.path.name if self.path else self.piece.name
 				row = QTreeWidgetItem([f'{label}  ·  {detail}' if detail else label])
@@ -2479,7 +2545,12 @@ class Builder(QWidget):
 		node = self.piece.node(self.selection) if self.selection is not None else None
 		if node is None and not (field == '=' and self.selection and isinstance(self.piece.raw(self.selection), str)) and not field.startswith('#'):
 			return
-		self.push()
+		# A slider sends a value for every step of a drag: those are one undo step.
+		now, last = time.monotonic(), self._lastEdit
+		slides = not isinstance(value, bool) and (isinstance(value, (int, float)) or field.endswith('.icon') and isinstance(value, dict))
+		if not slides or last is None or last[:2] != (field, self.selection) or now - last[2] > 0.8 or not self.history:
+			self.push()
+		self._lastEdit = (field, self.selection, now)
 		if field in ('#theme', '#vars'):
 			extras = {k: v for k, v in (self.piece.root or {}).items() if k != model.ITEMS_KEY}
 			key = field[1:]

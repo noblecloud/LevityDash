@@ -40,3 +40,31 @@ def test_only_changes_are_reported():
 	new.node((0, 0, 0))['tracking'] = 0.1
 	text = pieces.changes(old, new, {})
 	assert 'tracking: (unset) -> 0.1' in text and 'moon' not in text
+
+
+def test_a_clocks_stack_gives_its_pieces_to_the_clock():
+	"""Only a clock, or a stack in one, can hold a bare `format:` item: in a group the time was not drawn at all."""
+	piece = board()
+	piece.node((0,))['type'] = 'clock'
+	found = pieces.leaves(piece, (0, 0))
+	rects = {(0,): (0, 0, 200, 100), (0, 0): (0, 0, 200, 100), **{p: (10 * i, 0, 50, 50) for i, p in enumerate(found)}}
+	moved = pieces.flatten(piece, (0, 0), rects)
+	assert [moved[p] for p in found] == [(0, i) for i in range(len(found))]
+	assert piece.node((0, 1))['geometry']['x'] == '5.0%'
+	boxes = pieces.carried({(0,): 'clock', (0, 0): 'stack', (0, 1): 'after', **{p: p for p in found}}, (0, 0), moved)
+	assert boxes[(0, len(found))] == 'after' and boxes[(0, 0)] == found[0]
+
+
+def test_only_a_move_or_a_live_setting_is_made_in_place():
+	before = [{'name': 'a', 'type': 'moon', 'geometry': {'x': '1%'}, 'items': []}]
+	def after(**change): return [{**before[0], **change}]
+	assert pieces.liveOnly(before, before) == {}
+	assert pieces.liveOnly(before, after(geometry={'x': '2%'}, warmth=.5)) == {'a': {'geometry': {'x': '2%'}, 'warmth': .5}}
+	assert pieces.liveOnly(before, after(look='realistic')) is None
+	assert pieces.liveOnly(before, after(geometry={'x': '2%', 'y': '1%'})) is None
+
+
+def test_align_to_follows_the_nearest_of_two_items_with_one_name():
+	root = {'name': 'r', 'items': [{'name': 'x'}, {'name': 'g', 'items': [{'name': 'y'}, {'name': 'z', 'align-to': {'to': 'time', 'y': 'baseline'}}]}]}
+	pieces.followNames(root, {'time': [(0,), (1, 0)]}, {'x': (0,), 'y': (1, 0)})
+	assert root['items'][1]['items'][1]['align-to'] == {'to': 'y', 'y': 'baseline'}

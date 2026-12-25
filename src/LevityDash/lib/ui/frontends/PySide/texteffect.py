@@ -534,6 +534,8 @@ class TextEffectLayer:
 	# -- building --
 
 	def set(self, effect: Optional[TextEffect]) -> None:
+		if effect is None or self.effect is None or effect.icon != self.effect.icon:
+			self._iconMade = []   # kept by weather and text only: another size or gap is another outline
 		self._base = effect
 		self._baseStack = tuple(self.stack)
 		self.effect = effect

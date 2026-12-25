@@ -7,6 +7,7 @@ from typing import Any, Dict, List, Optional, Tuple
 import yaml
 
 from LevityDash.devtools import _studio_preset as model
+from LevityDash.lib.ui.text_effect import ICON_KINDS
 
 #: A rectangle as (x, y, width, height).
 Rect = Tuple[float, float, float, float]
@@ -176,25 +177,43 @@ def changes(old: model.Piece, new: model.Piece, ink: Ink) -> str:
 	return '\n'.join(lines)
 
 
-def movedOnly(before: list, after: list) -> Optional[Dict[str, dict]]:
-	"""The items whose `geometry` differs, by name, when nothing else does; None when anything else changed."""
+#: The realistic moon's settings: (standard, least, most). See docs/config/dashboard/moon.md.
+MOON_SLIDERS = {
+	'brightness': (1.0, 0.5, 1.5), 'contrast': (1.0, 0.5, 1.8), 'warmth': (0.0, -1.0, 1.0), 'softness': (1.5, 0.0, 2.0),
+	'fade': (0.7, 0.2, 1.5), 'earthshine': (1.0, 0.0, 3.0), 'detail': (1.0, 0.0, 2.0),
+}
+#: The weather icon joined to a goo clock, in shares of the digits' height: (standard, least, most).
+ICON_SLIDERS = {'size': (0.64, 0.3, 1.2), 'gap': (0.075, 0.0, 0.3), 'neck': (0.10, 0.02, 0.3)}
+#: Settings a live item takes without the dashboard being loaded again: the key in the file, the item's attribute.
+LIVE = {**{name: name for name in MOON_SLIDERS}, 'text-effect': 'textEffect'}
+
+
+def liveOnly(before: list, after: list) -> Optional[Dict[str, dict]]:
+	"""What changed per item name, when it is only `geometry` and `LIVE` settings; None when anything else did."""
 	moved: Dict[str, dict] = {}
+
+	def live(key: str, a: dict, b: dict) -> bool:
+		if 'name' not in b or key not in b:
+			return False
+		if key == 'geometry':
+			return isinstance(a.get(key), dict) and isinstance(b[key], dict) and a[key].keys() == b[key].keys()
+		return key in LIVE and (key in a or b.get('type') == 'moon')
 
 	def same(a, b) -> bool:
 		if isinstance(a, list) and isinstance(b, list):
 			return len(a) == len(b) and all(map(same, a, b))
 		if not (isinstance(a, dict) and isinstance(b, dict)):
 			return a == b
-		if a.get('name') != b.get('name') or a.keys() != b.keys():
+		if a.get('name') != b.get('name'):
 			return False
-		for key in a:
+		for key in {**a, **b}:
 			if key == 'items':
-				if not same(a[key], b[key]):
+				if not same(a.get(key), b.get(key)):
 					return False
-			elif a[key] != b[key]:
-				if key != 'geometry' or not isinstance(b[key], dict) or 'name' not in b or not isinstance(a[key], dict) or a[key].keys() != b[key].keys():
+			elif key not in a or key not in b or a[key] != b[key]:
+				if not live(key, a, b):
 					return False
-				moved[b['name']] = b[key]
+				moved.setdefault(b['name'], {})[key] = b[key]
 		return True
 
 	return moved if same(before, after) else None
