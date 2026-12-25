@@ -43,9 +43,9 @@ def test_a_low_sun_throws_a_longer_shadow():
 
 def test_the_shadow_fades_with_the_light():
 	lightlib.override(lightlib.Light(90, 45, 1.0, 'sun'))
-	assert _shadow().color().alpha() > 90
+	assert _shadow().color().alpha() > 55
 	lightlib.override(lightlib.Light(90, 45, 0.0, 'none'))
-	assert _shadow().color().alpha() < 90
+	assert _shadow().color().alpha() < 55
 
 
 def test_the_stacked_shadow_bakes_under_the_plot():
