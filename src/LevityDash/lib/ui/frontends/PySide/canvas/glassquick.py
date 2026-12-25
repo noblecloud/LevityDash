@@ -113,8 +113,11 @@ class _Rows(QAbstractListModel):
 			self.dataChanged.emit(self.index(i), self.index(i))
 
 
-CARD_ROLES = ('id', 'cx', 'cy', 'cw', 'ch', 'cr', 'copacity', 'depth', 'dispersion', 'haze', 'tint', 'tintAmount', 'blur', 'zoom', 'shine', 'even', 'lx', 'ly', 'color', 'rain', 'rainScale', 'rainQuality', 'rainSeed', 'ice', 'iceScale', 'iceSeed', 'clipx', 'clipy', 'clipw', 'cliph', 'sdx', 'sdy', 'sdur', 'sser')
-FACE_ROLES = ('id', 'fx', 'fy', 'fw', 'fh', 'fopacity', 'source', 'clipx', 'clipy', 'clipw', 'cliph', 'sdx', 'sdy', 'sdur', 'sser')
+#: a band's card cut with an alpha ramp where it slides behind the pinned block or off the band's end (`QuickBoard.cutFields`): mq on, mv
+#: vertical, mp0..mp3 the stops of the ramp as shares of the row's clip rect
+CUT_ROLES = ('mq', 'mv', 'mp0', 'mp1', 'mp2', 'mp3')
+CARD_ROLES = ('id', 'cx', 'cy', 'cw', 'ch', 'cr', 'copacity', 'depth', 'dispersion', 'haze', 'tint', 'tintAmount', 'blur', 'zoom', 'shine', 'even', 'lx', 'ly', 'color', 'rain', 'rainScale', 'rainQuality', 'rainSeed', 'ice', 'iceScale', 'iceSeed', 'clipx', 'clipy', 'clipw', 'cliph', 'sdx', 'sdy', 'sdur', 'sser', *CUT_ROLES)
+FACE_ROLES = ('id', 'fx', 'fy', 'fw', 'fh', 'fopacity', 'source', 'clipx', 'clipy', 'clipw', 'cliph', 'sdx', 'sdy', 'sdur', 'sser', *CUT_ROLES)
 
 
 class _Faces(QQuickImageProvider):
@@ -403,6 +406,40 @@ class QuickGlassLayer(QObject):
 			parent = parent.parentItem()
 		return clip
 
+	def cutFields(self, item, clip: QRectF) -> dict:
+		"""The alpha ramp of a band's card (`Band.cutWindow`): where it slides behind the pinned block or off the band's end it is cut
+		in the scene's own pixels, the card's picture fading over a tenth of a card. Only a row whose clip rect reaches a ramp gets one."""
+		none = {'mq': False}
+		cuts = self.__dict__.get('_bandCuts')
+		if not cuts or item is None:
+			return none
+		child, cur = None, item
+		while cur is not None and cur not in cuts:
+			child, cur = cur, cur.parentItem()
+		if cur is None or child is None or child in getattr(cur, 'pinned', ()):
+			return none
+		vertical, lo, hi, ramp = cuts[cur]
+		view = self.view
+		axis = (lambda pt: pt.y()) if vertical else (lambda pt: pt.x())
+		pos = lambda v: axis(view.mapFromScene(QPointF(0.0, v) if vertical else QPointF(v, 0.0)))
+		a, b, r = pos(lo), pos(hi), pos(lo + ramp) - pos(lo)
+		origin, size = (clip.top(), clip.height()) if vertical else (clip.left(), clip.width())
+		if size <= 0.5 or (origin >= a + r - 0.01 and origin + size <= b - r + 0.01):
+			return none
+		stops = [min(1.0, max(0.0, (v - origin) / size)) for v in (a, a + r, b - r, b)]
+		for i in range(1, 4):
+			stops[i] = max(stops[i], stops[i - 1])
+		return {'mq': True, 'mv': vertical, 'mp0': stops[0], 'mp1': stops[1], 'mp2': stops[2], 'mp3': stops[3]}
+
+	def setBandCut(self, band, window) -> None:
+		"""`window` is (vertical, lo, hi, ramp) in scene pixels along the band, or None."""
+		cuts = self.__dict__.setdefault('_bandCuts', {})
+		if window is None:
+			cuts.pop(band, None)
+		elif cuts.get(band) != window:
+			cuts[band] = window
+			self.update()
+
 	def faceList(self) -> list:
 		out = []
 		for effect in self._effects.values():
@@ -419,7 +456,7 @@ class QuickGlassLayer(QObject):
 					opacity = 1.0 if getattr(effect.target, '_gooInk', False) else opacity   # the text itself is faded out while its goo pictures (which ignore that) are the letters
 				clip = self.clipOf(effect.target, box.intersected(own))   # the card's own rect: a mini graph's strip is 3x wider than its card
 				out.append({'id': effect.name, 'fx': box.x(), 'fy': box.y(), 'fw': rec[3], 'fh': rec[4], 'fopacity': opacity, 'source': f'image://faces/{effect.name}/{rec[0]}',
-					'clipx': clip.x(), 'clipy': clip.y(), 'clipw': max(0.0, clip.width()), 'cliph': max(0.0, clip.height())})
+					'clipx': clip.x(), 'clipy': clip.y(), 'clipw': max(0.0, clip.width()), 'cliph': max(0.0, clip.height()), **self.cutFields(effect.target, clip)})
 			except RuntimeError:
 				continue
 		return out

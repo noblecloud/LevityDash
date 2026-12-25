@@ -2,6 +2,7 @@
 // `cardRows` and `faceRows` are list models set from Python (`_Rows`), updated in place so no delegate is rebuilt per frame.
 import QtQuick
 import QtQuick.Shapes
+import QtQuick.Effects
 
 Item {
 	id: root
@@ -68,6 +69,11 @@ Item {
 				readonly property int ser: model.sser || 0
 				NumberAnimation { id: slide; target: cardRow; property: "prog"; from: 0; to: 1; duration: Math.max(1, model.sdur || 1); easing.type: Easing.InOutCubic }
 				onSerChanged: { slide.stop(); prog = 0; if ((model.sdur || 0) > 0) slide.start() }
+				Item {
+					id: cardCutBody
+					anchors.fill: parent
+					layer.enabled: !!model.mq
+					layer.effect: MultiEffect { maskEnabled: true; maskSource: cardCutSrc }
 			GlassEffect {
 				x: model.cx - model.clipx + (model.sdx || 0) * cardRow.prog; y: model.cy - model.clipy + (model.sdy || 0) * cardRow.prog; width: model.cw; height: model.ch
 				opacity: model.copacity
@@ -84,6 +90,19 @@ Item {
 				ice: model.ice; iceScale: model.iceScale; iceSeed: model.iceSeed
 				keep: root.keepPanes
 			}
+				}
+				// the band's alpha ramp (QuickBoard.cutFields): the body is masked by a gradient picture kept beside it
+				Rectangle { id: cardCutRect; visible: false; width: parent.width; height: parent.height
+					gradient: Gradient { orientation: model.mv ? Gradient.Vertical : Gradient.Horizontal
+						GradientStop { position: 0.0; color: "#00000000" }
+						GradientStop { position: model.mp0 || 0; color: "#00000000" }
+						GradientStop { position: model.mp1 || 0; color: "#ff000000" }
+						GradientStop { position: model.mp2 || 0; color: "#ff000000" }
+						GradientStop { position: model.mp3 || 0; color: "#00000000" }
+						GradientStop { position: 1.0; color: "#00000000" }
+					}
+				}
+				ShaderEffectSource { id: cardCutSrc; sourceItem: cardCutRect; live: true; visible: false; width: parent.width; height: parent.height }
 			}
 		}
 		// Stage two: each card's (or band's) content, drawn here instead of on the board, so lens and content move in one frame.
@@ -99,11 +118,29 @@ Item {
 				clip: true
 				opacity: model.fopacity
 				visible: width > 0 && height > 0
-				Image {
-					x: model.fx - model.clipx + (model.sdx || 0) * faceRow.prog; y: model.fy - model.clipy + (model.sdy || 0) * faceRow.prog; width: model.fw; height: model.fh
-					source: model.source
-					cache: false
+				Item {
+					id: faceCutBody
+					anchors.fill: parent
+					layer.enabled: !!model.mq
+					layer.effect: MultiEffect { maskEnabled: true; maskSource: faceCutSrc }
+					Image {
+						x: model.fx - model.clipx + (model.sdx || 0) * faceRow.prog; y: model.fy - model.clipy + (model.sdy || 0) * faceRow.prog; width: model.fw; height: model.fh
+						source: model.source
+						cache: false
+					}
 				}
+
+				Rectangle { id: faceCutRect; visible: false; width: parent.width; height: parent.height
+					gradient: Gradient { orientation: model.mv ? Gradient.Vertical : Gradient.Horizontal
+						GradientStop { position: 0.0; color: "#00000000" }
+						GradientStop { position: model.mp0 || 0; color: "#00000000" }
+						GradientStop { position: model.mp1 || 0; color: "#ff000000" }
+						GradientStop { position: model.mp2 || 0; color: "#ff000000" }
+						GradientStop { position: model.mp3 || 0; color: "#00000000" }
+						GradientStop { position: 1.0; color: "#00000000" }
+					}
+				}
+				ShaderEffectSource { id: faceCutSrc; sourceItem: faceCutRect; live: true; visible: false; width: parent.width; height: parent.height }
 			}
 		}
 		// Quick board only: live displays that change on their own (the radar loop) as pictures of their own, above the faces.
@@ -114,12 +151,30 @@ Item {
 				clip: true
 				opacity: model.lopacity
 				visible: width > 0 && height > 0
+				Item {
+					id: layerCutBody
+					anchors.fill: parent
+					layer.enabled: !!model.mq
+					layer.effect: MultiEffect { maskEnabled: true; maskSource: layerCutSrc }
 				Image {
 					x: model.lx - model.clipx; y: model.ly - model.clipy; width: model.lw; height: model.lh
 					source: model.source
 					cache: false
 					smooth: true
 				}
+				}
+
+				Rectangle { id: layerCutRect; visible: false; width: parent.width; height: parent.height
+					gradient: Gradient { orientation: model.mv ? Gradient.Vertical : Gradient.Horizontal
+						GradientStop { position: 0.0; color: "#00000000" }
+						GradientStop { position: model.mp0 || 0; color: "#00000000" }
+						GradientStop { position: model.mp1 || 0; color: "#ff000000" }
+						GradientStop { position: model.mp2 || 0; color: "#ff000000" }
+						GradientStop { position: model.mp3 || 0; color: "#00000000" }
+						GradientStop { position: 1.0; color: "#00000000" }
+					}
+				}
+				ShaderEffectSource { id: layerCutSrc; sourceItem: layerCutRect; live: true; visible: false; width: parent.width; height: parent.height }
 			}
 		}
 	}

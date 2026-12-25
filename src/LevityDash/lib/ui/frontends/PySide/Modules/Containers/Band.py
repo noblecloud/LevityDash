@@ -402,6 +402,9 @@ class Band(Panel, tag='band'):
 		pinned = self.pinned
 		top = pinned[0] if pinned else None
 		blockEnd = self._blockStart(len(pinned)) + len(pinned)
+		quick = getattr(self.scene(), 'quickBoard', None)
+		if quick is not None and hasattr(quick, 'setBandCut'):
+			quick.setBandCut(self, self.cutWindow(blockEnd, len(pinned)))   # the Quick board cuts the cards' pictures itself
 		for child, slot in placed.items():
 			# a pinned item stands over the ones that slide behind it; one that has slid fully behind is out of sight
 			hidden = child in parked
@@ -445,6 +448,22 @@ class Band(Panel, tag='band'):
 			if layer is not None:
 				layer.update()
 
+	def cutWindow(self, blockEnd: int, locked: int):
+		"""Where what shows along the band starts and ends, in scene pixels: (vertical, lo, hi, ramp). The band's own ends, and the pinned
+		block's edge on the side cards leave by (`place` cuts each card at these, relative to its own start)."""
+		length = self._length()
+		stride = self._stride() * length
+		width = self._share() * length
+		origin = self.mapToScene(self.rect().topLeft())
+		start = origin.y() if self.vertical else origin.x()
+		lo, hi = start, start + length
+		if locked and self._exitsBehind(blockEnd - locked, locked):
+			if self.sign > 0:
+				lo = start + (blockEnd - 1) * stride + width
+			else:
+				hi = start + (blockEnd - locked) * stride
+		return (bool(self.vertical), lo, hi, max(1.0, self.RAMP * width))
+
 	RAMP = 0.1   # the alpha ramp at the cut, as a share of a card's length
 
 	def _maskAt(self, child: Panel, lo: Optional[float], hi: Optional[float], width: float) -> None:
@@ -452,6 +471,8 @@ class Band(Panel, tag='band'):
 		start, with a short alpha ramp inside each cut. Both None takes the mask off."""
 		target = self._snapshots.get(child) or child
 		held = self._masks.get(child)
+		if getattr(self.scene(), 'quickBoard', None) is not None:
+			lo = hi = None   # the Quick board cuts the picture (`cutWindow`); a second graphics effect would replace its capture
 		if lo is None and hi is None:
 			if held is not None:
 				effect, was = held

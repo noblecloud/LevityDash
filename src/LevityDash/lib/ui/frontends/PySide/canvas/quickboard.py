@@ -27,13 +27,13 @@ from PySide6.QtGui import QBrush, QImage, QKeyEvent, QMouseEvent, QPainter, QPai
 from PySide6.QtQuick import QQuickImageProvider, QQuickView
 from PySide6.QtWidgets import QApplication, QGraphicsEffect, QGraphicsItem, QGraphicsPathItem
 
-from .glassquick import QuickGlassLayer, _Capture, _Rows
+from .glassquick import CUT_ROLES, QuickGlassLayer, _Capture, _Rows
 from .quickthermal import ThermalValues
 
 __all__ = ['QuickBoard', 'enabled']
 
 TILE = 384   # logical px
-LAYER_ROLES = ('id', 'lx', 'ly', 'lw', 'lh', 'lopacity', 'source', 'clipx', 'clipy', 'clipw', 'cliph')
+LAYER_ROLES = ('id', 'lx', 'ly', 'lw', 'lh', 'lopacity', 'source', 'clipx', 'clipy', 'clipw', 'cliph', *CUT_ROLES)
 TILE_ROLES = ('id', 'tx', 'ty', 'tw', 'th', 'source')
 _STYLE = ('depth', 'dispersion', 'haze', 'tint', 'tintAmount', 'blur', 'zoom', 'shine', 'even', 'lx', 'ly', 'color', 'cr')
 TEXT_ROLES = ('id', 'cx', 'cy', 'cw', 'ch', 'alpha', 'm11', 'm12', 'm21', 'm22', 'dx', 'dy', 'color', 'svg')
@@ -1389,7 +1389,7 @@ class QuickBoard(QuickGlassLayer):
 				box = QRectF(self.view.mapFromScene(item.mapToScene(local)).boundingRect())
 				clip = self.clipOf(item, box)
 				rows.append({'id': str(key), 'lx': box.x(), 'ly': box.y(), 'lw': box.width(), 'lh': box.height(), 'lopacity': item.effectiveOpacity(),
-					'source': f'image://layers/{key}/{entry["rev"]}', 'clipx': clip.x(), 'clipy': clip.y(), 'clipw': max(0.0, clip.width()), 'cliph': max(0.0, clip.height())})
+					'source': f'image://layers/{key}/{entry["rev"]}', 'clipx': clip.x(), 'clipy': clip.y(), 'clipw': max(0.0, clip.width()), 'cliph': max(0.0, clip.height()), **self.cutFields(item, clip)})
 			except RuntimeError:
 				continue
 		self.layerRows.update(rows)
@@ -1612,7 +1612,7 @@ class QuickBoard(QuickGlassLayer):
 				rect = self.view.mapFromScene(border.mapToScene(local)).boundingRect()
 				clip = self.clipOf(border, QRectF(rect))
 				row.update(cx=rect.x(), cy=rect.y(), cw=rect.width(), ch=rect.height(), copacity=border.effectiveOpacity(), z=border.zValue(),
-					clipx=clip.x(), clipy=clip.y(), clipw=max(0.0, clip.width()), cliph=max(0.0, clip.height()))
+					clipx=clip.x(), clipy=clip.y(), clipw=max(0.0, clip.width()), cliph=max(0.0, clip.height()), **self.cutFields(border, clip))
 				self._slideRow(row, border)
 				out.append(row)
 			except RuntimeError:
@@ -1634,7 +1634,7 @@ class QuickBoard(QuickGlassLayer):
 		dx, dy, clip, shx, shy = mine
 		row.update(sdx=dx, sdy=dy, sdur=0 if slide['hold'] else slide['duration'], sser=slide['serial'])
 		if not slide['hold']:
-			row.update(cx=row['cx'] + shx, cy=row['cy'] + shy, copacity=1.0, clipx=clip.x(), clipy=clip.y(), clipw=max(0.0, clip.width()), cliph=max(0.0, clip.height()))
+			row.update(cx=row['cx'] + shx, cy=row['cy'] + shy, copacity=1.0, clipx=clip.x(), clipy=clip.y(), clipw=max(0.0, clip.width()), cliph=max(0.0, clip.height()), **self.cutFields(border, clip))
 
 	def _sgReady(self) -> None:
 		try:
@@ -1778,7 +1778,7 @@ class QuickBoard(QuickGlassLayer):
 				clip = self.clipOf(card, QRectF(viewRect))
 				rows.append({'id': name, 'fx': float(top.x()), 'fy': float(top.y()), 'fw': float(box.width()), 'fh': float(box.height()), 'fopacity': 1.0,   # a card out of sight now is at opacity 0 until it lands; its picture is not
 					'source': f'image://faces/{name}/{serial}', 'clipx': clip.x(), 'clipy': clip.y(), 'clipw': max(0.0, clip.width()), 'cliph': max(0.0, clip.height()),
-					'sdx': dx, 'sdy': dy, 'sdur': int(duration_ms), 'sser': serial})
+					**self.cutFields(card, clip), 'sdx': dx, 'sdy': dy, 'sdur': int(duration_ms), 'sser': serial})
 				cards[id(card)] = (dx, dy, clip, float(top.x() - here.x()), float(top.y() - here.y()))
 				if os.environ.get('LEVITY_QUICK_SLIDE_DEBUG'):
 					image.save(f"/tmp/slide-img-{index}.png")
