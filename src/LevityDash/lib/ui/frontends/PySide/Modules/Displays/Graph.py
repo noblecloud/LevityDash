@@ -1331,7 +1331,7 @@ Effect = TypeVar('Effect', bound=QGraphicsEffect)
 #: How many times smaller than the plot its shadow is blurred; Qt's smooth scaling grows it back.
 SHADOW_DOWNSCALE = 3
 #: How dark the plot's shadow is in full sun.
-PLOT_SHADOW_DARK = 0.3
+PLOT_SHADOW_DARK = 0.6
 
 
 class SunShadow(SoftShadow):
@@ -1350,11 +1350,11 @@ class SunShadow(SoftShadow):
 			bearing = None
 		dx, dy = lightlib.lean(light, bearing)
 		height = owner.boundingRect().height() if owner is not None else 0.0
-		reach = (height or 1.0) * 0.02
+		reach = (height or 1.0) * 0.035
 		self.setOffset(dx * reach, dy * reach)
 		# The blur is the shadow's own size, so it follows the reach: a low sun throws a wide, far shadow, a high
 		# sun a tight one. Fixed at 60 it only ever read as an even halo, which is why the old shadow looked harsh.
-		self.setBlurRadius(max(6.0, min(40.0, reach * 1.6)))
+		self.setBlurRadius(max(18.0, min(90.0, reach * 2.4)))
 		color = QColor(0, 0, 0)
 		clear = 1.0 if light.body == 'fixed' else 1.0 - 0.88 * lightlib.overcast()
 		color.setAlphaF(min(0.9, PLOT_SHADOW_DARK * max(0.25, light.strength) * clear))
