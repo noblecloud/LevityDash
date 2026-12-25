@@ -22,7 +22,7 @@ import time
 import traceback
 
 import shiboken6
-from PySide6.QtCore import QByteArray, QEvent, QPoint, QPointF, QRect, QRectF, Qt, QTimer
+from PySide6.QtCore import QByteArray, QEvent, QObject, QPoint, QPointF, QRect, QRectF, Qt, QTimer
 from PySide6.QtGui import QBrush, QImage, QKeyEvent, QMouseEvent, QPainter, QPainterPath, QPen, QRegion, QWheelEvent
 from PySide6.QtQuick import QQuickImageProvider, QQuickView
 from PySide6.QtWidgets import QApplication, QGraphicsEffect, QGraphicsItem, QGraphicsPathItem
@@ -274,6 +274,25 @@ class _FaceCapture(_Capture):
 			raise
 
 
+class _ContextMenuFilter(QObject):
+	"""A right click (or Ctrl-click on a Mac) reaches the Quick window as a ContextMenu event, which a QWindow turns into nothing: the
+	view's own handler (the item menus) gets it instead, at the viewport's global position like the mouse events. A filter, not an
+	`event()` override: that one hung the start-up."""
+
+	def __init__(self, host):
+		super().__init__()
+		self.host = host
+
+	def eventFilter(self, watched, e):
+		if e.type() == QEvent.Type.ContextMenu and self.host.view is not None:
+			from PySide6.QtGui import QContextMenuEvent
+			vp = self.host.view.viewport()
+			pos = e.pos()
+			QApplication.sendEvent(vp, QContextMenuEvent(e.reason(), pos, vp.mapToGlobal(pos), e.modifiers()))
+			return True
+		return False
+
+
 class _HostView(QQuickView):
 	"""The visible window: draws the Quick scene and hands every input event to the hidden board view."""
 
@@ -368,17 +387,6 @@ class _HostView(QQuickView):
 		target = QApplication.focusWidget() or self.host.view
 		QApplication.sendEvent(target, QKeyEvent(kind, e.key(), e.modifiers(), e.text(), e.isAutoRepeat(), e.count()))
 		e.accept()
-
-	def event(self, e):
-		# A right click (or Ctrl-click on a Mac): Qt hands the window a ContextMenu event, which a QWindow does not turn into anything. The
-		# view's own handler (the item menus) gets it, at the viewport's own global position like the mouse events.
-		if e.type() == QEvent.Type.ContextMenu and (vp := self._viewport()) is not None:
-			from PySide6.QtGui import QContextMenuEvent
-			pos = e.pos()
-			QApplication.sendEvent(vp, QContextMenuEvent(e.reason(), pos, vp.mapToGlobal(pos), e.modifiers()))
-			e.accept()
-			return True
-		return super().event(e)
 
 	def keyPressEvent(self, e): self._key(e, QEvent.Type.KeyPress)
 	def keyReleaseEvent(self, e): self._key(e, QEvent.Type.KeyRelease)
@@ -744,6 +752,8 @@ class QuickBoard(QuickGlassLayer):
 			self.quick.setFlags(self.quick.flags() | Qt.WindowType.WindowStaysOnBottomHint | Qt.WindowType.WindowDoesNotAcceptFocus)
 		# The board's own window is hidden and is never the active window, so its scene would stay inactive: items would get no focus
 		# (edit-mode handles show on focus, keys reach the focused item). The scene follows the Quick window instead.
+		self._contextFilter = _ContextMenuFilter(self)
+		self.quick.installEventFilter(self._contextFilter)
 		self.quick.activeChanged.connect(self._followActive)
 		self.quick.show()
 		self._followActive()
