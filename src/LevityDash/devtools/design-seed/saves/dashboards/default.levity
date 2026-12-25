@@ -46,7 +46,7 @@ items:
           format-hint: ['0:00', '10:00']
         - type: stack
           direction: vertical
-          size: 25%
+          size: 17%
           items:
             - type: moon
               look: realistic
