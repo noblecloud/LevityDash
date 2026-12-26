@@ -589,6 +589,11 @@ def _describeParent(parent: 'Panel') -> str:
 	return type(parent).__name__
 
 
+def _instrumentTypes() -> dict:
+	from LevityDash.lib.ui.frontends.PySide.Modules.Displays.instruments import TYPES
+	return TYPES
+
+
 def _loadItemGroup(parent: 'Panel', _type: str, group: list[dict], existing: list, **kwargs) -> list:
 	"""Dispatch one item type to its loader. Split out of `itemLoader` so a
 	failure can be reported with the type and item that caused it."""
@@ -625,6 +630,9 @@ def _loadItemGroup(parent: 'Panel', _type: str, group: list[dict], existing: lis
 					from LevityDash.lib.ui.frontends.PySide.Modules.Displays.polar.item import Polar as Panel
 				case 'map':
 					from LevityDash.lib.ui.frontends.PySide.Modules.Displays.weathermap.item import WeatherMap as Panel
+				case name if name in _instrumentTypes():
+					from LevityDash.lib.ui.frontends.PySide.Modules.Displays.instruments import itemClass
+					Panel = itemClass(name)
 				case _:
 					from LevityDash.lib.ui.frontends.PySide.Modules import Panel
 			panelType = Panel
