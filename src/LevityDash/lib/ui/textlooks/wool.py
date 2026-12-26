@@ -6,8 +6,9 @@ The picture is built as a small model and then lit:
    stroke runs and a bend in a digit bends the knitting with it, instead of a flat wool texture cut into a number shape.
 2. A stitch is a knit "V": two plied-yarn legs with a diagonal twist, stamped as a small height sprite turned to the local stroke direction
    (found from the smoothed gradient of the distance field) and kept in a depth buffer, over a dark mat of yarn so no gap shows the card.
-3. The surface is lit from the stitches' normals, darkened between them, with a soft sheen on the fibres facing away from the light. Stray
-   fibres stand out of the rim and across the stitches.
+3. The surface is matte: lit from the stitches' normals, with fine fibres streaked along each strand, dark gaps between stitches and a soft
+   velvet sheen where the surface turns from the light. Stray fibres stand out of the rim and across the stitches, and a small round part
+   (a decimal point) becomes a pompom.
 
 It is worked out at twice the size asked for and averaged down, which keeps the stitches' edges clean.
 """
@@ -19,7 +20,7 @@ from scipy import ndimage as nd
 from . import over, smoothstep
 
 #: Fibres stand a little past the letters; the shadow falls below.
-REACH = (0.09, 0.09, 0.09, 0.13)
+REACH = (0.13, 0.13, 0.13, 0.16)
 
 SETTINGS = {
 	'chunk': (0.5, 0.0, 1.0, 'size of the stitches: fine (0) to chunky (1)'),
@@ -51,7 +52,7 @@ def _sprites(rng, length: float, width: float, twist: float):
 	"""The stitch, turned to `_ANGLES` directions in `_VARIANTS` variants: (height, ply tone, coverage) each (angles, variants, S, S), and S.
 
 	Local axes: u along the stroke (the V points to -u, its legs open towards +u), v across it."""
-	leg = width * 0.36
+	leg = width * 0.31
 	half = int(np.ceil((length * 0.5 + width * 0.5 + leg) * 1.0)) + 2
 	size = 2 * half + 1
 	yy, xx = np.mgrid[-half:half + 1, -half:half + 1].astype(np.float32)
@@ -64,11 +65,12 @@ def _sprites(rng, length: float, width: float, twist: float):
 		v = -xx * np.sin(angle) + yy * np.cos(angle)
 		for k in range(_VARIANTS):
 			phase = rng.uniform(0, 2 * np.pi)
-			lean = 1 + rng.normal(0, 0.06)
-			z, t, c = np.zeros_like(u), np.zeros_like(u), np.zeros_like(u)
+			lean = 1 + rng.normal(0, 0.025)
+			streaks = [rng.random(40).astype(np.float32) for _ in (0, 1)]
+			z, t, c = np.zeros_like(u), np.ones_like(u), np.zeros_like(u)
 			for side in (-1, 1):
-				ax, ay = -0.34 * length, 0.0
-				bx, by = 0.30 * length, side * 0.24 * width * lean
+				ax, ay = -0.36 * length, 0.0
+				bx, by = 0.32 * length, side * 0.31 * width * lean
 				dx, dy = bx - ax, by - ay
 				s = np.clip(((u - ax) * dx + (v - ay) * dy) / (dx * dx + dy * dy), 0, 1)
 				ex, ey = u - (ax + s * dx), v - (ay + s * dy)
@@ -80,11 +82,19 @@ def _sprites(rng, length: float, width: float, twist: float):
 				# the ply: diagonal ridges running along the leg, as plied yarn twists
 				along = s * np.hypot(dx, dy)
 				ridge = np.sin(2 * np.pi * (along / (1.15 * leg) + side * 0.45 * ey / leg) + phase + side)
-				body = body * (1 + 0.16 * twist * ridge)
+				# fine fibres: streaks along the strand at every few pixels across it, drifting slowly along it
+				coord = np.clip(ey / leg * 0.5 + 0.5, 0, 1) * 18 + along / (3.0 * leg) + side * 3
+				tab = streaks[(side + 1) // 2]
+				fib = np.interp(coord % 39.0, np.arange(40), np.append(tab[:39], tab[0]))
+				grain = rng.random(u.shape).astype(np.float32)
+				fib = 0.78 * fib + 0.22 * grain
+				body = body * (1 + 0.10 * twist * ridge) + leg * 0.07 * (fib - 0.5)
+				# a strand is darker where it turns away at its edge and where it tucks under the next one
+				colour = (0.70 + 0.60 * fib) * (0.30 + 0.70 * np.sqrt(1 - q * q) ** 0.8) * (1 + 0.14 * twist * ridge) * (0.80 + 0.30 * s)
 				mask = np.clip((leg - dist) + 0.5, 0, 1)
 				better = body > z
 				z = np.where(better, body, z)
-				t = np.where(better, 0.5 + 0.5 * ridge, t)
+				t = np.where(better, colour, t)
 				c = np.maximum(c, mask)
 			height[a, k], tone[a, k], cover[a, k] = z, t, c
 	return height, tone, cover, half
@@ -122,9 +132,21 @@ def render(canvas, chunk=0.5, fuzz=0.5, twist=0.6):
 	pitch = 2 * stroke / rows
 	pitch_px = pitch * px
 	depth = -d
+	# a small round part (a decimal point) is a pompom, not a ring of stitches
+	poms = []
+	labels, _ = nd.label(canvas.mask > 0.5)
+	for lab, sl in enumerate(nd.find_objects(labels), 1):
+		h_, w_ = sl[0].stop - sl[0].start, sl[1].stop - sl[1].start
+		comp = labels[sl] == lab
+		if max(h_, w_) < 0.30 * canvas.px and 0.6 < h_ / max(w_, 1) < 1.6 and comp.sum() > 0.6 * h_ * w_ and nd.binary_fill_holes(comp).sum() <= comp.sum() * 1.05:
+			poms.append(((sl[0].start + sl[0].stop) / 2 * k, (sl[1].start + sl[1].stop) / 2 * k, 0.5 * min(h_, w_) * k * 1.08))
+	if poms:
+		yy_, xx_ = np.mgrid[0:height, 0:width].astype(np.float32)
+		for cy, cx, radius in poms:
+			depth = np.where(np.hypot(yy_ - cy, xx_ - cx) < radius * 1.25, -1.0, depth)
 	levels = [(r + 0.5) * pitch for r in range((rows + 1) // 2)]
 	spots = _Spots(pitch_px * 1.6)
-	along = pitch_px * 0.92
+	along = pitch_px * 1.10
 	points = []
 	for level in levels:
 		ys, xs = np.nonzero(np.abs(depth - level) < 0.55 / px)
@@ -134,11 +156,12 @@ def render(canvas, chunk=0.5, fuzz=0.5, twist=0.6):
 		for i in np.lexsort((xs, ys)):
 			if spots.take(xs[i], ys[i], along):
 				points.append((ys[i], xs[i], level))
-	# a few extra stitches where a thin or odd part left a gap
-	gap = (depth > 0.15 * pitch) & ~(np.abs(depth[..., None] - np.array(levels)) < pitch * 0.6).any(-1)
-	ys, xs = np.nonzero(gap)
-	for i in rng.permutation(len(ys))[:int(len(ys) / max(along, 1) ** 2 * 3) + 1]:
-		if spots.take(xs[i], ys[i], along * 0.9):
+	# then every place the rows left bare (stroke ends, corners, thin parts) gets one, packed a little tighter
+	step = max(1, int(along / 5))
+	ys, xs = np.nonzero(depth[::step, ::step] > 0.12 * pitch)
+	ys, xs = ys * step, xs * step
+	for i in np.lexsort((xs, ys)):
+		if spots.take(xs[i], ys[i], along * 0.93):
 			points.append((ys[i], xs[i], depth[ys[i], xs[i]]))
 	points = np.array(points, np.float32).reshape(-1, 3)
 	n = len(points)
@@ -155,16 +178,16 @@ def render(canvas, chunk=0.5, fuzz=0.5, twist=0.6):
 	# the V points the same way on the whole number: down, or to the right where the stroke is level
 	flip = (ty < -0.2) | ((np.abs(ty) <= 0.2) & (tx < 0))
 	tx, ty = np.where(flip, -tx, tx), np.where(flip, -ty, ty)
-	angle = np.arctan2(ty, tx) + rng.normal(0, 0.07, n)
+	angle = np.arctan2(ty, tx) + rng.normal(0, 0.025, n)
 	ai = np.round(angle / (2 * np.pi) * _ANGLES).astype(int) % _ANGLES
 	variant = rng.integers(0, _VARIANTS, n)
 
 	# --- the depth buffer ---------------------------------------------------------------------------------------------------------------
-	length = pitch_px * 1.75
-	across = pitch_px * 1.30
+	length = pitch_px * 1.50
+	across = pitch_px * 1.18
 	sprite_h, sprite_t, sprite_c, half = _sprites(canvas.rng(22), length, across, twist)
 	z_buf = np.zeros((height, width), np.float32)
-	tone = np.full((height, width), 0.5, np.float32)
+	tone = np.ones((height, width), np.float32)
 	cover = np.zeros((height, width), np.float32)
 	shade = np.zeros((height, width), np.float32)        # each stitch a little its own value
 	leg_dir = np.zeros((height, width), np.float32)
@@ -176,9 +199,9 @@ def render(canvas, chunk=0.5, fuzz=0.5, twist=0.6):
 	mat_cover = smoothstep(0.010, -0.006, d)
 	z_buf[:] = np.where(mat_cover > 0, mat_z, 0)
 	cover[:] = mat_cover
-	shade[:] = -0.35 * mat_cover
+	shade[:] = -0.70 * mat_cover
 	value = np.exp(rng.normal(0, 0.10, n))
-	floor = rng.uniform(0.0, 0.25, n) * across
+	floor = rng.uniform(0.0, 0.12, n) * across
 	for i in range(n):
 		sh, st, sc = sprite_h[ai[i], variant[i]], sprite_t[ai[i], variant[i]], sprite_c[ai[i], variant[i]]
 		y0, x0 = iy[i] - half, ix[i] - half
@@ -195,6 +218,25 @@ def render(canvas, chunk=0.5, fuzz=0.5, twist=0.6):
 		shade[win] = np.where(wins, np.log(value[i]), shade[win])
 		cover[win] = np.maximum(cover[win], sc)
 
+	# --- pompoms -------------------------------------------------------------------------------------------------------------------------
+	for cy, cx, radius in poms:
+		r0, r1, c0, c1 = max(int(cy - radius * 1.6), 0), min(int(cy + radius * 1.6), height), max(int(cx - radius * 1.6), 0), min(int(cx + radius * 1.6), width)
+		yy_, xx_ = np.mgrid[r0:r1, c0:c1].astype(np.float32)
+		rr = np.hypot(yy_ - cy, xx_ - cx) / radius
+		theta = np.arctan2(yy_ - cy, xx_ - cx)
+		table = rng.random(90).astype(np.float32)
+		streak = np.interp((theta / (2 * np.pi) % 1) * 90, np.arange(91), np.append(table, table[0]))
+		fib = 0.65 * streak + 0.35 * rng.random(rr.shape).astype(np.float32)
+		cov = np.clip((1 - rr + 0.10 * (fib - 0.5)) * radius / 2.2 + 0.5, 0, 1)
+		dome = np.sqrt(np.clip(1 - rr * rr, 0, 1))
+		top = dome * radius * 0.85 + radius * 0.10 * (fib - 0.5) + across * 0.2
+		win = (slice(r0, r1), slice(c0, c1))
+		wins = (cov > 0.3) & (top > z_buf[win])
+		z_buf[win] = np.where(wins, top, z_buf[win])
+		tone[win] = np.where(wins, (0.62 + 0.75 * fib) * (0.55 + 0.45 * dome), tone[win])
+		shade[win] = np.where(wins, 0.0, shade[win])
+		cover[win] = np.maximum(cover[win], cov)
+
 	# --- light --------------------------------------------------------------------------------------------------------------------------
 	zs = nd.gaussian_filter(z_buf, 0.55 * k)
 	gy, gx = np.gradient(zs)
@@ -205,19 +247,21 @@ def render(canvas, chunk=0.5, fuzz=0.5, twist=0.6):
 	key = np.array(light.key, np.float32)
 	sky = np.array(light.ambient, np.float32)
 	night = 1 - light.level
-	strength = 1.9 * (1 - 0.6 * light.overcast) * (1 - 0.30 * night)
+	strength = 1.35 * (1 - 0.6 * light.overcast) * (1 - 0.30 * night)
 	ndl = normal @ toward
-	diffuse = np.clip((ndl + 0.30) / 1.30, 0, 1) ** 1.3
+	diffuse = np.clip((ndl + 0.55) / 1.55, 0, 1)
 	# between stitches and in the mat it is dark; wide blur minus the surface is the occlusion
 	wide = nd.gaussian_filter(z_buf, 0.030 * px)
-	occlusion = np.clip(1 - 2.2 * np.clip(wide - z_buf, 0, None) / (across * 0.5) , 0.22, 1)
+	occlusion = np.clip(1 - 3.4 * np.clip(wide - z_buf, 0, None) / (across * 0.5), 0.10, 1)
+	deep = np.clip(1 - 1.8 * np.clip(0.55 * across - z_buf, 0, None) / across, 0.35, 1)
+	occlusion = occlusion * deep
 	fill = (0.42 + 0.38 * light.overcast) * (0.7 + 0.3 * normal[..., 2]) + 0.06 * night
 	albedo = _linear(canvas.ink) * 0.92
-	albedo = albedo[None, None, :] * (1 + 0.20 * twist * (tone - 0.5) * 2)[..., None] * np.exp(shade)[..., None]
+	albedo = albedo[None, None, :] * tone[..., None] * np.exp(shade)[..., None]
 	colour = albedo * (key * (strength * diffuse)[..., None] + sky * fill[..., None]) * occlusion[..., None]
 	# fibres on the edges turned from the light catch the sky and glow a little
 	rim = np.clip(1 - normal[..., 2], 0, 1) ** 2
-	colour += albedo * sky * (rim * 0.35 * (0.6 + 0.4 * light.level))[..., None]
+	colour += albedo * (key * 0.25 + sky * 0.45) * (rim * (0.6 + 0.4 * light.level))[..., None]
 	if night > 0:
 		grey = colour @ np.array((0.3, 0.55, 0.15), np.float32)
 		colour = colour + (grey[..., None] * np.array((0.8, 1.0, 1.3), np.float32) - colour) * 0.20 * night
@@ -226,38 +270,48 @@ def render(canvas, chunk=0.5, fuzz=0.5, twist=0.6):
 	picture = np.concatenate((colour * cover[..., None], cover[..., None]), -1).astype(np.float32)
 
 	# --- stray fibres -------------------------------------------------------------------------------------------------------------------
-	count = int(fuzz * 0.00032 * cover.sum() / max(k, 1) * 2.4)
-	if count > 0:
-		inside = np.nonzero(cover > 0.6)
-		pick = rng.integers(0, len(inside[0]), count)
-		fy, fx = inside[0][pick].astype(np.float32), inside[1][pick].astype(np.float32)
-		# most start near the rim; they lean out of it
-		ex = nd.gaussian_filter(d, 0.01 * px)
-		oy, ox = np.gradient(ex)
-		out = _unit(np.stack((ox, oy), -1))
-		rimmed = smoothstep(-0.05, -0.005, d[fy.astype(int), fx.astype(int)])
-		heading = rng.uniform(0, 2 * np.pi, count)
-		hx = np.cos(heading) * (1 - rimmed) + out[fy.astype(int), fx.astype(int), 0] * rimmed
-		hy = np.sin(heading) * (1 - rimmed) + out[fy.astype(int), fx.astype(int), 1] * rimmed
-		flen = rng.uniform(0.012, 0.045, count) * px * (0.55 + 0.9 * rimmed)
-		bend = rng.normal(0, 1.1, count)
-		steps = 7
-		fibre = _linear(canvas.ink)
-		lit = key * strength * 0.5 + sky * 0.55
-		for s in range(steps):
-			t0, t1 = s / steps, (s + 1) / steps
-			a = np.arctan2(hy, hx) + bend * t0 * t0
-			py_ = fy + np.sin(a) * flen * t0
-			px_ = fx + np.cos(a) * flen * t0
+	seeds_y, seeds_x, seeds_h, seeds_len = [], [], [], []
+	grad_y, grad_x = np.gradient(nd.gaussian_filter(d, 0.01 * px))
+	norm = np.hypot(grad_x, grad_y) + 1e-9
+	rim_band = np.nonzero((cover > 0.5) & (d > -0.014))
+	wanted = int(fuzz * len(rim_band[0]) / max(px * 0.0045, 1.0))
+	if wanted > 0 and len(rim_band[0]):
+		pick = rng.integers(0, len(rim_band[0]), wanted)
+		py0, px0 = rim_band[0][pick], rim_band[1][pick]
+		seeds_y.append(py0.astype(np.float32)); seeds_x.append(px0.astype(np.float32))
+		seeds_h.append(np.arctan2(grad_y[py0, px0] / norm[py0, px0], grad_x[py0, px0] / norm[py0, px0]) + rng.normal(0, 0.7, wanted))
+		seeds_len.append(rng.uniform(0.02, 0.075, wanted) * px)
+	surface = np.nonzero(cover > 0.8)
+	wanted = int(fuzz * len(surface[0]) / max((px * 0.012) ** 2, 1.0))
+	if wanted > 0 and len(surface[0]):
+		pick = rng.integers(0, len(surface[0]), wanted)
+		seeds_y.append(surface[0][pick].astype(np.float32)); seeds_x.append(surface[1][pick].astype(np.float32))
+		seeds_h.append(rng.uniform(0, 2 * np.pi, wanted))
+		seeds_len.append(rng.uniform(0.012, 0.035, wanted) * px)
+	for cy, cx, radius in poms:
+		wanted = int(fuzz * 160) + 20
+		seeds_y.append((cy + np.sin(h_ := rng.uniform(0, 2 * np.pi, wanted)) * radius * rng.uniform(0.6, 1.0, wanted)).astype(np.float32))
+		seeds_x.append((cx + np.cos(h_) * radius * rng.uniform(0.6, 1.0, wanted)).astype(np.float32))
+		seeds_h.append(h_ + rng.normal(0, 0.35, wanted))
+		seeds_len.append(rng.uniform(0.02, 0.07, wanted) * px)
+	if seeds_y:
+		fy, fx = np.concatenate(seeds_y), np.concatenate(seeds_x)
+		head, flen = np.concatenate(seeds_h), np.concatenate(seeds_len)
+		count = len(fy)
+		curl = rng.normal(0, 0.55, count)
+		steps = 8
+		fibre = _linear(canvas.ink) * (key * strength * 0.40 + sky * 0.62) * 1.15
+		py_, px_ = fy.copy(), fx.copy()
+		for st in range(steps):
+			head = head + curl * 0.32
+			py_ = py_ + np.sin(head) * flen / steps
+			px_ = px_ + np.cos(head) * flen / steps
 			qy, qx = np.round(py_).astype(int), np.round(px_).astype(int)
 			ok = (qy >= 0) & (qy < height) & (qx >= 0) & (qx < width)
-			alpha = 0.55 * (1 - t0 * 0.6)
-			shade_f = 0.75 + 0.5 * rng.random(count)
-			layer = np.zeros((count, 4), np.float32)
-			layer[:, :3] = (fibre * lit * 0.95)[None] * shade_f[:, None] * alpha
-			layer[:, 3] = alpha
-			for i in np.nonzero(ok)[0]:
-				picture[qy[i], qx[i]] = layer[i] + picture[qy[i], qx[i]] * (1 - alpha)
+			alpha = 0.50 * (1 - st / steps * 0.75)
+			bright = (0.7 + 0.6 * rng.random(count)).astype(np.float32)[ok, None]
+			layer = np.concatenate((fibre[None] * bright * alpha, np.full((ok.sum(), 1), alpha, np.float32)), -1)
+			picture[qy[ok], qx[ok]] = layer + picture[qy[ok], qx[ok]] * (1 - alpha)
 		picture[..., :3] = np.minimum(picture[..., :3], picture[..., 3:])
 
 	out = picture.reshape(canvas.shape[0], k, canvas.shape[1], k, 4).mean((1, 3))
