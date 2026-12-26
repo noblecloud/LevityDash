@@ -1,0 +1,152 @@
+# The reading of the moment, large, with a line for each of the next hours below it.
+# Written by docs/design-references/showcase/inkkit.py; edit that and run build.py. Tile of 2 by 2 cells; the
+# size is only a shape: an instance takes whatever `geometry` it is given. Needs the `ink` theme (the tile-, ink-, cap- and rule- tokens).
+doc: The reading of the moment, large, with a line for each of the next hours below it
+props:
+  tone:
+    default: dark
+    doc: 'The side of the tile: dark (ink fill, paper drawing) or light (paper fill, ink drawing)'
+    type: text
+  accent:
+    default: $accent
+    doc: The one red-orange mark of the tile (now, or look here)
+    type: color
+  key:
+    default: environment.temperature.temperature
+    doc: The reading
+    type: key
+  label:
+    default: Outside
+    doc: The small word at the top of the tile
+    type: text
+  row_label:
+    default: Feels like
+    doc: The word of the small line
+    type: text
+  row_key:
+    default: environment.temperature.feelsLike
+    doc: The small reading
+    type: key
+  hours:
+    default: 24
+    doc: How many hours the lines show, one line each
+    type: number
+    min: 6
+    max: 48
+  lo:
+    default: 30
+    doc: The value the shortest line stands for
+    type: number
+  hi:
+    default: 90
+    doc: The value the longest line stands for
+    type: number
+template:
+  type: group
+  border:
+    enabled: true
+    radius: 12.54%
+    weight: 0
+    fill: $tile-${tone}
+    corners: squircle
+  items:
+  - type: text
+    text: $label
+    font: $display
+    weight: Medium
+    color: $cap-${tone}
+    alignment: CenterLeft
+    tracking: 0.01
+    format-hint: HEADING
+    matchingGroup:
+      group: global.detail
+      matchAll: true
+    geometry:
+      x: 8.036%
+      y: 7.143%
+      width: 83.929%
+      height: 4.688%
+  - type: realtime.text
+    key: $key
+    title: false
+    alignment: CenterLeft
+    margins: &id001
+      left: 0
+      right: 0
+      top: 0
+      bottom: 0
+    display:
+      unitPosition: Inline
+      precision: 0
+      format-hint: 000°
+      valueLabel:
+        color: $ink-${tone}
+        font: $display
+        weight: Medium
+        alignment: CenterLeft
+        margins: *id001
+        tracking: -0.035
+        matchingGroup:
+          group: global.lead
+          matchAll: true
+    geometry:
+      x: 8.036%
+      y: 15.179%
+      width: 83.929%
+      height: 23.214%
+  - type: text
+    text: $row_label
+    font: $display
+    weight: Medium
+    color: $cap-${tone}
+    alignment: CenterLeft
+    tracking: 0.01
+    format-hint: HEADING
+    matchingGroup:
+      group: global.detail
+      matchAll: true
+    geometry:
+      x: 8.036%
+      y: 42.857%
+      width: 52.036%
+      height: 4.688%
+  - type: realtime.text
+    key: $row_key
+    title: false
+    alignment: CenterRight
+    margins: *id001
+    display:
+      unitPosition: Inline
+      precision: 0
+      format-hint: 000°
+      valueLabel:
+        color: $ink-${tone}
+        font: $display
+        weight: Medium
+        alignment: CenterRight
+        margins: *id001
+        tracking: -0.035
+        matchingGroup:
+          group: global.detail
+          matchAll: true
+    geometry:
+      x: 45.804%
+      y: 42.857%
+      width: 46.161%
+      height: 4.688%
+  - type: marks
+    style: rules
+    color: $ink-${tone}
+    accent: $accent
+    track: $rule-${tone}
+    weight: 1.3px
+    animate: true
+    key: $key
+    hours: $hours
+    lo: $lo
+    hi: $hi
+    geometry:
+      x: 8.036%
+      y: 52.679%
+      width: 83.929%
+      height: 40.179%

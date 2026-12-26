@@ -1,0 +1,214 @@
+# A line of text for something nobody publishes a key for: a headline, a word under it and up to four items.
+# Written by docs/design-references/showcase/inkkit.py; edit that and run build.py. Tile of 2 by 2 cells; the
+# size is only a shape: an instance takes whatever `geometry` it is given. Needs the `ink` theme (the tile-, ink-, cap- and rule- tokens).
+doc: 'A line of text for something nobody publishes a key for: a headline, a word under it and up to four items'
+props:
+  tone:
+    default: dark
+    doc: 'The side of the tile: dark (ink fill, paper drawing) or light (paper fill, ink drawing)'
+    type: text
+  accent:
+    default: $accent
+    doc: The one red-orange mark of the tile (now, or look here)
+    type: color
+  label:
+    default: Today
+    doc: The small word at the top of the tile
+    type: text
+  headline:
+    default: '11:00'
+    doc: The large text
+    type: text
+  caption:
+    default: Dentist · in 2 h
+    doc: The word under it
+    type: text
+  item1:
+    default: ''
+    doc: Item 1 of the list
+    type: text
+  item2:
+    default: ''
+    doc: Item 2 of the list
+    type: text
+  item3:
+    default: ''
+    doc: Item 3 of the list
+    type: text
+  item4:
+    default: ''
+    doc: Item 4 of the list
+    type: text
+template:
+  type: group
+  border:
+    enabled: true
+    radius: 12.54%
+    weight: 0
+    fill: $tile-${tone}
+    corners: squircle
+  items:
+  - type: text
+    text: $label
+    font: $display
+    weight: Medium
+    color: $cap-${tone}
+    alignment: CenterLeft
+    tracking: 0.01
+    format-hint: HEADING
+    matchingGroup:
+      group: global.detail
+      matchAll: true
+    geometry:
+      x: 8.036%
+      y: 7.143%
+      width: 83.929%
+      height: 4.688%
+  - type: text
+    text: $headline
+    font: $display
+    weight: Medium
+    tracking: -0.035
+    color: $ink-${tone}
+    alignment: CenterLeft
+    format-hint: 00:00 am
+    matchingGroup:
+      group: global.room
+      matchAll: true
+    geometry:
+      x: 8.036%
+      y: 15.179%
+      width: 83.929%
+      height: 12.5%
+  - type: text
+    text: $caption
+    font: $display
+    weight: Medium
+    color: $cap-${tone}
+    alignment: CenterLeft
+    tracking: 0.01
+    format-hint: HEADING
+    matchingGroup:
+      group: global.detail
+      matchAll: true
+    geometry:
+      x: 8.036%
+      y: 31.25%
+      width: 83.929%
+      height: 4.688%
+  - type: text
+    text: $item1
+    font: $display
+    weight: Medium
+    color: $ink-${tone}
+    alignment: CenterLeft
+    format-hint: HEADING
+    matchingGroup:
+      group: global.detail
+      matchAll: true
+    geometry:
+      x: 16.071%
+      y: 44.643%
+      width: 75.893%
+      height: 4.688%
+  - type: text
+    text: ○
+    color: $cap-${tone}
+    font: $display
+    alignment: Center
+    format-hint: HEADING
+    matchingGroup:
+      group: global.detail
+      matchAll: true
+    geometry:
+      x: 8.036%
+      y: 44.643%
+      width: 5.357%
+      height: 4.688%
+  - type: text
+    text: $item2
+    font: $display
+    weight: Medium
+    color: $ink-${tone}
+    alignment: CenterLeft
+    format-hint: HEADING
+    matchingGroup:
+      group: global.detail
+      matchAll: true
+    geometry:
+      x: 16.071%
+      y: 55.804%
+      width: 75.893%
+      height: 4.688%
+  - type: text
+    text: ○
+    color: $cap-${tone}
+    font: $display
+    alignment: Center
+    format-hint: HEADING
+    matchingGroup:
+      group: global.detail
+      matchAll: true
+    geometry:
+      x: 8.036%
+      y: 55.804%
+      width: 5.357%
+      height: 4.688%
+  - type: text
+    text: $item3
+    font: $display
+    weight: Medium
+    color: $ink-${tone}
+    alignment: CenterLeft
+    format-hint: HEADING
+    matchingGroup:
+      group: global.detail
+      matchAll: true
+    geometry:
+      x: 16.071%
+      y: 66.964%
+      width: 75.893%
+      height: 4.688%
+  - type: text
+    text: ○
+    color: $cap-${tone}
+    font: $display
+    alignment: Center
+    format-hint: HEADING
+    matchingGroup:
+      group: global.detail
+      matchAll: true
+    geometry:
+      x: 8.036%
+      y: 66.964%
+      width: 5.357%
+      height: 4.688%
+  - type: text
+    text: $item4
+    font: $display
+    weight: Medium
+    color: $ink-${tone}
+    alignment: CenterLeft
+    format-hint: HEADING
+    matchingGroup:
+      group: global.detail
+      matchAll: true
+    geometry:
+      x: 16.071%
+      y: 78.125%
+      width: 75.893%
+      height: 4.688%
+  - type: text
+    text: ○
+    color: $cap-${tone}
+    font: $display
+    alignment: Center
+    format-hint: HEADING
+    matchingGroup:
+      group: global.detail
+      matchAll: true
+    geometry:
+      x: 8.036%
+      y: 78.125%
+      width: 5.357%
+      height: 4.688%

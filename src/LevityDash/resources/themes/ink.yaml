@@ -1,0 +1,53 @@
+# Three colours: ink, paper and one red-orange. The `Ink` template and the `ink-*` presets use it: tiles alternate
+# between ink and paper, so a tile asks for its side by name (`$tile-dark`, `$ink-light`) and the preset's `tone`
+# property picks which. Opt-in, like every theme.
+name: ink
+mode: light
+extends: default
+
+colors:
+  background: '#9b9993'
+  surface: '#f4f2ed'
+  sunk: '#e8e5de'
+  text: '#111110'
+  muted: '#55544f'
+  faint: '#6e6c66'
+  rule: '#d9d6cf'
+  accent: '#ff4a1c'
+  accent-text: '#d93a10'
+  on-accent: '#111110'
+  good: '#111110'
+  warn: '#ff4a1c'
+  bad: '#ff4a1c'
+  info: '#111110'
+  series-1: '#ff4a1c'
+  series-2: '#111110'
+  series-3: '#55544f'
+  series-4: '#111110'
+  series-5: '#ff4a1c'
+  series-6: '#55544f'
+  icon: '#8a8881'
+  # A tile is one of two sides. `tone: dark` takes the -dark names, `tone: light` the -light ones.
+  tile-dark: '#111110'
+  tile-light: '#f4f2ed'
+  ink-dark: '#f4f2ed'                          # the number and the drawing on a dark tile
+  ink-light: '#111110'
+  cap-dark: {color: '#f4f2ed', alpha: 0.55}    # the small word under it
+  cap-light: {color: '#111110', alpha: 0.55}
+  rule-dark: {color: '#f4f2ed', alpha: 0.18}   # the faint part of a drawing
+  rule-light: {color: '#111110', alpha: 0.16}
+  needle-glow: {color: '#111110', alpha: 0}
+  moon: '#f4f2ed'
+  moon-shade: '#3a3936'
+  moon-glow: {color: '#f4f2ed', alpha: 0}
+
+fonts:
+  display: Inter
+  mono: Inter
+  body: Inter
+
+scales:
+  temperature: {20°F: '#111110', 60°F: '#111110', 90°F: '#ff4a1c'}
+
+cards:
+  card: {enabled: true, radius: 26px, weight: 0, fill: $tile-light, corners: squircle}
