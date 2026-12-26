@@ -1,0 +1,40 @@
+# Ink, Slate: cool grey and cobalt. After dark.
+# Written by docs/design-references/showcase/inkthemes.py; edit that and run build.py.
+name: ink-slate-night
+variant: {of: ink, title: Slate}
+mode: dark
+extends: ink
+
+colors:
+  background: '#20242c'
+  surface: '#363d4a'
+  sunk: '#343a47'
+  text: '#eceff5'
+  muted: '#c3c6cd'
+  faint: '#afb2b9'
+  rule: '#4f5662'
+  accent: '#7b98ff'
+  accent-text: '#7b98ff'
+  on-accent: '#0d0f13'
+  good: '#eceff5'
+  warn: '#7b98ff'
+  bad: '#7b98ff'
+  info: '#eceff5'
+  series-1: '#7b98ff'
+  icon: '#a3a8b1'
+  tile-dark: '#0d0f13'
+  tile-light: '#363d4a'
+  ink-dark: '#eceff5'
+  ink-light: '#eceff5'
+  accent-dark: '#7b98ff'
+  accent-light: '#7b98ff'
+  cap-dark: {color: '#eceff5', alpha: 0.62}
+  cap-light: {color: '#eceff5', alpha: 0.62}
+  rule-dark: {color: '#eceff5', alpha: 0.2}
+  rule-light: {color: '#eceff5', alpha: 0.18}
+  moon: '#eceff5'
+  moon-shade: '#3a3c40'
+
+night:
+  theme: ink-slate-night
+  dim: 0

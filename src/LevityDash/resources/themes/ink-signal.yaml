@@ -1,0 +1,40 @@
+# Ink, Signal: the red-orange as the ground. The day side; a dashboard with `night: true` turns to the other half after dark.
+# Written by docs/design-references/showcase/inkthemes.py; edit that and run build.py.
+name: ink-signal
+variant: {of: ink, title: Signal}
+mode: light
+extends: ink
+
+colors:
+  background: '#ff4a1c'
+  surface: '#fff6ee'
+  sunk: '#f1e8e1'
+  text: '#14100e'
+  muted: '#3a1910'
+  faint: '#3a1910'
+  rule: '#ded6cf'
+  accent: '#ee3a0c'
+  accent-text: '#ee3a0c'
+  on-accent: '#14100e'
+  good: '#14100e'
+  warn: '#ee3a0c'
+  bad: '#ee3a0c'
+  info: '#14100e'
+  series-1: '#ee3a0c'
+  icon: '#726c68'
+  tile-dark: '#14100e'
+  tile-light: '#fff6ee'
+  ink-dark: '#fff6ee'
+  ink-light: '#14100e'
+  accent-dark: '#ff5a2c'
+  accent-light: '#ee3a0c'
+  cap-dark: {color: '#fff6ee', alpha: 0.62}
+  cap-light: {color: '#14100e', alpha: 0.62}
+  rule-dark: {color: '#fff6ee', alpha: 0.2}
+  rule-light: {color: '#14100e', alpha: 0.18}
+  moon: '#fff6ee'
+  moon-shade: '#433e3b'
+
+night:
+  theme: ink-signal-night
+  dim: 0

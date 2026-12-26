@@ -1,6 +1,6 @@
 # Ink tiles
 
-The `ink` theme and the `ink-*` presets make a dashboard of tiles in three colours only: ink (`#111110`), paper (`#f4f2ed`) and one red-orange accent. Tiles alternate dark and light, in squircle, pill and circle shapes, and the drawing is the data: fine lines, dots and ticks, one number in medium weight, one small muted word.
+The `ink` theme and the `ink-*` presets make a dashboard of tiles in three colours only: ink (`#111110`), paper (`#f4f2ed`) and one red-orange accent (or another of the [colour ways](#colour-ways)). Tiles alternate dark and light, in squircle, pill and circle shapes, and the drawing is the data: fine lines, dots and ticks, one number in medium weight, one small muted word.
 
 ![The Ink dashboard](../../design-references/showcase/ink.png)
 
@@ -42,10 +42,30 @@ Swap it for a round battery dial of the same sensor, or point it at another room
 
 `ink-clock`, `ink-outside`, `ink-rain`, `ink-daylight`, `ink-hero`, `ink-hero-wide`, `ink-ring`, `ink-humidity`, `ink-room`, `ink-week`, `ink-pill`, `ink-strip`, `ink-bars`, `ink-dial`, `ink-moon`, `ink-state`, `ink-note`. Every one has `tone` and `accent`; the others are listed in the file's `props:` with a note each. A tile is drawn for a size in cells but takes whatever `geometry` it is given, so a tile keeps its shape if you give it a shape that fits.
 
-Gauge-style circles use `realtime.gauge` ticks. The line, dot, hair, wave, tick and range drawings use the `marks` display (`style: rules | dots | hairs | waves | ticks | ranges`); a build without `marks` leaves those spaces as an outline.
+Every drawing is the `marks` display (`style: rules | dots | hairs | waves | ticks | ranges | ring | compass | line | bars | moon`), which you can also use on its own. `line` and `bars` take `hours` and `offset`: `hours: 24, offset: -24` is the day that has gone, and the accent marks now.
 
 Edit `docs/design-references/showcase/inkkit.py` (the presets), `ink.py` and `inkwidgets.py` (the dashboards) and run `build.py`; the files are generated.
 
-## Colour variants
+## Colour ways
 
-A variant is a theme that extends `ink` and changes only the ground and the one accent; the tiles stay ink and paper. Shipped: `ink-sand`, `ink-slate`, `ink-moss` and `ink-night`. Pick one under Dashboard > Theme > ink, or write `theme: ink-slate` at the root of the dashboard. To add your own, copy `resources/themes/ink-slate.yaml` (or put it in `<config>/themes/`), rename it `ink-<name>`, give it a `title` under `variant:` and change `background`, `accent` and `accent-text`. A dark ground also needs `muted` and `faint` set light (see `ink-night.yaml`), because the palette check measures them against the ground.
+Thirteen, each with its own ground, its own two tiles and one accent. Pick one under Dashboard > Theme > ink, or write `theme: ink-cobalt` at the root of the dashboard. The templates say `night: true`, so after dark each turns to its own dark half; for the dark half alone, add `-night` to the name.
+
+![The colour ways](../../design-references/showcase/ink-colours.png)
+
+| Colour way | Theme | By day | After dark |
+|---|---|---|---|
+| Grey | `ink` | grey, with ink and paper tiles | near black |
+| Sand | `ink-sand` | warm sand, burnt orange | brown |
+| Slate | `ink-slate` | cool grey, cobalt | blue-grey |
+| Moss | `ink-moss` | olive, leaf green | dark olive |
+| Signal | `ink-signal` | the red-orange itself | deep brick |
+| Butter | `ink-butter` | egg yellow, tomato | dark ochre |
+| Cobalt | `ink-cobalt` | bright blue, yellow | navy |
+| Pine | `ink-pine` | bottle green, cream, amber | dark green |
+| Lagoon | `ink-lagoon` | sea green, coral | deep teal |
+| Rose | `ink-rose` | pink, oxblood | wine |
+| Lilac | `ink-lilac` | lilac, aubergine, peach | violet |
+| Dawn | `ink-dawn` | a sky from peach to violet | indigo to ember |
+| Polar | `ink-polar` | ice blue to white | aurora green |
+
+To make your own, copy `resources/themes/ink-cobalt.yaml` to `<config>/themes/`, rename it, give it a `title` under `variant:` and change the colours. `tile-dark` and `tile-light` are the two tiles, `ink-` and `cap-` the writing on each, and `accent-dark` and `accent-light` the mark on each (yellow shows on navy but not on paper). `scales: {backdrop: {0: '#ffc08a', 1: '#a995dc'}}` makes the ground a gradient. The shipped ones are written by `docs/design-references/showcase/inkthemes.py`, one row each.

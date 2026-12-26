@@ -1,12 +1,12 @@
 """`type: marks`: a reading drawn as fine lines and dots, so the drawing is the data.
 
-Six styles, each a small picture of one thing. All are drawn with one hairline weight, round caps, and a single
+Eleven styles, each a small picture of one thing. All are drawn with one hairline weight, round caps, and a single
 accent that marks "now" or "look here" at most once. Every size is a share of the item's own rectangle, so a mark
 reads the same on a phone, a wall panel and a 5K render; only the hairline weight is a stroke width.
 
 ```yaml
 - type: marks
-  style: rules                   # rules | dots | hairs | waves | ticks | ranges
+  style: rules                   # rules | dots | hairs | waves | ticks | ranges | ring | compass | line | bars | moon
   key: environment.temperature.temperature
   color: $text                   # the ink
   accent: $accent                # now / look here
@@ -27,14 +27,24 @@ reads the same on a phone, a wall panel and a 5K render; only the hairline weigh
 - `ticks`: a scale `lo` to `hi` with a tick every `step` (1); ticks inside `band: [a, b]` are taller, the value
   of `key` is one long accent tick, and the ends are labelled.
 - `ranges`: `days` (7) columns. Each is a hairline from `low` to `high` (keys; day `N` is `at(key, Nd)`), a filled
-  dot at the top and a hollow one at the bottom, the numbers above and below, today in the accent and, from the
-  `rain` key, up to five small dots underneath (the week's wettest day fills all five unless `rain-max` says).
+  dot at the top and a hollow one at the bottom, the numbers above and below, today's line in the accent and, from the
+  `rain` key, a row of up to five small dots underneath (the week's wettest day fills all five unless `rain-max` says).
+
+- `ring`: `rows` (60) ticks round a circle from the top, lit up to `key` between `lo` and `hi` (0 to 100); the last lit
+  tick is the accent.
+- `compass`: the same circle for a bearing in `key`: longer ticks every 45 degrees, the accent where it points.
+- `line`: `key` as one smooth line over `hours` (24), starting `offset` hours from now (-24 is the day that has gone);
+  a dotted rule marks the level it is at now and the accent dot rides the line at now.
+- `bars`: the same window as `rows` round bars (default one an hour), each the mean of its share of the hours; the bar
+  that holds now is the accent.
+- `moon`: tonight's moon as a halftone: big dots where the sun reaches, pinpricks where it does not. Needs no key.
 
 A value that is missing leaves its place empty; nothing is invented, and nothing raises.
 """
 import math
 import time
-from datetime import datetime, timedelta
+from bisect import bisect_right
+from datetime import datetime, timedelta, timezone
 from typing import Any, Optional, Sequence
 
 from PySide6.QtCore import QEasingCurve, QPointF, QRectF, Qt, QTimer, QVariantAnimation
@@ -54,9 +64,11 @@ __all__ = ['Marks', 'STYLES']
 
 log = LevityPluginLog.getChild('Marks')
 
-STYLES = ('rules', 'dots', 'hairs', 'waves', 'ticks', 'ranges')
+STYLES = ('rules', 'dots', 'hairs', 'waves', 'ticks', 'ranges', 'ring', 'compass', 'line', 'bars', 'moon')
 #: Styles that move when `animate` is on, and so keep a frame timer.
 _MOVING = {'dots', 'hairs', 'waves'}
+#: Styles that read a whole series, not single values.
+_SERIES = {'line', 'bars'}
 
 
 # Section: values
@@ -224,13 +236,13 @@ class Ink:
 		self.p.drawEllipse(QPointF(x, y), r * (1 + 1.1 * self.pulse), r * (1 + 1.1 * self.pulse))
 
 	def text_(self, s: str, x: float, y: float, px: float, color: QColor, anchor: str = 'c', medium: bool = False):
-		"""A caption with its baseline at `y`, anchored `l`, `c` or `r` at `x`. Medium weight for numbers."""
+		"""A caption with its baseline at `y`, anchored `l`, `c` or `r` at `x`. `medium` is a number: set tighter."""
 		if px < 4:
 			return
 		font = QFont(self.family)
 		font.setPixelSize(max(1, round(px)))
-		font.setWeight(QFont.Weight.Medium if medium else QFont.Weight.Normal)
-		font.setLetterSpacing(QFont.SpacingType.AbsoluteSpacing, -0.035 * px)
+		font.setWeight(QFont.Weight.Medium)
+		font.setLetterSpacing(QFont.SpacingType.AbsoluteSpacing, (-0.035 if medium else 0.005) * px)
 		metrics = QFontMetricsF(font)
 		width = metrics.horizontalAdvance(s)
 		left = x - (width if anchor == 'r' else width / 2 if anchor == 'c' else 0)
@@ -284,7 +296,7 @@ def drawRules(ink: Ink, values: Sequence[Optional[float]], lo: Optional[float] =
 	if ink.labels:
 		muted = ink.dim(0.55)
 		xr = r.right() - pad
-		ink.text_('+0', xr, top + fs * 0.35, fs, muted, 'r')
+		ink.text_('now', xr, top + fs * 0.35, fs, muted, 'r')
 		ink.text_(f'+{hours} h', xr, bottom + fs * 0.35, fs, muted, 'r')
 
 
@@ -423,27 +435,26 @@ def drawTicks(ink: Ink, value: Optional[float], lo: float, hi: float, band: Opti
 	r, pad = ink.rect, ink.pad
 	if hi <= lo:
 		return
-	s = min(r.height() * 0.8, r.width() * 0.6)
-	fs = min(r.height() * 0.19, r.width() * 0.13)
+	fs = min(r.height() * 0.17, r.width() * 0.12)
 	x0, x1 = r.left() + pad, r.right() - pad
-	cy = r.center().y() - (fs * 0.6 if ink.labels else 0)
+	tall = (r.height() - 2 * pad - (fs * 1.7 if ink.labels else 0)) / 2   # half the accent tick
+	cy = r.top() + pad + tall
 	count = int(round((hi - lo) / step))
 	every = max(1, math.ceil(count / 90))
 	for i in range(0, count + 1, every):
 		v = lo + i * step
 		x = x0 + (x1 - x0) * (v - lo) / (hi - lo)
 		inside = band is not None and band[0] <= v <= band[1]
-		major = abs(v - round(v)) < 1e-9
-		half = s * (0.10 if inside else 0.068 if major else 0.04) * stagger(ink.grow, i, count + 1)
+		half = tall * (0.62 if inside else 0.3) * stagger(ink.grow, i, count + 1)
 		ink.line(x, cy - half, x, cy + half, ink.dim(1.0) if inside else ink.empty(0.38), ink.weight * 0.85)
 	if value is not None:
 		x = x0 + (x1 - x0) * (max(lo, min(hi, value)) - lo) / (hi - lo)
-		half = s * 0.18 * ink.grow
+		half = tall * ink.grow
 		ink.line(x, cy - half, x, cy + half, ink.accent, ink.weight * 1.85)
 	if ink.labels:
-		y = cy + s * 0.3 + fs * 0.4
-		ink.text_(f'{lo:g}', x0, y, fs, ink.dim(0.55), 'c')
-		ink.text_(f'{hi:g}', x1, y, fs, ink.dim(0.55), 'c')
+		y = r.bottom() - pad
+		ink.text_(f'{lo:g}', x0, y, fs, ink.dim(0.55), 'l')
+		ink.text_(f'{hi:g}', x1, y, fs, ink.dim(0.55), 'r')
 
 
 def drawRanges(ink: Ink, highs: Sequence[Optional[float]], lows: Sequence[Optional[float]], rain: Sequence[Optional[float]] = (),
@@ -467,14 +478,13 @@ def drawRanges(ink: Ink, highs: Sequence[Optional[float]], lows: Sequence[Option
 	inner = r.height() - 2 * pad
 	fs = min(colW * 0.30, inner * 0.085)
 	big, small = fs * 1.55, fs * 1.25
-	rs = min(colW * 0.26, inner * 0.06)
-	rainH = rs * 4 + rs if ink.labels or any(v is not None for v in rain) else 0.0
+	rs = min(colW * 0.11, inner * 0.06)
+	rainH = rs + fs * 0.9 if any(v is not None for v in rain) else 0.0
 	dayY = r.top() + pad + fs
-	dotR_ = max(min(colW * 0.11, inner * 0.04), ink.weight * 1.3)
-	a = dayY + big * 1.7 + dotR_ * 1.0
-	b = r.bottom() - pad - rainH - small * 1.8 - dotR_
+	dotR = max(min(colW * 0.11, inner * 0.034), ink.weight * 1.3)
+	a = dayY + big * 1.55 + dotR
+	b = r.bottom() - pad - rainH - small * 1.35 - dotR
 	b = max(b, a + inner * 0.1)
-	dotR = max(min(colW * 0.11, inner * 0.04), ink.weight * 1.3)
 	m = lambda v: b - (b - a) * (max(lo, min(hi, v)) - lo) / span
 	rainTop = max([v for v in rain if v is not None] or [0.0])
 	scale = rainMax if rainMax else rainTop
@@ -489,11 +499,11 @@ def drawRanges(ink: Ink, highs: Sequence[Optional[float]], lows: Sequence[Option
 		if high is not None and low is not None:
 			top = m(high)
 			bottom = m(low)
-			ink.line(x(i), bottom, x(i), bottom + (top - bottom) * g, color, ink.weight)
+			ink.line(x(i), bottom - dotR, x(i), bottom - dotR + (top - bottom + dotR) * g, color, ink.weight)
 			ink.dot(x(i), top, dotR, color)
 			ink.ring(x(i), bottom, dotR, color, ink.weight)
-			ink.text_(f'{high:.0f}{suffix}', x(i), top - dotR - big * 0.32, big, color, 'c', medium=True)
-			ink.text_(f'{low:.0f}{suffix}', x(i), bottom + dotR + small * 1.2, small, ink.dim(0.55) if not today else ink.accent, 'c')
+			ink.text_(f'{high:.0f}{suffix}', x(i) + big * 0.1, top - dotR - big * 0.32, big, ink.text, 'c', medium=True)
+			ink.text_(f'{low:.0f}{suffix}', x(i) + small * 0.1, bottom + dotR + small * 1.2, small, ink.dim(0.55), 'c')
 		else:
 			ink.dot(x(i), (a + b) / 2, dotR * 0.5, ink.empty(0.3))
 		if rainH:
@@ -502,11 +512,173 @@ def drawRanges(ink: Ink, highs: Sequence[Optional[float]], lows: Sequence[Option
 			if rv is not None and rv > 0 and scale:
 				lit = max(1, min(5, round(rv / scale * 5)))
 			for k in range(5):
-				y = r.bottom() - pad - rs * k
+				at, y = x(i) + (k - 2) * rs, r.bottom() - pad - rs * 0.4
 				if k < lit:
-					ink.dot(x(i), y, rs * 0.4, ink.accent if today and k == lit - 1 else ink.dim(1.0))
+					ink.dot(at, y, rs * 0.36, ink.dim(1.0))
 				else:
-					ink.dot(x(i), y, rs * 0.16, ink.empty(0.28))
+					ink.dot(at, y, rs * 0.14, ink.empty(0.28))
+
+
+def _spoke(cx: float, cy: float, angle: float, inner: float, outer: float) -> tuple:
+	"""The two ends of a tick on a circle; `angle` in degrees, clockwise from the top."""
+	a = math.radians(angle)
+	return cx + math.sin(a) * inner, cy - math.cos(a) * inner, cx + math.sin(a) * outer, cy - math.cos(a) * outer
+
+
+def drawRing(ink: Ink, value: Optional[float], lo: float = 0.0, hi: float = 100.0, count: int = 60):
+	"""Ticks round a circle from the top, lit up to the value; the last lit one is the accent."""
+	c = ink.rect.center()
+	outer = min(ink.rect.width(), ink.rect.height()) / 2 - ink.weight
+	length = outer * 0.13
+	lit = 0
+	if value is not None and hi != lo:
+		share = max(0.0, min(1.0, (value - lo) / (hi - lo)))
+		lit = round(share * count * ink.grow)
+		if share > 0:
+			lit = max(lit, 1)
+	for i in range(count):
+		head, on = i == lit - 1, i < lit
+		inner = outer - length * (1.0 if on else 0.62)
+		color = ink.accent if head else ink.dim(1.0) if on else ink.empty(0.3)
+		ink.line(*_spoke(c.x(), c.y(), 360 * i / count, inner, outer), color, ink.weight * (1.9 if head else 1.25 if on else 0.85))
+
+
+def drawCompass(ink: Ink, bearing: Optional[float]):
+	"""A circle of ticks, longer at the eight points, the accent where `bearing` points."""
+	c = ink.rect.center()
+	outer = min(ink.rect.width(), ink.rect.height()) / 2 - ink.weight
+	for angle in range(0, 360, 5):
+		point = angle % 45 == 0
+		inner = outer - outer * (0.13 if point else 0.07)
+		ink.line(*_spoke(c.x(), c.y(), angle, inner, outer), ink.dim(1.0) if point else ink.empty(0.38), ink.weight * (1.25 if point else 0.85))
+	if bearing is not None:
+		x1, y1, x2, y2 = _spoke(c.x(), c.y(), bearing, outer * 0.78, outer)
+		ink.line(x1, y1, x2, y2, ink.accent, ink.weight * 2.4)
+
+
+def sample(times: Sequence[float], values: Sequence[float], at: float, reach: float = 2 * 3600) -> Optional[float]:
+	"""The series at one moment, between the samples round it; None past `reach` seconds from the nearest."""
+	i = bisect_right(times, at)
+	before = (times[i - 1], values[i - 1]) if i else None
+	after = (times[i], values[i]) if i < len(times) else None
+	if before and after:
+		if min(at - before[0], after[0] - at) > reach:
+			return None
+		t = (at - before[0]) / ((after[0] - before[0]) or 1)
+		return before[1] + (after[1] - before[1]) * t
+	near = before or after
+	return near[1] if near is not None and abs(at - near[0]) <= reach else None
+
+
+def smooth(points: Sequence[QPointF]) -> QPainterPath:
+	"""A curve through the points that never swings past them (monotone cubic, as in Fritsch and Carlson)."""
+	path = QPainterPath(points[0])
+	n = len(points)
+	if n < 3:
+		for p in points[1:]:
+			path.lineTo(p)
+		return path
+	dx = [points[i + 1].x() - points[i].x() for i in range(n - 1)]
+	slope = [(points[i + 1].y() - points[i].y()) / (dx[i] or 1e-9) for i in range(n - 1)]
+	m = [slope[0]] + [0.0 if slope[i - 1] * slope[i] <= 0 else 2 * slope[i - 1] * slope[i] / (slope[i - 1] + slope[i]) for i in range(1, n - 1)] + [slope[-1]]
+	for i in range(n - 1):
+		a, b, third = points[i], points[i + 1], dx[i] / 3
+		path.cubicTo(QPointF(a.x() + third, a.y() + m[i] * third), QPointF(b.x() - third, b.y() - m[i + 1] * third), b)
+	return path
+
+
+def drawLine(ink: Ink, values: Sequence[Optional[float]], nowAt: Optional[float] = 0.0, lo: Optional[float] = None, hi: Optional[float] = None):
+	"""Evenly spaced values as one smooth line. `nowAt` is where now is, 0 (the left end) to 1 (the right)."""
+	r = ink.rect
+	dot = max(ink.weight * 2.6, min(r.width(), r.height()) * 0.045)
+	have = [v for v in values if v is not None]
+	x0, x1, y0, y1 = r.left() + dot, r.right() - dot, r.top() + dot, r.bottom() - dot
+	if not have:
+		ink.line(x0, (y0 + y1) / 2, x1, (y0 + y1) / 2, ink.empty(0.28))
+		return
+	low, high = min(have) if lo is None else lo, max(have) if hi is None else hi
+	flat = high - low < 1e-9
+	n = len(values)
+	y = lambda v: (y0 + y1) / 2 if flat else y1 - (y1 - y0) * max(0.0, min(1.0, (v - low) / (high - low)))
+	x = lambda i: x0 + (x1 - x0) * i / max(n - 1, 1)
+	here = None
+	if nowAt is not None and 0 <= nowAt <= 1:
+		i = nowAt * (n - 1)
+		a, b = values[int(i)], values[min(int(i) + 1, n - 1)]
+		v = a if b is None else b if a is None else a + (b - a) * (i - int(i))
+		if v is not None:
+			here = QPointF(x(i), y(v))
+	if here is not None:
+		pen = ink.pen(ink.empty(0.45), ink.weight * 0.85)
+		pen.setDashPattern([0.01, 4.6])
+		ink.p.setPen(pen)
+		ink.p.drawLine(QPointF(x0, here.y()), QPointF(x1, here.y()))
+	ink.p.save()
+	ink.p.setClipRect(QRectF(r.left(), r.top(), r.width() * ink.grow, r.height()), Qt.ClipOperation.IntersectClip)
+	ink.p.setBrush(Qt.BrushStyle.NoBrush)
+	ink.p.setPen(ink.pen(ink.dim(1.0), ink.weight * 1.25))
+	run: list = []
+	for i, v in enumerate([*values, None]):
+		if v is not None:
+			run.append(QPointF(x(i), y(v)))
+		elif run:
+			ink.p.drawPath(smooth(run))
+			run = []
+	ink.p.restore()
+	if here is not None:
+		ink.dot(here.x(), here.y(), dot, ink.accent)
+
+
+def drawBars(ink: Ink, values: Sequence[Optional[float]], nowIndex: Optional[int] = 0, lo: Optional[float] = None, hi: Optional[float] = None):
+	"""Round bars from one ground, the one that holds now in the accent. A bar of nothing is a dot."""
+	r = ink.rect
+	n = len(values)
+	have = [v for v in values if v is not None]
+	low = (min(0.0, min(have)) if have else 0.0) if lo is None else lo
+	high = (max(have) if have else 1.0) if hi is None else hi
+	span = (high - low) or 1.0
+	step = r.width() / n
+	w = min(step * 0.5, r.height() * 0.16)
+	base, room = r.bottom() - w / 2, r.height() - w
+	for i, v in enumerate(values):
+		x = r.left() + step * (i + 0.5)
+		if v is None:
+			ink.dot(x, base, w * 0.18, ink.empty(0.3))
+			continue
+		share = max(0.0, min(1.0, (v - low) / span)) * stagger(ink.grow, i, n)
+		color = ink.accent if i == nowIndex else ink.dim(1.0)
+		if share * room < w * 0.2:
+			ink.dot(x, base, w * 0.3, color if i == nowIndex else ink.empty(0.4))
+		else:
+			ink.line(x, base, x, base - room * share, color, w)
+
+
+def moonAge() -> float:
+	"""How far through its month the moon is now: 0 new, 0.5 full."""
+	import ephem
+	at = ephem.Date(localNow().astimezone(timezone.utc).replace(tzinfo=None))
+	last, following = ephem.previous_new_moon(at), ephem.next_new_moon(at)
+	return float((at - last) / (following - last))
+
+
+def drawMoon(ink: Ink, age: float, rows: int = 15):
+	"""A halftone moon: each dot is as big as the light that reaches that place on the ball."""
+	c = ink.rect.center()
+	radius = min(ink.rect.width(), ink.rect.height()) / 2
+	pitch = 2 * radius / rows
+	phase = 2 * math.pi * age
+	sx, sz = math.sin(phase), -math.cos(phase)   # where the sun stands: right of the moon while it waxes, behind us when full
+	row = pitch * math.sqrt(3) / 2
+	reach = int(radius / row) + 1
+	for j in range(-reach, reach + 1):
+		for i in range(-rows, rows + 1):
+			x, y = (i + (0.5 if j % 2 else 0)) * pitch, j * row
+			d = math.hypot(x, y) / radius
+			if d > 0.97:
+				continue
+			light = max(0.0, x / radius * sx + math.sqrt(1 - d * d) * sz)
+			size = pitch * 0.5 * (0.2 + 0.8 * math.sqrt(light)) if light > 0.02 else pitch * 0.09
+			ink.dot(c.x() + x, c.y() + y, size * (0.3 + 0.7 * ink.grow), ink.dim(1.0) if light > 0.02 else ink.empty(0.4))
 
 
 # Section: the item
@@ -520,6 +692,11 @@ class _Owner(Panel):
 
 
 _Owner.__name__ = 'Marks'
+
+
+#: What each setting holds, for the ones that are not a number.
+RETURNS = {'style': str, 'key': str, 'high': str, 'low': str, 'rain': str, 'sunrise': str, 'sunset': str, 'color': str, 'accent': str, 'track': str,
+           'suffix': str, 'labels': bool, 'animate': bool, 'band': list, 'hours': int, 'rows': int, 'days': int}
 
 
 def _setting(name: str, default, decode, key: Optional[str] = None, allowNone: bool = False, after=_refresh):
@@ -539,7 +716,7 @@ def _setting(name: str, default, decode, key: Optional[str] = None, allowNone: b
 
 	for function in (fget, fset, fdecode):
 		function.__name__ = name
-	fget.__annotations__ = {'return': object}
+	fget.__annotations__ = {'return': RETURNS.get(name, float)}   # a save asks whether the default is one of these
 	prop = StateProperty(fget, owner=_Owner, key=key or name, default=default, allowNone=allowNone, after=after)
 	return prop.setter(fset).decode(fdecode)
 
@@ -573,6 +750,9 @@ class Marks(Panel, tag='marks'):
 		self._band = None
 		self._step = 1.0
 		self._suffix = '°'
+		self._offset = 0.0
+		self._feed = None             # the series behind `line` and `bars`
+		self._feedText = None
 		self._rainMax = None
 		self._sources: dict = {}      # name -> (source, text)
 		self._values: dict = {}       # name -> the last value the source gave
@@ -611,8 +791,9 @@ class Marks(Panel, tag='marks'):
 	weight = _setting('weight', 1.3, _size, after=lambda self: self.update())
 	labels = _setting('labels', True, _flag, after=lambda self: self.update())
 	animate = _setting('animate', False, _flag)
-	hours = _setting('hours', None, lambda v: None if v is None else _count('hours', 2, 48)(v), allowNone=True)
-	rows = _setting('rows', None, lambda v: None if v is None else _count('rows', 2, 40)(v), allowNone=True, after=lambda self: self.update())
+	hours = _setting('hours', None, lambda v: None if v is None else _count('hours', 2, 384)(v), allowNone=True)
+	offset = _setting('offset', 0.0, float, after=lambda self: self.update())
+	rows = _setting('rows', None, lambda v: None if v is None else _count('rows', 2, 120)(v), allowNone=True, after=lambda self: self.update())
 	days = _setting('days', 7, _count('days', 2, 14))
 	max = _setting('max', None, _optionalNumber, allowNone=True, after=lambda self: self.update())
 	lo = _setting('lo', None, _optionalNumber, allowNone=True, after=lambda self: self.update())
@@ -628,11 +809,11 @@ class Marks(Panel, tag='marks'):
 		"""The expression each name reads: one source per value the picture needs."""
 		match self._style:
 			case 'rules' | 'dots' if self._key:
-				n = self._hours or (24 if self._style == 'rules' else 12)
+				n = min(self._hours or (24 if self._style == 'rules' else 12), 48)
 				return {i: (self._key if i == 0 else f'at({self._key}, {i}h)') for i in range(n)}
 			case 'hairs':
 				return {name: text for name, text in (('rise', self._sunrise), ('set', self._sunset)) if text}
-			case 'waves' | 'ticks' if self._key:
+			case 'waves' | 'ticks' | 'ring' | 'compass' if self._key:
 				return {'v': self._key}
 			case 'ranges':
 				out = {}
@@ -664,6 +845,53 @@ class Marks(Panel, tag='marks'):
 			if current is not Unset and current is not None:
 				self._values[name] = current
 
+	def _connectSeries(self):
+		"""Follow the whole series of `key` while the style draws one; let go of it otherwise."""
+		text = self._key if self._style in _SERIES else None
+		if text == self._feedText:
+			return
+		if self._feed is not None:
+			self._feed.close()
+		self._feed, self._feedText = None, text
+		if text is None:
+			return
+		from LevityDash.lib.ui.frontends.PySide.Modules.Displays.polar.feed import openFeed
+		try:
+			self._feed = openFeed(text, self.update)
+		except Exception as error:  # noqa: BLE001 - a bad key must not abort the dashboard load
+			log.warning(f'marks {self._style} {text!r}: {error!r}; it stays empty')
+
+	def _window(self, moments: Sequence[float]) -> list:
+		"""The series at each of `moments` (hours from now)."""
+		series = getattr(self._feed, 'series', None)
+		if series is None or not len(series):
+			return [None] * len(moments)
+		raw = series.raw if series.raw is not None else series.values   # the measurement, so a percentage reads as 0 to 100
+		pairs = [(t.timestamp(), v) for t, v in ((t, number(v)) for t, v in zip(series.times, raw)) if v is not None]
+		pairs.sort()
+		times, values = [t for t, _ in pairs], [v for _, v in pairs]
+		now = localNow().timestamp()
+		return [sample(times, values, now + h * 3600) for h in moments]
+
+	def _lineValues(self) -> tuple[list, Optional[float]]:
+		hours = self._hours or 24
+		n = min(max(hours, 12), 96)
+		at = -self._offset / hours
+		return self._window([self._offset + hours * i / n for i in range(n + 1)]), at if -1e-6 <= at <= 1 + 1e-6 else None
+
+	def _barValues(self) -> tuple[list, Optional[int]]:
+		"""Each bar is the mean of four looks at its share of the window; now belongs to the bar it falls in."""
+		hours = self._hours or 24
+		n = self._rows or min(hours, 48)
+		width = hours / n
+		looks = self._window([self._offset + width * (i + (k + 0.5) / 4) for i in range(n) for k in range(4)])
+		out = []
+		for i in range(n):
+			have = [v for v in looks[4 * i:4 * i + 4] if v is not None]
+			out.append(sum(have) / len(have) if have else None)
+		at = -self._offset / width
+		return out, min(int(at + 1e-6), n - 1) if -1e-6 <= at <= n + 1e-6 else None
+
 	def _drop(self, name):
 		source, _ = self._sources.pop(name)
 		self._values.pop(name, None)
@@ -684,6 +912,7 @@ class Marks(Panel, tag='marks'):
 		if not getattr(self, '_ready', False):
 			return
 		self._connect()
+		self._connectSeries()
 		self._syncFrames()
 		if self._animate:
 			self._startGrow()
@@ -737,6 +966,9 @@ class Marks(Panel, tag='marks'):
 			self._growAnimation.stop()
 		for name in list(self._sources):
 			self._drop(name)
+		if self._feed is not None:
+			self._feed.close()
+			self._feed = self._feedText = None
 
 	def delete(self):
 		self.release()
@@ -772,10 +1004,10 @@ class Marks(Panel, tag='marks'):
 		ink = self._ink(painter, rect)
 		match self._style:
 			case 'rules':
-				n = self._hours or 24
+				n = min(self._hours or 24, 48)
 				drawRules(ink, self._series(count=n), self._lo, self._hi, n)
 			case 'dots':
-				n = self._hours or 12
+				n = min(self._hours or 12, 48)
 				drawDots(ink, self._series(count=n), self._rows or 9, self._max)
 			case 'hairs':
 				drawHairs(ink, seconds(self._values.get('rise')), seconds(self._values.get('set')), localNow().timestamp())
@@ -784,6 +1016,18 @@ class Marks(Panel, tag='marks'):
 			case 'ticks':
 				lo, hi = self._lo, self._hi
 				drawTicks(ink, self._num('v'), 0.0 if lo is None else lo, 100.0 if hi is None else hi, self._band, self._step)
+			case 'ring':
+				drawRing(ink, self._num('v'), 0.0 if self._lo is None else self._lo, 100.0 if self._hi is None else self._hi, self._rows or 60)
+			case 'compass':
+				drawCompass(ink, self._num('v'))
+			case 'line':
+				values, now = self._lineValues()
+				drawLine(ink, values, now, self._lo, self._hi)
+			case 'bars':
+				values, now = self._barValues()
+				drawBars(ink, values, now, self._lo, self._hi)
+			case 'moon':
+				drawMoon(ink, moonAge(), self._rows or 15)
 			case 'ranges':
 				drawRanges(ink, self._series('hi'), self._series('lo'), self._series('rain'), self._lo, self._hi, self._rainMax, self._suffix)
 

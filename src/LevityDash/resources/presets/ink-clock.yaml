@@ -8,8 +8,8 @@ props:
     doc: 'The side of the tile: dark (ink fill, paper drawing) or light (paper fill, ink drawing)'
     type: text
   accent:
-    default: $accent
-    doc: The one red-orange mark of the tile (now, or look here)
+    default: $accent-${tone}
+    doc: The one coloured mark of the tile (now, or look here)
     type: color
   format:
     default: '%-I:%M'
@@ -53,7 +53,7 @@ template:
         matchAll: true
     - format: '%p'
       format-hint: AM
-      alignment: BottomRight
+      alignment: BottomLeft
       font: $display
       weight: Medium
       color: $accent
@@ -65,10 +65,11 @@ template:
         height: 30%
       align-to:
         to: time
+        x: ink-right
+        self-x: left
         y: baseline
-      matchingGroup:
-        group: global.detail
-        matchAll: true
+        offset:
+          x: 4%
     geometry:
       x: 7.456%
       y: 25.926%
@@ -93,7 +94,7 @@ template:
         matchAll: true
     geometry:
       x: 48.684%
-      y: 33.333%
+      y: 31.481%
       width: 43.86%
       height: 10.648%
   - type: realtime.text
@@ -117,6 +118,6 @@ template:
           matchAll: true
     geometry:
       x: 48.684%
-      y: 51.852%
+      y: 55.556%
       width: 43.86%
       height: 10.648%

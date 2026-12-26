@@ -45,9 +45,10 @@ def tiles():
 	yield use('ink-outside', 1, 2, 'dark', 'outside')
 	yield use('ink-rain', 3, 2, 'light', 'rain')
 	yield use('ink-daylight', 1, 4, 'light', 'daylight')
-	yield use('ink-hero', 1, 5, 'dark', 'feelsLike', spark='environment.temperature.feelsLike')
+	yield use('ink-hero', 1, 5, 'dark', 'feelsLike', spark='environment.temperature.feelsLike', row_label='High today', row_key='environment.temperature.feelsLikeHigh',
+	          row2_label='Low today', row2_key='environment.temperature.feelsLikeLow')
 	yield use('ink-pill', 3, 5, 'light', 'wind', key=f'{W}.speed.speed', caption='mph wind', hint='00', unit='Hidden', spark=f'{W}.speed.speed')
-	yield use('ink-pill', 3, 6, 'dark', 'pressure', key=P, caption='inHg', hint='00.00', precision=2, unit='Hidden', spark=P)
+	yield use('ink-pill', 3, 6, 'dark', 'pressure', key=P, caption='inHg', hint='00.00', precision=2, format=inkkit.digits(2), spark=P)
 	for i, (name, sfx) in enumerate(ROOMS):
 		yield use('ink-room', 1 + 2 * i, 7, 'dark' if i == 0 else 'light', name.lower(), label=name.lower(), key=f'indoor.temperature.temperature{sfx}',
 		          row_key=f'indoor.humidity.humidity{sfx}')
@@ -55,27 +56,28 @@ def tiles():
 	yield use('ink-ring', 5, 3, 'light', 'cloud', label='Cloud', key=f'{C}.cover', hint='000%', unit='Inline', row_label='High', row_key=f'{C}.high',
 	          row2_label='Low', row2_key=f'{C}.low')
 	yield use('ink-humidity', 7, 3, 'dark', 'humidity')
-	yield use('ink-ring', 9, 3, 'dark', 'soil', label='Soil moisture', key=f'{S}.moisture.3-9cm', lo=0, hi=50, step=50 / 60, hint='000%', unit='Inline',
+	yield use('ink-ring', 9, 3, 'dark', 'soil', label='Soil moisture', key=f'{S}.moisture.3-9cm', lo=0, hi=50, hint='000%', unit='Inline',
 	          row_label='Surface', row_key=f'{S}.temperature.temperature', row2_label='18 cm deep', row2_key=f'{S}.temperature.18cm')
-	yield use('ink-ring', 11, 3, 'light', 'air')
+	yield use('ink-ring', 11, 3, 'light', 'air', row_format=inkkit.digits(0))
 	yield use('ink-bars', 5, 5, 'light', 'gusts', key=f'{W}.speed.gust', caption='mph gusts, 12 h', hint='00', unit='Hidden', spark=f'{W}.speed.gust', hours=12)
 	yield use('ink-strip', 9, 5, 'dark', 'dewPoint', key='environment.temperature.dewpoint', caption='dew point', spark='environment.temperature.dewpoint')
 	yield use('ink-strip', 5, 6, 'light', 'tomorrow', key='at(environment.temperature.high, 1d)', caption='tomorrow, high', hours=48)
 	yield use('ink-bars', 9, 6, 'dark', 'sunlight', key='environment.light.irradiance.irradiance', caption='watts a square metre', hint='000', unit='Hidden',
 	          spark='environment.light.irradiance.irradiance')
-	for i, (name, sfx) in enumerate(ROOMS):
-		yield use('ink-dial', 5 + i, 7, 'dark' if i == 0 else 'light', f'{name.lower()}Battery', key=f'indoor.battery.battery{sfx}', caption=('bed' if i == 0 else 'terra') + ' cells')
-	yield use('ink-dial', 7, 7, 'dark', 'bedroomHumidity', key='indoor.humidity.humidity#bedroom', caption='bedroom')
-	yield use('ink-dial', 8, 7, 'light', 'terrariumHumidity', key='indoor.humidity.humidity#terrarium', caption='terrarium')
+	yield use('ink-dial', 5, 7, 'dark', 'topGust', key=f'{W}.speed.gustMax', lo=0, hi=60, hint='00', format=inkkit.digits(0), caption='top gust')
+	yield use('ink-dial', 6, 7, 'light', 'bedroomBattery', key='indoor.battery.battery#bedroom', caption='battery')
+	yield use('ink-dial', 7, 7, 'dark', 'dryAir', key='environment.pressure.vaporPressureDeficit', lo=0, hi=3, hint='0.0', precision=1, format=inkkit.digits(1),
+	          caption='VPD, kPa')
+	yield use('ink-dial', 8, 7, 'light', 'deepSoil', key=f'{S}.temperature.54cm', lo=30, hi=90, hint='000°', caption='deep soil')
 	yield use('ink-moon', 9, 7, 'light', 'moon', caption='the moon')
-	yield use('ink-dial', 10, 7, 'dark', 'windFrom', key=f'{W}.direction.direction', lo=0, hi=360, step=6, segments=60, hint='000°', unit='Hidden', caption='wind from')
-	yield use('ink-dial', 11, 7, 'light', 'outsideHumidity', key='environment.humidity.humidity', caption='outside')
-	yield use('ink-dial', 12, 7, 'dark', 'rainToday', key='environment.precipitation.daily', lo=0, hi=1, step=1 / 60, segments=60, hint='0.0', precision=1,
-	          unit='Hidden', caption='rain today')
+	yield use('ink-dial', 10, 7, 'dark', 'windFrom', key=f'{W}.direction.direction', style='compass', hint='000°', unit='Hidden', caption='wind from')
+	yield use('ink-dial', 11, 7, 'light', 'coarseDust', key=f'{A}.pm10', lo=0, hi=50, hint='000', format=inkkit.digits(0), caption='dust, pm10')
+	yield use('ink-dial', 12, 7, 'dark', 'rainToday', key='environment.precipitation.daily', lo=0, hi=1, hint='0.0', precision=1, format=inkkit.digits(1),
+	          caption='rain, in')
 
 
 def board():
-	return {'theme': 'ink', 'background': '$background',
+	return {'theme': 'ink', 'night': True,
 	        'items': [{'type': 'group', 'name': 'board', 'shared': {'display': {'valueLabel': {'change-animation': 'roll'}}}, 'items': list(tiles())}]}
 
 
@@ -91,6 +93,10 @@ def data():
 		entry = d.keys[f'environment.temperature.{key}']
 		entry['series'] = [v for v in days for _ in range(24)]
 		entry['value'] = days[1]
+	for name in ('pm25', 'pm10', 'ozone'):   # OpenMeteo sends these as bare numbers
+		d.keys[f'{A}.{name}']['unit'] = 'int'
+	for key, v in (('High', 73.0), ('Low', 54.0)):
+		d.add(f'environment.temperature.feelsLike{key}', 'f', value=v)
 	entry = d.keys['environment.precipitation.daily']
 	entry['series'] = [v for v in rain for _ in range(24)]
 	return d

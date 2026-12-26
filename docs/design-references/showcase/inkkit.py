@@ -14,6 +14,7 @@ from pathlib import Path
 
 import yaml
 
+import inkthemes
 from kit import ROOT, _Dumper, g
 
 U, GAP = 108, 8
@@ -21,6 +22,7 @@ PAD = 18          # from a tile's edge to its content
 CAP = 10.5        # the box of a small word and of a small reading
 ROOM = 28         # the box of a number read across the room
 LEAD = 52         # the box of the clock and the outside temperature
+TOP, UNDER = 28, 69   # in a pill: the number, and the small word under it, centred as a pair
 PRESETS = ROOT / 'src/LevityDash/resources/presets'
 
 T = 'environment.temperature.temperature'
@@ -70,6 +72,11 @@ def word(s, align='CenterLeft', color=CAPTION, weight='Medium', **kw):
 	        'format-hint': 'HEADING', 'matchingGroup': {'group': 'global.detail', 'matchAll': True}, **kw}
 
 
+def digits(n):
+	"""The format of a bare number with `n` decimals: always that many, a nought before the point, no unit."""
+	return 'show_unit=False, precision=0' if not n else f'show_unit=False, precision={n}, digit_budget={n + 5}, leading_zero=True, trailing_zeros=precision, true_zero=False'
+
+
 def reading(key, group='global.room', color=INK, align='CenterLeft', hint='000', precision=0, unit='Hidden', fmt=None, weight='Medium',
             tracking=-0.035, animate=True, **kw):
 	"""One live number. `group` is the size it is read at."""
@@ -99,27 +106,10 @@ def marks(style, rect, tile, **kw):
 	return tile.add(item, rect)
 
 
-def spark(key, rect, tile, kind='plot', hours=24, lo=None, hi=None, weight=0.3):
-	"""A line (or bars) with no labels: the quantity over `hours`."""
-	fig = {'figure': 'spark', 'margins': {'top': '12%', 'bottom': '12%'}}
-	plot = {'type': kind, 'color': INK, 'opacity': 1}
-	if kind != 'bar':
-		plot['weight'] = weight
-	if kind != 'plot':
-		plot['width'] = 0.62
-		plot['radius'] = 0.5
-	fig[key] = {'plot': plot}
-	if kind == 'bar':
-		fig[key]['smooth'] = False
-	if lo is not None:
-		fig['min'] = lo
-	if hi is not None:
-		fig['max'] = hi
-	graph = {'type': 'mini-graph', 'shadow': False,
-	         'timeframe': {'hours': hours, 'lookback': {'hours': '$lookback'}, 'offset': {'hours': '$offset'}},
-	         'annotations': {'dayLabels': {'enabled': False}, 'hourLabels': {'enabled': False}, 'lines': {'enabled': False}},
-	         'indicator': {'opacity': 0}, 'figures': [fig]}
-	return tile.add(graph, rect)
+def spark(key, rect, tile, kind='line'):
+	"""A line (or bars) with no labels: the quantity over `hours`, the accent on now."""
+	kw = {'rows': '$bars'} if kind == 'bars' else {}
+	return marks(kind, rect, tile, key=key, hours='$hours', offset='$offset', **kw)
 
 
 def prop(default, doc, kind=None, **kw):
@@ -130,10 +120,12 @@ def prop(default, doc, kind=None, **kw):
 	return p
 
 
-WINDOW = {'offset': prop(0, 'Hours the window starts from now: 0 shows the hours to come, minus the same number as `hours` the hours that have gone', 'number'),
-          'lookback': prop(0, 'Hours of history read before the window; twice `hours` when it shows the past', 'number')}
+WINDOW = {'offset': prop(0, 'Hours the window starts from now: 0 shows the hours to come, minus the same number as `hours` the hours that have gone', 'number')}
+BARS = {'bars': prop(None, 'How many bars; one an hour when left out')}
+FORMAT = {'format': prop(None, 'How the number is written, when `precision` and `unit` are not enough (`show_unit=False, precision=1, trailing_zeros=precision`)', 'text')}
+ROW_FORMAT = {'row_format': prop(None, 'The same, for the small readings', 'text')}
 TONE = prop('dark', 'The side of the tile: dark (ink fill, paper drawing) or light (paper fill, ink drawing)', 'text')
-ACCENT = prop('$accent', 'The one red-orange mark of the tile (now, or look here)', 'color')
+ACCENT = prop('$accent-${tone}', 'The one coloured mark of the tile (now, or look here)', 'color')
 LABEL = lambda s: prop(s, 'The small word at the top of the tile', 'text')
 
 
@@ -152,13 +144,13 @@ def clock():
 	t.add({'type': 'clock', 'items': [
 		{'name': 'time', 'format': '$format', 'format-hint': '10:00', 'alignment': 'CenterLeft', 'font': '$display', 'weight': 'Medium', 'tracking': -0.05,
 		 'color': INK, 'margins': NONE, 'geometry': g(0, 0, 70, 100), 'matchingGroup': {'group': 'global.lead', 'matchAll': True}},
-		{'format': '%p', 'format-hint': 'AM', 'alignment': 'BottomRight', 'font': '$display', 'weight': 'Medium', 'color': '$accent', 'margins': NONE,
-		 'geometry': g(75, 60, 25, 30), 'align-to': {'to': 'time', 'y': 'baseline'}, 'matchingGroup': {'group': 'global.detail', 'matchAll': True}}]},
+		{'format': '%p', 'format-hint': 'AM', 'alignment': 'BottomLeft', 'font': '$display', 'weight': 'Medium', 'color': '$accent', 'margins': NONE,
+		 'geometry': g(75, 60, 25, 30), 'align-to': {'to': 'time', 'x': 'ink-right', 'self-x': 'left', 'y': 'baseline', 'offset': {'x': '4%'}}}]},
 	      (34, 28, 168, LEAD))
 	t.add({'type': 'clock', 'items': [{'format': '%A %-d %B', 'alignment': 'CenterRight', 'color': CAPTION, 'weight': 'Medium', 'font': '$display',
 	                                   'format-hint': 'HEADING', 'margins': NONE, 'geometry': g(0, 0, 100, 100),
-	                                   'matchingGroup': {'group': 'global.detail', 'matchAll': True}}]}, (t.w - 34 - 200, 36, 200, CAP + 1))
-	t.add(reading('$line', 'global.detail', align='CenterRight', hint='Partly Cloudy', weight='Medium', color=INK), (t.w - 34 - 200, 56, 200, CAP + 1))
+	                                   'matchingGroup': {'group': 'global.detail', 'matchAll': True}}]}, (t.w - 34 - 200, 34, 200, CAP + 1))
+	t.add(reading('$line', 'global.detail', align='CenterRight', hint='Partly Cloudy', weight='Medium', color=INK), (t.w - 34 - 200, 60, 200, CAP + 1))
 	return write('ink-clock', 'The time, the date and one line of weather, in a long pill', {
 		'format': prop('%-I:%M', 'How the time is written (strftime)', 'text'),
 		'line': prop('environment.condition.condition', 'The key written under the date', 'key')}, t)
@@ -175,22 +167,22 @@ def outside():
 		'row_label': prop('Feels like', 'The word of the small line', 'text'),
 		'row_key': prop('environment.temperature.feelsLike', 'The small reading', 'key'),
 		'hours': prop(24, 'How many hours the lines show, one line each', 'number', min=6, max=48),
-		'lo': prop(30, 'The value the shortest line stands for', 'number'),
-		'hi': prop(90, 'The value the longest line stands for', 'number')}, t)
+		'lo': prop(None, 'The value the shortest line stands for; the lowest of the hours when left out'),
+		'hi': prop(None, 'The value the longest line stands for; the highest of the hours when left out')}, t)
 
 
 def rain():
 	t = Tile(2, 2)
 	t.add(word('$label'), (PAD, 16, t.w - 2 * PAD, CAP))
-	t.add(reading('$key', hint='0.00', precision='$precision', unit='Hidden'), (PAD, 34, t.w - 2 * PAD, ROOM))
-	row(t, 74, '$row_label', '$row_key', '0.00', precision=2)
+	t.add(reading('$key', hint='0.00', precision=2, fmt='$format'), (PAD, 34, t.w - 2 * PAD, ROOM))
+	row(t, 74, '$row_label', '$row_key', '0.00', precision=2, fmt='$format')
 	marks('dots', (PAD, 100, t.w - 2 * PAD, t.h - 100 - 16), t, key='$series', hours='$hours', rows=9, max='$max')
 	return write('ink-rain', 'A number and the next hours as columns of dots that rise with the amount', {
 		'key': prop("max(" + ", ".join(f"at(environment.precipitation.precipitation, {h}h)" for h in range(1, 13)) + ")",
 		            'The number: any key or expression; the heaviest of the next 12 hours, in inches an hour', 'key'),
 		'series': prop('environment.precipitation.precipitation', 'The key the dots are drawn from', 'key'),
-		'label': LABEL('Rain, next 12 h'), 'precision': prop(2, 'Decimals of the number', 'number', min=0),
-		'row_label': prop('Now', 'The word of the small line', 'text'),
+		'label': LABEL('Heaviest rain, 12 h'), 'format': prop(digits(2), 'How both numbers are written', 'text'),
+		'row_label': prop('Now, inches an hour', 'The word of the small line', 'text'),
 		'row_key': prop('environment.precipitation.precipitation', 'The small reading', 'key'),
 		'hours': prop(12, 'How many hours, one column each', 'number', min=4, max=24),
 		'max': prop(0.2, 'The amount that fills a column', 'number')}, t)
@@ -198,8 +190,8 @@ def rain():
 
 def daylight():
 	t = Tile(4, 1, 'pill')
-	t.add(reading('$key', hint='00h 00m', fmt='duration'), (34, 24, 170, ROOM))
-	t.add(word('$caption'), (34, 62, 170, CAP))
+	t.add(reading('$key', hint='00h 00m', fmt='duration'), (34, TOP, 170, ROOM))
+	t.add(word('$caption'), (34, UNDER, 170, CAP))
 	hx, hw = 236, t.w - 236 - 34
 	marks('hairs', (hx, 16, hw, t.h - 16 - 36), t, sunrise='$sunrise', sunset='$sunset', labels=False)
 	t.add(small('$sunrise', hint='00:00', fmt='%-I:%M', align='CenterLeft'), (hx, t.h - 32, 60, CAP))
@@ -214,10 +206,10 @@ def daylight():
 def hero(name='ink-hero', doc='A number with two small lines under it and its next hours as one line', c=2, r=2):
 	t = Tile(c, r)
 	t.add(word('$label'), (PAD, 16, t.w - 2 * PAD, CAP))
-	t.add(reading('$key', hint='$hint', precision='$precision', unit='$unit'), (PAD, 34, t.w - 2 * PAD, ROOM))
-	row(t, 76, '$row_label', '$row_key', '000°', unit='$row_unit')
-	row(t, 94, '$row2_label', '$row2_key', '000°', unit='$row_unit')
-	spark('$spark', (PAD, 120, t.w - 2 * PAD, t.h - 120 - 14), t, kind='$kind', hours='$hours', weight=0.3)
+	t.add(reading('$key', hint='$hint', precision='$precision', unit='$unit', fmt='$format'), (PAD, 34, t.w - 2 * PAD, ROOM))
+	row(t, 76, '$row_label', '$row_key', '000°', unit='$row_unit', fmt='$row_format')
+	row(t, 94, '$row2_label', '$row2_key', '000°', unit='$row_unit', fmt='$row_format')
+	spark('$spark', (PAD, 122, t.w - 2 * PAD, t.h - 122 - 18), t, kind='$kind')
 	return write(name, doc, {
 		'key': prop('environment.temperature.feelsLike', 'The number', 'key'), 'label': LABEL('Feels like'),
 		'hint': prop('000°', 'The widest the number gets, so it fits its box', 'text'),
@@ -229,9 +221,9 @@ def hero(name='ink-hero', doc='A number with two small lines under it and its ne
 		'row2_key': prop('environment.humidity.humidity', 'The second small reading', 'key'),
 		'row_unit': prop('Inline', 'Where the unit of the small readings goes', 'text'),
 		'spark': prop(T, 'The key the line is drawn from', 'key'),
-		'kind': prop('plot', 'plot for a line, bar for bars', 'text'),
+		'kind': prop('line', 'line or bars', 'text'),
 		'hours': prop(24, 'How many hours the line shows', 'number', min=3, max=168),
-		**WINDOW}, t)
+		**WINDOW, **FORMAT, **ROW_FORMAT}, t)
 
 
 def ring():
@@ -239,33 +231,19 @@ def ring():
 	t.add(word('$label'), (PAD, 16, t.w - 2 * PAD, CAP))
 	d = 112
 	cx, cy = (t.w - d) / 2, 34
-	t.add(dial_gauge(), (cx, cy, d, d))
-	t.add(reading('$key', align='Center', hint='$hint', precision='$precision', unit='$unit'), (cx + d * 0.2, cy + d / 2 - ROOM / 2, d * 0.6, ROOM))
-	row(t, 162, '$row_label', '$row_key', '000')
-	row(t, 180, '$row2_label', '$row2_key', '000')
+	marks('ring', (cx, cy, d, d), t, key='$key', lo='$lo', hi='$hi')
+	t.add(reading('$key', align='Center', hint='$hint', precision='$precision', unit='$unit', fmt='$format'), (cx + d * 0.2, cy + d / 2 - ROOM / 2, d * 0.6, ROOM))
+	row(t, 162, '$row_label', '$row_key', '000', fmt='$row_format')
+	row(t, 180, '$row2_label', '$row2_key', '000', fmt='$row_format')
 	return write('ink-ring', 'A ring of sixty ticks that light up to the reading, the reading inside it, two small lines under', {
 		'key': prop('environment.airQuality.index', 'The reading the ring lights up to', 'key'), 'label': LABEL('Air quality'),
 		'lo': prop(0, 'The value at the start of the ring', 'number'), 'hi': prop(100, 'The value at the end of the ring', 'number'),
-		'step': prop(100 / 60, 'The value between two ticks: (hi - lo) / step is the number of ticks (sixty)', 'number'),
-		'segments': prop(60, 'The number of ticks the ring can light: the same (hi - lo) / step', 'number', min=2),
 		'hint': prop('000', 'The widest the number gets', 'text'), 'precision': prop(0, 'Decimals of the number', 'number', min=0),
-		'unit': prop('Hidden', 'Where the unit goes: Inline or Hidden', 'text'),
+		'unit': prop('Hidden', 'Where the unit goes: Inline or Hidden', 'text'), **FORMAT, **ROW_FORMAT,
 		'row_label': prop('Fine dust', 'The word of the first small line', 'text'),
 		'row_key': prop('environment.airQuality.pm25', 'The first small reading', 'key'),
 		'row2_label': prop('Ozone', 'The word of the second small line', 'text'),
 		'row2_key': prop('environment.airQuality.ozone', 'The second small reading', 'key')}, t)
-
-
-def dial_gauge(start=0, end=360):
-	"""Sixty ticks round a circle: the ones the value has reached are lit and the next one is the accent."""
-	return {'type': 'realtime.gauge', 'key': '$key', 'title': False, 'display': {
-		'radius': '96%', 'range': {'min': '$lo', 'max': '$hi'},
-		'arc': {'start-angle': start, 'end-angle': end, 'weight': '1%', 'color': {'color': '$ink-${tone}', 'alpha': 0}},
-		'major': {'interval': '$step', 'length': '10%', 'width': '1.3px', 'color': CAPTION, 'labels': {'enabled': False}},
-		'minor': {'enabled': False}, 'micro': {'enabled': False},
-		'needle': {'visible': False},
-		'fill': {'weight': '10%', 'segments': '$segments', 'gap': '8%', 'color': INK, 'cap': 'flat'},
-		'value-label': {'visible': False}, 'unit-label': {'visible': False}}}
 
 
 def humidity():
@@ -282,25 +260,25 @@ def humidity():
 
 def strip(name, c, r, kind, doc):
 	t = Tile(c, r, 'pill')
-	t.add(reading('$key', hint='$hint', precision='$precision', unit='$unit'), (34, 20, t.w * (0.3 if c > 2 else 0.4), ROOM))
-	t.add(word('$caption'), (34, t.h - 38, t.w * (0.38 if c > 2 else 0.5) - 44, CAP))
+	t.add(reading('$key', hint='$hint', precision='$precision', unit='$unit', fmt='$format'), (34, TOP, t.w * (0.3 if c > 2 else 0.4), ROOM))
+	t.add(word('$caption'), (34, UNDER, t.w * (0.38 if c > 2 else 0.5) - 44, CAP))
 	gx = t.w * (0.38 if c > 2 else 0.5)
-	spark('$spark', (gx, 16, t.w - gx - 34, t.h - 32), t, kind=kind, hours='$hours')
+	spark('$spark', (gx, 24, t.w - gx - 38, t.h - 48), t, kind=kind)
 	return write(name, doc, {
 		'key': prop(T, 'The number', 'key'), 'caption': prop('outside', 'The small word under the number', 'text'),
 		'hint': prop('000°', 'The widest the number gets', 'text'), 'precision': prop(0, 'Decimals of the number', 'number', min=0),
 		'unit': prop('Inline', 'Where the unit goes: Inline or Hidden', 'text'),
 		'spark': prop(T, 'The key the drawing is made from', 'key'),
 		'hours': prop(24, 'How many hours it shows', 'number', min=3, max=168),
-		**WINDOW}, t)
+		**WINDOW, **FORMAT, **(BARS if kind == 'bars' else {})}, t)
 
 
 def room():
 	t = Tile(2, 1, 'pill')
-	t.add(reading('$key', hint='000°', precision=1, unit='Inline'), (26, 20, 76, ROOM))
-	t.add(word('$label'), (26, t.h - 38, 58, CAP))
-	t.add(small('$row_key', hint='000%', unit='Inline', align='CenterLeft'), (26 + 60, t.h - 38, 34, CAP))
-	marks('ticks', (122, 14, t.w - 122 - 26, t.h - 28), t, key='$key', lo='$lo', hi='$hi', band='$band')
+	t.add(reading('$key', hint='000°', precision=1, unit='Inline'), (28, TOP, 76, ROOM))
+	t.add(word('$label'), (28, UNDER, 58, CAP))
+	t.add(small('$row_key', hint='000%', unit='Inline', align='CenterLeft'), (28 + 60, UNDER, 34, CAP))
+	marks('ticks', (130, 26, t.w - 130 - 26, t.h - 50), t, key='$key', lo='$lo', hi='$hi', band='$band')
 	return write('ink-room', 'A room: its temperature, its humidity and a scale of ticks with the comfortable ones taller', {
 		'key': prop('indoor.temperature.temperature#bedroom', 'The room temperature', 'key'), 'label': LABEL('bedroom'),
 		'row_key': prop('indoor.humidity.humidity#bedroom', 'The humidity next to the name', 'key'),
@@ -323,24 +301,23 @@ def week():
 
 def dial():
 	t = Tile(1, 1, 'circle')
-	t.add(dial_gauge(), (3, 3, t.w - 6, t.h - 6))
-	t.add(reading('$key', align='Center', hint='$hint', precision='$precision', unit='$unit'), (t.w * 0.22, t.h * 0.5 - ROOM / 2 - 7, t.w * 0.56, ROOM))
+	marks('$style', (6, 6, t.w - 12, t.h - 12), t, key='$key', lo='$lo', hi='$hi')
+	t.add(reading('$key', align='Center', hint='$hint', precision='$precision', unit='$unit', fmt='$format'), (t.w * 0.22, t.h * 0.5 - ROOM / 2 - 7, t.w * 0.56, ROOM))
 	t.add(word('$caption', align='Center'), (t.w * 0.2, t.h * 0.5 + 15, t.w * 0.6, CAP))
 	return write('ink-dial', 'A small round tile: sixty ticks that light up to the reading, the reading in the middle, a word under it', {
-		'key': prop('indoor.battery.battery#bedroom', 'The reading the ring lights up to', 'key'), 'caption': prop('bedroom', 'The word under the number', 'text'),
+		'key': prop('indoor.battery.battery#bedroom', 'The reading the ring lights up to', 'key'),
+		'style': prop('ring', 'ring lights up to the reading; compass points at it (a bearing in degrees)', 'text'), 'caption': prop('bedroom', 'The word under the number', 'text'),
 		'lo': prop(0, 'The value at the start of the ring', 'number'), 'hi': prop(100, 'The value at the end of the ring', 'number'),
-		'step': prop(100 / 60, 'The value between two ticks: (hi - lo) / step is the number of ticks (sixty)', 'number'),
-		'segments': prop(60, 'The number of ticks the ring can light: the same (hi - lo) / step', 'number', min=2),
 		'hint': prop('000%', 'The widest the number gets', 'text'), 'precision': prop(0, 'Decimals of the number', 'number', min=0),
-		'unit': prop('Inline', 'Where the unit goes: Inline or Hidden', 'text')}, t)
+		'unit': prop('Inline', 'Where the unit goes: Inline or Hidden', 'text'), **FORMAT}, t)
 
 
 def moon():
 	t = Tile(1, 1, 'circle')
-	t.add({'type': 'moon', 'glow': False, 'interval': {'minutes': 20}}, (t.w * 0.26, t.h * 0.1, t.w * 0.48, t.h * 0.48))
-	t.add(word('$caption', align='Center', color='$cap-dark'), (t.w * 0.16, t.h - 33, t.w * 0.68, CAP))
 	t.fixed_dark = True
-	return write('ink-moon', 'The moon as it is tonight, in a round tile that is always ink: the lit face is paper', {
+	marks('moon', (t.w * 0.24, t.h * 0.12, t.w * 0.52, t.h * 0.52), t, color='$ink-dark', track='$rule-dark')
+	t.add(word('$caption', align='Center', color='$cap-dark'), (t.w * 0.16, t.h - 33, t.w * 0.68, CAP))
+	return write('ink-moon', 'The moon as it is tonight, drawn in dots, in a round tile that is always ink', {
 		'caption': prop('the moon', 'The word under the moon', 'text')}, t)
 
 
@@ -349,8 +326,8 @@ def state():
 	t.add({'type': 'text', 'text': '$value', 'font': '$display', 'weight': 'Medium', 'tracking': -0.035, 'color': INK, 'alignment': 'Center',
 	       'format-hint': '000', 'matchingGroup': {'group': 'global.room', 'matchAll': True}}, (t.w * 0.2, t.h * 0.5 - ROOM / 2 - 7, t.w * 0.6, ROOM))
 	t.add(word('$caption', align='Center'), (t.w * 0.2, t.h * 0.5 + 15, t.w * 0.6, CAP))
-	t.add({'type': 'text', 'text': '.', 'color': '$accent', 'font': '$display', 'weight': 'Black', 'alignment': 'Center', 'when': '$on',
-	       'format-hint': '.'}, (t.w * 0.46, t.h * 0.1, t.w * 0.08, t.w * 0.08))
+	t.add({'type': 'text', 'text': '●', 'color': '$accent', 'font': '$display', 'alignment': 'Center', 'when': '$on', 'format-hint': '●', 'margins': NONE},
+	      (t.w * 0.46, t.h * 0.12, t.w * 0.08, t.w * 0.08))
 	return write('ink-state', 'A round tile for a word that is not a number: Open, Tue, Done. The accent dot shows while `on` holds', {
 		'value': prop('Open', 'The word in the middle', 'text'), 'caption': prop('garage', 'The word under it', 'text'),
 		'on': prop(True, 'A condition (or true or false): while it holds, the accent dot shows', None)}, t)
@@ -374,9 +351,10 @@ def note():
 
 def build():
 	PRESETS.mkdir(parents=True, exist_ok=True)
+	inkthemes.build()
 	return [clock(), outside(), rain(), daylight(),
 	        hero(), hero('ink-hero-wide', 'A number with two small lines, in a wide tile', 4, 2),
 	        ring(), humidity(), room(), week(), dial(), moon(), state(), note(),
-	        strip('ink-pill', 2, 1, 'plot', 'A number, a small word and a line of its hours, in a pill'),
-	        strip('ink-strip', 4, 1, 'plot', 'A number, a small word and a line of its hours, in a long pill'),
-	        strip('ink-bars', 4, 1, 'bar', 'A number, a small word and its hours as bars, in a long pill')]
+	        strip('ink-pill', 2, 1, 'line', 'A number, a small word and a line of its hours, in a pill'),
+	        strip('ink-strip', 4, 1, 'line', 'A number, a small word and a line of its hours, in a long pill'),
+	        strip('ink-bars', 4, 1, 'bars', 'A number, a small word and its hours as bars, in a long pill')]

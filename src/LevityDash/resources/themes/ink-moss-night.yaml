@@ -1,0 +1,40 @@
+# Ink, Moss: olive and leaf green. After dark.
+# Written by docs/design-references/showcase/inkthemes.py; edit that and run build.py.
+name: ink-moss-night
+variant: {of: ink, title: Moss}
+mode: dark
+extends: ink
+
+colors:
+  background: '#212418'
+  surface: '#383d2a'
+  sunk: '#353a28'
+  text: '#eef0e2'
+  muted: '#c5c7ba'
+  faint: '#b0b3a5'
+  rule: '#515644'
+  accent: '#5fd488'
+  accent-text: '#5fd488'
+  on-accent: '#0e100a'
+  good: '#eef0e2'
+  warn: '#5fd488'
+  bad: '#5fd488'
+  info: '#eef0e2'
+  series-1: '#5fd488'
+  icon: '#a5a898'
+  tile-dark: '#0e100a'
+  tile-light: '#383d2a'
+  ink-dark: '#eef0e2'
+  ink-light: '#eef0e2'
+  accent-dark: '#5fd488'
+  accent-light: '#5fd488'
+  cap-dark: {color: '#eef0e2', alpha: 0.62}
+  cap-light: {color: '#eef0e2', alpha: 0.62}
+  rule-dark: {color: '#eef0e2', alpha: 0.2}
+  rule-light: {color: '#eef0e2', alpha: 0.18}
+  moon: '#eef0e2'
+  moon-shade: '#3b3d35'
+
+night:
+  theme: ink-moss-night
+  dim: 0

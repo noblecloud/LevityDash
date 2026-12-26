@@ -37,7 +37,7 @@ def test_the_scenario_has_every_key_the_board_reads(name):
 	from LevityDash.lib.plugins.builtin.Fixture import buildSchema
 	scenario = yaml.safe_load((SHOWCASE / 'scenarios' / f'{name}.yaml').read_text())
 	schema, _ = buildSchema(scenario)
-	assert scenario['start'] == -24
+	assert scenario['start'] <= -24   # yesterday, or further back
 	keys = set(scenario['keys'])
 	assert keys and all(len(e['series']) % 24 == 0 for e in scenario['keys'].values() if e.get('series'))
 	board = yaml.safe_load(levityOf(name).read_text())

@@ -8,8 +8,8 @@ props:
     doc: 'The side of the tile: dark (ink fill, paper drawing) or light (paper fill, ink drawing)'
     type: text
   accent:
-    default: $accent
-    doc: The one red-orange mark of the tile (now, or look here)
+    default: $accent-${tone}
+    doc: The one coloured mark of the tile (now, or look here)
     type: color
   key:
     default: environment.temperature.feelsLike
@@ -57,8 +57,8 @@ props:
     doc: The key the line is drawn from
     type: key
   kind:
-    default: plot
-    doc: plot for a line, bar for bars
+    default: line
+    doc: line or bars
     type: text
   hours:
     default: 24
@@ -70,10 +70,14 @@ props:
     default: 0
     doc: 'Hours the window starts from now: 0 shows the hours to come, minus the same number as `hours` the hours that have gone'
     type: number
-  lookback:
-    default: 0
-    doc: Hours of history read before the window; twice `hours` when it shows the past
-    type: number
+  format:
+    default: null
+    doc: How the number is written, when `precision` and `unit` are not enough (`show_unit=False, precision=1, trailing_zeros=precision`)
+    type: text
+  row_format:
+    default: null
+    doc: The same, for the small readings
+    type: text
 template:
   type: group
   border:
@@ -122,6 +126,7 @@ template:
         matchingGroup:
           group: global.room
           matchAll: true
+      format: $format
     geometry:
       x: 3.947%
       y: 15.179%
@@ -162,6 +167,7 @@ template:
         matchingGroup:
           group: global.detail
           matchAll: true
+      format: $row_format
     geometry:
       x: 45.395%
       y: 33.929%
@@ -202,43 +208,24 @@ template:
         matchingGroup:
           group: global.detail
           matchAll: true
+      format: $row_format
     geometry:
       x: 45.395%
       y: 41.964%
       width: 50.658%
       height: 4.688%
-  - type: mini-graph
-    shadow: false
-    timeframe:
-      hours: $hours
-      lookback:
-        hours: $lookback
-      offset:
-        hours: $offset
-    annotations:
-      dayLabels:
-        enabled: false
-      hourLabels:
-        enabled: false
-      lines:
-        enabled: false
-    indicator:
-      opacity: 0
-    figures:
-    - figure: spark
-      margins:
-        top: 12%
-        bottom: 12%
-      $spark:
-        plot:
-          type: $kind
-          color: $ink-${tone}
-          opacity: 1
-          weight: 0.3
-          width: 0.62
-          radius: 0.5
+  - type: marks
+    style: $kind
+    color: $ink-${tone}
+    accent: $accent
+    track: $rule-${tone}
+    weight: 1.3px
+    animate: true
+    key: $spark
+    hours: $hours
+    offset: $offset
     geometry:
       x: 3.947%
-      y: 53.571%
+      y: 54.464%
       width: 92.105%
-      height: 40.179%
+      height: 37.5%

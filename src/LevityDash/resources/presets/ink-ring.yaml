@@ -8,8 +8,8 @@ props:
     doc: 'The side of the tile: dark (ink fill, paper drawing) or light (paper fill, ink drawing)'
     type: text
   accent:
-    default: $accent
-    doc: The one red-orange mark of the tile (now, or look here)
+    default: $accent-${tone}
+    doc: The one coloured mark of the tile (now, or look here)
     type: color
   key:
     default: environment.airQuality.index
@@ -27,15 +27,6 @@ props:
     default: 100
     doc: The value at the end of the ring
     type: number
-  step:
-    default: 1.6666666666666667
-    doc: 'The value between two ticks: (hi - lo) / step is the number of ticks (sixty)'
-    type: number
-  segments:
-    default: 60
-    doc: 'The number of ticks the ring can light: the same (hi - lo) / step'
-    type: number
-    min: 2
   hint:
     default: '000'
     doc: The widest the number gets
@@ -48,6 +39,14 @@ props:
   unit:
     default: Hidden
     doc: 'Where the unit goes: Inline or Hidden'
+    type: text
+  format:
+    default: null
+    doc: How the number is written, when `precision` and `unit` are not enough (`show_unit=False, precision=1, trailing_zeros=precision`)
+    type: text
+  row_format:
+    default: null
+    doc: The same, for the small readings
     type: text
   row_label:
     default: Fine dust
@@ -90,44 +89,16 @@ template:
       y: 7.143%
       width: 83.929%
       height: 4.688%
-  - type: realtime.gauge
+  - type: marks
+    style: ring
+    color: $ink-${tone}
+    accent: $accent
+    track: $rule-${tone}
+    weight: 1.3px
+    animate: true
     key: $key
-    title: false
-    display:
-      radius: 96%
-      range:
-        min: $lo
-        max: $hi
-      arc:
-        start-angle: 0
-        end-angle: 360
-        weight: 1%
-        color:
-          color: $ink-${tone}
-          alpha: 0
-      major:
-        interval: $step
-        length: 10%
-        width: 1.3px
-        color: $cap-${tone}
-        labels:
-          enabled: false
-      minor:
-        enabled: false
-      micro:
-        enabled: false
-      needle:
-        visible: false
-      fill:
-        weight: 10%
-        segments: $segments
-        gap: 8%
-        color: $ink-${tone}
-        cap: flat
-      value-label:
-        visible: false
-      unit-label:
-        visible: false
+    lo: $lo
+    hi: $hi
     geometry:
       x: 25.0%
       y: 15.179%
@@ -156,6 +127,7 @@ template:
         matchingGroup:
           group: global.room
           matchAll: true
+      format: $format
     geometry:
       x: 35.0%
       y: 33.929%
@@ -196,6 +168,7 @@ template:
         matchingGroup:
           group: global.detail
           matchAll: true
+      format: $row_format
     geometry:
       x: 45.804%
       y: 72.321%
@@ -236,6 +209,7 @@ template:
         matchingGroup:
           group: global.detail
           matchAll: true
+      format: $row_format
     geometry:
       x: 45.804%
       y: 80.357%

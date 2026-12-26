@@ -1,0 +1,40 @@
+# Ink, Cobalt: bright blue with yellow on navy and blue on paper. The day side; a dashboard with `night: true` turns to the other half after dark.
+# Written by docs/design-references/showcase/inkthemes.py; edit that and run build.py.
+name: ink-cobalt
+variant: {of: ink, title: Cobalt}
+mode: light
+extends: ink
+
+colors:
+  background: '#2b52ee'
+  surface: '#f2f5ff'
+  sunk: '#e4e7f3'
+  text: '#f2f5ff'
+  muted: '#dee5fd'
+  faint: '#dee5fd'
+  rule: '#d2d5e3'
+  accent: '#ffd024'
+  accent-text: '#2b52ee'
+  on-accent: '#0a1236'
+  good: '#0a1236'
+  warn: '#2b52ee'
+  bad: '#2b52ee'
+  info: '#0a1236'
+  series-1: '#2b52ee'
+  icon: '#676d86'
+  tile-dark: '#0a1236'
+  tile-light: '#f2f5ff'
+  ink-dark: '#f2f5ff'
+  ink-light: '#0a1236'
+  accent-dark: '#ffd024'
+  accent-light: '#2b52ee'
+  cap-dark: {color: '#f2f5ff', alpha: 0.62}
+  cap-light: {color: '#0a1236', alpha: 0.62}
+  rule-dark: {color: '#f2f5ff', alpha: 0.2}
+  rule-light: {color: '#0a1236', alpha: 0.18}
+  moon: '#f2f5ff'
+  moon-shade: '#383f5e'
+
+night:
+  theme: ink-cobalt-night
+  dim: 0

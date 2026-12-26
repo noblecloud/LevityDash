@@ -8,8 +8,8 @@ props:
     doc: 'The side of the tile: dark (ink fill, paper drawing) or light (paper fill, ink drawing)'
     type: text
   accent:
-    default: $accent
-    doc: The one red-orange mark of the tile (now, or look here)
+    default: $accent-${tone}
+    doc: The one coloured mark of the tile (now, or look here)
     type: color
   value:
     default: Open
@@ -64,15 +64,19 @@ template:
       width: 60.0%
       height: 9.722%
   - type: text
-    text: .
+    text: ●
     color: $accent
     font: $display
-    weight: Black
     alignment: Center
     when: $on
-    format-hint: .
+    format-hint: ●
+    margins:
+      left: 0
+      right: 0
+      top: 0
+      bottom: 0
     geometry:
       x: 46.0%
-      y: 10.0%
+      y: 12.0%
       width: 8.0%
       height: 8.0%

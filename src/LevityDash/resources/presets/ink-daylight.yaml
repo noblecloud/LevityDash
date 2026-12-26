@@ -8,8 +8,8 @@ props:
     doc: 'The side of the tile: dark (ink fill, paper drawing) or light (paper fill, ink drawing)'
     type: text
   accent:
-    default: $accent
-    doc: The one red-orange mark of the tile (now, or look here)
+    default: $accent-${tone}
+    doc: The one coloured mark of the tile (now, or look here)
     type: color
   key:
     default: astronomy.sun.remaining
@@ -62,7 +62,7 @@ template:
       format: duration
     geometry:
       x: 7.456%
-      y: 22.222%
+      y: 25.926%
       width: 37.281%
       height: 25.926%
   - type: text
@@ -78,7 +78,7 @@ template:
       matchAll: true
     geometry:
       x: 7.456%
-      y: 57.407%
+      y: 63.889%
       width: 37.281%
       height: 9.722%
   - type: marks

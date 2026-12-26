@@ -1,0 +1,40 @@
+# Ink, Signal: the red-orange as the ground. After dark.
+# Written by docs/design-references/showcase/inkthemes.py; edit that and run build.py.
+name: ink-signal-night
+variant: {of: ink, title: Signal}
+mode: dark
+extends: ink
+
+colors:
+  background: '#3b1006'
+  surface: '#672010'
+  sunk: '#621e0f'
+  text: '#ffeee4'
+  muted: '#d8c2b8'
+  faint: '#c4aba1'
+  rule: '#7c3d2e'
+  accent: '#ff6a3c'
+  accent-text: '#ff6a3c'
+  on-accent: '#140604'
+  good: '#ffeee4'
+  warn: '#ff6a3c'
+  bad: '#ff6a3c'
+  info: '#ffeee4'
+  series-1: '#ff6a3c'
+  icon: '#c29c8f'
+  tile-dark: '#140604'
+  tile-light: '#672010'
+  ink-dark: '#ffeee4'
+  ink-light: '#ffeee4'
+  accent-dark: '#ff6a3c'
+  accent-light: '#ff6a3c'
+  cap-dark: {color: '#ffeee4', alpha: 0.62}
+  cap-light: {color: '#ffeee4', alpha: 0.62}
+  rule-dark: {color: '#ffeee4', alpha: 0.2}
+  rule-light: {color: '#ffeee4', alpha: 0.18}
+  moon: '#ffeee4'
+  moon-shade: '#433431'
+
+night:
+  theme: ink-signal-night
+  dim: 0

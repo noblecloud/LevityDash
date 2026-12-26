@@ -1,0 +1,40 @@
+# Ink, Pine: bottle green, cream and amber. After dark.
+# Written by docs/design-references/showcase/inkthemes.py; edit that and run build.py.
+name: ink-pine-night
+variant: {of: ink, title: Pine}
+mode: dark
+extends: ink
+
+colors:
+  background: '#0f3528'
+  surface: '#1b503d'
+  sunk: '#1a4d3a'
+  text: '#f1efdd'
+  muted: '#c4cab9'
+  faint: '#adb7a7'
+  rule: '#396653'
+  accent: '#f6b62c'
+  accent-text: '#f6b62c'
+  on-accent: '#051611'
+  good: '#f1efdd'
+  warn: '#f6b62c'
+  bad: '#f6b62c'
+  info: '#f1efdd'
+  series-1: '#f6b62c'
+  icon: '#9baf9d'
+  tile-dark: '#051611'
+  tile-light: '#1b503d'
+  ink-dark: '#f1efdd'
+  ink-light: '#f1efdd'
+  accent-dark: '#f6b62c'
+  accent-light: '#f6b62c'
+  cap-dark: {color: '#f1efdd', alpha: 0.62}
+  cap-light: {color: '#f1efdd', alpha: 0.62}
+  rule-dark: {color: '#f1efdd', alpha: 0.2}
+  rule-light: {color: '#f1efdd', alpha: 0.18}
+  moon: '#f1efdd'
+  moon-shade: '#34413a'
+
+night:
+  theme: ink-pine-night
+  dim: 0

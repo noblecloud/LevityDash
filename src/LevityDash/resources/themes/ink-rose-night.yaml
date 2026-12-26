@@ -1,0 +1,40 @@
+# Ink, Rose: pink, oxblood and a hot pink mark. After dark.
+# Written by docs/design-references/showcase/inkthemes.py; edit that and run build.py.
+name: ink-rose-night
+variant: {of: ink, title: Rose}
+mode: dark
+extends: ink
+
+colors:
+  background: '#41101f'
+  surface: '#6a1c35'
+  sunk: '#651b33'
+  text: '#ffe9ec'
+  muted: '#d9bec3'
+  faint: '#c6a8ae'
+  rule: '#7f394f'
+  accent: '#ff7899'
+  accent-text: '#ff7899'
+  on-accent: '#1a050d'
+  good: '#ffe9ec'
+  warn: '#ff7899'
+  bad: '#ff7899'
+  info: '#ffe9ec'
+  series-1: '#ff7899'
+  icon: '#c397a3'
+  tile-dark: '#1a050d'
+  tile-light: '#6a1c35'
+  ink-dark: '#ffe9ec'
+  ink-light: '#ffe9ec'
+  accent-dark: '#ff7899'
+  accent-light: '#ff7899'
+  cap-dark: {color: '#ffe9ec', alpha: 0.62}
+  cap-light: {color: '#ffe9ec', alpha: 0.62}
+  rule-dark: {color: '#ffe9ec', alpha: 0.2}
+  rule-light: {color: '#ffe9ec', alpha: 0.18}
+  moon: '#ffe9ec'
+  moon-shade: '#48333a'
+
+night:
+  theme: ink-rose-night
+  dim: 0

@@ -1,0 +1,40 @@
+# Ink, Cobalt: bright blue with yellow on navy and blue on paper. After dark.
+# Written by docs/design-references/showcase/inkthemes.py; edit that and run build.py.
+name: ink-cobalt-night
+variant: {of: ink, title: Cobalt}
+mode: dark
+extends: ink
+
+colors:
+  background: '#101c5c'
+  surface: '#20338f'
+  sunk: '#1e3189'
+  text: '#eaf0ff'
+  muted: '#bec6de'
+  faint: '#a9b0ce'
+  rule: '#3c4d9f'
+  accent: '#ffd024'
+  accent-text: '#ffd024'
+  on-accent: '#070c26'
+  good: '#eaf0ff'
+  warn: '#ffd024'
+  bad: '#ffd024'
+  info: '#eaf0ff'
+  series-1: '#ffd024'
+  icon: '#99a4d2'
+  tile-dark: '#070c26'
+  tile-light: '#20338f'
+  ink-dark: '#eaf0ff'
+  ink-light: '#eaf0ff'
+  accent-dark: '#ffd024'
+  accent-light: '#ffd024'
+  cap-dark: {color: '#eaf0ff', alpha: 0.62}
+  cap-light: {color: '#eaf0ff', alpha: 0.62}
+  rule-dark: {color: '#eaf0ff', alpha: 0.2}
+  rule-light: {color: '#eaf0ff', alpha: 0.18}
+  moon: '#eaf0ff'
+  moon-shade: '#343a51'
+
+night:
+  theme: ink-cobalt-night
+  dim: 0

@@ -1,5 +1,5 @@
-# Ink, warm sand ground, a burnt orange accent. A colour variant is a theme that extends `ink` and changes only the ground and the one accent: the tiles stay
-# ink and paper. To add one, copy this file, rename it `ink-<name>`, give it a `title` and change the colours below.
+# Ink, Sand: warm sand and burnt orange. The day side; a dashboard with `night: true` turns to the other half after dark.
+# Written by docs/design-references/showcase/inkthemes.py; edit that and run build.py.
 name: ink-sand
 variant: {of: ink, title: Sand}
 mode: light
@@ -7,9 +7,34 @@ extends: ink
 
 colors:
   background: '#d9d0bf'
-  accent: '#e0542b'
-  accent-text: '#b8401a'
-  warn: '#e0542b'
-  bad: '#e0542b'
-  series-1: '#e0542b'
+  surface: '#f4f2ed'
+  sunk: '#e6e4e0'
+  text: '#111110'
+  muted: '#393733'
+  faint: '#4d4a44'
+  rule: '#d4d2ce'
+  accent: '#d64a22'
+  accent-text: '#d64a22'
+  on-accent: '#111110'
+  good: '#111110'
+  warn: '#d64a22'
+  bad: '#d64a22'
+  info: '#111110'
+  series-1: '#d64a22'
+  icon: '#6c6b68'
+  tile-dark: '#111110'
+  tile-light: '#f4f2ed'
+  ink-dark: '#f4f2ed'
+  ink-light: '#111110'
+  accent-dark: '#e0542b'
+  accent-light: '#d64a22'
+  cap-dark: {color: '#f4f2ed', alpha: 0.62}
+  cap-light: {color: '#111110', alpha: 0.62}
+  rule-dark: {color: '#f4f2ed', alpha: 0.2}
+  rule-light: {color: '#111110', alpha: 0.18}
+  moon: '#f4f2ed'
+  moon-shade: '#3e3e3c'
 
+night:
+  theme: ink-sand-night
+  dim: 0
