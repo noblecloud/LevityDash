@@ -44,6 +44,8 @@ INDOOR_KEYS = {
 HOURLY_SECONDS = 3600
 #: Keys whose value must not be blended between two hours (codes, angles, text, clock times).
 STEPPED = re.compile(r'(weatherCode|direction|condition|icon|sunrise|sunset|airQuality\.index|freezingLevel)')
+#: Keys Open-Meteo sends as a share of one (0.31 is 31%).
+SHARES = re.compile(r'soil\.moisture\.(moisture|[\d-]+cm)$')
 #: The seed's own place (a public one): the sun keys the Astronomy plugin would publish come from here.
 SEED_PLACE = (40.7128, -74.0060)
 
@@ -88,6 +90,9 @@ def forecastKeys(export: Path, first: datetime, length: int, zone: ZoneInfo) -> 
 				if 0 <= i + offset < length:
 					series[i + offset] = clean(v)
 			keys[key] = {'series': series}
+			if SHARES.search(key):
+				# a fixture's plain numbers are read in the key's own unit, which is percent
+				series[:] = [None if v is None else round(v * 100, 1) for v in series]
 			if not STEPPED.search(key):
 				keys[key]['interpolate'] = True
 		if 'daily' in body:

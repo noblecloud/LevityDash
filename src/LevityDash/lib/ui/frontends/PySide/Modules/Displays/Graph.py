@@ -1018,7 +1018,12 @@ class GraphItemData(Stateful, tag=...):
 			return [0], [0]
 
 		if y is not None:
-			y = (y - y.min()) / (np.ptp(y) or 1)
+			# Against the whole series, whatever part of it was asked for: `dataTransform` maps that range. The peak
+			# and trough labels used to be scaled to their own range, which put a lone 62 degree dip at the
+			# bottom of the graph when the line went on down to 38.
+			whole = self.data[1]
+			whole = y if whole is None or not len(whole) else np.asarray(whole)
+			y = (y - whole.min()) / (np.ptp(whole) or 1)
 		if x is not None:
 			start = self.graph.timeframe.start
 			seconds = self.figure.figureTimeRangeMaxMin.total_seconds()
@@ -1467,8 +1472,8 @@ class Plot(GlowMixin, QGraphicsPixmapItem, Stateful):
 		if isinstance(value, Gradient):
 			pass
 		elif isinstance(value, str):
-			if value in Gradient.presets():
-				value = Gradient[value]
+			# A theme's token (`$temperature`) or scale name goes through the theme; a preset's own name is the preset.
+			value = Gradient[value] if value in Gradient.presets() else Gradient._decode(value)
 		return value
 
 	@property
@@ -2004,10 +2009,14 @@ class Plot(GlowMixin, QGraphicsPixmapItem, Stateful):
 		weight *= self.scene().view.devicePixelRatio()
 		return QSize(weight, weight)
 
+	def _sunCast(self, size: float, depth: float, softness: float, strength: float) -> Optional[shadows.Cast]:
+		"""The shadow a mark of this plot throws, or None on a graph that is drawn flat (`shadow: false`)."""
+		return shadows.sunCast(size, depth, softness, strength) if self.figure.parent.shadow else None
+
 	def _lineCast(self) -> Optional[shadows.Cast]:
 		"""The shadow the line throws in the light there is now; it thins out with an empty cascade layer."""
 		depth, softness, strength = LINE_SHADOW
-		return shadows.sunCast(self.weight_px, depth, softness, strength * self.cascadeAlpha())
+		return self._sunCast(self.weight_px, depth, softness, strength * self.cascadeAlpha())
 
 	def _renderExtras(self, path: QPainterPath) -> dict:
 		"""Plain values a subclass wants painted besides the path: resolved here, on the GUI thread, since
@@ -2355,7 +2364,7 @@ class LinePlot(Plot):
 				# the live reading joins the hourly ones at the present minute, where the window's edge could cut its pin
 				onHour = [(t, v) for t, v in zip(*side) if t % 3600 == 0]
 				side = [t for t, _ in onHour], [v for _, v in onHour]
-			extras['pinCast'] = shadows.sunCast(pinSizePx(config, getDPI(screen)), *MARK_SHADOW)
+			extras['pinCast'] = self._sunCast(pinSizePx(config, getDPI(screen)), *MARK_SHADOW)
 			extras['pins'] = pinPath(times, xs[1:count - tail], ys[1:count - tail], *side, config, getDPI(screen), rowY)
 			color = self._pins.get('color')
 			# A row has no line to borrow its colour from: the text colour, unless the pins say.
@@ -2910,7 +2919,7 @@ class BarPlot(BasedPlot):
 		return value
 
 	def _renderExtras(self, path: QPainterPath) -> dict:
-		extras = {'cast': shadows.sunCast(self._barPixels, *BAR_SHADOW)}
+		extras = {'cast': self._sunCast(self._barPixels, *BAR_SHADOW)}
 		if self._peakLabels is None or not self._marks:
 			return extras
 		config = self._peakLabels
@@ -3437,7 +3446,8 @@ class PlotLabel(GraphAnnotationText):
 		self.__x, self.__y = 0, 0
 		super(PlotLabel, self).__init__(**kwargs)
 		self.setFlag(QGraphicsItem.ItemSendsGeometryChanges, True)
-		self.setTextEffect(parseTextEffect(LABEL_SHADOW))
+		if self.labelGroup.figure.parent.shadow:
+			self.setTextEffect(parseTextEffect(LABEL_SHADOW))
 
 	@AnnotationText.value.setter
 	def value(self, value):
@@ -4851,6 +4861,15 @@ class GraphPanel(Panel, tag='graph'):
 	@annotations.update
 	def annotations(self, value):
 		self.annotations.state = value
+
+	@StateProperty(key='shadow', default=True, allowNone=False)
+	def shadow(self) -> bool:
+		"""Whether lines, bars, symbols and value labels throw the sun's shadow. `false` draws the graph flat, for a plain card."""
+		return getattr(self, '_shadow', True)
+
+	@shadow.setter
+	def shadow(self, value: bool):
+		self._shadow = bool(value)
 
 	@StateProperty(key='behind', default=False, allowNone=False)
 	def behind(self) -> bool:

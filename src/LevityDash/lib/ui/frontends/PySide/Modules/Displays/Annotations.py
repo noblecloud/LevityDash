@@ -9,6 +9,7 @@ from typing import Any, TypeVar, ClassVar, Type, Callable, Dict, Optional
 from LevityDash.lib.stateful import Stateful, StateProperty, DefaultGroup
 from LevityDash.lib.stateful_mixins import ColorGradientMixin
 from LevityDash.lib.ui import UILogger, Color
+from LevityDash.lib.ui.fonts import FontWeight
 from LevityDash.lib.ui.Groups import SizeGroup
 from LevityDash.lib.ui.Geometry import Size, DisplayPosition, Alignment, AlignmentFlag, Dimension, getDPI, LineWeight
 from LevityDash.lib.ui.frontends.PySide.Modules.Displays import Text, Surface
@@ -217,14 +218,24 @@ class AnnotationLabels(list[AnnotationTextVar], Stateful, ColorGradientMixin, ta
 		"""The panel whose scopes (`local.`, `parent.`, `name@panel`) `matchingGroup` resolves against."""
 		return self.surface
 
+	def dress(self, label: AnnotationTextVar) -> None:
+		"""Give a label the group's own `font` and `weight`; unset, it keeps the default face."""
+		if self.font is not None:
+			label.setFontFamily(self.font, update=False)
+		if self.weight is not None:
+			label.setFontWeight(FontWeight[self.weight].Qt6Weight)
+
 	def append(self, label: AnnotationTextVar):
 		super().append(label)
+		self.dress(label)
 		if (group := self.matchingGroup) is not None:
 			group.addItem(label)
 
 	def extend(self, labels):
 		labels = list(labels)
 		super().extend(labels)
+		for label in labels:
+			self.dress(label)
 		if (group := self.matchingGroup) is not None:
 			for label in labels:
 				group.addItem(label)
@@ -292,6 +303,29 @@ class AnnotationLabels(list[AnnotationTextVar], Stateful, ColorGradientMixin, ta
 	@enabled.setter
 	def enabled(self, value):
 		self._enabled = value
+
+	# ----------- font ------------- #
+	@StateProperty(default=None, allowNone=True)
+	def font(self) -> Optional[str]:
+		"""The font family of these labels, or a theme font token such as `$display`. Unset, the app's default font."""
+		return getattr(self, '_font', None)
+
+	@font.setter
+	def font(self, value: Optional[str]):
+		self._font = value
+		for label in self:
+			self.dress(label)
+
+	@StateProperty(default=None, allowNone=True)
+	def weight(self) -> Optional[str]:
+		"""The font weight of these labels, such as `SemiBold`. Unset, the default font's own."""
+		return getattr(self, '_weight', None)
+
+	@weight.setter
+	def weight(self, value: Optional[str]):
+		self._weight = value
+		for label in self:
+			self.dress(label)
 
 	# ----------- matchingGroup ------------- #
 	@StateProperty(default=None, after=refresh)

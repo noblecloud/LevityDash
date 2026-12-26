@@ -1,0 +1,50 @@
+# Plain tiles on a pale grey ground, Inter, and bright saturated colours. The `Household` template uses it by day and
+# `household-night` after dark. Opt-in, like every theme.
+name: household
+mode: light
+extends: default
+
+colors:
+  background: '#ececf1'
+  surface: '#ffffff'
+  sunk: '#ececf1'
+  text: '#16161a'
+  muted: '#5c5c66'
+  faint: '#6a6a75'
+  rule: '#e4e4ea'          # the pale track under every arc, bar and tick
+  accent: '#1f7fec'
+  accent-text: '#1468c8'
+  on-accent: '#ffffff'
+  good: '#22b850'
+  warn: '#f08a1c'
+  bad: '#e5383f'
+  info: '#1f7fec'
+  series-1: '#e5383f'
+  series-2: '#1f7fec'
+  series-3: '#22b850'
+  series-4: '#7a55e8'
+  series-5: '#f08a1c'
+  series-6: '#12b3b8'
+  sun: '#f2b500'
+  icon: '#a9afbd'          # a condition glyph
+  # The faces of the tiles that only show up when something needs a look: white ink on all of them.
+  alert-rain: '#1468d6'
+  alert-cold: '#0d7fa8'
+  alert-hot: '#cf2f36'
+  alert-wind: '#b85c00'
+  alert-ink: '#ffffff'
+  needle-glow: {color: $text, alpha: 0}
+  moon: '#e9dfc4'
+  moon-shade: '#c9cbd6'
+  moon-glow: {color: '#d9a93a', alpha: 0}
+
+fonts:
+  display: Inter
+  mono: Inter
+  body: Inter
+
+scales:
+  temperature: {20°F: '#7a4dff', 32°F: '#2f7bff', 42°F: '#1fb6f5', 50°F: '#14c9a4', 58°F: '#6ccf2f', 65°F: '#f5b800', 72°F: '#ff8a1c', 84°F: '#f03a3a'}
+
+cards:
+  card: {enabled: true, radius: 22px, weight: 0, fill: $surface, corners: squircle}

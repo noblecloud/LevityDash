@@ -1,5 +1,6 @@
 """The `band` container: a ring of items that scrolls, a page at a time or continuously."""
 import pytest
+from PySide6.QtCore import QRectF
 
 from tests.conftest import pump
 from LevityDash.lib.ui.frontends.PySide.Modules import Panel
@@ -82,7 +83,8 @@ def test_right_reverses(dashboard, slot):
 	band = make(slot, mode='step', direction='right')
 	pump(dashboard.app, 0.3)
 	band._advance()
-	assert band.position == pytest.approx(4)
+	third = band.rect().width() / 3
+	assert [round(x(child(band, f'c{i}')) / third) for i in (4, 0, 1)] == [0, 1, 2]  # everything moved right, the last came in
 
 
 def test_vertical_uses_y(dashboard, slot):
@@ -448,3 +450,53 @@ def test_focused_panel_bounding_rect_does_not_recurse(dashboard):
 	panel.setFocus()
 	panel.__dict__.pop('_focusedBoundingRect', None)
 	assert panel.boundingRect().width() > 0
+
+
+def test_going_right_a_sticky_item_reaches_the_first_slot_in_one_step(dashboard, slot):
+	band = make(slot, gap='0%', direction='right')
+	pump(dashboard.app, 0.3)
+	third = band.rect().width() / 3
+	c1, c3 = child(band, 'c1'), child(band, 'c3')
+	c3.sticky = True
+	pump(dashboard.app, 0.1)
+	band._advance()
+	assert band.pinned == [c3]
+	assert x(c3) == pytest.approx(0, abs=1)
+	band._advance()
+	assert x(c3) == pytest.approx(0, abs=1)
+	c1.sticky = True  # a second one comes in the same way; pinned cards stand in the order of the file
+	pump(dashboard.app, 0.1)
+	band._advance()
+	assert band.pinned == [c1, c3]
+	assert (x(c1), x(c3)) == (pytest.approx(0, abs=1), pytest.approx(third, rel=0.01))
+
+
+def test_a_card_slides_under_the_pinned_one(dashboard, slot):
+	band = make(slot, count=6, gap='0%', direction='right', transition=0.8)
+	pump(dashboard.app, 0.3)
+	c3, c5 = child(band, 'c3'), child(band, 'c5')
+	c3.sticky = True
+	pump(dashboard.app, 0.1)
+	band._advance()
+	pump(dashboard.app, 1.2)
+	assert band.pinned == [c3]
+	band._advance()
+	pump(dashboard.app, 0.3)
+	for other in (c for c in band.choices if c is not c3):  # c5 is later in the file, so it was drawn over it
+		assert c3.zValue() > other.zValue()
+	assert all(picture.zValue() < c3.zValue() for picture in band._snapshots.values())
+	assert band.choices == [child(band, f'c{i}') for i in range(6)]
+
+
+def test_cards_that_all_fit_follow_a_resize(dashboard, slot):
+	"""Hidden cards leave a gap that a translation closes; with nothing to scroll the old one was kept."""
+	band = make(slot, gap='0%')
+	for name in ('c0', 'c1', 'c2'):
+		child(band, name).when = False
+	pump(dashboard.app, 0.3)
+	assert not band.running and x(child(band, 'c3')) == pytest.approx(0, abs=1)
+	width = band.rect().width()
+	slot.setRect(QRectF(0, 0, slot.rect().width() * 2, slot.rect().height()))
+	pump(dashboard.app, 0.2)
+	assert band.rect().width() == pytest.approx(width * 2, rel=0.01)
+	assert x(child(band, 'c3')) == pytest.approx(0, abs=1)
