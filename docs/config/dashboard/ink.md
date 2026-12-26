@@ -45,3 +45,7 @@ Swap it for a round battery dial of the same sensor, or point it at another room
 Gauge-style circles use `realtime.gauge` ticks. The line, dot, hair, wave, tick and range drawings use the `marks` display (`style: rules | dots | hairs | waves | ticks | ranges`); a build without `marks` leaves those spaces as an outline.
 
 Edit `docs/design-references/showcase/inkkit.py` (the presets), `ink.py` and `inkwidgets.py` (the dashboards) and run `build.py`; the files are generated.
+
+## Colour variants
+
+A variant is a theme that extends `ink` and changes only the ground and the one accent; the tiles stay ink and paper. Shipped: `ink-sand`, `ink-slate`, `ink-moss` and `ink-night`. Pick one under Dashboard > Theme, or write `theme: ink-slate` at the root of the dashboard. To add your own, copy `resources/themes/ink-slate.yaml` (or put it in `<config>/themes/`), rename it `ink-<name>` and change `background`, `accent` and `accent-text`. A dark ground also needs `muted` and `faint` set light (see `ink-night.yaml`), because the palette check measures them against the ground.
