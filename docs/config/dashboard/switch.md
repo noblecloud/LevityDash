@@ -191,3 +191,52 @@ Each switch has its own `cycle:`. Two switches on one dashboard turn at their ow
 ### <div class=mono>fade: duration</div>
 
 How long the old child fades out while the new one fades in. The default is `0.3s`. `0` changes at once.
+
+## Other ways to change
+
+```yaml
+- type: switch
+  name: rooms
+  style: spring         # one tile at a time on a vertical slider
+  direction: up         # the way the old one leaves
+  bounce: 0.7           # how lively it lands
+  cycle: 12s
+  cycle-offset: 4s
+  items: [...]
+```
+
+### <div class=mono>style: name</div>
+
+| `style` | What you see | Takes |
+|---|---|---|
+| `fade` | One fades into the other (the default). `fade` is its duration. | 0.3s |
+| `slide` | The old one slides out and the new one follows it in. | 0.55s |
+| `spring` | A slider with a spring: it pulls back, flies past its stop and swings to rest. | 1.15s |
+| `flap` | A split-flap board: the halves fall over one another and rattle. | 0.7s |
+| `pages` | A pad flicked through: a few blank pages, then the new one. | 1.1s |
+| `coin` | The whole tile turns over on its middle. | 1.1s |
+| `cube` | The two are neighbouring faces of a block that turns. | 1.0s |
+| `deck` | The old one is dealt off the top; the new one was lying below it. | 1.0s |
+
+Every style but `fade` draws both children into pictures once and moves the pictures, so nothing is laid out again
+while it plays, and only the switch's own area is repainted. A gap shows between the two in `slide` and `spring`,
+because each child brings its own card.
+
+### <div class=mono>direction: up | down | left | right</div>
+
+Which way the old child leaves. `up` (the default) makes a vertical slider, `left` a horizontal one.
+
+### <div class=mono>transition: duration</div>
+
+How long a change takes, in place of the style's own time. `0` changes as `fade` does.
+
+### <div class=mono>bounce: 0 to 1</div>
+
+How lively a change lands: `0` stops dead, `1` runs about a third past its stop and swings a few times.
+
+### <div class=mono>cycle-offset: duration</div>
+
+Take turns by the clock, this long after each multiple of `cycle`. Three switches with `cycle: 12s` and offsets of
+`0s`, `4s` and `8s` change one after another and never together. Without it a switch counts from when it was loaded.
+
+To show several items at once, one of them big, use a [spotlight](spotlight.md). For a row that scrolls, use a [band](band.md).

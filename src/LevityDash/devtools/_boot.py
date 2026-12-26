@@ -376,6 +376,7 @@ def settleSwitches(dashboard) -> None:
 			item._cycle = 0.0
 			item._hold = 0.0
 			item._fade = 0.0
+			item._transition = 0.0
 			item._cycleTimer.stop()
 			item._holdTimer.stop()
 			# Values that arrive after the first settle can start a fade, and a

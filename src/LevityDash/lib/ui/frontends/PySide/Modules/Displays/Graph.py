@@ -5052,8 +5052,13 @@ class GraphPanel(Panel, tag='graph'):
 		clearCacheAttr(self, 'timescalar', 'contentsTimespan', 'contentsMaxTime', 'contentsMinTime', 'contentsRect')
 
 	def setRect(self, rect: QRectF):
+		before = self.width()
 		super(GraphPanel, self).setRect(rect)
 		self.__clearCache()
+		if self.leftTime is not None and self.width() != before:
+			# The place of the plot is so many pixels from now, so a new width moves it. The timer would get to it
+			# only when the plot has to move by a pixel, minutes later.
+			self.syncDisplay()
 
 	def updateSyncTimer(self):
 		interval = self.syncTimer.interval()
@@ -5079,7 +5084,10 @@ class GraphPanel(Panel, tag='graph'):
 	@defer
 	def syncDisplay(self):
 		t = self.timeframe.displayPosition
-		if not self.timeframe.wholeHours:  # that window steps by the hour, wherever its data starts
+		# A window that steps by the hour, or one told to begin in the past, stands where it says. Only a graph with
+		# neither slides back to show the first of its data: with an `offset` of -24h and a day of extra lookback for
+		# the smoothing, that showed the day before yesterday's end instead of the last 24 hours.
+		if not self.timeframe.wholeHours and self.timeframe.offset >= timedelta(0):
 			t = min(t, min((figure.figureMinStart for figure in self.figures), default=t))
 		if self.historyOnly:
 			# end the window at now, on the right edge

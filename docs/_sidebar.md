@@ -23,6 +23,7 @@
 		- [Value Sources](config/dashboard/expressions.md)
 		- [Switch](config/dashboard/switch.md)
 		- [Band](config/dashboard/band.md)
+		- [Spotlight](config/dashboard/spotlight.md)
 		- [Split](config/dashboard/split.md)
 		- [Bars](config/dashboard/bar.md)
 		- [Weather maps](config/dashboard/map.md)

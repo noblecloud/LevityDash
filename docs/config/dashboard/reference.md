@@ -36,7 +36,7 @@ Item types, at a glance:
 |---|---|---|
 | Container, free layout | `group`, `titled-group` | [dashboard.md](../dashboard.md) |
 | Container, automatic layout | `stack` (row or column, flex), `value-stack`, `grid` | [layout.md](layout.md) |
-| Container, conditional or interactive | `switch`, `band`, `split` | [switch.md](switch.md), [band.md](band.md), [split.md](split.md) |
+| Container, conditional or interactive | `switch`, `band`, `spotlight`, `split` | [switch.md](switch.md), [band.md](band.md), [spotlight.md](spotlight.md), [split.md](split.md) |
 | Table | `preset: table` with `props: {columns, rows}` | [table.md](table.md) |
 | Text | `text` / `label` | [dashboard.md](../dashboard.md) |
 | One live reading | `realtime.text`, `realtime.gauge`, `realtime.bar` (plain `realtime` is the text one) | [dashboard.md](../dashboard.md), [bar.md](bar.md) |
@@ -344,6 +344,11 @@ Tag: `switch`  ·  class `Switch`
 | `hold` | `30.0` | Seconds a change must last before the switch flips, so a value hovering at a threshold does not flap. The first pick is instant. |
 | `fade` | `0.3` | Seconds the old child fades out and the new one fades in. `0` swaps at once. |
 | `cycle` | `0.0` | Seconds each matching child stays up before the next takes over. `0` (the default) never rotates. |
+| `cycle-offset` | `None` | Take turns by the clock, this many seconds after each multiple of `cycle`. Give switches with one `cycle` different offsets and they never turn together. |
+| `style` | `'fade'` | How the old child becomes the new one: `fade`, `slide`, `spring` (a slider that overshoots and swings to rest), `flap` (split-flap board), `pages` (a pad flicked through), `coin`, `cube` or `deck`. |
+| `direction` | `'up'` | Which way the old child leaves: `up`, `down`, `left` or `right`. A fade has none. |
+| `transition` | `None` | Seconds a change takes in any style but `fade`. Each style has its own default; `0` swaps as `fade` does. |
+| `bounce` | `0.5` | How lively a change lands, 0 (stops dead) to 1 (runs a third past its stop and swings a few times). |
 
 #### `type: band`
 Tag: `band`  ·  class `Band`
@@ -357,12 +362,25 @@ Tag: `band`  ·  class `Band`
 | `gap` | `0.0` | Space between items as a share of the band's length: `2%` or `0.02`. |
 | `dwell` | `8.0` | Step mode: seconds each stop lasts. |
 | `transition` | `0.6` | Step mode: seconds one move takes. `0` jumps. |
+| `bounce` | `None` | Step mode: a springy move, 0 to 1. It pulls back, runs past its stop and swings to rest. Leave it out for the plain ease. |
 | `step` | `1.0` | Step mode: items per move. `page` moves a whole page (`visible` items). |
 | `speed` | `0.25` | Continuous mode: items per second (`0.25` is four seconds an item). `0` stands still. |
 | `fps` | `30.0` | Continuous mode: frames per second. Lower it on a slow machine. |
 | `sticky-hold` | `300.0` | Seconds an item stays pinned after its `sticky:` stops holding (0: release at once). |
 | `sticky-slot` | `'first'` | Where an item with `sticky:` stands while it is sticky: `first` (the default), `last`, or a slot number (0 is the first; negative counts from the end). |
 | `cache` | `True` | Draw each item once and move the picture: all the time in continuous mode, during each move in step mode. Turn it off for an item that changes every frame. |
+
+#### `type: spotlight`
+Tag: `spotlight`  ·  class `Spotlight`
+
+| Key | Default | What it does |
+|---|---|---|
+| `side` | `'right'` | Where the small tiles stand: `right`, `left`, `top` or `bottom` of the big one. |
+| `share` | `0.68` | How much of the length the big tile takes: `68%`. |
+| `gap` | `0.01` | Space between tiles as a share of the spotlight's length: `1%`. The same distance both ways. |
+| `slots` | `4` | How many small tiles are in view at most. Fewer share the room between them; more wait out of sight. |
+| `bounce` | `0.35` | How far a tile runs past its place before it settles, 0 to 1. |
+| `hold` | `5.0` | Seconds a `sticky:` must last before its item takes the big place. |
 
 #### `type: titled-group`
 Tag: `titled-group`  ·  class `TitledPanel`
