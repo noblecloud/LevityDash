@@ -28,12 +28,12 @@ props:
     doc: The value at the end of the ring
     type: number
   step:
-    default: 2
-    doc: 'The value between two ticks: (hi - lo) / step is the number of ticks'
+    default: 1.6666666666666667
+    doc: 'The value between two ticks: (hi - lo) / step is the number of ticks (sixty)'
     type: number
   segments:
-    default: 50
-    doc: 'The number of lit ticks the ring can have: the same (hi - lo) / step'
+    default: 60
+    doc: 'The number of ticks the ring can light: the same (hi - lo) / step'
     type: number
     min: 2
   hint:
@@ -56,7 +56,7 @@ template:
     radius: 50%
     weight: 0
     fill: $tile-${tone}
-    corners: squircle
+    corners: round
   items:
   - type: realtime.gauge
     key: $key
@@ -75,9 +75,9 @@ template:
           alpha: 0
       major:
         interval: $step
-        length: 9%
+        length: 10%
         width: 1.3px
-        color: $rule-${tone}
+        color: $cap-${tone}
         labels:
           enabled: false
       minor:
@@ -87,9 +87,9 @@ template:
       needle:
         visible: false
       fill:
-        weight: 9%
+        weight: 10%
         segments: $segments
-        gap: 2.4%
+        gap: 8%
         color: $ink-${tone}
         cap: flat
       value-label:

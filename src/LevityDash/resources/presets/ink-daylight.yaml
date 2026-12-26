@@ -34,7 +34,7 @@ template:
     radius: 50%
     weight: 0
     fill: $tile-${tone}
-    corners: squircle
+    corners: round
   items:
   - type: realtime.text
     key: $key
@@ -90,6 +90,7 @@ template:
     animate: true
     sunrise: $sunrise
     sunset: $sunset
+    labels: false
     geometry:
       x: 51.754%
       y: 14.815%

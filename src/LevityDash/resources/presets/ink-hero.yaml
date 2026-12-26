@@ -232,8 +232,9 @@ template:
       $spark:
         plot:
           type: $kind
-          color: $accent
+          color: $ink-${tone}
           opacity: 1
+          weight: 0.3
           width: 0.62
           radius: 0.5
     geometry:

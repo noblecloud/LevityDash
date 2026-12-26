@@ -57,7 +57,7 @@ template:
     radius: 50%
     weight: 0
     fill: $tile-${tone}
-    corners: squircle
+    corners: round
   items:
   - type: realtime.text
     key: $key
@@ -128,9 +128,9 @@ template:
       $spark:
         plot:
           type: plot
-          color: $accent
+          color: $ink-${tone}
           opacity: 1
-          weight: 0.55
+          weight: 0.3
     geometry:
       x: 38.0%
       y: 14.815%

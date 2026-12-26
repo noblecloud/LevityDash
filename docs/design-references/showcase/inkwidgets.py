@@ -23,7 +23,7 @@ ROWS = [
 	     ('ink-hero', 2, 'light', {'key': 'environment.temperature.dewpoint', 'label': 'Dew point', 'row_label': 'Feels like',
 	                               'row_key': 'environment.temperature.feelsLike', 'row2_label': 'Humidity', 'row2_key': H}, True),
 	     ('ink-ring', 2, 'dark', {}, True),
-	     ('ink-ring', 2, 'light', {'label': 'Soil moisture', 'key': f'{S}.moisture.3-9cm', 'lo': 0, 'hi': 50, 'step': 1, 'hint': '000%', 'unit': 'Inline',
+	     ('ink-ring', 2, 'light', {'label': 'Soil moisture', 'key': f'{S}.moisture.3-9cm', 'lo': 0, 'hi': 50, 'step': 50 / 60, 'hint': '000%', 'unit': 'Inline',
 	                               'row_label': 'Surface', 'row_key': f'{S}.temperature.temperature', 'row2_label': '18 cm deep',
 	                               'row2_key': f'{S}.temperature.18cm'}, True),
 	     ('ink-hero', 2, 'dark', {'key': f'{E}.kw', 'label': 'Electricity', 'hint': '0.0', 'precision': 1, 'unit': 'Hidden', 'row_label': 'Today, kWh',
@@ -65,7 +65,7 @@ ROWS = [
 	     ('ink-moon', 1, 'light', {'caption': 'the moon'}, True),
 	     ('ink-state', 1, 'dark', {'value': 'Tue', 'caption': 'recycling', 'on': True}, False),
 	     ('ink-dial', 1, 'light', {'key': 'environment.humidity.humidity', 'caption': 'outside'}, True),
-	     ('ink-dial', 1, 'dark', {'key': 'home.fridge.temperature', 'caption': 'fridge', 'lo': 30, 'hi': 50, 'step': 0.4, 'segments': 50, 'hint': '00.0°',
+	     ('ink-dial', 1, 'dark', {'key': 'home.fridge.temperature', 'caption': 'fridge', 'lo': 30, 'hi': 50, 'step': 20 / 60, 'segments': 60, 'hint': '00.0°',
 	                              'precision': 1, 'unit': 'Hidden'}, False)]),
 ]
 

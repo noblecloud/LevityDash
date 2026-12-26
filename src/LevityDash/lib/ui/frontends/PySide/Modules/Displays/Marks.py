@@ -268,9 +268,9 @@ def drawRules(ink: Ink, values: Sequence[Optional[float]], lo: Optional[float] =
 	else:
 		low, high = 0.0, 1.0
 	span = (high - low) or 1.0
-	fs = min(r.width() * 0.085, r.height() * 0.06)
+	fs = min(r.width() * 0.07, r.height() * 0.12)
 	x0 = r.left() + pad
-	room = r.width() - 2 * pad - (3 * fs if ink.labels else 0)
+	room = r.width() - 2 * pad - (3.4 * fs if ink.labels else 0)
 	top, bottom = r.top() + pad, r.bottom() - pad
 	for i, v in enumerate(values):
 		y = top + (bottom - top) * i / max(n - 1, 1)
@@ -423,8 +423,8 @@ def drawTicks(ink: Ink, value: Optional[float], lo: float, hi: float, band: Opti
 	r, pad = ink.rect, ink.pad
 	if hi <= lo:
 		return
-	s = min(r.height(), r.width() * 0.42)
-	fs = s * 0.12
+	s = min(r.height() * 0.8, r.width() * 0.6)
+	fs = min(r.height() * 0.19, r.width() * 0.13)
 	x0, x1 = r.left() + pad, r.right() - pad
 	cy = r.center().y() - (fs * 0.6 if ink.labels else 0)
 	count = int(round((hi - lo) / step))
@@ -470,8 +470,9 @@ def drawRanges(ink: Ink, highs: Sequence[Optional[float]], lows: Sequence[Option
 	rs = min(colW * 0.26, inner * 0.06)
 	rainH = rs * 4 + rs if ink.labels or any(v is not None for v in rain) else 0.0
 	dayY = r.top() + pad + fs
-	a = dayY + big * 1.5
-	b = r.bottom() - pad - rainH - small * 1.6
+	dotR_ = max(min(colW * 0.11, inner * 0.04), ink.weight * 1.3)
+	a = dayY + big * 1.7 + dotR_ * 1.0
+	b = r.bottom() - pad - rainH - small * 1.8 - dotR_
 	b = max(b, a + inner * 0.1)
 	dotR = max(min(colW * 0.11, inner * 0.04), ink.weight * 1.3)
 	m = lambda v: b - (b - a) * (max(lo, min(hi, v)) - lo) / span
@@ -491,8 +492,8 @@ def drawRanges(ink: Ink, highs: Sequence[Optional[float]], lows: Sequence[Option
 			ink.line(x(i), bottom, x(i), bottom + (top - bottom) * g, color, ink.weight)
 			ink.dot(x(i), top, dotR, color)
 			ink.ring(x(i), bottom, dotR, color, ink.weight)
-			ink.text_(f'{high:.0f}{suffix}', x(i), top - big * 0.5, big, color, 'c', medium=True)
-			ink.text_(f'{low:.0f}{suffix}', x(i), bottom + small * 1.35, small, ink.dim(0.55) if not today else ink.accent, 'c')
+			ink.text_(f'{high:.0f}{suffix}', x(i), top - dotR - big * 0.32, big, color, 'c', medium=True)
+			ink.text_(f'{low:.0f}{suffix}', x(i), bottom + dotR + small * 1.2, small, ink.dim(0.55) if not today else ink.accent, 'c')
 		else:
 			ink.dot(x(i), (a + b) / 2, dotR * 0.5, ink.empty(0.3))
 		if rainH:

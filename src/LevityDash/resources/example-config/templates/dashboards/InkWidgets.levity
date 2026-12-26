@@ -157,7 +157,7 @@ items:
       key: environment.soil.moisture.3-9cm
       lo: 0
       hi: 50
-      step: 1
+      step: 0.8333333333333334
       hint: 000%
       unit: Inline
       row_label: Surface
@@ -351,13 +351,13 @@ items:
     props:
       tone: light
       label: Cloud
-      key: environment.clouds.cover
+      key: environment.clouds.cover.cover
       hint: 000%
       unit: Inline
       row_label: High
-      row_key: environment.clouds.high
+      row_key: environment.clouds.cover.high
       row2_label: Low
-      row2_key: environment.clouds.low
+      row2_key: environment.clouds.cover.low
     geometry:
       x: 74.444%
       y: 28.889%
@@ -976,8 +976,8 @@ items:
       caption: fridge
       lo: 30
       hi: 50
-      step: 0.4
-      segments: 50
+      step: 0.3333333333333333
+      segments: 60
       hint: 00.0°
       precision: 1
       unit: Hidden

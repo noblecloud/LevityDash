@@ -29,7 +29,7 @@ template:
     radius: 50%
     weight: 0
     fill: $tile-${tone}
-    corners: squircle
+    corners: round
   items:
   - type: text
     text: $value

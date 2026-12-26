@@ -104,7 +104,7 @@ template:
     alignment: CenterLeft
     format-hint: HEADING
     matchingGroup:
-      group: global.detail
+      group: global.list
       matchAll: true
     geometry:
       x: 16.071%
@@ -116,10 +116,7 @@ template:
     color: $cap-${tone}
     font: $display
     alignment: Center
-    format-hint: HEADING
-    matchingGroup:
-      group: global.detail
-      matchAll: true
+    format-hint: ○
     geometry:
       x: 8.036%
       y: 44.643%
@@ -133,7 +130,7 @@ template:
     alignment: CenterLeft
     format-hint: HEADING
     matchingGroup:
-      group: global.detail
+      group: global.list
       matchAll: true
     geometry:
       x: 16.071%
@@ -145,10 +142,7 @@ template:
     color: $cap-${tone}
     font: $display
     alignment: Center
-    format-hint: HEADING
-    matchingGroup:
-      group: global.detail
-      matchAll: true
+    format-hint: ○
     geometry:
       x: 8.036%
       y: 55.804%
@@ -162,7 +156,7 @@ template:
     alignment: CenterLeft
     format-hint: HEADING
     matchingGroup:
-      group: global.detail
+      group: global.list
       matchAll: true
     geometry:
       x: 16.071%
@@ -174,10 +168,7 @@ template:
     color: $cap-${tone}
     font: $display
     alignment: Center
-    format-hint: HEADING
-    matchingGroup:
-      group: global.detail
-      matchAll: true
+    format-hint: ○
     geometry:
       x: 8.036%
       y: 66.964%
@@ -191,7 +182,7 @@ template:
     alignment: CenterLeft
     format-hint: HEADING
     matchingGroup:
-      group: global.detail
+      group: global.list
       matchAll: true
     geometry:
       x: 16.071%
@@ -203,10 +194,7 @@ template:
     color: $cap-${tone}
     font: $display
     alignment: Center
-    format-hint: HEADING
-    matchingGroup:
-      group: global.detail
-      matchAll: true
+    format-hint: ○
     geometry:
       x: 8.036%
       y: 78.125%

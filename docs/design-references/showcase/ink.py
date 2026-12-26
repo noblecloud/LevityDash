@@ -13,7 +13,7 @@ LEVITY = 'src/LevityDash/resources/example-config/templates/dashboards/Ink.levit
 T = 'environment.temperature.temperature'
 P = 'environment.pressure.pressure'
 W = 'environment.wind'
-C = 'environment.clouds'
+C = 'environment.clouds.cover'
 A = 'environment.airQuality'
 S = 'environment.soil'
 H = 'environment.humidity.humidity'
@@ -55,7 +55,7 @@ def tiles():
 	yield use('ink-ring', 5, 3, 'light', 'cloud', label='Cloud', key=f'{C}.cover', hint='000%', unit='Inline', row_label='High', row_key=f'{C}.high',
 	          row2_label='Low', row2_key=f'{C}.low')
 	yield use('ink-humidity', 7, 3, 'dark', 'humidity')
-	yield use('ink-ring', 9, 3, 'dark', 'soil', label='Soil moisture', key=f'{S}.moisture.3-9cm', lo=0, hi=50, step=1, hint='000%', unit='Inline',
+	yield use('ink-ring', 9, 3, 'dark', 'soil', label='Soil moisture', key=f'{S}.moisture.3-9cm', lo=0, hi=50, step=50 / 60, hint='000%', unit='Inline',
 	          row_label='Surface', row_key=f'{S}.temperature.temperature', row2_label='18 cm deep', row2_key=f'{S}.temperature.18cm')
 	yield use('ink-ring', 11, 3, 'light', 'air')
 	yield use('ink-bars', 5, 5, 'light', 'gusts', key=f'{W}.speed.gust', caption='mph gusts, 12 h', hint='00', unit='Hidden', spark=f'{W}.speed.gust', hours=12)
@@ -70,7 +70,7 @@ def tiles():
 	yield use('ink-moon', 9, 7, 'light', 'moon', caption='the moon')
 	yield use('ink-dial', 10, 7, 'dark', 'windFrom', key=f'{W}.direction.direction', lo=0, hi=360, step=6, segments=60, hint='000°', unit='Hidden', caption='wind from')
 	yield use('ink-dial', 11, 7, 'light', 'outsideHumidity', key='environment.humidity.humidity', caption='outside')
-	yield use('ink-dial', 12, 7, 'dark', 'rainToday', key='environment.precipitation.daily', lo=0, hi=1, step=0.02, segments=50, hint='0.0', precision=1,
+	yield use('ink-dial', 12, 7, 'dark', 'rainToday', key='environment.precipitation.daily', lo=0, hi=1, step=1 / 60, segments=60, hint='0.0', precision=1,
 	          unit='Hidden', caption='rain today')
 
 
@@ -84,6 +84,15 @@ def data():
 	import household
 	d = household.data()
 	d.name = 'ink'
+	# a week and a bit of days, so every column of the week tile has its own high, low and rain (the first day is yesterday)
+	highs, lows = [74, 71, 77, 80, 76, 73, 69, 75], [58, 56, 60, 64, 60, 58, 55, 59]
+	rain = [0.0, 1.1, 0.0, 0.2, 0.0, 0.4, 0.0, 0.1]
+	for key, days in (('high', highs), ('low', lows)):
+		entry = d.keys[f'environment.temperature.{key}']
+		entry['series'] = [v for v in days for _ in range(24)]
+		entry['value'] = days[1]
+	entry = d.keys['environment.precipitation.daily']
+	entry['series'] = [v for v in rain for _ in range(24)]
 	return d
 
 

@@ -12,9 +12,12 @@ props:
     doc: The one red-orange mark of the tile (now, or look here)
     type: color
   key:
-    default: to(max(at(environment.precipitation.precipitation, 1h), at(environment.precipitation.precipitation, 2h), at(environment.precipitation.precipitation,
-      3h)), 'in')
-    doc: 'The number: any key or expression'
+    default: max(at(environment.precipitation.precipitation, 1h), at(environment.precipitation.precipitation, 2h), at(environment.precipitation.precipitation,
+      3h), at(environment.precipitation.precipitation, 4h), at(environment.precipitation.precipitation, 5h), at(environment.precipitation.precipitation,
+      6h), at(environment.precipitation.precipitation, 7h), at(environment.precipitation.precipitation, 8h), at(environment.precipitation.precipitation,
+      9h), at(environment.precipitation.precipitation, 10h), at(environment.precipitation.precipitation, 11h), at(environment.precipitation.precipitation,
+      12h))
+    doc: 'The number: any key or expression; the heaviest of the next 12 hours, in inches an hour'
     type: key
   series:
     default: environment.precipitation.precipitation
