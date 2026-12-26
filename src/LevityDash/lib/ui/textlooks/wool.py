@@ -69,8 +69,8 @@ def _sprites(rng, length: float, width: float, twist: float):
 			streaks = [rng.random(40).astype(np.float32) for _ in (0, 1)]
 			z, t, c = np.zeros_like(u), np.ones_like(u), np.zeros_like(u)
 			for side in (-1, 1):
-				ax, ay = -0.36 * length, 0.0
-				bx, by = 0.32 * length, side * 0.31 * width * lean
+				ax, ay = -0.34 * length, 0.0
+				bx, by = 0.30 * length, side * 0.44 * width * lean
 				dx, dy = bx - ax, by - ay
 				s = np.clip(((u - ax) * dx + (v - ay) * dy) / (dx * dx + dy * dy), 0, 1)
 				ex, ey = u - (ax + s * dx), v - (ay + s * dy)
@@ -78,16 +78,16 @@ def _sprites(rng, length: float, width: float, twist: float):
 				q = np.clip(dist / leg, 0, 1)
 				# the leg tapers to its tip and is fullest in the middle
 				bulge = 0.82 + 0.18 * np.sin(np.pi * np.clip(s, 0.02, 0.98))
-				body = np.sqrt(1 - q * q) * bulge * leg * 1.25
+				body = (1 - q * q) ** 0.38 * bulge * leg * 1.15
 				# the ply: diagonal ridges running along the leg, as plied yarn twists
 				along = s * np.hypot(dx, dy)
 				ridge = np.sin(2 * np.pi * (along / (1.15 * leg) + side * 0.45 * ey / leg) + phase + side)
 				# fine fibres: streaks along the strand at every few pixels across it, drifting slowly along it
-				coord = np.clip(ey / leg * 0.5 + 0.5, 0, 1) * 18 + along / (3.0 * leg) + side * 3
+				coord = np.clip(ey / leg * 0.5 + 0.5, 0, 1) * 9 + along / (3.0 * leg) + side * 3
 				tab = streaks[(side + 1) // 2]
 				fib = np.interp(coord % 39.0, np.arange(40), np.append(tab[:39], tab[0]))
 				grain = rng.random(u.shape).astype(np.float32)
-				fib = 0.78 * fib + 0.22 * grain
+				fib = 0.85 * fib + 0.15 * grain
 				body = body * (1 + 0.10 * twist * ridge) + leg * 0.07 * (fib - 0.5)
 				# a strand is darker where it turns away at its edge and where it tucks under the next one
 				colour = (0.70 + 0.60 * fib) * (0.30 + 0.70 * np.sqrt(1 - q * q) ** 0.8) * (1 + 0.14 * twist * ridge) * (0.80 + 0.30 * s)
@@ -164,6 +164,28 @@ def render(canvas, chunk=0.5, fuzz=0.5, twist=0.6):
 		if spots.take(xs[i], ys[i], along * 0.93):
 			points.append((ys[i], xs[i], depth[ys[i], xs[i]]))
 	points = np.array(points, np.float32).reshape(-1, 3)
+	# even the spacing out: neighbours push each other apart, and each point is pulled back onto its own row
+	if len(points) > 2:
+		from scipy.spatial import cKDTree
+		gy_, gx_ = np.gradient(nd.gaussian_filter(depth, 0.01 * px))
+		pos = points[:, :2].copy()
+		for _ in range(10):
+			tree = cKDTree(pos)
+			pairs = tree.query_pairs(along * 1.5, output_type='ndarray')
+			if len(pairs):
+				delta = pos[pairs[:, 0]] - pos[pairs[:, 1]]
+				dist = np.maximum(np.hypot(delta[:, 0], delta[:, 1]), 1e-3)
+				push = (np.maximum(along - dist, 0) / dist * 0.35)[:, None] * delta
+				np.add.at(pos, pairs[:, 0], push)
+				np.add.at(pos, pairs[:, 1], -push)
+			yi = np.clip(pos[:, 0].astype(int), 0, height - 1)
+			xi = np.clip(pos[:, 1].astype(int), 0, width - 1)
+			err = depth[yi, xi] - points[:, 2]
+			step_ = np.stack((gy_[yi, xi], gx_[yi, xi]), -1)
+			step_ /= np.maximum(np.hypot(step_[:, 0], step_[:, 1]), 1e-6)[:, None]
+			pos -= step_ * np.clip(err, -pitch_px, pitch_px)[:, None] * 0.6
+		points[:, 0] = np.clip(pos[:, 0], 0, height - 1)
+		points[:, 1] = np.clip(pos[:, 1], 0, width - 1)
 	n = len(points)
 	iy, ix = points[:, 0].astype(int), points[:, 1].astype(int)
 
