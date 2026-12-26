@@ -1,0 +1,21 @@
+# The pale daytime side of `slab`: dark ink on white glass. The dashboard turns to `slab` after dark (`night:`).
+name: slab-day
+mode: light
+extends: slab
+
+colors:
+  background: '#b3c6cf'
+  surface: '#e8eeef'
+  text: '#1e2628'
+  muted: {color: '#1e2628', alpha: 0.76}
+  faint: {color: '#1e2628', alpha: 0.73}
+  rule: {color: '#1e2628', alpha: 0.26}
+  accent: '#2c8f7b'
+  live: '#2c8f7b'
+  warm: '#e2954a'
+  water: '#5b8fb0'
+
+night:
+  theme: slab
+  dim: 0
+  sun: [9, 3]

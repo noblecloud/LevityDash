@@ -75,6 +75,7 @@ def main() -> int:
 			'the same patches as tests/conftest.py\'s frozen_time. Omit for a live clock',
 	)
 	args = parser.parse_args()
+	os.environ.setdefault('LEVITY_RENDER_SCALE', str(args.scale))  # pictures an item makes ahead of painting (a slab wall's glass)
 
 	if args.theme:
 		from LevityDash.lib.ui.colors import theme

@@ -60,7 +60,8 @@ Editor = editors.Editor
 REPO = Path(__file__).resolve().parents[3]
 
 CONTAINERS = list(model.CONTAINER_TYPES)
-DISPLAYS = ['realtime.text', 'realtime.gauge', 'realtime.bar', 'text', 'label', 'graph', 'mini-graph', 'polar', 'clock', 'moon', 'spacer']
+DISPLAYS = ['realtime.text', 'realtime.gauge', 'realtime.bar', 'text', 'label', 'graph', 'mini-graph', 'polar', 'clock', 'moon',
+            'tick-ring', 'lamp-scale', 'tape', 'trend-word', 'sun-arc', 'minute-ticks', 'outlook', 'week-range', 'rain-wave', 'wind-lines', 'forecast-phrase', 'sky-picture', 'spacer']
 LAYOUT_PARENTS = ('stack', 'value-stack', 'grid', 'switch', 'spotlight', 'band')
 STAGES = {'Card 640x400': (640, 400), 'Wide 960x400': (960, 400), 'Tall 400x640': (400, 640), 'Dashboard 1280x800': (1280, 800), 'Dashboard 1440x900': (1440, 900)}
 SETTLE_MS = 350
@@ -190,7 +191,7 @@ def newItem(kind: str, parentType: str, n: int) -> dict:
 	elif kind in ('stack', 'value-stack'):
 		item['direction'] = 'Vertical'
 		item['items'] = []
-	elif kind in ('group', 'titled-group', 'switch', 'spotlight', 'band', 'grid'):
+	elif kind in ('group', 'titled-group', 'switch', 'spotlight', 'band', 'grid', 'slab-wall', 'slab'):
 		item['items'] = []
 	if parentType not in LAYOUT_PARENTS and kind != 'spacer':
 		off = 8 * (n % 5)
