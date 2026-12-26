@@ -9,7 +9,7 @@ colors:
   surface: '#182c34'
   text: '#eef4f3'
   muted: {color: '#eef4f3', alpha: 0.62}
-  faint: {color: '#eef4f3', alpha: 0.40}
+  faint: {color: '#eef4f3', alpha: 0.50}
   rule: {color: '#eef4f3', alpha: 0.22}
   accent: '#93ead6'
   live: '#93ead6'

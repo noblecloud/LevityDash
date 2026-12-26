@@ -102,7 +102,7 @@ def clock(rect):
 	return slab('clock', rect, [
 		moment('%A, %B %-d', P, B1, width=300),
 		moment('Day %-j', w - P, B1, width=100, align='right', color='$muted', weight=450),
-		{**moment('%-I:%M', P - 5, h - 38.5, CLOCK, 440, weight=300, hint=['0:00', '10:00'], tracking=-0.043, **{'fill-gradient': {'fade': 0.6}}), 'name': 'time'},
+		{**moment('%-I:%M', P - 5, h - 38.5, CLOCK, 440, weight=300, hint=['0:00', '10:00'], tracking=-0.03, **{'fill-gradient': {'fade': 0.6}}), 'name': 'time'},
 		moment('%p', w - P, h - 44, 32, 60, align='right', color='$muted', weight=350, hint='AM', filters=['Lower']),
 		{'type': 'minute-ticks', 'geometry': (P, h - 30.5, w - 2 * P, 15)},
 	])

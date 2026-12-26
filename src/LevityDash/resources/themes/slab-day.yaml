@@ -7,8 +7,8 @@ colors:
   background: '#b3c6cf'
   surface: '#e8eeef'
   text: '#1e2628'
-  muted: {color: '#1e2628', alpha: 0.66}
-  faint: {color: '#1e2628', alpha: 0.50}
+  muted: {color: '#1e2628', alpha: 0.76}
+  faint: {color: '#1e2628', alpha: 0.73}
   rule: {color: '#1e2628', alpha: 0.26}
   accent: '#2c8f7b'
   live: '#2c8f7b'
