@@ -44,7 +44,7 @@ see ``lib/ui/thermal.py``; nothing changes without it); ``float`` and ``float-pe
 stays on the ground and fades a little as the blob rises); ``strength`` (0 to 3,
 how visible, default 1; past 1 it overdrives the lit and dark edges). Sizes are always shares of the text's height, never pixels.
 
-**Looks** (``cloud``, ``water``, ``neon``, ``moss``, ``snow``, ``wind``; ``lib/ui/textlooks``) replace the letters with a
+**Looks** (``cloud``, ``water``, ``neon``, ``moss``, ``snow``, ``wind``, ``wool``; ``lib/ui/textlooks``) replace the letters with a
 picture of them made of something. They take ``style``, ``light`` and their own module's ``SETTINGS``, nothing else::
 
 	text-effect: {style: cloud, puff: 0.4, light: sun}
