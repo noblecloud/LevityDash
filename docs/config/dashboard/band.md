@@ -13,7 +13,7 @@ A band shows a row of items and scrolls through the ones that do not fit. Use it
   dwell: 10s            # step: how long each stop lasts
   transition: 700ms     # step: how long one move takes
   step: 1               # step: items per move; `page` moves a whole page
-  bounce: 0             # step: 0 glides to a stop; up to 1 overshoots and swings
+  bounce: 0             # step: quick off the mark; 0 stops dead, 1 runs a twentieth past and settles
   geometry: {x: 2%, y: 68%, width: 96%, height: 30%}
   items:
     - {type: group, name: wind, ...}
@@ -29,7 +29,7 @@ Each item is `(band - gaps) / visible` long and as tall as the band, so it needs
 | `step` (alias `page`) | Rests for `dwell`, glides for `transition` (ease in and out), rests again. | `dwell`, `transition`, `step`, `bounce` |
 | `continuous` (alias `marquee`) | Moves at a steady `speed` and never stops. | `speed` (items per second, `0.25` is four seconds an item), `fps`, `cache` |
 
-`direction` is `left` (the default: content moves left and new items come in from the right), `right`, `up` or `down`. `up` and `down` make a vertical band. With `visible: 1`, `direction: up` and `bounce: 0.7` it is a slider that shows one item at a time and springs to the next.
+`direction` is `left` (the default: content moves left and new items come in from the right), `right`, `up` or `down`. `up` and `down` make a vertical band. With `visible: 1`, `direction: up` and `bounce: 0.5` it is a slider that shows one item at a time and snaps to the next.
 
 ## The ring
 

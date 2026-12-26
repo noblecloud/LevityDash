@@ -10,7 +10,7 @@ layouts of their own with less in them, not shrunken copies.
   gap: 1%             # space between tiles, a share of the spotlight's length
   slots: 4            # how many small ones are in view; the rest wait out of sight
   cycle: 14s          # how long each one stays big
-  transition: 1.1s    # how long a change takes (0 changes at once)
+  transition: 0.85s   # how long a change takes (0 changes at once)
   bounce: 0.35        # 0 to 1
   hold: 5s            # a `sticky:` must last this long before it takes the big place
   geometry: {x: 25%, y: 2%, width: 73%, height: 66%}

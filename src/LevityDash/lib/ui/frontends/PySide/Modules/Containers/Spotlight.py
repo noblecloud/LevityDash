@@ -7,7 +7,7 @@
   gap: 1%             # space between tiles, a share of the spotlight's length
   slots: 4            # how many small ones are in view; the rest wait their turn out of sight
   cycle: 12s          # how long each one stays big
-  transition: 1.1s    # how long a change takes (0 swaps at once)
+  transition: 0.85s   # how long a change takes (0 swaps at once)
   bounce: 0.35        # 0 to 1
   hold: 5s            # a `sticky:` must last this long before it takes the big place
   items:
@@ -44,7 +44,7 @@ __all__ = ['Spotlight']
 log = guiLog.getChild(__name__)
 
 SIDES = ('right', 'left', 'top', 'bottom')
-SECONDS = 1.1
+SECONDS = 0.85
 
 
 class Spotlight(Switch, tag='spotlight'):
