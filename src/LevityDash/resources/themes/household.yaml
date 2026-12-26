@@ -24,7 +24,7 @@ colors:
   series-3: '#22b850'
   series-4: '#7a55e8'
   series-5: '#f08a1c'
-  series-6: '#54b9f0'
+  series-6: '#12b3b8'
   sun: '#f2b500'
   icon: '#a9afbd'          # a condition glyph
   # The faces of the tiles that only show up when something needs a look: white ink on all of them.

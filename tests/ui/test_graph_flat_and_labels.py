@@ -37,8 +37,9 @@ def test_a_plot_takes_a_gradient_from_the_theme(dashboard):
 
 
 def test_hour_labels_take_a_font_and_a_weight(dashboard):
-	labels = next(item.annotations.hourLabels for item in dashboard.scene.items()
-	              if isinstance(item, GraphPanel) and getattr(item, 'annotations', None) and len(item.annotations.hourLabels))
+	labels = next(item.annotations.hourLabels for item in dashboard.scene.items() if isinstance(item, GraphPanel) and getattr(item, 'annotations', None))
+	if not len(labels):  # hidden by an earlier test
+		labels.resize(2)
 	labels.font, labels.weight = 'Nunito', 'Bold'
 	try:
 		assert {label.font().family() for label in labels} == {'Nunito'}
