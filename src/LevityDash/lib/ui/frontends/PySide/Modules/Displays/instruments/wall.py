@@ -27,6 +27,7 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 from math import ceil, floor
 from typing import Optional
+from weakref import WeakSet
 
 import numpy as np
 from PySide6.QtCore import QObject, QRectF, Qt, QTimer, Signal, Slot
@@ -129,6 +130,21 @@ class _Mail(QObject):
 		self._show(picture, key, seconds)
 
 
+#: The walls there are, for `wait`.
+_walls: WeakSet = WeakSet()
+
+
+def wait(app, timeout: float = 30.0) -> bool:
+	"""Run the event loop until every wall shows its newest picture. For the render devtools."""
+	end = time.monotonic() + timeout
+	while any(wall.pending for wall in _walls):
+		if time.monotonic() > end:
+			return False
+		app.processEvents()
+		time.sleep(0.005)
+	return True
+
+
 class SlabWall(Panel, tag='slab-wall'):
 	"""The wall. The settings are listed in the module docstring."""
 	isSlabWall = True
@@ -159,6 +175,7 @@ class SlabWall(Panel, tag='slab-wall'):
 		self._settle.timeout.connect(self._draw)
 		super().__init__(*args, **kwargs)
 		self._glass = _Glass(self)
+		_walls.add(self)
 		try:
 			self._sunFeed = openValue(SUN_KEY, self._sunMoved)
 		except Exception as error:  # noqa: BLE001 - no Astronomy plugin: the ground stays with the theme
@@ -211,6 +228,11 @@ class SlabWall(Panel, tag='slab-wall'):
 			self._lights.pop(slab, None)
 		if self.__dict__.get('_glass') is not None and not self._settle.isActive():
 			self._settle.start()
+
+	@property
+	def pending(self) -> bool:
+		"""True while a newer picture is on its way."""
+		return self._busy or self._again or self._settle.isActive()
 
 	def _sunMoved(self, value: float):
 		step = round(value * 2) / 2
@@ -353,6 +375,7 @@ class SlabWall(Panel, tag='slab-wall'):
 			self._settle.start()
 
 	def delete(self):
+		_walls.discard(self)
 		self._settle.stop()
 		self._nextTurn.stop()
 		if self._sunFeed is not None:

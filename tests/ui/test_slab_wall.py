@@ -39,7 +39,7 @@ def make(dashboard, box, **settings) -> SlabWall:
 
 
 def idle(wall: SlabWall) -> bool:
-	return not (wall._busy or wall._again or wall._settle.isActive())
+	return not wall.pending
 
 
 def redraw(dashboard, wall: SlabWall):
