@@ -1,0 +1,51 @@
+# `type: marks`: the six styles, one tile each, in ink #111110, paper #f4f2ed and one accent #ff4a1c.
+# Render: render_dashboard.py OUT.png --levity THIS --scenario live-week --freeze-time 2026-12-24T13:00:00 --size 1440x900
+# Values are read in the dashboard's units (°F here), so `lo`, `hi` and `band` are too.
+# Every size inside a marks item is a share of its own box; only `weight` is a stroke width.
+background: '#f4f2ed'
+items:
+  - type: group
+    name: main
+    items:
+      - type: group
+        name: outside
+        geometry: {x: 0.6%, y: 1%, width: 24%, height: 48%}
+        border: {enabled: true, radius: 9%, weight: 0, fill: '#111110'}
+        items:
+          - {type: marks, style: rules, key: environment.temperature.temperature, hours: 24, color: '#f4f2ed', accent: '#ff4a1c', geometry: {x: 6%, y: 6%, width: 88%, height: 88%}}
+      - type: group
+        name: rain
+        geometry: {x: 25.6%, y: 1%, width: 36%, height: 48%}
+        border: {enabled: true, radius: 9%, weight: 0, fill: '#f4f2ed', color: '#111110'}
+        items:
+          - {type: marks, style: dots, key: environment.precipitation.precipitation, hours: 12, rows: 9, color: '#111110', accent: '#ff4a1c', geometry: {x: 5%, y: 6%, width: 90%, height: 88%}}
+      - type: group
+        name: sun
+        geometry: {x: 62.6%, y: 1%, width: 36.8%, height: 48%}
+        border: {enabled: true, radius: 9%, weight: 0, fill: '#111110'}
+        items:
+          - {type: marks, style: hairs, sunrise: environment.light.sunrise, sunset: environment.light.sunset, color: '#f4f2ed', accent: '#ff4a1c', geometry: {x: 5%, y: 6%, width: 90%, height: 88%}}
+      - type: group
+        name: humid
+        geometry: {x: 0.6%, y: 51%, width: 24%, height: 48%}
+        border: {enabled: true, radius: 9%, weight: 0, fill: '#f4f2ed', color: '#111110'}
+        items:
+          - {type: marks, style: waves, key: environment.humidity.humidity, rows: 9, color: '#111110', accent: '#ff4a1c', geometry: {x: 6%, y: 6%, width: 88%, height: 88%}}
+      - type: group
+        name: bed
+        geometry: {x: 25.6%, y: 51%, width: 36%, height: 22%}
+        border: {enabled: true, radius: 50%, weight: 0, fill: '#111110'}
+        items:
+          - {type: marks, style: ticks, key: indoor.temperature.temperature#bedroom, lo: 55, hi: 85, band: [66, 74], color: '#f4f2ed', accent: '#ff4a1c', geometry: {x: 6%, y: 8%, width: 88%, height: 84%}}
+      - type: group
+        name: terr
+        geometry: {x: 25.6%, y: 75.5%, width: 36%, height: 23.5%}
+        border: {enabled: true, radius: 50%, weight: 0, fill: '#f4f2ed', color: '#111110'}
+        items:
+          - {type: marks, style: ticks, key: indoor.temperature.temperature#terrarium, lo: 65, hi: 95, band: [75, 85], color: '#111110', accent: '#ff4a1c', geometry: {x: 6%, y: 8%, width: 88%, height: 84%}}
+      - type: group
+        name: week
+        geometry: {x: 62.6%, y: 51%, width: 36.8%, height: 48%}
+        border: {enabled: true, radius: 9%, weight: 0, fill: '#111110'}
+        items:
+          - {type: marks, style: ranges, high: environment.temperature.high, low: environment.temperature.low, rain: environment.precipitation.daily, days: 7, color: '#f4f2ed', accent: '#ff4a1c', geometry: {x: 4%, y: 5%, width: 92%, height: 90%}}
