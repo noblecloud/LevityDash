@@ -360,6 +360,7 @@ Tag: `band`  ·  class `Band`
 | `step` | `1.0` | Step mode: items per move. `page` moves a whole page (`visible` items). |
 | `speed` | `0.25` | Continuous mode: items per second (`0.25` is four seconds an item). `0` stands still. |
 | `fps` | `30.0` | Continuous mode: frames per second. Lower it on a slow machine. |
+| `sticky-hold` | `300.0` | Seconds an item stays pinned after its `sticky:` stops holding (0: release at once). |
 | `sticky-slot` | `'first'` | Where an item with `sticky:` stands while it is sticky: `first` (the default), `last`, or a slot number (0 is the first; negative counts from the end). |
 | `cache` | `True` | Draw each item once and move the picture: all the time in continuous mode, during each move in step mode. Turn it off for an item that changes every frame. |
 
@@ -421,6 +422,7 @@ Class `ClockComponent`
 | Key | Default | What it does |
 |---|---|---|
 | `format` | `'%-I:%M'` |  |
+| `format-hint` | `None` | What the text is sized for: the widest time it shows (`'10:00'`), so its size never changes; or a list of texts of different lengths (`['0:00', '10:00']`), and the one as long as the time counts: one-digit hours are then drawn larger, and the size changes at 10:00 and 1:00. |
 | `offset` | `0.0` | Show the time this far from now: `3h`, `-90min`, or hours as a number. Used by a column that sits under a later time. |
 
 <!-- /GENERATED:text -->
@@ -670,6 +672,7 @@ Tag: `graph`  ·  class `GraphPanel`
 | Key | Default | What it does |
 |---|---|---|
 | `annotations` | `Stateful` |  |
+| `shadow` | `True` | Whether lines, bars, symbols and value labels throw the sun's shadow. `false` draws the graph flat, for a plain card. |
 | `behind` | `False` | Draw this graph under every sibling in its container, so readings laid over it stay sharp and clear of its blur (`true`). Off by default: items draw in the order the container gives them. |
 | `safe-area` | `None` | Where the graph's labels stop (hour, value and peak labels hide past it; the strip, day names and blur run on): `{right: 28%}` leaves that share of the graph's width at the right edge label-free, `{until: [bedroom, terrarium], gap: 1%}` stops them just short of the named siblings' left edge. Off by default. |
 | `progressive-blur` | `None` | The graph blurs more and more toward one side, as when a full-width strip passes behind a card: ``true`` or ``{from, to, radius, dim, edge}``. Off by default. See `lib/ui/progressiveblur.py`. |
@@ -829,6 +832,8 @@ Class `AnnotationLabels`
 | Key | Default | What it does |
 |---|---|---|
 | `enabled` | `True` |  |
+| `font` | `None` | The font family of these labels, or a theme font token such as `$display`. Unset, the app's default font. |
+| `weight` | `None` | The font weight of these labels, such as `SemiBold`. Unset, the default font's own. |
 | `matchingGroup` | `None` | Size group every label here joins, so their text matches the group's other members. |
 | `format` | `None` |  |
 | `opacity` | `DefaultGroup('100%', 1.0)` |  |
@@ -852,6 +857,14 @@ Tag: `moon`  ·  class `Moon`
 | `interval` | `timedelta(minutes=5)` |  |
 | `alignment` | `None` |  |
 | `rotate` | `True` |  |
+| `look` | `'flat'` | `flat` (the plain lit disc, the default) or `realistic` (NASA's surface lit from the sun; settings below). |
+| `brightness` | `1.0` | 0.5 to 1.5: gain on the lit face (`look: realistic`). |
+| `contrast` | `1.0` | 0.5 to 1.8: how far maria and highlands are pulled apart. |
+| `warmth` | `0.0` | -1 (cool) to 1 (warm). |
+| `softness` | `1.5` | 0 to 2: how gradually the surface turns dark towards the terminator. |
+| `fade` | `0.7` | 0.2 to 1.5: how gently the lit face fades into the sky; higher is longer and softer. |
+| `earthshine` | `1.0` | 0 to 3: the blue glow of the dark side, which only a thin phase shows. |
+| `detail` | `1.0` | 0 to 2: crater relief. |
 | `facing` | `None` | The compass bearing of the sky picture this Moon sits in, or None. None leaves the disc as it has always been drawn: the Moon as the eye sees it, zenith up. A bearing turns it by the picture's roll at the Moon's own place in the sky, so its north agrees with a sky picture facing that way; the item's setting wins over the sky's, which wins over `[Display] facing-direction` (`lib/facing.py`). |
 
 #### `type: polar`

@@ -114,6 +114,7 @@ class Band(Panel, tag='band'):
 
 	def __init__(self, *args, **kwargs):
 		self._position = 0.0
+		self._order: list = []     # see `choices`
 		self._ring: list = []      # the items that cycle, in ring order (explicit: a sticky item is queued as the next in)
 		self._pinned: list = []    # the sticky items standing at the sticky slot, in the order they were pinned
 		self._queued: list = []    # sticky items on their way to the slot
@@ -157,7 +158,14 @@ class Band(Panel, tag='band'):
 
 	@property
 	def choices(self) -> List[Panel]:
-		return [child for child in self.childItems() if isinstance(child, Panel) and hasattr(child, 'condition')]
+		"""The band's items in the order they were made, which is the file's. Not `childItems()` as it is: that is the
+		stacking order, and `place` puts the pinned ones on top, which would move every card after them."""
+		now = [child for child in self.childItems() if isinstance(child, Panel) and hasattr(child, 'condition')]
+		known = set(now)
+		self._order = [child for child in self._order if child in known]
+		seen = set(self._order)
+		self._order += [child for child in now if child not in seen]
+		return list(self._order)
 
 	def _present(self, child: Panel) -> bool:
 		"""Whether an item is on the band at all: its `when:` holds, or it is sticky (sticky wins over `when:`)."""
@@ -399,7 +407,7 @@ class Band(Panel, tag='band'):
 		moved = False
 		parked = getattr(self, '_parkedItems', set())
 		pinned = self.pinned
-		top = pinned[0] if pinned else None
+		order = {child: index for index, child in enumerate(every)}
 		blockEnd = self._blockStart(len(pinned)) + len(pinned)
 		for child, slot in placed.items():
 			# a pinned item stands over the ones that slide behind it; one that has slid fully behind is out of sight
@@ -417,14 +425,17 @@ class Band(Panel, tag='band'):
 			if hidden or child in self._pinned or (lo <= 1e-3 and hi >= width - 1e-3) or hi <= 1e-3 or lo >= width - 1e-3:
 				lo = hi = None   # all of it shows, or none of it does (off the band): nothing to cut
 			self._maskAt(child, lo, hi, width)
-			if pinned and child not in self._pinned and not hidden and slot < blockEnd:
-				for target in {child, self._snapshots.get(child)} - {None}:
-					target.stackBefore(self._snapshots.get(top) or top)
+			# Pinned items stand over the ones that slide under them. By z: every item has its own, so the stacking
+			# order among siblings (`stackBefore`) would change nothing.
+			depth = float(order[child] + (len(every) if child in self._pinned else 0))
+			for target in {child, self._snapshots.get(child)} - {None}:
+				if target.zValue() != depth:
+					target.setZValue(depth)
 			for target in {child, self._snapshots.get(child)} - {None}:
 				if hidden == target.isVisible():
 					target.setVisible(not hidden and self._present(child))
 			# Each item was laid out at its place in the file; a hidden one before it leaves a gap to close.
-			delta = round((slot - every.index(child)) * stride, 2)
+			delta = round((slot - order[child]) * stride, 2)
 			transform = QTransform.fromTranslate(0.0, delta) if self.vertical else QTransform.fromTranslate(delta, 0.0)
 			if (snapshot := self._snapshots.get(child)) is not None:
 				snapshot.setTransform(transform)  # mid-step: the picture moves, the real item waits for `_thaw`
@@ -562,8 +573,7 @@ class Band(Panel, tag='band'):
 			self._placedLength = length
 			self._thaw()  # a picture drawn at the old size would slide on at the wrong size
 			self._applied.clear()
-			if self.running:
-				self.place()
+			self.place()  # also when it all fits: a hidden item before a card still leaves a gap to close
 
 	# section clock
 
@@ -579,7 +589,7 @@ class Band(Panel, tag='band'):
 		if not self._wanted():
 			return
 		if self._mode == 'continuous':
-			self._started = time.monotonic() - self._position / max(self._speed, 1e-6) * self.sign
+			self._started = time.monotonic() - self._position / max(self._speed, 1e-6)
 			if self._speed > 0:
 				self._frameTimer.start(max(1, int(1000 / max(self._fps, 1.0))))
 		else:
@@ -596,7 +606,7 @@ class Band(Panel, tag='band'):
 		count = len(self.shown)
 		step = self._stepSize if self._stepSize else max(1.0, math.floor(self._visible))
 		start = self._position
-		return count, start, start + step * self.sign
+		return count, start, start + step
 
 	def _preRender(self) -> None:
 		"""Draw the pictures the next step will slide, now, while the band is still."""
@@ -669,7 +679,7 @@ class Band(Panel, tag='band'):
 		try:
 			elapsed = time.monotonic() - self._started
 			count = len(self.shown)
-			self.place((elapsed * self._speed * self.sign) % count)
+			self.place((elapsed * self._speed) % count)
 		except Exception:
 			log.exception('band could not move; stopping it')
 			self._frameTimer.stop()
@@ -681,7 +691,7 @@ class Band(Panel, tag='band'):
 		try:
 			count = len(self.shown)
 			step = self._stepSize if self._stepSize else max(1.0, math.floor(self._visible))
-			start, end = self._position, self._position + step * self.sign
+			start, end = self._position, self._position + step
 			if self._transition <= 0:
 				self._arrive(end % count)
 				return
@@ -809,7 +819,7 @@ class Band(Panel, tag='band'):
 		if count == 0:
 			return
 		step = self._stepSize if self._stepSize else max(1.0, math.floor(self._visible))
-		self._prepareFaces((self._position + step * self.sign) % count, ahead=True)
+		self._prepareFaces((self._position + step) % count, ahead=True)
 		# With `[Sky] gpu-glass` the cards slide wearing a CPU face: keep it the face for the sky and light of now.
 		self._warmCarriedFaces()
 

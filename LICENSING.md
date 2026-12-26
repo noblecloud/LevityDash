@@ -23,6 +23,7 @@ Dependencies keep their own licenses. The notable ones:
 | Border beam painters (`Modules/beam/`) | MIT, © 2026 Jakub Antalik | Notice in `beam/__init__.py` |
 | govee-ble detection table (`plugins/govee/models.py`) | Apache-2.0, Bluetooth-Devices | Ported data |
 | Fonts: Barlow Condensed, Nunito | SIL OFL 1.1 | `resources/fonts/*/LICENSE.txt` |
+| Font: Inter (a Latin subset, four weights) | SIL OFL 1.1 | `resources/fonts/Inter/OFL.txt` |
 | Fonts: Roboto, Roboto Mono | Apache-2.0 | `resources/fonts/*/LICENSE.txt` |
 | Icon fonts: Font Awesome Free, Material Design Icons, Weather Icons | OFL 1.1 / Apache-2.0 / OFL 1.1 | See `src/LevityDash/resources/icons/LICENSES.md` |
 

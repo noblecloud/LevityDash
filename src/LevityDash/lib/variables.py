@@ -34,6 +34,7 @@ Qt-free and import-free, so a tool can resolve a file without booting the app.
 """
 import logging
 import re
+from copy import deepcopy
 from pathlib import Path
 from typing import Any, Dict
 
@@ -51,7 +52,8 @@ def substitute(value: Any, variables: Dict[str, Any]) -> Any:
 	"""`value` with every `$name` that names a variable replaced. Containers are copied, not changed."""
 	if isinstance(value, str):
 		if (whole := _WHOLE.match(value)) and (name := whole.group(1) or whole.group(2)) in variables:
-			return variables[name]
+			# A copy: a mapping such as `$card` stands in many items, and each loader takes its own keys out of it.
+			return deepcopy(variables[name])
 
 		def splice(match: re.Match) -> str:
 			name = match.group(1) or match.group(2)
