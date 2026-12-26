@@ -259,10 +259,12 @@ def render(canvas, chunk=0.5, fuzz=0.5, twist=0.6):
 		shade[win] = np.where(wins, 0.0, shade[win])
 		cover[win] = np.maximum(cover[win], cov)
 
-	# keep the yarn inside the font's outline: only a hair of overhang, so corners and stroke ends stay clean
-	insideness = np.clip((0.010 - d) * px * 0.6, 0, 1).astype(np.float32)
-	cover = cover * insideness
-	z_buf = z_buf * insideness
+	# the edge is the yarn rolling over, not a cut: height falls off round the outline, and the outline itself is lumpy like the stitches
+	lump_d = d + lumps * 0.0045
+	roll = np.sqrt(np.clip((0.014 - lump_d) / 0.040, 0, 1)).astype(np.float32)
+	edge = np.clip((0.011 - lump_d) * px * 0.35, 0, 1).astype(np.float32)
+	cover = cover * edge
+	z_buf = z_buf * roll
 
 	# --- light --------------------------------------------------------------------------------------------------------------------------
 	zs = nd.gaussian_filter(z_buf, 0.55 * k)
