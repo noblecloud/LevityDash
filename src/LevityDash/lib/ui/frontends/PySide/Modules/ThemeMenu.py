@@ -64,7 +64,10 @@ class ThemeMenu(QMenu):
 
 	def _current(self) -> Optional[str]:
 		"""The name of the theme in force: a forced one, else the dashboard's, else the default."""
-		active = theme.override() or theme.active()
+		active = theme.override()
+		if active is None and (own := getattr(self._dashboard, 'theme', None)) is not None:
+			active = theme.decode(own)   # the dashboard's own pick, also while its night theme shows
+		active = active or theme.active()
 		if active.name == 'inline':
 			active = theme.load(active.extends or theme.DEFAULT_NAME)
 		return next((n for n in theme.available() if _same(n, active)), None)

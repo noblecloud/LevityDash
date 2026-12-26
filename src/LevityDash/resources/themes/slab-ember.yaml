@@ -22,12 +22,12 @@ slabs:
     shape: horizon
     stops: ['#0d0807', '#170d0a', '#2a140c', '#120a08']
     lights: ['#a8441c', '#e8873c']
-    strength: 0.9
+    strength: 0.68
   dusk:
     shape: horizon
     stops: ['#1a1014', '#33191a', '#5a2a1c', '#24120e']
     lights: ['#c4532a', '#f2a45c']
-    strength: 1
+    strength: 0.8
 
 night:
   theme: slab-ember

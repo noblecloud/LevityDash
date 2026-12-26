@@ -1,6 +1,7 @@
 # Ink, near-black ground, the red-orange accent. A colour variant is a theme that extends `ink` and changes only the ground and the one accent: the tiles stay
 # ink and paper. To add one, copy this file, rename it `ink-<name>` and change the colours below.
 name: ink-night
+variant: {of: ink, title: Night}
 mode: dark
 extends: ink
 

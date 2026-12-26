@@ -22,7 +22,7 @@ slabs:
     shape: horizon
     stops: ['#03050f', '#050a1f', '#081334', '#040817']
     lights: ['#1c49c0', '#63b0ff']
-    strength: 1
+    strength: 0.75
   dusk:
     shape: horizon
     stops: ['#0a0c2a', '#151a4c', '#2b2a66', '#0e1030']

@@ -165,6 +165,7 @@ On lev (Terminal, `LevityDash-run`): `[Sky]` `clouds = true`, `cloud-gpu = true`
 
 - An instrument splits its drawing: `paintInk` (text, unlit marks; painted over the glass) and `paintLight` (lit marks; the wall draws them into the glass, elsewhere they paint under the ink).
 - The wall makes one picture on a worker thread, and only when the light, a slab or the ground changed; a repaint between is one blit.
+- **Variants**: `slab-<name>.yaml` and `slab-<name>-day.yaml`; the theme section `slabs:` (`glass`, rooms `night`/`dusk`/`day`/`pale` with `shape`, `stops`, `lights`, `strength`; `slabs/ground.py` `decodeRooms`) sets the room and the glass colour. Any theme can have variants: `variant: {of: <theme>, title: <name>}` groups files in the Theme menu (`theme.families()`), and a light one names its dark half under `night:` (the board says `night: true`).
 - Clock-driven instruments tick aligned to the full minute, so they move together and the glass is drawn once.
 - Render devtools' `--scale` reaches the glass through `LEVITY_RENDER_SCALE`.
 - unitcorn holds a percentage as a fraction (45 % is 0.45); `_readings.py` multiplies by 100.

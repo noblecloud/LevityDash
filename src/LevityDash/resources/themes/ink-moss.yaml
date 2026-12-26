@@ -1,6 +1,7 @@
 # Ink, olive ground, a leaf-green accent. A colour variant is a theme that extends `ink` and changes only the ground and the one accent: the tiles stay
 # ink and paper. To add one, copy this file, rename it `ink-<name>` and change the colours below.
 name: ink-moss
+variant: {of: ink, title: Moss}
 mode: light
 extends: ink
 

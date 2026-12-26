@@ -14,6 +14,38 @@ poetry run LevityDash --dashboard src/LevityDash/resources/example-config/templa
 
 The template needs the OpenMeteo and Astronomy plugins. The two room slabs read Govee sensors named `bedroom` and `terrarium`. Without them the board shows the dew point and cloud cover in their place. The template uses the `slab-day` theme and changes to the `slab` theme after dark.
 
+## Variants
+
+Pick one under **Dashboard > Theme > slab**. The light ones change to their dark half after dark. The dark ones stay dark all day.
+
+| Variant | Theme | By day | After dark |
+|---|---|---|---|
+| Tide | `slab-day` | pale blue-grey | blue-green curtains of light |
+| Aurora | `slab-aurora-day` | mint and lilac | green and violet light on indigo |
+| Cobalt | `slab-cobalt-day` | clear high blue | the lit edge of a planet |
+| Ember | `slab-ember-day` | sand and clay dunes | a low fire |
+| Graphite | `slab-graphite-day` | paper and shadow | one white light across black |
+| Moss | `slab-moss-day` | sage hills in mist | dark pine hills |
+| Rose | `slab-rose-day` | blush silk | plum and wine silk |
+
+For the dark half alone, leave `-day` off the name.
+
+### Make a variant
+
+Copy `resources/themes/slab-ember.yaml` to `<config>/themes/`, rename it and change the colours. The room behind the slabs and the colour of the glass are under `slabs:`:
+
+```yaml
+slabs:
+  glass: '#1c1613'            # the body of the glass
+  night:                      # also dusk; a light theme has day and pale (a low sun)
+    shape: horizon            # curtains | orbs | horizon | beams | ridges | folds
+    stops: ['#0d0807', '#170d0a', '#2a140c', '#120a08']   # top to bottom
+    lights: ['#a8441c', '#e8873c']
+    strength: 0.68            # how much the lights cover
+```
+
+If a theme gives only one of `night` and `dusk`, or of `day` and `pale`, it is used for both. Colours are written as `'#rrggbb'`.
+
 ## The glass renderer
 
 The glass is drawn with the optional `wgpu` package. On a Mac install it with:

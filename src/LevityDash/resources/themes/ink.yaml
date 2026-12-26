@@ -2,6 +2,7 @@
 # between ink and paper, so a tile asks for its side by name (`$tile-dark`, `$ink-light`) and the preset's `tone`
 # property picks which. Opt-in, like every theme.
 name: ink
+variant: {of: ink, title: Grey}
 mode: light
 extends: default
 

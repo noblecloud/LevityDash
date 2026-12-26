@@ -235,7 +235,7 @@ fn sq(x: f32) -> f32 { return x * x; }
 			let arc = dot(q, vec2f(n.y, -n.x));
 			let kl = clamp(0.5 + 0.5 * dot(n, KEY), 0.0, 1.0);
 			let streak = vn(vec2f(arc / (1.2 * uS), 3.0)) * 0.55 + vn(vec2f(arc / (5.0 * uS), 9.0)) * 0.45;
-			var g = mix(vec3f(0.013, 0.018, 0.019) + h * 1.5, vec3f(0.50, 0.55, 0.57) + h * 0.12, uDay) * mix(fall, mix(1.12, 0.74, t), uDay) * mix(0.45, 1.25, kl);
+			var g = mix(vec3f(0.013, 0.018, 0.019) + h * 1.5, vec3f(0.50, 0.55, 0.57) * u.glass.rgb / vec3f(0.66, 0.70, 0.71) + h * 0.12, uDay) * mix(fall, mix(1.12, 0.74, t), uDay) * mix(0.45, 1.25, kl);
 			g += (l1 * 1.6 + l2 * 2.8 + l3 * 2.2) * fall * mix(1.0, 0.22, uDay) * mix(0.65, 1.1, kl);
 			g *= mix(0.965 + 0.07 * streak, 0.985 + 0.03 * streak, uDay);
 			// rounded front arris above, thin line of light at the back edge below

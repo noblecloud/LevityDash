@@ -42,6 +42,25 @@ def test_picking_a_theme_saves_it_and_reloads():
 	assert theme.override() is None
 
 
+def test_variants_share_a_submenu():
+	dashboard = FakeDashboard()
+	menu = ThemeMenu(None, dashboard)
+	slab = next(m for m in menu._menus if m.title() == 'slab')
+	titles = [a.text() for a in slab.actions() if not a.isSeparator()]
+	assert titles == sorted(titles[:7]) + sorted(titles[7:]) and len(titles) == 14 and 'Ember' in titles
+	menu._actions['slab-ember-day'].trigger()
+	assert dashboard.set == ['slab-ember-day']
+
+
+def test_the_mark_stays_on_the_pick_while_its_night_theme_shows():
+	dashboard = FakeDashboard()
+	dashboard.theme = 'slab-moss-day'
+	theme.activate('slab-moss-day')
+	theme.set_night('slab-moss')
+	menu = ThemeMenu(None, dashboard)
+	assert menu._actions['slab-moss-day'].isChecked()
+
+
 def test_an_unsaved_pick_is_forced_for_this_run():
 	dashboard = FakeDashboard(saves=False)
 	menu = ThemeMenu(None, dashboard)

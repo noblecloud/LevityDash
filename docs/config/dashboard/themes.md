@@ -266,6 +266,20 @@ muted: {color: $text, alpha: 0.65}
 
 Lightness, chroma, and hue use the Oklch color space. Mixing uses Oklab. You can use a modifier in a theme file and on an item in a dashboard.
 
+### Variants of a theme
+
+Several theme files can be looks of one theme. Give each one a `variant:`, and the Theme menu lists them together in a submenu, light ones first:
+
+```yaml
+name: slab-harbor
+variant: {of: slab, title: Harbor}
+extends: slab
+```
+
+`of` is the theme they belong to and `title` is the name in the menu. In a dashboard file the variant is still picked by its file name, `theme: slab-harbor`. Shipped with variants: `slab`, `ink`, `neon` and `household`.
+
+A light variant can name its dark half under `night: {theme: slab-harbor}`. A dashboard with `night: true` then changes between the two, whichever variant is picked.
+
 ## Shipped themes
 
 `default` (white on black, how it always looked), `dusk`, `paper` (light), `neon` (bright cyan on indigo-tinted darks, spring motion, rolling numbers; each `series-N` keeps the hue it has in `default`, so wind stays lime), `neon-day` (the light version of `neon`), `mono` (greys and one cool accent), `contrast` (the highest contrast we can give), `eink` (dark ink on warm paper, no animation), `ember` (reds and ambers only, for [night mode](#night-mode)), `glass` (dusk with frosted glass cards), and `household` with `household-night` (plain white tiles on grey by day, near black on black after dark, set in Inter, bright colours; the look of the `Household.levity` template). Add your own in `<config>/themes/`.

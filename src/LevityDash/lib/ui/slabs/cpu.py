@@ -332,7 +332,7 @@ class _Wall:
 		kl = np.clip(F(0.5) + F(0.5) * (nx * F(-1) + ny * F(0.30)) / F(math.hypot(1, 0.30)), 0, 1)
 		streak = _noise(arc / (F(1.2) * uS), np.full_like(arc, 3)) * F(0.55) + _noise(arc / (5 * uS), np.full_like(arc, 9)) * F(0.45)
 		vec = lambda *v: np.array(v, F)
-		g = _mix(vec(0.013, 0.018, 0.019) + h * F(1.5), vec(0.50, 0.55, 0.57) + h * F(0.12), day) * _col(_mix(fall, _mix(F(1.12), F(0.74), t), day) * _mix(F(0.45), F(1.25), kl))
+		g = _mix(vec(0.013, 0.018, 0.019) + h * F(1.5), vec(0.50, 0.55, 0.57) * vec(*glassBody(self.look)) / vec(0.66, 0.70, 0.71) + h * F(0.12), day) * _col(_mix(fall, _mix(F(1.12), F(0.74), t), day) * _mix(F(0.45), F(1.25), kl))
 		g += (l1 * F(1.6) + l2 * F(2.8) + l3 * F(2.2)) * _col(fall * _mix(F(1), F(0.22), day) * _mix(F(0.65), F(1.1), kl))
 		g *= _col(_mix(F(0.965) + F(0.07) * streak, F(0.985) + F(0.03) * streak, day))
 		# rounded front arris above, thin line of light at the back edge below
