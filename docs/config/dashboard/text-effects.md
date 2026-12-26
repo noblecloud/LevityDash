@@ -96,6 +96,7 @@ A look draws the letters as something else. It is one still picture made from th
 | `snow` | Heaped with snow. |
 | `wind` | Blown into streaks. |
 | `wool` | Knitted from chunky wool. |
+| `mercury` | Poured in liquid mercury. |
 
 ```yaml
 - type: text
@@ -170,7 +171,18 @@ Pictures are made off the screen's thread: the plain letters show until the firs
 | `fuzz` | 0.5 | 0 to 1 | How many stray fibres stand out of the wool |
 | `twist` | 0.6 | 0 to 1 | How much the plied yarn shows its twist |
 
-Rows of knit V stitches follow the strokes, so a bend in a digit bends the knitting, and the yarn stays inside the font's outline with stray fibres around it. A small round part such as a decimal point becomes a pompom. The yarn is the label's `color`, so a colour scale turns it from cool to warm with the reading. A heavy font (`font-axes: {wght: 900, ROND: 100}`) gives the stitches room.
+Rows of knit V stitches follow the strokes, so a bend in a digit bends the knitting, and the yarn rolls over at the edge, with stray fibres around it. A small round part such as a decimal point becomes a pompom. The yarn is the label's `color`, so a colour scale turns it from cool to warm with the reading. A heavy font (`font-axes: {wght: 900, ROND: 100}`) gives the stitches room.
+
+**`mercury`**
+
+| Setting | Default | Range | |
+|---|---|---|---|
+| `beads` | 0.2 | 0 to 1 | How many loose beads lie around the letters |
+| `contrast` | 0.75 | 0 to 1 | How dark the dark parts of the reflection are |
+| `tint` | 0.5 | 0 to 1 | How much of the label's colour shows in the metal |
+| `ripple` | 0.4 | 0 to 1 | How uneven the surface is |
+
+Made for a barometer. The metal mirrors a bright ceiling, a dark horizon and a floor in the label's `color`. Set `beads: 0` on a number with a decimal point, so no loose bead is read as one.
 
 **`wind`**
 
