@@ -134,3 +134,17 @@ def test_a_slab_inside_a_switch_counts(dashboard, box):
 	redraw(dashboard, wall)
 	assert [s.stateName for s in wall._slabItems()] == ['deep']
 	assert wall._slabItems()[0].mapRectToItem(wall, wall._slabItems()[0].rect()).x() == pytest.approx(wall.rect().width() * 0.1, abs=1)
+
+
+def test_ink_waits_for_the_glass_and_is_painted_even_when_the_glass_stays(dashboard, box, monkeypatch):
+	monkeypatch.setattr(Instrument, 'now', staticmethod(lambda: datetime(2026, 6, 21, 12, 30).astimezone()))
+	wall = make(dashboard, box)
+	redraw(dashboard, wall)
+	ticks = wall._instruments(slab(wall, 'left'))[0]
+	painted = []
+	monkeypatch.setattr(type(ticks), 'update', lambda self, *a: painted.append(wall._busy), raising=False)
+	before = wall._glass.picture.cacheKey()
+	ticks.changed()
+	assert painted == []
+	dashboard.wait_until(lambda: idle(wall), timeout=30)
+	assert painted == [False] and wall._glass.picture.cacheKey() == before   # same light, same picture, fresh ink

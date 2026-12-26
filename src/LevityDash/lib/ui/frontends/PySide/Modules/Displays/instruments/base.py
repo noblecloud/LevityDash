@@ -149,9 +149,11 @@ class Instrument(Panel, tag='instrument'):
 
 	def changed(self, *_):
 		"""A reading, a setting or the clock moved: repaint, and have the wall look at the light again."""
-		self.update()
 		if (wall := self.wall) is not None:
+			wall.inkChanged(self)   # painted together with the glass that shows the same reading
 			wall.lightChanged(self)
+		else:
+			self.update()
 
 	@property
 	def unit(self) -> float:

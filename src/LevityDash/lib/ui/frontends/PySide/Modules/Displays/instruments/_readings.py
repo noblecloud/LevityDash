@@ -15,6 +15,7 @@ from unitcorn.temperature import Temperature
 
 from LevityDash.lib.plugins.utils import localizeValue
 from LevityDash.lib.ui.frontends.PySide.Modules.Displays.polar.series import number
+from LevityDash.lib.ui.frontends.PySide.Modules.Displays.instruments.forecastdata import remember
 
 __all__ = ['Readings', 'readings', 'valueAt', 'isCelsius', 'unitName']
 
@@ -31,7 +32,7 @@ class Readings(NamedTuple):
 def _local(value):
 	if isinstance(value, wu.Measurement):
 		try:
-			return localizeValue(value)
+			return remember('local', value, localizeValue)
 		except Exception:  # noqa: BLE001 - a unit the config cannot name keeps its own
 			return value
 	return value

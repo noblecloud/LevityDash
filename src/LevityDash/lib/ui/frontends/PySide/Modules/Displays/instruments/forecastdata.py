@@ -21,6 +21,24 @@ from LevityDash.lib.ui.frontends.PySide.Modules.Displays.polar.series import Ser
 __all__ = ['Samples', 'shown', 'fahrenheit', 'celsius', 'millimetres', 'milesPerHour', 'fraction', 'heat', 'tint', 'inches']
 
 
+#: Unit conversions already made: {(which, class of the measurement, its number): the answer}. A series is hundreds of
+#: measurements that several instruments read again at every tick, most of them the same few numbers, and making a
+#: measurement in another unit costs far more than looking one up.
+_made: dict = {}
+
+
+def remember(which: str, raw, make):
+	"""`make(raw)`, kept by what it depends on: the measurement's class and number."""
+	key = which, type(raw), float(raw)
+	try:
+		return _made[key]
+	except KeyError:
+		if len(_made) > 20000:
+			_made.clear()
+		out = _made[key] = make(raw)
+		return out
+
+
 def _raw(series: Series, i: int):
 	raw = series.raw[i] if series.raw is not None else None
 	return raw if isinstance(raw, wu.Measurement) else None
@@ -29,13 +47,13 @@ def _raw(series: Series, i: int):
 def shown(series: Series, i: int) -> float:
 	"""The sample as the dashboard shows it: in the configured unit."""
 	raw = _raw(series, i)
-	return float(localizeValue(raw)) if raw is not None else float(series.values[i])
+	return remember('shown', raw, lambda r: float(localizeValue(r))) if raw is not None else float(series.values[i])
 
 
 def fahrenheit(series: Series, i: int) -> float:
 	raw = _raw(series, i)
 	if raw is not None:
-		return float(wu.temperature.Fahrenheit(raw))
+		return remember('fahrenheit', raw, lambda r: float(wu.temperature.Fahrenheit(r)))
 	value = float(series.values[i])
 	return value * 9 / 5 + 32 if series.unit.lower().lstrip('°') == 'c' else value
 
@@ -47,16 +65,16 @@ def celsius(series: Series, i: int) -> float:
 def millimetres(series: Series, i: int) -> float:
 	"""A rain rate as mm/h."""
 	raw = _raw(series, i)
-	if raw is not None and hasattr(raw, 'mmh'):
-		return float(raw.mmh)
+	if raw is not None and hasattr(type(raw), 'mmh'):
+		return remember('mmh', raw, lambda r: float(r.mmh))
 	value = float(series.values[i])
 	return value * 25.4 if series.unit.lower().startswith('in') else value
 
 
 def milesPerHour(series: Series, i: int) -> float:
 	raw = _raw(series, i)
-	if raw is not None and hasattr(raw, 'mph'):
-		return float(raw.mph)
+	if raw is not None and hasattr(type(raw), 'mph'):
+		return remember('mph', raw, lambda r: float(r.mph))
 	value = float(series.values[i])
 	scale = {'km/h': 0.621371, 'kmh': 0.621371, 'm/s': 2.236936, 'kn': 1.150779}
 	return value * scale.get(series.unit.lower(), 1.0)
