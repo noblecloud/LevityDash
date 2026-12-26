@@ -17,7 +17,7 @@ from LevityDash.lib.ui.frontends.PySide.Modules.Displays.polar.feed import openC
 from LevityDash.lib.ui.frontends.PySide.Modules.Displays.polar.series import Series
 from LevityDash.lib.utils.shared import now as localNow
 
-__all__ = ['Instrument', 'mix', 'withAlpha']
+__all__ = ['Instrument', 'mix', 'oneOf', 'withAlpha']
 
 log = LevityPluginLog.getChild('Instruments')
 
@@ -35,6 +35,13 @@ def mix(a: QColor, b: QColor, t: float) -> QColor:
 	"""`a` at 0, `b` at 1, straight through sRGB."""
 	t = max(0.0, min(1.0, t))
 	return QColor.fromRgbF(*(x + (y - x) * t for x, y in zip(a.getRgbF(), b.getRgbF())))
+
+
+def oneOf(name: str, value, allowed: tuple):
+	"""`value` if a setting may take it. For setters: a word in a file reaches them without passing a `decode`."""
+	if value not in allowed:
+		raise ValueError(f'{name} is one of {", ".join(allowed)}, not {value!r}')
+	return value
 
 
 class Instrument(Panel, tag='instrument'):
@@ -144,7 +151,7 @@ class Instrument(Panel, tag='instrument'):
 		"""A reading, a setting or the clock moved: repaint, and have the wall look at the light again."""
 		self.update()
 		if (wall := self.wall) is not None:
-			wall.lightChanged()
+			wall.lightChanged(self)
 
 	@property
 	def unit(self) -> float:

@@ -23,7 +23,7 @@ from PySide6.QtGui import QColor, QPainter, QPainterPath, QRadialGradient
 from LevityDash.lib.stateful import StateProperty
 from LevityDash.lib.ui.colors import theme
 from LevityDash.lib.ui.frontends.PySide.Modules.Displays.instruments._readings import isCelsius, readings
-from LevityDash.lib.ui.frontends.PySide.Modules.Displays.instruments.base import Instrument, mix, withAlpha
+from LevityDash.lib.ui.frontends.PySide.Modules.Displays.instruments.base import Instrument, mix, oneOf, withAlpha
 
 __all__ = ['LampScale', 'heatColor', 'placeLabels', 'todayRange']
 
@@ -208,13 +208,7 @@ class LampScale(Instrument, tag='lamp-scale'):
 
 	@span.setter
 	def span(self, value: str):
-		self._span = value
-
-	@span.decode
-	def span(self, value) -> str:
-		if value != 'today':
-			raise ValueError(f'span is today, not {value!r}')
-		return value
+		self._span = oneOf('span', value, ('today',))
 
 	@StateProperty(key='above', default=9.0, allowNone=False, after=Instrument.changed)
 	def above(self) -> float:

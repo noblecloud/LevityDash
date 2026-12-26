@@ -21,7 +21,7 @@ from PySide6.QtGui import QColor, QFontMetricsF, QPainter
 
 from LevityDash.lib import phrases
 from LevityDash.lib.stateful import StateProperty
-from LevityDash.lib.ui.frontends.PySide.Modules.Displays.instruments.base import Instrument
+from LevityDash.lib.ui.frontends.PySide.Modules.Displays.instruments.base import Instrument, oneOf
 from LevityDash.lib.ui.frontends.PySide.Modules.Displays.instruments.forecastdata import (
 	celsius, fraction, millimetres, Samples, shown,
 )
@@ -126,13 +126,7 @@ class ForecastPhrase(Instrument, tag='forecast-phrase'):
 
 	@lineName.setter
 	def lineName(self, value: str):
-		self._line = value
-
-	@lineName.decode
-	def lineName(self, value) -> str:
-		if value not in LINES:
-			raise ValueError(f'line is one of {", ".join(LINES)}, not {value!r}')
-		return value
+		self._line = oneOf('line', value, tuple(LINES))
 
 	@StateProperty(key='size', default=None, after=changed)
 	def textSize(self) -> Optional[float]:
@@ -156,13 +150,7 @@ class ForecastPhrase(Instrument, tag='forecast-phrase'):
 
 	@textAlign.setter
 	def textAlign(self, value: str):
-		self._align = value
-
-	@textAlign.decode
-	def textAlign(self, value) -> str:
-		if value not in ('left', 'center', 'right'):
-			raise ValueError(f'align is left, center or right, not {value!r}')
-		return value
+		self._align = oneOf('align', value, ('left', 'center', 'right'))
 
 	@StateProperty(key='color', default=None, after=changed)
 	def textColor(self) -> Optional[str]:

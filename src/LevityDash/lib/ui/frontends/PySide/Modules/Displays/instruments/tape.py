@@ -28,7 +28,7 @@ from PySide6.QtGui import QPainter
 
 from LevityDash.lib.stateful import StateProperty
 from LevityDash.lib.ui.frontends.PySide.Modules.Displays.instruments._readings import readings, unitName, valueAt
-from LevityDash.lib.ui.frontends.PySide.Modules.Displays.instruments.base import Instrument, withAlpha
+from LevityDash.lib.ui.frontends.PySide.Modules.Displays.instruments.base import Instrument, oneOf, withAlpha
 
 __all__ = ['Tape', 'TrendWord', 'trendWord', 'unitDefaults']
 
@@ -218,10 +218,5 @@ class TrendWord(_Trending, tag='trend-word'):
 
 	@textAlign.setter
 	def textAlign(self, value: str):
-		self._align = value
+		self._align = oneOf('align', value, ('left', 'center', 'right'))
 
-	@textAlign.decode
-	def textAlign(self, value) -> str:
-		if value not in ('left', 'center', 'right'):
-			raise ValueError(f'align is left, center or right, not {value!r}')
-		return value

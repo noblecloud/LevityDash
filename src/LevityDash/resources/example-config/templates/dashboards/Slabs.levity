@@ -370,426 +370,432 @@ items:
         y: 0.0%
         width: 100.0%
         height: 100.0%
-  - type: slab
-    name: bedroom
-    radius: 34
+  - type: switch
+    name: bedroomPlace
     geometry:
       x: 59.236%
       y: 57.111%
       width: 18.021%
       height: 20.889%
-    when: indoor.humidity.humidity#bedroom > 0% or indoor.humidity.humidity#terrarium > 0%
     items:
-    - type: tick-ring
-      key: indoor.humidity.humidity#bedroom
-      geometry:
-        x: 35.645%
-        y: 13.298%
-        width: 53.179%
-        height: 73.404%
-    - type: text
-      text: Bedroom
-      font: $display
-      weight: Regular
-      color: $text
-      alignment: CenterLeft
-      geometry:
-        x: 10.019%
-        y: 14.574%
-        width: 38.536%
-        height: 6.702%
-      format-hint: H
-      font-axes:
-        wght: 500
-      margins: *id001
-    - type: realtime.text
-      key: indoor.humidity.humidity#bedroom
-      title: false
-      alignment: Center
-      display:
-        unitPosition: Inline
-        precision: 0
-        valueLabel:
-          color: $text
-          font: $display
-          weight: Regular
-          font-axes:
-            wght: 500
-          margins: *id001
-          alignment: Center
-        format-hint: 00%
-      geometry:
-        x: 50.674%
-        y: 76.162%
-        width: 23.121%
-        height: 6.932%
-      margins: *id001
-    - type: realtime.text
-      key: indoor.temperature.temperature#bedroom
-      title: false
-      alignment: Center
-      display:
-        unitPosition: Inline
-        precision: 0
-        valueLabel:
-          color: $text
-          font: $display
-          weight: Regular
-          font-axes:
-            wght: 350
-          margins: *id001
-          alignment: Center
-        format-hint: 00°
-      geometry:
-        x: 44.509%
-        y: 39.655%
-        width: 38.536%
-        height: 20.796%
-      margins: *id001
-    - type: realtime.text
-      key: max(indoor.temperature.temperature#bedroom, today)
-      title: false
-      alignment: CenterLeft
-      display:
-        unitPosition: Inline
-        precision: 0
-        valueLabel:
-          color: $muted
-          font: $display
-          weight: Regular
-          font-axes:
-            wght: 450
-          margins: *id001
-          alignment: CenterLeft
+    - type: slab
+      name: bedroom
+      radius: 34
+      geometry: &id002
+        x: 0%
+        y: 0%
+        width: 100%
+        height: 100%
+      when: indoor.humidity.humidity#bedroom > 0%
+      items:
+      - type: tick-ring
+        key: indoor.humidity.humidity#bedroom
+        geometry:
+          x: 35.645%
+          y: 13.298%
+          width: 53.179%
+          height: 73.404%
+      - type: text
+        text: Bedroom
+        font: $display
+        weight: Regular
+        color: $text
+        alignment: CenterLeft
+        geometry:
+          x: 10.019%
+          y: 14.574%
+          width: 38.536%
+          height: 6.702%
         format-hint: H
-        format: format:High {value}°
-      geometry:
-        x: 10.019%
-        y: 71.011%
-        width: 34.682%
-        height: 5.585%
-      margins: *id001
-    - type: realtime.text
-      key: min(indoor.temperature.temperature#bedroom, today)
-      title: false
-      alignment: CenterLeft
-      display:
-        unitPosition: Inline
-        precision: 0
-        valueLabel:
-          color: $muted
-          font: $display
-          weight: Regular
-          font-axes:
-            wght: 450
-          margins: *id001
-          alignment: CenterLeft
+        font-axes:
+          wght: 500
+        margins: *id001
+      - type: realtime.text
+        key: indoor.humidity.humidity#bedroom
+        title: false
+        alignment: Center
+        display:
+          unitPosition: Inline
+          precision: 0
+          valueLabel:
+            color: $text
+            font: $display
+            weight: Regular
+            font-axes:
+              wght: 500
+            margins: *id001
+            alignment: Center
+          format-hint: 00%
+        geometry:
+          x: 50.674%
+          y: 76.162%
+          width: 23.121%
+          height: 6.932%
+        margins: *id001
+      - type: realtime.text
+        key: indoor.temperature.temperature#bedroom
+        title: false
+        alignment: Center
+        display:
+          unitPosition: Inline
+          precision: 0
+          valueLabel:
+            color: $text
+            font: $display
+            weight: Regular
+            font-axes:
+              wght: 350
+            margins: *id001
+            alignment: Center
+          format-hint: 00°
+        geometry:
+          x: 44.509%
+          y: 39.655%
+          width: 38.536%
+          height: 20.796%
+        margins: *id001
+      - type: realtime.text
+        key: max(indoor.temperature.temperature#bedroom, today)
+        title: false
+        alignment: CenterLeft
+        display:
+          unitPosition: Inline
+          precision: 0
+          valueLabel:
+            color: $muted
+            font: $display
+            weight: Regular
+            font-axes:
+              wght: 450
+            margins: *id001
+            alignment: CenterLeft
+          format-hint: H
+          format: format:High {value}°
+        geometry:
+          x: 10.019%
+          y: 71.011%
+          width: 34.682%
+          height: 5.585%
+        margins: *id001
+      - type: realtime.text
+        key: min(indoor.temperature.temperature#bedroom, today)
+        title: false
+        alignment: CenterLeft
+        display:
+          unitPosition: Inline
+          precision: 0
+          valueLabel:
+            color: $muted
+            font: $display
+            weight: Regular
+            font-axes:
+              wght: 450
+            margins: *id001
+            alignment: CenterLeft
+          format-hint: H
+          format: format:Low {value}°
+        geometry:
+          x: 10.019%
+          y: 82.713%
+          width: 34.682%
+          height: 5.585%
+        margins: *id001
+    - type: slab
+      name: dewpoint
+      radius: 34
+      geometry: *id002
+      items:
+      - type: tick-ring
+        key: environment.humidity.humidity
+        geometry:
+          x: 35.645%
+          y: 13.298%
+          width: 53.179%
+          height: 73.404%
+      - type: text
+        text: Dew point
+        font: $display
+        weight: Regular
+        color: $text
+        alignment: CenterLeft
+        geometry:
+          x: 10.019%
+          y: 14.574%
+          width: 38.536%
+          height: 6.702%
         format-hint: H
-        format: format:Low {value}°
-      geometry:
-        x: 10.019%
-        y: 82.713%
-        width: 34.682%
-        height: 5.585%
-      margins: *id001
-  - type: slab
-    name: terrarium
-    radius: 34
+        font-axes:
+          wght: 500
+        margins: *id001
+      - type: realtime.text
+        key: environment.humidity.humidity
+        title: false
+        alignment: Center
+        display:
+          unitPosition: Inline
+          precision: 0
+          valueLabel:
+            color: $text
+            font: $display
+            weight: Regular
+            font-axes:
+              wght: 500
+            margins: *id001
+            alignment: Center
+          format-hint: 00%
+        geometry:
+          x: 50.674%
+          y: 76.162%
+          width: 23.121%
+          height: 6.932%
+        margins: *id001
+      - type: realtime.text
+        key: environment.temperature.dewpoint
+        title: false
+        alignment: Center
+        display:
+          unitPosition: Inline
+          precision: 0
+          valueLabel:
+            color: $text
+            font: $display
+            weight: Regular
+            font-axes:
+              wght: 350
+            margins: *id001
+            alignment: Center
+          format-hint: 00°
+        geometry:
+          x: 44.509%
+          y: 39.655%
+          width: 38.536%
+          height: 20.796%
+        margins: *id001
+      - type: realtime.text
+        key: max(environment.temperature.dewpoint, today)
+        title: false
+        alignment: CenterLeft
+        display:
+          unitPosition: Inline
+          precision: 0
+          valueLabel:
+            color: $muted
+            font: $display
+            weight: Regular
+            font-axes:
+              wght: 450
+            margins: *id001
+            alignment: CenterLeft
+          format-hint: H
+          format: format:High {value}°
+        geometry:
+          x: 10.019%
+          y: 71.011%
+          width: 34.682%
+          height: 5.585%
+        margins: *id001
+      - type: realtime.text
+        key: min(environment.temperature.dewpoint, today)
+        title: false
+        alignment: CenterLeft
+        display:
+          unitPosition: Inline
+          precision: 0
+          valueLabel:
+            color: $muted
+            font: $display
+            weight: Regular
+            font-axes:
+              wght: 450
+            margins: *id001
+            alignment: CenterLeft
+          format-hint: H
+          format: format:Low {value}°
+        geometry:
+          x: 10.019%
+          y: 82.713%
+          width: 34.682%
+          height: 5.585%
+        margins: *id001
+  - type: switch
+    name: terrariumPlace
     geometry:
       x: 79.201%
       y: 57.111%
       width: 18.021%
       height: 20.889%
-    when: indoor.humidity.humidity#bedroom > 0% or indoor.humidity.humidity#terrarium > 0%
     items:
-    - type: tick-ring
-      key: indoor.humidity.humidity#terrarium
-      geometry:
-        x: 35.645%
-        y: 13.298%
-        width: 53.179%
-        height: 73.404%
-    - type: text
-      text: Terrarium
-      font: $display
-      weight: Regular
-      color: $text
-      alignment: CenterLeft
-      geometry:
-        x: 10.019%
-        y: 14.574%
-        width: 38.536%
-        height: 6.702%
-      format-hint: H
-      font-axes:
-        wght: 500
-      margins: *id001
-    - type: realtime.text
-      key: indoor.humidity.humidity#terrarium
-      title: false
-      alignment: Center
-      display:
-        unitPosition: Inline
-        precision: 0
-        valueLabel:
-          color: $text
-          font: $display
-          weight: Regular
-          font-axes:
-            wght: 500
-          margins: *id001
-          alignment: Center
-        format-hint: 00%
-      geometry:
-        x: 50.674%
-        y: 76.162%
-        width: 23.121%
-        height: 6.932%
-      margins: *id001
-    - type: realtime.text
-      key: indoor.temperature.temperature#terrarium
-      title: false
-      alignment: Center
-      display:
-        unitPosition: Inline
-        precision: 0
-        valueLabel:
-          color: $text
-          font: $display
-          weight: Regular
-          font-axes:
-            wght: 350
-          margins: *id001
-          alignment: Center
-        format-hint: 00°
-      geometry:
-        x: 44.509%
-        y: 39.655%
-        width: 38.536%
-        height: 20.796%
-      margins: *id001
-    - type: realtime.text
-      key: max(indoor.temperature.temperature#terrarium, today)
-      title: false
-      alignment: CenterLeft
-      display:
-        unitPosition: Inline
-        precision: 0
-        valueLabel:
-          color: $muted
-          font: $display
-          weight: Regular
-          font-axes:
-            wght: 450
-          margins: *id001
-          alignment: CenterLeft
+    - type: slab
+      name: terrarium
+      radius: 34
+      geometry: &id003
+        x: 0%
+        y: 0%
+        width: 100%
+        height: 100%
+      when: indoor.humidity.humidity#terrarium > 0%
+      items:
+      - type: tick-ring
+        key: indoor.humidity.humidity#terrarium
+        geometry:
+          x: 35.645%
+          y: 13.298%
+          width: 53.179%
+          height: 73.404%
+      - type: text
+        text: Terrarium
+        font: $display
+        weight: Regular
+        color: $text
+        alignment: CenterLeft
+        geometry:
+          x: 10.019%
+          y: 14.574%
+          width: 38.536%
+          height: 6.702%
         format-hint: H
-        format: format:High {value}°
-      geometry:
-        x: 10.019%
-        y: 71.011%
-        width: 34.682%
-        height: 5.585%
-      margins: *id001
-    - type: realtime.text
-      key: min(indoor.temperature.temperature#terrarium, today)
-      title: false
-      alignment: CenterLeft
-      display:
-        unitPosition: Inline
-        precision: 0
-        valueLabel:
-          color: $muted
-          font: $display
-          weight: Regular
-          font-axes:
-            wght: 450
-          margins: *id001
-          alignment: CenterLeft
+        font-axes:
+          wght: 500
+        margins: *id001
+      - type: realtime.text
+        key: indoor.humidity.humidity#terrarium
+        title: false
+        alignment: Center
+        display:
+          unitPosition: Inline
+          precision: 0
+          valueLabel:
+            color: $text
+            font: $display
+            weight: Regular
+            font-axes:
+              wght: 500
+            margins: *id001
+            alignment: Center
+          format-hint: 00%
+        geometry:
+          x: 50.674%
+          y: 76.162%
+          width: 23.121%
+          height: 6.932%
+        margins: *id001
+      - type: realtime.text
+        key: indoor.temperature.temperature#terrarium
+        title: false
+        alignment: Center
+        display:
+          unitPosition: Inline
+          precision: 0
+          valueLabel:
+            color: $text
+            font: $display
+            weight: Regular
+            font-axes:
+              wght: 350
+            margins: *id001
+            alignment: Center
+          format-hint: 00°
+        geometry:
+          x: 44.509%
+          y: 39.655%
+          width: 38.536%
+          height: 20.796%
+        margins: *id001
+      - type: realtime.text
+        key: max(indoor.temperature.temperature#terrarium, today)
+        title: false
+        alignment: CenterLeft
+        display:
+          unitPosition: Inline
+          precision: 0
+          valueLabel:
+            color: $muted
+            font: $display
+            weight: Regular
+            font-axes:
+              wght: 450
+            margins: *id001
+            alignment: CenterLeft
+          format-hint: H
+          format: format:High {value}°
+        geometry:
+          x: 10.019%
+          y: 71.011%
+          width: 34.682%
+          height: 5.585%
+        margins: *id001
+      - type: realtime.text
+        key: min(indoor.temperature.temperature#terrarium, today)
+        title: false
+        alignment: CenterLeft
+        display:
+          unitPosition: Inline
+          precision: 0
+          valueLabel:
+            color: $muted
+            font: $display
+            weight: Regular
+            font-axes:
+              wght: 450
+            margins: *id001
+            alignment: CenterLeft
+          format-hint: H
+          format: format:Low {value}°
+        geometry:
+          x: 10.019%
+          y: 82.713%
+          width: 34.682%
+          height: 5.585%
+        margins: *id001
+    - type: slab
+      name: cover
+      radius: 34
+      geometry: *id003
+      items:
+      - type: tick-ring
+        key: environment.clouds.cover.cover
+        geometry:
+          x: 35.645%
+          y: 13.298%
+          width: 53.179%
+          height: 73.404%
+      - type: text
+        text: Cloud
+        font: $display
+        weight: Regular
+        color: $text
+        alignment: CenterLeft
+        geometry:
+          x: 10.019%
+          y: 14.574%
+          width: 38.536%
+          height: 6.702%
         format-hint: H
-        format: format:Low {value}°
-      geometry:
-        x: 10.019%
-        y: 82.713%
-        width: 34.682%
-        height: 5.585%
-      margins: *id001
-  - type: slab
-    name: humidity
-    radius: 34
-    geometry:
-      x: 59.236%
-      y: 57.111%
-      width: 18.021%
-      height: 20.889%
-    when: not (indoor.humidity.humidity#bedroom > 0% or indoor.humidity.humidity#terrarium > 0%)
-    items:
-    - type: tick-ring
-      key: environment.humidity.humidity
-      geometry:
-        x: 35.645%
-        y: 13.298%
-        width: 53.179%
-        height: 73.404%
-    - type: text
-      text: Dew point
-      font: $display
-      weight: Regular
-      color: $text
-      alignment: CenterLeft
-      geometry:
-        x: 10.019%
-        y: 14.574%
-        width: 38.536%
-        height: 6.702%
-      format-hint: H
-      font-axes:
-        wght: 500
-      margins: *id001
-    - type: realtime.text
-      key: environment.humidity.humidity
-      title: false
-      alignment: Center
-      display:
-        unitPosition: Inline
-        precision: 0
-        valueLabel:
-          color: $text
-          font: $display
-          weight: Regular
-          font-axes:
-            wght: 500
-          margins: *id001
-          alignment: Center
-        format-hint: 00%
-      geometry:
-        x: 50.674%
-        y: 76.162%
-        width: 23.121%
-        height: 6.932%
-      margins: *id001
-    - type: realtime.text
-      key: environment.temperature.dewpoint
-      title: false
-      alignment: Center
-      display:
-        unitPosition: Inline
-        precision: 0
-        valueLabel:
-          color: $text
-          font: $display
-          weight: Regular
-          font-axes:
-            wght: 350
-          margins: *id001
-          alignment: Center
-        format-hint: 00°
-      geometry:
-        x: 44.509%
-        y: 39.655%
-        width: 38.536%
-        height: 20.796%
-      margins: *id001
-    - type: realtime.text
-      key: max(environment.temperature.dewpoint, today)
-      title: false
-      alignment: CenterLeft
-      display:
-        unitPosition: Inline
-        precision: 0
-        valueLabel:
-          color: $muted
-          font: $display
-          weight: Regular
-          font-axes:
-            wght: 450
-          margins: *id001
-          alignment: CenterLeft
-        format-hint: H
-        format: format:High {value}°
-      geometry:
-        x: 10.019%
-        y: 71.011%
-        width: 34.682%
-        height: 5.585%
-      margins: *id001
-    - type: realtime.text
-      key: min(environment.temperature.dewpoint, today)
-      title: false
-      alignment: CenterLeft
-      display:
-        unitPosition: Inline
-        precision: 0
-        valueLabel:
-          color: $muted
-          font: $display
-          weight: Regular
-          font-axes:
-            wght: 450
-          margins: *id001
-          alignment: CenterLeft
-        format-hint: H
-        format: format:Low {value}°
-      geometry:
-        x: 10.019%
-        y: 82.713%
-        width: 34.682%
-        height: 5.585%
-      margins: *id001
-  - type: slab
-    name: cover
-    radius: 34
-    geometry:
-      x: 79.201%
-      y: 57.111%
-      width: 18.021%
-      height: 20.889%
-    when: not (indoor.humidity.humidity#bedroom > 0% or indoor.humidity.humidity#terrarium > 0%)
-    items:
-    - type: tick-ring
-      key: environment.clouds.cover.cover
-      geometry:
-        x: 35.645%
-        y: 13.298%
-        width: 53.179%
-        height: 73.404%
-    - type: text
-      text: Cloud
-      font: $display
-      weight: Regular
-      color: $text
-      alignment: CenterLeft
-      geometry:
-        x: 10.019%
-        y: 14.574%
-        width: 38.536%
-        height: 6.702%
-      format-hint: H
-      font-axes:
-        wght: 500
-      margins: *id001
-    - type: realtime.text
-      key: environment.clouds.cover.cover
-      title: false
-      alignment: Center
-      display:
-        unitPosition: Inline
-        precision: 0
-        valueLabel:
-          color: $text
-          font: $display
-          weight: Regular
-          font-axes:
-            wght: 350
-          margins: *id001
-          alignment: Center
-        format-hint: 000%
-      geometry:
-        x: 41.04%
-        y: 42.298%
-        width: 42.389%
-        height: 15.404%
-      margins: *id001
+        font-axes:
+          wght: 500
+        margins: *id001
+      - type: realtime.text
+        key: environment.clouds.cover.cover
+        title: false
+        alignment: Center
+        display:
+          unitPosition: Inline
+          precision: 0
+          valueLabel:
+            color: $text
+            font: $display
+            weight: Regular
+            font-axes:
+              wght: 350
+            margins: *id001
+            alignment: Center
+          format-hint: 000%
+        geometry:
+          x: 41.04%
+          y: 42.298%
+          width: 42.389%
+          height: 15.404%
+        margins: *id001
   - type: slab
     name: pressure
     radius: 34

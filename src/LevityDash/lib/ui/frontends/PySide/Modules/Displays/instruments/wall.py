@@ -25,10 +25,11 @@ import hashlib
 import os
 import time
 from concurrent.futures import ThreadPoolExecutor
+from math import ceil, floor
 from typing import Optional
 
 import numpy as np
-from PySide6.QtCore import QObject, QRectF, Qt, QTimer, Signal
+from PySide6.QtCore import QObject, QRectF, Qt, QTimer, Signal, Slot
 from PySide6.QtGui import QImage, QPainter, QPainterPath, QPixmap, QTransform
 from PySide6.QtWidgets import QGraphicsItem
 
@@ -37,7 +38,7 @@ from LevityDash.lib.stateful import StateProperty
 from LevityDash.lib.ui import slabs
 from LevityDash.lib.ui.colors import theme
 from LevityDash.lib.ui.frontends.PySide.Modules.Panel import Panel
-from LevityDash.lib.ui.frontends.PySide.Modules.Displays.instruments.base import DESIGN_HEIGHT, Instrument
+from LevityDash.lib.ui.frontends.PySide.Modules.Displays.instruments.base import DESIGN_HEIGHT, Instrument, oneOf
 from LevityDash.lib.ui.frontends.PySide.Modules.Displays.polar.feed import openValue
 from LevityDash.lib.ui.slabs.ground import paintGround
 
@@ -60,12 +61,19 @@ class SlabPanel(Panel, tag='slab'):
 
 	def _reglaze(self):
 		parent = self.parentItem()
-		if getattr(parent, 'isSlabWall', False):
+		while parent is not None and not getattr(parent, 'isSlabWall', False):
+			parent = parent.parentItem()
+		if parent is not None:
 			parent.lightChanged()
 
 	def setRect(self, *args, **kwargs):
 		super().setRect(*args, **kwargs)
 		self._reglaze()
+
+	def itemChange(self, change, value):
+		if change == QGraphicsItem.GraphicsItemChange.ItemVisibleHasChanged:
+			self._reglaze()
+		return super().itemChange(change, value)
 
 	@StateProperty(key='radius', default=34.0, allowNone=False, after=_reglaze)
 	def radius(self) -> float:
@@ -107,7 +115,18 @@ class _Glass(QGraphicsItem):
 
 
 class _Mail(QObject):
+	"""Brings a finished picture to the GUI thread. The receiver is this object's own slot: an item is no QObject, and a
+	signal connected to its method would run it on the worker."""
 	done = Signal(object, object, object)
+
+	def __init__(self, show):
+		super().__init__()
+		self._show = show
+		self.done.connect(self._deliver, Qt.ConnectionType.QueuedConnection)
+
+	@Slot(object, object, object)
+	def _deliver(self, picture, key, seconds):
+		self._show(picture, key, seconds)
 
 
 class SlabWall(Panel, tag='slab-wall'):
@@ -124,12 +143,16 @@ class SlabWall(Panel, tag='slab-wall'):
 		self._sun: Optional[float] = None
 		self._sunFeed = None
 		self._glass = None
-		self._mail = _Mail()
-		self._mail.done.connect(self._show)
+		self._mail = _Mail(self._show)
 		self._worker = ThreadPoolExecutor(1, thread_name_prefix='slab-wall')
 		self._busy = False
 		self._again = False
 		self._shownKey = None
+		#: Each slab's lit marks as last painted; a slab that is missing is painted for the next picture.
+		self._lights: dict[SlabPanel, tuple[QImage, int, int]] = {}
+		self._lightScale = 0.0
+		self._nextTurn = QTimer(singleShot=True, interval=0)
+		self._nextTurn.timeout.connect(self._nextLight)
 		self._groundKey = None
 		self._groundImage = None
 		self._settle = QTimer(singleShot=True, interval=SETTLE_MS)
@@ -176,8 +199,16 @@ class SlabWall(Panel, tag='slab-wall'):
 
 	# -- when to draw --
 
-	def lightChanged(self):
-		"""Something lit, or a slab, moved: draw the glass again once things settle. Cheap to call often."""
+	def lightChanged(self, item=None):
+		"""Something lit, or a slab, moved: draw the glass again once things settle. Cheap to call often.
+		`item` is the instrument that changed; without one every slab's light is painted again."""
+		slab = item
+		while slab is not None and not isinstance(slab, SlabPanel):
+			slab = slab.parentItem()
+		if slab is None:
+			self._lights.clear()
+		else:
+			self._lights.pop(slab, None)
 		if self.__dict__.get('_glass') is not None and not self._settle.isActive():
 			self._settle.start()
 
@@ -188,7 +219,16 @@ class SlabWall(Panel, tag='slab-wall'):
 			self.lightChanged()
 
 	def _slabItems(self) -> list[SlabPanel]:
-		return [i for i in self.childItems() if isinstance(i, SlabPanel) and i.isVisible()]
+		"""The slabs showing now, those inside a `switch` or another container included."""
+		def under(item):
+			for child in item.childItems():
+				if not child.isVisible():
+					continue
+				if isinstance(child, SlabPanel):
+					yield child
+				elif isinstance(child, Panel) and not isinstance(child, Instrument):
+					yield from under(child)
+		return list(under(self))
 
 	def _instruments(self, item) -> list[Instrument]:
 		out = []
@@ -201,68 +241,90 @@ class SlabWall(Panel, tag='slab-wall'):
 				out += self._instruments(child)
 		return out
 
-	def _lightPicture(self, width: int, height: int, scale: float, items) -> QImage:
-		"""Every lit mark, each clipped to its slab, on a clear ground."""
-		image = QImage(width, height, QImage.Format.Format_RGBA8888_Premultiplied)
+	def _light(self, item: SlabPanel, scale: float) -> tuple[QImage, int, int]:
+		"""One slab's lit marks, clipped to its face, and where in the wall's picture they go."""
+		box = item.mapRectToItem(self, item.rect())
+		x, y = floor(box.left() * scale), floor(box.top() * scale)
+		image = QImage(max(1, ceil(box.right() * scale) - x), max(1, ceil(box.bottom() * scale) - y), QImage.Format.Format_RGBA8888_Premultiplied)
 		image.fill(Qt.GlobalColor.transparent)
 		painter = QPainter(image)
 		try:
 			painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+			painter.translate(-x, -y)
 			painter.scale(scale, scale)
-			for item in items:
+			face = QPainterPath()
+			radius = min(item.radius * self.unit, box.width() / 2, box.height() / 2)
+			face.addRoundedRect(box, radius, radius)
+			painter.setClipPath(face)
+			for instrument in self._instruments(item):
 				painter.save()
-				face = QPainterPath()
-				radius = min(item.radius * self.unit, item.rect().width() / 2, item.rect().height() / 2)
-				face.addRoundedRect(item.mapRectToParent(item.rect()), radius, radius)
-				painter.setClipPath(face)
-				for instrument in self._instruments(item):
-					painter.save()
-					painter.setTransform(instrument.itemTransform(self)[0], True)
-					instrument.drawLight(painter)
-					painter.restore()
+				painter.setTransform(instrument.itemTransform(self)[0], True)
+				instrument.drawLight(painter)
 				painter.restore()
 		finally:
 			painter.end()
-		return image
+		return image, x, y
 
 	def _draw(self):
+		"""Start a picture. The marks are painted here on the GUI thread, one slab per turn of the event loop so that a
+		minute that moves them all is never one long stall; the rest happens on the worker."""
 		if self._busy:
 			self._again = True
 			return
 		width, height = self.rect().width(), self.rect().height()
-		items = self._slabItems()
-		if width < 8 or height < 8 or not items or self.scene() is None:
+		if width < 8 or height < 8 or not self._slabItems() or self.scene() is None:
 			return
 		views = self.scene().views()
 		scale = (views[0].devicePixelRatioF() if views else 1.0) * self._quality * self.pictureScale
-		w, h = max(8, round(width * scale)), max(8, round(height * scale))
-		light = self._lightPicture(w, h, scale, items)
-		lit = np.frombuffer(light.constBits(), np.uint8).reshape(h, light.bytesPerLine())[:, :w * 4].reshape(h, w, 4).copy()
+		if scale != self._lightScale:
+			self._lights.clear()
+			self._lightScale = scale
+		self._busy = True
+		self._nextLight()
+
+	def _nextLight(self):
+		items = self._slabItems()
+		stale = next((i for i in items if i not in self._lights), None)
+		if stale is not None:
+			self._lights[stale] = self._light(stale, self._lightScale)
+			self._nextTurn.start()
+			return
+		for gone in [i for i in self._lights if i not in items]:
+			del self._lights[gone]
+		self._submit(items)
+
+	def _submit(self, items):
+		scale = self._lightScale
+		w, h = max(8, round(self.rect().width() * scale)), max(8, round(self.rect().height() * scale))
+		lights = [self._lights[i] for i in items]
 		glass = []
 		for item in items:
-			box = item.mapRectToParent(item.rect())
+			box = item.mapRectToItem(self, item.rect())
 			radius = min(item.radius * self.unit, box.width() / 2, box.height() / 2)
 			glass.append(slabs.Slab(*(v * scale for v in (box.x(), box.y(), box.width(), box.height(), radius)), item.smoke))
 		day = theme.active().mode == 'light'
 		sun = {'night': -30.0, 'dusk': 0.0, 'day': 30.0}.get(self._ground, self._sun)
 		look = slabs.Look(unit=self.unit * scale, day=float(day), depth=self._depth, lean=(self._lean[0], -self._lean[1]), camera=self._camera())
-		self._busy = True
 		shown = self._shownKey
 		groundKey = (w, h, day, sun)
 
 		def work():
 			started = time.perf_counter()
-			key = hashlib.blake2b(lit, digest_size=16, key=hashlib.sha256(repr((glass, look, sun)).encode()).digest()).digest()
-			if key == shown:
-				self._post(None, key, 0.0)
-				return
+			picture = key = None
 			try:
-				if groundKey != self._groundKey:
-					self._groundImage, self._groundKey = paintGround(w, h, sun, day), groundKey
-				picture = slabs.render(self._groundImage, lit, glass, look)
+				lit = np.zeros((h, w, 4), np.uint8)
+				sheet = QImage(lit.data, w, h, w * 4, QImage.Format.Format_RGBA8888_Premultiplied)
+				painter = QPainter(sheet)
+				for image, x, y in lights:
+					painter.drawImage(x, y, image)
+				painter.end()
+				key = hashlib.blake2b(lit, digest_size=16, key=hashlib.sha256(repr((glass, look, sun)).encode()).digest()).digest()
+				if key != shown:
+					if groundKey != self._groundKey:
+						self._groundImage, self._groundKey = paintGround(w, h, sun, day), groundKey
+					picture = slabs.render(self._groundImage, lit, glass, look)
 			except Exception as error:  # noqa: BLE001 - the last picture stays up
 				log.exception(f'slab wall: could not draw the glass: {error!r}')
-				picture = None
 			self._post(picture, key, time.perf_counter() - started)
 
 		self._worker.submit(work)
@@ -288,12 +350,14 @@ class SlabWall(Panel, tag='slab-wall'):
 			log.debug(f'slab wall: {w}x{h} on the {slabs.backend()} in {seconds * 1000:.0f} ms')
 		if self._again:
 			self._again = False
-			self.lightChanged()
+			self._settle.start()
 
 	def delete(self):
 		self._settle.stop()
+		self._nextTurn.stop()
 		if self._sunFeed is not None:
 			self._sunFeed.close()
+		self._mail.done.disconnect()
 		self._worker.shutdown(wait=False, cancel_futures=True)
 		super().delete()
 
@@ -306,13 +370,7 @@ class SlabWall(Panel, tag='slab-wall'):
 
 	@view.setter
 	def view(self, value: str):
-		self._view = value
-
-	@view.decode
-	def view(self, value) -> str:
-		if value not in ('flat', 'angled'):
-			raise ValueError(f'view is flat or angled, not {value!r}')
-		return value
+		self._view = oneOf('view', value, ('flat', 'angled'))
 
 	@StateProperty(key='depth', default=56.0, allowNone=False, after=lightChanged)
 	def depth(self) -> float:
@@ -357,10 +415,4 @@ class SlabWall(Panel, tag='slab-wall'):
 
 	@ground.setter
 	def ground(self, value: str):
-		self._ground = value
-
-	@ground.decode
-	def ground(self, value) -> str:
-		if value not in ('auto', 'night', 'dusk', 'day'):
-			raise ValueError(f'ground is auto, night, dusk or day, not {value!r}')
-		return value
+		self._ground = oneOf('ground', value, ('auto', 'night', 'dusk', 'day'))

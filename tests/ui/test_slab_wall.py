@@ -84,8 +84,6 @@ def test_angled_turns_the_wall_and_the_glass_takes_the_inverse(dashboard, box):
 		assert (there.x(), there.y()) == pytest.approx((point.x(), point.y()), abs=1e-4)
 
 
-# The check is in `@view.decode` and `@ground.decode`, which statekit skips for a value that is already a str.
-@pytest.mark.xfail(strict=True, reason='BUG: slab-wall keeps an unknown view or ground (wall.py needs the check in the setter)')
 @pytest.mark.parametrize('name, value', [('view', 'sideways'), ('ground', 'noon')])
 def test_unknown_words_are_rejected(dashboard, box, name, value):
 	wall = make(dashboard, box)
@@ -116,3 +114,23 @@ def test_hidden_slabs_are_left_out(dashboard, box, monkeypatch):
 	assert wall._slabItems() == [slab(wall, 'right')]
 	redraw(dashboard, wall)
 	assert seen == [1]
+
+
+def test_a_picture_lands_on_the_gui_thread(dashboard, box, monkeypatch):
+	"""It becomes a QPixmap and may start a timer, neither of which a worker may do."""
+	import threading
+	seen = []
+	show = SlabWall._show
+	monkeypatch.setattr(SlabWall, '_show', lambda self, *a: (seen.append(threading.current_thread()), show(self, *a)))
+	wall = make(dashboard, box)
+	redraw(dashboard, wall)
+	assert set(seen) == {threading.main_thread()}
+
+
+def test_a_slab_inside_a_switch_counts(dashboard, box):
+	wall = make(dashboard, box)
+	inner = {'type': 'slab', 'name': 'deep', 'geometry': FULL}
+	wall.state = {'items': [{'type': 'switch', 'geometry': {'x': '10%', 'y': '10%', 'width': '50%', 'height': '50%'}, 'items': [inner]}]}
+	redraw(dashboard, wall)
+	assert [s.stateName for s in wall._slabItems()] == ['deep']
+	assert wall._slabItems()[0].mapRectToItem(wall, wall._slabItems()[0].rect()).x() == pytest.approx(wall.rect().width() * 0.1, abs=1)

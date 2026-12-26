@@ -143,20 +143,23 @@ def ringed(name, label, rect, middle, ring, notes, **kw):
 
 
 def rooms(left, right):
-	"""Two rooms, or outside humidity and cloud on a board with no room sensors."""
+	"""Two rooms. Without that room's sensor its place takes the dew point or the cloud cover."""
+	dew, cover = 'environment.temperature.dewpoint', 'environment.clouds.cover.cover'
+	_, _, w, h = right
+	others = [
+		ringed('dewpoint', 'Dew point', left, dew, H, [('High', f'max({dew}, today)'), ('Low', f'min({dew}, today)')]),
+		slab('cover', right, [
+			{'type': 'tick-ring', 'key': cover, 'geometry': (w - 167, h / 2 - 69, 138, 138)}, title('Cloud', width=100),
+			num(cover, w - 98, h / 2 + 14, 40, 110, align='center', weight=350, hint='000%'),
+		]),
+	]
 	out = []
-	seen = ' or '.join(f'indoor.humidity.humidity{sfx} > 0%' for _, sfx in ROOMS)
-	for (name, sfx), rect in zip(ROOMS, (left, right)):
-		t = f'indoor.temperature.temperature{sfx}'
-		out.append(ringed(name.lower(), name, rect, t, f'indoor.humidity.humidity{sfx}',
-		                  [('High', f'max({t}, today)'), ('Low', f'min({t}, today)')], when=seen))
-	dew = 'environment.temperature.dewpoint'
-	out.append(ringed('humidity', 'Dew point', left, dew, H, [('High', f'max({dew}, today)'), ('Low', f'min({dew}, today)')], when=f'not ({seen})'))
-	x, y, w, h = right
-	out.append(slab('cover', right, [
-		{'type': 'tick-ring', 'key': 'environment.clouds.cover.cover', 'geometry': (w - 167, h / 2 - 69, 138, 138)}, title('Cloud', width=100),
-		num('environment.clouds.cover.cover', w - 98, h / 2 + 14, 40, 110, align='center', weight=350, hint='000%'),
-	], when=f'not ({seen})'))
+	for (name, sfx), rect, other in zip(ROOMS, (left, right), others):
+		t, rh = f'indoor.temperature.temperature{sfx}', f'indoor.humidity.humidity{sfx}'
+		room = ringed(name.lower(), name, rect, t, rh, [('High', f'max({t}, today)'), ('Low', f'min({t}, today)')], when=f'{rh} > 0%')
+		place = room['geometry']
+		room['geometry'] = other['geometry'] = g(0, 0, 100, 100)
+		out.append({'type': 'switch', 'name': f'{name.lower()}Place', 'geometry': place, 'items': [room, other]})
 	return out
 
 
