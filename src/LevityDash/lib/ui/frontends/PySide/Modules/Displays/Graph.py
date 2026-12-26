@@ -3877,6 +3877,8 @@ class TimeMarkers(QGraphicsRectItem, Stateful, tag=...):
 		return QGraphicsRectItem.__hash__(self)
 
 	def refresh(self):
+		if self.scene() is None:
+			return  # the graph was taken off the dashboard, and a timer of it still fired
 		self.updatePens()
 		targetWidth = self.spacing_px
 		for group in self.lines.values():
@@ -4338,6 +4340,8 @@ class HourLabels(AnnotationLabels[TimestampLabel]):
 			# .tasks/10-wind-mini-graph-flat).
 			self._releaseMargin()
 			return
+		if self.surface.scene() is None:
+			return  # the graph was taken off the dashboard, and a timer of it still fired
 		if not self:
 			spread = timedelta(hours=1)
 			s = now().replace(minute=0, second=0, microsecond=0)

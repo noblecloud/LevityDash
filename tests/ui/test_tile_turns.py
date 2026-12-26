@@ -209,3 +209,12 @@ def test_a_graph_told_to_begin_yesterday_does(dashboard, slot):
 		dashboard.wait_until(lambda: abs(graph.proxy.pos().x() - share * graph.width()) < 1, message='a new width moves the plot at once')
 	finally:
 		type(graph.figures[0]).figureMinStart = kept
+
+
+def test_a_graph_taken_off_the_board_stays_quiet(dashboard, slot):
+	from LevityDash.lib.ui.frontends.PySide.Modules.Displays.Graph import GraphPanel
+	slot.state = {'items': [{'type': 'mini-graph', 'name': 'gone', 'annotations': {'enabled': True}, 'figures': [{'figure': 'goneTemperature', 'environment.temperature.temperature': {'plot': {'type': 'plot'}}}]}]}
+	graph = next(c for c in slot.childItems() if isinstance(c, GraphPanel))
+	slot.scene().removeItem(slot)
+	graph._annotations.hourLabels.refresh()
+	graph._annotations.hourLines.refresh()
