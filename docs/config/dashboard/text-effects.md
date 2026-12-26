@@ -166,11 +166,11 @@ Pictures are made off the screen's thread: the plain letters show until the firs
 
 | Setting | Default | Range | |
 |---|---|---|---|
-| `chunk` | 0.5 | 0 to 1 | Size of the stitches, fine to chunky |
+| `chunk` | 0.5 | 0 to 1 | Size of the stitches: 8 across a stroke (0) to 4 (1) |
 | `fuzz` | 0.5 | 0 to 1 | How many stray fibres stand out of the wool |
 | `twist` | 0.6 | 0 to 1 | How much the plied yarn shows its twist |
 
-The stitches are knit "V"s laid in rows along the strokes, so they follow the digits' bends. The yarn is the label's `color`, so a colour scale turns it from cool to warm with the reading. A heavy font (`font-axes: {wght: 900, ROND: 100}`) gives the stitches room.
+X The yarn is the label's `color`, so a colour scale turns it from cool to warm with the reading. A heavy font (`font-axes: {wght: 900, ROND: 100}`) gives the stitches room.
 
 **`wind`**
 
