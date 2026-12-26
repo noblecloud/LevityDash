@@ -28,8 +28,8 @@ items:
       beam: null
     - type: stack
       direction: horizontal
-      geometry: {width: 98.9%, height: 70.5%, x: 0%, y: 33.5%}
-      spacing: 2mm
+      geometry: {width: 100%, height: 73%, x: 0%, y: 27%}
+      spacing: 3.5mm
       items:
         - format: '%-I:%M'
           name: time
@@ -42,7 +42,7 @@ items:
           color: '#fbf7ec'
           text-effect: {style: goo, depth: 0.015, spread: 0.015, rim: 0.11, dome: 0.155, orbit: 0.45, orbit-radius: 0.9, icon: true}
           change-animation: {style: morph, duration: 900ms}
-          alignment: CenterRight
+          alignment: BottomRight
           format-hint: ['0:00', '10:00']
         - type: stack
           direction: vertical

@@ -10,6 +10,7 @@ Finished pictures are kept (by bytes) and shared by every label, so a value that
 from __future__ import annotations
 
 import math
+import os
 import threading
 import time
 import weakref
@@ -150,6 +151,16 @@ def _figureHeight(item, path: QPainterPath) -> float:
 	return path.boundingRect().height()
 
 
+def _screenRatio(scene) -> float:
+	"""Screen pixels per scene point: 2 on a Retina display. A render tool has no screen and names its scale in
+	`LEVITY_RENDER_SCALE`. Without it a look is made at half size and its fine detail (stitches, blades) is lost."""
+	try:
+		asked = float(os.environ.get('LEVITY_RENDER_SCALE') or 0)
+	except ValueError:
+		asked = 0.0
+	return asked if asked > 0 else scene.views()[0].viewport().devicePixelRatioF()
+
+
 def _job(layer) -> Optional[SimpleNamespace]:
 	item, effect = layer.item, layer.effect
 	path = layer.silhouette(item.path())
@@ -161,7 +172,7 @@ def _job(layer) -> Optional[SimpleNamespace]:
 	device = 1.0
 	if (scene := item.scene()) is not None and scene.views():
 		t = item.deviceTransform(scene.views()[0].viewportTransform())
-		device = math.hypot(t.m11(), t.m12()) or 1.0
+		device = (math.hypot(t.m11(), t.m12()) or 1.0) * _screenRatio(scene)
 	left, top, right, bottom = (r * px for r in look.REACH)
 	box = rect.adjusted(-left, -top, right, bottom)
 	scale = device
