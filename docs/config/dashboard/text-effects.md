@@ -95,7 +95,7 @@ A look draws the letters as something else. It is one still picture made from th
 | `moss` | Grown over with moss. |
 | `snow` | Heaped with snow. |
 | `wind` | Blown into streaks. |
-| `wool` | Knitted from chunky wool. |
+| `wool` | Cut from knitted fabric. |
 
 ```yaml
 - type: text
@@ -170,7 +170,7 @@ Pictures are made off the screen's thread: the plain letters show until the firs
 | `fuzz` | 0.5 | 0 to 1 | How many stray fibres stand out of the wool |
 | `twist` | 0.6 | 0 to 1 | How much the plied yarn shows its twist |
 
-X The yarn is the label's `color`, so a colour scale turns it from cool to warm with the reading. A heavy font (`font-axes: {wght: 900, ROND: 100}`) gives the stitches room.
+The digit is cut out of stocking-stitch fabric: knit "V"s in straight columns and even rows, with a puffy rounded edge and stray fibres around it. A small round part such as a decimal point becomes a pompom. The yarn is the label's `color`, so a colour scale turns it from cool to warm with the reading. A heavy font (`font-axes: {wght: 900, ROND: 100}`) gives the stitches room.
 
 **`wind`**
 
