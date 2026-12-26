@@ -276,13 +276,13 @@ variant: {of: slab, title: Harbor}
 extends: slab
 ```
 
-`of` is the theme they belong to and `title` is the name in the menu. In a dashboard file the variant is still picked by its file name, `theme: slab-harbor`. Shipped with variants: `slab`, `ink`, `neon` and `household`.
+`of` is the theme they belong to and `title` is the name in the menu. In a dashboard file the variant is still picked by its file name, `theme: slab-harbor`. Shipped with variants: `slab`, `ink`, `neon`, `household` and `ceramic` (Day and Night).
 
 A light variant can name its dark half under `night: {theme: slab-harbor}`. A dashboard with `night: true` then changes between the two, whichever variant is picked.
 
 ## Shipped themes
 
-`default` (white on black, how it always looked), `dusk`, `paper` (light), `neon` (bright cyan on indigo-tinted darks, spring motion, rolling numbers; each `series-N` keeps the hue it has in `default`, so wind stays lime), `neon-day` (the light version of `neon`), `mono` (greys and one cool accent), `contrast` (the highest contrast we can give), `eink` (dark ink on warm paper, no animation), `ember` (reds and ambers only, for [night mode](#night-mode)), `glass` (dusk with frosted glass cards), and `household` with `household-night` (plain white tiles on grey by day, near black on black after dark, set in Inter, bright colours; the look of the `Household.levity` template). Add your own in `<config>/themes/`.
+`default` (white on black, how it always looked), `dusk`, `paper` (light), `neon` (bright cyan on indigo-tinted darks, spring motion, rolling numbers; each `series-N` keeps the hue it has in `default`, so wind stays lime), `neon-day` (the light version of `neon`), `mono` (greys and one cool accent), `contrast` (the highest contrast we can give), `eink` (dark ink on warm paper, no animation), `ember` (reds and ambers only, for [night mode](#night-mode)), `glass` (dusk with frosted glass cards), and `household` with `household-night` (plain white tiles on grey by day, near black on black after dark, set in Inter, bright colours; the look of the `Household.levity` template), and `ceramic` with `ceramic-night` (glazed tiles with wells pressed into them, near white by day, dark blue-grey after dark, one orange; set in Allo; the look of the `Ceramic.levity` template). Add your own in `<config>/themes/`.
 
 ## Card styles
 
@@ -302,6 +302,19 @@ cards:
 ```
 
 A card style takes every key a `border:` takes. Names use underscores, like sizes. `default` defines `card` (a flat filled card), `card_glass` and `card_raised` (a soft lift). A card style may set `corners` (`squircle` or `round`) and `raised` as any border does.
+
+### Glazed tiles and wells
+
+The `ceramic` themes define two card styles: `card` (a tile standing off the board, `raised: ceramic`) and `card_well` (a well pressed into it, `sunken`). Both work with any radius, including circles and pills, and with either `corners`.
+
+```yaml
+- type: group
+  border: {enabled: true, radius: 14%, weight: 0, fill: $surface, raised: {style: ceramic, shade: $shade, shine: $shine, lip: $lip, glaze: $gloss}}
+- type: group
+  border: {enabled: true, radius: 50%, weight: 0, fill: $well, sunken: {shade: $shade, shine: $shine}}
+```
+
+The colours carry their own strength in their alpha, so a theme's day and night differ by its `shade`, `shine`, `lip` and `gloss` tokens. The shadows fall as the sun has them; at night a low lamp stands at the top left. `lift` (ceramic, default 1) and `depth` (sunken, default 1) scale how far a surface stands off or goes in.
 
 ## Density
 

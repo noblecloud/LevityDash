@@ -41,7 +41,7 @@ from LevityDash.lib.ui.Groups import SizeGroup
 from LevityDash.lib.ui.bound_number import BoundNumber, NumberSlots, decodeNumber
 from LevityDash.lib.ui.colors import Color
 from LevityDash.lib.ui.glass import Glass
-from LevityDash.lib.ui.raised import Raised
+from LevityDash.lib.ui.raised import Raised, Sunken
 from LevityDash.lib.ui import corners as cornerShapes
 from LevityDash.lib.ui.Geometry import (
 	AlignmentFlag, Dimension, DimensionType, Edge, Geometry, LocationFlag, Margins, Padding, parseSize, polygon_area, Position, Size,
@@ -291,25 +291,63 @@ class Border(QGraphicsPathItem, Stateful, tag=...):
 	def _raised(self) -> bool:
 		return getattr(self, '_raisedStyle', None) is not None and self.edges == LocationFlag.Edges and (getattr(self, '_fill', None) is not None or self._glassed())
 
+	def _sunken(self) -> bool:
+		return getattr(self, '_sunkenStyle', None) is not None and self.edges == LocationFlag.Edges and (getattr(self, '_fill', None) is not None or self._glassed())
+
+	def _boardUnit(self) -> float:
+		"""One board unit (1/900 of the dashboard's height, 1/1440 of its width, the smaller) in scene units; ceramic lengths are in these."""
+		scene = self.scene()
+		rect = scene.sceneRect() if scene is not None else QRectF()
+		if rect.width() > 0 and rect.height() > 0:
+			return min(rect.width() / 1440.0, rect.height() / 900.0)
+		return min(self.path().boundingRect().width(), self.path().boundingRect().height()) / 260.0
+
+	def _shadowReach(self, rect: QRectF) -> float:
+		from LevityDash.lib.ui import raised as raisedFaces
+		style = self._raisedStyle
+		if isinstance(style, raisedFaces.Ceramic):
+			return raisedFaces.ceramicMargin(style, self._boardUnit())
+		return raisedFaces.shadowMargin(rect.width(), rect.height(), style) if style.shadow > 0 else 0.0
+
 	def boundingRect(self):
 		rect = super().boundingRect()
 		if self._raised():
-			style = self._raisedStyle
-			if style.shadow > 0:
-				from LevityDash.lib.ui import raised as raisedFaces
-				reach = raisedFaces.shadowMargin(rect.width(), rect.height(), style)
+			if reach := self._shadowReach(rect):
 				rect = rect.adjusted(-reach, -reach, reach, reach)
 		return rect
 
 	def paint(self, painter, option, widget=None):
-		raised = self._raised()
-		if raised:
+		raised, sunken = self._raised(), self._sunken()
+		if raised and not sunken:
 			self._paintShadow(painter)
 		if self._glassed():
 			self._paintGlass(painter)
 		super().paint(painter, option, widget)
-		if raised:
+		if sunken:
+			self._paintSunken(painter)
+		elif raised:
 			self._paintRaised(painter)
+
+	def _paintScale(self, painter) -> float:
+		return round(painter.worldTransform().m11()*(painter.device().devicePixelRatioF() if painter.device() else 1.0), 2) or 1.0
+
+	def _lampKey(self) -> tuple:
+		from LevityDash.lib.ui import raised as raisedFaces
+		from LevityDash.lib import light as lightlib, facing as facinglib
+		light = lightlib.current()
+		try:
+			bearing = facinglib.resolveFacing(default=None) if light.body != 'fixed' else None
+		except facinglib.FacingError:
+			bearing = None
+		return raisedFaces.lampKey(light, bearing)
+
+	@staticmethod
+	def _themeColour(text: str) -> QColor:
+		try:
+			return Color.decode(text).QColor
+		except Exception:  # noqa: BLE001 - a colour no theme has: draw nothing rather than fail the paint
+			log.warning(f'{text!r} is not a colour; the card is drawn without it')
+			return QColor(0, 0, 0, 0)
 
 	def _neighbours(self, rect: QRectF) -> list[tuple[tuple, QPainterPath]]:
 		"""The cards beside this one, which its shadow must not fall on because they lie on the same ground: (where, outline)
@@ -318,7 +356,7 @@ class Border(QGraphicsPathItem, Stateful, tag=...):
 		holder = self.parent.parentItem()
 		if holder is None:
 			return []
-		reach = raisedFaces.shadowMargin(rect.width(), rect.height(), self._raisedStyle)
+		reach = self._shadowReach(rect)
 		near, found = rect.adjusted(-reach, -reach, reach, reach), []
 		for panel in holder.childItems():
 			other = getattr(panel, '_border', None) if panel is not self.parent else None
@@ -337,9 +375,12 @@ class Border(QGraphicsPathItem, Stateful, tag=...):
 	def _paintShadow(self, painter) -> None:
 		"""A soft shadow under the card, cached as one image (see `lib/ui/raised.py`)."""
 		style = self._raisedStyle
+		from LevityDash.lib.ui import raised as raisedFaces
+		if isinstance(style, raisedFaces.Ceramic):
+			self._paintCeramicShadow(painter, style)
+			return
 		if style.shadow <= 0:
 			return
-		from LevityDash.lib.ui import raised as raisedFaces
 		from LevityDash.lib import light as lightlib, facing as facinglib
 		rect = self.path().boundingRect()
 		scale = round(painter.worldTransform().m11()*(painter.device().devicePixelRatioF() if painter.device() else 1.0), 2) or 1.0
@@ -366,10 +407,50 @@ class Border(QGraphicsPathItem, Stateful, tag=...):
 		painter.drawImage(cache[2].translated(rect.topLeft()), cache[1])
 		painter.restore()
 
+	def _paintCeramicShadow(self, painter, style) -> None:
+		from LevityDash.lib.ui import raised as raisedFaces
+		rect = self.path().boundingRect()
+		scale, unit, lamp = self._paintScale(painter), self._boardUnit(), self._lampKey()
+		others = self._neighbours(rect)
+		shade, shine = self._themeColour(style.shade), self._themeColour(style.shine)
+		key = (rect.width(), rect.height(), scale, unit, style, shade.rgba(), shine.rgba(), self.radius_px(rect), self.corners, lamp, tuple(at for at, _ in others))
+		cache = getattr(self, '_shadow', None)
+		if cache is None or cache[0] != key:
+			image, bounds = raisedFaces.ceramicShadow(rect.width(), rect.height(), self.radius_px(rect), style, shade, shine, unit, scale, self.corners, lamp,
+			                                          [shape for _, shape in others])
+			if cache is not None:
+				QTimer.singleShot(0, lambda: isValid(self) and self.update())
+			cache = self._shadow = (key, image, bounds)
+		painter.save()
+		painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
+		painter.drawImage(cache[2].translated(rect.topLeft()), cache[1])
+		painter.restore()
+
+	def _paintFaceImage(self, painter, build, style, first: str, second: str) -> None:
+		rect = self.path().boundingRect()
+		scale, unit, lamp = self._paintScale(painter), self._boardUnit(), self._lampKey()
+		a, b = self._themeColour(first), self._themeColour(second)
+		key = (rect.width(), rect.height(), scale, unit, style, a.rgba(), b.rgba(), self.radius_px(rect), self.corners, lamp)
+		cache = getattr(self, '_faceShade', None)
+		if cache is None or cache[0] != key:
+			cache = self._faceShade = (key, build(rect.width(), rect.height(), self.radius_px(rect), style, a, b, unit, scale, self.corners, lamp))
+		painter.save()
+		painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
+		painter.drawImage(rect, cache[1])
+		painter.restore()
+
+	def _paintSunken(self, painter) -> None:
+		from LevityDash.lib.ui import raised as raisedFaces
+		style = self._sunkenStyle
+		self._paintFaceImage(painter, raisedFaces.sunkenFace, style, style.shade, style.shine)
+
 	def _paintRaised(self, painter) -> None:
 		"""Over the fill: a lighter top fading to darker below, a bright line just inside the top edge, a hairline edge."""
 		from LevityDash.lib.ui import raised as raisedFaces
 		style = self._raisedStyle
+		if isinstance(style, raisedFaces.Ceramic):
+			self._paintFaceImage(painter, raisedFaces.ceramicFace, style, style.lip, style.glaze)
+			return
 		rect = self.path().boundingRect()
 		raisedFaces.paintFace(painter, rect, self.radius_px(rect), style, self.corners)
 
@@ -1245,6 +1326,7 @@ class Border(QGraphicsPathItem, Stateful, tag=...):
 
 		`soft`, `classic` (all four, the look before macOS Big Sur) or `rim` (edge and top line, no shadow); or a mapping with `shadow`, `shadow-blur`,
 		`shadow-offset`, `gradient`, `highlight` and `edge` (each 0 to 1 except the two shadow sizes, which are shares of the card's shorter side).
+		`ceramic` (or `{style: ceramic, shade, shine, lip, glaze, lift}`) is a glazed tile: dark layers away from the light, light ones toward it.
 		Only on a border on all edges that has a `fill` or `glass`.
 
 		Example Config
@@ -1272,6 +1354,40 @@ class Border(QGraphicsPathItem, Stateful, tag=...):
 	def raised(self, value):
 		from LevityDash.lib.ui import raised as raisedFaces
 		return None if value is None else raisedFaces.encode(value)
+
+	@StateProperty(default=None, allowNone=True, after=updatePen)
+	def sunken(self) -> Sunken | None:
+		"""Presses a card with a fill into the face it lies on: a dark inset shadow along the lit side and a bright one along the far side.
+
+		`true`, or a mapping with `shade` and `shine` (colours, `$tokens` allowed, their alpha is the strength) and `depth` (1 a well,
+		0.38 a small one). The direction follows the light as shadows do; at night a fixed lamp. Only on a border on all edges with a `fill`
+		or `glass`. A card that says both `raised` and `sunken` is drawn sunken.
+
+		Example Config
+		--------------
+		```yaml
+		border: {enabled: true, radius: 50%, weight: 0, fill: $well, sunken: {shade: $shade, shine: $shine}}
+		```
+		"""
+		return getattr(self, '_sunkenStyle', None)
+
+	@sunken.setter
+	def sunken(self, value):
+		self._sunkenStyle = value
+
+	@sunken.decode
+	def sunken(self, value):
+		from LevityDash.lib.ui import raised as raisedFaces
+		try:
+			return raisedFaces.decodeSunken(value)
+		except (ValueError, TypeError) as error:
+			log.error(f'{error}. Using no sunken look.')
+			return None
+
+	@sunken.encode
+	def sunken(self, value):
+		from LevityDash.lib.ui import raised as raisedFaces
+		return None if value is None else raisedFaces.encodeSunken(value)
 
 	@StateProperty(default=False, allowNone=False)
 	def enabled(self) -> bool:
@@ -3088,6 +3204,14 @@ class Panel(_Panel, Stateful, tag='group'):
 	def isEmpty(self):
 		return len([childPanel for childPanel in self.childPanels if not childPanel.isEmpty]) == 0
 
+	def _isShaped(self) -> bool:
+		"""A card that is a ceramic tile or a well draws itself, so an empty one is not marked as waiting for items."""
+		border = getattr(self, '_border', None)
+		if not isinstance(border, Border) or not border.isVisible():
+			return False
+		from LevityDash.lib.ui.raised import Ceramic
+		return border._sunken() or (border._raised() and isinstance(border.raised, Ceramic))
+
 	# section paint
 	def paint(self, painter, option, widget):
 		# if debug:
@@ -3098,7 +3222,7 @@ class Panel(_Panel, Stateful, tag='group'):
 		# 	painter.drawRect(self.rect())
 		# 	painter.setPen(pen)
 		# 	painter.setBrush(brush)
-		if self.isSelected() or self.isEmpty or self.childIsMoving:
+		if self.isSelected() or self.childIsMoving or (self.isEmpty and not self._isShaped()):
 			painter.setPen(selectionPen)
 			painter.setBrush(Qt.NoBrush)
 			painter.drawRect(self.rect())

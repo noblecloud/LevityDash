@@ -33,6 +33,11 @@ split-flap board (`style: flap`), each at its own moment (`cycle-offset`).
 `spotlight.py` writes `HouseholdSpotlight.levity`, the same board with a `spotlight` in the middle: one subject big with
 everything there is to say, four waiting beside it as simple small tiles, taking turns. Rain takes the big place while it falls.
 
+`ceramic.py` writes `Ceramic.levity` with the `ceramic` themes: glazed tiles with wells pressed into them, one orange,
+12 columns for a 16:10 screen. Raised tiles are live readings; wells hold history, graphs and scales. The rooms tile falls
+back to one room or to tomorrow, and the cloud tile turns into the rain while it rains. Real keys only, as `household`.
+The clock is a `clock` item named `clock-face`, so another clock can take its place.
+
 ## Rendering one
 
 ```bash

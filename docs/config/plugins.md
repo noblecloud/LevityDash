@@ -58,12 +58,15 @@ Each plugin can have its own config file of the same name or a `config.toml` fil
 
 ## Astronomy
 
-The sun, from the clock and the `[Location]` section of your [config](/config/app.md). It needs no network and no key. It publishes two keys for a sun-arc dial:
+The sun, from the clock and the `[Location]` section of your [config](/config/app.md). It needs no network and no key. It publishes keys for a sun-arc dial and the moon:
 
 - `astronomy.sun.hour`: the local hour of day as a decimal, so 15.5 is 15:30.
 - `astronomy.sun.remaining`: minutes of daylight left today. It is `0` at night.
+- `astronomy.sun.progress`: the share of today's daylight that has passed, 0 to 100.
+- `astronomy.moon.phase`: the name of the moon's phase, such as `Waxing gibbous`.
+- `astronomy.moon.lit`: how much of the moon is lit, in percent.
 
-The plugin is on by default. To turn it off, set `enabled = false` in `CONFIG_DIR/plugins/Astronomy.toml`. A scenario that defines either key wins over the plugin.
+The plugin is on by default. To turn it off, set `enabled = false` in `CONFIG_DIR/plugins/Astronomy.toml`. A scenario that defines one of these keys wins over the plugin.
 
 ## Lost connections
 

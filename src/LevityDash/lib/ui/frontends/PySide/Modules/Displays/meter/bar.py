@@ -31,7 +31,7 @@ from math import ceil, floor, isfinite, log10
 from typing import Optional
 
 from PySide6.QtCore import QPointF, QRectF, Qt
-from PySide6.QtGui import QBrush, QColor, QFont, QFontMetricsF, QLinearGradient, QPainter, QPainterPath, QPen, QPolygonF
+from PySide6.QtGui import QBrush, QColor, QFont, QFontMetricsF, QLinearGradient, QPainter, QPainterPath, QPen, QPolygonF, QRadialGradient
 from PySide6.QtWidgets import QGraphicsItem
 
 from LevityDash.lib.plugins.expressions import ExpressionError  # noqa: F401 - re-exported for specs that name it
@@ -58,7 +58,7 @@ _CAPS = {'round': Qt.PenCapStyle.RoundCap, 'square': Qt.PenCapStyle.SquareCap, '
 _SIDES = {'before': 'before', 'above': 'before', 'top': 'before', 'left': 'before',
 		'after': 'after', 'below': 'after', 'bottom': 'after', 'right': 'after', 'both': 'both'}
 
-_MARKER_TYPES = ('line', 'triangle', 'pointer', 'dot', 'notch')
+_MARKER_TYPES = ('line', 'triangle', 'pointer', 'dot', 'notch', 'knob')
 
 _STYLES = ('bar', 'battery', 'thermometer', 'pips')
 _NUB_REACH = 0.26  # a battery's terminal nub, gap included, as a share of the cell's height
@@ -330,7 +330,7 @@ class Bar(GlowMixin, Meter):
 	@StateProperty(key='pointer', default=None, allowNone=True, after=Meter.rebuild)
 	def pointer(self) -> Optional[dict]:
 		"""A marker shape riding the value, as a needle does on a dial:
-		``{type: triangle|line|dot|notch, color, size, side}``. Left out, there is none."""
+		``{type: triangle|line|dot|notch|knob, color, size, side}``. Left out, there is none."""
 		return self._pointerSpec
 
 	@pointer.setter
@@ -668,7 +668,7 @@ class Bar(GlowMixin, Meter):
 	@StateProperty(key='markers', default=None, allowNone=True, dependencies={'range'})
 	def markers(self) -> Optional[list]:
 		"""Extra indicators, each at its own value: ``{value, type, color, size, side}`` with ``type`` one of
-		``line`` (across the track), ``triangle``, ``dot`` or ``notch``. ``value`` is a number, a key or an
+		``line`` (across the track), ``triangle``, ``dot``, ``notch`` or ``knob`` (a raised disc). ``value`` is a number, a key or an
 		expression such as ``at(key, -3h)``; with no value yet the marker is hidden."""
 		return self._markerSpecs or None
 
@@ -1403,6 +1403,20 @@ class Bar(GlowMixin, Meter):
 			path.closeSubpath()
 			paintGlow(painter, path, QBrush(fill), extent * 0.5, glow, filled=True)
 			painter.drawPolygon(poly)
+		elif kind == 'knob':
+			# A small raised disc: a soft shadow below and to the side, then the face with a light top left.
+			r = (self._sizePx(size, u, w * 1.8) if size is not None else w * 1.8) * 0.5
+			shadow = QRadialGradient(QPointF(center.x() + r * 0.18, center.y() + r * 0.35), r * 1.7)
+			shadow.setColorAt(0.45, QColor(0, 0, 0, 70))
+			shadow.setColorAt(1.0, QColor(0, 0, 0, 0))
+			painter.setBrush(shadow)
+			painter.drawEllipse(QPointF(center.x() + r * 0.18, center.y() + r * 0.35), r * 1.7, r * 1.7)
+			face = self._qc(color) if color is not None else self._qc('$surface')
+			light = QLinearGradient(center.x() - r, center.y() - r, center.x() + r, center.y() + r)
+			light.setColorAt(0.0, face.lighter(104))
+			light.setColorAt(1.0, face.darker(104))
+			painter.setBrush(light)
+			painter.drawEllipse(center, r, r)
 		elif kind == 'dot':
 			r = extent * 0.5
 			ring = QPen(self._qc('$background'), max(r * 0.25, 1.0))

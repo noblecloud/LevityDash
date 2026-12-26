@@ -72,7 +72,7 @@ Colored bands on the track. A missing end is the end of the range. A zone with `
 
 ### `markers: [{value, type, color, size, side}]`
 
-Extra indicators, each at its own value. `value` is a number, a key or an expression such as `min(key, today)`. `type` is `line` (across the track), `notch`, `triangle` or `dot`. `side` is `before` (above a lying bar, left of a standing one) or `after`. A marker with no value yet is hidden.
+Extra indicators, each at its own value. `value` is a number, a key or an expression such as `min(key, today)`. `type` is `line` (across the track), `notch`, `triangle`, `dot` or `knob` (a round raised disc sitting on the track, coloured `$surface` unless set; a channel's live value). `side` is `before` (above a lying bar, left of a standing one) or `after`. A marker with no value yet is hidden.
 
 ### `pointer: {type, color, size, side}`
 

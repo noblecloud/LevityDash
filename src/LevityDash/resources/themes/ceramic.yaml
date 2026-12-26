@@ -1,0 +1,56 @@
+# A glazed ceramic board: near-white tiles raised off a pale ground, wells pressed into them, one orange. The `Ceramic`
+# template uses it by day and `ceramic-night` after dark. Opt-in, like every theme.
+name: ceramic
+variant: {of: ceramic, title: Day}
+mode: light
+extends: default
+
+colors:
+  background: '#edeff4'
+  surface: '#f5f7fa'        # the face of a tile
+  well: '#e0e4eb'           # the floor of a well
+  sunk: '#e0e4eb'
+  text: '#262b36'
+  muted: '#566073'
+  faint: '#616a7c'
+  rule: {color: '#262b36', alpha: 0.1}
+  accent: '#ff6a2b'         # the only accent: live readings and the line that is being read
+  accent-text: '#ff6a2b'
+  accent-soft: {color: '#ff6a2b', alpha: 0.35}
+  on-accent: '#ffffff'
+  good: '#5a7d68'
+  warn: '#ff6a2b'
+  bad: '#b23a2a'
+  info: '#7f8fb3'           # rain: slate
+  series-1: '#ff6a2b'       # hues are kept apart for plots that need more than one line
+  series-2: '#4f6b9c'
+  series-3: '#4f8a68'
+  series-4: '#7a5fa8'
+  series-5: '#b08a2a'
+  series-6: '#2f8c8f'
+  sun: '#ff6a2b'
+  icon: '#8a93a6'
+  needle-glow: {color: $text, alpha: 0}
+  moon: '#f3e9cf'           # cream
+  moon-shade: '#c9cdd8'
+  moon-glow: {color: '#d9a93a', alpha: 0}
+  # The light and the shadow of the glaze (`raised: ceramic` and `sunken:`): their alpha is the strength.
+  shade: {color: '#2c3650', alpha: 0.17}
+  shine: {color: '#ffffff', alpha: 0.95}
+  lip: {color: '#ffffff', alpha: 0.95}
+  gloss: {color: '#ffffff', alpha: 0.75}
+
+fonts:
+  display: Allo Variable
+  mono: Allo Variable
+  body: Allo Variable
+
+scales:
+  temperature: {20°F: '#7f8fb3', 45°F: '#b08a7a', 60°F: '#ff8a4f', 90°F: '#ff6a2b'}
+
+sizes:
+  glow: false               # the orange glows after dark only
+
+cards:
+  card: {enabled: true, radius: 11%, corners: round, weight: 0, fill: $surface, raised: {style: ceramic, shade: $shade, shine: $shine, lip: $lip, glaze: $gloss}}
+  card_well: {enabled: true, radius: 14%, corners: round, weight: 0, fill: $well, sunken: {shade: $shade, shine: $shine}}

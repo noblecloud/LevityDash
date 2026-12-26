@@ -1,0 +1,136 @@
+"""The ceramic look on a dashboard: cards paint their layers, wells are inset, the shipped template builds, a save keeps it."""
+from pathlib import Path
+
+import pytest
+import yaml
+from PySide6.QtCore import QPointF, Qt
+from PySide6.QtGui import QColor, QImage, QPainter
+from PySide6.QtWidgets import QStyleOptionGraphicsItem
+
+from LevityDash.lib.stateful import StatefulDumper
+from LevityDash.lib.ui import raised
+from LevityDash.lib.ui.colors import theme
+from LevityDash.lib.ui.frontends.PySide.Modules import Panel
+from tests.conftest import pump
+
+TEMPLATE = Path(__file__).resolve().parents[2] / 'src/LevityDash/resources/example-config/templates/dashboards/Ceramic.levity'
+RAISED = {'enabled': True, 'radius': '10%', 'weight': 0, 'fill': '#e0e0e0', 'raised': {'style': 'ceramic', 'shade': '#00000080', 'glaze': '#ffffff00', 'lip': '#ffffff00'}}
+SUNKEN = {'enabled': True, 'radius': '10%', 'weight': 0, 'fill': '#e0e0e0', 'sunken': {'shade': '#00000080', 'shine': '#ffffffff'}}
+
+
+@pytest.fixture
+def card(dashboard, monkeypatch):
+	panel = Panel(parent=dashboard.scene.base, geometry={'x': '20%', 'y': '20%', 'width': '30%', 'height': '40%'})
+	# the lamp from the top left, whatever the sun and the way the board faces say
+	monkeypatch.setattr('LevityDash.lib.ui.raised.lampKey', lambda light=None, facing=None: (raised.LAMP_ANGLE, raised.LAMP_REACH, 1.0))
+	yield panel
+	panel.scene().removeItem(panel)
+
+
+def paint(edge):
+	"""The border alone on mid grey, and how light it is at a place in the card, as shares of its size."""
+	bounds = edge.boundingRect()
+	image = QImage(bounds.size().toSize(), QImage.Format.Format_ARGB32_Premultiplied)
+	image.fill(QColor('#e0e0e0'))
+	painter = QPainter(image)
+	painter.translate(-bounds.topLeft())
+	edge.paint(painter, QStyleOptionGraphicsItem())
+	painter.end()
+	rect = edge.path().boundingRect()
+
+	def at(x, y):
+		where = QPointF(rect.left() + x * rect.width(), rect.top() + y * rect.height()) - bounds.topLeft()
+		return image.pixelColor(where.toPoint()).lightness()
+	return at
+
+
+def test_a_ceramic_card_has_dark_below_and_light_above(dashboard, card):
+	card.state = {'border': dict(RAISED)}
+	pump(dashboard.app, 0.2)
+	edge = card.borderProp
+	at = paint(edge)
+	assert at(0.5, 1.02) < 224 and at(0.5, -0.02) > at(0.5, 1.02) + 10
+	assert at(0.5, 0.5) == 224                  # nothing of the shadow falls on the face itself
+	first = edge._shadow
+	paint(edge)
+	assert edge._shadow is first                # a repaint is a blit
+	assert edge.boundingRect().height() > edge.path().boundingRect().height() * 1.1
+
+
+def test_a_well_is_dark_on_the_lit_side_and_bright_opposite(dashboard, card):
+	card.state = {'border': dict(SUNKEN)}
+	pump(dashboard.app, 0.2)
+	edge = card.borderProp
+	at = paint(edge)
+	assert at(0.5, 0.012) < 210 and at(0.5, 0.988) > at(0.5, 0.012) + 10
+	assert at(0.5, 0.5) == 224
+	assert edge.boundingRect().height() < edge.path().boundingRect().height() * 1.05   # a well casts nothing outside
+	first = edge._faceShade
+	paint(edge)
+	assert edge._faceShade is first
+
+
+def test_a_round_channel_takes_both(dashboard):
+	panel = Panel(parent=dashboard.scene.base, geometry={'x': '10%', 'y': '10%', 'width': '40%', 'height': '4%'})
+	try:
+		for border in (RAISED, SUNKEN):
+			panel.state = {'border': {**border, 'radius': '50%', 'corners': 'round'}}
+			pump(dashboard.app, 0.2)
+			paint(panel.borderProp)
+	finally:
+		panel.scene().removeItem(panel)
+
+
+def test_the_border_saves_what_was_read(dashboard, card):
+	card.state = {'border': dict(SUNKEN)}
+	pump(dashboard.app, 0.1)
+	saved = card.borderProp.state
+	assert saved['sunken'] == {'shade': '#00000080', 'shine': '#ffffffff'}
+	card.state = {'border': dict(RAISED)}
+	pump(dashboard.app, 0.1)
+	assert card.borderProp.state['raised']['style'] == 'ceramic'
+
+
+@pytest.fixture
+def central(dashboard):
+	panel = dashboard.scene.base
+	saved = panel.filePath
+	yield panel
+	theme.reset()
+	for child in list(panel.childPanels):
+		child.delete()
+	panel.clear()
+	if saved is not None:
+		panel._load(saved.path if hasattr(saved, 'path') else saved, interactive=False)
+		pump(dashboard.app, 0.3)
+
+
+@pytest.mark.parametrize('override', [None, 'ceramic-night'])
+def test_the_template_builds_with_no_error_tiles(central, dashboard, override):
+	theme.set_override(override) if override else None
+	try:
+		central._load(TEMPLATE, interactive=False)
+		pump(dashboard.app, 1.0)
+		assert central._errorTiles() == 0
+		assert theme.active().name == (override or 'ceramic')
+	finally:
+		theme.set_override(None)
+
+
+def test_every_card_of_the_template_saves_its_look(central, dashboard):
+	"""Only the borders: a whole-board save stops at any `clock` (`Clock.progress`), with or without this theme."""
+	central._load(TEMPLATE, interactive=False)
+	pump(dashboard.app, 1.0)
+	borders = [item.borderProp for item in dashboard.scene.items() if isinstance(item, Panel) and getattr(item, '_border', None) is not None]
+	looks = [b for b in borders if b.raised is not None or b.sunken is not None]
+	assert looks
+	for border in looks:
+		text = yaml.dump(border.state, Dumper=StatefulDumper)
+		saved = yaml.safe_load(text)
+		assert raised.decode(saved.get('raised')) == border.raised
+		assert raised.decodeSunken(saved.get('sunken')) == border.sunken
+
+
+def test_the_template_keeps_the_clock_by_its_name():
+	assert 'name: clock-face' in TEMPLATE.read_text()
+	assert yaml.safe_load(TEMPLATE.read_text())['night']['theme'] == 'ceramic-night'

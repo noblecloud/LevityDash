@@ -14,7 +14,7 @@ from PySide6.QtGui import QColor, QImage, QPainter, QPainterPath
 from LevityDash.lib import shadowstack
 from LevityDash.lib.shadowstack import EXTENT
 
-__all__ = ['stackImage', 'stackBounds', 'knockOut', 'Cast', 'sunCast', 'castRoom', 'paintCast']
+__all__ = ['stackImage', 'stackBounds', 'knockOut', 'clipTo', 'Cast', 'sunCast', 'castRoom', 'paintCast']
 
 #: The blur radius, in pixels, each layer is drawn at.
 BLUR_PX = 4
@@ -75,6 +75,22 @@ def stackImage(path: QPainterPath, layers, scale: float = 1.0, colour: QColor = 
 		painter.drawImage(box, _layerImage(path, layer, box, small, colour))
 	painter.end()
 	return out, bounds
+
+
+def clipTo(image: QImage, scale: float, path: QPainterPath) -> None:
+	"""Keep only what is inside ``path`` (in picture units times ``scale``), with its antialiased edge."""
+	painter = QPainter(image)
+	painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+	painter.setCompositionMode(QPainter.CompositionMode.CompositionMode_DestinationIn)
+	mask = QImage(image.size(), QImage.Format.Format_ARGB32_Premultiplied)
+	mask.fill(0)
+	inner = QPainter(mask)
+	inner.setRenderHint(QPainter.RenderHint.Antialiasing)
+	inner.scale(scale, scale)
+	inner.fillPath(path, QColor(0, 0, 0))
+	inner.end()
+	painter.drawImage(0, 0, mask)
+	painter.end()
 
 
 def knockOut(image: QImage, bounds: QRectF, path: QPainterPath) -> None:
