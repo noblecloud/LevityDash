@@ -52,6 +52,8 @@ def backend() -> str:
 def render(ground: np.ndarray, light: np.ndarray, slabs: Sequence[Slab], look: Look) -> np.ndarray:
 	"""The wall as H x W x 4 uint8 RGBA (opaque). `ground` is H x W x 3 uint8 sRGB; `light` is H x W x 4 uint8, premultiplied."""
 	global _engine, _failed
+	if len(slabs) > 32:  # a caller's mistake: it must not count as a GPU failure
+		raise ValueError(f'{len(slabs)} slabs; the wall holds at most 32')
 	if not _failed:
 		try:
 			if _engine is None:

@@ -10,6 +10,7 @@ TYPES = {
 	'tick-ring': ('tickring', 'TickRing'),
 	'lamp-scale': ('lampscale', 'LampScale'),
 	'tape': ('tape', 'Tape'),
+	'trend-word': ('tape', 'TrendWord'),
 	'sun-arc': ('sunarc', 'SunArc'),
 	'minute-ticks': ('minuteticks', 'MinuteTicks'),
 	'outlook': ('outlook', 'Outlook'),
