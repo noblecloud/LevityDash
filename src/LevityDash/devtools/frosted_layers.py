@@ -82,10 +82,9 @@ def main() -> int:
 				              'radius': item.radius_px(item.parent.rect()) * scale})
 				item.setVisible(False)
 
-		# content only: no ground
-		cls = type(scene)
-		original = cls.drawBackground
-		cls.drawBackground = lambda self, painter, r: None
+		# content only: no ground. drawBackground returns at once while a Quick glass host is set and no ground capture runs
+		held = scene.quickGlass
+		scene.quickGlass = object()
 		try:
 			content = QImage(size, QImage.Format.Format_ARGB32_Premultiplied)
 			content.fill(Qt.GlobalColor.transparent)
@@ -95,7 +94,7 @@ def main() -> int:
 			scene.render(painter, QRectF(content.rect()), rect)
 			painter.end()
 		finally:
-			cls.drawBackground = original
+			scene.quickGlass = held
 		content.save(str(out / 'content.png'))
 
 		light = lightlib.current()
