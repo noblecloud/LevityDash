@@ -1,0 +1,34 @@
+# The Moss look of the slab wall: misty hills, dark pine to pale sage.
+# Pale side; the dashboard turns to `slab-moss` after dark when it says `night: true`.
+name: slab-moss-day
+variant: {of: slab, title: Moss}
+mode: light
+extends: slab-day
+
+colors:
+  background: '#c3cfbe'
+  surface: '#edf1e8'
+  text: '#1e281e'
+  muted: {color: '#1e281e', alpha: 0.76}
+  faint: {color: '#1e281e', alpha: 0.73}
+  rule: {color: '#1e281e', alpha: 0.26}
+  accent: '#4a7a24'
+  live: '#4a7a24'
+  warm: '#d9893c'
+  water: '#3f8791'
+
+slabs:
+  glass: '#d5dace'
+  day:
+    shape: ridges
+    stops: ['#e9efe2', '#cfdccb', '#a9bfa6', '#86a386']
+    lights: ['#c9d9c6', '#b1c8ae', '#99b497', '#82a182', '#6d8f70']
+    strength: 0.85
+  pale:
+    shape: ridges
+    stops: ['#f0dcbc', '#d9d0ac', '#abb692', '#839878']
+    lights: ['#dcd0aa', '#c0c197', '#a3ae86', '#8b9c78', '#758a6a']
+    strength: 0.85
+
+night:
+  theme: slab-moss

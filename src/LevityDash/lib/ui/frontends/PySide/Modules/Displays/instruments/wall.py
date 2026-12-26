@@ -41,7 +41,7 @@ from LevityDash.lib.ui.colors import theme
 from LevityDash.lib.ui.frontends.PySide.Modules.Panel import Panel
 from LevityDash.lib.ui.frontends.PySide.Modules.Displays.instruments.base import DESIGN_HEIGHT, Instrument, oneOf
 from LevityDash.lib.ui.frontends.PySide.Modules.Displays.polar.feed import openValue
-from LevityDash.lib.ui.slabs.ground import paintGround
+from LevityDash.lib.ui.slabs.ground import decodeRooms, paintGround
 
 __all__ = ['SlabPanel', 'SlabWall']
 
@@ -315,6 +315,15 @@ class SlabWall(Panel, tag='slab-wall'):
 			del self._lights[gone]
 		self._submit(items)
 
+	@staticmethod
+	def _rooms():
+		"""The active theme's `slabs:`, as (rooms, glass colour). A bad one is named in the log and the design's own is used."""
+		try:
+			return decodeRooms(theme.active().section('slabs'))
+		except (TypeError, ValueError) as error:
+			log.error(f'slab wall: theme {theme.active().name!r}: {error}')
+			return {}, None
+
 	def _submit(self, items):
 		scale = self._lightScale
 		w, h = max(8, round(self.rect().width() * scale)), max(8, round(self.rect().height() * scale))
@@ -326,9 +335,10 @@ class SlabWall(Panel, tag='slab-wall'):
 			glass.append(slabs.Slab(*(v * scale for v in (box.x(), box.y(), box.width(), box.height(), radius)), item.smoke))
 		day = theme.active().mode == 'light'
 		sun = {'night': -30.0, 'dusk': 0.0, 'day': 30.0}.get(self._ground, self._sun)
-		look = slabs.Look(unit=self.unit * scale, day=float(day), depth=self._depth, lean=(self._lean[0], -self._lean[1]), camera=self._camera())
+		rooms, body = self._rooms()
+		look = slabs.Look(glass=body, unit=self.unit * scale, day=float(day), depth=self._depth, lean=(self._lean[0], -self._lean[1]), camera=self._camera())
 		shown = self._shownKey
-		groundKey = (w, h, day, sun)
+		groundKey = (w, h, day, sun, tuple(sorted(rooms.items())))
 
 		def work():
 			started = time.perf_counter()
@@ -340,10 +350,10 @@ class SlabWall(Panel, tag='slab-wall'):
 				for image, x, y in lights:
 					painter.drawImage(x, y, image)
 				painter.end()
-				key = hashlib.blake2b(lit, digest_size=16, key=hashlib.sha256(repr((glass, look, sun)).encode()).digest()).digest()
+				key = hashlib.blake2b(lit, digest_size=16, key=hashlib.sha256(repr((glass, look, groundKey)).encode()).digest()).digest()
 				if key != shown:
 					if groundKey != self._groundKey:
-						self._groundImage, self._groundKey = paintGround(w, h, sun, day), groundKey
+						self._groundImage, self._groundKey = paintGround(w, h, sun, day, rooms), groundKey
 					picture = slabs.render(self._groundImage, lit, glass, look)
 			except Exception as error:  # noqa: BLE001 - the last picture stays up
 				log.exception(f'slab wall: could not draw the glass: {error!r}')

@@ -31,6 +31,13 @@ def blurPlan(width: int, height: int, sigma: float) -> tuple[int, int, int, floa
 	return level, max(1, int(width / d + 0.5)), max(1, int(height / d + 0.5)), sigma / d
 
 
+def glassBody(look) -> tuple:
+	"""The colour of the glass itself in linear light: the look's own, or the design's neutral smoke (white by day)."""
+	if look.glass is None:
+		return tuple(a + (b - a)*look.day for a, b in zip((0.0085, 0.0112, 0.0120), (0.66, 0.70, 0.71)))
+	return tuple(v/12.92 if v <= 0.04045 else ((v + 0.055)/1.055)**2.4 for v in look.glass)
+
+
 def eye(look):
 	"""The view in picture pixels: (flat, lean, centre, focal, position, forward, right, down)."""
 	cam, unit = look.camera, look.unit
@@ -89,6 +96,7 @@ struct U {
 	res: vec2f, cen: vec2f, lean: vec2f, fo: f32, unit: f32,
 	day: f32, depth: f32, n: u32, flatView: u32,
 	c: vec4f, f: vec4f, x: vec4f, y: vec4f,
+	glass: vec4f,                              // the body's colour, linear
 	r: array<vec4f, 32>, q: array<vec4f, 32>,   // q: radius, smoke
 };
 @group(0) @binding(0) var<uniform> u: U;
@@ -253,7 +261,7 @@ fn sq(x: f32) -> f32 { return x * x; }
 		let h = T(gH, p + of_);
 		let e4 = textureSampleLevel(eB, samp, p / u.res, 0.0);
 		let deep = 1.0 - exp(-inner / (sml * 0.18));
-		let smoke = mix(vec3f(0.0085, 0.0112, 0.0120), vec3f(0.66, 0.70, 0.71), uDay) * Q.y;
+		let smoke = u.glass.rgb * Q.y;
 		let clearness = mix(mix(0.90, 0.52, deep), mix(0.30, 0.18, deep), uDay) * mix(1.12, 0.82, uv.y);
 		var body = smoke + h * clearness;
 		let glow = l1 * 0.40 + l2 * 0.62 + l3 * 0.80;
@@ -347,7 +355,7 @@ class _Plate:
 		self.groundSeen = None
 
 
-_UNIFORM_SIZE = 112 + 2 * 16 * MAXSLABS
+_UNIFORM_SIZE = 128 + 2 * 16 * MAXSLABS
 
 
 class SlabEngine:
@@ -419,9 +427,10 @@ class SlabEngine:
 		data[:10] = (width, height, *centre, *lean, focal, unit, look.day, look.depth)
 		data[10:12].view(np.uint32)[:] = (len(slabs), int(flat))
 		data[12:28] = (*position, 0, *forward, 0, *right, 0, *down, 0)
+		data[28:31] = glassBody(look)
 		for i, s in enumerate(slabs):
-			data[28 + 4 * i:32 + 4 * i] = (s.x, s.y, s.w, s.h)
-			data[28 + 4 * (MAXSLABS + i):30 + 4 * (MAXSLABS + i)] = (s.r, s.smoke)
+			data[32 + 4 * i:36 + 4 * i] = (s.x, s.y, s.w, s.h)
+			data[32 + 4 * (MAXSLABS + i):34 + 4 * (MAXSLABS + i)] = (s.r, s.smoke)
 		self.queue.write_buffer(plate.uniform, 0, data)
 
 		encoder = self.device.create_command_encoder()

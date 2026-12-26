@@ -37,6 +37,7 @@ class Look:
 	day: float = 0.0                              # 0 smoked glass at night, 1 pale glass by day
 	depth: float = 56.0                           # how thick the slabs are
 	lean: tuple[float, float] = (0.30, -0.27)     # flat view: how far a point slides per unit of depth (sides show at the left and bottom)
+	glass: Optional[tuple[float, float, float]] = None  # the glass's own colour, sRGB 0..1; None is the neutral smoke (or white) of the design
 	camera: Optional[Camera] = None               # angled view: a real camera, in design units; `lean` is not used
 
 

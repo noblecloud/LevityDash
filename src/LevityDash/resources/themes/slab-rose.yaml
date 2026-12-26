@@ -1,0 +1,33 @@
+# The Rose look of the slab wall: hanging silk in plum and wine; blush by day.
+name: slab-rose
+variant: {of: slab, title: Rose}
+mode: dark
+extends: slab
+
+colors:
+  background: '#1a0d16'
+  surface: '#301c2a'
+  text: '#f9eef2'
+  muted: {color: '#f9eef2', alpha: 0.62}
+  faint: {color: '#f9eef2', alpha: 0.50}
+  rule: {color: '#f9eef2', alpha: 0.22}
+  accent: '#ff9fc0'
+  live: '#ff9fc0'
+  warm: '#ffcb9e'
+  water: '#bccdf7'
+
+slabs:
+  glass: '#1d151b'
+  night:
+    shape: folds
+    stops: ['#1b0c18', '#260f20', '#2e1222', '#160a12']
+    lights: ['#8a2f58', '#0a0409']
+    strength: 0.9
+  dusk:
+    shape: folds
+    stops: ['#2a1730', '#4a1f42', '#6b2a45', '#301522']
+    lights: ['#c2557a', '#1a0812']
+    strength: 0.9
+
+night:
+  theme: slab-rose

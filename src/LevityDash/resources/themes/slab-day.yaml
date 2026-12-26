@@ -1,5 +1,6 @@
 # The pale daytime side of `slab`: dark ink on white glass. The dashboard turns to `slab` after dark (`night:`).
 name: slab-day
+variant: {of: slab, title: Tide}
 mode: light
 extends: slab
 

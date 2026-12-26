@@ -1,5 +1,6 @@
 # `household` after dark: near-black tiles on black, the same hues a step brighter.
 name: household-night
+variant: {of: household, title: Night}
 mode: dark
 extends: household
 

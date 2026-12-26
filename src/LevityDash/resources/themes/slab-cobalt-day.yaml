@@ -1,0 +1,34 @@
+# The Cobalt look of the slab wall: the edge of a planet at night; clear high blue by day.
+# Pale side; the dashboard turns to `slab-cobalt` after dark when it says `night: true`.
+name: slab-cobalt-day
+variant: {of: slab, title: Cobalt}
+mode: light
+extends: slab-day
+
+colors:
+  background: '#b4c9e8'
+  surface: '#e9f0fa'
+  text: '#16223c'
+  muted: {color: '#16223c', alpha: 0.76}
+  faint: {color: '#16223c', alpha: 0.73}
+  rule: {color: '#16223c', alpha: 0.26}
+  accent: '#1f5fc4'
+  live: '#1f5fc4'
+  warm: '#df8a40'
+  water: '#3f86c2'
+
+slabs:
+  glass: '#d0d8e4'
+  day:
+    shape: horizon
+    stops: ['#5e92d6', '#86b0e6', '#b6d0ee', '#8db4e2']
+    lights: ['#e6f2ff', '#ffffff']
+    strength: 0.9
+  pale:
+    shape: horizon
+    stops: ['#7d8fd0', '#a9aede', '#dcc3d8', '#b6a8cc']
+    lights: ['#ffd9c8', '#fff0dc']
+    strength: 0.9
+
+night:
+  theme: slab-cobalt

@@ -18,7 +18,7 @@ from typing import Sequence
 import numpy as np
 from scipy.ndimage import correlate1d
 
-from .gpu import BLURS, MAXSLABS, blurPlan, eye
+from .gpu import BLURS, MAXSLABS, blurPlan, eye, glassBody
 
 __all__ = ['render']
 
@@ -148,7 +148,7 @@ class _Wall:
 	def __init__(self, ground, light, slabs, look):
 		self.height, self.width = ground.shape[:2]
 		self.unit, self.day, self.depth = F(look.unit), F(look.day), F(look.depth)
-		self.ground, self.light = ground, light
+		self.ground, self.light, self.look = ground, light, look
 		self.gH = _blurs(ground, [BLURS[0] * look.unit])[0]
 		self.e1, self.e2, self.e3 = _blurs(light, [s * look.unit for s in BLURS[1:]])
 		self.boxes = np.array([(s.x + s.w / 2, s.y + s.h / 2, s.w / 2, s.h / 2, s.r) for s in slabs], F).reshape(-1, 5)
@@ -362,7 +362,7 @@ class _Wall:
 		e4 = self._tex(self.light, px, py) / F(255)
 		vec = lambda *c: np.array(c, F)
 		deep = 1 - np.exp(-inner / (sml * F(0.18)))
-		smoke = _mix(vec(0.0085, 0.0112, 0.0120), vec(0.66, 0.70, 0.71), day) * _col(smoked)
+		smoke = vec(*glassBody(self.look)) * _col(smoked)
 		clearness = _mix(_mix(F(0.90), F(0.52), deep), _mix(F(0.30), F(0.18), deep), day) * _mix(F(1.12), F(0.82), v)
 		body = smoke + h * _col(clearness)
 		glow = l1 * F(0.40) + l2 * F(0.62) + l3 * F(0.80)

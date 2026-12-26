@@ -14,6 +14,7 @@ __all__ = ('ThemeMenu',)
 
 class ThemeMenu(QMenu):
 	"""``Theme``: every theme found in ``resources/themes`` and ``<config>/themes``, the dashboard's own marked.
+	Themes that are variants of one another (``variant:`` in the file) share a submenu, pale ones first.
 
 	A pick is written into the dashboard file as its root ``theme:`` (``CentralPanel.setTheme``, the normal save) and the
 	dashboard is built again from the file, because an item reads its ``$tokens`` once, when it is built. If the file cannot be written the
@@ -26,6 +27,7 @@ class ThemeMenu(QMenu):
 		self._group = QActionGroup(self)
 		self._group.setExclusive(True)
 		self._actions: dict[str, QAction] = {}
+		self._menus: list[QMenu] = []
 		self.aboutToShow.connect(self.rebuild)
 		self.rebuild()
 		theme.on_change(self._follow, call_now=False)
@@ -33,15 +35,28 @@ class ThemeMenu(QMenu):
 	def rebuild(self):
 		"""List the themes again (a theme file may have been added) and mark the one in force."""
 		self.clear()
+		for menu in self._menus:
+			menu.deleteLater()
+		self._menus.clear()
 		self._actions.clear()
 		for action in list(self._group.actions()):
 			self._group.removeAction(action)
-		for name in theme.available():
-			self._add(name, name)
+		for family, variants in theme.families().items():
+			if len(variants) == 1:
+				self._add(self, variants[0][0], variants[0][0])
+				continue
+			menu = self.addMenu(family)
+			self._menus.append(menu)
+			for mode in ('light', 'dark'):
+				listed = [v for v in variants if theme.load(v[0]).mode == mode]
+				if listed:
+					menu.addSection(mode.capitalize())
+				for name, title in sorted(listed, key=lambda v: v[1]):
+					self._add(menu, name, title)
 		self._follow()
 
-	def _add(self, name: str, text: str):
-		action = self.addAction(text)
+	def _add(self, menu: QMenu, name: str, text: str):
+		action = menu.addAction(text)
 		action.setCheckable(True)
 		action.triggered.connect(lambda _=False, name=name: self.pick(name))
 		self._group.addAction(action)

@@ -1,6 +1,7 @@
 # Plain tiles on a pale grey ground, Inter, and bright saturated colours. The `Household` template uses it by day and
 # `household-night` after dark. Opt-in, like every theme.
 name: household
+variant: {of: household, title: Day}
 mode: light
 extends: default
 

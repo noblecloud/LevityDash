@@ -7,12 +7,7 @@
 # Render: render_dashboard.py OUT.png --levity src/LevityDash/resources/example-config/templates/dashboards/Slabs.levity
 #           --scenario docs/design-references/showcase/scenarios/slabs.yaml --size 2880x1800 --freeze-time 2026-06-21T21:40:00
 theme: slab-day
-night:
-  theme: slab
-  dim: 0
-  sun:
-  - 9
-  - 3
+night: true
 sky: false
 items:
 - type: slab-wall

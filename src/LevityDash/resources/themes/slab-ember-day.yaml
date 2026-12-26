@@ -1,0 +1,34 @@
+# The Ember look of the slab wall: a low fire behind smoked glass; sand and clay by day.
+# Pale side; the dashboard turns to `slab-ember` after dark when it says `night: true`.
+name: slab-ember-day
+variant: {of: slab, title: Ember}
+mode: light
+extends: slab-day
+
+colors:
+  background: '#dcc3ae'
+  surface: '#f3e9df'
+  text: '#2c1f18'
+  muted: {color: '#2c1f18', alpha: 0.76}
+  faint: {color: '#2c1f18', alpha: 0.73}
+  rule: {color: '#2c1f18', alpha: 0.26}
+  accent: '#a5521f'
+  live: '#a5521f'
+  warm: '#dd8436'
+  water: '#4f86a3'
+
+slabs:
+  glass: '#d9d2ca'
+  day:
+    shape: ridges
+    stops: ['#efdcc6', '#e4c4a4', '#cf9f7c', '#b98465']
+    lights: ['#e6c6a6', '#d9ac88', '#cb9471', '#bd7f5f', '#ad6d50']
+    strength: 0.8
+  pale:
+    shape: ridges
+    stops: ['#e9c7ae', '#e2ac8c', '#c98a6c', '#a96e56']
+    lights: ['#e0b295', '#d29a7a', '#c18468', '#b07359', '#9d624b']
+    strength: 0.8
+
+night:
+  theme: slab-ember

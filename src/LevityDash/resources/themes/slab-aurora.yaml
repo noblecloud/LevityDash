@@ -1,0 +1,33 @@
+# The Aurora look of the slab wall: green and violet light in a deep indigo sky; mint and lilac by day.
+name: slab-aurora
+variant: {of: slab, title: Aurora}
+mode: dark
+extends: slab
+
+colors:
+  background: '#0c1026'
+  surface: '#1b2040'
+  text: '#eff1fb'
+  muted: {color: '#eff1fb', alpha: 0.62}
+  faint: {color: '#eff1fb', alpha: 0.50}
+  rule: {color: '#eff1fb', alpha: 0.22}
+  accent: '#8df0c4'
+  live: '#8df0c4'
+  warm: '#ffcfa3'
+  water: '#a9c8ff'
+
+slabs:
+  glass: '#15172a'
+  night:
+    shape: orbs
+    stops: ['#070a1c', '#0c1230', '#101436', '#080a1a']
+    lights: ['#1c8f74', '#4b2f9e', '#1a5f8c', '#6b2f8f', '#157a6a']
+    strength: 0.85
+  dusk:
+    shape: orbs
+    stops: ['#141236', '#2a1f52', '#43295c', '#241a3a']
+    lights: ['#3b7f96', '#7a3fa6', '#b0507f', '#54358f', '#2f7d86']
+    strength: 0.9
+
+night:
+  theme: slab-aurora

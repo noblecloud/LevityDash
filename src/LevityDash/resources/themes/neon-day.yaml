@@ -1,6 +1,7 @@
 # The daylight counterpart of `neon`: the same indigo-tinted greys and the same hues, with lightness flipped.
 # The accent fill stays bright cyan; `accent-text` is a darker cyan, because bright cyan is unreadable as ink on a light ground.
 name: neon-day
+variant: {of: neon, title: Day}
 mode: light
 extends: neon
 

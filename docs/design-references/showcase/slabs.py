@@ -191,7 +191,7 @@ def board():
 		*rooms((853, 514, 259.5, 188), (1140.5, 514, 259.5, 188)),
 		pressure((853, 730, 385, 134)), air((1266, 730, 134, 134)),
 	]}
-	return {'theme': 'slab-day', 'night': {'theme': 'slab', 'dim': 0, 'sun': [9, 3]}, 'sky': False, 'items': [wall]}
+	return {'theme': 'slab-day', 'night': True, 'sky': False, 'items': [wall]}
 
 
 def data():
