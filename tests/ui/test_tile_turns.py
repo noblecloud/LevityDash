@@ -44,11 +44,14 @@ def picture(item):
 	return image
 
 
-def test_a_spring_pulls_back_runs_past_and_rests():
-	path = [motion.spring(i / 200, 0.7) for i in range(201)]
-	assert path[0] == 0 and path[-1] == 1
-	assert min(path) < -0.03 and 1.1 < max(path) < 1.5
-	assert abs(path[-6] - 1) < 0.01, 'it is at rest before it is let go'
+def test_a_spring_runs_a_touch_past_and_settles_at_once():
+	for bounce, most in ((0.35, 0.01), (0.5, 0.015), (1, 0.05)):
+		path = [motion.spring(i / 200, bounce) for i in range(201)]
+		assert path[0] == 0 and path[-1] == 1
+		assert min(path) >= 0, 'no pull back'
+		assert 1 < max(path) <= 1 + most
+		assert min(path[path.index(max(path)):]) > 0.997, 'no second swing'
+		assert path[90] > 0.88, 'and it is quick'
 	calm = [motion.spring(i / 200, 0) for i in range(201)]
 	assert min(calm) >= 0 and max(calm) < 1.005
 	assert all(0 <= motion.drop(i / 100, 1) <= 1 for i in range(101))
@@ -189,7 +192,7 @@ def test_a_band_can_bounce(slot, dashboard):
 	for ms in range(0, int(band._transition * 1000), 40):
 		band._animation.setCurrentTime(ms)
 	steps = [p - 3 if p > 2 else p for p in seen]
-	assert min(steps) < 0 < 1 < max(steps), 'it pulls back and runs past'
+	assert min(steps) >= 0 and 1 < max(steps) < 1.05, 'a touch past its stop, no pull back'
 	band._stopClock()
 
 

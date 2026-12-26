@@ -11,7 +11,7 @@ A text that writes ``change-animation:`` itself, even ``none``, keeps its own. Q
 """
 from __future__ import annotations
 
-from math import cos, exp, pi, sin, sqrt
+from math import cos, exp, sin, sqrt
 from typing import Any
 
 from LevityDash.lib.ui.colors import theme
@@ -64,9 +64,7 @@ def durationScale() -> float:
 
 # section curves without Qt: a share of the way for a share of the time
 
-CROUCH = 0.16       # the part of a spring spent pulling back
-PULL = 0.07         # how far back it pulls
-SWINGS = 1.6        # full swings fitted into the rest of the time
+SETTLE = 9.0       # how quickly a spring comes to rest: what is left of the way shrinks by e this many times
 
 
 def smooth(t: float) -> float:
@@ -76,37 +74,27 @@ def smooth(t: float) -> float:
 
 
 def spring(t: float, bounce: float = 0.5) -> float:
-	"""0 to 1 the way a released spring goes: a small pull back, a fast run, past the end and back until it rests.
+	"""0 to 1 the way a well damped spring goes: off at once, fast, and at rest without a wobble.
 
-	`bounce` 0 stops dead; 0.5 runs about an eighth past the end; 1 a third past it, and swings a few times.
+	`bounce` 0 stops dead; 0.5 runs about a hundredth past the end and settles; 1 about a twentieth. It never pulls back
+	first and never swings a second time: on a card that reads as a cartoon.
 	"""
 	if t <= 0:
 		return 0.0
 	if t >= 1:
 		return 1.0
-	bounce = min(1.0, max(0.0, bounce))
-	pull = PULL * (0.4 + 1.2 * bounce) if bounce else 0.0
-	if t < CROUCH:
-		return -pull * sin(t / CROUCH * pi / 2) ** 2
-	u = (t - CROUCH) / (1 - CROUCH)
-	damping = 0.92 - 0.9 * bounce + 0.28 * bounce ** 2
-	omega = 2 * pi * SWINGS / sqrt(1 - damping ** 2) if damping < 0.9 else 11.0
+	damping = 0.98 - 0.28 * min(1.0, max(0.0, bounce))
+	omega = SETTLE / damping
 	damped = omega * sqrt(1 - damping ** 2)
-	rest = exp(-damping * omega * u) * (cos(damped * u) + damping * omega / damped * sin(damped * u))
-	return 1 - (1 + pull) * rest * (1 - u ** 4)        # the last factor lands it exactly at the end
-
-
-def springSpeed(t: float, bounce: float = 0.5) -> float:
-	"""How fast `spring` is going: 1 is the whole way in the whole time."""
-	h = 0.004
-	return (spring(t + h, bounce) - spring(t - h, bounce)) / (2 * h)
+	rest = exp(-SETTLE * t) * (cos(damped * t) + SETTLE / damped * sin(damped * t))
+	return 1 - rest * (1 - t ** 4)        # the last factor lands it exactly at the end
 
 
 def drop(t: float, bounce: float = 0.5) -> float:
-	"""0 to 1 under gravity, with a small hop where it lands. Never past 1."""
+	"""0 to 1 under gravity, with the least of a hop where it lands. Never past 1."""
 	t = min(1.0, max(0.0, t))
-	land = 1 - 0.3 * min(1.0, max(0.0, bounce))
+	land = 1 - 0.16 * min(1.0, max(0.0, bounce))
 	if t < land:
 		return (t / land) ** 2.2
 	u = (t - land) / (1 - land) if land < 1 else 1.0
-	return 1 - 0.1 * bounce * 4 * u * (1 - u)
+	return 1 - 0.03 * bounce * 4 * u * (1 - u)
