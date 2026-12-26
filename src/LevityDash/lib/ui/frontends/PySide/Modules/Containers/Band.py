@@ -8,6 +8,7 @@
   gap: 2%             # space between items, a share of the band's length
   dwell: 8s           # step: how long each stop lasts
   transition: 600ms   # step: how long a move takes
+  bounce: 0.5         # step: 0 to 1, a springy move that runs past its stop and swings back (none: the plain ease)
   step: 1             # step: items per move (`page` moves a whole page of `visible`)
   speed: 0.25         # continuous: items per second
   fps: 30             # continuous: frames per second (a lower number costs less on a slow machine)
@@ -105,6 +106,7 @@ class Band(Panel, tag='band'):
 	_gap: float = 0.0
 	_dwell: float = 8.0
 	_transition: float = 0.6
+	_bounce: Optional[float] = None
 	_stepSize: Optional[float] = 1.0
 	_speed: float = 0.25
 	_fps: float = 30.0
@@ -702,8 +704,13 @@ class Band(Panel, tag='band'):
 			animation.setStartValue(float(start))
 			animation.setEndValue(float(end))
 			animation.setDuration(int(self._transition * 1000))
-			animation.setEasingCurve(motion.curve() if motion.curveName() == 'spring' else QEasingCurve(QEasingCurve.Type.InOutCubic))
-			animation.valueChanged.connect(lambda value: self.place(float(value) % count))
+			if self._bounce is not None:
+				animation.setStartValue(0.0)
+				animation.setEndValue(1.0)
+				animation.valueChanged.connect(lambda t: self.place((start + (end - start) * motion.spring(float(t), self._bounce)) % count))
+			else:
+				animation.setEasingCurve(motion.curve() if motion.curveName() == 'spring' else QEasingCurve(QEasingCurve.Type.InOutCubic))
+				animation.valueChanged.connect(lambda value: self.place(float(value) % count))
 			animation.finished.connect(lambda: self._arrive(end % count))
 			self._animation = animation
 			self._prepareFaces(end % count)
@@ -1154,6 +1161,24 @@ class Band(Panel, tag='band'):
 	@transition.decode
 	def transition(self, value) -> float:
 		return parseSeconds(value, 0.6)
+
+	@StateProperty(default=None, allowNone=True, sortOrder=66)
+	def bounce(self) -> Optional[float]:
+		"""Step mode: a springy move, 0 to 1. It pulls back, runs past its stop and swings to rest. Leave it out for the plain ease."""
+		return self._bounce
+
+	@bounce.setter
+	def bounce(self, value: Optional[float]):
+		self._bounce = value
+
+	@bounce.decode
+	def bounce(self, value) -> Optional[float]:
+		if value is None:
+			return None
+		number = float(value)
+		if not 0 <= number <= 1:
+			raise ValueError('bounce is between 0 and 1')
+		return number
 
 	@StateProperty(default=1.0, allowNone=False, sortOrder=66)
 	def step(self) -> float | str:

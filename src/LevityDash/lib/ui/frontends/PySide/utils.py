@@ -622,6 +622,8 @@ def _loadItemGroup(parent: 'Panel', _type: str, group: list[dict], existing: lis
 					from LevityDash.lib.ui.frontends.PySide.Modules.Containers.TitleContainer import TitledPanel as Panel
 				case 'switch':
 					from LevityDash.lib.ui.frontends.PySide.Modules.Containers.Switch import Switch as Panel
+				case 'spotlight':
+					from LevityDash.lib.ui.frontends.PySide.Modules.Containers.Spotlight import Spotlight as Panel
 				case 'band':
 					from LevityDash.lib.ui.frontends.PySide.Modules.Containers.Band import Band as Panel
 				case 'split':
@@ -630,6 +632,8 @@ def _loadItemGroup(parent: 'Panel', _type: str, group: list[dict], existing: lis
 					from LevityDash.lib.ui.frontends.PySide.Modules.Displays.polar.item import Polar as Panel
 				case 'map':
 					from LevityDash.lib.ui.frontends.PySide.Modules.Displays.weathermap.item import WeatherMap as Panel
+				case 'marks':
+					from LevityDash.lib.ui.frontends.PySide.Modules.Displays.Marks import Marks as Panel
 				case name if name in _instrumentTypes():
 					from LevityDash.lib.ui.frontends.PySide.Modules.Displays.instruments import itemClass
 					Panel = itemClass(name)

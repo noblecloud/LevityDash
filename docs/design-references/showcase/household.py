@@ -1,6 +1,6 @@
 """The shipped `Household` template: a plain, dense board of tiles, light by day and black by night.
 
-Most tiles stay put. A band along the bottom turns through the rest, and a few tiles only exist while they matter: rain
+Most tiles stay put. The rooms take turns on a springy vertical slider, and two of the small tiles flip over. A band along the bottom turns through the rest, and a few tiles only exist while they matter: rain
 on the way, frost, heat, a gale, a good hour to open the windows, a flat sensor battery. Those pin themselves to the
 front of the band in a full colour and leave again by themselves.
 
@@ -173,26 +173,21 @@ def ahead(rect, hours=36):
 	])
 
 
-def rooms(rect):
-	"""Two rooms, each its temperature over its last day, with humidity, dew point and the sensor's battery."""
+def room(name, sfx, rect):
+	"""One room with a tile to itself: its temperature over its last day, then its humidity, dew point and sensor battery."""
 	_, _, w, h = rect
-	out = []
-	half = h / 2
-	for i, (name, sfx) in enumerate(ROOMS):
-		y = i * (half - 4)
-		t, rh = f'indoor.temperature.temperature{sfx}', f'indoor.humidity.humidity{sfx}'
-		third = (w - 2 * PAD) / 3
-		out += [
-			word(name, (PAD, y + PAD, 160, CAP), weight='SemiBold'),
-			big(t, (PAD, y + 38, 110, BIG), hint='000°', unit='Inline'),
-			spark(t, (PAD + 122, y + 30, w - 2 * PAD - 122, 46), '$warn', fill=0.12),
-		]
-		cells = (('Humidity', rh, {'hint': '000%', 'unit': 'Inline'}), ('Dew point', f'indoor.temperature.dewpoint{sfx}', {'hint': '000°', 'unit': 'Inline'}),
-		         ('Battery', f'indoor.battery.battery{sfx}', {'hint': '000%', 'unit': 'Inline'}))
-		for j, (label, key, kw) in enumerate(cells):
-			x = PAD + j * third
-			out += [word(label, (x, y + 90, third - 4, CAP)), num(key, (x, y + 109, third - 4, SMALL), **kw)]
-	return tile('rooms', rect, out)
+	t, rh = f'indoor.temperature.temperature{sfx}', f'indoor.humidity.humidity{sfx}'
+	third = (w - 2 * PAD) / 3
+	cells = (('Lowest', f'min({t}, 24h)', DEG), ('Highest', f'max({t}, 24h)', DEG), ('Battery', f'indoor.battery.battery{sfx}', PCT),
+	         ('Humidity', rh, PCT), ('Dew point', f'indoor.temperature.dewpoint{sfx}', DEG), ('An hour ago', f'at({t}, -1h)', DEG))
+	return tile(f'room{name}', rect, [
+		title(name, w - 2 * PAD),
+		big(t, (PAD, 42, 110, BIG), **DEG), word('last 24 hours', (PAD + 110, 60, w - 2 * PAD - 110, CAP), align='CenterRight'),
+		spark(t, (PAD, 88, w - 2 * PAD, 94), '$warn', weight=0.8, fill=0.14),
+		*(part for i, (label, key, kw) in enumerate(cells) for part in (
+			word(label, (PAD + i % 3 * third, 196 + i // 3 * 44, third - 4, CAP)),
+			num(key, (PAD + i % 3 * third, 215 + i // 3 * 44, third - 4, SMALL), **kw)))],
+	            when=f'{rh} > 0%')
 
 
 def tomorrow(rect):
@@ -211,12 +206,20 @@ def tomorrow(rect):
 			word(label, (PAD + i * each, 236, each - 4, CAP)), num(key, (PAD + i * each, 255, each - 4, SMALL), **kw)))])
 
 
-def roomsOr(rect):
+def inTurn(name, rect, faces, **kw):
+	"""Tiles that share one place and trade it: each fills `rect` in its turn."""
 	x, y, w, h = rect
-	first, second = rooms(rect), tomorrow(rect)
-	first['geometry'] = second['geometry'] = g(0, 0, 100, 100)
-	first['when'] = ' or '.join(f'indoor.humidity.humidity{sfx} > 0%' for _, sfx in ROOMS)
-	return {'type': 'switch', 'name': 'roomsOrTomorrow', 'geometry': g(x / BW * 100, y / BH * 100, w / BW * 100, h / BH * 100), 'items': [first, second]}
+	for face in faces:
+		face['geometry'] = g(0, 0, 100, 100)
+	return {'type': 'switch', 'name': name, 'geometry': g(x / BW * 100, y / BH * 100, w / BW * 100, h / BH * 100), **kw, 'items': faces}
+
+
+def roomsOr(rect):
+	"""The rooms one at a time on a springy vertical slider, or tomorrow's weather on a board with no room sensors."""
+	anyRoom = ' or '.join(f'indoor.humidity.humidity{sfx} > 0%' for _, sfx in ROOMS)
+	slider = inTurn('rooms', (0, 0, BW, BH), [room(name, sfx, rect) for name, sfx in ROOMS],
+	                style='spring', direction='up', bounce=0.7, cycle='12s', **{'cycle-offset': '0s'})
+	return inTurn('roomsOrTomorrow', rect, [{**slider, 'when': anyRoom}, tomorrow(rect)])
 
 
 def week(rect, days=6):
@@ -309,6 +312,22 @@ def humidity(rect):
 	])
 
 
+def dewpoint(rect):
+	"""The back of the humidity tile: how the air feels."""
+	_, _, w, h = rect
+	D = 'environment.temperature.dewpoint'
+	feel = lambda s, when=None: {**text(s, g(0, 0, 100, 100), color='$text', weight='SemiBold', font='$display', group='global.word', **{'format-hint': 'HEADING'}),
+	                             **({'when': when} if when else {})}
+	return small('dewpoint', rect, 'Dew point', [
+		big(D, (PAD, 42, w - 2 * PAD, BIG - 4), group=None, **DEG),
+		{'type': 'switch', 'name': 'feel', 'geometry': (PAD, 80, w - 2 * PAD, CAP), 'items': [
+			feel('Muggy', f'{D} > 68°F'), feel('Sticky', f'{D} > 60°F'), feel('Comfortable', f'{D} > 40°F'), feel('Dry')]},
+		spark(D, (PAD, 106, w - 2 * PAD, 124), '$series-6', hours=24, weight=0.7, fill=0.14),
+		*row('Yesterday', f'at({D}, -24h)', 252, w, **DEG),
+		*row('Tomorrow', f'at({D}, 24h)', 275, w, **DEG),
+	])
+
+
 def pressure(rect):
 	_, _, w, h = rect
 	word_ = lambda s, when=None: {**text(s, g(0, 0, 100, 100), color='$text', weight='SemiBold', font='$display', group='global.word', **{'format-hint': 'HEADING'}),
@@ -333,11 +352,22 @@ def air(rect):
 	return small('air', rect, 'Air quality', [
 		mark,
 		big(f'{A}.index', (w / 2 - 42, y + d / 2 - BIG / 2 - 2, 84, BIG), hint='000', align='Center', group='global.dial'),
-		*row('Fine dust', f'{A}.pm25', 206, w, hint='000'),
-		*row('Dust', f'{A}.pm10', 229, w, hint='000'),
-		*row('Ozone', f'{A}.ozone', 252, w, hint='000'),
-		*row('In 6 hours', f'at({A}.index, 6h)', 275, w, hint='000'),
+		*row('In 6 hours', f'at({A}.index, 6h)', 206, w, hint='000'),
+		*row('Tomorrow', f'at({A}.index, 24h)', 229, w, hint='000'),
+		spark(f'{A}.index', (PAD, 252, w - 2 * PAD, 42), '$good', past=False, fill=0.12),
 	])
+
+
+def dust(rect):
+	"""The back of the air tile: what is in it, each on a bar that is full at the level health agencies call too much for a day."""
+	_, _, w, h = rect
+	out = []
+	for i, (label, key, limit) in enumerate((('Fine dust', 'pm25', 35), ('Dust', 'pm10', 150), ('Ozone', 'ozone', 140))):
+		y = 48 + i * 60
+		out += [*row(label, f'{A}.{key}', y, w, hint='000'), track(f'{A}.{key}', (PAD, y + 21, w - 2 * PAD, 8), 0, limit, '$good')]
+	return small('dust', rect, 'In the air', [
+		*out,
+		word('micrograms a', (PAD, 252, w - 2 * PAD, CAP)), word('cubic metre', (PAD, 271, w - 2 * PAD, CAP))])
 
 
 def sky(rect):
@@ -349,6 +379,11 @@ def sky(rect):
 	out += [*row('In 6 hours', f'at({C}.cover, 6h)', 229, w, hint='000%', unit='Inline'),
 	        spark(f'{C}.cover', (PAD, 252, w - 2 * PAD, 42), '$icon', hours=24, past=False, lo=0, hi=1, fill=0.2)]
 	return small('sky', rect, 'Cloud', out)
+
+
+def flip(name, rect, front, back, offset):
+	"""A tile with two sides that turns over like a flap clock. `offset` keeps two of them from turning together."""
+	return inTurn(name, rect, [front(rect), back(rect)], style='flap', direction='down', cycle='12s', **{'cycle-offset': f'{offset}s'})
 
 
 # ------------------------------------------------------------------ the band
@@ -511,8 +546,8 @@ def board():
 	at = lambda col, n, row: (M + col * COL, ROWS[row][0], span(n), ROWS[row][1])
 	items = [
 		now(at(0, 6, 'a')), ahead(at(6, 12, 'a')), roomsOr(at(18, 6, 'a')),
-		week(at(0, 6, 'b')), wind(at(6, 3, 'b')), daylight(at(9, 3, 'b')), humidity(at(12, 3, 'b')), pressure(at(15, 3, 'b')),
-		air(at(18, 3, 'b')), sky(at(21, 3, 'b')),
+		week(at(0, 6, 'b')), wind(at(6, 3, 'b')), daylight(at(9, 3, 'b')), flip('humid', at(12, 3, 'b'), humidity, dewpoint, 4), pressure(at(15, 3, 'b')),
+		flip('breath', at(18, 3, 'b'), air, dust, 8), sky(at(21, 3, 'b')),
 		{'type': 'band', 'name': 'cards', 'mode': 'step', 'visible': 4, 'gap': f'{GAP / (BW - 2 * M) * 100:.3f}%', 'dwell': '14s', 'transition': '900ms', 'direction': 'right',
 		 'step': 1, 'sticky-slot': 'first', 'geometry': g(M / BW * 100, yc / BH * 100, (BW - 2 * M) / BW * 100, hc / BH * 100), 'items': list(cards())},
 	]

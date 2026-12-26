@@ -8,9 +8,11 @@ import kit  # noqa: E402
 from kit import write  # noqa: E402
 
 # `default` is the shipped OpenMeteo template: its generator names where it goes (`LEVITY`).
-BOARDS = ['atmos', 'rack', 'grow', 'grid', 'tide', 'default', 'home', 'household', 'slabs']
+BOARDS = ['atmos', 'rack', 'grow', 'grid', 'tide', 'default', 'home', 'household', 'spotlight', 'slabs', 'ink', 'inkwidgets']
 
 if __name__ == '__main__':
+	import inkkit
+	print(inkkit.build())
 	for name in BOARDS:
 		module = importlib.import_module(name)
 		kit._figures = kit.itertools.count(1)

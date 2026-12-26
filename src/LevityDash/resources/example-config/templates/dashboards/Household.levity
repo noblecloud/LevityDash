@@ -371,403 +371,695 @@ items:
       width: 24.062%
       height: 32.222%
     items:
-    - type: group
+    - type: switch
       name: rooms
-      geometry: &id002
+      geometry:
         x: 0%
         y: 0%
         width: 100%
         height: 100%
-      border: $card
+      style: spring
+      direction: up
+      bounce: 0.7
+      cycle: 12s
+      cycle-offset: 0s
       items:
-      - type: text
-        text: Bedroom
-        font: $display
-        weight: SemiBold
-        color: $muted
-        alignment: CenterLeft
+      - type: group
+        name: roomBedroom
         geometry:
-          x: 4.618%
-          y: 5.517%
-          width: 46.176%
-          height: 3.793%
-        matchingGroup:
-          group: global.word
-          matchAll: true
-        format-hint: HEADING
-      - type: realtime.text
-        key: indoor.temperature.temperature#bedroom
-        title: false
-        alignment: CenterLeft
-        display:
-          unitPosition: Inline
-          precision: 0
-          valueLabel:
-            color: $text
-            font: $display
-            weight: SemiBold
-            matchingGroup:
-              group: global.big
-              matchAll: true
-            tracking: -0.045
-            alignment: CenterLeft
-            margins: *id001
-          format-hint: 000°
+          x: 0%
+          y: 0%
+          width: 100%
+          height: 100%
+        border: $card
+        items:
+        - type: text
+          text: Bedroom
+          font: $display
+          weight: SemiBold
+          color: $muted
+          alignment: CenterLeft
+          geometry:
+            x: 4.618%
+            y: 5.517%
+            width: 90.765%
+            height: 3.793%
+          matchingGroup:
+            group: global.word
+            matchAll: true
+          format-hint: HEADING
+        - type: realtime.text
+          key: indoor.temperature.temperature#bedroom
+          title: false
+          alignment: CenterLeft
+          display:
+            unitPosition: Inline
+            precision: 0
+            valueLabel:
+              color: $text
+              font: $display
+              weight: SemiBold
+              matchingGroup:
+                group: global.big
+                matchAll: true
+              tracking: -0.045
+              alignment: CenterLeft
+              margins: *id001
+            format-hint: 000°
+          geometry:
+            x: 4.618%
+            y: 14.483%
+            width: 31.746%
+            height: 10.345%
+          margins: *id001
+        - type: text
+          text: last 24 hours
+          font: $display
+          weight: Medium
+          color: $muted
+          alignment: CenterRight
+          geometry:
+            x: 36.364%
+            y: 20.69%
+            width: 59.019%
+            height: 3.793%
+          matchingGroup:
+            group: global.word
+            matchAll: true
+          format-hint: HEADING
+        - type: mini-graph
+          geometry:
+            x: 4.618%
+            y: 30.345%
+            width: 90.765%
+            height: 32.414%
+          timeframe:
+            hours: 24
+            lookback:
+              hours: 48
+            offset:
+              hours: -24
+          annotations:
+            dayLabels:
+              enabled: false
+            hourLabels:
+              enabled: false
+            lines:
+              enabled: false
+          indicator:
+            opacity: 0
+          figures:
+          - figure: fig1
+            margins:
+              top: 10%
+              bottom: 10%
+            indoor.temperature.temperature#bedroom:
+              plot:
+                type: plot
+                weight: 0.8
+                opacity: 1
+                fill:
+                  opacity: 0.14
+                  fade: true
+                color: $warn
+          shadow: false
+        - type: text
+          text: Lowest
+          font: $display
+          weight: Medium
+          color: $muted
+          alignment: CenterLeft
+          geometry:
+            x: 4.618%
+            y: 67.586%
+            width: 29.101%
+            height: 3.793%
+          matchingGroup:
+            group: global.word
+            matchAll: true
+          format-hint: HEADING
+        - type: realtime.text
+          key: min(indoor.temperature.temperature#bedroom, 24h)
+          title: false
+          alignment: CenterLeft
+          display:
+            unitPosition: Inline
+            precision: 0
+            valueLabel:
+              color: $text
+              font: $display
+              weight: SemiBold
+              matchingGroup:
+                group: global.small
+                matchAll: true
+              tracking: -0.02
+              alignment: CenterLeft
+              margins: *id001
+            format-hint: 000°
+          geometry:
+            x: 4.618%
+            y: 74.138%
+            width: 29.101%
+            height: 4.31%
+          margins: *id001
+        - type: text
+          text: Highest
+          font: $display
+          weight: Medium
+          color: $muted
+          alignment: CenterLeft
+          geometry:
+            x: 34.873%
+            y: 67.586%
+            width: 29.101%
+            height: 3.793%
+          matchingGroup:
+            group: global.word
+            matchAll: true
+          format-hint: HEADING
+        - type: realtime.text
+          key: max(indoor.temperature.temperature#bedroom, 24h)
+          title: false
+          alignment: CenterLeft
+          display:
+            unitPosition: Inline
+            precision: 0
+            valueLabel:
+              color: $text
+              font: $display
+              weight: SemiBold
+              matchingGroup:
+                group: global.small
+                matchAll: true
+              tracking: -0.02
+              alignment: CenterLeft
+              margins: *id001
+            format-hint: 000°
+          geometry:
+            x: 34.873%
+            y: 74.138%
+            width: 29.101%
+            height: 4.31%
+          margins: *id001
+        - type: text
+          text: Battery
+          font: $display
+          weight: Medium
+          color: $muted
+          alignment: CenterLeft
+          geometry:
+            x: 65.127%
+            y: 67.586%
+            width: 29.101%
+            height: 3.793%
+          matchingGroup:
+            group: global.word
+            matchAll: true
+          format-hint: HEADING
+        - type: realtime.text
+          key: indoor.battery.battery#bedroom
+          title: false
+          alignment: CenterLeft
+          display:
+            unitPosition: Inline
+            precision: 0
+            valueLabel:
+              color: $text
+              font: $display
+              weight: SemiBold
+              matchingGroup:
+                group: global.small
+                matchAll: true
+              tracking: -0.02
+              alignment: CenterLeft
+              margins: *id001
+            format-hint: 000%
+          geometry:
+            x: 65.127%
+            y: 74.138%
+            width: 29.101%
+            height: 4.31%
+          margins: *id001
+        - type: text
+          text: Humidity
+          font: $display
+          weight: Medium
+          color: $muted
+          alignment: CenterLeft
+          geometry:
+            x: 4.618%
+            y: 82.759%
+            width: 29.101%
+            height: 3.793%
+          matchingGroup:
+            group: global.word
+            matchAll: true
+          format-hint: HEADING
+        - type: realtime.text
+          key: indoor.humidity.humidity#bedroom
+          title: false
+          alignment: CenterLeft
+          display:
+            unitPosition: Inline
+            precision: 0
+            valueLabel:
+              color: $text
+              font: $display
+              weight: SemiBold
+              matchingGroup:
+                group: global.small
+                matchAll: true
+              tracking: -0.02
+              alignment: CenterLeft
+              margins: *id001
+            format-hint: 000%
+          geometry:
+            x: 4.618%
+            y: 89.31%
+            width: 29.101%
+            height: 4.31%
+          margins: *id001
+        - type: text
+          text: Dew point
+          font: $display
+          weight: Medium
+          color: $muted
+          alignment: CenterLeft
+          geometry:
+            x: 34.873%
+            y: 82.759%
+            width: 29.101%
+            height: 3.793%
+          matchingGroup:
+            group: global.word
+            matchAll: true
+          format-hint: HEADING
+        - type: realtime.text
+          key: indoor.temperature.dewpoint#bedroom
+          title: false
+          alignment: CenterLeft
+          display:
+            unitPosition: Inline
+            precision: 0
+            valueLabel:
+              color: $text
+              font: $display
+              weight: SemiBold
+              matchingGroup:
+                group: global.small
+                matchAll: true
+              tracking: -0.02
+              alignment: CenterLeft
+              margins: *id001
+            format-hint: 000°
+          geometry:
+            x: 34.873%
+            y: 89.31%
+            width: 29.101%
+            height: 4.31%
+          margins: *id001
+        - type: text
+          text: An hour ago
+          font: $display
+          weight: Medium
+          color: $muted
+          alignment: CenterLeft
+          geometry:
+            x: 65.127%
+            y: 82.759%
+            width: 29.101%
+            height: 3.793%
+          matchingGroup:
+            group: global.word
+            matchAll: true
+          format-hint: HEADING
+        - type: realtime.text
+          key: at(indoor.temperature.temperature#bedroom, -1h)
+          title: false
+          alignment: CenterLeft
+          display:
+            unitPosition: Inline
+            precision: 0
+            valueLabel:
+              color: $text
+              font: $display
+              weight: SemiBold
+              matchingGroup:
+                group: global.small
+                matchAll: true
+              tracking: -0.02
+              alignment: CenterLeft
+              margins: *id001
+            format-hint: 000°
+          geometry:
+            x: 65.127%
+            y: 89.31%
+            width: 29.101%
+            height: 4.31%
+          margins: *id001
+        when: indoor.humidity.humidity#bedroom > 0%
+      - type: group
+        name: roomTerrarium
         geometry:
-          x: 4.618%
-          y: 13.103%
-          width: 31.746%
-          height: 10.345%
-        margins: *id001
-      - type: mini-graph
-        geometry:
-          x: 39.827%
-          y: 10.345%
-          width: 55.556%
-          height: 15.862%
-        timeframe:
-          hours: 24
-          lookback:
-            hours: 48
-          offset:
-            hours: -24
-        annotations:
-          dayLabels:
-            enabled: false
-          hourLabels:
-            enabled: false
-          lines:
-            enabled: false
-        indicator:
-          opacity: 0
-        figures:
-        - figure: fig1
-          margins:
-            top: 10%
-            bottom: 10%
-          indoor.temperature.temperature#bedroom:
-            plot:
-              type: plot
-              weight: 0.55
-              opacity: 1
-              fill:
-                opacity: 0.12
-                fade: true
-              color: $warn
-        shadow: false
-      - type: text
-        text: Humidity
-        font: $display
-        weight: Medium
-        color: $muted
-        alignment: CenterLeft
-        geometry:
-          x: 4.618%
-          y: 31.034%
-          width: 29.101%
-          height: 3.793%
-        matchingGroup:
-          group: global.word
-          matchAll: true
-        format-hint: HEADING
-      - type: realtime.text
-        key: indoor.humidity.humidity#bedroom
-        title: false
-        alignment: CenterLeft
-        display:
-          unitPosition: Inline
-          precision: 0
-          valueLabel:
-            color: $text
-            font: $display
-            weight: SemiBold
-            matchingGroup:
-              group: global.small
-              matchAll: true
-            tracking: -0.02
-            alignment: CenterLeft
-            margins: *id001
-          format-hint: 000%
-        geometry:
-          x: 4.618%
-          y: 37.586%
-          width: 29.101%
-          height: 4.31%
-        margins: *id001
-      - type: text
-        text: Dew point
-        font: $display
-        weight: Medium
-        color: $muted
-        alignment: CenterLeft
-        geometry:
-          x: 34.873%
-          y: 31.034%
-          width: 29.101%
-          height: 3.793%
-        matchingGroup:
-          group: global.word
-          matchAll: true
-        format-hint: HEADING
-      - type: realtime.text
-        key: indoor.temperature.dewpoint#bedroom
-        title: false
-        alignment: CenterLeft
-        display:
-          unitPosition: Inline
-          precision: 0
-          valueLabel:
-            color: $text
-            font: $display
-            weight: SemiBold
-            matchingGroup:
-              group: global.small
-              matchAll: true
-            tracking: -0.02
-            alignment: CenterLeft
-            margins: *id001
-          format-hint: 000°
-        geometry:
-          x: 34.873%
-          y: 37.586%
-          width: 29.101%
-          height: 4.31%
-        margins: *id001
-      - type: text
-        text: Battery
-        font: $display
-        weight: Medium
-        color: $muted
-        alignment: CenterLeft
-        geometry:
-          x: 65.127%
-          y: 31.034%
-          width: 29.101%
-          height: 3.793%
-        matchingGroup:
-          group: global.word
-          matchAll: true
-        format-hint: HEADING
-      - type: realtime.text
-        key: indoor.battery.battery#bedroom
-        title: false
-        alignment: CenterLeft
-        display:
-          unitPosition: Inline
-          precision: 0
-          valueLabel:
-            color: $text
-            font: $display
-            weight: SemiBold
-            matchingGroup:
-              group: global.small
-              matchAll: true
-            tracking: -0.02
-            alignment: CenterLeft
-            margins: *id001
-          format-hint: 000%
-        geometry:
-          x: 65.127%
-          y: 37.586%
-          width: 29.101%
-          height: 4.31%
-        margins: *id001
-      - type: text
-        text: Terrarium
-        font: $display
-        weight: SemiBold
-        color: $muted
-        alignment: CenterLeft
-        geometry:
-          x: 4.618%
-          y: 54.138%
-          width: 46.176%
-          height: 3.793%
-        matchingGroup:
-          group: global.word
-          matchAll: true
-        format-hint: HEADING
-      - type: realtime.text
-        key: indoor.temperature.temperature#terrarium
-        title: false
-        alignment: CenterLeft
-        display:
-          unitPosition: Inline
-          precision: 0
-          valueLabel:
-            color: $text
-            font: $display
-            weight: SemiBold
-            matchingGroup:
-              group: global.big
-              matchAll: true
-            tracking: -0.045
-            alignment: CenterLeft
-            margins: *id001
-          format-hint: 000°
-        geometry:
-          x: 4.618%
-          y: 61.724%
-          width: 31.746%
-          height: 10.345%
-        margins: *id001
-      - type: mini-graph
-        geometry:
-          x: 39.827%
-          y: 58.966%
-          width: 55.556%
-          height: 15.862%
-        timeframe:
-          hours: 24
-          lookback:
-            hours: 48
-          offset:
-            hours: -24
-        annotations:
-          dayLabels:
-            enabled: false
-          hourLabels:
-            enabled: false
-          lines:
-            enabled: false
-        indicator:
-          opacity: 0
-        figures:
-        - figure: fig2
-          margins:
-            top: 10%
-            bottom: 10%
-          indoor.temperature.temperature#terrarium:
-            plot:
-              type: plot
-              weight: 0.55
-              opacity: 1
-              fill:
-                opacity: 0.12
-                fade: true
-              color: $warn
-        shadow: false
-      - type: text
-        text: Humidity
-        font: $display
-        weight: Medium
-        color: $muted
-        alignment: CenterLeft
-        geometry:
-          x: 4.618%
-          y: 79.655%
-          width: 29.101%
-          height: 3.793%
-        matchingGroup:
-          group: global.word
-          matchAll: true
-        format-hint: HEADING
-      - type: realtime.text
-        key: indoor.humidity.humidity#terrarium
-        title: false
-        alignment: CenterLeft
-        display:
-          unitPosition: Inline
-          precision: 0
-          valueLabel:
-            color: $text
-            font: $display
-            weight: SemiBold
-            matchingGroup:
-              group: global.small
-              matchAll: true
-            tracking: -0.02
-            alignment: CenterLeft
-            margins: *id001
-          format-hint: 000%
-        geometry:
-          x: 4.618%
-          y: 86.207%
-          width: 29.101%
-          height: 4.31%
-        margins: *id001
-      - type: text
-        text: Dew point
-        font: $display
-        weight: Medium
-        color: $muted
-        alignment: CenterLeft
-        geometry:
-          x: 34.873%
-          y: 79.655%
-          width: 29.101%
-          height: 3.793%
-        matchingGroup:
-          group: global.word
-          matchAll: true
-        format-hint: HEADING
-      - type: realtime.text
-        key: indoor.temperature.dewpoint#terrarium
-        title: false
-        alignment: CenterLeft
-        display:
-          unitPosition: Inline
-          precision: 0
-          valueLabel:
-            color: $text
-            font: $display
-            weight: SemiBold
-            matchingGroup:
-              group: global.small
-              matchAll: true
-            tracking: -0.02
-            alignment: CenterLeft
-            margins: *id001
-          format-hint: 000°
-        geometry:
-          x: 34.873%
-          y: 86.207%
-          width: 29.101%
-          height: 4.31%
-        margins: *id001
-      - type: text
-        text: Battery
-        font: $display
-        weight: Medium
-        color: $muted
-        alignment: CenterLeft
-        geometry:
-          x: 65.127%
-          y: 79.655%
-          width: 29.101%
-          height: 3.793%
-        matchingGroup:
-          group: global.word
-          matchAll: true
-        format-hint: HEADING
-      - type: realtime.text
-        key: indoor.battery.battery#terrarium
-        title: false
-        alignment: CenterLeft
-        display:
-          unitPosition: Inline
-          precision: 0
-          valueLabel:
-            color: $text
-            font: $display
-            weight: SemiBold
-            matchingGroup:
-              group: global.small
-              matchAll: true
-            tracking: -0.02
-            alignment: CenterLeft
-            margins: *id001
-          format-hint: 000%
-        geometry:
-          x: 65.127%
-          y: 86.207%
-          width: 29.101%
-          height: 4.31%
-        margins: *id001
+          x: 0%
+          y: 0%
+          width: 100%
+          height: 100%
+        border: $card
+        items:
+        - type: text
+          text: Terrarium
+          font: $display
+          weight: SemiBold
+          color: $muted
+          alignment: CenterLeft
+          geometry:
+            x: 4.618%
+            y: 5.517%
+            width: 90.765%
+            height: 3.793%
+          matchingGroup:
+            group: global.word
+            matchAll: true
+          format-hint: HEADING
+        - type: realtime.text
+          key: indoor.temperature.temperature#terrarium
+          title: false
+          alignment: CenterLeft
+          display:
+            unitPosition: Inline
+            precision: 0
+            valueLabel:
+              color: $text
+              font: $display
+              weight: SemiBold
+              matchingGroup:
+                group: global.big
+                matchAll: true
+              tracking: -0.045
+              alignment: CenterLeft
+              margins: *id001
+            format-hint: 000°
+          geometry:
+            x: 4.618%
+            y: 14.483%
+            width: 31.746%
+            height: 10.345%
+          margins: *id001
+        - type: text
+          text: last 24 hours
+          font: $display
+          weight: Medium
+          color: $muted
+          alignment: CenterRight
+          geometry:
+            x: 36.364%
+            y: 20.69%
+            width: 59.019%
+            height: 3.793%
+          matchingGroup:
+            group: global.word
+            matchAll: true
+          format-hint: HEADING
+        - type: mini-graph
+          geometry:
+            x: 4.618%
+            y: 30.345%
+            width: 90.765%
+            height: 32.414%
+          timeframe:
+            hours: 24
+            lookback:
+              hours: 48
+            offset:
+              hours: -24
+          annotations:
+            dayLabels:
+              enabled: false
+            hourLabels:
+              enabled: false
+            lines:
+              enabled: false
+          indicator:
+            opacity: 0
+          figures:
+          - figure: fig2
+            margins:
+              top: 10%
+              bottom: 10%
+            indoor.temperature.temperature#terrarium:
+              plot:
+                type: plot
+                weight: 0.8
+                opacity: 1
+                fill:
+                  opacity: 0.14
+                  fade: true
+                color: $warn
+          shadow: false
+        - type: text
+          text: Lowest
+          font: $display
+          weight: Medium
+          color: $muted
+          alignment: CenterLeft
+          geometry:
+            x: 4.618%
+            y: 67.586%
+            width: 29.101%
+            height: 3.793%
+          matchingGroup:
+            group: global.word
+            matchAll: true
+          format-hint: HEADING
+        - type: realtime.text
+          key: min(indoor.temperature.temperature#terrarium, 24h)
+          title: false
+          alignment: CenterLeft
+          display:
+            unitPosition: Inline
+            precision: 0
+            valueLabel:
+              color: $text
+              font: $display
+              weight: SemiBold
+              matchingGroup:
+                group: global.small
+                matchAll: true
+              tracking: -0.02
+              alignment: CenterLeft
+              margins: *id001
+            format-hint: 000°
+          geometry:
+            x: 4.618%
+            y: 74.138%
+            width: 29.101%
+            height: 4.31%
+          margins: *id001
+        - type: text
+          text: Highest
+          font: $display
+          weight: Medium
+          color: $muted
+          alignment: CenterLeft
+          geometry:
+            x: 34.873%
+            y: 67.586%
+            width: 29.101%
+            height: 3.793%
+          matchingGroup:
+            group: global.word
+            matchAll: true
+          format-hint: HEADING
+        - type: realtime.text
+          key: max(indoor.temperature.temperature#terrarium, 24h)
+          title: false
+          alignment: CenterLeft
+          display:
+            unitPosition: Inline
+            precision: 0
+            valueLabel:
+              color: $text
+              font: $display
+              weight: SemiBold
+              matchingGroup:
+                group: global.small
+                matchAll: true
+              tracking: -0.02
+              alignment: CenterLeft
+              margins: *id001
+            format-hint: 000°
+          geometry:
+            x: 34.873%
+            y: 74.138%
+            width: 29.101%
+            height: 4.31%
+          margins: *id001
+        - type: text
+          text: Battery
+          font: $display
+          weight: Medium
+          color: $muted
+          alignment: CenterLeft
+          geometry:
+            x: 65.127%
+            y: 67.586%
+            width: 29.101%
+            height: 3.793%
+          matchingGroup:
+            group: global.word
+            matchAll: true
+          format-hint: HEADING
+        - type: realtime.text
+          key: indoor.battery.battery#terrarium
+          title: false
+          alignment: CenterLeft
+          display:
+            unitPosition: Inline
+            precision: 0
+            valueLabel:
+              color: $text
+              font: $display
+              weight: SemiBold
+              matchingGroup:
+                group: global.small
+                matchAll: true
+              tracking: -0.02
+              alignment: CenterLeft
+              margins: *id001
+            format-hint: 000%
+          geometry:
+            x: 65.127%
+            y: 74.138%
+            width: 29.101%
+            height: 4.31%
+          margins: *id001
+        - type: text
+          text: Humidity
+          font: $display
+          weight: Medium
+          color: $muted
+          alignment: CenterLeft
+          geometry:
+            x: 4.618%
+            y: 82.759%
+            width: 29.101%
+            height: 3.793%
+          matchingGroup:
+            group: global.word
+            matchAll: true
+          format-hint: HEADING
+        - type: realtime.text
+          key: indoor.humidity.humidity#terrarium
+          title: false
+          alignment: CenterLeft
+          display:
+            unitPosition: Inline
+            precision: 0
+            valueLabel:
+              color: $text
+              font: $display
+              weight: SemiBold
+              matchingGroup:
+                group: global.small
+                matchAll: true
+              tracking: -0.02
+              alignment: CenterLeft
+              margins: *id001
+            format-hint: 000%
+          geometry:
+            x: 4.618%
+            y: 89.31%
+            width: 29.101%
+            height: 4.31%
+          margins: *id001
+        - type: text
+          text: Dew point
+          font: $display
+          weight: Medium
+          color: $muted
+          alignment: CenterLeft
+          geometry:
+            x: 34.873%
+            y: 82.759%
+            width: 29.101%
+            height: 3.793%
+          matchingGroup:
+            group: global.word
+            matchAll: true
+          format-hint: HEADING
+        - type: realtime.text
+          key: indoor.temperature.dewpoint#terrarium
+          title: false
+          alignment: CenterLeft
+          display:
+            unitPosition: Inline
+            precision: 0
+            valueLabel:
+              color: $text
+              font: $display
+              weight: SemiBold
+              matchingGroup:
+                group: global.small
+                matchAll: true
+              tracking: -0.02
+              alignment: CenterLeft
+              margins: *id001
+            format-hint: 000°
+          geometry:
+            x: 34.873%
+            y: 89.31%
+            width: 29.101%
+            height: 4.31%
+          margins: *id001
+        - type: text
+          text: An hour ago
+          font: $display
+          weight: Medium
+          color: $muted
+          alignment: CenterLeft
+          geometry:
+            x: 65.127%
+            y: 82.759%
+            width: 29.101%
+            height: 3.793%
+          matchingGroup:
+            group: global.word
+            matchAll: true
+          format-hint: HEADING
+        - type: realtime.text
+          key: at(indoor.temperature.temperature#terrarium, -1h)
+          title: false
+          alignment: CenterLeft
+          display:
+            unitPosition: Inline
+            precision: 0
+            valueLabel:
+              color: $text
+              font: $display
+              weight: SemiBold
+              matchingGroup:
+                group: global.small
+                matchAll: true
+              tracking: -0.02
+              alignment: CenterLeft
+              margins: *id001
+            format-hint: 000°
+          geometry:
+            x: 65.127%
+            y: 89.31%
+            width: 29.101%
+            height: 4.31%
+          margins: *id001
+        when: indoor.humidity.humidity#terrarium > 0%
       when: indoor.humidity.humidity#bedroom > 0% or indoor.humidity.humidity#terrarium > 0%
     - type: group
       name: tomorrow
-      geometry: *id002
+      geometry:
+        x: 0%
+        y: 0%
+        width: 100%
+        height: 100%
       border: $card
       items:
       - type: text
@@ -2203,7 +2495,7 @@ items:
             y: 81.29%
             width: 50.208%
             height: 3.548%
-          matchingGroup: &id003
+          matchingGroup: &id002
             group: global.word
             matchAll: true
           format-hint: HEADING
@@ -2211,7 +2503,7 @@ items:
           key: environment.light.sunrise
           title: false
           alignment: CenterRight
-          display: &id004
+          display: &id003
             unitPosition: Hidden
             precision: 0
             valueLabel:
@@ -2243,7 +2535,7 @@ items:
             y: 88.71%
             width: 50.208%
             height: 3.548%
-          matchingGroup: &id005
+          matchingGroup: &id004
             group: global.word
             matchAll: true
           format-hint: HEADING
@@ -2251,7 +2543,7 @@ items:
           key: environment.light.sunset
           title: false
           alignment: CenterRight
-          display: &id006
+          display: &id005
             unitPosition: Hidden
             precision: 0
             valueLabel:
@@ -2314,13 +2606,13 @@ items:
             y: 81.29%
             width: 50.208%
             height: 3.548%
-          matchingGroup: *id003
+          matchingGroup: *id002
           format-hint: HEADING
         - type: realtime.text
           key: environment.light.sunrise
           title: false
           alignment: CenterRight
-          display: *id004
+          display: *id003
           geometry:
             x: 54.049%
             y: 81.048%
@@ -2338,218 +2630,460 @@ items:
             y: 88.71%
             width: 50.208%
             height: 3.548%
-          matchingGroup: *id005
+          matchingGroup: *id004
           format-hint: HEADING
         - type: realtime.text
           key: environment.light.sunset
           title: false
           alignment: CenterRight
-          display: *id006
+          display: *id005
           geometry:
             x: 54.049%
             y: 88.468%
             width: 36.441%
             height: 4.032%
           margins: *id001
-  - type: group
-    name: humidity
+  - type: switch
+    name: humid
     geometry:
       x: 50.347%
       y: 34.667%
       width: 11.684%
       height: 34.444%
-    border: $card
+    style: flap
+    direction: down
+    cycle: 12s
+    cycle-offset: 4s
     items:
-    - type: text
-      text: Humidity
-      font: $display
-      weight: SemiBold
-      color: $muted
-      alignment: CenterLeft
+    - type: group
+      name: humidity
       geometry:
-        x: 9.51%
-        y: 5.161%
-        width: 80.981%
-        height: 3.548%
-      matchingGroup:
-        group: global.word
-        matchAll: true
-      format-hint: HEADING
-    - type: realtime.gauge
-      key: environment.humidity.humidity
-      title: false
-      geometry:
-        x: 9.584%
-        y: 14.194%
-        width: 80.832%
-        height: 43.871%
-      display:
-        radius: 96%
-        arc:
-          start-angle: -130
-          end-angle: 130
-          weight: 14%
-          color: $rule
-          cap: round
-        range:
-          min: 0
-          max: 100
-        major:
-          enabled: false
-          labels:
+        x: 0%
+        y: 0%
+        width: 100%
+        height: 100%
+      border: $card
+      items:
+      - type: text
+        text: Humidity
+        font: $display
+        weight: SemiBold
+        color: $muted
+        alignment: CenterLeft
+        geometry:
+          x: 9.51%
+          y: 5.161%
+          width: 80.981%
+          height: 3.548%
+        matchingGroup:
+          group: global.word
+          matchAll: true
+        format-hint: HEADING
+      - type: realtime.gauge
+        key: environment.humidity.humidity
+        title: false
+        geometry:
+          x: 9.584%
+          y: 14.194%
+          width: 80.832%
+          height: 43.871%
+        display:
+          radius: 96%
+          arc:
+            start-angle: -130
+            end-angle: 130
+            weight: 14%
+            color: $rule
+            cap: round
+          range:
+            min: 0
+            max: 100
+          major:
             enabled: false
-        minor:
-          enabled: false
-        micro:
-          enabled: false
-        needle:
-          visible: false
-        fill:
-          weight: 14%
-          color: $series-6
-          cap: round
-        value-label:
-          visible: false
-        unit-label:
-          visible: false
-    - type: realtime.text
-      key: environment.humidity.humidity
-      title: false
-      alignment: Center
-      display:
-        unitPosition: Inline
-        precision: 0
-        valueLabel:
-          color: $text
-          font: $display
-          weight: SemiBold
-          matchingGroup:
-            group: global.dial
-            matchAll: true
-          tracking: -0.045
-          alignment: Center
-          margins: *id001
-        format-hint: 00%
-      geometry:
-        x: 25.037%
-        y: 30.645%
-        width: 49.926%
-        height: 9.677%
-      margins: *id001
-    - type: text
-      text: Dew point
-      font: $display
-      weight: Medium
-      color: $muted
-      alignment: CenterLeft
-      geometry:
-        x: 9.51%
-        y: 66.452%
-        width: 50.208%
-        height: 3.548%
-      matchingGroup:
-        group: global.word
-        matchAll: true
-      format-hint: HEADING
-    - type: realtime.text
-      key: environment.temperature.dewpoint
-      title: false
-      alignment: CenterRight
-      display:
-        unitPosition: Inline
-        precision: 0
-        valueLabel:
-          color: $text
-          font: $display
-          weight: SemiBold
-          matchingGroup:
-            group: global.small
-            matchAll: true
-          tracking: -0.02
-          alignment: CenterRight
-          margins: *id001
-        format-hint: 000°
-      geometry:
-        x: 54.049%
-        y: 66.21%
-        width: 36.441%
-        height: 4.032%
-      margins: *id001
-    - type: text
-      text: In 6 hours
-      font: $display
-      weight: Medium
-      color: $muted
-      alignment: CenterLeft
-      geometry:
-        x: 9.51%
-        y: 73.871%
-        width: 50.208%
-        height: 3.548%
-      matchingGroup:
-        group: global.word
-        matchAll: true
-      format-hint: HEADING
-    - type: realtime.text
-      key: at(environment.humidity.humidity, 6h)
-      title: false
-      alignment: CenterRight
-      display:
-        unitPosition: Inline
-        precision: 0
-        valueLabel:
-          color: $text
-          font: $display
-          weight: SemiBold
-          matchingGroup:
-            group: global.small
-            matchAll: true
-          tracking: -0.02
-          alignment: CenterRight
-          margins: *id001
-        format-hint: 000%
-      geometry:
-        x: 54.049%
-        y: 73.629%
-        width: 36.441%
-        height: 4.032%
-      margins: *id001
-    - type: mini-graph
-      geometry:
-        x: 9.51%
-        y: 81.29%
-        width: 80.981%
-        height: 13.548%
-      timeframe:
-        hours: 24
-        lookback:
-          hours: 48
-        offset:
-          hours: -24
-      annotations:
-        dayLabels:
-          enabled: false
-        hourLabels:
-          enabled: false
-        lines:
-          enabled: false
-      indicator:
-        opacity: 0
-      figures:
-      - figure: fig5
-        margins:
-          top: 10%
-          bottom: 10%
-        environment.humidity.humidity:
-          plot:
-            type: plot
-            weight: 0.55
-            opacity: 1
-            fill:
-              opacity: 0.12
-              fade: true
+            labels:
+              enabled: false
+          minor:
+            enabled: false
+          micro:
+            enabled: false
+          needle:
+            visible: false
+          fill:
+            weight: 14%
             color: $series-6
-      shadow: false
+            cap: round
+          value-label:
+            visible: false
+          unit-label:
+            visible: false
+      - type: realtime.text
+        key: environment.humidity.humidity
+        title: false
+        alignment: Center
+        display:
+          unitPosition: Inline
+          precision: 0
+          valueLabel:
+            color: $text
+            font: $display
+            weight: SemiBold
+            matchingGroup:
+              group: global.dial
+              matchAll: true
+            tracking: -0.045
+            alignment: Center
+            margins: *id001
+          format-hint: 00%
+        geometry:
+          x: 25.037%
+          y: 30.645%
+          width: 49.926%
+          height: 9.677%
+        margins: *id001
+      - type: text
+        text: Dew point
+        font: $display
+        weight: Medium
+        color: $muted
+        alignment: CenterLeft
+        geometry:
+          x: 9.51%
+          y: 66.452%
+          width: 50.208%
+          height: 3.548%
+        matchingGroup:
+          group: global.word
+          matchAll: true
+        format-hint: HEADING
+      - type: realtime.text
+        key: environment.temperature.dewpoint
+        title: false
+        alignment: CenterRight
+        display:
+          unitPosition: Inline
+          precision: 0
+          valueLabel:
+            color: $text
+            font: $display
+            weight: SemiBold
+            matchingGroup:
+              group: global.small
+              matchAll: true
+            tracking: -0.02
+            alignment: CenterRight
+            margins: *id001
+          format-hint: 000°
+        geometry:
+          x: 54.049%
+          y: 66.21%
+          width: 36.441%
+          height: 4.032%
+        margins: *id001
+      - type: text
+        text: In 6 hours
+        font: $display
+        weight: Medium
+        color: $muted
+        alignment: CenterLeft
+        geometry:
+          x: 9.51%
+          y: 73.871%
+          width: 50.208%
+          height: 3.548%
+        matchingGroup:
+          group: global.word
+          matchAll: true
+        format-hint: HEADING
+      - type: realtime.text
+        key: at(environment.humidity.humidity, 6h)
+        title: false
+        alignment: CenterRight
+        display:
+          unitPosition: Inline
+          precision: 0
+          valueLabel:
+            color: $text
+            font: $display
+            weight: SemiBold
+            matchingGroup:
+              group: global.small
+              matchAll: true
+            tracking: -0.02
+            alignment: CenterRight
+            margins: *id001
+          format-hint: 000%
+        geometry:
+          x: 54.049%
+          y: 73.629%
+          width: 36.441%
+          height: 4.032%
+        margins: *id001
+      - type: mini-graph
+        geometry:
+          x: 9.51%
+          y: 81.29%
+          width: 80.981%
+          height: 13.548%
+        timeframe:
+          hours: 24
+          lookback:
+            hours: 48
+          offset:
+            hours: -24
+        annotations:
+          dayLabels:
+            enabled: false
+          hourLabels:
+            enabled: false
+          lines:
+            enabled: false
+        indicator:
+          opacity: 0
+        figures:
+        - figure: fig5
+          margins:
+            top: 10%
+            bottom: 10%
+          environment.humidity.humidity:
+            plot:
+              type: plot
+              weight: 0.55
+              opacity: 1
+              fill:
+                opacity: 0.12
+                fade: true
+              color: $series-6
+        shadow: false
+    - type: group
+      name: dewpoint
+      geometry:
+        x: 0%
+        y: 0%
+        width: 100%
+        height: 100%
+      border: $card
+      items:
+      - type: text
+        text: Dew point
+        font: $display
+        weight: SemiBold
+        color: $muted
+        alignment: CenterLeft
+        geometry:
+          x: 9.51%
+          y: 5.161%
+          width: 80.981%
+          height: 3.548%
+        matchingGroup:
+          group: global.word
+          matchAll: true
+        format-hint: HEADING
+      - type: realtime.text
+        key: environment.temperature.dewpoint
+        title: false
+        alignment: CenterLeft
+        display:
+          unitPosition: Inline
+          precision: 0
+          valueLabel:
+            color: $text
+            font: $display
+            weight: SemiBold
+            tracking: -0.045
+            alignment: CenterLeft
+            margins: *id001
+          format-hint: 000°
+        geometry:
+          x: 9.51%
+          y: 13.548%
+          width: 80.981%
+          height: 8.387%
+        margins: *id001
+      - type: switch
+        name: feel
+        geometry:
+          x: 9.51%
+          y: 25.806%
+          width: 80.981%
+          height: 3.548%
+        items:
+        - type: text
+          text: Muggy
+          font: $display
+          weight: SemiBold
+          color: $text
+          alignment: CenterLeft
+          geometry:
+            x: 0%
+            y: 0%
+            width: 100%
+            height: 100%
+          matchingGroup:
+            group: global.word
+            matchAll: true
+          format-hint: HEADING
+          when: environment.temperature.dewpoint > 68°F
+        - type: text
+          text: Sticky
+          font: $display
+          weight: SemiBold
+          color: $text
+          alignment: CenterLeft
+          geometry:
+            x: 0%
+            y: 0%
+            width: 100%
+            height: 100%
+          matchingGroup:
+            group: global.word
+            matchAll: true
+          format-hint: HEADING
+          when: environment.temperature.dewpoint > 60°F
+        - type: text
+          text: Comfortable
+          font: $display
+          weight: SemiBold
+          color: $text
+          alignment: CenterLeft
+          geometry:
+            x: 0%
+            y: 0%
+            width: 100%
+            height: 100%
+          matchingGroup:
+            group: global.word
+            matchAll: true
+          format-hint: HEADING
+          when: environment.temperature.dewpoint > 40°F
+        - type: text
+          text: Dry
+          font: $display
+          weight: SemiBold
+          color: $text
+          alignment: CenterLeft
+          geometry:
+            x: 0%
+            y: 0%
+            width: 100%
+            height: 100%
+          matchingGroup:
+            group: global.word
+            matchAll: true
+          format-hint: HEADING
+      - type: mini-graph
+        geometry:
+          x: 9.51%
+          y: 34.194%
+          width: 80.981%
+          height: 40.0%
+        timeframe:
+          hours: 24
+          lookback:
+            hours: 48
+          offset:
+            hours: -24
+        annotations:
+          dayLabels:
+            enabled: false
+          hourLabels:
+            enabled: false
+          lines:
+            enabled: false
+        indicator:
+          opacity: 0
+        figures:
+        - figure: fig6
+          margins:
+            top: 10%
+            bottom: 10%
+          environment.temperature.dewpoint:
+            plot:
+              type: plot
+              weight: 0.7
+              opacity: 1
+              fill:
+                opacity: 0.14
+                fade: true
+              color: $series-6
+        shadow: false
+      - type: text
+        text: Yesterday
+        font: $display
+        weight: Medium
+        color: $muted
+        alignment: CenterLeft
+        geometry:
+          x: 9.51%
+          y: 81.29%
+          width: 50.208%
+          height: 3.548%
+        matchingGroup:
+          group: global.word
+          matchAll: true
+        format-hint: HEADING
+      - type: realtime.text
+        key: at(environment.temperature.dewpoint, -24h)
+        title: false
+        alignment: CenterRight
+        display:
+          unitPosition: Inline
+          precision: 0
+          valueLabel:
+            color: $text
+            font: $display
+            weight: SemiBold
+            matchingGroup:
+              group: global.small
+              matchAll: true
+            tracking: -0.02
+            alignment: CenterRight
+            margins: *id001
+          format-hint: 000°
+        geometry:
+          x: 54.049%
+          y: 81.048%
+          width: 36.441%
+          height: 4.032%
+        margins: *id001
+      - type: text
+        text: Tomorrow
+        font: $display
+        weight: Medium
+        color: $muted
+        alignment: CenterLeft
+        geometry:
+          x: 9.51%
+          y: 88.71%
+          width: 50.208%
+          height: 3.548%
+        matchingGroup:
+          group: global.word
+          matchAll: true
+        format-hint: HEADING
+      - type: realtime.text
+        key: at(environment.temperature.dewpoint, 24h)
+        title: false
+        alignment: CenterRight
+        display:
+          unitPosition: Inline
+          precision: 0
+          valueLabel:
+            color: $text
+            font: $display
+            weight: SemiBold
+            matchingGroup:
+              group: global.small
+              matchAll: true
+            tracking: -0.02
+            alignment: CenterRight
+            margins: *id001
+          format-hint: 000°
+        geometry:
+          x: 54.049%
+          y: 88.468%
+          width: 36.441%
+          height: 4.032%
+        margins: *id001
   - type: group
     name: pressure
     geometry:
@@ -2672,7 +3206,7 @@ items:
       indicator:
         opacity: 0
       figures:
-      - figure: fig6
+      - figure: fig7
         margins:
           top: 10%
           bottom: 10%
@@ -2764,256 +3298,457 @@ items:
         width: 36.441%
         height: 4.032%
       margins: *id001
-  - type: group
-    name: air
+  - type: switch
+    name: breath
     geometry:
       x: 75.104%
       y: 34.667%
       width: 11.684%
       height: 34.444%
-    border: $card
+    style: flap
+    direction: down
+    cycle: 12s
+    cycle-offset: 8s
     items:
-    - type: text
-      text: Air quality
-      font: $display
-      weight: SemiBold
-      color: $muted
-      alignment: CenterLeft
+    - type: group
+      name: air
       geometry:
-        x: 9.51%
-        y: 5.161%
-        width: 80.981%
-        height: 3.548%
-      matchingGroup:
-        group: global.word
-        matchAll: true
-      format-hint: HEADING
-    - type: realtime.gauge
-      key: environment.airQuality.index
-      title: false
-      geometry:
-        x: 9.584%
-        y: 14.194%
-        width: 80.832%
-        height: 43.871%
-      display:
-        radius: 96%
-        arc:
-          start-angle: -130
-          end-angle: 130
-          weight: 14%
-          color: $rule
-          cap: round
-        range:
-          min: 0
-          max: 200
-        major:
-          enabled: false
-          labels:
+        x: 0%
+        y: 0%
+        width: 100%
+        height: 100%
+      border: $card
+      items:
+      - type: text
+        text: Air quality
+        font: $display
+        weight: SemiBold
+        color: $muted
+        alignment: CenterLeft
+        geometry:
+          x: 9.51%
+          y: 5.161%
+          width: 80.981%
+          height: 3.548%
+        matchingGroup:
+          group: global.word
+          matchAll: true
+        format-hint: HEADING
+      - type: realtime.gauge
+        key: environment.airQuality.index
+        title: false
+        geometry:
+          x: 9.584%
+          y: 14.194%
+          width: 80.832%
+          height: 43.871%
+        display:
+          radius: 96%
+          arc:
+            start-angle: -130
+            end-angle: 130
+            weight: 14%
+            color: $rule
+            cap: round
+          range:
+            min: 0
+            max: 200
+          major:
             enabled: false
-        minor:
-          enabled: false
-        micro:
-          enabled: false
-        needle:
-          type: dot
-          width: 11%
-          length: 11%
-          color: $text
-          halo: 4%
-          halo-color: $surface
-        value-label:
-          visible: false
-        unit-label:
-          visible: false
-        zones:
-        - to: 50
-          color: $good
-        - from: 50
-          to: 100
-          color: $warn
-        - from: 100
-          color: $bad
-    - type: realtime.text
-      key: environment.airQuality.index
-      title: false
-      alignment: Center
-      display:
-        unitPosition: Hidden
-        precision: 0
-        valueLabel:
-          color: $text
-          font: $display
-          weight: SemiBold
-          matchingGroup:
-            group: global.dial
-            matchAll: true
-          tracking: -0.045
-          alignment: Center
-          margins: *id001
-        format-hint: '000'
+            labels:
+              enabled: false
+          minor:
+            enabled: false
+          micro:
+            enabled: false
+          needle:
+            type: dot
+            width: 11%
+            length: 11%
+            color: $text
+            halo: 4%
+            halo-color: $surface
+          value-label:
+            visible: false
+          unit-label:
+            visible: false
+          zones:
+          - to: 50
+            color: $good
+          - from: 50
+            to: 100
+            color: $warn
+          - from: 100
+            color: $bad
+      - type: realtime.text
+        key: environment.airQuality.index
+        title: false
+        alignment: Center
+        display:
+          unitPosition: Hidden
+          precision: 0
+          valueLabel:
+            color: $text
+            font: $display
+            weight: SemiBold
+            matchingGroup:
+              group: global.dial
+              matchAll: true
+            tracking: -0.045
+            alignment: Center
+            margins: *id001
+          format-hint: '000'
+        geometry:
+          x: 25.037%
+          y: 30.645%
+          width: 49.926%
+          height: 9.677%
+        margins: *id001
+      - type: text
+        text: In 6 hours
+        font: $display
+        weight: Medium
+        color: $muted
+        alignment: CenterLeft
+        geometry:
+          x: 9.51%
+          y: 66.452%
+          width: 50.208%
+          height: 3.548%
+        matchingGroup:
+          group: global.word
+          matchAll: true
+        format-hint: HEADING
+      - type: realtime.text
+        key: at(environment.airQuality.index, 6h)
+        title: false
+        alignment: CenterRight
+        display:
+          unitPosition: Hidden
+          precision: 0
+          valueLabel:
+            color: $text
+            font: $display
+            weight: SemiBold
+            matchingGroup:
+              group: global.small
+              matchAll: true
+            tracking: -0.02
+            alignment: CenterRight
+            margins: *id001
+          format-hint: '000'
+        geometry:
+          x: 54.049%
+          y: 66.21%
+          width: 36.441%
+          height: 4.032%
+        margins: *id001
+      - type: text
+        text: Tomorrow
+        font: $display
+        weight: Medium
+        color: $muted
+        alignment: CenterLeft
+        geometry:
+          x: 9.51%
+          y: 73.871%
+          width: 50.208%
+          height: 3.548%
+        matchingGroup:
+          group: global.word
+          matchAll: true
+        format-hint: HEADING
+      - type: realtime.text
+        key: at(environment.airQuality.index, 24h)
+        title: false
+        alignment: CenterRight
+        display:
+          unitPosition: Hidden
+          precision: 0
+          valueLabel:
+            color: $text
+            font: $display
+            weight: SemiBold
+            matchingGroup:
+              group: global.small
+              matchAll: true
+            tracking: -0.02
+            alignment: CenterRight
+            margins: *id001
+          format-hint: '000'
+        geometry:
+          x: 54.049%
+          y: 73.629%
+          width: 36.441%
+          height: 4.032%
+        margins: *id001
+      - type: mini-graph
+        geometry:
+          x: 9.51%
+          y: 81.29%
+          width: 80.981%
+          height: 13.548%
+        timeframe:
+          hours: 24
+          lookback:
+            hours: 0
+          offset:
+            hours: 0
+        annotations:
+          dayLabels:
+            enabled: false
+          hourLabels:
+            enabled: false
+          lines:
+            enabled: false
+        indicator:
+          opacity: 0
+        figures:
+        - figure: fig8
+          margins:
+            top: 10%
+            bottom: 10%
+          environment.airQuality.index:
+            plot:
+              type: plot
+              weight: 0.55
+              opacity: 1
+              fill:
+                opacity: 0.12
+                fade: true
+              color: $good
+        shadow: false
+    - type: group
+      name: dust
       geometry:
-        x: 25.037%
-        y: 30.645%
-        width: 49.926%
-        height: 9.677%
-      margins: *id001
-    - type: text
-      text: Fine dust
-      font: $display
-      weight: Medium
-      color: $muted
-      alignment: CenterLeft
-      geometry:
-        x: 9.51%
-        y: 66.452%
-        width: 50.208%
-        height: 3.548%
-      matchingGroup:
-        group: global.word
-        matchAll: true
-      format-hint: HEADING
-    - type: realtime.text
-      key: environment.airQuality.pm25
-      title: false
-      alignment: CenterRight
-      display:
-        unitPosition: Hidden
-        precision: 0
-        valueLabel:
-          color: $text
-          font: $display
-          weight: SemiBold
-          matchingGroup:
-            group: global.small
-            matchAll: true
-          tracking: -0.02
-          alignment: CenterRight
-          margins: *id001
-        format-hint: '000'
-      geometry:
-        x: 54.049%
-        y: 66.21%
-        width: 36.441%
-        height: 4.032%
-      margins: *id001
-    - type: text
-      text: Dust
-      font: $display
-      weight: Medium
-      color: $muted
-      alignment: CenterLeft
-      geometry:
-        x: 9.51%
-        y: 73.871%
-        width: 50.208%
-        height: 3.548%
-      matchingGroup:
-        group: global.word
-        matchAll: true
-      format-hint: HEADING
-    - type: realtime.text
-      key: environment.airQuality.pm10
-      title: false
-      alignment: CenterRight
-      display:
-        unitPosition: Hidden
-        precision: 0
-        valueLabel:
-          color: $text
-          font: $display
-          weight: SemiBold
-          matchingGroup:
-            group: global.small
-            matchAll: true
-          tracking: -0.02
-          alignment: CenterRight
-          margins: *id001
-        format-hint: '000'
-      geometry:
-        x: 54.049%
-        y: 73.629%
-        width: 36.441%
-        height: 4.032%
-      margins: *id001
-    - type: text
-      text: Ozone
-      font: $display
-      weight: Medium
-      color: $muted
-      alignment: CenterLeft
-      geometry:
-        x: 9.51%
-        y: 81.29%
-        width: 50.208%
-        height: 3.548%
-      matchingGroup:
-        group: global.word
-        matchAll: true
-      format-hint: HEADING
-    - type: realtime.text
-      key: environment.airQuality.ozone
-      title: false
-      alignment: CenterRight
-      display:
-        unitPosition: Hidden
-        precision: 0
-        valueLabel:
-          color: $text
-          font: $display
-          weight: SemiBold
-          matchingGroup:
-            group: global.small
-            matchAll: true
-          tracking: -0.02
-          alignment: CenterRight
-          margins: *id001
-        format-hint: '000'
-      geometry:
-        x: 54.049%
-        y: 81.048%
-        width: 36.441%
-        height: 4.032%
-      margins: *id001
-    - type: text
-      text: In 6 hours
-      font: $display
-      weight: Medium
-      color: $muted
-      alignment: CenterLeft
-      geometry:
-        x: 9.51%
-        y: 88.71%
-        width: 50.208%
-        height: 3.548%
-      matchingGroup:
-        group: global.word
-        matchAll: true
-      format-hint: HEADING
-    - type: realtime.text
-      key: at(environment.airQuality.index, 6h)
-      title: false
-      alignment: CenterRight
-      display:
-        unitPosition: Hidden
-        precision: 0
-        valueLabel:
-          color: $text
-          font: $display
-          weight: SemiBold
-          matchingGroup:
-            group: global.small
-            matchAll: true
-          tracking: -0.02
-          alignment: CenterRight
-          margins: *id001
-        format-hint: '000'
-      geometry:
-        x: 54.049%
-        y: 88.468%
-        width: 36.441%
-        height: 4.032%
-      margins: *id001
+        x: 0%
+        y: 0%
+        width: 100%
+        height: 100%
+      border: $card
+      items:
+      - type: text
+        text: In the air
+        font: $display
+        weight: SemiBold
+        color: $muted
+        alignment: CenterLeft
+        geometry:
+          x: 9.51%
+          y: 5.161%
+          width: 80.981%
+          height: 3.548%
+        matchingGroup:
+          group: global.word
+          matchAll: true
+        format-hint: HEADING
+      - type: text
+        text: Fine dust
+        font: $display
+        weight: Medium
+        color: $muted
+        alignment: CenterLeft
+        geometry:
+          x: 9.51%
+          y: 15.484%
+          width: 50.208%
+          height: 3.548%
+        matchingGroup:
+          group: global.word
+          matchAll: true
+        format-hint: HEADING
+      - type: realtime.text
+        key: environment.airQuality.pm25
+        title: false
+        alignment: CenterRight
+        display:
+          unitPosition: Hidden
+          precision: 0
+          valueLabel:
+            color: $text
+            font: $display
+            weight: SemiBold
+            matchingGroup:
+              group: global.small
+              matchAll: true
+            tracking: -0.02
+            alignment: CenterRight
+            margins: *id001
+          format-hint: '000'
+        geometry:
+          x: 54.049%
+          y: 15.242%
+          width: 36.441%
+          height: 4.032%
+        margins: *id001
+      - type: realtime.bar
+        key: environment.airQuality.pm25
+        title: false
+        geometry:
+          x: 9.51%
+          y: 22.258%
+          width: 80.981%
+          height: 2.581%
+        display:
+          range:
+            min: 0
+            max: 35
+          track:
+            weight: 100%
+            color: $rule
+          fill:
+            color: $good
+            weight: 100%
+          value-label:
+            visible: false
+      - type: text
+        text: Dust
+        font: $display
+        weight: Medium
+        color: $muted
+        alignment: CenterLeft
+        geometry:
+          x: 9.51%
+          y: 34.839%
+          width: 50.208%
+          height: 3.548%
+        matchingGroup:
+          group: global.word
+          matchAll: true
+        format-hint: HEADING
+      - type: realtime.text
+        key: environment.airQuality.pm10
+        title: false
+        alignment: CenterRight
+        display:
+          unitPosition: Hidden
+          precision: 0
+          valueLabel:
+            color: $text
+            font: $display
+            weight: SemiBold
+            matchingGroup:
+              group: global.small
+              matchAll: true
+            tracking: -0.02
+            alignment: CenterRight
+            margins: *id001
+          format-hint: '000'
+        geometry:
+          x: 54.049%
+          y: 34.597%
+          width: 36.441%
+          height: 4.032%
+        margins: *id001
+      - type: realtime.bar
+        key: environment.airQuality.pm10
+        title: false
+        geometry:
+          x: 9.51%
+          y: 41.613%
+          width: 80.981%
+          height: 2.581%
+        display:
+          range:
+            min: 0
+            max: 150
+          track:
+            weight: 100%
+            color: $rule
+          fill:
+            color: $good
+            weight: 100%
+          value-label:
+            visible: false
+      - type: text
+        text: Ozone
+        font: $display
+        weight: Medium
+        color: $muted
+        alignment: CenterLeft
+        geometry:
+          x: 9.51%
+          y: 54.194%
+          width: 50.208%
+          height: 3.548%
+        matchingGroup:
+          group: global.word
+          matchAll: true
+        format-hint: HEADING
+      - type: realtime.text
+        key: environment.airQuality.ozone
+        title: false
+        alignment: CenterRight
+        display:
+          unitPosition: Hidden
+          precision: 0
+          valueLabel:
+            color: $text
+            font: $display
+            weight: SemiBold
+            matchingGroup:
+              group: global.small
+              matchAll: true
+            tracking: -0.02
+            alignment: CenterRight
+            margins: *id001
+          format-hint: '000'
+        geometry:
+          x: 54.049%
+          y: 53.952%
+          width: 36.441%
+          height: 4.032%
+        margins: *id001
+      - type: realtime.bar
+        key: environment.airQuality.ozone
+        title: false
+        geometry:
+          x: 9.51%
+          y: 60.968%
+          width: 80.981%
+          height: 2.581%
+        display:
+          range:
+            min: 0
+            max: 140
+          track:
+            weight: 100%
+            color: $rule
+          fill:
+            color: $good
+            weight: 100%
+          value-label:
+            visible: false
+      - type: text
+        text: micrograms a
+        font: $display
+        weight: Medium
+        color: $muted
+        alignment: CenterLeft
+        geometry:
+          x: 9.51%
+          y: 81.29%
+          width: 80.981%
+          height: 3.548%
+        matchingGroup:
+          group: global.word
+          matchAll: true
+        format-hint: HEADING
+      - type: text
+        text: cubic metre
+        font: $display
+        weight: Medium
+        color: $muted
+        alignment: CenterLeft
+        geometry:
+          x: 9.51%
+          y: 87.419%
+          width: 80.981%
+          height: 3.548%
+        matchingGroup:
+          group: global.word
+          matchAll: true
+        format-hint: HEADING
   - type: group
     name: sky
     geometry:
@@ -3300,7 +4035,7 @@ items:
       indicator:
         opacity: 0
       figures:
-      - figure: fig7
+      - figure: fig9
         margins:
           top: 10%
           bottom: 10%
@@ -3417,7 +4152,7 @@ items:
         indicator:
           opacity: 0
         figures:
-        - figure: fig8
+        - figure: fig10
           margins:
             top: 4%
             bottom: 0%
@@ -3669,7 +4404,7 @@ items:
         indicator:
           opacity: 0
         figures:
-        - figure: fig9
+        - figure: fig11
           margins:
             top: 10%
             bottom: 10%
@@ -3921,7 +4656,7 @@ items:
         indicator:
           opacity: 0
         figures:
-        - figure: fig10
+        - figure: fig12
           margins:
             top: 10%
             bottom: 10%
@@ -4170,7 +4905,7 @@ items:
         indicator:
           opacity: 0
         figures:
-        - figure: fig11
+        - figure: fig13
           margins:
             top: 4%
             bottom: 0%
@@ -4490,7 +5225,7 @@ items:
         indicator:
           opacity: 0
         figures:
-        - figure: fig12
+        - figure: fig14
           margins:
             top: 10%
             bottom: 10%
@@ -4880,7 +5615,7 @@ items:
         indicator:
           opacity: 0
         figures:
-        - figure: fig13
+        - figure: fig15
           margins:
             top: 4%
             bottom: 0%
@@ -5092,7 +5827,7 @@ items:
         indicator:
           opacity: 0
         figures:
-        - figure: fig14
+        - figure: fig16
           margins:
             top: 10%
             bottom: 10%
@@ -5303,7 +6038,7 @@ items:
         indicator:
           opacity: 0
         figures:
-        - figure: fig15
+        - figure: fig17
           margins:
             top: 4%
             bottom: 0%
@@ -5516,7 +6251,7 @@ items:
         indicator:
           opacity: 0
         figures:
-        - figure: fig16
+        - figure: fig18
           margins:
             top: 10%
             bottom: 10%

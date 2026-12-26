@@ -1,0 +1,77 @@
+# The week: each day a hairline from its low to its high, the day today in the accent, rain as dots under it.
+# Written by docs/design-references/showcase/inkkit.py; edit that and run build.py. Tile of 8 by 2 cells; the
+# size is only a shape: an instance takes whatever `geometry` it is given. Needs the `ink` theme (the tile-, ink-, cap- and rule- tokens).
+doc: 'The week: each day a hairline from its low to its high, the day today in the accent, rain as dots under it'
+props:
+  tone:
+    default: dark
+    doc: 'The side of the tile: dark (ink fill, paper drawing) or light (paper fill, ink drawing)'
+    type: text
+  accent:
+    default: $accent
+    doc: The one red-orange mark of the tile (now, or look here)
+    type: color
+  label:
+    default: This week
+    doc: The small word at the top of the tile
+    type: text
+  high:
+    default: environment.temperature.high
+    doc: The key of each day high (read a day ahead for each column)
+    type: key
+  low:
+    default: environment.temperature.low
+    doc: The key of each day low
+    type: key
+  rain:
+    default: environment.precipitation.daily
+    doc: The key of each day rain
+    type: key
+  days:
+    default: 7
+    doc: How many days
+    type: number
+    min: 3
+    max: 7
+template:
+  type: group
+  border:
+    enabled: true
+    radius: 12.54%
+    weight: 0
+    fill: $tile-${tone}
+    corners: squircle
+  items:
+  - type: text
+    text: $label
+    font: $display
+    weight: Medium
+    color: $cap-${tone}
+    alignment: CenterLeft
+    tracking: 0.01
+    format-hint: HEADING
+    matchingGroup:
+      group: global.detail
+      matchAll: true
+    geometry:
+      x: 2.391%
+      y: 7.143%
+      width: 21.739%
+      height: 4.688%
+  - type: marks
+    style: ranges
+    color: $ink-${tone}
+    accent: $accent
+    track: $rule-${tone}
+    weight: 1.3px
+    animate: true
+    key: $high
+    low: $low
+    high: $high
+    rain: $rain
+    days: $days
+    geometry:
+      x: 2.391%
+      y: 15.179%
+      width: 95.217%
+      height: 80.357%

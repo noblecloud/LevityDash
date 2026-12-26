@@ -1,0 +1,131 @@
+# A room: its temperature, its humidity and a scale of ticks with the comfortable ones taller.
+# Written by docs/design-references/showcase/inkkit.py; edit that and run build.py. Tile of 2 by 1 cells; the
+# size is only a shape: an instance takes whatever `geometry` it is given. Needs the `ink` theme (the tile-, ink-, cap- and rule- tokens).
+doc: 'A room: its temperature, its humidity and a scale of ticks with the comfortable ones taller'
+props:
+  tone:
+    default: dark
+    doc: 'The side of the tile: dark (ink fill, paper drawing) or light (paper fill, ink drawing)'
+    type: text
+  accent:
+    default: $accent
+    doc: The one red-orange mark of the tile (now, or look here)
+    type: color
+  key:
+    default: indoor.temperature.temperature#bedroom
+    doc: The room temperature
+    type: key
+  label:
+    default: bedroom
+    doc: The small word at the top of the tile
+    type: text
+  row_key:
+    default: indoor.humidity.humidity#bedroom
+    doc: The humidity next to the name
+    type: key
+  lo:
+    default: 60
+    doc: The coldest tick
+    type: number
+  hi:
+    default: 86
+    doc: The warmest tick
+    type: number
+  band:
+    default:
+    - 68
+    - 76
+    doc: The comfortable ticks, from and to
+template:
+  type: group
+  border:
+    enabled: true
+    radius: 50%
+    weight: 0
+    fill: $tile-${tone}
+    corners: round
+  items:
+  - type: realtime.text
+    key: $key
+    title: false
+    alignment: CenterLeft
+    margins: &id001
+      left: 0
+      right: 0
+      top: 0
+      bottom: 0
+    display:
+      unitPosition: Inline
+      precision: 1
+      format-hint: 000°
+      valueLabel:
+        color: $ink-${tone}
+        font: $display
+        weight: Medium
+        alignment: CenterLeft
+        margins: *id001
+        tracking: -0.035
+        matchingGroup:
+          group: global.room
+          matchAll: true
+    geometry:
+      x: 11.607%
+      y: 18.519%
+      width: 33.929%
+      height: 25.926%
+  - type: text
+    text: $label
+    font: $display
+    weight: Medium
+    color: $cap-${tone}
+    alignment: CenterLeft
+    tracking: 0.01
+    format-hint: HEADING
+    matchingGroup:
+      group: global.detail
+      matchAll: true
+    geometry:
+      x: 11.607%
+      y: 64.815%
+      width: 25.893%
+      height: 9.722%
+  - type: realtime.text
+    key: $row_key
+    title: false
+    alignment: CenterLeft
+    margins: *id001
+    display:
+      unitPosition: Inline
+      precision: 0
+      format-hint: 000%
+      valueLabel:
+        color: $ink-${tone}
+        font: $display
+        weight: Medium
+        alignment: CenterLeft
+        margins: *id001
+        tracking: -0.035
+        matchingGroup:
+          group: global.detail
+          matchAll: true
+    geometry:
+      x: 38.393%
+      y: 64.815%
+      width: 15.179%
+      height: 9.722%
+  - type: marks
+    style: ticks
+    color: $ink-${tone}
+    accent: $accent
+    track: $rule-${tone}
+    weight: 1.3px
+    animate: true
+    key: $key
+    lo: $lo
+    hi: $hi
+    band: $band
+    geometry:
+      x: 54.464%
+      y: 12.963%
+      width: 33.929%
+      height: 74.074%
