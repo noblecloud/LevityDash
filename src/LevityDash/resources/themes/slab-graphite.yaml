@@ -1,0 +1,33 @@
+# The Graphite look of the slab wall: one white light across black; paper and shadow by day.
+name: slab-graphite
+variant: {of: slab, title: Graphite}
+mode: dark
+extends: slab
+
+colors:
+  background: '#0c0d0e'
+  surface: '#1f2123'
+  text: '#f3f3f2'
+  muted: {color: '#f3f3f2', alpha: 0.62}
+  faint: {color: '#f3f3f2', alpha: 0.50}
+  rule: {color: '#f3f3f2', alpha: 0.22}
+  accent: '#ffffff'
+  live: '#ffffff'
+  warm: '#ffd0a0'
+  water: '#bcd3e4'
+
+slabs:
+  glass: '#161718'
+  night:
+    shape: beams
+    stops: ['#0b0c0d', '#121314', '#0e0f10', '#060707']
+    lights: ['#8f9396', '#6d7174', '#a2a4a6']
+    strength: 0.8
+  dusk:
+    shape: beams
+    stops: ['#17161a', '#201e20', '#1f1b1a', '#0e0c0b']
+    lights: ['#b09a8a', '#7d7780', '#c7a890']
+    strength: 0.8
+
+night:
+  theme: slab-graphite

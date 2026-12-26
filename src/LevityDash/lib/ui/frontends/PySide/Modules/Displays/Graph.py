@@ -58,7 +58,9 @@ from LevityDash.lib.ui.Geometry import (
 )
 from LevityDash.lib.ui.colors import Color, Gradient
 from LevityDash.lib.ui.glow import GlowMixin, paintGlow
+from LevityDash.lib.ui import shadows
 from LevityDash.lib.ui.progressiveblur import ProgressiveBlur, ProgressiveBlurEffect
+from LevityDash.lib.ui.text_effect import parse as parseTextEffect
 from LevityDash.lib.ui.frontends.PySide import UILogger
 from LevityDash.lib.ui.frontends.PySide.Modules.Displays import Surface, GraphItem
 from LevityDash.lib.ui.frontends.PySide.Modules.Displays import Text
@@ -71,7 +73,7 @@ from LevityDash.lib.ui.frontends.PySide.Modules.Panel import NonInteractivePanel
 from LevityDash.lib.ui.frontends.PySide import itemLifetime
 from LevityDash.lib.ui.frontends.PySide.utils import (
 	addCrosshair, colorPalette, DebugPaint, DisplayType, EffectPainter, GraphicsItemSignals,
-	modifyTransformValues, RendererScene, SoftShadow
+	modifyTransformValues, RendererScene
 )
 from LevityDash.lib.ticks import formatTick, niceTicks
 from LevityDash.lib.utils.stardate import formatTime
@@ -1016,7 +1018,12 @@ class GraphItemData(Stateful, tag=...):
 			return [0], [0]
 
 		if y is not None:
-			y = (y - y.min()) / (np.ptp(y) or 1)
+			# Against the whole series, whatever part of it was asked for: `dataTransform` maps that range. The peak
+			# and trough labels used to be scaled to their own range, which put a lone 62 degree dip at the
+			# bottom of the graph when the line went on down to 38.
+			whole = self.data[1]
+			whole = y if whole is None or not len(whole) else np.asarray(whole)
+			y = (y - whole.min()) / (np.ptp(whole) or 1)
 		if x is not None:
 			start = self.graph.timeframe.start
 			seconds = self.figure.figureTimeRangeMaxMin.total_seconds()
@@ -1328,69 +1335,15 @@ class PlotTip(QToolTip):
 Effect = TypeVar('Effect', bound=QGraphicsEffect)
 
 
-#: How many times smaller than the plot its shadow is blurred; Qt's smooth scaling grows it back.
-SHADOW_DOWNSCALE = 3
-#: How dark the plot's shadow is in full sun.
-PLOT_SHADOW_DARK = 0.6
+#: The shadows on a graph: how far one falls and how soft it is, as shares of the mark that throws it, and how dark. A mark's
+#: own size, never the plot's: a share of the plot's height threw each line and icon a dark copy far below itself. Only the
+#: marks throw one: a fill or a glow is light on the sky, and shading it darkened everything under the curve.
+LINE_SHADOW = (0.25, 0.25, 0.35)
+MARK_SHADOW = (0.05, 0.07, 0.35)
+BAR_SHADOW = (0.12, 0.12, 0.35)
+#: The value labels' shadow: the one the board's other numbers have.
+LABEL_SHADOW = {'style': 'shadow', 'depth': 0.05, 'softness': 0.07, 'strength': 0.22}
 
-
-class SunShadow(SoftShadow):
-	"""The plot's drop shadow, pointed away from the real sun: the three layers of `lib/shadowstack.py`. It is built fresh
-	for every bake, so it reads the light as it is then: a low sun throws the shadow long and sideways, a high one drops
-	it short, and it fades with the light's strength (a moonlit night keeps a soft one rather than none) and under an
-	overcast sky. `offset()` and `blurRadius()` are the far layer's."""
-
-	def __init__(self, owner=None, *args, **kwargs):
-		super().__init__(owner=owner, *args, **kwargs)
-		from LevityDash.lib import facing, light as lightlib
-		light = lightlib.current()
-		try:
-			bearing = facing.resolveFacing(default=None) if light.body != 'fixed' else None
-		except facing.FacingError:
-			bearing = None
-		dx, dy = lightlib.lean(light, bearing)
-		height = owner.boundingRect().height() if owner is not None else 0.0
-		reach = (height or 1.0) * 0.035
-		self.setOffset(dx * reach, dy * reach)
-		# The blur is the shadow's own size, so it follows the reach: a low sun throws a wide, far shadow, a high
-		# sun a tight one. Fixed at 60 it only ever read as an even halo, which is why the old shadow looked harsh.
-		self.setBlurRadius(max(18.0, min(90.0, reach * 2.4)))
-		color = QColor(0, 0, 0)
-		clear = 1.0 if light.body == 'fixed' else 1.0 - 0.88 * lightlib.overcast()
-		color.setAlphaF(min(0.9, PLOT_SHADOW_DARK * max(0.25, light.strength) * clear))
-		self.setColor(color)
-
-	def draw(self, painter) -> None:
-		import numpy as np
-		from LevityDash.lib import shadowstack
-		from LevityDash.lib.ui.raised import _blur
-		at = QPoint()
-		source = self.sourcePixmap(Qt.CoordinateSystem.DeviceCoordinates, at)
-		if source.isNull():
-			return
-		f = SHADOW_DOWNSCALE
-		ratio = (painter.worldTransform().m11() or 1.0) / f
-		image = source.toImage().convertToFormat(QImage.Format.Format_ARGB32_Premultiplied)
-		w, h = image.width(), image.height()
-		alpha = np.frombuffer(image.constBits(), np.uint8).reshape(h, image.bytesPerLine())[:, 3:w * 4:4]   # little-endian ARGB
-		sh, sw = -(-h // f), -(-w // f)
-		padded = np.zeros((sh * f, sw * f), np.uint8)
-		padded[:h, :w] = alpha
-		mask = padded.reshape(sh, f, sw, f).mean(axis=(1, 3), dtype=np.float32) / 255
-		offset = self.offset()
-		layers = shadowstack.stack(offset.x() * ratio, offset.y() * ratio, self.blurRadius() / 2 * ratio)   # Qt's radius is about two sigma
-		rgba = np.zeros((sh, sw, 4), np.uint8)
-		rgba[..., 3] = shadowstack.blurStack(mask, layers, _blur) * self.color().alphaF() * 255 + 0.5
-		shadow = QImage(rgba.data, sw, sh, sw * 4, QImage.Format.Format_RGBA8888_Premultiplied)
-		painter.save()
-		painter.setWorldTransform(QTransform())
-		painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
-		painter.drawImage(QRect(at.x(), at.y(), sw * f, sh * f), shadow)
-		painter.drawPixmap(at, source)
-		painter.restore()
-
-
-PlotShadow = SunShadow
 
 _shadow_renderer_scene: Optional['RendererScene'] = None
 
@@ -1403,6 +1356,13 @@ def _get_shadow_renderer_scene() -> 'RendererScene':
 	if _shadow_renderer_scene is None:
 		_shadow_renderer_scene = RendererScene()
 	return _shadow_renderer_scene
+
+
+def _strokeOutline(path: QPainterPath, pen: QPen) -> QPainterPath:
+	"""What ``pen`` paints along ``path``, dashes and all, as a shape that can throw a shadow."""
+	outline = QPainterPathStroker(pen).createStroke(path)
+	outline.setFillRule(Qt.FillRule.WindingFill)
+	return outline
 
 
 # Section Plot
@@ -1455,7 +1415,6 @@ class Plot(GlowMixin, QGraphicsPixmapItem, Stateful):
 		self.setParentItem(self.figure)
 		self.setFlag(QGraphicsItem.ItemIsMovable, False)
 		self.setFlag(QGraphicsItem.ItemClipsToShape, False)
-		self.addEffect(PlotShadow, name='shadow')
 		self.figure.signals.clicked.connect(self.showToolTip)
 		self.setTransformationMode(Qt.SmoothTransformation)
 		self.setShapeMode(QGraphicsPixmapItem.BoundingRectShape)
@@ -1513,8 +1472,8 @@ class Plot(GlowMixin, QGraphicsPixmapItem, Stateful):
 		if isinstance(value, Gradient):
 			pass
 		elif isinstance(value, str):
-			if value in Gradient.presets():
-				value = Gradient[value]
+			# A theme's token (`$temperature`) or scale name goes through the theme; a preset's own name is the preset.
+			value = Gradient[value] if value in Gradient.presets() else Gradient._decode(value)
 		return value
 
 	@property
@@ -2043,10 +2002,21 @@ class Plot(GlowMixin, QGraphicsPixmapItem, Stateful):
 			# icon's rays, an arrow's head), beyond the figure when the row is thin: room on every side, or the
 			# picture cuts it off.
 			size = pinSizePx({**PIN_DEFAULTS, **self._pins}, getDPI(self.scene().view.screen()))
-			weight = max(weight, size * 1.4)
+			weight = max(weight, size * 1.4 + 2 * shadows.castRoom(size, *MARK_SHADOW[:2]))
+		if self._drawsLine:
+			weight = max(weight, self.weight_px + 2 * shadows.castRoom(self.weight_px, *LINE_SHADOW[:2]))
 		weight = int(weight) + 1
 		weight *= self.scene().view.devicePixelRatio()
 		return QSize(weight, weight)
+
+	def _sunCast(self, size: float, depth: float, softness: float, strength: float) -> Optional[shadows.Cast]:
+		"""The shadow a mark of this plot throws, or None on a graph that is drawn flat (`shadow: false`)."""
+		return shadows.sunCast(size, depth, softness, strength) if self.figure.parent.shadow else None
+
+	def _lineCast(self) -> Optional[shadows.Cast]:
+		"""The shadow the line throws in the light there is now; it thins out with an empty cascade layer."""
+		depth, softness, strength = LINE_SHADOW
+		return self._sunCast(self.weight_px, depth, softness, strength * self.cascadeAlpha())
 
 	def _renderExtras(self, path: QPainterPath) -> dict:
 		"""Plain values a subclass wants painted besides the path: resolved here, on the GUI thread, since
@@ -2142,6 +2112,11 @@ class Plot(GlowMixin, QGraphicsPixmapItem, Stateful):
 
 		path.translate(-path.elementAt(0).x, 0)
 		path.translate(padding.width() / 2, padding.height() / 2)
+		if self.gradient:
+			# The gradient is laid out over the figure, and the path has just moved down by the padding.
+			brush = QBrush(pen.brush())
+			brush.setTransform(brush.transform() * QTransform.fromTranslate(0, padding.height() / 2))
+			pen.setBrush(brush)
 
 		self.painter.args = (size, dpr, pen, path, self.glow, self._renderExtras(path))
 		self.painter.start()
@@ -2352,6 +2327,8 @@ class LinePlot(Plot):
 
 	def _renderExtras(self, path: QPainterPath) -> dict:
 		extras = {}
+		if self._drawsLine:
+			extras['cast'] = self._lineCast()
 		if self._fillSpec and self.data.hasData and self._drawsLine:
 			extras['fill'] = self._fillPath(path)
 			extras['fillOpacity'] = self._fillSpec['opacity'] * self.cascadeAlpha()
@@ -2387,6 +2364,7 @@ class LinePlot(Plot):
 				# the live reading joins the hourly ones at the present minute, where the window's edge could cut its pin
 				onHour = [(t, v) for t, v in zip(*side) if t % 3600 == 0]
 				side = [t for t, _ in onHour], [v for _, v in onHour]
+			extras['pinCast'] = self._sunCast(pinSizePx(config, getDPI(screen)), *MARK_SHADOW)
 			extras['pins'] = pinPath(times, xs[1:count - tail], ys[1:count - tail], *side, config, getDPI(screen), rowY)
 			color = self._pins.get('color')
 			# A row has no line to borrow its colour from: the text colour, unless the pins say.
@@ -2399,6 +2377,11 @@ class LinePlot(Plot):
 		img.setDevicePixelRatio(dpr)
 		img.fill(Qt.transparent)
 		painter = EffectPainter(img)
+		if (cast := extras.get('cast')) is not None:
+			line = extras.get('ribbon')
+			shadows.paintCast(painter, _strokeOutline(path, pen) if line is None else line, cast, dpr)
+		if (cast := extras.get('pinCast')) is not None and (pins := extras.get('pins')) is not None:
+			shadows.paintCast(painter, pins, cast, dpr)
 		if (fill := extras.get('fill')) is not None:
 			painter.save()
 			painter.setRenderHint(QPainter.RenderHint.Antialiasing)
@@ -2729,6 +2712,8 @@ class FilledPlot(Plot):
 
 	_barWidth: float = 0.8
 	_barPixels: float = 1.0
+	#: Separate shapes throw a shadow; a broad area or band is a tint on the sky and throws none.
+	_castsShadow: bool = False
 
 	def __init__(self, *args, **kwargs):
 		self._dashPattern = None
@@ -2764,6 +2749,8 @@ class FilledPlot(Plot):
 		pad = 2.0
 		if (glow := self.glow) is not None:
 			pad += 2 * glow.reach_px(self._barPixels, filled=True)
+		if self._castsShadow:
+			pad = max(pad, 2 * shadows.castRoom(self._barPixels, *BAR_SHADOW[:2]))
 		return QSize(int(pad) + 1, int(pad) + 1) * self.scene().view.devicePixelRatio()
 
 	@property
@@ -2830,6 +2817,8 @@ class FilledPlot(Plot):
 		img.fill(Qt.transparent)
 		painter = EffectPainter(img)
 		painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+		if (cast := (extras or {}).get('cast')) is not None:
+			shadows.paintCast(painter, path, cast, dpr, seeThrough=True)
 		brush = pen.brush()
 		paintGlow(painter, path, brush, pen.widthF(), glow)
 		painter.setPen(Qt.NoPen)
@@ -2877,6 +2866,7 @@ class BarPlot(BasedPlot):
 
 	_radius: float = 0.2
 	_align: str = 'center'
+	_castsShadow = True
 
 	@StateProperty(default=0.2, after=Plot.updateAppearance)
 	def radius(self) -> float:
@@ -2929,8 +2919,9 @@ class BarPlot(BasedPlot):
 		return value
 
 	def _renderExtras(self, path: QPainterPath) -> dict:
+		extras = {'cast': self._sunCast(self._barPixels, *BAR_SHADOW)}
 		if self._peakLabels is None or not self._marks:
-			return {}
+			return extras
 		config = self._peakLabels
 		size = pinSizePx({'size': config['size']}, getDPI(self.scene().view.screen()))
 		font = QFont(QApplication.font())
@@ -2943,7 +2934,7 @@ class BarPlot(BasedPlot):
 		for x, y, value in self._marks:
 			text = f"{value:.{config['precision']}f}"
 			labels.addText(QPointF(x + dx - metrics.horizontalAdvance(text) / 2, y + dy - config['offset'] * size - metrics.descent()), font, text)
-		extras = {'labels': labels}
+		extras['labels'] = labels
 		if config.get('color'):
 			extras['labelColor'] = Color.decode(config['color']).QColor
 		return extras
@@ -3455,13 +3446,8 @@ class PlotLabel(GraphAnnotationText):
 		self.__x, self.__y = 0, 0
 		super(PlotLabel, self).__init__(**kwargs)
 		self.setFlag(QGraphicsItem.ItemSendsGeometryChanges, True)
-		# dropShadow = QGraphicsDropShadowEffect()
-		# dropShadow.setBlurRadius(5)
-		# dropShadow.setOffset(0, 0)
-		# dropShadow.setColor(Qt.black)
-		self.setGraphicsEffect(SoftShadow(owner=self))
-
-	# self.setGraphicsEffect(AnnotationText.shadow())
+		if self.labelGroup.figure.parent.shadow:
+			self.setTextEffect(parseTextEffect(LABEL_SHADOW))
 
 	@AnnotationText.value.setter
 	def value(self, value):
@@ -3891,6 +3877,8 @@ class TimeMarkers(QGraphicsRectItem, Stateful, tag=...):
 		return QGraphicsRectItem.__hash__(self)
 
 	def refresh(self):
+		if self.scene() is None:
+			return  # the graph was taken off the dashboard, and a timer of it still fired
 		self.updatePens()
 		targetWidth = self.spacing_px
 		for group in self.lines.values():
@@ -4352,6 +4340,8 @@ class HourLabels(AnnotationLabels[TimestampLabel]):
 			# .tasks/10-wind-mini-graph-flat).
 			self._releaseMargin()
 			return
+		if self.surface.scene() is None:
+			return  # the graph was taken off the dashboard, and a timer of it still fired
 		if not self:
 			spread = timedelta(hours=1)
 			s = now().replace(minute=0, second=0, microsecond=0)
@@ -4876,6 +4866,15 @@ class GraphPanel(Panel, tag='graph'):
 	def annotations(self, value):
 		self.annotations.state = value
 
+	@StateProperty(key='shadow', default=True, allowNone=False)
+	def shadow(self) -> bool:
+		"""Whether lines, bars, symbols and value labels throw the sun's shadow. `false` draws the graph flat, for a plain card."""
+		return getattr(self, '_shadow', True)
+
+	@shadow.setter
+	def shadow(self, value: bool):
+		self._shadow = bool(value)
+
 	@StateProperty(key='behind', default=False, allowNone=False)
 	def behind(self) -> bool:
 		"""Draw this graph under every sibling in its container, so readings laid over it stay sharp and clear of its blur (`true`). Off by default: items draw in the order the container gives them."""
@@ -5057,8 +5056,13 @@ class GraphPanel(Panel, tag='graph'):
 		clearCacheAttr(self, 'timescalar', 'contentsTimespan', 'contentsMaxTime', 'contentsMinTime', 'contentsRect')
 
 	def setRect(self, rect: QRectF):
+		before = self.width()
 		super(GraphPanel, self).setRect(rect)
 		self.__clearCache()
+		if self.leftTime is not None and self.width() != before:
+			# The place of the plot is so many pixels from now, so a new width moves it. The timer would get to it
+			# only when the plot has to move by a pixel, minutes later.
+			self.syncDisplay()
 
 	def updateSyncTimer(self):
 		interval = self.syncTimer.interval()
@@ -5084,7 +5088,10 @@ class GraphPanel(Panel, tag='graph'):
 	@defer
 	def syncDisplay(self):
 		t = self.timeframe.displayPosition
-		if not self.timeframe.wholeHours:  # that window steps by the hour, wherever its data starts
+		# A window that steps by the hour, or one told to begin in the past, stands where it says. Only a graph with
+		# neither slides back to show the first of its data: with an `offset` of -24h and a day of extra lookback for
+		# the smoothing, that showed the day before yesterday's end instead of the last 24 hours.
+		if not self.timeframe.wholeHours and self.timeframe.offset >= timedelta(0):
 			t = min(t, min((figure.figureMinStart for figure in self.figures), default=t))
 		if self.historyOnly:
 			# end the window at now, on the right edge

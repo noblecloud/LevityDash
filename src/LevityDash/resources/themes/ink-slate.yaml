@@ -1,0 +1,15 @@
+# Ink, cool grey ground, a cobalt accent. A colour variant is a theme that extends `ink` and changes only the ground and the one accent: the tiles stay
+# ink and paper. To add one, copy this file, rename it `ink-<name>` and change the colours below.
+name: ink-slate
+variant: {of: ink, title: Slate}
+mode: light
+extends: ink
+
+colors:
+  background: '#a4a9b3'
+  accent: '#2f5bff'
+  accent-text: '#1f43d1'
+  warn: '#2f5bff'
+  bad: '#2f5bff'
+  series-1: '#2f5bff'
+

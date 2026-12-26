@@ -68,6 +68,7 @@ The current properties are:
 
 - realtime[.text|.gauge|.bar]
 - map (see [Weather maps](dashboard/map.md))
+- slab-wall and slab (see [Slab board](dashboard/slabs.md))
 - text / label
 - group
 - titled-group

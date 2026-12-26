@@ -1,0 +1,34 @@
+# The Rose look of the slab wall: hanging silk in plum and wine; blush by day.
+# Pale side; the dashboard turns to `slab-rose` after dark when it says `night: true`.
+name: slab-rose-day
+variant: {of: slab, title: Rose}
+mode: light
+extends: slab-day
+
+colors:
+  background: '#e3c7cd'
+  surface: '#f6ebed'
+  text: '#321e27'
+  muted: {color: '#321e27', alpha: 0.76}
+  faint: {color: '#321e27', alpha: 0.73}
+  rule: {color: '#321e27', alpha: 0.26}
+  accent: '#a83a66'
+  live: '#a83a66'
+  warm: '#df8648'
+  water: '#5a7cc0'
+
+slabs:
+  glass: '#ded3d5'
+  day:
+    shape: folds
+    stops: ['#edd3d6', '#e6c0c8', '#e2b4bd', '#ecd0cd']
+    lights: ['#fbeceb', '#c98c9c']
+    strength: 0.9
+  pale:
+    shape: folds
+    stops: ['#e3bcca', '#e4aeb4', '#eebda9', '#f3d3b8']
+    lights: ['#fde3d8', '#bf7e90']
+    strength: 0.9
+
+night:
+  theme: slab-rose

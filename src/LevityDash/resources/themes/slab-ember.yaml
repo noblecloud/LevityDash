@@ -1,0 +1,33 @@
+# The Ember look of the slab wall: a low fire behind smoked glass; sand and clay by day.
+name: slab-ember
+variant: {of: slab, title: Ember}
+mode: dark
+extends: slab
+
+colors:
+  background: '#170d09'
+  surface: '#2b1c15'
+  text: '#f7efe8'
+  muted: {color: '#f7efe8', alpha: 0.62}
+  faint: {color: '#f7efe8', alpha: 0.50}
+  rule: {color: '#f7efe8', alpha: 0.22}
+  accent: '#ffb27a'
+  live: '#ffb27a'
+  warm: '#ffc98f'
+  water: '#a9cfe0'
+
+slabs:
+  glass: '#1c1613'
+  night:
+    shape: horizon
+    stops: ['#0d0807', '#170d0a', '#2a140c', '#120a08']
+    lights: ['#a8441c', '#e8873c']
+    strength: 0.68
+  dusk:
+    shape: horizon
+    stops: ['#1a1014', '#33191a', '#5a2a1c', '#24120e']
+    lights: ['#c4532a', '#f2a45c']
+    strength: 0.8
+
+night:
+  theme: slab-ember

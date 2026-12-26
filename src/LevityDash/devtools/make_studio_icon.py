@@ -9,7 +9,7 @@ import sys
 from pathlib import Path
 
 from PySide6.QtCore import QRectF, Qt
-from PySide6.QtGui import QColor, QGuiApplication, QImage, QPainter, QPen
+from PySide6.QtGui import QColor, QColorSpace, QGuiApplication, QImage, QPainter, QPen
 
 ART = Path(__file__).resolve().parents[1] / 'resources' / 'ui-elements'
 SHIFT = -100  # degrees of hue: purple (about 265) to teal (about 165)
@@ -41,6 +41,7 @@ def main() -> int:
 	for corner in (tile.topLeft(), tile.topRight(), tile.bottomLeft(), tile.bottomRight()):
 		painter.drawRect(QRectF(corner.x() - 11, corner.y() - 11, 22, 22))
 	painter.end()
+	icon.setColorSpace(QColorSpace())  # no profile in the file: Qt crashed on a Mac turning one into a Dock icon
 	icon.save(str(ART / 'icon-studio.png'))
 	return 0
 

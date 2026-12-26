@@ -14,7 +14,7 @@ import numpy as np
 from scipy import ndimage as nd
 
 #: Every look, by the name a dashboard writes in `text-effect`.
-LOOKS = ('cloud', 'water', 'neon', 'moss', 'snow', 'wind')
+LOOKS = ('cloud', 'water', 'neon', 'moss', 'snow', 'wind', 'wool', 'mercury')
 
 __all__ = ['Canvas', 'LOOKS', 'Lit', 'load', 'noise', 'over', 'smoothstep']
 

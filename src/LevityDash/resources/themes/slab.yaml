@@ -1,0 +1,30 @@
+# Smoked glass slabs after dark: near-white ink, and light that only leans toward a colour. Made for `type: slab-wall`.
+# `live` is anything happening now, `warm` is heat, `water` is rain and humidity.
+name: slab
+variant: {of: slab, title: Tide}
+mode: dark
+extends: default
+
+colors:
+  background: '#0b161c'
+  surface: '#182c34'
+  text: '#eef4f3'
+  muted: {color: '#eef4f3', alpha: 0.62}
+  faint: {color: '#eef4f3', alpha: 0.50}
+  rule: {color: '#eef4f3', alpha: 0.22}
+  accent: '#93ead6'
+  live: '#93ead6'
+  warm: '#ffd2a0'
+  water: '#b4dbeb'
+
+fonts:
+  display: Urbanist
+  body: Urbanist
+
+scales:
+  temperature: {10°F: '#7a8cff', 32°F: '#8cc8ff', 44°F: '#a9dcea', 52°F: '#e6e4d6', 60°F: '#ffd9a3', 72°F: '#ffb765', 86°F: '#ff7f4a', 100°F: '#ff4a33'}
+
+# picked for the day as well, it stays as it is after dark
+night:
+  theme: slab
+  dim: 0

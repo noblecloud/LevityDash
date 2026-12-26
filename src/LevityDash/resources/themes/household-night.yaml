@@ -1,0 +1,30 @@
+# `household` after dark: near-black tiles on black, the same hues a step brighter.
+name: household-night
+variant: {of: household, title: Night}
+mode: dark
+extends: household
+
+colors:
+  background: '#000000'
+  surface: '#141416'
+  sunk: '#000000'
+  text: '#f5f5f7'
+  muted: '#a3a3ae'
+  faint: '#8d8d98'
+  rule: '#2a2a30'
+  accent: '#2f95ff'
+  accent-text: '#5cb0ff'
+  on-accent: '#000000'
+  good: '#35e06a'
+  warn: '#ff9a2b'
+  bad: '#ff4d55'
+  info: '#2f95ff'
+  series-1: '#ff4d55'
+  series-2: '#2f95ff'
+  series-3: '#35e06a'
+  series-4: '#9b7bff'
+  series-5: '#ff9a2b'
+  series-6: '#2fd6d6'
+  sun: '#ffd02e'
+  icon: '#8f96a6'
+  moon-shade: '#2a2a30'

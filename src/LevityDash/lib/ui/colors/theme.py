@@ -53,9 +53,9 @@ log = UILogger.getChild('Theme')
 GROUPS = ('colors', 'fonts', 'scales', 'sizes', 'glyphs', 'cards')
 
 #: Settings of a theme that are not tokens: `motion` (how things move), `densities` (size steps per density, see
-#: `lib/ui/density.py`) and `night` (the dim variant, see `lib/ui/nightmode.py`). Each is a mapping; a theme that
+#: `lib/ui/density.py`), `night` (the dim variant, see `lib/ui/nightmode.py`) and `slabs` (the room behind a slab wall). Each is a mapping; a theme that
 #: leaves one out, or a key of it, takes it from the theme it extends.
-SECTIONS = ('motion', 'densities', 'night')
+SECTIONS = ('motion', 'densities', 'night', 'slabs')
 
 #: Keys of a colour modifier mapping, beside ``color``.
 MODIFIERS = frozenset({'alpha', 'lighten', 'darken', 'chroma', 'hue-shift', 'mix'})
@@ -104,9 +104,9 @@ def is_modifier_spec(value: Any) -> bool:
 class Theme:
 	"""A parsed theme. Raw token values are kept as written; ``resolve`` turns one into something ``Color`` reads."""
 
-	__slots__ = ('name', 'mode', 'extends', 'tokens', 'source', 'parent', 'sections')
+	__slots__ = ('name', 'mode', 'extends', 'tokens', 'source', 'parent', 'sections', 'variant')
 
-	def __init__(self, name: str, mode: str = 'dark', extends: Optional[str] = None, tokens: Optional[dict[str, dict]] = None, source: str = '', parent: Optional['Theme'] = None, sections: Optional[dict[str, dict]] = None):
+	def __init__(self, name: str, mode: str = 'dark', extends: Optional[str] = None, tokens: Optional[dict[str, dict]] = None, source: str = '', parent: Optional['Theme'] = None, sections: Optional[dict[str, dict]] = None, variant: Optional[dict] = None):
 		if mode not in ('dark', 'light'):
 			raise ThemeError(f'theme {name!r}: mode is dark or light, not {mode!r}')
 		self.name = name
@@ -115,17 +115,22 @@ class Theme:
 		self.tokens = {group: dict((tokens or {}).get(group) or {}) for group in GROUPS}
 		self.source = source
 		self.parent = parent
+		#: `{of: slab, title: Ember}`: this file is one of several looks of a theme, listed together. Not inherited.
+		self.variant = variant
 		self.sections = {section: dict((sections or {}).get(section) or {}) for section in SECTIONS}
 
 	@classmethod
 	def decode(cls, data: dict, name: str = 'inline', source: str = '') -> 'Theme':
-		unknown = set(data) - {'name', 'mode', 'extends', *GROUPS, *SECTIONS}
+		unknown = set(data) - {'name', 'mode', 'extends', 'variant', *GROUPS, *SECTIONS}
 		if unknown:
-			raise ThemeError(f'theme {name!r}: unknown keys {sorted(map(str, unknown))}; expected name, mode, extends, {", ".join(GROUPS + SECTIONS)}')
+			raise ThemeError(f'theme {name!r}: unknown keys {sorted(map(str, unknown))}; expected name, mode, extends, variant, {", ".join(GROUPS + SECTIONS)}')
+		variant = data.get('variant')
+		if variant is not None and not (isinstance(variant, dict) and set(variant) == {'of', 'title'}):
+			raise ThemeError(f'theme {name!r}: variant is {{of: <theme>, title: <name to show>}}, not {variant!r}')
 		extends = data.get('extends')
 		parent = None if extends is None and name == DEFAULT_NAME else load(extends or DEFAULT_NAME)
 		mode = data.get('mode') or (parent.mode if parent else 'dark')
-		return cls(data.get('name') or name, mode, extends, {g: data.get(g) for g in GROUPS}, source, parent, {k: data.get(k) for k in SECTIONS})
+		return cls(data.get('name') or name, mode, extends, {g: data.get(g) for g in GROUPS}, source, parent, {k: data.get(k) for k in SECTIONS}, variant)
 
 	def __repr__(self):
 		return f'Theme({self.name!r}, {self.mode})'
@@ -290,6 +295,19 @@ def available() -> list[str]:
 	return sorted({p.stem for d in search_paths() if d.is_dir() for p in d.glob('*.yaml')})
 
 
+def families() -> dict[str, list[tuple[str, str]]]:
+	"""Every theme by family: `{family: [(name, title), ...]}`. A theme that is no variant is a family of its own.
+	A file that does not load is listed under its own name, so picking it says what is wrong."""
+	found: dict[str, list[tuple[str, str]]] = {}
+	for name in available():
+		try:
+			variant = load(name).variant or {}
+		except Exception:  # noqa: BLE001 - one bad file must not empty the menu
+			variant = {}
+		found.setdefault(str(variant.get('of', name)), []).append((name, str(variant.get('title', name))))
+	return dict(sorted(found.items()))
+
+
 def load(name: str) -> Theme:
 	"""The theme called ``name``: the first ``<name>.yaml`` on the search paths (user folders first)."""
 	with _lock:
@@ -424,5 +442,5 @@ def reset():
 
 __all__ = (
 	'DEFAULT_NAME', 'GROUPS', 'MODIFIERS', 'SECTIONS', 'STANDARD_TOKENS', 'Theme', 'ThemeError', 'activate', 'active', 'add_search_path',
-	'available', 'color', 'decode', 'font', 'is_modifier_spec', 'is_token', 'forced', 'load', 'on_change', 'override', 'reset', 'set_night', 'set_override', 'token_name',
+	'available', 'color', 'decode', 'families', 'font', 'is_modifier_spec', 'is_token', 'forced', 'load', 'on_change', 'override', 'reset', 'set_night', 'set_override', 'token_name',
 )

@@ -21,6 +21,21 @@ def screenshotPort(port: int, newInstance: bool, index: int | None = None) -> in
 	return port + index if port and index else 0
 
 
+def plainIcon(path: str) -> 'QIcon':
+	"""The icon file at `path` as plain pixels with no colour profile.
+
+	macOS makes the Dock icon from it, and building that image with a file's own profile has crashed the process (SIGTRAP in
+	QImage::toCGImage, 12-24).
+	"""
+	from PySide6.QtGui import QColorSpace, QIcon, QImage, QPixmap
+	source, icon = QIcon(path), QIcon()
+	for size in source.availableSizes():
+		image = source.pixmap(size, 1.0).toImage().convertToFormat(QImage.Format.Format_ARGB32_Premultiplied)
+		image.setColorSpace(QColorSpace())
+		icon.addPixmap(QPixmap.fromImage(image))
+	return icon
+
+
 class LevityDashApp(QApplication):
 
 	main_window: 'LevityMainWindow'
@@ -34,9 +49,8 @@ class LevityDashApp(QApplication):
 		from . import workspace
 		workspace.applyTheme()
 		self.main_window = LevityMainWindow()
-		iconPath = LevityDashboard.resources / 'ui-elements' / 'icon.icns'
-		icon = QIcon(iconPath.as_posix())
-		QApplication.setWindowIcon(icon)
+		if not self.property('ownIcon'):  # Studio has one
+			QApplication.setWindowIcon(plainIcon((LevityDashboard.resources / 'ui-elements' / 'icon.icns').as_posix()))
 		QApplication.setApplicationName('LevityDashboard')
 		QApplication.setApplicationDisplayName('LevityDash')
 		QApplication.setApplicationVersion(LevityDashboard.__version__)

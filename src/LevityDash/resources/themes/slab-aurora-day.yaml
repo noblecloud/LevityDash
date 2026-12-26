@@ -1,0 +1,34 @@
+# The Aurora look of the slab wall: green and violet light in a deep indigo sky; mint and lilac by day.
+# Pale side; the dashboard turns to `slab-aurora` after dark when it says `night: true`.
+name: slab-aurora-day
+variant: {of: slab, title: Aurora}
+mode: light
+extends: slab-day
+
+colors:
+  background: '#c6cfe2'
+  surface: '#eef0f8'
+  text: '#1f2238'
+  muted: {color: '#1f2238', alpha: 0.76}
+  faint: {color: '#1f2238', alpha: 0.73}
+  rule: {color: '#1f2238', alpha: 0.26}
+  accent: '#197a5e'
+  live: '#197a5e'
+  warm: '#dd8d4c'
+  water: '#4d74bd'
+
+slabs:
+  glass: '#d6d9e2'
+  day:
+    shape: orbs
+    stops: ['#cfdcf0', '#d3d6ee', '#dcd3ea', '#e6dde6']
+    lights: ['#a9e2d0', '#c3b2ee', '#a8cdf0', '#e2b6dc', '#b4e6cf']
+    strength: 0.95
+  pale:
+    shape: orbs
+    stops: ['#cfc4e6', '#dcc2dc', '#ecc8cc', '#f0d6c6']
+    lights: ['#b2d6dc', '#c8a8e4', '#f0b4b8', '#d8a8d4', '#f4cfae']
+    strength: 0.9
+
+night:
+  theme: slab-aurora

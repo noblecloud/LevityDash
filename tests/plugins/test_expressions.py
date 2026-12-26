@@ -251,6 +251,8 @@ def test_unit_literals_compare_in_the_measurements_own_unit():
 	})
 	ev = lambda text: Expression.parse(text).evaluate(resolver, NOW)
 	assert ev(f'{TEMP} > 90°F') is True
+	assert ev(f'{TEMP} > -4°F') is True       # a literal below zero
+	assert ev(f'{TEMP} < -4°F') is False
 	assert ev(f'{TEMP} > 34°C') is True       # 93.2°F
 	assert ev(f'{TEMP} > 36°C') is False      # 96.8°F
 	assert ev(f'{TEMP} > 40 °C') is False

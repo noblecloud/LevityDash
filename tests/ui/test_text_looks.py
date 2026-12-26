@@ -118,6 +118,20 @@ def test_the_picture_lands_and_the_letters_stop_painting(looks):
 	assert shown.contains(text.path().boundingRect())
 
 
+def test_the_picture_has_the_pixels_of_the_screen(looks, monkeypatch):
+	"""On a 2x screen a look is made at twice the size, or its fine detail is lost."""
+	monkeypatch.setattr(looks.module, 'MAX_LOOK_PIXELS', 100_000_000)
+	text = labelIn(looks, **{'text-effect': 'cloud'})
+	land(looks)
+	layer = text._effectLayers[0]
+	monkeypatch.setenv('LEVITY_RENDER_SCALE', '1')
+	one = looks.module._job(layer)
+	monkeypatch.setenv('LEVITY_RENDER_SCALE', '2')
+	two = looks.module._job(layer)
+	assert two.scale == pytest.approx(2 * one.scale)
+	assert two.w == pytest.approx(2 * one.w, abs=6)
+
+
 def test_the_pixel_budget(looks, monkeypatch):
 	monkeypatch.setattr(looks.module, 'MAX_LOOK_PIXELS', 2000)
 	text = labelIn(looks, **{'text-effect': 'cloud'})

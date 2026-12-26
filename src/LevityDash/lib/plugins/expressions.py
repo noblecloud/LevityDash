@@ -799,6 +799,8 @@ class _Evaluator:
 			case ast.UAdd():
 				return operand
 			case ast.USub():
+				if isinstance(operand, UnitLiteral):
+					return UnitLiteral(-operand.number, operand.unit)
 				return -operand
 		raise ExpressionError(f'{self.text!r}: unknown operator {type(op).__name__}')
 

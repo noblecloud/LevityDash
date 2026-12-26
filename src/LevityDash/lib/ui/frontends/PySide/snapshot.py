@@ -51,11 +51,12 @@ def _paintOrder(root: QGraphicsItem, skip=()) -> Iterator[QGraphicsItem]:
 		yield from _paintOrder(child, skip)
 
 
-def renderSubtree(root: QGraphicsItem, scale: float, skip=()) -> Optional[Tuple[QPixmap, QRectF]]:
+def renderSubtree(root: QGraphicsItem, scale: float, skip=(), effects: bool = False) -> Optional[Tuple[QPixmap, QRectF]]:
 	"""Paint `root` and its visible descendants into a pixmap with `scale` device pixels per unit of `root`.
 
 	Returns the pixmap (its device pixel ratio set to `scale`) and the rectangle it covers in `root`'s coordinates,
-	or None when the subtree cannot be drawn faithfully this way (an effect, nothing to draw, too large).
+	or None when the subtree cannot be drawn faithfully this way (an effect, nothing to draw, too large). `effects` draws
+	an item that has an effect without it instead of giving up: good enough for a picture that flies past in a second.
 	The items in `skip`, and all in them, are left out.
 	"""
 	scene = root.scene()
@@ -65,7 +66,7 @@ def renderSubtree(root: QGraphicsItem, scale: float, skip=()) -> Optional[Tuple[
 	if local.isEmpty() or local.width() * local.height() * scale * scale > MAX_PIXELS:
 		return None
 	items = list(_paintOrder(root, skip))
-	for item in items:
+	for item in () if effects else items:
 		effect = item.graphicsEffect()
 		if effect is not None and effect.isEnabled() and item.isVisible():
 			return None

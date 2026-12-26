@@ -321,11 +321,14 @@ def boot(
 
 
 def settleLooks(app, timeout: float = 60.0) -> None:
-	"""Wait for the text looks (`text-effect: cloud`...), which are made on a worker: a capture before they land shows
-	plain letters. Nothing to do when no dashboard has used one."""
+	"""Wait for the pictures made on a worker: the text looks (`text-effect: cloud`...), whose letters are plain until then,
+	and the glass of a `slab-wall`. Nothing to do when no dashboard has used one."""
 	looks = sys.modules.get('LevityDash.lib.ui.frontends.PySide.lookpicture')
 	if looks is not None and not looks.wait(app, timeout):
 		print(f'text looks still not made after {timeout:g} s', file=sys.stderr)
+	walls = sys.modules.get('LevityDash.lib.ui.frontends.PySide.Modules.Displays.instruments.wall')
+	if walls is not None and not walls.wait(app, timeout):
+		print(f'slab walls still not drawn after {timeout:g} s', file=sys.stderr)
 
 
 def settleGraphs(app, dashboard, timeout: float = 10.0) -> None:
@@ -380,6 +383,7 @@ def settleSwitches(dashboard) -> None:
 			item._cycle = 0.0
 			item._hold = 0.0
 			item._fade = 0.0
+			item._transition = 0.0
 			item._cycleTimer.stop()
 			item._holdTimer.stop()
 			# Values that arrive after the first settle can start a fade, and a

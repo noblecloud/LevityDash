@@ -1,0 +1,34 @@
+# The Graphite look of the slab wall: one white light across black; paper and shadow by day.
+# Pale side; the dashboard turns to `slab-graphite` after dark when it says `night: true`.
+name: slab-graphite-day
+variant: {of: slab, title: Graphite}
+mode: light
+extends: slab-day
+
+colors:
+  background: '#cbccca'
+  surface: '#f1f1ef'
+  text: '#1c1d1e'
+  muted: {color: '#1c1d1e', alpha: 0.76}
+  faint: {color: '#1c1d1e', alpha: 0.73}
+  rule: {color: '#1c1d1e', alpha: 0.26}
+  accent: '#1c1d1e'
+  live: '#1c1d1e'
+  warm: '#dd8a3e'
+  water: '#5381a3'
+
+slabs:
+  glass: '#d8d8d6'
+  day:
+    shape: beams
+    stops: ['#b9bbbc', '#c6c7c6', '#cfcfcc', '#d6d5d1']
+    lights: ['#fbfbf9', '#eceded', '#ffffff']
+    strength: 1
+  pale:
+    shape: beams
+    stops: ['#b0adaf', '#c4bdb9', '#d3c7bc', '#ddd0c0']
+    lights: ['#fff1de', '#f0e4d8', '#fff6e8']
+    strength: 1
+
+night:
+  theme: slab-graphite

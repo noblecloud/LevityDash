@@ -1,0 +1,33 @@
+# The Moss look of the slab wall: misty hills, dark pine to pale sage.
+name: slab-moss
+variant: {of: slab, title: Moss}
+mode: dark
+extends: slab
+
+colors:
+  background: '#0b1510'
+  surface: '#1b2a20'
+  text: '#eff5ec'
+  muted: {color: '#eff5ec', alpha: 0.62}
+  faint: {color: '#eff5ec', alpha: 0.50}
+  rule: {color: '#eff5ec', alpha: 0.22}
+  accent: '#b5e88b'
+  live: '#b5e88b'
+  warm: '#ffd59a'
+  water: '#a6d8dc'
+
+slabs:
+  glass: '#141a15'
+  night:
+    shape: ridges
+    stops: ['#17302a', '#12261d', '#0c1a13', '#060d09']
+    lights: ['#285043', '#1f4234', '#183426', '#11261b', '#0a1711']
+    strength: 0.95
+  dusk:
+    shape: ridges
+    stops: ['#6a5a48', '#4a4a38', '#23301f', '#0d150e']
+    lights: ['#5f5d42', '#45502f', '#304026', '#1f2e1c', '#111c12']
+    strength: 0.95
+
+night:
+  theme: slab-moss

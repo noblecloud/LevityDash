@@ -574,7 +574,9 @@ class Label(Panel, ColorMixin, tag='label'):
 	def fillGradient(self) -> FillGradient | None:
 		"""Fill the letters with a scale's colours around a followed value: `fill-gradient: {scale: $temperature, of: <key>,
 		spread: 8°F, angle: 180}` runs from the scale at value+spread (top) to value-spread (foot), so a reading is
-		its own colour in the middle and a little warmer above and cooler below (see `lib/ui/fill_gradient.py`)."""
+		its own colour in the middle and a little warmer above and cooler below. `fill-gradient: {fade: 0.6}` follows no value: the
+		text keeps its own colour and goes from full strength at the top to 0.6 of it at the foot, `angle` turns it (see
+		`lib/ui/fill_gradient.py`)."""
 		return self.textBox._fillGradient
 
 	@fillGradient.setter

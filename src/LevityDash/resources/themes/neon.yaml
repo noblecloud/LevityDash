@@ -2,6 +2,7 @@
 # rules and text read as one family under the sky. Cyan leads. Each series slot keeps the hue family it has in
 # `default` (a board that draws wind in series-6 still draws it lime); magenta takes the pink slot, series-1.
 name: neon
+variant: {of: neon, title: Night}
 mode: dark
 extends: default
 

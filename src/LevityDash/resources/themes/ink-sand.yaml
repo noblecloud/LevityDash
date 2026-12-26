@@ -1,0 +1,15 @@
+# Ink, warm sand ground, a burnt orange accent. A colour variant is a theme that extends `ink` and changes only the ground and the one accent: the tiles stay
+# ink and paper. To add one, copy this file, rename it `ink-<name>`, give it a `title` and change the colours below.
+name: ink-sand
+variant: {of: ink, title: Sand}
+mode: light
+extends: ink
+
+colors:
+  background: '#d9d0bf'
+  accent: '#e0542b'
+  accent-text: '#b8401a'
+  warn: '#e0542b'
+  bad: '#e0542b'
+  series-1: '#e0542b'
+

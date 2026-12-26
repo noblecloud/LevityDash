@@ -1,0 +1,122 @@
+# The time, the date and one line of weather, in a long pill.
+# Written by docs/design-references/showcase/inkkit.py; edit that and run build.py. Tile of 4 by 1 cells; the
+# size is only a shape: an instance takes whatever `geometry` it is given. Needs the `ink` theme (the tile-, ink-, cap- and rule- tokens).
+doc: The time, the date and one line of weather, in a long pill
+props:
+  tone:
+    default: dark
+    doc: 'The side of the tile: dark (ink fill, paper drawing) or light (paper fill, ink drawing)'
+    type: text
+  accent:
+    default: $accent
+    doc: The one red-orange mark of the tile (now, or look here)
+    type: color
+  format:
+    default: '%-I:%M'
+    doc: How the time is written (strftime)
+    type: text
+  line:
+    default: environment.condition.condition
+    doc: The key written under the date
+    type: key
+template:
+  type: group
+  border:
+    enabled: true
+    radius: 50%
+    weight: 0
+    fill: $tile-${tone}
+    corners: round
+  items:
+  - type: clock
+    items:
+    - name: time
+      format: $format
+      format-hint: '10:00'
+      alignment: CenterLeft
+      font: $display
+      weight: Medium
+      tracking: -0.05
+      color: $ink-${tone}
+      margins: &id001
+        left: 0
+        right: 0
+        top: 0
+        bottom: 0
+      geometry:
+        x: 0%
+        y: 0%
+        width: 70%
+        height: 100%
+      matchingGroup:
+        group: global.lead
+        matchAll: true
+    - format: '%p'
+      format-hint: AM
+      alignment: BottomRight
+      font: $display
+      weight: Medium
+      color: $accent
+      margins: *id001
+      geometry:
+        x: 75%
+        y: 60%
+        width: 25%
+        height: 30%
+      align-to:
+        to: time
+        y: baseline
+      matchingGroup:
+        group: global.detail
+        matchAll: true
+    geometry:
+      x: 7.456%
+      y: 25.926%
+      width: 36.842%
+      height: 48.148%
+  - type: clock
+    items:
+    - format: '%A %-d %B'
+      alignment: CenterRight
+      color: $cap-${tone}
+      weight: Medium
+      font: $display
+      format-hint: HEADING
+      margins: *id001
+      geometry:
+        x: 0%
+        y: 0%
+        width: 100%
+        height: 100%
+      matchingGroup:
+        group: global.detail
+        matchAll: true
+    geometry:
+      x: 48.684%
+      y: 33.333%
+      width: 43.86%
+      height: 10.648%
+  - type: realtime.text
+    key: $line
+    title: false
+    alignment: CenterRight
+    margins: *id001
+    display:
+      unitPosition: Hidden
+      precision: 0
+      format-hint: Partly Cloudy
+      valueLabel:
+        color: $ink-${tone}
+        font: $display
+        weight: Medium
+        alignment: CenterRight
+        margins: *id001
+        tracking: -0.035
+        matchingGroup:
+          group: global.detail
+          matchAll: true
+    geometry:
+      x: 48.684%
+      y: 51.852%
+      width: 43.86%
+      height: 10.648%

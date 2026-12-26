@@ -1,0 +1,147 @@
+# A small round tile: sixty ticks that light up to the reading, the reading in the middle, a word under it.
+# Written by docs/design-references/showcase/inkkit.py; edit that and run build.py. Tile of 1 by 1 cells; the
+# size is only a shape: an instance takes whatever `geometry` it is given. Needs the `ink` theme (the tile-, ink-, cap- and rule- tokens).
+doc: 'A small round tile: sixty ticks that light up to the reading, the reading in the middle, a word under it'
+props:
+  tone:
+    default: dark
+    doc: 'The side of the tile: dark (ink fill, paper drawing) or light (paper fill, ink drawing)'
+    type: text
+  accent:
+    default: $accent
+    doc: The one red-orange mark of the tile (now, or look here)
+    type: color
+  key:
+    default: indoor.battery.battery#bedroom
+    doc: The reading the ring lights up to
+    type: key
+  caption:
+    default: bedroom
+    doc: The word under the number
+    type: text
+  lo:
+    default: 0
+    doc: The value at the start of the ring
+    type: number
+  hi:
+    default: 100
+    doc: The value at the end of the ring
+    type: number
+  step:
+    default: 1.6666666666666667
+    doc: 'The value between two ticks: (hi - lo) / step is the number of ticks (sixty)'
+    type: number
+  segments:
+    default: 60
+    doc: 'The number of ticks the ring can light: the same (hi - lo) / step'
+    type: number
+    min: 2
+  hint:
+    default: 000%
+    doc: The widest the number gets
+    type: text
+  precision:
+    default: 0
+    doc: Decimals of the number
+    type: number
+    min: 0
+  unit:
+    default: Inline
+    doc: 'Where the unit goes: Inline or Hidden'
+    type: text
+template:
+  type: group
+  border:
+    enabled: true
+    radius: 50%
+    weight: 0
+    fill: $tile-${tone}
+    corners: round
+  items:
+  - type: realtime.gauge
+    key: $key
+    title: false
+    display:
+      radius: 96%
+      range:
+        min: $lo
+        max: $hi
+      arc:
+        start-angle: 0
+        end-angle: 360
+        weight: 1%
+        color:
+          color: $ink-${tone}
+          alpha: 0
+      major:
+        interval: $step
+        length: 10%
+        width: 1.3px
+        color: $cap-${tone}
+        labels:
+          enabled: false
+      minor:
+        enabled: false
+      micro:
+        enabled: false
+      needle:
+        visible: false
+      fill:
+        weight: 10%
+        segments: $segments
+        gap: 8%
+        color: $ink-${tone}
+        cap: flat
+      value-label:
+        visible: false
+      unit-label:
+        visible: false
+    geometry:
+      x: 2.778%
+      y: 2.778%
+      width: 94.444%
+      height: 94.444%
+  - type: realtime.text
+    key: $key
+    title: false
+    alignment: Center
+    margins: &id001
+      left: 0
+      right: 0
+      top: 0
+      bottom: 0
+    display:
+      unitPosition: $unit
+      precision: $precision
+      format-hint: $hint
+      valueLabel:
+        color: $ink-${tone}
+        font: $display
+        weight: Medium
+        alignment: Center
+        margins: *id001
+        tracking: -0.035
+        matchingGroup:
+          group: global.room
+          matchAll: true
+    geometry:
+      x: 22.0%
+      y: 30.556%
+      width: 56.0%
+      height: 25.926%
+  - type: text
+    text: $caption
+    font: $display
+    weight: Medium
+    color: $cap-${tone}
+    alignment: Center
+    tracking: 0.01
+    format-hint: HEADING
+    matchingGroup:
+      group: global.detail
+      matchAll: true
+    geometry:
+      x: 20.0%
+      y: 63.889%
+      width: 60.0%
+      height: 9.722%
