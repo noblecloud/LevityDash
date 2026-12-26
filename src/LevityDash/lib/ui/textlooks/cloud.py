@@ -22,10 +22,10 @@ from . import over, smoothstep
 
 __all__ = ['REACH', 'SETTINGS', 'render']
 
-REACH = (0.15, 0.15, 0.15, 0.15)
+REACH = (0.20, 0.20, 0.20, 0.20)
 
 SETTINGS = {
-	'puff': (0.7, 0.0, 1.0, 'how far the billows swell'),
+	'puff': (0.7, 0.0, 1.5, 'how far the billows swell past the letters (above 1: very puffy)'),
 	'detail': (0.6, 0.0, 1.0, 'how much fine lumps break up the big ones'),
 	'wisps': (0.5, 0.0, 1.0, 'ragged tufts around the rim'),
 	'softness': (0.5, 0.0, 1.0, 'how soft the rim is'),
@@ -57,6 +57,8 @@ def _balls(signed: np.ndarray, px: float, stroke: float, local: np.ndarray, puff
 	"""Where the billows go: (x, y, z, radius) in picture pixels, z towards the viewer."""
 	depth = np.maximum(-signed, 0)
 	balls = []
+	# above the default the billows get bigger and fewer, mixed in size, and swell further past the letters
+	grow = 1 + 0.75 * max(puff - 0.7, 0)
 
 	# stroke-sized billows along the middle
 	ridge = (depth > 0) & (depth >= nd.maximum_filter(depth, 3) - 1e-3)
@@ -69,7 +71,7 @@ def _balls(signed: np.ndarray, px: float, stroke: float, local: np.ndarray, puff
 		for y, x, here, deep in zip(ys.tolist(), xs.tolist(), local[ys, xs].tolist(), depth[ys, xs].tolist()):
 			if deep < here * 0.6:
 				continue
-			r = here * rng.uniform(0.8, 1.4)
+			r = here * rng.uniform(0.8, 1.4) * grow
 			r = min(r, deep + here * 0.34 * puff * rng.uniform(-0.5, 1.0))
 			if not taken.take(x, y, here * rng.uniform(1.15, 1.85)):
 				continue
@@ -83,7 +85,7 @@ def _balls(signed: np.ndarray, px: float, stroke: float, local: np.ndarray, puff
 		ys, xs = ys[order], xs[order]
 		# plain numbers: this loop asks about thousands of places
 		for y, x, here, deep in zip(ys.tolist(), xs.tolist(), local[ys, xs].tolist(), depth[ys, xs].tolist()):
-			r = here * rng.uniform(0.42, 0.78)
+			r = here * rng.uniform(0.42, 0.78) * (grow if rng.random() < 0.55 else 1.0)
 			r = min(r, deep + r * puff * rng.uniform(-0.3, 0.65))
 			if r < here * 0.36 or not taken.take(x, y, (here * rng.uniform(0.95, 1.4))):
 				continue

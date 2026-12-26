@@ -27,6 +27,11 @@ dials stay put; the daylight tile turns into the moon; without room sensors thei
 colour that pins to the front of the band while it matters (`sticky:`), and a few others come only when they mean
 something (open the windows, good day to dry washing). The conditions are one line each at the top of the alerts section.
 Real keys only: OpenMeteo, Astronomy, and Govee rooms named `bedroom` and `terrarium`. It is not a default: choose it.
+The rooms sit on a springy vertical slider (`switch` with `style: spring`), and the humidity and air tiles turn over like a
+split-flap board (`style: flap`), each at its own moment (`cycle-offset`).
+
+`spotlight.py` writes `HouseholdSpotlight.levity`, the same board with a `spotlight` in the middle: one subject big with
+everything there is to say, four waiting beside it as simple small tiles, taking turns. Rain takes the big place while it falls.
 
 ## Rendering one
 

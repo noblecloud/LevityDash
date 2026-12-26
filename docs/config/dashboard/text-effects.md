@@ -113,7 +113,7 @@ Pictures are made off the screen's thread: the plain letters show until the firs
 
 | Setting | Default | Range | |
 |---|---|---|---|
-| `puff` | 0.7 | 0 to 1 | How far the billows swell |
+| `puff` | 0.7 | 0 to 1.5 | How far the billows swell past the letters; above 1 they get bigger and fewer |
 | `detail` | 0.6 | 0 to 1 | How much fine lumps break up the big ones |
 | `wisps` | 0.5 | 0 to 1 | Ragged tufts around the rim |
 | `softness` | 0.5 | 0 to 1 | How soft the rim is |
@@ -170,7 +170,7 @@ Pictures are made off the screen's thread: the plain letters show until the firs
 | `fuzz` | 0.5 | 0 to 1 | How many stray fibres stand out of the wool |
 | `twist` | 0.6 | 0 to 1 | How much the plied yarn shows its twist |
 
-The stitches are knit "V"s laid in rows along the strokes, so they follow the digits' bends. The yarn is the label's `color`, so a colour scale turns it from cool to warm with the reading. A heavy font (`font-axes: {wght: 900, ROND: 100}`) gives the stitches room.
+Rows of knit V stitches follow the strokes, so a bend in a digit bends the knitting, and the yarn stays inside the font's outline with stray fibres around it. A small round part such as a decimal point becomes a pompom. The yarn is the label's `color`, so a colour scale turns it from cool to warm with the reading. A heavy font (`font-axes: {wght: 900, ROND: 100}`) gives the stitches room.
 
 **`wind`**
 

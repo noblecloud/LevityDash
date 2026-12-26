@@ -36,7 +36,7 @@ Item types, at a glance:
 |---|---|---|
 | Container, free layout | `group`, `titled-group` | [dashboard.md](../dashboard.md) |
 | Container, automatic layout | `stack` (row or column, flex), `value-stack`, `grid` | [layout.md](layout.md) |
-| Container, conditional or interactive | `switch`, `band`, `split` | [switch.md](switch.md), [band.md](band.md), [split.md](split.md) |
+| Container, conditional or interactive | `switch`, `band`, `spotlight`, `split` | [switch.md](switch.md), [band.md](band.md), [spotlight.md](spotlight.md), [split.md](split.md) |
 | Table | `preset: table` with `props: {columns, rows}` | [table.md](table.md) |
 | Text | `text` / `label` | [dashboard.md](../dashboard.md) |
 | One live reading | `realtime.text`, `realtime.gauge`, `realtime.bar` (plain `realtime` is the text one) | [dashboard.md](../dashboard.md), [bar.md](bar.md) |
@@ -344,6 +344,11 @@ Tag: `switch`  ·  class `Switch`
 | `hold` | `30.0` | Seconds a change must last before the switch flips, so a value hovering at a threshold does not flap. The first pick is instant. |
 | `fade` | `0.3` | Seconds the old child fades out and the new one fades in. `0` swaps at once. |
 | `cycle` | `0.0` | Seconds each matching child stays up before the next takes over. `0` (the default) never rotates. |
+| `cycle-offset` | `None` | Take turns by the clock, this many seconds after each multiple of `cycle`. Give switches with one `cycle` different offsets and they never turn together. |
+| `style` | `'fade'` | How the old child becomes the new one: `fade`, `slide`, `spring` (a slider that overshoots and swings to rest), `flap` (split-flap board), `pages` (a pad flicked through), `coin`, `cube` or `deck`. |
+| `direction` | `'up'` | Which way the old child leaves: `up`, `down`, `left` or `right`. A fade has none. |
+| `transition` | `None` | Seconds a change takes in any style but `fade`. Each style has its own default; `0` swaps as `fade` does. |
+| `bounce` | `0.5` | How lively a change lands, 0 (stops dead) to 1 (runs a third past its stop and swings a few times). |
 
 #### `type: band`
 Tag: `band`  ·  class `Band`
@@ -357,12 +362,25 @@ Tag: `band`  ·  class `Band`
 | `gap` | `0.0` | Space between items as a share of the band's length: `2%` or `0.02`. |
 | `dwell` | `8.0` | Step mode: seconds each stop lasts. |
 | `transition` | `0.6` | Step mode: seconds one move takes. `0` jumps. |
+| `bounce` | `None` | Step mode: a springy move, 0 to 1. It pulls back, runs past its stop and swings to rest. Leave it out for the plain ease. |
 | `step` | `1.0` | Step mode: items per move. `page` moves a whole page (`visible` items). |
 | `speed` | `0.25` | Continuous mode: items per second (`0.25` is four seconds an item). `0` stands still. |
 | `fps` | `30.0` | Continuous mode: frames per second. Lower it on a slow machine. |
 | `sticky-hold` | `300.0` | Seconds an item stays pinned after its `sticky:` stops holding (0: release at once). |
 | `sticky-slot` | `'first'` | Where an item with `sticky:` stands while it is sticky: `first` (the default), `last`, or a slot number (0 is the first; negative counts from the end). |
 | `cache` | `True` | Draw each item once and move the picture: all the time in continuous mode, during each move in step mode. Turn it off for an item that changes every frame. |
+
+#### `type: spotlight`
+Tag: `spotlight`  ·  class `Spotlight`
+
+| Key | Default | What it does |
+|---|---|---|
+| `side` | `'right'` | Where the small tiles stand: `right`, `left`, `top` or `bottom` of the big one. |
+| `share` | `0.68` | How much of the length the big tile takes: `68%`. |
+| `gap` | `0.01` | Space between tiles as a share of the spotlight's length: `1%`. The same distance both ways. |
+| `slots` | `4` | How many small tiles are in view at most. Fewer share the room between them; more wait out of sight. |
+| `bounce` | `0.35` | How far a tile runs past its place before it settles, 0 to 1. |
+| `hold` | `5.0` | Seconds a `sticky:` must last before its item takes the big place. |
 
 #### `type: titled-group`
 Tag: `titled-group`  ·  class `TitledPanel`
@@ -402,7 +420,7 @@ Tag: `label`  ·  class `Label`
 | `text-effect` | `None` | A lit look for the letters, drawn from their outline (opt-in; plain text is the default): `shadow` (a soft drop shadow thrown by the real sun above the `[Location]`: long and sideways at sunrise and sunset, short and straight down at noon, a faint one from the moon at night, none in the dark; `[Display] facing-direction` says which way the screen looks), `emboss`, `deboss`, `bevel`, `extrude` (solid 3D letters) or `goo` (gaps between letters fill in with rounded blobs). A depth may follow, `shadow 0.08`, or write `{style: extrude, depth: 0.12, light: top-left, color: "#334", softness: 0.05, strength: 1}`. Every size is a share of the text's height. `light` is `sun`, `top`, `top-left`, `top-right` or `{azimuth, altitude}`: a shadow follows the sun unless told otherwise, the other looks are lit from the top left unless `light: sun`. A list stacks several, `[goo, bevel, shadow]`; with a `goo` in it the others follow the blob. Cascades through `shared:` like any label property. |
 | `italic` | `False` | The font's italic, or a slanted regular where the family has none. |
 | `font-axes` | `None` | Variable-font axes that follow the value shown: `font-axes: {range: [20°F, 95°F], wght: [500, 800], ROND: [0, 100]}` makes a hot number heavy and round and a cold one lean and sharp (see `lib/ui/font_axes.py`). |
-| `fill-gradient` | `None` | Fill the letters with a scale's colours around a followed value: `fill-gradient: {scale: $temperature, of: <key>, spread: 8°F, angle: 180}` runs from the scale at value+spread (top) to value-spread (foot), so a reading is its own colour in the middle and a little warmer above and cooler below (see `lib/ui/fill_gradient.py`). |
+| `fill-gradient` | `None` | Fill the letters with a scale's colours around a followed value: `fill-gradient: {scale: $temperature, of: <key>, spread: 8°F, angle: 180}` runs from the scale at value+spread (top) to value-spread (foot), so a reading is its own colour in the middle and a little warmer above and cooler below. `fill-gradient: {fade: 0.6}` follows no value: the text keeps its own colour and goes from full strength at the top to 0.6 of it at the foot, `angle` turns it (see `lib/ui/fill_gradient.py`). |
 | `tracking` | `0.0` | Space added between letters, in em, as CSS `letter-spacing`: `tracking: 0.12` opens all caps up, a negative number tightens a big number. `12%` is the same as `0.12`. |
 | `outline` | `None` | Draw the letters as a line round their shape: `outline: true`, a weight in pixels (`outline: 2`), or `{weight, color, fill}`. The inside is empty unless `fill: true`; the line takes the text's colour unless `color` names another. |
 | `text-height` | `None` |  |

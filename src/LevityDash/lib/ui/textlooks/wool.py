@@ -146,7 +146,7 @@ def render(canvas, chunk=0.5, fuzz=0.5, twist=0.6):
 			depth = np.where(np.hypot(yy_ - cy, xx_ - cx) < radius * 1.25, -1.0, depth)
 	levels = [(r + 0.5) * pitch for r in range((rows + 1) // 2)]
 	spots = _Spots(pitch_px * 1.6)
-	along = pitch_px * 1.10
+	along = pitch_px * 1.0
 	points = []
 	for level in levels:
 		ys, xs = np.nonzero(np.abs(depth - level) < 0.55 / px)
@@ -161,7 +161,7 @@ def render(canvas, chunk=0.5, fuzz=0.5, twist=0.6):
 	ys, xs = np.nonzero(depth[::step, ::step] > 0.12 * pitch)
 	ys, xs = ys * step, xs * step
 	for i in np.lexsort((xs, ys)):
-		if spots.take(xs[i], ys[i], along * 0.93):
+		if spots.take(xs[i], ys[i], along * 0.82):
 			points.append((ys[i], xs[i], depth[ys[i], xs[i]]))
 	points = np.array(points, np.float32).reshape(-1, 3)
 	# even the spacing out: neighbours push each other apart, and each point is pulled back onto its own row
@@ -221,7 +221,7 @@ def render(canvas, chunk=0.5, fuzz=0.5, twist=0.6):
 	mat_cover = smoothstep(0.010, -0.006, d)
 	z_buf[:] = np.where(mat_cover > 0, mat_z, 0)
 	cover[:] = mat_cover
-	shade[:] = -0.70 * mat_cover
+	shade[:] = -0.45 * mat_cover
 	value = np.exp(rng.normal(0, 0.10, n))
 	floor = rng.uniform(0.0, 0.12, n) * across
 	for i in range(n):
@@ -258,6 +258,13 @@ def render(canvas, chunk=0.5, fuzz=0.5, twist=0.6):
 		tone[win] = np.where(wins, (0.62 + 0.75 * fib) * (0.55 + 0.45 * dome), tone[win])
 		shade[win] = np.where(wins, 0.0, shade[win])
 		cover[win] = np.maximum(cover[win], cov)
+
+	# the edge is the yarn rolling over, not a cut: height falls off round the outline, and the outline itself is lumpy like the stitches
+	lump_d = d + lumps * 0.0045
+	roll = np.sqrt(np.clip((0.014 - lump_d) / 0.040, 0, 1)).astype(np.float32)
+	edge = np.clip((0.011 - lump_d) * px * 0.35, 0, 1).astype(np.float32)
+	cover = cover * edge
+	z_buf = z_buf * roll
 
 	# --- light --------------------------------------------------------------------------------------------------------------------------
 	zs = nd.gaussian_filter(z_buf, 0.55 * k)

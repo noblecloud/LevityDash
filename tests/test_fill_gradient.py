@@ -1,9 +1,9 @@
 """`fill-gradient`: a text fill that is a scale's gradient around a followed value."""
 import pytest
-from PySide6.QtGui import QGradient
+from PySide6.QtGui import QBrush, QColor, QGradient
 from unitcorn.temperature import Temperature
 
-from LevityDash.lib.ui.fill_gradient import FillGradient, decodeFillGradient
+from LevityDash.lib.ui.fill_gradient import Fade, FillGradient, decodeFillGradient
 
 SPEC = {'scale': 'TemperatureGradient', 'of': 'environment.temperature.temperature', 'spread': '8°F'}
 
@@ -48,5 +48,30 @@ def test_no_number_no_brush():
 
 @pytest.mark.parametrize('spec', [{'scale': 'x'}, {**SPEC, 'bogus': 1}, {**SPEC, 'spread': 'wide'}, {**SPEC, 'angle': 'up'}, {**SPEC, 'stops': 1}, 'red'])
 def test_bad_specs(spec):
+	with pytest.raises((ValueError, TypeError)):
+		decodeFillGradient(spec)
+
+
+def test_fade_keeps_the_colour_and_weakens_the_foot():
+	fade = decodeFillGradient({'fade': 0.6})
+	assert isinstance(fade, Fade) and decodeFillGradient(fade) is fade
+	assert fade.spec == {'fade': 0.6}
+	g = fade.brush(QBrush(QColor(10, 200, 30, 200))).gradient()
+	assert g.coordinateMode() == QGradient.CoordinateMode.ObjectBoundingMode
+	assert (g.start().y(), g.finalStop().y()) == pytest.approx((0.0, 1.0))
+	(_, top), (_, foot) = g.stops()
+	assert top.rgba() == QColor(10, 200, 30, 200).rgba()
+	assert foot.name() == top.name()
+	assert foot.alphaF() == pytest.approx(top.alphaF() * 0.6, abs=1 / 255)
+
+
+def test_fade_angle():
+	g = Fade({'fade': 0, 'angle': 90}).brush(QBrush(QColor('white'))).gradient()
+	assert (g.start().x(), g.finalStop().x()) == pytest.approx((0.0, 1.0))
+	assert g.stops()[-1][1].alpha() == 0
+
+
+@pytest.mark.parametrize('spec', [{'fade': 2}, {'fade': -0.1}, {'fade': 'half'}, {'fade': True}, {'fade': 0.5, 'angle': 'up'}, {'fade': 0.5, 'of': 'x'}])
+def test_bad_fades(spec):
 	with pytest.raises((ValueError, TypeError)):
 		decodeFillGradient(spec)
