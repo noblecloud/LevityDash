@@ -1,0 +1,43 @@
+# Ink, Dawn: a sky from peach to violet, ember after dark. After dark.
+# Written by docs/design-references/showcase/inkthemes.py; edit that and run build.py.
+name: ink-dawn-night
+variant: {of: ink, title: Dawn}
+mode: dark
+extends: ink
+
+colors:
+  background: '#4a1f52'
+  surface: '#5c3b7a'
+  sunk: '#583875'
+  text: '#ffeee6'
+  muted: '#dbc5c8'
+  faint: '#c9b0ba'
+  rule: '#735489'
+  accent: '#ff8a5c'
+  accent-text: '#ff8a5c'
+  on-accent: '#120c22'
+  good: '#ffeee6'
+  warn: '#ff8a5c'
+  bad: '#ff8a5c'
+  info: '#ffeee6'
+  series-1: '#ff8a5c'
+  icon: '#bea6bb'
+  tile-dark: '#120c22'
+  tile-light: '#5c3b7a'
+  ink-dark: '#ffeee6'
+  ink-light: '#ffeee6'
+  accent-dark: '#ff8a5c'
+  accent-light: '#ff8a5c'
+  cap-dark: {color: '#ffeee6', alpha: 0.62}
+  cap-light: {color: '#ffeee6', alpha: 0.62}
+  rule-dark: {color: '#ffeee6', alpha: 0.2}
+  rule-light: {color: '#ffeee6', alpha: 0.18}
+  moon: '#ffeee6'
+  moon-shade: '#413949'
+
+scales:
+  backdrop: {0: '#1a1440', 1: '#4a1f52', 2: '#8c3b3c'}
+
+night:
+  theme: ink-dawn-night
+  dim: 0

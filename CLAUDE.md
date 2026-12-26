@@ -168,13 +168,17 @@ On lev (Terminal, `LevityDash-run`): `[Sky]` `clouds = true`, `cloud-gpu = true`
 - An instrument splits its drawing: `paintInk` (text, unlit marks; painted over the glass) and `paintLight` (lit marks; the wall draws them into the glass, elsewhere they paint under the ink).
 - The wall makes one picture on a worker thread, and only when the light, a slab or the ground changed; a repaint between is one blit.
 - **Variants**: `slab-<name>.yaml` and `slab-<name>-day.yaml`; the theme section `slabs:` (`glass`, rooms `night`/`dusk`/`day`/`pale` with `shape`, `stops`, `lights`, `strength`; `slabs/ground.py` `decodeRooms`) sets the room and the glass colour. Any theme can have variants: `variant: {of: <theme>, title: <name>}` groups files in the Theme menu (`theme.families()`), and a light one names its dark half under `night:` (the board says `night: true`).
-- Clock-driven instruments tick aligned to the full minute, so they move together and the glass is drawn once.
+- Clock-driven instruments tick aligned to the full minute, so they move together and the glass is drawn once.  `Instrument.changed` does not repaint at once on a wall: its ink waits for the picture (`inkChanged`), so a minute is one repaint. Unit conversions go through `forecastdata.remember`; made afresh in every paint they held the window for ~300 ms a minute.
 - Render devtools' `--scale` reaches the glass through `LEVITY_RENDER_SCALE`.
 - unitcorn holds a percentage as a fraction (45 % is 0.45); `_readings.py` multiplies by 100.
 
 ## Liquid clock
 
 `type: liquid-clock` (`Displays/liquidclock.py`) draws the time as ferrofluid digits; the maths is `lib/ui/ferrofluid.py` (Qt-free numpy/scipy, a port of the plateau mockup's `ferro-goo.js`: balls on digit centrelines, smooth union, a Poisson-solved film thickness, a mirror shader). A minute change is baked on a low-priority worker during the minute before and played as one strip blit a tick (cross-fade if not ready). Keep BLAS out of the renderer (no matrix products; SuperLU for the solve): threaded OpenBLAS made it 3 to 10 times slower on a busy machine. Docs: `docs/config/dashboard/liquid-clock.md`; tests `tests/test_ferrofluid.py`, `tests/ui/test_liquid_clock.py`.
+
+## Ink board
+
+`type: marks` (`Displays/Marks.py`: `rules dots hairs waves ticks ranges ring compass line bars moon`) draws a reading as fine lines and dots; `line` and `bars` read the whole series (`polar/feed.openFeed`), the rest value sources. Themes `ink` + 12 colour ways, each with a `-night` half, written by `showcase/inkthemes.py` (one row each; `ink.yaml` and `ink-night.yaml` by hand); presets `ink-*` by `inkkit.py`; templates `Ink.levity`, `InkWidgets.levity`. A tile takes `tile-/ink-/cap-/rule-/accent-` plus `dark` or `light` tokens. A bare number's decimals go through `format: inkkit.digits(n)`, because the config's `digit_budget` otherwise cuts them. Docs: `docs/config/dashboard/ink.md`.
 
 ## Bars
 

@@ -1,12 +1,11 @@
-# Ink, near-black ground, the red-orange accent. A colour variant is a theme that extends `ink` and changes only the ground and the one accent: the tiles stay
-# ink and paper. To add one, copy this file, rename it `ink-<name>` and change the colours below.
+# Ink after dark: the same ink and paper tiles on a near-black ground. The night half of `ink`.
 name: ink-night
-variant: {of: ink, title: Night}
+variant: {of: ink, title: Grey}
 mode: dark
 extends: ink
 
 colors:
-  background: '#1c1c1b'
+  background: '#2c2b29'
   accent: '#ff4a1c'
   accent-text: '#ff6a45'
   warn: '#ff4a1c'
@@ -15,3 +14,7 @@ colors:
   text: '#f4f2ed'
   muted: '#d4d2cc'
   faint: '#c4c2bb'
+
+night:
+  theme: ink-night
+  dim: 0

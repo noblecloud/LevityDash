@@ -199,7 +199,7 @@ How long the old child fades out while the new one fades in. The default is `0.3
   name: rooms
   style: spring         # one tile at a time on a vertical slider
   direction: up         # the way the old one leaves
-  bounce: 0.7           # how lively it lands
+  bounce: 0.5           # how far it runs past its stop
   cycle: 12s
   cycle-offset: 4s
   items: [...]
@@ -211,12 +211,12 @@ How long the old child fades out while the new one fades in. The default is `0.3
 |---|---|---|
 | `fade` | One fades into the other (the default). `fade` is its duration. | 0.3s |
 | `slide` | The old one slides out and the new one follows it in. | 0.55s |
-| `spring` | A slider with a spring: it pulls back, flies past its stop and swings to rest. | 1.15s |
-| `flap` | A split-flap board: the halves fall over one another and rattle. | 0.7s |
-| `pages` | A pad flicked through: a few blank pages, then the new one. | 1.1s |
-| `coin` | The whole tile turns over on its middle. | 1.1s |
-| `cube` | The two are neighbouring faces of a block that turns. | 1.0s |
-| `deck` | The old one is dealt off the top; the new one was lying below it. | 1.0s |
+| `spring` | A slider on a well damped spring: off at once, fast, and at rest without a wobble. | 0.8s |
+| `flap` | A split-flap board: the halves fall over one another. | 0.6s |
+| `pages` | A pad flicked through: a few blank pages, then the new one. | 1.0s |
+| `coin` | The whole tile turns over on its middle. | 0.85s |
+| `cube` | The two are neighbouring faces of a block that turns. | 0.8s |
+| `deck` | The old one is dealt off the top; the new one was lying below it. | 0.75s |
 
 Every style but `fade` draws both children into pictures once and moves the pictures, so nothing is laid out again
 while it plays, and only the switch's own area is repainted. A gap shows between the two in `slide` and `spring`,
@@ -232,7 +232,8 @@ How long a change takes, in place of the style's own time. `0` changes as `fade`
 
 ### <div class=mono>bounce: 0 to 1</div>
 
-How lively a change lands: `0` stops dead, `1` runs about a third past its stop and swings a few times.
+How far a change runs past its stop before it settles: not at all at `0`, about a hundredth of the way at `0.5` (the
+default), a twentieth at `1`. It never swings a second time.
 
 ### <div class=mono>cycle-offset: duration</div>
 

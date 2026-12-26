@@ -8,8 +8,8 @@ props:
     doc: 'The side of the tile: dark (ink fill, paper drawing) or light (paper fill, ink drawing)'
     type: text
   accent:
-    default: $accent
-    doc: The one red-orange mark of the tile (now, or look here)
+    default: $accent-${tone}
+    doc: The one coloured mark of the tile (now, or look here)
     type: color
   key:
     default: environment.temperature.temperature
@@ -46,10 +46,13 @@ props:
     default: 0
     doc: 'Hours the window starts from now: 0 shows the hours to come, minus the same number as `hours` the hours that have gone'
     type: number
-  lookback:
-    default: 0
-    doc: Hours of history read before the window; twice `hours` when it shows the past
-    type: number
+  format:
+    default: null
+    doc: How the number is written, when `precision` and `unit` are not enough (`show_unit=False, precision=1, trailing_zeros=precision`)
+    type: text
+  bars:
+    default: null
+    doc: How many bars; one an hour when left out
 template:
   type: group
   border:
@@ -82,9 +85,10 @@ template:
         matchingGroup:
           group: global.room
           matchAll: true
+      format: $format
     geometry:
       x: 7.456%
-      y: 18.519%
+      y: 25.926%
       width: 30.0%
       height: 25.926%
   - type: text
@@ -100,41 +104,22 @@ template:
       matchAll: true
     geometry:
       x: 7.456%
-      y: 64.815%
+      y: 63.889%
       width: 28.351%
       height: 9.722%
-  - type: mini-graph
-    shadow: false
-    timeframe:
-      hours: $hours
-      lookback:
-        hours: $lookback
-      offset:
-        hours: $offset
-    annotations:
-      dayLabels:
-        enabled: false
-      hourLabels:
-        enabled: false
-      lines:
-        enabled: false
-    indicator:
-      opacity: 0
-    figures:
-    - figure: spark
-      margins:
-        top: 12%
-        bottom: 12%
-      $spark:
-        plot:
-          type: bar
-          color: $ink-${tone}
-          opacity: 1
-          width: 0.62
-          radius: 0.5
-        smooth: false
+  - type: marks
+    style: bars
+    color: $ink-${tone}
+    accent: $accent
+    track: $rule-${tone}
+    weight: 1.3px
+    animate: true
+    key: $spark
+    hours: $hours
+    offset: $offset
+    rows: $bars
     geometry:
       x: 38.0%
-      y: 14.815%
-      width: 54.544%
-      height: 70.37%
+      y: 22.222%
+      width: 53.667%
+      height: 55.556%

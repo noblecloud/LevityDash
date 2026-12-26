@@ -1,0 +1,43 @@
+# Ink, Dawn: a sky from peach to violet, ember after dark. The day side; a dashboard with `night: true` turns to the other half after dark.
+# Written by docs/design-references/showcase/inkthemes.py; edit that and run build.py.
+name: ink-dawn
+variant: {of: ink, title: Dawn}
+mode: light
+extends: ink
+
+colors:
+  background: '#f59aa0'
+  surface: '#fff7f0'
+  sunk: '#f2eae5'
+  text: '#25193a'
+  muted: '#4f334e'
+  faint: '#573852'
+  rule: '#e0d8d7'
+  accent: '#e2502a'
+  accent-text: '#e2502a'
+  on-accent: '#25193a'
+  good: '#25193a'
+  warn: '#e2502a'
+  bad: '#e2502a'
+  info: '#25193a'
+  series-1: '#e2502a'
+  icon: '#7c7283'
+  tile-dark: '#25193a'
+  tile-light: '#fff7f0'
+  ink-dark: '#fff7f0'
+  ink-light: '#25193a'
+  accent-dark: '#ff8a5c'
+  accent-light: '#e2502a'
+  cap-dark: {color: '#fff7f0', alpha: 0.62}
+  cap-light: {color: '#25193a', alpha: 0.62}
+  rule-dark: {color: '#fff7f0', alpha: 0.2}
+  rule-light: {color: '#25193a', alpha: 0.18}
+  moon: '#fff7f0'
+  moon-shade: '#51455e'
+
+scales:
+  backdrop: {0: '#ffc08a', 1: '#f59aa0', 2: '#a995dc'}
+
+night:
+  theme: ink-dawn-night
+  dim: 0

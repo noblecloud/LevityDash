@@ -9,7 +9,7 @@
 # Render: render_dashboard.py OUT.png --levity src/LevityDash/resources/example-config/templates/dashboards/InkWidgets.levity
 #           --scenario docs/design-references/showcase/scenarios/inkwidgets.yaml --size 2880x1800 --freeze-time 2026-06-21T09:20:00
 theme: ink
-background: $background
+night: true
 items:
 - type: group
   name: board
@@ -24,7 +24,7 @@ items:
       tone: dark
     geometry:
       x: 1.944%
-      y: 6.222%
+      y: 6.0%
       width: 11.528%
       height: 18.444%
   - type: text
@@ -34,10 +34,10 @@ items:
     color: $text
     alignment: CenterLeft
     geometry:
-      x: 1.944%
-      y: 25.0%
+      x: 2.5%
+      y: 25.333%
       width: 11.528%
-      height: 1.222%
+      height: 1.056%
     matchingGroup:
       group: global.gallery
       matchAll: true
@@ -49,7 +49,7 @@ items:
       tone: light
     geometry:
       x: 14.028%
-      y: 6.222%
+      y: 6.0%
       width: 11.528%
       height: 18.444%
   - type: text
@@ -59,10 +59,10 @@ items:
     color: $text
     alignment: CenterLeft
     geometry:
-      x: 14.028%
-      y: 25.0%
+      x: 14.583%
+      y: 25.333%
       width: 11.528%
-      height: 1.222%
+      height: 1.056%
     matchingGroup:
       group: global.gallery
       matchAll: true
@@ -74,7 +74,7 @@ items:
       tone: dark
     geometry:
       x: 26.111%
-      y: 6.222%
+      y: 6.0%
       width: 11.528%
       height: 18.444%
   - type: text
@@ -84,10 +84,10 @@ items:
     color: $text
     alignment: CenterLeft
     geometry:
-      x: 26.111%
-      y: 25.0%
+      x: 26.667%
+      y: 25.333%
       width: 11.528%
-      height: 1.222%
+      height: 1.056%
     matchingGroup:
       group: global.gallery
       matchAll: true
@@ -105,7 +105,7 @@ items:
       row2_key: environment.humidity.humidity
     geometry:
       x: 38.194%
-      y: 6.222%
+      y: 6.0%
       width: 11.528%
       height: 18.444%
   - type: text
@@ -115,10 +115,10 @@ items:
     color: $text
     alignment: CenterLeft
     geometry:
-      x: 38.194%
-      y: 25.0%
+      x: 38.75%
+      y: 25.333%
       width: 11.528%
-      height: 1.222%
+      height: 1.056%
     matchingGroup:
       group: global.gallery
       matchAll: true
@@ -128,9 +128,10 @@ items:
     name: ink-ring5
     props:
       tone: dark
+      row_format: show_unit=False, precision=0
     geometry:
       x: 50.278%
-      y: 6.222%
+      y: 6.0%
       width: 11.528%
       height: 18.444%
   - type: text
@@ -140,10 +141,10 @@ items:
     color: $text
     alignment: CenterLeft
     geometry:
-      x: 50.278%
-      y: 25.0%
+      x: 50.833%
+      y: 25.333%
       width: 11.528%
-      height: 1.222%
+      height: 1.056%
     matchingGroup:
       group: global.gallery
       matchAll: true
@@ -157,7 +158,6 @@ items:
       key: environment.soil.moisture.3-9cm
       lo: 0
       hi: 50
-      step: 0.8333333333333334
       hint: 000%
       unit: Inline
       row_label: Surface
@@ -166,7 +166,7 @@ items:
       row2_key: environment.soil.temperature.18cm
     geometry:
       x: 62.361%
-      y: 6.222%
+      y: 6.0%
       width: 11.528%
       height: 18.444%
   - type: text
@@ -176,10 +176,10 @@ items:
     color: $text
     alignment: CenterLeft
     geometry:
-      x: 62.361%
-      y: 25.0%
+      x: 62.917%
+      y: 25.333%
       width: 11.528%
-      height: 1.222%
+      height: 1.056%
     matchingGroup:
       group: global.gallery
       matchAll: true
@@ -199,13 +199,13 @@ items:
       row2_label: This month
       row2_key: home.energy.month
       row_unit: Hidden
+      row_format: show_unit=False, precision=0
       spark: home.energy.kw
-      kind: bar
+      kind: bars
       offset: -24
-      lookback: 48
     geometry:
       x: 74.444%
-      y: 6.222%
+      y: 6.0%
       width: 11.528%
       height: 18.444%
   - type: text
@@ -215,10 +215,10 @@ items:
     color: $text
     alignment: CenterLeft
     geometry:
-      x: 74.444%
-      y: 25.0%
+      x: 75.0%
+      y: 25.333%
       width: 11.528%
-      height: 1.222%
+      height: 1.056%
     matchingGroup:
       group: global.gallery
       matchAll: true
@@ -236,9 +236,10 @@ items:
       row_key: home.water.litres
       row2_label: Of
       row2_key: home.water.budget
+      row_format: show_unit=False, precision=0
     geometry:
       x: 86.528%
-      y: 6.222%
+      y: 6.0%
       width: 11.528%
       height: 18.444%
   - type: text
@@ -248,10 +249,10 @@ items:
     color: $text
     alignment: CenterLeft
     geometry:
-      x: 86.528%
-      y: 25.0%
+      x: 87.083%
+      y: 25.333%
       width: 11.528%
-      height: 1.222%
+      height: 1.056%
     matchingGroup:
       group: global.gallery
       matchAll: true
@@ -263,7 +264,7 @@ items:
       tone: dark
     geometry:
       x: 1.944%
-      y: 28.889%
+      y: 29.778%
       width: 47.778%
       height: 18.444%
   - type: text
@@ -273,10 +274,10 @@ items:
     color: $text
     alignment: CenterLeft
     geometry:
-      x: 1.944%
-      y: 47.667%
+      x: 2.5%
+      y: 49.111%
       width: 47.778%
-      height: 1.222%
+      height: 1.056%
     matchingGroup:
       group: global.gallery
       matchAll: true
@@ -295,7 +296,7 @@ items:
       item4: Dinner at 7
     geometry:
       x: 50.278%
-      y: 28.889%
+      y: 29.778%
       width: 11.528%
       height: 18.444%
   - type: text
@@ -305,10 +306,10 @@ items:
     color: $text
     alignment: CenterLeft
     geometry:
-      x: 50.278%
-      y: 47.667%
+      x: 50.833%
+      y: 49.111%
       width: 11.528%
-      height: 1.222%
+      height: 1.056%
     matchingGroup:
       group: global.gallery
       matchAll: true
@@ -327,7 +328,7 @@ items:
       item4: Hoover
     geometry:
       x: 62.361%
-      y: 28.889%
+      y: 29.778%
       width: 11.528%
       height: 18.444%
   - type: text
@@ -337,10 +338,10 @@ items:
     color: $text
     alignment: CenterLeft
     geometry:
-      x: 62.361%
-      y: 47.667%
+      x: 62.917%
+      y: 49.111%
       width: 11.528%
-      height: 1.222%
+      height: 1.056%
     matchingGroup:
       group: global.gallery
       matchAll: true
@@ -360,7 +361,7 @@ items:
       row2_key: environment.clouds.cover.low
     geometry:
       x: 74.444%
-      y: 28.889%
+      y: 29.778%
       width: 11.528%
       height: 18.444%
   - type: text
@@ -370,10 +371,10 @@ items:
     color: $text
     alignment: CenterLeft
     geometry:
-      x: 74.444%
-      y: 47.667%
+      x: 75.0%
+      y: 49.111%
       width: 11.528%
-      height: 1.222%
+      height: 1.056%
     matchingGroup:
       group: global.gallery
       matchAll: true
@@ -392,11 +393,11 @@ items:
       row_key: at(environment.pressure.pressure, -24h)
       row2_label: Tomorrow
       row2_key: at(environment.pressure.pressure, 24h)
-      row_unit: Hidden
+      row_format: show_unit=False, precision=2, digit_budget=7, leading_zero=True, trailing_zeros=precision, true_zero=False
       spark: environment.pressure.pressure
     geometry:
       x: 86.528%
-      y: 28.889%
+      y: 29.778%
       width: 11.528%
       height: 18.444%
   - type: text
@@ -406,10 +407,10 @@ items:
     color: $text
     alignment: CenterLeft
     geometry:
-      x: 86.528%
-      y: 47.667%
+      x: 87.083%
+      y: 49.111%
       width: 11.528%
-      height: 1.222%
+      height: 1.056%
     matchingGroup:
       group: global.gallery
       matchAll: true
@@ -421,7 +422,7 @@ items:
       tone: dark
     geometry:
       x: 1.944%
-      y: 51.556%
+      y: 53.556%
       width: 23.611%
       height: 8.778%
   - type: text
@@ -431,10 +432,10 @@ items:
     color: $text
     alignment: CenterLeft
     geometry:
-      x: 1.944%
-      y: 60.667%
+      x: 2.5%
+      y: 63.222%
       width: 23.611%
-      height: 1.222%
+      height: 1.056%
     matchingGroup:
       group: global.gallery
       matchAll: true
@@ -446,7 +447,7 @@ items:
       tone: light
     geometry:
       x: 26.111%
-      y: 51.556%
+      y: 53.556%
       width: 23.611%
       height: 8.778%
   - type: text
@@ -456,10 +457,10 @@ items:
     color: $text
     alignment: CenterLeft
     geometry:
-      x: 26.111%
-      y: 60.667%
+      x: 26.667%
+      y: 63.222%
       width: 23.611%
-      height: 1.222%
+      height: 1.056%
     matchingGroup:
       group: global.gallery
       matchAll: true
@@ -472,14 +473,13 @@ items:
       key: home.drive.minutes
       caption: drive home, minutes
       hint: '00'
-      unit: Hidden
+      format: show_unit=False, precision=0
       spark: home.drive.minutes
       hours: 12
       offset: -12
-      lookback: 24
     geometry:
       x: 50.278%
-      y: 51.556%
+      y: 53.556%
       width: 23.611%
       height: 8.778%
   - type: text
@@ -489,10 +489,10 @@ items:
     color: $text
     alignment: CenterLeft
     geometry:
-      x: 50.278%
-      y: 60.667%
+      x: 50.833%
+      y: 63.222%
       width: 23.611%
-      height: 1.222%
+      height: 1.056%
     matchingGroup:
       group: global.gallery
       matchAll: true
@@ -505,13 +505,12 @@ items:
       key: home.internet.mbps
       caption: Mbps down
       hint: '000'
-      unit: Hidden
+      format: show_unit=False, precision=0
       spark: home.internet.mbps
       offset: -24
-      lookback: 48
     geometry:
       x: 74.444%
-      y: 51.556%
+      y: 53.556%
       width: 23.611%
       height: 8.778%
   - type: text
@@ -521,10 +520,10 @@ items:
     color: $text
     alignment: CenterLeft
     geometry:
-      x: 74.444%
-      y: 60.667%
+      x: 75.0%
+      y: 63.222%
       width: 23.611%
-      height: 1.222%
+      height: 1.056%
     matchingGroup:
       group: global.gallery
       matchAll: true
@@ -542,10 +541,10 @@ items:
       spark: home.sleep.hours
       hours: 168
       offset: -168
-      lookback: 336
+      bars: 7
     geometry:
       x: 1.944%
-      y: 64.556%
+      y: 67.667%
       width: 23.611%
       height: 8.778%
   - type: text
@@ -555,10 +554,10 @@ items:
     color: $text
     alignment: CenterLeft
     geometry:
-      x: 1.944%
-      y: 73.667%
+      x: 2.5%
+      y: 77.333%
       width: 23.611%
-      height: 1.222%
+      height: 1.056%
     matchingGroup:
       group: global.gallery
       matchAll: true
@@ -571,12 +570,12 @@ items:
       key: home.parcels.count
       caption: parcels on the way
       hint: '0'
-      unit: Hidden
+      format: show_unit=False, precision=0
       spark: home.parcels.count
       hours: 24
     geometry:
       x: 26.111%
-      y: 64.556%
+      y: 67.667%
       width: 23.611%
       height: 8.778%
   - type: text
@@ -586,10 +585,10 @@ items:
     color: $text
     alignment: CenterLeft
     geometry:
-      x: 26.111%
-      y: 73.667%
+      x: 26.667%
+      y: 77.333%
       width: 23.611%
-      height: 1.222%
+      height: 1.056%
     matchingGroup:
       group: global.gallery
       matchAll: true
@@ -607,7 +606,7 @@ items:
       hours: 12
     geometry:
       x: 50.278%
-      y: 64.556%
+      y: 67.667%
       width: 23.611%
       height: 8.778%
   - type: text
@@ -617,10 +616,10 @@ items:
     color: $text
     alignment: CenterLeft
     geometry:
-      x: 50.278%
-      y: 73.667%
+      x: 50.833%
+      y: 77.333%
       width: 23.611%
-      height: 1.222%
+      height: 1.056%
     matchingGroup:
       group: global.gallery
       matchAll: true
@@ -635,7 +634,7 @@ items:
       hours: 48
     geometry:
       x: 74.444%
-      y: 64.556%
+      y: 67.667%
       width: 23.611%
       height: 8.778%
   - type: text
@@ -645,10 +644,10 @@ items:
     color: $text
     alignment: CenterLeft
     geometry:
-      x: 74.444%
-      y: 73.667%
+      x: 75.0%
+      y: 77.333%
       width: 23.611%
-      height: 1.222%
+      height: 1.056%
     matchingGroup:
       group: global.gallery
       matchAll: true
@@ -665,7 +664,7 @@ items:
       spark: environment.wind.speed.speed
     geometry:
       x: 1.944%
-      y: 77.556%
+      y: 81.778%
       width: 11.528%
       height: 8.778%
   - type: text
@@ -675,10 +674,10 @@ items:
     color: $text
     alignment: CenterLeft
     geometry:
-      x: 1.944%
-      y: 86.667%
+      x: 2.5%
+      y: 91.444%
       width: 11.528%
-      height: 1.222%
+      height: 1.056%
     matchingGroup:
       group: global.gallery
       matchAll: true
@@ -696,7 +695,7 @@ items:
       spark: environment.pressure.pressure
     geometry:
       x: 14.028%
-      y: 77.556%
+      y: 81.778%
       width: 11.528%
       height: 8.778%
   - type: text
@@ -706,10 +705,10 @@ items:
     color: $text
     alignment: CenterLeft
     geometry:
-      x: 14.028%
-      y: 86.667%
+      x: 14.583%
+      y: 91.444%
       width: 11.528%
-      height: 1.222%
+      height: 1.056%
     matchingGroup:
       group: global.gallery
       matchAll: true
@@ -724,7 +723,7 @@ items:
       row_key: indoor.humidity.humidity#bedroom
     geometry:
       x: 26.111%
-      y: 77.556%
+      y: 81.778%
       width: 11.528%
       height: 8.778%
   - type: text
@@ -734,10 +733,10 @@ items:
     color: $text
     alignment: CenterLeft
     geometry:
-      x: 26.111%
-      y: 86.667%
+      x: 26.667%
+      y: 91.444%
       width: 11.528%
-      height: 1.222%
+      height: 1.056%
     matchingGroup:
       group: global.gallery
       matchAll: true
@@ -757,7 +756,7 @@ items:
       - 84
     geometry:
       x: 38.194%
-      y: 77.556%
+      y: 81.778%
       width: 11.528%
       height: 8.778%
   - type: text
@@ -767,10 +766,10 @@ items:
     color: $text
     alignment: CenterLeft
     geometry:
-      x: 38.194%
-      y: 86.667%
+      x: 38.75%
+      y: 91.444%
       width: 11.528%
-      height: 1.222%
+      height: 1.056%
     matchingGroup:
       group: global.gallery
       matchAll: true
@@ -785,7 +784,7 @@ items:
       'on': true
     geometry:
       x: 50.278%
-      y: 77.556%
+      y: 81.778%
       width: 5.486%
       height: 8.778%
   - type: text
@@ -795,10 +794,10 @@ items:
     color: $text
     alignment: CenterLeft
     geometry:
-      x: 50.278%
-      y: 86.667%
+      x: 50.833%
+      y: 91.444%
       width: 5.486%
-      height: 1.222%
+      height: 1.056%
     matchingGroup:
       group: global.gallery
       matchAll: true
@@ -812,7 +811,7 @@ items:
       caption: dryer
     geometry:
       x: 56.319%
-      y: 77.556%
+      y: 81.778%
       width: 5.486%
       height: 8.778%
   - type: text
@@ -822,10 +821,10 @@ items:
     color: $text
     alignment: CenterLeft
     geometry:
-      x: 56.319%
-      y: 86.667%
+      x: 56.875%
+      y: 91.444%
       width: 5.486%
-      height: 1.222%
+      height: 1.056%
     matchingGroup:
       group: global.gallery
       matchAll: true
@@ -836,10 +835,10 @@ items:
     props:
       tone: dark
       key: indoor.battery.battery#bedroom
-      caption: bed cells
+      caption: battery
     geometry:
       x: 62.361%
-      y: 77.556%
+      y: 81.778%
       width: 5.486%
       height: 8.778%
   - type: text
@@ -849,10 +848,10 @@ items:
     color: $text
     alignment: CenterLeft
     geometry:
-      x: 62.361%
-      y: 86.667%
+      x: 62.917%
+      y: 91.444%
       width: 5.486%
-      height: 1.222%
+      height: 1.056%
     matchingGroup:
       group: global.gallery
       matchAll: true
@@ -868,7 +867,7 @@ items:
       unit: Hidden
     geometry:
       x: 68.403%
-      y: 77.556%
+      y: 81.778%
       width: 5.486%
       height: 8.778%
   - type: text
@@ -878,10 +877,10 @@ items:
     color: $text
     alignment: CenterLeft
     geometry:
-      x: 68.403%
-      y: 86.667%
+      x: 68.958%
+      y: 91.444%
       width: 5.486%
-      height: 1.222%
+      height: 1.056%
     matchingGroup:
       group: global.gallery
       matchAll: true
@@ -894,7 +893,7 @@ items:
       caption: the moon
     geometry:
       x: 74.444%
-      y: 77.556%
+      y: 81.778%
       width: 5.486%
       height: 8.778%
   - type: text
@@ -904,10 +903,10 @@ items:
     color: $text
     alignment: CenterLeft
     geometry:
-      x: 74.444%
-      y: 86.667%
+      x: 75.0%
+      y: 91.444%
       width: 5.486%
-      height: 1.222%
+      height: 1.056%
     matchingGroup:
       group: global.gallery
       matchAll: true
@@ -922,7 +921,7 @@ items:
       'on': true
     geometry:
       x: 80.486%
-      y: 77.556%
+      y: 81.778%
       width: 5.486%
       height: 8.778%
   - type: text
@@ -932,10 +931,10 @@ items:
     color: $text
     alignment: CenterLeft
     geometry:
-      x: 80.486%
-      y: 86.667%
+      x: 81.042%
+      y: 91.444%
       width: 5.486%
-      height: 1.222%
+      height: 1.056%
     matchingGroup:
       group: global.gallery
       matchAll: true
@@ -949,7 +948,7 @@ items:
       caption: outside
     geometry:
       x: 86.528%
-      y: 77.556%
+      y: 81.778%
       width: 5.486%
       height: 8.778%
   - type: text
@@ -959,10 +958,10 @@ items:
     color: $text
     alignment: CenterLeft
     geometry:
-      x: 86.528%
-      y: 86.667%
+      x: 87.083%
+      y: 91.444%
       width: 5.486%
-      height: 1.222%
+      height: 1.056%
     matchingGroup:
       group: global.gallery
       matchAll: true
@@ -976,14 +975,12 @@ items:
       caption: fridge
       lo: 30
       hi: 50
-      step: 0.3333333333333333
-      segments: 60
       hint: 00.0°
       precision: 1
       unit: Hidden
     geometry:
       x: 92.569%
-      y: 77.556%
+      y: 81.778%
       width: 5.486%
       height: 8.778%
   - type: text
@@ -993,10 +990,10 @@ items:
     color: $text
     alignment: CenterLeft
     geometry:
-      x: 92.569%
-      y: 86.667%
+      x: 93.125%
+      y: 91.444%
       width: 5.486%
-      height: 1.222%
+      height: 1.056%
     matchingGroup:
       group: global.gallery
       matchAll: true

@@ -1,0 +1,40 @@
+# Ink, Lilac: lilac, aubergine and a peach mark. The day side; a dashboard with `night: true` turns to the other half after dark.
+# Written by docs/design-references/showcase/inkthemes.py; edit that and run build.py.
+name: ink-lilac
+variant: {of: ink, title: Lilac}
+mode: light
+extends: ink
+
+colors:
+  background: '#baa8ee'
+  surface: '#f9f5ff'
+  sunk: '#ece7f3'
+  text: '#22133f'
+  muted: '#403162'
+  faint: '#4a3a6c'
+  rule: '#dbd5e4'
+  accent: '#6c36e2'
+  accent-text: '#6c36e2'
+  on-accent: '#22133f'
+  good: '#22133f'
+  warn: '#6c36e2'
+  bad: '#6c36e2'
+  info: '#22133f'
+  series-1: '#6c36e2'
+  icon: '#786d8c'
+  tile-dark: '#22133f'
+  tile-light: '#f9f5ff'
+  ink-dark: '#f9f5ff'
+  ink-light: '#22133f'
+  accent-dark: '#ff9a6b'
+  accent-light: '#6c36e2'
+  cap-dark: {color: '#f9f5ff', alpha: 0.62}
+  cap-light: {color: '#22133f', alpha: 0.62}
+  rule-dark: {color: '#f9f5ff', alpha: 0.2}
+  rule-light: {color: '#22133f', alpha: 0.18}
+  moon: '#f9f5ff'
+  moon-shade: '#4d4065'
+
+night:
+  theme: ink-lilac-night
+  dim: 0

@@ -169,7 +169,7 @@ Example dashboards: `docs/design-references/grid-areas.levity` (named areas), th
 | Setting | Meaning |
 | --- | --- |
 | `to` | The `name` of the sibling. `align-to: temp` alone centres the item on it both ways. |
-| `x` | The point on the sibling: `left`, `center` or `right`. |
+| `x` | The point on the sibling: `left`, `center` or `right`, or `ink-left` / `ink-right`: the side of the text it draws, not of its box, so an `AM` keeps its distance from `1:00` and from `10:00`. |
 | `y` | The point on the sibling: `top`, `center` or `bottom`, or `ink-top` / `ink-bottom`: the edge of the text the sibling draws (its letters plus a goo's reach), not its box, or `baseline`: the line its letters stand on (a descender does not count; `self-y: baseline` uses this item's own). With the ink points `to` may name an item anywhere in the same dashboard branch, not only a sibling: `{to: time, y: ink-top}` puts a moon's top on the clock digits' top from a column beside them. |
 | `self-x`, `self-y` | The point on this item. Default: the same word as `x` and `y`, so `x: right` lines the right edges up, and `x: right, self-x: left` puts the item beside the sibling. |
 | `offset` | `{x, y}` lengths added last; positive is right and down. |

@@ -1759,7 +1759,7 @@ class Panel(_Panel, Stateful, tag='group'):
 	@alignTo.setter
 	def alignTo(self, value: Optional[Anchor]):
 		self._alignTo = value
-		if value is not None and value.y in INK_POINTS:
+		if value is not None and (value.y in INK_POINTS or value.x in INK_POINTS):
 			Panel._farAligned.add(self)  # its target's text may change shape without its box moving
 		if value is not None and (parent := self.parentItem()) is not None:
 			parent._alignChildren = True
@@ -1864,6 +1864,10 @@ class Panel(_Panel, Stateful, tag='group'):
 			ink = parent.mapRectFromScene(ink)
 			box.setTop(ink.top())
 			box.setBottom(ink.bottom())
+		if anchor.x in INK_POINTS and (ink := target.inkSceneRect()) is not None:
+			ink = parent.mapRectFromScene(ink)
+			box.setLeft(ink.left())
+			box.setRight(ink.right())
 		mine = parent.mapRectFromItem(self, self.rect())
 		try:
 			offset = (self._alignLength(anchor.offset_x, False), self._alignLength(anchor.offset_y, True))

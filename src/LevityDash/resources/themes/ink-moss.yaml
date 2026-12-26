@@ -1,5 +1,5 @@
-# Ink, olive ground, a leaf-green accent. A colour variant is a theme that extends `ink` and changes only the ground and the one accent: the tiles stay
-# ink and paper. To add one, copy this file, rename it `ink-<name>` and change the colours below.
+# Ink, Moss: olive and leaf green. The day side; a dashboard with `night: true` turns to the other half after dark.
+# Written by docs/design-references/showcase/inkthemes.py; edit that and run build.py.
 name: ink-moss
 variant: {of: ink, title: Moss}
 mode: light
@@ -7,9 +7,34 @@ extends: ink
 
 colors:
   background: '#a2a58f'
+  surface: '#f4f2ed'
+  sunk: '#e6e4e0'
+  text: '#111110'
+  muted: '#2e2f29'
+  faint: '#373731'
+  rule: '#d4d2ce'
   accent: '#1f9d4c'
-  accent-text: '#17773a'
+  accent-text: '#1f9d4c'
+  on-accent: '#111110'
+  good: '#111110'
   warn: '#1f9d4c'
   bad: '#1f9d4c'
+  info: '#111110'
   series-1: '#1f9d4c'
+  icon: '#6c6b68'
+  tile-dark: '#111110'
+  tile-light: '#f4f2ed'
+  ink-dark: '#f4f2ed'
+  ink-light: '#111110'
+  accent-dark: '#3fbf6d'
+  accent-light: '#1f9d4c'
+  cap-dark: {color: '#f4f2ed', alpha: 0.62}
+  cap-light: {color: '#111110', alpha: 0.62}
+  rule-dark: {color: '#f4f2ed', alpha: 0.2}
+  rule-light: {color: '#111110', alpha: 0.18}
+  moon: '#f4f2ed'
+  moon-shade: '#3e3e3c'
 
+night:
+  theme: ink-moss-night
+  dim: 0

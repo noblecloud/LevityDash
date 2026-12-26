@@ -1,0 +1,40 @@
+# Ink, Sand: warm sand and burnt orange. After dark.
+# Written by docs/design-references/showcase/inkthemes.py; edit that and run build.py.
+name: ink-sand-night
+variant: {of: ink, title: Sand}
+mode: dark
+extends: ink
+
+colors:
+  background: '#2b2620'
+  surface: '#453d32'
+  sunk: '#423a30'
+  text: '#f3ecdf'
+  muted: '#cbc4b9'
+  faint: '#b7b1a6'
+  rule: '#5d564a'
+  accent: '#f0683c'
+  accent-text: '#f0683c'
+  on-accent: '#12100d'
+  good: '#f3ecdf'
+  warn: '#f0683c'
+  bad: '#f0683c'
+  info: '#f3ecdf'
+  series-1: '#f0683c'
+  icon: '#ada69a'
+  tile-dark: '#12100d'
+  tile-light: '#453d32'
+  ink-dark: '#f3ecdf'
+  ink-light: '#f3ecdf'
+  accent-dark: '#f0683c'
+  accent-light: '#f0683c'
+  cap-dark: {color: '#f3ecdf', alpha: 0.62}
+  cap-light: {color: '#f3ecdf', alpha: 0.62}
+  rule-dark: {color: '#f3ecdf', alpha: 0.2}
+  rule-light: {color: '#f3ecdf', alpha: 0.18}
+  moon: '#f3ecdf'
+  moon-shade: '#3f3c37'
+
+night:
+  theme: ink-sand-night
+  dim: 0

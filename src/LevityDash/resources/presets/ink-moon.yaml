@@ -1,15 +1,15 @@
-# The moon as it is tonight, in a round tile that is always ink: the lit face is paper.
+# The moon as it is tonight, drawn in dots, in a round tile that is always ink.
 # Written by docs/design-references/showcase/inkkit.py; edit that and run build.py. Tile of 1 by 1 cells; the
 # size is only a shape: an instance takes whatever `geometry` it is given. Needs the `ink` theme (the tile-, ink-, cap- and rule- tokens).
-doc: 'The moon as it is tonight, in a round tile that is always ink: the lit face is paper'
+doc: The moon as it is tonight, drawn in dots, in a round tile that is always ink
 props:
   tone:
     default: dark
     doc: 'The side of the tile: dark (ink fill, paper drawing) or light (paper fill, ink drawing)'
     type: text
   accent:
-    default: $accent
-    doc: The one red-orange mark of the tile (now, or look here)
+    default: $accent-${tone}
+    doc: The one coloured mark of the tile (now, or look here)
     type: color
   caption:
     default: the moon
@@ -24,15 +24,18 @@ template:
     fill: $tile-dark
     corners: round
   items:
-  - type: moon
-    glow: false
-    interval:
-      minutes: 20
+  - type: marks
+    style: moon
+    color: $ink-dark
+    accent: $accent
+    track: $rule-dark
+    weight: 1.3px
+    animate: true
     geometry:
-      x: 26.0%
-      y: 10.0%
-      width: 48.0%
-      height: 48.0%
+      x: 24.0%
+      y: 12.0%
+      width: 52.0%
+      height: 52.0%
   - type: text
     text: $caption
     font: $display

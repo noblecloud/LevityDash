@@ -167,6 +167,9 @@ class SlabWall(Panel, tag='slab-wall'):
 		#: Each slab's lit marks as last painted; a slab that is missing is painted for the next picture.
 		self._lights: dict[SlabPanel, tuple[QImage, int, int]] = {}
 		self._lightScale = 0.0
+		self._masks: dict[tuple, QImage] = {}
+		#: Instruments whose ink waits for the next picture, so a minute costs one repaint and not two.
+		self._inkDue: WeakSet = WeakSet()
 		self._nextTurn = QTimer(singleShot=True, interval=0)
 		self._nextTurn.timeout.connect(self._nextLight)
 		self._groundKey = None
@@ -229,6 +232,15 @@ class SlabWall(Panel, tag='slab-wall'):
 		if self.__dict__.get('_glass') is not None and not self._settle.isActive():
 			self._settle.start()
 
+	def inkChanged(self, item: Instrument):
+		"""An instrument's unlit marks are out of date. They are painted when the glass for the same change is ready."""
+		self._inkDue.add(item)
+
+	def _paintInk(self):
+		due, self._inkDue = list(self._inkDue), WeakSet()
+		for item in due:
+			item.update()
+
 	@property
 	def pending(self) -> bool:
 		"""True while a newer picture is on its way."""
@@ -274,18 +286,37 @@ class SlabWall(Panel, tag='slab-wall'):
 			painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
 			painter.translate(-x, -y)
 			painter.scale(scale, scale)
-			face = QPainterPath()
-			radius = min(item.radius * self.unit, box.width() / 2, box.height() / 2)
-			face.addRoundedRect(box, radius, radius)
-			painter.setClipPath(face)
 			for instrument in self._instruments(item):
 				painter.save()
 				painter.setTransform(instrument.itemTransform(self)[0], True)
 				instrument.drawLight(painter)
 				painter.restore()
+			# cut to the face afterwards: a round clip makes every stroke several times dearer
+			painter.resetTransform()
+			painter.setCompositionMode(QPainter.CompositionMode.CompositionMode_DestinationIn)
+			radius = min(item.radius * self.unit, box.width() / 2, box.height() / 2)
+			painter.drawImage(0, 0, self._mask(image.width(), image.height(), box.translated(-x / scale, -y / scale), radius, scale))
 		finally:
 			painter.end()
 		return image, x, y
+
+	def _mask(self, width: int, height: int, box: QRectF, radius: float, scale: float) -> QImage:
+		"""The slab's face as a stencil. Kept: a slab rarely changes its shape."""
+		key = width, height, box.getRect(), radius, scale
+		if key not in self._masks:
+			if len(self._masks) > 64:
+				self._masks.clear()
+			mask = QImage(width, height, QImage.Format.Format_ARGB32_Premultiplied)
+			mask.fill(Qt.GlobalColor.transparent)
+			painter = QPainter(mask)
+			painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+			painter.scale(scale, scale)
+			face = QPainterPath()
+			face.addRoundedRect(box, radius, radius)
+			painter.fillPath(face, Qt.GlobalColor.white)
+			painter.end()
+			self._masks[key] = mask
+		return self._masks[key]
 
 	def _draw(self):
 		"""Start a picture. The marks are painted here on the GUI thread, one slab per turn of the event loop so that a
@@ -295,6 +326,7 @@ class SlabWall(Panel, tag='slab-wall'):
 			return
 		width, height = self.rect().width(), self.rect().height()
 		if width < 8 or height < 8 or not self._slabItems() or self.scene() is None:
+			self._paintInk()
 			return
 		views = self.scene().views()
 		scale = (views[0].devicePixelRatioF() if views else 1.0) * self._quality * self.pictureScale
@@ -373,6 +405,7 @@ class SlabWall(Panel, tag='slab-wall'):
 
 	def _show(self, picture, key, seconds):
 		self._busy = False
+		self._paintInk()
 		if picture is not None:
 			h, w = picture.shape[:2]
 			image = QImage(picture.data, w, h, w * 4, QImage.Format.Format_RGBA8888).convertToFormat(QImage.Format.Format_RGB32)

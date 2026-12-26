@@ -1,0 +1,40 @@
+# Ink, Lilac: lilac, aubergine and a peach mark. After dark.
+# Written by docs/design-references/showcase/inkthemes.py; edit that and run build.py.
+name: ink-lilac-night
+variant: {of: ink, title: Lilac}
+mode: dark
+extends: ink
+
+colors:
+  background: '#271650'
+  surface: '#422a7c'
+  sunk: '#3f2877'
+  text: '#f0e9ff'
+  muted: '#c8bfdc'
+  faint: '#b4aaca'
+  rule: '#5a458e'
+  accent: '#ff9a6b'
+  accent-text: '#ff9a6b'
+  on-accent: '#0f0822'
+  good: '#f0e9ff'
+  warn: '#ff9a6b'
+  bad: '#ff9a6b'
+  info: '#f0e9ff'
+  series-1: '#ff9a6b'
+  icon: '#aa9dcb'
+  tile-dark: '#0f0822'
+  tile-light: '#422a7c'
+  ink-dark: '#f0e9ff'
+  ink-light: '#f0e9ff'
+  accent-dark: '#ff9a6b'
+  accent-light: '#ff9a6b'
+  cap-dark: {color: '#f0e9ff', alpha: 0.62}
+  cap-light: {color: '#f0e9ff', alpha: 0.62}
+  rule-dark: {color: '#f0e9ff', alpha: 0.2}
+  rule-light: {color: '#f0e9ff', alpha: 0.18}
+  moon: '#f0e9ff'
+  moon-shade: '#3c354e'
+
+night:
+  theme: ink-lilac-night
+  dim: 0

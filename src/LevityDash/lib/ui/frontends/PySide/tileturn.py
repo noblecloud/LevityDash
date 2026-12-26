@@ -19,7 +19,7 @@ from LevityDash.lib.ui.shadows import stackImage
 __all__ = ['TileTurn', 'STYLES', 'DIRECTIONS', 'SECONDS']
 
 # How long each style takes unless the dashboard says so.
-SECONDS = {'fade': 0.3, 'slide': 0.55, 'spring': 1.15, 'flap': 0.7, 'pages': 1.1, 'coin': 1.1, 'cube': 1.0, 'deck': 1.0}
+SECONDS = {'fade': 0.3, 'slide': 0.55, 'spring': 0.8, 'flap': 0.6, 'pages': 1.0, 'coin': 0.85, 'cube': 0.8, 'deck': 0.75}
 STYLES = tuple(SECONDS)
 DIRECTIONS = ('up', 'down', 'left', 'right')
 # These stay inside the tile's own rectangle, like a window onto a strip. The rest lean out of it a little.
@@ -165,13 +165,11 @@ class TileTurn(QGraphicsItem):
 		self._draw(painter, self.new, self._shift(self.sign * way * (p - 1)))
 
 	def _spring(self, painter: QPainter, t: float) -> None:
-		"""The strip crouches back, lets go, runs past its stop and swings to rest. A tile stretches with its speed."""
+		"""The strip is let go, runs fast and settles, at most a touch past its stop. The tiles keep their shape."""
 		way = self.along * (1 + GAP)
-		p, speed = motion.spring(t, self.bounce), motion.springSpeed(t, self.bounce)
-		stretch = min(0.16, abs(speed) * 0.022) * (0.4 + 1.2 * self.bounce)
-		shape = self._scale(1 + stretch, 1 - stretch * 0.6)
-		self._draw(painter, self.old, shape * self._shift(self.sign * way * p))
-		self._draw(painter, self.new, shape * self._shift(self.sign * way * (p - 1)))
+		p = motion.spring(t, self.bounce)
+		self._draw(painter, self.old, self._shift(self.sign * way * p))
+		self._draw(painter, self.new, self._shift(self.sign * way * (p - 1)))
 
 	def _flap(self, painter: QPainter, t: float) -> None:
 		"""A split-flap board: the half on the far side folds over the middle and lands as the new tile's near half."""
@@ -240,9 +238,9 @@ class TileTurn(QGraphicsItem):
 		return QPolygonF([QPointF(x, -self.sign * y) if self.vertical else QPointF(-self.sign * y, x) for x, y in corners])
 
 	def _coin(self, painter: QPainter, t: float) -> None:
-		"""The tile spins about its middle and rocks to rest with the other side up."""
+		"""The tile spins about its middle and comes to rest with the other side up."""
 		angle = 180 * motion.spring(t, self.bounce * 0.7)
-		size = 1 - 0.1 * sin(pi * clamp(angle / 180))
+		size = 1 - 0.05 * sin(pi * clamp(angle / 180))
 		front = angle < 90
 		lean = angle if front else angle - 180
 		self._draw(painter, self.old if front else self.new, self._scale(size, size) * self._tilt(-self.sign * -lean),
@@ -252,20 +250,20 @@ class TileTurn(QGraphicsItem):
 		"""Two faces of a block that rolls a quarter turn."""
 		angle = 90 * motion.spring(t, self.bounce * 0.6)
 		radius = self.along / 2
-		size = 1 - 0.14 * sin(pi * clamp(angle / 90))
+		size = 1 - 0.08 * sin(pi * clamp(angle / 90))
 		faces = [(self.old, angle), (self.new, angle - 90)]
 		for picture, lean in sorted(faces, key=lambda face: -abs(face[1])):
 			if abs(lean) < 89:
 				self._draw(painter, picture, self._tilt(self.sign * lean, radius) * self._scale(size, size), shade=0.3 * abs(sin(radians(lean))))
 
 	def _deck(self, painter: QPainter, t: float) -> None:
-		"""The top card is thrown off and the one under it springs up to its place."""
+		"""The top card is dealt off and the one under it comes up to its place."""
 		rise = motion.spring(clamp((t - 0.12) / 0.88), self.bounce)
-		size = 0.84 + 0.16 * rise
+		size = 0.92 + 0.08 * rise
 		self._draw(painter, self.new, self._scale(size, size) * self._shift(-self.sign * self.along * 0.05 * (1 - rise)), shade=0.3 * clamp(1 - rise))
 		u = clamp(t / 0.5)
-		gone = u * u * (2.2 * u - 1.2)      # a small pull back first
-		throw = QTransform().rotate(self.sign * (7 if self.vertical else 4) * gone) * self._shift(self.sign * self.along * 0.8 * gone)
+		gone = u * u
+		throw = QTransform().rotate(self.sign * (3 if self.vertical else 2) * gone) * self._shift(self.sign * self.along * 0.8 * gone)
 		self._draw(painter, self.old, throw, opacity=1 - clamp((u - 0.78) / 0.22))
 
 
@@ -294,8 +292,6 @@ class TileMove:
 
 	def rectAt(self, p: float) -> QRectF:
 		a, b = self.start, self.end
-		if p < 0:       # the pull back: a small tile only just, and one that steps down not at all, or it would swell over its neighbours
-			p *= 0.3 if b.width() * b.height() > a.width() * a.height() * 1.01 else 0.0
 		mix = lambda a, b: a + (b - a) * p
 		return QRectF(mix(a.x(), b.x()), mix(a.y(), b.y()), max(1.0, mix(a.width(), b.width())), max(1.0, mix(a.height(), b.height())))
 

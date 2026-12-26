@@ -1,0 +1,40 @@
+# Ink, Pine: bottle green, cream and amber. The day side; a dashboard with `night: true` turns to the other half after dark.
+# Written by docs/design-references/showcase/inkthemes.py; edit that and run build.py.
+name: ink-pine
+variant: {of: ink, title: Pine}
+mode: light
+extends: ink
+
+colors:
+  background: '#1d5b45'
+  surface: '#f4f1e1'
+  sunk: '#e6e5d5'
+  text: '#f4f1e1'
+  muted: '#c9d3c2'
+  faint: '#bccab8'
+  rule: '#d3d4c5'
+  accent: '#f6b62c'
+  accent-text: '#d2571a'
+  on-accent: '#08211a'
+  good: '#08211a'
+  warn: '#d2571a'
+  bad: '#d2571a'
+  info: '#08211a'
+  series-1: '#d2571a'
+  icon: '#66746a'
+  tile-dark: '#08211a'
+  tile-light: '#f4f1e1'
+  ink-dark: '#f4f1e1'
+  ink-light: '#08211a'
+  accent-dark: '#f6b62c'
+  accent-light: '#d2571a'
+  cap-dark: {color: '#f4f1e1', alpha: 0.62}
+  cap-light: {color: '#08211a', alpha: 0.62}
+  rule-dark: {color: '#f4f1e1', alpha: 0.2}
+  rule-light: {color: '#08211a', alpha: 0.18}
+  moon: '#f4f1e1'
+  moon-shade: '#374b42'
+
+night:
+  theme: ink-pine-night
+  dim: 0

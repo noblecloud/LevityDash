@@ -1,0 +1,43 @@
+# Ink, Polar: ice blue to white, aurora after dark. After dark.
+# Written by docs/design-references/showcase/inkthemes.py; edit that and run build.py.
+name: ink-polar-night
+variant: {of: ink, title: Polar}
+mode: dark
+extends: ink
+
+colors:
+  background: '#0c3d4a'
+  surface: '#123647'
+  sunk: '#113444'
+  text: '#e6f6f7'
+  muted: '#bad1d4'
+  faint: '#a5bec3'
+  rule: '#305160'
+  accent: '#5cf0c4'
+  accent-text: '#5cf0c4'
+  on-accent: '#06101c'
+  good: '#e6f6f7'
+  warn: '#5cf0c4'
+  bad: '#5cf0c4'
+  info: '#e6f6f7'
+  series-1: '#5cf0c4'
+  icon: '#91a9b1'
+  tile-dark: '#06101c'
+  tile-light: '#123647'
+  ink-dark: '#e6f6f7'
+  ink-light: '#e6f6f7'
+  accent-dark: '#5cf0c4'
+  accent-light: '#5cf0c4'
+  cap-dark: {color: '#e6f6f7', alpha: 0.62}
+  cap-light: {color: '#e6f6f7', alpha: 0.62}
+  rule-dark: {color: '#e6f6f7', alpha: 0.2}
+  rule-light: {color: '#e6f6f7', alpha: 0.18}
+  moon: '#e6f6f7'
+  moon-shade: '#333e48'
+
+scales:
+  backdrop: {0: '#07172a', 1: '#0c3d4a', 2: '#1f7a62'}
+
+night:
+  theme: ink-polar-night
+  dim: 0

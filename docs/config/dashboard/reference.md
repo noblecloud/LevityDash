@@ -347,10 +347,10 @@ Tag: `switch`  ·  class `Switch`
 | `fade` | `0.3` | Seconds the old child fades out and the new one fades in. `0` swaps at once. |
 | `cycle` | `0.0` | Seconds each matching child stays up before the next takes over. `0` (the default) never rotates. |
 | `cycle-offset` | `None` | Take turns by the clock, this many seconds after each multiple of `cycle`. Give switches with one `cycle` different offsets and they never turn together. |
-| `style` | `'fade'` | How the old child becomes the new one: `fade`, `slide`, `spring` (a slider that overshoots and swings to rest), `flap` (split-flap board), `pages` (a pad flicked through), `coin`, `cube` or `deck`. |
+| `style` | `'fade'` | How the old child becomes the new one: `fade`, `slide`, `spring` (a quick slider that settles without a wobble), `flap` (split-flap board), `pages` (a pad flicked through), `coin`, `cube` or `deck`. |
 | `direction` | `'up'` | Which way the old child leaves: `up`, `down`, `left` or `right`. A fade has none. |
 | `transition` | `None` | Seconds a change takes in any style but `fade`. Each style has its own default; `0` swaps as `fade` does. |
-| `bounce` | `0.5` | How lively a change lands, 0 (stops dead) to 1 (runs a third past its stop and swings a few times). |
+| `bounce` | `0.5` | How far a change runs past its stop before it settles, 0 (not at all) to 1 (a twentieth of the way). It never swings twice. |
 
 #### `type: band`
 Tag: `band`  ·  class `Band`
@@ -364,7 +364,7 @@ Tag: `band`  ·  class `Band`
 | `gap` | `0.0` | Space between items as a share of the band's length: `2%` or `0.02`. |
 | `dwell` | `8.0` | Step mode: seconds each stop lasts. |
 | `transition` | `0.6` | Step mode: seconds one move takes. `0` jumps. |
-| `bounce` | `None` | Step mode: a springy move, 0 to 1. It pulls back, runs past its stop and swings to rest. Leave it out for the plain ease. |
+| `bounce` | `None` | Step mode: a quick, springy move, 0 to 1. It is off at once, runs at most a touch past its stop and settles. Leave it out for the plain ease. |
 | `step` | `1.0` | Step mode: items per move. `page` moves a whole page (`visible` items). |
 | `speed` | `0.25` | Continuous mode: items per second (`0.25` is four seconds an item). `0` stands still. |
 | `fps` | `30.0` | Continuous mode: frames per second. Lower it on a slow machine. |

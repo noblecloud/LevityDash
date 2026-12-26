@@ -26,3 +26,9 @@ def test_right_edge_to_left_edge_and_an_axis_left_out_stays():
 def test_wrong_specs_say_why(spec, words):
 	with pytest.raises(AnchorError, match=words):
 		Anchor.decode(spec)
+
+
+def test_ink_right_is_the_right_side_of_what_the_sibling_draws():
+	spec = Anchor.decode({'to': 'time', 'x': 'ink-right', 'self-x': 'left'})
+	assert place(spec, (10, 0, 40, 20), (8, 8), (0, 3)) == (50, 3)
+	assert spec.encode() == {'to': 'time', 'x': 'ink-right', 'self-x': 'left'}

@@ -218,7 +218,7 @@ def roomsOr(rect):
 	"""The rooms one at a time on a springy vertical slider, or tomorrow's weather on a board with no room sensors."""
 	anyRoom = ' or '.join(f'indoor.humidity.humidity{sfx} > 0%' for _, sfx in ROOMS)
 	slider = inTurn('rooms', (0, 0, BW, BH), [room(name, sfx, rect) for name, sfx in ROOMS],
-	                style='spring', direction='up', bounce=0.7, cycle='12s', **{'cycle-offset': '0s'})
+	                style='spring', direction='up', cycle='12s', **{'cycle-offset': '0s'})
 	return inTurn('roomsOrTomorrow', rect, [{**slider, 'when': anyRoom}, tomorrow(rect)])
 
 

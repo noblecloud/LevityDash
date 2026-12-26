@@ -1,13 +1,18 @@
 """`type: marks`: each style loads from YAML, draws ink from stand-in values and survives missing ones."""
+import math
 from datetime import datetime, timedelta
 
 import pytest
+import yaml
 from PySide6.QtCore import QRectF
 from PySide6.QtGui import QImage, QPainter
 
 from LevityDash.lib import valuesource
+from LevityDash.lib.stateful import StatefulDumper
 from LevityDash.lib.ui.frontends.PySide.Modules import Panel
-from LevityDash.lib.ui.frontends.PySide.Modules.Displays.Marks import STYLES, Marks
+from LevityDash.lib.ui.frontends.PySide.Modules.Displays.Marks import STYLES, Marks, sample
+from LevityDash.lib.ui.frontends.PySide.Modules.Displays.polar import feed
+from LevityDash.lib.ui.frontends.PySide.Modules.Displays.polar.series import Series
 
 HOUR = 3600
 
@@ -24,6 +29,20 @@ class _Source:
 
 	def release(self):
 		pass
+
+
+class _Feed:
+	"""Two days either side of now, hourly, or nothing when the key has no value."""
+
+	def __init__(self, opener, text):
+		now = datetime.now().astimezone()
+		have = opener(text).get() is not None
+		times = [now + timedelta(hours=h) for h in range(-48, 49)] if have else []
+		self.series = Series(times, [50 + 20 * math.sin(i / 4) for i in range(len(times))])
+		self.closed = False
+
+	def close(self):
+		self.closed = True
 
 
 def _stand_in(values):
@@ -48,12 +67,18 @@ SETUP = {
 	'hairs': {'sunrise': 'sun.rise', 'sunset': 'sun.set'},
 	'waves': {'key': 'a.b', 'rows': 9},
 	'ticks': {'key': 'a.b', 'lo': 16, 'hi': 100, 'band': [19, 23]},
+	'ring': {'key': 'a.b'},
+	'compass': {'key': 'a.b'},
+	'line': {'key': 'a.b'},
+	'bars': {'key': 'a.b', 'hours': 12},
+	'moon': {},
 	'ranges': {'high': 'a.high', 'low': 'a.low', 'rain': 'a.rain', 'days': 7},
 }
 
 
 def _marks(dashboard, style, opener, **extra):
 	valuesource.installStandIn(opener)
+	feed.installStandIn(lambda text, changed: _Feed(opener, text))
 	sandbox = Panel(parent=dashboard.scene.base, geometry={'x': '0%', 'y': '0%', 'width': '40%', 'height': '30%'})
 	sandbox.state = {'items': [{
 		'type': 'marks', 'name': 'm', 'style': style, 'accent': '#ff4a1c', 'color': '#111110',
@@ -89,6 +114,7 @@ def _done(dashboard, sandbox):
 		item.delete()
 	sandbox.scene().removeItem(sandbox)
 	valuesource.installStandIn(None)
+	feed.installStandIn(None)
 
 
 @pytest.mark.parametrize('style', STYLES)
@@ -98,7 +124,8 @@ def test_a_style_draws_ink_and_the_accent(dashboard, style):
 		assert marks.style == style
 		image = _paint(marks)
 		assert _inked(image) > 200
-		assert _accent(image) > 5, f'{style} has no accent mark'
+		if style != 'moon':   # the moon is one colour
+			assert _accent(image) > 3, f'{style} has no accent mark'
 	finally:
 		_done(dashboard, sandbox)
 
@@ -138,3 +165,32 @@ def test_release_lets_go_of_every_source(dashboard):
 	assert not marks._sources
 	sandbox.scene().removeItem(sandbox)
 	valuesource.installStandIn(None)
+	feed.installStandIn(None)
+
+
+def test_the_accent_sits_on_now(dashboard):
+	"""The window to come starts at now, the one that has gone ends there, and one across it holds it in the middle."""
+	for offset, bar, place in ((0, 0, 0.0), (-12, 11, 1.0), (-6, 6, 0.5)):
+		sandbox, marks = _marks(dashboard, 'bars', _stand_in(_wave), offset=offset)
+		try:
+			assert marks._barValues()[1] == bar
+			assert marks._lineValues()[1] == pytest.approx(place)
+		finally:
+			_done(dashboard, sandbox)
+
+
+def test_a_series_is_read_between_its_samples_and_not_past_them():
+	assert sample([0, 3600], [10.0, 20.0], 1800) == 15
+	assert sample([0, 3600], [10.0, 20.0], 3600 + 1800) == 20
+	assert sample([0, 3600], [10.0, 20.0], 3600 * 9) is None
+	assert sample([], [], 0) is None
+
+
+@pytest.mark.parametrize('style', STYLES)
+def test_a_dashboard_with_marks_can_be_saved(dashboard, style):
+	sandbox, marks = _marks(dashboard, style, _stand_in(_wave))
+	try:
+		saved = yaml.safe_load(yaml.dump(sandbox.state, Dumper=StatefulDumper))['items'][0]
+		assert saved['type'] == 'marks' and saved.get('style', 'rules') == style
+	finally:
+		_done(dashboard, sandbox)

@@ -1,0 +1,40 @@
+# Ink, Rose: pink, oxblood and a hot pink mark. The day side; a dashboard with `night: true` turns to the other half after dark.
+# Written by docs/design-references/showcase/inkthemes.py; edit that and run build.py.
+name: ink-rose
+variant: {of: ink, title: Rose}
+mode: light
+extends: ink
+
+colors:
+  background: '#f3a9b8'
+  surface: '#fff4f3'
+  sunk: '#f3e6e6'
+  text: '#3a0a1d'
+  muted: '#5f2a3c'
+  faint: '#723a4c'
+  rule: '#e3d3d5'
+  accent: '#e3184d'
+  accent-text: '#e3184d'
+  on-accent: '#3a0a1d'
+  good: '#3a0a1d'
+  warn: '#e3184d'
+  bad: '#e3184d'
+  info: '#3a0a1d'
+  series-1: '#e3184d'
+  icon: '#896873'
+  tile-dark: '#3a0a1d'
+  tile-light: '#fff4f3'
+  ink-dark: '#fff4f3'
+  ink-light: '#3a0a1d'
+  accent-dark: '#ff6d92'
+  accent-light: '#e3184d'
+  cap-dark: {color: '#fff4f3', alpha: 0.62}
+  cap-light: {color: '#3a0a1d', alpha: 0.62}
+  rule-dark: {color: '#fff4f3', alpha: 0.2}
+  rule-light: {color: '#3a0a1d', alpha: 0.18}
+  moon: '#fff4f3'
+  moon-shade: '#613948'
+
+night:
+  theme: ink-rose-night
+  dim: 0

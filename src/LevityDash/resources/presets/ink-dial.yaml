@@ -8,13 +8,17 @@ props:
     doc: 'The side of the tile: dark (ink fill, paper drawing) or light (paper fill, ink drawing)'
     type: text
   accent:
-    default: $accent
-    doc: The one red-orange mark of the tile (now, or look here)
+    default: $accent-${tone}
+    doc: The one coloured mark of the tile (now, or look here)
     type: color
   key:
     default: indoor.battery.battery#bedroom
     doc: The reading the ring lights up to
     type: key
+  style:
+    default: ring
+    doc: ring lights up to the reading; compass points at it (a bearing in degrees)
+    type: text
   caption:
     default: bedroom
     doc: The word under the number
@@ -27,15 +31,6 @@ props:
     default: 100
     doc: The value at the end of the ring
     type: number
-  step:
-    default: 1.6666666666666667
-    doc: 'The value between two ticks: (hi - lo) / step is the number of ticks (sixty)'
-    type: number
-  segments:
-    default: 60
-    doc: 'The number of ticks the ring can light: the same (hi - lo) / step'
-    type: number
-    min: 2
   hint:
     default: 000%
     doc: The widest the number gets
@@ -49,6 +44,10 @@ props:
     default: Inline
     doc: 'Where the unit goes: Inline or Hidden'
     type: text
+  format:
+    default: null
+    doc: How the number is written, when `precision` and `unit` are not enough (`show_unit=False, precision=1, trailing_zeros=precision`)
+    type: text
 template:
   type: group
   border:
@@ -58,49 +57,21 @@ template:
     fill: $tile-${tone}
     corners: round
   items:
-  - type: realtime.gauge
+  - type: marks
+    style: $style
+    color: $ink-${tone}
+    accent: $accent
+    track: $rule-${tone}
+    weight: 1.3px
+    animate: true
     key: $key
-    title: false
-    display:
-      radius: 96%
-      range:
-        min: $lo
-        max: $hi
-      arc:
-        start-angle: 0
-        end-angle: 360
-        weight: 1%
-        color:
-          color: $ink-${tone}
-          alpha: 0
-      major:
-        interval: $step
-        length: 10%
-        width: 1.3px
-        color: $cap-${tone}
-        labels:
-          enabled: false
-      minor:
-        enabled: false
-      micro:
-        enabled: false
-      needle:
-        visible: false
-      fill:
-        weight: 10%
-        segments: $segments
-        gap: 8%
-        color: $ink-${tone}
-        cap: flat
-      value-label:
-        visible: false
-      unit-label:
-        visible: false
+    lo: $lo
+    hi: $hi
     geometry:
-      x: 2.778%
-      y: 2.778%
-      width: 94.444%
-      height: 94.444%
+      x: 5.556%
+      y: 5.556%
+      width: 88.889%
+      height: 88.889%
   - type: realtime.text
     key: $key
     title: false
@@ -124,6 +95,7 @@ template:
         matchingGroup:
           group: global.room
           matchAll: true
+      format: $format
     geometry:
       x: 22.0%
       y: 30.556%
