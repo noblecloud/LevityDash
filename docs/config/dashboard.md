@@ -77,6 +77,7 @@ The current properties are:
 - graph
 - mini-graph
 - clock
+- liquid-clock (see [Liquid clock](dashboard/liquid-clock.md))
 - moon
 
 </div>

@@ -29,6 +29,7 @@
 		- [Bars](config/dashboard/bar.md)
 		- [Weather maps](config/dashboard/map.md)
 		- [Slab board](config/dashboard/slabs.md)
+		- [Liquid clock](config/dashboard/liquid-clock.md)
 		- [Flex and grid](config/dashboard/layout.md)
 		- [Studio](config/dashboard/studio.md)
 	- [Plugins](config/plugins.md ':id=plugin-config')
