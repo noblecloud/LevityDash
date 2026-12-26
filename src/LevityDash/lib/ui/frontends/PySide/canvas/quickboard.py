@@ -1082,11 +1082,16 @@ class QuickBoard(QuickGlassLayer):
 		bounds = self.__dict__.get('_bounds')
 		if not bounds or os.environ.get('LEVITY_QUICK_BOARD_NOTRACK'):
 			return
-		for item in self.view.scene().items(rect, _BY_BOX):
+		# Walk the items held in `_boundItems` rather than `scene.items(rect)`: the scene's own index crashed the process in `items()` at start-up
+		# (a segfault, in some runs, while the board settled), and everything `_markMoved` can act on is held here anyway.
+		scene = self.view.scene()
+		for item in list(self.__dict__.get('_boundItems', {}).values()):
 			old = bounds.get(id(item))
 			if old is None:   # (also every item that paints nothing: `_remember` leaves those out)
 				continue
 			try:
+				if not shiboken6.isValid(item) or item.scene() is not scene or not item.sceneBoundingRect().intersects(rect):
+					continue
 				now = self._painted(item)
 				if old != now:
 					bounds[id(item)] = now   # it is painted there next
