@@ -20,6 +20,14 @@ tokens, so Dashboard > Theme recolours it. Its scenario is `scenarios/default.ya
 
 Renders of four of them are beside the files (`rack.png`, `grow.png`, `grid.png`, `tide.png`), and of the default (`default.png`). There is none of `atmos`, because it is set in Apple's fonts.
 
+`household.py` writes a second shipped template, `Household.levity`: a plain, dense board of tiles, white by day and
+black after dark (`night:` switches the theme with the sun). The clock, the next 36 hours, the week, two rooms and the
+dials stay put; the daylight tile turns into the moon; without room sensors their tile becomes tomorrow's weather. The
+`band` along the bottom turns through the rest. Rain, frost, heat, a gale and a flat sensor battery bring a tile in full
+colour that pins to the front of the band while it matters (`sticky:`), and a few others come only when they mean
+something (open the windows, good day to dry washing). The conditions are one line each at the top of the alerts section.
+Real keys only: OpenMeteo, Astronomy, and Govee rooms named `bedroom` and `terrarium`. It is not a default: choose it.
+
 ## Rendering one
 
 ```bash

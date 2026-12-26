@@ -166,3 +166,11 @@ def test_a_themes_sizes_are_variables_that_a_file_can_override():
 	state = {'vars': {'space_3': '9mm'}, 'items': [{'type': 'stack', 'spacing': '$space_3', 'padding': '$space_5', 'size': '$type_head'}]}
 	item = resolveVariables(state, sizes)['items'][0]
 	assert item == {'type': 'stack', 'spacing': '9mm', 'padding': '8mm', 'size': '160%'}
+
+
+def test_a_mapping_used_twice_is_two_mappings():
+	"""`border: $card` on two items: a loader takes keys out of its own state, and the second card lost its border."""
+	from LevityDash.lib.variables import substitute
+	first, second = substitute(['$card', '$card'], {'card': {'radius': '22px', 'fill': '#fff'}})
+	first.clear()
+	assert second == {'radius': '22px', 'fill': '#fff'}
