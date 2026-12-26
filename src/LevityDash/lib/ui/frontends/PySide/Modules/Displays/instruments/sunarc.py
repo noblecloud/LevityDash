@@ -70,7 +70,7 @@ def _hours(when: datetime) -> float:
 
 
 class SunArc(Instrument, tag='sun-arc'):
-	clockSeconds = 30
+	clockSeconds = 60
 
 	def __init__(self, *args, **kwargs):
 		self._sunrise, self._sunset = SUNRISE_KEY, SUNSET_KEY

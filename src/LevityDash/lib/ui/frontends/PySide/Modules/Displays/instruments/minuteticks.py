@@ -8,7 +8,7 @@ __all__ = ['MinuteTicks']
 
 
 class MinuteTicks(Instrument, tag='minute-ticks'):
-	clockSeconds = 5
+	clockSeconds = 60
 
 	def _x(self, rect: QRectF, i: int) -> float:
 		return rect.left() + i / 59 * (rect.width() - 1.6)
@@ -18,7 +18,7 @@ class MinuteTicks(Instrument, tag='minute-ticks'):
 		for i in range(60):
 			if abs(i - minute) > 1:
 				tall = i % 15 == 0
-				painter.fillRect(QRectF(self._x(rect, i), rect.center().y() - 3, 1.5, 6), self.ink(.44 if tall or i < minute else .26))
+				painter.fillRect(QRectF(self._x(rect, i), rect.center().y() - 3, 1.5, 6), self.ink(.34 if i < minute else .24 if tall else .14))
 
 	def paintLight(self, painter: QPainter, rect: QRectF) -> None:
 		minute, live = self.now().minute, self.token('live')

@@ -1,6 +1,7 @@
 """What every instrument shares: its readings, the theme's colours, a unit of length, and ink kept apart from light."""
 from __future__ import annotations
 
+import time
 from datetime import datetime
 from typing import Optional
 
@@ -48,7 +49,8 @@ class Instrument(Panel, tag='instrument'):
 	"""
 	__exclude__ = {..., 'items'}
 	_acceptsChildren = False
-	#: Seconds between repaints for an instrument that moves with the clock; 0 for none.
+	#: Seconds between repaints for an instrument that moves with the clock; 0 for none. Counted from the full minute, so
+	#: every instrument of a wall moves at once and its glass is drawn once.
 	clockSeconds = 0
 
 	def __init__(self, *args, **kwargs):
@@ -61,10 +63,18 @@ class Instrument(Panel, tag='instrument'):
 		self.setFlag(QGraphicsItem.GraphicsItemFlag.ItemHasNoContents, False)
 		self._tick = None
 		if self.clockSeconds:
-			self._tick = QTimer(interval=int(self.clockSeconds * 1000))
-			self._tick.timeout.connect(self.changed)
-			self._tick.start()
+			self._tick = QTimer(singleShot=True)
+			self._tick.setTimerType(Qt.TimerType.PreciseTimer)  # a coarse one may fire seconds early, before the minute turns
+			self._tick.timeout.connect(self._ticked)
+			self._waitForTick()
 		self.connectReadings()
+
+	def _waitForTick(self):
+		self._tick.start(int((self.clockSeconds - time.time() % self.clockSeconds) * 1000) + 40)
+
+	def _ticked(self):
+		self._waitForTick()
+		self.changed()
 
 	# -- readings --
 

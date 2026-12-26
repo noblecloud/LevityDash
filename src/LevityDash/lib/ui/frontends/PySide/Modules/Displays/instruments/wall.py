@@ -22,6 +22,7 @@ a slab or the ground changed. Between those a repaint is one blit. The theme's `
 from __future__ import annotations
 
 import hashlib
+import os
 import time
 from concurrent.futures import ThreadPoolExecutor
 from typing import Optional
@@ -245,14 +246,16 @@ class SlabWall(Panel, tag='slab-wall'):
 		day = theme.active().mode == 'light'
 		sun = {'night': -30.0, 'dusk': 0.0, 'day': 30.0}.get(self._ground, self._sun)
 		look = slabs.Look(unit=self.unit * scale, day=float(day), depth=self._depth, lean=(self._lean[0], -self._lean[1]), camera=self._camera())
-		key = hashlib.blake2b(lit.tobytes() + repr((glass, look, sun)).encode(), digest_size=16).digest()
-		if key == self._shownKey:
-			return
 		self._busy = True
+		shown = self._shownKey
 		groundKey = (w, h, day, sun)
 
 		def work():
 			started = time.perf_counter()
+			key = hashlib.blake2b(lit, digest_size=16, key=hashlib.sha256(repr((glass, look, sun)).encode()).digest()).digest()
+			if key == shown:
+				self._post(None, key, 0.0)
+				return
 			try:
 				if groundKey != self._groundKey:
 					self._groundImage, self._groundKey = paintGround(w, h, sun, day), groundKey
@@ -260,15 +263,19 @@ class SlabWall(Panel, tag='slab-wall'):
 			except Exception as error:  # noqa: BLE001 - the last picture stays up
 				log.exception(f'slab wall: could not draw the glass: {error!r}')
 				picture = None
-			try:
-				self._mail.done.emit(picture, key, time.perf_counter() - started)
-			except RuntimeError:
-				pass  # the wall was deleted while this was drawn
+			self._post(picture, key, time.perf_counter() - started)
 
 		self._worker.submit(work)
 
-	#: Extra scale for a render taken larger than the screen (the render devtools set it).
-	pictureScale = 1.0
+	def _post(self, *result):
+		"""From the worker: hand a picture to the GUI thread."""
+		try:
+			self._mail.done.emit(*result)
+		except RuntimeError:
+			pass  # the wall was deleted while this was drawn
+
+	#: Extra scale for a render taken larger than the screen (the render devtools set it from their `--scale`).
+	pictureScale = float(os.environ.get('LEVITY_RENDER_SCALE') or 1)
 
 	def _show(self, picture, key, seconds):
 		self._busy = False

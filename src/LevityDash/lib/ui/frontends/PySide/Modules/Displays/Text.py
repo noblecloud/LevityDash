@@ -19,6 +19,7 @@ from LevityDash.lib.ui.colors import theme
 from LevityDash.lib.ui.Geometry import Alignment, AlignmentFlag, Geometry, getDPI, Size
 from LevityDash.lib.ui.Groups import SizeGroupItem
 from LevityDash.lib.ui import numberalign
+from LevityDash.lib.ui.fill_gradient import Fade
 from LevityDash.lib.ui.follow import ValueFollower
 from LevityDash.lib.ui.fonts import defaultFont, FontWeight, getFontFamily
 from LevityDash.lib.ui.frontends.PySide.utils import addCrosshair, addRect, colorPalette, DebugPaint, addPath, move_shape_into_rect, rect_to_shape, add_corner_at_point
@@ -740,6 +741,8 @@ class Text(QGraphicsPathItem):
 			if (glyph := self._vectorGlyph()) is not None:
 				token = glyph.iconPack.roleToken('body')
 			brush = QBrush(Color.role(token).QColor if token else Color.text.QColor)
+		if isinstance(self._fillGradient, Fade):
+			brush = self._fillGradient.brush(brush)
 		outline = self._outline
 		if not outline:
 			pen = QPen(brush, self._cornerWidth, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin) if self._cornerWidth > 0 and not self._cornerBaked else QPen(Qt.NoPen)
@@ -1570,7 +1573,7 @@ class Text(QGraphicsPathItem):
 			follower.close()
 		self._fillGradient = spec
 		self._gradientBrush = None
-		if spec is not None:
+		if spec is not None and not isinstance(spec, Fade):
 			if spec.fallback is not None:
 				self._gradientBrush = QBrush(spec.fallback.QColor)
 
