@@ -1,0 +1,51 @@
+# The moon as it is tonight, in a round tile.
+# Written by docs/design-references/showcase/inkkit.py; edit that and run build.py. Tile of 1 by 1 cells; the
+# size is only a shape: an instance takes whatever `geometry` it is given. Needs the `ink` theme (the tile-, ink-, cap- and rule- tokens).
+doc: The moon as it is tonight, in a round tile
+props:
+  tone:
+    default: dark
+    doc: 'The side of the tile: dark (ink fill, paper drawing) or light (paper fill, ink drawing)'
+    type: text
+  accent:
+    default: $accent
+    doc: The one red-orange mark of the tile (now, or look here)
+    type: color
+  caption:
+    default: the moon
+    doc: The word under the moon
+    type: text
+template:
+  type: group
+  border:
+    enabled: true
+    radius: 50%
+    weight: 0
+    fill: $tile-${tone}
+    corners: squircle
+  items:
+  - type: moon
+    glow: false
+    interval:
+      minutes: 20
+    geometry:
+      x: 26.0%
+      y: 10.0%
+      width: 48.0%
+      height: 48.0%
+  - type: text
+    text: $caption
+    font: $display
+    weight: Medium
+    color: $cap-${tone}
+    alignment: Center
+    tracking: 0.01
+    format-hint: HEADING
+    matchingGroup:
+      group: global.detail
+      matchAll: true
+    geometry:
+      x: 16.0%
+      y: 69.444%
+      width: 68.0%
+      height: 9.722%

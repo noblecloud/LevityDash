@@ -1,0 +1,78 @@
+# A round tile for a word that is not a number: Open, Tue, Done. The accent dot shows while `on` holds.
+# Written by docs/design-references/showcase/inkkit.py; edit that and run build.py. Tile of 1 by 1 cells; the
+# size is only a shape: an instance takes whatever `geometry` it is given. Needs the `ink` theme (the tile-, ink-, cap- and rule- tokens).
+doc: 'A round tile for a word that is not a number: Open, Tue, Done. The accent dot shows while `on` holds'
+props:
+  tone:
+    default: dark
+    doc: 'The side of the tile: dark (ink fill, paper drawing) or light (paper fill, ink drawing)'
+    type: text
+  accent:
+    default: $accent
+    doc: The one red-orange mark of the tile (now, or look here)
+    type: color
+  value:
+    default: Open
+    doc: The word in the middle
+    type: text
+  caption:
+    default: garage
+    doc: The word under it
+    type: text
+  'on':
+    default: true
+    doc: 'A condition (or true or false): while it holds, the accent dot shows'
+template:
+  type: group
+  border:
+    enabled: true
+    radius: 50%
+    weight: 0
+    fill: $tile-${tone}
+    corners: squircle
+  items:
+  - type: text
+    text: $value
+    font: $display
+    weight: Medium
+    tracking: -0.035
+    color: $ink-${tone}
+    alignment: Center
+    format-hint: '000'
+    matchingGroup:
+      group: global.room
+      matchAll: true
+    geometry:
+      x: 20.0%
+      y: 30.556%
+      width: 60.0%
+      height: 25.926%
+  - type: text
+    text: $caption
+    font: $display
+    weight: Medium
+    color: $cap-${tone}
+    alignment: Center
+    tracking: 0.01
+    format-hint: HEADING
+    matchingGroup:
+      group: global.detail
+      matchAll: true
+    geometry:
+      x: 20.0%
+      y: 63.889%
+      width: 60.0%
+      height: 9.722%
+  - type: text
+    text: .
+    color: $accent
+    font: $display
+    weight: Black
+    alignment: Center
+    when: $on
+    format-hint: .
+    geometry:
+      x: 46.0%
+      y: 10.0%
+      width: 8.0%
+      height: 8.0%
