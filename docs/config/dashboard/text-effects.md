@@ -206,7 +206,7 @@ Nothing here uses `paint()` in Python or a `QGraphicsEffect`, so a dashboard ful
 
 **Vector styles** (`shadow`, `emboss`, `deboss`, `bevel`, `extrude`). Each look is one or a few child items of the text item, built once from the letters' outline. A child inherits the text's transform, so it scales and turns with the letters and every size is naturally a share of the height. Layers behind the text have a negative z and `ItemStacksBehindParent`; the lit and dark edges of a `bevel` sit above it.
 
-- `shadow` is one picture behind the letters: the outline blurred three times, tight, middle and far (`lib/shadowstack.py` has the ratios, `lib/ui/shadows.py` paints them). It is made when the text or the light changes and only copied after that. Cards with `raised`, the graph's lines and a goo's `cast` use the same three layers.
+- `shadow` is one picture behind the letters: the outline blurred three times, tight, middle and far (`lib/shadowstack.py` has the ratios, `lib/ui/shadows.py` paints them). It is made when the text or the light changes and only copied after that. Cards with `raised`, a goo's `cast` and a graph's lines, icons, bars and value labels use the same three layers; on a graph each is sized by the mark that throws it, and a fill or a glow throws none.
 - `bevel` is six nested strips: each is the part of the letters within a distance of the edge toward (lit) or away from (shaded) the light, found by subtracting the outline moved toward the light from itself. The strips pile up at the edge, so the light fades smoothly inward.
 - `extrude` sweeps the outline along the shadow direction in six steps.
 

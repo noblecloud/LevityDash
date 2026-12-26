@@ -5,14 +5,16 @@ smallest picture of the three; Qt's smooth scaling grows them back into one imag
 """
 
 import math
+from typing import NamedTuple
 
 import numpy as np
 from PySide6.QtCore import QPointF, QRectF, Qt
 from PySide6.QtGui import QColor, QImage, QPainter, QPainterPath
 
+from LevityDash.lib import shadowstack
 from LevityDash.lib.shadowstack import EXTENT
 
-__all__ = ['stackImage', 'stackBounds', 'knockOut']
+__all__ = ['stackImage', 'stackBounds', 'knockOut', 'Cast', 'sunCast', 'castRoom', 'paintCast']
 
 #: The blur radius, in pixels, each layer is drawn at.
 BLUR_PX = 4
@@ -84,3 +86,50 @@ def knockOut(image: QImage, bounds: QRectF, path: QPainterPath) -> None:
 	painter.translate(QPointF(-bounds.left(), -bounds.top()))
 	painter.fillPath(path, QColor(0, 0, 0))
 	painter.end()
+
+
+#: The most a low sun stretches (`lib/light.reach`) and softens (`lib/light.soften`) a cast, so its room can be fixed.
+MAX_REACH, MAX_SOFT = 1.6, 2.6
+
+
+class Cast(NamedTuple):
+	"""The shadow something throws, as plain values a paint worker can use."""
+	layers: tuple
+	strength: float
+
+
+def sunCast(size: float, depth: float, softness: float, strength: float) -> Cast | None:
+	"""How the light throws a shadow now, for something ``size`` big: ``depth`` and ``softness`` are shares of that size, as
+	in a ``text-effect: shadow``. None when there is no light to throw one."""
+	from LevityDash.lib import facing, light as lightlib
+	light = lightlib.current()
+	if (strength := min(1.0, strength * lightlib.shadowStrength(light))) <= 0.01:
+		return None
+	try:
+		bearing = facing.resolveFacing(default=None) if light.body != 'fixed' else None
+	except facing.FacingError:
+		bearing = None
+	dx, dy = lightlib.lean(light, bearing)
+	length = math.hypot(dx, dy) or 1.0
+	far = depth * size * min(MAX_REACH, lightlib.reach(light)) * shadowstack.REACH
+	blur = softness * size * min(MAX_SOFT, lightlib.soften(light)) * shadowstack.SPREAD
+	return Cast(shadowstack.stack(dx / length * far, dy / length * far, blur), strength)
+
+
+def castRoom(size: float, depth: float, softness: float) -> float:
+	"""How far past the outline a :func:`sunCast` can ever reach, whatever the light."""
+	return size * (depth * MAX_REACH * shadowstack.REACH + softness * MAX_SOFT * shadowstack.SPREAD * EXTENT)
+
+
+def paintCast(painter: QPainter, path: QPainterPath, cast: Cast, scale: float, seeThrough: bool = False) -> None:
+	"""Paint the shadow of ``path``, before the thing itself. ``seeThrough`` leaves it out under the outline, for a fill the
+	shadow would otherwise show through. Safe off the GUI thread: it paints images only."""
+	if path.isEmpty():
+		return
+	image, bounds = stackImage(path, cast.layers, scale, strength=cast.strength)
+	if seeThrough:
+		knockOut(image, bounds, path)
+	painter.save()
+	painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
+	painter.drawImage(bounds, image)
+	painter.restore()
