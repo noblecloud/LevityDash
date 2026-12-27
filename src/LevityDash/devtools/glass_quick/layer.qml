@@ -13,6 +13,8 @@ Item {
 	property int skyRev: 0
 	property bool curveText: true
 	property bool opaque: false
+	property real spinFps: 0           // 0: a turning layer turns every frame (RotationAnimator); N: in N steps a second, so the board need not render at full rate for it
+	property real monoOffsetMs: 0      // Date.now() minus time.monotonic() of the app, in ms: the radar sweep's phase
 	// rain and snow falling between the sky and the cards ([Sky] precipitation, lib/ui/weatherfeed.py); at amount 0 there is no such layer
 	property real precipAmount: 0
 	property real precipSnow: 0
@@ -183,11 +185,35 @@ Item {
 					anchors.fill: parent
 					layer.enabled: !!model.mq
 					layer.effect: MultiEffect { maskEnabled: true; maskSource: layerCutSrc }
-				Image {
-					x: model.lx - model.clipx; y: model.ly - model.clipy; width: model.lw; height: model.lh
-					source: model.source
-					cache: false
-					smooth: true
+				Item {
+					// a layer that turns about a point (the radar's sweep) is one still picture that the render thread rotates by itself
+					id: turner
+					property real spin: model.spin
+					property real px: spin > 0 ? model.pivx : 0
+					property real py: spin > 0 ? model.pivy : 0
+					x: model.lx - model.clipx + px; y: model.ly - model.clipy + py; width: 0; height: 0
+					RotationAnimator { id: turnAnim; target: turner; loops: Animation.Infinite; running: false; from: 0; to: 360; duration: 1000 }
+					Timer {
+						running: turner.spin > 0 && root.spinFps > 0; repeat: true; interval: 1000 / Math.max(1, root.spinFps)
+						onTriggered: turner.rotation = ((Date.now() - root.monoOffsetMs) % turner.spin) / turner.spin * 360
+					}
+					function startTurn() {
+						turnAnim.stop()
+						if (spin > 0 && root.spinFps > 0) { turner.rotation = ((Date.now() - root.monoOffsetMs) % spin) / spin * 360 }
+						else if (spin > 0) {
+							var a = ((Date.now() - root.monoOffsetMs) % spin) / spin * 360
+							turnAnim.duration = spin; turnAnim.from = a; turnAnim.to = a + 360
+							turnAnim.start()
+						} else turner.rotation = 0
+					}
+					onSpinChanged: startTurn()
+					Component.onCompleted: startTurn()
+					Image {
+						x: -turner.px; y: -turner.py; width: model.lw; height: model.lh
+						source: model.source
+						cache: false
+						smooth: true
+					}
 				}
 				}
 

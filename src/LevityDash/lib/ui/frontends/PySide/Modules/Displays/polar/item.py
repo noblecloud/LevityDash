@@ -102,7 +102,7 @@ import time
 from datetime import datetime, timedelta
 from typing import Any, Optional
 
-from PySide6.QtCore import QEasingCurve, QRectF, Qt, QTimer, QVariantAnimation
+from PySide6.QtCore import QEasingCurve, QPointF, QRectF, Qt, QTimer, QVariantAnimation
 from PySide6.QtGui import QColor, QImage, QPainter
 from PySide6.QtWidgets import QGraphicsItem
 
@@ -1278,7 +1278,18 @@ class RadarPart(QGraphicsItem):
 			self._rect = rect
 		self.update()
 
+	_spinning = False   # the Quick board turns this picture itself: `paint` draws the sweep at bearing 0 and `tick` does nothing
+
+	def quickSpin(self):
+		"""What the Quick board needs to turn the sweep on the GPU: (milliseconds a turn takes, the pivot in this item's coordinates), or None."""
+		if self.part != 'sweep':
+			return None
+		cx, cy, drawn = radar.sweepPivot(self._rect)
+		return (_SWEEP_SECONDS * 1000.0, QPointF(cx, cy)) if drawn else None
+
 	def tick(self) -> None:
+		if self._spinning:
+			return
 		before = self._angle
 		self._angle = sweepAngle()
 		facing = self._radar.radarFacing()
@@ -1321,6 +1332,11 @@ class RadarPart(QGraphicsItem):
 		try:
 			if self.part == 'over':
 				self._radar.drawRadarInto(painter, self._rect, 'over')
+			elif getattr(self, '_quickSkip', False) and not getattr(self, '_quickDrawing', False):
+				return   # the Quick board shows the sweep as a layer of its own: not once more inside the card's picture
+			elif self._spinning:
+				painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+				radar.drawSweep(painter, self._radar._look(), self._rect, 0.0, self._radar.radarFacing())   # the board turns this picture
 			else:
 				baked = self._bookFrame(painter.device().devicePixelRatioF() if painter.device() is not None else 1.0) if _BAKE else None
 				if baked is not None:

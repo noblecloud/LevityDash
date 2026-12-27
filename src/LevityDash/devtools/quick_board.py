@@ -748,6 +748,9 @@ def bench(args, app, window, dashboard, w, h) -> int:
 	STARTUP['durations_after_idle'] = _durations(window.view.scene())
 	if board is not None and os.environ.get('LEVITY_BENCH_PICTURE'):   # a picture of the Quick window after the idle phase
 		_grabTo(board, os.environ['LEVITY_BENCH_PICTURE'])
+		for n in range(int(os.environ.get('LEVITY_BENCH_PICTURES', '1')) - 1):   # more pictures, a second apart: what moves by itself
+			pump(app, 1.0)
+			_grabTo(board, os.environ['LEVITY_BENCH_PICTURE'].replace('.png', f'-{n + 2}.png'))
 		pump(app, 2.0)
 	if board is not None:
 		report['idle']['uploads'] = dict(board.totals)

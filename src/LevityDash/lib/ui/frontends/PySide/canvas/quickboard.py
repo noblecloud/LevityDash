@@ -34,7 +34,7 @@ __all__ = ['QuickBoard', 'enabled']
 
 TILE = 384   # logical px
 SPRITE_ROLES = ('id', 'sx', 'sy', 'sw', 'sh', 'sopacity', 'source', 'cols', 'rows', 'frames', 'fps', 'shown', 'cellw', 'cellh', 'offs')
-LAYER_ROLES = ('id', 'lx', 'ly', 'lw', 'lh', 'lopacity', 'source', 'clipx', 'clipy', 'clipw', 'cliph', *CUT_ROLES)
+LAYER_ROLES = ('id', 'lx', 'ly', 'lw', 'lh', 'lopacity', 'source', 'clipx', 'clipy', 'clipw', 'cliph', 'spin', 'pivx', 'pivy', *CUT_ROLES)
 TILE_ROLES = ('id', 'tx', 'ty', 'tw', 'th', 'source')
 _STYLE = ('depth', 'dispersion', 'haze', 'tint', 'tintAmount', 'blur', 'zoom', 'shine', 'even', 'lx', 'ly', 'color', 'cr')
 TEXT_ROLES = ('id', 'cx', 'cy', 'cw', 'ch', 'alpha', 'm11', 'm12', 'm21', 'm22', 'dx', 'dy', 'color', 'svg')
@@ -435,6 +435,8 @@ class QuickBoard(QuickGlassLayer):
 		self.quick.sceneGraphError.connect(lambda err, msg: QTimer.singleShot(0, lambda: self.fallBack(f'scene graph error {err}: {msg}')))
 		self.quick.frameSwapped.connect(self._frameSwapped)
 		self.root.setProperty('opaque', True)
+		self.root.setProperty('spinFps', float(os.environ.get('LEVITY_QUICK_SPIN_FPS') or 0))   # 0: every frame; N: a turning layer (the radar's sweep) in N steps a second
+		self.root.setProperty('monoOffsetMs', (time.time() - time.monotonic()) * 1000.0)   # `time.monotonic()` in Date.now() terms: the sweep's phase
 		self.root.setProperty('thermalFps', max(1.0, float(os.environ.get('LEVITY_THERMAL_FPS') or 30)))
 		self.root.thermalShown.connect(self.thermal.shown)
 		self.root.setProperty('curveText', os.environ.get('LEVITY_QUICK_BOARD_SHAPE', 'geometry') == 'curve')
@@ -1459,6 +1461,11 @@ class QuickBoard(QuickGlassLayer):
 		for key, entry in self._layers.items():
 			item = entry['item']
 			try:
+				spin = getattr(item, 'quickSpin', None) if self.spins else None
+				spin = spin() if spin is not None else None
+				if bool(spin) != bool(item._spinning if hasattr(item, '_spinning') else False):
+					item._spinning = bool(spin)   # drawn still from now on (or turning again by itself)
+					entry['dirty'] = True
 				if entry['dirty']:
 					entry['dirty'] = False
 					item._quickDrawing = True
@@ -1481,11 +1488,18 @@ class QuickBoard(QuickGlassLayer):
 					continue
 				box = QRectF(self.view.mapFromScene(item.mapToScene(local)).boundingRect())
 				clip = self.clipOf(item, box)
+				pivot = (0.0, 0.0)
+				if spin:   # where the turning picture's pivot is inside it, in view pixels
+					centre = self.view.mapFromScene(item.mapToScene(spin[1]))
+					pivot = (centre.x() - box.x(), centre.y() - box.y())
 				rows.append({'id': str(key), 'lx': box.x(), 'ly': box.y(), 'lw': box.width(), 'lh': box.height(), 'lopacity': item.effectiveOpacity(),
-					'source': f'image://layers/{key}/{entry["rev"]}', 'clipx': clip.x(), 'clipy': clip.y(), 'clipw': max(0.0, clip.width()), 'cliph': max(0.0, clip.height()), **self.cutFields(item, clip, box)})
+					'source': f'image://layers/{key}/{entry["rev"]}', 'clipx': clip.x(), 'clipy': clip.y(), 'clipw': max(0.0, clip.width()), 'cliph': max(0.0, clip.height()),
+					'spin': spin[0] if spin else 0.0, 'pivx': pivot[0], 'pivy': pivot[1], **self.cutFields(item, clip, box)})
 			except RuntimeError:
 				continue
 		self.layerRows.update(rows)
+
+	spins = os.environ.get('LEVITY_QUICK_SPIN', '1').lower() not in ('0', 'false', 'no')   # turning layers (the radar's sweep) are turned by Quick
 
 	sprites = os.environ.get('LEVITY_QUICK_SPRITES', '1').lower() not in ('0', 'false', 'no')
 
