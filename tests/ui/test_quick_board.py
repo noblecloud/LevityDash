@@ -193,3 +193,23 @@ def test_a_locked_card_is_never_cut():
 	board = SimpleNamespace(view=_View(), _bandCuts={band: (False, 400.0, 1000.0, 20.0)})
 	rect = QRectF(300, 0, 200, 100)
 	assert QuickGlassLayer.cutFields(board, pinned, rect, rect)['mq'] is False
+
+
+def test_a_timer_left_by_one_step_does_not_drop_the_next_steps_pictures():
+	"""A step's `_dropSlide` timers (60 ms after its cards were captured again, 3 s as a last resort) used to drop whatever step was on when they
+	fired, so the next step lost its pictures 30-170 ms in and the cards jumped when it landed instead of sliding."""
+	class Board:
+		_slide = None
+		_lastKey = _sigLast = None
+		facesProvider = type('P', (), {'images': {}})()
+		def update(self): pass
+		def sceneChanged(self, rects): pass
+	board = Board()
+	drop = quickboard.QuickBoard._dropSlide
+	old = {'names': [], 'serial': 1}
+	new = {'names': [], 'serial': 3}
+	board._slide = new   # the next step began; the old step's timer now fires
+	drop(board, old)
+	assert board._slide is new
+	drop(board, new)
+	assert board._slide is None

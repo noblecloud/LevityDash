@@ -150,7 +150,7 @@ def _frameProbe(quick, totals=None) -> None:
 				t = lambda k: seg.get(k, 0.0)
 				FRAMES['long_gaps'].append({'gap': round(gap), 'to_sync': round((t('sync0') - state['swap']) * 1000), 'sync': round((t('sync1') - t('sync0')) * 1000),
 					'to_render': round((t('r0') - t('sync1')) * 1000), 'render': round((t('r1') - t('r0')) * 1000), 'present': round((now - t('r1')) * 1000),
-					'phase': _slidePhase(), 'into_step_ms': round((now - STEP.get('t0', now)) * 1000)})
+					'phase': _slidePhase(), 'into_step_ms': round((now - STEP.get('t0', now)) * 1000), 'slide_age_ms': _slideAge(), 'slide_serial': getattr(BOARD[0], '_slideSerial', None)})
 		state['swap'], state['was'], state['epoch'] = now, moving, STEP['n']
 	quick.frameSwapped.connect(swapped, D)
 	quick.beforeSynchronizing.connect(lambda: (seg.__setitem__('sync0', time.perf_counter()), state.__setitem__('sync', time.perf_counter()), STAMPS.__setitem__('before', time.perf_counter())), D)
@@ -372,6 +372,13 @@ def _slidePhase() -> str:
 	if slide is None:
 		return 'none'
 	return 'moving' if slide.get('moving') else 'hold'
+
+
+def _slideAge():
+	"""Milliseconds since Quick's current (or last) step began, to set beside `into_step_ms` (the band's own step)."""
+	board = BOARD[0]
+	t0 = getattr(board, '_slideT0', None)
+	return round((time.monotonic() - t0) * 1000) if t0 else None
 
 
 def _phase(app, seconds, frames, label):

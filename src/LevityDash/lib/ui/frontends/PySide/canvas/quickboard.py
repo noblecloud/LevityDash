@@ -1845,7 +1845,7 @@ class QuickBoard(QuickGlassLayer):
 		if not slide['wait']:
 			self._dropSlide()
 		else:
-			QTimer.singleShot(3000, self._dropSlide)   # a picture that never comes must not leave the stand-ins up
+			QTimer.singleShot(3000, lambda slide=slide: self._dropSlide(slide))   # a picture that never comes must not leave the stand-ins up (this step's: a later step is not its to drop)
 		self._lastKey = None
 		self._sigLast = None
 		late, self._deferredRects = self.__dict__.get('_deferredRects', []), []
@@ -1860,7 +1860,7 @@ class QuickBoard(QuickGlassLayer):
 		if slide is not None and slide.get('hold') and effect.name in slide.get('wait', {}) and effect.captures > slide['wait'][effect.name]:
 			slide['wait'].pop(effect.name, None)
 			if not slide['wait']:
-				QTimer.singleShot(60, self._dropSlide)   # the Quick scene draws the pictures first
+				QTimer.singleShot(60, lambda slide=slide: self._dropSlide(slide))   # the Quick scene draws the pictures first (this step's: a timer left over from it killed the NEXT step's pictures 30-170 ms in, so the cards did not slide and jumped when the step landed)
 
 	def cardPicture(self, card, scale):
 		"""A picture of ``card`` painted now, wherever it is (a card half out of its band, or off screen, has no whole picture on the
@@ -1935,10 +1935,15 @@ class QuickBoard(QuickGlassLayer):
 			except RuntimeError:
 				del cache[key]
 
-	def _dropSlide(self) -> None:
+	def _dropSlide(self, only=None) -> None:
+		if only is not None and self._slide is not only:
+			return   # a timer of an earlier step: that step is gone already
 		slide, self._slide = self._slide, None
 		if slide is None:
 			return
+		if os.environ.get('LEVITY_QUICK_SLIDE_DEBUG'):
+			import traceback
+			print(f'[slide] dropped serial {slide["serial"]} after {(time.monotonic() - slide["t0"]) * 1000:.0f} ms hold {slide.get("hold")} moving {slide.get("moving")} by', ' < '.join(f'{f.name}:{f.lineno}' for f in reversed(traceback.extract_stack()[-5:-1])), flush=True)
 		for name in slide['names']:
 			self.facesProvider.images.pop(name, None)
 		self._lastKey = None
