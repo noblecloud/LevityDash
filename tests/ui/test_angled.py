@@ -129,11 +129,22 @@ def test_a_flared_tile_has_a_hard_edge_and_a_foot_that_melts_away():
 	from PySide6.QtGui import QColor
 	args = (300.0, 200.0, 30.0, (-14.0, 7.0, 300.0, 200.0), QColor('#f5f7fa'), QColor(44, 54, 80, 43), QColor(255, 255, 255, 242), QColor(255, 255, 255, 191), 1.0)
 	key = (0.7, 1.0, 1.0)
-	image, box = raised.plateau(*args, key=key, edge='flared')
+	image, box = raised.plateau(*args, key=key, edge='flared', coat=0.0)
 	column = [image.pixelColor(round(150 - box.left()), y) for y in range(round(200 - box.top()) - 20, image.height())]
 	greys, alphas = [c.lightness() for c in column], [c.alpha() for c in column]
 	assert max(greys[:18]) - min(greys[:18]) <= 3 and min(greys[19:24]) < min(greys[:18]) - 15          # flat, then a sharp turn
 	assert all(b <= a for a, b in zip(alphas, alphas[1:])) and max(a - b for a, b in zip(alphas, alphas[1:])) < 40 and alphas[-1] == 0
+
+
+def test_the_glaze_shows_the_edge_of_the_body_through_it():
+	from PySide6.QtGui import QColor
+	args = (300.0, 200.0, 30.0, (-14.0, 7.0, 300.0, 200.0), QColor('#f8f8f9'), QColor(104, 114, 156, 51), QColor(255, 255, 255, 242), QColor(255, 255, 255, 230), 1.0)
+	key = (90.0, 1.0, 1.0)      # the light comes from the top
+	image, box = raised.plateau(*args, key=key, edge='flared', coat=1.0)
+	x, bottom, top = round(150 - box.left()), round(200 - box.top()), round(-box.top())
+	rim, body, face = (image.pixelColor(x, bottom - way) for way in (3, 14, 60))
+	assert rim.red() > rim.blue() + 5 and body.lightness() < face.lightness() - 2      # warm where the light leaves, the body's shoulder behind it
+	assert image.pixelColor(x, top + 3).blue() >= image.pixelColor(x, top + 3).red()      # cool where it goes in
 
 
 def test_a_press_lands_on_the_turned_tile(dashboard, board):

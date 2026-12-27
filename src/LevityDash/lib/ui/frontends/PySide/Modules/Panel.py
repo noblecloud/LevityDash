@@ -450,7 +450,7 @@ class Border(QGraphicsPathItem, Stateful, tag=...):
 		key = (rect.width(), rect.height(), back, scale, unit, style, face.rgba(), shade.rgba(), lip.rgba(), glaze.rgba(), self.radius_px(rect), self.corners, lamp)
 		build = partial(raisedFaces.ceramicSide, rect.width(), rect.height(), self.radius_px(rect), back, face, shade, lip, scale, self.corners, lamp)
 		if curved:
-			build = partial(raisedFaces.plateau, rect.width(), rect.height(), self.radius_px(rect), back, face, shade, lip, glaze, unit * style.lift, scale, self.corners, lamp, style.edge)
+			build = partial(raisedFaces.plateau, rect.width(), rect.height(), self.radius_px(rect), back, face, shade, lip, glaze, unit * style.lift, scale, self.corners, lamp, style.edge, style.coat)
 		if (cache := self._ceramicPicture('_side', key, lambda: (key, *build()))) is None:
 			return False
 		painter.save()
