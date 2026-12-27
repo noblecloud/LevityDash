@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import faulthandler
 import math
+import itertools
 import os
 import sys
 import time
@@ -426,6 +427,7 @@ class QuickBoard(QuickGlassLayer):
 		self.totals = {'tiles_painted': 0, 'tiles_uploaded': 0, 'tile_bytes': 0, 'faces_captured': 0, 'face_bytes': 0, 'paint_ms': 0.0, 'sync_calls': 0, 'sync_ms': 0.0}
 		self.api = None
 		self._layers: dict = {}     # id -> {item, dirty, rev}: displays that animate on their own, shown as pictures
+		self._layerSerial = itertools.count()
 		self._layerScan = 0.0
 		self.sgErrors: list = []
 		super().__init__(window, view)
@@ -1436,7 +1438,7 @@ class QuickBoard(QuickGlassLayer):
 			live[id(item)] = item
 			if id(item) in self._layers:
 				continue
-			entry = {'item': item, 'dirty': True, 'rev': 0, 'size': None}
+			entry = {'item': item, 'dirty': True, 'rev': 0, 'size': None, 'order': len(self._layers) + next(self._layerSerial)}
 			self._layers[id(item)] = entry
 			item._quickSkip = True
 			original = item.update
@@ -1455,10 +1457,21 @@ class QuickBoard(QuickGlassLayer):
 			self.layerProvider.images.pop(str(key), None)
 			_Log.write('layer dropped')
 
+	@staticmethod
+	def _stackKey(entry) -> tuple:
+		"""Where a layer stands in the scene's stacking: the `z` of the item and of each ancestor, outermost first; items of one
+		`z` keep the reverse of adoption order (the scan finds the front one first)."""
+		chain = []
+		item = entry['item']
+		while item is not None:
+			chain.append(item.zValue())
+			item = item.parentItem()
+		return tuple(reversed(chain)), -entry['order']
+
 	def renderLayers(self, ratio: float) -> None:
 		from LevityDash.lib.ui.frontends.PySide.snapshot import renderSubtree
 		rows = []
-		for key, entry in self._layers.items():
+		for key, entry in sorted(self._layers.items(), key=lambda kv: self._stackKey(kv[1])):   # back to front, so a layer that is a child (map pins) lands over its parent (the map)
 			item = entry['item']
 			try:
 				spin = getattr(item, 'quickSpin', None) if self.spins else None

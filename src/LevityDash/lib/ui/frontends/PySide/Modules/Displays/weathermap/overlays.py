@@ -88,6 +88,8 @@ class Point:
 	label: Optional[str] = None
 	weight: Optional[float] = None
 	extra: Optional[dict] = None
+	x: Optional[float] = None         #: a place as a 0..1 share of a picture, for items that pin on an image and not a map
+	y: Optional[float] = None
 	#: set by the painter: what was last drawn, so only a change repaints
 	drawn: Optional[tuple] = field(default=None, repr=False, compare=False)
 
