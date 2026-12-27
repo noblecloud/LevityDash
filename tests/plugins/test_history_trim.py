@@ -83,6 +83,8 @@ def test_old_log_entries_leave_memory_and_the_series_but_not_the_database(db, mo
 
 	# keep three and a half hours: the entries from five and four hours ago go, the one from three stays
 	monkeypatch.setattr(history, 'KEEP_FOR', timedelta(hours=3.5))
+	from LevityDash.lib.plugins.observation import ObservationLog
+	monkeypatch.setattr(ObservationLog, 'keepMargin', timedelta(0))
 	settings = history.historyStore().settings
 	object.__setattr__(settings, 'restore', 0.01)
 	assert again.log.removeOldObservations() == 2
