@@ -1247,7 +1247,8 @@ class GraphItemData(Stateful, tag=...):
 		if self.smooth and len(x) > 5 and not raw and not dense:
 			smooth_type = self.smoothingType
 			strength = self.smoothingStrength
-			dpi = getDPI(self.graph.scene().view.screen())
+			scene = self.graph.scene()    # None for a graph the night theme's rebuild has just taken off
+			dpi = getDPI(scene.view.screen() if scene is not None else None)
 
 			sf = max(int(round(dpi / (resolution * strength * golden))), 1)
 			# savgol_filter requires an odd window_length <= len(y) and >
@@ -2086,6 +2087,8 @@ class Plot(GlowMixin, QGraphicsPixmapItem, Stateful):
 			startTimerSafe(self.render_delay)
 			return
 
+		if self.scene() is None:
+			return  # the board was rebuilt (the night theme) and this graph taken off it
 		log.verbose(f'{self.log_repr}: Starting render', verbosity=3)
 		weight = self.weight_px
 
