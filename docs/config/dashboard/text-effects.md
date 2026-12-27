@@ -316,3 +316,9 @@ It draws a real label on a gradient ground (the dusky `milk-clock` ground by def
 
 - A label can have a `text-effect` and a `change-animation` at the same time.
 - `light: sun` effects need a `[Location]` in the config. Without one the light falls back to the top left.
+
+## Lava and ice
+
+`lava-ice: true` on a temperature's `valueLabel` turns the number to moving lava at 86°F and above and to clear ice at 34°F and below. Between the two the label keeps its own look, `text-effect` included. Set the limits with `lava-ice: {lava-from: 90°F, ice-until: 28°F}`; any temperature unit works.
+
+It needs the optional `wgpu` package (`poetry run pip install "wgpu==0.25.0"`). Without it the label simply keeps its own look. The pictures are drawn on a worker thread, 12 a second for lava and 20 while a drop falls (`LEVITY_LAVA_FPS=8,16` changes both, `LEVITY_LAVA_ICE=0` turns the effect off). Ice is still: it is drawn again only when the sky behind it changes. A new number takes a second or two to prepare the first time, and the old one stays up until then. Only whole degrees are drawn this way, and only digits at least 34 px tall.

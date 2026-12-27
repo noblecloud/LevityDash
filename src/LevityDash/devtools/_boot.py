@@ -322,6 +322,9 @@ def settleLooks(app, timeout: float = 60.0) -> None:
 	looks = sys.modules.get('LevityDash.lib.ui.frontends.PySide.lookpicture')
 	if looks is not None and not looks.wait(app, timeout):
 		print(f'text looks still not made after {timeout:g} s', file=sys.stderr)
+	thermal = sys.modules.get('LevityDash.lib.ui.frontends.PySide.thermalpicture')
+	if thermal is not None and not thermal.wait(app, timeout):
+		print(f'lava or ice numbers still not made after {timeout:g} s', file=sys.stderr)
 	walls = sys.modules.get('LevityDash.lib.ui.frontends.PySide.Modules.Displays.instruments.wall')
 	if walls is not None and not walls.wait(app, timeout):
 		print(f'slab walls still not drawn after {timeout:g} s', file=sys.stderr)

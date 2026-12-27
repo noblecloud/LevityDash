@@ -11,6 +11,7 @@ from rich.repr import rich_repr
 from typing import Any, Callable, List, Optional, TYPE_CHECKING, Union, get_type_hints, Set
 
 import re
+from weakref import WeakSet
 import unitcorn as wu
 from LevityDash.lib.plugins import Container
 from LevityDash.lib.plugins.observation import TimeHash
@@ -639,6 +640,10 @@ class Text(QGraphicsPathItem):
 	#: The same for a look (`cloud`, `water`...), but only while its picture is up: it is made on a worker, and the
 	#: plain letters show until then (`frontends/PySide/lookpicture.py`).
 	_lookInk = False
+	#: `lava-ice` (`lib/ui/lava_ice.py`): a hot or freezing reading is drawn as lava or ice, by `thermalpicture.py` or the Quick board.
+	_lavaIce = None
+	_lavaIceUp = False   # the lava or ice is up: a new value is faded in there, so the text itself does not animate
+	_lavaIceLabels = WeakSet()   # every text that has it, so the board need not search the scene
 
 	def setTextEffect(self, effect):
 		"""Lit looks for the letters (a sun-cast shadow, emboss, bevel, extrude, goo; a tuple stacks them), or `None`."""
@@ -699,7 +704,7 @@ class Text(QGraphicsPathItem):
 			# opacity captured are the finished ones
 			animator.stop()
 		old = self._builtText
-		if old is None or old in self._PLACEHOLDERS or self.path().isEmpty() or self.scene() is None or not self.isVisible():
+		if self._lavaIceUp or old is None or old in self._PLACEHOLDERS or self.path().isEmpty() or self.scene() is None or not self.isVisible():
 			return None
 		if not enabled():
 			return None
@@ -1187,6 +1192,9 @@ class Text(QGraphicsPathItem):
 					self.updateTransform(rect, updateShared, True, 'decimal-size')
 				finally:
 					self._decimalRefit -= 1
+		if self._lavaIce is not None:
+			from LevityDash.lib.ui.frontends.PySide import thermalpicture
+			thermalpicture.changed(self)
 
 	_warp: Optional[WarpSpec] = None
 	_warpActive: bool = False
