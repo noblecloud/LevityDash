@@ -28,6 +28,8 @@ Item {
 	Behavior on precipHeft { NumberAnimation { duration: 5000 } }
 	Behavior on precipSnow { NumberAnimation { duration: 5000 } }
 	Behavior on precipWind { NumberAnimation { duration: 5000; easing.type: Easing.InOutQuad } }
+	property double spriteMs: Date.now()
+	Timer { running: spriteItems.count > 0; interval: 50; repeat: true; onTriggered: root.spriteMs = Date.now() }
 	property bool thermalLive: false   // a lava number is on show, so its clock runs
 	property real thermalFps: 30       // while a drop falls
 	property real thermalCalm: 20      // while the lava only boils
@@ -141,6 +143,31 @@ Item {
 					}
 				}
 				ShaderEffectSource { id: faceCutSrc; sourceItem: faceCutRect; live: true; visible: false; width: parent.width; height: parent.height }
+			}
+		}
+		// Quick board only: looping pictures baked once (the clock colon's nodules): one atlas per sprite, uploaded when its frames change, and the
+		// frame shown follows the wall clock here, with nothing sent from Python between frames.
+		Repeater {
+			id: spriteItems
+			model: spriteRows
+			Item {
+				readonly property int frame: Math.floor(root.spriteMs / 1000 * model.fps) % Math.max(1, model.frames)
+				x: model.sx; y: model.sy; width: model.sw; height: model.sh
+				clip: true
+				opacity: model.sopacity
+				visible: model.shown && width > 0 && height > 0
+				Item {
+					x: model.offs[parent.frame * 2] || 0; y: model.offs[parent.frame * 2 + 1] || 0
+					width: model.cellw; height: model.cellh
+					clip: true
+					Image {
+						x: -(parent.parent.frame % model.cols) * model.cellw; y: -Math.floor(parent.parent.frame / model.cols) * model.cellh
+						width: model.cols * model.cellw; height: model.rows * model.cellh
+						source: model.source
+						cache: false
+						smooth: true
+					}
+				}
 			}
 		}
 		// Quick board only: live displays that change on their own (the radar loop) as pictures of their own, above the faces.

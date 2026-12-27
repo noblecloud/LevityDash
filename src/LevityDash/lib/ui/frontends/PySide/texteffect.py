@@ -364,6 +364,7 @@ import threading as _threading
 _ORBIT_WORKER = _threading.Lock()
 _ORBIT_BORN = time.monotonic()
 #: Seconds after the app starts before a colon window is baked: the start-up has the CPU first.
+ORBIT_ATLAS_EVERY = float(_os.environ.get('LEVITY_ORBIT_ATLAS_EVERY', '3'))   # seconds between uploads of a nodule's frames while they are still being lit
 ORBIT_LIGHT_STEP = float(_os.environ.get('LEVITY_ORBIT_LIGHT_STEP', '0.1'))   # the light that re-lights every nodule picture moves in steps this big (was 0.03: a relight every couple of minutes at low sun)
 ORBIT_DUTY = float(_os.environ.get('LEVITY_ORBIT_DUTY', '0.25'))   # the lighting thread rests so that it is busy at most this share of the time
 ORBIT_SIGNATURE_REACH = float(_os.environ.get('LEVITY_ORBIT_SIGNATURE_REACH', '0.8'))   # share of a window's half size inside which a changed outline makes the set again (the ones digit's edge is in the rest, and changed every minute)
@@ -825,6 +826,7 @@ class TextEffectLayer:
 		self._built = None
 		if (orbit := self.__dict__.pop('_orbit', None)) is not None:
 			orbit.timer.stop()
+			orbit.drop()
 
 	def stopOrbit(self) -> None:
 		"""Stop the workers baking this layer's colon windows and let go of what they made."""
@@ -947,6 +949,7 @@ class TextEffectLayer:
 		self.stopOrbit()
 		if (orbit := self.__dict__.pop('_orbit', None)) is not None:
 			orbit.timer.stop()
+			orbit.drop()
 		if self.effect.usesSun:
 			_layers.add(self)
 			_ensureTimer()
@@ -1629,7 +1632,9 @@ class TextEffectLayer:
 		looks = [(period, max(1, min(30, round(fps * base / period))) if period else 0)
 		         for period, (base, fps) in zip((effect.orbitTop, effect.orbitBottom), ((ORBIT_TOP_S, ORBIT_TOP_FPS), (ORBIT_BOTTOM_S, ORBIT_BOTTOM_FPS)))]   # the same pixels a frame at any speed
 		shown = []
-		holder = self._orbitHolder()   # on the Quick board the nodules are a card of their own, so a nodule frame does not capture the whole clock again
+		board = getattr(item.scene(), 'quickBoard', None)
+		sprite = board is not None and getattr(board, 'sprites', False)   # the nodules are Quick's own looping pictures (`QuickBoard.setSprite`): no scene item paints or is captured
+		holder = self._orbitHolder(sprite)   # on the Quick board the nodules are a card of their own, so a nodule frame does not capture the whole clock again
 		for i, dot in enumerate(dots):
 			if not looks[i][0]:   # a period of 0 leaves the dot alone
 				if made.patches[i] is not None:
@@ -1659,7 +1664,7 @@ class TextEffectLayer:
 				area = area.united(QRectF(s_.pos(), p.ctx.box.size()))
 			holder.setRect(area)
 			self.children.append(holder)
-			follow = self._orbitFollow(holder)
+			follow = self._orbitFollow(holder, sprite)
 		else:
 			follow = None
 		bevel = self._gooParts(effect)[0]
@@ -1669,6 +1674,8 @@ class TextEffectLayer:
 		def tick():
 			"""A blit: the picture for now from what the lighting thread has made (`_bake_orbit`); nothing is computed here."""
 			if not all(isValid(s) for _, s in shown):
+				if sprite:
+					drop()
 				return
 			if follow is not None:
 				follow()
@@ -1691,6 +1698,9 @@ class TextEffectLayer:
 							held[2] = now
 						held[0], held[1] = now, (light, ink, tint)
 				p.want = (light, ink, tint)
+				if sprite:
+					self._orbitSprite(board, p, s, holder, now)
+					continue
 				k = 0 if ORBIT_FREEZE else int(now * p.fps) % p.frames
 				fresh = p.images.pop(k, None)
 				if fresh is not None:
@@ -1713,16 +1723,80 @@ class TextEffectLayer:
 					if area != holder.rect():
 						holder.setRect(area)
 
+		def drop():
+			if sprite:
+				for p, _ in shown:
+					board.dropSprite(p.sprite.key) if getattr(p, 'sprite', None) is not None else None
+
 		timer = QTimer()   # the layer is not a QObject: the timer is held, not parented
 		timer.setInterval(max(10, 1000 // (2 * max(p.fps for p, _ in shown))))   # twice a frame of the fastest
 		timer.timeout.connect(tick)
 		if follow is not None:
 			follow()
-		self._orbit = SimpleNamespace(timer=timer, shown=shown[0][1], tick=tick)
+		self._orbit = SimpleNamespace(timer=timer, shown=shown[0][1], tick=tick, drop=drop)
 		tick()
 		timer.start()
 
-	def _orbitHolder(self):
+	def _orbitSprite(self, board, p, s, holder, now: float) -> None:
+		"""One nodule on the Quick board: its lit frames go into one atlas (`QuickBoard.setSprite`), uploaded when they change (at most every few
+		seconds while the set is still being lit), and Quick shows the frame of the moment itself. Only the place and the opacity are sent as the text moves."""
+		from types import SimpleNamespace
+		sp = getattr(p, 'sprite', None)
+		if sp is None:
+			sp = p.sprite = SimpleNamespace(key=f'orbit-{id(p)}', frames={}, dirty=False, last=0.0, cell=None, cols=1, rows=1, size=(1, 1), offsets=[])
+		for k in list(p.images):
+			fresh = p.images.pop(k, None)
+			if fresh is not None and fresh[0] is not None:
+				sp.frames[k] = fresh
+				sp.dirty = True
+		atlas = None
+		if sp.dirty and sp.frames and (sp.cell is None or now - sp.last >= ORBIT_ATLAS_EVERY):
+			built = self._orbitAtlas(sp.frames, p.frames)
+			if built is not None:
+				atlas, sp.cols, sp.rows, sp.cell, sp.size, sp.offsets = built
+				sp.dirty, sp.last = False, now
+		if sp.cell is None:
+			return
+		view = board.view
+		rect = QRectF(view.mapFromScene(s.mapRectToScene(sp.cell)).boundingRect())
+		k = rect.width() / max(1e-6, sp.cell.width())   # view pixels to an item unit (the atlas is in item units)
+		board.setSprite(sp.key, atlas, sp.cols, sp.rows, p.frames, p.fps, rect, holder.effectiveOpacity() if holder is not None else 1.0, self.item.isVisible(),
+			cell=(sp.size[0] * k, sp.size[1] * k), offsets=[round(v * k, 2) for v in sp.offsets])
+
+	@staticmethod
+	def _orbitAtlas(frames: dict, count: int):
+		"""(atlas QImage, columns, rows, union rectangle of every frame in the nodule item's coordinates, (cell width, cell height), the
+		position of each frame's cell inside the union as a flat list x0, y0, x1, y1, ...): the frames in a grid of cells as big as the biggest frame
+		(a frame not lit yet shows the nearest one that is), each with one transparent pixel round it so the scaled picture does not bleed."""
+		import math
+		from PySide6.QtGui import QPainter
+		x0 = min(f[1] for f in frames.values())
+		y0 = min(f[2] for f in frames.values())
+		x1 = max(f[1] + f[0].width() for f in frames.values())
+		y1 = max(f[2] + f[0].height() for f in frames.values())
+		cw = max(f[0].width() for f in frames.values()) + 2
+		ch = max(f[0].height() for f in frames.values()) + 2
+		cols = max(1, math.ceil(math.sqrt(count)))
+		rows = max(1, math.ceil(count / cols))
+		atlas = QImage(cols * cw, rows * ch, QImage.Format.Format_ARGB32_Premultiplied)
+		atlas.fill(Qt.GlobalColor.transparent)
+		painter = QPainter(atlas)
+		offsets = []
+		for k in range(count):
+			got = frames.get(k)
+			if got is None:
+				near = next((j % count for d in range(1, count // 2 + 1) for j in (k - d, k + d) if (j % count) in frames), None)
+				got = frames.get(near)
+			if got is None:
+				offsets += [0.0, 0.0]
+				continue
+			image, x, y = got
+			painter.drawImage(QPointF((k % cols) * cw + 1, (k // cols) * ch + 1), image)
+			offsets += [x - 1 - (x0 - 1), y - 1 - (y0 - 1)]
+		painter.end()
+		return atlas, cols, rows, QRectF(x0 - 1, y0 - 1, x1 - x0 + 2, y1 - y0 + 2), (cw, ch), offsets
+
+	def _orbitHolder(self, sprite: bool = False):
 		"""A bare item beside the text (same parent), where the nodules live when the Quick board is on: the board captures it as its own
 		small card, so a nodule frame is one small picture and the clock's digits are not captured again (lev run 36: ~0.75 clock captures
 		a nodule frame). None on the other boards, where the nodules stay children of the text."""
@@ -1736,10 +1810,13 @@ class TextEffectLayer:
 		holder.setBrush(Qt.BrushStyle.NoBrush)
 		holder.setAcceptedMouseButtons(Qt.MouseButton.NoButton)
 		from LevityDash.lib.ui.frontends.PySide.Modules.Displays.Text import Text
-		Text._orbitHolders.add(holder)
+		if sprite:
+			holder.setVisible(False)   # it only gives the nodule items a place to stand: never painted, never captured
+		else:
+			Text._orbitHolders.add(holder)
 		return holder
 
-	def _orbitFollow(self, holder):
+	def _orbitFollow(self, holder, sprite: bool = False):
 		"""A function that makes `holder` stand where the text stands (place, transform, opacity, stacking) and returns whether it changed."""
 		item = self.item
 		last = [None]
@@ -1759,7 +1836,7 @@ class TextEffectLayer:
 			holder.setScale(scale)
 			holder.setRotation(rotation)
 			holder.setOpacity(opacity)
-			holder.setVisible(visible)
+			holder.setVisible(False if sprite else visible)
 			holder.setZValue(z + 0.001)
 		return follow
 

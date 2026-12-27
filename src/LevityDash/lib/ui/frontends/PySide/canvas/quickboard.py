@@ -33,6 +33,7 @@ from .quickthermal import ThermalValues
 __all__ = ['QuickBoard', 'enabled']
 
 TILE = 384   # logical px
+SPRITE_ROLES = ('id', 'sx', 'sy', 'sw', 'sh', 'sopacity', 'source', 'cols', 'rows', 'frames', 'fps', 'shown', 'cellw', 'cellh', 'offs')
 LAYER_ROLES = ('id', 'lx', 'ly', 'lw', 'lh', 'lopacity', 'source', 'clipx', 'clipy', 'clipw', 'cliph', *CUT_ROLES)
 TILE_ROLES = ('id', 'tx', 'ty', 'tw', 'th', 'source')
 _STYLE = ('depth', 'dispersion', 'haze', 'tint', 'tintAmount', 'blur', 'zoom', 'shine', 'even', 'lx', 'ly', 'color', 'cr')
@@ -714,6 +715,8 @@ class QuickBoard(QuickGlassLayer):
 		self.layerProvider = _Tiles()
 		view.engine().addImageProvider('layers', self.layerProvider)
 		view.rootContext().setContextProperty('layerRows', self.layerRows)
+		self.spriteRows = _Rows(SPRITE_ROLES)
+		view.rootContext().setContextProperty('spriteRows', self.spriteRows)
 		self.thermal = ThermalValues(self)
 		view.rootContext().setContextProperty('thermalRows', self.thermal.rows)
 		return view
@@ -1450,6 +1453,33 @@ class QuickBoard(QuickGlassLayer):
 			except RuntimeError:
 				continue
 		self.layerRows.update(rows)
+
+	sprites = os.environ.get('LEVITY_QUICK_SPRITES', '1').lower() not in ('0', 'false', 'no')
+
+	def setSprite(self, key: str, atlas, cols: int, rows: int, frames: int, fps: float, rect, opacity: float, shown: bool, cell=(1.0, 1.0), offsets=()) -> None:
+		"""A looping picture drawn by Quick alone (the clock colon's nodules): ``atlas`` holds ``frames`` cells of ``rect``'s size in a
+		``cols`` x ``rows`` grid (of ``cell`` size in view pixels, placed at ``offsets`` inside ``rect``) and is uploaded when given (None keeps the last one); Quick shows cell ``floor(now * fps) mod frames`` by itself."""
+		serials = self.__dict__.setdefault('_spriteSerials', {})
+		held = self.__dict__.setdefault('_sprites', {})
+		if atlas is not None:
+			serials[key] = serials.get(key, 0) + 1
+			self.facesProvider.images[f'sprite-{key}'] = atlas
+			self.totals['sprite_uploads'] = self.totals.get('sprite_uploads', 0) + 1
+			self.totals['sprite_bytes'] = self.totals.get('sprite_bytes', 0) + atlas.sizeInBytes()
+		if key not in serials:
+			return
+		row = {'id': key, 'sx': rect.x(), 'sy': rect.y(), 'sw': rect.width(), 'sh': rect.height(), 'sopacity': opacity,
+			'source': f'image://faces/sprite-{key}/{serials[key]}', 'cols': cols, 'rows': rows, 'frames': frames, 'fps': float(fps), 'shown': bool(shown), 'cellw': float(cell[0]), 'cellh': float(cell[1]), 'offs': list(offsets)}
+		if held.get(key) != row:
+			held[key] = row
+			self.spriteRows.update([dict(r) for r in held.values()])
+
+	def dropSprite(self, key: str) -> None:
+		held = self.__dict__.get('_sprites', {})
+		if held.pop(key, None) is not None:
+			self.spriteRows.update([dict(r) for r in held.values()])
+		self.__dict__.get('_spriteSerials', {}).pop(key, None)
+		self.facesProvider.images.pop(f'sprite-{key}', None)
 
 	def sceneImage(self, scale: float) -> QImage:
 		"""The dashboard's items alone (no sky, no glass pass) at the scene's size times ``scale``: one ``scene.render`` on the GUI thread
