@@ -1,0 +1,141 @@
+"""`view: angled` on a group: the turn, the thickness of ceramic tiles and wells, and that a flat view is left alone."""
+from pathlib import Path
+
+import pytest
+import yaml
+from PySide6.QtCore import QPointF, QRectF
+from PySide6.QtGui import QColor, QImage, QPainter, QTransform
+from PySide6.QtWidgets import QStyleOptionGraphicsItem
+
+from LevityDash.lib.stateful import StatefulDumper
+from LevityDash.lib.ui import raised
+from LevityDash.lib.ui.frontends.PySide.Modules import Panel, angled
+from LevityDash.lib.ui.frontends.PySide.Modules.Panel import VIEW_MARGIN
+from tests.conftest import pump
+
+TEMPLATE = Path(__file__).resolve().parents[2] / 'src/LevityDash/resources/example-config/templates/dashboards/Ceramic.levity'
+FULL = {'x': '0%', 'y': '0%', 'width': '100%', 'height': '100%'}
+TILE = {'enabled': True, 'radius': '10%', 'weight': 0, 'fill': '#e0e0e0', 'raised': 'ceramic'}
+WELL = {'enabled': True, 'radius': '10%', 'weight': 0, 'fill': '#e0e0e0', 'sunken': True}
+
+
+@pytest.fixture
+def board(dashboard, monkeypatch):
+	monkeypatch.setattr('LevityDash.lib.ui.raised.lampKey', lambda light=None, facing=None: (raised.LAMP_ANGLE, raised.LAMP_REACH, 1.0))
+	group = Panel(parent=dashboard.scene.base, geometry=FULL)
+	tile = Panel(parent=group, geometry={'x': '20%', 'y': '20%', 'width': '30%', 'height': '40%'}, border=dict(TILE))
+	well = Panel(parent=group, geometry={'x': '60%', 'y': '20%', 'width': '30%', 'height': '40%'}, border=dict(WELL))
+	pump(dashboard.app, 0.3)
+	yield group, tile, well
+	group.scene().removeItem(group)
+
+
+def draw(edge) -> QImage:
+	bounds = edge.boundingRect()
+	image = QImage(bounds.size().toSize(), QImage.Format.Format_ARGB32_Premultiplied)
+	image.fill(QColor('#e0e0e0'))
+	painter = QPainter(image)
+	painter.translate(-bounds.topLeft())
+	edge.paint(painter, QStyleOptionGraphicsItem())
+	painter.end()
+	return image
+
+
+def test_a_flat_view_is_not_turned_and_saves_nothing(board):
+	group, tile, well = board
+	assert group.transform() == QTransform()
+	assert 'view' not in group.state and 'turn' not in group.state
+	edge = tile.borderProp
+	assert edge._sideGeometry(16.0) is None and well.borderProp._sideGeometry(10.0) is None
+	draw(edge)
+	assert getattr(edge, '_side', None) is None
+
+
+def test_angled_is_read_turned_and_saved(dashboard, board):
+	group, tile, well = board
+	group.state = {'view': 'angled', 'turn': -12}
+	pump(dashboard.app, 0.2)
+	assert group.transform() != QTransform() and not group.transform().isAffine()
+	assert (group.state['view'], group.state['turn']) == ('angled', -12.0)
+	assert 'view: angled' in yaml.dump(group.state, Dumper=StatefulDumper)
+	group.turn = 90
+	assert group.turn == 35.0
+	group.state = {'view': 'flat', 'turn': 10}
+	pump(dashboard.app, 0.2)
+	assert group.transform() == QTransform()
+	assert (group.state['view'], group.state['turn']) == ('flat', 10.0)     # as written, so a `$view` survives a save
+
+
+def test_a_wrong_view_is_flat(dashboard, board):
+	group = board[0]
+	group.view = 'sideways'
+	assert group.view == 'flat'
+
+
+def test_thickness_shows_only_when_angled(dashboard, board):
+	group, tile, well = board
+	flat = tile.borderProp.boundingRect()
+	group.state = {'view': 'angled'}
+	pump(dashboard.app, 0.2)
+	edge = tile.borderProp
+	rect = edge.path().boundingRect()
+	back = edge._backShift(16.0)
+	assert back.x() < -0.5 and back.y() > 0.1       # a camera to the left and below sees the left and lower sides
+	assert edge.boundingRect().width() > flat.width()
+	draw(edge)
+	assert edge._side[2].left() < 0 and edge._side[2].bottom() > rect.height()
+	first = edge._side
+	draw(edge)
+	assert edge._side is first                      # a repaint is a blit
+	draw(well.borderProp)
+	angledWell = well.borderProp._faceShade[1]
+	group.state = {'view': 'flat'}
+	pump(dashboard.app, 0.2)
+	draw(well.borderProp)
+	assert well.borderProp._faceShade[1] != angledWell
+
+
+def test_thickness_is_a_setting_of_ceramic(board):
+	assert raised.decode({'style': 'ceramic', 'thickness': 40}).thickness == 40
+	assert raised.encode(raised.Ceramic(thickness=40)) == {'style': 'ceramic', 'thickness': 40}
+	with pytest.raises(ValueError):
+		raised.decode({'style': 'ceramic', 'thickness': -1})
+
+
+def test_a_press_lands_on_the_turned_tile(dashboard, board):
+	group, tile, well = board
+	group.state = {'view': 'angled', 'turn': 20}
+	pump(dashboard.app, 0.2)
+	for panel in (tile, well):
+		for share in ((0.5, 0.5), (0.04, 0.5), (0.96, 0.5)):
+			at = panel.mapToScene(QPointF(share[0] * panel.rect().width(), share[1] * panel.rect().height()))
+			hits = panel.scene().items(at)
+			assert panel in hits
+			assert abs(panel.mapFromScene(at).x() - share[0] * panel.rect().width()) < 1e-6
+
+
+def tiles():
+	"""The template's tiles as shares of the board."""
+	items = yaml.safe_load(TEMPLATE.read_text())['items'][0]['items']
+	share = lambda v: float(str(v).rstrip('%')) / 100
+	return [tuple(share(item['geometry'][k]) for k in ('x', 'y', 'width', 'height')) for item in items]
+
+
+@pytest.mark.parametrize('size', [(1440, 900), (1600, 900), (1200, 900)], ids=['16:10', '16:9', '4:3'])
+def test_every_tile_stays_in_the_window(dashboard, size):
+	width, height = size
+	for turn in range(-35, 36, 5):
+		camera = angled.camera(width, height, turn, margin=VIEW_MARGIN)
+		face = angled.turnTransform(camera, height)
+		behind = angled.depthTransform(camera, height, raised.Ceramic().thickness * min(width / 1440, height / 900))
+		for x, y, w, h in tiles():
+			rect = QRectF(x * width, y * height, w * width, h * height)
+			for corner in (rect.topLeft(), rect.topRight(), rect.bottomLeft(), rect.bottomRight()):
+				for seen in (face.map(corner), face.map(behind.map(corner))):
+					assert 0 <= seen.x() <= width and 0 <= seen.y() <= height, (turn, size, corner, seen)
+
+
+def test_the_template_is_flat_and_switches_with_one_word():
+	board = yaml.safe_load(TEMPLATE.read_text())
+	assert board['vars'] == {'view': 'flat', 'turn': 10}
+	assert (board['items'][0]['view'], board['items'][0]['turn']) == ('$view', '$turn')

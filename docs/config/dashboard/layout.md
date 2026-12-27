@@ -188,3 +188,22 @@ Name only `x` or only `y` to follow the sibling on one axis and keep the item's 
 | `auto` | As `scroll`, but the bar shows only while the content is longer than the box. |
 
 The scroll axis is the stack's main axis (`direction`). In a scrolling stack an item that has a size (`size:`) defaults to `shrink: 0`, so it keeps that size and overflows instead of being squeezed; give an item `shrink: 1` to let it give. The scroll stops at both ends. Wheel and trackpad only: there is no touch drag yet, and a wrapping stack does not scroll on its cross axis. Example: `docs/design-references/overflow.levity`; code: `lib/layout/overflow.py` (Qt-free math) and `Stack.cssScroll`.
+
+## Angled view
+
+`view: angled` on a `group` shows it, and everything in it, from one side and a little below, as a `slab-wall` does.
+`turn` is how far to the side, -35 to 35 degrees (10 if left out); positive shows the left and lower sides. The group
+is fitted so that nothing leaves the window, the background stays flat, the items stay live (text is sharp, a press
+lands on what is seen). Ceramic tiles (`raised: ceramic`) show their side and wells (`sunken`) their inner wall; see
+[cards in the ceramic themes](themes.md). `view: flat`, the default, changes nothing.
+
+```yaml
+vars: {view: angled, turn: 10}
+items:
+  - type: group
+    view: $view
+    turn: $turn
+    items: [...]
+```
+
+The shipped `Ceramic` template is written this way, with `view: flat`: change that one word to turn it.

@@ -1602,8 +1602,10 @@ class Panel(_Panel, Stateful, tag='group'):
 	savable: ClassVar[bool] = True
 	placesChildren: ClassVar[bool] = False  # True where the parent sizes and places its children itself (SplitPanel): their lock, move and resize state is not saved
 	_keepInFrame: ClassVar[bool] = True
-	_viewMode: str = 'flat'
-	_viewTurn: float = 10.0
+	#: `view:` and `turn:` as written, None where the file says nothing; so a written `flat` or `10` (or the `$name` of
+	#: one) is still there after a save.
+	_viewMode: 'str | None' = None
+	_viewTurn: 'float | None' = None
 	acceptsWheelEvents: ClassVar[bool] = False
 	__exclude__: ClassVar[Set[str]] = set()
 	__match_args__ = ('geometry',)
@@ -3251,7 +3253,7 @@ class Panel(_Panel, Stateful, tag='group'):
 	def setRect(self, rect: QRectF | QRect) -> bool:
 		emit = self.rect().size() != rect.size()
 		super(Panel, self).setRect(rect)
-		if emit and self._viewMode != 'flat':
+		if emit and self._viewMode == 'angled':
 			self._placeView()
 		if emit:
 			clearCacheAttr(self, 'marginRect', '_focusedBoundingRect', 'marginRect')
@@ -3273,7 +3275,7 @@ class Panel(_Panel, Stateful, tag='group'):
 			return None
 		from LevityDash.lib.ui.frontends.PySide.Modules import angled
 		rect = self.rect()
-		return angled.camera(rect.width(), rect.height(), self._viewTurn, margin=VIEW_MARGIN)
+		return angled.camera(rect.width(), rect.height(), 10.0 if self._viewTurn is None else self._viewTurn, margin=VIEW_MARGIN)
 
 	def _placeView(self):
 		"""Turn this item and everything in it with the camera, or set it flat again."""
@@ -3291,27 +3293,30 @@ class Panel(_Panel, Stateful, tag='group'):
 				item.prepareGeometryChange()
 				item.update()
 
-	@StateProperty(key='view', default='flat', allowNone=False, after=_placeView)
-	def view(self) -> str:
+	@StateProperty(key='view', default=None, allowNone=True, after=_placeView)
+	def view(self) -> str | None:
 		"""`flat`, or `angled`: this item and everything in it seen from one side, ceramic tiles and wells showing their thickness."""
 		return self._viewMode
 
 	@view.setter
 	def view(self, value: str):
+		if value is None:
+			self._viewMode = None
+			return
 		text = str(value).strip().lower()
 		if text not in ('flat', 'angled'):
 			log.error(f'view is flat or angled, not {value!r}. Using flat.')
 			text = 'flat'
 		self._viewMode = text
 
-	@StateProperty(key='turn', default=10.0, allowNone=False, after=_placeView)
-	def turn(self) -> float:
-		"""The angled view's degrees to one side, -35 to 35; positive shows the left and lower sides."""
+	@StateProperty(key='turn', default=None, allowNone=True, after=_placeView)
+	def turn(self) -> float | None:
+		"""The angled view's degrees to one side, -35 to 35 (10 if left out); positive shows the left and lower sides."""
 		return self._viewTurn
 
 	@turn.setter
 	def turn(self, value: float):
-		self._viewTurn = min(35.0, max(-35.0, float(value)))
+		self._viewTurn = None if value is None else min(35.0, max(-35.0, float(value)))
 
 	def setMovable(self, value: bool = None):
 		if value is None:

@@ -190,3 +190,16 @@ def test_a_paint_for_a_window_makes_the_picture_on_a_worker_and_keeps_the_old_on
 	assert edge._shadow is first                      # the old picture until the new one lands
 	pump(dashboard.app, 1.0)
 	assert edge._shadow is not first and edge._shadow[0] != first[0]
+
+
+def test_an_angled_board_loads_turned_and_saves_the_variables(central, dashboard, tmp_path):
+	board = tmp_path / 'angled.levity'
+	board.write_text(TEMPLATE.read_text().replace('  view: flat', '  view: angled'))
+	central._load(board, interactive=False)
+	pump(dashboard.app, 1.0)
+	group = next(p for p in central.childPanels if p.view == 'angled')
+	assert not group.transform().isAffine() and group.turn == 10.0
+	assert central._save(tmp_path, 'saved.levity')
+	saved = yaml.safe_load((tmp_path / 'saved.levity').read_text())
+	assert saved['vars']['view'] == 'angled'
+	assert saved['items'][0]['view'] == '$view' and saved['items'][0]['turn'] == '$turn'
