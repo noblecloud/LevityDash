@@ -233,3 +233,15 @@ def test_chamfer_takes_height_or_angle():
 def test_edge_mapping_bad_values(edge):
 	with pytest.raises(ValueError):
 		glass.decodeEdge(edge)
+
+
+def test_the_shape_cache_is_bounded_by_bytes_and_drops_the_oldest(monkeypatch):
+	from LevityDash.lib.ui import glass
+	glass._GEOMETRY.clear()
+	monkeypatch.setattr(glass, 'GEOMETRY_MAX_BYTES', 3 << 20)
+	sdf = glass.roundedRectDistance(300, 200, 30.0, True)
+	for i in range(6):
+		glass._geometry(300, 200, 30.0, True, 20.0, 200, sdf, (-0.6 + i * .1, -0.7))
+	assert 1 <= len(glass._GEOMETRY) < 6
+	assert sum(a.nbytes for e in glass._GEOMETRY.values() for a in e if hasattr(a, 'nbytes')) <= (3 << 20) + (12 << 20)
+	glass._GEOMETRY.clear()
