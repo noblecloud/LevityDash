@@ -20,3 +20,5 @@ Task 26 (finish and release Borosilicate, the standalone glass library; takes ov
 Task 24 (clouds + contrails on an own-context GPU pass, like the graph blur) added 12-11.
 
 Task 27 (widen the moon and am/pm column in the clock row, plus a catch-up on everything open as of 12-24) added 12-24: do it first.
+
+Tasks 28-38 (plugin sources: generic REST/JSON, MQTT, Home Assistant, calendar, RSS, network services, markets, now playing, printer, webhook-in, plugin authoring + registry) added 12-27 by the "Find new plugin sources" thread. Suggested order: 38 (audit and guide first, short), 28, 29, 30, 31, 32, 37, 33, 34, 35, 36. Facts in them are from a quick web check; verify against official docs before coding.
