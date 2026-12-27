@@ -23,12 +23,12 @@ Album art and "what's playing" is the classic ambient-display feature, and Neal'
 - Plex (`/status/sessions` with `X-Plex-Token`), Jellyfin/Emby (`/Sessions` with an API key) and Sonos (local control API / UPnP) are local, free and need no developer-program approval (verify details at implementation).
 
 ## What
-- Plugin `NowPlaying` with pluggable backends; ship Jellyfin + Plex first, then Sonos, then Spotify as optional.
+- Plugin `NowPlaying` with pluggable backends; ship pyatv (AirPlay/Apple TV/HomePod) first, then Jellyfin + Plex, then Sonos, then Spotify as optional. The macOS MediaRemote route below is dropped unless Neal asks for it later.
 - Publish `media.state` (playing/paused/idle), `media.title/artist/album/duration/position`, and `media.art` as a cached local image path or URL the card can load (check how other items load images; cap size).
 - Position is interpolated between polls (poll 2-5 s only while playing, 30 s idle).
 - Palette from album art as a key (dominant colour) so the sky/glass can react to it later; optional.
 
-## AirPlay / "whatever the Apple devices are playing" (added 12-27, Neal asked)
+## AirPlay via pyatv (added 12-27; Neal chose the pyatv route, so this is the FIRST backend)
 AirPlay has no single "now playing" server, so there are two realistic routes. Offer both as backends.
 1. **pyatv (network, any machine).** Python library that talks to Apple TV and HomePod; it supports metadata with push updates, artwork fetch and playback state (see its supported-features page, postlund.github.io/pyatv). Fits LevityDash well: async, pure Python, push so no polling. Caveat from a 2020 Home Assistant thread: some pure-AirPlay sources give no artwork or metadata, so test with a HomePod and an iPhone casting to it before promising it (verify on current pyatv docs). Config: device name or id plus pairing credentials (pyatv pairing is a one-time CLI step).
 2. **The Mac's own Now Playing (what lev itself is playing or receiving).** macOS's private MediaRemote API has been entitlement-gated since macOS 15.4 and lev runs 15.8.3, so a direct call fails. The ungive/mediaremote-adapter project works around it by running an entitled system binary (`/usr/bin/perl`) with a helper framework and streams updates on stdout; its `media-control` CLI is on Homebrew, which lev does not have, so it would need to be built or vendored (check its licence before bundling). nowplaying-cli (kirtan-shah) uses the same private frameworks and was last tested on macOS 14, so treat it as unlikely to work. This route is fragile across macOS updates: keep it optional and off by default.
