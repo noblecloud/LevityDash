@@ -76,6 +76,7 @@ boards:
   text-basic: {scenario: scenarios/text.yaml}
   text-change: {scenario: scenarios/text.yaml}
   text-clock: {scenario: scenarios/text.yaml}
+  text-goo-clock: {scenario: hot-clear-day, size: 1400x700}
   text-fonts: {scenario: scenarios/text.yaml}
   text-icons: {scenario: scenarios/text.yaml}
   text-look: {scenario: scenarios/text.yaml}

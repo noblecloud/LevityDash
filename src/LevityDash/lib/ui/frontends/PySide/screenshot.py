@@ -9,7 +9,7 @@ Off by default. Set this in the config, then restart::
 	screenshot-port = 8671
 
 ``GET http://127.0.0.1:<port>/screenshot`` answers a PNG. Options: ``?mode=scene`` (default, ``QGraphicsScene.render``,
-no GL context involved; glow effects come out flat) or ``?mode=window`` (the real window, ``QWidget.grab``);
+no GL context involved; glow effects come out flat; on the Quick board a scale above 1 is a grab of the whole Quick window instead, with the sky and the glass) or ``?mode=window`` (the real window, ``QWidget.grab``);
 ``?scale=`` (0.1 to 4, default 1). In a multi-window workspace, ``?window=`` picks the window: its id, or its
 position counting from 1 (``?window=2``). Window N of the file serves on ``port + N - 1`` and the first window's
 server forwards to it, so one port answers for every window. ``GET /graphs`` answers JSON about every graph in the window as the running process computed it
@@ -26,9 +26,14 @@ from urllib.error import URLError
 from urllib.parse import parse_qs, urlencode, urlparse
 from urllib.request import urlopen
 
+from PySide6.QtWidgets import QApplication
 from PySide6.QtCore import QBuffer, QByteArray, QObject, QRectF, Qt, Signal, Slot
 from PySide6.QtGui import QImage, QPainter
 from PySide6.QtWidgets import QApplication
+
+
+class NotReady(Exception):
+	"""The scene is being built or taken down: the port answers 503 and the caller asks again."""
 
 
 class NotReady(Exception):
@@ -72,7 +77,8 @@ class _Grabber(QObject):
 		if app is None or app.closingDown() or self.__dict__.get('quitting'):
 			return 'the app is quitting'
 		try:
-			base = getattr(self.window.view.scene(), 'base', None)
+			scene = self.window.view.scene()
+			base = getattr(scene, 'base', None)
 			if base is None:
 				return 'the dashboard is not built yet'
 			if base.__dict__.get('loadingDepth', 0):
@@ -87,10 +93,73 @@ class _Grabber(QObject):
 		if mode != 'graphs' and (why := self.notReady()) is not None:
 			future.set_exception(NotReady(why))
 			return
+		quick = getattr(self.window, 'quickGlass', None)
+		if mode not in ('graphs', 'state') and quick is not None and getattr(quick, 'isHost', False):
+			self._grabQuick(quick, future, mode, scale)
+			return
 		try:
-			future.set_result(self.graphs() if mode == 'graphs' else self.image(mode, scale))
+			future.set_result(self.graphs() if mode == 'graphs' else self.state() if mode == 'state' else self.image(mode, scale))
 		except Exception as e:  # noqa: BLE001 - the caller reports it as a 500
 			future.set_exception(e)
+
+	def _grabQuick(self, quick, future, mode: str, scale: float) -> None:
+		"""The Quick board is one window and its picture is the whole screenshot. It is taken by the window's own asynchronous grab, so a
+		render thread that is busy (or stuck) can never hold the GUI thread: the request gets an error after a few seconds instead."""
+		now = monotonic()
+		key = (mode, scale)
+		cached = self._cache.get(key)
+		if cached is not None and now - cached[0] < self.CACHE_S:
+			future.set_result((cached[1], cached[2]))
+			return
+
+		if mode != 'window' and scale <= 1.0 and hasattr(quick, 'sceneImage'):
+			# the cheap one, for a caller that asks often (the timelapse's card-row check): the items drawn on the GUI thread, nothing for the
+			# render thread to do. A bigger scale, or mode=window, is the finished picture (sky, glass) and takes the grab below.
+			def shot(image):
+				if image is None:
+					future.set_exception(RuntimeError('no picture'))
+					return
+				self._cache[key] = (monotonic(), image, 1.0)
+				future.set_result((image, 1.0))
+			quick.sceneImageAsync(scale, shot)
+			return
+
+		factor = min(1.0, scale) if mode == 'window' else 1.0   # a small picture is made small where it is drawn
+
+		def done(image, error):
+			if image is None or image.isNull():
+				future.set_exception(RuntimeError(error or 'no picture'))
+				return
+			image = image.convertToFormat(QImage.Format.Format_RGB32)
+			left = scale * (quick.width() * quick.devicePixelRatio()) / max(1, image.width())   # whatever size the grab running at the time had
+			if mode != 'window':   # the scene's own size times the scale (a whole-dashboard picture)
+				rect = self.window.view.scene().sceneRect()
+				image = image.scaled((rect.size() * scale).toSize(), Qt.AspectRatioMode.IgnoreAspectRatio, Qt.TransformationMode.SmoothTransformation)
+				left = 1.0
+			self._cache[key] = (monotonic(), image, left)
+			future.set_result((image, left))
+		quick.grabAsync(done, factor=factor)
+
+	def state(self) -> bytes:
+		"""What a caller that only wants to know whether the board is at rest needs, without a picture: each band's moving flag, position
+		and the cards it shows (name, scene rectangle in whole pixels, visible), and whether the Quick board has a slide running."""
+		from LevityDash.lib.ui.frontends.PySide.Modules.Containers.Band import Band
+		scene = self.window.view.scene()
+		bands = []
+		for item in scene.items():
+			if isinstance(item, Band):
+				cards = []
+				for card in _safe(item.shown, []):
+					name = _safe(lambda: card.name) or type(card).__name__
+					cards.append({'name': str(name), 'rect': _rect(card.sceneBoundingRect()), 'visible': bool(card.isVisible())})
+				bands.append({'name': str(_safe(lambda: item.name) or ''), 'moving': bool(item._moving), 'scrolls': bool(_safe(lambda: item.running, False)),
+				              'position': _safe(lambda: round(float(item.position), 3)), 'cards': cards})
+		quick = getattr(self.window, 'quickGlass', None)
+		slide = getattr(quick, '_slide', None) if quick is not None else None
+		return json.dumps({'bands': bands, 'quickBoard': quick is not None and getattr(quick, 'isHost', False),
+		                   'slideRunning': slide is not None, 'slideHold': bool(slide and slide.get('hold')),
+		                   'slideSerial': getattr(quick, '_slideSerial', None) if quick is not None else None,
+		                   'scene': _rect(scene.sceneRect())}, default=str).encode()
 
 	def graphs(self) -> bytes:
 		return json.dumps(describeGraphs(self.window.view.scene()), indent=1, default=str).encode()
@@ -251,8 +320,8 @@ def start(window, port: int, *, base: int | None = None, index: int = 0, ids: li
 			url = urlparse(self.path)
 			if url.path == '/health':
 				return self._send(200, b'ok')
-			if url.path not in ('/screenshot', '/graphs'):
-				return self._send(404, b'try /screenshot or /graphs')
+			if url.path not in ('/screenshot', '/graphs', '/state'):
+				return self._send(404, b'try /screenshot, /graphs or /state')
 			query = parse_qs(url.query)
 			selector = query.pop('window', [None])[0]
 			if selector is not None:
@@ -265,11 +334,13 @@ def start(window, port: int, *, base: int | None = None, index: int = 0, ids: li
 							return self._send(200, reply.read(), 'image/png')
 					except (URLError, OSError) as e:
 						return self._send(502, f'window {selector} did not answer on port {base + target}: {e}'.encode())
-			if url.path == '/graphs':
+			if url.path in ('/graphs', '/state'):
 				future: Future = Future()
-				grabber.requested.emit((future, 'graphs', 1.0))
+				grabber.requested.emit((future, url.path[1:], 1.0))
 				try:
 					return self._send(200, future.result(timeout=20), 'application/json')
+				except NotReady as e:
+					return self._send(503, f'not ready: {e}'.encode())
 				except Exception as e:  # noqa: BLE001
 					return self._send(500, f'{type(e).__name__}: {e}'.encode())
 			mode = query.get('mode', ['scene'])[0]

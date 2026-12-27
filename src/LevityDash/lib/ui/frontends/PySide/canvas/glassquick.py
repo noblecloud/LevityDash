@@ -18,9 +18,9 @@ import time
 from pathlib import Path
 
 from PySide6.QtCore import QAbstractListModel, QByteArray, QEvent, QModelIndex, QObject, QPoint, QPointF, QRectF, Qt, QTimer, QUrl
-from PySide6.QtGui import QImage, QPainter
+from PySide6.QtGui import QColor, QImage, QPainter
 from PySide6.QtQuick import QQuickImageProvider, QQuickView
-from PySide6.QtWidgets import QGraphicsEffect, QGraphicsItem
+from PySide6.QtWidgets import QGraphicsEffect, QGraphicsItem, QGraphicsPathItem
 
 __all__ = ['QuickGlassLayer', 'enabled']
 
@@ -48,6 +48,20 @@ def cardRain(glass) -> float:
 		return float(rainIntensity())
 	try:
 		return max(0.0, min(1.0, float(rain)))
+	except (TypeError, ValueError):
+		return 0.0
+
+
+def cardIce(glass) -> float:
+	"""The frost on a card's pane, 0..1: `glass: {ice: auto | 0..1}` (`auto` follows the temperature and humidity outside)."""
+	ice = getattr(glass, 'ice', None)
+	if ice is None:
+		return 0.0
+	if ice == 'auto':
+		from LevityDash.lib.ui import weatherfeed
+		return weatherfeed.iceAmount()
+	try:
+		return max(0.0, min(1.0, float(ice)))
 	except (TypeError, ValueError):
 		return 0.0
 
@@ -99,8 +113,11 @@ class _Rows(QAbstractListModel):
 			self.dataChanged.emit(self.index(i), self.index(i))
 
 
-CARD_ROLES = ('id', 'cx', 'cy', 'cw', 'ch', 'cr', 'copacity', 'depth', 'dispersion', 'haze', 'tint', 'tintAmount', 'blur', 'zoom', 'shine', 'even', 'lx', 'ly', 'color', 'rain', 'rainScale', 'rainQuality', 'rainSeed')
-FACE_ROLES = ('id', 'fx', 'fy', 'fw', 'fh', 'fopacity', 'source')
+#: a band's card cut with an alpha ramp where it slides behind the pinned block or off the band's end (`QuickBoard.cutFields`): mq on, mv
+#: vertical, mp0..mp3 the stops of the ramp as shares of the row's clip rect
+CUT_ROLES = ('mq', 'mv', 'mp0', 'mp1', 'mp2', 'mp3')
+CARD_ROLES = ('id', 'cx', 'cy', 'cw', 'ch', 'cr', 'copacity', 'depth', 'dispersion', 'haze', 'tint', 'tintAmount', 'blur', 'zoom', 'shine', 'even', 'lx', 'ly', 'color', 'rain', 'rainScale', 'rainQuality', 'rainSeed', 'ice', 'iceScale', 'iceSeed', 'clipx', 'clipy', 'clipw', 'cliph', 'sdx', 'sdy', 'sdur', 'sser', *CUT_ROLES)
+FACE_ROLES = ('id', 'fx', 'fy', 'fw', 'fh', 'fopacity', 'source', 'clipx', 'clipy', 'clipw', 'cliph', 'sdx', 'sdy', 'sdur', 'sser', *CUT_ROLES)
 
 
 class _Faces(QQuickImageProvider):
@@ -169,12 +186,17 @@ class QuickGlassLayer(QObject):
 			self.quick.rootContext().setContextProperty('tileRows', self.tileRows)
 			self.textRows = _Rows(('id', 'cx', 'cy', 'cw', 'ch', 'alpha', 'm11', 'm12', 'm21', 'm22', 'dx', 'dy', 'color', 'svg'))
 			self.quick.rootContext().setContextProperty('textRows', self.textRows)
+		if self.quick.rootContext().contextProperty('layerRows') is None:
+			self.layerRows = _Rows(('id', 'lx', 'ly', 'lw', 'lh', 'lopacity', 'source', 'clipx', 'clipy', 'clipw', 'cliph'))
+			self.quick.rootContext().setContextProperty('layerRows', self.layerRows)
+			self.quick.rootContext().setContextProperty('thermalRows', _Rows(('id',)))
 		self.quick.setResizeMode(QQuickView.ResizeMode.SizeRootObjectToView)
 		self.quick.setSource(QUrl.fromLocalFile(str(QML / self.qmlFile)))
 		self.root = self.quick.rootObject()
 		if self.root is None:
 			raise RuntimeError('glass quick: layer.qml failed to load')
 		self.placeGround()
+		self.startPrecipitation()
 		self.timer = QTimer(self)
 		self.timer.setTimerType(Qt.TimerType.PreciseTimer)
 		self.timer.timeout.connect(self.sync)
@@ -245,6 +267,35 @@ class QuickGlassLayer(QObject):
 		scene = self.view.scene()
 		return QRectF(self.view.mapFromScene(scene.sceneRect()).boundingRect())
 
+	def startPrecipitation(self) -> None:
+		"""Rain and snow behind the cards (`[Sky] precipitation`): the weather is looked at every few seconds, the fall itself is the GPU's."""
+		from LevityDash.lib.ui import weatherfeed
+		self.root.setProperty('keepPanes', os.environ.get('LEVITY_GLASS_KEEP', '').lower() not in ('', '0', 'false', 'no'))
+		self._precipitation = weatherfeed.setting()
+		self._precipitationTimer = None
+		if not self._precipitation:
+			return
+		self.root.setProperty('precipQuality', weatherfeed.quality())
+		self._precipitationTimer = QTimer(self)
+		self._precipitationTimer.setInterval(5000)
+		self._precipitationTimer.timeout.connect(self.syncPrecipitation)
+		self._precipitationTimer.start()
+		self.syncPrecipitation()
+
+	def syncPrecipitation(self) -> None:
+		from LevityDash.lib import light
+		from LevityDash.lib.ui import weatherfeed
+		now = weatherfeed.precipitationNow(self._precipitation)
+		for name, value in (('precipAmount', now.amount), ('precipSnow', now.snow), ('precipWind', now.wind), ('precipDry', now.dry), ('precipHeft', now.heft)):
+			# what falls keeps its kind and slant while it stops
+			if now.amount > 0 or name == 'precipAmount':
+				self.root.setProperty(name, value)
+		if now.amount > 0:
+			sky = light.sky()
+			# whatever falls comes out of a cloud, so most of its light is the cloud's grey even while the sun is low and orange
+			self.root.setProperty('skyLight', QColor.fromRgbF(*(0.25 * (a + b) / 2 + 0.75 * c for a, b, c in zip(sky.key, sky.ambient, light.OVERCAST_KEY))))
+			self.root.setProperty('skyNight', 1.0 - sky.level)
+
 	def placeGround(self) -> None:
 		"""The ground picture is of the scene; the view may show it letterboxed or offset, and the cards are placed in view
 		pixels, so the picture has to sit where the scene is, not be stretched over the whole viewport."""
@@ -292,12 +343,21 @@ class QuickGlassLayer(QObject):
 			item = item.parentItem()
 		return panel
 
+	def extraTargets(self) -> list:
+		return []
+
+	def slideCard(self, border) -> bool:
+		"""Whether ``border``'s card is on its way in or out in a step the board moves itself (its row is wanted though it is out of sight now)."""
+		return False
+
 	def adopt(self, cards) -> None:
 		wanted = {}
 		for card in cards:
 			target = self._target(card['_border'])
 			if target is not None:
 				wanted[id(target)] = target
+		for target in self.extraTargets():
+			wanted[id(target)] = target
 		for key, target in wanted.items():
 			if key not in self._effects:
 				effect = (self.captureClass or _Capture)(self, target, f't{key}')
@@ -312,15 +372,76 @@ class QuickGlassLayer(QObject):
 			except RuntimeError:
 				pass
 
+	def _anchor(self, target):
+		"""The view point a capture is placed from: a card's top left. A text's outline changes with its value and during a change animation, before
+		the next capture is taken, so a text is held by its place in its parent and the old picture stays where it was."""
+		if isinstance(target, QGraphicsPathItem):
+			parent = target.parentItem()
+			return self.view.mapFromScene(target.pos() if parent is None else parent.mapToScene(target.pos()))
+		return self.view.mapFromScene(target.mapToScene(target.boundingRect().topLeft()))
+
 	def captured(self, effect, image, offset) -> None:
 		ratio = max(1.0, self.view.devicePixelRatioF())
 		image.setDevicePixelRatio(ratio)
-		anchor = self.view.mapFromScene(effect.target.mapToScene(effect.target.boundingRect().topLeft()))
+		anchor = self._anchor(effect.target)
 		self.facesProvider.images[effect.name] = image
+		if os.environ.get('LEVITY_FACE_DUMP'):
+			image.save(f"{os.environ['LEVITY_FACE_DUMP']}/{effect.name}.png")
 		old = self._faces.get(effect.name)
 		self._faces[effect.name] = [(old[0] + 1) if old else 1, offset.x() / ratio - anchor.x(), offset.y() / ratio - anchor.y(), image.width() / ratio, image.height() / ratio, effect.target]
 		self._lastKey = None   # push the new revision
 		self.update()
+
+	def faceDone(self, effect) -> None:
+		"""A capture of ``effect``'s target was taken (the Quick board ends a slide's stand-in pictures here)."""
+
+	def clipOf(self, item, rect: QRectF) -> QRectF:
+		"""``rect`` (view coordinates) cut by every ancestor of ``item`` that clips its children: a card half out of its band shows
+		only the part the band shows, the lens and the content alike."""
+		clip = QRectF(rect)
+		parent = item.parentItem() if item is not None else None
+		while parent is not None:
+			if parent.flags() & QGraphicsItem.GraphicsItemFlag.ItemClipsChildrenToShape:
+				clip = clip.intersected(QRectF(self.view.mapFromScene(parent.mapToScene(parent.boundingRect())).boundingRect()))
+			parent = parent.parentItem()
+		return clip
+
+	def cutFields(self, item, clip: QRectF, rect: QRectF, travel=(0.0, 0.0)) -> dict:
+		"""The alpha ramp of a band's card (`Band.cutWindow`): where it slides behind the pinned block or off the band's end it is cut
+		in the scene's own pixels, the card's picture fading over a tenth of a card. As on the current board a card has a ramp only while it
+		crosses a cut: `rect` is the card in view pixels and `travel` how far it moves, so a card at rest inside the band has none."""
+		none = {'mq': False}
+		cuts = self.__dict__.get('_bandCuts')
+		if not cuts or item is None:
+			return none
+		child, cur = None, item
+		while cur is not None and cur not in cuts:
+			child, cur = cur, cur.parentItem()
+		if cur is None or child is None or child in getattr(cur, 'pinned', ()):
+			return none
+		vertical, lo, hi, ramp = cuts[cur]
+		view = self.view
+		axis = (lambda pt: pt.y()) if vertical else (lambda pt: pt.x())
+		pos = lambda v: axis(view.mapFromScene(QPointF(0.0, v) if vertical else QPointF(v, 0.0)))
+		a, b, r = pos(lo), pos(hi), pos(lo + ramp) - pos(lo)
+		origin, size = (clip.top(), clip.height()) if vertical else (clip.left(), clip.width())
+		c0, c1 = (rect.top(), rect.bottom()) if vertical else (rect.left(), rect.right())
+		d = travel[1] if vertical else travel[0]
+		if size <= 0.5 or (min(c0, c0 + d) >= a - 0.5 and max(c1, c1 + d) <= b + 0.5):
+			return none
+		stops = [min(1.0, max(0.0, (v - origin) / size)) for v in (a, a + r, b - r, b)]
+		for i in range(1, 4):
+			stops[i] = max(stops[i], stops[i - 1])
+		return {'mq': True, 'mv': vertical, 'mp0': stops[0], 'mp1': stops[1], 'mp2': stops[2], 'mp3': stops[3]}
+
+	def setBandCut(self, band, window) -> None:
+		"""`window` is (vertical, lo, hi, ramp) in scene pixels along the band, or None."""
+		cuts = self.__dict__.setdefault('_bandCuts', {})
+		if window is None:
+			cuts.pop(band, None)
+		elif cuts.get(band) != window:
+			cuts[band] = window
+			self.update()
 
 	def faceList(self) -> list:
 		out = []
@@ -329,8 +450,16 @@ class QuickGlassLayer(QObject):
 			if rec is None:
 				continue
 			try:
-				anchor = self.view.mapFromScene(effect.target.mapToScene(effect.target.boundingRect().topLeft()))
-				out.append({'id': effect.name, 'fx': anchor.x() + rec[1], 'fy': anchor.y() + rec[2], 'fw': rec[3], 'fh': rec[4], 'fopacity': effect.target.effectiveOpacity(), 'source': f'image://faces/{effect.name}/{rec[0]}'})
+				anchor = self._anchor(effect.target)
+				box = QRectF(anchor.x() + rec[1], anchor.y() + rec[2], rec[3], rec[4])
+				own = QRectF(self.view.mapFromScene(effect.target.mapToScene(effect.target.boundingRect())).boundingRect())
+				opacity = effect.target.effectiveOpacity() if effect.target.isVisible() else 0.0   # a card hidden behind the pinned block (Band parks it) keeps its last picture otherwise
+				if effect.target in self.extraTargets():
+					own = box   # a goo text's pictures reach past its own rect
+					opacity = 1.0 if getattr(effect.target, '_gooInk', False) else opacity   # the text itself is faded out while its goo pictures (which ignore that) are the letters
+				clip = self.clipOf(effect.target, box.intersected(own))   # the card's own rect: a mini graph's strip is 3x wider than its card
+				out.append({'id': effect.name, 'fx': box.x(), 'fy': box.y(), 'fw': rec[3], 'fh': rec[4], 'fopacity': opacity, 'source': f'image://faces/{effect.name}/{rec[0]}',
+					'clipx': clip.x(), 'clipy': clip.y(), 'clipw': max(0.0, clip.width()), 'cliph': max(0.0, clip.height()), **self.cutFields(effect.target, clip, own)})
 			except RuntimeError:
 				continue
 		return out
@@ -353,11 +482,12 @@ class QuickGlassLayer(QObject):
 					if parent.flags() & QGraphicsItem.GraphicsItemFlag.ItemClipsChildrenToShape:
 						clip = clip.intersected(QRectF(self.view.mapFromScene(parent.mapToScene(parent.boundingRect())).boundingRect()))
 					parent = parent.parentItem()
-				if clip.width() < 1 or clip.height() < 1:
+				if (clip.width() < 1 or clip.height() < 1) and not self.slideCard(border):
 					continue
 				scale = self.view.transform().m11() * border.sceneTransform().m11()
 				r, g, b = (max(0.0, min(1.0, c)) for c in glass.tint)
 				cr, cg, cb = (max(0.0, min(1.0, c)) for c in glass.color)
+				size = round(max(0.6, min(2.0, min(rect.width(), rect.height()) / 200.0)), 2)
 				out.append({
 					'id': id(border), 'cx': rect.x(), 'cy': rect.y(), 'cw': rect.width(), 'ch': rect.height(), 'cr': border.radius_px(local) * scale,
 					'copacity': border.effectiveOpacity(),
@@ -365,8 +495,10 @@ class QuickGlassLayer(QObject):
 					'tint': '#%02x%02x%02x' % (round(r * 255), round(g * 255), round(b * 255)), 'tintAmount': glass.tintAmount,
 					'blur': glass.blur, 'zoom': glass.zoom, 'shine': glass.shine, 'even': glass.even, 'lx': glass.light[0], 'ly': glass.light[1],
 					'color': '#%02x%02x%02x' % (round(cr * 255), round(cg * 255), round(cb * 255)),
-					'rain': round(cardRain(glass), 2), 'rainScale': round(max(0.6, min(2.0, min(rect.width(), rect.height()) / 200.0)), 2),
+					'rain': round(cardRain(glass), 2), 'rainScale': size,
 					'rainQuality': rainQuality(), 'rainSeed': float(id(border) % 97),
+					'ice': round(cardIce(glass), 2), 'iceScale': size, 'iceSeed': float(id(border) % 97),
+					'clipx': clip.x(), 'clipy': clip.y(), 'clipw': clip.width(), 'cliph': clip.height(),
 					'_border': border, 'z': border.zValue(),
 				})
 			except RuntimeError:
@@ -415,12 +547,59 @@ class QuickGlassLayer(QObject):
 		r = self.sceneRectInView()
 		return image.copy(round(r.x() * ratio), round(r.y() * ratio), round(r.width() * ratio), round(r.height() * ratio))
 
+	def grabAsync(self, done, timeout_ms: int = 4000, factor: float = 1.0) -> None:
+		"""The window's picture without ever waiting for the render thread: ``QQuickItemGrabResult`` renders it there and tells us when
+		it is ready (``QQuickWindow.grabWindow`` blocks the GUI thread until then, and on the threaded loop that can wedge the board).
+		``done(image, error)`` is called once, from the GUI thread: with the picture, or with an error text after ``timeout_ms``.
+
+		One grab at a time: a request that comes while one is on its way waits for it and gets the same picture (a 2880x1800 grab is
+		20 MB, and a request every half second used to pile them up: 7 GB). ``factor`` (at most 1) shrinks the picture on the render
+		thread, so a small screenshot is not read back whole; a waiting request gets the picture of the grab already running."""
+		waiting = self.__dict__.setdefault('_grabWaiting', [])
+		waiting.append(done)
+		if self.__dict__.get('_grabActive'):
+			return
+		self._grabActive = True
+		from PySide6.QtCore import QSize
+		state = {'over': False, 'result': None}
+
+		def finish(image, error):
+			if state['over']:
+				return
+			state['over'] = True
+			result, state['result'] = state['result'], None
+			if result is not None:
+				try:
+					result.ready.disconnect()
+				except (RuntimeError, TypeError):
+					pass
+			self._grabActive = False
+			callbacks, self._grabWaiting = list(self._grabWaiting), []
+			if image is not None:
+				image = image.copy()   # ours alone: the result's own picture goes with the result
+			for callback in callbacks:
+				callback(image, error)
+		root = self.quick.rootObject()
+		if root is None or not self.quick.isExposed():
+			finish(None, 'the Quick window is not showing')
+			return
+		ratio = self.quick.devicePixelRatio() * max(0.05, min(1.0, factor))
+		result = root.grabToImage(QSize(max(1, int(root.width() * ratio)), max(1, int(root.height() * ratio))))
+		if result is None:
+			finish(None, 'the Quick window refused the grab')
+			return
+		state['result'] = result
+		result.ready.connect(lambda: finish(result.image(), None))   # (the connection is cut in `finish`: it holds `result`)
+		QTimer.singleShot(timeout_ms, lambda: finish(None, f'the Quick window gave no picture in {timeout_ms} ms'))
+
 	def grab(self) -> QImage:
 		"""This layer's picture, for screenshots (the board's own grab does not include it)."""
 		return self.quick.grabWindow()
 
 	def close(self) -> None:
 		self.timer.stop()
+		if self._precipitationTimer is not None:
+			self._precipitationTimer.stop()
 		for effect in list(self._effects.values()):
 			try:
 				effect.target.setGraphicsEffect(None)

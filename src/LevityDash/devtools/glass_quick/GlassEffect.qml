@@ -4,6 +4,8 @@
 // Rain is drawn over the pane, not in its shader: while it rains the finished pane is kept as a picture and is only redrawn when the
 // ground or the card changes, the drops that sit still are baked `rainRate` times a second, and only the running ones are drawn
 // every frame. A dry card has none of this.
+// Frost (`ice`) grows in from the edges, over the pane and under the drops. It is drawn into the same kept picture, so while the ice
+// and the ground stay as they are a frozen card costs nothing per frame; a card without ice has none of it either.
 import QtQuick
 
 Item {
@@ -44,14 +46,49 @@ Item {
 	property real rainTime: rainFreeze >= 0 ? rainFreeze : rainClock
 	NumberAnimation on rainClock { running: root.rain > 0 && root.rainFreeze < 0; from: 0; to: 3600; duration: 3600000; loops: Animation.Infinite }
 
+	property real ice: 0.0                   // 0 none .. 1 frozen over (the middle only misted); 0 costs nothing
+	property real iceSeed: rainSeed          // which ice: cards with different seeds do not look alike
+	property real iceScale: 1.0              // size of the fronds, 1 for a card of about 200 px on the short side
+
+	property bool keep: false                // keep the finished pane as a picture although it is dry: for when the window redraws anyway (Precipitation.qml)
+
 	visible: root.backdropItem !== null && root.width > 0 && root.height > 0
 
-	GlassPane {
-		id: pane
-		card: root
+	Item {
+		id: picture
 		anchors.fill: parent
-		layer.enabled: root.rain > 0
+		layer.enabled: root.keep || root.rain > 0 || root.ice > 0
 		layer.smooth: true
+
+		GlassPane {
+			id: pane
+			card: root
+			anchors.fill: parent
+		}
+
+		Loader {
+			anchors.fill: parent
+			active: root.ice > 0
+			sourceComponent: Item {
+				Image { id: edgeImage; source: Qt.resolvedUrl("textures/ice_edge.png"); visible: false; smooth: true; mipmap: true }
+				Image { id: cornerImage; source: Qt.resolvedUrl("textures/ice_corner.png"); visible: false; smooth: true; mipmap: true }
+				ShaderEffect {
+					anchors.fill: parent
+					property variant source: pane.ground
+					property variant edgeMap: edgeImage
+					property variant cornerMap: cornerImage
+					property vector2d viewSize: pane.viewSize
+					property vector2d light: root.light
+					property color color: root.color
+					property real radius: root.radius
+					property bool squircle: root.squircle
+					property real ice: Math.min(root.ice, 1.0)
+					property real iceScale: Math.max(root.iceScale, 0.1)
+					property real iceSeed: root.iceSeed
+					fragmentShader: Qt.resolvedUrl("shaders/ice.frag.qsb")
+				}
+			}
+		}
 	}
 
 	Loader {
