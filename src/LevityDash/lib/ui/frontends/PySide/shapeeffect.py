@@ -16,7 +16,7 @@ from __future__ import annotations
 from typing import Optional
 
 from PySide6.QtCore import QPointF, QRectF
-from PySide6.QtGui import QBrush, QColor, QPainterPath, QPainterPathStroker, QPen, Qt
+from PySide6.QtGui import QBrush, QColor, QPainterPath, QPainterPathStroker, QPen, QTransform, Qt
 from PySide6.QtWidgets import QGraphicsItem, QGraphicsPathItem
 from shiboken6 import isValid
 
@@ -106,10 +106,26 @@ class ShapeEffect:
 		item._applyInk()
 		self._sync(effects, force=effects != self._effects)
 		self._effects = effects
+		self.fit()
 		if inkChanged and not self._asEffectsChanged(effects):
 			from LevityDash.lib.ui.frontends.PySide import lookpicture
 			for layer in self.layers:
 				lookpicture.inkChanged(layer)
+
+	def fit(self) -> None:
+		"""While a new picture is made, the one up (made for the shape's old size) is stretched to the new outline, so a shape that was
+		resized never shows a picture of the wrong size, which a look that takes seconds to make would leave up."""
+		new = self.item.path().boundingRect()
+		for layer in self.layers:
+			picture, made = layer.__dict__.get('_lookItem'), layer.__dict__.get('_lookMadeFor')
+			if picture is None or made is None or not isValid(picture):
+				continue
+			old, pos = made
+			if old.width() <= 0 or old.height() <= 0 or new.width() <= 0 or new.height() <= 0:
+				continue
+			sx, sy = new.width() / old.width(), new.height() / old.height()
+			picture.setTransform(QTransform.fromScale(sx, sy))
+			picture.setPos(QPointF(new.left() + sx * (pos.x() - old.left()), new.top() + sy * (pos.y() - old.top())))
 
 	def _asEffectsChanged(self, effects) -> bool:
 		return False

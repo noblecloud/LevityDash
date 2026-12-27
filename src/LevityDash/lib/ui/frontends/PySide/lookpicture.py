@@ -19,7 +19,7 @@ from types import SimpleNamespace
 from typing import Optional
 
 from PySide6.QtCore import QObject, QRectF, QTimer, Signal
-from PySide6.QtGui import QColor, QFontMetricsF, QImage, QPainter, QPainterPath, QPixmap, Qt
+from PySide6.QtGui import QColor, QFontMetricsF, QImage, QPainter, QPainterPath, QPixmap, QTransform, Qt
 from PySide6.QtWidgets import QGraphicsPixmapItem
 from shiboken6 import isValid
 
@@ -344,8 +344,10 @@ def _show(layer, job, picture: QImage) -> None:
 		layer._lookItem = shown
 		layer.children.append(shown)
 	shown.setPixmap(QPixmap.fromImage(picture))
+	shown.setTransform(QTransform())   # (a shape's stale picture is stretched to its new outline meanwhile, `shapeeffect.ShapeEffect.fit`)
 	shown.setPos(job.box.topLeft())
 	shown.setScale(1.0 / job.scale)
+	layer._lookMadeFor = (job.path.boundingRect(), job.box.topLeft())
 	layer._lookShape = job.outline
 	_ink(item, layer, True)
 
