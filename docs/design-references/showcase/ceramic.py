@@ -67,13 +67,13 @@ def shape(px, w, h):
 def glazed(px, w, h, lift=1.0, fill='$surface'):
 	"""A tile standing off what it lies on: `lift` is 1 for a tile and 0.38 for a small thing on one."""
 	return {'enabled': True, **shape(px, w, h), 'weight': 0, 'fill': fill,
-	        'raised': {'style': 'ceramic', 'shade': '$shade', 'shine': '$shine', 'lip': '$lip', 'glaze': '$gloss', **({'lift': lift} if lift != 1 else {})}}
+	        'raised': {'style': 'ceramic', 'shade': '$shade', 'shine': '$shine', 'lip': '$lip', 'glaze': '$gloss', 'edge': '$edge', **({'lift': lift} if lift != 1 else {})}}
 
 
 def pressed(px, w, h, depth=1.0):
 	"""A well."""
 	return {'enabled': True, **shape(px, w, h), 'weight': 0, 'fill': '$well',
-	        'sunken': {'shade': '$shade', 'shine': '$shine', **({'depth': depth} if depth != 1 else {})}}
+	        'sunken': {'shade': '$shade', 'shine': '$shine', 'edge': '$edge', **({'depth': depth} if depth != 1 else {})}}
 
 
 def box(name, rect, items, border=None, **kw):
@@ -543,7 +543,8 @@ def board():
 		pressure(place(0, 3, 2)), sunlight(place(3, 3, 2)), cloudOrRain(place(6, 3, 2)), moon(place(9, 3, 2)),
 	]
 	return {'theme': 'ceramic', 'night': {'theme': 'ceramic-night', 'dim': 0, 'sun': [2, -6]}, 'background': '$background',
-	        'vars': {'view': 'flat', 'turn': 10},    # `view: angled` turns the board, tiles and wells showing their thickness
+	        # `view: angled` turns the board, tiles and wells showing their thickness; `edge: crisp` cuts their sides straight
+	        'vars': {'view': 'flat', 'turn': 10, 'edge': 'curved'},
 	        'items': [{'type': 'group', 'name': 'board', 'view': '$view', 'turn': '$turn', 'shared': {'display': {'valueLabel': {'change-animation': 'roll'}}}, 'items': items}]}
 
 

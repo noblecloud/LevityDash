@@ -206,4 +206,4 @@ items:
     items: [...]
 ```
 
-The shipped `Ceramic` template is written this way, with `view: flat`: change that one word to turn it.
+The shipped `Ceramic` template is written this way, with `view: flat`: change that one word to turn it. Its `edge: curved` rounds the tiles into the board; `edge: crisp` gives them straight cut sides.

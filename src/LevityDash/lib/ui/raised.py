@@ -17,7 +17,7 @@ from PySide6.QtCore import QRectF, Qt
 from PySide6.QtGui import QColor, QImage, QLinearGradient, QPainter, QPainterPath, QPen
 
 __all__ = ('Raised', 'Ceramic', 'Sunken', 'decode', 'encode', 'decodeSunken', 'encodeSunken', 'shadowImage', 'paintFace', 'PRESETS', 'shadowKey', 'shadowMargin',
-           'lampKey', 'currentLamp', 'ceramicShadow', 'ceramicFace', 'sunkenFace', 'ceramicMargin', 'ceramicSide',
+           'lampKey', 'currentLamp', 'ceramicShadow', 'ceramicFace', 'sunkenFace', 'ceramicMargin', 'ceramicSide', 'plateau',
            'WELL_DEPTH')
 
 _FIELDS = {'shadow': 'shadow', 'shadow-blur': 'shadowBlur', 'shadow-offset': 'shadowOffset', 'gradient': 'gradient', 'highlight': 'highlight', 'edge': 'edge'}
@@ -42,6 +42,7 @@ class Ceramic:
 	glaze: str = '#ffffffbf'    # a gradient over the face, fading from the far corner
 	lift: float = 1.0           # how far it stands off: 1 a tile, 0.38 a small thing on one
 	thickness: float = 48.0     # how thick a tile of lift 1 is, in board units; only seen in the angled view (`view: angled`)
+	edge: str = 'curved'        # angled view: `curved`, the face rolls over and swells out of the board; `crisp`, a flat plate with a cut side
 
 
 @dataclass(frozen=True)
@@ -50,10 +51,12 @@ class Sunken:
 	shade: str = '#2c36502b'
 	shine: str = '#fffffff2'
 	depth: float = 1.0
+	edge: str = 'curved'        # angled view: `curved`, the wall bends into the floor; `crisp`, it is cut straight down
 
 
-_CERAMIC = ('shade', 'shine', 'lip', 'glaze', 'lift', 'thickness')
-_SUNKEN = ('shade', 'shine', 'depth')
+_CERAMIC = ('shade', 'shine', 'lip', 'glaze', 'lift', 'thickness', 'edge')
+_SUNKEN = ('shade', 'shine', 'depth', 'edge')
+EDGES = ('curved', 'crisp')
 
 PRESETS = {
 	'ceramic': Ceramic(),
@@ -68,6 +71,10 @@ def _colourOrNumber(where: str, key: str, value: Any, *numbers: str):
 		if float(value) < 0:
 			raise ValueError(f'{where} {key} cannot be negative')
 		return float(value)
+	if key == 'edge':
+		if str(value).casefold() not in EDGES:
+			raise ValueError(f'{where} edge {value!r} is not one of {", ".join(EDGES)}')
+		return str(value).casefold()
 	if not isinstance(value, str) or not value.strip():
 		raise ValueError(f'{where} {key} is a colour, not {value!r}')
 	return value.strip()
@@ -389,7 +396,7 @@ def sunkenFace(width: float, height: float, radius: float, style: Sunken, shade:
 		painter.drawImage(grown, layer)
 	if floor is not None and fill is not None:
 		painter.setOpacity(1.0)
-		wall = _wellWall(width, height, radius, floor, fill, shade, shine, scale, corners, key)
+		wall = (_wellWall if style.edge == 'crisp' else _wellBowl)(width, height, radius, floor, fill, shade, shine, scale, corners, key)
 		if wall is not None:
 			painter.drawImage(QRectF(0, 0, wall.width() / scale, wall.height() / scale), wall)
 	painter.end()
@@ -538,3 +545,140 @@ def _wellWall(width: float, height: float, radius: float, floor: tuple, fill: QC
 	full = np.zeros((h, w, 3), np.float32)
 	full[band] = rgb + (light - rgb) * line
 	return _premultiplied(full, alpha)
+
+
+# The curved edge (`edge: curved`): the board swells up into the tile, with no line anywhere. The surface is followed from
+# the face down through level after level of its outline, each a little wider and a little further back; a pixel shows the
+# first level it falls inside of, and is lit by how that point leans.
+
+#: Where the shoulder ends and the foot begins, as shares of the way down the profile.
+_SHOULDER, _FOOT = 0.55, 0.62
+#: How far in from the outline the face starts to roll over, and how far out the foot runs, in board units at lift 1.
+_ROLL, _FLARE = 17.0, 5.0
+#: How high the lamp stands, for the shading of a curved edge.
+_LAMP_HEIGHT = math.radians(50)
+
+
+def _profile(t):
+	"""A point `t` (0 the face, 1 the board) down the curved edge: (roll, flare, depth, lean). `roll` is -1 where the face
+	starts to bend and 0 at the outline, `flare` 0 to 1 past it, `depth` 0 to 1, `lean` the normal's angle
+	from straight up. The foot keeps the wall's: it fades out there, and light caught on the way would be a bright fringe."""
+	t = np.asarray(t, np.float32)
+	over = np.clip(t / _SHOULDER, 0, 1) * (math.pi / 2)
+	out = np.clip((t - _FOOT) / (1 - _FOOT), 0, 1) * (math.pi / 2)
+	wall = np.clip((t - _SHOULDER) / (_FOOT - _SHOULDER), 0, 1)
+	return np.sin(over) - 1, 1 - np.cos(out), 0.62 * (1 - np.cos(over)) + 0.1 * wall + 0.28 * np.sin(out), (over / (math.pi / 2))**1.45 * (math.pi / 2)
+
+
+def _lean(nx: np.ndarray, ny: np.ndarray, lean: np.ndarray, key: tuple) -> np.ndarray:
+	"""How much more (or less) light a point leaning `lean` toward (nx, ny) gets than the flat face; the face is 0."""
+	dx, dy = _direction(key)
+	toward = -(nx * dx + ny * dy)
+	return np.sin(lean) * toward * math.cos(_LAMP_HEIGHT) + (np.cos(lean) - 1) * math.sin(_LAMP_HEIGHT)
+
+
+def _firstLevel(x, y, box, step, grow, r, squircle: bool, levels: int, inside: bool) -> tuple:
+	"""Follow the levels `box(t)`, `grow(t)` wider, and find where each pixel first falls inside (or outside) one: `t` there,
+	and how far the nearest level is where none is met."""
+	def at(t):
+		d = _sdf(x, y, *box(t), max(r, 0.0), squircle)[0] - grow(t)
+		return d if inside else -d
+	before = at(0.0)
+	nearest, found = before.copy(), before <= 0
+	t = np.zeros_like(before)
+	for i in range(1, levels + 1):
+		d = at(i * step)
+		into = ~found & (d <= 0)
+		t[into] = (i - 1 + before[into] / np.maximum(before[into] - d[into], 1e-6)) * step
+		found |= into
+		closer = ~found & (d < nearest)
+		t[closer] = i * step
+		nearest = np.minimum(nearest, d)
+		before = d
+	return t, nearest
+
+
+def plateau(width: float, height: float, radius: float, back: tuple, face: QColor, shade: QColor, lip: QColor, glaze: QColor,
+            unit: float, scale: float = 1.0, corners: str = 'squircle', key: tuple = None) -> tuple[QImage, QRectF]:
+	"""A whole ceramic tile with a curved edge in the angled view, face and side in one picture, and where to draw it."""
+	key = key or lampKey()
+	dx, dy = _direction(key)
+	bx, by, bw, bh = back
+	r, squircle = _rounded(radius, width, height, corners)
+	roll, flare = min(_ROLL * unit, 0.8 * r, 0.3 * min(width, height)), _FLARE * unit
+	left, top = min(0.0, bx) - flare - 2 / scale, min(0.0, by) - flare - 2 / scale
+	right, bottom = max(width, bx + bw) + flare + 2 / scale, max(height, by + bh) + flare + 2 / scale
+	scale = min(scale, math.sqrt(4_000_000 / max((right - left) * (bottom - top), 1e-6)))
+	w, h = max(1, math.ceil((right - left) * scale)), max(1, math.ceil((bottom - top) * scale))
+	front = np.array((width / 2 - left, height / 2 - top, width / 2, height / 2), np.float32) * scale
+	behind = np.array((bx + bw / 2 - left, by + bh / 2 - top, bw / 2, bh / 2), np.float32) * scale
+	r, roll, flare = r * scale, roll * scale, flare * scale
+	y, x = np.mgrid[0:h, 0:w].astype(np.float32)
+	x, y = x + 0.5, y + 0.5
+	# the face, glaze and all
+	base = np.broadcast_to(_rgb(face), (h, w, 3)).copy()
+	if glaze.alpha():
+		half = (front[2] * abs(dx) + front[3] * abs(dy))
+		along = (((x - front[0]) * dx + (y - front[1]) * dy) / half * -0.5 + 0.5)
+		amount = np.clip(1 - along / 0.55, 0, 1) * glaze.alphaF()
+		base += (_rgb(glaze) - base) * amount[..., None]
+	alpha = np.ones((h, w), np.float32)
+	band = _sdf(x, y, *front, r, squircle)[0] > -roll - 1.5
+	x, y = x[band], y[band]
+	box = lambda t: front + (behind - front) * float(_profile(t)[2])
+	grow = lambda t: float(_profile(t)[0]) * roll + float(_profile(t)[1]) * flare
+	levels = int(min(56, max(12, (math.hypot(*(behind - front)[:2]) + roll) * 0.9)))
+	t, nearest = _firstLevel(x, y, box, 1 / levels, grow, r, squircle, levels, True)
+	_, _, depth, lean = _profile(t)
+	_, nx, ny = _sdf(x, y, *(front[:, None] + (behind - front)[:, None] * depth), r, squircle)
+	light = _lean(nx, ny, lean, key)
+	night = face.lightnessF() < 0.5
+	strength = min(1.4, shade.alphaF() / 0.17) * key[2]
+	foot = np.clip((t - _FOOT) / (1 - _FOOT), 0, 1)
+	away = np.clip(0.5 + 0.8 * (nx * dx + ny * dy), 0, 1)      # the side turned from the lamp sinks into its own shadow; the lit one does not
+	dark = (0.17 if not night else 0.3) * np.clip(-light, 0, None) * (0.5 + 0.5 * away) + (0.1 if not night else 0.2) * _smooth(0.3, 1.0, depth) * away
+	shine = np.clip(light, 0, None) / (1 - math.sin(_LAMP_HEIGHT))
+	colour = base[band]
+	colour += (_rgb(shade) - colour) * np.clip(dark * strength, 0, 1)[:, None]
+	colour += (_rgb(lip) - colour) * np.clip(shine * lip.alphaF() * (0.7 if night else 0.9), 0, 1)[:, None]
+	base[band] = colour
+	alpha[band] = np.clip(0.5 - nearest, 0, 1) * (1 - _smooth(0.0, 0.85, foot))
+	return _premultiplied(base, alpha), QRectF(left, top, w / scale, h / scale)
+
+
+def _wellBowl(width: float, height: float, radius: float, floor: tuple, fill: QColor, shade: QColor, shine: QColor,
+              scale: float, corners: str, key: tuple) -> 'QImage | None':
+	"""The inside of a well with a curved edge in the angled view: the rim rolls in and the wall bends out into the floor."""
+	fx, fy = floor
+	if not (fx or fy):
+		return None
+	w, h = max(1, math.ceil(width * scale)), max(1, math.ceil(height * scale))
+	r, squircle = _rounded(radius, width, height, corners)
+	r *= scale
+	front = np.array((width / 2, height / 2, width / 2, height / 2), np.float32) * scale
+	shift = np.array((fx * scale, fy * scale, 0, 0), np.float32)
+	bend = min(1.6 * math.hypot(*shift[:2]), 0.7 * r)
+	y, x = np.mgrid[0:h, 0:w].astype(np.float32)
+	x, y = x + 0.5, y + 0.5
+	band = _sdf(x, y, *(front + shift), r, squircle)[0] > -1.6 * bend - 1.5
+	x, y = x[band], y[band]
+	# the tile's profile upside down: outlines get narrower on the way down
+	box = lambda t: front + shift * float(_profile(t)[2])
+	grow = lambda t: -(float(_profile(t)[0]) + 1) * 0.35 * bend - float(_profile(t)[1]) * bend
+	levels = int(min(40, max(10, 2.4 * bend)))
+	t, _ = _firstLevel(x, y, box, 1 / levels, grow, r, squircle, levels, False)
+	_, _, depth, lean = _profile(t)
+	_, nx, ny = _sdf(x, y, *(front[:, None] + shift[:, None] * depth), r, squircle)
+	light = _lean(-nx, -ny, lean, key)
+	strength = min(1.4, shade.alphaF() / 0.17) * key[2]
+	dark = np.clip(0.16 * np.clip(-light, 0, None) * strength, 0, 1)
+	bright = np.clip(np.clip(light, 0, None) / (1 - math.sin(_LAMP_HEIGHT)) * shine.alphaF() * 0.5, 0, 1)
+	bend = 1 - _smooth(0.0, 1.0, np.clip((t - _FOOT) / (1 - _FOOT), 0, 1))     # out into the floor
+	dark, bright = dark * bend, bright * bend
+	# as a layer over the fill and its inset shading: darker by `dark`, then lighter by `bright`
+	alpha = np.zeros((h, w), np.float32)
+	rgb = np.zeros((h, w, 3), np.float32)
+	cover = 1 - (1 - dark) * (1 - bright)
+	alpha[band] = cover
+	rgb[band] = (_rgb(shade) * (dark * (1 - bright))[:, None] + _rgb(shine) * bright[:, None]) / np.maximum(cover, 1e-6)[:, None]
+	return _premultiplied(rgb, alpha)

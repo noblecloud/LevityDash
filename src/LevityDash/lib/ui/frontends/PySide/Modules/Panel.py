@@ -339,7 +339,8 @@ class Border(QGraphicsPathItem, Stateful, tag=...):
 		raised, sunken = self._raised(), self._sunken()
 		if raised and not sunken:
 			self._paintShadow(painter)
-			self._paintSide(painter)
+			if self._paintSide(painter):
+				return    # a curved tile's picture has its face in it
 		if self._glassed():
 			self._paintGlass(painter)
 		super().paint(painter, option, widget)
@@ -429,26 +430,31 @@ class Border(QGraphicsPathItem, Stateful, tag=...):
 		rect = self.path().boundingRect()
 		return tuple(round(v, 1) for v in (back.x() - rect.x(), back.y() - rect.y(), back.width(), back.height()))
 
-	def _paintSide(self, painter) -> None:
-		"""The side of a ceramic tile in the angled view, down to the board."""
+	def _paintSide(self, painter) -> bool:
+		"""The side of a ceramic tile in the angled view, down to the board. True when the picture is the whole tile, as
+		one with a curved edge is, so there is no face left to paint."""
 		from LevityDash.lib.ui import raised as raisedFaces
 		style = self._raisedStyle
 		if not isinstance(style, raisedFaces.Ceramic) or (back := self._sideGeometry(style.thickness * style.lift)) is None:
-			return
+			return False
 		fill = getattr(self, '_fill', None)
 		if fill is None:
-			return
+			return False
 		rect = self.path().boundingRect()
 		scale, unit, lamp = self._paintScale(painter), self._boardUnit(), self._lampKey()
-		face, shade, lip = fill.QColor, self._themeColour(style.shade), self._themeColour(style.lip)
-		key = (rect.width(), rect.height(), back, scale, unit, style, face.rgba(), shade.rgba(), lip.rgba(), self.radius_px(rect), self.corners, lamp)
+		face, shade, lip, glaze = fill.QColor, self._themeColour(style.shade), self._themeColour(style.lip), self._themeColour(style.glaze)
+		curved = style.edge != 'crisp' and not self._glassed() and face.alphaF() == 1.0
+		key = (rect.width(), rect.height(), back, scale, unit, style, face.rgba(), shade.rgba(), lip.rgba(), glaze.rgba(), self.radius_px(rect), self.corners, lamp)
 		build = partial(raisedFaces.ceramicSide, rect.width(), rect.height(), self.radius_px(rect), back, face, shade, lip, scale, self.corners, lamp)
+		if curved:
+			build = partial(raisedFaces.plateau, rect.width(), rect.height(), self.radius_px(rect), back, face, shade, lip, glaze, unit * style.lift, scale, self.corners, lamp)
 		if (cache := self._ceramicPicture('_side', key, lambda: (key, *build()))) is None:
-			return
+			return False
 		painter.save()
 		painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
 		painter.drawImage(cache[2].translated(rect.topLeft()), cache[1])
 		painter.restore()
+		return curved
 
 	def _lampKey(self) -> tuple:
 		from LevityDash.lib.ui import raised as raisedFaces

@@ -102,6 +102,28 @@ def test_thickness_is_a_setting_of_ceramic(board):
 		raised.decode({'style': 'ceramic', 'thickness': -1})
 
 
+def test_edge_is_curved_unless_crisp(board):
+	assert raised.decode({'style': 'ceramic'}).edge == 'curved' and raised.decodeSunken(True).edge == 'curved'
+	assert raised.encode(raised.Ceramic(edge='crisp')) == {'style': 'ceramic', 'edge': 'crisp'}
+	assert raised.encodeSunken(raised.decodeSunken({'edge': 'crisp'})) == {'edge': 'crisp'}
+	with pytest.raises(ValueError):
+		raised.decode({'style': 'ceramic', 'edge': 'round'})
+
+
+def test_a_curved_tile_has_no_hard_line():
+	from PySide6.QtGui import QColor
+	args = (300.0, 200.0, 30.0, (-14.0, 7.0, 300.0, 200.0), QColor('#f5f7fa'), QColor(44, 54, 80, 43))
+	lip, glaze = QColor(255, 255, 255, 242), QColor(255, 255, 255, 191)
+	def steepest(image, box):
+		row = round(100 - box.top())
+		greys = [image.pixelColor(x, row) for x in range(image.width())]
+		return max(abs(a.lightness() - b.lightness()) for a, b in zip(greys, greys[1:]) if a.alpha() == b.alpha() == 255)
+	curved, crisp = raised.plateau(*args, lip, glaze, 1.0), raised.ceramicSide(*args, lip)
+	assert steepest(*curved) <= 8 < steepest(*crisp)
+	middle = curved[0].pixelColor(round(150 - curved[1].left()), round(100 - curved[1].top()))
+	assert middle.alpha() == 255 and middle.lightness() >= 246          # the face is in the picture
+
+
 def test_a_press_lands_on_the_turned_tile(dashboard, board):
 	group, tile, well = board
 	group.state = {'view': 'angled', 'turn': 20}
@@ -137,5 +159,5 @@ def test_every_tile_stays_in_the_window(dashboard, size):
 
 def test_the_template_is_flat_and_switches_with_one_word():
 	board = yaml.safe_load(TEMPLATE.read_text())
-	assert board['vars'] == {'view': 'flat', 'turn': 10}
+	assert board['vars'] == {'view': 'flat', 'turn': 10, 'edge': 'curved'}
 	assert (board['items'][0]['view'], board['items'][0]['turn']) == ('$view', '$turn')
