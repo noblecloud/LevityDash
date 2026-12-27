@@ -29,7 +29,7 @@ SCRIPT = textwrap.dedent('''
 def _run(**env):
 	full = {k: v for k, v in os.environ.items() if not k.startswith('LEVITY_LOG') and k != 'LEVITY_LOG_PLAIN'}
 	full.update({'QT_QPA_PLATFORM': 'offscreen', 'LEVITYDASH_CONFIG_DEBUG': '1', **env})
-	out = subprocess.run([sys.executable, '-I', '-c', SCRIPT], env=full, capture_output=True, text=True, timeout=120)
+	out = subprocess.run([sys.executable, '-P', '-c', SCRIPT], env=full, capture_output=True, text=True, timeout=120)
 	assert out.returncode == 0, out.stderr[-2000:]
 	return json.loads(out.stdout.strip().splitlines()[-1])
 
