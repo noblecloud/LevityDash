@@ -408,6 +408,14 @@ def _phase(app, seconds, frames, label):
 		except Exception:  # noqa: BLE001
 			return None
 
+	def threadTimes():
+		if me is None:
+			return {}
+		try:
+			return {t.id: t.user_time + t.system_time for t in me.threads()}
+		except Exception:  # noqa: BLE001
+			return {}
+
 	def where(frame):
 		return ' < '.join(f'{f.filename.split("PySide/")[-1].split("LevityDash/")[-1].split("/")[-1]}:{f.lineno} {f.name}' for f in reversed(traceback.extract_stack(frame)[-7:])) if frame else '?'
 
@@ -420,16 +428,31 @@ def _phase(app, seconds, frames, label):
 			if time.perf_counter() - last[0] <= (limit if MOVING() else 0.25) or len(stalls) >= 40:
 				continue
 			begun, beat, cpu0_ = time.perf_counter(), last[0], mainCpu()
-			seen = {}
+			seen, others, wd_late, before = {}, {}, 0.0, threadTimes()
+			names = {t.ident: t.name for t in threading.enumerate()}
 			while last[0] == beat and not stop.is_set():
-				key = where(sys._current_frames().get(main_id))
+				t_ = time.perf_counter()
+				frames_ = sys._current_frames()
+				key = where(frames_.get(main_id))
 				seen[key] = seen.get(key, 0) + 1
+				for ident, fr in frames_.items():
+					if ident in (main_id, threading.get_ident()):
+						continue
+					inner = traceback.extract_stack(fr)[-1]
+					if any(w in inner.filename for w in ('threading.py', 'selectors.py', 'queue.py', 'thread.py')) and inner.name in ('wait', 'select', 'get', '_wait_for_tstate_lock', 'join', '_worker'):
+						continue   # parked, not running Python
+					k2 = f'{names.get(ident, ident)}: ' + where(fr)
+					others[k2] = others.get(k2, 0) + 1
 				time.sleep(0.005)
+				wd_late = max(wd_late, (time.perf_counter() - t_ - 0.005) * 1000)   # this thread's own sleep returning late = the GIL (or the CPU) went elsewhere
 			now_ = time.perf_counter()
 			cpu1_ = mainCpu()
+			after = threadTimes()
+			spent = sorted(((round((after[k] - before.get(k, 0)) * 1000), k) for k in after), reverse=True)[:4]
 			stalls.append({'at_s': round(begun - wall0, 1), 'late_ms': round((now_ - beat) * 1000), 'moving': bool(MOVING()),
 				'busy_ms': round((cpu1_ - cpu0_) * 1000) if cpu0_ is not None and cpu1_ is not None else None,
-				'stacks': sorted(seen.items(), key=lambda kv: -kv[1])[:4]})
+				'stacks': sorted(seen.items(), key=lambda kv: -kv[1])[:4], 'other_threads': sorted(others.items(), key=lambda kv: -kv[1])[:4],
+				'watchdog_late_ms': round(wd_late), 'cpu_by_thread_ms': spent})
 	threading.Thread(target=watch, daemon=True).start()
 	if frames is not None:
 		frames[0] = 0
