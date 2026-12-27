@@ -1764,8 +1764,11 @@ class TextEffectLayer:
 		view = board.view
 		rect = QRectF(view.mapFromScene(s.mapRectToScene(sp.cell)).boundingRect())
 		k = rect.width() / max(1e-6, sp.cell.width())   # view pixels to an item unit (the atlas is in item units)
+		scaled = getattr(sp, 'scaled', None)
+		if scaled is None or scaled[0] != k or scaled[1] is not sp.offsets:   # 2 x 330 numbers: only when the scale or the atlas changes, not at every tick
+			scaled = sp.scaled = (k, sp.offsets, [round(v * k, 2) for v in sp.offsets])
 		board.setSprite(sp.key, atlas, sp.cols, sp.rows, p.frames, p.fps, rect, holder.effectiveOpacity() if holder is not None else 1.0, self.item.isVisible(),
-			cell=(sp.size[0] * k, sp.size[1] * k), offsets=[round(v * k, 2) for v in sp.offsets])
+			cell=(sp.size[0] * k, sp.size[1] * k), offsets=scaled[2])
 
 	@staticmethod
 	def _orbitAtlas(frames: dict, count: int):
