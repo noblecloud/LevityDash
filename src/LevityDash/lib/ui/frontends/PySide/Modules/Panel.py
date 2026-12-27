@@ -432,7 +432,7 @@ class Border(QGraphicsPathItem, Stateful, tag=...):
 
 	def _paintSide(self, painter) -> bool:
 		"""The side of a ceramic tile in the angled view, down to the board. True when the picture is the whole tile, as
-		one with a curved edge is, so there is no face left to paint."""
+		one with a curved or flared edge is, so there is no face left to paint."""
 		from LevityDash.lib.ui import raised as raisedFaces
 		style = self._raisedStyle
 		if not isinstance(style, raisedFaces.Ceramic) or (back := self._sideGeometry(style.thickness * style.lift)) is None:
@@ -447,7 +447,7 @@ class Border(QGraphicsPathItem, Stateful, tag=...):
 		key = (rect.width(), rect.height(), back, scale, unit, style, face.rgba(), shade.rgba(), lip.rgba(), glaze.rgba(), self.radius_px(rect), self.corners, lamp)
 		build = partial(raisedFaces.ceramicSide, rect.width(), rect.height(), self.radius_px(rect), back, face, shade, lip, scale, self.corners, lamp)
 		if curved:
-			build = partial(raisedFaces.plateau, rect.width(), rect.height(), self.radius_px(rect), back, face, shade, lip, glaze, unit * style.lift, scale, self.corners, lamp)
+			build = partial(raisedFaces.plateau, rect.width(), rect.height(), self.radius_px(rect), back, face, shade, lip, glaze, unit * style.lift, scale, self.corners, lamp, style.edge)
 		if (cache := self._ceramicPicture('_side', key, lambda: (key, *build()))) is None:
 			return False
 		painter.save()

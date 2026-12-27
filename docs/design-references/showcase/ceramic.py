@@ -543,8 +543,8 @@ def board():
 		pressure(place(0, 3, 2)), sunlight(place(3, 3, 2)), cloudOrRain(place(6, 3, 2)), moon(place(9, 3, 2)),
 	]
 	return {'theme': 'ceramic', 'night': {'theme': 'ceramic-night', 'dim': 0, 'sun': [2, -6]}, 'background': '$background',
-	        # `view: angled` turns the board, tiles and wells showing their thickness; `edge: crisp` cuts their sides straight
-	        'vars': {'view': 'flat', 'turn': 10, 'edge': 'curved'},
+	        # `view: angled` turns the board, tiles and wells showing their thickness; `edge:` flared, curved (rounded on top too) or crisp
+	        'vars': {'view': 'flat', 'turn': 10, 'edge': 'flared'},
 	        'items': [{'type': 'group', 'name': 'board', 'view': '$view', 'turn': '$turn', 'shared': {'display': {'valueLabel': {'change-animation': 'roll'}}}, 'items': items}]}
 
 

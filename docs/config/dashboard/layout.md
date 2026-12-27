@@ -206,4 +206,4 @@ items:
     items: [...]
 ```
 
-The shipped `Ceramic` template is written this way, with `view: flat`: change that one word to turn it. Its `edge: curved` rounds the tiles into the board; `edge: crisp` gives them straight cut sides.
+The shipped `Ceramic` template is written this way, with `view: flat`: change that one word to turn it. Its `edge` is the shape of the sides, of tiles and insets alike: `flared` (hard at the top, sweeping out into the board at the foot), `curved` (rounded over at the top as well) or `crisp` (cut straight).

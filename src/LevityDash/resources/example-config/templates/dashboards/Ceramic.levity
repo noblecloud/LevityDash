@@ -18,7 +18,7 @@ background: $background
 vars:
   view: flat
   turn: 10
-  edge: curved
+  edge: flared
 items:
 - type: group
   name: board

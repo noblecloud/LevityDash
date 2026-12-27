@@ -102,8 +102,9 @@ def test_thickness_is_a_setting_of_ceramic(board):
 		raised.decode({'style': 'ceramic', 'thickness': -1})
 
 
-def test_edge_is_curved_unless_crisp(board):
-	assert raised.decode({'style': 'ceramic'}).edge == 'curved' and raised.decodeSunken(True).edge == 'curved'
+def test_edge_is_flared_unless_told(board):
+	assert raised.decode({'style': 'ceramic'}).edge == 'flared' and raised.decodeSunken(True).edge == 'flared'
+	assert raised.encode(raised.Ceramic(edge='curved')) == {'style': 'ceramic', 'edge': 'curved'}
 	assert raised.encode(raised.Ceramic(edge='crisp')) == {'style': 'ceramic', 'edge': 'crisp'}
 	assert raised.encodeSunken(raised.decodeSunken({'edge': 'crisp'})) == {'edge': 'crisp'}
 	with pytest.raises(ValueError):
@@ -122,6 +123,17 @@ def test_a_curved_tile_has_no_hard_line():
 	assert steepest(*curved) <= 8 < steepest(*crisp)
 	middle = curved[0].pixelColor(round(150 - curved[1].left()), round(100 - curved[1].top()))
 	assert middle.alpha() == 255 and middle.lightness() >= 246          # the face is in the picture
+
+
+def test_a_flared_tile_has_a_hard_edge_and_a_foot_that_melts_away():
+	from PySide6.QtGui import QColor
+	args = (300.0, 200.0, 30.0, (-14.0, 7.0, 300.0, 200.0), QColor('#f5f7fa'), QColor(44, 54, 80, 43), QColor(255, 255, 255, 242), QColor(255, 255, 255, 191), 1.0)
+	key = (0.7, 1.0, 1.0)
+	image, box = raised.plateau(*args, key=key, edge='flared')
+	column = [image.pixelColor(round(150 - box.left()), y) for y in range(round(200 - box.top()) - 20, image.height())]
+	greys, alphas = [c.lightness() for c in column], [c.alpha() for c in column]
+	assert max(greys[:18]) - min(greys[:18]) <= 3 and min(greys[19:24]) < min(greys[:18]) - 15          # flat, then a sharp turn
+	assert all(b <= a for a, b in zip(alphas, alphas[1:])) and max(a - b for a, b in zip(alphas, alphas[1:])) < 40 and alphas[-1] == 0
 
 
 def test_a_press_lands_on_the_turned_tile(dashboard, board):
@@ -159,5 +171,5 @@ def test_every_tile_stays_in_the_window(dashboard, size):
 
 def test_the_template_is_flat_and_switches_with_one_word():
 	board = yaml.safe_load(TEMPLATE.read_text())
-	assert board['vars'] == {'view': 'flat', 'turn': 10, 'edge': 'curved'}
+	assert board['vars'] == {'view': 'flat', 'turn': 10, 'edge': 'flared'}
 	assert (board['items'][0]['view'], board['items'][0]['turn']) == ('$view', '$turn')
