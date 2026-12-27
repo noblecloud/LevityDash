@@ -761,7 +761,8 @@ def test_overlays_draw_points_and_only_repaint_what_changed(dashboard, offline):
 		image = QImage(int(item.rect().width()), int(item.rect().height()), QImage.Format.Format_ARGB32)
 		image.fill(0)
 		painter = QPainter(image)
-		part.paint(painter, None)
+		for tile in part._tiles:
+			tile.paint(painter, None)
 		painter.end()
 		assert any(image.pixelColor(x, y).alpha() for x in range(0, image.width(), 3) for y in range(0, image.height(), 3))
 		for layer in part.layers:   # one tick later, nothing has moved: nothing is marked to repaint

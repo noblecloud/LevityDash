@@ -17,6 +17,14 @@ __all__ = ['paintPoint', 'paintTrack', 'rampColor', 'pixelsPerMeter']
 _STEPS = 24         #: alpha is drawn in this many steps, so a point repaints only when a step changes
 
 
+def _lightBackground() -> bool:
+	try:
+		c = theme.active().color('background').QColor
+		return (0.2126*c.red() + 0.7152*c.green() + 0.0722*c.blue())/255.0 > 0.5
+	except Exception:  # noqa: BLE001
+		return False
+
+
 def pixelsPerMeter(lat: float, zoom: float) -> float:
 	"""Screen pixels in one metre at a latitude, for a Viewport of this zoom (256 px tiles)."""
 	return 256.0*2.0**zoom/(40075016.686*max(0.05, math.cos(math.radians(lat))))
@@ -99,19 +107,26 @@ pixels (0 for none); `trail` is the path behind it as `(x, y, time)` in pixels, 
 		rpx = base*(2.2 + 2.0*flash)
 		glow = QRadialGradient(QPointF(x, y), rpx)
 		g0, g1 = QColor(color), QColor(color)
-		g0.setAlpha(int(alpha*0.2))
+		fresh = max(0.0, 1.0 - layer.phase(point, now)*5.0)**2   # only young strikes glow: brightness means new, not many
+		g0.setAlpha(int(alpha*0.3*fresh))
 		g1.setAlpha(0)
 		glow.setColorAt(0.0, g0)
 		glow.setColorAt(1.0, g1)
 		painter.setPen(Qt.PenStyle.NoPen)
+		light = _lightBackground()
 		painter.save()
-		painter.setCompositionMode(QPainter.CompositionMode.CompositionMode_Plus)
+		if not light:   # on dark, glows add up; on light, adding would only whiten the map, so they lay over it
+			painter.setCompositionMode(QPainter.CompositionMode.CompositionMode_Plus)
 		painter.setBrush(QBrush(glow))
 		painter.drawEllipse(QPointF(x, y), rpx, rpx)
 		painter.restore()
 		fill = QColor(color)
 		fill.setAlpha(int(min(255, alpha*1.1)))
 		painter.setBrush(fill)
+		if light:   # a thin dark edge keeps yellow readable on a pale map
+			edge = QColor(60, 20, 10)
+			edge.setAlpha(int(alpha*0.45))
+			painter.setPen(QPen(edge, max(0.8, base*0.12)))
 		painter.drawEllipse(QPointF(x, y), core*(1.0 + 0.8*flash), core*(1.0 + 0.8*flash))
 	elif shape == 'ring':
 		edge = QColor(color)

@@ -28,10 +28,40 @@ _FAST_MS = 250      #: while a point is still in its flash, or a tracked thing i
 _SLOW_MS = 4000     #: only fading: a change of alpha a person can see takes longer than this
 
 
-class OverlayPart(QGraphicsItem):
-	"""The overlays of one map. `host` is the map item; it supplies the viewport and the size."""
+_TILE = 300         #: px: the pins are painted as pictures this size, so one new strike redraws a few hundred pixels, not the whole map
 
-	quickLayer = True   # the Quick board shows this as a picture of its own, so a strike does not capture the whole card again
+
+class _Tile(QGraphicsItem):
+	"""One square of the overlay. It exists so the Quick board holds the pins as several small pictures; a flash then
+	renders only the squares it touches. It has the part's coordinates (no offset) and paints through it."""
+
+	quickLayer = True
+
+	def __init__(self, part: 'OverlayPart', rect: QRectF):
+		super().__init__(part)
+		self.part = part
+		self._rect = QRectF(rect)
+		self.setAcceptedMouseButtons(Qt.MouseButton.NoButton)
+		self.setAcceptHoverEvents(False)
+
+	def boundingRect(self) -> QRectF:
+		return self._rect
+
+	def paint(self, painter: QPainter, option, widget=None):
+		if getattr(self, '_quickSkip', False) and not getattr(self, '_quickDrawing', False):
+			return   # hosted by the Quick board: it paints this as a picture of its own
+		exposed = option.exposedRect if option is not None else QRectF()
+		exposed = self._rect if exposed.isEmpty() else exposed.intersected(self._rect)
+		painter.save()
+		painter.setClipRect(self._rect)
+		self.part.paintRect(painter, exposed)
+		painter.restore()
+
+
+class OverlayPart(QGraphicsItem):
+	"""The overlays of one map. `host` is the map item; it supplies the viewport and the size.
+
+	It paints nothing itself: its children, `_Tile` squares, do, so each can be a small picture on the Quick board."""
 
 	def __init__(self, host: QGraphicsItem, clock: Callable[[], float] = time.time):
 		super().__init__(host)
@@ -44,6 +74,7 @@ class OverlayPart(QGraphicsItem):
 		self.setAcceptHoverEvents(False)
 		self.setZValue(2)
 		self._rect = QRectF(host.rect())
+		self._tiles: list[_Tile] = []
 		self._timer = QTimer(singleShot=True)
 		self._timer.timeout.connect(self.tick)
 
@@ -73,6 +104,7 @@ class OverlayPart(QGraphicsItem):
 		if rect != self._rect:
 			self.prepareGeometryChange()
 			self._rect = rect
+			self._retile()
 		vp = self.host._viewport()
 		if vp is not None:
 			span = 111.0*max(1e-3, self._latSpan(vp))
@@ -82,8 +114,34 @@ class OverlayPart(QGraphicsItem):
 		for layer in self.layers:
 			for point in layer.points.values():
 				point.drawn = None
+		self._retile()
 		self.update()
 		self._schedule(0)
+
+	def _retile(self):
+		"""Squares of about `_TILE` px over the map, only while there are layers to draw."""
+		wanted = []
+		if self.layers and not self._rect.isEmpty():
+			cols = max(1, round(self._rect.width()/_TILE))
+			rows = max(1, round(self._rect.height()/_TILE))
+			w, h = self._rect.width()/cols, self._rect.height()/rows
+			wanted = [QRectF(self._rect.left() + c*w, self._rect.top() + r*h, w, h) for r in range(rows) for c in range(cols)]
+		if [t._rect for t in self._tiles] == wanted:
+			return
+		for tile in self._tiles:
+			tile.setParentItem(None)
+			if tile.scene() is not None:
+				tile.scene().removeItem(tile)
+		self._tiles = [_Tile(self, rect) for rect in wanted]
+
+	def update(self, rect: Optional[QRectF] = None):   # noqa: A003 - repaint only the squares the rectangle touches
+		if not self._tiles:
+			return super().update()
+		for tile in self._tiles:
+			if rect is None:
+				tile.update()
+			elif (touch := rect.intersected(tile._rect)).isValid() and not touch.isEmpty():
+				tile.update(touch)
 
 	@staticmethod
 	def _latSpan(vp) -> float:
@@ -182,17 +240,16 @@ class OverlayPart(QGraphicsItem):
 	# -- painting -----------------------------------------------------------------------------
 
 	def paint(self, painter: QPainter, option, widget=None):
+		pass   # the squares paint
+
+	def paintRect(self, painter: QPainter, exposed: QRectF):
+		"""Paint every point that touches `exposed` (item pixels). Called by the squares."""
 		if not self.layers:
 			return
 		vp = self.host._viewport()
 		if vp is None:
 			return
 		now = self.clock()
-		if getattr(self, '_quickSkip', False) and not getattr(self, '_quickDrawing', False):
-			return   # hosted by the Quick board: it paints this as a picture of its own, not inside the map's
-		exposed = option.exposedRect if option is not None else QRectF()
-		if exposed.isEmpty():
-			exposed = self._rect   # a picture of the whole item (the Quick board) gives no exposed rectangle
 		painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
 		try:
 			for layer in self.layers:

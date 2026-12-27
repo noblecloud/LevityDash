@@ -61,6 +61,52 @@ def publishLiveLightning(lat: float, lon: float, radius: float, minutes: float) 
 	return len(points)
 
 
+def playLightning(app, dashboard, part, args, out, frames) -> None:
+	"""Real flashes of the last N minutes, played back in order on a stepped clock: the storm as it moved."""
+	from LevityDash.lib.plugins.builtin import Lightning
+	from LevityDash.lib.ui.frontends.PySide.Modules.Displays.weathermap.overlays import Point
+	lat, lon, km, minutes = (float(v) for v in args.lightning_clip.split(','))
+	now = time.time()
+	bucket = Lightning.BUCKETS['goes19']
+	keys = []
+	for when in (now - minutes*60, now):
+		keys += Lightning.listKeys(bucket, Lightning.hourPrefix(when), Lightning.download)
+	flashes = []
+	for key in sorted(set(keys)):
+		if (times := Lightning.fileTimes(key)) and times[1] >= now - minutes*60:
+			flashes += Lightning.parseGlm(Lightning.download(f'https://{bucket}.s3.amazonaws.com/{key}'), lat, lon, km)
+	flashes.sort(key=lambda p: p['time'])
+	print(f'{len(flashes)} flashes')
+	part.setLayers(part.layers)
+	for layer in part.layers:
+		layer.points.clear()
+	part._sources = [None]*len(part.layers)   # the story is told by this script, not by the store
+	pump(app, 3.0)
+	count = int(args.seconds*args.fps)
+	start = now - minutes*60
+	step = minutes*60/count
+	index = 0
+	for i in range(count + 1):
+		clock = start + i*step
+		part.clock = lambda c=clock: c
+		fresh = []
+		while index < len(flashes) and flashes[index]['time'] <= clock:
+			f = flashes[index]
+			fresh.append(Point(lat=f['lat'], lon=f['lon'], time=f['time']))
+			index += 1
+		for layer in part.layers:
+			layer.add(fresh, clock)
+			layer.expire(clock)
+		part.tick()
+		pump(app, 0.05)
+		render_rect(dashboard.scene, dashboard.scene.sceneRect(), str(frames/f'f{i:04d}.png'), scale=1.0)
+		if i == count:
+			render_rect(dashboard.scene, dashboard.scene.sceneRect(), str(out/'still.png'), scale=2.0)
+	if shutil.which('ffmpeg'):
+		subprocess.run(['ffmpeg', '-y', '-loglevel', 'error', '-framerate', str(args.fps), '-i', str(frames/'f%04d.png'),
+			'-pix_fmt', 'yuv420p', '-crf', '20', str(out/'clip.mp4')], check=False)
+
+
 def main() -> int:
 	parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
 	parser.add_argument('out')
@@ -73,6 +119,8 @@ def main() -> int:
 	parser.add_argument('--seed', help='unused: the render uses the seed of --scenario')
 	parser.add_argument('--live-lightning', metavar='LAT,LON,KM,MINUTES', help='publish real GOES GLM flashes of the last MINUTES under lightning.strikes and render a still; use with maps/map-lightning.levity')
 	parser.add_argument('--demo-rings', metavar='LAT,LON', help='publish four made-up distance-only strikes (rings) round this place under demo.rings and render a still; use with maps/map-rings.levity')
+	parser.add_argument('--theme', help='force a theme (a light one, to see the pins on a light map)')
+	parser.add_argument('--lightning-clip', metavar='LAT,LON,KM,MINUTES', help='real GLM flashes of the last MINUTES played back over --seconds of clip, a storm marching across the map')
 	parser.add_argument('--live-aircraft', metavar='LAT,LON,NMI', help='publish real aircraft (adsb.fi) around this place under aircraft.points and render a still on the real clock; use with docs/design-references/maps/map-aircraft.levity')
 	args = parser.parse_args()
 	out = Path(args.out)
@@ -83,7 +131,14 @@ def main() -> int:
 	app, dashboard = boot(levity=args.board, size=(width, height), settle=6.0, plugins=False)
 	try:
 		from LevityDash.devtools._boot import named_items
+		if args.theme:
+			from LevityDash.lib.ui.colors import theme as themes
+			themes.set_override(args.theme)
+			pump(app, 3.0)
 		item = named_items(dashboard.scene)['map']
+		if args.theme:
+			item._reload()
+			pump(app, 8.0)
 		part = item._overlayPart
 		if args.demo_rings:
 			from LevityDash.lib.points import Points, cleanPoint, store
@@ -100,6 +155,9 @@ def main() -> int:
 			print(f'{count} flashes published')
 			pump(app, 6.0)
 			render_rect(dashboard.scene, dashboard.scene.sceneRect(), str(out/'still.png'), scale=2.0)
+			return 0
+		if args.lightning_clip:
+			playLightning(app, dashboard, part, args, out, frames)
 			return 0
 		if args.live_aircraft:
 			count = publishLiveAircraft(*(float(v) for v in args.live_aircraft.split(',')))

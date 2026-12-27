@@ -135,3 +135,5 @@ Plugins publish points; the map only reads them. Nothing here is on until you tu
 - **Strikes with a distance only**: a station such as the Tempest says "12 km" but not which way. `source: rings:environment.lightning` draws one ring of that radius round `[Location]` per strike, with `shape: ring`; `rings:KEY_DISTANCE|KEY_TIME` names other keys. Example `map-rings.levity`. With no `[Location]` it draws nothing.
 
 With no data a layer shows nothing.
+
+`spark` glows only while a point is young, so brightness means new, not many; on a light map the glow lies over the map instead of adding, and the core gets a thin dark edge. The pins are painted as small squares (about 300 px), so on the Quick board a new strike redraws only the squares it touches.
