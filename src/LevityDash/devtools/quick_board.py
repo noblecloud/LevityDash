@@ -135,24 +135,35 @@ def _frameProbe(quick, totals=None) -> None:
 	quick.afterAnimating.connect(lambda: STAMPS.__setitem__('anim', time.perf_counter()), Qt.ConnectionType.DirectConnection)
 	D = Qt.ConnectionType.DirectConnection
 
+	seg = {}
+	FRAMES['long_gaps'] = []
+
 	def swapped():
 		now = time.perf_counter()
 		moving = bool(MOVING())
 		if state['swap'] is not None and moving and state.get('was'):   # the first swap of a step is not a gap: nothing swaps while the board is still
-			FRAMES['gaps'].append((now - state['swap']) * 1000)
+			gap = (now - state['swap']) * 1000
+			FRAMES['gaps'].append(gap)
+			if gap > 40 and len(FRAMES['long_gaps']) < 80:
+				# where a long gap went: from the swap before to this frame's synchronisation (the GUI thread was not asking for one: idle, or busy with
+				# its own work), the synchronisation, to the render thread's start, the render, and from its end to the swap (presenting: the GPU or the display)
+				t = lambda k: seg.get(k, 0.0)
+				FRAMES['long_gaps'].append({'gap': round(gap), 'to_sync': round((t('sync0') - state['swap']) * 1000), 'sync': round((t('sync1') - t('sync0')) * 1000),
+					'to_render': round((t('r0') - t('sync1')) * 1000), 'render': round((t('r1') - t('r0')) * 1000), 'present': round((now - t('r1')) * 1000)})
 		state['swap'], state['was'] = now, moving
 	quick.frameSwapped.connect(swapped, D)
-	quick.beforeSynchronizing.connect(lambda: (state.__setitem__('sync', time.perf_counter()), STAMPS.__setitem__('before', time.perf_counter())), D)
-	quick.afterSynchronizing.connect(lambda: (STAMPS.__setitem__('after', time.perf_counter()), MOVING()) and state['sync'] and FRAMES['sync'].append((time.perf_counter() - state['sync']) * 1000), D)
+	quick.beforeSynchronizing.connect(lambda: (seg.__setitem__('sync0', time.perf_counter()), state.__setitem__('sync', time.perf_counter()), STAMPS.__setitem__('before', time.perf_counter())), D)
+	quick.afterSynchronizing.connect(lambda: (seg.__setitem__('sync1', time.perf_counter()), STAMPS.__setitem__('after', time.perf_counter()), MOVING()) and state['sync'] and FRAMES['sync'].append((time.perf_counter() - state['sync']) * 1000), D)
 	keys = ('tiles_uploaded', 'tile_bytes', 'faces_captured', 'face_bytes', 'tiles_painted')
 	FRAMES['slow_render'] = []
 
 	def before():
-		state['render'] = time.perf_counter()
+		state['render'] = seg['r0'] = time.perf_counter()
 		if totals is not None:
 			state['was_totals'] = {k: totals.get(k, 0) for k in keys}
 
 	def after():
+		seg['r1'] = time.perf_counter()
 		if not (MOVING() and state['render']):
 			return
 		ms = (time.perf_counter() - state['render']) * 1000
@@ -430,6 +441,10 @@ def _phase(app, seconds, frames, label):
 			out['per_orbit_blit'] = {k: round(v / blits, 2) for k, v in delta.items()}
 	if FRAMES and label == 'slide':
 		out['frame_gap_ms'], out['gui_sync_ms'], out['render_ms'] = _spread(FRAMES['gaps']), _spread(FRAMES['sync']), _spread(FRAMES['render'])
+		longs = FRAMES.get('long_gaps') or []
+		if longs:
+			out['long_gaps_mean_ms'] = {k: round(sum(g[k] for g in longs) / len(longs)) for k in longs[0]}   # which part of a >40 ms gap is big, on average
+			out['long_gaps'] = longs[:40]
 		out['slow_render_frames'] = FRAMES.get('slow_render', [])
 		for key in FRAMES:
 			FRAMES[key].clear()
