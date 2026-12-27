@@ -157,12 +157,11 @@ class Lensing:
 		self.squircle = border.corners != 'round'
 		self.light = raised.currentLamp()
 		fill = getattr(border, '_fill', None)
-		if fill is not None and fill.QColor.lightnessF() < 0.5:      # as the still well does (`lenseffect`)
-			try:
-				from LevityDash.lib.ui.frontends.PySide.lenseffect import NIGHT_SHINE
-				self.lens = replace(self.lens, shine=self.lens.shine * NIGHT_SHINE)
-			except ImportError:
-				pass
+		self.dark = fill is not None and fill.QColor.lightnessF() < 0.5
+		from LevityDash.lib.ui.frontends.PySide.lenseffect import NIGHT_SHINE, shadeOf
+		self.shade = shadeOf(border)
+		if self.dark:      # as the still well does (`lenseffect`)
+			self.lens = replace(self.lens, shine=self.lens.shine * NIGHT_SHINE)
 
 	def apply(self, image: QImage, full: QRect) -> QImage:
 		"""`image` (the well now) bent; `full` is the well at its biggest, whose map is cut down to fit."""
@@ -170,7 +169,7 @@ class Lensing:
 			return image
 		w, h = image.width(), image.height()
 		try:
-			build = lambda w, h: lensing.lensMap(w, h, self.radius, self.lens, self.unit, self.scale, self.light, self.squircle)
+			build = lambda w, h: lensing.lensMap(w, h, self.radius, self.lens, self.unit, self.scale, self.light, self.squircle, self.shade, self.dark)
 			rgba = np.frombuffer(image.constBits(), np.uint8).reshape(h, image.bytesPerLine() // 4, 4)[:, :w]
 			if w != full.width():
 				out = lensing.refract(rgba, build(w, h))

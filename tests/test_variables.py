@@ -174,3 +174,14 @@ def test_a_mapping_used_twice_is_two_mappings():
 	first, second = substitute(['$card', '$card'], {'card': {'radius': '22px', 'fill': '#fff'}})
 	first.clear()
 	assert second == {'radius': '22px', 'fill': '#fff'}
+
+
+def test_a_save_restores_names_when_the_app_writes_items_in_another_order():
+	template = [{'type': 'text', 'text': 'a'}, {'type': 'group', 'geometry': {'x': '10%'}, 'lens': '$lens'},
+		{'type': 'group', 'geometry': {'x': '60.4%'}, 'lens': '$other'}]
+	resolved = [{'type': 'text', 'text': 'a'}, {'type': 'group', 'geometry': {'x': '10%'}, 'lens': False},
+		{'type': 'group', 'geometry': {'x': '60.4%'}, 'lens': True}]
+	live = [{'type': 'group', 'geometry': {'x': '60%'}, 'lens': True}, {'type': 'text', 'text': 'a'},
+		{'type': 'group', 'geometry': {'x': '10%'}, 'lens': False}]
+	saved = retemplate(live, resolved, template)
+	assert [item.get('lens') for item in saved] == ['$other', None, '$lens']

@@ -576,13 +576,13 @@ def board(expand=False):
 	return {'theme': 'ceramic', 'night': {'theme': 'ceramic-night', 'dim': 0, 'sun': [2, -6]}, 'background': '$background',
 	        # `lens: true` lays glass lenses in three wells: the wind dial and the moon (domes) and the week (a pane)
 	        # `view: angled` turns the board, tiles and wells showing their thickness; `edge:` flared, curved (rounded on top too) or crisp
-	        'vars': {'view': 'flat', 'turn': 10, 'edge': 'flared', 'lens': False},
+	        'vars': {'view': 'flat', 'turn': 10, 'edge': 'flared', 'lens': expand},
 	        'items': [{'type': 'group', 'name': 'board', 'view': '$view', 'turn': '$turn', 'shared': {'display': {'valueLabel': {'change-animation': 'roll'}}}, 'items': items}]}
 
 
 UNFOLD_HEADER = """
 The Ceramic board with a This week tile that grows: click it and the card unfolds over the row below, and more of each
-day comes out from under the rim of its well. Click again to fold it up.
+day comes out from under the rim of its well, passing under a glass pane. Click again to fold it up.
 Needs what Ceramic.levity needs.
 """
 

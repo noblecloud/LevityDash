@@ -26,6 +26,10 @@ PANE_DEPTH, DOME_DEPTH = 11.0, 0.34
 STRETCH = 0.34
 #: The most the middle of a dome magnifies at bend 1.
 MAGNIFY = 0.065
+#: Colour fringe of a dome against a pane: a crystal over a small dial would tint its ticks and needle.
+DOME_FRINGE = 0.2
+#: The shade of the dark lines when the caller has none (RGB, 0 to 1).
+SHADE = (0.0, 0.0, 0.0)
 _FIELDS = ('shape', 'depth', 'bend', 'dispersion', 'shine', 'inset')
 
 
@@ -107,11 +111,11 @@ class LensMap:
 	dy: np.ndarray
 	fx: np.ndarray             # red reads (dx + fx), blue (dx - fx)
 	fy: np.ndarray
-	gloss: np.ndarray          # H x W x 4 uint8, premultiplied, neutral
+	gloss: np.ndarray          # H x W x 4 uint8, premultiplied RGBA
 	mask: np.ndarray           # coverage of the glass, 0..1
 	margin: int = 0            # rows and columns this far from every edge are all alike (a pane)
 	params: tuple = None       # what built it, for `sliced`
-	_taps: tuple = field(default=None, repr=False)
+	_taps: dict = field(default_factory=dict, repr=False)      # per byte order
 
 	@property
 	def width(self) -> int:
@@ -127,10 +131,10 @@ class LensMap:
 		if (w, h) == (self.width, self.height):
 			return self
 		H, W, m = self.height, self.width, self.margin
-		radius, lens, unit, scale, light, squircle = self.params
+		radius, lens, unit, scale, light, squircle, look = self.params
 		cuts = ((h != H, h, H), (w != W, w, W))
 		if lens.shape != 'pane' or any(changed and (new > old or new < 2 * m + 2 or old < 2 * m + 2) for changed, new, old in cuts):
-			return lensMap(w, h, radius, lens, unit, scale, light, squircle)
+			return lensMap(w, h, radius, lens, unit, scale, light, squircle, *look)
 
 		def cut(a: np.ndarray) -> np.ndarray:
 			if h != H:
@@ -175,9 +179,9 @@ class LensMap:
 		gloss = np.clip(sample(self.gloss) + 0.5, 0, 255).astype(np.uint8)
 		return LensMap(ndx, ndy, np.where(moved, gx - ex, 0).astype(np.float32), np.where(moved, gy - ey, 0).astype(np.float32), gloss, mask)
 
-	def taps(self) -> tuple:
+	def taps(self, bgr: bool = False) -> tuple:
 		"""The pixels that move, and where each reads from: (green and alpha), (red and blue only), and the light's pixels."""
-		if self._taps is None:
+		if bgr not in self._taps:
 			H, W = self.height, self.width
 			dx, dy, fx, fy = (a.ravel() for a in (self.dx, self.dy, self.fx, self.fy))
 
@@ -196,22 +200,27 @@ class LensMap:
 			red = reading(fringed, dx[fringed] + fx[fringed], dy[fringed] + fy[fringed])
 			blue = reading(fringed, dx[fringed] - fx[fringed], dy[fringed] - fy[fringed])
 			light = self.gloss.reshape(-1, 4)
+			if bgr:
+				light = light[:, (2, 1, 0, 3)]
 			at = np.flatnonzero(light.any(axis=1))
 			g = np.ascontiguousarray(light[at]).view(np.uint32).ravel()
 			alpha = light[at, 3].astype(np.uint32)
 			over = (at, g & 0x00ff00ff, (g >> 8) & 0x00ff00ff, 256 - alpha - (alpha >> 7))
-			self._taps = (main, (fringed, red, blue), over, self.width)
-		return self._taps
+			self._taps[bgr] = (main, (fringed, red, blue), over, self.width)
+		return self._taps[bgr]
 
 
-def lensMap(w: int, h: int, radius: float, lens: Lens, unit: float, scale: float, light: tuple, squircle: bool = False) -> LensMap:
+def lensMap(w: int, h: int, radius: float, lens: Lens, unit: float, scale: float, light: tuple, squircle: bool = False,
+            shade: tuple = SHADE, dark: bool = False) -> LensMap:
 	"""The map for a well of `w` x `h` pixels with corner `radius` pixels. `unit` is one board unit in scene units and
-	`scale` the pixels per scene unit; `light` is `raised.currentLamp()` (only its angle is used). Kept: do not write to it."""
-	return _lensMap(int(w), int(h), round(float(radius), 2), lens, round(float(unit), 5), round(float(scale), 5), tuple(light), bool(squircle))
+	`scale` the pixels per scene unit; `light` is `raised.currentLamp()` (only its angle is used). `shade` is the RGB (0 to 1)
+	of the theme's shadows, which tints the dark lines; `dark` is a dark glaze under the glass. Kept: do not write to it."""
+	return _lensMap(int(w), int(h), round(float(radius), 2), lens, round(float(unit), 5), round(float(scale), 5), tuple(light), bool(squircle),
+	                tuple(round(float(c), 3) for c in shade), bool(dark))
 
 
 @lru_cache(maxsize=24)
-def _lensMap(w, h, radius, lens, unit, scale, light, squircle) -> LensMap:
+def _lensMap(w, h, radius, lens, unit, scale, light, squircle, shade, dark) -> LensMap:
 	u = unit * scale                                   # pixels per board unit
 	inset = lens.inset * u
 	half = max(1.0, min(w, h) / 2 - inset)
@@ -263,7 +272,7 @@ def _lensMap(w, h, radius, lens, unit, scale, light, squircle) -> LensMap:
 		py = (y - h / 2)[:, None] * np.float32(1 / m - 1)
 		dx += np.where(mask > 0, px, 0).astype(np.float32)
 		dy += np.where(mask > 0, py, 0).astype(np.float32)
-	fringe = np.float32(0.13 * lens.dispersion)
+	fringe = np.float32(0.13 * lens.dispersion * (DOME_FRINGE if dome else 1))
 	fx, fy = bx * fringe, by * fringe
 
 	# -- what the light does
@@ -271,50 +280,67 @@ def _lensMap(w, h, radius, lens, unit, scale, light, squircle) -> LensMap:
 	c = -(nx * math.cos(angle) + ny * math.sin(angle))          # 1 where the rim faces the lamp
 	lamp, far = np.maximum(c, 0), np.maximum(-c, 0)
 	shine = lens.shine
-	layer = np.zeros((h, w), np.float32)      # premultiplied: grey
+	weight = min(1.0, shine)
+	layer = np.zeros((h, w, 3), np.float32)      # premultiplied
 	alpha = np.zeros((h, w), np.float32)
+	white, shadow = (1.0, 1.0, 1.0), shade
 
-	def lay(a: np.ndarray, white: float) -> None:
-		a = np.clip(a * mask, 0, 1)
-		layer[...] = white * a + layer * (1 - a)
-		alpha[...] = a + alpha * (1 - a)
+	def lay(a: np.ndarray, colour: tuple) -> None:
+		a = np.clip(a * mask, 0, 1)[..., None]
+		layer[...] = np.float32(colour) * a + layer * (1 - a)
+		alpha[...] = a[..., 0] + alpha * (1 - a[..., 0])
 	line = max(1.0, 1.0 * u)
 	# the floor under the glass: light gathered just inside the far side
-	lay(0.24 * shine * far ** 2 * _gauss(s, 0.55 * D, 0.3 * D), 1.0)
+	lay(0.24 * shine * far ** 2 * _gauss(s, 0.55 * D, 0.3 * D), white)
 	# a soft reflection on the lamp side
 	if dome:
 		R = half
-		lay(0.12 * shine * lamp ** 3 * _gauss(s, 0.3 * R, 0.14 * R), 1.0)
+		lay(0.12 * shine * lamp ** 3 * _gauss(s, 0.3 * R, 0.14 * R), white)
 		# the crystal's own highlight: a short bright arc a little way in from the rim
-		lay(0.75 * shine * lamp ** 12 * _gauss(s, 0.12 * R, max(1.0, 0.022 * R)), 1.0)
-		lay(0.30 * shine * far ** 14 * _gauss(s, 0.10 * R, max(1.0, 0.018 * R)), 1.0)
+		lay(0.14 * weight * lamp ** 6 * _gauss(s, 0.18 * R, max(1.0, 0.045 * R)), shadow)      # so it shows on a pale floor
+		lay(0.95 * shine * lamp ** 10 * _gauss(s, 0.12 * R, max(1.0, 0.024 * R)), white)
+		lay(0.30 * shine * far ** 14 * _gauss(s, 0.10 * R, max(1.0, 0.018 * R)), white)
 	else:
-		lay(0.10 * shine * lamp ** 2 * _gauss(s, 0.62 * D, 0.36 * D), 1.0)
-		# where the bevel meets the flat: a faint bright line, and a faint dark one opposite
-		lay(0.45 * shine * lamp ** 2 * _gauss(s, D, max(1.0, 0.9 * u)), 1.0)
-		lay(0.07 * min(1.0, shine) * far ** 2 * _gauss(s, D, max(1.0, 1.1 * u)), 0.0)
-	# where the glass meets the well: a thin darker line, heavier away from the lamp
-	lay((0.17 + 0.17 * far) * min(1.0, shine) * _gauss(s, 0.5 * line, 0.9 * line), 0.0)
+		lay(0.10 * shine * lamp ** 2 * _gauss(s, 0.62 * D, 0.36 * D), white)
+		# where the bevel meets the flat: a faint bright line
+		lay(0.45 * shine * lamp ** 2 * _gauss(s, D, max(1.0, 0.9 * u)), white)
+	# where the glass meets the well: a soft line in the theme's shade, a little heavier away from the lamp
+	lay((0.07 + 0.08 * far) * weight * _gauss(s, 0.4 * line, 0.8 * line), shadow)
+	# polished glass mirrors its darker surroundings just inside the glint: what makes a white line show on white
+	lay(weight * (0.20 * lamp ** 2 + 0.09 * far ** 2 + 0.03) * _gauss(s, 3.9 * line, 1.5 * line), shadow)
 	# the glint along the rim, and its weaker echo opposite
-	glint = _gauss(s, 1.9 * line, max(0.8, 0.8 * u))
-	lay(shine * (0.95 * lamp ** 3 + 0.45 * far ** 4 + 0.10) * glint, 1.0)
+	glint = _gauss(s, 1.7 * line, max(0.8, 0.8 * line))
+	lay(np.minimum(1.0, shine * (1.15 * lamp ** 2 + 0.6 * far ** 4 + 0.18)) * glint, white)
+	streak = 0.0
+	if not dome:
+		# one soft reflection across the corner that faces the lamp
+		ax = x[None, :] - inset if math.cos(angle) > 0 else w - inset - x[None, :]
+		ay = y[:, None] - inset if math.sin(angle) > 0 else h - inset - y[:, None]
+		d = np.broadcast_to(ax + ay, (h, w))
+		at, broad = 2.6 * D, 0.34 * D
+		streak = at + 2.6 * broad
+		strength = shine * (0.10 if dark else 0.62)
+		lay(strength * _gauss(d, at, broad) + 0.4 * strength * _gauss(d, at - 1.5 * broad, 0.25 * broad), white)
 
 	gloss = np.empty((h, w, 4), np.uint8)
-	gloss[..., :3] = np.clip(layer * 255 + 0.5, 0, 255).astype(np.uint8)[..., None]
+	gloss[..., :3] = np.clip(layer * 255 + 0.5, 0, 255).astype(np.uint8)
 	gloss[..., 3] = np.clip(alpha * 255 + 0.5, 0, 255).astype(np.uint8)
-	reach = max(D * 2.0, 1.9 * line + 3 * u, 0.56 * half if dome else 0.0)
-	gloss[s > reach] = 0
-	margin = int(math.ceil(max(reach, rn, r) + inset)) + 2
+	reach = max(D * 2.0, 1.7 * line + 5 * line, 0.56 * half if dome else 0.0)
+	outer = s > reach
+	if not dome:
+		outer &= d > streak
+	gloss[outer] = 0
+	margin = int(math.ceil(max(reach, rn, r, streak) + inset)) + 2
 	for a in (dx, dy, fx, fy, gloss, mask):
 		a.setflags(write=False)
-	return LensMap(dx, dy, fx, fy, gloss, mask, margin=margin, params=(radius, lens, unit, scale, light, squircle))
+	return LensMap(dx, dy, fx, fy, gloss, mask, margin=margin, params=(radius, lens, unit, scale, light, squircle, (shade, dark)))
 
 
 def refract(rgba: np.ndarray, lensMap: LensMap, bgr: bool = False) -> np.ndarray:
 	"""`rgba` (H x W x 4 uint8, premultiplied) seen through the glass, the light laid over it. `bgr` for Qt's byte order."""
 	if rgba.shape[:2] != lensMap.dx.shape:
 		raise ValueError(f'the picture is {rgba.shape[1]}x{rgba.shape[0]}, the map {lensMap.width}x{lensMap.height}')
-	(moved, main), (fringed, red, blue), (at, gloLo, gloHi, keep), W = lensMap.taps()
+	(moved, main), (fringed, red, blue), (at, gloLo, gloHi, keep), W = lensMap.taps(bgr)
 	source = np.ascontiguousarray(rgba)
 	out = source.copy()
 	src = source.view(np.uint32).reshape(-1)

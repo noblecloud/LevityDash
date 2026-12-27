@@ -156,6 +156,40 @@ def _same(live: Any, resolved: Any) -> bool:
 	return False
 
 
+def _kind(item: dict) -> tuple:
+	return tuple(repr(item.get(k)) for k in ('type', 'name', 'key', 'text', 'preset'))
+
+
+def _place(item: dict) -> list:
+	"""The numbers of an item's geometry, to tell two of a kind apart."""
+	geometry = item.get('geometry')
+	values = geometry.values() if isinstance(geometry, dict) else ()
+	found = (re.match(r'\s*([-+]?\d+(?:\.\d+)?)', str(v)) for v in values)
+	return [float(m.group(1)) for m in found if m]
+
+
+def _pairs(live: list, resolved: list) -> Any:
+	"""For each item of `live` the index of the same item in `resolved`, when the app wrote them in another order.
+
+	Items are told apart by what they are (type, name, key, text), and two alike by where they stand. None when the
+	lists are not mappings of the same kinds, so the caller goes by position.
+	"""
+	if not all(isinstance(item, dict) for item in (*live, *resolved)) or len(live) != len(resolved):
+		return None
+	if sorted(map(_kind, live)) != sorted(map(_kind, resolved)):
+		return None
+	free = list(range(len(resolved)))
+	found = []
+	for item in live:
+		alike = [i for i in free if _kind(resolved[i]) == _kind(item)]
+		here = _place(item)
+		# the order written wins a tie (`min` keeps the first)
+		index = min(alike, key=lambda i: sum(abs(a - b) for a, b in zip(here, _place(resolved[i]))))
+		free.remove(index)
+		found.append(index)
+	return found
+
+
 def retemplate(live: Any, resolved: Any, template: Any, collapse: Any = None) -> Any:
 	"""`live` with the `$name` text of `template` restored wherever `live` still equals `resolved`.
 
@@ -188,6 +222,8 @@ def retemplate(live: Any, resolved: Any, template: Any, collapse: Any = None) ->
 					retemplate(item, resolved[index], template[index], collapse) if (index := where.get(name, pair.get(position))) is not None else item
 					for position, (name, item) in enumerate(zip(liveNames, live))
 				]
+			if (order := _pairs(live, resolved)) is not None:
+				return [retemplate(item, resolved[i], template[i], collapse) for item, i in zip(live, order)]
 			if len(live) == len(resolved):
 				return [retemplate(*triple, collapse) for triple in zip(live, resolved, template)]
 	except Exception:

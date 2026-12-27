@@ -7,7 +7,7 @@ card's shorter side, so it looks the same on any display. The shadow (three soft
 from __future__ import annotations
 
 import math
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any
 
 import numpy as np
@@ -45,6 +45,7 @@ class Ceramic:
 	thickness: float = 48.0     # how thick a tile of lift 1 is, in board units; only seen in the angled view (`view: angled`)
 	edge: str = 'flared'        # angled view: `flared`, a hard top edge and a side that sweeps out into the board; `curved`, the face rolls over too; `crisp`, a flat plate with a cut side
 	coat: float = 1.0           # the see-through glaze over a light `flared` tile: 0 none, 1 a milky coat with the body's edge showing through
+	spelled: bool = field(default=False, compare=False)    # `edge` was written: saved even at its default, so a `$edge` survives
 
 
 @dataclass(frozen=True)
@@ -55,6 +56,7 @@ class Sunken:
 	depth: float = 1.0
 	edge: str = 'flared'        # angled view: `flared`, a hard rim and a wall that sweeps into the floor; `curved`, the rim rolls in too; `crisp`, it is cut straight down
 	lens: lenses.Lens | None = None   # a glass lens lying in the well (`lib/ui/lens.py`)
+	spelled: bool = field(default=False, compare=False)    # as on `Ceramic`
 
 
 _CERAMIC = ('shade', 'shine', 'lip', 'glaze', 'lift', 'thickness', 'edge', 'coat')
@@ -97,7 +99,7 @@ def decode(value: Any) -> 'Raised | Ceramic | None':
 		for key in rest:
 			if key not in _CERAMIC:
 				raise ValueError(f'raised ceramic has no key {key!r} (one of {", ".join(_CERAMIC)})')
-		return Ceramic(**{k: _colourOrNumber('raised', k, v, 'lift', 'thickness', 'coat') for k, v in rest.items()})
+		return Ceramic(**{k: _colourOrNumber('raised', k, v, 'lift', 'thickness', 'coat') for k, v in rest.items()}, spelled='edge' in rest)
 	if 'style' in value:
 		raise ValueError(f'raised style {value["style"]!r} is not ceramic')
 	fields = {}
@@ -112,11 +114,11 @@ def decode(value: Any) -> 'Raised | Ceramic | None':
 
 def encode(value: 'Raised | Ceramic'):
 	for name, preset in PRESETS.items():
-		if value == preset:
+		if value == preset and not getattr(value, 'spelled', False):
 			return name
 	if isinstance(value, Ceramic):
 		base = Ceramic()
-		return {'style': 'ceramic', **{k: getattr(value, k) for k in _CERAMIC if getattr(value, k) != getattr(base, k)}}
+		return {'style': 'ceramic', **{k: getattr(value, k) for k in _CERAMIC if getattr(value, k) != getattr(base, k) or (k == 'edge' and value.spelled)}}
 	default = Raised()
 	return {key: getattr(value, attr) for key, attr in _FIELDS.items() if getattr(value, attr) != getattr(default, attr)}
 
@@ -131,12 +133,12 @@ def decodeSunken(value: Any) -> Sunken | None:
 	for key in value:
 		if key not in _SUNKEN:
 			raise ValueError(f'sunken has no key {key!r} (one of {", ".join(_SUNKEN)})')
-	return Sunken(**{k: lenses.decode(v) if k == 'lens' else _colourOrNumber('sunken', k, v, 'depth') for k, v in value.items()})
+	return Sunken(**{k: lenses.decode(v) if k == 'lens' else _colourOrNumber('sunken', k, v, 'depth') for k, v in value.items()}, spelled='edge' in value)
 
 
 def encodeSunken(value: Sunken):
 	base = Sunken()
-	changed = {k: getattr(value, k) for k in _SUNKEN if getattr(value, k) != getattr(base, k)}
+	changed = {k: getattr(value, k) for k in _SUNKEN if getattr(value, k) != getattr(base, k) or (k == 'edge' and value.spelled)}
 	if value.lens is not None:
 		changed['lens'] = lenses.encode(value.lens)
 	return changed or True

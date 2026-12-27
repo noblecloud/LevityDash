@@ -203,3 +203,32 @@ def test_an_angled_board_loads_turned_and_saves_the_variables(central, dashboard
 	saved = yaml.safe_load((tmp_path / 'saved.levity').read_text())
 	assert saved['vars']['view'] == 'angled'
 	assert saved['items'][0]['view'] == '$view' and saved['items'][0]['turn'] == '$turn'
+
+
+def _wells(node, found):
+	"""Every `sunken` and `raised` mapping in a saved file."""
+	if isinstance(node, dict):
+		for key, value in node.items():
+			if key in ('sunken', 'raised') and isinstance(value, dict):
+				found.append((key, value))
+			_wells(value, found)
+	elif isinstance(node, list):
+		for value in node:
+			_wells(value, found)
+	return found
+
+
+@pytest.mark.parametrize('lens', ['false', 'true'])
+def test_a_save_keeps_the_lens_and_edge_variables(central, dashboard, tmp_path, lens):
+	board = tmp_path / 'lens.levity'
+	board.write_text(TEMPLATE.read_text().replace('  lens: false', f'  lens: {lens}'))
+	central._load(board, interactive=False)
+	pump(dashboard.app, 1.0)
+	assert central._save(tmp_path, 'saved.levity')
+	written = _wells(yaml.safe_load(board.read_text())['items'], [])
+	saved = _wells(yaml.safe_load((tmp_path / 'saved.levity').read_text())['items'], [])
+	for field in ('lens', 'edge'):
+		# (a save may add or reorder items, so the wells are compared as a collection)
+		def seen(found):
+			return sorted(repr(v[field]) for _, v in found if field in v)
+		assert seen(saved) == seen(written), field

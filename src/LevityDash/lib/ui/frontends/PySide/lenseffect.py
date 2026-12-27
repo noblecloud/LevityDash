@@ -42,9 +42,11 @@ class LensEffect(QGraphicsEffect):
 		if path.isEmpty():
 			return None
 		fill = getattr(border, '_fill', None)
-		if fill is not None and fill.QColor.lightnessF() < 0.5:
+		dark = fill is not None and fill.QColor.lightnessF() < 0.5
+		if dark:
 			lens = replace(lens, shine=lens.shine * NIGHT_SHINE)
-		return border.mapRectToParent(path), border.radius_px(path), lens, border._boardUnit(), border._lampKey(), border.corners != 'round'
+		return (border.mapRectToParent(path), border.radius_px(path), lens, border._boardUnit(), border._lampKey(), border.corners != 'round',
+		        shadeOf(border), dark)
 
 	def draw(self, painter: QPainter):
 		if (look := self._look()) is None:
@@ -70,7 +72,7 @@ class LensEffect(QGraphicsEffect):
 		painter.drawImage(offset, self._kept[1])
 		painter.restore()
 
-	def _bend(self, source, offset: QPoint, transform: QTransform, rect, radius, lens, unit, lamp, squircle) -> QImage:
+	def _bend(self, source, offset: QPoint, transform: QTransform, rect, radius, lens, unit, lamp, squircle, shade, dark) -> QImage:
 		ratio = source.devicePixelRatio()
 		picture = source.toImage()
 		if picture.format() != QImage.Format.Format_ARGB32_Premultiplied:
@@ -83,7 +85,7 @@ class LensEffect(QGraphicsEffect):
 			x0, y0 = round(box.left() * ratio - origin[0]), round(box.top() * ratio - origin[1])
 			w, h = round(box.width() * ratio), round(box.height() * ratio)
 			scale = transform.m11() * ratio
-			lensMap = self._mapFor(w, h, radius * scale, lens, unit, scale, lamp, squircle)
+			lensMap = self._mapFor(w, h, radius * scale, lens, unit, scale, lamp, squircle, shade, dark)
 		else:
 			corners = [transform.map(p) for p in (rect.topLeft(), rect.topRight(), rect.bottomRight(), rect.bottomLeft())]
 			box = transform.mapRect(rect)
@@ -93,9 +95,9 @@ class LensEffect(QGraphicsEffect):
 			edge = lambda a, b: math.hypot(a.x() - b.x(), a.y() - b.y())
 			scale = ratio * max((edge(corners[0], corners[1]) + edge(corners[3], corners[2])) / 2 / rect.width(),
 			                    (edge(corners[0], corners[3]) + edge(corners[1], corners[2])) / 2 / rect.height())
-			key = ('turned', w, h, x0 + origin[0], y0 + origin[1], ratio, *_elements(transform), rect, radius, lens, unit, lamp, squircle)
+			key = ('turned', w, h, x0 + origin[0], y0 + origin[1], ratio, *_elements(transform), rect, radius, lens, unit, lamp, squircle, shade, dark)
 			if self._map is None or self._map[0] != key:
-				flatMap = lenses.lensMap(round(rect.width() * scale), round(rect.height() * scale), radius * scale, lens, unit, scale, lamp, squircle)
+				flatMap = lenses.lensMap(round(rect.width() * scale), round(rect.height() * scale), radius * scale, lens, unit, scale, lamp, squircle, shade, dark)
 				# picture pixel -> device -> item -> the flat map's pixel
 				toDevice = np.array(((1 / ratio, 0, (x0 + origin[0]) / ratio), (0, 1 / ratio, (y0 + origin[1]) / ratio), (0, 0, 1)))
 				toItem = np.linalg.inv(_matrix(transform))
@@ -118,18 +120,24 @@ class LensEffect(QGraphicsEffect):
 		self.renders += 1
 		return picture
 
-	def _mapFor(self, w, h, radius, lens, unit, scale, lamp, squircle) -> 'lenses.LensMap':
+	def _mapFor(self, w, h, radius, lens, unit, scale, lamp, squircle, shade, dark) -> 'lenses.LensMap':
 		"""The map for this size; a well that only changed height or width is cut from the one before."""
-		params = (round(radius, 2), lens, round(unit, 5), round(scale, 5), tuple(lamp), squircle)
+		params = (round(radius, 2), lens, round(unit, 5), round(scale, 5), tuple(lamp), squircle, shade, dark)
 		if self._map is not None and self._map[0] == params:
 			last = self._map[1]
 			if (last.width, last.height) == (w, h):
 				return last
 			if lens.shape == 'pane' and w <= last.width and h <= last.height:
 				return last.sliced(h, w)
-		made = lenses.lensMap(w, h, radius, lens, unit, scale, lamp, squircle)
+		made = lenses.lensMap(w, h, radius, lens, unit, scale, lamp, squircle, shade, dark)
 		self._map = params, made
 		return made
+
+
+def shadeOf(border) -> tuple:
+	"""The RGB (0 to 1) of the well's shade, for the glass's dark lines."""
+	colour = border._themeColour(border._sunkenStyle.shade)
+	return colour.redF(), colour.greenF(), colour.blueF()
 
 
 def _elements(t: QTransform) -> tuple:
