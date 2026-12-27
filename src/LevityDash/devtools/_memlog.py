@@ -19,7 +19,23 @@ def _rss() -> int:
 		return 0
 
 
+def _zones() -> dict:
+	"""macOS: every malloc zone's bytes in use against bytes the zone holds (`malloc_zone_statistics(NULL)`): the gap is freed memory kept back."""
+	try:
+		class S(ctypes.Structure):
+			_fields_ = [('blocks_in_use', ctypes.c_uint), ('size_in_use', ctypes.c_size_t), ('max_size_in_use', ctypes.c_size_t), ('size_allocated', ctypes.c_size_t)]
+		libc = ctypes.CDLL('/usr/lib/libSystem.B.dylib')
+		stats = S()
+		libc.malloc_zone_statistics.argtypes = [ctypes.c_void_p, ctypes.POINTER(S)]
+		libc.malloc_zone_statistics(None, ctypes.byref(stats))
+		return {'zone_in_use_mb': stats.size_in_use >> 20, 'zone_allocated_mb': stats.size_allocated >> 20, 'zone_blocks': stats.blocks_in_use}
+	except Exception:   # noqa: BLE001
+		return {}
+
+
 def _mallinfo() -> dict:
+	if sys.platform == 'darwin':
+		return _zones()
 	try:
 		class M(ctypes.Structure):
 			_fields_ = [(n, ctypes.c_size_t) for n in ('arena', 'ordblks', 'smblks', 'hblks', 'hblkhd', 'usmblks', 'fsmblks', 'uordblks', 'fordblks', 'keepcost')]
@@ -31,11 +47,35 @@ def _mallinfo() -> dict:
 		return {}
 
 
+def _arenas() -> dict:
+	"""Python's own allocator (`sys._debugmallocstats`, which prints to fd 2): 1 MiB arenas, and how much of them is in use or free."""
+	import re, tempfile
+	try:
+		with tempfile.TemporaryFile('w+') as f:
+			keep = os.dup(2)
+			try:
+				os.dup2(f.fileno(), 2)
+				sys._debugmallocstats()
+			finally:
+				os.dup2(keep, 2)
+				os.close(keep)
+			f.seek(0)
+			text = f.read()
+		def grab(label):
+			m = re.search(label + r'\s*=\s*([\d,]+)', text)
+			return int(m.group(1).replace(',', '')) if m else None
+		return {'py_arenas': grab('# arenas allocated current'), 'py_arena_mb': (grab('# arenas allocated current') or 0), 'py_used_mb': (grab('# bytes in allocated blocks') or 0) >> 20,
+			'py_free_mb': (grab('# bytes in available blocks') or 0) >> 20}
+	except Exception:   # noqa: BLE001
+		return {}
+
+
 def snapshot(board=None) -> dict:
 	global _first
 	from PySide6.QtGui import QImage, QPixmap
 	out = {'t': round(time.time() - START), 'rss_mb': _rss() >> 20, 'py_blocks': sys.getallocatedblocks()}
 	out.update(_mallinfo())
+	out.update(_arenas())
 	if board is not None:
 		out['tiles'] = [len(board._tiles), sum(v[1].sizeInBytes() for v in board._tiles.values()) >> 20]
 		faces = board.facesProvider.images
