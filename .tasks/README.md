@@ -28,3 +28,5 @@ Task 42 (health data: Apple Health via Health Auto Export, Withings, Oura, Garmi
 Task 43 (tides and water: NOAA CO-OPS, NDBC buoys, USGS gauges) added 12-27 by the "Find new plugin sources" thread.
 
 Tasks 44 (power grid: EIA, PJM, carbon intensity, tariff) and 45 (home energy: solar, battery, whole-home meters) added 12-27 by the "Find new plugin sources" thread.
+
+Task 46 (space weather and sky events: Kp/aurora, ISS passes, planets, meteors, eclipses; NASA feeds last) added 12-27 by the "Find new plugin sources" thread.
