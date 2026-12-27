@@ -35,7 +35,7 @@ from shiboken6 import isValid
 
 from LevityDash.lib.stateful import Binding, SourceType, StateProperty, Stateful
 from LevityDash.lib.stateful_mixins import ColorGradientMixin
-from LevityDash.lib.ui import Color, Gradient, UILogger, motion
+from LevityDash.lib.ui import Color, Gradient, UILogger, motion, text_effect
 from LevityDash.lib.ui.colors import theme
 from LevityDash.lib.ui.bound_number import BoundNumber, decodeNumber, isBound
 from LevityDash.lib.ui.colors.bound import BoundColor, decodeColor
@@ -3658,6 +3658,9 @@ class GaugeFill(GaugePathItem):
 	_strokes: list = ()
 	_cap: Optional[Qt.PenCapStyle] = None
 	_opacity: float = 1.0
+	#: `effect:` (the text effects, `shapeeffect.py`): the whole fill is dressed once and the value only moves the reveal.
+	_effect: Optional[tuple] = None
+	_shapeEffect = None
 
 	_CAPS = {'round': Qt.PenCapStyle.RoundCap, 'square': Qt.PenCapStyle.SquareCap, 'flat': Qt.PenCapStyle.FlatCap}
 
@@ -3695,8 +3698,9 @@ class GaugeFill(GaugePathItem):
 		self._colorFromZones, self._segments, self._strokes = False, 0, ()
 		self._cap = None
 		self._opacity = 1.0
+		self._effect = None
 		name = gaugeKeyName(self.gauge)
-		unknown = set(spec) - {'from', 'to', 'weight', 'color', 'segments', 'gap', 'glow', 'cap', 'opacity'}
+		unknown = set(spec) - {'from', 'to', 'weight', 'color', 'segments', 'gap', 'glow', 'cap', 'opacity', 'effect'}
 		if unknown:
 			log.warning(f'Gauge {name} fill ignored unknown keys {sorted(map(str, unknown))}')
 		try:
@@ -3722,6 +3726,7 @@ class GaugeFill(GaugePathItem):
 				if self._weight is None:
 					raise ValueError(f'weight {weight!r} is not a size')
 			self._glow = Glow.decode(spec.get('glow'))
+			self._effect = text_effect.parseAll(spec.get('effect')) or None
 			if (opacity := spec.get('opacity')) is not None:
 				if isinstance(opacity, bool) or not isinstance(opacity, (int, float)) or not 0 <= opacity <= 1:
 					raise ValueError(f'opacity must be a number from 0 to 1, not {opacity!r}')
@@ -3863,6 +3868,9 @@ class GaugeFill(GaugePathItem):
 			strokes = faded
 			base = QColor(base)
 			base.setAlphaF(base.alphaF() * self._opacity)
+		self._dress(strokes, a, b, weight, cap, arc, base, ends, radius)
+		if self._effect and weight:
+			strokes = []   # the dressed fill is drawn by its own item (`_dress`), not by `paint`
 		full = QPainterPath()
 		for path, _ in strokes:
 			full.addPath(path)
@@ -3878,6 +3886,40 @@ class GaugeFill(GaugePathItem):
 		self.setPos(gauge.center)
 		self.setZValue(self.Z_VALUE)
 		self.show()
+
+	def _dress(self, strokes: list, a: float, b: float, weight: float, cap, arc, base: QColor, ends: list, radius: float) -> None:
+		"""Dress the whole fill, up to the end of the arc, in the effect; the value is only how much of it shows."""
+		if not self._effect or not weight:
+			if self._shapeEffect is not None:
+				self._shapeEffect.dispose()
+				self._shapeEffect = None
+			return
+		from LevityDash.lib.ui.frontends.PySide.shapeeffect import ShapeEffect, revealRegion, stroked
+		if self._shapeEffect is None:
+			self._shapeEffect = ShapeEffect(self)
+		gauge = self.gauge
+		if self._segments:
+			whole = QPainterPath()
+			start, step = float(gauge.startAngle), float(gauge.fullAngle) / self._segments
+			for i in range(self._segments):
+				sa, sb = start + i * step, start + (i + 1) * step
+				whole.addPath(stroked(arc(*sorted((sa + step * 0.05, sb - step * 0.05))), weight, Qt.PenCapStyle.FlatCap))
+			shown = [start + (i + 1) * step for i in range(self._segments) if a <= start + (i + 0.5) * step <= b]
+			upTo = QPainterPath()
+			if shown:
+				upTo.arcMoveTo(gauge.arc.centered_gauge_rect, -min(a, start) + 90)
+				upTo.arcTo(gauge.arc.centered_gauge_rect, -min(a, start) + 90, -(max(shown) - min(a, start)))
+			startPoint = None
+		else:
+			whole = stroked(arc(a, max(ends[1], b)), weight, cap)
+			upTo = arc(a, b)
+			startPoint = None
+			if cap == Qt.PenCapStyle.RoundCap and upTo.elementCount():
+				startPoint = QPointF(upTo.elementAt(0).x, upTo.elementAt(0).y)
+		color = QColor(strokes[0][1] if strokes else base)
+		reveal = revealRegion(upTo, weight, weight * 0.8, startPoint) if not upTo.isEmpty() else QPainterPath()
+		self._shapeEffect.set(self._effect, whole, color, weight)
+		self._shapeEffect.setReveal(reveal)
 
 	def _valueAtAngle(self, angle: float) -> float:
 		gauge = self.gauge

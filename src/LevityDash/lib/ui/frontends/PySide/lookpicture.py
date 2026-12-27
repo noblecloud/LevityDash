@@ -145,6 +145,8 @@ def drop(layer) -> None:
 def _figureHeight(item, path: QPainterPath) -> float:
 	"""The height of a figure in the label's font, so that a lone '-' or '.' is not drawn giant; the outline's own
 	height for an icon, or when the font has no figure."""
+	if (unit := getattr(item, 'effectUnit', None)):
+		return unit   # a shape's own thickness (`shapeeffect.py`)
 	if not getattr(item, 'isIcon', False):
 		if (height := QFontMetricsF(item.font()).tightBoundingRect('4').height()) > 0:
 			return height
