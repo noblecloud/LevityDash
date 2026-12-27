@@ -156,10 +156,10 @@ def test_weight_follows_the_temperature_thin_cold_own_at_comfort_heaviest_hot():
 	spec = ThermalSpec()
 	assert resolve(spec, 17, LOW, HIGH, wght=700).axes is None                    # comfort: nothing changes
 	cold = [resolve(spec, t, LOW, HIGH, wght=700).wght for t in (10, 4, -4, -20)]
-	assert cold == sorted(cold, reverse=True) and cold[-1] == spec.wghtCold == 500.0 and cold[0] < 700
+	assert cold == sorted(cold, reverse=True) and cold[-1] == spec.wghtCold == 560.0 and cold[0] < 700
 	hot = [resolve(spec, t, LOW, HIGH, wght=700).wght for t in (24, 32, 45)]
 	assert hot == sorted(hot) and hot[-1] == spec.wghtHot == 900.0 and hot[0] > 700
-	assert resolve(spec, 45, LOW, HIGH).wght == 900.0 and resolve(spec, -30, LOW, HIGH).wght == 500.0   # own: 400 when none is given
+	assert resolve(spec, 45, LOW, HIGH).wght == 900.0 and resolve(spec, -30, LOW, HIGH).wght == 560.0   # own: 400 when none is given
 	custom = ThermalSpec(wghtCold=300.0, wghtHot=800.0, wghtOwn=600.0)
 	assert resolve(custom, -30, LOW, HIGH, wght=100).wght == 300.0 and resolve(custom, 50, LOW, HIGH, wght=900).wght == 800.0
 
@@ -203,8 +203,14 @@ def test_parse_accepts_a_temperature_and_overrides_and_encodes_back():
 	assert again.spec == setting.spec and again.temperature == pytest.approx(setting.temperature, abs=0.01)
 
 
+@pytest.mark.parametrize('written', [{}, {'solid-at': 0.5}, {'temperature': 'value'}, {'temperature': 'auto'}])
+def test_parse_without_a_number_follows_the_labels_own_reading(written):
+	setting = parse(written)
+	assert setting.follow and setting.encode()['temperature'] == 'value'
+
+
 @pytest.mark.parametrize('bad', [
-	{'temperature': 30, 'bogus': 1}, {'solid-at': 0.5}, {'temperature': 'environment.temperature'}, {'temperature': True},
+	{'temperature': 30, 'bogus': 1}, {'temperature': 'environment.temperature'}, {'temperature': True},
 	{'temperature': 30, 'solid-at': 3}, {'temperature': 30, 'seed': 2.5}, {'temperature': 30, 'frost-tint': 'blue'},
 	{'temperature': 30, 'crust-coverage': 0.5}, {'temperature': 30, 'ink': {0: '#fff'}},
 	{'temperature': 30, 'comfort-low': 30, 'comfort-high': 20}, {'temperature': 300}, 'hot',
