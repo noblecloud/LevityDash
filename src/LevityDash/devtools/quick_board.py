@@ -141,7 +141,7 @@ def _frameProbe(quick, totals=None) -> None:
 	def swapped():
 		now = time.perf_counter()
 		moving = bool(MOVING())
-		if state['swap'] is not None and moving and state.get('was'):   # the first swap of a step is not a gap: nothing swaps while the board is still
+		if state['swap'] is not None and moving and state.get('was') and state.get('epoch') == STEP['n']:   # the first swap of a step is not a gap: nothing swaps while the board is still
 			gap = (now - state['swap']) * 1000
 			FRAMES['gaps'].append(gap)
 			if gap > 40 and len(FRAMES['long_gaps']) < 80:
@@ -149,8 +149,9 @@ def _frameProbe(quick, totals=None) -> None:
 				# its own work), the synchronisation, to the render thread's start, the render, and from its end to the swap (presenting: the GPU or the display)
 				t = lambda k: seg.get(k, 0.0)
 				FRAMES['long_gaps'].append({'gap': round(gap), 'to_sync': round((t('sync0') - state['swap']) * 1000), 'sync': round((t('sync1') - t('sync0')) * 1000),
-					'to_render': round((t('r0') - t('sync1')) * 1000), 'render': round((t('r1') - t('r0')) * 1000), 'present': round((now - t('r1')) * 1000)})
-		state['swap'], state['was'] = now, moving
+					'to_render': round((t('r0') - t('sync1')) * 1000), 'render': round((t('r1') - t('r0')) * 1000), 'present': round((now - t('r1')) * 1000),
+					'phase': _slidePhase(), 'into_step_ms': round((now - STEP.get('t0', now)) * 1000)})
+		state['swap'], state['was'], state['epoch'] = now, moving, STEP['n']
 	quick.frameSwapped.connect(swapped, D)
 	quick.beforeSynchronizing.connect(lambda: (seg.__setitem__('sync0', time.perf_counter()), state.__setitem__('sync', time.perf_counter()), STAMPS.__setitem__('before', time.perf_counter())), D)
 	quick.afterSynchronizing.connect(lambda: (seg.__setitem__('sync1', time.perf_counter()), STAMPS.__setitem__('after', time.perf_counter()), MOVING()) and state['sync'] and FRAMES['sync'].append((time.perf_counter() - state['sync']) * 1000), D)
@@ -269,9 +270,9 @@ def _paintProbe(window, frames) -> None:
 				now = time.perf_counter()
 				frames[0] += 1
 				moving = bool(MOVING())
-				if state['swap'] is not None and moving and state['was']:
+				if state['swap'] is not None and moving and state['was'] and state.get('epoch') == STEP['n']:
 					FRAMES['gaps'].append((now - state['swap']) * 1000)
-				state['swap'], state['was'] = now, moving
+				state['swap'], state['was'], state['epoch'] = now, moving, STEP['n']
 			return False
 	spy = Spy(window)
 	window.view.viewport().installEventFilter(spy)
@@ -360,7 +361,17 @@ def _orbitBlits() -> int:
 		return 0
 
 
+STEP = {'on': False, 'n': 0}   # which band step is on: a gap between two swaps counts only when both fall in the same step (the rest between steps is not a gap)
 MOVING = lambda: False   # true while a band step is on (set by the band bench): frames are counted over that time only
+
+
+def _slidePhase() -> str:
+	"""Where Quick's step is: its pictures moving, held after landing (waiting for the cards to be captured again), or no step of its own."""
+	board = BOARD[0]
+	slide = getattr(board, '_slide', None) if board is not None else None
+	if slide is None:
+		return 'none'
+	return 'moving' if slide.get('moving') else 'hold'
 
 
 def _phase(app, seconds, frames, label):
@@ -376,6 +387,11 @@ def _phase(app, seconds, frames, label):
 
 	def tick():
 		now = time.perf_counter()
+		on = bool(MOVING())
+		if on and not STEP['on']:
+			STEP['n'] += 1
+			STEP['t0'] = now
+		STEP['on'] = on
 		late.append((now - last[0] - 0.004) * 1000)
 		if frames is not None:
 			if MOVING():
@@ -497,7 +513,8 @@ def _phase(app, seconds, frames, label):
 		out['frame_gap_ms'], out['gui_sync_ms'], out['render_ms'] = _spread(FRAMES['gaps']), _spread(FRAMES['sync']), _spread(FRAMES['render'])
 		longs = FRAMES.get('long_gaps') or []
 		if longs:
-			out['long_gaps_mean_ms'] = {k: round(sum(g[k] for g in longs) / len(longs)) for k in longs[0]}   # which part of a >40 ms gap is big, on average
+			out['long_gaps_mean_ms'] = {k: round(sum(g[k] for g in longs) / len(longs)) for k in longs[0] if k != 'phase'}
+			out['long_gaps_by_phase'] = {ph: sum(1 for g in longs if g['phase'] == ph) for ph in ('moving', 'hold', 'none')}   # which part of a >40 ms gap is big, on average
 			out['long_gaps'] = longs[:40]
 		out['slow_render_frames'] = FRAMES.get('slow_render', [])
 		for key in FRAMES:
