@@ -46,3 +46,6 @@ Backend interface, two backends with mocked tests, docs, and a card or complicat
 - Tests under `tests/plugins/`, no network (mock the HTTP/socket layer). Commit straight to dev once green; no PR.
 - Facts below come from a quick web check on 12-27; verify endpoints against the official docs before coding.
 
+
+## Later (Neal 12-27): full network play status
+Neal thinks there is a way to show everything playing across the network the way the iPhone's Now Playing / AirPlay picker does (every speaker and room, what each is playing, who is controlling). Not scoped yet. Dig into it after the pyatv backend works: start by checking what pyatv and AirPlay 2 multi-room groups expose, and what the iPhone sees (Bonjour `_airplay._tcp` / `_raop._tcp` discovery, group membership). Keep the key scheme per device (`media.<device>.*`) so this fits later.
