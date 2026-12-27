@@ -406,6 +406,20 @@ class _HostView(QQuickView):
 		super().closeEvent(e)
 
 
+def _samePixels(a: QImage, ax: int, ay: int, b: QImage, bx: int, by: int, w: int, h: int) -> bool:
+	"""Whether the ``w`` x ``h`` pieces of two ARGB32 images at (ax, ay) and (bx, by) hold the same pixels, read in place (two `QImage.copy` calls
+	made a picture of each piece first; seen at 5% of a core on lev, the biggest named cost of the main thread at rest)."""
+	try:
+		import numpy
+		if a.format() != b.format() or a.depth() != 32:
+			raise ValueError
+		ra = numpy.frombuffer(a.constBits(), dtype=numpy.uint32, count=a.sizeInBytes() // 4).reshape(a.height(), a.bytesPerLine() // 4)[ay:ay + h, ax:ax + w]
+		rb = numpy.frombuffer(b.constBits(), dtype=numpy.uint32, count=b.sizeInBytes() // 4).reshape(b.height(), b.bytesPerLine() // 4)[by:by + h, bx:bx + w]
+		return ra.shape == rb.shape and bool(numpy.array_equal(ra, rb))
+	except Exception:   # noqa: BLE001 - any odd format or buffer: the plain comparison
+		return a.copy(ax, ay, w, h) == b.copy(bx, by, w, h)
+
+
 class QuickBoard(QuickGlassLayer):
 	isHost = True
 	captureClass = _FaceCapture
@@ -1384,9 +1398,9 @@ class QuickBoard(QuickGlassLayer):
 						if w <= 0 or h <= 0:
 							continue
 						if old is not None and old[1].width() == size[0] and old[1].height() == size[1]:
-							if old[1].copy(dx, dy, w, h) == image.copy(sx, sy, w, h):
+							if _samePixels(old[1], dx, dy, image, sx, sy, w, h):
 								continue   # painted again with the same pixels: nothing to upload
-							piece = old[1].copy()
+							piece = old[1]   # QPainter detaches it when Qt still holds the picture it handed Quick, so no whole-tile copy here
 						else:
 							piece = QImage(size[0], size[1], QImage.Format.Format_ARGB32_Premultiplied)
 							piece.fill(Qt.GlobalColor.transparent)
