@@ -197,6 +197,10 @@ def _glassFaces() -> _GlassFaces:
 	return _glassFacesWorker
 
 
+#: The room `view: angled` leaves round a turned item, in 900ths of its height: for the sides and shadows of the outermost tiles.
+VIEW_MARGIN = 30.0
+
+
 @lru_cache(maxsize=None)
 def _cardPictures() -> ThreadPoolExecutor:
 	"""One worker for the ceramic cards' shadows and faces, started when the first one is wanted."""
@@ -313,7 +317,8 @@ class Border(QGraphicsPathItem, Stateful, tag=...):
 		from LevityDash.lib.ui import raised as raisedFaces
 		style = self._raisedStyle
 		if isinstance(style, raisedFaces.Ceramic):
-			return raisedFaces.ceramicMargin(style, self._boardUnit())
+			side = self._backShift(style.thickness * style.lift) if style.thickness > 0 else None
+			return raisedFaces.ceramicMargin(style, self._boardUnit()) + (max(abs(side.x()), abs(side.y())) if side is not None else 0.0)
 		return raisedFaces.shadowMargin(rect.width(), rect.height(), style) if style.shadow > 0 else 0.0
 
 	def boundingRect(self):
@@ -324,11 +329,17 @@ class Border(QGraphicsPathItem, Stateful, tag=...):
 		return rect
 
 	def paint(self, painter, option, widget=None):
-		raised, sunken = self._raised(), self._sunken()
 		# A paint for a window has a widget: its ceramic pictures are made on a worker. A render to a file waits for them.
 		self._onScreen = widget is not None
+		if widget is not None and self._paintWarped(painter, option, widget):
+			return
+		self._paintCard(painter, option, widget)
+
+	def _paintCard(self, painter, option, widget):
+		raised, sunken = self._raised(), self._sunken()
 		if raised and not sunken:
 			self._paintShadow(painter)
+			self._paintSide(painter)
 		if self._glassed():
 			self._paintGlass(painter)
 		super().paint(painter, option, widget)
@@ -337,8 +348,107 @@ class Border(QGraphicsPathItem, Stateful, tag=...):
 		elif raised:
 			self._paintRaised(painter)
 
+	def _paintWarped(self, painter, option, widget) -> bool:
+		"""A ceramic card or a well on a turned board: painted once into a picture in the window's own pixels and blitted
+		from there, because drawing its pictures through a perspective transform again at every repaint costs several
+		times a flat board. False where that does not apply (the card is then painted as usual)."""
+		from LevityDash.lib.ui import raised as raisedFaces
+		transform = painter.worldTransform()
+		sunken, ceramic = self._sunken(), self._raised() and isinstance(self._raisedStyle, raisedFaces.Ceramic)
+		if transform.isAffine() or self._glassed() or not (sunken or ceramic):
+			self._warped = None
+			return False
+		rect = transform.mapRect(self.boundingRect()).toAlignedRect()
+		ratio = painter.device().devicePixelRatioF()
+		if rect.isEmpty() or rect.width() * rect.height() * ratio * ratio > 8_000_000:
+			return False
+		style = self._sunkenStyle if sunken else self._raisedStyle
+		key = (transform, rect, ratio, self.path().boundingRect(), self.corners, self.radius_px(self.path().boundingRect()), style, self._boardUnit(),
+		       self.pen().color().rgba(), self.pen().widthF() if self.pen().style() != Qt.NoPen else 0, self.brush().color().rgba(),
+		       self._themeColour(style.shade).rgba(), self._themeColour(style.shine).rgba(), self._lampKey(),
+		       tuple(at for at, _ in self._neighbours(self.path().boundingRect())) if ceramic else (),
+		       tuple((cache := getattr(self, slot, None)) and cache[0] for slot in ('_shadow', '_side', '_faceShade')))
+		if (kept := getattr(self, '_warped', None)) is None or kept[0] != key:
+			image = QImage(round(rect.width() * ratio), round(rect.height() * ratio), QImage.Format.Format_ARGB32_Premultiplied)
+			image.setDevicePixelRatio(ratio)
+			image.fill(0)
+			inside = QPainter(image)
+			inside.setRenderHints(painter.renderHints())
+			inside.setWorldTransform(transform * QTransform.fromTranslate(-rect.x(), -rect.y()))
+			self._paintCard(inside, option, widget)
+			inside.end()
+			# a picture still on its way changes the key when it lands (`_landPicture` repaints), and this is drawn again
+			kept = self._warped = (key, image)
+		painter.save()
+		painter.setWorldTransform(QTransform())
+		painter.drawImage(rect.topLeft(), kept[1])
+		painter.restore()
+		return True
+
 	def _paintScale(self, painter) -> float:
 		return round(painter.worldTransform().m11()*(painter.device().devicePixelRatioF() if painter.device() else 1.0), 2) or 1.0
+
+	def _turned(self) -> 'Panel | None':
+		"""The item with `view: angled` this card is in, if any."""
+		item = self.parent
+		while item is not None:
+			if getattr(item, '_viewMode', 'flat') == 'angled':
+				return item
+			item = item.parentItem()
+		return None
+
+	def _backRect(self, depth: float) -> 'QRectF | None':
+		"""Where the point `depth` board units behind this card's face is seen, in the card's own coordinates. None for a
+		flat view. A negative depth is in front."""
+		turned = self._turned()
+		if turned is None or not depth:
+			return None
+		camera = turned.viewCamera()
+		if camera is None:
+			return None
+		from LevityDash.lib.ui.frontends.PySide.Modules import angled
+		inside, ok = self.itemTransform(turned)
+		if not ok:
+			return None
+		back, ok = inside.inverted()
+		if not ok:
+			return None
+		rect = self.path().boundingRect()
+		behind = angled.depthTransform(camera, turned.rect().height(), depth * self._boardUnit())
+		a, b, c, d = (back.map(behind.map(inside.map(p))) for p in (rect.topLeft(), rect.topRight(), rect.bottomRight(), rect.bottomLeft()))
+		return QRectF(QPointF((a.x() + d.x()) / 2, (a.y() + b.y()) / 2), QPointF((b.x() + c.x()) / 2, (c.y() + d.y()) / 2))
+
+	def _backShift(self, depth: float) -> 'QPointF | None':
+		back = self._backRect(depth)
+		return None if back is None else back.center() - self.path().boundingRect().center()
+
+	def _sideGeometry(self, depth: float) -> 'tuple | None':
+		"""The back of the card as `(x, y, width, height)` from its face's top left, rounded so a picture is kept."""
+		if (back := self._backRect(depth)) is None:
+			return None
+		rect = self.path().boundingRect()
+		return tuple(round(v, 1) for v in (back.x() - rect.x(), back.y() - rect.y(), back.width(), back.height()))
+
+	def _paintSide(self, painter) -> None:
+		"""The side of a ceramic tile in the angled view, down to the board."""
+		from LevityDash.lib.ui import raised as raisedFaces
+		style = self._raisedStyle
+		if not isinstance(style, raisedFaces.Ceramic) or (back := self._sideGeometry(style.thickness * style.lift)) is None:
+			return
+		fill = getattr(self, '_fill', None)
+		if fill is None:
+			return
+		rect = self.path().boundingRect()
+		scale, unit, lamp = self._paintScale(painter), self._boardUnit(), self._lampKey()
+		face, shade, lip = fill.QColor, self._themeColour(style.shade), self._themeColour(style.lip)
+		key = (rect.width(), rect.height(), back, scale, unit, style, face.rgba(), shade.rgba(), lip.rgba(), self.radius_px(rect), self.corners, lamp)
+		build = partial(raisedFaces.ceramicSide, rect.width(), rect.height(), self.radius_px(rect), back, face, shade, lip, scale, self.corners, lamp)
+		if (cache := self._ceramicPicture('_side', key, lambda: (key, *build()))) is None:
+			return
+		painter.save()
+		painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
+		painter.drawImage(cache[2].translated(rect.topLeft()), cache[1])
+		painter.restore()
 
 	def _lampKey(self) -> tuple:
 		from LevityDash.lib.ui import raised as raisedFaces
@@ -453,22 +563,27 @@ class Border(QGraphicsPathItem, Stateful, tag=...):
 		scale, unit, lamp = self._paintScale(painter), self._boardUnit(), self._lampKey()
 		others = self._neighbours(rect)
 		shade, shine = self._themeColour(style.shade), self._themeColour(style.shine)
-		key = (rect.width(), rect.height(), scale, unit, style, shade.rgba(), shine.rgba(), self.radius_px(rect), self.corners, lamp, tuple(at for at, _ in others))
-		build = partial(raisedFaces.ceramicShadow, rect.width(), rect.height(), self.radius_px(rect), style, shade, shine, unit, scale, self.corners, lamp,
-		                [shape for _, shape in others])
+		# angled: the tile stands on its back, so the shadow starts there; the holes for the neighbours stay where they are
+		back = self._sideGeometry(style.thickness * style.lift)
+		moved = QPointF() if back is None else QPointF(round(back[0] + (back[2] - rect.width()) / 2, 1), round(back[1] + (back[3] - rect.height()) / 2, 1))
+		holes = [shape.translated(-moved.x(), -moved.y()) for _, shape in others]
+		key = (rect.width(), rect.height(), scale, unit, style, shade.rgba(), shine.rgba(), self.radius_px(rect), self.corners, lamp,
+		       tuple(at for at, _ in others), moved.x(), moved.y())
+		build = partial(raisedFaces.ceramicShadow, rect.width(), rect.height(), self.radius_px(rect), style, shade, shine, unit, scale, self.corners, lamp, holes)
 		if (cache := self._ceramicPicture('_shadow', key, lambda: (key, *build()))) is None:
 			return
 		painter.save()
 		painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
-		painter.drawImage(cache[2].translated(rect.topLeft()), cache[1])
+		painter.drawImage(cache[2].translated(rect.topLeft() + moved), cache[1])
 		painter.restore()
 
-	def _paintFaceImage(self, painter, build, style, first: str, second: str) -> None:
+	def _paintFaceImage(self, painter, build, style, first: str, second: str, **more) -> None:
 		rect = self.path().boundingRect()
 		scale, unit, lamp = self._paintScale(painter), self._boardUnit(), self._lampKey()
 		a, b = self._themeColour(first), self._themeColour(second)
-		key = (rect.width(), rect.height(), scale, unit, style, a.rgba(), b.rgba(), self.radius_px(rect), self.corners, lamp)
-		face = partial(build, rect.width(), rect.height(), self.radius_px(rect), style, a, b, unit, scale, self.corners, lamp)
+		key = (rect.width(), rect.height(), scale, unit, style, a.rgba(), b.rgba(), self.radius_px(rect), self.corners, lamp,
+		       *(v.rgba() if isinstance(v, QColor) else v for v in more.values()))
+		face = partial(build, rect.width(), rect.height(), self.radius_px(rect), style, a, b, unit, scale, self.corners, lamp, **more)
 		if (cache := self._ceramicPicture('_faceShade', key, lambda: (key, face()))) is None:
 			return
 		painter.save()
@@ -479,7 +594,12 @@ class Border(QGraphicsPathItem, Stateful, tag=...):
 	def _paintSunken(self, painter) -> None:
 		from LevityDash.lib.ui import raised as raisedFaces
 		style = self._sunkenStyle
-		self._paintFaceImage(painter, raisedFaces.sunkenFace, style, style.shade, style.shine)
+		more = {}
+		fill = getattr(self, '_fill', None)
+		if fill is not None and (floor := self._sideGeometry(raisedFaces.WELL_DEPTH * style.depth)) is not None:
+			rect = self.path().boundingRect()
+			more = {'floor': (round(floor[0] + (floor[2] - rect.width()) / 2, 1), round(floor[1] + (floor[3] - rect.height()) / 2, 1)), 'fill': fill.QColor}
+		self._paintFaceImage(painter, raisedFaces.sunkenFace, style, style.shade, style.shine, **more)
 
 	def _paintRaised(self, painter) -> None:
 		"""Over the fill: a lighter top fading to darker below, a bright line just inside the top edge, a hairline edge."""
@@ -1482,6 +1602,8 @@ class Panel(_Panel, Stateful, tag='group'):
 	savable: ClassVar[bool] = True
 	placesChildren: ClassVar[bool] = False  # True where the parent sizes and places its children itself (SplitPanel): their lock, move and resize state is not saved
 	_keepInFrame: ClassVar[bool] = True
+	_viewMode: str = 'flat'
+	_viewTurn: float = 10.0
 	acceptsWheelEvents: ClassVar[bool] = False
 	__exclude__: ClassVar[Set[str]] = set()
 	__match_args__ = ('geometry',)
@@ -3129,6 +3251,8 @@ class Panel(_Panel, Stateful, tag='group'):
 	def setRect(self, rect: QRectF | QRect) -> bool:
 		emit = self.rect().size() != rect.size()
 		super(Panel, self).setRect(rect)
+		if emit and self._viewMode != 'flat':
+			self._placeView()
 		if emit:
 			clearCacheAttr(self, 'marginRect', '_focusedBoundingRect', 'marginRect')
 			if attr_groups := self.attrGroups:
@@ -3140,6 +3264,54 @@ class Panel(_Panel, Stateful, tag='group'):
 
 	def updateRect(self, parentRect: QRectF = None):
 		self.setRect(self.geometry.absoluteRect())
+
+	# -- the angled view --
+
+	def viewCamera(self):
+		"""The camera of `view: angled`, or None for a flat view."""
+		if self._viewMode != 'angled':
+			return None
+		from LevityDash.lib.ui.frontends.PySide.Modules import angled
+		rect = self.rect()
+		return angled.camera(rect.width(), rect.height(), self._viewTurn, margin=VIEW_MARGIN)
+
+	def _placeView(self):
+		"""Turn this item and everything in it with the camera, or set it flat again."""
+		from LevityDash.lib.ui.frontends.PySide.Modules import angled
+		camera = self.viewCamera()
+		turn = QTransform() if camera is None else angled.turnTransform(camera, self.rect().height())
+		if turn == self.transform():
+			return
+		self.setTransform(turn)
+		pending = list(self.childItems())
+		while pending:      # the borders draw their sides (or stop): their bounds and pictures change
+			item = pending.pop()
+			pending.extend(item.childItems())
+			if isinstance(item, Border):
+				item.prepareGeometryChange()
+				item.update()
+
+	@StateProperty(key='view', default='flat', allowNone=False, after=_placeView)
+	def view(self) -> str:
+		"""`flat`, or `angled`: this item and everything in it seen from one side, ceramic tiles and wells showing their thickness."""
+		return self._viewMode
+
+	@view.setter
+	def view(self, value: str):
+		text = str(value).strip().lower()
+		if text not in ('flat', 'angled'):
+			log.error(f'view is flat or angled, not {value!r}. Using flat.')
+			text = 'flat'
+		self._viewMode = text
+
+	@StateProperty(key='turn', default=10.0, allowNone=False, after=_placeView)
+	def turn(self) -> float:
+		"""The angled view's degrees to one side, -35 to 35; positive shows the left and lower sides."""
+		return self._viewTurn
+
+	@turn.setter
+	def turn(self, value: float):
+		self._viewTurn = min(35.0, max(-35.0, float(value)))
 
 	def setMovable(self, value: bool = None):
 		if value is None:

@@ -6,7 +6,10 @@ from dataclasses import dataclass
 
 import numpy as np
 
-__all__ = ['Camera']
+__all__ = ['Camera', 'DESIGN_HEIGHT']
+
+#: A turned view is framed with the thing turned 900 units tall.
+DESIGN_HEIGHT = 900.0
 
 
 @dataclass(frozen=True)
@@ -43,10 +46,11 @@ class Camera:
 		centre = (width / 2 - focal * (min(xs) + max(xs)) / 2, height / 2 - focal * (min(ys) + max(ys)) / 2)
 		return cls(*(tuple(map(float, v)) for v in (position, forward, right, down)), float(focal), centre)
 
-	def matrix(self) -> np.ndarray:
-		"""3 x 3: a point on the slabs' faces (x, y, 1) to the picture (x, y, w), in design units."""
+	def matrix(self, depth: float = 0.0) -> np.ndarray:
+		"""3 x 3: a point on the slabs' faces (x, y, 1) to the picture (x, y, w), in design units. `depth` moves the plane
+		that far behind the faces (into the wall)."""
 		p, f = np.array(self.position), np.array(self.forward)
 		rows = [np.array(self.right), np.array(self.down), f]
-		m = np.array([[r[0], r[1], -(r @ p)] for r in rows])
+		m = np.array([[r[0], r[1], r[2] * depth - (r @ p)] for r in rows])
 		k = np.array([[self.focal, 0, self.centre[0]], [0, self.focal, self.centre[1]], [0, 0, 1]])
 		return k @ m

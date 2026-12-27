@@ -38,6 +38,7 @@ from LevityDash.lib.log import LevityPluginLog
 from LevityDash.lib.stateful import StateProperty
 from LevityDash.lib.ui import slabs
 from LevityDash.lib.ui.colors import theme
+from LevityDash.lib.ui.frontends.PySide.Modules import angled
 from LevityDash.lib.ui.frontends.PySide.Modules.Panel import Panel
 from LevityDash.lib.ui.frontends.PySide.Modules.Displays.instruments.base import DESIGN_HEIGHT, Instrument, oneOf
 from LevityDash.lib.ui.frontends.PySide.Modules.Displays.polar.feed import openValue
@@ -199,18 +200,14 @@ class SlabWall(Panel, tag='slab-wall'):
 	def _camera(self) -> Optional[slabs.Camera]:
 		if self._view != 'angled' or self.unit <= 0:
 			return None
-		return slabs.Camera.frame(self.rect().width() / self.unit, DESIGN_HEIGHT, yaw=self._turn, pitch=self._turn / 2)
+		return angled.camera(self.rect().width(), self.rect().height(), self._turn)
 
 	def _place(self):
 		"""Turn what stands on the wall with the camera. The glass picture is already turned, so it takes the inverse."""
 		if self._glass is None or self.rect().height() < 2:
 			return
 		camera, unit = self._camera(), self.unit
-		turn = QTransform()
-		if camera is not None:
-			m = np.diag([unit, unit, 1.0]) @ camera.matrix() @ np.diag([1 / unit, 1 / unit, 1.0])
-			m = (m / m[2, 2]).T
-			turn = QTransform(*(float(v) for v in m.ravel()))
+		turn = QTransform() if camera is None else angled.turnTransform(camera, self.rect().height())
 		self.setTransform(turn)
 		back, ok = turn.inverted()
 		self._glass.prepareGeometryChange()

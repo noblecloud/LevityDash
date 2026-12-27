@@ -17,7 +17,8 @@ from PySide6.QtCore import QRectF, Qt
 from PySide6.QtGui import QColor, QImage, QLinearGradient, QPainter, QPainterPath, QPen
 
 __all__ = ('Raised', 'Ceramic', 'Sunken', 'decode', 'encode', 'decodeSunken', 'encodeSunken', 'shadowImage', 'paintFace', 'PRESETS', 'shadowKey', 'shadowMargin',
-           'lampKey', 'currentLamp', 'ceramicShadow', 'ceramicFace', 'sunkenFace', 'ceramicMargin')
+           'lampKey', 'currentLamp', 'ceramicShadow', 'ceramicFace', 'sunkenFace', 'ceramicMargin', 'ceramicSide',
+           'WELL_DEPTH')
 
 _FIELDS = {'shadow': 'shadow', 'shadow-blur': 'shadowBlur', 'shadow-offset': 'shadowOffset', 'gradient': 'gradient', 'highlight': 'highlight', 'edge': 'edge'}
 
@@ -40,6 +41,7 @@ class Ceramic:
 	lip: str = '#fffffff2'      # a thin bright line inside the edge the light bounces back onto
 	glaze: str = '#ffffffbf'    # a gradient over the face, fading from the far corner
 	lift: float = 1.0           # how far it stands off: 1 a tile, 0.38 a small thing on one
+	thickness: float = 28.0     # how thick a tile of lift 1 is, in board units; only seen in the angled view (`view: angled`)
 
 
 @dataclass(frozen=True)
@@ -50,7 +52,7 @@ class Sunken:
 	depth: float = 1.0
 
 
-_CERAMIC = ('shade', 'shine', 'lip', 'glaze', 'lift')
+_CERAMIC = ('shade', 'shine', 'lip', 'glaze', 'lift', 'thickness')
 _SUNKEN = ('shade', 'shine', 'depth')
 
 PRESETS = {
@@ -61,8 +63,8 @@ PRESETS = {
 }
 
 
-def _colourOrNumber(where: str, key: str, value: Any, number: str):
-	if key == number:
+def _colourOrNumber(where: str, key: str, value: Any, *numbers: str):
+	if key in numbers:
 		if float(value) < 0:
 			raise ValueError(f'{where} {key} cannot be negative')
 		return float(value)
@@ -85,7 +87,7 @@ def decode(value: Any) -> 'Raised | Ceramic | None':
 		for key in rest:
 			if key not in _CERAMIC:
 				raise ValueError(f'raised ceramic has no key {key!r} (one of {", ".join(_CERAMIC)})')
-		return Ceramic(**{k: _colourOrNumber('raised', k, v, 'lift') for k, v in rest.items()})
+		return Ceramic(**{k: _colourOrNumber('raised', k, v, 'lift', 'thickness') for k, v in rest.items()})
 	if 'style' in value:
 		raise ValueError(f'raised style {value["style"]!r} is not ceramic')
 	fields = {}
@@ -356,8 +358,9 @@ def ceramicFace(width: float, height: float, radius: float, style: Ceramic, lip:
 
 
 def sunkenFace(width: float, height: float, radius: float, style: Sunken, shade: QColor, shine: QColor, unit: float,
-               scale: float = 1.0, corners: str = 'squircle', key: tuple = None) -> QImage:
-	"""The inset shading of a well: CSS `inset` box shadows, as one picture to draw over the fill."""
+               scale: float = 1.0, corners: str = 'squircle', key: tuple = None, floor: tuple = None, fill: QColor = None) -> QImage:
+	"""The inset shading of a well: CSS `inset` box shadows, as one picture to draw over the fill. In the angled view
+	`floor` is where the floor is seen from the opening, `(x, y)`, and `fill` the floor's colour: the wall between them."""
 	from LevityDash.lib.ui import shadows
 	key = key or lampKey()
 	dx, dy = _direction(key)
@@ -384,6 +387,154 @@ def sunkenFace(width: float, height: float, radius: float, style: Sunken, shade:
 		layer = shadows._layerImage(ring, shadowstack.Layer(0, 0, blur, 1.0), grown, small, colour)
 		painter.setOpacity(alpha)
 		painter.drawImage(grown, layer)
+	if floor is not None and fill is not None:
+		painter.setOpacity(1.0)
+		wall = _wellWall(width, height, radius, floor, fill, shade, shine, scale, corners, key)
+		if wall is not None:
+			painter.drawImage(QRectF(0, 0, wall.width() / scale, wall.height() / scale), wall)
 	painter.end()
 	shadows.clipTo(image, scale, shape)
 	return image
+
+
+# -- the angled view: the sides of tiles and the walls of wells ----------------------------------------------------
+
+#: How deep a well of `depth` 1 is seen to be, in board units.
+WELL_DEPTH = 18.0
+
+
+def _sdf(x: np.ndarray, y: np.ndarray, cx, cy, hw, hh, r, squircle: bool) -> tuple:
+	"""Signed distance to a rounded rectangle (negative inside) and its outward normal, at the points x, y."""
+	px, py = x - cx, y - cy
+	qx, qy = np.abs(px) - (hw - r), np.abs(py) - (hh - r)
+	ox, oy = np.maximum(qx, 0), np.maximum(qy, 0)
+	if squircle:
+		long = np.sqrt(np.sqrt(ox**4 + oy**4))
+		gx, gy = ox**3, oy**3
+	else:
+		long = np.hypot(ox, oy)
+		gx, gy = ox, oy
+	distance = long + np.minimum(np.maximum(qx, qy), 0) - r
+	straight = long <= 0
+	gx = np.where(straight, (qx >= qy).astype(np.float32), gx)
+	gy = np.where(straight, (qx < qy).astype(np.float32), gy)
+	norm = np.hypot(gx, gy) + 1e-9
+	return distance, np.copysign(gx / norm, px), np.copysign(gy / norm, py)
+
+
+def _rounded(radius: float, width: float, height: float, corners: str) -> tuple[float, bool]:
+	squircle = corners != 'round'
+	return min(radius * (1.25 if squircle else 1.0), width / 2, height / 2), squircle
+
+
+def _smooth(a: float, b: float, x: np.ndarray) -> np.ndarray:
+	t = np.clip((x - a) / (b - a), 0, 1)
+	return t * t * (3 - 2 * t)
+
+
+def _rgb(colour: QColor) -> np.ndarray:
+	return np.array((colour.redF(), colour.greenF(), colour.blueF()), np.float32)
+
+
+def _premultiplied(rgb: np.ndarray, alpha: np.ndarray) -> QImage:
+	h, w = alpha.shape
+	out = np.zeros((h, w, 4), np.uint8)
+	out[..., :3] = np.clip(rgb * alpha[..., None] * 255 + 0.5, 0, 255).astype(np.uint8)[..., ::-1]
+	out[..., 3] = np.clip(alpha * 255 + 0.5, 0, 255).astype(np.uint8)
+	return QImage(out.data, w, h, w * 4, QImage.Format.Format_ARGB32_Premultiplied).copy()
+
+
+def _sideColour(k: np.ndarray, nx: np.ndarray, ny: np.ndarray, face: QColor, shade: QColor, lip: QColor, key: tuple) -> np.ndarray:
+	"""The glazed edge: `k` 0 at the face to 1 at the board, lit by the lamp the shadows fall away from."""
+	dx, dy = _direction(key)
+	lit = np.clip(-(nx * dx + ny * dy), -1, 1) * 0.5 + 0.5
+	base, dark, light = _rgb(face), _rgb(shade), _rgb(lip)
+	night = face.lightnessF() < 0.5     # a dark glaze would sink into the dark ground: less darker, more caught light
+	strength = min(1.4, shade.alphaF() / 0.17)
+	amount = (0.04 + 0.2 * (1 - lit) if night else 0.14 + 0.24 * (1 - lit)) + 0.08 * _smooth(0.55, 1.0, k)
+	turned = _smooth(0.02, 0.3, k)          # the face turns into the side over a soft round
+	rgb = base + (dark - base) * (amount * strength * turned)[..., None]
+	if night:
+		rgb = rgb + (light - rgb) * (lip.alphaF() * (0.25 + 0.75 * lit) * turned * (1 - 0.6 * k))[..., None]
+	# the thin line of light caught where the glaze turns, and a faint one bounced up at the foot
+	full = min(1.0, lip.alphaF() * (2.4 if night else 1.0))
+	line = np.exp(-((k - 0.17) / 0.075)**2) * (0.35 + 0.65 * lit) * 0.95 * full
+	foot = np.exp(-((k - 0.9) / 0.07)**2) * 0.18 * full * (1 - lit)
+	return rgb + (light - rgb) * (line + foot)[..., None]
+
+
+def ceramicSide(width: float, height: float, radius: float, back: tuple, face: QColor, shade: QColor, lip: QColor,
+                scale: float = 1.0, corners: str = 'squircle', key: tuple = None) -> tuple[QImage, QRectF]:
+	"""The side of a tile: its outline swept from the face (0, 0, width, height) back to `back` (x, y, width, height), as
+	one picture and where to draw it. The face itself is left to the fill; a little is painted under its edge."""
+	key = key or lampKey()
+	bx, by, bw, bh = back
+	left, top = min(0.0, bx) - 2 / scale, min(0.0, by) - 2 / scale
+	right, bottom = max(width, bx + bw) + 2 / scale, max(height, by + bh) + 2 / scale
+	scale = min(scale, math.sqrt(4_000_000 / max((right - left) * (bottom - top), 1e-6)))
+	w, h = max(1, math.ceil((right - left) * scale)), max(1, math.ceil((bottom - top) * scale))
+	r, squircle = _rounded(radius, width, height, corners)
+	faceBox = np.array(((width / 2 - left), (height / 2 - top), width / 2, height / 2), np.float32) * scale
+	backBox = np.array(((bx + bw / 2 - left), (by + bh / 2 - top), bw / 2, bh / 2), np.float32) * scale
+	r *= scale
+	y, x = np.mgrid[0:h, 0:w].astype(np.float32)
+	x, y = x + 0.5, y + 0.5
+	# only the band outside (and just inside) the face is worked out
+	d0 = _sdf(x, y, *faceBox, r, squircle)[0]
+	band = d0 > -max(4.0, 0.15 * r)
+	x, y, d0 = x[band], y[band], d0[band]
+	steps = int(min(48, max(6, math.hypot(*(backBox - faceBox)[:2]) * 0.8 + 2)))
+	nearest, k = d0.copy(), np.zeros_like(d0)
+	entered = d0 <= 0.0
+	before = d0
+	for i in range(1, steps + 1):
+		t = i / steps
+		d = _sdf(x, y, *(faceBox + (backBox - faceBox) * t), r, squircle)[0]
+		into = ~entered & (d <= 0)
+		k[into] = (i - 1 + before[into] / (before[into] - d[into])) / steps
+		entered |= into
+		closer = ~entered & (d < nearest)
+		k[closer] = t
+		nearest = np.minimum(nearest, d)
+		before = d
+	_, nx, ny = _sdf(x, y, *(faceBox[:, None] + (backBox - faceBox)[:, None] * k), r, squircle)
+	alpha = np.zeros((h, w), np.float32)
+	alpha[band] = np.clip(0.5 - nearest, 0, 1)
+	rgb = np.zeros((h, w, 3), np.float32)
+	rgb[band] = _sideColour(k, nx, ny, face, shade, lip, key)
+	return _premultiplied(rgb, alpha), QRectF(left, top, w / scale, h / scale)
+
+
+def _wellWall(width: float, height: float, radius: float, floor: tuple, fill: QColor, shade: QColor, shine: QColor,
+              scale: float, corners: str, key: tuple) -> 'QImage | None':
+	"""The inner wall of a well in the angled view: the part of the opening the floor, seen `floor` away, does not cover."""
+	fx, fy = floor
+	if not (fx or fy):
+		return None
+	w, h = max(1, math.ceil(width * scale)), max(1, math.ceil(height * scale))
+	r, squircle = _rounded(radius, width, height, corners)
+	r *= scale
+	cx, cy, hw, hh = (v * scale for v in (width / 2, height / 2, width / 2, height / 2))
+	fx, fy = fx * scale, fy * scale
+	y, x = np.mgrid[0:h, 0:w].astype(np.float32)
+	x, y = x + 0.5, y + 0.5
+	seen = _sdf(x, y, cx + fx, cy + fy, hw, hh, r, squircle)[0]
+	band = seen > -1.0
+	alpha = np.zeros((h, w), np.float32)
+	alpha[band] = np.clip(seen[band] + 0.5, 0, 1)
+	x, y = x[band], y[band]
+	# how far down the wall: 0 at the rim, 1 where it meets the floor
+	rim = -_sdf(x, y, cx, cy, hw, hh, r, squircle)[0]
+	gap = np.maximum(seen[band], 0)
+	k = np.clip(rim / np.maximum(rim + gap, 1e-6), 0, 1)
+	_, nx, ny = _sdf(x, y, cx + fx * k, cy + fy * k, hw, hh, r, squircle)
+	dx, dy = _direction(key)
+	lit = np.clip(nx * dx + ny * dy, -1, 1) * 0.5 + 0.5      # the wall faces inward: the far side from the lamp is lit
+	base, dark, light = _rgb(fill), _rgb(shade), _rgb(shine)
+	strength = min(1.4, shade.alphaF() / 0.17)
+	amount = (0.08 + 0.2 * (1 - lit) + 0.06 * k) * strength
+	rgb = base + (dark - base) * amount[:, None]
+	line = (np.exp(-((k - 0.1) / 0.1)**2) * lit * 0.6 * shine.alphaF())[:, None]
+	full = np.zeros((h, w, 3), np.float32)
+	full[band] = rgb + (light - rgb) * line
+	return _premultiplied(full, alpha)

@@ -15,9 +15,14 @@ night:
   - 2
   - -6
 background: $background
+vars:
+  view: flat
+  turn: 10
 items:
 - type: group
   name: board
+  view: $view
+  turn: $turn
   shared:
     display:
       valueLabel:
