@@ -140,3 +140,7 @@ The environment overrides the file: `LEVITYDASH_HISTORY=off`, `LEVITYDASH_HISTOR
 ---
 
 [owm](plugins/OpenWeatherMap.md ':include')
+
+---
+
+[json](plugins/JSON.md ':include')

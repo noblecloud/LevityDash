@@ -80,10 +80,10 @@ def test_the_default_source_is_adsb_fi():
 def test_a_capped_feed_waits_for_its_own_reset():
 	from LevityDash.lib.plugins.web.http import HttpError
 	plugin = Aircraft()
-	assert plugin._retryWait(HttpError('429', 429, {'x-ratelimit-reset': '24631'})) == 24631
-	assert plugin._retryWait(HttpError('429', 429, {'Retry-After': '2'})) == plugin.interval  # never sooner than usual
-	plugin._failures = 5
-	assert plugin._retryWait(ValueError('no headers')) == plugin.interval, 'a feed that is down is asked at the usual pace'
+	assert plugin._poll.retryWait(HttpError('429', 429, {'x-ratelimit-reset': '24631'})) == 24631
+	assert plugin._poll.retryWait(HttpError('429', 429, {'Retry-After': '2'})) == plugin.interval  # never sooner than usual
+	plugin._poll.failures = 5
+	assert plugin._poll.retryWait(ValueError('no headers')) == plugin.interval, 'a feed that is down is asked at the usual pace'
 
 
 def _traffic(distance, bearing, heading, speed):

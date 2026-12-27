@@ -25,12 +25,14 @@ import inspect
 import math
 import os
 import time
+import tomllib
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 from difflib import get_close_matches
 from functools import cached_property
-from typing import Any, Awaitable, ClassVar, Dict, Mapping, Optional, Tuple
+from pathlib import Path
+from typing import Any, Awaitable, Callable, ClassVar, Coroutine, Dict, List, Mapping, Optional, Tuple
 
 import unitcorn as wu
 
@@ -45,9 +47,10 @@ from LevityDash.lib.plugins.schema.builder import buildSchema
 from LevityDash.lib.plugins.shapes import shapeOf
 from LevityDash.lib.plugins.utils import unitDict
 from LevityDash.lib.plugins.web.http import Http, HttpError, redactUrl
+from LevityDash.lib.plugins.web.pick import Missing, parsePath, pick
 from LevityDash.lib.utils import LOCAL_TIMEZONE
 
-__all__ = ['API_VERSION', 'Key', 'SourcePlugin', 'PollingPlugin', 'Http', 'HttpError', 'redactUrl']
+__all__ = ['API_VERSION', 'Key', 'SourcePlugin', 'PollingPlugin', 'Http', 'HttpError', 'redactUrl', 'Missing', 'parsePath', 'pick']
 
 #: Plain words for the three things that have no unit.
 UNIT_WORDS = {'text': 'str', 'number': 'int', 'time': 'epoch'}
@@ -179,6 +182,88 @@ def _asBool(value: Any) -> bool:
 	raise NoReading
 
 
+class Poll:
+	"""One question asked again and again: when to ask next, how long to wait after a failure, and what the log hears of it.
+
+	A plugin gets one from `SourcePlugin.every`.
+	"""
+
+	def __init__(self, plugin: 'SourcePlugin', fetch: Callable, wait: Callable[[], float], *, name: Optional[str] = None,
+			timeout: Callable[[], float], maxBackoff: Callable[[], float], onFailure: Optional[Callable[[Exception], None]] = None):
+		self.plugin = plugin
+		self.fetch = fetch
+		self.wait = wait
+		self.name = name
+		self.timeout = timeout
+		self.maxBackoff = maxBackoff
+		self.onFailure = onFailure
+		self.failures = 0
+		self._logged: Dict[str, float] = {}
+
+	@property
+	def title(self) -> str:
+		return f'{self.plugin.name}: {self.name}' if self.name else self.plugin.name
+
+	async def forever(self) -> None:
+		while True:
+			await asyncio.sleep(await self.once())
+
+	async def once(self) -> float:
+		"""One fetch, published. Returns the seconds to wait before the next one."""
+		plugin = self.plugin
+		try:
+			values = await self._ask()
+			if values is not None:
+				plugin.publish(values)
+			wait = self.wait()
+		except Exception as e:  # noqa: BLE001 - whatever a fetch raises, the next one still comes
+			wait = self.retryWait(e)
+			self._report(e, wait)
+			if self.onFailure is not None:
+				try:
+					self.onFailure(e)
+				except Exception as further:  # noqa: BLE001
+					plugin.pluginLog.exception(further)
+			return wait
+		plugin.lastContact = datetime.now(timezone.utc)
+		if self.failures:
+			plugin.pluginLog.warning(f'{self.title}: working again after {self.failures} failed tries')
+			self.failures = 0
+			self._logged.clear()
+		return wait
+
+	async def _ask(self) -> Optional[Mapping[str, Any]]:
+		timeout = self.timeout()
+		try:
+			async with asyncio.timeout(timeout):
+				if inspect.iscoroutinefunction(self.fetch):
+					return await self.fetch()
+				answer = await asyncio.get_running_loop().run_in_executor(self.plugin._fetchThreads(), self.fetch)
+				return await answer if inspect.isawaitable(answer) else answer  # a lambda around an `async def`
+		except TimeoutError as e:
+			raise (e if str(e) else TimeoutError(f'no answer in {timeout:g} s')) from None
+
+	def retryWait(self, error: Exception) -> float:
+		"""Twice as long after each failure, up to `maxBackoff`, and never sooner than the source itself asks."""
+		usual = self.wait()
+		wait = min(usual * 2 ** min(self.failures, 16), max(usual, self.maxBackoff()))
+		return max(wait, getattr(error, 'retryAfter', None) or 0.0)
+
+	def _report(self, error: Exception, wait: float) -> None:
+		"""Say a new failure at once and one that repeats every ten minutes."""
+		log, now = self.plugin.pluginLog, time.monotonic()
+		self.failures += 1
+		expected = isinstance(error, (HttpError, OSError))
+		message = f'{error}' if expected and str(error) else f'{type(error).__name__}: {error}'
+		last = self._logged.get(message)
+		if last is None and len(self._logged) < 20:
+			self._logged[message] = now
+			log.error(f'{self.title}: {message}; trying again in {wait:.0f} s', exc_info=None if expected else error)
+		elif now - max(self._logged.values()) > REMIND_EVERY:
+			self._logged[message] = now
+			log.warning(f'{self.title}: still failing ({self.failures} tries in a row): {message}')
+
+
 class SourcePlugin(LifecyclePlugin, prototype=True):
 	"""A plugin that publishes plain `{key: value}`.
 
@@ -198,6 +283,10 @@ class SourcePlugin(LifecyclePlugin, prototype=True):
 	settingsSection: ClassVar[str] = 'settings'
 	#: Off until the person turns it on.
 	enabledByDefault: ClassVar[bool] = False
+	#: Seconds one fetch may take, whatever it is stuck in.
+	timeout: float = 30
+	#: The longest wait between tries while a source is failing. Never shorter than the usual wait.
+	maxBackoff: float = 300
 
 	def __init_subclass__(cls, **kwargs):
 		super().__init_subclass__()
@@ -215,6 +304,10 @@ class SourcePlugin(LifecyclePlugin, prototype=True):
 		self._declared: Dict[str, Key] = dict(self._keys)
 		self.schema = self._schemaSource()
 		self._complained: Dict[str, str] = {}
+		self._tasks: List[asyncio.Task] = []
+		#: What `every` has started.
+		self.polls: List[Poll] = []
+		self._pool: Optional[ThreadPoolExecutor] = None
 		self._scenarioKeys = self._readScenarioKeys()
 		super().__init__()
 
@@ -265,7 +358,7 @@ class SourcePlugin(LifecyclePlugin, prototype=True):
 			if base in self._scenarioKeys:
 				continue
 			if (key := self._declared.get(base)) is None:
-				self._complain(name, 'undeclared', f'{name} is not one of its keys; add it to `keys` or call `declare`')
+				self.complain(name, f'{name} is not one of its keys; add it to `keys` or call `declare`')
 				continue
 			item = CategoryItem(name)
 			if value is None:
@@ -274,7 +367,7 @@ class SourcePlugin(LifecyclePlugin, prototype=True):
 			try:
 				value = _asBool(value) if key.spec['sourceUnit'] == 'bool' else fit(value, shapeOf(key.spec))
 			except NoReading:
-				self._complain(name, repr(value)[:80], f'{name}: {value!r:.80} does not fit {key.unit!r}, so there is no reading')
+				self.complain(name, f'{name}: {value!r:.80} does not fit {key.unit!r}, so there is no reading')
 				none.append(item)
 				continue
 			self._complained.pop(name, None)
@@ -284,9 +377,10 @@ class SourcePlugin(LifecyclePlugin, prototype=True):
 		if none:
 			self.realtime.clearValues(*none, timestamp=at)
 
-	def _complain(self, name: str, what: str, message: str) -> None:
-		if self._complained.get(name) != what:
-			self._complained[name] = what
+	def complain(self, about: str, message: str) -> None:
+		"""Log `message` as a warning, once: it is said again only after `about` (a key) has had a good value or another message."""
+		if self._complained.get(about) != message:
+			self._complained[about] = message
 			self.pluginLog.warning(f'{self.name}: {message}')
 
 	# -- settings ------------------------------------------------------------
@@ -304,7 +398,7 @@ class SourcePlugin(LifecyclePlugin, prototype=True):
 		if raw.startswith('env:'):
 			variable = raw[4:].strip()
 			if (raw := os.environ.get(variable)) is None:
-				self._complain(f'setting {name}', variable, f'setting {name!r} asks for the environment variable {variable}, which is not set')
+				self.complain(f'setting {name}', f'setting {name!r} asks for the environment variable {variable}, which is not set')
 				return default
 		try:
 			if isinstance(default, bool):
@@ -315,11 +409,68 @@ class SourcePlugin(LifecyclePlugin, prototype=True):
 			if isinstance(default, float):
 				return float(raw)
 		except ValueError:
-			self._complain(f'setting {name}', raw[:80], f'setting {name!r} should be like {default!r}; using that')
+			self.complain(f'setting {name}', f'setting {name!r} should be like {default!r}; using that')
 			return default
 		if isinstance(default, (list, tuple)):
 			return [part.strip() for part in raw.split(',') if part.strip()]
 		return raw
+
+	def settingsTable(self, section: str) -> Dict[str, Any]:
+		"""A whole section of the config file as TOML has it, tables inside tables included, `{}` when it is not there.
+
+		For a plugin that takes a list of things to watch, `[sources.router]`, `[sources.nas]`. Text that starts with `env:`
+		is read from the environment, as in `setting`; one that is not set is logged and left out.
+		"""
+		path = getattr(self.config, 'path', None)
+		path = Path(getattr(path, 'path', path)) if path is not None else None
+		if path is None or not path.is_file() or path.suffix != '.toml':
+			return {}
+		with path.open('rb') as file:
+			table = tomllib.load(file).get(section, {})
+		if not isinstance(table, dict):
+			raise ValueError(f'{path.name}: {section} must be a [{section}] section')
+		return self._fromEnvironment(table, section)
+
+	def _fromEnvironment(self, value: Any, where: str) -> Any:
+		if isinstance(value, dict):
+			read = {name: self._fromEnvironment(sub, f'{where}.{name}') for name, sub in value.items()}
+			return {name: sub for name, sub in read.items() if sub is not None}
+		if isinstance(value, list):
+			return [sub for sub in (self._fromEnvironment(part, where) for part in value) if sub is not None]
+		if isinstance(value, str) and value.startswith('env:'):
+			variable = value[4:].strip()
+			if (found := os.environ.get(variable)) is None:
+				self.complain(f'setting {where}', f'{where} asks for the environment variable {variable}, which is not set')
+			return found
+		return value
+
+	# -- asking on a timer -----------------------------------------------------
+
+	def every(self, seconds: float, fetch: Callable, name: Optional[str] = None) -> Poll:
+		"""Call `fetch` now and every `seconds` until the plugin stops, publishing the `{key: value}` it returns.
+
+		Call it in `onStart`, once for each thing to ask; `name` says in the log which one failed. Each has its own retries,
+		so one that is down does not hold up the others. A plugin with one thing to ask is a `PollingPlugin` instead.
+		"""
+		poll = Poll(self, fetch, lambda: float(seconds), name=name, timeout=lambda: self.timeout, maxBackoff=lambda: self.maxBackoff)
+		self.polls.append(poll)
+		self._keepRunning(poll.forever())
+		return poll
+
+	@property
+	def refreshPeriod(self) -> Optional[timedelta]:
+		"""How often something is heard at least: what the watchdog measures silence against."""
+		return timedelta(seconds=min(poll.wait() for poll in self.polls)) if self.polls else None
+
+	def _keepRunning(self, work: Coroutine) -> None:
+		self._tasks.append(asyncio.ensure_future(work))
+
+	def _fetchThreads(self) -> ThreadPoolExecutor:
+		"""Threads of its own for a `fetch` that blocks: one stuck in name resolution, which a socket timeout does not
+		cover, must not hold the loop or the threads others share."""
+		if self._pool is None:
+			self._pool = ThreadPoolExecutor(max_workers=4, thread_name_prefix=f'{self.name}-fetch')
+		return self._pool
 
 	# -- what a source needs ---------------------------------------------------
 
@@ -334,6 +485,12 @@ class SourcePlugin(LifecyclePlugin, prototype=True):
 		return float(userConfig.lat), float(userConfig.lon)
 
 	async def _tearDown(self) -> None:
+		tasks, self._tasks, self.polls = self._tasks, [], []
+		for task in tasks:
+			task.cancel()
+		pool, self._pool = self._pool, None  # a restart makes a new one
+		if pool is not None:
+			pool.shutdown(wait=False, cancel_futures=True)
 		try:
 			await super()._tearDown()
 		finally:
@@ -352,20 +509,14 @@ class PollingPlugin(SourcePlugin, prototype=True):
 	interval: float = 60
 	#: The shortest `interval` a config may ask for.
 	minInterval: ClassVar[float] = 1
-	#: Seconds one fetch may take, whatever it is stuck in.
-	timeout: float = 30
-	#: The longest wait between tries while the source is failing. Never shorter than the usual wait.
-	maxBackoff: float = 300
 	#: Nothing is fetched until the main config has a location.
 	requiresLocation: ClassVar[bool] = False
 
 	def __init__(self):
 		super().__init__()
-		self._pollTask: Optional[asyncio.Task] = None
-		self._pool: Optional[ThreadPoolExecutor] = None
-		self._failures = 0
-		self._failureLogged: Dict[str, float] = {}
 		self._waitingForLocation = False
+		self._poll = Poll(self, self.fetch, lambda: self.nextWait(), timeout=lambda: self.timeout,
+			maxBackoff=lambda: self.maxBackoff, onFailure=lambda e: self.onFailure(e))
 
 	def fetch(self) -> Mapping[str, Any] | None | Awaitable[Mapping[str, Any] | None]:
 		"""Ask the source, and return `{key: value}` (or None when it has published by itself).
@@ -395,18 +546,9 @@ class PollingPlugin(SourcePlugin, prototype=True):
 
 	async def _bringUp(self) -> None:
 		await super()._bringUp()
-		self._pollTask = asyncio.ensure_future(self._poll())
+		self._keepRunning(self._pollForever())
 
-	async def _tearDown(self) -> None:
-		if (task := self._pollTask) is not None:
-			self._pollTask = None
-			task.cancel()
-		pool, self._pool = self._pool, None  # a restart makes a new one
-		if pool is not None:
-			pool.shutdown(wait=False, cancel_futures=True)
-		await super()._tearDown()
-
-	async def _poll(self) -> None:
+	async def _pollForever(self) -> None:
 		while True:
 			await asyncio.sleep(await self.poll())
 
@@ -418,56 +560,4 @@ class PollingPlugin(SourcePlugin, prototype=True):
 				self.pluginLog.error(f'{self.name}: not fetching, the location is unknown. Set latitude, longitude and timezone under [Location] in the config.')
 			return self.nextWait()
 		self._waitingForLocation = False
-		try:
-			values = await self._fetchOnce()
-			if values is not None:
-				self.publish(values)
-			wait = self.nextWait()
-		except Exception as e:  # noqa: BLE001 - whatever a fetch raises, the next one still comes
-			wait = self._retryWait(e)
-			self._reportFailure(e, wait)
-			try:
-				self.onFailure(e)
-			except Exception as further:  # noqa: BLE001
-				self.pluginLog.exception(further)
-			return wait
-		self.lastContact = datetime.now(timezone.utc)
-		if self._failures:
-			self.pluginLog.warning(f'{self.name}: working again after {self._failures} failed tries')
-			self._failures = 0
-			self._failureLogged.clear()
-		return wait
-
-	async def _fetchOnce(self) -> Optional[Mapping[str, Any]]:
-		if inspect.iscoroutinefunction(self.fetch):
-			answer = self.fetch()
-		else:
-			# Threads of its own: one stuck in name resolution, which a socket timeout does not cover, must not hold the
-			# loop or the threads others share.
-			if self._pool is None:
-				self._pool = ThreadPoolExecutor(max_workers=4, thread_name_prefix=f'{self.name}-fetch')
-			answer = asyncio.get_running_loop().run_in_executor(self._pool, self.fetch)
-		try:
-			return await asyncio.wait_for(answer, self.timeout)
-		except asyncio.TimeoutError:
-			raise TimeoutError(f'no answer in {self.timeout:g} s') from None
-
-	def _retryWait(self, error: Exception) -> float:
-		"""Twice as long after each failure, up to `maxBackoff`, and never sooner than the source itself asks."""
-		usual = self.nextWait()
-		wait = min(usual * 2 ** min(self._failures, 16), max(usual, self.maxBackoff))
-		return max(wait, getattr(error, 'retryAfter', None) or 0.0)
-
-	def _reportFailure(self, error: Exception, wait: float) -> None:
-		"""Say a new failure at once and one that repeats every ten minutes."""
-		now = time.monotonic()
-		self._failures += 1
-		expected = isinstance(error, (HttpError, OSError))
-		message = f'{error}' if expected and str(error) else f'{type(error).__name__}: {error}'
-		last = self._failureLogged.get(message)
-		if last is None and len(self._failureLogged) < 20:
-			self._failureLogged[message] = now
-			self.pluginLog.error(f'{self.name}: {message}; trying again in {wait:.0f} s', exc_info=None if expected else error)
-		elif now - max(self._failureLogged.values()) > REMIND_EVERY:
-			self._failureLogged[message] = now
-			self.pluginLog.warning(f'{self.name}: still failing ({self._failures} tries in a row): {message}')
+		return await self._poll.once()
