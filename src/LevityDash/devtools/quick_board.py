@@ -991,8 +991,8 @@ def main() -> int:
 			os._exit(3)
 		sys.excepthook = strict
 	window = app.main_window
-	from LevityDash.devtools import _memlog
-	_memKeep = _memlog.install(window)
+	from LevityDash.lib.ui.frontends.PySide import memlog
+	_memKeep = memlog.install(window)
 	STARTUP['boot_s'] = round(time.perf_counter() - STARTED, 1)   # the process start to a dashboard built, plugins started and 4 s settled
 	STARTUP['texts_after_boot'] = _textCounts(window.view.scene())
 	from LevityDash.lib.ui.frontends.PySide.canvas import quickboard

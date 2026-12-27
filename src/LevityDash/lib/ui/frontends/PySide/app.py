@@ -768,6 +768,8 @@ class LevitySceneView(QGraphicsView):
 		self.memWatch = memwatch.install(self)
 		from LevityDash.lib.ui.frontends.PySide import memtrim
 		self.memTrim = memtrim.install(self)
+		from LevityDash.lib.ui.frontends.PySide import memlog
+		self.memLog = memlog.install(self)
 		from LevityDash.lib.ui.frontends.PySide import sampler
 		self.sampler = sampler.install()
 		from LevityDash.lib.ui.frontends.PySide import stalls
