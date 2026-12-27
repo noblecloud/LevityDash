@@ -390,15 +390,46 @@ def _phase(app, seconds, frames, label):
 	stalls, stop = [], threading.Event()
 	main_id = threading.main_thread().ident
 
+	try:
+		import psutil
+		me = psutil.Process()
+	except Exception:  # noqa: BLE001
+		psutil = me = None
+
+	def mainCpu():
+		"""The GUI thread's own CPU seconds (user + system), read from beside it: a long gap with the CPU rising is work, with it flat the thread is waiting."""
+		if me is None:
+			return None
+		try:
+			threads = me.threads()
+			native = threading.main_thread().native_id
+			pick = next((t for t in threads if t.id == native), threads[0] if sys.platform == 'darwin' and threads else None)
+			return (pick.user_time + pick.system_time) if pick else None
+		except Exception:  # noqa: BLE001
+			return None
+
+	def where(frame):
+		return ' < '.join(f'{f.filename.split("PySide/")[-1].split("LevityDash/")[-1].split("/")[-1]}:{f.lineno} {f.name}' for f in reversed(traceback.extract_stack(frame)[-7:])) if frame else '?'
+
 	def watch():
-		seen = None
-		while not stop.wait(0.05):
-			behind = time.perf_counter() - last[0]
-			if behind > (0.05 if MOVING() else 0.25) and seen != last[0] and len(stalls) < 14:
-				seen = last[0]
-				frame = sys._current_frames().get(main_id)
-				stalls.append({'at_s': round(time.perf_counter() - wall0, 1), 'late_ms': round(behind * 1000), 'moving': bool(MOVING()),
-					'stack': [f'{f.filename.split("PySide/")[-1].split("LevityDash/")[-1]}:{f.lineno} {f.name}' for f in traceback.extract_stack(frame)[-9:]] if frame else []})
+		"""Wakes every 5 ms; when the GUI thread's own tick is 35 ms late (moving) it samples the GUI thread's Python stack every 5 ms until the tick
+		returns, and reads its CPU time at both ends. Each stall keeps its length, how much of it the thread spent on the CPU (busy) and
+		the stacks it was seen in (a bare `pump` is a native callback or waiting for the next event)."""
+		limit = 0.035
+		while not stop.wait(0.005):
+			if time.perf_counter() - last[0] <= (limit if MOVING() else 0.25) or len(stalls) >= 40:
+				continue
+			begun, beat, cpu0_ = time.perf_counter(), last[0], mainCpu()
+			seen = {}
+			while last[0] == beat and not stop.is_set():
+				key = where(sys._current_frames().get(main_id))
+				seen[key] = seen.get(key, 0) + 1
+				time.sleep(0.005)
+			now_ = time.perf_counter()
+			cpu1_ = mainCpu()
+			stalls.append({'at_s': round(begun - wall0, 1), 'late_ms': round((now_ - beat) * 1000), 'moving': bool(MOVING()),
+				'busy_ms': round((cpu1_ - cpu0_) * 1000) if cpu0_ is not None and cpu1_ is not None else None,
+				'stacks': sorted(seen.items(), key=lambda kv: -kv[1])[:4]})
 	threading.Thread(target=watch, daemon=True).start()
 	if frames is not None:
 		frames[0] = 0
