@@ -30,3 +30,5 @@ Task 43 (tides and water: NOAA CO-OPS, NDBC buoys, USGS gauges) added 12-27 by t
 Tasks 44 (power grid: EIA, PJM, carbon intensity, tariff) and 45 (home energy: solar, battery, whole-home meters) added 12-27 by the "Find new plugin sources" thread.
 
 Task 46 (space weather and sky events: Kp/aurora, ISS passes, planets, meteors, eclipses; NASA feeds last) added 12-27 by the "Find new plugin sources" thread.
+
+Tasks 47 (ship activity: AIS), 48 (lightning with positions), 49 (UFO sightings layer), 50 (hazard point feeds: quakes, fires, natural events) added 12-27 for Neal's multi-source map, by the "Find new plugin sources" thread. The map item is designed in the "Build a map item with pins" thread; agree the point contract with it first.
