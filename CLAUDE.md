@@ -20,7 +20,10 @@ src/
     lib/plugins/builtin/       OpenMeteo, PirateWeather, WeatherFlow, Govee (BLE),
                                OpenWeatherMap (experimental), Astronomy (sun hour and remaining, no network),
                                Host (psutil vitals + top processes; off until Host.toml enables it),
-                               Aircraft (ADS-B aircraft near you from adsb.fi; off until Aircraft.toml enables it)
+                               Aircraft (ADS-B aircraft near you from adsb.fi; off until Aircraft.toml enables it),
+                               JSON (any JSON address becomes keys, from JSON.toml)
+    lib/plugins/api.py         what a plugin is written with: Key, SourcePlugin, PollingPlugin
+    lib/addons.py              the plugins folder: manifests, on or off, presets and themes they bring
     lib/wire/                  backend/frontend split wire protocol — codec, messages,
                                server/client transport, RemoteBackend/RemoteFrontend,
                                RemoteConnection, RemoteContainer stand-ins, LoopbackBridge
@@ -220,6 +223,15 @@ box — push both when they move together.
 `poetry` isn't on `PATH` for non-interactive SSH there; use `.venv/bin/python -m
 pytest` (or `.venv/bin/LevityDash`). Two size-group tests currently fail on that
 box and pass on ARM — see [docs/tasks/lambda-sizegroup-test-failures.md](docs/tasks/lambda-sizegroup-test-failures.md).
+
+## Plugins and add-ons
+
+- **Words**: a *plugin* brings data in, an *extension* adds an ability (items, effects, displays; the manifest can name one, no code is loaded yet), a *pack* is looks with no code, an *add-on* is any of them. "Integration" is not used.
+- **Writing one**: `docs/plugins/authoring.md`, `templates/plugin/folder-watch`, `devtools/check_addon.py FOLDER` (runs it in a throwaway config and lists its keys and values). New sources extend `SourcePlugin` or `PollingPlugin` from `lib/plugins/api.py` and import nothing else from LevityDash. `api.py` is a promise to code outside this repo: changing what it does means raising `API_VERSION`.
+- **Finding and loading**: `lib/addons.py` (Qt-free) reads `plugins/<id>/plugin.toml` and the settings before anything is imported; `lib/plugins/__init__.py` runs the code (module name `levitydash_addon_<id>`, no `sys.path`). Code is off until `[plugin] enabled = true`, a pack is on unless false. Built-ins have `builtin/<Name>.plugin.toml` and are always imported and built, on or off, because boards read titles and units from their schemas; `enabled` only decides whether they start. A remote frontend uses an add-on's presets, themes and icons and never imports its code.
+- **No reading**: publishing `None` clears a key. The value becomes `NoValue`, subscribers get `None`, displays show a dash or hide the needle, fill or marker, and `when:` is not met. A value that does not fit its unit counts as `None` with one log line. Never publish 0 or a word instead.
+- **Percent**: publish 45.8 for 45.8 %, or `Key('%', fraction=True)` for 0.458.
+- **`JSON` plugin** (`builtin/JSON.py`, `docs/config/plugins/JSON.md`): any JSON address becomes keys from `JSON.toml` alone. Paths are `web/pick.py`. Look here before writing a plugin for a simple REST source.
 
 ## Test board and real-week mock data
 

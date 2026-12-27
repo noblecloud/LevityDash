@@ -79,12 +79,16 @@ See the [documentation site](https://levitydash.app) for configuration, plugin s
 - Sockets (UDP, websocket, socket.io)
 - BLE Advertisements
 
+Adding a source of your own: [Write a plugin](docs/plugins/authoring.md).
+
 ### Builtin Plugins
 
 - [Open-Meteo](https://open-meteo.com) [REST]
 - [PirateWeather](https://pirateweather.net) [REST]
 - [WeatherFlow Tempest](https://tempestwx.com) [REST, UDP, Websocket]
 - Govee BLE Thermometers/Hygrometers [[GVH5102](https://www.amazon.com/Govee-Hygrometer-Thermometer-Temperature-Notification/dp/B087313N8F?th=1)]
+- Any web address that answers in JSON, set up from its config with no code
+- Aircraft near you, the sun and moon, and the computer it runs on
 - [OpenWeatherMap](https://openweathermap.org) [REST, current conditions only — the free tier doesn't include forecast data]
 
 ## Frontend

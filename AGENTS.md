@@ -66,7 +66,10 @@ src/
                                see "Schema engine" below, or docs/reviews/schema-pipeline.md
     lib/plugins/builtin/       OpenMeteo, PirateWeather, WeatherFlow, Govee (BLE),
                                OpenWeatherMap, Host (psutil vitals + top
-                               processes; off until Host.toml enables it)
+                               processes; off until Host.toml enables it), JSON
+                               (any JSON address becomes keys, from JSON.toml)
+    lib/plugins/api.py         what a plugin is written with
+    lib/addons.py              the plugins folder: manifests, on or off
     lib/wire/                  backend/frontend split wire protocol — see "Wire
                                protocol" below
     lib/ui/frontends/PySide/   the Qt frontend (app.py, Modules/Displays/…)
@@ -88,6 +91,15 @@ Dependency direction is strict: `qolkit ← statekit ← LevityDash`. Never impo
 
 - `docs/` — docsify docs site; `docs/tasks/` = agent task briefs (see above); `docs/reviews/` = deep-dive investigations; `docs/roadmap.md` = direction (the Sphinx skeleton under `docs/source/` is vestigial)
 - `build-to-app/` — PyInstaller build script + per-platform specs
+
+## Plugins and add-ons
+
+- **Words**: a *plugin* brings data in, an *extension* adds an ability (items, effects, displays; the manifest can name one, no code is loaded yet), a *pack* is looks with no code, an *add-on* is any of them. "Integration" is not used.
+- **Writing one**: `docs/plugins/authoring.md`, `templates/plugin/folder-watch`, `devtools/check_addon.py FOLDER` (runs it in a throwaway config and lists its keys and values). New sources extend `SourcePlugin` or `PollingPlugin` from `lib/plugins/api.py` and import nothing else from LevityDash. `api.py` is a promise to code outside this repo: changing what it does means raising `API_VERSION`.
+- **Finding and loading**: `lib/addons.py` (Qt-free) reads `plugins/<id>/plugin.toml` and the settings before anything is imported; `lib/plugins/__init__.py` runs the code (module name `levitydash_addon_<id>`, no `sys.path`). Code is off until `[plugin] enabled = true`, a pack is on unless false. Built-ins have `builtin/<Name>.plugin.toml` and are always imported and built, on or off, because boards read titles and units from their schemas; `enabled` only decides whether they start. A remote frontend uses an add-on's presets, themes and icons and never imports its code.
+- **No reading**: publishing `None` clears a key. The value becomes `NoValue`, subscribers get `None`, displays show a dash or hide the needle, fill or marker, and `when:` is not met. A value that does not fit its unit counts as `None` with one log line. Never publish 0 or a word instead.
+- **Percent**: publish 45.8 for 45.8 %, or `Key('%', fraction=True)` for 0.458.
+- **`JSON` plugin** (`builtin/JSON.py`, `docs/config/plugins/JSON.md`): any JSON address becomes keys from `JSON.toml` alone. Paths are `web/pick.py`. Look here before writing a plugin for a simple REST source.
 
 ## Schema engine (one subsystem, not the whole repo)
 

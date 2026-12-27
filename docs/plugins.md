@@ -32,15 +32,29 @@ https://openweathermap.org/
 
 Uses the free Current Weather Data endpoint (`data/2.5/weather`) — current conditions only, no hourly/daily forecast. OpenWeatherMap's One Call API (which does include forecasts) requires a separate paid subscription and isn't supported. Requires a free API key.
 
-## Build Your Own  <!-- {docsify-ignore} -->
+### Astronomy  <!-- {docsify-ignore} -->
 
-The plugin system was designed to be extensible, so you can build your own plugins. Most of the time it is as simple as extending the base plugin class type [Rest, BLE, Socket, etc.] and specifying urls, parameters and data schema
-for the automatic parser.
+The sun and the moon, worked out from the clock and your location. No network.
 
-To install a plugin, place the plugin in the `plugins` directory of your config folder.
+### Aircraft  <!-- {docsify-ignore} -->
 
-### Plugin Data Sources  <!-- {docsify-ignore} -->
+Planes near you, from adsb.fi, adsb.lol, airplanes.live or a receiver of your own.
 
-- REST API Pull
-- Sockets (UDP, websocket, socket.io)
-- BLE Advertisements
+### Host  <!-- {docsify-ignore} -->
+
+The computer LevityDash runs on: processor, memory, disk, network, temperature and the busiest programs.
+
+### JSON  <!-- {docsify-ignore} -->
+
+Any web address that answers in JSON. You say in its settings which part is which key, with no code: [how](config/plugins.md).
+
+## Add your own  <!-- {docsify-ignore} -->
+
+An **add-on** is anything you install. A **plugin** talks to something and brings data in. A **pack** is themes, dashboards, presets and icons with no code. An **extension** gives LevityDash a new ability (items, effects, displays); extensions can be described but not loaded yet.
+
+Every add-on is a folder with a `plugin.toml` in it. Put it in `plugins/` in your config folder and turn it on under **Plugins, My add-ons**. A pack is on at once, since it has no code.
+
+> [!WARNING]
+> A plugin is code that runs with your rights. There is no sandbox. Turn on only what you have read or trust.
+
+[Write a plugin](plugins/authoring.md) goes from an empty folder to a key on a board.
