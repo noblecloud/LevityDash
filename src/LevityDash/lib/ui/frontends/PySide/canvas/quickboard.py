@@ -1087,7 +1087,7 @@ class QuickBoard(QuickGlassLayer):
 		scene = self.view.scene()
 		for item in list(self.__dict__.get('_boundItems', {}).values()):
 			old = bounds.get(id(item))
-			if old is None:   # (also every item that paints nothing: `_remember` leaves those out)
+			if old is None or not old.intersects(rect):   # (None: also every item that paints nothing, which `_remember` leaves out.) Where it was painted comes first: it is a stored rectangle, and `sceneBoundingRect()` runs the item's Python `boundingRect`, which for every held item on every change was 50 ms stalls on lev. A moved item's old place is among the reported changes too.
 				continue
 			try:
 				if not shiboken6.isValid(item) or item.scene() is not scene or not item.sceneBoundingRect().intersects(rect):
