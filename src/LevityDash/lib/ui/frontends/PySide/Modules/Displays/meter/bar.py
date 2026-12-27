@@ -225,7 +225,12 @@ class Bar(GlowMixin, Meter):
 	def _redraw(self):
 		canvas = self._canvas
 		if canvas is not None:
-			canvas.prepareGeometryChange()
+			try:
+				canvas.prepareGeometryChange()
+			except NotImplementedError:
+				# PySide could not find the canvas's `boundingRect` override ("pure virtual method not implemented"), seen once on lev at start-up and
+				# not reproduced: the bar then repaints without the geometry notice rather than losing its item
+				log.debug('bar canvas: boundingRect override not found', exc_info=True)
 			canvas.update()
 
 	def releaseSources(self):

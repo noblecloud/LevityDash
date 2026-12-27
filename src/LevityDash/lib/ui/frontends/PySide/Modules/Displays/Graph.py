@@ -314,10 +314,13 @@ class GraphItemData(Stateful, tag=...):
 	def waitForLoadComplete(self):
 		if not len(self.__pendingActions):
 			return
-		for action in self.__pendingActions:
+		# Each action may queue itself again (`setContainer` does while the view is not Ready): run a copy, or the list grows as it is walked and the
+		# load never ends (lev, 12-27: the GUI thread spent 8 minutes here after an item failed to load and the view never became Ready).
+		actions, self.__pendingActions = list(self.__pendingActions), []
+		for action in actions:
 			action()
-
-		self.__pendingActions.clear()
+		if self.__pendingActions:
+			return   # something queued itself again (not Ready yet): stay connected for the next `loadingFinished`
 		try:
 			self.figure.scene().view.loadingFinished.disconnect(self.waitForLoadComplete)
 		except Exception:

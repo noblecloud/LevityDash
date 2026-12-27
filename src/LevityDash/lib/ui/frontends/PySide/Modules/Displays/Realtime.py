@@ -279,7 +279,10 @@ class Realtime(Panel, tag='realtime'):
 		yield from super().__rich_repr__()
 
 	def __str__(self):
-		return f'Realtime.{self.display.displayType.name}: {self.key.name}'
+		try:
+			return f'Realtime.{self.display.displayType.name}: {self.key.name}'
+		except Exception:  # noqa: BLE001 - a log line must not break a load: `display` is still the unset class while the item is being built
+			return f'Realtime: {getattr(getattr(self, "key", None), "name", "?")}'
 
 	def hideTitle(self):
 		self.splitter.hideTitle()
