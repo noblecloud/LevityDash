@@ -140,6 +140,25 @@ for n in range(1, 6):
 	values[f'events.{n}.start'] = event['start'] if event else None
 ```
 
+### Places on a map
+
+Lightning strikes, ships, sightings: things with a place are published as points, under one key.
+
+```python
+keys = {'ships.points': Points('Ships', keep=900)}
+
+self.publishPoints('ships.points', [
+	{'id': '244660000', 'lat': 52.4, 'lon': 4.9, 'heading': 80, 'speed': 6.2, 'label': 'Tern', 'extra': {'kind': 'cargo'}},
+])
+```
+
+A point needs `lat` and `lon`. It may have `time` (seconds since 1970 or a `datetime`, now when left out), `id`, `heading` (degrees), `speed` (m/s), `altitude` and `radius` (metres), `label`, `weight` and `extra`, a flat dict of your own.
+
+- **With an `id`** it is a thing that moves: the new point replaces the old one, and `gone=['244660000']` takes it away.
+- **Without** it is something that happened, and is always added. A feed that repeats old events in each answer needs ids, or every event is added again.
+
+A point leaves by itself `keep` seconds after its `time`, and `limit` (500) drops the oldest. Events are kept in the saved history and come back after a restart; for points with an id, ask for that with `history=True`.
+
 ## No reading
 
 Publish `None` when the source has no reading now: the sensor is away, the printer is off. The board shows an empty value, and a `when:` on the key is not met. **Never publish 0 or a word in its place**: 0 °C is a temperature.

@@ -104,6 +104,10 @@ def main() -> int:
 	from LevityDash.lib.plugins.computed import computedEngine
 	bridge.attach_computed(computedEngine())
 	server.on_disconnect = bridge.handle_disconnect
+	# Points for maps (lib/points.py) are not values of a key: they go out as they come, and whole to who connects.
+	from LevityDash.lib.points import store as pointStore
+	pointStore.listen(lambda message: asyncio.run_coroutine_threadsafe(server.broadcast(message), server_loop))
+	server.snapshot = pointStore.messages
 	# set post-construction rather than passed to WireServer(...) above: the
 	# server starts (and its thread begins reading connections) before a
 	# RemoteBackend exists to answer requests. No race - a frontend can't

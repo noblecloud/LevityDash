@@ -12,6 +12,7 @@ from typing import Callable, Dict, Optional
 
 from LevityDash.lib.log import LevityPluginLog
 from LevityDash.lib.plugins.categories import CategoryItem
+from LevityDash.lib.points import store as pointStore
 from LevityDash.lib.wire.containers import RemoteContainer, RemoteSource
 from LevityDash.lib.wire.messages import PluginState, apply_container_update, parse_heartbeat, parse_plugin_status, parse_update_message
 
@@ -56,6 +57,9 @@ class RemoteFrontend:
 			case 'heartbeat':
 				if self._on_heartbeat is not None:
 					self._on_heartbeat(*parse_heartbeat(message))
+				return
+			case 'points':
+				pointStore.apply(message)
 				return
 			case _:
 				return

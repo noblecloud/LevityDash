@@ -214,7 +214,14 @@ def checkKeys(plugin, manifest, report: Report, ran: bool) -> None:
 			report.bad(f'{name} is not in the manifest\'s keys ({", ".join(manifest.keys)})')
 		if key is not None and not key.title:
 			report.note(f'{name} has no title, so a board shows the last word of its name')
-	if not declared and not values:
+	from LevityDash.lib.points import openPoints
+	for name, kind in sorted(getattr(plugin, '_points', {}).items()):
+		places = len(openPoints(f'{plugin.name}:{name}').points)
+		have += bool(places)
+		print(f'  {name:<36} {"points":<10} {kind.title:<24} {places if ran else ""}')
+		if manifest.keys and not any(fnmatch(name, pattern) for pattern in manifest.keys):
+			report.bad(f'{name} is not in the manifest\'s keys ({", ".join(manifest.keys)})')
+	if not declared and not values and not getattr(plugin, '_points', {}):
 		report.bad('it declares no keys')
 	elif ran and not have:
 		report.bad('no key had a value; give it longer with --seconds, or see what it logged')

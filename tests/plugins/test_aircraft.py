@@ -298,3 +298,12 @@ def test_the_facing_setting_is_the_aircraft_section_and_unset_is_none(monkeypatc
 	assert plugin.facing is None
 	monkeypatch.setattr(plugin, '_get', lambda name, default: '180', raising=False)
 	assert plugin.facing == '180'
+
+
+def test_aircraft_are_points_for_a_map_too():
+	from LevityDash.lib.plugins.builtin.Aircraft import mapPoints
+	from LevityDash.lib.points import cleanPoint
+	rows = parseAircraft({'ac': [{'hex': 'abc123', 'flight': 'TEST1', 'lat': 0.1, 'lon': 0.1, 'alt_baro': 1000, 'gs': 100, 'track': 90, 't': 'A320'}]}, 0, 0, 50)
+	point = cleanPoint(mapPoints(rows)[0], now=5)
+	assert point == {'lat': 0.1, 'lon': 0.1, 'time': 5, 'id': 'abc123', 'label': 'TEST1', 'heading': 90.0, 'speed': 51.4, 'altitude': 305.0,
+		'extra': {'type': 'A320', 'registration': '', 'military': False}}

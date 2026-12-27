@@ -14,6 +14,7 @@
 	__plugin__ = Power
 
 - `Key` says what a key holds: its unit and its title.
+- `Points` is a key that holds places on a map, published with `publishPoints`.
 - `SourcePlugin` publishes plain `{key: value}`. Use it when the source speaks up by itself (a socket, a broker).
 - `PollingPlugin` asks on a timer. It has the waiting, the time limit, the retries and the log lines.
 
@@ -32,13 +33,14 @@ from datetime import datetime, timedelta, timezone
 from difflib import get_close_matches
 from functools import cached_property
 from pathlib import Path
-from typing import Any, Awaitable, Callable, ClassVar, Coroutine, Dict, List, Mapping, Optional, Tuple
+from typing import Any, Awaitable, Callable, ClassVar, Coroutine, Dict, Iterable, List, Mapping, Optional, Tuple
 
 import unitcorn as wu
 
 from LevityDash.lib.addons import API_VERSION
 from LevityDash.lib.config import userConfig
 from LevityDash.lib.configfile import dumpToml
+from LevityDash.lib.plugins import history
 from LevityDash.lib.plugins.categories import CategoryItem, PERCENT_UNITS
 from LevityDash.lib.plugins.lifecycle import LifecyclePlugin
 from LevityDash.lib.plugins.observation import TimeSeriesItem
@@ -48,9 +50,10 @@ from LevityDash.lib.plugins.shapes import shapeOf
 from LevityDash.lib.plugins.utils import unitDict
 from LevityDash.lib.plugins.web.http import Http, HttpError, redactUrl
 from LevityDash.lib.plugins.web.pick import Missing, parsePath, pick
+from LevityDash.lib.points import Points, cleanPoint, store as pointStore
 from LevityDash.lib.utils import LOCAL_TIMEZONE
 
-__all__ = ['API_VERSION', 'Key', 'SourcePlugin', 'PollingPlugin', 'Http', 'HttpError', 'redactUrl', 'Missing', 'parsePath', 'pick']
+__all__ = ['API_VERSION', 'Key', 'SourcePlugin', 'PollingPlugin', 'Http', 'HttpError', 'redactUrl', 'Missing', 'parsePath', 'pick', 'Points']
 
 #: Plain words for the three things that have no unit.
 UNIT_WORDS = {'text': 'str', 'number': 'int', 'time': 'epoch'}
@@ -274,9 +277,11 @@ class SourcePlugin(LifecyclePlugin, prototype=True):
 	#: What the class line may leave out: a source has live values, and no hourly or daily series of its own.
 	_observations = {'realtime': True}
 
-	#: `{key: Key(unit, title)}`. Keys that are only known once the plugin talks to its source go through `declare`.
-	keys: ClassVar[Mapping[str, Key]] = {}
+	#: `{key: Key(unit, title)}`, or `Points(title)` for places on a map. Keys that are only known once the plugin talks to
+	#: its source go through `declare`.
+	keys: ClassVar[Mapping[str, Key | Points]] = {}
 	_keys: ClassVar[Mapping[str, Key]] = {}
+	_pointKeys: ClassVar[Mapping[str, Points]] = {}
 	#: `{name: default}`: the plugin's settings. They make its config file and are read with `setting`.
 	settings: ClassVar[Mapping[str, Any]] = {}
 	#: The section of the config file the settings are in.
@@ -292,7 +297,8 @@ class SourcePlugin(LifecyclePlugin, prototype=True):
 		super().__init_subclass__()
 		# `keys` on a plugin is the method that lists what it has published, so the mapping moves out of its way.
 		if isinstance(keys := cls.__dict__.get('keys'), Mapping):
-			cls._keys = {name: _asKey(name, key) for name, key in keys.items()}
+			cls._pointKeys = {name: key for name, key in keys.items() if isinstance(key, Points)}
+			cls._keys = {name: _asKey(name, key) for name, key in keys.items() if name not in cls._pointKeys}
 			del cls.keys
 		if '__defaultConfig__' not in cls.__dict__:
 			cls.__defaultConfig__ = dumpToml([
@@ -302,6 +308,7 @@ class SourcePlugin(LifecyclePlugin, prototype=True):
 
 	def __init__(self):
 		self._declared: Dict[str, Key] = dict(self._keys)
+		self._points: Dict[str, Points] = {}
 		self.schema = self._schemaSource()
 		self._complained: Dict[str, str] = {}
 		self._tasks: List[asyncio.Task] = []
@@ -310,6 +317,7 @@ class SourcePlugin(LifecyclePlugin, prototype=True):
 		self._pool: Optional[ThreadPoolExecutor] = None
 		self._scenarioKeys = self._readScenarioKeys()
 		super().__init__()
+		self._declarePoints(self._pointKeys)
 
 	# -- keys ----------------------------------------------------------------
 
@@ -327,8 +335,15 @@ class SourcePlugin(LifecyclePlugin, prototype=True):
 		except Exception:  # noqa: BLE001 - the Fixture reports a bad scenario
 			return set()
 
-	def declare(self, keys: Mapping[str, Key]) -> None:
+	def _declarePoints(self, keys: Mapping[str, Points]) -> None:
+		self._points.update(keys)
+		for name, points in keys.items():
+			pointStore.declare(self.name, name, points)
+
+	def declare(self, keys: Mapping[str, Key | Points]) -> None:
 		"""Add keys while running, or change what a key holds. What was declared before stays."""
+		self._declarePoints({name: key for name, key in keys.items() if isinstance(key, Points)})
+		keys = {name: key for name, key in keys.items() if not isinstance(key, Points)}
 		new = {name: _asKey(name, key) for name, key in keys.items()}
 		changed = {name for name, key in new.items() if self._declared.get(name) != key}
 		if not changed:
@@ -376,6 +391,29 @@ class SourcePlugin(LifecyclePlugin, prototype=True):
 			self.realtime.update({'timestamp': int(at.timestamp()), **good})
 		if none:
 			self.realtime.clearValues(*none, timestamp=at)
+
+	def publishPoints(self, key: str, points: Iterable[Mapping[str, Any]], gone: Iterable[Any] = ()) -> None:
+		"""Publish places for a map, under a key that `keys` declares as `Points`.
+
+		A point is `{'lat': 40.7, 'lon': -74.0}` and may have `time` (epoch seconds or a datetime, now when left out), `id`,
+		`heading` (degrees), `speed` (m/s), `altitude` and `radius` (m), `label`, `weight` and `extra`, a flat dict. With an
+		`id` it replaces the point that had it; the same point again changes nothing. Without one it is an event and is always
+		added, so a feed that repeats its events needs ids. `gone` are ids to take away before their time.
+		"""
+		if (kind := self._points.get(key)) is None:
+			self.complain(key, f'{key} is not one of its keys of points; add it to `keys` as Points(...)')
+			return
+		if key in self._scenarioKeys:
+			return
+		now, good = pointStore.clock(), []
+		for point in points:
+			try:
+				good.append(cleanPoint(point, now))
+			except ValueError as e:
+				self.complain(key, f'{key}: {e}')
+		new = pointStore.publish(self.name, key, good, gone)
+		if kind.history is not False:
+			history.recordPoints(self, key, [point for point in new if kind.history or 'id' not in point])
 
 	def complain(self, about: str, message: str) -> None:
 		"""Log `message` as a warning, once: it is said again only after `about` (a key) has had a good value or another message."""

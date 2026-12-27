@@ -97,7 +97,7 @@ import time
 from typing import Any, Dict, List, Optional
 
 from LevityDash.lib.log import LevityPluginLog
-from LevityDash.lib.plugins.api import Key, PollingPlugin
+from LevityDash.lib.plugins.api import Key, Points, PollingPlugin
 
 log = LevityPluginLog.getChild('Aircraft')
 
@@ -128,6 +128,9 @@ FETCH_TIMEOUT = 20.0
 PATH_MIN_SPAN = 20.0
 #: The most points one aircraft's trail carries: the remembered path is decimated evenly to this many.
 TRAIL_POINTS = 40
+
+#: Every aircraft inside `radius` as a point for a map, beside the numbered slots the radar reads.
+POINTS_KEY = 'aircraft.points'
 
 AIRCRAFT_KEYS: Dict[str, Key] = {
 	'aircraft.count': Key('number', 'Aircraft in range'),
@@ -203,6 +206,8 @@ def parseAircraft(data: dict, lat: float, lon: float, radius: float, ground: boo
 				continue
 		climb = _number(ac.get('baro_rate', ac.get('geom_rate', ac.get('vert_rate'))))
 		rows.append({
+			'lat': acLat,
+			'lon': acLon,
 			'hex': str(ac.get('hex') or '').strip(),
 			'callsign': str(ac.get('flight') or '').strip() or str(ac.get('r') or ac.get('hex') or '?').strip(),
 			'type': str(ac.get('t') or '').strip(),
@@ -240,6 +245,15 @@ def slotValues(rows: List[Dict[str, Any]], slots: int, previous: int = 0) -> Dic
 			for field in ('bearing', 'distance', 'altitude', 'speed', 'climb', 'heading', 'straight', 'eta', 'military'):
 				out[f'aircraft.{n}.{field}'] = 0
 	return out
+
+
+def mapPoints(rows: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+	"""``rows`` as points for a map (``lib/points.py``): metres and metres a second, one id for each airframe."""
+	return [{
+		'lat': row['lat'], 'lon': row['lon'], 'id': row['hex'] or row['callsign'], 'label': row['callsign'],
+		'heading': row['heading'], 'speed': round(row['speed'] * 0.514444, 1), 'altitude': round(row['altitude'] * 0.3048),
+		'extra': {'type': row['type'], 'registration': row['registration'], 'military': bool(row['military'])},
+	} for row in rows]
 
 
 def overhead(rows: List[Dict[str, Any]], radius: float, ceiling: float = 0) -> int:
@@ -386,7 +400,7 @@ def feedUrl(source: str, lat: float, lon: float, radius: float) -> str:
 class Aircraft(PollingPlugin):
 	"""Publishes ``AIRCRAFT_KEYS``. See the module docstring."""
 
-	keys = AIRCRAFT_KEYS
+	keys = {**AIRCRAFT_KEYS, POINTS_KEY: Points('Aircraft', keep=300, limit=1000)}
 	settingsSection = 'Aircraft'
 	timeout = FETCH_TIMEOUT
 	#: A feed that fails is asked again at the usual pace: the public ones name their own reset when they mind.
@@ -422,6 +436,7 @@ class Aircraft(PollingPlugin):
 	def __init__(self):
 		super().__init__()
 		self._previous = 0
+		self._pointIds: set = set()
 		self._lastGood: Optional[float] = None
 		self._lastNear: Optional[float] = None
 		self._next: Optional[float] = None
@@ -612,7 +627,12 @@ class Aircraft(PollingPlugin):
 		if self.adaptive:
 			self._next = nextInterval(rows, self.radius, self.interval, self.fastInterval)
 		self._approaching = sum(1 for row in rows if row['distance'] > self.radius)
-		self.publishRows([row for row in rows if row['distance'] <= self.radius], watched=rows)
+		inside = [row for row in rows if row['distance'] <= self.radius]
+		points = mapPoints(inside)
+		ids = {point['id'] for point in points}
+		self.publishPoints(POINTS_KEY, points, gone=self._pointIds - ids)
+		self._pointIds = ids
+		self.publishRows(inside, watched=rows)
 
 	def onFailure(self, error: Exception) -> None:
 		self.publishRows(None)  # a dead feed must not leave `active` stuck on
