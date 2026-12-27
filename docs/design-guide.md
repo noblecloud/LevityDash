@@ -47,7 +47,14 @@ Other tools in `src/LevityDash/devtools/`:
 
 A **key** is the address of one reading: `domain.category.measure`, with `#device` to pick one of several devices (`indoor.temperature.temperature#bedroom`). Any text, gauge, graph or bar binds to a key (`key:`), or to an **expression** made of keys (`max(farm.worker.cpu#a, today)`, `a - b`, windows and units: [expressions](config/dashboard/expressions.md)). Bindings make colours, sizes and visibility follow a value ([bindings](config/dashboard/bindings.md)).
 
-What publishes keys today: OpenMeteo, PirateWeather, WeatherFlow, OpenWeatherMap, Govee (Bluetooth rooms), Astronomy (sun and moon), Aircraft (nearby planes), Host (computer vitals and top processes, off until enabled). A plugin for anything else is a Python file in the config folder's `plugins` directory ([plugins](plugins.md)). You do not need it to design: a **scenario** publishes whatever keys you list.
+What publishes keys today: OpenMeteo, PirateWeather, WeatherFlow, OpenWeatherMap, Govee (Bluetooth rooms), Astronomy (sun and moon), Aircraft (nearby planes), Host (computer vitals and top processes, off until enabled). You do not need a plugin to design: a **scenario** publishes whatever keys you list.
+
+**What a plugin is today: a data source, nothing more.** It publishes keys (and their units, history and refresh) and may have a `<Plugin>.toml` of settings. It does not bring cards, icons, themes or dashboards, and a design should not assume one does. What exists, checked in the code on `dev`:
+
+- **Writing one**: extend a base class (REST, socket, BLE) with a URL, parameters and a schema ([plugins](plugins.md)). The docs say a plugin file can be dropped in the config folder's `plugins` directory, but the loader (`lib/plugins/__init__.py`, `allPlugins` and `_loadPluginModule`) only scans and imports `lib/plugins/builtin/`; the config folder holds the plugins' `.toml` settings. Until that changes, a new data source is a file in `builtin/` of the checkout, and a design can run on a scenario regardless.
+- **Presets and themes are found by search path**: `<config>/presets/` and `<config>/themes/` are searched before the shipped ones, and `presets.add_search_path` and `theme.add_search_path` let code add more folders. Nothing calls them for plugins yet, so "this plugin ships its own widgets" is an idea, not a feature. A widget meant to work with a data source today is a preset in `resources/presets/` that takes the key as a prop (the `widget-*` presets are examples).
+- **Dashboards that ship** are templates in `resources/example-config/templates/dashboards/`, copied to the config folder when it is first created.
+- No registry or catalog of plugins exists, and "extension" is not a code concept yet; do not write either into a board or a doc as if it were.
 
 ### Write your own scenario
 
