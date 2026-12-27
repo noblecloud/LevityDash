@@ -1958,7 +1958,9 @@ class ObservationTimeSeries(ObservationDict, published=True):
 			try:
 				self.trimDue()
 			except Exception:
-				log.debug(f'{self!s}: the log could not be trimmed', exc_info=True)
+				if not self.__dict__.get('_trimWarned'):   # once per log: a trim that stopped working would otherwise go unseen for weeks
+					self.__dict__['_trimWarned'] = True
+					log.warning(f'{self!s}: the log could not be trimmed; it will keep growing (shown once)', exc_info=True)
 		if not isinstance(self, (ObservationLog, ObservationRealtime)):
 			try:
 				from LevityDash.lib.plugins import history as _history
@@ -2126,6 +2128,8 @@ class ObservationLog(ObservationTimeSeries, published=False, recorded=True):
 
 	#: The log is trimmed at most this often (seconds), from the update that follows a reading.
 	trimEvery = 600.0
+	#: Kept on top of `keepFor`, so a graph that looks back exactly two days (the home board's `lookback: {hours: 48}`) never sees its left edge trimmed between two trims.
+	keepMargin = timedelta(hours=6)
 	_lastTrim = 0.0
 
 	def keepFor(self) -> timedelta:
@@ -2138,7 +2142,7 @@ class ObservationLog(ObservationTimeSeries, published=False, recorded=True):
 				keep = max(keep, timedelta(days=float(store.settings.restore)))
 		except Exception:   # noqa: BLE001 - history off or unreadable: the default
 			pass
-		return keep
+		return keep + self.keepMargin
 
 	def removeOldObservations(self) -> int:
 		"""Drop the in-memory entries older than `keepFor()`; returns how many. Nothing in the history database is touched, and the
