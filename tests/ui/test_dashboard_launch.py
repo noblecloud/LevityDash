@@ -15,6 +15,7 @@ from pathlib import Path
 import pytest
 from PySide6.QtWidgets import QMessageBox
 
+from tests.conftest import pump
 from LevityDash import LevityDashboard
 from LevityDash import __main__ as entry
 from LevityDash.lib.ui.frontends.PySide import control, screenshotPort
@@ -71,8 +72,13 @@ def idServer(dashboard, monkeypatch, tmp_path):
 @pytest.fixture
 def panel(dashboard):
 	central = LevityDashboard.CENTRAL_PANEL
-	saved = central.filePath
+	saved, loaded = central.filePath, central.loadedFile
 	yield central
+	if loaded is not None and central.loadedFile != loaded:
+		# the session's dashboard is shared: put it back, or later tests find the handed-over file (no graphs) on it
+		central._load(central._path(loaded), interactive=False)
+		dashboard.wait_until(lambda: not any(t.text == 'handed over' for t in dashboard.texts()), timeout=10)
+		pump(dashboard.app, 2.0)  # past the resize debounce, so the graphs have their labels
 	central.filePath = saved
 
 
