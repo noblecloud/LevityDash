@@ -743,9 +743,19 @@ def packs() -> Dict[str, IconPack]:
 	return discover()
 
 
-def _ordered() -> list:
-	"""Packs in prefix order: a bare name resolves the same way whatever the file order is."""
-	return [discover()[prefix] for prefix in sorted(discover())]
+#: Packs that know the other packs' weather words by alias, to stand in for them when asked (`kl:rain`, or `[Icons] prefer`).
+#: A bare name goes to them last, or `rain` would be theirs only because their prefix sorts first.
+_BARE_LAST = ('kl',)
+
+
+def _bareGroups() -> tuple:
+	"""The packs a bare name is looked up in, group after group, each in prefix order: a name resolves the same way
+	whatever the file order is. The `_BARE_LAST` packs are the second group, unless one is the preferred pack."""
+	preferred = _preferred_prefix()
+	first, last = [], []
+	for prefix, pack in sorted(discover().items()):
+		(last if prefix in _BARE_LAST and prefix != preferred else first).append(pack)
+	return first, last
 
 
 def _pack(prefix: str) -> IconPack:
@@ -828,18 +838,19 @@ def getIcon(name: str, style: Optional[str] = None) -> Icon:
 	# A declared alias wins over a same-spelled real name: `clear-day` is Meteocons' own
 	# glyph, but the weather pack maps that vocabulary onto `day-sunny` explicitly, and an
 	# explicit mapping is the stronger statement.
-	for pack in _ordered():
-		target = pack.resolve_alias(raw)
-		if target == raw:
-			continue
-		if ':' in target:
-			return getIcon(target, style)
-		return pack.getIcon(target, style)
-	# Then a real name, packs by prefix so a bare name resolves the same way every run
-	# (`wi` before `wiv`, both of which draw `day-sunny`).
-	for pack in _ordered():
-		if pack.hasName(raw):
-			return pack.getIcon(raw, style)
+	for packs_ in _bareGroups():
+		for pack in packs_:
+			target = pack.resolve_alias(raw)
+			if target == raw:
+				continue
+			if ':' in target:
+				return getIcon(target, style)
+			return pack.getIcon(target, style)
+		# Then a real name, packs by prefix so a bare name resolves the same way every run
+		# (`wi` before `wiv`, both of which draw `day-sunny`).
+		for pack in packs_:
+			if pack.hasName(raw):
+				return pack.getIcon(raw, style)
 	raise _missing(raw)
 
 

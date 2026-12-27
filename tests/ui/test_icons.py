@@ -32,11 +32,18 @@ def test_the_icon_prefix_is_stripped_and_nothing_else_is():
 
 def test_a_bare_name_is_found_in_any_pack():
 	module = icons()
-	# Packs are searched in prefix order, so the answer is the first prefix that has the name.
+	# Packs are searched in prefix order, so the answer is the first prefix that has the name; `kl`, which answers to
+	# other packs' names, is asked last.
 	for name in ('home', 'day-sunny'):
-		expected = sorted(prefix for prefix, pack in module.packs().items() if pack.hasName(name))[0]
+		expected = sorted(prefix for prefix, pack in module.packs().items() if pack.hasName(name) and prefix != 'kl')[0]
 		assert module.getIcon(name).prefix == expected, name
 	assert module.getIcon('day-sunny').prefix == 'wi'
+
+
+def test_the_preferred_pack_keeps_its_place_for_bare_names(monkeypatch):
+	module = icons()
+	monkeypatch.setenv('LEVITY_ICON_PREFER', 'kl')
+	assert module.getIcon('day-sunny').prefix == 'kl' and module.getIcon('rain').prefix == 'kl'
 
 
 def test_a_pack_alias_resolves_to_the_canonical_name():
