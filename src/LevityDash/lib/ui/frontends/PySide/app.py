@@ -25,6 +25,7 @@ from PySide6.QtGui import (
 )
 from PySide6.QtOpenGLWidgets import QOpenGLWidget
 
+import shiboken6
 from PySide6.QtWidgets import (
 	QApplication, QGraphicsItem, QGraphicsRectItem, QGraphicsScene, QGridLayout, QWidget,
 	QGraphicsView, QLabel, QMainWindow, QMenu, QMenuBar, QSplashScreen
@@ -996,6 +997,18 @@ class LevitySceneView(QGraphicsView):
 		from . import itemLifetime
 		if itemLifetime.quitting or self.canvasMode or self.scene() is None:
 			return  # the canvas layer underneath draws the scene; the viewport stays transparent. No scene: the view was detached for quitting (`itemLifetime.detachView`), and Qt must not paint it
+		# `QGraphicsView::paintEvent` reads address 4 in every normal-board crash dump (lev, 7 since 12-26): something it dereferences first is gone.
+		# Refuse a paint that nests inside another, or one over a viewport or scene whose C++ object has been deleted, and say so.
+		if self.__dict__.get('_paintingNow') or not all(shiboken6.isValid(o) for o in (self.viewport(), self.scene())):
+			guiLog.warning(f'view paint skipped: nested {bool(self.__dict__.get("_paintingNow"))}, viewport valid {shiboken6.isValid(self.viewport())}')
+			return
+		self._paintingNow = True
+		try:
+			self._paintScene(event)
+		finally:
+			self._paintingNow = False
+
+	def _paintScene(self, event):
 		frameLog = self.frameLog
 		observer = self.paintObserver
 		if frameLog is None and observer is None:
@@ -1557,6 +1570,9 @@ class LevityMainWindow(QMainWindow):
 
 		self.__init_ui__()
 		self.view = LevitySceneView(self)
+		if os.environ.get('LEVITY_PAINT_GUARD'):
+			from LevityDash.devtools import paint_guard
+			paint_guard.install(self.view)   # names what changes the scene inside a paint: see its docstring
 		self.view.postInit()
 		self.buildMenu()
 
