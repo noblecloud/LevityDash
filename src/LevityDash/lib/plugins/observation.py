@@ -9,7 +9,7 @@ from functools import cached_property, lru_cache, partial, wraps
 from inspect import Parameter, Signature
 from multiprocessing import Lock
 from threading import RLock
-from time import perf_counter
+from time import monotonic, perf_counter
 from numbers import Number
 from operator import add
 from os import environ
@@ -1954,6 +1954,11 @@ class ObservationTimeSeries(ObservationDict, published=True):
 			for key in keys_to_publish:
 				self[key].refresh()
 			self.accumulator.publish(*keys_to_publish)
+		if isinstance(self, ObservationLog):
+			try:
+				self.trimDue()
+			except Exception:
+				log.debug(f'{self!s}: the log could not be trimmed', exc_info=True)
 		if not isinstance(self, (ObservationLog, ObservationRealtime)):
 			try:
 				from LevityDash.lib.plugins import history as _history
@@ -2119,12 +2124,45 @@ class ObservationLog(ObservationTimeSeries, published=False, recorded=True):
 			p *= -1
 		return p
 
-	def removeOldObservations(self):
-		keepFor = timedelta(days=2)
-		cutoff = roundToPeriod(datetime.now(tz=LOCAL_TIMEZONE), self.period) - keepFor
-		items = (k for k in list(self.__timeseries__.keys()) if k < cutoff)
-		for key in items:
-			del self.__timeseries__[key]
+	#: The log is trimmed at most this often (seconds), from the update that follows a reading.
+	trimEvery = 600.0
+	_lastTrim = 0.0
+
+	def keepFor(self) -> timedelta:
+		"""How much of the log stays in memory: what the plugins keep (`history.KEEP_FOR`) or what a restart reads back, if that is more."""
+		from LevityDash.lib.plugins import history
+		keep = history.KEEP_FOR
+		try:
+			store = history.historyStore()
+			if store is not None:
+				keep = max(keep, timedelta(days=float(store.settings.restore)))
+		except Exception:   # noqa: BLE001 - history off or unreadable: the default
+			pass
+		return keep
+
+	def removeOldObservations(self) -> int:
+		"""Drop the in-memory entries older than `keepFor()`; returns how many. Nothing in the history database is touched, and the
+		per-key series that graphs read are rebuilt from what is left."""
+		cutoff = roundToPeriod(datetime.now(tz=LOCAL_TIMEZONE), self.period) - self.keepFor()
+		old = [k for k in list(self.__timeseries__.keys()) if k < cutoff]
+		for key in old:
+			self.__timeseries__.pop(key, None)
+		if old:
+			log.debug(f'{self.source.name}: dropped {len(old)} log entries older than {cutoff:%m/%d %H:%M} from memory')
+			for key in tuple(self.subscribed_items):
+				try:
+					self[key].refresh()
+				except Exception:   # noqa: BLE001 - a key that has no series yet
+					pass
+		return len(old)
+
+	def trimDue(self) -> None:
+		"""Called after an update: trims when `trimEvery` seconds have passed since the last time."""
+		now_ = monotonic()
+		if now_ - self._lastTrim < self.trimEvery:
+			return
+		self._lastTrim = now_
+		self.removeOldObservations()
 
 	# TODO: Reimplement this
 
