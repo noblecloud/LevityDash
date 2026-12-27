@@ -364,6 +364,7 @@ import threading as _threading
 _ORBIT_WORKER = _threading.Lock()
 _ORBIT_BORN = time.monotonic()
 #: Seconds after the app starts before a colon window is baked: the start-up has the CPU first.
+ORBIT_ATLAS_MAX = float(_os.environ.get('LEVITY_ORBIT_ATLAS_MAX', '60'))   # the longest wait between two uploads
 ORBIT_ATLAS_EVERY = float(_os.environ.get('LEVITY_ORBIT_ATLAS_EVERY', '3'))   # seconds between uploads of a nodule's frames while they are still being lit
 ORBIT_LIGHT_STEP = float(_os.environ.get('LEVITY_ORBIT_LIGHT_STEP', '0.1'))   # the light that re-lights every nodule picture moves in steps this big (was 0.03: a relight every couple of minutes at low sun)
 ORBIT_DUTY = float(_os.environ.get('LEVITY_ORBIT_DUTY', '0.25'))   # the lighting thread rests so that it is busy at most this share of the time
@@ -1747,18 +1748,19 @@ class TextEffectLayer:
 		from types import SimpleNamespace
 		sp = getattr(p, 'sprite', None)
 		if sp is None:
-			sp = p.sprite = SimpleNamespace(key=f'orbit-{id(p)}', frames={}, dirty=False, last=0.0, cell=None, cols=1, rows=1, size=(1, 1), offsets=[])
+			sp = p.sprite = SimpleNamespace(key=f'orbit-{id(p)}', frames={}, dirty=False, last=0.0, cell=None, cols=1, rows=1, size=(1, 1), offsets=[], uploads=0)
 		for k in list(p.images):
 			fresh = p.images.pop(k, None)
 			if fresh is not None and fresh[0] is not None:
 				sp.frames[k] = fresh
 				sp.dirty = True
 		atlas = None
-		if sp.dirty and sp.frames and (sp.cell is None or now - sp.last >= ORBIT_ATLAS_EVERY):
+		if sp.dirty and sp.frames and (sp.cell is None or now - sp.last >= min(ORBIT_ATLAS_MAX, ORBIT_ATLAS_EVERY * 1.6 ** sp.uploads)):
 			built = self._orbitAtlas(sp.frames, p.frames)
 			if built is not None:
 				atlas, sp.cols, sp.rows, sp.cell, sp.size, sp.offsets = built
 				sp.dirty, sp.last = False, now
+				sp.uploads += 1   # each upload makes a whole new texture (4 to 10 MB): ask for the next one later each time
 		if sp.cell is None:
 			return
 		view = board.view

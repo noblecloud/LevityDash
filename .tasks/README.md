@@ -22,3 +22,5 @@ Task 24 (clouds + contrails on an own-context GPU pass, like the graph blur) add
 Task 27 (widen the moon and am/pm column in the clock row, plus a catch-up on everything open as of 12-24) added 12-24: do it first.
 
 Tasks 28-41 (plugins) added 12-27; 28 and 38 rewritten and 41 added the same day by the "Rethink how LevityDash handles plugins" thread. Shared rules are in `PLUGIN-CONVENTIONS.md`. Neal approved the names (plugin, extension, pack, add-on) and said go for 41, 28, 39 and 38 on 12-27; ask him before starting the sources after them. Order: 41 (base class and two value bugs), 28 (manifest and drop-in loader), 39 (generic REST/JSON, the first real test of both), 38 (guide, template, registry design), then 29 MQTT, 30 Home Assistant, 31 calendar, 32 RSS, 40 email and messages, 37 webhook-in, 33 network services, 34 markets, 35 now playing, 36 printer. Facts in them are from a quick web check; verify against official docs before coding.
+
+Task 42 (health data: Apple Health via Health Auto Export, Withings, Oura, Garmin last; privacy first) added 12-27 by the "Find new plugin sources" thread.

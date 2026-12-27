@@ -1510,6 +1510,8 @@ class QuickBoard(QuickGlassLayer):
 		held = self.__dict__.setdefault('_sprites', {})
 		if atlas is not None:
 			serials[key] = serials.get(key, 0) + 1
+			if os.environ.get('LEVITY_SPRITE_LOG'):
+				import resource, logging; logging.getLogger('LevityDash').warning(f'sprite {key}: atlas {atlas.width()}x{atlas.height()} {atlas.sizeInBytes() // 1024} KB, {frames} frames, upload {serials[key]}, rss {resource.getrusage(resource.RUSAGE_SELF).ru_maxrss // 1024} MB')
 			self.facesProvider.images[f'sprite-{key}'] = atlas
 			self.totals['sprite_uploads'] = self.totals.get('sprite_uploads', 0) + 1
 			self.totals['sprite_bytes'] = self.totals.get('sprite_bytes', 0) + atlas.sizeInBytes()
