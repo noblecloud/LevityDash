@@ -1,0 +1,24 @@
+# Aircraft on a map, from the Aircraft plugin's `aircraft.points` (any plugin's points work the same way).
+# The place is only a stand-in; leave out lat and lon to centre on [Location].
+sky: false
+items:
+  - type: map
+    name: map
+    layer: none
+    lat: 37.8
+    lon: -122.3
+    zoom: 8.6
+    marker: false
+    place: false
+    stamp: false
+    legend: false
+    borders: 1.4
+    overlays:
+      - source: aircraft.points      # the key a plugin published points under
+        shape: arrow                 # turned to the heading
+        color: '#7fe3ff'
+        ttl: 5m                      # no report for this long and it goes
+        fade: 1h
+        track: 10m
+        label: true
+    geometry: {x: 0%, y: 0%, width: 100%, height: 100%}

@@ -112,8 +112,8 @@ A map that covers the whole window hides the ground, so the cloud sky (`[Sky] cl
 
 | Setting | Default | |
 |---|---|---|
-| `source` | none | `replay:lightning`, `replay:ships` or `replay:sightings` (made-up points to design with). Real sources arrive through plugins and are not wired yet: an unknown name draws nothing and logs once. |
-| `shape` | `dot` | `dot`, `ring` (grows as it ages), `blob` (soft glow), `arrow` or `ship` (turned to the heading). |
+| `source` | none | `replay:lightning`, `replay:ships` or `replay:sightings` (made-up points to design with); a plugin's points key such as `aircraft.points` or `lightning.strikes` (or `Source:key`); or `rings:environment.lightning` (see below). A key nobody publishes draws nothing. |
+| `shape` | `dot` | `dot`, `ring` (grows as it ages; with a radius, a circle of that true size), `blob` (soft glow), `arrow` or `ship` (turned to the heading). |
 | `color` | `accent` | A ramp name, a theme colour or `#rrggbb`. A ramp runs over the point's whole life, newest first. |
 | `size` | `1` | A multiplier on the usual size, about 1.2% of the map's shorter side. |
 | `flash` | `0` | How long a new point pops. |
@@ -125,3 +125,13 @@ A map that covers the whole window hides the ground, so the cloud sky (`[Sky] cl
 | `max` | `500` | The most points kept; the oldest go first. |
 
 A point has a place and a time, and may have an id, a heading, a speed, a radius (how roughly it is placed, drawn as a soft ring) and a label. A point with an id replaces its earlier position, so a ship moves; one without is an event and stays where it fell until it fades. Pins are painted by a child item of their own, so a new strike repaints only the small rectangle around it and the base map and radar are not redrawn. With no points nothing ticks. Example: `docs/design-references/maps/map-pins.levity`; `devtools/map_pins_clip.py` renders it as a still and a clip.
+
+### Real sources
+
+Plugins publish points; the map only reads them. Nothing here is on until you turn the plugin on.
+
+- **Aircraft**: `source: aircraft.points`, `shape: arrow`, `ttl: 5m`, `track: 10m`, `label: true`. Needs the Aircraft plugin. Example `map-aircraft.levity`.
+- **Lightning flashes**: `source: lightning.strikes`. Needs the Lightning plugin (`docs/config/plugins/Lightning.md`), which reads NOAA's GOES satellites. Example `map-lightning.levity`.
+- **Strikes with a distance only**: a station such as the Tempest says "12 km" but not which way. `source: rings:environment.lightning` draws one ring of that radius round `[Location]` per strike, with `shape: ring`; `rings:KEY_DISTANCE|KEY_TIME` names other keys. Example `map-rings.levity`. With no `[Location]` it draws nothing.
+
+With no data a layer shows nothing.

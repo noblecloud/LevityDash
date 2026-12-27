@@ -56,7 +56,7 @@ pixels (0 for none); `trail` is the path behind it as `(x, y, time)` in pixels, 
 	alpha = 255*strength
 	if trail:
 		paintTrack(painter, layer, point, trail, x, y, now, color, base)
-	if point.radius:   # how roughly it is placed: a soft disc and a thin ring
+	if point.radius and layer.shape != 'ring':   # how roughly it is placed: a soft disc and a thin ring
 		rpx = max(base*1.5, radiusPx)
 		soft = QRadialGradient(QPointF(x, y), rpx)
 		c0, c1 = QColor(color), QColor(color)
@@ -87,13 +87,17 @@ pixels (0 for none); `trail` is the path behind it as `(x, y, time)` in pixels, 
 		painter.setBrush(fill)
 		painter.drawEllipse(QPointF(x, y), base*(1.0 + 0.6*flash), base*(1.0 + 0.6*flash))
 	elif shape == 'ring':
-		age = layer.age(point, now)
-		grow = 1.0 + min(2.5, age/max(layer.flash, 1.0)*1.2)
 		edge = QColor(color)
 		edge.setAlpha(int(alpha))
 		painter.setBrush(Qt.BrushStyle.NoBrush)
-		painter.setPen(QPen(edge, max(1.4, base*0.28)))
-		painter.drawEllipse(QPointF(x, y), base*grow*1.6, base*grow*1.6)
+		if radiusPx > 0:   # a distance without a direction: the thing is somewhere on this circle
+			painter.setPen(QPen(edge, max(1.6, base*(0.3 + 0.5*flash))))
+			painter.drawEllipse(QPointF(x, y), radiusPx, radiusPx)
+		else:
+			age = layer.age(point, now)
+			grow = 1.0 + min(2.5, age/max(layer.flash, 1.0)*1.2)
+			painter.setPen(QPen(edge, max(1.4, base*0.28)))
+			painter.drawEllipse(QPointF(x, y), base*grow*1.6, base*grow*1.6)
 	elif shape == 'blob':
 		if not point.radius:
 			rpx = base*3.0

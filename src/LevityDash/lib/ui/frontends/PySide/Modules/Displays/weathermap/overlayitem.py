@@ -50,13 +50,20 @@ class OverlayPart(QGraphicsItem):
 	# -- setup --------------------------------------------------------------------------------
 
 	def setLayers(self, layers: list[Layer]):
+		self._releaseSources()
 		self.layers = layers
 		self._sources = []
 		for layer in layers:
-			source = overlays.makeSource(layer.source)
+			try:
+				source = overlays.makeSource(layer.source)
+			except Exception as error:  # noqa: BLE001 - a bad source name must not take the board down
+				source = None
+				log.warning(f'map overlay: source {layer.source!r} could not be opened: {error!r}')
 			if source is None and layer.source not in self._warned:
 				self._warned.add(layer.source)
-				log.warning(f'map overlay: no source called {layer.source!r} is wired yet, so it draws nothing')
+				log.warning(f'map overlay: no source named {layer.source!r}, so it draws nothing')
+			if hasattr(source, 'watch'):
+				source.watch(self._arrived)
 			self._sources.append(source)
 		self.refresh()
 
@@ -84,8 +91,19 @@ class OverlayPart(QGraphicsItem):
 		bottom = vp.unproject(vp.width/2, vp.height)[0]
 		return abs(top - bottom)
 
+	def _releaseSources(self):
+		for source in self._sources:
+			if hasattr(source, 'release'):
+				source.release()
+
+	def _arrived(self):
+		"""A plugin published or took back points: look now, not at the next tick."""
+		if not self._timer.isActive() or self._timer.remainingTime() > _FAST_MS:
+			self._timer.start(0)
+
 	def release(self):
 		self._timer.stop()
+		self._releaseSources()
 
 	def boundingRect(self) -> QRectF:
 		return self._rect
@@ -118,6 +136,8 @@ class OverlayPart(QGraphicsItem):
 					if (layer.source, repr(error)) not in self._warned:
 						self._warned.add((layer.source, repr(error)))
 						log.warning(f'map overlay {layer.source!r} failed: {error!r}')
+			if source is not None and hasattr(source, 'takeGone') and layer.drop(source.takeGone()):
+				dirty = self._merge(dirty, QRectF(self._rect))
 			if layer.expire(now):
 				dirty = self._merge(dirty, QRectF(self._rect))   # something went: repaint (rare, and cheap: only dots)
 			for point in layer.points.values():

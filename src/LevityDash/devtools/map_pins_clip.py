@@ -27,6 +27,40 @@ from LevityDash.devtools._boot import boot, pump, render_rect, shutdown
 BOARD = Path(__file__).resolve().parents[3]/'docs'/'design-references'/'maps'/'map-pins.levity'
 
 
+def publishLiveAircraft(lat: float, lon: float, radius: float) -> int:
+	"""Real aircraft from the public feed, run through the Aircraft plugin's own parsing, into the points store."""
+	import json
+	import urllib.request
+	from LevityDash.lib.plugins.builtin import Aircraft
+	from LevityDash.lib.points import Points, cleanPoint, store
+	request = urllib.request.Request(Aircraft.feedUrl('adsb.fi', lat, lon, radius), headers={'User-Agent': 'LevityDash-dev'})
+	with urllib.request.urlopen(request, timeout=20) as reply:
+		data = json.load(reply)
+	rows = Aircraft.parseAircraft(data, lat, lon, radius)
+	now = time.time()
+	store.declare('Aircraft', Aircraft.POINTS_KEY, Points('Aircraft', keep=300, limit=1000))
+	store.publish('Aircraft', Aircraft.POINTS_KEY, [cleanPoint(p, now) for p in Aircraft.mapPoints(rows)])
+	return len(rows)
+
+
+def publishLiveLightning(lat: float, lon: float, radius: float, minutes: float) -> int:
+	"""Real GLM flashes of the last `minutes`, read with the Lightning plugin's own functions, into the points store."""
+	from LevityDash.lib.plugins.builtin import Lightning
+	from LevityDash.lib.points import cleanPoint, store
+	now = time.time()
+	bucket = Lightning.BUCKETS['goes19']
+	keys = []
+	for when in (now - minutes*60, now):
+		keys += Lightning.listKeys(bucket, Lightning.hourPrefix(when), Lightning.download)
+	points = []
+	for key in sorted(set(keys)):
+		if (times := Lightning.fileTimes(key)) and times[1] >= now - minutes*60:
+			points += Lightning.parseGlm(Lightning.download(f'https://{bucket}.s3.amazonaws.com/{key}'), lat, lon, radius)
+	store.declare('Lightning', Lightning.POINTS_KEY, Lightning.Points('Lightning flashes', keep=1800, limit=1500))
+	store.publish('Lightning', Lightning.POINTS_KEY, [cleanPoint(p, now) for p in points])
+	return len(points)
+
+
 def main() -> int:
 	parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
 	parser.add_argument('out')
@@ -37,6 +71,9 @@ def main() -> int:
 	parser.add_argument('--board', default=str(BOARD))
 	parser.add_argument('--scenario', default='hot-clear-day', help='read by _seed before the import; a throwaway config either way')
 	parser.add_argument('--seed', help='unused: the render uses the seed of --scenario')
+	parser.add_argument('--live-lightning', metavar='LAT,LON,KM,MINUTES', help='publish real GOES GLM flashes of the last MINUTES under lightning.strikes and render a still; use with maps/map-lightning.levity')
+	parser.add_argument('--demo-rings', metavar='LAT,LON', help='publish four made-up distance-only strikes (rings) round this place under demo.rings and render a still; use with maps/map-rings.levity')
+	parser.add_argument('--live-aircraft', metavar='LAT,LON,NMI', help='publish real aircraft (adsb.fi) around this place under aircraft.points and render a still on the real clock; use with docs/design-references/maps/map-aircraft.levity')
 	args = parser.parse_args()
 	out = Path(args.out)
 	frames = out/'frames'
@@ -48,6 +85,28 @@ def main() -> int:
 		from LevityDash.devtools._boot import named_items
 		item = named_items(dashboard.scene)['map']
 		part = item._overlayPart
+		if args.demo_rings:
+			from LevityDash.lib.points import Points, cleanPoint, store
+			lat, lon = (float(v) for v in args.demo_rings.split(','))
+			now = time.time()
+			store.declare('Demo', 'demo.rings', Points('Rings', keep=1800, limit=50))
+			store.publish('Demo', 'demo.rings', [cleanPoint({'lat': lat, 'lon': lon, 'time': now - age, 'radius': km*1000, 'label': f'{km} km'}, now) for age, km in ((500, 31), (330, 22), (170, 15), (40, 9))])
+			pump(app, 5.0)
+			render_rect(dashboard.scene, dashboard.scene.sceneRect(), str(out/'still.png'), scale=2.0)
+			return 0
+		if args.live_lightning:
+			lat, lon, km, minutes = (float(v) for v in args.live_lightning.split(','))
+			count = publishLiveLightning(lat, lon, km, minutes)
+			print(f'{count} flashes published')
+			pump(app, 6.0)
+			render_rect(dashboard.scene, dashboard.scene.sceneRect(), str(out/'still.png'), scale=2.0)
+			return 0
+		if args.live_aircraft:
+			count = publishLiveAircraft(*(float(v) for v in args.live_aircraft.split(',')))
+			print(f'{count} aircraft published')
+			pump(app, 8.0)
+			render_rect(dashboard.scene, dashboard.scene.sceneRect(), str(out/'still.png'), scale=2.0)
+			return 0
 		# let the tiles arrive, then take the clock over: the story begins now and runs `--speed` times faster
 		pump(app, 6.0)
 		start = time.time()

@@ -137,6 +137,14 @@ class Layer:
 				self.points.pop(key, None)
 				self.tracks.pop(key, None)
 
+	def drop(self, keys) -> bool:
+		"""Remove tracked points by key (a source says they are gone). True when any was held."""
+		found = False
+		for key in keys:
+			found = (self.points.pop(key, None) is not None) or found
+			self.tracks.pop(key, None)
+		return found
+
 	def lifetime(self, point: Point) -> float:
 		return min(self.ttl, self.fade) if point.id is not None and self.ttl else self.fade
 
@@ -315,8 +323,122 @@ class ReplaySource:
 		return out
 
 
+class KeySource:
+	"""Points a plugin published under a key (`lib/points.py`): `lightning.strikes`, or `Source:key` for one source alone.
+
+	An event comes once; a point with an id replaces the one before it (the layer keys it `Source:id`, so two sources
+	that both number their ships from 1 do not meet). `takeGone()` is what the plugin took back since the last call.
+	"""
+
+	def __init__(self, key: str, feed=None):
+		self.key = key
+		if feed is None:
+			from LevityDash.lib.points import openPoints
+			feed = openPoints(key)
+		self._feed = feed
+		self._gone: list[str] = []
+
+	def watch(self, callback) -> None:
+		"""Call `callback()` on the GUI thread when points came or went, so a new strike does not wait for the next tick."""
+		self._feed.subscribe(lambda _feed: callback())
+
+	def poll(self, now: float) -> list[Point]:
+		new, gone = self._feed.changes()
+		self._gone.extend(f'{source}:{id_}' for source, id_ in gone)
+		return [self._point(raw) for raw in new]
+
+	def takeGone(self) -> list[str]:
+		gone, self._gone = self._gone, []
+		return gone
+
+	@staticmethod
+	def _point(raw: dict) -> Point:
+		return Point(
+			lat=raw['lat'], lon=raw['lon'], time=raw['time'], id=f"{raw.get('source', '')}:{raw['id']}" if 'id' in raw else None,
+			heading=raw.get('heading'), speed=raw.get('speed'), altitude=raw.get('altitude'), radius=raw.get('radius'),
+			label=raw.get('label'), weight=raw.get('weight'), extra=raw.get('extra'),
+		)
+
+	def release(self) -> None:
+		self._feed.release()
+
+
+class RingSource:
+	"""A strike a station only measured the distance of (a Tempest says "12 km", not which way): a ring round the station.
+
+	`rings:environment.lightning` reads `environment.lightning.distance` and `.last` (the time of the last strike); a new
+	ring comes each time `.last` changes. Name both keys, `rings:DISTANCE|TIME`, for other sources. The ring is centred on
+	`[Location]` (read when the map starts, never written anywhere) and its radius is the distance.
+	"""
+
+	def __init__(self, spec: str, open=None, home=None):
+		distance, _, last = spec.partition('|')
+		if not last:
+			distance, last = f'{distance}.distance', f'{distance}.last'
+		if open is None:
+			from LevityDash.lib.ui.frontends.PySide.Modules.Displays.polar.feed import openCurrent as open
+		if home is None:
+			from LevityDash.lib import locationtext
+			home = locationtext.configured
+		self._home = home
+		self._pending: list[Point] = []
+		self._seen = None
+		self._callback = None
+		self._distance = open(distance, lambda *_: self._look())
+		self._last = open(last, lambda *_: self._look())
+		self._look()
+
+	@staticmethod
+	def _km(value) -> Optional[float]:
+		if value is None:
+			return None
+		try:
+			return float(value.km) if hasattr(value, 'km') else float(value)
+		except (TypeError, ValueError):
+			return None
+
+	@staticmethod
+	def _epoch(value) -> Optional[float]:
+		if value is None:
+			return None
+		if hasattr(value, 'timestamp'):
+			return float(value.timestamp())
+		try:
+			return float(value)
+		except (TypeError, ValueError):
+			return None
+
+	def _look(self) -> None:
+		when, km = self._epoch(self._last.get()), self._km(self._distance.get())
+		if when is None or km is None or when == self._seen or km < 0:
+			return
+		self._seen = when
+		home = self._home()
+		if home is None:
+			return
+		self._pending.append(Point(home[0], home[1], when, radius=km*1000.0, label=f'{km:.0f} km'))
+		if self._callback is not None:
+			self._callback()
+
+	def watch(self, callback) -> None:
+		self._callback = callback
+
+	def poll(self, now: float) -> list[Point]:
+		out, self._pending = self._pending, []
+		return out
+
+	def release(self) -> None:
+		self._callback = None
+		for feed in (self._distance, self._last):
+			feed.close()
+
+
 def makeSource(name: str, seed: int = 7) -> Optional[Source]:
-	"""The source called `name`, or None when nothing is wired to it yet."""
+	"""The source called `name`: a replay, or the points under a plugin's key."""
 	if name.startswith('replay:'):
 		return ReplaySource(name.split(':', 1)[1], seed)
+	if name.startswith('rings:'):
+		return RingSource(name.split(':', 1)[1].strip())
+	if name.strip():
+		return KeySource(name.strip())
 	return None

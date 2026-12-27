@@ -1,0 +1,23 @@
+# Strikes a station only measured the distance of (a Tempest: "12 km", no direction) as rings round the station.
+# `rings:environment.lightning` reads environment.lightning.distance and .last from the WeatherFlow plugin and
+# draws one ring each time a new strike arrives, centred on [Location]. Rings dim and go after `fade`.
+sky: false
+items:
+  - type: map
+    name: map
+    layer: none
+    lat: 37.8
+    lon: -122.3
+    zoom: 9
+    marker: false
+    place: false
+    stamp: false
+    legend: false
+    overlays:
+      - source: rings:environment.lightning     # use `demo.rings` with devtools/map_pins_clip.py --demo-rings
+        shape: ring
+        color: strike
+        flash: 3s
+        fade: 15m
+        label: true
+    geometry: {x: 0%, y: 0%, width: 100%, height: 100%}
