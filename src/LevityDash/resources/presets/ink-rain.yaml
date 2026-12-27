@@ -8,8 +8,8 @@ props:
     doc: 'The side of the tile: dark (ink fill, paper drawing) or light (paper fill, ink drawing)'
     type: text
   accent:
-    default: $accent
-    doc: The one red-orange mark of the tile (now, or look here)
+    default: $accent-${tone}
+    doc: The one coloured mark of the tile (now, or look here)
     type: color
   key:
     default: max(at(environment.precipitation.precipitation, 1h), at(environment.precipitation.precipitation, 2h), at(environment.precipitation.precipitation,
@@ -24,16 +24,15 @@ props:
     doc: The key the dots are drawn from
     type: key
   label:
-    default: Rain, next 12 h
+    default: Heaviest rain, 12 h
     doc: The small word at the top of the tile
     type: text
-  precision:
-    default: 2
-    doc: Decimals of the number
-    type: number
-    min: 0
+  format:
+    default: show_unit=False, precision=2, digit_budget=7, leading_zero=True, trailing_zeros=precision, true_zero=False
+    doc: How both numbers are written
+    type: text
   row_label:
-    default: Now
+    default: Now, inches an hour
     doc: The word of the small line
     type: text
   row_key:
@@ -86,7 +85,7 @@ template:
       bottom: 0
     display:
       unitPosition: Hidden
-      precision: $precision
+      precision: 2
       format-hint: '0.00'
       valueLabel:
         color: $ink-${tone}
@@ -98,6 +97,7 @@ template:
         matchingGroup:
           group: global.room
           matchAll: true
+      format: $format
     geometry:
       x: 8.036%
       y: 15.179%
@@ -138,6 +138,7 @@ template:
         matchingGroup:
           group: global.detail
           matchAll: true
+      format: $format
     geometry:
       x: 45.804%
       y: 33.036%

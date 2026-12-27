@@ -9,7 +9,7 @@
 # Render: render_dashboard.py OUT.png --levity src/LevityDash/resources/example-config/templates/dashboards/Ink.levity
 #           --scenario docs/design-references/showcase/scenarios/ink.yaml --size 2880x1800 --freeze-time 2026-06-21T09:20:00
 theme: ink
-background: $background
+night: true
 items:
 - type: group
   name: board
@@ -59,6 +59,10 @@ items:
     props:
       tone: dark
       spark: environment.temperature.feelsLike
+      row_label: High today
+      row_key: environment.temperature.feelsLikeHigh
+      row2_label: Low today
+      row2_key: environment.temperature.feelsLikeLow
     geometry:
       x: 1.944%
       y: 56.889%
@@ -86,7 +90,7 @@ items:
       caption: inHg
       hint: '00.00'
       precision: 2
-      unit: Hidden
+      format: show_unit=False, precision=2, digit_budget=7, leading_zero=True, trailing_zeros=precision, true_zero=False
       spark: environment.pressure.pressure
     geometry:
       x: 18.056%
@@ -160,7 +164,6 @@ items:
       key: environment.soil.moisture.3-9cm
       lo: 0
       hi: 50
-      step: 0.8333333333333334
       hint: 000%
       unit: Inline
       row_label: Surface
@@ -176,6 +179,7 @@ items:
     name: air
     props:
       tone: light
+      row_format: show_unit=False, precision=0
     geometry:
       x: 82.5%
       y: 31.111%
@@ -235,44 +239,56 @@ items:
       width: 31.667%
       height: 12.0%
   - preset: ink-dial
-    name: bedroomBattery
+    name: topGust
     props:
       tone: dark
-      key: indoor.battery.battery#bedroom
-      caption: bed cells
+      key: environment.wind.speed.gustMax
+      lo: 0
+      hi: 60
+      hint: '00'
+      format: show_unit=False, precision=0
+      caption: top gust
     geometry:
       x: 34.167%
       y: 82.667%
       width: 7.5%
       height: 12.0%
   - preset: ink-dial
-    name: terrariumBattery
+    name: bedroomBattery
     props:
       tone: light
-      key: indoor.battery.battery#terrarium
-      caption: terra cells
+      key: indoor.battery.battery#bedroom
+      caption: battery
     geometry:
       x: 42.222%
       y: 82.667%
       width: 7.5%
       height: 12.0%
   - preset: ink-dial
-    name: bedroomHumidity
+    name: dryAir
     props:
       tone: dark
-      key: indoor.humidity.humidity#bedroom
-      caption: bedroom
+      key: environment.pressure.vaporPressureDeficit
+      lo: 0
+      hi: 3
+      hint: '0.0'
+      precision: 1
+      format: show_unit=False, precision=1, digit_budget=6, leading_zero=True, trailing_zeros=precision, true_zero=False
+      caption: VPD, kPa
     geometry:
       x: 50.278%
       y: 82.667%
       width: 7.5%
       height: 12.0%
   - preset: ink-dial
-    name: terrariumHumidity
+    name: deepSoil
     props:
       tone: light
-      key: indoor.humidity.humidity#terrarium
-      caption: terrarium
+      key: environment.soil.temperature.54cm
+      lo: 30
+      hi: 90
+      hint: 000°
+      caption: deep soil
     geometry:
       x: 58.333%
       y: 82.667%
@@ -293,10 +309,7 @@ items:
     props:
       tone: dark
       key: environment.wind.direction.direction
-      lo: 0
-      hi: 360
-      step: 6
-      segments: 60
+      style: compass
       hint: 000°
       unit: Hidden
       caption: wind from
@@ -306,11 +319,15 @@ items:
       width: 7.5%
       height: 12.0%
   - preset: ink-dial
-    name: outsideHumidity
+    name: coarseDust
     props:
       tone: light
-      key: environment.humidity.humidity
-      caption: outside
+      key: environment.airQuality.pm10
+      lo: 0
+      hi: 50
+      hint: '000'
+      format: show_unit=False, precision=0
+      caption: dust, pm10
     geometry:
       x: 82.5%
       y: 82.667%
@@ -323,12 +340,10 @@ items:
       key: environment.precipitation.daily
       lo: 0
       hi: 1
-      step: 0.016666666666666666
-      segments: 60
       hint: '0.0'
       precision: 1
-      unit: Hidden
-      caption: rain today
+      format: show_unit=False, precision=1, digit_budget=6, leading_zero=True, trailing_zeros=precision, true_zero=False
+      caption: rain, in
     geometry:
       x: 90.556%
       y: 82.667%

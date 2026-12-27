@@ -301,7 +301,7 @@ class Clock(Panel, tag='clock'):
 		super(Clock, self).__init__(*args, **kwargs)
 
 	@StateProperty(key='progress', default=None, allowNone=True)
-	def progress(self):
+	def progress(self) -> dict | None:
 		"""`true`, or `{width: 1.5, color: '#fff4', inset: 3}`: a thin arc round the clock that sweeps once a minute.
 
 		Smooth, no second digits: the arc's length is the share of the minute gone, redrawn 25 times a second."""

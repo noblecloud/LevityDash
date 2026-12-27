@@ -379,7 +379,7 @@ class Switch(Panel, tag='switch'):
 
 	@StateProperty(default='fade', allowNone=False, sortOrder=64)
 	def style(self) -> str:
-		"""How the old child becomes the new one: `fade`, `slide`, `spring` (a slider that overshoots and swings to rest), `flap` (split-flap board), `pages` (a pad flicked through), `coin`, `cube` or `deck`."""
+		"""How the old child becomes the new one: `fade`, `slide`, `spring` (a quick slider that settles without a wobble), `flap` (split-flap board), `pages` (a pad flicked through), `coin`, `cube` or `deck`."""
 		return self._style
 
 	@style.setter
@@ -418,7 +418,7 @@ class Switch(Panel, tag='switch'):
 
 	@StateProperty(default=0.5, allowNone=False, sortOrder=67)
 	def bounce(self) -> float:
-		"""How lively a change lands, 0 (stops dead) to 1 (runs a third past its stop and swings a few times)."""
+		"""How far a change runs past its stop before it settles, 0 (not at all) to 1 (a twentieth of the way). It never swings twice."""
 		return self._bounce
 
 	@bounce.setter

@@ -1,0 +1,43 @@
+# Ink, Polar: ice blue to white, aurora after dark. The day side; a dashboard with `night: true` turns to the other half after dark.
+# Written by docs/design-references/showcase/inkthemes.py; edit that and run build.py.
+name: ink-polar
+variant: {of: ink, title: Polar}
+mode: light
+extends: ink
+
+colors:
+  background: '#c3dcea'
+  surface: '#fbfdfe'
+  sunk: '#edf0f2'
+  text: '#0c2233'
+  muted: '#314758'
+  faint: '#435a6a'
+  rule: '#dadee2'
+  accent: '#0f8f9c'
+  accent-text: '#0f8f9c'
+  on-accent: '#0c2233'
+  good: '#0c2233'
+  warn: '#0f8f9c'
+  bad: '#0f8f9c'
+  info: '#0c2233'
+  series-1: '#0f8f9c'
+  icon: '#6c7a84'
+  tile-dark: '#0c2233'
+  tile-light: '#fbfdfe'
+  ink-dark: '#fbfdfe'
+  ink-light: '#0c2233'
+  accent-dark: '#4fd6c4'
+  accent-light: '#0f8f9c'
+  cap-dark: {color: '#fbfdfe', alpha: 0.62}
+  cap-light: {color: '#0c2233', alpha: 0.62}
+  rule-dark: {color: '#fbfdfe', alpha: 0.2}
+  rule-light: {color: '#0c2233', alpha: 0.18}
+  moon: '#fbfdfe'
+  moon-shade: '#3c4e5c'
+
+scales:
+  backdrop: {0: '#eaf3f7', 1: '#c3dcea', 2: '#93bbd6'}
+
+night:
+  theme: ink-polar-night
+  dim: 0

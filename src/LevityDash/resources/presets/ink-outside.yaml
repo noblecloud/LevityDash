@@ -8,8 +8,8 @@ props:
     doc: 'The side of the tile: dark (ink fill, paper drawing) or light (paper fill, ink drawing)'
     type: text
   accent:
-    default: $accent
-    doc: The one red-orange mark of the tile (now, or look here)
+    default: $accent-${tone}
+    doc: The one coloured mark of the tile (now, or look here)
     type: color
   key:
     default: environment.temperature.temperature
@@ -34,13 +34,11 @@ props:
     min: 6
     max: 48
   lo:
-    default: 30
-    doc: The value the shortest line stands for
-    type: number
+    default: null
+    doc: The value the shortest line stands for; the lowest of the hours when left out
   hi:
-    default: 90
-    doc: The value the longest line stands for
-    type: number
+    default: null
+    doc: The value the longest line stands for; the highest of the hours when left out
 template:
   type: group
   border:

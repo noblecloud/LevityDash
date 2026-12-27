@@ -380,7 +380,6 @@ items:
         height: 100%
       style: spring
       direction: up
-      bounce: 0.7
       cycle: 12s
       cycle-offset: 0s
       items:

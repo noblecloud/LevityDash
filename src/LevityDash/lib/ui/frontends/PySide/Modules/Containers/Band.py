@@ -8,7 +8,7 @@
   gap: 2%             # space between items, a share of the band's length
   dwell: 8s           # step: how long each stop lasts
   transition: 600ms   # step: how long a move takes
-  bounce: 0.5         # step: 0 to 1, a springy move that runs past its stop and swings back (none: the plain ease)
+  bounce: 0.5         # step: 0 to 1, a quick move that runs a touch past its stop and settles (none: the plain ease)
   step: 1             # step: items per move (`page` moves a whole page of `visible`)
   speed: 0.25         # continuous: items per second
   fps: 30             # continuous: frames per second (a lower number costs less on a slow machine)
@@ -1294,7 +1294,7 @@ class Band(Panel, tag='band'):
 
 	@StateProperty(default=None, allowNone=True, sortOrder=66)
 	def bounce(self) -> Optional[float]:
-		"""Step mode: a springy move, 0 to 1. It pulls back, runs past its stop and swings to rest. Leave it out for the plain ease."""
+		"""Step mode: a quick, springy move, 0 to 1. It is off at once, runs at most a touch past its stop and settles. Leave it out for the plain ease."""
 		return self._bounce
 
 	@bounce.setter

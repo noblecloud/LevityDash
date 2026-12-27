@@ -8,8 +8,8 @@ props:
     doc: 'The side of the tile: dark (ink fill, paper drawing) or light (paper fill, ink drawing)'
     type: text
   accent:
-    default: $accent
-    doc: The one red-orange mark of the tile (now, or look here)
+    default: $accent-${tone}
+    doc: The one coloured mark of the tile (now, or look here)
     type: color
   key:
     default: indoor.temperature.temperature#bedroom
@@ -69,8 +69,8 @@ template:
           group: global.room
           matchAll: true
     geometry:
-      x: 11.607%
-      y: 18.519%
+      x: 12.5%
+      y: 25.926%
       width: 33.929%
       height: 25.926%
   - type: text
@@ -85,8 +85,8 @@ template:
       group: global.detail
       matchAll: true
     geometry:
-      x: 11.607%
-      y: 64.815%
+      x: 12.5%
+      y: 63.889%
       width: 25.893%
       height: 9.722%
   - type: realtime.text
@@ -109,8 +109,8 @@ template:
           group: global.detail
           matchAll: true
     geometry:
-      x: 38.393%
-      y: 64.815%
+      x: 39.286%
+      y: 63.889%
       width: 15.179%
       height: 9.722%
   - type: marks
@@ -125,7 +125,7 @@ template:
     hi: $hi
     band: $band
     geometry:
-      x: 54.464%
-      y: 12.963%
-      width: 33.929%
-      height: 74.074%
+      x: 58.036%
+      y: 24.074%
+      width: 30.357%
+      height: 53.704%

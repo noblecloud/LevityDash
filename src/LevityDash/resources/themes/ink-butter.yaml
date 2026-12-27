@@ -1,0 +1,40 @@
+# Ink, Butter: egg yellow with a tomato mark. The day side; a dashboard with `night: true` turns to the other half after dark.
+# Written by docs/design-references/showcase/inkthemes.py; edit that and run build.py.
+name: ink-butter
+variant: {of: ink, title: Butter}
+mode: light
+extends: ink
+
+colors:
+  background: '#f3c63f'
+  surface: '#fffaea'
+  sunk: '#f1ecdc'
+  text: '#1d1707'
+  muted: '#483a12'
+  faint: '#5d4c18'
+  rule: '#dfdaca'
+  accent: '#e2401a'
+  accent-text: '#e2401a'
+  on-accent: '#1d1707'
+  good: '#1d1707'
+  warn: '#e2401a'
+  bad: '#e2401a'
+  info: '#1d1707'
+  series-1: '#e2401a'
+  icon: '#777262'
+  tile-dark: '#1d1707'
+  tile-light: '#fffaea'
+  ink-dark: '#fffaea'
+  ink-light: '#1d1707'
+  accent-dark: '#ff5b35'
+  accent-light: '#e2401a'
+  cap-dark: {color: '#fffaea', alpha: 0.62}
+  cap-light: {color: '#1d1707', alpha: 0.62}
+  rule-dark: {color: '#fffaea', alpha: 0.2}
+  rule-light: {color: '#1d1707', alpha: 0.18}
+  moon: '#fffaea'
+  moon-shade: '#4a4434'
+
+night:
+  theme: ink-butter-night
+  dim: 0

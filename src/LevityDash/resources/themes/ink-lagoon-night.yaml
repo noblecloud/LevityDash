@@ -1,0 +1,40 @@
+# Ink, Lagoon: sea green with a coral mark. After dark.
+# Written by docs/design-references/showcase/inkthemes.py; edit that and run build.py.
+name: ink-lagoon-night
+variant: {of: ink, title: Lagoon}
+mode: dark
+extends: ink
+
+colors:
+  background: '#0b3a3e'
+  surface: '#124e52'
+  sunk: '#114b4f'
+  text: '#e4f7f3'
+  muted: '#b9d1cf'
+  faint: '#a3bebd'
+  rule: '#2f6669'
+  accent: '#ff7d5a'
+  accent-text: '#ff7d5a'
+  on-accent: '#04181b'
+  good: '#e4f7f3'
+  warn: '#ff7d5a'
+  bad: '#ff7d5a'
+  info: '#e4f7f3'
+  series-1: '#ff7d5a'
+  icon: '#90b3b3'
+  tile-dark: '#04181b'
+  tile-light: '#124e52'
+  ink-dark: '#e4f7f3'
+  ink-light: '#e4f7f3'
+  accent-dark: '#ff7d5a'
+  accent-light: '#ff7d5a'
+  cap-dark: {color: '#e4f7f3', alpha: 0.62}
+  cap-light: {color: '#e4f7f3', alpha: 0.62}
+  rule-dark: {color: '#e4f7f3', alpha: 0.2}
+  rule-light: {color: '#e4f7f3', alpha: 0.18}
+  moon: '#e4f7f3'
+  moon-shade: '#314546'
+
+night:
+  theme: ink-lagoon-night
+  dim: 0

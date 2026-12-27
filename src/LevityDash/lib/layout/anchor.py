@@ -9,7 +9,7 @@ point of a named sibling instead, so "centre this label under that number" survi
 	  geometry: {width: 50%, height: 10%}      # a size only; the position comes from the anchor
 	  align-to: {to: temp, y: bottom, self-y: top, offset: {y: 1mm}}
 
-`align-to:` is a sibling's name, or a mapping with `to` (the sibling's `name`), `x` (`left`, `center`, `right`; the point on the sibling, default `center`);
+`align-to:` is a sibling's name, or a mapping with `to` (the sibling's `name`), `x` (`left`, `center`, `right`, or `ink-left` / `ink-right`: the side of the text it draws; the point on the sibling, default `center`);
 `y` (`top`, `center`, `bottom`, or `ink-top` / `ink-bottom`: the edge of the text the sibling draws, its letters plus a goo's
 reach, not its box; `baseline`, the line its letters stand on, so a descender does not count; default `center`); `self-x`, `self-y` (the point on this item; they default to the same word
 as `x` and `y`, which is "centre with centre", or "left edge with left edge"); `offset: {x, y}` (lengths, added after;
@@ -26,12 +26,12 @@ from .spec import implements
 
 __all__ = ['Anchor', 'AnchorError', 'place', 'POINTS_X', 'POINTS_Y', 'INK_POINTS']
 
-POINTS_X = ('left', 'center', 'right')
+POINTS_X = ('left', 'center', 'right', 'ink-left', 'ink-right')
 POINTS_Y = ('top', 'center', 'bottom', 'ink-top', 'ink-bottom', 'baseline')
 _KEYS = {'to', 'x', 'y', 'self-x', 'self-y', 'offset'}
-_FRACTION = {'left': 0.0, 'top': 0.0, 'center': 0.5, 'right': 1.0, 'bottom': 1.0, 'ink-top': 0.0, 'ink-bottom': 1.0, 'baseline': 1.0}
+_FRACTION = {'ink-left': 0.0, 'ink-right': 1.0, 'left': 0.0, 'top': 0.0, 'center': 0.5, 'right': 1.0, 'bottom': 1.0, 'ink-top': 0.0, 'ink-bottom': 1.0, 'baseline': 1.0}
 #: Points on a text's drawn ink (glyphs plus a goo's reach) rather than its box. On this item they mean its box edge.
-INK_POINTS = ('ink-top', 'ink-bottom', 'baseline')
+INK_POINTS = ('ink-top', 'ink-bottom', 'baseline', 'ink-left', 'ink-right')
 
 
 class AnchorError(ValueError):

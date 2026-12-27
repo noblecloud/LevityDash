@@ -1,0 +1,40 @@
+# Ink, Lagoon: sea green with a coral mark. The day side; a dashboard with `night: true` turns to the other half after dark.
+# Written by docs/design-references/showcase/inkthemes.py; edit that and run build.py.
+name: ink-lagoon
+variant: {of: ink, title: Lagoon}
+mode: light
+extends: ink
+
+colors:
+  background: '#55bdb2'
+  surface: '#eefaf6'
+  sunk: '#e0edea'
+  text: '#07292e'
+  muted: '#154446'
+  faint: '#154446'
+  rule: '#ceddda'
+  accent: '#e2512c'
+  accent-text: '#e2512c'
+  on-accent: '#07292e'
+  good: '#07292e'
+  warn: '#e2512c'
+  bad: '#e2512c'
+  info: '#07292e'
+  series-1: '#e2512c'
+  icon: '#637d7e'
+  tile-dark: '#07292e'
+  tile-light: '#eefaf6'
+  ink-dark: '#eefaf6'
+  ink-light: '#07292e'
+  accent-dark: '#ff7d5a'
+  accent-light: '#e2512c'
+  cap-dark: {color: '#eefaf6', alpha: 0.62}
+  cap-light: {color: '#07292e', alpha: 0.62}
+  rule-dark: {color: '#eefaf6', alpha: 0.2}
+  rule-light: {color: '#07292e', alpha: 0.18}
+  moon: '#eefaf6'
+  moon-shade: '#355356'
+
+night:
+  theme: ink-lagoon-night
+  dim: 0

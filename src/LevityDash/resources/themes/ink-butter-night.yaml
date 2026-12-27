@@ -1,0 +1,40 @@
+# Ink, Butter: egg yellow with a tomato mark. After dark.
+# Written by docs/design-references/showcase/inkthemes.py; edit that and run build.py.
+name: ink-butter-night
+variant: {of: ink, title: Butter}
+mode: dark
+extends: ink
+
+colors:
+  background: '#2e2408'
+  surface: '#4d3d10'
+  sunk: '#4a3a0f'
+  text: '#fff3cf'
+  muted: '#d5caa7'
+  faint: '#c0b593'
+  rule: '#66562b'
+  accent: '#ffc52e'
+  accent-text: '#ffc52e'
+  on-accent: '#130f04'
+  good: '#fff3cf'
+  warn: '#ffc52e'
+  bad: '#ffc52e'
+  info: '#fff3cf'
+  series-1: '#ffc52e'
+  icon: '#b8aa83'
+  tile-dark: '#130f04'
+  tile-light: '#4d3d10'
+  ink-dark: '#fff3cf'
+  ink-light: '#fff3cf'
+  accent-dark: '#ffc52e'
+  accent-light: '#ffc52e'
+  cap-dark: {color: '#fff3cf', alpha: 0.62}
+  cap-light: {color: '#fff3cf', alpha: 0.62}
+  rule-dark: {color: '#fff3cf', alpha: 0.2}
+  rule-light: {color: '#fff3cf', alpha: 0.18}
+  moon: '#fff3cf'
+  moon-shade: '#423d2d'
+
+night:
+  theme: ink-butter-night
+  dim: 0

@@ -1,6 +1,7 @@
 # Three colours: ink, paper and one red-orange. The `Ink` template and the `ink-*` presets use it: tiles alternate
 # between ink and paper, so a tile asks for its side by name (`$tile-dark`, `$ink-light`) and the preset's `tone`
-# property picks which. Opt-in, like every theme.
+# property picks which. Opt-in, like every theme. The other colour ways (`ink-<name>`) are written by
+# docs/design-references/showcase/inkthemes.py.
 name: ink
 variant: {of: ink, title: Grey}
 mode: light
@@ -16,6 +17,8 @@ colors:
   rule: '#d9d6cf'
   accent: '#ff4a1c'
   accent-text: '#d93a10'
+  accent-dark: $accent                         # the accent on a dark tile and on a light one: the same here, and a colour way may split them
+  accent-light: $accent
   on-accent: '#111110'
   good: '#111110'
   warn: '#ff4a1c'
@@ -33,8 +36,8 @@ colors:
   tile-light: '#f4f2ed'
   ink-dark: '#f4f2ed'                          # the number and the drawing on a dark tile
   ink-light: '#111110'
-  cap-dark: {color: '#f4f2ed', alpha: 0.55}    # the small word under it
-  cap-light: {color: '#111110', alpha: 0.55}
+  cap-dark: {color: '#f4f2ed', alpha: 0.6}    # the small word under it
+  cap-light: {color: '#111110', alpha: 0.62}
   rule-dark: {color: '#f4f2ed', alpha: 0.18}   # the faint part of a drawing
   rule-light: {color: '#111110', alpha: 0.16}
   needle-glow: {color: '#111110', alpha: 0}
@@ -49,6 +52,10 @@ fonts:
 
 scales:
   temperature: {20°F: '#111110', 60°F: '#111110', 90°F: '#ff4a1c'}
+
+night:
+  theme: ink-night
+  dim: 0
 
 cards:
   card: {enabled: true, radius: 26px, weight: 0, fill: $tile-light, corners: squircle}
