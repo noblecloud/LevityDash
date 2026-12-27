@@ -19,10 +19,12 @@ Written 12-27 by the project thread "Write tasks for new display types", at Neal
 Any image with readings sitting on it where they belong: a floor plan with a temperature in each room, a photo of a shelf with a sensor on each plant, a diagram of a machine with its temperatures, a street map you drew yourself. A pin is a dot, a value, a label, or all three.
 
 ## Is it new?
-It is the image item (task 53) plus a pin layer. The map item has its own pins being designed in the thread "Build a map item with pins"; the point is **one pin layer, two surfaces**. Do not build a second pin system. Agree with that thread first:
-- one pin record: `id`, a place (`lat`/`lon` on a map, `x`/`y` as 0 to 1 fractions of the picture here), `label`, `kind`, a value, `time` (for age and fade);
-- one drawing: styles, collision handling, value bubbles, age fade, clustering (clustering only makes sense on a map; here it is off);
-- one source of pins: fixed ones written in the board, and data ones that a plugin publishes as numbered slots (tasks 47 to 50 use `.lat`/`.lon`; the picture form uses `.x`/`.y`).
+It is the image item (task 53) plus a pin layer, and the map thread has now settled the shared pieces (on dev: `weathermap/overlays.py`, `overlayitem.py`, docs in `docs/config/dashboard/map.md`):
+- the record is `Point` (id, lat, lon, time, heading, speed, altitude, radius, label, weight, extra), Qt-free and not tied to the map;
+- style and life are a `Layer`: `shape` (dot, ring, blob, arrow, ship), `color` (ramp name, theme colour or hex), `size`, `flash`, `fade`, `floor`, `ttl`, `track`, `label`, `max`; ageing is Qt-free too;
+- painting is `OverlayPart._paintPoint`, still map-bound (it projects lat/lon through the map's viewport). Not built yet there: value bubbles, collision nudging, clustering.
+
+Plan agreed with that thread (they offered; confirm it has landed before starting): `Point` gains optional `x`, `y` (0 to 1 fractions of the picture) and the painter takes a `project(point)` function, so the map passes its viewport projection and the picture passes a box mapping. This task then adds what the picture needs and the map will want too: **value bubbles** (a pin that shows a reading), collision nudging with leader lines, and a `value`/`key` on a pin. Do not fork the painter; extend `Layer` and `Point`. Clustering stays off for pictures.
 
 ## Board file
 ```yaml
