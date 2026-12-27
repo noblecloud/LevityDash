@@ -53,13 +53,15 @@ def _rank(source) -> tuple:
 
 
 def _isStale(container) -> bool:
-	"""Whether a source's live reading has gone quiet for longer than its ``maxAge``.
+	"""Whether a source's live reading has gone quiet for longer than its ``maxAge``, or the source said it has none now.
 
-	Only a realtime reading from a source that sets a ``maxAge`` can be stale; a forecast never is.
+	Otherwise only a realtime reading from a source that sets a ``maxAge`` can be stale; a forecast never is.
 	Anything that cannot be judged (no timestamp, odd value) counts as fresh, so a bug here can only
 	leave the old behaviour in place.
 	"""
 	try:
+		if container.isRealtime and getattr(container.now, 'isCleared', False) is True:
+			return True
 		maxAge = getattr(container.source.config, 'maxAge', None)
 		if not maxAge or not container.isRealtime:
 			return False

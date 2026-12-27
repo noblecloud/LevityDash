@@ -42,6 +42,7 @@ from LevityDash.lib.ui.frontends.PySide.utils import cacheItem
 from LevityDash.lib.ui.Geometry import DimensionType, parseWidth, size_px
 from LevityDash.lib.ui.fonts import defaultFont
 from LevityDash.lib.ui.glow import Glow, GlowMixin, paintGlow, resolveGlow
+from LevityDash.lib.utils.various import NoValue
 from LevityDash.lib.valuesource import openValueSource
 from .elements import gaugeKeyName
 from .meter import Meter
@@ -52,6 +53,9 @@ log = UILogger.getChild('meter.bar')
 __all__ = ['Bar']
 
 _CAPS = {'round': Qt.PenCapStyle.RoundCap, 'square': Qt.PenCapStyle.SquareCap, 'flat': Qt.PenCapStyle.FlatCap}
+
+#: What stands where a number would while the key has no reading.
+NO_READING = str(NoValue)
 
 #: Sides of the box a label or tick can sit on, by the words a spec may use.
 #: `before` is the top of a lying bar and the left of a standing one; `after` the other side.
@@ -198,12 +202,23 @@ class Bar(GlowMixin, Meter):
 
 	@value.setter
 	def value(self, value):
-		if isinstance(value, (int, float)):
+		if value is NoValue:
+			self._clearReading()
+		elif isinstance(value, (int, float)):
 			self.valueClass = value
-			if float(value) == float(self._value):
+			if float(value) == float(self._value) and self.hasReading:
 				return
 			self._value = value
-			self._redraw()
+			self.hasReading = True
+			self._valueChanged()
+
+	def _valueChanged(self) -> None:
+		self._redraw()
+
+	@property
+	def _reading(self):
+		"""The value to draw, or None while the key has no reading."""
+		return self._value if self.hasReading else None
 
 	def refresh(self):
 		self._redraw()
@@ -648,6 +663,10 @@ class Bar(GlowMixin, Meter):
 		return fill
 
 	def _setFillEnd(self, end: str, value) -> None:
+		if value is None:  # the key lost its reading: hidden, as before its first one
+			self._pending.add(('fill', end))
+			self._redraw()
+			return
 		try:
 			value = float(value)
 		except (TypeError, ValueError):
@@ -731,6 +750,10 @@ class Bar(GlowMixin, Meter):
 		return marker
 
 	def _setMarkerValue(self, marker: dict, value) -> None:
+		if value is None:
+			marker['value'] = None
+			self._redraw()
+			return
 		try:
 			value = float(value)
 		except (TypeError, ValueError):
@@ -800,12 +823,13 @@ class Bar(GlowMixin, Meter):
 			return spec, None, 0.0
 		text = spec.get('text')
 		if text is None and spec.get('value') is not None:
-			text = self._text(self._toData(self._valueOf(spec['value'])), spec.get('format'))
+			shown = self._valueOf(spec['value'])
+			text = NO_READING if shown is None else self._text(self._toData(shown), spec.get('format'))
 		color = self._qc(spec['color']) if spec.get('color') is not None else None
 		return str(text or ''), color, float(spec['size'] if isinstance(spec.get('size'), (int, float)) else 0.0)
 
 	def _valueOf(self, raw):
-		return self._value if raw in ('value', True) else raw
+		return self._reading if raw in ('value', True) else raw
 
 	def _layout(self, painter: QPainter) -> Optional[dict]:
 		"""Every length the paint needs, from the box, the specs and the current value."""
@@ -885,7 +909,7 @@ class Bar(GlowMixin, Meter):
 
 		valueFont = self._valueFont(valueSize)
 		fm = QFontMetricsF(valueFont)
-		current = self._text(self._value, valueSpec.get('format'))
+		current = self._text(self._value, valueSpec.get('format')) if self.hasReading else NO_READING
 		widest = max(
 			fm.horizontalAdvance(current),
 			fm.horizontalAdvance(self._text(self._range.rounded_max, valueSpec.get('format'))),
@@ -1022,7 +1046,9 @@ class Bar(GlowMixin, Meter):
 		if fill is None or self._pending:
 			return color
 		start = fill['from'] if fill['from'] is not None else float(self._range.rounded_min)
-		end = fill['to'] if fill['to'] is not None else self._value
+		end = fill['to'] if fill['to'] is not None else self._reading
+		if end is None:
+			return color
 		ta, tb = sorted((self._t(start), self._t(end)))
 		if not ta - 1e-9 <= t <= tb + 1e-9:
 			return color
@@ -1149,7 +1175,7 @@ class Bar(GlowMixin, Meter):
 			dim.setAlphaF(dim.alphaF() * 0.32)
 		lit, color = 0, dim
 		fill = self._fill
-		if fill is not None and not self._pending and self._value is not None:
+		if fill is not None and not self._pending and self._reading is not None:
 			share = min(max(self._t(self._value), 0.0), 1.0)
 			lit = max(1 if share > 1e-6 else 0, round(share * count))
 			base = self._qc(fill['color']) if fill['color'] is not None else self._qc('$accent')
@@ -1189,7 +1215,7 @@ class Bar(GlowMixin, Meter):
 			return
 		line: LineTrack = layout['line']
 		start = fill['from'] if fill['from'] is not None else float(self._range.rounded_min)
-		end = fill['to'] if fill['to'] is not None else self._value
+		end = fill['to'] if fill['to'] is not None else self._reading
 		if start is None or end is None:
 			return
 		ta, tb = sorted((self._t(start), self._t(end)))
@@ -1380,7 +1406,7 @@ class Bar(GlowMixin, Meter):
 				continue
 			self._drawMarker(painter, layout, marker['type'], self._t(marker['value']), marker['color'], marker['size'], marker['side'], resolveGlow(marker['glow'], self.glow))
 		pointer = self._pointerSpec
-		if pointer is not None:
+		if pointer is not None and self.hasReading:
 			size = None if pointer.get('size') is None else _sizeOrBound(pointer['size'], 'size')
 			side = _SIDES.get(str(pointer.get('side', 'before')).lower(), 'before')
 			self._drawMarker(painter, layout, str(pointer.get('type', 'triangle')).lower(), self._t(self._value), pointer.get('color'), size, side, resolveGlow(Glow.decode(pointer.get('glow')), self.glow))

@@ -1,0 +1,8 @@
+id = "Aircraft"
+kind = "plugin"
+name = "Aircraft"
+api = 1
+entry = "Aircraft.py"
+description = "Aircraft near you, from adsb.fi and others or your own receiver"
+needs = ["internet"]
+keys = ["aircraft.*"]

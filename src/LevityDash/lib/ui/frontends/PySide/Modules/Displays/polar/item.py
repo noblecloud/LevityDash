@@ -292,7 +292,11 @@ class Polar(Panel, tag='polar'):
 			self._radarChanged(field, slot, source.get())
 
 	def _radarChanged(self, field: str, slot, value):
-		if value is None or type(value).__name__ == 'UnsetType':
+		if type(value).__name__ == 'UnsetType':
+			return
+		if value is None:  # the key lost its reading, or a stand-in has none
+			if self._radarValues.pop((field, slot), None) is not None:
+				Polar._scheduleRadarRepaint(self)
 			return
 		if _RADAR_FIELDS.get(field, False):  # the field table says which slots hold text, so a new one cannot be missed
 			value = str(value).strip()
@@ -303,6 +307,9 @@ class Polar(Panel, tag='polar'):
 		if (field, slot) in self._radarValues and self._radarValues[(field, slot)] == value:
 			return  # the plugin republishes every slot's every field: only a change is worth a repaint
 		self._radarValues[(field, slot)] = value
+		Polar._scheduleRadarRepaint(self)
+
+	def _scheduleRadarRepaint(self):
 		# One repaint for the whole batch (a poll sets ~8 fields of 15 slots), a quarter second at the latest.
 		timer = getattr(self, '_radarRepaint', None)
 		if timer is None:
@@ -365,8 +372,14 @@ class Polar(Panel, tag='polar'):
 		if source is not None:
 			source.close()
 
-	def _follow(self, target: float):
-		"""Slide the carousel to a new direction, the short way round the circle."""
+	def _follow(self, target: Optional[float]):
+		"""Slide the carousel to a new direction, the short way round the circle. None: there is no reading, so it empties."""
+		if target is None:
+			if self._slide is not None:
+				self._slide.stop()
+			self._shown = None
+			self.update()
+			return
 		target %= 360
 		if self._shown is None or not self.isVisible():
 			self._shown = target

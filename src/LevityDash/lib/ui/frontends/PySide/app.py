@@ -1108,8 +1108,16 @@ class PluginsMenu(QMenu):
 			parts.append('overdue' if health == 'quiet' else 'not publishing')
 		return f'{plugin.name}: ' + ' · '.join(parts)
 
+	def _shown(self) -> list:
+		"""The plugins that get a submenu with controls: the loaded ones, and in remote mode also the person's own that run
+		in the backend and are not loaded here."""
+		shown = list(LevityDashboard.plugins)
+		if self._remote_connection() is not None:
+			shown += [addon for addon in getattr(LevityDashboard.plugins, 'addOns', {}).values() if addon.enabled and addon.loads and addon not in shown]
+		return shown
+
 	def buildItems(self):
-		for plugin in LevityDashboard.plugins:
+		for plugin in self._shown():
 			sub = QMenu(plugin.name, self)
 
 			# Non-action status header - the read-only "more info" line.
@@ -1147,6 +1155,48 @@ class PluginsMenu(QMenu):
 			# a dead connection). In live mode connection is None, so they
 			# stay enabled and drive the local plugins directly.
 			self._bulk_actions = (start_all, stop_all)
+		self._buildAddOns()
+
+	def _buildAddOns(self):
+		"""What is in the person's plugins folder, on or off, with the reason when it is not used. Turning one on is the one
+		place where its code gets to run, so it is a choice of its own and not part of *Start all*."""
+		found = getattr(LevityDashboard.plugins, 'addOns', None)
+		if not found:
+			return
+		menu = QMenu('My add-ons', self)
+		for addon in found.values():
+			sub = QMenu(addon.title, menu)
+			lines = [addon.id if addon.manifest is None else ' '.join(i for i in (addon.id, addon.manifest.version, f'({addon.manifest.kind})') if i)]
+			if addon.manifest is not None:
+				lines += [addon.manifest.description, f'by {addon.manifest.author}' if addon.manifest.author else '']
+			lines.append(addon.message)
+			for line in filter(None, lines):
+				info = QAction(line, sub)
+				info.setEnabled(False)
+				sub.addAction(info)
+			switch = QAction('On' if not addon.hasCode else 'On (runs its code)', sub)
+			switch.setCheckable(True)
+			switch.setChecked(addon.enabled)
+			switch.setEnabled(addon.enabled or addon.state == 'off')
+			switch.toggled.connect(partial(self.switchAddOn, addon.id))
+			sub.addAction(switch)
+			menu.addMenu(sub)
+		self.addSeparator()
+		self.addMenu(menu)
+
+	def switchAddOn(self, id_: str, enabled: bool):
+		plugins = LevityDashboard.plugins
+		try:
+			plugins.enable(id_) if enabled else plugins.disable(id_)
+		except Exception as e:  # noqa: BLE001 - a settings file that cannot be written must not take the menu with it
+			guiLog.error(f'{id_} could not be turned {"on" if enabled else "off"}: {e}')
+		# Not here: this runs inside an action the rebuild deletes.
+		QTimer.singleShot(0, self.rebuild)
+
+	def rebuild(self):
+		self.clear()
+		self._plugin_actions.clear()
+		self.buildItems()
 
 	@Slot()
 	def refresh_toggles(self):

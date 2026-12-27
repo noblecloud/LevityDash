@@ -1,0 +1,8 @@
+id = "WeatherFlow"
+kind = "plugin"
+name = "WeatherFlow"
+api = 1
+entry = "__init__.py"
+description = "A WeatherFlow Tempest station, over the local network and the internet"
+needs = ["network", "internet"]
+keys = ["environment.*"]

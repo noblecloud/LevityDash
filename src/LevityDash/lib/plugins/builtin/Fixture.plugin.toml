@@ -1,0 +1,6 @@
+id = "Fixture"
+kind = "plugin"
+name = "Fixture"
+api = 1
+entry = "Fixture.py"
+description = "Made-up readings from a scenario file, for tests and design work"

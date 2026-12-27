@@ -34,6 +34,7 @@
 		- [Flex and grid](config/dashboard/layout.md)
 		- [Studio](config/dashboard/studio.md)
 	- [Plugins](config/plugins.md ':id=plugin-config')
+- [Write a plugin](plugins/authoring.md)
 - [Development](development.md)
   - [Live reload](development/live-reload.md)
   - [Bug Reports](development/issues.md)

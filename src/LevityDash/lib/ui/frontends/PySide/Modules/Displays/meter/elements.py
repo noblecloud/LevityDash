@@ -57,6 +57,7 @@ from LevityDash.lib.utils.shared import (
 	INVERSE_GOLDEN_RATIO, ClosestMatchEnumMeta, Unset, clearCacheAttr, defer, factors, get,
 	guarded_cached_property, now, radialPoint,
 )
+from LevityDash.lib.utils.various import NoValue
 from LevityDash.lib.valuesource import openValueSource
 from unitcorn import Angle, Length, Measurement, Percentage
 
@@ -2513,7 +2514,7 @@ class Needle(GlowMixin, StatefulGaugePathItem):
 		# shift back or the pivot drifts off the arc's centre.
 		self.setTransform(gauge._recenterTransform, combine=False)
 		self.setZValue(-500)
-		self.setVisible(getattr(self, '_visible', True))
+		self.setVisible(getattr(self, '_visible', True) and gauge.hasReading)
 
 	@StateProperty(key='visible', default=True, allowNone=False, after=refresh)
 	def visible(self) -> bool:
@@ -3676,7 +3677,11 @@ class GaugeFill(GaugePathItem):
 			binding.unlink()
 
 	def setEnd(self, end: str, value) -> None:
-		"""Set a source-fed end. GUI thread only (the feed's slot runs there)."""
+		"""Set a source-fed end. GUI thread only (the feed's slot runs there). None (the key lost its reading) hides the fill."""
+		if value is None:
+			self._pending.add(end)
+			self._safeRefresh()
+			return
 		try:
 			value = float(value)
 		except (TypeError, ValueError):
@@ -3769,7 +3774,7 @@ class GaugeFill(GaugePathItem):
 	def _angles(self) -> Optional[tuple[float, float]]:
 		gauge = self.gauge
 		start = self._from if self._from is not None else gauge._range.rounded_min
-		end = self._to if self._to is not None else gauge.value
+		end = self._to if self._to is not None else gauge.value if gauge.hasReading else None
 		if start is None or end is None:
 			return None
 		try:
@@ -4010,8 +4015,8 @@ class GaugeCaption(GlowMixin, GaugePathItem, Stateful):
 		self._rebuildText()
 
 	def setCaptionValue(self, value) -> None:
-		"""Set the shown value. GUI thread only."""
-		self._value, self._hasValue = value, True
+		"""Set the shown value; None (the key lost its reading) shows nothing. GUI thread only."""
+		self._value, self._hasValue = value, value is not None
 		self._rebuildText()
 		self.gauge._syncCaptions()
 
@@ -4365,7 +4370,8 @@ class GaugeValueLabel(GaugeLabel):
 					raise NotImplementedError
 
 		def _valueAccessor(self):
-			return self.parent.parent.value
+			gauge = self.parent.parent
+			return gauge.value if gauge.hasReading else NoValue
 
 		@defer(pool_attr='action_pool')
 		def updateTransform(self, rect: QRectF = None, updateShared: bool = True, updatePath: bool = True, reason: str = None, *args):
@@ -4591,6 +4597,8 @@ class GaugeValueLabel(GaugeLabel):
 		self._format_spec = value
 
 	def format_value(self, value: Measurement) -> str:
+		if value is NoValue:
+			return str(value)
 		format_spec = self.format_spec
 		if format_spec == 'duration':
 			return formatDuration(value)

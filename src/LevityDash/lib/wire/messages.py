@@ -61,10 +61,13 @@ def encode_container(container: 'Container') -> Optional[dict]:
 	metadata = container.metadata or {}
 	icon_alias = None
 	rawValue = observationValue.value
-	if rawValue is NoValue:
+	cleared = bool(getattr(observationValue, 'isCleared', False))
+	if rawValue is NoValue and not cleared:
 		# A recorded log with no entries yet answers NoValue, a bare object(): nothing to push.
 		return None
-	if metadata.get('type') == 'icon':
+	if cleared:
+		rawValue = None
+	elif metadata.get('type') == 'icon':
 		# Icon objects carry a QFont and aren't wire-safe - push the alias
 		# string and let the frontend resolve it lazily (see containers.py's
 		# RemoteObservationValue.icon_alias).
@@ -84,13 +87,19 @@ def encode_container(container: 'Container') -> Optional[dict]:
 		'metadata': wireMetadata,
 		'icon_alias': icon_alias,
 		'flags': {name: getattr(container, name) for name in _FLAG_NAMES},
+		# The source said it has no reading now. An older frontend ignores this and reads the None in `value`.
+		**({'cleared': True} if cleared else {}),
 	}
 
 
 def apply_container_update(remoteContainer: RemoteContainer, incoming: dict) -> None:
 	"""Apply a received wire message dict onto a frontend ``RemoteContainer``."""
+	if incoming.get('cleared'):
+		value = NoValue
+	else:
+		value = decode_value(incoming['value']) if incoming['value'] is not None else None
 	remoteContainer._update(
-		value=decode_value(incoming['value']) if incoming['value'] is not None else None,
+		value=value,
 		timestamp=decode_value(incoming['timestamp']) if incoming['timestamp'] is not None else None,
 		metadata=incoming['metadata'],
 		flags=ContainerFlags(**incoming['flags']),

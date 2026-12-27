@@ -292,7 +292,20 @@ def search_paths() -> list[Path]:
 
 def available() -> list[str]:
 	"""Names of the themes found on the search paths."""
-	return sorted({p.stem for d in search_paths() if d.is_dir() for p in d.glob('*.yaml')})
+	return sorted({p.stem for d in search_paths() if d.is_dir() for p in d.glob('*.yaml')} | set(_addon_themes()))
+
+
+def _addon_themes() -> dict[str, Path]:
+	"""``{'<add-on>/<theme>': file}``: what the add-ons that are on bring."""
+	from LevityDash.lib.addons import enabledFolders
+	return {f'{owner}/{path.stem}': path for owner, folder in enabledFolders('themes') for path in folder.glob('*.yaml')}
+
+
+def _files(name: str) -> list[Path]:
+	if '/' in name:
+		path = _addon_themes().get(name)
+		return [] if path is None else [path]
+	return [directory / f'{name}.yaml' for directory in search_paths()]
 
 
 def families() -> dict[str, list[tuple[str, str]]]:
@@ -309,12 +322,12 @@ def families() -> dict[str, list[tuple[str, str]]]:
 
 
 def load(name: str) -> Theme:
-	"""The theme called ``name``: the first ``<name>.yaml`` on the search paths (user folders first)."""
+	"""The theme called ``name``: the first ``<name>.yaml`` on the search paths (user folders first),
+	or ``<add-on>/<name>`` for one that an add-on brings."""
 	with _lock:
 		if name in _cache:
 			return _cache[name]
-		for directory in search_paths():
-			path = directory / f'{name}.yaml'
+		for path in _files(name):
 			if path.is_file():
 				with open(path, encoding='utf-8') as f:
 					data = yaml.safe_load(f) or {}

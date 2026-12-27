@@ -1,0 +1,14 @@
+# The manifest. LevityDash reads it before it runs any of the code.
+id = "folder-watch"             # the same as this folder's name, and the name boards use for the source
+kind = "plugin"                 # plugin (brings data in), or pack (looks only, no code)
+name = "Folder watch"
+version = "0.1.0"
+api = 1                         # the plugin API it is written for
+entry = "folder_watch.py"
+description = "How many files are in a folder, and when the newest one came"
+author = "Your name"
+license = "GPL-3.0-only"
+keys = ["folder.*"]             # what it publishes, for people who are choosing one
+# needs = ["network"]           # shown to the person: network, internet, bluetooth, serial, sensor, ...
+# packages = ["paho-mqtt>=2"]   # Python packages it imports; it stays off, with a line saying why, until they are there
+presets = "presets"             # also themes, dashboards, icons: folders of files that need no code

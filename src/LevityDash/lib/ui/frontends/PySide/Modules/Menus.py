@@ -665,6 +665,10 @@ class DashboardTemplates(QMenu):
 			if file.path.name.endswith('.yaml') or file.path.name.endswith('.levity'):
 				name = file.name.split('.')[0]
 				self.addAction(name, lambda file=file: self.parent_item.centralWidget().base.loadTemplate(file.path))
+		from LevityDash.lib.addons import enabledFolders
+		for owner, folder in enabledFolders('dashboards'):
+			for path in sorted(folder.glob('*.levity')):
+				self.addAction(f'{owner}: {path.stem}', lambda path=path: self.parent_item.centralWidget().base.loadTemplate(path))
 
 
 __all__ = ['BaseContextMenu', 'LabelContextMenu', 'TimeContextMenu', 'CentralPanelContextMenu', 'EditableLabelContextMenu', 'RealtimeContextMenu']

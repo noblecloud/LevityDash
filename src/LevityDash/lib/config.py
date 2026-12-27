@@ -510,19 +510,6 @@ class PluginsConfig(LevityConfig):
 		return result
 
 	@property
-	def userPlugins(self) -> dict[str, dict[str, EasyPath] | EasyPathFile]:
-		pluginsDir = self.userPath['plugins'].asDict(depth=1)
-		result = {}
-
-		for name, pluginDir in pluginsDir.items():
-			if '.py' in name and name != 'plugins.py':
-				result[name.strip('.py')] = pluginDir
-			elif isinstance(pluginDir, dict) and '__init__.py' in pluginDir.keys():
-				result[name] = pluginDir['__init__.py']
-
-		return result
-
-	@property
 	def userPluginsDir(self) -> EasyPath:
 		return self.userPath['plugins']
 

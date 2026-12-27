@@ -40,7 +40,7 @@ from LevityDash.lib.history import Extent, HistoryBackend, Sample, fromTimestamp
 
 __all__ = [
 	'HistoryStore', 'KEEP_FOR', 'WRITE_EVERY', 'historyStore', 'recordLog', 'restoreLog', 'recordRealtime', 'recordTimeseries',
-	'recordRaw', 'latestRaw', 'extentOf', 'readSeries', 'restoreSince', 'startRecorder', 'stopRecorder',
+	'recordRaw', 'latestRaw', 'recordPoints', 'restorePoints', 'extentOf', 'readSeries', 'restoreSince', 'startRecorder', 'stopRecorder',
 ]
 
 log = logging.getLogger('LevityDash.history')
@@ -52,7 +52,7 @@ WRITE_EVERY = timedelta(minutes=1)
 #: A response body is not kept past this size.
 MAX_RAW_BYTES = 2 * 1024 * 1024
 
-LOG, REALTIME, RAW = 'log', 'realtime', 'raw'
+LOG, REALTIME, RAW, POINTS = 'log', 'realtime', 'raw', 'points'
 HOURLY, DAILY, MINUTELY = 'hourly', 'daily', 'minutely'
 #: The streams a forecast's rows are kept in, one per period.
 SERIES_STREAMS = (HOURLY, DAILY, MINUTELY)
@@ -291,6 +291,43 @@ def recordRaw(plugin: Any, name: str, body: Any) -> bool:
 		return False
 
 
+def recordPoints(plugin: Any, key: str, points: List[dict]) -> int:
+	"""Keep points of `plugin` (`lib/points.py`), each at its own time. Returns how many. Never raises."""
+	try:
+		if not points or (store := historyStore()) is None:
+			return 0
+		samples, taken = [], set()
+		for point in points:
+			ts = point['time']
+			while ts in taken:  # a row with the same key and time would replace the other
+				ts += 1e-6
+			taken.add(ts)
+			samples.append(Sample(plugin.name, POINTS, key, ts, {name: value for name, value in point.items() if name != 'n'}))
+		store.put(samples)
+		return len(samples)
+	except Exception:
+		log.exception(f'{getattr(plugin, "name", plugin)}: its points could not be recorded')
+		return 0
+
+
+def restorePoints(plugin: Any) -> int:
+	"""Put the kept points of `plugin` that are not too old for their key back on the map. Never raises."""
+	try:
+		from LevityDash.lib.points import store as pointStore
+		kinds = {key: kind for key, kind in getattr(plugin, '_points', {}).items() if kind.history is not False}
+		if not kinds or (store := historyStore()) is None:
+			return 0
+		restored = 0
+		for key, kind in kinds.items():
+			since = datetime.now(timezone.utc) - timedelta(seconds=kind.keep)
+			samples = store.backend.read(plugin.name, POINTS, since, key=key)
+			restored += len(pointStore.publish(plugin.name, key, [sample.value for sample in samples]))
+		return restored
+	except Exception:
+		log.exception(f'{getattr(plugin, "name", plugin)}: its points could not be restored')
+		return 0
+
+
 def latestRaw(plugin: Any, name: str, within: Optional[timedelta] = None) -> Optional[Tuple[datetime, Any]]:
 	"""The newest kept response of `plugin`'s endpoint `name` as `(when it was fetched, body)`, or None.
 
@@ -359,8 +396,9 @@ def stopRecorder() -> None:
 def restoreLog(plugin: Any) -> int:
 	"""Put the stored history of `plugin` back into its log. Returns how many entries were restored.
 
-	Never raises. A plugin with no log, or with nothing stored, restores nothing.
+	Never raises. A plugin with no log, or with nothing stored, restores nothing. Its points on the map come back too.
 	"""
+	restorePoints(plugin)
 	try:
 		store = historyStore()
 		if store is None or getattr(plugin, 'log', None) is None:

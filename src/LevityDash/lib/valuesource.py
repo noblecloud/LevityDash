@@ -7,6 +7,9 @@ GUI thread, never on the plugin thread that published it.
 `openValueSource(text)` is what a `.levity` slot calls. A number gives a
 `Constant`. A key or an expression gives a `KeySource` that holds one
 `acquireValueSource` lease, and `release()` returns it.
+
+A source that loses its reading (its plugin published None) hands its
+subscribers `None` and answers `get()` with `Unset`, as before the first value.
 """
 from numbers import Number
 from typing import Any, Callable, List, Optional
@@ -20,6 +23,7 @@ from LevityDash.lib.plugins.computed import acquireValueSource, releaseValueSour
 from LevityDash.lib.plugins.expressions import Expression, ExpressionError
 from LevityDash.lib.plugins.plugin import AnySource
 from LevityDash.lib.stateful import Constant, ValueSource
+from LevityDash.lib.utils.various import NoValue
 from qolkit import Unset
 
 __all__ = ["KeySource", "openValueSource", "installStandIn"]
@@ -76,20 +80,24 @@ class _Feed(QObject):
 		self._connected = source
 		self.updateSlot()
 
-	def current(self) -> Any:
+	def _read(self) -> Any:
 		try:
 			return self._multi.value.now.value
 		except (AttributeError, ValueError):
 			return Unset
 
+	def current(self) -> Any:
+		value = self._read()
+		return Unset if value is NoValue else value
+
 	@Slot(object)
 	def updateSlot(self, *args):
 		if self._closed:
 			return
-		value = self.current()
+		value = self._read()
 		if value is Unset:
 			return
-		self._owner._emit(value)
+		self._owner._emit(None if value is NoValue else value)
 
 	def close(self):
 		self._closed = True
@@ -119,9 +127,10 @@ class KeySource:
 		if self._feed is not None:
 			return self._feed.current()
 		try:
-			return LevityDashboard.get_container(self.key).value.now.value
+			value = LevityDashboard.get_container(self.key).value.now.value
 		except (AttributeError, ValueError):
 			return Unset
+		return Unset if value is NoValue else value
 
 	def subscribe(self, callback: Callable[[Any], None]) -> Callable[[], None]:
 		if self._released:
