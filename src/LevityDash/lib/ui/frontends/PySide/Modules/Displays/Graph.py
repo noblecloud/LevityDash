@@ -410,6 +410,8 @@ class GraphItemData(Stateful, tag=...):
 		if not isMainThread():
 			callOnMainThread(self.__onValueChange)
 			return
+		if self.graph.scene() is None:
+			return  # the board was rebuilt (the night theme) after this was queued: the graph is gone
 		self.log.debug(f'Updating GraphItemData\[{self.key.name}]... Reason: value change')
 		self.graph.onAxisChange(Axis.Both)
 		self.__clearAxis(Axis.Both)
@@ -3947,6 +3949,21 @@ class TimeMarkers(QGraphicsRectItem, Stateful, tag=...):
 	def spacing_px(self) -> float:
 		return size_px(self.spacing, relativeTo=self.graph.geometry, dimension=DimensionType.width)
 
+	@StateProperty(key='style', default='dashed', allowNone=False)
+	def lineStyle(self) -> str:
+		"""`dashed` (heavier for longer periods), or `solid`: every line alike and unbroken."""
+		return getattr(self, '_lineStyle', 'dashed')
+
+	@lineStyle.setter
+	def lineStyle(self, value: str):
+		if value not in ('dashed', 'solid'):
+			raise ValueError(f'grid lines are dashed or solid, not {value!r}')
+		self._lineStyle = value
+
+	@lineStyle.after
+	def lineStyle(self):
+		self.updatePens()
+
 	def updatePens(self):
 		lineWidth = self.lineWidth_px
 		pen = QPen(self.color.QColor, lineWidth)
@@ -3979,6 +3996,10 @@ class TimeMarkers(QGraphicsRectItem, Stateful, tag=...):
 			3:  hour3,
 			1:  hour
 		}
+		if self.lineStyle == 'solid':
+			flat = QPen(self.color.QColor, self.lineWidth_px)
+			self.pens = {period: flat for period in self.pens}
+			self.setPen(Qt.NoPen)    # this item is a rect: its own default pen would frame the plot
 
 	def onAxisChange(self, axis: Axis):
 		if isinstance(axis, Axis) and axis & Axis.X:

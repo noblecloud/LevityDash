@@ -333,13 +333,7 @@ class Border(QGraphicsPathItem, Stateful, tag=...):
 
 	def _lampKey(self) -> tuple:
 		from LevityDash.lib.ui import raised as raisedFaces
-		from LevityDash.lib import light as lightlib, facing as facinglib
-		light = lightlib.current()
-		try:
-			bearing = facinglib.resolveFacing(default=None) if light.body != 'fixed' else None
-		except facinglib.FacingError:
-			bearing = None
-		return raisedFaces.lampKey(light, bearing)
+		return raisedFaces.currentLamp()
 
 	@staticmethod
 	def _themeColour(text: str) -> QColor:

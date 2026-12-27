@@ -852,7 +852,7 @@ class StateProperty(property):
 				if fromOwner is None:
 					if not self.allowNone:
 						fromOwner = Unset
-				elif not isinstance(fromOwner, self.returns) and fromOwner is not Unset:
+				elif fromOwner is not Unset and not self.isReturnType(fromOwner):
 					raise TypeError(f"{self} returned {type(fromOwner)} instead of {self.returns}")
 			except AttributeError as e:
 				if (factory := self.__options.get("factory.func", None)) is not None:
@@ -1332,9 +1332,9 @@ class StateProperty(property):
 
 			if isinstance(default, DefaultGroup) or default is UnsetDefault:
 				pass
-			elif encode and isinstance(default, self.returns):
+			elif encode and self.isReturnType(default):
 				default = self.encodeValue(default, owner)
-			elif not encode and not isinstance(default, self.returns):
+			elif not encode and not self.isReturnType(default):
 				default = self.decodeValue(default, owner)
 
 			if default is UnsetDefault:
@@ -1418,6 +1418,11 @@ class StateProperty(property):
 			if issubclass(t, Iterable) and not issubclass(t, str):
 				d[get_origin(t)] = get_args(t)
 		return d
+
+	def isReturnType(self, value: Any) -> bool:
+		"""Whether `value` is of the property's return type. A getter without a return annotation accepts anything."""
+		types = tuple(t for t in self.returns if isinstance(t, type))
+		return not types or isinstance(value, types)
 
 	@cached_property
 	def returnsSpecial(self) -> Tuple[Type | TypedIterable, ...]:
@@ -1566,7 +1571,7 @@ class StateProperty(property):
 				) is not None:
 					try:
 
-						if isinstance(state, self.returns):
+						if isinstance(state, tuple(t for t in self.returns if isinstance(t, type))):
 							# TODO: Look in to removing this
 							# TODO: Bad code smell
 							state = state.state
@@ -2434,7 +2439,7 @@ class Stateful(metaclass=StatefulMetaclass):
 						i = [
 							p
 							for _, p in expected.__state_items__.items()
-							if p.singleVal and isinstance(value, p.returns)
+							if p.singleVal and p.isReturnType(value)
 						]
 						if i:
 							value = {i[0].key: value}

@@ -10,6 +10,7 @@ as shares, so it scales to any window.
 from calendar import timegm
 from datetime import datetime
 
+from inkkit import digits
 from kit import *
 
 FREEZE = '2026-12-22T13:00:00'
@@ -33,7 +34,9 @@ BW, BH = 1440, 900                    # the board the numbers below are written 
 M, GAP = 24, 20
 COL = (BW - 2 * M - 11 * GAP) / 12
 ROW = (BH - 2 * M - 2 * GAP) / 3
-CAP = 11                              # the height of a capital in every small word (household's)
+CAP = 10                              # the height of a capital in every small word
+DROP = 1.28                           # a box that holds a capital and a descender, in capital heights
+BAND = 'Hy'                           # what every word is fitted to, so words with and without a descender are one size on one baseline
 SMALL = 13.5                          # digits read up close
 BIG = 36                              # digits read across the room
 NONE = {'left': 0, 'right': 0, 'top': 0, 'bottom': 0}
@@ -101,7 +104,9 @@ def well(rect, items=(), corner=20, depth=1.0, name=None, **kw):
 
 def word(s, rect, color='$muted', weight='SemiBold', align='BottomLeft', group='global.word', **kw):
 	"""A small word. The hint has no descender, so every word on the board is one size."""
-	return text(s, rect, color=color, weight=weight, align=align, group=group, **{'format-hint': 'HEADING', 'margins': NONE, **WGHT, **kw})
+	if not isinstance(rect, dict):
+		rect = (rect[0], rect[1], rect[2], rect[3] * DROP)    # down only: the baseline stays `rect[3]` under the top
+	return text(s, rect, color=color, weight=weight, align=align, group=group, **{'format-hint': BAND, 'margins': NONE, **WGHT, **kw})
 
 
 def num(key, rect, color='$text', hint='00', weight='SemiBold', group='global.num', align='BottomLeft', precision=0, unit='Hidden', tracking=-0.02,
@@ -141,14 +146,16 @@ def says(s, color, align='BottomRight', when=None, weight='SemiBold', group='glo
 	return {**t, 'when': when} if when else t
 
 
-def clockLine(fmt, rect, color='$text', align='BottomLeft', name=None, hint=None, weight='SemiBold', group=None, offset=None, tracking=-0.02):
+def clockLine(fmt, rect, color='$text', align='BottomLeft', name=None, hint=None, weight='SemiBold', group=None, offset=None, tracking=-0.02, **kw):
 	"""A `clock` holding one formatted line."""
 	cell = {'format': fmt, 'alignment': align, 'color': color, 'weight': weight, 'font': '$display', 'geometry': g(0, 0, 100, 100), 'margins': NONE,
-	        'tracking': tracking}
+	        'tracking': tracking, **WGHT, **kw}
 	if name:
 		cell['name'] = name
 	if hint:
 		cell['format-hint'] = hint
+	if hint == BAND:
+		cell['text-scale-type'] = 'auto'    # fitted to the band alone, as the other words are
 	if group:
 		cell['matchingGroup'] = {'group': group, 'matchAll': True}
 	if offset:
@@ -157,8 +164,8 @@ def clockLine(fmt, rect, color='$text', align='BottomLeft', name=None, hint=None
 
 
 def clockFace(rect):
-	"""The time, in the dish. A `type: liquid-clock` named `clock-face` can take this place."""
-	return {**clockLine('%-I:%M', rect, align='Center', name='time', hint='10:00', weight='Bold', tracking=-0.04), 'name': 'clock-face'}
+	"""The time, in the dish, in the theme's liquid (`liquid:` in its sizes; a board's own `vars:` can say `orange`)."""
+	return {'type': 'liquid-clock', 'name': 'clock-face', 'geometry': rect, 'fluid': '$liquid', 'ground': '$well'}
 
 
 # ------------------------------------------------------------------ row 1
@@ -173,13 +180,13 @@ def now(rect):
 		chips.append(well((22 + i * (chipW + 10), 204, chipW, 52), [
 			word(label, (13, 9, chipW - 20, CAP)), num(key, (13, 27, chipW - 20, SMALL + 1), **DEG)], corner=14))
 	return tile('now', rect, [
-		clockLine('%A, %B %-d', (22, 22, inner * 0.7, CAP), '$muted', hint='HEADING', tracking=0),
-		{'type': 'realtime.text', 'key': CONDITION, 'title': False, 'alignment': 'BottomRight', 'geometry': (w - 22 - 140, 24, 140, CAP), 'margins': NONE,
-		 'display': {'format-hint': 'Partly Cloudy', 'valueLabel': {'margins': NONE, 'color': '$muted', 'font': '$display', 'weight': 'SemiBold',
-		                                                        'alignment': 'BottomRight'}}},
+		clockLine('%A, %B %-d', (22, 22, inner * 0.7, CAP * DROP), '$muted', hint=BAND, tracking=0, group='global.word'),
+		{'type': 'realtime.text', 'key': CONDITION, 'title': False, 'alignment': 'BottomRight', 'geometry': (w - 22 - 140, 22, 140, CAP * DROP), 'margins': NONE,
+		 'display': {'format-hint': BAND, 'valueLabel': {'margins': NONE, 'color': '$muted', 'font': '$display', 'weight': 'SemiBold',
+		                                                  'alignment': 'BottomRight', 'matchingGroup': {'group': 'global.word', 'matchAll': True}, **WGHT}}},
 		well(dish, [
-			clockFace((0, 8, inner - 76, 92)),
-			clockLine('%p', (inner - 72, 66, 48, 20), '$muted', hint='PM', group='global.ampm'),
+			clockFace((8, 1, 318, 106)),
+			clockLine('%p', (inner - 74, 69, 50, 19), '$muted', align='BottomLeft', hint='PM', group='global.ampm'),
 		], corner=24, name='dish'),
 		big(T, (22, 163, 130, 33), '$accent', weight='Bold', group='global.now', **DEG),
 		word('vs yesterday', (w - 22 - 150, 158, 150, CAP), align='BottomRight'),
@@ -191,18 +198,19 @@ def now(rect):
 def ahead(rect, hours=36):
 	"""The temperature as one orange line in a well, over the rain."""
 	_, _, w, h = rect
-	graph = {'type': 'graph', 'name': 'aheadGraph', 'geometry': (10, 8, w - 44 - 20, h - 61 - 16 - 8), 'scrollable': False, 'shadow': False,
-	         'timeframe': {'hours': hours, 'lookback': {'hours': 0}, 'offset': {'hours': 0}},
+	graph = {'type': 'graph', 'name': 'aheadGraph', 'geometry': (10, 8, w - 44 - 20, h - 57 - 16 - 12), 'scrollable': False, 'shadow': False,
+	         'timeframe': {'hours': hours, 'lookback': {'hours': 1}, 'offset': {'hours': -0.5}},    # so the first rain bar is whole
 	         'indicator': {'opacity': 0},
-	         'annotations': {'dayLabels': {'enabled': False}, 'lines': {'enabled': False},
-	                         'hourLabels': {'alignment': 'BottomCenter', 'spacingIntervals': '6', 'height': '6%', 'color': '$muted', 'font': '$display',
-	                                        'weight': 'SemiBold'}},
+	         'annotations': {'dayLabels': {'enabled': False},
+	                         'lines': {'style': 'solid', 'spacing': '60px', 'weight': 0.6, 'color': {'color': '$text', 'alpha': 0.4}},
+	                         'hourLabels': {'alignment': 'BottomCenter', 'spacingIntervals': '6', 'height': '6%', 'offset': '1px', 'color': '$muted',
+	                                        'font': '$display', 'weight': 'Bold', **WGHT}},
 	         'figures': [
-		         {'figure': 'aheadRain', 'margins': {'top': '66%', 'bottom': '14%'}, 'min': 0, 'max': 0.4,
+		         {'figure': 'aheadRain', 'margins': {'top': '66%', 'bottom': '0%'}, 'min': 0, 'max': 0.4,
 		          PR: {'plot': {'type': 'bar', 'color': '$info', 'width': 0.45, 'radius': 0.5, 'opacity': 0.8}, 'smooth': False}},
 		         {'figure': 'aheadTemperature', 'margins': {'top': '18%', 'bottom': '22%'},
 		          T: {'labels': {'enabled': True, 'height': '9%', **WGHT, 'font': '$display', 'weight': 'Bold'},
-		              'plot': {'type': 'plot', 'color': '$accent', 'weight': 0.85, 'glow': '$glow', 'fill': {'opacity': 0.22, 'fade': True}}}},
+		              'plot': {'type': 'plot', 'color': '$accent', 'weight': 0.51, 'glow': '$glow', 'fill': {'opacity': 0.22, 'fade': True}}}},
 	         ]}
 	return tile('ahead', rect, [
 		title('Next 36 hours', w, y=30),
@@ -217,13 +225,13 @@ def roomBlock(name, sfx, y, w):
 	return [
 		word(name, (22, y, 150, CAP)),
 		word('battery', (w - 22 - 70, y, 70, CAP), align='BottomRight'),
-		num(f'indoor.battery.battery{sfx}', (w - 22 - 100, y - 1, 52, CAP + 1), '$muted', align='BottomRight', group='global.note', **PCT),
+		num(f'indoor.battery.battery{sfx}', (w - 22 - 108, y - 1, 52, CAP + 1), '$muted', align='BottomRight', group='global.note', **PCT),
 		big(t, (22, y + 26, 100, 34), group='global.room', **DEG),
-		word('Humidity', (w - 22 - 133, y + 30, 96, CAP), align='BottomRight'),
+		word('Humidity', (w - 22 - 129, y + 30, 96, CAP), align='BottomRight'),
 		num(rh, (w - 22 - 40, y + 29, 40, CAP + 1), '$muted', align='BottomRight', group='global.note', **PCT),
-		word('Dew', (w - 22 - 99, y + 47, 62, CAP), align='BottomRight'),
+		word('Dew', (w - 22 - 91, y + 47, 62, CAP), align='BottomRight'),
 		num(f'indoor.temperature.dewpoint{sfx}', (w - 22 - 40, y + 46, 40, CAP + 1), '$muted', align='BottomRight', group='global.note', **DEG),
-		*channel(rh, (28, y + 74, w - 56, 12), 0, 100),
+		*channel(rh, (30, y + 74, w - 60, 12), 0, 100),
 	]
 
 
@@ -234,7 +242,8 @@ def channel(key, rect, lo, hi, pale=None, knob=22, weight=12):
 	if pale:
 		slot['border']['fill'] = pale
 	over = max(0, knob - h)
-	level = bar(key, (-knob / 2, -over / 2, w + knob, h + over), lo, hi, color='$accent',
+	pad = 0.03 * (h + over)    # the bar keeps this much clear round itself, so its track ends where the channel does
+	level = bar(key, (-pad, -over / 2, w + 2 * pad, h + over), lo, hi, color='$accent',
 	            track={'weight': f'{weight / (h + over) * 100:.1f}%', 'color': {'color': '$well', 'alpha': 0}}, fill={'weight': f'{weight / (h + over) * 100:.1f}%', 'glow': '$glow'},
 	            pointer={'type': 'knob', 'size': f'{knob / (h + over) * 100:.1f}%'})
 	level['geometry'] = shares(level['geometry'], w, h)
@@ -256,7 +265,7 @@ def rooms(rect):
 		title('Tomorrow', w, y=23),
 		big(at(HI), (22, 58, 130, 36), group='global.room', **DEG), word('high', (22, 102, 120, CAP)),
 		big(at(LOW), (w / 2, 58, 130, 36), '$muted', group='global.room', **DEG), word('low', (w / 2, 102, 120, CAP)),
-		well((22, 126, w - 44, 78), [flat(spark(T, (6, 6, w - 56, 66), hours=48, past=False, weight=0.7, fill=0.18))], corner=16),
+		well((22, 126, w - 44, 78), [flat(spark(T, (6, 6, w - 56, 66), hours=48, past=False, weight=0.5, fill=0.18))], corner=16),
 		*pair('Wind', f'at({W}.speed.speed, 24h)', 232, w), *pair('Cloud', f'at({C}.cover, 24h)', 253, w, **PCT),
 	])
 	return tile('rooms', rect, [switch('roomsOrTomorrow', g(0, 0, 100, 100), [
@@ -280,7 +289,7 @@ def spark(key, rect, hours=24, past=True, weight=0.55, color='$accent', lo=None,
 def dayName(i, y, w):
 	if i == 0:
 		return word('Today', (0, y, w, CAP), '$accent', align='Bottom', group='global.word')
-	return clockLine('%a', (0, y, w, CAP), '$muted', align='Bottom', hint='HEADING', offset=f'{24 * i}h', tracking=0)
+	return clockLine('%a', (0, y, w, CAP * DROP), '$muted', align='Bottom', hint=BAND, offset=f'{24 * i}h', tracking=0)
 
 
 def weekBar(low, high):
@@ -311,10 +320,10 @@ def week(rect, days=5):
 			well((colW / 2 - 7, 59 + lift, 14, 62), [
 				weekBar(low, high)], corner=7, depth=0.38),
 			num(low, (0, 133 + lift, colW, 15), '$muted', hint='000°', unit='Inline', align='Bottom', group='global.day'),
-			switch(None, (0, 163 + lift, colW, CAP + 1), [
+			switch(None, (0, 163 + lift, colW, CAP * DROP), [
 				{'type': 'group', 'when': f'{rain} * 1d > 0.02in', 'items': [
-					num(rain, g(0, 0, 58, 100), '$info', hint='0.0', precision=1, align='BottomRight', group='global.note'),
-					word('in', g(63, 0, 37, 100), '$info', align='BottomLeft', group=None, **{'format-hint': 'in'})]},
+					num(rain, g(0, -16, 58, 94), '$info', hint='0.0', precision=1, align='BottomRight', group='global.note'),
+					word('in', g(63, 0, 37, 100 / DROP), '$info', align='BottomLeft', group=None, **{'format-hint': 'in'})]},
 				says('dry', '$faint', align='Bottom', group='global.word'),
 			]),
 		]
@@ -335,15 +344,21 @@ def wind(rect):
 	x, y = (w - d) / 2, 53
 	direction = f'{W}.direction.direction'
 	dial = {'type': 'realtime.gauge', 'key': direction, 'title': False, 'geometry': (3, 3, d - 6, d - 6), 'display': {
-		'radius': '96%', 'range': {'min': 0, 'max': 360, 'wrap': True},
+		'radius': '82%', 'range': {'min': 0, 'max': 360, 'wrap': True},
 		'arc': {'start-angle': 0, 'end-angle': 360, 'weight': '1%', 'color': {'color': '$rule', 'alpha': 0}},
 		'major': {'interval': 90, 'length': '17%', 'width': '2.4px', 'color': '$muted', 'labels': {'enabled': False}},
 		'minor': {'interval': 7.5, 'length': '8%', 'width': '1.4px', 'color': '$faint'}, 'micro': {'enabled': False},
-		'needle': {'type': 'dot', 'width': '15%', 'length': '15%', 'color': '$accent'},
+		'needle': {'type': 'dot', 'width': '34%', 'length': '34%', 'offset': '18%', 'color': '$accent'},
+		'value-label': {'visible': False}, 'unit-label': {'visible': False}}}
+	off = {'enabled': False, 'labels': {'enabled': False}}
+	stem = {'type': 'realtime.gauge', 'key': direction, 'title': False, 'geometry': (3, 3, d - 6, d - 6), 'display': {
+		'radius': dial['display']['radius'], 'range': dict(dial['display']['range']),
+		'arc': dict(dial['display']['arc']), 'major': off, 'minor': off, 'micro': off,
+		'needle': {'type': 'line', 'width': '7%', 'length': '32%', 'offset': '-28%', 'color': '$accent'},
 		'value-label': {'visible': False}, 'unit-label': {'visible': False}}}
 	return tile('wind', rect, [
 		title('Wind', w), num(direction, (w - 22 - 70, 19, 70, 14), hint='WWW', align='BottomRight', group='global.num'),
-		well((x, y, d, d), [dial,
+		well((x, y, d, d), [dial, stem,
 		                    big(f'{W}.speed.speed', (d / 2 - 34, 40, 68, 32), align='Bottom', group='global.dial'),
 		                    word('mph', (d / 2 - 30, 83, 60, CAP), align='Bottom')], corner=d / 2),
 		*pair('Gusts', f'{W}.speed.gust', 214, w), *pair('Top today', f'max({W}.speed.gust, today)', 246, w),
@@ -368,10 +383,11 @@ def daylight(rect):
 		return {'type': 'realtime.gauge', 'key': 'astronomy.sun.progress', 'title': False, 'geometry': g(0, 0, 100, 100), 'display': display}
 
 	arcs = switch('sunArc', arcBox, [{**arcGauge(True), 'when': 'astronomy.sun.remaining > 0'}, arcGauge(False)])
-	left = switch('sunLeft', (22, 46, w - 44, 33), [
+	left = switch('sunLeft', (22, 46, w - 44, 33 * DROP), [
 		{**big('astronomy.sun.remaining', g(0, 0, 100, 100), hint='0h 00m', fmt='duration', group='global.big'), 'when': 'astronomy.sun.remaining > 0'},
 		says('Dark', '$text', align='BottomLeft', weight='Bold', group='global.dark'),
 	])
+	left['items'][0]['geometry'] = g(0, 0, 100, 100 / DROP)
 	return tile('daylight', rect, [
 		title('Daylight left', w), left,
 		well(inner, [arcs], corner=20),
@@ -379,13 +395,25 @@ def daylight(rect):
 	])
 
 
+#: The US air quality index in words, by the top of each band.
+AIR_WORDS = ((50, 'good'), (100, 'moderate'), (150, 'sensitive'), (200, 'unhealthy'), (300, 'very unhealthy'))
+
+
+def airWord(index, rect):
+	faces = [says(name, '$muted', 'BottomLeft', when=f'{index} <= {top}', group='global.say') for top, name in AIR_WORDS]
+	word_ = switch('airWord', rect, [*faces, says('hazardous', '$accent', 'BottomLeft', group='global.say')])
+	for face in word_['items'][2:]:
+		face['geometry'] = g(32 / rect[2] * 100, 0, 100, 100)    # over 100 the number has three digits: the word moves along
+	return word_
+
+
 def air(rect):
 	_, _, w, h = rect
 	index = f'{A}.index'
 	return tile('air', rect, [
 		title('Air quality', w),
-		big(index, (22, 46, 62, 33), hint='00', group='global.big'), word('US index', (92, 68, 80, CAP)),
-		*channel(index, (28, 114, w - 56, 14), 0, 150, pale='$accent-soft', weight=14),
+		big(index, (22, 50, 58, 39.5), hint='00', group='global.hero'), airWord(index, (84, 89.5 - CAP, w - 90, CAP * DROP)),
+		*channel(index, (30, 114, w - 60, 14), 0, 150, pale='$accent-soft', weight=14),
 		*pair('Fine dust', f'{A}.pm25', 182, w), *pair('Ozone', f'{A}.ozone', 214, w), *pair('In 6 hours', f'at({index}, 6h)', 246, w),
 	])
 
@@ -394,8 +422,8 @@ def humidity(rect):
 	_, _, w, h = rect
 	return tile('humidity', rect, [
 		title('Humidity', w),
-		big(H, (22, 46, w - 44, 33), **PCT),
-		well((22, 103, w - 44, 80), [spark(H, (6, 8, w - 56, 64), hours=24, past=False, weight=0.8)], corner=16),
+		big(H, (22, 50, w - 44, 39.5), group='global.hero', **PCT),
+		well((22, 103, w - 44, 80), [spark(H, (6, 8, w - 56, 64), hours=24, past=False, weight=0.5)], corner=16),
 		*pair('Dew point', DEW, 214, w, **DEG), *pair('In 6 hours', f'at({H}, 6h)', 246, w, **PCT),
 	])
 
@@ -410,38 +438,46 @@ def around(key, rect, **kw):
 
 
 def footer(entries, w, y=249):
-	"""Words and their numbers side by side, on one baseline."""
+	"""Words and their numbers side by side, on one baseline, the number in the lighter ink. An entry whose `x` is
+	negative ends that far from the right edge."""
 	out = []
 	for label, key, x, labelW, valueW, kw in entries:
-		out += [word(label, (x, y - CAP, labelW, CAP)), num(key, (x + labelW + 6, y - SMALL, valueW, SMALL), **kw)]
+		if x < 0:
+			end = w + x
+			out += [word(label, (end - valueW - 6 - labelW, y - CAP, labelW, CAP), align='BottomRight'),
+			        num(key, (end - valueW, y - SMALL, valueW, SMALL), '$muted', align='BottomRight', **kw)]
+		else:
+			out += [word(label, (x, y - CAP, labelW, CAP)), num(key, (x + labelW + 6, y - SMALL, valueW, SMALL), '$muted', **kw)]
 	return out
 
 
 def pressure(rect):
 	_, _, w, h = rect
-	tendency = switch('tendency', (w - 22 - 90, 61, 90, 17), [
-		says('Rising', '$accent', when=f'{P} - at({P}, -3h) > 0.6 hPa'), says('Falling', '$accent', when=f'at({P}, -3h) - {P} > 0.6 hPa'),
-		says('Steady', '$accent')])
+	tendency = switch('tendency', (w - 22 - 90, 89.5 - 13.5, 90, 13.5 * DROP), [
+		says('Rising', '$accent', when=f'{P} - at({P}, -3h) > 0.6 hPa', group='global.tend'),
+		says('Falling', '$accent', when=f'at({P}, -3h) - {P} > 0.6 hPa', group='global.tend'),
+		says('Steady', '$accent', group='global.tend')])
 	two = {'hint': '00.00', 'precision': 2}
 	return tile('pressure', rect, [
 		title('Pressure', w),
-		big(P, (22, 46, 170, 36), **two), tendency,
-		well((22, 104, w - 44, 116), [around(P, (8, 10, w - 60, 96), weight=0.8)], corner=16),
-		*footer((('Yesterday', f'at({P}, -24h)', 22, 68, 50, two), ('Tomorrow', f'at({P}, 24h)', w - 22 - 126, 68, 52, two)), w),
+		big(P, (22, 50, 190, 39.5), group='global.hero', **two), tendency,
+		well((22, 104, w - 44, 116), [around(P, (8, 10, w - 60, 96), weight=0.5)], corner=16),
+		*footer((('Yesterday', f'at({P}, -24h)', 22, 68, 56, two), ('Tomorrow', f'at({P}, 24h)', -22, 62, 58, two)), w),
 	])
 
 
 def sunlight(rect):
 	_, _, w, h = rect
 	graph = around(f'{L}.irradiance.irradiance', (10, 6, w - 64, 104), lo=0, kind='bar', smooth=False)
+	graph['timeframe'] = {'hours': 25, 'lookback': {'hours': 25}, 'offset': {'hours': -12.5}}    # no bar cut at an end
 	graph['figures'][0][f'{L}.irradiance.irradiance']['plot'].update({'width': 0.5, 'radius': 0.5})
 	whole = {'hint': '000'}
 	return tile('sunlight', rect, [
 		title('Sunlight', w),
-		big(f'{L}.irradiance.irradiance', (22, 46, 120, 36), hint='000'),
+		big(f'{L}.irradiance.irradiance', (22, 50, 130, 39.5), hint='000', group='global.hero'),
 		word('watts per square metre', (w - 22 - 210, 71, 210, CAP), align='BottomRight'),
 		well((22, 104, w - 44, 116), [graph], corner=16),
-		*footer((('Direct', f'{L}.irradiance.direct', 22, 56, 36, whole), ('Through cloud', f'{L}.irradiance.diffuse', w - 22 - 132, 94, 36, whole)), w),
+		*footer((('Direct', f'{L}.irradiance.direct', 22, 40, 40, whole), ('Through cloud', f'{L}.irradiance.diffuse', -22, 92, 36, whole)), w),
 	])
 
 
@@ -451,32 +487,33 @@ def cloudOrRain(rect):
 	rows = []
 	for i, (name, sub, key) in enumerate((('High', 'above 20,000 ft', 'high'), ('Middle', '6,500 to 20,000 ft', 'mid'), ('Low', 'below 6,500 ft', 'low'))):
 		y = 20 + i * 49
-		value = switch(None, (w - 44 - 16 - 60, y - 2, 60, 15), [
-			{**num(f'{C}.{key}', g(0, 0, 100, 100), align='BottomRight', **PCT), 'when': f'{C}.{key} > 0%'},
-			says('clear', '$muted', group='global.say')])
-		rows += [num_name(name, (16, y, 60, 13)), word(sub, (16 + (66 if name == 'Middle' else 48), y + 3, 170, CAP - 1.5), group='global.sub'), value]
+		value = switch(None, (w - 44 - 16 - 60, y - 1, 60, 13.5 * DROP), [
+			{**num(f'{C}.{key}', g(0, 0, 100, 100 / DROP), align='BottomRight', **PCT), 'when': f'{C}.{key} > 0%'},
+			says('clear', '$muted', group='global.clear')])
+		rows += [num_name(name, (16, y + 0.5, 60, 12 * DROP)), word(sub, (16 + (66 if name == 'Middle' else 48), y + 3, 170, CAP - 1.5), group='global.sub'), value]
 		if i:
 			rows.append(well((16, y - 17, w - 76, 2), corner=1, depth=0.2))
 	clouds = box(None, (0, 0, w, h), [
 		title('Cloud cover', w, y=41),
 		big(f'{C}.cover', (w - 22 - 110, 24, 110, 30), align='BottomRight', hint='000%', unit='Inline', group='global.cloud'),
 		well((22, 72, w - 44, 145), rows, corner=18),
-		*footer((('In 6 hours', f'at({C}.cover, 6h)', 22, 72, 50, PCT),), w),
+		*pair('In 6 hours', f'at({C}.cover, 6h)', 249, w, **PCT),
 	])
+	drops = flat(mini(PR, (10, 8, w - 64, 129), color='$info', hours=12, kind='bar', smooth=False, opacity=1, lo=0, top='4%', bottom='0%'))
+	drops['timeframe'] = {'hours': 13, 'lookback': {'hours': 1}, 'offset': {'hours': -0.5}}
 	wet = f'{PR} > 0.1 mm/hr or max(at({PR}, 1h), at({PR}, 2h)) > 0.1 mm/hr'
 	rain = box(None, (0, 0, w, h), [
 		title('Rain', w, y=41),
 		big(f"to(event({PR}, 6h), 'in')", (w - 22 - 140, 24, 140, 30), '$info', hint='0.00', precision=2, align='BottomRight', group='global.cloud'),
-		well((22, 72, w - 44, 145), [flat(mini(PR, (10, 8, w - 64, 129), color='$info', hours=12, kind='bar', smooth=False, opacity=1, lo=0, top='4%',
-		                                      bottom='0%'))], corner=18),
-		*footer((('An hour now', PR, 22, 82, 50, {'hint': '0.00', 'precision': 2}),), w),
+		well((22, 72, w - 44, 145), [drops], corner=18),
+		*footer((('An hour now', PR, 22, 82, 50, {'hint': '0.00', 'precision': 2, 'fmt': digits(2)}),), w),
 		word('inches this storm', (w - 22 - 150, 238, 150, CAP), align='BottomRight'),
 	])
 	return tile('sky', rect, [switch('cloudOrRain', g(0, 0, 100, 100), [{**rain, 'when': wet}, clouds])])
 
 
 def num_name(s, rect):
-	return text(s, rect, color='$text', weight='Bold', align='BottomLeft', group='global.layer', **{'format-hint': 'HEADING', 'margins': NONE, **WGHT})
+	return text(s, rect, color='$text', weight='Bold', align='BottomLeft', group='global.layer', **{'format-hint': BAND, 'margins': NONE, **WGHT})
 
 
 def moon(rect):
@@ -488,7 +525,7 @@ def moon(rect):
 		word('Moon', (x, 66, w - x - 22, CAP)),
 		{'type': 'realtime.text', 'key': 'astronomy.moon.phase', 'title': False, 'alignment': 'BottomLeft', 'geometry': (x, 88, w - x - 14, 20), 'margins': NONE,
 		 'display': {'format-hint': 'Waxing gibbous', 'valueLabel': {'margins': NONE, 'color': '$accent', 'font': '$display', 'weight': 'Bold',
-		                                                        'alignment': 'BottomLeft'}}},
+		                                                        'alignment': 'BottomLeft', 'font-axes': {'wght': 700, 'fallback': {'wght': 700}}}}},
 		*pair_at('Lit', 'astronomy.moon.lit', x, 163, w, **PCT),
 		*pair_at('Sunset', f'{L}.sunset', x, 199, w, hint='00:00', fmt='%-I:%M'),
 	])
@@ -557,9 +594,6 @@ def data():
 	for key, at in (('sunrise', '07:19'), ('sunset', '16:31')):
 		d.add(f'{L}.{key}', 'epoch', value=timegm(datetime.fromisoformat(f'2026-12-22T{at}:00').timetuple()) + 5 * 3600, type='datetime')
 	d.add('astronomy.sun.hour', 'int', value=13.0, title='Hour of day')
-	d.add('astronomy.sun.remaining', 'int', value=211, title='Daylight left (minutes)')
-	d.add('astronomy.sun.progress', 'int', value=62, title='Share of daylight passed')
-	d.add('astronomy.sun.elevation', 'float', value=28.0, title='Sun elevation (degrees)')
 	d.add('astronomy.moon.phase', 'str', value='Waxing gibbous', title='Moon phase')
 	d.add('astronomy.moon.lit', '%', value=98, title='Moon lit', digits=0)
 	for (name, sfx), (t, rh, dp, battery) in zip(ROOMS, ((75, 44, 51, 90), (79, 69, 68, 96))):
@@ -567,6 +601,24 @@ def data():
 		d.add(f'indoor.humidity.humidity{sfx}', '%', d.series(lambda h, day, _, rh=rh: rh + 3 * daily(h, 6), smooth=1, digits=0), value=rh, digits=0)
 		d.add(f'indoor.temperature.dewpoint{sfx}', 'f', value=dp)
 		d.add(f'indoor.battery.battery{sfx}', '%', value=battery, type='battery', digits=0)
+	# The sun: what is left of the day in minutes, the share of it passed and its height, hour by hour.
+	rise, sunset = 7 + 19 / 60, 16 + 31 / 60
+	up = lambda h: rise <= h <= sunset
+	d.add('astronomy.sun.remaining', 'int', d.series(lambda h, day, t: round((sunset - h) * 60) if up(h) else 0, digits=0), title='Daylight left (minutes)')
+	d.add('astronomy.sun.progress', 'int', d.series(lambda h, day, t: min(100, max(0, (h - rise) / (sunset - rise) * 100)), digits=0),
+	      title='Share of daylight passed')
+	d.add('astronomy.sun.elevation', 'float', d.series(lambda h, day, t: 29 * math.sin((h - rise) / (sunset - rise) * math.pi) if up(h) else
+	      -6 - 30 * min(1, min(abs(h - rise), abs(h - sunset), 24 - abs(h - sunset)) / 6)), title='Sun elevation (degrees)')
+	# A key without a `value` is read from its series at the clock, so a render at night shows the night.
+	noon = d.index_now()
+	for key, at_noon in ((T, 58), ('environment.temperature.feelsLike', 53), (f'{L}.irradiance.irradiance', 497), (f'{L}.irradiance.direct', 416),
+	                     (f'{L}.irradiance.diffuse', 81), (PR, 0.0), ('astronomy.sun.remaining', 211), ('astronomy.sun.progress', 62),
+	                     ('astronomy.sun.elevation', 28.0)):
+		entry = d.keys[key]
+		entry['series'][noon] = at_noon
+		del entry['value']
+	# 22:00 the mockup's night: 44 degrees, feeling like 39
+	d.keys[T]['series'][noon + 9], d.keys['environment.temperature.feelsLike']['series'][noon + 9] = 44.0, 39.0
 	return d
 
 

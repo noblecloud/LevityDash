@@ -17,7 +17,7 @@ from PySide6.QtCore import QRectF, Qt
 from PySide6.QtGui import QColor, QImage, QLinearGradient, QPainter, QPainterPath, QPen
 
 __all__ = ('Raised', 'Ceramic', 'Sunken', 'decode', 'encode', 'decodeSunken', 'encodeSunken', 'shadowImage', 'paintFace', 'PRESETS', 'shadowKey', 'shadowMargin',
-           'lampKey', 'ceramicShadow', 'ceramicFace', 'sunkenFace', 'ceramicMargin')
+           'lampKey', 'currentLamp', 'ceramicShadow', 'ceramicFace', 'sunkenFace', 'ceramicMargin')
 
 _FIELDS = {'shadow': 'shadow', 'shadow-blur': 'shadowBlur', 'shadow-offset': 'shadowOffset', 'gradient': 'gradient', 'highlight': 'highlight', 'edge': 'edge'}
 
@@ -251,6 +251,17 @@ def lampKey(light=None, facing: float = None) -> tuple[float, float, float]:
 	reach = max(0.7, min(MAX_CERAMIC_REACH, lightlib.reach(light)))
 	strength = 1.0 if light.body == 'fixed' else 1.0 - 0.35 * lightlib.overcast()
 	return angle, round(reach, 1), round(strength * 20) / 20
+
+
+def currentLamp() -> tuple[float, float, float]:
+	"""`lampKey` for the light and facing as they are now: one lamp for everything that casts a shadow."""
+	from LevityDash.lib import light as lightlib, facing as facinglib
+	light = lightlib.current()
+	try:
+		bearing = facinglib.resolveFacing(default=None) if light.body != 'fixed' else None
+	except facinglib.FacingError:
+		bearing = None
+	return lampKey(light, bearing)
 
 
 def ceramicMargin(style: Ceramic, unit: float) -> float:

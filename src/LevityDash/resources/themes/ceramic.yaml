@@ -50,6 +50,7 @@ scales:
 
 sizes:
   glow: false               # the orange glows after dark only
+  liquid: black             # the liquid clock's fluid: black, white, orange or a colour
 
 cards:
   card: {enabled: true, radius: 11%, corners: round, weight: 0, fill: $surface, raised: {style: ceramic, shade: $shade, shine: $shine, lip: $lip, glaze: $gloss}}

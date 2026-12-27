@@ -1416,6 +1416,11 @@ class Bar(GlowMixin, Meter):
 			light.setColorAt(0.0, face.lighter(104))
 			light.setColorAt(1.0, face.darker(104))
 			painter.setBrush(light)
+			if face.lightnessF() < 0.5:  # a dark knob on a dark card needs a lit edge to read as raised
+				edge = QLinearGradient(center.x() - r, center.y() - r, center.x() + r, center.y() + r)
+				edge.setColorAt(0.0, QColor(255, 255, 255, 110))
+				edge.setColorAt(0.75, QColor(255, 255, 255, 12))
+				painter.setPen(QPen(QBrush(edge), max(r * 0.12, 1.0)))
 			painter.drawEllipse(center, r, r)
 		elif kind == 'dot':
 			r = extent * 0.5

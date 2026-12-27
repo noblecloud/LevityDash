@@ -33,3 +33,4 @@ colors:
 
 sizes:
   glow: {reach: 1.8, strength: 1.3, passes: 6}   # a soft orange halo on the night's accents
+  liquid: white

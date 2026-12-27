@@ -25,7 +25,7 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
-from math import atan2, degrees, hypot, radians, cos, sin
+from math import radians, cos, sin
 from typing import Optional, Union
 from weakref import WeakSet
 
@@ -34,11 +34,9 @@ from PySide6.QtCore import QObject, QRectF, Qt, QTimer, Signal, Slot
 from PySide6.QtGui import QColor, QImage, QPainter
 from PySide6.QtWidgets import QApplication, QGraphicsItem
 
-from LevityDash.lib import light as skylight
-from LevityDash.lib.facing import configuredFacing
 from LevityDash.lib.log import LevityPluginLog
 from LevityDash.lib.stateful import StateProperty
-from LevityDash.lib.ui import ferrofluid
+from LevityDash.lib.ui import ferrofluid, raised
 from LevityDash.lib.ui.colors import theme
 from LevityDash.lib.ui.frontends.PySide.Modules.Panel import Panel
 from LevityDash.lib.utils.shared import now as localNow
@@ -56,6 +54,8 @@ BUDGET = 96 * 1024 * 1024
 #: Largest scale, pixels per view unit (the canvas is 408 units wide): above it the picture is stretched.
 MAX_SCALE = 4.0
 DISH_DAY, DISH_NIGHT = '#e0e4eb', '#14171e'
+#: How far the light may turn (where it is on the screen, degrees: 270 straight above).
+LIGHT_LEAST, LIGHT_MOST = 215.0, 325.0
 
 _clocks: WeakSet = WeakSet()
 
@@ -182,9 +182,10 @@ class LiquidClock(Panel, tag='liquid-clock'):
 		self._tick.start(int((60 - time.time() % 60) * 1000) + 40)
 
 	def _canvasSize(self) -> tuple[float, float, float, float]:
-		"""Where the canvas (408 x 136 units) lies in the item: (x, y, width, height), centred and in proportion."""
+		"""Where the canvas lies: (x, y, width, height). The mockup's box (408 x 136 units) is fitted into the item and
+		centred; the canvas reaches past it on every side, so the contact shadow is not cut."""
 		rect = self.rect()
-		k = min(rect.width() / ferrofluid.VW, rect.height() / ferrofluid.VH)
+		k = min(rect.width() / ferrofluid.BOX_W, rect.height() / ferrofluid.BOX_H)
 		w, h = ferrofluid.VW * k, ferrofluid.VH * k
 		return rect.center().x() - w / 2, rect.center().y() - h / 2, w, h
 
@@ -206,22 +207,26 @@ class LiquidClock(Panel, tag='liquid-clock'):
 		return tuple(round(v, 4) for v in colour.getRgbF()[:3])
 
 	def _lighting(self) -> tuple[float, tuple]:
-		"""(azimuth on the screen, (shadow dx, dy, length)), in coarse steps so the picture is not redrawn for nothing."""
+		"""(azimuth on the screen, (shadow dx, dy, length)). `sun` is the lamp the ceramic cards use (`raised.currentLamp`),
+		so the digits and the cards cast to the same side; in 10 degree steps and kept above the horizontal, where the
+		mirror-black liquid still looks clean."""
 		if self._light != 'sun':
 			a = radians(self._light)
 			return self._light, (round(-cos(a), 3), round(-sin(a), 3), 1.0)
-		light = skylight.current()
-		if light.body not in ('sun', 'fixed'):
-			return 235.0, (.55, .8, .8)  # a low warm lamp, as the mockup's night
-		dx, dy = skylight.lean(light, configuredFacing())
-		# always from above, as the mockup's: a side light would leave the digits' highlights edge on
-		azimuth = 10 * round(degrees(atan2(-max(dy, hypot(dx, dy) * .55), -dx)) / 10) % 360
+		angle, reach, _ = raised.currentLamp()
+		azimuth = 10 * round(min(LIGHT_MOST, max(LIGHT_LEAST, (angle + 180) % 360)) / 10)
 		a = radians(azimuth)
-		length = round((.5 + .7 * hypot(dx, dy)) * 4) / 4
-		return float(azimuth), (round(-cos(a), 3), round(-sin(a), 3), length)
+		return float(azimuth), (round(-cos(a), 3), round(-sin(a), 3), round(min(1.25, max(.75, reach)) * 4) / 4)
+
+	def _fluidName(self) -> str:
+		# `$liquid` is a theme's choice; a theme without one leaves it unresolved: black by day, white at night
+		if self._fluid == '$liquid':
+			return 'black' if theme.active().mode == 'light' else 'white'
+		return self._fluid
 
 	def _style(self) -> ferrofluid.Style:
-		fluid = self._fluid if self._fluid in ferrofluid.FLUIDS else self._colour(self._fluid)
+		name = self._fluidName()
+		fluid = name if name in ferrofluid.FLUIDS else self._colour(name)
 		ground = self._groundSetting or (DISH_DAY if theme.active().mode == 'light' else DISH_NIGHT)
 		azimuth, shadow = self._lighting()
 		return ferrofluid.Style(fluid, self._colour(ground), azimuth, shadow)
@@ -456,6 +461,12 @@ class LiquidClock(Panel, tag='liquid-clock'):
 			self._restyleTimer.start()
 		return super().itemChange(change, value)
 
+	def boundingRect(self) -> QRectF:
+		rect = super().boundingRect()
+		if '_restyleTimer' not in self.__dict__ or self.rect().isEmpty():
+			return rect
+		return rect.united(QRectF(*self._canvasSize()))
+
 	@property
 	def isEmpty(self) -> bool:
 		return False
@@ -499,7 +510,7 @@ class LiquidClock(Panel, tag='liquid-clock'):
 	@fluid.setter
 	def fluid(self, value: str):
 		value = str(value)
-		if value not in ferrofluid.FLUIDS:
+		if value not in ferrofluid.FLUIDS and value != '$liquid':
 			self._colour(value)
 		self._fluid = value
 

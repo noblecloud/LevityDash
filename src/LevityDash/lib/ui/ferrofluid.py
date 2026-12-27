@@ -10,7 +10,7 @@ The port of the plateau mockup's `ferro-goo.js`, the same maths:
 
 A minute change moves the balls, digit -> pool -> next digit (`balls`), and `change` makes its frames.
 
-Everything works in *view units*: the canvas is 408 wide and 136 high, as in the mockup, and a picture is `scale` pixels
+Everything works in *view units*: the mockup's box is 408 wide and 136 high; the canvas has `PAD` units more on every side for the shadow, and a picture is `scale` pixels
 per unit. Each glyph is rendered on its own tile (the digits are far enough apart that one does not touch another) and the
 tiles are composited, so only what moves is drawn again. Pictures are premultiplied RGBA, float32 0..1 while composing and
 BGRA bytes (Qt's `Format_ARGB32_Premultiplied`) from `toBytes`. The dish itself is not drawn: the board draws it, the fluid
@@ -31,7 +31,9 @@ from scipy.sparse.linalg import splu
 
 __all__ = ['Style', 'Renderer', 'Layer', 'layout', 'balls', 'canvasWidth', 'toBytes', 'VW', 'VH', 'FLUIDS']
 
-VW, VH = 408.0, 136.0
+#: The box an item fits to its rectangle, and the room round it for the contact shadow, which would otherwise be cut.
+BOX_W, BOX_H, PAD = 408.0, 136.0, 40.0
+VW, VH = BOX_W + 2 * PAD, BOX_H + 2 * PAD
 #: Solver grid points per view unit (the mockup's 510 x 170 grid).
 G = 1.25
 CW, R, GAP, COL, N, K = 55.0, 10.2, 33.0, 17.0, 72, 2.6
@@ -246,7 +248,7 @@ def layout(text: str, width: float = VW) -> list[float]:
 
 def canvasWidth(*texts: str) -> float:
 	"""The canvas the texts need: the mockup's 408 units, or wider for a long one."""
-	need = max(sum(_width(c) for c in t) + GAP * (len(t) - 1) for t in texts if t) + 30
+	need = max(sum(_width(c) for c in t) + GAP * (len(t) - 1) for t in texts if t) + 30 + 2 * PAD
 	return max(VW, need)
 
 
@@ -397,7 +399,7 @@ class Renderer:
 	"""Pictures of a clock at `scale` pixels per view unit in one `style`, on a canvas `width` units wide."""
 
 	#: How far either side of a glyph's middle its picture reaches, in view units (the shape and its shadow).
-	DIGIT_REACH, COLON_REACH = 80.0, 55.0
+	DIGIT_REACH, COLON_REACH = 96.0, 72.0
 
 	def __init__(self, scale: float, style: Style, width: float = VW, cache: int = 8):
 		self.scale, self.style, self.width = float(scale), style, float(width)

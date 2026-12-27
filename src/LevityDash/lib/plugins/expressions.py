@@ -852,6 +852,9 @@ class _Evaluator:
 				# `rain > 0` is not ambiguous. Celsius and Fahrenheit zeros differ, so a
 				# temperature still has to name a second key.
 				return
+			if type(op) in _COMPARISONS and type(measurement) is wu.Measurement and not measurement.unit:
+				# A plain count or index (an `int` reading such as the air quality index) has no unit to get wrong.
+				return
 			raise ExpressionError(
 				f'{self.text!r}: a bare number next to a {type(measurement).__name__} is ambiguous, '
 				f'because its unit is not known; only multiply or divide a measurement by a bare number'

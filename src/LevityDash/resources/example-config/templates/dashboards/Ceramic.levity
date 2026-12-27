@@ -35,7 +35,7 @@ items:
         x: 4.882%
         y: 8.128%
         width: 63.166%
-        height: 4.064%
+        height: 4.729%
       items:
       - format: '%A, %B %-d'
         alignment: BottomLeft
@@ -53,25 +53,37 @@ items:
           top: 0
           bottom: 0
         tracking: 0
-        format-hint: HEADING
+        font-axes: &id002
+          wght: 600
+          fallback:
+            wght: 600
+        format-hint: Hy
+        text-scale-type: auto
+        matchingGroup:
+          group: global.word
+          matchAll: true
     - type: realtime.text
       key: environment.condition.condition
       title: false
       alignment: BottomRight
       geometry:
         x: 64.053%
-        y: 8.867%
+        y: 8.128%
         width: 31.065%
-        height: 4.064%
+        height: 4.729%
       margins: *id001
       display:
-        format-hint: Partly Cloudy
+        format-hint: Hy
         valueLabel:
           margins: *id001
           color: $muted
           font: $display
           weight: SemiBold
           alignment: BottomRight
+          matchingGroup:
+            group: global.word
+            matchAll: true
+          font-axes: *id002
     - type: group
       geometry:
         x: 4.882%
@@ -79,34 +91,21 @@ items:
         width: 90.237%
         height: 39.901%
       items:
-      - type: clock
-        geometry:
-          x: 0.0%
-          y: 7.407%
-          width: 81.311%
-          height: 85.185%
-        items:
-        - format: '%-I:%M'
-          alignment: Center
-          color: $text
-          weight: Bold
-          font: $display
-          geometry:
-            x: 0%
-            y: 0%
-            width: 100%
-            height: 100%
-          margins: *id001
-          tracking: -0.04
-          name: time
-          format-hint: '10:00'
+      - type: liquid-clock
         name: clock-face
+        geometry:
+          x: 1.967%
+          y: 0.926%
+          width: 78.197%
+          height: 98.148%
+        fluid: $liquid
+        ground: $well
       - type: clock
         geometry:
-          x: 82.295%
-          y: 61.111%
-          width: 11.803%
-          height: 18.519%
+          x: 81.803%
+          y: 63.889%
+          width: 12.295%
+          height: 17.593%
         items:
         - format: '%p'
           alignment: BottomLeft
@@ -120,6 +119,7 @@ items:
             height: 100%
           margins: *id001
           tracking: -0.02
+          font-axes: *id002
           format-hint: PM
           matchingGroup:
             group: global.ampm
@@ -151,10 +151,7 @@ items:
           tracking: -0.035
           alignment: BottomLeft
           margins: *id001
-          font-axes: &id002
-            wght: 600
-            fallback:
-              wght: 600
+          font-axes: *id002
         format-hint: 000°
       geometry:
         x: 4.882%
@@ -172,11 +169,11 @@ items:
         x: 61.834%
         y: 58.374%
         width: 33.284%
-        height: 4.064%
+        height: 4.729%
       matchingGroup:
         group: global.word
         matchAll: true
-      format-hint: HEADING
+      format-hint: Hy
       margins: *id001
       font-axes: *id002
     - type: realtime.text
@@ -222,11 +219,11 @@ items:
           x: 10.086%
           y: 17.308%
           width: 84.483%
-          height: 21.154%
+          height: 24.615%
         matchingGroup:
           group: global.word
           matchAll: true
-        format-hint: HEADING
+        format-hint: Hy
         margins: *id001
         font-axes: *id002
       - type: realtime.text
@@ -280,11 +277,11 @@ items:
           x: 10.086%
           y: 17.308%
           width: 84.483%
-          height: 21.154%
+          height: 24.615%
         matchingGroup:
           group: global.word
           matchAll: true
-        format-hint: HEADING
+        format-hint: Hy
         margins: *id001
         font-axes: *id002
       - type: realtime.text
@@ -338,11 +335,11 @@ items:
           x: 10.086%
           y: 17.308%
           width: 84.483%
-          height: 21.154%
+          height: 24.615%
         matchingGroup:
           group: global.word
           matchAll: true
-        format-hint: HEADING
+        format-hint: Hy
         margins: *id001
         font-axes: *id002
       - type: realtime.text
@@ -409,11 +406,11 @@ items:
         x: 3.871%
         y: 11.084%
         width: 92.258%
-        height: 4.064%
+        height: 4.729%
       matchingGroup:
         group: global.word
         matchAll: true
-      format-hint: HEADING
+      format-hint: Hy
       margins: *id001
       font-axes: *id002
     - type: text
@@ -426,11 +423,11 @@ items:
         x: 50.381%
         y: 11.084%
         width: 45.748%
-        height: 4.064%
+        height: 4.729%
       matchingGroup:
         group: global.word
         matchAll: true
-      format-hint: HEADING
+      format-hint: Hy
       margins: *id001
       font-axes: *id002
     - type: group
@@ -452,28 +449,35 @@ items:
         timeframe:
           hours: 36
           lookback:
-            hours: 0
+            hours: 1
           offset:
-            hours: 0
+            hours: -0.5
         indicator:
           opacity: 0
         annotations:
           dayLabels:
             enabled: false
           lines:
-            enabled: false
+            style: solid
+            spacing: 60px
+            weight: 0.6
+            color:
+              color: $text
+              alpha: 0.4
           hourLabels:
             alignment: BottomCenter
             spacingIntervals: '6'
             height: 6%
+            offset: 1px
             color: $muted
             font: $display
-            weight: SemiBold
+            weight: Bold
+            font-axes: *id002
         figures:
         - figure: aheadRain
           margins:
             top: 66%
-            bottom: 14%
+            bottom: 0%
           min: 0
           max: 0.4
           environment.precipitation.precipitation:
@@ -498,7 +502,7 @@ items:
             plot:
               type: plot
               color: $accent
-              weight: 0.85
+              weight: 0.51
               glow: $glow
               fill:
                 opacity: 0.22
@@ -558,11 +562,11 @@ items:
             x: 6.607%
             y: 8.498%
             width: 86.787%
-            height: 4.064%
+            height: 4.729%
           matchingGroup:
             group: global.word
             matchAll: true
-          format-hint: HEADING
+          format-hint: Hy
           margins: *id001
           font-axes: *id002
         - type: text
@@ -575,11 +579,11 @@ items:
             x: 6.607%
             y: 18.103%
             width: 45.045%
-            height: 4.064%
+            height: 4.729%
           matchingGroup:
             group: global.word
             matchAll: true
-          format-hint: HEADING
+          format-hint: Hy
           margins: *id001
           font-axes: *id002
         - type: text
@@ -592,11 +596,11 @@ items:
             x: 72.372%
             y: 18.103%
             width: 21.021%
-            height: 4.064%
+            height: 4.729%
           matchingGroup:
             group: global.word
             matchAll: true
-          format-hint: HEADING
+          format-hint: Hy
           margins: *id001
           font-axes: *id002
         - type: realtime.text
@@ -619,10 +623,10 @@ items:
               font-axes: *id002
             format-hint: 000%
           geometry:
-            x: 63.363%
+            x: 60.961%
             y: 17.734%
             width: 15.616%
-            height: 4.433%
+            height: 4.064%
           margins: *id001
         - type: realtime.text
           key: indoor.temperature.temperature#bedroom
@@ -656,14 +660,14 @@ items:
           color: $muted
           alignment: BottomRight
           geometry:
-            x: 53.453%
+            x: 54.655%
             y: 29.187%
             width: 28.829%
-            height: 4.064%
+            height: 4.729%
           matchingGroup:
             group: global.word
             matchAll: true
-          format-hint: HEADING
+          format-hint: Hy
           margins: *id001
           font-axes: *id002
         - type: realtime.text
@@ -689,7 +693,7 @@ items:
             x: 81.381%
             y: 28.818%
             width: 12.012%
-            height: 4.433%
+            height: 4.064%
           margins: *id001
         - type: text
           text: Dew
@@ -698,14 +702,14 @@ items:
           color: $muted
           alignment: BottomRight
           geometry:
-            x: 63.664%
+            x: 66.066%
             y: 35.468%
             width: 18.619%
-            height: 4.064%
+            height: 4.729%
           matchingGroup:
             group: global.word
             matchAll: true
-          format-hint: HEADING
+          format-hint: Hy
           margins: *id001
           font-axes: *id002
         - type: realtime.text
@@ -731,22 +735,22 @@ items:
             x: 81.381%
             y: 35.099%
             width: 12.012%
-            height: 4.433%
+            height: 4.064%
           margins: *id001
         - type: group
           geometry:
-            x: 8.408%
+            x: 9.009%
             y: 45.443%
-            width: 83.183%
+            width: 81.982%
             height: 4.433%
           items:
           - type: realtime.bar
             key: indoor.humidity.humidity#bedroom
             title: false
             geometry:
-              x: -3.971%
+              x: -0.242%
               y: -41.667%
-              width: 107.942%
+              width: 100.484%
               height: 183.333%
             display:
               range:
@@ -786,11 +790,11 @@ items:
             x: 6.607%
             y: 59.852%
             width: 45.045%
-            height: 4.064%
+            height: 4.729%
           matchingGroup:
             group: global.word
             matchAll: true
-          format-hint: HEADING
+          format-hint: Hy
           margins: *id001
           font-axes: *id002
         - type: text
@@ -803,11 +807,11 @@ items:
             x: 72.372%
             y: 59.852%
             width: 21.021%
-            height: 4.064%
+            height: 4.729%
           matchingGroup:
             group: global.word
             matchAll: true
-          format-hint: HEADING
+          format-hint: Hy
           margins: *id001
           font-axes: *id002
         - type: realtime.text
@@ -830,10 +834,10 @@ items:
               font-axes: *id002
             format-hint: 000%
           geometry:
-            x: 63.363%
+            x: 60.961%
             y: 59.483%
             width: 15.616%
-            height: 4.433%
+            height: 4.064%
           margins: *id001
         - type: realtime.text
           key: indoor.temperature.temperature#terrarium
@@ -867,14 +871,14 @@ items:
           color: $muted
           alignment: BottomRight
           geometry:
-            x: 53.453%
+            x: 54.655%
             y: 70.936%
             width: 28.829%
-            height: 4.064%
+            height: 4.729%
           matchingGroup:
             group: global.word
             matchAll: true
-          format-hint: HEADING
+          format-hint: Hy
           margins: *id001
           font-axes: *id002
         - type: realtime.text
@@ -900,7 +904,7 @@ items:
             x: 81.381%
             y: 70.567%
             width: 12.012%
-            height: 4.433%
+            height: 4.064%
           margins: *id001
         - type: text
           text: Dew
@@ -909,14 +913,14 @@ items:
           color: $muted
           alignment: BottomRight
           geometry:
-            x: 63.664%
+            x: 66.066%
             y: 77.217%
             width: 18.619%
-            height: 4.064%
+            height: 4.729%
           matchingGroup:
             group: global.word
             matchAll: true
-          format-hint: HEADING
+          format-hint: Hy
           margins: *id001
           font-axes: *id002
         - type: realtime.text
@@ -942,22 +946,22 @@ items:
             x: 81.381%
             y: 76.847%
             width: 12.012%
-            height: 4.433%
+            height: 4.064%
           margins: *id001
         - type: group
           geometry:
-            x: 8.408%
+            x: 9.009%
             y: 87.192%
-            width: 83.183%
+            width: 81.982%
             height: 4.433%
           items:
           - type: realtime.bar
             key: indoor.humidity.humidity#terrarium
             title: false
             geometry:
-              x: -3.971%
+              x: -0.242%
               y: -41.667%
-              width: 107.942%
+              width: 100.484%
               height: 183.333%
             display:
               range:
@@ -1005,11 +1009,11 @@ items:
             x: 6.607%
             y: 8.498%
             width: 86.787%
-            height: 4.064%
+            height: 4.729%
           matchingGroup:
             group: global.word
             matchAll: true
-          format-hint: HEADING
+          format-hint: Hy
           margins: *id001
           font-axes: *id002
         - type: text
@@ -1022,11 +1026,11 @@ items:
             x: 6.607%
             y: 28.079%
             width: 45.045%
-            height: 4.064%
+            height: 4.729%
           matchingGroup:
             group: global.word
             matchAll: true
-          format-hint: HEADING
+          format-hint: Hy
           margins: *id001
           font-axes: *id002
         - type: text
@@ -1039,11 +1043,11 @@ items:
             x: 72.372%
             y: 28.079%
             width: 21.021%
-            height: 4.064%
+            height: 4.729%
           matchingGroup:
             group: global.word
             matchAll: true
-          format-hint: HEADING
+          format-hint: Hy
           margins: *id001
           font-axes: *id002
         - type: realtime.text
@@ -1066,10 +1070,10 @@ items:
               font-axes: *id002
             format-hint: 000%
           geometry:
-            x: 63.363%
+            x: 60.961%
             y: 27.709%
             width: 15.616%
-            height: 4.433%
+            height: 4.064%
           margins: *id001
         - type: realtime.text
           key: indoor.temperature.temperature#bedroom
@@ -1103,14 +1107,14 @@ items:
           color: $muted
           alignment: BottomRight
           geometry:
-            x: 53.453%
+            x: 54.655%
             y: 39.163%
             width: 28.829%
-            height: 4.064%
+            height: 4.729%
           matchingGroup:
             group: global.word
             matchAll: true
-          format-hint: HEADING
+          format-hint: Hy
           margins: *id001
           font-axes: *id002
         - type: realtime.text
@@ -1136,7 +1140,7 @@ items:
             x: 81.381%
             y: 38.793%
             width: 12.012%
-            height: 4.433%
+            height: 4.064%
           margins: *id001
         - type: text
           text: Dew
@@ -1145,14 +1149,14 @@ items:
           color: $muted
           alignment: BottomRight
           geometry:
-            x: 63.664%
+            x: 66.066%
             y: 45.443%
             width: 18.619%
-            height: 4.064%
+            height: 4.729%
           matchingGroup:
             group: global.word
             matchAll: true
-          format-hint: HEADING
+          format-hint: Hy
           margins: *id001
           font-axes: *id002
         - type: realtime.text
@@ -1178,22 +1182,22 @@ items:
             x: 81.381%
             y: 45.074%
             width: 12.012%
-            height: 4.433%
+            height: 4.064%
           margins: *id001
         - type: group
           geometry:
-            x: 8.408%
+            x: 9.009%
             y: 55.419%
-            width: 83.183%
+            width: 81.982%
             height: 4.433%
           items:
           - type: realtime.bar
             key: indoor.humidity.humidity#bedroom
             title: false
             geometry:
-              x: -3.971%
+              x: -0.242%
               y: -41.667%
-              width: 107.942%
+              width: 100.484%
               height: 183.333%
             display:
               range:
@@ -1241,11 +1245,11 @@ items:
             x: 6.607%
             y: 8.498%
             width: 86.787%
-            height: 4.064%
+            height: 4.729%
           matchingGroup:
             group: global.word
             matchAll: true
-          format-hint: HEADING
+          format-hint: Hy
           margins: *id001
           font-axes: *id002
         - type: text
@@ -1258,11 +1262,11 @@ items:
             x: 6.607%
             y: 28.079%
             width: 45.045%
-            height: 4.064%
+            height: 4.729%
           matchingGroup:
             group: global.word
             matchAll: true
-          format-hint: HEADING
+          format-hint: Hy
           margins: *id001
           font-axes: *id002
         - type: text
@@ -1275,11 +1279,11 @@ items:
             x: 72.372%
             y: 28.079%
             width: 21.021%
-            height: 4.064%
+            height: 4.729%
           matchingGroup:
             group: global.word
             matchAll: true
-          format-hint: HEADING
+          format-hint: Hy
           margins: *id001
           font-axes: *id002
         - type: realtime.text
@@ -1302,10 +1306,10 @@ items:
               font-axes: *id002
             format-hint: 000%
           geometry:
-            x: 63.363%
+            x: 60.961%
             y: 27.709%
             width: 15.616%
-            height: 4.433%
+            height: 4.064%
           margins: *id001
         - type: realtime.text
           key: indoor.temperature.temperature#terrarium
@@ -1339,14 +1343,14 @@ items:
           color: $muted
           alignment: BottomRight
           geometry:
-            x: 53.453%
+            x: 54.655%
             y: 39.163%
             width: 28.829%
-            height: 4.064%
+            height: 4.729%
           matchingGroup:
             group: global.word
             matchAll: true
-          format-hint: HEADING
+          format-hint: Hy
           margins: *id001
           font-axes: *id002
         - type: realtime.text
@@ -1372,7 +1376,7 @@ items:
             x: 81.381%
             y: 38.793%
             width: 12.012%
-            height: 4.433%
+            height: 4.064%
           margins: *id001
         - type: text
           text: Dew
@@ -1381,14 +1385,14 @@ items:
           color: $muted
           alignment: BottomRight
           geometry:
-            x: 63.664%
+            x: 66.066%
             y: 45.443%
             width: 18.619%
-            height: 4.064%
+            height: 4.729%
           matchingGroup:
             group: global.word
             matchAll: true
-          format-hint: HEADING
+          format-hint: Hy
           margins: *id001
           font-axes: *id002
         - type: realtime.text
@@ -1414,22 +1418,22 @@ items:
             x: 81.381%
             y: 45.074%
             width: 12.012%
-            height: 4.433%
+            height: 4.064%
           margins: *id001
         - type: group
           geometry:
-            x: 8.408%
+            x: 9.009%
             y: 55.419%
-            width: 83.183%
+            width: 81.982%
             height: 4.433%
           items:
           - type: realtime.bar
             key: indoor.humidity.humidity#terrarium
             title: false
             geometry:
-              x: -3.971%
+              x: -0.242%
               y: -41.667%
-              width: 107.942%
+              width: 100.484%
               height: 183.333%
             display:
               range:
@@ -1477,11 +1481,11 @@ items:
             x: 6.607%
             y: 8.498%
             width: 86.787%
-            height: 4.064%
+            height: 4.729%
           matchingGroup:
             group: global.word
             matchAll: true
-          format-hint: HEADING
+          format-hint: Hy
           margins: *id001
           font-axes: *id002
         - type: realtime.text
@@ -1519,11 +1523,11 @@ items:
             x: 6.607%
             y: 37.685%
             width: 36.036%
-            height: 4.064%
+            height: 4.729%
           matchingGroup:
             group: global.word
             matchAll: true
-          format-hint: HEADING
+          format-hint: Hy
           margins: *id001
           font-axes: *id002
         - type: realtime.text
@@ -1561,11 +1565,11 @@ items:
             x: 50.0%
             y: 37.685%
             width: 36.036%
-            height: 4.064%
+            height: 4.729%
           matchingGroup:
             group: global.word
             matchAll: true
-          format-hint: HEADING
+          format-hint: Hy
           margins: *id001
           font-axes: *id002
         - type: group
@@ -1604,7 +1608,7 @@ items:
               environment.temperature.temperature:
                 plot:
                   type: plot
-                  weight: 0.7
+                  weight: 0.5
                   opacity: 1
                   fill:
                     opacity: 0.18
@@ -1628,13 +1632,13 @@ items:
           alignment: BottomLeft
           geometry:
             x: 6.607%
-            y: 81.65%
+            y: 82.02%
             width: 53.808%
-            height: 4.064%
+            height: 4.729%
           matchingGroup:
             group: global.word
             matchAll: true
-          format-hint: HEADING
+          format-hint: Hy
           margins: *id001
           font-axes: *id002
         - type: realtime.text
@@ -1670,13 +1674,13 @@ items:
           alignment: BottomLeft
           geometry:
             x: 6.607%
-            y: 89.409%
+            y: 89.778%
             width: 53.808%
-            height: 4.064%
+            height: 4.729%
           matchingGroup:
             group: global.word
             matchAll: true
-          format-hint: HEADING
+          format-hint: Hy
           margins: *id001
           font-axes: *id002
         - type: realtime.text
@@ -1734,11 +1738,11 @@ items:
         x: 4.882%
         y: 8.128%
         width: 90.237%
-        height: 4.064%
+        height: 4.729%
       matchingGroup:
         group: global.word
         matchAll: true
-      format-hint: HEADING
+      format-hint: Hy
       margins: *id001
       font-axes: *id002
     - type: text
@@ -1751,11 +1755,11 @@ items:
         x: 64.053%
         y: 8.128%
         width: 31.065%
-        height: 4.064%
+        height: 4.729%
       matchingGroup:
         group: global.word
         matchAll: true
-      format-hint: HEADING
+      format-hint: Hy
       margins: *id001
       font-axes: *id002
     - type: group
@@ -1782,11 +1786,11 @@ items:
             x: 0.0%
             y: 8.079%
             width: 100.0%
-            height: 5.925%
+            height: 6.894%
           matchingGroup:
             group: global.word
             matchAll: true
-          format-hint: HEADING
+          format-hint: Hy
           margins: *id001
           font-axes: *id002
         - type: realtime.text
@@ -1951,7 +1955,7 @@ items:
             x: 0.0%
             y: 87.792%
             width: 100.0%
-            height: 6.463%
+            height: 6.894%
           hold: 0
           items:
           - type: group
@@ -1978,9 +1982,9 @@ items:
                 format-hint: '0.0'
               geometry:
                 x: 0%
-                y: 0%
+                y: -16%
                 width: 58%
-                height: 100%
+                height: 94%
               margins: *id001
             - type: text
               text: in
@@ -1992,7 +1996,7 @@ items:
                 x: 63%
                 y: 0%
                 width: 37%
-                height: 100%
+                height: 78.125%
               format-hint: in
               margins: *id001
               font-axes: *id002
@@ -2015,7 +2019,7 @@ items:
             matchingGroup:
               group: global.word
               matchAll: true
-            format-hint: HEADING
+            format-hint: Hy
             margins: *id001
             font-axes: *id002
         name: today
@@ -2044,7 +2048,7 @@ items:
             x: 0.0%
             y: 10.233%
             width: 100.0%
-            height: 5.925%
+            height: 6.894%
           items:
           - format: '%a'
             alignment: Bottom
@@ -2058,7 +2062,9 @@ items:
               height: 100%
             margins: *id001
             tracking: 0
-            format-hint: HEADING
+            font-axes: *id002
+            format-hint: Hy
+            text-scale-type: auto
             offset: 24h
         - type: realtime.text
           key: at(environment.temperature.high, 1d)
@@ -2222,7 +2228,7 @@ items:
             x: 0.0%
             y: 89.946%
             width: 100.0%
-            height: 6.463%
+            height: 6.894%
           hold: 0
           items:
           - type: group
@@ -2249,9 +2255,9 @@ items:
                 format-hint: '0.0'
               geometry:
                 x: 0%
-                y: 0%
+                y: -16%
                 width: 58%
-                height: 100%
+                height: 94%
               margins: *id001
             - type: text
               text: in
@@ -2263,7 +2269,7 @@ items:
                 x: 63%
                 y: 0%
                 width: 37%
-                height: 100%
+                height: 78.125%
               format-hint: in
               margins: *id001
               font-axes: *id002
@@ -2286,7 +2292,7 @@ items:
             matchingGroup:
               group: global.word
               matchAll: true
-            format-hint: HEADING
+            format-hint: Hy
             margins: *id001
             font-axes: *id002
         name: day1
@@ -2302,7 +2308,7 @@ items:
             x: 0.0%
             y: 10.233%
             width: 100.0%
-            height: 5.925%
+            height: 6.894%
           items:
           - format: '%a'
             alignment: Bottom
@@ -2316,7 +2322,9 @@ items:
               height: 100%
             margins: *id001
             tracking: 0
-            format-hint: HEADING
+            font-axes: *id002
+            format-hint: Hy
+            text-scale-type: auto
             offset: 48h
         - type: realtime.text
           key: at(environment.temperature.high, 2d)
@@ -2480,7 +2488,7 @@ items:
             x: 0.0%
             y: 89.946%
             width: 100.0%
-            height: 6.463%
+            height: 6.894%
           hold: 0
           items:
           - type: group
@@ -2507,9 +2515,9 @@ items:
                 format-hint: '0.0'
               geometry:
                 x: 0%
-                y: 0%
+                y: -16%
                 width: 58%
-                height: 100%
+                height: 94%
               margins: *id001
             - type: text
               text: in
@@ -2521,7 +2529,7 @@ items:
                 x: 63%
                 y: 0%
                 width: 37%
-                height: 100%
+                height: 78.125%
               format-hint: in
               margins: *id001
               font-axes: *id002
@@ -2544,7 +2552,7 @@ items:
             matchingGroup:
               group: global.word
               matchAll: true
-            format-hint: HEADING
+            format-hint: Hy
             margins: *id001
             font-axes: *id002
         name: day2
@@ -2560,7 +2568,7 @@ items:
             x: 0.0%
             y: 10.233%
             width: 100.0%
-            height: 5.925%
+            height: 6.894%
           items:
           - format: '%a'
             alignment: Bottom
@@ -2574,7 +2582,9 @@ items:
               height: 100%
             margins: *id001
             tracking: 0
-            format-hint: HEADING
+            font-axes: *id002
+            format-hint: Hy
+            text-scale-type: auto
             offset: 72h
         - type: realtime.text
           key: at(environment.temperature.high, 3d)
@@ -2738,7 +2748,7 @@ items:
             x: 0.0%
             y: 89.946%
             width: 100.0%
-            height: 6.463%
+            height: 6.894%
           hold: 0
           items:
           - type: group
@@ -2765,9 +2775,9 @@ items:
                 format-hint: '0.0'
               geometry:
                 x: 0%
-                y: 0%
+                y: -16%
                 width: 58%
-                height: 100%
+                height: 94%
               margins: *id001
             - type: text
               text: in
@@ -2779,7 +2789,7 @@ items:
                 x: 63%
                 y: 0%
                 width: 37%
-                height: 100%
+                height: 78.125%
               format-hint: in
               margins: *id001
               font-axes: *id002
@@ -2802,7 +2812,7 @@ items:
             matchingGroup:
               group: global.word
               matchAll: true
-            format-hint: HEADING
+            format-hint: Hy
             margins: *id001
             font-axes: *id002
         name: day3
@@ -2818,7 +2828,7 @@ items:
             x: 0.0%
             y: 10.233%
             width: 100.0%
-            height: 5.925%
+            height: 6.894%
           items:
           - format: '%a'
             alignment: Bottom
@@ -2832,7 +2842,9 @@ items:
               height: 100%
             margins: *id001
             tracking: 0
-            format-hint: HEADING
+            font-axes: *id002
+            format-hint: Hy
+            text-scale-type: auto
             offset: 96h
         - type: realtime.text
           key: at(environment.temperature.high, 4d)
@@ -2996,7 +3008,7 @@ items:
             x: 0.0%
             y: 89.946%
             width: 100.0%
-            height: 6.463%
+            height: 6.894%
           hold: 0
           items:
           - type: group
@@ -3023,9 +3035,9 @@ items:
                 format-hint: '0.0'
               geometry:
                 x: 0%
-                y: 0%
+                y: -16%
                 width: 58%
-                height: 100%
+                height: 94%
               margins: *id001
             - type: text
               text: in
@@ -3037,7 +3049,7 @@ items:
                 x: 63%
                 y: 0%
                 width: 37%
-                height: 100%
+                height: 78.125%
               format-hint: in
               margins: *id001
               font-axes: *id002
@@ -3060,7 +3072,7 @@ items:
             matchingGroup:
               group: global.word
               matchAll: true
-            format-hint: HEADING
+            format-hint: Hy
             margins: *id001
             font-axes: *id002
         name: day4
@@ -3103,11 +3115,11 @@ items:
         x: 10.217%
         y: 8.128%
         width: 79.567%
-        height: 4.064%
+        height: 4.729%
       matchingGroup:
         group: global.word
         matchAll: true
-      format-hint: HEADING
+      format-hint: Hy
       margins: *id001
       font-axes: *id002
     - type: realtime.text
@@ -3151,7 +3163,7 @@ items:
           width: 95.455%
           height: 95.455%
         display:
-          radius: 96%
+          radius: 82%
           range:
             min: 0
             max: 360
@@ -3160,7 +3172,7 @@ items:
             start-angle: 0
             end-angle: 360
             weight: 1%
-            color:
+            color: &id003
               color: $rule
               alpha: 0
           major:
@@ -3179,8 +3191,44 @@ items:
             enabled: false
           needle:
             type: dot
-            width: 15%
-            length: 15%
+            width: 34%
+            length: 34%
+            offset: 18%
+            color: $accent
+          value-label:
+            visible: false
+          unit-label:
+            visible: false
+      - type: realtime.gauge
+        key: environment.wind.direction.direction
+        title: false
+        geometry:
+          x: 2.273%
+          y: 2.273%
+          width: 95.455%
+          height: 95.455%
+        display:
+          radius: 82%
+          range:
+            min: 0
+            max: 360
+            wrap: true
+          arc:
+            start-angle: 0
+            end-angle: 360
+            weight: 1%
+            color: *id003
+          major: &id004
+            enabled: false
+            labels:
+              enabled: false
+          minor: *id004
+          micro: *id004
+          needle:
+            type: line
+            width: 7%
+            length: 32%
+            offset: -28%
             color: $accent
           value-label:
             visible: false
@@ -3221,11 +3269,11 @@ items:
           x: 27.273%
           y: 62.879%
           width: 45.455%
-          height: 8.333%
+          height: 9.697%
         matchingGroup:
           group: global.word
           matchAll: true
-        format-hint: HEADING
+        format-hint: Hy
         margins: *id001
         font-axes: *id002
       border:
@@ -3245,13 +3293,13 @@ items:
       alignment: BottomLeft
       geometry:
         x: 10.217%
-        y: 75.0%
+        y: 75.369%
         width: 49.331%
-        height: 4.064%
+        height: 4.729%
       matchingGroup:
         group: global.word
         matchAll: true
-      format-hint: HEADING
+      format-hint: Hy
       margins: *id001
       font-axes: *id002
     - type: realtime.text
@@ -3287,13 +3335,13 @@ items:
       alignment: BottomLeft
       geometry:
         x: 10.217%
-        y: 86.823%
+        y: 87.192%
         width: 49.331%
-        height: 4.064%
+        height: 4.729%
       matchingGroup:
         group: global.word
         matchAll: true
-      format-hint: HEADING
+      format-hint: Hy
       margins: *id001
       font-axes: *id002
     - type: realtime.text
@@ -3351,11 +3399,11 @@ items:
         x: 10.217%
         y: 8.128%
         width: 79.567%
-        height: 4.064%
+        height: 4.729%
       matchingGroup:
         group: global.word
         matchAll: true
-      format-hint: HEADING
+      format-hint: Hy
       margins: *id001
       font-axes: *id002
     - type: switch
@@ -3364,7 +3412,7 @@ items:
         x: 10.217%
         y: 16.995%
         width: 79.567%
-        height: 12.192%
+        height: 15.606%
       hold: 0
       items:
       - type: realtime.text
@@ -3391,7 +3439,7 @@ items:
           x: 0%
           y: 0%
           width: 100%
-          height: 100%
+          height: 78.125%
         margins: *id001
         when: astronomy.sun.remaining > 0
       - type: text
@@ -3408,7 +3456,7 @@ items:
         matchingGroup:
           group: global.dark
           matchAll: true
-        format-hint: HEADING
+        format-hint: Hy
         margins: *id001
         font-axes: *id002
     - type: group
@@ -3520,13 +3568,13 @@ items:
       alignment: BottomLeft
       geometry:
         x: 10.217%
-        y: 75.0%
+        y: 75.369%
         width: 49.331%
-        height: 4.064%
+        height: 4.729%
       matchingGroup:
         group: global.word
         matchAll: true
-      format-hint: HEADING
+      format-hint: Hy
       margins: *id001
       font-axes: *id002
     - type: realtime.text
@@ -3563,13 +3611,13 @@ items:
       alignment: BottomLeft
       geometry:
         x: 10.217%
-        y: 86.823%
+        y: 87.192%
         width: 49.331%
-        height: 4.064%
+        height: 4.729%
       matchingGroup:
         group: global.word
         matchAll: true
-      format-hint: HEADING
+      format-hint: Hy
       margins: *id001
       font-axes: *id002
     - type: realtime.text
@@ -3628,11 +3676,11 @@ items:
         x: 10.217%
         y: 8.128%
         width: 79.567%
-        height: 4.064%
+        height: 4.729%
       matchingGroup:
         group: global.word
         matchAll: true
-      format-hint: HEADING
+      format-hint: Hy
       margins: *id001
       font-axes: *id002
     - type: realtime.text
@@ -3647,7 +3695,7 @@ items:
           font: $display
           weight: SemiBold
           matchingGroup:
-            group: global.big
+            group: global.hero
             matchAll: true
           tracking: -0.035
           alignment: BottomLeft
@@ -3656,41 +3704,140 @@ items:
         format-hint: '00'
       geometry:
         x: 10.217%
-        y: 16.995%
-        width: 28.793%
-        height: 12.192%
+        y: 18.473%
+        width: 26.935%
+        height: 14.594%
       margins: *id001
-    - type: text
-      text: US index
-      font: $display
-      weight: SemiBold
-      color: $muted
-      alignment: BottomLeft
+    - type: switch
+      name: airWord
       geometry:
-        x: 42.724%
-        y: 25.123%
-        width: 37.152%
-        height: 4.064%
-      matchingGroup:
-        group: global.word
-        matchAll: true
-      format-hint: HEADING
-      margins: *id001
-      font-axes: *id002
+        x: 39.009%
+        y: 29.372%
+        width: 58.204%
+        height: 4.729%
+      hold: 0
+      items:
+      - type: text
+        text: good
+        font: $display
+        weight: SemiBold
+        color: $muted
+        alignment: BottomLeft
+        geometry:
+          x: 0%
+          y: 0%
+          width: 100%
+          height: 100%
+        matchingGroup:
+          group: global.say
+          matchAll: true
+        format-hint: Hy
+        margins: *id001
+        font-axes: *id002
+        when: environment.airQuality.index <= 50
+      - type: text
+        text: moderate
+        font: $display
+        weight: SemiBold
+        color: $muted
+        alignment: BottomLeft
+        geometry:
+          x: 0%
+          y: 0%
+          width: 100%
+          height: 100%
+        matchingGroup:
+          group: global.say
+          matchAll: true
+        format-hint: Hy
+        margins: *id001
+        font-axes: *id002
+        when: environment.airQuality.index <= 100
+      - type: text
+        text: sensitive
+        font: $display
+        weight: SemiBold
+        color: $muted
+        alignment: BottomLeft
+        geometry:
+          x: 25.532%
+          y: 0%
+          width: 100%
+          height: 100%
+        matchingGroup:
+          group: global.say
+          matchAll: true
+        format-hint: Hy
+        margins: *id001
+        font-axes: *id002
+        when: environment.airQuality.index <= 150
+      - type: text
+        text: unhealthy
+        font: $display
+        weight: SemiBold
+        color: $muted
+        alignment: BottomLeft
+        geometry:
+          x: 25.532%
+          y: 0%
+          width: 100%
+          height: 100%
+        matchingGroup:
+          group: global.say
+          matchAll: true
+        format-hint: Hy
+        margins: *id001
+        font-axes: *id002
+        when: environment.airQuality.index <= 200
+      - type: text
+        text: very unhealthy
+        font: $display
+        weight: SemiBold
+        color: $muted
+        alignment: BottomLeft
+        geometry:
+          x: 25.532%
+          y: 0%
+          width: 100%
+          height: 100%
+        matchingGroup:
+          group: global.say
+          matchAll: true
+        format-hint: Hy
+        margins: *id001
+        font-axes: *id002
+        when: environment.airQuality.index <= 300
+      - type: text
+        text: hazardous
+        font: $display
+        weight: SemiBold
+        color: $accent
+        alignment: BottomLeft
+        geometry:
+          x: 25.532%
+          y: 0%
+          width: 100%
+          height: 100%
+        matchingGroup:
+          group: global.say
+          matchAll: true
+        format-hint: Hy
+        margins: *id001
+        font-axes: *id002
     - type: group
       geometry:
-        x: 13.003%
+        x: 13.932%
         y: 42.118%
-        width: 73.994%
+        width: 72.136%
         height: 5.172%
       items:
       - type: realtime.bar
         key: environment.airQuality.index
         title: false
         geometry:
-          x: -6.904%
+          x: -0.425%
           y: -28.571%
-          width: 113.808%
+          width: 100.85%
           height: 157.143%
         display:
           range:
@@ -3728,13 +3875,13 @@ items:
       alignment: BottomLeft
       geometry:
         x: 10.217%
-        y: 63.177%
+        y: 63.547%
         width: 49.331%
-        height: 4.064%
+        height: 4.729%
       matchingGroup:
         group: global.word
         matchAll: true
-      format-hint: HEADING
+      format-hint: Hy
       margins: *id001
       font-axes: *id002
     - type: realtime.text
@@ -3770,13 +3917,13 @@ items:
       alignment: BottomLeft
       geometry:
         x: 10.217%
-        y: 75.0%
+        y: 75.369%
         width: 49.331%
-        height: 4.064%
+        height: 4.729%
       matchingGroup:
         group: global.word
         matchAll: true
-      format-hint: HEADING
+      format-hint: Hy
       margins: *id001
       font-axes: *id002
     - type: realtime.text
@@ -3812,13 +3959,13 @@ items:
       alignment: BottomLeft
       geometry:
         x: 10.217%
-        y: 86.823%
+        y: 87.192%
         width: 49.331%
-        height: 4.064%
+        height: 4.729%
       matchingGroup:
         group: global.word
         matchAll: true
-      format-hint: HEADING
+      format-hint: Hy
       margins: *id001
       font-axes: *id002
     - type: realtime.text
@@ -3876,11 +4023,11 @@ items:
         x: 10.217%
         y: 8.128%
         width: 79.567%
-        height: 4.064%
+        height: 4.729%
       matchingGroup:
         group: global.word
         matchAll: true
-      format-hint: HEADING
+      format-hint: Hy
       margins: *id001
       font-axes: *id002
     - type: realtime.text
@@ -3895,7 +4042,7 @@ items:
           font: $display
           weight: SemiBold
           matchingGroup:
-            group: global.big
+            group: global.hero
             matchAll: true
           tracking: -0.035
           alignment: BottomLeft
@@ -3904,9 +4051,9 @@ items:
         format-hint: 000%
       geometry:
         x: 10.217%
-        y: 16.995%
+        y: 18.473%
         width: 79.567%
-        height: 12.192%
+        height: 14.594%
       margins: *id001
     - type: group
       geometry:
@@ -3944,7 +4091,7 @@ items:
           environment.humidity.humidity:
             plot:
               type: plot
-              weight: 0.8
+              weight: 0.5
               opacity: 1
               color: $accent
         shadow: false
@@ -3965,13 +4112,13 @@ items:
       alignment: BottomLeft
       geometry:
         x: 10.217%
-        y: 75.0%
+        y: 75.369%
         width: 49.331%
-        height: 4.064%
+        height: 4.729%
       matchingGroup:
         group: global.word
         matchAll: true
-      format-hint: HEADING
+      format-hint: Hy
       margins: *id001
       font-axes: *id002
     - type: realtime.text
@@ -4007,13 +4154,13 @@ items:
       alignment: BottomLeft
       geometry:
         x: 10.217%
-        y: 86.823%
+        y: 87.192%
         width: 49.331%
-        height: 4.064%
+        height: 4.729%
       matchingGroup:
         group: global.word
         matchAll: true
-      format-hint: HEADING
+      format-hint: Hy
       margins: *id001
       font-axes: *id002
     - type: realtime.text
@@ -4071,11 +4218,11 @@ items:
         x: 6.607%
         y: 8.128%
         width: 86.787%
-        height: 4.064%
+        height: 4.729%
       matchingGroup:
         group: global.word
         matchAll: true
-      format-hint: HEADING
+      format-hint: Hy
       margins: *id001
       font-axes: *id002
     - type: realtime.text
@@ -4090,7 +4237,7 @@ items:
           font: $display
           weight: SemiBold
           matchingGroup:
-            group: global.big
+            group: global.hero
             matchAll: true
           tracking: -0.035
           alignment: BottomLeft
@@ -4099,17 +4246,17 @@ items:
         format-hint: '00.00'
       geometry:
         x: 6.607%
-        y: 16.995%
-        width: 51.051%
-        height: 13.3%
+        y: 18.473%
+        width: 57.057%
+        height: 14.594%
       margins: *id001
     - type: switch
       name: tendency
       geometry:
         x: 66.366%
-        y: 22.537%
+        y: 28.079%
         width: 27.027%
-        height: 6.281%
+        height: 6.384%
       hold: 0
       items:
       - type: text
@@ -4124,9 +4271,9 @@ items:
           width: 100%
           height: 100%
         matchingGroup:
-          group: global.say
+          group: global.tend
           matchAll: true
-        format-hint: HEADING
+        format-hint: Hy
         margins: *id001
         font-axes: *id002
         when: environment.pressure.pressure - at(environment.pressure.pressure, -3h) > 0.6 hPa
@@ -4142,9 +4289,9 @@ items:
           width: 100%
           height: 100%
         matchingGroup:
-          group: global.say
+          group: global.tend
           matchAll: true
-        format-hint: HEADING
+        format-hint: Hy
         margins: *id001
         font-axes: *id002
         when: at(environment.pressure.pressure, -3h) - environment.pressure.pressure > 0.6 hPa
@@ -4160,9 +4307,9 @@ items:
           width: 100%
           height: 100%
         matchingGroup:
-          group: global.say
+          group: global.tend
           matchAll: true
-        format-hint: HEADING
+        format-hint: Hy
         margins: *id001
         font-axes: *id002
     - type: group
@@ -4201,7 +4348,7 @@ items:
           environment.pressure.pressure:
             plot:
               type: plot
-              weight: 0.8
+              weight: 0.5
               opacity: 1
               color: $accent
         shadow: false
@@ -4222,13 +4369,13 @@ items:
       alignment: BottomLeft
       geometry:
         x: 6.607%
-        y: 87.931%
+        y: 88.3%
         width: 20.42%
-        height: 4.064%
+        height: 4.729%
       matchingGroup:
         group: global.word
         matchAll: true
-      format-hint: HEADING
+      format-hint: Hy
       margins: *id001
       font-axes: *id002
     - type: realtime.text
@@ -4239,7 +4386,7 @@ items:
         unitPosition: Hidden
         precision: 2
         valueLabel:
-          color: $text
+          color: $muted
           font: $display
           weight: SemiBold
           matchingGroup:
@@ -4253,7 +4400,7 @@ items:
       geometry:
         x: 28.829%
         y: 87.007%
-        width: 15.015%
+        width: 16.817%
         height: 4.988%
       margins: *id001
     - type: text
@@ -4261,41 +4408,41 @@ items:
       font: $display
       weight: SemiBold
       color: $muted
-      alignment: BottomLeft
+      alignment: BottomRight
       geometry:
         x: 55.556%
-        y: 87.931%
-        width: 20.42%
-        height: 4.064%
+        y: 88.3%
+        width: 18.619%
+        height: 4.729%
       matchingGroup:
         group: global.word
         matchAll: true
-      format-hint: HEADING
+      format-hint: Hy
       margins: *id001
       font-axes: *id002
     - type: realtime.text
       key: at(environment.pressure.pressure, 24h)
       title: false
-      alignment: BottomLeft
+      alignment: BottomRight
       display:
         unitPosition: Hidden
         precision: 2
         valueLabel:
-          color: $text
+          color: $muted
           font: $display
           weight: SemiBold
           matchingGroup:
             group: global.num
             matchAll: true
           tracking: -0.02
-          alignment: BottomLeft
+          alignment: BottomRight
           margins: *id001
           font-axes: *id002
         format-hint: '00.00'
       geometry:
-        x: 77.778%
+        x: 75.976%
         y: 87.007%
-        width: 15.616%
+        width: 17.417%
         height: 4.988%
       margins: *id001
     name: pressure
@@ -4328,11 +4475,11 @@ items:
         x: 6.607%
         y: 8.128%
         width: 86.787%
-        height: 4.064%
+        height: 4.729%
       matchingGroup:
         group: global.word
         matchAll: true
-      format-hint: HEADING
+      format-hint: Hy
       margins: *id001
       font-axes: *id002
     - type: realtime.text
@@ -4347,7 +4494,7 @@ items:
           font: $display
           weight: SemiBold
           matchingGroup:
-            group: global.big
+            group: global.hero
             matchAll: true
           tracking: -0.035
           alignment: BottomLeft
@@ -4356,9 +4503,9 @@ items:
         format-hint: '000'
       geometry:
         x: 6.607%
-        y: 16.995%
-        width: 36.036%
-        height: 13.3%
+        y: 18.473%
+        width: 39.039%
+        height: 14.594%
       margins: *id001
     - type: text
       text: watts per square metre
@@ -4370,11 +4517,11 @@ items:
         x: 30.33%
         y: 26.232%
         width: 63.063%
-        height: 4.064%
+        height: 4.729%
       matchingGroup:
         group: global.word
         matchAll: true
-      format-hint: HEADING
+      format-hint: Hy
       margins: *id001
       font-axes: *id002
     - type: group
@@ -4391,11 +4538,11 @@ items:
           width: 93.08%
           height: 89.655%
         timeframe:
-          hours: 24
+          hours: 25
           lookback:
-            hours: 24
+            hours: 25
           offset:
-            hours: -12
+            hours: -12.5
         annotations:
           dayLabels:
             enabled: false
@@ -4437,13 +4584,13 @@ items:
       alignment: BottomLeft
       geometry:
         x: 6.607%
-        y: 87.931%
-        width: 16.817%
-        height: 4.064%
+        y: 88.3%
+        width: 12.012%
+        height: 4.729%
       matchingGroup:
         group: global.word
         matchAll: true
-      format-hint: HEADING
+      format-hint: Hy
       margins: *id001
       font-axes: *id002
     - type: realtime.text
@@ -4454,7 +4601,7 @@ items:
         unitPosition: Hidden
         precision: 0
         valueLabel:
-          color: $text
+          color: $muted
           font: $display
           weight: SemiBold
           matchingGroup:
@@ -4466,9 +4613,9 @@ items:
           font-axes: *id002
         format-hint: '000'
       geometry:
-        x: 25.225%
+        x: 20.42%
         y: 87.007%
-        width: 10.811%
+        width: 12.012%
         height: 4.988%
       margins: *id001
     - type: text
@@ -4476,39 +4623,39 @@ items:
       font: $display
       weight: SemiBold
       color: $muted
-      alignment: BottomLeft
+      alignment: BottomRight
       geometry:
-        x: 53.754%
-        y: 87.931%
-        width: 28.228%
-        height: 4.064%
+        x: 53.153%
+        y: 88.3%
+        width: 27.628%
+        height: 4.729%
       matchingGroup:
         group: global.word
         matchAll: true
-      format-hint: HEADING
+      format-hint: Hy
       margins: *id001
       font-axes: *id002
     - type: realtime.text
       key: environment.light.irradiance.diffuse
       title: false
-      alignment: BottomLeft
+      alignment: BottomRight
       display:
         unitPosition: Hidden
         precision: 0
         valueLabel:
-          color: $text
+          color: $muted
           font: $display
           weight: SemiBold
           matchingGroup:
             group: global.num
             matchAll: true
           tracking: -0.02
-          alignment: BottomLeft
+          alignment: BottomRight
           margins: *id001
           font-axes: *id002
         format-hint: '000'
       geometry:
-        x: 83.784%
+        x: 82.583%
         y: 87.007%
         width: 10.811%
         height: 4.988%
@@ -4559,11 +4706,11 @@ items:
             x: 6.607%
             y: 15.148%
             width: 86.787%
-            height: 4.064%
+            height: 4.729%
           matchingGroup:
             group: global.word
             matchAll: true
-          format-hint: HEADING
+          format-hint: Hy
           margins: *id001
           font-axes: *id002
         - type: realtime.text
@@ -4605,11 +4752,11 @@ items:
               width: 93.08%
               height: 88.966%
             timeframe:
-              hours: 12
+              hours: 13
               lookback:
-                hours: 0
+                hours: 1
               offset:
-                hours: 0
+                hours: -0.5
             annotations:
               dayLabels:
                 enabled: false
@@ -4650,13 +4797,13 @@ items:
           alignment: BottomLeft
           geometry:
             x: 6.607%
-            y: 87.931%
+            y: 88.3%
             width: 24.625%
-            height: 4.064%
+            height: 4.729%
           matchingGroup:
             group: global.word
             matchAll: true
-          format-hint: HEADING
+          format-hint: Hy
           margins: *id001
           font-axes: *id002
         - type: realtime.text
@@ -4667,7 +4814,7 @@ items:
             unitPosition: Hidden
             precision: 2
             valueLabel:
-              color: $text
+              color: $muted
               font: $display
               weight: SemiBold
               matchingGroup:
@@ -4678,6 +4825,7 @@ items:
               margins: *id001
               font-axes: *id002
             format-hint: '0.00'
+            format: show_unit=False, precision=2, digit_budget=7, leading_zero=True, trailing_zeros=precision, true_zero=False
           geometry:
             x: 33.033%
             y: 87.007%
@@ -4694,11 +4842,11 @@ items:
             x: 48.348%
             y: 87.931%
             width: 45.045%
-            height: 4.064%
+            height: 4.729%
           matchingGroup:
             group: global.word
             matchAll: true
-          format-hint: HEADING
+          format-hint: Hy
           margins: *id001
           font-axes: *id002
         when: environment.precipitation.precipitation > 0.1 mm/hr or max(at(environment.precipitation.precipitation, 1h), at(environment.precipitation.precipitation,
@@ -4720,11 +4868,11 @@ items:
             x: 6.607%
             y: 15.148%
             width: 86.787%
-            height: 4.064%
+            height: 4.729%
           matchingGroup:
             group: global.word
             matchAll: true
-          format-hint: HEADING
+          format-hint: Hy
           margins: *id001
           font-axes: *id002
         - type: realtime.text
@@ -4767,13 +4915,13 @@ items:
             alignment: BottomLeft
             geometry:
               x: 5.536%
-              y: 13.793%
+              y: 14.138%
               width: 20.761%
-              height: 8.966%
+              height: 10.593%
             matchingGroup:
               group: global.layer
               matchAll: true
-            format-hint: HEADING
+            format-hint: Hy
             margins: *id001
             font-axes: *id002
           - type: text
@@ -4786,20 +4934,20 @@ items:
               x: 22.145%
               y: 15.862%
               width: 58.824%
-              height: 6.552%
+              height: 7.503%
             matchingGroup:
               group: global.sub
               matchAll: true
-            format-hint: HEADING
+            format-hint: Hy
             margins: *id001
             font-axes: *id002
           - type: switch
             name: null
             geometry:
               x: 73.702%
-              y: 12.414%
+              y: 13.103%
               width: 20.761%
-              height: 10.345%
+              height: 11.917%
             hold: 0
             items:
             - type: realtime.text
@@ -4840,9 +4988,9 @@ items:
                 width: 100%
                 height: 100%
               matchingGroup:
-                group: global.say
+                group: global.clear
                 matchAll: true
-              format-hint: HEADING
+              format-hint: Hy
               margins: *id001
               font-axes: *id002
           - type: text
@@ -4853,13 +5001,13 @@ items:
             alignment: BottomLeft
             geometry:
               x: 5.536%
-              y: 47.586%
+              y: 47.931%
               width: 20.761%
-              height: 8.966%
+              height: 10.593%
             matchingGroup:
               group: global.layer
               matchAll: true
-            format-hint: HEADING
+            format-hint: Hy
             margins: *id001
             font-axes: *id002
           - type: text
@@ -4872,20 +5020,20 @@ items:
               x: 28.374%
               y: 49.655%
               width: 58.824%
-              height: 6.552%
+              height: 7.503%
             matchingGroup:
               group: global.sub
               matchAll: true
-            format-hint: HEADING
+            format-hint: Hy
             margins: *id001
             font-axes: *id002
           - type: switch
             name: null
             geometry:
               x: 73.702%
-              y: 46.207%
+              y: 46.897%
               width: 20.761%
-              height: 10.345%
+              height: 11.917%
             hold: 0
             items:
             - type: realtime.text
@@ -4926,9 +5074,9 @@ items:
                 width: 100%
                 height: 100%
               matchingGroup:
-                group: global.say
+                group: global.clear
                 matchAll: true
-              format-hint: HEADING
+              format-hint: Hy
               margins: *id001
               font-axes: *id002
           - type: group
@@ -4956,13 +5104,13 @@ items:
             alignment: BottomLeft
             geometry:
               x: 5.536%
-              y: 81.379%
+              y: 81.724%
               width: 20.761%
-              height: 8.966%
+              height: 10.593%
             matchingGroup:
               group: global.layer
               matchAll: true
-            format-hint: HEADING
+            format-hint: Hy
             margins: *id001
             font-axes: *id002
           - type: text
@@ -4975,20 +5123,20 @@ items:
               x: 22.145%
               y: 83.448%
               width: 58.824%
-              height: 6.552%
+              height: 7.503%
             matchingGroup:
               group: global.sub
               matchAll: true
-            format-hint: HEADING
+            format-hint: Hy
             margins: *id001
             font-axes: *id002
           - type: switch
             name: null
             geometry:
               x: 73.702%
-              y: 80.0%
+              y: 80.69%
               width: 20.761%
-              height: 10.345%
+              height: 11.917%
             hold: 0
             items:
             - type: realtime.text
@@ -5029,9 +5177,9 @@ items:
                 width: 100%
                 height: 100%
               matchingGroup:
-                group: global.say
+                group: global.clear
                 matchAll: true
-              format-hint: HEADING
+              format-hint: Hy
               margins: *id001
               font-axes: *id002
           - type: group
@@ -5068,19 +5216,19 @@ items:
           alignment: BottomLeft
           geometry:
             x: 6.607%
-            y: 87.931%
-            width: 21.622%
-            height: 4.064%
+            y: 88.3%
+            width: 53.808%
+            height: 4.729%
           matchingGroup:
             group: global.word
             matchAll: true
-          format-hint: HEADING
+          format-hint: Hy
           margins: *id001
           font-axes: *id002
         - type: realtime.text
           key: at(environment.clouds.cover.cover, 6h)
           title: false
-          alignment: BottomLeft
+          alignment: BottomRight
           display:
             unitPosition: Inline
             precision: 0
@@ -5092,14 +5240,14 @@ items:
                 group: global.num
                 matchAll: true
               tracking: -0.02
-              alignment: BottomLeft
+              alignment: BottomRight
               margins: *id001
               font-axes: *id002
             format-hint: 000%
           geometry:
-            x: 30.03%
+            x: 50.0%
             y: 87.007%
-            width: 15.015%
+            width: 43.393%
             height: 4.988%
           margins: *id001
     name: sky
@@ -5158,11 +5306,11 @@ items:
         x: 51.652%
         y: 24.384%
         width: 41.742%
-        height: 4.064%
+        height: 4.729%
       matchingGroup:
         group: global.word
         matchAll: true
-      format-hint: HEADING
+      format-hint: Hy
       margins: *id001
       font-axes: *id002
     - type: realtime.text
@@ -5183,6 +5331,10 @@ items:
           font: $display
           weight: Bold
           alignment: BottomLeft
+          font-axes:
+            wght: 700
+            fallback:
+              wght: 700
     - type: text
       text: Lit
       font: $display
@@ -5191,13 +5343,13 @@ items:
       alignment: BottomLeft
       geometry:
         x: 51.652%
-        y: 56.158%
+        y: 56.527%
         width: 25.045%
-        height: 4.064%
+        height: 4.729%
       matchingGroup:
         group: global.word
         matchAll: true
-      format-hint: HEADING
+      format-hint: Hy
       margins: *id001
       font-axes: *id002
     - type: realtime.text
@@ -5233,13 +5385,13 @@ items:
       alignment: BottomLeft
       geometry:
         x: 51.652%
-        y: 69.458%
+        y: 69.828%
         width: 25.045%
-        height: 4.064%
+        height: 4.729%
       matchingGroup:
         group: global.word
         matchAll: true
-      format-hint: HEADING
+      format-hint: Hy
       margins: *id001
       font-axes: *id002
     - type: realtime.text
