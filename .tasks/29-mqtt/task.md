@@ -20,7 +20,7 @@ MQTT is the lingua franca of DIY sensors (ESPHome, Tasmota, Shelly, Zigbee2MQTT,
 
 ## What
 - Async client (asyncio-mqtt/aiomqtt or paho behind a thread; pick whichever is already installable on lev, an Intel Mac on Python 3.13/3.14: check wheels).
-- Config: broker host/port/TLS/user/password, a list of `topic -> key` mappings with optional JSON path (share the path code with task 28), unit, title, scale.
+- Config: broker host/port/TLS/user/password, a list of `topic -> key` mappings with optional JSON path (share the path code with task 39), unit, title, scale.
 - Last-will/retained messages handled: a retained value is published immediately and marked with its age. Reconnect with backoff.
 - Optional Home Assistant MQTT discovery (`homeassistant/#`) to auto-create keys; keep behind a flag.
 - Optional publish side later (not in this task).

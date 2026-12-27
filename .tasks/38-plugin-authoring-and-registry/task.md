@@ -19,7 +19,7 @@ Written 12-27 by the project thread "Find new plugin sources for LevityDash". Ne
 Neal: anyone can write a plugin by dropping it in the plugins folder, and there will probably be a registry. Right now the pattern is learned by reading `Host.py` and `Aircraft.py`.
 
 ## What (design and docs, small code)
-1. Audit how plugins are discovered (`PluginsLoader` in `lib/plugins/__init__.py`, `PluginMeta` in `plugin.py`): which folders are scanned, how `__disabled__`, `enabled`, `requirements` and config files work, and whether a user folder (outside the repo) is already scanned.
+1. Build on task 28 (drop-in loader, which must land first). Audit how plugins are discovered (`PluginsLoader` in `lib/plugins/__init__.py`, `PluginMeta` in `plugin.py`): which folders are scanned, how `__disabled__`, `enabled`, `requirements` and config files work, and whether a user folder (outside the repo) is already scanned.
 2. Write `docs/plugins/authoring.md` with a minimal 40-line plugin, the schema/units rules, freshness/watchdog, history recording, testing with Mock/Fixture, and secrets handling.
 3. Ship a `templates/plugin/` skeleton (copyable folder) and a devtools script that lists a plugin's keys.
 4. Propose a plugin manifest (name, version, author, licence, requirements, keys, optional bundled cards/dashboards, minimum LevityDash version) and registry sketch: a git-backed index first, signing and review later. Note licence implications: LevityDash is GPLv3 (+commercial), so state what a third-party plugin's licence must be (see `LICENSING.md`).
