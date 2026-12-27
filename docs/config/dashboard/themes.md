@@ -314,6 +314,9 @@ The `ceramic` themes define two card styles: `card` (a tile standing off the boa
   border: {enabled: true, radius: 50%, weight: 0, fill: $well, sunken: {shade: $shade, shine: $shine}}
 ```
 
+On screen the pictures of these surfaces are made on a worker: a card appears without them for a moment at first show,
+and keeps the old ones while a new lamp angle is being drawn.
+
 The colours carry their own strength in their alpha, so a theme's day and night differ by its `shade`, `shine`, `lip` and `gloss` tokens. The shadows fall as the sun has them; at night a low lamp stands at the top left. `lift` (ceramic, default 1) and `depth` (sunken, default 1) scale how far a surface stands off or goes in.
 
 ## Density

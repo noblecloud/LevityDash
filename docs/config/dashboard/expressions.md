@@ -263,7 +263,8 @@ A bare number next to a measurement with `+`, `-`, or a comparison is an error. 
 
 A comparison with `0` is the one exception for a measure that starts at zero. `rain > 0` is allowed. A temperature is not an exception, because 0°C is not 0°F.
 
-You can always multiply or divide a measurement by a bare number: `wind * 1.5`.
+You can always multiply or divide a measurement by a bare number: `wind * 1.5`. A reading that has no unit at all, such as
+an air quality index, can be compared with a bare number: `environment.airQuality.index <= 50`.
 
 </div>
 

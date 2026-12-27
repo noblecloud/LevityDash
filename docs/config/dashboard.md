@@ -669,6 +669,7 @@ annotations:
     offset: 2%
   lines:
     weight: 0.3
+    style: solid      # or dashed (the default, heavier for longer periods)
 ```
 
 #### Matching label sizes

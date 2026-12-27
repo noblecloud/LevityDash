@@ -9,18 +9,18 @@ run into the next number when the minute changes.
   fluid: black
 ```
 
-The item draws the fluid and its contact shadow and nothing else. Put it on a card (a `group` with a `border`) to give it
+The item draws the fluid and its contact shadow and nothing else (the shadow reaches a little past the item's rectangle). Put it on a card (a `group` with a `border`) to give it
 a dish to lie in, and name the card's colour in `ground` so the liquid reflects it. The digits keep their proportion (3 to 1)
 and are centred in the item.
 
 | Key | Default | What it does |
 |---|---|---|
-| `fluid` | `black` | `black` (a near mirror), `white` (porcelain), `orange` (enamel), or a colour or `$token` for an enamel of that colour. |
+| `fluid` | `black` | `black` (a near mirror), `white` (porcelain), `orange` (enamel), or a colour or `$token` for an enamel of that colour. `$liquid` is the theme's choice (the `ceramic` themes: black by day, white at night; a dashboard's `vars: {liquid: orange}` changes it). |
 | `ground` | by theme | The colour of the dish the liquid reflects. Unset: `#e0e4eb` on a light theme, `#14171e` on a dark one. |
 | `format` | `%-I:%M` | A `strftime` format; digits and `:` are drawn. `%H:%M` for 24 hours. No seconds. |
 | `change` | `true` | The liquid moves into the new time. `false` switches at once. |
 | `duration` | `2.4` | Seconds the change takes (0.5 to 8). |
-| `light` | `sun` | `sun`: the light comes from where the sun is (in steps of 10 degrees, always from above), a low lamp at night. A number is the direction of the light on the screen in degrees: 225 is top left, 270 straight above. |
+| `light` | `sun` | `sun`: the lamp the ceramic cards cast their shadows from, in steps of 10 degrees and kept above the horizontal; a low lamp at night. A number is the direction of the light on the screen in degrees: 225 is top left, 270 straight above. |
 
 The time is the system's local time, as for `type: clock`.
 
