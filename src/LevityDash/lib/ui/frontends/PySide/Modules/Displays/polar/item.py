@@ -1262,6 +1262,8 @@ class RadarPart(QGraphicsItem):
 		self.setAcceptedMouseButtons(Qt.MouseButton.NoButton)
 		self.setAcceptHoverEvents(False)
 		self.setZValue(1 if part == 'over' else 0)
+		if part == 'sweep':
+			self.quickLayer = True   # the Quick board shows the turning sweep as a picture of its own, so a turn does not capture the whole card again
 		if part == 'over':
 			cacheItem(self)
 

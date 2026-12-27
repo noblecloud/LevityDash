@@ -2,6 +2,7 @@
 // `cardRows` and `faceRows` are list models set from Python (`_Rows`), updated in place so no delegate is rebuilt per frame.
 import QtQuick
 import QtQuick.Shapes
+import QtQuick.Effects
 
 Item {
 	id: root
@@ -11,42 +12,213 @@ Item {
 	property real skyH: 1
 	property int skyRev: 0
 	property bool curveText: true
-	property bool opaque: false   // the Quick board (canvas/quickboard.py) is the whole window
+	property bool opaque: false
+	// rain and snow falling between the sky and the cards ([Sky] precipitation, lib/ui/weatherfeed.py); at amount 0 there is no such layer
+	property real precipAmount: 0
+	property real precipSnow: 0
+	property real precipWind: 0
+	property real precipDry: 0.35
+	property real precipHeft: 0.5
+	property real precipQuality: 1
+	property color skyLight: "#ffffff"
+	property real skyNight: 0
+	property bool keepPanes: false   // hold every pane as a picture (GlassEffect.keep), LEVITY_GLASS_KEEP
+	Behavior on precipAmount { NumberAnimation { duration: 5000 } }
+	Behavior on precipDry { NumberAnimation { duration: 5000 } }
+	Behavior on precipHeft { NumberAnimation { duration: 5000 } }
+	Behavior on precipSnow { NumberAnimation { duration: 5000 } }
+	Behavior on precipWind { NumberAnimation { duration: 5000; easing.type: Easing.InOutQuad } }
+	property bool thermalLive: false   // a lava number is on show, so its clock runs
+	property real thermalFps: 30       // while a drop falls
+	property real thermalCalm: 20      // while the lava only boils
+	property bool thermalLively: false
+	property real thermalClock: 0
+	signal thermalShown(string slot, bool there)
+	signal imageStatus(string name, int status)   // the Quick board (canvas/quickboard.py) is the whole window
 	Rectangle { anchors.fill: parent; color: "black"; visible: root.opaque }
 
-	Image {
-		id: sky
-		x: root.skyX; y: root.skyY; width: root.skyW; height: root.skyH
-		source: "image://ground/" + root.skyRev
-		cache: false
-		fillMode: Image.Stretch
-		smooth: true
-	}
-	Repeater {
-		model: cardRows
-		GlassEffect {
-			x: model.cx; y: model.cy; width: model.cw; height: model.ch
-			opacity: model.copacity
-			radius: model.cr
-			backdropItem: sky
-			style: "liquid"
-			depth: model.depth; dispersion: model.dispersion; haze: model.haze
-			tint: model.tint; tintAmount: model.tintAmount
-			blur: model.blur; zoom: model.zoom; shine: model.shine
-			light: Qt.vector2d(model.lx, model.ly)
-			color: model.color
-			even: model.even
-			rain: model.rain; rainScale: model.rainScale; rainQuality: model.rainQuality; rainSeed: model.rainSeed
+	// everything a lava or ice number can have behind it, in one item, because it bends and lights what it covers
+	Item {
+		id: behind
+		anchors.fill: parent
+		Image {
+			id: sky
+			x: root.skyX; y: root.skyY; width: root.skyW; height: root.skyH
+			source: "image://ground/" + root.skyRev
+			cache: false
+			fillMode: Image.Stretch
+			smooth: true
+			onStatusChanged: root.imageStatus("ground", status)
+		}
+		Precipitation {
+			x: root.skyX; y: root.skyY; width: root.skyW; height: root.skyH
+			amount: root.precipAmount; snow: root.precipSnow; wind: root.precipWind; dry: root.precipDry; heft: root.precipHeft
+			quality: root.precipQuality; color: root.skyLight; night: root.skyNight
+		}
+		Repeater {
+			model: cardRows
+			Item {
+				id: cardRow
+				// a card half out of its band shows only what the band shows: lens and content are cut to the clip rect
+				x: model.clipx; y: model.clipy; width: model.clipw; height: model.cliph
+				clip: true
+				visible: width > 0 && height > 0
+				// a band step: Python hands over how far, how long and which way, and this item moves the card by itself
+				// (sdx, sdy: distance in view pixels, sdur: ms, sser: changes with each step)
+				property real prog: 0
+				readonly property int ser: model.sser || 0
+				NumberAnimation { id: slide; target: cardRow; property: "prog"; from: 0; to: 1; duration: Math.max(1, model.sdur || 1); easing.type: Easing.InOutCubic }
+				onSerChanged: { slide.stop(); prog = 0; if ((model.sdur || 0) > 0) slide.start() }
+				Item {
+					id: cardCutBody
+					anchors.fill: parent
+					layer.enabled: !!model.mq
+					layer.effect: MultiEffect { maskEnabled: true; maskSource: cardCutSrc }
+			GlassEffect {
+				x: model.cx - model.clipx + (model.sdx || 0) * cardRow.prog; y: model.cy - model.clipy + (model.sdy || 0) * cardRow.prog; width: model.cw; height: model.ch
+				opacity: model.copacity
+				radius: model.cr
+				backdropItem: sky
+				style: "liquid"
+				depth: model.depth; dispersion: model.dispersion; haze: model.haze
+				tint: model.tint; tintAmount: model.tintAmount
+				blur: model.blur; zoom: model.zoom; shine: model.shine
+				light: Qt.vector2d(model.lx, model.ly)
+				color: model.color
+				even: model.even
+				rain: model.rain; rainScale: model.rainScale; rainQuality: model.rainQuality; rainSeed: model.rainSeed
+				ice: model.ice; iceScale: model.iceScale; iceSeed: model.iceSeed
+				keep: root.keepPanes
+			}
+				}
+				// the band's alpha ramp (QuickBoard.cutFields): the body is masked by a gradient picture kept beside it
+				Rectangle { id: cardCutRect; visible: false; width: parent.width; height: parent.height
+					gradient: Gradient { orientation: model.mv ? Gradient.Vertical : Gradient.Horizontal
+						GradientStop { position: 0.0; color: "#00000000" }
+						GradientStop { position: model.mp0 || 0; color: "#00000000" }
+						GradientStop { position: model.mp1 || 0; color: "#ff000000" }
+						GradientStop { position: model.mp2 || 0; color: "#ff000000" }
+						GradientStop { position: model.mp3 || 0; color: "#00000000" }
+						GradientStop { position: 1.0; color: "#00000000" }
+					}
+				}
+				ShaderEffectSource { id: cardCutSrc; sourceItem: cardCutRect; live: true; visible: false; width: parent.width; height: parent.height }
+			}
+		}
+		// Stage two: each card's (or band's) content, drawn here instead of on the board, so lens and content move in one frame.
+		Repeater {
+			model: faceRows
+			Item {
+				id: faceRow
+				property real prog: 0
+				readonly property int ser: model.sser || 0
+				NumberAnimation { id: fslide; target: faceRow; property: "prog"; from: 0; to: 1; duration: Math.max(1, model.sdur || 1); easing.type: Easing.InOutCubic }
+				onSerChanged: { fslide.stop(); prog = 0; if ((model.sdur || 0) > 0) fslide.start() }
+				x: model.clipx; y: model.clipy; width: model.clipw; height: model.cliph
+				clip: true
+				opacity: model.fopacity
+				visible: width > 0 && height > 0
+				Item {
+					id: faceCutBody
+					anchors.fill: parent
+					layer.enabled: !!model.mq
+					layer.effect: MultiEffect { maskEnabled: true; maskSource: faceCutSrc }
+					Image {
+						x: model.fx - model.clipx + (model.sdx || 0) * faceRow.prog; y: model.fy - model.clipy + (model.sdy || 0) * faceRow.prog; width: model.fw; height: model.fh
+						source: model.source
+						cache: false
+					}
+				}
+
+				Rectangle { id: faceCutRect; visible: false; width: parent.width; height: parent.height
+					gradient: Gradient { orientation: model.mv ? Gradient.Vertical : Gradient.Horizontal
+						GradientStop { position: 0.0; color: "#00000000" }
+						GradientStop { position: model.mp0 || 0; color: "#00000000" }
+						GradientStop { position: model.mp1 || 0; color: "#ff000000" }
+						GradientStop { position: model.mp2 || 0; color: "#ff000000" }
+						GradientStop { position: model.mp3 || 0; color: "#00000000" }
+						GradientStop { position: 1.0; color: "#00000000" }
+					}
+				}
+				ShaderEffectSource { id: faceCutSrc; sourceItem: faceCutRect; live: true; visible: false; width: parent.width; height: parent.height }
+			}
+		}
+		// Quick board only: live displays that change on their own (the radar loop) as pictures of their own, above the faces.
+		Repeater {
+			model: layerRows
+			Item {
+				x: model.clipx; y: model.clipy; width: model.clipw; height: model.cliph
+				clip: true
+				opacity: model.lopacity
+				visible: width > 0 && height > 0
+				Item {
+					id: layerCutBody
+					anchors.fill: parent
+					layer.enabled: !!model.mq
+					layer.effect: MultiEffect { maskEnabled: true; maskSource: layerCutSrc }
+				Image {
+					x: model.lx - model.clipx; y: model.ly - model.clipy; width: model.lw; height: model.lh
+					source: model.source
+					cache: false
+					smooth: true
+				}
+				}
+
+				Rectangle { id: layerCutRect; visible: false; width: parent.width; height: parent.height
+					gradient: Gradient { orientation: model.mv ? Gradient.Vertical : Gradient.Horizontal
+						GradientStop { position: 0.0; color: "#00000000" }
+						GradientStop { position: model.mp0 || 0; color: "#00000000" }
+						GradientStop { position: model.mp1 || 0; color: "#ff000000" }
+						GradientStop { position: model.mp2 || 0; color: "#ff000000" }
+						GradientStop { position: model.mp3 || 0; color: "#00000000" }
+						GradientStop { position: 1.0; color: "#00000000" }
+					}
+				}
+				ShaderEffectSource { id: layerCutSrc; sourceItem: layerCutRect; live: true; visible: false; width: parent.width; height: parent.height }
+			}
 		}
 	}
-	// Stage two: each card's (or band's) content, drawn here instead of on the board, so lens and content move in one frame.
+	// Quick board only: temperature values as lava or ice (canvas/quickthermal.py). They ride a band step like the faces do.
+	Timer {
+		running: root.thermalLive
+		repeat: true
+		interval: 1000 / (root.thermalLively ? root.thermalFps : Math.min(root.thermalFps, root.thermalCalm))
+		property double since: 0
+		onRunningChanged: if (running) since = Date.now() - root.thermalClock * 1000
+		onTriggered: {
+			root.thermalClock = (Date.now() - since) / 1000
+			var lively = false
+			for (var i = 0; i < thermalItems.count; i++) lively = lively || (thermalItems.itemAt(i)?.lively ?? false)
+			root.thermalLively = lively
+		}
+	}
 	Repeater {
-		model: faceRows
-		Image {
-			x: model.fx; y: model.fy; width: model.fw; height: model.fh
-			opacity: model.fopacity
-			source: model.source
-			cache: false
+		id: thermalItems
+		model: thermalRows
+		Item {
+			id: thermalRow
+			property real prog: 0
+			readonly property int ser: model.sser || 0
+			NumberAnimation { id: tslide; target: thermalRow; property: "prog"; from: 0; to: 1; duration: Math.max(1, model.sdur || 1); easing.type: Easing.InOutCubic }
+			onSerChanged: { tslide.stop(); prog = 0; if ((model.sdur || 0) > 0) tslide.start() }
+			x: model.clipx; y: model.clipy; width: model.clipw; height: model.cliph
+			clip: true
+			opacity: model.topacity
+			visible: model.shown && width > 0 && height > 0
+			readonly property bool lively: visible && number.lively
+			ThermalValue {
+				id: number
+				x: origin.x - model.clipx; y: origin.y - model.clipy; width: model.tw; height: model.th
+				origin: Qt.point(model.tx + model.sdx * thermalRow.prog, model.ty + model.sdy * thermalRow.prog)
+				before: Qt.rect(model.px - model.tx, model.py - model.ty, model.pw, model.ph)
+				groundItem: behind
+				clock: root.thermalClock
+				floor: model.floor; inner: model.inner
+				readonly property string folder: model.folder
+				onFolderChanged: made = {look: model.look, folder: model.folder, props: model.props, hang: model.hang}
+				Component.onCompleted: made = {look: model.look, folder: model.folder, props: model.props, hang: model.hang}
+				onShown: there => root.thermalShown(model.id, there)
+			}
 		}
 	}
 	// Quick board only: the board's plain text as vector outlines (Shape, curve renderer), drawn by the GPU above the faces.
@@ -77,6 +249,7 @@ Item {
 			source: model.source
 			cache: false
 			smooth: false
+			onStatusChanged: root.imageStatus(model.id + " " + model.source, status)
 		}
 	}
 }

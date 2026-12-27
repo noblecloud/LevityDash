@@ -117,6 +117,27 @@ def test_the_gui_thread_only_paints(dashboard):
 	assert grabber.image('scene', 1.0)[0] is first or grabber.image('scene', 1.0)[0].cacheKey() == first.cacheKey()
 
 
+def test_state_answers_json_without_a_picture(dashboard):
+	import json
+	from LevityDash.lib.ui.frontends.PySide.screenshot import start
+	port = _free_port()
+	server = start(dashboard.app.main_window, port)
+	try:
+		out = []
+		t = threading.Thread(target=_get, args=(port, '/state', out))
+		t.start()
+		while t.is_alive():
+			pump(dashboard.app, 0.05)
+		status, body = out[0]
+		assert status == 200, body
+		state = json.loads(body)
+		assert isinstance(state['bands'], list) and 'slideRunning' in state and len(state['scene']) == 4
+		for band in state['bands']:
+			assert 'moving' in band and all('rect' in c for c in band['cards'])
+	finally:
+		server.shutdown()
+
+
 def test_a_grab_while_the_dashboard_loads_answers_not_ready(dashboard):
 	"""Painting a scene that is being built or taken down crashed lev once (SIGSEGV in paintEvent): the port says 503 and paints nothing."""
 	from LevityDash.lib.ui.frontends.PySide.screenshot import start
@@ -125,7 +146,7 @@ def test_a_grab_while_the_dashboard_loads_answers_not_ready(dashboard):
 	port = _free_port()
 	server = start(window, port)
 	try:
-		for path in ('/screenshot', '/screenshot?mode=window'):
+		for path in ('/screenshot', '/screenshot?mode=window', '/state'):
 			base.__dict__['loadingDepth'] = 1
 			try:
 				out = []

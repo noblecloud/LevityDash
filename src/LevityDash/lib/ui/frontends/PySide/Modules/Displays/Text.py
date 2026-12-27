@@ -11,6 +11,7 @@ from rich.repr import rich_repr
 from typing import Any, Callable, List, Optional, TYPE_CHECKING, Union, get_type_hints, Set
 
 import re
+from weakref import WeakSet
 import unitcorn as wu
 from LevityDash.lib.plugins import Container
 from LevityDash.lib.plugins.observation import TimeHash
@@ -632,13 +633,24 @@ class Text(QGraphicsPathItem):
 
 	_textEffect = None
 	_effectLayers = ()
+	#: `lava-ice` (`lib/ui/lava_ice.py`): the Quick board draws a hot or freezing reading as lava or ice.
+	_lavaIce = None
+	_lavaIceUp = False   # the board has its lava or ice up: a new value is faded in there, so the text itself does not animate
+	_lavaIceLabels = WeakSet()   # every text that has it, so the board need not search the scene
+
 	#: A goo picture is the silhouette: the item stops painting its own glyphs (`_applyInk`) and the picture takes
 	#: this ink, so no sharp letter can show beside or through a soft goo edge.
 	_gooInk = False
+	_orbitHolders = WeakSet()   # the colon's nodules on the Quick board: a card of their own (texteffect `_orbitHolder`)
+	_gooTexts = WeakSet()   # every text that ever had one, so the Quick board need not search the scene
 	_effectInk = None
 	#: The same for a look (`cloud`, `water`...), but only while its picture is up: it is made on a worker, and the
 	#: plain letters show until then (`frontends/PySide/lookpicture.py`).
 	_lookInk = False
+	#: `lava-ice` (`lib/ui/lava_ice.py`): a hot or freezing reading is drawn as lava or ice, by `thermalpicture.py` or the Quick board.
+	_lavaIce = None
+	_lavaIceUp = False   # the lava or ice is up: a new value is faded in there, so the text itself does not animate
+	_lavaIceLabels = WeakSet()   # every text that has it, so the board need not search the scene
 
 	def setTextEffect(self, effect):
 		"""Lit looks for the letters (a sun-cast shadow, emboss, bevel, extrude, goo; a tuple stacks them), or `None`."""
@@ -661,6 +673,8 @@ class Text(QGraphicsPathItem):
 		goo = next((e for e in effects if e.style == 'goo'), None)
 		if (goo is not None) != self._gooInk:
 			self._gooInk = goo is not None
+			if goo is not None:
+				self._gooTexts.add(self)
 			self._applyInk()
 		for layer, effect in zip(layers, effects):
 			layer.stack = effects
@@ -699,7 +713,7 @@ class Text(QGraphicsPathItem):
 			# opacity captured are the finished ones
 			animator.stop()
 		old = self._builtText
-		if old is None or old in self._PLACEHOLDERS or self.path().isEmpty() or self.scene() is None or not self.isVisible():
+		if self._lavaIceUp or old is None or old in self._PLACEHOLDERS or self.path().isEmpty() or self.scene() is None or not self.isVisible():
 			return None
 		if not enabled():
 			return None
@@ -1187,6 +1201,9 @@ class Text(QGraphicsPathItem):
 					self.updateTransform(rect, updateShared, True, 'decimal-size')
 				finally:
 					self._decimalRefit -= 1
+		if self._lavaIce is not None:
+			from LevityDash.lib.ui.frontends.PySide import thermalpicture
+			thermalpicture.changed(self)
 
 	_warp: Optional[WarpSpec] = None
 	_warpActive: bool = False
@@ -2113,6 +2130,9 @@ class Text(QGraphicsPathItem):
 		# rotation = self.rotation() or self.parent.rotation()
 		newTextRect = size_hint_rect #if not abs(rotation) else QTransform().rotate(rotation).map(pathSizeHint).boundingRect()
 
+		# a value that changes (97° to 98°) is fitted against the format hint, so its rectangle is the same one and the size group has
+		# nothing to work out again: the group's fit reads this rectangle, the item's own place and size, and nothing else of the text
+		shapeMoved = self._textRect is None or newTextRect != self._textRect
 		self._textRect = newTextRect
 		self._builtSignature = self._layoutSignature()
 		self._sizeHintRect = newTextRect
@@ -2138,7 +2158,7 @@ class Text(QGraphicsPathItem):
 			self._stopAnimatedGlyph()
 		self._changeAfter(before, text)
 
-		if update_others and (group := getattr(self, '_sized', None)) is not None:
+		if update_others and shapeMoved and (group := getattr(self, '_sized', None)) is not None:
 			group: 'SizeGroup'
 			# this item's text/size changed; the group's shared fit is stale.
 			# Mark it dirty so the next fit pull recomputes for all members.

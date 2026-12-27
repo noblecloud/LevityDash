@@ -25,6 +25,7 @@ from LevityDash.lib import facing as facinglib, light as lightlib, shadowstack
 from LevityDash.lib.ui import goonative as _native
 from LevityDash.lib.ui.goonative import edt as _edt
 from LevityDash.lib.ui import readability, thermal as thermallib
+from LevityDash.lib.ui.lava_ice import celsiusOf
 from LevityDash.lib.ui.text_effect import TextEffect
 
 __all__ = ['TextEffectLayer', 'refreshAll']
@@ -363,6 +364,65 @@ import threading as _threading
 _ORBIT_WORKER = _threading.Lock()
 _ORBIT_BORN = time.monotonic()
 #: Seconds after the app starts before a colon window is baked: the start-up has the CPU first.
+ORBIT_LIGHT_STEP = float(_os.environ.get('LEVITY_ORBIT_LIGHT_STEP', '0.1'))   # the light that re-lights every nodule picture moves in steps this big (was 0.03: a relight every couple of minutes at low sun)
+ORBIT_DUTY = float(_os.environ.get('LEVITY_ORBIT_DUTY', '0.25'))   # the lighting thread rests so that it is busy at most this share of the time
+ORBIT_SIGNATURE_REACH = float(_os.environ.get('LEVITY_ORBIT_SIGNATURE_REACH', '0.8'))   # share of a window's half size inside which a changed outline makes the set again (the ones digit's edge is in the rest, and changed every minute)
+ORBIT_BAKE_DUTY = float(_os.environ.get('LEVITY_ORBIT_BAKE_DUTY', '0.4'))   # the first bake is busy at most this share of the time (it was back to back: a core for ~10 minutes on lev)
+_ORBIT_LOG = bool(_os.environ.get('LEVITY_ORBIT_LOG'))
+
+
+def _orbitLog(text: str) -> None:
+	import sys
+	print(f'[orbit {time.monotonic():.1f}] {text}', file=sys.stderr, flush=True)
+
+
+def _why(old, new) -> str:
+	if old is None:
+		return 'first'
+	names = ('light vector', 'tint', 'ink', 'sky/soften')
+	return ', '.join(f'{n} {a} -> {b}' for n, a, b in zip(names, old, new) if a != b) or 'equal?'
+
+
+def _steps(value, step: float = 0.05):
+	"""A key made of floats, rounded to `step`: the sky's ambient colour moves a little at every reading, and a key that follows it exactly
+	made the orbit's lighting thread start over on all ~330 pictures again and again (lev run 33b: 21-47% CPU at idle with the bake on)."""
+	if isinstance(value, (tuple, list)):
+		return tuple(_steps(v, step) for v in value)
+	if isinstance(value, float):
+		return round(value / step) * step
+	return value
+
+
+def _sticky(prev, value, step: float):
+	"""`_steps` with a dead band: the old rounded value is kept until the new one is clearly (0.75 of a step) away from it, so a reading that
+	sits on a rounding boundary does not flip the key back and forth (lev run 36: the height key flipped 74/75 six times in 28 minutes)."""
+	if isinstance(value, (tuple, list)):
+		prev = prev if isinstance(prev, tuple) and len(prev) == len(value) else (None,) * len(value)
+		return tuple(_sticky(p, v, step) for p, v in zip(prev, value))
+	if isinstance(value, float):
+		if isinstance(prev, float) and abs(value - prev) < 0.75 * step:
+			return prev
+		return round(value / step) * step
+	return value
+
+
+ORBIT_RELIGHT_GAP = float(_os.environ.get('LEVITY_ORBIT_RELIGHT_GAP', '60'))   # seconds: the light that re-lights every nodule picture changes at most this often
+ORBIT_FREEZE = bool(_os.environ.get('LEVITY_ORBIT_FREEZE'))   # bench: the sets are made and shown, but the nodules stand still (frame 0)
+ORBIT_LIGHT_LOCK = bool(_os.environ.get('LEVITY_ORBIT_LIGHT_LOCK'))   # bench: the first light is the only one, so a finished set is never lit again
+ORBIT_SETS: list = []   # every set made (bench: `orbitState`)
+ORBIT_STATS = {'blits': 0}   # pictures put on screen by the blit tick
+
+
+def orbitState() -> dict:
+	"""For the bench: how far the orbit sets are (frames made, lit with the wanted light) and how many nodule pictures were shown."""
+	live = [m for m in ORBIT_SETS if m is not None and not m.stop.is_set()]
+	ORBIT_SETS[:] = live
+	made = sum(m.status()['made'] for m in live)
+	frames = sum(m.frames for m in live)
+	lit = all(m.want is not None and m.lit == m.want[0] for m in live)
+	return {'sets': len(live), 'made': made, 'frames': frames, 'ready': bool(live) and made == frames and lit, 'blits': ORBIT_STATS['blits']}
+
+
 ORBIT_START_AFTER = float(_os.environ.get('LEVITY_ORBIT_START_AFTER', '45'))
 
 
@@ -386,9 +446,29 @@ def orbitStatus(layer) -> list:
 	return [] if made is None else [p.status() for p in made.patches if p is not None]
 
 
+class _Signature(list):
+	"""The points of `_orbitSignature`, and how far from the dot they were taken (`reach`)."""
+	reach: float = 0.0
+
+
 def _sameSignature(a, b, tolerance: float = 1.0) -> bool:
-	"""Whether two `_orbitSignature`s are the same outline near a dot (to a pixel or so: the colon moves with the digits)."""
-	return len(a) == len(b) and all(i == j and abs(x - u) <= tolerance and abs(y - v) <= tolerance for (i, x, y), (j, u, v) in zip(a, b))
+	"""Whether two `_orbitSignature`s are the same outline near a dot (to a pixel or so: the colon moves with the digits). The points
+	are matched by place, not by their number in the path: a digit of another width or shape elsewhere in the string moves the numbering
+	of everything after it. A point that has no partner but lies at the very edge of the reach is not a difference: the colon moves a
+	pixel or two with the digits and an outline crosses that edge back and forth (lev run 35: a 150 and a 180 frame set made again at
+	most minutes, though nothing inside the window had changed)."""
+	edge = max(getattr(a, 'reach', 0.0), getattr(b, 'reach', 0.0))
+	slack = 3.0 * tolerance if edge else -1.0
+	free = [(u, v) for _, u, v in b]
+	for _, x, y in a:
+		for n, (u, v) in enumerate(free):
+			if abs(x - u) <= tolerance and abs(y - v) <= tolerance:
+				del free[n]
+				break
+		else:
+			if max(abs(x), abs(y)) < edge - slack:
+				return False
+	return all(max(abs(u), abs(v)) >= edge - slack for u, v in free)
 
 
 def _orbitLetters(mask, content, nodule=None):
@@ -666,7 +746,8 @@ class TextEffectLayer:
 		if value is None or isinstance(value, (bool, str)):
 			return None
 		try:
-			value = getattr(value, 'celsius', value)   # a unitcorn temperature knows its Celsius; a plain number is taken as °C
+			known = celsiusOf(value)   # a unitcorn temperature, wrapped in an observation or not, knows its Celsius; a plain number is taken as °C
+			value = value if known is None else known
 			celsius = float(value)
 		except (TypeError, ValueError, ArithmeticError):
 			return None
@@ -1534,17 +1615,24 @@ class TextEffectLayer:
 		reach = radius + 0.25 * nodule if effect.orbitRadius is None else max(0.0, effect.orbitRadius) * radius   # centre to centre: the nodule overlaps its dot, so it reads as a bump on it
 		grow = effect.gooReach + (effect.gooMerge + effect.gooRound + effect.erode if effect.model == 'field' else 0.0) + effect.blur
 		span = reach + nodule + max(2.0 * grow * h, 0.06 * h)   # how far from a dot's centre a nodule can change anything
-		key = (round(radius, 1), round(h, 1), effect.orbit, effect.orbitTop, effect.orbitBottom, effect.orbitRadius)
+		logh = math.log(max(h, 1e-6)) / 0.06
+		previous = self.__dict__.get('_orbitBake')
+		if previous is not None and abs(logh - previous.logh) < 1.5:   # a dead band: a height near a rounding boundary does not flip the sets
+			logh = previous.logh
+		key = (round(radius, 1), round(logh), effect.orbit, effect.orbitTop, effect.orbitBottom, effect.orbitRadius)
 		made = self.__dict__.get('_orbitBake')
 		if made is None or made.key != key or made.effect != effect or made.stack != tuple(self.stack):
+			if _ORBIT_LOG:
+				_orbitLog('orbit sets dropped: ' + ('first' if made is None else ', '.join(n for n, c in (('key', made.key != key), ('effect', made.effect != effect), ('stack', made.stack != tuple(self.stack))) if c) + (f' key {made.key} -> {key}' if made.key != key else '')) + f' text {getattr(self.item, "text", None)!r}')
 			if made is not None:
 				for p in made.patches:
 					if p is not None:
 						p.stop.set()
-			made = self._orbitBake = SimpleNamespace(key=key, effect=effect, stack=tuple(self.stack), patches=[None, None])
+			made = self._orbitBake = SimpleNamespace(logh=logh, key=key, effect=effect, stack=tuple(self.stack), patches=[None, None])
 		looks = [(period, max(1, min(30, round(fps * base / period))) if period else 0)
 		         for period, (base, fps) in zip((effect.orbitTop, effect.orbitBottom), ((ORBIT_TOP_S, ORBIT_TOP_FPS), (ORBIT_BOTTOM_S, ORBIT_BOTTOM_FPS)))]   # the same pixels a frame at any speed
 		shown = []
+		holder = self._orbitHolder()   # on the Quick board the nodules are a card of their own, so a nodule frame does not capture the whole clock again
 		for i, dot in enumerate(dots):
 			if not looks[i][0]:   # a period of 0 leaves the dot alone
 				if made.patches[i] is not None:
@@ -1555,34 +1643,58 @@ class TextEffectLayer:
 			sig = self._orbitSignature(path, centre, span)
 			old = made.patches[i]
 			if old is None or not _sameSignature(old.sig, sig):
+				if _ORBIT_LOG:
+					_orbitLog(f'dot {i} set made again: ' + ('none yet' if old is None else f'outline near the dot changed: {len(old.sig)} -> {len(sig)} points, first differences {[(a, b) for a, b in zip(old.sig, sig) if a != b][:2]}') + f' text {getattr(self.item, "text", None)!r}')
 				if old is not None:
 					old.stop.set()
 				old = made.patches[i] = self._bake_orbit(path, centre, sig, span, radius, nodule, reach, h, *looks[i])
-			item_ = self._gooItem(old.ctx, _blankPixmap(), item)
+			item_ = self._gooItem(old.ctx, _blankPixmap(), holder if holder is not None else item)
 			item_.setPos(old.ctx.box.topLeft() + (centre - old.centre))
 			item_.setZValue(0.06)
-			self.children.append(item_)
+			if holder is None:
+				self.children.append(item_)
 			shown.append((old, item_))
 		if not shown:
 			return
+		if holder is not None:
+			area = QRectF()
+			for p, s_ in shown:   # the holder's own rectangle holds every window: the board paints (and skips) by what an item reports
+				area = area.united(QRectF(s_.pos(), p.ctx.box.size()))
+			holder.setRect(area)
+			self.children.append(holder)
+			follow = self._orbitFollow(holder)
+		else:
+			follow = None
 		bevel = self._gooParts(effect)[0]
 		state = {}
+		held = [0.0, None, 0.0, None]   # when read, what was read, when the key last changed, the key
 
 		def tick():
 			"""A blit: the picture for now from what the lighting thread has made (`_bake_orbit`); nothing is computed here."""
 			if not all(isValid(s) for _, s in shown):
 				return
+			if follow is not None:
+				follow()
 			now = time.time()
 			light = None
 			for p, s in shown:
 				if p.base is None:   # the first pictures are still being made, off the GUI thread
 					continue
-				if light is None:   # what the lighting thread works toward: the light, ink and tint of now
-					ink, tint = self._ink(), self._gooTint(effect)
-					vector = self._gooLightVector(bevel if bevel is not None else effect)
-					light = (tuple(round(v / 0.03) for v in vector), tuple(round(v, 1) for v in tint), ink.rgba(), self._lookKey(self._lightFor(bevel if bevel is not None else effect))[4:])
+				if light is None:   # what the lighting thread works toward: the light, ink and tint of now (read twice a second: the tick runs 60 times a second)
+					if held[1] is not None and (now - held[0] < 0.5 or ORBIT_LIGHT_LOCK):
+						light, ink, tint = held[1]
+					else:
+						ink, tint = self._ink(), self._gooTint(effect)
+						vector = self._gooLightVector(bevel if bevel is not None else effect)
+						before = held[1][0] if held[1] is not None else None
+						light = (_sticky(before[0] if before else None, tuple(float(v) for v in vector), ORBIT_LIGHT_STEP), _sticky(before[1] if before else None, tuple(float(v) for v in tint), 0.1), ink.rgba(), _sticky(before[3] if before else None, self._lookKey(self._lightFor(bevel if bevel is not None else effect))[4:], 0.05))
+						if before is not None and light != before and now - held[2] < ORBIT_RELIGHT_GAP:   # lit again at most once in a while
+							light, ink, tint = held[1]
+						elif light != before:
+							held[2] = now
+						held[0], held[1] = now, (light, ink, tint)
 				p.want = (light, ink, tint)
-				k = int(now * p.fps) % p.frames
+				k = 0 if ORBIT_FREEZE else int(now * p.fps) % p.frames
 				fresh = p.images.pop(k, None)
 				if fresh is not None:
 					p.pixmaps[k] = (QPixmap.fromImage(fresh[0]) if fresh[0] is not None else _blankPixmap(), fresh[1], fresh[2])
@@ -1594,15 +1706,65 @@ class TextEffectLayer:
 				if state.get(id(s)) is shot:
 					continue
 				state[id(s)] = shot
+				ORBIT_STATS['blits'] += 1
 				s.setPixmap(shot[0])
 				s.setOffset(shot[1], shot[2])
+				if holder is not None:   # the holder is as big as the pictures now shown, so the board captures a few hundred pixels, not the two windows
+					area = QRectF()
+					for _, s_ in shown:
+						area = area.united(s_.mapRectToParent(s_.boundingRect()))
+					if area != holder.rect():
+						holder.setRect(area)
 
 		timer = QTimer()   # the layer is not a QObject: the timer is held, not parented
 		timer.setInterval(max(10, 1000 // (2 * max(p.fps for p, _ in shown))))   # twice a frame of the fastest
 		timer.timeout.connect(tick)
+		if follow is not None:
+			follow()
 		self._orbit = SimpleNamespace(timer=timer, shown=shown[0][1], tick=tick)
 		tick()
 		timer.start()
+
+	def _orbitHolder(self):
+		"""A bare item beside the text (same parent), where the nodules live when the Quick board is on: the board captures it as its own
+		small card, so a nodule frame is one small picture and the clock's digits are not captured again (lev run 36: ~0.75 clock captures
+		a nodule frame). None on the other boards, where the nodules stay children of the text."""
+		from PySide6.QtWidgets import QGraphicsRectItem
+		item = self.item
+		parent = item.parentItem()
+		if parent is None or not (_os.environ.get('LEVITY_QUICK_BOARD') or getattr(item.scene(), 'quickBoard', None) is not None):
+			return None
+		holder = QGraphicsRectItem(QRectF(0, 0, 1, 1), parent)
+		holder.setPen(Qt.PenStyle.NoPen)
+		holder.setBrush(Qt.BrushStyle.NoBrush)
+		holder.setAcceptedMouseButtons(Qt.MouseButton.NoButton)
+		from LevityDash.lib.ui.frontends.PySide.Modules.Displays.Text import Text
+		Text._orbitHolders.add(holder)
+		return holder
+
+	def _orbitFollow(self, holder):
+		"""A function that makes `holder` stand where the text stands (place, transform, opacity, stacking) and returns whether it changed."""
+		item = self.item
+		last = [None]
+
+		def follow():
+			try:
+				now = (item.pos(), item.transform(), item.scale(), item.rotation(), item.transformOriginPoint(), item.opacity(), item.isVisible(), item.zValue())
+			except RuntimeError:
+				return
+			if now == last[0]:
+				return
+			last[0] = now
+			pos, transform, scale, rotation, origin, opacity, visible, z = now
+			holder.setTransformOriginPoint(origin)
+			holder.setPos(pos)
+			holder.setTransform(transform)
+			holder.setScale(scale)
+			holder.setRotation(rotation)
+			holder.setOpacity(opacity)
+			holder.setVisible(visible)
+			holder.setZValue(z + 0.001)
+		return follow
 
 	@staticmethod
 	def _orbitImage(delta):
@@ -1620,8 +1782,9 @@ class TextEffectLayer:
 	@staticmethod
 	def _orbitSignature(path: QPainterPath, centre: QPointF, span: float):
 		"""The points of the outline near a dot, relative to it: what a window made there depends on."""
-		reach = 1.6 * span
-		points = []
+		reach = ORBIT_SIGNATURE_REACH * span   # the part of the window where a neighbour's outline changes what the nodule draws; a digit's far edge only fogs it a little
+		points = _Signature()
+		points.reach = reach
 		for i in range(path.elementCount()):
 			e = path.elementAt(i)
 			dx, dy = e.x - centre.x(), e.y - centre.y()
@@ -1642,7 +1805,8 @@ class TextEffectLayer:
 		frames = int(period * fps)
 		content = QPainterPath(path)
 		made = SimpleNamespace(ctx=ctx, base=None, baked=[None] * frames, frames=frames, fps=fps, sig=sig, centre=QPointF(centre),
-		                       stop=threading.Event(), want=None, images={}, pixmaps={}, done=0)
+		                       stop=threading.Event(), want=None, images={}, pixmaps={}, done=0, lit=None)
+		ORBIT_SETS.append(made)
 
 		def pack(baked):
 			if isinstance(baked, np.ndarray):
@@ -1688,9 +1852,12 @@ class TextEffectLayer:
 							made.stop.set()
 							return
 						if made.baked[k] is None:
+							began = time.perf_counter()
 							made.baked[k] = make(k)
 							made.done += 1
-							time.sleep(0.05)   # a frame at a time keeps the GUI thread its share
+							if _ORBIT_LOG and made.done in (1, frames // 2, frames - 1):
+								_orbitLog(f'bake {made.done}/{frames} frames, {(time.perf_counter() - began) * 1000:.0f} ms the last')
+							time.sleep(max(0.05, (time.perf_counter() - began) * (1 - ORBIT_BAKE_DUTY) / ORBIT_BAKE_DUTY))   # a frame at a time, and rests: it shares the GIL with the GUI thread
 			except Exception:  # noqa: BLE001 - the nodule then holds at the last picture made
 				import traceback
 				traceback.print_exc()
@@ -1711,6 +1878,8 @@ class TextEffectLayer:
 						time.sleep(0.5)
 						continue
 					light, ink, tint = want
+					if snapLight != light and _ORBIT_LOG:
+						_orbitLog(f'relight start: {_why(snapLight, light)}; frames with an old light {sum(1 for v in done.values() if v != light)}')
 					if snapLight != light:
 						snap = copy(ctx)
 						snap.ink, snap.tint, snap.litTable = ink, tint, None
@@ -1724,11 +1893,17 @@ class TextEffectLayer:
 							break
 						if made.baked[k] is None or done.get(k) == light:
 							continue
+						began = time.perf_counter()
 						made.images[k] = self._orbitImage(_orbitDelta(self._gooArrays(snap, made.baked[k], False)[0], base))
 						done[k] = light
 						worked = True
-						time.sleep(0.01)
+						time.sleep(max(0.01, (time.perf_counter() - began) * (1 - ORBIT_DUTY) / max(0.05, ORBIT_DUTY)))   # it shares the GIL with the GUI thread
 					if not worked:
+						if done and snapLight == light and all(v == light for v in done.values()) and len(done) == sum(b is not None for b in made.baked):
+							made.lit = light
+						if _ORBIT_LOG and done and snapLight == light and not getattr(made, 'logged', None) == light:
+							made.logged = light
+							_orbitLog(f'relight done: {len(done)} frames')
 						time.sleep(0.4)
 			except Exception:  # noqa: BLE001
 				import traceback
