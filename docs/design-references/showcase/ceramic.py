@@ -303,10 +303,12 @@ def weekBar(low, high):
 	return switch(None, (0, 0, 14, 62), faces)
 
 
-def week(rect, days=5):
+def week(rect, days=5, more=()):
+	"""Five days; `more` is rows of `(label, expression, number settings)` under each, for a tile that is taller than a row."""
 	_, _, w, h = rect
 	inner = (22, 57, w - 44, h - 57 - 19)
 	_, _, iw, ih = inner
+	columnH = ROW - 57 - 19 - 9    # the day columns are the same whatever the tile's height
 	colW = (iw - 16 - 4 * (days - 1)) / days
 	out = []
 	for i in range(days):
@@ -328,11 +330,18 @@ def week(rect, days=5):
 				says('dry', '$faint', align='Bottom', group='global.word'),
 			]),
 		]
-		_, _, cw, ch = (0, 0, colW, ih - 9)
 		if i == 0:
-			out.append(box('today', (x, 4.5, colW, ih - 9), column, glazed(18, colW, ih - 9, lift=0.38)))
+			out.append(box('today', (x, 4.5, colW, columnH), column, glazed(18, colW, columnH, lift=0.38)))
 		else:
-			out.append(box(f'day{i}', (x, 4.5, colW, ih - 9), column))
+			out.append(box(f'day{i}', (x, 4.5, colW, columnH), column))
+	rowH = (ih - columnH - 4.5 - 14) / max(1, len(more))
+	for r, (label, key, kw) in enumerate(more):
+		y = 4.5 + columnH + 4 + r * rowH
+		out.append(well((16, y, iw - 32, 2), corner=1, depth=0.2))
+		out.append(word(label, (16, y + 12, iw - 32, CAP), group='global.rowName'))
+		for i in range(days):
+			value = key if i == 0 else f'at({key}, {i}d)'
+			out.append(num(value, (8 + i * (colW + 4), y + 30, colW, 15), align='Bottom', group='global.rowValue', **kw))
 	return tile('week', rect, [
 		title('This week', w), word('rain in inches', (w - 22 - 140, 22, 140, CAP), align='BottomRight'),
 		well(inner, out, corner=22, lens='pane'),
@@ -537,10 +546,31 @@ def pair_at(label, key, x, y, w, **kw):
 	return [word(label, (x, y - CAP, inner * 0.6, CAP)), num(key, (x + inner * 0.45, y - SMALL, inner * 0.55, SMALL), align='BottomRight', **kw)]
 
 
-def board():
+def unfolding(rect):
+	"""The week tile as a card that grows over the row below, showing more of each day (`style: unfold`)."""
+	x, y, w, h = rect
+	tall = 2 * h + GAP
+	# (`avg` of a percentage comes out wrong, so humidity and cloud give the day's peak)
+	more = (
+		('Top gust, mph', f'max({W}.speed.gust, today)', {'hint': '00'}),
+		('Dew point, day average', f'avg({DEW}, today)', DEG),
+		('Humidity, day high', f'max({H}, today)', PCT),
+		('Cloud cover, day high', f'max({C}.cover, today)', PCT),
+	)
+	faces = [week(rect), week((x, y, w, tall), more=more)]
+	for name, face, share in zip(('week', 'week-month'), faces, (h / tall * 100, 100)):
+		face['name'] = name
+		face['geometry'] = g(0, 0, 100, share)
+		face['items'][-1]['name'] = 'week-well'
+	return {'type': 'switch', 'name': 'weekUnfold', 'geometry': g(x / BW * 100, y / BH * 100, w / BW * 100, tall / BH * 100),
+	        'style': 'unfold', 'well': 'week-well', 'anchor': 'today', 'hold': 0, 'items': faces}
+
+
+def board(expand=False):
+	"""The board. With `expand` the This week tile grows over the row below when clicked."""
 	items = [
 		now(place(0, 4, 0)), ahead(place(4, 5, 0)), rooms(place(9, 3, 0)),
-		week(place(0, 4, 1)), wind(place(4, 2, 1)), daylight(place(6, 2, 1)), air(place(8, 2, 1)), humidity(place(10, 2, 1)),
+		(unfolding if expand else week)(place(0, 4, 1)), wind(place(4, 2, 1)), daylight(place(6, 2, 1)), air(place(8, 2, 1)), humidity(place(10, 2, 1)),
 		pressure(place(0, 3, 2)), sunlight(place(3, 3, 2)), cloudOrRain(place(6, 3, 2)), moon(place(9, 3, 2)),
 	]
 	return {'theme': 'ceramic', 'night': {'theme': 'ceramic-night', 'dim': 0, 'sun': [2, -6]}, 'background': '$background',
@@ -548,6 +578,13 @@ def board():
 	        # `view: angled` turns the board, tiles and wells showing their thickness; `edge:` flared, curved (rounded on top too) or crisp
 	        'vars': {'view': 'flat', 'turn': 10, 'edge': 'flared', 'lens': False},
 	        'items': [{'type': 'group', 'name': 'board', 'view': '$view', 'turn': '$turn', 'shared': {'display': {'valueLabel': {'change-animation': 'roll'}}}, 'items': items}]}
+
+
+UNFOLD_HEADER = """
+The Ceramic board with a This week tile that grows: click it and the card unfolds over the row below, and more of each
+day comes out from under the rim of its well. Click again to fold it up.
+Needs what Ceramic.levity needs.
+"""
 
 
 def data():

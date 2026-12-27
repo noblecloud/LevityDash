@@ -32,6 +32,15 @@ def test_the_files_match_their_generator(name, tmp_path, monkeypatch):
 	assert (tmp_path / 'scenarios' / f'{name}.yaml').read_text() == (SHOWCASE / 'scenarios' / f'{name}.yaml').read_text()
 
 
+def test_the_unfolding_ceramic_board_matches_its_generator(tmp_path, monkeypatch):
+	kit = importlib.import_module('kit')
+	ceramic = importlib.import_module('ceramic')
+	monkeypatch.setattr(kit, 'HERE', tmp_path)
+	kit._figures = kit.itertools.count(1)
+	kit.write('ceramic-unfold', ceramic.UNFOLD_HEADER, ceramic.board(expand=True), None, ceramic.FREEZE, maker='ceramic')
+	assert (tmp_path / 'ceramic-unfold.levity').read_text() == (SHOWCASE / 'ceramic-unfold.levity').read_text(), 'run build.py'
+
+
 @pytest.mark.parametrize('name', BOARDS)
 def test_the_scenario_has_every_key_the_board_reads(name):
 	from LevityDash.lib.plugins.builtin.Fixture import buildSchema

@@ -51,13 +51,14 @@ def _paintOrder(root: QGraphicsItem, skip=()) -> Iterator[QGraphicsItem]:
 		yield from _paintOrder(child, skip)
 
 
-def renderSubtree(root: QGraphicsItem, scale: float, skip=(), effects: bool = False) -> Optional[Tuple[QPixmap, QRectF]]:
+def renderSubtree(root: QGraphicsItem, scale: float, skip=(), effects: bool = False, phase: Tuple[float, float] = (0.0, 0.0)) -> Optional[Tuple[QPixmap, QRectF]]:
 	"""Paint `root` and its visible descendants into a pixmap with `scale` device pixels per unit of `root`.
 
 	Returns the pixmap (its device pixel ratio set to `scale`) and the rectangle it covers in `root`'s coordinates,
 	or None when the subtree cannot be drawn faithfully this way (an effect, nothing to draw, too large). `effects` draws
 	an item that has an effect without it instead of giving up: good enough for a picture that flies past in a second.
-	The items in `skip`, and all in them, are left out.
+	The items in `skip`, and all in them, are left out. `phase` is where `root`'s origin falls between two device pixels, so a
+	picture drawn back in place lands on the pixels the item itself would.
 	"""
 	scene = root.scene()
 	if scene is None or not root.isVisible():
@@ -71,11 +72,12 @@ def renderSubtree(root: QGraphicsItem, scale: float, skip=(), effects: bool = Fa
 		if effect is not None and effect.isEnabled() and item.isVisible():
 			return None
 
-	device = QRectF(local.x() * scale, local.y() * scale, local.width() * scale, local.height() * scale).toAlignedRect()
+	px, py = phase
+	device = QRectF(local.x() * scale + px, local.y() * scale + py, local.width() * scale, local.height() * scale).toAlignedRect()
 	pixmap = QPixmap(device.size())
 	pixmap.fill(Qt.GlobalColor.transparent)
 	# scene -> root's coordinates -> pixmap pixels
-	toPixmap = root.sceneTransform().inverted()[0] * QTransform.fromTranslate(-device.x() / scale, -device.y() / scale) * QTransform.fromScale(scale, scale)
+	toPixmap = root.sceneTransform().inverted()[0] * QTransform.fromTranslate((px - device.x()) / scale, (py - device.y()) / scale) * QTransform.fromScale(scale, scale)
 	rootOpacity = root.effectiveOpacity() or 1.0
 	painter = QPainter(pixmap)
 	painter.setRenderHints(QPainter.RenderHint.Antialiasing | QPainter.RenderHint.TextAntialiasing | QPainter.RenderHint.SmoothPixmapTransform)
@@ -100,7 +102,7 @@ def renderSubtree(root: QGraphicsItem, scale: float, skip=(), effects: bool = Fa
 	finally:
 		painter.end()
 	pixmap.setDevicePixelRatio(scale)
-	return pixmap, QRectF(device.x() / scale, device.y() / scale, device.width() / scale, device.height() / scale)
+	return pixmap, QRectF((device.x() - px) / scale, (device.y() - py) / scale, device.width() / scale, device.height() / scale)
 
 
 def _clip(painter: QPainter, item: QGraphicsItem, root: QGraphicsItem, toPixmap: QTransform) -> None:

@@ -85,7 +85,7 @@ In the example, the switch shows the rain item while it rains. At other times, i
 
 <!-- panels:end -->
 
-A child of a switch does not need a `geometry:`. It fills the switch.
+A child of a switch does not need a `geometry:`. It fills the switch (with `style: unfold`, a child keeps its own `geometry:`; see [A card that grows](#a-card-that-grows)).
 
 ### <div class=mono>when: key | expression | bool</div>
 
@@ -217,8 +217,9 @@ How long the old child fades out while the new one fades in. The default is `0.3
 | `coin` | The whole tile turns over on its middle. | 0.85s |
 | `cube` | The two are neighbouring faces of a block that turns. | 0.8s |
 | `deck` | The old one is dealt off the top; the new one was lying below it. | 0.75s |
+| `unfold` | A small card grows into a big one, and shrinks back. See [A card that grows](#a-card-that-grows). | 0.75s |
 
-Every style but `fade` draws both children into pictures once and moves the pictures, so nothing is laid out again
+Every style but `fade` and `unfold` draws both children into pictures once and moves the pictures, so nothing is laid out again
 while it plays, and only the switch's own area is repainted. A gap shows between the two in `slide` and `spring`,
 because each child brings its own card.
 
@@ -239,5 +240,52 @@ default), a twentieth at `1`. It never swings a second time.
 
 Take turns by the clock, this long after each multiple of `cycle`. Three switches with `cycle: 12s` and offsets of
 `0s`, `4s` and `8s` change one after another and never together. Without it a switch counts from when it was loaded.
+
+## A card that grows
+
+With `style: unfold` the switch holds two faces of one card: a small one and a big one. Each keeps its own `geometry`
+inside the switch. Give the switch the area of the big face. The switch lies above the cards it grows over, and only
+while it is grown or changing.
+
+```yaml
+- type: switch
+  name: week
+  style: unfold
+  well: week-well      # the item in both faces whose content is uncovered
+  anchor: today        # optional: an item in both wells that stays in step
+  hold: 0
+  geometry: {x: 0%, y: 0%, width: 100%, height: 100%}
+  items:
+    - type: group
+      name: week
+      geometry: {x: 0%, y: 0%, width: 100%, height: 48%}
+      border: {enabled: true, radius: 12%, weight: 0, fill: $surface}
+      items: [...]     # holds `week-well`
+    - type: group
+      name: week-month
+      geometry: {x: 0%, y: 0%, width: 100%, height: 100%}
+      border: {enabled: true, radius: 12%, weight: 0, fill: $surface}
+      items: [...]     # the same, with more rows in `week-well`
+```
+
+A click on the card changes to the other face. `cycle:` and `when:` work as with any switch; a face picked by a click
+stays until what the conditions match changes. A click during a change turns it round.
+
+During a change the items are not laid out again. The card and the floor of the well are cut in nine and stretched, so
+corners, edges and shadow keep their shape. The content of the well keeps its size and is uncovered as the well grows,
+and what only the big face has fades in. A well with a lens (`border.sunken.lens`) bends the content as it passes the
+rim.
+
+- Give both faces the same width, and keep the top of the card the same in both. What is outside the well, in the
+  stretched middle of the card, is stretched.
+- The pictures are taken when the change starts. Data that arrives during a change shows when it ends.
+
+### <div class=mono>well: name</div>
+
+The item, in both faces, whose content slides. Without `well:` only the card grows.
+
+### <div class=mono>anchor: name</div>
+
+An item in both wells. The content is moved so this item stays in step.
 
 To show several items at once, one of them big, use a [spotlight](spotlight.md). For a row that scrolls, use a [band](band.md).

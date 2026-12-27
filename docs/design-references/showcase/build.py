@@ -17,3 +17,6 @@ if __name__ == '__main__':
 		module = importlib.import_module(name)
 		kit._figures = kit.itertools.count(1)
 		print(write(name, module.HEADER, module.board(), module.data(), module.FREEZE, levity=getattr(module, 'LEVITY', None)))
+	import ceramic
+	kit._figures = kit.itertools.count(1)
+	print(write('ceramic-unfold', ceramic.UNFOLD_HEADER, ceramic.board(expand=True), None, ceramic.FREEZE, maker='ceramic'))

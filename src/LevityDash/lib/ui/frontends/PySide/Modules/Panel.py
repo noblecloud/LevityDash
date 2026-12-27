@@ -498,7 +498,14 @@ class Border(QGraphicsPathItem, Stateful, tag=...):
 			return []
 		reach = self._shadowReach(rect)
 		near, found = rect.adjusted(-reach, -reach, reach, reach), []
-		for panel in holder.childItems():
+		beside = holder.childItems()
+		if getattr(holder, '_style', None) == 'unfold':
+			# a face of an unfolding card: the small one rests among the switch's neighbours, the big one lies over them
+			outer = holder.parentItem()
+			beside = [c for c in outer.childItems() if c is not holder] if outer is not None and self.parent is holder.restingFace else []
+		# a card that can grow stands for its small face among the others
+		beside = [c.restingFace if getattr(c, '_style', None) == 'unfold' and c.restingFace is not None else c for c in beside]
+		for panel in beside:
 			other = getattr(panel, '_border', None) if panel is not self.parent else None
 			if not isinstance(other, Border) or not other.isVisible() or other.edges != LocationFlag.Edges:
 				continue

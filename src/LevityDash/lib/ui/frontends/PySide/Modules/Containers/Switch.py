@@ -6,7 +6,7 @@
   fade: 300ms
   cycle: 8s        # optional: take turns when more than one child matches
   cycle-offset: 3s # optional: keep turns in step with the clock, this much after each multiple of `cycle`
-  style: spring    # fade (default), slide, spring, flap, pages, coin, cube or deck
+  style: spring    # fade (default), slide, spring, flap, pages, coin, cube, deck or unfold
   direction: up    # which way the old child leaves: up (default), down, left or right
   transition: 1.2s # how long a styled change takes (each style has its own default)
   bounce: 0.5      # 0 to 1: how far a spring runs past its stop
@@ -26,13 +26,16 @@ anything: the switch only toggles visibility and opacity. A `style` other than
 `fade` draws both children into pictures first and moves those (`tileturn.py`); a
 child that cannot be drawn that way (it is too big) fades.
 
+`unfold` is a card that grows (`unfold.py`): the children keep their own `geometry`, a click on the card goes to the
+other one, and the switch lies above what it grows over.
+
 Nothing here raises. A bad `when` counts as false (and is logged by the
 condition), and with no match the switch shows nothing.
 """
 import time
 from typing import Any, List, Optional
 
-from PySide6.QtCore import QRectF, QTimer, QVariantAnimation
+from PySide6.QtCore import QRectF, Qt, QTimer, QVariantAnimation
 from PySide6.QtWidgets import QGraphicsItem
 
 from LevityDash.lib.stateful import DefaultGroup, StateProperty
@@ -41,6 +44,7 @@ from LevityDash.lib.ui.frontends.PySide.Modules.Panel import Panel
 from LevityDash.lib.ui.frontends.PySide.Modules.condition import parseSeconds
 from LevityDash.lib.ui.frontends.PySide.snapshot import renderSubtree
 from LevityDash.lib.ui.frontends.PySide.tileturn import DIRECTIONS, STYLES, TileTurn
+from LevityDash.lib.ui.frontends.PySide import unfold
 from LevityDash.lib.ui.frontends.PySide.utils import itemLoader
 
 __all__ = ["Switch"]
@@ -67,6 +71,12 @@ class Switch(Panel, tag='switch'):
 	_bounce: float = 0.5
 	_turn: Optional[TileTurn] = None
 	_turning: tuple = ()
+	_well: Optional[str] = None
+	_anchor: Optional[str] = None
+	_restingZ: Optional[float] = None     # `unfold`: its own stacking, while it lies over its neighbours
+	_picked: Optional[tuple] = None     # (child, what matched when it was clicked)
+	_pressed: Optional[tuple] = None
+	_ready: Optional[tuple] = None       # `unfold`: (when, scale, faces) drawn ahead of a click
 
 	def __init__(self, *args, **kwargs):
 		self._pending: Optional[Panel] = None
@@ -100,6 +110,11 @@ class Switch(Panel, tag='switch'):
 		return [child for child in self.choices if child.condition.holds]
 
 	def _target(self, matches: List[Panel]) -> Optional[Panel]:
+		if self._picked is not None:
+			child, then = self._picked
+			if tuple(matches) == then:
+				return child
+			self._picked = None
 		if not matches:
 			return None
 		if self._cycle > 0 and self._active in matches:
@@ -164,24 +179,31 @@ class Switch(Panel, tag='switch'):
 		except ValueError:
 			index = 0
 		self._cancelHold()
+		self._picked = None
 		self._show(matches[index])
 
 	# section showing
 
 	def _show(self, target: Optional[Panel]) -> None:
+		if self._turnRound(target):
+			return
 		self._endTurn()
 		previous = self._active
 		self._active = target
+		self._stack()
 		if previous is target:
 			self._applyVisibility()
 			return
+		if previous is None and self._style == 'unfold' and self._transition != 0:
+			QTimer.singleShot(2000, self._warm)
 		for child in self.choices:
 			if child is target or child is previous:
 				continue
 			self._stopFade(child)
 			child.setVisible(False)
-		if self._style != 'fade' and previous is not None and target is not None and self._startTurn(previous, target):
-			return
+		if self._style != 'fade' and previous is not None and target is not None:
+			if self._startUnfold(previous, target) if self._style == 'unfold' else self._startTurn(previous, target):
+				return
 		if previous is not None and previous.scene() is not None:
 			self._fadeOut(previous)
 		if target is not None:
@@ -213,6 +235,134 @@ class Switch(Panel, tag='switch'):
 		self._turn.start()
 		return True
 
+	# section unfolding
+
+	def _faces(self, a: Panel, b: Panel) -> tuple:
+		area = lambda c: c.rect().width() * c.rect().height()
+		return (a, b) if area(a) <= area(b) else (b, a)
+
+	@property
+	def restingFace(self) -> Optional[Panel]:
+		"""The smallest face: the card the cards round an unfolding switch keep their shadows off."""
+		return min(self.choices, key=lambda c: c.rect().width() * c.rect().height(), default=None)
+
+	def _stack(self) -> None:
+		"""A grown (or growing) card lies over what is beside it; a small one keeps its place in the stack, so it is drawn as ever."""
+		if self._style != 'unfold':
+			return
+		up = isinstance(self._turn, unfold.Unfold) or (self._active is not None and self._active is not self.restingFace)
+		if up and self._restingZ is None:
+			holder = self.parentItem()
+			above = max((c.zValue() for c in holder.childItems() if c is not self), default=0.0) if holder is not None else 0.0
+			self._restingZ = self.zValue()
+			self.setZValue(max(above, self._restingZ) + 1)
+		elif not up and self._restingZ is not None:
+			self.setZValue(self._restingZ)
+			self._restingZ = None
+
+	def _draw(self, small: Panel, big: Panel) -> Optional[tuple]:
+		"""`(scale, pictures)` of the two faces, or None when they cannot be drawn."""
+		scale = max((view.devicePixelRatioF() * view.transform().m11() for view in self.scene().views()), default=1.0) or 1.0
+		try:
+			faces = unfold.facesOf(self, small, big, scale, self._well, self._anchor)
+		except Exception:
+			log.exception('switch could not draw its faces to unfold; fading instead')
+			return None
+		return None if faces is None else (scale, faces)
+
+	def _warm(self) -> None:
+		"""Draw both faces once while nothing is happening, so the shadows and bevels of the big one are made before it is asked for."""
+		try:
+			if self._turn is None and self.isVisible() and self.scene() is not None and len(self.choices) > 1:
+				small, big = self._faces(*self.choices[:2])
+				if (drawn := self._draw(small, big)) is not None:
+					unfold.warmLens(self, big, *drawn)
+		except RuntimeError:
+			pass  # deleted meanwhile
+
+	def _startUnfold(self, previous: Panel, target: Panel) -> bool:
+		ready, self._ready = self._ready, None
+		if self._transition == 0 or not self.isVisible() or self.scene() is None or previous.scene() is None:
+			return False
+		self._stopFade(previous)
+		self._stopFade(target)
+		small, big = self._faces(previous, target)
+		self._turning = tuple((child, child.opacity()) for child in (previous, target))
+		drawn = ready[1:] if ready is not None and time.monotonic() - ready[0] < 1.0 else self._draw(small, big)
+		if drawn is None:
+			self._turning = ()
+			return False
+		scale, faces = drawn
+		seconds = unfold.SECONDS if self._transition is None else self._transition
+		self._turn = turn = unfold.Unfold(self, small, big, faces, scale, seconds, done=self._endTurn)
+		turn.setZValue(max(previous.zValue(), target.zValue()) + 1)
+		turn.setProgress(0.0 if previous is small else 1.0)
+		for child in (previous, target):
+			child.setVisible(True)
+			child.setOpacity(0.0)
+		self._stack()
+		turn.go(0.0 if target is small else 1.0)
+		return True
+
+	def _turnRound(self, target: Optional[Panel]) -> bool:
+		"""A change asked for while the card is still growing turns it round where it is."""
+		turn = self._turn
+		if not isinstance(turn, unfold.Unfold) or target not in (turn.smallChild, turn.bigChild) or self._style != 'unfold':
+			return False
+		if target is not self._active:
+			self._active = target
+			turn.go(0.0 if target is turn.smallChild else 1.0)
+		return True
+
+	def _cardAt(self, position) -> bool:
+		"""Whether `position` is on the card as it stands."""
+		if isinstance(turn := self._turn, unfold.Unfold):
+			small, big = turn.smallChild, turn.bigChild
+			rect = big.mapRectToParent(big.rect()) if turn.towards > 0.5 else small.mapRectToParent(small.rect())
+		elif self._active is not None:
+			rect = self._active.mapRectToParent(self._active.rect())
+		else:
+			return False
+		return rect.contains(position)
+
+	def flip(self) -> None:
+		"""Go to the other face, whatever its `when`; a change in which faces match lets go of the pick again."""
+		choices = self.choices
+		if len(choices) < 2 or self._active not in choices:
+			return
+		target = choices[(choices.index(self._active) + 1) % len(choices)]
+		self._picked = target, tuple(self._matches())
+		self._cancelHold()
+		self._cycleTimer.stop()
+		self._show(target)
+		self._syncCycle(self._matches())
+
+	def mousePressEvent(self, event) -> None:
+		if self._style != 'unfold':
+			return super().mousePressEvent(event)
+		self._pressed = None
+		if event.button() != Qt.MouseButton.LeftButton or not self._cardAt(event.pos()):
+			event.ignore()      # beside the card: what lies under the switch takes it
+			return
+		self._pressed = event.screenPos()
+		event.accept()
+		# the pictures are drawn while the button is down, so the card starts to move as it comes up
+		if self._turn is None and self._transition != 0 and self.scene() is not None and len(self.choices) > 1:
+			if (drawn := self._draw(*self._faces(*self.choices[:2]))) is not None:
+				self._ready = (time.monotonic(), *drawn)
+
+	def mouseReleaseEvent(self, event) -> None:
+		if self._style != 'unfold':
+			return super().mouseReleaseEvent(event)
+		pressed, self._pressed = self._pressed, None
+		if pressed is not None and (event.screenPos() - pressed).manhattanLength() < 8:
+			self.flip()
+
+	def mouseDoubleClickEvent(self, event) -> None:
+		if self._style != 'unfold':
+			return super().mouseDoubleClickEvent(event)
+		self.mousePressEvent(event)
+
 	def _endTurn(self) -> None:
 		"""Put the real children back. Also the way a change that is still running is cut short."""
 		turn, self._turn = self._turn, None
@@ -226,6 +376,7 @@ class Switch(Panel, tag='switch'):
 				child.setVisible(child is self._active)
 			except RuntimeError:
 				pass  # deleted meanwhile
+		self._stack()
 
 	def opacityToSave(self, child: Panel) -> float:
 		"""A child's own opacity, not the one a change gives it for a moment, so a save in the middle of one is right."""
@@ -306,6 +457,7 @@ class Switch(Panel, tag='switch'):
 			if isinstance(item, dict) and 'geometry' not in item:
 				item['geometry'] = {'fillParent': True}
 		self._endTurn()
+		self._picked = None
 		self.geometry.updateSurface()
 		itemLoader(self, value, existing=self.choices)
 		for child in tuple(self._animations):
@@ -379,16 +531,35 @@ class Switch(Panel, tag='switch'):
 
 	@StateProperty(default='fade', allowNone=False, sortOrder=64)
 	def style(self) -> str:
-		"""How the old child becomes the new one: `fade`, `slide`, `spring` (a quick slider that settles without a wobble), `flap` (split-flap board), `pages` (a pad flicked through), `coin`, `cube` or `deck`."""
+		"""How the old child becomes the new one: `fade`, `slide`, `spring` (a quick slider that settles without a wobble), `flap` (split-flap board), `pages` (a pad flicked through), `coin`, `cube`, `deck` or `unfold` (a card that grows)."""
 		return self._style
 
 	@style.setter
 	def style(self, value: str):
 		self._style = value
+		self._stack()
 
 	@style.decode
 	def style(self, value) -> str:
-		return _oneOf('style', value, STYLES)
+		return _oneOf('style', value, (*STYLES, 'unfold'))
+
+	@StateProperty(key='well', default=None, allowNone=True, sortOrder=68)
+	def unfoldWell(self) -> Optional[str]:
+		"""`unfold`: the name of the well, in both faces, whose content is uncovered as the card grows."""
+		return self._well
+
+	@unfoldWell.setter
+	def unfoldWell(self, value: Optional[str]):
+		self._well = None if value is None else str(value)
+
+	@StateProperty(key='anchor', default=None, allowNone=True, sortOrder=69)
+	def unfoldAnchor(self) -> Optional[str]:
+		"""`unfold`: an item in the well of both faces that stays in step while the card grows."""
+		return self._anchor
+
+	@unfoldAnchor.setter
+	def unfoldAnchor(self, value: Optional[str]):
+		self._anchor = None if value is None else str(value)
 
 	@StateProperty(default='up', allowNone=False, sortOrder=65)
 	def direction(self) -> str:
