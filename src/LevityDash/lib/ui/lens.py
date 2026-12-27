@@ -21,7 +21,7 @@ __all__ = ['Lens', 'LensMap', 'lensMap', 'refract', 'decode', 'encode', 'SHAPES'
 
 SHAPES = ('pane', 'dome')
 #: Bevel width of a pane in board units, and of a dome as a share of its radius, when `depth` is 0.
-PANE_DEPTH, DOME_DEPTH = 15.0, 0.34
+PANE_DEPTH, DOME_DEPTH = 11.0, 0.34
 #: How much of a picture's scale is kept where it is squeezed hardest: 1 none bent, 0 folded over.
 STRETCH = 0.34
 #: The most the middle of a dome magnifies at bend 1.
@@ -34,14 +34,16 @@ class Lens:
 	shape: str = 'pane'        # 'pane' | 'dome'
 	depth: float = 0.0         # bevel width: board units (pane), share of the radius (dome); 0 the shape's own
 	bend: float = 1.0          # 0 to 1.5
-	dispersion: float = 0.6    # colour fringe near the rim
+	dispersion: float = 0.3    # colour fringe near the rim
 	shine: float = 1.0         # the reflections
 	inset: float = 2.0         # gap between the glass and the edge of the well, board units
+	enabled: bool = None       # as written in a mapping: False is no glass, but the rest is kept for a save
 
 
 def decode(value: Any) -> Lens | None:
 	"""``true``/``pane``, ``dome``, or a mapping of ``shape depth bend dispersion shine inset`` (and ``enabled``, so a
-	variable can switch a written lens off). ``false``/``off`` is no lens."""
+	variable can switch a written lens off). ``false``/``off`` is no lens; a mapping with ``enabled: false`` is a lens
+	that is off."""
 	if value in (None, False, '', 'off', 'none', 'false'):
 		return None
 	if value is True:
@@ -53,13 +55,11 @@ def decode(value: Any) -> Lens | None:
 	for key in value:
 		if key not in _FIELDS and key != 'enabled':
 			raise ValueError(f'lens has no key {key!r} (one of {", ".join(("enabled", *_FIELDS))})')
-	if value.get('enabled', True) in (None, False, 0, '', 'off', 'none', 'false'):
-		return None
 	fields = {}
 	for key, given in value.items():
 		if key == 'enabled':
-			continue
-		if key == 'shape':
+			given = given not in (None, False, 0, '', 'off', 'none', 'false')
+		elif key == 'shape':
 			given = str(given).casefold()
 			if given not in SHAPES:
 				raise ValueError(f'lens shape {given!r} is not one of {", ".join(SHAPES)}')
@@ -76,6 +76,8 @@ def decode(value: Any) -> Lens | None:
 def encode(value: Lens):
 	base = Lens(shape=value.shape)
 	changed = {k: getattr(value, k) for k in _FIELDS[1:] if getattr(value, k) != getattr(base, k)}
+	if value.enabled is not None:      # as it was written, so a `$lens` in the file survives a save
+		return {'enabled': value.enabled, 'shape': value.shape, **changed}
 	if not changed:
 		return True if value.shape == 'pane' else value.shape
 	return {**({'shape': value.shape} if value.shape != 'pane' else {}), **changed}
@@ -282,9 +284,15 @@ def _lensMap(w, h, radius, lens, unit, scale, light, squircle) -> LensMap:
 	# a soft reflection on the lamp side
 	if dome:
 		R = half
-		lay(0.12 * shine * lamp ** 5 * _gauss(s, 0.17 * R, 0.085 * R), 1.0)
+		lay(0.12 * shine * lamp ** 3 * _gauss(s, 0.3 * R, 0.14 * R), 1.0)
+		# the crystal's own highlight: a short bright arc a little way in from the rim
+		lay(0.75 * shine * lamp ** 12 * _gauss(s, 0.12 * R, max(1.0, 0.022 * R)), 1.0)
+		lay(0.30 * shine * far ** 14 * _gauss(s, 0.10 * R, max(1.0, 0.018 * R)), 1.0)
 	else:
-		lay(0.085 * shine * lamp ** 2 * _gauss(s, 0.62 * D, 0.36 * D), 1.0)
+		lay(0.10 * shine * lamp ** 2 * _gauss(s, 0.62 * D, 0.36 * D), 1.0)
+		# where the bevel meets the flat: a faint bright line, and a faint dark one opposite
+		lay(0.45 * shine * lamp ** 2 * _gauss(s, D, max(1.0, 0.9 * u)), 1.0)
+		lay(0.07 * min(1.0, shine) * far ** 2 * _gauss(s, D, max(1.0, 1.1 * u)), 0.0)
 	# where the glass meets the well: a thin darker line, heavier away from the lamp
 	lay((0.17 + 0.17 * far) * min(1.0, shine) * _gauss(s, 0.5 * line, 0.9 * line), 0.0)
 	# the glint along the rim, and its weaker echo opposite
@@ -294,7 +302,7 @@ def _lensMap(w, h, radius, lens, unit, scale, light, squircle) -> LensMap:
 	gloss = np.empty((h, w, 4), np.uint8)
 	gloss[..., :3] = np.clip(layer * 255 + 0.5, 0, 255).astype(np.uint8)[..., None]
 	gloss[..., 3] = np.clip(alpha * 255 + 0.5, 0, 255).astype(np.uint8)
-	reach = max(D * 2.0, 1.9 * line + 3 * u)
+	reach = max(D * 2.0, 1.9 * line + 3 * u, 0.56 * half if dome else 0.0)
 	gloss[s > reach] = 0
 	margin = int(math.ceil(max(reach, rn, r) + inset)) + 2
 	for a in (dx, dy, fx, fy, gloss, mask):

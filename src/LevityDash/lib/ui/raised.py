@@ -13,6 +13,7 @@ from typing import Any
 import numpy as np
 from LevityDash.lib import shadowstack
 from LevityDash.lib.ui import corners as corner
+from LevityDash.lib.ui import lens as lenses
 from PySide6.QtCore import QRectF, Qt
 from PySide6.QtGui import QColor, QImage, QLinearGradient, QPainter, QPainterPath, QPen
 
@@ -53,10 +54,11 @@ class Sunken:
 	shine: str = '#fffffff2'
 	depth: float = 1.0
 	edge: str = 'flared'        # angled view: `flared`, a hard rim and a wall that sweeps into the floor; `curved`, the rim rolls in too; `crisp`, it is cut straight down
+	lens: lenses.Lens | None = None   # a glass lens lying in the well (`lib/ui/lens.py`)
 
 
 _CERAMIC = ('shade', 'shine', 'lip', 'glaze', 'lift', 'thickness', 'edge', 'coat')
-_SUNKEN = ('shade', 'shine', 'depth', 'edge')
+_SUNKEN = ('shade', 'shine', 'depth', 'edge', 'lens')
 EDGES = ('flared', 'curved', 'crisp')
 
 PRESETS = {
@@ -129,12 +131,14 @@ def decodeSunken(value: Any) -> Sunken | None:
 	for key in value:
 		if key not in _SUNKEN:
 			raise ValueError(f'sunken has no key {key!r} (one of {", ".join(_SUNKEN)})')
-	return Sunken(**{k: _colourOrNumber('sunken', k, v, 'depth') for k, v in value.items()})
+	return Sunken(**{k: lenses.decode(v) if k == 'lens' else _colourOrNumber('sunken', k, v, 'depth') for k, v in value.items()})
 
 
 def encodeSunken(value: Sunken):
 	base = Sunken()
 	changed = {k: getattr(value, k) for k in _SUNKEN if getattr(value, k) != getattr(base, k)}
+	if value.lens is not None:
+		changed['lens'] = lenses.encode(value.lens)
 	return changed or True
 
 

@@ -207,3 +207,5 @@ items:
 ```
 
 The shipped `Ceramic` template is written this way, with `view: flat`: change that one word to turn it. Its `edge` is the shape of the sides, of tiles and insets alike: `flared` (hard at the top, sweeping out into the board at the foot), `curved` (rounded over at the top as well) or `crisp` (cut straight).
+
+Its `lens: true` lays glass lenses in three wells (`sunken: {lens: ...}`): domes over the wind dial and the moon, a pane over This week. Domes magnify a little and bend toward the rim; a pane bends only at its bevelled edge.

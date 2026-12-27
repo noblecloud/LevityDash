@@ -182,5 +182,5 @@ def test_every_tile_stays_in_the_window(dashboard, size):
 
 def test_the_template_is_flat_and_switches_with_one_word():
 	board = yaml.safe_load(TEMPLATE.read_text())
-	assert board['vars'] == {'view': 'flat', 'turn': 10, 'edge': 'flared'}
+	assert board['vars'] == {'view': 'flat', 'turn': 10, 'edge': 'flared', 'lens': False}
 	assert (board['items'][0]['view'], board['items'][0]['turn']) == ('$view', '$turn')

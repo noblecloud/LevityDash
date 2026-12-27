@@ -297,7 +297,25 @@ class Border(QGraphicsPathItem, Stateful, tag=...):
 		# a fill sits behind what the parent holds; a line sits on top, as before
 		self.setFlag(self.GraphicsItemFlag.ItemStacksBehindParent, filled)
 		self._face = None
+		self._syncLens()
 		self.update()
+
+	def _syncLens(self) -> None:
+		"""Put the glass lens on the item (`sunken.lens`), or take it off. The effect draws nothing extra while the card
+		is not a well."""
+		style = getattr(self, '_sunkenStyle', None)
+		wanted = style is not None and style.lens is not None and style.lens.enabled is not False
+		if not wanted and not self.__dict__.get('_lensOn'):
+			return
+		from LevityDash.lib.ui.frontends.PySide.lenseffect import LensEffect
+		effect = self.parent.graphicsEffect()
+		if wanted and effect is None:
+			self.parent.setGraphicsEffect(LensEffect(self.parent))
+		elif not wanted and isinstance(effect, LensEffect):
+			self.parent.setGraphicsEffect(None)
+		elif wanted:
+			effect.update()
+		self._lensOn = wanted
 
 	def _glassed(self) -> bool:
 		return getattr(self, '_glass', None) is not None and self.edges == LocationFlag.Edges
@@ -1528,6 +1546,9 @@ class Border(QGraphicsPathItem, Stateful, tag=...):
 		`true`, or a mapping with `shade` and `shine` (colours, `$tokens` allowed, their alpha is the strength) and `depth` (1 a well,
 		0.38 a small one). The direction follows the light as shadows do; at night a fixed lamp. Only on a border on all edges with a `fill`
 		or `glass`. A card that says both `raised` and `sunken` is drawn sunken.
+
+		`lens:` lays a clear glass lens in the well and bends what is under it: `true` (a flat pane with a bevelled
+		edge), `dome` (a watch crystal), or a mapping of `shape depth bend dispersion shine inset` (`lib/ui/lens.py`).
 
 		Example Config
 		--------------

@@ -19,6 +19,7 @@ vars:
   view: flat
   turn: 10
   edge: flared
+  lens: false
 items:
 - type: group
   name: board
@@ -3111,6 +3112,9 @@ items:
           shade: $shade
           shine: $shine
           edge: $edge
+          lens:
+            enabled: $lens
+            shape: pane
     name: week
     border:
       enabled: true
@@ -3313,6 +3317,9 @@ items:
           shade: $shade
           shine: $shine
           edge: $edge
+          lens:
+            enabled: $lens
+            shape: dome
     - type: text
       text: Gusts
       font: $display
@@ -5341,6 +5348,9 @@ items:
           shade: $shade
           shine: $shine
           edge: $edge
+          lens:
+            enabled: $lens
+            shape: dome
     - type: text
       text: Moon
       font: $display

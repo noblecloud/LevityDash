@@ -70,10 +70,11 @@ def glazed(px, w, h, lift=1.0, fill='$surface'):
 	        'raised': {'style': 'ceramic', 'shade': '$shade', 'shine': '$shine', 'lip': '$lip', 'glaze': '$gloss', 'edge': '$edge', **({'lift': lift} if lift != 1 else {})}}
 
 
-def pressed(px, w, h, depth=1.0):
-	"""A well."""
+def pressed(px, w, h, depth=1.0, lens=None):
+	"""A well; `lens` 'pane' or 'dome' lays a glass lens in it when the board's `lens` variable is true."""
+	glass = {'lens': {'enabled': '$lens', 'shape': lens}} if lens else {}
 	return {'enabled': True, **shape(px, w, h), 'weight': 0, 'fill': '$well',
-	        'sunken': {'shade': '$shade', 'shine': '$shine', 'edge': '$edge', **({'depth': depth} if depth != 1 else {})}}
+	        'sunken': {'shade': '$shade', 'shine': '$shine', 'edge': '$edge', **({'depth': depth} if depth != 1 else {}), **glass}}
 
 
 def box(name, rect, items, border=None, **kw):
@@ -97,9 +98,9 @@ def tile(name, rect, items, corner=28, **kw):
 	return group
 
 
-def well(rect, items=(), corner=20, depth=1.0, name=None, **kw):
+def well(rect, items=(), corner=20, depth=1.0, name=None, lens=None, **kw):
 	_, _, w, h = rect
-	return box(name, rect, list(items), pressed(corner, w, h, depth), **kw)
+	return box(name, rect, list(items), pressed(corner, w, h, depth, lens), **kw)
 
 
 def word(s, rect, color='$muted', weight='SemiBold', align='BottomLeft', group='global.word', **kw):
@@ -334,7 +335,7 @@ def week(rect, days=5):
 			out.append(box(f'day{i}', (x, 4.5, colW, ih - 9), column))
 	return tile('week', rect, [
 		title('This week', w), word('rain in inches', (w - 22 - 140, 22, 140, CAP), align='BottomRight'),
-		well(inner, out, corner=22),
+		well(inner, out, corner=22, lens='pane'),
 	])
 
 
@@ -360,7 +361,7 @@ def wind(rect):
 		title('Wind', w), num(direction, (w - 22 - 70, 19, 70, 14), hint='WWW', align='BottomRight', group='global.num'),
 		well((x, y, d, d), [dial, stem,
 		                    big(f'{W}.speed.speed', (d / 2 - 34, 40, 68, 32), align='Bottom', group='global.dial'),
-		                    word('mph', (d / 2 - 30, 83, 60, CAP), align='Bottom')], corner=d / 2),
+		                    word('mph', (d / 2 - 30, 83, 60, CAP), align='Bottom')], corner=d / 2, lens='dome'),
 		*pair('Gusts', f'{W}.speed.gust', 214, w), *pair('Top today', f'max({W}.speed.gust, today)', 246, w),
 	])
 
@@ -521,7 +522,7 @@ def moon(rect):
 	x = 172
 	return tile('moon', rect, [
 		well((22, (h - 132) / 2, 132, 132), [{'type': 'moon', 'geometry': (20, 20, 92, 92), 'glow': True, 'glowStrength': 0.35, 'interval': {'minutes': 20}}],
-		     corner=66),
+		     corner=66, lens='dome'),
 		word('Moon', (x, 66, w - x - 22, CAP)),
 		{'type': 'realtime.text', 'key': 'astronomy.moon.phase', 'title': False, 'alignment': 'BottomLeft', 'geometry': (x, 88, w - x - 14, 20), 'margins': NONE,
 		 'display': {'format-hint': 'Waxing gibbous', 'valueLabel': {'margins': NONE, 'color': '$accent', 'font': '$display', 'weight': 'Bold',
@@ -543,8 +544,9 @@ def board():
 		pressure(place(0, 3, 2)), sunlight(place(3, 3, 2)), cloudOrRain(place(6, 3, 2)), moon(place(9, 3, 2)),
 	]
 	return {'theme': 'ceramic', 'night': {'theme': 'ceramic-night', 'dim': 0, 'sun': [2, -6]}, 'background': '$background',
+	        # `lens: true` lays glass lenses in three wells: the wind dial and the moon (domes) and the week (a pane)
 	        # `view: angled` turns the board, tiles and wells showing their thickness; `edge:` flared, curved (rounded on top too) or crisp
-	        'vars': {'view': 'flat', 'turn': 10, 'edge': 'flared'},
+	        'vars': {'view': 'flat', 'turn': 10, 'edge': 'flared', 'lens': False},
 	        'items': [{'type': 'group', 'name': 'board', 'view': '$view', 'turn': '$turn', 'shared': {'display': {'valueLabel': {'change-animation': 'roll'}}}, 'items': items}]}
 
 
