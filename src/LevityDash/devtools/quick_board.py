@@ -1096,6 +1096,14 @@ def main() -> int:
 			bad = [b for b in board.verify() if b[0] > 0 and b[1] > 0 and b[4] > 40]
 			board.quick.grabWindow().save(f'/tmp/theme-{name}.png')
 			print('THEME', name, 'set', ok, 'mean', round(mean(), 1), 'stale cells', len(bad), bad[:4], 'cards', len(board.cardRows.rows), 'tiles', len(board._tiles), flush=True)
+	if os.environ.get('LEVITY_RELOAD_STRESS') and board is not None:
+		# the panels built and torn down again and again while the board draws: a stale item shows up as a crash in `scene.render`
+		for n in range(int(os.environ['LEVITY_RELOAD_STRESS'])):
+			scene.base.reload()
+			pump(app, float(os.environ.get('LEVITY_RELOAD_PUMP', '0.6')))
+			if n % 5 == 0:
+				print('RELOAD', n, flush=True)
+		print('RELOADS done', flush=True)
 	if os.environ.get('LEVITY_MOVE_TEST'):
 		# items that move: each of a few texts is shifted, and the retained tiles must show the old place empty again
 		from LevityDash.lib.ui.frontends.PySide.Modules.Displays.Text import Text

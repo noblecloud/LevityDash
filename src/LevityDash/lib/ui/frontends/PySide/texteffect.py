@@ -622,7 +622,11 @@ class TextEffectLayer:
 				bearing = None
 		dx, dy = lightlib.lean(light, bearing)
 		# the text may be rotated (a dial label): turn the shadow back so it stays a shadow on the screen
-		angle = math.radians(self.item.rotation() + (self.item.parentItem().rotation() if self.item.parentItem() else 0))
+		if _threading.current_thread() is _threading.main_thread():
+			angle = math.radians(self.item.rotation() + (self.item.parentItem().rotation() if self.item.parentItem() else 0))
+			self._leanAngle = angle
+		else:
+			angle = getattr(self, '_leanAngle', 0.0)   # a goo worker: the item is the GUI thread's (a paint may be walking it), so use what it last read
 		if angle:
 			c, s = math.cos(-angle), math.sin(-angle)
 			dx, dy = dx * c - dy * s, dx * s + dy * c
