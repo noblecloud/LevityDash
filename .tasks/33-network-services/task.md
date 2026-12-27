@@ -1,7 +1,7 @@
 ---
 status: TODO
 priority: normal
-depends_on: [39]
+depends_on: [28, 39, 41]
 finishes_after: []
 assignee: noblecloud
 claimed_by: null
@@ -25,17 +25,11 @@ The "homelab" panel is a dashboard staple: is the internet up, is DNS blocking, 
 
 ## What
 - One plugin `Network` (or one per service, if cleaner) publishing `net.internet.up`, `net.latency.ms` (ICMP via system ping or TCP connect), `net.dns.queries`, `net.dns.blocked.percent`, `net.service.<name>.up/latency` from user-listed HTTP/TCP checks.
-- Task 28's generic plugin can already cover simple JSON stats, so this plugin should add only what needs session handling or checks.
+- Task 39's generic plugin can already cover simple JSON stats, so this plugin should add only what needs session handling or checks.
 
 ## Done when
 Mocked tests for the Pi-hole session flow (login, reuse, expiry, logout), check timeouts, docs.
 
-## Follow these conventions (all plugin tasks)
-- Pattern to copy: `src/LevityDash/lib/plugins/builtin/Host.py` (small, off by default, config in `<config dir>/plugins/<Name>.toml`, `[plugin] enabled = true`), `Aircraft.py` (REST polling) and `web/rest.py` (REST base; raw responses go to history via `history.recordRaw`). Check `Fixture.py` for `buildSchema` and scenarios so renders stay repeatable.
-- Off by default. A plugin must skip itself with one log line when its optional dependency is missing.
-- Percentages are fractions (0.458 = 45.8 %). Declare units in the schema; keys under a clear namespace.
-- Secrets (tokens, passwords) come from config or env, never from the repo, and never appear in logs.
-- Document it in `docs/config/plugins/<Name>.md` and add a Fixture/Mock scenario with made-up values so a board using it renders in tests.
-- Tests under `tests/plugins/`, no network (mock the HTTP/socket layer). Commit straight to dev once green; no PR.
-- Facts below come from a quick web check on 12-27; verify endpoints against the official docs before coding.
+## Conventions
+Follow `.tasks/PLUGIN-CONVENTIONS.md`.
 

@@ -1,7 +1,7 @@
 ---
 status: TODO
 priority: normal
-depends_on: [39]
+depends_on: [28, 39, 41]
 finishes_after: []
 assignee: noblecloud
 claimed_by: null
@@ -21,18 +21,14 @@ Shortcuts, Home Assistant automations, cron jobs, GitHub Actions, IFTTT/n8n and 
 ## What
 - A small HTTP endpoint (reuse the existing debug/screenshot server infrastructure if sensible, but on its own port, off by default, bound to localhost unless configured) accepting `POST /push/<key>` with JSON `{"value": 12.3, "unit": "c", "ttl": 600}` or form data.
 - Token auth (bearer, one or many tokens, each limited to a key prefix). Reject unknown prefixes; size limits; rate limit.
-- Values expire after `ttl` so a dead sender shows as stale.
+- A value past its `ttl` is published as `None`, so a dead sender shows no value. This needs the "no value" fix in task 41.
+- A pushed key is new until its first push: declare it with `declare()` (task 41). A later push with a different unit for the same key is rejected.
+- Open the port in the start hook, never in `__init__` or at import: in remote mode the frontend loads plugins too, so both processes would try to bind it.
 - Include a curl example and a Shortcuts example in the docs.
 
 ## Done when
 Tests for auth, prefix scoping, TTL expiry, bad payloads; docs. Security review before enabling on a network: this is an input surface.
 
-## Follow these conventions (all plugin tasks)
-- Pattern to copy: `src/LevityDash/lib/plugins/builtin/Host.py` (small, off by default, config in `<config dir>/plugins/<Name>.toml`, `[plugin] enabled = true`), `Aircraft.py` (REST polling) and `web/rest.py` (REST base; raw responses go to history via `history.recordRaw`). Check `Fixture.py` for `buildSchema` and scenarios so renders stay repeatable.
-- Off by default. A plugin must skip itself with one log line when its optional dependency is missing.
-- Percentages are fractions (0.458 = 45.8 %). Declare units in the schema; keys under a clear namespace.
-- Secrets (tokens, passwords) come from config or env, never from the repo, and never appear in logs.
-- Document it in `docs/config/plugins/<Name>.md` and add a Fixture/Mock scenario with made-up values so a board using it renders in tests.
-- Tests under `tests/plugins/`, no network (mock the HTTP/socket layer). Commit straight to dev once green; no PR.
-- Facts below come from a quick web check on 12-27; verify endpoints against the official docs before coding.
+## Conventions
+Follow `.tasks/PLUGIN-CONVENTIONS.md`.
 

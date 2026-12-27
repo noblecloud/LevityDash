@@ -1,7 +1,7 @@
 ---
 status: TODO
 priority: high
-depends_on: [39]
+depends_on: [28, 39, 41]
 finishes_after: []
 assignee: noblecloud
 claimed_by: null
@@ -24,19 +24,14 @@ Neal wants Home Assistant support eventually (project memory 11-28, skipped then
 
 ## What
 - Config: base URL, token (env var or toml), and an allow-list of entity ids or domains/patterns to map to keys, e.g. `sensor.living_room_temperature -> home.living_room.temperature`. Default: nothing published until the user picks entities.
-- Entity state -> value with unit from the entity's `unit_of_measurement` attribute; binary_sensor/switch/light -> bool; `unavailable`/`unknown` -> no value (freshness shows it as stale).
+- Entity state -> value with unit from the entity's `unit_of_measurement` attribute; binary_sensor/switch/light -> bool; `unavailable`/`unknown` -> `None`, which needs both fixes in task 41: today such a word on a numeric key breaks the key until restart, and `None` leaves the old value showing. Test exactly this: number, `unavailable`, number again.
+- Build the keys from the entity list once connected, with the base class's `declare()` (task 41).
 - A "list entities" helper (CLI or devtools script) printing ids so the user can build the allow-list.
 - Optional later: call services (turn a light on) from a card; out of scope here.
 
 ## Done when
 Mock WebSocket server test, reconnect test, docs with a minimal config and an energy-sensor example. Cross-check with task 29 (MQTT) so the two share the key-naming scheme.
 
-## Follow these conventions (all plugin tasks)
-- Pattern to copy: `src/LevityDash/lib/plugins/builtin/Host.py` (small, off by default, config in `<config dir>/plugins/<Name>.toml`, `[plugin] enabled = true`), `Aircraft.py` (REST polling) and `web/rest.py` (REST base; raw responses go to history via `history.recordRaw`). Check `Fixture.py` for `buildSchema` and scenarios so renders stay repeatable.
-- Off by default. A plugin must skip itself with one log line when its optional dependency is missing.
-- Percentages are fractions (0.458 = 45.8 %). Declare units in the schema; keys under a clear namespace.
-- Secrets (tokens, passwords) come from config or env, never from the repo, and never appear in logs.
-- Document it in `docs/config/plugins/<Name>.md` and add a Fixture/Mock scenario with made-up values so a board using it renders in tests.
-- Tests under `tests/plugins/`, no network (mock the HTTP/socket layer). Commit straight to dev once green; no PR.
-- Facts below come from a quick web check on 12-27; verify endpoints against the official docs before coding.
+## Conventions
+Follow `.tasks/PLUGIN-CONVENTIONS.md`.
 

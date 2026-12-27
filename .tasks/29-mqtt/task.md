@@ -1,7 +1,7 @@
 ---
 status: TODO
 priority: high
-depends_on: []
+depends_on: [28, 41]
 finishes_after: []
 assignee: noblecloud
 claimed_by: null
@@ -23,17 +23,13 @@ MQTT is the lingua franca of DIY sensors (ESPHome, Tasmota, Shelly, Zigbee2MQTT,
 - Config: broker host/port/TLS/user/password, a list of `topic -> key` mappings with optional JSON path (share the path code with task 39), unit, title, scale.
 - Last-will/retained messages handled: a retained value is published immediately and marked with its age. Reconnect with backoff.
 - Optional Home Assistant MQTT discovery (`homeassistant/#`) to auto-create keys; keep behind a flag.
+- An unparseable or "unavailable" payload publishes `None`, and so does a last-will message for the keys of that device.
+- Discovery adds keys while running: use the base class's `declare()` (task 41), not edits to a live schema, which are silently ignored.
 - Optional publish side later (not in this task).
 
 ## Done when
 Works against a local mosquitto in a test (skip if no broker), reconnect tested, docs show a Tasmota and a Zigbee2MQTT example.
 
-## Follow these conventions (all plugin tasks)
-- Pattern to copy: `src/LevityDash/lib/plugins/builtin/Host.py` (small, off by default, config in `<config dir>/plugins/<Name>.toml`, `[plugin] enabled = true`), `Aircraft.py` (REST polling) and `web/rest.py` (REST base; raw responses go to history via `history.recordRaw`). Check `Fixture.py` for `buildSchema` and scenarios so renders stay repeatable.
-- Off by default. A plugin must skip itself with one log line when its optional dependency is missing.
-- Percentages are fractions (0.458 = 45.8 %). Declare units in the schema; keys under a clear namespace.
-- Secrets (tokens, passwords) come from config or env, never from the repo, and never appear in logs.
-- Document it in `docs/config/plugins/<Name>.md` and add a Fixture/Mock scenario with made-up values so a board using it renders in tests.
-- Tests under `tests/plugins/`, no network (mock the HTTP/socket layer). Commit straight to dev once green; no PR.
-- Facts below come from a quick web check on 12-27; verify endpoints against the official docs before coding.
+## Conventions
+Follow `.tasks/PLUGIN-CONVENTIONS.md`.
 

@@ -1,7 +1,7 @@
 ---
 status: TODO
 priority: high
-depends_on: []
+depends_on: [41]
 finishes_after: []
 assignee: noblecloud
 claimed_by: null
@@ -11,31 +11,48 @@ created: "2026-12-27T15:00:00Z"
 updated: "2026-12-27T15:00:00Z"
 ---
 
-# Make drop-in plugins real: load plugins from the config folder
+# Plugin loader: a manifest read first, and drop-in plugins that work
 
-**Do this first.** Neal's design: anyone can write a plugin by putting it in the plugins folder. Confirmed in the code on dev (12-27, 09f903c1) that this does not work today, and the docs say it does. The design-guide thread found the same.
+Rewritten 12-27 by the thread "Rethink how LevityDash handles plugins". **A recommendation until Neal says go.** Neal's design: anyone can write a plugin by putting it in the plugins folder, and a registry will probably come.
 
-## What the code does now
-- `PluginsLoader.allPlugins()` (`src/LevityDash/lib/plugins/__init__.py`, ~line 170) lists only `LevityDashboard.paths.builtin_plugins` (`lib/plugins/builtin`) with `pkgutil.iter_modules`.
-- `_loadPluginModule` (~line 177) hard-codes `import_module(f'LevityDash.lib.plugins.builtin.{name}')`, so even a name from another folder could not load.
-- Presets (`lib/presets.py`: `add_search_path`, `search_paths`) and themes (`lib/ui/colors/theme.py`: `add_search_path`) already have a provider-callback hook for user folders. Nothing in the plugin loader uses either.
+## What the code does now (checked on dev fe461575)
+- `PluginsLoader.allPlugins()` (`lib/plugins/__init__.py`) lists only `builtin/`, and `_loadPluginModule` hard-codes `import_module('LevityDash.lib.plugins.builtin.<name>')`. A `Toy.py` in the config plugins folder is not loaded.
+- Every plugin is imported **and constructed**, and its config file written, before `enabled` is looked at. `enabled` only decides whether it is started. So "off by default" does not stop a plugin's code from running.
+- `Plugin.enabled` is **True** when the config does not say. A plugin with no `__defaultConfig__` raises `No config for <name>`.
+- Config files are named after the class, so two plugins with the same class name share one file.
+- In remote mode the frontend also loads and constructs all plugins (`__main__.py`), though it never starts them.
+- `PluginsConfig.userPlugins` (`lib/config.py`) is an unused earlier attempt at user plugins. It turns `Toy.py` into `To` (`strip('.py')`). Replace it.
+- Presets and themes have `add_search_path` hooks that nothing calls for plugins.
 
 ## What to build
-1. Scan a user plugin folder (`<config dir>/plugins/` already holds per-plugin `Name.toml`; decide between that folder or a sibling such as `plugins/user/`, and keep a plugin's config file name unambiguous) in addition to builtin. Single-file `.py` and package folders both work. Builtin wins on a name clash, with a log line.
-2. Load a user module by file path (`importlib.util.spec_from_file_location`), not by package path, with a unique module name so two plugins never collide; add the plugin's own folder to its import path only while it loads, or give packages relative imports.
-3. A plugin may bring `presets/`, `themes/` and `dashboards/` folders. Register them through the existing `add_search_path` hooks when the plugin loads (and unregister or skip when disabled), so the "plugin ships its own unthemed cards or a whole dash" idea works. Check the dashboard template search path too; it may need the same hook.
-4. Failure isolation: a plugin that fails to import must log one clear error and not stop the rest. Disabled stays the default for unknown third-party plugins until the user sets `[plugin] enabled = true` (a drop-in is code that runs with the user's rights, so say so in the docs; no sandbox is promised).
-5. Fix the docs that claim this works (search `docs/` for the plugins directory claim; the design-guide thread already adjusted one page in 63392314) and a regression test that drops a toy plugin into a temp config dir and sees it load, publish a key, and register a bundled preset.
+1. **Manifest.** Each plugin is a folder `<config dir>/plugins/<id>/` with a `plugin.toml` read **before any import**:
+	```toml
+	id = "power-meter"          # unique, stable; names the config and the source
+	name = "Power meter"
+	version = "1.0.0"
+	api = 1                     # plugin API version, checked before import
+	entry = "power_meter.py"
+	description = "House power from a local meter"
+	author = "..."
+	license = "..."
+	needs = ["network"]         # Plugin.Requirement values
+	packages = ["aiohttp>=3.8"] # checked, never installed automatically
+	keys = ["power.*"]          # namespaces it publishes
+	presets = "presets"         # optional folders
+	themes = "themes"
+	dashboards = "dashboards"
+	```
+	Settings stay separate from the manifest (`<id>/config.toml`, a layout `getConfig` already reads), so an update never overwrites them. Give built-ins manifests too, keeping their current names and config files, so there is one path through the loader and saved dashboards (`source:`) do not change.
+2. **Order:** find manifests, check `api`, `needs` and `packages`, read `enabled`, and only then import and construct. A disabled plugin still appears in the plugin menu, from its manifest. A user plugin is off until `enabled = true` is set; a missing value means off.
+3. **Loose `.py` files:** accept `<config dir>/plugins/<name>.py` as a personal shortcut, with the file name as its id. It is listed but not imported until enabled. Anything shared needs a folder.
+4. **Import** by file path under a unique module name. Packages use relative imports; do not touch `sys.path`.
+5. **Bundled presets, themes and dashboards** register from the manifest through the search-path hooks, only for enabled plugins. In remote mode the frontend does this **without importing the plugin**. Dashboards may need a similar hook. Preset names from plugins are prefixed with the id so they cannot shadow each other.
+6. **Failures** in one plugin (bad manifest, missing package, import error) give one clear log line and a visible status, and never stop the others. A built-in wins an id clash.
+7. **Trust:** no sandbox and no separate process per plugin. An enabled plugin runs with the user's rights; the docs must say so.
+8. Correct `docs/plugins.md` and the plugin section of `docs/design-guide.md` once it is true.
 
 ## Done when
-A one-file plugin dropped into the config plugins folder shows up in the plugin list, can be enabled, and a preset shipped next to it is found. Builtin behaviour is unchanged. Tasks 38 and 39 onward assume this.
+Tests with a temporary config folder show: a disabled drop-in's code never runs (a toy that writes a file on import); an enabled one publishes a key and its bundled preset is found; remote mode finds the preset without importing the plugin; a broken plugin does not stop the others; and existing configs and boards behave as before.
 
-## Follow these conventions (all plugin tasks)
-- Pattern to copy: `src/LevityDash/lib/plugins/builtin/Host.py` (small, off by default, config in `<config dir>/plugins/<Name>.toml`, `[plugin] enabled = true`), `Aircraft.py` (REST polling) and `web/rest.py` (REST base; raw responses go to history via `history.recordRaw`). Check `Fixture.py` for `buildSchema` and scenarios so renders stay repeatable.
-- Off by default. A plugin must skip itself with one log line when its optional dependency is missing.
-- Percentages are fractions (0.458 = 45.8 %). Declare units in the schema; keys under a clear namespace.
-- Secrets (tokens, passwords) come from config or env, never from the repo, and never appear in logs.
-- Document it in `docs/config/plugins/<Name>.md` and add a Fixture/Mock scenario with made-up values so a board using it renders in tests.
-- Tests under `tests/plugins/`, no network (mock the HTTP/socket layer). Commit straight to dev once green; no PR.
-- Facts below come from a quick web check on 12-27; verify endpoints against the official docs before coding.
-
+## Conventions
+Follow `.tasks/PLUGIN-CONVENTIONS.md`.
