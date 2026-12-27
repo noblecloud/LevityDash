@@ -194,6 +194,23 @@ def test_a_change_animation_with_a_look(looks, how):
 	assert text._lookInk and text._effectLayers[0]._lookItem.scene() is not None
 
 
+@pytest.mark.parametrize('new', ['82', '72'])
+def test_a_roll_ends_with_a_picture_of_the_whole_number(looks, monkeypatch, new):
+	"""A roll takes the digits it moves out of the outline. The picture was asked for in that moment: none came when
+	every digit changed (a cloud cover from 100 to 47 stayed plain), and one of the digits that stayed otherwise."""
+	from LevityDash.lib.ui.frontends.PySide import valuechange
+	monkeypatch.setattr(valuechange, 'enabled', lambda: True)
+	text = labelIn(looks, '71', **{'text-effect': 'cloud', 'change-animation': 'roll 200ms'})
+	land(looks)
+	text.value = new   # starts the roll; another updateTransform would end it
+	assert text._changeAnimator.running
+	land(looks)
+	assert not text._changeAnimator.running and text._lookInk
+	layer = text._effectLayers[0]
+	shown = layer._lookItem.mapRectToParent(layer._lookItem.boundingRect())
+	assert shown.contains(text.path().boundingRect())
+
+
 @pytest.mark.parametrize('name', textlooks.LOOKS)
 def test_every_look_draws_its_letters_and_ends_inside_its_picture(name):
 	"""The real looks: finite, premultiplied, solid enough to read, the same twice, and faded out by the edge of `REACH`."""
