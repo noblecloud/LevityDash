@@ -9,6 +9,7 @@ from functools import cached_property, lru_cache, partial, wraps
 from inspect import Parameter, Signature
 from multiprocessing import Lock
 from threading import RLock
+from time import perf_counter
 from numbers import Number
 from operator import add
 from os import environ
@@ -42,7 +43,7 @@ from LevityDash.lib.plugins.utils import ChannelSignal, Request, GuardedRequest,
 from LevityDash.lib.utils import (
 	clearCacheAttr, closest, connectSignal, DateKey, isa, LOCAL_TIMEZONE, mostCommonClass, mostFrequentValue,
 	NoValue, now,
-	Now, NowOffset, Period, Pool, roundToPeriod, thread_safe, toLiteral, UTC, Worker, run_in_thread
+	Now, NowOffset, Period, Pool, roundToPeriod, singleShotSafe, thread_safe, toLiteral, UTC, Worker, run_in_thread
 )
 
 if TYPE_CHECKING:
@@ -2879,6 +2880,45 @@ class MeasurementTimeSeries(OrderedDict):
 			return offset_now(-self.period)
 
 
+_guiQueue = deque()
+_guiQueueLock = RLock()
+_guiQueueScheduled = False
+
+
+def _drainGuiQueue() -> None:
+	"""One queued callback per turn of the event loop, so a start with many graphs never holds the GUI thread for the sum of them."""
+	global _guiQueueScheduled
+	with _guiQueueLock:
+		if not _guiQueue:
+			_guiQueueScheduled = False
+			return
+		callback, what = _guiQueue.popleft()
+	started = perf_counter()
+	try:
+		callback()
+	except Exception as error:   # noqa: BLE001 - one bad callback must not stop the rest
+		log.error(f'{what} failed: {error!r}', exc_info=True)
+	spent = (perf_counter() - started) * 1000
+	if spent > 250:
+		log.warning(f'{what} held the GUI thread for {spent:.0f} ms ({len(_guiQueue)} more waiting)')
+	singleShotSafe(0, _drainGuiQueue)
+
+
+def _onGuiThread(callback, what: str = 'a callback') -> None:
+	"""Run `callback` on the GUI thread, after the ones already waiting (callable from any thread).
+
+	The callbacks a series hands over build and measure scene items. Run on a pool thread they started timers and measured text
+	off the GUI thread, and every start of the home board in one process ended in a segfault (`QBasicTimer::start: Timers cannot be
+	started from another thread`, then the crash inside the worker)."""
+	global _guiQueueScheduled
+	with _guiQueueLock:
+		_guiQueue.append((callback, what))
+		if _guiQueueScheduled:
+			return
+		_guiQueueScheduled = True
+	singleShotSafe(0, _drainGuiQueue)
+
+
 class Container:
 	__containers__ = {}
 
@@ -3033,11 +3073,10 @@ class Container:
 			except Exception as e:
 				log.error(f'⚠️Failed to call callback for {request.requester}: {e}')
 
-		response_worker = threadPool.prepare_worker(request.callback)
 		# `backfill` reads the stored history for the window before the first live reading and then updates the
 		# series, so the first paint after a restart already has the past in it.
 		action_worker = threadPool.run_threaded_process(
-			self.backfill, on_finish=response_worker.start, direct=True
+			self.backfill, on_finish=lambda: _onGuiThread(request.callback, f'the series callback of {request.requester}'), direct=True
 		)
 
 		# worker = threadPool.run_threaded_process(
