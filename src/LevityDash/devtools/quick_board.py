@@ -752,6 +752,10 @@ def bench(args, app, window, dashboard, w, h) -> int:
 	if board is not None:
 		report['idle']['uploads'] = dict(board.totals)
 		report['idle']['by_card'] = dict(board.__dict__.get('perCard', {}))
+		if board.__dict__.get('whyCounts'):
+			print('WHY idle', flush=True)
+			for (chain, name, rect), n in board.whyCounts.most_common(25):
+				print(f'  {n:4d}  {chain:40s} {name:32s} {rect}', flush=True)
 		board.__dict__['perCard'] = {}
 		board.totals.update({k: 0 for k in board.totals})
 	# a card slides left and right (60 Hz) like a band step or a drag
@@ -931,6 +935,27 @@ def bench(args, app, window, dashboard, w, h) -> int:
 
 
 def main() -> int:
+	if os.environ.get('LEVITY_WHO_UPDATES'):
+		# which code calls update() on items of these types (comma list), counted by the two frames above the call: the cause of a card being captured again
+		import traceback
+		from collections import Counter
+		from PySide6.QtWidgets import QGraphicsItem
+		names, callers = set(os.environ['LEVITY_WHO_UPDATES'].split(',')), Counter()
+		original = QGraphicsItem.update
+
+		def update(self, *args):
+			if type(self).__name__ in names:
+				frames = traceback.extract_stack(limit=4)[:-1]
+				callers[(type(self).__name__, ' < '.join(f'{Path(f.filename).name}:{f.lineno}' for f in reversed(frames)))] += 1
+			return original(self, *args)
+		QGraphicsItem.update = update
+		import threading
+
+		def dump():
+			while True:
+				time.sleep(10)
+				print('WHO UPDATES\n' + '\n'.join(f'  {n:5d} {k[0]:14s} {k[1]}' for k, n in callers.most_common(20)), flush=True)
+		threading.Thread(target=dump, daemon=True).start()
 	p = argparse.ArgumentParser(description=__doc__.split('\n')[0])
 	p.add_argument('out')
 	p.add_argument('--levity')

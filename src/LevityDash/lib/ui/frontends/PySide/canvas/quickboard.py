@@ -83,6 +83,9 @@ def pathToSvg(path: QPainterPath) -> str:
 	return ''.join(out)
 
 
+_WHY = bool(os.environ.get('LEVITY_QUICK_WHY'))
+
+
 class _Log:
 	"""A log that reaches the disk as the run goes (``LEVITY_QUICK_BOARD_LOG=/path/file.log``): one line per event, flushed and
 	synced, so a run that hangs or is killed still says how far it got. Off (every call a no-op) without the variable."""
@@ -985,6 +988,8 @@ class QuickBoard(QuickGlassLayer):
 				continue
 			if targets and region.contains(self.view.mapFromScene(rect).boundingRect()) and not any(rect.intersects(r) for r in foreign):
 				self.totals['changes_in_faces'] = self.totals.get('changes_in_faces', 0) + 1
+				if _WHY:
+					self._why(rect)
 				self._recheckSoon()
 				continue
 			if os.environ.get('LEVITY_QUICK_BOARD_RECTS'):
@@ -1133,6 +1138,32 @@ class QuickBoard(QuickGlassLayer):
 					self.totals['moved_marks'] = self.totals.get('moved_marks', 0) + 1
 			except RuntimeError:
 				continue
+
+	def _why(self, rect) -> None:
+		"""``LEVITY_QUICK_WHY=1``: which item a change inside a captured card came from (the smallest item whose box holds the rect), counted by
+		type, key or text and size; the bench prints the top of `whyCounts`. Names what makes a card be captured again and again."""
+		from collections import Counter
+		counts = self.__dict__.setdefault('whyCounts', Counter())
+		best = None
+		for item in self.view.scene().items(rect):
+			try:
+				box = item.sceneBoundingRect()
+				if not item.isVisible() or not box.contains(rect.adjusted(1, 1, -1, -1)):
+					continue
+				if best is None or box.width() * box.height() < best[0]:
+					best = (box.width() * box.height(), item)
+			except RuntimeError:
+				continue
+		if best is None:
+			counts[('?', '', tuple(round(v) for v in rect.getRect()))] += 1
+			return
+		item = best[1]
+		name = str(getattr(item, 'key', '') or getattr(item, 'name', '') or getattr(item, 'text', '') or '')[:30]
+		chain, up = [], item
+		while up is not None and len(chain) < 3:
+			chain.append(type(up).__name__)
+			up = up.parentItem()
+		counts[('/'.join(chain), name, tuple(round(v) for v in item.sceneBoundingRect().getRect()))] += 1
 
 	def _insideFaces(self, rect) -> bool:
 		"""True when everything that changed in ``rect`` belongs to a captured card: a card that slides, or whose content animates,
@@ -1441,6 +1472,8 @@ class QuickBoard(QuickGlassLayer):
 						entry['rev'] += 1
 						self.layerProvider.images[str(key)] = pixmap.toImage()
 						self.totals['layer_renders'] = self.totals.get('layer_renders', 0) + 1
+						kind = f'layer:{type(item).__name__}'
+						self.totals[kind] = self.totals.get(kind, 0) + 1
 					else:
 						entry['dirty'] = False
 				local = entry.get('local')
