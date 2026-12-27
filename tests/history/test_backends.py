@@ -191,10 +191,28 @@ def test_a_row_that_cannot_be_encoded_does_not_block_the_rows_behind_it():
 					raise TypeError('keys must be str')
 			self.sent.extend(s.key for s in batch)
 
+		def read(self, *args, **kwargs):
+			return []
+
+		def extent(self, *args, **kwargs):
+			return None
+
+		def latest(self, *args, **kwargs):
+			return None
+
+		def prune(self, *args, **kwargs):
+			pass
+
+	def drain():
+		# `flush` returns at once until the first send has prepared the backend, so wait for the queue itself
+		end = time.monotonic() + 5
+		while (b._queue or b._inflight) and time.monotonic() < end:
+			time.sleep(0.01)
+
 	b = Bad('http://x')
 	b.write([Sample('P', 'log', 'bad', time.time(), 1.0)])
-	b.flush(2)
+	drain()
 	b.write([Sample('P', 'log', 'good', time.time(), 1.0)])
-	b.flush(2)
+	drain()
 	assert 'good' in b.sent and len(b._queue) == 0 and 'bad' not in b.sent
 	b.close()
