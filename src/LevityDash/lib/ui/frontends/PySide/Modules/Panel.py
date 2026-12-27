@@ -4,6 +4,7 @@ import contextlib
 import re
 from abc import abstractmethod
 from collections import defaultdict
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from functools import cached_property, partial, reduce, lru_cache
 from numbers import Number
@@ -49,7 +50,7 @@ from LevityDash.lib.ui.Geometry import (
 )
 from LevityDash.lib.utils.shared import (
 	_Panel, boolFilter, clearCacheAttr, connectSignal, defer, disconnectSignal, getItemsWithType, hasState, Numeric,
-	SimilarValue, block_pools, now
+	SimilarValue, block_pools, callOnMainThread, now
 )
 from unitcorn import Length
 from .Handles import Handle, HandleGroup
@@ -196,6 +197,12 @@ def _glassFaces() -> _GlassFaces:
 	return _glassFacesWorker
 
 
+@lru_cache(maxsize=None)
+def _cardPictures() -> ThreadPoolExecutor:
+	"""One worker for the ceramic cards' shadows and faces, started when the first one is wanted."""
+	return ThreadPoolExecutor(1, thread_name_prefix='card-pictures')
+
+
 class Border(QGraphicsPathItem, Stateful, tag=...):
 	_offset: Size.Height = Size.Height(0, absolute=True)
 
@@ -318,6 +325,8 @@ class Border(QGraphicsPathItem, Stateful, tag=...):
 
 	def paint(self, painter, option, widget=None):
 		raised, sunken = self._raised(), self._sunken()
+		# A paint for a window has a widget: its ceramic pictures are made on a worker. A render to a file waits for them.
+		self._onScreen = widget is not None
 		if raised and not sunken:
 			self._paintShadow(painter)
 		if self._glassed():
@@ -401,6 +410,43 @@ class Border(QGraphicsPathItem, Stateful, tag=...):
 		painter.drawImage(cache[2].translated(rect.topLeft()), cache[1])
 		painter.restore()
 
+	def _ceramicPicture(self, slot: str, key: tuple, build: Callable[[], tuple]) -> 'tuple | None':
+		"""The picture cached in `slot` for `key`, `(key, image, ...)`. When it has to be made and the paint is for a window,
+		`build` runs on a worker and the old picture (None at first) is drawn until the new one lands; so a card's first show
+		and a step of the lamp do not hold the window. A render to a file makes it at once."""
+		cache = getattr(self, slot, None)
+		if cache is not None and cache[0] == key:
+			return cache
+		wanted = self.__dict__.setdefault('_wanted', {})
+		if not getattr(self, '_onScreen', False):
+			wanted.pop(slot, None)
+			picture = build()
+			setattr(self, slot, picture)
+			if cache is not None:
+				QTimer.singleShot(0, lambda: isValid(self) and self.update())   # this repaint may cover only part of the card: show it whole
+			return picture
+		if wanted.get(slot) != key:
+			wanted[slot] = key
+			_cardPictures().submit(self._makePicture, slot, key, build)
+		return cache
+
+	def _makePicture(self, slot: str, key: tuple, build: Callable[[], tuple]) -> None:
+		"""On the worker: images only, no scene reads."""
+		if self._wanted.get(slot) != key:
+			return    # a newer one was asked for while this waited
+		try:
+			picture = build()
+		except Exception:  # noqa: BLE001 - the card is drawn without it
+			log.exception('A card picture could not be made')
+			return
+		callOnMainThread(partial(self._landPicture, slot, key, picture))
+
+	def _landPicture(self, slot: str, key: tuple, picture: tuple) -> None:
+		if isValid(self) and self._wanted.get(slot) == key:
+			del self._wanted[slot]
+			setattr(self, slot, picture)
+			self.update()
+
 	def _paintCeramicShadow(self, painter, style) -> None:
 		from LevityDash.lib.ui import raised as raisedFaces
 		rect = self.path().boundingRect()
@@ -408,13 +454,10 @@ class Border(QGraphicsPathItem, Stateful, tag=...):
 		others = self._neighbours(rect)
 		shade, shine = self._themeColour(style.shade), self._themeColour(style.shine)
 		key = (rect.width(), rect.height(), scale, unit, style, shade.rgba(), shine.rgba(), self.radius_px(rect), self.corners, lamp, tuple(at for at, _ in others))
-		cache = getattr(self, '_shadow', None)
-		if cache is None or cache[0] != key:
-			image, bounds = raisedFaces.ceramicShadow(rect.width(), rect.height(), self.radius_px(rect), style, shade, shine, unit, scale, self.corners, lamp,
-			                                          [shape for _, shape in others])
-			if cache is not None:
-				QTimer.singleShot(0, lambda: isValid(self) and self.update())
-			cache = self._shadow = (key, image, bounds)
+		build = partial(raisedFaces.ceramicShadow, rect.width(), rect.height(), self.radius_px(rect), style, shade, shine, unit, scale, self.corners, lamp,
+		                [shape for _, shape in others])
+		if (cache := self._ceramicPicture('_shadow', key, lambda: (key, *build()))) is None:
+			return
 		painter.save()
 		painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
 		painter.drawImage(cache[2].translated(rect.topLeft()), cache[1])
@@ -425,9 +468,9 @@ class Border(QGraphicsPathItem, Stateful, tag=...):
 		scale, unit, lamp = self._paintScale(painter), self._boardUnit(), self._lampKey()
 		a, b = self._themeColour(first), self._themeColour(second)
 		key = (rect.width(), rect.height(), scale, unit, style, a.rgba(), b.rgba(), self.radius_px(rect), self.corners, lamp)
-		cache = getattr(self, '_faceShade', None)
-		if cache is None or cache[0] != key:
-			cache = self._faceShade = (key, build(rect.width(), rect.height(), self.radius_px(rect), style, a, b, unit, scale, self.corners, lamp))
+		face = partial(build, rect.width(), rect.height(), self.radius_px(rect), style, a, b, unit, scale, self.corners, lamp)
+		if (cache := self._ceramicPicture('_faceShade', key, lambda: (key, face()))) is None:
+			return
 		painter.save()
 		painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
 		painter.drawImage(rect, cache[1])

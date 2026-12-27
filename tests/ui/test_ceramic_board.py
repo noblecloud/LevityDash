@@ -164,3 +164,29 @@ def test_grid_lines_can_be_solid(central, dashboard):
 		assert {pen.style() for pen in markers.pens.values()} == {Qt.PenStyle.SolidLine}
 		with pytest.raises(ValueError):
 			markers.lineStyle = 'wavy'
+
+
+def test_a_paint_for_a_window_makes_the_picture_on_a_worker_and_keeps_the_old_one(dashboard, card, monkeypatch):
+	card.state = {'border': dict(RAISED)}
+	pump(dashboard.app, 0.2)
+	edge = card.borderProp
+
+	def show():
+		image = QImage(edge.boundingRect().size().toSize(), QImage.Format.Format_ARGB32_Premultiplied)
+		image.fill(0)
+		painter = QPainter(image)
+		painter.translate(-edge.boundingRect().topLeft())
+		edge.paint(painter, QStyleOptionGraphicsItem(), dashboard.view.viewport())
+		painter.end()
+
+	edge._shadow = None
+	show()
+	assert edge._shadow is None                       # asked for, not made on the window's thread
+	pump(dashboard.app, 1.0)
+	first = edge._shadow
+	assert first is not None
+	monkeypatch.setattr('LevityDash.lib.ui.raised.lampKey', lambda light=None, facing=None: (100.0, 1.2, 1.0))
+	show()
+	assert edge._shadow is first                      # the old picture until the new one lands
+	pump(dashboard.app, 1.0)
+	assert edge._shadow is not first and edge._shadow[0] != first[0]
