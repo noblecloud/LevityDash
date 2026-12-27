@@ -633,10 +633,34 @@ class QuickBoard(QuickGlassLayer):
 
 	def _noFrame(self) -> None:
 		if self._frames == 0 and not self.fellBack:
-			self.fallBack(f'no frame in {self.FIRST_FRAME_S:g} s')
+			self._logWindows('no frame on screen')
+			self.fallBack(f'no frame drawn while exposed in {self.FIRST_FRAME_S:g} s')
+
+	def _nudge(self) -> None:
+		"""A few seconds in with nothing on screen: show, raise and activate the Quick window once more, and say what the windows look like."""
+		if self._frames == 0 and not self.fellBack:
+			self._logWindows('nothing on screen yet, showing the Quick window again')
+			self.quick.show()
+			if not self._noFront():
+				self.quick.raise_()
+				self.quick.requestActivate()
+
+	def _logWindows(self, why: str) -> None:
+		import logging
+		try:
+			from PySide6.QtGui import QGuiApplication
+			rows = ' ; '.join(f'{type(w).__name__} {w.width()}x{w.height()}+{w.x()}+{w.y()} visible {w.isVisible()} exposed {w.isExposed()} vis {w.visibility().name}' for w in QGuiApplication.allWindows())
+			logging.getLogger('LevityDash').warning(f'quick board: {why}: main window visible {self.window.isVisible()}, quick visible {self.quick.isVisible()} exposed {self.quick.isExposed()} active {self.quick.isActive()} | {rows}')
+		except Exception:  # noqa: BLE001
+			pass
 
 	def _frameSwapped(self) -> None:
+		if not self.quick.isExposed():
+			return   # drawn, but not on a screen (a window macOS never ordered in, or one behind another Space): that is not a frame anyone sees
 		self._frames += 1
+		if self._frames == 1:
+			import logging
+			logging.getLogger('LevityDash').warning(f'quick board: first frame on screen {time.monotonic() - self._boundAt:.1f} s after the window was shown')
 		if self._frames <= 5:
 			_Log.write(f'frame swapped #{self._frames}')
 
@@ -756,6 +780,11 @@ class QuickBoard(QuickGlassLayer):
 		self.quick.installEventFilter(self._contextFilter)
 		self.quick.activeChanged.connect(self._followActive)
 		self.quick.show()
+		self._boundAt = time.monotonic()
+		if not self._noFront():
+			self.quick.raise_()
+			self.quick.requestActivate()   # the board's own window is hidden, so nothing else makes this app the active one
+		QTimer.singleShot(8000, self._nudge)
 		self._followActive()
 		# never a native window: if anything shows it (macOS kept one on screen over the Quick window in a lev run, hidden as far as
 		# Qt knew), it is laid out and painted off screen

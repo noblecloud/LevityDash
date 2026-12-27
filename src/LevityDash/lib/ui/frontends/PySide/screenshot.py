@@ -131,7 +131,7 @@ class _Grabber(QObject):
 				future.set_exception(RuntimeError(error or 'no picture'))
 				return
 			image = image.convertToFormat(QImage.Format.Format_RGB32)
-			left = scale * (quick.width() * quick.devicePixelRatio()) / max(1, image.width())   # whatever size the grab running at the time had
+			left = scale * (quick.quick.width() * quick.quick.devicePixelRatio()) / max(1, image.width())   # whatever size the grab running at the time had
 			if mode != 'window':   # the scene's own size times the scale (a whole-dashboard picture)
 				rect = self.window.view.scene().sceneRect()
 				image = image.scaled((rect.size() * scale).toSize(), Qt.AspectRatioMode.IgnoreAspectRatio, Qt.TransformationMode.SmoothTransformation)

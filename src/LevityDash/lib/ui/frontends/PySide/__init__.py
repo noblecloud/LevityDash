@@ -132,6 +132,11 @@ class LevityDashApp(QApplication):
 	def _bringForward(self):
 		"""Un-minimise, raise and activate the window: what `focus` does."""
 		window = self.main_window
+		board = getattr(window, 'quickBoard', None)
+		if board is not None and not board.fellBack:
+			board.quick.raise_()   # the Quick window is the one on screen; the board's own window is hidden
+			board.quick.requestActivate()
+			return
 		if window.isMinimized():
 			window.showNormal()
 		window.raise_()
