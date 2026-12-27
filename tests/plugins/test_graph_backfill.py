@@ -73,6 +73,21 @@ def _write_log(plugin, hours_ago):
 	return written
 
 
+def _readingsNear(series, entry) -> list:
+	"""The points that draw `entry`'s reading: those within the log period of it, without the forecast's own.
+
+	A series holds the hourly forecast's past hours too, so within 5 minutes of the top of an hour there is a
+	forecast point next to the reading. That is another value, not a second copy. A reading taken exactly on the
+	hour shares the forecast's slot, so a point at its own time counts whatever its kind.
+	"""
+	observed = entry[KEY].timestamp
+	return [
+		item.timestamp for item in series.list
+		if abs((item.timestamp - _time(entry)).total_seconds()) <= 301
+		and ('Hourly' not in type(item).__name__ or item.timestamp == observed)
+	]
+
+
 def test_a_restarted_series_gets_the_stored_window_back(db, monkeypatch, caplog):
 	name = _name()
 	plugin = _plugin(monkeypatch, name)
@@ -114,12 +129,11 @@ def test_live_data_appends_without_duplicating_the_stored_points(db, monkeypatch
 	again.log.update(again.realtime.archived)  # logValues schedules the log update on a worker; do it here
 	container.timeseries.update()
 	series = container.timeseries
-	times = [item.timestamp for item in series.list]
 
 	# The live reading is one point, not two: the log entry and the realtime value it was archived from have the same
 	# time, and the series keys on it.
-	log_time = _time(next(iter(again.log.timeseries.values())))
-	assert sum(abs((t - log_time).total_seconds()) <= 301 for t in times) == 1, 'the live reading is duplicated'
+	entry = next(iter(again.log.timeseries.values()))
+	assert len(_readingsNear(series, entry)) == 1, 'the live reading is duplicated'
 	assert len(series) >= before, 'a backfilled point was lost when the live data arrived'
 
 
@@ -138,7 +152,7 @@ def test_a_restored_log_and_the_stored_points_are_drawn_once(db, monkeypatch):
 	entries = list(again.log.timeseries.values())
 	assert entries
 	for entry in entries:
-		near = [t for t in (item.timestamp for item in series.list) if abs((t - _time(entry)).total_seconds()) <= 301]
+		near = _readingsNear(series, entry)
 		assert len(near) == 1, f'the restored reading of {_time(entry)} is drawn {len(near)} times'
 
 
