@@ -46,12 +46,13 @@ def test_a_mapped_key_on_a_board(dashboard, nas):
 	try:
 		plugin.start()
 		item = next(c for c in sandbox.childPanels if isinstance(c, Realtime))
-		dashboard.wait_until(lambda: item.display.valueTextBox.textBox.text.startswith('41'), timeout=10, message='the reading shows')
+		shown = lambda: item.display.valueTextBox.textBox.text or ''  # None until the first reading
+		dashboard.wait_until(lambda: shown().startswith('41'), timeout=10, message='the reading shows')
 		assert plugin['nas.disk.power'].title == 'Disk power'
 		answer['disks'][0]['watts'] = 1200
-		dashboard.wait_until(lambda: '1' in item.display.valueTextBox.textBox.text and '41' not in item.display.valueTextBox.textBox.text, timeout=10, message='the next one too')
+		dashboard.wait_until(lambda: '1' in shown() and '41' not in shown(), timeout=10, message='the next one too')
 		answer['disks'].clear()
-		dashboard.wait_until(lambda: item.display.valueTextBox.textBox.text == '-', timeout=10, message='it empties')
+		dashboard.wait_until(lambda: shown() == '-', timeout=10, message='it empties')
 	finally:
 		plugin.stop()
 		dashboard.wait_until(lambda: not plugin.running)
