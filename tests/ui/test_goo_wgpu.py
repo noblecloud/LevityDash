@@ -1,7 +1,11 @@
 import os
 os.environ['LEVITY_GOO_GPU_BACKEND']='wgpu'
+import importlib.util
 import numpy as np, pytest, time
 from LevityDash.lib.ui.frontends.PySide import googpu
+
+#: wgpu is optional (not a declared dependency). Without it there is nothing to compare with the CPU.
+needsWgpu = pytest.mark.skipif(importlib.util.find_spec('wgpu') is None, reason='wgpu is not installed (pip install "wgpu==0.25.0")')
 
 def _pixels(pixmap):
 	image = pixmap.toImage()
@@ -14,6 +18,7 @@ def _gpu_off_afterwards():
 	googpu.enable(False)
 
 
+@needsWgpu
 @pytest.mark.parametrize('effects', [
 	[{'style': 'goo', 'spread': 0.03, 'round': 0.05}],
 	[{'style': 'goo', 'spread': 0.012, 'gloss': 0.5}, {'style': 'bevel', 'depth': 0.04}],
@@ -70,6 +75,7 @@ def _pixels_q(pixmap):
 	return _pixels(pixmap)
 
 
+@needsWgpu
 def test_melt_frames_on_the_gpu_match_the_cpu(dashboard):
 	"""A change animation's shapes (field + finish) and its lit frames come from the GPU and look like the CPU's."""
 	from PySide6.QtGui import QTransform
