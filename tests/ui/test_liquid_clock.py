@@ -111,7 +111,18 @@ def test_resize_draws_again_at_the_new_size(dashboard, made):
 	item = made()
 	item.setRect(QRectF(0, 0, 612, 204))
 	assert liquidclock.wait(dashboard.app)
-	assert item._image.width() == round(408 * item._look.scale) and item._look.scale > 1.2
+	# the mockup's 408 x 136 box is fitted to the item; the canvas is wider by the shadow's room on both sides
+	assert item._look.scale == pytest.approx(1.5, abs=.01)
+	assert item._image.width() == round(ferrofluid.VW * item._look.scale)
+	assert item.boundingRect().contains(QRectF(*item._canvasSize()))
+
+
+def test_the_light_is_the_cards_lamp_kept_above_the_horizontal(made, monkeypatch):
+	item = made(light='sun')
+	for angle, screen in ((235 - 180, 240), (90, 270), (170, 320), (0, 220)):
+		monkeypatch.setattr(liquidclock.raised, 'currentLamp', lambda angle=angle: (angle, 1.0, 1.0))
+		azimuth, _ = item._lighting()
+		assert liquidclock.LIGHT_LEAST - 5 <= azimuth <= liquidclock.LIGHT_MOST + 5, (angle, screen, azimuth)
 
 
 def test_settings_save_and_load(made):

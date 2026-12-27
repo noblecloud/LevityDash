@@ -118,7 +118,6 @@ def test_the_template_builds_with_no_error_tiles(central, dashboard, override):
 
 
 def test_every_card_of_the_template_saves_its_look(central, dashboard):
-	"""Only the borders: a whole-board save stops at any `clock` (`Clock.progress`), with or without this theme."""
 	central._load(TEMPLATE, interactive=False)
 	pump(dashboard.app, 1.0)
 	borders = [item.borderProp for item in dashboard.scene.items() if isinstance(item, Panel) and getattr(item, '_border', None) is not None]
@@ -131,6 +130,37 @@ def test_every_card_of_the_template_saves_its_look(central, dashboard):
 		assert raised.decodeSunken(saved.get('sunken')) == border.sunken
 
 
+@pytest.mark.parametrize('name', ['Ceramic', 'Household'])
+def test_a_whole_board_saves_and_loads_again(central, dashboard, tmp_path, name):
+	"""Picking a theme in the menu saves the board: every item, clocks included, has to dump and load back."""
+	central._load(TEMPLATE.with_name(f'{name}.levity'), interactive=False)
+	pump(dashboard.app, 1.0)
+	first = yaml.dump(central.state, Dumper=StatefulDumper)
+	saved = tmp_path / f'{name}.levity'
+	saved.write_text(first)
+	for child in list(central.childPanels):
+		child.delete()
+	central.clear()
+	central._load(saved, interactive=False)
+	pump(dashboard.app, 1.0)
+	assert central._errorTiles() == 0
+	assert yaml.safe_load(yaml.dump(central.state, Dumper=StatefulDumper)).keys() == yaml.safe_load(first).keys()
+	assert first.count('type: liquid-clock') == (1 if name == 'Ceramic' else 0)
+
+
 def test_the_template_keeps_the_clock_by_its_name():
 	assert 'name: clock-face' in TEMPLATE.read_text()
 	assert yaml.safe_load(TEMPLATE.read_text())['night']['theme'] == 'ceramic-night'
+
+
+def test_grid_lines_can_be_solid(central, dashboard):
+	from LevityDash.lib.ui.frontends.PySide.Modules.Displays.Graph import TimeMarkers
+	central._load(TEMPLATE, interactive=False)
+	pump(dashboard.app, 1.0)
+	lines = [item for item in dashboard.scene.items() if isinstance(item, TimeMarkers) and item.lineStyle == 'solid']
+	assert lines
+	for markers in lines:
+		assert markers.pen().style() == Qt.PenStyle.NoPen      # no frame round the plot
+		assert {pen.style() for pen in markers.pens.values()} == {Qt.PenStyle.SolidLine}
+		with pytest.raises(ValueError):
+			markers.lineStyle = 'wavy'

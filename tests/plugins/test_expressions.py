@@ -636,3 +636,10 @@ def test_sofar_stops_at_now_where_today_runs_on_into_the_forecast():
 
 def _rain_day(mm):
 	return hourly(*[wu.Precipitation.Hourly(Millimeter(mm)) for _ in range(24)])
+
+
+def test_a_bare_number_compares_with_a_reading_that_has_no_unit():
+	index = 'environment.airQuality.index'
+	resolver = FakeResolver(current={index: wu.Measurement(39)})
+	assert Expression.parse(f'{index} <= 50').evaluate(resolver, NOW) is True
+	assert Expression.parse(f'{index} > 100').evaluate(resolver, NOW) is False
