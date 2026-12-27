@@ -13,7 +13,7 @@ updated: "2026-12-27T15:00:00Z"
 
 # Generic JSON/REST plugin: any endpoint becomes keys
 
-Written 12-27 by the project thread "Find new plugin sources for LevityDash". Neal's brief: LevityDash is not a weather dashboard. Start with the standard dashboard offerings. Plugins are DATA SOURCES for now; a plugin may optionally ship unthemed base cards or a whole dash, but the built-in examples should cover most cases. Anyone can write a plugin by dropping it in the plugins folder; a registry comes later. Things that add features rather than data would be "extensions" (name tentative; out of scope here).
+Written 12-27 by the project thread "Find new plugin sources for LevityDash". Neal's brief: LevityDash is not a weather dashboard. Start with the standard dashboard offerings. Plugins are DATA SOURCES for now; a plugin may optionally ship unthemed base cards or a whole dash, but the built-in examples should cover most cases. Anyone can write a plugin by dropping it in the plugins folder; a registry comes later. Things that add features rather than data are extensions (names in `PLUGIN-CONVENTIONS.md`; out of scope here). Neal approved the names and said go on 12-27, after 41 and 28.
 
 ## Why
 One config-driven plugin that turns any JSON endpoint into keys covers hundreds of services nobody will write a plugin for (a NAS, a router, a status page, a weather station with an odd API, a private service). It is also the first real test of tasks 41 and 28: build it next after them, and if it needs a workaround, fix the base class instead.

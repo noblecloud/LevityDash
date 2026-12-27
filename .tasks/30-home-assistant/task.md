@@ -13,7 +13,7 @@ updated: "2026-12-27T15:00:00Z"
 
 # Home Assistant plugin (WebSocket, long-lived token)
 
-Written 12-27 by the project thread "Find new plugin sources for LevityDash". Neal's brief: LevityDash is not a weather dashboard. Start with the standard dashboard offerings. Plugins are DATA SOURCES for now; a plugin may optionally ship unthemed base cards or a whole dash, but the built-in examples should cover most cases. Anyone can write a plugin by dropping it in the plugins folder; a registry comes later. Things that add features rather than data would be "extensions" (name tentative; out of scope here).
+Written 12-27 by the project thread "Find new plugin sources for LevityDash". Neal's brief: LevityDash is not a weather dashboard. Start with the standard dashboard offerings. Plugins are DATA SOURCES for now; a plugin may optionally ship unthemed base cards or a whole dash, but the built-in examples should cover most cases. Anyone can write a plugin by dropping it in the plugins folder; a registry comes later. Things that add features rather than data are extensions (names in `PLUGIN-CONVENTIONS.md`; out of scope here).
 
 ## Why
 Neal wants Home Assistant support eventually (project memory 11-28, skipped then). It exposes every smart device a house has as entities with a uniform shape, so one plugin brings lights, climate, energy, presence and plants into LevityDash.

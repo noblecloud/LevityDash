@@ -13,7 +13,7 @@ updated: "2026-12-27T15:00:00Z"
 
 # One small plugin base class, and two value bugs
 
-Written 12-27 by the thread "Rethink how LevityDash handles plugins". **A recommendation until Neal says go.** Do this before 28 and every source task.
+Written 12-27 by the thread "Rethink how LevityDash handles plugins". **Neal approved the names and said go on 12-27.** Do this before 28 and every source task.
 
 Keep the data side as it is: schema and units, dispatcher and source ranking, history, watchdog, wire protocol. This task only changes what a plugin author has to write, and fixes two bugs.
 

@@ -49,12 +49,14 @@ A **key** is the address of one reading: `domain.category.measure`, with `#devic
 
 What publishes keys today: OpenMeteo, PirateWeather, WeatherFlow, OpenWeatherMap, Govee (Bluetooth rooms), Astronomy (sun and moon), Aircraft (nearby planes), Host (computer vitals and top processes, off until enabled). You do not need a plugin to design: a **scenario** publishes whatever keys you list.
 
-**What a plugin is today: a data source, nothing more.** It publishes keys (and their units, history and refresh) and may have a `<Plugin>.toml` of settings. It does not bring cards, icons, themes or dashboards, and a design should not assume one does. What exists, checked in the code on `dev`:
+**The names.** An **add-on** is anything you install. A **plugin** talks to something and brings data in. An **extension** gives LevityDash a new ability: items, effects, or displays (new places to show a board, such as an e-paper tag). A **pack** is themes, dashboards, presets and icons with no code. An add-on is named for its main job and can carry the others. Extensions are a name with nothing built behind it yet.
+
+**What a plugin does today: bring data in.** It publishes keys (and their units, history and refresh) and may have a `<Plugin>.toml` of settings. It does not bring cards, icons, themes or dashboards, and a design should not assume one does. What exists, checked in the code on `dev`:
 
 - **Writing one**: extend a base class (REST, socket, BLE) with a URL, parameters and a schema ([plugins](plugins.md)). The docs say a plugin file can be dropped in the config folder's `plugins` directory, but the loader (`lib/plugins/__init__.py`, `allPlugins` and `_loadPluginModule`) only scans and imports `lib/plugins/builtin/`; the config folder holds the plugins' `.toml` settings. Until that changes, a new data source is a file in `builtin/` of the checkout, and a design can run on a scenario regardless.
 - **Presets and themes are found by search path**: `<config>/presets/` and `<config>/themes/` are searched before the shipped ones, and `presets.add_search_path` and `theme.add_search_path` let code add more folders. Nothing calls them for plugins yet, so "this plugin ships its own widgets" is an idea, not a feature. A widget meant to work with a data source today is a preset in `resources/presets/` that takes the key as a prop (the `widget-*` presets are examples).
 - **Dashboards that ship** are templates in `resources/example-config/templates/dashboards/`, copied to the config folder when it is first created.
-- No registry or catalog of plugins exists, and "extension" is not a code concept yet; do not write either into a board or a doc as if it were.
+- No registry of add-ons exists, and no extension can be loaded yet; do not write either into a board or a doc as if it could.
 
 ### Write your own scenario
 
