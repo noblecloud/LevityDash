@@ -36,3 +36,16 @@ Apple Health adapter working through the webhook with a recorded sample payload 
 
 ## Conventions
 Follow `.tasks/PLUGIN-CONVENTIONS.md`.
+
+## Medication reminders (Neal 12-27)
+Goal: a reminder card that disappears when the dose is marked done in the person's normal tracker, with no extra interaction on the display or phone.
+
+What exists (12-27 web check; verify):
+- **Apple Health Medications** (built into iOS Health and the Watch Medications app) is the best fit: the user already logs doses there. Health Auto Export's App Store listing says it can export Medications data, so a logged dose can ride the same REST push as route 1. Not confirmed: which fields it outputs (taken/skipped/scheduled time, medication name) and whether that works on the newest iOS. Test with a real export before designing around it. Apple's HealthKit Medications API (WWDC25) is what such apps read.
+- Third-party trackers (On Dose, Cadence, Remindose, Pill Reminder) offer CSV/PDF export or Apple Health sync, but none showed a webhook or REST API for dose events. Medisafe syncs to HealthKit and has a community Home Assistant integration (`ha-medisafe`, sensors for upcoming/taken/skipped/missed doses and pills left) that has not been updated since Feb 2023, so it may be broken. Prefer anything that writes to Apple Health, since one route then covers all of them.
+
+Design:
+- LevityDash needs to know when a dose is DUE, which an export of past logs does not say. Two ways: (a) read the schedule and the dose log from the export if it contains them; (b) the user lists dose windows in config (`morning 08:00 +/- 2h`), and a logged dose inside the window clears it. (b) works with any tracker and is the fallback.
+- Keys: `meds.due.count`, `meds.due.N.label`, `meds.due.N.since`, `meds.nextDose.time`, `meds.takenToday.count`, `meds.missed.count`. Clear a slot the moment a matching dose log arrives; expire stale ones.
+- Privacy: show a generic label ("Morning meds") by default, never a drug name, unless the user opts in. Medication data stays out of logs and the TSDB raw store. Hidden by the board-level privacy toggle.
+- Latency caveat: Health Auto Export only syncs when the phone is unlocked, so "marked done" can lag. Say this in the docs and show a "last synced" age.
