@@ -42,7 +42,7 @@ from LevityDash.lib.plugins.utils import ChannelSignal, Request, GuardedRequest,
 from LevityDash.lib.utils import (
 	clearCacheAttr, closest, connectSignal, DateKey, isa, LOCAL_TIMEZONE, mostCommonClass, mostFrequentValue,
 	NoValue, now,
-	Now, NowOffset, Period, Pool, roundToPeriod, thread_safe, toLiteral, UTC, Worker, run_in_thread
+	Now, NowOffset, Period, Pool, roundToPeriod, singleShotSafe, thread_safe, toLiteral, UTC, Worker, run_in_thread
 )
 
 if TYPE_CHECKING:
@@ -3033,11 +3033,12 @@ class Container:
 			except Exception as e:
 				log.error(f'⚠️Failed to call callback for {request.requester}: {e}')
 
-		response_worker = threadPool.prepare_worker(request.callback)
 		# `backfill` reads the stored history for the window before the first live reading and then updates the
 		# series, so the first paint after a restart already has the past in it.
+		# The callback builds and measures scene items, so it goes to the GUI thread. Run on a worker it crashed the
+		# display at start: a realtime label on a forecast-only source gets here too, not only graphs.
 		action_worker = threadPool.run_threaded_process(
-			self.backfill, on_finish=response_worker.start, direct=True
+			self.backfill, on_finish=lambda: singleShotSafe(1, request.callback), direct=True
 		)
 
 		# worker = threadPool.run_threaded_process(
