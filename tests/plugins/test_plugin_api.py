@@ -393,3 +393,12 @@ def test_a_scenario_keeps_its_own_keys(monkeypatch):
 	plugin = Shadow()
 	plugin.publish({mine: 1, NOW: 2})
 	assert CategoryItem(mine) not in plugin.realtime and float(value(plugin, NOW)) == 2
+
+
+def test_a_plugin_says_how_many_keys_it_has_published(toy):
+	"""The Plugins menu shows this count. The `keys` mapping of a class must not hide the method it comes from."""
+	from LevityDash.lib.wire.messages import plugin_key_count
+	assert plugin_key_count(toy) == len(toy.keys())
+	before = plugin_key_count(toy)
+	toy.publish({NOW: 41, 'toy.status': 'on'})
+	assert plugin_key_count(toy) >= before + 2

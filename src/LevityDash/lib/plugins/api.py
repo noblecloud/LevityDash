@@ -279,7 +279,8 @@ class SourcePlugin(LifecyclePlugin, prototype=True):
 
 	#: `{key: Key(unit, title)}`, or `Points(title)` for places on a map. Keys that are only known once the plugin talks to
 	#: its source go through `declare`.
-	keys: ClassVar[Mapping[str, Key | Points]] = {}
+	#: No value here: it would hide the method `Plugin.keys`, which `__init_subclass__` keeps clear.
+	keys: ClassVar[Mapping[str, Key | Points]]
 	_keys: ClassVar[Mapping[str, Key]] = {}
 	_pointKeys: ClassVar[Mapping[str, Points]] = {}
 	#: `{name: default}`: the plugin's settings. They make its config file and are read with `setting`.
