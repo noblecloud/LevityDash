@@ -589,17 +589,19 @@ class TextEffectLayer:
 
 	# -- what the light is --
 
-	def _light(self) -> lightlib.Light:
-		fixed = lightlib.parse(self.effect.light) if self.effect.light is not None else None
+	def _light(self, effect: Optional[TextEffect] = None) -> lightlib.Light:
+		effect = effect or self.effect   # (never swap `self.effect` for another: goo worker threads read it while the GUI thread does)
+		fixed = lightlib.parse(effect.light) if effect.light is not None else None
 		if fixed is not None:
 			return fixed
-		if self.effect.style != 'shadow':
+		if effect.style != 'shadow':
 			return lightlib.surface(lightlib.current())   # a lit shape follows the sun too, but never goes flat
 		return lightlib.current()
 
-	def _tint(self) -> tuple[float, float, float]:
+	def _tint(self, effect: Optional[TextEffect] = None) -> tuple[float, float, float]:
 		"""The colour of the light on this effect: the sky's (`lib/light.tint`) when it follows the sun, else white."""
-		if self.effect is None or not self.effect.usesSun:
+		effect = effect or self.effect
+		if effect is None or not effect.usesSun:
 			return (1.0, 1.0, 1.0)
 		return lightlib.tint(lightlib.current())
 
@@ -1090,11 +1092,12 @@ class TextEffectLayer:
 		if mix > 0:
 			self._child(path, QBrush(QColor(255, 255, 255) if tone == 'light' else QColor(0, 0, 0)), None, 0.5, None, min(1.0, mix * effect.strength))
 
-	def _offset(self, light: lightlib.Light, h: float) -> QPointF:
+	def _offset(self, light: lightlib.Light, h: float, effect: Optional[TextEffect] = None) -> QPointF:
 		"""Where a shadow's far layer lies: away from the light, longer as the sun gets lower (`lib/light.reach`)."""
+		effect = effect or self.effect
 		dx, dy = _unit(*self._lean(light))
-		reach = self.effect.depth * h * lightlib.reach(light)
-		if self.effect.style == 'shadow':
+		reach = effect.depth * h * lightlib.reach(light)
+		if effect.style == 'shadow':
 			reach *= shadowstack.REACH
 		return QPointF(dx * reach, dy * reach)
 
@@ -1275,10 +1278,8 @@ class TextEffectLayer:
 		reach = 0.0
 		soft = 0.0
 		if shadow is not None:
-			self.effect, saved = shadow, self.effect
 			shadowLight = self._lightFor(shadow)
-			offset = self._offset(shadowLight, h)
-			self.effect = saved
+			offset = self._offset(shadowLight, h, shadow)
 			soft = shadow.softness * lightlib.soften(shadowLight) * shadowstack.SPREAD
 			reach = max(abs(offset.x()), abs(offset.y())) + soft * h * shadowstack.EXTENT
 		grow = effect.gooReach + (effect.gooMerge + effect.gooRound + effect.erode if effect.model == 'field' else 0.0) + effect.blur
@@ -1477,11 +1478,7 @@ class TextEffectLayer:
 		table = self._gooLitTable(ctx) if paint is None else None
 		cast = None
 		if baked.cast is not None:
-			saved, self.effect = self.effect, ctx.shadow
-			try:
-				offset = self._offset(self._lightFor(ctx.shadow), ctx.h)   # where the sun throws it now
-			finally:
-				self.effect = saved
+			offset = self._offset(self._lightFor(ctx.shadow), ctx.h, ctx.shadow)   # where the sun throws it now
 			sx, sy = round(offset.x() * ctx.scale * ctx.ss), round(offset.y() * ctx.scale * ctx.ss)
 			cast = _stackedCast(baked.cast, sx, sy)
 		blob = baked.blob
@@ -2006,11 +2003,7 @@ class TextEffectLayer:
 	def _gooTint(self, goo: TextEffect) -> tuple[float, float, float]:
 		"""The light's colour on a goo: the sky's when its surface light (the bevel's, or its own) follows the sun."""
 		bevel = self._gooParts(goo)[0]
-		saved, self.effect = self.effect, bevel or goo
-		try:
-			return self._tint()
-		finally:
-			self.effect = saved
+		return self._tint(bevel or goo)
 
 	def _gooSurface(self, rgb, blob, effect: TextEffect, bevel: Optional[TextEffect], px: float, tint=(1.0, 1.0, 1.0)):
 		"""Light the blob as a rounded surface: a height field that rises over `dome` from the edge on a quarter
@@ -2161,11 +2154,7 @@ class TextEffectLayer:
 		return self._light()
 
 	def _lightFor(self, effect: TextEffect) -> lightlib.Light:
-		saved, self.effect = self.effect, effect
-		try:
-			return self._light()
-		finally:
-			self.effect = saved
+		return self._light(effect)
 
 	# -- following the light --
 

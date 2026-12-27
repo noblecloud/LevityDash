@@ -253,8 +253,12 @@ void goo_normal_index(const float *z, int H, int W, int n, uint16_t *index) {
 			grad(z, H, W, y, x, &gx, &gy);
 			float norm = sqrtf(gx * gx + gy * gy + 1.0f);
 			float nx = -gx / norm, ny = -gy / norm;
-			int ix = (int)nearbyintf((clampf(nx, -1, 1) * 0.5f + 0.5f) * (n - 1));
-			int iy = (int)nearbyintf((clampf(ny, -1, 1) * 0.5f + 0.5f) * (n - 1));
+			/* a NaN (an outline that went bad) is the flat normal, never an index past the table */
+			float fx = nx == nx ? clampf(nx, -1, 1) : 0.0f, fy = ny == ny ? clampf(ny, -1, 1) : 0.0f;
+			int ix = (int)nearbyintf((fx * 0.5f + 0.5f) * (n - 1));
+			int iy = (int)nearbyintf((fy * 0.5f + 0.5f) * (n - 1));
+			ix = ix < 0 ? 0 : ix > n - 1 ? n - 1 : ix;
+			iy = iy < 0 ? 0 : iy > n - 1 ? n - 1 : iy;
 			index[(size_t)y * W + x] = (uint16_t)(iy * n + ix);
 		}
 }

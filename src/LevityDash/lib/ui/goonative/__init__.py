@@ -124,11 +124,21 @@ def compose(blob, cast, rgb, table, index, castScale: float, shadowColour, alpha
 	"""`_gooCompose`: (body, ground or None) as premultiplied float RGBA. `rgb` is H*W*3, or `table` rows picked by `index`."""
 	blob = _f32(blob)
 	H, W = blob.shape
+	# the C reads `blob.size` entries of every input and trusts the caller: a short array is a read past its end (a segfault, or worse,
+	# on lev), so every input is checked here and a bad one is an error the caller can see
+	if (cast is not None and np.size(cast) != blob.size) or (rgb is not None and np.size(rgb) != 3 * blob.size) or (rgb is None and table is None):
+		raise ValueError(f'goo compose: inputs do not match the {H}x{W} blob')
+	if table is not None:
+		if index is None or np.size(index) != blob.size or np.asarray(index).dtype != np.uint16:
+			raise ValueError('goo compose: the index must be uint16 and as big as the blob')
+		table = _f32(table)
+		if table.ndim != 2 or table.shape[1] != 3 or int(np.max(index, initial=0)) >= table.shape[0]:
+			raise ValueError('goo compose: the index points past the table')
+		index = np.ascontiguousarray(index)
 	body = np.empty((H, W, 4), np.float32)
 	ground = np.empty((H, W, 4), np.float32) if split and cast is not None else None
 	cast = None if cast is None else _f32(cast)
 	rgb = None if rgb is None else _f32(rgb)
-	table = None if table is None else _f32(table)
 	sc = _f32(shadowColour)
 	ptr = lambda a: None if a is None else a.ctypes.data   # noqa: E731
 	_load().goo_compose(blob.ctypes.data, ptr(cast), ptr(rgb), ptr(table), ptr(index), blob.size, castScale, sc.ctypes.data, alpha,

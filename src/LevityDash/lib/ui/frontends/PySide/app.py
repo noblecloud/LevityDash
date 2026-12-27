@@ -164,6 +164,10 @@ class LevityScene(RendererScene):
 		self.__view = args[0]
 		self.time = time()
 		super(LevityScene, self).__init__(*args, **kwargs)
+		if os.environ.get('LEVITY_SCENE_INDEX', '').lower() in ('none', 'noindex', '0'):
+			# an experiment for the paint-time segfaults (lev, 15 on the normal board, 3 on Quick): Qt's BSP index is only as good as the
+			# bounding rects the items report, and every item here is Python. With no index nothing can be stale; a query walks the items.
+			self.setItemIndexMethod(QGraphicsScene.ItemIndexMethod.NoIndex)
 		self.setSceneRect(QRectF(0, 0, self.__view.width(), self.__view.height()))
 		from LevityDash.lib.ui.frontends.PySide.Modules import CentralPanel
 		self.base = CentralPanel(self)
