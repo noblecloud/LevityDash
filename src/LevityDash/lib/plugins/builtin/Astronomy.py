@@ -19,29 +19,21 @@ The plugin is on by default. Set ``enabled = false`` in
 ``<config dir>/plugins/Astronomy.toml`` to turn it off. A scenario that defines
 either key wins over it, so renders stay repeatable.
 """
-import asyncio
 import math
-import os
 from datetime import datetime, timedelta, timezone
 from typing import Optional, Tuple
 
 import ephem
 
-from LevityDash.lib.config import userConfig
-from LevityDash.lib.log import LevityPluginLog
-from LevityDash.lib.plugins.ble import LifecyclePlugin
-from LevityDash.lib.plugins.builtin.Fixture import buildSchema, ENV_VAR, loadScenario
-from LevityDash.lib.plugins.schema import LevityDatagram
-
-log = LevityPluginLog.getChild('Astronomy')
+from LevityDash.lib.plugins.api import Key, PollingPlugin
 
 ASTRONOMY_KEYS = {
-	'astronomy.sun.hour': dict(unit='int', min=0, max=24, title='Hour of day'),
-	'astronomy.sun.remaining': dict(unit='int', min=0, max=1440, title='Daylight left (minutes)'),
-	'astronomy.sun.elevation': dict(unit='int', min=-90, max=90, title='Sun elevation (degrees)'),
-	'astronomy.sun.progress': dict(unit='int', min=0, max=100, title='Share of daylight passed'),
-	'astronomy.moon.phase': dict(unit='str', title='Moon phase'),
-	'astronomy.moon.lit': dict(unit='%', min=0, max=100, title='Moon lit'),
+	'astronomy.sun.hour': Key('number', 'Hour of day'),
+	'astronomy.sun.remaining': Key('number', 'Daylight left (minutes)'),
+	'astronomy.sun.elevation': Key('number', 'Sun elevation (degrees)'),
+	'astronomy.sun.progress': Key('number', 'Share of daylight passed'),
+	'astronomy.moon.phase': Key('text', 'Moon phase'),
+	'astronomy.moon.lit': Key('%', 'Moon lit'),
 }
 
 
@@ -117,70 +109,28 @@ def moonValues(now: Optional[datetime] = None) -> Tuple[str, float]:
 	return name, lit
 
 
-class Astronomy(LifecyclePlugin, realtime=True, hourly=False, logged=False):
+class Astronomy(PollingPlugin):
 	"""Publishes ``ASTRONOMY_KEYS``. See the module docstring."""
 
-	name = 'Astronomy'
-
-	__defaultConfig__ = """
-	[plugin]
-	enabled = true
-
-	[Astronomy]
+	keys = ASTRONOMY_KEYS
+	settings = {'interval': 30}
+	settingsSection = 'Astronomy'
+	enabledByDefault = True
 	interval = 30
-	"""
+	minInterval = 5
 
-	def __init__(self):
-		self.schema, self._sourceKeys = buildSchema({'keys': {k: dict(v) for k, v in ASTRONOMY_KEYS.items()}}, epoch=True)
-		super().__init__()
-		self._scenarioKeys = set()
-		if os.environ.get(ENV_VAR, '').strip():
-			try:
-				self._scenarioKeys = {key.partition('#')[0] for key in loadScenario(os.environ[ENV_VAR].strip())['keys']}
-			except Exception as e:  # noqa: BLE001 - the Fixture reports a bad scenario
-				log.debug(f'Astronomy: no scenario keys to skip: {e}')
-
-	@property
-	def interval(self) -> float:
-		try:
-			return max(5.0, float(self.config.getOrSet('Astronomy', 'interval', '30', self.config.getfloat)))
-		except Exception:
-			return 30.0
-
-	def publish(self) -> None:
-		hour, remaining = sunValues(float(userConfig.lat), float(userConfig.lon))
+	async def fetch(self) -> dict:
+		lat, lon = self.location
+		hour, remaining = sunValues(lat, lon)
 		phase, lit = moonValues()
-		values = {
+		return {
 			'astronomy.sun.hour': hour,
 			'astronomy.sun.remaining': remaining,
-			'astronomy.sun.elevation': sunElevation(float(userConfig.lat), float(userConfig.lon)),
-			'astronomy.sun.progress': sunProgress(float(userConfig.lat), float(userConfig.lon)),
+			'astronomy.sun.elevation': sunElevation(lat, lon),
+			'astronomy.sun.progress': sunProgress(lat, lon),
 			'astronomy.moon.phase': phase,
 			'astronomy.moon.lit': lit,
 		}
-		realtime = {'time': int(datetime.now().timestamp())}
-		for key, value in values.items():
-			if key not in self._scenarioKeys:
-				realtime[self._sourceKeys[key]] = value
-		datagram = LevityDatagram(realtime, schema=self.schema, dataMap=self.schema.dataMaps['realtime'], static=False)
-		self.realtime.update(datagram)
-
-	async def onStart(self) -> None:
-		self.publish()
-		self._ticker = asyncio.ensure_future(self._tick())
-
-	async def _tick(self) -> None:
-		while True:
-			await asyncio.sleep(self.interval)
-			try:
-				self.publish()
-			except Exception as e:
-				log.error(f'Astronomy: publish failed: {e}')
-
-	async def onStop(self) -> None:
-		ticker = getattr(self, '_ticker', None)
-		if ticker is not None:
-			ticker.cancel()
 
 
 __plugin__ = Astronomy

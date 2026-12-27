@@ -97,6 +97,9 @@ def rainIntensity() -> float:
 			if source is not None:
 				def read(reading):
 					value = getattr(reading, 'value', reading)
+					if value is None:  # the rate is not known any more
+						_rain['value'] = 0.0
+						return
 					try:
 						rate = float(value)
 					except (TypeError, ValueError):

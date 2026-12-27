@@ -2,7 +2,7 @@ import pytest
 
 from LevityDash.lib.plugins.builtin.Aircraft import (
 	AIRCRAFT_KEYS, SLOTS_MAX, Aircraft, bearingDistance, closingSpeed, feedUrl, lookoutRadius, nextInterval,
-	decodePath, encodePath, parseAircraft, pathStraightness, projectPath, retryDelay, slotValues, toXY,
+	decodePath, encodePath, parseAircraft, pathStraightness, projectPath, slotValues, toXY,
 )
 
 HOME = (40.0, -75.0)
@@ -78,17 +78,12 @@ def test_the_default_source_is_adsb_fi():
 
 
 def test_a_capped_feed_waits_for_its_own_reset():
-	class Capped(Exception):
-		headers = {'x-ratelimit-reset': '24631'}
-
-	assert retryDelay(Capped(), 10) == 24631
-	assert retryDelay(Capped(), 30000) == 30000          # never shorter than the interval
-	assert retryDelay(Capped(), 90000) == 86400          # never longer than a day
-	assert retryDelay(ValueError('no headers'), 10) == 10
-
-	class Soon(Exception):
-		headers = {'Retry-After': '2'}
-	assert retryDelay(Soon(), 10) == 10
+	from LevityDash.lib.plugins.web.http import HttpError
+	plugin = Aircraft()
+	assert plugin._retryWait(HttpError('429', 429, {'x-ratelimit-reset': '24631'})) == 24631
+	assert plugin._retryWait(HttpError('429', 429, {'Retry-After': '2'})) == plugin.interval  # never sooner than usual
+	plugin._failures = 5
+	assert plugin._retryWait(ValueError('no headers')) == plugin.interval, 'a feed that is down is asked at the usual pace'
 
 
 def _traffic(distance, bearing, heading, speed):
@@ -254,59 +249,11 @@ def test_a_long_path_is_decimated_but_keeps_both_ends():
 	assert points[0][0] == pytest.approx(1200) and points[-1][1] == pytest.approx(120)
 
 
-def test_a_reset_given_as_an_epoch_time_is_a_wait_not_a_day():
-	import time
-
-	class Epoch(Exception):
-		headers = {'x-ratelimit-reset': str(int(time.time()) + 120)}
-
-	class EpochMs(Exception):
-		headers = {'x-ratelimit-reset': str(int(time.time() * 1000) + 120000)}
-
-	assert 100 <= retryDelay(Epoch(), 10) <= 125
-	assert 100 <= retryDelay(EpochMs(), 10) <= 125
-
-
-def _bare(monkeypatch=None):
-	"""An Aircraft with no schema or dashboard, enough to call ``_fetch`` and ``publishRows``."""
-	plugin = Aircraft.__new__(Aircraft)
-	plugin._pool = None
-	plugin._failed, plugin._failures, plugin._failureLogged = None, 0, 0.0
-	return plugin
-
-
-def test_a_fetch_that_never_answers_is_given_up_on(monkeypatch):
-	import asyncio
-	import threading
-	from LevityDash.lib.plugins.builtin import Aircraft as module
-
-	release = threading.Event()
-	monkeypatch.setattr(module, 'fetch', lambda url, timeout=10.0: release.wait(30))
-	monkeypatch.setattr(module, 'FETCH_TIMEOUT', 0.2)
-	plugin = _bare()
-	try:
-		with pytest.raises(TimeoutError, match='no answer'):
-			asyncio.run(plugin._fetch('http://x'))
-	finally:
-		release.set()
-		plugin._pool.shutdown(wait=False)
-
-
 def test_a_plane_past_radius_but_inside_the_trigger_still_makes_it_active(monkeypatch):
-	from types import SimpleNamespace
-	from LevityDash.lib.plugins.builtin import Aircraft as module
-
 	sent = []
-	monkeypatch.setattr(module, 'LevityDatagram', lambda realtime, **kwargs: realtime)
-	plugin = _bare()
-	plugin._previous, plugin._lastNear, plugin._next, plugin._approaching, plugin._lastGood = 0, None, 5, 0, None
-	plugin._scenarioKeys = set()
-	plugin._sourceKeys = {key: key for key in AIRCRAFT_KEYS}
-	plugin.schema = SimpleNamespace(dataMaps={'realtime': None})
-	monkeypatch.setattr(Aircraft, 'realtime', property(lambda self: SimpleNamespace(update=sent.append)))
-	monkeypatch.setattr(plugin, '_number', lambda name, default: {'trigger_radius': 7.3, 'trigger_altitude': 0, 'hold': 60}.get(name, default), raising=False)
-	monkeypatch.setattr(Aircraft, 'slots', property(lambda self: 20))
-	monkeypatch.setattr(Aircraft, 'interval', property(lambda self: 60.0))
+	plugin = Aircraft()
+	monkeypatch.setattr(plugin, 'publish', sent.append)
+	monkeypatch.setattr(plugin, '_number', lambda name, default: {'trigger_radius': 7.3, 'trigger_altitude': 0, 'hold': 60}.get(name, default))
 
 	outside = {'distance': 6.0, 'altitude': 3000}  # beyond radius 4.2, inside the trigger 7.3
 	plugin.publishRows([], watched=[outside])

@@ -30,6 +30,7 @@ from LevityDash.lib.log import LevityPluginLog
 from LevityDash.lib.plugins.categories import CategoryItem
 from LevityDash.lib.plugins.observation import RealtimeSource, TimeSeriesItem
 from LevityDash.lib.plugins.utils import ChannelSignal, GuardedRequest, Request
+from LevityDash.lib.utils.various import NoValue
 
 # NOTE: messages.py imports ContainerFlags/RemoteContainer from this module -
 # build_ts_request/decode_ts_response are imported lazily inside the methods
@@ -125,7 +126,11 @@ class RemoteObservationValue:
 
 	@property
 	def isValid(self) -> bool:
-		return self._value is not None
+		return self._value is not None and self._value is not NoValue
+
+	@property
+	def isCleared(self) -> bool:
+		return self._value is NoValue
 
 	@property
 	def metadata(self) -> dict:
@@ -703,6 +708,8 @@ class RemoteContainer:
 	@property
 	def value_type(self) -> Type:
 		try:
+			if self._value.value is NoValue:
+				raise ValueError('no reading to take the type from')
 			return type(self._value.value)
 		except Exception:
 			from unitcorn import Measurement

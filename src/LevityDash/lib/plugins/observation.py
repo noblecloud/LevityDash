@@ -37,6 +37,7 @@ from LevityDash.lib.log import LevityPluginLog as log
 from LevityDash.lib.plugins.categories import CategoryDict, CategoryItem, UnitMetaData
 from LevityDash.lib.plugins.errors import InvalidData
 from LevityDash.lib.plugins.schema import LevityDatagram
+from LevityDash.lib.plugins.shapes import shapeOf
 from LevityDash.lib.plugins.utils import ChannelSignal, Request, GuardedRequest, Accumulator, SchemaProperty, unitDict, localizeValue
 from LevityDash.lib.utils import (
 	clearCacheAttr, closest, connectSignal, DateKey, isa, LOCAL_TIMEZONE, mostCommonClass, mostFrequentValue,
@@ -253,6 +254,11 @@ class ObservationValue(TimeAwareValue):
 	@property
 	def isValid(self) -> bool:
 		return self.rawValue is not None
+
+	@property
+	def isCleared(self) -> bool:
+		"""Whether the source said it has no reading now, as opposed to never having had one."""
+		return False
 
 	@property
 	def value(self):
@@ -1048,6 +1054,7 @@ class RecordedObservationValue(ObservationValue):
 
 		self.__history = MiniTimeSeries(start=start, timespan=duration, resolution=resolution or timedelta(seconds=15))
 		self.__lastCollection = datetime.now().astimezone(_timezones.utc)
+		self.__clearedAt: Optional[datetime] = None
 		super().__init__(value, key, source, metadata)
 		flat = self.__history.flatten()
 		if not flat:
@@ -1073,6 +1080,22 @@ class RecordedObservationValue(ObservationValue):
 		return self.__history.last is not None
 
 	@property
+	def isCleared(self) -> bool:
+		return self.__clearedAt is not None
+
+	def clear(self, timestamp: datetime) -> bool:
+		"""Drop the reading: the source has none now. `value` answers `NoValue` until the next one is set.
+
+		Returns False when there was nothing to drop.
+		"""
+		if self.__clearedAt is not None:
+			return False
+		self.__history = MiniTimeSeries(start=Now(), timespan=timedelta(minutes=5), resolution=self.__history.resolution)
+		self.__clearedAt = timestamp
+		self.__value = None
+		return True
+
+	@property
 	def value(self):
 		if not self.isValid:
 			return NoValue
@@ -1095,6 +1118,7 @@ class RecordedObservationValue(ObservationValue):
 		elif not isinstance(value, TimeSeriesItem):
 			value = TimeSeriesItem(value, self.source.timestamp)
 		self.__history.setValue(value)
+		self.__clearedAt = None
 		self.__value = None
 
 	@property
@@ -1111,6 +1135,8 @@ class RecordedObservationValue(ObservationValue):
 
 	@property
 	def timestamp(self):
+		if self.__clearedAt is not None:
+			return self.__clearedAt
 		return self.__history.timestamp
 
 	def archivedFrom(self, from_: datetime = None, to: datetime = None) -> Optional[TimeSeriesItem]:
@@ -1392,27 +1418,49 @@ class ObservationDict(PublishedDict):
 		if self.published:
 			self.accumulator.muted = True
 
-		if self.dataName in data:
-			if isinstance(data, LevityDatagram):
-				data = data.get(self.dataName)
-			else:
-				data = data[self.dataName]
-		if 'data' in data:
-			data = data.pop('data')
-		timestamp = ObservationTimestamp(data, self, extract=True).value
-		for key, item in data.items():
-			key = convertToCategoryItem(key, source=None)
-			if not isinstance(item, TimeAwareValue):
-				item = TimeSeriesItem(item, timestamp)
-			try:
-				self[key] = item
-			except InvalidData as e:
-				log.warning(f'Skipping unmapped key {key!r} for {self}: {e}')
+		try:
+			if self.dataName in data:
+				if isinstance(data, LevityDatagram):
+					data = data.get(self.dataName)
+				else:
+					data = data[self.dataName]
+			if 'data' in data:
+				data = data.pop('data')
+			timestamp = ObservationTimestamp(data, self, extract=True).value
+			for key, item in data.items():
+				key = convertToCategoryItem(key, source=None)
+				if not isinstance(item, TimeAwareValue):
+					item = TimeSeriesItem(item, timestamp)
+				try:
+					self._checkFits(key, item)
+					self[key] = item
+				except InvalidData as e:
+					log.warning(f'Skipping {key!s} for {self}: {e}')
 
-		self.calculateMissing(set(data.keys()))  # TODO: Use Requirements to handle this automatically based on schema
+			self.calculateMissing(set(data.keys()))  # TODO: Use Requirements to handle this automatically based on schema
+		finally:
+			# An update that raises must not leave the plugin mute for good.
+			if self.published:
+				self.accumulator.muted = False
 
-		if self.published:
-			self.accumulator.muted = False
+	def _checkFits(self, key: CategoryItem, item: Any) -> None:
+		"""Raise `InvalidData` for a value its key cannot hold.
+
+		Only what would break the key is refused: a list or a mapping, and text on a key that holds a number. Storing one
+		made every later update of the key raise when the new value was compared with it, until a restart.
+		"""
+		raw = item.rawValue if isinstance(item, ObservationValue) else getattr(item, 'value', item)
+		if isinstance(raw, (list, dict, set)):
+			raise InvalidData(f'{raw!r:.80} is not a single value')
+		if not isinstance(raw, str):
+			return
+		metadata = self.schema.getExact(key, silent=True)
+		if not isinstance(metadata, UnitMetaData) or metadata.hasAliases or shapeOf(metadata) != 'number':
+			return
+		try:
+			metadata.getConvertFunc(self)(raw)
+		except Exception:
+			raise InvalidData(f'{raw!r:.80} does not fit the unit {metadata.get("sourceUnit")!r}') from None
 
 	def extractTimestamp(self, data: dict) -> datetime:
 		if self.__timestamp is None:
@@ -1758,6 +1806,16 @@ class ObservationRealtime(Observation, published=True, recorded=True):
 
 	def udpUpdate(self, data):
 		self.update(data)
+
+	def clearValues(self, *keys: CategoryItem | str, timestamp: Optional[datetime] = None) -> None:
+		"""Say that these keys have no reading now, and tell whoever shows them. A key that never had one is left alone."""
+		timestamp = timestamp or datetime.now().astimezone(LOCAL_TIMEZONE)
+		cleared = []
+		for key in map(convertToCategoryItem, keys):
+			if key in self.keys() and (value := self.get(key)) is not None and value.clear(timestamp):
+				cleared.append(key)
+		if cleared:
+			self.accumulator.publish(*cleared)
 
 	@property
 	def timestamp(self):
@@ -3016,6 +3074,8 @@ class Container:
 	def value_type(self) -> Type[wu.Measurement]:
 		value = self.value
 		try:
+			if value.value is NoValue:
+				raise ValueError('no reading to take the type from')
 			return type(value.value)
 		except Exception:
 			value = type(self.metadata.getConvertFunc()(0))

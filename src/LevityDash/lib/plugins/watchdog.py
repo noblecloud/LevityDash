@@ -129,7 +129,8 @@ def sweep(watch: PluginWatch, plugins: Iterable, lastPublish: Dict[str, datetime
 			running = bool(plugin.running and plugin.enabled)
 		except Exception:  # noqa: BLE001 - a plugin that cannot say is not judged
 			continue
-		verdict = watch.judge(name, running, lastPublish.get(name), now, declared=getattr(plugin, 'refreshPeriod', None))
+		heard = [t for t in (lastPublish.get(name), getattr(plugin, 'lastContact', None)) if t is not None]
+		verdict = watch.judge(name, running, max(heard, default=None), now, declared=getattr(plugin, 'refreshPeriod', None))
 		if verdict is None:
 			continue
 		minutes = verdict.quietFor.total_seconds() / 60

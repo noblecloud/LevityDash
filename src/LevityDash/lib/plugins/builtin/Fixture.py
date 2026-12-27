@@ -59,8 +59,9 @@ from typing import Any, Dict, Optional
 import yaml
 
 from LevityDash.lib.log import LevityPluginLog
-from LevityDash.lib.plugins.ble import LifecyclePlugin
-from LevityDash.lib.plugins.schema import LevityDatagram, SchemaSpecialKeys as tsk
+from LevityDash.lib.plugins.lifecycle import LifecyclePlugin
+from LevityDash.lib.plugins.schema import LevityDatagram
+from LevityDash.lib.plugins.schema.builder import buildSchema as _buildSchema, TIME_FORMAT as _TIME_FORMAT
 
 #: The environment variable that turns this plugin on.
 ENV_VAR = 'LEVITYDASH_FIXTURE'
@@ -69,8 +70,6 @@ log = LevityPluginLog.getChild('Fixture')
 
 #: ``<repo>/docs/design-references/scenarios``. Only exists in a source checkout.
 SCENARIO_DIR = Path(__file__).resolve().parents[5] / 'docs' / 'design-references' / 'scenarios'
-
-_TIME_FORMAT = '%Y-%m-%dT%H:%M:%S'
 
 if not os.environ.get(ENV_VAR, '').strip():
 	# The loader skips a module with this attribute before it builds anything.
@@ -168,63 +167,10 @@ def _openMeteoAliases() -> dict:
 	return openMeteoSchema.get('aliases', {})
 
 
-#: Named in the schema only so the datagram scopes keys; the identity itself
-#: is passed to each datagram by `Fixture.publish`.
-IDENTITY_KEY = '@fixtureIdentity'
-
-
 def buildSchema(scenario: dict, epoch: bool = False) -> tuple[dict, Dict[str, str]]:
-	"""The schema dict for a scenario, and ``{key: sourceKey}``.
-
-	Each key's source key is its own flattened name, so the realtime and the
-	series datagrams share one spelling.
-
-	A scenario writes its times as local wall-clock text. A plugin that publishes
-	live readings passes ``epoch=True`` and sends seconds instead: text cannot say
-	which of the two 01:00s of the autumn clock change it means.
-	"""
-	defaults = _openMeteoDefaults()
-	timeFormat = {'sourceUnit': 'epoch'} if epoch else {'sourceUnit': 'ISO8601', 'format': _TIME_FORMAT}
-	schema: Dict[str, Any] = {
-		'timestamp': {
-			'type': 'datetime', **timeFormat,
-			'title': 'Time', 'sourceKey': 'time', tsk.metaData: '@timestamp',
-		},
-		'dataMaps': {'forecast': {'hourly': 'hourly'}, 'realtime': {'realtime': ()}},
-		# The condition icon and name read these, as OpenMeteo's do.
-		'aliases': deepcopy(_openMeteoAliases()),
-	}
-	sourceKeys = {}
-	for key, entry in scenario['keys'].items():
-		entry = entry if isinstance(entry, dict) else {'value': entry}
-		# A scenario key may carry an identity ('…temperature#bedroom'). The
-		# schema is keyed by the base key, as getExact and getUnitMetaData
-		# strip identity before every lookup, and `publish` scopes each value
-		# to its identity per datagram, the way Govee does per device.
-		identity = None
-		if '#' in key:
-			key, identity = key.split('#', 1)
-		spec = deepcopy(defaults.get(key, {}))
-		spec.update({k: v for k, v in entry.items() if k in ('type', 'sourceUnit', 'title', 'description', 'kwargs', 'dataKey', 'iconType', 'aliases')})
-		if 'unit' in entry:
-			default = spec.get('sourceUnit')
-			if isinstance(entry['unit'], str) and isinstance(default, (list, tuple)) and len(default) == 2:
-				# A rate or a daily total (`['mm', 'day']`) keeps its time unit when the
-				# scenario names only the amount. A bare `in` made a plain inch, which
-				# the length localisation then turned into miles on some runs.
-				spec['sourceUnit'] = [entry['unit'], default[1]]
-			else:
-				spec['sourceUnit'] = entry['unit']
-		if 'sourceUnit' not in spec:
-			raise ValueError(f'{key}: no `unit`, and OpenMeteo does not publish this key')
-		spec.setdefault('type', 'measurement')
-		spec.setdefault('title', key.rsplit('.', 1)[-1])
-		spec['sourceKey'] = key.replace('.', '_')
-		sourceKeys[f'{key}#{identity}' if identity else key] = spec['sourceKey']
-		schema.setdefault(key, spec)
-		if identity:
-			schema['identityKey'] = IDENTITY_KEY
-	return schema, sourceKeys
+	"""The schema dict for a scenario, and ``{key: sourceKey}``: `schema.builder.buildSchema` with OpenMeteo's units and
+	titles for the keys a scenario writes without them, and its aliases for the condition icon and name."""
+	return _buildSchema(scenario['keys'], epoch=epoch, defaults=_openMeteoDefaults(), aliases=_openMeteoAliases())
 
 
 class Fixture(LifecyclePlugin, realtime=True, hourly=True, logged=False):

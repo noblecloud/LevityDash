@@ -191,6 +191,9 @@ class PluginMeta(type):
 	def __new__(mcs, name, bases, attrs, **kwargs):
 		mcs.__APIKeyMap__ = {}
 		rt = False
+		# A base class can say which observations its subclasses have, so that they need not (`api.SourcePlugin`).
+		for base in bases:
+			kwargs = {**getattr(base, '_observations', {}), **kwargs}
 		if bases and not kwargs.get('prototype', False):
 			ObservationClass = type(f'{name}Observation', (ObservationDict,), {})
 			classes = {
@@ -320,6 +323,10 @@ class Plugin(metaclass=PluginMeta):
 	#: How often the plugin publishes when it polls on a timer, or None when it has no fixed rhythm.
 	#: The watchdog trusts it over the period it learns from the gaps between publishes.
 	refreshPeriod: Optional[timedelta] = None
+
+	#: When the source last answered, for a plugin that can tell. A source whose values do not change publishes nothing,
+	#: and the watchdog must not take that for silence.
+	lastContact: Optional[datetime] = None
 
 	manager: 'PluginsLoader'
 	schema: Schema

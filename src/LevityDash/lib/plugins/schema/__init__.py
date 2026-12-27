@@ -798,7 +798,9 @@ class Schema(CategoryDict):
 			value = UnitMetaData(key=key, reference=self)
 			self._source[key] = value
 		self.__schemas__[plugin.name] = self
-		self.__hash = hash((plugin, frozenset(self.keys())))
+		# Not its contents alone: the lookups below are cached per schema, and a plugin that swaps its schema for one with
+		# the same keys and other units (`api.SourcePlugin.declare`) was answered from the old one.
+		self.__hash = hash((plugin, frozenset(self.keys()), id(self)))
 
 	def buildRequirements(self, data: dict):
 		return {key: value['requires'] for key, value in data.items() if 'requires' in value}
