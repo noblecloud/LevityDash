@@ -141,7 +141,7 @@ def _frameProbe(quick, totals=None) -> None:
 	def swapped():
 		now = time.perf_counter()
 		moving = bool(MOVING())
-		if state['swap'] is not None and moving and state.get('was') and state.get('epoch') == STEP['n']:   # the first swap of a step is not a gap: nothing swaps while the board is still
+		if state['swap'] is not None and moving and state.get('was') and state.get('epoch') == STEP['n'] and state.get('serial') == getattr(BOARD[0], '_slideSerial', None):   # the first swap of a step is not a gap (nor is the rest between two slides: nothing animates then, so Quick draws no frame): nothing swaps while the board is still
 			gap = (now - state['swap']) * 1000
 			FRAMES['gaps'].append(gap)
 			if gap > 40 and len(FRAMES['long_gaps']) < 80:
@@ -151,7 +151,7 @@ def _frameProbe(quick, totals=None) -> None:
 				FRAMES['long_gaps'].append({'gap': round(gap), 'to_sync': round((t('sync0') - state['swap']) * 1000), 'sync': round((t('sync1') - t('sync0')) * 1000),
 					'to_render': round((t('r0') - t('sync1')) * 1000), 'render': round((t('r1') - t('r0')) * 1000), 'present': round((now - t('r1')) * 1000),
 					'phase': _slidePhase(), 'into_step_ms': round((now - STEP.get('t0', now)) * 1000), 'slide_age_ms': _slideAge(), 'slide_serial': getattr(BOARD[0], '_slideSerial', None)})
-		state['swap'], state['was'], state['epoch'] = now, moving, STEP['n']
+		state['swap'], state['was'], state['epoch'], state['serial'] = now, moving, STEP['n'], getattr(BOARD[0], '_slideSerial', None)
 	quick.frameSwapped.connect(swapped, D)
 	quick.beforeSynchronizing.connect(lambda: (seg.__setitem__('sync0', time.perf_counter()), state.__setitem__('sync', time.perf_counter()), STAMPS.__setitem__('before', time.perf_counter())), D)
 	quick.afterSynchronizing.connect(lambda: (seg.__setitem__('sync1', time.perf_counter()), STAMPS.__setitem__('after', time.perf_counter()), MOVING()) and state['sync'] and FRAMES['sync'].append((time.perf_counter() - state['sync']) * 1000), D)
