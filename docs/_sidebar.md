@@ -1,5 +1,6 @@
 - [Intro](/)
 - [Gallery](gallery.md)
+- [Design guide for AIs](design-guide.md)
 - [Learn More](about.md)
   - [Items](about/items.md)
   - [Plugins](about/plugins.md)

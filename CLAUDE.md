@@ -2,6 +2,8 @@
 
 A desktop-native, multi-source weather dashboard. Qt (PySide6) QGraphicsScene frontend; plugin-driven data layer. Beta, used daily. Direction lives in [docs/roadmap.md](docs/roadmap.md). [AGENTS.md](AGENTS.md) covers the same repo for other AI agents (OpenCode/DeepSeek) — the two should stay roughly in sync.
 
+> **Designing a dashboard** (not code)? Read [docs/design-guide.md](docs/design-guide.md): what LevityDash can draw, how to get each look, the design rules, and `docs/design-references/starter/render.sh`, which renders a `.levity` file to a PNG on fake data in about ten seconds.
+
 ## Layout
 
 ```

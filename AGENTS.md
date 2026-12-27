@@ -16,6 +16,8 @@ One word per idea, in docs, UI strings and new code. The class `Panel`, `Central
 - **Studio** is the design tool (file `studio.py`). Its section **styles** set a few properties at once; they are not presets.
 - **size group** (`Groups.py`): the text-fitting group. The word "fit group" is proposed but not adopted yet.
 
+> **Designing a dashboard** (not code)? Read [docs/design-guide.md](docs/design-guide.md): what LevityDash can draw, how to get each look, the design rules, and `docs/design-references/starter/render.sh`, which renders a `.levity` file to a PNG on fake data in about ten seconds.
+
 ## Before you start a task
 
 - **Task briefs live in `docs/tasks/`.** Each file there is a self-contained brief for one piece of work (bug fix, cleanup, investigation) with context, the concrete change expected, verification steps, and a suggested branch name. If you were pointed at this repo for a specific task, check there first — the human maintainer uses this directory to hand off work.

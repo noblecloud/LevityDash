@@ -1,0 +1,80 @@
+# Starter board: copy this file, rename it, and change it. It draws a sky, a clock, the temperature over its own day,
+# a dial and a row of readings, on one landscape screen. Every number is a real key, so it runs on any install.
+#
+# Render it (about 20 s):
+#   docs/design-references/starter/render.sh docs/design-references/starter/starter.levity out.png
+#
+# Things to try, one at a time:
+#   - change `theme:` to ink, slab-day, ceramic, neon, paper, dusk (the shipped names are in resources/themes)
+#   - change the scenario: render.sh FILE OUT hot-clear-day | stormy-day | snowy-day | storm-night | week-ahead
+#   - swap the dial for `preset: ring-reading` or any `ink-*` preset (see resources/presets)
+#
+# Hex colours are quoted. Unquoted, YAML reads '#' as a comment.
+theme: dusk
+background: sky
+vars:
+  t: environment.temperature.temperature
+items:
+- type: group
+  name: board
+  items:
+  # Big layers first, small ones on top: later siblings draw over earlier ones.
+  - type: graph                       # the temperature's last day and next day, behind the number
+    name: day
+    geometry: {x: 3%, y: 30%, width: 94%, height: 40%}
+    timeframe: {days: 1, hours: 12}
+    annotations:
+      dayLabels: {enabled: false}
+      hourLabels: {alignment: BottomCenter}
+    figures:
+    - figure: temperature
+      margins: {bottom: 20%, top: 15%}
+      environment.temperature.temperature:
+        plot: {type: plot, gradient: $temperature, weight: 1.2, fill: {opacity: 0.3, base: 45}}
+  - type: clock                       # the time, big, with the date small above it
+    name: clock
+    geometry: {x: 3%, y: 3%, width: 44%, height: 26%}
+    items:
+    - {format: '%A, %B %-d', geometry: {x: 0%, y: 0%, width: 100%, height: 20%}}
+    - {format: '%-I:%M', geometry: {x: 0%, y: 26%, width: 78%, height: 74%}}
+    - {format: '%p', geometry: {x: 78%, y: 52%, width: 22%, height: 30%}}
+  - type: realtime.text               # the number, on top of its own graph
+    name: now
+    key: $t
+    title: false
+    alignment: Center
+    geometry: {x: 52%, y: 4%, width: 45%, height: 28%}
+    display:
+      font: $display
+      weight: Light
+      valueLabel: {color: {scale: $temperature, of: $t}}
+  - type: stack                       # a row of readings along the bottom, one size for all values
+    name: readings
+    direction: row
+    geometry: {x: 3%, y: 72%, width: 60%, height: 24%}
+    spacing: 2%
+    items:
+    - type: realtime.text
+      key: environment.humidity.humidity
+      title: {text: Humidity, color: $muted}
+      matchingGroup: value
+    - type: realtime.text
+      key: environment.wind.speed.speed
+      title: {text: Wind, color: $muted}
+      matchingGroup: value
+    - type: realtime.text
+      key: environment.pressure.pressure
+      title: {text: Pressure, color: $muted}
+      matchingGroup: value
+  - type: realtime.gauge              # one dial, to the right
+    name: cloud-dial
+    key: environment.clouds.cover.cover
+    title: false
+    geometry: {x: 70%, y: 72%, width: 27%, height: 25%}
+    display:
+      range: {min: 0, max: 100}
+      arc: {weight: 8%, start-angle: -120, end-angle: 120}
+      fill: {weight: 8%, color: $accent}
+      needle: {type: dot}
+      major: {interval: 50, labels: false}
+      value-label: {position: center, size: 22%}

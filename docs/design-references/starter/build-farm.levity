@@ -1,0 +1,60 @@
+# A board for data that is not weather: the build-farm scenario next to it. Same pieces as the starter, other keys.
+#   docs/design-references/starter/render.sh docs/design-references/starter/build-farm.levity out.png \
+#       docs/design-references/starter/build-farm.yaml
+theme: mono
+items:
+- type: group
+  name: board
+  items:
+  - type: text
+    text: BUILD FARM
+    font: $mono
+    color: $muted
+    geometry: {x: 3%, y: 3%, width: 40%, height: 8%}
+    alignment: Left
+  - type: realtime.text
+    name: queue
+    key: farm.queue.depth
+    title: {text: queued, color: $muted}
+    geometry: {x: 3%, y: 12%, width: 30%, height: 40%}
+    display: {valueLabel: {color: $accent}}
+  - type: graph
+    name: queue-day
+    geometry: {x: 36%, y: 8%, width: 61%, height: 44%}
+    timeframe: {hours: 24}
+    annotations: {dayLabels: {enabled: false}}
+    figures:
+    - figure: queue
+      farm.queue.depth:
+        plot: {type: bar, color: $accent}
+  - type: realtime.gauge
+    key: farm.worker.cpu#a
+    title: {text: A, color: $muted}
+    geometry: {x: 3%, y: 56%, width: 22%, height: 40%}
+    display:
+      range: {min: 0, max: 100}
+      arc: {weight: 8%, start-angle: -120, end-angle: 120}
+      fill: {weight: 8%, color: $accent}
+      needle: {type: dot}
+      value-label: {position: center, size: 22%}
+  - type: realtime.gauge
+    key: farm.worker.cpu#b
+    title: {text: B, color: $muted}
+    geometry: {x: 27%, y: 56%, width: 22%, height: 40%}
+    display:
+      range: {min: 0, max: 100}
+      arc: {weight: 8%, start-angle: -120, end-angle: 120}
+      fill: {weight: 8%, color: $accent}
+      needle: {type: dot}
+      value-label: {position: center, size: 22%}
+  - type: realtime.bar
+    key: farm.build.failRate
+    title: {text: failed builds, color: $muted}
+    geometry: {x: 55%, y: 60%, width: 42%, height: 30%}
+    display:
+      range: {min: 0, max: 20}
+      fill: {color: zone}
+      zones:
+      - {from: 0, to: 5, color: $good}
+      - {from: 5, to: 10, color: $warn}
+      - {from: 10, to: 20, color: $bad}

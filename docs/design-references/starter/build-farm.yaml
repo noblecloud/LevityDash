@@ -1,0 +1,25 @@
+# A scenario with no weather in it: a small build farm. Keys are yours to name; a key of your own needs `unit`.
+# Series are the day's 24 hourly values from midnight today. Use with --freeze-time 2026-10-07T15:40:00.
+name: build-farm
+description: 'Three build workers, a queue and a failure rate on a busy afternoon.'
+keys:
+  farm.queue.depth:
+    value: 14
+    unit: count
+    title: Queue
+    series: [0, 0, 0, 0, 0, 1, 2, 5, 9, 12, 11, 10, 13, 15, 14, 14, 11, 8, 5, 3, 2, 1, 0, 0]
+  farm.worker.cpu#a:
+    value: 91
+    unit: '%'
+    title: Worker A CPU
+    series: [3, 2, 2, 2, 3, 8, 20, 55, 80, 90, 88, 85, 92, 95, 91, 91, 70, 50, 30, 15, 8, 5, 3, 3]
+  farm.worker.cpu#b:
+    value: 64
+    unit: '%'
+    title: Worker B CPU
+    series: [2, 2, 2, 2, 2, 4, 12, 40, 60, 66, 62, 60, 70, 66, 64, 64, 52, 40, 22, 10, 6, 4, 3, 2]
+  farm.build.failRate:
+    value: 7.5
+    unit: '%'
+    title: Failed builds
+    series: [0, 0, 0, 0, 0, 0, 2, 4, 6, 5, 7, 8, 6, 9, 7.5, 7.5, 6, 4, 3, 2, 1, 0, 0, 0]
