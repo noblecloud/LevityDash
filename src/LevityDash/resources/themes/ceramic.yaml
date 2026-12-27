@@ -6,12 +6,12 @@ mode: light
 extends: default
 
 colors:
-  background: '#edeff4'
-  surface: '#f5f7fa'        # the face of a tile
-  well: '#e0e4eb'           # the floor of a well
-  sunk: '#e0e4eb'
+  background: '#f8f8fa'
+  surface: '#f8f8f9'        # the face of a tile
+  well: '#edeef3'           # the floor of a well
+  sunk: '#edeef3'
   text: '#262b36'
-  muted: '#566073'
+  muted: '#5a6479'
   faint: '#616a7c'
   rule: {color: '#262b36', alpha: 0.1}
   accent: '#ff6a2b'         # the only accent: live readings and the line that is being read
@@ -35,10 +35,10 @@ colors:
   moon-shade: '#c9cdd8'
   moon-glow: {color: '#d9a93a', alpha: 0}
   # The light and the shadow of the glaze (`raised: ceramic` and `sunken:`): their alpha is the strength.
-  shade: {color: '#2c3650', alpha: 0.17}
+  shade: {color: '#68729c', alpha: 0.2}
   shine: {color: '#ffffff', alpha: 0.95}
   lip: {color: '#ffffff', alpha: 0.95}
-  gloss: {color: '#ffffff', alpha: 0.75}
+  gloss: {color: '#ffffff', alpha: 0.9}
 
 fonts:
   display: Allo Variable

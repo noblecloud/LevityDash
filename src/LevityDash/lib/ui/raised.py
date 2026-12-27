@@ -356,6 +356,18 @@ def ceramicFace(width: float, height: float, radius: float, style: Ceramic, lip:
 		grad.setColorAt(0, glaze)
 		grad.setColorAt(0.55, clear)
 		painter.fillPath(shape, grad)
+	if style.edge == 'flared' and lip.alphaF() > 0.5:      # a light glaze glows toward its edge, as `plateau` does
+		h, w = image.height(), image.width()
+		y, x = np.mgrid[0:h, 0:w].astype(np.float32)
+		r, squircle = _rounded(radius, width, height, corners)
+		d = _sdf(x + 0.5, y + 0.5, width * scale / 2, height * scale / 2, width * scale / 2, height * scale / 2, r * scale, squircle)[0]
+		glow = np.exp(np.minimum(d, 0) / (_MILK * unit * style.lift * scale)) * lip.alphaF() * 0.9
+		glow += (np.random.default_rng(1).random((h, w), np.float32) - 0.5) * 0.14      # half a level of the face each way, against steps
+		milk = _premultiplied(np.broadcast_to(_rgb(lip), (h, w, 3)), np.clip(glow, 0, 1))
+		painter.save()
+		painter.setClipPath(shape)
+		painter.drawImage(QRectF(0, 0, w / scale, h / scale), milk)
+		painter.restore()
 	if lip.alpha():
 		shift = _LIP * unit * style.lift * key[1]
 		rim = shape.subtracted(shape.translated(-dx * shift, -dy * shift))
@@ -563,6 +575,8 @@ _ROLL, _FLARE = 17.0, 5.0
 _LAMP_HEIGHT = math.radians(50)
 #: The flared edge: how far out the foot sweeps, and how steep the side is right under the hard edge.
 _SWEEP, _STEEP = 17.0, math.radians(68)
+#: How far in from its edge a flared tile's face glows, in board units.
+_MILK = 26.0
 
 
 def _flared(t):
@@ -640,7 +654,12 @@ def plateau(width: float, height: float, radius: float, back: tuple, face: QColo
 		amount = np.clip(1 - along / 0.55, 0, 1) * glaze.alphaF()
 		base += (_rgb(glaze) - base) * amount[..., None]
 	alpha = np.ones((h, w), np.float32)
-	band = _sdf(x, y, *front, r, squircle)[0] > -roll - 1.5
+	inside = _sdf(x, y, *front, r, squircle)[0]
+	if flared:      # light gets into the glaze where it is thin: the face glows softly toward its edge
+		glow = np.exp(np.minimum(inside, 0) / (_MILK * unit * scale)) * lip.alphaF() * 0.9
+		base += (_rgb(lip) - base) * (glow if face.lightnessF() >= 0.5 else 0.12 * glow)[..., None]
+		base += (np.random.default_rng(1).random((h, w, 1), np.float32) - 0.5) / 255      # so the slow glow shows no steps
+	band = inside > -roll - 1.5
 	x, y = x[band], y[band]
 	box = lambda t: front + (behind - front) * float(profile(t)[2])
 	grow = lambda t: float(profile(t)[0]) * roll + float(profile(t)[1]) * flare
