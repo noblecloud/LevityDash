@@ -33,4 +33,6 @@ Task 46 (space weather and sky events: Kp/aurora, ISS passes, planets, meteors, 
 
 Tasks 47 (ship activity: AIS), 48 (lightning with positions), 49 (UFO sightings layer), 50 (hazard point feeds: quakes, fires, natural events) added 12-27 for Neal's multi-source map, by the "Find new plugin sources" thread. The map item is designed in the "Build a map item with pins" thread; agree the point contract with it first.
 
+Tasks 65 (pictures from plugins) and 66 (daily totals from history) added the same day as supports for 53, 56 and 62.
+
 Tasks 51 (list or feed), 52 (status lights), 53 (image), 54 (picture with live pins), 55 (target zone), 56 (is this normal), 57 (sentence), 58 (timeline), 59 (countdown), 60 (ranking), 61 (shares), 62 (heatmap), 63 (flow), 64 (ambient) added 12-27 by the "Write tasks for new display types" thread. Overview, order and shared rules in `DISPLAY-TYPES.md`; start with 51, 52, 53. Some are presets or options on existing items, not new types.

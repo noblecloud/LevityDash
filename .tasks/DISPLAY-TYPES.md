@@ -5,23 +5,25 @@ Written 12-27 by the thread "Write tasks for new display types", from a read of 
 ## What a board can show today
 Value (`realtime.text`), gauge, bar (progress, battery, pips, thermometer), graph and mini-graph (line, area, bar, band, strip, violin, with pins and thickness), polar (rose, trail, clock, radar, carousel), map (radar, temperature, wind, clouds), marks (Ink tiles), table, clock, liquid clock, moon. Containers: group, stack, grid, switch, band (with sticky), spotlight, split, slab-wall. Buttons and sliders do not exist: if controls ever happen they come with a plugin that can send commands back, and they get their own tasks then (they are not part of this set).
 
-## The fourteen
+## The fourteen, plus two supporting tasks (65, 66)
 | # | Task | New item, or | Depends on |
 |---|---|---|---|
 | 51 | List or feed | preset now, item when a list value exists | 41 |
 | 52 | Status lights | `marks` style plus preset | none |
-| 53 | Image | new item | 41 (for asset helper) |
+| 53 | Image | new item (URL sources first) | 65 for pictures that only exist as bytes |
 | 54 | Picture with live pins | image + the map's pin layer | 53, map pin thread |
 | 55 | Target zone | new item | none |
-| 56 | Is this normal? | expression functions plus presets | history store |
+| 56 | Is this normal? | expression functions plus presets | 66 |
 | 57 | Sentence | text interpolation plus a preset on `switch` | 56 for the "usual" words |
 | 58 | Timeline | new item | 41 |
 | 59 | Countdown | preset plus an `until()` expression | timestamp keys |
 | 60 | Ranking | preset plus a `sorted-stack` container | 51 |
 | 61 | Shares | option on `bar` and a ring | none |
-| 62 | Heatmap | new item | daily aggregate from history |
+| 62 | Heatmap | new item | 66 |
 | 63 | Flow | new item | 45 |
 | 64 | Ambient | new item hosting "effects" as styles | 56 (optional) |
+| 65 | Pictures from plugins (bytes) | wire and backend support | 41 |
+| 66 | Daily totals from history | history query | none |
 
 Order is by how much each unlocks: 51, 52 and 53 first (most non-weather plugins need one of them), then 54 and 55, then 56 (it makes nearly every number meaningful and feeds 57, 52 and 64), 57, 58, 59, then 60 to 64. If the board is mostly *felt* from across the room rather than read, move 64 up.
 

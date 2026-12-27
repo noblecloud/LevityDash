@@ -1,7 +1,7 @@
 ---
 status: TODO
 priority: high
-depends_on: [41]
+depends_on: []
 finishes_after: []
 assignee: noblecloud
 claimed_by: null
@@ -36,8 +36,9 @@ Yes. There is no image item in the display list; the only image code under the f
 SVG sources scale crisp (floor plans, diagrams). A fixed file is found next to the board file first, then in the pack folder.
 
 ## Data it needs
-- A string key holding an `https://` URL or a path. Plugins that only have bytes (embedded album art) write them to the app cache folder and publish the path: ask the plugin thread to add `self.asset(name, bytes) -> path` to the base class.
-- Sources: 35 now playing (art), a future `nasa-apod`, camera snapshot URLs, any task that has a picture.
+- **First version: a string key holding an `https://` URL** (`Key('text', ...)`), or a fixed file in the board's folder. Do not write the item against a plugin-side cache path: with the backend on another machine, that path points at a file the display does not have.
+- Pictures that only exist as bytes (embedded album art, a camera frame) need the bytes to travel to the display or be fetched from the backend. That is task 65; the image item gains a second source form when it lands.
+- Sources with a URL today: NASA's picture of the day, many camera snapshot URLs, album art from services that give a link.
 
 ## Behaviour that matters
 - Fetch and decode on a worker thread, downscale to the item's size times the device pixel ratio, keep the result; never block the board (the weather map already does this: reuse its disk cache and loader, `weathermap/loader.py`).

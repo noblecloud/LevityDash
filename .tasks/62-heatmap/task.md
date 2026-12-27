@@ -1,7 +1,7 @@
 ---
 status: TODO
 priority: low
-depends_on: []
+depends_on: [66]
 finishes_after: []
 assignee: noblecloud
 claimed_by: null
@@ -37,7 +37,7 @@ Yes. Nothing draws a calendar grid, and the `marks` display has no cell style (a
 ```
 
 ## Data it needs
-A daily aggregate query against the history store (InfluxDB, QuestDB, SQLite): `aggregate(key, bucket=1d, fn, range)`. Confirm the history layer has a bucketed query; if it does not, that is the first piece to add, and it also feeds graphs. A key with fewer days than asked draws only the days it has (left to right, newest on the right).
+A daily aggregate query against the history store (InfluxDB, QuestDB, SQLite): `aggregate(key, bucket=1d, fn, range)`. This is task 66; do it first. A key with fewer days than asked draws only the days it has (left to right, newest on the right).
 Health and habit data is private: examples and tests use made-up garden or build-count data, and the item never writes values to logs.
 
 ## What it reuses
