@@ -193,9 +193,14 @@ def _start() -> None:
 	global _worker
 	waiting = list(_starting.values())
 	_starting.clear()
+	moving = []
 	for ref in waiting:
 		layer = ref()
 		if layer is None or not isValid(layer.item) or layer.effect is None or not layer.effect.isLook:
+			continue
+		# a roll takes the digits it moves out of the outline: none are left when every digit changed, or only some
+		if _moving(layer.item):
+			moving.append(ref)
 			continue
 		try:
 			job = _job(layer)
@@ -216,6 +221,10 @@ def _start() -> None:
 			_gui()
 			_worker = threading.Thread(target=_work, name='text-looks', daemon=True)
 			_worker.start()
+	if moving:
+		# straight into `_starting`, whose timer is this one: a request made meanwhile replaces the entry
+		_starting.update((id(layer), ref) for ref in moving if (layer := ref()) is not None)
+		QTimer.singleShot(50, _start)
 	if _done:
 		_land()
 
