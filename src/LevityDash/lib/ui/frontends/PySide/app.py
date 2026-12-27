@@ -1564,6 +1564,8 @@ class LevityMainWindow(QMainWindow):
 		if self.quickBoard is not None:
 			try:
 				self.quickBoard.bind()   # the Quick window takes over; this window stays alive, hidden
+				if getattr(self, '_quickFullscreenPending', False) and not self.quickBoard.fellBack:
+					self.quickBoard.enterFullscreen()
 			except Exception as error:  # noqa: BLE001 - a trial must never leave the display dark
 				guiLog.error(f'quick board failed to start, the board keeps its own window: {error!r}')
 				self.quickBoard.fallBack(f'bind raised {error!r}')
@@ -2116,6 +2118,9 @@ class LevityMainWindow(QMainWindow):
 		covers the screen as kiosk mode does instead, in the Space it is in."""
 		if self.quickBoard is not None:
 			self.quickBoard.enterFullscreen()
+			return
+		if os.environ.get('LEVITY_QUICK_BOARD', '').lower() not in ('', '0', 'false', 'no'):
+			self._quickFullscreenPending = True   # the Quick board does not exist yet: it goes full screen itself once it is bound
 			return
 		if _quickGlassWanted():
 			from LevityDash.lib.ui.frontends.PySide.canvas import glassquick

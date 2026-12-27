@@ -877,11 +877,13 @@ class QuickBoard(QuickGlassLayer):
 		return self.quick.visibility() == QQuickView.Visibility.FullScreen or getattr(self, '_covering', False)
 
 	def enterFullscreen(self) -> None:
-		"""Native full screen by default; ``LEVITY_QUICK_BOARD_COVER=1`` covers the screen with a frameless window instead."""
-		if os.environ.get('LEVITY_QUICK_BOARD_COVER', '').lower() not in ('', '0', 'false', 'no'):
+		"""Covers the screen with a frameless window on macOS (a native full-screen window takes a Space of its own, which hung on lev);
+		``LEVITY_QUICK_BOARD_COVER=0`` asks for native full screen, ``=1`` for the cover anywhere."""
+		cover = os.environ.get('LEVITY_QUICK_BOARD_COVER', '').lower()
+		if cover not in ('0', 'false', 'no') and (cover or sys.platform == 'darwin'):
 			from .glassquick_mac import hideMenuBarAndDock
 			screen = self.quick.screen()
-			self.quick.setFlags(Qt.WindowType.FramelessWindowHint)
+			self.quick.setFlags(self.quick.flags() | Qt.WindowType.FramelessWindowHint)
 			self.quick.setGeometry(screen.geometry())
 			self.quick.show()
 			self._covering = True

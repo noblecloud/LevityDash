@@ -120,10 +120,16 @@ class ThermalValues(QObject):
 		from .quickboard import _Log
 		# the label's own look, or the number before, stays; asked again when the reading changes
 		_Log.write(f'thermal: {self.asked.get(slot)} failed: {reason}')
+		import logging
+		logging.getLogger('LevityDash').warning(f'quick board: lava/ice number {self.asked.get(slot)} could not be made: {reason}')
 
 	def shown(self, slot: str, there: bool) -> None:
 		"""QML has the number up (or has let go of it)."""
 		if there and slot in self.asked:
+			if not self.showing and not getattr(self, '_said', False):
+				self._said = True
+				import logging
+				logging.getLogger('LevityDash').warning(f'quick board: first lava/ice number is up ({self.asked.get(slot)})')
 			self.showing.add(slot)
 		else:
 			self.showing.discard(slot)
