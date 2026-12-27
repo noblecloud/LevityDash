@@ -44,12 +44,14 @@ __all__ = [
 	'Point', 'Layer', 'Source', 'ReplaySource', 'makeSource', 'parseDuration', 'parseLayer', 'RAMPS', 'SHAPES',
 ]
 
-SHAPES = ('dot', 'ring', 'blob', 'arrow', 'ship')
+SHAPES = ('dot', 'ring', 'blob', 'arrow', 'ship', 'spark')
 
 #: Colour stops over a point's whole life, newest first. The theme-free ones; anything else is a theme colour or hex.
 RAMPS: dict[str, tuple[str, ...]] = {
 	'strike': ('#ffffff', '#ffe14d', '#ff9124', '#d03a1a'),
 	'ember':  ('#fff2c4', '#ffb347', '#ff6a2a', '#7a1f1f'),
+	#: Positioned stops (share of life, colour): white for the first few percent, then quickly yellow, orange, red.
+	'storm':  ((0.0, '#ffffff'), (0.012, '#fff27a'), (0.05, '#ffc21a'), (0.16, '#ff7a14'), (0.45, '#f0281e'), (1.0, '#a8123c')),
 	'cool':   ('#e8fbff', '#7fe3ff', '#3d8bff', '#3a2f9e'),
 }
 

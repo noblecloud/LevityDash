@@ -40,6 +40,14 @@ def rampColor(spec: str, phase: float) -> QColor:
 	stops = overlays.RAMPS.get(spec)
 	if stops is None:
 		return _parse(spec) or _themeColor(spec)
+	if isinstance(stops[0], tuple):   # positioned stops
+		phase = max(0.0, min(1.0, phase))
+		for (p0, c0), (p1, c1) in zip(stops, stops[1:]):
+			if phase <= p1:
+				t = (phase - p0)/max(1e-9, p1 - p0)
+				a, b = QColor(c0), QColor(c1)
+				return QColor.fromRgbF(a.redF() + (b.redF() - a.redF())*t, a.greenF() + (b.greenF() - a.greenF())*t, a.blueF() + (b.blueF() - a.blueF())*t)
+		return QColor(stops[-1][1])
 	phase = max(0.0, min(1.0, phase))*(len(stops) - 1)
 	i = min(len(stops) - 2, int(phase))
 	t = phase - i
@@ -86,6 +94,25 @@ pixels (0 for none); `trail` is the path behind it as `(x, y, time)` in pixels, 
 		painter.setPen(Qt.PenStyle.NoPen)
 		painter.setBrush(fill)
 		painter.drawEllipse(QPointF(x, y), base*(1.0 + 0.6*flash), base*(1.0 + 0.6*flash))
+	elif shape == 'spark':   # a small bright core in a soft glow; glows add up where strikes pile on each other
+		core = base*0.55
+		rpx = base*(2.2 + 2.0*flash)
+		glow = QRadialGradient(QPointF(x, y), rpx)
+		g0, g1 = QColor(color), QColor(color)
+		g0.setAlpha(int(alpha*0.2))
+		g1.setAlpha(0)
+		glow.setColorAt(0.0, g0)
+		glow.setColorAt(1.0, g1)
+		painter.setPen(Qt.PenStyle.NoPen)
+		painter.save()
+		painter.setCompositionMode(QPainter.CompositionMode.CompositionMode_Plus)
+		painter.setBrush(QBrush(glow))
+		painter.drawEllipse(QPointF(x, y), rpx, rpx)
+		painter.restore()
+		fill = QColor(color)
+		fill.setAlpha(int(min(255, alpha*1.1)))
+		painter.setBrush(fill)
+		painter.drawEllipse(QPointF(x, y), core*(1.0 + 0.8*flash), core*(1.0 + 0.8*flash))
 	elif shape == 'ring':
 		edge = QColor(color)
 		edge.setAlpha(int(alpha))

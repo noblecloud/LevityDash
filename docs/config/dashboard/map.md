@@ -94,8 +94,8 @@ A map that covers the whole window hides the ground, so the cloud sky (`[Sky] cl
   layer: none                  # or radar underneath
   overlays:
     - source: replay:lightning   # where the points come from
-      shape: dot                 # dot | ring | blob | arrow | ship
-      color: strike              # a ramp over the point's life (strike | ember | cool), a theme colour or '#rrggbb'
+      shape: dot                 # dot | spark | ring | blob | arrow | ship
+      color: strike              # a ramp over the point's life (strike | ember | cool | storm), a theme colour or '#rrggbb'
       flash: 3s                  # a new point pops and glows this long
       fade: 10m                  # then dims, and is dropped after this long
     - source: replay:ships
@@ -113,7 +113,7 @@ A map that covers the whole window hides the ground, so the cloud sky (`[Sky] cl
 | Setting | Default | |
 |---|---|---|
 | `source` | none | `replay:lightning`, `replay:ships` or `replay:sightings` (made-up points to design with); a plugin's points key such as `aircraft.points` or `lightning.strikes` (or `Source:key`); or `rings:environment.lightning` (see below). A key nobody publishes draws nothing. |
-| `shape` | `dot` | `dot`, `ring` (grows as it ages; with a radius, a circle of that true size), `blob` (soft glow), `arrow` or `ship` (turned to the heading). |
+| `shape` | `dot` | `dot`, `spark` (small bright core in a soft glow, glows add up), `ring` (grows as it ages; with a radius, a circle of that true size), `blob` (soft glow), `arrow` or `ship` (turned to the heading). |
 | `color` | `accent` | A ramp name, a theme colour or `#rrggbb`. A ramp runs over the point's whole life, newest first. |
 | `size` | `1` | A multiplier on the usual size, about 1.2% of the map's shorter side. |
 | `flash` | `0` | How long a new point pops. |
