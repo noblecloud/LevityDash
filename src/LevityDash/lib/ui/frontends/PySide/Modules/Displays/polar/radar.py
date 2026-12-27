@@ -334,6 +334,12 @@ def drawSweep(painter: QPainter, look: Look, rect: QRectF, sweep: float, facing:
 		_drawSweep(painter, look, cx, cy, radius, sweep, facing)
 
 
+def sweepPivot(rect: QRectF) -> tuple:
+	"""The point the sweep turns about, and whether there is a sweep at all (the radar's circle is big enough): (cx, cy, drawn)."""
+	cx, cy, radius = plotCircle(rect, _fontPx(rect) * 1.6)
+	return cx, cy, radius >= 12
+
+
 def sweepBounds(rect: QRectF, sweep: float, facing: float = 0.0) -> QRectF:
 	"""What the sweep at bearing ``sweep`` covers, so a turn need only repaint where it was and where it is."""
 	cx, cy, radius = plotCircle(rect, _fontPx(rect) * 1.6)
