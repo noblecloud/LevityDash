@@ -30,6 +30,13 @@ def _pump(seconds: float = 0.4) -> None:
 		time.sleep(0.005)
 
 
+def _pumpUntil(condition, timeout: float = 30.0) -> None:
+	"""A goo built on the CPU (no GPU) takes a few seconds, so wait for the result, not for a fixed time."""
+	end = time.monotonic() + timeout
+	while not condition() and time.monotonic() < end:
+		_pump(0.1)
+
+
 @pytest.fixture
 def window():
 	window = lab.TextEffectLab()
@@ -56,13 +63,19 @@ def test_typing_in_the_text_control_changes_the_picture(window):
 def test_the_effects_list_stacks_reorders_and_shows_only_the_controls_a_style_reads(window):
 	window.loadPreset('Milk clock')
 	_pump()
+	assert [row.spec['style'] for row in window.effectRows] == ['goo']   # the goo carries its own light and shadow
+	window.addEffect('bevel')
+	_pump()
+	window.addEffect('shadow')
+	_pump()
 	assert [row.spec['style'] for row in window.effectRows] == ['goo', 'bevel', 'shadow']
 	goo = window.effectRows[0].fields
 	# every goo setting has a control; the field model's, not the ramp's
 	assert set(goo) == {'model', 'spread', 'liquidity', 'viscosity', 'merge', 'round', 'erode', 'blur', 'blurShape', 'blurAspect',
 	                    'finishCut', 'finishRange', 'smooth', 'supersample', 'shading', 'light', 'dome', 'relief', 'gloss', 'shine',
 	                    'rim', 'ambient', 'strength', 'wobble', 'wobbleSize', 'wobbleSpeed', 'wobbleFrames', 'hover', 'hoverPeriod', 'core', 'coreDepth', 'coreAmount',
-	                    'orbit', 'orbitRadius', 'orbitTop', 'orbitBottom'}
+	                    'orbit', 'orbitRadius', 'orbitTop', 'orbitBottom',
+	                    'tone', 'shade', 'cast', 'castSoftness', 'castColor', 'castStrength'}   # the goo's own lighting
 	assert 'color' not in goo   # the ink is the label's own colour
 	assert 'wobble' in window.effectRows[0].fields and 'softness' not in window.effectRows[0].fields
 	window.effectRows[0].fields['model'].setCurrentText('ramp')   # the controls follow the model
@@ -93,9 +106,12 @@ def test_the_effects_list_stacks_reorders_and_shows_only_the_controls_a_style_re
 
 
 def test_the_fake_sun_moves_the_shadow(window):
+	window.loadPreset('Shadow (sun)')   # a plain shadow: nothing but the sun can move this picture
+	_pumpUntil(lambda: window.status.text().startswith('Ready') and not window._rendering)
+	_pump()
 	before = _pixels(window.grabPreview())
 	window.hour.setValue(int(18 / 24 * window.hour.maximum()))
-	_pump()
+	_pumpUntil(lambda: _pixels(window.grabPreview()) != before)
 	assert _pixels(window.grabPreview()) != before
 	assert window.lightReadout.text().startswith('light: sun')
 
@@ -110,9 +126,14 @@ def test_a_ground_choice_repaints_the_stage(window):
 
 def test_the_change_value_button_plays_the_goo_transition(window):
 	window.loadPreset('Milk clock')
-	_pump(1.5)   # the lit goo takes a few tenths of a second to build; let the preset settle first
+	# the lit goo takes a while to build on the CPU: let the preset settle first
+	_pumpUntil(lambda: window.status.text().startswith('Ready') and not window._rendering
+	           and not (window.textTimer.isActive() or window.fontTimer.isActive()))
+	_pump()
 	window.changeValue()
-	_pump(0.05)
+	# Apply now rather than on the queued timer: pumping events can block for longer than the whole transition while
+	# the goo is built, and the animation would be over before it is looked at.
+	window._applyTextNow()
 	animator = window.label.textBox._changeAnimator
 	assert animator is not None and animator.running
 	assert window.label.text != '4:30'
@@ -131,6 +152,9 @@ def test_now_shows_a_live_clock(window):
 def test_the_export_reads_back_to_the_same_look(window):
 	window.loadPreset('Milk clock')
 	_pump()
+	assert isinstance(yaml.safe_load(window.exportLevity())['items'][0]['text-effect'], dict)   # one effect: not a list
+	window.addEffect('bevel')
+	_pump()
 	document = yaml.safe_load(window.exportLevity())
 	item = dict(document['items'][0])
 	assert item['type'] == 'text'
@@ -139,7 +163,7 @@ def test_the_export_reads_back_to_the_same_look(window):
 	assert FontAxes(item['font-axes']).spec == window.label.fontAxes.spec
 	# only what differs from the defaults
 	assert 'softness' not in item['text-effect'][0]
-	assert item['text-effect'][1] == {'style': 'bevel', 'depth': 0.04, 'color': '#8f98b0', 'strength': 0.9}
+	assert item['text-effect'][1] == 'bevel'   # an entry that is all defaults is written as its name
 
 	# and the same properties a dashboard reads build the same label
 	from PySide6.QtCore import QRectF
@@ -190,7 +214,7 @@ def test_a_rebuild_shows_a_busy_state_and_then_ready(window):
 	window.loadPreset('Milk clock')
 	assert 'Rendering' in window.status.text()
 	assert window.renderBar.isVisible()
-	_pump(1.0)
+	_pumpUntil(lambda: window.status.text().startswith('Ready'))
 	assert window.status.text().startswith('Ready'), window.status.text()
 	assert not window.renderBar.isVisible()
 
