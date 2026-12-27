@@ -71,6 +71,7 @@ def test_history_off_stores_nothing(db, monkeypatch):
 def test_a_file_that_cannot_be_opened_never_raises(tmp_path, monkeypatch):
 	blocker = tmp_path / 'file'
 	blocker.write_text('not a directory')
+	monkeypatch.delenv('LEVITYDASH_HISTORY', raising=False)  # `off` in the shell would mean no store to test
 	monkeypatch.setenv('LEVITYDASH_HISTORY_DB', str(blocker / 'h.sqlite3'))
 	history._forget()
 	store = history.historyStore()
