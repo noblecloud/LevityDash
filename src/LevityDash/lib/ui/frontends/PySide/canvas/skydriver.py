@@ -86,6 +86,10 @@ def _owned(image: QImage) -> QImage:
 	return converted.copy() if not converted.isNull() else converted
 
 
+#: A single GPU piece of a sky frame longer than this (ms) is logged: on a GPU shared with the display it is a freeze of that length.
+LONG_PIECE_MS = 100.0
+PIECE_ADVICE = 40
+
 #: Seconds a cached trail body is kept before it is drawn again (it widens and fades meanwhile: ~0.02 to 0.04 px a second).
 BODY_REFRESH = 25.0
 
@@ -471,9 +475,15 @@ class CloudSkyDriver(SkySource):
 			return
 		ground, started, pixels = pending
 		first = self._framesDone == 0
-		for name in ('render', 'readback'):
-			if timings.get(name, 0.0) > 50.0 and not first:
-				cloudgpu.slowMs(f'GPU {name} (in the render thread)', timings[name], 50.0 * 20)  # off the GUI thread: only a very slow one is news
+		if not first:
+			# Off the GUI thread: a long frame is not a freeze by itself. What holds the display up is the longest single piece of GPU work
+			# the engine submitted (`max_chunk_ms`, a GPU wait the board and the compositor cannot interleave with), so that is the news.
+			piece = timings.get('max_chunk_ms')
+			extra = f', longest GPU piece {piece:.0f} ms of {timings.get("submits", 0):.0f}' if piece else ''
+			cloudgpu.slowMs('sky frame', timings.get('render', 0.0), 1000.0, 'the sky engine (not the GUI thread)', extra)
+			cloudgpu.slowMs('sky readback', timings.get('readback', 0.0), 1000.0, 'the sky engine (not the GUI thread)')
+			if piece:
+				cloudgpu.slowMs('longest GPU piece of a sky frame', piece, LONG_PIECE_MS, 'the GPU: the display waits behind it', f' ([Sky] engine-piece-ms {PIECE_ADVICE} sizes pieces by time)')
 		image = _owned(image) if image.format() != QImage.Format.Format_RGBA8888_Premultiplied else image
 		if first:
 			log.warning(f'cloud sky first frame: {pixels[0]}x{pixels[1]} (window {self.width()}x{self.height()}, dpr {self.devicePixelRatioF():g}, '
