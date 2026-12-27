@@ -28,8 +28,9 @@ def test_sync_timer_fires_while_updates_keep_arriving(dashboard):
 	qapp = QApplication.instance()
 	fired = []
 	panel = _Panel(fired)
-	end = time.monotonic() + 2.6
-	while time.monotonic() < end:
+	# the timer comes down to msPerPixel (1 s), so two ticks take 2 s on an idle machine; a busy one needs longer
+	end = time.monotonic() + 15
+	while len(fired) < 2 and time.monotonic() < end:
 		GraphPanel.updateSyncTimer(panel)  # a data push, well inside the interval
 		qapp.processEvents()
 		time.sleep(0.05)
