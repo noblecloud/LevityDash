@@ -406,8 +406,8 @@ def board(rooms=INDOOR):
 	cards['rain'] = [
 		cap_('RAIN · INCHES', g(x, Y + py, iw, CAP), '$info'),
 		hero(RAIN_EVENT, x, 9.6, '$info', precision=2, hint='0.00'),
-		*tile('BEGAN', RAIN_AGE, x + 9.8, top + 0.4, 6.4, '$faint'),
-		*tile('LASTED', RAIN_LENGTH, x + 9.8, top + 4.8, 6.4, '$faint'),
+		*tile('BEGAN', RAIN_AGE, x + 9.8, top + 0.4, 6.4, '$faint', h=2.5),
+		*tile('LASTED', RAIN_LENGTH, x + 9.8, top + 4.8, 6.4, '$faint', h=2.5),
 		capsules(mini(PR, g(x, pic, iw, 4), color='$info', hours=24, lo=0, hi=0.4, kind='bar', top='4%', bottom='0%', opacity=1, glow=GLOW,
 		              smooth=False)),
 		*six(x, [('24 H', RAIN_WINDOW, '$info', {'precision': 2, 'hint': '0.00'}),

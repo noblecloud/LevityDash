@@ -34,3 +34,8 @@ colors:
 scales:
   temperature: {0°F: '#1666aa', 45°F: '#00728a', 70°F: '#161929', 85°F: '#ac3500', 100°F: '#ae1173'}
   sky: {0: '#dfe8f7', 1: '#efe6f4'}
+  # The ground that follows the sun, pale at every height: this theme's text is dark ink, so a board with `background: sky`
+  # must not fall back to the dark navy of `default`, which left dark text on a dark sky.
+  sky-top: {-18: '#c4cbe4', -6: '#ccd2ea', 0: '#d3d9ef', 6: '#cddcf4', 20: '#c6dbf6', 60: '#b9d4f4'}
+  sky-mid: {-18: '#d2d3e8', -6: '#d9d3ea', 0: '#e6d7ec', 4: '#d7def2', 12: '#d0e0f5', 60: '#c4daf5'}
+  sky-horizon: {-18: '#d6d8e8', -6: '#e0d6e6', 0: '#f2d9d0', 3: '#f6e3cd', 8: '#f0e6d8', 20: '#e2ecf9', 60: '#d6e7fa'}
