@@ -534,10 +534,20 @@ def _geometry(w, h, rad, squircle, depth, short, sdf, light=(-0.672, -0.740), ev
 	for a in hit:
 		if isinstance(a, np.ndarray):
 			a.setflags(write=False)
-	if len(_GEOMETRY) > 32:
-		_GEOMETRY.clear()
 	_GEOMETRY[key] = hit
+	_trimGeometry()
 	return hit
+
+
+GEOMETRY_MAX_BYTES = 192 << 20   # the key carries the sun's direction and the haze, so a live board makes a new one per card every few minutes: oldest go first, by size (one 1200x800 card is 37 MB, 146 MB at 2x)
+
+
+def _trimGeometry() -> None:
+	def size(entry):
+		return sum(a.nbytes for a in entry if isinstance(a, np.ndarray))
+	total = sum(size(e) for e in _GEOMETRY.values())
+	while len(_GEOMETRY) > 1 and (total > GEOMETRY_MAX_BYTES or len(_GEOMETRY) > 32):
+		total -= size(_GEOMETRY.pop(next(iter(_GEOMETRY))))
 
 
 def _liquid(big, pad, w, h, rad, sdf, glass: Glass, short, squircle, collect: Optional[dict] = None):

@@ -727,6 +727,8 @@ def bench(args, app, window, dashboard, w, h) -> int:
 			if state['ready']:
 				break
 		print('ORBIT', texteffect.orbitState(), f'after {time.perf_counter() - began:.0f} s', flush=True)
+		from LevityDash.lib.ui.frontends.PySide import memlog
+		print('ORBIT sizes (MB per set, numpy+QImage+QPixmap)', [memlog.deepBytes(m) / 1048576 for m in texteffect.ORBIT_SETS if m is not None], flush=True)
 		pump(app, 3.0)
 	if board is not None:
 		board.totals.update({k: 0 for k in board.totals})

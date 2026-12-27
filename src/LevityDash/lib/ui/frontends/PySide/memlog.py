@@ -138,6 +138,31 @@ def _pictureBytes(value, depth: int = 0) -> tuple:
 	return count, size
 
 
+def deepBytes(value, seen: set | None = None, depth: int = 0) -> int:
+	"""Bytes of the numpy arrays, QImages and QPixmaps reachable from `value` through containers and object attributes (each counted once)."""
+	import numpy as np
+	from PySide6.QtGui import QImage, QPixmap
+	seen = set() if seen is None else seen
+	if id(value) in seen or depth > 8:
+		return 0
+	seen.add(id(value))
+	if isinstance(value, np.ndarray):
+		return 0 if value.base is not None else value.nbytes
+	if isinstance(value, QImage):
+		return value.sizeInBytes()
+	if isinstance(value, QPixmap):
+		return value.width() * value.height() * 4
+	if isinstance(value, dict):
+		kids = list(value.values())
+	elif isinstance(value, (list, tuple, set)):
+		kids = list(value)
+	elif hasattr(value, '__dict__') and not isinstance(value, type) and not callable(value):
+		kids = list(vars(value).values())
+	else:
+		return 0
+	return sum(deepBytes(k, seen, depth + 1) for k in kids)
+
+
 def caches(owner) -> dict:
 	"""Who holds pictures: every scene item's own dicts and lists of QImage/QPixmap (card faces, moon pictures, radar frames, goo and orbit
 	flipbooks, text looks ...), summed by `Class.attribute`, the biggest eight; the module-level caches of the beam styles, the orbit sets still
@@ -168,6 +193,7 @@ def caches(owner) -> dict:
 		from LevityDash.lib.ui.frontends.PySide import texteffect
 		sets = list(texteffect.ORBIT_SETS)
 		out['orbit_sets'] = [len(sets), sum(1 for m in sets if m is not None and not m.stop.is_set())]
+		out['orbit_set_mb'] = [deepBytes(m) >> 20 for m in sets if m is not None][:8]
 	except Exception:   # noqa: BLE001
 		pass
 	try:
@@ -178,6 +204,22 @@ def caches(owner) -> dict:
 				c, b = _pictureBytes(getattr(styles, name))
 				sizes[name] = [len(getattr(styles, name)), b >> 20]
 		out['beam_caches'] = {k: v for k, v in sizes.items() if v[0]}
+	except Exception:   # noqa: BLE001
+		pass
+	try:
+		from LevityDash.lib.ui import glass
+		out['glass_sdf'] = [len(glass._SDF), deepBytes(glass._SDF) >> 20]
+		out['glass_geometry'] = [len(glass._GEOMETRY), deepBytes(glass._GEOMETRY) >> 20]
+	except Exception:   # noqa: BLE001
+		pass
+	try:
+		from LevityDash.lib.ui import ferrofluid
+		out['ferrofluid_cache'] = [ferrofluid._digit.cache_info().currsize, ferrofluid._match.cache_info().currsize]
+	except Exception:   # noqa: BLE001
+		pass
+	try:
+		from LevityDash.lib.ui.frontends.PySide import gooicon
+		out['gooicon_made'] = [len(gooicon._made), deepBytes(gooicon._made) >> 20]
 	except Exception:   # noqa: BLE001
 		pass
 	try:
