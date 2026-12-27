@@ -4818,7 +4818,7 @@ items:
               font: $display
               weight: SemiBold
               matchingGroup:
-                group: global.num
+                group: global.rainNow
                 matchAll: true
               tracking: -0.02
               alignment: BottomLeft

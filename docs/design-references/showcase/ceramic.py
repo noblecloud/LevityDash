@@ -506,7 +506,7 @@ def cloudOrRain(rect):
 		title('Rain', w, y=41),
 		big(f"to(event({PR}, 6h), 'in')", (w - 22 - 140, 24, 140, 30), '$info', hint='0.00', precision=2, align='BottomRight', group='global.cloud'),
 		well((22, 72, w - 44, 145), [drops], corner=18),
-		*footer((('An hour now', PR, 22, 82, 50, {'hint': '0.00', 'precision': 2, 'fmt': digits(2)}),), w),
+		*footer((('An hour now', PR, 22, 82, 50, {'hint': '0.00', 'precision': 2, 'fmt': digits(2), 'group': 'global.rainNow'}),), w),
 		word('inches this storm', (w - 22 - 150, 238, 150, CAP), align='BottomRight'),
 	])
 	return tile('sky', rect, [switch('cloudOrRain', g(0, 0, 100, 100), [{**rain, 'when': wet}, clouds])])
