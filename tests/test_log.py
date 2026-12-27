@@ -55,3 +55,35 @@ def test_emit_self_heals_after_failed_rollover(tmp_path, capsys):
 	assert 'Logging error' not in capsys.readouterr().err
 	assert not handler.console.file.closed
 	assert handler.console.file is handler.stream
+
+
+def test_file_log_is_written_by_its_own_thread_and_drains_with_tracebacks(tmp_path):
+	"""The log file is fed through a queue (a slow disk must not stop the GUI thread); `drainLog` writes what is queued, rich tracebacks included."""
+	import logging
+	import threading
+	from logging.handlers import QueueListener
+	from LevityDash.lib.log import _KeepRecordQueueHandler, drainLog, _LevityLogger
+	import queue
+
+	seen = []
+
+	class Sink(logging.Handler):
+		def emit(self, record):
+			seen.append((threading.current_thread().name, record.getMessage(), record.exc_info is not None))
+
+	records = queue.SimpleQueue()
+	listener = QueueListener(records, Sink())
+	listener.start()
+	log = logging.getLogger('queue-test')
+	log.propagate = False
+	log.addHandler(_KeepRecordQueueHandler(records))
+	try:
+		try:
+			1 / 0
+		except ZeroDivisionError:
+			log.exception('boom')
+		_LevityLogger.fileListener = listener
+		drainLog()
+	finally:
+		log.handlers.clear()
+	assert seen and seen[0][1] == 'boom' and seen[0][2] and seen[0][0] != threading.current_thread().name

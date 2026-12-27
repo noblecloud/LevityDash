@@ -33,6 +33,16 @@ terminate_signals = {signal.SIGTERM} | ({signal.SIGHUP} if hasattr(signal, 'SIGH
 #: Seconds a terminate signal gives the clean exit (aboutToQuit work) before the process leaves anyway.
 TERMINATE_GRACE = 6.0
 
+
+def _hardExit(status: int) -> None:
+	"""`os._exit` after writing what the log thread still holds (`os._exit` skips `atexit`)."""
+	try:
+		from LevityDash.lib.log import drainLog
+		drainLog()
+	except Exception:  # noqa: BLE001
+		pass
+	os._exit(status)
+
 _terminating = False
 
 #: Seconds a first Ctrl+C stays 'armed' before the count resets.
@@ -89,7 +99,7 @@ def install_signals():
 				window.close()
 		else:
 			log.warning('Exiting immediately')
-			os._exit(1)
+			_hardExit(1)
 
 	def terminate(sig, frame) -> None:
 		global _terminating
@@ -100,12 +110,12 @@ def install_signals():
 			log = getLogger('LevityDash')
 		if _terminating:
 			log.warning(f'Signal {sig} again while closing: exiting immediately')
-			os._exit(128 + int(sig))
+			_hardExit(128 + int(sig))
 		_terminating = True
 		log.info(f'Caught signal {sig}, closing...')
 		# A hung driver call or a plugin that will not stop must not keep the process: whatever is left after the grace goes.
 		import threading
-		watchdog = threading.Timer(TERMINATE_GRACE, lambda: os._exit(128 + int(sig)))
+		watchdog = threading.Timer(TERMINATE_GRACE, lambda: _hardExit(128 + int(sig)))
 		watchdog.daemon = True
 		watchdog.start()
 		app = QApplication.instance()
@@ -117,7 +127,7 @@ def install_signals():
 				pass
 			app.quit()
 		else:
-			os._exit(128 + int(sig))
+			_hardExit(128 + int(sig))
 
 	def requestRestart() -> None:
 		# Runs on the hotkey reader thread. Only armed inside the same window a
