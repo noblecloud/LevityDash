@@ -115,6 +115,79 @@ def _find(owner):
 	return board, scene
 
 
+def _pictureBytes(value, depth: int = 0) -> tuple:
+	"""(pictures, bytes) of the QImages and QPixmaps in `value` (a picture, or a dict, list or tuple of them, two levels down)."""
+	from PySide6.QtGui import QImage, QPixmap
+	if isinstance(value, QImage):
+		return 1, value.sizeInBytes()
+	if isinstance(value, QPixmap):
+		return 1, value.width() * value.height() * 4
+	if depth >= 2:
+		return 0, 0
+	if isinstance(value, dict):
+		value = list(value.values())[:3000]
+	elif isinstance(value, (list, tuple)):
+		value = value[:3000]
+	else:
+		return 0, 0
+	count = size = 0
+	for v in value:
+		c, b = _pictureBytes(v, depth + 1)
+		count += c
+		size += b
+	return count, size
+
+
+def caches(owner) -> dict:
+	"""Who holds pictures: every scene item's own dicts and lists of QImage/QPixmap (card faces, moon pictures, radar frames, goo and orbit
+	flipbooks, text looks ...), summed by `Class.attribute`, the biggest eight; the module-level caches of the beam styles, the orbit sets still
+	referenced (live and stopped), and the pixmap cache limit."""
+	_board, scene = _find(owner)
+	out: dict = {}
+	held: dict = {}
+	if scene is not None:
+		for item in scene.items():
+			attrs = getattr(item, '__dict__', None)
+			if not attrs:
+				continue
+			for name, value in list(attrs.items()):
+				if not isinstance(value, (dict, list, tuple)) or not value:
+					continue
+				try:
+					count, size = _pictureBytes(value)
+				except Exception:   # noqa: BLE001
+					continue
+				if count:
+					key = f'{type(item).__name__}.{name}'
+					c, b = held.get(key, (0, 0))
+					held[key] = (c + count, b + size)
+	top = sorted(held.items(), key=lambda kv: -kv[1][1])[:8]
+	out['pictures_by_holder'] = {k: [c, b >> 20] for k, (c, b) in top}
+	out['pictures_held_mb'] = sum(b for _c, b in held.values()) >> 20
+	try:
+		from LevityDash.lib.ui.frontends.PySide import texteffect
+		sets = list(texteffect.ORBIT_SETS)
+		out['orbit_sets'] = [len(sets), sum(1 for m in sets if m is not None and not m.stop.is_set())]
+	except Exception:   # noqa: BLE001
+		pass
+	try:
+		from LevityDash.lib.ui.frontends.PySide.Modules.beam import styles
+		sizes = {}
+		for name in dir(styles):
+			if name.endswith('_cache') and isinstance(getattr(styles, name), dict):
+				c, b = _pictureBytes(getattr(styles, name))
+				sizes[name] = [len(getattr(styles, name)), b >> 20]
+		out['beam_caches'] = {k: v for k, v in sizes.items() if v[0]}
+	except Exception:   # noqa: BLE001
+		pass
+	try:
+		from PySide6.QtGui import QPixmapCache
+		out['pixmap_cache_limit_kb'] = QPixmapCache.cacheLimit()
+	except Exception:   # noqa: BLE001
+		pass
+	return out
+
+
 def _name(owner) -> str:
 	"""The dashboard file the window shows (two windows, two processes, one log name each)."""
 	try:
@@ -204,6 +277,7 @@ def deep(owner) -> dict:
 		out['top'] = dict(counts.most_common(12))
 	else:
 		out['grew'] = {k: counts[k] - _first.get(k, 0) for k, _ in (counts - _first).most_common(12)}
+	out.update(caches(owner))
 	out['deep_ms'] = round((time.perf_counter() - started) * 1000)
 	return out
 

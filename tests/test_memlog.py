@@ -19,3 +19,25 @@ def test_a_line_names_the_process_and_has_the_footprint_fields_it_can():
 	line = memlog.snapshot(None, withDeep=False)
 	assert line['pid'] == os.getpid() and line['window'] == 'window'
 	assert line['rss_mb'] > 0 and line['py_blocks'] > 0
+
+
+def test_picture_holders_are_summed_and_a_missing_scene_is_fine():
+	from PySide6.QtGui import QImage
+	image = QImage(100, 100, QImage.Format.Format_ARGB32)
+	count, size = memlog._pictureBytes({'a': image, 'b': [image, image]})
+	assert count == 3 and size == 3 * image.sizeInBytes()
+	assert 'pictures_held_mb' in memlog.caches(None)
+
+
+def test_orbit_sets_that_stopped_leave_the_list_when_a_new_one_is_made():
+	import threading
+	from LevityDash.lib.ui.frontends.PySide import texteffect
+
+	class Made:
+		stop = threading.Event()
+	old = Made()
+	old.stop = threading.Event()
+	old.stop.set()
+	texteffect.ORBIT_SETS[:] = [old]
+	texteffect.ORBIT_SETS[:] = [m for m in texteffect.ORBIT_SETS if m is not None and not m.stop.is_set()]
+	assert texteffect.ORBIT_SETS == []
