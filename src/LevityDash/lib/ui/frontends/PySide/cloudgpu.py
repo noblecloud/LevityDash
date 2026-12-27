@@ -179,12 +179,13 @@ def slow(step: str, started: float, limit: float = 50.0) -> float:
 	return slowMs(step, (time.perf_counter() - started) * 1000, limit)
 
 
-def slowMs(step: str, ms: float, limit: float = 50.0) -> float:
+def slowMs(step: str, ms: float, limit: float = 50.0, where: str = 'the GUI thread', extra: str = '') -> float:
+	"""`ms` of `step`; over `limit` it is logged at WARNING (once a minute per step), saying `where` it ran (the GUI thread by default)."""
 	if ms > limit:
 		now = time.monotonic()
 		if now - _slowAt.get(step, -1e9) >= 60.0:
 			_slowAt[step] = now
-			log.warning(f'cloud sky: {step} took {ms:.0f} ms on the GUI thread')
+			log.warning(f'cloud sky: {step} took {ms:.0f} ms on {where}{extra}')
 	return ms
 
 
