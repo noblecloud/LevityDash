@@ -1,0 +1,7 @@
+id = "Host"
+kind = "plugin"
+name = "Host"
+api = 1
+entry = "Host.py"
+description = "This computer: processor, memory, disks, network and top processes"
+keys = ["system.*"]

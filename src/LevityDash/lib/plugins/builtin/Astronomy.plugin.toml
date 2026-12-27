@@ -1,0 +1,7 @@
+id = "Astronomy"
+kind = "plugin"
+name = "Astronomy"
+api = 1
+entry = "Astronomy.py"
+description = "Sun and moon worked out on this computer"
+keys = ["astronomy.*"]

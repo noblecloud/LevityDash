@@ -1,0 +1,8 @@
+id = "OpenMeteo"
+kind = "plugin"
+name = "Open-Meteo"
+api = 1
+entry = "OpenMeteo.py"
+description = "Weather and forecasts from open-meteo.com, no key needed"
+needs = ["internet"]
+keys = ["environment.*"]

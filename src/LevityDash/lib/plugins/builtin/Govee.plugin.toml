@@ -1,0 +1,8 @@
+id = "Govee"
+kind = "plugin"
+name = "Govee"
+api = 1
+entry = "Govee.py"
+description = "Govee thermometers over Bluetooth"
+needs = ["bluetooth"]
+keys = ["indoor.*"]

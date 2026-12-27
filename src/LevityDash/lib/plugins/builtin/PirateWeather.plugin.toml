@@ -1,0 +1,8 @@
+id = "PirateWeather"
+kind = "plugin"
+name = "Pirate Weather"
+api = 1
+entry = "PirateWeather.py"
+description = "Weather and forecasts from pirateweather.net"
+needs = ["internet"]
+keys = ["environment.*", "astronomy.*"]

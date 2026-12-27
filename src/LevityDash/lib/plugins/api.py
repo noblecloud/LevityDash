@@ -34,6 +34,7 @@ from typing import Any, Awaitable, ClassVar, Dict, Mapping, Optional, Tuple
 
 import unitcorn as wu
 
+from LevityDash.lib.addons import API_VERSION
 from LevityDash.lib.config import userConfig
 from LevityDash.lib.configfile import dumpToml
 from LevityDash.lib.plugins.categories import CategoryItem, PERCENT_UNITS
@@ -47,9 +48,6 @@ from LevityDash.lib.plugins.web.http import Http, HttpError, redactUrl
 from LevityDash.lib.utils import LOCAL_TIMEZONE
 
 __all__ = ['API_VERSION', 'Key', 'SourcePlugin', 'PollingPlugin', 'Http', 'HttpError', 'redactUrl']
-
-#: What a manifest's `api` is checked against. It goes up only when a plugin written for the old one would break.
-API_VERSION = 1
 
 #: Plain words for the three things that have no unit.
 UNIT_WORDS = {'text': 'str', 'number': 'int', 'time': 'epoch'}

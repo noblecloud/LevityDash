@@ -8,7 +8,7 @@ from functools import cached_property, lru_cache
 from operator import attrgetter
 from pathlib import Path
 from types import SimpleNamespace, TracebackType
-from typing import Any, Dict, Iterable, Optional, Set, Text, Tuple, Type, TYPE_CHECKING, Union
+from typing import Any, ClassVar, Dict, Iterable, Optional, Set, Text, Tuple, Type, TYPE_CHECKING, Union
 
 from LevityDash.lib.EasyPath import EasyPath, EasyPathFile
 from LevityDash.lib.config import pluginConfig, PluginConfig
@@ -26,6 +26,7 @@ from LevityDash.lib.utils.shared import get
 from unitcorn import Time
 
 if TYPE_CHECKING:
+	from LevityDash.lib.addons import AddOn
 	from LevityDash.lib.plugins import PluginsLoader
 
 
@@ -420,7 +421,8 @@ class Plugin(metaclass=PluginMeta):
 	def enabled(self) -> bool:
 		if self.config is None:
 			raise NotImplementedError
-		return bool(self.config.getOrSet('plugin', 'enabled', 'True', self.config.getboolean))
+		# Read only: writing the default back would flatten a file someone wrote by hand and drop its comments.
+		return self.config.getboolean('plugin', 'enabled', fallback=True)
 
 	@enabled.setter
 	def enabled(self, value: bool):
@@ -434,6 +436,14 @@ class Plugin(metaclass=PluginMeta):
 	def disabled(self, value: bool):
 		self.enabled = not value
 
+	#: The add-on this plugin came in, set by the loader; its id is the plugin's name. A shipped plugin has none and goes by its class name.
+	addOn: ClassVar[Optional['AddOn']] = None
+
+	@classmethod
+	def configName(cls) -> str:
+		"""What its settings file, or folder, is called."""
+		return cls.addOn.id if cls.addOn is not None else cls.__name__
+
 	@classmethod
 	def getDefaultConfig(cls, plugin: 'Plugin', destination: EasyPath | EasyPathFile = None, replace: bool = True):
 		"""Gets the default config from the plugin's __defaultConfig__ attribute and places it in the config directory.
@@ -443,7 +453,8 @@ class Plugin(metaclass=PluginMeta):
 		called `<property object at 0x...>.toml`.
 		"""
 		if destination is None:
-			destination = EasyPathFile(pluginConfig.userPluginsDir.path / f'{cls.__name__}.toml', make=True)
+			place = pluginConfig.userPluginsDir.path / f'{cls.__name__}.toml' if cls.addOn is None else cls.addOn.configPath
+			destination = EasyPathFile(place, make=True)
 		elif isinstance(destination, str | Path):
 			destination = EasyPath(destination)
 
@@ -466,6 +477,11 @@ class Plugin(metaclass=PluginMeta):
 
 	@classmethod
 	def getConfig(cls, plugin: 'Plugin'):
+		if cls.addOn is not None:
+			path = cls.addOn.configPath
+			if path.is_file() and path.stat().st_size:
+				return PluginConfig(path=path, plugin=plugin)
+			return cls.getDefaultConfig(plugin)
 		ns = SimpleNamespace(file=f'{cls.__name__}.toml', legacy=f'{cls.__name__}.ini')
 
 		# Look in the userPlugins directory for config files.
@@ -488,7 +504,7 @@ class Plugin(metaclass=PluginMeta):
 
 	@property
 	def name(self) -> str:
-		return self.__class__.__name__
+		return type(self).configName()
 
 	def __hash__(self):
 		return hash(self.name)

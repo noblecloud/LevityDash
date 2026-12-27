@@ -1,0 +1,8 @@
+id = "OpenWeatherMap"
+kind = "plugin"
+name = "OpenWeatherMap"
+api = 1
+entry = "OpenWeatherMap.py"
+description = "Current weather from openweathermap.org (experimental)"
+needs = ["internet"]
+keys = ["environment.*"]
