@@ -209,7 +209,9 @@ def caches(owner) -> dict:
 	try:
 		from LevityDash.lib.ui import glass
 		out['glass_sdf'] = [len(glass._SDF), deepBytes(glass._SDF) >> 20]
-		out['glass_geometry'] = [len(glass._GEOMETRY), deepBytes(glass._GEOMETRY) >> 20]
+		out['glass_geometry'] = [len(glass._GEOMETRY), deepBytes(list(glass._GEOMETRY.values())) >> 20]
+		out['glass_rim'] = [len(glass._RIM), deepBytes(list(glass._RIM.values())) >> 20]
+		out['glass_stats'] = dict(glass.GEOMETRY_STATS)
 	except Exception:   # noqa: BLE001
 		pass
 	try:

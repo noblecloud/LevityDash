@@ -235,13 +235,38 @@ def test_edge_mapping_bad_values(edge):
 		glass.decodeEdge(edge)
 
 
-def test_the_shape_cache_is_bounded_by_bytes_and_drops_the_oldest(monkeypatch):
+def test_a_moving_sun_adds_only_a_rim_light_and_the_caches_are_bounded(monkeypatch):
 	from LevityDash.lib.ui import glass
 	glass._GEOMETRY.clear()
-	monkeypatch.setattr(glass, 'GEOMETRY_MAX_BYTES', 3 << 20)
+	glass._RIM.clear()
 	sdf = glass.roundedRectDistance(300, 200, 30.0, True)
 	for i in range(6):
-		glass._geometry(300, 200, 30.0, True, 20.0, 200, sdf, (-0.6 + i * .1, -0.7))
-	assert 1 <= len(glass._GEOMETRY) < 6
-	assert sum(a.nbytes for e in glass._GEOMETRY.values() for a in e if hasattr(a, 'nbytes')) <= (3 << 20) + (12 << 20)
+		glass._geometry(300, 200, 30.0, True, 20.0, 200, sdf, (-0.6 + i * .15, -0.7))
+	assert len(glass._GEOMETRY) == 1 and len(glass._RIM) == 6
+	monkeypatch.setattr(glass, 'RIM_MAX_BYTES', 2 * 300 * 200 * 4)
+	for i in range(6):
+		glass._geometry(300, 200, 30.0, True, 20.0, 200, sdf, (0.1 + i * .15, -0.7))
+	assert len(glass._RIM) == 2
+	monkeypatch.setattr(glass, 'GEOMETRY_MAX_BYTES', 1)
+	glass._geometry(310, 200, 30.0, True, 20.0, 200, glass.roundedRectDistance(310, 200, 30.0, True))
+	assert len(glass._GEOMETRY) == 1   # the newest always stays
 	glass._GEOMETRY.clear()
+	glass._RIM.clear()
+
+
+def test_threads_building_faces_together_do_not_break_the_caches():
+	import threading
+	from LevityDash.lib.ui import glass
+	errors = []
+
+	def work(k):
+		try:
+			for i in range(8):
+				w = 200 + 10 * ((k + i) % 3)
+				glass._geometry(w, 150, 20.0, True, 15.0, 150, glass.roundedRectDistance(w, 150, 20.0, True), (-0.5 + i * .1, -0.7))
+		except Exception as error:   # noqa: BLE001
+			errors.append(error)
+	threads = [threading.Thread(target=work, args=(k,)) for k in range(6)]
+	[t.start() for t in threads]
+	[t.join() for t in threads]
+	assert not errors
