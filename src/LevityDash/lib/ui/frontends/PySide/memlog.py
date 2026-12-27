@@ -38,6 +38,30 @@ def _zones() -> dict:
 		return {}
 
 
+def _footprint() -> dict:
+	"""The figure that counts when a lot is swapped out. macOS: `proc_pid_rusage` (RUSAGE_INFO_V2): `phys_footprint` is what Activity Monitor calls memory,
+	resident and page-ins beside it. Linux: swapped-out bytes from /proc."""
+	try:
+		if sys.platform == 'darwin':
+			class Info(ctypes.Structure):
+				_fields_ = [('uuid', ctypes.c_uint8 * 16)] + [(n, ctypes.c_uint64) for n in (
+					'user_time', 'system_time', 'pkg_idle_wkups', 'interrupt_wkups', 'pageins', 'wired_size', 'resident_size', 'phys_footprint',
+					'proc_start_abstime', 'proc_exit_abstime', 'child_user_time', 'child_system_time', 'child_pkg_idle_wkups', 'child_interrupt_wkups',
+					'child_pageins', 'child_elapsed_abstime', 'diskio_bytesread', 'diskio_byteswritten')]
+			libc = ctypes.CDLL('/usr/lib/libSystem.B.dylib')
+			info = Info()
+			if libc.proc_pid_rusage(os.getpid(), 2, ctypes.byref(info)) != 0:
+				return {}
+			return {'footprint_mb': info.phys_footprint >> 20, 'resident_ri_mb': info.resident_size >> 20, 'pageins': info.pageins}
+		with open('/proc/self/status') as f:
+			for line in f:
+				if line.startswith('VmSwap:'):
+					return {'swap_mb': int(line.split()[1]) >> 10}
+	except Exception:   # noqa: BLE001
+		pass
+	return {}
+
+
 def _mallinfo() -> dict:
 	if sys.platform == 'darwin':
 		return _zones()
@@ -91,10 +115,20 @@ def _find(owner):
 	return board, scene
 
 
+def _name(owner) -> str:
+	"""The dashboard file the window shows (two windows, two processes, one log name each)."""
+	try:
+		scene = owner.scene() if hasattr(owner, 'scene') else owner.view.scene()
+		return os.path.splitext(os.path.basename(str(scene.base.filePath)))[0] or 'window'
+	except Exception:   # noqa: BLE001
+		return 'window'
+
+
 def cheap(owner) -> dict:
 	"""A line that costs a few milliseconds: counters only, no walk of the Python heap."""
 	board, scene = _find(owner)
-	out = {'t': round(time.time() - START), 'rss_mb': _rss() >> 20, 'py_blocks': sys.getallocatedblocks()}
+	out = {'t': round(time.time() - START), 'pid': os.getpid(), 'window': _name(owner), 'rss_mb': _rss() >> 20, 'py_blocks': sys.getallocatedblocks()}
+	out.update(_footprint())
 	out.update(_mallinfo())
 	out.update(_arenas())
 	if board is not None:
@@ -107,10 +141,45 @@ def cheap(owner) -> dict:
 	return out
 
 
+def _numpyBytes(objects) -> list:
+	"""[arrays, MB] of the numpy arrays reachable from tracked containers. numpy arrays are not tracked by the garbage collector themselves, so
+	`gc.get_objects()` never lists them: look inside the dicts, lists and tuples that hold them. Counts each array that owns its data once."""
+	import numpy
+	nd = numpy.ndarray
+	seen: dict = {}
+	for o in objects:
+		kind = type(o)
+		if kind is nd:   # the few the collector does track (object arrays)
+			if o.base is None:
+				seen[id(o)] = o.nbytes
+			continue
+		if kind is not dict and kind is not list and kind is not tuple:
+			continue
+		# `gc.get_referents` walks the container the way the collector does and skips a NULL slot: iterating a tuple that
+		# `gc.get_objects()` returned half built (one was found in a plain script) segfaults.
+		for v in gc.get_referents(o):
+			if type(v) is nd and v.base is None:
+				seen[id(v)] = v.nbytes
+	return [len(seen), sum(seen.values()) >> 20]
+
+
+_deepCount = 0
+
+
+def _sum(items, size) -> int:
+	"""Sum size(item), skipping a wrapper whose C++ object is gone (a RuntimeError) instead of losing the whole line."""
+	total = 0
+	for item in items:
+		try:
+			total += size(item)
+		except Exception:   # noqa: BLE001
+			pass
+	return total
+
+
 def deep(owner) -> dict:
 	"""The walk: every live Python object by type, the Qt pictures and paths Python holds, numpy bytes, QObjects. One pass over `gc.get_objects()`."""
-	global _first
-	import numpy
+	global _first, _deepCount
 	from PySide6.QtCore import QObject
 	from PySide6.QtGui import QImage, QPixmap, QPainterPath
 	from PySide6.QtWidgets import QApplication
@@ -119,10 +188,14 @@ def deep(owner) -> dict:
 	counts = Counter(type(o).__name__ for o in objects)
 	images = [o for o in objects if isinstance(o, QImage)]
 	pixmaps = [o for o in objects if isinstance(o, QPixmap)]
-	arrays = [o for o in objects if isinstance(o, numpy.ndarray) and o.base is None]
-	out = {'qimage': [len(images), sum(i.sizeInBytes() for i in images) >> 20], 'qpixmap': [len(pixmaps), sum(p.width() * p.height() * 4 for p in pixmaps) >> 20],
-		'numpy': [len(arrays), sum(a.nbytes for a in arrays) >> 20], 'qpainterpath': sum(1 for o in objects if isinstance(o, QPainterPath)),
+	_deepCount += 1
+	out = {'qimage': [len(images), _sum(images, lambda i: i.sizeInBytes()) >> 20], 'qpixmap': [len(pixmaps), _sum(pixmaps, lambda p: p.width() * p.height() * 4) >> 20],
+		'qpainterpath': sum(1 for o in objects if isinstance(o, QPainterPath)),
 		'objects': len(objects)}
+	if _deepCount % 3 == 1:   # the walk through every container costs more than the rest of the deep line: every third time
+		t1 = time.perf_counter()
+		out['numpy'] = _numpyBytes(objects)
+		out['numpy_ms'] = round((time.perf_counter() - t1) * 1000)
 	app = QApplication.instance()
 	if app is not None:
 		out['qobjects'] = len(app.findChildren(QObject))
@@ -146,6 +219,8 @@ def install(window, board=None):
 	path = os.environ.get('LEVITY_MEMLOG')
 	if not path:
 		return None
+	root, ext = os.path.splitext(path)
+	path = f'{root}-{os.getpid()}{ext or ".jsonl"}'   # one file per process: the map window is a second frontend
 	from PySide6.QtCore import QTimer
 	every = float(os.environ.get('LEVITY_MEMLOG_EVERY', '60'))
 	deepEvery = float(os.environ.get('LEVITY_MEMLOG_DEEP', '600'))
