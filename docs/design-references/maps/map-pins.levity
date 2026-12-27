@@ -1,0 +1,37 @@
+# One map, three kinds of points at once, all made up (replay sources): lightning that flashes and cools,
+# ships that move with a heading and a track, and old, roughly placed sighting reports that linger for weeks.
+# The place is only a stand-in; leave out lat and lon to centre on [Location].
+sky: false
+items:
+  - type: map
+    name: map
+    layer: none
+    lat: 37.8
+    lon: -122.3
+    zoom: 8.6
+    marker: false
+    place: false
+    stamp: false
+    legend: false
+    borders: 1.4
+    overlays:
+      - source: replay:sightings      # events kept for weeks, with a fuzz radius
+        shape: blob
+        color: '#b69cff'
+        fade: 14d
+        floor: 0.25
+        size: 1
+      - source: replay:ships          # tracked: each report moves the ship; no report for ttl and it goes
+        shape: ship
+        color: '#7fe3ff'
+        ttl: 10m
+        fade: 2h
+        track: 15m
+        label: true
+      - source: replay:lightning      # events: pop, glow, cool to red, gone
+        shape: dot
+        color: strike
+        flash: 3s
+        fade: 10m
+        size: 0.9
+    geometry: {x: 0%, y: 0%, width: 100%, height: 100%}

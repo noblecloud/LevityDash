@@ -732,3 +732,52 @@ def test_the_map_zooms_in_when_rain_is_near_and_out_when_it_is_far():
 	gone, judge = _nearFake(250, near=True)
 	judge(gone)
 	assert not gone._near and gone.reloaded == 1  # 240 km: out
+
+
+# -- overlays --------------------------------------------------------------------------------------------------------
+
+def test_a_map_without_overlays_has_no_overlay_item(dashboard, offline):
+	sandbox, item = _map(dashboard, layer='none')
+	try:
+		assert item._overlayPart is None and item.overlays is None
+	finally:
+		sandbox.delete()
+
+
+def test_overlays_draw_points_and_only_repaint_what_changed(dashboard, offline):
+	import time as _time
+	clock = [_time.time()]
+	sandbox, item = _map(dashboard, layer='none', basemap='none', labels=False, legend=False, stamp=False, overlays=[
+		{'source': 'replay:lightning', 'shape': 'dot', 'color': 'strike', 'flash': '2s', 'fade': '20m'},
+		{'source': 'replay:ships', 'shape': 'ship', 'ttl': '10m', 'track': '15m', 'fade': '2h'},
+	])
+	try:
+		part = item._overlayPart
+		assert part is not None and len(part.layers) == 2
+		part.clock = lambda: clock[0]
+		part.tick()
+		assert all(layer.points for layer in part.layers)
+		from PySide6.QtGui import QImage, QPainter
+		image = QImage(int(item.rect().width()), int(item.rect().height()), QImage.Format.Format_ARGB32)
+		image.fill(0)
+		painter = QPainter(image)
+		part.paint(painter, None)
+		painter.end()
+		assert any(image.pixelColor(x, y).alpha() for x in range(0, image.width(), 3) for y in range(0, image.height(), 3))
+		for layer in part.layers:   # one tick later, nothing has moved: nothing is marked to repaint
+			assert all(p.drawn is not None for p in layer.points.values())
+		before = {k: p.drawn[0] for k, p in part.layers[1].points.items()}
+		clock[0] += 600
+		part.tick()
+		assert any(k not in before or before[k] != p.drawn[0] for k, p in part.layers[1].points.items()) or not part.layers[1].points
+	finally:
+		sandbox.delete()
+
+
+def test_a_bad_overlay_setting_is_refused(dashboard, offline):
+	sandbox, item = _map(dashboard, layer='none')
+	try:
+		with pytest.raises(ValueError):
+			item.overlays = [{'shape': 'star'}]
+	finally:
+		sandbox.delete()

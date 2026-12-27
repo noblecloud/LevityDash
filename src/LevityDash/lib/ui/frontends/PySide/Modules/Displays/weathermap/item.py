@@ -59,10 +59,11 @@ from LevityDash.lib.log import LevityPluginLog
 from LevityDash.lib.stateful import StateProperty
 from LevityDash.lib.ui.colors import theme
 from LevityDash.lib.ui.frontends.PySide.Modules.Panel import Panel
-from LevityDash.lib.ui.frontends.PySide.Modules.Displays.weathermap import data, motion, palette
+from LevityDash.lib.ui.frontends.PySide.Modules.Displays.weathermap import data, motion, overlays, palette
 from LevityDash.lib.ui.frontends.PySide.Modules.Displays.weathermap.field import upsample, wrapDegrees
 from LevityDash.lib.ui.frontends.PySide.Modules.Displays.weathermap.geo import Viewport
 from LevityDash.lib.ui.frontends.PySide.Modules.Displays.weathermap.loader import Loader, toArray, toImage
+from LevityDash.lib.ui.frontends.PySide.Modules.Displays.weathermap.overlayitem import OverlayPart
 from LevityDash.lib.ui.frontends.PySide.utils import cacheItem
 
 __all__ = ['WeatherMap']
@@ -204,6 +205,10 @@ class WeatherMap(Panel, tag='map'):
 		self._failed: dict = {}
 		self._warned: set = set()
 		self._viewKey = None
+		self._overlaySpecs: Optional[list] = None  #: the `overlays:` setting as written
+		self._overlayLayers: list = []
+		self._overlayPart: Optional[OverlayPart] = None
+		self._overlayView = None
 		self._loader: Optional[Loader] = None
 		super().__init__(*args, **kwargs)
 		self.setFlag(QGraphicsItem.GraphicsItemFlag.ItemHasNoContents, False)
@@ -216,6 +221,7 @@ class WeatherMap(Panel, tag='map'):
 		cacheItem(self)
 		self._ready = True
 		self.signals.resized.connect(self._resized)
+		self._syncOverlays()
 		self._reload()
 
 	# -- life ---------------------------------------------------------------------------------
@@ -229,6 +235,8 @@ class WeatherMap(Panel, tag='map'):
 
 	def release(self):
 		self._ready = False
+		if self._overlayPart is not None:
+			self._overlayPart.release()
 		for timer in (getattr(self, '_stepper', None), getattr(self, '_ticker', None)):
 			if timer is not None:
 				timer.stop()
@@ -322,6 +330,9 @@ class WeatherMap(Panel, tag='map'):
 			self._schedule()
 		elif self._layer in ('temperature', 'wind', 'clouds'):
 			self._askFields(vp)
+		if self._overlayPart is not None and (view := (vp.lat, vp.lon, vp.zoom, vp.width, vp.height)) != self._overlayView:
+			self._overlayView = view
+			self._overlayPart.refresh()   # the map moved or resized: the pins follow; a tile arriving does not do this
 		self.update()
 
 	def _due(self, key) -> bool:
@@ -939,6 +950,43 @@ class WeatherMap(Panel, tag='map'):
 		if not low < high:
 			raise ValueError(f'range is [low, high] with low below high, not {value!r}')
 		return [low, high]
+
+	@StateProperty(key='overlays', default=None, after=refresh)
+	def overlays(self) -> Optional[list]:
+		"""Points over the map, several at once, each with its own source, look and ageing (`overlays.py`)."""
+		return self._overlaySpecs
+
+	@overlays.setter
+	def overlays(self, value):
+		self._overlayLayers = [overlays.parseLayer(spec) for spec in (value or [])]
+		self._overlaySpecs = [dict(spec) for spec in value] if value else None
+		if self._ready:
+			self._syncOverlays()
+
+	@overlays.decode
+	def overlays(self, value):
+		if value is None:
+			return None
+		if isinstance(value, dict):
+			value = [value]
+		for spec in value:
+			overlays.parseLayer(spec)
+		return [dict(spec) for spec in value]
+
+	def _syncOverlays(self):
+		"""Make, change or remove the child that draws the points. A map with no overlays has no child and costs nothing extra."""
+		if not self._overlayLayers:
+			if self._overlayPart is not None:
+				self._overlayPart.release()
+				self._overlayPart.setParentItem(None)
+				if self._overlayPart.scene() is not None:
+					self._overlayPart.scene().removeItem(self._overlayPart)
+				self._overlayPart = None
+			return
+		if self._overlayPart is None:
+			self._overlayPart = OverlayPart(self)
+		self._overlayView = None
+		self._overlayPart.setLayers(self._overlayLayers)
 
 	@StateProperty(key='tiles', default=None, after=_reload)
 	def tiles(self) -> Optional[str]:

@@ -84,3 +84,44 @@ The render has to wait for the tiles, so give it a long `--settle`. Other exampl
 ## Leaving the cloud sky out
 
 A map that covers the whole window hides the ground, so the cloud sky (`[Sky] clouds`) would be drawn for nothing. Write `sky: false` at the root of the dashboard (the shipped `WeatherMap.levity` does) and no sky is asked for while it is open; the ground is the plain background. Without the line the sky is drawn as before.
+
+## Overlays: pins, ships and reports on the map
+
+`overlays:` puts points over the map, several at once, each with its own source, look and ageing. A map without it is unchanged.
+
+```yaml
+- type: map
+  layer: none                  # or radar underneath
+  overlays:
+    - source: replay:lightning   # where the points come from
+      shape: dot                 # dot | ring | blob | arrow | ship
+      color: strike              # a ramp over the point's life (strike | ember | cool), a theme colour or '#rrggbb'
+      flash: 3s                  # a new point pops and glows this long
+      fade: 10m                  # then dims, and is dropped after this long
+    - source: replay:ships
+      shape: ship
+      ttl: 10m                   # a tracked point not heard from for this long is dropped
+      track: 15m                 # a fading path behind it
+      label: true
+    - source: replay:sightings
+      shape: blob
+      color: '#b69cff'
+      fade: 14d
+      floor: 0.25                # old reports never dim below this share
+```
+
+| Setting | Default | |
+|---|---|---|
+| `source` | none | `replay:lightning`, `replay:ships` or `replay:sightings` (made-up points to design with). Real sources arrive through plugins and are not wired yet: an unknown name draws nothing and logs once. |
+| `shape` | `dot` | `dot`, `ring` (grows as it ages), `blob` (soft glow), `arrow` or `ship` (turned to the heading). |
+| `color` | `accent` | A ramp name, a theme colour or `#rrggbb`. A ramp runs over the point's whole life, newest first. |
+| `size` | `1` | A multiplier on the usual size, about 1.2% of the map's shorter side. |
+| `flash` | `0` | How long a new point pops. |
+| `fade` | `20m` | A point dims, then goes, this long after its time. |
+| `floor` | `0` | The share of strength a point keeps until it goes. |
+| `ttl` | none | For points with an id: how long without an update before they go. |
+| `track` | `0` | Seconds of path kept behind a tracked point. |
+| `label` | `false` | Write the point's label beside it. |
+| `max` | `500` | The most points kept; the oldest go first. |
+
+A point has a place and a time, and may have an id, a heading, a speed, a radius (how roughly it is placed, drawn as a soft ring) and a label. A point with an id replaces its earlier position, so a ship moves; one without is an event and stays where it fell until it fades. Pins are painted by a child item of their own, so a new strike repaints only the small rectangle around it and the base map and radar are not redrawn. With no points nothing ticks. Example: `docs/design-references/maps/map-pins.levity`; `devtools/map_pins_clip.py` renders it as a still and a clip.

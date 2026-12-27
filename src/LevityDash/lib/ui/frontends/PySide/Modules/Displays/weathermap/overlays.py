@@ -1,0 +1,320 @@
+"""Overlays for `type: map`: points that come and go on top of the base map and its layer. No Qt: the model of what is
+on the map and how it ages, so it can be tested with a clock that is only a number.
+
+```yaml
+- type: map
+  layer: none                 # a pin map needs no radar underneath; any layer works
+  overlays:                   # several at once, drawn in this order
+    - source: replay:lightning   # where the points come from (see Sources)
+      shape: dot                 # dot | ring | blob | arrow | ship
+      color: strike              # a ramp over the point's life (strike | ember | cool), a theme colour or '#rrggbb'
+      size: 1                    # a multiplier on the usual size (about 1.2% of the map's shorter side)
+      flash: 2s                  # a new point pops and glows this long
+      fade: 20m                  # then dims, and is dropped after this long
+      floor: 0                   # a point never dims below this share (0..1) before it is dropped
+      ttl: 10m                   # a point with an id that has not been updated for this long is dropped
+      track: 0                   # seconds of path kept behind a moving point with an id (0 for none)
+      label: false               # write the point's label beside it
+      max: 500                   # the most points kept; the oldest go first
+```
+
+A *point* has a place (`lat`, `lon`) and a `time`, and may have an `id`, a `heading` (degrees clockwise from north), a
+`speed` (m/s), a `radius` in metres (how roughly it is placed, drawn as a soft ring) and a `label`. A point **with** an id
+replaces the one before it, so a ship that reports again moves; a point **without** one is an event and stays where it
+fell until it fades. The three shapes of life, all from the same settings:
+
+- *lightning*: events, `flash: 2s`, `fade: 20m`: it pops, glows, cools to red and goes.
+- *ships*: ids, `ttl: 10m`, `track: 15m`: each report moves the ship; no report for `ttl` and it dims and goes.
+- *sightings*: events, `fade: 14d`, `floor: 0.2`: they stay for weeks, quietly, and carry a `radius`.
+
+**Sources.** `replay:lightning`, `replay:ships` and `replay:sightings` make up believable points around the middle of
+the view (a storm cell drifting, ships on courses, scattered old reports), to design and test with. Real sources come
+from plugins (a plugin hands the map events or tracked points) and are named by their key; they are not wired yet, so
+an unknown source draws nothing and warns once.
+"""
+from __future__ import annotations
+
+import math
+import random
+from collections import deque
+from dataclasses import dataclass, field
+from typing import Optional, Protocol
+
+__all__ = [
+	'Point', 'Layer', 'Source', 'ReplaySource', 'makeSource', 'parseDuration', 'parseLayer', 'RAMPS', 'SHAPES',
+]
+
+SHAPES = ('dot', 'ring', 'blob', 'arrow', 'ship')
+
+#: Colour stops over a point's whole life, newest first. The theme-free ones; anything else is a theme colour or hex.
+RAMPS: dict[str, tuple[str, ...]] = {
+	'strike': ('#ffffff', '#ffe14d', '#ff9124', '#d03a1a'),
+	'ember':  ('#fff2c4', '#ffb347', '#ff6a2a', '#7a1f1f'),
+	'cool':   ('#e8fbff', '#7fe3ff', '#3d8bff', '#3a2f9e'),
+}
+
+_UNITS = {'s': 1.0, 'm': 60.0, 'h': 3600.0, 'd': 86400.0, 'w': 7*86400.0}
+
+
+def parseDuration(value, default: Optional[float] = None) -> float:
+	"""Seconds from `90`, `'90'`, `'2s'`, `'20m'`, `'6h'`, `'14d'`, `'2w'`."""
+	if value is None:
+		if default is None:
+			raise ValueError('a duration is missing')
+		return default
+	if isinstance(value, (int, float)) and not isinstance(value, bool):
+		seconds = float(value)
+	else:
+		text = str(value).strip().lower()
+		try:
+			seconds = float(text[:-1])*_UNITS[text[-1]] if text and text[-1] in _UNITS else float(text)
+		except (ValueError, KeyError):
+			raise ValueError(f'{value!r} is not a duration; write seconds or a number with s, m, h, d or w, like 20m') from None
+	if seconds < 0 or not math.isfinite(seconds):
+		raise ValueError(f'a duration cannot be {value!r}')
+	return seconds
+
+
+@dataclass
+class Point:
+	lat: float
+	lon: float
+	time: float                       #: when it happened or was last reported (seconds, the same clock as the layer's `now`)
+	id: Optional[str] = None
+	heading: Optional[float] = None
+	speed: Optional[float] = None
+	altitude: Optional[float] = None  #: metres
+	radius: Optional[float] = None    #: metres of doubt about the place
+	label: Optional[str] = None
+	weight: Optional[float] = None
+	extra: Optional[dict] = None
+	#: set by the painter: what was last drawn, so only a change repaints
+	drawn: Optional[tuple] = field(default=None, repr=False, compare=False)
+
+
+class Source(Protocol):
+	def poll(self, now: float) -> list[Point]:
+		"""New or updated points since the last call."""
+
+
+@dataclass
+class Layer:
+	"""One overlay: its style, its life rules and the points it holds."""
+	source: str = ''
+	shape: str = 'dot'
+	color: str = 'accent'
+	size: float = 1.0
+	flash: float = 2.0
+	fade: float = 1200.0
+	floor: float = 0.0
+	ttl: Optional[float] = None
+	track: float = 0.0
+	label: bool = False
+	max: int = 500
+	points: dict = field(default_factory=dict)
+	tracks: dict = field(default_factory=dict)
+	_serial: int = 0
+
+	def add(self, points, now: float):
+		for point in points:
+			if point.id is not None:
+				key = str(point.id)
+				old = self.points.get(key)
+				if old is not None and point.heading is None and (old.lat, old.lon) != (point.lat, point.lon):
+					point.heading = bearing(old.lat, old.lon, point.lat, point.lon)   # a ship that did not say, still has a course
+				if self.track > 0:
+					trail = self.tracks.setdefault(key, deque(maxlen=400))
+					if old is not None:
+						trail.append((old.lat, old.lon, old.time))
+				self.points[key] = point
+			else:
+				self._serial += 1
+				self.points[f'#{self._serial}'] = point
+		if len(self.points) > self.max:
+			for key, _ in sorted(self.points.items(), key=lambda kv: kv[1].time)[:len(self.points) - self.max]:
+				self.points.pop(key, None)
+				self.tracks.pop(key, None)
+
+	def lifetime(self, point: Point) -> float:
+		return min(self.ttl, self.fade) if point.id is not None and self.ttl else self.fade
+
+	def age(self, point: Point, now: float) -> float:
+		return max(0.0, now - point.time)
+
+	def expire(self, now: float) -> bool:
+		"""Drop what has lived out its life, and track points that have gone old. True when anything went."""
+		gone = [k for k, p in self.points.items() if self.age(p, now) >= self.lifetime(p)]
+		for key in gone:
+			self.points.pop(key, None)
+			self.tracks.pop(key, None)
+		if self.track > 0:
+			for trail in self.tracks.values():
+				while trail and now - trail[0][2] > self.track:
+					trail.popleft()
+		return bool(gone)
+
+	def strength(self, point: Point, now: float) -> float:
+		"""0..1 how present the point is: full while it flashes, then easing down to `floor` over its life."""
+		age = self.age(point, now)
+		life = self.lifetime(point)
+		if age <= self.flash or life <= self.flash:
+			return 1.0
+		left = 1.0 - (age - self.flash)/(life - self.flash)
+		return self.floor + (1.0 - self.floor)*max(0.0, min(1.0, left))
+
+	def phase(self, point: Point, now: float) -> float:
+		"""0 when new to 1 at the end of its life: where on the colour ramp it is."""
+		life = self.lifetime(point)
+		return min(1.0, self.age(point, now)/life) if life > 0 else 1.0
+
+	def flashing(self, point: Point, now: float) -> float:
+		"""1 at birth falling to 0 as the flash ends; 0 after."""
+		return max(0.0, 1.0 - self.age(point, now)/self.flash) if self.flash > 0 else 0.0
+
+	def busy(self, now: float) -> bool:
+		"""Anything still in its flash, so the picture has to move quickly."""
+		return any(self.age(p, now) < self.flash for p in self.points.values())
+
+
+def parseLayer(spec) -> Layer:
+	"""A `Layer` from one `overlays:` entry; says what is wrong in words."""
+	if not isinstance(spec, dict):
+		raise ValueError(f'an overlay is a set of settings (source, shape, ...), not {spec!r}')
+	spec = {str(k).lower().replace('_', '-'): v for k, v in spec.items()}
+	known = {'type', 'source', 'shape', 'color', 'size', 'flash', 'fade', 'floor', 'ttl', 'track', 'label', 'max'}
+	if extra := sorted(set(spec) - known):
+		raise ValueError(f'overlay setting {extra[0]!r} is not one of {", ".join(sorted(known - {"type"}))}')
+	if spec.get('type', 'pins') not in ('pins', 'points'):
+		raise ValueError(f"overlay type {spec['type']!r} is not 'pins'")
+	shape = str(spec.get('shape', 'dot')).lower()
+	if shape not in SHAPES:
+		raise ValueError(f'overlay shape {shape!r} is not one of {", ".join(SHAPES)}')
+	layer = Layer(
+		source=str(spec.get('source', '')),
+		shape=shape,
+		color=str(spec.get('color', 'accent')),
+		size=float(spec.get('size', 1.0)),
+		flash=parseDuration(spec.get('flash'), 0.0),
+		fade=parseDuration(spec.get('fade'), 1200.0),
+		floor=min(1.0, max(0.0, float(spec.get('floor', 0.0)))),
+		ttl=parseDuration(spec['ttl']) if spec.get('ttl') is not None else None,
+		track=parseDuration(spec.get('track'), 0.0),
+		label=bool(spec.get('label', False)),
+		max=max(1, int(spec.get('max', 500))),
+	)
+	if layer.size <= 0:
+		raise ValueError('overlay size must be above 0')
+	if layer.fade <= 0:
+		raise ValueError('overlay fade must be above 0')
+	return layer
+
+
+# -- geometry ------------------------------------------------------------------------------------------------------
+
+def bearing(lat1: float, lon1: float, lat2: float, lon2: float) -> float:
+	p1, p2, dl = math.radians(lat1), math.radians(lat2), math.radians(lon2 - lon1)
+	y = math.sin(dl)*math.cos(p2)
+	x = math.cos(p1)*math.sin(p2) - math.sin(p1)*math.cos(p2)*math.cos(dl)
+	return (math.degrees(math.atan2(y, x)) + 360.0) % 360.0
+
+
+def move(lat: float, lon: float, heading: float, km: float) -> tuple[float, float]:
+	"""Where `km` along `heading` from a place leads (flat-earth step; the replay only needs it plausible)."""
+	rad = math.radians(heading)
+	dlat = km*math.cos(rad)/111.2
+	dlon = km*math.sin(rad)/(111.2*max(0.05, math.cos(math.radians(lat))))
+	return lat + dlat, lon + dlon
+
+
+# -- replay sources ------------------------------------------------------------------------------------------------
+
+class ReplaySource:
+	"""Made-up points around `(lat, lon)`, `span` km across, that follow the clock handed to `poll`. Seeded, so a test and a
+	picture show the same thing twice."""
+
+	def __init__(self, kind: str, seed: int = 7):
+		if kind not in ('lightning', 'ships', 'sightings'):
+			raise ValueError(f'no replay called {kind!r}; try lightning, ships or sightings')
+		self.kind = kind
+		self._rng = random.Random(seed)
+		self._centre: Optional[tuple[float, float, float]] = None
+		self._last: Optional[float] = None
+		self._state: list = []
+
+	def aim(self, lat: float, lon: float, span: float):
+		"""Where the view is. Called whenever it changes; the first call decides where the story happens."""
+		if self._centre is None:
+			self._centre = (lat, lon, max(10.0, span))
+
+	def poll(self, now: float) -> list[Point]:
+		if self._centre is None:
+			return []
+		first = self._last is None
+		since = 0.0 if first else now - self._last
+		self._last = now
+		return getattr(self, f'_{self.kind}')(now, since, first)
+
+	def _scatter(self, spread: float) -> tuple[float, float]:
+		lat, lon, span = self._centre
+		return move(*move(lat, lon, 0.0, self._rng.gauss(0, span*spread)), 90.0, self._rng.gauss(0, span*spread))
+
+	def _lightning(self, now, since, first):
+		"""A cell some way off, drifting north-east, striking every few seconds while it lasts."""
+		rng = self._rng
+		lat, lon, span = self._centre
+		if first:
+			self._state = [move(lat, lon, rng.uniform(0, 360), span*0.2), 45.0]
+		cell, heading = self._state
+		back = 540.0 if first else min(since, 60.0)
+		out = []
+		for _ in range(max(0, int(rng.gauss(back*0.25, math.sqrt(back*0.25))))):
+			t = now - rng.uniform(0.0, back)
+			drift = move(*cell, heading, 0.002*(t - now))
+			latp, lonp = move(*move(*drift, 0.0, rng.gauss(0, span*0.05)), 90.0, rng.gauss(0, span*0.07))
+			out.append(Point(latp, lonp, t))
+		if not first:
+			self._state[0] = move(*cell, heading, 0.002*since)
+		return out
+
+	def _ships(self, now, since, first):
+		rng = self._rng
+		lat, lon, span = self._centre
+		step = 10.0   # a ship reports every 10 s
+		if first:
+			self._state = []
+			for i in range(9):
+				self._state.append({
+					'id': f'{rng.randrange(200000000, 799999999)}', 'at': move(lat, lon, rng.uniform(0, 360), span*rng.uniform(0.05, 0.45)),
+					'heading': rng.choice((20, 70, 110, 200, 250, 300)) + rng.uniform(-8, 8), 'knots': rng.choice((0.3, 8.0, 11.0, 14.0, 18.0)),
+					'next': now - 1200.0, 'silent': now + 120.0 if i == 8 else None,   # the last one stops reporting two minutes in
+					'label': rng.choice(('MV Alder', 'Tern', 'Corvus', 'Halcyon', 'Pelican', 'Meridian', 'Sable', 'Orchard Bay', 'Vega')),
+				})
+		out = []
+		for ship in self._state:
+			while ship['next'] <= now:
+				at = ship['next']
+				ship['next'] += step
+				ship['at'] = move(*ship['at'], ship['heading'], ship['knots']*1.852/3600.0*step)
+				ship['heading'] += rng.uniform(-1.5, 1.5)
+				if ship['silent'] is not None and at > ship['silent']:
+					continue
+				out.append(Point(*ship['at'], at, id=ship['id'], heading=ship['heading'], speed=ship['knots']*0.5144, label=ship['label']))
+		return out
+
+	def _sightings(self, now, since, first):
+		rng = self._rng
+		out = []
+		if first:
+			for _ in range(14):
+				place = self._scatter(0.18)
+				out.append(Point(*place, now - rng.uniform(0.2, 13.0)*86400.0, radius=rng.choice((2000, 5000, 10000, 20000)), label=rng.choice(('triangle, silent', 'lights in a row', 'orange orb', 'disc, hovering', 'fast, no sound'))))
+		elif rng.random() < since/600.0:
+			out.append(Point(*self._scatter(0.18), now, radius=rng.choice((2000, 5000, 10000)), label='orange orb'))
+		return out
+
+
+def makeSource(name: str, seed: int = 7) -> Optional[Source]:
+	"""The source called `name`, or None when nothing is wired to it yet."""
+	if name.startswith('replay:'):
+		return ReplaySource(name.split(':', 1)[1], seed)
+	return None
