@@ -119,7 +119,7 @@ def _without(node: Any, base: Any) -> Any:
 
 #: First keys that make a one-key item a shorthand a stack reads (`spacer: {…}`, `{type}: {…}`); a dotted data key does too.
 SHORT_TYPES = ('spacer', 'group', 'stack', 'grid', 'value-stack', 'titled-group', 'switch', 'spotlight', 'band', 'text', 'label', 'graph', 'mini-graph', 'polar', 'clock', 'moon',
-               'slab-wall', 'slab', 'tick-ring', 'lamp-scale', 'tape', 'trend-word', 'sun-arc', 'minute-ticks', 'outlook', 'week-range', 'rain-wave', 'wind-lines', 'forecast-phrase', 'sky-picture', 'liquid-clock')
+               'slab-wall', 'slab', 'tick-ring', 'dial', 'lamp-scale', 'tape', 'trend-word', 'sun-arc', 'minute-ticks', 'outlook', 'week-range', 'rain-wave', 'wind-lines', 'forecast-phrase', 'sky-picture', 'liquid-clock')
 
 
 def holds(item: Any) -> bool:

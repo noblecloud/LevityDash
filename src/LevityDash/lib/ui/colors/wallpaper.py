@@ -60,10 +60,7 @@ class Wallpaper:
 		self.fit = str(spec.get('fit', 'cover')).lower()
 		if self.fit not in FITS:
 			raise _theme.ThemeError(f'background image: fit is one of {", ".join(FITS)}, not {self.fit!r}')
-		self.blur = min(0.5, max(0.0, float(spec.get('blur', 0.0))))
-		self.dim = min(1.0, max(0.0, float(spec.get('dim', 0.0))))
-		self.tint = Color.decode(active.resolve(spec['tint'])).QColor if spec.get('tint') is not None else None
-		self.tintAmount = min(1.0, max(0.0, float(spec.get('tint-amount', 0.25 if self.tint else 0.0))))
+		self._decodeFinish(spec, active)
 		fallback = spec.get('fallback', '$background')
 		self.fallback = Color.decode(active.resolve(fallback)).QColor
 		self.path = resolve(self.name, folder)
@@ -73,8 +70,18 @@ class Wallpaper:
 			_warned.add(self.name)
 			log.warning(f'background image {self.name!r} was not found; the ground is {self.fallback.name()}')
 
+	def _decodeFinish(self, spec: dict, active: _theme.Theme) -> None:
+		"""What is done to the finished picture, whatever it is of: blur, tint and dim."""
+		self.blur = min(0.5, max(0.0, float(spec.get('blur', 0.0))))
+		self.dim = min(1.0, max(0.0, float(spec.get('dim', 0.0))))
+		self.tint = Color.decode(active.resolve(spec['tint'])).QColor if spec.get('tint') is not None else None
+		self.tintAmount = min(1.0, max(0.0, float(spec.get('tint-amount', 0.25 if self.tint else 0.0))))
+
+	def _finishKey(self) -> tuple:
+		return self.blur, self.dim, self.tint.rgba() if self.tint else None, self.tintAmount
+
 	def key(self) -> tuple:
-		return (str(self.path), self.fit, self.blur, self.dim, self.tint.rgba() if self.tint else None, self.tintAmount, self.fallback.rgba())
+		return (str(self.path), self.fit, *self._finishKey(), self.fallback.rgba())
 
 	def source(self) -> Optional[QImage]:
 		if self._source is None and self.path is not None:
@@ -86,6 +93,24 @@ class Wallpaper:
 			self._source = image.convertToFormat(QImage.Format.Format_ARGB32_Premultiplied)
 		return self._source
 
+	def _available(self) -> bool:
+		return self.source() is not None
+
+	def _paint(self, out: QImage, size: QSize) -> None:
+		"""The picture itself, fitted to ``size``; blur, tint and dim come after."""
+		source = self.source()
+		painter = QPainter(out)
+		painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
+		target = QRectF(0, 0, size.width(), size.height())
+		sw, sh = source.width(), source.height()
+		if self.fit == 'stretch':
+			painter.drawImage(target, source)
+		else:
+			scale = (max if self.fit == 'cover' else min)(size.width() / sw, size.height() / sh)
+			w, h = sw * scale, sh * scale
+			painter.drawImage(QRectF((size.width() - w) / 2, (size.height() - h) / 2, w, h), source)
+		painter.end()
+
 	def render(self, size: QSize) -> QImage:
 		"""The ground at ``size`` (device pixels): fitted, blurred, tinted and dimmed. The fallback colour when there is no picture."""
 		key = (size.width(), size.height())
@@ -93,19 +118,8 @@ class Wallpaper:
 			return self._made[1]
 		out = QImage(size, QImage.Format.Format_ARGB32_Premultiplied)
 		out.fill(self.fallback)
-		source = self.source()
-		if source is not None and size.width() > 0 and size.height() > 0:
-			painter = QPainter(out)
-			painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
-			target = QRectF(0, 0, size.width(), size.height())
-			sw, sh = source.width(), source.height()
-			if self.fit == 'stretch':
-				painter.drawImage(target, source)
-			else:
-				scale = (max if self.fit == 'cover' else min)(size.width() / sw, size.height() / sh)
-				w, h = sw * scale, sh * scale
-				painter.drawImage(QRectF((size.width() - w) / 2, (size.height() - h) / 2, w, h), source)
-			painter.end()
+		if self._available() and size.width() > 0 and size.height() > 0:
+			self._paint(out, size)
 			if self.blur > 0:
 				out = self._blurred(out, size)
 			if self.tint is not None and self.tintAmount > 0:

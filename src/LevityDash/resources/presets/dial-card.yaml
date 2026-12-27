@@ -1,0 +1,43 @@
+# One reading as a round picture with its number in the middle and a small word under it (`type: dial`, docs/config/dashboard/dials.md).
+# Give it a space about as wide as it is high. `style` picks the picture, `value` writes another key than the one drawn.
+doc: A round picture of one reading (ring, sun, rain, wind, level, swell, specks, rays, flight) with its number in the middle
+props:
+  style: {default: ring, type: text, doc: "ring, sun, rain, wind, level, swell, specks, rays or flight"}
+  key: {default: environment.temperature.temperature, type: key, doc: "The value drawn; name it whenever you name a style"}
+  value: {default: $key, type: key, doc: "The key written in the middle; it is the drawn one by default"}
+  caption: {default: "", type: text, doc: "A word under the number"}
+  scale: {default: null, doc: "Colour by value: a theme scale such as $temperature, or a gradient"}
+  range: {default: true, doc: "For a ring: true shows today's low to high, false fills it from min"}
+  color: {default: null, type: text, doc: "A theme colour's name instead of a scale"}
+  min: {default: null, type: number, doc: "Value at the start of the arc; unset, a range that suits the style"}
+  max: {default: null, type: number, doc: "Value at its end"}
+  fps: {default: 12, type: number, min: 0, max: 60, doc: "Pictures a second for the styles that move; 0 holds them still"}
+  precision: {default: 0, type: number, min: 0, doc: "Decimals of the number"}
+  hint: {default: '00', type: text, doc: "The widest the number gets, so every number in its size group fits"}
+  unit_position: {default: Hidden, type: text, doc: "Where the unit goes: Inline, FloatUnder, Hidden"}
+  text_color: {default: $text, type: color, doc: "Colour of the number"}
+  caption_color: {default: $text, type: color, doc: "Colour of the word"}
+  font: {default: $display, type: text, doc: "Font of both"}
+  number_top: {default: 36%, type: size, doc: "Where the number starts, from the top"}
+  number_height: {default: 26%, type: size, doc: "Its height"}
+template:
+  type: group
+  items:
+    - {type: dial, style: $style, key: $key, scale: $scale, color: $color, range: $range, min: $min, max: $max, fps: $fps, geometry: {x: 0%, y: 0%, width: 100%, height: 100%}}
+    - type: realtime.text
+      key: $value
+      title: false
+      geometry: {x: 20%, y: $number_top, width: 60%, height: $number_height}
+      display:
+        precision: $precision
+        unitPosition: $unit_position
+        format-hint: $hint
+        valueLabel: {font: $font, weight: SemiBold, color: $text_color, tracking: -0.04, alignment: Center, margins: 0%}
+    - type: text
+      text: $caption
+      font: $font
+      weight: Medium
+      color: $caption_color
+      alignment: Center
+      format-hint: HEADING
+      geometry: {x: 22%, y: 66%, width: 56%, height: 8%}

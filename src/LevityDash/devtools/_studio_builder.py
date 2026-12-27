@@ -61,7 +61,7 @@ REPO = Path(__file__).resolve().parents[3]
 
 CONTAINERS = list(model.CONTAINER_TYPES)
 DISPLAYS = ['realtime.text', 'realtime.gauge', 'realtime.bar', 'text', 'label', 'graph', 'mini-graph', 'polar', 'clock', 'moon',
-            'tick-ring', 'lamp-scale', 'tape', 'trend-word', 'sun-arc', 'minute-ticks', 'outlook', 'week-range', 'rain-wave', 'wind-lines', 'forecast-phrase', 'sky-picture', 'liquid-clock', 'spacer']
+            'tick-ring', 'dial', 'lamp-scale', 'tape', 'trend-word', 'sun-arc', 'minute-ticks', 'outlook', 'week-range', 'rain-wave', 'wind-lines', 'forecast-phrase', 'sky-picture', 'liquid-clock', 'spacer']
 LAYOUT_PARENTS = ('stack', 'value-stack', 'grid', 'switch', 'spotlight', 'band')
 STAGES = {'Card 640x400': (640, 400), 'Wide 960x400': (960, 400), 'Tall 400x640': (400, 640), 'Dashboard 1280x800': (1280, 800), 'Dashboard 1440x900': (1440, 900)}
 SETTLE_MS = 350

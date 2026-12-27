@@ -10,6 +10,7 @@ A dashboard writes it as a root key, ``background:``, beside ``theme:``::
 	background: {0: '#0b1020', 1: '#2a1f3d'}     # a gradient written in place
 	background: {gradient: $sky, angle: 160}     # with a direction
 	background: {image: hills.jpg, blur: 0.02, dim: 0.3}   # a picture, blurred and dimmed (see ``wallpaper.py``)
+	background: shapes                    # loud 90s geometry; {shapes: 3, palette: lagoon} for another (see ``shapes.py``)
 
 A ground can follow a reading. ``by`` is a key or an expression, ``top`` and ``bottom`` are scales of the theme (or
 stops written in place) that are read at the reading's value, and the ground is the gradient between the two colours::
@@ -135,7 +136,7 @@ SKY = {
 
 
 def normalize(spec: Any) -> Any:
-	"""``spec`` with the sky shorthand written out.
+	"""``spec`` with a shorthand (``sky``, ``shapes``) written out.
 
 	``background: sky`` is the whole following ground. ``{sky: true, angle: 170}`` (or ``sky: {angle: 170}``) is the same
 	with a setting changed; any key of a following ground (``by``, ``top``, ``bottom``, ``haze``, ``haze-strength``)
@@ -143,6 +144,8 @@ def normalize(spec: Any) -> Any:
 	"""
 	if isinstance(spec, str) and spec.strip().lower() == 'sky':
 		return dict(SKY)
+	if isinstance(spec, str) and spec.strip().lower() == 'shapes':
+		return {'shapes': 0}
 	if isinstance(spec, dict) and 'sky' in spec:
 		rest = {k: v for k, v in spec.items() if k != 'sky'}
 		extra = spec['sky'] if isinstance(spec['sky'], dict) else {}
@@ -298,6 +301,9 @@ def decode(spec: Any = None, active: Optional[_theme.Theme] = None, value: Optio
 	if isinstance(spec, dict) and 'image' in spec:
 		from LevityDash.lib.ui.colors.wallpaper import Wallpaper
 		return Backdrop(color=active.color('background').QColor, wallpaper=Wallpaper(spec, active))
+	if isinstance(spec, dict) and 'shapes' in spec:
+		from LevityDash.lib.ui.colors.shapes import Shapes
+		return Backdrop(color=active.color('background').QColor, wallpaper=Shapes(spec, active))
 	if isinstance(spec, dict) and 'gradient' in spec:
 		unknown = set(spec) - {'gradient', 'angle'}
 		if unknown:

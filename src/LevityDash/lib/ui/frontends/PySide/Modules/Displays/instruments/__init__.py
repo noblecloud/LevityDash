@@ -8,6 +8,7 @@ TYPES = {
 	'slab-wall': ('wall', 'SlabWall'),
 	'slab': ('wall', 'SlabPanel'),
 	'tick-ring': ('tickring', 'TickRing'),
+	'dial': ('dial', 'Dial'),
 	'lamp-scale': ('lampscale', 'LampScale'),
 	'tape': ('tape', 'Tape'),
 	'trend-word': ('tape', 'TrendWord'),
