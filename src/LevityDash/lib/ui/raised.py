@@ -41,7 +41,7 @@ class Ceramic:
 	lip: str = '#fffffff2'      # a thin bright line inside the edge the light bounces back onto
 	glaze: str = '#ffffffbf'    # a gradient over the face, fading from the far corner
 	lift: float = 1.0           # how far it stands off: 1 a tile, 0.38 a small thing on one
-	thickness: float = 28.0     # how thick a tile of lift 1 is, in board units; only seen in the angled view (`view: angled`)
+	thickness: float = 48.0     # how thick a tile of lift 1 is, in board units; only seen in the angled view (`view: angled`)
 
 
 @dataclass(frozen=True)
@@ -455,7 +455,7 @@ def _sideColour(k: np.ndarray, nx: np.ndarray, ny: np.ndarray, face: QColor, sha
 	turned = _smooth(0.02, 0.3, k)          # the face turns into the side over a soft round
 	rgb = base + (dark - base) * (amount * strength * turned)[..., None]
 	if night:
-		rgb = rgb + (light - rgb) * (lip.alphaF() * (0.25 + 0.75 * lit) * turned * (1 - 0.6 * k))[..., None]
+		rgb = rgb + (light - rgb) * (lip.alphaF() * (0.55 + 1.0 * lit) * turned * (1 - 0.55 * k))[..., None]
 	# the thin line of light caught where the glaze turns, and a faint one bounced up at the foot
 	full = min(1.0, lip.alphaF() * (2.4 if night else 1.0))
 	line = np.exp(-((k - 0.17) / 0.075)**2) * (0.35 + 0.65 * lit) * 0.95 * full

@@ -317,7 +317,7 @@ The `ceramic` themes define two card styles: `card` (a tile standing off the boa
 On screen the pictures of these surfaces are made on a worker: a card appears without them for a moment at first show,
 and keeps the old ones while a new lamp angle is being drawn.
 
-The colours carry their own strength in their alpha, so a theme's day and night differ by its `shade`, `shine`, `lip` and `gloss` tokens. The shadows fall as the sun has them; at night a low lamp stands at the top left. `lift` (ceramic, default 1) and `depth` (sunken, default 1) scale how far a surface stands off or goes in. In an [angled view](layout.md#angled-view) a tile has thickness: `thickness` (ceramic, default 28, in 900ths of the dashboard's height, times `lift`) is how deep its glazed side is, lit by the same lamp, with the shadow starting from the back; a well's wall is as deep as its `depth`.
+The colours carry their own strength in their alpha, so a theme's day and night differ by its `shade`, `shine`, `lip` and `gloss` tokens. The shadows fall as the sun has them; at night a low lamp stands at the top left. `lift` (ceramic, default 1) and `depth` (sunken, default 1) scale how far a surface stands off or goes in. In an [angled view](layout.md#angled-view) a tile has thickness: `thickness` (ceramic, default 48, in 900ths of the dashboard's height, times `lift`) is how deep its glazed side is, lit by the same lamp, with the shadow starting from the back; a well's wall is as deep as its `depth`.
 
 ## Density
 
