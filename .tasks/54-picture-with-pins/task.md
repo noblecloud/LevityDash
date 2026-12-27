@@ -24,7 +24,7 @@ It is the image item (task 53) plus a pin layer, and the map thread has now sett
 - style and life are a `Layer`: `shape` (dot, ring, blob, arrow, ship), `color` (ramp name, theme colour or hex), `size`, `flash`, `fade`, `floor`, `ttl`, `track`, `label`, `max`; ageing is Qt-free too;
 - painting is `OverlayPart._paintPoint`, still map-bound (it projects lat/lon through the map's viewport). Not built yet there: value bubbles, collision nudging, clustering.
 
-Plan agreed with that thread (they offered; confirm it has landed before starting): `Point` gains optional `x`, `y` (0 to 1 fractions of the picture) and the painter takes a `project(point)` function, so the map passes its viewport projection and the picture passes a box mapping. This task then adds what the picture needs and the map will want too: **value bubbles** (a pin that shows a reading), collision nudging with leader lines, and a `value`/`key` on a pin. Do not fork the painter; extend `Layer` and `Point`. Clustering stays off for pictures.
+Landed on dev (6017125): `Point` has optional `x`, `y` (0 to 1 shares of a picture), and drawing is in `weathermap/pinpaint.py`: `paintPoint(painter, layer, point, now, x, y, base, radiusPx, trail)` and `paintTrack`, which know nothing of maps; the caller gives the pixel place of each point. `Point`, `Layer` and `parseLayer` stay in `weathermap/overlays.py`. This task then adds what the picture needs and the map will want too: **value bubbles** (a pin that shows a reading), collision nudging with leader lines, and a `value`/`key` on a pin. Do not fork the painter; extend `Layer` and `Point`. Clustering stays off for pictures.
 
 ## Board file
 ```yaml
