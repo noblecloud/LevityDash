@@ -435,6 +435,7 @@ class QuickBoard(QuickGlassLayer):
 		self.quick.sceneGraphError.connect(lambda err, msg: QTimer.singleShot(0, lambda: self.fallBack(f'scene graph error {err}: {msg}')))
 		self.quick.frameSwapped.connect(self._frameSwapped)
 		self.root.setProperty('opaque', True)
+		self.root.setProperty('spinFps', float(os.environ.get('LEVITY_QUICK_SPIN_FPS') or 0))   # 0: every frame; N: a turning layer (the radar's sweep) in N steps a second
 		self.root.setProperty('monoOffsetMs', (time.time() - time.monotonic()) * 1000.0)   # `time.monotonic()` in Date.now() terms: the sweep's phase
 		self.root.setProperty('thermalFps', max(1.0, float(os.environ.get('LEVITY_THERMAL_FPS') or 30)))
 		self.root.thermalShown.connect(self.thermal.shown)
