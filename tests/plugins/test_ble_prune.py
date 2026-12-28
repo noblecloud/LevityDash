@@ -27,3 +27,11 @@ def test_the_prune_loop_empties_it_on_the_interval():
 		task.cancel()
 		return scanner._backend.seen_devices
 	assert asyncio.run(run()) == {}
+
+
+def test_dispatch_counts_advertisements_and_deliveries():
+	shared = SharedScanner()
+	shared.subscribe('a', lambda d, x: d == 1, lambda d, x: None)
+	shared.dispatch(1, None)
+	shared.dispatch(2, None)
+	assert (shared.advertisements, shared.delivered) == (2, 1)

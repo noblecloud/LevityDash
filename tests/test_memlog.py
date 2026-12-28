@@ -55,3 +55,14 @@ def test_the_deep_walk_gives_the_board_a_turn_between_slices(monkeypatch):
 			line = done.value
 			break
 	assert yields > 3 and line['objects'] > 2000 and 'deep_busy_ms' in line
+
+
+def test_holders_name_the_holder_and_the_refcount():
+	import gc
+	from LevityDash.lib.ui.frontends.PySide import memlog
+
+	class Thing: ...
+	keep = {'mine': Thing()}
+	found = memlog._holders(gc.get_objects(), 'Thing')
+	assert found['count'] >= 1 and 'dict{mine}' in found['holders'][0]['chain']
+	assert found['holders'][0]['seen_by_gc'] >= 1

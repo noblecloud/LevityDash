@@ -308,24 +308,38 @@ def _sum(items, size) -> int:
 CHUNK = 40000   # objects looked at between two yields: about 15 ms on a Mac, so the board never stops for the whole walk
 
 
-def _holders(objects, name: str, samples: int = 4, depth: int = 4) -> dict:
-	"""How many `name` objects there are and, for the last few, the chain of the first holder at each level ('dict of Container.history -> ...')."""
+def _holders(objects, name: str, samples: int = 2, depth: int = 3) -> dict:
+	"""How many `name` objects there are and, for the newest few, who holds them: refcount, how many of those references the
+	garbage collector can see (fewer than the refcount: something outside Python's objects holds it, such as a C registry or
+	a native buffer), and the chain of holders ('dict{a,b} < Foo.attr ...'). Each level is one scan of the heap, so it is kept small."""
 	found = [o for o in objects if type(o).__name__ == name]
+	newest = found[-samples:]
+	mine = {id(objects), id(found), id(newest)}   # this function's own lists are not holders
+	frame = type(sys._getframe())
+
+	def holdersOf(target) -> list:
+		return [h for h in gc.get_referrers(target) if id(h) not in mine and not isinstance(h, frame) and type(h).__name__ not in ('list_iterator', 'tuple_iterator', 'cell', 'generator') and not (type(h) is list and len(h) > 5000)]   # the walk's own slices and locals are not holders
+
 	chains = []
-	for obj in found[-samples:]:
-		chain, node = [], obj
+	for obj in newest:
+		referrers = holdersOf(obj)
+		mine.add(id(referrers))
+		chain, nodes = [], referrers
 		for _ in range(depth):
-			holders = [h for h in gc.get_referrers(node) if h is not objects and not isinstance(h, type(sys._getframe()))]
-			if not holders:
+			if not nodes:
 				break
-			node = holders[0]
+			node = nodes[0]
 			label = type(node).__name__
 			if isinstance(node, dict):
 				label += '{' + ','.join(str(k)[:20] for k in list(node)[:4]) + '}'
 			elif isinstance(node, (list, tuple)):
 				label += f'[{len(node)}]'
+			elif hasattr(node, '__qualname__'):
+				label += ' ' + str(node.__qualname__)
 			chain.append(label)
-		chains.append(' < '.join(chain))
+			nodes = holdersOf(node)
+			mine.add(id(nodes))
+		chains.append({'refcount': sys.getrefcount(obj) - 3, 'seen_by_gc': len(referrers), 'chain': ' < '.join(chain)})
 	return {'count': len(found), 'holders': chains}
 
 
