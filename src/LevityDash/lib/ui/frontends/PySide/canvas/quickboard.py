@@ -27,7 +27,7 @@ import shiboken6
 from PySide6.QtCore import QByteArray, QEvent, QObject, QPoint, QPointF, QRect, QRectF, Qt, QTimer
 from PySide6.QtGui import QBrush, QImage, QKeyEvent, QMouseEvent, QPainter, QPainterPath, QPen, QRegion, QWheelEvent
 from PySide6.QtQuick import QQuickImageProvider, QQuickView
-from PySide6.QtWidgets import QApplication, QGraphicsEffect, QGraphicsItem, QGraphicsPathItem
+from PySide6.QtWidgets import QApplication, QGraphicsEffect, QGraphicsItem, QGraphicsPathItem, QStyleOptionGraphicsItem
 
 from .glassquick import CUT_ROLES, QuickGlassLayer, _Capture, _Rows, captureTooBig
 from .quickthermal import ThermalValues
@@ -85,6 +85,8 @@ def pathToSvg(path: QPainterPath) -> str:
 	return ''.join(out)
 
 
+_SKIP_BARE = os.environ.get('LEVITY_QUICK_SKIP_BARE', '1').lower() not in ('0', 'false', 'no')   #: a repaint of a container that paints nothing itself, with nothing about it changed, is not a change
+_BARE_HEAL = float(os.environ.get('LEVITY_QUICK_BARE_HEAL', '60'))   #: seconds; once in that long such a rect is repainted anyway, so a wrong guess shows for at most this long
 _SKIP_COVERED = os.environ.get('LEVITY_QUICK_SKIP_COVERED', '1').lower() not in ('0', 'false', 'no')
 #: A Quick window that is not on screen (another Space, covered, minimised) stops working: no sync, no tile or layer pass, and the map's
 #: loop holds its steps. `LEVITY_QUICK_PAUSE_HIDDEN=0` keeps it drawing always. It pauses only after the window has been exposed once and
@@ -465,6 +467,8 @@ class QuickBoard(QuickGlassLayer):
 		self._layers: dict = {}     # id -> {item, dirty, rev}: displays that animate on their own, shown as pictures
 		self._layerSerial = itertools.count()
 		self._layerScan = 0.0
+		self._bare = []          #: [(item, scene box, signature)] big containers that paint nothing of their own, made by scanLayers
+		self._bareHealed = time.monotonic()
 		self.sgErrors: list = []
 		super().__init__(window, view)
 		self.quick.host = self
@@ -1058,6 +1062,79 @@ class QuickBoard(QuickGlassLayer):
 
 	# -- tiles --
 
+	@staticmethod
+	def _bareSignature(item):
+		"""What would make a repaint of a container that paints nothing real: it shown or hidden, faded, moved or scaled, given an effect,
+		a fill or a line, selected, or its children changed in number."""
+		pen, brush = item.pen() if hasattr(item, 'pen') else None, item.brush() if hasattr(item, 'brush') else None
+		t = item.sceneTransform()
+		return (item.isVisible(), round(item.effectiveOpacity(), 3), (t.m11(), t.m12(), t.m21(), t.m22(), round(t.dx(), 2), round(t.dy(), 2)),
+		        len(item.childItems()), item.graphicsEffect() is None, item.isSelected(),
+		        None if brush is None else (brush.style(), brush.color().alpha()), None if pen is None else (pen.style(), pen.widthF(), pen.color().alpha()),
+		        item.flags() & QGraphicsItem.GraphicsItemFlag.ItemClipsChildrenToShape, getattr(item, '_shapeEffect', None) is None)
+
+	def _scanBare(self, scene, kinds=None) -> None:
+		"""Find the items that cover most of the window and paint nothing themselves: the item alone (no children) is drawn into a small
+		picture and must come out fully clear. Their repaint rects (Qt raises one about once a second on lev, 52 a minute, 68 of 127 million
+		dirty pixels, and no Python caller asked for it) are skipped while their signature is unchanged (`_isBare`)."""
+		found = []
+		try:
+			if kinds is None:   # only a plain card is drawn alone: other items may paint into devices of their own
+				from LevityDash.lib.ui.frontends.PySide.Modules.Panel import Panel
+				kinds = (Panel,)
+			rect = scene.sceneRect()
+			area = rect.width() * rect.height()
+			for item in scene.items():
+				if getattr(item, 'quickLayer', False) or not isinstance(item, kinds) or not item.isVisible():
+					continue
+				box = item.sceneBoundingRect()
+				if not 0.6 * area <= box.width() * box.height() <= 2 * area or not hasattr(item, 'paint'):
+					continue
+				if getattr(item, '_glassed', None) and item._glassed():
+					continue
+				scale = 1 / 8
+				image = QImage(max(int(box.width() * scale), 1) + 2, max(int(box.height() * scale), 1) + 2, QImage.Format.Format_ARGB32_Premultiplied)
+				image.fill(0)
+				painter = QPainter(image)
+				painter.setRenderHint(QPainter.RenderHint.Antialiasing)   # a hair-thin line at 1/8 size must still leave a trace
+				painter.scale(scale, scale)
+				painter.translate(-item.boundingRect().x(), -item.boundingRect().y())
+				option = QStyleOptionGraphicsItem()
+				option.rect = item.boundingRect().toRect()
+				option.exposedRect = item.boundingRect()
+				try:
+					item.paint(painter, option, None)
+				finally:
+					painter.end()
+				if not any(bytes(image.constBits())):
+					found.append((item, box, self._bareSignature(item)))
+		except Exception:
+			found = []
+		self._bare = found
+		if _stats_log.ON:
+			for item, box, _ in found:
+				_stats_log.note('bare-found', f'{type(item).__name__}:{getattr(item, "name", None)} {round(box.width())}x{round(box.height())}')
+
+	def _isBare(self, rect) -> bool:
+		"""True when `rect` is the whole area of a bare container (see `_scanBare`) and nothing about that container changed since the scan.
+		Anything else, and one rect in `LEVITY_QUICK_BARE_HEAL` seconds, goes the normal way."""
+		if not self._bare:
+			return False
+		for item, box, signature in self._bare:
+			try:
+				if abs(rect.x() - box.x()) > 2 or abs(rect.y() - box.y()) > 2 or abs(rect.width() - box.width()) > 4 or abs(rect.height() - box.height()) > 4:
+					continue
+				if self._bareSignature(item) != signature:
+					return False
+			except RuntimeError:
+				continue
+			now = time.monotonic()
+			if now - self._bareHealed > _BARE_HEAL:
+				self._bareHealed = now
+				return False
+			return True
+		return False
+
 	def _coveredByLayer(self, rect) -> bool:
 		"""True when `rect` lies inside the picture of a Quick layer that is fully opaque (`entry['covers']`, measured when the picture was
 		made: every pixel's alpha is 255) and that layer is the topmost visible item there: the tiles under it are never seen, so a change
@@ -1194,6 +1271,11 @@ class QuickBoard(QuickGlassLayer):
 				hits = [i for i in self._foreign(targets) if rect.intersects(i)] if inbox else []
 				print('[quick-board] tile-why nodules', [[round(v) for v in b.getRect()] for b in nodules], 'rect', [round(v) for v in rect.getRect()], 'inbox', inbox, 'foreign', len(hits), [self.__dict__.get('_foreignNames', {}).get(tuple(h.getRect()), '?') + str([round(v) for v in h.getRect()]) for h in hits[:6]], [type(i).__name__ for i in self.view.scene().items(rect)[:2]], flush=True)
 				print('[quick-board] tile-dirty', [round(v) for v in rect.getRect()], [type(i).__name__ + ':' + str(getattr(i, 'key', '') or getattr(i, 'name', ''))[:24] + str([round(v) for v in i.sceneBoundingRect().getRect()]) for i in self.view.scene().items(rect)[:12] if i.isVisible()], flush=True)
+			if _SKIP_BARE and self._isBare(rect):
+				self.totals['dirty_bare'] = self.totals.get('dirty_bare', 0) + 1
+				if _stats_log.ON:
+					_stats_log.note('dirty-rect-skipped-bare', f'{round(rect.width())}x{round(rect.height())}', rect.width() * rect.height())
+				continue
 			if _SKIP_COVERED and self._coveredByLayer(rect):
 				self.totals['dirty_under_layer'] = self.totals.get('dirty_under_layer', 0) + 1
 				if _stats_log.ON:
@@ -1667,6 +1749,8 @@ class QuickBoard(QuickGlassLayer):
 		live = {}
 		if _stats_log.ON:
 			self._traceBigUpdates(scene)
+		if _SKIP_BARE:
+			self._scanBare(scene)
 		for item in scene.items():
 			if not getattr(item, 'quickLayer', False):
 				continue
