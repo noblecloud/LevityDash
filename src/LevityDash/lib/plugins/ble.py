@@ -177,6 +177,7 @@ class SharedScanner:
 		self._subscribers = {}
 		self._lock = Lock()
 		self._starting = False
+		self._pruneTask: Optional[asyncio.Task] = None
 
 	@property
 	def running(self) -> bool:
@@ -238,6 +239,7 @@ class SharedScanner:
 			await scanner.start()
 			with self._lock:
 				self._scanner = scanner
+			self._pruneTask = asyncio.ensure_future(self._pruneLoop(scanner))
 			log.info('Shared BLE scanner started')
 		except Exception as e:
 			reason = explainScanFailure(e)
@@ -246,6 +248,38 @@ class SharedScanner:
 		finally:
 			with self._lock:
 				self._starting = False
+
+	#: Seconds between forgetting the devices the scanner has seen (see `forgetSeen`).
+	PRUNE_EVERY = 60.0
+
+	@staticmethod
+	def seenCount(scanner) -> Optional[int]:
+		"""How many devices bleak is holding on to (None where the backend keeps no such table)."""
+		table = getattr(getattr(scanner, '_backend', None), 'seen_devices', None)
+		return None if table is None else len(table)
+
+	@staticmethod
+	def forgetSeen(scanner) -> int:
+		"""Empty bleak's table of every device and advertisement it has seen.
+
+		bleak keeps the newest advertisement of every device the radio ever heard, including the platform's own objects
+		(on macOS the CoreBluetooth dictionary and its NSData), and never lets one go. Phones and trackers change their
+		random address every few minutes, so in a busy place the table grew without end (a backend gained ~65 MB an hour).
+		Nothing here reads it: advertisements reach `dispatch` through the detection callback, with the device in hand."""
+		table = getattr(getattr(scanner, '_backend', None), 'seen_devices', None)
+		if not table:
+			return 0
+		count = len(table)
+		table.clear()
+		return count
+
+	async def _pruneLoop(self, scanner) -> None:
+		while True:
+			await asyncio.sleep(self.PRUNE_EVERY)
+			try:
+				self.forgetSeen(scanner)
+			except Exception as e:   # noqa: BLE001 - housekeeping must not stop the scan
+				log.warning(f'BLE: could not empty the seen-devices table: {e!r}')
 
 	async def stop(self, force: bool = False) -> None:
 		"""Stop the scanner once no subscriber still wants it.
@@ -259,6 +293,9 @@ class SharedScanner:
 			if self._subscribers and not force:
 				return
 			scanner, self._scanner = self._scanner, None
+		if self._pruneTask is not None:
+			self._pruneTask.cancel()
+			self._pruneTask = None
 		try:
 			await scanner.stop()
 			log.info('Shared BLE scanner stopped')
