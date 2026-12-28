@@ -49,3 +49,21 @@ def test_an_item_above_the_layer_or_a_faded_layer_is_not_covered(qapp):
 	layer.setOpacity(1.0)
 	layer.hide()
 	assert not covered(QRectF(150, 150, 10, 10))
+
+
+def test_when_the_layer_stops_hiding_the_ground_the_skipped_area_is_marked(qapp):
+	QuickBoard = quickboard.QuickBoard
+	scene, _, layer = _scene()
+	marked = []
+	entry = {'item': layer}
+	fake = SimpleNamespace(_layers={id(layer): entry}, view=SimpleNamespace(scene=lambda: scene, mapFromScene=lambda r: SimpleNamespace(boundingRect=lambda: r.toRect())),
+	                       _markView=lambda area: marked.append(area), update=lambda: marked.append('update'))
+	assert QuickBoard._coveredByLayer(fake, QRectF(60, 60, 20, 20)) and entry['opaque'] is True   # a change under the map is skipped
+	QuickBoard._watchCover(fake, entry)
+	assert marked == []                                  # still hiding the ground: nothing to do
+	layer.opaque = False                                 # a base tile went missing; the paint says so only now
+	QuickBoard._watchCover(fake, entry)
+	assert marked[0].x() <= 50 and marked[0].width() >= 200 and marked[-1] == 'update'   # the layer's whole area, painted by the next sync
+	marked.clear()
+	QuickBoard._watchCover(fake, entry)
+	assert marked == []                                  # once

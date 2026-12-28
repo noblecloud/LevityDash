@@ -989,11 +989,26 @@ class QuickBoard(QuickGlassLayer):
 				for top in self.view.scene().items(rect):
 					if top.isVisible() and top.opacity() > 0:
 						if top is item:
+							entry['opaque'] = True   # remembered: when it stops being so, `_watchCover` repaints what was skipped
 							return True
 						break
 			except (RuntimeError, TypeError):
 				continue
 		return False
+
+	def _watchCover(self, entry) -> None:
+		"""A layer that stopped hiding the ground (a base tile of the map went missing) after rects under it were skipped: the scene change
+		came before the map's paint said so, so the whole area is marked now and painted by the next sync."""
+		item = entry['item']
+		opaque = getattr(item, 'quickOpaque', None)
+		now = bool(opaque()) if opaque is not None else False
+		if entry.get('opaque') and not now:
+			try:
+				self._markView(self.view.mapFromScene(item.sceneBoundingRect()).boundingRect().adjusted(-2, -2, 2, 2))
+				self.update()
+			except RuntimeError:
+				pass
+		entry['opaque'] = now and entry.get('opaque', False)
 
 	def _namesFor(self, rect) -> str:
 		"""The visible items under a changed rectangle, by class and key, for the sync log (`LEVITY_QUICK_SYNC_LOG`)."""
@@ -1579,6 +1594,8 @@ class QuickBoard(QuickGlassLayer):
 						self.totals[kind] = self.totals.get(kind, 0) + 1
 					else:
 						entry['dirty'] = False
+				if entry.get('opaque'):
+					self._watchCover(entry)
 				local = entry.get('local')
 				if local is None or not item.isVisible():
 					continue
