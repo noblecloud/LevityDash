@@ -84,6 +84,7 @@ def pathToSvg(path: QPainterPath) -> str:
 	return ''.join(out)
 
 
+_SKIP_COVERED = os.environ.get('LEVITY_QUICK_SKIP_COVERED', '1').lower() not in ('0', 'false', 'no')
 _WHY = bool(os.environ.get('LEVITY_QUICK_WHY'))
 
 
@@ -973,14 +974,43 @@ class QuickBoard(QuickGlassLayer):
 
 	# -- tiles --
 
+	def _coveredByLayer(self, rect) -> bool:
+		"""True when `rect` lies inside a Quick layer that hides everything behind it (`quickOpaque()`, today the weather map once all
+		its base tiles are in) and that layer is the topmost visible item there: the tiles under it are never seen, so a change reported
+		there needs no repaint (the map's own pictures are made by `renderLayers`). `LEVITY_QUICK_SKIP_COVERED=0` turns it off."""
+		for entry in self._layers.values():
+			item = entry['item']
+			opaque = getattr(item, 'quickOpaque', None)
+			try:
+				if opaque is None or not opaque() or not item.isVisible() or item.effectiveOpacity() < 0.999:
+					continue
+				if not item.sceneBoundingRect().contains(rect):
+					continue
+				for top in self.view.scene().items(rect):
+					if top.isVisible() and top.opacity() > 0:
+						if top is item:
+							return True
+						break
+			except (RuntimeError, TypeError):
+				continue
+		return False
+
 	def _namesFor(self, rect) -> str:
 		"""The visible items under a changed rectangle, by class and key, for the sync log (`LEVITY_QUICK_SYNC_LOG`)."""
 		try:
 			names = []
-			for i in self.view.scene().items(rect):
+			items = self.view.scene().items(rect)
+			# the item that raised the rect has bounds that match it: name those first (`=`), then the top two
+			for i in items:
+				b = i.sceneBoundingRect()
+				if abs(b.x() - rect.x()) < 3 and abs(b.y() - rect.y()) < 3 and abs(b.width() - rect.width()) < 6 and abs(b.height() - rect.height()) < 6:
+					names.append('=' + type(i).__name__ + ':' + str(getattr(i, 'key', '') or getattr(i, 'name', ''))[:28])
+					if len(names) == 1:
+						break
+			for i in items:
 				if i.isVisible():
 					names.append(type(i).__name__ + ':' + str(getattr(i, 'key', '') or getattr(i, 'name', ''))[:28])
-					if len(names) == 2:
+					if len(names) == 3:
 						break
 			return ' | '.join(names) or 'nothing'
 		except Exception:   # noqa: BLE001 - a log helper never breaks a sync
@@ -1038,6 +1068,11 @@ class QuickBoard(QuickGlassLayer):
 				hits = [i for i in self._foreign(targets) if rect.intersects(i)] if inbox else []
 				print('[quick-board] tile-why nodules', [[round(v) for v in b.getRect()] for b in nodules], 'rect', [round(v) for v in rect.getRect()], 'inbox', inbox, 'foreign', len(hits), [self.__dict__.get('_foreignNames', {}).get(tuple(h.getRect()), '?') + str([round(v) for v in h.getRect()]) for h in hits[:6]], [type(i).__name__ for i in self.view.scene().items(rect)[:2]], flush=True)
 				print('[quick-board] tile-dirty', [round(v) for v in rect.getRect()], [type(i).__name__ + ':' + str(getattr(i, 'key', '') or getattr(i, 'name', ''))[:24] + str([round(v) for v in i.sceneBoundingRect().getRect()]) for i in self.view.scene().items(rect)[:12] if i.isVisible()], flush=True)
+			if _SKIP_COVERED and self._coveredByLayer(rect):
+				self.totals['dirty_under_layer'] = self.totals.get('dirty_under_layer', 0) + 1
+				if _stats_log.ON:
+					_stats_log.note('dirty-rect-skipped-under-layer', self._namesFor(rect))
+				continue
 			area = self.view.mapFromScene(rect).boundingRect().adjusted(-2, -2, 2, 2)
 			if _stats_log.ON:
 				_stats_log.note('dirty-rect', self._namesFor(rect), area.width() * area.height())
@@ -1527,10 +1562,13 @@ class QuickBoard(QuickGlassLayer):
 				if entry['dirty']:
 					entry['dirty'] = False
 					item._quickDrawing = True
+					t_r = time.perf_counter()
 					try:
 						got = renderSubtree(item, ratio)
 					finally:
 						item._quickDrawing = False
+					if _stats_log.ON:
+						_stats_log.note('layer-render-ms', type(item).__name__ + ':' + str(getattr(item, 'part', '')), (time.perf_counter() - t_r) * 1000)
 					if got is not None:
 						pixmap, local = got
 						entry['local'] = local
@@ -1555,6 +1593,11 @@ class QuickBoard(QuickGlassLayer):
 					'spin': spin[0] if spin else 0.0, 'pivx': pivot[0], 'pivy': pivot[1], **self.cutFields(item, clip, box)})
 			except RuntimeError:
 				continue
+		if _stats_log.ON:
+			t_u = time.perf_counter()
+			self.layerRows.update(rows)
+			_stats_log.note('step-ms', 'layerRows.update', (time.perf_counter() - t_u) * 1000)
+			return
 		self.layerRows.update(rows)
 
 	spins = os.environ.get('LEVITY_QUICK_SPIN', '1').lower() not in ('0', 'false', 'no')   # turning layers (the radar's sweep) are turned by Quick
@@ -2145,6 +2188,9 @@ class QuickBoard(QuickGlassLayer):
 
 	def sync(self) -> None:
 		started = time.perf_counter()
+		if _stats_log.ON:
+			f = sys._getframe(1)
+			_stats_log.note('sync-called-from', f'{f.f_code.co_name}:{f.f_lineno}')
 		self._sliceBudget = SLICE_MS
 		try:
 			self._sync()
@@ -2165,9 +2211,21 @@ class QuickBoard(QuickGlassLayer):
 		try:
 			if nativeText():
 				self.syncText()
-			self.scanLayers()
-			self.renderTiles()
-			self.renderLayers(max(1.0, self.view.devicePixelRatioF()))
+			if _stats_log.ON:
+				t = time.perf_counter()
+				self.scanLayers()
+				t1 = time.perf_counter()
+				self.renderTiles()
+				t2 = time.perf_counter()
+				self.renderLayers(max(1.0, self.view.devicePixelRatioF()))
+				t3 = time.perf_counter()
+				_stats_log.note('step-ms', 'scanLayers', (t1 - t) * 1000)
+				_stats_log.note('step-ms', 'renderTiles', (t2 - t1) * 1000)
+				_stats_log.note('step-ms', 'renderLayers', (t3 - t2) * 1000)
+			else:
+				self.scanLayers()
+				self.renderTiles()
+				self.renderLayers(max(1.0, self.view.devicePixelRatioF()))
 		except RuntimeError:
 			_Log.stack('sync: RuntimeError (the tile pass is skipped)')
 			return
@@ -2178,12 +2236,21 @@ class QuickBoard(QuickGlassLayer):
 			# the cards and faces are worked out again only when a card moved or changed, or once a second (glass settings, the
 			# light): at idle most syncs are an animation inside a card, which changes neither
 			now = time.monotonic()
+			t4 = time.perf_counter()
 			sig = self._cardSignature()
+			if _stats_log.ON:
+				_stats_log.note('step-ms', 'cardSignature', (time.perf_counter() - t4) * 1000)
 			moved = self._lastKey is None or sig != self.__dict__.get('_sigLast') or now - self.__dict__.get('_sigAt', 0.0) > 1.0
+			t5 = time.perf_counter()
 			self.thermal.sync(moved)   # first: a number that goes hands over to the label's own picture in the same pass
+			if _stats_log.ON:
+				_stats_log.note('step-ms', 'thermal.sync', (time.perf_counter() - t5) * 1000)
 			if moved or self._lastKey is None:
 				self._sigLast, self._sigAt = sig, now
+				t6 = time.perf_counter()
 				super().sync()
+				if _stats_log.ON:
+					_stats_log.note('step-ms', 'cards+faces (base sync)', (time.perf_counter() - t6) * 1000)
 			else:
 				self.totals['sync_skipped'] = self.totals.get('sync_skipped', 0) + 1
 		except Exception:  # noqa: BLE001

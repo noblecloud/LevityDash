@@ -1091,6 +1091,12 @@ class WeatherMap(Panel, tag='map'):
 		font.setWeight(weight)
 		return font
 
+	_coversGround = False
+
+	def quickOpaque(self) -> bool:
+		"""True while the map's own picture hides everything behind it (last paint: every base tile loaded, square corners)."""
+		return bool(self._coversGround)
+
 	quickLayer = True   # the Quick board (canvas/quickboard.py) shows this display as a picture of its own
 
 	def paint(self, painter: QPainter, option, widget=None):
@@ -1122,11 +1128,15 @@ class WeatherMap(Panel, tag='map'):
 		else:
 			painter.setClipRect(rect)
 		base = self._baseStyle()
+		whole = base is not None and corner <= 0   # (`corner` is the radius worked out for the clip above)
 		if base is not None:
 			for spot in vp.tiles(base.max_zoom):
 				image = self._baseImage(base, spot)
 				if image is not None:
 					painter.drawImage(QRectF(spot.left, spot.top, spot.size, spot.size), image)
+				else:
+					whole = False
+		self._coversGround = whole   # every base tile is in and the corners are square: nothing behind the map shows (the Quick board skips repainting tiles under it)
 		painter.setOpacity(self._opacity if self._opacity is not None else (0.92 if self._layer == 'radar' else 0.74))
 		self._paintLayer(painter, vp, rect)
 		painter.setOpacity(1.0)
