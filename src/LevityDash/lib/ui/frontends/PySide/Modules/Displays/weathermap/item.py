@@ -1119,54 +1119,83 @@ class WeatherMap(Panel, tag='map'):
 				log.exception(f'map failed to paint: {error!r}')
 
 	_UNDERLAY = os.environ.get('LEVITY_MAP_UNDERLAY', '1').lower() not in ('0', 'false', 'no')
-	_underlay = None   #: (key, QImage): the base map as one picture of the card, made when the view, the size, the style or a base tile changes
+	_kept = None   #: {slot: (key, QImage)}: parts of the map kept as pictures of the card until something under them changes
 
-	def _paintUnderlay(self, painter: QPainter, vp: Viewport, base: data.Basemap, rect: QRectF) -> bool:
-		"""Draw the base map from one picture kept for as long as nothing under it changes (the radar loop repaints the card 8 times a second over
-		the same base tiles). Returns False, drawing nothing, when the card does not sit on whole device pixels (the picture would be resampled
-		and no longer identical to drawing the tiles) or `LEVITY_MAP_UNDERLAY=0`. The key holds the tiles' own picture keys, so a base tile that
-		arrives or a retint (theme, borders) makes a new one."""
+	def _keptPicture(self, slot: str, painter: QPainter, rect: QRectF, key, draw) -> bool:
+		"""Draw `draw(painter)` (item coordinates) from a picture of the card kept for as long as `key` stays the same (the radar loop repaints
+		the card 8 times a second over the same base tiles and place names). The picture is made in device pixels with the painter's own
+		transform shifted by whole pixels, so its pixels are the ones direct drawing gives, at any fractional place or pixel ratio. False,
+		drawing nothing, for a rotated or sheared device or an enormous card, or `LEVITY_MAP_UNDERLAY=0`; the caller then draws as before.
+		The key must hold everything `draw` reads."""
 		if not self._UNDERLAY:
 			return False
 		device = painter.deviceTransform()
+		if device.isRotating() or device.m11() <= 0 or abs(device.m11() - device.m22()) > 1e-6 or device.m12() or device.m21():
+			return False
 		box = device.mapRect(rect)
-		if not (abs(box.x() - round(box.x())) < 1e-3 and abs(box.y() - round(box.y())) < 1e-3 and abs(box.width() - round(box.width())) < 1e-3
-				and abs(box.height() - round(box.height())) < 1e-3) or box.width() < 8 or box.height() < 8:
+		aligned = box.toAlignedRect()
+		if aligned.width() < 8 or aligned.height() < 8 or aligned.width() * aligned.height() > 12_000_000:
 			return False
-		if device.isRotating() or device.m11() <= 0 or abs(device.m11() - device.m22()) > 1e-6:
-			return False
-		spots, tiles = [], []
-		for spot in vp.tiles(base.max_zoom):
-			image = self._baseImage(base, spot)
-			spots.append((spot.left, spot.top, spot.size))
-			tiles.append(image.cacheKey() if image is not None else 0)
-		key = (round(box.width()), round(box.height()), round(device.m11(), 6), tuple(spots), tuple(tiles), base.name, rect.getRect())
-		kept = self._underlay
-		if kept is None or kept[0] != key:
+		full = (key, aligned.width(), aligned.height(), round(device.m11(), 6), round(box.x() - aligned.x(), 3), round(box.y() - aligned.y(), 3), rect.getRect())
+		store = self.__dict__.setdefault('_kept', {})
+		kept = store.get(slot)
+		if kept is None or kept[0] != full:
 			t = time.perf_counter()
-			picture = QImage(round(box.width()), round(box.height()), QImage.Format.Format_ARGB32_Premultiplied)
+			picture = QImage(aligned.width(), aligned.height(), QImage.Format.Format_ARGB32_Premultiplied)
 			picture.fill(Qt.GlobalColor.transparent)
 			maker = QPainter(picture)
 			maker.setRenderHints(QPainter.RenderHint.SmoothPixmapTransform | QPainter.RenderHint.Antialiasing)
-			maker.setTransform(QTransform.fromTranslate(-rect.x() * device.m11(), -rect.y() * device.m22()).scale(device.m11(), device.m22()))
+			maker.setTransform(device * QTransform.fromTranslate(-aligned.x(), -aligned.y()))
+			draw(maker)
+			maker.end()
+			store[slot] = kept = (full, picture)
+			if _stats.ON:
+				_stats.note('map-underlay', slot + ' made', (time.perf_counter() - t) * 1000)
+		elif _stats.ON:
+			_stats.note('map-underlay', slot + ' reused')
+		# resetTransform() keeps the device's own pixel ratio: the target is in device pixels / ratio
+		ratio = painter.device().devicePixelRatioF() or 1.0
+		painter.save()
+		painter.resetTransform()
+		painter.drawImage(QRectF(aligned.x() / ratio, aligned.y() / ratio, aligned.width() / ratio, aligned.height() / ratio), kept[1])
+		painter.restore()
+		return True
+
+	def _paintUnderlay(self, painter: QPainter, vp: Viewport, base: data.Basemap, rect: QRectF) -> bool:
+		"""The base map from a picture kept until a base tile (its picture key: a base tile arriving or a retint), the view, the size, the scale or
+		the style changes."""
+		spots = [(spot.left, spot.top, spot.size, (image := self._baseImage(base, spot)) and image.cacheKey() or 0) for spot in vp.tiles(base.max_zoom)]
+
+		def draw(maker):
 			for spot in vp.tiles(base.max_zoom):
 				image = self._baseImage(base, spot)
 				if image is not None:
 					maker.drawImage(QRectF(spot.left, spot.top, spot.size, spot.size), image)
-			maker.end()
-			self._underlay = kept = (key, picture)
-			if _stats.ON:
-				_stats.note('map-underlay', 'made', (time.perf_counter() - t) * 1000)
-		elif _stats.ON:
-			_stats.note('map-underlay', 'reused')
-		# one device pixel per picture pixel: no resampling
-		painter.save()
-		painter.resetTransform()
-		# resetTransform() keeps the device's own pixel ratio, so the target is in device pixels / ratio
-		ratio = painter.device().devicePixelRatioF() or 1.0
-		painter.drawImage(QRectF(round(box.x()) / ratio, round(box.y()) / ratio, kept[1].width() / ratio, kept[1].height() / ratio), kept[1])
-		painter.restore()
-		return True
+		return self._keptPicture('base', painter, rect, (tuple(spots), base.name), draw)
+
+	def _paintLabels(self, painter: QPainter, vp: Viewport, base: data.Basemap, rect: QRectF) -> None:
+		"""Place names, kept clear of the stamp, legend, picker and credit: a clip path made by subtracting each of them from the card and
+		a picture per tile, the dearest part of the overlays, kept as one picture while none of it changes."""
+		labels = data.BASEMAPS[base.name + '-labels']
+		clear = self._keepClear(rect, base)
+		spots = [(spot.left, spot.top, spot.size, (image := self._labelImage(labels, spot)) and image.cacheKey() or 0) for spot in vp.tiles(labels.max_zoom)]
+
+		def draw(maker):
+			maker.save()
+			clip = QPainterPath()
+			clip.addRect(rect)
+			for area in clear:
+				hole = QPainterPath()
+				hole.addRect(area)
+				clip = clip.subtracted(hole)
+			maker.setClipPath(clip, Qt.ClipOperation.IntersectClip)
+			for spot in vp.tiles(labels.max_zoom):
+				image = self._labelImage(labels, spot)
+				if image is not None:
+					maker.drawImage(QRectF(spot.left, spot.top, spot.size, spot.size), image)
+			maker.restore()
+		if not self._keptPicture('labels', painter, rect, (tuple(spots), tuple(a.getRect() for a in clear), base.name), draw):
+			draw(painter)
 
 	def _paint(self, painter: QPainter, rect: QRectF):
 		vp = self._viewport()
@@ -1201,21 +1230,11 @@ class WeatherMap(Panel, tag='map'):
 			t2 = time.perf_counter()
 			_stats.note('map-paint-ms', 'radar/layer', (t2 - t1) * 1000)
 			self._paintedAt = t2
+		t3 = time.perf_counter() if _stats.ON else 0.0
 		if base is not None and self._labels and not self._tiles:
-			labels = data.BASEMAPS[base.name + '-labels']
-			painter.save()
-			clip = QPainterPath()
-			clip.addRect(rect)
-			for area in self._keepClear(rect, base):
-				hole = QPainterPath()
-				hole.addRect(area)
-				clip = clip.subtracted(hole)
-			painter.setClipPath(clip, Qt.ClipOperation.IntersectClip)
-			for spot in vp.tiles(labels.max_zoom):
-				image = self._labelImage(labels, spot)
-				if image is not None:
-					painter.drawImage(QRectF(spot.left, spot.top, spot.size, spot.size), image)
-			painter.restore()
+			self._paintLabels(painter, vp, base, rect)
+		if _stats.ON:
+			_stats.note('map-paint-ms', 'labels', (time.perf_counter() - t3) * 1000)
 		self._paintMarker(painter, vp)
 		self._paintLegend(painter, rect)
 		self._paintPicker(painter, rect)
