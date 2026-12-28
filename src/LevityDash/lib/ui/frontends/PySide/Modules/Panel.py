@@ -803,6 +803,13 @@ class Border(QGraphicsPathItem, Stateful, tag=...):
 		if cache is None:
 			cache = self._faceCache = {}
 		cache.pop(key, None)
+		try:
+			if any(k[8:10] > key[8:10] for k in cache):   # built for a sky that has gone by since: not worth keeping
+				return
+		except TypeError:
+			pass
+		for old in [k for k in cache if k[8:10] != key[8:10]]:   # the key carries the ground version and the sky's generation, and a card only looks up the current ones: faces of another sky are never found again
+			del cache[old]
 		cache[key] = image
 		while len(cache) > self.FACE_CACHE:
 			cache.pop(next(iter(cache)))

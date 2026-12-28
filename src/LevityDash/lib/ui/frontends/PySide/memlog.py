@@ -297,6 +297,27 @@ def _sum(items, size) -> int:
 CHUNK = 40000   # objects looked at between two yields: about 15 ms on a Mac, so the board never stops for the whole walk
 
 
+def _holders(objects, name: str, samples: int = 4, depth: int = 4) -> dict:
+	"""How many `name` objects there are and, for the last few, the chain of the first holder at each level ('dict of Container.history -> ...')."""
+	found = [o for o in objects if type(o).__name__ == name]
+	chains = []
+	for obj in found[-samples:]:
+		chain, node = [], obj
+		for _ in range(depth):
+			holders = [h for h in gc.get_referrers(node) if h is not objects and not isinstance(h, type(sys._getframe()))]
+			if not holders:
+				break
+			node = holders[0]
+			label = type(node).__name__
+			if isinstance(node, dict):
+				label += '{' + ','.join(str(k)[:20] for k in list(node)[:4]) + '}'
+			elif isinstance(node, (list, tuple)):
+				label += f'[{len(node)}]'
+			chain.append(label)
+		chains.append(' < '.join(chain))
+	return {'count': len(found), 'holders': chains}
+
+
 def deepSteps(owner):
 	"""The walk, as a generator that yields after each slice of work and returns the line: every live Python object by type, the Qt pictures
 	and paths Python holds, numpy bytes, QObjects. `deep` runs it at once; the app runs a slice per timer tick."""
@@ -343,6 +364,8 @@ def deepSteps(owner):
 	else:
 		out['grew'] = {k: counts[k] - _first.get(k, 0) for k, _ in (counts - _first).most_common(12)}
 	out.update(caches(owner))
+	if (names := os.environ.get('LEVITY_MEMLOG_WHO')):   # a type that keeps growing: who holds the newest few (debugging only, a walk of the referrers)
+		out['who'] = {name: _holders(objects, name) for name in names.split(',')}
 	out['deep_ms'] = round((time.perf_counter() - started) * 1000)
 	out['deep_busy_ms'] = round((busy + time.perf_counter() - mark) * 1000)
 	return out
