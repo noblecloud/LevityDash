@@ -2051,7 +2051,8 @@ class Worker(Generic[Self], _BaseWorker, QtCore.QRunnable):
 			result = self.fn(
 				*self.args, **self.kwargs,
 			)
-			QApplication.sync()
+			# no QApplication.sync() here: it blocks this pool thread until the GUI thread has run, but PySide keeps the GIL while it
+			# blocks and the GUI thread needs the GIL to run any Python (an event filter), so the whole app froze at 0% CPU
 			self.current_thread().yieldCurrentThread()
 		except Exception as e:
 			self.status = Worker.Status.Failed
