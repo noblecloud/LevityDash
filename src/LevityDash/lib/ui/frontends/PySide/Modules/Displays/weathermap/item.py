@@ -46,13 +46,14 @@ in-between pictures in `motion.py` and thread handling in `loader.py`; this file
 from __future__ import annotations
 
 import math
+import os
 import time
 from datetime import datetime
 from typing import Optional
 
 import numpy as np
 from PySide6.QtCore import QPointF, QRectF, Qt, QTimer
-from PySide6.QtGui import QColor, QFont, QFontMetricsF, QImage, QLinearGradient, QPainter, QPainterPath, QPen, QBrush
+from PySide6.QtGui import QColor, QFont, QFontMetricsF, QImage, QLinearGradient, QPainter, QPainterPath, QPen, QBrush, QTransform
 from PySide6.QtWidgets import QGraphicsItem
 
 from LevityDash.lib.log import LevityPluginLog
@@ -65,6 +66,7 @@ from LevityDash.lib.ui.frontends.PySide.Modules.Displays.weathermap.geo import V
 from LevityDash.lib.ui.frontends.PySide.Modules.Displays.weathermap.loader import Loader, toArray, toImage
 from LevityDash.lib.ui.frontends.PySide.Modules.Displays.weathermap.overlayitem import OverlayPart
 from LevityDash.lib.ui.frontends.PySide.utils import cacheItem
+from LevityDash.lib.ui.frontends.PySide.canvas import syncstats as _stats
 
 __all__ = ['WeatherMap']
 
@@ -1105,11 +1107,64 @@ class WeatherMap(Panel, tag='map'):
 		if rect.width() < 8 or rect.height() < 8:
 			return
 		try:
-			self._paint(painter, rect)
+			if _stats.ON:
+				t = time.perf_counter()
+				self._paint(painter, rect)
+				_stats.note('map-paint-ms', 'total (overlays = total - base - radar/layer)', (time.perf_counter() - t) * 1000)
+			else:
+				self._paint(painter, rect)
 		except Exception as error:  # noqa: BLE001 - a paint error must not take the dashboard down
 			if getattr(self, '_paintError', None) != repr(error):
 				self._paintError = repr(error)
 				log.exception(f'map failed to paint: {error!r}')
+
+	_UNDERLAY = os.environ.get('LEVITY_MAP_UNDERLAY', '1').lower() not in ('0', 'false', 'no')
+	_underlay = None   #: (key, QImage): the base map as one picture of the card, made when the view, the size, the style or a base tile changes
+
+	def _paintUnderlay(self, painter: QPainter, vp: Viewport, base: data.Basemap, rect: QRectF) -> bool:
+		"""Draw the base map from one picture kept for as long as nothing under it changes (the radar loop repaints the card 8 times a second over
+		the same base tiles). Returns False, drawing nothing, when the card does not sit on whole device pixels (the picture would be resampled
+		and no longer identical to drawing the tiles) or `LEVITY_MAP_UNDERLAY=0`. The key holds the tiles' own picture keys, so a base tile that
+		arrives or a retint (theme, borders) makes a new one."""
+		if not self._UNDERLAY:
+			return False
+		device = painter.deviceTransform()
+		box = device.mapRect(rect)
+		if not (abs(box.x() - round(box.x())) < 1e-3 and abs(box.y() - round(box.y())) < 1e-3 and abs(box.width() - round(box.width())) < 1e-3
+				and abs(box.height() - round(box.height())) < 1e-3) or box.width() < 8 or box.height() < 8:
+			return False
+		if device.isRotating() or device.m11() <= 0 or abs(device.m11() - device.m22()) > 1e-6:
+			return False
+		spots, tiles = [], []
+		for spot in vp.tiles(base.max_zoom):
+			image = self._baseImage(base, spot)
+			spots.append((spot.left, spot.top, spot.size))
+			tiles.append(image.cacheKey() if image is not None else 0)
+		key = (round(box.width()), round(box.height()), round(device.m11(), 6), tuple(spots), tuple(tiles), base.name, rect.getRect())
+		kept = self._underlay
+		if kept is None or kept[0] != key:
+			t = time.perf_counter()
+			picture = QImage(round(box.width()), round(box.height()), QImage.Format.Format_ARGB32_Premultiplied)
+			picture.fill(Qt.GlobalColor.transparent)
+			maker = QPainter(picture)
+			maker.setRenderHints(QPainter.RenderHint.SmoothPixmapTransform | QPainter.RenderHint.Antialiasing)
+			maker.setTransform(QTransform.fromTranslate(-rect.x() * device.m11(), -rect.y() * device.m22()).scale(device.m11(), device.m22()))
+			for spot in vp.tiles(base.max_zoom):
+				image = self._baseImage(base, spot)
+				if image is not None:
+					maker.drawImage(QRectF(spot.left, spot.top, spot.size, spot.size), image)
+			maker.end()
+			self._underlay = kept = (key, picture)
+			if _stats.ON:
+				_stats.note('map-underlay', 'made', (time.perf_counter() - t) * 1000)
+		elif _stats.ON:
+			_stats.note('map-underlay', 'reused')
+		# one device pixel per picture pixel: no resampling
+		painter.save()
+		painter.resetTransform()
+		painter.drawImage(QRectF(round(box.x()), round(box.y()), kept[1].width(), kept[1].height()), kept[1])
+		painter.restore()
+		return True
 
 	def _paint(self, painter: QPainter, rect: QRectF):
 		vp = self._viewport()
@@ -1127,14 +1182,23 @@ class WeatherMap(Panel, tag='map'):
 		else:
 			painter.setClipRect(rect)
 		base = self._baseStyle()
+		t0 = time.perf_counter() if _stats.ON else 0.0
 		if base is not None:
-			for spot in vp.tiles(base.max_zoom):
-				image = self._baseImage(base, spot)
-				if image is not None:
-					painter.drawImage(QRectF(spot.left, spot.top, spot.size, spot.size), image)
+			if not self._paintUnderlay(painter, vp, base, rect):
+				for spot in vp.tiles(base.max_zoom):
+					image = self._baseImage(base, spot)
+					if image is not None:
+						painter.drawImage(QRectF(spot.left, spot.top, spot.size, spot.size), image)
+		if _stats.ON:
+			t1 = time.perf_counter()
+			_stats.note('map-paint-ms', 'base', (t1 - t0) * 1000)
 		painter.setOpacity(self._opacity if self._opacity is not None else (0.92 if self._layer == 'radar' else 0.74))
 		self._paintLayer(painter, vp, rect)
 		painter.setOpacity(1.0)
+		if _stats.ON:
+			t2 = time.perf_counter()
+			_stats.note('map-paint-ms', 'radar/layer', (t2 - t1) * 1000)
+			self._paintedAt = t2
 		if base is not None and self._labels and not self._tiles:
 			labels = data.BASEMAPS[base.name + '-labels']
 			painter.save()
