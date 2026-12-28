@@ -1104,7 +1104,15 @@ class QuickBoard(QuickGlassLayer):
 			for i in items:
 				b = i.sceneBoundingRect()
 				if abs(b.x() - rect.x()) < 3 and abs(b.y() - rect.y()) < 3 and abs(b.width() - rect.width()) < 6 and abs(b.height() - rect.height()) < 6:
-					names.append('=' + type(i).__name__ + ':' + str(getattr(i, 'key', '') or getattr(i, 'name', ''))[:28])
+					label = '=' + type(i).__name__ + ':' + str(getattr(i, 'key', '') or getattr(i, 'name', ''))[:28]
+					if b.width() * b.height() > 200_000:   # a big one: say where it sits in the tree (class chain upward, and z), so it can be found
+						chain, up = [], i.parentItem()
+						while up is not None and len(chain) < 4:
+							chain.append(type(up).__name__)
+							up = up.parentItem()
+						effect = i.graphicsEffect()
+						label += f'[z{i.zValue():g} in {"<".join(chain)} {round(b.width())}x{round(b.height())}' + (f' effect {type(effect).__name__}' if effect is not None else '') + ']'
+					names.append(label)
 					if len(names) == 1:
 						break
 			for i in items:
