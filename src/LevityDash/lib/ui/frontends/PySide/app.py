@@ -1252,16 +1252,22 @@ class InsertMenu(QMenu):
 		self.existing = {}
 		self.setTitle('Items')
 		self.items = set(LevityDashboard.dispatcher.keys())
+		self.pending: Set[CategoryItem] = set(self.items)   # built when the menu is opened: one menu and a few actions a key were ~390 menus and 1,400 actions at start-up
 		self.aboutToShow.connect(self.issue_rebuild)
-		self.ingest(self.items)
 		connectSignal(LevityDashboard.dispatcher.new_keys_signal, self.ingest)
 
 	def ingest(self, added_keys):
 		delta = set(added_keys) - self.items
 		if delta:
 			self.items.update(delta)
-			map_ = CategoryItem.keysToDict(sorted(delta, key=str), extendedKeys=True)
-			self.buildLevel(map_)
+			self.pending.update(delta)
+
+	def buildPending(self):
+		if not self.pending:
+			return
+		delta, self.pending = self.pending, set()
+		map_ = CategoryItem.keysToDict(sorted(delta, key=str), extendedKeys=True)
+		self.buildLevel(map_)
 
 	def clearSubMenu(self, menu):
 		try:
@@ -1283,6 +1289,7 @@ class InsertMenu(QMenu):
 		self.hovered_item = action
 
 	def issue_rebuild(self):
+		self.buildPending()
 		has_items = len(self.items) > 0
 		self.noItems.setVisible(not has_items)
 

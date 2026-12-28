@@ -294,24 +294,45 @@ def _sum(items, size) -> int:
 	return total
 
 
-def deep(owner) -> dict:
-	"""The walk: every live Python object by type, the Qt pictures and paths Python holds, numpy bytes, QObjects. One pass over `gc.get_objects()`."""
+CHUNK = 40000   # objects looked at between two yields: about 15 ms on a Mac, so the board never stops for the whole walk
+
+
+def deepSteps(owner):
+	"""The walk, as a generator that yields after each slice of work and returns the line: every live Python object by type, the Qt pictures
+	and paths Python holds, numpy bytes, QObjects. `deep` runs it at once; the app runs a slice per timer tick."""
 	global _first, _deepCount
 	from PySide6.QtCore import QObject
 	from PySide6.QtGui import QImage, QPixmap, QPainterPath
 	from PySide6.QtWidgets import QApplication
 	started = time.perf_counter()
+	busy = 0.0
+	mark = time.perf_counter()
 	objects = gc.get_objects()
-	counts = Counter(type(o).__name__ for o in objects)
-	images = [o for o in objects if isinstance(o, QImage)]
-	pixmaps = [o for o in objects if isinstance(o, QPixmap)]
+	counts: Counter = Counter()
+	images, pixmaps, paths = [], [], 0
+	for i in range(0, len(objects), CHUNK):
+		part = objects[i:i + CHUNK]
+		counts.update(type(o).__name__ for o in part)
+		images += [o for o in part if isinstance(o, QImage)]
+		pixmaps += [o for o in part if isinstance(o, QPixmap)]
+		paths += sum(1 for o in part if isinstance(o, QPainterPath))
+		busy += time.perf_counter() - mark
+		yield
+		mark = time.perf_counter()
 	_deepCount += 1
 	out = {'qimage': [len(images), _sum(images, lambda i: i.sizeInBytes()) >> 20], 'qpixmap': [len(pixmaps), _sum(pixmaps, lambda p: p.width() * p.height() * 4) >> 20],
-		'qpainterpath': sum(1 for o in objects if isinstance(o, QPainterPath)),
-		'objects': len(objects)}
+		'qpainterpath': paths, 'objects': len(objects)}
 	if _deepCount % 3 == 1:   # the walk through every container costs more than the rest of the deep line: every third time
 		t1 = time.perf_counter()
-		out['numpy'] = _numpyBytes(objects)
+		seen: list = [0, 0]
+		for i in range(0, len(objects), CHUNK):
+			one = _numpyBytes(objects[i:i + CHUNK])   # an array held by containers in two slices is counted in both: a little high, never missed
+			seen[0] += one[0]
+			seen[1] += one[1]
+			busy += time.perf_counter() - mark
+			yield
+			mark = time.perf_counter()
+		out['numpy'] = seen
 		out['numpy_ms'] = round((time.perf_counter() - t1) * 1000)
 	app = QApplication.instance()
 	if app is not None:
@@ -323,7 +344,18 @@ def deep(owner) -> dict:
 		out['grew'] = {k: counts[k] - _first.get(k, 0) for k, _ in (counts - _first).most_common(12)}
 	out.update(caches(owner))
 	out['deep_ms'] = round((time.perf_counter() - started) * 1000)
+	out['deep_busy_ms'] = round((busy + time.perf_counter() - mark) * 1000)
 	return out
+
+
+def deep(owner) -> dict:
+	"""`deepSteps` run to the end at once."""
+	steps = deepSteps(owner)
+	while True:
+		try:
+			next(steps)
+		except StopIteration as done:
+			return done.value
 
 
 def snapshot(owner=None, withDeep: bool = True) -> dict:
@@ -346,17 +378,42 @@ def install(window, board=None):
 	timer.setInterval(int(every * 1000))
 	last = [time.monotonic() - deepEvery + 120]   # the first deep line comes after two minutes, when the dashboard is built: it is the baseline for 'grew'
 
+	def write(line):
+		with open(path, 'a') as f:
+			f.write(json.dumps(line) + '\n')
+
+	running = []
+
+	def step(steps, line):
+		"""One slice of the deep walk, then the next one 20 ms later: the GUI thread gets its turn between them."""
+		try:
+			next(steps)
+		except StopIteration as done:
+			line.update(done.value)
+			running.clear()
+			write(line)
+			return
+		except Exception as error:   # noqa: BLE001
+			line['error'] = repr(error)
+			running.clear()
+			write(line)
+			return
+		QTimer.singleShot(20, lambda: step(steps, line))
+
 	def tick():
 		now = time.monotonic()
-		withDeep = deepEvery > 0 and now - last[0] >= deepEvery
+		withDeep = deepEvery > 0 and now - last[0] >= deepEvery and not running
 		if withDeep:
 			last[0] = now
 		try:
-			line = snapshot(window, withDeep)
+			line = snapshot(window, False)
 		except Exception as error:   # noqa: BLE001
 			line = {'error': repr(error)}
-		with open(path, 'a') as f:
-			f.write(json.dumps(line) + '\n')
+		if withDeep and 'error' not in line:
+			running.append(1)
+			step(deepSteps(window), line)   # the line is written when the walk ends
+		else:
+			write(line)
 	timer.timeout.connect(tick)
 	timer.start()
 	tick()
