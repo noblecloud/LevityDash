@@ -238,7 +238,8 @@ class MemWatch(QObject):
 		else:
 			out.append(f'RSS {_mb(rss())}   (tracemalloc off: LEVITY_MEMWATCH_TRACE=0)')
 
-		objects = gc.get_objects()
+		from .memlog import liveObjects
+		objects = liveObjects()
 		types = Counter(type(o).__name__ for o in objects)
 		if self._baseTypes is None:
 			self._baseTypes = types

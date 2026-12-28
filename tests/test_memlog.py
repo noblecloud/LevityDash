@@ -66,3 +66,16 @@ def test_holders_name_the_holder_and_the_refcount():
 	found = memlog._holders(gc.get_objects(), 'Thing')
 	assert found['count'] >= 1 and 'dict{mine}' in found['holders'][0]['chain']
 	assert found['holders'][0]['seen_by_gc'] >= 1
+
+
+def test_the_walk_keeps_no_autorelease_pool_object():
+	import gc
+	from LevityDash.lib.ui.frontends.PySide import memlog
+
+	class NSAutoreleasePool:   # what pyobjc's pool object is called; the walk must not hold one
+		pass
+
+	pool = NSAutoreleasePool()
+	assert any(o is pool for o in gc.get_objects())
+	assert not any(o is pool for o in memlog.liveObjects())
+	assert any(type(o).__name__ == 'dict' for o in memlog.liveObjects())

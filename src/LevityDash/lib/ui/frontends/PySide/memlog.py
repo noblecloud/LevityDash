@@ -343,6 +343,14 @@ def _holders(objects, name: str, samples: int = 2, depth: int = 3) -> dict:
 	return {'count': len(found), 'holders': chains}
 
 
+def liveObjects() -> list:
+	"""`gc.get_objects()` without pyobjc's NSAutoreleasePool objects. A pool belongs to the thread that made it and must be popped there; a walk
+	that keeps the list across event-loop turns could be the last holder when the owning thread lets go, and would pop it on the GUI thread
+	(the backend's SIGSEGV in objc_autoreleasePoolPop, run 14). Nothing makes a pool object any more (`plugins/ble.py` pushes and pops through
+	libobjc), this keeps any other one out of the list too."""
+	return [o for o in gc.get_objects() if type(o).__name__ != 'NSAutoreleasePool']
+
+
 def deepSteps(owner):
 	"""The walk, as a generator that yields after each slice of work and returns the line: every live Python object by type, the Qt pictures
 	and paths Python holds, numpy bytes, QObjects. `deep` runs it at once; the app runs a slice per timer tick."""
@@ -353,7 +361,7 @@ def deepSteps(owner):
 	started = time.perf_counter()
 	busy = 0.0
 	mark = time.perf_counter()
-	objects = gc.get_objects()
+	objects = liveObjects()
 	counts: Counter = Counter()
 	images, pixmaps, paths = [], [], 0
 	for i in range(0, len(objects), CHUNK):

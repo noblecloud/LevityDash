@@ -113,22 +113,25 @@ def test_a_value_that_is_not_a_buffer_passes_through_and_does_not_spoil_the_othe
 	assert ble.PLAIN_STATS['untouched'] == before['untouched'] + 1
 
 
-def test_the_pool_is_entered_and_left_for_each_advertisement_even_when_it_raises(monkeypatch):
+def test_the_pool_is_pushed_and_popped_in_order_on_the_same_thread_even_when_it_raises(monkeypatch):
+	import threading
 	import LevityDash.lib.plugins.ble as ble
-	import sys, types
 	events = []
+	counter = iter(range(1, 100))
 
-	class Pool:
-		def __enter__(self): events.append('in')
-		def __exit__(self, *a): events.append('out')
+	def push():
+		token = next(counter)
+		events.append(('push', token, threading.get_ident()))
+		return token
 
-	monkeypatch.setitem(sys.modules, 'objc', types.SimpleNamespace(autorelease_pool=Pool))
+	def pop(token):
+		events.append(('pop', token, threading.get_ident()))
+
+	monkeypatch.setattr(ble, '_poolFunctions', (push, pop))
 	for k in ble.POOL_STATS:
 		ble.POOL_STATS[k] = 0
-	calls = []
 
 	def discovered(central, peripheral, adv, rssi):
-		calls.append(peripheral)
 		if peripheral == 'bad':
 			raise ValueError('boom')
 		return 'ok'
@@ -139,9 +142,32 @@ def test_the_pool_is_entered_and_left_for_each_advertisement_even_when_it_raises
 	assert manager.did_discover_peripheral('c', 'good', {}, 1) == 'ok'
 	with pytest.raises(ValueError):
 		manager.did_discover_peripheral('c', 'bad', {}, 1)
-	assert events == ['in', 'out', 'in', 'out']
+	assert [(e[0], e[1]) for e in events] == [('push', 1), ('pop', 1), ('push', 2), ('pop', 2)]
+	assert len({e[2] for e in events}) == 1
 	assert ble.POOL_STATS == {'entered': 2, 'left': 2, 'raised': 1}
 	assert ble.installAutoreleasePool(SimpleNamespace(_backend=SimpleNamespace())) is False
+
+
+def test_no_python_object_stands_for_the_pool(monkeypatch):
+	"""The crash: a `gc.get_objects()` list held the pool object and dropped it on another thread. With push/pop there is nothing to hold."""
+	import gc
+	import LevityDash.lib.plugins.ble as ble
+	seen = []
+	monkeypatch.setattr(ble, '_poolFunctions', (lambda: 7, lambda token: seen.extend(
+		type(o).__name__ for o in gc.get_objects() if type(o).__name__ == 'NSAutoreleasePool')))
+	manager = SimpleNamespace(did_discover_peripheral=lambda *a: None)
+	assert ble.installAutoreleasePool(SimpleNamespace(_backend=SimpleNamespace(_manager=manager))) is True
+	manager.did_discover_peripheral('c', 'p', {}, 1)
+	assert seen == []
+
+
+def test_without_libobjc_the_pool_is_declined(monkeypatch):
+	import LevityDash.lib.plugins.ble as ble
+	monkeypatch.setattr(ble, '_poolFunctions', ())
+	manager = SimpleNamespace(did_discover_peripheral=lambda *a: None)
+	original = manager.did_discover_peripheral
+	assert ble.installAutoreleasePool(SimpleNamespace(_backend=SimpleNamespace(_manager=manager))) is False
+	assert manager.did_discover_peripheral is original
 
 
 def test_the_pool_switch(monkeypatch):

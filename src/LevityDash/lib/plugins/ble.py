@@ -309,30 +309,52 @@ def autoreleasePoolWanted() -> bool:
 	return bool(value) or sys.platform == 'darwin'
 
 
-def _autoreleasePool():
-	import objc
-	return objc.autorelease_pool()
+_poolFunctions: Optional[tuple] = None
+
+
+def _objcPool():
+	"""(push, pop) of libobjc's autorelease pool, called through ctypes, or None where there is no libobjc.
+
+	No Python object stands for the pool: the token is a local of the handler. `objc.autorelease_pool()` made an NSAutoreleasePool *object* that
+	the memory log's `gc.get_objects()` list could hold; when that list let go on the GUI thread after the Bluetooth thread had left the pool, the
+	GUI thread popped a pool it did not make, and the backend died in objc_autoreleasePoolPop (run 14, 12-28). A pool must be popped by its own
+	thread, in order."""
+	global _poolFunctions
+	if _poolFunctions is None:
+		try:
+			import ctypes
+			lib = ctypes.CDLL('/usr/lib/libobjc.A.dylib')
+			push, pop = lib.objc_autoreleasePoolPush, lib.objc_autoreleasePoolPop
+			push.restype, push.argtypes = ctypes.c_void_p, []
+			pop.restype, pop.argtypes = None, [ctypes.c_void_p]
+			_poolFunctions = (push, pop)
+		except Exception:   # noqa: BLE001 - not macOS, or no such library
+			_poolFunctions = ()
+	return _poolFunctions or None
 
 
 def installAutoreleasePool(scanner) -> bool:
 	"""Run bleak's whole per-advertisement handler (`did_discover_peripheral`: the peripheral's UUIDString(), the advertisement
-	dictionary's enumerators, every callback after it) inside `objc.autorelease_pool()`.
+	dictionary's enumerators, every callback after it) inside an autorelease pool.
 
 	CoreBluetooth calls the delegate on a libdispatch queue, bleak then hops to the asyncio loop thread with `call_soon_threadsafe`,
 	and that thread never drains a pool: every autoreleased NSString, enumerator and NSData made while handling an advertisement
 	stays in the thread's pool for good (heap on lev: +1 enumerator and +3 strings per advertisement, autorelease pages growing).
 	Whatever we keep must be a Python copy by the time the pool drains: `plainAdvertisement` makes bytes, strings are str.
-	Returns False, touching nothing, when pyobjc or bleak's pieces are not as expected."""
+	The pool is pushed and popped by the same thread in the same call, with the token in a local, also when the handler raises.
+	Returns False, touching nothing, when libobjc or bleak's pieces are not as expected."""
 	try:
-		import objc   # noqa: F401
+		functions = _objcPool()
 		manager = scanner._backend._manager
 		original = manager.did_discover_peripheral
 	except Exception:   # noqa: BLE001
 		return False
+	if functions is None:
+		return False
+	push, pop = functions
 
 	def discovered(*args, **kwargs):
-		pool = _autoreleasePool()
-		pool.__enter__()
+		token = push()
 		POOL_STATS['entered'] += 1
 		try:
 			return original(*args, **kwargs)
@@ -340,10 +362,8 @@ def installAutoreleasePool(scanner) -> bool:
 			POOL_STATS['raised'] += 1
 			raise
 		finally:
-			try:
-				pool.__exit__(None, None, None)
-			finally:
-				POOL_STATS['left'] += 1
+			pop(token)
+			POOL_STATS['left'] += 1
 
 	try:
 		manager.did_discover_peripheral = discovered
