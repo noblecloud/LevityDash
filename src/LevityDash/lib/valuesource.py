@@ -49,7 +49,11 @@ class _Feed(QObject):
 	def reconsiderSource(self, reason=None):
 		"""Listen to the ranked source once it has a value, having started on whichever answered first."""
 		try:
-			if self._closed or self._connected is None:
+			if self._closed:
+				return
+			if self._connected is None:
+				# asked for once and found nothing to connect to, or the answer never came: without this it would stay silent for good
+				self._attach()
 				return
 			best = self._multi.getRealtimeContainer(AnySource) or self._multi.getRealtimeContainer(AnySource, False)
 			if reason:

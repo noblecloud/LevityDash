@@ -79,39 +79,10 @@ def _rgbaImage(pixels) -> QImage:
 	return QImage(pixels.data, w, h, w*4, QImage.Format_RGBA8888).copy()
 
 
-_rain = {'value': 0.0, 'binding': None, 'tried': False}
-
-#: The key `glass: {rain: auto}` follows: the hour's rain, as OpenMeteo publishes it.
-RAIN_KEY = 'environment.precipitation.precipitation'
-
-
 def rainIntensity() -> float:
-	"""0..1 from the live rain rate (`rainglass.fromRate`), one value source shared by every card."""
-	if not _rain['tried']:
-		_rain['tried'] = True
-		try:
-			from LevityDash.lib.stateful import Binding
-			from LevityDash.lib.valuesource import openValueSource
-			from LevityDash.lib.ui import rainglass
-			source = openValueSource(RAIN_KEY, 'glass rain', 'rain on glass stays dry until the rain rate is known')
-			if source is not None:
-				def read(reading):
-					value = getattr(reading, 'value', reading)
-					if value is None:  # the rate is not known any more
-						_rain['value'] = 0.0
-						return
-					try:
-						rate = float(value)
-					except (TypeError, ValueError):
-						return
-					unit = str(getattr(value, 'unit', '') or '')
-					if 'in' in unit:
-						rate *= 25.4
-					_rain['value'] = rainglass.fromRate(rate)
-				_rain['binding'] = Binding(source, read)
-		except Exception:  # noqa: BLE001 - no rain is the safe answer
-			log.debug('glass rain could not follow the rain rate', exc_info=True)
-	return _rain['value']
+	"""0..1 from the live rain rate (`rainglass.fromRate`), the reading the falling rain follows (lib/ui/weatherfeed.py)."""
+	from LevityDash.lib.ui import rainglass, weatherfeed
+	return rainglass.fromRate(weatherfeed.rainRate() or 0.0)
 
 
 class _GlassFaces:
