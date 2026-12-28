@@ -220,6 +220,45 @@ def _grabTo(board, path) -> None:
 	board.grabAsync(lambda image, error: image.save(path) if image is not None else print('grab failed:', error, flush=True))
 
 
+BOUNDS: dict = {'samples': 0, 'max_children_px': 0, 'max_item': '', 'renders': 0, 'rss_mb': [], 'cache_mb': []}
+
+
+def _boundsWatch(board) -> 'QTimer':
+	"""LEVITY_BENCH_BOUNDS=ms: every so often the biggest bounds any item reports for its children (in device pixels: a Quick board captures a
+	card at that size), the look pictures made so far and held, and the memory. A shape effect that reports bounds far outside its card shows here."""
+	from PySide6.QtCore import QTimer
+	from LevityDash.lib.ui.frontends.PySide import lookpicture
+	real = lookpicture._render
+
+	def counted(job):
+		BOUNDS['renders'] += 1
+		return real(job)
+	lookpicture._render = counted
+	timer = QTimer()
+
+	def look():
+		scene = board.layer.view.scene() if hasattr(board, 'layer') else None
+		scene = scene or board.view.scene()
+		ratio = max(1.0, board.layer.view.devicePixelRatioF()) if hasattr(board, 'layer') else 1.0
+		for item in scene.items():
+			try:
+				r = item.childrenBoundingRect()
+			except RuntimeError:
+				continue
+			px = r.width() * ratio * r.height() * ratio
+			if px > BOUNDS['max_children_px']:
+				BOUNDS['max_children_px'], BOUNDS['max_item'] = round(px), type(item).__name__ + ':' + str(getattr(item, 'name', ''))
+		import gc
+		from LevityDash.lib.ui.frontends.PySide.shapeeffect import ShapeEffect
+		BOUNDS['shape_effects'] = sum(1 for o in gc.get_objects() if type(o) is ShapeEffect)
+		BOUNDS['samples'] += 1
+		BOUNDS['rss_mb'].append(_rss_mb())
+		BOUNDS['cache_mb'].append(round(lookpicture._cacheSize / 1048576, 1))
+	timer.timeout.connect(look)
+	timer.start(int(os.environ['LEVITY_BENCH_BOUNDS']))
+	return timer
+
+
 GRABS: dict = {'asked': 0, 'ok': 0, 'failed': 0, 'ms': []}
 
 
@@ -815,6 +854,7 @@ def bench(args, app, window, dashboard, w, h) -> int:
 			if os.environ.get('LEVITY_BENCH_EVENTS', '1') != '0':
 				_eventTimes(app)
 			grabs = _grabLoad(board, int(os.environ['LEVITY_BENCH_GRABS'])) if os.environ.get('LEVITY_BENCH_GRABS') and board is not None else None
+			watch = _boundsWatch(board) if os.environ.get('LEVITY_BENCH_BOUNDS') and board is not None else None
 			kick = QTimer()
 			kick.timeout.connect(stepper)
 			kick.start(200)
@@ -836,6 +876,9 @@ def bench(args, app, window, dashboard, w, h) -> int:
 			if grabs is not None:
 				grabs.stop()
 				report['grabs'] = {**{k: v for k, v in GRABS.items() if k != 'ms'}, **_spread(GRABS['ms'])}
+			if watch is not None:
+				watch.stop()
+				report['bounds'] = dict(BOUNDS)
 			if board is not None:   # the tiles after the last step: what changed while the pictures moved must have caught up
 				pump(app, 2.0)
 				report['rss_mb_after'] = _rss_mb()
