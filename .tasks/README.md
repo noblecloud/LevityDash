@@ -36,3 +36,5 @@ Tasks 47 (ship activity: AIS), 48 (lightning with positions), 49 (UFO sightings 
 Tasks 65 (pictures from plugins) and 66 (daily totals from history) added the same day as supports for 53, 56 and 62.
 
 Tasks 51 (list or feed), 52 (status lights), 53 (image), 54 (picture with live pins), 55 (target zone), 56 (is this normal), 57 (sentence), 58 (timeline), 59 (countdown), 60 (ranking), 61 (shares), 62 (heatmap), 63 (flow), 64 (ambient) added 12-27 by the "Write tasks for new display types" thread. Overview, order and shared rules in `DISPLAY-TYPES.md`; start with 51, 52, 53. Some are presets or options on existing items, not new types.
+
+Tasks 67 to 75 (old-school displays: shared model, segments, segment materials, nixie, tube gauges, dots, flap and drums, needle meters and chart recorder, CRT) added 12-28 by the "Write tasks for new display types" thread. Neal asked for split flap, segments, nixie and dot matrix; the rest are suggestions. Sound is an option, off by default. See `DISPLAY-TYPES.md`.

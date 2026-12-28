@@ -37,3 +37,6 @@ Order is by how much each unlocks: 51, 52 and 53 first (most non-weather plugins
 - **Colour** never carries meaning alone; the `mono` theme maps good/warn/bad to greys.
 - **Privacy:** the repo is public. Examples, scenarios and tests use made-up data; never log secrets or URLs with tokens.
 - Each task ends with docs (`docs/config/dashboard/<name>.md`), a row in `docs/design-guide.md`, a scenario, tests, and straight to dev when green (no PR).
+
+## Old-school displays (tasks 67 to 75)
+Added 12-28 at Neal's ask: split flap, segment displays beyond seven, nixie tubes and dot matrix (**asked for**: 68, 70, 72, 73), plus suggestions (69 materials such as VFD, numitron, plasma, old LCD and bubble LED; 71 dekatron, magic eye and edge-lit; 72 flip dots and word clock; 73 rolling drums; 74 needle meters and chart recorder; 75 green CRT and oscilloscope). `67-retro-displays` is the shared model (one `type: retro` item, glyph tables, flaws, atlas and flipbook drawing for lev, characters it cannot show). Neal's rules: sound is an option, off by default (volume, quiet hours); everything is an option (flaws, colours, speeds), per task.

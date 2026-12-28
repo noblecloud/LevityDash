@@ -13,6 +13,8 @@ Nothing here is Govee-specific: no payload parsing, no model knowledge, no
 config format. That is policy and belongs to the plugin.
 """
 import asyncio
+import os
+import sys
 from abc import abstractmethod
 from threading import Lock
 from typing import Any, Callable, ClassVar, Dict, Optional, Set, TYPE_CHECKING
@@ -141,6 +143,8 @@ class SharedScanner:
 				self._scanner = scanner
 			self._pruneTask = asyncio.ensure_future(self._pruneLoop(scanner))
 			log.info('Shared BLE scanner started')
+			if plainAdvertisementsWanted() and installPlainAdvertisements(scanner):
+				log.info('BLE: advertisements are copied to plain bytes before bleak reads them')
 		except Exception as e:
 			reason = explainScanFailure(e)
 			log.warning(f'Unable to start shared BLE scanner: {reason}')
@@ -201,6 +205,94 @@ class SharedScanner:
 			log.info('Shared BLE scanner stopped')
 		except Exception as e:
 			log.error(f'Error stopping shared BLE scanner: {e}')
+
+
+#: What the conversion did since start: advertisements with data copied out, advertisements with nothing to copy, values that could
+#: not be converted (left as they were). The backend log reads it, so one reading shows whether the fix is working.
+PLAIN_STATS = {'converted': 0, 'untouched': 0, 'failed_values': 0}
+_failedKinds: set = set()
+
+
+def _plainValue(value):
+	"""`value` as bytes if it is a buffer (an NSData), else unchanged: strings, numbers, CBUUIDs, NSArrays and anything memoryview does not
+	accept pass through. Returns (value, converted)."""
+	if value is None or isinstance(value, (bytes, str, int, float)):
+		return value, False
+	try:
+		view = memoryview(value)
+	except TypeError:
+		return value, False   # not a buffer: nothing to copy
+	except Exception as e:   # noqa: BLE001 - a buffer that cannot be opened
+		return _plainFailed(value, e)
+	try:
+		return bytes(view), True
+	except Exception as e:   # noqa: BLE001 - one odd value must not undo the rest
+		return _plainFailed(value, e)
+
+
+def _plainFailed(value, e):
+	PLAIN_STATS['failed_values'] += 1
+	kind = type(value).__name__
+	if kind not in _failedKinds:
+		_failedKinds.add(kind)
+		log.warning(f'BLE: could not copy a {kind} out of an advertisement ({e!r}); it is passed as it is (reported once per kind)')
+	return value, False
+
+
+def plainAdvertisement(adv_data):
+	"""A plain Python dict with `adv_data`'s keys and its NSData values turned to bytes (also inside the service-data dictionary); every
+	other value is passed on unchanged, each judged on its own.
+
+	bleak's macOS callback only reads these with `.get()`, truth tests, slices and `bytes()`, all of which bytes allows. The run 11
+	backend log shows one NSData kept alive per advertisement, held by native references (no Python holder). On lev, 2,000 calls of
+	slicing an NSData, `bytes(d)`, `bytes(d[2:])` and `d.bytes().tobytes()` each kept 2,000 objects and `bytes(memoryview(d))` none,
+	so the data is copied out here before bleak touches it."""
+	out, converted = {}, False
+	for key, value in adv_data.items():
+		if hasattr(value, 'items') and not isinstance(value, (bytes, str)):
+			inner = {}
+			for k, v in value.items():
+				inner[k], did = _plainValue(v)
+				converted = converted or did
+			value = inner
+		else:
+			value, did = _plainValue(value)
+			converted = converted or did
+		out[str(key)] = value
+	PLAIN_STATS['converted' if converted else 'untouched'] += 1
+	return out
+
+
+def plainAdvertisementsWanted() -> bool:
+	"""On macOS by default; `LEVITY_BLE_PLAIN=0` (or off, false, no) leaves bleak's callback alone, any other value forces it on."""
+	value = os.environ.get('LEVITY_BLE_PLAIN', '').strip().lower()
+	if value in ('0', 'off', 'false', 'no'):
+		return False
+	return bool(value) or sys.platform == 'darwin'
+
+
+def installPlainAdvertisements(scanner) -> bool:
+	"""On macOS, make bleak's scanner callback receive `plainAdvertisement(...)` instead of the CoreBluetooth dictionary.
+
+	Wraps the callback bleak registered with its central manager. Returns False, touching nothing, when the pieces are not as
+	bleak 3.0 builds them (another platform, another bleak): the scan then runs as bleak made it."""
+	try:
+		backend = scanner._backend
+		callbacks = backend._manager.callbacks
+		original = callbacks[id(backend)]
+	except Exception:   # noqa: BLE001 - not the CoreBluetooth backend, or bleak changed
+		return False
+
+	def callback(peripheral, adv_data, rssi):
+		try:
+			plain = plainAdvertisement(adv_data)
+		except Exception as e:   # noqa: BLE001 - never lose an advertisement over the conversion
+			log.warning(f'BLE: could not copy an advertisement out of CoreBluetooth ({e!r}); passing it as it is')
+			plain = adv_data
+		original(peripheral, plain, rssi)
+
+	callbacks[id(backend)] = callback
+	return True
 
 
 #: Process-wide scanner. Module-level rather than a classvar so non-Govee BLE
