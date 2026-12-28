@@ -139,3 +139,30 @@ def test_a_card_effect_dresses_its_shape(dashboard, renders):
 	assert lookpicture.wait(dashboard.app, 30) and renders
 	assert border.effect and border.effect[0].style == 'neon'
 	box.scene().removeItem(box)
+
+
+def _request(bar, value):
+	"""What a bar's paint asks the effect for at `value` (the paint pass on a blank image, nothing scene-side)."""
+	from tests.ui.test_bar import _paint
+	bar.value = value
+	_paint(bar)
+	return bar._effectRequest
+
+
+def _fat(dashboard, **fill):
+	return _bar(dashboard, {'orientation': 'vertical', 'track': {'weight': '60%'},
+		'fill': {'color': '#ffffff', 'weight': '60%', 'effect': 'neon', **fill}}, width='10%', height='60%')
+
+
+def test_a_grown_bar_effect_is_made_for_the_value(dashboard):
+	sandbox, panel, bar = _fat(dashboard, grow=True)
+	tops = [_request(bar, v)[1].boundingRect().height() for v in (20.0, 55.0, 90.0)]
+	assert tops == sorted(tops) and tops[0] < tops[-1] - 10 and _request(bar, 90.0)[4] is None
+	sandbox.scene().removeItem(sandbox)
+
+
+def test_a_revealed_fat_bar_stops_at_its_value(dashboard):
+	sandbox, panel, bar = _fat(dashboard)
+	tops = [_request(bar, v)[4].boundingRect().top() for v in (20.0, 55.0, 90.0)]
+	assert tops == sorted(tops, reverse=True) and tops[0] > tops[-1] + 10, 'the higher the value the higher the cut, whatever the cap'
+	sandbox.scene().removeItem(sandbox)

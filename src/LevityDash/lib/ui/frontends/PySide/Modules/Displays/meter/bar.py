@@ -630,12 +630,12 @@ class Bar(GlowMixin, Meter):
 
 	def _configureFill(self, spec: Mapping) -> dict:
 		name = gaugeKeyName(self)
-		known = {'from', 'to', 'color', 'gradient', 'weight', 'cap', 'segments', 'gap', 'opacity', 'glow', 'effect'}
+		known = {'from', 'to', 'color', 'gradient', 'weight', 'cap', 'segments', 'gap', 'opacity', 'glow', 'effect', 'grow'}
 		if unknown := set(spec) - known:
 			log.warning(f'Bar {name} fill ignored unknown keys {sorted(map(str, unknown))}')
 		fill = {'from': None, 'to': None, 'color': None, 'zone': False, 'gradient': None, 'weight': None, 'cap': None,
 				'segments': 0, 'gap': None, 'opacity': 1.0, 'glow': Glow.decode(spec.get('glow')),
-				'effect': text_effect.parseAll(spec.get('effect')) or None}
+				'effect': text_effect.parseAll(spec.get('effect')) or None, 'grow': bool(spec.get('grow'))}
 		for end in ('from', 'to'):
 			raw = spec.get(end)
 			if raw is None:
@@ -1333,6 +1333,14 @@ class Bar(GlowMixin, Meter):
 		line: LineTrack = layout['line']
 		length = line.lengthPx or 1.0
 		reach = w * 0.8
+		if fill.get('grow') and not segments:
+			# made for the value as it is, in steps of 1%, so a cloud keeps its own top and the picture is remade when the level moves
+			top = round(tb * 100) / 100.0
+			if top <= ta + 1e-3:
+				return fill['effect'], QPainterPath(), QColor(color), w, None
+			ink = QColor(color)
+			ink.setAlphaF(ink.alphaF() * fill['opacity'])
+			return fill['effect'], stroked(span(ta, top), w, cap), ink, w, None
 		if segments:
 			edges = self._segmentEdges(segments, gap, length)
 			whole = QPainterPath()
