@@ -1162,7 +1162,9 @@ class WeatherMap(Panel, tag='map'):
 		# one device pixel per picture pixel: no resampling
 		painter.save()
 		painter.resetTransform()
-		painter.drawImage(QRectF(round(box.x()), round(box.y()), kept[1].width(), kept[1].height()), kept[1])
+		# resetTransform() keeps the device's own pixel ratio, so the target is in device pixels / ratio
+		ratio = painter.device().devicePixelRatioF() or 1.0
+		painter.drawImage(QRectF(round(box.x()) / ratio, round(box.y()) / ratio, kept[1].width() / ratio, kept[1].height() / ratio), kept[1])
 		painter.restore()
 		return True
 

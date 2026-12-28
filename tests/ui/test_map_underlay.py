@@ -27,12 +27,15 @@ def _fake():
 	return fake, vp
 
 
-def _render(ratio, direct, fake, vp, radius=0.0, rect=QRectF(0, 0, 360, 330)):
+def _render(ratio, direct, fake, vp, radius=0.0, rect=QRectF(0, 0, 360, 330), real=False):
 	base = SimpleNamespace(name='dark', max_zoom=7)
 	image = QImage(round(rect.width() * ratio), round(rect.height() * ratio), QImage.Format.Format_ARGB32_Premultiplied)
 	image.fill(QColor(0, 0, 0, 0))
+	if real:   # a device that has the ratio itself, as the Quick board's pictures and the screenshot path do
+		image.setDevicePixelRatio(ratio)
 	painter = QPainter(image)
-	painter.scale(ratio, ratio)
+	if not real:
+		painter.scale(ratio, ratio)
 	painter.setRenderHints(QPainter.RenderHint.SmoothPixmapTransform | QPainter.RenderHint.Antialiasing)
 	clip = QPainterPath()
 	if radius:
@@ -86,3 +89,14 @@ def test_off_or_not_on_whole_device_pixels_draws_the_old_way(qapp):
 	assert _render(1.0, False, fake, vp)[1] is False
 	fake._UNDERLAY = True
 	assert _render(1.0, False, fake, vp, rect=QRectF(0.3, 0, 360, 330))[1] is False   # would be resampled
+
+
+def test_a_device_with_its_own_pixel_ratio_and_an_offset_card(qapp):
+	for ratio in (1.0, 2.0):
+		for radius in (0.0, 14.0):
+			fake, vp = _fake()
+			rect = QRectF(24, 18, 300, 250)
+			want, _ = _render(ratio, True, fake, vp, radius, rect=QRectF(24, 18, 300, 250), real=True)
+			got, used = _render(ratio, False, fake, vp, radius, rect=rect, real=True)
+			assert used
+			assert _diff(want, got) <= 1, (ratio, radius)
