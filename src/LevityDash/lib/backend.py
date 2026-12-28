@@ -44,6 +44,52 @@ DEFAULT_PORT = 8667
 _HEARTBEAT_INTERVAL = 5.0
 
 
+_MEMLOG: list = []
+
+
+def _installMemLog(server) -> None:
+	"""`LEVITY_MEMLOG=/path/file.jsonl`: the same memory log as the frontend's (`<root>-<pid>.jsonl`, a cheap line a minute and a deep one every
+	`LEVITY_MEMLOG_DEEP` s), plus what only the backend holds: entries of each plugin's log, its realtime values, the history queue and the clients.
+	Loaded by path: the frontend package is not imported here. Off unless the variable is set."""
+	if not os.environ.get('LEVITY_MEMLOG'):
+		return
+	from LevityDash.lib.log import LevityPluginLog
+	from LevityDash.lib.utils import LevityDashboard
+	try:
+		import importlib.util
+		from pathlib import Path
+		path = Path(__file__).parent / 'ui' / 'frontends' / 'PySide' / 'memlog.py'
+		spec = importlib.util.spec_from_file_location('levity_memlog', path)
+		memlog = importlib.util.module_from_spec(spec)
+		spec.loader.exec_module(memlog)
+
+		def extra() -> dict:
+			out: dict = {'window': 'backend', 'clients': len(getattr(server, '_clients', ()))}
+			logs, realtime = {}, {}
+			for plugin in list(LevityDashboard.plugins):
+				try:
+					logs[plugin.name] = len(plugin.observations.log.__timeseries__)
+				except Exception:   # noqa: BLE001 - a plugin with no log
+					pass
+				try:
+					realtime[plugin.name] = len(plugin.observations.realtime)
+				except Exception:   # noqa: BLE001
+					pass
+			out['log_entries'] = logs
+			out['realtime_values'] = realtime
+			try:
+				from LevityDash.lib.plugins import history
+				store = history._store
+				queue = getattr(getattr(store, 'backend', None), '_queue', None)
+				out['history_queue'] = None if queue is None else len(queue)
+			except Exception:   # noqa: BLE001
+				pass
+			return out
+		_MEMLOG[:] = [memlog.install(None, extra=extra)]   # the timer lives as long as this list does
+	except Exception:   # noqa: BLE001 - a diagnostic must never stop the backend
+		LevityPluginLog.getChild('Backend').exception('LEVITY_MEMLOG could not start')
+
+
 def main() -> int:
 	# Must be set before LevityDashboard.init(): the QApplication instance is
 	# constructed during init()'s `import LevityDash.lib` chain (the package
@@ -134,6 +180,8 @@ def main() -> int:
 	wake = QTimer()
 	wake.timeout.connect(lambda: None)
 	wake.start(500)
+
+	_installMemLog(server)
 
 	# mirror the GUI's own startup ordering (PySide/__init__.py): plugins start
 	# once the Qt loop is running, so their publisher hops have a loop to land on
