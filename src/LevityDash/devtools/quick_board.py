@@ -730,6 +730,10 @@ def bench(args, app, window, dashboard, w, h) -> int:
 		from LevityDash.lib.ui.frontends.PySide import memlog
 		print('ORBIT sizes (MB per set, numpy+QImage+QPixmap)', [memlog.deepBytes(m) / 1048576 for m in texteffect.ORBIT_SETS if m is not None], flush=True)
 		pump(app, 3.0)
+	if os.environ.get('LEVITY_BENCH_PIXCACHE'):   # kilobytes: is the pixmap cache (default 200 MB) what the C++ side holds?
+		from PySide6.QtGui import QPixmapCache
+		QPixmapCache.setCacheLimit(int(os.environ['LEVITY_BENCH_PIXCACHE']))
+		QPixmapCache.clear()
 	if os.environ.get('LEVITY_BENCH_MENUS'):   # how many QMenus and QActions the board holds, and which items own the menus
 		from collections import Counter
 		from PySide6.QtGui import QAction
