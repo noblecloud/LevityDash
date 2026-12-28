@@ -252,3 +252,34 @@ def test_the_side_views_open_sky_comes_off_the_picture_as_a_mask(monkeypatch):
 	notice['timings'] = {'render': 1.0}
 	image, timings = skyclient.SkyServiceClient._read(client, notice)
 	assert bytes(image.constBits()) == pixels and 'openSky' not in timings, 'the usual view is handed on as it came'
+
+
+def test_cloud_atmosphere_rides_on_the_wind_angle_and_is_absent_at_the_default():
+	from LevityDash.lib import atmosphere
+	assert skysource.DEFAULTS['cloud-atmosphere'] == 0.0
+	source = SkySource(None)
+	plain = source._skyData(640, 400, 2)
+	assert plain[1][2] == source._windAngle(), 'off: the frame data is as it was'
+	source.o['cloud-atmosphere'] = 0.7
+	data = source._skyData(640, 400, 2)
+	assert atmosphere.unpackWind(data[1][2]) == pytest.approx((source._windAngle(), 0.7), abs=1e-9)
+	assert data[0] == plain[0] and data[2] == plain[2] and data[3] == plain[3] and data[1][:2] == plain[1][:2] and data[1][3] == plain[1][3]
+	source.o['cloud-atmosphere'] = 5.0
+	assert atmosphere.unpackWind(source._skyData(640, 400, 2)[1][2])[1] == 1.0
+
+def test_cloud_fluid_is_off_by_default_and_rides_on_units_of_four_in_the_wind_speed(monkeypatch):
+	"""`cloud-fluid`: strength x 10 whole units of 4 added to data2.w (the wind speed, at most 3); data2.z stays the wind angle. Side view and sky frames only."""
+	monkeypatch.delenv('LEVITY_CLOUD_FLUID', raising=False)
+	side = _sideSource(monkeypatch)
+	assert side.o['cloud-fluid'] == 0.0
+	plain = side._skyData(864, 540, 0)
+	assert plain[1][3] == side._windSpeed(), 'off: the frame data are what they were'
+	on = _sideSource(monkeypatch, **{'cloud-fluid': '0.5'})
+	data = on._skyData(864, 540, 0)
+	assert data[1][3] == pytest.approx(on._windSpeed() + 20.0) and data[1][2] == plain[1][2]
+	assert int(data[1][3] // 4) == 5 and data[1][3] % 4 == pytest.approx(on._windSpeed())
+	assert _sideSource(monkeypatch, **{'cloud-fluid': '7'})._skyData(864, 540, 2)[1][3] // 4 == 10, 'clamped to 1'
+	assert on._skyData(864, 540, 1)[1][3] == on._windSpeed(), 'contrail strokes pack data2.w another way'
+	assert _sideSource(monkeypatch, on=False, **{'cloud-fluid': '1'})._skyData(864, 540, 0)[1][3] == pytest.approx(side._windSpeed()), 'the usual view takes none'
+	monkeypatch.setenv('LEVITY_CLOUD_FLUID', '1')
+	assert _sideSource(monkeypatch)._skyData(864, 540, 0)[1][3] // 4 == 10, 'the environment outranks the file'

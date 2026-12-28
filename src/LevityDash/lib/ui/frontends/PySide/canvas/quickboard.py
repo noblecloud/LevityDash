@@ -87,6 +87,9 @@ def pathToSvg(path: QPainterPath) -> str:
 _WHY = bool(os.environ.get('LEVITY_QUICK_WHY'))
 
 
+from . import syncstats as _stats_log   # noqa: E402
+
+
 class _Log:
 	"""A log that reaches the disk as the run goes (``LEVITY_QUICK_BOARD_LOG=/path/file.log``): one line per event, flushed and
 	synced, so a run that hangs or is killed still says how far it got. Off (every call a no-op) without the variable."""
@@ -253,11 +256,15 @@ class _FaceCapture(_Capture):
 			self._where, self._size, self._when = where, size, now
 			layer.settleSoon(self)
 			if self._last is not None and self._last.size() == image.size() and self._last == image and self.name in layer._faces:
+				if _stats_log.ON:
+					_stats_log.note('face-same-pixels', self.label(), image.width() * image.height())
 				layer.faceDone(self)
 				return   # drawn again with the same pixels: no new revision, no upload
 			self._last = image
 			if _Log.on():
 				_Log.limited('face', lambda: f'face {self.name} {_Log.stats(image)} at {shifted.x()},{shifted.y()}', 120)
+			if _stats_log.ON:
+				_stats_log.note('face-new-pixels', self.label(), image.width() * image.height())
 			layer.totals['faces_captured'] += 1
 			per = layer.__dict__.setdefault('perCard', {})
 			label = self.label()
@@ -966,7 +973,22 @@ class QuickBoard(QuickGlassLayer):
 
 	# -- tiles --
 
+	def _namesFor(self, rect) -> str:
+		"""The visible items under a changed rectangle, by class and key, for the sync log (`LEVITY_QUICK_SYNC_LOG`)."""
+		try:
+			names = []
+			for i in self.view.scene().items(rect):
+				if i.isVisible():
+					names.append(type(i).__name__ + ':' + str(getattr(i, 'key', '') or getattr(i, 'name', ''))[:28])
+					if len(names) == 2:
+						break
+			return ' | '.join(names) or 'nothing'
+		except Exception:   # noqa: BLE001 - a log helper never breaks a sync
+			return '?'
+
 	def sceneChanged(self, rects) -> None:
+		if _stats_log.ON:
+			_stats_log.note('scene-changed', f'{min(len(rects), 9)} rects' + (' (slide)' if self.slideMoving() else ''))
 		self.thermal.touched(rects)
 		if self.slideMoving():   # kept, and handled once when the step has landed (`endSlide`)
 			kept = self.__dict__.setdefault('_deferredRects', [])
@@ -1017,6 +1039,8 @@ class QuickBoard(QuickGlassLayer):
 				print('[quick-board] tile-why nodules', [[round(v) for v in b.getRect()] for b in nodules], 'rect', [round(v) for v in rect.getRect()], 'inbox', inbox, 'foreign', len(hits), [self.__dict__.get('_foreignNames', {}).get(tuple(h.getRect()), '?') + str([round(v) for v in h.getRect()]) for h in hits[:6]], [type(i).__name__ for i in self.view.scene().items(rect)[:2]], flush=True)
 				print('[quick-board] tile-dirty', [round(v) for v in rect.getRect()], [type(i).__name__ + ':' + str(getattr(i, 'key', '') or getattr(i, 'name', ''))[:24] + str([round(v) for v in i.sceneBoundingRect().getRect()]) for i in self.view.scene().items(rect)[:12] if i.isVisible()], flush=True)
 			area = self.view.mapFromScene(rect).boundingRect().adjusted(-2, -2, 2, 2)
+			if _stats_log.ON:
+				_stats_log.note('dirty-rect', self._namesFor(rect), area.width() * area.height())
 			self._markView(area)
 			kept.append(rect)
 		self.totals['ms_changes'] = self.totals.get('ms_changes', 0.0) + (time.perf_counter() - t_in) * 1000
@@ -1378,6 +1402,8 @@ class QuickBoard(QuickGlassLayer):
 					painter.end()
 				spent = (time.perf_counter() - t0) * 1000
 				self._remember(block)
+				if _stats_log.ON:
+					_stats_log.note('block-render-ms', f'{block.width()}x{block.height()}', spent)
 				self.totals['ms_scene_render'] = self.totals.get('ms_scene_render', 0.0) + spent
 				if spent > 150 and _Log.on():
 					_Log.limited('slow-block', f'slow block {spent:.0f} ms {block.getRect()} at dpr {ratio:g}', 40)
@@ -1401,6 +1427,8 @@ class QuickBoard(QuickGlassLayer):
 							continue
 						if old is not None and old[1].width() == size[0] and old[1].height() == size[1]:
 							if _samePixels(old[1], dx, dy, image, sx, sy, w, h):
+								if _stats_log.ON:
+									_stats_log.note('tile-same-pixels', f'{tx}_{ty}', w * h)
 								continue   # painted again with the same pixels: nothing to upload
 							piece = old[1]   # QPainter detaches it when Qt still holds the picture it handed Quick, so no whole-tile copy here
 						else:
@@ -1415,6 +1443,8 @@ class QuickBoard(QuickGlassLayer):
 						piece.setDevicePixelRatio(ratio)
 						if _Log.on():
 							_Log.limited('tile', lambda: f'tile {tx}_{ty} rev {(old[0] + 1) if old else 1} part {w}x{h} {_Log.stats(piece)}', 200)
+						if _stats_log.ON:
+							_stats_log.note('tile-uploaded', f'{tx}_{ty}', w * h)
 						self._stats['uploaded'] += 1
 						self.totals['tiles_uploaded'] += 1
 						self.totals['tile_bytes'] += piece.sizeInBytes()
@@ -2120,6 +2150,8 @@ class QuickBoard(QuickGlassLayer):
 			self._sync()
 		finally:
 			self._sliceBudget = None
+			if _stats_log.ON:
+				_stats_log.note('sync-ms', 'all', (time.perf_counter() - started) * 1000)
 			self.totals['sync_calls'] += 1
 			self.totals['sync_ms'] += (time.perf_counter() - started) * 1000
 

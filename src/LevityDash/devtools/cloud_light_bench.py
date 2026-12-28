@@ -34,7 +34,7 @@ SCENES = {
 	'broken': dict(low=0.7, mid=0.3, high=0.2, code=3, sun=35.0),
 	'storm': dict(low=0.95, mid=0.9, high=0.8, code=95, sun=20.0),
 }
-VARIANTS = {'off': (False, 0.0), 'cache': (True, 0.0), 'real': (True, 0.6)}
+VARIANTS = {'off': (False, 0.0), 'cache': (True, 0.0), 'real': (True, 0.6), 'air': (False, 0.0)}
 
 
 def main():
@@ -77,6 +77,7 @@ def main():
 				source.inputs['sun'] = args.sun
 			source.o['cloud-light-cache'] = cache
 			source.o['cloud-realism'] = realism
+			source.o['cloud-atmosphere'] = 1.0 if variant == 'air' else 0.0
 			session = f'{scene}-{variant}'
 			times, first = [], None
 			for n in range(args.frames):

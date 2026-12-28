@@ -11,6 +11,19 @@ pub const ATLAS: (u32, u32) = (1152, 2304);
 pub const NOISE: (u32, u32) = (1152, 768);
 pub const LIGHT_H: u32 = 768;
 pub const PAGE2_ROW: u32 = 1536;
+/// The fluid tile (`devtools/sky_clouds/make_fluid_tile.py`): 512 x 512 RGBA8, a periodic 3D field of 64 slices in 8 x 8 cells. Embedded like the shader.
+const FLUID_PNG: &[u8] = include_bytes!("../../../src/LevityDash/lib/ui/frontends/PySide/canvas/shaders/fluid_tile.png");
+pub const FLUID_SIZE: u32 = 512;
+fn fluid_pixels() -> &'static Vec<u8> {
+    static PX: OnceLock<Vec<u8>> = OnceLock::new();
+    PX.get_or_init(|| {
+        let img = image::load_from_memory_with_format(FLUID_PNG, image::ImageFormat::Png).expect("fluid_tile.png").to_rgba8();
+        assert_eq!((img.width(), img.height()), (FLUID_SIZE, FLUID_SIZE));
+        img.into_raw()
+    })
+}
+/// `[Sky] cloud-fluid` in the job's data: data2.w = wind speed (0..3) + 4 * round(strength * 10), side view only (see clouds.frag). 0 = off.
+pub fn fluid_level(d: &[f32]) -> i32 { if side_view() && d.len() > 7 && mode_of(d) != 1 { (d[7] / 4.0).floor() as i32 } else { 0 } }
 const TILE: u32 = 32;  // the march's pieces are made of tiles this many pixels a side
 fn gcd(a: u32, b: u32) -> u32 { if b == 0 { a } else { gcd(b, a % b) } }
 const SLOT: u64 = 512;  // data1..4 at 0, the pass block at 256 (uniform offsets align to 256)
@@ -229,6 +242,8 @@ pub struct Engine {
     back: wgpu::Texture, back_v: wgpu::TextureView,
     noise: wgpu::Texture, noise_v: wgpu::TextureView,
     dummy_v: wgpu::TextureView,
+    /// the fluid tile as a texture of its own (a frame without the light picture), made when first asked for; `atlas_fluid`: the tile is in the front atlas' top rows
+    fluid: Option<(wgpu::Texture, wgpu::TextureView)>, atlas_fluid: bool,
     tile_ms: Cell<f64>,  // what a march tile took lately (march_pieces)
     noise_key: Option<(bool, bool)>,
     frame: Option<(u32, u32, wgpu::Texture, wgpu::TextureView)>,
@@ -417,7 +432,7 @@ impl Engine {
                       read: dev.create_buffer(&wgpu::BufferDescriptor { label: None, size: cap as u64 * 8, usage: wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST, mapped_at_creation: false }),
                       period: queue.get_timestamp_period(), cap })
         } else { None };
-        Self { dev, queue, adapter: name, opts: Options::default(), comp, bgl, samp, ubuf, slots, atlas, atlas_v, back, back_v, noise, noise_v, dummy_v,
+        Self { dev, queue, adapter: name, opts: Options::default(), comp, bgl, samp, ubuf, slots, atlas, atlas_v, back, back_v, noise, noise_v, dummy_v, fluid: None, atlas_fluid: false,
                   noise_key: None, tile_ms: Cell::new(0.0), frame: None, readback: None, baked_flip: None, ts, ts_next: Cell::new(0), ts_used: RefCell::new(Vec::new()), bake: None,
                   hist: None, resolve: None, hist_reset: false, sky_air: [0.0; 4], atlas_gen: 0, atlas_swaps: 0,
                   ground: None, accum: None, scratch: None, trail: None, blit: None }
@@ -656,6 +671,30 @@ impl Engine {
         r.map(|p| (p, tm))
     }
 
+    /// The fluid tile as a texture of its own (for a frame that reads no light picture).
+    fn fluid_view(&mut self) -> wgpu::TextureView {
+        if self.fluid.is_none() {
+            use wgpu::TextureUsages as U;
+            let (t, v) = mk_tex(&self.dev, FLUID_SIZE, FLUID_SIZE, U::TEXTURE_BINDING | U::COPY_DST);
+            self.queue.write_texture(wgpu::TexelCopyTextureInfo { texture: &t, mip_level: 0, origin: wgpu::Origin3d::ZERO, aspect: wgpu::TextureAspect::All }, fluid_pixels(),
+                wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(FLUID_SIZE * 4), rows_per_image: Some(FLUID_SIZE) }, wgpu::Extent3d { width: FLUID_SIZE, height: FLUID_SIZE, depth_or_array_layers: 1 });
+            self.fluid = Some((t, v));
+        }
+        self.fluid.as_ref().unwrap().1.clone()
+    }
+
+    /// The fluid tile into the top 512 rows of the front atlas (canvas rows 0..511; a picture stored bottom up gets the rows mirrored at the bottom, as the shader reads them).
+    fn atlas_put_fluid(&mut self, flip: bool) {
+        let px = fluid_pixels();
+        let (data, y0): (Vec<u8>, u32) = if flip {
+            let row = (FLUID_SIZE * 4) as usize;
+            (px.chunks(row).rev().flatten().cloned().collect(), ATLAS.1 - FLUID_SIZE)
+        } else { (px.clone(), 0) };
+        self.queue.write_texture(wgpu::TexelCopyTextureInfo { texture: &self.atlas, mip_level: 0, origin: wgpu::Origin3d { x: 0, y: y0, z: 0 }, aspect: wgpu::TextureAspect::All }, &data,
+            wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(FLUID_SIZE * 4), rows_per_image: Some(FLUID_SIZE) }, wgpu::Extent3d { width: FLUID_SIZE, height: FLUID_SIZE, depth_or_array_layers: 1 });
+        self.atlas_fluid = true;
+    }
+
     /// Whole bake into the front atlas in one go (the first bake, a flip change, or `bake_slices` 0).
     fn bake_all(&mut self, job: &Job, tile: bool, tm: &mut Timings, next: &dyn Fn() -> u64) {
         let flip = job.flip;
@@ -667,6 +706,7 @@ impl Engine {
                 ops: wgpu::Operations { load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT), store: wgpu::StoreOp::Store } })], depth_stencil_attachment: None, timestamp_writes: None, occlusion_query_set: None }));
             self.copy_noise(&mut enc, flip, false);
             self.submit_wait(enc, tm);
+            self.atlas_fluid = false;
             tm.light += t.elapsed().as_secs_f64() * 1000.0;
             self.baked_flip = Some(flip); self.atlas_gen += 1;
             return;
@@ -994,7 +1034,10 @@ impl Engine {
     /// trail's (its span too, which sizes it), so the clouds it worked out for itself (to hide behind) were not the ones on screen.
     pub fn set_sky_air(&mut self, data: &[f32]) {
         let wind = 0.3 + data[7];
-        self.sky_air = [data[6].cos() * wind, data[6].sin() * wind, data[15], ((data[3] % 100000.0) / 1000.0).floor() / 10.0];
+        // data2.z carries `[Sky] cloud-atmosphere` as whole turns of 8 pi on top of the wind's angle (`lib/atmosphere.py` `packWind`)
+        let period = 8.0 * std::f32::consts::PI;
+        let angle = data[6] - period * ((data[6] + 0.5 * period) / period).floor();
+        self.sky_air = [angle.cos() * wind, angle.sin() * wind, data[15], ((data[3] % 100000.0) / 1000.0).floor() / 10.0];
     }
 
     pub fn render_trails(&mut self, segs: &[Contrail], origin: (u32, u32), size: (u32, u32), tm: &mut Timings) -> Result<Vec<u8>> {
@@ -1085,6 +1128,9 @@ impl Engine {
             }
             if self.bake.is_some() { self.bake_advance(tm, &next); }
         }
+        let fluid_on = fluid_level(&job.data) > 0;
+        if fluid_on && wants_light && !self.atlas_fluid { self.atlas_put_fluid(flip); }
+        let fluid_v = if fluid_on && !wants_light { Some(self.fluid_view()) } else { None };
         // the frame
         let need = match &self.frame { Some((fw, fh, _, _)) => (*fw, *fh) != (w, h), None => true };
         if need {
@@ -1097,7 +1143,7 @@ impl Engine {
         let fmap = if self.opts.frame_y_up { [0.0, -1.0, h as f32] } else { [0.0, 1.0, 0.0] };
         let fdata = if wants_light { frame_data(&job.data, flip, t_extra) } else { job.data.clone() };
         let pf = self.pipe(&fdata, tile, &mut tm.compile);
-        let tex = if wants_light { &atlas_v } else { &dummy };
+        let tex = if wants_light { &atlas_v } else if let Some(f) = &fluid_v { f } else { &dummy };
         let rp = if self.opts.frame_y_up { None } else { self.opts.reproject };
         let t = Instant::now();
         match rp {

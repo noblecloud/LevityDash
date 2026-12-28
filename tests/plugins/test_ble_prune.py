@@ -1,3 +1,4 @@
+import pytest
 import asyncio
 from types import SimpleNamespace
 
@@ -110,3 +111,46 @@ def test_a_value_that_is_not_a_buffer_passes_through_and_does_not_spoil_the_othe
 	assert ble.PLAIN_STATS['failed_values'] == before['failed_values'] + 1
 	ble.plainAdvertisement({'kCBAdvDataLocalName': 'x'})
 	assert ble.PLAIN_STATS['untouched'] == before['untouched'] + 1
+
+
+def test_the_pool_is_entered_and_left_for_each_advertisement_even_when_it_raises(monkeypatch):
+	import LevityDash.lib.plugins.ble as ble
+	import sys, types
+	events = []
+
+	class Pool:
+		def __enter__(self): events.append('in')
+		def __exit__(self, *a): events.append('out')
+
+	monkeypatch.setitem(sys.modules, 'objc', types.SimpleNamespace(autorelease_pool=Pool))
+	for k in ble.POOL_STATS:
+		ble.POOL_STATS[k] = 0
+	calls = []
+
+	def discovered(central, peripheral, adv, rssi):
+		calls.append(peripheral)
+		if peripheral == 'bad':
+			raise ValueError('boom')
+		return 'ok'
+
+	manager = SimpleNamespace(did_discover_peripheral=discovered)
+	scanner = SimpleNamespace(_backend=SimpleNamespace(_manager=manager))
+	assert ble.installAutoreleasePool(scanner) is True
+	assert manager.did_discover_peripheral('c', 'good', {}, 1) == 'ok'
+	with pytest.raises(ValueError):
+		manager.did_discover_peripheral('c', 'bad', {}, 1)
+	assert events == ['in', 'out', 'in', 'out']
+	assert ble.POOL_STATS == {'entered': 2, 'left': 2, 'raised': 1}
+	assert ble.installAutoreleasePool(SimpleNamespace(_backend=SimpleNamespace())) is False
+
+
+def test_the_pool_switch(monkeypatch):
+	import LevityDash.lib.plugins.ble as ble
+	monkeypatch.delenv('LEVITY_BLE_POOL', raising=False)
+	monkeypatch.setattr(ble.sys, 'platform', 'darwin')
+	assert ble.autoreleasePoolWanted() is True
+	monkeypatch.setenv('LEVITY_BLE_POOL', 'off')
+	assert ble.autoreleasePoolWanted() is False
+	monkeypatch.setattr(ble.sys, 'platform', 'linux')
+	monkeypatch.delenv('LEVITY_BLE_POOL')
+	assert ble.autoreleasePoolWanted() is False

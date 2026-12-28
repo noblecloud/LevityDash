@@ -145,6 +145,8 @@ class SharedScanner:
 			log.info('Shared BLE scanner started')
 			if plainAdvertisementsWanted() and installPlainAdvertisements(scanner):
 				log.info('BLE: advertisements are copied to plain bytes before bleak reads them')
+			if autoreleasePoolWanted() and installAutoreleasePool(scanner):
+				log.info('BLE: each advertisement is handled inside its own autorelease pool')
 		except Exception as e:
 			reason = explainScanFailure(e)
 			log.warning(f'Unable to start shared BLE scanner: {reason}')
@@ -292,6 +294,61 @@ def installPlainAdvertisements(scanner) -> bool:
 		original(peripheral, plain, rssi)
 
 	callbacks[id(backend)] = callback
+	return True
+
+
+#: Advertisements handled inside a pool, pools left, and handlers that raised (the pool is still left). The backend log reads it.
+POOL_STATS = {'entered': 0, 'left': 0, 'raised': 0}
+
+
+def autoreleasePoolWanted() -> bool:
+	"""On for macOS; `LEVITY_BLE_POOL=0/off/false/no` turns it off, any other value forces it on."""
+	value = os.environ.get('LEVITY_BLE_POOL', '').strip().lower()
+	if value in ('0', 'off', 'false', 'no'):
+		return False
+	return bool(value) or sys.platform == 'darwin'
+
+
+def _autoreleasePool():
+	import objc
+	return objc.autorelease_pool()
+
+
+def installAutoreleasePool(scanner) -> bool:
+	"""Run bleak's whole per-advertisement handler (`did_discover_peripheral`: the peripheral's UUIDString(), the advertisement
+	dictionary's enumerators, every callback after it) inside `objc.autorelease_pool()`.
+
+	CoreBluetooth calls the delegate on a libdispatch queue, bleak then hops to the asyncio loop thread with `call_soon_threadsafe`,
+	and that thread never drains a pool: every autoreleased NSString, enumerator and NSData made while handling an advertisement
+	stays in the thread's pool for good (heap on lev: +1 enumerator and +3 strings per advertisement, autorelease pages growing).
+	Whatever we keep must be a Python copy by the time the pool drains: `plainAdvertisement` makes bytes, strings are str.
+	Returns False, touching nothing, when pyobjc or bleak's pieces are not as expected."""
+	try:
+		import objc   # noqa: F401
+		manager = scanner._backend._manager
+		original = manager.did_discover_peripheral
+	except Exception:   # noqa: BLE001
+		return False
+
+	def discovered(*args, **kwargs):
+		pool = _autoreleasePool()
+		pool.__enter__()
+		POOL_STATS['entered'] += 1
+		try:
+			return original(*args, **kwargs)
+		except BaseException:
+			POOL_STATS['raised'] += 1
+			raise
+		finally:
+			try:
+				pool.__exit__(None, None, None)
+			finally:
+				POOL_STATS['left'] += 1
+
+	try:
+		manager.did_discover_peripheral = discovered
+	except Exception:   # noqa: BLE001
+		return False
 	return True
 
 
