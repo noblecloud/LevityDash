@@ -75,6 +75,11 @@ def _installMemLog(server) -> None:
 					realtime[plugin.name] = len(plugin.observations.realtime)
 				except Exception:   # noqa: BLE001
 					pass
+			try:
+				from LevityDash.lib.plugins.ble import shared_scanner
+				out['ble_seen_devices'] = None if shared_scanner._scanner is None else shared_scanner.seenCount(shared_scanner._scanner)
+			except Exception:   # noqa: BLE001
+				pass
 			out['log_entries'] = logs
 			out['realtime_values'] = realtime
 			try:

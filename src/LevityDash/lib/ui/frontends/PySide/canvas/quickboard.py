@@ -1492,6 +1492,7 @@ class QuickBoard(QuickGlassLayer):
 				spin = spin() if spin is not None else None
 				if bool(spin) != bool(item._spinning if hasattr(item, '_spinning') else False):
 					item._spinning = bool(spin)   # drawn still from now on (or turning again by itself)
+					_Log.write(f'layer spin {"on" if spin else "off"}: {type(item).__name__}:{getattr(item, "part", "")} {item.sceneBoundingRect().getRect()}')
 					entry['dirty'] = True
 				if entry['dirty']:
 					entry['dirty'] = False
