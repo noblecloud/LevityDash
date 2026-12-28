@@ -140,7 +140,7 @@ def captureTooBig(effect) -> bool:
 	"""True when picturing `effect`'s source would take far more than the window can show (the source's device-pixel bounds, as Qt
 	will allocate them: the item and, unless it clips them, its children). One item with silly bounds (an effect's "show everything"
 	clip 20,000 units wide made a 1.6 billion pixel face on lev and took the board down at 8.7 GB) then costs only its own look:
-	nothing is captured for it, and one warning names it and its bounds. Room is left for shadows and glows: three window sizes and
+	it is pictured clipped (`clippedCapture`), and one warning names it and its bounds. Room is left for shadows and glows: three window sizes and
 	1024 px more on each side, and a quarter of the pixels a window of that size would be."""
 	try:
 		view = effect.layer.view
@@ -158,11 +158,36 @@ def captureTooBig(effect) -> bool:
 			target = effect.target
 			import logging
 			logging.getLogger(__name__).warning(
-				'Quick board: %s (%s) would be pictured at %dx%d device pixels (window %dx%d); it is left unpictured. Bounds %s, children %s.',
+				'Quick board: %s (%s) would be pictured at %dx%d device pixels (window %dx%d); it is pictured from its own rectangle and 128 px around it. Bounds %s, children %s.',
 				name, type(target).__name__, box.width(), box.height(), vw, vh, target.boundingRect().getRect(), target.childrenBoundingRect().getRect())
 		return True
 	except RuntimeError:
 		return False
+
+
+def clippedCapture(effect):
+	"""The picture a card gets when `captureTooBig`: the card's own rectangle and 128 px around it (shadows, glows) drawn with `drawSource`
+	into an image of that size, so whatever is silly about one item's bounds is cut off and the rest of the card shows. Returns
+	(image, corner) with `corner` the image's top left in view pixels, or None. Only inside `draw`."""
+	try:
+		view = effect.layer.view
+		ratio = max(1.0, view.devicePixelRatioF())
+		own = view.mapFromScene(effect.target.mapToScene(effect.target.boundingRect())).boundingRect().adjusted(-128, -128, 128, 128)
+		own = own.intersected(view.viewport().rect().adjusted(-512, -512, 512, 512))
+		if own.isEmpty():
+			return None
+		image = QImage(max(1, round(own.width() * ratio)), max(1, round(own.height() * ratio)), QImage.Format.Format_ARGB32_Premultiplied)
+		image.fill(0)
+		painter = QPainter(image)
+		try:
+			painter.scale(ratio, ratio)
+			painter.translate(-own.x(), -own.y())
+			effect.drawSource(painter)
+		finally:
+			painter.end()
+		return image, own.topLeft()
+	except RuntimeError:
+		return None
 
 
 class _Capture(QGraphicsEffect):
@@ -180,6 +205,10 @@ class _Capture(QGraphicsEffect):
 			if painter.device() is not viewport:
 				return  # a grab or a render at another scale: the Quick layer's own picture stands in for the card
 			if captureTooBig(self):
+				got = clippedCapture(self)
+				if got is not None:
+					ratio = max(1.0, self.layer.view.devicePixelRatioF())
+					self.layer.captured(self, got[0], QPoint(round(got[1].x() * ratio), round(got[1].y() * ratio)))
 				return
 			offset = QPoint()
 			pixmap = self.sourcePixmap(Qt.CoordinateSystem.DeviceCoordinates, offset, QGraphicsEffect.PixmapPadMode.NoPad)

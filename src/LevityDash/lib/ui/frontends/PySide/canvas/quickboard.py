@@ -25,11 +25,11 @@ import traceback
 
 import shiboken6
 from PySide6.QtCore import QByteArray, QEvent, QObject, QPoint, QPointF, QRect, QRectF, Qt, QTimer
-from PySide6.QtGui import QBrush, QImage, QKeyEvent, QMouseEvent, QPainter, QPainterPath, QPen, QRegion, QWheelEvent
+from PySide6.QtGui import QBrush, QImage, QPixmap, QKeyEvent, QMouseEvent, QPainter, QPainterPath, QPen, QRegion, QWheelEvent
 from PySide6.QtQuick import QQuickImageProvider, QQuickView
 from PySide6.QtWidgets import QApplication, QGraphicsEffect, QGraphicsItem, QGraphicsPathItem, QStyleOptionGraphicsItem
 
-from .glassquick import CUT_ROLES, QuickGlassLayer, _Capture, _Rows, captureTooBig
+from .glassquick import CUT_ROLES, QuickGlassLayer, _Capture, _Rows, captureTooBig, clippedCapture
 from .quickthermal import ThermalValues
 
 __all__ = ['QuickBoard', 'enabled']
@@ -245,11 +245,16 @@ class _FaceCapture(_Capture):
 			if self._where is not None and where != self._where and size == self._size and now - self._when < 0.25 and self.name in layer._faces:
 				QTimer.singleShot(300, layer.update)
 				return
-			if captureTooBig(self):
-				return
 			offset = QPoint()
 			t0 = time.perf_counter()
-			pixmap = self.sourcePixmap(Qt.CoordinateSystem.DeviceCoordinates, offset, QGraphicsEffect.PixmapPadMode.NoPad)
+			clipped = None
+			if captureTooBig(self):   # one item with silly bounds: the card is pictured from its own rectangle, not Qt's bounds
+				clipped = clippedCapture(self)
+				if clipped is None:
+					return
+				pixmap = QPixmap.fromImage(clipped[0])
+			else:
+				pixmap = self.sourcePixmap(Qt.CoordinateSystem.DeviceCoordinates, offset, QGraphicsEffect.PixmapPadMode.NoPad)
 			layer.totals['ms_face_pixmap'] = layer.totals.get('ms_face_pixmap', 0.0) + (time.perf_counter() - t0) * 1000
 			if pixmap.isNull():
 				return
@@ -260,7 +265,7 @@ class _FaceCapture(_Capture):
 			# source's own corner (item coordinates), mapped to the view. The block origin plus Qt's device offset gave each card a
 			# different wrong place on lev (faces 100-200 px off, so the cut to the card's rect left nothing).
 			try:
-				corner = layer.view.mapFromScene(self.target.mapToScene(self.sourceBoundingRect(Qt.CoordinateSystem.LogicalCoordinates).topLeft()))
+				corner = clipped[1] if clipped is not None else layer.view.mapFromScene(self.target.mapToScene(self.sourceBoundingRect(Qt.CoordinateSystem.LogicalCoordinates).topLeft()))
 				exact = QPoint(math.floor(corner.x() * ratio + 1e-6), math.floor(corner.y() * ratio + 1e-6))
 				if abs(exact.x() - shifted.x()) > 2 or abs(exact.y() - shifted.y()) > 2:
 					_Log.limited('face-origin', f'face {self.name}: block+offset {shifted.x()},{shifted.y()} but the source corner is at {exact.x()},{exact.y()} (origin {origin.x():.0f},{origin.y():.0f}, offset {offset.x()},{offset.y()})', 60)

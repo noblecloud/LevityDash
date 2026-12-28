@@ -30,9 +30,9 @@ def test_an_item_twenty_thousand_units_wide_inside_a_card_is_not_pictured(qapp, 
 	with caplog.at_level(logging.WARNING):
 		assert captureTooBig(effect)
 		assert captureTooBig(effect)
-	warnings = [r for r in caplog.records if 'left unpictured' in r.getMessage()]
+	warnings = [r for r in caplog.records if 'pictured from its own rectangle' in r.getMessage()]
 	assert len(warnings) == 1, 'one warning, naming the item and its bounds'
-	assert 'card-20000' in warnings[0].getMessage() and 'QGraphicsRectItem' in warnings[0].getMessage()
+	assert 'pictured from its own rectangle' in warnings[0].getMessage() and 'card-20000' in warnings[0].getMessage() and 'QGraphicsRectItem' in warnings[0].getMessage()
 
 
 def test_a_card_with_a_shadow_sized_margin_is_pictured(qapp):
@@ -42,16 +42,23 @@ def test_a_card_with_a_shadow_sized_margin_is_pictured(qapp):
 	assert not captureTooBig(effect)
 
 
-def test_a_scene_render_with_the_guard_stays_small(qapp):
-	"""The capture effect's own draw is where Qt would allocate the face; with the guard it returns before sourcePixmap."""
-	scene, view, card, effect = _card(20000)
-	made = []
-	effect.sourcePixmap = lambda *a, **k: made.append(a) or None
-	layer = effect.layer
-	layer.view.viewport()
+def test_the_card_is_still_pictured_from_its_own_rectangle(qapp):
+	"""The picture is the card and 128 px around it, never the 20,000 units: the rest of the card still shows."""
 	from PySide6.QtGui import QImage, QPainter
+	scene, view, card, effect = _card(20000)
+	got = []
+
+	class Probe(_Capture):
+		def draw(self, painter):
+			got.append(glassquick.clippedCapture(self))
+
+	probe = Probe(effect.layer, card, 'probe')
+	card.setGraphicsEffect(probe)
 	image = QImage(400, 300, QImage.Format.Format_ARGB32_Premultiplied)
 	painter = QPainter(image)
+	scene.render(painter)
 	painter.end()
-	effect.draw.__func__    # the draw method exists and is the guarded one
-	assert captureTooBig(effect) and not made
+	assert got and got[0] is not None
+	picture, corner = got[0]
+	assert picture.width() <= 100 + 256 + 2 and picture.height() <= 80 + 256 + 2
+	assert picture.pixelColor(round(20 - corner.x() + 30), round(20 - corner.y() + 40)).red() == 200   # the card's own fill is in it
