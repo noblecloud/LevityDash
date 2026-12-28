@@ -1893,6 +1893,7 @@ class TextEffectLayer:
 		content = QPainterPath(path)
 		made = SimpleNamespace(ctx=ctx, base=None, baked=[None] * frames, frames=frames, fps=fps, sig=sig, centre=QPointF(centre),
 		                       stop=threading.Event(), want=None, images={}, pixmaps={}, done=0, lit=None)
+		ORBIT_SETS[:] = [m for m in ORBIT_SETS if m is not None and not m.stop.is_set()]   # only the bench pruned it before: every set ever made (its goo context, frames, pictures) stayed referenced
 		ORBIT_SETS.append(made)
 
 		def pack(baked):

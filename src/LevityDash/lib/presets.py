@@ -242,11 +242,19 @@ def search_paths() -> List[Path]:
 add_search_path(_user_presets)
 
 
+def _addon_presets() -> Dict[str, Path]:
+	"""`{'<add-on>/<preset>': file}`: what the add-ons that are on bring. The prefix keeps one from hiding another's, or a shipped one."""
+	from LevityDash.lib.addons import enabledFolders
+	return {f'{owner}/{path.stem}': path for owner, folder in enabledFolders('presets') for path in folder.glob('*.yaml')}
+
+
 def available() -> List[str]:
-	return sorted({p.stem for d in search_paths() if d.is_dir() for p in d.glob('*.yaml')} | set(_built()))
+	return sorted({p.stem for d in search_paths() if d.is_dir() for p in d.glob('*.yaml')} | set(_built()) | set(_addon_presets()))
 
 
 def _find(name: str) -> Optional[Path]:
+	if isinstance(name, str) and '/' in name:
+		return _addon_presets().get(name)
 	if not isinstance(name, str) or not re.fullmatch(r'[\w.-]+', name):
 		return None
 	for directory in search_paths():

@@ -43,6 +43,7 @@ class Ceramic:
 	lift: float = 1.0           # how far it stands off: 1 a tile, 0.38 a small thing on one
 	thickness: float = 48.0     # how thick a tile of lift 1 is, in board units; only seen in the angled view (`view: angled`)
 	edge: str = 'flared'        # angled view: `flared`, a hard top edge and a side that sweeps out into the board; `curved`, the face rolls over too; `crisp`, a flat plate with a cut side
+	coat: float = 1.0           # the see-through glaze over a light `flared` tile: 0 none, 1 a milky coat with the body's edge showing through
 
 
 @dataclass(frozen=True)
@@ -54,7 +55,7 @@ class Sunken:
 	edge: str = 'flared'        # angled view: `flared`, a hard rim and a wall that sweeps into the floor; `curved`, the rim rolls in too; `crisp`, it is cut straight down
 
 
-_CERAMIC = ('shade', 'shine', 'lip', 'glaze', 'lift', 'thickness', 'edge')
+_CERAMIC = ('shade', 'shine', 'lip', 'glaze', 'lift', 'thickness', 'edge', 'coat')
 _SUNKEN = ('shade', 'shine', 'depth', 'edge')
 EDGES = ('flared', 'curved', 'crisp')
 
@@ -94,7 +95,7 @@ def decode(value: Any) -> 'Raised | Ceramic | None':
 		for key in rest:
 			if key not in _CERAMIC:
 				raise ValueError(f'raised ceramic has no key {key!r} (one of {", ".join(_CERAMIC)})')
-		return Ceramic(**{k: _colourOrNumber('raised', k, v, 'lift', 'thickness') for k, v in rest.items()})
+		return Ceramic(**{k: _colourOrNumber('raised', k, v, 'lift', 'thickness', 'coat') for k, v in rest.items()})
 	if 'style' in value:
 		raise ValueError(f'raised style {value["style"]!r} is not ceramic')
 	fields = {}
@@ -356,6 +357,23 @@ def ceramicFace(width: float, height: float, radius: float, style: Ceramic, lip:
 		grad.setColorAt(0, glaze)
 		grad.setColorAt(0.55, clear)
 		painter.fillPath(shape, grad)
+	if style.edge == 'flared' and style.coat and lip.alphaF() > 0.5:      # a light glaze only: the same coat `plateau` gives a tile
+		h, w = image.height(), image.width()
+		y, x = np.mgrid[0:h, 0:w].astype(np.float32)
+		r, squircle = _rounded(radius, width, height, corners)
+		d, nx, ny = _sdf(x + 0.5, y + 0.5, width * scale / 2, height * scale / 2, width * scale / 2, height * scale / 2, r * scale, squircle)
+		rgb, cover = np.zeros((h, w, 3), np.float32), np.zeros((h, w), np.float32)      # premultiplied while it is built
+		for colour, amount in _coat(np.minimum(d, 0), nx, ny, _COAT * unit * style.lift * scale, key, lip, False, style.coat):
+			amount = np.clip(amount, 0, 1)
+			rgb = rgb * (1 - amount[..., None]) + colour * amount[..., None]
+			cover = cover * (1 - amount) + amount
+		tint = rgb / np.maximum(cover, 1e-6)[..., None]
+		cover = np.clip(cover + (np.random.default_rng(1).random((h, w), np.float32) - 0.5) * 0.12 * (cover > 0.02), 0, 1)      # half a level each way, against steps
+		milk = _premultiplied(tint, cover)
+		painter.save()
+		painter.setClipPath(shape)
+		painter.drawImage(QRectF(0, 0, w / scale, h / scale), milk)
+		painter.restore()
 	if lip.alpha():
 		shift = _LIP * unit * style.lift * key[1]
 		rim = shape.subtracted(shape.translated(-dx * shift, -dy * shift))
@@ -563,6 +581,8 @@ _ROLL, _FLARE = 17.0, 5.0
 _LAMP_HEIGHT = math.radians(50)
 #: The flared edge: how far out the foot sweeps, and how steep the side is right under the hard edge.
 _SWEEP, _STEEP = 17.0, math.radians(68)
+#: How far in from its edge a flared tile's face glows, in board units.
+_BODY, _THROUGH, _COOL, _COAT = (196, 202, 222), (255, 214, 190), (214, 226, 250), 12.0
 
 
 def _flared(t):
@@ -611,8 +631,27 @@ def _firstLevel(x, y, box, step, grow, r, squircle: bool, levels: int, inside: b
 	return t, nearest
 
 
+def _coat(inside: np.ndarray, nx: np.ndarray, ny: np.ndarray, deep: float, key: tuple, lip: QColor, night: bool, strength: float = 1.0) -> list:
+	"""A see-through glaze over the body, as (colour, alpha) layers bottom to top. `inside` is minus the way in from the
+	edge and `deep` how deep the glaze lies there, both in pixels. The body's own rounded edge shows through it, and light
+	that went in on the lit side comes out warm on the far one."""
+	dx, dy = _direction(key)
+	way = np.clip(-inside / deep, 0, 8)
+	turn = nx * dx + ny * dy
+	away, toward = np.clip(0.5 + 0.5 * turn, 0, 1), np.clip(0.5 - 0.5 * turn, 0, 1)
+	k = min(strength, 1.5) * (0.14 if night else 1.0)
+	thin = np.clip(1 - way, 0, 1)
+	return [
+		(_rgb(QColor(*_BODY)), (0.0 if night else 0.3 * k) * np.exp(-((way - 1.15) / np.where(way < 1.15, 0.45, 1.5)) ** 2) * (0.25 + 0.75 * away)),
+		(_rgb(lip), k * lip.alphaF() * 0.75 * np.exp(-way / 2.2) * (1 - 0.65 * np.exp(-((way - 1.15) / 0.7) ** 2))),
+		(_rgb(QColor(*_THROUGH)), k * 0.5 * thin ** 1.2 * away ** 2),
+		(_rgb(QColor(*_COOL)), k * 0.45 * thin ** 1.3 * toward ** 2),
+		(_rgb(lip), k * lip.alphaF() * 0.7 * np.exp(-((way - 0.4) / 0.18) ** 2) * toward ** 2),
+	]
+
+
 def plateau(width: float, height: float, radius: float, back: tuple, face: QColor, shade: QColor, lip: QColor, glaze: QColor,
-            unit: float, scale: float = 1.0, corners: str = 'squircle', key: tuple = None, edge: str = 'curved') -> tuple[QImage, QRectF]:
+            unit: float, scale: float = 1.0, corners: str = 'squircle', key: tuple = None, edge: str = 'curved', coat: float = 1.0) -> tuple[QImage, QRectF]:
 	"""A whole ceramic tile with a curved or flared edge in the angled view, face and side in one picture, and where to draw it."""
 	key = key or lampKey()
 	dx, dy = _direction(key)
@@ -640,7 +679,13 @@ def plateau(width: float, height: float, radius: float, back: tuple, face: QColo
 		amount = np.clip(1 - along / 0.55, 0, 1) * glaze.alphaF()
 		base += (_rgb(glaze) - base) * amount[..., None]
 	alpha = np.ones((h, w), np.float32)
-	band = _sdf(x, y, *front, r, squircle)[0] > -roll - 1.5
+	inside = _sdf(x, y, *front, r, squircle)[0]
+	if flared and coat:
+		_, fx, fy = _sdf(x, y, *front, r, squircle)
+		for colour, amount in _coat(np.minimum(inside, 0), fx, fy, _COAT * unit * scale, key, lip, face.lightnessF() < 0.5, coat):
+			base += (colour - base) * np.clip(amount, 0, 1)[..., None]
+		base += (np.random.default_rng(1).random((h, w, 1), np.float32) - 0.5) / 255      # so the slow glow shows no steps
+	band = inside > -roll - 1.5
 	x, y = x[band], y[band]
 	box = lambda t: front + (behind - front) * float(profile(t)[2])
 	grow = lambda t: float(profile(t)[0]) * roll + float(profile(t)[1]) * flare

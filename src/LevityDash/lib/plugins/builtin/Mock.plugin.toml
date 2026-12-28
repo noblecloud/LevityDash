@@ -1,0 +1,6 @@
+id = "Mock"
+kind = "plugin"
+name = "Mock"
+api = 1
+entry = "Mock.py"
+description = "Made-up readings, for development"

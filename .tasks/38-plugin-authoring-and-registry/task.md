@@ -1,5 +1,5 @@
 ---
-status: TODO
+status: PAUSED
 priority: normal
 depends_on: [41, 28, 39]
 finishes_after: []
@@ -8,7 +8,7 @@ claimed_by: null
 claimed_at: null
 claimed_session: null
 created: "2026-12-27T15:00:00Z"
-updated: "2026-12-27T15:00:00Z"
+updated: "2026-12-27T15:39:39Z"
 ---
 
 # Plugin authoring guide, template and registry design

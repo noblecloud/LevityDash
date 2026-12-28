@@ -79,36 +79,10 @@ def _rgbaImage(pixels) -> QImage:
 	return QImage(pixels.data, w, h, w*4, QImage.Format_RGBA8888).copy()
 
 
-_rain = {'value': 0.0, 'binding': None, 'tried': False}
-
-#: The key `glass: {rain: auto}` follows: the hour's rain, as OpenMeteo publishes it.
-RAIN_KEY = 'environment.precipitation.precipitation'
-
-
 def rainIntensity() -> float:
-	"""0..1 from the live rain rate (`rainglass.fromRate`), one value source shared by every card."""
-	if not _rain['tried']:
-		_rain['tried'] = True
-		try:
-			from LevityDash.lib.stateful import Binding
-			from LevityDash.lib.valuesource import openValueSource
-			from LevityDash.lib.ui import rainglass
-			source = openValueSource(RAIN_KEY, 'glass rain', 'rain on glass stays dry until the rain rate is known')
-			if source is not None:
-				def read(reading):
-					value = getattr(reading, 'value', reading)
-					try:
-						rate = float(value)
-					except (TypeError, ValueError):
-						return
-					unit = str(getattr(value, 'unit', '') or '')
-					if 'in' in unit:
-						rate *= 25.4
-					_rain['value'] = rainglass.fromRate(rate)
-				_rain['binding'] = Binding(source, read)
-		except Exception:  # noqa: BLE001 - no rain is the safe answer
-			log.debug('glass rain could not follow the rain rate', exc_info=True)
-	return _rain['value']
+	"""0..1 from the live rain rate (`rainglass.fromRate`), the reading the falling rain follows (lib/ui/weatherfeed.py)."""
+	from LevityDash.lib.ui import rainglass, weatherfeed
+	return rainglass.fromRate(weatherfeed.rainRate() or 0.0)
 
 
 class _GlassFaces:
@@ -468,7 +442,7 @@ class Border(QGraphicsPathItem, Stateful, tag=...):
 		key = (rect.width(), rect.height(), back, scale, unit, style, face.rgba(), shade.rgba(), lip.rgba(), glaze.rgba(), self.radius_px(rect), self.corners, lamp)
 		build = partial(raisedFaces.ceramicSide, rect.width(), rect.height(), self.radius_px(rect), back, face, shade, lip, scale, self.corners, lamp)
 		if curved:
-			build = partial(raisedFaces.plateau, rect.width(), rect.height(), self.radius_px(rect), back, face, shade, lip, glaze, unit * style.lift, scale, self.corners, lamp, style.edge)
+			build = partial(raisedFaces.plateau, rect.width(), rect.height(), self.radius_px(rect), back, face, shade, lip, glaze, unit * style.lift, scale, self.corners, lamp, style.edge, style.coat)
 		if (cache := self._ceramicPicture('_side', key, lambda: (key, *build()))) is None:
 			return False
 		painter.save()
@@ -821,6 +795,13 @@ class Border(QGraphicsPathItem, Stateful, tag=...):
 		if cache is None:
 			cache = self._faceCache = {}
 		cache.pop(key, None)
+		try:
+			if any(k[8:10] > key[8:10] for k in cache):   # built for a sky that has gone by since: not worth keeping
+				return
+		except TypeError:
+			pass
+		for old in [k for k in cache if k[8:10] != key[8:10]]:   # the key carries the ground version and the sky's generation, and a card only looks up the current ones: faces of another sky are never found again
+			del cache[old]
 		cache[key] = image
 		while len(cache) > self.FACE_CACHE:
 			cache.pop(next(iter(cache)))

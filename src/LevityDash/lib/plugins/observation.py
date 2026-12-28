@@ -9,6 +9,7 @@ from functools import cached_property, lru_cache, partial, wraps
 from inspect import Parameter, Signature
 from multiprocessing import Lock
 from threading import RLock
+from time import monotonic, perf_counter
 from numbers import Number
 from operator import add
 from os import environ
@@ -37,11 +38,12 @@ from LevityDash.lib.log import LevityPluginLog as log
 from LevityDash.lib.plugins.categories import CategoryDict, CategoryItem, UnitMetaData
 from LevityDash.lib.plugins.errors import InvalidData
 from LevityDash.lib.plugins.schema import LevityDatagram
+from LevityDash.lib.plugins.shapes import shapeOf
 from LevityDash.lib.plugins.utils import ChannelSignal, Request, GuardedRequest, Accumulator, SchemaProperty, unitDict, localizeValue
 from LevityDash.lib.utils import (
 	clearCacheAttr, closest, connectSignal, DateKey, isa, LOCAL_TIMEZONE, mostCommonClass, mostFrequentValue,
 	NoValue, now,
-	Now, NowOffset, Period, Pool, roundToPeriod, thread_safe, toLiteral, UTC, Worker, run_in_thread
+	Now, NowOffset, Period, Pool, roundToPeriod, singleShotSafe, thread_safe, toLiteral, UTC, Worker, run_in_thread
 )
 
 if TYPE_CHECKING:
@@ -253,6 +255,11 @@ class ObservationValue(TimeAwareValue):
 	@property
 	def isValid(self) -> bool:
 		return self.rawValue is not None
+
+	@property
+	def isCleared(self) -> bool:
+		"""Whether the source said it has no reading now, as opposed to never having had one."""
+		return False
 
 	@property
 	def value(self):
@@ -1048,6 +1055,7 @@ class RecordedObservationValue(ObservationValue):
 
 		self.__history = MiniTimeSeries(start=start, timespan=duration, resolution=resolution or timedelta(seconds=15))
 		self.__lastCollection = datetime.now().astimezone(_timezones.utc)
+		self.__clearedAt: Optional[datetime] = None
 		super().__init__(value, key, source, metadata)
 		flat = self.__history.flatten()
 		if not flat:
@@ -1073,6 +1081,22 @@ class RecordedObservationValue(ObservationValue):
 		return self.__history.last is not None
 
 	@property
+	def isCleared(self) -> bool:
+		return self.__clearedAt is not None
+
+	def clear(self, timestamp: datetime) -> bool:
+		"""Drop the reading: the source has none now. `value` answers `NoValue` until the next one is set.
+
+		Returns False when there was nothing to drop.
+		"""
+		if self.__clearedAt is not None:
+			return False
+		self.__history = MiniTimeSeries(start=Now(), timespan=timedelta(minutes=5), resolution=self.__history.resolution)
+		self.__clearedAt = timestamp
+		self.__value = None
+		return True
+
+	@property
 	def value(self):
 		if not self.isValid:
 			return NoValue
@@ -1095,6 +1119,7 @@ class RecordedObservationValue(ObservationValue):
 		elif not isinstance(value, TimeSeriesItem):
 			value = TimeSeriesItem(value, self.source.timestamp)
 		self.__history.setValue(value)
+		self.__clearedAt = None
 		self.__value = None
 
 	@property
@@ -1111,6 +1136,8 @@ class RecordedObservationValue(ObservationValue):
 
 	@property
 	def timestamp(self):
+		if self.__clearedAt is not None:
+			return self.__clearedAt
 		return self.__history.timestamp
 
 	def archivedFrom(self, from_: datetime = None, to: datetime = None) -> Optional[TimeSeriesItem]:
@@ -1392,27 +1419,49 @@ class ObservationDict(PublishedDict):
 		if self.published:
 			self.accumulator.muted = True
 
-		if self.dataName in data:
-			if isinstance(data, LevityDatagram):
-				data = data.get(self.dataName)
-			else:
-				data = data[self.dataName]
-		if 'data' in data:
-			data = data.pop('data')
-		timestamp = ObservationTimestamp(data, self, extract=True).value
-		for key, item in data.items():
-			key = convertToCategoryItem(key, source=None)
-			if not isinstance(item, TimeAwareValue):
-				item = TimeSeriesItem(item, timestamp)
-			try:
-				self[key] = item
-			except InvalidData as e:
-				log.warning(f'Skipping unmapped key {key!r} for {self}: {e}')
+		try:
+			if self.dataName in data:
+				if isinstance(data, LevityDatagram):
+					data = data.get(self.dataName)
+				else:
+					data = data[self.dataName]
+			if 'data' in data:
+				data = data.pop('data')
+			timestamp = ObservationTimestamp(data, self, extract=True).value
+			for key, item in data.items():
+				key = convertToCategoryItem(key, source=None)
+				if not isinstance(item, TimeAwareValue):
+					item = TimeSeriesItem(item, timestamp)
+				try:
+					self._checkFits(key, item)
+					self[key] = item
+				except InvalidData as e:
+					log.warning(f'Skipping {key!s} for {self}: {e}')
 
-		self.calculateMissing(set(data.keys()))  # TODO: Use Requirements to handle this automatically based on schema
+			self.calculateMissing(set(data.keys()))  # TODO: Use Requirements to handle this automatically based on schema
+		finally:
+			# An update that raises must not leave the plugin mute for good.
+			if self.published:
+				self.accumulator.muted = False
 
-		if self.published:
-			self.accumulator.muted = False
+	def _checkFits(self, key: CategoryItem, item: Any) -> None:
+		"""Raise `InvalidData` for a value its key cannot hold.
+
+		Only what would break the key is refused: a list or a mapping, and text on a key that holds a number. Storing one
+		made every later update of the key raise when the new value was compared with it, until a restart.
+		"""
+		raw = item.rawValue if isinstance(item, ObservationValue) else getattr(item, 'value', item)
+		if isinstance(raw, (list, dict, set)):
+			raise InvalidData(f'{raw!r:.80} is not a single value')
+		if not isinstance(raw, str):
+			return
+		metadata = self.schema.getExact(key, silent=True)
+		if not isinstance(metadata, UnitMetaData) or metadata.hasAliases or shapeOf(metadata) != 'number':
+			return
+		try:
+			metadata.getConvertFunc(self)(raw)
+		except Exception:
+			raise InvalidData(f'{raw!r:.80} does not fit the unit {metadata.get("sourceUnit")!r}') from None
 
 	def extractTimestamp(self, data: dict) -> datetime:
 		if self.__timestamp is None:
@@ -1759,6 +1808,16 @@ class ObservationRealtime(Observation, published=True, recorded=True):
 	def udpUpdate(self, data):
 		self.update(data)
 
+	def clearValues(self, *keys: CategoryItem | str, timestamp: Optional[datetime] = None) -> None:
+		"""Say that these keys have no reading now, and tell whoever shows them. A key that never had one is left alone."""
+		timestamp = timestamp or datetime.now().astimezone(LOCAL_TIMEZONE)
+		cleared = []
+		for key in map(convertToCategoryItem, keys):
+			if key in self.keys() and (value := self.get(key)) is not None and value.clear(timestamp):
+				cleared.append(key)
+		if cleared:
+			self.accumulator.publish(*cleared)
+
 	@property
 	def timestamp(self):
 		timestamps = [value.timestamp.timestamp() for value in self.values() if isinstance(value, TimeAwareValue)] or [datetime.now().astimezone(_timezones.utc).timestamp()]
@@ -1953,6 +2012,13 @@ class ObservationTimeSeries(ObservationDict, published=True):
 			for key in keys_to_publish:
 				self[key].refresh()
 			self.accumulator.publish(*keys_to_publish)
+		if isinstance(self, ObservationLog):
+			try:
+				self.trimDue()
+			except Exception:
+				if not self.__dict__.get('_trimWarned'):   # once per log: a trim that stopped working would otherwise go unseen for weeks
+					self.__dict__['_trimWarned'] = True
+					log.warning(f'{self!s}: the log could not be trimmed; it will keep growing (shown once)', exc_info=True)
 		if not isinstance(self, (ObservationLog, ObservationRealtime)):
 			try:
 				from LevityDash.lib.plugins import history as _history
@@ -2118,12 +2184,47 @@ class ObservationLog(ObservationTimeSeries, published=False, recorded=True):
 			p *= -1
 		return p
 
-	def removeOldObservations(self):
-		keepFor = timedelta(days=2)
-		cutoff = roundToPeriod(datetime.now(tz=LOCAL_TIMEZONE), self.period) - keepFor
-		items = (k for k in list(self.__timeseries__.keys()) if k < cutoff)
-		for key in items:
-			del self.__timeseries__[key]
+	#: The log is trimmed at most this often (seconds), from the update that follows a reading.
+	trimEvery = 600.0
+	#: Kept on top of `keepFor`, so a graph that looks back exactly two days (the home board's `lookback: {hours: 48}`) never sees its left edge trimmed between two trims.
+	keepMargin = timedelta(hours=6)
+	_lastTrim = 0.0
+
+	def keepFor(self) -> timedelta:
+		"""How much of the log stays in memory: what the plugins keep (`history.KEEP_FOR`) or what a restart reads back, if that is more."""
+		from LevityDash.lib.plugins import history
+		keep = history.KEEP_FOR
+		try:
+			store = history.historyStore()
+			if store is not None:
+				keep = max(keep, timedelta(days=float(store.settings.restore)))
+		except Exception:   # noqa: BLE001 - history off or unreadable: the default
+			pass
+		return keep + self.keepMargin
+
+	def removeOldObservations(self) -> int:
+		"""Drop the in-memory entries older than `keepFor()`; returns how many. Nothing in the history database is touched, and the
+		per-key series that graphs read are rebuilt from what is left."""
+		cutoff = roundToPeriod(datetime.now(tz=LOCAL_TIMEZONE), self.period) - self.keepFor()
+		old = [k for k in list(self.__timeseries__.keys()) if k < cutoff]
+		for key in old:
+			self.__timeseries__.pop(key, None)
+		if old:
+			log.debug(f'{self.source.name}: dropped {len(old)} log entries older than {cutoff:%m/%d %H:%M} from memory')
+			for key in tuple(self.subscribed_items):
+				try:
+					self[key].refresh()
+				except Exception:   # noqa: BLE001 - a key that has no series yet
+					pass
+		return len(old)
+
+	def trimDue(self) -> None:
+		"""Called after an update: trims when `trimEvery` seconds have passed since the last time."""
+		now_ = monotonic()
+		if now_ - self._lastTrim < self.trimEvery:
+			return
+		self._lastTrim = now_
+		self.removeOldObservations()
 
 	# TODO: Reimplement this
 
@@ -2821,6 +2922,45 @@ class MeasurementTimeSeries(OrderedDict):
 			return offset_now(-self.period)
 
 
+_guiQueue = deque()
+_guiQueueLock = RLock()
+_guiQueueScheduled = False
+
+
+def _drainGuiQueue() -> None:
+	"""One queued callback per turn of the event loop, so a start with many graphs never holds the GUI thread for the sum of them."""
+	global _guiQueueScheduled
+	with _guiQueueLock:
+		if not _guiQueue:
+			_guiQueueScheduled = False
+			return
+		callback, what = _guiQueue.popleft()
+	started = perf_counter()
+	try:
+		callback()
+	except Exception as error:   # noqa: BLE001 - one bad callback must not stop the rest
+		log.error(f'{what} failed: {error!r}', exc_info=True)
+	spent = (perf_counter() - started) * 1000
+	if spent > 250:
+		log.warning(f'{what} held the GUI thread for {spent:.0f} ms ({len(_guiQueue)} more waiting)')
+	singleShotSafe(0, _drainGuiQueue)
+
+
+def _onGuiThread(callback, what: str = 'a callback') -> None:
+	"""Run `callback` on the GUI thread, after the ones already waiting (callable from any thread).
+
+	The callbacks a series hands over build and measure scene items. Run on a pool thread they started timers and measured text
+	off the GUI thread, and every start of the home board in one process ended in a segfault (`QBasicTimer::start: Timers cannot be
+	started from another thread`, then the crash inside the worker)."""
+	global _guiQueueScheduled
+	with _guiQueueLock:
+		_guiQueue.append((callback, what))
+		if _guiQueueScheduled:
+			return
+		_guiQueueScheduled = True
+	singleShotSafe(0, _drainGuiQueue)
+
+
 class Container:
 	__containers__ = {}
 
@@ -2975,11 +3115,10 @@ class Container:
 			except Exception as e:
 				log.error(f'⚠️Failed to call callback for {request.requester}: {e}')
 
-		response_worker = threadPool.prepare_worker(request.callback)
 		# `backfill` reads the stored history for the window before the first live reading and then updates the
 		# series, so the first paint after a restart already has the past in it.
 		action_worker = threadPool.run_threaded_process(
-			self.backfill, on_finish=response_worker.start, direct=True
+			self.backfill, on_finish=lambda: _onGuiThread(request.callback, f'the series callback of {request.requester}'), direct=True
 		)
 
 		# worker = threadPool.run_threaded_process(
@@ -3016,6 +3155,8 @@ class Container:
 	def value_type(self) -> Type[wu.Measurement]:
 		value = self.value
 		try:
+			if value.value is NoValue:
+				raise ValueError('no reading to take the type from')
 			return type(value.value)
 		except Exception:
 			value = type(self.metadata.getConvertFunc()(0))

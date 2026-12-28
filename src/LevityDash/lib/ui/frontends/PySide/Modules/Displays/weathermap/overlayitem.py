@@ -18,50 +18,50 @@ from LevityDash.lib.log import LevityPluginLog
 from LevityDash.lib.ui.colors import theme
 from LevityDash.lib.ui.frontends.PySide.Modules.Displays.weathermap import overlays
 from LevityDash.lib.ui.frontends.PySide.Modules.Displays.weathermap.overlays import Layer, Point
+from LevityDash.lib.ui.frontends.PySide.Modules.Displays.weathermap.pinpaint import _STEPS, paintPoint, pixelsPerMeter, rampColor
 
-__all__ = ['OverlayPart', 'rampColor', 'pixelsPerMeter']
+__all__ = ['OverlayPart']
 
 log = LevityPluginLog.getChild('MapOverlays')
 
 _FAST_MS = 250      #: while a point is still in its flash, or a tracked thing is moving
 _SLOW_MS = 4000     #: only fading: a change of alpha a person can see takes longer than this
-_STEPS = 24         #: alpha is drawn in this many steps, so a point repaints only when a step changes
 
 
-def pixelsPerMeter(lat: float, zoom: float) -> float:
-	"""Screen pixels in one metre at a latitude, for a Viewport of this zoom (256 px tiles)."""
-	return 256.0*2.0**zoom/(40075016.686*max(0.05, math.cos(math.radians(lat))))
+_TILE = 300         #: px: the pins are painted as pictures this size, so one new strike redraws a few hundred pixels, not the whole map
 
 
-def _parse(token: str) -> Optional[QColor]:
-	color = QColor(token)
-	return color if color.isValid() else None
+class _Tile(QGraphicsItem):
+	"""One square of the overlay. It exists so the Quick board holds the pins as several small pictures; a flash then
+	renders only the squares it touches. It has the part's coordinates (no offset) and paints through it."""
 
+	quickLayer = True
 
-def _themeColor(token: str) -> QColor:
-	token = token.lstrip('$')
-	try:
-		return QColor(theme.active().color(token).QColor)
-	except Exception:  # noqa: BLE001 - an unknown token must not stop the map; fall back to the accent
-		return QColor(theme.active().color('accent').QColor)
+	def __init__(self, part: 'OverlayPart', rect: QRectF):
+		super().__init__(part)
+		self.part = part
+		self._rect = QRectF(rect)
+		self.setAcceptedMouseButtons(Qt.MouseButton.NoButton)
+		self.setAcceptHoverEvents(False)
 
+	def boundingRect(self) -> QRectF:
+		return self._rect
 
-def rampColor(spec: str, phase: float) -> QColor:
-	"""The colour of a point `phase` (0 new .. 1 end of life) of the way through its life."""
-	stops = overlays.RAMPS.get(spec)
-	if stops is None:
-		return _parse(spec) or _themeColor(spec)
-	phase = max(0.0, min(1.0, phase))*(len(stops) - 1)
-	i = min(len(stops) - 2, int(phase))
-	t = phase - i
-	a, b = QColor(stops[i]), QColor(stops[i + 1])
-	return QColor.fromRgbF(a.redF() + (b.redF() - a.redF())*t, a.greenF() + (b.greenF() - a.greenF())*t, a.blueF() + (b.blueF() - a.blueF())*t)
+	def paint(self, painter: QPainter, option, widget=None):
+		if getattr(self, '_quickSkip', False) and not getattr(self, '_quickDrawing', False):
+			return   # hosted by the Quick board: it paints this as a picture of its own
+		exposed = option.exposedRect if option is not None else QRectF()
+		exposed = self._rect if exposed.isEmpty() else exposed.intersected(self._rect)
+		painter.save()
+		painter.setClipRect(self._rect)
+		self.part.paintRect(painter, exposed)
+		painter.restore()
 
 
 class OverlayPart(QGraphicsItem):
-	"""The overlays of one map. `host` is the map item; it supplies the viewport and the size."""
+	"""The overlays of one map. `host` is the map item; it supplies the viewport and the size.
 
-	quickLayer = True   # the Quick board shows this as a picture of its own, so a strike does not capture the whole card again
+	It paints nothing itself: its children, `_Tile` squares, do, so each can be a small picture on the Quick board."""
 
 	def __init__(self, host: QGraphicsItem, clock: Callable[[], float] = time.time):
 		super().__init__(host)
@@ -74,19 +74,27 @@ class OverlayPart(QGraphicsItem):
 		self.setAcceptHoverEvents(False)
 		self.setZValue(2)
 		self._rect = QRectF(host.rect())
+		self._tiles: list[_Tile] = []
 		self._timer = QTimer(singleShot=True)
 		self._timer.timeout.connect(self.tick)
 
 	# -- setup --------------------------------------------------------------------------------
 
 	def setLayers(self, layers: list[Layer]):
+		self._releaseSources()
 		self.layers = layers
 		self._sources = []
 		for layer in layers:
-			source = overlays.makeSource(layer.source)
+			try:
+				source = overlays.makeSource(layer.source)
+			except Exception as error:  # noqa: BLE001 - a bad source name must not take the board down
+				source = None
+				log.warning(f'map overlay: source {layer.source!r} could not be opened: {error!r}')
 			if source is None and layer.source not in self._warned:
 				self._warned.add(layer.source)
-				log.warning(f'map overlay: no source called {layer.source!r} is wired yet, so it draws nothing')
+				log.warning(f'map overlay: no source named {layer.source!r}, so it draws nothing')
+			if hasattr(source, 'watch'):
+				source.watch(self._arrived)
 			self._sources.append(source)
 		self.refresh()
 
@@ -96,6 +104,7 @@ class OverlayPart(QGraphicsItem):
 		if rect != self._rect:
 			self.prepareGeometryChange()
 			self._rect = rect
+			self._retile()
 		vp = self.host._viewport()
 		if vp is not None:
 			span = 111.0*max(1e-3, self._latSpan(vp))
@@ -105,8 +114,34 @@ class OverlayPart(QGraphicsItem):
 		for layer in self.layers:
 			for point in layer.points.values():
 				point.drawn = None
+		self._retile()
 		self.update()
 		self._schedule(0)
+
+	def _retile(self):
+		"""Squares of about `_TILE` px over the map, only while there are layers to draw."""
+		wanted = []
+		if self.layers and not self._rect.isEmpty():
+			cols = max(1, round(self._rect.width()/_TILE))
+			rows = max(1, round(self._rect.height()/_TILE))
+			w, h = self._rect.width()/cols, self._rect.height()/rows
+			wanted = [QRectF(self._rect.left() + c*w, self._rect.top() + r*h, w, h) for r in range(rows) for c in range(cols)]
+		if [t._rect for t in self._tiles] == wanted:
+			return
+		for tile in self._tiles:
+			tile.setParentItem(None)
+			if tile.scene() is not None:
+				tile.scene().removeItem(tile)
+		self._tiles = [_Tile(self, rect) for rect in wanted]
+
+	def update(self, rect: Optional[QRectF] = None):   # noqa: A003 - repaint only the squares the rectangle touches
+		if not self._tiles:
+			return super().update()
+		for tile in self._tiles:
+			if rect is None:
+				tile.update()
+			elif (touch := rect.intersected(tile._rect)).isValid() and not touch.isEmpty():
+				tile.update(touch)
 
 	@staticmethod
 	def _latSpan(vp) -> float:
@@ -114,8 +149,19 @@ class OverlayPart(QGraphicsItem):
 		bottom = vp.unproject(vp.width/2, vp.height)[0]
 		return abs(top - bottom)
 
+	def _releaseSources(self):
+		for source in self._sources:
+			if hasattr(source, 'release'):
+				source.release()
+
+	def _arrived(self):
+		"""A plugin published or took back points: look now, not at the next tick."""
+		if not self._timer.isActive() or self._timer.remainingTime() > _FAST_MS:
+			self._timer.start(0)
+
 	def release(self):
 		self._timer.stop()
+		self._releaseSources()
 
 	def boundingRect(self) -> QRectF:
 		return self._rect
@@ -148,6 +194,8 @@ class OverlayPart(QGraphicsItem):
 					if (layer.source, repr(error)) not in self._warned:
 						self._warned.add((layer.source, repr(error)))
 						log.warning(f'map overlay {layer.source!r} failed: {error!r}')
+			if source is not None and hasattr(source, 'takeGone') and layer.drop(source.takeGone()):
+				dirty = self._merge(dirty, QRectF(self._rect))
 			if layer.expire(now):
 				dirty = self._merge(dirty, QRectF(self._rect))   # something went: repaint (rare, and cheap: only dots)
 			for point in layer.points.values():
@@ -192,13 +240,16 @@ class OverlayPart(QGraphicsItem):
 	# -- painting -----------------------------------------------------------------------------
 
 	def paint(self, painter: QPainter, option, widget=None):
+		pass   # the squares paint
+
+	def paintRect(self, painter: QPainter, exposed: QRectF):
+		"""Paint every point that touches `exposed` (item pixels). Called by the squares."""
 		if not self.layers:
 			return
 		vp = self.host._viewport()
 		if vp is None:
 			return
 		now = self.clock()
-		exposed = option.exposedRect if option is not None else self._rect
 		painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
 		try:
 			for layer in self.layers:
@@ -216,96 +267,8 @@ class OverlayPart(QGraphicsItem):
 		x, y = vp.project(point.lat, point.lon)
 		if not (-40 <= x <= vp.width + 40 and -40 <= y <= vp.height + 40):
 			return
-		strength = round(layer.strength(point, now)*_STEPS)/_STEPS
-		flash = round(layer.flashing(point, now)*8)/8
-		color = rampColor(layer.color, layer.phase(point, now))
-		base = self._base(layer, vp)
-		alpha = 255*strength
-		if point.id is not None and (trail := layer.tracks.get(str(point.id))):
-			self._paintTrack(painter, layer, point, trail, vp, now, color, base)
-		if point.radius:   # how roughly it is placed: a soft disc and a thin ring
-			rpx = max(base*1.5, point.radius*pixelsPerMeter(point.lat, vp.zoom))
-			soft = QRadialGradient(QPointF(x, y), rpx)
-			c0, c1 = QColor(color), QColor(color)
-			c0.setAlpha(int(alpha*0.22))
-			c1.setAlpha(0)
-			soft.setColorAt(0.0, c0)
-			soft.setColorAt(1.0, c1)
-			painter.setPen(Qt.PenStyle.NoPen)
-			painter.setBrush(QBrush(soft))
-			painter.drawEllipse(QPointF(x, y), rpx, rpx)
-			ring = QColor(color)
-			ring.setAlpha(int(alpha*0.55))
-			painter.setBrush(Qt.BrushStyle.NoBrush)
-			painter.setPen(QPen(ring, max(1.0, base*0.18)))
-			painter.drawEllipse(QPointF(x, y), rpx, rpx)
-		shape = layer.shape
-		if shape == 'dot':
-			if flash > 0:   # the pop: a halo that shrinks as the flash ends
-				halo = QColor(255, 255, 255)
-				halo.setAlpha(int(200*flash))
-				painter.setPen(Qt.PenStyle.NoPen)
-				painter.setBrush(halo)
-				radius = base*(1.0 + 2.2*flash)
-				painter.drawEllipse(QPointF(x, y), radius, radius)
-			fill = QColor(color)
-			fill.setAlpha(int(alpha))
-			painter.setPen(Qt.PenStyle.NoPen)
-			painter.setBrush(fill)
-			painter.drawEllipse(QPointF(x, y), base*(1.0 + 0.6*flash), base*(1.0 + 0.6*flash))
-		elif shape == 'ring':
-			age = layer.age(point, now)
-			grow = 1.0 + min(2.5, age/max(layer.flash, 1.0)*1.2)
-			edge = QColor(color)
-			edge.setAlpha(int(alpha))
-			painter.setBrush(Qt.BrushStyle.NoBrush)
-			painter.setPen(QPen(edge, max(1.4, base*0.28)))
-			painter.drawEllipse(QPointF(x, y), base*grow*1.6, base*grow*1.6)
-		elif shape == 'blob':
-			if not point.radius:
-				rpx = base*3.0
-				soft = QRadialGradient(QPointF(x, y), rpx)
-				c0, c1 = QColor(color), QColor(color)
-				c0.setAlpha(int(alpha*0.7))
-				c1.setAlpha(0)
-				soft.setColorAt(0.0, c0)
-				soft.setColorAt(1.0, c1)
-				painter.setPen(Qt.PenStyle.NoPen)
-				painter.setBrush(QBrush(soft))
-				painter.drawEllipse(QPointF(x, y), rpx, rpx)
-		elif shape in ('arrow', 'ship'):
-			fill = QColor(color)
-			fill.setAlpha(int(alpha))
-			edge = QColor(theme.active().color('background').QColor)
-			edge.setAlpha(int(alpha*0.8))
-			painter.save()
-			painter.translate(x, y)
-			painter.rotate(point.heading or 0.0)
-			length = base*(2.3 if shape == 'ship' else 2.0)
-			hull = QPolygonF([QPointF(0, -length), QPointF(length*0.5, length*0.8), QPointF(0, length*0.45), QPointF(-length*0.5, length*0.8)])
-			painter.setPen(QPen(edge, max(1.0, base*0.2)))
-			painter.setBrush(fill)
-			painter.drawPolygon(hull)
-			painter.restore()
-		if layer.label and point.label and strength > 0.25:
-			text = theme.active().color('text').QColor
-			text = QColor(text)
-			text.setAlpha(int(alpha*0.9))
-			font = QFont(painter.font())
-			font.setPixelSize(int(max(9, base*1.5)))
-			painter.setFont(font)
-			painter.setPen(text)
-			painter.drawText(QPointF(x + base*1.8, y + base*0.5), point.label)
-
-	def _paintTrack(self, painter: QPainter, layer: Layer, point: Point, trail, vp, now: float, color: QColor, base: float):
-		points = [(*vp.project(lat, lon), t) for lat, lon, t in trail]
-		x, y = vp.project(point.lat, point.lon)
-		points.append((x, y, point.time))
-		for (x0, y0, t0), (x1, y1, _) in zip(points, points[1:]):
-			share = max(0.0, 1.0 - (now - t0)/layer.track)
-			if share <= 0:
-				continue
-			line = QColor(color)
-			line.setAlpha(int(150*share))
-			painter.setPen(QPen(line, max(1.0, base*0.28), Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))
-			painter.drawLine(QPointF(x0, y0), QPointF(x1, y1))
+		radius = point.radius*pixelsPerMeter(point.lat, vp.zoom) if point.radius else 0.0
+		trail = ()
+		if point.id is not None and (steps := layer.tracks.get(str(point.id))):
+			trail = [(*vp.project(lat, lon), t) for lat, lon, t in steps]
+		paintPoint(painter, layer, point, now, x, y, self._base(layer, vp), radius, trail)

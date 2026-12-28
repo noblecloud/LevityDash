@@ -766,6 +766,10 @@ class LevitySceneView(QGraphicsView):
 		self.frameLog = frametiming.install(self)
 		from LevityDash.lib.ui.frontends.PySide import memwatch
 		self.memWatch = memwatch.install(self)
+		from LevityDash.lib.ui.frontends.PySide import memtrim
+		self.memTrim = memtrim.install(self)
+		from LevityDash.lib.ui.frontends.PySide import memlog
+		self.memLog = memlog.install(self)
 		from LevityDash.lib.ui.frontends.PySide import sampler
 		self.sampler = sampler.install()
 		from LevityDash.lib.ui.frontends.PySide import stalls
@@ -1108,8 +1112,16 @@ class PluginsMenu(QMenu):
 			parts.append('overdue' if health == 'quiet' else 'not publishing')
 		return f'{plugin.name}: ' + ' · '.join(parts)
 
+	def _shown(self) -> list:
+		"""The plugins that get a submenu with controls: the loaded ones, and in remote mode also the person's own that run
+		in the backend and are not loaded here."""
+		shown = list(LevityDashboard.plugins)
+		if self._remote_connection() is not None:
+			shown += [addon for addon in getattr(LevityDashboard.plugins, 'addOns', {}).values() if addon.enabled and addon.loads and addon not in shown]
+		return shown
+
 	def buildItems(self):
-		for plugin in LevityDashboard.plugins:
+		for plugin in self._shown():
 			sub = QMenu(plugin.name, self)
 
 			# Non-action status header - the read-only "more info" line.
@@ -1147,6 +1159,48 @@ class PluginsMenu(QMenu):
 			# a dead connection). In live mode connection is None, so they
 			# stay enabled and drive the local plugins directly.
 			self._bulk_actions = (start_all, stop_all)
+		self._buildAddOns()
+
+	def _buildAddOns(self):
+		"""What is in the person's plugins folder, on or off, with the reason when it is not used. Turning one on is the one
+		place where its code gets to run, so it is a choice of its own and not part of *Start all*."""
+		found = getattr(LevityDashboard.plugins, 'addOns', None)
+		if not found:
+			return
+		menu = QMenu('My add-ons', self)
+		for addon in found.values():
+			sub = QMenu(addon.title, menu)
+			lines = [addon.id if addon.manifest is None else ' '.join(i for i in (addon.id, addon.manifest.version, f'({addon.manifest.kind})') if i)]
+			if addon.manifest is not None:
+				lines += [addon.manifest.description, f'by {addon.manifest.author}' if addon.manifest.author else '']
+			lines.append(addon.message)
+			for line in filter(None, lines):
+				info = QAction(line, sub)
+				info.setEnabled(False)
+				sub.addAction(info)
+			switch = QAction('On' if not addon.hasCode else 'On (runs its code)', sub)
+			switch.setCheckable(True)
+			switch.setChecked(addon.enabled)
+			switch.setEnabled(addon.enabled or addon.state == 'off')
+			switch.toggled.connect(partial(self.switchAddOn, addon.id))
+			sub.addAction(switch)
+			menu.addMenu(sub)
+		self.addSeparator()
+		self.addMenu(menu)
+
+	def switchAddOn(self, id_: str, enabled: bool):
+		plugins = LevityDashboard.plugins
+		try:
+			plugins.enable(id_) if enabled else plugins.disable(id_)
+		except Exception as e:  # noqa: BLE001 - a settings file that cannot be written must not take the menu with it
+			guiLog.error(f'{id_} could not be turned {"on" if enabled else "off"}: {e}')
+		# Not here: this runs inside an action the rebuild deletes.
+		QTimer.singleShot(0, self.rebuild)
+
+	def rebuild(self):
+		self.clear()
+		self._plugin_actions.clear()
+		self.buildItems()
 
 	@Slot()
 	def refresh_toggles(self):
@@ -1248,16 +1302,22 @@ class InsertMenu(QMenu):
 		self.existing = {}
 		self.setTitle('Items')
 		self.items = set(LevityDashboard.dispatcher.keys())
+		self.pending: Set[CategoryItem] = set(self.items)   # built when the menu is opened: one menu and a few actions a key were ~390 menus and 1,400 actions at start-up
 		self.aboutToShow.connect(self.issue_rebuild)
-		self.ingest(self.items)
 		connectSignal(LevityDashboard.dispatcher.new_keys_signal, self.ingest)
 
 	def ingest(self, added_keys):
 		delta = set(added_keys) - self.items
 		if delta:
 			self.items.update(delta)
-			map_ = CategoryItem.keysToDict(sorted(delta, key=str), extendedKeys=True)
-			self.buildLevel(map_)
+			self.pending.update(delta)
+
+	def buildPending(self):
+		if not self.pending:
+			return
+		delta, self.pending = self.pending, set()
+		map_ = CategoryItem.keysToDict(sorted(delta, key=str), extendedKeys=True)
+		self.buildLevel(map_)
 
 	def clearSubMenu(self, menu):
 		try:
@@ -1279,6 +1339,7 @@ class InsertMenu(QMenu):
 		self.hovered_item = action
 
 	def issue_rebuild(self):
+		self.buildPending()
 		has_items = len(self.items) > 0
 		self.noItems.setVisible(not has_items)
 

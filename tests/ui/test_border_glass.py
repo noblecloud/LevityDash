@@ -165,3 +165,23 @@ def test_the_carried_face_holds_then_fades_after_a_band_lands(monkeypatch):
 	assert 0.4 < share() < 0.6
 	band._landedAt = now - Border.GLASS_SETTLE_S - 0.1
 	assert share() is None
+
+
+def test_a_card_keeps_only_faces_of_the_current_sky():
+	from LevityDash.lib.ui.frontends.PySide.Modules.Panel import Border as Panel
+
+	def key(place, version, generation=0):
+		return (100.0, 50.0, place, 0, 2.0, 'g', 8, 'squircle', version, generation, True)
+
+	class Card:
+		FACE_CACHE = Panel.FACE_CACHE
+		_keepFace = Panel._keepFace
+		_cachedFace = Panel._cachedFace
+	card = Card()
+	card._keepFace(key(0, 1), 'a')
+	card._keepFace(key(10, 1), 'b')
+	assert len(card._faceCache) == 2
+	card._keepFace(key(0, 2), 'c')   # a new sky: the old two can never be found again
+	assert list(card._faceCache.values()) == ['c']
+	card._keepFace(key(0, 1), 'late')   # a face of the sky before, arriving late
+	assert list(card._faceCache.values()) == ['c']

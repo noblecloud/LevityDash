@@ -25,20 +25,12 @@ The ``[Mock]`` section sets how often values change:
 Every key is a base value plus a slow sine wave plus a little noise, so a dial
 drifts instead of jumping. Keys, units and ranges are in ``MOCK_KEYS`` below.
 """
-import asyncio
 import math
-import os
 import random
 import time
-from datetime import datetime
 from typing import Dict
 
-from LevityDash.lib.log import LevityPluginLog
-from LevityDash.lib.plugins.ble import LifecyclePlugin
-from LevityDash.lib.plugins.builtin.Fixture import buildSchema, ENV_VAR, loadScenario, _TIME_FORMAT
-from LevityDash.lib.plugins.schema import LevityDatagram
-
-log = LevityPluginLog.getChild('Mock')
+from LevityDash.lib.plugins.api import Key, PollingPlugin
 
 #: ``key: {unit, base, swing, period, noise, min, max, title}``.
 #: ``base`` is the middle value, ``swing`` the sine amplitude, ``period`` its
@@ -60,7 +52,7 @@ MOCK_KEYS: Dict[str, dict] = {
 	'health.activity.move':         dict(unit='%', base=68, swing=24, period=1400, noise=0.1, min=0, max=100, title='Move'),
 	'health.activity.exercise':     dict(unit='%', base=44, swing=24, period=1400, noise=0.1, min=0, max=100, title='Exercise'),
 	'health.activity.stand':        dict(unit='%', base=80, swing=14, period=1400, noise=0.1, min=0, max=100, title='Stand'),
-	'environment.airQuality.index': dict(unit='int', base=62, swing=48, period=260, noise=3, min=0, max=300, title='Air quality'),
+	'environment.airQuality.index': dict(unit='int', base=62, swing=48, period=260, noise=3, min=0, max=300, title='Air quality', type='AQI', description='US air quality index'),
 	'home.thermostat.setpoint':     dict(unit='f', base=71, swing=0, period=1, noise=0, min=60, max=80, title='Setpoint'),
 	'home.thermostat.temperature':  dict(unit='f', base=69.5, swing=2.5, period=420, noise=0.1, min=55, max=85, title='Room temperature'),
 	'time.timer.seconds':           dict(unit='int', base=0, swing=0, period=60, noise=0, min=0, max=60, title='Timer'),
@@ -80,6 +72,7 @@ MOCK_KEYS: Dict[str, dict] = {
 	'power.energy.today':           dict(unit='int', base=18.6, swing=5, period=2400, noise=0.05, min=0, max=40, title='Energy made today'),
 }
 
+
 def mockValue(key: str, spec: dict, now: float, phase: float = 0.0) -> float:
 	"""One key's value at ``now`` seconds. Pure, so a test can call it."""
 	if key == 'time.timer.seconds':
@@ -89,66 +82,22 @@ def mockValue(key: str, spec: dict, now: float, phase: float = 0.0) -> float:
 	return round(min(spec['max'], max(spec['min'], value)), 3)
 
 
-class Mock(LifecyclePlugin, realtime=True, hourly=False, logged=False):
+class Mock(PollingPlugin):
 	"""Publishes ``MOCK_KEYS``. See the module docstring."""
 
-	name = 'Mock'
-
-	__defaultConfig__ = """
-	[plugin]
-	enabled = false
-
-	[Mock]
+	keys = {key: Key(spec['unit'], spec['title'], spec.get('type'), spec.get('description')) for key, spec in MOCK_KEYS.items()}
+	settings = {'interval': 2}
+	settingsSection = 'Mock'
 	interval = 2
-	"""
+	minInterval = 0.2
 
 	def __init__(self):
-		self.schema, self._sourceKeys = buildSchema({'keys': {k: dict(v) for k, v in MOCK_KEYS.items()}})
 		super().__init__()
 		self._phases = {key: random.uniform(0, 2 * math.pi) for key in MOCK_KEYS}
-		# A scenario's own value for a key wins. Mock runs beside the Fixture, and
-		# two sources for one key made a render show whichever wrote last (the
-		# clock-driven daylight keys overwrote the scenario's).
-		self._scenarioKeys = set()
-		if os.environ.get(ENV_VAR, '').strip():
-			try:
-				self._scenarioKeys = {key.partition('#')[0] for key in loadScenario(os.environ[ENV_VAR].strip())['keys']}
-			except Exception as e:  # noqa: BLE001 - the Fixture reports a bad scenario
-				log.debug(f'Mock: no scenario keys to skip: {e}')
 
-	@property
-	def interval(self) -> float:
-		try:
-			return max(0.2, float(self.config.getOrSet('Mock', 'interval', '2', self.config.getfloat)))
-		except Exception:
-			return 2.0
-
-	def publish(self) -> None:
+	async def fetch(self) -> Dict[str, float]:
 		now = time.time()
-		realtime = {'time': datetime.now().replace(microsecond=0).strftime(_TIME_FORMAT)}
-		for key, spec in MOCK_KEYS.items():
-			if key in self._scenarioKeys:
-				continue
-			realtime[self._sourceKeys[key]] = mockValue(key, spec, now, self._phases[key])
-		datagram = LevityDatagram(realtime, schema=self.schema, dataMap=self.schema.dataMaps['realtime'], static=False)
-		self.realtime.update(datagram)
-
-	async def onStart(self) -> None:
-		self.publish()
-		self._ticker = asyncio.ensure_future(self._tick())
-
-	async def _tick(self) -> None:
-		while True:
-			await asyncio.sleep(self.interval)
-			try:
-				self.publish()
-			except Exception as e:
-				log.error(f'Mock: publish failed: {e}')
-
-	async def onStop(self) -> None:
-		ticker = getattr(self, '_ticker', None)
-		if ticker is not None:
-			ticker.cancel()
+		return {key: mockValue(key, spec, now, self._phases[key]) for key, spec in MOCK_KEYS.items()}
 
 
 __plugin__ = Mock

@@ -1,0 +1,8 @@
+id = "Lightning"
+kind = "plugin"
+name = "Lightning"
+api = 1
+entry = "Lightning.py"
+description = "Lightning flashes near you from NOAA's GOES satellites (the Americas), as points for a map"
+needs = ["internet"]
+keys = ["lightning.*"]

@@ -11,6 +11,8 @@ lit rim and a reflection of what is just outside (see `_liquid`).
 from __future__ import annotations
 
 import functools
+import threading
+from collections import OrderedDict
 import math
 import os
 from dataclasses import dataclass, field
@@ -488,21 +490,76 @@ def _gather(plane: np.ndarray, taps) -> np.ndarray:
 KEY = np.array((-0.7071, -0.7071), np.float32)
 
 
-_GEOMETRY: dict = {}
+_GEOMETRY: 'OrderedDict' = OrderedDict()   # shape key -> the arrays that depend on the card's shape only, least recently used first
+_RIM: 'OrderedDict' = OrderedDict()        # (shape key, light, haze) -> the rim light, the one array that does
+_GEOMETRY_LOCK = threading.RLock()         # faces are built on a worker thread and on the GUI thread's own paints
+GEOMETRY_MAX_BYTES = 640 << 20             # shapes of every glass card of a 2x board (a 1200x800 card is ~100 MB there); least recently used go first
+RIM_MAX_BYTES = 192 << 20                  # the sun moves, so a card makes a new rim light every few minutes: only the newest few are worth keeping
+GEOMETRY_STATS = {'hits': 0, 'misses': 0, 'rim_hits': 0, 'rim_misses': 0}
+
+
+def _bytes(entry) -> int:
+	return sum(a.nbytes for a in entry if isinstance(a, np.ndarray))
+
+
+def _remember(cache: 'OrderedDict', key, value, limit: int) -> None:
+	"""Keep `value` as the newest of `cache`; drop the least recently used until the arrays fit `limit` (the newest always stays)."""
+	cache[key] = value
+	cache.move_to_end(key)
+	total = sum(_bytes(e) if isinstance(e, tuple) else e.nbytes for e in cache.values())
+	while len(cache) > 1 and total > limit:
+		old = cache.popitem(last=False)[1]
+		total -= _bytes(old) if isinstance(old, tuple) else old.nbytes
 
 
 def _geometry(w, h, rad, squircle, depth, short, sdf, light=(-0.672, -0.740), even=0.0):
 	"""Everything about a liquid face that depends only on the card's shape, not on the picture behind it: built once
-	per (size, radius, corners, bevel) and kept, so a face rebuilt for a new sky only pays for the sampling."""
+	per (size, radius, corners, bevel) and kept, so a face rebuilt for a new sky only pays for the sampling. Only the
+	rim light also depends on the sun's direction and the haze: it is kept apart, one array a light, so a moving sun
+	does not copy the whole shape (the key held both until 12-27 and a 2x board filled gigabytes)."""
 	lx, ly = light
 	norm = math.hypot(lx, ly) or 1.0
 	lx, ly = lx / norm, ly / norm
-	key = (w, h, round(rad, 2), squircle, round(depth, 2), round(lx, 2), round(ly, 2), round(even, 2))
-	hit = _GEOMETRY.get(key)
-	if hit is not None:
-		return hit
-	ys, xs = np.mgrid[0:h, 0:w].astype(np.float32)
-	fx, fy = xs + .5 - w / 2, ys + .5 - h / 2
+	shape = (w, h, round(rad, 2), squircle, round(depth, 2))
+	with _GEOMETRY_LOCK:
+		hit = _GEOMETRY.get(shape)
+		if hit is not None:
+			_GEOMETRY.move_to_end(shape)
+			GEOMETRY_STATS['hits'] += 1
+	if hit is None:
+		GEOMETRY_STATS['misses'] += 1
+		hit = _buildShape(w, h, rad, depth, sdf, shape)
+		with _GEOMETRY_LOCK:
+			_remember(_GEOMETRY, shape, hit, GEOMETRY_MAX_BYTES)
+	fx1, fy1, turn, x, ox, oy, into, hairline, band, nx, ny = hit
+	rimKey = (shape, round(lx, 2), round(ly, 2), round(even, 2))
+	with _GEOMETRY_LOCK:
+		rim = _RIM.get(rimKey)
+		if rim is not None:
+			_RIM.move_to_end(rimKey)
+			GEOMETRY_STATS['rim_hits'] += 1
+	if rim is None:
+		GEOMETRY_STATS['rim_misses'] += 1
+		# Specular light: a bright line hugging the rim, fading inward over a few pixels, brightest where the rim faces the
+		# light (`light`, toward the sun on the screen; upper left by default) with a weaker echo opposite, as macOS lights
+		# its glass.
+		towards = nx * lx + ny * ly
+		facing = np.maximum(towards, 0) ** 2 * .9 + np.maximum(-towards, 0) ** 2 * .35 + .12
+		if even > 0:   # haze and cloud: no one side outshines the rest, the same total of light spread round the rim
+			facing = facing * (1 - even) + .4 * even
+		rim = (band * facing).astype(np.float32)
+		rim.setflags(write=False)
+		with _GEOMETRY_LOCK:
+			_remember(_RIM, rimKey, rim, RIM_MAX_BYTES)
+	fx = np.broadcast_to(fx1[None, :], (h, w))   # a view: these two are only a ramp each
+	fy = np.broadcast_to(fy1[:, None], (h, w))
+	return fx, fy, None, None, turn, x, ox, oy, into, rim, hairline
+
+
+def _buildShape(w, h, rad, depth, sdf, shape):
+	fx1 = (np.arange(w, dtype=np.float32) + .5 - w / 2)
+	fy1 = (np.arange(h, dtype=np.float32) + .5 - h / 2)
+	fx, fy = fx1[None, :], fy1[:, None]
 	# The way in from the rim is the gradient of the smoothed bevel height: it turns smoothly through every corner,
 	# where joining one side's normal to the corner's left a hard diagonal seam that the bend then folded like a crease.
 	turn = min(max(rad, depth), min(w, h) / 2)
@@ -514,29 +571,19 @@ def _geometry(w, h, rad, squircle, depth, short, sdf, light=(-0.672, -0.740), ev
 	oy = (gy / length).astype(np.float32)
 	# A corner bends hardest; `into` is how far into a corner a pixel is.
 	t = np.clip(np.minimum(qx, qy) / (.5 * turn), 0, 1)
-	into = t * t * (3 - 2 * t)
-	# Specular light: a bright line hugging the rim, fading inward over a few pixels, brightest where the rim faces the
-	# light (`light`, toward the sun on the screen; upper left by default) with a weaker echo opposite, as macOS lights
-	# its glass.
+	into = (t * t * (3 - 2 * t)).astype(np.float32)
 	rx, ry = np.abs(fx) - w / 2 + rad, np.abs(fy) - h / 2 + rad
 	inCorner = (rx > 0) & (ry > 0)
 	rl = np.maximum(np.hypot(rx, ry), 1e-4)
-	nx = np.where(inCorner, np.sign(fx) * rx / rl, np.where(rx > ry, np.sign(fx), 0))
-	ny = np.where(inCorner, np.sign(fy) * ry / rl, np.where(rx > ry, 0, np.sign(fy)))
-	band = np.exp(np.minimum(sdf, 0) / max(1.5, .014 * short))
-	towards = nx * lx + ny * ly
-	facing = np.maximum(towards, 0) ** 2 * .9 + np.maximum(-towards, 0) ** 2 * .35 + .12
-	if even > 0:   # haze and cloud: no one side outshines the rest, the same total of light spread round the rim
-		facing = facing * (1 - even) + .4 * even
-	rimLight = (band * facing).astype(np.float32)
+	nx = np.where(inCorner, np.sign(fx) * rx / rl, np.where(rx > ry, np.sign(fx), 0)).astype(np.float32)
+	ny = np.where(inCorner, np.sign(fy) * ry / rl, np.where(rx > ry, 0, np.sign(fy))).astype(np.float32)
+	short = min(w, h)
+	band = np.exp(np.minimum(sdf, 0) / max(1.5, .014 * short)).astype(np.float32)
 	hairline = (np.clip(1 + sdf / 1.25, 0, 1) * (.08 + .13 * oy**2)).astype(np.float32)
-	hit = (fx, fy, qx, qy, turn, x, ox, oy, into, rimLight, hairline)
+	hit = (fx1, fy1, turn, x, ox, oy, into, hairline, band, nx, ny)
 	for a in hit:
 		if isinstance(a, np.ndarray):
 			a.setflags(write=False)
-	if len(_GEOMETRY) > 32:
-		_GEOMETRY.clear()
-	_GEOMETRY[key] = hit
 	return hit
 
 

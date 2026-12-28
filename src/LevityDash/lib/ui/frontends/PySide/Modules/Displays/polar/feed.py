@@ -219,7 +219,7 @@ def openFeed(text: str, onChange: Callable[[], None]):
 class ValueFeed:
 	"""One current number for a key or an expression: a value source on the GUI thread, or a stand-in's last sample."""
 
-	def __init__(self, text: str, onChange: Callable[[float], None]):
+	def __init__(self, text: str, onChange: Callable[[Optional[float]], None]):
 		self._onChange = onChange
 		self._source = None
 		self._input = None
@@ -234,6 +234,9 @@ class ValueFeed:
 			self._emit(self._source.get())
 
 	def _emit(self, value) -> None:
+		if value is None:  # the key lost its reading
+			self._onChange(None)
+			return
 		number_ = number(value)
 		if number_ is not None:
 			self._onChange(number_)

@@ -9,14 +9,10 @@ whose ``type`` is a system class, ``Metric Length``, so the config lookup misses
 and lands on that fallback). ``localizeValue`` resolves the dimension class from
 the MRO instead; this pins the caption text for a fixed config.
 """
-from datetime import datetime
-
 import pytest
 
 from LevityDash import LevityDashboard
 from LevityDash.lib import valuesource
-from LevityDash.lib.plugins.builtin.Mock import _TIME_FORMAT
-from LevityDash.lib.plugins.schema import LevityDatagram
 from LevityDash.lib.ui.frontends.PySide.Modules import Panel
 from LevityDash.lib.ui.frontends.PySide.Modules.Displays.Realtime import Realtime
 from LevityDash.lib.valuesource import installStandIn
@@ -57,11 +53,7 @@ def real_value_sources():
 
 def _publish(mock, km: float = 313.0) -> None:
 	"""Push a fixed reading through the plugin's real schema, like its own publish()."""
-	realtime = {'time': datetime.now().replace(microsecond=0).strftime(_TIME_FORMAT)}
-	realtime[mock._sourceKeys[KEY]] = km
-	realtime[mock._sourceKeys[GAUGE_KEY]] = 65.0
-	datagram = LevityDatagram(realtime, schema=mock.schema, dataMap=mock.schema.dataMaps['realtime'], static=False)
-	mock.realtime.update(datagram)
+	mock.publish({KEY: km, GAUGE_KEY: 65.0})
 
 
 def _gauge(dashboard):

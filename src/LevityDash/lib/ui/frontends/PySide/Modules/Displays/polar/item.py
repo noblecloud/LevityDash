@@ -292,7 +292,11 @@ class Polar(Panel, tag='polar'):
 			self._radarChanged(field, slot, source.get())
 
 	def _radarChanged(self, field: str, slot, value):
-		if value is None or type(value).__name__ == 'UnsetType':
+		if type(value).__name__ == 'UnsetType':
+			return
+		if value is None:  # the key lost its reading, or a stand-in has none
+			if self._radarValues.pop((field, slot), None) is not None:
+				Polar._scheduleRadarRepaint(self)
 			return
 		if _RADAR_FIELDS.get(field, False):  # the field table says which slots hold text, so a new one cannot be missed
 			value = str(value).strip()
@@ -303,6 +307,9 @@ class Polar(Panel, tag='polar'):
 		if (field, slot) in self._radarValues and self._radarValues[(field, slot)] == value:
 			return  # the plugin republishes every slot's every field: only a change is worth a repaint
 		self._radarValues[(field, slot)] = value
+		Polar._scheduleRadarRepaint(self)
+
+	def _scheduleRadarRepaint(self):
 		# One repaint for the whole batch (a poll sets ~8 fields of 15 slots), a quarter second at the latest.
 		timer = getattr(self, '_radarRepaint', None)
 		if timer is None:
@@ -365,8 +372,14 @@ class Polar(Panel, tag='polar'):
 		if source is not None:
 			source.close()
 
-	def _follow(self, target: float):
-		"""Slide the carousel to a new direction, the short way round the circle."""
+	def _follow(self, target: Optional[float]):
+		"""Slide the carousel to a new direction, the short way round the circle. None: there is no reading, so it empties."""
+		if target is None:
+			if self._slide is not None:
+				self._slide.stop()
+			self._shown = None
+			self.update()
+			return
 		target %= 360
 		if self._shown is None or not self.isVisible():
 			self._shown = target
@@ -1245,6 +1258,9 @@ def sweepAngle() -> float:
 	return (time.monotonic() % _SWEEP_SECONDS) / _SWEEP_SECONDS * 360
 
 
+_OVER_LAYER = os.environ.get('LEVITY_QUICK_RADAR_OVER', '0').lower() in ('1', 'true', 'yes')
+
+
 class RadarPart(QGraphicsItem):
 	"""One layer of a radar with a sweep, over the item that paints the still `under` layer (a panel or its popover).
 
@@ -1262,8 +1278,8 @@ class RadarPart(QGraphicsItem):
 		self.setAcceptedMouseButtons(Qt.MouseButton.NoButton)
 		self.setAcceptHoverEvents(False)
 		self.setZValue(1 if part == 'over' else 0)
-		if part == 'sweep':
-			self.quickLayer = True   # the Quick board shows the turning sweep as a picture of its own, so a turn does not capture the whole card again
+		if part == 'sweep' or (part == 'over' and _OVER_LAYER):
+			self.quickLayer = True   # ('over': the trails, blips and names, with LEVITY_QUICK_RADAR_OVER=1: a data change repaints that picture, not the tiles under it)  # the Quick board shows the turning sweep as a picture of its own, so a turn does not capture the whole card again
 		if part == 'over':
 			cacheItem(self)
 
@@ -1331,6 +1347,8 @@ class RadarPart(QGraphicsItem):
 	def paint(self, painter: QPainter, option, widget=None) -> None:
 		try:
 			if self.part == 'over':
+				if getattr(self, '_quickSkip', False) and not getattr(self, '_quickDrawing', False):
+					return   # the Quick board shows this layer as a picture of its own
 				self._radar.drawRadarInto(painter, self._rect, 'over')
 			elif getattr(self, '_quickSkip', False) and not getattr(self, '_quickDrawing', False):
 				return   # the Quick board shows the sweep as a layer of its own: not once more inside the card's picture

@@ -1,0 +1,6 @@
+id = "JSON"
+kind = "plugin"
+name = "JSON"
+api = 1
+entry = "JSON.py"
+description = "Any web address that answers in JSON (or text): you say which parts are which keys"

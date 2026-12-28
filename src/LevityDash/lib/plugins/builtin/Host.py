@@ -12,8 +12,7 @@ Publishes, once every ``interval`` seconds:
   Nth by CPU right now. A panel binds to a slot and never to a process, so the ranking can change under it.
   This is what ``docs/design-references/presets/process-table.levity`` reads.
 
-Percentages are fractions (0.458 is 45.8 %), because unitcorn reads a value above 1 as a whole percent and one
-at or below 1 as a fraction, so a whole-percent 0.1 would show as 10 %. A process's ``cpu`` is a share of the
+Percentages are worked out as fractions (0.458 is 45.8 %), and the keys say so. A process's ``cpu`` is a share of the
 whole machine, not of one core.
 
 **It is off until you turn it on.** Set this in ``<config dir>/plugins/Host.toml``, then restart:
@@ -30,16 +29,12 @@ A key a scenario also defines is left to the scenario, so renders stay repeatabl
 
 ``Mock`` publishes made-up values for several of the same ``system.*`` keys. Run one or the other.
 """
-import asyncio
 import os
 import time
-from datetime import datetime
 from typing import Any, Dict, Optional
 
 from LevityDash.lib.log import LevityPluginLog
-from LevityDash.lib.plugins.ble import LifecyclePlugin
-from LevityDash.lib.plugins.builtin.Fixture import buildSchema, ENV_VAR, loadScenario
-from LevityDash.lib.plugins.schema import LevityDatagram
+from LevityDash.lib.plugins.api import Key, PollingPlugin
 
 log = LevityPluginLog.getChild('Host')
 
@@ -54,22 +49,22 @@ except ImportError:  # pragma: no cover - psutil is a dependency; this is for a 
 TOP_MAX = 10
 TEMPERATURE_SENSORS = ('coretemp', 'k10temp', 'cpu_thermal', 'cpu-thermal', 'zenpower', 'soc_thermal')
 
-HOST_KEYS: Dict[str, dict] = {
-	'system.cpu.usage': dict(unit='%', title='CPU'),
-	'system.memory.usage': dict(unit='%', title='Memory'),
-	'system.disk.usage': dict(unit='%', title='Disk'),
-	'system.cpu.temperature': dict(unit='c', title='CPU temperature'),
-	'system.battery.charge': dict(unit='%', title='Battery'),
-	'system.network.down': dict(unit='int', title='Download (kB/s)'),
-	'system.network.up': dict(unit='int', title='Upload (kB/s)'),
-	'system.process.count': dict(unit='int', title='Processes'),
+HOST_KEYS: Dict[str, Key] = {
+	'system.cpu.usage': Key('%', 'CPU', fraction=True),
+	'system.memory.usage': Key('%', 'Memory', fraction=True),
+	'system.disk.usage': Key('%', 'Disk', fraction=True),
+	'system.cpu.temperature': Key('c', 'CPU temperature'),
+	'system.battery.charge': Key('%', 'Battery', fraction=True),
+	'system.network.down': Key('number', 'Download (kB/s)'),
+	'system.network.up': Key('number', 'Upload (kB/s)'),
+	'system.process.count': Key('number', 'Processes'),
 }
 for _n in range(1, TOP_MAX + 1):
 	HOST_KEYS.update({
-		f'system.process.top.{_n}.name': dict(unit='str', title='Name'),
-		f'system.process.top.{_n}.pid': dict(unit='int', title='PID'),
-		f'system.process.top.{_n}.cpu': dict(unit='%', title='CPU'),
-		f'system.process.top.{_n}.memory': dict(unit='%', title='Mem'),
+		f'system.process.top.{_n}.name': Key('text', 'Name'),
+		f'system.process.top.{_n}.pid': Key('number', 'PID'),
+		f'system.process.top.{_n}.cpu': Key('%', 'CPU', fraction=True),
+		f'system.process.top.{_n}.memory': Key('%', 'Mem', fraction=True),
 	})
 
 
@@ -143,71 +138,27 @@ def readHost(ps: Any, counters: Counters, top: int = 6, now: Optional[float] = N
 	return out
 
 
-class Host(LifecyclePlugin, realtime=True, hourly=False, logged=False):
+class Host(PollingPlugin):
 	"""Publishes ``HOST_KEYS``. See the module docstring."""
 
-	name = 'Host'
-
-	__defaultConfig__ = """
-	[plugin]
-	enabled = false
-
-	[Host]
+	keys = HOST_KEYS
+	settings = {'interval': 2, 'top': 6}
+	settingsSection = 'Host'
 	interval = 2
-	top = 6
-	"""
 
 	def __init__(self):
-		self.schema, self._sourceKeys = buildSchema({'keys': {k: dict(v) for k, v in HOST_KEYS.items()}}, epoch=True)
 		super().__init__()
 		self._counters = Counters()
-		self._scenarioKeys = set()
-		if os.environ.get(ENV_VAR, '').strip():
-			try:
-				self._scenarioKeys = {key.partition('#')[0] for key in loadScenario(os.environ[ENV_VAR].strip())['keys']}
-			except Exception as e:  # noqa: BLE001 - the Fixture reports a bad scenario
-				log.debug(f'Host: no scenario keys to skip: {e}')
-
-	@property
-	def interval(self) -> float:
-		try:
-			return max(1.0, float(self.config.getOrSet('Host', 'interval', '2', self.config.getfloat)))
-		except Exception:
-			return 2.0
 
 	@property
 	def top(self) -> int:
-		try:
-			return max(0, min(TOP_MAX, int(self.config.getOrSet('Host', 'top', '6', self.config.getint))))
-		except Exception:
-			return 6
-
-	def publish(self) -> None:
-		values = readHost(psutil, self._counters, self.top)
-		realtime = {'time': int(datetime.now().timestamp())}
-		for key, value in values.items():
-			if key not in self._scenarioKeys:
-				realtime[self._sourceKeys[key]] = value
-		datagram = LevityDatagram(realtime, schema=self.schema, dataMap=self.schema.dataMaps['realtime'], static=False)
-		self.realtime.update(datagram)
+		return max(0, min(TOP_MAX, int(self.setting('top'))))
 
 	async def onStart(self) -> None:
 		psutil.cpu_percent(interval=None)  # the first call only starts the clock
-		self.publish()
-		self._ticker = asyncio.ensure_future(self._tick())
 
-	async def _tick(self) -> None:
-		while True:
-			await asyncio.sleep(self.interval)
-			try:
-				self.publish()
-			except Exception as e:
-				log.error(f'Host: publish failed: {e}')
-
-	async def onStop(self) -> None:
-		ticker = getattr(self, '_ticker', None)
-		if ticker is not None:
-			ticker.cancel()
+	def fetch(self) -> Dict[str, Any]:
+		return readHost(psutil, self._counters, self.top)
 
 
 __plugin__ = Host

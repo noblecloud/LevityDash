@@ -17,6 +17,7 @@ from LevityDash.lib.plugins.freshness import RefreshEstimator
 from LevityDash.lib.ui.frontends.PySide.Modules.Displays.DisplayBase import Display
 from LevityDash.lib.ui.icons import fa as FontAwesome, getIcon, Icon
 from LevityDash.lib.utils.shared import singleShotSafe, startTimerSafe, stopTimerSafe
+from LevityDash.lib.utils.various import NoValue
 from unitcorn.time_.time import Second
 from LevityDash.lib.plugins.categories import CategoryItem
 from LevityDash.lib.valuesource import openValueSource
@@ -1627,11 +1628,10 @@ class MeasurementDisplayProperties(Stateful):
 		value = self.localGroup.value
 		if isinstance(value, _OBSERVATION_VALUE_TYPES):
 			value = value.value
-		if (convertTo := self.convertTo) is not None and value is not None:
+		if (convertTo := self.convertTo) is not None and value is not None and value is not NoValue:
 			try:
 				value = convertTo(value)
 			except Exception as e:
-				breakpoint()
 				log.warning(f'Could not convert {value} to {convertTo}', exc_info=e)
 		if hash((value, type(value))) != self.__measurementHash:
 			self.__measurementHash = hash((value, type(value)))

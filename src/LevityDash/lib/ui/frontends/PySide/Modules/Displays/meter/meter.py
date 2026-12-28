@@ -37,6 +37,7 @@ from LevityDash.lib.ui.frontends.PySide.Modules.Displays.meter.scale import Gaug
 from LevityDash.lib.ui.frontends.PySide.utils import DisplayType
 from LevityDash.lib.utils.data import MinMax
 from LevityDash.lib.utils.shared import clearCacheAttr, defer, is_prime, INVERSE_GOLDEN_RATIO
+from LevityDash.lib.utils.various import NoValue
 
 if TYPE_CHECKING:  # the real import would be a cycle; see the module docstring
 	from LevityDash.lib.ui.frontends.PySide.Modules.Displays.Gauge import Gauge
@@ -590,19 +591,35 @@ class Meter(Display):
 	def value(self) -> GaugeValue:
 		return self._value
 
+	#: False while the key has no reading: it was cleared, not merely never set. The last value stays in
+	#: `_value` so the class, unit and layout hold; nothing drawn may show it.
+	hasReading: bool = True
+
 	@value.setter
 	def value(self, value):
-		if isinstance(value, (int, float)):
+		if value is NoValue:
+			self._clearReading()
+		elif isinstance(value, (int, float)):
 			self.valueClass = value
-			if float(value) == float(self._value):
+			if float(value) == float(self._value) and self.hasReading:
 				return
 			self._value = value
-			self.valueLabel.textBox.refresh()
-			self.unitLabel.textBox.refresh()
-			self.needle.refresh()
-			for item in self._fillItems():
-				item.refresh()
-			self._update_shape()
+			self.hasReading = True
+			self._valueChanged()
+
+	def _clearReading(self) -> None:
+		"""Show no reading: no needle, no fill, a dash for the number."""
+		if self.hasReading:
+			self.hasReading = False
+			self._valueChanged()
+
+	def _valueChanged(self) -> None:
+		self.valueLabel.textBox.refresh()
+		self.unitLabel.textBox.refresh()
+		self.needle.refresh()
+		for item in self._fillItems():
+			item.refresh()
+		self._update_shape()
 
 	@property
 	def valueClass(self) -> Type[GaugeValue]:
@@ -619,10 +636,11 @@ class Meter(Display):
 		if (having := getattr(self, '_rangeValue', None)) is not None:
 			if getattr(having, 'authored', False):
 				having.adoptValueClass(value)
-			else:
+			elif getattr(self, '_rangeBuiltFor', None) is not value:
 				# Built before the data's class was known, so its limits came from the generic unit: a battery bar
 				# defaulted to 0 to 100 and a 0.99 charge filled one percent of the track. Rebuild it from the
-				# class that has now arrived.
+				# class that has now arrived. Not again for the same class: `updateSlot` sets it on every update, and
+				# every update then made a new range (and its state, ActionPool and DeepChainMap) that the next read kept.
 				self._rangeValue = None
 
 		if value is self._valueClass:
@@ -667,6 +685,7 @@ class Meter(Display):
 		if (value := getattr(self, '_rangeValue', None)) is None:
 			value = GaugeRange(self)
 			self._rangeValue = value
+			self._rangeBuiltFor = self._valueClass
 		return value
 
 	@_range.setter

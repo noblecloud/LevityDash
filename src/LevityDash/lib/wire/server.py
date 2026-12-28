@@ -17,7 +17,7 @@ here directly — this class stays ignorant of message-shape specifics beyond
 """
 import json
 from itertools import count
-from typing import Awaitable, Callable, Dict, Optional, Set
+from typing import Awaitable, Callable, Dict, List, Optional, Set
 
 from aiohttp import WSMsgType, web
 
@@ -64,6 +64,8 @@ class WireServer:
 		# Called with a connection id when that client's socket closes, so a
 		# handler holding per-connection state (computed_sync) can drop it.
 		self.on_disconnect: Optional[Callable[[int], None]] = None
+		# What a client that connects is sent besides the latest updates: finished messages, made at that moment.
+		self.snapshot: Optional[Callable[[], List[dict]]] = None
 		self._clients: Set[web.WebSocketResponse] = set()
 		self._connectionIds = count(1)
 		# One cumulative 'update' per source, replayed to new clients: the newest
@@ -148,6 +150,8 @@ class WireServer:
 			await self._safe_send(ws, _dumps(message))
 		if self._latestStatus is not None:
 			await self._safe_send(ws, _dumps(self._latestStatus))
+		for message in self.snapshot() if self.snapshot is not None else ():
+			await self._safe_send(ws, _dumps(message))
 		try:
 			async for msg in ws:
 				if msg.type == WSMsgType.TEXT:

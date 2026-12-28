@@ -761,7 +761,8 @@ def test_overlays_draw_points_and_only_repaint_what_changed(dashboard, offline):
 		image = QImage(int(item.rect().width()), int(item.rect().height()), QImage.Format.Format_ARGB32)
 		image.fill(0)
 		painter = QPainter(image)
-		part.paint(painter, None)
+		for tile in part._tiles:
+			tile.paint(painter, None)
 		painter.end()
 		assert any(image.pixelColor(x, y).alpha() for x in range(0, image.width(), 3) for y in range(0, image.height(), 3))
 		for layer in part.layers:   # one tick later, nothing has moved: nothing is marked to repaint
@@ -781,3 +782,13 @@ def test_a_bad_overlay_setting_is_refused(dashboard, offline):
 			item.overlays = [{'shape': 'star'}]
 	finally:
 		sandbox.delete()
+
+def test_tiles_of_frames_that_left_the_loop_are_freed_when_the_list_changes():
+	from types import SimpleNamespace
+	from LevityDash.lib.ui.frontends.PySide.Modules.Displays.weathermap import item as weathermap_item
+	cls = next(c for c in vars(weathermap_item).values() if isinstance(c, type) and hasattr(c, '_dropGoneFrames'))
+	here = SimpleNamespace(_frames=[SimpleNamespace(time=200), SimpleNamespace(time=300)],
+	                       _radar={('radar', 100, 1, 1, 1): 'a', ('radar', 200, 1, 1, 1): 'b'},
+	                       _radarImages={(('radar', 100, 1, 1, 1), 'x'): 'a', (('radar', 300, 1, 1, 1), 'x'): 'c'})
+	cls._dropGoneFrames(here)
+	assert list(here._radar) == [('radar', 200, 1, 1, 1)] and list(here._radarImages) == [(('radar', 300, 1, 1, 1), 'x')]

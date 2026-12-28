@@ -333,6 +333,7 @@ class IconPack:
 
 	def _normalise(self, data: dict) -> dict:
 		styles = {}
+		here = Path(self.charMapPath).parent if self.charMapPath is not None else None
 		for style, spec in (data or {}).items():
 			if style in _META or not isinstance(spec, dict):
 				continue
@@ -343,11 +344,11 @@ class IconPack:
 					chars[name] = char
 			entry = {k: v for k, v in spec.items() if k in _STYLES_KEYS and k != _CHARS}
 			if _FONT in entry:
-				entry[_FONT] = _resolve_path(entry[_FONT])
+				entry[_FONT] = _resolve_path(entry[_FONT], here)
 			if _VIEWBOX in entry:
 				entry[_VIEWBOX] = svgpath.viewBox(entry[_VIEWBOX])
 			if _DIR in entry:
-				entry[_DIR] = _resolve_path(entry[_DIR])
+				entry[_DIR] = _resolve_path(entry[_DIR], here)
 			if _SVG in entry and isinstance(entry[_SVG], dict):
 				entry[_SVG] = {
 					name: value for name, value in entry[_SVG].items()
@@ -655,9 +656,12 @@ def _to_char(value) -> Optional[str]:
 	return None
 
 
-def _resolve_path(value) -> Optional[str]:
+def _resolve_path(value, here: Path = None) -> Optional[str]:
+	"""A font path from a map. `{__here__}` is the folder the map is in, for a pack that brings its own font."""
 	if not isinstance(value, str):
 		return None
+	if here is not None:
+		value = value.replace('{__here__}', str(here))
 	return value.replace('{__resources__}', str(__resources__)).replace('{__dirs__}', str(__dirs__))
 
 
@@ -690,6 +694,11 @@ def _map_dirs() -> tuple:
 		dirs.append(Path(userConfig.userPath.path) / 'icons' / 'maps')
 	except Exception as e:
 		log.debug(f'no user icon folder: {e}')
+	try:
+		from LevityDash.lib.addons import enabledFolders
+		dirs.extend(folder for _, folder in enabledFolders('icons'))
+	except Exception as e:
+		log.debug(f'no add-on icons: {e}')
 	dirs.append(IconPack.basePath / 'maps')
 	return tuple(dirs)
 

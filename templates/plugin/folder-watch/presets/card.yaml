@@ -1,0 +1,22 @@
+# A board uses it as `preset: folder-watch/card`.
+doc: Number of files in the watched folder, with the newest one under it
+props:
+  title: {default: Files, type: text, doc: "Text above the number"}
+  color: {default: $text, type: color, doc: "Colour of the number"}
+template:
+  type: group
+  items:
+    - type: text
+      text: $title
+      color: $muted
+      geometry: {x: 0%, y: 0%, width: 100%, height: 20%}
+    - type: realtime.text
+      key: folder.files
+      display:
+        valueLabel: {color: $color}
+      geometry: {x: 0%, y: 20%, width: 100%, height: 55%}
+    - type: realtime.text
+      key: folder.newest.name
+      display:
+        valueLabel: {color: $muted}
+      geometry: {x: 0%, y: 80%, width: 100%, height: 20%}

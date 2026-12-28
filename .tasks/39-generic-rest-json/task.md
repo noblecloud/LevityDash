@@ -1,5 +1,5 @@
 ---
-status: TODO
+status: DONE
 priority: high
 depends_on: [28, 41]
 finishes_after: []
@@ -8,7 +8,7 @@ claimed_by: null
 claimed_at: null
 claimed_session: null
 created: "2026-12-27T15:00:00Z"
-updated: "2026-12-27T15:00:00Z"
+updated: "2026-12-27T15:39:39Z"
 ---
 
 # Generic JSON/REST plugin: any endpoint becomes keys

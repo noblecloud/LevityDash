@@ -2,6 +2,10 @@
 
     LEVITY_SAMPLE=/tmp/levity-sample LEVITY_SAMPLE_SECONDS=60 LEVITY_SAMPLE_DELAY=45 LevityDash
 
+Only the primary window samples; `LEVITY_SAMPLE_CHILDREN=1` makes child windows (`--new-instance`, the map) sample too, into `<path>-<window id>`.
+
+`LEVITY_SAMPLE_WINDOWS=N` samples N consecutive windows of `LEVITY_SAMPLE_SECONDS`, written to `<path>-1.txt` ... `-N.txt`, each with its local start time.
+
 After `LEVITY_SAMPLE_DELAY` seconds (default 45, so the dashboard's load is not counted), for the given time, a thread looks at every Python thread's stack about every 10 ms and counts them, then writes
 ``<path>.txt`` (the main thread's time by innermost function and by inclusive function, how the sampled time
 divides between threads, per-thread CPU seconds from the OS) and ``<path>.folded`` (collapsed stacks, one per line, for a
@@ -36,31 +40,37 @@ def _stack(frame) -> tuple:
 
 class Sampler(threading.Thread):
 
-	def __init__(self, path: str, seconds: float, delay: float = 0.0):
+	def __init__(self, path: str, seconds: float, delay: float = 0.0, windows: int = 1):
 		super().__init__(name='levity-sampler', daemon=True)
 		self.path = Path(path).expanduser()
 		self.seconds = seconds
 		self.delay = delay
+		self.windows = max(1, int(windows))   # consecutive windows of `seconds`, each written to `<path>-<n>` (one is written to `<path>`)
+		self.basePath = self.path
 		self.stacks: Counter = Counter()
 		self.threads: Counter = Counter()
 		self.mainId = threading.main_thread().ident
 
 	def run(self):
 		time.sleep(max(0.0, self.delay))
-		started = time.monotonic()
-		cpu0 = self._threadCpu()
-		wall0 = time.monotonic()
-		own = self.ident
-		while time.monotonic() - started < self.seconds:
-			for ident, frame in sys._current_frames().items():
-				if ident == own:
-					continue
-				name = 'main' if ident == self.mainId else str(ident)
-				stack = _stack(frame)
-				self.threads[name] += 1
-				self.stacks[(name, stack)] += 1
-			time.sleep(INTERVAL)
-		self._write(self._threadCpu(), cpu0, time.monotonic() - wall0)
+		for window in range(1, self.windows + 1):
+			self.stacks, self.threads = Counter(), Counter()
+			self.path = self.basePath if self.windows == 1 else Path(f'{self.basePath}-{window}')
+			self.startedAt = time.strftime('%H:%M:%S')
+			started = time.monotonic()
+			cpu0 = self._threadCpu()
+			wall0 = time.monotonic()
+			own = self.ident
+			while time.monotonic() - started < self.seconds:
+				for ident, frame in sys._current_frames().items():
+					if ident == own:
+						continue
+					name = 'main' if ident == self.mainId else str(ident)
+					stack = _stack(frame)
+					self.threads[name] += 1
+					self.stacks[(name, stack)] += 1
+				time.sleep(INTERVAL)
+			self._write(self._threadCpu(), cpu0, time.monotonic() - wall0)
 
 	@staticmethod
 	def _threadCpu() -> dict:
@@ -80,7 +90,7 @@ class Sampler(threading.Thread):
 			selfs[top] += n
 			for label in set(stack):
 				incl[label] += n
-		lines = [f'sampled {wall:.0f} s, {total} stack samples, main thread {mainTotal}', '']
+		lines = [f'window started {getattr(self, "startedAt", "?")} (local time), sampled {wall:.0f} s, {total} stack samples, main thread {mainTotal}', '']
 		cpus = sorted(((cpu1[k] - cpu0.get(k, 0.0), k) for k in cpu1), reverse=True)
 		lines.append(f'per-thread CPU over the window (seconds, % of one core), total {sum(c for c, _ in cpus):.1f} s = {100 * sum(c for c, _ in cpus) / max(wall, 1e-9):.0f}%')
 		lines += [f'  thread {k}: {c:.2f} s ({100 * c / max(wall, 1e-9):.0f}%)' for c, k in cpus[:12]]
@@ -105,10 +115,31 @@ class Sampler(threading.Thread):
 			pass
 
 
+def pathFor(path: str, child: bool, windowId: str | None, children: bool) -> str | None:
+	"""Where this process writes its samples: `path` for the primary window; None for a child window (`--new-instance`, such as the
+	map) unless `LEVITY_SAMPLE_CHILDREN` is on, then `<dir>/<name>-<window id>` (lev-map-1.txt). Without this a child inherits
+	`LEVITY_SAMPLE` and writes the same files at the same time as the primary."""
+	if not child:
+		return path
+	if not children:
+		return None
+	parent = Path(path)
+	return str(parent.with_name(f'{parent.name}-{windowId or "child"}'))
+
+
 def install():
-	"""Start a `Sampler` when `LEVITY_SAMPLE` names an output path; returns it or None."""
+	"""Start a `Sampler` when `LEVITY_SAMPLE` names an output path; returns it or None. Only the primary window by default."""
 	path = os.environ.get('LEVITY_SAMPLE', '').strip()
 	if not path:
+		return None
+	try:
+		from LevityDash.lib.ui.frontends.PySide import isNewInstance
+		from LevityDash.lib.ui.frontends.PySide.control import socketId
+		child, windowId = isNewInstance(), socketId()
+	except Exception:  # noqa: BLE001 - arguments not readable: treat as the primary window
+		child, windowId = False, None
+	path = pathFor(path, child, windowId or (f'w{os.getpid()}' if child else None), os.environ.get('LEVITY_SAMPLE_CHILDREN', '').strip().lower() in ('1', 'true', 'yes', 'on'))
+	if path is None:
 		return None
 	try:
 		seconds = float(os.environ.get('LEVITY_SAMPLE_SECONDS', '60'))
@@ -118,6 +149,10 @@ def install():
 		delay = float(os.environ.get('LEVITY_SAMPLE_DELAY', '45'))
 	except ValueError:
 		delay = 45.0
-	sampler = Sampler(path, seconds, delay)
+	try:
+		windows = int(os.environ.get('LEVITY_SAMPLE_WINDOWS', '1'))
+	except ValueError:
+		windows = 1
+	sampler = Sampler(path, seconds, delay, windows)
 	sampler.start()
 	return sampler

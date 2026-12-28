@@ -285,7 +285,14 @@ class QuickGlassLayer(QObject):
 	def syncPrecipitation(self) -> None:
 		from LevityDash.lib import light
 		from LevityDash.lib.ui import weatherfeed
-		now = weatherfeed.precipitationNow(self._precipitation)
+		try:
+			now = weatherfeed.precipitationNow(self._precipitation)
+		except Exception:  # noqa: BLE001 - in a timer it would only reach stderr; what falls stays as it is
+			if not getattr(self, '_precipitationFailed', False):
+				self._precipitationFailed = True
+				from LevityDash.lib.log import LevityLogger
+				LevityLogger.getChild('weatherFeed').warning('the falling rain and snow could not be brought up to date', exc_info=True)
+			return
 		for name, value in (('precipAmount', now.amount), ('precipSnow', now.snow), ('precipWind', now.wind), ('precipDry', now.dry), ('precipHeft', now.heft)):
 			# what falls keeps its kind and slant while it stops
 			if now.amount > 0 or name == 'precipAmount':

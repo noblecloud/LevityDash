@@ -1,0 +1,26 @@
+# Lightning on a map, from the Lightning plugin's `lightning.strikes` (NOAA GOES GLM flashes; the plugin is off until enabled).
+# Flashes are white for a few seconds, then cool quickly through yellow and orange to deep red, and go after `fade`. Data: NOAA GOES-R GLM.
+# The place is only a stand-in; leave out lat and lon to centre on [Location].
+sky: false
+items:
+  - type: map
+    name: map
+    layer: none
+    lat: -19.0
+    lon: -56.0
+    zoom: 5.6
+    marker: false
+    place: false
+    stamp: false
+    legend: false
+    borders: 1.4
+    overlays:
+      - source: lightning.strikes
+        shape: spark
+        color: storm
+        flash: 3s
+        fade: 10m
+        size: 0.7
+        floor: 0.3
+        max: 1500
+    geometry: {x: 0%, y: 0%, width: 100%, height: 100%}

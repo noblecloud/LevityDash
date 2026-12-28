@@ -14,6 +14,8 @@ wu = pytest.importorskip('unitcorn')
 	(wu.Precipitation.Hourly(wu.Length.Millimeter(3)), 'mm/h', 3.0),
 	(wu.Precipitation.Hourly(wu.Length.Inch(0.1)), 'mm/h', 2.54),
 	(2.0, 'mm/h', 2.0),
+	(wu.Precipitation.Hourly(wu.Length.Centimeter(2)), 'cm/h', 2.0),
+	(wu.Precipitation.Hourly(wu.Length.Inch(1)), 'cm/h', 2.54),
 	(wu.derived.Wind(wu.Length.Mile(10), wu.Time.Hour(1)), 'm/s', 4.4704),
 	(wu.derived.Wind(wu.Length.Mile(10), wu.Time.Hour(1)).mph, 'm/s', 4.4704),
 	(wu.derived.Wind(wu.Length.Kilometer(36), wu.Time.Hour(1)), 'm/s', 10.0),
@@ -89,3 +91,134 @@ def test_auto_follows_the_weather(readings):
 def test_auto_ice_never_reaches_the_labels(readings):
 	readings[0].update(temperature=-40.0, humidity=100.0)
 	assert weatherfeed.iceAmount() == pytest.approx(weatherfeed.AUTO_ICE_MOST)
+
+
+# -- the sources themselves --
+
+class Source:
+	"""A value source whose announcements never arrive: only looking at it shows the reading."""
+	def __init__(self, value):
+		self.value, self.subscribers = value, 0
+
+	def get(self):
+		if isinstance(self.value, Exception):
+			raise self.value
+		return self.value
+
+	def subscribe(self, callback):
+		self.subscribers += 1
+		return lambda: None
+
+
+@pytest.fixture
+def sources(monkeypatch):
+	"""Sources by key, on a clock moved by hand."""
+	from LevityDash.lib import valuesource
+	from LevityDash.lib.ui import weatherfeed as feed
+
+	served, clock = {}, [1000.0]
+	for name, fresh in (('_sources', {}), ('_readings', {}), ('_warned', set()), ('_said', [None, None])):
+		monkeypatch.setattr(feed, name, fresh)
+	monkeypatch.setattr(feed, 'time', type('Clock', (), {'monotonic': staticmethod(lambda: clock[0])}))
+	monkeypatch.setattr(feed, '_facing', lambda: 180.0)
+	valuesource.installStandIn(lambda key, *_: served.get(key))
+	yield served, clock
+	valuesource.installStandIn(None)
+
+
+RATE = weatherfeed.KEYS['rate'][0]
+
+
+def test_rain_that_was_never_announced_still_falls(sources):
+	from qolkit import Unset
+	served, clock = sources
+	served[RATE] = Source(Unset)
+	assert weatherfeed.precipitationNow(weatherfeed.Setting(auto=True)).amount == 0
+	served[RATE].value = wu.Precipitation.Hourly(wu.Length.Inch(0.1))
+	clock[0] += 5
+	assert weatherfeed.precipitationNow(weatherfeed.Setting(auto=True)).amount > 0.5
+	assert served[RATE].subscribers == 1
+
+
+def test_rain_on_the_glass_follows_the_same_reading(sources):
+	from LevityDash.lib.ui import rainglass
+	from LevityDash.lib.ui.frontends.PySide.Modules.Panel import rainIntensity
+	served, clock = sources
+	served[RATE] = Source(wu.Precipitation.Hourly(wu.Length.Inch(0.1)))
+	assert rainIntensity() == pytest.approx(rainglass.fromRate(2.54))
+	served[RATE].value = wu.Precipitation.Hourly(wu.Length.Inch(0))
+	clock[0] += 5
+	assert rainIntensity() == 0
+
+
+def test_a_reading_that_is_gone_stands_a_minute(sources):
+	from qolkit import Unset
+	served, clock = sources
+	served[RATE] = Source(3.0)
+	assert weatherfeed.rainRate() == 3.0
+	served[RATE].value = Unset
+	clock[0] += 30
+	assert weatherfeed.rainRate() == 3.0
+	clock[0] += 31
+	assert weatherfeed.rainRate() is None
+
+
+def test_a_failing_source_warns_once_and_is_tried_again(sources, monkeypatch):
+	said = []
+	monkeypatch.setattr(weatherfeed.log, 'warning', lambda text, *_, **__: said.append(text))
+	served, clock = sources
+	served[RATE] = Source(RuntimeError('not yet'))
+	for _ in range(5):
+		assert weatherfeed.rainRate() is None
+		clock[0] += 5
+	assert len(said) == 1 and RATE in said[0]
+	served[RATE].value = 2.0
+	assert weatherfeed.rainRate() == 2.0
+
+
+def test_the_log_says_what_auto_draws_when_it_changes(sources, monkeypatch):
+	said = []
+	monkeypatch.setattr(weatherfeed.log, 'warning', lambda text, *_, **__: said.append(text))
+	monkeypatch.setenv('LEVITY_PRECIPITATION_LOG', '1')
+	served, clock = sources
+	served[RATE] = Source(2.0)
+	for rate in (2.0, 2.0, 4.0):
+		served[RATE].value = rate
+		weatherfeed.precipitationNow(weatherfeed.Setting(auto=True))
+		clock[0] += 5
+	assert [('rate=2.0' in line, 'rate=4.0' in line) for line in said] == [(True, False), (False, True)]
+
+
+def test_a_source_that_was_not_there_when_asked_is_connected_later(monkeypatch):
+	"""The key's answer finds no container yet; the check a few seconds later must connect it."""
+	from LevityDash.lib import valuesource
+
+	class Channel:
+		def connectSlot(self, slot):
+			return True
+
+		def disconnectSlot(self, slot):
+			pass
+
+	class Key:
+		container = None
+
+		def getPreferredSourceContainer(self, requester, plugin, callback):
+			callback()
+
+		def onRankChange(self, callback):
+			self.check = callback
+
+		def getRealtimeContainer(self, *_):
+			return self.container
+
+	key = Key()
+	key.value = type('Value', (), {'now': type('Now', (), {'value': 2.0})})
+	monkeypatch.setattr(valuesource, 'LevityDashboard', type('Board', (), {'get_container': staticmethod(lambda _: key)}))
+	got = []
+	source = valuesource.KeySource(RATE, RATE)
+	source.subscribe(got.append)
+	assert got == []
+	key.container = type('Container', (), {'channel': Channel(), 'log_repr': 'late'})()
+	key.check()
+	assert got == [2.0]

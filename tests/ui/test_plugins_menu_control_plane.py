@@ -220,3 +220,54 @@ def test_bulk_actions_enabled_in_live_mode(dashboard):
 		start_all, stop_all = menu._bulk_actions
 		assert start_all.isEnabled() is True
 		assert stop_all.isEnabled() is True
+
+
+# -- the person's own add-ons --
+
+class _Plugins(list):
+	def __init__(self, plugins, addOns):
+		super().__init__(plugins)
+		self.addOns, self.calls = addOns, []
+
+	def enable(self, id_):
+		self.calls.append(('enable', id_))
+
+	def disable(self, id_):
+		self.calls.append(('disable', id_))
+
+
+def _addOn(id_, **state):
+	from pathlib import Path
+	from LevityDash.lib.addons import AddOn, Manifest
+	return AddOn(id_, Path('/nowhere'), Manifest(id_, name=id_.title(), version='1.2', entry='a.py', author='A. Person'), **state)
+
+
+def _submenus(menu):
+	return {a.menu().title(): a.menu() for a in menu.actions() if a.menu() is not None}
+
+
+def test_add_ons_are_listed_with_why_and_a_switch(dashboard):
+	plugins = _Plugins([_FakePlugin('OpenMeteo')], {
+		'meter': _addOn('meter', state='off', message='set enabled = true'),
+		'broken': _addOn('broken', state='failed', message='it needs a package'),
+	})
+	with _make_menu(plugins, None, 'live') as (menu, _):
+		mine = _submenus(_submenus(menu)['My add-ons'])
+		assert [a.text() for a in mine['Meter'].actions()] == ['meter 1.2 (plugin)', 'by A. Person', 'set enabled = true', 'On (runs its code)']
+		assert 'it needs a package' in [a.text() for a in mine['Broken'].actions()]
+		assert not mine['Broken'].actions()[-1].isEnabled()
+		mine['Meter'].actions()[-1].trigger()
+		assert plugins.calls == [('enable', 'meter')]
+		menu.startAll()
+		assert plugins.calls == [('enable', 'meter')], 'Start all runs no code that is not on'
+		dashboard.app.processEvents()
+
+
+def test_a_remote_menu_controls_the_backends_own_plugins(dashboard):
+	plugins, conn = _Plugins([], {'meter': _addOn('meter', state='on', enabled=True)}), _FakeConnection()
+	conn.set_running('meter', True)
+	with _make_menu(plugins, conn, 'remote') as (menu, _):
+		assert 'meter: Running' in _submenus(menu)['meter'].actions()[0].text()
+		menu._plugin_actions['meter'][2].trigger()
+		assert conn.calls == [('meter', 'stop')]
+		dashboard.app.processEvents()
