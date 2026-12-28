@@ -1245,6 +1245,9 @@ def sweepAngle() -> float:
 	return (time.monotonic() % _SWEEP_SECONDS) / _SWEEP_SECONDS * 360
 
 
+_OVER_LAYER = os.environ.get('LEVITY_QUICK_RADAR_OVER', '0').lower() in ('1', 'true', 'yes')
+
+
 class RadarPart(QGraphicsItem):
 	"""One layer of a radar with a sweep, over the item that paints the still `under` layer (a panel or its popover).
 
@@ -1262,8 +1265,8 @@ class RadarPart(QGraphicsItem):
 		self.setAcceptedMouseButtons(Qt.MouseButton.NoButton)
 		self.setAcceptHoverEvents(False)
 		self.setZValue(1 if part == 'over' else 0)
-		if part == 'sweep':
-			self.quickLayer = True   # the Quick board shows the turning sweep as a picture of its own, so a turn does not capture the whole card again
+		if part == 'sweep' or (part == 'over' and _OVER_LAYER):
+			self.quickLayer = True   # ('over': the trails, blips and names, with LEVITY_QUICK_RADAR_OVER=1: a data change repaints that picture, not the tiles under it)  # the Quick board shows the turning sweep as a picture of its own, so a turn does not capture the whole card again
 		if part == 'over':
 			cacheItem(self)
 
@@ -1331,6 +1334,8 @@ class RadarPart(QGraphicsItem):
 	def paint(self, painter: QPainter, option, widget=None) -> None:
 		try:
 			if self.part == 'over':
+				if getattr(self, '_quickSkip', False) and not getattr(self, '_quickDrawing', False):
+					return   # the Quick board shows this layer as a picture of its own
 				self._radar.drawRadarInto(painter, self._rect, 'over')
 			elif getattr(self, '_quickSkip', False) and not getattr(self, '_quickDrawing', False):
 				return   # the Quick board shows the sweep as a layer of its own: not once more inside the card's picture
