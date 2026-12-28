@@ -19,7 +19,7 @@ from types import SimpleNamespace
 from typing import Optional
 
 from PySide6.QtCore import QObject, QRectF, QTimer, Signal
-from PySide6.QtGui import QColor, QFontMetricsF, QImage, QPainter, QPainterPath, QPixmap, Qt
+from PySide6.QtGui import QColor, QFontMetricsF, QImage, QPainter, QPainterPath, QPixmap, QTransform, Qt
 from PySide6.QtWidgets import QGraphicsPixmapItem
 from shiboken6 import isValid
 
@@ -145,6 +145,8 @@ def drop(layer) -> None:
 def _figureHeight(item, path: QPainterPath) -> float:
 	"""The height of a figure in the label's font, so that a lone '-' or '.' is not drawn giant; the outline's own
 	height for an icon, or when the font has no figure."""
+	if (unit := getattr(item, 'effectUnit', None)):
+		return unit   # a shape's own thickness (`shapeeffect.py`)
 	if not getattr(item, 'isIcon', False):
 		if (height := QFontMetricsF(item.font()).tightBoundingRect('4').height()) > 0:
 			return height
@@ -342,8 +344,10 @@ def _show(layer, job, picture: QImage) -> None:
 		layer._lookItem = shown
 		layer.children.append(shown)
 	shown.setPixmap(QPixmap.fromImage(picture))
+	shown.setTransform(QTransform())   # (a shape's stale picture is stretched to its new outline meanwhile, `shapeeffect.ShapeEffect.fit`)
 	shown.setPos(job.box.topLeft())
 	shown.setScale(1.0 / job.scale)
+	layer._lookMadeFor = (job.path.boundingRect(), job.box.topLeft())
 	layer._lookShape = job.outline
 	_ink(item, layer, True)
 

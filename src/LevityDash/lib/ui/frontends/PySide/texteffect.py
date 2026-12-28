@@ -913,7 +913,7 @@ class TextEffectLayer:
 			self._disposeStale()
 			return
 		path = self.silhouette(item.path())
-		h = path.boundingRect().height()
+		h = self._unit(path)
 		self._iconShown = self.iconKind()
 		if h <= 0:
 			self._disposeStale()
@@ -1004,6 +1004,10 @@ class TextEffectLayer:
 		shown.setZValue(0.2)
 		shown.setAcceptedMouseButtons(Qt.MouseButton.NoButton)
 		self.children.append(shown)
+
+	def _unit(self, path: QPainterPath) -> float:
+		"""The size every share is of: a text's height; a shape (`shapeeffect.py`) names its own, its thickness."""
+		return getattr(self.item, 'effectUnit', None) or path.boundingRect().height()
 
 	def silhouette(self, path: QPainterPath) -> QPainterPath:
 		"""The outline the reader sees. `corner` fattens the glyphs with a wide pen at paint time, so `path()` is the
@@ -2271,7 +2275,7 @@ class TextEffectLayer:
 			return
 		softer = abs(key[3] - built[3]) >= SOFTEN_STEP
 		if effect.style == 'shadow' and not softer:
-			h = item.path().boundingRect().height()
+			h = self._unit(item.path())
 			offset, (was, scale) = self._offset(light, h), self._shadowAt
 			if math.hypot(offset.x() - was.x(), offset.y() - was.y()) * scale >= SHADOW_STEP_PX:
 				self.rebuild()   # far enough to see: a big number every few minutes, a caption hardly ever

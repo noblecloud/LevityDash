@@ -61,6 +61,7 @@ from LevityDash.lib.ui.glow import GlowMixin, paintGlow
 from LevityDash.lib.ui import shadows
 from LevityDash.lib.ui.progressiveblur import ProgressiveBlur, ProgressiveBlurEffect
 from LevityDash.lib.ui.text_effect import parse as parseTextEffect
+from LevityDash.lib.ui import text_effect
 from LevityDash.lib.ui.frontends.PySide import UILogger
 from LevityDash.lib.ui.frontends.PySide.Modules.Displays import Surface, GraphItem
 from LevityDash.lib.ui.frontends.PySide.Modules.Displays import Text
@@ -2056,6 +2057,26 @@ class Plot(GlowMixin, QGraphicsPixmapItem, Stateful):
 			pix = _get_shadow_renderer_scene().bakeEffects(pix, *self.effects.values())
 		self._setPixmap(pix)
 		self.data.pendingUpdate = None
+		self._applyFillEffect()
+
+	_fillEffectRequest = None
+	_fillEffect = None
+
+	def _applyFillEffect(self) -> None:
+		"""Dress the fill in its `effect` (the text effects, `shapeeffect.py`): one picture of the area under the line, a child of this plot,
+		made again only when the area changes. (GUI thread.)"""
+		request = self._fillEffectRequest
+		if request is None:
+			if self._fillEffect is not None:
+				self._fillEffect.dispose()
+				self._fillEffect = None
+			return
+		from LevityDash.lib.ui.frontends.PySide.shapeeffect import ShapeEffect
+		if self._fillEffect is None:
+			self._fillEffect = ShapeEffect(self, z=-0.5)
+			self._fillEffect.setReveal(None)
+		effects, path, ink, unit = request
+		self._fillEffect.set(effects, path, ink, unit)
 
 	@cached_property
 	def painter(self) -> Worker:
@@ -2302,10 +2323,20 @@ class LinePlot(Plot):
 		if not isinstance(value, Mapping):
 			raise ValueError(f'fill needs true, an opacity or a mapping, not {value!r}')
 		base = value.get('base')
-		return {
+		spec = {
 			'opacity': clamp(float(value.get('opacity', 0.25)), 0.0, 1.0), 'base': None if base is None else float(base),
 			'fade': bool(value.get('fade', False)),
 		}
+		if (effect := value.get('effect')) is not None:
+			spec['effect'] = text_effect.parseAll(effect) or None
+		return spec
+
+	@fill.encode
+	def fill(self, value):
+		if not value or not value.get('effect'):
+			return value
+		encoded = [e.encode() for e in value['effect']]
+		return {**value, 'effect': encoded[0] if len(encoded) == 1 else encoded}
 
 	def valueAnchor(self) -> Optional[float]:
 		return None if not self._fillSpec else self._fillSpec.get('base')
@@ -2337,7 +2368,16 @@ class LinePlot(Plot):
 		extras = {}
 		if self._drawsLine:
 			extras['cast'] = self._lineCast()
-		if self._fillSpec and self.data.hasData and self._drawsLine:
+		self._fillEffectRequest = None
+		if self._fillSpec and self.data.hasData and self._drawsLine and self._fillSpec.get('effect'):
+			# dressed by a `ShapeEffect` over the picture (`_applyFillEffect`), not painted into it
+			filled = self._fillPath(path)
+			ink = QColor(self.pen().color())
+			if (gradient := self.pen().brush().gradient()) is not None and gradient.stops():
+				ink = QColor(gradient.stops()[len(gradient.stops()) // 2][1])
+			ink.setAlphaF(ink.alphaF() * self._fillSpec['opacity'] * self.cascadeAlpha())
+			self._fillEffectRequest = (text_effect.parseAll(self._fillSpec['effect']), filled, ink, max(filled.boundingRect().height() * 0.3, 8.0))
+		elif self._fillSpec and self.data.hasData and self._drawsLine:
 			extras['fill'] = self._fillPath(path)
 			extras['fillOpacity'] = self._fillSpec['opacity'] * self.cascadeAlpha()
 			extras['fillFade'] = self._fillSpec.get('fade', False)

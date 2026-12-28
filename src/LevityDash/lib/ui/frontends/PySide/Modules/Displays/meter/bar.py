@@ -30,7 +30,7 @@ from collections.abc import Mapping
 from math import ceil, floor, isfinite, log10
 from typing import Optional
 
-from PySide6.QtCore import QPointF, QRectF, Qt
+from PySide6.QtCore import QPointF, QRectF, Qt, QTimer
 from PySide6.QtGui import QBrush, QColor, QFont, QFontMetricsF, QLinearGradient, QPainter, QPainterPath, QPen, QPolygonF, QRadialGradient
 from PySide6.QtWidgets import QGraphicsItem
 
@@ -42,6 +42,7 @@ from LevityDash.lib.ui.frontends.PySide.utils import cacheItem
 from LevityDash.lib.ui.Geometry import DimensionType, parseWidth, size_px
 from LevityDash.lib.ui.fonts import defaultFont
 from LevityDash.lib.ui.glow import Glow, GlowMixin, paintGlow, resolveGlow
+from LevityDash.lib.ui import text_effect
 from LevityDash.lib.utils.various import NoValue
 from LevityDash.lib.valuesource import openValueSource
 from .elements import gaugeKeyName
@@ -128,8 +129,13 @@ class _SourceEnd:
 class BarCanvas(QGraphicsItem):
 	"""Paints a `Bar`. All the drawing is `Bar.paintBar`; this is the scene item that calls it."""
 
-	def __init__(self, bar: 'Bar'):
+	#: `all` paints the whole bar. With a fill `effect` the bar has two canvases, `under` (track, zones) and `over` (ticks, markers,
+	#: text), and the dressed fill (`ShapeEffect`) lies between them.
+	part = 'all'
+
+	def __init__(self, bar: 'Bar', part: str = 'all'):
 		super().__init__(bar)
+		self.part = part
 		self._bar = bar
 		self.setFlag(QGraphicsItem.GraphicsItemFlag.ItemHasNoContents, False)
 		self.setAcceptedMouseButtons(Qt.MouseButton.NoButton)
@@ -142,7 +148,7 @@ class BarCanvas(QGraphicsItem):
 	def paint(self, painter: QPainter, option, widget=None):
 		painter.setRenderHint(QPainter.RenderHint.Antialiasing)
 		try:
-			self._bar.paintBar(painter)
+			self._bar.paintBar(painter, self.part)
 		except Exception as e:  # noqa: BLE001 - a bar that cannot draw must not take the dashboard with it
 			log.warning(f'Bar {gaugeKeyName(self._bar)} not drawn: {e!r}')
 
@@ -247,6 +253,8 @@ class Bar(GlowMixin, Meter):
 				# not reproduced: the bar then repaints without the geometry notice rather than losing its item
 				log.debug('bar canvas: boundingRect override not found', exc_info=True)
 			canvas.update()
+			if self._overCanvas is not None:
+				self._overCanvas.update()
 
 	def releaseSources(self):
 		"""Stop and release every value source the markers and fill hold. Never raises."""
@@ -622,11 +630,12 @@ class Bar(GlowMixin, Meter):
 
 	def _configureFill(self, spec: Mapping) -> dict:
 		name = gaugeKeyName(self)
-		known = {'from', 'to', 'color', 'gradient', 'weight', 'cap', 'segments', 'gap', 'opacity', 'glow'}
+		known = {'from', 'to', 'color', 'gradient', 'weight', 'cap', 'segments', 'gap', 'opacity', 'glow', 'effect', 'grow'}
 		if unknown := set(spec) - known:
 			log.warning(f'Bar {name} fill ignored unknown keys {sorted(map(str, unknown))}')
 		fill = {'from': None, 'to': None, 'color': None, 'zone': False, 'gradient': None, 'weight': None, 'cap': None,
-				'segments': 0, 'gap': None, 'opacity': 1.0, 'glow': Glow.decode(spec.get('glow'))}
+				'segments': 0, 'gap': None, 'opacity': 1.0, 'glow': Glow.decode(spec.get('glow')),
+				'effect': text_effect.parseAll(spec.get('effect')) or None, 'grow': bool(spec.get('grow'))}
 		for end in ('from', 'to'):
 			raw = spec.get(end)
 			if raw is None:
@@ -1088,9 +1097,12 @@ class Bar(GlowMixin, Meter):
 		half = min(max(gapPx, 0.0), length * step * 0.8) / length / 2 if length else 0.0
 		return [(i * step + half, (i + 1) * step - half) for i in range(count)]
 
-	def paintBar(self, painter: QPainter):
+	def paintBar(self, painter: QPainter, part: str = 'all'):
+		if part != 'over':
+			self._effectRequest = None
 		layout = self._layout(painter)
 		if layout is None:
+			self._effectSchedule()
 			return
 		line: LineTrack = layout['line']
 		w = layout['weight']
@@ -1110,17 +1122,22 @@ class Bar(GlowMixin, Meter):
 				self._paintText(painter, layout)
 			finally:
 				painter.restore()
+				self._effectSchedule()
 			return
 		painter.save()
 		try:
-			self._paintBody(painter, layout, trackColor, segments, gap)
-			self._paintZones(painter, layout)
-			self._paintFill(painter, layout, segments, gap)
-			self._paintTicks(painter, layout)
-			self._paintMarkers(painter, layout)
-			self._paintText(painter, layout)
+			if part != 'over':
+				self._paintBody(painter, layout, trackColor, segments, gap)
+				self._paintZones(painter, layout)
+				self._paintFill(painter, layout, segments, gap)
+			if part != 'under':
+				self._paintTicks(painter, layout)
+				self._paintMarkers(painter, layout)
+				self._paintText(painter, layout)
 		finally:
 			painter.restore()
+			if part != 'over':
+				self._effectSchedule()
 
 	def _paintBody(self, painter: QPainter, layout: dict, color: QColor, segments: int, gap: float):
 		line: LineTrack = layout['line']
@@ -1278,6 +1295,12 @@ class Bar(GlowMixin, Meter):
 			path.lineTo(line.pointAt(t1))
 			return path
 
+		if fill.get('effect') and style == 'bar':
+			# Dressed by a `ShapeEffect` under the ticks and the text (`_effectApply`), not painted here: the whole fill is
+			# dressed once and the value only moves the reveal (`lib/ui/frontends/PySide/shapeeffect.py`).
+			self._effectRequest = self._effectGeometry(layout, fill, ta, tb, w, cap, span, segments, gap, brush, colorAt(tb))
+			painter.restore()
+			return
 		if segments:
 			for t0, t1 in self._segmentEdges(segments, gap, length):
 				mid = (t0 + t1) / 2
@@ -1295,6 +1318,112 @@ class Bar(GlowMixin, Meter):
 			else:
 				self._stroke(painter, span(ta, tb), color, w, cap, glow)
 		painter.restore()
+
+	# -- an effect on the fill (`fill: {effect: neon}`, `shapeeffect.py`) --
+
+	_effectRequest: Optional[tuple] = None
+	_shapeEffect = None
+	_overCanvas: Optional[BarCanvas] = None
+	_effectQueued = False
+
+	def _effectGeometry(self, layout: dict, fill: dict, ta: float, tb: float, w: float, cap, span, segments: int, gap: float, brush, color: QColor) -> tuple:
+		"""What the effect needs: the whole fill as one silhouette (the value at its largest), its colour and thickness, and
+		the part of it the value reveals. Nothing here depends on the value but the reveal."""
+		from LevityDash.lib.ui.frontends.PySide.shapeeffect import revealRegion, stroked
+		line: LineTrack = layout['line']
+		length = line.lengthPx or 1.0
+		reach = w * 0.8
+		if fill.get('grow') and not segments:
+			# made for the value as it is, in steps of 1%, so a cloud keeps its own top and the picture is remade when the level moves
+			top = round(tb * 100) / 100.0
+			if top <= ta + 1e-3:
+				return fill['effect'], QPainterPath(), QColor(color), w, None
+			ink = QColor(color)
+			ink.setAlphaF(ink.alphaF() * fill['opacity'])
+			return fill['effect'], stroked(span(ta, top), w, cap), ink, w, None
+		if segments:
+			edges = self._segmentEdges(segments, gap, length)
+			whole = QPainterPath()
+			for t0, t1 in edges:
+				whole.addPath(stroked(line.subPath(t0, t1), w, Qt.PenCapStyle.FlatCap))
+			shown = [t1 for t0, t1 in edges if ta <= (t0 + t1) / 2 <= tb]
+			upTo = line.subPath(0.0, max(shown)) if shown else QPainterPath()
+			start = None
+		else:
+			whole = stroked(span(ta, 1.0), w, cap)
+			# the reveal runs to the value itself: `span` pulls the end in by a round cap's radius, which on a fat bar is most of it
+			upTo = span(ta, tb)
+			if cap == Qt.PenCapStyle.RoundCap and tb < 1.0 - 1e-9:
+				from_ = line.pointAt(ta)
+				upTo = QPainterPath(from_)
+				upTo.lineTo(line.pointAt(tb))
+			# a look keeps its body inside the outline, so a full bar would stop short of the track's end: carry the far end on past it
+			if tb >= 1.0 - 1e-9 and not upTo.isEmpty():
+				end, before = line.pointAt(1.0), line.pointAt(max(0.0, 1.0 - 0.01))
+				d = end - before
+				n = (d.x() ** 2 + d.y() ** 2) ** 0.5
+				if n > 0:
+					tip = QPointF(end.x() + d.x() / n * w * 0.35, end.y() + d.y() / n * w * 0.35)
+					more = QPainterPath(end)
+					more.lineTo(tip)
+					whole.addPath(stroked(more, w, Qt.PenCapStyle.FlatCap))
+					upTo = QPainterPath(upTo)
+					upTo.lineTo(tip)
+			start = line.pointAt(ta) if cap == Qt.PenCapStyle.RoundCap else None
+		reveal = revealRegion(upTo, w, reach, start) if not upTo.isEmpty() else QPainterPath()
+		ink = QColor(color)
+		if brush is not None and brush.gradient() is not None:
+			ink = self._gradientInk(tb) or ink
+		ink.setAlphaF(ink.alphaF() * fill['opacity'])
+		return fill['effect'], whole, ink, w, reveal
+
+	def _gradientInk(self, t: float) -> Optional[QColor]:
+		"""The fill gradient's colour at `t`, in steps of 16 per channel so a creeping value does not remake the picture at every tick."""
+		held = getattr(self, '_gradientStops', None)
+		if held is None or held[2] is None:
+			return None
+		colors = held[2]
+		x = min(max(t, 0.0), 1.0) * (len(colors) - 1)
+		a, b = colors[int(x)], colors[min(int(x) + 1, len(colors) - 1)]
+		f = x - int(x)
+		mix = lambda u, v: min(255, round((u + (v - u) * f) / 16) * 16)   # noqa: E731
+		return QColor(mix(a.red(), b.red()), mix(a.green(), b.green()), mix(a.blue(), b.blue()), a.alpha())
+
+	def _effectSchedule(self) -> None:
+		"""After a paint: bring the dressed fill in line with what that paint worked out. Not in the paint itself, which must not touch the scene."""
+		if (self._effectRequest is None and self._shapeEffect is None) or self._effectQueued:
+			return
+		self._effectQueued = True
+		QTimer.singleShot(0, self._effectApply)
+
+	def _effectApply(self) -> None:
+		self._effectQueued = False
+		request = self._effectRequest
+		canvas = self._canvas
+		if request is None:
+			if self._shapeEffect is not None:
+				self._shapeEffect.dispose()
+				self._shapeEffect = None
+			if self._overCanvas is not None:
+				self._overCanvas.setParentItem(None)
+				if self._overCanvas.scene() is not None:
+					self._overCanvas.scene().removeItem(self._overCanvas)
+				self._overCanvas = None
+				if canvas is not None:
+					canvas.part = 'all'
+					canvas.update()
+			return
+		from LevityDash.lib.ui.frontends.PySide.shapeeffect import ShapeEffect
+		effects, whole, ink, unit, reveal = request
+		if self._overCanvas is None and canvas is not None:
+			canvas.part = 'under'
+			self._overCanvas = BarCanvas(self, 'over')
+			self._overCanvas.setZValue(1)
+			canvas.update()
+		if self._shapeEffect is None:
+			self._shapeEffect = ShapeEffect(self, z=0.5)
+		self._shapeEffect.set(effects, whole, ink, unit)
+		self._shapeEffect.setReveal(reveal)
 
 	def _displayFactor(self) -> float:
 		"""How many display units one unit of the data's float is: 100 for a percentage held as a fraction."""

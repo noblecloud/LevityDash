@@ -264,7 +264,8 @@ class Border(QGraphicsPathItem, Stateful, tag=...):
 		glassed = self._glassed()
 		filled = (fill is not None or glassed) and self.edges == LocationFlag.Edges
 		self.setPen(Qt.NoPen if filled and weight <= 0 else pen)
-		self.setBrush(fill.QColor if fill is not None and not glassed and self.edges == LocationFlag.Edges else Qt.NoBrush)
+		dressed = self._dressCard()
+		self.setBrush(fill.QColor if fill is not None and not glassed and not dressed and self.edges == LocationFlag.Edges else Qt.NoBrush)
 		# a fill sits behind what the parent holds; a line sits on top, as before
 		self.setFlag(self.GraphicsItemFlag.ItemStacksBehindParent, filled)
 		self._face = None
@@ -272,6 +273,26 @@ class Border(QGraphicsPathItem, Stateful, tag=...):
 
 	def _glassed(self) -> bool:
 		return getattr(self, '_glass', None) is not None and self.edges == LocationFlag.Edges
+
+	_shapeEffect = None
+
+	def _dressCard(self) -> bool:
+		"""Dress the card's fill in `effect` (the text effects, `frontends/PySide/shapeeffect.py`): a picture of the card's shape instead of a flat fill.
+		True when it does, so the plain fill is left off. Only a card with a fill, on all edges, and no glass."""
+		effect = getattr(self, '_effect', None)
+		fill = getattr(self, '_fill', None)
+		if not effect or fill is None or self._glassed() or self.edges != LocationFlag.Edges or self.path().isEmpty():
+			if self._shapeEffect is not None:
+				self._shapeEffect.dispose()
+				self._shapeEffect = None
+			return False
+		from LevityDash.lib.ui.frontends.PySide.shapeeffect import ShapeEffect
+		if self._shapeEffect is None:
+			self._shapeEffect = ShapeEffect(self)
+			self._shapeEffect.setReveal(None)
+		box = self.path().boundingRect()
+		self._shapeEffect.set(effect, QPainterPath(self.path()), fill.QColor, max(min(box.width(), box.height()) * 0.2, 8.0))
+		return True
 
 	def _raised(self) -> bool:
 		return getattr(self, '_raisedStyle', None) is not None and self.edges == LocationFlag.Edges and (getattr(self, '_fill', None) is not None or self._glassed())
@@ -1404,6 +1425,35 @@ class Border(QGraphicsPathItem, Stateful, tag=...):
 		except Exception:
 			log.error(f'{value!r} is not a valid border fill. Using no fill.')
 			return None
+
+	@StateProperty(default=None, allowNone=True, after=updatePen)
+	def effect(self) -> tuple | None:
+		"""A text effect on the card's fill: `shadow`, `bevel`, `cloud`, `moss`, `mercury`... (the `text-effect` list; a list stacks them). The card's
+		shape is dressed instead of filled flat. Needs a `fill`; a card with `glass` keeps its glass.
+
+		Example Config
+		--------------
+		```yaml
+		border: {enabled: true, radius: 14%, fill: '#3a7d44', weight: 0, effect: moss}
+		```
+		"""
+		return getattr(self, '_effect', None)
+
+	@effect.setter
+	def effect(self, value):
+		self._effect = value
+
+	@effect.decode
+	def effect(self, value):
+		from LevityDash.lib.ui import text_effect
+		return text_effect.parseAll(value) or None
+
+	@effect.encode
+	def effect(self, value):
+		if isinstance(value, tuple):
+			encoded = [e.encode() for e in value]
+			return encoded[0] if len(encoded) == 1 else encoded
+		return value
 
 	@StateProperty(default=None, allowNone=True, after=updatePen)
 	def glass(self) -> Glass | None:

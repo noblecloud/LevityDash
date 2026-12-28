@@ -28,6 +28,7 @@ SETTINGS = {
 	'reach':   (0.42, 0.1, 0.45, 'how far that light falls, a share of the height'),
 	'flicker': (0.0, 0.0, 1.0, 'how unevenly the tube burns'),
 	'ends':    (1.0, 0.0, 1.0, 'blacked-out electrode ends'),
+	'outline': (0.0, 0.0, 1.0, 'for a shape that is not a line (a card, an area): 1 runs the tube round its edge, 0 along its middle'),
 }
 
 #: The height in samples at which the centre line is found, whatever the size asked for, so that every size bends the same way.
@@ -537,12 +538,18 @@ def _wall(shape, lines, burn, px, reach):
 	return nd.map_coordinates(light, np.meshgrid(y, x, indexing='ij'), order=1, mode='nearest')
 
 
-def render(canvas, colour='', tube=0.042, glow=0.55, reach=0.42, flicker=0.0, ends=1.0):
+def render(canvas, colour='', tube=0.042, glow=0.55, reach=0.42, flicker=0.0, ends=1.0, outline=0.0):
 	px, shape, light = canvas.px, canvas.shape, canvas.light
 	radius = max(float(tube) * px, min(0.058 * px, 2.3))
 	reach = min(float(reach), 0.45)
 	# the line is bent for the plain tube, so that every size has the same letterforms
-	lines = _centre_lines(canvas.mask, px, radius)
+	mask = canvas.mask
+	if outline >= 0.5:
+		# the tube round the edge: the centre line of a thin ring just inside it
+		inside = mask > 0.5
+		ring = inside & ~nd.binary_erosion(inside, iterations=max(int(np.ceil(radius * 3.2)), 2))
+		mask = ring.astype(np.float32)
+	lines = _centre_lines(mask, px, radius)
 	# small signs get fatter glass to read across a room: 1.35 times at 110 px, 1.7 times at 40 px
 	radius *= float(np.interp(px, (40, 110, 180), (1.7, 1.35, 1.0)))
 	small = float(smoothstep(180, 60, px))

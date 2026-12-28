@@ -322,3 +322,40 @@ It draws a real label on a gradient ground (the dusky `milk-clock` ground by def
 `lava-ice: true` on a temperature's `valueLabel` turns the number to moving lava at 86°F and above and to clear ice at 34°F and below. Between the two the label keeps its own look, `text-effect` included. Set the limits with `lava-ice: {lava-from: 90°F, ice-until: 28°F}`; any temperature unit works.
 
 It needs the optional `wgpu` package (`poetry run pip install "wgpu==0.25.0"`). Without it the label simply keeps its own look. The pictures are drawn on a worker thread, 12 a second for lava and 20 while a drop falls (`LEVITY_LAVA_FPS=8,16` changes both, `LEVITY_LAVA_ICE=0` turns the effect off). Ice is still: it is drawn again only when the sky behind it changes. A new number takes a second or two to prepare the first time, and the old one stays up until then. Only whole degrees are drawn this way, and only digits at least 34 px tall.
+
+## On shapes: `effect`
+
+The same effects dress anything the board draws, not only letters. It is opt-in: a shape with no `effect` draws as it always did. The effect takes everything `text-effect` does (a style, a mapping, a list that stacks), and one code path serves both, so a look added for text works on shapes the same day.
+
+| Where | Write |
+|---|---|
+| A bar's fill | `fill: {color: '#ff8a5c', effect: cloud}` |
+| A gauge's fill | `fill: {weight: 16%, color: '#7ee8c8', effect: {style: neon}}` |
+| The area under a graph line | `plot: {type: plot, fill: {opacity: 0.9, base: 70, effect: moss}}` |
+| A card (a `border` with a `fill`) | `border: {enabled: true, radius: 14%, fill: '#3a7d44', weight: 0, effect: moss}` |
+| An icon | `text-effect: neon` on the `text` item that holds it (it always worked) |
+
+![Every effect on a gauge, a bar, a graph fill, an icon and a card](../../design-references/shape-effects/shape-effects.png)
+
+Sheet: [`shape-effects.levity`](https://github.com/noblecloud/LevityDash/blob/docs/docs/design-references/shape-effects/shape-effects.levity), written by `make.py` beside it.
+
+**Sizes.** On letters every share is of the text's height. On a shape it is of the shape's thickness: a bar's or an arc's weight, a graph area's height times 0.3, a card's shorter side times 0.2. So `depth: 0.07` on a 20 px bar is a 1.4 px shadow.
+
+**Colour.** The effect is made in the fill's colour. A `color: zone` or a gradient fill takes the colour at the value's end, in steps of 16 per channel, so a creeping value does not remake the picture at every tick. `opacity` on the fill scales the effect.
+
+### What works where
+
+| Effect | On a shape |
+|---|---|
+| `shadow`, `emboss`, `deboss`, `bevel`, `extrude`, `goo`, `readable` | Any outline, as they are. Subtle on a thin bar, as on thin letters. |
+| `cloud`, `water`, `moss`, `snow`, `wind`, `wool`, `mercury` | Any outline, as they are. `moss` and `mercury` have their own materials and ignore the colour's hue. A big flat area (a card) shows the material's whole pattern, which suits `moss`, `wool`, `snow` and `cloud`; `water` and `mercury` read best on a line-shaped fill. |
+| `neon` | A tube along the middle of the shape, which is right for a bar, an arc or an icon. For an area or a card write `{style: neon, outline: 1}`: the tube runs round the edge instead. |
+| `lava`, `ice` (the temperature look) | Not carried over: they are about a temperature reading, not a shape. |
+
+### Moving values
+
+A bar or an arc changes with its value, and a look takes seconds to make. So the picture is never made for the value. The whole fill (the track from its start to the end of the range) is dressed once, and the value only moves a clip that reveals it (square across the stroke at the value, with room at the sides for the glow and the shadow). A value that moves makes nothing new; a new picture is made only when the colour, the size or the light changes. While it is being made the plain shape shows, and a picture made for the old size is stretched to the new outline meanwhere, so a resize never shows the wrong size. A graph fill is dressed again when the graph's own picture is (the data changed), on the same worker as the letters' looks.
+
+A bar's fill with `grow: true` is the exception: the picture is made for the value as it is (in steps of 1%) instead of revealed, so the end of the fill keeps the look's own edge, a cloud's puffy top rather than a straight cut. It is remade when the level moves, so use it for a value that changes slowly (cloud cover, soil moisture), not for one that ticks. A picture made for the previous level is stretched to the new one meanwhile. `fill: {color: '#fff', weight: 84%, grow: true, effect: {style: cloud, puff: 1.5, detail: 0.15, softness: 0.9, shade: 1}}` on a cloud card's three bars is the shipped example; the weight is under the track's so the swell stays inside it.
+
+An effect on a fill with `segments` dresses the cells, revealed up to the last one the value reaches. A bar's ticks, markers and text are painted over the dressed fill. A card with `glass` keeps its glass and ignores `effect`.
