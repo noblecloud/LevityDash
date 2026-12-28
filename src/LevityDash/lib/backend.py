@@ -80,8 +80,9 @@ def _installMemLog(server) -> None:
 					pass
 			try:
 				from LevityDash.lib.plugins.ble import shared_scanner
-				from LevityDash.lib.plugins.ble import PLAIN_STATS
+				from LevityDash.lib.plugins.ble import PLAIN_STATS, POOL_STATS
 				out['ble_plain'] = dict(PLAIN_STATS)
+				out['ble_pool'] = dict(POOL_STATS)
 				out['ble_advertisements'] = shared_scanner.advertisements
 				out['ble_delivered'] = shared_scanner.delivered
 				out['ble_seen_devices'] = None if shared_scanner._scanner is None else shared_scanner.seenCount(shared_scanner._scanner)
