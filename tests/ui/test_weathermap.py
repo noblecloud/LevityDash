@@ -732,3 +732,14 @@ def test_the_map_zooms_in_when_rain_is_near_and_out_when_it_is_far():
 	gone, judge = _nearFake(250, near=True)
 	judge(gone)
 	assert not gone._near and gone.reloaded == 1  # 240 km: out
+
+
+def test_tiles_of_frames_that_left_the_loop_are_freed_when_the_list_changes():
+	from types import SimpleNamespace
+	from LevityDash.lib.ui.frontends.PySide.Modules.Displays.weathermap import item as weathermap_item
+	cls = next(c for c in vars(weathermap_item).values() if isinstance(c, type) and hasattr(c, '_dropGoneFrames'))
+	here = SimpleNamespace(_frames=[SimpleNamespace(time=200), SimpleNamespace(time=300)],
+	                       _radar={('radar', 100, 1, 1, 1): 'a', ('radar', 200, 1, 1, 1): 'b'},
+	                       _radarImages={(('radar', 100, 1, 1, 1), 'x'): 'a', (('radar', 300, 1, 1, 1), 'x'): 'c'})
+	cls._dropGoneFrames(here)
+	assert list(here._radar) == [('radar', 200, 1, 1, 1)] and list(here._radarImages) == [(('radar', 300, 1, 1, 1), 'x')]

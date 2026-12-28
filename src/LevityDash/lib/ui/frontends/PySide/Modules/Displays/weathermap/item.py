@@ -455,6 +455,7 @@ class WeatherMap(Panel, tag='map'):
 			self._askTweens()
 		elif kind == 'index':
 			self._frames = result
+			self._dropGoneFrames()
 			self._framesAt = time.monotonic()
 			self._shown = len(self._frames) - 1
 			self._judge()
@@ -466,6 +467,15 @@ class WeatherMap(Panel, tag='map'):
 			self._fieldAt = time.monotonic()
 			self._fieldImage = None
 		self.update()
+
+	def _dropGoneFrames(self) -> None:
+		"""Radar tiles and their coloured pictures of frames that have left the loop are never drawn again: free them now, not when the
+		tile limit pushes them out (a 10 minute loop on a busy view held up to 640 of each, ~170 MB of pictures and as much of floats)."""
+		times = {frame.time for frame in self._frames}
+		for key in [k for k in self._radar if k[1] not in times]:
+			del self._radar[key]
+		for key in [k for k in self._radarImages if k[0][1] not in times]:
+			del self._radarImages[key]
 
 	def _tick(self):
 		"""Twice a minute: ask again for what is old or failed."""
