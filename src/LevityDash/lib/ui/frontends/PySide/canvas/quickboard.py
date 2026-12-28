@@ -91,6 +91,12 @@ _SKIP_COVERED = os.environ.get('LEVITY_QUICK_SKIP_COVERED', '1').lower() not in 
 #: has not been for `LEVITY_QUICK_PAUSE_AFTER` seconds (default 5), and resumes (one full sync) as soon as it is exposed again.
 _PAUSE_HIDDEN = os.environ.get('LEVITY_QUICK_PAUSE_HIDDEN', '1').lower() not in ('0', 'false', 'no')
 _PAUSE_AFTER = float(os.environ.get('LEVITY_QUICK_PAUSE_AFTER') or 5)
+#: The layer's 100 ms safety-net timer (`glassquick.py`) calls `sync` ten times a second whatever happened; a sync that finds nothing to do still costs
+#: the layers' rows, the card signature and the model update (lev: 12 syncs a second, 14 ms each in the map window). With this on the timer
+#: skips the sync when nothing is dirty and no card or spin changed, but never for longer than `LEVITY_QUICK_TICK_MAX` seconds (default 0.25).
+#: `LEVITY_QUICK_TICK_SKIP=0` restores the plain timer.
+_TICK_SKIP = os.environ.get('LEVITY_QUICK_TICK_SKIP', '1').lower() not in ('0', 'false', 'no')
+_TICK_MAX = float(os.environ.get('LEVITY_QUICK_TICK_MAX') or 0.25)
 _WHY = bool(os.environ.get('LEVITY_QUICK_WHY'))
 
 
@@ -471,6 +477,13 @@ class QuickBoard(QuickGlassLayer):
 		self.root.thermalShown.connect(self.thermal.shown)
 		self.root.setProperty('curveText', os.environ.get('LEVITY_QUICK_BOARD_SHAPE', 'geometry') == 'curve')
 		view.scene().changed.connect(self.sceneChanged)
+		if _TICK_SKIP:
+			try:
+				self.timer.timeout.disconnect(self.sync)
+			except (RuntimeError, TypeError):
+				pass
+			else:
+				self.timer.timeout.connect(self._tick)
 		self._frames = 0
 		self._startLog()
 		# the QMainWindow must stay hidden (it only owns layout and items): a lev capture showed it on screen, painted without
@@ -2305,7 +2318,42 @@ class QuickBoard(QuickGlassLayer):
 		hidden = {e.name for e in self._effects.values() if self.thermal.hides(e.target)}
 		return [f for f in out if f['id'] not in hidden]   # lava and ice stand there instead
 
+	_tickKey = None
+	_lastSyncAt = 0.0
+
+	def _quiet(self) -> bool:
+		"""True when a sync now would find nothing to do: no tile, face or layer is marked, no slide runs, the cards and the turning layers
+		stand as at the last sync, and it was less than `_TICK_MAX` ago."""
+		now = time.monotonic()
+		if now - self._lastSyncAt >= _TICK_MAX or self._lastKey is None:
+			return False
+		if self._allDirty or self._dirtyTiles or self._dirtyRects or self._slide is not None or self.__dict__.get('_pending'):
+			return False
+		if any(getattr(e, 'dirty', False) for e in self._effects.values()) or any(e['dirty'] for e in self._layers.values()):
+			return False
+		try:
+			spins = tuple(bool(getattr(e['item'], 'quickSpin', lambda: None)()) for e in self._layers.values()) if self.spins else ()
+			key = (self._cardSignature(), spins)
+		except Exception:   # noqa: BLE001 - when in doubt, sync
+			return False
+		if key != self._tickKey:
+			self._tickKey = key
+			return False
+		return True
+
+	def _tick(self) -> None:
+		"""The safety-net timer: a sync, unless `_quiet` says there is nothing to find."""
+		if not self.paused and self._quiet():
+			self.totals['ticks_skipped'] = self.totals.get('ticks_skipped', 0) + 1
+			if _stats_log.ON:
+				_stats_log.note('tick', 'skipped')
+			return
+		if _stats_log.ON:
+			_stats_log.note('tick', 'synced')
+		self.sync()
+
 	def sync(self) -> None:
+		self._lastSyncAt = time.monotonic()
 		if self.paused:
 			self.totals['paused_syncs'] = self.totals.get('paused_syncs', 0) + 1
 			return
