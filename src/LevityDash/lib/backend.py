@@ -48,11 +48,14 @@ _MEMLOG: list = []
 
 
 def _installMemLog(server) -> None:
-	"""`LEVITY_MEMLOG=/path/file.jsonl`: the same memory log as the frontend's (`<root>-<pid>.jsonl`, a cheap line a minute and a deep one every
+	"""`LEVITY_BACKEND_MEMLOG=/path/file.jsonl` (backend only; the frontends ignore it): the same memory log as the frontend's (`<root>-<pid>.jsonl`, a cheap line a minute and a deep one every
 	`LEVITY_MEMLOG_DEEP` s), plus what only the backend holds: entries of each plugin's log, its realtime values, the history queue and the clients.
 	Loaded by path: the frontend package is not imported here. Off unless the variable is set."""
-	if not os.environ.get('LEVITY_MEMLOG'):
+	path = os.environ.get('LEVITY_BACKEND_MEMLOG')
+	if not path:
 		return
+	os.environ.setdefault('LEVITY_MEMLOG_WHO', '_NSInlineData')   # the type that grew in run 9: who holds the newest two
+	os.environ['LEVITY_MEMLOG'] = path   # memlog reads this name; set here so no other process sees it
 	from LevityDash.lib.log import LevityPluginLog
 	from LevityDash.lib.utils import LevityDashboard
 	try:
@@ -77,6 +80,8 @@ def _installMemLog(server) -> None:
 					pass
 			try:
 				from LevityDash.lib.plugins.ble import shared_scanner
+				out['ble_advertisements'] = shared_scanner.advertisements
+				out['ble_delivered'] = shared_scanner.delivered
 				out['ble_seen_devices'] = None if shared_scanner._scanner is None else shared_scanner.seenCount(shared_scanner._scanner)
 			except Exception:   # noqa: BLE001
 				pass

@@ -73,6 +73,9 @@ class SharedScanner:
 		self._lock = Lock()
 		self._starting = False
 		self._pruneTask: Optional[asyncio.Task] = None
+		#: Advertisements bleak handed to `dispatch` since start, and how many a subscriber took (the backend log reads both).
+		self.advertisements = 0
+		self.delivered = 0
 
 	@property
 	def running(self) -> bool:
@@ -104,6 +107,7 @@ class SharedScanner:
 		radio (live BLE cannot run headless on macOS - the process SIGABRTs
 		without ``NSBluetoothAlwaysUsageDescription``).
 		"""
+		self.advertisements += 1
 		delivered = 0
 		# Snapshot: a callback may unsubscribe (a device stopping mid-scan).
 		for owner, (predicate, callback) in list(self._subscribers.items()):
@@ -119,6 +123,7 @@ class SharedScanner:
 			except Exception as e:
 				log.error(f'{owner}: advertisement handler raised: {e}')
 				log.exception(e)
+		self.delivered += delivered
 		return delivered
 
 	async def start(self, **kwargs) -> None:
@@ -155,12 +160,12 @@ class SharedScanner:
 
 	@staticmethod
 	def forgetSeen(scanner) -> int:
-		"""Empty bleak's table of every device and advertisement it has seen.
+		"""Empty bleak's table of the newest advertisement of every device it has heard.
 
-		bleak keeps the newest advertisement of every device the radio ever heard, including the platform's own objects
-		(on macOS the CoreBluetooth dictionary and its NSData), and never lets one go. Phones and trackers change their
-		random address every few minutes, so in a busy place the table grew without end (a backend gained ~65 MB an hour).
-		Nothing here reads it: advertisements reach `dispatch` through the detection callback, with the device in hand."""
+		bleak never drops an entry, and on macOS each holds the platform's own advertisement objects. A device that changes its
+		random address leaves a stale entry behind, so the table can only grow. Nothing here reads it (advertisements reach
+		`dispatch` through the detection callback, with the device in hand), so this is housekeeping, not a proven fix for any
+		growth: the table is as big as the number of addresses heard, not of advertisements."""
 		table = getattr(getattr(scanner, '_backend', None), 'seen_devices', None)
 		if not table:
 			return 0
