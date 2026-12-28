@@ -1344,6 +1344,18 @@ class Bar(GlowMixin, Meter):
 		else:
 			whole = stroked(span(ta, 1.0), w, cap)
 			upTo = span(ta, tb)
+			# a look keeps its body inside the outline, so a full bar would stop short of the track's end: carry the far end on past it
+			if tb >= 1.0 - 1e-9 and not upTo.isEmpty():
+				end, before = line.pointAt(1.0), line.pointAt(max(0.0, 1.0 - 0.01))
+				d = end - before
+				n = (d.x() ** 2 + d.y() ** 2) ** 0.5
+				if n > 0:
+					tip = QPointF(end.x() + d.x() / n * w * 0.35, end.y() + d.y() / n * w * 0.35)
+					more = QPainterPath(end)
+					more.lineTo(tip)
+					whole.addPath(stroked(more, w, Qt.PenCapStyle.FlatCap))
+					upTo = QPainterPath(upTo)
+					upTo.lineTo(tip)
 			start = line.pointAt(ta) if cap == Qt.PenCapStyle.RoundCap else None
 		reveal = revealRegion(upTo, w, reach, start) if not upTo.isEmpty() else QPainterPath()
 		ink = QColor(color)
