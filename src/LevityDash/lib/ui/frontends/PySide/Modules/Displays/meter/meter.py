@@ -636,10 +636,11 @@ class Meter(Display):
 		if (having := getattr(self, '_rangeValue', None)) is not None:
 			if getattr(having, 'authored', False):
 				having.adoptValueClass(value)
-			else:
+			elif getattr(self, '_rangeBuiltFor', None) is not value:
 				# Built before the data's class was known, so its limits came from the generic unit: a battery bar
 				# defaulted to 0 to 100 and a 0.99 charge filled one percent of the track. Rebuild it from the
-				# class that has now arrived.
+				# class that has now arrived. Not again for the same class: `updateSlot` sets it on every update, and
+				# every update then made a new range (and its state, ActionPool and DeepChainMap) that the next read kept.
 				self._rangeValue = None
 
 		if value is self._valueClass:
@@ -684,6 +685,7 @@ class Meter(Display):
 		if (value := getattr(self, '_rangeValue', None)) is None:
 			value = GaugeRange(self)
 			self._rangeValue = value
+			self._rangeBuiltFor = self._valueClass
 		return value
 
 	@_range.setter

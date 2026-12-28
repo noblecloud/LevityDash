@@ -240,6 +240,23 @@ def test_a_bar_with_no_range_takes_the_arriving_class_limits(dashboard):
 	sandbox.scene().removeItem(sandbox)
 
 
+def test_a_value_of_the_same_class_does_not_build_the_range_again(dashboard):
+	"""`updateSlot` sets the class on every update: each one used to drop the range and make another (a range, its
+	state, an ActionPool and a DeepChainMap) for the next read, +434 of each in an hour on a battery bar."""
+	from unitcorn.others import BatteryPercentage
+
+	sandbox, panel, bar = _bar(dashboard, {'fill': {'color': '#ff0000'}, 'value-label': {'visible': False}})
+	bar._rangeValue = None
+	bar._valueClass = float
+	bar.value = BatteryPercentage(0.5)
+	first = bar._range
+	for i in range(5):
+		bar.value = BatteryPercentage(0.5 + i / 20)
+		bar.valueClass = BatteryPercentage
+		assert bar._range is first
+	sandbox.scene().removeItem(sandbox)
+
+
 def test_a_bare_range_is_read_in_the_unit_of_the_value_class_that_arrives(dashboard):
 	"""`max: 100` on a 0-1 percentage (a battery) is 100%, not 100 whole units.
 
