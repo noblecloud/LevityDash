@@ -41,3 +41,17 @@ def test_orbit_sets_that_stopped_leave_the_list_when_a_new_one_is_made():
 	texteffect.ORBIT_SETS[:] = [old]
 	texteffect.ORBIT_SETS[:] = [m for m in texteffect.ORBIT_SETS if m is not None and not m.stop.is_set()]
 	assert texteffect.ORBIT_SETS == []
+
+
+def test_the_deep_walk_gives_the_board_a_turn_between_slices(monkeypatch):
+	monkeypatch.setattr(memlog, 'CHUNK', 2000)
+	steps = memlog.deepSteps(None)
+	yields = 0
+	while True:
+		try:
+			next(steps)
+			yields += 1
+		except StopIteration as done:
+			line = done.value
+			break
+	assert yields > 3 and line['objects'] > 2000 and 'deep_busy_ms' in line

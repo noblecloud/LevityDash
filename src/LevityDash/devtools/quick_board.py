@@ -730,6 +730,18 @@ def bench(args, app, window, dashboard, w, h) -> int:
 		from LevityDash.lib.ui.frontends.PySide import memlog
 		print('ORBIT sizes (MB per set, numpy+QImage+QPixmap)', [memlog.deepBytes(m) / 1048576 for m in texteffect.ORBIT_SETS if m is not None], flush=True)
 		pump(app, 3.0)
+	if os.environ.get('LEVITY_BENCH_MENUS'):   # how many QMenus and QActions the board holds, and which items own the menus
+		from collections import Counter
+		from PySide6.QtGui import QAction
+		from PySide6.QtWidgets import QApplication as _QA, QMenu
+		menus = [w for w in _QA.allWidgets() if isinstance(w, QMenu)]
+		owners = Counter(f'{type(m).__name__}:{type(m.parent()).__name__}:{m.title()[:14]}' for m in menus)
+		items = next((m for m in menus if type(m).__name__ == 'InsertMenu' and m.title() == 'Items'), None)
+		if items is not None:
+			before = len(items.actions())
+			items.aboutToShow.emit()
+			print('ITEMS menu opened: actions', before, '->', len(items.actions()), 'first', [a.text() for a in items.actions()[:5]], flush=True)
+		print('MENUS', len(menus), 'actions', len({a for m in menus for a in m.actions()}), dict(owners.most_common(14)), flush=True)
 	if board is not None:
 		board.totals.update({k: 0 for k in board.totals})
 	report = {'startup': STARTUP, 'mode': args.mode, 'qt_platform': os.environ.get('QT_QPA_PLATFORM', ''), 'rhi_backend_env': os.environ.get('QSG_RHI_BACKEND', '(unset)')}
