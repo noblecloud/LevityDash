@@ -2,6 +2,8 @@
 
     LEVITY_SAMPLE=/tmp/levity-sample LEVITY_SAMPLE_SECONDS=60 LEVITY_SAMPLE_DELAY=45 LevityDash
 
+Only the primary window samples; `LEVITY_SAMPLE_CHILDREN=1` makes child windows (`--new-instance`, the map) sample too, into `<path>-<window id>`.
+
 `LEVITY_SAMPLE_WINDOWS=N` samples N consecutive windows of `LEVITY_SAMPLE_SECONDS`, written to `<path>-1.txt` ... `-N.txt`, each with its local start time.
 
 After `LEVITY_SAMPLE_DELAY` seconds (default 45, so the dashboard's load is not counted), for the given time, a thread looks at every Python thread's stack about every 10 ms and counts them, then writes
@@ -113,10 +115,31 @@ class Sampler(threading.Thread):
 			pass
 
 
+def pathFor(path: str, child: bool, windowId: str | None, children: bool) -> str | None:
+	"""Where this process writes its samples: `path` for the primary window; None for a child window (`--new-instance`, such as the
+	map) unless `LEVITY_SAMPLE_CHILDREN` is on, then `<dir>/<name>-<window id>` (lev-map-1.txt). Without this a child inherits
+	`LEVITY_SAMPLE` and writes the same files at the same time as the primary."""
+	if not child:
+		return path
+	if not children:
+		return None
+	parent = Path(path)
+	return str(parent.with_name(f'{parent.name}-{windowId or "child"}'))
+
+
 def install():
-	"""Start a `Sampler` when `LEVITY_SAMPLE` names an output path; returns it or None."""
+	"""Start a `Sampler` when `LEVITY_SAMPLE` names an output path; returns it or None. Only the primary window by default."""
 	path = os.environ.get('LEVITY_SAMPLE', '').strip()
 	if not path:
+		return None
+	try:
+		from LevityDash.lib.ui.frontends.PySide import isNewInstance
+		from LevityDash.lib.ui.frontends.PySide.control import socketId
+		child, windowId = isNewInstance(), socketId()
+	except Exception:  # noqa: BLE001 - arguments not readable: treat as the primary window
+		child, windowId = False, None
+	path = pathFor(path, child, windowId or (f'w{os.getpid()}' if child else None), os.environ.get('LEVITY_SAMPLE_CHILDREN', '').strip().lower() in ('1', 'true', 'yes', 'on'))
+	if path is None:
 		return None
 	try:
 		seconds = float(os.environ.get('LEVITY_SAMPLE_SECONDS', '60'))
