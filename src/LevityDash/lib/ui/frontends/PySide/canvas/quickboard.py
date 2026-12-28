@@ -1625,6 +1625,34 @@ class QuickBoard(QuickGlassLayer):
 
 	# -- live layers: displays that change on their own (the radar loop) --
 
+	def _traceBigUpdates(self, scene) -> None:
+		"""Diagnostic (only with the sync log): say who calls `update()` on an item that covers most of the window. A call
+		made from Python is named by its three nearest callers; a repaint that Qt asks for itself (visibility, opacity,
+		effects, geometry) never shows up here, which is an answer too."""
+		try:
+			area = scene.sceneRect().width() * scene.sceneRect().height()
+			for item in scene.items():
+				if getattr(item, '_quickBigTrace', False) or getattr(item, 'quickLayer', False):
+					continue
+				box = item.sceneBoundingRect()
+				if box.width() * box.height() < 0.6 * area:
+					continue
+				item._quickBigTrace = True
+				original = item.update
+
+				def traced(*args, _original=original, _item=item):
+					try:
+						frames = traceback.extract_stack(limit=5)[:-1]
+						where = ' < '.join(f'{os.path.basename(f.filename)}:{f.lineno}:{f.name}' for f in reversed(frames[-3:]))
+						_stats_log.note('big-update-caller', f'{type(_item).__name__}:{getattr(_item, "name", None)} {where}')
+					except Exception:
+						pass
+					return _original(*args)
+				item.update = traced
+				_stats_log.note('big-update-caller', f'(watching {type(item).__name__}:{getattr(item, "name", None)})')
+		except Exception:
+			pass
+
 	def scanLayers(self) -> None:
 		"""Adopt the items that say `quickLayer`: they stop painting into tiles and faces, are painted alone into a picture when they
 		ask for an update, and Quick moves that picture with the card. Their own `update()` is what marks a change, so a card
@@ -1635,6 +1663,8 @@ class QuickBoard(QuickGlassLayer):
 		self._layerScan = now
 		scene = self.view.scene()
 		live = {}
+		if _stats_log.ON:
+			self._traceBigUpdates(scene)
 		for item in scene.items():
 			if not getattr(item, 'quickLayer', False):
 				continue
