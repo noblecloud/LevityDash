@@ -2,7 +2,7 @@
 
 Every `LEVITY_MEMLOG_EVERY` seconds (default 60) one JSON line of cheap counters: resident size, the C allocator (glibc's arena, or macOS's
 malloc zones: bytes in use against bytes held), Python's own blocks and 1 MiB arenas, the Quick board's tiles / card faces / sprite
-atlases and the scene's item count. Every `LEVITY_MEMLOG_DEEP` seconds (default 600, 0 = never) a deeper line is added: every live
+atlases and the scene's item count. Every `LEVITY_MEMLOG_DEEP` seconds (default 0 = never: the walk only runs when asked for) a deeper line is added: every live
 Python object by type with the types that grew most since the first line, every QImage and QPixmap (count and bytes), numpy bytes,
 QObjects under the application, QPainterPaths and text layouts held from Python. The deep walk takes the GUI thread for a fraction
 of a second on a big process (its own `deep_ms` says how long), so it is rare."""
@@ -343,6 +343,15 @@ def _holders(objects, name: str, samples: int = 2, depth: int = 3) -> dict:
 	return {'count': len(found), 'holders': chains}
 
 
+def deepInterval() -> float:
+	"""Seconds between deep walks: `LEVITY_MEMLOG_DEEP`, and 0 (never) when it is unset or not a number. The walk holds every live object and
+	costs seconds; it runs only when someone asks for it (run 15's backend died in it with the variable unset, when it defaulted to 600)."""
+	try:
+		return max(0.0, float(os.environ.get('LEVITY_MEMLOG_DEEP') or 0))
+	except ValueError:
+		return 0.0
+
+
 def liveObjects() -> list:
 	"""`gc.get_objects()` without pyobjc's NSAutoreleasePool objects. A pool belongs to the thread that made it and must be popped there; a walk
 	that keeps the list across event-loop turns could be the last holder when the owning thread lets go, and would pop it on the GUI thread
@@ -429,7 +438,7 @@ def install(window, board=None, extra=None):
 	path = f'{root}-{os.getpid()}{ext or ".jsonl"}'   # one file per process: the map window is a second frontend
 	from PySide6.QtCore import QTimer
 	every = float(os.environ.get('LEVITY_MEMLOG_EVERY', '60'))
-	deepEvery = float(os.environ.get('LEVITY_MEMLOG_DEEP', '600'))
+	deepEvery = deepInterval()
 	timer = QTimer(window)
 	timer.setInterval(int(every * 1000))
 	last = [time.monotonic() - deepEvery + 120]   # the first deep line comes after two minutes, when the dashboard is built: it is the baseline for 'grew'

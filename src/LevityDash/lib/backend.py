@@ -48,8 +48,8 @@ _MEMLOG: list = []
 
 
 def _installMemLog(server) -> None:
-	"""`LEVITY_BACKEND_MEMLOG=/path/file.jsonl` (backend only; the frontends ignore it): the same memory log as the frontend's (`<root>-<pid>.jsonl`, a cheap line a minute and a deep one every
-	`LEVITY_MEMLOG_DEEP` s), plus what only the backend holds: entries of each plugin's log, its realtime values, the history queue and the clients.
+	"""`LEVITY_BACKEND_MEMLOG=/path/file.jsonl` (backend only; the frontends ignore it): the same memory log as the frontend's (`<root>-<pid>.jsonl`, a cheap line a minute, and a deep one every
+	`LEVITY_MEMLOG_DEEP` s, only if that is set), plus what only the backend holds: entries of each plugin's log, its realtime values, the history queue and the clients.
 	Loaded by path: the frontend package is not imported here. Off unless the variable is set."""
 	path = os.environ.get('LEVITY_BACKEND_MEMLOG')
 	if not path:

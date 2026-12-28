@@ -79,3 +79,17 @@ def test_the_walk_keeps_no_autorelease_pool_object():
 	assert any(o is pool for o in gc.get_objects())
 	assert not any(o is pool for o in memlog.liveObjects())
 	assert any(type(o).__name__ == 'dict' for o in memlog.liveObjects())
+
+
+def test_the_deep_walk_runs_only_when_asked_for(monkeypatch):
+	from LevityDash.lib.ui.frontends.PySide import memlog
+	monkeypatch.delenv('LEVITY_MEMLOG_DEEP', raising=False)
+	assert memlog.deepInterval() == 0.0          # unset: never
+	monkeypatch.setenv('LEVITY_MEMLOG_DEEP', '')
+	assert memlog.deepInterval() == 0.0
+	monkeypatch.setenv('LEVITY_MEMLOG_DEEP', '300')
+	assert memlog.deepInterval() == 300.0
+	monkeypatch.setenv('LEVITY_MEMLOG_DEEP', 'soon')
+	assert memlog.deepInterval() == 0.0
+	monkeypatch.setenv('LEVITY_MEMLOG_DEEP', '-5')
+	assert memlog.deepInterval() == 0.0
