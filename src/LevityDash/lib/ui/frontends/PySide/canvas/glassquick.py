@@ -17,7 +17,7 @@ import sys
 import time
 from pathlib import Path
 
-from PySide6.QtCore import QAbstractListModel, QByteArray, QEvent, QModelIndex, QObject, QPoint, QPointF, QRectF, Qt, QTimer, QUrl
+from PySide6.QtCore import QAbstractListModel, QByteArray, QEvent, QModelIndex, QObject, QPoint, QPointF, QRect, QRectF, Qt, QTimer, QUrl
 from PySide6.QtGui import QColor, QImage, QPainter
 from PySide6.QtQuick import QQuickImageProvider, QQuickView
 
@@ -166,26 +166,30 @@ def captureTooBig(effect) -> bool:
 
 
 def clippedCapture(effect):
-	"""The picture a card gets when `captureTooBig`: the card's own rectangle and 128 px around it (shadows, glows) drawn with `drawSource`
-	into an image of that size, so whatever is silly about one item's bounds is cut off and the rest of the card shows. Returns
-	(image, corner) with `corner` the image's top left in view pixels, or None. Only inside `draw`."""
+	"""The picture a card gets when `captureTooBig`: the card's own rectangle and 128 px around it, taken from `drawSource`, so whatever is
+	silly about one item's bounds is cut off and the rest of the card shows. Returns (image, corner) with `corner` the image's top left in
+	view pixels, or None. Only inside `draw`. `drawSource` draws in view pixels whatever the painter's transform (a translate on our painter
+	is ignored), so the image runs from the view's origin to the far corner of the region, at most the window and 512 px more, and the
+	region is cut out of it."""
 	try:
 		view = effect.layer.view
 		ratio = max(1.0, view.devicePixelRatioF())
+		vp = view.viewport().rect()
 		own = view.mapFromScene(effect.target.mapToScene(effect.target.boundingRect())).boundingRect().adjusted(-128, -128, 128, 128)
-		own = own.intersected(view.viewport().rect().adjusted(-512, -512, 512, 512))
-		if own.isEmpty():
+		region = own.intersected(QRect(0, 0, vp.width() + 512, vp.height() + 512))
+		if region.isEmpty():
 			return None
-		image = QImage(max(1, round(own.width() * ratio)), max(1, round(own.height() * ratio)), QImage.Format.Format_ARGB32_Premultiplied)
+		image = QImage(max(1, round((region.right() + 1) * ratio)), max(1, round((region.bottom() + 1) * ratio)), QImage.Format.Format_ARGB32_Premultiplied)
+		image.setDevicePixelRatio(ratio)   # as the viewport's own device: drawing in view pixels lands on ratio x as many image pixels
 		image.fill(0)
 		painter = QPainter(image)
 		try:
-			painter.scale(ratio, ratio)
-			painter.translate(-own.x(), -own.y())
 			effect.drawSource(painter)
 		finally:
 			painter.end()
-		return image, own.topLeft()
+		cut = image.copy(round(region.x() * ratio), round(region.y() * ratio), round(region.width() * ratio), round(region.height() * ratio))
+		cut.setDevicePixelRatio(1.0)
+		return cut, region.topLeft()
 	except RuntimeError:
 		return None
 
