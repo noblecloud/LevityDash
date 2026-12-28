@@ -266,3 +266,20 @@ def test_cloud_atmosphere_rides_on_the_wind_angle_and_is_absent_at_the_default()
 	assert data[0] == plain[0] and data[2] == plain[2] and data[3] == plain[3] and data[1][:2] == plain[1][:2] and data[1][3] == plain[1][3]
 	source.o['cloud-atmosphere'] = 5.0
 	assert atmosphere.unpackWind(source._skyData(640, 400, 2)[1][2])[1] == 1.0
+
+def test_cloud_fluid_is_off_by_default_and_rides_on_units_of_four_in_the_wind_speed(monkeypatch):
+	"""`cloud-fluid`: strength x 10 whole units of 4 added to data2.w (the wind speed, at most 3); data2.z stays the wind angle. Side view and sky frames only."""
+	monkeypatch.delenv('LEVITY_CLOUD_FLUID', raising=False)
+	side = _sideSource(monkeypatch)
+	assert side.o['cloud-fluid'] == 0.0
+	plain = side._skyData(864, 540, 0)
+	assert plain[1][3] == side._windSpeed(), 'off: the frame data are what they were'
+	on = _sideSource(monkeypatch, **{'cloud-fluid': '0.5'})
+	data = on._skyData(864, 540, 0)
+	assert data[1][3] == pytest.approx(on._windSpeed() + 20.0) and data[1][2] == plain[1][2]
+	assert int(data[1][3] // 4) == 5 and data[1][3] % 4 == pytest.approx(on._windSpeed())
+	assert _sideSource(monkeypatch, **{'cloud-fluid': '7'})._skyData(864, 540, 2)[1][3] // 4 == 10, 'clamped to 1'
+	assert on._skyData(864, 540, 1)[1][3] == on._windSpeed(), 'contrail strokes pack data2.w another way'
+	assert _sideSource(monkeypatch, on=False, **{'cloud-fluid': '1'})._skyData(864, 540, 0)[1][3] == pytest.approx(side._windSpeed()), 'the usual view takes none'
+	monkeypatch.setenv('LEVITY_CLOUD_FLUID', '1')
+	assert _sideSource(monkeypatch)._skyData(864, 540, 0)[1][3] // 4 == 10, 'the environment outranks the file'

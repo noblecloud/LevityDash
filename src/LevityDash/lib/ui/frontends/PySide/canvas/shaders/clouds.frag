@@ -37,6 +37,13 @@ QC_INCLUDE "customfrag.glsl"
 // Parts switched OFF (modes 0 and 2 and the bakes, never contrails): data3.w = storm + 2 * F, F = the sum of DIS_ bits below (0: everything on, the
 // shader's behaviour before the switches existed). Float32 holds F exactly; the storm loses precision only once a bit is set (F = 511: 6e-5).
 
+// Fluid tile (opt-in, side view only, `[Sky] cloud-fluid` 0..1): data2.w = wind speed (0..3) + 4 * round(cloud-fluid * 10), so the speed keeps its
+// place and the strength rides on whole units of 4 (modes 0 and 2 and the bakes; never contrail strokes, whose data2.w is packed another way). 0 is
+// the old shader, byte for byte. `tex` then holds a 512 x 512 tile at canvas rows 0..511 (the side view uses nothing else of the light picture's top
+// page): a periodic 3D field, 64 slices of 64 x 64 in 8 x 8 cells (`devtools/sky_clouds/make_fluid_tile.py`: a small Navier-Stokes run folded a scalar
+// into filaments), R the scalar (0..1, uniform), GBA a smooth divergence-free vector. It shapes DENSITY only (`fluidAt`): it warps the sampling
+// of the billows and erodes the thin edge of a heap, and gives the high sheet fibres; the light reads the same density, nothing is painted on it.
+
 // Quality knobs (compile time). Every Q_ name below keeps the value the shader has always had unless the host defines it before this
 // file: Qt never does (so its output is unchanged), the wgpu engine (tools/skyrender) defines the set of a `[Sky] cloud-quality` preset.
 // The first group is the cost of a march, the second the detail it keeps. See README of tools/skyrender and CLAUDE.md "Sky quality".
@@ -169,6 +176,24 @@ QC_INCLUDE "customfrag.glsl"
 #ifndef Q_HEAP_SMOOTH
 #define Q_HEAP_SMOOTH 0.5  // 0..1: how smooth the surface is (`[Sky] cloud-side-smooth`): the small billows and the folds of the underside fade, the big shapes stay
 #endif
+#ifndef Q_FLUID_FREQ
+#define Q_FLUID_FREQ 0.13    // with `cloud-fluid`: tile periods per heap unit (0.13: one period every ~7.7 units, so the tile does not repeat inside a cloud)
+#endif
+#ifndef Q_FLUID_WARP
+#define Q_FLUID_WARP 0.22    // with `cloud-fluid`: how far (heap units) the tile's vector moves the billows' sampling at a thin edge
+#endif
+#ifndef Q_FLUID_ERODE
+#define Q_FLUID_ERODE 0.20   // with `cloud-fluid`: depth (heap units) the tile carves out of a thin edge where its scalar is low
+#endif
+#ifndef Q_FLUID_ADD
+#define Q_FLUID_ADD 0.36     // with `cloud-fluid`: depth (heap units) of the soft filaments the tile's high values draw out of the rim
+#endif
+#ifndef Q_FLUID_DECK
+#define Q_FLUID_DECK 0.3     // with `cloud-fluid`: the share of the filaments a deck (stratocumulus, altocumulus) takes; more grows its patches and moves the approved layout
+#endif
+#ifndef Q_FLUID_CIRRUS
+#define Q_FLUID_CIRRUS 0.85  // with `cloud-fluid`: how far the tile breaks the high sheet into fibres (0..1 of its thin part)
+#endif
 #ifndef Q_HEAP_LITE
 #define Q_HEAP_LITE 0     // 1: the same shapes and light from far fewer samples, for an old GPU (`[Sky] cloud-side-quality = light`)
 #endif
@@ -267,6 +292,7 @@ bool off(int bit) { return (DIS & bit) != 0; }
 float R_SILVER = 0.0, R_ORDERS = 0.0, R_NEIGH = 0.0, R_OCCL = 0.0, R_BOUNCE = 0.0, R_RELIEF = 0.0;  // REAL, or 0 for a part that is off
 bool SELFSH = false;  // near-field self-shadow: realism on and the part not off
 float REAL = 0.0;     // realism 0..1: scattering orders, forward lobe, neighbour light, ground bounce, back-lit relief (no air shafts: world-space ones drew as parallel streaks in the upward view; a screen-space pass is planned)
+float FLUID = 0.0;    // `cloud-fluid` strength 0..1 (data2.w, see the header); only read where Q_HEAP is 1
 bool NTILE = false;   // value noise from the noise tile too (flag bit 6, `[Sky] cloud-noise-tile`)
 vec2 CRES = vec2(1.0);
 float CSPAN = 5.0, CTILT = 0.0;
@@ -1273,6 +1299,39 @@ vec3 march(vec3 rd, Layer L, int steps, float mu, vec3 sunDir, vec3 sunCol, vec3
 }
 
 #if Q_HEAP == 1
+// The fluid tile (see the header): one lattice period of FLUID_PERIOD km-units in each axis comes from the caller's scaling of x. Trilinear, wrapping on all three
+// axes; the slice's edge is wrapped by hand with texelFetch so a slice never bleeds into its neighbour in the picture (the noise tile's way).
+vec4 fluidTexel(int k, ivec2 t) {
+    int kk = (k + 64) % 64;
+    ivec2 o = ivec2((kk % 8) * 64 + (t.x + 64) % 64, (kk / 8) * 64 + (t.y + 64) % 64);
+    if (CFLIP) o.y = textureSize(tex, 0).y - 1 - o.y;
+    return texelFetch(tex, o, 0);
+}
+vec4 fluidSlice(int k, vec2 u) {
+    if (u.x >= 0.0 && u.y >= 0.0 && u.x < 63.0 && u.y < 63.0) {
+        int kk = (k + 64) % 64;
+        vec2 px = vec2(float(kk % 8) * 64.0, float(kk / 8) * 64.0) + u + 0.5;
+        vec2 uv = px / vec2(textureSize(tex, 0));
+        if (CFLIP) uv.y = 1.0 - uv.y;
+        return texture(tex, uv);
+    }
+    vec2 f = floor(u);
+    vec2 w = u - f;
+    ivec2 i = ivec2(f);
+    return mix(mix(fluidTexel(k, i), fluidTexel(k, i + ivec2(1, 0)), w.x), mix(fluidTexel(k, i + ivec2(0, 1)), fluidTexel(k, i + ivec2(1, 1)), w.x), w.y);
+}
+// x in lattice periods (the tile repeats every 1.0). Returns (scalar 0..1, vector -1..1 each).
+vec4 fluidAt(vec3 x) {
+    vec3 u = fract(x) * 64.0 - 0.5;
+    float z0 = floor(u.z);
+    vec4 t = mix(fluidSlice(int(z0), u.xy), fluidSlice(int(z0) + 1, u.xy), u.z - z0);
+    return vec4(t.r, (t.gba - 0.5) * 2.0);
+}
+// How much of the fluid's tearing a point takes: 1 at a thin edge, 0 in a solid core (`s` = depth below the bare surface).
+float fluidEdge(float s) { return FLUID * (1.0 - smoothstep(0.0, 0.4, s)); }
+#endif
+
+#if Q_HEAP == 1
 // Heaped cumulus for a leaned-over view (wgpu only). Built so that all shading comes from light: whole clouds made of overlapping puffs with a flat
 // base, their surface broken by billows of falling size, and sun rays that march through those same billows, so heaps shade each other. (The earlier
 // builds traced the sun through a smooth stand-in and painted the lumps on afterwards, which read as a texture filter over a blob.)
@@ -1297,6 +1356,19 @@ void heapKind(int kind) {
     else if (kind == 2) { HPS = 1.5; HPDECK = true; HPOPEN = vec2(0.95, -0.2); HPSOFT = 1.0; }    // stratus: a deck that closes, with a soft underside
     else if (kind == 5) { HPS = 1.8; HPDECK = true; HPOPEN = vec2(0.90, 0.05); HPSOFT = 1.0; HPEXT = 0.25; }  // altostratus: the same, thinner and higher
     else if (kind == 3) { HPS = 1.35; HP_CELL = 7.2; HPFLAT = 1.0; HPTOW = 1.5; HPFILL = 1.7; HPGROW = 0.5; }  // cumulonimbus: few, huge and tall
+}
+
+// The tile at a heap's thin edge (see `heapDetail`): moves `qw` (the billows' sampling point) along the tile's vector and gives the scalar `flv` that carves the density; returns the edge weight (0: nothing done).
+float fluidTear(vec3 q, float s, inout vec3 qw, inout float flv) {
+    float fe = fluidEdge(HPDECK ? s * 2.5 : s);  // (a deck's depth is thin everywhere: only its very rim counts)
+    if (fe <= 0.0) return 0.0;
+    vec4 ft = fluidAt(q * Q_FLUID_FREQ + vec3(0.0, 0.0, T * 0.0004));
+    qw += ft.gba * (Q_FLUID_WARP * (HPDECK ? Q_FLUID_DECK : 1.0) * fe);
+    flv = ft.r;
+#if Q_HEAP_LITE == 0
+    flv = mix(flv, fluidAt(qw * (Q_FLUID_FREQ * 2.9) + 0.37).r, 0.4);
+#endif
+    return fe;
 }
 
 // The clouds one pixel's ray can meet, worked out once per pixel (`heapGather`): a bounding sphere each, and the puffs they are made of. Hashing them
@@ -1404,11 +1476,15 @@ float heapDetail(vec3 p, float s, float base, int lod, out float room) {
     vec3 q = heapDrift(p);
 #if Q_HEAP_LITE == 1
     // Too far out for even the biggest billow: known from one lookup, before the seven others.
-    float most = s + (vnoise(q * 0.7 + 5.0) - 0.5) * 0.5 + 0.30;
+    float most = s + (vnoise(q * 0.7 + 5.0) - 0.5) * 0.5 + 0.30 + (FLUID > 0.0 ? Q_FLUID_ADD * FLUID * (HPDECK ? Q_FLUID_DECK : 1.0) : 0.0);
     if (HPSOFT == 0.0 && most < -0.05) { room = max(-most * 0.6, 0.04); return 0.0; }
 #endif
     vec3 wp = vec3(vnoise(q * 1.1), vnoise(q * 1.1 + 37.0), vnoise(q * 1.1 + 71.0)) - 0.5;
     vec3 qw = q + wp * 0.30 + vec3(0.0, -T * 0.004, 0.0);
+    // The fluid tile (header): near a thin edge it folds the billows' sampling and carves the density where its scalar is low, so the rim is torn into
+    // filaments by the same density the light marches through. Cores (deep `s`) take none of it.
+    float flv = 1.0;
+    float fe = fluidTear(q, s, qw, flv);
     float lift = smoothstep(0.0, 0.5, y);  // the base is calm, the crowns boil
     float b1 = worley(qw * 1.25) - 0.52;
     float f = s + (vnoise(q * 0.7 + 5.0) - 0.5) * 0.5 + b1 * 0.62 * (1.0 - 0.85 * HPSOFT);
@@ -1420,11 +1496,14 @@ float heapDetail(vec3 p, float s, float base, int lod, out float room) {
         vec3 qr = qw * vec3(0.8, 1.6, 1.5);
         float rag = (vnoise(qr) - 0.5) + (vnoise(qr * 2.3 + 17.0) - 0.5) * 0.55 + (lod < 2 ? (vnoise(qr * 5.1 + 31.0) - 0.5) * 0.3 : 0.0);
         f = min(f + rag * 0.25, y * 0.8 + 0.12 + rag * 0.55);
+        f -= Q_FLUID_ERODE * fe * (1.0 - smoothstep(0.25, 0.75, flv));
         if (f <= 0.0) { room = max(-f * 0.5, 0.03); return 0.0; }
         float ds = clamp(f / 0.7, 0.0, 1.0);
         return ds * ds * (3.0 - 2.0 * ds);
     }
     f -= Q_HEAP_TEAR * thin * smoothstep(0.42, 0.72, vnoise(qw * 1.9 + 43.0));
+    f -= Q_FLUID_ERODE * fe * (1.0 - smoothstep(0.25, 0.75, flv));
+    f += Q_FLUID_ADD * (HPDECK ? Q_FLUID_DECK : 1.0) * fe * smoothstep(-0.7, -0.2, s) * smoothstep(0.62, 0.95, flv);  // and where it is high, soft filaments drawn out of the rim
     if (f > 0.7 && y > 0.9) return 1.0;
     if (f < -0.40) { room = max(-f * 0.4, 0.03); return 0.0; }
     const float FINE = mix(1.7, 0.3, Q_HEAP_SMOOTH), MEDIUM = mix(1.2, 0.8, Q_HEAP_SMOOTH);
@@ -1981,7 +2060,8 @@ void main()
     }
     // In contrail mode data2.w also carries the contrail life, fluffiness, spread and wind (see below).
     // Packed as life s * 10000 + fluff 0..9 * 1000 + spread 0..9 * 100 + wind speed * 30.
-    float windSpeed = MODE == 1 ? mod(data2.w, 100.0) / 30.0 : data2.w;
+    float windSpeed = MODE == 1 ? mod(data2.w, 100.0) / 30.0 : mod(data2.w, 4.0);
+    FLUID = MODE == 1 ? 0.0 : floor(data2.w / 4.0) * 0.1;  // header
     LIFE = floor(data2.w / 10000.0);
     FLUFF = floor(mod(data2.w, 10000.0) / 1000.0) / 9.0;
     SPREAD = 0.6 + 0.3 * floor(mod(data2.w, 1000.0) / 100.0);
@@ -2167,7 +2247,7 @@ void main()
         vec2 pc = RO.xz + rd.xz * tHigh;
         float ca = WINDA;
         mat2 rot = mat2(cos(ca), -sin(ca), sin(ca), cos(ca));
-        vec2 w = rot * pc + vec2(T * 0.01 * (0.3 + data2.w), 0.0);
+        vec2 w = rot * pc + vec2(T * 0.01 * (0.3 + windSpeed), 0.0);
         float m;
         float fade = smoothstep(0.08, 0.45, abs(rd.y));
         if (highKind == 1) {
@@ -2211,6 +2291,16 @@ void main()
             float fray = fbm(vec3(fw.x * 1.5, fw.y * 4.0, 8.0), 3);
             float brk = smoothstep(0.3, 0.6, fbm(vec3(w * 0.04, 13.0 + T * 0.001), 4));
             m *= mix(0.25, 1.15, smoothstep(0.35, 0.7, fib)) * mix(0.6, 1.0, fray) * mix(0.15, 1.0, brk) * 1.3;
+#if Q_HEAP == 1
+            if (FLUID > 0.0) {
+                // Fibres from the fluid tile: the wind-stretched coordinates are folded by its vector and the sheet's thin part is torn along them. The thick middle stays.
+                vec3 fx = vec3(fw.x * 0.06, fw.y * 0.45, T * 0.0003);
+                vec4 ft = fluidAt(fx);
+                vec4 ft2 = fluidAt(vec3((fw.x + ft.g * 1.2) * 0.17, (fw.y + ft.b * 0.25) * 1.3, 0.5 + T * 0.0004));
+                float wisp = smoothstep(0.22, 0.78, mix(ft.r, ft2.r, 0.55));
+                m *= mix(1.0, mix(0.15, 1.25, wisp), Q_FLUID_CIRRUS * FLUID * (1.0 - smoothstep(0.2, 0.9, m)));
+            }
+#endif
         }
         vec3 cc = mix(vec3(0.98, 0.98, 1.0), vec3(1.0, 0.62, 0.52), golden * (1.0 - storm)) * (0.85 + 2.0 * pow(max(mu, 0.0), 8.0)) * mix(0.08, 1.0, day);
         if (ATMOS > 0.0) {  // cirrus is nine kilometres up: it keeps the sun, red, long after the low clouds have lost it
