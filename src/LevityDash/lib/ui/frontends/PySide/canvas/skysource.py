@@ -13,7 +13,7 @@ from datetime import datetime, timezone
 
 from PySide6.QtCore import QObject, QTimer
 
-from LevityDash.lib import upperair
+from LevityDash.lib import atmosphere, upperair
 from LevityDash.lib.ui.frontends.PySide import qtLogger
 
 log = qtLogger.getChild('Clouds')
@@ -36,6 +36,7 @@ DEFAULTS = {
 	'cloud-light-cache': False,  # bake the layers' light into a small volume and read it in the march (rhi backend; much cheaper per frame)
 	'cloud-noise-tile': False,  # read the value noise from the baked noise tile too (needs the light cache; a GPU may prefer the fetch to the hashes, llvmpipe does not)
 	'cloud-realism': 0.0,  # 0..1, needs the light cache: silver-lined edges, glowing interiors, sky occlusion (no air shafts yet: a screen-space pass is planned)
+	'cloud-atmosphere': 0.0,  # 0..1: light the sky, clouds and contrails from a physical atmosphere (a low sun reddens, clouds stay lit from below after sunset; see lib/atmosphere.py). 0 = the old hand-tuned colours exactly
 	'cloud-realism-parts': 'all',  # which parts of `cloud-realism` run: all, none, a list of parts to keep (`silver, orders`) or `all, -neighbour` to drop some (see REALISM_PARTS)
 	'cloud-grain': True,  # the per-frame dither against banding (with the light cache); off saves nothing much but is the old look
 	'cloud-halo': True,  # sun disc, glow, 22 degree halo and lens ghosts (the full-sky pass only: the service draws clouds over the app's own sky)
@@ -223,6 +224,8 @@ def settings() -> dict:
 		values['cloud-noise-tile'] = _flag(os.environ.get('LEVITY_CLOUD_NOISE_TILE') or config.get('Sky', 'cloud-noise-tile', fallback=None), False)
 		if os.environ.get('LEVITY_CLOUD_REALISM'):
 			values['cloud-realism'] = float(os.environ['LEVITY_CLOUD_REALISM'])
+		if os.environ.get('LEVITY_CLOUD_ATMOSPHERE'):
+			values['cloud-atmosphere'] = float(os.environ['LEVITY_CLOUD_ATMOSPHERE'])
 		_sideView(values, config)
 		values['gpu-glass'] = _flag(os.environ.get('LEVITY_GPU_GLASS') or config.get('Sky', 'gpu-glass', fallback=None), False)
 		# Each card's GPU glass kept as a picture, redrawn only when the card or the sky picture changes (default on).
@@ -657,6 +660,13 @@ class SkySource(QObject):
 		"""Where the wind blows to, in degrees clockwise from the way the view faces (the forecast gives where from)."""
 		return ((self.inputs.get('windDirection') or 0.0) + 180.0 - self.facing) % 360.0
 
+	def _atmosphere(self) -> float:
+		"""`[Sky] cloud-atmosphere`, 0..1 (rides on the wind angle: `atmosphere.packWind`)."""
+		try:
+			return max(0.0, min(1.0, float(self.o.get('cloud-atmosphere') or 0.0)))
+		except (TypeError, ValueError):
+			return 0.0
+
 	def _windAngle(self):
 		"""The shader's wind angle: its clouds move against `WINDV = (cos, sin)` in (x right, z up the screen)."""
 		return self._ahead() * math.radians(-90.0 - self._windRelative())
@@ -674,7 +684,7 @@ class SkySource(QObject):
 		packed, (low, mid, high, storm) = self._types(mode)
 		sunAz = self._sunAngle()
 		sunEl = math.radians(self.inputs.get('sun') or 0.0)
-		wind = self._windAngle()
+		wind = atmosphere.packWind(self._windAngle(), self._atmosphere())
 		clear = max(0.0, min(0.49, self.o.get('clouds-clear', 0.0)))
 		# The window closes as the sky fills: a hole in an overcast deck reads as a void (Neal, 12-06). Full
 		# window up to half cover, none at 90%, judged on the thickest layer.
@@ -773,7 +783,7 @@ class SkySource(QObject):
 		pack = lambda p: min(4095, max(0, round(p[0] + 1024))) * 4096 + min(4095, max(0, round(p[1] + 1024)))
 		k = (self.o['clouds-span'] * 0.5) / max(1.0, self.o['contrail-reach'])
 		wind = self._windSpeed()
-		windRad = self._windAngle()
+		windRad = atmosphere.packWind(self._windAngle(), self._atmosphere())
 		toward = math.radians(self._windRelative())
 		# The trail drifts downwind as the clouds do (`WINDV * 0.03` km/s in the shader), scaled into the window by
 		# the same `k` as the aircraft positions. Without `k` the trail drifted 16 times too fast against the plane

@@ -27,4 +27,6 @@ Dependencies keep their own licenses. The notable ones:
 | Fonts: Roboto, Roboto Mono | Apache-2.0 | `resources/fonts/*/LICENSE.txt` |
 | Icon fonts: Font Awesome Free, Material Design Icons, Weather Icons | OFL 1.1 / Apache-2.0 / OFL 1.1 | See `src/LevityDash/resources/icons/LICENSES.md` |
 
+Inspiration, no code or data used (so no licence rows): cloud-atlas (github.com/Michalogene/cloud-atlas, MIT; idea: clouds lit by one physical atmosphere), cloud-lab (github.com/lovisdotio/cloud-lab, MIT, Lovis Odin; idea: bake the light of a cloud layer into a grid, `clouds.frag` modes 3 to 7) and cloud-surfing (MIT; idea: dim the creases of a cloud). Credited as inspiration. The atmosphere (`lib/atmosphere.py`, the physical-atmosphere block of `clouds.frag`) is our own derivation from Bruneton and Neyret 2008 and Hillaire 2020; the other code is ours too.
+
 Weather data providers (Open-Meteo, OpenWeatherMap, PirateWeather, WeatherFlow) have their own terms of service. Check them before commercial use.

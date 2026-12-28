@@ -994,7 +994,10 @@ impl Engine {
     /// trail's (its span too, which sizes it), so the clouds it worked out for itself (to hide behind) were not the ones on screen.
     pub fn set_sky_air(&mut self, data: &[f32]) {
         let wind = 0.3 + data[7];
-        self.sky_air = [data[6].cos() * wind, data[6].sin() * wind, data[15], ((data[3] % 100000.0) / 1000.0).floor() / 10.0];
+        // data2.z carries `[Sky] cloud-atmosphere` as whole turns of 8 pi on top of the wind's angle (`lib/atmosphere.py` `packWind`)
+        let period = 8.0 * std::f32::consts::PI;
+        let angle = data[6] - period * ((data[6] + 0.5 * period) / period).floor();
+        self.sky_air = [angle.cos() * wind, angle.sin() * wind, data[15], ((data[3] % 100000.0) / 1000.0).floor() / 10.0];
     }
 
     pub fn render_trails(&mut self, segs: &[Contrail], origin: (u32, u32), size: (u32, u32), tm: &mut Timings) -> Result<Vec<u8>> {

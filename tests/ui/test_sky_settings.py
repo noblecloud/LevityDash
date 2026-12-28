@@ -252,3 +252,17 @@ def test_the_side_views_open_sky_comes_off_the_picture_as_a_mask(monkeypatch):
 	notice['timings'] = {'render': 1.0}
 	image, timings = skyclient.SkyServiceClient._read(client, notice)
 	assert bytes(image.constBits()) == pixels and 'openSky' not in timings, 'the usual view is handed on as it came'
+
+
+def test_cloud_atmosphere_rides_on_the_wind_angle_and_is_absent_at_the_default():
+	from LevityDash.lib import atmosphere
+	assert skysource.DEFAULTS['cloud-atmosphere'] == 0.0
+	source = SkySource(None)
+	plain = source._skyData(640, 400, 2)
+	assert plain[1][2] == source._windAngle(), 'off: the frame data is as it was'
+	source.o['cloud-atmosphere'] = 0.7
+	data = source._skyData(640, 400, 2)
+	assert atmosphere.unpackWind(data[1][2]) == pytest.approx((source._windAngle(), 0.7), abs=1e-9)
+	assert data[0] == plain[0] and data[2] == plain[2] and data[3] == plain[3] and data[1][:2] == plain[1][:2] and data[1][3] == plain[1][3]
+	source.o['cloud-atmosphere'] = 5.0
+	assert atmosphere.unpackWind(source._skyData(640, 400, 2)[1][2])[1] == 1.0

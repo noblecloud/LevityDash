@@ -9,7 +9,7 @@ QC_INCLUDE "customfrag.glsl"
 // Plus sun glow, 22 degree halo and lens ghosts. Time comes from the host (data4.w), not iTime.
 //
 // data1 = (width px, height px, wispiness 0..2, view: round(span km * 10) * 1000 + tilt deg + 100)
-// data2 = (sun azimuth rad from the view direction, sun elevation rad, wind direction rad, wind speed)
+// data2 = (sun azimuth rad from the view direction, sun elevation rad, wind direction rad (+ 8 pi per tenth of `cloud-atmosphere`, see ATMOS), wind speed)
 // data3 = (low cover, mid cover, high cover, storm 0..1)
 // data4 = (low type + 4 * mid type + 8 * high type + 100 * mode, a, b, time s)
 //
@@ -260,6 +260,8 @@ int CACHE = 0;
 bool CFLIP = false;
 float CDT = 0.0;      // T since the bake
 const int DIS_SILVER = 1, DIS_ORDERS = 2, DIS_NEIGH = 4, DIS_OCCL = 8, DIS_BOUNCE = 16, DIS_RELIEF = 32, DIS_SELF = 64, DIS_GRAIN = 128, DIS_HALO = 256;
+float ATMOS = 0.0;    // `cloud-atmosphere` 0..1, from the wind angle's turns (main; see the atmosphere block before main)
+float WINDA = 0.0;    // the wind's own angle
 int DIS = 0;          // parts turned off (data3.w, see the header): realism's parts, the grain, the sun and halo
 bool off(int bit) { return (DIS & bit) != 0; }
 float R_SILVER = 0.0, R_ORDERS = 0.0, R_NEIGH = 0.0, R_OCCL = 0.0, R_BOUNCE = 0.0, R_RELIEF = 0.0;  // REAL, or 0 for a part that is off
@@ -750,7 +752,7 @@ float density(vec3 p, Layer L, bool cheap) {
 #endif
         float veil = 0.0;
         if (veilShape > 0.0 && wisp > 0.0) {
-            float ca = data2.z;
+            float ca = WINDA;
             vec2 w = mat2(cos(ca), -sin(ca), sin(ca), cos(ca)) * q.xz;
             float streak = fbm(vec3(w.x * 1.6, q.y * 3.0, w.y * 3.0) + vec3(0.0, 0.0, T * 0.02), cheap ? 2 : 4);
             #if Q_NAT == 2
@@ -1477,7 +1479,7 @@ vec3 marchHeap(vec3 rd, Layer L, vec3 sunDir, vec3 sunCol, vec3 ambTop, vec3 amb
     float ign = fract(52.9829189 * fract(dot(fragCoord, vec2(0.06711056, 0.00583715))));
     float jitter = fract(ign + floor(fract(T * 61.7) * 64.0) * 0.6180339887);
     float ext = Q_HEAP_EXT * HPEXT;
-    sunCol *= mix(vec3(1.12, 0.90, 0.66), vec3(1.0), smoothstep(0.06, 0.4, sunDir.y));  // a low sun stays gold where bright cloud would wash it out
+    sunCol *= mix(mix(vec3(1.12, 0.90, 0.66), vec3(1.0), smoothstep(0.06, 0.4, sunDir.y)), vec3(1.0), ATMOS);  // (with the physical sun the air has done it already)  // a low sun stays gold where bright cloud would wash it out
     // A low sun is let through a little more and the dome a little less, or golden hour goes grey.
     float high = smoothstep(0.16, 0.65, sunDir.y);
     float sunK = Q_HEAP_SUN * mix(2.2, 1.6, high), skyK = Q_HEAP_SKY * mix(0.9, 1.15, high);
@@ -1763,6 +1765,105 @@ bool ctCull(vec2 f) {
     return raw < 1.0 && raw * fade * 3.2 * CTHEFT < 0.004;
 }
 
+// ---------------------------------------------------------------------------------------------------------------------------
+// Physical atmosphere (`[Sky] cloud-atmosphere`, ATMOS 0..1; off = the hand-tuned colours below, exactly). One model lights the sky, the clouds, the cirrus and the
+// contrails: a spherical planet with an exponential atmosphere (Rayleigh, Mie, ozone), the sun's ray integrated through it from the altitude of the layer. A low sun
+// reddens, and a layer that is high keeps the sun for a while after it has set on the ground, so the clouds glow orange and red from below and fade through twilight
+// to the cool night.
+// Our own derivation from the published physics, no code or data of another project: the single-scattering atmosphere of Bruneton and Neyret 2008 (Computer Graphics
+// Forum 27(4), "Precomputed Atmospheric Scattering") and Hillaire 2020 (Computer Graphics Forum 39(4), "A Scalable and Production Ready Sky and Atmosphere Rendering
+// Technique"): densities fall off exponentially with height, the sun's light is exp(-optical depth) along the ray to the sun, the sky is the single scattering of it
+// (Rayleigh phase, Henyey-Greenstein lobe for Mie) plus multiple scattering as a share of an isotropic term. The derivations, with the numbers, are in
+// `lib/atmosphere.py` (tested): that is the mirror of this block. Change one, change both. Units km, colours linear RGB.
+// ---------------------------------------------------------------------------------------------------------------------------
+const float AIR_R = 6360.0, AIR_TOP = 80.0;               // the planet's radius and the top of the air, km
+const float AIR_PI = 3.14159265;
+const vec3 AIR_RAYLEIGH = vec3(5.778e-3, 13.5e-3, 32.959e-3);  // 1/km at sea level at 680 / 550 / 440 nm: 13.5e-3 * (550 / wavelength)^4; scale height 8 km
+const vec3 AIR_OZONE = vec3(0.65e-3, 1.881e-3, 0.085e-3); // absorption at the peak of a tent 15 km either side of 25 km
+const float AIR_MIE_SCAT = 3.996e-3, AIR_MIE_EXT = 4.43556e-3;  // grey aerosols, 1/km at sea level (extinction = 1.11 x scattering), scale height 1.2 km
+const float AIR_G = 0.8;                                  // the forward lobe of the Mie phase function
+const float AIR_TURB = 1.0;                               // haziness: a multiplier on the Mie density
+const float AIR_REACH = 0.0349066;                        // 2 degrees: the sun's lift for a cloud field spread towards it, and the air's bending of its rays (our fudge: SUN_REACH)
+const float AIR_SOFT = 0.012;                             // the horizon's roughness, in sine of the angle
+const float AIR_SUN_WHITE = 0.9416;                       // a clear sky at sea level with the sun overhead (the brightest channel): a high sun stays as bright as before
+const float AIR_LAYER_ALT = 3.0, HIGH_ALT_KM = 9.0;       // the altitude the dome is taken at for every layer; the cirrus sheet
+const float AIR_SKY_GAIN = 71.27;                         // sets the dome's luminance with the sun at 60 degrees to the hand-tuned one's (0.632)
+const float AIR_MS = 0.3 / 0.7;                           // multiple scattering: f / (1 - f) with the transfer f = 0.3
+const vec3 AIR_SKY_WHITE = vec3(0.4478, 0.6405, 1.0901);  // the dome at 3 km with the sun 60 degrees up
+
+float airSmooth(float a, float b, float x) { float t = clamp((x - a) / (b - a), 0.0, 1.0); return t * t * (3.0 - 2.0 * t); }
+
+// Extinction per channel at height h km, and the Rayleigh and Mie density shares there.
+vec3 airExtinction(float h, out float rho_r, out float rho_m) {
+    rho_r = exp(-h / 8.0);
+    rho_m = exp(-h / 1.2) * AIR_TURB;
+    return AIR_RAYLEIGH * rho_r + AIR_MIE_EXT * rho_m + AIR_OZONE * max(0.0, 1.0 - abs(h - 25.0) / 15.0);
+}
+
+// Height above the ground of the point s km along a ray that leaves height h going sine-elevation mu (the form that does not cancel).
+float airHeightAt(float h, float mu, float s) {
+    float r0 = AIR_R + h;
+    return max((s * s + 2.0 * r0 * mu * s) / (sqrt(r0 * r0 + 2.0 * r0 * mu * s + s * s) + r0) + h, 0.0);
+}
+
+// Optical depth from height h to the top of the air along mu: midpoint rule, the piece ends at (k / n)^3 of the ray so the thick air at its start gets short pieces.
+vec3 airOpticalDepth(float h, float mu, const int steps) {
+    float r0 = AIR_R + h, rt = AIR_R + AIR_TOP;
+    float len = -r0 * mu + sqrt(r0 * r0 * mu * mu + rt * rt - r0 * r0);
+    vec3 od = vec3(0.0);
+    for (int k = 0; k < steps; k++) {
+        float u0 = float(k) / float(steps), u1 = float(k + 1) / float(steps);
+        float s0 = len * u0 * u0 * u0, s1 = len * u1 * u1 * u1;
+        float rr, rm;
+        od += airExtinction(airHeightAt(h, mu, 0.5 * (s0 + s1)), rr, rm) * (s1 - s0);
+    }
+    return od;
+}
+
+// The share of the sun's light that reaches `alt` km when the sun stands at sine-elevation sunMu there; zero behind the Earth's limb, soft over the horizon.
+vec3 airSun(float alt, float sunMu, const int steps) {
+    float h = clamp(alt, 0.0, AIR_TOP - 0.01);
+    float limb = -sqrt(h * (2.0 * AIR_R + h)) / (AIR_R + h);
+    float seen = airSmooth(limb - AIR_SOFT, limb + AIR_SOFT, sunMu);
+    if (seen <= 0.0) return vec3(0.0);
+    return exp(-airOpticalDepth(h, max(sunMu, limb + 1e-4), steps)) * seen;
+}
+
+// The sun's colour on a layer at `alt` km for the sun `elev` radians up (normalised: about 1 for a clear sky and a high sun).
+vec3 airSunColor(float alt, float elev) { return airSun(alt, sin(elev + AIR_REACH), 10) / AIR_SUN_WHITE; }
+
+// What the air scatters towards a viewer at `alt` looking straight up (eq. 1 of Hillaire 2020 along the zenith column): the sun's light at each height, the view's
+// own transmittance, the scattering coefficients and the phase functions, plus the multiple-scattering share (an isotropic term). The zenith is 90 degrees - elevation
+// from the sun, so the cosine of the scattering angle is sunMu.
+vec3 airZenith(float alt, float sunMu) {
+    float phR = 3.0 / (16.0 * AIR_PI) * (1.0 + sunMu * sunMu);
+    float phM = (1.0 - AIR_G * AIR_G) / (4.0 * AIR_PI * pow(1.0 + AIR_G * AIR_G - 2.0 * AIR_G * sunMu, 1.5));
+    vec3 acc = vec3(0.0), view = vec3(1.0);
+    float prev = alt;
+    for (int i = 0; i < 5; i++) {
+        float u = float(i + 1) / 5.0;
+        float nxt = alt + (AIR_TOP - alt) * u * u;
+        float h = 0.5 * (prev + nxt), ds = nxt - prev;
+        prev = nxt;
+        float rr, rm;
+        vec3 e = airExtinction(h, rr, rm);
+        vec3 sr = AIR_RAYLEIGH * rr, sm = vec3(AIR_MIE_SCAT * rm);
+        vec3 step_ = exp(-e * ds);
+        vec3 w = view * airSun(h, sunMu, 3) * (1.0 - step_) / max(e, vec3(1e-7));
+        acc += w * (sr * phR + sm * phM + AIR_MS * (sr + sm) / (4.0 * AIR_PI));
+        view *= step_;
+    }
+    return acc;
+}
+
+// The dome's colour on a layer at `alt`: the zenith column for this sun blended with one for a sun 6 degrees higher (the sky towards the sun is out of the Earth's shadow
+// sooner; ours), then 45% of the way to its grey (the hemisphere's mean is whiter than the zenith; ours), scaled by AIR_SKY_GAIN.
+vec3 airSkylight(float alt, float elev) {
+    vec3 raw = mix(airZenith(alt, sin(elev + AIR_REACH)), airZenith(alt, sin(elev + AIR_REACH + 0.10472)), 0.3);
+    float l = dot(raw, vec3(0.2126, 0.7152, 0.0722));
+    return AIR_SKY_GAIN * mix(raw, vec3(l), 0.45);
+}
+
 vec4 contrail(vec2 res, float span, vec3 rd, vec3 sunDir, vec3 sunCol, vec3 ambTop, float mu, float golden, float day) {
     float ALT = CALT;
     vec2 f = fragCoord;
@@ -1823,7 +1924,7 @@ vec4 contrail(vec2 res, float span, vec3 rd, vec3 sunDir, vec3 sunCol, vec3 ambT
     Ls += amb;
     // Night: the sun and the sky's own light are gone, so Ls above is ~0 and the trail came out black over a navy sky (lev, 12-22 5:37 PM).
     // A trail at night is lit faintly by the moon, the stars and the glow of the ground: a little paler than the sky behind it, and thin.
-    float nightK = 1.0 - smoothstep(-0.20, 0.06, sunDir.y);
+    float nightK = 1.0 - mix(smoothstep(-0.20, 0.06, sunDir.y), airSmooth(0.02, 0.30, dot(ambTop, vec3(0.2126, 0.7152, 0.0722))), ATMOS);
     Ls += vec3(0.13, 0.16, 0.25) * nightK * mix(0.75, 1.0, skySee);
     float back = smoothstep(0.03, 0.91, -mu);  // back-lit relief: the pockets that see little sky go darker
     Ls *= mix(1.0, 0.49 * mix(0.42, 1.0, skySee) + 0.06, back);
@@ -1843,6 +1944,11 @@ void main()
 {
     vec2 res = data1.xy;
     T = data4.w;
+    {  // data2.z is the wind's angle plus a whole number of turns of 8 pi, one for each tenth of `cloud-atmosphere` (skysource packs it; 0 turns = the plain angle)
+        float turns = floor((data2.z + 12.566371) / 25.132741);
+        ATMOS = clamp(turns * 0.1, 0.0, 1.0);
+        WINDA = data2.z - turns * 25.132741;
+    }
     int pk = int(data4.x + 0.5);
 #ifndef FORCE_MODE
     MODE = (pk / 100) % 10;
@@ -1879,7 +1985,7 @@ void main()
     LIFE = floor(data2.w / 10000.0);
     FLUFF = floor(mod(data2.w, 10000.0) / 1000.0) / 9.0;
     SPREAD = 0.6 + 0.3 * floor(mod(data2.w, 1000.0) / 100.0);
-    WINDV = vec2(cos(data2.z), sin(data2.z)) * (0.3 + windSpeed);
+    WINDV = vec2(cos(WINDA), sin(WINDA)) * (0.3 + windSpeed);
     float storm = data3.w - 2.0 * floor(data3.w * 0.5);  // (contrail strokes carry flags above 2: bit 0 the head segment, bit 1 the tail)
     int highKind = HIGHK;
     if (MODE == 1) {
@@ -1942,6 +2048,21 @@ void main()
     // How much of the sky's own light is up: it outlasts the sun through civil twilight.
     float skyDay = smoothstep(-0.20, 0.06, sunDir.y);
 
+    // Physical atmosphere (ATMOS > 0): the dome, the sun at the sea, and how red it is, from the same model that lights the clouds. They replace `golden`
+    // and `skyDay` below (blended by ATMOS), so the sky, the cirrus and the ambient light all follow the one sun.
+    float sunElev = data2.y;
+    vec3 ambP = vec3(0.0), skyFrac = vec3(1.0), seaSun = vec3(1.0);
+    float goldenP = 0.0;
+    if (ATMOS > 0.0) {
+        ambP = airSkylight(AIR_LAYER_ALT, sunElev);
+        // The horizon's own sun: the air that glows at dusk is far off towards it, where the sun stands a few degrees higher.
+        seaSun = airSunColor(0.0, sunElev + 0.05236);
+        goldenP = airSmooth(0.25, 0.8, 1.0 - seaSun.b / max(seaSun.r, 1e-3));
+        skyFrac = clamp(ambP / AIR_SKY_WHITE, 0.0, 1.3);
+        skyDay = mix(skyDay, airSmooth(0.02, 0.30, dot(ambP, vec3(0.2126, 0.7152, 0.0722))), ATMOS);
+        golden = mix(golden, goldenP, ATMOS);
+    }
+
     // Sky.
     float el = clamp(vrd.y, 0.0, 1.0);
     vec3 sky = mix(vec3(0.60, 0.74, 0.90), vec3(0.10, 0.27, 0.62), pow(el, 0.5));
@@ -1949,6 +2070,16 @@ void main()
     sky = mix(sky, vec3(0.38, 0.42, 0.48) * (0.75 + 0.35 * el), storm * 0.9);
     sky = mix(sky, mix(vec3(0.98, 0.62, 0.42), vec3(0.30, 0.36, 0.62), pow(el, 0.4)) * (0.55 + 0.6 * pow(max(mu, 0.0), 3.0)), golden * (1.0 - storm));
     sky *= mix(0.06, 1.0, skyDay);
+    if (ATMOS > 0.0) {
+        // The day's gradient scaled by what is left of each colour of the dome (red goes first), plus the sunset's glow low towards the sun.
+        vec3 s0 = mix(vec3(0.60, 0.74, 0.90), vec3(0.10, 0.27, 0.62), pow(el, 0.5));
+        s0 += seaSun * vec3(1.0, 0.9, 0.756) * pow(max(mu, 0.0), 6.0) * 0.30;
+        s0 = mix(s0, vec3(0.38, 0.42, 0.48) * (0.75 + 0.35 * el), storm * 0.9);
+        vec3 sp = s0 * mix(skyFrac, vec3(1.0), storm * 0.9);
+        sp += seaSun * vec3(0.98, 0.62, 0.42) * (1.0 - pow(el, 0.4)) * (0.55 + 0.6 * pow(max(mu, 0.0), 3.0)) * goldenP * (1.0 - storm);
+        sp += s0 * 0.06 * (1.0 - skyDay);  // the night's floor, as before
+        sky = mix(sky, sp, ATMOS);
+    }
     // Mode 2 draws only the clouds, premultiplied over nothing, for the app's own sky to show through.
     bool overlay = MODE == 2;
     vec3 col = overlay ? vec3(0.0) : sky;
@@ -1964,10 +2095,31 @@ void main()
     ambTop += vec3(0.060, 0.072, 0.105) * (1.0 - skyDay);  // night: moon, stars and the glow of the ground, or whole clouds are black holes in the stars
 #endif
     vec3 ambBot = ambTop * vec3(0.80, 0.83, 0.90);
+    // Physical light (ATMOS): the sun's colour is worked out per layer, since a low layer loses the sun first; the dome is the same for all of them.
+    float sunScale = mix(7.5, 1.4, storm);
+    vec3 sunMid = sunCol, sunLow = sunCol, sunHigh = vec3(0.0), sunTrail = sunCol;
+    if (ATMOS > 0.0) {
+        vec3 ambStorm = vec3(0.91, 1.0, 1.13) * dot(ambP, vec3(0.2126, 0.7152, 0.0722)) * 0.73;
+        vec3 ambPhys = mix(ambP, ambStorm, storm);
+#if Q_HEAP == 1
+        ambPhys += vec3(0.060, 0.072, 0.105) * (1.0 - skyDay);
+#endif
+        ambTop = mix(ambTop, ambPhys, ATMOS);
+        ambBot = ambTop * vec3(0.80, 0.83, 0.90);
+        Layer lowL = layerFor(0), midL = layerFor(1);
+        sunLow = mix(sunCol, airSunColor(0.5 * (lowL.base + lowL.top), sunElev) * sunScale, ATMOS);
+        sunMid = mix(sunCol, airSunColor(0.5 * (midL.base + midL.top), sunElev) * sunScale, ATMOS);
+        if (data3.z > 0.0) sunHigh = airSunColor(HIGH_ALT_KM, sunElev);
+        if (MODE == 1) sunTrail = mix(sunCol, airSunColor(max(CALT, 1.0), sunElev) * sunScale, ATMOS);
+        // (a sun that is gone lights nothing, and the march then skips its rays)
+        sunLow *= step(0.002, max(sunLow.r, max(sunLow.g, sunLow.b)));
+        sunMid *= step(0.002, max(sunMid.r, max(sunMid.g, sunMid.b)));
+        sunTrail *= step(0.002, max(sunTrail.r, max(sunTrail.g, sunTrail.b)));
+    }
     float phase = mix(hg(mu, 0.6) * 0.6 + hg(mu, -0.25) * 0.4, 1.0 / PI4, storm);
     const float HIGH_ALT = 9.0;
     if (MODE == 1) {
-        fragColor = contrail(res, span, rd, sunDir, sunCol, ambTop, mu, golden, day) * globalAlpha;
+        fragColor = contrail(res, span, rd, sunDir, sunTrail, ambTop, mu, golden, day) * globalAlpha;
         return;
     }
     Layer mid = layerFor(1);
@@ -1982,7 +2134,7 @@ void main()
 #if Q_HEAP == 1
     // The low clouds come first, since where they are thick nothing behind them has to be worked out.
     float tFront = 1.0;
-    vec3 front = dist[2] >= 0.0 ? marchHeap(rd, low, sunDir, sunCol, ambTop, ambBot, sky, mu, tFront) : vec3(0.0);
+    vec3 front = dist[2] >= 0.0 ? marchHeap(rd, low, sunDir, sunLow, ambTop, ambBot, sky, mu, tFront) : vec3(0.0);
     if (tFront < 0.02) dist[0] = dist[1] = -1.0;
 #endif
     float transmit = 1.0;
@@ -1997,23 +2149,23 @@ void main()
 #if Q_HEAP == 1
         if (pick > 0) {
             float t = pick == 2 ? tFront : 1.0;
-            vec3 c = pick == 2 ? front : marchHeap(rd, mid, sunDir, sunCol, ambTop, ambBot, sky, mu, t);
+            vec3 c = pick == 2 ? front : marchHeap(rd, mid, sunDir, sunMid, ambTop, ambBot, sky, mu, t);
             col = col * t + c; transmit *= t; transmitLow *= t;
 #else
         if (pick == 1) {
             float t = 1.0;
-            vec3 c = march(rd, mid, Q_STEPS_MID, mu, sunDir, sunCol, ambTop, ambBot, phase, t);
+            vec3 c = march(rd, mid, Q_STEPS_MID, mu, sunDir, sunMid, ambTop, ambBot, phase, t);
             col = col * t + c; transmit *= t; transmitLow *= t;
         } else if (pick == 2) {
             float t = 1.0;
-            vec3 c = march(rd, low, low.kind == 3 || low.kind == 0 ? Q_STEPS_LOW : Q_STEPS_LOW_FLAT, mu, sunDir, sunCol, ambTop, ambBot, phase, t);
+            vec3 c = march(rd, low, low.kind == 3 || low.kind == 0 ? Q_STEPS_LOW : Q_STEPS_LOW_FLAT, mu, sunDir, sunLow, ambTop, ambBot, phase, t);
             col = col * t + c; transmit *= t; transmitLow *= t;
 #endif
         } else {
     // High layer: a thin sheet at ~9 km.
     {
         vec2 pc = RO.xz + rd.xz * tHigh;
-        float ca = data2.z;
+        float ca = WINDA;
         mat2 rot = mat2(cos(ca), -sin(ca), sin(ca), cos(ca));
         vec2 w = rot * pc + vec2(T * 0.01 * (0.3 + data2.w), 0.0);
         float m;
@@ -2061,6 +2213,10 @@ void main()
             m *= mix(0.25, 1.15, smoothstep(0.35, 0.7, fib)) * mix(0.6, 1.0, fray) * mix(0.15, 1.0, brk) * 1.3;
         }
         vec3 cc = mix(vec3(0.98, 0.98, 1.0), vec3(1.0, 0.62, 0.52), golden * (1.0 - storm)) * (0.85 + 2.0 * pow(max(mu, 0.0), 8.0)) * mix(0.08, 1.0, day);
+        if (ATMOS > 0.0) {  // cirrus is nine kilometres up: it keeps the sun, red, long after the low clouds have lost it
+            vec3 ccP = (vec3(0.98, 0.98, 1.0) * min(sunHigh, vec3(1.0)) + vec3(0.04, 0.05, 0.08)) * (0.85 + 2.0 * pow(max(mu, 0.0), 8.0));
+            cc = mix(cc, ccP, ATMOS * (1.0 - storm));
+        }
         float a = clamp(m * 0.8, 0.0, 1.0);
         col = mix(col, cc, a);
         cover = cover * (1.0 - a) + a;
@@ -2091,7 +2247,7 @@ void main()
     // Sun disc, glow, 22-degree halo and lens ghosts, dimmed by the clouds in front.
     if (!off(DIS_HALO)) {
         float vis = day * (1.0 - storm) * transmit;
-        col += vec3(1.0, 0.95, 0.85) * (exp(-sunAngle * sunAngle * 9000.0) * 6.0 + exp(-sunAngle * 18.0) * 0.45) * vis;
+        col += mix(vec3(1.0, 0.95, 0.85), min(seaSun * vec3(1.0, 1.0, 0.99), vec3(1.0)), ATMOS) * (exp(-sunAngle * sunAngle * 9000.0) * 6.0 + exp(-sunAngle * 18.0) * 0.45) * vis;
         float haloK = vis * (0.3 + highCover * (highKind == 1 ? 3.0 : 1.0));
         float r22 = 0.3840;
         col += vec3(1.0, 0.45, 0.35) * exp(-pow((sunAngle - r22 + 0.008) / 0.007, 2.0)) * 0.05 * haloK;

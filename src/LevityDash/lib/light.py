@@ -17,7 +17,7 @@ from dataclasses import dataclass
 from datetime import datetime, timezone
 from typing import Optional
 
-__all__ = ['Light', 'SkyLight', 'FIXED', 'current', 'override', 'lean', 'fixed', 'parse', 'sky', 'tint', 'reach', 'soften', 'surface', 'setSky', 'overcast', 'hazeShare', 'shadowStrength']
+__all__ = ['Light', 'SkyLight', 'FIXED', 'current', 'override', 'lean', 'fixed', 'parse', 'sky', 'tint', 'reach', 'soften', 'surface', 'setSky', 'overcast', 'hazeShare', 'shadowStrength', 'setAtmosphere', 'atmosphereStrength']
 
 #: How long a light is reused. The sun moves a quarter of a degree a minute: more often is wasted work.
 MAX_AGE = 30.0
@@ -170,6 +170,35 @@ OVERCAST_KEY = (0.86, 0.90, 1.0)
 OVERCAST_AMBIENT = (0.80, 0.84, 0.92)
 
 
+_atmosphere: dict = {'set': None, 'read': (0.0, 0.0)}
+
+
+def setAtmosphere(strength: Optional[float]) -> None:
+	"""Pin `[Sky] cloud-atmosphere` (0..1) for this process (a test, a render); ``None`` goes back to the environment and the config."""
+	_atmosphere.update(set=strength, read=(0.0, 0.0))
+
+
+def atmosphereStrength() -> float:
+	"""How much of the physical sun and dome colour (`lib/atmosphere.py`, the cloud shader's) the light takes: `LEVITY_CLOUD_ATMOSPHERE`, else
+	`[Sky] cloud-atmosphere`, 0 (off, the default) to 1. Read at most every :data:`MAX_AGE` seconds."""
+	if _atmosphere['set'] is not None:
+		return max(0.0, min(1.0, float(_atmosphere['set'])))
+	stamp, value = _atmosphere['read']
+	if stamp and time.monotonic() - stamp < MAX_AGE:
+		return value
+	import os
+	raw = os.environ.get('LEVITY_CLOUD_ATMOSPHERE')
+	try:
+		if not raw:
+			from LevityDash.lib.config import userConfig
+			raw = userConfig.get('Sky', 'cloud-atmosphere', fallback=None)
+		value = max(0.0, min(1.0, float(raw))) if raw not in (None, '') else 0.0
+	except Exception:  # noqa: BLE001 - no config or not a number: off
+		value = 0.0
+	_atmosphere['read'] = (time.monotonic(), value)
+	return value
+
+
 def sky(light: Optional[Light] = None) -> SkyLight:
 	"""The sky's light colour for ``light`` (the light now by default).
 
@@ -187,6 +216,13 @@ def sky(light: Optional[Light] = None) -> SkyLight:
 	level = _step(-0.20, 0.06, y)
 	key = _mix((1.0, 0.95, 0.86), (1.0, 0.55, 0.28), golden)
 	ambient = _mix((0.52, 0.64, 0.88), (0.64, 0.63, 0.76), golden)
+	if (physical := atmosphereStrength()) > 0:
+		# The physical sun and dome (the cloud shader's, `lib/atmosphere.py`) for a layer a few km up, mixed into the hand-tuned colours; the overcast mix below still applies on top.
+		from LevityDash.lib import atmosphere
+		sun, dome = atmosphere.sunlight(alt, 4.0), atmosphere.skylight(alt)
+		sun = _hue(sun) if max(sun) > 0.02 else _hue(dome)  # a sun behind the limb has no colour of its own: the dome's
+		key = _mix(key, sun, physical)
+		ambient = _mix(ambient, _hue(dome) if max(dome) > 1e-4 else ambient, physical)
 	if light.body == 'moon' and level < 0.5:
 		key = _mix((0.78, 0.84, 1.0), key, level * 2)  # moonlight is sunlight, but the eye reads it cool and silver
 	# Under overcast the sun's colour is lost in the cloud: the light is the cloud's own, a neutral cool grey-blue,
