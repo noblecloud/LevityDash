@@ -79,3 +79,34 @@ def test_the_conversion_is_on_for_macos_and_the_switch_turns_it_off(monkeypatch)
 	monkeypatch.setattr(ble.sys, 'platform', 'darwin')
 	monkeypatch.setenv('LEVITY_BLE_PLAIN', '0')
 	assert ble.plainAdvertisementsWanted() is False
+
+
+def test_a_value_that_is_not_a_buffer_passes_through_and_does_not_spoil_the_others():
+	import collections.abc
+	from LevityDash.lib.plugins import ble
+
+	class Array:   # an NSArray stand-in: a Sequence by registration only, neither list nor tuple, no buffer
+		def __init__(self, *items): self.elements = items
+		def __iter__(self): return iter(self.elements)
+		def __len__(self): return len(self.elements)
+		def __getitem__(self, i): return self.elements[i]
+	collections.abc.Sequence.register(Array)
+
+	class Data:
+		def __init__(self, raw): self.raw = raw
+		def __buffer__(self, flags): return memoryview(self.raw)
+
+	class Broken:   # a buffer whose copy fails
+		def __buffer__(self, flags): raise BufferError('nope')
+
+	services = Array('u1', 'u2')
+	before = dict(ble.PLAIN_STATS)
+	plain = ble.plainAdvertisement({'kCBAdvDataServiceUUIDs': services, 'kCBAdvDataManufacturerData': Data(b'\x01\x02xyz'),
+		'odd': Broken(), 'kCBAdvDataTxPowerLevel': 8})
+	assert plain['kCBAdvDataServiceUUIDs'] is services
+	assert plain['kCBAdvDataManufacturerData'] == b'\x01\x02xyz'
+	assert isinstance(plain['odd'], Broken) and plain['kCBAdvDataTxPowerLevel'] == 8
+	assert ble.PLAIN_STATS['converted'] == before['converted'] + 1
+	assert ble.PLAIN_STATS['failed_values'] == before['failed_values'] + 1
+	ble.plainAdvertisement({'kCBAdvDataLocalName': 'x'})
+	assert ble.PLAIN_STATS['untouched'] == before['untouched'] + 1
