@@ -1044,40 +1044,56 @@ class QuickBoard(QuickGlassLayer):
 	# -- tiles --
 
 	def _coveredByLayer(self, rect) -> bool:
-		"""True when `rect` lies inside a Quick layer that hides everything behind it (`quickOpaque()`, today the weather map once all
-		its base tiles are in) and that layer is the topmost visible item there: the tiles under it are never seen, so a change reported
-		there needs no repaint (the map's own pictures are made by `renderLayers`). `LEVITY_QUICK_SKIP_COVERED=0` turns it off."""
+		"""True when `rect` lies inside the picture of a Quick layer that is fully opaque (`entry['covers']`, measured when the picture was
+		made: every pixel's alpha is 255) and that layer is the topmost visible item there: the tiles under it are never seen, so a change
+		reported there needs no repaint (the layer's own pictures are made by `renderLayers`). Only items that say `quickMayCover` are
+		measured (the weather map). `LEVITY_QUICK_SKIP_COVERED=0` turns it off."""
 		for entry in self._layers.values():
+			covers = entry.get('covers')
+			if covers is None:
+				continue
 			item = entry['item']
-			opaque = getattr(item, 'quickOpaque', None)
 			try:
-				if opaque is None or not opaque() or not item.isVisible() or item.effectiveOpacity() < 0.999:
-					continue
-				if not item.sceneBoundingRect().contains(rect):
+				if not item.isVisible() or item.effectiveOpacity() < 0.999 or not covers.contains(rect):
 					continue
 				for top in self.view.scene().items(rect):
 					if top.isVisible() and top.opacity() > 0:
 						if top is item:
-							entry['opaque'] = True   # remembered: when it stops being so, `_watchCover` repaints what was skipped
 							return True
 						break
 			except (RuntimeError, TypeError):
 				continue
 		return False
 
-	def _watchCover(self, entry) -> None:
-		"""A layer that stopped hiding the ground (a base tile of the map went missing) after rects under it were skipped: the scene change
-		came before the map's paint said so, so the whole area is marked now and painted by the next sync."""
-		item = entry['item']
-		opaque = getattr(item, 'quickOpaque', None)
-		now = bool(opaque()) if opaque is not None else False
-		if entry.get('opaque') and not now:
+	@staticmethod
+	def _opaqueArea(item, local, image):
+		"""The layer's scene rectangle when its picture is fully opaque, else None (a corner or a hole shows what is behind)."""
+		try:
+			import numpy as np
+			fmt = image.format()
+			if fmt not in (QImage.Format.Format_ARGB32_Premultiplied, QImage.Format.Format_ARGB32, QImage.Format.Format_RGB32):
+				return None
+			if fmt != QImage.Format.Format_RGB32:
+				w, h = image.width(), image.height()
+				raw = np.frombuffer(image.constBits(), dtype=np.uint8, count=image.bytesPerLine() * h).reshape(h, image.bytesPerLine())
+				if int(raw[:, 3:w * 4:4].min()) != 255:
+					return None
+			return item.mapToScene(local).boundingRect()
+		except (RuntimeError, ValueError, TypeError):
+			return None
+
+	def _coverChanged(self, entry, now) -> None:
+		"""A layer's picture was made again: when it no longer hides the ground (a base tile went missing) after rects under it were
+		skipped, its whole area is marked and painted by the next sync, once."""
+		before = entry.get('covers')
+		entry['covers'] = now
+		if before is not None and now is None:
 			try:
+				item = entry['item']
 				self._markView(self.view.mapFromScene(item.sceneBoundingRect()).boundingRect().adjusted(-2, -2, 2, 2))
 				self.update()
 			except RuntimeError:
 				pass
-		entry['opaque'] = now and entry.get('opaque', False)
 
 	def _namesFor(self, rect) -> str:
 		"""The visible items under a changed rectangle, by class and key, for the sync log (`LEVITY_QUICK_SYNC_LOG`)."""
@@ -1660,14 +1676,15 @@ class QuickBoard(QuickGlassLayer):
 						pixmap, local = got
 						entry['local'] = local
 						entry['rev'] += 1
-						self.layerProvider.images[str(key)] = pixmap.toImage()
+						picture = pixmap.toImage()
+						self.layerProvider.images[str(key)] = picture
+						if _SKIP_COVERED and getattr(item, 'quickMayCover', False):
+							self._coverChanged(entry, self._opaqueArea(item, local, picture))
 						self.totals['layer_renders'] = self.totals.get('layer_renders', 0) + 1
 						kind = f'layer:{type(item).__name__}'
 						self.totals[kind] = self.totals.get(kind, 0) + 1
 					else:
 						entry['dirty'] = False
-				if entry.get('opaque'):
-					self._watchCover(entry)
 				local = entry.get('local')
 				if local is None or not item.isVisible():
 					continue
