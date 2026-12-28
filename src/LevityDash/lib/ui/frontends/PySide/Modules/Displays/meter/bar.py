@@ -1343,7 +1343,12 @@ class Bar(GlowMixin, Meter):
 			start = None
 		else:
 			whole = stroked(span(ta, 1.0), w, cap)
+			# the reveal runs to the value itself: `span` pulls the end in by a round cap's radius, which on a fat bar is most of it
 			upTo = span(ta, tb)
+			if cap == Qt.PenCapStyle.RoundCap and tb < 1.0 - 1e-9:
+				from_ = line.pointAt(ta)
+				upTo = QPainterPath(from_)
+				upTo.lineTo(line.pointAt(tb))
 			# a look keeps its body inside the outline, so a full bar would stop short of the track's end: carry the far end on past it
 			if tb >= 1.0 - 1e-9 and not upTo.isEmpty():
 				end, before = line.pointAt(1.0), line.pointAt(max(0.0, 1.0 - 0.01))

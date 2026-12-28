@@ -13,6 +13,8 @@ Until the first picture lands (and for an effect that fails), the plain shape sh
 """
 from __future__ import annotations
 
+import math
+
 from typing import Optional
 
 from PySide6.QtCore import QPointF, QRectF
@@ -40,8 +42,17 @@ def revealRegion(upTo: QPainterPath, width: float, reach: float, start: Optional
 	region = stroked(upTo, width + 2 * reach, Qt.PenCapStyle.FlatCap)
 	if start is not None:
 		disc = QPainterPath()
-		disc.addEllipse(start, width / 2 + reach, width / 2 + reach)
-		region = region.united(disc)
+		r = width / 2 + reach
+		disc.addEllipse(start, r, r)
+		# only the half behind the start: a whole disc would show the line up to its radius whatever the value, and a fat bar is short
+		ahead = upTo.pointAtPercent(min(0.01, 1.0))
+		angle = math.degrees(math.atan2(ahead.y() - start.y(), ahead.x() - start.x())) if ahead != start else 0.0
+		behind = QPainterPath()
+		behind.addRect(-r - 1, -r - 1, r + 1, 2 * r + 2)
+		move = QTransform()
+		move.translate(start.x(), start.y())
+		move.rotate(angle)
+		region = region.united(disc.intersected(move.map(behind)))
 	return region
 
 

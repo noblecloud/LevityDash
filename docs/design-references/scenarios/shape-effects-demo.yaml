@@ -1,0 +1,9 @@
+# live-week with three different cloud layers, to see a level on the cloud card's bars: low 20, mid 55, high 90.
+name: shape-effects-demo
+description: live-week with cloud cover low 20, mid 55 and high 90 held fixed.
+extends: live-week
+keys:
+  environment.clouds.cover.low: {value: 20}
+  environment.clouds.cover.mid: {value: 55}
+  environment.clouds.cover.high: {value: 90}
+  environment.clouds.cover.cover: {value: 90}
