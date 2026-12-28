@@ -115,6 +115,11 @@ def _find(owner):
 	return board, scene
 
 
+def _frontend() -> bool:
+	"""Whether the PySide frontend package is already loaded (the backend loads this file by path and must not pull it in)."""
+	return 'LevityDash.lib.ui.frontends.PySide' in sys.modules
+
+
 def _pictureBytes(value, depth: int = 0) -> tuple:
 	"""(pictures, bytes) of the QImages and QPixmaps in `value` (a picture, or a dict, list or tuple of them, two levels down)."""
 	from PySide6.QtGui import QImage, QPixmap
@@ -190,6 +195,8 @@ def caches(owner) -> dict:
 	out['pictures_by_holder'] = {k: [c, b >> 20] for k, (c, b) in top}
 	out['pictures_held_mb'] = sum(b for _c, b in held.values()) >> 20
 	try:
+		if not _frontend():
+			raise ImportError
 		from LevityDash.lib.ui.frontends.PySide import texteffect
 		sets = list(texteffect.ORBIT_SETS)
 		out['orbit_sets'] = [len(sets), sum(1 for m in sets if m is not None and not m.stop.is_set())]
@@ -197,6 +204,8 @@ def caches(owner) -> dict:
 	except Exception:   # noqa: BLE001
 		pass
 	try:
+		if not _frontend():
+			raise ImportError
 		from LevityDash.lib.ui.frontends.PySide.Modules.beam import styles
 		sizes = {}
 		for name in dir(styles):
@@ -220,6 +229,8 @@ def caches(owner) -> dict:
 	except Exception:   # noqa: BLE001
 		pass
 	try:
+		if not _frontend():
+			raise ImportError
 		from LevityDash.lib.ui.frontends.PySide import gooicon
 		out['gooicon_made'] = [len(gooicon._made), deepBytes(gooicon._made) >> 20]
 	except Exception:   # noqa: BLE001
@@ -388,7 +399,7 @@ def snapshot(owner=None, withDeep: bool = True) -> dict:
 	return out
 
 
-def install(window, board=None):
+def install(window, board=None, extra=None):
 	path = os.environ.get('LEVITY_MEMLOG')
 	if not path:
 		return None
@@ -430,6 +441,8 @@ def install(window, board=None):
 			last[0] = now
 		try:
 			line = snapshot(window, False)
+			if extra is not None:
+				line.update(extra())
 		except Exception as error:   # noqa: BLE001
 			line = {'error': repr(error)}
 		if withDeep and 'error' not in line:
