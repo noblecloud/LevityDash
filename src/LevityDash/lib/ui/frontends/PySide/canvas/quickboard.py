@@ -17,6 +17,7 @@ from __future__ import annotations
 import faulthandler
 import math
 import itertools
+import logging
 import os
 import sys
 import time
@@ -85,6 +86,11 @@ def pathToSvg(path: QPainterPath) -> str:
 
 
 _SKIP_COVERED = os.environ.get('LEVITY_QUICK_SKIP_COVERED', '1').lower() not in ('0', 'false', 'no')
+#: A Quick window that is not on screen (another Space, covered, minimised) stops working: no sync, no tile or layer pass, and the map's
+#: loop holds its steps. `LEVITY_QUICK_PAUSE_HIDDEN=0` keeps it drawing always. It pauses only after the window has been exposed once and
+#: has not been for `LEVITY_QUICK_PAUSE_AFTER` seconds (default 5), and resumes (one full sync) as soon as it is exposed again.
+_PAUSE_HIDDEN = os.environ.get('LEVITY_QUICK_PAUSE_HIDDEN', '1').lower() not in ('0', 'false', 'no')
+_PAUSE_AFTER = float(os.environ.get('LEVITY_QUICK_PAUSE_AFTER') or 5)
 _WHY = bool(os.environ.get('LEVITY_QUICK_WHY'))
 
 
@@ -576,6 +582,69 @@ class QuickBoard(QuickGlassLayer):
 		if self.window.isVisible():
 			_Log.limited('guard-hide', 'guard: the board window was visible, hidden again')
 			self.window.hide()
+		if _PAUSE_HIDDEN:
+			self._watchExposure()
+
+	paused = False
+	_hiddenSince = None
+	_everExposed = False
+
+	def _watchExposure(self) -> None:
+		"""Pause when the Quick window has been off screen for a while, resume the moment it is back. The signal is `QWindow.isExposed()`:
+		on macOS Qt turns it off when the window is fully occluded or on another Space (NSWindowOcclusionState). Anything unclear (never
+		exposed yet, not visible, no answer) keeps the board drawing."""
+		try:
+			quick = self.quick
+			exposed = bool(quick.isExposed())
+			visible = bool(quick.isVisible())
+		except RuntimeError:
+			return
+		now = time.monotonic()
+		if exposed:
+			self._everExposed = True
+			self._hiddenSince = None
+			if self.paused:
+				self.resume()
+			return
+		if not (self._everExposed and visible) or self.paused or self.fellBack:
+			return
+		if self._hiddenSince is None:
+			self._hiddenSince = now
+		elif now - self._hiddenSince >= _PAUSE_AFTER and not self.__dict__.get('_shotActive'):
+			self.pause()
+
+	def pause(self) -> None:
+		if self.paused:
+			return
+		self.paused = True
+		self.totals['pauses'] = self.totals.get('pauses', 0) + 1
+		for entry in self._layers.values():
+			entry['item']._quickPaused = True   # the map's loop holds its steps
+		logging.getLogger('LevityDash').warning(f'quick board paused: its window is not on screen (pause {self.totals["pauses"]})')
+		_Log.write('paused')
+		if _stats_log.ON:
+			_stats_log.note('pause', 'paused')
+
+	def resume(self) -> None:
+		if not self.paused:
+			return
+		self.paused = False
+		self._allDirty = True   # the tiles hold the last picture until this sync repaints them: one full sync, now
+		for effect in list(self._effects.values()):
+			effect.dirty = True
+		for entry in self._layers.values():
+			entry['dirty'] = True
+			try:
+				entry['item']._quickPaused = False
+			except RuntimeError:
+				pass
+		self._sigLast = None
+		logging.getLogger('LevityDash').warning('quick board resumed: its window is on screen again')
+		_Log.write('resumed')
+		if _stats_log.ON:
+			_stats_log.note('pause', 'resumed')
+		self.sync()
+		self.update()
 
 	def _shareMenuBar(self) -> None:
 		"""macOS: the native menu bar belongs to the board's own window, which is hidden, so with the Quick window in front the
@@ -1032,6 +1101,9 @@ class QuickBoard(QuickGlassLayer):
 			return '?'
 
 	def sceneChanged(self, rects) -> None:
+		if self.paused:
+			self._allDirty = True   # everything is painted again on resume; no per-rect work meanwhile
+			return
 		if _stats_log.ON:
 			_stats_log.note('scene-changed', f'{min(len(rects), 9)} rects' + (' (slide)' if self.slideMoving() else ''))
 		self.thermal.touched(rects)
@@ -1697,6 +1769,9 @@ class QuickBoard(QuickGlassLayer):
 					painter = QPainter(image)
 					painter.setRenderHint(QPainter.RenderHint.Antialiasing)
 					self.shotDrawing = True
+					layers = [e['item'] for e in self._layers.values()]
+					for item in layers:
+						item._quickDrawing = True   # a picture of the items: the layers (the map) paint themselves too, they have no tiles here
 					try:
 						# only this strip is exposed, so the items outside it are not painted at all (a clip would still paint them)
 						height = rect.height() * (bottom - top) / image.height()
@@ -1704,6 +1779,8 @@ class QuickBoard(QuickGlassLayer):
 					finally:
 						painter.end()
 						self.shotDrawing = False
+						for item in layers:
+							item._quickDrawing = False
 				state['n'] += 1
 			except RuntimeError:
 				finish(None)
@@ -2204,6 +2281,9 @@ class QuickBoard(QuickGlassLayer):
 		return [f for f in out if f['id'] not in hidden]   # lava and ice stand there instead
 
 	def sync(self) -> None:
+		if self.paused:
+			self.totals['paused_syncs'] = self.totals.get('paused_syncs', 0) + 1
+			return
 		started = time.perf_counter()
 		if _stats_log.ON:
 			f = sys._getframe(1)

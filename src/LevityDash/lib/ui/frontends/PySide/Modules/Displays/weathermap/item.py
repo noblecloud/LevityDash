@@ -506,6 +506,9 @@ class WeatherMap(Panel, tag='map'):
 			self._stepper.start(self._speed)
 
 	def _step(self):
+		if getattr(self, '_quickPaused', False):   # the Quick board's window is not on screen: hold the loop, look again in a second
+			self._stepper.start(1000)
+			return
 		if not self._ready or self._layer != 'radar' or not self._animate or self._paused or not self._frames:
 			return
 		vp = self._viewport()
