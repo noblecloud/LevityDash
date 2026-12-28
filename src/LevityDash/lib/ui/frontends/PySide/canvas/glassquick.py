@@ -133,6 +133,38 @@ class _Faces(QQuickImageProvider):
 		return self.images.get(id.split('/')[0]) or QImage(1, 1, QImage.Format.Format_ARGB32_Premultiplied)
 
 
+_OVERSIZE_WARNED: set = set()
+
+
+def captureTooBig(effect) -> bool:
+	"""True when picturing `effect`'s source would take far more than the window can show (the source's device-pixel bounds, as Qt
+	will allocate them: the item and, unless it clips them, its children). One item with silly bounds (an effect's "show everything"
+	clip 20,000 units wide made a 1.6 billion pixel face on lev and took the board down at 8.7 GB) then costs only its own look:
+	nothing is captured for it, and one warning names it and its bounds. Room is left for shadows and glows: three window sizes and
+	1024 px more on each side, and a quarter of the pixels a window of that size would be."""
+	try:
+		view = effect.layer.view
+		ratio = max(1.0, view.devicePixelRatioF())
+		# (Qt gives the device-pixel bounds only inside `draw`, so: the logical ones through the view's own transform)
+		local = effect.sourceBoundingRect(Qt.CoordinateSystem.LogicalCoordinates)
+		box = view.mapFromScene(effect.target.mapToScene(local)).boundingRect()
+		box = QRectF(0, 0, box.width() * ratio, box.height() * ratio)
+		vw, vh = view.viewport().width() * ratio, view.viewport().height() * ratio
+		if box.width() <= 3 * vw + 1024 and box.height() <= 3 * vh + 1024 and box.width() * box.height() <= 9 * vw * vh + 1_000_000:
+			return False
+		name = getattr(effect, 'name', '?')
+		if name not in _OVERSIZE_WARNED:
+			_OVERSIZE_WARNED.add(name)
+			target = effect.target
+			import logging
+			logging.getLogger(__name__).warning(
+				'Quick board: %s (%s) would be pictured at %dx%d device pixels (window %dx%d); it is left unpictured. Bounds %s, children %s.',
+				name, type(target).__name__, box.width(), box.height(), vw, vh, target.boundingRect().getRect(), target.childrenBoundingRect().getRect())
+		return True
+	except RuntimeError:
+		return False
+
+
 class _Capture(QGraphicsEffect):
 	"""Stage two: sits on a glass card (or the band holding it) and, instead of drawing it on the board, hands its picture
 	to the Quick layer. Qt caches the source picture until the item's content changes, so a card that only moves is not
@@ -147,6 +179,8 @@ class _Capture(QGraphicsEffect):
 			viewport = self.layer.view.viewport()
 			if painter.device() is not viewport:
 				return  # a grab or a render at another scale: the Quick layer's own picture stands in for the card
+			if captureTooBig(self):
+				return
 			offset = QPoint()
 			pixmap = self.sourcePixmap(Qt.CoordinateSystem.DeviceCoordinates, offset, QGraphicsEffect.PixmapPadMode.NoPad)
 			if pixmap.isNull():

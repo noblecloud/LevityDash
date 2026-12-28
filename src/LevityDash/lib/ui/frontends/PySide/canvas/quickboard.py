@@ -29,7 +29,7 @@ from PySide6.QtGui import QBrush, QImage, QKeyEvent, QMouseEvent, QPainter, QPai
 from PySide6.QtQuick import QQuickImageProvider, QQuickView
 from PySide6.QtWidgets import QApplication, QGraphicsEffect, QGraphicsItem, QGraphicsPathItem
 
-from .glassquick import CUT_ROLES, QuickGlassLayer, _Capture, _Rows
+from .glassquick import CUT_ROLES, QuickGlassLayer, _Capture, _Rows, captureTooBig
 from .quickthermal import ThermalValues
 
 __all__ = ['QuickBoard', 'enabled']
@@ -242,6 +242,8 @@ class _FaceCapture(_Capture):
 			size = self.target.sceneBoundingRect().size()   # another size is not a slide: the old picture would stand at a wrong place
 			if self._where is not None and where != self._where and size == self._size and now - self._when < 0.25 and self.name in layer._faces:
 				QTimer.singleShot(300, layer.update)
+				return
+			if captureTooBig(self):
 				return
 			offset = QPoint()
 			t0 = time.perf_counter()
