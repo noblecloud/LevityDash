@@ -20,6 +20,8 @@ from pathlib import Path
 from PySide6.QtCore import QAbstractListModel, QByteArray, QEvent, QModelIndex, QObject, QPoint, QPointF, QRectF, Qt, QTimer, QUrl
 from PySide6.QtGui import QColor, QImage, QPainter
 from PySide6.QtQuick import QQuickImageProvider, QQuickView
+
+from . import syncstats as _syncstats
 from PySide6.QtWidgets import QGraphicsEffect, QGraphicsItem, QGraphicsPathItem
 
 __all__ = ['QuickGlassLayer', 'enabled']
@@ -225,6 +227,10 @@ class QuickGlassLayer(QObject):
 		return glass is not None and getattr(glass, 'style', None) == 'liquid'
 
 	def update(self, *args) -> None:
+		if _syncstats.ON:
+			import sys
+			f1, f2 = sys._getframe(1), sys._getframe(2)
+			_syncstats.note('sync-asked-by', f'{f1.f_code.co_name}<{f2.f_code.co_name}:{f2.f_lineno}' + ('' if not self._pending else ' (already pending)'))
 		if not self._pending:   # one sync per event-loop turn however many cards moved
 			self._pending = True
 			QTimer.singleShot(0, self._syncNow)

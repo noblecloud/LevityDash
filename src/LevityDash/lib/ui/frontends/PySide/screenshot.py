@@ -318,6 +318,9 @@ def start(window, port: int, *, base: int | None = None, index: int = 0, ids: li
 
 		def do_GET(self):
 			url = urlparse(self.path)
+			from .canvas import syncstats   # who asks for pictures (`LEVITY_QUICK_SYNC_LOG`)
+			if syncstats.ON:
+				syncstats.note('http-request', f'{self.client_address[0]} {url.path}?{url.query[:40]} ua={(self.headers.get("User-Agent") or "-")[:30]}')
 			if url.path == '/health':
 				return self._send(200, b'ok')
 			if url.path not in ('/screenshot', '/graphs', '/state'):
