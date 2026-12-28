@@ -247,6 +247,7 @@ class SharedScanner:
 			with self._lock:
 				self._scanner = scanner
 			self._pruneTask = asyncio.ensure_future(self._pruneLoop(scanner))
+			log.info('Shared BLE scanner started')
 			if plainAdvertisementsWanted() and installPlainAdvertisements(scanner):
 				log.info('BLE: advertisements are copied to plain bytes before bleak reads them')
 		except Exception as e:
@@ -311,30 +312,59 @@ class SharedScanner:
 			log.error(f'Error stopping shared BLE scanner: {e}')
 
 
-def _dataToBytes(value):
-	"""One NSData (or anything buffer-like) as plain bytes. `bytes(memoryview(value))` is the one operation that does not keep the
-	NSData alive in pyobjc 12.2.1: on lev, 2,000 calls of `bytes(d)`, `d.bytes().tobytes()`, `d[0:2]` or `bytes(d[2:])` each kept
-	2,000 objects, this one 0. A value that is already bytes, str, a number or None is returned as it is."""
-	if isinstance(value, (bytes, str, int, float, type(None))):
-		return value
-	return bytes(memoryview(value))
+#: What the conversion did since start: advertisements with data copied out, advertisements with nothing to copy, values that could
+#: not be converted (left as they were). The backend log reads it, so one reading shows whether the fix is working.
+PLAIN_STATS = {'converted': 0, 'untouched': 0, 'failed_values': 0}
+_failedKinds: set = set()
+
+
+def _plainValue(value):
+	"""`value` as bytes if it is a buffer (an NSData), else unchanged: strings, numbers, CBUUIDs, NSArrays and anything memoryview does not
+	accept pass through. Returns (value, converted)."""
+	if value is None or isinstance(value, (bytes, str, int, float)):
+		return value, False
+	try:
+		view = memoryview(value)
+	except TypeError:
+		return value, False   # not a buffer: nothing to copy
+	except Exception as e:   # noqa: BLE001 - a buffer that cannot be opened
+		return _plainFailed(value, e)
+	try:
+		return bytes(view), True
+	except Exception as e:   # noqa: BLE001 - one odd value must not undo the rest
+		return _plainFailed(value, e)
+
+
+def _plainFailed(value, e):
+	PLAIN_STATS['failed_values'] += 1
+	kind = type(value).__name__
+	if kind not in _failedKinds:
+		_failedKinds.add(kind)
+		log.warning(f'BLE: could not copy a {kind} out of an advertisement ({e!r}); it is passed as it is (reported once per kind)')
+	return value, False
 
 
 def plainAdvertisement(adv_data):
-	"""A plain Python dict with `adv_data`'s keys, its NSData values turned to bytes (also inside the service-data dictionary).
+	"""A plain Python dict with `adv_data`'s keys and its NSData values turned to bytes (also inside the service-data dictionary); every
+	other value is passed on unchanged, each judged on its own.
 
-	bleak's macOS callback only reads these with `.get()`, truth tests, slices and `bytes()`, all of which bytes allows. The
-	run 11 backend log shows one NSData kept alive per advertisement, held by native references (no Python holder), so the
-	data is copied out of the platform objects here, before bleak slices them."""
-	out = {}
+	bleak's macOS callback only reads these with `.get()`, truth tests, slices and `bytes()`, all of which bytes allows. The run 11
+	backend log shows one NSData kept alive per advertisement, held by native references (no Python holder). On lev, 2,000 calls of
+	slicing an NSData, `bytes(d)`, `bytes(d[2:])` and `d.bytes().tobytes()` each kept 2,000 objects and `bytes(memoryview(d))` none,
+	so the data is copied out here before bleak touches it."""
+	out, converted = {}, False
 	for key, value in adv_data.items():
-		if hasattr(value, 'items'):
-			value = {k: _dataToBytes(v) for k, v in value.items()}
-		elif isinstance(value, (list, tuple)):
-			value = list(value)
+		if hasattr(value, 'items') and not isinstance(value, (bytes, str)):
+			inner = {}
+			for k, v in value.items():
+				inner[k], did = _plainValue(v)
+				converted = converted or did
+			value = inner
 		else:
-			value = _dataToBytes(value)
+			value, did = _plainValue(value)
+			converted = converted or did
 		out[str(key)] = value
+	PLAIN_STATS['converted' if converted else 'untouched'] += 1
 	return out
 
 
