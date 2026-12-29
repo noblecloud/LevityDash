@@ -40,7 +40,7 @@ items:
             fallback: {wght: 900, ROND: 100}
           tracking: -0.056
           color: '#fbf7ec'
-          text-effect: {style: cloud, orbit: 0.45, orbit-radius: 0.9}
+          text-effect: {style: cloud, orbit: 0.45, orbit-radius: 0.9, icon: true}
           change-animation: none
           alignment: BottomRight
           format-hint: ['0:00', '10:00']
@@ -61,8 +61,8 @@ items:
               tracking: 0.03
               corner: 0.05
               color: '#fbf7ec'
-              change-animation: shuffle 900ms
-              text-effect: {style: goo, spread: 0.04, liquidity: 0.65, tone: '#4d5568', dome: 0.1445, cast: 0.2, cast-softness: 0.09, cast-color: '#0c1424'}
+              change-animation: none
+              text-effect: {style: cloud}
               alignment: BottomLeft
               filters: [Lower]
               format-hint: pm

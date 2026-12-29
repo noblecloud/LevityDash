@@ -246,6 +246,8 @@ class TextEffect:
 			                           ('orbit-bottom', 'orbitBottom', 60.0), ('orbit-radius', 'orbitRadius', None)):
 				if getattr(self, attr) != default:
 					out[key] = getattr(self, attr)
+			if self.icon is not None:
+				out['icon'] = self.icon.encode()
 			return self.style if len(out) == 1 else out
 		if self.depth != DEFAULT_DEPTH[self.style]:
 			out['depth'] = self.depth
@@ -349,6 +351,7 @@ def _parseOrbit(value: dict, fields: dict) -> None:
 def _parseLook(style: str, module, value: Any) -> TextEffect:
 	settings = module.SETTINGS
 	orbits = bool(getattr(module, 'ORBIT', False))
+	icons = bool(getattr(module, 'ICON', False))
 	fields: dict = {}
 	if isinstance(value, str):
 		if len(value.split()) > 1:
@@ -357,6 +360,8 @@ def _parseLook(style: str, module, value: Any) -> TextEffect:
 	allowed = ['style', 'light', *(key for key in settings if key not in ('style', 'light'))]
 	if orbits:
 		allowed += list(ORBIT_KEYS)
+	if icons:
+		allowed += ['icon']
 	if unknown := set(value) - set(allowed):
 		raise ValueError(f'text-effect {style} takes {", ".join(allowed)}, not {", ".join(sorted(map(str, unknown)))}')
 	if value.get('light') is not None:
@@ -364,7 +369,7 @@ def _parseLook(style: str, module, value: Any) -> TextEffect:
 		lightlib.parse(value['light'])  # raises for a light that does not exist
 		fields['light'] = value['light']
 	chosen = []
-	for key in sorted(set(value) - {'style', 'light'}):
+	for key in sorted(set(value) - {'style', 'light', 'icon'}):
 		if orbits and key in ORBIT_KEYS:
 			continue
 		default, low, high = settings[key][:3]
@@ -379,6 +384,8 @@ def _parseLook(style: str, module, value: Any) -> TextEffect:
 		chosen.append((key, given))
 	if orbits:
 		_parseOrbit(value, fields)
+	if icons and (icon := _parseIcon(value.get('icon'))) is not None:
+		fields['icon'] = icon
 	return TextEffect(style, look=tuple(chosen), **fields)
 
 

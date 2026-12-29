@@ -25,6 +25,7 @@ def fake(monkeypatch):
 	module.REACH = (0.1, 0.2, 0.1, 0.1)
 	module.SETTINGS = {'puff': (0.3, 0.0, 1.0, 'how puffy'), 'tint': ('', None, None, 'a colour')}
 	module.ORBIT = True
+	module.ICON = True
 	module.calls, module.broken = [], False
 
 	def render(canvas, puff, tint):
@@ -94,6 +95,27 @@ def test_parse_rejects_orbit_on_a_look_without_one(fake, monkeypatch):
 	monkeypatch.delattr(fake, 'ORBIT')
 	with pytest.raises(ValueError, match='not orbit'):
 		text_effect.parse({'style': 'cloud', 'orbit': 0.45})
+
+
+def test_parse_icon_on_a_look(fake):
+	effect = text_effect.parse({'style': 'cloud', 'icon': True})
+	assert effect.icon is not None and effect.icon.key == text_effect.ICON_KEY and effect.icon.kind is None
+	fixed = text_effect.parse({'style': 'cloud', 'icon': {'kind': 'snow', 'size': 0.5}})
+	assert fixed.icon.kind == 'snow' and fixed.icon.size == 0.5
+	assert text_effect.parse(effect.encode()) == effect and text_effect.parse(fixed.encode()) == fixed
+	assert text_effect.parse('cloud').icon is None
+
+
+def test_parse_rejects_icon_on_a_look_without_one(fake, monkeypatch):
+	monkeypatch.delattr(fake, 'ICON')
+	with pytest.raises(ValueError, match='not icon'):
+		text_effect.parse({'style': 'cloud', 'icon': True})
+
+
+def test_the_cloud_look_takes_the_icon():
+	assert getattr(textlooks.load('cloud'), 'ICON', False)
+	effect = text_effect.parse({'style': 'cloud', 'icon': 'rain'})
+	assert effect.icon.kind == 'rain'
 
 
 # -- on a dashboard --
@@ -240,28 +262,35 @@ def test_a_roll_ends_with_a_picture_of_the_whole_number(looks, monkeypatch, new)
 
 # -- the clock's colon on a look --
 
-def test_the_orbit_nubs_move_and_leave_the_dots_whole(looks):
-	"""One puff circles each dot of the colon, the top one four times as fast as the bottom, and the puff only adds
-	ink (never an opaque black bite out of the dot)."""
+def test_the_orbit_bulges_move_and_leave_the_dots_whole(looks):
+	"""The colon's two dots each get a loop of the look's own cloud bent outward: the top one four times as fast as
+	the bottom, frames made once off the screen thread, and the pictures only add ink (never an opaque black bite)."""
 	from PySide6.QtCore import QPointF
 	from PySide6.QtGui import QImage
 	text = labelIn(looks, '12:34', **{'text-effect': {'style': 'cloud', 'orbit': 0.5, 'orbit-radius': 0.9}})
 	land(looks)
 	layer = text._effectLayers[0]
 	state = layer.__dict__.get('_lookOrbit')
-	assert state is not None and len(state.items) == 2
-	assert all(item.pixmap().width() > 1 for item in state.items)
+	assert state is not None and len(state.items) == 2 and state.frames is not None
+	top, bottom = state.frames
+	assert top[0] == 10 and bottom[0] == 3      # a 15 s top loop at 10 pictures a second, a 60 s bottom at 3
+	assert len(top[1]) == 150 and len(bottom[1]) == 180
 	state.tick(now=1000.0)
 	before = [QPointF(item.pos()) for item in state.items]
+	framesBefore = [item.pixmap().cacheKey() for item in state.items]
 	state.tick(now=1000.0 + 15 / 4)   # a quarter of the top's 15 s, a sixteenth of the bottom's 60 s
 	after = [item.pos() for item in state.items]
+	assert all(item.pixmap().width() > 1 for item in state.items)
 	assert (after[0] - before[0]).manhattanLength() > 2 and after[1] != before[1]
 	assert (after[1] - before[1]).manhattanLength() < (after[0] - before[0]).manhattanLength()
+	assert all(item.pixmap().cacheKey() != was for item, was in zip(state.items, framesBefore))
 	for item in state.items:
 		image = item.pixmap().toImage().convertToFormat(QImage.Format.Format_RGBA8888_Premultiplied)
 		px = np.frombuffer(image.constBits(), np.uint8).reshape(image.height(), image.bytesPerLine())[:, :image.width() * 4]
 		px = px.reshape(image.height(), image.width(), 4).astype(np.float32) / 255
+		assert (px[..., 3] > 0.2).sum() > 30
 		assert not ((px[..., 3] > 0.5) & (px[..., :3].max(axis=-1) < 0.1)).any()
+		assert (px[..., :3] <= px[..., 3:] + 0.02).all()
 	text.setTextEffect(None)
 
 
@@ -270,38 +299,86 @@ def test_the_orbit_is_dropped_with_its_look(looks):
 	land(looks)
 	layer = text._effectLayers[0]
 	state = layer.__dict__.get('_lookOrbit')
-	assert state is not None and state.timer.isActive()
+	assert state is not None and state.timer.isActive() and state.frames is not None
 	text.setTextEffect(None)
-	assert '_lookOrbit' not in layer.__dict__ and not state.timer.isActive()
+	assert '_lookOrbit' not in layer.__dict__ and not state.timer.isActive() and state.stop.is_set()
+	assert state.frames is None
 
 
-def test_a_cloud_nub_is_a_lit_puff_and_never_an_opaque_black_bite(dashboard):
-	"""The real cloud look on a nodule's disc: premultiplied, no opaque black (its soft shade is translucent), and it
-	follows the light."""
-	from types import SimpleNamespace
-	from PySide6.QtGui import QImage
+def test_the_orbit_bulge_is_the_dot_cloud_and_has_no_opaque_black_bite(dashboard):
+	"""The real cloud look on a dot: the bulge delta is clean premultiplied ink, it adds a bulge on the side the
+	nodule is on and none on the other, and it follows the light because the picture it is made from does."""
+	from PySide6.QtGui import QImage, QPainter, QColor
+	from PySide6.QtCore import QPointF, Qt
 	from LevityDash.lib.ui.frontends.PySide import lookpicture
 	look = textlooks.load('cloud')
-	lookpicture._cache.clear()
-	lookpicture._cacheSize = 0
-	try:
-		job = SimpleNamespace(name='cloud', look=look, settings={}, scale=1.0, px=150.0, ink=(0.98, 0.96, 0.9, 1.0), inkKey=0xfff6e6ff,
-		                      light=(225.0, 40.0, None, None, None, None),
-		                      orbit=SimpleNamespace(nodule=9.5, radius=21.0, reach=19.0, top=15.0, bottom=60.0, dots=[(0.0, 0.0), (0.0, 68.0)]))
-		def pixels(nub):
-			image = nub.image.convertToFormat(QImage.Format.Format_RGBA8888_Premultiplied)
-			w, h = image.width(), image.height()
-			data = np.frombuffer(image.constBits(), np.uint8).reshape(h, image.bytesPerLine())[:, :w * 4]
-			return data.reshape(h, w, 4).astype(np.float32) / 255
-		px = pixels(lookpicture._nub(job))
-		assert (px[..., 3] > 0.5).sum() > 50
-		assert not ((px[..., 3] > 0.5) & (px[..., :3].max(axis=-1) < 0.1)).any()
-		assert (px[..., :3] <= px[..., 3:] + 0.02).all()
-		job.light = (45.0, 20.0, None, None, None, None)
-		assert not np.array_equal(px, pixels(lookpicture._nub(job)))
-	finally:
-		lookpicture._cache.clear()
-		lookpicture._cacheSize = 0
+	w = h = 150
+	image = QImage(w, h, QImage.Format.Format_Alpha8)
+	image.fill(0)
+	painter = QPainter(image)
+	painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+	painter.setBrush(QColor(255, 255, 255))
+	painter.setPen(Qt.PenStyle.NoPen)
+	painter.drawEllipse(QPointF(w / 2, h / 2), 22.0, 22.0)
+	painter.end()
+	mask = np.frombuffer(image.constBits(), np.uint8).reshape(h, image.bytesPerLine())[:, :w].astype(np.float32) / 255
+	canvas = textlooks.Canvas(mask, 150.0, (0.98, 0.96, 0.92), textlooks.Lit(toward=(-0.6, -0.6, 0.5)), 1)
+	picture = look.render(canvas).astype(np.float32)
+	R, rn, D = 22.0, 9.9, 19.8
+	right, pos = lookpicture._warpOrbit(picture, 0.0, w / 2, h / 2, R, rn, D)
+	left, _ = lookpicture._warpOrbit(picture, 3.14159265, w / 2, h / 2, R, rn, D)
+	assert right is not None and left is not None
+	for delta in (right, left):
+		assert (delta[..., 3] > 0.2).sum() > 50
+		assert not ((delta[..., 3] > 0.5) & (delta[..., :3].max(axis=-1) < 0.1)).any()
+		assert (delta[..., :3] <= delta[..., 3:] + 0.02).all()
+		assert (delta[..., :3] >= -1e-5).all()
+	x0, y0 = pos
+	xs = np.nonzero(right[..., 3] > 0.2)[1] + x0
+	assert xs.mean() > w / 2 + R * 0.6   # outside the rim, on the nodule's side
+	lines, _ = lookpicture._warpOrbit(picture, 0.0, w / 2, h / 2, R, rn, D)
+	assert lines is not None and np.array_equal(lines, right)   # the same picture and angle give the same frames
+
+
+def test_a_look_with_an_icon_joins_it_to_the_first_digit(looks):
+	text = labelIn(looks, '12:34', **{'text-effect': {'style': 'cloud', 'icon': 'rain'}})
+	land(looks)
+	layer = text._effectLayers[0]
+	plain = text.path()
+	joined = layer.silhouette(plain)
+	assert layer._iconShown == 'rain'
+	assert joined.boundingRect().left() < plain.boundingRect().left() - 0.1 * plain.boundingRect().height()
+	shown = layer._lookItem.mapRectToParent(layer._lookItem.boundingRect())
+	assert shown.left() < plain.boundingRect().left()   # the picture holds the icon left of the text's box
+
+
+def test_a_looks_icon_follows_the_weather_and_rebuilds(looks, monkeypatch):
+	from LevityDash.lib.ui.frontends.PySide.Modules.Displays.polar import feed
+
+	class Feed:
+		value, closed = 45, False
+		def __init__(self, key, changed): self.key, self.changed = key, changed
+		def get(self): return Feed.value
+		def close(self): Feed.closed = True
+
+	made = []
+	monkeypatch.setattr(feed, 'openCurrent', lambda key, changed: made.append(Feed(key, changed)) or made[-1])
+	text = labelIn(looks, '12:34', **{'text-effect': {'style': 'cloud', 'icon': True}})
+	land(looks)
+	layer = text._effectLayers[0]
+	assert made and made[0].key == 'environment.condition.weatherCode'
+	assert layer._iconShown == 'fog'
+	first = layer._lookItem.pixmap().cacheKey()
+	before = layer._lookItem.pixmap().toImage()
+	Feed.value = 63   # rain
+	made[0].changed(63)
+	land(looks)
+	assert layer._iconShown == 'rain' and layer.iconKind() == 'rain'
+	assert layer._lookItem.pixmap().cacheKey() != first
+	after = layer._lookItem.pixmap().toImage()
+	assert after.size() != before.size() or after != before
+	text.setTextEffect(None)
+	assert Feed.closed
 
 
 @pytest.mark.parametrize('name', textlooks.LOOKS)

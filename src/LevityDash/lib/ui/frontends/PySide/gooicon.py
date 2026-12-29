@@ -198,9 +198,11 @@ def _outline(path: QPainterPath, step: float):
 	return np.concatenate(out) if out else np.empty((0, 2))
 
 
-def join(kind: str, text: QPainterPath, size: float, gap: float, neck: float, middle: Optional[float] = None) -> Optional[IconGoo]:
+def join(kind: str, text: QPainterPath, size: float, gap: float, neck: float, middle: Optional[float] = None, fuse: float = 0.0) -> Optional[IconGoo]:
 	"""`text`'s outline with the icon `kind` at its left, about `size` tall, `gap` away and joined by a neck `neck` thick (shares of
-	the text's height). `middle` is the height it is centred on (the colon's; the text's own when None)."""
+	the text's height). `middle` is the height it is centred on (the colon's; the text's own when None). `fuse` swells a sun's
+	disc and rays by that share of the text's height before the union, so a solid material (a look, not the goo's field)
+	closes the gaps between them instead of drawing them as loose puffs; the icons whose gaps are their meaning are left alone."""
 	import numpy as np
 	rect = text.boundingRect()
 	D = rect.height()
@@ -209,6 +211,14 @@ def join(kind: str, text: QPainterPath, size: float, gap: float, neck: float, mi
 	pieces, host = parts(kind)
 	step = D / 150
 	whole = _union(*(path for path, _ in pieces))
+	stroker = None
+	if fuse > 0 and kind in ('clear', 'partly'):   # a sun's rays should meet their disc; other icons' drops, bars, flakes and bolt are their gaps
+		# the pieces are in the unit box (scaled by K); this width maps to `fuse * D` in the text's own units
+		stroker = QPainterPathStroker()
+		stroker.setWidth(fuse * K / size)
+		stroker.setJoinStyle(Qt.PenJoinStyle.RoundJoin)
+		stroker.setCapStyle(Qt.PenCapStyle.RoundCap)
+		whole = _union(whole, stroker.createStroke(pieces[0][0]))
 	scale = size * D / K
 	middle = rect.center().y() if middle is None else middle
 	place = QTransform()
@@ -229,7 +239,12 @@ def join(kind: str, text: QPainterPath, size: float, gap: float, neck: float, mi
 			break
 		x += max(.006 * D, .6 * room)
 	place = place * QTransform.fromTranslate(x, 0)
-	shown = [(place.map(path), colour) for path, colour in pieces]
+	shownParts = [(place.map(path), colour) for path, colour in pieces]
+	if stroker is not None:   # the icon's own shapes plus the first one's swelling (stroke alone would be a hollow ring)
+		fused = _union(*(path for path, _ in shownParts), place.map(stroker.createStroke(pieces[0][0])))
+	else:
+		fused = _union(*(path for path, _ in shownParts))
+	shown = shownParts
 
 	# the neck: an hourglass between the nearest points of the letter and the piece it grows from
 	base = _outline(place.map(host), 2 * step)
@@ -246,7 +261,7 @@ def join(kind: str, text: QPainterPath, size: float, gap: float, neck: float, mi
 	bridge.lineTo(QPointF(*(b - n * wide * .8)))
 	bridge.quadTo(QPointF(*(mid - n * thin)), QPointF(*(a - n * wide)))
 	bridge.closeSubpath()
-	return IconGoo(kind, _union(text, bridge, *(path for path, _ in shown)), text, shown)
+	return IconGoo(kind, _union(text, bridge, fused), text, shown)
 
 
 # -- its colours --

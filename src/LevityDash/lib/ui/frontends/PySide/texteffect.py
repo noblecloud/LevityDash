@@ -340,6 +340,9 @@ CHANGE_LOG = _os.environ.get('LEVITY_CHANGE_LOG', '0') not in ('', '0')
 ORBIT_TOP_S, ORBIT_TOP_FPS = 15, 10   # the top nodule moves ~12 px a second: 10 a second is about a pixel a frame
 ORBIT_BOTTOM_S, ORBIT_BOTTOM_FPS = 60, 3   # the bottom one a quarter of that
 ORBIT_PIXELS = 60000   # a window is made at most this big, whatever the screen: it is soft, and 2x screens would be 4x the work
+#: A look's weather icon (`gooicon.join`) swells a sun's main shape by this share of the text height: a solid look has no
+#: goo field to join its rays to its disc, so they meet in the outline instead of floating apart.
+LOOK_ICON_FUSE = 0.06
 
 
 def _colonDots(path: QPainterPath, h: float):
@@ -682,8 +685,8 @@ class TextEffectLayer:
 			self._iconLater = False
 
 	def iconKind(self) -> Optional[str]:
-		"""The icon this goo shows now, or None: no `icon`, or no reading yet."""
-		icon = self.effect.icon if self.effect is not None and self.effect.style == 'goo' else None
+		"""The icon this effect shows now, or None: no `icon`, or no reading yet."""
+		icon = self.effect.icon if self.effect is not None else None
 		if icon is None:
 			return None
 		if icon.kind is not None:
@@ -706,7 +709,8 @@ class TextEffectLayer:
 			icon = self.effect.icon
 			dots = _colonDots(path, path.boundingRect().height())
 			middle = (dots[0].top() + dots[1].bottom()) / 2 if dots is not None else None
-			made = gooicon.join(kind, QPainterPath(path), icon.size, icon.gap, icon.neck, middle)
+			# a look is solid, not a goo field: its icon's parts are swelled a little so a sun's rays meet its disc
+			made = gooicon.join(kind, QPainterPath(path), icon.size, icon.gap, icon.neck, middle, fuse=LOOK_ICON_FUSE if self.effect.isLook else 0.0)
 			if made is None:
 				return path
 			self._iconMade = [*self._iconMade[-3:], made]
@@ -950,6 +954,7 @@ class TextEffectLayer:
 		self._disposeStale()
 		self.children = [] if picture is None else [picture]
 		self._built = self._wobble = self._hover = None
+		self._iconShown = self.iconKind()
 		_wobblers.discard(self)
 		self.stopOrbit()
 		if (orbit := self.__dict__.pop('_orbit', None)) is not None:

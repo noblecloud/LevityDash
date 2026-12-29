@@ -44,7 +44,7 @@ text-effect: {style: extrude, depth: 0.12, light: top-left, color: "#334"}
 
 ### Goo properties
 
-Grouped as the lab groups them, in the order the picture is built. Every size is a share of the text height. The `orbit` keys also belong to the `cloud` look.
+Grouped as the lab groups them, in the order the picture is built. Every size is a share of the text height. The `orbit` and `icon` keys also belong to the `cloud` look.
 
 | Property | |
 |---|---|
@@ -73,10 +73,10 @@ Grouped as the lab groups them, in the order the picture is built. Every size is
 | `core` | A colour the middle of the liquid glows toward, like a lava lamp: the thick, front-facing middle of each stroke turns to it and the edges keep the ink. Unset: none. A lighter, warmer core than the ink reads as light inside the liquid. |
 | `core-depth` | 0 to 0.5 (0.14): how far in from the edge the core colour is reached. Past half a stroke's width only the thickest middles and the joins reach it, which gives the slow lava-lamp fade. |
 | `core-amount` | 0 to 1 (1): how far toward `core` the middle goes. |
-| `orbit` | 0 to 2 (0): on a clock's colon, the size of the nodules that circle its two dots, a share of a dot's radius (0.45 reads well): the top one goes round every 15 s, the bottom one every 60 s. On a goo each is a bump that runs into its dot, part of the liquid; on a `cloud` look each is a small puff of the same cloud and light, drawn once and moved around the dot over the still picture, so it adds a bump and never cuts a hole. The goo's colon is drawn as a picture of its own (so it does not run into the digits); every picture of its loop is made once, on a worker, as a normal map and lit by the light of now, so both follow the sun. |
-| `orbit-top`, `orbit-bottom` | 0, or 2 to 300 (15 and 60): seconds for the top and the bottom nodule to go round its dot; 0 leaves that dot alone. The goo's picture rate follows, so a nodule moves about the same pixels a frame at any speed; a look's puff is moved by a timer at 20 a second. |
+| `orbit` | 0 to 2 (0): on a clock's colon, the size of the nodules that circle its two dots, a share of a dot's radius (0.45 reads well): the top one goes round every 15 s, the bottom one every 60 s. On a goo each is a bump that runs into its dot, part of the liquid; on a `cloud` look each is a bulge of the dot's own cloud, the rim pulled outward over the dot's picture and lit with it, so there is no seam and no separate puff. The goo's colon is drawn as a picture of its own (so it does not run into the digits); every picture of its loop is made once, on a worker, as a normal map and lit by the light of now, so both follow the sun. A look's loop of bulge pictures is baked once off the screen thread from the picture that has just landed, and cost nothing as it turns. |
+| `orbit-top`, `orbit-bottom` | 0, or 2 to 300 (15 and 60): seconds for the top and the bottom nodule to go round its dot; 0 leaves that dot alone. The picture rate follows, so a nodule moves about the same pixels a frame at any speed: 10 frames a second for a 15 s top orbit and 3 for a 60 s bottom one. |
 | `orbit-radius` | 0 to 6 (unset): how far the nodule's centre is from its dot's, in dot radii. Unset sits it just over the dot's edge; 1 is on the edge, more runs wide into the digits. |
-| `icon` | on a clock: the weather now as a gooey icon that runs into the first digit from the left, melting with it when the minute changes. `true` follows `environment.condition.weatherCode`; a key follows that one (a WMO code, or a condition's name such as `partly-cloudy-day`); a name (`clear`, `clear-night`, `partly`, `partly-night`, `cloud`, `fog`, `rain`, `storm`, `snow`) shows that icon always. Or a mapping: `{key, kind, size: 0.64, gap: 0.075, neck: 0.1}`, the sizes shares of the text's height. A clear night is a star, since a board often has the real moon beside its clock. It is drawn left of the text's box and takes no room in a layout, so leave space for it or let it run off the screen. No reading, no icon. Drawn on the CPU even when `LEVITY_GOO_GPU` is on. |
+| `icon` | on a clock: the weather now as an icon that runs into the first digit from the left. `true` follows `environment.condition.weatherCode`; a key follows that one (a WMO code, or a condition's name such as `partly-cloudy-day`); a name (`clear`, `clear-night`, `partly`, `partly-night`, `cloud`, `fog`, `rain`, `storm`, `snow`) shows that icon always. Or a mapping: `{key, kind, size: 0.64, gap: 0.075, neck: 0.1}`, the sizes shares of the text's height. A clear night is a star, since a board often has the real moon beside its clock. It is drawn left of the text's box and takes no room in a layout, so leave space for it or let it run off the screen. No reading, no icon. On a goo it is liquid with the letters, melting with them when the minute changes, and drawn on the CPU even when `LEVITY_GOO_GPU` is on; on the `cloud` look it is the same joined outline drawn as cloud, in the label's ink, and the picture is remade when the weather changes. |
 | `strength` | 0 to 1: the blob's opacity. |
 | `wobble`, `wobble-size`, `wobble-speed`, `wobble-frames` | How far the liquid's outer edge wobbles, the size of a ripple, ripples a second, and pictures in the loop (10). The letters never move, only the liquid past them. |
 
@@ -104,7 +104,7 @@ A look draws the letters as something else. It is one still picture made from th
   text-effect: {style: cloud, puff: 0.4, light: sun}
 ```
 
-`text-effect: cloud` takes every default. Besides `style` and `light` (as for the other styles), a look takes only its own settings, which are listed below (`SETTINGS` in `src/LevityDash/lib/ui/textlooks/<name>.py`); `depth`, `color`, `strength` and the rest of the keys above do not apply unless a look lists one of the same name. A look whose module sets `ORBIT` (`cloud`) also takes the colon's `orbit`, `orbit-top`, `orbit-bottom` and `orbit-radius` keys. Settings are fixed values and cannot be bound to data. A `shadow` stacked with a look (`[shadow, cloud]`) is the shadow of the plain letters.
+`text-effect: cloud` takes every default. Besides `style` and `light` (as for the other styles), a look takes only its own settings, which are listed below (`SETTINGS` in `src/LevityDash/lib/ui/textlooks/<name>.py`); `depth`, `color`, `strength` and the rest of the keys above do not apply unless a look lists one of the same name. A look whose module sets `ORBIT` (`cloud`) also takes the colon's `orbit`, `orbit-top`, `orbit-bottom` and `orbit-radius` keys; one that sets `ICON` (`cloud`) takes `icon` too. Settings are fixed values and cannot be bound to data. A `shadow` stacked with a look (`[shadow, cloud]`) is the shadow of the plain letters.
 
 Pictures are made off the screen's thread: the plain letters show until the first one is ready, and after a value changes the old picture stays up until the new one is. A look does not change the size the text is fitted at, so it may spill a little past its box.
 
@@ -120,11 +120,10 @@ Pictures are made off the screen's thread: the plain letters show until the firs
 | `softness` | 0.5 | 0 to 1 | How soft the rim is |
 | `shade` | 0.55 | 0 to 1 | How dark the undersides are |
 | `storm` | 0.0 | 0 to 1 | From fair-weather white to a dark thundercloud base |
-| `orbit` | 0.0 | 0 to 2 | On a clock's colon, the size of the cloud puffs that circle its two dots, a share of a dot's radius (0.45 reads well); each is the same cloud and light, drawn once and moved over the still picture |
-| `orbit-top`, `orbit-bottom` | 15, 60 | 0, or 2 to 300 | Seconds for the top and the bottom puff to go round its dot; 0 leaves that dot alone |
-| `orbit-radius` | unset | 0 to 6 | How far the puff's centre is from its dot's, in dot radii; unset sits it just over the dot's edge, 1 is on the edge |
-
-A cloud clock has no `icon`: the weather glyph joined to the first digit is a goo property only.
+| `orbit` | 0.0 | 0 to 2 | On a clock's colon, the size of the bulges that circle its two dots, a share of a dot's radius (0.45 reads well); each is a bulge of the dot's own cloud, baked into a loop from the still picture and swapped over it |
+| `orbit-top`, `orbit-bottom` | 15, 60 | 0, or 2 to 300 | Seconds for the top and the bottom bulge to go round its dot; 0 leaves that dot alone |
+| `orbit-radius` | unset | 0 to 6 | How far the bulge's centre is from its dot's, in dot radii; unset sits it just over the dot's edge, 1 is on the edge |
+| `icon` | unset | `true`, a key, a kind, or a mapping | The weather icon joined to the first digit, drawn as part of the cloud; the sun's rays are swelled to meet its disc so a solid look does not draw them as loose puffs (see `icon` above) |
 
 **`water`**
 

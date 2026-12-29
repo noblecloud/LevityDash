@@ -18,7 +18,7 @@ from collections import OrderedDict
 from types import SimpleNamespace
 from typing import Optional
 
-from PySide6.QtCore import QObject, QPointF, QRectF, QTimer, Signal
+from PySide6.QtCore import QObject, QRectF, QTimer, Signal
 from PySide6.QtGui import QColor, QFontMetricsF, QImage, QPainter, QPainterPath, QPixmap, QTransform, Qt
 from PySide6.QtWidgets import QGraphicsPixmapItem
 from shiboken6 import isValid
@@ -39,8 +39,18 @@ CACHE_BYTES = 48 * 1024 * 1024
 LIGHT_DEGREES, LIGHT_COLOUR = 4.0, 0.04
 #: One seed for every label: the same text is then the same picture, and can be shared.
 SEED = 1
-#: Milliseconds between two moves of a look's colon nodules: 20 a second is smooth at a dot's pace and costs two `setPos`.
+#: Milliseconds between checks of a look's colon orbit: the pictures it shows are baked (`_orbitFrames`); a tick only
+#: swaps the one for now, so the timer may run finer than the loop without costing anything.
 ORBIT_TICK_MS = 50
+#: Pictures a second for a look's colon bulge, and seconds for the top one and the bottom one to go round — the goo's
+#: own rates, so the bulge moves about a pixel a frame. The top one scales with a shorter period.
+ORBIT_TOP_S, ORBIT_TOP_FPS = 15, 10
+ORBIT_BOTTOM_S, ORBIT_BOTTOM_FPS = 60, 3
+#: How far around a dot (in dot radii) the bulge warps the dot's own cloud, and the band over which it samples it: the
+#: bulge takes the dot's rim out, never a neighbouring glyph's cloud.
+ORBIT_SOURCE_MAX, ORBIT_SOURCE_FADE = 1.25, 1.05
+#: The radial band over which the bulge's pull rises from nothing to full (dot radii); the very middle of the dot stays put.
+ORBIT_INNER_START, ORBIT_INNER_END = 0.55, 0.95
 
 _lock = threading.Condition()
 _cache: 'OrderedDict[tuple, QImage]' = OrderedDict()
@@ -55,8 +65,9 @@ _failed: set = set()             # looks that have already been complained about
 
 
 class _Lander(QObject):
-	"""Lives on the GUI thread, so the worker's signal runs `_land` there."""
+	"""Lives on the GUI thread, so the worker's signals run `_land` and `_landFrames` there."""
 	ready = Signal()
+	frames = Signal()
 
 
 def _gui() -> _Lander:
@@ -64,6 +75,7 @@ def _gui() -> _Lander:
 	if _lander is None or not isValid(_lander):
 		_lander = _Lander()
 		_lander.ready.connect(_land, Qt.ConnectionType.QueuedConnection)
+		_lander.frames.connect(_landFrames, Qt.ConnectionType.QueuedConnection)
 	return _lander
 
 
@@ -191,7 +203,7 @@ def _job(layer) -> Optional[SimpleNamespace]:
 	orbit = _orbitFor(effect, path, px, look)
 	return SimpleNamespace(layer=weakref.ref(layer), id=id(layer), generation=layer._lookGeneration, key=key, look=look, name=effect.style,
 	                       settings=dict(effect.look), path=QPainterPath(path), box=padded, scale=scale, w=w, h=h, px=px * scale,
-	                       ink=ink.getRgbF(), inkKey=ink.rgba(), light=light, outline=layer._lookOutline, orbit=orbit, nub=None)
+	                       ink=ink.getRgbF(), inkKey=ink.rgba(), light=light, outline=layer._lookOutline, orbit=orbit)
 
 
 def _orbitFor(effect, path: QPainterPath, px: float, look):
@@ -291,38 +303,120 @@ def _render(job) -> QImage:
 	return QImage(data.tobytes(), job.w, job.h, job.w * 4, QImage.Format.Format_RGBA8888_Premultiplied).copy()
 
 
-def _nub(job) -> SimpleNamespace:
-	"""The look's own puff around a disk `orbit.nodule` across: the nodule of a clock's colon, drawn once by the same
-	look, light, ink and settings as the letters (`job.px` keeps its billows the letters' size). Returns the picture and
-	the point in it the nodule circles about. Cached by what it is made from, not by the digits around the colon."""
+def _warpOrbit(base, theta: float, cx: float, cy: float, radius: float, nodule: float, reach: float):
+	"""What the orbiting bulge adds to `base` (premultiplied RGBA float, the look's own picture) with the nodule at
+	`theta`: a bulge of the dot itself, the dot's own cloud pulled outward by the nodule's own protrusion profile (the
+	circle of the nodule around the dot's rim), so the rim's texture and light move out with it and there is no seam.
+	Only the dot's cloud within `ORBIT_SOURCE_MAX` dot radii is sampled, so no neighbouring glyph is stretched.
+	Returns the premultiplied delta picture (what to lay over `base`) and its top-left in the base's pixels, or None."""
+	import numpy as np
+	from scipy import ndimage as nd
+	R, rn, D = radius, nodule, max(reach, 1e-3)
+	half = math.asin(min(1.0, rn / D)) + 0.03
+	r0 = ORBIT_INNER_START * R
+	r1 = ORBIT_SOURCE_MAX * R + max(0.0, D + rn - R)
+	pts = [(cx + rr * math.cos(a), cy + rr * math.sin(a)) for a in (theta - half, theta, theta + half) for rr in (r0, r1)]
+	xs = [p[0] for p in pts]
+	ys = [p[1] for p in pts]
+	x0, x1 = max(0, int(math.floor(min(xs))) - 2), min(base.shape[1], int(math.ceil(max(xs))) + 2)
+	y0, y1 = max(0, int(math.floor(min(ys))) - 2), min(base.shape[0], int(math.ceil(max(ys))) + 2)
+	if x1 <= x0 or y1 <= y0:
+		return None, (0, 0)
+	yy, xx = np.mgrid[y0:y1, x0:x1].astype(np.float32)
+	dx, dy = xx - cx, yy - cy
+	r = np.hypot(dx, dy)
+	phi = np.arctan2(dy, dx)
+	u = (phi - theta + math.pi) % (2 * math.pi) - math.pi
+	su, cu = np.sin(u), np.cos(u)
+	under = rn * rn - (D * su) ** 2
+	prof = np.where(under >= 0, np.maximum(D * cu + np.sqrt(np.maximum(under, 0.0)) - R, 0.0), 0.0)   # where the nodule's circle is past the dot's rim
+	q = np.clip((r - ORBIT_INNER_START * R) / (ORBIT_INNER_END - ORBIT_INNER_START) / R, 0, 1)
+	pull = prof * q * q * (3 - 2 * q)
+	r_src = r - pull
+	fade = np.clip((ORBIT_SOURCE_MAX * R - r_src) / ((ORBIT_SOURCE_MAX - ORBIT_SOURCE_FADE) * R), 0, 1)
+	fade = fade * fade * (3 - 2 * fade)
+	sx = cx + r_src * np.cos(phi)
+	sy = cy + r_src * np.sin(phi)
+	valid = (fade > 0) & (pull > 0) & (sx >= 0) & (sx < base.shape[1] - 1) & (sy >= 0) & (sy < base.shape[0] - 1)
+	warped = np.zeros((y1 - y0, x1 - x0, 4), np.float32)
+	if valid.any():
+		for ch in range(4):
+			warped[..., ch] = nd.map_coordinates(base[..., ch], [sy, sx], order=1, mode='nearest', prefilter=False)
+		warped *= (fade * valid)[..., None]
+	delta = np.zeros_like(warped)
+	baseBox = base[y0:y1, x0:x1]
+	ba, wa = baseBox[..., 3], warped[..., 3]
+	denom = np.maximum(1.0 - ba, 1e-4)
+	da = np.where(wa > ba + 1e-4, np.clip((wa - ba) / denom, 0, 1), 0.0)
+	# where the dot is solid the bulge only moves its colour (the rim's texture and light shifted outward)
+	solid = (ba >= 0.999) & (wa >= 0.999) & (np.abs(warped[..., :3] - baseBox[..., :3]).max(axis=-1) > 1e-3)
+	da = np.where(solid, 1.0, da)
+	delta[..., :3] = np.clip(warped[..., :3] - baseBox[..., :3] * (1 - da[..., None]), 0, da[..., None])
+	delta[..., 3] = da
+	if not da.any():
+		return None, (x0, y0)
+	return delta, (x0, y0)
+
+
+def _orbitFrames(picture: QImage, job, stop: threading.Event):
+	"""The baked loop of a look's colon bulge: for each dot, (`fps`, [(image, x, y), ...]) in the picture's own pixels,
+	or None where the dot has no period. Made off the GUI thread from the picture that just landed; `stop` ends it early."""
 	import numpy as np
 	orbit = job.orbit
-	radius = max(orbit.nodule * job.scale, 0.25)
-	left, top, right, bottom = (share * job.px for share in job.look.REACH)
-	w = max(2, int(math.ceil(2 * radius + left + right + 4)))
-	h = max(2, int(math.ceil(2 * radius + top + bottom + 4)))
-	cx, cy = left + 2 + radius, top + 2 + radius
-	key = ('nub', job.name, tuple(sorted(job.settings.items())), round(job.px, 2), round(radius, 2), job.inkKey, job.light, SEED)
-	if (cached := _cached(key)) is not None:
-		return SimpleNamespace(image=cached, cx=cx, cy=cy)
-	image = QImage(w, h, QImage.Format.Format_Alpha8)
-	image.fill(0)
-	painter = QPainter(image)
-	painter.setRenderHint(QPainter.RenderHint.Antialiasing)
-	disc = QPainterPath()
-	disc.addEllipse(QPointF(cx, cy), radius, radius)
-	painter.fillPath(disc, QColor(255, 255, 255))
-	painter.end()
-	mask = np.frombuffer(image.constBits(), np.uint8).reshape(h, image.bytesPerLine())[:, :w].astype(np.float32) / 255
-	canvas = textlooks.Canvas(mask, float(job.px), tuple(job.ink[:3]), _lit(job.light), SEED)
-	defaults = {name: setting[0] for name, setting in job.look.SETTINGS.items()}
-	out = job.look.render(canvas, **{**defaults, **job.settings})
-	if out.shape != (h, w, 4):
-		raise ValueError(f'{job.name} drew {out.shape} for a {(h, w, 4)} nub canvas')
-	data = (np.clip(np.nan_to_num(out) * job.ink[3], 0, 1) * 255 + 0.5).astype(np.uint8)
-	picture = QImage(data.tobytes(), w, h, w * 4, QImage.Format.Format_RGBA8888_Premultiplied).copy()
-	_keep(key, picture)
-	return SimpleNamespace(image=picture, cx=cx, cy=cy)
+	image = picture.convertToFormat(QImage.Format.Format_RGBA8888_Premultiplied)
+	w, h = image.width(), image.height()
+	data = np.frombuffer(image.constBits(), np.uint8).reshape(h, image.bytesPerLine())[:, :w * 4]
+	base = data.reshape(h, w, 4).astype(np.float32) / 255
+	dots = [((x - job.box.left()) * job.scale, (y - job.box.top()) * job.scale) for x, y in orbit.dots]
+	radius, nodule, reach = orbit.radius * job.scale, orbit.nodule * job.scale, orbit.reach * job.scale
+	loops = []
+	for i, period in enumerate((orbit.top, orbit.bottom)):
+		if not period:
+			loops.append(None)
+			continue
+		base_s, base_fps = (ORBIT_TOP_S, ORBIT_TOP_FPS) if i == 0 else (ORBIT_BOTTOM_S, ORBIT_BOTTOM_FPS)
+		fps = max(1, min(30, round(base_fps * base_s / period)))
+		count = max(2, int(round(fps * period)))
+		frames = []
+		for k in range(count):
+			if stop.is_set():
+				return loops
+			theta = 2 * math.pi * k / count - math.pi / 2   # clockwise from 12 o'clock, as the goo's orbit
+			delta, (x0, y0) = _warpOrbit(base, theta, dots[i][0], dots[i][1], radius, nodule, reach)
+			if delta is None:
+				frames.append(None)
+				continue
+			rgba = (np.clip(delta, 0, 1) * 255 + 0.5).astype(np.uint8)
+			frames.append((QImage(rgba.tobytes(), delta.shape[1], delta.shape[0], delta.shape[1] * 4,
+			                      QImage.Format.Format_RGBA8888_Premultiplied).copy(), x0, y0))
+		loops.append((fps, frames))
+	return loops
+
+
+_framesLock = threading.Condition()
+_framesDone: list = []   # (weakref, state token, loops) from `_orbitFrames` for the GUI thread
+_framesRunning = 0
+
+
+def _bakeFrames(ref, token, job, picture: QImage, stop: threading.Event) -> None:
+	global _framesRunning
+	from LevityDash.lib.ui.frontends.PySide.texteffect import _backgroundThread
+	_backgroundThread()
+	loops = None
+	try:
+		try:
+			loops = _orbitFrames(picture, job, stop)
+		except Exception:  # noqa: BLE001 - the letters show; the colon keeps its still dots
+			_complain(job.name)
+		if not stop.is_set():
+			with _framesLock:
+				_framesDone.append((ref, token, loops))
+			lander = _lander
+			if lander is not None and isValid(lander):
+				lander.frames.emit()
+	finally:
+		with _framesLock:
+			_framesRunning -= 1
 
 
 def _complain(name: str) -> None:
@@ -348,11 +442,6 @@ def _work() -> None:
 				_keep(job.key, picture)
 		except Exception:  # noqa: BLE001 - the label keeps its plain letters
 			_complain(job.name)
-		if picture is not None and job.orbit is not None:
-			try:
-				job.nub = _nub(job)
-			except Exception:  # noqa: BLE001 - the letters show; the colon keeps its still dots
-				_complain(job.name)
 		with _lock:
 			_done.append((job, picture))
 			_running -= 1
@@ -408,64 +497,100 @@ def _show(layer, job, picture: QImage) -> None:
 	layer._lookMadeFor = (job.path.boundingRect(), job.box.topLeft())
 	layer._lookShape = job.outline
 	_ink(item, layer, True)
-	_showOrbit(layer, job, shown)
+	_showOrbit(layer, job, shown, picture)
 
 
-def _showOrbit(layer, job, shown) -> None:
-	"""The nodules of a clock's colon on a look: one small puff of the look circles the top dot, one the bottom, over
-	the still picture (`shown`). They are children of the picture in its own pixels, so they carry its place, scale and
-	transform, and only their positions change as the timer turns: no picture is made per frame."""
-	orbit, nub = job.orbit, job.nub
+def _showOrbit(layer, job, shown, picture: QImage) -> None:
+	"""The orbiting bulge of a clock's colon on a look: a baked loop of the look's own picture with the dot's cloud bent
+	outward (`_orbitFrames`), each frame a delta laid over the still picture (`shown`) in its own pixels. The timer only
+	swaps the frame for now: nothing is rendered or warped as it turns."""
+	orbit = job.orbit
 	periods = (orbit.top, orbit.bottom) if orbit is not None else ()
 	active = [(i, period) for i, period in enumerate(periods) if period]
-	if nub is None or not active:
+	if orbit is None or not active:
 		_dropOrbit(layer)
 		return
-	state = layer.__dict__.get('_lookOrbit')
-	if state is None or state.parent is not shown or len(state.items) != len(active):
-		_dropOrbit(layer)
-		state = layer.__dict__['_lookOrbit'] = SimpleNamespace(parent=shown, layer=weakref.ref(layer), items=[], timer=QTimer())
-		for _ in active:
-			item = QGraphicsPixmapItem(shown)
-			item.setTransformationMode(Qt.TransformationMode.SmoothTransformation)
-			item.setZValue(0.01)
-			item.setAcceptedMouseButtons(Qt.MouseButton.NoButton)
-			state.items.append(item)
-		state.tick = lambda now=None, state=state: _orbitTick(state, now)
-		state.timer.setInterval(ORBIT_TICK_MS)
-		state.timer.timeout.connect(state.tick)
-	pixmap = QPixmap.fromImage(nub.image)
-	for item in state.items:
-		item.setPixmap(pixmap)
-	state.nub = nub
-	state.reach = orbit.reach * job.scale
-	state.dots = [((x - job.box.left()) * job.scale, (y - job.box.top()) * job.scale) for x, y in orbit.dots]
-	state.pairs = [(item, state.dots[i], period) for item, (i, period) in zip(state.items, active)]
-	state.tick()
-	if not state.timer.isActive():
-		state.timer.start()
+	_dropOrbit(layer)
+	token = object()
+	stop = threading.Event()
+	state = layer.__dict__['_lookOrbit'] = SimpleNamespace(parent=shown, layer=weakref.ref(layer), token=token, stop=stop, items=[], frames=None,
+	                                                        timer=QTimer(), shownPixmaps={})
+	for _ in active:
+		item = QGraphicsPixmapItem(shown)
+		item.setTransformationMode(Qt.TransformationMode.SmoothTransformation)
+		item.setZValue(0.01)
+		item.setAcceptedMouseButtons(Qt.MouseButton.NoButton)
+		item.setVisible(False)
+		state.items.append(item)
+	state.pairs = [(item, i) for item, (i, period) in zip(state.items, active)]
+	state.tick = lambda now=None, state=state: _orbitTick(state, now)
+	state.timer.setInterval(ORBIT_TICK_MS)
+	state.timer.timeout.connect(state.tick)
+	state.timer.start()
+	global _framesRunning
+	with _framesLock:
+		_framesRunning += 1
+	threading.Thread(target=_bakeFrames, args=(weakref.ref(layer), token, job, picture, stop), name='text-look-orbit', daemon=True).start()
+
+
+def _landFrames() -> None:
+	with _framesLock:
+		ready = _framesDone[:]
+		_framesDone.clear()
+	for ref, token, loops in ready:
+		layer = ref()
+		if layer is None or not isValid(layer.item):
+			continue
+		state = layer.__dict__.get('_lookOrbit')
+		if state is None or state.token is not token:
+			continue
+		if loops is None:
+			_dropOrbit(layer)
+			continue
+		state.frames = loops
+		state.tick()
 
 
 def _orbitTick(state, now: Optional[float] = None) -> None:
 	layer = state.layer()
-	if layer is None or not isValid(state.parent) or not all(isValid(item) for item, _, _ in state.pairs):
+	if layer is None or not isValid(state.parent) or not all(isValid(item) for item, _ in state.pairs):
 		state.timer.stop()
 		return
+	if state.frames is None:
+		return
 	now = time.time() if now is None else now
-	for item, (x, y), period in state.pairs:
-		angle = 2 * math.pi * ((now % period) / period)   # clockwise from 12 o'clock, as the goo's orbit
-		item.setPos(x + state.reach * math.sin(angle) - state.nub.cx, y - state.reach * math.cos(angle) - state.nub.cy)
+	for item, i in state.pairs:
+		loop = state.frames[i]
+		if not loop or not loop[1]:
+			continue
+		fps, frames = loop
+		k = int(now * fps) % len(frames)
+		frame = frames[k]
+		if frame is None:
+			item.setVisible(False)
+			continue
+		picture, x, y = frame
+		if isinstance(picture, QImage):
+			picture = QPixmap.fromImage(picture)
+			frames[k] = (picture, x, y)
+		if state.shownPixmaps.get(id(item)) is not picture:
+			state.shownPixmaps[id(item)] = picture
+			item.setPixmap(picture)
+			item.setPos(x, y)
+			item.setVisible(True)
 
 
 def _dropOrbit(layer) -> None:
 	state = layer.__dict__.pop('_lookOrbit', None)
 	if state is None:
 		return
+	state.stop.set()
 	state.timer.stop()
 	for item in state.items:
 		if isValid(item):
 			itemLifetime.dispose(item)
 	state.items = []
+	state.frames = None
 
 
 def _unshow(layer) -> None:
@@ -494,9 +619,11 @@ def _ink(item, layer, covered: bool) -> None:
 # -- waiting (tests and render tools) --
 
 def busy() -> bool:
-	"""True while any label is still waiting for its picture."""
+	"""True while any label is still waiting for its picture, or its colon loop is being baked."""
 	with _lock:
-		return bool(_starting or _queue or _running or _done)
+		waiting = bool(_starting or _queue or _running or _done)
+	with _framesLock:
+		return waiting or bool(_framesRunning or _framesDone)
 
 
 def wait(app, timeout: float = 30.0) -> bool:
