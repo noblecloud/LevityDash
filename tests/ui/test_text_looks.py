@@ -211,11 +211,28 @@ def test_a_roll_ends_with_a_picture_of_the_whole_number(looks, monkeypatch, new)
 	assert shown.contains(text.path().boundingRect())
 
 
+def test_fireflies_renders_sprites_and_a_non_empty_habitat():
+	from LevityDash.lib.ui.textlooks import fireflies
+	px = 48.0
+	left, top, right, bottom = (round(r * px) + 2 for r in fireflies.REACH)
+	mask = np.zeros((48 + top + bottom, 120 + left + right), np.float32)
+	mask[top:top + 48, left + 20:left + 100] = 1
+	settings = {key: value[0] for key, value in fireflies.SETTINGS.items()}
+	first, extras = fireflies.render(textlooks.Canvas(mask, px), **settings)
+	cell = extras['cell']
+	assert first.shape == (*mask.shape, 4) and extras['homes'] and cell >= 3 and extras['count'] > 0
+	assert np.isfinite(first).all() and first[:cell, :cell, 3].max() > 0.1
+	again, other = fireflies.render(textlooks.Canvas(mask, px), **settings)
+	assert np.array_equal(first, again) and extras == other
+
+
 @pytest.mark.parametrize('name', textlooks.LOOKS)
 def test_every_look_draws_its_letters_and_ends_inside_its_picture(name):
 	"""The real looks: finite, premultiplied, solid enough to read, the same twice, and faded out by the edge of `REACH`."""
 	import numpy as np
 	look = importlib.import_module(f'LevityDash.lib.ui.textlooks.{name}')
+	if getattr(look, 'overlay', False):
+		pytest.skip(f'{name} is an overlay: it does not draw the letters (see test_fireflies.py)')
 	px = 48.0
 	left, top, right, bottom = (round(r * px) + 2 for r in look.REACH)
 	mask = np.zeros((48 + top + bottom, 40 + left + right), np.float32)

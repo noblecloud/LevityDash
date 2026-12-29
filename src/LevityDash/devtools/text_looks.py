@@ -64,6 +64,26 @@ def outline(text: str, height: float, axes: dict, family=None) -> QPainterPath:
 	return path
 
 
+def _overlay(out, extras, mask, ink):
+	"""A still preview of an overlay look: the plain letters with the sprites set at their homes (the field moves them)."""
+	h, w = mask.shape
+	canvas = np.zeros_like(out)
+	canvas[..., :3] = np.asarray(ink, np.float32)[:3] * mask[..., None]
+	canvas[..., 3] = mask
+	cell, frames = int(extras['cell']), int(extras['frames'])
+	homes = extras.get('homes') or []
+	for i in range(min(len(homes), max(int(extras.get('count', 0)), 1))):
+		frame = i % max(frames, 1)
+		patch = out[:cell, frame * cell:(frame + 1) * cell]
+		hx, hy = homes[i]
+		x0, y0 = int(round(hx - cell / 2)), int(round(hy - cell / 2))
+		x1, y1 = x0 + cell, y0 + cell
+		if x0 < 0 or y0 < 0 or x1 > w or y1 > h:
+			continue
+		canvas[y0:y1, x0:x1] = looks.over(patch, canvas[y0:y1, x0:x1])
+	return canvas
+
+
 def draw(name: str, path: QPainterPath, height: float, light, ink: str, settings: dict, seed=1) -> tuple:
 	"""The look as a QImage, where its corner is relative to the text's box, and the milliseconds it took."""
 	look = looks.load(name)
@@ -82,8 +102,13 @@ def draw(name: str, path: QPainterPath, height: float, light, ink: str, settings
 	start = time.perf_counter()
 	out = look.render(looks.Canvas(mask, float(height), colour.getRgbF()[:3], light, seed), **{**{k: v[0] for k, v in look.SETTINGS.items()}, **settings})
 	took = (time.perf_counter() - start) * 1000
+	extras = None
+	if isinstance(out, tuple):
+		out, extras = out
 	assert out.shape == (h, w, 4), out.shape
 	assert np.isfinite(out).all()
+	if extras is not None:
+		out = _overlay(out, extras, mask, colour.getRgbF()[:3])
 	data = (np.clip(out, 0, 1) * 255 + 0.5).astype(np.uint8)
 	edge = max(data[0, :, 3].max(), data[-1, :, 3].max(), data[:, 0, 3].max(), data[:, -1, 3].max())
 	if edge > 3:

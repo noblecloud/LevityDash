@@ -44,10 +44,14 @@ see ``lib/ui/thermal.py``; nothing changes without it); ``float`` and ``float-pe
 stays on the ground and fades a little as the blob rises); ``strength`` (0 to 3,
 how visible, default 1; past 1 it overdrives the lit and dark edges). Sizes are always shares of the text's height, never pixels.
 
-**Looks** (``cloud``, ``water``, ``neon``, ``moss``, ``snow``, ``wind``, ``wool``, ``mercury``; ``lib/ui/textlooks``) replace the letters with a
+**Looks** (``cloud``, ``water``, ``neon``, ``moss``, ``snow``, ``wind``, ``wool``, ``mercury``, ``fireflies``; ``lib/ui/textlooks``) replace the letters with a
 picture of them made of something. They take ``style``, ``light`` and their own module's ``SETTINGS``, nothing else::
 
 	text-effect: {style: cloud, puff: 0.4, light: sun}
+
+``fireflies`` is an **overlay** (``overlay = True`` in its module, ``TextEffect.isOverlay``): it stacks over the letters and any other
+effect and never hides them, and in a list it is moved last. ``fairy`` (and ``firefly``) name its variants, so
+``text-effect: [moss, {style: fairy, count: 8}]`` works without a second ``style`` key (the parser's ``style`` is the look's name).
 """
 from __future__ import annotations
 
@@ -187,6 +191,17 @@ class TextEffect:
 		"""True for the styles of `lib/ui/textlooks`, which are pictures that replace the letters."""
 		return self.style not in STYLES
 
+	@property
+	def isOverlay(self) -> bool:
+		"""True for a look that stacks over the letters and other effects instead of replacing them (`fireflies`)."""
+		if not self.isLook:
+			return False
+		try:
+			from LevityDash.lib.ui import textlooks
+			return bool(getattr(textlooks.load(self.style), 'overlay', False))
+		except Exception:  # noqa: BLE001 - an unknown or broken look is not an overlay
+			return False
+
 	# -- what the goo's three physical controls come to (an explicit `cut`, `range` or `blur` wins) --
 
 	@property
@@ -242,7 +257,8 @@ class TextEffect:
 			if self.light is not None:
 				out['light'] = self.light
 			out.update(self.look)
-			return self.style if len(out) == 1 else out
+			# a look with its own `style` setting (the fairies) encodes as that alias mapping, not just its look name
+			return out if len(out) > 1 or 'style' in dict(self.look) else self.style
 		if self.depth != DEFAULT_DEPTH[self.style]:
 			out['depth'] = self.depth
 		if self.softness != DEFAULT_SOFTNESS:
@@ -293,8 +309,8 @@ class TextEffect:
 
 
 def _styleNames() -> str:
-	from LevityDash.lib.ui.textlooks import LOOKS
-	return ', '.join((*STYLES, *LOOKS))
+	from LevityDash.lib.ui.textlooks import ALIASES, LOOKS
+	return ', '.join((*STYLES, *LOOKS, *ALIASES))
 
 
 def _share(value: Any, name: str, top: float = 1.0) -> float:
@@ -312,24 +328,36 @@ def _share(value: Any, name: str, top: float = 1.0) -> float:
 	return number
 
 
-def _lookSettings(name: str) -> Optional[dict]:
-	"""The `SETTINGS` of the look called `name`, or None when there is no such look. The module is imported only here
-	and when the picture is made, so a dashboard with no look never loads it (nor numpy and scipy for it)."""
+def _lookOf(name: str) -> tuple:
+	"""The look module `name` is (an alias is another look with settings of its own: `fairy` is `fireflies` with `style: fairy`)."""
 	from LevityDash.lib.ui import textlooks
-	if name not in textlooks.LOOKS:
+	if name in textlooks.ALIASES:
+		look, preset = textlooks.ALIASES[name]
+		return look, dict(preset)
+	return name, {}
+
+
+def _lookSettings(name: str) -> Optional[dict]:
+	"""The `SETTINGS` of the look called `name` (or of the look an alias names), or None when there is no such look. The module
+	is imported only here and when the picture is made, so a dashboard with no look never loads it (nor numpy and scipy for it)."""
+	from LevityDash.lib.ui import textlooks
+	look = name if name in textlooks.LOOKS else (textlooks.ALIASES.get(name) or (None,))[0]
+	if look is None:
 		return None
 	try:
-		return textlooks.load(name).SETTINGS
+		return textlooks.load(look).SETTINGS
 	except Exception as error:  # noqa: BLE001 - a broken or missing look is a mistake in the dashboard's terms, not a crash
 		raise ValueError(f'text-effect {name} could not be loaded: {error}') from error
 
 
 def _parseLook(style: str, settings: dict, value: Any) -> TextEffect:
+	name, preset = _lookOf(style)
 	fields: dict = {}
 	if isinstance(value, str):
 		if len(value.split()) > 1:
 			raise ValueError(f'text-effect {style} has no depth: write {{style: {style}, ...}}, not {value!r}')
-		return TextEffect(style)
+		chosen = tuple(sorted((key, val) for key, val in preset.items() if not (key in settings and val == settings[key][0])))
+		return TextEffect(name, look=chosen)
 	allowed = ['style', 'light', *(key for key in settings if key not in ('style', 'light'))]
 	if unknown := set(value) - set(allowed):
 		raise ValueError(f'text-effect {style} takes {", ".join(allowed)}, not {", ".join(sorted(map(str, unknown)))}')
@@ -344,18 +372,28 @@ def _parseLook(style: str, settings: dict, value: Any) -> TextEffect:
 		if isinstance(default, str):
 			if not isinstance(given, str):
 				raise ValueError(f'text-effect {style} {key} is text (a colour like "#19e3ff"), not {given!r}')
+			if isinstance(low, str) and isinstance(high, str) and low and high and low != high and given not in (low, high):
+				raise ValueError(f'text-effect {style} {key} is {low} or {high}, not {given!r}')
 		elif isinstance(given, bool) and not isinstance(default, bool) or not isinstance(given, (int, float)):
 			raise ValueError(f'text-effect {style} {key} must be a number, not {given!r}')
 		elif low is not None and not given >= low or high is not None and not given <= high:
 			raise ValueError(f'text-effect {style} {key} must be between {low:g} and {high:g}, not {given!r}')
 		chosen.append((key, given))
-	return TextEffect(style, look=tuple(chosen), **fields)
+	named = {**preset, **dict(chosen)}
+	look = tuple(sorted((key, val) for key, val in named.items() if not (key in settings and val == settings[key][0])))
+	return TextEffect(name, look=look, **fields)
 
 
 def parseAll(value: Any) -> tuple[TextEffect, ...]:
-	"""The effects a dashboard wrote: one, or a list stacked in order (``[goo, bevel, shadow]``). Empty for none."""
+	"""The effects a dashboard wrote: one, or a list stacked in order (``[goo, bevel, shadow]``). Empty for none. An overlay
+	look (``fireflies``) is moved last, so it draws over the rest whatever order it was written in."""
 	if isinstance(value, (list, tuple)):
-		return tuple(effect for item in value if (effect := parse(item)) is not None)
+		effects = tuple(effect for item in value if (effect := parse(item)) is not None)
+		if len(effects) > 1:
+			over = tuple(effect for effect in effects if effect.isOverlay)
+			if over and effects[-len(over):] != over:
+				effects = tuple(effect for effect in effects if not effect.isOverlay) + over
+		return effects
 	effect = parse(value)
 	return (effect,) if effect is not None else ()
 

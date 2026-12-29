@@ -241,17 +241,19 @@ def _cached(key: tuple) -> Optional[QImage]:
 		return picture
 
 
-def _keep(key: tuple, picture: QImage) -> None:
+def _keep(key: tuple, picture) -> None:
 	global _cacheSize
+	image = picture[0] if isinstance(picture, tuple) else picture
 	with _lock:
 		if key not in _cache:
 			_cache[key] = picture
-			_cacheSize += picture.sizeInBytes()
+			_cacheSize += image.sizeInBytes()
 		while _cacheSize > CACHE_BYTES and len(_cache) > 1:
-			_cacheSize -= _cache.popitem(last=False)[1].sizeInBytes()
+			old = _cache.popitem(last=False)[1]
+			_cacheSize -= (old[0] if isinstance(old, tuple) else old).sizeInBytes()
 
 
-def _render(job) -> QImage:
+def _render(job):
 	import numpy as np
 	image = QImage(job.w, job.h, QImage.Format.Format_Alpha8)
 	image.fill(0)
@@ -265,10 +267,14 @@ def _render(job) -> QImage:
 	canvas = textlooks.Canvas(mask, float(job.px), tuple(job.ink[:3]), _lit(job.light), SEED)
 	defaults = {name: setting[0] for name, setting in job.look.SETTINGS.items()}
 	out = job.look.render(canvas, **{**defaults, **job.settings})
+	extras = None
+	if isinstance(out, tuple):   # an overlay look: the picture and what its moving part needs (`textlooks.fireflies`)
+		out, extras = out
 	if out.shape != (job.h, job.w, 4):
 		raise ValueError(f'{job.name} drew {out.shape} for a {(job.h, job.w, 4)} canvas')
 	data = (np.clip(np.nan_to_num(out) * job.ink[3], 0, 1) * 255 + 0.5).astype(np.uint8)
-	return QImage(data.tobytes(), job.w, job.h, job.w * 4, QImage.Format.Format_RGBA8888_Premultiplied).copy()
+	picture = QImage(data.tobytes(), job.w, job.h, job.w * 4, QImage.Format.Format_RGBA8888_Premultiplied).copy()
+	return (picture, extras) if extras is not None else picture
 
 
 def _complain(name: str) -> None:
@@ -333,8 +339,17 @@ def _land() -> None:
 		QTimer.singleShot(50, _land)
 
 
-def _show(layer, job, picture: QImage) -> None:
+def _show(layer, job, picture) -> None:
 	item = layer.item
+	extras = None
+	if isinstance(picture, tuple):
+		picture, extras = picture
+	if layer.effect is not None and layer.effect.isOverlay:
+		# An overlay (the fireflies) draws over the letters and never replaces them: no picture item, no ink hidden.
+		_unshow(layer)
+		from LevityDash.lib.ui.frontends.PySide import fireflies
+		fireflies.show(layer, picture, extras, job)
+		return
 	shown = layer.__dict__.get('_lookItem')
 	if shown is None or not isValid(shown):
 		shown = QGraphicsPixmapItem(item)
@@ -353,6 +368,9 @@ def _show(layer, job, picture: QImage) -> None:
 
 
 def _unshow(layer) -> None:
+	if '_lookField' in layer.__dict__:
+		from LevityDash.lib.ui.frontends.PySide import fireflies
+		fireflies.drop(layer)
 	shown = layer.__dict__.pop('_lookItem', None)
 	if shown is None:
 		return

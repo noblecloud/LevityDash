@@ -945,6 +945,10 @@ class TextEffectLayer:
 		the new one lands, so only what another style left behind is cleared here."""
 		from LevityDash.lib.ui.frontends.PySide import lookpicture
 		picture = self.__dict__.get('_lookItem')
+		field = self.__dict__.get('_lookField')
+		if field is not None and (self.effect is None or self.effect.style != getattr(field, 'lookName', self.effect.style)):
+			from LevityDash.lib.ui.frontends.PySide import fireflies
+			fireflies.drop(self)   # another look: the old fireflies do not stay over it while its picture is made
 		self._asyncGeneration = getattr(self, '_asyncGeneration', 0) + 1
 		self._disposeAll([c for c in self.children if c is not picture])
 		self._disposeStale()
