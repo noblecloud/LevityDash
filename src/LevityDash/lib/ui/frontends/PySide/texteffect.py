@@ -1019,17 +1019,18 @@ class TextEffectLayer:
 		"""The size every share is of: a text's height; a shape (`shapeeffect.py`) names its own, its thickness."""
 		return getattr(self.item, 'effectUnit', None) or path.boundingRect().height()
 
-	def silhouette(self, path: QPainterPath) -> QPainterPath:
+	def silhouette(self, path: QPainterPath, icon: bool = True) -> QPainterPath:
 		"""The outline the reader sees. `corner` fattens the glyphs with a wide pen at paint time, so `path()` is the
 		lightened skeleton: an effect built from it sits inside the painted letters (a goo that blooms inward, the text
-		showing around it). Stroke the path by that pen first, so every effect follows the real silhouette."""
+		showing around it). Stroke the path by that pen first, so every effect follows the real silhouette.
+		`icon` False leaves the weather icon out: the colon's dots are found on the letters alone."""
 		if (width := getattr(self.item, '_cornerWidth', 0.0)) > 0:
 			stroker = QPainterPathStroker()
 			stroker.setWidth(width)
 			stroker.setJoinStyle(Qt.PenJoinStyle.RoundJoin)
 			stroker.setCapStyle(Qt.PenCapStyle.RoundCap)
 			path = path.united(stroker.createStroke(path))
-		return self._withIcon(path) if self.effect is not None and self.effect.icon is not None else path
+		return self._withIcon(path) if icon and self.effect is not None and self.effect.icon is not None else path
 
 	def _shadowBlur(self, light: lightlib.Light, h: float) -> float:
 		"""The far layer's blur radius for this light, in the text's units."""

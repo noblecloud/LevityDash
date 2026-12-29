@@ -180,6 +180,7 @@ def _screenRatio(scene) -> float:
 
 def _job(layer) -> Optional[SimpleNamespace]:
 	item, effect = layer.item, layer.effect
+	plain = layer.silhouette(item.path(), icon=False)   # the letters alone: the icon joins the first digit, not the colon
 	path = layer.silhouette(item.path())
 	rect = path.boundingRect()
 	px = _figureHeight(item, path)
@@ -201,7 +202,7 @@ def _job(layer) -> Optional[SimpleNamespace]:
 	padded = QRectF(padded.left(), padded.top(), w / scale, h / scale)
 	light, ink = layer._lookAsked[0], layer._ink()
 	key = (effect.style, effect.look, _shape(path, scale * 2), w, h, round(px * scale * 2), ink.rgba(), light, SEED)
-	orbit = _orbitFor(effect, path, px, look)
+	orbit = _orbitFor(effect, plain, px, look)
 	return SimpleNamespace(layer=weakref.ref(layer), id=id(layer), generation=layer._lookGeneration, key=key, look=look, name=effect.style,
 	                       settings=dict(effect.look), path=QPainterPath(path), box=padded, scale=scale, w=w, h=h, px=px * scale,
 	                       ink=ink.getRgbF(), inkKey=ink.rgba(), light=light, outline=layer._lookOutline, orbit=orbit)

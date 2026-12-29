@@ -294,6 +294,17 @@ def test_the_orbit_bulges_move_and_leave_the_dots_whole(looks):
 	text.setTextEffect(None)
 
 
+def test_the_orbit_keeps_its_dots_with_the_weather_icon(looks):
+	"""`icon` joins the first digit; the colon's dots are still found on the letters alone, so the orbit stays."""
+	text = labelIn(looks, '12:34', **{'text-effect': {'style': 'cloud', 'orbit': 0.5, 'icon': 'clear'}})
+	land(looks)
+	layer = text._effectLayers[0]
+	assert layer.iconKind() == 'clear'
+	state = layer.__dict__.get('_lookOrbit')
+	assert state is not None and len(state.items) == 2 and state.frames is not None
+	text.setTextEffect(None)
+
+
 def test_the_orbit_is_dropped_with_its_look(looks):
 	text = labelIn(looks, '12:34', **{'text-effect': {'style': 'cloud', 'orbit': 0.5}})
 	land(looks)
