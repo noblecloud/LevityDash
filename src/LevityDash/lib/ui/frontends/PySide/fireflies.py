@@ -25,7 +25,7 @@ import weakref
 from typing import Optional
 
 from PySide6.QtCore import QPointF, QRectF, Qt, QTimer
-from PySide6.QtGui import QPixmap
+from PySide6.QtGui import QImage, QPainter, QPixmap
 from PySide6.QtWidgets import QGraphicsItem, QGraphicsPixmapItem
 from shiboken6 import isValid
 
@@ -48,6 +48,11 @@ LIGHT_EVERY = 60.0
 TRAIL_EVERY = 0.6
 #: A dot that has not moved this many device pixels (or changed its opacity this much) is left alone for a tick.
 MOVE_STEP, ALPHA_STEP = 0.3, 0.06
+#: On the Quick board the field is a baked looping atlas: seconds in the loop, seconds of crossfade that hides the seam
+#: (the dots' wander has no short exact period), and the most bytes one field's atlas may take (a bigger field is baked
+#: at a lower resolution, never with more memory).
+LOOP_SECONDS, LOOP_FADE = 4.0, 0.5
+SPRITE_BYTES = 8 * 1024 * 1024
 
 _fields: 'weakref.WeakSet[FireflyField]' = weakref.WeakSet()
 _timer: Optional[QTimer] = None
@@ -78,6 +83,65 @@ class _Dot:
 		self.rect = QRectF()
 		self.item = None
 		self.trails = ()
+
+
+def _make_dots(owner, extras: dict, count: int) -> list:
+	"""The dots a field draws: their homes, wander, blink and sprite frame, the same for the scene field and the Quick atlas."""
+	homes = extras.get('homes') or []
+	if not homes or not owner._pixmaps or count <= 0:
+		return []
+	rng = random.Random(0xF1EF)
+	blink = max(0.0, min(1.0, float(owner._settings.get('blink', 0.6))))
+	speed = max(0.0, float(owner._settings.get('speed', 0.5)))
+	drift = max(0.0, float(owner._settings.get('drift', 0.25))) * owner._unit
+	dots = []
+	for index in range(min(count, len(homes))):
+		hx, hy = homes[index]
+		dot = _Dot()
+		dot.home = QPointF(hx / owner._scale, hy / owner._scale)
+		dot.ampx = drift * rng.uniform(0.45, 1.0) / 1.45
+		dot.ampy = drift * rng.uniform(0.45, 1.0) / 1.45
+		base = max(0.03, speed) * rng.uniform(0.12, 0.30)
+		dot.w1 = base * rng.uniform(0.7, 1.1)
+		dot.w2 = dot.w1 * rng.uniform(1.6, 2.4)
+		dot.w3 = base * rng.uniform(0.7, 1.1)
+		dot.w4 = dot.w3 * rng.uniform(1.6, 2.4)
+		dot.p1, dot.p2, dot.p3, dot.p4 = (rng.uniform(0, math.tau) for _ in range(4))
+		dot.period = rng.uniform(2.0, 7.0)
+		dot.phase = rng.uniform(0, math.tau)
+		dot.blink = blink * rng.uniform(0.7, 1.0)
+		dot.bright = rng.uniform(0.62, 1.0)
+		dot.frame = rng.randrange(owner._frames) if owner._frames else 0
+		if owner._style == 'fairy':
+			dot.vary = rng.uniform(0.80, 1.12)
+			dot.flutter = rng.uniform(2.2, 3.6)
+			dot.trail = []
+			dot.trailAt = owner._t0 + TRAIL_EVERY
+		else:
+			dot.vary = 1.0
+			dot.flutter = 0.0
+			dot.trail = None
+		dots.append(dot)
+	return dots
+
+
+def _dot_at(owner, dot: _Dot, t: float, active: bool = True):
+	"""Where a dot is and how bright it is at `t` (seconds from the field's start), clamped inside the habitat."""
+	x = dot.home.x() + dot.ampx * (math.sin(dot.w1 * t + dot.p1) + 0.45 * math.sin(dot.w2 * t + dot.p2))
+	y = dot.home.y() + dot.ampy * (math.cos(dot.w3 * t + dot.p3) + 0.45 * math.sin(dot.w4 * t + dot.p4))
+	lo_x, hi_x = owner._margin, owner._rect.width() - owner._margin
+	lo_y, hi_y = owner._margin, owner._rect.height() - owner._margin
+	x = owner._rect.width() * 0.5 if hi_x < lo_x else min(max(x, lo_x), hi_x)
+	y = owner._rect.height() * 0.5 if hi_y < lo_y else min(max(y, lo_y), hi_y)
+	if not active:
+		return x, y, 0.0, dot.frame
+	b = 0.5 + 0.5 * math.sin(math.tau * t / dot.period + dot.phase)
+	s = b * b * (3 - 2 * b)
+	alpha = dot.bright * (1 - dot.blink * (1 - s))
+	frame = dot.frame
+	if owner._style == 'fairy' and owner._frames:
+		frame = int(t * dot.flutter + dot.phase) % owner._frames
+	return x, y, alpha, frame
 
 
 class FireflyField(QGraphicsItem):
@@ -129,42 +193,7 @@ class FireflyField(QGraphicsItem):
 		return [image.copy(i * cell, 0, cell, cell) for i in range(frames)]
 
 	def _makeDots(self, extras: dict, count: int) -> list:
-		homes = extras.get('homes') or []
-		if not homes or not self._pixmaps or count <= 0:
-			return []
-		rng = random.Random(0xF1EF)
-		blink = max(0.0, min(1.0, float(self._settings.get('blink', 0.6))))
-		speed = max(0.0, float(self._settings.get('speed', 0.5)))
-		drift = max(0.0, float(self._settings.get('drift', 0.25))) * self._unit
-		dots = []
-		for index in range(min(count, len(homes))):
-			hx, hy = homes[index]
-			dot = _Dot()
-			dot.home = QPointF(hx / self._scale, hy / self._scale)
-			dot.ampx = drift * rng.uniform(0.45, 1.0) / 1.45
-			dot.ampy = drift * rng.uniform(0.45, 1.0) / 1.45
-			base = max(0.03, speed) * rng.uniform(0.12, 0.30)
-			dot.w1 = base * rng.uniform(0.7, 1.1)
-			dot.w2 = dot.w1 * rng.uniform(1.6, 2.4)
-			dot.w3 = base * rng.uniform(0.7, 1.1)
-			dot.w4 = dot.w3 * rng.uniform(1.6, 2.4)
-			dot.p1, dot.p2, dot.p3, dot.p4 = (rng.uniform(0, math.tau) for _ in range(4))
-			dot.period = rng.uniform(2.0, 7.0)
-			dot.phase = rng.uniform(0, math.tau)
-			dot.blink = blink * rng.uniform(0.7, 1.0)
-			dot.bright = rng.uniform(0.62, 1.0)
-			dot.frame = rng.randrange(self._frames) if self._frames else 0
-			if self._style == 'fairy':
-				dot.vary = rng.uniform(0.80, 1.12)
-				dot.flutter = rng.uniform(2.2, 3.6)
-				dot.trail = []
-				dot.trailAt = self._t0 + TRAIL_EVERY
-			else:
-				dot.vary = 1.0
-				dot.flutter = 0.0
-				dot.trail = None
-			dots.append(dot)
-		return dots
+		return _make_dots(self, extras, count)
 
 	def _item(self, scale: float) -> QGraphicsPixmapItem:
 		item = QGraphicsPixmapItem(self)
@@ -199,21 +228,7 @@ class FireflyField(QGraphicsItem):
 		return QRectF(x - r, y - r, 2 * r, 2 * r)
 
 	def _at(self, dot: _Dot, t: float, active: bool = True):
-		x = dot.home.x() + dot.ampx * (math.sin(dot.w1 * t + dot.p1) + 0.45 * math.sin(dot.w2 * t + dot.p2))
-		y = dot.home.y() + dot.ampy * (math.cos(dot.w3 * t + dot.p3) + 0.45 * math.sin(dot.w4 * t + dot.p4))
-		lo_x, hi_x = self._margin, self._rect.width() - self._margin
-		lo_y, hi_y = self._margin, self._rect.height() - self._margin
-		x = self._rect.width() * 0.5 if hi_x < lo_x else min(max(x, lo_x), hi_x)
-		y = self._rect.height() * 0.5 if hi_y < lo_y else min(max(y, lo_y), hi_y)
-		if not active:
-			return x, y, 0.0, dot.frame
-		b = 0.5 + 0.5 * math.sin(math.tau * t / dot.period + dot.phase)
-		s = b * b * (3 - 2 * b)
-		alpha = dot.bright * (1 - dot.blink * (1 - s))
-		frame = dot.frame
-		if self._style == 'fairy' and self._frames:
-			frame = int(t * dot.flutter + dot.phase) % self._frames
-		return x, y, alpha, frame
+		return _dot_at(self, dot, t, active)
 
 	def _place(self, dot: _Dot, x: float, y: float, alpha: float, frame: float) -> None:
 		"""Put a dot's sprite (and a fairy's trail copies) where it is, at its opacity, in the atlas frame `frame`."""
@@ -332,11 +347,217 @@ class FireflyField(QGraphicsItem):
 		return super().itemChange(change, value)
 
 
+class FireflySprite:
+	"""The moving fireflies of one looked label or shape on the Quick board: the whole field baked into one looping atlas
+	(`QuickBoard.setSprite`) that Quick plays itself, so no scene item moves or is captured.
+
+	The dots drift and blink as in `FireflyField` (`_dot_at`); the loop is `LOOP_SECONDS` long at the field's `fps`, and
+	its last `LOOP_FADE` seconds cross-fade into the loop's start, because the wander has no short exact period. `tick`
+	only follows the picture (where it is, its opacity, whether it shows) and fades with the sun; it never swaps frames.
+	"""
+
+	lookName = 'fireflies'
+
+	def __init__(self, layer, image: QImage, extras: dict, settings: dict, job, count: int, board):
+		self._layer = weakref.ref(layer)
+		self._board = board
+		self._job = job
+		self._settings = dict(settings)
+		self._style = extras.get('style', 'firefly')
+		self._scale = max(float(job.scale), 1e-6)
+		self._unit = float(job.px) / self._scale
+		self._cell = int(extras.get('cell', 0))
+		self._frames = int(extras.get('frames', 0))
+		self._rect = QRectF(0, 0, job.w / self._scale, job.h / self._scale)
+		self._margin = 0.5 * max(self._cell, 1) * 1.15 / self._scale
+		self._pixmaps = [image.copy(i * self._cell, 0, self._cell, self._cell) for i in range(self._frames)] if self._cell > 0 and self._frames > 0 and not image.isNull() else []
+		self._fps = max(MIN_FPS, min(MAX_FPS, float(self._settings.get('fps', DEFAULT_FPS))))
+		self._next = 0.0
+		self._fade = 1.0
+		self._cloud = 0.0
+		self._lightAt = 0.0
+		self._fixed = getattr(job, 'light', None) is None or job.light[4] is None
+		self._dots: list = []
+		self._atlas: Optional[QImage] = None
+		self._cols = self._rows = 1
+		self._count = 0
+		self._activeCount = 0
+		self._loopFps = 0.0
+		self._key = f'fireflies-{id(self)}'
+		self._uploaded = False
+		self._offsets: list = []
+		self._scaled = None
+		self._readLight(force=True)
+		self._dots = _make_dots(self, extras, count)
+		if self._dots:
+			self._bake()
+
+	# -- baking the loop --
+
+	def _readLight(self, force: bool = False) -> None:
+		"""Read `lib/light.py` (once a minute, or now): how strong the fireflies are and the cloud cover."""
+		now = time.monotonic()
+		if not force and now - self._lightAt < LIGHT_EVERY:
+			return
+		self._lightAt = now
+		if self._fixed:
+			level, cloud = 1.0, 0.0
+		else:
+			level = float(lightlib.sky(lightlib.current()).level)
+			cloud = float(lightlib.overcast())
+		night = max(0.0, float(self._settings.get('night', 1.0)))
+		self._fade = max(0.0, min(1.0, night * (0.1 + 0.9 * _night(level)) * (1 - 0.35 * cloud)))
+		self._cloud = cloud
+
+	@staticmethod
+	def _mix(a: QImage, b: QImage, w: float) -> QImage:
+		"""Premultiplied linear blend of two frames at the seam."""
+		if w <= 0.0:
+			return a
+		import numpy as np
+		pa = np.frombuffer(a.constBits(), np.uint8).reshape(a.height(), a.bytesPerLine())[:, :a.width() * 4]
+		pb = np.frombuffer(b.constBits(), np.uint8).reshape(b.height(), b.bytesPerLine())[:, :b.width() * 4]
+		out = (pa.astype(np.float32) * (1.0 - w) + pb.astype(np.float32) * w + 0.5).astype(np.uint8)
+		return QImage(out.tobytes(), a.width(), a.height(), a.width() * 4, QImage.Format.Format_RGBA8888_Premultiplied).copy()
+
+	def _render(self, t: float, dots: list, w: int, h: int, scale: float, q: float) -> QImage:
+		"""One frame of the field at `t` seconds: every dot (and a fairy's trail) drawn at its place and opacity."""
+		image = QImage(w, h, QImage.Format.Format_RGBA8888_Premultiplied)
+		image.fill(Qt.GlobalColor.transparent)
+		painter = QPainter(image)
+		painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+		painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
+		cell = self._cell
+		for dot in dots:
+			x, y, alpha, frame = _dot_at(self, dot, t)
+			if alpha <= 0.002:
+				continue
+			pixmap = self._pixmaps[int(frame) % len(self._pixmaps)]
+
+			def put(px, py, op, factor):
+				op = max(0.0, min(1.0, op))
+				if op <= 0.002:
+					return
+				size = cell * factor
+				painter.save()
+				painter.setOpacity(op)
+				painter.translate(px * scale - size / 2, py * scale - size / 2)
+				painter.scale(factor, factor)
+				painter.drawImage(QPointF(0, 0), pixmap)
+				painter.restore()
+
+			factor = dot.vary * q
+			put(x, y, alpha, factor)
+			if self._style == 'fairy':
+				base = max(0.0, min(1.0, alpha))
+				for k in range(3):
+					trail_x, trail_y, _, _ = _dot_at(self, dot, t - (k + 1) * TRAIL_EVERY, active=False)
+					put(trail_x, trail_y, base * (0.32 - 0.10 * k), factor * (0.60 - 0.14 * k))
+		painter.end()
+		return image
+
+	def _bake(self) -> None:
+		from math import ceil, sqrt
+		fps = self._fps
+		count = max(2, int(round(fps * LOOP_SECONDS)))
+		loop_fps = count / LOOP_SECONDS
+		cw, ch = max(1, int(self._job.w)), max(1, int(self._job.h))
+		cols = max(1, ceil(sqrt(count)))
+		rows = max(1, ceil(count / cols))
+		q = 1.0
+		need = cols * rows * cw * ch * 4
+		if need > SPRITE_BYTES:
+			q = sqrt(SPRITE_BYTES / need)
+		bw, bh = max(1, int(cw * q)), max(1, int(ch * q))
+		q = min(bw / cw, bh / ch)
+		atlas = QImage(cols * bw, rows * bh, QImage.Format.Format_RGBA8888_Premultiplied)
+		atlas.fill(Qt.GlobalColor.transparent)
+		painter = QPainter(atlas)
+		painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
+		active_count = max(0, int(round(len(self._dots) * (1 - 0.45 * self._cloud))))
+		active = self._dots[:active_count]
+		scale = self._scale * q
+		loop = count / loop_fps
+		fade = max(1, int(round(LOOP_FADE * loop_fps)))
+		for k in range(count):
+			t = k / loop_fps
+			frame = self._render(t, active, bw, bh, scale, q)
+			if k >= count - fade:
+				w = (k - (count - fade)) / fade
+				if w > 0:
+					earlier = self._render(t - loop, active, bw, bh, scale, q)
+					frame = self._mix(frame, earlier, min(1.0, w))
+			painter.drawImage(QPointF((k % cols) * bw, (k // cols) * bh), frame)
+		painter.end()
+		self._atlas = atlas
+		self._cols, self._rows, self._count = cols, rows, count
+		self._activeCount = active_count
+		self._loopFps = loop_fps
+		self._offsets = [0.0, 0.0] * count
+
+	# -- following the picture on the board --
+
+	def alive(self) -> bool:
+		layer = self._layer()
+		try:
+			return layer is not None and isValid(layer.item) and layer.item.scene() is not None
+		except RuntimeError:
+			return False
+
+	def runs(self) -> bool:
+		return self.alive()   # even hidden, so `shown` can be set true again when it comes back
+
+	def tick(self, now: float) -> None:
+		"""Follow the picture (where it is, its opacity, whether it shows) and the light; Quick plays the frames."""
+		self._readLight()
+		layer = self._layer()
+		if layer is None or self._atlas is None:
+			return
+		want = max(0, int(round(len(self._dots) * (1 - 0.45 * self._cloud))))
+		if want != self._activeCount:
+			self._bake()
+			self._uploaded = False
+		try:
+			item = layer.item
+			if not isValid(item):
+				return
+			view = getattr(self._board, 'view', None)
+			if view is None:
+				return
+			rect = QRectF(view.mapFromScene(item.mapRectToScene(self._job.box)).boundingRect())
+			if rect.width() <= 0 or rect.height() <= 0:
+				return
+			k = rect.width() / max(1e-6, float(self._job.w))
+			if self._scaled is None or self._scaled[0] != k:
+				self._scaled = (k, [round(v * k, 2) for v in self._offsets])
+			opacity = self._fade * item.effectiveOpacity()
+			visible = item.isVisible()
+			self._board.setSprite(self._key, self._atlas if not self._uploaded else None, self._cols, self._rows, self._count, self._loopFps,
+			                      rect, opacity, visible, cell=(self._job.w * k, self._job.h * k), offsets=self._scaled[1])
+			self._uploaded = True
+		except RuntimeError:
+			return
+
+	def dispose(self) -> None:
+		if self._uploaded:
+			try:
+				self._board.dropSprite(self._key)
+			except RuntimeError:
+				pass
+		self._uploaded = False
+		self._atlas = None
+
+
 # -- the one timer for every field --
 
 
-def _runs(field: FireflyField) -> bool:
+def _runs(field) -> bool:
 	"""True when the field is visible, in a scene, and (if the scene has views) on screen in one of them."""
+	if not isinstance(field, FireflyField):
+		try:
+			return field.runs()
+		except RuntimeError:
+			return False
 	try:
 		if not isValid(field) or not field.isVisible() or field.scene() is None:
 			return False
@@ -355,9 +576,11 @@ def _runs(field: FireflyField) -> bool:
 		return False
 
 
-def _live(field: FireflyField) -> bool:
+def _live(field) -> bool:
 	"""A field that still exists and is in a scene (one removed from the board is not counted or ticked)."""
 	try:
+		if not isinstance(field, FireflyField):
+			return field.alive()
 		return isValid(field) and field.scene() is not None
 	except RuntimeError:
 		return False
@@ -407,7 +630,11 @@ def tick(now: Optional[float] = None) -> None:
 	now = time.monotonic() if now is None else now
 	active = False
 	for field in list(_fields):
-		if not isValid(field):
+		if isinstance(field, FireflyField):
+			if not isValid(field):
+				_fields.discard(field)
+				continue
+		elif not field.alive():
 			_fields.discard(field)
 			continue
 		if not _runs(field):
@@ -431,8 +658,19 @@ def _totalDots() -> int:
 	return sum(len(field._dots) for field in list(_fields) if _live(field))
 
 
+def _clipped(item) -> bool:
+	"""True when an ancestor clips its children (a bar's reveal clip): a Quick sprite of its own cannot be cut by it."""
+	parent = item.parentItem()
+	while parent is not None:
+		if parent.flags() & QGraphicsItem.GraphicsItemFlag.ItemClipsChildrenToShape:
+			return True
+		parent = parent.parentItem()
+	return False
+
+
 def show(layer, picture, extras: dict, job) -> None:
-	"""A picture of the `fireflies` look has landed on `layer`: lay a `FireflyField` over the letters for it."""
+	"""A picture of the `fireflies` look has landed on `layer`: lay a `FireflyField` over the letters for it, or on the
+	Quick board bake the field into one looping sprite atlas that Quick draws itself."""
 	global _warnedCap
 	drop(layer)
 	extras = extras or {}
@@ -449,9 +687,21 @@ def show(layer, picture, extras: dict, job) -> None:
 		count = max(room, 0)
 		if count <= 0:
 			return
-	field = FireflyField(layer.item, QPixmap.fromImage(picture), extras, settings, job, count)
-	layer.__dict__['_lookField'] = field
-	_fields.add(field)
+	item = layer.item
+	try:
+		scene = item.scene()
+	except RuntimeError:
+		scene = None
+	board = getattr(scene, 'quickBoard', None) if scene is not None else None
+	if board is not None and getattr(board, 'sprites', False) and not _clipped(item):
+		field = FireflySprite(layer, picture, extras, settings, job, count, board)
+		layer.__dict__['_lookField'] = field
+		_fields.add(field)
+		field.tick(time.monotonic())
+	else:
+		field = FireflyField(layer.item, QPixmap.fromImage(picture), extras, settings, job, count)
+		layer.__dict__['_lookField'] = field
+		_fields.add(field)
 	_ensureTimer()
 
 
@@ -461,6 +711,9 @@ def drop(layer) -> None:
 	if field is None:
 		return
 	_fields.discard(field)
-	if isValid(field):
-		itemLifetime.dispose(field)
+	if isinstance(field, FireflyField):
+		if isValid(field):
+			itemLifetime.dispose(field)
+	else:
+		field.dispose()
 	_stopIfIdle()

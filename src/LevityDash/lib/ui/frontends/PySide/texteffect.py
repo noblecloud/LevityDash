@@ -953,6 +953,7 @@ class TextEffectLayer:
 		if field is not None and (self.effect is None or self.effect.style != getattr(field, 'lookName', self.effect.style)):
 			from LevityDash.lib.ui.frontends.PySide import fireflies
 			fireflies.drop(self)   # another look: the old fireflies do not stay over it while its picture is made
+		lookpicture.orbitChanged(self)   # another effect: a Quick sprite orbit does not stay over the old picture
 		self._asyncGeneration = getattr(self, '_asyncGeneration', 0) + 1
 		self._disposeAll([c for c in self.children if c is not picture])
 		self._disposeStale()
