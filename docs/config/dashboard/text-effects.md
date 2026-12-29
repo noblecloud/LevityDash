@@ -98,6 +98,7 @@ A look draws the letters as something else. It is one still picture made from th
 | `wool` | Knitted from chunky wool. |
 | `mercury` | Poured in liquid mercury. |
 | `wood` | Sticks and branches: barked twigs bundled along each stroke, with knots, cut ends and a few side twigs. |
+| `fireflies` | Glowing fireflies that hover round the letters and blink (an overlay: it draws over the letters and any other effect, never replaces them). `fairy` adds fluttering wings and a sparkle trail. |
 
 ```yaml
 - type: text
@@ -223,6 +224,61 @@ Each stroke's middle line is followed as a branch, and `bundle` sticks lie along
 
 Pictures of a look without the app: `python src/LevityDash/devtools/text_looks.py cloud out.png --vary puff=0.2,0.5,0.8`.
 
+### Fireflies
+
+`fireflies` is different from the other looks: it is an **overlay**, so it never draws the letters and never hides them. It
+stacks over any look or effect, and in a list it is moved last, so `[moss, fireflies]` and `[fireflies, moss]` both sit
+fireflies over moss:
+
+```yaml
+text-effect: [moss, {style: fireflies, count: 8}]
+text-effect: [moss, {style: fairy, count: 8}]
+```
+
+Write `fireflies` for the glow alone, or `fairy` for the same glow with two tiny fluttering wings and a faint sparkle trail
+of the last three positions. `firefly` is the same as `fireflies`. (The parser's `style` key names the look, so the variant
+is written as the style name: `{style: fairy, ...}`, not a second `style` key.)
+
+The still half (a row of glow sprites and the home points, taken from the band round the outline and favouring the side
+away from the light) is drawn once per text, size and light, like any other look. The moving half is a tiny item per looked
+item: each firefly is one small pixmap of the sprite, moved along a slow Lissajous path round its home and blinked (a
+smooth on and off, each its own period of 2 to 7 s). One shared timer ticks every field on the board at the fastest `fps`
+asked for (12 by default, never above 20); a dot that has not moved or changed enough for a tick is left alone, and when
+nothing is visible, in a scene and on screen the timer stops. Moving never makes a new look picture: only a change of
+light, size, ink or text does that, once, as for any look.
+
+| Setting | Default | Range | |
+|---|---|---|---|
+| `style` | firefly | firefly \| fairy | The sprite (`fairy` adds wings and a trail) |
+| `count` | 6 | 0 to 20 | Fireflies per square text-height, capped at 40 per item; the whole board is capped at 120 dots (the rest are dropped with one warning) |
+| `size` | 0.05 | 0.02 to 0.15 | How large the glow is, a share of the text's height |
+| `color` | unset | | A warm tint, `#rrggbb`; empty follows the light: amber with the sun low, yellow-green as it dies, pale by day. The label's ink tints it a little |
+| `blink` | 0.6 | 0 to 1 | How deep the blink goes; 0 is steady |
+| `speed` | 0.5 | 0 to 2 | How fast they drift |
+| `drift` | 0.25 | 0 to 0.4 | How far from home they wander, a share of the text's height (a dot is clamped inside the picture, so a larger drift only wanders as far as the look reaches) |
+| `fps` | 12 | 4 to 20 | Frames a second (the field never runs above 20) |
+| `glow` | 0.7 | 0 to 2 | How bright the glow is |
+| `night` | 1.0 | 0 to 2 | How much stronger at night than by day |
+
+**Night.** Fireflies follow `canvas.light` (`lib/light.py`): by day they are almost nothing (about a tenth of `night`),
+and from civil twilight to deep night they are at full strength. The sprite colour and brightness are part of the still
+picture (made again, once, when the light changes enough, like any look); the field also reads `lib/light.py` once a
+minute and fades each dot's opacity without remaking the picture, so a live sunset brings them out without a rebuild.
+Under cloud they are dimmer and fewer (`overcast` scales the count and the glow). With a fixed `light` (or no
+`[Location]`) the light is neutral daylight, so they stay faint: fireflies are a dusk-and-night effect.
+
+**On shapes** the habitat is the outline of the bar, gauge, graph fill or card, and every size is a share of the shape's
+thickness (so `size: 0.15` on a card, where the thickness is a fifth of its shorter side, is about 3% of that side). On a
+bar or gauge the field is a child of the layer inside the reveal clip, so dots outside the value are hidden for free and a
+moving value makes nothing new. A card's fireflies may glow a little past its edge, as moss does.
+
+**Cost.** The sprites are `QPixmap`s made once and never redrawn; a tick moves and fades a few tiny pixmap items and Qt
+repaints only their own rectangles, never the field or the look picture. One timer serves the whole board, and it stops
+when no fireflies are visible, in a scene and on screen. Measured on a dev board (1440x900, offscreen raster, event loop
+pumped for 8 s, three runs): one field of 12 dots adds about 0.05 to 0.15 s of CPU over the idle loop (roughly 0.5 to 2% of
+one core); six fields and 91 dots add about 0.3 s (3 to 4%). Keep `count` modest on cards and bars: with a card's thickness
+as the unit, the default 6 per square text-height reaches the 40-dot cap on any card, and the board cap is 120.
+
 ## The sun
 
 An overcast sky spreads the light: with OpenMeteo's `environment.light.irradiance.direct` and `.diffuse` the share of diffuse light decides it (else `environment.clouds.cover.cover`, once well over half), and shadows grow up to four times softer and fade to almost nothing (`lib/light.overcast`).
@@ -245,7 +301,7 @@ text-effect:
   - {style: shadow, depth: 0.2, softness: 0.09}
 ```
 
-A `goo` in the list draws the bevel and the shadow itself, from the blob, so they follow the blob and not the letters (see below). Other lists are simply layered.
+A `goo` in the list draws the bevel and the shadow itself, from the blob, so they follow the blob and not the letters (see below). Other lists are simply layered. An overlay look (`fireflies`) is always moved to the end of the list, so it draws over the rest: `[moss, fireflies]` and `[fireflies, moss]` are the same stack.
 
 ## How it is drawn
 
@@ -375,6 +431,7 @@ Sheet: [`shape-effects.levity`](https://github.com/noblecloud/LevityDash/blob/do
 | `cloud`, `water`, `moss`, `snow`, `wind`, `wool`, `mercury` | Any outline, as they are. `moss` and `mercury` have their own materials and ignore the colour's hue. A big flat area (a card) shows the material's whole pattern, which suits `moss`, `wool`, `snow` and `cloud`; `water` and `mercury` read best on a line-shaped fill. |
 | `wood` | Thin outlines, as they are: a bar, an arc, an icon. A wide area or a card has no strokes to follow, so its bundle turns into a blob; use it on text, icons and thin bars. |
 | `neon` | A tube along the middle of the shape, which is right for a bar, an arc or an icon. For an area or a card write `{style: neon, outline: 1}`: the tube runs round the edge instead. |
+| `fireflies` | Over the shape, never in place of it: the habitat is the shape's outline and the dots are clamped inside the picture. Works in a list with any look (`[moss, {style: fireflies}]`). A bar or gauge's reveal clip hides the dots outside the value for free. |
 | `lava`, `ice` (the temperature look) | Not carried over: they are about a temperature reading, not a shape. |
 
 ### Moving values

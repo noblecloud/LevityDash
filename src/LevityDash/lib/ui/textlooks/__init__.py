@@ -3,6 +3,10 @@
 A look is a module here with a `render(canvas, **settings)` that returns premultiplied RGBA, and the constants `REACH` (how far it may go past
 the letters, a share of the text's height, as `(left, top, right, bottom)`) and `SETTINGS` (name: (default, lowest, highest, what it does)).
 Numpy and scipy only, no Qt: a look is made on a worker thread, once per text, size and light, and then it is just a picture.
+
+An **overlay** look (`overlay = True`, `fireflies`) is not a picture of the letters: it stacks over them and whatever look is under it. Its
+`render` returns `(rgba, extras)`: the picture (sprite cells, say) and a plain dict of whatever its moving part needs; `lookpicture` hands
+both to the layer (`frontends/PySide/fireflies.py`), and the picture is never shown as the letters.
 """
 from __future__ import annotations
 
@@ -14,9 +18,11 @@ import numpy as np
 from scipy import ndimage as nd
 
 #: Every look, by the name a dashboard writes in `text-effect`.
-LOOKS = ('cloud', 'water', 'neon', 'moss', 'snow', 'wind', 'wool', 'mercury', 'wood')
+LOOKS = ('cloud', 'water', 'neon', 'moss', 'snow', 'wind', 'wool', 'mercury', 'wood', 'fireflies')
+#: Other names a dashboard may write that are one variant of a look: name -> (look, the settings the name alone sets).
+ALIASES = {'firefly': ('fireflies', {'style': 'firefly'}), 'fairy': ('fireflies', {'style': 'fairy'})}
 
-__all__ = ['Canvas', 'LOOKS', 'Lit', 'load', 'noise', 'over', 'smoothstep']
+__all__ = ['ALIASES', 'Canvas', 'LOOKS', 'Lit', 'load', 'noise', 'over', 'smoothstep']
 
 
 @dataclass(frozen=True)
