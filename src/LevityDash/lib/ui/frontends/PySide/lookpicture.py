@@ -62,6 +62,7 @@ _done: list = []                 # (job, picture or None) for the GUI thread
 _worker: Optional[threading.Thread] = None
 _lander: Optional[QObject] = None
 _failed: set = set()             # looks that have already been complained about
+_gpuFailed: set = set()          # looks whose GPU renderer has already fallen back to the CPU
 
 
 class _Lander(QObject):
@@ -297,8 +298,19 @@ def _render(job):
 	painter.end()
 	mask = np.frombuffer(image.constBits(), np.uint8).reshape(job.h, image.bytesPerLine())[:, :job.w].astype(np.float32) / 255
 	canvas = textlooks.Canvas(mask, float(job.px), tuple(job.ink[:3]), _lit(job.light), SEED)
-	defaults = {name: setting[0] for name, setting in job.look.SETTINGS.items()}
-	out = job.look.render(canvas, **{**defaults, **job.settings})
+	chosen = {**{name: setting[0] for name, setting in job.look.SETTINGS.items()}, **job.settings}
+	out = None
+	renderer = getattr(job.look, 'render_gpu', None)
+	if renderer is not None:
+		from LevityDash.lib.ui.textlooks import gpu as lookgpu
+		if lookgpu.available():
+			try:
+				out = renderer(canvas, **chosen)
+			except Exception:   # noqa: BLE001 - a GPU failure falls back to the CPU picture
+				_gpuFallback(job.name)
+				out = None
+	if out is None:
+		out = job.look.render(canvas, **chosen)
 	extras = None
 	if isinstance(out, tuple):   # an overlay look: the picture and what its moving part needs (`textlooks.fireflies`)
 		out, extras = out
@@ -429,6 +441,13 @@ def _complain(name: str) -> None:
 	if name not in _failed:
 		_failed.add(name)
 		log.exception(f'the {name} text effect failed; the letters are drawn plain')
+
+
+def _gpuFallback(name: str) -> None:
+	"""One log line the first time a look's GPU renderer fails; its picture is made on the CPU instead."""
+	if name not in _gpuFailed:
+		_gpuFailed.add(name)
+		log.exception(f'the {name} look failed on the GPU; drawing it on the CPU')
 
 
 def _work() -> None:
