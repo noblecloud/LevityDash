@@ -305,6 +305,68 @@ def test_the_orbit_is_dropped_with_its_look(looks):
 	assert state.frames is None
 
 
+def test_the_orbit_bulge_is_one_sprite_per_dot_on_the_quick_board(looks, dashboard, monkeypatch):
+	"""On a Quick board with sprites the baked bulge loops are two atlases (150 frames at 10 fps, 180 at 3) that Quick plays,
+	no scene item swaps a picture, and the sprites are dropped with the look."""
+	from tests.ui.sprite_board import FakeSpriteBoard
+	board = FakeSpriteBoard(dashboard.view)
+	monkeypatch.setattr(dashboard.scene, 'quickBoard', board, raising=False)
+	text = labelIn(looks, '12:34', **{'text-effect': {'style': 'cloud', 'orbit': 0.5, 'orbit-radius': 0.9}})
+	land(looks)
+	layer = text._effectLayers[0]
+	state = layer.__dict__.get('_lookOrbit')
+	assert state is not None and state.board is board and state.items == [] and state.frames is not None
+	assert len(state.atlases) == 2 and all(atlas is not None for atlas in state.atlases)
+	assert [atlas.frames for atlas in state.atlases] == [150, 180]
+	assert [atlas.fps for atlas in state.atlases] == [10, 3]
+	assert [atlas.cols * atlas.rows >= atlas.frames for atlas in state.atlases] == [True, True]
+	keys = sorted(state.keys.values())
+	assert len(keys) == 2
+	for key, expected, fps in zip(keys, (150, 180), (10, 3)):
+		call = board.latest(key)
+		assert call is not None and call.frames == expected and call.fps == fps and call.shown
+		assert call.cell[0] > 0 and call.cell[1] > 0 and call.rect.width() > 0 and call.rect.height() > 0
+		assert len(call.offsets) == 2 * expected
+		atlas = state.atlases[keys.index(key)]
+		assert atlas.atlas.width() == atlas.cols * atlas.size[0] and atlas.atlas.height() == atlas.rows * atlas.size[1]
+		assert not (atlas.cell.width() <= 0 or atlas.cell.height() <= 0)
+		# the atlas is uploaded once; ticks after it only update where the picture is
+		assert len(board.uploads(key)) == 1
+		tick_count = len(board.calls)
+		state.tick(now=1000.0)
+		assert len(board.calls) > tick_count and all(call.atlas is None for call in board.calls[tick_count:])
+	text.setTextEffect(None)
+	assert sorted(board.dropped) == sorted(keys)
+	assert '_lookOrbit' not in layer.__dict__
+
+
+def test_the_orbit_sprite_is_dropped_when_the_look_changes(looks, dashboard, monkeypatch):
+	from tests.ui.sprite_board import FakeSpriteBoard
+	board = FakeSpriteBoard(dashboard.view)
+	monkeypatch.setattr(dashboard.scene, 'quickBoard', board, raising=False)
+	text = labelIn(looks, '12:34', **{'text-effect': {'style': 'cloud', 'orbit': 0.5}})
+	land(looks)
+	layer = text._effectLayers[0]
+	keys = list(layer.__dict__['_lookOrbit'].keys.values())
+	text.setTextEffect(text_effect.parse({'style': 'cloud', 'puff': 0.5}))
+	land(looks)
+	assert sorted(board.dropped) == sorted(keys)
+	assert '_lookOrbit' not in layer.__dict__
+
+
+def test_the_orbit_keeps_scene_items_when_the_board_has_no_sprites(looks, dashboard, monkeypatch):
+	from tests.ui.sprite_board import FakeSpriteBoard
+	board = FakeSpriteBoard(dashboard.view)
+	board.sprites = False
+	monkeypatch.setattr(dashboard.scene, 'quickBoard', board, raising=False)
+	text = labelIn(looks, '12:34', **{'text-effect': {'style': 'cloud', 'orbit': 0.5}})
+	land(looks)
+	state = text._effectLayers[0].__dict__['_lookOrbit']
+	assert state.board is None and len(state.items) == 2 and state.frames is not None
+	assert board.calls == [] and board.dropped == []
+	text.setTextEffect(None)
+
+
 def test_the_orbit_bulge_is_the_dot_cloud_and_has_no_opaque_black_bite(dashboard):
 	"""The real cloud look on a dot: the bulge delta is clean premultiplied ink, it adds a bulge on the side the
 	nodule is on and none on the other, and it follows the light because the picture it is made from does."""

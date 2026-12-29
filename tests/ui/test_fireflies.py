@@ -191,6 +191,53 @@ def test_taking_the_fireflies_away_drops_the_field(labels):
 	assert not any(isinstance(i, fireflies.FireflyField) for i in text.childItems())
 
 
+def test_the_fireflies_field_is_one_baked_sprite_atlas_on_the_quick_board(labels, dashboard, monkeypatch):
+	"""On a Quick board with sprites the whole field is a 4 s loop at 12 fps in one atlas, played by Quick itself; a tick
+	follows the picture without uploading a new atlas, and taking the look away drops the sprite."""
+	from tests.ui.sprite_board import FakeSpriteBoard
+	board = FakeSpriteBoard(dashboard.view)
+	monkeypatch.setattr(dashboard.scene, 'quickBoard', board, raising=False)
+	lightlib.override(NIGHT)
+	text = _label(labels, '14:11', **{'text-effect': {'style': 'fireflies', 'count': 10}})
+	layer = text._effectLayers[0]
+	field = layer.__dict__.get('_lookField')
+	assert isinstance(field, fireflies.FireflySprite)
+	assert not any(isinstance(i, fireflies.FireflyField) for i in text.childItems())
+	assert 1 <= len(field._dots) <= LOOK.MAX_DOTS
+	call = board.latest(field._key)
+	assert call is not None and call.atlas is not None and call.shown
+	assert field._count == call.frames and call.frames == int(round(field._fps * fireflies.LOOP_SECONDS))
+	assert call.fps == pytest.approx(call.frames / fireflies.LOOP_SECONDS)
+	assert call.cell[0] > 0 and call.cell[1] > 0 and call.rect.width() > 0 and call.rect.height() > 0
+	assert len(call.offsets) == 2 * call.frames and not any(call.offsets)
+	assert call.atlas.sizeInBytes() <= fireflies.SPRITE_BYTES
+	image = call.atlas.convertToFormat(fireflies.QImage.Format.Format_RGBA8888)
+	raw = np.frombuffer(image.constBits(), np.uint8).reshape(image.height(), image.bytesPerLine())[:, :image.width() * 4]
+	assert raw.reshape(image.height(), image.width(), 4)[..., 3].max() > 20   # the dots are really drawn
+	assert len(board.uploads(field._key)) == 1
+	made = len(board.calls)
+	now = time.monotonic()
+	field.tick(now + 0.25)
+	field.tick(now + 0.5)
+	assert len(board.calls) > made and all(c.atlas is None for c in board.calls[made:])
+	text.setTextEffect(None)
+	pump(labels.app, 0.1)
+	assert field._key in board.dropped and field._atlas is None
+	assert not any(isinstance(i, fireflies.FireflyField) for i in text.childItems())
+
+
+def test_fireflies_keep_the_scene_field_when_the_board_has_no_sprites(labels, dashboard, monkeypatch):
+	from tests.ui.sprite_board import FakeSpriteBoard
+	board = FakeSpriteBoard(dashboard.view)
+	board.sprites = False
+	monkeypatch.setattr(dashboard.scene, 'quickBoard', board, raising=False)
+	lightlib.override(NIGHT)
+	text = _label(labels, '72', **{'text-effect': {'style': 'fireflies', 'count': 8}})
+	field = text._effectLayers[0].__dict__.get('_lookField')
+	assert isinstance(field, fireflies.FireflyField)
+	assert board.calls == [] and board.dropped == []
+
+
 def test_the_board_cap_drops_the_rest_with_one_warning(labels, monkeypatch, caplog):
 	lightlib.override(NIGHT)
 	monkeypatch.setattr(fireflies, 'MAX_DOTS', 6)

@@ -18,7 +18,7 @@ from collections import OrderedDict
 from types import SimpleNamespace
 from typing import Optional
 
-from PySide6.QtCore import QObject, QRectF, QTimer, Signal
+from PySide6.QtCore import QObject, QPointF, QRectF, QTimer, Signal
 from PySide6.QtGui import QColor, QFontMetricsF, QImage, QPainter, QPainterPath, QPixmap, QTransform, Qt
 from PySide6.QtWidgets import QGraphicsPixmapItem
 from shiboken6 import isValid
@@ -515,10 +515,21 @@ def _show(layer, job, picture) -> None:
 	_showOrbit(layer, job, shown, picture)
 
 
+def _orbitBoard(layer):
+	"""The Quick board when it draws the colon bulge as a sprite of its own (`QuickBoard.setSprite`); None otherwise."""
+	try:
+		scene = layer.item.scene()
+	except RuntimeError:
+		return None
+	board = getattr(scene, 'quickBoard', None) if scene is not None else None
+	return board if board is not None and getattr(board, 'sprites', False) else None
+
+
 def _showOrbit(layer, job, shown, picture: QImage) -> None:
 	"""The orbiting bulge of a clock's colon on a look: a baked loop of the look's own picture with the dot's cloud bent
 	outward (`_orbitFrames`), each frame a delta laid over the still picture (`shown`) in its own pixels. The timer only
-	swaps the frame for now: nothing is rendered or warped as it turns."""
+	swaps the frame for now: nothing is rendered or warped as it turns. On the Quick board the loop is one atlas per dot
+	played by Quick (`QuickBoard.setSprite`), so no scene item paints or is captured."""
 	orbit = job.orbit
 	periods = (orbit.top, orbit.bottom) if orbit is not None else ()
 	active = [(i, period) for i, period in enumerate(periods) if period]
@@ -526,17 +537,20 @@ def _showOrbit(layer, job, shown, picture: QImage) -> None:
 		_dropOrbit(layer)
 		return
 	_dropOrbit(layer)
+	board = _orbitBoard(layer)
 	token = object()
 	stop = threading.Event()
 	state = layer.__dict__['_lookOrbit'] = SimpleNamespace(parent=shown, layer=weakref.ref(layer), token=token, stop=stop, items=[], frames=None,
-	                                                        timer=QTimer(), shownPixmaps={})
-	for _ in active:
-		item = QGraphicsPixmapItem(shown)
-		item.setTransformationMode(Qt.TransformationMode.SmoothTransformation)
-		item.setZValue(0.01)
-		item.setAcceptedMouseButtons(Qt.MouseButton.NoButton)
-		item.setVisible(False)
-		state.items.append(item)
+	                                                        timer=QTimer(), shownPixmaps={}, board=board, atlases=None, keys={}, effect=layer.effect,
+	                                                        name=job.name)
+	if board is None:
+		for _ in active:
+			item = QGraphicsPixmapItem(shown)
+			item.setTransformationMode(Qt.TransformationMode.SmoothTransformation)
+			item.setZValue(0.01)
+			item.setAcceptedMouseButtons(Qt.MouseButton.NoButton)
+			item.setVisible(False)
+			state.items.append(item)
 	state.pairs = [(item, i) for item, (i, period) in zip(state.items, active)]
 	state.tick = lambda now=None, state=state: _orbitTick(state, now)
 	state.timer.setInterval(ORBIT_TICK_MS)
@@ -563,7 +577,83 @@ def _landFrames() -> None:
 			_dropOrbit(layer)
 			continue
 		state.frames = loops
+		if state.board is not None:
+			try:
+				state.atlases = [_orbitAtlas(loop) if loop else None for loop in loops]
+			except Exception:  # noqa: BLE001 - the letters show; the colon keeps its still dots
+				_complain(state.name)
+				_dropOrbit(layer)
+				continue
 		state.tick()
+
+
+def _orbitAtlas(loop):
+	"""One loop's frames in a grid of cells as big as the biggest frame (the same shape `texteffect._orbitAtlas` makes for the
+	goo's nodules): (atlas, cols, rows, union rectangle in picture pixels, (cell width, cell height), flat offsets x0, y0, ...)."""
+	from PySide6.QtGui import QPainter
+	fps, frames = loop
+	count = len(frames)
+	got = {k: frame for k, frame in enumerate(frames) if frame is not None}
+	if not got:
+		return None
+	x0 = min(f[1] for f in got.values())
+	y0 = min(f[2] for f in got.values())
+	x1 = max(f[1] + f[0].width() for f in got.values())
+	y1 = max(f[2] + f[0].height() for f in got.values())
+	cw = max(f[0].width() for f in got.values()) + 2
+	ch = max(f[0].height() for f in got.values()) + 2
+	cols = max(1, math.ceil(math.sqrt(count)))
+	rows = max(1, math.ceil(count / cols))
+	atlas = QImage(cols * cw, rows * ch, QImage.Format.Format_ARGB32_Premultiplied)
+	atlas.fill(Qt.GlobalColor.transparent)
+	painter = QPainter(atlas)
+	offsets = []
+	for k in range(count):
+		frame = got.get(k)
+		if frame is None:
+			near = next((j % count for d in range(1, count // 2 + 1) for j in (k - d, k + d) if (j % count) in got), None)
+			frame = got.get(near)
+		if frame is None:
+			offsets += [0.0, 0.0]
+			continue
+		image, x, y = frame
+		painter.drawImage(QPointF((k % cols) * cw + 1, (k // cols) * ch + 1), image)
+		offsets += [x - x0, y - y0]
+	painter.end()
+	return SimpleNamespace(fps=fps, frames=count, atlas=atlas, cols=cols, rows=rows, cell=QRectF(x0 - 1, y0 - 1, x1 - x0 + 2, y1 - y0 + 2),
+	                       size=(cw, ch), offsets=offsets, scaled=None)
+
+
+def _orbitTickSprites(state, layer, now: Optional[float] = None) -> None:
+	"""Keep each Quick sprite over the still picture: the atlas is uploaded once; the tick only sends where the picture is
+	now and its opacity (Quick plays the frames itself)."""
+	board, shown = state.board, state.parent
+	if board is None or not isValid(shown) or not state.atlases:
+		return
+	try:
+		visible = shown.isVisible() and layer.item.isVisible()
+		opacity = shown.effectiveOpacity()
+	except RuntimeError:
+		return
+	view = getattr(board, 'view', None)
+	if view is None:
+		return
+	for i, atlas in enumerate(state.atlases):
+		if atlas is None:
+			continue
+		rect = QRectF(view.mapFromScene(shown.mapRectToScene(atlas.cell)).boundingRect())
+		if rect.width() <= 0 or rect.height() <= 0:
+			continue
+		k = rect.width() / max(1e-6, atlas.cell.width())
+		if atlas.scaled is None or atlas.scaled[0] != k:
+			atlas.scaled = (k, atlas.offsets, [round(v * k, 2) for v in atlas.offsets])
+		key = state.keys.get(i)
+		upload = False
+		if key is None:
+			key = state.keys[i] = f'look-orbit-{id(state)}-{i}'
+			upload = True
+		board.setSprite(key, atlas.atlas if upload else None, atlas.cols, atlas.rows, atlas.frames, atlas.fps, rect, opacity, visible,
+		                cell=(atlas.size[0] * k, atlas.size[1] * k), offsets=atlas.scaled[2])
 
 
 def _orbitTick(state, now: Optional[float] = None) -> None:
@@ -572,6 +662,9 @@ def _orbitTick(state, now: Optional[float] = None) -> None:
 		state.timer.stop()
 		return
 	if state.frames is None:
+		return
+	if state.board is not None:
+		_orbitTickSprites(state, layer, now)
 		return
 	now = time.time() if now is None else now
 	for item, i in state.pairs:
@@ -601,11 +694,27 @@ def _dropOrbit(layer) -> None:
 		return
 	state.stop.set()
 	state.timer.stop()
+	board = getattr(state, 'board', None)
+	if board is not None:
+		for key in list(getattr(state, 'keys', {}).values()):
+			try:
+				board.dropSprite(key)
+			except RuntimeError:
+				pass
+	state.keys = {}
 	for item in state.items:
 		if isValid(item):
 			itemLifetime.dispose(item)
 	state.items = []
 	state.frames = None
+	state.atlases = None
+
+
+def orbitChanged(layer) -> None:
+	"""The layer's look was rebuilt for another effect: a Quick sprite orbit from the old look is dropped at once."""
+	state = layer.__dict__.get('_lookOrbit')
+	if state is not None and getattr(state, 'board', None) is not None and getattr(state, 'effect', None) != layer.effect:
+		_dropOrbit(layer)
 
 
 def _unshow(layer) -> None:
