@@ -154,9 +154,15 @@ class ShapeEffect:
 
 	def setReveal(self, region: Optional[QPainterPath]) -> None:
 		"""Show only `region` of the dressed shape (None: all of it). Cheap: nothing is remade."""
+		clipping = region is not None
 		if region is None:
+			# Everything shows, so nothing is clipped. The clip item's bounds still count as part of the card (a Quick board captures the
+			# card at the size of its children's bounds), so they stay close to the shape: its own bounds plus the effect's reach.
+			reach = (self.item.effectUnit or 0.0) * 1.5
 			region = QPainterPath()
-			region.addRect(QRectF(self.item.path().boundingRect()).adjusted(-1e4, -1e4, 1e4, 1e4))
+			region.addRect(QRectF(self.item.path().boundingRect()).adjusted(-reach, -reach, reach, reach))
+		if bool(self.clip.flags() & QGraphicsItem.GraphicsItemFlag.ItemClipsChildrenToShape) != clipping:
+			self.clip.setFlag(QGraphicsItem.GraphicsItemFlag.ItemClipsChildrenToShape, clipping)
 		self.clip.setPath(region)
 
 	def setVisible(self, shown: bool) -> None:

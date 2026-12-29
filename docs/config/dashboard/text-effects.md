@@ -97,6 +97,7 @@ A look draws the letters as something else. It is one still picture made from th
 | `wind` | Blown into streaks. |
 | `wool` | Knitted from chunky wool. |
 | `mercury` | Poured in liquid mercury. |
+| `wood` | Sticks and branches: barked twigs bundled along each stroke, with knots, cut ends and a few side twigs. |
 
 ```yaml
 - type: text
@@ -199,6 +200,24 @@ Made for a barometer. The metal mirrors a bright ceiling, a dark horizon and a f
 | `fine` | 0.5 | 0 to 1 | How fine the threads are: 0 thick yarn, 1 hair |
 | `curl` | 0.35 | 0 to 1 | How turbulent the air is |
 | `body` | 0.6 | 0 to 1 | How solid the letter is beneath the threads |
+
+**`wood`**
+
+| Setting | Default | Range | |
+|---|---|---|---|
+| `build` | `solid` | `solid`, `twigs` | `solid`: barked sticks packed over each stroke; `twigs`: thinner, looser sticks with dark gaps between them |
+| `bundle` | 3 | 1 to 6 | Sticks laid along each stroke |
+| `thick` | 0.8 | 0.3 to 1 | Stick width as a share of the stroke |
+| `bend` | 0.25 | 0 to 1 | How far each stick bows off the ridge |
+| `bark` | 0.7 | 0 to 1.5 | Strength of the bark grain and furrows |
+| `knots` | 0.5 | 0 to 1 | How many knots sit in the sticks |
+| `twigs` | 0.4 | 0 to 1 | How many short side twigs branch off the outer edge |
+| `buds` | 0.0 | 0 to 1 | Small green buds on the twig tips |
+| `tint` | 0.25 | 0 to 1 | How much the label's colour shows through the wood |
+| `warm` | 0.5 | 0 to 1 | From grey driftwood (0) to warm brown (1) |
+| `cut` | 0.6 | 0 to 1 | How visible the pale cut ends are |
+
+Each stroke's middle line is followed as a branch, and `bundle` sticks lie along it: tapered capsules shifted sideways inside the stroke, bowed a little, staggered at the ends and drawn back to front like a pile. The bark is grain stretched along each stick (about 8:1), two octaves, with thin darker furrows; knots bend the grain round them and darken a pair of rings. Free ends are pale cut discs with growth rings, and short twigs branch off the outer edge near the rim. `build: solid` packs the sticks into one dense, lit surface; `build: twigs` lays thinner, looser sticks with the dark under-bark showing between them. The wood is brown whatever the label's colour, pulled `tint` of the way toward it. A whole number (`precision: 0`) on a hero value, or a label that changes slowly, keeps it from being remade for every tick. On shapes it suits thin outlines — bars, arcs and icons; a wide filled card has no stroke to follow, so use it on text, icons and thin bars.
 
 ![The six looks](../../design-references/text-looks.png)
 
@@ -354,6 +373,7 @@ Sheet: [`shape-effects.levity`](https://github.com/noblecloud/LevityDash/blob/do
 |---|---|
 | `shadow`, `emboss`, `deboss`, `bevel`, `extrude`, `goo`, `readable` | Any outline, as they are. Subtle on a thin bar, as on thin letters. |
 | `cloud`, `water`, `moss`, `snow`, `wind`, `wool`, `mercury` | Any outline, as they are. `moss` and `mercury` have their own materials and ignore the colour's hue. A big flat area (a card) shows the material's whole pattern, which suits `moss`, `wool`, `snow` and `cloud`; `water` and `mercury` read best on a line-shaped fill. |
+| `wood` | Thin outlines, as they are: a bar, an arc, an icon. A wide area or a card has no strokes to follow, so its bundle turns into a blob; use it on text, icons and thin bars. |
 | `neon` | A tube along the middle of the shape, which is right for a bar, an arc or an icon. For an area or a card write `{style: neon, outline: 1}`: the tube runs round the edge instead. |
 | `lava`, `ice` (the temperature look) | Not carried over: they are about a temperature reading, not a shape. |
 

@@ -166,3 +166,98 @@ def test_a_revealed_fat_bar_stops_at_its_value(dashboard):
 	tops = [_request(bar, v)[4].boundingRect().top() for v in (20.0, 55.0, 90.0)]
 	assert tops == sorted(tops, reverse=True) and tops[0] > tops[-1] + 10, 'the higher the value the higher the cut, whatever the cap'
 	sandbox.scene().removeItem(sandbox)
+
+
+def _near(owner, shape: QRectF, limit: float = 3.0):
+	"""The owner's children never report bounds far outside the shape they dress: a Quick board captures a card at the size of its
+	children's bounds, and a clip 20 000 units square was a 6 GB picture."""
+	kids = owner.childrenBoundingRect()
+	assert kids.width() <= shape.width() * limit + 50 and kids.height() <= shape.height() * limit + 50, (kids, shape)
+
+
+def test_showing_everything_does_not_make_a_huge_clip(dashboard):
+	scene, _ = _scene(dashboard)
+	host = shapeeffect.ShapeEffect(None)
+	scene.addItem(host.clip)
+	host.set(text_effect.parseAll('shadow'), _bar_path(), QColor('#ff5e7e'), 24)
+	host.setReveal(None)
+	shape = host.item.path().boundingRect()
+	assert host.clip.boundingRect().width() < shape.width() * 3 and host.clip.boundingRect().height() < shape.height() * 6
+	assert not host.clip.flags() & host.clip.GraphicsItemFlag.ItemClipsChildrenToShape, 'nothing to clip when everything shows'
+	host.setReveal(_bar_path(100))
+	assert host.clip.flags() & host.clip.GraphicsItemFlag.ItemClipsChildrenToShape
+	host.dispose()
+
+
+@pytest.mark.parametrize('effect', ['shadow', 'wood'])
+def test_a_bar_fill_effect_stays_near_its_card(dashboard, effect):
+	from tests.conftest import pump
+	sandbox, panel, bar = _bar(dashboard, {'orientation': 'vertical', 'track': {'weight': '60%'},
+		'fill': {'color': '#ffffff', 'weight': '60%', 'effect': effect}}, width='10%', height='60%')
+	for value in (20.0, 90.0):
+		bar.value = value
+		pump(dashboard.app, 0.3)
+		_near(panel, panel.rect())
+	assert bar._shapeEffect is not None
+	if effect == 'wood':
+		assert lookpicture.wait(dashboard.app, 30)
+		layer = bar._shapeEffect.layers[0]
+		assert layer.__dict__.get('_lookItem') is not None, 'the wood picture never landed on the bar'
+		shape = bar._shapeEffect.item.path().boundingRect()
+		assert bar._shapeEffect.clip.boundingRect().width() < shape.width() * 3
+	sandbox.scene().removeItem(sandbox)
+
+
+def test_a_grown_bar_effect_stays_near_its_card(dashboard):
+	from tests.conftest import pump
+	sandbox, panel, bar = _bar(dashboard, {'orientation': 'vertical', 'track': {'weight': '60%'},
+		'fill': {'color': '#ffffff', 'weight': '60%', 'effect': 'shadow', 'grow': True}}, width='10%', height='60%')
+	for value in (20.0, 90.0):
+		bar.value = value
+		pump(dashboard.app, 0.3)
+		_near(panel, panel.rect())
+	assert bar._shapeEffect is not None
+	sandbox.scene().removeItem(sandbox)
+
+
+def test_a_card_effect_stays_near_its_card(dashboard):
+	box = Panel(parent=dashboard.scene.base, geometry={'x': '0%', 'y': '0%', 'width': '30%', 'height': '30%'})
+	box.state = {'border': {'enabled': True, 'radius': '14%', 'fill': '#3a7d44', 'weight': 0, 'effect': 'shadow'}}
+	dashboard.app.processEvents()
+	assert box.borderProp._shapeEffect is not None
+	_near(box.borderProp, box.rect())
+	box.scene().removeItem(box)
+
+
+def test_a_gauge_fill_effect_stays_near_its_card(dashboard):
+	from tests.conftest import pump
+	sandbox = Panel(parent=dashboard.scene.base, geometry={'x': '0%', 'y': '0%', 'width': '30%', 'height': '30%'})
+	sandbox.state = {'items': [{
+		'type': 'realtime.gauge', 'name': 'g', 'key': 'environment.temperature.temperature',
+		'geometry': {'x': '0%', 'y': '0%', 'width': '100%', 'height': '100%'},
+		'display': {'range': {'min': -20, 'max': 20}, 'fill': {'color': '#ffffff', 'effect': 'shadow'}},
+	}]}
+	pump(dashboard.app, 0.3)
+	gauge = next(c for c in sandbox.childPanels if isinstance(c, Realtime)).display
+	item = gauge._fillItem
+	assert item is not None
+	_near(item, gauge.boundingRect() if hasattr(gauge, 'boundingRect') else sandbox.rect(), 4.0)
+	sandbox.scene().removeItem(sandbox)
+
+
+def test_a_wood_text_label_stays_near_its_card(dashboard):
+	from LevityDash.lib.ui.frontends.PySide.Modules.Displays.Label import Label
+	from LevityDash.lib.ui.frontends.PySide.Modules.Displays.Text import Text
+	lookpicture._cache.clear()
+	lookpicture._cacheSize = 0
+	lookpicture._failed.clear()
+	box = Panel(parent=dashboard.scene.base, geometry={'x': '0%', 'y': '0%', 'width': '30%', 'height': '30%'})
+	box.state = {'items': [{'type': 'text', 'text': '72°', 'text-effect': 'wood', 'margins': '0px', 'alignment': 'Center',
+		'geometry': {'x': '0%', 'y': '0%', 'width': '100%', 'height': '100%'}}]}
+	label = next(item for item in box.childItems() if isinstance(item, Label))
+	text = label.textBox
+	Text.updateTransform.__wrapped__(text, updatePath=True, reason='test')
+	assert lookpicture.wait(dashboard.app, 30)
+	assert text._lookInk, 'the wood picture never landed on the label'
+	_near(box, box.rect())
+	box.scene().removeItem(box)

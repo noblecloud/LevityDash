@@ -188,7 +188,7 @@ Use more than one face on a board. Bundled: Nunito, Roboto, Roboto Mono, Barlow 
 `text-effect:` changes what the letters are made of, as a still picture made off the screen thread:
 
 - Light and shape: `shadow`, `emboss`, `bevel`, `extrude`, `goo` (liquid metaballs; `core`, `lit surface`, presets such as milk, mercury, honey, chocolate).
-- Material looks: `cloud`, `water`, `neon`, `moss`, `snow`, `wind`, `wool`, `mercury`.
+- Material looks: `cloud`, `water`, `neon`, `moss`, `snow`, `wind`, `wool`, `mercury`, `wood`.
 - Temperature: `lava-ice: true` on a temperature, glowing lava when hot and clear ice when it freezes.
 - Change animations on a value: `roll`, `flap`, `goo`, `blob`, `morph`, `drip`, `fill`, `boil`, `shuffle`.
 
