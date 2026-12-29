@@ -18,7 +18,7 @@ from collections import OrderedDict
 from types import SimpleNamespace
 from typing import Optional
 
-from PySide6.QtCore import QObject, QRectF, QTimer, Signal
+from PySide6.QtCore import QObject, QPointF, QRectF, QTimer, Signal
 from PySide6.QtGui import QColor, QFontMetricsF, QImage, QPainter, QPainterPath, QPixmap, QTransform, Qt
 from PySide6.QtWidgets import QGraphicsPixmapItem
 from shiboken6 import isValid
@@ -39,6 +39,8 @@ CACHE_BYTES = 48 * 1024 * 1024
 LIGHT_DEGREES, LIGHT_COLOUR = 4.0, 0.04
 #: One seed for every label: the same text is then the same picture, and can be shared.
 SEED = 1
+#: Milliseconds between two moves of a look's colon nodules: 20 a second is smooth at a dot's pace and costs two `setPos`.
+ORBIT_TICK_MS = 50
 
 _lock = threading.Condition()
 _cache: 'OrderedDict[tuple, QImage]' = OrderedDict()
@@ -186,9 +188,27 @@ def _job(layer) -> Optional[SimpleNamespace]:
 	padded = QRectF(padded.left(), padded.top(), w / scale, h / scale)
 	light, ink = layer._lookAsked[0], layer._ink()
 	key = (effect.style, effect.look, _shape(path, scale * 2), w, h, round(px * scale * 2), ink.rgba(), light, SEED)
+	orbit = _orbitFor(effect, path, px, look)
 	return SimpleNamespace(layer=weakref.ref(layer), id=id(layer), generation=layer._lookGeneration, key=key, look=look, name=effect.style,
 	                       settings=dict(effect.look), path=QPainterPath(path), box=padded, scale=scale, w=w, h=h, px=px * scale,
-	                       ink=ink.getRgbF(), light=light, outline=layer._lookOutline)
+	                       ink=ink.getRgbF(), inkKey=ink.rgba(), light=light, outline=layer._lookOutline, orbit=orbit, nub=None)
+
+
+def _orbitFor(effect, path: QPainterPath, px: float, look):
+	"""The colon's orbit on a look: the dots' centres (in the text's coordinates), a nodule's radius, how far from the dot
+	it circles and the two periods — the goo's own numbers. None without `orbit`, without a colon, or on a look that cannot
+	draw a nodule of its own (`ORBIT` in its module)."""
+	if effect.orbit <= 0 or not getattr(look, 'ORBIT', False):
+		return None
+	from LevityDash.lib.ui.frontends.PySide.texteffect import _colonDots
+	dots = _colonDots(path, px)
+	if dots is None:
+		return None
+	radius = dots[0].width() / 2
+	nodule = max(0.5, effect.orbit * radius)
+	reach = radius + 0.25 * nodule if effect.orbitRadius is None else max(0.0, effect.orbitRadius) * radius
+	return SimpleNamespace(dots=[(dot.center().x(), dot.center().y()) for dot in dots], radius=radius, nodule=nodule, reach=reach,
+	                       top=effect.orbitTop, bottom=effect.orbitBottom)
 
 
 def _start() -> None:
@@ -271,6 +291,40 @@ def _render(job) -> QImage:
 	return QImage(data.tobytes(), job.w, job.h, job.w * 4, QImage.Format.Format_RGBA8888_Premultiplied).copy()
 
 
+def _nub(job) -> SimpleNamespace:
+	"""The look's own puff around a disk `orbit.nodule` across: the nodule of a clock's colon, drawn once by the same
+	look, light, ink and settings as the letters (`job.px` keeps its billows the letters' size). Returns the picture and
+	the point in it the nodule circles about. Cached by what it is made from, not by the digits around the colon."""
+	import numpy as np
+	orbit = job.orbit
+	radius = max(orbit.nodule * job.scale, 0.25)
+	left, top, right, bottom = (share * job.px for share in job.look.REACH)
+	w = max(2, int(math.ceil(2 * radius + left + right + 4)))
+	h = max(2, int(math.ceil(2 * radius + top + bottom + 4)))
+	cx, cy = left + 2 + radius, top + 2 + radius
+	key = ('nub', job.name, tuple(sorted(job.settings.items())), round(job.px, 2), round(radius, 2), job.inkKey, job.light, SEED)
+	if (cached := _cached(key)) is not None:
+		return SimpleNamespace(image=cached, cx=cx, cy=cy)
+	image = QImage(w, h, QImage.Format.Format_Alpha8)
+	image.fill(0)
+	painter = QPainter(image)
+	painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+	disc = QPainterPath()
+	disc.addEllipse(QPointF(cx, cy), radius, radius)
+	painter.fillPath(disc, QColor(255, 255, 255))
+	painter.end()
+	mask = np.frombuffer(image.constBits(), np.uint8).reshape(h, image.bytesPerLine())[:, :w].astype(np.float32) / 255
+	canvas = textlooks.Canvas(mask, float(job.px), tuple(job.ink[:3]), _lit(job.light), SEED)
+	defaults = {name: setting[0] for name, setting in job.look.SETTINGS.items()}
+	out = job.look.render(canvas, **{**defaults, **job.settings})
+	if out.shape != (h, w, 4):
+		raise ValueError(f'{job.name} drew {out.shape} for a {(h, w, 4)} nub canvas')
+	data = (np.clip(np.nan_to_num(out) * job.ink[3], 0, 1) * 255 + 0.5).astype(np.uint8)
+	picture = QImage(data.tobytes(), w, h, w * 4, QImage.Format.Format_RGBA8888_Premultiplied).copy()
+	_keep(key, picture)
+	return SimpleNamespace(image=picture, cx=cx, cy=cy)
+
+
 def _complain(name: str) -> None:
 	if name not in _failed:
 		_failed.add(name)
@@ -294,11 +348,15 @@ def _work() -> None:
 				_keep(job.key, picture)
 		except Exception:  # noqa: BLE001 - the label keeps its plain letters
 			_complain(job.name)
-		finally:
-			with _lock:
-				_done.append((job, picture))
-				_running -= 1
-			_lander.ready.emit()
+		if picture is not None and job.orbit is not None:
+			try:
+				job.nub = _nub(job)
+			except Exception:  # noqa: BLE001 - the letters show; the colon keeps its still dots
+				_complain(job.name)
+		with _lock:
+			_done.append((job, picture))
+			_running -= 1
+		_lander.ready.emit()
 
 
 # -- putting it up (GUI thread) --
@@ -350,9 +408,68 @@ def _show(layer, job, picture: QImage) -> None:
 	layer._lookMadeFor = (job.path.boundingRect(), job.box.topLeft())
 	layer._lookShape = job.outline
 	_ink(item, layer, True)
+	_showOrbit(layer, job, shown)
+
+
+def _showOrbit(layer, job, shown) -> None:
+	"""The nodules of a clock's colon on a look: one small puff of the look circles the top dot, one the bottom, over
+	the still picture (`shown`). They are children of the picture in its own pixels, so they carry its place, scale and
+	transform, and only their positions change as the timer turns: no picture is made per frame."""
+	orbit, nub = job.orbit, job.nub
+	periods = (orbit.top, orbit.bottom) if orbit is not None else ()
+	active = [(i, period) for i, period in enumerate(periods) if period]
+	if nub is None or not active:
+		_dropOrbit(layer)
+		return
+	state = layer.__dict__.get('_lookOrbit')
+	if state is None or state.parent is not shown or len(state.items) != len(active):
+		_dropOrbit(layer)
+		state = layer.__dict__['_lookOrbit'] = SimpleNamespace(parent=shown, layer=weakref.ref(layer), items=[], timer=QTimer())
+		for _ in active:
+			item = QGraphicsPixmapItem(shown)
+			item.setTransformationMode(Qt.TransformationMode.SmoothTransformation)
+			item.setZValue(0.01)
+			item.setAcceptedMouseButtons(Qt.MouseButton.NoButton)
+			state.items.append(item)
+		state.tick = lambda now=None, state=state: _orbitTick(state, now)
+		state.timer.setInterval(ORBIT_TICK_MS)
+		state.timer.timeout.connect(state.tick)
+	pixmap = QPixmap.fromImage(nub.image)
+	for item in state.items:
+		item.setPixmap(pixmap)
+	state.nub = nub
+	state.reach = orbit.reach * job.scale
+	state.dots = [((x - job.box.left()) * job.scale, (y - job.box.top()) * job.scale) for x, y in orbit.dots]
+	state.pairs = [(item, state.dots[i], period) for item, (i, period) in zip(state.items, active)]
+	state.tick()
+	if not state.timer.isActive():
+		state.timer.start()
+
+
+def _orbitTick(state, now: Optional[float] = None) -> None:
+	layer = state.layer()
+	if layer is None or not isValid(state.parent) or not all(isValid(item) for item, _, _ in state.pairs):
+		state.timer.stop()
+		return
+	now = time.time() if now is None else now
+	for item, (x, y), period in state.pairs:
+		angle = 2 * math.pi * ((now % period) / period)   # clockwise from 12 o'clock, as the goo's orbit
+		item.setPos(x + state.reach * math.sin(angle) - state.nub.cx, y - state.reach * math.cos(angle) - state.nub.cy)
+
+
+def _dropOrbit(layer) -> None:
+	state = layer.__dict__.pop('_lookOrbit', None)
+	if state is None:
+		return
+	state.timer.stop()
+	for item in state.items:
+		if isValid(item):
+			itemLifetime.dispose(item)
+	state.items = []
 
 
 def _unshow(layer) -> None:
+	_dropOrbit(layer)
 	shown = layer.__dict__.pop('_lookItem', None)
 	if shown is None:
 		return

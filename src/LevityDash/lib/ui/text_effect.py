@@ -242,6 +242,10 @@ class TextEffect:
 			if self.light is not None:
 				out['light'] = self.light
 			out.update(self.look)
+			for key, attr, default in (('orbit', 'orbit', 0.0), ('orbit-top', 'orbitTop', 15.0),
+			                           ('orbit-bottom', 'orbitBottom', 60.0), ('orbit-radius', 'orbitRadius', None)):
+				if getattr(self, attr) != default:
+					out[key] = getattr(self, attr)
 			return self.style if len(out) == 1 else out
 		if self.depth != DEFAULT_DEPTH[self.style]:
 			out['depth'] = self.depth
@@ -312,25 +316,47 @@ def _share(value: Any, name: str, top: float = 1.0) -> float:
 	return number
 
 
-def _lookSettings(name: str) -> Optional[dict]:
-	"""The `SETTINGS` of the look called `name`, or None when there is no such look. The module is imported only here
-	and when the picture is made, so a dashboard with no look never loads it (nor numpy and scipy for it)."""
+#: The keys a look with a colon orbit takes, as the goo does (`ORBIT` in the look's module).
+ORBIT_KEYS = ('orbit', 'orbit-top', 'orbit-bottom', 'orbit-radius')
+
+
+def _lookModule(name: str):
+	"""The module of the look called `name`, or None when there is no such look. It is imported only here and when
+	the picture is made, so a dashboard with no look never loads it (nor numpy and scipy for it)."""
 	from LevityDash.lib.ui import textlooks
 	if name not in textlooks.LOOKS:
 		return None
 	try:
-		return textlooks.load(name).SETTINGS
+		return textlooks.load(name)
 	except Exception as error:  # noqa: BLE001 - a broken or missing look is a mistake in the dashboard's terms, not a crash
 		raise ValueError(f'text-effect {name} could not be loaded: {error}') from error
 
 
-def _parseLook(style: str, settings: dict, value: Any) -> TextEffect:
+def _parseOrbit(value: dict, fields: dict) -> None:
+	"""Read a colon orbit's keys into `fields`: the same rules for a goo and a look."""
+	if 'orbit' in value:
+		fields['orbit'] = _share(value['orbit'], 'orbit', 2.0)
+	for key, attr in (('orbit-top', 'orbitTop'), ('orbit-bottom', 'orbitBottom')):
+		if key in value:
+			seconds = value[key]
+			if isinstance(seconds, bool) or not isinstance(seconds, (int, float)) or not (seconds == 0 or 2 <= seconds <= 300):
+				raise ValueError(f'text-effect {key} is seconds for one trip round the dot, 2 to 300 (0 for none), not {seconds!r}')
+			fields[attr] = float(seconds)
+	if 'orbit-radius' in value:
+		fields['orbitRadius'] = _share(value['orbit-radius'], 'orbit-radius', 6.0)
+
+
+def _parseLook(style: str, module, value: Any) -> TextEffect:
+	settings = module.SETTINGS
+	orbits = bool(getattr(module, 'ORBIT', False))
 	fields: dict = {}
 	if isinstance(value, str):
 		if len(value.split()) > 1:
 			raise ValueError(f'text-effect {style} has no depth: write {{style: {style}, ...}}, not {value!r}')
 		return TextEffect(style)
 	allowed = ['style', 'light', *(key for key in settings if key not in ('style', 'light'))]
+	if orbits:
+		allowed += list(ORBIT_KEYS)
 	if unknown := set(value) - set(allowed):
 		raise ValueError(f'text-effect {style} takes {", ".join(allowed)}, not {", ".join(sorted(map(str, unknown)))}')
 	if value.get('light') is not None:
@@ -339,6 +365,8 @@ def _parseLook(style: str, settings: dict, value: Any) -> TextEffect:
 		fields['light'] = value['light']
 	chosen = []
 	for key in sorted(set(value) - {'style', 'light'}):
+		if orbits and key in ORBIT_KEYS:
+			continue
 		default, low, high = settings[key][:3]
 		given = value[key]
 		if isinstance(default, str):
@@ -349,6 +377,8 @@ def _parseLook(style: str, settings: dict, value: Any) -> TextEffect:
 		elif low is not None and not given >= low or high is not None and not given <= high:
 			raise ValueError(f'text-effect {style} {key} must be between {low:g} and {high:g}, not {given!r}')
 		chosen.append((key, given))
+	if orbits:
+		_parseOrbit(value, fields)
 	return TextEffect(style, look=tuple(chosen), **fields)
 
 
@@ -370,16 +400,16 @@ def parse(value: Any) -> Optional[TextEffect]:
 	if isinstance(value, str):
 		words = value.strip().split()
 		style = words[0].lower() if words else ''
-		if (settings := _lookSettings(style) if style and style not in STYLES else None) is not None:
-			return _parseLook(style, settings, value)
+		if (module := _lookModule(style) if style and style not in STYLES else None) is not None:
+			return _parseLook(style, module, value)
 		if len(words) > 2:
 			raise ValueError(f'text-effect is a style and a depth, like "shadow 0.08", not {value!r}')
 		if len(words) == 2:
 			fields['depth'] = _share(words[1], 'depth', 0.5)
 	elif isinstance(value, dict):
 		style = str(value.get('style', '')).strip().lower()
-		if style not in STYLES and (settings := _lookSettings(style)) is not None:
-			return _parseLook(style, settings, value)
+		if style not in STYLES and (module := _lookModule(style)) is not None:
+			return _parseLook(style, module, value)
 		unknown = set(value) - _KEYS
 		if unknown:
 			raise ValueError(f'text-effect takes {", ".join(sorted(_KEYS))}, not {", ".join(sorted(map(str, unknown)))}')
@@ -424,16 +454,7 @@ def parse(value: Any) -> Optional[TextEffect]:
 				raise ValueError('text-effect core-depth must be above 0')
 		if 'core-amount' in value:
 			fields['coreAmount'] = _share(value['core-amount'], 'core-amount')
-		if 'orbit' in value:
-			fields['orbit'] = _share(value['orbit'], 'orbit', 2.0)
-		for key, attr in (('orbit-top', 'orbitTop'), ('orbit-bottom', 'orbitBottom')):
-			if key in value:
-				seconds = value[key]
-				if isinstance(seconds, bool) or not isinstance(seconds, (int, float)) or not (seconds == 0 or 2 <= seconds <= 300):
-					raise ValueError(f'text-effect {key} is seconds for one trip round the dot, 2 to 300 (0 for none), not {seconds!r}')
-				fields[attr] = float(seconds)
-		if 'orbit-radius' in value:
-			fields['orbitRadius'] = _share(value['orbit-radius'], 'orbit-radius', 6.0)
+		_parseOrbit(value, fields)
 		if value.get('thermal') is not None and value['thermal'] is not False:
 			if str(value.get('style', '')).strip().lower() != 'goo':
 				raise ValueError('text-effect thermal belongs to the goo style')

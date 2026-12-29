@@ -24,6 +24,7 @@ def fake(monkeypatch):
 	module = types.ModuleType(NAME)
 	module.REACH = (0.1, 0.2, 0.1, 0.1)
 	module.SETTINGS = {'puff': (0.3, 0.0, 1.0, 'how puffy'), 'tint': ('', None, None, 'a colour')}
+	module.ORBIT = True
 	module.calls, module.broken = [], False
 
 	def render(canvas, puff, tint):
@@ -67,6 +68,32 @@ def test_parse_and_encode(fake):
 def test_parse_rejects(fake, written, says):
 	with pytest.raises(ValueError, match=says):
 		text_effect.parse(written)
+
+
+def test_parse_orbit_on_a_look(fake):
+	effect = text_effect.parse({'style': 'cloud', 'puff': 0.4, 'orbit': 0.45, 'orbit-radius': 0.9})
+	assert effect.orbit == 0.45 and effect.orbitRadius == 0.9 and effect.orbitTop == 15 and effect.orbitBottom == 60
+	assert effect.look == (('puff', 0.4),)
+	assert text_effect.parse(effect.encode()) == effect
+	assert text_effect.parse('cloud').orbit == 0 and text_effect.parse('cloud').encode() == 'cloud'
+
+
+@pytest.mark.parametrize('written, says', [
+	({'style': 'cloud', 'orbit': 2.5}, 'orbit must be between 0 and 2'),
+	({'style': 'cloud', 'orbit': -0.1}, 'orbit must be between 0 and 2'),
+	({'style': 'cloud', 'orbit-top': 1}, 'orbit-top is seconds'),
+	({'style': 'cloud', 'orbit-bottom': 301}, 'orbit-bottom is seconds'),
+	({'style': 'cloud', 'orbit-radius': 7}, 'orbit-radius must be between 0 and 6'),
+])
+def test_parse_rejects_orbit_out_of_range_on_a_look(fake, written, says):
+	with pytest.raises(ValueError, match=says):
+		text_effect.parse(written)
+
+
+def test_parse_rejects_orbit_on_a_look_without_one(fake, monkeypatch):
+	monkeypatch.delattr(fake, 'ORBIT')
+	with pytest.raises(ValueError, match='not orbit'):
+		text_effect.parse({'style': 'cloud', 'orbit': 0.45})
 
 
 # -- on a dashboard --
@@ -209,6 +236,72 @@ def test_a_roll_ends_with_a_picture_of_the_whole_number(looks, monkeypatch, new)
 	layer = text._effectLayers[0]
 	shown = layer._lookItem.mapRectToParent(layer._lookItem.boundingRect())
 	assert shown.contains(text.path().boundingRect())
+
+
+# -- the clock's colon on a look --
+
+def test_the_orbit_nubs_move_and_leave_the_dots_whole(looks):
+	"""One puff circles each dot of the colon, the top one four times as fast as the bottom, and the puff only adds
+	ink (never an opaque black bite out of the dot)."""
+	from PySide6.QtCore import QPointF
+	from PySide6.QtGui import QImage
+	text = labelIn(looks, '12:34', **{'text-effect': {'style': 'cloud', 'orbit': 0.5, 'orbit-radius': 0.9}})
+	land(looks)
+	layer = text._effectLayers[0]
+	state = layer.__dict__.get('_lookOrbit')
+	assert state is not None and len(state.items) == 2
+	assert all(item.pixmap().width() > 1 for item in state.items)
+	state.tick(now=1000.0)
+	before = [QPointF(item.pos()) for item in state.items]
+	state.tick(now=1000.0 + 15 / 4)   # a quarter of the top's 15 s, a sixteenth of the bottom's 60 s
+	after = [item.pos() for item in state.items]
+	assert (after[0] - before[0]).manhattanLength() > 2 and after[1] != before[1]
+	assert (after[1] - before[1]).manhattanLength() < (after[0] - before[0]).manhattanLength()
+	for item in state.items:
+		image = item.pixmap().toImage().convertToFormat(QImage.Format.Format_RGBA8888_Premultiplied)
+		px = np.frombuffer(image.constBits(), np.uint8).reshape(image.height(), image.bytesPerLine())[:, :image.width() * 4]
+		px = px.reshape(image.height(), image.width(), 4).astype(np.float32) / 255
+		assert not ((px[..., 3] > 0.5) & (px[..., :3].max(axis=-1) < 0.1)).any()
+	text.setTextEffect(None)
+
+
+def test_the_orbit_is_dropped_with_its_look(looks):
+	text = labelIn(looks, '12:34', **{'text-effect': {'style': 'cloud', 'orbit': 0.5}})
+	land(looks)
+	layer = text._effectLayers[0]
+	state = layer.__dict__.get('_lookOrbit')
+	assert state is not None and state.timer.isActive()
+	text.setTextEffect(None)
+	assert '_lookOrbit' not in layer.__dict__ and not state.timer.isActive()
+
+
+def test_a_cloud_nub_is_a_lit_puff_and_never_an_opaque_black_bite(dashboard):
+	"""The real cloud look on a nodule's disc: premultiplied, no opaque black (its soft shade is translucent), and it
+	follows the light."""
+	from types import SimpleNamespace
+	from PySide6.QtGui import QImage
+	from LevityDash.lib.ui.frontends.PySide import lookpicture
+	look = textlooks.load('cloud')
+	lookpicture._cache.clear()
+	lookpicture._cacheSize = 0
+	try:
+		job = SimpleNamespace(name='cloud', look=look, settings={}, scale=1.0, px=150.0, ink=(0.98, 0.96, 0.9, 1.0), inkKey=0xfff6e6ff,
+		                      light=(225.0, 40.0, None, None, None, None),
+		                      orbit=SimpleNamespace(nodule=9.5, radius=21.0, reach=19.0, top=15.0, bottom=60.0, dots=[(0.0, 0.0), (0.0, 68.0)]))
+		def pixels(nub):
+			image = nub.image.convertToFormat(QImage.Format.Format_RGBA8888_Premultiplied)
+			w, h = image.width(), image.height()
+			data = np.frombuffer(image.constBits(), np.uint8).reshape(h, image.bytesPerLine())[:, :w * 4]
+			return data.reshape(h, w, 4).astype(np.float32) / 255
+		px = pixels(lookpicture._nub(job))
+		assert (px[..., 3] > 0.5).sum() > 50
+		assert not ((px[..., 3] > 0.5) & (px[..., :3].max(axis=-1) < 0.1)).any()
+		assert (px[..., :3] <= px[..., 3:] + 0.02).all()
+		job.light = (45.0, 20.0, None, None, None, None)
+		assert not np.array_equal(px, pixels(lookpicture._nub(job)))
+	finally:
+		lookpicture._cache.clear()
+		lookpicture._cacheSize = 0
 
 
 @pytest.mark.parametrize('name', textlooks.LOOKS)

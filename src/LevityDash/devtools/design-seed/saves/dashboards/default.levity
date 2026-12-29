@@ -40,8 +40,8 @@ items:
             fallback: {wght: 900, ROND: 100}
           tracking: -0.056
           color: '#fbf7ec'
-          text-effect: {style: goo, depth: 0.015, spread: 0.015, rim: 0.11, dome: 0.155, orbit: 0.45, orbit-radius: 0.9, icon: true}
-          change-animation: {style: morph, duration: 900ms}
+          text-effect: {style: cloud, orbit: 0.45, orbit-radius: 0.9}
+          change-animation: none
           alignment: BottomRight
           format-hint: ['0:00', '10:00']
         - type: stack
