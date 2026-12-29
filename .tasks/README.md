@@ -40,3 +40,5 @@ Tasks 51 (list or feed), 52 (status lights), 53 (image), 54 (picture with live p
 Tasks 67 to 75 (old-school displays: shared model, segments, segment materials, nixie, tube gauges, dots, flap and drums, needle meters and chart recorder, CRT) added 12-28 by the "Write tasks for new display types" thread. Neal asked for split flap, segments, nixie and dot matrix; the rest are suggestions. Sound is an option, off by default. See `DISPLAY-TYPES.md`.
 
 Task 79 (the cloud clock: cloud digits, the same orbiting nubs on the colon) added 12-29 by Blask at Neal's ask.
+
+Task 80 (graphics on the GPU — the look renderers, cloud first; wgpu substrate) and task 81 (look bulge + fireflies on Quick's GPU sprite atlas) added 12-29 at Neal's ask: anything graphical uses the GPU.
