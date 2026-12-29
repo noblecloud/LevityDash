@@ -417,3 +417,63 @@ def test_every_look_draws_its_letters_and_ends_inside_its_picture(name):
 	assert edge.max() < 0.03
 	for key, (default, low, high, *_) in look.SETTINGS.items():
 		assert isinstance(default, str) or low <= default <= high, key
+
+
+# -- on the GPU (the worker picks a look's `render_gpu` when there is an adapter) --
+
+def test_a_look_with_a_gpu_renderer_is_drawn_on_the_gpu(looks, monkeypatch):
+	from LevityDash.lib.ui.textlooks import gpu as lookgpu
+	drawn = []
+
+	def render_gpu(canvas, puff, tint):
+		drawn.append((canvas.shape, puff, tint))
+		out = np.zeros((*canvas.shape, 4), np.float32)
+		out[..., 3] = canvas.mask
+		out[..., :3] = canvas.mask[..., None]
+		return out
+
+	looks.fake.render_gpu = render_gpu
+	monkeypatch.setattr(lookgpu, 'available', lambda: True)
+	text = labelIn(looks, '72', **{'text-effect': {'style': 'cloud', 'puff': 0.5}})
+	land(looks)
+	assert drawn and drawn[-1][1] == 0.5 and drawn[-1][2] == ''
+	assert not looks.fake.calls
+	assert text._lookInk
+
+
+def test_a_gpu_renderer_that_fails_falls_back_to_the_cpu(looks, monkeypatch):
+	from LevityDash.lib.ui.textlooks import gpu as lookgpu
+
+	def broken(canvas, puff, tint):
+		raise RuntimeError('the GPU is on holiday')
+
+	looks.fake.render_gpu = broken
+	monkeypatch.setattr(lookgpu, 'available', lambda: True)
+	text = labelIn(looks, '72', **{'text-effect': {'style': 'cloud'}})
+	land(looks)
+	assert looks.fake.calls and text._lookInk
+
+
+def test_without_a_gpu_a_look_stays_on_the_cpu(looks, monkeypatch):
+	from LevityDash.lib.ui.textlooks import gpu as lookgpu
+
+	def never(canvas, puff, tint):
+		raise AssertionError('the GPU renderer was called without an adapter')
+
+	looks.fake.render_gpu = never
+	monkeypatch.setattr(lookgpu, 'available', lambda: False)
+	text = labelIn(looks, '72', **{'text-effect': {'style': 'cloud'}})
+	land(looks)
+	assert looks.fake.calls and text._lookInk
+
+
+def test_the_batched_rng_draws_the_same_stream():
+	from LevityDash.lib.ui.textlooks import cloud as cloudmodule
+	plain = np.random.default_rng((11, 7))
+	batched = cloudmodule._Draws(np.random.default_rng((11, 7)))
+	for low, high in [(0.8, 1.4), (-0.5, 1.0), (1.15, 1.85), (0.42, 0.78), (-0.3, 0.65)] * 100:
+		assert batched.uniform(low, high) == plain.uniform(low, high)
+	for _ in range(50):
+		assert batched.raw() == plain.random()
+	batched.finish()
+	assert plain.random() == batched.rng.random()

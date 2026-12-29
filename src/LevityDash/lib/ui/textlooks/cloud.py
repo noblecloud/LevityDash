@@ -14,13 +14,15 @@ The volume is worked out at about 150 samples to the text's height and scaled up
 """
 from __future__ import annotations
 
+import math
+
 import numpy as np
 from scipy import ndimage as nd
 
 from . import noise as smooth_noise
 from . import over, smoothstep
 
-__all__ = ['ICON', 'ORBIT', 'REACH', 'SETTINGS', 'render']
+__all__ = ['ICON', 'ORBIT', 'REACH', 'SETTINGS', 'render', 'render_gpu']
 
 REACH = (0.20, 0.20, 0.20, 0.20)
 
@@ -59,6 +61,35 @@ class _Spots:
 		return True
 
 
+class _Draws:
+	"""The rng's next doubles, drawn in batches: the same stream as calling `rng.uniform`/`rng.random` one at a time
+	(tests check it), ten times quicker for the loops below. `finish` hands back to `rng` after exactly the doubles used."""
+
+	def __init__(self, rng, chunk: int = 8192):
+		self.rng, self.chunk = rng, chunk
+		self.clone = np.random.Generator(type(rng.bit_generator)())
+		self.clone.bit_generator.state = rng.bit_generator.state
+		self.pool = self.clone.random(chunk).tolist()
+		self.at, self.used = 0, 0
+
+	def raw(self) -> float:
+		if self.at >= self.chunk:
+			self.pool = self.clone.random(self.chunk).tolist()
+			self.at = 0
+		v = self.pool[self.at]
+		self.at += 1
+		self.used += 1
+		return v
+
+	def uniform(self, low: float, high: float) -> float:
+		return math.fma(self.raw(), high - low, low)   # numpy's uniform is a fused multiply-add
+
+	def finish(self) -> None:
+		if self.used:
+			self.rng.random(self.used)
+		self.used = 0
+
+
 def _balls(signed: np.ndarray, px: float, stroke: float, local: np.ndarray, puff: float, rng) -> list:
 	"""Where the billows go: (x, y, z, radius) in picture pixels, z towards the viewer."""
 	depth = np.maximum(-signed, 0)
@@ -73,15 +104,17 @@ def _balls(signed: np.ndarray, px: float, stroke: float, local: np.ndarray, puff
 	if len(ys):
 		order = rng.permutation(len(ys))
 		ys, xs = ys[order], xs[order]
+		draw = _Draws(rng)
 		# plain numbers: this loop asks about thousands of places
 		for y, x, here, deep in zip(ys.tolist(), xs.tolist(), local[ys, xs].tolist(), depth[ys, xs].tolist()):
 			if deep < here * 0.6:
 				continue
-			r = here * rng.uniform(0.8, 1.4) * grow
-			r = min(r, deep + here * 0.34 * puff * rng.uniform(-0.5, 1.0))
-			if not taken.take(x, y, here * rng.uniform(1.15, 1.85)):
+			r = here * draw.uniform(0.8, 1.4) * grow
+			r = min(r, deep + here * 0.34 * puff * draw.uniform(-0.5, 1.0))
+			if not taken.take(x, y, here * draw.uniform(1.15, 1.85)):
 				continue
-			balls.append((x + here * rng.uniform(-0.15, 0.15), y + here * rng.uniform(-0.15, 0.1), here * rng.uniform(-0.3, 0.55), r))
+			balls.append((x + here * draw.uniform(-0.15, 0.15), y + here * draw.uniform(-0.15, 0.1), here * draw.uniform(-0.3, 0.55), r))
+		draw.finish()
 
 	# half that size, riding high on the tube and making the outline
 	ys, xs = np.nonzero(depth > 0)
@@ -89,15 +122,17 @@ def _balls(signed: np.ndarray, px: float, stroke: float, local: np.ndarray, puff
 	if len(ys):
 		order = rng.permutation(len(ys))
 		ys, xs = ys[order], xs[order]
+		draw = _Draws(rng)
 		# plain numbers: this loop asks about thousands of places
 		for y, x, here, deep in zip(ys.tolist(), xs.tolist(), local[ys, xs].tolist(), depth[ys, xs].tolist()):
-			r = here * rng.uniform(0.42, 0.78) * (grow if rng.random() < 0.55 else 1.0)
-			r = min(r, deep + r * puff * rng.uniform(-0.3, 0.65))
-			if r < here * 0.36 or not taken.take(x, y, (here * rng.uniform(0.95, 1.4))):
+			r = here * draw.uniform(0.42, 0.78) * (grow if draw.raw() < 0.55 else 1.0)
+			r = min(r, deep + r * puff * draw.uniform(-0.3, 0.65))
+			if r < here * 0.36 or not taken.take(x, y, (here * draw.uniform(0.95, 1.4))):
 				continue
 			# rim balls sit near the middle plane, inner ones stand proud of the tube
 			inward = min(deep / (here + 1e-6), 1.0)
-			balls.append((x, y, here * (0.75 * inward) * rng.uniform(0.5, 1.1) - r * 0.25, r))
+			balls.append((x, y, here * (0.75 * inward) * draw.uniform(0.5, 1.1) - r * 0.25, r))
+		draw.finish()
 	return balls
 
 
@@ -459,3 +494,9 @@ def render(canvas, puff=0.7, detail=0.6, wisps=0.5, softness=0.5, shade=0.55, st
 	fade_y = np.clip(np.minimum(np.arange(height), height - 1 - np.arange(height)) / margin, 0, 1).astype(np.float32)
 	fade_x = np.clip(np.minimum(np.arange(width), width - 1 - np.arange(width)) / margin, 0, 1).astype(np.float32)
 	return (over(cloud, under) * (fade_y[:, None] * fade_x[None])[..., None]).astype(np.float32)
+
+
+def render_gpu(canvas, puff=0.7, detail=0.6, wisps=0.5, softness=0.5, shade=0.55, storm=0.0) -> np.ndarray:
+	"""The same picture drawn in WGSL on the GPU (`cloudgpu.py`, `gpu.py`); `render` above stays the reference."""
+	from . import cloudgpu
+	return cloudgpu.render_gpu(canvas, puff=puff, detail=detail, wisps=wisps, softness=softness, shade=shade, storm=storm)
