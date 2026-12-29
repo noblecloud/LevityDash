@@ -157,6 +157,22 @@ def test_the_minute_melts_with_its_icon(clock, monkeypatch):
 	assert layer._iconOf(layer.silhouette(item.textBox.path())) is not None
 
 
+def test_a_look_fuses_only_the_suns_rays():
+	"""A look is solid: the sun's rays meet its disc (and the disc is not a hollow ring), but the icons whose gaps
+	are their meaning keep their drops, bars and bolt as they are."""
+	text = QPainterPath()
+	text.addRoundedRect(QRectF(500, 100, 60, 200), 30, 30)
+	plain = gooicon.join('clear', text, 0.64, 0.075, 0.10)
+	fused = gooicon.join('clear', text, 0.64, 0.075, 0.10, fuse=0.06)
+	assert len(fused.path.toSubpathPolygons()) < len(plain.path.toSubpathPolygons())
+	center = fused.parts[0][0].boundingRect().center()
+	assert fused.path.contains(center) and plain.path.contains(center)
+	rain = gooicon.join('rain', text, 0.64, 0.075, 0.10)
+	rain_fused = gooicon.join('rain', text, 0.64, 0.075, 0.10, fuse=0.06)
+	assert len(rain_fused.path.toSubpathPolygons()) == len(rain.path.toSubpathPolygons())
+	assert rain_fused.parts == rain.parts
+
+
 def test_a_hint_for_each_length_sizes_one_digit_hours_larger(clock):
 	hints = ['0:00', '10:00']
 	short, _ = clock('2:47', None, **{'format-hint': hints})

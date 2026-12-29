@@ -20,12 +20,15 @@ from scipy import ndimage as nd
 from . import noise as smooth_noise
 from . import over, smoothstep
 
-__all__ = ['ORBIT', 'REACH', 'SETTINGS', 'render']
+__all__ = ['ICON', 'ORBIT', 'REACH', 'SETTINGS', 'render']
 
 REACH = (0.20, 0.20, 0.20, 0.20)
 
-#: A clock's colon may carry the orbiting nodules: each is a small puff drawn by the same look and light, `orbit` of a dot's radius.
+#: A clock's colon may carry the orbiting nodules: each is a bulge of the dot's own cloud (`orbit`, `orbit-radius` on the look).
 ORBIT = True
+
+#: A clock may carry the weather icon joined to its first digit (`icon`, gooicon.py), rendered as part of the cloud.
+ICON = True
 
 SETTINGS = {
 	'puff': (0.7, 0.0, 1.5, 'how far the billows swell past the letters (above 1: very puffy)'),
