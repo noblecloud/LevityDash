@@ -437,6 +437,8 @@ def test_the_canvas_log_says_what_a_record_cost(tmp_path):
 		_logCounters = {}
 		_logLossy = {}
 		_logMissing = {}
+		_logPresented = 1
+		_presented = 3
 		pictureStats = []
 
 		class effects:
@@ -454,6 +456,7 @@ def test_the_canvas_log_says_what_a_record_cost(tmp_path):
 	CanvasSceneLayer._log(stub, 100.0, 7, 0.010)
 	line = json.loads((tmp_path / 'canvas.jsonl').read_text().splitlines()[-1])
 	assert line['frames'] == 1
+	assert line['presented'] == 2   # `frames` counts records (regions); presented counts frames shown
 	assert line['record_ms']['mean'] == pytest.approx(10.0, abs=0.1)
 	assert line['items'] == 7
 	assert line['full'] == 0

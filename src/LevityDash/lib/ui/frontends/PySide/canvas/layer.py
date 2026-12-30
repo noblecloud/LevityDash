@@ -140,6 +140,13 @@ class CanvasSceneLayer(QCanvasPainterWidget):
 		self._logCounters = {}
 		self._logLossy = {}
 		self._logMissing = {}
+		#: Frames presented since start (`frameSubmitted`), for the log's `presented` delta (regions vs frames).
+		self._presented = 0
+		self._logPresented = 0
+		self.frameSubmitted.connect(self._countPresented)
+
+	def _countPresented(self):
+		self._presented += 1
 
 	def _counters(self) -> dict:
 		"""Running totals of what the shim and the effect cache did, for the frame log (which logs their change)."""
@@ -173,6 +180,7 @@ class CanvasSceneLayer(QCanvasPainterWidget):
 			'time': time.strftime('%Y-%m-%dT%H:%M:%S'),
 			'seconds': round(elapsed, 2),
 			'frames': len(recent),
+			'presented': self._presented - self._logPresented,
 			'record_ms': {'mean': round(sum(secondsList) / len(secondsList) * 1000, 2), 'max': round(secondsList[-1] * 1000, 2)},
 			'full': sum(1 for a in areas if a < 0),
 			'area': round(sum(a for a in areas if a > 0) / max(1, sum(1 for a in areas if a > 0)), 1),
@@ -189,6 +197,7 @@ class CanvasSceneLayer(QCanvasPainterWidget):
 			before = self._logCounters.get(k, 0)
 			line[k] = round(v - before if v >= before else v, 1)  # a smaller total: the report was cleared
 		self._logCounters = now_c
+		self._logPresented = self._presented
 		if self.effects.why:  # `LEVITY_CANVAS_WHY`: why pictures were made stale; replaces the count with the breakdown
 			line['effects_stale'] = dict(sorted(self.effects.why.items(), key=lambda kv: -kv[1])[:5])
 			self.effects.why = {}
@@ -269,6 +278,14 @@ class CanvasSceneLayer(QCanvasPainterWidget):
 		"""Repaint the whole scene on the next frame."""
 		self._dirty = None
 		self.effects.clear()
+		self.update()
+
+	def redraw(self):
+		"""Repaint the whole scene on the next frame, keeping cached item and effect pictures.
+
+		For a change behind the items (the ground: `refreshBackdrop`): the scene's items did not change, so the
+		effect pictures are still exact and do not need to be rebuilt."""
+		self._dirty = None
 		self.update()
 
 	def _sceneChanged(self, regions=None):

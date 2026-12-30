@@ -438,9 +438,18 @@ class LevityScene(RendererScene):
 		remake costs every card a numpy pass (12-09)."""
 		if not self.glassFollowsSky and len(self.glassBorders):
 			self._backdropCache = None
-			self.invalidate(self.sceneRect(), QGraphicsScene.SceneLayer.BackgroundLayer)
-			for view in self.views():
+			views = self.views()
+			canvasLayers = [c for c in (getattr(v, 'canvasLayer', None) for v in views) if c is not None]
+			if not canvasLayers:
+				self.invalidate(self.sceneRect(), QGraphicsScene.SceneLayer.BackgroundLayer)
+			for view in views:
 				view.viewport().update()
+				layer = getattr(view, 'canvasLayer', None)
+				if layer is not None:
+					if getattr(self, 'skyLayer', None) is None:
+						layer.redraw()
+					else:
+						layer.update()
 			self.refreshBackdropSoon()
 			return
 		self.refreshBackdrop()
@@ -470,15 +479,19 @@ class LevityScene(RendererScene):
 		self._occluders = None
 		# The Canvas renderer under a sky keeps no ground in its items' picture (the sky draws its own, told below). This
 		# invalidation reached it as a change of the whole scene: every item repainted and every effect picture remade
-		# (a graph's progressive blur ~130 ms, the map's clip ~300 ms) with each backdrop refresh.
-		if not (getattr(self, 'skyLayer', None) is not None and any(getattr(v, 'canvasLayer', None) is not None for v in self.views())):
+		# (a graph's progressive blur ~130 ms, the map's clip ~300 ms) with each backdrop refresh. The canvas layer
+		# without a sky draws the ground itself (from `scene.backdrop()` on a whole-scene repaint), so it needs no
+		# scene-wide invalidation either: tell the layer to repaint whole, keeping cached item and effect pictures.
+		views = self.views()
+		canvasLayers = [c for c in (getattr(v, 'canvasLayer', None) for v in views) if c is not None]
+		if not canvasLayers:
 			self.invalidate(self.sceneRect(), QGraphicsScene.SceneLayer.BackgroundLayer)
-		for view in self.views():
+		for view in views:
 			view.viewport().update()
 			layer = getattr(view, 'canvasLayer', None)
 			if layer is not None:  # the Canvas Painter renderer keeps the ground in its retained picture
 				if getattr(self, 'skyLayer', None) is None:
-					layer.invalidate()
+					layer.redraw()
 				else:  # the sky redraws its own ground (`CloudSky._groundImages`, keyed on `groundVersion`); the items' picture has none
 					layer.update()
 
@@ -1691,6 +1704,13 @@ class LevityMainWindow(QMainWindow):
 		view.setBackgroundBrush(Qt.BrushStyle.NoBrush)
 		grid.addWidget(self.canvasLayer, 0, 0)
 		grid.addWidget(view, 0, 0)
+		# The view paints nothing in this mode (`LevitySceneView.paintEvent` returns); its viewport updates only
+		# schedule paint events that come to nothing, yet each makes QWidgetRepaintManager repaint/composite the
+		# transparent widget and flush the window backing store a second time per frame (~3 ms/frame GUI CPU
+		# measured steady on the home board).  Input still arrives through the view; scene changes still reach the
+		# layer through `scene.changed`.
+		view.setUpdatesEnabled(False)
+		view.viewport().setUpdatesEnabled(False)
 		self.canvasLayer.bind()
 		return holder
 
