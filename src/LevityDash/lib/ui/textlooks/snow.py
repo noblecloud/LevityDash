@@ -394,3 +394,9 @@ def _ground(canvas, cover, crumbs, toward, level):
 		alpha *= ramp[:, None] if axis == 0 else ramp[None]
 	colour = _srgb(np.array([0.015, 0.06, 0.2], np.float32) * (0.3 + 0.7 * level))
 	return np.dstack([np.broadcast_to(colour, (*solid.shape, 3)) * alpha[..., None], alpha]).astype(np.float32)
+
+
+def render_gpu(canvas, cap=0.5, grain=0.5, sparkle=0.5, soft=0.6, blue=0.6, crumbs=0.25) -> np.ndarray:
+	"""The same picture drawn in WGSL on the GPU (`snowgpu.py`, `gpu.py`); `render` above stays the reference."""
+	from . import snowgpu
+	return snowgpu.render_gpu(canvas, cap=cap, grain=grain, sparkle=sparkle, soft=soft, blue=blue, crumbs=crumbs)

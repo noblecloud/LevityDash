@@ -86,7 +86,8 @@ _VERTEX = """
 }
 """
 
-#: A symmetric 1D gaussian along x or y, reflected at the edges like scipy's mode='reflect' (`gaussian_filter`).
+#: A symmetric 1D gaussian along x or y, reflected at the edges like scipy's mode='reflect' (`gaussian_filter`),
+#: or zero outside like mode='constant' when `dir.w` is 1.
 _BLUR = """
 struct U { size: vec4<f32>, dir: vec4<f32> };
 @group(0) @binding(0) var<uniform> u: U;
@@ -105,13 +106,17 @@ fn mirror(i0: i32, n: i32) -> i32 {
     let sigma = u.dir.x;
     let r = i32(u.dir.y);
     let axis = i32(u.dir.z);
+    let mode = i32(u.dir.w);
     var acc = vec4<f32>(0.0);
     var total = 0.0;
     for (var j = -r; j <= r; j++) {
         var q = p;
-        if (axis == 0) { q.x = mirror(p.x + j, w); } else { q.y = mirror(p.y + j, h); }
+        var edge = false;
+        if (axis == 0) { edge = (p.x + j < 0) || (p.x + j >= w); q.x = mirror(p.x + j, w); }
+        else { edge = (p.y + j < 0) || (p.y + j >= h); q.y = mirror(p.y + j, h); }
         let weight = exp(-0.5 * f32(j * j) / (sigma * sigma));
-        acc += weight * textureLoad(t0, q, 0);
+        let sample = select(textureLoad(t0, q, 0), vec4<f32>(0.0), mode == 1 && edge);
+        acc += weight * sample;
         total += weight;
     }
     return acc / total;
@@ -286,6 +291,27 @@ class Engine:
 		                         {'offset': 0, 'bytes_per_row': w * 4, 'rows_per_image': h}, (w, h, 1))
 		return target
 
+	def upload_rgba(self, name: str, array: np.ndarray) -> _Target:
+		"""A float32 H x W x 4 (or H x W x 3) array as an rgba32float texture (kept by name, remade on a new size)."""
+		array = np.asarray(array, np.float32)
+		h, w = array.shape[:2]
+		if array.ndim == 2:
+			array = np.repeat(array[..., None], 4, axis=-1)
+		elif array.shape[2] == 3:
+			array = np.concatenate((array, np.zeros((h, w, 1), np.float32)), -1)
+		usage = self.wgpu.TextureUsage
+		key = (name, w, h, 'rgba32float')
+		target = self.targets.get(key)
+		if target is None:
+			for old in [k for k in self.targets if k[0] == name]:
+				del self.targets[old]
+			texture = self.device.create_texture(size=(w, h, 1), format='rgba32float', usage=usage.TEXTURE_BINDING | usage.COPY_DST)
+			target = self.targets[key] = _Target(texture, texture.create_view(), w, h, 'rgba32float')
+		data = np.ascontiguousarray(array, np.float32)
+		self.queue.write_texture({'texture': target.texture, 'mip_level': 0, 'origin': (0, 0, 0)}, data,
+		                         {'offset': 0, 'bytes_per_row': w * 16, 'rows_per_image': h}, (w, h, 1))
+		return target
+
 	def storage(self, array: np.ndarray):
 		buf = self.device.create_buffer_with_data(data=np.ascontiguousarray(array, np.float32), usage=self.wgpu.BufferUsage.STORAGE)
 		self._keep.append(buf)
@@ -308,8 +334,8 @@ class Engine:
 		pass_.draw(3)
 		pass_.end()
 
-	def blur(self, encoder, src: _Target, name: str, sigma: float) -> _Target:
-		"""Gaussian blur of a float RGBA texture (`scipy.ndimage.gaussian_filter` sigma, reflect edges), two passes."""
+	def blur(self, encoder, src: _Target, name: str, sigma: float, constant: bool = False) -> _Target:
+		"""Gaussian blur of a float RGBA texture (`scipy.ndimage.gaussian_filter` sigma, reflect edges; zero outside if `constant`), two passes."""
 		r = int(4.0 * sigma + 0.5)
 		if r <= 0 or sigma <= 0:
 			return src
@@ -317,7 +343,7 @@ class Engine:
 		tmp = self.target(name + '~h', w, h)
 		out = self.target(name, w, h)
 		for axis, source, dest in ((0, src, tmp), (1, tmp, out)):
-			data = np.array([w, h, 0, 0, sigma, float(r), float(axis), 0], np.float32).tobytes()
+			data = np.array([w, h, 0, 0, sigma, float(r), float(axis), 1.0 if constant else 0.0], np.float32).tobytes()
 			self.draw(encoder, 'blur', dest, textures=(source,), uniform=data)
 		return out
 
@@ -334,6 +360,20 @@ class Engine:
 		raw = np.frombuffer(buffer.read_mapped(copy=True), np.uint8)
 		buffer.unmap()
 		return np.ascontiguousarray(raw.reshape(h, row)[:, :w * 4].view(np.float32).reshape(h, w))
+
+	def read_rgba(self, encoder, target: _Target) -> np.ndarray:
+		"""An rgba32float target as H x W x 4 float32, top row first, after submitting what was recorded."""
+		wgpu = self.wgpu
+		w, h = target.w, target.h
+		row = (w * 16 + 255) // 256 * 256
+		buffer = self.device.create_buffer(size=row * h, usage=wgpu.BufferUsage.COPY_DST | wgpu.BufferUsage.MAP_READ)
+		encoder.copy_texture_to_buffer({'texture': target.texture},
+		                               {'buffer': buffer, 'offset': 0, 'bytes_per_row': row, 'rows_per_image': h}, (w, h, 1))
+		self.submit(encoder)
+		buffer.map_sync(wgpu.MapMode.READ)
+		raw = np.frombuffer(buffer.read_mapped(copy=True), np.uint8)
+		buffer.unmap()
+		return np.ascontiguousarray(raw.reshape(h, row)[:, :w * 16].view(np.float32).reshape(h, w, 4))
 
 	def read8(self, encoder, target: _Target) -> np.ndarray:
 		"""An rgba8unorm target as H x W x 4 uint8, top row first, after submitting what was recorded."""
