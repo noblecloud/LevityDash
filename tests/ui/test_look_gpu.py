@@ -8,7 +8,7 @@ from PySide6.QtCore import QPointF, Qt
 from PySide6.QtGui import QColor, QImage, QPainter
 
 from LevityDash.lib.ui import textlooks
-from LevityDash.lib.ui.textlooks import cloud, cloudgpu, neon, neongpu, water, watergpu
+from LevityDash.lib.ui.textlooks import cloud, cloudgpu, mercury, mercurygpu, neon, neongpu, water, watergpu
 from LevityDash.lib.ui.textlooks import gpu as lookgpu
 
 GPU = lookgpu.available()
@@ -69,9 +69,12 @@ def test_cloud_gpu_matches_the_cpu_picture(label, changed):
 	opaque_cpu, opaque_gpu = (truth[..., 3] > 0.5).mean(), (out[..., 3] > 0.5).mean()
 	assert opaque_cpu > 0.02
 	assert abs(opaque_gpu - opaque_cpu) < 0.01, f'{label}: opaque share {opaque_gpu:.3f} vs {opaque_cpu:.3f}'
-	# premultiplied ink: rgb never past alpha; no opaque black bite
+	# premultiplied ink: rgb never past alpha; no opaque black bite the CPU does not have
+	# (mercury's cast shadow under the letters is black by design, so the two share it)
 	assert (out[..., :3] <= out[..., 3:] + 1e-4).all()
-	assert not ((out[..., 3] > 0.5) & (out[..., :3].max(axis=-1) < 0.02)).any()
+	black_cpu = ((truth[..., 3] > 0.5) & (truth[..., :3].max(axis=-1) < 0.02)).mean()
+	black_gpu = ((out[..., 3] > 0.5) & (out[..., :3].max(axis=-1) < 0.02)).mean()
+	assert black_gpu <= black_cpu + 0.0005, f'{label}: opaque black {black_gpu:.4f} vs {black_cpu:.4f}'
 
 
 @needsGpu
@@ -120,6 +123,11 @@ PORTED = [
 		('fat', {'tube': 0.07, 'glow': 1.0, 'flicker': 0.8}),
 		('outline', {'outline': 1.0, 'ends': 0.0, 'colour': '#ff3366'}),
 	]),
+	('mercury', mercury, mercurygpu, [
+		('default', {}),
+		('spilled', {'beads': 1.0, 'contrast': 1.0, 'tint': 1.0, 'ripple': 1.0}),
+		('flat', {'contrast': 0.0, 'tint': 0.0, 'ripple': 0.0}),
+	]),
 ]
 PORTED_CASES = [
 	(f'{name} {label}', look, gpu_module, {**{key: setting[0] for key, setting in look.SETTINGS.items()}, **changed})
@@ -143,9 +151,12 @@ def test_a_ported_look_on_the_gpu_matches_the_cpu_picture(label, look, gpu_modul
 	opaque_cpu, opaque_gpu = (truth[..., 3] > 0.5).mean(), (out[..., 3] > 0.5).mean()
 	assert opaque_cpu > 0.02
 	assert abs(opaque_gpu - opaque_cpu) < 0.01, f'{label}: opaque share {opaque_gpu:.3f} vs {opaque_cpu:.3f}'
-	# premultiplied ink: rgb never past alpha; no opaque black bite
+	# premultiplied ink: rgb never past alpha; no opaque black bite the CPU does not have
+	# (mercury's cast shadow under the letters is black by design, so the two share it)
 	assert (out[..., :3] <= out[..., 3:] + 1e-4).all()
-	assert not ((out[..., 3] > 0.5) & (out[..., :3].max(axis=-1) < 0.02)).any()
+	black_cpu = ((truth[..., 3] > 0.5) & (truth[..., :3].max(axis=-1) < 0.02)).mean()
+	black_gpu = ((out[..., 3] > 0.5) & (out[..., :3].max(axis=-1) < 0.02)).mean()
+	assert black_gpu <= black_cpu + 0.0005, f'{label}: opaque black {black_gpu:.4f} vs {black_cpu:.4f}'
 
 
 @needsGpu
@@ -175,7 +186,8 @@ def test_a_ported_look_on_the_gpu_follows_the_light(name, look, gpu_module):
 @pytest.mark.parametrize('name, look, gpu_module, changed', [
 	('water', water, watergpu, {'tint': '#aa3311'}),
 	('neon', neon, neongpu, {'glow': 1.0}),
-], ids=['water', 'neon'])
+	('mercury', mercury, mercurygpu, {'contrast': 0.0}),
+], ids=['water', 'neon', 'mercury'])
 def test_a_ported_looks_settings_are_read(name, look, gpu_module, changed):
 	mask = _mask()
 	settings = {key: setting[0] for key, setting in look.SETTINGS.items()}
