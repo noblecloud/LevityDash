@@ -16,6 +16,9 @@ updated: "2026-12-30T15:20:00Z"
 Canvas is the reason to be on Qt 6.12 (it left technical preview there). It is not faster yet, and until
 tonight there was no instrument that could say so.
 
+## 2026-12-30 note (Blask, feat/canvas-why: steady record cost)
+Steady record attribution (baseline cProfile, 780 records) and the landed record-cost fixes are in `log.md` 2026-12-30T11:40Z. Summary: the biggest steady cost was not path conversion (`paths_converted` 1.3/s) but the walk re-running Python `paint()` for every `cacheItem` item (Polar/RadarPart/BarCanvas carried QPainter's `DeviceCoordinateCache`, which the Canvas walk ignored), plus shim state/bookkeeping per item and the `scene.items` query. `ItemPictureCache` (update-hook + geometry state, adaptive fallback), shim state/transform/brush/clip caching, Panel/native no-op fast paths and `NoIndex` in canvas mode cut the calm CPU record to 4.7 ms/frame (timers breakdown in log; wall 7.61 vs 9.37 baseline at the same activity mix) with picture diff 46.7 -> 46.1 and 18 canvas tests passing. Do not cache `QCanvasGradient` objects (blank gradients, diff 99). Blur/Border clip rebuilds remain the other branch's; query and non-cached label/panel paints are the next ~1-2 ms levers.
+
 ## 2026-12-30 note (Blask)
 Since 12-07 the world moved: **lev runs the Quick board** (`LEVITY_QUICK_BOARD=1`, `canvas/quickboard.py` — one Qt
 Quick window; its tiles and cards/faces are still cut from the QGraphicsScene with QPainter `scene.render` /

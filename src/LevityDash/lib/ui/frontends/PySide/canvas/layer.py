@@ -6,9 +6,10 @@ import time
 from PySide6.QtCanvasPainter import QCanvasOffscreenCanvas, QCanvasPainter, QCanvasPainterWidget
 from PySide6.QtCore import QRectF, QSize, Qt
 from PySide6.QtGui import QTransform
+from PySide6.QtWidgets import QGraphicsScene
 
 from .effects import EffectCache
-from .shim import CanvasPainterShim, ImageCache, Report, paintScene
+from .shim import CanvasPainterShim, ImageCache, ItemPictureCache, Report, paintScene
 
 __all__ = ['CanvasSceneLayer']
 
@@ -113,6 +114,8 @@ class CanvasSceneLayer(QCanvasPainterWidget):
 		self.groundImages = {}
 		#: Canvas images by source picture, kept across frames (`CanvasPainterShim.imageCache`).
 		self.images = ImageCache()
+		#: Cached pictures of items with a `cacheMode` (`CanvasPainterShim.itemCache`), kept across frames.
+		self.itemCache = ItemPictureCache()
 		#: Effect pictures (`effects.EffectCache`) kept across frames, dropped when a changed region touches them.
 		self.effects = EffectCache()
 		#: Items found to clip to a curved shape while painting (`CanvasPainterShim.clipItems`): drawn as CPU pictures from then on.
@@ -121,7 +124,11 @@ class CanvasSceneLayer(QCanvasPainterWidget):
 		#: own frame log, since the view's (`frametiming.py`) never sees a paint in this mode.
 		self._logPath = os.environ.get('LEVITY_CANVAS_LOG') or None
 		self._logAt = time.monotonic()
+		#: `LEVITY_CANVAS_CPU=1`: `record_ms` counts thread CPU time rather than wall time (for benchmarking on a busy machine).
+		self._clock = time.thread_time if os.environ.get('LEVITY_CANVAS_CPU') else time.perf_counter
 		self._profilePath = os.environ.get('LEVITY_CANVAS_PROFILE') or None
+		#: `LEVITY_CANVAS_PROFILE_AFTER=<seconds>`: start profiling this long after the layer exists (skips startup).
+		self._profileAt = time.monotonic() + float(os.environ.get('LEVITY_CANVAS_PROFILE_AFTER') or 0)
 		self._profile = None
 		self._pictureImages = []
 		self._pictureFrame = 0
@@ -142,6 +149,8 @@ class CanvasSceneLayer(QCanvasPainterWidget):
 			'images_uploaded': r.imagesUploaded, 'effects_built': e.built, 'effects_hits': e.hits,
 			'effects_ms': e.seconds * 1000, 'effects_source_ms': e.sourceSeconds * 1000,
 			'effects_stale': e.stale, 'lossy': sum(r.lossy.values()), 'missing': sum(r.missing.values()),
+			'item_cache_built': self.itemCache.built, 'item_cache_hits': self.itemCache.hits,
+			'query_items': r.calls['query items'],
 			'paths_drawn': r.calls['paths drawn'], 'text_drawn': r.calls['text drawn'],
 		}
 
@@ -189,6 +198,11 @@ class CanvasSceneLayer(QCanvasPainterWidget):
 		if top := _kindDeltas(missingNow, self._logMissing):
 			line['missing_top'] = top
 		self._logLossy, self._logMissing = lossyNow, missingNow
+		timersNow = getattr(self.report, 'timers', None)
+		if timersNow:  # `LEVITY_CANVAS_TIMERS=1`: ms per frame in each walk/paint phase (and item class)
+			frames = max(1, len(recent))
+			line['timers_ms'] = {k: round(v / frames * 1000, 3) for k, v in timersNow.items()}
+			timersNow.clear()
 		try:
 			with open(self._logPath, 'a') as file:
 				file.write(json.dumps(line) + '\n')
@@ -200,6 +214,10 @@ class CanvasSceneLayer(QCanvasPainterWidget):
 		if scene is None or scene is self._connected:
 			return
 		self._connected = scene
+		self.itemCache.clear()
+		# The canvas walk queries only the dirty region; with its Python items a Qt BSP index costs more to query and keep
+		# updated than the linear scan (measured ~1.5-2.1 ms vs ~1.0 ms per record for the same region on the home board).
+		scene.setItemIndexMethod(QGraphicsScene.ItemIndexMethod.NoIndex)
 		self.effects.sceneArea = scene.sceneRect().width() * scene.sceneRect().height()
 		scene.changed.connect(self._sceneChanged)
 		if os.environ.get('LEVITY_CANVAS_WHY'):
@@ -322,10 +340,11 @@ class CanvasSceneLayer(QCanvasPainterWidget):
 		shim.ground = self.groundImages
 		shim.effects = self.effects
 		shim.imageCache = self.images
+		shim.itemCache = self.itemCache
 		shim.clipItems = self.clipItems
 		ground = None if getattr(scene, 'skyLayer', None) is not None else scene.backdrop()  # the cloud layer draws its own
 		for region in regions:
-			t0 = time.perf_counter()
+			t0 = self._clock()
 			painter.resetClipping()
 			painter.resetTransform()
 			painter.setTransform(view)
@@ -346,7 +365,7 @@ class CanvasSceneLayer(QCanvasPainterWidget):
 					logging.getLogger(__name__).exception('Canvas pictures failed; the shim paints from now on')
 					self._pictureFailed = True
 					painted = paintScene(scene, shim, ground, scene.sceneRect(), region)
-			elif self._profilePath:  # `LEVITY_CANVAS_PROFILE=<path>`: every record in one cProfile, written every 20 records
+			elif self._profilePath and time.monotonic() >= self._profileAt:  # `LEVITY_CANVAS_PROFILE=<path>`: every record in one cProfile, written every 20 records
 				if self._profile is None:
 					import cProfile
 					self._profile = cProfile.Profile()
@@ -359,7 +378,7 @@ class CanvasSceneLayer(QCanvasPainterWidget):
 			else:
 				painted = paintScene(scene, shim, ground, scene.sceneRect(), region)
 			area = region.width() * region.height() if region is not None else -1.0
-			seconds = time.perf_counter() - t0
+			seconds = self._clock() - t0
 			self.frames.append((area, painted, seconds))
 			self._log(area, painted, seconds)
 		del self.frames[:-120]

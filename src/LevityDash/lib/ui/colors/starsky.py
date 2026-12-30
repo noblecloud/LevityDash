@@ -650,6 +650,8 @@ class StarLayer:
 		self._wanted = None
 		self._pixmap: Optional[QPixmap] = None
 		self._pixKey = None
+		self._fastKey = None
+		self._fastPixmap = None
 		self._done = _Done()
 		self._done.finished.connect(self._finish)
 
@@ -663,6 +665,10 @@ class StarLayer:
 		base = backdrop.starLimit(spec)
 		if base is None:
 			return None
+		hidden = tuple(round(v) for v in occlusion.boundingRect().getRect()) + (occlusion.elementCount(),) if occlusion is not None and not occlusion.isEmpty() else None
+		fastKey = (round(size.width()), round(size.height()), round(scale * 4), id(spec), elevation, None if haze is None else round(haze, 2), hidden, int(time.time() // 15))
+		if self._fastKey == fastKey:
+			return self._fastPixmap
 		options = backdrop.starOptions(spec)
 		lat, lon = _place(options)
 		when = _when(options)
@@ -692,10 +698,10 @@ class StarLayer:
 			else:
 				self._wanted = (key, args)
 				self._start()
-		hidden = tuple(round(v) for v in occlusion.boundingRect().getRect()) + (occlusion.elementCount(),) if occlusion is not None and not occlusion.isEmpty() else None
 		if self._built is not None and self._pixKey != (self._built[0], hidden):
 			self._pixmap = self._compose(size, self._built[0][2], self._built[1], occlusion)
 			self._pixKey = (self._built[0], hidden)
+		self._fastKey, self._fastPixmap = fastKey, self._pixmap
 		return self._pixmap
 
 	#: Seconds between two builds of the star picture once there is one. The key moves with every degree of the sun,
@@ -729,6 +735,7 @@ class StarLayer:
 		if images[0] is not None:
 			self._built = (key, images)
 			self._pixKey = None
+			self._fastKey = None
 			if self._onReady:
 				self._onReady()
 		if self._wanted is not None and self._wanted[0] != key:
