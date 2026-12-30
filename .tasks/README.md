@@ -42,3 +42,5 @@ Tasks 67 to 75 (old-school displays: shared model, segments, segment materials, 
 Task 79 (the cloud clock: cloud digits, the same orbiting nubs on the colon) added 12-29 by Blask at Neal's ask.
 
 Task 80 (graphics on the GPU — the look renderers, cloud first; wgpu substrate) and task 81 (look bulge + fireflies on Quick's GPU sprite atlas) added 12-29 at Neal's ask: anything graphical uses the GPU.
+
+Task 82 (graphics on the GPU, stage 2 — the remaining looks: wood, moss/snow/wool/wind, water/neon/mercury) added 12-29.
