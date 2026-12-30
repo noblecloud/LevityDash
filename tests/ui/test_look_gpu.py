@@ -8,7 +8,7 @@ from PySide6.QtCore import QPointF, Qt
 from PySide6.QtGui import QColor, QImage, QPainter
 
 from LevityDash.lib.ui import textlooks
-from LevityDash.lib.ui.textlooks import cloud, cloudgpu, water, watergpu
+from LevityDash.lib.ui.textlooks import cloud, cloudgpu, neon, neongpu, water, watergpu
 from LevityDash.lib.ui.textlooks import gpu as lookgpu
 
 GPU = lookgpu.available()
@@ -115,6 +115,11 @@ PORTED = [
 		('droplets', {'droplets': 1.0, 'wobble': 1.0}),
 		('clear', {'body': 0.0, 'gloss': 0.15, 'caustic': 0.2, 'tint': '#aa3311'}),
 	]),
+	('neon', neon, neongpu, [
+		('default', {}),
+		('fat', {'tube': 0.07, 'glow': 1.0, 'flicker': 0.8}),
+		('outline', {'outline': 1.0, 'ends': 0.0, 'colour': '#ff3366'}),
+	]),
 ]
 PORTED_CASES = [
 	(f'{name} {label}', look, gpu_module, {**{key: setting[0] for key, setting in look.SETTINGS.items()}, **changed})
@@ -169,7 +174,8 @@ def test_a_ported_look_on_the_gpu_follows_the_light(name, look, gpu_module):
 @needsGpu
 @pytest.mark.parametrize('name, look, gpu_module, changed', [
 	('water', water, watergpu, {'tint': '#aa3311'}),
-], ids=['water'])
+	('neon', neon, neongpu, {'glow': 1.0}),
+], ids=['water', 'neon'])
 def test_a_ported_looks_settings_are_read(name, look, gpu_module, changed):
 	mask = _mask()
 	settings = {key: setting[0] for key, setting in look.SETTINGS.items()}

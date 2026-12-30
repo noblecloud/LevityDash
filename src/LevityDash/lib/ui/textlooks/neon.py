@@ -645,3 +645,9 @@ def render(canvas, colour='', tube=0.042, glow=0.55, reach=0.42, flicker=0.0, en
 
 	out = over(tube_layer, over(glow_layer, shadow_layer))
 	return np.clip(out, 0, 1).astype(np.float32)
+
+
+def render_gpu(canvas, colour='', tube=0.042, glow=0.55, reach=0.42, flicker=0.0, ends=1.0, outline=0.0) -> np.ndarray:
+	"""The same picture drawn in WGSL on the GPU (`neongpu.py`, `gpu.py`); `render` above stays the reference."""
+	from . import neongpu
+	return neongpu.render_gpu(canvas, colour=colour, tube=tube, glow=glow, reach=reach, flicker=flicker, ends=ends, outline=outline)
