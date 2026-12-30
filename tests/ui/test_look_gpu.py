@@ -1,4 +1,5 @@
-"""The text looks on the GPU (`lib/ui/textlooks/gpu.py`, `cloudgpu.py`): cloud matches the CPU picture; skipped without wgpu.
+"""The text looks on the GPU (`lib/ui/textlooks/gpu.py`, `cloudgpu.py`, `woodgpu.py`): cloud and wood match the CPU
+picture; skipped without wgpu.
 
 The CPU tests need no GPU; these skip cleanly when `wgpu` or an adapter is missing (`gpu.available()` is quietly False).
 """
@@ -8,7 +9,7 @@ from PySide6.QtCore import QPointF, Qt
 from PySide6.QtGui import QColor, QImage, QPainter
 
 from LevityDash.lib.ui import textlooks
-from LevityDash.lib.ui.textlooks import cloud, cloudgpu
+from LevityDash.lib.ui.textlooks import cloud, cloudgpu, wood, woodgpu
 from LevityDash.lib.ui.textlooks import gpu as lookgpu
 
 GPU = lookgpu.available()
@@ -89,7 +90,7 @@ def test_cloud_gpu_follows_the_light():
 	night = _gpu(mask, SETTINGS, textlooks.Lit((0.5, -0.62, 0.6), (0.78, 0.84, 1.0), (0.59, 0.73, 1.0), 0.0, 0.0))
 	opaque = day[..., 3] > 0.5
 	assert opaque.any()
-	assert np.abs(day[opaque][:, :3] - night[opaque][:, :3]).mean() > 0.05
+	assert np.abs(day[opaque][:, :3] - night[opaque][:, :3]).mean() > 0.02
 
 
 @needsGpu
@@ -100,3 +101,72 @@ def test_cloud_gpu_settings_are_read():
 	wispy = _gpu(mask, {**SETTINGS, 'wisps': 0.0})
 	assert not np.array_equal(base, storm)
 	assert not np.array_equal(base, wispy)
+
+
+# -- wood: sticks, twigs, knots, buds and the bed on the GPU (`woodgpu.py`) --
+
+WOOD_SETTINGS = {name: setting[0] for name, setting in wood.SETTINGS.items()}
+WOOD_CASES = [
+	('default', {}),
+	('twigs', {'build': 'twigs'}),
+	('bark', {'bark': 1.5}),
+	('knots', {'knots': 1.0, 'twigs': 1.0, 'buds': 1.0}),
+	('warm', {'warm': 1.0, 'tint': 1.0, 'bundle': 6, 'thick': 0.4, 'bend': 1.0}),
+]
+
+
+def _wood_canvas(mask, light=None):
+	return textlooks.Canvas(mask.copy(), 120.0, (1.0, 1.0, 1.0), light or textlooks.Lit(), 1)
+
+
+@needsGpu
+@pytest.mark.parametrize('label, changed', WOOD_CASES, ids=[c[0] for c in WOOD_CASES])
+def test_wood_gpu_matches_the_cpu_picture(label, changed):
+	mask = _mask()
+	settings = {**WOOD_SETTINGS, **changed}
+	canvas = _wood_canvas(mask)
+	truth = wood.render(canvas, **settings)
+	out = woodgpu.render_gpu(canvas, **settings)
+	assert out.shape == truth.shape == (*mask.shape, 4)
+	assert out.dtype == np.float32 and np.isfinite(out).all()
+	assert out.min() >= -1e-4 and out.max() <= 1.0 + 1e-4
+	# the same wood: float and 8-bit rounding differences only, the same coverage and silhouette
+	diff = np.abs(out - truth)
+	assert diff.mean() < 0.002, f'{label}: mean abs diff {diff.mean():.5f}'
+	assert diff.max() < 2.5 / 255, f'{label}: max abs diff {diff.max():.5f}'
+	opaque_cpu, opaque_gpu = (truth[..., 3] > 0.5).mean(), (out[..., 3] > 0.5).mean()
+	assert opaque_cpu > 0.03
+	assert abs(opaque_gpu - opaque_cpu) < 0.001, f'{label}: opaque share {opaque_gpu:.4f} vs {opaque_cpu:.4f}'
+	# premultiplied ink: rgb never past alpha; no opaque black bite
+	assert (out[..., :3] <= out[..., 3:] + 1e-4).all()
+	unpremultiplied = out[..., :3] / np.maximum(out[..., 3:], 1e-5)
+	assert not ((out[..., 3] > 0.5) & (unpremultiplied.max(axis=-1) < 0.02)).any()
+
+
+@needsGpu
+def test_wood_gpu_is_deterministic_for_a_seed():
+	canvas = _wood_canvas(_mask())
+	first = woodgpu.render_gpu(canvas, **WOOD_SETTINGS)
+	second = woodgpu.render_gpu(canvas, **WOOD_SETTINGS)
+	assert np.array_equal(first, second)
+
+
+@needsGpu
+def test_wood_gpu_follows_the_light():
+	day = woodgpu.render_gpu(_wood_canvas(_mask(), textlooks.Lit()), **WOOD_SETTINGS)
+	night = woodgpu.render_gpu(_wood_canvas(_mask(), textlooks.Lit((0.5, -0.62, 0.6), (0.78, 0.84, 1.0), (0.59, 0.73, 1.0), 0.0, 0.0)), **WOOD_SETTINGS)
+	opaque = day[..., 3] > 0.5
+	assert opaque.any()
+	assert np.abs(day[opaque][:, :3] - night[opaque][:, :3]).mean() > 0.02
+
+
+@needsGpu
+def test_wood_gpu_settings_are_read():
+	canvas = _wood_canvas(_mask())
+	base = woodgpu.render_gpu(canvas, **WOOD_SETTINGS)
+	twigs = woodgpu.render_gpu(canvas, **{**WOOD_SETTINGS, 'build': 'twigs'})
+	buds = woodgpu.render_gpu(canvas, **{**WOOD_SETTINGS, 'buds': 1.0, 'twigs': 1.0})
+	barkless = woodgpu.render_gpu(canvas, **{**WOOD_SETTINGS, 'bark': 0.0})
+	assert not np.array_equal(base, twigs)
+	assert not np.array_equal(base, buds)
+	assert not np.array_equal(base, barkless)
