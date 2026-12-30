@@ -1,0 +1,32 @@
+--- a/LevityDash/lib/ui/frontends/PySide/canvas/shim.py
++++ b/LevityDash/lib/ui/frontends/PySide/canvas/shim.py
+@@ -1103,7 +1103,8 @@
+ 			c.setTextBaseline(QCanvasPainter.TextBaseline.Middle)
+ 			c.fillText(text, x, rect.center().y())
+ 		else:
+-			self.report.missing['drawText' + repr(tuple(type(a).__name__ for a in args))] += 1
++			_missing_key = 'drawText' + repr(tuple(type(a).__name__ for a in args))
++			self.report.missing[_missing_key] += 1
+ 
+ 	# Section: images
+ 
+@@ -1131,7 +1132,8 @@
+ 		"""
+ 		at = next((i for i, a in enumerate(args) if isinstance(a, (QImage, QPixmap))), None)
+ 		if at is None:
+-			self.report.missing[f'{name}{tuple(type(a).__name__ for a in args)}'] += 1
++			_missing_key = f'{name}{tuple(type(a).__name__ for a in args)}'
++			self.report.missing[_missing_key] += 1
+ 			return
+ 		before, image, after = args[:at], args[at], args[at + 1:]
+ 		ratio = image.devicePixelRatio() or 1.0
+@@ -1155,7 +1157,8 @@
+ 		elif len(before) == 4:
+ 			target = QRectF(*before)
+ 		else:
+-			self.report.missing[f'{name}{tuple(type(a).__name__ for a in args)}'] += 1
++			_missing_key = f'{name}{tuple(type(a).__name__ for a in args)}'
++			self.report.missing[_missing_key] += 1
+ 			return
+ 		if target.width() <= 0 and target.height() <= 0 and len(before) != 4 and not (len(before) == 1 and hasattr(before[0], 'width')):
+ 			size = source.size() if source is not None else QRectF(0, 0, image.width(), image.height()).size()
