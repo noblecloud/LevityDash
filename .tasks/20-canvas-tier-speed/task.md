@@ -30,6 +30,10 @@ profile) are done in this branch today; step 3 (gesture A/B) and the graph bake 
 canvas tier replace QPainter for the Quick board's tile captures, or only for the QPainter window? Today's record
 numbers say no to the former; the recommendation is in `.tasks/21-separate-render-process/log.md` 12-30.
 
+**Superseded later 12-30 (Neal):** the recommendation in task 21's 12-30 entry — do not finish the Canvas tier — is
+superseded. Canvas is the target renderer; we are fixing its record cost and effect rebuilds (first slice: graph strip
+progressive blur on `blurgpu` + cached effect picture; 12-30 15:47 in `log.md`).
+
 ## Measured 2026-12-07, Orca (M2 Pro), windowed, the display's own `home.levity` seeded
 
 | what | number |

@@ -7,7 +7,8 @@ in place of the item's subtree. The picture is kept in `EffectCache` and thrown 
 touches it or the view's scale moves, so a still frame costs one `drawImage`.
 
 Qt's own effect code does the blurring: `QGraphicsDropShadowEffect` and `QGraphicsBlurEffect` run on a scratch scene
-holding the source picture, `ProgressiveBlurEffect` uses its own `blend`.
+holding the source picture; `ProgressiveBlurEffect` uses the GPU blur (`blurgpu`, on by default on this tier unless
+`LEVITY_BLUR_GPU=0`) with its own `blend` as the fallback.
 """
 import logging
 import os
@@ -43,7 +44,7 @@ _WHY = bool(os.environ.get('LEVITY_CANVAS_WHY'))
 class EffectPicture:
 	"""The picture an effect made: `image` (device pixels, premultiplied) with its top left at `origin` on the device,
 	and `area` (scene units) that, when touched by a change, makes it stale."""
-	__slots__ = ('image', 'origin', 'area', 'source', 'sourceOrigin', 'stale')
+	__slots__ = ('image', 'origin', 'area', 'source', 'sourceOrigin', 'stale', 'reused', 'key', 'setting')
 
 	def __init__(self, image: QImage, origin: QPoint, area: QRectF, source: QImage = None, sourceOrigin: QPoint = None):
 		#: The picture of the item itself that the effect was made from: after a change the item is painted again
@@ -51,6 +52,10 @@ class EffectPicture:
 		self.source = source
 		self.sourceOrigin = sourceOrigin
 		self.stale = False
+		self.reused = False
+		#: View transform and placed setting a progressive blur was built for (so a changed ramp or scale is not reused).
+		self.key = None
+		self.setting = None
 		self.image = image
 		self.origin = origin
 		self.area = area
@@ -130,7 +135,7 @@ class EffectCache:
 		if len(self._pictures) >= MAX_ENTRIES:
 			self._pictures.clear()
 		self._pictures[key] = pic
-		self.built += pic is not held
+		self.built += pic is not None and not pic.reused
 		return pic
 
 
@@ -287,6 +292,21 @@ def _scratchRender(source: QImage, make, offset: QPoint):
 	return out, offset + rect.topLeft()
 
 
+def _progressiveBlur(image: QImage, setting, pad: int) -> QImage:
+	"""Progressive blur for the canvas tier: the GPU pass when there is one (on by default on this tier, unless
+	`LEVITY_BLUR_GPU=0`), else the CPU blend of `progressiveblur.py`. The QPainter tier keeps its own switch."""
+	from LevityDash.lib.ui import progressiveblur
+	from LevityDash.lib.ui.frontends.PySide import blurgpu
+	try:
+		if not blurgpu.enabled():
+			blurgpu.enable()
+		out = progressiveblur._gpu(image, setting, pad)
+	except Exception:  # noqa: BLE001 - a broken GPU path falls back to the reference blend
+		log.exception('Progressive blur GPU path failed; using the CPU blend')
+		out = None
+	return out if out is not None else progressiveblur.blend(image, setting, pad)
+
+
 def _buildClip(item, base: QTransform):
 	if item.flags() & _CLIPS_CHILDREN:  # children show only inside the shape
 		rect = item.boundingRect().united(item.shape().boundingRect())
@@ -310,6 +330,7 @@ def _build(item, effect, base: QTransform, reuse=None):
 			return None
 		if reuse is not None and reuse.sourceOrigin == origin and reuse.source == image:
 			reuse.stale = False
+			reuse.reused = True
 			return reuse
 		s = _scale(item.sceneTransform() * base)
 		if isinstance(effect, QGraphicsDropShadowEffect):
@@ -339,6 +360,7 @@ def _build(item, effect, base: QTransform, reuse=None):
 			return None
 		if reuse is not None and reuse.sourceOrigin == origin and reuse.source == image:
 			reuse.stale = False
+			reuse.reused = True
 			return reuse
 		opacity = effect.opacity()
 		out = QImage(image.size(), QImage.Format.Format_ARGB32_Premultiplied)
@@ -349,18 +371,27 @@ def _build(item, effect, base: QTransform, reuse=None):
 		p.end()
 		return EffectPicture(out, origin, base.inverted()[0].mapRect(QRectF(origin.x(), origin.y(), out.width(), out.height())), image, origin)
 	if _isProgressive(effect):
-		from LevityDash.lib.ui.progressiveblur import blend
 		image, origin = _sourceImage(item, effect, base, rect)
 		if image is None:
 			return None
-		if reuse is not None and reuse.sourceOrigin == origin and reuse.source == image:
-			reuse.stale = False
-			return reuse
 		setting = effect._placed()
-		s = _scale(item.sceneTransform() * base)
 		toDevice = item.sceneTransform() * base
 		horizontal = setting.edge in ('left', 'right')
 		pad = int(round((toDevice.m11() if horizontal else toDevice.m22()) * effect._margin()))
-		out = blend(image, setting, pad)
-		return EffectPicture(out, origin, base.inverted()[0].mapRect(QRectF(origin.x(), origin.y(), out.width(), out.height())), image, origin)
+		key = (_key(item, base), setting)
+		# A cleared EffectCache (a full repaint) still finds the last picture on the effect: the source is painted
+		# again and compared, and an unchanged strip is not blurred again.
+		held = getattr(effect, '_canvasPicture', None)
+		for candidate in (reuse, held):
+			if candidate is None or candidate.key != key or candidate.sourceOrigin != origin or candidate.source != image:
+				continue
+			candidate.stale = False
+			candidate.reused = True
+			return candidate
+		out = _progressiveBlur(image, setting, pad)
+		picture = EffectPicture(out, origin, base.inverted()[0].mapRect(QRectF(origin.x(), origin.y(), out.width(), out.height())), image, origin)
+		picture.key = key
+		picture.setting = setting
+		effect._canvasPicture = picture
+		return picture
 	return None

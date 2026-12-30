@@ -185,6 +185,64 @@ def test_effect_picture_progressive_blur_and_opacity():
 	assert cache.picture(item, blur, QTransform()) is not None
 
 
+def test_canvas_progressive_blur_prefers_the_gpu_and_falls_back(monkeypatch):
+	"""The canvas tier asks the GPU blur first and keeps the CPU blend as its fallback."""
+	pytest.importorskip('PySide6.QtCanvasPainter')
+	from PySide6.QtGui import QColor, QImage
+	from LevityDash.lib.ui import progressiveblur as pb
+	from LevityDash.lib.ui.frontends.PySide.canvas import effects
+
+	image = QImage(40, 20, QImage.Format.Format_ARGB32_Premultiplied)
+	image.fill(QColor('white'))
+	gpu = QImage(40, 20, QImage.Format.Format_ARGB32_Premultiplied)
+	gpu.fill(QColor('red'))
+	calls = []
+
+	def use_gpu(*args):
+		calls.append('gpu')
+		return gpu
+
+	def blend(*args):
+		calls.append('cpu')
+		return image
+
+	monkeypatch.setattr(pb, '_gpu', use_gpu)
+	monkeypatch.setattr(pb, 'blend', lambda *a: pytest.fail('CPU blend used though the GPU answered'))
+	assert effects._progressiveBlur(image, pb.ProgressiveBlur(), 0) is gpu
+	monkeypatch.setattr(pb, '_gpu', lambda *a: (calls.append('gpu-none'), None)[1])
+	monkeypatch.setattr(pb, 'blend', blend)
+	assert effects._progressiveBlur(image, pb.ProgressiveBlur(), 0) is image
+	assert calls == ['gpu', 'gpu-none', 'cpu']
+
+
+def test_progressive_picture_survives_a_cleared_effect_cache(monkeypatch):
+	"""A full repaint clears `EffectCache`; the unchanged strip's picture is still on the effect and is not rebuilt."""
+	pytest.importorskip('PySide6.QtCanvasPainter')
+	from PySide6.QtGui import QBrush, QColor, QTransform
+	from PySide6.QtWidgets import QGraphicsRectItem, QGraphicsScene
+	from LevityDash.lib.ui.frontends.PySide.canvas import effects
+	from LevityDash.lib.ui.frontends.PySide.canvas.effects import EffectCache
+	from LevityDash.lib.ui.progressiveblur import ProgressiveBlur, ProgressiveBlurEffect
+
+	scene = QGraphicsScene()
+	item = QGraphicsRectItem(0, 0, 80, 40)
+	item.setBrush(QBrush(QColor('white')))
+	scene.addItem(item)
+	blur = ProgressiveBlurEffect(ProgressiveBlur(radius=0.05), owner=item)
+	item.setGraphicsEffect(blur)
+	monkeypatch.setattr(effects, '_progressiveBlur', lambda image, setting, pad: image.copy())
+	cache = EffectCache()
+	first = cache.picture(item, blur, QTransform())
+	assert first is not None and cache.built == 1
+	cache.clear()
+	again = cache.picture(item, blur, QTransform())
+	assert again is first and cache.built == 1   # painted and compared, not blurred again
+	item.setBrush(QBrush(QColor('black')))
+	cache.invalidate([item.sceneBoundingRect()])
+	third = cache.picture(item, blur, QTransform())
+	assert third is not first and cache.built == 2   # a changed source is still rebuilt
+
+
 def test_clip_shapes_are_told_apart():
 	pytest.importorskip('PySide6.QtCanvasPainter')
 	from PySide6.QtCore import QRectF
