@@ -126,3 +126,9 @@ def render(canvas, beads=0.2, contrast=0.75, tint=0.5, ripple=0.4):
 	if k > 1:
 		out = out.reshape(height // k, k, width // k, k, 4).mean((1, 3))
 	return out.astype(np.float32)
+
+
+def render_gpu(canvas, beads=0.2, contrast=0.75, tint=0.5, ripple=0.4) -> np.ndarray:
+	"""The same picture drawn in WGSL on the GPU (`mercurygpu.py`, `gpu.py`); `render` above stays the reference."""
+	from . import mercurygpu
+	return mercurygpu.render_gpu(canvas, beads=beads, contrast=contrast, tint=tint, ripple=ripple)
