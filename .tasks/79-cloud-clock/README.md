@@ -62,3 +62,25 @@ Read AGENTS.md. Tabs in Python; sizes relative to the text's height, never pixel
 lev, no PR. Verify with renders at 1440x900 (`render_dashboard.py --size 1440x900 --scenario live-week
 --freeze-time ...`) and look at the pictures; report the commit, tests run, measurements, image paths and open
 questions.
+
+## 2026-12-30 — condition icon colours on the cloud look
+
+- The cloud look's joined weather icon now keeps the goo icon's per-part colours (`gooicon.py`: SUN `#ffbf3f`,
+  CLOUD `#e6ecf7`, DARK `#c2cee4`, RAIN `#6fc3ff`, STAR `#cfd8ff`, BOLT `#ffd84a`, SNOW `#f4faff`, MIST
+  `#d5dcea`) instead of the single cream ink. The digits, colon and neck stay the label's ink.
+- Where: `lookpicture.py` — `_job` carries the `IconGoo` parts (and the plain letters' outline) from
+  `layer._iconOf(path)`; `_tint` rasterises each part, builds soft distance-blended part colours (front parts cover
+  behind, colours run into each other over `ICON_BLEND`), fades them out over `ICON_REACH` of the vapour heaped on
+  the icon, and never crosses onto the letters. It recolours the look's own picture by recovering the renderer's
+  shading from the ink, so both the CPU (`cloud.render`) and GPU (`cloudgpu.render_gpu`) pictures get the same
+  treatment; GPU and CPU pictures remain close (mean abs diff ~0.1/255 on the prototype sheet).
+- Tests: `tests/ui/test_text_looks.py::test_the_cloud_icon_takes_its_parts_colours` (job parts, box, tint applied,
+  digits untouched); `tests/ui/test_look_gpu.py::test_cloud_look_icon_parts_take_their_own_colours` (all nine kinds,
+  exact part colours), `test_cloud_look_icon_is_coloured_on_the_cpu`, and
+  `test_cloud_look_icon_is_coloured_on_the_gpu_and_matches_the_cpu`.
+- Docs: `docs/config/dashboard/text-effects.md` (`icon` rows for the goo/cloud properties and the cloud table).
+- Prototype renders: `~/.hermes/cache/scratch/look-icon-sheet.png` and `look-icon-<kind>-{before,after}.png` for
+  clear, partly, rain, snow, storm and clear-night.
+- Caveat: the pale `CLOUD`/`DARK`/`MIST`/`STAR` parts read as cool blue-grey rather than strongly distinct hues
+  against the cream cloud; sun, rain drops and bolt read most clearly. The gentle cream transition at the neck is
+  intentional (colours fade into the label's ink).

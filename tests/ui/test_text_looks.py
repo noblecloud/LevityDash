@@ -14,6 +14,7 @@ from LevityDash.lib.ui import text_effect, textlooks
 from LevityDash.lib.ui.frontends.PySide.Modules import Panel
 from LevityDash.lib.ui.frontends.PySide.Modules.Displays.Label import Label
 from LevityDash.lib.ui.frontends.PySide.Modules.Displays.Text import Text
+from LevityDash.lib.ui.frontends.PySide import gooicon
 
 NAME = 'LevityDash.lib.ui.textlooks.cloud'
 
@@ -258,6 +259,44 @@ def test_a_roll_ends_with_a_picture_of_the_whole_number(looks, monkeypatch, new)
 	layer = text._effectLayers[0]
 	shown = layer._lookItem.mapRectToParent(layer._lookItem.boundingRect())
 	assert shown.contains(text.path().boundingRect())
+
+
+
+
+def test_the_cloud_icon_takes_its_parts_colours(looks):
+	"""The joined weather icon is coloured by part through the cloud picture; the digits keep the label's ink."""
+	from PySide6.QtGui import QImage
+	from LevityDash.lib.ui.frontends.PySide import lookpicture
+	text = labelIn(looks, '12:34', **{'text-effect': {'style': 'cloud', 'icon': 'rain'}})
+	land(looks)
+	layer = text._effectLayers[0]
+	made = layer._iconOf(layer.silhouette(text.path()))
+	assert made is not None and [colour for _, colour in made.parts] == [gooicon.DARK, gooicon.RAIN]
+	job = lookpicture._job(layer)
+	assert job is not None and [colour for _, colour in job.parts] == [gooicon.DARK, gooicon.RAIN]
+	# the picture stays the same box as the joined outline, icon included
+	shown = layer._lookItem.mapRectToParent(layer._lookItem.boundingRect())
+	assert shown.contains(made.path.boundingRect())
+	picture = lookpicture._render(job)
+	plainJob = types.SimpleNamespace(**{**job.__dict__, 'parts': None})
+	plain = lookpicture._render(plainJob)
+	image = picture.convertToFormat(QImage.Format.Format_RGBA8888_Premultiplied)
+	base = plain.convertToFormat(QImage.Format.Format_RGBA8888_Premultiplied)
+	got = np.frombuffer(image.constBits(), np.uint8).reshape(image.height(), image.bytesPerLine())[:, :image.width() * 4].reshape(image.height(), image.width(), 4).astype(np.float32) / 255
+	was = np.frombuffer(base.constBits(), np.uint8).reshape(base.height(), base.bytesPerLine())[:, :base.width() * 4].reshape(base.height(), base.width(), 4).astype(np.float32) / 255
+	assert got.shape == (job.h, job.w, 4) and np.allclose(got[..., 3], was[..., 3], atol=1e-3)
+	for path, colour in job.parts:
+		mask = lookpicture._raster(path, job)
+		assert mask.max() > 0.9
+	claim = [((got[..., :3] / np.maximum(got[..., 3:], 1e-6)) - (was[..., :3] / np.maximum(was[..., 3:], 1e-6)))[lookpicture._raster(p, job) > 0.5].mean(axis=0) for p, _ in job.parts]
+	assert np.linalg.norm(claim[0]) > 0.02 and np.linalg.norm(claim[1]) > 0.02   # every part's colour changed its pixels
+	# a digit's centre far from the icon keeps the renderer's own pixels
+	from scipy import ndimage as nd
+	dist = nd.distance_transform_edt(~np.stack([lookpicture._raster(p, job) > 0.5 for p, _ in job.parts]).any(axis=0))
+	inside = lookpicture._raster(job.plain, job) > 0.9
+	y, x = np.unravel_index(np.argmax(np.where(inside, dist, 0)), dist.shape)
+	assert dist[y, x] > 0.2 * job.px
+	assert np.allclose(got[y, x], was[y, x], atol=2 / 255)
 
 
 # -- the clock's colon on a look --
