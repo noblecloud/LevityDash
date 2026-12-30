@@ -104,7 +104,7 @@ def test_cloud_gpu_settings_are_read():
 
 # -- the soft looks (moss, snow, wool, wind) --
 
-from LevityDash.lib.ui.textlooks import moss, mossgpu, snow, snowgpu, wool, woolgpu
+from LevityDash.lib.ui.textlooks import moss, mossgpu, snow, snowgpu, wind, windgpu, wool, woolgpu
 
 
 def _look(mask, module, settings, light=None):
@@ -121,6 +121,7 @@ SOFT = [
 	('moss', moss, mossgpu, {}),
 	('snow', snow, snowgpu, {}),
 	('wool', wool, woolgpu, {}),
+	('wind', wind, windgpu, {}),
 ]
 
 

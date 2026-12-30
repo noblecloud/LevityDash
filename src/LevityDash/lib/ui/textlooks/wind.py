@@ -442,3 +442,9 @@ def _wisps(canvas, rng, wind, air, along, shade, tints, speed, density, wide, st
 		layer.add(p, amount, colour)
 		out = over(layer.picture(sigma), out)
 	return out
+
+
+def render_gpu(canvas, speed=0.45, angle=0.0, density=0.5, fine=0.5, curl=0.35, body=0.6) -> np.ndarray:
+	"""The same picture drawn in WGSL on the GPU (`windgpu.py`, `gpu.py`); `render` above stays the reference."""
+	from . import windgpu
+	return windgpu.render_gpu(canvas, speed=speed, angle=angle, density=density, fine=fine, curl=curl, body=body)
