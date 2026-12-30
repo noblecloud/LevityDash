@@ -690,3 +690,9 @@ def render(canvas, build='solid', bundle=3, thick=0.8, bend=0.25, bark=0.7, knot
 	rgb = out[..., :3] / np.maximum(a, 1e-5)
 	rgb = np.where(rgb > 0.6, 0.6 + 0.4 * np.tanh((rgb - 0.6) / 0.4), rgb)
 	return np.concatenate((_srgb(rgb) * a, a), -1).astype(np.float32)
+
+
+def render_gpu(canvas, build='solid', bundle=3, thick=0.8, bend=0.25, bark=0.7, knots=0.5, twigs=0.4, buds=0.0, tint=0.25, warm=0.5, cut=0.6) -> np.ndarray:
+	"""The same picture drawn in WGSL on the GPU (`woodgpu.py`, `gpu.py`); `render` above stays the reference."""
+	from . import woodgpu
+	return woodgpu.render_gpu(canvas, build=build, bundle=bundle, thick=thick, bend=bend, bark=bark, knots=knots, twigs=twigs, buds=buds, tint=tint, warm=warm, cut=cut)
