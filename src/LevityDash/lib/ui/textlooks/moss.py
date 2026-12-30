@@ -572,3 +572,9 @@ def _mushrooms(canvas, picture, d, lean_y, px, seen, glow, daylight, night):
 		inner = green * (power * (0.08 + 0.55 * smoothstep(0.1, 1.0, dome) + 0.25 * smoothstep(-0.3, 0.15, v)))[..., None]
 		_paint(picture, where, (flesh + inner) * lines[..., None], upper)
 	return picture
+
+
+def render_gpu(canvas, wet=0.7, fuzz=0.5, spores=0.6, glow=0.0) -> np.ndarray:
+	"""The same picture drawn in WGSL on the GPU (`mossgpu.py`, `gpu.py`); `render` above stays the reference."""
+	from . import mossgpu
+	return mossgpu.render_gpu(canvas, wet=wet, fuzz=fuzz, spores=spores, glow=glow)

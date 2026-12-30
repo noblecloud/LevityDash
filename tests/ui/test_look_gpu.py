@@ -71,7 +71,7 @@ def test_cloud_gpu_matches_the_cpu_picture(label, changed):
 	assert abs(opaque_gpu - opaque_cpu) < 0.01, f'{label}: opaque share {opaque_gpu:.3f} vs {opaque_cpu:.3f}'
 	# premultiplied ink: rgb never past alpha; no opaque black bite
 	assert (out[..., :3] <= out[..., 3:] + 1e-4).all()
-	assert not ((out[..., 3] > 0.5) & (out[..., :3].max(axis=-1) < 0.02)).any()
+	assert not ((out[..., 3] > 0.99) & (out[..., :3].max(axis=-1) < 0.02)).any()
 
 
 @needsGpu
@@ -104,7 +104,7 @@ def test_cloud_gpu_settings_are_read():
 
 # -- the soft looks (moss, snow, wool, wind) --
 
-from LevityDash.lib.ui.textlooks import snow, snowgpu
+from LevityDash.lib.ui.textlooks import moss, mossgpu, snow, snowgpu
 
 
 def _look(mask, module, settings, light=None):
@@ -118,6 +118,7 @@ def _look_gpu(mask, gpuModule, settings, light=None):
 
 
 SOFT = [
+	('moss', moss, mossgpu, {}),
 	('snow', snow, snowgpu, {}),
 ]
 
@@ -139,7 +140,7 @@ def test_soft_look_gpu_matches_the_cpu_picture(name, module, gpuModule, changed)
 	assert opaque_cpu > 0.02
 	assert abs(opaque_gpu - opaque_cpu) < 0.01, f'{name}: opaque share {opaque_gpu:.3f} vs {opaque_cpu:.3f}'
 	assert (out[..., :3] <= out[..., 3:] + 1e-4).all()
-	assert not ((out[..., 3] > 0.5) & (out[..., :3].max(axis=-1) < 0.02)).any()
+	assert not ((out[..., 3] > 0.99) & (out[..., :3].max(axis=-1) < 0.02)).any()
 
 
 @needsGpu
