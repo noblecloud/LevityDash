@@ -65,7 +65,9 @@ costs over a second.
    its hit rate per board. Items that only move (`ItemIgnoresTransformChanges`, translated cards) should not
    re-record at all.
 3. **Only then compare fps under a gesture**, not an idle board: a band step or a drag, both tiers, same board,
-   `paint_ms` against `record_ms`.
+   `paint_ms` against `record_ms`. (Done 2026-12-30, live window A/B with a synthetic pointer hover sweep, plus
+   steady; see `log.md` 20:46 entry. Canvas now matches fps/latency but still loses QPainter on per-frame
+   record/paint and uses ~2x GUI/process CPU; Qt canvas/RHI present overhead is the main remaining gap.)
 4. Keep 6.11.1 out of the canvas story: it errors (`addPath`) and its two failing tests say the tier is 6.12+.
 
 ## Verification
