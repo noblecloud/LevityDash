@@ -106,7 +106,9 @@ A look draws the letters as something else. It is one still picture made from th
   text-effect: {style: cloud, puff: 0.4, light: sun}
 ```
 
-`text-effect: cloud` takes every default. Besides `style` and `light` (as for the other styles), a look takes only its own settings, which are listed below (`SETTINGS` in `src/LevityDash/lib/ui/textlooks/<name>.py`); `depth`, `color`, `strength` and the rest of the keys above do not apply unless a look lists one of the same name. A look whose module sets `ORBIT` (`cloud`) also takes the colon's `orbit`, `orbit-top`, `orbit-bottom` and `orbit-radius` keys; one that sets `ICON` (`cloud`) takes `icon` too. Settings are fixed values and cannot be bound to data. A `shadow` stacked with a look (`[shadow, cloud]`) is the shadow of the plain letters.
+`text-effect: cloud` takes every default. Besides `style` and `light` (as for the other styles), a look takes only its own settings, which are listed below (`SETTINGS` in `src/LevityDash/lib/ui/textlooks/<name>.py`); `depth`, `color`, `strength` and the rest of the keys above do not apply unless a look lists one of the same name. A look whose module sets `ORBIT` (`cloud`) also takes the colon's `orbit`, `orbit-top`, `orbit-bottom` and `orbit-radius` keys; one that sets `ICON` (`cloud`) takes `icon` too; one that sets `CAST` (`cloud`) takes the cast shadow's `cast`, `cast-softness`, `cast-color` and `cast-strength` keys. Settings are fixed values and cannot be bound to data. A `shadow` stacked with a look (`[shadow, cloud]`) is the shadow of the plain letters.
+
+A look's cast shadow is built from the look's own picture: its alpha is blurred by `cast-softness` of the text height, moved straight down by `cast`, tinted `cast-color` (black when unset) and laid behind the picture at `cast-strength`. The picture box is padded for the blur and offset, so the shadow is never clipped; `cast` 0 is none. It is applied after the CPU or GPU render, so both get the same shadow, and the cache key carries the four settings. For a cloud clock over a pale sky, `{style: cloud, cast: 0.10, cast-softness: 0.14, cast-color: '#263b57', cast-strength: 0.55}` reads cleanly without looking dirty.
 
 Pictures are made off the screen's thread: the plain letters show until the first one is ready, and after a value changes the old picture stays up until the new one is. A look does not change the size the text is fitted at, so it may spill a little past its box.
 
@@ -126,6 +128,10 @@ Pictures are made off the screen's thread: the plain letters show until the firs
 | `orbit-top`, `orbit-bottom` | 15, 60 | 0, or 2 to 300 | Seconds for the top and the bottom bulge to go round its dot; 0 leaves that dot alone |
 | `orbit-radius` | unset | 0 to 6 | How far the bulge's centre is from its dot's, in dot radii; unset sits it just over the dot's edge, 1 is on the edge |
 | `icon` | unset | `true`, a key, a kind, or a mapping | The weather icon joined to the first digit, drawn as part of the cloud; the sun's rays are swelled to meet its disc so a solid look does not draw them as loose puffs (see `icon` above) |
+| `cast` | 0.0 | 0 to 0.5 | How far the look's own cast shadow is moved straight down, a share of the text height; 0 is none. Built from the picture's alpha, blurred by `cast-softness`, tinted `cast-color` and laid behind the picture at `cast-strength` |
+| `cast-softness` | 0.08 | 0 to 0.5 | The cast shadow's blur, a share of the text height |
+| `cast-color` | black | | The cast shadow's colour, a colour or theme token; black when unset |
+| `cast-strength` | 1.0 | 0 to 3 | How dark the cast shadow is (0 none, 1 full) |
 
 **`water`**
 

@@ -187,11 +187,19 @@ def _job(layer) -> Optional[SimpleNamespace]:
 	if rect.isEmpty() or px <= 0:
 		return None
 	look = textlooks.load(effect.style)
+	cast = (effect.cast, effect.castSoftness, effect.castColor, effect.castStrength) if effect.cast > 0 and getattr(look, 'CAST', False) else None
 	device = 1.0
 	if (scene := item.scene()) is not None and scene.views():
 		t = item.deviceTransform(scene.views()[0].viewportTransform())
 		device = (math.hypot(t.m11(), t.m12()) or 1.0) * _screenRatio(scene)
 	left, top, right, bottom = (r * px for r in look.REACH)
+	if cast is not None:
+		# room for the shadow's blur (a gaussian cut at 3 sigma) and its downward offset
+		blur = (3.0 * cast[1] + 0.02) * px
+		left += blur
+		right += blur
+		top += blur
+		bottom += blur + cast[0] * px
 	box = rect.adjusted(-left, -top, right, bottom)
 	scale = device
 	for _ in range(2):   # the margin is in device pixels, so it depends on the scale the budget gives
@@ -201,11 +209,11 @@ def _job(layer) -> Optional[SimpleNamespace]:
 	w, h = max(2, int(padded.width() * scale)), max(2, int(padded.height() * scale))
 	padded = QRectF(padded.left(), padded.top(), w / scale, h / scale)
 	light, ink = layer._lookAsked[0], layer._ink()
-	key = (effect.style, effect.look, _shape(path, scale * 2), w, h, round(px * scale * 2), ink.rgba(), light, SEED)
+	key = (effect.style, effect.look, cast, _shape(path, scale * 2), w, h, round(px * scale * 2), ink.rgba(), light, SEED)
 	orbit = _orbitFor(effect, plain, px, look)
 	return SimpleNamespace(layer=weakref.ref(layer), id=id(layer), generation=layer._lookGeneration, key=key, look=look, name=effect.style,
 	                       settings=dict(effect.look), path=QPainterPath(path), box=padded, scale=scale, w=w, h=h, px=px * scale,
-	                       ink=ink.getRgbF(), inkKey=ink.rgba(), light=light, outline=layer._lookOutline, orbit=orbit)
+	                       ink=ink.getRgbF(), inkKey=ink.rgba(), light=light, outline=layer._lookOutline, orbit=orbit, cast=cast)
 
 
 def _orbitFor(effect, path: QPainterPath, px: float, look):
@@ -287,6 +295,22 @@ def _keep(key: tuple, picture) -> None:
 			_cacheSize -= (old[0] if isinstance(old, tuple) else old).sizeInBytes()
 
 
+def _castColour(value) -> QColor:
+	"""The cast shadow's colour: black when unset, a theme token or a colour when given."""
+	if value is None:
+		return QColor(0, 0, 0)
+	from LevityDash.lib.ui import Color
+	return QColor(Color(value).QColor)
+
+
+def _castLook(out, cast, px: float):
+	"""A look's cast shadow laid behind its premultiplied RGBA picture: its own alpha blurred by `cast-softness`, moved
+	down by `cast`, tinted `cast-color` and scaled by `cast-strength`; sizes are shares of the text height `px`."""
+	depth, softness, color, strength = cast
+	c = _castColour(color)
+	return textlooks.castShadow(out, depth, softness, (c.redF(), c.greenF(), c.blueF()), strength, px)
+
+
 def _render(job):
 	import numpy as np
 	image = QImage(job.w, job.h, QImage.Format.Format_Alpha8)
@@ -317,6 +341,8 @@ def _render(job):
 		out, extras = out
 	if out.shape != (job.h, job.w, 4):
 		raise ValueError(f'{job.name} drew {out.shape} for a {(job.h, job.w, 4)} canvas')
+	if job.cast is not None:
+		out = _castLook(np.nan_to_num(out), job.cast, job.px)
 	data = (np.clip(np.nan_to_num(out) * job.ink[3], 0, 1) * 255 + 0.5).astype(np.uint8)
 	picture = QImage(data.tobytes(), job.w, job.h, job.w * 4, QImage.Format.Format_RGBA8888_Premultiplied).copy()
 	return (picture, extras) if extras is not None else picture

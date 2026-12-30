@@ -340,3 +340,25 @@ def test_a_ported_looks_settings_are_read(name, look, gpu_module, changed):
 	settings = {key: setting[0] for key, setting in look.SETTINGS.items()}
 	base, changed_out = _both(look, gpu_module, mask, settings)[1], _both(look, gpu_module, mask, {**settings, **changed})[1]
 	assert not np.array_equal(base, changed_out)
+
+
+@needsGpu
+def test_a_cast_shadow_lays_behind_the_gpu_cloud():
+	"""The cast is built from the rendered picture's alpha, so it works over the GPU picture too and stays in the box."""
+	mask = _mask()
+	settings = {**SETTINGS}
+	out = _gpu(mask, settings)
+	cast = textlooks.castShadow(out, 0.10, 0.14, (0.15, 0.23, 0.34), 0.55, 120.0)
+	truth = textlooks.castShadow(_cpu(mask, settings), 0.10, 0.14, (0.15, 0.23, 0.34), 0.55, 120.0)
+	assert cast.shape == truth.shape == out.shape == (*mask.shape, 4)
+	assert cast.dtype == np.float32 and np.isfinite(cast).all()
+	assert cast.min() >= -1e-4 and cast.max() <= 1.0 + 1e-4
+	assert not np.array_equal(cast, out)
+	assert cast[..., 3].sum() > out[..., 3].sum()
+	# the same shadow as over the CPU picture: only the look's small float differences
+	diff = np.abs(cast - truth)
+	assert diff.mean() < 0.01, f'mean abs diff {diff.mean():.4f}'
+	assert diff.max() < 0.45, f'max abs diff {diff.max():.3f}'
+	# nothing reaches the picture's edge: the shadow sits inside the padded box
+	for edge in (cast[0, :, 3], cast[-1, :, 3], cast[:, 0, 3], cast[:, -1, 3]):
+		assert edge.max() < 0.02

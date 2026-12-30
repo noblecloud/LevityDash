@@ -45,9 +45,13 @@ stays on the ground and fades a little as the blob rises); ``strength`` (0 to 3,
 how visible, default 1; past 1 it overdrives the lit and dark edges). Sizes are always shares of the text's height, never pixels.
 
 **Looks** (``cloud``, ``water``, ``neon``, ``moss``, ``snow``, ``wind``, ``wool``, ``mercury``, ``wood``, ``fireflies``; ``lib/ui/textlooks``) replace the letters with a
-picture of them made of something. They take ``style``, ``light`` and their own module's ``SETTINGS``, nothing else::
+picture of them made of something. They take ``style``, ``light`` and their own module's ``SETTINGS``, nothing else, except the colon's
+``orbit`` keys and ``icon`` when the module sets ``ORBIT`` or ``ICON``, and the cast shadow's ``cast``, ``cast-softness``,
+``cast-color`` and ``cast-strength`` keys when it sets ``CAST`` (``cloud``):::
 
-	text-effect: {style: cloud, puff: 0.4, light: sun}
+	text-effect: {style: cloud, puff: 0.4, light: sun, cast: 0.09, cast-softness: 0.11, cast-strength: 0.6}
+
+A look's cast shadow is the look's own picture blurred, moved down by ``cast`` and tinted ``cast-color``, laid behind it.
 
 ``fireflies`` is an **overlay** (``overlay = True`` in its module, ``TextEffect.isOverlay``): it stacks over the letters and any other
 effect and never hides them, and in a list it is moved last. ``fairy`` (and ``firefly``) name its variants, so
@@ -175,10 +179,10 @@ class TextEffect:
 	thermal: Any = None       # goo, opt-in: a `lib/ui/thermal.ThermalSetting` (a temperature and its look); None leaves the goo exactly as it is
 	tone: Any = None          # goo: the shaded side's colour; None derives it from the ink (a darker, softer version)
 	shade: Optional[float] = None  # goo: how strongly the surface is shaded, 0-3; None is 1 (set either `tone` or `shade` and the goo is lit as a dome)
-	cast: float = 0.0         # goo: the cast shadow's depth, a share of the height; 0 is none
-	castSoftness: float = 0.08  # goo, written `cast-softness`: the cast shadow's blur, a share of the height
-	castColor: Any = None     # goo, written `cast-color`: the cast shadow's colour; black when unset
-	castStrength: float = 1.0  # goo, written `cast-strength`: how dark the cast shadow is, 0-3
+	cast: float = 0.0         # goo or a `CAST` look: the cast shadow's depth, a share of the height; 0 is none
+	castSoftness: float = 0.08  # goo or a `CAST` look, written `cast-softness`: the cast shadow's blur, a share of the height
+	castColor: Any = None     # goo or a `CAST` look, written `cast-color`: the cast shadow's colour; black when unset
+	castStrength: float = 1.0  # goo or a `CAST` look, written `cast-strength`: how dark the cast shadow is, 0-3
 	icon: Optional[GooIcon] = None  # goo: the weather as part of the liquid, left of the text; None is none
 	look: tuple = ()          # looks only: what the dashboard set of the look's own `SETTINGS`, as sorted (name, value) pairs
 
@@ -258,7 +262,9 @@ class TextEffect:
 				out['light'] = self.light
 			out.update(self.look)
 			for key, attr, default in (('orbit', 'orbit', 0.0), ('orbit-top', 'orbitTop', 15.0),
-			                           ('orbit-bottom', 'orbitBottom', 60.0), ('orbit-radius', 'orbitRadius', None)):
+			                           ('orbit-bottom', 'orbitBottom', 60.0), ('orbit-radius', 'orbitRadius', None),
+			                           ('cast', 'cast', 0.0), ('cast-softness', 'castSoftness', 0.08),
+			                           ('cast-color', 'castColor', None), ('cast-strength', 'castStrength', 1.0)):
 				if getattr(self, attr) != default:
 					out[key] = getattr(self, attr)
 			if self.icon is not None:
@@ -336,6 +342,8 @@ def _share(value: Any, name: str, top: float = 1.0) -> float:
 
 #: The keys a look with a colon orbit takes, as the goo does (`ORBIT` in the look's module).
 ORBIT_KEYS = ('orbit', 'orbit-top', 'orbit-bottom', 'orbit-radius')
+#: The keys of a cast shadow, on a goo or on a look whose module sets `CAST`.
+CAST_KEYS = ('cast', 'cast-softness', 'cast-color', 'cast-strength')
 
 
 def _lookOf(name: str) -> tuple:
@@ -379,11 +387,21 @@ def _parseOrbit(value: dict, fields: dict) -> None:
 		fields['orbitRadius'] = _share(value['orbit-radius'], 'orbit-radius', 6.0)
 
 
+def _parseCast(value: dict, fields: dict) -> None:
+	"""Read a cast shadow's keys into `fields`: the same rules for a goo and a look."""
+	for key, attr, top in (('cast', 'cast', 0.5), ('cast-softness', 'castSoftness', 0.5), ('cast-strength', 'castStrength', 3.0)):
+		if key in value:
+			fields[attr] = _share(value[key], key, top)
+	if value.get('cast-color') is not None:
+		fields['castColor'] = value['cast-color']
+
+
 def _parseLook(style: str, module, value: Any) -> TextEffect:
 	settings = module.SETTINGS
 	orbits = bool(getattr(module, 'ORBIT', False))
 	name, preset = _lookOf(style)
 	icons = bool(getattr(module, 'ICON', False))
+	casts = bool(getattr(module, 'CAST', False))
 	fields: dict = {}
 	if isinstance(value, str):
 		if len(value.split()) > 1:
@@ -395,6 +413,8 @@ def _parseLook(style: str, module, value: Any) -> TextEffect:
 		allowed += list(ORBIT_KEYS)
 	if icons:
 		allowed += ['icon']
+	if casts:
+		allowed += list(CAST_KEYS)
 	if unknown := set(value) - set(allowed):
 		raise ValueError(f'text-effect {style} takes {", ".join(allowed)}, not {", ".join(sorted(map(str, unknown)))}')
 	if value.get('light') is not None:
@@ -404,6 +424,8 @@ def _parseLook(style: str, module, value: Any) -> TextEffect:
 	chosen = []
 	for key in sorted(set(value) - {'style', 'light', 'icon'}):
 		if orbits and key in ORBIT_KEYS:
+			continue
+		if casts and key in CAST_KEYS:
 			continue
 		default, low, high = settings[key][:3]
 		given = value[key]
@@ -419,6 +441,8 @@ def _parseLook(style: str, module, value: Any) -> TextEffect:
 		chosen.append((key, given))
 	if orbits:
 		_parseOrbit(value, fields)
+	if casts:
+		_parseCast(value, fields)
 	if icons and (icon := _parseIcon(value.get('icon'))) is not None:
 		fields['icon'] = icon
 	named = {**preset, **dict(chosen)}
@@ -514,12 +538,13 @@ def parse(value: Any) -> Optional[TextEffect]:
 			if style != 'goo':
 				raise ValueError('text-effect icon belongs to the goo style')
 			fields['icon'] = icon
-		for key, attr, top in (('shade', 'shade', 3.0), ('cast', 'cast', 0.5), ('cast-softness', 'castSoftness', 0.5), ('cast-strength', 'castStrength', 3.0)):
+		for key, attr, top in (('shade', 'shade', 3.0),):
 			if key in value:
 				fields[attr] = _share(value[key], key, top)
 		for key, attr in (('tone', 'tone'), ('cast-color', 'castColor')):
 			if value.get(key) is not None:
 				fields[attr] = value[key]
+		_parseCast(value, fields)
 		if value.get('core') is not None:
 			fields['core'] = value['core']
 		if 'float-period' in value:

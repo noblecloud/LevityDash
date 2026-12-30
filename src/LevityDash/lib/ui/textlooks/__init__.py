@@ -22,7 +22,7 @@ LOOKS = ('cloud', 'water', 'neon', 'moss', 'snow', 'wind', 'wool', 'mercury', 'w
 #: Other names a dashboard may write that are one variant of a look: name -> (look, the settings the name alone sets).
 ALIASES = {'firefly': ('fireflies', {'style': 'firefly'}), 'fairy': ('fireflies', {'style': 'fairy'})}
 
-__all__ = ['ALIASES', 'Canvas', 'LOOKS', 'Lit', 'load', 'noise', 'over', 'smoothstep']
+__all__ = ['ALIASES', 'Canvas', 'LOOKS', 'Lit', 'castShadow', 'load', 'noise', 'over', 'smoothstep']
 
 
 @dataclass(frozen=True)
@@ -97,6 +97,29 @@ def smoothstep(low: float, high: float, x):
 def over(top: np.ndarray, under: np.ndarray) -> np.ndarray:
 	"""Premultiplied `top` laid over premultiplied `under`."""
 	return top + under * (1 - top[..., 3:])
+
+
+def castShadow(out: np.ndarray, depth: float, softness: float, color, strength: float, px: float) -> np.ndarray:
+	"""A look's cast shadow laid behind its premultiplied RGBA `out`: its own alpha blurred by `softness`, moved down
+	by `depth`, tinted `color` (sRGB 0-1) and scaled by `strength`. Sizes are shares of the text height `px`."""
+	alpha = np.clip(out[..., 3], 0.0, 1.0).astype(np.float32)
+	sigma = softness * px
+	if sigma > 0.3:
+		alpha = nd.gaussian_filter(alpha, sigma, mode='constant', cval=0.0, truncate=3.0)
+	down = int(round(depth * px))
+	if down > 0:
+		if down >= alpha.shape[0]:
+			return out
+		moved = np.zeros_like(alpha)
+		moved[down:] = alpha[:-down]
+		alpha = moved
+	alpha = np.clip(alpha * strength, 0.0, 1.0)
+	if not alpha.any():
+		return out
+	shadow = np.empty_like(out)
+	shadow[..., :3] = np.asarray(color, np.float32) * alpha[..., None]
+	shadow[..., 3] = alpha
+	return over(out, shadow)
 
 
 def load(name: str):

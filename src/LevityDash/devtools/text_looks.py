@@ -84,10 +84,20 @@ def _overlay(out, extras, mask, ink):
 	return canvas
 
 
-def draw(name: str, path: QPainterPath, height: float, light, ink: str, settings: dict, seed=1) -> tuple:
+CAST_KEYS = ('cast', 'cast-softness', 'cast-color', 'cast-strength')
+
+
+def draw(name: str, path: QPainterPath, height: float, light, ink: str, settings: dict, seed=1, cast: dict = None) -> tuple:
 	"""The look as a QImage, where its corner is relative to the text's box, and the milliseconds it took."""
 	look = looks.load(name)
-	left, top, right, bottom = (round(r * height) + 2 for r in look.REACH)
+	left, top, right, bottom = (r * height for r in look.REACH)
+	if cast and cast.get('cast', 0) > 0 and getattr(look, 'CAST', False):
+		blur = (3.0 * cast.get('cast-softness', 0.08) + 0.02) * height
+		left += blur
+		right += blur
+		top += blur
+		bottom += blur + cast['cast'] * height
+	left, top, right, bottom = (round(v) + 2 for v in (left, top, right, bottom))
 	box = path.boundingRect()
 	w, h = int(box.width()) + left + right + 1, int(box.height()) + top + bottom + 1
 	image = QImage(w, h, QImage.Format.Format_Alpha8)
@@ -109,6 +119,12 @@ def draw(name: str, path: QPainterPath, height: float, light, ink: str, settings
 	assert np.isfinite(out).all()
 	if extras is not None:
 		out = _overlay(out, extras, mask, colour.getRgbF()[:3])
+	if cast and cast.get('cast', 0) > 0 and getattr(look, 'CAST', False):
+		shadow = QColor(cast.get('cast-color') or '#000000')
+		if not shadow.isValid():
+			raise SystemExit(f'cast-color is not a colour: {cast.get("cast-color")!r}')
+		out = looks.castShadow(np.nan_to_num(out), cast['cast'], cast.get('cast-softness', 0.08), shadow.getRgbF()[:3],
+		                       cast.get('cast-strength', 1.0), float(height))
 	data = (np.clip(out, 0, 1) * 255 + 0.5).astype(np.uint8)
 	edge = max(data[0, :, 3].max(), data[-1, :, 3].max(), data[:, 0, 3].max(), data[:, -1, 3].max())
 	if edge > 3:
@@ -193,7 +209,9 @@ def main():
 				painter.fillPath(path, QColor(args.ink))
 				painter.restore()
 				continue
-			picture, corner, took = draw(args.look, path, height, LIGHTS[light], args.ink, chosen)
+			cast = {k: chosen[k] for k in CAST_KEYS if k in chosen}
+			picture, corner, took = draw(args.look, path, height, LIGHTS[light], args.ink,
+			                              {k: v for k, v in chosen.items() if k not in CAST_KEYS}, cast=cast or None)
 			painter.drawImage((at + corner).toPoint(), picture)
 			print(f'{label or light:10s} {height:4d} px  {picture.width()}x{picture.height()}  {took:6.0f} ms')
 		if label:

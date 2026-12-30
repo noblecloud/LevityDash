@@ -22,7 +22,7 @@ from scipy import ndimage as nd
 from . import noise as smooth_noise
 from . import over, smoothstep
 
-__all__ = ['ICON', 'ORBIT', 'REACH', 'SETTINGS', 'render', 'render_gpu']
+__all__ = ['CAST', 'ICON', 'ORBIT', 'REACH', 'SETTINGS', 'render', 'render_gpu']
 
 REACH = (0.20, 0.20, 0.20, 0.20)
 
@@ -31,6 +31,9 @@ ORBIT = True
 
 #: A clock may carry the weather icon joined to its first digit (`icon`, gooicon.py), rendered as part of the cloud.
 ICON = True
+
+#: The cloud may throw a soft cast shadow of its own picture (`cast`, `cast-softness`, `cast-color`, `cast-strength`).
+CAST = True
 
 SETTINGS = {
 	'puff': (0.7, 0.0, 1.5, 'how far the billows swell past the letters (above 1: very puffy)'),

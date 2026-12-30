@@ -508,3 +508,37 @@ def test_readable_label_follows_the_sky_behind_it(dashboard, sandbox, monkeypatc
 def test_readable_without_a_sky_draws_no_halo(dashboard, sandbox):
 	label = labelIn(sandbox, '72°', **{'text-effect': 'readable'})
 	assert list(effectChildren(label.textBox)) == []
+
+
+# -- cast shadow on looks (and still on the goo) --
+
+@pytest.mark.parametrize('written', [
+	{'style': 'cloud', 'cast': 0.1},
+	{'style': 'cloud', 'puff': 0.4, 'cast': 0.09, 'cast-softness': 0.14, 'cast-color': '#263b57', 'cast-strength': 0.55},
+	{'style': 'cloud', 'cast': 0, 'cast-color': '#000'},
+])
+def test_parse_cast_on_a_look(written):
+	effect = text_effect.parse(written)
+	assert effect.isLook
+	assert all(key not in dict(effect.look) for key in text_effect.CAST_KEYS)
+	assert text_effect.parse(effect.encode()) == effect
+	assert hash(text_effect.parse(effect.encode())) == hash(effect)
+
+
+def test_parse_cast_on_a_goo_still_works():
+	effect = text_effect.parse({'style': 'goo', 'cast': 0.2, 'cast-softness': 0.09, 'cast-color': '#0c1424', 'cast-strength': 0.8})
+	assert (effect.cast, effect.castSoftness, effect.castColor, effect.castStrength) == (0.2, 0.09, '#0c1424', 0.8)
+	assert text_effect.parse(effect.encode()) == effect
+
+
+@pytest.mark.parametrize('written, says', [
+	({'style': 'cloud', 'cast': 0.6}, 'cast must be between 0 and 0.5'),
+	({'style': 'cloud', 'cast': -0.1}, 'cast must be between 0 and 0.5'),
+	({'style': 'cloud', 'cast-softness': 0.6}, 'cast-softness must be between 0 and 0.5'),
+	({'style': 'cloud', 'cast-strength': 3.1}, 'cast-strength must be between 0 and 3'),
+	({'style': 'cloud', 'cast': 'deep'}, 'share of the text height'),
+	({'style': 'moss', 'cast': 0.1}, 'not cast'),
+])
+def test_parse_rejects_cast_out_of_range_or_without_cast(written, says):
+	with pytest.raises(ValueError, match=says):
+		text_effect.parse(written)

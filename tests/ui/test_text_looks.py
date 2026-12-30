@@ -112,6 +112,21 @@ def test_parse_rejects_icon_on_a_look_without_one(fake, monkeypatch):
 		text_effect.parse({'style': 'cloud', 'icon': True})
 
 
+def test_parse_cast_on_a_look(fake, monkeypatch):
+	monkeypatch.setattr(fake, 'CAST', True, raising=False)
+	effect = text_effect.parse({'style': 'cloud', 'puff': 0.4, 'cast': 0.1, 'cast-softness': 0.14,
+	                             'cast-color': '#263b57', 'cast-strength': 0.55})
+	assert (effect.cast, effect.castSoftness, effect.castColor, effect.castStrength) == (0.1, 0.14, '#263b57', 0.55)
+	assert effect.look == (('puff', 0.4),)
+	assert text_effect.parse(effect.encode()) == effect
+	assert text_effect.parse('cloud').cast == 0 and text_effect.parse('cloud').encode() == 'cloud'
+
+
+def test_parse_rejects_cast_on_a_look_without_one(fake):
+	with pytest.raises(ValueError, match='not cast'):
+		text_effect.parse({'style': 'cloud', 'cast': 0.1})
+
+
 def test_the_cloud_look_takes_the_icon():
 	assert getattr(textlooks.load('cloud'), 'ICON', False)
 	effect = text_effect.parse({'style': 'cloud', 'icon': 'rain'})
@@ -550,3 +565,52 @@ def test_the_batched_rng_draws_the_same_stream():
 		assert batched.raw() == plain.random()
 	batched.finish()
 	assert plain.random() == batched.rng.random()
+
+
+# -- a look's cast shadow --
+
+def test_a_look_cast_shadow_is_drawn_behind_the_picture(looks):
+	"""`cast` blurs the look's own alpha, moves it down, tints it and lays it behind the picture; the box is padded
+	for it and the cache key carries the settings."""
+	import types
+	from PySide6.QtGui import QImage
+	looks.fake.CAST = True
+	text = labelIn(looks, '12:34', **{'text-effect': {'style': 'cloud', 'cast': 0.12, 'cast-softness': 0.10,
+	                                                    'cast-color': '#101820', 'cast-strength': 0.8,
+	                                                    'orbit': 0.5, 'orbit-radius': 0.9}})
+	land(looks)
+	layer = text._effectLayers[0]
+	job = looks.module._job(layer)
+	assert job.cast == (0.12, 0.10, '#101820', 0.8) and (0.12, 0.10, '#101820', 0.8) in job.key
+	assert job.orbit is not None
+	cast_img = looks.module._render(job)
+	plain_job = types.SimpleNamespace(**{**vars(job), 'cast': None})
+	plain_img = looks.module._render(plain_job)
+	# the cache key carries the cast settings: the same look without it is a new picture
+	text.setTextEffect(text_effect.parse({'style': 'cloud', 'orbit': 0.5, 'orbit-radius': 0.9}))
+	Text.updateTransform.__wrapped__(text, updatePath=True, reason='test')
+	land(looks)
+	no_cast = looks.module._job(text._effectLayers[0])
+	assert no_cast.cast is None and no_cast.key != job.key
+
+	def pixels(image):
+		image = image.convertToFormat(QImage.Format.Format_RGBA8888_Premultiplied)
+		data = np.frombuffer(image.constBits(), np.uint8).reshape(image.height(), image.bytesPerLine())[:, :image.width() * 4]
+		return data.reshape(image.height(), image.width(), 4).astype(np.float32) / 255
+
+	cast, plain = pixels(cast_img), pixels(plain_img)
+	assert cast.shape == plain.shape == (job.h, job.w, 4)
+	assert not np.array_equal(cast, plain)
+	# the shadow only adds coverage (it is behind the picture); it spreads below the plain alpha
+	assert cast[..., 3].sum() > plain[..., 3].sum()
+	plain_bottom = np.nonzero(plain[..., 3].max(axis=1) > 0.05)[0][-1]
+	assert np.nonzero(cast[..., 3].max(axis=1) > 0.05)[0][-1] > plain_bottom
+	# tinted dark in premultiplied ink: the shadow's own pixels are darker than their alpha
+	shadow_only = (cast[..., 3] > 0.05) & (plain[..., 3] < 0.02)
+	assert shadow_only.any()
+	assert cast[shadow_only][:, :3].max(axis=1).mean() < 0.45 * cast[shadow_only][:, 3].mean()
+	# padded enough that the shadow is not clipped at the picture's edge
+	for edge in (cast[0, :, 3], cast[-1, :, 3], cast[:, 0, 3], cast[:, -1, 3]):
+		assert edge.max() < 0.02
+	assert layer.__dict__.get('_lookOrbit') is not None
+	text.setTextEffect(None)
