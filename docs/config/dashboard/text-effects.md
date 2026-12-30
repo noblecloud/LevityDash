@@ -410,7 +410,7 @@ It draws a real label on a gradient ground (the dusky `milk-clock` ground by def
 
 It needs the optional `wgpu` package (`poetry run pip install "wgpu==0.25.0"`). Without it the label simply keeps its own look. The pictures are drawn on a worker thread, 12 a second for lava and 20 while a drop falls (`LEVITY_LAVA_FPS=8,16` changes both, `LEVITY_LAVA_ICE=0` turns the effect off). Ice is still: it is drawn again only when the sky behind it changes. A new number takes a second or two to prepare the first time, and the old one stays up until then. Only whole degrees are drawn this way, and only digits at least 34 px tall.
 
-The `cloud` and `wood` text looks are drawn on the GPU with the same optional `wgpu` package (`poetry run pip install "wgpu==0.25.0"`). They make the same picture faster; without `wgpu`, or with no usable graphics adapter, the CPU draws them as before and the look itself does not change. The other looks follow on the same GPU code.
+The `cloud`, `wood`, `snow`, `moss`, `wool` and `wind` text looks are drawn on the GPU with the same optional `wgpu` package (`poetry run pip install "wgpu==0.25.0"`). They make the same picture faster; without `wgpu`, or with no usable graphics adapter, the CPU draws them as before and the look itself does not change. The CPU still prepares each look's shape and seeded geometry (outlines, height fields, shoots, stitches, the thread lines); the per-pixel lighting, shadows, diffusion blurs and colour run in WGSL on the same float textures, and the result matches the CPU look. The remaining looks follow on the same GPU code.
 
 ## On shapes: `effect`
 
