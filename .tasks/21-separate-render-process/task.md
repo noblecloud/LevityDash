@@ -1,17 +1,31 @@
 ---
-status: TODO
+status: IN_PROGRESS
 priority: normal
 depends_on: []
 finishes_after: [20-canvas-tier-speed]
 assignee: null
-claimed_by: null
-claimed_at: null
+claimed_by: noblecloud
+claimed_at: "2026-12-30T15:20:00Z"
 claimed_session: null
 created: "2026-12-08T13:30:00Z"
-updated: "2026-12-08T14:30:00Z"
+updated: "2026-12-30T15:20:00Z"
 ---
 
 # Take rendering off the GUI thread: separate render thread/process, and maybe a real graphics engine
+
+## 2026-12-30 note (Blask)
+The 12-08 sky-first direction is largely realised: the sky/clouds run off the GUI thread in the sky service
+(`canvas/skyservice.py` + `skyclient.py`), on lev the Rust wgpu `skyserve` process (`LEVITY_SKY_BACKEND=wgpu`,
+`[Sky] cloud-gpu = true`; `cloudgpu.py` is the in-process GL fallback); contrails and stars are part of that sky
+service's picture, glass faces remain a cheap blit/sampling of the handed-over frame in the GUI widget, and
+`skyproc.py` (`[Sky] sky-process`) is deprecated and off. The Quick board (`LEVITY_QUICK_BOARD=1`) gives the Qt
+Quick presentation layer; its tiles/faces/quickLayer pictures are still cut with QPainter `scene.render` /
+`renderSubtree`. Stage 0 (baseline + instrument + cost table) is done in this branch today — Orca numbers are in
+`.tasks/20-canvas-tier-speed/log.md` 12-30, lev sync-log numbers, the cost table and the recommendation are in the
+12-30 entry of `log.md` here. Neal 12-30 gave the go for the move off QPainter ("lets get started on moving
+everything off QPainter"), so the "do not start stage 3 until Neal has seen the stage 2 numbers" gate is lifted for
+that work; the recommendation supersedes the Canvas-tier and pictures-hybrid plans in favour of per-class GPU/Quick
+moves behind the Quick board, starting with the graph strip + progressive blur.
 
 Branch off `dev`: `spike/render-process`. Merge into `dev` yourself when a stage lands (no PRs). Everything is
 opt-in; the default QPainter tier and the default look never change. **Stages 0-2 are measurement and spikes.

@@ -1,20 +1,34 @@
 ---
-status: TODO
+status: IN_PROGRESS
 priority: high
 depends_on: []
 finishes_after: []
 assignee: null
-claimed_by: null
-claimed_at: null
+claimed_by: noblecloud
+claimed_at: "2026-12-30T15:20:00Z"
 claimed_session: null
 created: "2026-12-07T02:35:00Z"
-updated: "2026-12-07T02:35:00Z"
+updated: "2026-12-30T15:20:00Z"
 ---
 
 # Make the Canvas tier faster than QPainter, and prove it
 
 Canvas is the reason to be on Qt 6.12 (it left technical preview there). It is not faster yet, and until
 tonight there was no instrument that could say so.
+
+## 2026-12-30 note (Blask)
+Since 12-07 the world moved: **lev runs the Quick board** (`LEVITY_QUICK_BOARD=1`, `canvas/quickboard.py` — one Qt
+Quick window; its tiles and cards/faces are still cut from the QGraphicsScene with QPainter `scene.render` /
+`snapshot.renderSubtree`, and quickLayer items are `renderSubtree` pictures). The sky moved off the GUI thread to
+the sky service (`canvas/skyservice.py`; on lev the Rust wgpu `skyserve` process, `LEVITY_SKY_BACKEND=wgpu`, with
+`cloudgpu.py` as the GL fallback); the nine text looks are wgpu (`textlooks/gpu.py`), the clock orbit bulge and
+fireflies are Quick sprites, and the graph blur is `blurgpu` when `LEVITY_BLUR_GPU=1` (on lev). The Canvas tier
+(`LEVITY_RENDERER=canvas`, 6.12 venv) is still slower than QPainter on 12-07's numbers (4.1 ms paint vs 14.6 ms
+record + 1161 ms full repaint); re-measured on Orca 12-30: 3.2 ms QPainter vs 30.6 ms canvas record, full repaint
+10.9 vs 351-540 ms — see the 12-30 entry in `log.md`. Open steps 1-2 (Report counters in the log line, full-repaint
+profile) are done in this branch today; step 3 (gesture A/B) and the graph bake remain. **Open question:** does the
+canvas tier replace QPainter for the Quick board's tile captures, or only for the QPainter window? Today's record
+numbers say no to the former; the recommendation is in `.tasks/21-separate-render-process/log.md` 12-30.
 
 ## Measured 2026-12-07, Orca (M2 Pro), windowed, the display's own `home.levity` seeded
 
@@ -33,9 +47,13 @@ costs over a second.
 
 ## Do
 
-1. **Find what a full repaint spends its second on.** `LEVITY_CANVAS_LOG` now reports `full`, `area` and
-   `items` per second (commit 02084881). Record once with `LEVITY_GLASS_DEBUG=1` and `cProfile` around
-   `prePaint`; the suspects are the glass/effect rebuilds inside the walk and the sky's own frames.
+1. **Counters in the log.** (Done 2026-12-30: the line carries `paths_converted`, `path_cache_hits`, `convert_ms`,
+   `images_uploaded`, `effects_built/hits/ms/source_ms`, `effects_stale`, `lossy`/`lossy_top`, `missing`/`missing_top`,
+   `paths_drawn`, `text_drawn`; see `log.md`.) Find what a full repaint spends its second on. `LEVITY_CANVAS_LOG` now
+   reports `full`, `area` and `items` per second (commit 02084881). Record once with `LEVITY_GLASS_DEBUG=1` and
+   `cProfile` around `prePaint`; the suspects are the glass/effect rebuilds inside the walk and the sky's own frames.
+   (Done 2026-12-30: the 1161 ms class of full repaint is `effects.picture`/`_build` -> `progressiveblur.blend` on the
+   CPU, 262 of 373 ms profiled; the walk is ~35 ms, native paints 16 ms.)
 2. **Cut the per-frame record.** The path-conversion cache (`CanvasPainterShim.cache`) already exists; measure
    its hit rate per board. Items that only move (`ItemIgnoresTransformChanges`, translated cards) should not
    re-record at all.
