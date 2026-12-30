@@ -107,6 +107,100 @@ def test_cloud_gpu_settings_are_read():
 	assert not np.array_equal(base, wispy)
 
 
+# -- the cloud look's joined weather icon (`lookpicture.py`): part colours on both paths --
+
+
+ICON_KINDS = ['clear', 'partly', 'rain', 'snow', 'storm', 'clear-night', 'fog', 'cloud', 'partly-night']
+
+
+def _icon_job(kind, px=110.0):
+	"""A text outline with a joined `kind` icon in text coordinates, as `lookpicture._job` hands the worker."""
+	from types import SimpleNamespace
+	from PySide6.QtCore import QRectF
+	from PySide6.QtGui import QColor, QPainterPath
+	from LevityDash.lib.ui.frontends.PySide import gooicon, lookpicture
+	text = QPainterPath()
+	text.addRoundedRect(QRectF(0, 0, 0.6 * px, 0.85 * px), 0.18 * px, 0.18 * px)
+	made = gooicon.join(kind, QPainterPath(text), 0.64, 0.075, 0.1, None, fuse=0.06)   # LOOK_ICON_FUSE
+	pad = 0.2 * px
+	box = made.path.boundingRect().adjusted(-pad, -pad, pad, pad)
+	w, h = max(2, int(box.width())), max(2, int(box.height()))
+	box = QRectF(box.left(), box.top(), w, h)
+	ink = QColor('#f5ead8')
+	return SimpleNamespace(look=cloud, name='cloud', settings={}, path=made.path, plain=text, box=box, scale=1.0, w=w, h=h, px=px,
+	                       ink=ink.getRgbF(), light=(321.0, 37.0, (1.0, 0.95, 0.86), (0.59, 0.73, 1.0), 1.0, 0.0),
+	                       parts=[(QPainterPath(p), c) for p, c in made.parts], kind=kind)
+
+
+def _part_centres(job):
+	"""A pixel deep inside each part where no later (front) part covers it."""
+	from scipy import ndimage as nd
+	from LevityDash.lib.ui.frontends.PySide import lookpicture
+	masks = [lookpicture._raster(path, job) for path, _ in job.parts]
+	out = []
+	for i, mask in enumerate(masks):
+		exposed = mask > 0.9
+		for ahead in masks[i + 1:]:
+			exposed &= ahead < 0.1
+		deep = nd.distance_transform_edt(exposed)
+		assert deep.max() > 0.5, f'no uncovered pixel in part {i}'
+		out.append(np.unravel_index(np.argmax(deep), deep.shape))
+	return out
+
+
+@pytest.mark.parametrize('kind', ICON_KINDS)
+def test_cloud_look_icon_parts_take_their_own_colours(kind, monkeypatch):
+	"""With the renderer's own shading, every icon part's pixels get exactly that part's colour and the digits stay ink."""
+	from PySide6.QtGui import QColor
+	from LevityDash.lib.ui.frontends.PySide import lookpicture
+	monkeypatch.setattr(lookpicture, 'ICON_BLEND', 0.0001)   # no neighbour bleed: each part's own fill colour
+	job = _icon_job(kind)
+	out = np.zeros((job.h, job.w, 4), np.float32)
+	out[..., :3] = lookpicture._srgb(lookpicture._linear(np.asarray(job.ink[:3], np.float32)))
+	out[..., 3] = 1.0
+	tinted = lookpicture._tint(out, job)
+	assert np.allclose(tinted[..., 3], 1.0)
+	for (_, colour), (y, x) in zip(job.parts, _part_centres(job)):
+		want = np.asarray(QColor(colour).getRgbF()[:3], np.float32)
+		assert np.abs(tinted[y, x, :3] - want).max() < 0.03, f'{kind} {colour}: {tinted[y, x, :3]} vs {want}'
+	# a digit's centre far from the icon is untouched
+	from scipy import ndimage as nd
+	from LevityDash.lib.ui.frontends.PySide import lookpicture as lp
+	dist = nd.distance_transform_edt(~np.stack([lp._raster(p, job) > 0.5 for p, _ in job.parts]).any(axis=0))
+	inside = lp._raster(job.plain, job) > 0.9
+	y, x = np.unravel_index(np.argmax(np.where(inside, dist, 0)), dist.shape)
+	assert dist[y, x] > 0.2 * job.px
+	assert np.allclose(tinted[y, x], out[y, x], atol=2 / 255)
+
+
+def test_cloud_look_icon_is_coloured_on_the_cpu():
+	from LevityDash.lib.ui.frontends.PySide import lookpicture
+	job = _icon_job('rain')
+	canvas = textlooks.Canvas(lookpicture._raster(job.path, job), float(job.px), tuple(job.ink[:3]), lookpicture._lit(job.light), 1)
+	settings = {name: setting[0] for name, setting in cloud.SETTINGS.items()}
+	raw = cloud.render(canvas, **settings)
+	tinted = lookpicture._tint(raw.copy(), job)
+	assert tinted.shape == raw.shape and np.allclose(tinted[..., 3], raw[..., 3])
+	assert (tinted[..., :3] <= tinted[..., 3:] + 1e-4).all() and np.isfinite(tinted).all()
+	# each part's pixels changed away from the cream cloud (the rain is bluer; the cloud is cooler than the ink)
+	for (path, colour), (y, x) in zip(job.parts, _part_centres(job)):
+		assert np.abs(tinted[y, x, :3] - raw[y, x, :3]).max() > 0.02, f'{colour} was not coloured'
+
+
+@needsGpu
+def test_cloud_look_icon_is_coloured_on_the_gpu_and_matches_the_cpu():
+	from LevityDash.lib.ui.frontends.PySide import lookpicture
+	job = _icon_job('rain')
+	canvas = textlooks.Canvas(lookpicture._raster(job.path, job), float(job.px), tuple(job.ink[:3]), lookpicture._lit(job.light), 1)
+	settings = {name: setting[0] for name, setting in cloud.SETTINGS.items()}
+	raw_cpu, raw_gpu = cloud.render(canvas, **settings), cloudgpu.render_gpu(canvas, **settings)
+	cpu, gpu = lookpicture._tint(raw_cpu.copy(), job), lookpicture._tint(raw_gpu.copy(), job)
+	diff = np.abs(cpu - gpu)
+	assert diff.mean() < 0.01 and diff.max() < 0.45, f'mean {diff.mean():.4f} max {diff.max():.3f}'
+	for (path, colour), (y, x) in zip(job.parts, _part_centres(job)):
+		assert np.abs(gpu[y, x, :3] - raw_gpu[y, x, :3]).max() > 0.02, f'{colour} was not coloured on the GPU'
+
+
 # -- wood: sticks, twigs, knots, buds and the bed on the GPU (`woodgpu.py`) --
 
 WOOD_SETTINGS = {name: setting[0] for name, setting in wood.SETTINGS.items()}

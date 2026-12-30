@@ -182,6 +182,7 @@ def _job(layer) -> Optional[SimpleNamespace]:
 	item, effect = layer.item, layer.effect
 	plain = layer.silhouette(item.path(), icon=False)   # the letters alone: the icon joins the first digit, not the colon
 	path = layer.silhouette(item.path())
+	icon = layer._iconOf(path) if effect.icon is not None else None
 	rect = path.boundingRect()
 	px = _figureHeight(item, path)
 	if rect.isEmpty() or px <= 0:
@@ -201,11 +202,14 @@ def _job(layer) -> Optional[SimpleNamespace]:
 	w, h = max(2, int(padded.width() * scale)), max(2, int(padded.height() * scale))
 	padded = QRectF(padded.left(), padded.top(), w / scale, h / scale)
 	light, ink = layer._lookAsked[0], layer._ink()
-	key = (effect.style, effect.look, _shape(path, scale * 2), w, h, round(px * scale * 2), ink.rgba(), light, SEED)
+	kind = icon.kind if icon is not None else None
+	key = (effect.style, effect.look, _shape(path, scale * 2), w, h, round(px * scale * 2), ink.rgba(), light, SEED, kind)
 	orbit = _orbitFor(effect, plain, px, look)
+	parts = [(QPainterPath(p), colour) for p, colour in icon.parts] if icon is not None else None
 	return SimpleNamespace(layer=weakref.ref(layer), id=id(layer), generation=layer._lookGeneration, key=key, look=look, name=effect.style,
-	                       settings=dict(effect.look), path=QPainterPath(path), box=padded, scale=scale, w=w, h=h, px=px * scale,
-	                       ink=ink.getRgbF(), inkKey=ink.rgba(), light=light, outline=layer._lookOutline, orbit=orbit)
+	                       settings=dict(effect.look), path=QPainterPath(path), plain=QPainterPath(plain) if parts else None, box=padded, scale=scale,
+	                       w=w, h=h, px=px * scale, ink=ink.getRgbF(), inkKey=ink.rgba(), light=light, outline=layer._lookOutline,
+	                       orbit=orbit, parts=parts, kind=kind)
 
 
 def _orbitFor(effect, path: QPainterPath, px: float, look):
@@ -287,7 +291,8 @@ def _keep(key: tuple, picture) -> None:
 			_cacheSize -= (old[0] if isinstance(old, tuple) else old).sizeInBytes()
 
 
-def _render(job):
+def _raster(path: QPainterPath, job) -> 'np.ndarray':
+	"""`path`'s coverage in the job's picture pixels, 0-1."""
 	import numpy as np
 	image = QImage(job.w, job.h, QImage.Format.Format_Alpha8)
 	image.fill(0)
@@ -295,9 +300,88 @@ def _render(job):
 	painter.setRenderHint(QPainter.RenderHint.Antialiasing)
 	painter.scale(job.scale, job.scale)
 	painter.translate(-job.box.left(), -job.box.top())
-	painter.fillPath(job.path, QColor(255, 255, 255))
+	painter.setPen(Qt.PenStyle.NoPen)
+	painter.setBrush(QColor(255, 255, 255))
+	painter.drawPath(path)
 	painter.end()
-	mask = np.frombuffer(image.constBits(), np.uint8).reshape(job.h, image.bytesPerLine())[:, :job.w].astype(np.float32) / 255
+	return np.frombuffer(image.constBits(), np.uint8).reshape(job.h, image.bytesPerLine())[:, :job.w].astype(np.float32) / 255
+
+
+def _linear(c):
+	import numpy as np
+	c = np.asarray(c, np.float32)
+	return np.where(c <= 0.04045, c / 12.92, ((c + 0.055) / 1.055) ** 2.4)
+
+
+def _srgb(c):
+	import numpy as np
+	c = np.clip(c, 0, 1)
+	return np.where(c <= 0.0031308, c * 12.92, 1.055 * np.power(c, 1 / 2.4) - 0.055)
+
+
+#: How far past a joined icon's outline its colour follows the cloud's heaped vapour, in text heights.
+ICON_REACH = 0.17
+#: How softly two parts' colours run into each other, in text heights.
+ICON_BLEND = 0.025
+
+
+def _tint(out, job):
+	"""The look's picture with its joined weather icon in its parts' own colours (`gooicon.parts`): the digits and the
+	rest of the cloud stay the label's ink, the icon takes each part's colour, lit and shaded by the look's own picture.
+	Works on either renderer's output because both are the same premultiplied RGBA."""
+	parts = getattr(job, 'parts', None)
+	if not parts:
+		return out
+	import numpy as np
+	from scipy import ndimage as nd
+	alpha = out[..., 3]
+	rgb = out[..., :3] / np.maximum(alpha[..., None], 1e-6)
+	ink = np.asarray(job.ink[:3], np.float32)
+	ink_l = _linear(ink)
+	original_l = _linear(np.clip(rgb, 0, 1))
+	if ink_l.min() > 0.05:   # recover the look's shading from its ink: what the renderer multiplied by the ink
+		shade = np.clip(original_l / ink_l, 0, 2.0)
+	else:                    # an ink too dark to divide by: keep the picture's luminance only
+		lum = np.array((0.2126, 0.7152, 0.0722), np.float32)
+		shade = (original_l @ lum / max(float(ink_l @ lum), 1e-3))[..., None]
+
+	# each part's distance from its outline: a soft minimum of them lets neighbouring colours run into each other,
+	# and a part in front covers the ones behind it (the sun hides behind the cloud)
+	blend = max(ICON_BLEND * job.px, 0.7)
+	masks = [_raster(path, job) for path, _ in parts]
+	distances = [nd.distance_transform_edt(m < 0.5).astype(np.float32) for m in masks]
+	nearest = np.minimum.reduce(distances)
+	weights, front = [None] * len(parts), np.zeros((job.h, job.w), np.float32)
+	for i in range(len(parts) - 1, -1, -1):
+		weights[i] = np.exp(-np.clip(distances[i] / blend, 0, 50)) * (1 - front)
+		front = np.maximum(front, masks[i])
+	weights = np.stack(weights)
+	field = weights.sum(axis=0) + 1e-8
+	target = np.zeros_like(rgb)
+	for w_part, (_, colour) in zip(weights, parts):
+		target += (w_part / field)[..., None] * _linear(np.asarray(QColor(colour).getRgbF()[:3], np.float32))
+
+	# the icon's share fades out over the vapour heaped on it, and never crosses onto the letters' own cloud
+	keep = np.clip(1 - nearest / max(ICON_REACH * job.px, 1.0), 0, 1)
+	keep *= keep * (3 - 2 * keep)
+	if getattr(job, 'plain', None) is not None:
+		letters = nd.distance_transform_edt(_raster(job.plain, job) < 0.5).astype(np.float32)
+		bias = np.clip((letters - nearest) / max(0.02 * job.px, 0.5), -1, 1)
+		keep *= 0.5 + 0.5 * bias * (1.5 - 0.5 * bias * bias)
+	# mix the colours in linear light, as the renderer does
+	colour = ink_l + (target - ink_l) * keep[..., None]
+	tinted = _srgb(shade * colour)
+	rgb_out = tinted * alpha[..., None]
+	result = out.copy()
+	# where the icon has no weight at all, keep the renderer's own pixels exactly
+	changed = (keep > 1e-4)[..., None]
+	result[..., :3] = np.where(changed, rgb_out, out[..., :3])
+	return result
+
+
+def _render(job):
+	import numpy as np
+	mask = _raster(job.path, job)
 	canvas = textlooks.Canvas(mask, float(job.px), tuple(job.ink[:3]), _lit(job.light), SEED)
 	chosen = {**{name: setting[0] for name, setting in job.look.SETTINGS.items()}, **job.settings}
 	out = None
@@ -317,7 +401,8 @@ def _render(job):
 		out, extras = out
 	if out.shape != (job.h, job.w, 4):
 		raise ValueError(f'{job.name} drew {out.shape} for a {(job.h, job.w, 4)} canvas')
-	data = (np.clip(np.nan_to_num(out) * job.ink[3], 0, 1) * 255 + 0.5).astype(np.uint8)
+	out = _tint(np.clip(np.nan_to_num(out), 0, 1), job)
+	data = (np.clip(out * job.ink[3], 0, 1) * 255 + 0.5).astype(np.uint8)
 	picture = QImage(data.tobytes(), job.w, job.h, job.w * 4, QImage.Format.Format_RGBA8888_Premultiplied).copy()
 	return (picture, extras) if extras is not None else picture
 
