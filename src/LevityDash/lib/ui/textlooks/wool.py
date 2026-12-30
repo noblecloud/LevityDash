@@ -358,3 +358,9 @@ def render(canvas, chunk=0.5, fuzz=0.5, twist=0.6):
 	rgb = out[..., :3] / np.maximum(a, 1e-5)
 	rgb = np.where(rgb > 0.6, 0.6 + 0.4 * np.tanh((rgb - 0.6) / 0.4), rgb)
 	return np.concatenate((_srgb(rgb) * a, a), -1).astype(np.float32)
+
+
+def render_gpu(canvas, chunk=0.5, fuzz=0.5, twist=0.6) -> np.ndarray:
+	"""The same picture drawn in WGSL on the GPU (`woolgpu.py`, `gpu.py`); `render` above stays the reference."""
+	from . import woolgpu
+	return woolgpu.render_gpu(canvas, chunk=chunk, fuzz=fuzz, twist=twist)

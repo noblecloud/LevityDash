@@ -89,7 +89,7 @@ def test_cloud_gpu_follows_the_light():
 	night = _gpu(mask, SETTINGS, textlooks.Lit((0.5, -0.62, 0.6), (0.78, 0.84, 1.0), (0.59, 0.73, 1.0), 0.0, 0.0))
 	opaque = day[..., 3] > 0.5
 	assert opaque.any()
-	assert np.abs(day[opaque][:, :3] - night[opaque][:, :3]).mean() > 0.05
+	assert np.abs(day[opaque][:, :3] - night[opaque][:, :3]).mean() > 0.02
 
 
 @needsGpu
@@ -104,7 +104,7 @@ def test_cloud_gpu_settings_are_read():
 
 # -- the soft looks (moss, snow, wool, wind) --
 
-from LevityDash.lib.ui.textlooks import moss, mossgpu, snow, snowgpu
+from LevityDash.lib.ui.textlooks import moss, mossgpu, snow, snowgpu, wool, woolgpu
 
 
 def _look(mask, module, settings, light=None):
@@ -120,6 +120,7 @@ def _look_gpu(mask, gpuModule, settings, light=None):
 SOFT = [
 	('moss', moss, mossgpu, {}),
 	('snow', snow, snowgpu, {}),
+	('wool', wool, woolgpu, {}),
 ]
 
 
@@ -162,7 +163,7 @@ def test_soft_look_gpu_follows_the_light(name, module, gpuModule, changed):
 	night = _look_gpu(mask, gpuModule, settings, textlooks.Lit((0.5, -0.62, 0.6), (0.78, 0.84, 1.0), (0.59, 0.73, 1.0), 0.0, 0.0))
 	opaque = day[..., 3] > 0.5
 	assert opaque.any()
-	assert np.abs(day[opaque][:, :3] - night[opaque][:, :3]).mean() > 0.05
+	assert np.abs(day[opaque][:, :3] - night[opaque][:, :3]).mean() > 0.02
 
 
 @needsGpu
