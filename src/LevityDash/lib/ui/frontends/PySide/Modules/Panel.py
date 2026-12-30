@@ -25,7 +25,7 @@ from PySide6.QtCore import (
 )
 from PySide6.QtGui import QBrush, QColor, QDrag, QFocusEvent, QImage, QPainter, QPainterPath, QPen, QPixmap, QTransform
 from PySide6.QtWidgets import (
-	QApplication, QFileDialog, QGraphicsItem, QGraphicsItemGroup, QGraphicsPathItem, QGraphicsSceneDragDropEvent,
+	QAbstractGraphicsShapeItem, QApplication, QFileDialog, QGraphicsItem, QGraphicsItemGroup, QGraphicsPathItem, QGraphicsSceneDragDropEvent,
 	QGraphicsSceneMouseEvent, QStyleOptionGraphicsItem
 )
 from shiboken6 import isValid
@@ -3457,7 +3457,7 @@ class Panel(_Panel, Stateful, tag='group'):
 
 	@property
 	def isEmpty(self):
-		return len([childPanel for childPanel in self.childPanels if not childPanel.isEmpty]) == 0
+		return all(childPanel.isEmpty for childPanel in self.childPanels)
 
 	def _isShaped(self) -> bool:
 		"""A card that is a ceramic tile or a well draws itself, so an empty one is not marked as waiting for items."""
@@ -3482,7 +3482,12 @@ class Panel(_Panel, Stateful, tag='group'):
 			painter.setBrush(Qt.NoBrush)
 			painter.drawRect(self.rect())
 			return
-
+		# A plain panel/label with no outline and a transparent fill draws nothing: skip `_nativePaint`'s item setup and path.
+		if QAbstractGraphicsShapeItem.pen(self).style() == Qt.PenStyle.NoPen:
+			brush = QAbstractGraphicsShapeItem.brush(self)
+			style = brush.style()
+			if style == Qt.BrushStyle.NoBrush or (style == Qt.BrushStyle.SolidPattern and brush.color().alpha() == 0):
+				return
 		super().paint(painter, option, widget)
 
 	@cached_property

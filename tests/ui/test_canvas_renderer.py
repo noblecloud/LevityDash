@@ -323,6 +323,73 @@ def test_conical_gradient_runs_the_other_way_round():
 	assert out.startAngle() == pytest.approx(-radians(30.0))
 	assert sorted(round(s[0], 3) for s in [(st.position if hasattr(st, 'position') else st[0],) for st in out.stops()]) == [0.75, 1.0]
 
+def test_item_picture_cache_blits_until_the_item_updates():
+	"""`cacheItem` items (`cacheMode`): painted once into a picture, blitted until they call `update()`."""
+	pytest.importorskip('PySide6.QtCanvasPainter')
+	from PySide6.QtCore import QRectF
+	from PySide6.QtGui import QColor, QTransform
+	from PySide6.QtWidgets import QGraphicsItem, QGraphicsRectItem
+	from LevityDash.lib.ui.frontends.PySide.canvas.shim import ItemPictureCache
+
+	class Cached(QGraphicsRectItem):
+		def __init__(self):
+			super().__init__(0, 0, 20, 10)
+			self.paints = 0
+			self.setCacheMode(QGraphicsItem.CacheMode.DeviceCoordinateCache)
+
+		def paint(self, painter, option, widget=None):
+			self.paints += 1
+			painter.fillRect(self.rect(), QColor('red') if self.paints == 1 else QColor('blue'))
+
+	item = Cached()
+	cache = ItemPictureCache()
+	cache.begin()
+	first = cache.picture(item, QTransform())
+	assert first is not None and item.paints == 1
+	assert first.image.pixelColor(5, 5).red() > 200
+	cache.begin()
+	again = cache.picture(item, QTransform())
+	assert again is first and item.paints == 1 and cache.hits == 1
+	item.update()
+	cache.begin()
+	rebuilt = cache.picture(item, QTransform())
+	assert rebuilt is not first and item.paints == 2
+	assert rebuilt.image.pixelColor(5, 5).blue() > 200
+	# A geometry change through Qt's own setter (no Python update call) still invalidates it.
+	item.setRect(0, 0, 30, 10)
+	cache.begin()
+	moved = cache.picture(item, QTransform())
+	assert moved is not rebuilt and item.paints == 3
+
+
+def test_item_picture_cache_leaves_fast_updates_to_the_direct_path():
+	"""An item that updates every record is painted directly after a few builds, not rebuilt every frame."""
+	pytest.importorskip('PySide6.QtCanvasPainter')
+	from PySide6.QtGui import QTransform
+	from PySide6.QtWidgets import QGraphicsItem, QGraphicsRectItem
+	from LevityDash.lib.ui.frontends.PySide.canvas.shim import ItemPictureCache
+
+	class Busy(QGraphicsRectItem):
+		def __init__(self):
+			super().__init__(0, 0, 10, 10)
+			self.paints = 0
+			self.setCacheMode(QGraphicsItem.CacheMode.DeviceCoordinateCache)
+
+		def paint(self, painter, option, widget=None):
+			self.paints += 1
+			painter.fillRect(self.rect(), painter.pen().color())
+
+	item = Busy()
+	cache = ItemPictureCache()
+	results = []
+	for _ in range(6):
+		item.update()
+		cache.begin()
+		results.append(cache.picture(item, QTransform()))
+	assert results[0] is not None and results[-1] is None
+	assert item.paints <= cache.FAST_UPDATES + 1
+
+
 def test_the_canvas_log_says_what_a_record_cost(tmp_path):
 	"""`LEVITY_CANVAS_LOG`: the canvas tier's own frame log - the view's never sees a paint in this mode."""
 	pytest.importorskip('PySide6.QtCanvasPainter')
