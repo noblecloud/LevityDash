@@ -277,16 +277,22 @@ def test_the_canvas_log_says_what_a_record_cost(tmp_path):
 		_logAt = 0.0        # long past, so the first record writes at once
 		_logFrames = []
 		_logCounters = {}
+		_logLossy = {}
+		_logMissing = {}
 		pictureStats = []
 
 		class effects:
 			byKind = {'Needle[]/SoftShadow': [2, 0.004]}
 			why = {}
 
-		def _counters(self):
-			return {'effects_built': 3}
+		class report:
+			lossy = {'setClipPath -> clip to bounding rect': 4, 'gradient with 33 stops cut to 16': 2}
+			missing = {}
 
-	stub: Any = Stub()   # the writer only reads the three attributes above
+		def _counters(self):
+			return {'effects_built': 3, 'effects_stale': 5}
+
+	stub: Any = Stub()   # the writer only reads the attributes above
 	CanvasSceneLayer._log(stub, 100.0, 7, 0.010)
 	line = json.loads((tmp_path / 'canvas.jsonl').read_text().splitlines()[-1])
 	assert line['frames'] == 1
@@ -295,3 +301,5 @@ def test_the_canvas_log_says_what_a_record_cost(tmp_path):
 	assert line['full'] == 0
 	assert line['effects_top']['Needle[]/SoftShadow']['n'] == 2   # which items' effect pictures cost the time
 	assert line['effects_built'] == 3   # the shim's and the effect cache's counters ride along, as changes
+	assert line['effects_stale'] == 5
+	assert line['lossy_top'] == {'setClipPath -> clip to bounding rect': 4, 'gradient with 33 stops cut to 16': 2}

@@ -32,6 +32,17 @@ def _area(r: QRectF) -> float:
 	return r.width() * r.height()
 
 
+def _kindDeltas(now: dict, before: dict, limit: int = 5) -> dict:
+	"""Per-kind counter deltas since the last log line, biggest first (a cleared report gives its new totals)."""
+	out = {}
+	for k, v in now.items():
+		was = before.get(k, 0)
+		delta = v - was if v >= was else v
+		if delta:
+			out[k] = delta
+	return dict(sorted(out.items(), key=lambda kv: -kv[1])[:limit])
+
+
 def addDirty(rects: list, new: QRectF) -> list:
 	"""`rects` with `new` added: joined to any it overlaps or nearly fills a rectangle with, so a ticking item and a
 	clock on the other side of the dashboard are two small repaints, not one that holds everything between them."""
@@ -120,6 +131,8 @@ class CanvasSceneLayer(QCanvasPainterWidget):
 		self._profiled = 0
 		self._logFrames = []
 		self._logCounters = {}
+		self._logLossy = {}
+		self._logMissing = {}
 
 	def _counters(self) -> dict:
 		"""Running totals of what the shim and the effect cache did, for the frame log (which logs their change)."""
@@ -128,7 +141,8 @@ class CanvasSceneLayer(QCanvasPainterWidget):
 			'paths_converted': r.pathsConverted, 'path_cache_hits': r.pathCacheHits, 'convert_ms': r.convertSeconds * 1000,
 			'images_uploaded': r.imagesUploaded, 'effects_built': e.built, 'effects_hits': e.hits,
 			'effects_ms': e.seconds * 1000, 'effects_source_ms': e.sourceSeconds * 1000,
-			'lossy': sum(r.lossy.values()), 'paths_drawn': r.calls['paths drawn'], 'text_drawn': r.calls['text drawn'],
+			'effects_stale': e.stale, 'lossy': sum(r.lossy.values()), 'missing': sum(r.missing.values()),
+			'paths_drawn': r.calls['paths drawn'], 'text_drawn': r.calls['text drawn'],
 		}
 
 	def _log(self, area: float, painted: int, seconds: float) -> None:
@@ -169,6 +183,12 @@ class CanvasSceneLayer(QCanvasPainterWidget):
 			before = self._logCounters.get(k, 0)
 			line[k] = round(v - before if v >= before else v, 1)  # a smaller total: the report was cleared
 		self._logCounters = now_c
+		lossyNow, missingNow = dict(self.report.lossy), dict(self.report.missing)
+		if top := _kindDeltas(lossyNow, self._logLossy):
+			line['lossy_top'] = top
+		if top := _kindDeltas(missingNow, self._logMissing):
+			line['missing_top'] = top
+		self._logLossy, self._logMissing = lossyNow, missingNow
 		try:
 			with open(self._logPath, 'a') as file:
 				file.write(json.dumps(line) + '\n')

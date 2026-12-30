@@ -73,6 +73,8 @@ class EffectCache:
 		self.seconds = 0.0
 		self.sourceSeconds = 0.0
 		self.hits = 0
+		#: Pictures marked stale by `invalidate` since the start (cheap, always counted; `why` names them only with `LEVITY_CANVAS_WHY`).
+		self.stale = 0
 		#: Seconds and builds per item kind (`Class[name]` and the effect's class), for the frame log's `effects_top`.
 		self.byKind = {}
 		#: `LEVITY_CANVAS_WHY`: stale counts by picture area and kind of change, and the scene's area (set by the layer).
@@ -100,6 +102,7 @@ class EffectCache:
 		for pic in self._pictures.values():
 			if pic is not None and not pic.stale and any(pic.area.intersects(r) for r in regions):
 				pic.stale = True
+				self.stale += 1
 				if _WHY:  # `LEVITY_CANVAS_WHY=1`: count (cheaply, no logging) which regions made which picture stale
 					hit = [r for r in regions if pic.area.intersects(r)]
 					whole = any(r.width() * r.height() >= 0.9 * self.sceneArea for r in hit) if self.sceneArea else False
