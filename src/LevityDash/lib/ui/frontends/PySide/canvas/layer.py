@@ -183,15 +183,15 @@ class CanvasSceneLayer(QCanvasPainterWidget):
 			self.pictureStats = []
 		top = sorted(self.effects.byKind.items(), key=lambda kv: -kv[1][1])[:4]
 		self.effects.byKind = {}
-		if self.effects.why:
-			line['effects_stale'] = dict(sorted(self.effects.why.items(), key=lambda kv: -kv[1])[:5])
-			self.effects.why = {}
 		line['effects_top'] = {k: {'n': n, 'ms': round(sec * 1000, 1)} for k, (n, sec) in top}
 		now_c = self._counters()
 		for k, v in now_c.items():
 			before = self._logCounters.get(k, 0)
 			line[k] = round(v - before if v >= before else v, 1)  # a smaller total: the report was cleared
 		self._logCounters = now_c
+		if self.effects.why:  # `LEVITY_CANVAS_WHY`: why pictures were made stale; replaces the count with the breakdown
+			line['effects_stale'] = dict(sorted(self.effects.why.items(), key=lambda kv: -kv[1])[:5])
+			self.effects.why = {}
 		lossyNow, missingNow = dict(self.report.lossy), dict(self.report.missing)
 		if top := _kindDeltas(lossyNow, self._logLossy):
 			line['lossy_top'] = top
@@ -342,6 +342,7 @@ class CanvasSceneLayer(QCanvasPainterWidget):
 		shim.imageCache = self.images
 		shim.itemCache = self.itemCache
 		shim.clipItems = self.clipItems
+		shim.redraw = []
 		ground = None if getattr(scene, 'skyLayer', None) is not None else scene.backdrop()  # the cloud layer draws its own
 		for region in regions:
 			t0 = self._clock()

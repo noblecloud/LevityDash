@@ -286,6 +286,39 @@ def test_clipped_item_is_painted_into_a_picture_with_the_exact_clip(qtbot=None):
 	assert image.pixelColor(2, 2).alpha() == 0  # the corner the circle cuts off
 
 
+def test_leaf_clip_picture_is_kept_until_its_item_changes():
+	"""A clip picture of an item with no children is not rebuilt for a region inside its area (a sibling changing); its
+	own update() or a changed shape still rebuilds it."""
+	pytest.importorskip('PySide6.QtCanvasPainter')
+	from PySide6.QtCore import QRectF
+	from PySide6.QtGui import QColor, QPainterPath, QTransform
+	from PySide6.QtWidgets import QGraphicsItem, QGraphicsPathItem, QGraphicsScene
+	from LevityDash.lib.ui.frontends.PySide.canvas.effects import EffectCache
+
+	scene = QGraphicsScene(0, 0, 200, 200)
+	card = QGraphicsPathItem()
+	path = QPainterPath()
+	path.addRoundedRect(QRectF(0, 0, 50, 30), 5, 5)
+	card.setPath(path)
+	card.setPen(QColor('black'))
+	card.setBrush(QColor('white'))
+	card.setFlag(QGraphicsItem.GraphicsItemFlag.ItemClipsChildrenToShape)
+	scene.addItem(card)
+	cache = EffectCache()
+	first = cache.clipPicture(card, QTransform())
+	assert first is not None and cache.built == 1
+	cache.invalidate([QRectF(5, 5, 10, 10)])  # a changed label inside the card: not the card's own painting
+	assert cache.clipPicture(card, QTransform()) is first and cache.built == 1
+	card.update()
+	second = cache.clipPicture(card, QTransform())
+	assert second is not first and cache.built == 2
+	bigger = QPainterPath()
+	bigger.addRoundedRect(QRectF(0, 0, 80, 30), 5, 5)
+	card.setPath(bigger)
+	third = cache.clipPicture(card, QTransform())
+	assert third is not second and cache.built == 3
+
+
 def test_shim_pie_chord_arc_are_drawn_not_missing():
 	from PySide6.QtCore import QRectF
 	shim, _ = _shim()

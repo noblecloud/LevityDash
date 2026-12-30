@@ -44,7 +44,7 @@ _WHY = bool(os.environ.get('LEVITY_CANVAS_WHY'))
 class EffectPicture:
 	"""The picture an effect made: `image` (device pixels, premultiplied) with its top left at `origin` on the device,
 	and `area` (scene units) that, when touched by a change, makes it stale."""
-	__slots__ = ('image', 'origin', 'area', 'source', 'sourceOrigin', 'stale', 'reused', 'key', 'setting')
+	__slots__ = ('image', 'origin', 'area', 'source', 'sourceOrigin', 'stale', 'reused', 'key', 'setting', 'owner', 'leaf', 'state', 'content')
 
 	def __init__(self, image: QImage, origin: QPoint, area: QRectF, source: QImage = None, sourceOrigin: QPoint = None):
 		#: The picture of the item itself that the effect was made from: after a change the item is painted again
@@ -56,6 +56,14 @@ class EffectPicture:
 		#: View transform and placed setting a progressive blur was built for (so a changed ramp or scale is not reused).
 		self.key = None
 		self.setting = None
+		#: C++ pointer of the item whose clip/effect this is, and whether it has no children (then only its own update can
+		#: change it; a changed region merely intersecting its area, from a sibling, must not rebuild it).
+		self.owner = None
+		self.leaf = False
+		self.state = None
+		#: Scene rectangle whose contents are in the source picture (the item's own box, without the spill room): a changed
+		#: region outside it (a sibling card over the margin) cannot change this picture.
+		self.content = area
 		self.image = image
 		self.origin = origin
 		self.area = area
@@ -85,6 +93,34 @@ class EffectCache:
 		#: `LEVITY_CANVAS_WHY`: stale counts by picture area and kind of change, and the scene's area (set by the layer).
 		self.why = {}
 		self.sceneArea = 0.0
+		#: C++ pointers of leaf items whose `update()` ran since their picture was checked.
+		self._updated = set()
+
+	def _hookLeaf(self, item, owner):
+		"""Mark `owner` updated when the leaf item calls `update()`: the only signal its own painting can change."""
+		hooks = getattr(item, '_levityCanvasEffectHooks', None)
+		if hooks is None:
+			hooks = []
+			try:
+				original = item.update
+
+				def update(*args, **kwargs):
+					for cache, who in hooks:
+						cache._updated.add(who)
+					return original(*args, **kwargs)
+
+				item.update = update
+				item._levityCanvasEffectHooks = hooks
+			except Exception:  # noqa: BLE001 - a C++-only item cannot be hooked; state changes still invalidate it
+				return
+		if all(entry[0] is not self for entry in hooks):
+			hooks.append((self, owner))
+
+	def _leafState(self, item, base: QTransform):
+		return (
+			item.boundingRect(), item.sceneTransform(), round(item.effectiveOpacity(), 3), item.isVisible(), len(item.childItems()),
+			round(base.m11(), 4), round(base.m22(), 4), round(base.dx(), 2), round(base.dy(), 2),
+		)
 
 	def _note(self, item, effect, seconds):
 		name = getattr(item, 'name', None)
@@ -94,6 +130,17 @@ class EffectCache:
 		entry[0] += 1
 		entry[1] += seconds
 
+	def _content(self, item, effect, pic):
+		"""Scene rect whose changes can alter the source picture: the item's own box (not the spill room around it)."""
+		try:
+			if effect is None:
+				return item.mapRectToScene(_clipSourceRect(item))
+			if _isProgressive(effect):
+				return item.mapRectToScene(item.rect())
+			return item.mapRectToScene(_sourceRect(item, effect))
+		except Exception:  # noqa: BLE001 - an item that cannot answer is invalidated by the whole area
+			return pic.area
+
 	def clear(self):
 		self._pictures.clear()
 
@@ -101,15 +148,25 @@ class EffectCache:
 		return len(self._pictures)
 
 	def invalidate(self, regions):
-		"""Drop the pictures whose area a changed scene region touches."""
+		"""Drop the pictures whose area a changed scene region touches.
+
+		A leaf item's picture (an item with no children, e.g. a glass Border clip) is not dropped for a region touching
+		its area: a sibling changing inside that area cannot change it. Its own `update()` or a changed geometry/state
+		drops it in `clipPicture` instead.
+		"""
 		if not self._pictures:
 			return
 		for pic in self._pictures.values():
-			if pic is not None and not pic.stale and any(pic.area.intersects(r) for r in regions):
+			if pic is None or pic.stale:
+				continue
+			if pic.leaf:
+				continue
+			content = pic.content
+			if any(pic.area.intersects(r) and content.intersects(r) for r in regions):
 				pic.stale = True
 				self.stale += 1
 				if _WHY:  # `LEVITY_CANVAS_WHY=1`: count (cheaply, no logging) which regions made which picture stale
-					hit = [r for r in regions if pic.area.intersects(r)]
+					hit = [r for r in regions if pic.area.intersects(r) and content.intersects(r)]
 					whole = any(r.width() * r.height() >= 0.9 * self.sceneArea for r in hit) if self.sceneArea else False
 					key = f'{pic.area.toRect().getRect()} {"whole scene" if whole else "region"}'
 					self.why[key] = self.why.get(key, 0) + 1
@@ -132,6 +189,8 @@ class EffectCache:
 			pic = None
 		self.seconds += time.perf_counter() - t0
 		self._note(item, effect, time.perf_counter() - t0)
+		if pic is not None and not pic.reused:
+			pic.content = self._content(item, effect, pic)
 		if len(self._pictures) >= MAX_ENTRIES:
 			self._pictures.clear()
 		self._pictures[key] = pic
@@ -143,7 +202,18 @@ class EffectCache:
 		"""The picture of `item` and its subtree painted with a real `QPainter`, which clips to a shape exactly (Canvas
 		Painter clips to rectangles only), for the view transform `base`; or None."""
 		key = ('clip',) + _key(item, base)
+		owner = key[1]
 		held = self._pictures.get(key)
+		if held is not None and held.leaf:
+			if owner in self._updated:
+				self._updated.discard(owner)
+				held.stale = True
+			elif not held.stale:
+				try:
+					if held.state != self._leafState(item, base):
+						held.stale = True
+				except RuntimeError:
+					held.stale = True
 		if key in self._pictures and (held is None or not held.stale):
 			self.hits += 1
 			return held
@@ -155,6 +225,21 @@ class EffectCache:
 			pic = None
 		self.seconds += time.perf_counter() - t0
 		self._note(item, None, time.perf_counter() - t0)
+		if pic is not None:
+			pic.owner = owner
+			pic.content = self._content(item, None, pic)
+			try:
+				pic.leaf = not item.childItems()
+			except RuntimeError:
+				pic.leaf = False
+			if pic.leaf:
+				try:
+					pic.state = self._leafState(item, base)
+				except RuntimeError:
+					pic.leaf = False
+				else:
+					self._hookLeaf(item, owner)
+			self._updated.discard(owner)
 		if len(self._pictures) >= MAX_ENTRIES:
 			self._pictures.clear()
 		self._pictures[key] = pic
@@ -307,11 +392,15 @@ def _progressiveBlur(image: QImage, setting, pad: int) -> QImage:
 	return out if out is not None else progressiveblur.blend(image, setting, pad)
 
 
-def _buildClip(item, base: QTransform):
+def _clipSourceRect(item) -> QRectF:
+	"""The rect of `item` (in its own coordinates) that its clip picture paints."""
 	if item.flags() & _CLIPS_CHILDREN:  # children show only inside the shape
-		rect = item.boundingRect().united(item.shape().boundingRect())
-	else:
-		rect = item.boundingRect().united(item.childrenBoundingRect())
+		return item.boundingRect().united(item.shape().boundingRect())
+	return item.boundingRect().united(item.childrenBoundingRect())
+
+
+def _buildClip(item, base: QTransform):
+	rect = _clipSourceRect(item)
 	if rect.isEmpty():
 		return None
 	image, origin = _sourceImage(item, None, base, rect)

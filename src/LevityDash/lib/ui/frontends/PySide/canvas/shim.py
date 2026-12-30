@@ -1317,6 +1317,7 @@ def paintScene(scene, shim: CanvasPainterShim, background: QColor = None, rect: 
 
 _CLIPS_CHILDREN = QGraphicsItem.GraphicsItemFlag.ItemClipsChildrenToShape
 _CLIPS_SELF = QGraphicsItem.GraphicsItemFlag.ItemClipsToShape
+_CLIPS_ANY_VALUE = (_CLIPS_CHILDREN | _CLIPS_SELF).value
 
 
 def _clipRect(item, cache: dict):
@@ -1453,6 +1454,13 @@ def _paintScene(scene, shim: CanvasPainterShim, background: QColor = None, rect:
 	for item in items:
 		t_item = clock() if _TIMERS else 0
 		cls = 'walk'
+		# A plain panel/label with no outline and no fill, not selected, moving or an empty placeholder, draws nothing
+		# of its own and is no effect or clip root: skip its whole walk step before the parent, clip and state work.
+		blank = getattr(item, '_canvasPaintEmpty', None)
+		if blank is not None and item.graphicsEffect() is None and not (item.flags().value & _CLIPS_ANY_VALUE) and blank():
+			if _TIMERS:
+				tick('walk:blank', t_item)
+			continue
 		# An item under an effect is drawn as part of the effect's picture, once, where the first of them turns up.
 		root = _effectRoot(item, shim, roots)
 		if _TIMERS:
@@ -1489,7 +1497,7 @@ def _paintScene(scene, shim: CanvasPainterShim, background: QColor = None, rect:
 			t_item = tick('walk:clip', t_item)
 		# A cached-mode item with no clip of its own and full opacity draws straight from its picture: the canvas is
 		# already clipped to the dirty region and its transform only has to be the device one.
-		if root is None and _ITEM_CACHE and effect is None and clip is None and opacity == 1.0 and not (item.flags() & _CLIPS_SELF) and item.cacheMode() != QGraphicsItem.CacheMode.NoCache:
+		if root is None and effect is None and _ITEM_CACHE and clip is None and opacity == 1.0 and not (item.flags() & _CLIPS_SELF) and item.cacheMode() != QGraphicsItem.CacheMode.NoCache:
 			picture = shim.itemCache.picture(item, shim.base)
 			if picture is not None:
 				canvas.setTransform(QTransform())
@@ -1501,6 +1509,11 @@ def _paintScene(scene, shim: CanvasPainterShim, background: QColor = None, rect:
 				if _TIMERS:
 					tick('cache:' + type(item).__name__, t_item)
 				continue
+		blank = getattr(item, '_canvasPaintEmpty', None)
+		if blank is not None and root is None and effect is None and blank():
+			if _TIMERS:
+				tick('walk:blank', t_item)
+			continue
 		canvas.save()
 		shim._stack.clear()
 		shim._pen = QPen(Qt.PenStyle.NoPen)

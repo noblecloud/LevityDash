@@ -3468,6 +3468,36 @@ class Panel(_Panel, Stateful, tag='group'):
 		return border._sunken() or (border._raised() and isinstance(border.raised, Ceramic))
 
 	# section paint
+	def setPen(self, *args):
+		# A plain panel's own outline/fill is cached for the canvas walk; any setter call asks for it again.
+		self.__dict__['_blankOwn'] = None
+		return super().setPen(*args)
+
+	def setBrush(self, *args):
+		self.__dict__['_blankOwn'] = None
+		return super().setBrush(*args)
+
+	def _blankOwnPaint(self) -> bool:
+		"""True when the item's own pen and brush paint nothing (a transparent outline, no fill)."""
+		blank = self.__dict__.get('_blankOwn')
+		if blank is None:
+			pen = QAbstractGraphicsShapeItem.pen(self)
+			brush = QAbstractGraphicsShapeItem.brush(self)
+			penBlank = pen.style() == Qt.PenStyle.NoPen or (pen.brush().style() == Qt.BrushStyle.SolidPattern and pen.color().alpha() == 0)
+			style = brush.style()
+			brushBlank = style == Qt.BrushStyle.NoBrush or (style == Qt.BrushStyle.SolidPattern and brush.color().alpha() == 0)
+			blank = self.__dict__['_blankOwn'] = penBlank and brushBlank
+		return blank
+
+	def _canvasPaintEmpty(self) -> bool:
+		"""True when `Panel.paint` and the item's selection/placeholder outline would draw nothing: the canvas walk
+		skips this item's whole walk step (a plain label, stack or panel with children draws nothing of its own)."""
+		if type(self).paint is not Panel.paint:
+			return False
+		if self.isSelected() or self.childIsMoving or (self.isEmpty and not self._isShaped()):
+			return False
+		return self._blankOwnPaint()
+
 	def paint(self, painter, option, widget):
 		# if debug:
 		# 	pen = painter.pen()
@@ -3483,11 +3513,8 @@ class Panel(_Panel, Stateful, tag='group'):
 			painter.drawRect(self.rect())
 			return
 		# A plain panel/label with no outline and a transparent fill draws nothing: skip `_nativePaint`'s item setup and path.
-		if QAbstractGraphicsShapeItem.pen(self).style() == Qt.PenStyle.NoPen:
-			brush = QAbstractGraphicsShapeItem.brush(self)
-			style = brush.style()
-			if style == Qt.BrushStyle.NoBrush or (style == Qt.BrushStyle.SolidPattern and brush.color().alpha() == 0):
-				return
+		if self._blankOwnPaint():
+			return
 		super().paint(painter, option, widget)
 
 	@cached_property
