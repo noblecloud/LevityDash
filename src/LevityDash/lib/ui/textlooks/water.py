@@ -370,3 +370,9 @@ def render(canvas, droplets=0.5, body=0.5, gloss=0.7, caustic=0.7, tint='#62a9ea
 	fade_y = np.clip(np.minimum(np.arange(height), np.arange(height)[::-1]) / ramp, 0, 1)
 	fade_x = np.clip(np.minimum(np.arange(width), np.arange(width)[::-1]) / ramp, 0, 1)
 	return (out * (fade_y[:, None] * fade_x[None])[..., None]).astype(np.float32)
+
+
+def render_gpu(canvas, droplets=0.5, body=0.5, gloss=0.7, caustic=0.7, tint='#62a9ea', wobble=0.4) -> np.ndarray:
+	"""The same picture drawn in WGSL on the GPU (`watergpu.py`, `gpu.py`); `render` above stays the reference."""
+	from . import watergpu
+	return watergpu.render_gpu(canvas, droplets=droplets, body=body, gloss=gloss, caustic=caustic, tint=tint, wobble=wobble)
