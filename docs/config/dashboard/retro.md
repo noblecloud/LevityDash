@@ -17,6 +17,7 @@ Old-school readouts: split-flap boards, segment displays beyond seven, nixie tub
   grid: auto                   # dots: {cols, rows}; wordclock: a list of letter rows
   scroll: {when: overflow, speed: 6}   # dots: scroll an overflowing message, dots per second
   phrase: english-five-minute  # wordclock: a rule set from resources/retro/wordclock/
+  steps: auto                  # dekatron: ring positions 10 | 30 | 60
   look: {}                     # per kind: material, colour, size of segment, ...
   flaws: 0.5                   # 0 clean .. 1 very old, or {ghost: .6, lag: .3, ...}
   on-overflow: precision       # precision | dashes | shrink | scroll (scroll is the dots default)
@@ -116,7 +117,7 @@ A retro display is mostly fixed pictures:
 | `blocks` | 67 (this model) | the reference kind: chunky 3×5 square blocks. It exists to exercise and demonstrate the model (table, atlas, flaws, states, overflow) before the old-school kinds. |
 | `segments` | 68, 69 | 7, 9, 14 and 16 segment layouts, battery and weather shapes; led, VFD, LCD, plasma materials |
 | `nixie` | 70 | [cold-cathode wire digits and tubes](nixie.md) |
-| `dekatron`, `magic-eye`, `edge-lit` | 71 | tube gauges and edge-lit acrylic |
+| `dekatron`, `eye` (magic eye), `edge-lit` | 71 | [tube gauges](tube-gauges.md): a neon dot ring that hops, a green tuning eye, edge-lit engraved acrylic |
 | `dots`, `wordclock` | 72 | dot matrix and flip dots (`look.mode: led \| flip \| lcd`), and the word clock letter grid — see below |
 | `flap`, `drum` | 73 | split-flap board and rolling drums |
 | `needle`, `chart` | 74 | needle meters and paper chart recorder |

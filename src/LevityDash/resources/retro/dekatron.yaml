@@ -1,0 +1,24 @@
+# The dekatron (`kind: dekatron`) takes only numbers: decimal digits map to a ten-dot ring per
+# cell, and `steps: 30 | 60` makes one ring of that many positions for a seconds hand. The
+# glyph data is the cathode index; the ring shapes are painted by the kind itself.
+kind: dekatron
+title: Dekatron
+aspect: 1.0
+gap: 0.08
+coverage: '0123456789'
+ghost: '0'
+placeholder: '0'
+default-cells: 1
+glyphs:
+  '0': {position: 0}
+  '1': {position: 1}
+  '2': {position: 2}
+  '3': {position: 3}
+  '4': {position: 4}
+  '5': {position: 5}
+  '6': {position: 6}
+  '7': {position: 7}
+  '8': {position: 8}
+  '9': {position: 9}
+  box: {box: true}
+  placeholder: {position: 0}

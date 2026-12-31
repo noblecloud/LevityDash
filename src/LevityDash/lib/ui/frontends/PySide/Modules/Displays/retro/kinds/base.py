@@ -109,6 +109,10 @@ class RetroKind:
 		if layout is not None:
 			self.table(layout)
 
+	def validateSteps(self, steps) -> None:
+		"""Validate a kind's top-level `steps:` setting (the dekatron's ring positions)."""
+		return None
+
 	def validatePhrase(self, phrase: Optional[str]) -> None:
 		return None
 

@@ -21,7 +21,7 @@ from .glyphs import GlyphTable, GlyphUse, RetroError, dashText, padText, resolve
 __all__ = [
 	'Prepared', 'Layout', 'GridLayout', 'prepare', 'formatValue', 'formatWidth', 'cellLayout',
 	'gridLayout', 'effectiveFlaws', 'parseFlaws', 'flawKey', 'unitSymbol', 'unitCaption', 'stableSeed',
-	'cellRandom', 'DEFAULT_FLAWS', 'FLAW_KEYS', 'canonical',
+	'cellRandom', 'DEFAULT_FLAWS', 'FLAW_KEYS', 'canonical', 'readingNumber',
 ]
 
 #: The named flaws every kind understands (a kind may add its own, such as `tilt`).
@@ -91,6 +91,28 @@ def formatValue(value, fmt: Optional[str] = None) -> Optional[str]:
 		return fmt.format(value)
 	except Exception:  # noqa: BLE001 - a format this display cannot use falls back to the value
 		return str(value)
+
+
+def readingNumber(value, raw: Optional[str] = None) -> Optional[float]:
+	"""The numeric reading a gauge kind shows, from the value itself or its formatted text.
+
+	Measurements are floats (with a unit), so `float(value)` is the number; a formatted string
+	such as `'46%'` or `'-12.5 °'` yields its leading number. None when nothing numeric is there.
+	"""
+	if value is not None and not isinstance(value, bool):
+		try:
+			return float(value)
+		except (TypeError, ValueError):
+			pass
+	if raw is not None:
+		text = str(raw).strip().replace('\u2212', '-')
+		match = re.search(r'[-+]?(?:\d+\.?\d*|\.\d+)(?:[eE][-+]?\d+)?', text)
+		if match:
+			try:
+				return float(match.group(0))
+			except (TypeError, ValueError):
+				pass
+	return None
 
 
 def formatWidth(fmt: Optional[str]) -> Optional[int]:
