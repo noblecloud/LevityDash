@@ -35,7 +35,7 @@ SECTIONS = {
 		('Plot', 'Every plot'), ('LinePlot', '`type: line`'), ('FilledPlot', 'Filled plots'), ('BasedPlot', 'Plots with a base'), ('BarPlot', '`type: bar`'),
 		('BandPlot', '`type: band`'), ('ViolinPlot', '`type: violin`'), ('DayAnnotations', '`annotations:`'), ('TimeMarkers', '`lines:`'),
 		('HourLabels', '`hourLabels:`'), ('DayLabels', '`dayLabels:`'), ('PlotLabels', 'Plot labels'), ('CurrentTimeIndicator', '`indicator:`'), ('AnnotationLabels', 'Any annotation labels')],
-	'other': [('Moon', '`type: moon`'), ('Polar', '`type: polar`'), ('Image', '`type: image`'), ('ZonePlot', '`type: zone-plot`'), ('Timeline', '`type: timeline`'), ('Ambient', '`type: ambient`')],
+	'other': [('Moon', '`type: moon`'), ('Polar', '`type: polar`'), ('Image', '`type: image`'), ('ZonePlot', '`type: zone-plot`'), ('Timeline', '`type: timeline`'), ('Ambient', '`type: ambient`'), ('Heatmap', '`type: heatmap`')],
 }
 
 

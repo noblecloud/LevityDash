@@ -34,6 +34,18 @@ realtime feed leave in the history. Between those hours of the key's own ``serie
 writes one realtime snapshot a minute to the history store, the series interpolated and scaled by a repeatable ripple
 of up to ``jitter`` either way, each stamped with its own time. A rain graph given only hourly values hides what per-minute rows do to it.
 
+A scenario can also give the history store daily rows, which is what a heatmap (or a daily-total query) reads:
+
+	history:
+	  end: '2026-10-07'                 # last day (default: the `date:` anchor, else today)
+	  keys:
+	    garden.watered: [0, 1, null, 1, ...]   # one value per day, oldest first; null is missing
+	    garden.visitors: {step: hour, values: [0, 0, ...]}  # hourly values for an hour-by-day layout
+
+Each non-null value is written at local noon of its day in the `log` stream under this plugin's name, so
+`history.aggregate` sees it like a plugin that recorded a reading every day. It is made-up data for design and tests;
+keep it private (a garden or a build count, never a person's health or home).
+
 A scenario can build on another: ``extends: live-week`` starts from that scenario's keys, ``drop: [indoor., aircraft.]``
 removes every key that starts with one of the prefixes, and a key listed again is merged over the base key. On a key
 with a base series, ``edit`` changes it without copying it: a list of ``{hours: [from, to], scale: 1.5, offset: -2, set: 95}``
@@ -265,7 +277,8 @@ class Fixture(LifecyclePlugin, realtime=True, hourly=True, logged=False):
 				series += len(hourly) - 1
 
 		minutes = self._publishMinutely(keys, groups, first)
-		log.info(f"Fixture: published {values} values, {series} series, {minutes} minutely rows")
+		days = self._publishHistory(keys)
+		log.info(f"Fixture: published {values} values, {series} series, {minutes} minutely rows, {days} history days")
 
 	def _publishMinutely(self, keys: dict, groups: dict, first: datetime) -> int:
 		"""The `minutely` rows of every key that asks for them, written to the history as realtime snapshots.
@@ -300,6 +313,61 @@ class Fixture(LifecyclePlugin, realtime=True, hourly=True, logged=False):
 				store.write(self.name, first + timedelta(minutes=minute), values, stream=history.REALTIME)
 				count += 1
 		return count
+
+	def _publishHistory(self, keys: dict) -> int:
+		"""The scenario's top-level `history:` daily rows, written once to the store (a heatmap's data)."""
+		spec = self.scenario.get('history')
+		if not isinstance(spec, dict):
+			return 0
+		entries = spec.get('keys')
+		if not isinstance(entries, dict):
+			return 0
+		known = {key.partition('#')[0] for key in keys}
+		unknown = sorted(key for key in entries if key.partition('#')[0] not in known)
+		if unknown:
+			raise ValueError(f'history: keys not in the scenario: {", ".join(unknown)}')
+		now = datetime.now().replace(microsecond=0)
+		tz = now.tzinfo
+		anchor = spec.get('end') or self.scenario.get('date')
+		if anchor:
+			end = datetime.strptime(str(anchor)[:10], '%Y-%m-%d').date()
+		else:
+			end = now.date()
+		from LevityDash.lib.history import Sample
+		from LevityDash.lib.plugins import history as historyModule
+		samples = []
+		for key, entry in entries.items():
+			if isinstance(entry, dict):
+				values = entry.get('values')
+				step = str(entry.get('step', 'day')).strip().lower()
+			else:
+				values = entry
+				step = 'day'
+			if not isinstance(values, (list, tuple)):
+				raise ValueError(f'history.{key} needs a list of values or {{step: day|hour, values: [...]}}')
+			text = key.partition('#')[0]
+			if step == 'hour':
+				first = datetime.combine(end, datetime.min.time(), tzinfo=tz) - timedelta(hours=len(values) - 1)
+				for offset, value in enumerate(values):
+					if value is None:
+						continue
+					samples.append(Sample(self.name, historyModule.LOG, text, (first + timedelta(hours=offset)).timestamp(), value))
+				continue
+			if step != 'day':
+				raise ValueError(f'history.{key}.step must be day or hour, not {step!r}')
+			first = end - timedelta(days=len(values) - 1)
+			for offset, value in enumerate(values):
+				if value is None:
+					continue
+				when = datetime.combine(first + timedelta(days=offset), datetime.min.time().replace(hour=12), tzinfo=tz)
+				samples.append(Sample(self.name, historyModule.LOG, text, when.timestamp(), value))
+		if not samples:
+			return 0
+		store = historyModule.historyStore()
+		if store is None:
+			return 0
+		store.put(samples)
+		return len(samples)
 
 
 __plugin__ = Fixture
