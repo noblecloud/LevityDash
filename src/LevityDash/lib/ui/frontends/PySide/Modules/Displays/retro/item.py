@@ -79,7 +79,7 @@ class _Owner(Panel):
 _Owner.__name__ = 'Retro'
 
 RETURNS = {
-	'kind': str, 'key': str, 'text': str, 'format': str, 'cells': object, 'align': str,
+	'kind': str, 'layout': str, 'key': str, 'text': str, 'format': str, 'cells': object, 'align': str,
 	'onOverflow': str, 'missing': str, 'flaws': object, 'detail': str, 'caption': object,
 	'staleAfter': str, 'sound': dict,
 }
@@ -141,6 +141,17 @@ def _cells(value) -> Optional[int]:
 	return number
 
 
+def _layoutText(value) -> Optional[str]:
+	if value is None:
+		return None
+	if isinstance(value, bool):
+		raise RetroError(f'layout is a layout name or number, not {value!r}')
+	text = str(value).strip()
+	if not text or text.lower() == 'auto':
+		return None
+	return text
+
+
 def _durationText(value) -> str:
 	if value is None:
 		return 'never'
@@ -182,6 +193,7 @@ class Retro(Panel, tag='retro'):
 	def __init__(self, *args, **kwargs):
 		self._ready = False
 		self._kind = 'blocks'
+		self._layout = None
 		self._kindObj = None
 		self._table = None
 		self._tableKey = None
@@ -250,6 +262,26 @@ class Retro(Panel, tag='retro'):
 	staleAfter = _setting('staleAfter', DEFAULT_STALE, _durationText, key='stale-after', sortOrder=22)
 	sound = _setting('sound', {}, parseSound, sortOrder=23)
 
+	@StateProperty(key='layout', default=None, allowNone=True, sortOrder=10, after=_refresh)
+	def layout(self) -> object:
+		return self._layout
+
+	@layout.setter
+	def layout(self, value):
+		self._layout = value
+
+	@layout.decode
+	def layout(self, value):
+		text = _layoutText(value)
+		if text is not None:
+			try:
+				kind = registry.getKind(self._kind)
+			except Exception:  # noqa: BLE001 - an unknown kind is refused by its own setting
+				kind = None
+			if kind is not None and getattr(kind, 'name', '') == 'segments':
+				kind.table(text)
+		return text
+
 	@StateProperty(key='look', default={}, sortOrder=19, after=_refresh)
 	def look(self) -> object:
 		return self._look
@@ -291,6 +323,11 @@ class Retro(Panel, tag='retro'):
 		kind = registry.getKind(self._kind)
 		self._kindObj = kind
 		layout = getattr(self, '_layout', None)
+		if layout in (None, ''):
+			try:
+				layout = kind.defaultLayout()
+			except NotImplementedError:
+				layout = None
 		key = (kind.name, layout)
 		if self._table is None or self._tableKey != key:
 			self._table = kind.table(layout)

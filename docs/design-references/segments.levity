@@ -1,0 +1,212 @@
+# Segment displays: 7, 9, 14 and 16 segments, the battery and weather shapes, and a clock with
+# colon and AM/PM marks. Made-up data: `--scenario segments`.
+#
+# Render: docs/design-references/starter/render.sh docs/design-references/segments.levity \
+#         docs/design-references/segments.png segments
+theme: default
+background: '#0d0c0b'
+items:
+- type: group
+  name: board
+  items:
+  - type: text
+    text: Retro · segments
+    geometry: {x: 4%, y: 3%, width: 60%, height: 5%}
+    color: $text
+    font: $display
+    weight: DemiBold
+    alignment: CenterLeft
+  - type: text
+    text: 'kind: segments — 7, 9, 14 and 16 segments, battery and weather shapes; every look detail is an option'
+    geometry: {x: 4%, y: 8%, width: 80%, height: 3.5%}
+    color: $muted
+    font: $body
+    alignment: CenterLeft
+
+  # 16 segments, up close: a word with slant and bevel.
+  - type: group
+    name: sixteen
+    geometry: {x: 4%, y: 14%, width: 29%, height: 38%}
+    border: {enabled: true, radius: 9%, fill: '#15130f', weight: 0}
+    items:
+    - type: text
+      text: 16-segment · RETRO
+      geometry: {x: 5%, y: 7%, width: 90%, height: 14%}
+      color: $muted
+      font: $display
+      alignment: CenterLeft
+      tracking: 0.08
+      matchingGroup: {group: global.cap, matchAll: true}
+      format-hint: 'Across the room · flaws 0.5'
+    - type: retro
+      kind: segments
+      layout: 16
+      text: RETRO
+      cells: 5
+      align: center
+      flaws: 0.45
+      detail: close
+      look: {color: '#ff3b1e', slant: 6deg, thickness: 0.11, gap: 0.03, glow: 0.4}
+      geometry: {x: 6%, y: 27%, width: 88%, height: 58%}
+
+  # 7 segments across the room: big, clean bars, no ghost segments.
+  - type: group
+    name: seven
+    geometry: {x: 35.5%, y: 14%, width: 29%, height: 38%}
+    border: {enabled: true, radius: 9%, fill: '#15130f', weight: 0}
+    items:
+    - type: text
+      text: 7-segment · across the room
+      geometry: {x: 5%, y: 7%, width: 90%, height: 14%}
+      color: $muted
+      font: $display
+      alignment: CenterLeft
+      tracking: 0.08
+      matchingGroup: {group: global.cap, matchAll: true}
+      format-hint: 'Up close · flaws 0.5 · caption'
+    - type: retro
+      kind: segments
+      layout: 7
+      key: environment.temperature.temperature
+      format: '{:.0f}'
+      cells: 3
+      flaws: 0.5
+      detail: room
+      look: {color: '#ffb000', thickness: 0.13, gap: 0.04, glow: 0.3}
+      geometry: {x: 6%, y: 27%, width: 88%, height: 58%}
+
+  # Clock with colon and AM/PM marks.
+  - type: group
+    name: clock
+    geometry: {x: 67%, y: 14%, width: 29%, height: 38%}
+    border: {enabled: true, radius: 9%, fill: '#15130f', weight: 0}
+    items:
+    - type: text
+      text: Clock · colon and AM/PM
+      geometry: {x: 5%, y: 7%, width: 90%, height: 14%}
+      color: $muted
+      font: $display
+      alignment: CenterLeft
+      tracking: 0.08
+      matchingGroup: {group: global.cap, matchAll: true}
+      format-hint: 'Battery · level 7 · weather glyphs'
+    - type: retro
+      kind: segments
+      layout: 7
+      key: segments.clock
+      format: '%H:%M'
+      cells: 5
+      flaws: 0.3
+      detail: close
+      caption: false
+      look: {color: '#7fffd4', colon: true, glow: 0.35}
+      geometry: {x: 6%, y: 24%, width: 88%, height: 34%}
+    - type: retro
+      kind: segments
+      layout: 16
+      text: PM
+      cells: 2
+      flaws: 0.25
+      detail: close
+      caption: false
+      look: {color: '#7fffd4', glow: 0.3}
+      geometry: {x: 6%, y: 63%, width: 88%, height: 24%}
+
+  # 9 segments: the better 4, 7 and 9.
+  - type: group
+    name: nine
+    geometry: {x: 4%, y: 55%, width: 29%, height: 38%}
+    border: {enabled: true, radius: 9%, fill: '#15130f', weight: 0}
+    items:
+    - type: text
+      text: 9-segment · better 4, 7, 9
+      geometry: {x: 5%, y: 7%, width: 90%, height: 14%}
+      color: $muted
+      font: $display
+      alignment: CenterLeft
+      tracking: 0.08
+      matchingGroup: {group: global.cap, matchAll: true}
+      format-hint: 'Battery · level 7 · weather glyphs'
+    - type: retro
+      kind: segments
+      layout: 9
+      text: '4709'
+      cells: 4
+      flaws: 0.35
+      detail: close
+      look: {color: '#ff8a3d', glow: 0.35}
+      geometry: {x: 6%, y: 27%, width: 88%, height: 58%}
+
+  # 14 segments: fallback chain with accented letters, µ and %.
+  - type: group
+    name: fourteen
+    geometry: {x: 35.5%, y: 55%, width: 29%, height: 38%}
+    border: {enabled: true, radius: 9%, fill: '#15130f', weight: 0}
+    items:
+    - type: text
+      text: 14-segment · fallback é µ %
+      geometry: {x: 5%, y: 7%, width: 90%, height: 14%}
+      color: $muted
+      font: $display
+      alignment: CenterLeft
+      tracking: 0.08
+      matchingGroup: {group: global.cap, matchAll: true}
+      format-hint: 'Battery · level 7 · weather glyphs'
+    - type: retro
+      kind: segments
+      layout: 14
+      text: 'éµ%'
+      cells: 3
+      align: center
+      flaws: 0.35
+      detail: close
+      look: {color: '#ff3b1e', glow: 0.35}
+      geometry: {x: 6%, y: 27%, width: 88%, height: 58%}
+
+  # The odd shapes: battery level and weather glyphs.
+  - type: group
+    name: odd
+    geometry: {x: 67%, y: 55%, width: 29%, height: 38%}
+    border: {enabled: true, radius: 9%, fill: '#15130f', weight: 0}
+    items:
+    - type: text
+      text: Battery and weather shapes
+      geometry: {x: 5%, y: 7%, width: 90%, height: 14%}
+      color: $muted
+      font: $display
+      alignment: CenterLeft
+      tracking: 0.08
+      matchingGroup: {group: global.cap, matchAll: true}
+      format-hint: 'Battery · level 7 · weather glyphs'
+    - type: retro
+      kind: segments
+      layout: battery
+      key: segments.battery
+      format: '{:.0f}'
+      cells: 1
+      flaws: 0.3
+      detail: close
+      caption: false
+      look: {color: '#7dff6a', glow: 0.3}
+      geometry: {x: 8%, y: 22%, width: 47%, height: 28%}
+    - type: retro
+      kind: segments
+      layout: weather
+      text: 'SRT'
+      cells: 3
+      flaws: 0.3
+      detail: close
+      caption: false
+      look: {color: '#7fffd4', glow: 0.3}
+      geometry: {x: 54%, y: 22%, width: 41%, height: 28%}
+    - type: retro
+      kind: segments
+      layout: 7
+      key: segments.counter
+      format: '{:.0f}'
+      cells: 4
+      on-overflow: precision
+      flaws: 0.35
+      detail: close
+      look: {color: '#ffb000'}
+      geometry: {x: 8%, y: 59%, width: 84%, height: 31%}

@@ -20,6 +20,7 @@
 		- [Ink tiles](config/dashboard/ink.md)
 		- [Status lights](config/dashboard/status-lights.md)
 		- [Retro displays](config/dashboard/retro.md)
+		- [Segment displays](config/dashboard/segments.md)
 		- [Text effects](config/dashboard/text-effects.md)
 		- [Glyphs and icon packs](config/dashboard/icons.md)
 		- [Table](config/dashboard/table.md)

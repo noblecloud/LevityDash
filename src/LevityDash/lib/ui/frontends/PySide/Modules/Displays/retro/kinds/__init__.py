@@ -2,8 +2,10 @@
 from __future__ import annotations
 
 from .blocks import BLOCKS
+from .segments import SEGMENTS
 from ..registry import register
 
 register(BLOCKS)
+register(SEGMENTS)
 
-__all__ = ['BLOCKS']
+__all__ = ['BLOCKS', 'SEGMENTS']

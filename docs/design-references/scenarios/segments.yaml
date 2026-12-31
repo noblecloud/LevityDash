@@ -1,0 +1,10 @@
+# Made-up readings for the segment displays gallery (`docs/design-references/segments.levity`):
+# a temperature for the across-the-room tile, a counter, a battery level (0-9) and a clock time.
+# Use with `--scenario segments`.
+name: segments
+description: 'Made-up readings for the segment displays gallery.'
+keys:
+  environment.temperature.temperature: {value: 72, unit: f, title: Indoor}
+  segments.counter: {value: 1234, unit: count, title: Counter}
+  segments.battery: {value: 7, unit: count, title: Battery}
+  segments.clock: {value: 1791405600, unit: epoch, type: datetime, title: Clock}
