@@ -37,12 +37,13 @@ from unitcorn.temperature import summingReadings
 
 from LevityDash.lib.plugins.categories import CategoryItem
 from LevityDash.lib.plugins.places import normalizePlace
+from LevityDash.lib.history.base import SCOPES as _SCOPES
 from unitcorn.base import _Algebra
 from LevityDash.lib.stopunits import StopUnitError, family, measure, toDataUnit
 
 __all__ = [
 	'Expression', 'ExpressionError', 'Missing', 'Window', 'SeriesInput', 'PointInput', 'PlacedKey', 'Resolver',
-	'RecurringRule', 'localZone', 'COMPUTED_ROOT', 'DEFAULT_STALE',
+	'RecurringRule', 'localZone', 'COMPUTED_ROOT', 'DEFAULT_STALE', 'DEFAULT_MIN_SAMPLES', 'usualWords',
 ]
 
 #: The first atom of every computed key, e.g. ``computed.x3f9a0c21b7de``.
@@ -51,6 +52,11 @@ COMPUTED_ROOT = 'computed'
 #: A reading older than this is left out of an aggregate over a place. One
 #: aggregate can change it with ``stale=``, as in ``avg(a.b@home, stale=2h)``.
 DEFAULT_STALE = timedelta(hours=1)
+
+#: How many samples a history scope needs before ``percentile``, ``typical``,
+#: ``spread``, ``p10``, ``p90`` and ``anomaly`` give a value. A call can change
+#: it with ``min_samples=``; ``basis()`` always reports the count.
+DEFAULT_MIN_SAMPLES = 14
 
 
 class ExpressionError(ValueError):
@@ -161,6 +167,16 @@ class Resolver(Protocol):
 		"""When ``key`` was last published, for ``reading_age()``. None when it has no reading."""
 		...
 
+	def quantiles(self, key: CategoryItem, scope: str, probs: Sequence[float], when: datetime) -> Optional[Tuple[int, Sequence[Any]]]:
+		"""``(count, values)`` of ``key`` at those percentiles in ``scope`` around
+		``when``, in the key's unit. None when the value source cannot read history."""
+		...
+
+	def rank(self, key: CategoryItem, scope: str, value: Any, when: datetime) -> Optional[Tuple[int, Optional[float]]]:
+		"""``(count, percentile)``: where ``value`` (the key's current value) falls
+		in ``scope`` around ``when``. None when the value source cannot read history."""
+		...
+
 
 # -- tokens that are not valid Python -----------------------------------------
 
@@ -196,6 +212,8 @@ _NOT_UNITS = frozenset({'ms', 'if', 'else', 'and', 'or', 'not', 'is', 'am', 'pm'
 _KEY_PREFIX = '__key'
 _UNIT_PREFIX = '__unit'
 _DURATION_PREFIX = '__duration'
+#: A scope argument written without quotes: `percentile(a.b, season)` or `typical(a.b, weekday-hour)`.
+_SCOPE_ARGUMENT = re.compile(r'(,\s*)(weekday-hour|season|hour)(?=\s*[,)])')
 
 #: Names an expression may use besides keys.
 _TODAY = 'today'
@@ -211,9 +229,15 @@ _DAY_NAMES = {0: _TODAY, -1: _YESTERDAY}
 _RESERVED_NAMES = frozenset({_TODAY, _YESTERDAY, _SOFAR, _VALUE, _AGE})
 
 _WINDOW_FUNCTIONS = frozenset({'min', 'max', 'avg', 'sum', 'event', 'event_age', 'event_length'})
+#: Functions that read the history scopes: where the current value falls, and its typical range.
+_HISTORY_FUNCTIONS = frozenset({'percentile', 'typical', 'spread', 'p10', 'p90', 'anomaly', 'basis'})
+#: The history functions that need enough samples before they answer; `basis()` always answers.
+_HISTORY_SAMPLE_FUNCTIONS = frozenset({'percentile', 'typical', 'spread', 'p10', 'p90', 'anomaly'})
+#: Keywords that change how many samples a history scope needs.
+_HISTORY_KEYWORDS = frozenset({'min_samples', 'min'})
 #: Functions that can take keys at a place, and the one that counts them.
 _AGGREGATES = frozenset({'min', 'max', 'avg', 'count'})
-_FUNCTIONS = frozenset({'min', 'max', 'avg', 'count', 'at', 'abs', 'sign', 'to', 'sum', 'event', 'event_age', 'event_length', 'until', 'since', 'next', 'reading_age'})
+_FUNCTIONS = frozenset({'min', 'max', 'avg', 'count', 'at', 'abs', 'sign', 'to', 'sum', 'event', 'event_age', 'event_length', 'until', 'since', 'next', 'reading_age', *_HISTORY_FUNCTIONS})
 #: The functions that work on the latest event of a rate: its amount, how long ago it began, how long it lasted.
 _EVENT_FUNCTIONS = frozenset({'event', 'event_age', 'event_length'})
 #: Functions that read the clock, so a computed key of one has to be worked out again as time passes.
@@ -271,6 +295,29 @@ def _mean(values: Sequence[Any]) -> Any:
 	`summingReadings`; a mean of readings is the case that allows."""
 	with summingReadings():
 		return sum(values[1:], values[0]) / len(values)
+
+
+def usualWords(percentile: Optional[float], higher: str = 'warmer', lower: str = 'cooler', usual: str = 'usual') -> str:
+	"""A percentile (0 to 100) as words a sentence can use: `warmer than usual`, `usual`, `much cooler than usual`.
+
+	For plain numbers pass a neutral pair, such as `higher='higher'` and `lower='lower'`. None gives an empty
+	string, so a template can leave the phrase out rather than say `None`.
+	"""
+	if percentile is None:
+		return ''
+	try:
+		value = float(percentile)
+	except (TypeError, ValueError):
+		return ''
+	if value >= 95:
+		return f'much {higher} than usual'
+	if value >= 75:
+		return f'{higher} than usual'
+	if value > 25:
+		return usual
+	if value > 5:
+		return f'{lower} than usual'
+	return f'much {lower} than usual'
 
 
 # -- times ----------------------------------------------------------------------
@@ -401,7 +448,7 @@ class Expression:
 	``plainKey`` is set when the whole expression is one key. Callers should
 	subscribe to that key directly instead of computing anything.
 	"""
-	__slots__ = ('text', 'key', 'plainKey', 'keys', 'series', 'points', 'places', 'stales', 'usesValue', 'usesAge', 'usesClock', '_tree', '_placeholders')
+	__slots__ = ('text', 'key', 'plainKey', 'keys', 'series', 'points', 'places', 'stales', 'usesValue', 'usesAge', 'usesClock', 'usesHistory', '_tree', '_placeholders')
 
 	_interned: Dict[str, 'Expression'] = {}
 
@@ -425,6 +472,9 @@ class Expression:
 	#: True when the expression reads the clock (``until``, ``since``, ``next``, ``reading_age``), so its
 	#: result changes with time and has to be worked out again as it passes.
 	usesClock: bool
+	#: True when the expression reads the history scopes (`percentile`, `typical`, ...), so it needs a
+	#: recompute when the day rolls over as well as when its keys update.
+	usesHistory: bool
 
 	@classmethod
 	def parse(cls, text: str) -> 'Expression':
@@ -455,6 +505,8 @@ class Expression:
 		self.keys, self.series, self.points, self.places, self.usesValue, self.usesAge = _inputs(tree, placeholders, text)
 		self.usesClock = any(isinstance(n, ast.Call) and isinstance(n.func, ast.Name) and n.func.id in _CLOCK_FUNCTIONS
 		                     for n in ast.walk(tree))
+		self.usesHistory = any(isinstance(n, ast.Call) and isinstance(n.func, ast.Name) and n.func.id in _HISTORY_FUNCTIONS
+		                       for n in ast.walk(tree))
 		self.stales = _stales(tree, placeholders) if self.places else frozenset()
 		body = tree.body
 		if isinstance(body, ast.Name) and isinstance(placeholders.get(body.id), CategoryItem):
@@ -487,15 +539,15 @@ class Expression:
 		return self.evaluateCounted(resolver, now, value, age)[0]
 
 	def evaluateCounted(self, resolver: Resolver, now: Optional[datetime] = None, value: Any = Missing, age: Any = Missing) -> Tuple[Any, int]:
-		"""``(result, members)``: the result, and how many readings at a place
-		it used. ``members`` is 0 for an expression with no place."""
+		"""``(result, count)``: the result, and the count of readings at a place it used, or the fewest
+		samples its history scopes held. It is 0 for an expression with neither."""
 		if now is None:
 			now = datetime.now().astimezone()
 		if isinstance(age, timedelta):
 			age = _asTime(age)
 		evaluator = _Evaluator(resolver, now, value, age, self._placeholders, self.text)
 		result = evaluator.eval(self._tree.body)
-		return result, evaluator.counted
+		return result, (evaluator.basis if evaluator.basis is not None else evaluator.counted)
 
 
 @dataclass(frozen=True)
@@ -549,6 +601,7 @@ def _substitute(text: str) -> Tuple[str, Dict[str, Any]]:
 	text = _KEY_PATTERN.sub(key, text)
 	text = _UNIT_PATTERN.sub(unitLiteral, text)
 	text = _DURATION_PATTERN.sub(duration, text)
+	text = _SCOPE_ARGUMENT.sub(lambda match: f"{match.group(1)}'{match.group(2)}'", text)
 	return text, placeholders
 
 
@@ -614,6 +667,13 @@ def _unitText(node: ast.AST) -> Optional[str]:
 	return None
 
 
+def _scopeOf(node: ast.AST) -> Optional[str]:
+	"""The scope named by the second argument of a history function, if it is one of the scopes."""
+	if isinstance(node, ast.Constant) and isinstance(node.value, str) and node.value in _SCOPES:
+		return node.value
+	return None
+
+
 def _check(tree: ast.AST, placeholders: Mapping[str, Any], text: str) -> None:
 	unitArgs = {id(call.args[1]) for call in ast.walk(tree)
 	            if isinstance(call, ast.Call) and isinstance(call.func, ast.Name) and call.func.id == 'to' and len(call.args) == 2}
@@ -621,10 +681,14 @@ def _check(tree: ast.AST, placeholders: Mapping[str, Any], text: str) -> None:
 	timeArgs = {id(arg) for call in ast.walk(tree)
 	            if isinstance(call, ast.Call) and isinstance(call.func, ast.Name) and call.func.id in _TIME_FUNCTIONS
 	            for arg in call.args if isinstance(arg, ast.Constant) and isinstance(arg.value, str)}
+	# The scope of `percentile(a.b, season)` is a word, not free text either.
+	scopeArgs = {id(call.args[1]) for call in ast.walk(tree)
+	             if isinstance(call, ast.Call) and isinstance(call.func, ast.Name) and call.func.id in _HISTORY_FUNCTIONS
+	             and len(call.args) >= 2 and isinstance(call.args[1], ast.Constant) and isinstance(call.args[1].value, str)}
 	for node in ast.walk(tree):
 		if not isinstance(node, _ALLOWED_NODES):
 			raise ExpressionError(f'{text!r}: {type(node).__name__} is not allowed in an expression')
-		if id(node) in unitArgs or id(node) in timeArgs:
+		if id(node) in unitArgs or id(node) in timeArgs or id(node) in scopeArgs:
 			continue
 		match node:
 			case ast.Constant(value=value):
@@ -641,6 +705,11 @@ def _check(tree: ast.AST, placeholders: Mapping[str, Any], text: str) -> None:
 						continue
 					if keyword.arg == 'stale' and func.id in _AGGREGATES:
 						raise ExpressionError(f'{text!r}: stale= takes a duration, like stale=2h')
+					if keyword.arg in _HISTORY_KEYWORDS and func.id in _HISTORY_SAMPLE_FUNCTIONS:
+						value = keyword.value
+						if isinstance(value, ast.Constant) and isinstance(value.value, (int, float)) and not isinstance(value.value, bool) and value.value >= 1:
+							continue
+						raise ExpressionError(f'{text!r}: {keyword.arg}= takes a whole number of samples, like min_samples=14')
 					raise ExpressionError(f'{text!r}: {func.id}() takes no keyword argument {keyword.arg}=')
 				_checkCall(func.id, args, placeholders, text)
 	# A function name is only allowed in call position.
@@ -815,6 +884,11 @@ def _checkCall(name: str, args: Sequence[ast.AST], placeholders: Mapping[str, An
 		case 'reading_age':
 			if len(args) != 1 or not _isKey(args[0], placeholders):
 				raise ExpressionError(f'{text!r}: reading_age() takes one key, like reading_age(a.b)')
+		case 'percentile' | 'typical' | 'spread' | 'p10' | 'p90' | 'anomaly' | 'basis':
+			if len(args) != 2 or not _isKey(args[0], placeholders) or _scopeOf(args[1]) is None:
+				raise ExpressionError(
+					f'{text!r}: {name}() takes a key and a scope: season, hour or weekday-hour, like {name}(a.b, season)'
+				)
 
 
 def _inputs(tree: ast.AST, placeholders: Mapping[str, Any], text: str):
@@ -889,13 +963,15 @@ def _isBareNumber(value: Any) -> bool:
 
 
 class _Evaluator:
-	__slots__ = ('resolver', 'now', 'value', 'age', 'placeholders', 'text', 'counted', 'asOf')
+	__slots__ = ('resolver', 'now', 'value', 'age', 'placeholders', 'text', 'counted', 'basis', 'asOf')
 
 	def __init__(self, resolver: Resolver, now: datetime, value: Any, age: Any, placeholders: Mapping[str, Any], text: str, asOf: Optional[datetime] = None):
 		#: When the keys are read, for an expression inside ``at``; None reads them as they are now.
 		self.asOf = asOf
 		#: Readings at a place that the aggregates used so far.
 		self.counted = 0
+		#: The fewest samples any history scope of this expression held, once one was read.
+		self.basis: Optional[int] = None
 		self.resolver = resolver
 		self.now = now
 		self.value = value
@@ -1078,6 +1154,97 @@ class _Evaluator:
 				return result
 		return result
 
+	def _scopeCount(self, count: int) -> None:
+		self.basis = count if self.basis is None else min(self.basis, count)
+
+	def _minimum(self, node: ast.Call) -> float:
+		for keyword in node.keywords:
+			if keyword.arg in _HISTORY_KEYWORDS and isinstance(keyword.value, ast.Constant):
+				try:
+					return float(keyword.value.value)
+				except (TypeError, ValueError):
+					break
+		return float(DEFAULT_MIN_SAMPLES)
+
+	def _historyQuantiles(self, key: CategoryItem, scope: str, probs: Sequence[float]):
+		"""``(count, values)`` from the resolver's history, in the key's unit."""
+		method = getattr(self.resolver, 'quantiles', None)
+		if method is None:
+			raise ExpressionError(f'{self.text!r}: this value source cannot read history')
+		try:
+			result = method(key, scope, tuple(probs), self.now)
+		except ExpressionError:
+			raise
+		except Exception as error:  # noqa: BLE001 - a history store failure is a bad value, not a crash
+			raise ExpressionError(f'{self.text!r}: the history could not be read: {error}') from error
+		if result is None:
+			return 0, ()
+		if hasattr(result, 'count') and hasattr(result, 'values'):
+			return int(result.count), tuple(result.values)
+		count, values = result
+		return int(count), tuple(values)
+
+	def _historyRank(self, key: CategoryItem, scope: str, value: Any):
+		"""``(count, percentile)`` from the resolver's history for one current value."""
+		method = getattr(self.resolver, 'rank', None)
+		if method is None:
+			raise ExpressionError(f'{self.text!r}: this value source cannot read history')
+		try:
+			result = method(key, scope, value, self.now)
+		except ExpressionError:
+			raise
+		except Exception as error:  # noqa: BLE001 - a history store failure is a bad value, not a crash
+			raise ExpressionError(f'{self.text!r}: the history could not be read: {error}') from error
+		if result is None:
+			return 0, None
+		count, percentile = result
+		return int(count), (None if percentile is None else float(percentile))
+
+	@staticmethod
+	def _difference(high: Any, low: Any, text: str) -> Any:
+		try:
+			return high - low
+		except (TypeError, ValueError) as error:
+			raise ExpressionError(f'{text!r}: {error}') from error
+
+	def _historyCall(self, node: ast.Call) -> Any:
+		"""A percentile, typical value, spread or anomaly from the key's own history."""
+		name = node.func.id
+		args = node.args
+		key = self.placeholders[args[0].id]
+		scope = _scopeOf(args[1])
+		minimum = self._minimum(node)
+		if name == 'basis':
+			count, _ = self._historyQuantiles(key, scope, ())
+			self._scopeCount(count)
+			return count
+		if name in ('percentile', 'anomaly'):
+			current = self.eval(args[0])
+			if current is Missing:
+				count, _ = self._historyQuantiles(key, scope, ())
+				self._scopeCount(count)
+				return Missing
+		if name == 'percentile':
+			count, percentile = self._historyRank(key, scope, current)
+			self._scopeCount(count)
+			if count < minimum or percentile is None:
+				return Missing
+			return float(percentile)
+		probs = {'typical': (50,), 'spread': (10, 90), 'p10': (10,), 'p90': (90,), 'anomaly': (50,)}[name]
+		count, values = self._historyQuantiles(key, scope, probs)
+		self._scopeCount(count)
+		if count < minimum or len(values) < len(probs):
+			return Missing
+		if name == 'typical':
+			return values[0]
+		if name == 'p10':
+			return values[0]
+		if name == 'p90':
+			return values[0]
+		if name == 'anomaly':
+			return self._difference(current, values[0], self.text)
+		return self._difference(values[1], values[0], self.text)  # spread: p90 - p10
+
 	def _aggregate(self, node: ast.Call) -> Any:
 		"""``min``, ``max``, ``avg`` or ``count`` over values. A key at a place
 		stands for every fresh reading there, and an old or empty one is left
@@ -1168,11 +1335,15 @@ class _Evaluator:
 	def _call(self, node: ast.Call) -> Any:
 		name = node.func.id
 		args = node.args
+		if name in _HISTORY_FUNCTIONS:
+			return self._historyCall(node)
 		if _isAtExpression(node, self.placeholders):
 			when = self.now + _durationOf(args[1], self.placeholders)
 			inner = _Evaluator(self.resolver, when, self.value, self.age, self.placeholders, self.text, asOf=when)
 			result = inner.eval(args[0])
 			self.counted += inner.counted
+			if inner.basis is not None:
+				self._scopeCount(inner.basis)
 			return result
 		if _isWindowCall(node, self.placeholders):
 			key = self.placeholders[args[0].id]

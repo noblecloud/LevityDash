@@ -1,0 +1,57 @@
+# A thin distribution strip: the 10th to 90th percentile of the reading's usual range as a soft band, the median
+# as a tick, and a dot for the reading now. Give `min` and `max` the scale to draw it on (the bar needs a fixed
+# range). With too little history it shows "learning" and how many samples the scope holds instead of inventing
+# a percentile; an old reading dims.
+doc: "Distribution strip: 10th to 90th band, median tick and a dot for now, or a learning count"
+props:
+  key: {default: environment.temperature.temperature, type: key, doc: "The reading to place"}
+  scope: {default: season, type: text, doc: "What it is compared with: season | hour | weekday-hour"}
+  min_samples: {default: 14, type: number, min: 1, doc: "How many history samples the scope needs before the strip draws"}
+  min: {default: 0, type: number, doc: "Bottom of the bar's scale"}
+  max: {default: 100, type: number, doc: "Top of the bar's scale"}
+  stale_after: {default: 1h, type: text, doc: "A reading older than this dims the strip (a duration such as 15m or 2h)"}
+  band_color: {default: $info, type: color, doc: "Colour of the 10th-to-90th band"}
+  median_color: {default: $muted, type: color, doc: "Colour of the median tick"}
+  track_color: {default: $rule, type: color, doc: "Colour of the track"}
+  track_weight: {default: 12%, type: size, doc: "Thickness of the track and band"}
+  font: {default: $body, type: text, doc: "Font of the learning text"}
+template:
+  type: group
+  opacity: {of: '1 if reading_age($key) < $stale_after else 0.4', from: [0, 1], to: [0, 1], fallback: 1}
+  items:
+    - type: realtime.bar
+      name: strip
+      when: 'basis($key, $scope) >= $min_samples'
+      key: $key
+      title: false
+      geometry: {x: 0%, y: 0%, width: 100%, height: 100%}
+      display:
+        range: {min: $min, max: $max}
+        track: {weight: $track_weight, color: $track_color}
+        fill:
+          from: 'p10($key, $scope)'
+          to: 'p90($key, $scope)'
+          color: $band_color
+          opacity: 0.35
+          weight: $track_weight
+        pointer:
+          type: dot
+          size: 20%
+          color: {scale: $temperature, of: 'typical($key, $scope) + anomaly($key, $scope)', fallback: $muted}
+        markers:
+          - value: 'typical($key, $scope)'
+            type: line
+            color: $median_color
+            size: 12%
+        value-label: {visible: false}
+    - type: group
+      name: learning
+      when: 'basis($key, $scope) < $min_samples'
+      items:
+        - {type: text, text: 'learning,', font: $font, color: $muted, alignment: Left,
+           geometry: {x: 0%, y: 0%, width: 38%, height: 100%}}
+        - {type: realtime.text, key: 'basis($key, $scope)', title: false,
+           display: {font: $font, precision: 0, valueLabel: {color: $muted, margins: 2%}},
+           geometry: {x: 40%, y: 20%, width: 4%, height: 60%}}
+        - {type: text, text: 'of $min_samples days', font: $font, color: $faint, alignment: Left,
+           geometry: {x: 46%, y: 0%, width: 54%, height: 100%}}

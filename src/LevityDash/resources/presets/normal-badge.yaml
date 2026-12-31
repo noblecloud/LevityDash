@@ -1,0 +1,74 @@
+# Is this normal? One line of words for where a reading stands among its usual values for the time of year, the
+# hour, or the weekday and hour: "Usual →", "Warm ↑", "Very warm ↑". It hides while there is too little history to
+# say. An unusual reading takes its colour from `anomaly(...)` on the theme's `$temperature` scale; a usual reading
+# stays in the theme's muted ink. Props `very_high_word` ... `very_low_word` name the five steps; `numbers: true`
+# with `words: false` shows the percentile (0 to 100) instead.
+doc: "One word and an arrow for a reading against its usual range, coloured from its anomaly"
+props:
+  key: {default: environment.temperature.temperature, type: key, doc: "The reading to compare"}
+  scope: {default: season, type: text, doc: "What it is compared with: season | hour | weekday-hour"}
+  min_samples: {default: 14, type: number, min: 1, doc: "How many history samples the scope needs before the badge shows"}
+  stale_after: {default: 1h, type: text, doc: "A reading older than this dims the badge (a duration such as 15m or 2h)"}
+  words: {default: true, type: bool, doc: "Show the word badge; false hides it (pair with numbers: true)"}
+  numbers: {default: false, type: bool, doc: "Show the percentile (0 to 100) instead of words"}
+  very_high_word: {default: Very warm, type: text, doc: "Word for the top 5%"}
+  high_word: {default: Warm, type: text, doc: "Word for the upper quarter"}
+  usual_word: {default: Usual, type: text, doc: "Word for the middle half"}
+  low_word: {default: Cool, type: text, doc: "Word for the lower quarter"}
+  very_low_word: {default: Cold, type: text, doc: "Word for the bottom 5%"}
+  font: {default: $display, type: text, doc: "Font of the words"}
+  weight: {default: Bold, type: text, doc: "Weight of the words"}
+  usual_color: {default: $muted, type: color, doc: "Colour of the usual word; unusual ones follow the anomaly scale"}
+template:
+  type: group
+  when: 'basis($key, $scope) >= $min_samples'
+  opacity: {of: '1 if reading_age($key) < $stale_after else 0.4', from: [0, 1], to: [0, 1], fallback: 1}
+  items:
+    - type: switch
+      when: $words
+      items:
+        - type: text
+          when: 'percentile($key, $scope) >= 95'
+          text: '$very_high_word ↑'
+          font: $font
+          weight: $weight
+          alignment: Center
+          color: {scale: $temperature, of: 'typical($key, $scope) + anomaly($key, $scope)', fallback: $muted}
+        - type: text
+          when: 'percentile($key, $scope) >= 75'
+          text: '$high_word ↑'
+          font: $font
+          weight: $weight
+          alignment: Center
+          color: {scale: $temperature, of: 'typical($key, $scope) + anomaly($key, $scope)', fallback: $muted}
+        - type: text
+          when: 'percentile($key, $scope) > 25'
+          text: '$usual_word →'
+          font: $font
+          weight: $weight
+          alignment: Center
+          color: $usual_color
+        - type: text
+          when: 'percentile($key, $scope) > 5'
+          text: '$low_word ↓'
+          font: $font
+          weight: $weight
+          alignment: Center
+          color: {scale: $temperature, of: 'typical($key, $scope) + anomaly($key, $scope)', fallback: $muted}
+        - type: text
+          text: '$very_low_word ↓'
+          font: $font
+          weight: $weight
+          alignment: Center
+          color: {scale: $temperature, of: 'typical($key, $scope) + anomaly($key, $scope)', fallback: $muted}
+    - type: realtime.text
+      when: $numbers
+      key: 'percentile($key, $scope)'
+      title: false
+      display:
+        font: $font
+        weight: $weight
+        precision: 0
+        valueLabel:
+          color: {scale: $temperature, of: 'typical($key, $scope) + anomaly($key, $scope)', fallback: $muted}
+          margins: 2%

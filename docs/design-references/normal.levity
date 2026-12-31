@@ -1,0 +1,103 @@
+# The "is this normal?" board: the usual-range badge and distribution strip at two sizes for a low, usual and high
+# reading, plus a series still learning. Made-up data: `docs/design-references/scenarios/normal.yaml`.
+#   docs/design-references/starter/render.sh docs/design-references/normal.levity normal.png normal
+theme: dusk
+items:
+- type: group
+  name: board
+  items:
+  - type: text
+    text: Is this normal?
+    font: $display
+    weight: Light
+    color: $text
+    alignment: Left
+    geometry: {x: 4%, y: 2%, width: 60%, height: 8%}
+  - type: text
+    text: where each reading stands among the usual values for the time of year
+    font: $body
+    color: $muted
+    alignment: Left
+    geometry: {x: 4%, y: 10.5%, width: 70%, height: 4%}
+
+  - type: text
+    text: across the room
+    font: $display
+    color: $faint
+    alignment: Left
+    geometry: {x: 4%, y: 18%, width: 18%, height: 4%}
+  - type: text
+    text: up close
+    font: $display
+    color: $faint
+    alignment: Left
+    geometry: {x: 4%, y: 43%, width: 18%, height: 4%}
+
+  # across the room: one big word and an arrow
+  - preset: normal-badge
+    props: {key: normal.cool, scope: season}
+    geometry: {x: 25%, y: 20%, width: 17%, height: 13%}
+  - preset: normal-badge
+    props: {key: normal.mild, scope: season}
+    geometry: {x: 43%, y: 20%, width: 17%, height: 13%}
+  - preset: normal-badge
+    props: {key: normal.warm, scope: season}
+    geometry: {x: 61%, y: 20%, width: 17%, height: 13%}
+  - preset: normal-badge
+    props: {key: normal.learning, scope: season}
+    geometry: {x: 79%, y: 20%, width: 17%, height: 13%}
+
+  # up close: a small badge over the distribution strip and the reading
+  - preset: normal-badge
+    props: {key: normal.cool, scope: season}
+    geometry: {x: 25%, y: 44%, width: 17%, height: 5%}
+  - preset: normal-badge
+    props: {key: normal.mild, scope: season}
+    geometry: {x: 43%, y: 44%, width: 17%, height: 5%}
+  - preset: normal-badge
+    props: {key: normal.warm, scope: season}
+    geometry: {x: 61%, y: 44%, width: 17%, height: 5%}
+  - preset: normal-badge
+    props: {key: normal.learning, scope: season}
+    geometry: {x: 79%, y: 44%, width: 17%, height: 5%}
+
+  - preset: normal-bar
+    props: {key: normal.cool, scope: season, min: 50, max: 70}
+    geometry: {x: 25%, y: 52%, width: 17%, height: 9%}
+  - preset: normal-bar
+    props: {key: normal.mild, scope: season, min: 50, max: 70}
+    geometry: {x: 43%, y: 52%, width: 17%, height: 9%}
+  - preset: normal-bar
+    props: {key: normal.warm, scope: season, min: 50, max: 70}
+    geometry: {x: 61%, y: 52%, width: 17%, height: 9%}
+  - preset: normal-bar
+    props: {key: normal.learning, scope: season, min: 50, max: 70}
+    geometry: {x: 79%, y: 52%, width: 17%, height: 9%}
+
+  - type: realtime.text
+    key: normal.cool
+    title: false
+    display: {precision: 1, valueLabel: {color: $muted, margins: 2%}}
+    geometry: {x: 25%, y: 63%, width: 17%, height: 6%}
+  - type: realtime.text
+    key: normal.mild
+    title: false
+    display: {precision: 1, valueLabel: {color: $muted, margins: 2%}}
+    geometry: {x: 43%, y: 63%, width: 17%, height: 6%}
+  - type: realtime.text
+    key: normal.warm
+    title: false
+    display: {precision: 1, valueLabel: {color: $muted, margins: 2%}}
+    geometry: {x: 61%, y: 63%, width: 17%, height: 6%}
+  - type: realtime.text
+    key: normal.learning
+    title: false
+    display: {precision: 1, valueLabel: {color: $muted, margins: 2%}}
+    geometry: {x: 79%, y: 63%, width: 17%, height: 6%}
+
+  - type: text
+    text: "Percentile, typical value, basis and strip: the same data, read up close."
+    font: $body
+    color: $faint
+    alignment: Left
+    geometry: {x: 4%, y: 80%, width: 88%, height: 4%}

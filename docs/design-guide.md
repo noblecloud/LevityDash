@@ -83,7 +83,7 @@ docs/design-references/starter/render.sh docs/design-references/starter/build-fa
 Scenario tips (full format: the docstring in `lib/plugins/builtin/Fixture.py`):
 
 - A series longer than 24 values runs on into tomorrow and beyond, which is how a forecast is faked. `start: -24` adds a yesterday.
-- `extends: other-scenario` plus `drop:` and per-key `edit:` makes a variant (`live-heat`, `live-storm`, `live-missing` are made this way from `live-week`).
+- `extends: other-scenario` plus `drop:` and per-key `edit:` makes a variant (`live-heat`, `live-storm`, `live-missing` are made this way from `live-week`). A top-level `history:` block seeds saved history over past dates for the usual-range functions; `normal` is the example.
 - Units come from `lib/plugins/schema/units.py`: `f`, `c`, `%`, `hPa`, `kW`, `kWh`, `count`, and pairs such as `[mi, hr]` for compound ones.
 - Make the data realistic. Real-looking daily rhythm, a few spikes, a plausible range. A flat 50.0 hides every layout problem, and a perfect sine hides how a graph really looks.
 - Weather scenarios worth knowing: `live-week` (a real week: clear, a warm storm, cold with snow; freeze times are listed in its header), `hot-clear-day`, `stormy-day`, `snowy-day`, `storm-night`, `windy-day`, `week-ahead`, `rooms`, `station-day`. Non-weather: `energy-day`, `homelab`, `busy-server`, `top-processes`, `garden-day`, `gauge-cards`, `bar-cards`, `aircraft-near`.
@@ -107,6 +107,7 @@ Everything on screen is an **item** (`type:`), nested under `items:`. A **contai
 | Pins on a line, thickness following a second key | `pins:`, `thickness:` on a plot | `line-pins.levity`, `line-thickness.levity` |
 | Dots, rules, waves, ticks as the drawing itself | `type: marks` (ink tiles) | [Ink tiles](config/dashboard/ink.md) |
 | Whether many things are OK / warn / bad / off / unknown | `marks` with `style: lights`, preset `status-grid` | [Status lights](config/dashboard/status-lights.md) |
+| Is this value usual? A word with an arrow, or a 10th-to-90th strip with now marked | presets `normal-badge`, `normal-bar`; `percentile(...)` and friends | [Is this normal?](config/dashboard/normal.md), `design-references/normal.levity`, [expressions](config/dashboard/expressions.md#history) |
 | Old-school readouts: split flap, segments, nixie, dot matrix, drums, needle meters, CRT | `type: retro` with `kind:` (shared model: tables, flaws, states, overflow; segment materials VFD, numitron, plasma, LCD, bubble LED) | [Retro displays](config/dashboard/retro.md), `design-references/retro.levity`, `design-references/retro-materials.levity` |
 | A split-flap board that flips through its cards, a rolling drum counter | `type: retro` with `kind: flap` or `kind: drum` (card sequences, `max-active`, `lag`, drum carry) | [Retro displays](config/dashboard/retro.md), `design-references/retro-flap-drums.levity` |
 | An analog needle meter: VU, peak or panel meter | `realtime.gauge` with `display: {face: ...}` and `needle: {ballistics: {rise, fall}}`; `preset: vu-meter` — not a retro kind | [Retro displays](config/dashboard/retro.md#needle-meters-and-chart-recorders), `design-references/retro-needle.levity` |

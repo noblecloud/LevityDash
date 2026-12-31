@@ -37,13 +37,13 @@ from time import monotonic
 from typing import Any, Dict, Iterable, List, Optional, Tuple
 
 from LevityDash.lib import history as backends
-from LevityDash.lib.history import Extent, HistoryBackend, Quantiles, Sample, fromTimestamp, toTimestamp
+from LevityDash.lib.history import Extent, HistoryBackend, Quantiles, Rank, Sample, fromTimestamp, toTimestamp
 from LevityDash.lib.history.base import _numeric, _rateSpans
 
 __all__ = [
 	'HistoryStore', 'KEEP_FOR', 'WRITE_EVERY', 'historyStore', 'recordLog', 'restoreLog', 'recordRealtime', 'recordTimeseries',
 	'recordRaw', 'latestRaw', 'recordPoints', 'restorePoints', 'extentOf', 'readSeries', 'restoreSince', 'startRecorder',
-	'stopRecorder', 'aggregate', 'aggregateInBackground', 'quantiles',
+	'stopRecorder', 'aggregate', 'aggregateInBackground', 'quantiles', 'rank',
 ]
 
 log = logging.getLogger('LevityDash.history')
@@ -801,6 +801,53 @@ def quantiles(
 	metadata = _metadataOf(resolved, item)
 	source = getattr(resolved, 'realtime', resolved)
 	return Quantiles(raw.count, tuple(_convert(metadata, source, value) for value in raw.values))
+
+
+def _asNumber(value, like=None) -> Optional[float]:
+	"""`value` as a plain number, converted into `like`'s unit first when both are measurements."""
+	try:
+		import unitcorn as wu
+		if isinstance(value, wu.Measurement) and isinstance(like, wu.Measurement):
+			value = type(like)(value)
+		return float(value)
+	except (TypeError, ValueError):
+		return None
+
+
+def rank(
+	key, scope: str, value, at: datetime | float | None = None, tz=None, *, plugin=None, stream: str | None = None,
+	days: float = 30, weeks: float = 52, seasonDays: float = 15,
+) -> Rank:
+	"""Where `value` falls (0 to 100) among `key`'s samples in a scope around `at`: the key's own history, in the
+	key's unit. `count` is how many samples the scope held; with none, `percentile` is None."""
+	resolved, item = _resolvePlugin(plugin, key)
+	if resolved is None or historyStore() is None:
+		return Rank(0, None)
+	zone = _configuredZone(tz)
+	atTs = datetime.now(timezone.utc).timestamp() if at is None else toTimestamp(at)
+	pluginName = getattr(resolved, 'name', str(resolved))
+	text = str(item).split(':')[-1]
+	rows = _valuesInRange(pluginName, text, 0.0, atTs, stream)
+	if not rows:
+		return Rank(0, None)
+	metadata = _metadataOf(resolved, item)
+	source = getattr(resolved, 'realtime', resolved)
+	converted = []
+	like = None
+	for ts, raw in rows:
+		if raw is None:
+			continue
+		convertedValue = _convert(metadata, source, raw)
+		if like is None and hasattr(convertedValue, 'unit'):
+			like = convertedValue
+		number = _asNumber(convertedValue)
+		if number is not None:
+			converted.append((ts, number))
+	target = _asNumber(value, like)
+	if target is None or not converted:
+		return Rank(len(converted), None)
+	rank = backends.rankRows(converted, scope, target, atTs, zone, days=days, weeks=weeks, seasonDays=seasonDays)
+	return Rank(rank.count, rank.percentile)
 
 
 class _Recorder(threading.Thread):
