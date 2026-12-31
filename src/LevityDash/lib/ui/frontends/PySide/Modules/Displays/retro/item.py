@@ -68,6 +68,12 @@ DEFAULT_FLAW_LEVEL = 0.35
 DEFAULT_STALE = '15m'
 
 
+def _padPixels(kind, style: dict, pixelHeight: int) -> tuple:
+	"""The kind's cell padding in picture pixels for a cell `pixelHeight` px tall."""
+	shares = kind.cellPad(style)
+	return tuple(max(0, int(round(float(share) * int(pixelHeight)))) for share in shares)
+
+
 def _refresh(self):
 	self._restart()
 
@@ -669,9 +675,10 @@ class Retro(Panel, tag='retro'):
 		painter.restore()
 
 	def _advanceTransitions(self, mode: str, uses: tuple, kind, table, style: dict, flaws: dict,
-	                        upClose: bool, pixelW: int, pixelH: int, themeName: str, duration: float):
-		if mode != 'normal' or not kind.TRANSITION or self._stale:
-			if mode != 'normal' or not kind.TRANSITION:
+	                        upClose: bool, pixelW: int, pixelH: int, themeName: str, duration: float,
+	                        animated: bool):
+		if mode != 'normal' or not animated or self._stale:
+			if mode != 'normal' or not animated:
 				self._transitions.clear()
 			self._prevMode = mode
 			self._prevUses = uses
@@ -685,6 +692,8 @@ class Retro(Panel, tag='retro'):
 		fkey = flawKey(flaws)
 		look = kind.normalizeLook(self._look, table)
 		count = max(2, int(kind.transitionFrames(look)))
+		padL, padT, padR, padB = _padPixels(kind, style, pixelH)
+		picW, picH = pixelW + padL + padR, pixelH + padT + padB
 		for index, (glyph, state, use) in enumerate(uses):
 			old = previousUses[index] if index < len(previousUses) else None
 			if old is None:
@@ -694,7 +703,7 @@ class Retro(Panel, tag='retro'):
 				self._transitions.pop(index, None)
 				continue
 			key = flipbooks().keyFor(kind.name, table.id, oldGlyph, oldState, glyph, state, count,
-			                         pixelW, pixelH, style, fkey, upClose, themeName)
+			                         picW, picH, style, fkey, upClose, themeName)
 			transition = {
 				'old': oldGlyph, 'oldState': oldState, 'new': glyph, 'newState': state,
 				'start': now, 'duration': duration, 'count': count, 'key': key,
@@ -702,11 +711,13 @@ class Retro(Panel, tag='retro'):
 			self._transitions[index] = transition
 
 			def drawFrame(painter, rect, frame, index=index, transition=transition, kind=kind, table=table,
-			              style=style, flaws=flaws, upClose=upClose, timeline=(oldGlyph, oldState, glyph, state)):
+			              style=style, flaws=flaws, upClose=upClose, timeline=(oldGlyph, oldState, glyph, state),
+			              pad=(padL, padT, padR, padB)):
 				t = frame / max(1, transition['count'] - 1)
-				kind.drawTransitionFrame(painter, rect, timeline[0], timeline[2], t, style, flaws, table, upClose)
+				core = rect.adjusted(pad[0], pad[1], -pad[2], -pad[3])
+				kind.drawTransitionFrame(painter, core, timeline[0], timeline[2], t, style, flaws, table, upClose)
 
-			flipbooks().request(key, count, pixelW, pixelH, drawFrame, callback=self._picturesLanded)
+			flipbooks().request(key, count, picW, picH, drawFrame, callback=self._picturesLanded)
 
 	def _picturesLanded(self):
 		try:
@@ -747,18 +758,19 @@ class Retro(Panel, tag='retro'):
 			pixelH = max(1, round(layout.cellHeight * dpr))
 			themeName = self._themeName()
 			fkey = flawKey(flaws)
-			if kind.TRANSITION:
-				look = kind.normalizeLook(self._look, table)
-				duration = kind.transitionDuration(look)
-			else:
-				duration = 0.0
-			self._advanceTransitions(mode, uses, kind, table, style, flaws, upClose, pixelW, pixelH, themeName, duration)
-			if kind.TRANSITION and self._transitions:
+			look = kind.normalizeLook(self._look, table)
+			animated = kind.hasTransition(look)
+			duration = kind.transitionDuration(look) if animated else 0.0
+			self._advanceTransitions(mode, uses, kind, table, style, flaws, upClose, pixelW, pixelH, themeName, duration, animated)
+			if animated and self._transitions:
 				self._syncTick()
 
+			padL, padT, padR, padB = _padPixels(kind, style, pixelH)
+			picW, picH = pixelW + padL + padR, pixelH + padT + padB
 			for index, (glyph, state, use) in enumerate(uses):
 				x, y, w, h = layout.rect(index)
 				cellRect = QRectF(x, y, w, h)
+				cellTarget = QRectF(x - padL / dpr, y - padT / dpr, picW / dpr, picH / dpr)
 				opacity = self._cellOpacity(flaws, index, self._stale, state)
 				painter.save()
 				painter.setOpacity(opacity)
@@ -769,20 +781,22 @@ class Retro(Panel, tag='retro'):
 					frames = flipbooks().get(transition['key'])
 					if frames:
 						frameIndex = min(len(frames) - 1, int(round(progress * (len(frames) - 1))))
-						painter.drawImage(cellRect, frames[frameIndex])
+						painter.drawImage(cellTarget, frames[frameIndex])
 					else:
 						kind.drawTransitionFrame(painter, cellRect, transition['old'], transition['new'], progress,
 						                         style, flaws, table, upClose)
 				else:
-					key = sharedAtlas().keyFor(kind.name, table.id, glyph, state, pixelW, pixelH, style, fkey, upClose, themeName)
+					key = sharedAtlas().keyFor(kind.name, table.id, glyph, state, picW, picH, style, fkey, upClose, themeName)
 					image = sharedAtlas().get(key)
 					if image is None:
-						def draw(painter, imageRect, glyph=glyph, state=state, style=style, flaws=flaws, kind=kind, table=table, upClose=upClose):
-							kind.drawCell(painter, imageRect, glyph, state, style, flaws, table, upClose)
-						sharedAtlas().request(key, pixelW, pixelH, draw, callback=self._picturesLanded)
+						def draw(painter, imageRect, glyph=glyph, state=state, style=style, flaws=flaws, kind=kind,
+						         table=table, upClose=upClose, pad=(padL, padT, padR, padB)):
+							core = imageRect.adjusted(pad[0], pad[1], -pad[2], -pad[3])
+							kind.drawCell(painter, core, glyph, state, style, flaws, table, upClose)
+						sharedAtlas().request(key, picW, picH, draw, callback=self._picturesLanded)
 						kind.drawCell(painter, cellRect, glyph, state, style, flaws, table, upClose)
 					else:
-						painter.drawImage(cellRect, image)
+						painter.drawImage(cellTarget, image)
 				painter.restore()
 
 			self._paintDust(painter, layout, flaws)

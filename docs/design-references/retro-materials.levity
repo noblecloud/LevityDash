@@ -1,0 +1,164 @@
+# Task 69 segment materials shown on the reference `blocks` kind until task 68's `segments` kind
+# lands: one tile per material, the same two cell places reading 16. Made-up data: `--scenario
+# retro-materials`.
+#
+# Render: render_dashboard.py docs/design-references/retro-materials-board.png
+#         --levity docs/design-references/retro-materials.levity --scenario retro-materials
+#         --size 1440x900
+theme: default
+background: '#0d0c0b'
+items:
+- type: group
+  name: board
+  items:
+  - type: text
+    text: Segment materials
+    geometry: {x: 4%, y: 3%, width: 60%, height: 5%}
+    color: $text
+    font: $display
+    weight: DemiBold
+    alignment: CenterLeft
+  - type: text
+    text: 'look: {material: ...} on the reference kind blocks · task 69 (the 16-segment sample is in the contact sheet)'
+    geometry: {x: 4%, y: 8%, width: 76%, height: 3.5%}
+    color: $muted
+    font: $body
+    alignment: CenterLeft
+
+  - type: group
+    name: led
+    geometry: {x: 4%, y: 14%, width: 29%, height: 38%}
+    border: {enabled: true, radius: 9%, fill: '#15130f', weight: 0}
+    items:
+    - type: text
+      text: LED · led
+      geometry: {x: 6%, y: 7%, width: 90%, height: 12%}
+      color: $muted
+      font: $display
+      alignment: CenterLeft
+      tracking: 0.08
+      matchingGroup: {group: global.cap, matchAll: true}
+    - type: retro
+      kind: blocks
+      key: materials.counter
+      format: '{:.0f}'
+      cells: 2
+      flaws: 0.35
+      detail: close
+      look: {material: led, glow: 0.5}
+      geometry: {x: 6%, y: 27%, width: 88%, height: 58%}
+
+  - type: group
+    name: vfd
+    geometry: {x: 35.5%, y: 14%, width: 29%, height: 38%}
+    border: {enabled: true, radius: 9%, fill: '#15130f', weight: 0}
+    items:
+    - type: text
+      text: VFD · vfd
+      geometry: {x: 6%, y: 7%, width: 90%, height: 12%}
+      color: $muted
+      font: $display
+      alignment: CenterLeft
+      tracking: 0.08
+      matchingGroup: {group: global.cap, matchAll: true}
+    - type: retro
+      kind: blocks
+      key: materials.counter
+      format: '{:.0f}'
+      cells: 2
+      flaws: 0.35
+      detail: close
+      look: {material: vfd, colour: '#7fffd4', mesh: 0.6, filament: true, glow: 0.5}
+      geometry: {x: 6%, y: 27%, width: 88%, height: 58%}
+
+  - type: group
+    name: numitron
+    geometry: {x: 67%, y: 14%, width: 29%, height: 38%}
+    border: {enabled: true, radius: 9%, fill: '#15130f', weight: 0}
+    items:
+    - type: text
+      text: Numitron · numitron
+      geometry: {x: 6%, y: 7%, width: 90%, height: 12%}
+      color: $muted
+      font: $display
+      alignment: CenterLeft
+      tracking: 0.08
+      matchingGroup: {group: global.cap, matchAll: true}
+    - type: retro
+      kind: blocks
+      key: materials.counter
+      format: '{:.0f}'
+      cells: 2
+      flaws: 0.35
+      detail: close
+      look: {material: numitron, glow: 0.5}
+      geometry: {x: 6%, y: 27%, width: 88%, height: 58%}
+
+  - type: group
+    name: plasma
+    geometry: {x: 4%, y: 55%, width: 29%, height: 38%}
+    border: {enabled: true, radius: 9%, fill: '#15130f', weight: 0}
+    items:
+    - type: text
+      text: Plasma · plasma
+      geometry: {x: 6%, y: 7%, width: 90%, height: 12%}
+      color: $muted
+      font: $display
+      alignment: CenterLeft
+      tracking: 0.08
+      matchingGroup: {group: global.cap, matchAll: true}
+    - type: retro
+      kind: blocks
+      key: materials.counter
+      format: '{:.0f}'
+      cells: 2
+      flaws: 0.35
+      detail: close
+      look: {material: plasma, glow: 0.6, dots: 0.7}
+      geometry: {x: 6%, y: 27%, width: 88%, height: 58%}
+
+  - type: group
+    name: lcd
+    geometry: {x: 35.5%, y: 55%, width: 29%, height: 38%}
+    border: {enabled: true, radius: 9%, fill: '#15130f', weight: 0}
+    items:
+    - type: text
+      text: Old LCD · lcd
+      geometry: {x: 6%, y: 7%, width: 90%, height: 12%}
+      color: $muted
+      font: $display
+      alignment: CenterLeft
+      tracking: 0.08
+      matchingGroup: {group: global.cap, matchAll: true}
+    - type: retro
+      kind: blocks
+      key: materials.counter
+      format: '{:.0f}'
+      cells: 2
+      flaws: 0.35
+      detail: close
+      look: {material: lcd, shadow: 0.35}
+      geometry: {x: 6%, y: 27%, width: 88%, height: 58%}
+
+  - type: group
+    name: bubble
+    geometry: {x: 67%, y: 55%, width: 29%, height: 38%}
+    border: {enabled: true, radius: 9%, fill: '#15130f', weight: 0}
+    items:
+    - type: text
+      text: Bubble LED · bubble-led
+      geometry: {x: 6%, y: 7%, width: 90%, height: 12%}
+      color: $muted
+      font: $display
+      alignment: CenterLeft
+      tracking: 0.08
+      matchingGroup: {group: global.cap, matchAll: true}
+    - type: retro
+      kind: blocks
+      key: materials.counter
+      format: '{:.0f}'
+      cells: 2
+      flaws: 0.35
+      detail: close
+      look: {material: bubble-led, dome: 0.55, dot: 0.55}
+      geometry: {x: 6%, y: 27%, width: 88%, height: 58%}
