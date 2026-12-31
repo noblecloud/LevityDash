@@ -646,6 +646,8 @@ def _loadItemGroup(parent: 'Panel', _type: str, group: list[dict], existing: lis
 					from LevityDash.lib.ui.frontends.PySide.Modules.Displays.liquidclock import LiquidClock as Panel
 				case 'marks':
 					from LevityDash.lib.ui.frontends.PySide.Modules.Displays.Marks import Marks as Panel
+				case 'retro':
+					from LevityDash.lib.ui.frontends.PySide.Modules.Displays.retro.item import Retro as Panel
 				case 'image':
 					from LevityDash.lib.ui.frontends.PySide.Modules.Displays.image.item import Image as Panel
 				case 'zone-plot':

@@ -107,6 +107,7 @@ Everything on screen is an **item** (`type:`), nested under `items:`. A **contai
 | Pins on a line, thickness following a second key | `pins:`, `thickness:` on a plot | `line-pins.levity`, `line-thickness.levity` |
 | Dots, rules, waves, ticks as the drawing itself | `type: marks` (ink tiles) | [Ink tiles](config/dashboard/ink.md) |
 | Whether many things are OK / warn / bad / off / unknown | `marks` with `style: lights`, preset `status-grid` | [Status lights](config/dashboard/status-lights.md) |
+| Old-school readouts: split flap, segments, nixie, dot matrix, drums, needle meters, CRT | `type: retro` with `kind:` (shared model: tables, flaws, states, overflow) | [Retro displays](config/dashboard/retro.md), `design-references/retro.levity` |
 | A radial plot of directions, hours or contacts | `polar` (rose, trail, clock, radar, carousel) | `presets/polar-*` |
 | Two readings against each other, with a target zone and a trend ETA | `zone-plot` | [Target zone](config/dashboard/zone-plot.md) |
 | A table with aligned columns | `preset: table` | [table](config/dashboard/table.md) |

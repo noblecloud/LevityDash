@@ -1,0 +1,836 @@
+"""`type: retro`: old-school numerical displays. The shared model; kinds add the shapes.
+
+```yaml
+- type: retro
+  kind: blocks                 # a kind from `kinds/` (blocks is the reference kind; tasks 68-75 add more)
+  key: environment.temperature.temperature   # or text: 'HELLO'
+  format: '{:.0f}'             # how the value becomes characters, as on a label
+  cells: auto                  # character places; auto = what the format needs
+  align: right                 # left | right | center inside the cells
+  look: {}                     # per kind: material, colour, size of segment, ...
+  flaws: 0.5                   # 0 clean .. 1 very old, or {ghost: .6, lag: .3, ...}
+  on-overflow: precision       # precision | dashes | shrink
+  missing: blank               # blank | dim | box for a character the table cannot show
+  stale-after: 15m             # dim to 40% and stop moving after this long without a value; null never stales
+  detail: auto                 # auto (dashboard density) | room (flaws off, no caption) | close
+  caption: auto                # false, a string, or auto (the unit when the cells do not carry it)
+  sound: {on: false}           # an option, off by default; see `sound.py`
+```
+
+A fixed set of character places, never a flexible text box. Cell width and height come from the
+item's box; the glyph table fixes the aspect ratio and the item letterboxes. See
+`docs/config/dashboard/retro.md` for the model, the glyph table format and how to add a kind.
+
+What the shared item owns: reading `key` (or fixed `text`) and formatting it, `cells`, `align`,
+the glyph fallback chain (`resolveText`), the overflow rules (`prepare`), both sizes (`detail`),
+the states (loading placeholder, empty powered-blank, normal, stale at 40%), the `flaws` switches,
+the atlas (lit/ghost pictures baked on the worker and blitted), the pair flipbook and shared
+slow timer used by motion kinds, the caption line, and the `sound` option's hook.
+"""
+from __future__ import annotations
+
+import math
+import time
+from typing import Optional
+
+from PySide6.QtCore import QRectF, Qt, QTimer
+from PySide6.QtGui import QColor, QFont, QFontMetricsF, QPainter
+from PySide6.QtWidgets import QGraphicsItem
+
+from LevityDash.lib.log import LevityPluginLog
+from LevityDash.lib.plugins.expressions import Expression, ExpressionError
+from LevityDash.lib.stateful import StateProperty
+from LevityDash.lib.ui.colors import Color, theme
+from LevityDash.lib.ui.frontends.PySide.Modules.Panel import Panel
+from LevityDash.lib.ui.frontends.PySide.Modules.condition import parseSeconds
+from LevityDash.lib.utils.shared import now as localNow
+from LevityDash.lib.valuesource import openValueSource
+from qolkit import Unset
+
+from . import registry
+from .atlas import atlas as sharedAtlas
+from .flipbook import flipbooks
+from .glyphs import GlyphUse, RetroError, spaceUse
+from .kinds import base as kindsBase  # noqa: F401 - imports the kinds package (registers them)
+from .model import (
+	Prepared, canonical, cellLayout, cellRandom, effectiveFlaws, flawKey, formatWidth,
+	parseFlaws, prepare as prepareDisplay, unitCaption,
+)
+from .sound import SoundSpec, inQuietHours, masterVolume, parseSound
+from .ticker import sharedClock
+
+__all__ = ['Retro']
+
+log = LevityPluginLog.getChild('Retro')
+
+#: The defaults of `flaws:` when no number is given (0 clean .. 1 very old).
+DEFAULT_FLAW_LEVEL = 0.35
+DEFAULT_STALE = '15m'
+
+
+def _refresh(self):
+	self._restart()
+
+
+class _Owner(Panel):
+	"""Stands in for `Retro` while its properties are made below (see `Marks`)."""
+
+
+_Owner.__name__ = 'Retro'
+
+RETURNS = {
+	'kind': str, 'key': str, 'text': str, 'format': str, 'cells': object, 'align': str,
+	'onOverflow': str, 'missing': str, 'flaws': object, 'detail': str, 'caption': object,
+	'staleAfter': str, 'sound': dict,
+}
+
+
+def _setting(name: str, default, decode, key: Optional[str] = None, allowNone: bool = False,
+             after=_refresh, sortOrder: int = 0):
+	"""A `StateProperty` that stores into `_{name}`, decoded by `decode` (as in `Marks`)."""
+	attr = f'_{name}'
+
+	def fget(self):
+		return getattr(self, attr)
+
+	def fset(self, value):
+		setattr(self, attr, value)
+
+	def fdecode(self, value):
+		if isinstance(value, dict) and not value:
+			return decode(default) if default is not None else None
+		return decode(value)
+
+	for function in (fget, fset, fdecode):
+		function.__name__ = name
+	fget.__annotations__ = {'return': RETURNS.get(name, float)}
+	prop = StateProperty(fget, owner=_Owner, key=key or name, default=default, allowNone=allowNone,
+	                     sortOrder=sortOrder, after=after)
+	return prop.setter(fset).decode(fdecode)
+
+
+def _oneOf(name: str, value, allowed: tuple):
+	value = str(value).strip().lower()
+	if value not in allowed:
+		raise RetroError(f'{name} is one of {", ".join(allowed)}, not {value!r}')
+	return value
+
+
+def _expression(name: str, value) -> Optional[str]:
+	if value is None or str(value).strip() == '':
+		return None
+	text = str(value).strip()
+	try:
+		Expression.parse(text)
+	except ExpressionError as error:
+		raise RetroError(f'{name}: {error}') from None
+	return text
+
+
+def _cells(value) -> Optional[int]:
+	if value is None or value in ('auto', 'Auto', 'AUTO', ''):
+		return None
+	if isinstance(value, bool):
+		raise RetroError(f'cells is a whole number or auto, not {value!r}')
+	try:
+		number = int(value)
+	except (TypeError, ValueError):
+		raise RetroError(f'cells is a whole number or auto, not {value!r}') from None
+	if number < 1 or number > 64:
+		raise RetroError(f'cells is a whole number from 1 to 64, not {value!r}')
+	return number
+
+
+def _durationText(value) -> str:
+	if value is None:
+		return 'never'
+	text = str(value).strip()
+	if text.lower() in ('never', 'none', 'off'):
+		return 'never'
+	# parseSeconds warns and returns 0 on nonsense; check the shape here so a bad setting is an error tile.
+	if isinstance(value, bool) or (parseSeconds(value, default=-1.0) < 0):
+		raise RetroError(f'stale-after is a duration such as 15m, 90s or 2h, or null, not {value!r}')
+	return text
+
+
+def _caption(value):
+	if value is None or value is False:
+		return False
+	if value is True:
+		return 'auto'
+	text = str(value).strip()
+	if not text or text.lower() in ('auto', 'true', 'on'):
+		return 'auto'
+	if text.lower() in ('false', 'off', 'none'):
+		return False
+	return text
+
+
+def _staleSeconds(text) -> Optional[float]:
+	if text in (None, 'never'):
+		return None
+	seconds = parseSeconds(text, default=0.0)
+	return seconds if seconds > 0 else None
+
+
+class Retro(Panel, tag='retro'):
+	"""A retro display. The settings are listed in the module docstring."""
+
+	__exclude__ = {..., 'items'}
+	_acceptsChildren = False
+
+	def __init__(self, *args, **kwargs):
+		self._ready = False
+		self._kind = 'blocks'
+		self._kindObj = None
+		self._table = None
+		self._tableKey = None
+		self._key = None
+		self._text = None
+		self._format = None
+		self._cells = None
+		self._align = 'right'
+		self._onOverflow = 'precision'
+		self._missing = 'blank'
+		self._flaws = DEFAULT_FLAW_LEVEL
+		self._look = {}
+		self._detail = 'auto'
+		self._caption = 'auto'
+		self._staleAfter = DEFAULT_STALE
+		self._staleLimit: Optional[float] = 900.0
+		self._sound = {}
+
+		self._source = None
+		self._sourceKey = None
+		self._value = None
+		self._received = False
+		self._lastSeen: Optional[float] = None
+		self._stale = False
+		self._staleTimer: Optional[QTimer] = None
+
+		self._styleKey = None
+		self._styleCache = None
+		self._noiseCache: dict = {}
+		self._seedName = ''
+		self._prevMode = None
+		self._prevUses = None
+		self._transitions: dict = {}
+		self._tickTime = 0.0
+		self._subscribed = False
+		self._paintError = None
+
+		super().__init__(*args, **kwargs)
+		self.setFlag(QGraphicsItem.GraphicsItemFlag.ItemHasNoContents, False)
+		self._staleTimer = QTimer()
+		self._staleTimer.setSingleShot(True)
+		self._staleTimer.timeout.connect(self._checkStale)
+		self._ready = True
+		self._seedName = str(getattr(self, 'stateName', None) or '')
+		self._restart()
+
+	@property
+	def isEmpty(self) -> bool:
+		return not self._key and self._text is None
+
+	# -- settings -----------------------------------------------------------------------------
+
+	kind = _setting('kind', 'blocks', lambda v: registry.getKind(v).name, sortOrder=10)
+	key = _setting('key', None, lambda v: _expression('key', v), allowNone=True, sortOrder=11)
+	text = _setting('text', None, lambda v: None if v is None or str(v) == '' else str(v), allowNone=True, sortOrder=12)
+	format = _setting('format', None, lambda v: None if v is None or str(v).strip() == '' else str(v),
+	                  allowNone=True, sortOrder=13)
+	cells = _setting('cells', None, _cells, allowNone=True, sortOrder=14)
+	align = _setting('align', 'right', lambda v: _oneOf('align', v, ('left', 'right', 'center')), sortOrder=15)
+	onOverflow = _setting('onOverflow', 'precision', lambda v: _oneOf('on-overflow', v, ('precision', 'dashes', 'shrink')),
+	                      key='on-overflow', sortOrder=16)
+	missing = _setting('missing', 'blank', lambda v: _oneOf('missing', v, ('blank', 'dim', 'box')), sortOrder=17)
+	flaws = _setting('flaws', DEFAULT_FLAW_LEVEL, lambda v: parseFlaws(v, default=DEFAULT_FLAW_LEVEL), sortOrder=18)
+	detail = _setting('detail', 'auto', lambda v: _oneOf('detail', v, ('auto', 'room', 'close')), sortOrder=20)
+	caption = _setting('caption', 'auto', _caption, allowNone=True, sortOrder=21)
+	staleAfter = _setting('staleAfter', DEFAULT_STALE, _durationText, key='stale-after', sortOrder=22)
+	sound = _setting('sound', {}, parseSound, sortOrder=23)
+
+	@StateProperty(key='look', default={}, sortOrder=19, after=_refresh)
+	def look(self) -> object:
+		return self._look
+
+	@look.setter
+	def look(self, value):
+		self._look = dict(value) if isinstance(value, dict) else {}
+
+	@look.decode
+	def look(self, value):
+		if value is None or value == {}:
+			return {}
+		if not isinstance(value, dict):
+			raise RetroError(f'look is a mapping, not {value!r}')
+		# Validate against the kind's look when the kind is known; a kind with a layout validates at restart.
+		try:
+			kind = registry.getKind(self._kind)
+			table = self._kindTable(kind)
+		except Exception:  # noqa: BLE001 - a table that needs a layout is validated in `_restart`
+			table = None
+			kind = registry.KINDS.get(self._kind)
+			if kind is None:
+				return dict(value)
+		kind.normalizeLook(dict(value), table)
+		return dict(value)
+
+	# -- kind / table / source -----------------------------------------------------------------
+
+	@staticmethod
+	def _kindTable(kind):
+		layout = None
+		try:
+			layout = kind.defaultLayout()
+		except NotImplementedError:
+			pass
+		return kind.table(layout)
+
+	def _selectTable(self):
+		kind = registry.getKind(self._kind)
+		self._kindObj = kind
+		layout = getattr(self, '_layout', None)
+		key = (kind.name, layout)
+		if self._table is None or self._tableKey != key:
+			self._table = kind.table(layout)
+			self._tableKey = key
+			self._transitions.clear()
+			self._prevMode = None
+			self._prevUses = None
+			self._styleKey = None
+			self._styleCache = None
+			self._noiseCache.clear()
+		# Validate the look now (it may have been decoded before a layout was known).
+		kind.normalizeLook(self._look, self._table)
+
+	def _restart(self):
+		if not getattr(self, '_ready', False):
+			return
+		self._seedName = str(getattr(self, 'stateName', None) or '')
+		self._staleLimit = _staleSeconds(self._staleAfter)
+		self._selectTable()
+		self._connect()
+		self._applyStale(self._computeStale())
+		self._syncTick()
+		self._scheduleStale()
+		self.update()
+
+	def _closeSource(self):
+		source, self._source = self._source, None
+		self._sourceKey = None
+		if source is not None:
+			try:
+				source.release()
+			except Exception:  # noqa: BLE001
+				pass
+
+	def _connect(self):
+		if self._key is None:
+			self._closeSource()
+			return
+		if self._sourceKey == self._key:
+			return
+		self._closeSource()
+		try:
+			source = openValueSource(self._key, f'retro {self._kind}', 'it shows no value')
+		except Exception as error:  # noqa: BLE001 - a bad key must not abort the dashboard load
+			log.warning(f'retro {self._kind} {self._key!r}: {error!r}; it shows no value')
+			source = None
+		self._source = source
+		self._sourceKey = self._key
+		self._value = None
+		self._received = False
+		self._lastSeen = None
+		if source is None:
+			return
+		try:
+			source.subscribe(lambda value: self._got(value))
+		except Exception:  # noqa: BLE001
+			pass
+		current = source.get()
+		if current is Unset:
+			return
+		self._received = True
+		if current is not None:
+			self._value = current
+			self._lastSeen = self._clockNow()
+
+	def _got(self, value):
+		if value is None or value is Unset:
+			self._value = None
+			self._received = True
+			self._lastSeen = None
+		else:
+			self._value = value
+			self._received = True
+			self._lastSeen = self._clockNow()
+		self._applyStale(self._computeStale())
+		self._scheduleStale()
+		try:
+			self.update()
+		except RuntimeError:
+			pass  # deleted by a reload while the source outlived it
+
+	# -- stale ---------------------------------------------------------------------------------
+
+	@staticmethod
+	def _clockNow() -> float:
+		return localNow().timestamp()
+
+	def _computeStale(self) -> bool:
+		if self._value is None or self._lastSeen is None or not self._staleLimit:
+			return False
+		return self._clockNow() - self._lastSeen > self._staleLimit
+
+	def _applyStale(self, stale: bool) -> None:
+		if stale == self._stale:
+			return
+		self._stale = stale
+		if stale:
+			self._transitions.clear()
+		self._syncTick()
+
+	def _checkStale(self):
+		self._applyStale(self._computeStale())
+		self._scheduleStale()
+		self.update()
+
+	def _scheduleStale(self):
+		timer = getattr(self, '_staleTimer', None)
+		if timer is None:
+			return
+		timer.stop()
+		if self._stale or self._value is None or self._lastSeen is None or not self._staleLimit:
+			return
+		remaining = self._lastSeen + self._staleLimit - self._clockNow()
+		if remaining <= 0:
+			QTimer.singleShot(0, self._checkStale)
+			return
+		timer.start(int(min(remaining, 3600) * 1000) + 50)
+
+	# -- motion: the one shared slow timer ---------------------------------------------------
+
+	def _flawValues(self, upClose: Optional[bool] = None) -> dict:
+		kind = self._kindObj
+		return effectiveFlaws(self._flaws, self._upClose() if upClose is None else upClose,
+		                      getattr(kind, 'DEFAULT_FLAWS', None))
+
+	def _needsTick(self) -> bool:
+		if self._stale:
+			return False
+		if self._transitions:
+			return True
+		if self._kindObj is not None and self._tickVisibleLook():
+			return True
+		try:
+			return self._flawValues().get('flicker', 0.0) > 0
+		except Exception:  # noqa: BLE001
+			return False
+
+	def _tickVisibleLook(self) -> bool:
+		try:
+			return bool(self._kindObj.wantsTick(self))
+		except Exception:  # noqa: BLE001
+			return False
+
+	def _tickVisible(self) -> bool:
+		try:
+			return self._needsTick() and self.isVisible() and self.scene() is not None
+		except RuntimeError:
+			return False
+
+	def _syncTick(self):
+		if not getattr(self, '_ready', False):
+			return
+		want = self._needsTick()
+		clock = sharedClock()
+		if want and not self._subscribed:
+			clock.subscribe(self)
+			self._subscribed = True
+		elif not want and self._subscribed:
+			clock.unsubscribe(self)
+			self._subscribed = False
+		elif self._subscribed:
+			clock.refresh()
+
+	def _tick(self, now: float):
+		self._tickTime = now
+		expired = []
+		for index, transition in list(self._transitions.items()):
+			if now - transition['start'] >= transition['duration']:
+				expired.append(index)
+		for index in expired:
+			self._transitions.pop(index, None)
+		self.update()
+		if expired and not self._needsTick():
+			self._syncTick()
+
+	def itemChange(self, change, value):
+		try:
+			if self._ready and change in (
+				QGraphicsItem.GraphicsItemChange.ItemVisibleHasChanged,
+				QGraphicsItem.GraphicsItemChange.ItemSceneHasChanged,
+			):
+				self._syncTick()
+		except Exception:  # noqa: BLE001
+			pass
+		return super().itemChange(change, value)
+
+	# -- size / style --------------------------------------------------------------------------
+
+	def _densityName(self):
+		try:
+			from LevityDash.lib.ui import density
+			from LevityDash.lib.config import userConfig
+			scene = self.scene()
+			base = getattr(scene, 'base', None) if scene is not None else None
+			dashboard = getattr(base, 'density', None)
+			config = userConfig.get('Display', 'density', fallback=None)
+			return density.choose(dashboard, config)
+		except Exception:  # noqa: BLE001
+			return None
+
+	def _upClose(self) -> bool:
+		if self._detail == 'close':
+			return True
+		if self._detail == 'room':
+			return False
+		return self._densityName() != 'room'
+
+	def _themeName(self):
+		try:
+			return str(getattr(theme.active(), 'name', '') or '')
+		except Exception:  # noqa: BLE001
+			return ''
+
+	def _styleFor(self, kind, table, upClose: bool) -> dict:
+		look = kind.normalizeLook(self._look, table)
+		key = (kind.name, table.id, canonical(look), self._themeName(), bool(upClose))
+		if self._styleKey != key or self._styleCache is None:
+			self._styleCache = kind.resolveStyle(look, table, upClose)
+			self._styleKey = key
+		return self._styleCache
+
+	def _noise(self, index: int) -> dict:
+		key = (self._seedName, self._kind, index)
+		noise = self._noiseCache.get(key)
+		if noise is None:
+			rng = cellRandom(self._seedName or 'retro', index)
+			noise = {
+				'uneven': rng.random(),
+				'flickerPhase': rng.random() * 2 * math.pi,
+				'flickerRate': 2.0 + 2.4 * rng.random(),
+				'dust': [(rng.random(), rng.random(), rng.random(), rng.random()) for _ in range(10)],
+			}
+			self._noiseCache[key] = noise
+		return noise
+
+	# -- states --------------------------------------------------------------------------------
+
+	def _resolved(self, table, kind) -> tuple:
+		"""`(mode, value, prepared_or_none, caption_text)` for the current reading."""
+		upClose = self._upClose()
+		value = self._value if self._key is not None else None
+		mode = 'normal'
+		prepared = None
+		fixedText = None if self._key is not None else self._text
+		if self._key is not None:
+			if not self._received:
+				mode = 'loading'
+			elif self._value is None:
+				mode = 'empty'
+		elif fixedText is None:
+			mode = 'loading'
+		if mode == 'normal':
+			prepared = prepareDisplay(
+				value, fixedText, self._format, self._cells, self._align, self._onOverflow,
+				self._missing, table=table, shrinkable=kind.shrinkable,
+				defaultCells=kind.defaultCells(table),
+			)
+			if prepared.text is None:
+				mode = 'empty'
+		caption = unitCaption(value, prepared.text if prepared is not None else None, self._caption, upClose)
+		return mode, value, prepared, caption
+
+	def _usesFor(self, mode: str, prepared: Optional[Prepared], table, kind) -> tuple:
+		if mode == 'normal' and prepared is not None:
+			cells = prepared.cells
+			out = []
+			for use in prepared.uses:
+				if use.status == 'exact' or use.status == 'folded' or use.status == 'approximated':
+					out.append((use.glyph, 'lit', use))
+				elif use.status == 'blank':
+					out.append((use.glyph, 'blank', use))
+				elif use.status == 'missing-blank':
+					out.append((None, 'missing-blank', use))
+				elif use.status == 'missing-dim':
+					out.append((use.glyph, 'ghost', use))
+				elif use.status == 'missing-box':
+					out.append((use.glyph, 'box', use))
+				else:
+					out.append((use.glyph, 'lit', use))
+			return tuple(out)
+		width = self._cells
+		if width is None:
+			width = formatWidth(self._format) or kind.defaultCells(table)
+		cells = max(1, int(width))
+		blankUse = spaceUse(table)
+		blank = (blankUse.glyph, 'blank', blankUse)
+		if mode == 'loading':
+			placeholder = table.placeholderKey or table.boxKey
+			uses = [(placeholder, 'placeholder', GlyphUse('', placeholder, 'placeholder'))]
+			uses += [blank] * (cells - 1)
+			return tuple(uses)
+		ghost = table.ghostKey
+		return tuple((ghost, 'ghost', GlyphUse('', ghost, 'ghost')) for _ in range(cells))
+
+	# -- painting ------------------------------------------------------------------------------
+
+	def _cellOpacity(self, flaws: dict, index: int, stale: bool, state: str) -> float:
+		noise = self._noise(index)
+		factor = 1.0
+		if stale:
+			factor *= 0.40
+		uneven = flaws.get('uneven', 0.0)
+		if uneven > 0:
+			factor *= 1.0 - uneven * 0.5 * noise['uneven']
+		flicker = flaws.get('flicker', 0.0)
+		if flicker > 0 and not stale and state in ('lit', 'box', 'ghost', 'placeholder'):
+			t = self._tickTime
+			phase = t * noise['flickerRate'] + noise['flickerPhase']
+			dip = max(0.0, math.sin(phase)) ** 12   # an occasional slow dim, not a strobe
+			factor *= 1.0 - flicker * 0.55 * dip
+		return max(0.0, min(1.0, factor))
+
+	def _captionFont(self, cellHeight: float) -> tuple:
+		try:
+			family = theme.active().font('body')
+		except Exception:  # noqa: BLE001
+			family = None
+		font = QFont(family) if family else QFont()
+		font.setPixelSize(max(1, round(cellHeight * 0.16)))
+		return font, QColor(Color.decode('$muted').QColor)
+
+	def _paintDust(self, painter: QPainter, layout, flaws: dict) -> None:
+		dust = flaws.get('dust', 0.0)
+		if dust <= 0:
+			return
+		painter.save()
+		painter.setPen(Qt.PenStyle.NoPen)
+		count = max(0, min(10, int(round(dust * 18))))
+		for index in range(layout.cells):
+			if count <= 0:
+				break
+			x, y, w, h = layout.rect(index)
+			for u, v, a, r in self._noise(index)['dust'][:count]:
+				color = QColor(255, 250, 238, int(max(0.0, min(1.0, dust * 0.55 * (0.3 + 0.7 * a))) * 255))
+				painter.setBrush(color)
+				px, py = x + w * u, y + h * v
+				radius = max(0.4, min(w, h) * (0.006 + 0.014 * r))
+				painter.drawEllipse(QRectF(px - radius, py - radius, radius * 2, radius * 2))
+		painter.restore()
+
+	def _advanceTransitions(self, mode: str, uses: tuple, kind, table, style: dict, flaws: dict,
+	                        upClose: bool, pixelW: int, pixelH: int, themeName: str, duration: float):
+		if mode != 'normal' or not kind.TRANSITION or self._stale:
+			if mode != 'normal' or not kind.TRANSITION:
+				self._transitions.clear()
+			self._prevMode = mode
+			self._prevUses = uses
+			return
+		previousUses, previousMode = self._prevUses, self._prevMode
+		self._prevMode = mode
+		self._prevUses = uses
+		if previousUses is None or previousMode != 'normal':
+			return
+		now = self._tickTime or time.monotonic()
+		fkey = flawKey(flaws)
+		look = kind.normalizeLook(self._look, table)
+		count = max(2, int(kind.transitionFrames(look)))
+		for index, (glyph, state, use) in enumerate(uses):
+			old = previousUses[index] if index < len(previousUses) else None
+			if old is None:
+				continue
+			oldGlyph, oldState, _ = old
+			if oldGlyph == glyph and oldState == state:
+				self._transitions.pop(index, None)
+				continue
+			key = flipbooks().keyFor(kind.name, table.id, oldGlyph, oldState, glyph, state, count,
+			                         pixelW, pixelH, style, fkey, upClose, themeName)
+			transition = {
+				'old': oldGlyph, 'oldState': oldState, 'new': glyph, 'newState': state,
+				'start': now, 'duration': duration, 'count': count, 'key': key,
+			}
+			self._transitions[index] = transition
+
+			def drawFrame(painter, rect, frame, index=index, transition=transition, kind=kind, table=table,
+			              style=style, flaws=flaws, upClose=upClose, timeline=(oldGlyph, oldState, glyph, state)):
+				t = frame / max(1, transition['count'] - 1)
+				kind.drawTransitionFrame(painter, rect, timeline[0], timeline[2], t, style, flaws, table, upClose)
+
+			flipbooks().request(key, count, pixelW, pixelH, drawFrame, callback=self._picturesLanded)
+
+	def _picturesLanded(self):
+		try:
+			self.update()
+		except RuntimeError:
+			pass
+
+	def drawInto(self, painter: QPainter, rect: QRectF):
+		"""The picture of the current reading on `painter`, in `rect`. Also what tests and renders call."""
+		kind = registry.getKind(self._kind)
+		table = self._table
+		if table is None:
+			self._selectTable()
+			table = self._table
+		upClose = self._upClose()
+		self._applyStale(self._computeStale())
+		flaws = self._flawValues(upClose)
+		style = self._styleFor(kind, table, upClose)
+		mode, value, prepared, caption = self._resolved(table, kind)
+		uses = self._usesFor(mode, prepared, table, kind)
+
+		painter.save()
+		painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+		try:
+			area = QRectF(rect)
+			captionH = 0.0
+			if caption:
+				captionH = max(2.0, rect.height() * 0.14)
+				area.setHeight(max(1.0, rect.height() - captionH))
+			layout = cellLayout((area.left(), area.top(), area.width(), area.height()), len(uses), table.aspect, table.gap)
+			if layout.cellWidth <= 0.5 or layout.cellHeight <= 0.5:
+				return
+			try:
+				dpr = max(1.0, min(3.0, float(painter.device().devicePixelRatioF())))
+			except Exception:  # noqa: BLE001
+				dpr = 1.0
+			pixelW = max(1, round(layout.cellWidth * dpr))
+			pixelH = max(1, round(layout.cellHeight * dpr))
+			themeName = self._themeName()
+			fkey = flawKey(flaws)
+			if kind.TRANSITION:
+				look = kind.normalizeLook(self._look, table)
+				duration = kind.transitionDuration(look)
+			else:
+				duration = 0.0
+			self._advanceTransitions(mode, uses, kind, table, style, flaws, upClose, pixelW, pixelH, themeName, duration)
+			if kind.TRANSITION and self._transitions:
+				self._syncTick()
+
+			for index, (glyph, state, use) in enumerate(uses):
+				x, y, w, h = layout.rect(index)
+				cellRect = QRectF(x, y, w, h)
+				opacity = self._cellOpacity(flaws, index, self._stale, state)
+				painter.save()
+				painter.setOpacity(opacity)
+				transition = self._transitions.get(index) if mode == 'normal' else None
+				if transition is not None:
+					now = self._tickTime or time.monotonic()
+					progress = max(0.0, min(1.0, (now - transition['start']) / max(1e-6, transition['duration'])))
+					frames = flipbooks().get(transition['key'])
+					if frames:
+						frameIndex = min(len(frames) - 1, int(round(progress * (len(frames) - 1))))
+						painter.drawImage(cellRect, frames[frameIndex])
+					else:
+						kind.drawTransitionFrame(painter, cellRect, transition['old'], transition['new'], progress,
+						                         style, flaws, table, upClose)
+				else:
+					key = sharedAtlas().keyFor(kind.name, table.id, glyph, state, pixelW, pixelH, style, fkey, upClose, themeName)
+					image = sharedAtlas().get(key)
+					if image is None:
+						def draw(painter, imageRect, glyph=glyph, state=state, style=style, flaws=flaws, kind=kind, table=table, upClose=upClose):
+							kind.drawCell(painter, imageRect, glyph, state, style, flaws, table, upClose)
+						sharedAtlas().request(key, pixelW, pixelH, draw, callback=self._picturesLanded)
+						kind.drawCell(painter, cellRect, glyph, state, style, flaws, table, upClose)
+					else:
+						painter.drawImage(cellRect, image)
+				painter.restore()
+
+			self._paintDust(painter, layout, flaws)
+			if caption:
+				font, ink = self._captionFont(layout.cellHeight)
+				painter.setFont(font)
+				painter.setPen(ink)
+				captionRect = QRectF(rect.left(), area.bottom(), rect.width(), captionH)
+				painter.drawText(captionRect, int(Qt.AlignmentFlag.AlignHCenter | Qt.AlignmentFlag.AlignVCenter), str(caption))
+		finally:
+			painter.restore()
+
+	def paint(self, painter: QPainter, option=None, widget=None):
+		rect = QRectF(self.rect())
+		if rect.width() < 4 or rect.height() < 4:
+			return
+		try:
+			self.drawInto(painter, rect)
+		except Exception as error:  # noqa: BLE001 - a paint error must not take the dashboard down
+			if self._paintError != repr(error):
+				self._paintError = repr(error)
+				log.exception(f'retro {self._kind} failed to paint: {error!r}')
+
+	# -- sound (the hook only; kinds ship their cues) -----------------------------------------
+
+	def soundSpec(self) -> SoundSpec:
+		spec = parseSound(self._sound)
+		return SoundSpec(on=bool(spec.get('on', False)), volume=float(spec.get('volume', 0.4)),
+		                 quietHours=spec.get('quiet-hours', 'night'), cue=spec.get('cue', 'auto'))
+
+	def _nightActive(self) -> bool:
+		try:
+			scene = self.scene()
+			base = getattr(scene, 'base', None) if scene is not None else None
+			nm = getattr(base, '_nightMode', None)
+			return bool(nm is not None and float(getattr(nm, 'level', 0.0)) >= 0.5)
+		except Exception:  # noqa: BLE001
+			return False
+
+	def soundCue(self, cue: str = 'auto', cell: Optional[int] = None, strength: float = 1.0) -> bool:
+		"""Ask for a cue after a visual change. Returns True when an audio backend would play it.
+
+		Off by default (`sound: {on: false}`), silent in quiet hours and when `on` is off; sound must
+		never delay a visual change, so call this after the cell has been drawn or queued.
+		"""
+		try:
+			spec = self.soundSpec()
+		except Exception:  # noqa: BLE001
+			return False
+		if not spec.on:
+			return False
+		requested = str(cue).strip().lower()
+		if requested in ('none', 'off') or spec.cue == 'none':
+			return False
+		if spec.cue != 'auto' and requested != 'auto' and requested != spec.cue:
+			return False
+		volume = spec.volume * masterVolume() * max(0.0, min(1.0, float(strength)))
+		if volume <= 0:
+			return False
+		now = localNow()
+		minutes = now.hour * 60 + now.minute + now.second / 60
+		if inQuietHours(spec, minutes, self._nightActive()):
+			return False
+		return bool(self._playSound(requested if requested != 'auto' else spec.cue, volume, cell))
+
+	def _playSound(self, cue: str, volume: float, cell: Optional[int]) -> bool:
+		"""Audio goes here (Qt Multimedia, one shared player in a kind task). The shared model stays silent."""
+		return False
+
+	# -- lifecycle -----------------------------------------------------------------------------
+
+	def release(self):
+		"""Stop timers, let go of the value source and the shared clock. Reload and `delete` both end here."""
+		for timer in (getattr(self, '_staleTimer', None),):
+			if timer is not None:
+				timer.stop()
+		self._closeSource()
+		if self._subscribed:
+			try:
+				sharedClock().unsubscribe(self)
+			except Exception:  # noqa: BLE001
+				pass
+			self._subscribed = False
+		self._transitions.clear()
+
+	def delete(self):
+		self.release()
+		super().delete()

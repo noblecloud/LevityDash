@@ -1,0 +1,8 @@
+# Made-up readings for the retro shared model gallery (`docs/design-references/retro.levity`):
+# a comfortable temperature and a four-digit counter; `retro.waiting` is left out on purpose so
+# that tile shows the loading placeholder. Use with `--scenario retro`.
+name: retro
+description: 'A made-up temperature and counter for the retro shared model gallery.'
+keys:
+  environment.temperature.temperature: {value: 72, unit: f, title: Indoor}
+  retro.long: {value: 1234, unit: count, title: Counter}
