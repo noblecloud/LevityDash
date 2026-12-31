@@ -33,7 +33,10 @@ def test_look_selection_across_temperatures():
 	for f in (110.0, 98.0, 90.0, 86.0):
 		assert tp.lookFor(f) == 'lava', f
 		assert read(tp.textAt(f), (f - 32) / 1.8, spec).look == 'lava', f
-	for f in (85.99, 85.0, 84.0, 62.0, 46.0, 28.0, 20.0, 14.0, tp.ICE_F + 0.01):
+	for f in (85.99, 85.0, 84.0, 62.0, 46.0, 44.0):
+		assert tp.lookFor(f) == 'rock', f
+		assert read(tp.textAt(f), (f - 32) / 1.8, spec).look == 'rock', f
+	for f in (43.0, 28.0, 20.0, 14.0, tp.ICE_F + 0.01):
 		assert tp.lookFor(f) == 'stone', f
 		assert read(tp.textAt(f), (f - 32) / 1.8, spec).look == 'stone', f
 	for f in (tp.ICE_F - 0.01, 13.5, 12.0, 8.0, 0.0, -5.0, -10.0):
@@ -70,7 +73,7 @@ def test_numeral_text_follows_temperature():
 def test_scenario_list_is_valid():
 	assert tp.SCENARIOS == (98, 90, 84, 62, 46, 28, 14, 8, -5)
 	assert len(set(tp.SCENARIOS)) == len(tp.SCENARIOS)
-	expected = {98: 'lava', 90: 'lava', 84: 'stone', 62: 'stone', 46: 'stone', 28: 'stone', 14: 'stone', 8: 'ice', -5: 'ice'}
+	expected = {98: 'lava', 90: 'lava', 84: 'rock', 62: 'rock', 46: 'rock', 28: 'stone', 14: 'stone', 8: 'ice', -5: 'ice'}
 	for t in tp.SCENARIOS:
 		assert tp.LOW <= t <= tp.HIGH, t
 		reading = tp.readingFor(t)

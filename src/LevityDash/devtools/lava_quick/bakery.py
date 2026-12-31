@@ -25,7 +25,7 @@ NICE = 15
 
 @lru_cache(1)
 def _code() -> str:
-	return hashlib.sha1(b''.join((HERE / name).read_bytes() for name in ('bake.py', 'freeze.py', 'bakery.py'))).hexdigest()
+	return hashlib.sha1(b''.join((HERE / name).read_bytes() for name in ('bake.py', 'freeze.py', 'rock.py', 'bakery.py'))).hexdigest()
 
 
 def job(number: int, unit='f', look='ice', font=None, axes=None, sign='°') -> dict:
@@ -60,6 +60,10 @@ def make(job: dict, folder: Path) -> Path:
 		from bake import stonepictures
 		_, about['props'] = weather(job['celsius'])
 		pictures = stonepictures(job['text'], job['celsius'], axes=axes, path=font)
+	elif job['look'] == 'rock':
+		from rock import rockpictures
+		_, about['props'] = weather(job['celsius'])
+		pictures = rockpictures(job['text'], job['celsius'], axes=axes, path=font)
 	else:
 		shape, light, about['hang'] = bake(job['text'], {}, axes=axes, path=font)
 		pictures = {'shape': shape, 'light': light, 'rays': rays(shape)}

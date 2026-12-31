@@ -70,6 +70,14 @@ outline, plumes from `lines.png` along a subset of seams, so the 24–30 °F fra
 speckled coat. `moss` is a 0..0.6 green-grey stipple in the pits and lower plate edges, default 0, not wired to data (humidity of the same
 place is the likely key).
 
+Dry stone (44–86 °F) is a carved solid block instead: `rock.py` cuts each digit out of a slab (`max(outline(x, y), |z| - T/2)`,
+T 0.32) with the minimum/maximum of scattered tilted planes and fine grain, sphere-traces it once from a nearly parallel eye and
+bakes `rock.png` (upper: normal x, normal y, occlusion; lower: albedo tone, depth, coverage) plus a `shape.png` ink mask.
+`Rock.qml` + `shaders/rock.frag` light those pictures: a warm upper-left key with a 16-step shadow march over the depth picture,
+cool sky fill, albedo `#404145`–`#858078`, near-zero specular. `bakery.py` bakes it under `look='rock'`; `lava-ice: {stone: true}`
+routes 44 °F up to `lava-from` to it and keeps the stone look below 44 °F for wet, frost and ice. Rebuild the shader with
+`pyside6-qsb --glsl "100 es,120,150" --hlsl 50 --msl 12 -o rock.frag.qsb rock.frag`.
+
 Playground: `python playground.py --mode stone` (or the Stone radio) has a temperature slider -10..110 °F showing all twelve channels, a 24 s
 sweep 98 → 10 → 98, pin-a-channel for damp/beads/rime/skin/core, black-grid ground by default, and live sliders for `relief`, `beadScale`,
 `reach`, `moss`, `stoneScale`, `shimmer` and the stone/edge colours. The playground's stone pictures carry 26 °F ice weather so the layers are

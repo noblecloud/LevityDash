@@ -141,3 +141,37 @@ def test_the_ice_code_in_stone_has_not_drifted_from_ice_frag():
 	body_ice = body_ice.replace('fragColor = vec4(mix(back, ice, cover), 1.0) * qt_Opacity;', 'return mix(back, ice, cover);')
 	compact = lambda text: re.sub(r'\s+', ' ', text).strip()
 	assert compact(body_ice) == compact(body_stone)
+
+
+def test_the_dry_rock_block_bakes_deterministically(app):
+	import rock
+	from bake import FIELD
+	times = {}
+	first = rock.rockpictures('62°', 16.67, times=times)
+	second = rock.rockpictures('62°', 16.67)
+	assert set(first) == {'rock', 'shape'}
+	for name in first:
+		assert digest(first[name]) == digest(second[name]), name
+		assert not first[name].hasAlphaChannel(), name
+		tall = 2 if name == 'rock' else 1
+		assert first[name].width() == round(FIELD[0] * 400) and first[name].height() == round(FIELD[1] * 400) * tall, name
+	assert times['carve'] > 0 and times['trace'] > 0 and times['pictures'] > 0
+	a = image_array(first['rock']).astype(float) / 255
+	h = a.shape[0] // 2
+	upper, lower = a[:h], a[h:]
+	cov = lower[..., 2]
+	inside = cov > 0.9
+	assert inside.sum() > 30000                       # the block covers a real glyph
+	assert cov.min() < 0.05 and cov.max() > 0.98      # and fades to the background
+	# normals lean upright and are not flat grey
+	nx, ny = upper[..., 0] * 2 - 1, upper[..., 1] * 2 - 1
+	assert np.abs(nx[inside]).mean() > 0.02 and np.abs(ny[inside]).mean() > 0.02
+	# depth runs from the front face (1) back into the side walls
+	depth = lower[..., 1]
+	assert depth[inside].max() > 0.95 and depth[inside].min() < 0.55
+	# albedo tone spans the stone's two colours
+	tone = lower[..., 0]
+	assert 0.15 < tone[inside].mean() < 0.85 and tone[inside].max() > 0.8
+	# the mask reads like the other shapes (green < 127 inside) so the bakery can find the ink span
+	shape = image_array(first['shape'])
+	assert (shape[..., 1] < 127).mean() > 0.05 and (shape[..., 1] < 127).mean() < 0.6

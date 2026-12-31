@@ -19,7 +19,7 @@ from dataclasses import dataclass
 from typing import Any, NamedTuple, Optional
 
 from LevityDash.lib.ui.thermal import parseTemperature
-from LevityDash.lib.ui.thermal_state import iceEnd
+from LevityDash.lib.ui.thermal_state import iceEnd, spanFahrenheit
 
 __all__ = ['LavaIce', 'Reading', 'celsiusOf', 'decode', 'read']
 
@@ -103,7 +103,12 @@ def read(text: Optional[str], celsius: Optional[float], spec: LavaIce) -> Option
 	if celsius >= spec.lavaFrom:
 		look = 'lava'
 	elif spec.stone:
-		look = 'ice' if celsius <= _iceEndCelsius(spec) else 'stone'
+		if celsius <= _iceEndCelsius(spec):
+			look = 'ice'
+		else:
+			cold, hot = spanFahrenheit(spec.span)
+			dry = cold + (44.0 - 34.0) * (hot - cold) / 52.0     # the table's 44 °F dry-stone anchor, in this span
+			look = 'rock' if celsius * 1.8 + 32.0 >= dry else 'stone'
 	elif celsius <= spec.iceUntil:
 		look = 'ice'
 	else:

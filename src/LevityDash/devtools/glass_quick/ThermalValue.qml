@@ -66,21 +66,27 @@ Item {
 		z: value.front === index ? 1 : 0
 		opacity: value.front === index ? 1 : 0
 		visible: opacity > 0
-		sourceComponent: made === null ? null : made.look === "stone" ? (bakedFolder === "" ? null : stoneLook) : made.look === "ice" ? ice : lava
+		sourceComponent: made === null ? null : made.look === "stone" ? (bakedFolder === "" ? null : stoneLook) : made.look === "rock" ? (bakedFolder === "" ? null : rockLook) : made.look === "ice" ? ice : lava
 		onMadeChanged: {
 			if (!made) { bakedFolder = ""; nextFolder = ""; swap = 0; return }
-			if (made.look === "stone") {
+			if (made.look === "rock") {
+				bakedFolder = made.folder
+			} else if (made.look === "stone") {
 				if (bakedFolder === "") bakedFolder = made.folder
 				else if (bakedFolder !== made.folder && nextFolder !== made.folder) { nextFolder = made.folder; swapAnim.restart() }
 			}
 		}
-		Component.onCompleted: if (made && made.look === "stone" && bakedFolder === "") bakedFolder = made.folder
+		Component.onCompleted: if (made && (made.look === "stone" || made.look === "rock") && bakedFolder === "") bakedFolder = made.folder
 		NumberAnimation { id: swapAnim; target: slot; property: "swap"; from: 0; to: 1; duration: 800; easing.type: Easing.InOutQuad
 			onFinished: { slot.bakedFolder = slot.nextFolder; slot.nextFolder = ""; slot.swap = 0 } }
 		onReadyChanged: if (ready) value.up(index)
 		Behavior on opacity {
 			enabled: value.front === slot.index   // the new one fades in over the old, which goes when it is covered
 			NumberAnimation { duration: 500; easing.type: Easing.InOutQuad; onRunningChanged: if (!running) value.settle() }
+		}
+		Component {
+			id: rockLook
+			Rock { groundItem: value.groundItem; origin: slot.origin; background: true; baked: slot.made.folder }
 		}
 		Component {
 			id: lava

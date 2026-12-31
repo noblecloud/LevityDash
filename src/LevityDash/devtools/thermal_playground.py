@@ -721,12 +721,12 @@ def selftest(window: Playground) -> tuple[list, int]:
 		QApplication.processEvents()
 
 	settled('start')
-	check(window.look == 'stone', f'start look is {window.look}, expected stone')
+	check(window.look == 'rock', f'start look is {window.look}, expected rock')
 	check(window.previewShown(), 'start: preview is blank')
 
 	# The real table's ice end for the default span is 13.7 °F (the 14 °F anchor mapped through 1..30 °C): 14.0 is
 	# still stone (its core at 1%), 13.5 is ice. Lava switches at 86 °F.
-	for temp, look in ((98.0, 'lava'), (86.0, 'lava'), (85.9, 'stone'), (84.0, 'stone'), (62.0, 'stone'), (26.0, 'stone'), (14.0, 'stone'), (13.5, 'ice'), (8.0, 'ice'), (-5.0, 'ice')):
+	for temp, look in ((98.0, 'lava'), (86.0, 'lava'), (85.9, 'rock'), (84.0, 'rock'), (62.0, 'rock'), (46.0, 'rock'), (44.0, 'rock'), (43.0, 'stone'), (26.0, 'stone'), (14.0, 'stone'), (13.5, 'ice'), (8.0, 'ice'), (-5.0, 'ice')):
 		window.slider.setValue(int(round(temp * 10)))     # drive the slider itself, as a person would
 		QApplication.processEvents()
 		settled(f'{temp:g} °F')
