@@ -1,0 +1,177 @@
+# Flow: made-up home energy flows through four nodes (solar, battery, house, grid) at three moments
+# and a doctored balance. Every item uses the `flow` scenario; the grid link is a hairline with no dots
+# at night, battery level fills the battery node, a missing node (`water`) is hollow with a dashed link,
+# and the doctored set (bottom right) shows the `?` balance badge. Row and custom layouts are at the
+# bottom. Close shows values, arrows, the battery percentage and `in`; room hides the numbers.
+#
+#   render_dashboard.py out.png --levity docs/design-references/flow.levity --scenario flow \
+#       --size 1440x900 --scale 2 --freeze-time 2026-10-07T15:40:00
+theme: dusk
+items:
+  - type: flow
+    name: flow-day-close
+    geometry: {x: 2%, y: 3%, width: 30%, height: 30%}
+    detail: close
+    layout: hub
+    nodes:
+      - {name: solar, key: day.solar.power, icon: kl:sun}
+      - {name: battery, key: day.battery.power, icon: kl:battery, fill: day.battery.level}
+      - {name: house, key: day.load.power, icon: kl:home, hub: true}
+      - {name: grid, key: day.grid.power, icon: kl:power}
+    links:
+      - {from: solar, to: house}
+      - {from: battery, to: house, signed: true}
+      - {from: grid, to: house, signed: true}
+    scale: {max: 6 kW}
+    motion: dots
+
+  - type: flow
+    name: flow-night-close
+    geometry: {x: 34%, y: 3%, width: 30%, height: 30%}
+    detail: close
+    layout: hub
+    nodes:
+      - {name: solar, key: night.solar.power, icon: kl:sun}
+      - {name: battery, key: night.battery.power, icon: kl:battery, fill: night.battery.level}
+      - {name: house, key: night.load.power, icon: kl:home, hub: true}
+      - {name: grid, key: night.grid.power, icon: kl:power}
+    links:
+      - {from: solar, to: house}
+      - {from: battery, to: house, signed: true}
+      - {from: grid, to: house, signed: true}
+    scale: {max: 6 kW}
+    motion: dots
+
+  - type: flow
+    name: flow-export-close
+    geometry: {x: 66%, y: 3%, width: 32%, height: 30%}
+    detail: close
+    layout: hub
+    nodes:
+      - {name: solar, key: export.solar.power, icon: kl:sun}
+      - {name: battery, key: export.battery.power, icon: kl:battery, fill: export.battery.level}
+      - {name: house, key: export.load.power, icon: kl:home, hub: true}
+      - {name: grid, key: export.grid.power, icon: kl:power}
+    links:
+      - {from: solar, to: house}
+      - {from: battery, to: house, signed: true}
+      - {from: grid, to: house, signed: true}
+    scale: {max: 6 kW}
+    motion: dots
+
+  - type: flow
+    name: flow-day-room
+    geometry: {x: 2%, y: 35%, width: 30%, height: 24%}
+    detail: room
+    layout: hub
+    nodes:
+      - {name: solar, key: day.solar.power, icon: kl:sun}
+      - {name: battery, key: day.battery.power, icon: kl:battery, fill: day.battery.level}
+      - {name: house, key: day.load.power, icon: kl:home, hub: true}
+      - {name: grid, key: day.grid.power, icon: kl:power}
+    links:
+      - {from: solar, to: house}
+      - {from: battery, to: house, signed: true}
+      - {from: grid, to: house, signed: true}
+    scale: {max: 6 kW}
+    motion: dots
+
+  - type: flow
+    name: flow-night-room
+    geometry: {x: 34%, y: 35%, width: 30%, height: 24%}
+    detail: room
+    layout: hub
+    nodes:
+      - {name: solar, key: night.solar.power, icon: kl:sun}
+      - {name: battery, key: night.battery.power, icon: kl:battery, fill: night.battery.level}
+      - {name: house, key: night.load.power, icon: kl:home, hub: true}
+      - {name: grid, key: night.grid.power, icon: kl:power}
+    links:
+      - {from: solar, to: house}
+      - {from: battery, to: house, signed: true}
+      - {from: grid, to: house, signed: true}
+    scale: {max: 6 kW}
+    motion: dots
+
+  - type: flow
+    name: flow-export-room
+    geometry: {x: 66%, y: 35%, width: 32%, height: 24%}
+    detail: room
+    layout: hub
+    nodes:
+      - {name: solar, key: export.solar.power, icon: kl:sun}
+      - {name: battery, key: export.battery.power, icon: kl:battery, fill: export.battery.level}
+      - {name: house, key: export.load.power, icon: kl:home, hub: true}
+      - {name: grid, key: export.grid.power, icon: kl:power}
+    links:
+      - {from: solar, to: house}
+      - {from: battery, to: house, signed: true}
+      - {from: grid, to: house, signed: true}
+    scale: {max: 6 kW}
+    motion: dots
+
+  - type: flow
+    name: flow-row
+    geometry: {x: 2%, y: 62%, width: 26%, height: 36%}
+    detail: close
+    layout: row
+    nodes:
+      - {name: solar, key: day.solar.power, icon: kl:sun}
+      - {name: house, key: day.load.power, icon: kl:home, hub: true}
+      - {name: battery, key: day.battery.power, icon: kl:battery, fill: day.battery.level}
+    links:
+      - {from: solar, to: house}
+      - {from: battery, to: house, signed: true}
+    scale: {max: 6 kW}
+    motion: dots
+
+  - type: flow
+    name: flow-custom
+    geometry: {x: 30%, y: 62%, width: 24%, height: 36%}
+    detail: close
+    layout: custom
+    nodes:
+      - {name: solar, key: day.solar.power, icon: kl:sun, x: 30%, y: 12%}
+      - {name: battery, key: day.battery.power, icon: kl:battery, fill: day.battery.level, x: 14%, y: 60%}
+      - {name: house, key: day.load.power, icon: kl:home, hub: true, x: 56%, y: 56%}
+      - {name: grid, key: day.grid.power, icon: kl:power, x: 88%, y: 28%}
+    links:
+      - {from: solar, to: house}
+      - {from: battery, to: house, signed: true}
+      - {from: grid, to: house, signed: true}
+    scale: {max: 6 kW}
+    motion: dots
+
+  - type: flow
+    name: flow-missing
+    geometry: {x: 56%, y: 62%, width: 22%, height: 36%}
+    detail: close
+    layout: hub
+    nodes:
+      - {name: solar, key: day.solar.power, icon: kl:sun}
+      - {name: battery, key: day.battery.power, icon: kl:battery, fill: day.battery.level}
+      - {name: house, key: day.load.power, icon: kl:home, hub: true}
+      - {name: water, key: home.water.power, icon: kl:droplet}
+    links:
+      - {from: solar, to: house}
+      - {from: battery, to: house, signed: true}
+      - {from: water, to: house, signed: true}
+    scale: {max: 6 kW}
+    motion: dots
+
+  - type: flow
+    name: flow-doctored
+    geometry: {x: 80%, y: 62%, width: 18%, height: 36%}
+    detail: close
+    layout: hub
+    nodes:
+      - {name: solar, key: doctored.solar.power, icon: kl:sun}
+      - {name: battery, key: doctored.battery.power, icon: kl:battery, fill: doctored.battery.level}
+      - {name: house, key: doctored.load.power, icon: kl:home, hub: true}
+      - {name: grid, key: doctored.grid.power, icon: kl:power}
+    links:
+      - {from: solar, to: house}
+      - {from: battery, to: house, signed: true}
+      - {from: grid, to: house, signed: true}
+    scale: {max: 6 kW}
+    motion: dots

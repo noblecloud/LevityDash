@@ -1051,5 +1051,19 @@ Tag: `heatmap`  ·  class `Heatmap`
 | `detail` | `'auto'` | `auto` (default) follows the dashboard's `density`; `room` draws the grid and one streak figure; `close` adds month labels, weekday letters, the legend, today's value and both streaks. |
 | `stale-after` | `'15m'` | How long without a fresh live reading before today's square dims, default `15m`; `null` or `0` never stales. |
 
+#### `type: flow`
+Tag: `flow`  ·  class `Flow`
+
+| Key | Default | What it does |
+|---|---|---|
+| `nodes` | `[]` | The nodes: `{name, key, icon, fill, hub, color, x, y, label}` each; `name` is unique and used by links. |
+| `links` | `[]` | The links: `{from, to}` between node names; `amount` is the `from` node's value unless given as a key, expression or number; `signed: true` lets a negative amount flow the other way. |
+| `layout` | `'hub'` | `hub` (the hub at the centre, the others around it), `row` (nodes left to right) or `custom` (each node's `x`/`y`). |
+| `motion` | `'dots'` | `dots` (default: dots travelling along the links), `pulse` (a soft glow breathing on active links) or `none` (thickness alone). |
+| `scale` | `None` | The reading that draws the thickest link, with its unit: `{max: 6 kW}`; omitted, the largest flow is full thickness. |
+| `tolerance` | `None` | How far the hub's net inflow may differ from its own value before the `?` warning shows, e.g. `0.3 kW`; omitted, 5% of the scale. |
+| `detail` | `'auto'` | `auto` (default) follows the dashboard's `density`; `room` shows big icons, labels and link thickness; `close` adds values, signed arrows, battery level, balance and the warning badge. |
+| `stale-after` | `'15m'` | How long without a fresh reading before all motion stops and node values dim, default `15m`; `null` or `0` never stales. |
+
 <!-- /GENERATED:other -->
 

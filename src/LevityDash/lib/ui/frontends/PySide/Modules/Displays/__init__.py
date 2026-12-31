@@ -59,3 +59,4 @@ from .zoneplot.item import ZonePlot
 from .timeline.item import Timeline
 from .ambient.item import Ambient
 from .heatmap.item import Heatmap
+from .flow.item import Flow
