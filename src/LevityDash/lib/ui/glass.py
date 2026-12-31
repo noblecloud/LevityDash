@@ -10,6 +10,7 @@ lit rim and a reflection of what is just outside (see `_liquid`).
 """
 from __future__ import annotations
 
+import dataclasses
 import functools
 import threading
 from collections import OrderedDict
@@ -431,9 +432,11 @@ def _roundedRectDistance(w: int, h: int, radius: float, squircle: bool = False) 
 	return outer + np.minimum(np.maximum(qx, qy), 0) - radius
 
 
-def render(ground: np.ndarray, x: int, y: int, w: int, h: int, radius: float, glass: Glass, squircle: bool = False,
-           collect: Optional[dict] = None) -> np.ndarray:
+def _renderLocal(ground: np.ndarray, x: int, y: int, w: int, h: int, radius: float, glass: Glass, squircle: bool = False,
+                 collect: Optional[dict] = None) -> np.ndarray:
 	"""The face of a ``w`` by ``h`` card whose top left is at ``x, y`` on ``ground`` (H x W x 3 floats, 0..1). Returns H x W x 4 straight RGBA."""
+	# This is the copy LevityDash carried before the standalone package; kept as the fallback when `borosilicate` is not
+	# installed (or cannot represent a glass exactly, see `render`).
 	short = min(w, h)
 	rad = min(radius, short / 2)
 	GH, GW = ground.shape[:2]
@@ -713,3 +716,66 @@ def _liquidNative(big, soft, pad, w, h, sdf, glass: Glass, short, depth, zoom, g
 	return out
 
 native.warm()  # compile the C kernels on a background thread now, so the first face does not wait for it
+
+
+#: The standalone package (`pip install borosilicate`, the optional `glass` extra) carries the CPU face renderer now.
+#: When it is installed `model.render` builds the faces; `Glass`, `decode` and the tables stay here so LevityDash's
+#: `rain`, `ice`, `even` and `look: apple` keep working. Without the package (or a field its model lacks) the copy above
+#: paints, so LevityDash works either way.
+_PACKAGE = False        # False = not tried yet, None = unavailable, else `borosilicate.model`
+_PACKAGE_LOCK = threading.Lock()
+
+
+def _packageEnabled() -> bool:
+	return os.environ.get('LEVITY_GLASS_PACKAGE', '1').lower() not in ('0', 'false', 'off', 'no')
+
+
+def _packageModel():
+	global _PACKAGE
+	if _PACKAGE is False:
+		with _PACKAGE_LOCK:
+			if _PACKAGE is False:
+				try:
+					if not _packageEnabled():
+						_PACKAGE = None
+					else:
+						from borosilicate import model as packageModel
+						_PACKAGE = packageModel
+				except Exception:  # noqa: BLE001 - an optional package must never stop a face
+					_PACKAGE = None
+	return _PACKAGE
+
+
+def backend() -> str:
+	"""Which code builds the CPU face: ``'borosilicate'`` when the package is installed, else ``'local'``."""
+	return 'borosilicate' if _packageModel() is not None else 'local'
+
+
+def _renderPackage(ground: np.ndarray, x: int, y: int, w: int, h: int, radius: float, glass: Glass,
+                   squircle: bool = False, collect: Optional[dict] = None) -> Optional[np.ndarray]:
+	"""The face through the installed `borosilicate` package, or None when its model cannot reproduce this glass."""
+	model = _packageModel()
+	if model is None:
+		return None
+	# Older package models have no `even` (rim evenness under haze and cloud) and always treat a radius of half the short
+	# side as a circle, ignoring `squircle`; those faces stay on the local copy so the dashboard keeps its exact look.
+	if not hasattr(model.Glass, 'even') and glass.even != 0:
+		return None
+	if squircle and radius >= min(w, h) / 2:
+		return None
+	names = {f.name for f in dataclasses.fields(model.Glass)}
+	values = {name: getattr(glass, name) for name in names if hasattr(glass, name)}
+	try:
+		pane = model.Glass(**values)
+	except TypeError:  # a package model field LevityDash does not have yet
+		return None
+	return model.render(ground, x, y, w, h, radius, pane, squircle, collect)
+
+
+def render(ground: np.ndarray, x: int, y: int, w: int, h: int, radius: float, glass: Glass, squircle: bool = False,
+           collect: Optional[dict] = None) -> np.ndarray:
+	"""The face of a ``w`` by ``h`` card whose top left is at ``x, y`` on ``ground`` (H x W x 3 floats, 0..1). Returns H x W x 4 straight RGBA."""
+	face = _renderPackage(ground, x, y, w, h, radius, glass, squircle, collect)
+	if face is not None:
+		return face
+	return _renderLocal(ground, x, y, w, h, radius, glass, squircle, collect)
