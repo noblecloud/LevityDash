@@ -43,7 +43,7 @@ PROPS: Dict[str, tuple] = {
 	'more': (True, 'Show a "+N more" row when count is more than rows'),
 	'cycle': (None, 'When count is more than rows, step through pages with a band this often (8s); null never cycles'),
 	'empty': ('Nothing new', 'The muted line shown when count is 0'),
-	'hide-when-empty': (False, 'Hide the whole card when count is 0; a card that has not loaded still shows its placeholder'),
+	'hide-when-empty': (False, 'Hide the card\'s content when count is 0; a card that has not loaded still shows its placeholder'),
 	'stale-after': (None, 'Reserved: how long without a publish counts as stale (default 3x the plugin interval). The rows dim on their own with the app\'s staleness rule; a title-bar age needs a publish time, which a preset cannot read yet'),
 	'size': ('close', 'close (6-10 rows with detail and time) or room (3-4 big title-only rows)'),
 	'spacing': ('1.5%', 'Space between rows, as a share of the card'),

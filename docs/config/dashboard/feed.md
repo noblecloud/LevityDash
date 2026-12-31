@@ -37,7 +37,7 @@ Slots past `count` are not blank: their rows are hidden with `when:` (so a stack
 ## States
 
 - **Rows** (`count > 0`): the list, with the rows the count reaches.
-- **Empty** (`count == 0`): one muted line, `empty: Nothing new` by default, or **nothing** with `hide-when-empty: true`.
+- **Empty** (`count == 0`): one muted line, `empty: Nothing new` by default, or the card's content is left empty with `hide-when-empty: true`.
 - **Never loaded** (`count` missing): the theme's loading placeholder glyph (the same ellipsis a missing reading draws), not the empty line. Empty and not-arrived are different states.
 - **More**: when `count > rows`, a quiet `+N more` row (`N = count - rows`) is added after the rows; `more: false` removes it.
 - **Old values**: the rows are ordinary readings, so the app's own staleness rule dims them when the source stops publishing; they keep their last values (a failed poll does not clear the list). `time: ago` shows how old each row's own timestamp is. `stale-after` is accepted for the future list value; a title-bar "12 min ago" needs the source's publish time, which a numbered slot does not carry yet.
@@ -68,7 +68,7 @@ With `cycle:` set (such as `8s`), a list longer than `rows` pages with a vertica
 | `more` | `true` | Add the `+N more` row when `count > rows`. |
 | `cycle` | unset | Page a long list with a band every this duration (for example `8s`); unset never cycles. |
 | `empty` | `Nothing new` | Muted line when `count == 0`. |
-| `hide-when-empty` | `false` | Hide the whole card when `count == 0`; a never-loaded card still shows its placeholder. |
+| `hide-when-empty` | `false` | Leave the card's content empty when `count == 0`; a never-loaded card still shows its placeholder. A border added on the use stays. |
 | `stale-after` | unset | Reserved for the list value; see **States**. |
 | `size` | `close` | `close` or `room`. |
 | `spacing` | `1.5%` | Space between rows, as a share of the card. |
