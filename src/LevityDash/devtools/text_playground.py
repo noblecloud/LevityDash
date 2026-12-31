@@ -9,7 +9,7 @@
 The preview is a real `Label` on its own stage, edited through the same properties a dashboard writes
 (`text`, `font`, `font-axes`, `color`, `text-effect`), so what you see is the board's own painter: the vector
 styles (`shadow`, `emboss`, `deboss`, `bevel`, `extrude`, `goo`, `readable`) and the looks
-(`cloud`, `water`, `neon`, `moss`, `snow`, `wind`, `wool`, `mercury`, `wood`, `fireflies`, and the `firefly` /
+(`cloud`, `water`, `neon`, `moss`, `dirt`, `snow`, `wind`, `wool`, `mercury`, `wood`, `fireflies`, and the `firefly` /
 `fairy` aliases) all go through `TextEffectLayer`, `lookpicture` and `fireflies` exactly as on a dashboard.
 
 Every look's controls are built from its module's `SETTINGS` (default, range, wording); the vector styles
