@@ -1,20 +1,27 @@
 import re
+from datetime import datetime
 from functools import cached_property
 from typing import List, Optional, Type, ClassVar, Callable
 
-from PySide6.QtCore import QRectF, Qt
+from PySide6.QtCore import QRectF, Qt, QTimer
 from PySide6.QtGui import QColor, QFont, QPainter, QBrush
 from PySide6.QtWidgets import QGraphicsItem, QLineEdit
 
+from LevityDash.lib.plugins.expressions import Expression, ExpressionError
 from LevityDash.lib.stateful import DefaultFalse, DefaultTrue, StateProperty
 from LevityDash.lib.stateful_mixins import ColorMixin
+from LevityDash.lib.text_template import Template, format_time
 from LevityDash.lib.ui import numberalign
 from LevityDash.lib.ui.Groups import SizeGroup, MatchAllSizeGroup
 from LevityDash.lib.ui.colors import theme
+from LevityDash.lib.ui.colors.color import Color
 from LevityDash.lib.ui.fonts import fontDict as fonts, FontWeight, getFontFamily
 from LevityDash.lib.ui.frontends.PySide import qtLogger as guiLog
 from LevityDash.lib.ui.frontends.PySide.Modules import Panel
+from LevityDash.lib.ui.frontends.PySide.Modules.condition import parseSeconds
 from LevityDash.lib.ui.frontends.PySide.Modules.Displays import Text
+from LevityDash.lib.ui.live_text import LiveTemplate
+from LevityDash.lib.utils import shared as sharedUtils
 from LevityDash.lib.ui.frontends.PySide.Modules.Displays.Text import ScaleType, TextFilter
 from LevityDash.lib.ui.frontends.PySide.Modules.Displays.curvetext import WarpSpec
 from LevityDash.lib.ui.frontends.PySide.Modules.Handles.MarginHandles import MarginHandles
@@ -54,6 +61,20 @@ class Label(Panel, ColorMixin, tag='label'):
 	_defaultText: str | None = None
 	_defaultIcon: Icon | None = None
 
+	#: Live `{key}`/`{expression}` text (`lib/text_template.py`): the source written in the file and its bindings.
+	_templateSource: str | None = None
+	_template: Optional[LiveTemplate] = None
+	_requiresSource: str | None = None
+	_requiresTemplate: Optional[LiveTemplate] = None
+	_detailSource: str | None = None
+	_detailTemplate: Optional[LiveTemplate] = None
+	_detailStatic: str | None = None
+	_detailBox: Optional[Text] = None
+	_staleAfterSpec = None
+	_staleNoteSpec: str | None = None
+	_wrapSpec = None
+	_templateTimer: Optional[QTimer] = None
+
 	def __init_subclass__(cls, **kwargs):
 		super().__init_subclass__(**kwargs)
 
@@ -70,6 +91,7 @@ class Label(Panel, ColorMixin, tag='label'):
 
 	def __init__(self, *args, **kwargs):
 		super().__init__(*args, **kwargs)
+		self._templateTimer = None
 		self.marginHandles: MarginHandles = MarginHandles(self)
 		self.marginHandles.signals.action.connect(self.textBox.updateText)
 		self.marginHandles.setEnabled(True)
@@ -144,6 +166,8 @@ class Label(Panel, ColorMixin, tag='label'):
 		clearCacheAttr(self, 'marginRect')
 		if not self.textBox.path().isEmpty() and hasattr(self, 'marginHandles'):
 			self.textBox.updateTransform(updatePath=False, reason='margins-changed')
+		if (box := self._detailBox) is not None:
+			box.updateTransform(updatePath=True, updateShared=False, reason='margins-changed')
 
 	def dragEnterEvent(self, event):
 		if event.mimeData().hasFormat('text/plain'):
@@ -160,6 +184,8 @@ class Label(Panel, ColorMixin, tag='label'):
 	@alignment.setter
 	def alignment(self, value):
 		self.textBox.setAlignment(value)
+		if (box := self._detailBox) is not None:
+			box.setAlignment(self._detailAlignment())
 
 	def setAlignment(self, alignment: AlignmentFlag):
 		self.textBox.setAlignment(alignment)
@@ -169,20 +195,299 @@ class Label(Panel, ColorMixin, tag='label'):
 
 	@StateProperty(default=..., sortOrder=0, dependencies={'geometry', 'margins', 'format-hint'}, repr=True, singleVal=True)
 	def text(self) -> str:
+		if self._templateSource is not None:
+			return self._templateSource
 		return self.textBox.text if not self.hasIcon else ...
 
 	@text.setter
 	def text(self, value: str | list[str]):
-		self.textBox.value = value
+		self._setText(value)
 
 	@text.encode
 	def text(self, value):
 		"""A list of texts is saved as the list, not as the one the box shows now."""
+		if self._templateSource is not None:
+			return self._templateSource
 		return list(self.textBox.alternates) or value
 
 	@text.after
 	def text(self) -> Callable:
 		return self.textBox.updateText
+
+	# -- live text (`{key}` and `{expression}` fields, `lib/text_template.py`) --
+
+	@staticmethod
+	def _liveTemplate(text: str) -> Optional[Template]:
+		"""The parsed template when every field names a key or expression; None for plain words."""
+		if not isinstance(text, str) or '{' not in text:
+			return None
+		template = Template.parse(text)
+		if not template.has_fields:
+			return None
+		for field in template.fields:
+			try:
+				Expression.parse(field.source)
+			except ExpressionError:
+				return None
+			except Exception:
+				return None
+		return template
+
+	def _setText(self, value):
+		self._clearTemplate()
+		template = self._liveTemplate(value) if isinstance(value, str) else None
+		if template is not None:
+			self._templateSource = value
+			self._template = LiveTemplate(template, self._templatesChanged)
+			if self.scene() is not None:
+				self._openTemplates()
+			self._refreshTemplates()
+		else:
+			self._templateSource = None
+			self.textBox.value = value
+
+	def _clearTemplate(self):
+		if self._template is not None:
+			self._template.close()
+			self._template = None
+		self._templateSource = None
+		if self.__dict__.get('_whenCondition') is not None:
+			self.condition.block(self, False)
+
+	def _openTemplates(self):
+		if self._template is not None:
+			self._template.open()
+		if self._requiresTemplate is not None:
+			self._requiresTemplate.open()
+		if self._detailTemplate is not None:
+			self._detailTemplate.open()
+		self._startTemplateTimer()
+
+	def _closeTemplates(self):
+		if self._template is not None:
+			self._template.close()
+		if self._requiresTemplate is not None:
+			self._requiresTemplate.close()
+		if self._detailTemplate is not None:
+			self._detailTemplate.close()
+		self._stopTemplateTimer()
+
+	def _startTemplateTimer(self):
+		if self._template is None and self._requiresTemplate is None and self._detailTemplate is None:
+			return
+		if self._templateTimer is None:
+			timer = QTimer()
+			timer.setInterval(15000)
+			timer.timeout.connect(self._refreshTemplates)
+			self._templateTimer = timer
+		if not self._templateTimer.isActive():
+			self._templateTimer.start()
+
+	def _stopTemplateTimer(self):
+		if (timer := self._templateTimer) is not None:
+			timer.stop()
+
+	def _templatesChanged(self, *_):
+		self._refreshTemplates()
+
+	def _ensureDetailBox(self) -> Text:
+		if (box := self._detailBox) is None:
+			box = Text(self)
+			box.setParentItem(self)
+			font = QFont(self.textBox.font(noIconFont=True))
+			font.setWeight(QFont.Weight.Normal)
+			box.setFont(font)
+			box.setFillBrush(QBrush(Color.role('muted').QColor))
+			box.updateTransform(updatePath=True, updateShared=False, reason='detail')
+			self._detailBox = box
+		return box
+
+	def _detailAlignment(self) -> Alignment:
+		return Alignment(self.textBox.alignment.horizontal, AlignmentFlag.Top)
+
+	def _staleSeconds(self) -> Optional[float]:
+		spec = self._staleAfterSpec
+		if spec in (None, False, '', 0):
+			return None
+		seconds = parseSeconds(spec, 0.0)
+		return seconds if seconds and seconds > 0 else None
+
+	def _staleNote(self, stamp: datetime, zone=None) -> str:
+		note = self._staleNoteSpec if self._staleNoteSpec is not None else '(as of {time})'
+		text = format_time(stamp, now=sharedUtils.now(), zone=zone)
+		return note.replace('{time}', text)
+
+	def _templateZone(self):
+		try:
+			from LevityDash.lib.config import userConfig
+			if 'Location' in userConfig and userConfig['Location'].get('timezone'):
+				return userConfig.tz
+		except Exception:
+			pass
+		return None
+
+	def _refreshTemplates(self, *_):
+		if self._template is None and self._requiresTemplate is None and self._detailTemplate is None and self._detailSource is None:
+			return
+		now = sharedUtils.now()
+		zone = self._templateZone()
+		main = self._template.render(now, zone) if self._template is not None else None
+		missing = self._template is not None and main is None
+		if not missing and self._requiresTemplate is not None:
+			missing = self._requiresTemplate.render(now, zone) is None
+		if self._template is not None or self._requiresTemplate is not None:
+			self.condition.block(self, missing)
+			if missing:
+				main = ''
+			if self._template is not None and self.textBox.text != main:
+				self.textBox.value = main
+
+		detail = ''
+		if self._detailTemplate is not None:
+			detail = self._detailTemplate.render(now, zone) or ''
+		elif self._detailStatic is not None:
+			detail = self._detailStatic
+
+		seconds = self._staleSeconds()
+		stale = None
+		if seconds is not None:
+			if self._template is not None:
+				stale = self._template.stale(seconds, now)
+			if stale is None and self._requiresTemplate is not None:
+				stale = self._requiresTemplate.stale(seconds, now)
+			if stale is None and self._detailTemplate is not None:
+				stale = self._detailTemplate.stale(seconds, now)
+		if stale is not None:
+			note = self._staleNote(stale, zone)
+			detail = f'{detail} · {note}' if detail else note
+
+		has_slot = bool(self._detailSource) or bool(detail)
+		if has_slot:
+			box = self._ensureDetailBox()
+			if box.alignment != self._detailAlignment():
+				box.setAlignment(self._detailAlignment())
+			if box.text != detail:
+				box.value = detail
+			box.setBoxFractions((0.0, 0.70, 1.0, 1.0))
+			self.textBox.setBoxFractions((0.0, 0.0, 1.0, 0.66))
+			box.setVisible(bool(detail))
+		else:
+			self.textBox.setBoxFractions(None)
+			if (box := self._detailBox) is not None:
+				box.setVisible(False)
+
+	def _setDetail(self, value):
+		if (old := self._detailTemplate) is not None:
+			old.close()
+		self._detailTemplate = None
+		self._detailStatic = None
+		self._detailSource = None
+		if isinstance(value, str) and value:
+			self._detailSource = value
+			template = self._liveTemplate(value)
+			if template is not None:
+				self._detailTemplate = LiveTemplate(template, self._templatesChanged)
+				if self.scene() is not None:
+					self._detailTemplate.open()
+			else:
+				self._detailStatic = value
+		self._refreshTemplates()
+
+	@StateProperty(key='detail', default=None, allowNone=True, sortOrder=1)
+	def detail(self) -> Optional[str]:
+		"""A muted second line under the text: words with `{key}`/`{expression}` fields like `text:`, or plain text.
+		Up close it carries the numbers behind a sentence; a template's missing field hides only this line."""
+		return self._detailSource
+
+	@detail.setter
+	def detail(self, value):
+		self._setDetail(value)
+
+	@detail.encode
+	def detail(self, value):
+		return self._detailSource
+
+	@StateProperty(key='stale-after', default=None, allowNone=True, sortOrder=2)
+	def staleAfter(self) -> str | float | None:
+		"""A reading older than this duration marks the text stale: the muted `stale-note` is appended to the
+		detail line (or stands alone), so an old reading is never stated as current. `null` turns it off."""
+		return self._staleAfterSpec
+
+	@staleAfter.setter
+	def staleAfter(self, value):
+		self._staleAfterSpec = value
+		self._refreshTemplates()
+
+	@StateProperty(key='stale-note', default=None, allowNone=True, sortOrder=3)
+	def staleNote(self) -> Optional[str]:
+		"""The muted words appended when the text is stale; `{time}` is the reading's clock time."""
+		return self._staleNoteSpec
+
+	@staleNote.setter
+	def staleNote(self, value):
+		self._staleNoteSpec = value
+		self._refreshTemplates()
+
+	def _setRequires(self, value):
+		if (old := self._requiresTemplate) is not None:
+			old.close()
+		self._requiresSource = None
+		self._requiresTemplate = None
+		if isinstance(value, str) and value:
+			self._requiresSource = value
+			template = self._liveTemplate(value)
+			if template is not None:
+				self._requiresTemplate = LiveTemplate(template, self._templatesChanged)
+				if self.scene() is not None:
+					self._requiresTemplate.open()
+		self._refreshTemplates()
+
+	@StateProperty(key='requires', default=None, allowNone=True, sortOrder=5)
+	def requires(self) -> Optional[str]:
+		"""A template whose fields must all have values before the text shows, without printing its words:
+		a `short:` clause that drops the fields of its long form carries that form here, so a missing field
+		skips the short clause too."""
+		return self._requiresSource
+
+	@requires.setter
+	def requires(self, value):
+		self._setRequires(value)
+
+	@requires.encode
+	def requires(self, value):
+		return self._requiresSource
+
+	@StateProperty(key='wrap', default=None, allowNone=True, sortOrder=4)
+	def wrap(self) -> Optional[int]:
+		"""Long text shrinks to a floor, then wraps to this many lines, then elides the last line with an ellipsis:
+		`wrap: 2`. `null` or `0` keeps one line. The floor is a share of the box height (see `Text._wrapPath`)."""
+		return self._wrapSpec
+
+	@wrap.setter
+	def wrap(self, value):
+		self._wrapSpec = value
+		self.textBox.setWrapLines(value)
+		# The words and the box are laid out in the same load; fit again once that turn is done.
+		QTimer.singleShot(0, self._relayoutText)
+
+	def _relayoutText(self):
+		try:
+			box = self.__dict__.get('textBox')
+			if box is not None and box.scene() is not None and box._wrapLines >= 2:
+				box.updateTransform.__wrapped__(box, updatePath=True, updateShared=False, reason='wrap-relayout')
+		except RuntimeError:
+			pass
+
+	@wrap.decode
+	def wrap(self, value) -> Optional[int]:
+		if value in (None, False, '', 0, 'none', 'off'):
+			return None
+		if value is True:
+			return 2
+		try:
+			return max(1, int(value))
+		except (TypeError, ValueError):
+			raise ValueError(f'wrap is {value!r}; write a number of lines such as 2, or null') from None
 
 	@StateProperty(default=0.85, allowNone=False)
 	def condense(self) -> float:
@@ -261,8 +566,24 @@ class Label(Panel, ColorMixin, tag='label'):
 		self.textBox.fill_brush = brush
 
 	def delete(self):
+		self._clearTemplate()
+		if self._requiresTemplate is not None:
+			self._requiresTemplate.close()
+			self._requiresTemplate = None
+		if self._detailTemplate is not None:
+			self._detailTemplate.close()
+			self._detailTemplate = None
+		self._stopTemplateTimer()
+		self._detailBox = None
 		self._releaseColor()
 		super().delete()
+
+	def itemChange(self, change, value):
+		if change == QGraphicsItem.ItemSceneChange and value is None:
+			self._closeTemplates()
+		elif change == QGraphicsItem.ItemSceneHasChanged and value is not None:
+			self._openTemplates()
+		return super().itemChange(change, value)
 
 	@StateProperty(key='font', default=defaultFont.family(), repr=True, allowNone=False)
 	def fontFamily(self) -> str:
@@ -273,6 +594,8 @@ class Label(Panel, ColorMixin, tag='label'):
 		# A theme token (`$display`) is resolved by the text box; the name is kept so a save writes the token back.
 		self._fontToken = value if isinstance(value, str) and theme.is_token(value) else None
 		self.textBox.setFontFamily(value)
+		if (box := self._detailBox) is not None:
+			box.setFontFamily(self.textBox.font(noIconFont=True).family())
 
 	@fontFamily.decode
 	def fontFamily(self, value: str) -> str:

@@ -433,6 +433,11 @@ Tag: `label`  ·  class `Label`
 | `warp` | `None` | Pin the text's middle to a circle and bend it along it: ``warp: true``, or ``{center, radius, angle, mode, flip}`` (see `WarpSpec`). |
 | `alignment` | `Alignment.default()` |  |
 | `text` | `...` |  |
+| `detail` | `None` | A muted second line under the text: words with `{key}`/`{expression}` fields like `text:`, or plain text. Up close it carries the numbers behind a sentence; a template's missing field hides only this line. |
+| `stale-after` | `None` | A reading older than this duration marks the text stale: the muted `stale-note` is appended to the detail line (or stands alone), so an old reading is never stated as current. `null` turns it off. |
+| `stale-note` | `None` | The muted words appended when the text is stale; `{time}` is the reading's clock time. |
+| `requires` | `None` | A template whose fields must all have values before the text shows, without printing its words: a `short:` clause that drops the fields of its long form carries that form here, so a missing field skips the short clause too. |
+| `wrap` | `None` | Long text shrinks to a floor, then wraps to this many lines, then elides the last line with an ellipsis: `wrap: 2`. `null` or `0` keeps one line. The floor is a share of the box height (see `Text._wrapPath`). |
 | `condense` | `0.85` | With `text:` a list (longest first), how much a text may shrink before a shorter one is used. `text: [Temperature, Temp, T]` shows `Temperature` while fitting its width asks for at least 0.85 of the size the box's height allows, then `Temp`, then `T`. Use a higher number to switch sooner and 0 to always show the first. It looks at the box and the font only, so a size group's shared size does not change which text shows. |
 | `icon` | `None` |  |
 | `glyph-color` | `'themed'` | How a vector glyph gets its colours: `themed` (the pack and the theme), `mono` (one colour), or `native` (the pack's own palette, once a pack carries one). Font glyphs ignore it. |

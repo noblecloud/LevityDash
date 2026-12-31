@@ -1058,11 +1058,16 @@ class Text(QGraphicsPathItem):
 		Must NOT depend on this item's own transform. mapRectFromItem divides
 		by the item's current scale, so reading limitRect while a scale is
 		applied distorts it and corrupts the fit (this was the resize/refresh
-		regression vs. main). The item is a direct child of its parent, so
-		translating the parent's marginRect by -pos gives it in this item's
+		regression vs. main). The item is a direct child of its parent, so it
+		translates the parent's marginRect by -pos gives it in this item's
 		coordinate space at identity scale.
 		"""
-		rect = self.parent.marginRect.translated(-self.pos())
+		rect = self.parent.marginRect
+		if (slot := getattr(self, '_boxFractions', None)) is not None:
+			x0, y0, x1, y1 = slot
+			rect = QRectF(rect.x() + rect.width() * x0, rect.y() + rect.height() * y0,
+				rect.width() * (x1 - x0), rect.height() * (y1 - y0))
+		rect = rect.translated(-self.pos())
 		# `text-height` narrows the band to a fixed height, centred in the box. It lives
 		# here, not in updateTransform, so a size group's tier and fit read it too.
 		if (height := self.height_px) is not None and 0 < height < rect.height():
@@ -1080,6 +1085,15 @@ class Text(QGraphicsPathItem):
 	@property
 	def sceneLimitRect(self) -> QRectF:
 		return self.mapRectToScene(self.limitRect)
+
+	_boxFractions = None
+
+	def setBoxFractions(self, fractions):
+		"""Draw into a share of the parent's marginRect, `(x0, y0, x1, y1)` as fractions of it, or None for all of it."""
+		if fractions == getattr(self, '_boxFractions', None):
+			return
+		self._boxFractions = fractions
+		self.updateTransform(updatePath=True, updateShared=True, reason='box-fractions')
 
 	@property
 	def unmapped_limit_rect(self) -> QRectF:
@@ -1505,6 +1519,7 @@ class Text(QGraphicsPathItem):
 			getattr(self, '_formatHint', None),
 			self.height_px,
 			self._warp,
+			self._wrapLines,
 			self.tailRun(),
 			self._tracking,
 			self._italic,
@@ -1804,6 +1819,22 @@ class Text(QGraphicsPathItem):
 	_alternateIndex: int = 0
 	_condense: float = 0.85
 
+	#: `wrap: 2` on a label: a long line shrinks to `wrapFloor` of the height the box allows, then breaks to
+	#: two lines down to `wrappedFloor`, then the last line is elided with an ellipsis. 0 turns it off.
+	_wrapLines: int = 0
+	wrapFloor: float = 0.55
+	wrappedFloor: float = 0.40
+	_wrapUsed: int = 0
+	_wrapElided: bool = False
+
+	def setWrapLines(self, value):
+		lines = 0 if value in (None, False, 0, 'none', 'off') else int(value)
+		if lines != self._wrapLines:
+			self._wrapLines = max(0, min(4, lines))
+			# Run now, not through the loading pool: the box and words are often set in the same load, and a
+			# queued rebuild could see the old layout.
+			self.updateTransform.__wrapped__(self, updatePath=True, updateShared=True, reason='wrap')
+
 	@property
 	def alternates(self) -> tuple[str, ...]:
 		"""The texts this item may show, longest first; empty when it has one text."""
@@ -1847,6 +1878,115 @@ class Text(QGraphicsPathItem):
 			if (group := getattr(self, '_sized', None)) is not None:
 				group.mark_dirty()
 
+	@staticmethod
+	def _elideLine(text: str, font: QFont, max_width: float) -> tuple[str, bool]:
+		"""`text` cut down to `max_width` with an ellipsis, and whether anything was cut."""
+		fm = QFontMetricsF(font)
+		if fm.horizontalAdvance(text) <= max_width:
+			return text, False
+		ellipsis = '\u2026'
+		if fm.horizontalAdvance(ellipsis) > max_width:
+			return '', True
+		candidate = text
+		while candidate and fm.horizontalAdvance(candidate.rstrip() + ellipsis) > max_width:
+			candidate = candidate[:-1]
+		candidate = candidate.rstrip()
+		return (candidate + ellipsis) if candidate else ellipsis, True
+
+	def _wrapPath(self, font: QFont, text: str, limit: QRectF) -> Optional[QPainterPath]:
+		"""The two-line path for a long line (`wrap: 2`), or None when one line fits at `wrapFloor`.
+
+		A line that would shrink below `wrapFloor` of the box height breaks at the word boundary that
+		balances the two lines. If both lines still need less than `wrappedFloor`, the last line is elided.
+		"""
+		self._wrapUsed = 0
+		self._wrapElided = False
+		if self._wrapLines < 2 or self.icon is not None or self.tailRun() is not None:
+			return None
+		if self._decimalScale is not None or self._numberAlign is not None or self._warp is not None or self._fontAxes is not None:
+			return None
+		if not text or not text.strip() or limit.width() <= 1 or limit.height() <= 1:
+			return None
+		fm = QFontMetricsF(font)
+		line_height = fm.lineSpacing() or fm.height()
+		height_scale = limit.height() / max(fm.height(), 1.0)
+		single_width = fm.horizontalAdvance(text)
+		single_scale = min(limit.width() / max(single_width, 1.0), height_scale)
+		if single_scale >= self.wrapFloor * height_scale:
+			return None
+
+		words = text.split()
+		elided = False
+		if len(words) < 2:
+			floor = max(self.wrapFloor * height_scale, 1e-6)
+			line, elided = self._elideLine(text, font, limit.width() / floor)
+			lines = [line]
+		else:
+			floor = max(self.wrappedFloor * height_scale, 1e-6)
+			max_width = limit.width() / floor
+			best = None
+			for index in range(1, len(words)):
+				first, second = ' '.join(words[:index]), ' '.join(words[index:])
+				w1, w2 = fm.horizontalAdvance(first), fm.horizontalAdvance(second)
+				score = max(w1, w2) + (max(0.0, w1 - max_width) * 4)
+				if best is None or score < best[0]:
+					best = (score, first, second, w1)
+			_, first, second, _ = best
+			if self._wrapLines >= 3:
+				# Three or more lines: balance the words into that many rows, then elide the last row if needed.
+				count = self._wrapLines
+				per_line = fm.horizontalAdvance(text) / count
+				lines, current = [], []
+				for word in words:
+					candidate = ' '.join([*current, word])
+					if current and fm.horizontalAdvance(candidate) > per_line * 1.15:
+						lines.append(' '.join(current))
+						current = [word]
+					else:
+						current.append(word)
+				if current:
+					lines.append(' '.join(current))
+				lines = lines[:count]
+				last, elided = self._elideLine(lines[-1], font, max_width)
+				lines[-1] = last
+			else:
+				lines = [first, second]
+				if fm.horizontalAdvance(first) > max_width:
+					lines[0], _ = self._elideLine(first, font, max_width)
+					elided = True
+				lines[1], cut = self._elideLine(second, font, max_width)
+				elided = elided or cut
+
+		path = QPainterPath()
+		path.setFillRule(Qt.WindingFill)
+		align = self.alignment
+		y = 0.0
+		for line in lines:
+			width = fm.horizontalAdvance(line)
+			match align.horizontal:
+				case AlignmentFlag.Left:
+					x = 0.0
+				case AlignmentFlag.Right:
+					x = -width
+				case _:
+					x = -width / 2
+			path.addPath(self._runPath(line, font).translated(QPointF(x, y + fm.ascent())))
+			y += line_height
+		band = path.boundingRect()
+		if band.height() > 0:
+			match align.vertical:
+				case AlignmentFlag.Top:
+					shift = -band.top()
+				case AlignmentFlag.Bottom:
+					shift = -band.bottom()
+				case _:
+					shift = -band.center().y()
+			if shift:
+				path.translate(0, shift)
+		self._wrapUsed = len(lines)
+		self._wrapElided = elided
+		return path
+
 	def _update_path(self, /, update_others: bool = False) -> QRectF:
 		speculative = self._specText is not None
 		before = self._changeBefore() if not speculative and self._effectiveChange() is not None else None
@@ -1870,6 +2010,33 @@ class Text(QGraphicsPathItem):
 		path_size_hint.setFillRule(Qt.WindingFill)  # The path of the text used to calculate the fixed height of the text based on scale type
 
 		limit_rect = self.limitRect  # The area in which the text is allowed to be drawn
+
+		if (wrapped := self._wrapPath(font, text, limit_rect)) is not None:
+			# A long line wrapped to two (or more) lines instead of shrinking further than its floor.
+			newTextRect = wrapped.boundingRect()
+			self._shapePath = wrapped
+			self.fmt_rect_hint = newTextRect
+			self._debug_paint_shape = wrapped
+			self._textRect = newTextRect
+			self._builtSignature = self._layoutSignature()
+			self._sizeHintRect = newTextRect
+			self._fmt_rect = newTextRect
+			self._text_pos = QPointF(0.0, fm.ascent())
+			self._fmt_text_pos = QPointF(0.0, fm.ascent())
+			self._cornerBaked = False
+			if self._outline:
+				wrapped = wrapped.simplified()
+			if self._cornerWidth > 0:
+				wrapped = self._bakeCorner(wrapped)
+			if speculative:
+				return wrapped
+			self.setPath(wrapped)
+			if self._textEffect is not None:
+				self._applyTextEffect()
+			self._changeAfter(before, text)
+			if update_others and (group := getattr(self, '_sized', None)) is not None:
+				group.mark_dirty()
+			return newTextRect
 
 		font_height = fm.height()
 
