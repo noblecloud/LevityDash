@@ -1,0 +1,68 @@
+# `preset: ranking`: the biggest few of a set, sorted, with a bar behind each.
+# Four cards: power by room up close, the same across the room, the busiest processes from
+# numbered slots, and a fixed-scale card. Data: `--scenario ranking`.
+items:
+  - preset: ranking
+    geometry: {x: 4%, y: 6%, width: 44%, height: 40%}
+    border: {enabled: true, color: '$rule', weight: 1, radius: 8%}
+    props:
+      title: Power now
+      limit: 5
+      order: desc
+      scale: shared
+      other: true
+      rows:
+        - {label: Kitchen, key: power.kitchen}
+        - {label: Garage, key: power.garage}
+        - {label: Office, key: power.office}
+        - {label: Hall, key: power.hall}
+        - {label: Sunroom, key: power.sunroom}
+        - {label: Workshop, key: power.workshop}
+
+  - preset: ranking
+    geometry: {x: 52%, y: 6%, width: 44%, height: 40%}
+    border: {enabled: true, color: '$rule', weight: 1, radius: 8%}
+    props:
+      title: Power — across the room
+      size: room
+      limit: 3
+      order: desc
+      scale: shared
+      rows:
+        - {label: Kitchen, key: power.kitchen}
+        - {label: Garage, key: power.garage}
+        - {label: Office, key: power.office}
+        - {label: Hall, key: power.hall}
+        - {label: Sunroom, key: power.sunroom}
+        - {label: Workshop, key: power.workshop}
+
+  - preset: ranking
+    geometry: {x: 4%, y: 52%, width: 44%, height: 42%}
+    border: {enabled: true, color: '$rule', weight: 1, radius: 8%}
+    props:
+      title: Top processes
+      prefix: system.process.top
+      slots: 6
+      limit: 5
+      order: desc
+      scale: shared
+      other: true
+
+  - preset: ranking
+    geometry: {x: 52%, y: 52%, width: 44%, height: 42%}
+    border: {enabled: true, color: '$rule', weight: 1, radius: 8%}
+    props:
+      title: Power — fixed 0 to 3 kW
+      limit: 6
+      order: desc
+      scale: fixed
+      min: 0
+      max: 3
+      change: false
+      rows:
+        - {label: Kitchen, key: power.kitchen}
+        - {label: Garage, key: power.garage}
+        - {label: Office, key: power.office}
+        - {label: Hall, key: power.hall}
+        - {label: Sunroom, key: power.sunroom}
+        - {label: Workshop, key: power.workshop}

@@ -335,6 +335,25 @@ Tag: `grid`  ·  class `GridStack`
 |---|---|---|
 | `grid` | `None` | `columns`, `rows` (track lists such as `[1fr, 200px]` or `repeat(auto-fit, minmax(150px, 1fr))`), `auto-columns`, `auto-rows`, `auto-flow` (row \| column), `dense`, `gap`, `justify-content`, `align-content`, `justify-items`, `align-items`. |
 
+#### `type: sorted-stack`
+Tag: `sorted-stack`  ·  class `SortedStack`
+
+| Key | Default | What it does |
+|---|---|---|
+| `order` | `'desc'` | Which end ranks first: `desc` (largest first, the default) or `asc` (smallest first). |
+| `limit` | `None` | Most ranked rows drawn; rows past it are hidden (unset means all). |
+| `scale` | `'each'` | `shared` makes every descendant bar share one maximum (the largest row value); `each` and `fixed` leave the bars' own ranges alone. |
+| `stale-after` | `900.0` | Seconds without a new value from any sort key before the list dims and its order freezes. Write a duration such as `15m` or `90s`; null turns staleness off. |
+| `transition` | `0.35` | Seconds a row takes to glide to its new slot; 0 jumps at once. |
+
+#### On a row of a sorted-stack
+Class `SortedItem`
+
+| Key | Default | What it does |
+|---|---|---|
+| `sort-key` | `None` | The key or expression whose value ranks this child. Missing or unset sorts last. |
+| `sort-other` | `False` | Place this child after the ranked rows and show the folded total (the sum of rows `limit` hides). |
+
 #### `type: split`
 Tag: `split`  ·  class `SplitPanel`
 

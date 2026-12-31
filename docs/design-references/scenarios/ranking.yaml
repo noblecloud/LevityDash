@@ -1,0 +1,86 @@
+# Made-up power use by room and a busy host's top processes, for `preset: ranking`:
+# six rooms and six process slots, with a day of hourly readings and a minute of minutely rows
+# behind each reading so `at(key, -1m)` has a change to show. Use with `--freeze-time 2026-10-07T15:40:00`.
+name: ranking
+description: 'Six rooms drawing 7.55 kW together and the six busiest processes on a busy host, for ranking.'
+keys:
+  power.kitchen:
+    value: 2.35
+    unit: kW
+    title: Kitchen
+    series: [0.9, 0.8, 0.7, 0.7, 0.8, 1, 1.2, 1.4, 1.5, 1.6, 1.7, 1.8, 1.9, 2, 2.1, 2.2, 2.35, 2.3, 2.2, 2.1, 1.9, 1.6, 1.3, 1]
+    minutely: {hours: [14, 17], jitter: 0.08, seed: 7}
+  power.garage:
+    value: 2.05
+    unit: kW
+    title: Garage
+    series: [0.4, 0.4, 0.4, 0.4, 0.5, 0.6, 0.8, 1, 1.1, 1.2, 1.3, 1.4, 1.5, 1.55, 1.6, 1.7, 1.85, 2.05, 1.9, 1.7, 1.5, 1.2, 0.9, 0.6]
+    minutely: {hours: [14, 17], jitter: 0.08, seed: 7}
+  power.office:
+    value: 1.6
+    unit: kW
+    title: Office
+    series: [0.4, 0.4, 0.4, 0.4, 0.5, 0.7, 0.9, 1, 1.1, 1.1, 1.2, 1.2, 1.3, 1.35, 1.4, 1.45, 1.5, 1.6, 1.55, 1.5, 1.4, 1.2, 0.9, 0.6]
+    minutely: {hours: [14, 17], jitter: 0.08, seed: 7}
+  power.hall:
+    value: 0.85
+    unit: kW
+    title: Hall
+    series: [0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.6, 0.6, 0.6, 0.7, 0.7, 0.7, 0.7, 0.8, 0.8, 0.8, 0.85, 0.85, 0.8, 0.8, 0.7, 0.7, 0.6, 0.6]
+    minutely: {hours: [14, 17], jitter: 0.08, seed: 7}
+  power.sunroom:
+    value: 0.55
+    unit: kW
+    title: Sunroom
+    series: [0.2, 0.2, 0.2, 0.2, 0.2, 0.2, 0.2, 0.3, 0.3, 0.4, 0.4, 0.5, 0.5, 0.55, 0.6, 0.65, 0.7, 0.55, 0.45, 0.4, 0.35, 0.3, 0.25, 0.2]
+    minutely: {hours: [14, 17], jitter: 0.08, seed: 7}
+  power.workshop:
+    value: 0.35
+    unit: kW
+    title: Workshop
+    series: [0.1, 0.1, 0.1, 0.1, 0.1, 0.1, 0.1, 0.1, 0.2, 0.2, 0.2, 0.2, 0.2, 0.3, 0.3, 0.3, 0.35, 0.35, 0.3, 0.25, 0.2, 0.2, 0.1, 0.1]
+    minutely: {hours: [14, 17], jitter: 0.08, seed: 7}
+  power.total: {value: 7.55, unit: kW, title: Total}
+  system.process.count: {value: 312, unit: int, title: Processes}
+  system.process.top.1.name: {value: postgres, unit: str, title: Name}
+  system.process.top.1.cpu:
+    value: 45.8
+    unit: '%'
+    title: CPU
+    series: [18, 20, 22, 26, 30, 33, 36, 38, 40, 42, 43, 44, 42, 44, 46, 45, 47, 45, 44, 43, 41, 38, 34, 28]
+    minutely: {hours: [14, 17], jitter: 0.08, seed: 9}
+  system.process.top.2.name: {value: node, unit: str, title: Name}
+  system.process.top.2.cpu:
+    value: 31
+    unit: '%'
+    title: CPU
+    series: [12, 13, 15, 17, 18, 20, 22, 24, 26, 27, 28, 29, 27, 29, 31, 32, 33, 31, 30, 29, 27, 25, 22, 18]
+    minutely: {hours: [14, 17], jitter: 0.08, seed: 9}
+  system.process.top.3.name: {value: nginx, unit: str, title: Name}
+  system.process.top.3.cpu:
+    value: 22.8
+    unit: '%'
+    title: CPU
+    series: [8, 9, 10, 11, 12, 13, 15, 16, 17, 18, 19, 20, 18, 19, 22, 23, 24, 22, 21, 20, 18, 16, 14, 11]
+    minutely: {hours: [14, 17], jitter: 0.08, seed: 9}
+  system.process.top.4.name: {value: prometheus, unit: str, title: Name}
+  system.process.top.4.cpu:
+    value: 9
+    unit: '%'
+    title: CPU
+    series: [3, 3, 4, 4, 4, 5, 5, 5, 6, 6, 7, 7, 7, 8, 8, 8, 9, 9, 8, 8, 7, 6, 5, 4]
+    minutely: {hours: [14, 17], jitter: 0.08, seed: 9}
+  system.process.top.5.name: {value: dockerd, unit: str, title: Name}
+  system.process.top.5.cpu:
+    value: 4.2
+    unit: '%'
+    title: CPU
+    series: [1, 1, 1, 2, 2, 2, 2, 2, 2, 3, 3, 3, 3, 3, 4, 4, 4, 4, 4, 3, 3, 3, 2, 2]
+    minutely: {hours: [14, 17], jitter: 0.08, seed: 9}
+  system.process.top.6.name: {value: redis-server, unit: str, title: Name}
+  system.process.top.6.cpu:
+    value: 1.1
+    unit: '%'
+    title: CPU
+    series: [0.5, 0.5, 0.5, 0.5, 0.5, 0.6, 0.6, 0.6, 0.6, 0.6, 0.7, 0.7, 0.7, 0.8, 0.8, 0.8, 0.9, 0.9, 1, 1, 1.1, 1, 0.9, 0.7]
+    minutely: {hours: [14, 17], jitter: 0.08, seed: 9}
