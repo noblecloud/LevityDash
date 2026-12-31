@@ -11,6 +11,7 @@ GUI thread, never on the plugin thread that published it.
 A source that loses its reading (its plugin published None) hands its
 subscribers `None` and answers `get()` with `Unset`, as before the first value.
 """
+from datetime import datetime
 from numbers import Number
 from typing import Any, Callable, List, Optional
 
@@ -26,7 +27,7 @@ from LevityDash.lib.stateful import Constant, ValueSource
 from LevityDash.lib.utils.various import NoValue
 from qolkit import Unset
 
-__all__ = ["KeySource", "openValueSource", "installStandIn"]
+__all__ = ["KeySource", "openValueSource", "installStandIn", "readingTime"]
 
 log = LevityPluginLog.getChild("ValueSource")
 
@@ -226,3 +227,26 @@ def openValueSource(value: Any, label: str = 'value source', effect: str = 'it s
 		log.warning(f'{label} {value!r} could not be registered; {effect}')
 		return None
 	return KeySource(value, key)
+
+
+def readingTime(key: Any) -> Optional[datetime]:
+	"""When the key's current reading was published, or None when it has no reading.
+
+	Reads the dispatcher directly. A computed key is current as of its computation;
+	a template that wants the age of what it is made from checks the expression's
+	input keys (see `lib/ui/live_text.py`).
+	"""
+	try:
+		category = key if isinstance(key, CategoryItem) else CategoryItem(key)
+		multi = LevityDashboard.get_container(category)
+		if multi is None:
+			return None
+		observation = multi.value
+		if observation is None:
+			return None
+		value = getattr(observation, 'value', None)
+		if value is NoValue:
+			return None
+		return getattr(observation, 'timestamp', None)
+	except Exception:
+		return None

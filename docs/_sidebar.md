@@ -20,6 +20,7 @@
 		- [Ink tiles](config/dashboard/ink.md)
 		- [Status lights](config/dashboard/status-lights.md)
 		- [Is this normal?](config/dashboard/normal.md)
+		- [Sentence](config/dashboard/sentence.md)
 		- [Retro displays](config/dashboard/retro.md)
 		- [Segment displays](config/dashboard/segments.md)
 		- [Nixie tubes](config/dashboard/nixie.md)

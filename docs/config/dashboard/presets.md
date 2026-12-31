@@ -99,6 +99,7 @@ These are in the app's `presets` folder. Copy one into your own `presets` folder
 | `status-grid` | A grid of status lights: filled dot ok, half-filled warn, filled square bad, dim dot off, hollow ring unknown | `items`, `columns`, `label`, `stale_after`, `prefix`, `slots` |
 | `normal-badge` | One word and an arrow for a reading against its usual range, coloured from its anomaly, or the percentile as a number | `key`, `scope`, `min_samples`, `stale_after`, `words`, `numbers`, the five words |
 | `normal-bar` | A thin usual-range strip: 10th-to-90th band, median tick, dot for now, or a learning count | `key`, `scope`, `min_samples`, `min`, `max`, `stale_after`, `band_color`, `median_color` |
+| `sentence` | One line of plain language from the first rule that holds: short words across the room, full clause with a muted detail line up close; a missing field skips a clause and a stale reading adds a note | `rules`, `short_below`, `stale_after`, `stale_note`, `font`, `weight`, `color`, `alignment`, `hold`, `fade`, `wrap`, `change-animation` |
 | `zone-dial`, `readout-bar`, `hero-readings` | A zoned dial, a captioned bar, a titled panel of four readings | See the files |
 
 Every property has a `doc:` line in its file. The dashboards in `docs/design-references/dashboards` use them: `station`, `storm`, `sky`, `week`, `garden`, `wind`, `rain`, `house`, `homelab`, `glance` and `gallery`.
