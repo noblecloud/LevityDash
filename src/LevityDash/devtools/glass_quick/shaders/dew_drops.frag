@@ -1,10 +1,11 @@
 #version 440
 #extension GL_GOOGLE_include_directive : enable
-// Dew on a glass card, drawn over the pane every frame but reading only the baked beads (dew_beads.frag) and the pane's
-// ground: no per-frame search. Each bead is a small lens showing the ground, lit and see-through like the rain's resting
-// drops (`rain_drops.frag`). The microscopic beads of the mist are mostly a tiny specular glint and a slightly hazed bit of
-// ground behind them; bigger beads bend the ground more. While the beads are frozen (`dewFreeze`, 0..1) they are frosted
-// pearls: opaque white with only a hint of the ground through them. Dry glass is left alone.
+// Dew on a glass card, drawn over the film and pane every frame but reading only the baked beads (dew_beads.frag) and the
+// pane's ground: no per-frame search. Each bead is a small lens showing the ground, lit and see-through like the rain's
+// resting drops (`rain_drops.frag`). The microscopic beads are mostly a tiny specular glint; bigger beads bend the ground
+// more, showing the unblurred ground dark and clear against the film. While the beads are frozen (`dewFreeze`, 0..1) they
+// are frosted pearls: opaque white with only a hint of the ground through them. Dry pixels are left transparent so the film
+// shows through.
 layout(location = 0) in vec2 qt_TexCoord0;
 layout(location = 0) out vec4 fragColor;
 
@@ -57,7 +58,8 @@ void main() {
 	vec4 baked = texture(beads, qt_TexCoord0);
 	Drop w = Drop((baked.rg - 0.5) * 2.6, baked.b * DEEP_SPAN + DEEP_MIN, baked.a * R_SPAN);
 	float mask = clamp(w.deep + 0.5, 0.0, 1.0);   // one px of antialiasing, whatever the size
-	if (mask <= 0.0) discard;
+	// Dry pixels are not discarded: they are written with zero alpha, so the film in the card's kept picture shows
+	// everywhere between the beads.
 
 	vec2 half_ = viewSize * 0.5;
 	vec2 f = p - half_;
@@ -66,7 +68,6 @@ void main() {
 	float sq = squircle > 0.5 ? 1.0 : 0.0;
 	float sdf = boxDistance(f, half_, sq > 0.5 ? min(rad * 1.25, shortSide * 0.5) : rad, sq);
 	mask *= clamp(-sdf / 6.0, 0.0, 1.0);          // dry at the very rim, where the bevel does the work
-	if (mask <= 0.0) discard;
 
 	vec2 l = length(light) > 1e-6 ? normalize(light) : vec2(0.0, -1.0);
 	vec2 n = w.n;

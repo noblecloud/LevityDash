@@ -65,13 +65,25 @@ Item {
 	Item {
 		id: picture
 		anchors.fill: parent
-		layer.enabled: root.keep || root.rain > 0 || root.ice > 0
+		layer.enabled: root.keep || root.rain > 0 || root.ice > 0 || root.dew > 0
 		layer.smooth: true
 
 		GlassPane {
 			id: pane
 			card: root
 			anchors.fill: parent
+		}
+
+		ShaderEffect {
+			anchors.fill: parent; visible: root.dew > 0
+			property variant source: pane.ground
+			property vector2d viewSize: pane.viewSize
+			property color color: root.color
+			property real radius: root.radius
+			property bool squircle: root.squircle
+			property real dew: Math.min(root.dew, 1.0)
+			property real dewSeed: root.dewSeed
+			fragmentShader: Qt.resolvedUrl("shaders/film.frag.qsb")
 		}
 
 		Loader {
@@ -81,12 +93,22 @@ Item {
 				Image { id: edgeImage; source: Qt.resolvedUrl("textures/ice_edge.png"); visible: false; smooth: true; mipmap: true }
 				Image { id: cornerImage; source: Qt.resolvedUrl("textures/ice_corner.png"); visible: false; smooth: true; mipmap: true }
 				Image { id: grainImage; source: Qt.resolvedUrl("textures/ice_grain.png"); visible: false; smooth: true; mipmap: true }
+				ShaderEffectSource {
+					id: grainTile
+					sourceItem: grainImage
+					wrapMode: ShaderEffectSource.Repeat
+					live: false
+					visible: false
+					smooth: true
+					mipmap: true
+					textureSize: Qt.size(512, 512)
+				}
 				ShaderEffect {
 					anchors.fill: parent
 					property variant source: pane.ground
 					property variant edgeMap: edgeImage
 					property variant cornerMap: cornerImage
-					property variant grainMap: grainImage
+					property variant grainMap: grainTile
 					property vector2d viewSize: pane.viewSize
 					property vector2d light: root.light
 					property color color: root.color
@@ -130,8 +152,17 @@ Item {
 				visible: false
 				live: false
 				smooth: true
-				readonly property real detail: Math.min(1.5, Screen.devicePixelRatio)
+				readonly property real detail: Math.max(1.0, Screen.devicePixelRatio)
 				textureSize: Qt.size(Math.ceil(root.width * detail), Math.ceil(root.height * detail))
+				// live: false means the bead field is only rebuilt when asked; its inputs can change at any time.
+				Connections {
+					target: root
+					function onDewChanged() { dewTexture.scheduleUpdate() }
+					function onDewSunChanged() { dewTexture.scheduleUpdate() }
+					function onLightChanged() { dewTexture.scheduleUpdate() }
+					function onDewScaleChanged() { dewTexture.scheduleUpdate() }
+					function onDewSeedChanged() { dewTexture.scheduleUpdate() }
+				}
 			}
 			ShaderEffect {
 				anchors.fill: parent

@@ -111,18 +111,22 @@ Dew and frost build over hours and linger after the cause ends, so the model kee
   starts empty and the log says so (`dew/frost: no history to replay; starting with nothing on the glass`).
 
 On the pane, `dew: auto` lets the pane fill with beads up to `AUTO_DEW_MOST = 1.0` and `ice: auto` up to
-`AUTO_ICE_MOST = 1.0`: both caps were raised from 0.45 / 0.25 so a heavy morning reaches the full look. The dew shader's
-dense mist is tiny, nearly clear glints over a faintly hazed ground and the frost shader's matte cover keeps its translucency,
-so cards stay readable at 1.0. A fixed YAML number may go up to 1 as well. Frozen dew shows as beads with 0.55 of the frost
-shader between them (`FROZEN_DEW_FROST`); hoar shows the meltwater as wet beads while the frost thins. Beads and frost light
-from the board's own light (`lib/light.py`): the sunny side dries first, and beads catch a glint.
+`AUTO_ICE_MOST = 1.0`: both caps were raised from 0.45 / 0.25 so a heavy morning reaches the full look. The caps are not a
+readability guard: full frost drops small white captions to about 2:1 contrast, so keeping text readable under heavy frost
+needs thinning behind the text or dark ink, not a lower cap. A fixed YAML number may go up to 1 as well. Frozen dew shows as
+frozen beads on the dew film, with no frost shader between them (`FROZEN_DEW_FROST = 0`); hoar shows the meltwater as wet
+beads while the frost thins. Beads and frost light from the board's own light (`lib/light.py`): the sunny side dries first,
+and beads catch a glint.
 
-**The look.** Dew is layered in the baked bead field (`shaders/dew_beads.frag`): a microscopic mist on a cell of a few
-logical pixels (nearly full coverage at a heavy dew), then fine and medium beads growing out of it, then a few coalesced
-large drops. `shaders/dew_drops.frag` gives every micro-bead a specular glint and a slightly hazed, gently refracted ground;
-the larger beads are stronger lenses. The field is still a baked texture (`live: false`), rebuilt only when the amount or
-the sun changes. Frost (`shaders/ice.frag`) is a full matte crystalline cover from the tiled grain sheet
-`textures/ice_grain.png` (fine granular crystal, mottling and sparkling facets) growing from the whole border, with the
+**The look.** Dew has a milky **film** in the card's kept picture (`shaders/film.frag`): the ground blurred in a 20 px disc
+(24 taps), lifted toward the sky's white with a very fine static grain and low-frequency unevenness, full by dew 0.5. On top
+the baked bead field (`shaders/dew_beads.frag`) packs beads in fixed logical px — micro 2.4 px, fine 4.6 px, medium 9 px and
+large 24 px cells — checking the 3 x 3 neighbouring cells so beads can sit anywhere in a cell; micro/fine beads and the film
+cover first (0 to 0.45), then medium and large drops coarsen (0.25 to 1). The field is still a baked texture (`live: false`),
+rebuilt at the full device pixel ratio when the amount, sun, light, scale or seed changes (`scheduleUpdate`).
+`shaders/dew_drops.frag` gives every bead a specular glint and a lens over the unblurred ground, so the larger beads read
+dark and wet through the film. Frost (`shaders/ice.frag`) is a full matte crystalline cover from the tiled, repeating grain
+sheet `textures/ice_grain.png` (fine granular crystal, mottling and sparkling facets) growing from the whole border, with the
 feathery plume maps (`ice_edge.png`, `ice_corner.png`) riding its front and thicker granular rime along the rim. At a
 strong hoar the whole pane is frosted over.
 
@@ -215,6 +219,7 @@ compiled to `.qsb` with Qt's shader baker (run from the `shaders` directory so `
 ```sh
 cd src/LevityDash/devtools/glass_quick/shaders
 pyside6-qsb --glsl "100 es,120,150" --hlsl 50 --msl 12 -o ice.frag.qsb ice.frag
+pyside6-qsb --glsl "100 es,120,150" --hlsl 50 --msl 12 -o film.frag.qsb film.frag
 pyside6-qsb --glsl "100 es,120,150" --hlsl 50 --msl 12 -o dew_beads.frag.qsb dew_beads.frag
 pyside6-qsb --glsl "100 es,120,150" --hlsl 50 --msl 12 -o dew_drops.frag.qsb dew_drops.frag
 ```

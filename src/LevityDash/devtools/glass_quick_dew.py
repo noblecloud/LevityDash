@@ -30,7 +30,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from _nofront import accessory, quiet  # noqa: E402
 MODEL_PATH = Path(__file__).resolve().parent.parent / 'lib' / 'ui' / 'dewfrost.py'
 #: Kept in step with `weatherfeed.AUTO_ICE_MOST`, `AUTO_DEW_MOST` and `FROZEN_DEW_FROST`.
-AUTO_ICE_MOST, AUTO_DEW_MOST, FROZEN_DEW_FROST = 1.0, 1.0, 0.55
+AUTO_ICE_MOST, AUTO_DEW_MOST, FROZEN_DEW_FROST = 1.0, 1.0, 0.0
 
 
 def loadModel():

@@ -51,7 +51,7 @@ MODEL_PATH = HERE.parent / 'lib' / 'ui' / 'dewfrost.py'
 RAIN_PATH = HERE.parent / 'lib' / 'ui' / 'rainglass.py'
 
 #: Kept in step with `weatherfeed.AUTO_ICE_MOST`, `AUTO_DEW_MOST` and `FROZEN_DEW_FROST`; tests/ui/test_dew_playground.py pins them.
-AUTO_ICE_MOST, AUTO_DEW_MOST, FROZEN_DEW_FROST = 1.0, 1.0, 0.55
+AUTO_ICE_MOST, AUTO_DEW_MOST, FROZEN_DEW_FROST = 1.0, 1.0, 0.0
 START, END = 18.0, 36.0          # the night runs 18:00 to 12:00 the next day (clock hours)
 PLAY_SECONDS = 45.0              # the whole night 18:00 -> 36:00
 SEED = 3.0

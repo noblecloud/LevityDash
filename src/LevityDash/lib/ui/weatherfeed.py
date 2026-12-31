@@ -143,14 +143,15 @@ def rainRate() -> Optional[float]:
 	return _follow('rate')
 
 
-#: As far as `ice: auto` lets the frost in. The shader's matte cover keeps the card's text readable through it, so a heavy hoar
-#: can frost the whole pane: 1.0 is a pane frosted over. A number in the board's YAML may also go to 1.
+#: As far as `ice: auto` lets the frost in: 1.0 is a pane frosted over. A number in the board's YAML may also go to 1.
+#: The cap is not a readability guard: full frost drops small white captions to about 2:1 contrast. Keeping text readable
+#: under heavy frost needs thinning behind the text or dark ink, not a lower cap.
 AUTO_ICE_MOST = 1.0
-#: The same cap for `dew: auto`. The dew is a fine mist of microscopic beads, nearly clear with tiny glints, so a heavy dew
-#: covers the whole pane and still leaves the text readable: 1.0 is a fully beaded pane.
+#: The same cap for `dew: auto`: the film and packed beads cover the whole pane, 1.0 is a fully beaded pane.
 AUTO_DEW_MOST = 1.0
-#: How much of the frost shader creeps between beads that froze after forming as dew (`frozen dew`).
-FROZEN_DEW_FROST = 0.55
+#: How much of the frost shader creeps between beads that froze after forming as dew (`frozen dew`). 0: frozen beads sit on
+#: the film, and any frost creep paints the wrong ice around them.
+FROZEN_DEW_FROST = 0.0
 #: How often the dew/frost accumulator moves on, seconds: a minute at most, as the brief asks ("update the amount at most once a minute").
 DEW_EVERY = 60.0
 #: How much history is replayed at start, hours (the brief: the last 18 to 24 h).
