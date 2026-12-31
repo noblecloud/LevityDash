@@ -87,6 +87,9 @@ sentinel = {extras = ["varname"], version = "^1.0.0"}
 pirateweatherlib = "^0.4.0"
 deepmerge = "^2.1.0"
 psutil = "^7.2.2"
+# The standalone liquid-glass library (GlassView, GlassEffect, GlassStyle, QML, CPU/GPU faces).
+# Optional: without it LevityDash paints glass with its own copy in lib/ui/glass.py.
+borosilicate = { version = ">=0.1.1,<1.0", optional = true }
 
 [tool.poetry.urls]
 "Bug Tracker" = "https://github.com/noblecloud/LevityDash/issues"
@@ -118,6 +121,7 @@ numpydoc = "^1.5.0"
 [tool.poetry.extras]
 monitoring = ["sentry-sdk", "logtail-python"]
 build = ["pyinstaller", "certifi"]
+glass = ["borosilicate"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
