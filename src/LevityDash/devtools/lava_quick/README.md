@@ -75,6 +75,16 @@ sweep 98 → 10 → 98, pin-a-channel for damp/beads/rime/skin/core, black-grid 
 `reach`, `moss`, `stoneScale`, `shimmer` and the stone/edge colours. The playground's stone pictures carry 26 °F ice weather so the layers are
 cheap to tune; the board bakes each number at its own temperature.
 
+Thermal playground: `python ../thermal_playground.py` plays the board's temperature reactivity end to end. One -10..110 °F control (slider,
+spin box, typed `62°`) drives the real `lava_ice.read`, `thermal_state.stateAt`, `Bakery` and `glass_quick/ThermalValue.qml`, so the numeral
+follows the temperature (`98°` at 98 … `12°` at 12), lava is 86 °F and up, stone between, and ice at the table's ice end (13.7 °F for the
+default span; 14 °F is still stone at 1% core, 8 °F is ice). The state glides, a new stone number crumbles in, both stone and lava are baked
+and cross-dissolved from 82 °F, and nothing moves while nothing changes. It has a 24 s sweep 98 → 10 → 98, scenario buttons (98, 90, 84, 62,
+46, 28, 14, 8, -5), grounds (black grid, night sky, day, card), and a readout of the active look, the hand-over boundaries, the twelve
+channels, the Bakery state and the fps cap. `--shot OUT.png [--temp F] [--ground G]`, `--selftest` and `--list`; shot and selftest never
+open a visible window or take focus (NSApp Accessory, Tool / WindowDoesNotAcceptFocus, WA_DontShowOnScreen). The Bakery cache lives in
+`LEVITY_THERMAL_CACHE` or `<temp>/levity-thermal-playground`.
+
 `bakery.py` is how a program should bake: `Bakery` runs a process of its own at low priority, keeps the finished numbers on disk, bakes the numbers one degree
 up and down ahead of time, and says `ready` when there is something to show. Keep the old number up until then. `still` in `Ice.qml` keeps the finished picture
 of the ice, so it is only drawn again when what is behind it changes.

@@ -66,7 +66,7 @@ Item {
 		z: value.front === index ? 1 : 0
 		opacity: value.front === index ? 1 : 0
 		visible: opacity > 0
-		sourceComponent: made === null ? null : made.look === "stone" ? stoneLook : made.look === "ice" ? ice : lava
+		sourceComponent: made === null ? null : made.look === "stone" ? (bakedFolder === "" ? null : stoneLook) : made.look === "ice" ? ice : lava
 		onMadeChanged: {
 			if (!made) { bakedFolder = ""; nextFolder = ""; swap = 0; return }
 			if (made.look === "stone") {
