@@ -91,7 +91,7 @@ _Owner.__name__ = 'Retro'
 RETURNS = {
 	'kind': str, 'key': str, 'text': str, 'format': str, 'cells': object, 'align': str, 'layout': str,
 	'onOverflow': str, 'grid': object, 'missing': str, 'flaws': object, 'detail': str, 'caption': object,
-	'staleAfter': str, 'sound': dict, 'scroll': dict, 'phrase': str,
+	'staleAfter': str, 'sound': dict, 'scroll': dict, 'phrase': str, 'steps': object,
 }
 
 
@@ -197,6 +197,24 @@ def _phrase(value):
 	if value is None or str(value).strip() == '':
 		return None
 	return str(value).strip().lower()
+
+
+def _steps(value):
+	"""`steps:` for a kind that counts around a ring (the dekatron's 10 | 30 | 60 positions)."""
+	if value is None:
+		return None
+	if isinstance(value, bool):
+		raise RetroError(f'steps is a whole number, not {value!r}')
+	text = str(value).strip().lower()
+	if text in ('', 'auto'):
+		return None
+	try:
+		number = int(value)
+	except (TypeError, ValueError):
+		raise RetroError(f'steps is a whole number, not {value!r}') from None
+	if number < 1 or number > 1000:
+		raise RetroError(f'steps is a whole number from 1 to 1000, not {value!r}')
+	return number
 
 
 def _lookKeys(value: dict) -> dict:
@@ -318,6 +336,7 @@ class Retro(Panel, tag='retro'):
 		self._staleAfter = DEFAULT_STALE
 		self._staleLimit: Optional[float] = 900.0
 		self._phrase = None
+		self._steps = None
 		self._sound = {}
 		self._kindState: dict = {}
 
@@ -425,6 +444,23 @@ class Retro(Panel, tag='retro'):
 			kind.validateGridSetting(grid, phrase=self._phrase, layout=self._layout)
 		return grid
 
+	@StateProperty(key='steps', default=None, sortOrder=19, allowNone=True, after=_refresh)
+	def steps(self) -> object:
+		return self._steps
+
+	@steps.setter
+	def steps(self, value):
+		self._steps = value
+
+	@steps.decode
+	def steps(self, value):
+		steps = _steps(value)
+		if steps is not None:
+			kind = registry.KINDS.get(self._kind)
+			if kind is not None:
+				kind.validateSteps(steps)
+		return steps
+
 	@StateProperty(key='look', default={}, sortOrder=23, after=_refresh)
 	def look(self) -> object:
 		return self._look
@@ -481,6 +517,8 @@ class Retro(Panel, tag='retro'):
 			self._kindState.clear()
 		# Validate the look now (it may have been decoded before a layout was known).
 		kind.normalizeLook(self._look, self._table)
+		if self._steps is not None:
+			kind.validateSteps(self._steps)
 
 	def _restart(self):
 		if not getattr(self, '_ready', False):

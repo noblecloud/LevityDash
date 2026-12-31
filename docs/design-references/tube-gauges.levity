@@ -1,0 +1,325 @@
+# Retro · Tube gauges (task 71): `kind: eye`, `kind: dekatron` and `kind: edge-lit`.
+# The magic eye across its range (0, 25, 50, 75, 100) and across the room / close-on: fall; a
+# dekatron going around once (ten positions), seconds rings and a two-ring counter; edge-lit
+# acrylic digits, symbols and an across-the-room reading. Made-up data: `--scenario tube-gauges`.
+#
+# Render: poetry run python src/LevityDash/devtools/render_dashboard.py \
+#           docs/design-references/tube-gauges.png \
+#           --levity docs/design-references/tube-gauges.levity \
+#           --scenario tube-gauges --size 1440x900
+theme: default
+background: '#0d0c0b'
+items:
+- type: group
+  name: board
+  items:
+  - type: text
+    text: Retro · tube gauges
+    geometry: {x: 4%, y: 3%, width: 60%, height: 5%}
+    color: $text
+    font: $display
+    weight: DemiBold
+    alignment: CenterLeft
+  - type: text
+    text: 'kind: eye, dekatron and edge-lit — a green tuning eye, neon dot rings and engraved acrylic sheets'
+    geometry: {x: 4%, y: 8%, width: 80%, height: 3.5%}
+    color: $muted
+    font: $body
+    alignment: CenterLeft
+
+  # Magic eye across its range: a value 25 closes the fan a quarter of the way.
+  - type: group
+    name: eyes
+    geometry: {x: 4%, y: 14%, width: 58%, height: 33%}
+    border: {enabled: true, radius: 9%, fill: '#15130f', weight: 0}
+    items:
+    - type: text
+      text: 'Magic eye · close-on: rise · 0, 25, 50, 75, 100'
+      geometry: {x: 4%, y: 6%, width: 92%, height: 13%}
+      color: $muted
+      font: $display
+      alignment: CenterLeft
+      tracking: 0.08
+    - type: retro
+      kind: eye
+      key: tube.eye.0
+      format: '{:.0f}'
+      flaws: 0.35
+      detail: close
+      caption: false
+      look: {range: [0, 100], close-on: rise, colour: '#86ff6a', glass: true, bezel: brass}
+      geometry: {x: 3%, y: 24%, width: 18%, height: 66%}
+    - type: retro
+      kind: eye
+      key: tube.eye.25
+      format: '{:.0f}'
+      flaws: 0.35
+      detail: close
+      caption: false
+      look: {range: [0, 100], close-on: rise, colour: '#86ff6a', glass: true, bezel: brass}
+      geometry: {x: 21%, y: 24%, width: 18%, height: 66%}
+    - type: retro
+      kind: eye
+      key: tube.eye.50
+      format: '{:.0f}'
+      flaws: 0.35
+      detail: close
+      caption: false
+      look: {range: [0, 100], close-on: rise, colour: '#86ff6a', glass: true, bezel: brass}
+      geometry: {x: 39%, y: 24%, width: 18%, height: 66%}
+    - type: retro
+      kind: eye
+      key: tube.eye.75
+      format: '{:.0f}'
+      flaws: 0.35
+      detail: close
+      caption: false
+      look: {range: [0, 100], close-on: rise, colour: '#86ff6a', glass: true, bezel: brass}
+      geometry: {x: 57%, y: 24%, width: 18%, height: 66%}
+    - type: retro
+      kind: eye
+      key: tube.eye.100
+      format: '{:.0f}'
+      flaws: 0.35
+      detail: close
+      caption: false
+      look: {range: [0, 100], close-on: rise, colour: '#86ff6a', glass: true, bezel: brass}
+      geometry: {x: 75%, y: 24%, width: 18%, height: 66%}
+
+  # Across the room and close-on: fall.
+  - type: group
+    name: eye-options
+    geometry: {x: 64%, y: 14%, width: 32%, height: 33%}
+    border: {enabled: true, radius: 9%, fill: '#15130f', weight: 0}
+    items:
+    - type: text
+      text: 'Across the room · close-on: fall'
+      geometry: {x: 5%, y: 6%, width: 90%, height: 13%}
+      color: $muted
+      font: $display
+      alignment: CenterLeft
+      tracking: 0.08
+    - type: retro
+      kind: eye
+      key: tube.eye.50
+      format: '{:.0f}'
+      flaws: 0.35
+      detail: room
+      caption: false
+      look: {range: [0, 100], close-on: rise, colour: '#86ff6a', glass: true, bezel: brass}
+      geometry: {x: 4%, y: 22%, width: 44%, height: 68%}
+    - type: retro
+      kind: eye
+      key: tube.eye.25
+      format: '{:.0f}'
+      flaws: 0.35
+      detail: close
+      caption: false
+      look: {range: [0, 100], close-on: fall, colour: '#86ff6a', glass: true, bezel: black}
+      geometry: {x: 52%, y: 22%, width: 44%, height: 68%}
+
+  # Dekatron: ten positions going around once, seconds rings at 60 steps, a two-ring counter.
+  - type: group
+    name: dekatrons
+    geometry: {x: 4%, y: 50%, width: 58%, height: 43%}
+    border: {enabled: true, radius: 9%, fill: '#15130f', weight: 0}
+    items:
+    - type: text
+      text: 'Dekatron · steps 10 positions 0–9 · steps 60 seconds · two-ring counter'
+      geometry: {x: 4%, y: 6%, width: 92%, height: 12%}
+      color: $muted
+      font: $display
+      alignment: CenterLeft
+      tracking: 0.08
+    - type: retro
+      kind: dekatron
+      key: tube.dek.0
+      format: '{:.0f}'
+      steps: 10
+      cells: 1
+      flaws: 0.35
+      detail: close
+      caption: false
+      look: {colour: '#ff7a3d', trail: 0.4, glow: 0.5, bezel: none}
+      geometry: {x: 3%, y: 20%, width: 8.6%, height: 38%}
+    - type: retro
+      kind: dekatron
+      key: tube.dek.1
+      format: '{:.0f}'
+      steps: 10
+      cells: 1
+      flaws: 0.35
+      detail: close
+      caption: false
+      look: {colour: '#ff7a3d', trail: 0.4, glow: 0.5, bezel: none}
+      geometry: {x: 12%, y: 20%, width: 8.6%, height: 38%}
+    - type: retro
+      kind: dekatron
+      key: tube.dek.2
+      format: '{:.0f}'
+      steps: 10
+      cells: 1
+      flaws: 0.35
+      detail: close
+      caption: false
+      look: {colour: '#ff7a3d', trail: 0.4, glow: 0.5, bezel: none}
+      geometry: {x: 21%, y: 20%, width: 8.6%, height: 38%}
+    - type: retro
+      kind: dekatron
+      key: tube.dek.3
+      format: '{:.0f}'
+      steps: 10
+      cells: 1
+      flaws: 0.35
+      detail: close
+      caption: false
+      look: {colour: '#ff7a3d', trail: 0.4, glow: 0.5, bezel: none}
+      geometry: {x: 30%, y: 20%, width: 8.6%, height: 38%}
+    - type: retro
+      kind: dekatron
+      key: tube.dek.4
+      format: '{:.0f}'
+      steps: 10
+      cells: 1
+      flaws: 0.35
+      detail: close
+      caption: false
+      look: {colour: '#ff7a3d', trail: 0.4, glow: 0.5, bezel: none}
+      geometry: {x: 39%, y: 20%, width: 8.6%, height: 38%}
+    - type: retro
+      kind: dekatron
+      key: tube.dek.5
+      format: '{:.0f}'
+      steps: 10
+      cells: 1
+      flaws: 0.35
+      detail: close
+      caption: false
+      look: {colour: '#ff7a3d', trail: 0.4, glow: 0.5, bezel: none}
+      geometry: {x: 48%, y: 20%, width: 8.6%, height: 38%}
+    - type: retro
+      kind: dekatron
+      key: tube.dek.6
+      format: '{:.0f}'
+      steps: 10
+      cells: 1
+      flaws: 0.35
+      detail: close
+      caption: false
+      look: {colour: '#ff7a3d', trail: 0.4, glow: 0.5, bezel: none}
+      geometry: {x: 57%, y: 20%, width: 8.6%, height: 38%}
+    - type: retro
+      kind: dekatron
+      key: tube.dek.7
+      format: '{:.0f}'
+      steps: 10
+      cells: 1
+      flaws: 0.35
+      detail: close
+      caption: false
+      look: {colour: '#ff7a3d', trail: 0.4, glow: 0.5, bezel: none}
+      geometry: {x: 66%, y: 20%, width: 8.6%, height: 38%}
+    - type: retro
+      kind: dekatron
+      key: tube.dek.8
+      format: '{:.0f}'
+      steps: 10
+      cells: 1
+      flaws: 0.35
+      detail: close
+      caption: false
+      look: {colour: '#ff7a3d', trail: 0.4, glow: 0.5, bezel: none}
+      geometry: {x: 75%, y: 20%, width: 8.6%, height: 38%}
+    - type: retro
+      kind: dekatron
+      key: tube.dek.9
+      format: '{:.0f}'
+      steps: 10
+      cells: 1
+      flaws: 0.35
+      detail: close
+      caption: false
+      look: {colour: '#ff7a3d', trail: 0.4, glow: 0.5, bezel: none}
+      geometry: {x: 84%, y: 20%, width: 8.6%, height: 38%}
+
+    - type: retro
+      kind: dekatron
+      key: tube.sec.15
+      format: '{:.0f}'
+      steps: 60
+      flaws: 0.35
+      detail: close
+      caption: 'seconds · 15'
+      look: {colour: '#ff7a3d', trail: 0.4, glow: 0.6, bezel: brass}
+      geometry: {x: 3%, y: 62%, width: 19%, height: 34%}
+    - type: retro
+      kind: dekatron
+      key: tube.sec.42
+      format: '{:.0f}'
+      steps: 60
+      flaws: 0.35
+      detail: close
+      caption: 'seconds · 42'
+      look: {colour: '#ff7a3d', trail: 0.4, glow: 0.6, bezel: brass}
+      geometry: {x: 23%, y: 62%, width: 19%, height: 34%}
+    - type: retro
+      kind: dekatron
+      key: tube.counter
+      format: '{:.0f}'
+      steps: 10
+      cells: 2
+      flaws: 0.35
+      detail: close
+      caption: 'counter · 42'
+      look: {colour: '#ff7a3d', trail: 0.15, glow: 0.55, bezel: none}
+      geometry: {x: 45%, y: 62%, width: 26%, height: 34%}
+    - type: retro
+      kind: dekatron
+      key: tube.sec.30
+      format: '{:.0f}'
+      steps: 60
+      flaws: 0.35
+      detail: close
+      caption: 'seconds · 30'
+      look: {colour: '#ff7a3d', trail: 0.4, glow: 0.6, bezel: none}
+      geometry: {x: 74%, y: 62%, width: 20%, height: 34%}
+
+  # Edge-lit acrylic: digits, symbols and an across-the-room reading.
+  - type: group
+    name: edge-lit
+    geometry: {x: 64%, y: 50%, width: 32%, height: 43%}
+    border: {enabled: true, radius: 9%, fill: '#15130f', weight: 0}
+    items:
+    - type: text
+      text: 'Edge-lit acrylic · digits · symbols · across the room'
+      geometry: {x: 4%, y: 5%, width: 92%, height: 11%}
+      color: $muted
+      font: $display
+      alignment: CenterLeft
+      tracking: 0.08
+    - type: retro
+      kind: edge-lit
+      text: '0123456789'
+      cells: 10
+      flaws: 0.4
+      detail: close
+      caption: '0–9'
+      look: {colour: '#d8efff', glow: 0.55, edge: '#7fd8ff'}
+      geometry: {x: 4%, y: 19%, width: 92%, height: 26%}
+    - type: retro
+      kind: edge-lit
+      text: '+-.:/%°'
+      cells: 7
+      flaws: 0.4
+      detail: close
+      caption: 'symbols'
+      look: {colour: '#d8efff', glow: 0.55, edge: '#7fd8ff'}
+      geometry: {x: 4%, y: 48%, width: 92%, height: 24%}
+    - type: retro
+      kind: edge-lit
+      text: '72.4'
+      cells: 4
+      flaws: 0.2
+      detail: room
+      look: {colour: '#d8efff', glow: 0.55, edge: '#7fd8ff'}
+      geometry: {x: 4%, y: 75%, width: 92%, height: 21%}

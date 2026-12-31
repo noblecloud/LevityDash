@@ -1,0 +1,24 @@
+# The magic eye (`kind: eye`) takes only numbers; the table carries the numeric coverage so the
+# shared model's character rules and missing log stay consistent. The eye paints a whole disc
+# itself (fan angle from the value), not one glyph per cell.
+kind: eye
+title: Magic eye (tuning eye)
+aspect: 1.0
+gap: 0.08
+coverage: '0123456789'
+ghost: '0'
+placeholder: '0'
+default-cells: 1
+glyphs:
+  '0': [0]
+  '1': [1]
+  '2': [2]
+  '3': [3]
+  '4': [4]
+  '5': [5]
+  '6': [6]
+  '7': [7]
+  '8': [8]
+  '9': [9]
+  box: {box: true}
+  placeholder: [0]

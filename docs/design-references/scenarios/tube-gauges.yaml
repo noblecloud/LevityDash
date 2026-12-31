@@ -1,0 +1,25 @@
+# Made-up readings for the tube gauge gallery (`docs/design-references/tube-gauges.levity`):
+# a 0..100 humidity range for the magic eye, dekatron ring positions, seconds and a counter,
+# and a value for the edge-lit acrylic. Use with `--scenario tube-gauges`.
+name: tube-gauges
+description: 'Made-up readings for the dekatron, magic eye and edge-lit acrylic gallery.'
+keys:
+  tube.eye.0: {value: 0, unit: int, title: Eye 0}
+  tube.eye.25: {value: 25, unit: int, title: Eye 25}
+  tube.eye.50: {value: 50, unit: int, title: Eye 50}
+  tube.eye.75: {value: 75, unit: int, title: Eye 75}
+  tube.eye.100: {value: 100, unit: int, title: Eye 100}
+  tube.dek.0: {value: 0, unit: int, title: Position 0}
+  tube.dek.1: {value: 1, unit: int, title: Position 1}
+  tube.dek.2: {value: 2, unit: int, title: Position 2}
+  tube.dek.3: {value: 3, unit: int, title: Position 3}
+  tube.dek.4: {value: 4, unit: int, title: Position 4}
+  tube.dek.5: {value: 5, unit: int, title: Position 5}
+  tube.dek.6: {value: 6, unit: int, title: Position 6}
+  tube.dek.7: {value: 7, unit: int, title: Position 7}
+  tube.dek.8: {value: 8, unit: int, title: Position 8}
+  tube.dek.9: {value: 9, unit: int, title: Position 9}
+  tube.sec.15: {value: 15, unit: int, title: Seconds 15}
+  tube.sec.30: {value: 30, unit: int, title: Seconds 30}
+  tube.sec.42: {value: 42, unit: int, title: Seconds 42}
+  tube.counter: {value: 42, unit: int, title: Counter}
