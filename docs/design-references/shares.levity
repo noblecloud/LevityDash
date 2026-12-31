@@ -1,0 +1,116 @@
+# Shares on a bar and a ring: the same data cut into slices, with a missing key, a tiny slice folded
+# into Other, a total key leaving an Unreported gap, and one pair with a legend. Design size 2880x1800.
+# The board is the up-close (`near`) form; add `density: room` at the root (or render a copy with it)
+# to see the across-the-room form: at most five slices, largest first, one big percentage.
+#
+#   render_dashboard.py out.png --levity docs/design-references/shares.levity --scenario shares --size 2880x1800
+theme: dusk
+items:
+  - type: text
+    name: heading
+    text: Shares
+    font: $display
+    color: $muted
+    geometry: {x: 3%, y: 3%, width: 20%, height: 6%}
+
+  - type: group
+    name: bars
+    geometry: {x: 3%, y: 12%, width: 55%, height: 34%}
+    items:
+      - type: realtime.bar
+        name: grid-sum
+        geometry: {x: 0%, y: 0%, width: 100%, height: 28%}
+        display:
+          caption: Grid mix
+          track: {weight: 46%}
+          shares:
+            total: sum
+            min-slice: 4%
+            items:
+              - {label: Solar, key: grid.mix.solar, color: $series-1}
+              - {label: Wind, key: grid.mix.wind, color: $series-2}
+              - {label: Gas, key: grid.mix.gas, color: $series-3}
+              - {label: Hydro, key: grid.mix.hydro, color: $series-4}
+              - {label: Coal, key: grid.mix.coal, color: $series-5}
+              - {label: Oil, key: grid.mix.oil, color: $series-6}
+          labels: auto
+      - type: realtime.bar
+        name: grid-total
+        geometry: {x: 0%, y: 38%, width: 100%, height: 28%}
+        display:
+          caption: Grid mix, total as a key
+          track: {weight: 46%}
+          shares:
+            total: grid.mix.total
+            items:
+              - {label: Solar, key: grid.mix.solar, color: $series-1}
+              - {label: Wind, key: grid.mix.wind, color: $series-2}
+              - {label: Gas, key: grid.mix.gas, color: $series-3}
+              - {label: Coal, key: grid.mix.coal, color: $series-5}
+          labels: legend
+      - type: realtime.bar
+        name: grid-room
+        geometry: {x: 0%, y: 76%, width: 100%, height: 24%}
+        display:
+          caption: Same data, sorted, no labels
+          track: {weight: 58%}
+          shares:
+            total: sum
+            min-slice: 4%
+            sort: desc
+            items:
+              - {label: Solar, key: grid.mix.solar, color: $series-1}
+              - {label: Wind, key: grid.mix.wind, color: $series-2}
+              - {label: Gas, key: grid.mix.gas, color: $series-3}
+              - {label: Hydro, key: grid.mix.hydro, color: $series-4}
+              - {label: Coal, key: grid.mix.coal, color: $series-5}
+              - {label: Oil, key: grid.mix.oil, color: $series-6}
+          labels: none
+
+  - type: group
+    name: rings
+    geometry: {x: 61%, y: 10%, width: 36%, height: 86%}
+    items:
+      - type: realtime.gauge
+        name: ring-sum
+        geometry: {x: 0%, y: 0%, width: 100%, height: 48%}
+        display:
+          radius: 78%
+          arc: {start-angle: 0, end-angle: 360, weight: 15%, color: $rule}
+          shares:
+            total: sum
+            min-slice: 4%
+            items:
+              - {label: Solar, key: grid.mix.solar, color: $series-1}
+              - {label: Wind, key: grid.mix.wind, color: $series-2}
+              - {label: Gas, key: grid.mix.gas, color: $series-3}
+              - {label: Hydro, key: grid.mix.hydro, color: $series-4}
+              - {label: Coal, key: grid.mix.coal, color: $series-5}
+              - {label: Oil, key: grid.mix.oil, color: $series-6}
+          labels: auto
+          major: {enabled: false}
+          minor: {enabled: false}
+          micro: {enabled: false}
+          needle: {visible: false}
+          value-label: {visible: false}
+          unit-label: {visible: false}
+      - type: realtime.gauge
+        name: ring-total
+        geometry: {x: 0%, y: 52%, width: 100%, height: 48%}
+        display:
+          radius: 78%
+          arc: {start-angle: 0, end-angle: 360, weight: 15%, color: $rule}
+          shares:
+            total: grid.mix.total
+            items:
+              - {label: Solar, key: grid.mix.solar, color: $series-1}
+              - {label: Wind, key: grid.mix.wind, color: $series-2}
+              - {label: Gas, key: grid.mix.gas, color: $series-3}
+              - {label: Coal, key: grid.mix.coal, color: $series-5}
+          labels: legend
+          major: {enabled: false}
+          minor: {enabled: false}
+          micro: {enabled: false}
+          needle: {visible: false}
+          value-label: {visible: false}
+          unit-label: {visible: false}

@@ -102,6 +102,7 @@ Everything on screen is an **item** (`type:`), nested under `items:`. A **contai
 | A big number, a label, a unit | `realtime.text` (also `text` for fixed words) | `starter.levity`, any `dashboards/*.levity` |
 | A dial, arc, ring | `realtime.gauge`: arc, ticks, needle, zones, markers, fills | `gauge-showcase.levity`, `presets/needle-designs` |
 | A progress bar, battery, thermometer, segmented meter | `realtime.bar` | `design-references/bars/` |
+| A total cut into labelled slices, on a bar or a ring | `shares:` on `realtime.bar` or `realtime.gauge` | [Shares](config/dashboard/bar.md#shares-a-total-cut-into-slices), `design-references/shares.levity` |
 | A line, area, bars or a band over time, forecast and history | `graph` (many plots and axes), `mini-graph` (a sparkline) | `graph-styles.levity`, `mini-graphs.levity`, `forecast.levity` |
 | Pins on a line, thickness following a second key | `pins:`, `thickness:` on a plot | `line-pins.levity`, `line-thickness.levity` |
 | Dots, rules, waves, ticks as the drawing itself | `type: marks` (ink tiles) | [Ink tiles](config/dashboard/ink.md) |

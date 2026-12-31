@@ -47,6 +47,7 @@ from LevityDash.lib.utils.various import NoValue
 from LevityDash.lib.valuesource import openValueSource
 from .elements import gaugeKeyName
 from .meter import Meter
+from .shares import Shares, decodeShareLabels, legendReserve, paintBarShares
 from .track import LineTrack
 
 log = UILogger.getChild('meter.bar')
@@ -172,13 +173,17 @@ class Bar(GlowMixin, Meter):
 	_majorSpec: Optional[dict] = None
 	_minorSpec: Optional[dict] = None
 	_fontSpec: Optional[str] = None
+	_sharesSpec: Optional[dict] = None
+	_shares: Optional[Shares] = None
+	_labelsMode: Optional[str] = None
 
 	def __init__(self, parent, *args, **kwargs):
 		self.previousParent = None
 		super().__init__(parent, *args, **kwargs)
 
 	def _init_defaults_(self):
-		self._valueClass = self.parent.container.value_type
+		container = getattr(self.parent, 'container', None)
+		self._valueClass = getattr(container, 'value_type', float)
 		self._markers = []
 		self._markerSpecs = []
 		self._fill = None
@@ -187,6 +192,9 @@ class Bar(GlowMixin, Meter):
 		self._zoneSpecs = []
 		self._bindings = []
 		self._pending = set()
+		self._shares = None
+		self._sharesSpec = None
+		self._labelsMode = None
 		super()._init_defaults_()
 		self._value = self._valueClass(0)
 		self._pen = QPen(self.defaultColor)
@@ -258,7 +266,7 @@ class Bar(GlowMixin, Meter):
 
 	def releaseSources(self):
 		"""Stop and release every value source the markers and fill hold. Never raises."""
-		for clear in (self._clearMarkers, self._clearFill):
+		for clear in (self._clearMarkers, self._clearFill, self._clearShares):
 			try:
 				clear()
 			except Exception as e:  # noqa: BLE001
@@ -775,6 +783,71 @@ class Bar(GlowMixin, Meter):
 		self._markers, self._markerSpecs = [], []
 		self._unlink('markers')
 
+	# -- state: shares (a total cut into slices) ---------------------------------------------------------
+
+	@StateProperty(key='shares', default=None, allowNone=True, repr=True)
+	def shares(self) -> Optional[dict]:
+		"""A total cut into slices along the track: ``{total, min-slice, items, sort, stale-after}``.
+		``items`` is a list of ``{label, key, color}``; ``total`` is ``sum`` (default), a number or a key
+		holding the whole; ``min-slice`` folds smaller pieces into ``Other``; ``sort: desc`` puts the
+		largest first. Missing values leave an ``Unknown`` piece (or the gap a total key leaves, named
+		``Unreported``); a source gone quiet past ``stale-after`` (15m) dims its slice and shows its age."""
+		return self._sharesSpec
+
+	@shares.setter
+	def shares(self, value: Optional[dict]):
+		self._clearShares()
+		if not value:
+			self._redraw()
+			return
+		try:
+			self._shares = Shares(self, value, changed=self._redraw)
+		except Exception as e:  # noqa: BLE001 - a bad shares block is a warning, never a failed load
+			log.warning(f'Bar {gaugeKeyName(self)} shares skipped: {e}')
+			self._redraw()
+			return
+		self._sharesSpec = copy.deepcopy(dict(value))
+		self._redraw()
+
+	@shares.decode
+	def shares(self, value) -> Optional[dict]:
+		if value is None:
+			return None
+		if not isinstance(value, Mapping):
+			log.warning(f'Bar {gaugeKeyName(self)} ignored shares {value!r}: expected a mapping')
+			return None
+		return dict(value)
+
+	@shares.encode
+	def shares(self, value):
+		return copy.deepcopy(value) if value else None
+
+	def _clearShares(self):
+		shares, self._shares = self._shares, None
+		self._sharesSpec = None
+		if shares is not None:
+			shares.release()
+
+	@StateProperty(key='labels', default=None, allowNone=True, repr=True)
+	def labels(self) -> Optional[str]:
+		"""Text on a shares bar: ``none``, ``auto`` (the dominant percentage across a room; names on
+		wide slices and a legend line below up close) or ``legend`` (always a legend line). Ignored
+		without ``shares``."""
+		return self._labelsMode
+
+	@labels.setter
+	def labels(self, value: Optional[str]):
+		self._labelsMode = value
+		self._redraw()
+
+	@labels.decode
+	def labels(self, value) -> Optional[str]:
+		return decodeShareLabels(value)
+
+	@labels.encode
+	def labels(self, value):
+		return value
+
 	# -- drawing ---------------------------------------------------------------------------------------
 
 	def _valueFont(self, px: float) -> QFont:
@@ -852,12 +925,13 @@ class Bar(GlowMixin, Meter):
 		along = rect.height() if vertical else rect.width()
 		u = across
 		track = self._trackSpec or {}
-		style = self._style
+		shares = self._shares
+		style = 'bar' if shares is not None else self._style
 
 		# Nominal sizes, as shares of the cross extent; shrunk together below when they do not fit.
-		weight = self._px(track.get('weight'), u, {'bar': 0.28, 'battery': 0.72, 'thermometer': 0.24, 'pips': 0.9}[style])
+		weight = self._px(track.get('weight'), u, {'bar': 0.34 if shares is not None else 0.28, 'battery': 0.72, 'thermometer': 0.24, 'pips': 0.9}[style])
 		valueSpec = self._valueSpec if self._valueSpec is not None else {}
-		showValue = valueSpec.get('visible', True) is not False and self._valueSpec != {'visible': False}
+		showValue = shares is None and valueSpec.get('visible', True) is not False and self._valueSpec != {'visible': False}
 		position = str(valueSpec.get('position', 'inside' if style == 'thermometer' else 'end')).strip().lower()
 		position = self._physicalSide(position, vertical)
 		valueSize = self._px(valueSpec.get('size'), u, 0.42 if position in ('left', 'right') else 0.34)
@@ -866,8 +940,8 @@ class Bar(GlowMixin, Meter):
 		capPx = (captionSize and captionSize * u) or u * 0.2
 		subPx = (subSize and subSize * u) or u * 0.2
 
-		major = self._majorSpec
-		minor = self._minorSpec
+		major = self._majorSpec if shares is None else None
+		minor = self._minorSpec if shares is None else None
 		tickSides = {'before': 0.0, 'after': 0.0}
 		tickLabelPx = 0.0
 		tickLen = 0.0
@@ -898,6 +972,13 @@ class Bar(GlowMixin, Meter):
 			target['before' if position == 'top' else 'after'] += valueSize * 1.15
 		need['before'] += tickSides['before']
 		need['after'] += tickSides['after']
+		if shares is not None:
+			reserve = legendReserve(self, u)
+			if reserve:
+				if vertical:
+					strip['after'] += reserve
+				else:
+					need['after'] += reserve
 		bulb = weight * 1.0 if style == 'thermometer' else 0.0
 		total = need['before'] + need['after'] + weight
 		if style == 'thermometer':
@@ -1115,6 +1196,19 @@ class Bar(GlowMixin, Meter):
 		gap = self._px((track.get('gap') if track.get('gap') is not None else (fill or {}).get('gap')), layout['u'], 0.06) if segments else 0.0
 		trackColor = self._qc(track['color']) if track.get('color') is not None else self._qc('$rule')
 		cap = layout['cap']
+		if self._shares is not None:
+			painter.save()
+			try:
+				if part != 'over':
+					self._paintShareTrack(painter, layout, trackColor)
+					paintBarShares(self, painter, layout)
+				if part != 'under':
+					self._paintText(painter, layout)
+			finally:
+				painter.restore()
+				if part != 'over':
+					self._effectSchedule()
+			return
 		if style == 'pips':
 			painter.save()
 			try:
@@ -1138,6 +1232,27 @@ class Bar(GlowMixin, Meter):
 			painter.restore()
 			if part != 'over':
 				self._effectSchedule()
+
+	def _paintShareTrack(self, painter: QPainter, layout: dict, color: QColor):
+		"""The track under the slices; with no readings at all, an empty outlined track."""
+		line: LineTrack = layout['line']
+		w, u, cap = layout['weight'], layout['u'], layout['cap']
+		model = self._shares.model()
+		if not model.get('slices'):
+			a, b = line.pointAt(0), line.pointAt(1)
+			if layout['vertical']:
+				rect = QRectF(a.x() - w / 2, min(a.y(), b.y()), w, abs(b.y() - a.y()))
+			else:
+				rect = QRectF(min(a.x(), b.x()), a.y() - w / 2, abs(b.x() - a.x()), w)
+			pen = QPen(color, max(1.5, u * 0.03))
+			pen.setJoinStyle(Qt.PenJoinStyle.RoundJoin)
+			painter.save()
+			painter.setBrush(Qt.BrushStyle.NoBrush)
+			painter.setPen(pen)
+			painter.drawRoundedRect(rect, w / 2, w / 2)
+			painter.restore()
+			return
+		self._stroke(painter, line.subPath(0, 1), color, w, cap)
 
 	def _paintBody(self, painter: QPainter, layout: dict, color: QColor, segments: int, gap: float):
 		line: LineTrack = layout['line']

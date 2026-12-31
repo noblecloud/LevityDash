@@ -229,13 +229,21 @@ def loadRealtime(parent, items, parentItems, **kwargs):
 		if not Realtime.validate(item, context={'parent': parent}):
 			log.error('Invalid state for existingItem:', item)
 		matchKey = None
-		if not (isinstance(item['key'], str) and _isExpression(item['key'])):
-			item['key'] = CategoryItem(item['key'])
+		key = item.get('key')
+		if key is None:
+			# A shares bar or ring names its keys under `display.shares`; it has no single key.
+			item.setdefault('title', False)
+			ns = SimpleNamespace(**item)
+			ns.key = None
+		elif not (isinstance(key, str) and _isExpression(key)):
+			item['key'] = CategoryItem(key)
+			ns = SimpleNamespace(**item)
 		else:
 			# A panel's `key` is the computed key, so match on that, not the text.
 			from LevityDash.lib.plugins.expressions import Expression
-			matchKey = Expression.parse(item['key']).key
-		ns = SimpleNamespace(**item)
+			matchKey = Expression.parse(key).key
+			ns = SimpleNamespace(**item)
+			ns.key = matchKey
 		if matchKey is not None:
 			ns.key = matchKey
 		geometry = _geometry(ns)
