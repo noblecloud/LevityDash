@@ -51,7 +51,7 @@ MODEL_PATH = HERE.parent / 'lib' / 'ui' / 'dewfrost.py'
 RAIN_PATH = HERE.parent / 'lib' / 'ui' / 'rainglass.py'
 
 #: Kept in step with `weatherfeed.AUTO_ICE_MOST`, `AUTO_DEW_MOST` and `FROZEN_DEW_FROST`; tests/ui/test_dew_playground.py pins them.
-AUTO_ICE_MOST, AUTO_DEW_MOST, FROZEN_DEW_FROST = 0.25, 0.45, 0.35
+AUTO_ICE_MOST, AUTO_DEW_MOST, FROZEN_DEW_FROST = 1.0, 1.0, 0.0
 START, END = 18.0, 36.0          # the night runs 18:00 to 12:00 the next day (clock hours)
 PLAY_SECONDS = 45.0              # the whole night 18:00 -> 36:00
 SEED = 3.0
@@ -133,8 +133,8 @@ def settings(**changes) -> dict:
 
 SCENARIOS = {
 	'clear-calm': {
-		'label': 'Clear calm night · dew', 'hour': 29.5, 'verdict': 'dew', 'mode': 'dew',
-		'title': 'clear calm night  ·  air 8 °C, dew point 7 °C',
+		'label': 'Dew morning · full mist', 'hour': 29.5, 'verdict': 'dew', 'mode': 'dew',
+		'title': 'dew morning  ·  air 8 °C, dew point 7 °C  ·  dense microscopic beads over the whole pane',
 		'stages': [(18.0, settings())],
 	},
 	'overcast': {
@@ -149,7 +149,7 @@ SCENARIOS = {
 	},
 	'air-frost': {
 		'label': 'Air +3 °C → hoar', 'hour': 29.5, 'verdict': 'hoar', 'mode': 'hoar',
-		'title': 'air +3 °C, dew point 1 °C  ·  the surface is under 0 °C',
+		'title': 'hoar frost  ·  air +3 °C, dew point 1 °C  ·  the surface is under 0 °C  ·  full frosting',
 		'stages': [(18.0, settings(air=3.0, dew=1.0))],
 	},
 	'black-frost': {
@@ -159,7 +159,7 @@ SCENARIOS = {
 	},
 	'heavy-hoar': {
 		'label': 'Heavy hoar (−5 / −6)', 'hour': 29.5, 'verdict': 'hoar', 'mode': 'hoar',
-		'title': 'heavy hoar  ·  air −5 °C, dew point −6 °C',
+		'title': 'heavy hoar  ·  air −5 °C, dew point −6 °C  ·  the pane frosted over, rim rime and crystal grain',
 		'stages': [(18.0, settings(air=-5.0, dew=-6.0))],
 	},
 	'dry-spread': {

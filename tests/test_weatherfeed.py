@@ -96,7 +96,7 @@ def test_auto_follows_the_weather(readings):
 	assert weatherfeed.iceAmount() == 0.0   # snowing: no new frost
 
 
-def test_auto_ice_never_reaches_the_labels(readings, monkeypatch):
+def test_auto_ice_reaches_a_frosted_pane_at_a_heavy_hoar(readings, monkeypatch):
 	served, _ = readings
 	clock = [1000.0]
 	monkeypatch.setattr(weatherfeed, 'time', type('Clock', (), {'monotonic': staticmethod(lambda: clock[0])}))
@@ -104,7 +104,8 @@ def test_auto_ice_never_reaches_the_labels(readings, monkeypatch):
 	for _ in range(700):
 		clock[0] += 61
 		weatherfeed.dewNow()
-	assert weatherfeed.iceAmount() == pytest.approx(weatherfeed.AUTO_ICE_MOST)
+	assert weatherfeed.AUTO_ICE_MOST == 1.0
+	assert weatherfeed.iceAmount() == pytest.approx(weatherfeed.AUTO_ICE_MOST)   # the whole pane, not a capped 0.25
 
 
 # -- the sources themselves --

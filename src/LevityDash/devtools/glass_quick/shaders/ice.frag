@@ -1,9 +1,10 @@
 #version 440
-// Window frost over a glass card. The ice itself was grown once (make_frost.py) and is only read here: a strip that comes in
-// from each edge and a sheet that spreads from each corner, both by distance from the card's own border, so no card stretches
-// them. `ice` (0..1) is how far the growth has got. Ice scatters light: what is seen through it is the ground blurred and lifted
-// toward the sky's white, thicker ice whiter, thin tips and the gaps between them clear. It is drawn into the card's cached
-// picture, so still frost costs nothing per frame.
+// Window frost over a glass card: a full matte crystalline cover that grows in from the card's edges and corners until the
+// whole pane is frosted over. The feathery plumes themselves were grown once (make_frost.py) into edge and corner strips; the
+// dense fine-grain texture and sparkle come from a tiled grain sheet, and the growth is measured from the card's own border so
+// no card stretches it. `ice` (0..1) is how far the growth has got. Ice scatters light: what is seen through it is the ground
+// blurred and lifted toward the sky's white, thicker ice whiter, thin tips at the growing front clear. It is drawn into the
+// card's cached picture, so still frost costs nothing per frame.
 layout(location = 0) in vec2 qt_TexCoord0;
 layout(location = 0) out vec4 fragColor;
 
@@ -24,6 +25,7 @@ layout(std140, binding = 0) uniform buf {
 layout(binding = 1) uniform sampler2D source;
 layout(binding = 2) uniform sampler2D edgeMap;
 layout(binding = 3) uniform sampler2D cornerMap;
+layout(binding = 4) uniform sampler2D grainMap;
 
 const vec3 LUMA = vec3(0.2126, 0.7152, 0.0722);
 const vec2 EDGE_SIZE = vec2(2048.0, 512.0);   // texels, as make_frost.py wrote them
@@ -72,6 +74,8 @@ vec3 first(vec3 a, vec3 b) {
 // One edge's strip: `along` the edge and `inward` from it, in logical px.
 vec3 fromEdge(float along, float len, float inward, float side, float late, float reach) {
 	float k = TEXEL * iceScale;
+	// each edge starts a little earlier or later, so no one side's plumes always claim the whole pane
+	late += (hash11(iceSeed * 11.3 + side * 4.1) - 0.5) * 0.14;
 	// a stretch of the strip as long as the edge, from anywhere it fits
 	float u = (along / k + hash11(iceSeed * 7.13 + side * 3.7) * max(EDGE_SIZE.x - len / k, 0.0)) / EDGE_SIZE.x;
 	u = 1.0 - abs(mod(u, 2.0) - 1.0);      // there and back, so a long edge has no seam
@@ -116,12 +120,13 @@ void main() {
 	float cover = clamp(0.5 - sdf, 0.0, 1.0);
 	if (cover <= 0.0) discard;
 	float inside = max(-sdf, 0.0);
+	float rdist = clamp(inside / (0.5 * shortSide), 0.0, 1.5);   // 0 at the border .. 1 at the middle of the short side
 
-	// Frost is patchy: some stretches get it late. And the further in, the later, so the middle stays clear for what is written there.
+	// Frost is patchy: some stretches get it late. The further in, the later, so the growth spreads in from the whole border.
 	float patchy = noise2(px / (62.0 * iceScale) + iceSeed * 13.7);
-	float deep = max(inside / shortSide - 0.11, 0.0);
-	float middle = 1.0 - smoothstep(0.30, 0.75, length(f / half_));   // where the labels are
-	float late = (patchy - 0.40) * 0.75 + deep * (0.9 + 3.2 * deep) + 0.45 * middle;
+	float deep = max(inside / shortSide - 0.05, 0.0);
+	float middle = 1.0 - smoothstep(0.30, 0.75, length(f / half_));
+	float late = (patchy - 0.42) * 0.50 + deep * (0.42 + 1.55 * deep) + 0.14 * middle;
 	vec2 l = length(light) > 1e-6 ? normalize(light) : vec2(0.0, -1.0);
 	float side = dot(f, l) / (0.5 * length(viewSize));
 	// A sunny morning takes the frost from the side facing the sun first: on that edge the same `ice` has less to show.
@@ -138,27 +143,44 @@ void main() {
 	g = first(g, fromCorner(viewSize - px, 3.0, late, reach));
 	float thick = g.x;
 
-	// the white edge where the pane is coldest, broken up by grain
-	float grain = noise2(px / (1.6 * iceScale) + iceSeed);
-	float rim = exp(-inside / ((1.5 + 5.0 * ice * patchy) * iceScale)) * smoothstep(0.02, 0.35, ice) * (0.55 + 0.45 * grain);
-	// and at the very last, a thin mist over the middle
-	float mist = smoothstep(0.68, 1.0, ice) * (0.12 + 0.17 * noise2(px / (38.0 * iceScale) + 31.0 + iceSeed));
+	// the dense fine crystal texture, two scales of the tiled grain sheet (blended so the tile never reads as a grid)
+	vec3 grain = texture(grainMap, px / (210.0 * iceScale) + vec2(iceSeed * 0.137, iceSeed * 0.291)).rgb;
+	vec3 grainB = texture(grainMap, px / (91.0 * iceScale) + vec2(iceSeed * 0.517, iceSeed * 0.073)).rgb;
+	float fineGrain = grain.r * 0.62 + grainB.r * 0.38;
+	float mottle = grainB.g;
 
-	vec2 slope = vec2(dFdx(thick), dFdy(thick));
-	vec3 behind = scattered(px - slope * 9.0, 1.5 + 4.0 * thick);
-	vec3 white = mix(color.rgb, vec3(1.0), 0.82);   // ice is white first: under a low sun the full colour of its light turned it to copper
+	// the matte sheet: fills in from the whole border as `ice` rises, the feathery thickness pushing its front ahead of the gaps
+	float fill = smoothstep(0.0, 0.24, reach - 0.86 * rdist - (patchy - 0.42) * 0.20 + 0.30 * (thick - 0.35));
+	// the long plumes make the feathery front; under a full frosting they give way to the dense grain
+	float front = fill * (1.0 - smoothstep(0.30, 0.82, fill));
+	float veins = thick * front;
+	float body = fill * (0.50 + 0.50 * fineGrain) * (0.82 + 0.18 * mottle);
+	// the veins stand a little thicker than the film between them
+	float frost = clamp(max(veins * (0.85 + 0.15 * fineGrain), body), 0.0, 1.0);
+
+	vec2 slope = vec2(dFdx(veins), dFdy(veins));
+	vec3 behind = scattered(px - slope * 9.0, 1.5 + 5.0 * frost);
+	vec3 white = mix(color.rgb, vec3(1.0), 0.78);   // ice is white first: under a low sun the full colour of its light turned it to copper
 	float relief = clamp(dot(slope, -l) * 1.6, -0.25, 0.35);        // the side of a vein facing the light catches it
-	float lift = clamp(0.30 + 0.75 * thick + 0.10 * side + relief, 0.0, 1.0);
+	float lift = clamp(0.22 + 0.52 * frost + 0.08 * side + relief + 0.32 * (fineGrain - 0.5) + 0.18 * (mottle - 0.5), 0.0, 1.0);
 	vec3 col = mix(behind, white, lift);
-	// now and then a crystal face throws the light straight back
+	// now and then a crystal face throws the light straight back: the mapped faces of the plumes and the tiled facets
 	float turn = atan(l.y, l.x) / 6.2831853;
-	float glint = pow(0.5 + 0.5 * cos(6.2831853 * (g.y - turn)), 40.0) * smoothstep(0.45, 0.9, thick) * step(0.72, noise2(px / (3.0 * iceScale) + 7.0));
-	col = mix(col, vec3(1.0), glint * 0.9);
+	float glint = pow(0.5 + 0.5 * cos(6.2831853 * (g.y - turn)), 40.0) * smoothstep(0.20, 0.75, veins) * step(0.72, noise2(px / (3.0 * iceScale) + 7.0));
+	float facets = grain.b * (0.45 + 0.55 * grainB.b);
+	float sparkle = smoothstep(0.30, 0.88, facets) * smoothstep(0.12, 0.65, frost) * (0.35 + 0.65 * clamp(0.5 + 0.5 * side, 0.0, 1.0));
+	col = mix(col, vec3(1.0), clamp(glint * 0.75 + sparkle * 0.70, 0.0, 0.94));
 
-	float alpha = clamp(1.55 * thick / (0.55 + thick) + glint * 0.3, 0.0, 0.97);
-	// the rim and the mist lie under the fronds
-	float under = 1.0 - (1.0 - rim * 0.75) * (1.0 - mist);
-	vec3 underColor = mix(mix(behind, white, 0.35), white, rim);
+	// the matte cover is translucent white: a little ground still shows through its grain, thicker ice whiter
+	float alpha = clamp(1.42 * frost * (0.62 + 0.38 * fineGrain) / (0.55 + frost), 0.0, 0.90);
+	// the thick granular rime lies along the border, wider the heavier the frost
+	float grainN = noise2(px / (1.6 * iceScale) + iceSeed);
+	float rim = exp(-inside / ((2.4 + 13.0 * ice * patchy) * iceScale)) * smoothstep(0.02, 0.28, ice) * (0.55 + 0.45 * grainN);
+	// and at the very last, a thin veil settles into any gaps left in the middle
+	float veil = smoothstep(0.80, 1.0, ice) * (0.06 + 0.10 * fineGrain);
+	// the rim and the veil lie under the fronds
+	float under = 1.0 - (1.0 - rim * 0.80) * (1.0 - veil);
+	vec3 underColor = mix(mix(behind, white, 0.40), white, rim);
 	float total = alpha + under * (1.0 - alpha);
 	if (total <= 0.001) discard;
 	col = (col * alpha + underColor * under * (1.0 - alpha)) / total;
