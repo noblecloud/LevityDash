@@ -4,8 +4,9 @@
 // Rain is drawn over the pane, not in its shader: while it rains the finished pane is kept as a picture and is only redrawn when the
 // ground or the card changes, the drops that sit still are baked `rainRate` times a second, and only the running ones are drawn
 // every frame. A dry card has none of this.
-// Frost (`ice`) grows in from the edges, over the pane and under the drops. It is drawn into the same kept picture, so while the ice
-// and the ground stay as they are a frozen card costs nothing per frame; a card without ice has none of it either.
+// Frost (`ice`) grows in from the edges and corners as a matte crystalline cover until the whole pane is frosted over. It is
+// drawn into the same kept picture, so while the ice and the ground stay as they are a frozen card costs nothing per frame; a
+// card without ice has none of it either.
 import QtQuick
 
 Item {
@@ -46,11 +47,11 @@ Item {
 	property real rainTime: rainFreeze >= 0 ? rainFreeze : rainClock
 	NumberAnimation on rainClock { running: root.rain > 0 && root.rainFreeze < 0; from: 0; to: 3600; duration: 3600000; loops: Animation.Infinite }
 
-	property real ice: 0.0                   // 0 none .. 1 frozen over (the middle only misted); 0 costs nothing
+	property real ice: 0.0                   // 0 none .. 1 the pane frosted over; 0 costs nothing
 	property real iceSeed: rainSeed          // which ice: cards with different seeds do not look alike
 	property real iceScale: 1.0              // size of the fronds, 1 for a card of about 200 px on the short side
 
-	property real dew: 0.0                   // morning dew, 0 none .. 1 beaded over; 0 costs nothing
+	property real dew: 0.0                   // morning dew, 0 none .. 1 a dense mist of beads over the whole pane; 0 costs nothing
 	property real dewFreeze: 0.0             // 0 clear beads .. 1 frozen pearls (beads that froze after forming as dew)
 	property real dewSun: 0.0                // 0..1 the sun on the beads: the sunny edge dries first, the glints catch it
 	property real dewScale: 1.0              // bead size, 1 for a card of about 200 px on the short side
@@ -79,11 +80,13 @@ Item {
 			sourceComponent: Item {
 				Image { id: edgeImage; source: Qt.resolvedUrl("textures/ice_edge.png"); visible: false; smooth: true; mipmap: true }
 				Image { id: cornerImage; source: Qt.resolvedUrl("textures/ice_corner.png"); visible: false; smooth: true; mipmap: true }
+				Image { id: grainImage; source: Qt.resolvedUrl("textures/ice_grain.png"); visible: false; smooth: true; mipmap: true }
 				ShaderEffect {
 					anchors.fill: parent
 					property variant source: pane.ground
 					property variant edgeMap: edgeImage
 					property variant cornerMap: cornerImage
+					property variant grainMap: grainImage
 					property vector2d viewSize: pane.viewSize
 					property vector2d light: root.light
 					property color color: root.color

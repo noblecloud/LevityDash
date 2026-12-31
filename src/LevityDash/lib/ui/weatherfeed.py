@@ -143,14 +143,14 @@ def rainRate() -> Optional[float]:
 	return _follow('rate')
 
 
-#: As far as `ice: auto` lets the frost in. Real cards are written on to within a few pixels of their edges: at 0.25 a caption or two
-#: has ice behind it, at 0.5 the small ones cannot be read. A number in the board's YAML may still go to 1.
-AUTO_ICE_MOST = 0.25
-#: The same cap for `dew: auto`. The beads are fine and mostly clear, so they can be denser than frost and still leave the text
-#: readable: 0.45 is a fully beaded pane.
-AUTO_DEW_MOST = 0.45
+#: As far as `ice: auto` lets the frost in. The shader's matte cover keeps the card's text readable through it, so a heavy hoar
+#: can frost the whole pane: 1.0 is a pane frosted over. A number in the board's YAML may also go to 1.
+AUTO_ICE_MOST = 1.0
+#: The same cap for `dew: auto`. The dew is a fine mist of microscopic beads, nearly clear with tiny glints, so a heavy dew
+#: covers the whole pane and still leaves the text readable: 1.0 is a fully beaded pane.
+AUTO_DEW_MOST = 1.0
 #: How much of the frost shader creeps between beads that froze after forming as dew (`frozen dew`).
-FROZEN_DEW_FROST = 0.35
+FROZEN_DEW_FROST = 0.55
 #: How often the dew/frost accumulator moves on, seconds: a minute at most, as the brief asks ("update the amount at most once a minute").
 DEW_EVERY = 60.0
 #: How much history is replayed at start, hours (the brief: the last 18 to 24 h).
@@ -355,8 +355,9 @@ def dewNow() -> Dew:
 
 
 def iceAmount() -> float:
-	"""The frost for `glass: {ice: auto}`: the frozen share of the model's accumulator, capped at `AUTO_ICE_MOST`. The
-	hoar shader grows from the edges; beads that froze after forming as dew are drawn as beads (`dewNow`)."""
+	"""The frost for `glass: {ice: auto}`: the frozen share of the model's accumulator, capped at `AUTO_ICE_MOST` (1.0, a
+	frosted pane). The hoar shader grows a matte cover from the edges; beads that froze after forming as dew are drawn as
+	beads (`dewNow`)."""
 	return AUTO_ICE_MOST * dewNow().ice
 
 

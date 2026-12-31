@@ -18,9 +18,9 @@ REQUIRED = ('clear-calm', 'overcast', 'windy', 'air-frost', 'black-frost', 'heav
 
 def test_constants_match_weatherfeed():
 	from LevityDash.lib.ui import weatherfeed
-	assert dp.AUTO_ICE_MOST == weatherfeed.AUTO_ICE_MOST
-	assert dp.AUTO_DEW_MOST == weatherfeed.AUTO_DEW_MOST
-	assert dp.FROZEN_DEW_FROST == weatherfeed.FROZEN_DEW_FROST
+	assert dp.AUTO_ICE_MOST == weatherfeed.AUTO_ICE_MOST == 1.0    # full frosting at a heavy hoar
+	assert dp.AUTO_DEW_MOST == weatherfeed.AUTO_DEW_MOST == 1.0    # full fine mist at a heavy dew
+	assert dp.FROZEN_DEW_FROST == weatherfeed.FROZEN_DEW_FROST == 0.55
 	assert weatherfeed.DEW_EVERY == 60.0
 
 
@@ -43,7 +43,7 @@ def test_each_scenario_reaches_its_verdict_and_mode(name):
 
 def test_the_amounts_on_the_glass_follow_the_model():
 	dewy = dp.evaluate(dp.scenarioProgram('clear-calm'), 29.5)
-	assert dewy.glass[0] > 0.4 and dewy.glass[2] == 0.0      # heavy dew, no frost
+	assert dewy.glass[0] == pytest.approx(dp.AUTO_DEW_MOST) and dewy.glass[2] == 0.0      # heavy dew covers the pane, no frost
 	hoar = dp.evaluate(dp.scenarioProgram('heavy-hoar'), 29.5)
 	assert hoar.glass[2] == pytest.approx(dp.AUTO_ICE_MOST) and hoar.glass[0] == 0.0
 	for name in ('overcast', 'windy', 'black-frost', 'dry-spread', 'rain'):
@@ -110,6 +110,18 @@ def test_readout_has_the_levity_dew_log_fields():
 	for field in ('air=', 'dewPoint=', 'cloudLow=', 'wind=', 'shortwave=', 'surface', 'frostPoint=', 'verdict=',
 	              'mode=', 'deposit=', 'cap=', 'water=', 'ice=', 'stage=', 'glass', 'why'):
 		assert field in text, field
+
+
+def test_the_look_uses_a_dense_mist_and_a_full_frost_grain():
+	folder = dp.QML_DIR
+	assert (folder / 'textures' / 'ice_grain.png').is_file()
+	ice = (folder / 'shaders' / 'ice.frag').read_text()
+	assert 'sampler2D grainMap' in ice and 'float fill' in ice
+	beads = (folder / 'shaders' / 'dew_beads.frag').read_text()
+	assert 'layer(w, p, 2.6 * rs' in beads            # the microscopic mist is baked into the bead field
+	assert 'layer(w, p, 40.0 * rs' in beads           # with a few coalesced large drops on top
+	effect = (folder / 'GlassEffect.qml').read_text()
+	assert 'textures/ice_grain.png' in effect and 'property variant grainMap' in effect
 
 
 def test_the_playground_qml_loads_without_warnings():

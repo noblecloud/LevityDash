@@ -362,6 +362,8 @@ def test_weather_feed_caps_missing_cloud_and_wind(monkeypatch):
 def test_card_coat_caps_and_kinds(monkeypatch):
 	from LevityDash.lib.ui import glass as glasslib, weatherfeed
 	from LevityDash.lib.ui.frontends.PySide.canvas import glassquick
+	assert weatherfeed.AUTO_DEW_MOST == 1.0 and weatherfeed.AUTO_ICE_MOST == 1.0
+	assert weatherfeed.FROZEN_DEW_FROST == 0.55
 	monkeypatch.setattr(weatherfeed, 'dewNow', lambda: weatherfeed.Dew(water=0.8, ice=0.6, frozenFromDew=True, mode='frozen dew'))
 	mostIce, mostDew, creep = weatherfeed.AUTO_ICE_MOST, weatherfeed.AUTO_DEW_MOST, weatherfeed.FROZEN_DEW_FROST
 	dew, freeze, ice = glassquick.cardCoat(glasslib.decode({'style': 'liquid', 'dew': 'auto'}))

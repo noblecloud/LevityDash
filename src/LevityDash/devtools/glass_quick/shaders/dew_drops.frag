@@ -1,9 +1,10 @@
 #version 440
 #extension GL_GOOGLE_include_directive : enable
 // Dew on a glass card, drawn over the pane every frame but reading only the baked beads (dew_beads.frag) and the pane's
-// ground: no per-frame search. Each bead is a small lens showing the ground upside down, lit and see-through like the
-// rain's resting drops (`rain_drops.frag`). While the beads are frozen (`dewFreeze`, 0..1) they are frosted pearls: milky
-// white-blue with only a hint of the ground through them. Dry glass is left alone.
+// ground: no per-frame search. Each bead is a small lens showing the ground, lit and see-through like the rain's resting
+// drops (`rain_drops.frag`). The microscopic beads of the mist are mostly a tiny specular glint and a slightly hazed bit of
+// ground behind them; bigger beads bend the ground more. While the beads are frozen (`dewFreeze`, 0..1) they are frosted
+// pearls: opaque white with only a hint of the ground through them. Dry glass is left alone.
 layout(location = 0) in vec2 qt_TexCoord0;
 layout(location = 0) out vec4 fragColor;
 
@@ -70,15 +71,20 @@ void main() {
 	vec2 l = length(light) > 1e-6 ? normalize(light) : vec2(0.0, -1.0);
 	vec2 n = w.n;
 	float t = length(n);
-	// a thick bead is a stronger lens; a frozen one is mostly surface, so it bends the ground less
-	float bend = 0.30 * (1.0 - 0.75 * dewFreeze);
-	vec2 shift = -n * bend * shortSide * (0.35 + 0.65 * t * t);
-	float dark = smoothstep(0.62, 1.0, t) * (0.42 - 0.22 * n.y) + 0.10 * smoothstep(0.1, -0.9, n.y);   // the top looks at the ground: darker
-	float gathered = smoothstep(0.25, 0.85, dot(n, -l)) * (1.0 - smoothstep(0.80, 1.0, t));            // light focused on the far side
+	// 0 for the microscopic mist, 1 for the growing and coalesced beads
+	float sizeMix = smoothstep(0.7, 2.4, w.r);
+	// a thick bead is a stronger lens; a frozen one is mostly surface, so it bends the ground less. The shift follows the
+	// bead's own size, so microscopic droplets show the ground behind them almost undistorted.
+	float bendLen = min(shortSide * 0.28, w.r * 1.9);
+	vec2 shift = -n * bendLen * (0.35 + 0.65 * t) * (1.0 - 0.75 * dewFreeze);
+	float dark = (smoothstep(0.62, 1.0, t) * (0.42 - 0.22 * n.y) + 0.10 * smoothstep(0.1, -0.9, n.y)) * (0.30 + 0.70 * sizeMix);
+	// a microscopic droplet still has a faint dark rim that makes it read on a bright pane
+	dark += smoothstep(0.70, 1.0, t) * 0.14 * (1.0 - sizeMix);
+	float gathered = smoothstep(0.25, 0.85, dot(n, -l)) * (1.0 - smoothstep(0.80, 1.0, t)) * (0.55 + 0.45 * sizeMix);   // light focused on the far side
 	vec2 g = n - l * 0.50;
-	float glint = exp(-dot(g, g) * 38.0) * smoothstep(0.6, 2.2, w.r);
-	// bright mornings: the sun on the beads makes the glints stronger
-	float lit = clamp(0.30 * gathered + 0.75 * glint * mix(0.65, 1.35, clamp(dewSun, 0.0, 1.0)), 0.0, 1.0);
+	// every droplet, mist included, catches a specular glint; bright mornings make the glints stronger
+	float glint = exp(-dot(g, g) * mix(26.0, 38.0, sizeMix)) * mix(0.72, 1.0, sizeMix);
+	float lit = clamp(0.30 * gathered + 0.80 * glint * mix(0.75, 1.35, clamp(dewSun, 0.0, 1.0)), 0.0, 1.0);
 
 	// the ground through the drop, in the pane's own colours (the same steps as glass.frag)
 	vec2 s = half_ + f / max(0.25, zoom);
@@ -89,16 +95,21 @@ void main() {
 	float side = dot(f, l) / (0.5 * length(viewSize));
 	shown = clamp(shown * (1.0 + 0.10 * side) + 0.04 * max(side, 0.0), 0.0, 1.0);
 	shown *= 1.0 - dark;
+	// the mist's film: a slight cool haze over the ground where the microscopic beads sit
+	float veil = (1.0 - sizeMix) * (0.10 + 0.10 * clamp(dew, 0.0, 1.0)) * (1.0 - 0.6 * clamp(dewFreeze, 0.0, 1.0));
+	shown = mix(shown, mix(color.rgb, vec3(1.0), 0.55), veil);
 	shown = mix(shown, mix(color.rgb, vec3(1.0), 0.5), lit * clamp(0.35 + 0.65 * shine, 0.0, 1.0));
 	shown = mix(shown, vec3(0.62), haze * (0.16 + 0.10 * clamp(0.5 - f.y / viewSize.y, 0.0, 1.0)));
 
-	// frozen dew: a bead of ice, not a lens. It keeps a little of the ground, then is mostly a cool white pearl, the light
-	// catching its crown.
+	// frozen dew: a bead of ice, not a lens. It keeps a little of the ground, then is mostly an opaque frosted white pearl,
+	// the light catching its crown.
 	if (dewFreeze > 0.0) {
 		float crown = smoothstep(0.15, 0.95, -n.y);                                   // toward the top of the bead
-		vec3 pearl = mix(vec3(0.62, 0.70, 0.80), mix(color.rgb, vec3(1.0), 0.75), 0.35 + 0.45 * crown);
-		pearl += lit * 0.30;
-		shown = mix(shown, pearl, clamp(dewFreeze, 0.0, 1.0) * 0.86);
+		vec3 frostWhite = mix(color.rgb, vec3(1.0), 0.78);
+		vec3 pearl = mix(vec3(0.72, 0.80, 0.90), frostWhite, 0.42 + 0.46 * crown);
+		pearl = mix(pearl, vec3(0.95, 0.97, 1.0), 0.28 * (1.0 - sizeMix));            // the frozen mist is white granular frost
+		pearl += lit * 0.25;
+		shown = mix(shown, pearl, clamp(dewFreeze, 0.0, 1.0) * mix(0.90, 0.84, sizeMix));
 	}
 	fragColor = vec4(clamp(shown, 0.0, 1.0), 1.0) * mask * qt_Opacity;
 }

@@ -1,5 +1,7 @@
-"""Grows the window frost that `shaders/ice.frag` draws, once, into two committed pictures (textures/ice_edge.png and
-textures/ice_corner.png). Run as a plain script after changing anything here; the same seed gives the same ice.
+"""Grows the window frost that `shaders/ice.frag` draws, once, into three committed pictures: textures/ice_edge.png and
+textures/ice_corner.png (the feathery plumes that grow in from the card's edges and corners) and textures/ice_grain.png (a
+tileable sheet of fine crystal grain, mottling and bright facets that gives the matte cover its dense texture and sparkle). Run
+as a plain script after changing anything here; the same seed gives the same ice.
 
   python src/LevityDash/devtools/glass_quick/make_frost.py [--seed 11] [--out DIR]
 
@@ -9,8 +11,12 @@ Every plume claims the glass it reaches first, so where two meet there is a boun
 read by distance from a card edge and position along it (mirrored when an edge is longer than the strip), the corner sheet by the
 distance from the two sides of a corner; so nothing is ever stretched.
 
-Channels (no alpha: Qt would premultiply it): R when the ice gets here (0 first .. 1 last), G how thick it is, B which way the
-crystal faces (for glints). R and B outside the ice hold the nearest ice's value, so smooth sampling never mixes in nothing.
+Channels of the edge/corner pictures (no alpha: Qt would premultiply it): R when the ice gets here (0 first .. 1 last), G how
+thick it is, B which way the crystal faces (for glints). R and B outside the ice hold the nearest ice's value, so smooth sampling
+never mixes in nothing.
+
+The grain sheet tiles in both directions (`mode='wrap'`): R is the fine granular crystal, G coarser mottling, B the bright crystal
+facets that catch the light.
 """
 import argparse
 import math
@@ -24,6 +30,7 @@ from scipy.spatial import cKDTree
 HERE = Path(__file__).resolve().parent
 EDGE_W, EDGE_H = 2048, 512   # texels: along the edge, in from it
 CORNER = 1024
+GRAIN = 512                  # texels square, tileable
 STEP = 2.0                   # texels between two points of a spine
 FULL = 470.0                 # the length a spine that starts at once has grown when the growth is over
 
@@ -163,6 +170,22 @@ def corner(seed: int) -> np.ndarray:
 	return out
 
 
+def grain(seed: int) -> np.ndarray:
+	"""A tileable sheet of frost detail: fine granular crystal, coarser mottling and sharp bright facets."""
+	rng = np.random.default_rng(seed)
+
+	def noise(sigma):
+		a = ndimage.gaussian_filter(rng.random((GRAIN, GRAIN)).astype(np.float32), sigma, mode='wrap')
+		a -= a.mean()
+		return a / (a.std() + 1e-9)
+
+	fine = np.clip(0.5 + 0.32 * (0.6 * noise(0.65) + 0.4 * noise(1.7)), 0, 1)
+	mid = np.clip(0.5 + 0.30 * (0.55 * noise(5.5) + 0.45 * noise(16.0)), 0, 1)
+	facet = np.clip((0.5 + 0.27 * noise(1.0) + 0.18 * noise(2.7) - 0.54) * 4.0, 0, 1) ** 1.6
+	out = np.stack([fine, mid, facet], -1)
+	return (np.clip(out, 0, 1) * 255 + 0.5).astype(np.uint8)
+
+
 def main() -> int:
 	p = argparse.ArgumentParser(description=__doc__.split('\n')[0])
 	p.add_argument('--seed', type=int, default=11)
@@ -170,7 +193,7 @@ def main() -> int:
 	args = p.parse_args()
 	out = Path(args.out)
 	out.mkdir(parents=True, exist_ok=True)
-	for name, make, seed in (('ice_edge', edge, args.seed), ('ice_corner', corner, args.seed + 1)):
+	for name, make, seed in (('ice_edge', edge, args.seed), ('ice_corner', corner, args.seed + 1), ('ice_grain', grain, args.seed + 2)):
 		path = out / f'{name}.png'
 		Image.fromarray(make(seed), 'RGB').save(path, optimize=True)
 		print(path, path.stat().st_size // 1024, 'KB')
