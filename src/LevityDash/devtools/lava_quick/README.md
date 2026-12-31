@@ -41,6 +41,34 @@ freezing drops hang from the lowest edges. The third channel of the upper half o
 
 `bevel` in `Ice.qml` is how wide the front edge rolls over into the sides; `rounded` in `freeze()` is something else, the corners of the digits' outline.
 
+### Stone
+
+`Stone.qml` + `shaders/stone.frag` are the one material between lava and ice, for `lava-ice: {stone: true}` in the mild range. Above it is lava
+(86 °F and up in the default table), below it ice (14 °F and down); between, the temperature walks it through warm seams, cool dry basalt, damp
+film, beads and a slow runner, frost and widening cracks, an ice skin growing in from edges and seams, and finally the core breaking up until
+only ice is left. The twelve channels come from `lib/ui/thermal_state.py` (`stateAt(celsius, span)`), Qt-free and driven by temperature only.
+`Stone.qml` smooths them with a critically damped spring: 30 fps while a new reading glides or crumbles, 20 fps while seams glow, 15 for a
+runner, 10 for sparkle, otherwise still.
+
+`python bake.py --tiles` writes the two repeating 512 px tiles (8 px wrap border, opaque RGB): `stone.png` holds R height (strata, facets,
+vesicle pits, grain), G sparse flecks and B porosity; `beads.png` holds R hemisphere height, G the threshold that makes a bead appear and B
+the order droplets freeze. `python bake.py 62° DIR --stone 62` (62 °F; or `bakery.py` with `look='stone'`) runs `bake.stonepictures`: the same
+ice pictures as `bake.py 62° DIR --ice` at that temperature (`shape`/`light` are `iceshape`/`icelight` for the ice skin), a hewn basalt
+`shape.png`/`light.png` from `chip()` at the ice's chip size, and `stoneseams.png` (opaque, upper half R seam distance / 0.06 + 0.5, G seam
+width / 0.06, B plate hash; lower half R plate thickness / 0.06, G ice reach 0 at outline and seams .. 1 mid-stroke, B 0.5), built from the
+lava crust idea with fewer, larger plates (scale 0.30). The same pictures are cached per number and per degree up and down by `bakery.py`;
+its cache key includes `look='stone'` and the bake code hash.
+
+Rebuild with the same line as the others: `pyside6-qsb --glsl "100 es,120,150" --hlsl 50 --msl 12 -o stone.frag.qsb stone.frag`.
+`stone.frag` is assembled from `stone.frag.in` and `shaders/_ice_body.inc` (the ice code copied from `ice.frag`, with `ground` calls written
+as `beneath(...)` so the stone shows through; `tests/ui/test_stone_bake.py` fails if the shared functions drift). `moss` is a 0..0.6
+green-grey stipple in the pits and lower plate edges, default 0, not wired to data (humidity of the same place is the likely key).
+
+Playground: `python playground.py --mode stone` (or the Stone radio) has a temperature slider -10..110 °F showing all twelve channels, a 24 s
+sweep 98 → 10 → 98, pin-a-channel for damp/beads/rime/skin/core, black-grid ground by default, and live sliders for `relief`, `beadScale`,
+`reach`, `moss`, `stoneScale`, `shimmer` and the stone/edge colours. The playground's stone pictures carry 26 °F ice weather so the layers are
+cheap to tune; the board bakes each number at its own temperature.
+
 `bakery.py` is how a program should bake: `Bakery` runs a process of its own at low priority, keeps the finished numbers on disk, bakes the numbers one degree
 up and down ahead of time, and says `ready` when there is something to show. Keep the old number up until then. `still` in `Ice.qml` keeps the finished picture
 of the ice, so it is only drawn again when what is behind it changes.

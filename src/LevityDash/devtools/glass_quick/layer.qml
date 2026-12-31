@@ -32,9 +32,11 @@ Item {
 	Behavior on precipWind { NumberAnimation { duration: 5000; easing.type: Easing.InOutQuad } }
 	property double spriteMs: Date.now()
 	Timer { running: spriteItems.count > 0; interval: 50; repeat: true; onTriggered: root.spriteMs = Date.now() }
-	property bool thermalLive: false   // a lava number is on show, so its clock runs
+	property bool thermalLive: false   // a lava or stone number is on show, so its clock runs
+	property bool thermalLava: false   // specifically a lava (or its hot hand-over) is on show
 	property real thermalFps: 30       // while a drop falls
 	property real thermalCalm: 20      // while the lava only boils
+	property real thermalStoneFps: 0   // what the stone numbers need: 30 glide, 20 seams, 15 runners, 10 sparkle, 0 still
 	property bool thermalLively: false
 	property real thermalClock: 0
 	signal thermalShown(string slot, bool there)
@@ -235,7 +237,7 @@ Item {
 	Timer {
 		running: root.thermalLive
 		repeat: true
-		interval: 1000 / (root.thermalLively ? root.thermalFps : Math.min(root.thermalFps, root.thermalCalm))
+		interval: root.thermalLava ? 1000 / (root.thermalLively ? root.thermalFps : Math.min(root.thermalFps, root.thermalCalm)) : 1000 / Math.max(4, root.thermalStoneFps)
 		property double since: 0
 		onRunningChanged: if (running) since = Date.now() - root.thermalClock * 1000
 		onTriggered: {
@@ -267,6 +269,7 @@ Item {
 				groundItem: behind
 				clock: root.thermalClock
 				floor: model.floor; inner: model.inner
+				rowState: model.state; rowFrom: model.from; rowHot: model.hotblend; rowLava: model.lava; rowSeed: model.seed
 				readonly property string folder: model.folder
 				onFolderChanged: made = {look: model.look, folder: model.folder, props: model.props, hang: model.hang}
 				Component.onCompleted: made = {look: model.look, folder: model.folder, props: model.props, hang: model.hang}

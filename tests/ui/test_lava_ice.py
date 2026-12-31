@@ -43,6 +43,42 @@ def test_reading_picks_the_look_and_the_unit():
 	assert lava_ice.read('98.4°', 36.9, spec) is None and lava_ice.read('...', 36.9, spec) is None and lava_ice.read('98°', None, spec) is None
 
 
+def test_stone_is_opt_in_and_keeps_the_anchors():
+	assert lava_ice.decode(True).stone is False
+	assert lava_ice.decode({'stone': True}).stone is True
+	spec = lava_ice.decode({'stone': True})
+	assert (spec.lavaFrom, spec.iceUntil) == (30.0, 1.0)
+	written = {'lava-from': '90°F', 'ice-until': '28°F', 'stone': True}
+	made = lava_ice.decode(written)
+	assert made.stone is True and made.lavaFrom == pytest.approx(32.2, abs=0.1) and made.iceUntil == pytest.approx(-2.2, abs=0.1)
+	assert made.encode() == written
+
+
+@pytest.mark.parametrize('wrong', [{'stone': 1}, {'stone': 'yes'}, {'stone': None}])
+def test_stone_takes_a_bool_only(wrong):
+	with pytest.raises(ValueError, match='lava-ice stone is true or false'):
+		lava_ice.decode(wrong)
+
+
+def test_stone_look_covers_the_mild_range_only_when_asked():
+	plain = lava_ice.decode(True)
+	assert lava_ice.read('72°', 22.2, plain) is None
+	stone = lava_ice.decode({'stone': True})
+	assert lava_ice.read('72°', 22.2, stone) == (72, 'f', '°', 'stone')
+	assert lava_ice.read('40°', 4.4, stone)[3] == 'stone'
+	assert lava_ice.read('90°', 32.2, stone)[3] == 'lava'
+	assert lava_ice.read('98°', 36.7, stone)[3] == 'lava'
+	assert lava_ice.read('12°', -11.1, stone)[3] == 'ice'
+	assert lava_ice.read('2°', -16.7, stone)[3] == 'ice'
+	assert lava_ice.read('72.5°', 22.5, stone) is None
+	custom = lava_ice.decode({'lava-from': '90°F', 'ice-until': '28°F', 'stone': True})
+	assert lava_ice.read('90°', 32.3, custom)[3] == 'lava'
+	assert lava_ice.read('80°', 26.7, custom)[3] == 'stone'
+	assert lava_ice.read('28°', -2.2, custom)[3] == 'stone'
+	assert lava_ice.read('20°', -6.7, custom)[3] == 'stone'
+	assert lava_ice.read('2°', -16.7, custom)[3] == 'ice'
+
+
 def test_digits_stand_on_the_labels_line_as_tall_as_it():
 	ink = QRectF(100, 50, 400, 100)
 	box = thermalpicture.place(ink, (0.6, 2.0))

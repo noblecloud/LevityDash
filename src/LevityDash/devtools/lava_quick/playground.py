@@ -43,11 +43,27 @@ from PySide6.QtWidgets import (
 import bake
 from freeze import freeze, weather
 
-MODES = 'ice', 'lava'
-TEXT = {'ice': '14°', 'lava': '98°'}
-AXES = {'ice': dict(bake.COLD), 'lava': dict(bake.HOT)}
+def _states():
+	"""The Qt-free state model by path: importing LevityDash would make the app's singleton, not wanted here."""
+	import importlib.util
+	target = HERE.parents[1] / 'lib' / 'ui' / 'thermal_state.py'
+	made = importlib.util.spec_from_file_location('levity_thermal_state', target)
+	module = importlib.util.module_from_spec(made)
+	sys.modules[made.name] = module
+	made.loader.exec_module(module)
+	return module
+
+
+thermal = _states()
+stateAt = thermal.stateAt
+
+MODES = 'ice', 'lava', 'stone'
+TEXT = {'ice': '14°', 'lava': '98°', 'stone': '62°'}
+AXES = {'ice': dict(bake.COLD), 'lava': dict(bake.HOT), 'stone': dict(bake.HOT)}
 GROUNDS = {'night': 'Night', 'sunset': 'Sunset', 'day': 'Bright day', 'grid': 'Black grid, white lines', 'colour': 'Plain colour', 'picture': 'Picture from disk'}
 ALLO = str(bake.FONT)
+STONE_BAKE_TEMP = 26.0       # the playground's stone pictures carry the ice of 26 F: the layers are tuned live
+CHANNELS = ('molten', 'crust', 'matte', 'damp', 'beads', 'drip', 'rime', 'crackWiden', 'skin', 'core', 'clarity', 'thaw')
 
 #: freeze() arguments: label, lowest, highest.
 BAKED = {'melted': ('melted', 0, 2), 'rounded': ('rounded', 0, 3), 'thaw': ('thaw', 0, 1), 'chips': ('chips', 0, 3), 'chipSize': ('chip size', 0.1, 1.5), 'cracks': ('cracks', 0, 3), 'roots': ('roots', 0, 4), 'wander': ('wander', 0, 2)}
@@ -61,6 +77,10 @@ LIVE = {
 	'lava': {
 		'edge': ('edge light', 0, 1), 'edgeColour': ('edge colour', None, None), 'relief': ('relief', 0, 2), 'churn': ('boil speed', 0, 3), 'billow': ('billow', 0, 2), 'rays': ('ray strength', 0, 1.5), 'rayContrast': ('ray contrast', 0.5, 5), 'rayLength': ('ray length', 0.05, 3), 'rayFine': ('ray thinness', 0, 1), 'shimmer': ('shimmer', 0, 0.12),
 		'heat': ('heat', 0, 1.5), 'period': ('drip period, s', 2, 10), 'rest': ('drip rest, s', 0, 60),
+	},
+	'stone': {
+		'relief': ('relief', 0, 2), 'beadScale': ('bead scale', 0.5, 8), 'reach': ('frost reach', 0, 2), 'moss': ('moss', 0, 0.6), 'stoneScale': ('stone scale', 0.5, 4), 'shimmer': ('shimmer', 0, 0.12),
+		'darkColour': ('dark basalt', None, None), 'lightColour': ('light grey', None, None), 'edgeColour': ('ice edge colour', None, None),
 	},
 }
 
@@ -119,6 +139,8 @@ class Baker(QObject):
 		times, start, hang = {}, time.perf_counter(), []
 		if job['mode'] == 'ice':
 			pictures = freeze(job['text'], job['axes'], job['font'], times=times, **job['freeze'])
+		elif job['mode'] == 'stone':
+			pictures = bake.stonepictures(job['text'], (STONE_BAKE_TEMP - 32) / 1.8, times=times, axes=job['axes'], path=job['font'])
 		else:
 			shape, light, hang = bake.bake(job['text'], times, axes=job['axes'], path=job['font'])
 			pictures = {'shape': shape, 'light': light, 'rays': bake.rays(shape)}
@@ -231,6 +253,11 @@ class Playground(QWidget):
 		self.warnings, self.errors = [], []
 		self.submitted = 0
 		self.mode = 'ice'
+		self.stoneTemp = 62.0
+		self.stonePin = None
+		self.pinValue = 0.5
+		self.sweeping = False
+		self.sweepT0 = 0.0
 		# Files are registered on this thread, before the baker may ask for them.
 		files = [ALLO] + [str(p) for p in sorted((HERE / 'fonts').glob('*.ttf'))]
 		installed = [f for f in QFontDatabase.families() if not f.startswith('.')]
@@ -249,7 +276,7 @@ class Playground(QWidget):
 		self.view.setResizeMode(QQuickView.ResizeMode.SizeRootObjectToView)
 		self.view.engine().warnings.connect(lambda found: self.warnings.extend(w.toString() for w in found))
 		blank = self.blank()
-		self.view.setInitialProperties({'iceBaked': blank, 'lavaBaked': blank})
+		self.view.setInitialProperties({'iceBaked': blank, 'lavaBaked': blank, 'stoneBaked': blank})
 		self.view.setSource(QUrl.fromLocalFile(str(HERE / 'playground.qml')))
 		if self.view.status() != QQuickView.Status.Ready:
 			raise SystemExit('QML errors:\n' + '\n'.join(e.toString() for e in self.view.errors()))
@@ -264,6 +291,9 @@ class Playground(QWidget):
 		self.debounce.timeout.connect(self.submit)
 		self.view.frameSwapped.connect(self.frame, Qt.ConnectionType.QueuedConnection)
 		self.build()
+		self.sweepTimer = QTimer(self, interval=33)
+		self.sweepTimer.timeout.connect(self.sweepStep)
+		self.updateStoneState()
 		self.ticker = QTimer(self, interval=1000)
 		self.ticker.timeout.connect(self.status)
 		self.ticker.start()
@@ -275,7 +305,7 @@ class Playground(QWidget):
 		out.mkdir()
 		picture = QImage(4, 4, QImage.Format.Format_RGB888)
 		picture.fill(0)
-		for name in ('shape', 'light', 'rays', 'veins', 'lens', 'breaks'):
+		for name in ('shape', 'light', 'rays', 'veins', 'lens', 'breaks', 'stoneseams', 'iceshape', 'icelight'):
 			picture.save(str(out / f'{name}.png'))
 		return QUrl.fromLocalFile(str(out)).toString()
 
@@ -313,7 +343,7 @@ class Playground(QWidget):
 			made.clicked.connect(lambda: do())
 			return made
 
-		self.radios = {'ice': QRadioButton('Ice'), 'lava': QRadioButton('Lava')}
+		self.radios = {'ice': QRadioButton('Ice'), 'lava': QRadioButton('Lava'), 'stone': QRadioButton('Stone')}
 		group = QButtonGroup(self)
 		for mode, radio in self.radios.items():
 			group.addButton(radio)
@@ -357,6 +387,26 @@ class Playground(QWidget):
 				self.weatherButton = button('Set for this temperature (°F)', self.followNumber)
 				self.weatherButton.setToolTip('Moves the sliders to the look the number calls for: sharp and frosty when bitter, round and dripping near freezing')
 				inner.addWidget(self.weatherButton)
+			if mode == 'stone':
+				heading('Stone', inner)
+				self.tempSlider = Slider('temperature, °F', -10, 110, 62.0)
+				self.tempSlider.changed.connect(self.setTemp)
+				inner.addWidget(self.tempSlider)
+				self.channelLabel = QLabel()
+				self.channelLabel.setWordWrap(True)
+				self.channelLabel.setStyleSheet('font-family: monospace; font-size: 11px;')
+				inner.addWidget(self.channelLabel)
+				self.sweepButton = button('Sweep 98 → 10 → 98 (24 s)', self.toggleSweep)
+				inner.addWidget(self.sweepButton)
+				self.pinBox = QComboBox()
+				self.pinBox.addItem('pin: off', '')
+				for channel in ('damp', 'beads', 'rime', 'skin', 'core'):
+					self.pinBox.addItem(f'pin: {channel}', channel)
+				self.pinBox.currentIndexChanged.connect(lambda index: self.setPin(self.pinBox.itemData(index)))
+				inner.addWidget(self.pinBox)
+				self.pinSlider = Slider('pinned value', 0, 1, 0.5)
+				self.pinSlider.changed.connect(self.setPinValue)
+				inner.addWidget(self.pinSlider)
 			heading('Live', inner)
 			for name, default in self.defaults[mode].items():
 				label, low, high = LIVE[mode][name]
@@ -428,10 +478,64 @@ class Playground(QWidget):
 		self.radios[mode].setChecked(True)
 		for name, box in self.boxes.items():
 			box.setVisible(name == mode)
+		if mode == 'stone' and self.root.property('ground') == 'night':
+			self.setGround('grid')
 		self.fill()
 		if mode in self.current:  # it has a picture already; otherwise the other number stays until it has one
 			self.root.setProperty('mode', mode)
 		self.want()
+
+	# -- the stone tab --
+
+	def updateStoneState(self):
+		if not hasattr(self, 'tempSlider'):
+			return
+		state = list(stateAt((self.stoneTemp - 32) / 1.8).values())
+		if self.stonePin:
+			state[CHANNELS.index(self.stonePin)] = self.pinValue
+		self.root.setProperty('stoneState', state)
+		text = '  '.join(f'{name} {value:.2f}' for name, value in zip(CHANNELS, state))
+		self.channelLabel.setText(f'{self.stoneTemp:.1f} °F\n{text}')
+
+	def setTemp(self, value: float):
+		self.stoneTemp = float(value)
+		self.updateStoneState()
+
+	def setPin(self, channel):
+		self.stonePin = channel or None
+		self.updateStoneState()
+
+	def setPinValue(self, value: float):
+		self.pinValue = float(value)
+		self.updateStoneState()
+
+	def toggleSweep(self):
+		if self.sweeping:
+			self.stopSweep()
+		else:
+			self.sweeping = True
+			self.sweepT0 = time.perf_counter()
+			self.sweepButton.setText('Stop sweep')
+			self.sweepTimer.start()
+
+	def stopSweep(self):
+		self.sweeping = False
+		self.sweepTimer.stop()
+		if hasattr(self, 'sweepButton'):
+			self.sweepButton.setText('Sweep 98 → 10 → 98 (24 s)')
+
+	def sweepStep(self):
+		t = time.perf_counter() - self.sweepT0
+		if t >= 24.0:
+			self.stopSweep()
+			value = 98.0
+		elif t <= 12.0:
+			value = 98.0 - 88.0 * (t / 12.0)
+		else:
+			value = 10.0 + 88.0 * ((t - 12.0) / 12.0)
+		self.stoneTemp = round(value, 2)
+		self.tempSlider.set(self.stoneTemp)
+		self.updateStoneState()
 
 	def fill(self):
 		"""Puts this mode's text and font in the controls."""
@@ -517,6 +621,12 @@ class Playground(QWidget):
 		self.text, self.fontPath = dict(TEXT), {m: ALLO for m in MODES}
 		self.axes = {m: {k: AXES[m][k] for k in ('wght', 'ROND')} for m in MODES}
 		self.seed = None
+		self.stopSweep()
+		self.stoneTemp, self.stonePin, self.pinValue = 62.0, None, 0.5
+		self.tempSlider.set(self.stoneTemp)
+		self.pinBox.setCurrentIndex(0)
+		self.pinSlider.set(0.5)
+		self.updateStoneState()
 		for name, slider in self.bakedSliders.items():
 			slider.set(slider.default)
 		for mode in MODES:
@@ -529,7 +639,7 @@ class Playground(QWidget):
 		self.colour.set(self.plainDefault)
 		self.root.setProperty('plain', self.plainDefault)
 		self.root.setProperty('picture', QUrl())
-		self.setGround('night')
+		self.setGround('grid' if self.mode == 'stone' else 'night')
 		self.graph.setChecked(False)
 		self.fill()
 		self.want()
@@ -545,6 +655,11 @@ class Playground(QWidget):
 				path = Path(self.fontPath[mode])
 				own.append(f'  font: {path.relative_to(HERE) if path.is_file() else self.fontPath[mode]}')
 			own += [f'  {axis}: {value}' for axis, value in self.axes[mode].items() if value != AXES[mode][axis] and (axis != 'ROND' or self.fontPath[mode] == ALLO)]
+			if mode == 'stone':
+				if self.stoneTemp != 62 or self.stonePin:
+					own.append(f'  temperature: {self.stoneTemp:g}')
+				if self.stonePin:
+					own += [f'  pin: {self.stonePin}', f'  pin-value: {self.pinValue:g}']
 			if mode == 'ice':
 				baked = [f'    {name}: {plain(s.value)}' for name, s in self.bakedSliders.items() if abs(s.value - s.default) > 1e-9]
 				if self.seed is not None:
@@ -732,7 +847,7 @@ def selftest(window: Playground) -> tuple[list, int]:
 		return sum(full.pixel(x, y) != bare.pixel(x, y) for x in xs for y in ys) / (len(xs) * len(ys)) > 0.03
 
 	settled('start')
-	for mode in ('lava', 'ice'):
+	for mode in ('lava', 'stone', 'ice'):
 		window.radios[mode].click()
 		settled(f'{mode} switch')
 		check(window.root.property('mode') == mode and shown(), f'{mode}: preview is blank')
@@ -746,6 +861,21 @@ def selftest(window: Playground) -> tuple[list, int]:
 			slider.slider.setValue((slider.slider.minimum() + slider.slider.maximum()) // 2)
 			settled(f'{mode} {axis}')
 		check(shown(), f'{mode}: preview is blank after the font controls')
+		if mode == 'stone':
+			window.tempSlider.slider.setValue(round((28.0 - window.tempSlider.low) / (window.tempSlider.high - window.tempSlider.low) * window.tempSlider.STEPS))
+			QApplication.processEvents()
+			check(window.root.property('stoneState')[8] > 0.1 and '28.0 °F' in window.channelLabel.text(), 'the temperature slider did not move the state')
+			window.pinBox.setCurrentIndex(window.pinBox.findData('beads'))
+			window.pinSlider.slider.setValue(window.pinSlider.STEPS)
+			QApplication.processEvents()
+			check(window.root.property('stoneState')[4] == 1.0, 'pinning a channel did not pin it')
+			window.pinBox.setCurrentIndex(0)
+			window.pinSlider.set(0.5)
+			drawn = window.items['stone'].property('clock')
+			window.settle(extra=0.4)
+			check(window.items['stone'].property('clock') > drawn, 'the stone clock does not run')
+			window.tempSlider.set(62.0)
+			driven += 3
 		if mode == 'ice':
 			for name, slider in window.bakedSliders.items():
 				for position in (slider.slider.maximum(), 0, int(slider.slider.maximum() * 0.4)):
@@ -820,7 +950,7 @@ def selftest(window: Playground) -> tuple[list, int]:
 	check(not window.warnings, f'QML warnings: {window.warnings[:5]}')
 	check(not window.errors, f'errors: {window.errors[:5]}')
 	left = sorted(p.name for p in window.folder.iterdir() if p.is_dir())
-	check(len(left) <= 3, f'old bakes were not deleted: {left}')
+	check(len(left) <= 4, f'old bakes were not deleted: {left}')
 	return failed, driven
 
 
