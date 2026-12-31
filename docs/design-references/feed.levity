@@ -1,0 +1,76 @@
+# A list or feed of the first N things from a numbered-slot source (`preset: feed`):
+# twelve queued builds up close (paging with a band), three upcoming builds, three at
+# clock times, an empty queue, a queue that has not loaded, and a room-size card that
+# shows only titles. Data: `--scenario build-queue`; `--scenario build-queue-old` for
+# old times.
+items:
+  - preset: feed
+    geometry: {x: 4%, y: 6%, width: 44%, height: 62%}
+    border: {enabled: true, color: '$rule', weight: 1, radius: 8%}
+    props:
+      prefix: queue
+      rows: 6
+      title: Build queue
+      time: ago
+      mark: kind
+      more: true
+      cycle: 8s
+      empty: Nothing queued
+
+  - preset: feed
+    geometry: {x: 52%, y: 6%, width: 44%, height: 29%}
+    border: {enabled: true, color: '$rule', weight: 1, radius: 8%}
+    props:
+      prefix: queue.short
+      rows: 6
+      title: Next up
+      time: until
+      mark: kind
+
+  - preset: feed
+    geometry: {x: 52%, y: 38%, width: 44%, height: 30%}
+    border: {enabled: true, color: '$rule', weight: 1, radius: 8%}
+    props:
+      prefix: queue
+      rows: 3
+      title: Build queue — across the room
+      size: room
+      mark: kind
+
+  - preset: feed
+    geometry: {x: 4%, y: 72%, width: 21%, height: 22%}
+    border: {enabled: true, color: '$rule', weight: 1, radius: 8%}
+    props:
+      prefix: queue.empty
+      rows: 4
+      title: Empty
+      empty: Nothing queued
+
+  - preset: feed
+    geometry: {x: 28%, y: 72%, width: 21%, height: 22%}
+    border: {enabled: true, color: '$rule', weight: 1, radius: 8%}
+    props:
+      prefix: queue.absent
+      rows: 4
+      title: Not loaded
+      empty: Nothing queued
+
+  - preset: feed
+    geometry: {x: 52%, y: 72%, width: 21%, height: 22%}
+    border: {enabled: true, color: '$rule', weight: 1, radius: 8%}
+    props:
+      prefix: queue.short
+      rows: 4
+      title: Clock times
+      time: clock
+      mark: none
+
+  - preset: feed
+    geometry: {x: 76%, y: 72%, width: 20%, height: 22%}
+    border: {enabled: true, color: '$rule', weight: 1, radius: 8%}
+    props:
+      prefix: queue.short
+      rows: 4
+      title: No marks
+      time: none
+      mark: none

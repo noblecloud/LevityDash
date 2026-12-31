@@ -1,0 +1,71 @@
+# A build queue: twelve jobs, three waiting, one empty list and no list at all, for `preset: feed`.
+# Times are around the render clock (2026-10-07 15:40 local): the first queue is mostly recent, the
+# short queue is ahead (for `time: until`). `queue.absent` is not in the scenario at all, so a card
+# bound to it shows the loading placeholder. Made-up jobs; one long title, one non-Latin title.
+name: build-queue
+description: 12 queued builds, 3 upcoming builds, one empty queue and one never-loaded queue.
+keys:
+  queue.count: {value: 12, unit: int, title: Jobs}
+  queue.1.title: {value: 'Nightly firmware build', unit: str}
+  queue.1.detail: {value: 'linux-arm64 · main · 4 min', unit: str}
+  queue.1.time: {value: 1791401280, unit: epoch, type: datetime}
+  queue.1.kind: {value: unread, unit: str}
+  queue.1.url: {value: 'https://example.invalid/builds/101', unit: str}
+  queue.2.title: {value: 'Docs site preview', unit: str}
+  queue.2.detail: {value: 'pull request 482 · waiting on a runner', unit: str}
+  queue.2.time: {value: 1791399180, unit: epoch, type: datetime}
+  queue.2.kind: {value: urgent, unit: str}
+  queue.3.title: {value: 'Сборка образа (архив)', unit: str}
+  queue.3.detail: {value: 'container image · release branch', unit: str}
+  queue.3.time: {value: 1791394800, unit: epoch, type: datetime}
+  queue.3.kind: {value: failed, unit: str}
+  queue.4.title: {value: 'Database migration rehearsal for staging', unit: str}
+  queue.4.detail: {value: 'postgres · 24 of 24 steps · dry run', unit: str}
+  queue.4.time: {value: 1791401760, unit: epoch, type: datetime}
+  queue.4.kind: {value: unread, unit: str}
+  queue.5.title: {value: 'Test suite: billing', unit: str}
+  queue.5.detail: {value: '2 480 tests · 1 flaky retry', unit: str}
+  queue.5.time: {value: 1791402900, unit: epoch, type: datetime}
+  queue.5.kind: {value: unread, unit: str}
+  queue.6.title: {value: 'Release notes draft', unit: str}
+  queue.6.detail: {value: 'waiting for review', unit: str}
+  queue.6.time: {value: 1791396600, unit: epoch, type: datetime}
+  queue.6.kind: {value: unread, unit: str}
+  queue.7.title: {value: 'CSS bundle minify', unit: str}
+  queue.7.detail: {value: 'esbuild · 3 min', unit: str}
+  queue.7.time: {value: 1791401280, unit: epoch, type: datetime}
+  queue.7.kind: {value: unread, unit: str}
+  queue.8.title: {value: 'Android APK signing', unit: str}
+  queue.8.detail: {value: 'release key · queued', unit: str}
+  queue.8.time: {value: 1791401280, unit: epoch, type: datetime}
+  queue.8.kind: {value: urgent, unit: str}
+  queue.9.title: {value: 'データ移行テスト', unit: str}
+  queue.9.detail: {value: 'staging · 90 %', unit: str}
+  queue.9.time: {value: 1791401280, unit: epoch, type: datetime}
+  queue.9.kind: {value: unread, unit: str}
+  queue.10.title: {value: 'Accessibility audit', unit: str}
+  queue.10.detail: {value: 'waiting on a browser', unit: str}
+  queue.10.time: {value: 1791401280, unit: epoch, type: datetime}
+  queue.10.kind: {value: unread, unit: str}
+  queue.11.title: {value: 'Lint and type check', unit: str}
+  queue.11.detail: {value: '3 warnings · 0 errors', unit: str}
+  queue.11.time: {value: 1791401280, unit: epoch, type: datetime}
+  queue.11.kind: {value: unread, unit: str}
+  queue.12.title: {value: 'Container cache warm', unit: str}
+  queue.12.detail: {value: 'registry · 12 layers', unit: str}
+  queue.12.time: {value: 1791401280, unit: epoch, type: datetime}
+  queue.12.kind: {value: unread, unit: str}
+  queue.short.count: {value: 3, unit: int, title: Upcoming}
+  queue.short.1.title: {value: 'Smoke test after deploy', unit: str}
+  queue.short.1.detail: {value: 'runs on the green fleet', unit: str}
+  queue.short.1.time: {value: 1791402900, unit: epoch, type: datetime}
+  queue.short.1.kind: {value: unread, unit: str}
+  queue.short.2.title: {value: 'Rollout to ten percent', unit: str}
+  queue.short.2.detail: {value: 'watch latency and errors', unit: str}
+  queue.short.2.time: {value: 1791404700, unit: epoch, type: datetime}
+  queue.short.2.kind: {value: urgent, unit: str}
+  queue.short.3.title: {value: 'Post-deploy report', unit: str}
+  queue.short.3.detail: {value: 'summary in the channel', unit: str}
+  queue.short.3.time: {value: 1791409200, unit: epoch, type: datetime}
+  queue.short.3.kind: {value: unread, unit: str}
+  queue.empty.count: {value: 0, unit: int, title: Jobs}
