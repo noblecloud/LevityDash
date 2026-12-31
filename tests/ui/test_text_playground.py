@@ -189,11 +189,11 @@ def test_look_parameters_change_the_picture(window):
 	assert window.settle(60.0)
 	before = _pixels(window.previewImage(0.5))
 	assert window._paramControls[0]['build'].value == 'logs'
-	window.setParam('build', 'twigs')
-	window.setParam('bundle', 5)
+	window.setParam('build', 'lumber')
+	window.setParam('knots', 1.0)
 	assert window.settle(60.0)
 	effect = window.label.textEffect[0]
-	assert dict(effect.look)['build'] == 'twigs' and dict(effect.look)['bundle'] == 5
+	assert dict(effect.look)['build'] == 'lumber' and dict(effect.look)['knots'] == 1.0
 	assert _pixels(window.previewImage(0.5)) != before
 
 
