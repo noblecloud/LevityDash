@@ -42,12 +42,17 @@ from PySide6.QtWidgets import QGraphicsItem
 
 from LevityDash.lib.log import LevityPluginLog
 from LevityDash.lib.stateful import StateProperty
-from LevityDash.lib.ui.colors import theme
+from LevityDash.lib.ui.colors import Color, theme
+from LevityDash.lib.ui.colors.bound import BoundColor, isBound as isBoundColor
 from LevityDash.lib.ui.frontends.PySide.Modules.Panel import Panel
 from LevityDash.lib.ui.frontends.PySide.Modules.condition import parseSeconds
+from LevityDash.lib.ui.frontends.PySide.Modules.Displays.weathermap import overlays
 from LevityDash.lib.ui.frontends.PySide.Modules.Displays.weathermap.loader import Loader
+from LevityDash.lib.ui.frontends.PySide.Modules.Displays.weathermap.pinpaint import (
+	paintLeader, paintPoint as paintPinPoint, pointBox as pinPointBox,
+)
 from LevityDash.lib.ui.icons import placeholderIcon
-from LevityDash.lib.ui.value_change import ChangeSpec, parse as parseChange
+from LevityDash.lib.ui.value_change import ChangeSpec, direction as changeDirection, parse as parseChange
 from LevityDash.lib.valuesource import openValueSource
 from qolkit import Unset
 
@@ -56,6 +61,10 @@ from .fit import (
 	parseRadius, parseTint, redactUrl,
 )
 from .load import LoadError, Rendered, loadRendered, renderBody
+from .pins import (
+	SLOT_FIELDS, PinDefaults, PinList, PinSet, PinSlots, ageText, formatPinText, mapGeo, parseBounds,
+	parsePinDefaults, parsePins, parseStyle,
+)
 
 __all__ = ['Image']
 
@@ -89,6 +98,52 @@ def _ageText(seconds: float) -> str:
 	if seconds < 48*3600:
 		return f'{int(seconds/3600)}h ago'
 	return f'{int(seconds/86400)}d ago'
+
+
+def _asNumber(value):
+	"""A plain number from a slot field whatever a plugin published (a measurement, a number). None otherwise."""
+	if value is None or value is Unset or isinstance(value, bool):
+		return None
+	try:
+		number = float(value)
+	except (TypeError, ValueError):
+		return None
+	return None if number != number else number
+
+
+def _colorKey(spec):
+	if isinstance(spec, dict):
+		return repr(sorted((str(k), repr(v)) for k, v in spec.items()))
+	return f'plain:{spec!r}'
+
+
+class _Pin:
+	"""One live pin: its shared `Point`, the colour and size it reads through, and its reading's age."""
+
+	__slots__ = (
+		'point', 'color_spec', 'size', 'precision', 'style', 'source', 'sources', 'raw', 'updated', 'stale',
+		'prev_text', 'change_at', 'change_dur', 'change_style', 'change_dir', 'slot', 'shown', 'outage',
+	)
+
+	def __init__(self, point: overlays.Point, color_spec, size: float, precision, style: str):
+		self.point = point
+		self.color_spec = color_spec
+		self.size = size
+		self.precision = precision
+		self.style = style
+		self.source = None
+		self.sources = []
+		self.raw = None
+		self.updated = None
+		self.stale = False
+		self.prev_text = None
+		self.change_at = None
+		self.change_dur = 0.0
+		self.change_style = 'fade'
+		self.change_dir = 1
+		self.slot = None
+		self.shown = True
+		self.outage = False
 
 
 class Image(Panel, tag='image'):
@@ -149,6 +204,23 @@ class Image(Panel, tag='image'):
 		self._changeDisabled = False
 		self._paintError = None
 		self._quickSkip = getattr(self, '_quickSkip', False)
+		# pin layer (task 54): settings and live pin state
+		self._pinsRaw = None
+		self._pinsParsed = None
+		self._pinDefaultsRaw = None
+		self._pinDefaults = PinDefaults()
+		self._bounds: Optional[tuple] = None
+		self._pins: list[_Pin] = []
+		self._pinSources: list = []
+		self._pinBounds: dict = {}
+		self._pinColorFeeds: dict = {}
+		self._pinColorValues: dict = {}
+		self._pinWarned: set = set()
+		self._slotFields: dict = {}
+		self._slotCount = None
+		self._slotCountSeen = False
+		self._slotOutageSince = None
+		self._pinLayer: Optional[overlays.Layer] = None
 		super().__init__(*args, **kwargs)
 		self.setFlag(QGraphicsItem.GraphicsItemFlag.ItemHasNoContents, False)
 		self._loader = Loader(workers=2)
@@ -160,11 +232,18 @@ class Image(Panel, tag='image'):
 		self._fadeTimer = QTimer()
 		self._fadeTimer.setInterval(33)
 		self._fadeTimer.timeout.connect(self._fadeStep)
+		self._pinStaleTimer = QTimer()
+		self._pinStaleTimer.setSingleShot(True)
+		self._pinStaleTimer.timeout.connect(self._pinStaleTick)
+		self._pinAnimTimer = QTimer()
+		self._pinAnimTimer.setInterval(33)   # 30 fps only while a pin's reading is changing
+		self._pinAnimTimer.timeout.connect(self._pinAnimTick)
 		self._ready = True
 		self.signals.resized.connect(self._resized)
 		theme.on_change(self._themeChanged, call_now=False)
 		self._rebindSource()
 		self._rebindCredit()
+		self._rebindPins()
 		self._restartTimers()
 
 	# -- life ---------------------------------------------------------------------------------
@@ -176,9 +255,12 @@ class Image(Panel, tag='image'):
 	def release(self):
 		"""Stop the timers and let go of every source and the loader. A reload and `delete` both end here."""
 		self._ready = False
-		for timer in (getattr(self, '_refreshTimer', None), getattr(self, '_staleTimer', None), getattr(self, '_fadeTimer', None)):
+		for timer in (getattr(self, '_refreshTimer', None), getattr(self, '_staleTimer', None),
+		              getattr(self, '_fadeTimer', None), getattr(self, '_pinStaleTimer', None),
+		              getattr(self, '_pinAnimTimer', None)):
 			if timer is not None:
 				timer.stop()
+		self._releasePins()
 		if (loader := self._loader) is not None:
 			self._loader = None
 			loader.close()
@@ -247,6 +329,554 @@ class Image(Panel, tag='image'):
 			self._renderedKey = None
 			self._maybeRequest()
 		self.update()
+
+	def _pinsChanged(self, *_):
+		if getattr(self, '_ready', False):
+			self._rebindPins()
+
+	def _pinDefaultsChanged(self, *_):
+		if getattr(self, '_ready', False):
+			self._rebindPins()
+
+	def _boundsChanged(self, *_):
+		if getattr(self, '_ready', False):
+			self._rebindPins()
+
+	# -- pins (task 54) ------------------------------------------------------------------------
+
+	def _warnPinOnce(self, tag, message: str):
+		if tag not in self._pinWarned:
+			self._pinWarned.add(tag)
+			log.warning(message)
+
+	def _releasePins(self):
+		sources, self._pinSources = getattr(self, '_pinSources', []), []
+		for source in sources:
+			try:
+				source.release()
+			except Exception:  # noqa: BLE001
+				pass
+		for pin in getattr(self, '_pins', []):
+			if pin.source is not None and pin.source not in sources:
+				try:
+					pin.source.release()
+				except Exception:  # noqa: BLE001
+					pass
+			pin.source = None
+		self._pins = []
+		self._pinBounds = {}
+		self._pinColorFeeds = {}
+		self._pinColorValues = {}
+		self._slotFields = {}
+		self._slotCount = None
+		self._slotCountSeen = False
+		self._slotOutageSince = None
+		if hasattr(self, '_slotLimit'):
+			self._slotLimit = 0
+		for timer in (getattr(self, '_pinStaleTimer', None), getattr(self, '_pinAnimTimer', None)):
+			if timer is not None:
+				timer.stop()
+
+	def _rebindPins(self):
+		if not getattr(self, '_ready', False):
+			return
+		self._releasePins()
+		try:
+			self._pinDefaults = parsePinDefaults(self._pinDefaultsRaw)
+		except Exception as error:  # noqa: BLE001 - a bad pin-defaults must not take the board down
+			self._warnPinOnce(('defaults', repr(error)), f'image pin-defaults could not be read ({error!r}); using the defaults')
+			self._pinDefaults = PinDefaults()
+		try:
+			parsed = parsePins(self._pinsRaw) if self._pinsRaw is not None else None
+		except Exception as error:  # noqa: BLE001
+			self._warnPinOnce(('pins', repr(error)), f'image pins could not be read ({error!r}); the pins are left out')
+			parsed = None
+		self._pinsParsed = parsed
+		defaults = self._pinDefaults
+		self._pinLayer = overlays.Layer(
+			kind=defaults.style or 'dot', shape='dot', color='accent', flash=0.0, fade=1e12, floor=1.0,
+			label=False, label_size=1.05, max=512,
+		)
+		if parsed is None:
+			self.update()
+			return
+		if isinstance(parsed, PinSet):
+			self._buildFixedPins(PinList(parsed.pins), defaults)
+			if parsed.slots is not None:
+				self._buildSlotPins(parsed.slots, defaults)
+		elif isinstance(parsed, PinSlots):
+			self._buildSlotPins(parsed, defaults)
+		else:
+			self._buildFixedPins(parsed, defaults)
+		self.update()
+		self._schedulePinStale()
+
+	def _buildFixedPins(self, parsed: PinList, defaults: PinDefaults):
+		now = time.time()
+		for index, spec in enumerate(parsed.pins):
+			x, y = spec.x, spec.y
+			if x is None or y is None:
+				if self._bounds is None:
+					self._warnPinOnce(('bounds', index, spec.lat, spec.lon), f'image pin {spec.label or index!r} has lat/lon but the image has no bounds; it is left out')
+					continue
+				x, y = mapGeo(spec.lat, spec.lon, self._bounds)
+			style = spec.style or defaults.style or 'dot'
+			key = spec.key
+			point = overlays.Point(
+				lat=spec.lat if spec.lat is not None else 0.0, lon=spec.lon if spec.lon is not None else 0.0,
+				time=now, id=spec.id, label=spec.label, x=x, y=y, kind=style, key=key,
+			)
+			pin = _Pin(
+				point, spec.color if spec.color is not None else defaults.color,
+				spec.size if spec.size is not None else defaults.size,
+				spec.precision if spec.precision is not None else defaults.precision, style,
+			)
+			self._pins.append(pin)
+			self._registerPinColor(pin.color_spec)
+			if key:
+				try:
+					source = openValueSource(key, f'image pin {spec.label or key!r}', 'the pin shows no reading')
+				except Exception as error:  # noqa: BLE001
+					log.warning(f'image pin key {key!r} could not be opened: {error!r}')
+					source = None
+				if source is not None:
+					pin.source = source
+					self._pinSources.append(source)
+					source.subscribe(lambda value, pin=pin: self._pinValue(pin, value))
+					current = source.get()
+					if current is not Unset:
+						self._pinValue(pin, current, initial=True)
+
+	def _buildSlotPins(self, parsed: PinSlots, defaults: PinDefaults):
+		self._slotLimit = parsed.slots
+		self._slotFields = {}
+		self._openSlotSource(f'{parsed.prefix}.count', None, 'count')
+		for n in range(1, parsed.slots + 1):
+			for field in SLOT_FIELDS:
+				self._openSlotSource(f'{parsed.prefix}.{n}.{field}', n, field)
+
+	def _openSlotSource(self, key: str, slot, field: str):
+		try:
+			source = openValueSource(key, f'image pin {key}', 'the pin shows no reading')
+		except Exception as error:  # noqa: BLE001
+			log.warning(f'image pin slot {key!r} could not be opened: {error!r}')
+			return
+		if source is None:
+			return
+		self._pinSources.append(source)
+		source.subscribe(lambda value, slot=slot, field=field: self._slotValue(slot, field, value))
+		current = source.get()
+		if current is not Unset:
+			self._slotValue(slot, field, current)
+
+	def _slotValue(self, slot, field: str, value):
+		if value is Unset:
+			return
+		if field == 'count':
+			if value is None:
+				if self._slotCountSeen and self._slotOutageSince is None:
+					self._slotOutageSince = time.time()
+				self._slotCount = None
+			else:
+				number = _asNumber(value)
+				if number is not None:
+					count = max(0, int(round(number)))
+					was_outage = self._slotOutageSince is not None
+					self._slotCountSeen = True
+					self._slotCount = count
+					self._slotOutageSince = None
+					if was_outage:
+						now = time.time()
+						for pin in self._pins:
+							if pin.slot is not None:
+								pin.outage = False
+								if pin.raw is not None:
+									pin.updated = now
+			self._updateSlotVisibility()
+			self.update()
+			self._schedulePinStale()
+			return
+		fields = self._slotFields.setdefault(slot, {})
+		if value is None:
+			fields.pop(field, None)
+		else:
+			fields[field] = value
+		if field in ('x', 'y', 'lat', 'lon'):
+			self._ensureSlotPin(slot)
+		elif field == 'label':
+			pin = self._slotPin(slot)
+			if pin is not None:
+				pin.point.label = None if value is None else str(value)
+		elif field == 'kind':
+			pin = self._slotPin(slot)
+			if pin is not None:
+				try:
+					style = parseStyle(value)
+				except ValueError:
+					style = self._pinDefaults.style or 'dot'
+				pin.style = style
+				pin.point.kind = style
+		elif field == 'value':
+			pin = self._ensureSlotPin(slot)
+			if pin is not None:
+				initial = pin.raw is None and pin.change_at is None
+				self._pinValue(pin, value, initial=initial)
+		self.update()
+
+	def _slotPin(self, slot):
+		for pin in self._pins:
+			if pin.slot == slot:
+				return pin
+		return None
+
+	def _ensureSlotPin(self, slot):
+		pin = self._slotPin(slot)
+		fields = self._slotFields.get(slot, {})
+		x = _asNumber(fields.get('x'))
+		y = _asNumber(fields.get('y'))
+		lat = _asNumber(fields.get('lat'))
+		lon = _asNumber(fields.get('lon'))
+		if (x is None or y is None) and lat is not None and lon is not None:
+			if self._bounds is None:
+				if pin is None:
+					self._warnPinOnce(('slot-bounds', slot), f'image pin slot {slot} has lat/lon but the image has no bounds; it is left out')
+				return pin
+			x, y = mapGeo(lat, lon, self._bounds)
+		if x is None or y is None:
+			return pin
+		if pin is None:
+			style = 'dot'
+			if fields.get('kind') is not None:
+				try:
+					style = parseStyle(fields['kind'])
+				except ValueError:
+					style = self._pinDefaults.style or 'dot'
+			else:
+				style = self._pinDefaults.style or 'dot'
+			label = fields.get('label')
+			point = overlays.Point(
+				lat=lat if lat is not None else 0.0, lon=lon if lon is not None else 0.0, time=time.time(),
+				label=None if label is None else str(label), x=x, y=y, kind=style,
+			)
+			pin = _Pin(point, self._pinDefaults.color, self._pinDefaults.size, self._pinDefaults.precision, style)
+			pin.slot = slot
+			pin.outage = self._slotOutageSince is not None
+			self._pins.append(pin)
+			self._registerPinColor(pin.color_spec)
+			if fields.get('label') is not None:
+				pin.point.label = str(fields['label'])
+			if fields.get('kind') is not None:
+				try:
+					pin.style = parseStyle(fields['kind'])
+					pin.point.kind = pin.style
+				except ValueError:
+					pass
+			if 'value' in fields:
+				self._pinValue(pin, fields['value'], initial=True)
+			self._updateSlotVisibility()
+		else:
+			pin.point.x = x
+			pin.point.y = y
+			if lat is not None:
+				pin.point.lat, pin.point.lon = lat, lon if lon is not None else 0.0
+		return pin
+
+	def _updateSlotVisibility(self):
+		count = self._slotCount
+		outage = self._slotOutageSince is not None
+		for pin in self._pins:
+			if pin.slot is None:
+				continue
+			pin.shown = count is None or pin.slot <= count
+			pin.outage = outage
+
+	def _registerPinColor(self, spec):
+		if spec is None:
+			return
+		key = _colorKey(spec)
+		if not (isinstance(spec, dict) and isBoundColor(spec)):
+			return
+		if key not in self._pinBounds:
+			try:
+				bound = BoundColor(spec)
+			except Exception as error:  # noqa: BLE001 - a bad colour must not take the board down
+				self._warnPinOnce(('colour', key), f'image pin colour {spec!r} could not be read ({error!r}); using the accent')
+				self._pinBounds[key] = None
+				return
+			self._pinBounds[key] = bound
+		bound = self._pinBounds.get(key)
+		if bound is None or bound.of == 'value' or key in self._pinColorFeeds:
+			return
+		try:
+			source = openValueSource(bound.of, f'pin colour {bound.of}', 'the pins keep their fallback colour')
+		except Exception as error:  # noqa: BLE001
+			log.warning(f'image pin colour key {bound.of!r} could not be opened: {error!r}')
+			return
+		if source is None:
+			return
+		self._pinColorFeeds[key] = source
+		self._pinSources.append(source)
+		source.subscribe(lambda value, key=key: self._pinColorValue(key, value))
+		current = source.get()
+		if current is not Unset:
+			self._pinColorValue(key, current)
+
+	def _pinColorValue(self, key, value):
+		self._pinColorValues[key] = None if value is Unset else value
+		self.update()
+
+	def _pinColor(self, pin: _Pin) -> Color:
+		spec = pin.color_spec
+		key = _colorKey(spec)
+		try:
+			if isinstance(spec, dict) and isBoundColor(spec):
+				bound = self._pinBounds.get(key)
+				if bound is None:
+					return Color.decode('$muted')
+				raw = pin.raw if bound.of == 'value' else self._pinColorValues.get(key)
+				colour = bound.colorFor(raw) if raw is not None else None
+				if colour is None:
+					if pin.raw is None and bound.fallback is None:
+						colour = Color.decode('$muted')
+					elif bound.fallback is not None:
+						colour = bound.fallback
+					else:
+						colour = Color.decode('$muted')
+				return colour
+			return Color.decode(spec)
+		except Exception as error:  # noqa: BLE001
+			self._warnPinOnce(('colour', key), f'image pin colour {spec!r} could not be read ({error!r}); using the accent')
+			return Color.decode('$accent')
+
+	def _pinShowLabels(self) -> bool:
+		mode = self._pinDefaults.label if self._pinDefaults else 'on-near'
+		if mode == 'always':
+			return True
+		if mode == 'off':
+			return False
+		return self._densityName() == 'near'
+
+	def _pinShowUnits(self) -> bool:
+		mode = self._pinDefaults.units if self._pinDefaults else 'on-near'
+		if mode == 'always':
+			return True
+		if mode == 'off':
+			return False
+		return self._densityName() == 'near'
+
+	def _pinTextFor(self, pin: _Pin, raw):
+		if raw is None:
+			return None
+		return formatPinText(raw, pin.precision, units=self._pinShowUnits())
+
+	def _pinValue(self, pin: _Pin, value, initial: bool = False):
+		if value is Unset:
+			value = None
+		old_raw = pin.raw
+		old_text = self._pinTextFor(pin, old_raw)
+		new_text = self._pinTextFor(pin, value)
+		spec = self._pinDefaults.change if self._pinDefaults else None
+		if (not initial and spec is not None and old_raw is not None and value is not None
+				and old_text and new_text and old_text != new_text):
+			pin.prev_text = old_text
+			pin.change_at = time.monotonic()
+			pin.change_dur = max(0.001, float(spec.duration))
+			pin.change_style = spec.style
+			pin.change_dir = changeDirection(old_text, new_text) or 1
+			self._startPinAnim()
+		else:
+			pin.prev_text = None
+			pin.change_at = None
+		pin.raw = value
+		pin.stale = False
+		pin.updated = None if value is None else time.time()
+		self._schedulePinStale()
+		self.update()
+
+	def _pinStaleState(self, pin: _Pin, now: float):
+		if pin.outage:
+			since = self._slotOutageSince
+			return True, (max(0.0, now - since) if since is not None else None)
+		if pin.raw is None:
+			return False, None
+		limit = self._pinDefaults.stale_after if self._pinDefaults else None
+		if not limit or pin.updated is None:
+			return False, None
+		age = max(0.0, now - pin.updated)
+		return age > limit, age
+
+	def _refreshPinStale(self):
+		now = time.time()
+		for pin in self._pins:
+			pin.stale, _age = self._pinStaleState(pin, now)
+		return now
+
+	def _schedulePinStale(self):
+		timer = getattr(self, '_pinStaleTimer', None)
+		if timer is None or not getattr(self, '_ready', False):
+			return
+		timer.stop()
+		now = time.time()
+		limit = self._pinDefaults.stale_after if self._pinDefaults else None
+		deadline = None
+		any_stale = False
+		for pin in self._pins:
+			if pin.outage:
+				any_stale = True
+				continue
+			if pin.raw is None:
+				continue
+			if not limit or pin.updated is None:
+				continue
+			if now - pin.updated > limit:
+				any_stale = True
+				continue
+			at = pin.updated + limit
+			if deadline is None or at < deadline:
+				deadline = at
+		if deadline is not None:
+			delay = max(0.0, deadline - now)
+			timer.start(int(min(delay*1000, 3600_000)) + 50)
+		elif any_stale:
+			timer.start(60_000)   # keep the age words moving while stale
+
+	def _pinStaleTick(self):
+		if not getattr(self, '_ready', False):
+			return
+		self._refreshPinStale()
+		self.update()
+		self._schedulePinStale()
+
+	def _startPinAnim(self):
+		timer = getattr(self, '_pinAnimTimer', None)
+		if timer is None or not getattr(self, '_ready', False):
+			return
+		if self.isVisible() and not timer.isActive():
+			timer.start()
+
+	def _pinAnimTick(self):
+		if not self.isVisible():
+			self._pinAnimTimer.stop()
+			return
+		now = time.monotonic()
+		active = any(pin.prev_text and pin.change_at is not None and now - pin.change_at < pin.change_dur for pin in self._pins)
+		if not active:
+			self._pinAnimTimer.stop()
+		self.update()
+
+	def _pinPosition(self, point: overlays.Point) -> QPointF:
+		x = 0.5 if point.x is None else point.x
+		y = 0.5 if point.y is None else point.y
+		return self.sourcePoint(x, y)
+
+	def _drawPinAge(self, painter: QPainter, rect: QRectF, box: QRectF, base: float, age: float):
+		text = ageText(age)
+		active = theme.active()
+		font = QFont(active.font('body'))
+		font.setPixelSize(int(max(8.0, round(base*0.85))))
+		painter.save()
+		painter.setFont(font)
+		metrics = QFontMetricsF(font)
+		width = metrics.horizontalAdvance(text)
+		height = metrics.height()
+		left = box.left()
+		top = box.bottom() + 2
+		if top + height > rect.bottom() - 2:
+			top = box.top() - height - 2
+		if top < rect.top() + 2:
+			top = rect.top() + 2
+		left = max(rect.left() + 2, min(left, rect.right() - 2 - width))
+		back = active.color('background').QColor
+		back.setAlpha(110)
+		painter.setPen(Qt.PenStyle.NoPen)
+		painter.setBrush(QBrush(back))
+		painter.drawRoundedRect(QRectF(left - 2, top - 1, width + 4, height + 2), 2, 2)
+		ink = active.color('muted').QColor
+		ink.setAlpha(235)
+		painter.setPen(ink)
+		painter.drawText(QPointF(left, top + metrics.ascent()), text)
+		painter.restore()
+
+	def _paintPins(self, painter: QPainter, rect: QRectF):
+		if not self._pins:
+			return
+		now = time.time()
+		mono = time.monotonic()
+		defaults = self._pinDefaults
+		layer = self._pinLayer
+		if layer is None:
+			layer = self._pinLayer = overlays.Layer(shape='dot', color='accent', flash=0.0, fade=1e12, floor=1.0)
+		layer.kind = defaults.style or 'dot'
+		layer.shape = 'dot'
+		layer.color = 'accent'
+		layer.label = self._pinShowLabels()
+		layer.label_size = 1.05
+		layer.flash = 0.0
+		layer.fade = 1e12
+		layer.floor = 1.0
+		entries = []
+		for pin in self._pins:
+			if not pin.shown:
+				continue
+			point = pin.point
+			style = pin.style or defaults.style or 'dot'
+			point.kind = style
+			at = self._pinPosition(point)
+			px, py = at.x(), at.y()
+			base = max(3.0, min(rect.width(), rect.height())*pin.size/2.0)
+			text = self._pinTextFor(pin, pin.raw) if style in ('value', 'alert') else None
+			point.text = text
+			point.color = self._pinColor(pin).QColor.name()
+			stale, age = self._pinStaleState(pin, now)
+			pin.stale = stale
+			if pin.prev_text and pin.change_at is not None:
+				phase = (mono - pin.change_at)/max(0.001, pin.change_dur)
+				if phase >= 1.0:
+					pin.prev_text = None
+					pin.change_at = None
+					point.prev_text = None
+					point.text_phase = 1.0
+				else:
+					point.prev_text = pin.prev_text
+					point.text_phase = phase
+					point.text_style = pin.change_style
+					point.text_direction = pin.change_dir
+			else:
+				point.prev_text = None
+				point.text_phase = 1.0
+			point.anchor = None
+			entries.append((pin, point, px, py, base, stale, age))
+		if not entries:
+			self._schedulePinStale()
+			return
+		boxes = [pinPointBox(layer, point, px, py, base, rect) for _pin, point, px, py, base, _s, _a in entries]
+		gap = min(rect.width(), rect.height())*0.004
+		bounds = (rect.left(), rect.top(), rect.right(), rect.bottom())
+		offsets = overlays.separate([(b.left(), b.top(), b.width(), b.height()) for b in boxes], gap=gap, bounds=bounds)
+		active = theme.active()
+		leader = active.color('muted').QColor
+		leader.setAlpha(135)
+		for (pin, point, px, py, base, stale, age), box, (dx, dy) in zip(entries, boxes, offsets):
+			nx, ny = px + dx, py + dy
+			moved = abs(dx) > 0.5 or abs(dy) > 0.5
+			opacity = 0.48 if stale else 1.0
+			painter.save()
+			if moved:
+				point.anchor = (px, py)
+				painter.save()
+				painter.setOpacity(min(opacity, 1.0))
+				paintLeader(painter, px, py, nx, ny, leader, max(1.0, min(rect.width(), rect.height())*0.0015))
+				painter.restore()
+			painter.setOpacity(opacity)
+			paintPinPoint(painter, layer, point, now, nx, ny, base, 0.0, (), bounds=rect)
+			painter.restore()
+			if stale and age is not None:
+				painter.save()
+				painter.setOpacity(0.85)
+				moved_box = box.translated(dx, dy)
+				self._drawPinAge(painter, rect, moved_box, base, age)
+				painter.restore()
+		self._schedulePinStale()
 
 	# -- data ---------------------------------------------------------------------------------
 
@@ -785,12 +1415,18 @@ class Image(Panel, tag='image'):
 			painter.setClipPath(path, Qt.ClipOperation.IntersectClip)
 			if self._error is not None:
 				self._drawError(painter, rect)
+				self._paintPins(painter, rect)
 			elif self._picture is not None and self._picture.image is not None:
 				self._drawPicture(painter, rect)
+				self._paintPins(painter, rect)
 				if self._showText():
 					self._drawTexts(painter, rect)
 			else:
-				self._drawPlaceholder(painter, rect)
+				if self._pins:
+					self._drawPlainCard(painter, rect)
+					self._paintPins(painter, rect)
+				else:
+					self._drawPlaceholder(painter, rect)
 		except Exception as error:  # noqa: BLE001 - a paint error must not take the dashboard down
 			if self._paintError != repr(error):
 				self._paintError = repr(error)
@@ -865,6 +1501,23 @@ class Image(Panel, tag='image'):
 			painter.setFont(font)
 			painter.setPen(colour)
 			painter.drawText(rect, int(Qt.AlignmentFlag.AlignCenter), '…')
+		painter.restore()
+
+	def _drawPlainCard(self, painter: QPainter, rect: QRectF):
+		"""No picture yet or it failed: a quiet card so the pins' readings are never hidden by a broken image."""
+		active = theme.active()
+		fill = active.color('surface').QColor
+		fill.setAlphaF(0.55)
+		edge = active.color('rule').QColor
+		edge.setAlphaF(0.7)
+		radius = self._cornerRadius(rect)
+		painter.save()
+		painter.setPen(QPen(edge, max(1.0, min(rect.width(), rect.height())*0.006)))
+		painter.setBrush(QBrush(fill))
+		if radius > 0:
+			painter.drawRoundedRect(rect.adjusted(0.5, 0.5, -0.5, -0.5), radius, radius)
+		else:
+			painter.drawRect(rect.adjusted(0.5, 0.5, -0.5, -0.5))
 		painter.restore()
 
 	def _drawError(self, painter: QPainter, rect: QRectF):
@@ -1106,3 +1759,54 @@ class Image(Panel, tag='image'):
 		if isinstance(value, ChangeSpec):
 			return value.encode()
 		return value
+
+	@StateProperty(key='pins', default=None, allowNone=True, sortOrder=11, after=_pinsChanged)
+	def pins(self) -> Optional[list | dict]:
+		"""Readings pinned on the picture: a list of `{x, y, label, key, style}` (x and y are 0..1 shares of the picture; `lat`/`lon` with image `bounds`), or `{prefix: room}` to read `room.N.x`, `.y`, `.label`, `.value` slots. Styles are the shared pin kinds: `dot`, `value` (a reading in a bubble) or `alert` (a ringed dot)."""
+		return self._pinsRaw
+
+	@pins.setter
+	def pins(self, value):
+		self._pinsRaw = value
+		self._pinsParsed = parsePins(value) if value is not None else None
+
+	@pins.decode
+	def pins(value):
+		import copy as _copy
+		parsePins(value)
+		return _copy.deepcopy(value)
+
+	@StateProperty(key='pin-defaults', default=None, allowNone=True, sortOrder=12, after=_pinDefaultsChanged)
+	def pinDefaults(self) -> Optional[dict]:
+		"""What every pin starts with: `{size: 5%, color: $accent | {scale: $temperature, of: value}, label: on-near | always | off, units: on-near | always | off, precision, stale-after: 15m, change-animation: fade, style: value}`."""
+		return self._pinDefaultsRaw
+
+	@pinDefaults.setter
+	def pinDefaults(self, value):
+		self._pinDefaultsRaw = value
+
+	@pinDefaults.decode
+	def pinDefaults(value):
+		if value is None:
+			return None
+		import copy as _copy
+		parsePinDefaults(value)
+		return _copy.deepcopy(value)
+
+	@StateProperty(key='bounds', default=None, allowNone=True, sortOrder=13, after=_boundsChanged)
+	def bounds(self) -> Optional[list]:
+		"""Geographic bounds of a drawn map picture: `{west, east, south, north}` or `[west, south, east, north]`; pins with `lat`/`lon` are placed in the picture by them."""
+		return list(self._bounds) if self._bounds is not None else None
+
+	@bounds.setter
+	def bounds(self, value):
+		try:
+			self._bounds = parseBounds(value)
+		except ValueError as error:
+			self._warnPinOnce(('bounds-setting', repr(error)), f'image bounds could not be read ({error!r}); lat/lon pins are left out')
+			self._bounds = None
+
+	@bounds.decode
+	def bounds(value):
+		parsed = parseBounds(value)
+		return list(parsed) if parsed is not None else None

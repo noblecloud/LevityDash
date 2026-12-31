@@ -1,0 +1,16 @@
+# A made-up two-room flat plan for `type: image` with `pins:`: four fixed pins and one pin from numbered
+# slots (`room.1.*`), one pin with no reading (a key the scenario has no value for -> hollow dot). Use with
+# docs/design-references/picture-pins.levity:
+#   poetry run python src/LevityDash/devtools/render_dashboard.py out.png --levity docs/design-references/picture-pins.levity --scenario floor-plan
+name: floor-plan
+description: A made-up flat plan with five live pins (four fixed, one from room slots), one without a reading.
+keys:
+  flat.temperature#lounge: {value: 21.4, unit: c, title: Lounge temperature}
+  flat.temperature#study: {value: 23.8, unit: c, title: Study temperature}
+  flat.humidity#hall: {value: 71, unit: '%', title: Hall humidity}
+  flat.moisture#plant: {unit: '%', title: Plant moisture}
+  room.count: {value: 1, unit: count, title: Rooms}
+  room.1.x: {value: 0.68, unit: count, title: X}
+  room.1.y: {value: 0.78, unit: count, title: Y}
+  room.1.label: {value: Kitchen, unit: str, title: Label}
+  room.1.value: {value: 22.6, unit: c, title: Kitchen temperature}
