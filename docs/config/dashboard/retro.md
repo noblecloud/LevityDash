@@ -380,6 +380,96 @@ poetry run python src/LevityDash/devtools/render_dashboard.py \
   --levity docs/design-references/retro-flap-drums.levity --scenario retro-flap-drums --size 1440x900
 ```
 
+## Needle meters and chart recorders
+
+These two old-school reads are **not `type: retro` kinds** — no new kind was needed
+(and none was added). The needle meter is a `realtime.gauge` with a printed face and
+moving-coil ballistics; the chart recorder is a `graph` with ruled paper and a pen.
+Both keep the existing data, timeline, range, zones, bindings, empty and stale rules.
+
+### Needle meter (`face:` + `ballistics:`)
+
+```yaml
+- type: realtime.gauge
+  key: studio.audio.level
+  title: Output
+  display:
+    radius: 94%
+    arc: {start-angle: -55, end-angle: 55, weight: 0}
+    range: {min: -20, max: 3}
+    face: {style: cream, scale: vu}
+    needle: {type: needle, length: 76%, width: 1.5%, ballistics: {rise: 0.3, fall: 0.3}}
+```
+
+or as the shipped preset:
+
+```yaml
+- preset: vu-meter
+  props: {key: studio.audio.level, min: -20, max: 3, face: cream, scale: vu, title: Output}
+```
+
+- **`face:`** draws the dial art — paper, printed scale, bezel and glass reflection —
+  as **one cached picture** per size, pixel ratio, style, range and angles. The gauge's
+  own arc and ticks are hidden while the face prints the scale. Options:
+  `style: cream | black`, `bezel: true | false`, `glass: true | false`,
+  `mirror: true | false` (the curved reflective band under the scale on a panel meter),
+  `logo: true | false` (blank maker's-logo area at the bottom), and
+  `scale: auto | vu | none`. `paper`, `ink`, `red`, `metal` (and `-light`, `-edge`,
+  `-hi`, `-lo`) override the style's colours if wanted.
+- **`scale: vu`** prints the VU dB marks (`-20 … +3`, red above zero) and maps the
+  needle as a real moving-coil VU movement does: deflection is linear in voltage, so
+  `0 VU` sits about two-thirds along the scale and the marks crowd at the low end. The
+  needle and the face share the same mapping. `scale: auto` uses a linear `niceTicks`
+  scale; `scale: none` prints no scale (the native ticks stay visible).
+- **`ballistics: {rise, fall}`** (on any needle) is a swinging meter movement: the hand
+  overshoots a little and settles. `rise` is the seconds to reach 90 % of a step going
+  up, `fall` going down (`300ms` shown); a single number sets both. The swing runs
+  until the error is under 0.5 % (about three times the 90 % time). Absent, `animate:`
+  easing and jumping behave as before. `preset: vu-meter` exposes `rise` / `fall`.
+- **Empty** shows the loading dash and the needle rests at the left stop. **Stale** keeps
+  the last reading and the needle stays where it is; the small pilot lamp low on the face
+  goes dark (and comes back on the next reading). `face: false` / `face: none` turns the
+  face off altogether.
+- Variants are properties, not kinds: cream VU (`face: cream`), black faced peak meter
+  with the red zone (`face: black`), and a panel meter in a rounded case with a mirror
+  strip (`face: {style: cream, mirror: true}`). Two sizes ship in the gallery: a room
+  card and a close view; both are the same item at a different `geometry`/`radius`.
+- Check: `docs/design-references/retro-needle.levity` (scenario `retro-needle`) shows
+  rest and full scale, and the black panel meter with mirror. `render.sh` or
+  `render_dashboard.py --scenario retro-needle --freeze-time 2026-12-24T13:00:00 --size 1440x900`.
+
+### Chart recorder (`paper:` on a graph)
+
+```yaml
+- type: graph
+  timeframe: {hours: 24}
+  paper: {colour: '#efe6c8', grid: '#b23a2a', speed: auto, pen: '#1b1a17', holes: false, drum: false}
+  figures:
+  - figure: temperature
+    margins: {left: 0%, right: 0%, top: 6%, bottom: 8%}
+    environment.temperature.temperature: {plot: {type: plot, color: '#1b1a17', weight: 0.9}}
+```
+
+or `preset: chart-recorder` with `props: {key: environment.temperature.temperature, hours: 24, title: Temperature}`.
+
+- The paper is **one cached picture** (panel width + one feed period, at the pixel
+  ratio). As the graph's own time axis advances, the picture is blitted at a shifted
+  offset; no grid is redrawn per frame. Rules sit on absolute time (`speed: auto` picks
+  one hour for a day-wide window, half an hour for ≥ 3 h, ten minutes for ≥ 1 h, five
+  minutes for shorter; or give a span such as `30m` or `2h`). `grid: none` leaves the
+  paper plain. `colour`, `grid` and `pen` take theme tokens too. `holes: true` punches
+  the margin holes; `drum: true` shades the curved platen edges; `grain` (0..1,
+  default 0.35) sets the paper fibre.
+- The **pen** is a bright ink dot with a small bleed at the line's right end, drawn by a
+  light item above the plot. On a **stale** source it lifts off the paper (muted nib
+  over a shadow) and leaves the line stopped; when no data has arrived it is not drawn.
+- The plot itself scrolls with the same timeframe; a recorder is just a graph with
+  `paper:` plus `indicator: {enabled: false}` and `annotations: {dayLabels: {enabled: false},
+  hourLabels: {enabled: false}}` (which `chart-recorder` sets for you). Slow keys
+  (temperature, pressure) suit it best.
+- Check: after 24 hours of live-week, `docs/design-references/retro-needle.png`
+  (`retro-needle.levity`, scenario `retro-needle`, freeze `2026-12-24T13:00:00`).
+
 ## Sound
 
 An option, off by default, on every kind:

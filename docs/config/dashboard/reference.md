@@ -573,6 +573,7 @@ Class `Gauge`
 |---|---|---|
 | `radius` | `Size.Height(1.0, relative=True)` |  |
 | `arc` |  |  |
+| `face` | `None` | The dial's printed art behind the needle: ``cream`` or ``black``, or a mapping. ``{style: cream\|black, bezel: true, glass: true, mirror: false, scale: auto\|vu\|none}``. The face, printed scale, bezel and glass reflection are baked into one cached picture; the gauge's own arc and ticks are hidden while the face prints the scale. Colours follow the style unless ``paper``, ``ink``, ``red`` or ``metal`` override them. |
 | `shares` | `None` | Cut the arc into labelled slices of a total (the ring form): the same ``{total, min-slice, items, sort, stale-after}`` block ``realtime.bar`` takes. ``items`` is a list of ``{label, key, color}``; ``total`` is ``sum``, a number or a key; ``min-slice`` folds small pieces into ``Other``. Missing values leave an ``Unknown`` piece (or the ``Unreported`` gap a total key leaves); a stale source dims its slice. |
 | `labels` | `None` | Text on a shares ring: ``none``, ``auto`` (the dominant percentage in the ring across a room; names on wide slices and a legend in the hollow up close) or ``legend``. Ignored without ``shares``. |
 | `center_offset` |  |  |
@@ -621,6 +622,7 @@ Class `Needle`
 | `halo` | `None` | Width of a ring around a ``dot``, in the ``halo-color``. |
 | `halo-color` | `None` |  |
 | `animate` | `0` | Milliseconds the hand takes to move to a new value; 0 (default) jumps. With a wrapping range (``range: {wrap: true}``) it takes the shorter way round. |
+| `ballistics` | `None` | A moving-coil meter movement: ``{rise: 0.3, fall: 0.3}`` in seconds. The hand swings toward the reading, overshoots it a little and settles, with separate rise and fall times (about 300 ms each for a VU meter). ``rise`` and ``fall`` each reach 90 % of a step in that time. A single number sets both, and times take seconds or ``300ms``. Absent (default), the hand jumps or eases by ``animate``; ballistics takes over when both are set. |
 
 #### `major:` `minor:` `micro:` (ticks)
 Class `Graduations`
@@ -724,6 +726,7 @@ Tag: `graph`  ·  class `GraphPanel`
 |---|---|---|
 | `annotations` | `Stateful` |  |
 | `shadow` | `True` | Whether lines, bars, symbols and value labels throw the sun's shadow. `false` draws the graph flat, for a plain card. |
+| `paper` | `None` | Paper chart recorder background: ``{colour, grid, speed, pen, holes, drum, grain}``. A ruled paper background that scrolls with the graph's own time axis, with a pen at the line's right end. The paper is one cached picture moved by a blit; a stale source lifts the pen off the paper. ``grid: none`` leaves the paper plain. ``speed`` is ``auto`` (roughly the graph window) or a span such as ``1h`` between vertical rules. |
 | `behind` | `False` | Draw this graph under every sibling in its container, so readings laid over it stay sharp and clear of its blur (`true`). Off by default: items draw in the order the container gives them. |
 | `safe-area` | `None` | Where the graph's labels stop (hour, value and peak labels hide past it; the strip, day names and blur run on): `{right: 28%}` leaves that share of the graph's width at the right edge label-free, `{until: [bedroom, terrarium], gap: 1%}` stops them just short of the named siblings' left edge. Off by default. |
 | `progressive-blur` | `None` | The graph blurs more and more toward one side, as when a full-width strip passes behind a card: ``true`` or ``{from, to, radius, dim, edge}``. Off by default. See `lib/ui/progressiveblur.py`. |

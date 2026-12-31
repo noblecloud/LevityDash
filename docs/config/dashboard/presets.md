@@ -81,6 +81,8 @@ These are in the app's `presets` folder. Copy one into your own `presets` folder
 | `callout` | One headline reading with a list of supporting readings beside it | `key`, `title`, `color`, `precision`, `items`, `hero_box`, `list_box` |
 | `headline-panel` | A headline word, one big reading and a list: the panel of a conditional slot | `headline`, `headline_color`, `key`, `title`, `items`, three boxes |
 | `meter-card` | A big reading, a zoned bar and a row of context | `key`, `title`, `color`, `min`, `max`, `zones`, `markers`, `items` |
+| `vu-meter` | An analog moving-coil needle meter: printed face, bezel, glass and VU ballistics | `key`, `min`, `max`, `face`, `scale`, `mirror`, `rise`, `fall`, `color`, `title` |
+| `chart-recorder` | A paper chart recorder: scrolling ruled paper with a pen at the line's end | `key`, `figure`, `min`, `max`, `hours`, `paper`, `grid`, `pen`, `holes`, `drum`, `title` |
 | `room-card` | One room: temperature hero, a day graph, a row of readings | `title`, `key`, `extra`, `graph`, `items` |
 | `compass` | A wind compass with the speed in the middle | `key`, `speed`, `label`, `arc_weight` |
 | `ring` | A thin filled ring with no text, to nest | `key`, `radius`, `color`, `weight` |

@@ -2498,7 +2498,16 @@ class Needle(GlowMixin, StatefulGaugePathItem):
 
 	def _brushColor(self) -> QColor:
 		color = getattr(self, '_color', None)
-		return self.gauge.defaultColor if color is None else color.QColor
+		if color is not None:
+			return color.QColor
+		face = getattr(self.gauge, '_faceSpec', None)
+		if face:
+			try:
+				from LevityDash.lib.ui.frontends.PySide.Modules.Displays.meter.face import faceInk
+				return faceInk(face)
+			except Exception:  # noqa: BLE001 - a missing face module never hides the needle
+				pass
+		return self.gauge.defaultColor
 
 	def refresh(self):
 		gauge = self.gauge
@@ -2847,6 +2856,68 @@ class Needle(GlowMixin, StatefulGaugePathItem):
 			value = float(text[:-2]) if text.endswith('ms') else float(text[:-1]) * 1000 if text.endswith('s') else float(text)
 		return max(0.0, float(value))
 
+	@StateProperty(key='ballistics', default=None, allowNone=True, repr=True, after=refresh)
+	def ballistics(self) -> Optional[dict]:
+		"""A moving-coil meter movement: ``{rise: 0.3, fall: 0.3}`` in seconds.
+
+		The hand swings toward the reading, overshoots it a little and settles, with
+		separate rise and fall times (about 300 ms each for a VU meter). ``rise`` and
+		``fall`` each reach 90 % of a step in that time. A single number sets both, and
+		times take seconds or ``300ms``. Absent (default), the hand jumps or eases by
+		``animate``; ballistics takes over when both are set.
+		"""
+		return getattr(self, '_ballistics', None)
+
+	@ballistics.setter
+	def ballistics(self, value):
+		self._ballistics = value
+
+	@ballistics.decode
+	def ballistics(self, value):
+		if value is None or value is False or value == '':
+			return None
+		if isinstance(value, (int, float)) and not isinstance(value, bool):
+			rise = fall = self._ballisticsSeconds(value, 'ballistics')
+		elif isinstance(value, Mapping):
+			unknown = set(value) - {'rise', 'fall'}
+			if unknown:
+				raise ValueError(f'ballistics has no {sorted(unknown)}; it takes rise and fall, in seconds')
+			if 'rise' in value:
+				rise = self._ballisticsSeconds(value['rise'], 'rise')
+			elif 'fall' in value:
+				rise = self._ballisticsSeconds(value['fall'], 'fall')
+			else:
+				rise = 0.3
+			fall = self._ballisticsSeconds(value['fall'], 'fall') if 'fall' in value else rise
+		else:
+			raise ValueError(f'ballistics takes seconds or {{rise, fall}}, not {value!r}')
+		if rise <= 0 and fall <= 0:
+			return None
+		return {'rise': rise, 'fall': max(fall, 0.0)}
+
+	@ballistics.encode
+	def ballistics(self, value):
+		if not value:
+			return None
+		return {'rise': round(value['rise'], 6), 'fall': round(value['fall'], 6)}
+
+	@staticmethod
+	def _ballisticsSeconds(value, what: str) -> float:
+		try:
+			if isinstance(value, str):
+				text = value.strip().lower()
+				if text.endswith('ms'):
+					return max(0.0, float(text[:-2]) / 1000)
+				if text.endswith('s'):
+					return max(0.0, float(text[:-1]))
+				return max(0.0, float(text))
+			seconds = float(value)
+		except (TypeError, ValueError):
+			raise ValueError(f'ballistics {what} is seconds or a duration such as 300ms, not {value!r}')
+		if seconds < 0:
+			raise ValueError(f'ballistics {what} cannot be negative')
+		return seconds
+
 	def _radial(self, size: Size.Height | Size.Width | None, default: float = 0.0, *, dimension=DimensionType.height) -> float:
 		"""A relative size in pixels, or ``default`` (a share of the radius) when unset."""
 		if size is None:
@@ -3053,10 +3124,13 @@ class Needle(GlowMixin, StatefulGaugePathItem):
 
 		With a wrapping range the hand turns the shorter way across the join.
 		Without ``animate`` this is a plain ``setRotation``, as it always was.
+		A ``ballistics`` movement overrides both: it swings and settles with the
+		rise or fall time that suits the direction.
 		"""
 		target = float(target)
+		ballistics = getattr(self, '_ballistics', None)
 		ms = self._animateMs()
-		if not ms or self._shown is None:
+		if self._shown is None or (not ms and not ballistics):
 			self._stopAnimation()
 			self._shown = self._lastTarget = target
 			self.setRotation(target)
@@ -3071,6 +3145,24 @@ class Needle(GlowMixin, StatefulGaugePathItem):
 		else:
 			destination = target
 		self._stopAnimation()
+		if ballistics:
+			time_to_90 = float(ballistics['fall'] if destination < shown else ballistics['rise'])
+			duration = motion.ballisticsDuration(time_to_90)
+			if duration > 0:
+				self._animBallistics = (float(shown), float(destination), time_to_90, duration)
+				animation = QVariantAnimation()
+				animation.setDuration(max(1, round(duration * 1000)))
+				animation.setEasingCurve(QEasingCurve(QEasingCurve.Type.Linear))
+				animation.setStartValue(0.0)
+				animation.setEndValue(1.0)
+				animation.valueChanged.connect(self._onBallisticAnimated)
+				self._anim = animation
+				animation.start()
+				return
+		if not ms:
+			self._shown = destination
+			self.setRotation(self._shown)
+			return
 		animation = QVariantAnimation()
 		animation.setDuration(int(ms))
 		animation.setEasingCurve(motion.curve() if motion.curveName() == 'spring' else QEasingCurve(QEasingCurve.Type.InOutCubic))
@@ -3087,8 +3179,25 @@ class Needle(GlowMixin, StatefulGaugePathItem):
 		except RuntimeError:
 			self._stopAnimation()
 
+	def _onBallisticAnimated(self, progress) -> None:
+		state = getattr(self, '_animBallistics', None)
+		if state is None:
+			return
+		shown, destination, time_to_90, duration = state
+		progress = float(progress)
+		if progress >= 1.0:
+			self._shown = destination
+		else:
+			step = motion.ballisticsStep(progress * duration, time_to_90)
+			self._shown = shown + (destination - shown) * step
+		try:
+			self.setRotation(self._shown)
+		except RuntimeError:
+			self._stopAnimation()
+
 	def _stopAnimation(self) -> None:
 		animation, self._anim = self._anim, None
+		self._animBallistics = None
 		if animation is not None:
 			animation.stop()
 

@@ -58,6 +58,7 @@ from .scale import (
 	filter_factors, formatDuration, parseClockTime, shortestDelta,
 )
 from .track import ArcTrack
+from .face import GaugeFace, decodeFace, encodeFace, scaleFraction
 from LevityDash.lib.utils import Axis
 from LevityDash.lib.utils.data import MinMax
 from LevityDash.lib.utils.shared import radialPoint, defer, factors, is_prime, Unset, clearCacheAttr, \
@@ -445,6 +446,9 @@ class Gauge(GlowMixin, Meter):
 		self._sharesItem = None
 		self._sharesHidden = None
 		self._labelsMode = None
+		self._faceSpec = None
+		self._faceItem = None
+		self._stale = False
 		super()._init_defaults_()
 		self.__value = value = self._valueClass(0)
 
@@ -484,6 +488,76 @@ class Gauge(GlowMixin, Meter):
 	@arc.setter
 	def arc(self, value: GaugeArc):
 		self._arc = value
+
+	@StateProperty(key='face', default=None, allowNone=True, repr=True, dependencies={'range', 'radius'})
+	def face(self) -> Optional[dict]:
+		"""The dial's printed art behind the needle: ``cream`` or ``black``, or a mapping.
+
+		``{style: cream|black, bezel: true, glass: true, mirror: false, scale: auto|vu|none}``.
+		The face, printed scale, bezel and glass reflection are baked into one cached
+		picture; the gauge's own arc and ticks are hidden while the face prints the scale.
+		Colours follow the style unless ``paper``, ``ink``, ``red`` or ``metal`` override them.
+		"""
+		return getattr(self, '_faceSpec', None)
+
+	@face.setter
+	def face(self, value: Optional[dict]):
+		self._faceSpec = value
+		self._applyFace()
+
+	@face.decode
+	def face(self, value):
+		return decodeFace(value)
+
+	@face.encode
+	def face(self, value):
+		return encodeFace(value)
+
+	def _applyFace(self):
+		item = getattr(self, '_faceItem', None)
+		if self._faceSpec is None:
+			if item is not None:
+				item.close()
+			self._syncFaceNative(False)
+			return
+		if item is None:
+			item = self._faceItem = GaugeFace(self)
+		item.config = self._faceSpec
+		item.refresh()
+		self._syncFaceNative(self._faceSpec.get('scale', 'auto') != 'none')
+
+	def setStale(self, stale: bool):
+		"""Tell the face whether its source has gone quiet (the small face lamp goes dark)."""
+		stale = bool(stale)
+		if stale == getattr(self, '_stale', False):
+			return
+		self._stale = stale
+		face = getattr(self, '_faceItem', None)
+		if face is not None:
+			face.stale = stale
+			face._key = None
+			face.refresh()
+
+	def _syncFaceNative(self, hide: bool):
+		"""Hide the gauge's own arc and ticks while the face picture prints the scale."""
+		items = [getattr(self, 'arc', None)]
+		for name in ('major_ticks_surface', 'minor_ticks_surface', 'micro_ticks_surface'):
+			items.append(getattr(self, name, None))
+		for name in ('majorDivisions', 'minorDivisions', 'microDivisions'):
+			division = getattr(self, name, None)
+			labels = getattr(division, 'labels', None) if division is not None else None
+			if labels is not None:
+				try:
+					items.extend(list(labels))
+				except Exception:  # noqa: BLE001 - labels not built yet
+					pass
+		for item in items:
+			if item is None:
+				continue
+			try:
+				item.setVisible(not hide)
+			except Exception:  # noqa: BLE001
+				pass
 
 	@StateProperty(key='shares', default=None, allowNone=True, repr=True)
 	def shares(self) -> Optional[dict]:
@@ -722,6 +796,8 @@ class Gauge(GlowMixin, Meter):
 			self.needle, self.arc, *self._zoneItems(), *self._markerItems, *self._fillItems(), *self._shareItems(),
 			self.major_ticks_surface, self.minor_ticks_surface, self.micro_ticks_surface,
 		)
+		if (face := getattr(self, '_faceItem', None)) is not None:
+			centred_items = (*centred_items, face)
 		for item in centred_items:
 			item.resetTransform()
 
@@ -785,6 +861,10 @@ class Gauge(GlowMixin, Meter):
 		self.micro_ticks_surface.setTransform(t, combine=False)
 		self.microDivisions.labels.refresh()
 
+		if (face := getattr(self, '_faceItem', None)) is not None:
+			face.setPos(self.center)
+			face.setTransform(t, combine=False)
+
 		self.valueLabel.textBox.updateTransform(updatePath=False, reason='recenter')
 		if self._valueSide() is None:
 			self.valueLabel.textBox.setTransform(t, combine=True)
@@ -802,6 +882,9 @@ class Gauge(GlowMixin, Meter):
 		for item in self._fillItems():
 			item.refresh()
 		self.needle.refresh()
+		if (face := getattr(self, '_faceItem', None)) is not None:
+			face.config = getattr(self, '_faceSpec', None)
+			face.refresh()
 		for marker in self._markerItems:
 			marker.refresh()
 
@@ -825,6 +908,8 @@ class Gauge(GlowMixin, Meter):
 		if self._shares is not None:
 			self._suppressShares()
 		self.recenter()
+		if self._faceSpec is not None:
+			self._syncFaceNative(self._faceSpec.get('scale', 'auto') != 'none')
 
 	def value_to_angle(self, value: Numeric) -> Angle:
 		angle = float(value - self._range.rounded_min) / self._range.rounded_range * self.fullAngle + self.startAngle
@@ -1021,6 +1106,9 @@ class Gauge(GlowMixin, Meter):
 		return size_px(value, self.arc_length, dimension=dimension)
 
 	def value_to_angle(self, value: Numeric) -> float:
+		if self._faceSpec and self._faceSpec.get('scale') == 'vu':
+			t = scaleFraction(self._faceSpec, float(value), float(self._range.rounded_min), float(self._range.rounded_max))
+			return self.startAngle + t * self.fullAngle
 		return self.startAngle + self.value_scale.toT(value) * self.fullAngle
 
 	def value_to_angle_degrees(
