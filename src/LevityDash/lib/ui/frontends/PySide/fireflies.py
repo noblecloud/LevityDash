@@ -372,6 +372,7 @@ class FireflySprite:
 		self._margin = 0.5 * max(self._cell, 1) * 1.15 / self._scale
 		self._pixmaps = [image.copy(i * self._cell, 0, self._cell, self._cell) for i in range(self._frames)] if self._cell > 0 and self._frames > 0 and not image.isNull() else []
 		self._fps = max(MIN_FPS, min(MAX_FPS, float(self._settings.get('fps', DEFAULT_FPS))))
+		self._t0 = time.monotonic()
 		self._next = 0.0
 		self._fade = 1.0
 		self._cloud = 0.0

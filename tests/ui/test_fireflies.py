@@ -226,6 +226,22 @@ def test_the_fireflies_field_is_one_baked_sprite_atlas_on_the_quick_board(labels
 	assert not any(isinstance(i, fireflies.FireflyField) for i in text.childItems())
 
 
+def test_the_fairy_sprite_atlas_on_the_quick_board(labels, dashboard, monkeypatch):
+	"""A fairy on the Quick board bakes the winged, trailing field into its sprite atlas (the dots need the field clock)."""
+	from tests.ui.sprite_board import FakeSpriteBoard
+	board = FakeSpriteBoard(dashboard.view)
+	monkeypatch.setattr(dashboard.scene, 'quickBoard', board, raising=False)
+	lightlib.override(NIGHT)
+	text = _label(labels, '14:11', **{'text-effect': {'style': 'fairy', 'count': 10}})
+	field = text._effectLayers[0].__dict__.get('_lookField')
+	assert isinstance(field, fireflies.FireflySprite) and field._style == 'fairy'
+	assert field._dots and all(dot.trail is not None for dot in field._dots)
+	call = board.latest(field._key)
+	assert call is not None and call.atlas is not None and call.shown
+	text.setTextEffect(None)
+	pump(labels.app, 0.1)
+
+
 def test_fireflies_keep_the_scene_field_when_the_board_has_no_sprites(labels, dashboard, monkeypatch):
 	from tests.ui.sprite_board import FakeSpriteBoard
 	board = FakeSpriteBoard(dashboard.view)
