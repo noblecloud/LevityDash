@@ -245,18 +245,20 @@ def test_a_change_animation_with_a_look(looks, how):
 
 
 @pytest.mark.parametrize('new', ['82', '72'])
-def test_a_roll_ends_with_a_picture_of_the_whole_number(looks, monkeypatch, new):
-	"""A roll takes the digits it moves out of the outline. The picture was asked for in that moment: none came when
-	every digit changed (a cloud cover from 100 to 47 stayed plain), and one of the digits that stayed otherwise."""
+def test_a_roll_keeps_the_look_and_ends_with_a_picture_of_the_whole_number(looks, monkeypatch, new):
+	"""A look is a picture, not letters to roll: a value change keeps the old picture up (no plain letters, no roll)
+	and swaps in a picture of the whole new number once it lands."""
 	from LevityDash.lib.ui.frontends.PySide import valuechange
 	monkeypatch.setattr(valuechange, 'enabled', lambda: True)
 	text = labelIn(looks, '71', **{'text-effect': 'cloud', 'change-animation': 'roll 200ms'})
 	land(looks)
-	text.value = new   # starts the roll; another updateTransform would end it
-	assert text._changeAnimator.running
-	land(looks)
-	assert not text._changeAnimator.running and text._lookInk
 	layer = text._effectLayers[0]
+	before = layer._lookItem.pixmap().cacheKey()
+	text.value = new   # starts the change: a look must not roll to plain letters or drop its picture
+	assert not (text._changeAnimator and text._changeAnimator.running)
+	assert text._lookInk and layer._lookItem.pixmap().cacheKey() == before
+	land(looks)
+	assert text._lookInk and layer._lookItem.scene() is not None
 	shown = layer._lookItem.mapRectToParent(layer._lookItem.boundingRect())
 	assert shown.contains(text.path().boundingRect())
 
