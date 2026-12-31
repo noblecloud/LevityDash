@@ -144,6 +144,19 @@ def test_dew_builds_over_a_night_to_heavy():
 	assert mode(state) == 'dew'
 
 
+def test_a_minute_at_a_time_builds_frost_and_dew_weatherfeed_steps_every_minute():
+	# weatherfeed.dewNow() advances the model once a minute; a minute of hoar at full strength is only 0.22/60 = 0.0037, so a
+	# per-step cleanup of amounts under EPSILON (0.005) would wipe it before it could build.
+	frost = State()
+	for _ in range(8 * 60):
+		frost = step(frost, clearNight(air=-5.0, dewPoint=-6.0), 1)
+	assert frost.ice > 0.85 and mode(frost) == 'hoar'
+	dew = State()
+	for _ in range(8 * 60):
+		dew = step(dew, clearNight(air=10.0, dewPoint=7.0, wind=0.5), 1)
+	assert dew.water > 0.3 and mode(dew) == 'dew'
+
+
 def test_frost_builds_slowly_to_heavy_hoar():
 	weather = clearNight(air=-5.0, dewPoint=-6.0)
 	two = replay(hourly(weather, 2))
@@ -322,6 +335,16 @@ def test_weather_feed_does_not_move_more_than_once_a_minute(monkeypatch):
 	clock[0] += 60.0
 	later = feed.dewNow()
 	assert later.water > first.water
+
+
+def test_weather_feed_builds_hoar_at_its_own_minute_cadence(monkeypatch):
+	readings = {'temperature': -5.0, 'dewPoint': -6.0, 'cloudLow': 0.0, 'cloudMid': 0.0, 'cloudHigh': 0.0, 'windSpeed': 0.0}
+	feed, clock = _fakeFeed(monkeypatch, readings)
+	look = feed.dewNow()
+	for _ in range(60):
+		clock[0] += 60.5
+		look = feed.dewNow()
+	assert look.mode == 'hoar' and look.ice > 0.15
 
 
 def test_weather_feed_caps_missing_cloud_and_wind(monkeypatch):

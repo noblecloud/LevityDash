@@ -477,7 +477,9 @@ def step(state: Optional[State], weather: Weather, minutes: float) -> State:
 			liquid = max(0.0, liquid - EVAP_BASE_PER_H * c.evaporation * dt)
 			water = min(1.0, ice + liquid)
 
-	if water <= EPSILON and ice <= EPSILON:
+	# Clear only what is left over and not growing: a step as short as a minute adds less than EPSILON to a slow
+	# deposit (hoar at full strength is 0.22/60 = 0.0037 a minute), and zeroing that would stop it ever building.
+	if water <= EPSILON and ice <= EPSILON and not depositing:
 		water = ice = 0.0
 		frozenFromDew = False
 		stage = 'none'
