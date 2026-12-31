@@ -552,6 +552,8 @@ Class `Gauge`
 |---|---|---|
 | `radius` | `Size.Height(1.0, relative=True)` |  |
 | `arc` |  |  |
+| `shares` | `None` | Cut the arc into labelled slices of a total (the ring form): the same ``{total, min-slice, items, sort, stale-after}`` block ``realtime.bar`` takes. ``items`` is a list of ``{label, key, color}``; ``total`` is ``sum``, a number or a key; ``min-slice`` folds small pieces into ``Other``. Missing values leave an ``Unknown`` piece (or the ``Unreported`` gap a total key leaves); a stale source dims its slice. |
+| `labels` | `None` | Text on a shares ring: ``none``, ``auto`` (the dominant percentage in the ring across a room; names on wide slices and a legend in the hollow up close) or ``legend``. Ignored without ``shares``. |
 | `center_offset` |  |  |
 
 #### `range:`
@@ -686,6 +688,8 @@ Class `Bar`
 | `zones` | `None` | Coloured bands on the track: a list of ``{from, to, color, weight, opacity}``. A missing end is the range's end. ``opacity: 0`` draws nothing but still colours a ``fill: {color: zone}``. |
 | `fill` | `None` | The part of the track up to a value: ``{from, to, color, gradient, weight, cap, segments, gap, opacity, glow}``. ``from`` and ``to`` are numbers, keys or expressions (default: the range minimum, and the bar's own value). ``color: zone`` takes the colour of the zone the end sits in. |
 | `markers` | `None` | Extra indicators, each at its own value: ``{value, type, color, size, side}`` with ``type`` one of ``line`` (across the track), ``triangle``, ``dot``, ``notch`` or ``knob`` (a raised disc). ``value`` is a number, a key or an expression such as ``at(key, -3h)``; with no value yet the marker is hidden. |
+| `shares` | `None` | A total cut into slices along the track: ``{total, min-slice, items, sort, stale-after}``. ``items`` is a list of ``{label, key, color}``; ``total`` is ``sum`` (default), a number or a key holding the whole; ``min-slice`` folds smaller pieces into ``Other``; ``sort: desc`` puts the largest first. Missing values leave an ``Unknown`` piece (or the gap a total key leaves, named ``Unreported``); a source gone quiet past ``stale-after`` (15m) dims its slice and shows its age. |
+| `labels` | `None` | Text on a shares bar: ``none``, ``auto`` (the dominant percentage across a room; names on wide slices and a legend line below up close) or ``legend`` (always a legend line). Ignored without ``shares``. |
 
 <!-- /GENERATED:bar -->
 

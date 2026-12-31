@@ -904,6 +904,11 @@ class Realtime(Panel, tag='realtime'):
 	def validate(cls, item: dict, context=None):
 		panelValidation = super(Realtime, cls).validate(item, context)
 		key = connectionKey(item)
+		if key:
+			return panelValidation and key
+		display = item.get('display')
+		if isinstance(display, dict) and display.get('shares'):
+			return panelValidation   # shares draws its own keys; no single key is needed
 		return panelValidation and key
 
 	# def hoverEnterEvent(self, event: QGraphicsSceneHoverEvent):

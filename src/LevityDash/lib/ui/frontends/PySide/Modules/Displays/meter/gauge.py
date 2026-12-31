@@ -47,6 +47,7 @@ from LevityDash.lib.ui.frontends.PySide.Modules.Panel import SizeGroup
 from LevityDash.lib.ui.frontends.PySide.utils import cacheItem, DisplayType, addCrosshair, DebugPaint, SoftShadow, outline_path, \
 	modifyTransformValues, rect_to_shape, addPath
 from .meter import GaugeRange, Meter
+from .shares import GaugeShares, Shares, decodeShareLabels
 from .elements import (
 	Arrow, GaugeCaption, GaugeFill, GaugeItem, GaugeLabel, GaugeMarker, GaugePathItem, GaugeText, GaugeTickText,
 	GaugeTickTextGroup, GaugeUnit, GaugeValueLabel, GaugeZones, Graduations, Needle, StatefulGaugeItem,
@@ -431,13 +432,19 @@ class Gauge(GlowMixin, Meter):
 	__value: Union[Numeric, Measurement]
 
 	def _init_defaults_(self):
-		self._valueClass = self.parent.container.value_type
+		container = getattr(self.parent, 'container', None)
+		self._valueClass = getattr(container, 'value_type', float)
 		self._markerItems = []
 		self._markerSpecs = []
 		self._fillItem = None
 		self._fillSpec = None
 		self._zonesItem = None
 		self._zoneSpecs = []
+		self._shares = None
+		self._sharesSpec = None
+		self._sharesItem = None
+		self._sharesHidden = None
+		self._labelsMode = None
 		super()._init_defaults_()
 		self.__value = value = self._valueClass(0)
 
@@ -477,6 +484,128 @@ class Gauge(GlowMixin, Meter):
 	@arc.setter
 	def arc(self, value: GaugeArc):
 		self._arc = value
+
+	@StateProperty(key='shares', default=None, allowNone=True, repr=True)
+	def shares(self) -> Optional[dict]:
+		"""Cut the arc into labelled slices of a total (the ring form): the same
+		``{total, min-slice, items, sort, stale-after}`` block ``realtime.bar`` takes.
+		``items`` is a list of ``{label, key, color}``; ``total`` is ``sum``, a number or a key;
+		``min-slice`` folds small pieces into ``Other``. Missing values leave an ``Unknown`` piece
+		(or the ``Unreported`` gap a total key leaves); a stale source dims its slice."""
+		return self._sharesSpec
+
+	@shares.setter
+	def shares(self, value: Optional[dict]):
+		self._clearShares()
+		if not value:
+			self.refresh()
+			return
+		try:
+			self._shares = Shares(self, value, changed=self.refresh)
+			self._sharesItem = GaugeShares(self, self._shares)
+		except Exception as e:  # noqa: BLE001 - a bad shares block warns and leaves the gauge as it was
+			log.warning(f'Gauge {_gaugeKeyName(self)} shares skipped: {e}')
+			self._clearShares()
+			self.refresh()
+			return
+		self._sharesSpec = copy.deepcopy(dict(value))
+		self._suppressShares()
+		self.refresh()
+
+	@shares.decode
+	def shares(self, value) -> Optional[dict]:
+		if value is None:
+			return None
+		if not isinstance(value, Mapping):
+			log.warning(f'Gauge {_gaugeKeyName(self)} ignored shares {value!r}: expected a mapping')
+			return None
+		return dict(value)
+
+	@shares.encode
+	def shares(self, value):
+		return copy.deepcopy(value) if value else None
+
+	def _clearShares(self):
+		shares, self._shares = self._shares, None
+		item, self._sharesItem = self._sharesItem, None
+		self._sharesSpec = None
+		if item is not None:
+			try:
+				item.close()
+				if (scene := item.scene()) is not None:
+					scene.removeItem(item)
+			except Exception:  # noqa: BLE001
+				pass
+		if shares is not None:
+			shares.release()
+		self._restoreShares()
+
+	def _shareItems(self) -> list:
+		return [] if getattr(self, '_sharesItem', None) is None else [self._sharesItem]
+
+	def _suppressShares(self):
+		"""Hide the dial's single-value parts while the ring draws slices instead."""
+		hidden = getattr(self, '_sharesHidden', None)
+		if hidden is None:
+			hidden = self._sharesHidden = {}
+		items = [getattr(self, 'needle', None), getattr(self, '_fillItem', None), getattr(self, '_zonesItem', None),
+			*getattr(self, '_markerItems', []), getattr(self, 'major_ticks_surface', None),
+			getattr(self, 'minor_ticks_surface', None), getattr(self, 'micro_ticks_surface', None)]
+		for label in (getattr(self, '_valueLabel', None), getattr(self, '_unitLabel', None)):
+			if label is not None:
+				box = getattr(label, 'textBox', None)
+				if box is not None:
+					items.append(box)
+		for ticks in (getattr(self, 'majorDivisions', None), getattr(self, 'minorDivisions', None), getattr(self, 'microDivisions', None)):
+			try:
+				items.extend(list(ticks.labels))
+			except Exception:  # noqa: BLE001
+				pass
+		# A reload can leave a second value/unit text box parented to the gauge beside the one
+		# `_valueLabel` names; hide every label child, not just the property's.
+		try:
+			items.extend(child for child in self.childItems()
+				if type(child).__name__ in {'GaugeValueLabel', 'GaugeUnit', 'GaugeValueLabelTextBox', 'GaugeUnitTextBox'})
+		except Exception:  # noqa: BLE001
+			pass
+		for item in items:
+			if item is None:
+				continue
+			try:
+				if id(item) not in hidden:
+					hidden[id(item)] = (item, item.isVisible())
+				item.setVisible(False)
+			except Exception:  # noqa: BLE001
+				pass
+
+	def _restoreShares(self):
+		hidden, self._sharesHidden = getattr(self, '_sharesHidden', None), None
+		if not hidden:
+			return
+		for item, visible in hidden.values():
+			try:
+				item.setVisible(visible)
+			except Exception:  # noqa: BLE001
+				pass
+
+	@StateProperty(key='labels', default=None, allowNone=True, repr=True)
+	def labels(self) -> Optional[str]:
+		"""Text on a shares ring: ``none``, ``auto`` (the dominant percentage in the ring across a room;
+		names on wide slices and a legend in the hollow up close) or ``legend``. Ignored without ``shares``."""
+		return self._labelsMode
+
+	@labels.setter
+	def labels(self, value: Optional[str]):
+		self._labelsMode = value
+		self.refresh()
+
+	@labels.decode
+	def labels(self, value) -> Optional[str]:
+		return decodeShareLabels(value)
+
+	@labels.encode
+	def labels(self, value):
+		return value
 
 	def __init__(self, parent, *args, **kwargs):
 		self.previousParent = None
@@ -545,6 +674,17 @@ class Gauge(GlowMixin, Meter):
 
 		self.refresh()
 
+	def releaseSources(self):
+		"""Stop and release the value sources markers, fill, zones, captions and shares hold."""
+		try:
+			super().releaseSources()
+		except Exception as e:  # noqa: BLE001
+			log.warning(f'Gauge {_gaugeKeyName(self)} could not release its value sources: {e!r}')
+		try:
+			self._clearShares()
+		except Exception as e:  # noqa: BLE001
+			log.warning(f'Gauge {_gaugeKeyName(self)} could not release shares: {e!r}')
+
 	_center_transform: QTransform = QTransform()
 	#: The shift recenter() last applied to the needle, markers, arc, fills and ticks.
 	_recenterTransform: QTransform = QTransform()
@@ -567,7 +707,6 @@ class Gauge(GlowMixin, Meter):
 	# 	addCrosshair(painter, pos=option.rect.center())
 
 	def recenter(self):
-
 		bounds_rect = self._dialRect()
 
 		# Measure at identity. `full_gauge_path` maps every child through its
@@ -580,7 +719,7 @@ class Gauge(GlowMixin, Meter):
 		# second, then jump" behaviour: the first pass centres correctly and
 		# the second undoes it.
 		centred_items = (
-			self.needle, self.arc, *self._zoneItems(), *self._markerItems, *self._fillItems(),
+			self.needle, self.arc, *self._zoneItems(), *self._markerItems, *self._fillItems(), *self._shareItems(),
 			self.major_ticks_surface, self.minor_ticks_surface, self.micro_ticks_surface,
 		)
 		for item in centred_items:
@@ -633,6 +772,8 @@ class Gauge(GlowMixin, Meter):
 			item.setTransform(t, combine=False)
 		for item in self._fillItems():
 			item.setTransform(t, combine=False)
+		for item in self._shareItems():
+			item.setTransform(t, combine=False)
 
 		# TODO: After transformation is set, the labels are not moved
 		# correctly thus the 'refresh' method must be called after.
@@ -667,6 +808,8 @@ class Gauge(GlowMixin, Meter):
 		self.major_ticks_surface.refresh()
 		self.minor_ticks_surface.refresh()
 		self.micro_ticks_surface.refresh()
+		for item in self._shareItems():
+			item.refresh()
 
 		self._update_shape()
 		# Defensive: refresh() runs from _afterSetState, which is inside the
@@ -679,6 +822,8 @@ class Gauge(GlowMixin, Meter):
 				log.warning(f'{self}: {type(label).__name__} has no textBox; skipping its refresh')
 				continue
 			textBox.refresh()
+		if self._shares is not None:
+			self._suppressShares()
 		self.recenter()
 
 	def value_to_angle(self, value: Numeric) -> Angle:

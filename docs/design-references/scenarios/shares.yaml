@@ -1,0 +1,33 @@
+# Made-up grid mix percentages for the shares reference board. Percentages are whole percent numbers
+# (42 is 42 %). `grid.mix.oil` is deliberately left out so one slice is missing (Unknown / 1 not
+# reporting); coal is 2 % so `min-slice: 4%` folds it into Other. Stale needs a live source gone quiet
+# and is not made by a static scenario.
+# Use it with docs/design-references/shares.levity:
+#   render_dashboard.py out.png --levity docs/design-references/shares.levity --scenario shares --size 2880x1800
+name: shares
+description: 'A made-up grid mix: 42 % solar, 28 % wind, 18 % gas, 8 % hydro, 2 % coal, oil missing; total 100 %.'
+keys:
+  grid.mix.solar:
+    value: 42
+    unit: '%'
+    title: Solar
+  grid.mix.wind:
+    value: 28
+    unit: '%'
+    title: Wind
+  grid.mix.gas:
+    value: 18
+    unit: '%'
+    title: Gas
+  grid.mix.hydro:
+    value: 8
+    unit: '%'
+    title: Hydro
+  grid.mix.coal:
+    value: 2
+    unit: '%'
+    title: Coal
+  grid.mix.total:
+    value: 100
+    unit: '%'
+    title: Grid total
