@@ -43,7 +43,7 @@ Item types, at a glance:
 | Time series | `graph`, `mini-graph` | [dashboard.md](../dashboard.md) |
 | Radial wind or time plots, radar of aircraft | `polar` (`plot: rose / trail / clock / radar`) | presets `polar-*` |
 | Clock, moon | `clock`, `moon` | [dashboard.md](../dashboard.md) |
-| A picture from a URL or file | `image` | [image.md](image.md) |
+| A picture from a URL or file, with live pins | `image` | [image.md](image.md) |
 | Two readings against each other, with a target zone | `zone-plot` | [zone-plot.md](zone-plot.md) |
 | Dividers, gaps | `divider`, `spacer` (inside a stack) | [layout.md](layout.md) |
 | A reusable item | `preset: name` with `props:` | [presets.md](presets.md) |
@@ -975,6 +975,9 @@ Tag: `image`  ·  class `Image`
 | `credit` | `False` | Show the plugin's `<key>.credit` text small in the corner (hidden at the up-close `near` density). |
 | `caption` | `None` | Fixed text over the bottom edge of the picture (hidden at the up-close `near` density). |
 | `change-animation` | `None` | How a new picture arrives: cross-fade by default; `none` swaps at once; a style and time such as `fade 600ms` (other styles cross-fade with their duration). |
+| `pins` | `None` | Readings pinned on the picture: a list of `{x, y, label, key, style}` (x and y are 0..1 shares of the picture; `lat`/`lon` with image `bounds`), or `{prefix: room}` to read `room.N.x`, `.y`, `.label`, `.value` slots. Styles are the shared pin kinds: `dot`, `value` (a reading in a bubble) or `alert` (a ringed dot). |
+| `pin-defaults` | `None` | What every pin starts with: `{size: 5%, color: $accent \| {scale: $temperature, of: value}, label: on-near \| always \| off, units: on-near \| always \| off, precision, stale-after: 15m, change-animation: fade, style: value}`. |
+| `bounds` | `None` | Geographic bounds of a drawn map picture: `{west, east, south, north}` or `[west, south, east, north]`; pins with `lat`/`lon` are placed in the picture by them. |
 
 #### `type: zone-plot`
 Tag: `zone-plot`  ·  class `ZonePlot`

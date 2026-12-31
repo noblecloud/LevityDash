@@ -226,6 +226,9 @@ class OverlayPart(QGraphicsItem):
 		rect = QRectF(x - reach, y - reach, reach*2, reach*2)
 		if layer.label and point.label:
 			rect.adjust(0, 0, 160, 0)
+		if layer.kind in ('value', 'alert'):
+			reach = self._base(layer, vp)*10
+			rect.adjust(-reach*0.4, -reach*0.3, reach, reach*0.3)
 		trail = layer.tracks.get(str(point.id)) if point.id is not None else None
 		if trail:
 			for lat, lon, _ in trail:

@@ -21,7 +21,8 @@ on the map and how it ages, so it can be tested with a clock that is only a numb
 A *point* has a place (`lat`, `lon`) and a `time`, and may have an `id`, a `heading` (degrees clockwise from north), a
 `speed` (m/s), a `radius` in metres (how roughly it is placed, drawn as a soft ring) and a `label`. A point **with** an id
 replaces the one before it, so a ship that reports again moves; a point **without** one is an event and stays where it
-fell until it fades. The three shapes of life, all from the same settings:
+fell until it fades. A point may also carry x/y shares of a picture (for `type: image` pins) or a `value`, `text`, `kind`
+and `color` (`kind`: `dot`, `value` in a bubble, `alert` ringed — shared with the picture's `pins:`). The three shapes of life, all from the same settings:
 
 - *lightning*: events, `flash: 2s`, `fade: 20m`: it pops, glows, cools to red and goes.
 - *ships*: ids, `ttl: 10m`, `track: 15m`: each report moves the ship; no report for `ttl` and it dims and goes.
@@ -42,9 +43,14 @@ from typing import Optional, Protocol
 
 __all__ = [
 	'Point', 'Layer', 'Source', 'ReplaySource', 'makeSource', 'parseDuration', 'parseLayer', 'RAMPS', 'SHAPES',
+	'KINDS', 'formatValue', 'separate',
 ]
 
 SHAPES = ('dot', 'ring', 'blob', 'arrow', 'ship', 'spark')
+
+#: What a pin is for, shared by map overlays and picture pins: a dot, a dot with its reading in a bubble, or a
+#: dot inside an alert ring (optionally with its reading too).
+KINDS = ('dot', 'value', 'alert')
 
 #: Colour stops over a point's whole life, newest first. The theme-free ones; anything else is a theme colour or hex.
 RAMPS: dict[str, tuple[str, ...]] = {
@@ -92,6 +98,16 @@ class Point:
 	extra: Optional[dict] = None
 	x: Optional[float] = None         #: a place as a 0..1 share of a picture, for items that pin on an image and not a map
 	y: Optional[float] = None
+	value: Optional[object] = None    #: the reading a `kind: value` or `kind: alert` pin shows (a Measurement or a number)
+	text: Optional[str] = None        #: the reading as written, when the caller has already formatted it
+	key: Optional[str] = None          #: the key a value pin reads, kept for reference (the item holds the source)
+	kind: Optional[str] = None         #: per-point override of `Layer.kind` (`dot`, `value` or `alert`)
+	color: Optional[str] = None        #: per-point colour override (a resolved hex or a theme token/ramp)
+	anchor: Optional[tuple[float, float]] = None  #: true place in pixels before a collision nudge; leader points here
+	prev_text: Optional[str] = None    #: the reading before a change, while `text_phase` runs from 0 to 1
+	text_phase: float = 1.0
+	text_style: str = 'fade'
+	text_direction: int = 1            #: 1 when the new number is higher, -1 when lower
 	#: set by the painter: what was last drawn, so only a change repaints
 	drawn: Optional[tuple] = field(default=None, repr=False, compare=False)
 
@@ -106,6 +122,7 @@ class Layer:
 	"""One overlay: its style, its life rules and the points it holds."""
 	source: str = ''
 	shape: str = 'dot'
+	kind: str = 'dot'
 	color: str = 'accent'
 	size: float = 1.0
 	flash: float = 2.0
@@ -114,6 +131,7 @@ class Layer:
 	ttl: Optional[float] = None
 	track: float = 0.0
 	label: bool = False
+	label_size: float = 1.5    #: label font size as a multiple of the pin's base radius (map default; pictures use 1.05)
 	max: int = 500
 	points: dict = field(default_factory=dict)
 	tracks: dict = field(default_factory=dict)
@@ -193,7 +211,7 @@ def parseLayer(spec) -> Layer:
 	if not isinstance(spec, dict):
 		raise ValueError(f'an overlay is a set of settings (source, shape, ...), not {spec!r}')
 	spec = {str(k).lower().replace('_', '-'): v for k, v in spec.items()}
-	known = {'type', 'source', 'shape', 'color', 'size', 'flash', 'fade', 'floor', 'ttl', 'track', 'label', 'max'}
+	known = {'type', 'source', 'shape', 'kind', 'color', 'size', 'flash', 'fade', 'floor', 'ttl', 'track', 'label', 'max'}
 	if extra := sorted(set(spec) - known):
 		raise ValueError(f'overlay setting {extra[0]!r} is not one of {", ".join(sorted(known - {"type"}))}')
 	if spec.get('type', 'pins') not in ('pins', 'points'):
@@ -201,9 +219,13 @@ def parseLayer(spec) -> Layer:
 	shape = str(spec.get('shape', 'dot')).lower()
 	if shape not in SHAPES:
 		raise ValueError(f'overlay shape {shape!r} is not one of {", ".join(SHAPES)}')
+	kind = str(spec.get('kind', 'dot')).lower()
+	if kind not in KINDS:
+		raise ValueError(f'overlay kind {kind!r} is not one of {", ".join(KINDS)}')
 	layer = Layer(
 		source=str(spec.get('source', '')),
 		shape=shape,
+		kind=kind,
 		color=str(spec.get('color', 'accent')),
 		size=float(spec.get('size', 1.0)),
 		flash=parseDuration(spec.get('flash'), 0.0),
@@ -222,6 +244,102 @@ def parseLayer(spec) -> Layer:
 
 
 # -- geometry ------------------------------------------------------------------------------------------------------
+
+def formatValue(value, precision: Optional[int] = None, units: bool = True) -> Optional[str]:
+	"""A reading as written: a Measurement keeps its unit and precision (unless told otherwise), a plain number is
+	written without trailing zeros. Returns None for no value (never '0')."""
+	if value is None:
+		return None
+	try:
+		from unitcorn import Measurement
+	except Exception:  # noqa: BLE001 - Qt-free tests without unitcorn
+		Measurement = None
+	if isinstance(Measurement, type) and isinstance(value, Measurement):
+		if precision is not None:
+			try:
+				import copy as _copy
+				value = _copy.copy(value)
+				value.precision = int(precision)
+			except Exception:  # noqa: BLE001
+				pass
+		try:
+			text = str(value)
+			if not units:
+				text = getattr(value, 'withoutUnit', text)
+				symbol = getattr(value, 'unit_symbol', '') or ''
+				if symbol and text.endswith(symbol):
+					stripped = text[:-len(symbol)].strip()
+					if stripped:
+						text = stripped
+		except Exception:  # noqa: BLE001
+			text = str(value)
+		return text.strip() or None
+	if isinstance(value, bool):
+		return str(value)
+	try:
+		number = float(value)
+	except (TypeError, ValueError):
+		text = str(value).strip()
+		return text or None
+	if number != number:  # NaN: nothing to draw
+		return None
+	if precision is not None:
+		return f'{number:.{int(precision)}f}'
+	if number == int(number):
+		return str(int(number))
+	return f'{number:g}'
+
+
+def separate(boxes, gap: float = 0.0, passes: int = 8, bounds=None):
+	"""Move later boxes away from earlier overlapping ones, for pins that would sit on top of each other.
+
+	`boxes` is a list of `(left, top, width, height)` preferred places (pixels); `bounds` is an optional
+	`(left, top, right, bottom)` to keep them inside. Returns one `(dx, dy)` offset per box; the anchor (the
+	box's preferred place) stays where it was, so the caller can draw a leader from anchor to nudged place.
+	The push is along the axis with the smaller overlap, away from the earlier box.
+	"""
+	offsets = [[0.0, 0.0] for _ in boxes]
+	for i in range(len(boxes)):
+		if not boxes[i] or boxes[i][2] <= 0 or boxes[i][3] <= 0:
+			continue
+		for _ in range(passes):
+			moved = False
+			for j in range(i):
+				if not boxes[j] or boxes[j][2] <= 0 or boxes[j][3] <= 0:
+					continue
+				ax = boxes[i][0] + offsets[i][0]
+				ay = boxes[i][1] + offsets[i][1]
+				bx = boxes[j][0] + offsets[j][0]
+				by = boxes[j][1] + offsets[j][1]
+				aw, ah = boxes[i][2], boxes[i][3]
+				bw, bh = boxes[j][2], boxes[j][3]
+				overlap_x = min(ax + aw, bx + bw) - max(ax, bx) + gap
+				overlap_y = min(ay + ah, by + bh) - max(ay, by) + gap
+				if overlap_x <= 0 or overlap_y <= 0:
+					continue
+				cxi, cyi = ax + aw/2, ay + ah/2
+				cxj, cyj = bx + bw/2, by + bh/2
+				if overlap_y <= overlap_x:
+					offsets[i][1] += overlap_y if cyi >= cyj else -overlap_y
+				else:
+					offsets[i][0] += overlap_x if cxi >= cxj else -overlap_x
+				moved = True
+			if bounds is not None:
+				left, top, right, bottom = bounds
+				ax = boxes[i][0] + offsets[i][0]
+				ay = boxes[i][1] + offsets[i][1]
+				if ax < left:
+					offsets[i][0] += left - ax
+				if ay < top:
+					offsets[i][1] += top - ay
+				if ax + boxes[i][2] > right:
+					offsets[i][0] -= ax + boxes[i][2] - right
+				if ay + boxes[i][3] > bottom:
+					offsets[i][1] -= ay + boxes[i][3] - bottom
+			if not moved:
+				break
+	return [(dx, dy) for dx, dy in offsets]
+
 
 def bearing(lat1: float, lon1: float, lat2: float, lon2: float) -> float:
 	p1, p2, dl = math.radians(lat1), math.radians(lat2), math.radians(lon2 - lon1)
@@ -359,6 +477,8 @@ class KeySource:
 			lat=raw['lat'], lon=raw['lon'], time=raw['time'], id=f"{raw.get('source', '')}:{raw['id']}" if 'id' in raw else None,
 			heading=raw.get('heading'), speed=raw.get('speed'), altitude=raw.get('altitude'), radius=raw.get('radius'),
 			label=raw.get('label'), weight=raw.get('weight'), extra=raw.get('extra'),
+			value=raw.get('value'), text=raw.get('text'), key=raw.get('key'), kind=raw.get('kind'), color=raw.get('color'),
+			x=raw.get('x'), y=raw.get('y'),
 		)
 
 	def release(self) -> None:

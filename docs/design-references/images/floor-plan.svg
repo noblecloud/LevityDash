@@ -1,0 +1,30 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 420" width="640" height="420">
+  <rect x="0" y="0" width="640" height="420" fill="#f5f1e8"/>
+  <!-- rooms -->
+  <rect x="30" y="30" width="290" height="240" fill="#ece5d6"/>
+  <rect x="320" y="30" width="290" height="240" fill="#e7eadf"/>
+  <rect x="30" y="270" width="370" height="120" fill="#efe9df"/>
+  <rect x="400" y="270" width="210" height="120" fill="#e4e8ec"/>
+  <!-- furniture, made up -->
+  <rect x="60" y="70" width="120" height="42" rx="8" fill="#c9b99f"/>
+  <rect x="60" y="120" width="44" height="70" rx="8" fill="#c9b99f"/>
+  <rect x="188" y="76" width="70" height="28" rx="4" fill="#b7a68b"/>
+  <circle cx="150" cy="190" r="30" fill="#d8c9b0"/>
+  <rect x="360" y="80" width="150" height="52" rx="4" fill="#b9c2b0"/>
+  <rect x="392" y="156" width="34" height="26" rx="3" fill="#9ea994"/>
+  <rect x="478" y="156" width="34" height="26" rx="3" fill="#9ea994"/>
+  <rect x="80" y="300" width="90" height="22" rx="4" fill="#c6b8a0"/>
+  <rect x="250" y="312" width="58" height="40" rx="6" fill="#bfb095"/>
+  <rect x="440" y="300" width="140" height="56" rx="6" fill="#aab4bd"/>
+  <circle cx="462" cy="328" r="10" fill="#8b98a3"/>
+  <circle cx="558" cy="328" r="10" fill="#8b98a3"/>
+  <!-- walls -->
+  <rect x="30" y="30" width="580" height="360" fill="none" stroke="#3d3a34" stroke-width="8"/>
+  <path d="M320 30 V180 M320 230 V270" stroke="#3d3a34" stroke-width="6" fill="none"/>
+  <path d="M30 270 H110 M170 270 H400 M470 270 H560" stroke="#3d3a34" stroke-width="6" fill="none"/>
+  <path d="M400 270 V300 M400 352 V390" stroke="#3d3a34" stroke-width="6" fill="none"/>
+  <path d="M610 270 V310 M610 360 V390" stroke="#3d3a34" stroke-width="6" fill="none"/>
+  <!-- door swings -->
+  <path d="M320 180 A50 50 0 0 1 370 230" stroke="#777066" stroke-width="2" fill="none"/>
+  <path d="M170 270 A60 60 0 0 1 110 210" stroke="#777066" stroke-width="2" fill="none"/>
+</svg>

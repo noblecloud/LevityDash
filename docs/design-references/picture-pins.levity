@@ -1,0 +1,37 @@
+# Picture with live pins: the same made-up floor plan at both sizes. Left, across the room: the plan is mono
+# and dimmed, the pins are big value bubbles coloured by the scale, no labels. Right, up close: the plan at
+# full strength, with room labels and units. Four fixed pins and one from the `room.N.*` slots; Plant has no
+# reading, so its dot is hollow. The scenario is `floor-plan`:
+#   poetry run python src/LevityDash/devtools/render_dashboard.py out.png --levity docs/design-references/picture-pins.levity --scenario floor-plan
+items:
+- type: group
+  name: board
+  items:
+  - type: image
+    name: plan-room
+    source: images/floor-plan.svg
+    geometry: {x: 2%, y: 6%, width: 46%, height: 88%}
+    fit: contain
+    tint: mono
+    opacity: 0.55
+    radius: 4%
+    pins:
+      - {x: 0.22, y: 0.35, label: Lounge, key: flat.temperature#lounge, style: value}
+      - {x: 0.71, y: 0.52, label: Study, key: flat.temperature#study, style: value}
+      - {x: 0.40, y: 0.80, label: Hall, key: flat.humidity#hall, style: alert, color: {scale: $humidity, of: value}}
+      - {x: 0.84, y: 0.20, label: Plant, key: flat.moisture#plant, style: value}
+      - {prefix: room, slots: 4}
+    pin-defaults: {size: 6.5%, color: {scale: $temperature, of: value}, label: off, units: off, precision: 1, style: value}
+  - type: image
+    name: plan-close
+    source: images/floor-plan.svg
+    geometry: {x: 52%, y: 6%, width: 46%, height: 88%}
+    fit: contain
+    radius: 4%
+    pins:
+      - {x: 0.22, y: 0.35, label: Lounge, key: flat.temperature#lounge, style: value}
+      - {x: 0.71, y: 0.52, label: Study, key: flat.temperature#study, style: value}
+      - {x: 0.40, y: 0.80, label: Hall, key: flat.humidity#hall, style: alert, color: {scale: $humidity, of: value}}
+      - {x: 0.84, y: 0.20, label: Plant, key: flat.moisture#plant, style: value}
+      - {prefix: room, slots: 4}
+    pin-defaults: {size: 4%, color: {scale: $temperature, of: value}, label: always, units: always, precision: 1, style: value}

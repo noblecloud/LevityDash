@@ -114,7 +114,8 @@ A map that covers the whole window hides the ground, so the cloud sky (`[Sky] cl
 |---|---|---|
 | `source` | none | `replay:lightning`, `replay:ships` or `replay:sightings` (made-up points to design with); a plugin's points key such as `aircraft.points` or `lightning.strikes` (or `Source:key`); or `rings:environment.lightning` (see below). A key nobody publishes draws nothing. |
 | `shape` | `dot` | `dot`, `spark` (small bright core in a soft glow, glows add up), `ring` (grows as it ages; with a radius, a circle of that true size), `blob` (soft glow), `arrow` or `ship` (turned to the heading). |
-| `color` | `accent` | A ramp name, a theme colour or `#rrggbb`. A ramp runs over the point's whole life, newest first. |
+| `kind` | `dot` | What the pin is for: `dot`, `value` (a reading in a bubble beside the dot; a point with no value is a hollow dot, never a zero) or `alert` (a ringed dot). Shared with `image` `pins:` — the same renderer draws both. |
+| `color` | `accent` | A ramp name, a theme colour or `#rrggbb`. A ramp runs over the point's whole life, newest first. A pin's point may carry its own `color`, `value`, `text` and `kind` fields. |
 | `size` | `1` | A multiplier on the usual size, about 1.2% of the map's shorter side. |
 | `flash` | `0` | How long a new point pops. |
 | `fade` | `20m` | A point dims, then goes, this long after its time. |
