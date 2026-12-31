@@ -992,11 +992,12 @@ class WeatherMap(Panel, tag='map'):
 		"""Make, change or remove the child that draws the points. A map with no overlays has no child and costs nothing extra."""
 		if not self._overlayLayers:
 			if self._overlayPart is not None:
-				self._overlayPart.release()
-				self._overlayPart.setParentItem(None)
-				if self._overlayPart.scene() is not None:
-					self._overlayPart.scene().removeItem(self._overlayPart)
-				self._overlayPart = None
+				part, self._overlayPart = self._overlayPart, None
+				part.release()
+				# Route through itemLifetime: a settings change can drop the overlay while a
+				# paint pass still holds its wrapper (see itemLifetime).
+				from LevityDash.lib.ui.frontends.PySide import itemLifetime
+				itemLifetime.dispose(part)
 			return
 		if self._overlayPart is None:
 			self._overlayPart = OverlayPart(self)

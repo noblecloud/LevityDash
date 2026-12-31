@@ -169,3 +169,135 @@ def test_a_paint_after_detach_view_is_harmless(dashboard):
 		view.viewport().setUpdatesEnabled(True)
 		view.setScene(scene)
 		pump(app, 0.2)
+
+
+class _FakeRadar:
+	"""Just enough of Polar for a RadarPopover to frame."""
+
+	def _look(self):
+		return None
+
+	def radarFacing(self):
+		return 0.0
+
+	def drawRadarInto(self, *args):
+		pass
+
+
+def test_radar_layers_dropped_in_a_paint_stay_alive_until_the_turn(dashboard):
+	"""The sweep/over layers of the aircraft radar are Python-owned items with paint overrides.
+
+	`Polar.release()` (a display rebuilt or deleted from paint-driven work) drops them through
+	`dropRadarParts`. Removing and dropping them inside a paint pass used to free their wrappers
+	while the pass still held raw pointers — the same UAF as Panel.delete before #411.
+	"""
+	from LevityDash.lib.ui.frontends.PySide.Modules.Displays.polar.item import RadarPart, dropRadarParts
+
+	scene = dashboard.scene
+	host = _Marker(QRectF(0, 0, 80, 80))
+	scene.addItem(host)
+	held = {'parts': [RadarPart(host, _FakeRadar(), part, lambda: QRectF(0, 0, 80, 80)) for part in ('sweep', 'over')]}
+	refs = [weakref.ref(part) for part in held['parts']]
+	observed = []
+
+	class _Dropper(_Marker):
+		def paint(self, painter, option, widget=None):
+			parts = held['parts']
+			dropRadarParts(parts)
+			assert all(part.scene() is None for part in parts), 'a dropped layer must not be paintable now'
+			parts.clear()
+			held.pop('parts')
+			observed.append(all(ref() is not None for ref in refs))
+			super().paint(painter, option, widget)
+
+	probe = _Dropper(QRectF(0, 0, 80, 80))
+	scene.addItem(probe)
+	try:
+		_render(scene, QRectF(0, 0, 200, 200))
+	finally:
+		scene.removeItem(probe)
+
+	assert observed, 'the probe never painted, so the hazard was not exercised'
+	assert all(observed), 'dropping radar layers inside paint freed a wrapper Qt was still walking'
+
+	pump(dashboard.app, 0.1)
+	assert all(ref() is None for ref in refs), 'the next event-loop turn is when disposed layers are freed'
+
+
+def test_closing_the_radar_popover_in_a_paint_keeps_it_alive_until_the_turn(dashboard):
+	"""A panel deleted mid-paint closes its RadarPopover from `itemChange`; the close must defer the drop."""
+	from LevityDash.lib.ui.frontends.PySide.Modules.Displays.polar.popover import RadarPopover
+
+	scene = dashboard.scene
+	source = _Marker(QRectF(0, 0, 120, 120))
+	scene.addItem(source)
+	popover = RadarPopover(source)
+	source._overlay = popover
+	scene.addItem(popover)
+	popover.setVisible(False)
+	held = {'popover': popover}
+	reference = weakref.ref(popover)
+	del popover  # only `source._overlay` and the probe's dict hold it now
+	observed = []
+
+	class _Closer(_Marker):
+		def paint(self, painter, option, widget=None):
+			held['popover'].close()
+			held.pop('popover')
+			observed.append(reference() is not None)
+			super().paint(painter, option, widget)
+
+	probe = _Closer(QRectF(0, 0, 80, 80))
+	scene.addItem(probe)
+	try:
+		_render(scene, QRectF(0, 0, 200, 200))
+	finally:
+		scene.removeItem(probe)
+
+	assert observed, 'the probe never painted, so the hazard was not exercised'
+	assert all(observed), 'closing the popover inside paint freed its wrapper under Qt'
+	assert source._overlay is None
+
+	pump(dashboard.app, 0.1)
+	assert reference() is None, 'the popover is freed on the next event-loop turn'
+
+
+def test_overlay_tiles_replaced_in_a_paint_stay_alive_until_the_turn(dashboard):
+	"""The map's aircraft overlay rebuilds its `_Tile` squares on a resize; the old ones must outlive the paint pass."""
+	from LevityDash.lib.ui.frontends.PySide.Modules.Displays.weathermap.overlayitem import OverlayPart
+
+	scene = dashboard.scene
+	host = _Marker(QRectF(0, 0, 100, 100))
+	host._viewport = lambda: None  # the overlay asks its host for one while painting
+	scene.addItem(host)
+	part = OverlayPart(host)
+	part.layers = [object()]  # any truthy layer makes `_retile` want squares
+	part._retile()
+	old = list(part._tiles)
+	assert old, 'the overlay made no tiles to replace'
+	refs = [weakref.ref(tile) for tile in old]
+	del old  # `part._tiles` is the only reference now; replacing it drops them
+	observed = []
+
+	class _Retiler(_Marker):
+		def paint(self, painter, option, widget=None):
+			part._rect = QRectF(0, 0, 80, 80)  # a resize landed mid-paint
+			part._retile()
+			observed.append(all(ref() is not None for ref in refs))
+			super().paint(painter, option, widget)
+
+	probe = _Retiler(QRectF(0, 0, 80, 80))
+	scene.addItem(probe)
+	try:
+		_render(scene, QRectF(0, 0, 200, 200))
+	finally:
+		scene.removeItem(probe)
+		part.release()
+		itemLifetime.dispose(part)
+		itemLifetime.dispose(host)
+
+	assert observed, 'the probe never painted, so the hazard was not exercised'
+	assert all(observed), 'replacing overlay tiles inside paint freed a wrapper Qt was still walking'
+
+	pump(dashboard.app, 0.1)
+	assert all(ref() is None for ref in refs), 'replaced tiles are freed on the next event-loop turn'
