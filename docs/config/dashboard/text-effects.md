@@ -98,7 +98,7 @@ A look draws the letters as something else. It is one still picture made from th
 | `wind` | Blown into streaks. |
 | `wool` | Knitted from chunky wool. |
 | `mercury` | Poured in liquid mercury. |
-| `wood` | Sticks and branches: barked twigs bundled along each stroke, with knots, cut ends and a few side twigs. |
+| `wood` | Built from branches: a round log for every stroke, with furrowed bark (or birch, or peeled wood), sawn ends with year rings, knots and side twigs. |
 | `fireflies` | Glowing fireflies that hover round the letters and blink (an overlay: it draws over the letters and any other effect, never replaces them). `fairy` adds fluttering wings and a sparkle trail. |
 
 ```yaml
@@ -109,7 +109,7 @@ A look draws the letters as something else. It is one still picture made from th
 
 `text-effect: cloud` takes every default. Besides `style` and `light` (as for the other styles), a look takes only its own settings, which are listed below (`SETTINGS` in `src/LevityDash/lib/ui/textlooks/<name>.py`); `depth`, `color`, `strength` and the rest of the keys above do not apply unless a look lists one of the same name. A look whose module sets `ORBIT` (`cloud`) also takes the colon's `orbit`, `orbit-top`, `orbit-bottom` and `orbit-radius` keys; one that sets `ICON` (`cloud`) takes `icon` too. Settings are fixed values and cannot be bound to data. A `shadow` stacked with a look (`[shadow, cloud]`) is the shadow of the plain letters.
 
-Pictures are made off the screen's thread: the plain letters show until the first one is ready, and after a value changes the old picture stays up until the new one is. A look does not change the size the text is fitted at, so it may spill a little past its box.
+Pictures are made off the screen's thread: the plain letters show until the first one is ready, and after a value changes the old picture stays up until the new one is. A look that replaces the letters does not play a `change-animation` (it would roll plain letters with the look gone); an overlay look such as `fireflies` still lets the letters animate under it. A look does not change the size the text is fitted at, so it may spill a little past its box.
 
 ### Settings of each look
 
@@ -220,19 +220,20 @@ Made for a barometer. The metal mirrors a bright ceiling, a dark horizon and a f
 
 | Setting | Default | Range | |
 |---|---|---|---|
-| `build` | `solid` | `solid`, `twigs` | `solid`: barked sticks packed over each stroke; `twigs`: thinner, looser sticks with dark gaps between them |
-| `bundle` | 3 | 1 to 6 | Sticks laid along each stroke |
-| `thick` | 0.8 | 0.3 to 1 | Stick width as a share of the stroke |
-| `bend` | 0.25 | 0 to 1 | How far each stick bows off the ridge |
-| `bark` | 0.7 | 0 to 1.5 | Strength of the bark grain and furrows |
-| `knots` | 0.5 | 0 to 1 | How many knots sit in the sticks |
-| `twigs` | 0.4 | 0 to 1 | How many short side twigs branch off the outer edge |
-| `buds` | 0.0 | 0 to 1 | Small green buds on the twig tips |
-| `tint` | 0.25 | 0 to 1 | How much the label's colour shows through the wood |
-| `warm` | 0.5 | 0 to 1 | From grey driftwood (0) to warm brown (1) |
-| `cut` | 0.6 | 0 to 1 | How visible the pale cut ends are |
+| `build` | `logs` | `logs`, `twigs` | `logs`: one round branch for each stroke; `twigs`: a bundle of thin sticks for each stroke |
+| `kind` | `oak` | `oak`, `birch`, `bare` | Furrowed brown bark, white bark with dark dashes, or peeled wood with its grain |
+| `bundle` | 4 | 2 to 6 | Sticks laid along each stroke, for `build: twigs` |
+| `thick` | 1.0 | 0.5 to 1.2 | How thick the wood is, a share of the stroke |
+| `bend` | 0.3 | 0 to 1 | How crooked it grew |
+| `bark` | 0.7 | 0 to 1.5 | How deep the bark is |
+| `knots` | 0.5 | 0 to 1 | How many knots and pruned stubs there are |
+| `twigs` | 0.4 | 0 to 1 | How many short side twigs grow out of it |
+| `buds` | 0.0 | 0 to 1 | Small green leaves on the twigs |
+| `tint` | 0.0 | 0 to 1 | How much the label's colour shows through the wood |
+| `warm` | 0.6 | 0 to 1 | From grey, weathered wood (0) to warm brown (1) |
+| `cut` | 0.6 | 0 to 1 | How far the sawn ends face you |
 
-Each stroke's middle line is followed as a branch, and `bundle` sticks lie along it: tapered capsules shifted sideways inside the stroke, bowed a little, staggered at the ends and drawn back to front like a pile. The bark is grain stretched along each stick (about 8:1), two octaves, with thin darker furrows; knots bend the grain round them and darken a pair of rings. Free ends are pale cut discs with growth rings, and short twigs branch off the outer edge near the rim. `build: solid` packs the sticks into one dense, lit surface; `build: twigs` lays thinner, looser sticks with the dark under-bark showing between them. The wood is brown whatever the label's colour, pulled `tint` of the way toward it. A whole number (`precision: 0`) on a hero value, or a label that changes slowly, keeps it from being remade for every tick. On shapes it suits thin outlines — bars, arcs and icons; a wide filled card has no stroke to follow, so use it on text, icons and thin bars.
+The middle line of every stroke is a branch. It is split where it turns a corner, so a 7 is two logs with one lying over the other. A ring is one branch bent round until its end lies on its start, and a dot is a slice of a log. On a dark card `kind: birch` is the easiest to read, also when small. On shapes it suits thin outlines (bars, arcs and icons). A wide filled card has no stroke to follow.
 
 ![The six looks](../../design-references/text-looks.png)
 
@@ -427,7 +428,7 @@ poetry run python src/LevityDash/devtools/text_playground.py --list       # ever
 
 ## Notes
 
-- A label can have a `text-effect` and a `change-animation` at the same time.
+- A label can have a `text-effect` and a `change-animation` at the same time. A look that replaces the letters keeps its picture up instead of animating the change: the animation would have to hide the look and roll plain letters.
 - `light: sun` effects need a `[Location]` in the config. Without one the light falls back to the top left.
 
 ## Lava and ice
@@ -440,7 +441,7 @@ To play the hand-over live, `python src/LevityDash/devtools/thermal_playground.p
 
 It needs the optional `wgpu` package (`poetry run pip install "wgpu==0.25.0"`). Without it the label simply keeps its own look. The pictures are drawn on a worker thread, 12 a second for lava and 20 while a drop falls (`LEVITY_LAVA_FPS=8,16` changes both, `LEVITY_LAVA_ICE=0` turns the effect off). Ice is still: it is drawn again only when the sky behind it changes. A new number takes a second or two to prepare the first time, and the old one stays up until then. Only whole degrees are drawn this way, and only digits at least 34 px tall.
 
-The `cloud`, `wood`, `snow`, `moss`, `wool`, `wind`, `water`, `neon` and `mercury` text looks are drawn on the GPU with the same optional `wgpu` package (`poetry run pip install "wgpu==0.25.0"`). They make the same picture faster; without `wgpu`, or with no usable graphics adapter, the CPU draws them as before and the look itself does not change. The CPU still prepares each look's shape and seeded geometry (outlines, height fields, shoots, stitches, the thread lines); the per-pixel lighting, shadows, diffusion blurs and colour run in WGSL on the same float textures, and the result matches the CPU look. `dirt` is drawn on the CPU. The remaining looks follow on the same GPU code.
+The `cloud`, `snow`, `moss`, `wool`, `wind`, `water`, `neon` and `mercury` text looks are drawn on the GPU with the same optional `wgpu` package (`poetry run pip install "wgpu==0.25.0"`). They make the same picture faster; without `wgpu`, or with no usable graphics adapter, the CPU draws them as before and the look itself does not change. The CPU still prepares each look's shape and seeded geometry (outlines, height fields, shoots, stitches, the thread lines); the per-pixel lighting, shadows, diffusion blurs and colour run in WGSL on the same float textures, and the result matches the CPU look. `dirt` and `wood` are drawn on the CPU. The remaining looks follow on the same GPU code.
 
 ## On shapes: `effect`
 

@@ -245,18 +245,20 @@ def test_a_change_animation_with_a_look(looks, how):
 
 
 @pytest.mark.parametrize('new', ['82', '72'])
-def test_a_roll_ends_with_a_picture_of_the_whole_number(looks, monkeypatch, new):
-	"""A roll takes the digits it moves out of the outline. The picture was asked for in that moment: none came when
-	every digit changed (a cloud cover from 100 to 47 stayed plain), and one of the digits that stayed otherwise."""
+def test_a_roll_keeps_the_look_and_ends_with_a_picture_of_the_whole_number(looks, monkeypatch, new):
+	"""A look is a picture, not letters to roll: a value change keeps the old picture up (no plain letters, no roll)
+	and swaps in a picture of the whole new number once it lands."""
 	from LevityDash.lib.ui.frontends.PySide import valuechange
 	monkeypatch.setattr(valuechange, 'enabled', lambda: True)
 	text = labelIn(looks, '71', **{'text-effect': 'cloud', 'change-animation': 'roll 200ms'})
 	land(looks)
-	text.value = new   # starts the roll; another updateTransform would end it
-	assert text._changeAnimator.running
-	land(looks)
-	assert not text._changeAnimator.running and text._lookInk
 	layer = text._effectLayers[0]
+	before = layer._lookItem.pixmap().cacheKey()
+	text.value = new   # starts the change: a look must not roll to plain letters or drop its picture
+	assert not (text._changeAnimator and text._changeAnimator.running)
+	assert text._lookInk and layer._lookItem.pixmap().cacheKey() == before
+	land(looks)
+	assert text._lookInk and layer._lookItem.scene() is not None
 	shown = layer._lookItem.mapRectToParent(layer._lookItem.boundingRect())
 	assert shown.contains(text.path().boundingRect())
 
@@ -545,6 +547,44 @@ def test_moss_spreads_over_the_dirt_and_never_moves():
 	assert green[:4] == sorted(green[:4]) and abs(green[4] - green[3]) < 0.002   # covered by then, only the last tips still grow
 	step = np.abs(drawn[1.0] - drawn[0.98])[inside].mean()
 	assert step < 0.25 * np.abs(drawn[1.0] - drawn[0.0])[inside].mean()
+
+
+def _woodInk(shape, draw):
+	mask = np.zeros(shape, np.float32)
+	draw(mask)
+	return mask
+
+
+def test_wood_lays_one_log_per_stroke():
+	"""A 7 is two logs that keep their corner, a ring is one branch, a dot is a slice; each kind and build draws them, also small."""
+	from LevityDash.lib.ui.textlooks import wood
+	yy, xx = np.mgrid[:150, :150]
+
+	def seven(mask):
+		mask[30:50, 30:110] = 1
+		mask[(yy >= 30) & (yy < 125) & (np.abs(xx - (100 - (yy - 30) * 0.45)) < 11)] = 1
+
+	def ring(mask):
+		mask[np.abs(np.hypot(yy - 75, xx - 75) - 32) < 10] = 1
+
+	def dot(mask):
+		mask[np.hypot(yy - 75, xx - 75) < 12] = 1
+
+	for draw, logs, dots in ((seven, 2, 0), (ring, 1, 0), (dot, 0, 1)):
+		canvas = textlooks.Canvas(_woodInk((150, 150), draw), 100.0)
+		strokes, slices = wood._strokes(canvas, (-canvas.distance * 100).astype(np.float32), canvas.stroke * 100, 1)
+		assert (len(strokes), len(slices)) == (logs, dots), draw.__name__
+		for settings in ({}, {'kind': 'birch'}, {'kind': 'bare'}, {'build': 'twigs', 'buds': 1.0}):
+			picture = wood.render(canvas, **settings)
+			assert np.isfinite(picture).all() and (picture[..., :3] <= picture[..., 3:] + 1e-4).all()
+			covered = picture[..., 3] > 0.6
+			assert covered[canvas.mask > 0.5].mean() > 0.8, (draw.__name__, settings)      # it still is the letter
+			assert covered[canvas.distance > 0.16].mean() < 0.01
+		if draw is ring:
+			assert not (wood.render(canvas, twigs=0)[65:85, 65:85, 3] > 0.6).any()
+	oak, birch = (wood.render(canvas, kind=kind)[canvas.mask > 0.5][:, :3].mean() for kind in ('oak', 'birch'))
+	assert birch > oak
+	assert np.isfinite(wood.render(textlooks.Canvas(np.zeros((40, 40), np.float32), 30.0))).all()
 
 
 # -- on the GPU (the worker picks a look's `render_gpu` when there is an adapter) --
