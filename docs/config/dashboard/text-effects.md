@@ -414,6 +414,17 @@ It draws a real label on a gradient ground (the dusky `milk-clock` ground by def
 
 *Copy code* puts the `text-effect:` (and `font-axes`, `change-animation`) YAML on the clipboard with only what differs from the defaults; *Save as…* writes a one-label `.levity`; *Save PNG (2x)* writes the preview at twice its size in full colour. It runs on its own stage and reads no user config.
 
+### Every style and look: the text playground
+
+```sh
+poetry run python src/LevityDash/devtools/text_playground.py
+poetry run python src/LevityDash/devtools/text_playground.py --shot out.png [--effect cloud] [--text 72°] [--light golden] [--ground card]
+poetry run python src/LevityDash/devtools/text_playground.py --selftest   # cycles every effect offscreen
+poetry run python src/LevityDash/devtools/text_playground.py --list       # every effect and look setting
+```
+
+`text_playground.py` puts every effect on one real label: each style, every look, the `firefly`/`fairy` aliases and a few stacked cases (`moss + fairy`, `cloud + fireflies`, `shadow + fireflies`, `goo + bevel + shadow`). It edits the text, font and axes (`wght`, `ROND`, text height), ink, one of four lights (day, golden, overcast, night) and a ground (day, golden, overcast, night, black, card, board, grid). A look's parameter controls are built from its module's `SETTINGS` (defaults and ranges); the vector styles show the common keys and the goo's own. The animation controls drive the board's real timers — the fireflies field, the goo's wobble/hover and the colon's orbit (the other looks are still pictures on the board, and the window says so): Play/Pause, a time scrubber, fps and a still toggle. It reads out the render time and whether the picture was drawn on the GPU (`render_gpu`) or the CPU, puts the paste-able `text` / `font-axes` / `color` / `text-effect` YAML on the clipboard, and resets. `--shot`, `--selftest` and `--list` never show a window or take the front.
+
 ## Notes
 
 - A label can have a `text-effect` and a `change-animation` at the same time.
