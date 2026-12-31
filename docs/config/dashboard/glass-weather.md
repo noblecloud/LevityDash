@@ -129,11 +129,6 @@ first, and beads catch a glint.
   The replay line reports how many rows were replayed and what they left on the glass:
   `dew replay: 144 rows over 24 h -> water=0.71 ice=0.22 frozenFromDew=False stage=frost`.
 
-- **Playground** (`src/LevityDash/devtools/glass_quick/dew_playground.html`, open in a browser): scenario buttons for every
-  case above, sliders for air, dew point, cloud layers, wind and a measured surface, and a time-of-night slider (18:00 to
-  noon next day; **Play the night** runs it in 45 seconds). **Copy settings** writes a `DEFAULTS` block that can be pasted
-  over the one at the top of the page to make the current weather the defaults. Its JS model is a hand port of
-  `dewfrost.py`; the card is a canvas sketch.
 - **Real shaders**: `src/LevityDash/devtools/glass_quick_dew.py` runs the Qt Quick board's own `frost.qml` and shaders on
   the same model for stills and clips:
 
