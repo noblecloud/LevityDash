@@ -1,0 +1,79 @@
+# Heatmap: 365, 180 and 30 made-up garden days at close and room sizes, an hour-by-day grid, and a
+# key with no history (collecting). Scenario `heatmap`; the frozen time is 2026-10-07 15:40 local,
+# the last day of its history. `garden.watered` has a 14-day gap in the 30-day window and missing
+# days in the others; its live value (1) matches today's cell.
+#
+#   render_dashboard.py out.png --levity docs/design-references/heatmap.levity --scenario heatmap \
+#       --size 1440x900 --scale 2 --freeze-time 2026-10-07T15:40:00
+theme: dusk
+items:
+  - type: heatmap
+    name: heat-365-close
+    geometry: {x: 4%, y: 3%, width: 92%, height: 15%}
+    key: garden.watered
+    days: 365
+    value: max
+    scale: $series-3
+    detail: close
+
+  - type: heatmap
+    name: heat-365-room
+    geometry: {x: 4%, y: 19%, width: 92%, height: 14%}
+    key: garden.watered
+    days: 365
+    value: max
+    scale: $series-3
+    detail: room
+
+  - type: heatmap
+    name: heat-180-close
+    geometry: {x: 4%, y: 35%, width: 58%, height: 24%}
+    key: garden.watered
+    days: 180
+    value: max
+    scale: $series-3
+    detail: close
+
+  - type: heatmap
+    name: heat-180-room
+    geometry: {x: 64%, y: 35%, width: 32%, height: 24%}
+    key: garden.watered
+    days: 180
+    value: max
+    scale: $series-3
+    detail: room
+
+  - type: heatmap
+    name: heat-30-close
+    geometry: {x: 4%, y: 61%, width: 28%, height: 19%}
+    key: garden.watered
+    days: 30
+    value: max
+    scale: $series-3
+    detail: close
+
+  - type: heatmap
+    name: heat-30-room
+    geometry: {x: 34%, y: 61%, width: 23%, height: 19%}
+    key: garden.watered
+    days: 30
+    value: max
+    scale: $series-3
+    detail: room
+
+  - type: heatmap
+    name: heat-hours
+    geometry: {x: 60%, y: 61%, width: 36%, height: 20%}
+    key: garden.visitors
+    days: 56
+    layout: hour-by-day
+    value: max
+    scale: $series-5
+    detail: close
+
+  - type: heatmap
+    name: heat-collecting
+    geometry: {x: 4%, y: 82%, width: 28%, height: 15%}
+    key: garden.compost
+    days: 30
+    detail: close

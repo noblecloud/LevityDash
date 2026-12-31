@@ -163,6 +163,7 @@ A figure's items are the data keys written as mapping keys. Worked examples: `do
 - `polar`: `plot: rose | trail | clock | carousel`, `direction`, `speed`, `key`, `window`, `sectors`, `rings`, `compass`, `span`, `top`, `view`, `gradient`, `accent`, `smooth`, `stamps`, `legend`, `marks`, `style` (`plain` or `vivid`), `facing`. Every label is sized from the plot's radius, so the card reads the same at any size. Examples: `presets/polar-*.levity` (rose, trail, clock, spread, carousel), `polar-dashboard.levity`.
 - `image`: `source` (a key holding a URL or path, or a literal URL/path), `fit` (`cover | contain | fill`), `focus`, `align`, `radius`, `refresh`, `stale-after`, `tint` (`none | mono | duotone`), `credit`, `caption`, `change-animation`: [image.md](image.md). Example `docs/design-references/image-fits.levity` with scenario `image-demo`.
 - `zone-plot`: `x` and `y` (each `key`, `range`, `zone` as `[low, high]`, `comfort` or expressions, `title`, `decimals`), `trail` (`hours`, `fade`), `shape` (`rect | ellipse` or a list of `[x, y]` points), `heading`, `detail` (`auto | room | close`), `stale-after`, `change-animation`: [zone-plot.md](zone-plot.md). Publishes the ETA as `zone-plot.eta` (or `<name>.eta`) in minutes. Example `docs/design-references/zone-plot.levity` with scenario `zone-walk`.
+- `heatmap`: `key`, `days`, `value` (`sum | avg | max | min | count | last`), `scale` (colour token ramp, theme scale, `comfort` or stops), `layout` (`calendar | hour-by-day`), `week-start` (`monday | sunday`), `months`, `today` (`outline | none`), `empty` (`hollow | blank`), `detail` (`auto | room | close`), `stale-after`: [heatmap.md](heatmap.md). Example `docs/design-references/heatmap.levity` with scenario `heatmap`.
 
 ## 10. Looking at the result
 
@@ -1032,6 +1033,23 @@ Tag: `ambient`  ·  class `Ambient`
 | `detail` | `'auto'` | `auto` (default) follows the dashboard's `density`; `room` and `close` force a size. |
 | `fps` | `None` | Frames a second, overriding the style's own declared frame rate (default 10, at most 30); `null` uses the style's. |
 | `stale-after` | `'15m'` | How long without a fresh reading before the style starts fading to its resting state, default `15m`; `null` or `0` never stales. |
+
+#### `type: heatmap`
+Tag: `heatmap`  ·  class `Heatmap`
+
+| Key | Default | What it does |
+|---|---|---|
+| `key` | `None` | The key whose history is drawn: each cell is one day (calendar) or one weekday and hour (hour-by-day). |
+| `days` | `180` | How many days back the grid draws, ending today; a key with less history draws only the days it has. |
+| `value` | `'max'` | The aggregate per cell: `sum`, `avg`, `min`, `max`, `count` or `last`. |
+| `scale` | `'$series-1'` | The colour scale: a colour token (`$series-1`, a sequential ramp in one hue over the data), a theme scale (`$load`), `comfort` (the temperature scale following `[Comfort]`), or stops `{0: ..., 100: ...}`. |
+| `layout` | `'calendar'` | `calendar` (weeks across, weekdays down, one square per day) or `hour-by-day` (weekdays down, hours 0 to 23 across). |
+| `week-start` | `'monday'` | The first weekday row: `monday` (default) or `sunday`. |
+| `months` | `True` | Show month labels above the calendar grid, up close only. |
+| `today` | `'outline'` | `outline` (default) rings today's square; `none` draws it bare. |
+| `empty` | `'hollow'` | How a day with no data is drawn: `hollow` (the default outline) or `blank` (nothing). |
+| `detail` | `'auto'` | `auto` (default) follows the dashboard's `density`; `room` draws the grid and one streak figure; `close` adds month labels, weekday letters, the legend, today's value and both streaks. |
+| `stale-after` | `'15m'` | How long without a fresh live reading before today's square dims, default `15m`; `null` or `0` never stales. |
 
 <!-- /GENERATED:other -->
 

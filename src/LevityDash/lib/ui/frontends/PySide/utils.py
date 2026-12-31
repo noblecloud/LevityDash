@@ -656,6 +656,8 @@ def _loadItemGroup(parent: 'Panel', _type: str, group: list[dict], existing: lis
 					from LevityDash.lib.ui.frontends.PySide.Modules.Displays.timeline.item import Timeline as Panel
 				case 'ambient':
 					from LevityDash.lib.ui.frontends.PySide.Modules.Displays.ambient.item import Ambient as Panel
+				case 'heatmap':
+					from LevityDash.lib.ui.frontends.PySide.Modules.Displays.heatmap.item import Heatmap as Panel
 				case name if name in _instrumentTypes():
 					from LevityDash.lib.ui.frontends.PySide.Modules.Displays.instruments import itemClass
 					Panel = itemClass(name)
