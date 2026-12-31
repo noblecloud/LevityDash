@@ -652,6 +652,9 @@ def _parse(text: Any, quiet: bool = False) -> Optional[Expression]:
 	if expression.usesValue:
 		report(f'value source {text!r} uses `value`, which only means something in a display property; it will show no value')
 		return None
+	if expression.usesAge:
+		report(f'value source {text!r} uses `age`, which only means something in a display property; it will show no value')
+		return None
 	return expression
 
 

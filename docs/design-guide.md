@@ -105,6 +105,7 @@ Everything on screen is an **item** (`type:`), nested under `items:`. A **contai
 | A line, area, bars or a band over time, forecast and history | `graph` (many plots and axes), `mini-graph` (a sparkline) | `graph-styles.levity`, `mini-graphs.levity`, `forecast.levity` |
 | Pins on a line, thickness following a second key | `pins:`, `thickness:` on a plot | `line-pins.levity`, `line-thickness.levity` |
 | Dots, rules, waves, ticks as the drawing itself | `type: marks` (ink tiles) | [Ink tiles](config/dashboard/ink.md) |
+| Whether many things are OK / warn / bad / off / unknown | `marks` with `style: lights`, preset `status-grid` | [Status lights](config/dashboard/status-lights.md) |
 | A radial plot of directions, hours or contacts | `polar` (rose, trail, clock, radar, carousel) | `presets/polar-*` |
 | A table with aligned columns | `preset: table` | [table](config/dashboard/table.md) |
 | A list or feed of things with a time and a mark | `preset: feed` | [feed](config/dashboard/feed.md) |

@@ -309,6 +309,15 @@ def test_value_refers_to_the_displayed_value():
 	assert expression.evaluate(FakeResolver(), NOW) is Missing
 
 
+def test_age_is_a_duration_compared_with_a_span():
+	"""`age` is how long the displayed value has been what it is, for a display that maps state (status lights)."""
+	expression = Expression.parse('value == 1 and age > 10m')
+	assert expression.usesValue and expression.usesAge
+	assert expression.evaluate(FakeResolver(), NOW, value=1, age=timedelta(minutes=5)) is False
+	assert expression.evaluate(FakeResolver(), NOW, value=1, age=timedelta(minutes=30)) is True
+	assert expression.evaluate(FakeResolver(), NOW, value=1) is Missing
+
+
 def test_division_by_zero_is_missing():
 	resolver = FakeResolver(current={GUST: 20.0, SPEED: 0.0})
 	assert Expression.parse(f'{GUST} / {SPEED}').evaluate(resolver, NOW) is Missing

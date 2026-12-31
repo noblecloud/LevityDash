@@ -1,0 +1,41 @@
+# A grid of status lights: one look for on/off, up/down, OK/warn/bad. A glance tells you whether anything is wrong.
+# The shape carries the state as well as the colour: ok is a filled dot, warn half-filled, bad a filled square, off a
+# dim dot and unknown a hollow ring; a stale light dims and gains a ring. Written for the `marks` `lights` style.
+doc: 'A grid of status lights: filled dot ok, half-filled warn, filled square bad, dim dot off, hollow ring unknown'
+props:
+  items:
+    default: []
+    doc: 'The lights: a list of {label, key, ok, warn, bad, zones}. ok/warn/bad are expressions over `value` and `age` (first match wins); zones: [low, high] is used when there are no expressions'
+  columns:
+    default: 8
+    type: number
+    min: 1
+    max: 64
+    doc: 'How many lights sit on one row of the grid'
+  label:
+    default: below
+    type: text
+    doc: 'Where a light gets its name: none (across the room), below, beside, or on-bad (only unhealthy lights get a name)'
+  stale_after:
+    default: 15m
+    type: text
+    doc: 'A light whose key has not been seen for this long dims and gets a hairline ring (a duration such as 90s, 15m or 2h)'
+  prefix:
+    default: null
+    type: text
+    doc: 'Slot form: read <prefix>.N.name and <prefix>.N.state for N from 1 to slots instead of writing items by hand'
+  slots:
+    default: 12
+    type: number
+    min: 1
+    max: 64
+    doc: 'How many numbered slots the prefix form reads'
+template:
+  type: marks
+  style: lights
+  lights: $items
+  columns: $columns
+  label: $label
+  stale-after: $stale_after
+  prefix: $prefix
+  slots: $slots

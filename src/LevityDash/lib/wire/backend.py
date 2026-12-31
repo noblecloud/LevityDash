@@ -382,7 +382,7 @@ class RemoteBackend:
 			except Exception as e:
 				rejected[str(text)] = repr(e)
 				continue
-			if expression.plainKey is not None or expression.usesValue:
+			if expression.plainKey is not None or expression.usesValue or expression.usesAge:
 				rejected[str(text)] = 'not a computed expression'
 				continue
 			wanted[expression.key] = expression

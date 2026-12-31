@@ -18,6 +18,7 @@
 		- [Variables](config/dashboard/variables.md)
 		- [Presets](config/dashboard/presets.md)
 		- [Ink tiles](config/dashboard/ink.md)
+		- [Status lights](config/dashboard/status-lights.md)
 		- [Text effects](config/dashboard/text-effects.md)
 		- [Glyphs and icon packs](config/dashboard/icons.md)
 		- [Table](config/dashboard/table.md)

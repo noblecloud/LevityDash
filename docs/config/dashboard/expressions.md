@@ -128,6 +128,8 @@ A value that picks between two keys. This shows the gust when the gust is more t
 | `abs(x)` | The size of a number, without its sign. |
 | `to(x, unit)` | `x` in that unit. `to(irradiance * 24m² * 3h, kWh)`. The unit is a word (`kWh`) or a string for a sign a word cannot hold (`to(a * b, 'ft²')`). It must measure what `x` does: a power does not become an energy. |
 
+Two names stand for the display property an expression belongs to rather than a key. `value` is that property's value, and `age` is how long it has been that value, a duration: `value == 1 and age > 10m`. They are used by status-light rules ([status lights](status-lights.md)); a computed key cannot contain them.
+
 ### <div class=mono>Places</div>
 
 A place is a dotted name, such as `home.upstairs.bedroom`. A device says where it is with `where` in its own settings ([Govee](/config/plugins/Govee.md)). A device with no `where` uses its alias as its place.

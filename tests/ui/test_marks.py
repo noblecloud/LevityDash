@@ -73,6 +73,11 @@ SETUP = {
 	'bars': {'key': 'a.b', 'hours': 12},
 	'moon': {},
 	'ranges': {'high': 'a.high', 'low': 'a.low', 'rain': 'a.rain', 'days': 7},
+	'lights': {'lights': [
+		{'label': 'ok', 'key': 'a.ok', 'ok': 'value < 100'},
+		{'label': 'warn', 'key': 'a.warn', 'ok': 'value < 30', 'warn': 'value < 50'},
+		{'label': 'bad', 'key': 'a.bad', 'ok': 'value == 0', 'bad': 'value > 20'},
+	], 'columns': 3, 'label': 'below'},
 }
 
 

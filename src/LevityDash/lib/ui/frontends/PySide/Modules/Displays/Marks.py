@@ -1,12 +1,12 @@
 """`type: marks`: a reading drawn as fine lines and dots, so the drawing is the data.
 
-Eleven styles, each a small picture of one thing. All are drawn with one hairline weight, round caps, and a single
+Twelve styles, each a small picture of one thing. All are drawn with one hairline weight, round caps, and a single
 accent that marks "now" or "look here" at most once. Every size is a share of the item's own rectangle, so a mark
 reads the same on a phone, a wall panel and a 5K render; only the hairline weight is a stroke width.
 
 ```yaml
 - type: marks
-  style: rules                   # rules | dots | hairs | waves | ticks | ranges | ring | compass | line | bars | moon
+  style: rules                   # rules | dots | hairs | waves | ticks | ranges | ring | compass | line | bars | moon | lights
   key: environment.temperature.temperature
   color: $text                   # the ink
   accent: $accent                # now / look here
@@ -38,10 +38,19 @@ reads the same on a phone, a wall panel and a 5K render; only the hairline weigh
 - `bars`: the same window as `rows` round bars (default one an hour), each the mean of its share of the hours; the bar
   that holds now is the accent.
 - `moon`: tonight's moon as a halftone: big dots where the sun reaches, pinpricks where it does not. Needs no key.
+- `lights`: a grid of status lights. Each entry in `lights` is `{label, key, ok, warn, bad, zones}`, where the three
+  expressions are conditions over `value` (the key's number, percentages as 0 to 100) and `age` (how long the value
+  has been what it is), checked in the order ok, warn, bad; with no `bad` rule a value none of them matches is bad, and
+  with `bad` but no `warn` it is warn. With no expressions a numeric `zones: [low, high]` is ok inside and bad outside,
+  and a bare value is ok when true or non-zero, off when false or zero, with the words ok/warn/bad/off/unknown
+  understood. `columns` (8) sets the width of the grid and `label` is `none`, `below`, `beside` or `on-bad` (only the
+  unhealthy lights get a name); `stale-after` (15m) dims a light whose key has not been seen for that long and rings
+  it. `prefix: svc` with `slots: 12` reads `svc.N.name` and `svc.N.state` for N from 1 to slots instead of a list.
 
 A value that is missing leaves its place empty; nothing is invented, and nothing raises.
 """
 import math
+import re
 import time
 from bisect import bisect_right
 from datetime import datetime, timedelta, timezone
@@ -52,7 +61,7 @@ from PySide6.QtGui import QColor, QFont, QFontMetricsF, QPainter, QPainterPath, 
 from PySide6.QtWidgets import QGraphicsItem
 
 from LevityDash.lib.log import LevityPluginLog
-from LevityDash.lib.plugins.expressions import Expression, ExpressionError
+from LevityDash.lib.plugins.expressions import Expression, ExpressionError, Missing
 from LevityDash.lib.stateful import StateProperty
 from LevityDash.lib.ui.colors import Color, theme
 from LevityDash.lib.ui.frontends.PySide.Modules.Panel import Panel
@@ -64,11 +73,15 @@ __all__ = ['Marks', 'STYLES']
 
 log = LevityPluginLog.getChild('Marks')
 
-STYLES = ('rules', 'dots', 'hairs', 'waves', 'ticks', 'ranges', 'ring', 'compass', 'line', 'bars', 'moon')
+STYLES = ('rules', 'dots', 'hairs', 'waves', 'ticks', 'ranges', 'ring', 'compass', 'line', 'bars', 'moon', 'lights')
 #: Styles that move when `animate` is on, and so keep a frame timer.
-_MOVING = {'dots', 'hairs', 'waves'}
+_MOVING = {'dots', 'hairs', 'waves', 'lights'}
 #: Styles that read a whole series, not single values.
 _SERIES = {'line', 'bars'}
+#: How the lights of a `lights` grid are named.
+LABELS = ('none', 'below', 'beside', 'on-bad')
+#: A light that changed state flashes for this many seconds (with `animate`).
+FLASH = 0.9
 
 
 # Section: values
@@ -157,6 +170,84 @@ def _band(value) -> Optional[tuple]:
 
 def _flag(value) -> bool:
 	return bool(value)
+
+
+_LIGHT_KEYS = {'label', 'key', 'ok', 'warn', 'bad', 'zones'}
+#: The expressions a light's rules may read: only `value`, `age` and numbers (no other keys).
+_DURATION = re.compile(r'^\s*(\d+(?:\.\d+)?)\s*(ms|s|m|h|d)?\s*$')
+_DURATION_UNITS = {None: 1.0, 'ms': 0.001, 's': 1.0, 'm': 60.0, 'h': 3600.0, 'd': 86400.0}
+_LIGHT_WORDS = {
+	'ok': ('ok', 'up', 'on', 'open', 'ready', 'healthy', 'running', 'online', 'true', 'yes', '1'),
+	'warn': ('warn', 'warning', 'degraded', 'starting', 'partial', 'hot', 'busy'),
+	'bad': ('bad', 'down', 'offline', 'error', 'failed', 'failure', 'critical', 'fault', 'unreachable'),
+	'off': ('off', 'disabled', 'stopped', 'closed', 'idle', 'false', 'no', '0'),
+	'unknown': ('unknown', 'none', ''),
+}
+
+
+def _secondsOf(text) -> float:
+	"""A `stale-after` duration in seconds (`15m`, `90s`, `2h`, `1.5` or a number)."""
+	if isinstance(text, (int, float)) and not isinstance(text, bool):
+		return max(0.0, float(text))
+	match = _DURATION.match(str(text))
+	if not match:
+		raise ValueError(f'stale-after is a duration like 15m, 90s or 2h, not {text!r}')
+	return float(match.group(1)) * _DURATION_UNITS[match.group(2)]
+
+
+def _staleText(value) -> str:
+	if value is None or str(value).strip() == '':
+		return '15m'
+	_secondsOf(value)
+	return str(value).strip()
+
+
+def _lights(value):
+	"""The lights of `style: lights`: `{label, key, ok, warn, bad, zones}` entries."""
+	if value is None or value == {}:
+		return []
+	if not isinstance(value, (list, tuple)):
+		raise ValueError(f'lights is a list of {{label, key, ok, warn, bad, zones}}, not {value!r}')
+	out = []
+	for n, item in enumerate(value, 1):
+		if not isinstance(item, dict):
+			raise ValueError(f'light {n} is {item!r}, not a mapping with key:')
+		unknown = set(item) - _LIGHT_KEYS
+		if unknown:
+			raise ValueError(f'light {n} has no setting {", ".join(sorted(map(str, unknown)))}. It has: {", ".join(sorted(_LIGHT_KEYS))}')
+		key = item.get('key')
+		if not isinstance(key, str) or not key.strip():
+			raise ValueError(f'light {n} needs a key: a key or an expression to read')
+		entry = {'label': str(item.get('label', '') or ''), 'key': _expression(f'light {n} key', key)}
+		for field in ('ok', 'warn', 'bad'):
+			if field in item and item[field] not in (None, ''):
+				text = _expression(f'light {n} {field}', item[field])
+				parsed = Expression.parse(text)
+				if parsed.keys or parsed.series or parsed.points or parsed.places:
+					raise ValueError(f'light {n} {field} may only read `value`, `age` and numbers, not other keys: {text!r}')
+				entry[field] = text
+		zones = item.get('zones')
+		if zones is not None:
+			if not isinstance(zones, (list, tuple)) or len(zones) != 2:
+				raise ValueError(f'light {n} zones is a list [low, high], not {zones!r}')
+			low, high = (float(v) for v in zones)
+			entry['zones'] = [min(low, high), max(low, high)]
+		out.append(entry)
+	return out
+
+
+def _sameValue(a, b) -> bool:
+	if a is b:
+		return True
+	try:
+		return bool(a == b)
+	except Exception:
+		return False
+
+
+def _plain(value) -> bool:
+	"""A bare value: a bool, a number, text. A measurement is a value too."""
+	return value is not None and value is not Unset
 
 
 def resolve(spec: Optional[str], fallback: QColor) -> QColor:
@@ -653,6 +744,164 @@ def drawBars(ink: Ink, values: Sequence[Optional[float]], nowIndex: Optional[int
 			ink.line(x, base, x, base - room * share, color, w)
 
 
+def _dimmed(color: QColor, alpha: float) -> QColor:
+	color = QColor(color)
+	color.setAlphaF(max(0.0, min(1.0, alpha * color.alphaF())))
+	return color
+
+
+def _formatValue(entry: dict) -> str:
+	"""The reading beside a warn or bad light: a number to three figures, else the word it holds."""
+	number_ = entry.get('value')
+	raw = entry.get('raw')
+	if number_ is not None:
+		return f'{number_:.3g}'
+	if raw is None or raw is Unset:
+		return ''
+	if isinstance(raw, bool):
+		return 'true' if raw else 'false'
+	return str(raw)
+
+
+def _formatAge(seconds: float) -> str:
+	seconds = max(0.0, float(seconds))
+	for suffix, size in (('d', 86400), ('h', 3600), ('m', 60)):
+		if seconds >= size:
+			return f'{int(seconds // size)}{suffix}'
+	return f'{int(seconds)}s'
+
+
+def _detailText(entry: dict) -> Optional[str]:
+	"""What the small line under a name says: the reading and how long, or unknown, or stale."""
+	state = entry.get('state')
+	if state == 'unknown':
+		return 'unknown'
+	if state in ('warn', 'bad'):
+		reading = _formatValue(entry)
+		age = _formatAge(entry.get('stateAge', 0.0))
+		return f'{reading} · {age}' if reading else age
+	if entry.get('stale'):
+		return f'stale {_formatAge(entry.get("age", 0.0))}'
+	return None
+
+
+def drawLights(ink: Ink, lights: Sequence[dict], columns: int = 8, label: str = 'below', colours: Optional[dict] = None,
+               animated: bool = False, pulse: float = 0.0):
+	"""A grid of status lights: filled dot ok, half-filled warn, filled square bad, dim dot off, hollow ring unknown.
+
+	Stale lights are dimmed and ringed. With labels, warn and bad carry the reading and how long they have been so.
+	"""
+	if not lights:
+		return
+	colours = colours or {}
+	good = QColor(colours.get('good', QColor(ink.text)))
+	warn = QColor(colours.get('warn', QColor(ink.text)))
+	bad = QColor(colours.get('bad', QColor(ink.text)))
+	ground = QColor(colours.get('ground', QColor(ink.text)))
+	r, pad = ink.rect, ink.pad
+	n = len(lights)
+	cols = max(1, min(int(columns or 8), n))
+	rows = math.ceil(n / cols)
+	cellW = max(r.width() - 2 * pad, 1.0) / cols
+	cellH = max(r.height() - 2 * pad, 1.0) / rows
+	mode = str(label).lower()
+	showing = mode != 'none'
+	below = mode in ('below', 'on-bad')
+	beside = mode == 'beside'
+	textH = cellH * 0.40 if below else 0.0
+	lightH = max(cellH - textH, 1.0)
+	cellPad = min(cellW, cellH) * 0.07
+	if beside:
+		boxW = min(cellW * 0.40, cellH)
+		baseR = max(3.5, min(boxW - 2 * cellPad, cellH - 2 * cellPad) * 0.42)
+	else:
+		baseR = max(3.5, min(cellW - 2 * cellPad, lightH - 2 * cellPad) * 0.42)
+	fs = max(6.0, min(cellW * 0.15, cellH * 0.21) if beside else min(cellW * 0.14, cellH * 0.16))
+	dfs = max(5.0, fs * 0.82)
+	for i, entry in enumerate(lights):
+		col, row = i % cols, i // cols
+		left = r.left() + pad + cellW * col
+		top = r.top() + pad + cellH * row
+		state = entry.get('state', 'unknown')
+		stale = bool(entry.get('stale'))
+		dim = 0.45 if stale else 1.0
+		if beside:
+			cx, cy = left + cellPad + boxW / 2, top + cellH / 2
+			tx = left + boxW + cellW * 0.06
+		elif below:
+			cx, cy = left + cellW / 2, top + cellPad + (lightH - 2 * cellPad) / 2
+			tx = left + cellW / 2
+		else:
+			cx, cy = left + cellW / 2, top + cellH / 2
+			tx = cx
+		radius = baseR
+		stroke = max(ink.weight, radius * 0.055)   # state outlines grow with a big light so distance does not erase them
+		side = None
+		tint = QColor(ink.text)
+		if state == 'ok':
+			tint = good
+			ink.dot(cx, cy, radius, _dimmed(good, dim))
+		elif state == 'warn':
+			tint = warn
+			color = _dimmed(warn, dim)
+			path = QPainterPath()
+			path.moveTo(cx, cy - radius)
+			path.arcTo(QRectF(cx - radius, cy - radius, 2 * radius, 2 * radius), 90, 180)
+			path.closeSubpath()
+			ink.p.setPen(Qt.PenStyle.NoPen)
+			ink.p.setBrush(color)
+			ink.p.drawPath(path)
+			ink.ring(cx, cy, radius, color, stroke * 1.05)
+		elif state == 'bad':
+			tint = bad
+			scale = 1.0 if not animated else 1.0 + 0.08 * math.sin(math.pi * pulse)
+			room = (lightH if below else cellH) - 2 * cellPad
+			side = min(2 * radius * 1.24 * scale, max(2 * radius, room))
+			color = _dimmed(bad, dim)
+			ink.p.setPen(Qt.PenStyle.NoPen)
+			ink.p.setBrush(color)
+			ink.p.drawRect(QRectF(cx - side / 2, cy - side / 2, side, side))
+			if side >= 14:
+				bang = side * 0.78
+				ink.text_('!', cx, cy + bang * 0.36, bang, ground, 'c', medium=True)
+		elif state == 'off':
+			ink.dot(cx, cy, radius * 0.82, ink.dim(0.40 * dim))
+		else:  # unknown: hollow, never lit
+			ink.ring(cx, cy, radius * 0.82, ink.dim(0.65 * dim), stroke * 1.15)
+		if stale:
+			if side is not None:
+				box = side * 1.14
+				ink.p.setPen(ink.pen(ink.dim(0.48), max(ink.weight * 0.8, side * 0.03)))
+				ink.p.setBrush(Qt.BrushStyle.NoBrush)
+				ink.p.drawRect(QRectF(cx - box / 2, cy - box / 2, box, box))
+			else:
+				ink.ring(cx, cy, radius * 1.18, ink.dim(0.48), max(ink.weight * 0.8, radius * 0.035))
+		flash = entry.get('flash')
+		if animated and flash is not None and 0 <= flash < FLASH:
+			t = flash / FLASH
+			ink.ring(cx, cy, radius * (1.15 + 0.55 * t), _dimmed(tint, (1 - t) * 0.6), ink.weight * 1.1)
+		if not showing:
+			continue
+		if mode == 'on-bad' and state in ('ok', 'off') and not stale:
+			continue
+		name = str(entry.get('label') or '')
+		detail = _detailText(entry)
+		labelInk = ink.dim((0.9 if not stale else 0.5))
+		detailInk = ink.dim((0.55 if not stale else 0.38))
+		if beside:
+			base = cy + (fs * 0.32 if not detail else -fs * 0.05)
+			if name:
+				ink.text_(name, tx, base, fs, labelInk, 'l')
+			if detail:
+				ink.text_(detail, tx, base + dfs * 1.25, dfs, detailInk, 'l')
+		else:
+			base = top + lightH + fs * 0.9
+			if name:
+				ink.text_(name, tx, base, fs, labelInk, 'c')
+			if detail:
+				ink.text_(detail, tx, base + dfs * 1.15, dfs, detailInk, 'c')
+
+
 def moonAge() -> float:
 	"""How far through its month the moon is now: 0 new, 0.5 full."""
 	import ephem
@@ -696,7 +945,8 @@ _Owner.__name__ = 'Marks'
 
 #: What each setting holds, for the ones that are not a number.
 RETURNS = {'style': str, 'key': str, 'high': str, 'low': str, 'rain': str, 'sunrise': str, 'sunset': str, 'color': str, 'accent': str, 'track': str,
-           'suffix': str, 'labels': bool, 'animate': bool, 'band': list, 'hours': int, 'rows': int, 'days': int}
+           'suffix': str, 'labels': bool, 'animate': bool, 'band': list, 'hours': int, 'rows': int, 'days': int,
+           'lights': list, 'columns': int, 'label': str, 'staleAfter': str, 'prefix': str, 'slots': int}
 
 
 def _setting(name: str, default, decode, key: Optional[str] = None, allowNone: bool = False, after=_refresh):
@@ -754,6 +1004,17 @@ class Marks(Panel, tag='marks'):
 		self._feed = None             # the series behind `line` and `bars`
 		self._feedText = None
 		self._rainMax = None
+		self._lights = []             # the entries of `style: lights`
+		self._columns = 8
+		self._label = 'below'
+		self._staleAfter = '15m'
+		self._prefix = None          # slot form: read `<prefix>.N.name` and `<prefix>.N.state`
+		self._slots = 12
+		self._lastSeen: dict = {}    # name -> when its source last delivered a value (wall seconds)
+		self._lastChanged: dict = {} # name -> when its value last changed (wall seconds)
+		self._stateSince: dict = {}  # name -> when its light last changed state
+		self._lastStates: dict = {}  # name -> the state drawn last
+		self._flashAt: dict = {}     # name -> monotonic time a state change was seen (for the pulse)
 		self._sources: dict = {}      # name -> (source, text)
 		self._values: dict = {}       # name -> the last value the source gave
 		self._grow = 1.0
@@ -774,6 +1035,8 @@ class Marks(Panel, tag='marks'):
 
 	@property
 	def isEmpty(self) -> bool:
+		if self._style == 'lights':
+			return not self._lights and not self._prefix
 		return False
 
 	# -- settings -----------------------------------------------------------------------------
@@ -802,11 +1065,24 @@ class Marks(Panel, tag='marks'):
 	step = _setting('step', 1.0, lambda v: max_(0.01, float(v)), after=lambda self: self.update())
 	suffix = _setting('suffix', '°', str, after=lambda self: self.update())
 	rainMax = _setting('rainMax', None, _optionalNumber, key='rain-max', allowNone=True, after=lambda self: self.update())
+	lights = _setting('lights', [], _lights)
+	columns = _setting('columns', 8, lambda v: _count('columns', 1, 64)(v), after=lambda self: self.update())
+	label = _setting('label', 'below', lambda v: _oneOf('label', str(v).lower(), LABELS), after=lambda self: self.update())
+	staleAfter = _setting('staleAfter', '15m', _staleText, key='stale-after', after=lambda self: self.update())
+	prefix = _setting('prefix', None, lambda v: None if v is None or str(v).strip() == '' else str(v).strip(), allowNone=True)
+	slots = _setting('slots', 12, lambda v: _count('slots', 1, 64)(v))
 
 	# -- data ---------------------------------------------------------------------------------
 
 	def _wanted(self) -> dict:
 		"""The expression each name reads: one source per value the picture needs."""
+		if self._style == 'lights':
+			wanted = {('light', i): light['key'] for i, light in enumerate(self._lights)}
+			if self._prefix:
+				for i in range(1, self._slots + 1):
+					wanted[('name', i)] = f'{self._prefix}.{i}.name'
+					wanted[('state', i)] = f'{self._prefix}.{i}.state'
+			return wanted
 		match self._style:
 			case 'rules' | 'dots' if self._key:
 				n = min(self._hours or (24 if self._style == 'rules' else 12), 48)
@@ -843,6 +1119,7 @@ class Marks(Panel, tag='marks'):
 			source.subscribe(lambda value, name=name: self._got(name, value))
 			current = source.get()
 			if current is not Unset and current is not None:
+				self._stamp(name, current)
 				self._values[name] = current
 
 	def _connectSeries(self):
@@ -895,17 +1172,36 @@ class Marks(Panel, tag='marks'):
 	def _drop(self, name):
 		source, _ = self._sources.pop(name)
 		self._values.pop(name, None)
+		self._lastSeen.pop(name, None)
+		self._lastChanged.pop(name, None)
+		self._stateSince.pop(name, None)
+		self._lastStates.pop(name, None)
+		self._flashAt.pop(name, None)
 		try:
 			source.release()
 		except Exception:  # noqa: BLE001
 			pass
 
 	def _got(self, name, value):
+		self._stamp(name, value)
 		self._values[name] = value
 		try:
 			self.update()
 		except RuntimeError:
 			pass  # deleted by a reload while the source outlived it
+
+	def _clock(self) -> float:
+		"""Wall seconds, from the shared clock so a frozen render is repeatable."""
+		return localNow().timestamp()
+
+	def _stamp(self, name, value):
+		"""Remember when a source last delivered and when its value last changed, for age and stale."""
+		now = self._clock()
+		known = name in self._lastSeen
+		old = self._values.get(name, Unset)
+		self._lastSeen[name] = now
+		if not known or name not in self._lastChanged or not _sameValue(old, value):
+			self._lastChanged[name] = now
 
 	def _restart(self):
 		"""A setting that changes what is read or how it moves."""
@@ -926,6 +1222,139 @@ class Marks(Panel, tag='marks'):
 	def _series(self, field: Optional[str] = None, count: Optional[int] = None) -> list:
 		count = count or (len(self._wanted()) if field is None else self._days)
 		return [self._num(i if field is None else (field, i)) for i in range(count)]
+
+	# -- status lights -------------------------------------------------------------------------
+
+	class _NoKeys:
+		"""A resolver for a light's rule: it may read `value` and `age` only, never another key."""
+
+		def current(self, key):
+			return None
+
+		def at(self, key, when):
+			return None
+
+		def series(self, key, start, end):
+			return None
+
+		def members(self, placed):
+			return None
+
+	def _staleSeconds(self) -> float:
+		return _secondsOf(self._staleAfter)
+
+	def _evalRule(self, text: str, raw, num: Optional[float], age: float):
+		"""The rule's truth (False when it is missing or fails); only `value`, `age` and numbers are read."""
+		try:
+			expression = Expression.parse(text)
+		except ExpressionError as error:
+			self._warnRule(text, error)
+			return False
+		if expression.keys or expression.series or expression.points or expression.places:
+			self._warnRule(text, 'reads another key')
+			return False
+		try:
+			value = num if num is not None else raw
+			result = expression.evaluate(self._NoKeys(), now=localNow(), value=value, age=timedelta(seconds=max(0.0, age)))
+		except Exception as error:  # noqa: BLE001 - a bad rule must not stop the picture
+			self._warnRule(text, error)
+			return False
+		return False if result is Missing else bool(result)
+
+	def _warnRule(self, text: str, why):
+		message = f'marks lights {text!r}: {why}; the rule is false'
+		if getattr(self, '_ruleWarning', None) != message:
+			self._ruleWarning = message
+			log.warning(message)
+
+	@staticmethod
+	def _defaultState(raw) -> str:
+		"""A value with no rules: on/non-zero ok, off/zero off; the words ok, warn, bad, off and unknown understood."""
+		if raw is None or raw is Unset:
+			return 'unknown'
+		if isinstance(raw, bool):
+			return 'ok' if raw else 'off'
+		num = number(raw)
+		if num is not None:
+			return 'off' if num == 0 else 'ok'
+		word = str(raw).strip().lower()
+		for state in ('off', 'bad', 'warn', 'ok', 'unknown'):
+			if word in _LIGHT_WORDS[state]:
+				return state
+		return 'unknown'
+
+	def _classify(self, spec: Optional[dict], raw, num: Optional[float], age: float) -> str:
+		if raw is None or raw is Unset:
+			return 'unknown'
+		if spec is not None:
+			rules = [field for field in ('ok', 'warn', 'bad') if spec.get(field)]
+			if rules:
+				matched = {field: self._evalRule(spec[field], raw, num, age) for field in rules}
+				if matched.get('ok'):
+					return 'ok'
+				if matched.get('warn'):
+					return 'warn'
+				if matched.get('bad'):
+					return 'bad'
+				if 'bad' not in matched:
+					return 'bad'      # ok and warn given, neither matched: the rest is bad
+				if 'warn' not in matched and 'ok' in matched:
+					return 'warn'     # ok and bad given: between them is warn
+				return 'ok'
+			if spec.get('zones') is not None and num is not None:
+				low, high = spec['zones']
+				return 'ok' if low <= num <= high else 'bad'
+		return self._defaultState(raw)
+
+	def _lightEntry(self, name, raw, label: str, spec: Optional[dict], now: float) -> dict:
+		age = max(0.0, now - self._lastChanged.get(name, now))
+		num = number(raw) if raw not in (None, Unset) else None
+		state = self._classify(spec, raw, num, age)
+		previous = self._lastStates.get(name)
+		if previous is not None and previous != state:
+			self._stateSince[name] = now
+			self._flashAt[name] = time.monotonic()
+		elif name not in self._stateSince:
+			self._stateSince[name] = self._lastChanged.get(name, now)
+		self._lastStates[name] = state
+		seen = self._lastSeen.get(name, now)
+		stale = raw not in (None, Unset) and now - seen > self._staleSeconds()
+		flash = None
+		if name in self._flashAt:
+			flash = time.monotonic() - self._flashAt[name]
+			if flash > FLASH:
+				self._flashAt.pop(name, None)
+				flash = None
+		return {
+			'label': label, 'state': state, 'raw': raw, 'value': num, 'age': age,
+			'stateAge': max(0.0, now - self._stateSince[name]), 'stale': stale, 'flash': flash,
+		}
+
+	def _lightEntries(self) -> list:
+		now = self._clock()
+		entries = []
+		for i, spec in enumerate(self._lights):
+			name = ('light', i)
+			entries.append(self._lightEntry(name, self._values.get(name, Unset), spec.get('label', ''), spec, now))
+		if self._prefix:
+			for i in range(1, self._slots + 1):
+				name = ('state', i)
+				raw = self._values.get(name, Unset)
+				label = self._values.get(('name', i), Unset)
+				if raw in (None, Unset) and label in (None, Unset, ''):
+					continue   # a slot a plugin no longer fills hides
+				text = '' if label in (None, Unset) else str(label)
+				entries.append(self._lightEntry(name, raw, text, None, now))
+		return entries
+
+	def _tokenColors(self) -> dict:
+		active = theme.active()
+		def token(name: str) -> QColor:
+			try:
+				return QColor(active.color(name).QColor)
+			except Exception:  # noqa: BLE001 - a theme without the token falls back to ink
+				return QColor(active.color('text').QColor)
+		return {'good': token('good'), 'warn': token('warn'), 'bad': token('bad'), 'ground': token('background')}
 
 	# -- motion -------------------------------------------------------------------------------
 
@@ -1030,6 +1459,8 @@ class Marks(Panel, tag='marks'):
 				drawMoon(ink, moonAge(), self._rows or 15)
 			case 'ranges':
 				drawRanges(ink, self._series('hi'), self._series('lo'), self._series('rain'), self._lo, self._hi, self._rainMax, self._suffix)
+			case 'lights':
+				drawLights(ink, self._lightEntries(), self._columns, self._label, self._tokenColors(), self._animate, self._pulse)
 
 
 max_ = max
