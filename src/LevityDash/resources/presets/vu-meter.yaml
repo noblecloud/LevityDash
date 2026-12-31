@@ -1,0 +1,36 @@
+# An analog moving-coil needle meter: a printed face (cream or black), bezel, glass
+# reflection and a needle that swings and settles with VU ballistics. Use it as
+#
+#   - preset: vu-meter
+#     props: {key: studio.audio.level, min: -20, max: 3, title: Output}
+#
+# A `scale: vu` face prints the VU dB marks and maps the needle the way a real VU
+# movement does (0 VU about two-thirds along); `scale: auto` prints a linear scale.
+# Give `mirror: true` for a panel meter; `face: black` for a black face.
+doc: Analog needle meter with a printed face, bezel, glass and VU ballistics
+props:
+  key: {default: environment.temperature.temperature, type: key, doc: "The reading the needle shows"}
+  min: {default: -20, type: number, doc: "Bottom of the scale"}
+  max: {default: 3, type: number, doc: "Top of the scale"}
+  face: {default: cream, type: text, doc: "Face style: cream or black"}
+  scale: {default: vu, type: text, doc: "Printed scale and needle mapping: vu, auto or none"}
+  mirror: {default: false, type: bool, doc: "Draw the panel meter's curved mirror strip"}
+  rise: {default: 0.3, type: number, min: 0, doc: "Seconds the needle takes to rise to 90 percent"}
+  fall: {default: 0.3, type: number, min: 0, doc: "Seconds the needle takes to fall to 90 percent"}
+  color: {default: null, type: color, doc: "Needle colour; null takes the face's ink"}
+  title: {default: null, type: text, doc: "Text over the dial; null for none"}
+template:
+  type: realtime.gauge
+  key: $key
+  title: $title
+  display:
+    radius: 94%
+    arc: {start-angle: -55, end-angle: 55, weight: 0}
+    range: {min: $min, max: $max}
+    face: {style: $face, scale: $scale, mirror: $mirror}
+    major: {enabled: false}
+    minor: {enabled: false}
+    micro: {enabled: false}
+    needle: {type: needle, length: 76%, width: 1.8%, tail: 14%, tail-dot: 4%, color: $color, ballistics: {rise: $rise, fall: $fall}}
+    value-label: {visible: false}
+    unit-label: {visible: false}

@@ -1,0 +1,103 @@
+# Retro needle meters and a paper chart recorder (task 74): no new item kind — a gauge face
+# with printed scale, bezel and glass plus needle ballistics, and a graph `paper:` style with a
+# pen. The close VU meter and the two room-sized meters show the two sizes; the recorder shows
+# 24 hours of live-week temperature.
+#
+# Render: render_dashboard.py docs/design-references/retro-needle.png
+#         --levity docs/design-references/retro-needle.levity --scenario retro-needle
+#         --freeze-time 2026-12-24T13:00:00 --size 1440x900
+theme: default
+background: '#0d0c0b'
+items:
+- type: group
+  name: board
+  items:
+  - type: text
+    text: Retro · needle meters and chart recorder
+    geometry: {x: 4%, y: 3%, width: 70%, height: 5%}
+    color: $text
+    font: $display
+    weight: DemiBold
+    alignment: CenterLeft
+  - type: text
+    text: 'gauge face: printed scale, bezel and glass · needle ballistics · graph on ruled paper with a pen'
+    geometry: {x: 4%, y: 8%, width: 80%, height: 3.5%}
+    color: $muted
+    font: $body
+    alignment: CenterLeft
+
+  # Close: a large VU meter at full scale (+3 dB in the red zone).
+  - type: group
+    name: close
+    geometry: {x: 4%, y: 14%, width: 44%, height: 40.5%}
+    border: {enabled: true, radius: 7%, fill: '#15130f', weight: 0}
+    items:
+    - type: text
+      text: Close · VU full scale · +3 dB
+      geometry: {x: 5%, y: 5%, width: 90%, height: 10%}
+      color: $muted
+      font: $display
+      alignment: CenterLeft
+      tracking: 0.08
+    - preset: vu-meter
+      name: vu-full
+      props: {key: studio.audio.hot, min: -20, max: 3, face: cream, scale: vu, rise: 0.3, fall: 0.3}
+      title: false
+      geometry: {x: 10%, y: 15%, width: 80%, height: 81%}
+
+  # Room: a small VU meter at rest (-18 dB, near the left stop).
+  - type: group
+    name: room-rest
+    geometry: {x: 50%, y: 14%, width: 46%, height: 19%}
+    border: {enabled: true, radius: 18%, fill: '#15130f', weight: 0}
+    items:
+    - type: text
+      text: Room · at rest · -18 dB
+      geometry: {x: 4%, y: 8%, width: 38%, height: 80%}
+      color: $muted
+      font: $display
+      alignment: CenterLeft
+      tracking: 0.06
+    - preset: vu-meter
+      name: vu-rest
+      props: {key: studio.audio.rest, min: -20, max: 3, face: cream, scale: vu, rise: 0.3, fall: 0.3}
+      title: false
+      geometry: {x: 46%, y: 4%, width: 50%, height: 92%}
+
+  # Room: a panel meter in a rounded case — black face with the mirror band.
+  - type: group
+    name: room-panel
+    geometry: {x: 50%, y: 35.5%, width: 46%, height: 19%}
+    border: {enabled: true, radius: 25%, fill: '#15130f', weight: 0}
+    items:
+    - type: text
+      text: Room · panel · black, mirror
+      geometry: {x: 4%, y: 8%, width: 38%, height: 80%}
+      color: $muted
+      font: $display
+      alignment: CenterLeft
+      tracking: 0.06
+    - preset: vu-meter
+      name: panel-meter
+      props: {key: studio.audio.level, min: -20, max: 3, face: black, mirror: true, scale: vu, rise: 0.3, fall: 0.3}
+      title: false
+      geometry: {x: 46%, y: 4%, width: 50%, height: 92%}
+
+  # Paper chart recorder: 24 hours of live-week temperature, the pen at the right.
+  - type: group
+    name: recorder
+    geometry: {x: 4%, y: 58.5%, width: 92%, height: 37%}
+    border: {enabled: true, radius: 5%, fill: '#15130f', weight: 0}
+    items:
+    - type: text
+      text: Paper chart recorder · 24 hours, pen at the right
+      geometry: {x: 2%, y: 4%, width: 90%, height: 10%}
+      color: $muted
+      font: $display
+      alignment: CenterLeft
+      tracking: 0.08
+    - preset: chart-recorder
+      name: recorder-paper
+      props: {key: environment.temperature.temperature, hours: 24}
+      title: false
+      geometry: {x: 2%, y: 17%, width: 96%, height: 78%}

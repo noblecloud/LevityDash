@@ -1,0 +1,12 @@
+# Made-up audio levels for the needle meter and chart recorder gallery
+# (`docs/design-references/retro-needle.levity`). Builds on live-week so the recorder has a
+# real 24 hours of temperature (render with --freeze-time 2026-12-24T13:00:00).
+# Use with `--scenario retro-needle`.
+name: retro-needle
+description: 'Live-week temperatures plus three audio-level readings for the needle meter gallery.'
+extends: live-week
+keys:
+  studio.audio.rest: {value: -18, unit: int, title: Output}
+  studio.audio.level: {value: -4, unit: int, title: Output}
+  studio.audio.hot: {value: 3, unit: int, title: Output}
+  studio.audio.peak: {value: 2, unit: int, title: Output}

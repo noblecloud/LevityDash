@@ -798,6 +798,8 @@ class Realtime(Panel, tag='realtime'):
 	@Slot(object)
 	def updateSlot(self, *args):
 		self.setOpacity(1)
+		if hasattr(self.display, 'setStale'):
+			self.display.setStale(False)
 		self._refreshEstimator.observe(monotonic())
 		self.__updateTimeOffsetLabel()
 		if self.display.displayType is DisplayType.Text:
@@ -838,6 +840,8 @@ class Realtime(Panel, tag='realtime'):
 	def contentStaled(self):
 		self.timeOffsetLabel.setEnabled(SHOW_TIME_OFFSET)
 		self.setOpacity(sorted((self.opacity() - 0.1, 0.6, 1))[0])
+		if hasattr(self.display, 'setStale'):
+			self.display.setStale(True)
 		self.update()
 
 	@property

@@ -77,6 +77,9 @@ from LevityDash.lib.ui.frontends.PySide.utils import (
 	modifyTransformValues, RendererScene
 )
 from LevityDash.lib.ticks import formatTick, niceTicks
+from LevityDash.lib.ui.frontends.PySide.Modules.Displays.graph_paper import (
+	RecorderPaper, RecorderPen, decodePaper, encodePaper,
+)
 from LevityDash.lib.utils.stardate import formatTime
 from LevityDash.lib.utils.data import AxisMetaData, DataTimeRange, findPeaksAndTroughs, gaussianKernel, TimeFrameWindow
 from LevityDash.lib.utils.shared import (
@@ -4878,6 +4881,9 @@ class GraphPanel(Panel, tag='graph'):
 
 	def _init_defaults_(self):
 		super()._init_defaults_()
+		self._paperSpec = None
+		self._paperItem = None
+		self._penItem = None
 		self.isEmpty = False
 		self.setFlag(self.GraphicsItemFlag.ItemClipsChildrenToShape, True)
 		self.setFlag(self.GraphicsItemFlag.ItemClipsToShape, True)
@@ -4941,6 +4947,59 @@ class GraphPanel(Panel, tag='graph'):
 	@shadow.setter
 	def shadow(self, value: bool):
 		self._shadow = bool(value)
+
+	@StateProperty(key='paper', default=None, allowNone=True, repr=True)
+	def paper(self) -> Optional[dict]:
+		"""Paper chart recorder background: ``{colour, grid, speed, pen, holes, drum, grain}``.
+
+		A ruled paper background that scrolls with the graph's own time axis, with a
+		pen at the line's right end. The paper is one cached picture moved by a blit;
+		a stale source lifts the pen off the paper. ``grid: none`` leaves the paper
+		plain. ``speed`` is ``auto`` (roughly the graph window) or a span such as ``1h``
+		between vertical rules.
+		"""
+		return getattr(self, '_paperSpec', None)
+
+	@paper.setter
+	def paper(self, value: Optional[dict]):
+		self._paperSpec = value
+		self._applyPaper()
+
+	@paper.decode
+	def paper(self, value):
+		return decodePaper(value)
+
+	@paper.encode
+	def paper(self, value):
+		return encodePaper(value)
+
+	def _applyPaper(self):
+		paper, pen = getattr(self, '_paperItem', None), getattr(self, '_penItem', None)
+		if self._paperSpec is None:
+			if paper is not None:
+				paper.close()
+			if pen is not None:
+				pen.close()
+			return
+		if paper is None:
+			paper = self._paperItem = RecorderPaper(self)
+		if pen is None:
+			pen = self._penItem = RecorderPen(self)
+		paper.config = self._paperSpec
+		pen.config = self._paperSpec
+		paper.refresh()
+		pen.refresh()
+
+	def _touchRecorder(self):
+		"""Move/repaint the paper and pen when the axis or the panel changes."""
+		if self._paperSpec is None:
+			return
+		for item in (getattr(self, '_paperItem', None), getattr(self, '_penItem', None)):
+			if item is not None:
+				try:
+					item.update()
+				except RuntimeError:
+					pass
 
 	@StateProperty(key='behind', default=False, allowNone=False)
 	def behind(self) -> bool:
@@ -5109,6 +5168,7 @@ class GraphPanel(Panel, tag='graph'):
 				self._pendingFrameAxis |= axis
 				startTimerSafe(self._frameTimer)
 		self.updateSyncTimer()
+		self._touchRecorder()
 
 	def _flushFrameChange(self):
 		axis, self._pendingFrameAxis = self._pendingFrameAxis, Axis.Neither
@@ -5118,6 +5178,7 @@ class GraphPanel(Panel, tag='graph'):
 	def parentResized(self, *args):
 		super(GraphPanel, self).parentResized(*args)
 		self.axisTransformed.announce(Axis.Both)
+		self._touchRecorder()
 
 	def __clearCache(self):
 		clearCacheAttr(self, 'timescalar', 'contentsTimespan', 'contentsMaxTime', 'contentsMinTime', 'contentsRect')
@@ -5130,6 +5191,7 @@ class GraphPanel(Panel, tag='graph'):
 			# The place of the plot is so many pixels from now, so a new width moves it. The timer would get to it
 			# only when the plot has to move by a pixel, minutes later.
 			self.syncDisplay()
+		self._touchRecorder()
 
 	def updateSyncTimer(self):
 		interval = self.syncTimer.interval()
@@ -5174,6 +5236,7 @@ class GraphPanel(Panel, tag='graph'):
 		# running a second independent timer for the same cadence.
 		if (indicator := getattr(self, '_indicator', None)) is not None:
 			indicator.updatePosition()
+		self._touchRecorder()
 
 	leftTime: Optional[datetime] = None
 
@@ -5203,6 +5266,7 @@ class GraphPanel(Panel, tag='graph'):
 		for figure in self.figures:
 			figure.refresh()
 		self.syncDisplay()
+		self._touchRecorder()
 
 	@property
 	def msPerPixel(self) -> int:

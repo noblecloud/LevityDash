@@ -1,0 +1,40 @@
+# A paper chart recorder: a pen drawing a slow line on ruled paper that scrolls left,
+# with an optional margin holes and a drum look. Suits temperature and pressure.
+# Use it as
+#
+#   - preset: chart-recorder
+#     props: {key: environment.pressure.pressure, hours: 24, title: Pressure}
+#
+# The paper's vertical rules sit on the graph's own time axis (`speed: auto` picks an
+# hour, half hour or ten minutes for the window), and the pen rides the line's right
+# end. `grid: none` on the graph's own `paper:` mapping leaves the paper plain.
+doc: Paper chart recorder with scrolling ruled paper and a pen at the line's end
+props:
+  key: {default: environment.temperature.temperature, type: key, doc: "The series the pen draws"}
+  figure: {default: temperature, type: text, doc: "Name of the figure"}
+  min: {default: null, type: number, doc: "Bottom of the scale; unset fits the data"}
+  max: {default: null, type: number, doc: "Top of the scale; unset fits the data"}
+  hours: {default: 24, type: number, min: 1, doc: "How far back the paper shows"}
+  paper: {default: '#efe6c8', type: color, doc: "Colour of the paper"}
+  grid: {default: '#b23a2a', type: color, doc: "Colour of the ruled grid"}
+  pen: {default: '#1b1a17', type: color, doc: "Colour of the pen and its line"}
+  holes: {default: false, type: bool, doc: "Draw punched margin holes"}
+  drum: {default: false, type: bool, doc: "Draw the curved platen edges"}
+  title: {default: null, type: text, doc: "Text over the graph; null for none"}
+template:
+  type: graph
+  title: $title
+  timeframe: {hours: $hours}
+  paper: {colour: $paper, grid: $grid, pen: $pen, holes: $holes, drum: $drum, speed: auto}
+  shadow: false
+  annotations:
+    dayLabels: {enabled: false}
+    hourLabels: {enabled: false}
+  indicator: {enabled: false}
+  figures:
+    - figure: $figure
+      min: $min
+      max: $max
+      margins: {left: 0%, right: 0%, top: 6%, bottom: 8%}
+      $key:
+        plot: {type: plot, color: $pen, weight: 0.9}

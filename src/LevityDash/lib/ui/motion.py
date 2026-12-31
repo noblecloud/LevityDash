@@ -11,7 +11,7 @@ A text that writes ``change-animation:`` itself, even ``none``, keeps its own. Q
 """
 from __future__ import annotations
 
-from math import cos, exp, sin, sqrt
+from math import cos, exp, log, pi, sin, sqrt
 from typing import Any
 
 from LevityDash.lib.ui.colors import theme
@@ -98,3 +98,85 @@ def drop(t: float, bounce: float = 0.5) -> float:
 		return (t / land) ** 2.2
 	u = (t - land) / (1 - land) if land < 1 else 1.0
 	return 1 - 0.03 * bounce * 4 * u * (1 - u)
+
+
+# moving-coil ballistics: a meter movement with inertia and damping
+
+BALLISTICS_DAMPING = 0.7          # ~4.6 % overshoot: a faint swing past the mark, then still
+_BALLISTICS_TAIL = 0.005          # settle when the envelope is this share of the step
+_BALLISTICS_CACHE: dict[float, tuple[float, float]] = {}
+
+
+def _ballisticsScale(damping: float) -> tuple[float, float]:
+	"""``(tau90, tauSettle)`` for a unit natural frequency at ``damping`` (ratio of critical).
+
+	The step response is the well-known second-order underdamped one::
+
+	    x(tau) = 1 - e^(-z*tau) * (cos(wd*tau) + z/wd * sin(wd*tau))
+
+	``tau90`` is the first time it reaches 0.9, ``tauSettle`` the time after which the
+	error envelope is under ``_BALLISTICS_TAIL`` for good, so the caller can normalise
+	both to the requested rise/fall time. Cached per damping.
+	"""
+	damping = min(0.999, max(0.05, float(damping)))
+	if (cached := _BALLISTICS_CACHE.get(damping)) is not None:
+		return cached
+	wd = sqrt(1.0 - damping ** 2)
+
+	def response(tau: float) -> float:
+		return 1.0 - exp(-damping * tau) * (cos(wd * tau) + damping / wd * sin(wd * tau))
+
+	# The first crossing of 0.9 sits before the first peak (pi/wd): bisect there.
+	lo, hi = 0.0, pi / wd
+	for _ in range(60):
+		mid = (lo + hi) / 2
+		if response(mid) < 0.9:
+			lo = mid
+		else:
+			hi = mid
+	tau90 = (lo + hi) / 2
+	# The envelope of the error is exp(-z*tau)/sqrt(1-z²); solving that for the tail
+	# gives a settle time that holds regardless of where the oscillation is.
+	tauSettle = -log(_BALLISTICS_TAIL * wd) / damping
+	_BALLISTICS_CACHE[damping] = (tau90, tauSettle)
+	return tau90, tauSettle
+
+
+def ballisticsDuration(time_to_90: float, damping: float = BALLISTICS_DAMPING) -> float:
+	"""Seconds for a movement to reach 90 % in ``time_to_90`` and come to rest.
+
+	A needle swings, overshoots a little and settles; this is how long the swing runs
+	(until the error is under half a percent of the step).
+	"""
+	time_to_90 = max(float(time_to_90), 0.0)
+	if time_to_90 <= 0:
+		return 0.0
+	tau90, tauSettle = _ballisticsScale(damping)
+	return time_to_90 * tauSettle / tau90
+
+
+def ballisticsStep(
+	t: float,
+	time_to_90: float,
+	direction: int = 1,
+	damping: float = BALLISTICS_DAMPING,
+) -> float:
+	"""Progress 0 to 1 toward the target at ``t`` seconds after a step starts.
+
+	``time_to_90`` is the rise time when the needle goes up, the fall time when it goes
+	down; the caller picks which from ``direction`` (a negative direction uses the fall
+	time). ``direction`` only names the intent here - the returned fraction is always
+	for the move toward the target, so overshoot above 1 is past the target. The curve
+	reaches 0.9 at ``t == time_to_90`` and returns exactly 1 once rested.
+	"""
+	if t <= 0:
+		return 0.0
+	time_to_90 = max(float(time_to_90), 0.0)
+	if time_to_90 <= 0:
+		return 1.0
+	if t >= ballisticsDuration(time_to_90, damping):
+		return 1.0
+	tau90, _ = _ballisticsScale(damping)
+	wd = sqrt(1.0 - damping ** 2)
+	tau = (tau90 / time_to_90) * float(t)
+	return 1.0 - exp(-damping * tau) * (cos(wd * tau) + damping / wd * sin(wd * tau))
