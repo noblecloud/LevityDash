@@ -20,13 +20,14 @@ from typing import Optional
 from PySide6.QtCore import QCoreApplication, QObject, QRectF, QStandardPaths, Qt, QTimer, QUrl
 
 from LevityDash.lib.ui.lava_ice import celsiusOf, read, Reading
+from LevityDash.lib.ui.thermal_state import stateAt, iceEnd
 
 from .glassquick import _Rows
 
 __all__ = ['ThermalValues', 'place', 'enabled']
 
 LAVA_QUICK = Path(__file__).resolve().parents[5] / 'devtools' / 'lava_quick'
-ROLES = ('id', 'tx', 'ty', 'tw', 'th', 'shown', 'topacity', 'look', 'folder', 'props', 'inner', 'hang', 'floor', 'clipx', 'clipy', 'clipw', 'cliph', 'sdx', 'sdy', 'sdur', 'sser', 'px', 'py', 'pw', 'ph')
+ROLES = ('id', 'tx', 'ty', 'tw', 'th', 'shown', 'topacity', 'look', 'folder', 'props', 'inner', 'hang', 'floor', 'clipx', 'clipy', 'clipw', 'cliph', 'sdx', 'sdy', 'sdur', 'sser', 'px', 'py', 'pw', 'ph', 'state', 'from', 'hotblend', 'lava', 'seed', 'live', 'fps')
 # The field the numbers are baked in (`bake.py`: FIELD, TALL and where `glyph` puts the baseline), in its units.
 FIELD_W, FIELD_H, TALL, BASELINE = 2.5, 1.7, 0.75665, 1.15
 SPARE = 1.04       # how much wider than the label the digits may get when it has no box
@@ -68,6 +69,11 @@ class ThermalValues(QObject):
 		self._dark: dict = {}      # id of the label -> (when, how much light its ice gives off)
 		self._boxes: list = []     # scene rects of the labels, as of the last pass
 		self._leaving: dict = {}   # id of the label -> when its reading left the range
+		self._lastLook: dict = {}  # id of the label -> previous look
+		self._lastState: dict = {}  # id of the label -> previous target state
+		self._from: dict = {}      # id of the label -> state to glide from
+		self._changed: dict = {}   # id of the label -> when its reading last changed
+		self.bakedLava: dict = {}  # id of the label -> the lava pictures for the hot hand-over
 		self._due, self._at, self._step = True, -9.0, None
 
 	# -- what the labels ask for --
@@ -109,6 +115,13 @@ class ThermalValues(QObject):
 		return self.bakery
 
 	def _ready(self, slot: str, made: dict) -> None:
+		if slot.endswith('#lava'):
+			main = slot[:-5]
+			if main in self.asked:
+				self.bakedLava[main] = made
+				self._due = True
+				self.board.update()
+			return
 		if slot in self.asked:
 			self.baked[slot] = made
 			if spots := self.spots.get(slot):   # the number on show stays where it is until the new one covers it
@@ -182,7 +195,33 @@ class ThermalValues(QObject):
 					if slot not in self.known:
 						self.known.add(slot)
 						self.board._lastKey = None   # captured by itself from now on
+					spec = item._lavaIce
+					span = spec.span
+					cold = reading.number if reading.unit == 'c' else (reading.number - 32) / 1.8
+					previous = self._lastLook.get(slot)
+					if self._lastState.get(slot) is not None:
+						self._from[slot] = self._lastState[slot]
+					elif previous == 'lava':
+						self._from[slot] = list(stateAt(spec.lavaFrom, span).values())
+					elif previous == 'ice':
+						self._from[slot] = list(stateAt((iceEnd(span) - 32) / 1.8, span).values())
+					else:
+						self._from[slot] = None
+					self._lastLook[slot] = reading.look
+					self._lastState[slot] = list(stateAt(cold, span).values())
+					self._changed[slot] = now
 					self._bakery().want(slot, reading.number, reading.unit, reading.look, sign=reading.sign)
+					if reading.look == 'stone':
+						celsius = reading.number if reading.unit == 'c' else (reading.number - 32) / 1.8
+						hot_f = spec.lavaFrom * 1.8 + 32
+						if celsius * 1.8 + 32 > hot_f - 4.0:
+							self._bakery().want(slot + '#lava', reading.number, reading.unit, 'lava', sign=reading.sign)
+						else:
+							self._bakery().forget(slot + '#lava')
+							self.bakedLava.pop(slot, None)
+					else:
+						self._bakery().forget(slot + '#lava')
+						self.bakedLava.pop(slot, None)
 				if (row := self._row(slot, item)) is not None:
 					out.append(row)
 			except RuntimeError:   # the label is being deleted
@@ -190,9 +229,15 @@ class ThermalValues(QObject):
 		for slot in [s for s in self.asked if s not in live]:
 			del self.asked[slot]
 			self.baked.pop(slot, None)
+			self.bakedLava.pop(slot, None)
 			self.spots.pop(slot, None)
 			self._dark.pop(slot, None)
+			self._lastLook.pop(slot, None)
+			self._lastState.pop(slot, None)
+			self._from.pop(slot, None)
+			self._changed.pop(slot, None)
 			self._bakery().forget(slot)
+			self._bakery().forget(slot + '#lava')
 			if slot in self.showing:
 				self.shown(slot, False)
 		if [r['id'] for r in out] != [r['id'] for r in self.rows.rows]:
@@ -200,8 +245,14 @@ class ThermalValues(QObject):
 				self.shown(slot, False)
 		self.rows.update(out)
 		lava = any(r['look'] == 'lava' and r['shown'] for r in out)
-		if board.root.property('thermalLive') != lava:
-			board.root.setProperty('thermalLive', lava)
+		stone = any(r['look'] == 'stone' and r['shown'] and r['live'] for r in out)
+		if board.root.property('thermalLava') != lava:
+			board.root.setProperty('thermalLava', lava)
+		if board.root.property('thermalLive') != (lava or stone):
+			board.root.setProperty('thermalLive', lava or stone)
+		stone_fps = max([r['fps'] for r in out if r['look'] == 'stone' and r['shown']] + [0.0])
+		if board.root.property('thermalStoneFps') != stone_fps:
+			board.root.setProperty('thermalStoneFps', stone_fps)
 
 	def _row(self, slot: str, item, fresh: bool = True) -> Optional[dict]:
 		made = self.baked.get(slot)
@@ -230,11 +281,31 @@ class ThermalValues(QObject):
 		width = max(1, round(box.width()))
 		height = max(1, round(width * FIELD_H / FIELD_W))
 		hang = [v for at in (made['hang'] + [[-9, 0], [-9, 0]])[:2] for v in at]
+		look = made['look']
+		stone = {}
+		if look == 'stone':
+			spec = item._lavaIce
+			span = spec.span
+			state = list(stateAt(made.get('celsius', 0.0), span).values())
+			now = time.monotonic()
+			settling = now - self._changed.get(slot, -9.0) < 2.6
+			live = settling or state[0] > 0.05 or state[5] > 0.05 or state[6] > 0.05
+			fps = 30.0 if settling else 20.0 if state[0] > 0.05 else 15.0 if state[5] > 0.05 else 10.0 if state[6] > 0.05 else 0.0
+			f = made.get('celsius', 0.0) * 1.8 + 32.0
+			hot_f = spec.lavaFrom * 1.8 + 32.0
+			t = max(0.0, min(1.0, (f - (hot_f - 4.0)) / 4.0))
+			hot_blend = t * t * (3.0 - 2.0 * t)
+			lava = self.bakedLava.get(slot) if hot_blend > 0.01 else None
+			stone = {'state': state, 'from': self._from.get(slot), 'hotblend': hot_blend,
+				'lava': {'folder': lava['folder'], 'hang': lava['hang'], 'props': lava['props']} if lava else None,
+				'seed': int(made.get('seed', 1)), 'live': bool(live), 'fps': fps}
 		return {'id': slot, 'tx': float(round(box.x())), 'ty': float(round(box.y())), 'tw': float(width), 'th': float(height),   # whole pixels, or what is behind the ice lands one off
 			'shown': item.isVisible() and opacity > 0.002 and reach.intersects(clip), 'topacity': opacity,
-			'look': made['look'], 'folder': QUrl.fromLocalFile(made['folder']).toString(), 'props': made['props'], 'inner': self._inner(slot, box) if made['look'] == 'ice' else 0.0, 'hang': hang,
+			'look': look, 'folder': QUrl.fromLocalFile(made['folder']).toString(), 'props': made['props'], 'inner': self._inner(slot, box) if look in ('ice', 'stone') else 0.0, 'hang': hang,
 			'floor': self._floor(item, box), 'clipx': clip.x(), 'clipy': clip.y(), 'clipw': max(0.0, clip.width()), 'cliph': max(0.0, clip.height()), **moved,
-			**{role: float(round(v)) for role, v in zip(('px', 'py', 'pw', 'ph'), (before.x(), before.y(), before.width(), before.height()))}}
+			**{role: float(round(v)) for role, v in zip(('px', 'py', 'pw', 'ph'), (before.x(), before.y(), before.width(), before.height()))},
+			'state': stone.get('state'), 'from': stone.get('from'), 'hotblend': stone.get('hotblend', 0.0), 'lava': stone.get('lava'),
+			'seed': stone.get('seed', 1), 'live': stone.get('live', False), 'fps': stone.get('fps', 0.0)}
 
 	def _spot(self, slot: str, item, made: dict, fresh: bool = True) -> Optional[tuple]:
 		"""Where the number stands and where the one before it stood, in the coordinates of the label's parent. Worked out from the label's outline

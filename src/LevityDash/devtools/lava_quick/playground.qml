@@ -1,4 +1,4 @@
-// The playground's preview: a ground, and one ice and one lava number over it. playground.py sets every property.
+// The playground's preview: a ground, and one ice, lava or stone number over it. playground.py sets every property.
 import QtQuick
 
 Item {
@@ -6,8 +6,15 @@ Item {
 	property string mode: "ice"             // which number is shown
 	property string iceBaked: ""
 	property string lavaBaked: ""
+	property string stoneBaked: ""
 	property bool iceReady: false
 	property bool lavaReady: false
+	property bool stoneReady: false
+	property var stoneState: null
+	property var stoneFrom: null
+	property real stoneClock: 0
+	property real stoneSwap: 0
+	property string stoneNext: ""
 	property string ground: "night"         // night, sunset, day, grid, colour or picture
 	property color plain: "#6d7f8f"
 	property url picture: ""
@@ -17,7 +24,7 @@ Item {
 	readonly property real boxWidth: Math.min(width, height * 0.93 * 2.5 / 1.7)
 	readonly property real boxHeight: boxWidth * 1.7 / 2.5
 	readonly property real boxX: Math.round((width - boxWidth) / 2)
-	readonly property real boxY: Math.round((height - boxHeight) / 2 + boxHeight * 0.045)      // the digits sit a little above the middle of their box
+	readonly property real boxY: Math.round((height - boxHeight) / 2 + boxHeight * 0.045)
 
 	Item {
 		id: scene
@@ -91,5 +98,21 @@ Item {
 		baked: root.lavaBaked
 		visible: root.mode === "lava" && root.lavaReady
 	}
+	Stone {
+		id: stone
+		objectName: "stone"
+		x: root.boxX; y: root.boxY; width: root.boxWidth; height: root.boxHeight
+		groundItem: scene
+		baked: root.stoneBaked
+		next: root.stoneNext
+		swap: root.stoneSwap
+		targetState: root.stoneState
+		fromState: root.stoneFrom
+		clock: root.stoneClock
+		visible: root.mode === "stone" && root.stoneReady
+		onReadyChanged: root.stoneReady = ready
+		Component.onCompleted: root.stoneReady = ready
+	}
 	FrameAnimation { running: root.playing && lava.visible; onTriggered: lava.clock += Math.min(frameTime, 0.1) }
+	FrameAnimation { running: root.playing && stone.visible; onTriggered: stone.clock += Math.min(frameTime, 0.1) }
 }

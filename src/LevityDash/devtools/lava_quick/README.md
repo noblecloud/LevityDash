@@ -41,6 +41,58 @@ freezing drops hang from the lowest edges. The third channel of the upper half o
 
 `bevel` in `Ice.qml` is how wide the front edge rolls over into the sides; `rounded` in `freeze()` is something else, the corners of the digits' outline.
 
+### Stone
+
+`Stone.qml` + `shaders/stone.frag` are the one material between lava and ice, for `lava-ice: {stone: true}` in the mild range. Above it is lava
+(86 °F and up in the default table), below it ice (14 °F and down); between, the temperature walks it through warm seams, cool dry basalt, damp
+film, beads and a slow runner, frost and widening cracks, an ice skin growing in from edges and seams, and finally the core breaking up until
+only ice is left. The twelve channels come from `lib/ui/thermal_state.py` (`stateAt(celsius, span)`), Qt-free and driven by temperature only.
+`Stone.qml` smooths them with a critically damped spring: 30 fps while a new reading glides or crumbles, 20 fps while seams glow, 15 for a
+runner, 10 for sparkle, otherwise still.
+
+`python bake.py --tiles` writes the two repeating 512 px tiles (8 px wrap border, opaque RGB): `stone.png` holds R height (strata, fractured
+facets, 14 vesicle pits, fine grain), G sparse flecks and B porosity; `beads.png` holds R hemisphere height, G the threshold that makes a bead
+appear and B the order droplets freeze (three radius classes, 30/15/7 px, drawn at `beadScale` 2.6 so a large bead is about 1/8 of a stroke).
+`python bake.py 62° DIR --stone 62` (62 °F; or `bakery.py` with `look='stone'`) runs `bake.stonepictures`: the same
+ice pictures as `bake.py 62° DIR --ice` at that temperature (`shape`/`light` are `iceshape`/`icelight` for the ice skin), a hewn basalt
+`shape.png`/`light.png` from `chip()` at the ice's chip size, and `stoneseams.png` (opaque, upper half R seam distance / 0.06 + 0.5, G seam
+width / 0.06, B plate hash; lower half R plate thickness / 0.06, G ice reach 0 at outline and seams .. 1 mid-stroke, B 0.5), built from the
+lava crust idea with fewer, larger plates (scale 0.30). The same pictures are cached per number and per degree up and down by `bakery.py`;
+its cache key includes `look='stone'` and the bake code hash.
+
+Rebuild with the same line as the others: `pyside6-qsb --glsl "100 es,120,150" --hlsl 50 --msl 12 -o stone.frag.qsb stone.frag`.
+`stone.frag` is assembled from `stone.frag.in` and `shaders/_ice_body.inc` (the ice code copied from `ice.frag`, with `ground` calls written
+as `beneath(...)` so the stone shows through; `tests/ui/test_stone_bake.py` fails if the shared functions drift). While the stone core is
+still there, `clearIce()` in `stone.frag.in` runs the same refraction over the embedded rock: the rock is sampled 1.45× smaller and shifted
+along `deep` (a deep parallax), blurred by five small taps, and the clear rim bends the grid behind it; it fades in by `core` and hands over
+to the ice look exactly as `core` reaches 0. Frost fur and white cracks are added after the ice mix: needles from `veins.png` along the
+outline, plumes from `lines.png` along a subset of seams, so the 24–30 °F frame reads as rock in clear ice with fur at the edges, not as a
+speckled coat. `moss` is a 0..0.6 green-grey stipple in the pits and lower plate edges, default 0, not wired to data (humidity of the same
+place is the likely key).
+
+Dry stone (44–86 °F) is a carved solid block instead: `rock.py` cuts each digit out of a slab (`max(outline(x, y), |z| - T/2)`,
+T 0.32) with the minimum/maximum of scattered tilted planes and fine grain, sphere-traces it once from a nearly parallel eye and
+bakes `rock.png` (upper: normal x, normal y, occlusion; lower: albedo tone, depth, coverage) plus a `shape.png` ink mask.
+`Rock.qml` + `shaders/rock.frag` light those pictures: a warm upper-left key with a 16-step shadow march over the depth picture,
+cool sky fill, albedo `#404145`–`#858078`, near-zero specular. `bakery.py` bakes it under `look='rock'`; `lava-ice: {stone: true}`
+routes 44 °F up to `lava-from` to it and keeps the stone look below 44 °F for wet, frost and ice. Rebuild the shader with
+`pyside6-qsb --glsl "100 es,120,150" --hlsl 50 --msl 12 -o rock.frag.qsb rock.frag`.
+
+Playground: `python playground.py --mode stone` (or the Stone radio) has a temperature slider -10..110 °F showing all twelve channels, a 24 s
+sweep 98 → 10 → 98, pin-a-channel for damp/beads/rime/skin/core, black-grid ground by default, and live sliders for `relief`, `beadScale`,
+`reach`, `moss`, `stoneScale`, `shimmer` and the stone/edge colours. The playground's stone pictures carry 26 °F ice weather so the layers are
+cheap to tune; the board bakes each number at its own temperature.
+
+Thermal playground: `python ../thermal_playground.py` plays the board's temperature reactivity end to end. One -10..110 °F control (slider,
+spin box, typed `62°`) drives the real `lava_ice.read`, `thermal_state.stateAt`, `Bakery` and `glass_quick/ThermalValue.qml`, so the numeral
+follows the temperature (`98°` at 98 … `12°` at 12), lava is 86 °F and up, stone between, and ice at the table's ice end (13.7 °F for the
+default span; 14 °F is still stone at 1% core, 8 °F is ice). The state glides, a new stone number crumbles in, both stone and lava are baked
+and cross-dissolved from 82 °F, and nothing moves while nothing changes. It has a 24 s sweep 98 → 10 → 98, scenario buttons (98, 90, 84, 62,
+46, 28, 14, 8, -5), grounds (black grid, night sky, day, card), and a readout of the active look, the hand-over boundaries, the twelve
+channels, the Bakery state and the fps cap. `--shot OUT.png [--temp F] [--ground G]`, `--selftest` and `--list`; shot and selftest never
+open a visible window or take focus (NSApp Accessory, Tool / WindowDoesNotAcceptFocus, WA_DontShowOnScreen). The Bakery cache lives in
+`LEVITY_THERMAL_CACHE` or `<temp>/levity-thermal-playground`.
+
 `bakery.py` is how a program should bake: `Bakery` runs a process of its own at low priority, keeps the finished numbers on disk, bakes the numbers one degree
 up and down ahead of time, and says `ready` when there is something to show. Keep the old number up until then. `still` in `Ice.qml` keeps the finished picture
 of the ice, so it is only drawn again when what is behind it changes.
