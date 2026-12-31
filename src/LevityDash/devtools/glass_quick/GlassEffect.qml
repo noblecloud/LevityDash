@@ -4,8 +4,9 @@
 // Rain is drawn over the pane, not in its shader: while it rains the finished pane is kept as a picture and is only redrawn when the
 // ground or the card changes, the drops that sit still are baked `rainRate` times a second, and only the running ones are drawn
 // every frame. A dry card has none of this.
-// Frost (`ice`) grows in from the edges, over the pane and under the drops. It is drawn into the same kept picture, so while the ice
-// and the ground stay as they are a frozen card costs nothing per frame; a card without ice has none of it either.
+// Frost (`ice`) grows in from the edges and corners as a matte crystalline cover until the whole pane is frosted over. It is
+// drawn into the same kept picture, so while the ice and the ground stay as they are a frozen card costs nothing per frame; a
+// card without ice has none of it either.
 import QtQuick
 
 Item {
@@ -46,11 +47,11 @@ Item {
 	property real rainTime: rainFreeze >= 0 ? rainFreeze : rainClock
 	NumberAnimation on rainClock { running: root.rain > 0 && root.rainFreeze < 0; from: 0; to: 3600; duration: 3600000; loops: Animation.Infinite }
 
-	property real ice: 0.0                   // 0 none .. 1 frozen over (the middle only misted); 0 costs nothing
+	property real ice: 0.0                   // 0 none .. 1 the pane frosted over; 0 costs nothing
 	property real iceSeed: rainSeed          // which ice: cards with different seeds do not look alike
 	property real iceScale: 1.0              // size of the fronds, 1 for a card of about 200 px on the short side
 
-	property real dew: 0.0                   // morning dew, 0 none .. 1 beaded over; 0 costs nothing
+	property real dew: 0.0                   // morning dew, 0 none .. 1 a dense mist of beads over the whole pane; 0 costs nothing
 	property real dewFreeze: 0.0             // 0 clear beads .. 1 frozen pearls (beads that froze after forming as dew)
 	property real dewSun: 0.0                // 0..1 the sun on the beads: the sunny edge dries first, the glints catch it
 	property real dewScale: 1.0              // bead size, 1 for a card of about 200 px on the short side
@@ -64,7 +65,7 @@ Item {
 	Item {
 		id: picture
 		anchors.fill: parent
-		layer.enabled: root.keep || root.rain > 0 || root.ice > 0
+		layer.enabled: root.keep || root.rain > 0 || root.ice > 0 || root.dew > 0
 		layer.smooth: true
 
 		GlassPane {
@@ -73,17 +74,41 @@ Item {
 			anchors.fill: parent
 		}
 
+		ShaderEffect {
+			anchors.fill: parent; visible: root.dew > 0
+			property variant source: pane.ground
+			property vector2d viewSize: pane.viewSize
+			property color color: root.color
+			property real radius: root.radius
+			property bool squircle: root.squircle
+			property real dew: Math.min(root.dew, 1.0)
+			property real dewSeed: root.dewSeed
+			fragmentShader: Qt.resolvedUrl("shaders/film.frag.qsb")
+		}
+
 		Loader {
 			anchors.fill: parent
 			active: root.ice > 0
 			sourceComponent: Item {
 				Image { id: edgeImage; source: Qt.resolvedUrl("textures/ice_edge.png"); visible: false; smooth: true; mipmap: true }
 				Image { id: cornerImage; source: Qt.resolvedUrl("textures/ice_corner.png"); visible: false; smooth: true; mipmap: true }
+				Image { id: grainImage; source: Qt.resolvedUrl("textures/ice_grain.png"); visible: false; smooth: true; mipmap: true }
+				ShaderEffectSource {
+					id: grainTile
+					sourceItem: grainImage
+					wrapMode: ShaderEffectSource.Repeat
+					live: false
+					visible: false
+					smooth: true
+					mipmap: true
+					textureSize: Qt.size(512, 512)
+				}
 				ShaderEffect {
 					anchors.fill: parent
 					property variant source: pane.ground
 					property variant edgeMap: edgeImage
 					property variant cornerMap: cornerImage
+					property variant grainMap: grainTile
 					property vector2d viewSize: pane.viewSize
 					property vector2d light: root.light
 					property color color: root.color
@@ -127,8 +152,17 @@ Item {
 				visible: false
 				live: false
 				smooth: true
-				readonly property real detail: Math.min(1.5, Screen.devicePixelRatio)
+				readonly property real detail: Math.max(1.0, Screen.devicePixelRatio)
 				textureSize: Qt.size(Math.ceil(root.width * detail), Math.ceil(root.height * detail))
+				// live: false means the bead field is only rebuilt when asked; its inputs can change at any time.
+				Connections {
+					target: root
+					function onDewChanged() { dewTexture.scheduleUpdate() }
+					function onDewSunChanged() { dewTexture.scheduleUpdate() }
+					function onLightChanged() { dewTexture.scheduleUpdate() }
+					function onDewScaleChanged() { dewTexture.scheduleUpdate() }
+					function onDewSeedChanged() { dewTexture.scheduleUpdate() }
+				}
 			}
 			ShaderEffect {
 				anchors.fill: parent

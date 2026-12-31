@@ -26,9 +26,11 @@ from pathlib import Path
 
 _ARGV, sys.argv = sys.argv[1:], sys.argv[:1]
 HERE = Path(__file__).resolve().parent / 'glass_quick'
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from _nofront import accessory, quiet  # noqa: E402
 MODEL_PATH = Path(__file__).resolve().parent.parent / 'lib' / 'ui' / 'dewfrost.py'
 #: Kept in step with `weatherfeed.AUTO_ICE_MOST`, `AUTO_DEW_MOST` and `FROZEN_DEW_FROST`.
-AUTO_ICE_MOST, AUTO_DEW_MOST, FROZEN_DEW_FROST = 0.25, 0.45, 0.35
+AUTO_ICE_MOST, AUTO_DEW_MOST, FROZEN_DEW_FROST = 1.0, 1.0, 0.0
 
 
 def loadModel():
@@ -174,6 +176,7 @@ def main() -> int:
 	from PySide6.QtQuick import QQuickView
 
 	app = QGuiApplication(sys.argv)
+	accessory()
 	w, h = (int(v) for v in args.size.lower().split('x'))
 	info = SCENARIOS[args.scenario]
 	sky = Path(tempfile.mkdtemp()) / 'sky.png'
@@ -211,6 +214,7 @@ def main() -> int:
 	root.setProperty('cardR', 40)
 	root.setProperty('scale_', max(0.6, min(2.0, ((w - 30 - 24 * 4) / 4) / 200)))
 	root.setProperty('skyColor', '#ffffff' if info['sky'] == 'day' else '#8ea4cc')
+	quiet(view)
 	view.resize(w, h)
 	view.show()
 	pump(0.7)

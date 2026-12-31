@@ -20,6 +20,8 @@ from pathlib import Path
 
 _ARGV, sys.argv = sys.argv[1:], sys.argv[:1]
 HERE = Path(__file__).resolve().parent / 'glass_quick'
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from _nofront import accessory, quiet  # noqa: E402
 
 
 def skyPicture(kind: str, w: int, h: int, path: Path):
@@ -70,6 +72,7 @@ def main() -> int:
 	from PySide6.QtQuick import QQuickView
 
 	app = QGuiApplication(sys.argv)
+	accessory()
 	w, h = (int(v) for v in args.size.lower().split('x'))
 	sky = Path(tempfile.mkdtemp()) / 'sky.png'
 	skyPicture(args.sky, w, h, sky)
@@ -101,6 +104,7 @@ def main() -> int:
 		root.setProperty('cardR', 28)
 		root.setProperty('scale_', max(0.6, min(2.0, min(cw, ch) / 200)))
 	root.setProperty('everyFrame', args.bench)
+	quiet(view)
 	view.resize(w, h)
 	view.show()
 

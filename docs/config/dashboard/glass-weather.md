@@ -14,8 +14,8 @@ border:
 | Option | Value | What it draws |
 |---|---|---|
 | `rain` | `auto`, or `0`..`1` | Drops that land, merge and run: the live rain rate. |
-| `dew` | `auto`, or `0`..`1` | Fine, round, static beads on the pane, denser when heavier. |
-| `ice` | `auto`, or `0`..`1` | Frost growing in from the card's edges as fine feathers. |
+| `dew` | `auto`, or `0`..`1` | A dense mist of microscopic beads over the whole pane, with growing medium beads and a few coalesced drops on top; heavier when wetter. |
+| `ice` | `auto`, or `0`..`1` | A matte crystalline frosting that grows in from the edges and corners until the pane is frosted over, with feathery plumes at the front and thicker white rime at the border. |
 
 `auto` follows the weather through `lib/ui/weatherfeed.py`; a number fixes the amount (1 fills the pane). `rain` and `ice`
 need the Qt Quick glass (the Quick board); `dew` uses the same glass. `frost` on its own is a glass *style* (`style: frost`),
@@ -43,8 +43,9 @@ dew point below freezing):
 - air can still read +2 to +4 °C when the ground is frosting, which is the case air temperature alone misses;
 - **black frost**: the surface is below 0 °C but above the frost point, so the air is too dry for anything white to form.
   Nothing is drawn;
-- **hoar** frost grows straight from vapour (feathery, from the card's edges); **frozen dew** is beads that formed first
-  as dew and froze later, drawn as frozen pearls with a little frost creeping between them;
+- **hoar** frost grows straight from vapour (feathery plumes from the card's edges and corners that fill in as a full matte
+  crystalline cover); **frozen dew** is beads that formed first as dew and froze later, drawn as opaque white frosted beads
+  with frost creeping between them;
 - grows slowly over hours, heavier the longer it has been below the frost point and the more humid the air;
 - snow falling means no new frost; fog feeds it too.
 
@@ -109,11 +110,25 @@ Dew and frost build over hours and linger after the cause ends, so the model kee
   keeps a frosty morning. Each stored reading may stand for up to 3 h (`HISTORY_MAX_AGE`). Without history the pane
   starts empty and the log says so (`dew/frost: no history to replay; starting with nothing on the glass`).
 
-On the pane, `dew: auto` lets at most 0.45 of the pane fill with beads (`AUTO_DEW_MOST`, the beads are fine and clear) and
-`ice: auto` at most 0.25 (`AUTO_ICE_MOST`; cards have captions and need to stay readable). A fixed YAML number may go up to
-1. Frozen dew shows as beads with 0.35 of the frost shader between them (`FROZEN_DEW_FROST`); hoar shows the meltwater as
-wet beads while the frost thins. Beads and frost light from the board's own light (`lib/light.py`): the sunny side dries
-first, and beads catch a glint.
+On the pane, `dew: auto` lets the pane fill with beads up to `AUTO_DEW_MOST = 1.0` and `ice: auto` up to
+`AUTO_ICE_MOST = 1.0`: both caps were raised from 0.45 / 0.25 so a heavy morning reaches the full look. The caps are not a
+readability guard: full frost drops small white captions to about 2:1 contrast, so keeping text readable under heavy frost
+needs thinning behind the text or dark ink, not a lower cap. A fixed YAML number may go up to 1 as well. Frozen dew shows as
+frozen beads on the dew film, with no frost shader between them (`FROZEN_DEW_FROST = 0`); hoar shows the meltwater as wet
+beads while the frost thins. Beads and frost light from the board's own light (`lib/light.py`): the sunny side dries first,
+and beads catch a glint.
+
+**The look.** Dew has a milky **film** in the card's kept picture (`shaders/film.frag`): the ground blurred in a 20 px disc
+(24 taps), lifted toward the sky's white with a very fine static grain and low-frequency unevenness, full by dew 0.5. On top
+the baked bead field (`shaders/dew_beads.frag`) packs beads in fixed logical px — micro 2.4 px, fine 4.6 px, medium 9 px and
+large 24 px cells — checking the 3 x 3 neighbouring cells so beads can sit anywhere in a cell; micro/fine beads and the film
+cover first (0 to 0.45), then medium and large drops coarsen (0.25 to 1). The field is still a baked texture (`live: false`),
+rebuilt at the full device pixel ratio when the amount, sun, light, scale or seed changes (`scheduleUpdate`).
+`shaders/dew_drops.frag` gives every bead a specular glint and a lens over the unblurred ground, so the larger beads read
+dark and wet through the film. Frost (`shaders/ice.frag`) is a full matte crystalline cover from the tiled, repeating grain
+sheet `textures/ice_grain.png` (fine granular crystal, mottling and sparkling facets) growing from the whole border, with the
+feathery plume maps (`ice_edge.png`, `ice_corner.png`) riding its front and thicker granular rime along the rim. At a
+strong hoar the whole pane is frosted over.
 
 ## Playground
 
@@ -134,10 +149,11 @@ poetry run python src/LevityDash/devtools/dew_playground.py --list
 (Or `env -u PYTHONPATH .venv/bin/python src/LevityDash/devtools/dew_playground.py`; it needs only PySide6 and numpy, not the
 app or its config.)
 
-- **Scenarios**: clear calm night dew, overcast, wind 6 m/s, air +3 °C hoar, black frost, heavy hoar, dry spread, frost at
-  06:00 burning off, grey still morning lingering, dew at 06:00 drying, rain (no dew), missing cloud/wind (capped at half),
-  and frost staying under an overcast −2 °C morning. A scenario is a short script of slider values by clock hour: moving the
-  clock across 06:00 swaps the sliders to the morning stage, which is what keeps a clear cold night before a grey morning.
+- **Scenarios**: dew morning (the heavy, fully misted pane), overcast, wind 6 m/s, air +3 °C hoar, black frost, heavy hoar
+  (the pane frosted over), dry spread, frost at 06:00 burning off, grey still morning lingering, dew at 06:00 drying, rain
+  (no dew), missing cloud/wind (capped at half), and frost staying under an overcast −2 °C morning. A scenario is a short
+  script of slider values by clock hour: moving the clock across 06:00 swaps the sliders to the morning stage, which is
+  what keeps a clear cold night before a grey morning.
 - **Time of night**: 18:00 → noon next day, a minute a step. `Play the night` crosses the whole window in 45 s, advancing the
   weather and the model together minute by minute (not a scrub of precomputed frames).
 - **Weather**: air temperature, dew point, low/mid/high cloud, wind, an optional measured surface (checkbox; otherwise the
@@ -189,11 +205,31 @@ scenario table with the model's verdicts; `--selftest` drives every control and 
 
   It prints how many mornings come out dew, hoar/frozen dew, and black frost, by month and by local hour.
 
+## Rebuilding the look
+
+The frost pictures are grown offline, once, by `make_frost.py` (needs numpy, scipy and Pillow):
+
+```sh
+python src/LevityDash/devtools/glass_quick/make_frost.py
+```
+
+It writes `textures/ice_edge.png`, `textures/ice_corner.png` and the tiled `textures/ice_grain.png`. The shaders are
+compiled to `.qsb` with Qt's shader baker (run from the `shaders` directory so `rain.glsl` is found):
+
+```sh
+cd src/LevityDash/devtools/glass_quick/shaders
+pyside6-qsb --glsl "100 es,120,150" --hlsl 50 --msl 12 -o ice.frag.qsb ice.frag
+pyside6-qsb --glsl "100 es,120,150" --hlsl 50 --msl 12 -o film.frag.qsb film.frag
+pyside6-qsb --glsl "100 es,120,150" --hlsl 50 --msl 12 -o dew_beads.frag.qsb dew_beads.frag
+pyside6-qsb --glsl "100 es,120,150" --hlsl 50 --msl 12 -o dew_drops.frag.qsb dew_drops.frag
+```
+
 ## Notes
 
 - `lib/ui/frostglass.py` (`fromWeather`) is still importable for `ice: auto`'s old reasoning until the new model has been
-  seen; `weatherfeed.iceAmount()` now asks `dewfrost` instead. Boards with `ice: auto` get the new model with no change
-  to their file; boards without `ice` or `dew` are unchanged.
+  seen; `weatherfeed.iceAmount()` now asks `dewfrost` instead. Boards with `ice: auto` get the new model and the new full
+  frosting with no change to their file (the look is stronger than the old capped 0.25); boards without `ice` or `dew` are
+  unchanged.
 - Constants: Magnus coefficients (Alduchov & Eskridge 1996, WMO); night-time surface cooling 3–5 K below the 2 m air
   (surface minimum thermometers; Garratt & Segal 1988) taken as 4 K; cloud long-wave opacities (low 1.0, mid 0.8, high
   0.25); wind mixing out the inversion at about 4 m/s. Every constant is a named, commented constant at the top of
