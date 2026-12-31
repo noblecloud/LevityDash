@@ -300,6 +300,8 @@ def preview(text: str) -> str:
 		expression = Expression.parse(text)
 		if expression.usesValue:
 			return '`value` only means something in a display property.'
+		if expression.usesAge:
+			return '`age` only means something in a display property.'
 		from LevityDash.lib.plugins.computed import computedEngine
 		result, used = computedEngine().peek(expression)
 	except ExpressionError as error:

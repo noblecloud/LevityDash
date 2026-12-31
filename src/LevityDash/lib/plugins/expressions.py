@@ -196,10 +196,12 @@ _YESTERDAY = 'yesterday'
 #: Local midnight to now: `today` without the hours still to come.
 _SOFAR = 'sofar'
 _VALUE = 'value'
+#: How long the displayed value has been what it is, for a display that maps it to a state (status lights).
+_AGE = 'age'
 #: The calendar-day windows: name to days from today.
 _DAYS = {_TODAY: 0, _YESTERDAY: -1, _SOFAR: 0}
 _DAY_NAMES = {0: _TODAY, -1: _YESTERDAY}
-_RESERVED_NAMES = frozenset({_TODAY, _YESTERDAY, _SOFAR, _VALUE})
+_RESERVED_NAMES = frozenset({_TODAY, _YESTERDAY, _SOFAR, _VALUE, _AGE})
 
 _WINDOW_FUNCTIONS = frozenset({'min', 'max', 'avg', 'sum', 'event', 'event_age', 'event_length'})
 #: Functions that can take keys at a place, and the one that counts them.
@@ -273,7 +275,7 @@ class Expression:
 	``plainKey`` is set when the whole expression is one key. Callers should
 	subscribe to that key directly instead of computing anything.
 	"""
-	__slots__ = ('text', 'key', 'plainKey', 'keys', 'series', 'points', 'places', 'stales', 'usesValue', '_tree', '_placeholders')
+	__slots__ = ('text', 'key', 'plainKey', 'keys', 'series', 'points', 'places', 'stales', 'usesValue', 'usesAge', '_tree', '_placeholders')
 
 	_interned: Dict[str, 'Expression'] = {}
 
@@ -292,6 +294,8 @@ class Expression:
 	#: True when the expression refers to ``value``, the displayed value of
 	#: the item it belongs to.
 	usesValue: bool
+	#: True when the expression refers to ``age``, how long that value has been what it is (a duration).
+	usesAge: bool
 
 	@classmethod
 	def parse(cls, text: str) -> 'Expression':
@@ -319,7 +323,7 @@ class Expression:
 		self._placeholders = placeholders
 		_check(tree, placeholders, text)
 
-		self.keys, self.series, self.points, self.places, self.usesValue = _inputs(tree, placeholders, text)
+		self.keys, self.series, self.points, self.places, self.usesValue, self.usesAge = _inputs(tree, placeholders, text)
 		self.stales = _stales(tree, placeholders) if self.places else frozenset()
 		body = tree.body
 		if isinstance(body, ast.Name) and isinstance(placeholders.get(body.id), CategoryItem):
@@ -345,17 +349,20 @@ class Expression:
 		"""Every key this expression reads, in any form."""
 		return self.keys | {i.key for i in self.series} | {i.key for i in self.points}
 
-	def evaluate(self, resolver: Resolver, now: Optional[datetime] = None, value: Any = Missing) -> Any:
+	def evaluate(self, resolver: Resolver, now: Optional[datetime] = None, value: Any = Missing, age: Any = Missing) -> Any:
 		"""Evaluate against ``resolver``. Returns ``Missing`` when an input
-		the result depends on has no value."""
-		return self.evaluateCounted(resolver, now, value)[0]
+		the result depends on has no value. ``age`` is a timedelta (how long
+		``value`` has been what it is), or a measurement of time."""
+		return self.evaluateCounted(resolver, now, value, age)[0]
 
-	def evaluateCounted(self, resolver: Resolver, now: Optional[datetime] = None, value: Any = Missing) -> Tuple[Any, int]:
+	def evaluateCounted(self, resolver: Resolver, now: Optional[datetime] = None, value: Any = Missing, age: Any = Missing) -> Tuple[Any, int]:
 		"""``(result, members)``: the result, and how many readings at a place
 		it used. ``members`` is 0 for an expression with no place."""
 		if now is None:
 			now = datetime.now().astimezone()
-		evaluator = _Evaluator(resolver, now, value, self._placeholders, self.text)
+		if isinstance(age, timedelta):
+			age = _asTime(age)
+		evaluator = _Evaluator(resolver, now, value, age, self._placeholders, self.text)
 		result = evaluator.eval(self._tree.body)
 		return result, evaluator.counted
 
@@ -508,6 +515,9 @@ def _check(tree: ast.AST, placeholders: Mapping[str, Any], text: str) -> None:
 			allowed.update(id(n) for n in ast.walk(node.args[1]))
 		elif isinstance(node, ast.BinOp) and isinstance(node.op, (ast.Mult, ast.Div)):
 			allowed.update(id(side) for side in (node.left, node.right) if _isDuration(side, placeholders))
+		elif isinstance(node, ast.Compare) and any(isinstance(n, ast.Name) and n.id == _AGE for n in ast.walk(node)):
+			# `age > 10m`: a duration beside `age`, the only place a span is a value to compare with.
+			allowed.update(id(n) for n in ast.walk(node) if _isDuration(n, placeholders))
 		if isinstance(node, ast.Call):
 			for keyword in node.keywords:
 				allowed.update(id(n) for n in ast.walk(keyword.value))
@@ -664,7 +674,7 @@ def _inputs(tree: ast.AST, placeholders: Mapping[str, Any], text: str):
 				points.add(PointInput(key, _durationOf(node.args[1], placeholders)))
 			else:
 				series.add(SeriesInput(key, _seriesWindow(node, placeholders)))
-	usesValue = False
+	usesValue = usesAge = False
 	for node in ast.walk(tree):
 		if _isKey(node, placeholders) and id(node) not in windowed:
 			keys.add(placeholders[node.id])
@@ -672,7 +682,9 @@ def _inputs(tree: ast.AST, placeholders: Mapping[str, Any], text: str):
 			places.add(placeholders[node.id])
 		elif isinstance(node, ast.Name) and node.id == _VALUE:
 			usesValue = True
-	return frozenset(keys), frozenset(series), frozenset(points), frozenset(places), usesValue
+		elif isinstance(node, ast.Name) and node.id == _AGE:
+			usesAge = True
+	return frozenset(keys), frozenset(series), frozenset(points), frozenset(places), usesValue, usesAge
 
 
 def _stales(tree: ast.AST, placeholders: Mapping[str, Any]) -> FrozenSet[timedelta]:
@@ -716,9 +728,9 @@ def _isBareNumber(value: Any) -> bool:
 
 
 class _Evaluator:
-	__slots__ = ('resolver', 'now', 'value', 'placeholders', 'text', 'counted', 'asOf')
+	__slots__ = ('resolver', 'now', 'value', 'age', 'placeholders', 'text', 'counted', 'asOf')
 
-	def __init__(self, resolver: Resolver, now: datetime, value: Any, placeholders: Mapping[str, Any], text: str, asOf: Optional[datetime] = None):
+	def __init__(self, resolver: Resolver, now: datetime, value: Any, age: Any, placeholders: Mapping[str, Any], text: str, asOf: Optional[datetime] = None):
 		#: When the keys are read, for an expression inside ``at``; None reads them as they are now.
 		self.asOf = asOf
 		#: Readings at a place that the aggregates used so far.
@@ -726,6 +738,7 @@ class _Evaluator:
 		self.resolver = resolver
 		self.now = now
 		self.value = value
+		self.age = age
 		self.placeholders = placeholders
 		self.text = text
 
@@ -755,6 +768,8 @@ class _Evaluator:
 	def _name(self, name: str) -> Any:
 		if name == _VALUE:
 			return self.value
+		if name == _AGE:
+			return self.age
 		key = self.placeholders[name]
 		if isinstance(key, UnitLiteral):
 			return key
@@ -993,7 +1008,7 @@ class _Evaluator:
 		args = node.args
 		if _isAtExpression(node, self.placeholders):
 			when = self.now + _durationOf(args[1], self.placeholders)
-			inner = _Evaluator(self.resolver, when, self.value, self.placeholders, self.text, asOf=when)
+			inner = _Evaluator(self.resolver, when, self.value, self.age, self.placeholders, self.text, asOf=when)
 			result = inner.eval(args[0])
 			self.counted += inner.counted
 			return result

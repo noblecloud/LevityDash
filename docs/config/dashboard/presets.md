@@ -91,6 +91,7 @@ These are in the app's `presets` folder. Copy one into your own `presets` folder
 | `polar-card` | A titled polar plot: rose, trail or clock | `title`, `plot`, `direction`, `speed`, `key`, `window`, `style`, `facing` |
 | `alert-strip` | A wide, short panel: a word, the reading behind it and context readings | `headline`, `color`, `key`, `items` |
 | `climate-card` | One room or chamber: temperature over its day, a humidity ring, dew point, gap, range | `title`, `id`, `temp_min`, `temp_max`, `humid_min`, `humid_max` |
+| `status-grid` | A grid of status lights: filled dot ok, half-filled warn, filled square bad, dim dot off, hollow ring unknown | `items`, `columns`, `label`, `stale_after`, `prefix`, `slots` |
 | `zone-dial`, `readout-bar`, `hero-readings` | A zoned dial, a captioned bar, a titled panel of four readings | See the files |
 
 Every property has a `doc:` line in its file. The dashboards in `docs/design-references/dashboards` use them: `station`, `storm`, `sky`, `week`, `garden`, `wind`, `rain`, `house`, `homelab`, `glance` and `gallery`.

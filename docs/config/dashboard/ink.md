@@ -42,7 +42,7 @@ Swap it for a round battery dial of the same sensor, or point it at another room
 
 `ink-clock`, `ink-outside`, `ink-rain`, `ink-daylight`, `ink-hero`, `ink-hero-wide`, `ink-ring`, `ink-humidity`, `ink-room`, `ink-week`, `ink-pill`, `ink-strip`, `ink-bars`, `ink-dial`, `ink-moon`, `ink-state`, `ink-note`. Every one has `tone` and `accent`; the others are listed in the file's `props:` with a note each. A tile is drawn for a size in cells but takes whatever `geometry` it is given, so a tile keeps its shape if you give it a shape that fits.
 
-Every drawing is the `marks` display (`style: rules | dots | hairs | waves | ticks | ranges | ring | compass | line | bars | moon`), which you can also use on its own. `line` and `bars` take `hours` and `offset`: `hours: 24, offset: -24` is the day that has gone, and the accent marks now.
+Every drawing is the `marks` display (`style: rules | dots | hairs | waves | ticks | ranges | ring | compass | line | bars | moon | lights`), which you can also use on its own. `line` and `bars` take `hours` and `offset`: `hours: 24, offset: -24` is the day that has gone, and the accent marks now. For many states at once (OK, warn, bad, off, unknown), `style: lights` with `preset: status-grid`: [status lights](status-lights.md).
 
 Edit `docs/design-references/showcase/inkkit.py` (the presets), `ink.py` and `inkwidgets.py` (the dashboards) and run `build.py`; the files are generated.
 

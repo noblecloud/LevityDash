@@ -1,0 +1,18 @@
+# Every state a status light can show, on made-up keys: ok, warn, bad, off, unknown (a key no source publishes),
+# and the word states a plugin may publish (`running`, `degraded`, `down`). Percentages are whole percent numbers
+# (86 is 86 %). Stale needs a live source gone quiet and is not made by a static scenario.
+# Use it with a status-grid board, e.g. --freeze-time 2026-10-07T15:40:00.
+name: status-lights
+description: 'Status lights in every state: ok, warn, bad, off, unknown, and word states running/degraded/down.'
+keys:
+  status.api.up: {value: 1, unit: count, title: API up}
+  status.disk.used: {value: 86, unit: '%', title: Disk used}
+  status.backup.ok: {value: 0, unit: count, title: Backup ok}
+  status.door.open: {value: 1, unit: count, title: Door open}
+  status.tank.level: {value: 42, unit: '%', title: Tank level}
+  status.soil.moisture: {value: 12, unit: '%', title: Soil moisture}
+  status.lamp.on: {value: 0, unit: count, title: Lamp on}
+  status.svc.state: {value: degraded, unit: str, title: Service state}
+  status.svc2.state: {value: down, unit: str, title: Second service state}
+  status.cpu.temp: {value: 64, unit: c, title: Core temperature}
+  status.job.state: {value: running, unit: str, title: Job state}
