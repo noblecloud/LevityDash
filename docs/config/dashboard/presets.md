@@ -74,6 +74,7 @@ These are in the app's `presets` folder. Copy one into your own `presets` folder
 |---|---|---|
 | `stat-row` | A row of small readings that share one title size and one value size | `items`, `titleGroup`, `valueGroup`, `font` |
 | `feed` | A short list or feed from numbered slots: title, detail, time, kind dot; empty, loading and `+N more` | `prefix`, `rows`, `title`, `time`, `mark`, `more`, `cycle`, `empty`, `size` |
+| `ranking` | The biggest few of a set: rows sorted by a key, bars behind them, change tick, leader accent and an Others total | `rows`, `prefix`, `slots`, `limit`, `order`, `scale`, `other`, `size`, `title`, `change` |
 | `reading-list` | A stack of small readings with muted titles | `items`, `direction`, `spacing`, `font`, `precision`, `titleGroup`, `valueGroup` |
 | `list-panel` | A titled panel that holds a `reading-list` | `title`, `items`, `spacing`, `font` |
 | `callout` | One headline reading with a list of supporting readings beside it | `key`, `title`, `color`, `precision`, `items`, `hero_box`, `list_box` |

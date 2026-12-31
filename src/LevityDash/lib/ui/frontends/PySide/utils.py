@@ -357,13 +357,15 @@ def loadPanels(parent, items, parentItems, panelType, **kwargs) -> List[Stateful
 	return newItems
 
 
-def loadStacks(parent, items, parentItems, valueStack, grid=False, **kwargs):
+def loadStacks(parent, items, parentItems, valueStack, grid=False, sortedStack=False, **kwargs):
 	global itemCount
 
 	if grid:
 		from LevityDash.lib.ui.frontends.PySide.Modules.Containers.Stacks import GridStack as Stack
 	elif valueStack:
 		from LevityDash.lib.ui.frontends.PySide.Modules.Containers import ValueStack as Stack
+	elif sortedStack:
+		from LevityDash.lib.ui.frontends.PySide.Modules.Containers import SortedStack as Stack
 	else:
 		from LevityDash.lib.ui.frontends.PySide.Modules.Containers import Stack
 
@@ -614,8 +616,8 @@ def _loadItemGroup(parent: 'Panel', _type: str, group: list[dict], existing: lis
 			items = loadMoon(parent, group, existing, **kwargs)
 		case 'graph':
 			items = loadGraphs(parent, group, existing, **kwargs)
-		case 'value-stack' | 'stack' | 'grid':
-			items = loadStacks(parent, group, existing, valueStack=_type == 'value-stack', grid=_type == 'grid', **kwargs)
+		case 'value-stack' | 'stack' | 'grid' | 'sorted-stack':
+			items = loadStacks(parent, group, existing, valueStack=_type == 'value-stack', grid=_type == 'grid', sortedStack=_type == 'sorted-stack', **kwargs)
 		case str(panel):
 			match panel:
 				case 'titled-group':

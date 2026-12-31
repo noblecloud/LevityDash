@@ -23,6 +23,7 @@
 		- [Glyphs and icon packs](config/dashboard/icons.md)
 		- [Table](config/dashboard/table.md)
 		- [Feed](config/dashboard/feed.md)
+		- [Ranking](config/dashboard/ranking.md)
 		- [Size groups](config/dashboard/size-groups.md)
 		- [Value Sources](config/dashboard/expressions.md)
 		- [Switch](config/dashboard/switch.md)

@@ -206,7 +206,7 @@ _RESERVED_NAMES = frozenset({_TODAY, _YESTERDAY, _SOFAR, _VALUE, _AGE})
 _WINDOW_FUNCTIONS = frozenset({'min', 'max', 'avg', 'sum', 'event', 'event_age', 'event_length'})
 #: Functions that can take keys at a place, and the one that counts them.
 _AGGREGATES = frozenset({'min', 'max', 'avg', 'count'})
-_FUNCTIONS = frozenset({'min', 'max', 'avg', 'count', 'at', 'abs', 'to', 'sum', 'event', 'event_age', 'event_length'})
+_FUNCTIONS = frozenset({'min', 'max', 'avg', 'count', 'at', 'abs', 'sign', 'to', 'sum', 'event', 'event_age', 'event_length'})
 #: The functions that work on the latest event of a rate: its amount, how long ago it began, how long it lasted.
 _EVENT_FUNCTIONS = frozenset({'event', 'event_age', 'event_length'})
 #: How far back `event()` looks for the start of the event it totals.
@@ -626,9 +626,9 @@ def _checkCall(name: str, args: Sequence[ast.AST], placeholders: Mapping[str, An
 		case 'at':
 			if len(args) != 2 or _durationOf(args[1], placeholders) is None:
 				raise ExpressionError(f'{text!r}: at() takes a key or an expression and an offset, like at(a.b, -3h)')
-		case 'abs':
+		case 'abs' | 'sign':
 			if len(args) != 1:
-				raise ExpressionError(f'{text!r}: abs() takes one argument')
+				raise ExpressionError(f'{text!r}: {name}() takes one argument')
 		case 'sum':
 			if len(args) != 2 or not _isKey(args[0], placeholders) or _windowOf(args[1], placeholders) is None:
 				raise ExpressionError(f'{text!r}: sum() takes a rate key and a window, like sum(a.b, 24h)')
@@ -1042,4 +1042,10 @@ class _Evaluator:
 		match name:
 			case 'abs':
 				return abs(values[0])
+			case 'sign':
+				try:
+					number = float(values[0])
+				except (TypeError, ValueError) as e:
+					raise ExpressionError(f'{self.text!r}: sign() needs a number') from e
+				return 1.0 if number > 0 else -1.0 if number < 0 else 0.0
 		raise ExpressionError(f'{self.text!r}: cannot call {name}()')
