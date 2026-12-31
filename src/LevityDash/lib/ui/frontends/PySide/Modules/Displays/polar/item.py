@@ -1371,11 +1371,12 @@ def makeRadarParts(host: QGraphicsItem, radar_, area) -> tuple:
 
 
 def dropRadarParts(parts) -> None:
+	# The parts are Python-owned QGraphicsItems with paint/boundingRect overrides: removing
+	# and dropping them inside a paint pass frees the wrapper Qt is still walking (see
+	# itemLifetime). dispose() takes them out of the scene now and frees them next turn.
+	from LevityDash.lib.ui.frontends.PySide import itemLifetime
 	for part in parts:
 		try:
-			scene = part.scene()
-			part.setParentItem(None)
-			if scene is not None:
-				scene.removeItem(part)
+			itemLifetime.dispose(part)
 		except RuntimeError:
 			pass

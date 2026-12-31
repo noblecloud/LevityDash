@@ -98,6 +98,10 @@ class RadarPopover(QGraphicsItem):
 			PulseDriver.shared().release(self)
 		scene = self.scene()
 		if scene is not None:
-			scene.removeItem(self)
+			# The popover can be closed from an itemChange while a paint pass is walking the
+			# scene (a panel deleted mid-repaint). dispose() removes it now and holds the last
+			# reference until the next event-loop turn, so the wrapper cannot die under Qt.
+			from LevityDash.lib.ui.frontends.PySide import itemLifetime
+			itemLifetime.dispose(self)
 		if getattr(self._source, '_overlay', None) is self:
 			self._source._overlay = None

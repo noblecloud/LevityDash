@@ -128,10 +128,12 @@ class OverlayPart(QGraphicsItem):
 			wanted = [QRectF(self._rect.left() + c*w, self._rect.top() + r*h, w, h) for r in range(rows) for c in range(cols)]
 		if [t._rect for t in self._tiles] == wanted:
 			return
+		# The tiles are Python-owned items with a paint override; a resize can land while a
+		# paint pass still holds them (see itemLifetime). dispose() unparents and removes them
+		# now, and keeps them alive until the next event-loop turn.
+		from LevityDash.lib.ui.frontends.PySide import itemLifetime
 		for tile in self._tiles:
-			tile.setParentItem(None)
-			if tile.scene() is not None:
-				tile.scene().removeItem(tile)
+			itemLifetime.dispose(tile)
 		self._tiles = [_Tile(self, rect) for rect in wanted]
 
 	def update(self, rect: Optional[QRectF] = None):   # noqa: A003 - repaint only the squares the rectangle touches
