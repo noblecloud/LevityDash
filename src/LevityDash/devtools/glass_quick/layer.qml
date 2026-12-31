@@ -92,6 +92,7 @@ Item {
 				even: model.even
 				rain: model.rain; rainScale: model.rainScale; rainQuality: model.rainQuality; rainSeed: model.rainSeed
 				ice: model.ice; iceScale: model.iceScale; iceSeed: model.iceSeed
+				dew: model.dew; dewFreeze: model.dewFreeze; dewSun: model.dewSun; dewScale: model.dewScale; dewSeed: model.dewSeed
 				keep: root.keepPanes
 			}
 				}

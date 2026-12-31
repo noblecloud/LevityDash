@@ -44,6 +44,7 @@
 		- [Target zone](config/dashboard/zone-plot.md)
 		- [Timeline](config/dashboard/timeline.md)
 		- [Ambient](config/dashboard/ambient.md)
+		- [Weather on the glass](config/dashboard/glass-weather.md)
 		- [Heatmap](config/dashboard/heatmap.md)
 		- [Flow](config/dashboard/flow.md)
 		- [Slab board](config/dashboard/slabs.md)

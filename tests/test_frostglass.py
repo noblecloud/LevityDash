@@ -28,3 +28,15 @@ def test_glass_ice_key():
 	assert glass.decode({'style': 'liquid', 'ice': 0.4}) == glass.decode('liquid')
 	with pytest.raises(ValueError):
 		glass.decode({'style': 'liquid', 'ice': 3})
+
+
+def test_glass_dew_key():
+	assert glass.decode('liquid').dew is None
+	assert glass.decode({'style': 'liquid', 'dew': 'off'}).dew is None
+	assert glass.decode({'style': 'liquid', 'dew': 'auto'}).dew == 'auto'
+	assert glass.decode({'style': 'liquid', 'dew': True}).dew == 'auto'
+	assert glass.decode({'style': 'frost', 'dew': 0.4}).dew == 0.4
+	assert glass.decode({'style': 'liquid', 'dew': 0.4}).key() == glass.decode('liquid').key()  # dew is not part of the face
+	assert glass.decode({'style': 'liquid', 'dew': 0.4}) == glass.decode('liquid')
+	with pytest.raises(ValueError):
+		glass.decode({'style': 'liquid', 'dew': 3})

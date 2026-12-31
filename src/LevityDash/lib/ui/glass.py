@@ -61,7 +61,8 @@ class Glass:
 	edgeBleed: float = 0.0                                    # GPU only: 0..1 colour of the backdrop just outside the pane bleeds into the rim (0 off)
 	even: float = 0.0                                         # 0..1 how evenly the rim is lit all round: 0 one-sided key light (clear sun), 1 the same everywhere (haze, cloud)
 	rain: Any = field(default=None, compare=False)            # rain on the pane (`lib/ui/rainglass.py`): None, 'auto' (the live rain rate) or a fixed 0..1; not part of the face
-	ice: Any = field(default=None, compare=False)             # window frost, Qt Quick glass only (`lib/ui/frostglass.py`): None, 'auto' (the weather) or a fixed 0..1; not part of the face. (`frost` is a style.)
+	ice: Any = field(default=None, compare=False)             # window frost, Qt Quick glass only (`lib/ui/dewfrost.py`): None, 'auto' (the weather) or a fixed 0..1; not part of the face. (`frost` is a style.)
+	dew: Any = field(default=None, compare=False)             # morning dew, Qt Quick glass only (`lib/ui/dewfrost.py`): None, 'auto' (the weather) or a fixed 0..1; not part of the face
 
 	def key(self) -> tuple:
 		return (self.style, self.tint, self.tintAmount, self.blur, self.refraction, self.shine, self.depth, self.bend, self.dispersion, self.saturate, self.zoom, self.haze, self.light, self.color, self.middleDispersion, self.edge, self.blurRim, self.blurFalloff, self.fill, self.vibrancy, self.edgeBleed, self.even)
@@ -368,6 +369,15 @@ def decode(value: Any) -> Glass | None:
 			if not 0 <= number <= 1:
 				raise ValueError('glass ice is auto or a number from 0 to 1')
 			fields['ice'] = number
+	if value.get('dew') not in (None, False, 'off', 'none'):
+		dew = value['dew']
+		if dew is True or str(dew).casefold() == 'auto':
+			fields['dew'] = 'auto'
+		else:
+			number = float(dew)
+			if not 0 <= number <= 1:
+				raise ValueError('glass dew is auto or a number from 0 to 1')
+			fields['dew'] = number
 	if style == 'liquid' and 'refraction' in fields and 'bend' not in fields:
 		# The old knob, how far in the rim reached as a share of the short side, as the bevel's own bend.
 		fields['bend'] = fields['refraction'] / fields.get('depth', Glass.depth)

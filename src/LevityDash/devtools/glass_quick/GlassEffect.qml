@@ -50,6 +50,13 @@ Item {
 	property real iceSeed: rainSeed          // which ice: cards with different seeds do not look alike
 	property real iceScale: 1.0              // size of the fronds, 1 for a card of about 200 px on the short side
 
+	property real dew: 0.0                   // morning dew, 0 none .. 1 beaded over; 0 costs nothing
+	property real dewFreeze: 0.0             // 0 clear beads .. 1 frozen pearls (beads that froze after forming as dew)
+	property real dewSun: 0.0                // 0..1 the sun on the beads: the sunny edge dries first, the glints catch it
+	property real dewScale: 1.0              // bead size, 1 for a card of about 200 px on the short side
+	property real dewSeed: rainSeed          // which beads: cards with different seeds do not look alike
+	property real iceSun: dewSun             // the sun on the frost: it retreats from the side facing the sun
+
 	property bool keep: false                // keep the finished pane as a picture although it is dry: for when the window redraws anyway (Precipitation.qml)
 
 	visible: root.backdropItem !== null && root.width > 0 && root.height > 0
@@ -85,8 +92,69 @@ Item {
 					property real ice: Math.min(root.ice, 1.0)
 					property real iceScale: Math.max(root.iceScale, 0.1)
 					property real iceSeed: root.iceSeed
+					property real iceSun: Math.max(0.0, Math.min(1.0, root.iceSun))
 					fragmentShader: Qt.resolvedUrl("shaders/ice.frag.qsb")
 				}
+			}
+		}
+	}
+
+	Loader {
+		// Morning dew: the bead field is baked (live: false) and only changes when the amount or the sun does; lighting the
+		// beads is a cheap read of that texture and the pane's ground, like the rain's resting drops.
+		anchors.fill: parent
+		active: root.dew > 0
+		sourceComponent: Item {
+			ShaderEffect {
+				id: dewField
+				anchors.fill: parent
+				blending: false
+				property vector2d viewSize: pane.viewSize
+				property vector2d light: root.light
+				property real dew: Math.min(root.dew, 1.0)
+				property real dewSun: Math.max(0.0, Math.min(1.0, root.dewSun))
+				property real dewScale: Math.max(root.dewScale, 0.1)
+				property real dewSeed: root.dewSeed
+				property real rainScale: 0
+				property real rainTime: 0
+				property real rainSeed: 0
+				fragmentShader: Qt.resolvedUrl("shaders/dew_beads.frag.qsb")
+			}
+			ShaderEffectSource {
+				id: dewTexture
+				sourceItem: dewField
+				hideSource: true
+				visible: false
+				live: false
+				smooth: true
+				readonly property real detail: Math.min(1.5, Screen.devicePixelRatio)
+				textureSize: Qt.size(Math.ceil(root.width * detail), Math.ceil(root.height * detail))
+			}
+			ShaderEffect {
+				anchors.fill: parent
+				property variant source: pane.ground
+				property variant beads: dewTexture
+				property vector2d viewSize: pane.viewSize
+				property vector2d light: root.light
+				property color tint: root.tint
+				property color color: root.color
+				property real radius: root.radius
+				property bool squircle: root.squircle
+				property real tintAmount: root.tintAmount
+				property real dispersion: root.dispersion
+				property real saturate: root.saturate
+				property real zoom: root.zoom
+				property real haze: root.haze
+				property real shine: root.shine
+				property real dew: Math.min(root.dew, 1.0)
+				property real dewFreeze: Math.max(0.0, Math.min(1.0, root.dewFreeze))
+				property real dewSun: Math.max(0.0, Math.min(1.0, root.dewSun))
+				property real dewScale: Math.max(root.dewScale, 0.1)
+				property real dewSeed: root.dewSeed
+				property real rainScale: 0
+				property real rainTime: 0
+				property real rainSeed: 0
+				fragmentShader: Qt.resolvedUrl("shaders/dew_drops.frag.qsb")
 			}
 		}
 	}

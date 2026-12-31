@@ -53,6 +53,14 @@ def test_off_unless_asked(monkeypatch):
 	assert weatherfeed.setting().auto
 
 
+@pytest.fixture(autouse=True)
+def _dewIsolated(monkeypatch):
+	"""Each test starts with an empty pane and no history to replay."""
+	monkeypatch.setattr(weatherfeed, '_dew', {'state': None, 'at': None, 'look': None, 'said': None})
+	monkeypatch.setattr(weatherfeed, '_historyWeather', lambda *a, **k: [])
+	monkeypatch.setattr(weatherfeed, '_sunAltitude', lambda: -20.0)
+
+
 @pytest.fixture
 def readings(monkeypatch):
 	"""Readings served by hand; the list of names something subscribed to."""
@@ -85,11 +93,17 @@ def test_auto_follows_the_weather(readings):
 	now = weatherfeed.precipitationNow(weatherfeed.Setting(auto=True))
 	assert now.amount > 0.5 and now.snow == pytest.approx(1.0, abs=0.01) and now.wind == pytest.approx(-0.5, abs=0.01)
 	assert now.dry == pytest.approx(0.45, abs=0.01)
-	assert 0.1 < weatherfeed.iceAmount() < weatherfeed.AUTO_ICE_MOST
+	assert weatherfeed.iceAmount() == 0.0   # snowing: no new frost
 
 
-def test_auto_ice_never_reaches_the_labels(readings):
-	readings[0].update(temperature=-40.0, humidity=100.0)
+def test_auto_ice_never_reaches_the_labels(readings, monkeypatch):
+	served, _ = readings
+	clock = [1000.0]
+	monkeypatch.setattr(weatherfeed, 'time', type('Clock', (), {'monotonic': staticmethod(lambda: clock[0])}))
+	served.update(temperature=-40.0, humidity=100.0, cloudLow=0.0, cloudMid=0.0, cloudHigh=0.0, windSpeed=0.0)
+	for _ in range(700):
+		clock[0] += 61
+		weatherfeed.dewNow()
 	assert weatherfeed.iceAmount() == pytest.approx(weatherfeed.AUTO_ICE_MOST)
 
 

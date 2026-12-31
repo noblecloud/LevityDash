@@ -18,6 +18,7 @@ layout(std140, binding = 0) uniform buf {
 	float ice;
 	float iceScale;
 	float iceSeed;
+	float iceSun;     // 0..1 the sun on the pane: the frost retreats from the side facing it first
 };
 
 layout(binding = 1) uniform sampler2D source;
@@ -121,6 +122,10 @@ void main() {
 	float deep = max(inside / shortSide - 0.11, 0.0);
 	float middle = 1.0 - smoothstep(0.30, 0.75, length(f / half_));   // where the labels are
 	float late = (patchy - 0.40) * 0.75 + deep * (0.9 + 3.2 * deep) + 0.45 * middle;
+	vec2 l = length(light) > 1e-6 ? normalize(light) : vec2(0.0, -1.0);
+	float side = dot(f, l) / (0.5 * length(viewSize));
+	// A sunny morning takes the frost from the side facing the sun first: on that edge the same `ice` has less to show.
+	late += iceSun * (0.55 * clamp(0.5 + 0.5 * side, 0.0, 1.0) - 0.10);
 	float reach = ice * 1.35 - 0.02;
 
 	vec3 g = fromEdge(px.x, viewSize.x, px.y, 0.0, late, reach);
@@ -139,10 +144,8 @@ void main() {
 	// and at the very last, a thin mist over the middle
 	float mist = smoothstep(0.68, 1.0, ice) * (0.12 + 0.17 * noise2(px / (38.0 * iceScale) + 31.0 + iceSeed));
 
-	vec2 l = length(light) > 1e-6 ? normalize(light) : vec2(0.0, -1.0);
 	vec2 slope = vec2(dFdx(thick), dFdy(thick));
 	vec3 behind = scattered(px - slope * 9.0, 1.5 + 4.0 * thick);
-	float side = dot(f, l) / (0.5 * length(viewSize));
 	vec3 white = mix(color.rgb, vec3(1.0), 0.82);   // ice is white first: under a low sun the full colour of its light turned it to copper
 	float relief = clamp(dot(slope, -l) * 1.6, -0.25, 0.35);        // the side of a vein facing the light catches it
 	float lift = clamp(0.30 + 0.75 * thick + 0.10 * side + relief, 0.0, 1.0);

@@ -55,17 +55,56 @@ def cardRain(glass) -> float:
 
 
 def cardIce(glass) -> float:
-	"""The frost on a card's pane, 0..1: `glass: {ice: auto | 0..1}` (`auto` follows the temperature and humidity outside)."""
-	ice = getattr(glass, 'ice', None)
-	if ice is None:
-		return 0.0
-	if ice == 'auto':
-		from LevityDash.lib.ui import weatherfeed
-		return weatherfeed.iceAmount()
-	try:
-		return max(0.0, min(1.0, float(ice)))
-	except (TypeError, ValueError):
-		return 0.0
+	"""The frost on a card's pane, 0..1: `glass: {ice: auto | 0..1}` (`auto` is the dew/frost model's frozen share)."""
+	return cardCoat(glass)[2]
+
+
+def cardCoat(glass) -> tuple:
+	"""What a card's pane carries, `(dew, dewFreeze, ice)` each 0..1, from `glass: {dew: auto | 0..1}` and
+	`glass: {ice: auto | 0..1}` and the shared dew/frost model (`lib/ui/dewfrost.py`, `weatherfeed.dewNow`).
+
+	`dew` is the beads (liquid, or frozen beads when `dewFreeze` is > 0: how much of them is ice), `ice` the frost the
+	shader grows from the edges. Frozen dew is beads that froze, with a little frost creeping between them; hoar is
+	frost only; meltwater from hoar shows as wet beads while the ice thins."""
+	from LevityDash.lib.ui import weatherfeed
+	iceSetting, dewSetting = getattr(glass, 'ice', None), getattr(glass, 'dew', None)
+	ice = dew = freeze = 0.0
+	if iceSetting not in (None, 'auto'):
+		try:
+			ice = max(0.0, min(1.0, float(iceSetting)))
+		except (TypeError, ValueError):
+			ice = 0.0
+	if dewSetting not in (None, 'auto'):
+		try:
+			dew = max(0.0, min(1.0, float(dewSetting)))
+		except (TypeError, ValueError):
+			dew = 0.0
+	if 'auto' not in (iceSetting, dewSetting):
+		return dew, freeze, ice
+	look = weatherfeed.dewNow()
+	mostIce, mostDew = weatherfeed.AUTO_ICE_MOST, weatherfeed.AUTO_DEW_MOST
+	if look.mode == 'frozen dew' and look.water > 0.0:
+		fraction = max(0.0, min(1.0, look.ice / look.water))
+		if iceSetting == 'auto':
+			if dewSetting == 'auto':
+				ice = max(ice, mostDew * look.ice * weatherfeed.FROZEN_DEW_FROST)
+			else:
+				# an `ice` card draws the frozen beads itself, with the frost creeping between them
+				dew = max(dew, mostIce * look.water)
+				freeze = max(freeze, fraction)
+				ice = max(ice, mostIce * look.ice * weatherfeed.FROZEN_DEW_FROST)
+		if dewSetting == 'auto':
+			dew = max(dew, mostDew * look.water)
+			freeze = max(freeze, fraction)
+			ice = max(ice, mostDew * look.ice * weatherfeed.FROZEN_DEW_FROST)
+	elif look.mode == 'hoar':
+		if iceSetting == 'auto':
+			ice = max(ice, mostIce * look.ice)
+		if dewSetting == 'auto' and look.liquid > 0.0:
+			dew = max(dew, mostDew * look.liquid)      # meltwater: the frost has started to turn wet
+	elif look.mode == 'dew' and dewSetting == 'auto':
+		dew = max(dew, mostDew * look.water)
+	return dew, freeze, ice
 
 
 def enabled() -> bool:
@@ -118,7 +157,7 @@ class _Rows(QAbstractListModel):
 #: a band's card cut with an alpha ramp where it slides behind the pinned block or off the band's end (`QuickBoard.cutFields`): mq on, mv
 #: vertical, mp0..mp3 the stops of the ramp as shares of the row's clip rect
 CUT_ROLES = ('mq', 'mv', 'mp0', 'mp1', 'mp2', 'mp3')
-CARD_ROLES = ('id', 'cx', 'cy', 'cw', 'ch', 'cr', 'copacity', 'depth', 'dispersion', 'haze', 'tint', 'tintAmount', 'blur', 'zoom', 'shine', 'even', 'lx', 'ly', 'color', 'rain', 'rainScale', 'rainQuality', 'rainSeed', 'ice', 'iceScale', 'iceSeed', 'clipx', 'clipy', 'clipw', 'cliph', 'sdx', 'sdy', 'sdur', 'sser', *CUT_ROLES)
+CARD_ROLES = ('id', 'cx', 'cy', 'cw', 'ch', 'cr', 'copacity', 'depth', 'dispersion', 'haze', 'tint', 'tintAmount', 'blur', 'zoom', 'shine', 'even', 'lx', 'ly', 'color', 'rain', 'rainScale', 'rainQuality', 'rainSeed', 'ice', 'iceScale', 'iceSeed', 'dew', 'dewFreeze', 'dewSun', 'dewScale', 'dewSeed', 'clipx', 'clipy', 'clipw', 'cliph', 'sdx', 'sdy', 'sdur', 'sser', *CUT_ROLES)
 FACE_ROLES = ('id', 'fx', 'fy', 'fw', 'fh', 'fopacity', 'source', 'clipx', 'clipy', 'clipw', 'cliph', 'sdx', 'sdy', 'sdur', 'sser', *CUT_ROLES)
 
 
@@ -568,6 +607,12 @@ class QuickGlassLayer(QObject):
 				r, g, b = (max(0.0, min(1.0, c)) for c in glass.tint)
 				cr, cg, cb = (max(0.0, min(1.0, c)) for c in glass.color)
 				size = round(max(0.6, min(2.0, min(rect.width(), rect.height()) / 200.0)), 2)
+				dew, dewFreeze, ice = cardCoat(glass)
+				dewSun = 0.0
+				if dew > 0.0 or ice > 0.0:
+					from LevityDash.lib.ui import weatherfeed
+					cond = weatherfeed.dewNow().condition
+					dewSun = round(max(0.0, min(1.0, cond.sun)), 2) if cond is not None else 0.0
 				out.append({
 					'id': id(border), 'cx': rect.x(), 'cy': rect.y(), 'cw': rect.width(), 'ch': rect.height(), 'cr': border.radius_px(local) * scale,
 					'copacity': border.effectiveOpacity(),
@@ -577,7 +622,8 @@ class QuickGlassLayer(QObject):
 					'color': '#%02x%02x%02x' % (round(cr * 255), round(cg * 255), round(cb * 255)),
 					'rain': round(cardRain(glass), 2), 'rainScale': size,
 					'rainQuality': rainQuality(), 'rainSeed': float(id(border) % 97),
-					'ice': round(cardIce(glass), 2), 'iceScale': size, 'iceSeed': float(id(border) % 97),
+					'ice': round(ice, 2), 'iceScale': size, 'iceSeed': float(id(border) % 97),
+					'dew': round(dew, 2), 'dewFreeze': round(dewFreeze, 2), 'dewSun': dewSun, 'dewScale': size, 'dewSeed': float(id(border) % 97),
 					'clipx': clip.x(), 'clipy': clip.y(), 'clipw': clip.width(), 'cliph': clip.height(),
 					'_border': border, 'z': border.zValue(),
 				})

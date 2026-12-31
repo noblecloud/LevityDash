@@ -6,15 +6,17 @@ the two `fromWeather` functions know what to do without it.
 """
 from __future__ import annotations
 
+import bisect
 import math
 import os
 import time
+from datetime import datetime, timedelta, timezone
 from typing import Any, NamedTuple, Optional
 
 from LevityDash.lib.log import LevityLogger
-from LevityDash.lib.ui import frostglass, precipitation
+from LevityDash.lib.ui import dewfrost, frostglass, precipitation
 
-__all__ = ['KEYS', 'Setting', 'iceAmount', 'number', 'parseSetting', 'precipitationNow', 'quality', 'rainRate', 'setting']
+__all__ = ['AUTO_DEW_MOST', 'AUTO_ICE_MOST', 'Dew', 'KEYS', 'Setting', 'dewNow', 'iceAmount', 'number', 'parseSetting', 'precipitationNow', 'quality', 'rainRate', 'setting']
 
 log = LevityLogger.getChild('weatherFeed')
 
@@ -22,11 +24,25 @@ log = LevityLogger.getChild('weatherFeed')
 KEYS = {
 	'temperature': ('environment.temperature.temperature', 'C'),
 	'humidity': ('environment.humidity.humidity', '%'),
+	'dewPoint': ('environment.temperature.dewpoint', 'C'),
 	'rate': ('environment.precipitation.precipitation', 'mm/h'),
 	'snowfall': ('environment.precipitation.show', 'cm/h'),
 	'windSpeed': ('environment.wind.speed.speed', 'm/s'),
 	'windDirection': ('environment.wind.direction.direction', 'deg'),
 	'code': ('environment.condition.weatherCode', 'code'),
+	'cloudLow': ('environment.clouds.cover.low', '%'),
+	'cloudMid': ('environment.clouds.cover.mid', '%'),
+	'cloudHigh': ('environment.clouds.cover.high', '%'),
+	'cloudCover': ('environment.clouds.cover.cover', '%'),
+	'surfaceTemp': ('environment.soil.temperature.temperature', 'C'),
+	'shortwave': ('environment.light.irradiance', 'W/m^2'),
+}
+
+#: More keys for the same reading, tried in order when the first has no source or no value. The station's own measurement
+#: first where it has one (WeatherFlow's solar radiation), then the forecast's.
+ALIASES = {
+	'cloudCover': ('environment.clouds.cover',),
+	'shortwave': ('environment.light.irradiance.irradiance',),
 }
 
 _LENGTHS = {'mm': 0.001, 'cm': 0.01, 'm': 1.0, 'km': 1000.0, 'in': 0.0254, 'ft': 0.3048, 'mi': 1609.344, 'nmi': 1852.0}
@@ -101,17 +117,22 @@ def _follow(name: str) -> Optional[float]:
 		return reading[0]
 	reading[2] = now
 	key, want = KEYS[name]
-	try:
-		if name not in _sources:
-			from LevityDash.lib.valuesource import openValueSource
-			source = openValueSource(key, f'weather {name}', 'the frost and the falling rain and snow do without it')
-			if source is not None:
-				source.subscribe(_ignore)      # so that the key is asked for and its best plugin followed
-			_sources[name] = source
-		if (source := _sources[name]) is not None and (found := number(source.get(), want)) is not None:
-			reading[:2] = found, now
-	except Exception:  # noqa: BLE001 - no reading is the safe answer
-		_warnOnce(name, f'weather {name} ({key}) could not be read; the frost and the falling rain and snow do without it until it can')
+	found = None
+	for candidate in (key, *ALIASES.get(name, ())):
+		slot = (name, candidate)
+		try:
+			if slot not in _sources:
+				from LevityDash.lib.valuesource import openValueSource
+				source = openValueSource(candidate, f'weather {name}', 'the frost and the falling rain and snow do without it')
+				if source is not None:
+					source.subscribe(_ignore)      # so that the key is asked for and its best plugin followed
+				_sources[slot] = source
+			if (source := _sources[slot]) is not None and (found := number(source.get(), want)) is not None:
+				break
+		except Exception:  # noqa: BLE001 - no reading is the safe answer
+			_warnOnce(candidate, f'weather {name} ({candidate}) could not be read; the frost and the falling rain and snow do without it until it can')
+	if found is not None:
+		reading[:2] = found, now
 	if now - reading[1] > KEEP:
 		reading[0] = None
 	return reading[0]
@@ -125,11 +146,218 @@ def rainRate() -> Optional[float]:
 #: As far as `ice: auto` lets the frost in. Real cards are written on to within a few pixels of their edges: at 0.25 a caption or two
 #: has ice behind it, at 0.5 the small ones cannot be read. A number in the board's YAML may still go to 1.
 AUTO_ICE_MOST = 0.25
+#: The same cap for `dew: auto`. The beads are fine and mostly clear, so they can be denser than frost and still leave the text
+#: readable: 0.45 is a fully beaded pane.
+AUTO_DEW_MOST = 0.45
+#: How much of the frost shader creeps between beads that froze after forming as dew (`frozen dew`).
+FROZEN_DEW_FROST = 0.35
+#: How often the dew/frost accumulator moves on, seconds: a minute at most, as the brief asks ("update the amount at most once a minute").
+DEW_EVERY = 60.0
+#: How much history is replayed at start, hours (the brief: the last 18 to 24 h).
+REPLAY_HOURS = 24.0
+#: Spacing of the replayed history, minutes, and how stale a stored reading may be and still stand for a moment.
+REPLAY_STEP = 10.0
+HISTORY_MAX_AGE = 3 * 3600.0
+
+
+class Dew(NamedTuple):
+	"""What is on the glass now: `water` all of it (liquid and frozen, 0..1), `ice` the frozen part, `mode` one of
+	`dew`, `hoar`, `frozen dew`, `black frost` or `none`, and `condition`, the instantaneous reading behind it."""
+	water: float = 0.0
+	ice: float = 0.0
+	frozenFromDew: bool = False
+	mode: str = 'none'
+	condition: Optional[dewfrost.Conditions] = None
+
+	@property
+	def liquid(self) -> float:
+		return max(0.0, self.water - self.ice)
+
+
+_dew: dict = {'state': None, 'at': None, 'look': None, 'said': None}
+
+
+def _sunAltitude() -> Optional[float]:
+	"""The sun's altitude now from `lib/light.py` (the sun's own altitude even when the moon is the light), or None
+	without a location."""
+	try:
+		from LevityDash.lib import light as lightlib
+		light = lightlib.current()
+		if light.sun is not None:
+			return float(light.sun)
+		return float(light.altitude) if light.body == 'sun' else (-20.0 if light.body != 'fixed' else None)
+	except Exception:  # noqa: BLE001 - no sun reading: the model does without cooling
+		return None
+
+
+def _weatherNow() -> dewfrost.Weather:
+	"""The readings the dew and frost model uses, from the shared value sources."""
+	return dewfrost.Weather(
+		air=_follow('temperature'), humidity=_follow('humidity'), dewPoint=_follow('dewPoint'),
+		cloudLow=_follow('cloudLow'), cloudMid=_follow('cloudMid'), cloudHigh=_follow('cloudHigh'), cloudCover=_follow('cloudCover'),
+		wind=_follow('windSpeed'), surface=_follow('surfaceTemp'), shortwave=_follow('shortwave'),
+		sunAltitude=_sunAltitude(), rain=_follow('rate'), snowfall=_follow('snowfall'))
+
+
+def _look(state: dewfrost.State, weather: dewfrost.Weather) -> Dew:
+	cond = dewfrost.conditions(weather)
+	return Dew(state.water, state.ice, state.frozenFromDew, dewfrost.mode(state, cond), cond)
+
+
+def _sunAt(when: datetime, cache: Optional[dict] = None) -> Optional[float]:
+	"""The sun's altitude at a past moment, for replay, from the configured location. None without one."""
+	if cache is not None and when in cache:
+		return cache[when]
+	value = None
+	try:
+		from LevityDash.lib import light as lightlib
+		from LevityDash.lib.config import userConfig
+		value = float(lightlib.compute(float(userConfig.lat), float(userConfig.lon), when).sun or -90.0)
+	except Exception:  # noqa: BLE001 - no location or no ephem: replay goes without sun altitude
+		value = None
+	if cache is not None:
+		cache[when] = value
+	return value
+
+
+def _historyWeather(since: datetime, until: datetime) -> list:
+	"""`[(when, Weather)]` from the history store for the last `since..until`, sampled every `REPLAY_STEP` minutes with each
+	reading carried forward (a few hours at most). Empty when history is off or holds nothing. Never raises."""
+	try:
+		from LevityDash import LevityDashboard
+		from LevityDash.lib.plugins import history
+		store = history.historyStore()
+	except Exception:  # noqa: BLE001 - no data layer (a model test, a stripped frontend): nothing to replay
+		return []
+	if store is None:
+		return []
+	now = datetime.now(timezone.utc)
+	since = since.astimezone(timezone.utc) if since.tzinfo else since.replace(tzinfo=timezone.utc)
+	until = until.astimezone(timezone.utc) if until.tzinfo else until.replace(tzinfo=timezone.utc)
+	series: dict = {}
+	names = ('temperature', 'humidity', 'dewPoint', 'cloudLow', 'cloudMid', 'cloudHigh', 'cloudCover', 'windSpeed', 'surfaceTemp', 'shortwave', 'rate', 'snowfall')
+	for name in names:
+		key, want = KEYS[name]
+		for candidate in (key, *ALIASES.get(name, ())):
+			try:
+				container = LevityDashboard.get_container(candidate)
+			except Exception:  # noqa: BLE001
+				container = None
+			if not container:
+				continue
+			points: dict = {}
+			for item in list(container.values()):
+				plugin = getattr(item, 'source', None)
+				if plugin is None:
+					continue
+				try:
+					for when, value in history.readSeries(plugin, candidate, since):
+						found = number(value, want)
+						if found is not None:
+							points[when.timestamp()] = found
+				except Exception:  # noqa: BLE001 - one source's history missing: the others stand
+					continue
+			if points:
+				series[name] = (sorted(points), points)
+				break
+	if 'temperature' not in series:
+		return []
+	start = max(since.timestamp(), min(times[0] for times, _ in series.values()))
+	end = min(until.timestamp(), (now + timedelta(seconds=1)).timestamp())
+	if end <= start:
+		return []
+	rows, sunCache = [], {}
+	wanted = ['humidity', 'dewPoint', 'cloudLow', 'cloudMid', 'cloudHigh', 'cloudCover', 'windSpeed', 'surfaceTemp', 'shortwave', 'rate', 'snowfall']
+	step = REPLAY_STEP * 60.0
+	t = start
+	while t <= end + 1e-6:
+		values = {}
+		for name in ('temperature', *wanted):
+			entry = series.get(name)
+			if entry is None:
+				continue
+			times, points = entry
+			i = bisect.bisect_right(times, t) - 1
+			if i >= 0 and t - times[i] <= HISTORY_MAX_AGE:
+				values[name] = points[times[i]]
+		if values.get('temperature') is not None:
+			when = datetime.fromtimestamp(t, tz=timezone.utc)
+			rows.append((when, dewfrost.Weather(sunAltitude=_sunAt(when, sunCache), **values)))
+		t += step
+	return rows
+
+
+def _seedState(now: datetime, fresh: bool = True) -> dewfrost.State:
+	"""A pane rebuilt by replaying the last `REPLAY_HOURS` from the history store, so a restart at 7 AM keeps a frosty
+	morning. Without history it starts empty and says so."""
+	since = now - timedelta(hours=REPLAY_HOURS)
+	try:
+		rows = _historyWeather(since, now)
+	except Exception:  # noqa: BLE001 - replay must never stop the board
+		log.warning('dew/frost: the history could not be read for replay; starting with nothing on the glass', exc_info=True)
+		rows = []
+	if not rows:
+		log.warning('dew/frost: no history to replay; starting with nothing on the glass')
+		return dewfrost.State()
+	state = dewfrost.replay(rows, until=now)
+	if _dewLogging():
+		log.warning(f'dew replay: {len(rows)} rows over {REPLAY_HOURS:g} h -> water={state.water:.2f} ice={state.ice:.2f} frozenFromDew={state.frozenFromDew} stage={state.stage}')
+	return state
+
+
+def _dewLogging() -> bool:
+	return os.environ.get('LEVITY_DEW_LOG', '').lower() not in ('', '0', 'false', 'no')
+
+
+def _sayDew(weather: dewfrost.Weather, look: Dew) -> None:
+	"""`LEVITY_DEW_LOG=1` prints the raw inputs, the surface temperature, the points, the verdict, why, and the accumulator,
+	at first and on each change."""
+	if not _dewLogging():
+		return
+	cond = look.condition
+	def fmt(value):
+		return 'None' if value is None else f'{value:g}' if isinstance(value, (int, float)) else str(value)
+	raw = ' '.join(f'{name}={fmt(getattr(weather, name))}' for name in ('air', 'humidity', 'dewPoint', 'cloudLow', 'cloudMid', 'cloudHigh', 'cloudCover', 'wind', 'surface', 'shortwave', 'sunAltitude', 'rain', 'snowfall'))
+	line = (f'dew auto: {raw} -> surface={fmt(cond.surface)}{" (estimated)" if cond.surfaceEstimated else " (measured)"} dewPoint={fmt(cond.dewPoint)} '
+	        f'frostPoint={fmt(cond.frostPoint)} verdict={cond.verdict} mode={look.mode} deposit={fmt(round(cond.deposit, 2))} cap={fmt(cond.cap)} '
+	        f'water={look.water:.2f} ice={look.ice:.2f} stage={"frozen dew" if look.frozenFromDew and look.ice > 0 else "dew" if look.liquid > 0 else "-"} '
+	        f'why="{cond.reason}"')
+	if line != _dew['said']:
+		_dew['said'] = line
+		log.warning(line)      # a board's log is often set to warnings only
+
+
+def dewNow() -> Dew:
+	"""What dew and frost the weather has put on the glass: the accumulator advanced at most once a minute, seeded by replaying
+	history on the first call (`LEVITY_DEW_LOG=1` logs the inputs, the surface and the points, the verdict and why, and the
+	accumulator)."""
+	now = time.monotonic()
+	cache = _dew
+	state = cache['state']
+	if state is not None and cache['at'] is not None and now - cache['at'] < DEW_EVERY:
+		return cache['look']
+	weather = _weatherNow()
+	if state is None:
+		state = _seedState(datetime.now(timezone.utc))
+		cache['state'] = state
+		cache['at'] = now
+		look = _look(state, weather)
+		cache['look'] = look
+	else:
+		minutes = max(0.0, (now - (cache['at'] if cache['at'] is not None else now)) / 60.0)
+		state = dewfrost.step(state, weather, minutes)
+		cache['state'] = state
+		cache['at'] = now
+		look = _look(state, weather)
+		cache['look'] = look
+	_sayDew(weather, look)
+	return look
 
 
 def iceAmount() -> float:
-	"""The frost for `glass: {ice: auto}`: it shows soon after freezing, then creeps up to `AUTO_ICE_MOST`."""
-	return AUTO_ICE_MOST * frostglass.fromWeather(_follow('temperature'), _follow('humidity')) ** 0.6
+	"""The frost for `glass: {ice: auto}`: the frozen share of the model's accumulator, capped at `AUTO_ICE_MOST`. The
+	hoar shader grows from the edges; beads that froze after forming as dew are drawn as beads (`dewNow`)."""
+	return AUTO_ICE_MOST * dewNow().ice
 
 
 # -- the falling rain and snow --
