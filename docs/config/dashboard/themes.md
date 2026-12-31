@@ -173,7 +173,7 @@ items:
 
 ## A ground that follows a value
 
-`background:` can follow a key or an expression, so the ground moves with it. The two ends of the gradient are scales; each is read at the current value, and the colour between two stops is mixed in Oklab.
+`background:` can follow a key or an expression, so the ground moves with it. The two ends of the gradient are scales; each is read at the current value, and the colour between two stops is mixed in Oklab. The mix is real Oklab, not an sRGB blend: gradients keep the stops you write and add only the extra stops Qt needs where the curve bends, so authored stops stay exact and a gradient usually reaches Qt with a handful of stops rather than hundreds (`docs/reviews/native-oklab-gradients.md`).
 
 ```yaml
 background: {by: astronomy.sun.elevation, top: $sky-top, bottom: $sky-horizon, haze: environment.clouds.cover.cover}
