@@ -1,5 +1,5 @@
 #!/usr/bin/env python
-"""Render Rock.qml at 62 °F for tests/ui/test_stone_render.py (own process, window server, never takes focus).
+"""Render Rock.qml at 62 °F, and through its range on the day sky, for tests/ui/test_stone_render.py (own process, window server, never takes focus).
 
 Writes <out>/rock-62-night.png, <out>/rock-62-day.png, <out>/rock-62-grid.png and metrics.json.
 """
@@ -12,7 +12,6 @@ from pathlib import Path
 import numpy as np
 
 QL = Path(__file__).resolve().parents[2] / 'src' / 'LevityDash' / 'devtools' / 'lava_quick'
-STATE = Path(__file__).resolve().parents[2] / 'src' / 'LevityDash' / 'lib' / 'ui' / 'thermal_state.py'
 
 
 def _no_activate():
@@ -80,7 +79,8 @@ Item {
 \tproperty string bg: ""
 \tItem { id: scene; anchors.fill: parent
 \t\tImage { anchors.fill: parent; source: root.bg; fillMode: Image.Stretch } }
-\tRock { id: r; objectName: "r"; x: 0; y: 0; width: root.width; height: root.height; groundItem: scene; baked: root.rockBaked }
+\tproperty var props: ({})
+\tRock { id: r; objectName: "r"; x: 0; y: 0; width: root.width; height: root.height; groundItem: scene; baked: root.rockBaked; props: root.props }
 }
 ''' % str(QL))
     view = QQuickView()
@@ -123,6 +123,25 @@ Item {
         p5, p95 = (float(v) for v in np.percentile(lum, [5, 95]))
         metrics['surfaces'][kind] = {'p5': p5, 'p50': float(np.percentile(lum, 50)), 'p95': p95, 'span': p95 - p5,
                                      'finite': bool(np.isfinite(a).all()), 'black_share': float((a.max(2) <= 2 / 255).mean())}
+    # the rest of the range: the same block with melt, water and ice in its cracks
+    from bakery import job, make
+    metrics['range'] = {}
+    for t in (84, 44, 24, 14):
+        folder = make(job(t, 'f', 'rock'), out)
+        root.setProperty('rockBaked', QUrl.fromLocalFile(str(folder)).toString())
+        root.setProperty('props', json.loads((folder / 'about.json').read_text())['props'])
+        root.setProperty('bg', QUrl.fromLocalFile(str(out / f'bg-day-{px}.png')).toString())
+        end = time.perf_counter() + 0.9
+        while time.perf_counter() < end:
+            app.processEvents()
+            time.sleep(0.01)
+        img = view.grabWindow().convertToFormat(QImage.Format.Format_RGB888)
+        img.save(str(out / f'rock-{t}.png'), 'PNG')
+        a = np.frombuffer(img.constBits(), np.uint8).reshape(img.height(), img.bytesPerLine())[:, :img.width() * 3].reshape(img.height(), img.width(), 3).astype(float) / 255
+        still = background('day', img.width(), img.height())
+        there = np.abs(a - still).max(2) > 0.06
+        metrics['range'][t] = {'ink_share': float(there.mean()), 'black_share': float((a.max(2) <= 2 / 255).mean()),
+                               'dark_share': float((a.mean(2)[there] < 0.35).mean()), 'glow': float(((a[..., 0] > 0.85) & (a[..., 2] < 0.45)).mean())}
     (out / 'metrics.json').write_text(json.dumps(metrics, indent=1))
     return 0
 

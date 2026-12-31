@@ -34,6 +34,10 @@ ShaderEffect {
 	property variant strands: Image { source: Qt.resolvedUrl(ice.baked + "/veins.png"); smooth: true; asynchronous: ice.background; visible: false }
 	property variant curve: Image { source: Qt.resolvedUrl(ice.baked + "/lens.png"); smooth: true; asynchronous: ice.background; visible: false }
 	property variant broken: Image { source: Qt.resolvedUrl(ice.baked + "/breaks.png"); smooth: true; asynchronous: ice.background; visible: false }
+	property real holds: 0                  // 1: there is something frozen into it, `held`, a picture of the same box with alpha
+	property real reach: 1                  // below 1 it has not grown over all of that yet: `grown` says where it is (its lower half, green)
+	property variant held: strands
+	property variant grown: strands
 	property bool still: true               // keep the finished picture and draw it again only when the ground, the number or a setting changes
 	layer.enabled: still
 	blending: false

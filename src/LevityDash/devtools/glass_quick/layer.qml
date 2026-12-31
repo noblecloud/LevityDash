@@ -36,7 +36,7 @@ Item {
 	property bool thermalLava: false   // specifically a lava (or its hot hand-over) is on show
 	property real thermalFps: 30       // while a drop falls
 	property real thermalCalm: 20      // while the lava only boils
-	property real thermalStoneFps: 0   // what the stone numbers need: 30 glide, 20 seams, 15 runners, 10 sparkle, 0 still
+	property real thermalStoneFps: 0   // what the stone numbers need: 20 glowing cracks, 15 running water, 0 still
 	property bool thermalLively: false
 	property real thermalClock: 0
 	signal thermalShown(string slot, bool there)
@@ -269,7 +269,6 @@ Item {
 				groundItem: behind
 				clock: root.thermalClock
 				floor: model.floor; inner: model.inner
-				rowState: model.state; rowFrom: model.from; rowHot: model.hotblend; rowLava: model.lava; rowSeed: model.seed
 				readonly property string folder: model.folder
 				onFolderChanged: made = {look: model.look, folder: model.folder, props: model.props, hang: model.hang}
 				Component.onCompleted: made = {look: model.look, folder: model.folder, props: model.props, hang: model.hang}

@@ -8,9 +8,9 @@ Opt-in on a label. Drawn with wgpu by `frontends/PySide/thermalpicture.py`, or b
 	  lava-ice: {lava-from: 90°F, ice-until: 28°F}
 
 Between the two, and whenever the label shows anything but a whole number of degrees, it looks as it always did.
-With ``stone: true`` one stone material is drawn there instead: warm cracked basalt, comfortable dry stone, damp,
-beads, frost and ice skin, handing over to lava at ``lava-from`` and to ice where the state table ends (14 °F at
-the default anchors); see `lib/ui/thermal_state.py`.
+With ``stone: true`` it is one block of stone there instead: melt shows in its cracks when it is warm, water runs out of
+them when it is cold, and below freezing that water grows into the ice (``iceEnd``: 14 °F at the default limits).
+The stone itself is `devtools/lava_quick/rock.py` and `Rock.qml`.
 """
 from __future__ import annotations
 
@@ -19,7 +19,6 @@ from dataclasses import dataclass
 from typing import Any, NamedTuple, Optional
 
 from LevityDash.lib.ui.thermal import parseTemperature
-from LevityDash.lib.ui.thermal_state import iceEnd, spanFahrenheit
 
 __all__ = ['LavaIce', 'Reading', 'celsiusOf', 'decode', 'read']
 
@@ -31,7 +30,7 @@ KEYS = {'lava-from': 'lavaFrom', 'ice-until': 'iceUntil', 'stone': 'stone'}
 class LavaIce:
 	lavaFrom: float = 30.0    # °C: this warm or warmer is lava (86°F)
 	iceUntil: float = 1.0     # °C: this cold or colder is the cold anchor (34°F, still melting)
-	stone: bool = False       # draw the stone look between the two anchors and down to the table's ice end
+	stone: bool = False       # a block of stone between the two, and down to `iceEnd`
 	spec: Any = True          # as written
 
 	def encode(self):
@@ -41,12 +40,17 @@ class LavaIce:
 	def span(self) -> tuple:
 		return self.iceUntil, self.lavaFrom
 
+	@property
+	def iceEnd(self) -> float:
+		"""°C: with stone, this cold or colder is nothing but clear ice. 20 °F below 34 °F, and as far in proportion when the label has its own limits."""
+		return self.iceUntil - (self.lavaFrom - self.iceUntil) * 20 / 52
+
 
 class Reading(NamedTuple):
 	number: int
 	unit: str        # 'f' or 'c'
 	sign: str        # '°', or '' when the label shows the bare number
-	look: str        # 'lava', 'stone' or 'ice'
+	look: str        # 'lava', 'rock' or 'ice'
 
 
 def decode(value: Any) -> Optional[LavaIce]:
@@ -89,12 +93,6 @@ def celsiusOf(value: Any) -> Optional[float]:
 	return None
 
 
-def _iceEndCelsius(spec: LavaIce) -> float:
-	"""The temperature (°C) where the state table's ice end falls for this label's anchors."""
-	span_f = iceEnd(spec.span)
-	return (span_f - 32.0) / 1.8
-
-
 def read(text: Optional[str], celsius: Optional[float], spec: LavaIce) -> Optional[Reading]:
 	"""What to draw for a label that shows ``text`` for a reading of ``celsius``, or None when it keeps its own look."""
 	match = NUMBER.match(text or '')
@@ -103,12 +101,7 @@ def read(text: Optional[str], celsius: Optional[float], spec: LavaIce) -> Option
 	if celsius >= spec.lavaFrom:
 		look = 'lava'
 	elif spec.stone:
-		if celsius <= _iceEndCelsius(spec):
-			look = 'ice'
-		else:
-			cold, hot = spanFahrenheit(spec.span)
-			dry = cold + (44.0 - 34.0) * (hot - cold) / 52.0     # the table's 44 °F dry-stone anchor, in this span
-			look = 'rock' if celsius * 1.8 + 32.0 >= dry else 'stone'
+		look = 'ice' if celsius <= spec.iceEnd else 'rock'
 	elif celsius <= spec.iceUntil:
 		look = 'ice'
 	else:
