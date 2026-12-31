@@ -1,0 +1,215 @@
+# Retro CRT: the scope trace at three persistence values and two sizes, the vector stroke font and
+# the pixel terminal, in green, amber and white phosphor (task 75).
+# Made-up data: `--scenario retro-crt`; render with
+#   render_dashboard.py docs/design-references/retro-crt.png --levity docs/design-references/retro-crt.levity
+#     --scenario retro-crt --freeze-time 2026-12-31T00:00:00 --size 1440x900
+theme: default
+background: '#0d0c0b'
+items:
+- type: group
+  name: board
+  items:
+  - type: text
+    text: Retro · CRT and oscilloscope
+    geometry: {x: 4%, y: 3%, width: 70%, height: 5%}
+    color: $text
+    font: $display
+    weight: DemiBold
+    alignment: CenterLeft
+  - type: text
+    text: 'type: retro · kind: crt — a glowing phosphor trace, vector letters and a pixel terminal'
+    geometry: {x: 4%, y: 8%, width: 80%, height: 3.5%}
+    color: $muted
+    font: $body
+    alignment: CenterLeft
+
+  # Scope up close: green P1 phosphor, 1.2 s persistence, graticule, scanlines and curved glass.
+  - type: group
+    name: green-close
+    geometry: {x: 4%, y: 14%, width: 29%, height: 38%}
+    border: {enabled: true, radius: 9%, fill: '#15130f', weight: 0}
+    items:
+    - type: text
+      text: Scope · green P1 · persistence 1.2s
+      geometry: {x: 5%, y: 7%, width: 90%, height: 14%}
+      color: $muted
+      font: $display
+      alignment: CenterLeft
+      tracking: 0.08
+      matchingGroup: {group: global.cap, matchAll: true}
+      format-hint: 'Across the room · persistence 1.2s'
+    - type: retro
+      name: green-scope
+      kind: crt
+      key: environment.pressure.pressure
+      format: '{:.0f}'
+      flaws: 0.35
+      detail: close
+      caption: false
+      look:
+        mode: scope
+        phosphor: green
+        persistence: 1.2s
+        graticule: true
+        curvature: 0.04
+        scanlines: 0.3
+      geometry: {x: 5%, y: 24%, width: 90%, height: 68%}
+
+  # Across the room: one amber trace, no graticule detail, no scanlines or bezel.
+  - type: group
+    name: amber-room
+    geometry: {x: 35.5%, y: 14%, width: 29%, height: 38%}
+    border: {enabled: true, radius: 9%, fill: '#15130f', weight: 0}
+    items:
+    - type: text
+      text: Scope · amber · across the room
+      geometry: {x: 5%, y: 7%, width: 90%, height: 14%}
+      color: $muted
+      font: $display
+      alignment: CenterLeft
+      tracking: 0.08
+      matchingGroup: {group: global.cap, matchAll: true}
+      format-hint: 'Up close · persistence 1.2s'
+    - type: retro
+      name: amber-room-scope
+      kind: crt
+      key: environment.pressure.pressure
+      format: '{:.0f}'
+      flaws: 0.4
+      detail: room
+      caption: false
+      look:
+        mode: scope
+        phosphor: amber
+        persistence: 1.2s
+        graticule: true
+        curvature: 0.04
+        scanlines: 0.3
+      geometry: {x: 5%, y: 24%, width: 90%, height: 68%}
+
+  # White phosphor with a longer persistence, still up close with curved glass.
+  - type: group
+    name: white-close
+    geometry: {x: 67%, y: 14%, width: 29%, height: 38%}
+    border: {enabled: true, radius: 9%, fill: '#15130f', weight: 0}
+    items:
+    - type: text
+      text: Scope · white · persistence 0.5s
+      geometry: {x: 5%, y: 7%, width: 90%, height: 14%}
+      color: $muted
+      font: $display
+      alignment: CenterLeft
+      tracking: 0.08
+      matchingGroup: {group: global.cap, matchAll: true}
+      format-hint: 'Scope · persistence 0.5s'
+    - type: retro
+      name: white-scope
+      kind: crt
+      key: environment.pressure.pressure
+      format: '{:.0f}'
+      flaws: 0.35
+      detail: close
+      caption: false
+      look:
+        mode: scope
+        phosphor: white
+        persistence: 0.5s
+        graticule: true
+        curvature: 0.08
+        scanlines: 0.45
+        reflection: 0.3
+      geometry: {x: 5%, y: 24%, width: 90%, height: 68%}
+
+  # Vector mode: lines of text in the stroke font.
+  - type: group
+    name: vector
+    geometry: {x: 4%, y: 55%, width: 29%, height: 38%}
+    border: {enabled: true, radius: 9%, fill: '#15130f', weight: 0}
+    items:
+    - type: text
+      text: Vector · stroke letters
+      geometry: {x: 5%, y: 7%, width: 90%, height: 14%}
+      color: $muted
+      font: $display
+      alignment: CenterLeft
+      tracking: 0.08
+      matchingGroup: {group: global.cap, matchAll: true}
+      format-hint: 'Text · pixel terminal'
+    - type: retro
+      name: vector-crt
+      kind: crt
+      text: VECTOR
+      cells: 6
+      align: center
+      flaws: 0.35
+      detail: close
+      caption: false
+      look:
+        mode: vector
+        phosphor: white
+        curvature: 0.05
+        scanlines: 0.35
+      geometry: {x: 5%, y: 24%, width: 90%, height: 68%}
+
+  # Text mode: the pixel terminal in 5x7, green phosphor.
+  - type: group
+    name: text
+    geometry: {x: 35.5%, y: 55%, width: 29%, height: 38%}
+    border: {enabled: true, radius: 9%, fill: '#15130f', weight: 0}
+    items:
+    - type: text
+      text: Text · pixel terminal
+      geometry: {x: 5%, y: 7%, width: 90%, height: 14%}
+      color: $muted
+      font: $display
+      alignment: CenterLeft
+      tracking: 0.08
+      matchingGroup: {group: global.cap, matchAll: true}
+      format-hint: 'Vector · stroke letters'
+    - type: retro
+      name: text-crt
+      kind: crt
+      text: RETRO
+      cells: 5
+      align: center
+      flaws: 0.35
+      detail: close
+      caption: false
+      look:
+        mode: text
+        phosphor: green
+        curvature: 0.04
+        scanlines: 0.4
+      geometry: {x: 5%, y: 24%, width: 90%, height: 68%}
+
+  # Persistence off: a clean, static trace.
+  - type: group
+    name: clean
+    geometry: {x: 67%, y: 55%, width: 29%, height: 38%}
+    border: {enabled: true, radius: 9%, fill: '#15130f', weight: 0}
+    items:
+    - type: text
+      text: Scope · green · persistence 0s
+      geometry: {x: 5%, y: 7%, width: 90%, height: 14%}
+      color: $muted
+      font: $display
+      alignment: CenterLeft
+      tracking: 0.08
+      matchingGroup: {group: global.cap, matchAll: true}
+      format-hint: 'Scope · clean glass'
+    - type: retro
+      name: clean-scope
+      kind: crt
+      key: environment.pressure.pressure
+      format: '{:.0f}'
+      flaws: 0.2
+      detail: close
+      caption: false
+      look:
+        mode: scope
+        phosphor: green
+        persistence: 0s
+        graticule: true
+        curvature: 0.03
+        scanlines: 0.2
+      geometry: {x: 5%, y: 24%, width: 90%, height: 68%}

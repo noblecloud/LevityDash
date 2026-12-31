@@ -323,6 +323,8 @@ class Retro(Panel, tag='retro'):
 
 		self._source = None
 		self._sourceKey = None
+		self._seriesFeed = None
+		self._seriesKey = None
 		self._value = None
 		self._received = False
 		self._lastSeen: Optional[float] = None
@@ -494,45 +496,74 @@ class Retro(Panel, tag='retro'):
 		self._scheduleStale()
 		self.update()
 
+	def _closeSeries(self):
+		feed, self._seriesFeed = self._seriesFeed, None
+		self._seriesKey = None
+		if feed is not None:
+			try:
+				feed.close()
+			except Exception:  # noqa: BLE001
+				pass
+
 	def _closeSource(self):
 		source, self._source = self._source, None
 		self._sourceKey = None
+		self._closeSeries()
 		if source is not None:
 			try:
 				source.release()
 			except Exception:  # noqa: BLE001
 				pass
 
+	def _connectSeries(self):
+		wanted = self._key if (self._kindObj is not None and getattr(self._kindObj, 'SERIES', False)) else None
+		if wanted == self._seriesKey:
+			return
+		self._closeSeries()
+		self._seriesKey = wanted
+		if wanted is None:
+			return
+		try:
+			from LevityDash.lib.ui.frontends.PySide.Modules.Displays.polar.feed import openFeed
+			self._seriesFeed = openFeed(wanted, self._seriesChanged)
+		except Exception as error:  # noqa: BLE001 - a bad key must not abort the dashboard load
+			log.warning(f'retro {self._kind} series {wanted!r}: {error!r}; it stays empty')
+			self._seriesFeed = None
+
+	def _seriesChanged(self):
+		try:
+			self.update()
+		except RuntimeError:
+			pass  # deleted by a reload while the feed outlived it
+
 	def _connect(self):
 		if self._key is None:
 			self._closeSource()
 			return
-		if self._sourceKey == self._key:
-			return
-		self._closeSource()
-		try:
-			source = openValueSource(self._key, f'retro {self._kind}', 'it shows no value')
-		except Exception as error:  # noqa: BLE001 - a bad key must not abort the dashboard load
-			log.warning(f'retro {self._kind} {self._key!r}: {error!r}; it shows no value')
-			source = None
-		self._source = source
-		self._sourceKey = self._key
-		self._value = None
-		self._received = False
-		self._lastSeen = None
-		if source is None:
-			return
-		try:
-			source.subscribe(lambda value: self._got(value))
-		except Exception:  # noqa: BLE001
-			pass
-		current = source.get()
-		if current is Unset:
-			return
-		self._received = True
-		if current is not None:
-			self._value = current
-			self._lastSeen = self._clockNow()
+		if self._sourceKey != self._key:
+			self._closeSource()
+			try:
+				source = openValueSource(self._key, f'retro {self._kind}', 'it shows no value')
+			except Exception as error:  # noqa: BLE001 - a bad key must not abort the dashboard load
+				log.warning(f'retro {self._kind} {self._key!r}: {error!r}; it shows no value')
+				source = None
+			self._source = source
+			self._sourceKey = self._key
+			self._value = None
+			self._received = False
+			self._lastSeen = None
+			if source is not None:
+				try:
+					source.subscribe(lambda value: self._got(value))
+				except Exception:  # noqa: BLE001
+					pass
+				current = source.get()
+				if current is not Unset:
+					self._received = True
+					if current is not None:
+						self._value = current
+						self._lastSeen = self._clockNow()
+		self._connectSeries()
 
 	def _got(self, value):
 		if value is None or value is Unset:
@@ -596,7 +627,12 @@ class Retro(Panel, tag='retro'):
 
 	def _needsTick(self) -> bool:
 		if self._stale:
-			return False
+			if self._kindObj is None:
+				return False
+			try:
+				return bool(self._kindObj.wantsTickWhileStale(self))
+			except Exception:  # noqa: BLE001
+				return False
 		if self._transitions:
 			return True
 		if self._kindObj is not None and self._tickVisibleLook():

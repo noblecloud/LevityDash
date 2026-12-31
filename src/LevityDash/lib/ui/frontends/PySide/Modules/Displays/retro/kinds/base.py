@@ -58,6 +58,8 @@ class RetroKind:
 	SELF_SOURCED: bool = False
 	#: True when the kind implements `drawTransitionFrame` (the shared pair flipbook).
 	TRANSITION: bool = False
+	#: True when the kind reads the key's whole series through `polar.feed.openFeed` (the CRT scope).
+	SERIES: bool = False
 
 	# -- table --------------------------------------------------------------------------------
 
@@ -156,6 +158,10 @@ class RetroKind:
 
 	def wantsTick(self, item) -> bool:
 		"""True when the kind itself needs the shared slow timer (a slow breath, a phosphor glow)."""
+		return False
+
+	def wantsTickWhileStale(self, item) -> bool:
+		"""True when a kind still needs ticks after the reading went stale (a CRT fading to baseline)."""
 		return False
 
 	def hasTransition(self, look: Optional[dict] = None) -> bool:
