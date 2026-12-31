@@ -45,7 +45,7 @@ ShaderEffect {
 	property real clock: 0           // seconds; whoever owns the frame rate drives it
 	property real shimmer: 0.045
 	property real relief: 0.5
-	property real beadScale: 3.0
+	property real beadScale: 2.6
 	property real reach: 1.0
 	property real moss: 0
 	property real stoneScale: 1.6
@@ -177,15 +177,15 @@ ShaderEffect {
 					var u = t / 2.5
 					var run = 0.75 * u
 					var y = top + (bot - top) * run
-					var rad = 0.026 + 0.012 * Math.sin(Math.PI * Math.min(1, u * 1.15))
+					var rad = 0.033 + 0.015 * Math.sin(Math.PI * Math.min(1, u * 1.15))
 					var alpha = Math.sin(Math.PI * Math.min(1, u * 1.05)) * (0.55 + 0.45 * drip)
 					// swell -> run -> stretch, the family of Lava.qml's motion
 					best = {d: d, x: x, y: y, r: rad * (1.0 + 0.25 * Math.max(0, u - 0.75) * 4), a: alpha,
-						trailA: alpha * 0.85, trailTop: Math.max(top, y - 0.15)}
+						trailA: alpha * 0.85, trailTop: Math.max(top, y - 0.20)}
 				} else if (t < 27.5) {
 					var dry = 1 - (t - 2.5) / 25
 					var yEnd = top + (bot - top) * 0.75
-					if (!best) best = {d: d, x: x, y: -9, r: 0, a: 0, trailA: 0.85 * dry * (0.55 + 0.45 * drip), trailTop: yEnd - 0.15, trailEnd: yEnd}
+					if (!best) best = {d: d, x: x, y: -9, r: 0, a: 0, trailA: 0.85 * dry * (0.55 + 0.45 * drip), trailTop: yEnd - 0.20, trailEnd: yEnd}
 				}
 			}
 		}

@@ -50,9 +50,10 @@ only ice is left. The twelve channels come from `lib/ui/thermal_state.py` (`stat
 `Stone.qml` smooths them with a critically damped spring: 30 fps while a new reading glides or crumbles, 20 fps while seams glow, 15 for a
 runner, 10 for sparkle, otherwise still.
 
-`python bake.py --tiles` writes the two repeating 512 px tiles (8 px wrap border, opaque RGB): `stone.png` holds R height (strata, facets,
-vesicle pits, grain), G sparse flecks and B porosity; `beads.png` holds R hemisphere height, G the threshold that makes a bead appear and B
-the order droplets freeze. `python bake.py 62° DIR --stone 62` (62 °F; or `bakery.py` with `look='stone'`) runs `bake.stonepictures`: the same
+`python bake.py --tiles` writes the two repeating 512 px tiles (8 px wrap border, opaque RGB): `stone.png` holds R height (strata, fractured
+facets, 14 vesicle pits, fine grain), G sparse flecks and B porosity; `beads.png` holds R hemisphere height, G the threshold that makes a bead
+appear and B the order droplets freeze (three radius classes, 30/15/7 px, drawn at `beadScale` 2.6 so a large bead is about 1/8 of a stroke).
+`python bake.py 62° DIR --stone 62` (62 °F; or `bakery.py` with `look='stone'`) runs `bake.stonepictures`: the same
 ice pictures as `bake.py 62° DIR --ice` at that temperature (`shape`/`light` are `iceshape`/`icelight` for the ice skin), a hewn basalt
 `shape.png`/`light.png` from `chip()` at the ice's chip size, and `stoneseams.png` (opaque, upper half R seam distance / 0.06 + 0.5, G seam
 width / 0.06, B plate hash; lower half R plate thickness / 0.06, G ice reach 0 at outline and seams .. 1 mid-stroke, B 0.5), built from the
@@ -61,8 +62,13 @@ its cache key includes `look='stone'` and the bake code hash.
 
 Rebuild with the same line as the others: `pyside6-qsb --glsl "100 es,120,150" --hlsl 50 --msl 12 -o stone.frag.qsb stone.frag`.
 `stone.frag` is assembled from `stone.frag.in` and `shaders/_ice_body.inc` (the ice code copied from `ice.frag`, with `ground` calls written
-as `beneath(...)` so the stone shows through; `tests/ui/test_stone_bake.py` fails if the shared functions drift). `moss` is a 0..0.6
-green-grey stipple in the pits and lower plate edges, default 0, not wired to data (humidity of the same place is the likely key).
+as `beneath(...)` so the stone shows through; `tests/ui/test_stone_bake.py` fails if the shared functions drift). While the stone core is
+still there, `clearIce()` in `stone.frag.in` runs the same refraction over the embedded rock: the rock is sampled 1.45× smaller and shifted
+along `deep` (a deep parallax), blurred by five small taps, and the clear rim bends the grid behind it; it fades in by `core` and hands over
+to the ice look exactly as `core` reaches 0. Frost fur and white cracks are added after the ice mix: needles from `veins.png` along the
+outline, plumes from `lines.png` along a subset of seams, so the 24–30 °F frame reads as rock in clear ice with fur at the edges, not as a
+speckled coat. `moss` is a 0..0.6 green-grey stipple in the pits and lower plate edges, default 0, not wired to data (humidity of the same
+place is the likely key).
 
 Playground: `python playground.py --mode stone` (or the Stone radio) has a temperature slider -10..110 °F showing all twelve channels, a 24 s
 sweep 98 → 10 → 98, pin-a-channel for damp/beads/rime/skin/core, black-grid ground by default, and live sliders for `relief`, `beadScale`,

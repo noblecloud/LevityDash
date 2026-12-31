@@ -344,15 +344,27 @@ def _worley(rng, size, count, radius=(0.02, 0.055)) -> tuple[np.ndarray, np.ndar
 	return d.reshape(size, size), far[k].reshape(size, size)
 
 
+def _cells(rng, size, count):
+	"""Periodic Voronoi cells: (distance to the nearest site, distance across the nearest cell edge, site id)."""
+	sites = rng.random((count, 2))
+	y, x = np.mgrid[0:size, 0:size].astype(np.float32) / size
+	tiled = np.concatenate([sites + (i, j) for i in (-1, 0, 1) for j in (-1, 0, 1)])
+	pooled = np.tile(np.arange(count), 9)
+	d, k = cKDTree(tiled).query(np.stack([y.ravel(), x.ravel()], -1), k=2)
+	return d[:, 0].reshape(size, size), (d[:, 1] - d[:, 0]).reshape(size, size), pooled[k[:, 0]].reshape(size, size)
+
+
 def stone(size=512, border=8, seed=11) -> QImage:
-	"""The basalt tile, 512 px, seamless: R height (strata/facets, vesicle pits, fine grain), G flecks, B porosity."""
+	"""The basalt tile, 512 px, seamless: R height (strata, fractured facets, vesicle pits, grain), G flecks, B porosity."""
 	rng = np.random.default_rng(seed)
-	strata = 0.55 * _pnoise(rng, 52, size, (1.5, 0.85)) + 0.30 * _pnoise(rng, 21, size) + 0.15 * _pnoise(rng, 8, size)
-	facets = 0.55 * _pnoise(rng, 14, size) + 0.45 * _pnoise(rng, 5, size)
-	d, r = _worley(rng, size, 8, (0.018, 0.050))
-	pit = np.clip(1.0 - (d / np.maximum(r, 1e-4)) ** 2, 0, 1) ** 1.4
-	grain = 0.6 * _pnoise(rng, 1.2, size) + 0.4 * _pnoise(rng, 3.2, size)
-	height = 0.58 + 0.16 * strata + 0.05 * facets - 0.42 * pit * (0.55 + 0.45 * _pnoise(rng, 30, size)) + 0.055 * grain
+	strata = 0.50 * _pnoise(rng, 46, size, (1.9, 0.80)) + 0.30 * _pnoise(rng, 19, size, (1.3, 0.9)) + 0.20 * _pnoise(rng, 7, size)
+	_, edge, cell = _cells(rng, size, 26)
+	facets = rng.uniform(-1.0, 1.0, 26)[cell].astype(np.float32) * np.clip(edge / 0.030, 0, 1)   # flat blocks, blended at their joins
+	seams = np.exp(-(edge / 0.011) ** 2)                                                       # the joins themselves: thin dark lines
+	d, r = _worley(rng, size, 14, (0.020, 0.058))
+	pit = np.clip(1.0 - (d / np.maximum(r, 1e-4)) ** 2, 0, 1) ** 1.15
+	grain = 0.45 * _pnoise(rng, 1.4, size) + 0.35 * _pnoise(rng, 2.8, size) + 0.20 * _pnoise(rng, 5.5, size)
+	height = 0.53 + 0.15 * strata + 0.12 * facets - 0.10 * seams - 0.50 * pit * (0.55 + 0.45 * _pnoise(rng, 28, size)) + 0.032 * grain
 	height = np.clip(height, 0, 1).astype(np.float32)
 	fleck_noise = _pnoise(rng, 1.1, size) + 0.5 * _pnoise(rng, 2.6, size)
 	threshold = np.quantile(fleck_noise, 0.99)
@@ -371,7 +383,7 @@ def beads(size=512, border=8, seed=13) -> QImage:
 	G = np.ones((size, size), np.float32)
 	B = np.zeros((size, size), np.float32)
 	accepted = []                                          # (x, y, r)
-	for radius, tries in ((24.0, 90), (12.0, 600), (5.5, 2600)):
+	for radius, tries in ((30.0, 70), (15.0, 420), (7.0, 1900)):
 		for _ in range(tries):
 			x, y = rng.uniform(0, size, 2)
 			ok = True

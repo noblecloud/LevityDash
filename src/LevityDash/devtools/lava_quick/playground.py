@@ -954,6 +954,23 @@ def selftest(window: Playground) -> tuple[list, int]:
 	return failed, driven
 
 
+def _no_activate():
+	"""Stay out of the Dock/frontmost list: capture windows must never take the keyboard from whoever is typing."""
+	try:
+		import ctypes, ctypes.util
+		objc = ctypes.CDLL(ctypes.util.find_library('objc'))
+		objc.objc_getClass.restype = ctypes.c_void_p
+		objc.objc_getClass.argtypes = [ctypes.c_char_p]
+		objc.sel_registerName.restype = ctypes.c_void_p
+		objc.sel_registerName.argtypes = [ctypes.c_char_p]
+		msg0 = ctypes.CFUNCTYPE(ctypes.c_void_p, ctypes.c_void_p, ctypes.c_void_p)(('objc_msgSend', objc))
+		nsapp = msg0(objc.objc_getClass(b'NSApplication'), objc.sel_registerName(b'sharedApplication'))
+		msg1 = ctypes.CFUNCTYPE(None, ctypes.c_void_p, ctypes.c_void_p, ctypes.c_long)(('objc_msgSend', objc))
+		msg1(nsapp, objc.sel_registerName(b'setActivationPolicy:'), 1)
+	except Exception:
+		pass
+
+
 def main() -> int:
 	parser = argparse.ArgumentParser(description=__doc__.split('\n')[0])
 	parser.add_argument('--shot', metavar='OUT.png', help='save a picture of the whole window once the number is baked, then quit')
@@ -976,6 +993,7 @@ def main() -> int:
 		os.dup2(log.fileno(), 2)
 
 	app = QApplication(sys.argv[:1])
+	_no_activate()
 	folder = Path(tempfile.mkdtemp(prefix='ice-lava-'))
 	atexit.register(shutil.rmtree, folder, ignore_errors=True)
 	raised = []
@@ -1003,6 +1021,9 @@ def main() -> int:
 			elif not window.setPicture(args.ground):
 				parser.error(f'no ground or readable picture called {args.ground!r}')
 		window.setMode(args.mode)
+		if args.selftest or args.shot:                  # non-interactive: grab without taking the keyboard from whoever is typing
+			window.setAttribute(Qt.WidgetAttribute.WA_ShowWithoutActivating, True)
+			window.setWindowFlags(window.windowFlags() | Qt.WindowType.Tool | Qt.WindowType.WindowDoesNotAcceptFocus)
 		window.show()
 
 		if args.selftest:

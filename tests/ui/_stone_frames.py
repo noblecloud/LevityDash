@@ -15,6 +15,23 @@ QL = Path(__file__).resolve().parents[2] / 'src' / 'LevityDash' / 'devtools' / '
 TERMS = ['62°', -10.0, 98.0]   # text, low, high
 
 
+def _no_activate():
+	"""Stay out of the Dock/frontmost list: capture windows must never take the keyboard from whoever is typing."""
+	try:
+		import ctypes, ctypes.util
+		objc = ctypes.CDLL(ctypes.util.find_library('objc'))
+		objc.objc_getClass.restype = ctypes.c_void_p
+		objc.objc_getClass.argtypes = [ctypes.c_char_p]
+		objc.sel_registerName.restype = ctypes.c_void_p
+		objc.sel_registerName.argtypes = [ctypes.c_char_p]
+		msg0 = ctypes.CFUNCTYPE(ctypes.c_void_p, ctypes.c_void_p, ctypes.c_void_p)(('objc_msgSend', objc))
+		nsapp = msg0(objc.objc_getClass(b'NSApplication'), objc.sel_registerName(b'sharedApplication'))
+		msg1 = ctypes.CFUNCTYPE(None, ctypes.c_void_p, ctypes.c_void_p, ctypes.c_long)(('objc_msgSend', objc))
+		msg1(nsapp, objc.sel_registerName(b'setActivationPolicy:'), 1)
+	except Exception:
+		pass
+
+
 def main() -> int:
 	ap = argparse.ArgumentParser()
 	ap.add_argument('--out', required=True)
@@ -35,6 +52,7 @@ def main() -> int:
 	spec.loader.exec_module(thermal)
 
 	app = QGuiApplication(sys.argv[:1])
+	_no_activate()
 	qml = out / 'frame.qml'
 	qml.write_text('''import QtQuick
 import "file:%s"
@@ -55,7 +73,9 @@ Item {
 	Ice { id: i; objectName: "i"; x: root.bx; y: root.by; width: root.bw; height: root.bh; groundItem: scene; baked: root.iceBaked; powder: root.props.powder; rim: root.props.rim; wet: root.props.wet; bevel: root.props.bevel }
 }
 ''' % str(QL))
+	from PySide6.QtCore import Qt
 	view = QQuickView()
+	view.setFlags(Qt.WindowType.Tool | Qt.WindowType.WindowDoesNotAcceptFocus | Qt.WindowType.FramelessWindowHint)   # keep the keyboard
 	view.setResizeMode(QQuickView.ResizeMode.SizeRootObjectToView)
 	view.setSource(QUrl.fromLocalFile(str(qml)))
 	if view.status() != QQuickView.Status.Ready:
