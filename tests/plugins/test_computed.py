@@ -227,3 +227,67 @@ def test_a_reading_with_no_value_is_left_out_of_a_window():
 	resolver = _SnapshotResolver({}, {key: Series(items)})
 	assert [v for _, v in resolver.series(key, t0, t0 + timedelta(hours=3))] == [40.0, 55.0]
 	assert resolver.at(key, t0 + timedelta(hours=1)) is None
+
+
+# -- clock expressions -----------------------------------------------------------
+
+def test_until_recomputes_by_itself_as_the_clock_passes(monkeypatch):
+	"""A clock expression ticks once a second with no input change: the expiry timer reschedules it."""
+	import time
+	from datetime import datetime, timedelta, timezone
+	from LevityDash.lib.plugins.expressions import Expression
+
+	base = datetime(2026, 10, 7, 15, 40, tzinfo=timezone(timedelta(hours=-4)))
+	now = [base.replace(microsecond=900000)]
+	target = base + timedelta(seconds=30)
+	readings = {'parcel.eta': _Container(target, base)}
+	engine = ComputedEngine(_PlacedDispatcher(readings))
+	engine.clock = lambda: now[0]
+	expression = Expression.parse('until(parcel.eta)')
+	engine.register(expression)
+	try:
+		entry = engine._entries[expression.key]
+		_wait(engine, entry)
+		QCoreApplication.processEvents()
+		first = float(engine.source[expression.key].value.rawValue)
+		assert first == pytest.approx(30.0)
+
+		now[0] = now[0] + timedelta(seconds=3)
+		end = time.monotonic() + 3
+		second = first
+		while time.monotonic() < end:
+			QCoreApplication.processEvents()
+			value = engine.source[expression.key].value
+			if value is not None and value.rawValue is not None:
+				second = float(value.rawValue)
+				if second < first:
+					break
+			time.sleep(0.01)
+		# The timer ran a little past the second boundary: moment rounded to whole seconds.
+		assert 26.0 <= second < 28.0, second
+	finally:
+		engine.release(expression.key)
+		engine._executor.shutdown(wait=True)
+		QCoreApplication.sendPostedEvents(engine)
+
+
+def test_reading_age_uses_the_time_the_key_was_published():
+	from datetime import datetime, timedelta, timezone
+	from LevityDash.lib.plugins.expressions import Expression
+
+	now = datetime(2026, 10, 7, 15, 40, tzinfo=timezone(timedelta(hours=-4)))
+	target = now + timedelta(days=5)
+	readings = {'parcel.eta': _Container(target, now - timedelta(minutes=20))}
+	engine = ComputedEngine(_PlacedDispatcher(readings))
+	engine.clock = lambda: now
+	expression = Expression.parse('reading_age(parcel.eta) >= 15m')
+	engine.register(expression)
+	try:
+		entry = engine._entries[expression.key]
+		_wait(engine, entry)
+		QCoreApplication.processEvents()
+		assert engine.source[expression.key].value.rawValue is True
+	finally:
+		engine.release(expression.key)
+		engine._executor.shutdown(wait=True)
+		QCoreApplication.sendPostedEvents(engine)

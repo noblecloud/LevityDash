@@ -60,7 +60,7 @@ from LevityDash import LevityDashboard
 from LevityDash.lib.log import LevityPluginLog
 from LevityDash.lib.plugins import history
 from LevityDash.lib.plugins.categories import CategoryItem
-from LevityDash.lib.plugins.expressions import Expression, ExpressionError, Missing, PlacedKey
+from LevityDash.lib.plugins.expressions import Expression, ExpressionError, Missing, PlacedKey, localZone
 from LevityDash.lib.plugins.places import identitiesAt
 from LevityDash.lib.plugins.observation import DAILY_CUTOFF, MeasurementTimeSeries
 from LevityDash.lib.utils.data import KeyData
@@ -155,17 +155,22 @@ class _SnapshotResolver:
 	"""A ``Resolver`` over values read on the main thread and series rebuilt
 	on the worker thread. Built and used on the worker thread only."""
 
-	__slots__ = ('_current', '_series', '_members')
+	__slots__ = ('_current', '_series', '_members', '_times')
 
 	def __init__(
 		self,
 		current: Dict[CategoryItem, Any],
 		series: Dict[CategoryItem, Optional[MeasurementTimeSeries]],
 		members: Optional[Dict[PlacedKey, List[Tuple[Any, Optional[datetime]]]]] = None,
+		times: Optional[Dict[CategoryItem, datetime]] = None,
 	):
 		self._current = current
 		self._series = series
 		self._members = members or {}
+		self._times = times or {}
+
+	def readingTime(self, key: CategoryItem) -> Optional[datetime]:
+		return self._times.get(key)
 
 	def members(self, placed: PlacedKey) -> List[Tuple[Any, Optional[datetime]]]:
 		return self._members.get(placed, [])
@@ -238,6 +243,23 @@ def _msUntilNextMidnight(at: Optional[float] = None) -> int:
 
 
 # -- the engine ----------------------------------------------------------------
+
+def _clock() -> datetime:
+	"""The app clock, in the system time zone when it has a name, so recurrences follow DST."""
+	current = datetime.now().astimezone()
+	if (zone := localZone()) is not None:
+		try:
+			return current.astimezone(zone)
+		except Exception:  # noqa: BLE001 - a zone the clock refuses keeps the fixed offset
+			pass
+	return current
+
+
+def _msUntilNextSecond(now: datetime) -> int:
+	"""Milliseconds to just past the next whole second, for an expression that reads the clock."""
+	milliseconds = int((1_000_000 - now.microsecond) / 1000) + 5
+	return min(max(milliseconds, 10), 1000)
+
 
 def _msUntilExpiry(expression: Expression, resolver, now: datetime) -> Optional[int]:
 	"""Milliseconds from ``now`` until a duration window of ``expression`` next
@@ -324,7 +346,7 @@ class ComputedEngine(QObject):
 		self._series: Dict[Tuple[str, CategoryItem], MeasurementTimeSeries] = {}
 		self._executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix='ComputedValues')
 		#: Injectable for tests; the evaluator's idea of now.
-		self.clock: Callable[[], datetime] = lambda: datetime.now().astimezone()
+		self.clock: Callable[[], datetime] = _clock
 		self._finished.connect(self._onFinished, Qt.ConnectionType.QueuedConnection)
 		self._midnight = QTimer(self)
 		self._midnight.setSingleShot(True)
@@ -415,11 +437,17 @@ class ComputedEngine(QObject):
 			]
 			for placed in expression.places
 		}
-		current = {key: self._currentValue(key) for key in expression.keys}
+		current = {}
+		times = {}
+		for key in expression.keys:
+			value, taken = self._currentReading(key)
+			current[key] = value
+			if taken is not None:
+				times[key] = taken
 		series = {key: self._timeseriesFor(key) for key in {i.key for i in expression.series} | {i.key for i in expression.points}}
 		for timeseries in {id(t): t for t in series.values() if t is not None}.values():
 			timeseries.update()
-		resolver = _SnapshotResolver(current, series, members)
+		resolver = _SnapshotResolver(current, series, members, times)
 		return expression.evaluateCounted(resolver, now or self.clock())
 
 	def refcount(self, key: CategoryItem) -> int:
@@ -498,22 +526,31 @@ class ComputedEngine(QObject):
 				placed: [self._currentReading(key) for key in entry.members.get(placed, ())]
 				for placed in expression.places
 			}
-			current = {key: self._currentValue(key) for key in expression.keys}
+			current = {}
+			times = {}
+			for key in expression.keys:
+				value, taken = self._currentReading(key)
+				current[key] = value
+				if taken is not None:
+					times[key] = taken
 			windowed = {i.key for i in expression.series} | {i.key for i in expression.points}
 			series = {key: self._timeseriesFor(key) for key in windowed}
-			self._executor.submit(self._compute, entry, current, series, members, self.clock())
+			self._executor.submit(self._compute, entry, current, series, members, times, self.clock())
 		except Exception as e:
 			self._finished.emit((entry, Missing, f'could not read its inputs: {e!r}', None, None))
 
-	def _compute(self, entry: _Entry, current: dict, series: dict, members: dict, now: datetime) -> None:
+	def _compute(self, entry: _Entry, current: dict, series: dict, members: dict, times: dict, now: datetime) -> None:
 		"""Worker thread."""
 		try:
 			for timeseries in {id(s): s for s in series.values() if s is not None}.values():
 				timeseries.update()
-			resolver = _SnapshotResolver(current, series, members)
+			resolver = _SnapshotResolver(current, series, members, times)
 			result, used = entry.expression.evaluateCounted(resolver, now)
 			error = None
 			expiry = _msUntilExpiry(entry.expression, resolver, now)
+			if entry.expression.usesClock:
+				tick = _msUntilNextSecond(now)
+				expiry = tick if expiry is None else min(expiry, tick)
 		except ExpressionError as e:
 			result, error, expiry, used = Missing, str(e), None, None
 		except Exception as e:
@@ -572,7 +609,7 @@ class ComputedEngine(QObject):
 		if not multiSource:
 			return None, None
 		try:
-			observation = multiSource.value.value
+			observation = _container(multiSource, key).value
 		except Exception:
 			return None, None
 		value = getattr(observation, 'value', None)
@@ -581,15 +618,7 @@ class ComputedEngine(QObject):
 		return value, getattr(observation, 'timestamp', None)
 
 	def _currentValue(self, key: CategoryItem) -> Any:
-		multiSource = self._dispatcher.getContainer(key)
-		if not multiSource:
-			return None
-		try:
-			observation = _container(multiSource, key).value
-		except Exception:
-			return None
-		value = getattr(observation, 'value', None)
-		return None if value is NoValue else value  # NoValue: a recorded log with no entries yet
+		return self._currentReading(key)[0]
 
 	def _timeseriesFor(self, key: CategoryItem) -> Optional[MeasurementTimeSeries]:
 		multiSource = self._dispatcher.getContainer(key)

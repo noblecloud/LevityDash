@@ -31,7 +31,7 @@ GaugeValue = TypeVar('GaugeValue', bound=Numeric, covariant=True)
 
 __all__ = [
 	'CLOCK_HANDS', 'GaugeValue', 'Numeric', 'Scale', '_isWholeSteps', 'clockTurn', 'decode_measurement',
-	'filter_factors', 'formatDuration', 'parseClockTime', 'shortestDelta',
+	'filter_factors', 'formatDuration', 'formatEscalate', 'parseClockTime', 'shortestDelta',
 ]
 
 
@@ -71,6 +71,28 @@ def formatDuration(minutes) -> str:
 	sign, total = ('-' if total < 0 else ''), abs(total)
 	hours, mins = divmod(total, 60)
 	return f'{sign}{hours}h {mins:02d}m' if hours else f'{sign}{mins}m'
+
+
+def formatEscalate(seconds, short: bool = False) -> str:
+	"""A duration that counts down, stepped to the unit that matters. Pure.
+
+	From the top: two days or more is days (``5 days``); from an hour up it is
+	``3 h 20 min``, or ``3 h`` with ``short``; under an hour it is ``42:10`` and
+	under a minute ``0:09``. Whole seconds are shown, rounded down, and a
+	passed or negative span is ``0:00``: never a negative count.
+	"""
+	try:
+		total = max(0, int(float(seconds)))
+	except (TypeError, ValueError, OverflowError):
+		return '\u22ef'
+	if total >= 2 * 86400:
+		return f'{total // 86400} days'
+	if total >= 3600:
+		hours, mins = divmod(total // 60, 60)
+		if short or not mins:
+			return f'{hours} h'
+		return f'{hours} h {mins} min'
+	return f'{total // 60}:{total % 60:02d}'
 
 
 def shortestDelta(current: float, target: float, span: float = 360.0) -> float:
