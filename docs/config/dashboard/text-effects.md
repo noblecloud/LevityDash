@@ -93,6 +93,7 @@ A look draws the letters as something else. It is one still picture made from th
 | `water` | Water, with drops around it. |
 | `neon` | Bent neon tube, glowing. |
 | `moss` | Grown over with moss. |
+| `dirt` | Heaped out of garden soil, with pebbles and roots. Moss can grow over it, from bare soil to fully covered. |
 | `snow` | Heaped with snow. |
 | `wind` | Blown into streaks. |
 | `wool` | Knitted from chunky wool. |
@@ -157,6 +158,20 @@ Pictures are made off the screen's thread: the plain letters show until the firs
 | `fuzz` | 0.5 | 0 to 1 | Length of the shoots |
 | `spores` | 0.6 | 0 to 1 | How many spore stalks stand on the top edges, up to 12 |
 | `glow` | 0.0 | 0 to 1 | Tiny bioluminescent mushrooms and their light |
+
+**`dirt`**
+
+| Setting | Default | Range | |
+|---|---|---|---|
+| `grow` | 0.0 | 0 to 1 | How far moss has grown over it: bare soil (0), patches that spread, fully covered (1) |
+| `wet` | 0.5 | 0 to 1 | Dry, pale dust (0) to dark wet soil (1); also how lush the moss is |
+| `clods` | 0.5 | 0 to 1 | Fine, sifted soil (0) to coarse lumps (1) |
+| `stones` | 0.4 | 0 to 1 | How many small pebbles lie in it |
+| `roots` | 0.3 | 0 to 1 | How many thin roots come out of it |
+| `fuzz` | 0.5 | 0 to 1 | Length of the moss shoots |
+| `spores` | 0.6 | 0 to 1 | How many spore stalks the grown moss has |
+
+The moss is the `moss` look's own, planted on the soil. Every shoot keeps its place at every `grow`, so two values close together are the same plants a little bigger.
 
 **`snow`**
 
@@ -425,7 +440,7 @@ To play the hand-over live, `python src/LevityDash/devtools/thermal_playground.p
 
 It needs the optional `wgpu` package (`poetry run pip install "wgpu==0.25.0"`). Without it the label simply keeps its own look. The pictures are drawn on a worker thread, 12 a second for lava and 20 while a drop falls (`LEVITY_LAVA_FPS=8,16` changes both, `LEVITY_LAVA_ICE=0` turns the effect off). Ice is still: it is drawn again only when the sky behind it changes. A new number takes a second or two to prepare the first time, and the old one stays up until then. Only whole degrees are drawn this way, and only digits at least 34 px tall.
 
-The `cloud`, `wood`, `snow`, `moss`, `wool`, `wind`, `water`, `neon` and `mercury` text looks are drawn on the GPU with the same optional `wgpu` package (`poetry run pip install "wgpu==0.25.0"`). They make the same picture faster; without `wgpu`, or with no usable graphics adapter, the CPU draws them as before and the look itself does not change. The CPU still prepares each look's shape and seeded geometry (outlines, height fields, shoots, stitches, the thread lines); the per-pixel lighting, shadows, diffusion blurs and colour run in WGSL on the same float textures, and the result matches the CPU look. The remaining looks follow on the same GPU code.
+The `cloud`, `wood`, `snow`, `moss`, `wool`, `wind`, `water`, `neon` and `mercury` text looks are drawn on the GPU with the same optional `wgpu` package (`poetry run pip install "wgpu==0.25.0"`). They make the same picture faster; without `wgpu`, or with no usable graphics adapter, the CPU draws them as before and the look itself does not change. The CPU still prepares each look's shape and seeded geometry (outlines, height fields, shoots, stitches, the thread lines); the per-pixel lighting, shadows, diffusion blurs and colour run in WGSL on the same float textures, and the result matches the CPU look. `dirt` is drawn on the CPU. The remaining looks follow on the same GPU code.
 
 ## On shapes: `effect`
 
@@ -452,7 +467,7 @@ Sheet: [`shape-effects.levity`](https://github.com/noblecloud/LevityDash/blob/do
 | Effect | On a shape |
 |---|---|
 | `shadow`, `emboss`, `deboss`, `bevel`, `extrude`, `goo`, `readable` | Any outline, as they are. Subtle on a thin bar, as on thin letters. |
-| `cloud`, `water`, `moss`, `snow`, `wind`, `wool`, `mercury` | Any outline, as they are. `moss` and `mercury` have their own materials and ignore the colour's hue. A big flat area (a card) shows the material's whole pattern, which suits `moss`, `wool`, `snow` and `cloud`; `water` and `mercury` read best on a line-shaped fill. |
+| `cloud`, `water`, `moss`, `dirt`, `snow`, `wind`, `wool`, `mercury` | Any outline, as they are. `moss`, `dirt` and `mercury` have their own materials and ignore the colour's hue. A big flat area (a card) shows the material's whole pattern, which suits `moss`, `wool`, `snow` and `cloud`; `water` and `mercury` read best on a line-shaped fill. |
 | `wood` | Thin outlines, as they are: a bar, an arc, an icon. A wide area or a card has no strokes to follow, so its bundle turns into a blob; use it on text, icons and thin bars. |
 | `neon` | A tube along the middle of the shape, which is right for a bar, an arc or an icon. For an area or a card write `{style: neon, outline: 1}`: the tube runs round the edge instead. |
 | `fireflies` | Over the shape, never in place of it: the habitat is the shape's outline and the dots are clamped inside the picture. Works in a list with any look (`[moss, {style: fireflies}]`). A bar or gauge's reveal clip hides the dots outside the value for free. |

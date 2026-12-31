@@ -18,7 +18,7 @@ import numpy as np
 from scipy import ndimage as nd
 
 #: Every look, by the name a dashboard writes in `text-effect`.
-LOOKS = ('cloud', 'water', 'neon', 'moss', 'snow', 'wind', 'wool', 'mercury', 'wood', 'fireflies')
+LOOKS = ('cloud', 'water', 'neon', 'moss', 'dirt', 'snow', 'wind', 'wool', 'mercury', 'wood', 'fireflies')
 #: Other names a dashboard may write that are one variant of a look: name -> (look, the settings the name alone sets).
 ALIASES = {'firefly': ('fireflies', {'style': 'firefly'}), 'fairy': ('fireflies', {'style': 'fairy'})}
 

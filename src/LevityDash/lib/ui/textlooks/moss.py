@@ -232,16 +232,27 @@ def _spread_out(ys, xs, scores, count, apart, rng):
 	return chosen
 
 
-def render(canvas, wet=0.7, fuzz=0.5, spores=0.6, glow=0.0):
+def samples(px: float) -> int:
+	"""How many samples each way a pixel is worked out at."""
+	return max(2, int(np.ceil(160 / px)))
+
+
+def enlarge(distance: np.ndarray, k: int) -> np.ndarray:
+	if k in (2, 4):
+		return _double(distance) if k == 2 else _double(_double(distance))
+	return nd.zoom(distance, k, order=1, grid_mode=True, mode='nearest').astype(np.float32)
+
+
+def render(canvas, wet=0.7, fuzz=0.5, spores=0.6, glow=0.0, age=None, ground=None):
+	"""`age` and `ground` are for a look the moss grows on (`dirt.py`): how far each sample has grown, 0 bare to 1 full, and the height of what
+	is under it. The picture then comes back in linear light and without its shadow, to be laid over that look. A shoot has the same place and
+	shape at every age and only gets longer, so growing moves nothing."""
 	light = canvas.light
 	# Work large and average down. Small text also gets coarser shoots, so that they stay a texture instead of turning into flat grey.
-	k = max(2, int(np.ceil(160 / canvas.px)))
+	k = samples(canvas.px)
 	px = canvas.px * k
 	height, width = canvas.shape[0] * k, canvas.shape[1] * k
-	if k in (2, 4):
-		d = _double(canvas.distance) if k == 2 else _double(_double(canvas.distance))
-	else:
-		d = nd.zoom(canvas.distance, k, order=1, grid_mode=True, mode='nearest').astype(np.float32)
+	d = enlarge(canvas.distance, k)
 	small = 1 - smoothstep(45, 170, canvas.px)
 	coarse = 1 + 0.9 * small
 	rng = canvas.rng(11)
@@ -285,17 +296,25 @@ def render(canvas, wet=0.7, fuzz=0.5, spores=0.6, glow=0.0):
 	ti = np.clip(np.round(tilt / 0.45), 0, tilts - 1).astype(int)
 	ai = np.round(np.arctan2(axis[:, 1], axis[:, 0]) / (2 * np.pi) * turns).astype(int) % turns
 	which = (star * tilts * turns + ti * turns + ai) * kinds + rng.integers(0, kinds, n)
+	if age is not None:
+		cushion = ground + (cushion - ground) * age
 	foot = cushion[iy, ix] + rng.uniform(-0.6, 0.5, n) * length
 
 	# --- the depth buffer -------------------------------------------------------------------------------------------------------------
 	count = sizes[which]
 	owner = np.repeat(np.arange(n), count)
 	sample = np.arange(count.sum()) - np.repeat(np.cumsum(count) - count, count) + np.repeat(starts[which], count)
-	row = iy[owner] + oy[sample]
-	col = ix[owner] + ox[sample]
+	if age is None:
+		row, col, rise = iy[owner] + oy[sample], ix[owner] + ox[sample], oz[sample]
+	else:
+		tall = (age[iy, ix] ** 0.7)[owner]  # a young shoot is the same shoot, smaller
+		row, col = iy[owner] + np.rint(oy[sample] * tall).astype(np.int32), ix[owner] + np.rint(ox[sample] * tall).astype(np.int32)
+		rise = oz[sample] * tall
 	inside = (row >= 0) & (row < height) & (col >= 0) & (col < width)
+	if age is not None:
+		inside &= tall > 0.12
 	owner, sample, cell = owner[inside], sample[inside], (row * width + col)[inside]
-	z = (foot[owner] + oz[sample]).astype(np.float32)
+	z = (foot[owner] + rise[inside]).astype(np.float32)
 	order = np.argsort(z)
 	top = np.full(height * width, -1, np.int64)
 	top[cell[order]] = order  # the last write, the highest, stays
@@ -303,6 +322,8 @@ def render(canvas, wet=0.7, fuzz=0.5, spores=0.6, glow=0.0):
 
 	# a mat of shaded leaves underneath, so that no card shows between shoots
 	mat = smoothstep(edge + 0.006, edge - 0.012, grown)
+	if age is not None:
+		mat = mat * smoothstep(0.45, 0.8, age)
 	seen = top >= 0
 	hit = top[seen]
 	who, what = owner[hit], sample[hit]
@@ -416,11 +437,13 @@ def render(canvas, wet=0.7, fuzz=0.5, spores=0.6, glow=0.0):
 	dew = smoothstep(0.45, 0.85, wet) * (1 - small)
 	if dew > 0:
 		drop_rng = canvas.rng(15)
-		yy_, xx_ = _scatter((d < -0.016) & seen, px * 0.115, drop_rng)
+		yy_, xx_ = _scatter((d < -0.016) & (seen if age is None else True), px * 0.115, drop_rng)
 		for y, x in zip(yy_, xx_):
 			if drop_rng.random() > 0.6 * dew:
 				continue
 			r = px * drop_rng.uniform(0.011, 0.019)
+			if age is not None and not (seen[int(y), int(x)] and age[int(y), int(x)] > 0.9):
+				continue
 			# the small shade a bead throws on the leaves under it
 			where, yy, xx = _window(picture.shape, y, x, r * 1.9)
 			drop = np.hypot((xx + side_light[0] * r * 0.35) / r, (yy - r * 0.42) / r)
@@ -455,7 +478,13 @@ def render(canvas, wet=0.7, fuzz=0.5, spores=0.6, glow=0.0):
 		yy_, xx_ = yy_[sky_above], xx_[sky_above]
 		for i in _spread_out(yy_, xx_, np.zeros(len(yy_)), wanted, px * 0.10, spore_rng):
 			start = np.array((xx_[i], yy_[i]))
-			long = px * spore_rng.uniform(0.085, 0.165)
+			ripe = 1.0
+			if age is not None:
+				spore_rng = np.random.default_rng((canvas.seed, 16, int(i)))  # its own, so that a neighbour coming up changes nothing
+				ripe = float(smoothstep(0.75, 1.0, age[int(yy_[i]), int(xx_[i])]))
+				if ripe < 0.15:
+					continue
+			long = px * spore_rng.uniform(0.085, 0.165) * ripe
 			lean_ = spore_rng.uniform(-0.45, 0.45)
 			bend = spore_rng.uniform(-0.4, 0.4)
 			points = [start]
@@ -488,9 +517,15 @@ def render(canvas, wet=0.7, fuzz=0.5, spores=0.6, glow=0.0):
 
 	# --- average down to the size asked for, in linear light ---------------------------------------------------------------------------
 	out = picture.reshape(canvas.shape[0], k, canvas.shape[1], k, 4).mean((1, 3))
+	if age is not None:
+		return out
 
-	# the shadow on the card: a soft one below and a tight one where the moss touches
-	px = canvas.px
+	return finish(out, canvas.px, side_light)
+
+
+def finish(out: np.ndarray, px: float, side_light) -> np.ndarray:
+	"""The shadow on the card under a premultiplied linear picture, and the way back to sRGB."""
+	# a soft one below and a tight one where it touches
 	cover = out[..., 3]
 	cast = _blur(nd.shift(cover, (0.028 * px, -side_light[0] * 0.012 * px), order=1), 0.022 * px) * 0.5
 	touch = nd.gaussian_filter(nd.shift(cover, (0.008 * px, 0), order=1), 0.007 * px) * 0.3

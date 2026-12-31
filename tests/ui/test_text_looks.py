@@ -531,6 +531,22 @@ def test_every_look_draws_its_letters_and_ends_inside_its_picture(name):
 		assert isinstance(default, str) or low <= default <= high, key
 
 
+def test_moss_spreads_over_the_dirt_and_never_moves():
+	"""`dirt` with a rising `grow`: greener at every step, and two close values are nearly the same picture (also just before 1)."""
+	from LevityDash.lib.ui.textlooks import dirt
+	px = 64.0
+	left, top, right, bottom = (round(r * px) + 2 for r in dirt.REACH)
+	mask = np.zeros((64 + top + bottom, 60 + left + right), np.float32)
+	mask[top:top + 64, left + 20:left + 40] = 1
+	drawn = {grow: dirt.render(textlooks.Canvas(mask, px), grow=grow) for grow in (0.0, 0.3, 0.6, 0.98, 1.0)}
+	inside = mask > 0.5
+	green = [float((picture[inside][:, 1] - picture[inside][:, 0]).mean()) for picture in drawn.values()]
+	assert green[0] < 0 < green[-1]
+	assert green[:4] == sorted(green[:4]) and abs(green[4] - green[3]) < 0.002   # covered by then, only the last tips still grow
+	step = np.abs(drawn[1.0] - drawn[0.98])[inside].mean()
+	assert step < 0.25 * np.abs(drawn[1.0] - drawn[0.0])[inside].mean()
+
+
 # -- on the GPU (the worker picks a look's `render_gpu` when there is an adapter) --
 
 def test_a_look_with_a_gpu_renderer_is_drawn_on_the_gpu(looks, monkeypatch):
