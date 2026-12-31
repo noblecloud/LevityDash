@@ -19,9 +19,9 @@ from typing import Any, Iterable, Optional, Sequence
 from .glyphs import GlyphTable, GlyphUse, RetroError, dashText, padText, resolveText, spaceUse
 
 __all__ = [
-	'Prepared', 'Layout', 'prepare', 'formatValue', 'formatWidth', 'cellLayout', 'effectiveFlaws',
-	'parseFlaws', 'flawKey', 'unitSymbol', 'unitCaption', 'stableSeed', 'cellRandom',
-	'DEFAULT_FLAWS', 'FLAW_KEYS', 'canonical',
+	'Prepared', 'Layout', 'GridLayout', 'prepare', 'formatValue', 'formatWidth', 'cellLayout',
+	'gridLayout', 'effectiveFlaws', 'parseFlaws', 'flawKey', 'unitSymbol', 'unitCaption', 'stableSeed',
+	'cellRandom', 'DEFAULT_FLAWS', 'FLAW_KEYS', 'canonical',
 ]
 
 #: The named flaws every kind understands (a kind may add its own, such as `tilt`).
@@ -287,6 +287,52 @@ def cellLayout(rect: tuple, cells: int, aspect: float, gap: float = 0.06) -> Lay
 	left = x + (width - totalW) / 2
 	top = y + (height - cellHeight) / 2
 	return Layout(cells, cellWidth, cellHeight, gapPx, left, top, totalW, cellHeight)
+
+
+@dataclass(frozen=True)
+class GridLayout:
+	"""A rectangular grid of cells letterboxed into a box, keeping the cell aspect and gap."""
+	cols: int
+	rows: int
+	cellWidth: float
+	cellHeight: float
+	gap: float
+	left: float
+	top: float
+	width: float
+	height: float
+
+	def rect(self, index: int) -> tuple:
+		"""`(x, y, w, h)` of flat cell `index` (`row * cols + col`)."""
+		row, col = divmod(int(index), self.cols)
+		return (self.left + col * (self.cellWidth + self.gap),
+		        self.top + row * (self.cellHeight + self.gap), self.cellWidth, self.cellHeight)
+
+	def cell(self, row: int, col: int) -> tuple:
+		return (self.left + col * (self.cellWidth + self.gap),
+		        self.top + row * (self.cellHeight + self.gap), self.cellWidth, self.cellHeight)
+
+
+def gridLayout(rect: tuple, cols: int, rows: int, aspect: float, gap: float = 0.06) -> GridLayout:
+	"""Letter a `cols` x `rows` grid into `rect`, keeping the cell aspect and gap.
+
+	`gap` is a share of the cell height, as in `cellLayout`. A square dot grid is `aspect=1, gap=0`.
+	"""
+	x, y, width, height = (float(v) for v in rect)
+	width, height = max(0.0, width), max(0.0, height)
+	cols, rows = max(1, int(cols)), max(1, int(rows))
+	aspect = max(1e-3, float(aspect))
+	gapShare = max(0.0, float(gap))
+	across = cols * aspect + (cols - 1) * gapShare
+	down = rows + (rows - 1) * gapShare
+	cellHeight = min(height / down, width / across) if across > 0 and down > 0 else 0.0
+	cellWidth = cellHeight * aspect
+	gapPx = gapShare * cellHeight
+	totalW = cols * cellWidth + (cols - 1) * gapPx
+	totalH = rows * cellHeight + (rows - 1) * gapPx
+	left = x + (width - totalW) / 2
+	top = y + (height - totalH) / 2
+	return GridLayout(cols, rows, cellWidth, cellHeight, gapPx, left, top, totalW, totalH)
 
 
 # -- preparing the characters ------------------------------------------------------------------

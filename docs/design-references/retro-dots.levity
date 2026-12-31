@@ -1,0 +1,169 @@
+# Retro dots: dot-matrix signs, flip dots, an old LCD dot panel and the word clock (task 72).
+# Made-up data: `--scenario retro-dots`.
+#
+# Render: render_dashboard.py docs/design-references/retro-dots.png
+#         --levity docs/design-references/retro-dots.levity --scenario retro-dots --size 1440x900
+theme: default
+background: '#0d0c0b'
+items:
+- type: group
+  name: board
+  items:
+  - type: text
+    text: Retro · dots and the word clock
+    geometry: {x: 4%, y: 3%, width: 70%, height: 5%}
+    color: $text
+    font: $display
+    weight: DemiBold
+    alignment: CenterLeft
+  - type: text
+    text: 'type: retro · kind: dots (dot matrix, flip dots, LCD dots) and kind: wordclock'
+    geometry: {x: 4%, y: 8%, width: 80%, height: 3.5%}
+    color: $muted
+    font: $body
+    alignment: CenterLeft
+
+  # LED dot matrix, 5x7, a reading through format and key.
+  - type: group
+    name: led
+    geometry: {x: 4%, y: 14%, width: 29%, height: 38%}
+    border: {enabled: true, radius: 9%, fill: '#15130f', weight: 0}
+    items:
+    - type: text
+      text: LED · 5x7, up close
+      geometry: {x: 5%, y: 7%, width: 90%, height: 14%}
+      color: $muted
+      font: $display
+      alignment: CenterLeft
+      tracking: 0.08
+      matchingGroup: {group: global.cap, matchAll: true}
+      format-hint: 'LED · 5x7, up close'
+    - type: retro
+      kind: dots
+      key: environment.temperature.temperature
+      format: '{:.0f}'
+      grid: {cols: 64, rows: 16}
+      flaws: 0.4
+      detail: close
+      look: {mode: led, shape: round, pitch: 0.9, on: '#ffb000', glow: 0.45}
+      geometry: {x: 6%, y: 28%, width: 88%, height: 56%}
+
+  # LED dot matrix, 7x9, a fixed message with unit sign.
+  - type: group
+    name: seven
+    geometry: {x: 35.5%, y: 14%, width: 29%, height: 38%}
+    border: {enabled: true, radius: 9%, fill: '#15130f', weight: 0}
+    items:
+    - type: text
+      text: LED · 7x9 bitmap font
+      geometry: {x: 5%, y: 7%, width: 90%, height: 14%}
+      color: $muted
+      font: $display
+      alignment: CenterLeft
+      tracking: 0.08
+      matchingGroup: {group: global.cap, matchAll: true}
+      format-hint: 'LED · 7x9 bitmap font'
+    - type: retro
+      kind: dots
+      text: '23.5°'
+      layout: 7x9
+      grid: {cols: 72, rows: 18}
+      flaws: 0.25
+      detail: close
+      look: {mode: led, shape: round, pitch: 0.86, on: '#7fffd4', glow: 0.4}
+      geometry: {x: 5%, y: 28%, width: 90%, height: 56%}
+
+  # Flip dots across the room: bold discs, no subtle flaws.
+  - type: group
+    name: flip
+    geometry: {x: 67%, y: 14%, width: 29%, height: 38%}
+    border: {enabled: true, radius: 9%, fill: '#15130f', weight: 0}
+    items:
+    - type: text
+      text: Flip dots · across the room
+      geometry: {x: 5%, y: 7%, width: 90%, height: 14%}
+      color: $muted
+      font: $display
+      alignment: CenterLeft
+      tracking: 0.08
+      matchingGroup: {group: global.cap, matchAll: true}
+      format-hint: 'Flip dots · across the room'
+    - type: retro
+      kind: dots
+      text: 'GATE 4'
+      grid: {cols: 64, rows: 16}
+      flaws: 0
+      detail: room
+      look: {mode: flip, shape: round, on: '#ffd400', glow: 0.2}
+      geometry: {x: 6%, y: 28%, width: 88%, height: 56%}
+
+  # Old LCD dot panel: flat, dark green dots on pale green glass.
+  - type: group
+    name: lcd
+    geometry: {x: 4%, y: 55%, width: 29%, height: 38%}
+    border: {enabled: true, radius: 9%, fill: '#15130f', weight: 0}
+    items:
+    - type: text
+      text: LCD dot panel · flat
+      geometry: {x: 5%, y: 7%, width: 90%, height: 14%}
+      color: $muted
+      font: $display
+      alignment: CenterLeft
+      tracking: 0.08
+      matchingGroup: {group: global.cap, matchAll: true}
+      format-hint: 'LCD dot panel · flat'
+    - type: retro
+      kind: dots
+      text: 'HELLO'
+      grid: {cols: 64, rows: 16}
+      flaws: 0.2
+      detail: close
+      look: {mode: lcd, shape: square, pitch: 0.78, on: '#26361c', off: '#4a5b3f', background: '#b6c3a0'}
+      geometry: {x: 6%, y: 28%, width: 88%, height: 56%}
+
+  # LED sign: a message that fits the sign, drawn from a scenario key.
+  - type: group
+    name: sign
+    geometry: {x: 35.5%, y: 55%, width: 29%, height: 38%}
+    border: {enabled: true, radius: 9%, fill: '#15130f', weight: 0}
+    items:
+    - type: text
+      text: LED sign · message
+      geometry: {x: 5%, y: 7%, width: 90%, height: 14%}
+      color: $muted
+      font: $display
+      alignment: CenterLeft
+      tracking: 0.08
+      matchingGroup: {group: global.cap, matchAll: true}
+      format-hint: 'LED sign · message'
+    - type: retro
+      kind: dots
+      key: environment.condition.text
+      grid: {cols: 80, rows: 12}
+      flaws: 0.35
+      detail: close
+      look: {mode: led, shape: round, pitch: 0.9, on: '#ff8a3d', glow: 0.4}
+      geometry: {x: 4%, y: 32%, width: 92%, height: 48%}
+
+  # Word clock at the frozen render clock (`--freeze-time default`).
+  - type: group
+    name: word
+    geometry: {x: 67%, y: 55%, width: 29%, height: 38%}
+    border: {enabled: true, radius: 9%, fill: '#15130f', weight: 0}
+    items:
+    - type: text
+      text: Word clock · english-five-minute
+      geometry: {x: 5%, y: 7%, width: 90%, height: 14%}
+      color: $muted
+      font: $display
+      alignment: CenterLeft
+      tracking: 0.08
+      matchingGroup: {group: global.cap, matchAll: true}
+      format-hint: 'Word clock · english-five-minute'
+    - type: retro
+      kind: wordclock
+      phrase: english-five-minute
+      flaws: 0.1
+      detail: close
+      look: {on: '#ffb000', off: '#4a3e2c', background: '#0f0e0c', pitch: 0.82, glow: 0.35, fade: 0.35}
+      geometry: {x: 20%, y: 24%, width: 60%, height: 66%}

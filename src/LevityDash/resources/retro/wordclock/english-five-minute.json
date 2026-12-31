@@ -1,0 +1,129 @@
+{
+  "name": "english-five-minute",
+  "title": "English, five-minute steps",
+  "description": "An English word clock in five-minute steps, rounding to the nearest five minutes: IT IS A QUARTER PAST NINE, IT IS TWENTY FIVE TO TWELVE. Each phrase word must appear left to right on one row of the grid.",
+  "grid": [
+    "ITLISASTIME",
+    "ACQUARTERDC",
+    "TWENTYFIVEX",
+    "HALFSTENTO.",
+    "PASTFOURONE",
+    "THREETWOSIX",
+    "EIGHTELEVEN",
+    "TWELVESEVEN",
+    "TENFIVE....",
+    "NINEOCLOCK."
+  ],
+  "it": [
+    "IT",
+    "IS"
+  ],
+  "hours": [
+    "TWELVE",
+    "ONE",
+    "TWO",
+    "THREE",
+    "FOUR",
+    "FIVE",
+    "SIX",
+    "SEVEN",
+    "EIGHT",
+    "NINE",
+    "TEN",
+    "ELEVEN"
+  ],
+  "minutes": {
+    "0": {
+      "before": [],
+      "after": [
+        "OCLOCK"
+      ]
+    },
+    "5": {
+      "before": [
+        "FIVE",
+        "PAST"
+      ],
+      "after": []
+    },
+    "10": {
+      "before": [
+        "TEN",
+        "PAST"
+      ],
+      "after": []
+    },
+    "15": {
+      "before": [
+        "A",
+        "QUARTER",
+        "PAST"
+      ],
+      "after": []
+    },
+    "20": {
+      "before": [
+        "TWENTY",
+        "PAST"
+      ],
+      "after": []
+    },
+    "25": {
+      "before": [
+        "TWENTY",
+        "FIVE",
+        "PAST"
+      ],
+      "after": []
+    },
+    "30": {
+      "before": [
+        "HALF",
+        "PAST"
+      ],
+      "after": []
+    },
+    "35": {
+      "before": [
+        "TWENTY",
+        "FIVE",
+        "TO"
+      ],
+      "hourOffset": 1,
+      "after": []
+    },
+    "40": {
+      "before": [
+        "TWENTY",
+        "TO"
+      ],
+      "hourOffset": 1,
+      "after": []
+    },
+    "45": {
+      "before": [
+        "A",
+        "QUARTER",
+        "TO"
+      ],
+      "hourOffset": 1,
+      "after": []
+    },
+    "50": {
+      "before": [
+        "TEN",
+        "TO"
+      ],
+      "hourOffset": 1,
+      "after": []
+    },
+    "55": {
+      "before": [
+        "FIVE",
+        "TO"
+      ],
+      "hourOffset": 1,
+      "after": []
+    }
+  }
+}

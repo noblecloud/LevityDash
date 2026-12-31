@@ -6,10 +6,14 @@
   key: environment.temperature.temperature   # or text: 'HELLO'
   format: '{:.0f}'             # how the value becomes characters, as on a label
   cells: auto                  # character places; auto = what the format needs
-  align: right                 # left | right | center inside the cells
+  align: right                 # left | right | center inside the cells (dots: center)
+  layout: 5x7                  # a kind's table layout (dots: 5x7 | 7x9)
+  grid: auto                   # dots: {cols, rows}; wordclock: list of letter rows
+  scroll: {when: overflow, speed: 6}   # dots: scroll an overflowing message, dots per second
+  phrase: english-five-minute  # wordclock: a rule set from resources/retro/wordclock/
   look: {}                     # per kind: material, colour, size of segment, ...
   flaws: 0.5                   # 0 clean .. 1 very old, or {ghost: .6, lag: .3, ...}
-  on-overflow: precision       # precision | dashes | shrink
+  on-overflow: precision       # precision | dashes | shrink | scroll (scroll is the dots default)
   missing: blank               # blank | dim | box for a character the table cannot show
   stale-after: 15m             # dim to 40% and stop moving after this long without a value; null never stales
   detail: auto                 # auto (dashboard density) | room (flaws off, no caption) | close
@@ -53,7 +57,7 @@ from .flipbook import flipbooks
 from .glyphs import GlyphUse, RetroError, spaceUse
 from .kinds import base as kindsBase  # noqa: F401 - imports the kinds package (registers them)
 from .model import (
-	Prepared, canonical, cellLayout, cellRandom, effectiveFlaws, flawKey, formatWidth,
+	Prepared, canonical, cellLayout, cellRandom, effectiveFlaws, flawKey, formatValue, formatWidth,
 	parseFlaws, prepare as prepareDisplay, unitCaption,
 )
 from .sound import SoundSpec, inQuietHours, masterVolume, parseSound
@@ -79,9 +83,9 @@ class _Owner(Panel):
 _Owner.__name__ = 'Retro'
 
 RETURNS = {
-	'kind': str, 'key': str, 'text': str, 'format': str, 'cells': object, 'align': str,
-	'onOverflow': str, 'missing': str, 'flaws': object, 'detail': str, 'caption': object,
-	'staleAfter': str, 'sound': dict,
+	'kind': str, 'key': str, 'text': str, 'format': str, 'cells': object, 'align': str, 'layout': str,
+	'onOverflow': str, 'grid': object, 'missing': str, 'flaws': object, 'detail': str, 'caption': object,
+	'staleAfter': str, 'sound': dict, 'scroll': dict, 'phrase': str,
 }
 
 
@@ -114,6 +118,100 @@ def _oneOf(name: str, value, allowed: tuple):
 	if value not in allowed:
 		raise RetroError(f'{name} is one of {", ".join(allowed)}, not {value!r}')
 	return value
+
+
+def _oneOfOrNone(name: str, value, allowed: tuple):
+	"""Like `_oneOf`, but an empty value stays None so the kind's own default applies."""
+	if value is None or str(value).strip() == '':
+		return None
+	return _oneOf(name, value, allowed)
+
+
+def _gridCount(name: str, value) -> int:
+	if isinstance(value, bool) or not isinstance(value, int):
+		raise RetroError(f'grid: {name} is a whole number of dots, not {value!r}')
+	if not 1 <= value <= 1024:
+		raise RetroError(f'grid: {name} is from 1 to 1024 dots, not {value!r}')
+	return int(value)
+
+
+def _grid(value):
+	"""`grid:` is `{cols, rows}` for a dot matrix or a list of letter rows for a word clock."""
+	if value is None:
+		return None
+	if isinstance(value, dict):
+		unknown = set(map(str, value)) - {'cols', 'rows'}
+		if unknown:
+			raise RetroError(f'grid has no setting {", ".join(sorted(unknown))}; it has: cols, rows')
+		if 'cols' not in value or 'rows' not in value:
+			raise RetroError('grid is {cols, rows} of dots')
+		return {'cols': _gridCount('cols', value['cols']), 'rows': _gridCount('rows', value['rows'])}
+	if isinstance(value, (list, tuple)):
+		rows = []
+		for row in value:
+			if not isinstance(row, str) or not row:
+				raise RetroError(f'grid rows are non-empty strings, not {row!r}')
+			if any(len(r) > 64 for r in rows) or len(row) > 64:
+				raise RetroError('grid rows are at most 64 letters wide')
+			rows.append(str(row))
+		if not rows:
+			raise RetroError('grid is a non-empty list of letter rows')
+		if len(rows) > 64:
+			raise RetroError('grid is at most 64 letter rows high')
+		width = len(rows[0])
+		if any(len(r) != width for r in rows):
+			raise RetroError('grid rows are all the same length')
+		return rows
+	raise RetroError(f'grid is {{cols, rows}} of dots or a list of letter rows, not {value!r}')
+
+
+def _scroll(value):
+	"""`scroll:` for a dot matrix: `{when: overflow|always|never, speed: dots per second}`."""
+	if value is None or value == {} or value is True:
+		return {}
+	if value is False:
+		return {'when': 'never'}
+	if not isinstance(value, dict):
+		raise RetroError(f'scroll is a mapping {{when, speed}}, not {value!r}')
+	unknown = set(map(str, value)) - {'when', 'speed'}
+	if unknown:
+		raise RetroError(f'scroll has no setting {", ".join(sorted(unknown))}; it has: when, speed')
+	out = {}
+	if 'when' in value:
+		out['when'] = _oneOf('scroll: when', value['when'], ('overflow', 'always', 'never'))
+	if 'speed' in value:
+		speed = value['speed']
+		if isinstance(speed, bool) or not isinstance(speed, (int, float)) or not 0.1 <= float(speed) <= 120:
+			raise RetroError(f'scroll: speed is dots per second from 0.1 to 120, not {speed!r}')
+		out['speed'] = float(speed)
+	return out
+
+
+def _phrase(value):
+	if value is None or str(value).strip() == '':
+		return None
+	return str(value).strip().lower()
+
+
+def _lookKeys(value: dict) -> dict:
+	"""YAML reads bare `on:` and `off:` keys as booleans; the look's keys are their words."""
+	if not isinstance(value, dict):
+		return value
+	return {('on' if k is True else 'off' if k is False else k): v for k, v in value.items()}
+
+
+def _look(value):
+	if value is None or value == {}:
+		return {}
+	if not isinstance(value, dict):
+		raise RetroError(f'look is a mapping, not {value!r}')
+	return _lookKeys(value)
+
+
+def _layout(value):
+	if value is None or str(value).strip() == '':
+		return None
+	return str(value).strip()
 
 
 def _expression(name: str, value) -> Optional[str]:
@@ -189,16 +287,21 @@ class Retro(Panel, tag='retro'):
 		self._text = None
 		self._format = None
 		self._cells = None
-		self._align = 'right'
-		self._onOverflow = 'precision'
+		self._align = None
+		self._layout = None
+		self._onOverflow = None
+		self._grid = None
 		self._missing = 'blank'
 		self._flaws = DEFAULT_FLAW_LEVEL
+		self._scroll = {}
 		self._look = {}
 		self._detail = 'auto'
 		self._caption = 'auto'
 		self._staleAfter = DEFAULT_STALE
 		self._staleLimit: Optional[float] = 900.0
+		self._phrase = None
 		self._sound = {}
+		self._kindState: dict = {}
 
 		self._source = None
 		self._sourceKey = None
@@ -230,6 +333,8 @@ class Retro(Panel, tag='retro'):
 
 	@property
 	def isEmpty(self) -> bool:
+		if self._kindObj is not None and getattr(self._kindObj, 'SELF_SOURCED', False):
+			return False
 		return not self._key and self._text is None
 
 	# -- settings -----------------------------------------------------------------------------
@@ -240,17 +345,69 @@ class Retro(Panel, tag='retro'):
 	format = _setting('format', None, lambda v: None if v is None or str(v).strip() == '' else str(v),
 	                  allowNone=True, sortOrder=13)
 	cells = _setting('cells', None, _cells, allowNone=True, sortOrder=14)
-	align = _setting('align', 'right', lambda v: _oneOf('align', v, ('left', 'right', 'center')), sortOrder=15)
-	onOverflow = _setting('onOverflow', 'precision', lambda v: _oneOf('on-overflow', v, ('precision', 'dashes', 'shrink')),
-	                      key='on-overflow', sortOrder=16)
-	missing = _setting('missing', 'blank', lambda v: _oneOf('missing', v, ('blank', 'dim', 'box')), sortOrder=17)
-	flaws = _setting('flaws', DEFAULT_FLAW_LEVEL, lambda v: parseFlaws(v, default=DEFAULT_FLAW_LEVEL), sortOrder=18)
-	detail = _setting('detail', 'auto', lambda v: _oneOf('detail', v, ('auto', 'room', 'close')), sortOrder=20)
-	caption = _setting('caption', 'auto', _caption, allowNone=True, sortOrder=21)
-	staleAfter = _setting('staleAfter', DEFAULT_STALE, _durationText, key='stale-after', sortOrder=22)
-	sound = _setting('sound', {}, parseSound, sortOrder=23)
+	align = _setting('align', None, lambda v: _oneOfOrNone('align', v, ('left', 'right', 'center')), allowNone=True, sortOrder=15)
+	onOverflow = _setting('onOverflow', None, lambda v: _oneOfOrNone('on-overflow', v, ('precision', 'dashes', 'shrink', 'scroll')),
+	                      key='on-overflow', allowNone=True, sortOrder=18)
+	missing = _setting('missing', 'blank', lambda v: _oneOf('missing', v, ('blank', 'dim', 'box')), sortOrder=20)
+	flaws = _setting('flaws', DEFAULT_FLAW_LEVEL, lambda v: parseFlaws(v, default=DEFAULT_FLAW_LEVEL), sortOrder=21)
+	scroll = _setting('scroll', {}, _scroll, sortOrder=22)
+	detail = _setting('detail', 'auto', lambda v: _oneOf('detail', v, ('auto', 'room', 'close')), sortOrder=24)
+	caption = _setting('caption', 'auto', _caption, allowNone=True, sortOrder=25)
+	staleAfter = _setting('staleAfter', DEFAULT_STALE, _durationText, key='stale-after', sortOrder=26)
+	sound = _setting('sound', {}, parseSound, sortOrder=27)
 
-	@StateProperty(key='look', default={}, sortOrder=19, after=_refresh)
+	@StateProperty(key='layout', default=None, sortOrder=16, allowNone=True, after=_refresh)
+	def layout(self) -> object:
+		return self._layout
+
+	@layout.setter
+	def layout(self, value):
+		self._layout = value
+
+	@layout.decode
+	def layout(self, value):
+		layout = _layout(value)
+		if layout is not None:
+			kind = registry.KINDS.get(self._kind)
+			if kind is not None:
+				kind.validateLayout(layout)
+		return layout
+
+	@StateProperty(key='phrase', default=None, sortOrder=17, allowNone=True, after=_refresh)
+	def phrase(self) -> object:
+		return self._phrase
+
+	@phrase.setter
+	def phrase(self, value):
+		self._phrase = value
+
+	@phrase.decode
+	def phrase(self, value):
+		phrase = _phrase(value)
+		kind = registry.KINDS.get(self._kind)
+		if kind is not None:
+			kind.validatePhrase(phrase)
+			if self._grid is not None:
+				kind.validateGridSetting(self._grid, phrase=phrase, layout=self._layout)
+		return phrase
+
+	@StateProperty(key='grid', default=None, sortOrder=19, allowNone=True, after=_refresh)
+	def grid(self) -> object:
+		return self._grid
+
+	@grid.setter
+	def grid(self, value):
+		self._grid = value
+
+	@grid.decode
+	def grid(self, value):
+		grid = _grid(value)
+		kind = registry.KINDS.get(self._kind)
+		if kind is not None:
+			kind.validateGridSetting(grid, phrase=self._phrase, layout=self._layout)
+		return grid
+
+	@StateProperty(key='look', default={}, sortOrder=23, after=_refresh)
 	def look(self) -> object:
 		return self._look
 
@@ -260,10 +417,9 @@ class Retro(Panel, tag='retro'):
 
 	@look.decode
 	def look(self, value):
-		if value is None or value == {}:
+		value = _look(value)
+		if value == {}:
 			return {}
-		if not isinstance(value, dict):
-			raise RetroError(f'look is a mapping, not {value!r}')
 		# Validate against the kind's look when the kind is known; a kind with a layout validates at restart.
 		try:
 			kind = registry.getKind(self._kind)
@@ -286,11 +442,10 @@ class Retro(Panel, tag='retro'):
 		except NotImplementedError:
 			pass
 		return kind.table(layout)
-
 	def _selectTable(self):
 		kind = registry.getKind(self._kind)
 		self._kindObj = kind
-		layout = getattr(self, '_layout', None)
+		layout = self._layout or kind.defaultLayout()
 		key = (kind.name, layout)
 		if self._table is None or self._tableKey != key:
 			self._table = kind.table(layout)
@@ -301,6 +456,7 @@ class Retro(Panel, tag='retro'):
 			self._styleKey = None
 			self._styleCache = None
 			self._noiseCache.clear()
+			self._kindState.clear()
 		# Validate the look now (it may have been decoded before a layout was known).
 		kind.normalizeLook(self._look, self._table)
 
@@ -462,7 +618,18 @@ class Retro(Panel, tag='retro'):
 				expired.append(index)
 		for index in expired:
 			self._transitions.pop(index, None)
-		self.update()
+		dirty = bool(expired)
+		if not dirty:
+			kind = self._kindObj
+			if kind is not None:
+				try:
+					dirty = bool(kind.tick(self, now))
+				except Exception:  # noqa: BLE001 - a failed tick keeps the display alive
+					dirty = True
+			else:
+				dirty = True
+		if dirty:
+			self.update()
 		if expired and not self._needsTick():
 			self._syncTick()
 
@@ -528,9 +695,25 @@ class Retro(Panel, tag='retro'):
 
 	# -- states --------------------------------------------------------------------------------
 
+	def _effectiveOverflow(self) -> str:
+		"""`on-overflow`, or the kind's own default when the item does not set one."""
+		if self._onOverflow is not None:
+			return self._onOverflow
+		kind = self._kindObj
+		return getattr(kind, 'DEFAULT_OVERFLOW', 'precision') if kind is not None else 'precision'
+
+	def _effectiveAlign(self) -> str:
+		"""`align`, or the kind's own default when the item does not set one."""
+		if self._align is not None:
+			return self._align
+		kind = self._kindObj
+		return getattr(kind, 'DEFAULT_ALIGN', 'right') if kind is not None else 'right'
+
 	def _resolved(self, table, kind) -> tuple:
 		"""`(mode, value, prepared_or_none, caption_text)` for the current reading."""
 		upClose = self._upClose()
+		if getattr(kind, 'SELF_SOURCED', False):
+			return 'normal', None, None, unitCaption(None, None, self._caption, upClose)
 		value = self._value if self._key is not None else None
 		mode = 'normal'
 		prepared = None
@@ -543,8 +726,11 @@ class Retro(Panel, tag='retro'):
 		elif fixedText is None:
 			mode = 'loading'
 		if mode == 'normal':
+			policy = self._effectiveOverflow()
+			if policy == 'scroll' and not getattr(kind, 'SCROLL', False):
+				policy = 'dashes'
 			prepared = prepareDisplay(
-				value, fixedText, self._format, self._cells, self._align, self._onOverflow,
+				value, fixedText, self._format, self._cells, self._effectiveAlign(), policy,
 				self._missing, table=table, shrinkable=kind.shrinkable,
 				defaultCells=kind.defaultCells(table),
 			)
@@ -552,6 +738,31 @@ class Retro(Panel, tag='retro'):
 				mode = 'empty'
 		caption = unitCaption(value, prepared.text if prepared is not None else None, self._caption, upClose)
 		return mode, value, prepared, caption
+
+	def _resolvedRaw(self, table, kind) -> tuple:
+		"""`(mode, value, raw_text, caption_text)` for a whole-display kind (the unpadded reading)."""
+		upClose = self._upClose()
+		if getattr(kind, 'SELF_SOURCED', False):
+			return 'normal', None, None, unitCaption(None, None, self._caption, upClose)
+		value = self._value if self._key is not None else None
+		mode = 'normal'
+		raw = None
+		fixedText = None if self._key is not None else self._text
+		if self._key is not None:
+			if not self._received:
+				mode = 'loading'
+			elif self._value is None:
+				mode = 'empty'
+			else:
+				raw = formatValue(self._value, self._format)
+		elif fixedText is None:
+			mode = 'loading'
+		else:
+			raw = str(fixedText)
+		if mode == 'normal' and raw is None:
+			mode = 'empty'
+		caption = unitCaption(value, raw, self._caption, upClose)
+		return mode, value, raw, caption
 
 	def _usesFor(self, mode: str, prepared: Optional[Prepared], table, kind) -> tuple:
 		if mode == 'normal' and prepared is not None:
@@ -677,6 +888,50 @@ class Retro(Panel, tag='retro'):
 		except RuntimeError:
 			pass
 
+	def _paintDustArea(self, painter: QPainter, area: QRectF, flaws: dict) -> None:
+		dust = flaws.get('dust', 0.0)
+		if dust <= 0:
+			return
+		count = max(0, min(10, int(round(dust * 18))))
+		if count <= 0:
+			return
+		painter.save()
+		painter.setPen(Qt.PenStyle.NoPen)
+		for u, v, a, r in self._noise(0)['dust'][:count]:
+			color = QColor(255, 250, 238, int(max(0.0, min(1.0, dust * 0.55 * (0.3 + 0.7 * a))) * 255))
+			painter.setBrush(color)
+			px, py = area.left() + area.width() * u, area.top() + area.height() * v
+			radius = max(0.4, min(area.width(), area.height()) * (0.004 + 0.010 * r))
+			painter.drawEllipse(QRectF(px - radius, py - radius, radius * 2, radius * 2))
+		painter.restore()
+
+	def _drawWhole(self, kind, painter: QPainter, rect: QRectF, table, style: dict, flaws: dict,
+	               upClose: bool) -> None:
+		mode, value, raw, caption = self._resolvedRaw(table, kind)
+		painter.save()
+		painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+		try:
+			area = QRectF(rect)
+			captionH = 0.0
+			if caption:
+				captionH = max(2.0, rect.height() * 0.14)
+				area.setHeight(max(1.0, rect.height() - captionH))
+			opacity = self._cellOpacity(flaws, 0, self._stale, 'lit')
+			painter.save()
+			painter.setOpacity(max(0.0, min(1.0, painter.opacity() * opacity)))
+			kind.drawDisplay(self, painter, area, table, style, flaws, upClose, mode, raw, self._stale)
+			painter.restore()
+			self._paintDustArea(painter, area, flaws)
+			if caption:
+				font, ink = self._captionFont(area.height())
+				painter.setFont(font)
+				painter.setPen(ink)
+				captionRect = QRectF(rect.left(), area.bottom(), rect.width(), captionH)
+				painter.drawText(captionRect, int(Qt.AlignmentFlag.AlignHCenter | Qt.AlignmentFlag.AlignVCenter), str(caption))
+		finally:
+			painter.restore()
+		self._syncTick()
+
 	def drawInto(self, painter: QPainter, rect: QRectF):
 		"""The picture of the current reading on `painter`, in `rect`. Also what tests and renders call."""
 		kind = registry.getKind(self._kind)
@@ -688,6 +943,9 @@ class Retro(Panel, tag='retro'):
 		self._applyStale(self._computeStale())
 		flaws = self._flawValues(upClose)
 		style = self._styleFor(kind, table, upClose)
+		if getattr(kind, 'WHOLE', False):
+			self._drawWhole(kind, painter, rect, table, style, flaws, upClose)
+			return
 		mode, value, prepared, caption = self._resolved(table, kind)
 		uses = self._usesFor(mode, prepared, table, kind)
 
@@ -830,6 +1088,7 @@ class Retro(Panel, tag='retro'):
 				pass
 			self._subscribed = False
 		self._transitions.clear()
+		self._kindState.clear()
 
 	def delete(self):
 		self.release()
