@@ -46,3 +46,5 @@ Task 80 (graphics on the GPU — the look renderers, cloud first; wgpu substrate
 Task 82 (graphics on the GPU, stage 2 — the remaining looks: wood, moss/snow/wool/wind, water/neon/mercury) added 12-29.
 
 Task 83 (morning dew and frost, driven by the conditions that make them: surface cooling, dew/frost point, cloud, wind, sun) added 12-31 at Neal's ask.
+
+Task 84 (stone between lava and ice: one material for the mild range of `lava-ice` temperature values, with textures, transitions and animation) added 12-31 at Neal's ask by the "Write Blask's lava-to-ice stone task" thread.
