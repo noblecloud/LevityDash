@@ -1,0 +1,10 @@
+# Made-up readings for the CRT gallery (`docs/design-references/retro-crt.levity`), taken from
+# the live-week pressure: 48 hourly values from midnight on 2026-12-30. Use with `--scenario
+# retro-crt` (and `--freeze-time 2026-12-31T00:00:00` for the same trace).
+name: retro-crt
+description: 'Live-week pressure for the CRT oscilloscope, vector and text gallery.'
+date: '2026-12-30'
+keys:
+  environment.pressure.pressure:
+    series: [1016.4, 1016.9, 1017.4, 1018.0, 1018.8, 1019.8, 1021.0, 1022.0, 1022.8, 1023.5, 1023.9, 1023.8, 1023.5, 1023.3, 1023.5, 1024.0, 1024.6, 1025.4, 1026.4, 1027.2, 1027.7, 1027.9, 1028.1, 1028.2, 1028.2, 1028.3, 1028.7, 1029.2, 1029.8, 1030.4, 1031.0, 1031.6, 1032.1, 1032.6, 1032.6, 1031.9, 1030.9, 1030.1, 1029.9, 1030.1, 1030.4, 1030.9, 1031.4, 1031.9, 1032.2, 1032.3, 1032.3, 1032.2]
+    interpolate: true

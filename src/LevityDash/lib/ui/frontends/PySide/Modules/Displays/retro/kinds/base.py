@@ -65,6 +65,8 @@ class RetroKind:
 	STEP_CUE: Optional[str] = None
 	#: An optional cue for a whole-board change, asked for once when many cells change together.
 	BOARD_CUE: Optional[str] = None
+	#: True when the kind reads the key's whole series through `polar.feed.openFeed` (the CRT scope).
+	SERIES: bool = False
 
 	# -- table --------------------------------------------------------------------------------
 
@@ -195,6 +197,10 @@ class RetroKind:
 
 	def wantsTick(self, item) -> bool:
 		"""True when the kind itself needs the shared slow timer (a slow breath, a phosphor glow)."""
+		return False
+
+	def wantsTickWhileStale(self, item) -> bool:
+		"""True when a kind still needs ticks after the reading went stale (a CRT fading to baseline)."""
 		return False
 
 	def hasTransition(self, look: Optional[dict] = None) -> bool:

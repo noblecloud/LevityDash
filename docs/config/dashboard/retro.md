@@ -123,9 +123,11 @@ A retro display is mostly fixed pictures:
 | `dots`, `wordclock` | 72 | dot matrix and flip dots (`look.mode: led \| flip \| lcd`), and the word clock letter grid — see below |
 | `flap`, `drum` | 73 | split-flap board and rolling drums — see **Split-flap board** and **Rolling drums** below |
 | `needle`, `chart` | 74 | needle meters and paper chart recorder |
-| `crt` | 75 | green CRT and oscilloscope |
+| `crt` | 75 | [green CRT and oscilloscope](crt.md): `look.mode: scope \| vector \| text`, phosphor persistence, curved glass |
 
 The [`segments`](segments.md) kind has its own page, **Segment displays**: `layout: 7 | 9 | 14 | 16 | battery | weather` (or a file name), the segment geometry in `resources/retro/segments/<layout>.yaml`, the `thickness`, `gap`, `slant`, `dp` and `colon` options, and a contact sheet of every glyph. Its full board is `docs/design-references/segments.levity` with the scenario `segments`.
+
+The [`crt`](crt.md) kind has its own page, **CRT and oscilloscope**: `look.mode: scope | vector | text` — a phosphor trace of a key's series with flipbook persistence, stroke letters and a pixel terminal — with `phosphor`, `persistence`, `graticule`, `curvature`, `scanlines`, `glow`, `bezel`, `reflection` and `window`. Its full board is `docs/design-references/retro-crt.levity` with the scenario `retro-crt`.
 
 The `blocks` kind's `look:`:
 
@@ -516,6 +518,7 @@ The item owns the reading and the rules; a kind owns shapes, material and motion
    - `drawCell(painter, rect, glyph, state, style, flaws, table, upClose)` — one cell, with states `lit`, `ghost`, `blank`, `missing-blank`, `box`, `placeholder`;
    - for motion: `TRANSITION = True` and `drawTransitionFrame(painter, rect, oldGlyph, newGlyph, t, ...)` (plus `transitionFrames` / `transitionDuration`); the shared pair flipbook bakes and plays the frames. A sequence-driven kind (a split-flap board) overrides `transitionPath(look, table, oldGlyph, newGlyph)` to return every glyph it passes through, one pair flip per step; `transitionDelays(look, table, oldUses, newUses)` adds per-cell start delays in seconds (a drum carry) and `maxActive(look)` caps concurrent cells. `DIM_ON_STALE = False` keeps a kind's picture from dimming when stale; `drawOverlay(...)` paints on the item frame (the flap lamp); `STEP_CUE` / `BOARD_CUE` and `playCue(...)` are the sound hooks;
    - `wantsTick(item)` for a kind that needs the shared slow timer besides flicker;
+   - `SERIES = True` for a kind that reads the key's whole history through `polar.feed.openFeed` (the CRT scope); `wantsTickWhileStale(item)` for a kind that still animates after the reading went stale (the CRT fading to its baseline);
    - a kind whose display is a **grid** instead of one row of cells (a dot grid, a letter grid) sets `WHOLE = True` and paints in `drawDisplay(item, painter, rect, table, style, flaws, upClose, mode, raw, stale)` — it reads `item._grid`, `item._scroll` and `item._phrase`, caches its pictures in the shared atlas (`wordclock`) or a blit cache (`dots`), and calls `item._syncTick()` after a paint that changes whether it needs the timer (the shared item does that for it). `SELF_SOURCED = True` for a kind that draws from the clock with no `key:`/`text:` (`wordclock`); `DEFAULT_ALIGN`, `DEFAULT_OVERFLOW` and `SCROLL` set the kind's defaults, and `validateLayout` / `validatePhrase` / `validateGridSetting` refuse a setting at decode so it becomes an error tile;
    - `tick(item, now)` is called on each shared-clock tick; return True to repaint. Returning False until something changes (the word clock's minute) keeps a kind cheap;
    - top-level kind properties (segments' `layout:`, dots' `grid:` / `scroll:` / `layout:`, wordclock's `grid:` / `phrase:`) are added to `Retro` in the kind's task and read there to pick the table or the display.

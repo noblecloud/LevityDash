@@ -23,6 +23,7 @@
 		- [Segment displays](config/dashboard/segments.md)
 		- [Nixie tubes](config/dashboard/nixie.md)
 		- [Tube gauges](config/dashboard/tube-gauges.md)
+		- [CRT and oscilloscope](config/dashboard/crt.md)
 		- [Text effects](config/dashboard/text-effects.md)
 		- [Glyphs and icon packs](config/dashboard/icons.md)
 		- [Table](config/dashboard/table.md)

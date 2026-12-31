@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from .blocks import BLOCKS
+from .crt import CRT
 from .dekatron import DEKATRON
 from .dots import DOTS
 from .drum import DRUM
@@ -14,6 +15,7 @@ from .wordclock import WORDCLOCK
 from ..registry import register
 
 register(BLOCKS)
+register(CRT)
 register(DEKATRON)
 register(DOTS)
 register(DRUM)
@@ -24,4 +26,4 @@ register(NIXIE)
 register(SEGMENTS)
 register(WORDCLOCK)
 
-__all__ = ['BLOCKS', 'DEKATRON', 'DOTS', 'DRUM', 'EDGE_LIT', 'EYE', 'FLAP', 'NIXIE', 'SEGMENTS', 'WORDCLOCK']
+__all__ = ['BLOCKS', 'CRT', 'DEKATRON', 'DOTS', 'DRUM', 'EDGE_LIT', 'EYE', 'FLAP', 'NIXIE', 'SEGMENTS', 'WORDCLOCK']
