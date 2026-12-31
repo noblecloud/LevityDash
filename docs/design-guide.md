@@ -112,6 +112,7 @@ Everything on screen is an **item** (`type:`), nested under `items:`. A **contai
 | A table with aligned columns | `preset: table` | [table](config/dashboard/table.md) |
 | A list or feed of things with a time and a mark | `preset: feed` | [feed](config/dashboard/feed.md) |
 | Time until a thing, getting louder as it gets close | `preset: countdown` | [countdown](config/dashboard/countdown.md) |
+| Dated events on a strip of time, with lanes, daylight and a now line | `type: timeline` | [timeline](config/dashboard/timeline.md), `design-references/timeline.levity` |
 | The biggest few of a set, sorted, with a bar behind each | `preset: ranking`, or `type: sorted-stack` | [ranking](config/dashboard/ranking.md) |
 | A clock, a moon | `clock`, `liquid-clock`, `moon` | [liquid clock](config/dashboard/liquid-clock.md), [moon](config/dashboard/moon.md) |
 | A map with a radar layer | `map` | [maps](config/dashboard/map.md) |

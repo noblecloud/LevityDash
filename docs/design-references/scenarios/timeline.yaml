@@ -1,0 +1,41 @@
+# Six made-up calendar events around the render clock (2026-10-07 15:40 local): one all-day
+# community fair, two afternoon jobs, a printer job and a washing cycle overlapping, and a night
+# backup across midnight. Rain is a ranges source from the hourly precipitation series; sunrise
+# and sunset are the daylight source. Times are epochs for 2026-10-07 local (EDT):
+#   --scenario timeline --freeze-time 2026-10-07T15:40:00
+name: timeline
+description: Six events (one all-day, two overlapping, one across midnight), a rain window and daylight.
+keys:
+  cal.count: {value: 6, unit: count, title: Events}
+  cal.1.title: {value: Community fair, unit: str}
+  cal.1.kind: {value: all-day, unit: str}
+  cal.1.all_day: {value: true, unit: bool}
+  cal.1.start: {value: 1791345600, unit: epoch, type: datetime}
+  cal.1.end: {value: 1791432000, unit: epoch, type: datetime}
+  cal.2.title: {value: Design review, unit: str}
+  cal.2.kind: {value: meeting, unit: str}
+  cal.2.start: {value: 1791390600, unit: epoch, type: datetime}
+  cal.2.end: {value: 1791393300, unit: epoch, type: datetime}
+  cal.3.title: {value: Lab sample drop, unit: str}
+  cal.3.kind: {value: task, unit: str}
+  cal.3.start: {value: 1791396000, unit: epoch, type: datetime}
+  cal.3.end: {value: 1791399600, unit: epoch, type: datetime}
+  cal.4.title: {value: Printer job, unit: str}
+  cal.4.kind: {value: work, unit: str}
+  cal.4.start: {value: 1791400500, unit: epoch, type: datetime}
+  cal.4.end: {value: 1791405000, unit: epoch, type: datetime}
+  cal.5.title: {value: Washing cycle, unit: str}
+  cal.5.kind: {value: home, unit: str}
+  cal.5.start: {value: 1791402300, unit: epoch, type: datetime}
+  cal.5.end: {value: 1791404100, unit: epoch, type: datetime}
+  cal.6.title: {value: Night backup, unit: str}
+  cal.6.kind: {value: work, unit: str}
+  cal.6.start: {value: 1791430200, unit: epoch, type: datetime}
+  cal.6.end: {value: 1791433800, unit: epoch, type: datetime}
+  cal.empty.count: {value: 0, unit: count, title: Quiet day}
+  environment.precipitation.precipitation:
+    unit: mm/hr
+    title: Rain
+    series: [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.05, 0.0, 0.0, 0.1, 0.0, 0.0, 0.0, 0.0, 0.6, 1.2, 0.8, 0.4, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.05, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
+  environment.light.sunrise: {value: 1791371100, unit: epoch, type: datetime, title: Sunrise}
+  environment.light.sunset: {value: 1791411900, unit: epoch, type: datetime, title: Sunset}

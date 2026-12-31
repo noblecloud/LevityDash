@@ -1990,6 +1990,12 @@ class Panel(_Panel, Stateful, tag='group'):
 	def timeAxis(self, value) -> Optional[dict]:
 		if value is None:
 			return None
+		if isinstance(value, str):
+			# `time-axis: main-graph` on a timeline shares that graph's whole axis; elsewhere it centres on now.
+			name = value.strip()
+			if not name:
+				raise ValueError('time-axis is {graph: <name of a graph>, at: <hours from now>}, not an empty name')
+			return {'graph': name, 'at': 0}
 		if not isinstance(value, dict) or set(value) - {'graph', 'at'} or not value.get('graph'):
 			raise ValueError(f'time-axis is {{graph: <name of a graph>, at: <hours from now>}}, not {value!r}')
 		from LevityDash.lib.hourly import spanHours

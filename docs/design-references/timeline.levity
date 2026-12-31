@@ -1,0 +1,74 @@
+# Timeline: the same six made-up events at both sizes, a vertical side column, and the empty and
+# never-loaded states. The graph on top shares its hours with the two strips under it through
+# `time-axis: main-graph`; the frozen time is 2026-10-07 15:40 local. Data: `--scenario timeline`.
+#
+#   render_dashboard.py out.png --levity docs/design-references/timeline.levity --scenario timeline \
+#       --size 1440x900 --scale 2 --freeze-time 2026-10-07T15:40:00
+theme: dusk
+items:
+  - type: graph
+    name: main-graph
+    geometry: {x: 4%, y: 5%, width: 60%, height: 27%}
+    timeframe: {hours: 12, offset: {hours: -1}}
+    figures:
+      - figure: rain
+        margins: {bottom: 24%, top: 14%}
+        min: 0
+        max: 1.5
+        environment.precipitation.precipitation:
+          plot: {type: bar, color: '$info', width: 0.8, radius: 0.25}
+
+  - type: timeline
+    name: strip-close
+    geometry: {x: 4%, y: 36%, width: 60%, height: 19%}
+    time-axis: main-graph
+    detail: close
+    window: {hours: 12, offset: -1}
+    lanes: auto
+    sources:
+      - {prefix: cal, color: $series-1}
+      - {ranges: 'environment.precipitation.precipitation > 0.2', color: $info, title: Rain}
+      - {daylight: true, color: $faint}
+    now: {line: true, label: true}
+
+  - type: timeline
+    name: strip-room
+    geometry: {x: 4%, y: 59%, width: 60%, height: 21%}
+    time-axis: main-graph
+    detail: room
+    window: {hours: 12, offset: -1}
+    lanes: auto
+    sources:
+      - {prefix: cal, color: $series-1}
+      - {ranges: 'environment.precipitation.precipitation > 0.2', color: $info, title: Rain}
+      - {daylight: true, color: $faint}
+    now: {line: true, label: false}
+
+  - type: timeline
+    name: column
+    geometry: {x: 68%, y: 5%, width: 28%, height: 75%}
+    orientation: vertical
+    detail: close
+    window: {hours: 12, offset: -1}
+    lanes: auto
+    sources:
+      - {prefix: cal, color: $series-1}
+      - {daylight: true, color: $faint}
+    now: {line: true, label: true}
+
+  - type: timeline
+    name: strip-empty
+    geometry: {x: 4%, y: 84%, width: 29%, height: 12%}
+    detail: close
+    window: {hours: 6, offset: -1}
+    sources:
+      - {prefix: cal.empty, color: $series-1}
+    now: {line: true, label: false}
+
+  - type: timeline
+    name: strip-loading
+    geometry: {x: 35%, y: 84%, width: 29%, height: 12%}
+    detail: close
+    window: {hours: 6, offset: -1}
+    sources:
+      - {prefix: cal.absent, color: $series-1}
