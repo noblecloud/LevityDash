@@ -1,10 +1,12 @@
 # Retro displays
 
-Old-school readouts: split-flap boards, segment displays beyond seven, nixie tubes, dot matrix, flip dots, a word clock, rolling drums, needle meters, green CRTs. They share one item, `type: retro`; a `kind:` picks the physical display. The shared model is task 67: the cells and glyph tables, the fallback chain for characters a display cannot show, the overflow rules, flaws, both sizes, the states, the atlas and flipbook that keep it cheap, and the `sound` option. Each kind adds its shapes, materials and motion; the dot matrix, flip dots and word clock are task 72 (below).
+Old-school readouts: split-flap boards, segment displays beyond seven, nixie tubes, dot matrix, flip dots, a word clock, rolling drums, needle meters, green CRTs. They share one item, `type: retro`; a `kind:` picks the physical display. The shared model is task 67: the cells and glyph tables, the fallback chain for characters a display cannot show, the overflow rules, flaws, both sizes, the states, the atlas and flipbook that keep it cheap, and the `sound` option. Each kind adds its shapes, materials and motion; the dot matrix, flip dots and word clock are task 72, and the split-flap board and rolling drums are task 73 (below).
 
 ![Retro displays: the shared model shown with the reference kind blocks — up close with flaws, across the room, fixed text, overflow dashes, a missing glyph box, and the loading placeholder](../../design-references/retro.png)
 
 ![Retro dots: a 5x7 LED matrix, a 7x9 matrix, flip dots across the room, an LCD dot panel, an 80x12 LED sign and the word clock](../../design-references/retro-dots.png)
+
+![Retro split-flap and rolling drums: cards up close with hinge and fold shadow, yellow cards across the room, a colon card, brass windows with 0199.0, chrome windows across the room and black windows with a decimal place](../../design-references/retro-flap-drums.png)
 
 ```yaml
 - type: retro
@@ -28,7 +30,7 @@ Old-school readouts: split-flap boards, segment displays beyond seven, nixie tub
   sound: {on: false}           # an option, off by default; see Sound
 ```
 
-A full board is `docs/design-references/retro.levity` with the scenario `retro`, and the dots and word-clock kinds are `docs/design-references/retro-dots.levity` with the scenario `retro-dots`.
+A full board is `docs/design-references/retro.levity` with the scenario `retro`, the dots and word-clock kinds are `docs/design-references/retro-dots.levity` with the scenario `retro-dots`, and the split-flap board and rolling drums are `docs/design-references/retro-flap-drums.levity` with the scenario `retro-flap-drums`.
 
 ## The cells
 
@@ -119,7 +121,7 @@ A retro display is mostly fixed pictures:
 | `nixie` | 70 | [cold-cathode wire digits and tubes](nixie.md) |
 | `dekatron`, `eye` (magic eye), `edge-lit` | 71 | [tube gauges](tube-gauges.md): a neon dot ring that hops, a green tuning eye, edge-lit engraved acrylic |
 | `dots`, `wordclock` | 72 | dot matrix and flip dots (`look.mode: led \| flip \| lcd`), and the word clock letter grid — see below |
-| `flap`, `drum` | 73 | split-flap board and rolling drums |
+| `flap`, `drum` | 73 | split-flap board and rolling drums — see **Split-flap board** and **Rolling drums** below |
 | `needle`, `chart` | 74 | needle meters and paper chart recorder |
 | `crt` | 75 | green CRT and oscilloscope |
 
@@ -276,6 +278,108 @@ A grid of letters where the words of the time light up and the other letters sta
 - It draws from the clock, not a key: there is no `key:`/`text:`, no value to go stale, and the loading/empty states do not apply. The shared slow timer wakes it each tick, but it only **repaints when the five-minute phrase changes**; the change fades over `look.fade` seconds and then the display is idle again. Hidden, it costs nothing.
 - Across the room the flaws go to 0 and the phrase stays bold; up close the whole matrix shows faintly behind the lit words.
 
+## Split-flap board (`kind: flap`)
+
+A board of cards, each hinged at the middle: the top leaf of one card and the bottom leaf of another show one character. A change flips through the cards in order, one at a time, each card folding down until the target is up, like an airport departure board.
+
+```yaml
+- type: retro
+  kind: flap
+  text: 'DELAYED'                  # or key: with format:
+  cells: 8
+  look: {sequence: alphanumeric, card: '#12110f', ink: '#f2efe6', hinge: true, gap: 0.02, speed: 0.07}
+  flaws: {lag: 0.4, tilt: 0.1}
+  sound: {on: false, cue: flap}
+```
+
+![Split flap frame strips: A to F in 5 flips (all 5 frames of every card) and F to A in 21 flips (the mid frame of each)](../../design-references/retro-flap-frames.png)
+
+The `look:` of `flap`:
+
+| Property | Default | Range | What it does |
+|---|---|---|---|
+| `sequence` | `alphanumeric` | a named order or a card string/list | the cell's cards, in flip order. Named orders in `resources/retro/flap.yaml`: `alphanumeric` (blank, A–Z, 0–9, `.`, `,`, `-`, `:`, `+`, `/`, `%`, `°`), `alphabet`/`letters` (A–Z), `digits` (0–9), `numeric` (0–9, `.`, `-`, `:`). An explicit string or list makes a colour-card or status-card order of your own. |
+| `card` | `'#12110f'` | colour | the card stock (theme tokens such as `$accent` work) |
+| `ink` | `'#f2efe6'` | colour | the character colour (white or yellow, as on the board) |
+| `hinge` | `true` | true/false | the thin hinge line across the middle (up close) |
+| `gap` | `0.02` | 0–0.2 | the slit between the two leaves, a share of the cell height (up close) |
+| `speed` | `0.07` | 0.01–1 s | seconds for one card to flip; a change is `distance` x `speed` |
+| `frames` | `5` | 4–8 | frames baked per card flip |
+| `shadow` | `0.35` | 0–1 | the fold shadow below the top leaf and above the bottom leaf |
+| `shine` | `0.25` | 0–1 | the card-edge highlight and leaf shading |
+| `max-active` | `4` | 1–64 | how many cells may flip at once; late cells start later |
+| `lamp` | `true` | true/false | the small lamp on the frame (lit, and unlit when stale) |
+| `lamp-color` | `'#ff4d3a'` | colour | the lamp's lit colour |
+
+### Sequences and motion
+
+A change plays `distance(old, new)` flips, each `speed` seconds, wrapping round the card order: with `sequence: alphabet`, A to F plays five flips and F to A plays twenty-one (`(1 - 5) mod 26 = 21`). A one-card step is one flip, so 9 to 0 on `digits` is a single flip. A number too long for `cells` still follows `on-overflow` (dashes or `precision`); it never invents a long run to show a wrong value.
+
+Each flip is a pair flipbook baked once for the cell size and look: the pair is only `(current card, next card)`, so the atlas is one pair per card step x `frames`, not every card against every other card. A full `alphanumeric` look at 96 x 160 px is about 13.5 MB (44 cards x 5 frames x 4 bytes/px), under the shared 16 MB flipbook LRU (`flipbook.py`); pairs bake lazily as they are first used. The shared slow timer stops as soon as the last flip lands; a still board runs no timer.
+
+`flaws.lag` adds a **seeded per-cell start delay** of up to `lag` seconds, so a whole-board change clatters instead of moving in lockstep: `flaws: {lag: 0.4}` gives cells different starts; `lag: 0` moves together. `look.max-active` caps how many cells animate at once — the rest wait in delay order and start as slots free up.
+
+Characters the table cannot show follow `missing:`; lowercase folds to upper, and the table's `approximations` map accented letters and dashes to the cards the board has. A blank card is the space card (`ghost: ' '`), so an empty board shows blank cards at rest, never a zero.
+
+### Sizes, states and sound
+
+- **Up close**: hinge line, the gap between leaves, fold shadows, card-edge shine, a slight seeded `tilt` per cell, dust and uneven brightness.
+- **Across the room** (`detail: room`): bold dark cards, high-contrast ink, no hinge, gap, shadow or shine detail; flaws go to 0.
+- **Stale**: the board stays exactly as it was — a flap board cannot dim — and the small lamp on the frame goes out; no flips start while stale. The reading stays visible.
+- **Sound**: off by default. `sound: {on: true, cue: flap}` plays a soft clack per card (five for A to F, one per flip step); `cue: board` plays the shorter whole-board clatter once for a multi-cell change instead. `volume`, `quiet-hours` and the master `[Display] sound-volume` work as in **Sound** below. The samples are ours: `resources/retro/sounds/flap.wav` and `board.wav`, generated procedurally and released CC0 (see `resources/retro/sounds/README.md`).
+
+## Rolling drums (`kind: drum`)
+
+Gas-pump and odometer digits: a numbered drum behind a glass window, turning to the new digit, with a carry that nudges the next drum early — the 9 to 0 roll on a pump.
+
+```yaml
+- type: retro
+  kind: drum
+  key: home.energy.used
+  format: '{:06.1f}'
+  look: {digits: 10, window: brass, carry: true, motion: spring}
+```
+
+![Drum carry: the three rolls of 199 to 200 (hundreds 1 to 2, tens 9 to 0, ones 9 to 0) and board snapshots showing the carry starting the tens and hundreds drums at 0.144 s and 0.288 s](../../design-references/retro-drum-carry.png)
+
+The `look:` of `drum`:
+
+| Property | Default | Range | What it does |
+|---|---|---|---|
+| `digits` | `10` | `10` | the ten digit cards 0–9 on the strip |
+| `window` | `brass` | `brass`, `chrome`, `black`, `none` | the bezel material around the glass (`none` leaves the dark glass only) |
+| `carry` | `true` | true/false | overlap the next drum's start during a 9 to 0 carry |
+| `speed` | `0.22` | 0.01–2 s | seconds for one full digit roll |
+| `motion` | `spring` | `spring`, `ease`, `linear` | `spring` eases out with a tiny overshoot (about 2.6% of a digit) and settles |
+| `blur` | `0.35` | 0–1 | motion-blur copies of the moving digit |
+| `frames` | `7` | 4–10 | frames baked per digit pair |
+| `ink` | `'#f2efe6'` | colour | the printed digit colour |
+| `background` | `'#12100d'` | colour | the module and glass ground |
+| `max-active` | `6` | 1–64 | how many drums may turn at once |
+
+The strip is the ten digits in order; a change rolls **forward** through it (9 to 0 is one step, 1 to 6 is five) behind a clipped window, with cylinder shading top and bottom and a glass highlight at the close size. `.` `-` `:` and space do not roll; they change in one frame. `flaws.ghost` shows a faint unlit digit behind the lit one (more visible up close), and `flaws.tilt` tilts a cell slightly.
+
+### Carry
+
+With `carry: true` and the default `0.72` lead, a drum whose right-hand neighbour wraps 9 to 0 starts at 72% of a roll after that neighbour starts, so it is already moving a fraction of a digit when the right drum clicks over. Across 199 to 200 the starts are 0, 0.144 s and 0.288 s at `speed: 0.2`; with `carry: false` all three start together. This is the same right-to-left rule for any length of carry (999 to 1000 chains the delays).
+
+### Sizes and states
+
+- **Across the room**: bold windows, high-contrast digits, no small glass reflections or shading detail; flaws go to 0.
+- **Up close**: brass/chrome/black bezel gradients, cylinder shadow, highlight, ghost digit behind the lit one, dust.
+- **No value**: dark glass with the ghost 8 (at close), never `0`; **never loaded** shows the placeholder `·` in the first window; **stale** follows the shared model (lit cells dim to about 40% and timers stop). Overflow follows `on-overflow`, so a value too long for the places shows dashes rather than a wrong reading.
+
+### Checks
+
+`src/LevityDash/devtools/render_retro_flap_drums.py` writes the three check sheets (the A to F and F to A frame strips, the drum carry sheet, and the full-board clatter with `lag: 0` and `lag: 0.4`):
+
+```sh
+poetry run python src/LevityDash/devtools/render_retro_flap_drums.py
+poetry run python src/LevityDash/devtools/render_dashboard.py \
+  docs/design-references/retro-flap-drums.png \
+  --levity docs/design-references/retro-flap-drums.levity --scenario retro-flap-drums --size 1440x900
+```
+
 ## Sound
 
 An option, off by default, on every kind:
@@ -286,8 +390,8 @@ sound: {on: false, volume: 0.4, quiet-hours: night, cue: auto}
 
 - `volume` is 0 to 1; `[Display] sound-volume` in `config.toml` is a master volume that scales every item (default 1).
 - `quiet-hours` is `night` (follow the display's night mode), an explicit range `22:00-07:00`, or `never`. Silent in quiet hours.
-- `cue` is `auto`, `none`, or a named cue (`flap`, `click`, `relay`, `hum`, `tick`), shipped by each kind task.
-- The shared item provides the property and the hook (`soundCue`), and never delays a visual change; each kind ships its cues and the one shared player. If audio is unavailable it logs once and stays silent, never fails the item.
+- `cue` is `auto`, `none`, or a named cue (`flap`, `board`, `click`, `relay`, `hum`, `tick`), shipped by each kind task.
+- The shared item provides the property and the hook (`soundCue`), and never delays a visual change; each kind ships its cues and the one shared player. If audio is unavailable it logs once and stays silent, never fails the item. A kind's samples live in `resources/retro/sounds/` with a licence note.
 
 ## Writing a kind
 
@@ -320,7 +424,7 @@ The item owns the reading and the rules; a kind owns shapes, material and motion
    - `name`, `DEFAULT_LOOK`, `DEFAULT_FLAWS`, `shrinkable`;
    - `normalizeLook` and `resolveStyle` — validate `look:` and turn it into plain values (theme tokens `$accent` resolved to colours) for a picture key and a paint;
    - `drawCell(painter, rect, glyph, state, style, flaws, table, upClose)` — one cell, with states `lit`, `ghost`, `blank`, `missing-blank`, `box`, `placeholder`;
-   - for motion: `TRANSITION = True` and `drawTransitionFrame(painter, rect, oldGlyph, newGlyph, t, ...)` (plus `transitionFrames` / `transitionDuration`); the shared pair flipbook bakes and plays the frames;
+   - for motion: `TRANSITION = True` and `drawTransitionFrame(painter, rect, oldGlyph, newGlyph, t, ...)` (plus `transitionFrames` / `transitionDuration`); the shared pair flipbook bakes and plays the frames. A sequence-driven kind (a split-flap board) overrides `transitionPath(look, table, oldGlyph, newGlyph)` to return every glyph it passes through, one pair flip per step; `transitionDelays(look, table, oldUses, newUses)` adds per-cell start delays in seconds (a drum carry) and `maxActive(look)` caps concurrent cells. `DIM_ON_STALE = False` keeps a kind's picture from dimming when stale; `drawOverlay(...)` paints on the item frame (the flap lamp); `STEP_CUE` / `BOARD_CUE` and `playCue(...)` are the sound hooks;
    - `wantsTick(item)` for a kind that needs the shared slow timer besides flicker;
    - a kind whose display is a **grid** instead of one row of cells (a dot grid, a letter grid) sets `WHOLE = True` and paints in `drawDisplay(item, painter, rect, table, style, flaws, upClose, mode, raw, stale)` — it reads `item._grid`, `item._scroll` and `item._phrase`, caches its pictures in the shared atlas (`wordclock`) or a blit cache (`dots`), and calls `item._syncTick()` after a paint that changes whether it needs the timer (the shared item does that for it). `SELF_SOURCED = True` for a kind that draws from the clock with no `key:`/`text:` (`wordclock`); `DEFAULT_ALIGN`, `DEFAULT_OVERFLOW` and `SCROLL` set the kind's defaults, and `validateLayout` / `validatePhrase` / `validateGridSetting` refuse a setting at decode so it becomes an error tile;
    - `tick(item, now)` is called on each shared-clock tick; return True to repaint. Returning False until something changes (the word clock's minute) keeps a kind cheap;

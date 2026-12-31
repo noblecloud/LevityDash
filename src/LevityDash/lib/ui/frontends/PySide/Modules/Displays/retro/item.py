@@ -355,6 +355,8 @@ class Retro(Panel, tag='retro'):
 		self._prevMode = None
 		self._prevUses = None
 		self._transitions: dict = {}
+		self._pendingTransitions: list = []
+		self._transitionMaxActive: Optional[int] = None
 		self._tickTime = 0.0
 		self._subscribed = False
 		self._paintError = None
@@ -509,6 +511,7 @@ class Retro(Panel, tag='retro'):
 			self._table = kind.table(layout)
 			self._tableKey = key
 			self._transitions.clear()
+			self._pendingTransitions.clear()
 			self._prevMode = None
 			self._prevUses = None
 			self._styleKey = None
@@ -605,6 +608,7 @@ class Retro(Panel, tag='retro'):
 		self._stale = stale
 		if stale:
 			self._transitions.clear()
+			self._pendingTransitions.clear()
 		self._syncTick()
 
 	def _checkStale(self):
@@ -635,7 +639,7 @@ class Retro(Panel, tag='retro'):
 	def _needsTick(self) -> bool:
 		if self._stale:
 			return False
-		if self._transitions:
+		if self._transitions or self._pendingTransitions:
 			return True
 		if self._kindObj is not None and self._tickVisibleLook():
 			return True
@@ -674,11 +678,23 @@ class Retro(Panel, tag='retro'):
 		self._tickTime = now
 		expired = []
 		for index, transition in list(self._transitions.items()):
+			steps = int(transition.get('steps', 1))
 			if now - transition['start'] >= transition['duration']:
+				if steps > 1 and int(transition.get('lastStep', 0)) < steps - 1:
+					transition['lastStep'] = steps - 1
+					self._transitionCue(index, transition, steps - 1)
 				expired.append(index)
+				continue
+			if steps > 1:
+				step, _ = self._transitionStep(transition, now)
+				if step > int(transition.get('lastStep', -1)):
+					transition['lastStep'] = step
+					self._transitionCue(index, transition, step)
 		for index in expired:
 			self._transitions.pop(index, None)
 		dirty = bool(expired)
+		if self._pumpTransitions(now):
+			dirty = True
 		if not dirty:
 			kind = self._kindObj
 			if kind is not None:
@@ -862,7 +878,7 @@ class Retro(Panel, tag='retro'):
 	def _cellOpacity(self, flaws: dict, index: int, stale: bool, state: str) -> float:
 		noise = self._noise(index)
 		factor = 1.0
-		if stale:
+		if stale and getattr(self._kindObj, 'DIM_ON_STALE', True):
 			factor *= 0.40
 		uneven = flaws.get('uneven', 0.0)
 		if uneven > 0:
@@ -903,12 +919,83 @@ class Retro(Panel, tag='retro'):
 				painter.drawEllipse(QRectF(px - radius, py - radius, radius * 2, radius * 2))
 		painter.restore()
 
+	def _transitionStep(self, transition: dict, now: float) -> tuple:
+		"""`(step, t)` of an active cell transition at `now`."""
+		steps = int(transition.get('steps', 1))
+		stepDuration = max(1e-6, float(transition.get('stepDuration', transition.get('duration', 0.0))))
+		elapsed = max(0.0, now - float(transition['start']))
+		position = (elapsed + 1e-9) / stepDuration
+		if position >= steps:
+			return steps - 1, 1.0
+		step = int(position)
+		return step, max(0.0, min(1.0, position - step))
+
+	def _transitionCue(self, index: int, transition: dict, step: int) -> None:
+		cue = getattr(self._kindObj, 'STEP_CUE', None)
+		if not cue:
+			return
+		try:
+			self.soundCue(cue, cell=index)
+		except Exception:  # noqa: BLE001 - sound never delays or breaks a visual change
+			pass
+
+	def _requestTransitionFrames(self, transition: dict) -> None:
+		kind = transition.get('kind')
+		table = transition.get('table')
+		if kind is None or table is None:
+			return
+		style = transition['style']
+		flaws = transition['flaws']
+		upClose = transition['upClose']
+		count = int(transition['count'])
+		picW, picH = int(transition['picW']), int(transition['picH'])
+		fkey = transition['fkey']
+		themeName = transition['themeName']
+		pad = transition['pad']
+		book = flipbooks()
+		for stepIndex, (frm, to, frmState, toState) in enumerate(transition['pairs']):
+			key = book.keyFor(kind.name, table.id, frm, frmState, to, toState, count, picW, picH,
+			                  style, fkey, upClose, themeName)
+			transition['keys'][stepIndex] = key
+
+			def drawFrame(painter, rect, frame, frm=frm, to=to, count=count, kind=kind, table=table,
+			              style=style, flaws=flaws, upClose=upClose, pad=pad):
+				t = frame / max(1, count - 1)
+				core = rect.adjusted(pad[0], pad[1], -pad[2], -pad[3])
+				kind.drawTransitionFrame(painter, core, frm, to, t, style, flaws, table, upClose)
+
+			book.request(key, count, picW, picH, drawFrame, callback=self._picturesLanded)
+
+	def _pumpTransitions(self, now: float) -> bool:
+		"""Start queued cells in delay order while fewer than `max-active` are animating."""
+		if not self._pendingTransitions:
+			return False
+		activated = False
+		limit = self._transitionMaxActive
+		self._pendingTransitions.sort(key=lambda d: (float(d.get('ready', 0.0)), int(d.get('index', 0))))
+		while self._pendingTransitions:
+			if limit is not None and len(self._transitions) >= limit:
+				break
+			candidate = self._pendingTransitions[0]
+			if float(candidate.get('ready', 0.0)) > now:
+				break
+			self._pendingTransitions.pop(0)
+			candidate['start'] = max(float(candidate.get('ready', now)), now)
+			index = candidate['index']
+			self._transitions[index] = candidate
+			candidate['lastStep'] = 0
+			self._requestTransitionFrames(candidate)
+			self._transitionCue(index, candidate, 0)
+			activated = True
+		return activated
+
 	def _advanceTransitions(self, mode: str, uses: tuple, kind, table, style: dict, flaws: dict,
 	                        upClose: bool, pixelW: int, pixelH: int, themeName: str, duration: float,
 	                        animated: bool):
 		if mode != 'normal' or not animated or self._stale:
-			if mode != 'normal' or not animated:
+			if mode != 'normal' or not animated or self._stale:
 				self._transitions.clear()
+				self._pendingTransitions.clear()
 			self._prevMode = mode
 			self._prevUses = uses
 			return
@@ -917,36 +1004,86 @@ class Retro(Panel, tag='retro'):
 		self._prevUses = uses
 		if previousUses is None or previousMode != 'normal':
 			return
+		if uses == previousUses:
+			return   # a repaint while a change is still playing keeps it going
 		now = self._tickTime or time.monotonic()
 		fkey = flawKey(flaws)
 		look = kind.normalizeLook(self._look, table)
 		count = max(2, int(kind.transitionFrames(look)))
 		padL, padT, padR, padB = _padPixels(kind, style, pixelH)
 		picW, picH = pixelW + padL + padR, pixelH + padT + padB
+		lag = max(0.0, float(flaws.get('lag', 0.0)))
+		seed = self._seedName or 'retro'
+		try:
+			delays = kind.transitionDelays(look, table, previousUses, uses) or {}
+		except Exception:  # noqa: BLE001 - bad timing falls back to no extra delay
+			delays = {}
+		self._transitionMaxActive = kind.maxActive(look)
+		if self._transitionMaxActive is not None:
+			try:
+				self._transitionMaxActive = max(1, int(self._transitionMaxActive))
+			except (TypeError, ValueError):
+				self._transitionMaxActive = None
+
+		descriptors = []
 		for index, (glyph, state, use) in enumerate(uses):
 			old = previousUses[index] if index < len(previousUses) else None
 			if old is None:
 				continue
 			oldGlyph, oldState, _ = old
 			if oldGlyph == glyph and oldState == state:
-				self._transitions.pop(index, None)
 				continue
-			key = flipbooks().keyFor(kind.name, table.id, oldGlyph, oldState, glyph, state, count,
-			                         picW, picH, style, fkey, upClose, themeName)
+			try:
+				path = list(kind.transitionPath(look, table, oldGlyph, glyph) or [])
+			except Exception:  # noqa: BLE001 - a bad path falls back to one pair
+				path = []
+			if not path:
+				path = [oldGlyph, glyph]
+			if len(path) == 1:
+				path = [oldGlyph, glyph]
+			steps = max(1, len(path) - 1)
+			stepDuration = max(0.001, float(duration))
+			pairs, keys = [], []
+			for stepIndex in range(steps):
+				fromGlyph, toGlyph = path[stepIndex], path[stepIndex + 1]
+				fromState = oldState if stepIndex == 0 else 'lit'
+				toState = state if stepIndex == steps - 1 else 'lit'
+				pairs.append((fromGlyph, toGlyph, fromState, toState))
+				keys.append(None)
+			try:
+				noiseDelay = lag * float(cellRandom(f'{seed}:lag', index).random()) if lag > 0 else 0.0
+			except Exception:  # noqa: BLE001
+				noiseDelay = 0.0
+			try:
+				delay = float(delays.get(index, 0.0)) + noiseDelay
+			except (TypeError, ValueError):
+				delay = noiseDelay
+			delay = max(0.0, delay)
 			transition = {
-				'old': oldGlyph, 'oldState': oldState, 'new': glyph, 'newState': state,
-				'start': now, 'duration': duration, 'count': count, 'key': key,
+				'index': index, 'old': oldGlyph, 'oldState': oldState, 'new': glyph, 'newState': state,
+				'path': path, 'pairs': pairs, 'keys': keys, 'steps': steps,
+				'start': now + delay, 'ready': now + delay, 'duration': stepDuration * steps,
+				'stepDuration': stepDuration, 'count': count, 'lastStep': -1,
+				'kind': kind, 'table': table, 'style': style, 'flaws': flaws, 'upClose': upClose,
+				'picW': picW, 'picH': picH, 'fkey': fkey, 'themeName': themeName,
+				'pad': (padL, padT, padR, padB),
 			}
-			self._transitions[index] = transition
+			self._transitions.pop(index, None)
+			self._pendingTransitions = [d for d in self._pendingTransitions if d.get('index') != index]
+			descriptors.append(transition)
 
-			def drawFrame(painter, rect, frame, index=index, transition=transition, kind=kind, table=table,
-			              style=style, flaws=flaws, upClose=upClose, timeline=(oldGlyph, oldState, glyph, state),
-			              pad=(padL, padT, padR, padB)):
-				t = frame / max(1, transition['count'] - 1)
-				core = rect.adjusted(pad[0], pad[1], -pad[2], -pad[3])
-				kind.drawTransitionFrame(painter, core, timeline[0], timeline[2], t, style, flaws, table, upClose)
-
-			flipbooks().request(key, count, picW, picH, drawFrame, callback=self._picturesLanded)
+		if not descriptors:
+			return
+		boardCue = getattr(kind, 'BOARD_CUE', None)
+		if boardCue and len(descriptors) > 1:
+			try:
+				spec = self.soundSpec()
+				if spec.on and spec.cue == boardCue:
+					self.soundCue(boardCue, strength=min(1.0, len(descriptors) / 8.0))
+			except Exception:  # noqa: BLE001 - sound never delays a visual change
+				pass
+		self._pendingTransitions.extend(descriptors)
+		self._pumpTransitions(now)
 
 	def _picturesLanded(self):
 		try:
@@ -1038,11 +1175,13 @@ class Retro(Panel, tag='retro'):
 			animated = kind.hasTransition(look)
 			duration = kind.transitionDuration(look) if animated else 0.0
 			self._advanceTransitions(mode, uses, kind, table, style, flaws, upClose, pixelW, pixelH, themeName, duration, animated)
-			if animated and self._transitions:
+			if animated and (self._transitions or self._pendingTransitions):
 				self._syncTick()
 
 			padL, padT, padR, padB = _padPixels(kind, style, pixelH)
 			picW, picH = pixelW + padL + padR, pixelH + padT + padB
+			tilt = max(0.0, float(flaws.get('tilt', 0.0)))
+			seed = self._seedName or 'retro'
 			for index, (glyph, state, use) in enumerate(uses):
 				x, y, w, h = layout.rect(index)
 				cellRect = QRectF(x, y, w, h)
@@ -1050,16 +1189,33 @@ class Retro(Panel, tag='retro'):
 				opacity = self._cellOpacity(flaws, index, self._stale, state)
 				painter.save()
 				painter.setOpacity(opacity)
+				if tilt > 0.004:
+					rng = cellRandom(f'{seed}:tilt', index)
+					angle = (rng.random() - 0.5) * 2.0 * tilt * 4.0
+					dx = (rng.random() - 0.5) * 2.0 * tilt * layout.cellWidth * 0.035
+					dy = (rng.random() - 0.5) * 2.0 * tilt * layout.cellHeight * 0.025
+					center = cellRect.center()
+					painter.translate(dx, dy)
+					painter.translate(center.x(), center.y())
+					painter.rotate(angle)
+					painter.translate(-center.x(), -center.y())
 				transition = self._transitions.get(index) if mode == 'normal' else None
 				if transition is not None:
 					now = self._tickTime or time.monotonic()
-					progress = max(0.0, min(1.0, (now - transition['start']) / max(1e-6, transition['duration'])))
-					frames = flipbooks().get(transition['key'])
+					step, progress = self._transitionStep(transition, now)
+					pairs = transition.get('pairs') or []
+					if pairs and step < len(pairs):
+						fromGlyph, toGlyph = pairs[step][0], pairs[step][1]
+					else:
+						fromGlyph, toGlyph = transition.get('old'), transition.get('new')
+					keys = transition.get('keys') or []
+					key = keys[step] if step < len(keys) else None
+					frames = flipbooks().get(key) if key else None
 					if frames:
 						frameIndex = min(len(frames) - 1, int(round(progress * (len(frames) - 1))))
 						painter.drawImage(cellTarget, frames[frameIndex])
 					else:
-						kind.drawTransitionFrame(painter, cellRect, transition['old'], transition['new'], progress,
+						kind.drawTransitionFrame(painter, cellRect, fromGlyph, toGlyph, progress,
 						                         style, flaws, table, upClose)
 				else:
 					key = sharedAtlas().keyFor(kind.name, table.id, glyph, state, picW, picH, style, fkey, upClose, themeName)
@@ -1082,6 +1238,10 @@ class Retro(Panel, tag='retro'):
 				painter.setPen(ink)
 				captionRect = QRectF(rect.left(), area.bottom(), rect.width(), captionH)
 				painter.drawText(captionRect, int(Qt.AlignmentFlag.AlignHCenter | Qt.AlignmentFlag.AlignVCenter), str(caption))
+			try:
+				kind.drawOverlay(self, painter, rect, table, style, flaws, upClose, mode, self._stale)
+			except Exception:  # noqa: BLE001 - a frame overlay must not stop the cells
+				pass
 		finally:
 			painter.restore()
 
@@ -1139,8 +1299,14 @@ class Retro(Panel, tag='retro'):
 		return bool(self._playSound(requested if requested != 'auto' else spec.cue, volume, cell))
 
 	def _playSound(self, cue: str, volume: float, cell: Optional[int]) -> bool:
-		"""Audio goes here (Qt Multimedia, one shared player in a kind task). The shared model stays silent."""
-		return False
+		"""Let the kind play its own cue (a flap board ships a soft clack); silent by default."""
+		kind = self._kindObj
+		if kind is None:
+			return False
+		try:
+			return bool(kind.playCue(self, cue, volume, cell))
+		except Exception:  # noqa: BLE001 - sound never breaks the item
+			return False
 
 	# -- lifecycle -----------------------------------------------------------------------------
 
@@ -1157,6 +1323,7 @@ class Retro(Panel, tag='retro'):
 				pass
 			self._subscribed = False
 		self._transitions.clear()
+		self._pendingTransitions.clear()
 		self._kindState.clear()
 
 	def delete(self):

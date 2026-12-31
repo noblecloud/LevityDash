@@ -23,7 +23,7 @@ __all__ = ['SoundSpec', 'SoundError', 'parseSound', 'masterVolume', 'quietMinute
 
 log = logging.getLogger('LevityDash.retro.sound')
 
-CUES = ('auto', 'none', 'flap', 'click', 'relay', 'hum', 'tick')
+CUES = ('auto', 'none', 'flap', 'click', 'relay', 'hum', 'tick', 'board')
 KEYS = ('on', 'volume', 'quiet-hours', 'cue')
 _CLOCK = re.compile(r'^(\d{1,2}):(\d{2})\s*-\s*(\d{1,2}):(\d{2})$')
 
