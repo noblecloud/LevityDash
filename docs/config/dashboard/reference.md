@@ -45,6 +45,7 @@ Item types, at a glance:
 | Clock, moon | `clock`, `moon` | [dashboard.md](../dashboard.md) |
 | A picture from a URL or file | `image` | [image.md](image.md) |
 | Two readings against each other, with a target zone | `zone-plot` | [zone-plot.md](zone-plot.md) |
+| A mood as a colour field or living thing, felt across the room | `ambient` | [ambient.md](ambient.md) |
 | Dividers, gaps | `divider`, `spacer` (inside a stack) | [layout.md](layout.md) |
 | A reusable item | `preset: name` with `props:` | [presets.md](presets.md) |
 
@@ -155,7 +156,7 @@ A figure's items are the data keys written as mapping keys. Worked examples: `do
 - `y-axis`: `side, ticks, format, size, color, grid, inset`. Annotations: day lines, hour labels, day labels, current-time `indicator`. `interpolate`, `smooth`, `smoothingStrength`, `resolution` control the curve.
 - Examples: `graph-styles.levity`, `forecast.levity`, `line-pins.levity`, `line-thickness.levity`, `pins-at-peaks.levity`, `y-axis.levity`; the graph presets `graph-*` in resources.
 
-## 9. Clock, moon, polar, image, zone plot
+## 9. Clock, moon, polar, image, zone plot, ambient
 
 - `clock`: cells (`ClockComponent`) with `format` (strftime, e.g. `%-I:%M`) and `offset` (`3h`, `-90min`). Presets: `clock`, `presets/polar-clock`.
 - `liquid-clock`: the time in ferrofluid digits (`fluid: black | white | orange`, `ground`, `format`, `change`, `duration`, `light`): [liquid-clock.md](liquid-clock.md).
@@ -163,6 +164,7 @@ A figure's items are the data keys written as mapping keys. Worked examples: `do
 - `polar`: `plot: rose | trail | clock | carousel`, `direction`, `speed`, `key`, `window`, `sectors`, `rings`, `compass`, `span`, `top`, `view`, `gradient`, `accent`, `smooth`, `stamps`, `legend`, `marks`, `style` (`plain` or `vivid`), `facing`. Every label is sized from the plot's radius, so the card reads the same at any size. Examples: `presets/polar-*.levity` (rose, trail, clock, spread, carousel), `polar-dashboard.levity`.
 - `image`: `source` (a key holding a URL or path, or a literal URL/path), `fit` (`cover | contain | fill`), `focus`, `align`, `radius`, `refresh`, `stale-after`, `tint` (`none | mono | duotone`), `credit`, `caption`, `change-animation`: [image.md](image.md). Example `docs/design-references/image-fits.levity` with scenario `image-demo`.
 - `zone-plot`: `x` and `y` (each `key`, `range`, `zone` as `[low, high]`, `comfort` or expressions, `title`, `decimals`), `trail` (`hours`, `fade`), `shape` (`rect | ellipse` or a list of `[x, y]` points), `heading`, `detail` (`auto | room | close`), `stale-after`, `change-animation`: [zone-plot.md](zone-plot.md). Publishes the ETA as `zone-plot.eta` (or `<name>.eta`) in minutes. Example `docs/design-references/zone-plot.levity` with scenario `zone-walk`.
+- `ambient`: `style` (`breath | glow-orbs | field | mushrooms | grass`, or `{name, ...settings}` for an extension effect), `mood` (`from: zones | percentile | expression`, `keys`, `zones`, `combine`, `expression`, `scope`, `scale`), `motion` (`calm | lively | still`), `caption`, `detail` (`auto | room | close`), `fps`, `stale-after`: [ambient.md](ambient.md). Example `docs/design-references/ambient.levity` with scenario `ambient-terrarium`.
 
 ## 10. Looking at the result
 
@@ -896,7 +898,7 @@ Class `AnnotationLabels`
 
 <!-- /GENERATED:graph -->
 
-### Moon, polar, image and zone plot
+### Moon, polar, image, zone plot and ambient
 
 <!-- GENERATED:other -->
 #### `type: moon`
@@ -989,6 +991,19 @@ Tag: `zone-plot`  ·  class `ZonePlot`
 | `detail` | `'auto'` | `auto` (default) follows the dashboard's `density`; `room` draws the square, zone and dot only; `close` draws axes, numbers and the ETA. |
 | `change-animation` | `None` | How the two numbers at the dot arrive when they change: a change-animation style (`fade`, `slide`, `pop`, ...) or `none`; the first value after loading does not animate. |
 | `stale-after` | `'15m'` | How long without a fresh sample before the dot turns hollow and the trail freezes, default `15m`; `null` or `0` never stales. |
+
+#### `type: ambient`
+Tag: `ambient`  ·  class `Ambient`
+
+| Key | Default | What it does |
+|---|---|---|
+| `style` | `'breath'` | The look: `breath`, `glow-orbs`, `field`, `mushrooms`, `grass`, or an extension effect; a mapping `{name: ..., ...}` adds its settings. |
+| `mood` | `None` | Where the mood comes from: `{from: zones, keys, zones, combine, scale}`, `{from: percentile, keys, scope}`, or `{from: expression, expression}`; a bare expression works too. Returns 0 (bad) to 1 (good). |
+| `motion` | `'calm'` | How the style moves: `calm` (default, slow), `lively` (a little busier) or `still` (no sway or breath). |
+| `caption` | `False` | Show a tiny caption up close with the strongest cause, such as `humidity low` (`no oxygen`, `stale 20m`); hidden across the room. |
+| `detail` | `'auto'` | `auto` (default) follows the dashboard's `density`; `room` and `close` force a size. |
+| `fps` | `None` | Frames a second, overriding the style's own declared frame rate (default 10, at most 30); `null` uses the style's. |
+| `stale-after` | `'15m'` | How long without a fresh reading before the style starts fading to its resting state, default `15m`; `null` or `0` never stales. |
 
 <!-- /GENERATED:other -->
 

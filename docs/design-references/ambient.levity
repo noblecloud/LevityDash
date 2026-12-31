@@ -1,0 +1,214 @@
+# Ambient: every built-in style at mood 0 (bad), 0.5 (half) and 1 (good), plus the two sizes of the terrarium
+# example at the bottom (left, up close, with `caption: true`; right, across the room, no caption). Made-up data:
+# `docs/design-references/scenarios/ambient-terrarium.yaml`.
+#   poetry run python src/LevityDash/devtools/render_dashboard.py ambient.png --levity docs/design-references/ambient.levity --scenario ambient-terrarium --freeze-time 2025-06-18T14:30:00
+# For a night frame add --freeze-time 2025-06-18T23:30:00.
+theme: dusk
+items:
+- type: group
+  name: board
+  items:
+  # column heads (words, no readings)
+  - type: text
+    text: bad
+    color: $muted
+    matchingGroup: {group: global.ambient_head, matchAll: true}
+    geometry: {x: 14%, y: 1%, width: 26%, height: 3%}
+  - type: text
+    text: half
+    color: $muted
+    matchingGroup: {group: global.ambient_head, matchAll: true}
+    geometry: {x: 42%, y: 1%, width: 26%, height: 3%}
+  - type: text
+    text: good
+    color: $muted
+    matchingGroup: {group: global.ambient_head, matchAll: true}
+    geometry: {x: 70%, y: 1%, width: 26%, height: 3%}
+
+  # row 1: breath
+  - type: text
+    text: breath
+    color: $muted
+    matchingGroup: {group: global.ambient_label, matchAll: true}
+    geometry: {x: 2%, y: 5%, width: 10%, height: 10%}
+  - type: ambient
+    name: breath-low
+    style: breath
+    mood: {from: expression, expression: ambient.mood.low}
+    detail: room
+    geometry: {x: 14%, y: 5%, width: 26%, height: 13%}
+    border: {enabled: true, radius: 6%, fill: $surface, color: $rule, weight: 1}
+  - type: ambient
+    name: breath-half
+    style: breath
+    mood: {from: expression, expression: ambient.mood.half}
+    detail: room
+    geometry: {x: 42%, y: 5%, width: 26%, height: 13%}
+    border: {enabled: true, radius: 6%, fill: $surface, color: $rule, weight: 1}
+  - type: ambient
+    name: breath-good
+    style: breath
+    mood: {from: expression, expression: ambient.mood.good}
+    detail: room
+    geometry: {x: 70%, y: 5%, width: 26%, height: 13%}
+    border: {enabled: true, radius: 6%, fill: $surface, color: $rule, weight: 1}
+
+  # row 2: glow-orbs
+  - type: text
+    text: glow-orbs
+    color: $muted
+    matchingGroup: {group: global.ambient_label, matchAll: true}
+    geometry: {x: 2%, y: 19.5%, width: 10%, height: 10%}
+  - type: ambient
+    name: orbs-low
+    style: glow-orbs
+    mood: {from: expression, expression: ambient.mood.low}
+    detail: room
+    geometry: {x: 14%, y: 19.5%, width: 26%, height: 13%}
+    border: {enabled: true, radius: 6%, fill: $surface, color: $rule, weight: 1}
+  - type: ambient
+    name: orbs-half
+    style: glow-orbs
+    mood: {from: expression, expression: ambient.mood.half}
+    detail: room
+    geometry: {x: 42%, y: 19.5%, width: 26%, height: 13%}
+    border: {enabled: true, radius: 6%, fill: $surface, color: $rule, weight: 1}
+  - type: ambient
+    name: orbs-good
+    style: glow-orbs
+    mood: {from: expression, expression: ambient.mood.good}
+    detail: room
+    geometry: {x: 70%, y: 19.5%, width: 26%, height: 13%}
+    border: {enabled: true, radius: 6%, fill: $surface, color: $rule, weight: 1}
+
+  # row 3: field
+  - type: text
+    text: field
+    color: $muted
+    matchingGroup: {group: global.ambient_label, matchAll: true}
+    geometry: {x: 2%, y: 34%, width: 10%, height: 10%}
+  - type: ambient
+    name: field-low
+    style: field
+    mood: {from: expression, expression: ambient.mood.low}
+    detail: room
+    geometry: {x: 14%, y: 34%, width: 26%, height: 13%}
+    border: {enabled: true, radius: 6%, fill: $surface, color: $rule, weight: 1}
+  - type: ambient
+    name: field-half
+    style: field
+    mood: {from: expression, expression: ambient.mood.half}
+    detail: room
+    geometry: {x: 42%, y: 34%, width: 26%, height: 13%}
+    border: {enabled: true, radius: 6%, fill: $surface, color: $rule, weight: 1}
+  - type: ambient
+    name: field-good
+    style: field
+    mood: {from: expression, expression: ambient.mood.good}
+    detail: room
+    geometry: {x: 70%, y: 34%, width: 26%, height: 13%}
+    border: {enabled: true, radius: 6%, fill: $surface, color: $rule, weight: 1}
+
+  # row 4: mushrooms
+  - type: text
+    text: mushrooms
+    color: $muted
+    matchingGroup: {group: global.ambient_label, matchAll: true}
+    geometry: {x: 2%, y: 48.5%, width: 10%, height: 10%}
+  - type: ambient
+    name: mushrooms-low
+    style: mushrooms
+    mood: {from: expression, expression: ambient.mood.low}
+    detail: room
+    geometry: {x: 14%, y: 48.5%, width: 26%, height: 13%}
+    border: {enabled: true, radius: 6%, fill: $surface, color: $rule, weight: 1}
+  - type: ambient
+    name: mushrooms-half
+    style: mushrooms
+    mood: {from: expression, expression: ambient.mood.half}
+    detail: room
+    geometry: {x: 42%, y: 48.5%, width: 26%, height: 13%}
+    border: {enabled: true, radius: 6%, fill: $surface, color: $rule, weight: 1}
+  - type: ambient
+    name: mushrooms-good
+    style: mushrooms
+    mood: {from: expression, expression: ambient.mood.good}
+    detail: room
+    geometry: {x: 70%, y: 48.5%, width: 26%, height: 13%}
+    border: {enabled: true, radius: 6%, fill: $surface, color: $rule, weight: 1}
+
+  # row 5: grass
+  - type: text
+    text: grass
+    color: $muted
+    matchingGroup: {group: global.ambient_label, matchAll: true}
+    geometry: {x: 2%, y: 63%, width: 10%, height: 10%}
+  - type: ambient
+    name: grass-low
+    style: grass
+    mood: {from: expression, expression: ambient.mood.low}
+    detail: room
+    geometry: {x: 14%, y: 63%, width: 26%, height: 13%}
+    border: {enabled: true, radius: 6%, fill: $surface, color: $rule, weight: 1}
+  - type: ambient
+    name: grass-half
+    style: grass
+    mood: {from: expression, expression: ambient.mood.half}
+    detail: room
+    geometry: {x: 42%, y: 63%, width: 26%, height: 13%}
+    border: {enabled: true, radius: 6%, fill: $surface, color: $rule, weight: 1}
+  - type: ambient
+    name: grass-good
+    style: grass
+    mood: {from: expression, expression: ambient.mood.good}
+    detail: room
+    geometry: {x: 70%, y: 63%, width: 26%, height: 13%}
+    border: {enabled: true, radius: 6%, fill: $surface, color: $rule, weight: 1}
+
+  # bottom row: the terrarium example, mood from zones; up close with caption, and across the room without
+  - type: text
+    text: terrarium
+    color: $muted
+    matchingGroup: {group: global.ambient_label, matchAll: true}
+    geometry: {x: 2%, y: 80%, width: 10%, height: 8%}
+  - type: text
+    text: up close, caption on
+    color: $faint
+    matchingGroup: {group: global.ambient_cap, matchAll: true}
+    geometry: {x: 14%, y: 77%, width: 39%, height: 2.5%}
+  - type: ambient
+    name: terrarium-close
+    style: mushrooms
+    detail: close
+    caption: true
+    mood:
+      from: zones
+      keys: [tank.temperature, tank.ph, tank.humidity]
+      zones:
+        tank.temperature: [68, 79]
+        tank.ph: [6.8, 7.4]
+        tank.humidity: [30, 60]
+      combine: worst
+      scale: $good-to-bad
+    geometry: {x: 14%, y: 79.5%, width: 39%, height: 18%}
+    border: {enabled: true, radius: 6%, fill: $surface, color: $rule, weight: 1}
+  - type: text
+    text: across the room
+    color: $faint
+    matchingGroup: {group: global.ambient_cap, matchAll: true}
+    geometry: {x: 55%, y: 77%, width: 41%, height: 2.5%}
+  - type: ambient
+    name: terrarium-room
+    style: mushrooms
+    detail: room
+    mood:
+      from: zones
+      keys: [tank.temperature, tank.ph, tank.humidity]
+      zones:
+        tank.temperature: [68, 79]
+        tank.ph: [6.8, 7.4]
+        tank.humidity: [30, 60]
+      combine: worst
+      scale: $good-to-bad
+    geometry: {x: 55%, y: 79.5%, width: 41%, height: 18%}
+    border: {enabled: true, radius: 6%, fill: $surface, color: $rule, weight: 1}

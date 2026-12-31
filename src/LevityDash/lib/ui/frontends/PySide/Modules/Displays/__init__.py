@@ -55,3 +55,4 @@ from .polar.item import Polar
 from .weathermap.item import WeatherMap
 from .image.item import Image
 from .zoneplot.item import ZonePlot
+from .ambient.item import Ambient

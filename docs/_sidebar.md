@@ -35,6 +35,7 @@
 		- [Weather maps](config/dashboard/map.md)
 		- [Image](config/dashboard/image.md)
 		- [Target zone](config/dashboard/zone-plot.md)
+		- [Ambient](config/dashboard/ambient.md)
 		- [Slab board](config/dashboard/slabs.md)
 		- [Liquid clock](config/dashboard/liquid-clock.md)
 		- [Flex and grid](config/dashboard/layout.md)

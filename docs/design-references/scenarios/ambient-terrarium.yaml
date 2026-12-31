@@ -1,0 +1,24 @@
+# Made-up data for the ambient board: a terrarium's temperature, pH and humidity over a day, and three fixed mood
+# readings (0 bad, 0.5 half, 1 good) for the style sheet. The terrarium is good before 08:00, halfway bad at 09:00
+# (pH high), bad around 14:00 to 16:00 (temperature low) and good again after 17:00.
+#   --scenario ambient-terrarium --freeze-time 2025-06-18T03:00:00   (good)
+#   --scenario ambient-terrarium --freeze-time 2025-06-18T09:00:00   (half, pH high)
+#   --scenario ambient-terrarium --freeze-time 2025-06-18T14:30:00   (bad, temperature low)
+name: ambient-terrarium
+description: A made-up terrarium's temperature, pH and humidity over a day, plus three fixed mood readings.
+keys:
+  ambient.mood.low: {value: 0, unit: count, title: Low mood}
+  ambient.mood.half: {value: 0.5, unit: count, title: Half mood}
+  ambient.mood.good: {value: 1, unit: count, title: Good mood}
+  tank.temperature:
+    unit: f
+    title: Tank temperature
+    series: [72, 72, 72, 72, 72, 72, 72, 72, 72, 72, 72, 72, 72, 61, 43, 61, 72, 72, 72, 72, 72, 72, 72, 72]
+  tank.ph:
+    unit: count
+    title: Tank pH
+    series: [7.1, 7.1, 7.1, 7.1, 7.1, 7.1, 7.1, 7.1, 7.35, 7.55, 7.35, 7.1, 7.1, 7.1, 7.1, 7.1, 7.1, 7.1, 7.1, 7.1, 7.1, 7.1, 7.1, 7.1]
+  tank.humidity:
+    unit: '%'
+    title: Tank humidity
+    series: [45, 45, 45, 45, 45, 45, 45, 45, 45, 45, 45, 45, 45, 45, 45, 45, 45, 45, 45, 45, 45, 45, 45, 45]
