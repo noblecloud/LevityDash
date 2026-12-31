@@ -1,8 +1,10 @@
 # Retro displays
 
-Old-school readouts: split-flap boards, segment displays beyond seven, nixie tubes, dot matrix, rolling drums, needle meters, green CRTs. They share one item, `type: retro`; a `kind:` picks the physical display. The shared model is task 67: the cells and glyph tables, the fallback chain for characters a display cannot show, the overflow rules, flaws, both sizes, the states, the atlas and flipbook that keep it cheap, and the `sound` option. Each kind adds its shapes, materials and motion.
+Old-school readouts: split-flap boards, segment displays beyond seven, nixie tubes, dot matrix, flip dots, a word clock, rolling drums, needle meters, green CRTs. They share one item, `type: retro`; a `kind:` picks the physical display. The shared model is task 67: the cells and glyph tables, the fallback chain for characters a display cannot show, the overflow rules, flaws, both sizes, the states, the atlas and flipbook that keep it cheap, and the `sound` option. Each kind adds its shapes, materials and motion; the dot matrix, flip dots and word clock are task 72 (below).
 
 ![Retro displays: the shared model shown with the reference kind blocks — up close with flaws, across the room, fixed text, overflow dashes, a missing glyph box, and the loading placeholder](../../design-references/retro.png)
+
+![Retro dots: a 5x7 LED matrix, a 7x9 matrix, flip dots across the room, an LCD dot panel, an 80x12 LED sign and the word clock](../../design-references/retro-dots.png)
 
 ```yaml
 - type: retro
@@ -10,10 +12,14 @@ Old-school readouts: split-flap boards, segment displays beyond seven, nixie tub
   key: environment.temperature.temperature   # or text: 'HELLO'
   format: '{:.0f}'             # how the value becomes characters, as on a label
   cells: auto                  # character places; auto = what the format needs
-  align: right                 # left | right | center inside the cells
+  align: right                 # left | right | center inside the cells (dots centre by default)
+  layout: auto                 # a kind's table layout (dots: 5x7 | 7x9)
+  grid: auto                   # dots: {cols, rows}; wordclock: a list of letter rows
+  scroll: {when: overflow, speed: 6}   # dots: scroll an overflowing message, dots per second
+  phrase: english-five-minute  # wordclock: a rule set from resources/retro/wordclock/
   look: {}                     # per kind: material, colour, size of segment, ...
   flaws: 0.5                   # 0 clean .. 1 very old, or {ghost: .6, lag: .3, ...}
-  on-overflow: precision       # precision | dashes | shrink
+  on-overflow: precision       # precision | dashes | shrink | scroll (scroll is the dots default)
   missing: blank               # blank | dim | box for a character the table cannot show
   stale-after: 15m             # dim to 40% and stop moving after this long without a value; null never stales
   detail: auto                 # auto (dashboard density) | room (flaws off, no caption) | close
@@ -21,13 +27,13 @@ Old-school readouts: split-flap boards, segment displays beyond seven, nixie tub
   sound: {on: false}           # an option, off by default; see Sound
 ```
 
-A full board is `docs/design-references/retro.levity` with the scenario `retro`.
+A full board is `docs/design-references/retro.levity` with the scenario `retro`, and the dots and word-clock kinds are `docs/design-references/retro-dots.levity` with the scenario `retro-dots`.
 
 ## The cells
 
 A retro display is a **fixed set of character places, never a flexible text box** — that is what makes it look like itself. Cell width and height come from the item's box; the glyph table fixes the cell aspect ratio (width / height) and the item letterboxes the row of cells into the box. Nothing is in pixels, so the same item reads on a phone and a wall panel.
 
-`cells: auto` (the default) is what the format needs: the characters of the formatted value (or fixed text), or the width a format asks for (`{:06.1f}` is 6). Set `cells` when the display has a fixed number of places (a 4-tube clock, a 3-digit counter). `align` places the characters inside those places; empty places show the display's powered-off cell (dark glass, and at close its faint ghost glyph).
+`cells: auto` (the default) is what the format needs: the characters of the formatted value (or fixed text), or the width a format asks for (`{:06.1f}` is 6). Set `cells` when the display has a fixed number of places (a 4-tube clock, a 3-digit counter). `align` places the characters inside those places; empty places show the display's powered-off cell (dark glass, and at close its faint ghost glyph). The fixed-cell kinds default to `align: right`; `dots` centres a message that fits by default (`align: left | right | center` works as you would expect there too). `kind: dots` and `kind: wordclock` paint a grid instead of one row of cells and take `grid:`, `layout:`, `scroll:` and `phrase:` — see **Dot matrix and flip dots** and **Word clock** below.
 
 ## A value becomes characters
 
@@ -37,9 +43,10 @@ If the text is longer than `cells`, `on-overflow` decides, so a number is never 
 
 | `on-overflow` | What it does |
 |---|---|
-| `precision` (default) | Drops decimal places first (`123.45` → `123`), then tries a shorter exponent form (`1e+05`). If nothing fits (or the text is not a number), it shows dashes. |
+| `precision` (default for fixed cells) | Drops decimal places first (`123.45` → `123`), then tries a shorter exponent form (`1e+05`). If nothing fits (or the text is not a number), it shows dashes. |
 | `dashes` | A calculator's overflow: `----` across the cells, or `OFL` when the table can show `O`, `F` and `L` but no dash. |
 | `shrink` | Uses as many cells as the text needs and scales the row down to fit the box. Not for fixed-hardware looks: a kind may set `shrinkable = false`, when it falls back to dashes. |
+| `scroll` | `dots` only (and its default): the message is not cut; it scrolls as a strip one dot at a time (see `scroll:`). Other kinds treat it as `dashes`. With `scroll: {when: never}` an overflowing message sizes by `precision` / dashes instead. |
 
 A sign or decimal point a real display lacks (a nixie has no minus tube) is a glyph the kind can add as a small separate part: its table maps `-` or `.` in `approximations:` to a part glyph (`minus`, `point`). Where the kind has no such part the character follows `missing:`, and a value too long for the places follows `on-overflow`.
 
@@ -110,7 +117,7 @@ A retro display is mostly fixed pictures:
 | `segments` | 68, 69 | 7, 9, 14 and 16 segment layouts, battery and weather shapes; led, VFD, LCD, plasma materials |
 | `nixie` | 70 | [cold-cathode wire digits and tubes](nixie.md) |
 | `dekatron`, `magic-eye`, `edge-lit` | 71 | tube gauges and edge-lit acrylic |
-| `dots`, `wordclock` | 72 | dot matrix, flip dots, word clock |
+| `dots`, `wordclock` | 72 | dot matrix and flip dots (`look.mode: led \| flip \| lcd`), and the word clock letter grid — see below |
 | `flap`, `drum` | 73 | split-flap board and rolling drums |
 | `needle`, `chart` | 74 | needle meters and paper chart recorder |
 | `crt` | 75 | green CRT and oscilloscope |
@@ -198,6 +205,76 @@ poetry run python src/LevityDash/devtools/render_dashboard.py \
   --levity docs/design-references/retro-materials.levity --scenario retro-materials --size 1440x900
 ```
 
+## Dot matrix and flip dots (`kind: dots`)
+
+A grid of dots, each on or off, drawing characters, small graphics or a sentence, as on old printers, LED signs and bus display boards.
+
+```yaml
+- type: retro
+  kind: dots
+  key: environment.condition.text          # or text: 'HELLO'
+  grid: {cols: 64, rows: 16}               # the dot grid, in dots (cols x rows); default 64 x 16
+  layout: 5x7                              # 5x7 (default) | 7x9 — the bitmap font
+  scroll: {when: overflow, speed: 6}       # when: overflow | always | never; speed in dots/second
+  look: {mode: led, shape: round, pitch: 0.9, on: '#ffb000', off: auto, background: '#15120d'}
+```
+
+`grid` is in **dots**, not characters: characters are 5x7 (or 7x9) dot cells followed by a one-dot gap, and another line of characters is separated by one dot row. Text is drawn as lines (`\n` breaks a line while it all fits); a message that fits is centred by default (`align: left | right | center`). With `grid: {cols: 48, rows: 7}` about eight 5x7 characters fit in one line.
+
+The bitmap fonts are ours, in `resources/retro/dots/5x7.yaml` and `7x9.yaml` (see `resources/retro/dots/README.md`): printable ASCII, `°`, and Latin-1 letters and common symbols through `approximations:` (`é: E`, `ñ: N`, `×: X`, …). A character the table cannot show follows `missing:` (`blank`, `dim` — the unknown box in the `off` colour, or `box` — the hollow box lit). The `placeholder` glyph is the loading diamond in the first cell. `layout: 7x9` is a wider, taller cut of the same 5x7 shapes; `aspect` and `gap` in the table put one dot of space between cells.
+
+The `look:` of `dots`:
+
+| Property | Default | What it does |
+|---|---|---|
+| `mode` | `led` | `led`: lit dots with a soft halo; `flip`: bus-sign discs, black on one side and bright on the other, with a flip wave on a change; `lcd`: flat dots with no halo or bloom |
+| `shape` | `round` | `round` or `square` dots; `flip` discs are always round |
+| `pitch` | `0.9` | 0.2..1: the share of a dot slot the dot fills (smaller is a coarser, airier grid) |
+| `on` | `'#ffb000'` | lit dot / bright disc colour (theme tokens such as `$accent` work) |
+| `off` | `auto` | unlit dot colour. `auto` is a dark version of `on` mixed with the background, or black for `flip` |
+| `background` | `'#15120d'` | panel behind the dots; `none` leaves the board showing through |
+| `glow` | `0.35` | 0..1 soft halo around lit dots; `lcd` is always flat |
+| `wave` | `0.45` | flip only: 0..3 seconds the row-by-row flip wave takes |
+
+### Scrolling
+
+A message wider than the grid scrolls instead of overflowing: the dots-specific default is `on-overflow: scroll`. `scroll:` says when and how fast:
+
+- `when: overflow` (default) — scroll only when the message does not fit; `always` scrolls even a short message; `never` disables scrolling and an overflowing message falls back to `on-overflow: precision` / dashes.
+- `speed` — dots per second, 0.1 to 120 (default 6). The shared slow timer advances the strip; the step is a dot at a time.
+
+The message is baked once into a **strip image** (our dot renderer, cached by bytes) and painted as two blits shifted by the current dot offset; a new reading bakes a new strip, not a frame. The strip wraps after the last character plus one blank character of gap. Automatic line breaks are ignored while scrolling (newlines become spaces), so the whole message shows as one line. A **stale** display freezes at its last offset, dims to 40% and lets the shared timer go (the moving sign stopping is the cue).
+
+### Flip dots
+
+With `look.mode: flip`, each dot is a disc whose two sides are `on` (bright) and `off` (black). On a reading change only the discs whose bit changed flip, in a **wave** down the board: a dot's start is delayed by its row (a share of `wave` seconds) with a little seeded jitter (the `lag` flaw widens it), and it squashes through a three-frame turn (old side, edge, new side). The unchanged dots are blitted from the old strip; the animation's cost is bounded by the number of changed dots, not the grid. A still board runs no timer; a scrolling board does not also flip. At the across-the-room size the flip discs still read as bold discs, while with `led` / `lcd` the flaws go to 0 and unlit dots disappear.
+
+### Empty, stale and sizes
+
+- **Never loaded**: the loading diamond in the first cell, the rest of the grid unlit (powered but blank).
+- **No value**: the unlit dot field only (never `0`); at close the faint unlit dots show, at `detail: room` they vanish with the flaws.
+- **Stale**: 40% opacity, scrolling and flipping stop, the picture stays where it was.
+- **Across the room**: bold dots, no unlit dots, no flaws. **Up close**: faint unlit dots, glow, dust and uneven dots.
+
+## Word clock (`kind: wordclock`)
+
+A grid of letters where the words of the time light up and the other letters stay dim. The phrase rules are a small rule set; the grid is data, so it can be any language or a custom puzzle.
+
+```yaml
+- type: retro
+  kind: wordclock
+  grid: ['ITLISASTIME', 'ACQUARTERDC', ...]    # optional: the rule's own grid is the default
+  phrase: english-five-minute                  # a rule set from resources/retro/wordclock/
+  look: {on: '#ffb000', off: '#4a3e2c', background: '#0f0e0c', shape: round, pitch: 0.85, glow: 0.35, fade: 0.35}
+```
+
+- `grid` is a list of equal-length letter rows. Omitted, the rule's default grid is used. Every row must be the same length, every letter must be one the dots font can show (or an approximation it folds), and the grid must be able to spell every word the rule uses, left to right on one row.
+- `phrase` names a JSON rule set in `resources/retro/wordclock/`; `english-five-minute` is the default and the only one shipped. Its grid is 11 x 10 and spells `IT IS`, `A QUARTER`, `TWENTY FIVE`, `HALF`, `PAST`, `TO`, the hours and `OCLOCK`, with separate minute and hour `TEN` and `FIVE` cells so phrases like `IT IS TEN PAST TEN` read in order.
+- Words are lit in **reading order** (row by row): each word lights the first occurrence that starts after the previous word's last cell. The time rounds to the **nearest five minutes** (ties up), so 09:15 is `IT IS A QUARTER PAST NINE`, 15:40 is `IT IS TWENTY TO FOUR`, 23:55 is `IT IS FIVE TO TWELVE`, and both noon and midnight are `IT IS TWELVE OCLOCK`. A custom rule names its own `grid`, `it` prefix, twelve `hours` words and a `minutes` map with `before` / `after` words and an optional `hourOffset: 1` for "to" phrases (see the file and `retro/wordclock.py` for the format). A phrase or grid that cannot show the words it needs is an error tile naming the problem.
+- `look:` — `on`, `off` (the dim letter colour), `background`, `shape` (`round` | `square`), `pitch` (0.2..1), `glow` (0..1) and `fade` (0..5 seconds the lit set takes to change). The letters are drawn with the dots 5x7 bitmap font and cached in the shared glyph atlas.
+- It draws from the clock, not a key: there is no `key:`/`text:`, no value to go stale, and the loading/empty states do not apply. The shared slow timer wakes it each tick, but it only **repaints when the five-minute phrase changes**; the change fades over `look.fade` seconds and then the display is idle again. Hidden, it costs nothing.
+- Across the room the flaws go to 0 and the phrase stays bold; up close the whole matrix shows faintly behind the lit words.
+
 ## Sound
 
 An option, off by default, on every kind:
@@ -244,6 +321,8 @@ The item owns the reading and the rules; a kind owns shapes, material and motion
    - `drawCell(painter, rect, glyph, state, style, flaws, table, upClose)` — one cell, with states `lit`, `ghost`, `blank`, `missing-blank`, `box`, `placeholder`;
    - for motion: `TRANSITION = True` and `drawTransitionFrame(painter, rect, oldGlyph, newGlyph, t, ...)` (plus `transitionFrames` / `transitionDuration`); the shared pair flipbook bakes and plays the frames;
    - `wantsTick(item)` for a kind that needs the shared slow timer besides flicker;
-   - top-level kind properties (segments' `layout:`) are added to `Retro` in the kind's task and read there to pick the table.
+   - a kind whose display is a **grid** instead of one row of cells (a dot grid, a letter grid) sets `WHOLE = True` and paints in `drawDisplay(item, painter, rect, table, style, flaws, upClose, mode, raw, stale)` — it reads `item._grid`, `item._scroll` and `item._phrase`, caches its pictures in the shared atlas (`wordclock`) or a blit cache (`dots`), and calls `item._syncTick()` after a paint that changes whether it needs the timer (the shared item does that for it). `SELF_SOURCED = True` for a kind that draws from the clock with no `key:`/`text:` (`wordclock`); `DEFAULT_ALIGN`, `DEFAULT_OVERFLOW` and `SCROLL` set the kind's defaults, and `validateLayout` / `validatePhrase` / `validateGridSetting` refuse a setting at decode so it becomes an error tile;
+   - `tick(item, now)` is called on each shared-clock tick; return True to repaint. Returning False until something changes (the word clock's minute) keeps a kind cheap;
+   - top-level kind properties (segments' `layout:`, dots' `grid:` / `scroll:` / `layout:`, wordclock's `grid:` / `phrase:`) are added to `Retro` in the kind's task and read there to pick the table or the display.
 
 3. **Register** the instance in `kinds/__init__.py`. An unknown `kind:` is an error tile naming the kinds that exist.

@@ -109,6 +109,7 @@ Everything on screen is an **item** (`type:`), nested under `items:`. A **contai
 | Whether many things are OK / warn / bad / off / unknown | `marks` with `style: lights`, preset `status-grid` | [Status lights](config/dashboard/status-lights.md) |
 | Old-school readouts: split flap, segments, nixie, dot matrix, drums, needle meters, CRT | `type: retro` with `kind:` (shared model: tables, flaws, states, overflow; segment materials VFD, numitron, plasma, LCD, bubble LED) | [Retro displays](config/dashboard/retro.md), `design-references/retro.levity`, `design-references/retro-materials.levity` |
 | Cold-cathode wire digits stacked in a glass tube, glowing orange | `type: retro` with `kind: nixie` (`tube: tall / round / flat`) | [Nixie tubes](config/dashboard/nixie.md), `design-references/nixie.levity` |
+| A dot-matrix LED sign, flip dots, an LCD dot panel, a word clock | `type: retro` with `kind: dots` (`look.mode: led \| flip \| lcd`) or `kind: wordclock`, its own bitmap fonts and phrase rules | [Retro displays](config/dashboard/retro.md), `design-references/retro-dots.levity` |
 | A radial plot of directions, hours or contacts | `polar` (rose, trail, clock, radar, carousel) | `presets/polar-*` |
 | Two readings against each other, with a target zone and a trend ETA | `zone-plot` | [Target zone](config/dashboard/zone-plot.md) |
 | A mood as a colour field or living thing, felt across the room | `ambient` | [Ambient](config/dashboard/ambient.md) |

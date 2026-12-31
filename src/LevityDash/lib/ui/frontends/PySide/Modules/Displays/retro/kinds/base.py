@@ -45,6 +45,17 @@ class RetroKind:
 	DEFAULT_FLAWS: dict = {}
 	#: Whether `on-overflow: shrink` is allowed (false for fixed-hardware looks).
 	shrinkable: bool = True
+	#: The `on-overflow` policy when the item does not set one (`scroll` for dots).
+	DEFAULT_OVERFLOW: str = 'precision'
+	#: The `align` when the item does not set one (`center` for dots, `right` for fixed cells).
+	DEFAULT_ALIGN: str = 'right'
+	#: True when `on-overflow: scroll` is a policy this kind understands (the dot matrix kind).
+	SCROLL: bool = False
+	#: True when the kind paints the whole display itself through `drawDisplay` (dots, wordclock)
+	#: instead of the shared row of cells: a dot grid or a letter grid is not one row of cells.
+	WHOLE: bool = False
+	#: True when the kind draws from the clock or its own data, with no `key:` or `text:` (wordclock).
+	SELF_SOURCED: bool = False
 	#: True when the kind implements `drawTransitionFrame` (the shared pair flipbook).
 	TRANSITION: bool = False
 
@@ -92,6 +103,34 @@ class RetroKind:
 		return dict(look)
 
 	# -- drawing ------------------------------------------------------------------------------
+
+	def validateLayout(self, layout: str) -> None:
+		"""Validate a `layout:` name when the item sets one (a table the kind cannot load)."""
+		if layout is not None:
+			self.table(layout)
+
+	def validatePhrase(self, phrase: Optional[str]) -> None:
+		return None
+
+	def validateGridSetting(self, grid, phrase: Optional[str] = None, layout: Optional[str] = None) -> None:
+		return None
+
+	def drawDisplay(self, item, painter, rect, table: GlyphTable, style: dict, flaws: dict, upClose: bool,
+	                mode: str, raw: Optional[str], stale: bool) -> None:
+		"""Paint the whole display for a `WHOLE` kind.
+
+		`mode` is `normal`, `loading` or `empty`; `raw` is the formatted text (or fixed text) for a
+		normal reading; `stale` freezes motion and the item dims the whole picture.
+		"""
+		raise NotImplementedError(f'retro kind {self.name!r} is WHOLE but does not draw a display')
+
+	def tick(self, item, now: float) -> bool:
+		"""Called on each shared-clock tick while subscribed; True when the item should repaint.
+
+		Default True keeps flicker and other slow motion repainting; a kind that only watches for a
+		change (wordclock) returns False until something changes.
+		"""
+		return True
 
 	def drawCell(self, painter, rect, glyph: Optional[str], state: str, style: dict, flaws: dict,
 	             table: GlyphTable, upClose: bool) -> None:

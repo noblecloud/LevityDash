@@ -1,0 +1,7 @@
+# Made-up readings for the retro dots gallery (`docs/design-references/retro-dots.levity`).
+# Use with `--scenario retro-dots`.
+name: retro-dots
+description: 'A made-up temperature and condition text for the dot-matrix, flip-dot and word-clock gallery.'
+keys:
+  environment.temperature.temperature: {value: 72.4, unit: f, title: Indoor}
+  environment.condition.text: {value: 'PARTLY CLOUDY', unit: str, title: Condition}
