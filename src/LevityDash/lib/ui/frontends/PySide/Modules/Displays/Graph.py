@@ -4478,15 +4478,80 @@ class HourLabels(AnnotationLabels[TimestampLabel]):
 
 
 # Section Day Labels
+def _nextMidnight(day: datetime) -> datetime:
+	"""The local midnight that ends the calendar day `day` falls in (DST-safe: by date, not by 24 hours)."""
+	nextDate = day.date() + timedelta(days=1)
+	return day.replace(year=nextDate.year, month=nextDate.month, day=nextDate.day, hour=0, minute=0, second=0, microsecond=0)
+
+
+def daySpans(start: datetime, end: datetime) -> list[tuple[datetime, datetime, datetime, datetime]]:
+	"""Each local calendar day the window [start, end) touches.
+
+	One `(day start, next midnight, first shown, last shown)` per day, in order. A day the window only partly
+	covers keeps the part that is shown, so its label can be centred on what a reader actually sees.
+	"""
+	if end <= start:
+		return []
+	spans = []
+	dayStart = start.replace(hour=0, minute=0, second=0, microsecond=0)
+	while dayStart < end:
+		dayEnd = _nextMidnight(dayStart)
+		first, last = max(dayStart, start), min(dayEnd, end)
+		if last > first:
+			spans.append((dayStart, dayEnd, first, last))
+		dayStart = dayEnd
+	return spans
+
+
+def dayCaption(day: datetime, today: datetime, fmt: str = '%a %-d', todayText: Optional[str] = 'Today') -> str:
+	"""A day's label: the today wording on the current local day, else `fmt` over the day's date."""
+	if todayText and day.date() == today.date():
+		return todayText
+	return formatTime(fmt, day)
+
+
+def dayLabelX(center: datetime, viewStart: datetime, viewEnd: datetime, pixelSeconds: float, current: datetime,
+              width: float = 0.0, horizontal: AlignmentFlag = AlignmentFlag.HorizontalCenter) -> float:
+	"""Where a day label goes, in the graph's pixels: centred on `center`, then held inside the visible window so a
+	partly shown first or last day keeps its whole word on the graph instead of being clipped at the edge."""
+	x = (center - current).total_seconds() * pixelSeconds
+	left = (viewStart - current).total_seconds() * pixelSeconds
+	right = (viewEnd - current).total_seconds() * pixelSeconds
+	if width <= 0 or width >= right - left:
+		return x
+	before = 0.0 if horizontal.isLeft else 1.0 if horizontal.isRight else 0.5
+	return clamp(x, left + before * width, right - (1 - before) * width)
+
+
 class DayLabel(TimestampLabel):
 	"""A day name as a die-cut hole in the dashboard, not a word drawn on it.
 
 	The glyph is filled with a shallow backing tone; inside its top edge a dark sliver is the shadow the surface
 	casts into the hole, and inside its bottom edge a light sliver is the cut edge catching the light. Both slivers
 	are the letter path minus the same path nudged a pixel or two, so they follow every curve of the glyph.
+
+	The current day is the exception: it is painted as a solid word in the labels' colour (`$text` by default), so
+	"Today" reads at once against the hollow days beside it.
 	"""
 
 	cutout = 0.02  # the sliver's width, a share of the glyph height
+	visibleStart: Optional[datetime] = None
+	visibleEnd: Optional[datetime] = None
+
+	@property
+	def isToday(self) -> bool:
+		return isinstance(self.value, datetime) and self.value.date() == now().date()
+
+	@property
+	def spanTime(self) -> datetime:
+		"""Midpoint of the part of this day the graph shows (the whole day when it is all in view)."""
+		dayStart = self.value.replace(hour=0, minute=0, second=0, microsecond=0)
+		dayEnd = _nextMidnight(dayStart)
+		first = max(dayStart, self.visibleStart) if self.visibleStart is not None else dayStart
+		last = min(dayEnd, self.visibleEnd) if self.visibleEnd is not None else dayEnd
+		if last <= first:
+			first, last = dayStart, dayEnd
+		return first + (last - first) / 2
 
 	def paint(self, painter: 'QPainter', option, widget=None):
 		path = self.path()
@@ -4494,7 +4559,11 @@ class DayLabel(TimestampLabel):
 			return
 		painter.save()
 		painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
-		painter.fillPath(path, QBrush(QColor(255, 255, 255, 72)))
+		if self.isToday:
+			painter.fillPath(path, QBrush(self.labelGroup.color.QColor))
+			painter.restore()
+			return
+		painter.fillPath(path, QBrush(QColor(255, 255, 255, 96)))
 		# The slivers are path booleans (a few ms per label): made once per glyph path, not on every repaint.
 		cached = getattr(self, '_cutCache', None)
 		if cached is not None and cached[0] == path:
@@ -4508,17 +4577,102 @@ class DayLabel(TimestampLabel):
 		painter.fillPath(light, QBrush(QColor(255, 255, 255, 90)))
 		painter.restore()
 
+	@property
+	def allowedWidth(self) -> float:
+		"""No wider than the part of the day the graph shows: a partial day gets a smaller label, never one that
+		runs over its neighbour."""
+		if self.visibleStart is not None and self.visibleEnd is not None:
+			return max(0.0, (self.visibleEnd - self.visibleStart).total_seconds() * self.graph.pixelsPerSecond)
+		return super().allowedWidth
+
+	@property
+	def isLegible(self) -> bool:
+		"""A sliver of a day at the graph's edge is left without a label rather than shrunk to a speck."""
+		if self.visibleStart is None or self.visibleEnd is None:
+			return True
+		return self.currentTextRect().height() * self.getTextScale() >= self.limitRect.height() * 0.5
+
+	@property
+	def text(self) -> str:
+		if not self._value:
+			return ''
+		fmt = self.format or getattr(self.labelGroup, 'format_spec', None)
+		if not isinstance(fmt, str):
+			fmt = '%a %-d'
+		return dayCaption(self.value, now(), fmt, getattr(self.labelGroup, 'today', 'Today'))
+
+	@property
+	def x(self) -> float:
+		pps = self.graph.pixelsPerSecond
+		if self.visibleStart is None or self.visibleEnd is None:
+			return (self.spanTime - now()).total_seconds() * pps
+		width = self.boundingRect().width() * self.getTextScale()
+		return dayLabelX(self.spanTime, self.visibleStart, self.visibleEnd, pps, now(), width, self.alignment.horizontal)
+
+	@Text.value.setter
+	def value(self, value: datetime):
+		# The day keeps its midnight, so the label is placed from the day it belongs to, not from a noon stand-in.
+		Text.value.fset(self, value)
+		self.refresh()
+		self.setPos(self.x, self.y)
+
 
 class DayLabels(HourLabels):
 	__defaults__ = {
 		'position': DisplayPosition.Top,
-		'offset':   Size.Height(20, absolute=True),
-		'height':   Centimeter(1.75),
-		'format':   '%a',
-		'opacity':  0.20,
+		'offset':   Size.Height(0.02, relative=True),
+		'height':   Size.Height(0.09, relative=True),
+		'format':   '%a %-d',
+		'today':    'Today',
 	}
 
 	spread = timedelta(days=1)
+
+	def _visibleWindow(self) -> tuple[datetime, datetime]:
+		"""The time span the graph is showing: where its left edge sits to one range further on.
+
+		The edge is read from the proxy's own place (labels and the plots share its coordinates), not from a cached
+		start that may still lag a layout pass.
+		"""
+		graph = self.graph
+		pps = graph.pixelsPerSecond
+		proxy = getattr(graph, 'proxy', None)
+		if proxy is not None and pps:
+			start = now() - timedelta(seconds=proxy.pos().x() / pps)
+		else:
+			start = getattr(graph, 'leftTime', None)
+			if start is None:
+				start = graph.timeframe.displayPosition
+		return start, start + graph.timeframe.range
+
+	def refresh(self):
+		if not self.enabled:
+			for i in self:
+				i.hide()
+			return
+		if self.surface.scene() is None:
+			return
+		start, end = self._visibleWindow()
+		spans = daySpans(start, end)
+		self.resize(len(spans))
+		for label, (dayStart, _dayEnd, first, last) in zip(self, spans):
+			label.visibleStart = first
+			label.visibleEnd = last
+			label.value = dayStart
+			label.setVisible(label.isLegible)
+
+	@StateProperty(key='today', default='Today', allowNone=True, after=refresh)
+	def today(self) -> Optional[str]:
+		"""What the current day's label reads instead of its weekday and date; `None` (or `false`) for the same on every day."""
+		return getattr(self, '_today', 'Today')
+
+	@today.setter
+	def today(self, value: Optional[str]):
+		self._today = value
+
+	@today.decode
+	def today(value: str | bool | None):
+		return None if value is False else value
 
 	def __init__(self, *args, **kwargs):
 		super(DayLabels, self).__init__(*args, **kwargs)
@@ -4529,7 +4683,8 @@ class DayLabels(HourLabels):
 		if 'value' not in kwargs:
 			kwargs['value'] = now()
 		kwargs['scaleToFit'] = True
-		kwargs['format'] = '%a'
+		fmt = self.format_spec if isinstance(self.format_spec, str) else None
+		kwargs['format'] = fmt or '%a %-d'
 		label = DayLabel(labelGroup=self, data=self, spread=self.spread, **kwargs)
 		# label.setFlag(QGraphicsItem.ItemSendsGeometryChanges, False)
 		label.setFlag(QGraphicsItem.ItemSendsScenePositionChanges, False)
@@ -4538,25 +4693,6 @@ class DayLabels(HourLabels):
 	def _set_fill_brush(self, brushes):
 		# The cutout paints itself, so a group refill has nothing to do here.
 		return
-
-	def refresh(self):
-		if not self.enabled:
-			for i in self:
-				i.hide()
-
-		if not self:
-			s = now().replace(hour=0, minute=0, second=0, microsecond=0)
-			for i in range(7):
-				item = self.labelFactory(value=s)
-				s += timedelta(days=1)
-				self.append(item)
-
-		self.source.reset()
-		self.resize(len(self.source))
-		self.source.reset()
-
-		for label, value in zip(self, self.source):
-			label.value = value
 
 
 # Section Graph Annotations

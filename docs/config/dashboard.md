@@ -672,6 +672,8 @@ annotations:
     style: solid      # or dashed (the default, heavier for longer periods)
 ```
 
+Day labels name each local day with its weekday and date (`format: '%a %-d'`, for example `Fri 16`). The current local day reads `today: 'Today'` instead, and is painted as a solid word in the label colour while the other days are die-cut. The default `height` is 9% of the graph and `offset` 2%, so the labels scale with the graph. Each label is centred on the part of its day the graph shows; a partly visible first or last day is held inside the graph and shrinks to its shown span, and a sliver too narrow to read is left without a label. Set `today: false` for the same format on every day, or `format: '%a'` for just the weekday.
+
 #### Matching label sizes
 
 `dayLabels` and `hourLabels` take `matchingGroup`, the same option a text item has, so the labels of several graphs can share one size. The gauge's tick labels (`major`, `minor` and `micro` `labels`) take it too, and so does its `value-label`, so a row of gauges can keep their tick labels in one group and their value text in another. Every label of the set joins the group. The scopes are the ones a text item uses (`local.name`, `parent.name`, `name@panel`), resolved against the graph or the gauge.
