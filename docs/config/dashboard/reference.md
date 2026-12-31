@@ -864,6 +864,13 @@ Class `HourLabels`
 | `spacingIntervals` | `markerIntervals` |  |
 | `relative-times` | `False` |  |
 
+#### `dayLabels:`
+Class `DayLabels`
+
+| Key | Default | What it does |
+|---|---|---|
+| `today` | `'Today'` | What the current day's label reads instead of its weekday and date; `None` (or `false`) for the same on every day. |
+
 #### Plot labels
 Class `PlotLabels`
 
