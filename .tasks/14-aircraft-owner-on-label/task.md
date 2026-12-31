@@ -1,5 +1,5 @@
 ---
-status: TODO
+status: DONE
 priority: normal
 depends_on: []
 finishes_after: []
@@ -8,7 +8,7 @@ claimed_by: null
 claimed_at: null
 claimed_session: null
 created: "2026-12-02T20:05:00Z"
-updated: "2026-12-02T20:05:00Z"
+updated: "2026-12-31T08:00:57Z"
 ---
 
 # Aircraft tracker: show the registered owner small on each plane

@@ -1,5 +1,5 @@
 ---
-status: TODO
+status: DONE
 priority: normal
 depends_on: []
 finishes_after: []
@@ -8,7 +8,7 @@ claimed_by: null
 claimed_at: null
 claimed_session: null
 created: "2026-12-11T19:30:00Z"
-updated: "2026-12-11T19:30:00Z"
+updated: "2026-12-31T08:00:57Z"
 ---
 
 # Publish the liquid glass as its own package, wired into the usual Qt hooks

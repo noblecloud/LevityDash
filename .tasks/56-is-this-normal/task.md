@@ -1,5 +1,5 @@
 ---
-status: TODO
+status: DONE
 priority: normal
 depends_on: [66]
 finishes_after: []
@@ -8,7 +8,7 @@ claimed_by: null
 claimed_at: null
 claimed_session: null
 created: "2026-12-27T16:00:00Z"
-updated: "2026-12-27T16:00:00Z"
+updated: "2026-12-31T08:00:57Z"
 ---
 
 # Is this normal?
