@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 1200">
+  <!-- Made-up tall gradient picture: the subject sits near the top, for `focus`. -->
+  <defs>
+    <linearGradient id="tall" x1="0" y1="0" x2="0.15" y2="1">
+      <stop offset="0" stop-color="#f2b134"/>
+      <stop offset="0.45" stop-color="#dc281e"/>
+      <stop offset="1" stop-color="#1b3a5c"/>
+    </linearGradient>
+  </defs>
+  <rect width="600" height="1200" fill="url(#tall)"/>
+  <circle cx="300" cy="230" r="150" fill="#f4f2ed" fill-opacity="0.9"/>
+  <circle cx="300" cy="230" r="86" fill="#1b3a5c"/>
+  <rect x="80" y="760" width="440" height="36" rx="18" fill="#f4f2ed" fill-opacity="0.55"/>
+  <rect x="140" y="830" width="320" height="36" rx="18" fill="#f4f2ed" fill-opacity="0.35"/>
+  <rect x="200" y="900" width="200" height="36" rx="18" fill="#f4f2ed" fill-opacity="0.22"/>
+</svg>

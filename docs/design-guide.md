@@ -109,6 +109,7 @@ Everything on screen is an **item** (`type:`), nested under `items:`. A **contai
 | A table with aligned columns | `preset: table` | [table](config/dashboard/table.md) |
 | A clock, a moon | `clock`, `liquid-clock`, `moon` | [liquid clock](config/dashboard/liquid-clock.md), [moon](config/dashboard/moon.md) |
 | A map with a radar layer | `map` | [maps](config/dashboard/map.md) |
+| A picture from a URL or file | `image` | [image](config/dashboard/image.md) |
 | Icons and glyphs | `icon:` on a label; packs with `kl:` keyline icons | [icons](config/dashboard/icons.md) |
 | Free layout, layers | `group` plus `geometry` | below |
 | Flex or CSS grid layout | `stack`, `grid` (named `areas`) | [layout](config/dashboard/layout.md) |

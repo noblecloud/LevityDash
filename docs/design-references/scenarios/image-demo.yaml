@@ -1,0 +1,7 @@
+# Made-up gradient pictures for the image item: a wide picture as a fixed file and a tall one through a key,
+# with a credit line. Load: --scenario image-demo. Use with docs/design-references/image-fits.levity.
+name: image-demo
+description: Two generated gradient pictures (wide and tall) for the image item, with a made-up credit line.
+keys:
+  media.now.art: {value: images/image-item-tall.svg, unit: str, title: Cover}
+  media.now.art.credit: {value: Made-up gradient, unit: str, title: Credit}

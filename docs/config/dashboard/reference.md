@@ -43,6 +43,7 @@ Item types, at a glance:
 | Time series | `graph`, `mini-graph` | [dashboard.md](../dashboard.md) |
 | Radial wind or time plots, radar of aircraft | `polar` (`plot: rose / trail / clock / radar`) | presets `polar-*` |
 | Clock, moon | `clock`, `moon` | [dashboard.md](../dashboard.md) |
+| A picture from a URL or file | `image` | [image.md](image.md) |
 | Dividers, gaps | `divider`, `spacer` (inside a stack) | [layout.md](layout.md) |
 | A reusable item | `preset: name` with `props:` | [presets.md](presets.md) |
 
@@ -153,12 +154,13 @@ A figure's items are the data keys written as mapping keys. Worked examples: `do
 - `y-axis`: `side, ticks, format, size, color, grid, inset`. Annotations: day lines, hour labels, day labels, current-time `indicator`. `interpolate`, `smooth`, `smoothingStrength`, `resolution` control the curve.
 - Examples: `graph-styles.levity`, `forecast.levity`, `line-pins.levity`, `line-thickness.levity`, `pins-at-peaks.levity`, `y-axis.levity`; the graph presets `graph-*` in resources.
 
-## 9. Clock, moon, polar
+## 9. Clock, moon, polar, image
 
 - `clock`: cells (`ClockComponent`) with `format` (strftime, e.g. `%-I:%M`) and `offset` (`3h`, `-90min`). Presets: `clock`, `presets/polar-clock`.
 - `liquid-clock`: the time in ferrofluid digits (`fluid: black | white | orange`, `ground`, `format`, `change`, `duration`, `light`): [liquid-clock.md](liquid-clock.md).
 - `moon`: `glow`, `glowStrength`, `interval`, `rotate` (tilt as seen at your latitude), `alignment`.
 - `polar`: `plot: rose | trail | clock | carousel`, `direction`, `speed`, `key`, `window`, `sectors`, `rings`, `compass`, `span`, `top`, `view`, `gradient`, `accent`, `smooth`, `stamps`, `legend`, `marks`, `style` (`plain` or `vivid`), `facing`. Every label is sized from the plot's radius, so the card reads the same at any size. Examples: `presets/polar-*.levity` (rose, trail, clock, spread, carousel), `polar-dashboard.levity`.
+- `image`: `source` (a key holding a URL or path, or a literal URL/path), `fit` (`cover | contain | fill`), `focus`, `align`, `radius`, `refresh`, `stale-after`, `tint` (`none | mono | duotone`), `credit`, `caption`, `change-animation`: [image.md](image.md). Example `docs/design-references/image-fits.levity` with scenario `image-demo`.
 
 ## 10. Looking at the result
 
@@ -212,6 +214,7 @@ Class `Border`
 | `weight` | `1.0` |  |
 | `color` | `DefaultGroup(Color('#ffffff'), colo...` |  |
 | `fill` | `None` | A colour that fills the inside of a border on all edges, following its `radius`. With `weight: 0` there is no line, only the fill. Colours take the usual forms, `$tokens` and `alpha` included. Example Config -------------- ```yaml border: {enabled: true, radius: 16px, fill: '#ffffff22', weight: 0} ``` |
+| `effect` | `None` | A text effect on the card's fill: `shadow`, `bevel`, `cloud`, `moss`, `mercury`... (the `text-effect` list; a list stacks them). The card's shape is dressed instead of filled flat. Needs a `fill`; a card with `glass` keeps its glass. Example Config -------------- ```yaml border: {enabled: true, radius: 14%, fill: '#3a7d44', weight: 0, effect: moss} ``` |
 | `glass` | `None` | Makes the border a pane of glass over the dashboard's ground: `frost` or `liquid`, on all edges, following `radius`. `frost` blurs and stains the ground behind the card. `liquid` is Apple's liquid glass: a clear middle, saturated, and a rounded bevel at the rim that bends the ground through it as real glass would (most at the very edge), red, green and blue a little apart, with a thin rim lit from the top left. Only the ground (with `[Sky] clouds`, the clouds) is behind the glass, not other cards. Sizes are shares of the card's shorter side. A mapping takes `style`, `tint` (a colour), `tint-amount` (0 to 1), `blur` and `shine`; liquid also `depth` (bevel width, 0.35), `bend` (how hard the rim pulls, 0 to 1, 1), `dispersion` (0.6), `saturate` (1.5), `zoom` (the whole pane magnified, 1.06) and `haze` (a milky haze, thickest at the rim and the top and fading to clear in the middle, 0.5). The old `refraction` is read as a `bend`. With `weight: 0` there is no line. Example Config -------------- ```yaml border: {enabled: true, radius: 14%, weight: 0, glass: liquid} border: {enabled: true, radius: 14%, weight: 0, glass: {style: liquid, depth: 0.3, tint-amount: 0.05}} border: {enabled: true, radius: 14%, weight: 0, glass: {style: frost, tint: '#0a1a30', tint-amount: 0.35, blur: 0.06}} ``` |
 | `raised` | `None` | Lifts a card with a fill (or glass) off the ground: a soft shadow below, a lighter top fading to darker, a bright line inside the top edge and a hairline edge. `soft`, `classic` (all four, the look before macOS Big Sur) or `rim` (edge and top line, no shadow); or a mapping with `shadow`, `shadow-blur`, `shadow-offset`, `gradient`, `highlight` and `edge` (each 0 to 1 except the two shadow sizes, which are shares of the card's shorter side). `ceramic` (or `{style: ceramic, shade, shine, lip, glaze, lift}`) is a glazed tile: dark layers away from the light, light ones toward it. Only on a border on all edges that has a `fill` or `glass`. Example Config -------------- ```yaml border: {enabled: true, radius: 12%, weight: 0, fill: '#ffffff22', raised: classic} ``` |
 | `sunken` | `None` | Presses a card with a fill into the face it lies on: a dark inset shadow along the lit side and a bright one along the far side. `true`, or a mapping with `shade` and `shine` (colours, `$tokens` allowed, their alpha is the strength) and `depth` (1 a well, 0.38 a small one). The direction follows the light as shadows do; at night a fixed lamp. Only on a border on all edges with a `fill` or `glass`. A card that says both `raised` and `sunken` is drawn sunken. Example Config -------------- ```yaml border: {enabled: true, radius: 50%, weight: 0, fill: $well, sunken: {shade: $shade, shine: $shine}} ``` |
@@ -868,7 +871,7 @@ Class `AnnotationLabels`
 
 <!-- /GENERATED:graph -->
 
-### Moon and polar
+### Moon, polar and image
 
 <!-- GENERATED:other -->
 #### `type: moon`
@@ -930,6 +933,23 @@ Tag: `polar`  ·  class `Polar`
 | `style` | `'plain'` | ``plain`` (the quiet default) or ``vivid`` (a soft glow under the petals and the trail). |
 | `daylight` | `True` | Clock: light the face between today's sunrise and sunset. |
 | `marks` | `True` |  |
+
+#### `type: image`
+Tag: `image`  ·  class `Image`
+
+| Key | Default | What it does |
+|---|---|---|
+| `source` | `None` | A key holding a URL or path, or a literal `https://` URL / file path. A relative file is looked for next to the board file, then in an add-on's (pack) folder and the config's `images/` folder. |
+| `fit` | `'cover'` | `cover` fills the box and crops, `contain` shows all of it with bars, `fill` stretches it. |
+| `focus` | `None` | With `fit: cover`: `[x, y]` as 0..1 shares of the picture to keep in frame (default centre). |
+| `align` | `'center'` | Where the picture sits in its box: `center` (default), `top`, `bottom`, `left`, `right` or a corner such as `top-right`. |
+| `radius` | `None` | Round the picture's corners: pixels, or a share of its shorter side (`6%`). |
+| `refresh` | `None` | How often to check a URL again (or re-read a local file), e.g. `10m`; unset only loads on a key change. |
+| `stale-after` | `1800.0` | After this long without a good fetch (while refreshing or after a failure), dim the last picture and show its age; `null` or `0` never dims. |
+| `tint` | `'none'` | `none` (default), `mono` (the theme's background, muted and text) or `duotone` (background and accent), so a photo sits in an Ink or e-paper board. |
+| `credit` | `False` | Show the plugin's `<key>.credit` text small in the corner (hidden at the up-close `near` density). |
+| `caption` | `None` | Fixed text over the bottom edge of the picture (hidden at the up-close `near` density). |
+| `change-animation` | `None` | How a new picture arrives: cross-fade by default; `none` swaps at once; a style and time such as `fade 600ms` (other styles cross-fade with their duration). |
 
 <!-- /GENERATED:other -->
 
