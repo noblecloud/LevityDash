@@ -115,6 +115,45 @@ On the pane, `dew: auto` lets at most 0.45 of the pane fill with beads (`AUTO_DE
 wet beads while the frost thins. Beads and frost light from the board's own light (`lib/light.py`): the sunny side dries
 first, and beads catch a glint.
 
+## Playground
+
+`src/LevityDash/devtools/dew_playground.py` is a Qt window showing the real thing: the board's own
+`devtools/glass_quick/GlassEffect.qml` (its `GlassPane.qml`, `frost.qml`'s look, `shaders/dew_beads.frag.qsb`,
+`dew_drops.frag.qsb` and `ice.frag.qsb`), driven by `lib/ui/dewfrost.py` — no port of the model or the shaders. The card is a
+`dew: auto, ice: auto` card at a real card's size and radius over a night / day / overcast sky. The weather is what the
+sliders and the scenario script say; the model advances a minute at a time as `weatherfeed.dewNow()` does, with the same
+constants, hysteresis and caps.
+
+```sh
+poetry run python src/LevityDash/devtools/dew_playground.py
+poetry run python src/LevityDash/devtools/dew_playground.py --scenario frost-sunrise --time 32 --shot frost.png
+poetry run python src/LevityDash/devtools/dew_playground.py --selftest
+poetry run python src/LevityDash/devtools/dew_playground.py --list
+```
+
+(Or `env -u PYTHONPATH .venv/bin/python src/LevityDash/devtools/dew_playground.py`; it needs only PySide6 and numpy, not the
+app or its config.)
+
+- **Scenarios**: clear calm night dew, overcast, wind 6 m/s, air +3 °C hoar, black frost, heavy hoar, dry spread, frost at
+  06:00 burning off, grey still morning lingering, dew at 06:00 drying, rain (no dew), missing cloud/wind (capped at half),
+  and frost staying under an overcast −2 °C morning. A scenario is a short script of slider values by clock hour: moving the
+  clock across 06:00 swaps the sliders to the morning stage, which is what keeps a clear cold night before a grey morning.
+- **Time of night**: 18:00 → noon next day, a minute a step. `Play the night` crosses the whole window in 45 s, advancing the
+  weather and the model together minute by minute (not a scrub of precomputed frames).
+- **Weather**: air temperature, dew point, low/mid/high cloud, wind, an optional measured surface (checkbox; otherwise the
+  model estimates it from air, cloud, wind and night), sun (× the clear-sky shortwave for the clock's sun altitude) and rain
+  (mm/h; the rain layer follows it as `rain: auto` does). Missing cloud and wind is a checkbox of its own.
+- **Model readout**: verdict, why, surface (estimated or measured), dew point, frost point, cap, the accumulator (`water`,
+  `ice`, `liquid`, `stage`, `frozenFromDew`, `deposit`) and the amounts sent to the glass (`dew`, `freeze`, `ice`, `rain`) —
+  the fields of the `LEVITY_DEW_LOG` line.
+- **Copy settings** writes the current script as a `DEFAULTS = {...}` block to the clipboard (and the Settings box); paste it
+  over `DEFAULTS` at the top of `dew_playground.py` to make it the defaults, or paste it into the box and press `Apply text`.
+  `Reset` returns to the file's `DEFAULTS`.
+
+`--shot` saves the whole window for a given `--scenario` / `--time` (1500x920 by default, `--size WxH`); `--list` prints the
+scenario table with the model's verdicts; `--selftest` drives every control and checks the QML has no warnings.
+`devtools/glass_quick_dew.py` still renders clips and stills of the same shaders and model for a report.
+
 ## Debugging
 
 - `LEVITY_DEW_LOG=1` (the same idea as `LEVITY_PRECIPITATION_LOG=1`): on each update at least once a minute, logs at
@@ -129,8 +168,8 @@ first, and beads catch a glint.
   The replay line reports how many rows were replayed and what they left on the glass:
   `dew replay: 144 rows over 24 h -> water=0.71 ice=0.22 frozenFromDew=False stage=frost`.
 
-- **Real shaders**: `src/LevityDash/devtools/glass_quick_dew.py` runs the Qt Quick board's own `frost.qml` and shaders on
-  the same model for stills and clips:
+- **Real shaders, stills and clips**: `src/LevityDash/devtools/glass_quick_dew.py` runs the Qt Quick board's own `frost.qml`
+  and shaders on the same model for stills and clips (the playground above is the interactive version):
 
   ```sh
   python src/LevityDash/devtools/glass_quick_dew.py --scenario dew --out dew.png --time 5
