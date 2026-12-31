@@ -220,12 +220,12 @@ Made for a barometer. The metal mirrors a bright ceiling, a dark horizon and a f
 
 | Setting | Default | Range | |
 |---|---|---|---|
-| `build` | `logs` | `logs`, `sticks`, `bark`, `lumber` | One hefty branch for each stroke, many thin sticks laid along it, the letter broken out of thick bark, or the letter cut from planed boards |
+| `build` | `logs` | `logs`, `sticks`, `bark`, `lumber` | One hefty gnarled branch for each stroke, with forks, stumps and sawn or broken ends, many thin sticks laid along it, the letter broken out of thick bark, or the letter cut from planed boards |
 | `kind` | `oak` | `oak`, `walnut`, `pine`, `birch`, `cherry`, `drift` | The tree. It sets the bark, the colour and grain of the wood, and the leaves. `drift` is grey driftwood without bark |
 | `twigs` | -1 | -1 to 1 | How many side twigs grow out of it, on any build. -1 is a few on logs and sticks, and none on bark, lumber or small text |
 | `leaves` | 0.0 | 0 to 1 | How many leaves the twigs have: lobed on oak, needles on pine. Leaves bring twigs with them |
 | `thick` | 1.0 | 0.5 to 1.2 | How thick logs and sticks are, a share of the stroke |
-| `bend` | 0.4 | 0 to 1 | How crooked logs and sticks are |
+| `bend` | 0.4 | 0 to 1 | How crooked logs and sticks are. At 0 a log follows the letter |
 | `bark` | 0.7 | 0 to 1.5 | How deep the bark is, or how strongly the grain of lumber stands up |
 | `knots` | 0.5 | 0 to 1 | How many knots there are |
 | `tint` | 0.0 | 0 to 1 | How much the label's colour shows through the wood |
