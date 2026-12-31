@@ -7,8 +7,8 @@
    stumps of side branches, ridges that wind round it, and ends that are sawn or broken. Where one leaves another they melt together (`_Pile.grown`).
    The bark is a relief on it in its own (s, c) coordinates (`s` along, `c` round it), deep enough to shade itself, and each kind of tree has its own:
    `_oak`, `_pine`, `_birch`, `_cherry`, `_drift`.
-4. `sticks` lays many thin straight pieces along each stroke. `bark` cuts the letter out of a thick piece of bark, `lumber` out of glued boards, with
-   the grain, knots and end grain of planed wood.
+4. `sticks` bends one thin stick along each stroke, as a neon tube is (`_stick`), `bundle` lays many crooked ones along it, across each other (`_sticks`). `lumber` nails it together from planks (`_planks`). `bark` lays torn, curled
+   pieces of bark along the strokes (`_peel`). `cut` saws the letter out of glued boards. Planks and boards have the grain, knots and end grain of a real tree (`_Boards`).
 5. All of it is one relief with one light: shadows of one piece on another, and the dark between and under them.
 
 It is worked out at two or more times the size asked for and averaged down.
@@ -26,11 +26,11 @@ from . import over, smoothstep
 REACH = (0.3, 0.3, 0.3, 0.3)
 
 SETTINGS = {
-	'build':  ('logs', None, None, "'logs': one hefty branch for each stroke; 'sticks': many thin sticks; 'bark': cut from thick bark; 'lumber': cut from planed boards"),
+	'build':  ('logs', None, None, "'logs': one hefty branch for each stroke; 'sticks': one thin stick for each stroke; 'bundle': many of them; 'bark': pieces of bark, torn and curled; 'lumber': nailed together from planks; 'cut': one piece sawn out of glued boards"),
 	'kind':   ('oak', None, None, "the tree: 'oak', 'walnut', 'pine', 'birch', 'cherry' or 'drift' (grey driftwood)"),
-	'twigs':  (-1.0, -1.0, 1.0, 'how many side twigs grow out of it; -1 is some on logs and sticks, none on bark and lumber'),
+	'twigs':  (-1.0, -1.0, 1.0, 'how many side twigs grow out of it; -1 is some on logs, none on the others (sticks have their own)'),
 	'leaves': (0.0, 0.0, 1.0, "how many leaves the twigs have, in the tree's own shape"),
-	'thick':  (1.0, 0.5, 1.2, 'how thick logs and sticks are'),
+	'thick':  (1.0, 0.5, 1.2, 'how thick logs, sticks and planks are'),
 	'bend':   (0.4, 0.0, 1.0, 'how crooked it grew; 0 follows the letters'),
 	'bark':   (0.7, 0.0, 1.5, 'how deep the bark is, or how strong the grain of lumber'),
 	'knots':  (0.5, 0.0, 1.0, 'how many knots there are'),
@@ -38,7 +38,7 @@ SETTINGS = {
 }
 
 #: The values of the settings that are words.
-CHOICES = {'build': ('logs', 'sticks', 'bark', 'lumber'), 'kind': ('oak', 'walnut', 'pine', 'birch', 'cherry', 'drift')}
+CHOICES = {'build': ('logs', 'sticks', 'bundle', 'bark', 'lumber', 'cut'), 'kind': ('oak', 'walnut', 'pine', 'birch', 'cherry', 'drift')}
 
 #: The way the pieces' near side leans on the screen: we look from the left and from below.
 VIEW = np.array((-0.55, 0.835), np.float32)
@@ -278,11 +278,11 @@ def _steps(x, soft: float = 0.12):
 	return low + smoothstep(0.5 - soft, 0.5 + soft, x - low)
 
 
-def _oak(rng, s, c, R: float, fine: float, dark: bool = False):
+def _oak(rng, s, c, R: float, fine: float, dark: bool = False, long: float = 0.0):
 	"""Long ridges that run up the stem, part and join again between deep furrows, cracked across here and there. Height 0..1, colour (linear), shine."""
 	across = max((0.30 if dark else 0.36) * R, 4.0 * fine)
 	jag = 0.050 * across * _noise_at(rng, s, c, 0.35 * across, 0.30 * across, 2)
-	edge, own = _plates(rng, s + 2 * jag, c + jag, across * (5.0 if dark else 6.5), across)
+	edge, own = _plates(rng, s + 2 * jag, c + jag, across * (long or (5.0 if dark else 6.5)), across)
 	wide = 0.045 + 0.035 * _noise_at(rng, s, c, 2.4 * R, 0.9 * R)
 	plate = smoothstep(0.0, 1.0, (edge - np.clip(wide, 0.01, 0.11)) / 0.24)
 	broken, part = _plates(rng, s + jag, c, across * 1.6, across * 1.1)
@@ -368,15 +368,23 @@ def _bark(kind: str, rng, s, c, R: float, fine: float):
 
 
 def _twig(kind: str, rng, s, c, R: float, fine: float):
-	"""The bark of something too thin to have furrows: smooth, a little ringed, with specks."""
+	"""The bark of a stick: smooth and a little wrinkled, split lengthwise, with specks, and off in places so that the pale wood shows."""
 	if kind == 'drift':
 		return _drift(rng, s, c, R, fine)
-	ring = smoothstep(1.0, 1.5, _noise_at(rng, s, c, max(0.35 * R, fine), 9 * R))
-	fibre = _noise_at(rng, s, c, 5 * R, max(0.24 * R, fine), 2)
-	speck = smoothstep(1.35, 1.7, _noise_at(rng, s, c, max(0.24 * R, fine), max(0.34 * R, fine)))
-	low, high = {'birch': ('#66503f', '#a08a72'), 'cherry': ('#46302a', '#7f5a4c'), 'drift': ('#6e675e', '#a49c90'), 'walnut': ('#463830', '#83705f'), 'pine': ('#6a4a36', '#a57a58')}.get(kind, ('#5a4332', '#98795a'))
-	colour = _mix(_linear(low), _linear(high), 0.45 + 0.32 * fibre + 0.25 * _noise_at(rng, s, c, 3 * R, 2 * R))
-	return 0.55 + 0.35 * ring + 0.14 * fibre, _mix(colour, _linear('#c9b294'), 0.45 * speck), np.full(s.shape, 0.10, np.float32)
+	fibre = _noise_at(rng, s, c, 5 * R, max(0.20 * R, fine), 2)
+	wrinkle = _noise_at(rng, s, c, max(0.22 * R, fine), 1.6 * R, 2)
+	speck = smoothstep(1.35, 1.7, _noise_at(rng, s, c, max(0.18 * R, fine), max(0.26 * R, fine)))
+	split = smoothstep(1.0, 1.5, _noise_at(rng, s, c, 3.5 * R, max(0.17 * R, 1.2 * fine), 2) + 0.3 * _noise_at(rng, s, c, 5 * R, 2 * R))
+	bare = _noise_at(rng, s, c, 4.5 * R, 1.0 * R, 3)
+	lip = np.exp(-((bare - 1.12) / 0.10) ** 2)
+	bare = smoothstep(1.15, 1.25, bare)
+	low, high = {'walnut': ('#40332b', '#786655'), 'pine': ('#6a4630', '#a87450')}.get(kind, ('#54402f', '#97795a'))
+	colour = _mix(_linear(low), _linear(high), 0.45 + 0.20 * fibre + 0.03 * wrinkle + 0.32 * _noise_at(rng, s, c, 3 * R, 1.5 * R, 2))
+	colour = _mix(colour, _linear('#c2ac8e'), 0.40 * speck)
+	colour = _mix(colour, _linear('#231811'), 0.75 * split)
+	pale, dark, _ = (_linear(x) for x in TREES[kind][3])
+	colour = _mix(colour, _mix(pale, dark, 0.45 + 0.35 * fibre) * 0.85, bare)
+	return 0.55 + 0.16 * fibre + 0.04 * wrinkle + 0.16 * speck - 0.7 * split + 0.35 * lip - 0.40 * bare, colour, 0.09 * (1 - split)
 
 
 def _sawn(rng, q, way, R: float, fine: float, kind: str):
@@ -415,6 +423,29 @@ def _shaded(relief, there, toward, near: float):
 			higher = nd.shift(relief, (-way[1] * d, -way[0] * d), order=1, mode='nearest') - relief - climb * d
 			lit = np.minimum(lit, 1 - smoothstep(0.0, 0.45 + 0.12 * d, higher))
 	return open_, lit
+
+
+def _occlusion(z, S: float):
+	"""How much of the sky each place of the relief `z` sees, 0..1: in twelve directions, how high what stands around it reaches. Near things count most."""
+	h, w = z.shape
+	seen = np.zeros_like(z)
+	turns = [(np.cos(a), np.sin(a)) for a in np.arange(12) * np.pi / 6 + 0.13]
+	steps = [d for d in S * np.array((0.07, 0.16, 0.32, 0.58, 0.95, 1.50)) if d >= 0.9] or [1.0]
+	for cx, cy in turns:
+		high = np.zeros_like(z)
+		done = set()
+		for d in steps:
+			dx, dy = int(round(cx * d)), int(round(cy * d))
+			if (dx, dy) in done or (dx, dy) == (0, 0) or abs(dx) >= w or abs(dy) >= h:
+				continue
+			done.add((dx, dy))
+			here = slice(max(-dy, 0), h - max(dy, 0)), slice(max(-dx, 0), w - max(dx, 0))
+			away = slice(max(dy, 0), h - max(-dy, 0)), slice(max(dx, 0), w - max(-dx, 0))
+			far = float(np.hypot(dx, dy))
+			slope = (z[away] - z[here]) * ((1 - 0.45 * d / (1.5 * S)) / far)
+			np.maximum(high[here], slope, out=high[here])
+		seen += 1 / (1 + high * high)                       # 1 - sin^2 of the horizon: the light of an even sky on a level place
+	return seen / len(turns)
 
 
 class _Pile:
@@ -598,6 +629,20 @@ class _Pile:
 			z[to], colour[to], normal[to], shine[to], open_[to], lit[to] = plane[seen], wood[seen], n, 0.03, dark[seen], 1.0
 		self.put(0, 0, w, pick, z, normal, colour, shine, open_, lit, cover.ravel()[pick])
 
+	def lay(self, limbs, kind: str, relief: float, lift: float):
+		"""One grown piece, worked out in its own box and laid `lift` high on the pile."""
+		reach = 2 * max(float(limb['r'].max()) for limb in limbs) + 3
+		line = np.concatenate([limb['P'] for limb in limbs])
+		x0, y0 = (max(int(line[:, i].min() - reach), 0) for i in (0, 1))
+		x1, y1 = (min(int(line[:, i].max() + reach) + 1, self.shape[1 - i]) for i in (0, 1))
+		if x1 - x0 < 3 or y1 - y0 < 3:
+			return
+		own = _Pile((y1 - y0, x1 - x0), self.fine, self.toward)
+		own.grown([{**limb, 'P': limb['P'] - np.array((x0, y0), np.float32)} for limb in limbs], kind, relief)
+		pick = np.flatnonzero(own.alpha > 0.02)
+		flat = lambda a: a.reshape(-1, *a.shape[2:])[pick]
+		self.put(x0, y0, x1 - x0, pick, flat(own.z) + lift, *(flat(a) for a in (own.normal, own.colour, own.shine, own.open, own.lit, own.alpha)))
+
 	def _limb(self, limb, kind: str, relief: float):
 		"""One limb of `grown`: the samples it has a say in, its field there, how high its bark stands, its colour and shine, and its sawn end."""
 		P, radii = np.asarray(limb['P'], np.float32), np.asarray(limb['r'], np.float32)
@@ -630,9 +675,10 @@ class _Pile:
 		wind = c + 0.32 * at
 		muscle = 0.085 * _noise_at(rng, at, wind, 5.5 * R, 0.85 * R) + 0.060 * _noise_at(rng, at, c, 2.2 * R, 1.3 * R) + 0.028 * _noise_at(rng, at, c, 0.8 * R, 0.7 * R)
 		muscle *= {'birch': 1.35, 'cherry': 1.45, 'drift': 1.5}.get(kind, 1.0)
+		muscle *= limb.get('lumps', 1.0)
 		tone = 1 + 0.13 * _noise_at(rng, at, c, 3.2 * R, 1.4 * R)
 		height, colour, shine = (limb.get('skin') or _bark)(kind, rng, at, c, R, fine)
-		colour = colour * np.clip(tone, 0.6, 1.4)[:, None]
+		colour = colour * (limb.get('tone', 1.0) * np.clip(tone, 0.6, 1.4))[:, None]
 		for sk, ck, wide, stub, seed in limb.get('knots', ()):
 			ks, kc = (s_ - sk) / (1.2 * wide), (c - ck) / wide
 			q = np.sqrt(ks * ks + kc * kc)
@@ -779,7 +825,7 @@ class _Pile:
 			np.full(len(a), 0.12), np.ones(len(a)), np.ones(len(a)), cover)
 
 
-def _cut_out(pile, distance, depth: float, front, wall):
+def _cut_out(pile, distance, depth: float, front, wall, rounded: float = 0.09):
 	"""A letter cut out of something `depth` samples thick, its front at height 0. `distance` is to the outline (inside < 0). `front(pick)` gives the relief
 	(samples), colour and shine of the front at flat indices, `wall(pick, back, side)` the same for the cut sides, `back` 0..1 of the way back."""
 	h, w = pile.shape
@@ -791,7 +837,7 @@ def _cut_out(pile, distance, depth: float, front, wall):
 	sheet.ravel()[pick] = relief
 	py, px_ = np.gradient(nd.gaussian_filter(sheet, 0.6))
 	open_, lit = _shaded(sheet, inside, pile.toward, max(1.2, 0.035 * depth))
-	turn = 0.9 * smoothstep(-0.09 * depth, 0.0, distance).ravel()[pick]             # a small rounded edge
+	turn = 0.9 * smoothstep(-rounded * depth, 0.0, distance).ravel()[pick]             # a small rounded edge
 	nx, ny = gx.ravel()[pick] * turn - np.clip(px_.ravel()[pick], -2, 2), gy.ravel()[pick] * turn - np.clip(py.ravel()[pick], -2, 2)
 	normal = np.stack((nx, ny, np.ones_like(nx)), -1)
 	normal /= np.linalg.norm(normal, axis=-1, keepdims=True)
@@ -892,7 +938,9 @@ def _strokes(canvas, inside, S: float, k: float):
 		pts = (pix[:, ::-1] + 0.5) * factor
 		length = float(np.hypot(*np.diff(pts, axis=0).T).sum()) if len(pts) > 1 else 0.0
 		if not br['closed'] and br['junctions'][0] != br['junctions'][1] and length < 1.05 * S:
-			continue   # a spur into a corner, not a stroke
+			tip = pts[-1] if br['junctions'][0] else pts[0]
+			if length < 0.45 * S or _sample(inside, float(tip[0]), float(tip[1])) < 0.7 * S:
+				continue   # a spur into a corner narrows to nothing; the short arm and foot of a 4 do not
 		if not br['closed'] and not any(br['junctions']) and length < 0.9 * S:
 			dots.append(pts.mean(0))
 			continue
@@ -981,7 +1029,7 @@ class _Boards:
 
 	def _board(self, board, x, y, deep, light):
 		rng, unit, fine = np.random.default_rng(board['seed']), self.wide / 0.46, self.fine
-		early, late, heart = (0.60 * _linear(c) for c in TREES[self.kind][3])       # a flat front takes all the sun
+		early, late, heart = (0.52 * _linear(c) for c in TREES[self.kind][3])       # a flat front takes all the sun
 		# the tree's own crookedness: everything is looked up at the place it had before it bent
 		bow = 0.040 * unit * _noise_at(rng, y, x, 0.85 * unit, 0.9 * unit) + 0.006 * unit * _noise_at(rng, y, x, 0.26 * unit, 0.20 * unit)
 		hx, hd = board['heart']
@@ -1049,31 +1097,227 @@ def _lumber(canvas, pile, distance, px: float, S: float, kind: str, bark: float,
 	"""The letter sawn out of glued boards and planed, with a small rounded edge."""
 	h, w = pile.shape
 	depth = 0.20 * px
+	rng = canvas.rng(62)
 	wood = _Boards(canvas.rng(60), w, h, px, pile.fine, kind, knots)
 
 	def front(pick):
 		colour, grain, seam = wood.at(pick % w, pick // w, 0.0, light=float(pile.toward[1]))
-		gap = np.exp(-(seam / max(0.0022 * px, 0.7 * pile.fine)) ** 2)
-		deep = 0.010 * px * bark * (1.6 if kind == 'drift' else 0.55)
-		return deep * (grain - 0.6) - 0.003 * px * gap, colour * (1 - 0.40 * gap)[:, None], np.full(len(pick), 0.02 if kind == 'drift' else 0.16, np.float32)
+		x, y = (pick % w).astype(np.float32), (pick // w).astype(np.float32)
+		gap = np.exp(-(seam / max(0.0026 * px, 0.7 * pile.fine)) ** 2)
+		eased = np.exp(-seam / (0.011 * px))                                          # the boards' edges are taken off a little
+		deep = 0.010 * px * bark * (1.8 if kind == 'drift' else 0.85)
+		planed = 0.0016 * px * _noise_at(rng, y, x, 0.10 * px, 0.16 * px) + 0.0045 * px * _noise_at(rng, y, x, 0.45 * px, 0.22 * px)      # no plane leaves it dead flat
+		dent = smoothstep(1.75, 2.3, _noise_at(rng, y, x, 0.045 * px, 0.035 * px))
+		worn = 1 + 0.07 * _noise_at(rng, y, x, 0.5 * px, 0.3 * px, 2)
+		return (deep * (grain - 0.6) + planed - 0.006 * px * gap - 0.005 * px * eased - 0.006 * px * dent, colour * ((1 - 0.55 * gap) * (1 - 0.12 * dent) * worn)[:, None],
+			np.full(len(pick), 0.02 if kind == 'drift' else 0.09, np.float32))
 
 	def wall(pick, back, where):
 		colour, grain, _ = wood.at(where[1], where[0], back * depth)
 		return grain, colour * 1.45, np.full(len(pick), 0.03, np.float32)
 
-	_cut_out(pile, distance, depth, front, wall)
+	_cut_out(pile, distance, depth, front, wall, 0.17)
+
+
+def _straights(line, loop: bool, slack: float):
+	"""The stations that cut a line into pieces, each within `slack` of straight."""
+	def split(a, b):
+		if b - a < 3:
+			return []
+		way = line[b] - line[a]
+		way = way / (np.hypot(*way) + 1e-6)
+		off = np.abs((line[a:b + 1] - line[a]) @ np.array((-way[1], way[0])))
+		i = a + int(off.argmax())
+		return [] if off.max() < slack else [*split(a, i), i, *split(i, b)]
+	last = len(line) - 1
+	if not loop:
+		return [0, *split(0, last), last]
+	half = int(np.hypot(*(line - line[0]).T).argmax())
+	return [0, *split(0, half), half, *split(half, last), last]
+
+
+def _planks(canvas, pile, strokes, dots, inside, px: float, S: float, kind: str, bark: float, knots: float, thick: float, peeled: bool = False):
+	"""The letters knocked together from planks: one for each straight stroke, a few short ones round a bend, lapped over each other and nailed."""
+	rng = canvas.rng(70)
+	boards = []        # (from, to, half its width)
+	for stroke in strokes:
+		line = stroke['pts']
+		wide = nd.map_coordinates(inside, line[:, ::-1].T - 0.5, order=1, mode='nearest')
+		R = float(np.clip(np.median(wide), 0.6 * S, 1.3 * S)) * 0.94 * thick
+		if stroke['loop']:
+			line = np.roll(line, -int(line[:, 1].argmin()), 0)
+			line = np.vstack((line, line[:1]))
+		at = _straights(line, stroke['loop'], 0.40 * R)
+		if not stroke['loop']:      # no stub of a plank at an end
+			while len(at) > 2 and at[1] - at[0] < 2.2 * R:
+				del at[1]
+			while len(at) > 2 and at[-1] - at[-2] < 2.2 * R:
+				del at[-2]
+		ways = [(line[b] - line[a]) / (np.hypot(*(line[b] - line[a])) + 1e-6) for a, b in zip(at, at[1:])]
+		over_ = lambda i, j: 0.16 * R + R * np.tan(0.5 * min(np.arccos(np.clip(ways[i] @ ways[j], -1, 1)), 1.7))       # so far on that the outer corner closes
+		for i, (a, b) in enumerate(zip(at, at[1:])):
+			before = over_(i - 1, i) if i or stroke['loop'] else (0.0 if stroke['free'][0] else 0.5 * R)
+			after = over_(i, (i + 1) % len(ways)) if i < len(ways) - 1 or stroke['loop'] else (0.0 if stroke['free'][1] else 0.5 * R)
+			A, B = line[a] - ways[i] * before, line[b] + ways[i] * after
+			many = max(int(round(np.hypot(*(B - A)) / (4.2 * R))), 1) if peeled else 1            # no piece of bark comes off that long
+			cuts = np.clip((np.arange(many + 1) + rng.uniform(-0.2, 0.2, many + 1) * (np.arange(many + 1) % many > 0)) / many, 0, 1) if many > 1 else (0, 1)
+			for u, v in zip(cuts, cuts[1:]):
+				boards.append((A + (B - A) * u - ways[i] * (0.35 * R if u > 0 else 0), A + (B - A) * v + ways[i] * (0.35 * R if v < 1 else 0), R))
+	for x, y in dots:
+		R = float(np.clip(_sample(inside, float(x), float(y)), 0.6 * S, 2 * S)) * 0.94 * thick
+		boards.append((np.array((x - R, y)), np.array((x + R, y)), R))
+	order = rng.permutation(len(boards))
+	laid = []
+	for number in order:
+		A, B, R = boards[number]
+		spots = A + (B - A) * np.linspace(0, 1, 24)[:, None]
+		taken = {level for other, level, wide in laid if cKDTree(other).query(spots)[0].min() < 0.8 * (R + wide)}
+		level = next(i for i in range(len(boards) + 1) if i not in taken)
+		laid.append((spots, level, R))
+		(_peel if peeled else _plank)(pile, A, B, R * rng.uniform(0.93, 1.05), level, np.random.default_rng((canvas.seed, 71, int(number))), px, kind, bark, knots)
+
+
+def _plank(pile, A, B, R: float, level: int, rng, px: float, kind: str, bark: float, knots: float):
+	"""One rough-sawn plank from A to B, `R` to each side of the line between."""
+	fine, thick = pile.fine, 0.46 * R
+	lean = np.radians(rng.normal(0, 1.1))
+	middle, half = 0.5 * (A + B), 0.5 * float(np.hypot(*(B - A)))
+	t = (B - A) / (2 * half + 1e-6)
+	t = np.array((t[0] * np.cos(lean) - t[1] * np.sin(lean), t[1] * np.cos(lean) + t[0] * np.sin(lean)), np.float32)
+	if t[1] < 0 or (t[1] == 0 and t[0] < 0):
+		t = -t
+	side = np.array((-t[1], t[0]), np.float32)
+	half += rng.uniform(-0.03, 0.07) * R
+	reach = np.abs(t) * half + np.abs(side) * R + thick + 4
+	x0, y0 = (max(int(middle[i] - reach[i]), 0) for i in (0, 1))
+	x1, y1 = (min(int(middle[i] + reach[i]) + 2, pile.shape[1 - i]) for i in (0, 1))
+	if x1 - x0 < 3 or y1 - y0 < 3:
+		return
+	yy, xx = np.mgrid[y0:y1, x0:x1].astype(np.float32) + 0.5
+	h, w = yy.shape
+	along = (xx - middle[0]) * t[0] + (yy - middle[1]) * t[1]
+	across = (xx - middle[0]) * side[0] + (yy - middle[1]) * side[1]
+	wear = lambda size, much: much * R * _noise_at(rng, along.ravel(), np.sign(across).ravel() * 9 * R, size * R, 3 * R, 2).reshape(h, w)
+	ends = 0.022 * R * _noise_at(rng, across.ravel(), np.sign(along).ravel() * 9 * R, 0.13 * R, 3 * R, 2).reshape(h, w)
+	skew = across * np.tan(np.where(along > 0, rng.normal(0, 0.05), rng.normal(0, 0.05)))          # nobody saws quite square
+	du, dv = np.abs(along + skew) - half + ends, np.abs(across) - R + wear(0.9, 0.018) + wear(0.16, 0.007)
+	corner = 0.07 * R
+	distance = np.hypot(np.maximum(du + corner, 0), np.maximum(dv + corner, 0)) + np.minimum(np.maximum(du, dv) + corner, 0) - corner
+	own = _Pile((h, w), fine, pile.toward)
+	wood = _Boards(rng, 1.0, 2 * half + R, px, fine, kind, 0.8 * knots)
+	tree = wood.boards[0]
+	tree['shade'] = rng.normal(0, 0.16)
+	nails = [(e * (half - rng.uniform(0.34, 0.46) * R), v * R * rng.uniform(0.42, 0.56)) for e in (-1, 1) for v in (-1, 1)]
+	size = max(0.085 * R, 1.3 * fine)
+	light = float(pile.toward @ np.array((*side, 0.0), np.float32))
+	splits = [(e, rng.uniform(-0.7, 0.7) * R, rng.uniform(0.5, 1.7) * R) for e in (-1, 1) for _ in range(int(rng.integers(0, 3)))]
+
+	def front(pick):
+		u, v = along.ravel()[pick], across.ravel()[pick]
+		colour, grain = wood._board(tree, v, u + half, np.zeros_like(u), light)
+		cup = 0.045 * R * (v / R) ** 2 + 0.030 * R * _noise_at(rng, u, v, 2.6 * R, 1.6 * R)               # it has warped a little as it dried
+		saw = 0.0022 * R * np.sin((u + 0.10 * R * (v / R) ** 2) * 2 * np.pi / max(0.085 * R, 3 * fine)) * smoothstep(-0.5, 0.8, _noise_at(rng, u, v, 1.6 * R, 1.2 * R))
+		relief = 0.055 * R * bark * (1.6 if kind == 'drift' else 1.0) * (grain - 0.6) + cup + saw
+		dirt = smoothstep(-0.20 * R, 0.0, distance.ravel()[pick]) * (0.5 + 0.5 * np.clip(_noise_at(rng, u, v, 0.8 * R, 0.4 * R, 2), -1, 1))
+		colour = colour * (1 - 0.30 * dirt)[:, None]
+		for e, at, long in splits:
+			from_end = half - e * u
+			gap = np.abs(v - at - 0.05 * R * _noise_at(rng, u, np.zeros_like(u), 0.5 * R, 1.0)) / max(0.020 * R, 0.8 * fine)
+			gap = np.exp(-gap ** 2) * smoothstep(long, 0.35 * long, from_end)
+			relief, colour = relief - 0.12 * R * gap, colour * (1 - 0.75 * gap)[:, None]
+		for nu, nv in nails:
+			q = np.hypot(u - nu, v - nv) / size
+			rust = np.exp(-(((u - nu) / 3.4) ** 2 + (v - nv) ** 2) / (1.25 * size) ** 2)
+			colour = _mix(colour, colour * np.array((0.42, 0.30, 0.24), np.float32), 0.75 * rust)
+			head = smoothstep(1.08, 0.92, q)
+			relief = relief - 0.35 * size * np.exp(-((q - 1.15) / 0.28) ** 2) + head * 0.30 * size * np.sqrt(np.clip(1.15 - q * q, 0, 1))
+			colour = _mix(colour, _linear('#5d5b5a') * (1 + 0.25 * grain - 0.15)[:, None], head)
+		shine = np.full(len(pick), 0.02, np.float32)
+		for nu, nv in nails:
+			shine[np.hypot(u - nu, v - nv) < size] = 0.5
+		return relief, colour, shine
+
+	def wall(pick, back, where):
+		x, y = where[1] + x0 + 0.5, where[0] + y0 + 0.5
+		u, v = (x - middle[0]) * t[0] + (y - middle[1]) * t[1], (x - middle[0]) * side[0] + (y - middle[1]) * side[1]
+		colour, grain = wood._board(tree, v, u + half, back * thick, None)
+		rough = _noise_at(rng, u + v, back * thick, 0.05 * R, 0.10 * R)
+		return grain, colour * (1.25 + 0.12 * rough)[:, None], np.full(len(pick), 0.02, np.float32)
+
+	_cut_out(own, distance, thick, front, wall, 0.16)
+	pick = np.flatnonzero(own.alpha > 0.02)
+	flat = lambda a: a.reshape(-1, *a.shape[2:])[pick]
+	pile.put(x0, y0, w, pick, flat(own.z) + (level - 0.6) * thick, *(flat(a) for a in (own.normal, own.colour, own.shine, own.open, own.lit, own.alpha)))
+
+
+def _peel(pile, A, B, R: float, level: int, rng, px: float, kind: str, bark: float, knots: float):
+	"""One piece of bark that has come off a trunk: arched as the trunk was, torn all round, thin, its edges curling up so that the inside shows."""
+	fine, thick, arch = pile.fine, 0.24 * R, 0.85 * R
+	R = R * 1.06
+	lean = np.radians(rng.normal(0, 3.0))
+	middle, half = 0.5 * (A + B), 0.5 * float(np.hypot(*(B - A))) + rng.uniform(0.0, 0.14) * R
+	t = (B - A) / (np.hypot(*(B - A)) + 1e-6)
+	t = np.array((t[0] * np.cos(lean) - t[1] * np.sin(lean), t[1] * np.cos(lean) + t[0] * np.sin(lean)), np.float32)
+	side = np.array((-t[1], t[0]), np.float32)
+	reach = np.abs(t) * half + np.abs(side) * R + 0.3 * R + thick + 4
+	x0, y0 = (max(int(middle[i] - reach[i]), 0) for i in (0, 1))
+	x1, y1 = (min(int(middle[i] + reach[i]) + 2, pile.shape[1 - i]) for i in (0, 1))
+	if x1 - x0 < 3 or y1 - y0 < 3:
+		return
+	yy, xx = np.mgrid[y0:y1, x0:x1].astype(np.float32) + 0.5
+	h, w = yy.shape
+	along = (xx - middle[0]) * t[0] + (yy - middle[1]) * t[1]
+	across = (xx - middle[0]) * side[0] + (yy - middle[1]) * side[1]
+	u_, v_ = along.ravel(), across.ravel()
+	noise = lambda a, b, long, wide, octaves=1: _noise_at(rng, a, b, max(long, fine), max(wide, fine), octaves).reshape(h, w)
+	# it tears along its fibres: long shallow bites out of the sides, deep teeth at the ends
+	flank = R * (0.085 * noise(u_, np.sign(v_) * 9 * R, 1.1 * R, 3 * R, 2) + 0.030 * noise(u_, np.sign(v_) * 9 * R, 0.16 * R, 3 * R, 2))
+	teeth = R * (0.13 * noise(v_, np.sign(u_) * 9 * R, 0.42 * R, 3 * R, 2) + 0.07 * noise(v_, np.sign(u_) * 9 * R, 0.10 * R, 3 * R, 2))
+	du, dv = np.abs(along) - half + teeth, np.abs(across) - R * (1 - 0.10 * smoothstep(0.4 * half, half, np.abs(along))) + flank
+	corner = 0.30 * R
+	distance = np.hypot(np.maximum(du + corner, 0), np.maximum(dv + corner, 0)) + np.minimum(np.maximum(du, dv) + corner, 0) - corner
+	own = _Pile((h, w), fine, pile.toward)
+	outer, inner = [_linear(c) for c in {'birch': ('#c98f5e', '#8a5836'), 'cherry': ('#a4553a', '#5a2c22'), 'drift': ('#a0968a', '#6a6259'), 'pine': ('#b06a42', '#5e3422')}.get(kind, ('#9a6c4a', '#523828'))]
+	curl = [rng.uniform(0.2, 1.0) for _ in range(4)]            # how much each side and each end has curled up
+	tone, twist, deep = rng.uniform(0.82, 1.14), rng.uniform(-0.10, 0.10), 0.34 * TREES[kind][1] * bark / 0.7
+
+	def front(pick):
+		u, v, d = u_[pick], v_[pick], -distance.ravel()[pick]
+		height, colour, shine = _bark(kind, rng, u + 40 * R, 1.1 * v, R, fine)
+		lift = np.where(np.abs(v) / R > np.abs(u) / half, np.where(v > 0, curl[0], curl[1]), np.where(u > 0, curl[2], curl[3]))
+		lift = lift * (0.6 + 0.5 * _noise_at(rng, u, v, 0.9 * R, 0.9 * R))
+		lip = np.exp(-d / (0.10 * R)) * np.clip(lift, 0, 1.2)
+		relief = arch * np.sqrt(np.clip(1 - (0.86 * v / R) ** 2, 0, 1)) + twist * u * v / R + 0.07 * R * _noise_at(rng, u, v, 1.7 * R, 0.8 * R, 2) + deep * R * (height - 0.6) * smoothstep(0.0, 0.12 * R, d) + 0.24 * R * lip
+		torn = smoothstep((0.03 + 0.09 * np.clip(lift, 0, 1)) * R, 0.0, d - 0.020 * R * _noise_at(rng, u, v, 0.25 * R, 0.10 * R, 2))
+		fibre = _noise_at(rng, u, v, 0.7 * R, 0.04 * R, 2)
+		colour = _mix(colour * tone, _mix(inner, outer, 0.55 + 0.30 * fibre), torn)
+		return relief, colour, shine * (1 - torn)
+
+	def wall(pick, back, where):
+		x, y = where[1] + x0 + 0.5, where[0] + y0 + 0.5
+		along_ = (x - middle[0]) * (t[0] + side[0]) + (y - middle[1]) * (t[1] + side[1])
+		layer = _noise_at(rng, back * thick, along_, 0.05 * R, 1.2 * R, 2)
+		return layer, _mix(inner, outer, 0.35 + 0.35 * layer - 0.25 * back), np.zeros(len(pick), np.float32)
+
+	_cut_out(own, distance, thick, front, wall, 0.05)
+	pick = np.flatnonzero(own.alpha > 0.02)
+	flat = lambda a: a.reshape(-1, *a.shape[2:])[pick]
+	pile.put(x0, y0, w, pick, flat(own.z) + (level - 0.9) * 0.42 * R, *(flat(a) for a in (own.normal, own.colour, own.shine, own.open, own.lit, own.alpha)))
 
 
 def _slab(canvas, pile, distance, px: float, S: float, kind: str, bark: float):
 	"""The letter broken out of the bark of a thick old trunk."""
 	h, w = pile.shape
-	depth, scale = 0.17 * px, (0.075 if kind == 'drift' else 0.135) * px
+	depth, scale = 0.19 * px, {'drift': 0.085, 'oak': 0.215, 'walnut': 0.20, 'pine': 0.150}.get(kind, 0.15) * px
 	rng = canvas.rng(61)
 	yy, xx = np.mgrid[0:h, 0:w].astype(np.float32)
 	sheet = np.zeros(pile.shape, np.float32)
 	near = np.flatnonzero(distance < 0.6 * S)
-	height, colour, shine = _bark(kind, rng, yy.ravel()[near], xx.ravel()[near], scale, pile.fine)
-	bulge = 0.10 * _noise_at(rng, yy.ravel()[near], xx.ravel()[near], 3.0 * scale, 1.6 * scale, 2)
+	up, over_ = yy.ravel()[near], xx.ravel()[near]
+	flow = over_ + 0.34 * scale * _noise_at(rng, up, over_, 3.2 * scale, 2.4 * scale) + 0.16 * up       # the furrows lean and wander
+	height, colour, shine = _oak(rng, up, flow, scale, pile.fine, kind == 'walnut', 3.6) if kind in ('oak', 'walnut') else _bark(kind, rng, up, flow, scale, pile.fine)
+	bulge = 0.10 * _noise_at(rng, up, flow, 2.6 * scale, 0.9 * scale, 2)
+	colour = colour * np.clip(1 + 0.16 * _noise_at(rng, up, flow, 2.0 * scale, 1.1 * scale, 2), 0.6, 1.4)[:, None]
 	deep = TREES[kind][1] * bark / 0.7
 	sheet.ravel()[near] = height
 	# it breaks along its furrows and between its flakes, so the outline is not smooth
@@ -1084,7 +1328,7 @@ def _slab(canvas, pile, distance, px: float, S: float, kind: str, bark: float):
 
 	def front(pick):
 		at = table[pick]
-		return 0.30 * scale * deep * (height[at] - 0.6) + scale * bulge[at], colour[at], shine[at]
+		return 0.42 * scale * deep * (height[at] - 0.6) + scale * bulge[at], colour[at], shine[at]
 
 	def wall(pick, back, where):
 		layer = _noise_at(rng, back * depth + 0.03 * px * _noise_at(rng, where[0], where[1], 0.10 * px, 0.10 * px), where[1] + where[0], max(0.012 * px, pile.fine), 0.22 * px, 2)
@@ -1240,14 +1484,68 @@ def _graft(limbs):
 		limb['ends'][e] = 'round'
 
 
+def _meet(strokes, S: float):
+	"""Run each stroke that ends at another one on across it: a log is thick enough to reach, a stick is not."""
+	met = []
+	for stroke in strokes:
+		pts = np.asarray(stroke['pts'], np.float32)
+		others = [other['pts'] for other in strokes if other is not stroke]
+		for e in (0, 1):
+			if stroke['loop'] or stroke['free'][e] or not others:
+				continue
+			tip = pts[-e]
+			near = np.vstack(others)
+			near = near[np.hypot(*(near - tip).T).argmin()]
+			gap = float(np.hypot(*(near - tip)))
+			if not 1.5 < gap < 2 * S:
+				continue
+			way = (near - tip) / gap
+			more = tip + way * np.arange(1, int(gap + 0.35 * S) + 1)[:, None]
+			pts = np.vstack((pts, more) if e else (more[::-1], pts))
+		met.append({**stroke, 'pts': pts.astype(np.float32)})
+	return met
+
+
+def _stick(canvas, pile, stroke, number: int, wide, inside, S: float, kind: str, bend: float, bark: float, tiny: float):
+	"""One thin stick bent along a stroke, over the sticks that lie there already, with a few side twigs."""
+	R0 = float(np.median(wide))
+	thin = max(0.30 + 0.22 * tiny, 1.6 * pile.fine / R0)
+	skin = _bark if kind in ('birch', 'cherry') else _twig
+	limbs, P, r, R = _limbs(canvas, stroke, number, wide * thin, inside, 0.85 * S, kind, 0.7 * bend, 0.0, 0.0, None)
+	rng = canvas.rng(400 + number)
+	for limb in limbs:
+		limb.update(skin=skin, lumps=0.8, ends=['broken' if end == 'round' else end for end in limb['ends']])
+	count = int(rng.poisson(len(P) / (4.2 * S))) if tiny < 0.5 else 0
+	for number_ in range(count):
+		at = int((number_ + rng.uniform(0.2, 0.8)) / count * (len(P) - 1))
+		if min(at, len(P) - 1 - at) < 3 * R:
+			continue
+		t, hand = _tangent(P, at, max(int(2 * R), 1), 1), rng.choice((-1, 1))
+		for hand in (hand, -hand):
+			lean = np.radians(rng.uniform(28, 48))
+			way = t * np.cos(lean) + hand * np.array((-t[1], t[0])) * np.sin(lean)
+			long = R * rng.choice((2.4, 4.5, 7.5), p=(0.35, 0.40, 0.25)) * rng.uniform(0.85, 1.15)
+			tip = P[at] + way * long
+			if np.hypot(*(P - tip).T).min() < 0.62 * long * np.sin(lean) or _sample(inside, *(P[at] + way * (long + 0.8 * S))) > 0.4 * S:
+				continue       # it would grow into another part of the letter
+			many, slim = max(int(long), 6), R * rng.uniform(0.40, 0.58)
+			line = P[at] + way * long * np.linspace(0, 1, many)[:, None]
+			line = _crook(line.astype(np.float32), rng, 0.12, 4 * R).astype(np.float32)
+			limbs.append({'P': line, 'r': np.linspace(1.2, 0.62, many) * slim, 'size': slim, 'start': 0.0, 'skin': skin, 'lumps': 0.7, 'seed': (canvas.seed, number, 9, at),
+				'ends': ['round', 'broken' if rng.random() < 0.6 else 'sawn'], 'from': number})
+			break
+	pile.lay(limbs, kind, 0.20 * bark / 0.7, 1.5 * R * number)
+	return P, r, np.full(len(P), 1.5 * R * number, np.float32), R
+
+
 def _sticks(canvas, pile, stroke, number, wide, laid, S, kind, bend, thick, tiny):
 	"""Thin straight sticks laid along a stroke, over each other, as many as cover it."""
 	rng = canvas.rng(100 + number)
 	line, loop = stroke['pts'], stroke['loop']
 	R0 = float(np.median(wide)) / thick
-	r = max((0.200 + 0.09 * tiny) * R0 * thick, 1.3 * pile.fine)
+	r = max((0.135 + 0.12 * tiny) * R0 * thick, 1.3 * pile.fine)
 	total = len(line)
-	rows = max(int(round(1.55 * R0 / r)), 3)
+	rows = min(max(int(round(1.40 * R0 / r)), 3), 7)
 	pieces = []
 	for row in range(rows):
 		off = (row / (rows - 1) * 2 - 1) * (R0 - 0.85 * r)
@@ -1284,17 +1582,29 @@ def _sticks(canvas, pile, stroke, number, wide, laid, S, kind, bend, thick, tiny
 		for e, end in ((0, a == 0 and not loop), (1, b >= total - 1 and not loop)):
 			out[e] = rng.uniform(-0.15, 0.45) * r * 2.0 + (0.18 * S * rng.random() if not end else 0.0)
 		A, B = A + side * (off + 0.55 * sag) - t * out[0], B + side * (off + 0.55 * sag) + t * out[1]
-		slip = 0.5 * r * (0.5 + bend)
-		A, B = A + side * rng.uniform(-slip, slip), B + side * rng.uniform(-slip, slip)
+		cross = float(np.clip(rng.normal(0, 0.30 + 0.35 * bend), -0.8, 0.8)) * R0 * (1 - tiny)             # they lie across each other, not in rows
+		A, B = A + side * cross, B - side * cross
+		if tiny < 0.5:
+			A, B = A - t * rng.uniform(0, 0.55) * R0, B + t * rng.uniform(0, 0.55) * R0
+		if luck < 0.5:
+			A, B = B, A
 		n = max(int(np.hypot(*(B - A))), 6)
-		u = np.linspace(0, 1, n)[:, None]
-		P = _crook((A + (B - A) * u).astype(np.float32), rng, 0.13 * (0.3 + bend), 1.1 * S)
-		own = r * rng.uniform(0.72, 1.22)
-		w = own * np.interp(np.linspace(0, 1, n), (0, 1), (1.28, 0.70) if luck < 0.5 else (0.70, 1.28))
-		high = base + (1 - (off / R0) ** 2) * 0.5 * R0 + (i / max(len(pieces) - 1, 1)) * 2.6 * r
-		marks = [(rng.uniform(0.15, 0.85) * n, rng.uniform(-0.6, 0.6) * own, own * rng.uniform(0.28, 0.42), True) for _ in range(int(rng.poisson(0.9)))]
-		pile.log(P, w, high + np.linspace(-0.5, 0.5, n) * r * rng.uniform(-1.2, 1.2), np.random.default_rng((canvas.seed, number, i)), free=(True, True), kind=kind,
-			skin=_twig, tone=rng.uniform(0.68, 1.22), knots=marks, relief=0.13, size=own, lumps=1.3, open_ends=0.7)
+		own = r * rng.choice((0.62, 0.85, 1.0, 1.25), p=(0.2, 0.3, 0.3, 0.2)) * rng.uniform(0.92, 1.08)
+		P, w, nodes = _grow((A + (B - A) * np.linspace(0, 1, n)[:, None]).astype(np.float32), np.full(n, own, np.float32), rng, 3.4 * own, 0.9 * bend, False, (False, False))
+		tone, skin = rng.uniform(0.52, 1.25), _bark if kind in ('birch', 'cherry') else _twig
+		limbs = [{'P': P, 'r': w, 'size': own, 'start': 0.0, 'seed': (canvas.seed, number, i), 'skin': skin, 'tone': tone, 'lumps': 0.5, 'ends': ['sawn', 'broken' if rng.random() < 0.4 else 'sawn']}]
+		for at, hand in nodes:      # what is left of its side twigs
+			if tiny > 0.5 or rng.random() > 0.40 or min(at, len(P) - 1 - at) < 1.5 * own:
+				continue
+			t = _tangent(P, at, max(int(2 * own), 1), 1)
+			lean = np.radians(rng.uniform(30, 55))
+			way = t * np.cos(lean) + hand * np.array((-t[1], t[0])) * np.sin(lean)
+			long = own * rng.choice((2.2, 4.0, 7.0), p=(0.5, 0.3, 0.2))
+			many, thin = max(int(long), 5), own * rng.uniform(0.40, 0.60)
+			limbs.append({'P': (P[at] + way * long * np.linspace(0, 1, many)[:, None]).astype(np.float32), 'r': np.linspace(1.15, 0.8, many) * thin, 'size': thin, 'start': 0.0, 'skin': skin,
+				'tone': tone, 'seed': (canvas.seed, number, i, at), 'ends': ['round', 'broken' if rng.random() < 0.5 else 'sawn'], 'from': i})
+		high = base + (1 - (off / R0) ** 2) * 0.35 * R0 + (i / max(len(pieces) - 1, 1)) * 4.5 * r
+		pile.lay(limbs, kind, 0.16, high)
 	return line, wide, np.full(total, base + 0.3 * R0, np.float32), R0
 
 
@@ -1311,18 +1621,26 @@ def render(canvas, build='logs', kind='oak', twigs=-1.0, leaves=0.0, thick=1.0, 
 	knots = float(knots) if tiny < 0.7 else 0.0
 	twigs = float(twigs)
 	if twigs < 0:
-		twigs = max(0.22 * (1 - tiny) if build in ('logs', 'sticks') else 0.0, 0.7 * leaves)
+		twigs = max(0.22 * (1 - tiny) if build == 'logs' else 0.0, 0.7 * leaves)
 	toward = np.array(canvas.light.toward, np.float32)
 	pile = _Pile((height, width), float(k), toward / (np.linalg.norm(toward) + 1e-9))
 	pile.top = 1.15 * S
-	strokes, dots = _strokes(canvas, inside, S, k) if build in ('logs', 'sticks') or twigs > 0 else ([], [])
+	strokes, dots = _strokes(canvas, inside, S, k) if build in ('logs', 'sticks', 'bundle', 'lumber', 'bark') or twigs > 0 else ([], [])
 	# a stroke that ends on another goes under it, so it is laid first, and the lower of two strokes lies on the upper one
 	strokes.sort(key=lambda stroke: (-3 if stroke['loop'] else -sum(not free for free in stroke['free']), float(stroke['pts'][:, 1].mean())))
 	laid, sides = [], []      # what lies there, and where a side twig can grow
+	if build == 'lumber' and not (strokes or dots):       # nothing to lay planks along
+		build = 'cut'
 	if build == 'lumber':
+		_planks(canvas, pile, strokes, dots, inside, px, S, kind, bark, knots, thick)
+	elif build == 'bark' and (strokes or dots):
+		_planks(canvas, pile, strokes, dots, inside, px, S, kind, bark, knots, thick, peeled=True)
+	elif build == 'cut':
 		_lumber(canvas, pile, -inside, px, S, kind, bark, knots)
 	elif build == 'bark':
 		_slab(canvas, pile, -inside, px, S, kind, bark)
+	if build == 'sticks':
+		strokes = _meet(strokes, S)
 	limbs, outside = [], _outside(inside).astype(np.float32)
 	for number, stroke in enumerate(strokes):
 		wide = nd.map_coordinates(inside, stroke['pts'][:, ::-1].T - 0.5, order=1, mode='nearest')
@@ -1333,6 +1651,8 @@ def render(canvas, build='logs', kind='oak', twigs=-1.0, leaves=0.0, thick=1.0, 
 			limbs += more
 			lift = np.zeros(len(P), np.float32)
 		elif build == 'sticks':
+			P, w, lift, R = _stick(canvas, pile, stroke, number, wide, inside, S, kind, bend, bark, tiny)
+		elif build == 'bundle':
 			P, w, lift, R = _sticks(canvas, pile, stroke, number, wide, laid, S, kind, bend, thick, tiny)
 		else:
 			P, w, lift, R = stroke['pts'], wide, np.full(len(wide), -0.55 * S, np.float32), R0
@@ -1341,11 +1661,18 @@ def render(canvas, build='logs', kind='oak', twigs=-1.0, leaves=0.0, thick=1.0, 
 	_graft(limbs)
 	if limbs:
 		pile.grown(limbs, kind, 0.30 * TREES[kind][1] * bark / 0.7)
-	if build in ('logs', 'sticks'):
+	if build in ('logs', 'sticks', 'bundle'):
 		for number, (x, y) in enumerate(dots):
 			pile.slice(float(x), float(y), float(np.clip(_sample(inside, float(x), float(y)), 0.6 * S, 2 * S)) * thick, canvas.rng(300 + number), kind)
+	if build == 'sticks' and twigs > 0 and sides:        # they are much thinner than the letter, so twigs have the room round them, not round it
+		bare = np.ones(inside[::4, ::4].shape, bool)
+		at = np.clip((np.vstack([P for P, _, _ in sides]) / 4).astype(int), 0, np.array(bare.shape[::-1]) - 1)
+		bare[at[:, 1], at[:, 0]] = False
+		away = nd.distance_transform_edt(bare).astype(np.float32) * 4
+		inside = np.median(np.concatenate([w for _, w, _ in sides])) - nd.zoom(away, 4, order=1, grid_mode=True, mode='nearest')[:inside.shape[0], :inside.shape[1]]
+		twigs *= 2.2
 	_side_twigs(canvas, pile, sides, inside, S, px, twigs * (1 - 0.5 * tiny), leaves, kind)
-	return _finish(canvas, pile, k, S, float(tint))
+	return _finish(canvas, pile, k, S, float(tint), build not in ('lumber', 'cut'))
 
 
 def _outside(inside):
@@ -1417,9 +1744,12 @@ def _side_twigs(canvas, pile, sides, inside, S: float, px: float, twigs: float, 
 						pile.leaf(float(at[0]), float(at[1]), angle + turn, limit * rng.uniform(0.44, 0.68), shape, rng)
 
 
-def _finish(canvas, pile, k: int, S: float, tint: float):
+def _finish(canvas, pile, k: int, S: float, tint: float, round_: bool = False):
 	"""Light the pile, average it down and lay its shadow on the card."""
 	light, toward = canvas.light, pile.toward
+	if round_:       # the light falls more from the side, so that what is round turns from it into its own shadow
+		toward = toward * np.array((1.35, 1.35, 0.62), np.float32)
+		toward /= np.linalg.norm(toward) + 1e-9
 	flat = float(np.hypot(toward[0], toward[1]))
 	key, sky = np.array(light.key, np.float32), np.array(light.ambient, np.float32)
 	night, overcast = 1.0 - float(light.level), float(light.overcast)
@@ -1436,10 +1766,11 @@ def _finish(canvas, pile, k: int, S: float, tint: float):
 			over_ = nd.shift(small, (-way[1] * d, -way[0] * d), order=1, mode='nearest') - small - climb * d * k
 			shade = np.maximum(shade, smoothstep(0.0, (0.05 + 0.16 * d * k / S) * S, over_) * (1 - 0.12 * d * k / S))
 	shade = np.repeat(np.repeat(nd.gaussian_filter(shade, 0.7), k, 0), k, 1)
-	# the dark between and under things
-	coarse = covered.reshape(height // k, k, width // k, k).mean((1, 3), dtype=np.float32)
-	around = nd.gaussian_filter(np.where(covered, z, 0).reshape(height // k, k, width // k, k).mean((1, 3)), 0.40 * S / k) / (nd.gaussian_filter(coarse, 0.40 * S / k) + 1e-3)
-	open_ = pile.open * (1 - 0.60 * np.clip((np.repeat(np.repeat(around, k, 0), k, 1) - z) / (0.70 * S), 0, 1))
+	# the dark between and under things, and on the card round them
+	ao = _occlusion(small / k, S / k)
+	contact = 1 - ao
+	ao = nd.zoom(ao, k, order=1, grid_mode=True, mode='nearest')
+	open_ = pile.open * ao
 
 	pick = np.nonzero(covered)
 	n, albedo = pile.normal[pick], pile.colour[pick]
@@ -1451,9 +1782,26 @@ def _finish(canvas, pile, k: int, S: float, tint: float):
 	lit = np.clip((ndl + 0.06) / 1.06, 0, 1) * sun
 	strength = 2.75 * (1 - 0.62 * overcast) * (1 - 0.42 * night)
 	up = 0.5 - 0.5 * n[:, 1]
-	fill = (0.36 + 0.60 * overcast + 0.18 * night) * (0.36 + 0.44 * up + 0.30 * n[:, 2]) * open_[pick] ** 1.3
+	seen = open_[pick][:, None]
+	seen = np.maximum(seen, ((seen * (2.04 * albedo - 0.33) + (0.64 - 4.80 * albedo)) * seen + (2.76 * albedo + 0.69)) * seen)      # in a bright hollow light bounces on (Jimenez et al. 2016)
+	seen = seen ** 1.7
+	fill = (0.44 + 0.66 * overcast + 0.20 * night) * (0.36 + 0.44 * up + 0.30 * n[:, 2])
 	bounce = 0.13 * (1 - up) * open_[pick] * (1 - 0.5 * night)
-	colour = albedo * (key * (strength * lit * (0.35 + 0.65 * open_[pick]))[:, None] + sky * fill[:, None] + np.array((1.0, 0.8, 0.6), np.float32) * bounce[:, None])
+	if round_:
+		away = smoothstep(0.45, 1.0, 1 - n[:, 2])                           # the sides see less of the sky, and the card, which is dark
+		lit = lit * (1.22 - 0.20 * away)
+		fill = fill * (0.80 - 0.42 * away * (1 - 0.55 * up))
+		bounce = bounce * (1 + 0.8 * away)
+		# the big round shape under the bark, which its ridges would hide: a bright side, a dark one
+		there = small > -S
+		soft = max(0.11 * S / k, 0.6)
+		big = nd.gaussian_filter(np.where(there, small, 0), soft) / np.maximum(nd.gaussian_filter(there.astype(np.float32), soft), 1e-3)
+		dy, dx = np.gradient(big / k)
+		turn = (toward[2] - dx * toward[0] - dy * toward[1]) / np.sqrt(1 + dx * dx + dy * dy) / max(float(toward[2]), 0.2)
+		turn = nd.zoom(np.where(there, turn, 1).astype(np.float32), k, order=1, grid_mode=True, mode='nearest')[pick]
+		turn = smoothstep(-1.0, 2.1, turn)
+		lit, fill = lit * (0.12 + 1.45 * turn), fill * (0.30 + 0.95 * turn)
+	colour = albedo * (key * (strength * lit * (0.30 + 0.70 * open_[pick]))[:, None] + sky * fill[:, None] * seen + np.array((1.0, 0.8, 0.6), np.float32) * bounce[:, None])
 	half = toward + np.array((0, 0, 1), np.float32)
 	half /= np.linalg.norm(half)
 	colour += (key * strength * 0.30 + sky * 0.05) * (pile.shine[pick] * np.clip(n @ half, 0, 1) ** 22 * sun)[:, None]
@@ -1469,7 +1817,7 @@ def _finish(canvas, pile, k: int, S: float, tint: float):
 	cast = nd.gaussian_filter(nd.shift(cover, (0.034 * px, side * 0.018 * px), order=1), 0.020 * px) * 0.36
 	touch = nd.gaussian_filter(nd.shift(cover, (0.008 * px, 0), order=1), 0.007 * px) * 0.20
 	shadow = np.zeros_like(out)
-	shadow[..., 3] = 1 - (1 - cast) * (1 - touch)
+	shadow[..., 3] = 1 - (1 - cast) * (1 - touch) * (1 - 0.75 * nd.gaussian_filter(contact, 0.006 * px) * smoothstep(0.0, 0.5, nd.gaussian_filter(cover, 0.05 * px)))
 	out = over(out, shadow)
 	a = out[..., 3:]
 	rgb = out[..., :3] / np.maximum(a, 1e-5)

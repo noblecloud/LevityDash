@@ -574,12 +574,12 @@ def test_wood_lays_one_log_per_stroke():
 		canvas = textlooks.Canvas(_woodInk((150, 150), draw), 100.0)
 		strokes, slices = wood._strokes(canvas, (-canvas.distance * 100).astype(np.float32), canvas.stroke * 100, 1)
 		assert (len(strokes), len(slices)) == (logs, dots), draw.__name__
-		for settings in ({}, {'kind': 'birch'}, {'build': 'sticks', 'kind': 'pine', 'leaves': 1.0}, {'build': 'bark', 'kind': 'cherry'}, {'build': 'lumber', 'kind': 'drift', 'knots': 1.0}):
+		for settings in ({}, {'kind': 'birch'}, {'build': 'sticks', 'kind': 'pine', 'leaves': 1.0}, {'build': 'bark', 'kind': 'cherry'}, {'build': 'lumber', 'kind': 'drift', 'knots': 1.0}, {'build': 'cut', 'kind': 'walnut'}, {'build': 'bundle'}):
 			picture = wood.render(canvas, **settings)
 			assert np.isfinite(picture).all() and (picture[..., :3] <= picture[..., 3:] + 1e-4).all()
 			covered = picture[..., 3] > 0.6
-			grown = settings.get('build', 'logs') == 'logs'                                 # a branch wanders and gets thinner, but it still is the letter
-			assert covered[canvas.mask > 0.5].mean() > (0.72 if grown else 0.8), (draw.__name__, settings)
+			least = {'logs': 0.72, 'sticks': 0.20, 'bundle': 0.60, 'bark': 0.72}.get(settings.get('build', 'logs'), 0.8)      # branches wander and there is air between sticks and bark is torn, but it still is the letter
+			assert covered[canvas.mask > 0.5].mean() > least, (draw.__name__, settings)
 			assert covered[canvas.distance > (0.45 if 'leaves' in settings else 0.18)].mean() < 0.01
 		if draw is ring:
 			assert not (wood.render(canvas, twigs=0)[65:85, 65:85, 3] > 0.6).any()
@@ -591,7 +591,7 @@ def test_wood_lays_one_log_per_stroke():
 	oak, birch = (wood.render(canvas, kind=kind)[canvas.mask > 0.5][:, :3].mean() for kind in ('oak', 'birch'))
 	assert birch > oak
 	from LevityDash.lib.ui import text_effect
-	with pytest.raises(ValueError, match='one of logs, sticks, bark, lumber'):
+	with pytest.raises(ValueError, match='one of logs, sticks, bundle, bark, lumber, cut'):
 		text_effect.parse({'style': 'wood', 'build': 'plywood'})
 	assert np.isfinite(wood.render(textlooks.Canvas(np.zeros((40, 40), np.float32), 30.0))).all()
 
