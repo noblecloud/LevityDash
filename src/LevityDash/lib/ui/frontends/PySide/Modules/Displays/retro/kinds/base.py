@@ -111,6 +111,22 @@ class RetroKind:
 		"""True when the kind itself needs the shared slow timer (a slow breath, a phosphor glow)."""
 		return False
 
+	def hasTransition(self, look: Optional[dict] = None) -> bool:
+		"""True when this look animates a character change through `drawTransitionFrame`.
+
+		The base is `TRANSITION`; a kind whose motion depends on its material (numitron on the
+		reference `blocks` kind, task 69) overrides this and reads the normalized `look`.
+		"""
+		return bool(self.TRANSITION)
+
+	def cellPad(self, style: dict) -> tuple:
+		"""`(left, top, right, bottom)` picture padding round a cell, shares of its height.
+
+		Zero for vector kinds; a material kind returns its material's `REACH` so the shared atlas
+		bakes a padded picture and the glow is not clipped at the cell edge.
+		"""
+		return (0.0, 0.0, 0.0, 0.0)
+
 	# -- helpers ------------------------------------------------------------------------------
 
 	@staticmethod

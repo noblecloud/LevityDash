@@ -450,6 +450,28 @@ def _centre_lines(mask, px, radius):
 	return lines
 
 
+# ── glow, shared with the retro segment materials (`lib/ui/retro/materials`) ──
+
+def bloom(alpha, reach_px, strength=1.0, soften=0.30):
+	"""A soft halo around a coverage mask `alpha`, fading out over `reach_px` pixels.
+
+	The exponential falloff and the window to nothing at the reach are the halo round a neon tube in
+	`render`, without the tube: a segment material has flat bars rather than a glass line, so it
+	blooms from its coverage exactly as the tube lights the wall.
+	"""
+	alpha = np.asarray(alpha, np.float32)
+	if strength <= 0 or reach_px <= 0 or not alpha.any():
+		return np.zeros(alpha.shape, np.float32)
+	solid = alpha > 0.35
+	if not solid.any():
+		solid = alpha > 0
+	out = np.maximum(nd.distance_transform_edt(~solid).astype(np.float32) - 0.5, 0.0)
+	far = max(float(reach_px), 1.0)
+	halo = np.exp(-out / max(float(soften) * far, 0.5)) * np.clip(1.0 - out / far, 0.0, 1.0) ** 2
+	halo = nd.gaussian_filter(halo, max(0.5, far * 0.035))
+	return np.clip(halo * float(strength), 0.0, 1.0).astype(np.float32)
+
+
 # ── picture ──────────────────────────────────────────────────────────────────
 
 def _linear(c):

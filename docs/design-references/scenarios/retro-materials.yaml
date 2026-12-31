@@ -1,0 +1,7 @@
+# Made-up readings for the segment materials gallery (`docs/design-references/retro-materials.levity`).
+# Use with `--scenario retro-materials`.
+name: retro-materials
+description: 'A made-up counter reading for the retro segment materials gallery.'
+keys:
+  materials.counter: {value: 16, unit: count, title: Counter}
+  materials.temperature: {value: 72, unit: f, title: Indoor}

@@ -107,7 +107,7 @@ A retro display is mostly fixed pictures:
 | `kind` | Task | What it is |
 |---|---|---|
 | `blocks` | 67 (this model) | the reference kind: chunky 3×5 square blocks. It exists to exercise and demonstrate the model (table, atlas, flaws, states, overflow) before the old-school kinds. |
-| `segments` | 68, 69 | 7, 9, 14 and 16 segment layouts, battery and weather shapes; led, VFD, LCD, plasma materials |
+| `segments` | 68, 69 | 7, 9, 14 and 16 segment layouts, battery and weather shapes; made of the six segment materials below (shared, task 69) |
 | `nixie` | 70 | cold-cathode wire digits and tubes |
 | `dekatron`, `magic-eye`, `edge-lit` | 71 | tube gauges and edge-lit acrylic |
 | `dots`, `wordclock` | 72 | dot matrix, flip dots, word clock |
@@ -124,6 +124,77 @@ The `blocks` kind's `look:`:
 | `background` | `'#15120d'` | cell glass; `none` leaves the board showing through |
 | `shape` | `square` | `square` or `round` blocks |
 | `glow` | `0.35` | 0..1 soft halo around lit blocks |
+| `material` | none | a segment material (below); with it the cell is drawn from the material's lit/ghost pictures instead of vector blocks |
+
+## Segment materials (task 69)
+
+The same segment layout made of different stuff. A **material** is a look, not a kind: given one glyph's lit mask and unlit mask it returns the lit picture, the ghost picture (the unlit segments faintly visible on the glass) and the glass `paper` under them, as premultiplied RGBA. Numpy only, like the text looks (`lib/ui/retro/materials/`), made on the atlas worker and cached by picture key. A material declares `REACH` (how far its glow reaches past the cell, shares of the cell height, as a text look does) and `SETTINGS`; the shared item pads the atlas picture by `REACH` so the glow is not clipped.
+
+![Segment materials: LED, VFD, numitron, plasma, old LCD and bubble LED, each drawing the same 16-segment "16" sample at three cell sizes](../../design-references/retro-materials.png)
+
+Six materials, all sharing the 16-segment sample at `lib/ui/retro/materials/sample.py`:
+
+| Material | Picture | What it is | Settings (default) |
+|---|---|---|---|
+| `led` | ![LED](../../design-references/retro-materials/led.png) | flat glowing bars with a soft bloom, the classic. Aliases `led-red`, `led-green` and `led-amber` only change the default colour. | `colour` (`#ff3b1f`), `off` (`#3a100a`), `background` (`#0b0908`), `glow` (0.5), `reflection` (0.12) |
+| `vfd` | ![VFD](../../design-references/retro-materials/vfd.png) | teal-blue-green phosphor, a fine **mesh grid** in front, a faint filament line across the glass, slightly uneven brightness segment to segment, a cool glow on the glass round the digits. | `colour` (`#7fffd4`), `off` (`#16362f`), `background` (`#06110f`), `glow` (0.5), `mesh` (0.6), `filament` (true), `uneven` (0.12), `reflection` (0.15) |
+| `numitron` | ![Numitron](../../design-references/retro-materials/numitron.png) | each segment is a tiny incandescent **filament**: a thin pale hot core in an amber body, wires visible; warms in 120 ms and cools in 400 ms. | `colour` (`#ffd48a`), `off` (`#3b1a0d`), `background` (`#0c0906`), `glow` (0.5), `warm` (0.12 s), `cool` (0.40 s), `wires` (true), `uneven` (0.10), `reflection` (0.12) |
+| `plasma` | ![Plasma](../../design-references/retro-materials/plasma.png) | flat orange digits with a soft halo, the pinball look; each segment is bright **dots-in-a-bar** and shimmers a little (baked, so no timer). `dots: 0` gives plain bars. | `colour` (`#ff6a1f`), `off` (`#3a1808`), `background` (`#100705`), `glow` (0.6), `dots` (0.7), `shimmer` (0.25), `reflection` (0.12) |
+| `lcd` | ![Old LCD](../../design-references/retro-materials/lcd.png) | old grey-green liquid crystal: dark segments on a pale ground, unused segments faintly visible, a liquid-crystal offset **shadow** under the digits, a slight viewing-angle gradient across the glass. No glow. | `colour` (`#1b2619`), `off` (`#8f9c82`), `background` (`#c6ccb4`), `shadow` (0.35), `angle` (0.25), `ghost` (0.65), `reflection` (0.08) |
+| `bubble-led` | ![Bubble LED](../../design-references/retro-materials/bubble-led.png) | a tiny red dot row under a **magnifying dome**: the digits are a dot grid, magnified and bowed by the lens, with a curved glass highlight. `dome: 0` leaves the dots flat. | `colour` (`#ff2a1a`), `off` (`#360d08`), `background` (`#0a0706`), `glow` (0.5), `dome` (0.55), `dot` (0.55), `highlight` (true), `reflection` (0.04) |
+
+Every colour setting takes a `#rrggbb` hex or a theme token such as `$accent`; `background: none` leaves the board showing through. A material's settings are validated on load (an unknown material or setting is an error tile naming what exists), and saved back exactly as written.
+
+### The look
+
+```yaml
+- type: retro
+  kind: segments             # when task 68 lands; today `kind: blocks` demonstrates it
+  look:
+    material: vfd
+    colour: '#7fffd4'
+    mesh: 0.6
+    filament: true
+    glow: 0.5
+```
+
+Material pictures are made once per glyph, cell size, look, theme and flaw setting on the atlas worker and cached by bytes; the same look on two items shares one picture. The lit and ghost pictures are drawn as layers over `paper`: paper first, the unlit ghost (faintly behind lit segments, fully for an empty display), then the lit segments and their glow. `REACH` pads each picture; the shared item gives the atlas picture that padding and blits it over the cell plus its padding, so the bloom is never cut off at the cell edge.
+
+### Two sizes
+
+- **Across the room** (`detail: room`): the glow is lowered to about half (`glow × 0.55`), and `mesh`, `filament`, `wires` and `reflection` are turned off so they do not alias. Bars stay bold and high contrast.
+- **Up close**: the full material — mesh, filament wires, glass reflection, ghost segments, shadow and viewing-angle gradient.
+
+### Motion
+
+Only `numitron` moves: the fade is a short **pair flipbook** between the two states, baked per digit change by the shared `flipbook.py` (10 frames, 400 ms). Shared segments stay hot; new segments warm in 120 ms; old segments cool in 400 ms, so the old segment lingers while the new one arrives. The other materials change instantly; `plasma`'s shimmer is baked into the still picture, so a static display runs no timer.
+
+![Numitron fade, 1 to 6, frames at 0, 60, 120, 200, 300 and 400 ms](../../design-references/retro-numitron-fade.png)
+
+### Empty and stale
+
+Per the shared model: an empty display is paper plus the ghost picture (for `lcd` that is natural — the ghost segments on the pale ground); never `0`. Stale dims the cells to about 40% and stops timers. For `lcd` the dark segments fade towards their pale ground rather than losing a glow (the ghost stays on the glass); for the glowing materials the lit bars and their halo dim to 40%.
+
+### Wiring when task 68 lands
+
+Task 69 is the material layer, independent of the segment kind. `kind: blocks` accepts `look: {material: ...}` today so the materials are exercised through the real item, atlas, padding and flipbook. Task 68's `segments` kind should:
+
+1. resolve its look with `material.resolveStyle(name, look, upClose)` and return `material.cellPad(style)` from `cellPad(style)`;
+2. build its glyph's lit mask and the cell's other-segment mask (its 16-segment geometry), then call `material.pictures`, `material.paper` and `material.drawLayer` exactly as `kinds/blocks.py` does;
+3. override `hasTransition(look)` for `material: numitron`, use `transitionDuration` from `warm`/`cool`, and in `drawTransitionFrame` call `material.transition(...)` with the old and new masks.
+
+The padded atlas and pair flipbook support in `item.py` (`kind.cellPad(style)` and `kind.hasTransition(look)`) is general and already done; other kinds get it free when they return scale masks.
+
+### Example and render
+
+`docs/design-references/retro-materials.levity` with scenario `retro-materials` shows all six on the `blocks` kind; the contact sheet, per-material pictures and numitron fade are generated headless by:
+
+```sh
+poetry run python src/LevityDash/devtools/render_retro_materials.py
+poetry run python src/LevityDash/devtools/render_dashboard.py \
+  docs/design-references/retro-materials-board.png \
+  --levity docs/design-references/retro-materials.levity --scenario retro-materials --size 1440x900
+```
 
 ## Sound
 

@@ -3,9 +3,23 @@
 It is not one of the old-school kinds of tasks 68-75; it exists so the shared model (tables,
 atlas blits, flaws, both sizes, states, overflow) has a drawing to test and render.
 
+Task 69's segment materials can be applied to it as a working look layer before the `segments`
+kind of task 68 lands:
+
 ```yaml
 - type: retro
   kind: blocks
+  look:
+    material: vfd            # led, led-red/green/amber, vfd, numitron, plasma, lcd, bubble-led
+    colour: '#7fffd4'        # material settings (see `lib/ui/retro/materials/`)
+    mesh: 0.6
+    filament: true
+    glow: 0.5
+```
+
+Without `material:` the kind draws its vector blocks as before:
+
+```yaml
   look:
     color: '#ffb000'        # lit blocks (a theme token such as $accent works)
     off: '#3a2a10'          # ghost blocks behind the lit ones, and an unlit display
@@ -18,11 +32,13 @@ from __future__ import annotations
 
 from typing import Any, Optional
 
+import numpy as np
 from PySide6.QtCore import QRectF, Qt
 from PySide6.QtGui import QColor, QPainter
 
 from LevityDash.lib.ui.colors import Color
 from ..glyphs import GlyphTable, RetroError
+from .. import materials as material
 from .base import RetroKind
 
 __all__ = ['BlocksKind', 'BLOCKS']
@@ -63,28 +79,81 @@ class BlocksKind(RetroKind):
 		'background': '#15120d',
 		'shape': 'square',
 		'glow': 0.35,
+		'material': None,
 	}
 	DEFAULT_FLAWS = {}
 
+	# -- look ---------------------------------------------------------------------------------
+
 	def normalizeLook(self, raw: Any, table: Optional[GlyphTable] = None) -> dict:
-		look = super().normalizeLook(raw, table)
-		if look.get('shape') not in ('square', 'round'):
-			raise RetroError(f"blocks look: shape is square or round, not {look.get('shape')!r}")
-		look['glow'] = _number('glow', look.get('glow', 0.35))
-		for key in ('color', 'off', 'background'):
-			value = look.get(key)
-			if value is not None and not isinstance(value, str):
-				raise RetroError(f'blocks look: {key} is a colour, not {value!r}')
-		return look
+		base = dict(self.DEFAULT_LOOK)
+		if raw is None or raw == {}:
+			return base
+		if not isinstance(raw, dict):
+			raise RetroError(f'blocks look is a mapping, not {raw!r}')
+		materialName = raw.get('material')
+		if materialName in (None, '', False):
+			unknown = set(raw) - set(self.DEFAULT_LOOK)
+			if unknown:
+				raise RetroError(f'blocks look has no setting {", ".join(sorted(map(str, unknown)))}; '
+				                 f'it has: {", ".join(sorted(self.DEFAULT_LOOK))}')
+			out = base
+			out.update(raw)
+			if out.get('shape') not in ('square', 'round'):
+				raise RetroError(f"blocks look: shape is square or round, not {out.get('shape')!r}")
+			out['glow'] = _number('glow', out.get('glow', 0.35))
+			for key in ('color', 'off', 'background'):
+				value = out.get(key)
+				if value is not None and not isinstance(value, str):
+					raise RetroError(f'blocks look: {key} is a colour, not {value!r}')
+			out['material'] = None
+			return out
+		if not isinstance(materialName, str):
+			raise RetroError(f'blocks look: material is a material name, not {materialName!r}')
+		shape = raw.get('shape', base.get('shape', 'square'))
+		if shape not in ('square', 'round'):
+			raise RetroError(f"blocks look: shape is square or round, not {shape!r}")
+		rawMaterial = {key: value for key, value in raw.items() if key not in ('material', 'shape')}
+		try:
+			canonical, settings = material.normalize(materialName, rawMaterial, upClose=True)
+		except material.MaterialError as error:
+			raise RetroError(str(error)) from None
+		return {'material': canonical, 'shape': shape, **settings}
 
 	def resolveStyle(self, look: dict, table: Optional[GlyphTable], upClose: bool) -> dict:
+		if look.get('material'):
+			try:
+				style = material.resolveStyle(look['material'], look, upClose)
+			except material.MaterialError as error:
+				raise RetroError(str(error)) from None
+			style['shape'] = str(look.get('shape', 'square'))
+			return style
 		style = dict(look)
 		style['color'] = _hex(look.get('color'), '#ffffb000')
 		style['off'] = _hex(look.get('off'), '#ff3a2a10')
 		style['background'] = _hex(look.get('background'), '#ff15120d')
 		style['shape'] = str(look.get('shape', 'square'))
 		style['glow'] = float(look.get('glow', 0.35))
+		style['material'] = None
 		return style
+
+	# -- motion / padding ---------------------------------------------------------------------
+
+	def cellPad(self, style: dict) -> tuple:
+		if style.get('material'):
+			return material.cellPad(style)
+		return (0.0, 0.0, 0.0, 0.0)
+
+	def hasTransition(self, look: Optional[dict] = None) -> bool:
+		return bool(look and look.get('material') == 'numitron')
+
+	def transitionFrames(self, look: dict) -> int:
+		return 10 if look.get('material') == 'numitron' else 5
+
+	def transitionDuration(self, look: dict) -> float:
+		if look.get('material') == 'numitron':
+			return max(float(look.get('warm', 0.12)), float(look.get('cool', 0.40)))
+		return super().transitionDuration(look)
 
 	@staticmethod
 	def _rows(data: Any):
@@ -132,8 +201,125 @@ class BlocksKind(RetroKind):
 				else:
 					painter.drawRect(box)
 
+	# -- material support: glyph bitmaps as masks ---------------------------------------------
+
+	@staticmethod
+	def _boxCoverage(width: int, height: int, cx: float, cy: float, bw: float, bh: float, radius: float) -> np.ndarray:
+		out = np.zeros((height, width), np.float32)
+		x0 = max(0, int(np.floor(cx - bw / 2.0)))
+		x1 = min(width, int(np.ceil(cx + bw / 2.0)))
+		y0 = max(0, int(np.floor(cy - bh / 2.0)))
+		y1 = min(height, int(np.ceil(cy + bh / 2.0)))
+		if x1 <= x0 or y1 <= y0:
+			return out
+		yy, xx = np.mgrid[y0:y1, x0:x1].astype(np.float32) + 0.5
+		qx = np.abs(xx - cx) - (bw / 2.0 - radius)
+		qy = np.abs(yy - cy) - (bh / 2.0 - radius)
+		sd = np.hypot(np.maximum(qx, 0), np.maximum(qy, 0)) + np.minimum(np.maximum(qx, qy), 0) - radius
+		out[y0:y1, x0:x1] = np.clip(0.5 - sd, 0.0, 1.0)
+		return out
+
+	def _gridMasks(self, rows, width: int, height: int, shape: str = 'square'):
+		"""`(lit mask, unlit mask)` of a block glyph in a cell of `width` x `height` pixels."""
+		empty = np.zeros((height, width), np.float32)
+		if rows is None:
+			return empty, empty.copy()
+		nrows, cols = len(rows), len(rows[0])
+		pad = min(width, height) * 0.07
+		innerW, innerH = width - 2 * pad, height - 2 * pad
+		slotW, slotH = innerW / cols, innerH / nrows
+		margin = min(slotW, slotH) * 0.10
+		bw, bh = slotW - 2 * margin, slotH - 2 * margin
+		radius = (0.5 if shape == 'round' else 0.16) * min(bw, bh)
+		lit = np.zeros((height, width), np.float32)
+		full = np.zeros((height, width), np.float32)
+		for r, row in enumerate(rows):
+			for c in range(cols):
+				cx = pad + c * slotW + margin + bw / 2.0
+				cy = pad + r * slotH + margin + bh / 2.0
+				cov = self._boxCoverage(width, height, cx, cy, bw, bh, radius)
+				full = np.maximum(full, cov)
+				if row[c] == '1':
+					lit = np.maximum(lit, cov)
+		return lit, np.clip(full - lit, 0.0, 1.0).astype(np.float32)
+
+	@staticmethod
+	def _dpr(painter: QPainter) -> float:
+		try:
+			return max(1.0, min(3.0, float(painter.device().devicePixelRatioF())))
+		except Exception:  # noqa: BLE001
+			return 1.0
+
+	def _materialTarget(self, rect: QRectF, dpr: float, padPx: tuple) -> QRectF:
+		wpx = max(1, int(round(rect.width() * dpr)))
+		hpx = max(1, int(round(rect.height() * dpr)))
+		pl, pt, pr, pb = padPx
+		return QRectF(rect.left() - pl / dpr, rect.top() - pt / dpr,
+		              (wpx + pl + pr) / dpr, (hpx + pt + pb) / dpr)
+
+	def _drawMaterial(self, painter: QPainter, rect: QRectF, glyph: Optional[str], state: str, style: dict,
+	                  flaws: dict, table: GlyphTable, upClose: bool) -> None:
+		name = style['material']
+		settings = material.styleSettings(style)
+		shape = style.get('shape', 'square')
+		dpr = self._dpr(painter)
+		wpx = max(1, int(round(rect.width() * dpr)))
+		hpx = max(1, int(round(rect.height() * dpr)))
+		padPx = material.padPixels(style, hpx)
+		target = self._materialTarget(rect, dpr, padPx)
+		paper = material.paper(name, settings, wpx, hpx)
+
+		ghostAmount = max(0.0, min(1.0, float(flaws.get('ghost', 0.0))))
+		ghostRows = self._rows(table.dataFor(table.ghostKey)) if table.ghostKey else None
+		glyphRows = self._rows(table.dataFor(glyph))
+		boxRows = self._rows(table.dataFor(table.boxKey))
+		placeholderRows = self._rows(table.dataFor(table.placeholderKey))
+
+		if name == 'lcd':
+			# A stale LCD fades its dark segments towards the pale ground: keep the glass at full
+			# opacity and let the shared stale dimming act on the ghost/lit layers above it.
+			current = painter.opacity()
+			painter.setOpacity(1.0)
+			material.drawLayer(painter, target, paper)
+			painter.setOpacity(current)
+		else:
+			material.drawLayer(painter, target, paper)
+		if state == 'missing-blank':
+			return
+
+		zeros = np.zeros((hpx, wpx), np.float32)
+		if state in ('ghost', 'blank'):
+			rows = glyphRows if state == 'ghost' else ghostRows
+			if rows is None and state == 'ghost':
+				rows = boxRows or ghostRows
+			if rows is not None:
+				litBits, _ = self._gridMasks(rows, wpx, hpx, shape)
+				_, ghostPic = material.pictures(name, settings, zeros, litBits, hpx)
+				opacity = (0.55 + 0.45 * ghostAmount) if state == 'ghost' else 0.45 * ghostAmount
+				material.drawLayer(painter, target, ghostPic, opacity)
+			return
+
+		rows = glyphRows
+		if state == 'box':
+			rows = boxRows or (['1' * 3] * 5)
+		elif state == 'placeholder':
+			rows = placeholderRows or boxRows or (['000', '010', '111', '010', '000'])
+		elif rows is None:
+			rows = boxRows or (['1' * 3] * 5)
+		litMask, unlitMask = self._gridMasks(rows, wpx, hpx, shape)
+		litPic, ghostPic = material.pictures(name, settings, litMask, unlitMask, hpx)
+		if ghostAmount > 0.004:
+			material.drawLayer(painter, target, ghostPic, min(1.0, 0.65 * ghostAmount))
+		opacity = 0.55 if state == 'placeholder' else 1.0
+		material.drawLayer(painter, target, litPic, opacity)
+
+	# -- drawing ------------------------------------------------------------------------------
+
 	def drawCell(self, painter: QPainter, rect: QRectF, glyph: Optional[str], state: str, style: dict, flaws: dict,
 	             table: GlyphTable, upClose: bool) -> None:
+		if style.get('material'):
+			self._drawMaterial(painter, rect, glyph, state, style, flaws, table, upClose)
+			return
 		painter.save()
 		painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
 		# Cell glass.
@@ -199,6 +385,41 @@ class BlocksKind(RetroKind):
 		lit.setAlphaF(max(0.0, min(1.0, alpha * lit.alphaF())))
 		self._paintBlocks(painter, rect, rows, cols, lit, blockRadius, inset, shape)
 		painter.restore()
+
+	def drawTransitionFrame(self, painter: QPainter, rect: QRectF, oldGlyph: Optional[str], newGlyph: Optional[str],
+	                        t: float, style: dict, flaws: dict, table: GlyphTable, upClose: bool) -> None:
+		if style.get('material') != 'numitron':
+			self.drawCell(painter, rect, newGlyph, 'lit', style, flaws, table, upClose)
+			return
+		name = style['material']
+		settings = material.styleSettings(style)
+		shape = style.get('shape', 'square')
+		dpr = self._dpr(painter)
+		wpx = max(1, int(round(rect.width() * dpr)))
+		hpx = max(1, int(round(rect.height() * dpr)))
+		padPx = material.padPixels(style, hpx)
+		target = self._materialTarget(rect, dpr, padPx)
+		paper = material.paper(name, settings, wpx, hpx)
+		oldRows = self._rows(table.dataFor(oldGlyph)) if oldGlyph else None
+		newRows = self._rows(table.dataFor(newGlyph)) if newGlyph else None
+		if oldRows is None and newRows is None:
+			self._drawMaterial(painter, rect, newGlyph, 'lit', style, flaws, table, upClose)
+			return
+		if oldRows is None:
+			oldRows = ['0' * len(newRows[0])] * len(newRows)
+		if newRows is None:
+			newRows = ['0' * len(oldRows[0])] * len(oldRows)
+		oldLit, oldUnlit = self._gridMasks(oldRows, wpx, hpx, shape)
+		newLit, _ = self._gridMasks(newRows, wpx, hpx, shape)
+		full = np.clip(oldLit + oldUnlit, 0, 1)
+		union = np.clip(oldLit + newLit, 0, 1)
+		unlit = np.clip(full - union, 0, 1)
+		litPic, ghostPic = material.transition(name, settings, oldLit, newLit, unlit, hpx, t)
+		ghostAmount = max(0.0, min(1.0, float(flaws.get('ghost', 0.0))))
+		material.drawLayer(painter, target, paper)
+		if ghostAmount > 0.004:
+			material.drawLayer(painter, target, ghostPic, min(1.0, 0.65 * ghostAmount))
+		material.drawLayer(painter, target, litPic)
 
 
 BLOCKS = BlocksKind()
