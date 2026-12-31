@@ -990,5 +990,22 @@ Tag: `zone-plot`  ·  class `ZonePlot`
 | `change-animation` | `None` | How the two numbers at the dot arrive when they change: a change-animation style (`fade`, `slide`, `pop`, ...) or `none`; the first value after loading does not animate. |
 | `stale-after` | `'15m'` | How long without a fresh sample before the dot turns hollow and the trail freezes, default `15m`; `null` or `0` never stales. |
 
+#### `type: timeline`
+Tag: `timeline`  ·  class `Timeline`
+
+| Key | Default | What it does |
+|---|---|---|
+| `window` | `{'hours': 12, 'offset': -1}` | The time span drawn: `{hours: 12, offset: -1}` is one hour of the past and eleven ahead. |
+| `orientation` | `'auto'` | `horizontal` (a wide strip), `vertical` (a side column), or `auto` (default; follows the box's shape). |
+| `detail` | `'auto'` | `auto` (default) follows the dashboard's `density`; `room` draws blocks and the now line with the next event; `close` adds titles, ticks and the all-day strip. |
+| `lanes` | `'auto'` | `auto` (default; overlapping events stack into as many lanes as needed) or a whole number of lanes. |
+| `sources` | `[]` | What to draw: `{prefix, color}` reads numbered event slots; `{ranges, color, title}` turns a series condition into blocks; `{daylight: true, color}` shades sunrise to sunset. |
+| `now` | `{'line': True, 'label': False}` | `{line: true, label: false}`: the now line and its word. |
+| `slots` | `24` | Most numbered event slots read per prefix, from 1 to `slots`. |
+| `stale-after` | `'15m'` | How long without a fresh publish before blocks dim and the synced age shows, default `15m`; `null` or `0` never stales. |
+| `empty` | `'Nothing planned'` | The muted words shown when there are no events in the window; `null` shows none. |
+| `minBlock` | `'1.5%'` | Blocks narrower than this share of the strip merge into a `+N` count; a lone sliver stays. |
+| `nowColor` | `'$accent'` | Colour of the now line and its label. |
+
 <!-- /GENERATED:other -->
 

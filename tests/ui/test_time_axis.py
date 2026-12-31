@@ -6,6 +6,7 @@ import pytest
 
 from LevityDash.lib.ui.frontends.PySide.Modules.Displays.Graph import GraphPanel
 from LevityDash.lib.ui.frontends.PySide.Modules.Displays.DateTime import ClockComponent
+from LevityDash.lib.ui.frontends.PySide.Modules.Panel import Panel
 
 
 def _graph(left, pps, calls):
@@ -52,3 +53,10 @@ def test_a_clock_can_show_another_time():
 	assert decode('3h', None) == 3
 	assert decode('-90min', None) == -1.5
 	assert decode(2, None) == 2
+
+
+def test_time_axis_takes_a_bare_graph_name():
+	decode = Panel.statefulItems['time-axis'].decodeValue
+	assert decode('main-graph', None) == {'graph': 'main-graph', 'at': 0}
+	with pytest.raises(ValueError, match='empty name'):
+		decode('', None)
