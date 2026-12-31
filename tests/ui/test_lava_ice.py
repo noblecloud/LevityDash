@@ -66,11 +66,11 @@ def test_stone_look_covers_the_mild_range_only_when_asked():
 	stone = lava_ice.decode({'stone': True})
 	assert lava_ice.read('72°', 22.2, stone) == (72, 'f', '°', 'rock')
 	assert lava_ice.read('62°', 16.7, stone)[3] == 'rock'
-	assert lava_ice.read('84°', 28.9, stone)[3] == 'rock'      # 68-86 draws the same rock, without glow
+	assert lava_ice.read('84°', 28.9, stone)[3] == 'rock'      # 68-86 draws the same rock, its cracks glowing
 	assert lava_ice.read('44°', 6.7, stone)[3] == 'rock'
-	assert lava_ice.read('43°', 6.1, stone)[3] == 'stone'      # wet and icy states keep the old stone
-	assert lava_ice.read('40°', 4.4, stone)[3] == 'stone'
-	assert lava_ice.read('26°', -3.3, stone)[3] == 'stone'
+	assert lava_ice.read('43°', 6.1, stone)[3] == 'rock'      # one block all the way down to clear ice
+	assert lava_ice.read('40°', 4.4, stone)[3] == 'rock'
+	assert lava_ice.read('26°', -3.3, stone)[3] == 'rock'
 	assert lava_ice.read('90°', 32.2, stone)[3] == 'lava'
 	assert lava_ice.read('98°', 36.7, stone)[3] == 'lava'
 	assert lava_ice.read('12°', -11.1, stone)[3] == 'ice'
@@ -80,9 +80,9 @@ def test_stone_look_covers_the_mild_range_only_when_asked():
 	assert lava_ice.read('90°', 32.3, custom)[3] == 'lava'
 	assert lava_ice.read('80°', 26.7, custom)[3] == 'rock'
 	assert lava_ice.read('60°', 15.6, custom)[3] == 'rock'
-	assert lava_ice.read('36°', 2.2, custom)[3] == 'stone'
-	assert lava_ice.read('28°', -2.2, custom)[3] == 'stone'
-	assert lava_ice.read('20°', -6.7, custom)[3] == 'stone'
+	assert lava_ice.read('36°', 2.2, custom)[3] == 'rock'
+	assert lava_ice.read('28°', -2.2, custom)[3] == 'rock'
+	assert lava_ice.read('20°', -6.7, custom)[3] == 'rock'
 	assert lava_ice.read('2°', -16.7, custom)[3] == 'ice'
 
 

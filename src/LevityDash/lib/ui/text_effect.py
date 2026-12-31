@@ -412,6 +412,9 @@ def _parseLook(style: str, module, value: Any) -> TextEffect:
 				raise ValueError(f'text-effect {style} {key} is text (a colour like "#19e3ff"), not {given!r}')
 			if isinstance(low, str) and isinstance(high, str) and low and high and low != high and given not in (low, high):
 				raise ValueError(f'text-effect {style} {key} is {low} or {high}, not {given!r}')
+			words = getattr(module, 'CHOICES', {}).get(key)
+			if words and given not in words:
+				raise ValueError(f'text-effect {style} {key} is one of {", ".join(words)}, not {given!r}')
 		elif isinstance(given, bool) and not isinstance(default, bool) or not isinstance(given, (int, float)):
 			raise ValueError(f'text-effect {style} {key} must be a number, not {given!r}')
 		elif low is not None and not given >= low or high is not None and not given <= high:

@@ -156,8 +156,6 @@ GOO_KEYS = (
 )
 
 LOOK_COLOUR_KEYS = frozenset({'color', 'colour', 'tint'})
-#: Look settings whose choices the module's range columns leave as `None` (the docs list them).
-LOOK_CHOICES = {'build': ('solid', 'twigs')}
 
 
 def _look_of(part: dict):
@@ -829,6 +827,7 @@ class Playground(QWidget):
 
 	def _buildLookControls(self, layout: QVBoxLayout, index: int, part: dict, look: str, controls: dict) -> None:
 		module = textlooks.load(look)
+		words = getattr(module, 'CHOICES', {})      # settings that are one of a few words
 		light = ChoiceControl('light', ('default', 'sun', 'top', 'top-left', 'top-right'), part.get('light') or 'default',
 		                      'Where the light comes from (default follows the sun)')
 		light.default = 'default'
@@ -850,8 +849,8 @@ class Playground(QWidget):
 				control = ParamSlider(key, lo, hi, current, whole=whole, tip=help_text)
 				control.default = float(default)
 			elif isinstance(default, str) and (
-					(isinstance(low, str) and isinstance(high, str) and low and high and low != high) or key in LOOK_CHOICES):
-				options = (low, high) if isinstance(low, str) and isinstance(high, str) and low and high and low != high else LOOK_CHOICES[key]
+					(isinstance(low, str) and isinstance(high, str) and low and high and low != high) or key in words):
+				options = (low, high) if isinstance(low, str) and isinstance(high, str) and low and high and low != high else words[key]
 				current = part.get(key, default)
 				control = ChoiceControl(key, options, str(current), help_text)
 				control.default = str(default)

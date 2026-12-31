@@ -28,7 +28,8 @@ PICTURES = {
 	'lava': {'shape': ('shape.png', True), 'light': ('light.png', True), 'streams': ('rays.png', True), 'ripples': ('noise.png', False),
 	         'boil': ('boil.png', False), 'nextShape': ('shape.png', True), 'nextLight': ('light.png', True)},
 	'ice': {'shape': ('shape.png', True), 'light': ('light.png', True), 'strands': ('veins.png', True), 'curve': ('lens.png', True),
-	        'broken': ('breaks.png', True), 'rime': ('frost.png', False), 'lines': ('lines.png', False)},
+	        'broken': ('breaks.png', True), 'rime': ('frost.png', False), 'lines': ('lines.png', False),
+	        'held': ('frost.png', False), 'grown': ('frost.png', False)},     # stone in the ice, which only the Quick board has: never read here
 }
 
 VERTEX = """#version 450
@@ -71,8 +72,9 @@ def adapt(source: str) -> tuple[str, list]:
 	source = re.sub(r'layout\(binding = (\d+)\) uniform sampler2D (\w+);', r'layout(set = 0, binding = \1) uniform texture2D \2;', source)
 	source = re.sub(r'\bsampler2D (\w+)', r'texture2D \1', source)
 	source = _lookups(source)
+	source = source.replace(' * qt_Opacity * here;', ' * qt_Opacity;')      # `here` is always 1 without stone
 	source = re.sub(r'fragColor = vec4\((.+), 1\.0\) \* qt_Opacity;', r'fragColor = over(\1, textureLod(sampler2D(ground, smooth_), qt_TexCoord0, 0.0).rgb);', source)
-	assert 'qt_Opacity;' not in source.split('void main()')[1], 'the shader writes its colour in a way `adapt` does not know'
+	assert 'qt_Opacity' not in source.split('void main()')[1], 'the shader writes its colour in a way `adapt` does not know'
 	head = 'layout(set = 0, binding = 15) uniform sampler smooth_;\n' + OVER
 	at = source.index('const vec2 FIELD')
 	return source[:at] + head + source[at:], samplers

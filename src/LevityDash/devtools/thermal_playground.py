@@ -2,11 +2,10 @@
 """Dev-only desktop playground for the temperature reactivity of the ice / stone / lava number.
 
 One temperature control (-10..110 °F) drives the same path a `lava-ice: {stone: true}` label takes on the Quick
-board: `lib/ui/lava_ice.py` picks the look (lava at 86 °F and up, stone between, ice at 14 °F and down),
-`lib/ui/thermal_state.py` gives the twelve stone channels, `bakery.py` bakes the pictures of the reading in its own
-process, and the real `devtools/glass_quick/ThermalValue.qml` shows them: the numeral follows the temperature
-(98° at 98 ... 12° at 12), the state glides, a changed stone number crumbles into the next, both stone and lava are
-cross-dissolved in the last 4 °F before lava, and nothing moves while nothing changes.
+board: `lib/ui/lava_ice.py` picks the look (lava at 86 °F and up, the block of stone between, ice below 14 °F),
+`bakery.py` bakes the pictures of the reading in its own process, and the real `devtools/glass_quick/ThermalValue.qml`
+shows them: the numeral follows the temperature (98° at 98 ... 12° at 12), a new number fades in over the old one,
+cracks glow and water runs while they do, and nothing moves while nothing changes.
 
     python src/LevityDash/devtools/thermal_playground.py
     python src/LevityDash/devtools/thermal_playground.py --shot out.png [--temp 84] [--ground night]
@@ -58,11 +57,11 @@ from bakery import Bakery, job as bakeJob
 
 
 def _ui():
-	"""`lava_ice` and `thermal_state`: the real modules, loaded by path when the app package is not loaded.
+	"""`lava_ice`: the real module, loaded by path when the app package is not loaded.
 	Importing `LevityDash` starts the app (config, backend client), which a standalone playground must not do."""
 	if 'LevityDash.lib.ui.lava_ice' in sys.modules or 'LevityDash' in sys.modules:
-		from LevityDash.lib.ui import lava_ice, thermal_state
-		return lava_ice, thermal_state
+		from LevityDash.lib.ui import lava_ice
+		return lava_ice
 	ui = DEVTOOLS.parent / 'lib' / 'ui'
 	own = {}
 
@@ -79,30 +78,28 @@ def _ui():
 		own[package].__path__ = [str(ui)]
 		sys.modules[package] = own[package]
 	try:
-		thermal_state = load('LevityDash.lib.ui.thermal_state', ui / 'thermal_state.py')
 		load('LevityDash.lib.ui.thermal', ui / 'thermal.py')
 		lava_ice = load('LevityDash.lib.ui.lava_ice', ui / 'lava_ice.py')
 	finally:
 		for name, module in own.items():
 			if sys.modules.get(name) is module:
 				del sys.modules[name]
-	return lava_ice, thermal_state
+	return lava_ice
 
 
-lava_ice, thermal_state = _ui()
+lava_ice = _ui()
 
 #: The label's spec: `lava-ice: {stone: true}` with the default anchors — lava ≥ 86 °F, ice ≤ 14 °F.
 SPEC = lava_ice.LavaIce(stone=True)
 LAVA_F = SPEC.lavaFrom * 1.8 + 32.0          # 86 °F
-ICE_F = thermal_state.iceEnd(SPEC.span)      # 14 °F
-HOT_MARGIN = 4.0                             # last °F before lava where both stone and lava are drawn
+ICE_F = SPEC.iceEnd * 1.8 + 32.0             # 14 °F
 LANTERN = 0.55                               # quickthermal: light ice gives itself with a dark sky behind
 LOW, HIGH = -10.0, 110.0
 DEFAULT_TEMP = 62.0
 DEFAULT_GROUND = 'grid'
 SCENARIOS = (98, 90, 84, 62, 46, 28, 14, 8, -5)
 GROUNDS = {'grid': 'Black grid, white lines', 'night': 'Night sky', 'day': 'Day sky', 'card': 'Card'}
-CHANNELS = ('molten', 'crust', 'matte', 'damp', 'beads', 'drip', 'rime', 'crackWiden', 'skin', 'core', 'clarity', 'thaw')
+CHANNELS = {'hot': 'glow in the cracks', 'wet': 'soaked', 'flow': 'running water', 'ice': 'ice grown', 'split': 'pried apart'}      # rock.weathering
 SWEEP = (98.0, 10.0, 24.0)                   # start, low, seconds
 #: What is behind the number for `inner` (quickthermal `_inner` reads the sky's lightness): a representative colour.
 GROUND_SKY = {'grid': '#000000', 'night': '#222840', 'day': '#bfe0f8', 'card': '#23262d'}
@@ -137,16 +134,11 @@ def lookFor(fahrenheit: float) -> str:
 	return reading.look if reading is not None else 'none'
 
 
-def stateForReading(reading) -> tuple:
-	"""The twelve stone channels the board passes for this reading: of its rounded number, as `about.json` has it."""
-	celsius = reading.number if reading.unit == 'c' else (reading.number - 32.0) / 1.8
-	return thermal_state.stateAt(celsius, SPEC.span).values()
-
-
-def hotBlend(fahrenheit: float) -> float:
-	"""How much lava shows through a stone number at this temperature (quickthermal `_row`): 0 .. 1 over the last 4 °F."""
-	t = max(0.0, min(1.0, (fahrenheit - (LAVA_F - HOT_MARGIN)) / HOT_MARGIN))
-	return t * t * (3.0 - 2.0 * t)
+def stateForReading(reading) -> dict:
+	"""How far each thing in the stone has gone for this reading (`rock.weathering`), 0 .. 1."""
+	from rock import weathering
+	state = weathering(reading.number if reading.unit == 'c' else (reading.number - 32.0) / 1.8)
+	return {name: state[name] for name in CHANNELS}
 
 
 def innerForGround(ground: str) -> float:
@@ -210,11 +202,9 @@ class Playground(QWidget):
 		self.warnings, self.errors, self.problem = [], [], None
 		self.temp = DEFAULT_TEMP
 		self.ground = DEFAULT_GROUND
-		self.reading, self.look = None, 'stone'
+		self.reading, self.look = None, 'rock'
 		self.asked = None
-		self.baked, self.bakedLava = {}, {}
-		self._lastLook, self._lastState, self._from = None, None, None
-		self._changed, self._sent = 0.0, {}
+		self.baked, self._sent = {}, {}
 		self.clock, self.sweeping, self.sweepT0 = 0.0, False, 0.0
 
 		self.view = QQuickView()
@@ -398,45 +388,14 @@ class Playground(QWidget):
 		self.message(f'{textAt(self.temp)} ({self.look})')
 
 	def ask(self, reading):
-		"""A new reading: the same hand-over quickthermal asks its Bakery for, with the state glide's starting point."""
-		previous = self._lastLook
-		if self._lastState is not None:
-			self._from = self._lastState
-		elif previous == 'lava':
-			self._from = list(thermal_state.stateAt(SPEC.lavaFrom, SPEC.span).values())
-		elif previous == 'ice':
-			self._from = list(thermal_state.stateAt((ICE_F - 32.0) / 1.8, SPEC.span).values())
-		else:
-			self._from = None
+		"""A new reading: asks the bakery for its number, as quickthermal does."""
 		self.asked, self.reading, self.look = reading, reading, reading.look
-		label_celsius = reading.number if reading.unit == 'c' else (reading.number - 32.0) / 1.8
-		self._lastLook = reading.look
-		self._lastState = list(thermal_state.stateAt(label_celsius, SPEC.span).values())
-		self._changed = time.monotonic()
 		self.problem = None
-		self.bakery.want(self.SLOT, reading.number, reading.unit, reading.look, sign=reading.sign)
-		if reading.look == 'stone' and self.wantsLava():
-			self.bakery.want(self.SLOT + '#lava', reading.number, reading.unit, 'lava', sign=reading.sign)
-		else:
-			self.bakery.forget(self.SLOT + '#lava')
-			self.bakedLava.pop(self.SLOT, None)
+		self.bakery.want(self.SLOT, reading.number, reading.unit, reading.look, sign=reading.sign, span=SPEC.span)
 		self.sendPreview()
 		self.kickClock()
 
-	def wantsLava(self) -> bool:
-		reading = self.asked
-		if reading is None or reading.look != 'stone':
-			return False
-		celsius = reading.number if reading.unit == 'c' else (reading.number - 32.0) / 1.8
-		return celsius * 1.8 + 32.0 > LAVA_F - HOT_MARGIN
-
 	def arrived(self, slot: str, made: dict):
-		if slot == self.SLOT + '#lava':
-			if self.wantsLava():
-				self.bakedLava[self.SLOT] = made
-				self.sendPreview()
-				self.kickClock()
-			return
 		if slot != self.SLOT or self.asked is None:
 			return
 		wanted = self.bakery.wanted.get(self.SLOT)
@@ -464,21 +423,6 @@ class Playground(QWidget):
 		if made is None:
 			return
 		self._send('made', {'look': made['look'], 'folder': made['folder'], 'props': made.get('props') or {}, 'hang': flatHang(made.get('hang'))})
-		if made['look'] == 'stone':
-			celsius = made.get('celsius', 0.0)
-			state = list(thermal_state.stateAt(celsius, SPEC.span).values())
-			hot = hotBlend(celsius * 1.8 + 32.0)
-			lava = self.bakedLava.get(self.SLOT) if hot > 0.01 else None
-			self._send('rowState', state)
-			self._send('rowFrom', self._from)
-			self._send('rowHot', hot)
-			self._send('rowLava', {'folder': lava['folder'], 'hang': padHang(lava.get('hang')), 'props': lava.get('props') or {}} if lava else None)
-			self._send('rowSeed', int(made.get('seed', 1)))
-		else:
-			self._send('rowState', None)
-			self._send('rowFrom', None)
-			self._send('rowHot', 0.0)
-			self._send('rowLava', None)
 
 	# -- frame clock: like glass_quick/layer.qml's thermal timer
 
@@ -492,16 +436,11 @@ class Playground(QWidget):
 			return (30, 'a drop falls') if live else (20, 'boil')
 		if made['look'] == 'ice':
 			return 0, 'ice keeps its picture'
-		celsius = made.get('celsius', 0.0)
-		state = list(thermal_state.stateAt(celsius, SPEC.span).values())
-		if time.monotonic() - self._changed < 2.6:
-			return 30, 'settling'
-		if state[0] > 0.05:
-			return 20, 'seams glow'
-		if state[5] > 0.05:
-			return 15, 'a runner'
-		if state[6] > 0.05:
-			return 10, 'sparkle'
+		if made['look'] == 'rock':
+			props = made.get('props') or {}
+			if props.get('hot', 0) > 0.03:
+				return 20, 'cracks glow'
+			return (15, 'water runs') if props.get('flow', 0) > 0.05 and not props.get('ice', 0) else (0, 'nothing moving')
 		return 0, 'nothing moving'
 
 	def kickClock(self):
@@ -609,11 +548,7 @@ class Playground(QWidget):
 		look = reading.look if reading is not None else '—'
 		self.lookLabel.setText(f'active look: {look}   ({textAt(self.temp)} at {self.temp:.1f} °F)')
 		if reading is not None:
-			state = list(stateForReading(reading))
-			rows = []
-			for start in range(0, len(CHANNELS), 4):
-				rows.append('  '.join(f'{name:<11}{value:4.2f}' for name, value in zip(CHANNELS[start:start + 4], state[start:start + 4])))
-			self.stateLabel.setText(f'{textAt(self.temp)} stone channels\n' + '\n'.join(rows))
+			self.stateLabel.setText(f'{textAt(self.temp)} stone\n' + '\n'.join(f'{CHANNELS[name]:<20}{value:4.2f}' for name, value in stateForReading(reading).items()))
 		else:
 			self.stateLabel.setText('')
 		self.status()
@@ -625,9 +560,7 @@ class Playground(QWidget):
 		reading = self.reading
 		if reading is None:
 			return 'waiting', 0
-		keys = [(bakeJob(reading.number, reading.unit, reading.look, sign=reading.sign)['key'], self.baked.get(self.SLOT))]
-		if reading.look == 'stone' and self.wantsLava():
-			keys.append((bakeJob(reading.number, reading.unit, 'lava', sign=reading.sign)['key'], self.bakedLava.get(self.SLOT)))
+		keys = [(bakeJob(reading.number, reading.unit, reading.look, sign=reading.sign, span=SPEC.span)['key'], self.baked.get(self.SLOT))]
 		waiting = [key for key, made in keys if not (made and Path(made.get('folder', '')).name == key)]
 		if not waiting:
 			return 'ready', 0
@@ -674,7 +607,7 @@ class Playground(QWidget):
 		return sum(full.pixel(x, y) != bare.pixel(x, y) for x in xs for y in ys) / (len(xs) * len(ys)) > 0.02
 
 	def settle(self, seconds: float = 60.0, extra: float = 0.15) -> bool:
-		"""Runs the event loop until the current reading (and its lava hand-over, near the lava end) is on screen."""
+		"""Runs the event loop until the current reading is on screen."""
 		end = time.perf_counter() + seconds
 		quiet = None
 		while time.perf_counter() < end:
@@ -725,8 +658,8 @@ def selftest(window: Playground) -> tuple[list, int]:
 	check(window.previewShown(), 'start: preview is blank')
 
 	# The real table's ice end for the default span is 13.7 °F (the 14 °F anchor mapped through 1..30 °C): 14.0 is
-	# still stone (its core at 1%), 13.5 is ice. Lava switches at 86 °F.
-	for temp, look in ((98.0, 'lava'), (86.0, 'lava'), (85.9, 'rock'), (84.0, 'rock'), (62.0, 'rock'), (46.0, 'rock'), (44.0, 'rock'), (43.0, 'stone'), (26.0, 'stone'), (14.0, 'stone'), (13.5, 'ice'), (8.0, 'ice'), (-5.0, 'ice')):
+	# still stone, 13.5 is ice. Lava switches at 86 °F.
+	for temp, look in ((98.0, 'lava'), (86.0, 'lava'), (85.9, 'rock'), (84.0, 'rock'), (62.0, 'rock'), (46.0, 'rock'), (44.0, 'rock'), (43.0, 'rock'), (26.0, 'rock'), (14.0, 'rock'), (13.5, 'ice'), (8.0, 'ice'), (-5.0, 'ice')):
 		window.slider.setValue(int(round(temp * 10)))     # drive the slider itself, as a person would
 		QApplication.processEvents()
 		settled(f'{temp:g} °F')
@@ -738,14 +671,8 @@ def selftest(window: Playground) -> tuple[list, int]:
 		text = json.loads(about.read_text())['text'] if about and about.is_file() else None
 		check(text == textAt(temp), f'{temp:g} °F: numeral text is {text!r}, expected {textAt(temp)!r}')
 		check(textAt(temp) in window.lookLabel.text(), f'{temp:g} °F: readout does not show {textAt(temp)}')
-		if temp == 84.0:
-			check(window.root.property('rowLava') is not None, '84 °F: the lava hand-over was not requested')
-			check(abs(window.root.property('rowHot') - hotBlend(84.0)) < 1e-3, f'84 °F: rowHot is {window.root.property("rowHot")}')
 		if temp in (26.0, 62.0, 84.0):
-			state = list(stateForReading(window.reading))
-			check(len(state) == 12 and any(v > 0 for v in state), f'{temp:g} °F: the stone state is empty')
-			check(all(name in window.stateLabel.text() for name in CHANNELS), f'{temp:g} °F: the readout misses channels')
-			check(window.stateLabel.text().strip() != '', f'{temp:g} °F: the 12-channel readout is empty')
+			check(all(name in window.stateLabel.text() for name in CHANNELS.values()), f'{temp:g} °F: the readout misses something')
 
 	window.setTemperature(98.0)
 	settled('sweep start')
@@ -816,8 +743,8 @@ def listing() -> str:
 	return '\n'.join([
 		'scenarios: ' + ', '.join(f'{t:g}°F ({lookFor(t)})' for t in SCENARIOS),
 		'grounds: ' + ', '.join(GROUNDS),
-		f'looks: lava ≥ {LAVA_F:g} °F, stone between, ice ≤ {ICE_F:.1f} °F (the table end, ~14 °F); dual bake from {LAVA_F - HOT_MARGIN:g} °F',
-		'channels: ' + ' '.join(CHANNELS),
+		f'looks: lava ≥ {LAVA_F:g} °F, stone between, ice ≤ {ICE_F:.1f} °F (the table end, ~14 °F)',
+		'stone: ' + ', '.join(CHANNELS.values()),
 	])
 
 

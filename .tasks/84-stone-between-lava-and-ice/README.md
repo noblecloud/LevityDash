@@ -5,6 +5,10 @@ transitions/animations". The idea (from the "Finish lava and frost temperatures"
 `lava-ice` temperature label stops being "the label's own look" and becomes ONE material the temperature walks through.
 Neal has not confirmed the moss detail (see "Moss"); everything else here is what he heard and approved.
 
+> **Replaced 12-31, same day.** Neal on the flat stone below 44 °F: "at the lower temps it looks like pavement". The carved block (`rock.py`, `Rock.qml`)
+> now goes all the way from lava to ice and its cracks carry the melt, the water and the ice. `Stone.qml`, `stone.frag`, `thermal_state.py` and the baked
+> tiles named below are gone. What is true now is in `devtools/lava_quick/README.md`, "Stone". The rest of this file is history.
+
 **Temperature values only, never the clock.** Opt-in; the default look of every label stays as it is today.
 
 ## The story, hot to cold

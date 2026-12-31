@@ -21,6 +21,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 KEEP = 80                       # finished numbers, about 1 MB each
 NICE = 15
+SPAN = 1.0, 30.0                # °C: the span `rock.weathering` is written for (34 to 86 °F)
 
 
 @lru_cache(1)
@@ -28,9 +29,13 @@ def _code() -> str:
 	return hashlib.sha1(b''.join((HERE / name).read_bytes() for name in ('bake.py', 'freeze.py', 'rock.py', 'bakery.py'))).hexdigest()
 
 
-def job(number: int, unit='f', look='ice', font=None, axes=None, sign='°') -> dict:
-	"""What to bake for a whole number of degrees, followed by `sign`. `key` names the result, and changes with the code too."""
+def job(number: int, unit='f', look='ice', font=None, axes=None, sign='°', span=None) -> dict:
+	"""What to bake for a whole number of degrees, followed by `sign`. `key` names the result, and changes with the code too. `span` is for a label
+	that is stone between ice and lava: where the one ends and the other begins, in °C. The stone and the crust of the lava then go by that (`felt`)."""
 	made = {'text': f'{number}{sign}', 'celsius': round((number - 32) / 1.8 if unit == 'f' else number, 3), 'look': look, 'font': font, 'axes': axes}
+	if span is not None and look != 'ice':
+		cold, hot = span
+		made['felt'] = round(SPAN[1] + (made['celsius'] - hot) * (1 if made['celsius'] >= hot else (SPAN[1] - SPAN[0]) / (hot - cold)), 3)
 	return {**made, 'key': hashlib.sha1((_code() + json.dumps(made, sort_keys=True)).encode()).hexdigest()[:20]}
 
 
@@ -47,26 +52,24 @@ def across(shape) -> list:
 
 def make(job: dict, folder: Path) -> Path:
 	"""Bakes one job into `folder`/key. The folder appears complete or not at all."""
-	from bake import FONT, bake, rays
+	from bake import FONT, bake, crusted, rays
 	from freeze import freeze, weather
 	out, part = folder / job['key'], folder / f"{job['key']}.{os.getpid()}.part"
 	font, axes = job['font'] or FONT, tuple(map(tuple, job['axes'])) if job['axes'] else None
-	import zlib
-	about = {'text': job['text'], 'look': job['look'], 'props': {}, 'hang': [], 'seed': zlib.crc32(job['text'].encode()) & 0xffff, 'celsius': job['celsius']}
+	about = {'text': job['text'], 'look': job['look'], 'props': {}, 'hang': []}
 	if job['look'] == 'ice':
 		arguments, about['props'] = weather(job['celsius'])
 		pictures = freeze(job['text'], axes, font, **arguments)
-	elif job['look'] == 'stone':
-		from bake import stonepictures
-		_, about['props'] = weather(job['celsius'])
-		pictures = stonepictures(job['text'], job['celsius'], axes=axes, path=font)
 	elif job['look'] == 'rock':
-		from rock import rockpictures
-		_, about['props'] = weather(job['celsius'])
-		pictures = rockpictures(job['text'], job['celsius'], axes=axes, path=font)
+		from rock import rockpictures, weathering
+		_, ice = weather(job['celsius'])
+		state = weathering(job.get('felt', job['celsius']))
+		about['props'] = {**{name: ice[name] for name in ('powder', 'rim', 'bevel')}, 'wetIce': ice['wet'], **{name: round(state[name], 4) for name in ('hot', 'wet', 'flow', 'ice', 'split')}}
+		pictures = rockpictures(job['text'], job['celsius'], axes=axes, path=font, felt=job.get('felt'))
 	else:
-		shape, light, about['hang'] = bake(job['text'], {}, axes=axes, path=font)
+		shape, light, about['hang'] = bake(job['text'], {}, axes=axes, path=font, amount=crusted(job['felt']) if 'felt' in job else 0.16)
 		pictures = {'shape': shape, 'light': light, 'rays': rays(shape)}
+	about['props']['celsius'] = job['celsius']
 	about['ink'] = across(pictures['shape'])
 	shutil.rmtree(part, ignore_errors=True)
 	part.mkdir(parents=True)
@@ -152,13 +155,13 @@ class Bakery(QObject):
 		self.wanted, self.asked, self.next = {}, {}, {}                  # slot -> key, key -> job sent and not answered, slot -> neighbours to bake after it
 		self.process, self.deaths, self.rest = None, 0, b''
 
-	def want(self, slot: str, degrees: float, unit='f', look='ice', font=None, axes=None, neighbours=True, sign='°'):
+	def want(self, slot: str, degrees: float, unit='f', look='ice', font=None, axes=None, neighbours=True, sign='°', span=None):
 		number = round(degrees)
-		asked = job(number, unit, look, font, axes, sign)
+		asked = job(number, unit, look, font, axes, sign, span)
 		if self.wanted.get(slot) == asked['key']:
 			return
 		self.wanted[slot] = asked['key']
-		self.next[slot] = [job(number + step, unit, look, font, axes, sign) for step in (1, -1)] if neighbours else []
+		self.next[slot] = [job(number + step, unit, look, font, axes, sign, span) for step in (1, -1)] if neighbours else []
 		if not self._deliver(asked['key']):
 			self._send(asked)
 

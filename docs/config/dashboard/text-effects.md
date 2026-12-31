@@ -98,7 +98,7 @@ A look draws the letters as something else. It is one still picture made from th
 | `wind` | Blown into streaks. |
 | `wool` | Knitted from chunky wool. |
 | `mercury` | Poured in liquid mercury. |
-| `wood` | Built from branches: a round log for every stroke, with furrowed bark (or birch, or peeled wood), sawn ends with year rings, knots and side twigs. |
+| `wood` | Built from wood: hefty logs, thin sticks, thick bark or planed lumber, of six kinds of tree, with twigs and leaves if you like. |
 | `fireflies` | Glowing fireflies that hover round the letters and blink (an overlay: it draws over the letters and any other effect, never replaces them). `fairy` adds fluttering wings and a sparkle trail. |
 
 ```yaml
@@ -220,20 +220,23 @@ Made for a barometer. The metal mirrors a bright ceiling, a dark horizon and a f
 
 | Setting | Default | Range | |
 |---|---|---|---|
-| `build` | `logs` | `logs`, `twigs` | `logs`: one round branch for each stroke; `twigs`: a bundle of thin sticks for each stroke |
-| `kind` | `oak` | `oak`, `birch`, `bare` | Furrowed brown bark, white bark with dark dashes, or peeled wood with its grain |
-| `bundle` | 4 | 2 to 6 | Sticks laid along each stroke, for `build: twigs` |
-| `thick` | 1.0 | 0.5 to 1.2 | How thick the wood is, a share of the stroke |
-| `bend` | 0.3 | 0 to 1 | How crooked it grew |
-| `bark` | 0.7 | 0 to 1.5 | How deep the bark is |
-| `knots` | 0.5 | 0 to 1 | How many knots and pruned stubs there are |
-| `twigs` | 0.4 | 0 to 1 | How many short side twigs grow out of it |
-| `buds` | 0.0 | 0 to 1 | Small green leaves on the twigs |
+| `build` | `logs` | `logs`, `sticks`, `bark`, `lumber` | One hefty gnarled branch for each stroke, with forks, stumps and sawn or broken ends, many thin sticks laid along it, the letter broken out of thick bark, or the letter cut from planed boards |
+| `kind` | `oak` | `oak`, `walnut`, `pine`, `birch`, `cherry`, `drift` | The tree. It sets the bark, the colour and grain of the wood, and the leaves. `drift` is grey driftwood without bark |
+| `twigs` | -1 | -1 to 1 | How many side twigs grow out of it, on any build. -1 is a few on logs and sticks, and none on bark, lumber or small text |
+| `leaves` | 0.0 | 0 to 1 | How many leaves the twigs have: lobed on oak, needles on pine. Leaves bring twigs with them |
+| `thick` | 1.0 | 0.5 to 1.2 | How thick logs and sticks are, a share of the stroke |
+| `bend` | 0.4 | 0 to 1 | How crooked logs and sticks are. At 0 a log follows the letter |
+| `bark` | 0.7 | 0 to 1.5 | How deep the bark is, or how strongly the grain of lumber stands up |
+| `knots` | 0.5 | 0 to 1 | How many knots there are |
 | `tint` | 0.0 | 0 to 1 | How much the label's colour shows through the wood |
-| `warm` | 0.6 | 0 to 1 | From grey, weathered wood (0) to warm brown (1) |
-| `cut` | 0.6 | 0 to 1 | How far the sawn ends face you |
 
-The middle line of every stroke is a branch. It is split where it turns a corner, so a 7 is two logs with one lying over the other. A ring is one branch bent round until its end lies on its start, and a dot is a slice of a log. On a dark card `kind: birch` is the easiest to read, also when small. On shapes it suits thin outlines (bars, arcs and icons). A wide filled card has no stroke to follow.
+```yaml
+text-effect: {style: wood, kind: birch}
+text-effect: {style: wood, build: sticks, kind: pine, leaves: 0.5}
+text-effect: {style: wood, build: lumber, kind: walnut}
+```
+
+In logs and sticks the middle line of every stroke is a branch. It is split where it turns a corner, so a 7 is two logs with one lying over the other. A ring is one branch bent round until its end lies on its start, and a dot is a short piece of a log standing on its end. You look from the left and a little from below, so each log shows its sawn end only where that end faces you. Lumber is cut out of a tree that grew for it: the arches, the knots and the end grain on the cut sides are the same year rings. Lumber and `kind: birch` are the easiest to read on a dark card, also when small. On shapes, logs and sticks suit thin outlines (bars, arcs and icons), because a wide filled card has no stroke to follow; `bark` and `lumber` suit any shape.
 
 ![The six looks](../../design-references/text-looks.png)
 
@@ -435,9 +438,9 @@ poetry run python src/LevityDash/devtools/text_playground.py --list       # ever
 
 `lava-ice: true` on a temperature's `valueLabel` turns the number to moving lava at 86°F and above and to clear ice at 34°F and below. Between the two the label keeps its own look, `text-effect` included. Set the limits with `lava-ice: {lava-from: 90°F, ice-until: 28°F}`; any temperature unit works.
 
-Add `stone: true` (`lava-ice: {stone: true}`, or with your own `lava-from`/`ice-until`) and the mild range becomes one stone material that changes with the reading instead of keeping the label's look: warm cracked seams near the lava end, quiet dry basalt around 68–56°F, a damp film and beads, a slow runner, frost and opened cracks near freezing, then an ice skin growing in from the edges while the dark stone core breaks up, handing over to ice at the table's cold end. The state is a function of temperature only (never the clock); the stone glides at 30 fps while a new reading settles, runs at 20 fps while seams glow, 15 for a runner and 10 for sparkle, and is held still otherwise. It is off by default, so every existing label keeps its look. The full table is in `devtools/lava_quick/README.md` (Stone) and the twelve channels in `lib/ui/thermal_state.py`; `moss` exists in the shader at 0 and is not wired to data.
+Add `stone: true` (`lava-ice: {stone: true}`, or with your own `lava-from`/`ice-until`) and the number is a carved block of stone in the mild range instead of the label's own look. Its cracks tell the temperature: they glow below the lava end, go dark and dry around 60°F, let water out that soaks the stone and runs down it from about 55°F, and below freezing that water grows into ice from the cracks and edges until only clear ice is left (14°F at the default limits). The lava itself crusts over as it cools from 97°F to 86°F. It moves only while the cracks glow (20 fps) or water runs (15 fps). It needs the Quick board, and it is off by default, so every existing label keeps its look. The table is in `devtools/lava_quick/README.md` (Stone).
 
-To play the hand-over live, `python src/LevityDash/devtools/thermal_playground.py` opens a playground with one -10..110 °F control driving the board's own path (`lava_ice.read`, `thermal_state.stateAt`, `Bakery` and `glass_quick/ThermalValue.qml`): the numeral follows the temperature, the stone state glides and a changed number crumbles, stone and lava cross-dissolve from 82 °F, and a readout lists the look, the twelve channels, the bake state and the fps cap. `--shot OUT.png [--temp F] [--ground G]` and `--selftest` are non-focusing and open no visible window; `--list` prints the scenarios, grounds and boundaries.
+To see it live, `python src/LevityDash/devtools/thermal_playground.py` opens a playground with one -10..110 °F control on the board's own path: the numeral follows the temperature, and a readout lists the look, how far each thing has gone, the bake and the fps cap. `--shot OUT.png [--temp F] [--ground G]` and `--selftest` are non-focusing and open no visible window; `--list` prints the scenarios, grounds and boundaries.
 
 It needs the optional `wgpu` package (`poetry run pip install "wgpu==0.25.0"`). Without it the label simply keeps its own look. The pictures are drawn on a worker thread, 12 a second for lava and 20 while a drop falls (`LEVITY_LAVA_FPS=8,16` changes both, `LEVITY_LAVA_ICE=0` turns the effect off). Ice is still: it is drawn again only when the sky behind it changes. A new number takes a second or two to prepare the first time, and the old one stays up until then. Only whole degrees are drawn this way, and only digits at least 34 px tall.
 
@@ -469,7 +472,7 @@ Sheet: [`shape-effects.levity`](https://github.com/noblecloud/LevityDash/blob/do
 |---|---|
 | `shadow`, `emboss`, `deboss`, `bevel`, `extrude`, `goo`, `readable` | Any outline, as they are. Subtle on a thin bar, as on thin letters. |
 | `cloud`, `water`, `moss`, `dirt`, `snow`, `wind`, `wool`, `mercury` | Any outline, as they are. `moss`, `dirt` and `mercury` have their own materials and ignore the colour's hue. A big flat area (a card) shows the material's whole pattern, which suits `moss`, `wool`, `snow` and `cloud`; `water` and `mercury` read best on a line-shaped fill. |
-| `wood` | Thin outlines, as they are: a bar, an arc, an icon. A wide area or a card has no strokes to follow, so its bundle turns into a blob; use it on text, icons and thin bars. |
+| `wood` | Logs and `build: sticks` take thin outlines, as they are: a bar, an arc, an icon. A wide area or a card has no strokes to follow, so use `build: lumber` or `build: bark` there. |
 | `neon` | A tube along the middle of the shape, which is right for a bar, an arc or an icon. For an area or a card write `{style: neon, outline: 1}`: the tube runs round the edge instead. |
 | `fireflies` | Over the shape, never in place of it: the habitat is the shape's outline and the dots are clamped inside the picture. Works in a list with any look (`[moss, {style: fireflies}]`). A bar or gauge's reveal clip hides the dots outside the value for free. |
 | `lava`, `ice` (the temperature look) | Not carried over: they are about a temperature reading, not a shape. |
