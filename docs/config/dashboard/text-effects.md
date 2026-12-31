@@ -98,7 +98,7 @@ A look draws the letters as something else. It is one still picture made from th
 | `wind` | Blown into streaks. |
 | `wool` | Knitted from chunky wool. |
 | `mercury` | Poured in liquid mercury. |
-| `wood` | Built from wood: hefty logs, thin sticks, thick bark or planed lumber, of six kinds of tree, with twigs and leaves if you like. |
+| `wood` | Built from wood: hefty logs, thin sticks, thick bark or nailed planks, of six kinds of tree, with twigs and leaves if you like. |
 | `fireflies` | Glowing fireflies that hover round the letters and blink (an overlay: it draws over the letters and any other effect, never replaces them). `fairy` adds fluttering wings and a sparkle trail. |
 
 ```yaml
@@ -220,11 +220,11 @@ Made for a barometer. The metal mirrors a bright ceiling, a dark horizon and a f
 
 | Setting | Default | Range | |
 |---|---|---|---|
-| `build` | `logs` | `logs`, `sticks`, `bark`, `lumber` | One hefty gnarled branch for each stroke, with forks, stumps and sawn or broken ends, many thin sticks laid along it, the letter broken out of thick bark, or the letter cut from planed boards |
+| `build` | `logs` | `logs`, `sticks`, `bundle`, `bark`, `lumber`, `cut` | One hefty gnarled branch for each stroke, with forks, stumps and sawn or broken ends, one thin stick bent along each stroke, many of them laid across each other, torn and curled pieces of bark, planks sawn to length and nailed together, or the letter cut in one piece from glued boards |
 | `kind` | `oak` | `oak`, `walnut`, `pine`, `birch`, `cherry`, `drift` | The tree. It sets the bark, the colour and grain of the wood, and the leaves. `drift` is grey driftwood without bark |
-| `twigs` | -1 | -1 to 1 | How many side twigs grow out of it, on any build. -1 is a few on logs and sticks, and none on bark, lumber or small text |
+| `twigs` | -1 | -1 to 1 | How many side twigs grow out of it, on any build. -1 is a few on logs, and none on the others or on small text |
 | `leaves` | 0.0 | 0 to 1 | How many leaves the twigs have: lobed on oak, needles on pine. Leaves bring twigs with them |
-| `thick` | 1.0 | 0.5 to 1.2 | How thick logs and sticks are, a share of the stroke |
+| `thick` | 1.0 | 0.5 to 1.2 | How thick logs, sticks and planks are, a share of the stroke |
 | `bend` | 0.4 | 0 to 1 | How crooked logs and sticks are. At 0 a log follows the letter |
 | `bark` | 0.7 | 0 to 1.5 | How deep the bark is, or how strongly the grain of lumber stands up |
 | `knots` | 0.5 | 0 to 1 | How many knots there are |
@@ -472,7 +472,7 @@ Sheet: [`shape-effects.levity`](https://github.com/noblecloud/LevityDash/blob/do
 |---|---|
 | `shadow`, `emboss`, `deboss`, `bevel`, `extrude`, `goo`, `readable` | Any outline, as they are. Subtle on a thin bar, as on thin letters. |
 | `cloud`, `water`, `moss`, `dirt`, `snow`, `wind`, `wool`, `mercury` | Any outline, as they are. `moss`, `dirt` and `mercury` have their own materials and ignore the colour's hue. A big flat area (a card) shows the material's whole pattern, which suits `moss`, `wool`, `snow` and `cloud`; `water` and `mercury` read best on a line-shaped fill. |
-| `wood` | Logs and `build: sticks` take thin outlines, as they are: a bar, an arc, an icon. A wide area or a card has no strokes to follow, so use `build: lumber` or `build: bark` there. |
+| `wood` | Logs, `build: sticks`, `bundle` and `lumber` take thin outlines, as they are: a bar, an arc, an icon. A wide area or a card has no strokes to follow, so use `build: cut` or `build: bark` there. |
 | `neon` | A tube along the middle of the shape, which is right for a bar, an arc or an icon. For an area or a card write `{style: neon, outline: 1}`: the tube runs round the edge instead. |
 | `fireflies` | Over the shape, never in place of it: the habitat is the shape's outline and the dots are clamped inside the picture. Works in a list with any look (`[moss, {style: fireflies}]`). A bar or gauge's reveal clip hides the dots outside the value for free. |
 | `lava`, `ice` (the temperature look) | Not carried over: they are about a temperature reading, not a shape. |
