@@ -53,3 +53,4 @@ from .Marks import Marks
 from .Graph import *
 from .polar.item import Polar
 from .weathermap.item import WeatherMap
+from .image.item import Image

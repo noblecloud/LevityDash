@@ -1,0 +1,47 @@
+# Made-up gradient pictures for the image item: each fit mode, and a tall picture in a landscape box with and
+# without `focus`. The wide picture is a fixed file next to this board; the tall one comes through the
+# `media.now.art` key, supplied by the `image-demo` scenario:
+#   poetry run python src/LevityDash/devtools/render_dashboard.py out.png --levity docs/design-references/image-fits.levity --scenario image-demo
+items:
+- type: group
+  name: board
+  items:
+  - type: image
+    name: wide-cover
+    source: images/image-item-wide.svg
+    fit: cover
+    radius: 4%
+    geometry: {x: 2%, y: 2%, width: 30%, height: 44%}
+  - type: image
+    name: wide-contain
+    source: images/image-item-wide.svg
+    fit: contain
+    radius: 4%
+    geometry: {x: 35%, y: 2%, width: 30%, height: 44%}
+  - type: image
+    name: wide-fill
+    source: images/image-item-wide.svg
+    fit: fill
+    radius: 4%
+    geometry: {x: 68%, y: 2%, width: 30%, height: 44%}
+  - type: image
+    name: tall-cover
+    source: media.now.art
+    fit: cover
+    radius: 4%
+    geometry: {x: 2%, y: 52%, width: 30%, height: 44%}
+  - type: image
+    name: tall-focus
+    source: media.now.art
+    fit: cover
+    focus: [0.5, 0.2]
+    radius: 4%
+    geometry: {x: 35%, y: 52%, width: 30%, height: 44%}
+  - type: image
+    name: tall-contain
+    source: media.now.art
+    fit: contain
+    radius: 4%
+    credit: true
+    caption: Made-up tall gradient
+    geometry: {x: 68%, y: 52%, width: 30%, height: 44%}
