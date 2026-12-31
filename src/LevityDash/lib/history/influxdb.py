@@ -135,6 +135,29 @@ class InfluxDBBackend(QueuedBackend):
 		rows = self._query(f'select time, key, value, number, fetched from {TABLE} where {self._where(plugin, stream, since, until, key)} order by time, key')
 		return [s for row in rows or () if (s := self._sample(plugin, stream, row)) is not None]
 
+	def has(self, plugin: str, stream: str, key: str, since, until=None) -> bool:
+		rows = self._query(f'select 1 as found from {TABLE} where {self._where(plugin, stream, since, until, key)} limit 1')
+		return bool(rows)
+
+	def values(self, plugin: str, stream: str, key: str, since, until=None):
+		"""`(ts, number)` of every row in the span, numeric or not, fetched as two columns only."""
+		rows = self._query(f'select time, number from {TABLE} where {self._where(plugin, stream, since, until, key)} order by time')
+		out = []
+		for row in rows or ():
+			try:
+				ts = _parseTime(row['time'])
+			except (ValueError, TypeError, KeyError):
+				continue
+			number = row.get('number')
+			try:
+				value = None if number is None else float(number)
+			except (TypeError, ValueError):
+				value = None
+			if value is not None and not math.isfinite(value):
+				value = None
+			out.append((ts, value))
+		return out
+
 	def extent(self, plugin: str, stream: str, key: str, since, until=None) -> Extent:
 		rows = self._query(f'select count(number) as n, min(number) as low, max(number) as high, avg(number) as mean from {TABLE} where {self._where(plugin, stream, since, until, key)}')
 		if not rows:
