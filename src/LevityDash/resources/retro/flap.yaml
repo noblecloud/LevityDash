@@ -1,0 +1,103 @@
+# Split-flap board (task 73): a card per cell, each with a top and a bottom leaf,
+# hinged at the middle. The glyph values are the characters themselves; the kind draws
+# them with the display face, clipped to the two leaves.
+#
+# `sequences` are the card orders a cell can flip through (`look.sequence`): a change
+# plays one flip per card between the old and the new character, wrapping round the list.
+kind: flap
+title: Split-flap board
+aspect: 0.68
+gap: 0.035
+coverage: " ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789.,-:+/%°"
+approximations:
+  á: A
+  à: A
+  â: A
+  ä: A
+  ã: A
+  å: A
+  é: E
+  è: E
+  ê: E
+  ë: E
+  í: I
+  ì: I
+  î: I
+  ï: I
+  ó: O
+  ò: O
+  ô: O
+  ö: O
+  õ: O
+  ú: U
+  ù: U
+  û: U
+  ü: U
+  ñ: N
+  ç: C
+  ß: S
+  µ: U
+  ×: X
+  '−': '-'
+  '–': '-'
+  '—': '-'
+  '£': L
+  '¥': Y
+  '€': E
+sequences:
+  alphanumeric: " ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789.,-:+/%°"
+  alphabet: "ABCDEFGHIJKLMNOPQRSTUVWXYZ"
+  letters: "ABCDEFGHIJKLMNOPQRSTUVWXYZ"
+  digits: "0123456789"
+  numeric: "0123456789.-:"
+ghost: ' '
+placeholder: placeholder
+default-cells: 8
+glyphs:
+  ' ': ' '
+  'A': 'A'
+  'B': 'B'
+  'C': 'C'
+  'D': 'D'
+  'E': 'E'
+  'F': 'F'
+  'G': 'G'
+  'H': 'H'
+  'I': 'I'
+  'J': 'J'
+  'K': 'K'
+  'L': 'L'
+  'M': 'M'
+  'N': 'N'
+  'O': 'O'
+  'P': 'P'
+  'Q': 'Q'
+  'R': 'R'
+  'S': 'S'
+  'T': 'T'
+  'U': 'U'
+  'V': 'V'
+  'W': 'W'
+  'X': 'X'
+  'Y': 'Y'
+  'Z': 'Z'
+  '0': '0'
+  '1': '1'
+  '2': '2'
+  '3': '3'
+  '4': '4'
+  '5': '5'
+  '6': '6'
+  '7': '7'
+  '8': '8'
+  '9': '9'
+  '.': '.'
+  ',': ','
+  '-': '-'
+  ':': ':'
+  '+': '+'
+  '/': '/'
+  '%': '%'
+  '°': '°'
+  box: '?'
+  placeholder: '·'

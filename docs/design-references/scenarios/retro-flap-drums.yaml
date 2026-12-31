@@ -1,0 +1,8 @@
+# Made-up readings for the split-flap and rolling-drum gallery (`docs/design-references/retro-flap-drums.levity`).
+# Use with `--scenario retro-flap-drums`.
+name: retro-flap-drums
+description: 'A made-up energy counter and meter reading for the split-flap and rolling-drum gallery.'
+keys:
+  home.energy.used: {value: 199, unit: int, title: Energy used}
+  retro.counter: {value: 456, unit: int, title: Counter}
+  retro.meter: {value: 246.8, unit: int, title: Meter}

@@ -58,6 +58,13 @@ class RetroKind:
 	SELF_SOURCED: bool = False
 	#: True when the kind implements `drawTransitionFrame` (the shared pair flipbook).
 	TRANSITION: bool = False
+	#: False when the kind must keep its picture as it is when stale (a flap board cannot dim;
+	#: the kind's `drawOverlay` shows an unlit lamp instead).
+	DIM_ON_STALE: bool = True
+	#: The sound cue a kind asks for on each transition step (`flap` for a split-flap board).
+	STEP_CUE: Optional[str] = None
+	#: An optional cue for a whole-board change, asked for once when many cells change together.
+	BOARD_CUE: Optional[str] = None
 
 	# -- table --------------------------------------------------------------------------------
 
@@ -153,6 +160,34 @@ class RetroKind:
 	                        style: dict, flaws: dict, table: GlyphTable, upClose: bool) -> None:
 		"""Draw a frame of a change from `oldGlyph` to `newGlyph` (`t` 0..1). Only with TRANSITION."""
 		raise NotImplementedError(f'retro kind {self.name!r} has no transition frames')
+
+	def transitionPath(self, look: dict, table: GlyphTable, oldGlyph: Optional[str],
+	                   newGlyph: Optional[str]) -> list:
+		"""The glyph keys a change passes through, inclusive (default: one pair, old then new).
+
+		A split-flap board returns every card between the two, so the shared item plays one pair
+		flip per card and the change takes `distance` x `speed` seconds.
+		"""
+		if oldGlyph == newGlyph:
+			return [oldGlyph]
+		return [oldGlyph, newGlyph]
+
+	def transitionDelays(self, look: dict, table: GlyphTable, oldUses: tuple, newUses: tuple) -> dict:
+		"""Per-cell start delays in seconds for a change (`{index: seconds}`), e.g. a drum carry."""
+		return {}
+
+	def maxActive(self, look: dict) -> Optional[int]:
+		"""How many cells may animate at once (None: no cap); late cells start later."""
+		return None
+
+	def drawOverlay(self, item, painter, rect, table: GlyphTable, style: dict, flaws: dict, upClose: bool,
+	                mode: str, stale: bool) -> None:
+		"""Paint something on the item's frame after its cells (a flap board's stale lamp)."""
+		return None
+
+	def playCue(self, item, cue: str, volume: float, cell: Optional[int]) -> bool:
+		"""Play one of this kind's cues; False when the kind ships no audio player."""
+		return False
 
 	def wantsTick(self, item) -> bool:
 		"""True when the kind itself needs the shared slow timer (a slow breath, a phosphor glow)."""

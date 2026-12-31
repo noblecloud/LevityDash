@@ -1,0 +1,174 @@
+# Retro flap and drums: a split-flap board and a rolling-drum counter (task 73).
+# Made-up data: `--scenario retro-flap-drums`.
+#
+# Render: render_dashboard.py docs/design-references/retro-flap-drums.png
+#         --levity docs/design-references/retro-flap-drums.levity --scenario retro-flap-drums --size 1440x900
+theme: default
+background: '#0d0c0b'
+items:
+- type: group
+  name: board
+  items:
+  - type: text
+    text: Retro · split-flap and drums
+    geometry: {x: 4%, y: 3%, width: 70%, height: 5%}
+    color: $text
+    font: $display
+    weight: DemiBold
+    alignment: CenterLeft
+  - type: text
+    text: 'type: retro · kind: flap (cards, hinge, lag) and kind: drum (brass, chrome and black windows, carry)'
+    geometry: {x: 4%, y: 8%, width: 85%, height: 3.5%}
+    color: $muted
+    font: $body
+    alignment: CenterLeft
+
+  # Split flap up close: black cards, white ink, hinge line, fold shadow, gap and a slight tilt.
+  - type: group
+    name: flap-close
+    geometry: {x: 4%, y: 14%, width: 29%, height: 38%}
+    border: {enabled: true, radius: 9%, fill: '#15130f', weight: 0}
+    items:
+    - type: text
+      text: Split flap · up close
+      geometry: {x: 5%, y: 7%, width: 90%, height: 14%}
+      color: $muted
+      font: $display
+      alignment: CenterLeft
+      tracking: 0.08
+      matchingGroup: {group: global.cap, matchAll: true}
+      format-hint: 'Split flap · up close'
+    - type: retro
+      kind: flap
+      text: 'DELAYED'
+      cells: 8
+      flaws: 0.45
+      detail: close
+      look: {sequence: alphanumeric, card: '#12110f', ink: '#f2efe6', hinge: true, gap: 0.02, shadow: 0.4, speed: 0.07}
+      geometry: {x: 5%, y: 29%, width: 90%, height: 56%}
+
+  # Split flap across the room: bold cards, yellow ink, no hinge or gap detail, flaws off.
+  - type: group
+    name: flap-room
+    geometry: {x: 35.5%, y: 14%, width: 29%, height: 38%}
+    border: {enabled: true, radius: 9%, fill: '#15130f', weight: 0}
+    items:
+    - type: text
+      text: Split flap · across the room
+      geometry: {x: 5%, y: 7%, width: 90%, height: 14%}
+      color: $muted
+      font: $display
+      alignment: CenterLeft
+      tracking: 0.08
+      matchingGroup: {group: global.cap, matchAll: true}
+      format-hint: 'Split flap · across the room'
+    - type: retro
+      kind: flap
+      text: 'ON TIME'
+      cells: 7
+      align: center
+      flaws: 0
+      detail: room
+      look: {sequence: alphanumeric, card: '#101010', ink: '#ffd24a', speed: 0.05, lamp: true}
+      geometry: {x: 5%, y: 29%, width: 90%, height: 56%}
+
+  # Split flap fixed text with digits and a colon card.
+  - type: group
+    name: flap-clock
+    geometry: {x: 67%, y: 14%, width: 29%, height: 38%}
+    border: {enabled: true, radius: 9%, fill: '#15130f', weight: 0}
+    items:
+    - type: text
+      text: Split flap · digits and a colon
+      geometry: {x: 5%, y: 7%, width: 90%, height: 14%}
+      color: $muted
+      font: $display
+      alignment: CenterLeft
+      tracking: 0.08
+      matchingGroup: {group: global.cap, matchAll: true}
+      format-hint: 'Split flap · digits and a colon'
+    - type: retro
+      kind: flap
+      text: '12:40'
+      cells: 5
+      align: center
+      flaws: 0.3
+      detail: close
+      look: {sequence: alphanumeric, card: '#171612', ink: '#ffd24a', hinge: true, gap: 0.03, shadow: 0.3, speed: 0.07}
+      geometry: {x: 12%, y: 29%, width: 76%, height: 56%}
+
+  # Rolling drums up close: brass windows, 0199.0 from the scenario key.
+  - type: group
+    name: drum-brass
+    geometry: {x: 4%, y: 55%, width: 29%, height: 38%}
+    border: {enabled: true, radius: 9%, fill: '#15130f', weight: 0}
+    items:
+    - type: text
+      text: Drums · brass windows, carry on
+      geometry: {x: 5%, y: 7%, width: 90%, height: 14%}
+      color: $muted
+      font: $display
+      alignment: CenterLeft
+      tracking: 0.08
+      matchingGroup: {group: global.cap, matchAll: true}
+      format-hint: 'Drums · brass windows, carry on'
+    - type: retro
+      kind: drum
+      key: home.energy.used
+      format: '{:06.1f}'
+      cells: 6
+      flaws: 0.4
+      detail: close
+      look: {digits: 10, window: brass, carry: true, motion: spring, blur: 0.35, speed: 0.22}
+      geometry: {x: 5%, y: 29%, width: 90%, height: 56%}
+
+  # Rolling drums across the room: chrome windows, high contrast, no small glass detail.
+  - type: group
+    name: drum-chrome
+    geometry: {x: 35.5%, y: 55%, width: 29%, height: 38%}
+    border: {enabled: true, radius: 9%, fill: '#15130f', weight: 0}
+    items:
+    - type: text
+      text: Drums · chrome windows, across the room
+      geometry: {x: 5%, y: 7%, width: 90%, height: 14%}
+      color: $muted
+      font: $display
+      alignment: CenterLeft
+      tracking: 0.08
+      matchingGroup: {group: global.cap, matchAll: true}
+      format-hint: 'Drums · chrome windows, across the room'
+    - type: retro
+      kind: drum
+      key: retro.counter
+      format: '{:05.0f}'
+      cells: 5
+      align: center
+      flaws: 0
+      detail: room
+      look: {digits: 10, window: chrome, carry: true, motion: ease, blur: 0.2, speed: 0.18}
+      geometry: {x: 5%, y: 29%, width: 90%, height: 56%}
+
+  # Rolling drums: black windows, a six-place meter reading with a decimal point.
+  - type: group
+    name: drum-black
+    geometry: {x: 67%, y: 55%, width: 29%, height: 38%}
+    border: {enabled: true, radius: 9%, fill: '#15130f', weight: 0}
+    items:
+    - type: text
+      text: Drums · black windows, decimal place
+      geometry: {x: 5%, y: 7%, width: 90%, height: 14%}
+      color: $muted
+      font: $display
+      alignment: CenterLeft
+      tracking: 0.08
+      matchingGroup: {group: global.cap, matchAll: true}
+      format-hint: 'Drums · black windows, decimal place'
+    - type: retro
+      kind: drum
+      key: retro.meter
+      format: '{:06.1f}'
+      cells: 6
+      flaws: 0.35
+      detail: close
+      look: {digits: 10, window: black, carry: true, motion: spring, blur: 0.3, speed: 0.22}
+      geometry: {x: 5%, y: 29%, width: 90%, height: 56%}
