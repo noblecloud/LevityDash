@@ -20,14 +20,18 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable, Dict, Mapping, Optional
 
-from .base import Extent, HistoryBackend, Sample, fromTimestamp, numberOf, toTimestamp
+from .base import (
+	BUCKETS, FUNCTIONS, SCOPES, SUM_MAX_STEP, Extent, HistoryBackend, Quantiles, Sample, aggregateRows,
+	bucketEnd, bucketSamples, bucketStart, fromTimestamp, numberOf, quantileRows, toTimestamp, zoneOf,
+)
 from .influxdb import InfluxDBBackend
 from .questdb import QuestDBBackend
 from .sqlitestore import SQLiteBackend
 
 __all__ = [
-	'Extent', 'HistoryBackend', 'Sample', 'Settings', 'settings', 'settingsFrom', 'openBackend',
+	'Extent', 'HistoryBackend', 'Sample', 'Settings', 'settings', 'settingsFrom', 'openBackend', 'Quantiles',
 	'InfluxDBBackend', 'QuestDBBackend', 'SQLiteBackend', 'numberOf', 'toTimestamp', 'fromTimestamp',
+	'zoneOf', 'bucketStart', 'bucketEnd', 'bucketSamples', 'aggregateRows', 'quantileRows', 'BUCKETS', 'FUNCTIONS', 'SCOPES', 'SUM_MAX_STEP',
 ]
 
 log = logging.getLogger('LevityDash.history')

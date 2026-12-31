@@ -126,6 +126,29 @@ class QuestDBBackend(QueuedBackend):
 		rows = self._query(f'select ts, key, value, number, fetched from {TABLE} where {self._where(plugin, stream, since, until, key)} order by ts, key', limit=5_000_000)
 		return [s for row in rows or () if (s := self._sample(plugin, stream, row)) is not None]
 
+	def has(self, plugin: str, stream: str, key: str, since, until=None) -> bool:
+		rows = self._query(f'select 1 from {TABLE} where {self._where(plugin, stream, since, until, key)}', limit=1)
+		return bool(rows)
+
+	def values(self, plugin: str, stream: str, key: str, since, until=None):
+		"""`(ts, number)` of every row in the span, numeric or not, fetched as two columns only."""
+		rows = self._query(f'select ts, number from {TABLE} where {self._where(plugin, stream, since, until, key)} order by ts', limit=5_000_000)
+		out = []
+		for row in rows or ():
+			try:
+				ts = _parseTime(row[0])
+			except (ValueError, TypeError, IndexError):
+				continue
+			number = row[1] if len(row) > 1 else None
+			try:
+				value = None if number is None else float(number)
+			except (TypeError, ValueError):
+				value = None
+			if value is not None and not math.isfinite(value):
+				value = None
+			out.append((ts, value))
+		return out
+
 	def extent(self, plugin: str, stream: str, key: str, since, until=None) -> Extent:
 		rows = self._query(f'select count(number), min(number), max(number), avg(number) from {TABLE} where {self._where(plugin, stream, since, until, key)}')
 		if not rows:

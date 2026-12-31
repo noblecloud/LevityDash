@@ -6,7 +6,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Iterable, List, Optional
 
-from .base import Extent, HistoryBackend, Sample, toTimestamp
+from .base import BUCKETS, FUNCTIONS, Extent, HistoryBackend, Sample, bucketEnd, bucketStart, toTimestamp, zoneOf
 import json
 
 __all__ = ['SQLiteBackend']
@@ -25,6 +25,7 @@ create table if not exists samples (
 	primary key (plugin, stream, ts, key)
 ) without rowid
 """
+_INDEX = 'create index if not exists samples_key on samples (plugin, stream, key, ts)'
 
 
 class SQLiteBackend(HistoryBackend):
@@ -44,6 +45,7 @@ class SQLiteBackend(HistoryBackend):
 			db = sqlite3.connect(self.path, check_same_thread=False, timeout=5)
 			db.execute('pragma journal_mode=wal')
 			db.execute(_SCHEMA)
+			db.execute(_INDEX)
 			self._migrate(db)
 			db.commit()
 			self._db = db
@@ -102,6 +104,113 @@ class SQLiteBackend(HistoryBackend):
 				out.append(Sample(plugin, stream, k, ts, json.loads(value), fetched, number))
 			except ValueError:
 				log.warning(f'{plugin}: a stored value for {k} is not readable; it is skipped')
+		return out
+
+	def has(self, plugin: str, stream: str, key: str, since, until=None) -> bool:
+		query = 'select 1 from samples where plugin = ? and stream = ? and key = ? and ts >= ?'
+		args: list = [plugin, stream, key, toTimestamp(since)]
+		if until is not None:
+			query += ' and ts <= ?'
+			args.append(toTimestamp(until))
+		with self._lock:
+			if (db := self._connection()) is None:
+				return False
+			try:
+				return db.execute(query + ' limit 1', args).fetchone() is not None
+			except Exception:
+				log.exception(f'{plugin}: the history could not be read')
+				return False
+
+	def values(self, plugin: str, stream: str, key: str, since, until=None):
+		query = 'select ts, number from samples where plugin = ? and stream = ? and key = ? and ts >= ?'
+		args: list = [plugin, stream, key, toTimestamp(since)]
+		if until is not None:
+			query += ' and ts <= ?'
+			args.append(toTimestamp(until))
+		with self._lock:
+			if (db := self._connection()) is None:
+				return []
+			try:
+				rows = db.execute(query + ' order by ts', args).fetchall()
+			except Exception:
+				log.exception(f'{plugin}: the history could not be read')
+				return []
+		return [(ts, None if number is None else float(number)) for ts, number in rows]
+
+	def aggregate(self, plugin: str, stream: str, key: str, bucket: str, fn: str, start, end, tz=None, rate: bool = False):
+		"""The backend aggregate, pushed into SQLite per bucket: a year of per-minute rows returns quickly.
+
+		The boundaries and the rate rule are the shared ones (`base.aggregateRows`); the arithmetic is SQL so a
+		365-day query does not build every row in Python.
+		"""
+		if fn not in FUNCTIONS:
+			raise ValueError(f'fn must be one of {", ".join(FUNCTIONS)}, not {fn!r}')
+		if bucket not in BUCKETS:
+			raise ValueError(f'bucket must be one of {", ".join(BUCKETS)}, not {bucket!r}')
+		zone = zoneOf(tz)
+		startTs, endTs = toTimestamp(start), toTimestamp(end)
+		if endTs <= startTs:
+			return []
+		with self._lock:
+			if (db := self._connection()) is None:
+				return []
+			try:
+				return self._aggregate(db, plugin, stream, key, bucket, fn, startTs, endTs, zone, rate)
+			except Exception:
+				log.exception(f'{plugin}: the history could not be aggregated')
+				return []
+
+	def _aggregate(self, db: sqlite3.Connection, plugin, stream, key, bucket, fn, startTs, endTs, zone, rate):
+		if fn == 'count':
+			query = 'select count(*) from samples where plugin = ? and stream = ? and key = ? and ts >= ? and ts < ?'
+		elif fn == 'last':
+			query = 'select number from samples where plugin = ? and stream = ? and key = ? and ts >= ? and ts < ? and number is not null order by ts desc limit 1'
+		elif fn == 'sum' and rate:
+			query = (
+				'with r as (select ts, number, lead(ts) over (order by ts) as nxt, lag(ts) over (order by ts) as prv '
+				'from samples where plugin = ? and stream = ? and key = ? and ts >= ? and ts < ? and number is not null) '
+				'select sum(number * (case when nxt is not null then min(max(nxt - ts, 0.0), 7200.0) '
+				'when prv is not null then min(max(min(? - ts, ts - prv), 0.0), 7200.0) '
+				'else min(max(? - ts, 0.0), 7200.0) end) / 3600.0) from r'
+			)
+		else:
+			query = 'select count(number), sum(number), min(number), max(number) from samples where plugin = ? and stream = ? and key = ? and ts >= ? and ts < ?'
+		out = []
+		_, dt = bucketStart(startTs, bucket, zone)
+		bucketTs = dt.timestamp()
+		while bucketTs < endTs:
+			nextEndTs, _ = bucketEnd(dt, bucket, zone)
+			a, b = max(startTs, bucketTs), min(endTs, nextEndTs)
+			if b > a:
+				if fn == 'count':
+					count = db.execute(query, (plugin, stream, key, a, b)).fetchone()[0]
+					if count:
+						out.append((dt, int(count)))
+				elif fn == 'last':
+					row = db.execute(query, (plugin, stream, key, a, b)).fetchone()
+					if row is not None and row[0] is not None:
+						out.append((dt, float(row[0])))
+				elif fn == 'sum' and rate:
+					row = db.execute(query, (plugin, stream, key, a, b, b, b)).fetchone()
+					if row is not None and row[0] is not None:
+						out.append((dt, float(row[0])))
+				else:
+					numeric, total, low, high = db.execute(query, (plugin, stream, key, a, b)).fetchone()
+					if numeric:
+						if fn == 'sum':
+							value = total
+						elif fn == 'avg':
+							value = total / numeric
+						elif fn == 'min':
+							value = low
+						else:
+							value = high
+						if value is not None:
+							out.append((dt, float(value)))
+			nextTs, nextDt = bucketStart(nextEndTs, bucket, zone)
+			if nextTs <= bucketTs:
+				break
+			bucketTs, dt = nextTs, nextDt
 		return out
 
 	def extent(self, plugin: str, stream: str, key: str, since, until=None) -> Extent:

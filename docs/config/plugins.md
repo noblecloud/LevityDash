@@ -110,6 +110,17 @@ Every key is optional.
 | `raw`, `raw-every` | `true`, `15` | keep fetched responses, at most one per endpoint per this many minutes |
 | `snapshots`, `snapshot-every` | `true`, `5` | snapshots of plugins without a log, minutes apart |
 
+### Daily totals and percentiles
+
+The stored history answers two queries, with the same answer from InfluxDB, QuestDB and SQLite:
+
+- `aggregate(key, bucket, fn, start, end, tz)` returns a bucketed series as `(bucket start, value)`. `bucket` is `1h`, `1d` or `1w` (weeks start on Monday local midnight); `fn` is `sum`, `avg`, `min`, `max`, `count` or `last`. Day and week edges follow the configured time zone (`[Location] timezone`), so the spring and autumn clock-change days have 23 and 25 hours. A bucket with no samples is absent, never 0; a stored 0 is a bucket. `count` counts samples (including a non-numeric one); the numeric functions skip non-numeric samples.
+- A rate key's `sum` is an amount, following the `sum()` rule of [expressions](dashboard/expressions.md#rates-and-amounts): each reading counts for the time to the next one, at most two hours. Rain stored in mm/hr sums to mm (or inches when `[Units] precipitation = "inch"`), and power summed over a day becomes energy. Values come back in the key's own preferred unit as measurements; `count` is a whole number. A key may be written with a source (`OpenMeteo:…`) or an `#identity`.
+- `quantiles(key, scope, probs)` returns the values at those percentiles and the number of samples the scope held: `season` (the same time of year, 15 days either side, in every stored year), `hour` (the same hour of day over the last 30 days) or `weekday-hour` (the same weekday and hour over the last 52 weeks). `days`, `weeks` and `seasonDays` can narrow the scopes; a caller decides whether the count is enough.
+- Completed buckets are cached per key and day, so a refresh of a 365-day series only reads the current day (and any day not seen before). `aggregateInBackground` runs the same query on a worker thread and returns a future, so a slow database never blocks the board.
+
+The query lives in `lib/history/base.py` and the three backends; `lib/plugins/history.py` exposes `aggregate`, `aggregateInBackground` and `quantiles` with the plugin's units and cache.
+
 ### Running the database
 
 Install it once on the machine that runs the display: `brew install influxdb3-core` (or download it from influxdata.com and set `binary` under `[History]`). `LevityDash-run` then starts it before the backend and the frontend, on `127.0.0.1:8181` without auth (nothing else can reach it, and its usage upload to InfluxData is switched off), keeps it up and stops it last. A file change restarts the app, never the database. The data is in the app's data folder under `history/influxdb`. Without the supervisor, run `influxdb3 serve --node-id levitydash --object-store file --data-dir DIR` yourself, or `LevityDash-run --no-history` to leave it alone.
