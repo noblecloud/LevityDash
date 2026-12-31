@@ -1695,6 +1695,17 @@ class MeasurementDisplayProperties(Stateful):
 			if measurement.tzinfo is not None and (zone := userConfig.tz) is not None:
 				measurement = measurement.astimezone(zone)
 			formatString = self.formatString or '%H:%M:%S'
+			if formatString in ('ago', 'until'):
+				# A relative time, written by the same unit above the clock: "12 mins ago", or
+				# "in 12 mins" for a time still to come. `until` reads the same way today.
+				current = Now.now()
+				if measurement.tzinfo is None:
+					current = current.replace(tzinfo=None)
+				seconds = (current - measurement).total_seconds()
+				try:
+					return f'{Second(seconds).auto:ago}'
+				except Exception as e:  # noqa: BLE001 - a bad value must not break a paint
+					log.warning(f'could not write {measurement!r} as a relative time: {e!r}')
 			try:
 				return f'{measurement:{formatString}}'.lower()
 			except ValueError:

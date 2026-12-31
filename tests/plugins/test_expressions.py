@@ -243,6 +243,16 @@ def test_zero_is_not_ambiguous_for_a_measure_that_starts_at_zero():
 		Expression.parse(f'{TEMP} > 0').evaluate(resolver, NOW)
 
 
+def test_a_plain_count_takes_a_bare_number():
+	"""A unitless count (a slot count, an air quality index) has no unit to get wrong: count - 6 is a count."""
+	resolver = FakeResolver(current={'queue.count': wu.Measurement(12)})
+	assert float(Expression.parse('queue.count - 6').evaluate(resolver, NOW)) == 6
+	assert float(Expression.parse('queue.count + 2').evaluate(resolver, NOW)) == 14
+	assert float(Expression.parse('6 - queue.count').evaluate(resolver, NOW)) == -6
+	with pytest.raises(ExpressionError, match='ambiguous'):
+		Expression.parse('environment.temperature.temperature - 6').evaluate(FakeResolver(current={TEMP: Fahrenheit(70)}), NOW)
+
+
 def test_unit_literals_compare_in_the_measurements_own_unit():
 	rain = 'environment.precipitation.precipitation'
 	wind = 'environment.wind.speed.speed'

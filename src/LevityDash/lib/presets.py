@@ -294,9 +294,9 @@ class BuiltPreset(Preset):
 
 
 def _built() -> Dict[str, Preset]:
-	from LevityDash.lib import hourly, table
+	from LevityDash.lib import feed, hourly, table
 	built = {}
-	for module in (table, hourly):
+	for module in (table, hourly, feed):
 		preset = BuiltPreset(module.NAME, {k: Prop(k, default, doc=doc) for k, (default, doc) in module.PROPS.items()}, {}, 'built in', module.__doc__.split('\n')[0])
 		preset.builder = module.build
 		built[module.NAME] = preset

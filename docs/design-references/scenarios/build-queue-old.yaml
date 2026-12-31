@@ -1,0 +1,12 @@
+# The build queue with old times: a stale board, where the rows stay (a failed poll never clears
+# the list) and the times read as hours ago. Extends `build-queue`.
+extends: build-queue
+name: build-queue-old
+description: The build queue with old times; rows stay and their times read as hours ago.
+keys:
+  queue.1.time: {value: 1791391200, unit: epoch, type: datetime}
+  queue.2.time: {value: 1791389400, unit: epoch, type: datetime}
+  queue.3.time: {value: 1791382200, unit: epoch, type: datetime}
+  queue.4.time: {value: 1791391200, unit: epoch, type: datetime}
+  queue.5.time: {value: 1791391200, unit: epoch, type: datetime}
+  queue.6.time: {value: 1791391200, unit: epoch, type: datetime}
