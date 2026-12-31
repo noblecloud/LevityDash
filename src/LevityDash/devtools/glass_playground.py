@@ -1,12 +1,13 @@
 """Glass playground (dev only): drag glass cards over a detailed black-and-white ground and tune them live.
 
-	python glass_playground.py [--engine gpu|rust|c|numpy|native] [--state FILE] [--shot out.png]
+	python glass_playground.py [--engine gpu|rust|c|numpy|native] [--state FILE] [--shot out.png] [--merge]
 
 One engine per window: every card in a window is drawn by the same engine, so a window is a fair picture of that engine.
 `--engine` picks it (default the best there is: gpu when the GL layer can be made, else rust, c, numpy); native only on
 request and only on macOS. The window title and the label at the top of the panel name it, and every card's badge says
 the same.
-  * gpu: the GPU shader (glass_gpu): liquid and frost, one fragment pass per card, on a texture of the ground;
+  * gpu: the GPU shader (glass_gpu): liquid and frost, one fragment pass per card, or one smooth-min pass per merged
+    group of nearby liquid panes with `--merge` (default off); on a texture of the ground;
   * rust, c, numpy: the CPU face (lib/ui/glass.py) with the kernel lib/native finds. The kernel is chosen by the
     environment of the process (rust: nothing, c: LEVITY_RUST=0, numpy: LEVITY_NATIVE=0), so the child that "Open in..."
     starts gets exactly that, and the window warns when the kernel it got is not the one asked for (Rust not built, say);
@@ -769,6 +770,17 @@ class Playground(QWidget):
 		self.radius.setRange(0, 150)
 		self.radius.valueChanged.connect(self.setRadius)
 		self.form.addRow('corner radius', self.radius)
+		if engine == 'gpu':
+			self.mergeBox = QCheckBox('merge nearby panes')
+			self.mergeBox.setToolTip('liquid panes of the same style join into one smooth-min pass when their axis gaps are under the merge distance (default off)')
+			self.mergeBox.toggled.connect(self.setMerge)
+			self.form.addRow(self.mergeBox)
+			self.mergeSlider = QSlider(Qt.Orientation.Horizontal)
+			self.mergeSlider.setRange(0, 160)
+			self.mergeSlider.setValue(80)
+			self.mergeSlider.setToolTip('distance under which liquid panes link and the neck is smoothed, logical px')
+			self.mergeSlider.valueChanged.connect(self.setMergeDistance)
+			self.form.addRow('merge distance', self.mergeSlider)
 		self._buildNativeControls()
 		self.kinds = QComboBox()
 		self.kinds.addItems(list(NATIVE_LOOKS if engine == 'native' else LOOKS))
@@ -998,6 +1010,16 @@ class Playground(QWidget):
 			self.gl.continuous = on
 			self.gl.update()
 
+	def setMerge(self, on):
+		if self.gl is not None:
+			self.gl.merge = bool(on)
+			self.gl.update()
+
+	def setMergeDistance(self, v):
+		if self.gl is not None:
+			self.gl.mergeDistance = float(v)
+			self.gl.update()
+
 	def openSelected(self):
 		engine = self.openIn.currentData()
 		if not engine or engine == self.engine:
@@ -1204,6 +1226,8 @@ def main(argv=None):
 	p.add_argument('--state', help='a JSON file of cards from another window ("Open in...")')
 	p.add_argument('--shot')
 	p.add_argument('--scale', type=int, default=0, help='ground pixel ratio (default: the screen\'s)')
+	p.add_argument('--merge', action='store_true', help='gpu engine: merge nearby liquid panes into one smooth-min pass (default off)')
+	p.add_argument('--merge-distance', type=float, default=80.0, help='gpu engine: merge distance in logical px (default 80)')
 	o = p.parse_args(argv)
 	import glass_gpu
 	glass_gpu.useCoreProfile()
@@ -1222,6 +1246,10 @@ def main(argv=None):
 		except (OSError, ValueError) as error:
 			print(f'could not read --state {o.state}: {error}', file=sys.stderr)
 	w = Playground(scale, engine, avail, state)
+	if getattr(w, 'mergeSlider', None) is not None:
+		w.mergeSlider.setValue(int(round(o.merge_distance)))
+		if o.merge:
+			w.mergeBox.setChecked(True)
 	w.show()
 	if o.shot:
 		def snap():
