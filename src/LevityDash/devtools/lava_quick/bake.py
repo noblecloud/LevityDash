@@ -150,9 +150,17 @@ def _noise(rng, y, x, size: float) -> np.ndarray:
 	return nd.map_coordinates(grid / grid.std(), (y / step + 2.5, x / step + 2.5), order=1, mode='nearest')
 
 
+def crusted(celsius: float) -> float:
+	"""How much of the lava has skinned over at a temperature: nearly all of it where it turns to stone (86 °F), and only a few plates from 97 °F up."""
+	t = float(np.clip((97 - (celsius * 1.8 + 32)) / 11, 0, 1))
+	return 0.16 + 0.68 * t ** 1.15
+
+
 def crust(field, h2, amount=0.16, thick=0.036, scale=0.17, seed=3) -> tuple:
 	"""Plates of cooled rock on part of the surface: cover, thickness, normal x and y. All at the fine size."""
 	rng = np.random.default_rng(seed)
+	closing = float(np.clip((amount - 0.16) / 0.60, 0, 1))                     # the more there is, the bigger the plates, with the melt showing between them
+	scale = scale + 0.10 * closing
 	gy, gx = np.gradient(h2 * 0.5, 1 / FINE)
 	inside = h2 > 0
 	reach = field < thick * 1.4
@@ -183,6 +191,10 @@ def crust(field, h2, amount=0.16, thick=0.036, scale=0.17, seed=3) -> tuple:
 	gap = (d[:, 1] - d[:, 0]) * 0.5
 	plate = np.clip((gap - 0.0025) / (0.0095 + 0.003 * np.clip(_noise(rng, y, x, 0.08), -1, 2)), 0, 1)     # 0 in the cracks
 	lift = rng.uniform(-0.16, 0.14, len(sites))[k[:, 0]] * plate - (1 - plate ** 0.7) * 0.92 + 0.10 * _noise(rng, y, x, 0.03)
+	if closing > 0:
+		on[i, j] = gap > 0.011 * closing ** 0.5 * (1 + 0.5 * np.clip(_noise(rng, y, x, 0.07), -1, 2))
+		on = nd.gaussian_filter(on.astype(np.float32), 1.5) > 0.5
+		on &= reach
 	side = nd.distance_transform_edt(on)[i, j] / FINE
 	wall = np.sqrt(1 - (1 - np.clip(side / 0.016, 0, 1)) ** 2)                 # rounded, broken edge
 	layer = np.zeros(h2.shape, np.float32)
@@ -325,150 +337,6 @@ def lines(size=1024, border=8, seed=21) -> QImage:
 	return QImage(data.data, data.shape[1], data.shape[0], data.shape[1], QImage.Format.Format_Grayscale8).copy()
 
 
-def _pnoise(rng, sigma, size=512, aniso=(1.0, 1.0), wrap=True) -> np.ndarray:
-	"""Unit smooth noise, periodic on the tile when `wrap`."""
-	a = rng.standard_normal((size, size)).astype(np.float32)
-	a = nd.gaussian_filter(a, (sigma * aniso[0], sigma * aniso[1]), mode='wrap' if wrap else 'reflect')
-	return (a - a.mean()) / max(a.std(), 1e-6)
-
-
-def _worley(rng, size, count, radius=(0.02, 0.055)) -> tuple[np.ndarray, np.ndarray]:
-	"""(nearest distance in tile units, radius of that nearest cell) for `count` wrapped sites, plus a per-site radius."""
-	sites = rng.random((count, 2))
-	far = rng.uniform(radius[0], radius[1], count)
-	y, x = np.mgrid[0:size, 0:size].astype(np.float32) / size
-	tiled = np.concatenate([sites + (i, j) for i in (-1, 0, 1) for j in (-1, 0, 1)])
-	pooled = np.tile(np.arange(count), 9)
-	d, k = cKDTree(tiled).query(np.stack([y.ravel(), x.ravel()], -1), k=1)
-	k = pooled[k]
-	return d.reshape(size, size), far[k].reshape(size, size)
-
-
-def _cells(rng, size, count):
-	"""Periodic Voronoi cells: (distance to the nearest site, distance across the nearest cell edge, site id)."""
-	sites = rng.random((count, 2))
-	y, x = np.mgrid[0:size, 0:size].astype(np.float32) / size
-	tiled = np.concatenate([sites + (i, j) for i in (-1, 0, 1) for j in (-1, 0, 1)])
-	pooled = np.tile(np.arange(count), 9)
-	d, k = cKDTree(tiled).query(np.stack([y.ravel(), x.ravel()], -1), k=2)
-	return d[:, 0].reshape(size, size), (d[:, 1] - d[:, 0]).reshape(size, size), pooled[k[:, 0]].reshape(size, size)
-
-
-def stone(size=512, border=8, seed=11) -> QImage:
-	"""The basalt tile, 512 px, seamless: R height (strata, fractured facets, vesicle pits, grain), G flecks, B porosity."""
-	rng = np.random.default_rng(seed)
-	strata = 0.50 * _pnoise(rng, 46, size, (1.9, 0.80)) + 0.30 * _pnoise(rng, 19, size, (1.3, 0.9)) + 0.20 * _pnoise(rng, 7, size)
-	_, edge, cell = _cells(rng, size, 26)
-	facets = rng.uniform(-1.0, 1.0, 26)[cell].astype(np.float32) * np.clip(edge / 0.030, 0, 1)   # flat blocks, blended at their joins
-	seams = np.exp(-(edge / 0.011) ** 2)                                                       # the joins themselves: thin dark lines
-	d, r = _worley(rng, size, 14, (0.020, 0.058))
-	pit = np.clip(1.0 - (d / np.maximum(r, 1e-4)) ** 2, 0, 1) ** 1.15
-	grain = 0.45 * _pnoise(rng, 1.4, size) + 0.35 * _pnoise(rng, 2.8, size) + 0.20 * _pnoise(rng, 5.5, size)
-	height = 0.53 + 0.15 * strata + 0.12 * facets - 0.10 * seams - 0.50 * pit * (0.55 + 0.45 * _pnoise(rng, 28, size)) + 0.032 * grain
-	height = np.clip(height, 0, 1).astype(np.float32)
-	fleck_noise = _pnoise(rng, 1.1, size) + 0.5 * _pnoise(rng, 2.6, size)
-	threshold = np.quantile(fleck_noise, 0.99)
-	flecks = np.clip((fleck_noise - threshold) / max(fleck_noise.max() - threshold, 1e-4), 0, 1)
-	low = np.clip((0.55 - height) / 0.40, 0, 1)
-	porosity = np.clip(0.62 * pit + 0.42 * low + 0.10 * _pnoise(rng, 7, size), 0, 1)
-	data = np.stack([height, 0.5 + 0.5 * flecks, porosity], -1)
-	data = np.pad((np.clip(data, 0, 1) * 255 + 0.5).astype(np.uint8), ((border, border), (border, border), (0, 0)), mode='wrap').copy()
-	return QImage(data.data, data.shape[1], data.shape[0], data.shape[1] * 3, QImage.Format.Format_RGB888).copy()
-
-
-def beads(size=512, border=8, seed=13) -> QImage:
-	"""Droplet centres on a seamless 512 px tile: R hemisphere height, G threshold 0..1, B frost order 0..1."""
-	rng = np.random.default_rng(seed)
-	R = np.zeros((size, size), np.float32)
-	G = np.ones((size, size), np.float32)
-	B = np.zeros((size, size), np.float32)
-	accepted = []                                          # (x, y, r)
-	for radius, tries in ((30.0, 70), (15.0, 420), (7.0, 1900)):
-		for _ in range(tries):
-			x, y = rng.uniform(0, size, 2)
-			ok = True
-			for ax, ay, ar in accepted:
-				dx = abs(x - ax); dx = min(dx, size - dx)
-				dy = abs(y - ay); dy = min(dy, size - dy)
-				if dx * dx + dy * dy < (radius + ar + 2.0) ** 2:
-					ok = False
-					break
-			if ok:
-				accepted.append((x, y, radius))
-	rng2 = np.random.default_rng(seed + 1)
-	for x, y, radius in accepted:
-		reach = int(np.ceil(radius))
-		ys = np.arange(int(y) - reach, int(y) + reach + 1)
-		xs = np.arange(int(x) - reach, int(x) + reach + 1)
-		gy, gx = np.meshgrid(ys, xs, indexing='ij')
-		dy = (gy + 0.5 - y) / radius
-		dx = (gx + 0.5 - x) / radius
-		inside = dx * dx + dy * dy < 1.0
-		if not inside.any():
-			continue
-		h = np.sqrt(np.clip(1.0 - (dx * dx + dy * dy), 0, 1)).astype(np.float32)
-		wy, wx = gy % size, gx % size
-		better = h > R[wy, wx]
-		R[wy[better], wx[better]] = h[better]
-		threshold = rng2.random()
-		B[wy[inside], wx[inside]] = rng2.random()
-		G[wy[inside], wx[inside]] = threshold
-	data = np.stack([R, G, B], -1)
-	data = np.pad((np.clip(data, 0, 1) * 255 + 0.5).astype(np.uint8), ((border, border), (border, border), (0, 0)), mode='wrap').copy()
-	return QImage(data.data, data.shape[1], data.shape[0], data.shape[1] * 3, QImage.Format.Format_RGB888).copy()
-
-
-def stoneseams(field, h2, seed=3) -> QImage:
-	"""Per-number stone plates: upper R signed seam distance / 0.06 + 0.5, G seam width / 0.06, B plate id hash;
-	lower R plate thickness / 0.06, G ice reach (0 at edges and seams .. 1 in the middle), B 0.5."""
-	rng = np.random.default_rng(seed)
-	fine = _up(field)
-	y, x = (np.mgrid[0:fine.shape[0], 0:fine.shape[1]].astype(np.float32) / FINE + 0.5 / FINE)
-	inside = fine < 0
-	dist_outline = np.maximum(-fine, 0)
-	# Plates, fewer and larger than the lava's crust: the same site/warp idea as crust(), scale 0.30.
-	sites = rng.uniform((0, 0, -0.1), (FIELD[1] + 0.1, FIELD[0], 0.45), (max(int(FIELD[0] * FIELD[1] * 0.66 / 0.30 ** 3), 12), 3))
-	warp = np.stack([0.030 * _noise(rng, y, x, 0.16) + 0.010 * _noise(rng, y, x, 0.05) for _ in range(3)], -1)
-	d, k = cKDTree(sites).query(np.stack([y, x, np.zeros_like(y)], -1) + warp, k=3)
-	gap = (d[..., 1] - d[..., 0]) * 0.5
-	junction = d[..., 2] - d[..., 1]
-	plate_id = k[..., 0]
-	hashes = rng.random(len(sites)).astype(np.float32)
-	width = np.clip(0.0035 + 0.0020 * _noise(rng, y, x, 0.07) + 0.009 * np.exp(-junction / 0.040), 0.0015, 0.017)
-	thick = 0.036 * (1 + rng.uniform(-0.16, 0.14, len(sites))[plate_id] + 0.10 * _noise(rng, y, x, 0.03))
-	wall = np.sqrt(1 - (1 - np.clip(dist_outline / 0.016, 0, 1)) ** 2)
-	thick *= wall * np.clip(1.0 - (1.0 - gap / 0.012) * 0.5, 0.35, 1.0)
-	reach = np.clip(np.minimum(dist_outline, gap) / 0.095, 0, 1)
-	upper = (np.clip(gap / 0.06 + 0.5, 0, 1), np.clip(width / 0.06, 0, 1), hashes[plate_id])
-	lower = (np.clip(thick / 0.06, 0, 1), reach, np.full_like(gap, 0.5))
-	# Outside the digit the seams fade to plain plate so the outline stays clean.
-	upper = tuple(np.where(inside, a, b) for a, b in zip(upper, (0.99, 0.0, 0.5)))
-	lower = (np.where(inside, lower[0], 0.0), np.where(inside, lower[1], 0.0), np.full_like(gap, 0.5))
-	return _picture(upper, lower)
-
-
-def stonepictures(text: str, celsius: float = 20.0, times: dict = None, axes=None, path=FONT, seed=None) -> dict:
-	"""Every picture the stone look reads for one number: its own hewn basalt silhouette and seams, and the ice
-	pictures of the same number (so the ice skin is the ice look, with the same weather)."""
-	from freeze import chip, freeze, weather
-	import zlib
-	times = {} if times is None else times
-	seed = zlib.crc32(text.encode()) if seed is None else seed
-	bake_args, _ = weather(celsius)
-	ice = freeze(text, axes=axes, path=path, times=times, **bake_args)
-	field, _ = outline(text, False, axes, path, 1.0)
-	field, _broken = chip(field, 0.6, seed, 0.4)
-	h2 = _up(swell(field), 3)
-	shape, glow, _ = bake(text, times, False, field, axes, path)
-	start = time.perf_counter()
-	seams = stoneseams(field, h2)
-	times['seams'] = round((time.perf_counter() - start) * 1000)
-	return {
-		'shape': shape, 'light': glow, 'stoneseams': seams,
-		'iceshape': ice['shape'], 'icelight': ice['light'], 'veins': ice['veins'], 'lens': ice['lens'], 'breaks': ice['breaks'],
-	}
-
-
 def _up(a, order=1):
 	return nd.zoom(a, 2, order=order, mode='nearest', grid_mode=True)
 
@@ -479,7 +347,7 @@ def _picture(upper, lower) -> QImage:
 	return QImage(data.data, data.shape[1], data.shape[0], data.shape[1] * 3, QImage.Format.Format_RGB888).copy()
 
 
-def bake(text: str, times: dict = None, cold=False, field=None, axes=None, path=FONT, rounded=0.0) -> tuple[QImage, QImage, list]:
+def bake(text: str, times: dict = None, cold=False, field=None, axes=None, path=FONT, rounded=0.0, amount=0.16) -> tuple[QImage, QImage, list]:
 	"""The `shape` and `light` pictures for `text`, and where its drips hang. `field` is the outline when it is already known."""
 	times = {} if times is None else times
 	start = time.perf_counter()
@@ -498,7 +366,7 @@ def bake(text: str, times: dict = None, cold=False, field=None, axes=None, path=
 	gy, gx = np.gradient(h2 * 0.5, 1 / FINE)
 	n = np.sqrt(gx ** 2 + gy ** 2 + np.maximum(h2, 1e-5))
 	lap('swell')
-	cover, layer, cx, cy = crust(fine, h2) if not cold else (np.zeros_like(fine),) * 4
+	cover, layer, cx, cy = crust(fine, h2, amount) if not cold else (np.zeros_like(fine),) * 4
 	lap('crust')
 	wide, near, air, inner = (_up(c) for c in light(field, cover[::2, ::2]))
 	lap('light')
@@ -542,15 +410,12 @@ def main() -> None:
 	from PySide6.QtGui import QGuiApplication
 	app = QGuiApplication.instance() or QGuiApplication(sys.argv[:1])
 	cold = '--ice' in sys.argv
-	stone_ = '--stone' in sys.argv
-	sys.argv = [a for a in sys.argv if a not in ('--ice', '--stone')]
+	sys.argv = [a for a in sys.argv if a != '--ice']
 	text = sys.argv[1]
 	if text == '--tiles':
 		boil().save(str(Path(__file__).resolve().parent / 'baked' / 'boil.png'), 'PNG', 20)
 		lines().save(str(Path(__file__).resolve().parent / 'baked' / 'lines.png'))
 		frost().save(str(Path(__file__).resolve().parent / 'baked' / 'frost.png'))
-		stone().save(str(Path(__file__).resolve().parent / 'baked' / 'stone.png'))
-		beads().save(str(Path(__file__).resolve().parent / 'baked' / 'beads.png'))
 		return
 	out = Path(sys.argv[2]) if len(sys.argv) > 2 else Path(__file__).resolve().parent / 'baked'
 	out.mkdir(parents=True, exist_ok=True)
@@ -560,12 +425,6 @@ def main() -> None:
 		for name, picture in freeze(text, times=times).items():
 			picture.save(str(out / f'{name}.png'))
 		print(text, sum(times.values()), 'ms', times)
-		return
-	if stone_:
-		f = float(sys.argv[3]) if len(sys.argv) > 3 else 62.0
-		for name, picture in stonepictures(text, (f - 32) / 1.8, times=times).items():
-			picture.save(str(out / f'{name}.png'))
-		print(text, f'{f:g}F', sum(times.values()), 'ms', times)
 		return
 	shape, glow, hang = bake(text, times)
 	shape.save(str(out / 'shape.png'))

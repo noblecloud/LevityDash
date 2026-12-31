@@ -20,6 +20,8 @@ layout(std140, binding = 0) uniform buf {
 	float shade;      // how dark the undersides are
 	float rim;        // 0..1, how white and solid the edges are
 	float powder;     // 0..1, dry white frost that has settled on it
+	float holds;      // 1: something is frozen into it, `held`
+	float reach;      // below 1 the ice is only where `grown` says
 	float bend;       // how strongly the ice bends what is behind
 	vec2 deep;        // from the front of the block to its back, in field units on the screen (0, 0 = flat)
 	vec4 edgeLight;   // colour (sRGB) and strength of the light that wraps round every silhouette
@@ -32,6 +34,8 @@ layout(binding = 5) uniform sampler2D lines;
 layout(binding = 6) uniform sampler2D strands;
 layout(binding = 7) uniform sampler2D curve;
 layout(binding = 8) uniform sampler2D broken;
+layout(binding = 9) uniform sampler2D held;      // premultiplied, the same box
+layout(binding = 10) uniform sampler2D grown;
 
 const vec2 FIELD = vec2(2.5, 1.7);
 
@@ -120,7 +124,19 @@ vec3 drops(vec2 at, vec3 colour) {
 	return mix(colour, clamp(inside, 0.0, 1.0), (1.0 - smoothstep(-0.0012, 0.0012, w)) * smoothstep(-0.016, 0.004, away(p)));   // it melts into the wall it hangs from
 }
 
+// What is frozen into the block, seen from the point `p` on its skin in the direction `slope`: dimmer and bluer the deeper it sits.
+float solid = 0.0;                                                                        // how much of it is in the way here
+vec3 inside_(vec2 p, vec2 slope, vec3 colour) {
+	if (holds <= 0.0) return colour;
+	vec4 thing = texture(held, clamp((p + slope * 0.25) / FIELD, 0.001, 0.999));
+	solid = thing.a;
+	return colour * (1.0 - thing.a) + thing.rgb * vec3(0.84, 0.95, 1.02) + vec3(0.018, 0.034, 0.046) * thing.a;
+}
+float there(vec2 uv) { return reach >= 1.0 ? 1.0 : texture(grown, vec2(uv.x, clamp(uv.y, 0.002, 0.998) * 0.5 + 0.5)).g; }
+
 void main() {
+	float here = there(qt_TexCoord0);
+	if (here <= 0.0) { fragColor = vec4(0.0); return; }
 	vec2 uv = qt_TexCoord0, at = uv * FIELD;
 	vec2 e = vec2(0.012, 0.0);
 	vec2 broad = at * 0.42 + 0.13;
@@ -137,6 +153,7 @@ void main() {
 	float size = length(deep);
 	float px = max(fwidth(at.y), 1e-5);
 
+	float wallHit = 0.0;
 	// The block goes back from the front face. Beside the face we look at its walls: walk back until the outline, moved along, covers this point.
 	if (cover < 1.0 && size > 0.001) {
 		float s = 0.0, least = 1.0;
@@ -162,6 +179,7 @@ void main() {
 				float t = s, way, lost;
 				vec2 off = through(at, q - outward.xy * 0.004, t, refract(looking(), outward, 1.0 / ICE), way, lost);
 				vec3 glass = bent(at, off) * exp(-way * vec3(1.9, 0.55, 0.20)) * (0.86 + 0.20 * up) + vec3(0.03, 0.06, 0.08) + vec3(0.10, 0.13, 0.15) * max(up, 0.0);
+				glass = inside_(at, vec2(0.0), glass);
 				wallColour = mix(wallColour, glass, clear);
 			}
 			if (veins > 0.0) {                                                           // white along both edges of the wall, thin in between
@@ -183,11 +201,13 @@ void main() {
 				} else wallColour = mix(wallColour, mix(texture(ground, uv).rgb, vec3(0.70, 0.87, 0.96), 0.34 + 0.40 * rim), turned * turned * 0.90 * veins);
 				wallColour *= 1.0 - 0.22 * leaving * veins;
 			}
-			if (inner > 0.0) wallColour = lantern(wallColour, 0.55 - 0.20 * s);
+			if (inner > 0.0) wallColour = lantern(wallColour, (1.0 - 0.80 * solid) * 0.55 - 0.20 * s);
 			back = mix(back, wallColour, hit);
+			wallHit = hit;
 		}
 	}
-	if (cover <= 0.0) { fragColor = vec4(wet > 0.0 ? drops(at, back) : back, 1.0) * qt_Opacity; return; }
+	if (cover < 1.0) back = mix(inside_(at, vec2(0.0), back), back, wallHit);       // what still sticks out of it
+	if (cover <= 0.0) { fragColor = vec4(wet > 0.0 ? drops(at, back) : back, 1.0) * qt_Opacity * here; return; }
 
 	// The surface is not machined: slow waves all over, crystals where it is frosted.
 	float cloud = (crystals(broad).r - 0.5) * 6.2;
@@ -256,6 +276,7 @@ void main() {
 		to += (sheet * vec2(0.055, -0.035) + chipped * (hurt.b - 0.5) * vec2(0.05, 0.06));           // broken faces bend it their own way
 		lens = bent(at, to) * exp(-wayOut * vec3(1.6, 0.42, 0.12));
 		lens = mix(lens * 1.12 + vec3(0.005, 0.022, 0.032), vec3(0.52, 0.76, 0.92), 0.30 * mirror);     // walls that throw the light back shine
+		lens = inside_(at, front.xy * 0.045 * vec2(1.0, 1.0) + (sheet * vec2(0.055, -0.035) + chipped * (hurt.b - 0.5) * vec2(0.05, 0.06)), lens);
 		lens *= 1.0 - 0.42 * (smoothstep(0.90, 0.985, leaves) - smoothstep(0.985, 1.0, leaves));      // the back edge, seen through the front
 	}
 	vec3 core = mix(vec3(0.015, 0.370, 0.660), vec3(0.440, 0.700, 0.900), smoothstep(-0.8, 1.0, -(crystals(at * 0.31 + 0.6).r - 0.5) * 5.0 + 0.7 * thin));
@@ -329,8 +350,8 @@ void main() {
 		shine += glint * wet * 1.2;
 		ice = mix(ice, ice * vec3(0.90, 0.97, 1.02), wet * 0.6);
 	}
-	if (inner > 0.0) ice = lantern(ice, 0.42 + 0.58 * exp(min(d, 0.0) / 0.050) * (1.0 - 0.5 * roll));
+	if (inner > 0.0) ice = lantern(ice, (1.0 - 0.80 * solid) * 0.42 + 0.58 * exp(min(d, 0.0) / 0.050) * (1.0 - 0.5 * roll));
 	vec3 lamp = clamp(vec3(0.92, 0.97, 1.0) * shine * 0.55 + edgeLight.rgb * edge, 0.0, 1.0);
 	ice = 1.0 - (1.0 - clamp(ice, 0.0, 1.0)) * (1.0 - lamp);
-	fragColor = vec4(mix(back, ice, cover), 1.0) * qt_Opacity;
+	fragColor = vec4(mix(back, ice, cover), 1.0) * qt_Opacity * here;
 }

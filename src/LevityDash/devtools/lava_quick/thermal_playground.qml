@@ -7,11 +7,6 @@ Item {
 	id: root
 	property string ground: "grid"          // grid, night, day, card
 	property var made: null                 // {look, folder, props, hang}, straight from Bakery
-	property var rowState: null             // stone: the twelve target channels
-	property var rowFrom: null              // stone: the state the glide starts from
-	property real rowHot: 0                 // stone: how much lava shows through near the lava end
-	property var rowLava: null              // stone: the lava pictures for that hand-over
-	property int rowSeed: 1
 	property real inner: 0                  // light the ice gives off itself
 	property real floor: 1.7
 	property real clock: 0                  // seconds; thermal_playground.py runs the frame timer
@@ -72,7 +67,6 @@ Item {
 		clock: root.clock
 		floor: root.floor; inner: root.inner
 		made: root.made
-		rowState: root.rowState; rowFrom: root.rowFrom; rowHot: root.rowHot; rowLava: root.rowLava; rowSeed: root.rowSeed
 		onShown: there => root.shown = there
 	}
 }
