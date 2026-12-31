@@ -22,8 +22,8 @@ Item {
 	property vector4d sunDir: Qt.vector4d(-0.52, 0.62, 0.59, 0.95)
 	property vector4d sunTint: Qt.vector4d(1.0, 0.95, 0.86, 0.95)
 	property vector4d skyTint: Qt.vector4d(0.50, 0.62, 0.85, 0.55)
-	property color darkColour: "#4e4f54"
-	property color lightColour: "#96918a"
+	property color darkColour: "#6d6e74"
+	property color lightColour: "#c4beb5"
 
 	function at(name) { return baked === "" ? "" : baked.indexOf("file:") === 0 ? baked + name : Qt.resolvedUrl(baked + name) }
 	Image { id: rockPicture; source: block.at("/rock.png"); smooth: true; asynchronous: block.background; visible: false }
