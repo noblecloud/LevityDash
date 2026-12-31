@@ -84,7 +84,8 @@ COMPUTED_SOURCE = 'Computed'
 _FLAGS = ContainerFlags(isRealtime=True, isTimeseriesOnly=False)
 
 #: The last atom of an aggregate's companion key: ``computed.x3f9a0c21b7de.count``
-#: holds how many readings at a place the aggregate used. Nothing else in the
+#: holds how many readings at a place the aggregate used; for a history
+#: expression it holds how many samples its scopes held. Nothing else in the
 #: ``computed`` root has more than two atoms, so it cannot meet another key.
 COUNT_ATOM = 'count'
 
@@ -155,7 +156,7 @@ class _SnapshotResolver:
 	"""A ``Resolver`` over values read on the main thread and series rebuilt
 	on the worker thread. Built and used on the worker thread only."""
 
-	__slots__ = ('_current', '_series', '_members', '_times')
+	__slots__ = ('_current', '_series', '_members', '_times', '_sources')
 
 	def __init__(
 		self,
@@ -163,11 +164,13 @@ class _SnapshotResolver:
 		series: Dict[CategoryItem, Optional[MeasurementTimeSeries]],
 		members: Optional[Dict[PlacedKey, List[Tuple[Any, Optional[datetime]]]]] = None,
 		times: Optional[Dict[CategoryItem, datetime]] = None,
+		sources: Optional[Dict[CategoryItem, str]] = None,
 	):
 		self._current = current
 		self._series = series
 		self._members = members or {}
 		self._times = times or {}
+		self._sources: Dict[CategoryItem, Any] = sources or {}
 
 	def readingTime(self, key: CategoryItem) -> Optional[datetime]:
 		return self._times.get(key)
@@ -205,6 +208,21 @@ class _SnapshotResolver:
 			return None
 		value = getattr(item, 'value', None)
 		return None if value is NoValue else value
+
+	def _historyPlugin(self, key: CategoryItem):
+		"""The plugin that `key`'s source names, when it is known and can describe the key's unit."""
+		for source in (self._sources.get(key), getattr(self._series.get(key), '_source', None)):
+			if source is not None and getattr(source, 'schema', None) is not None:
+				return source
+		return None
+
+	def quantiles(self, key: CategoryItem, scope: str, probs, when: datetime):
+		result = history.quantiles(key, scope, probs, at=when, plugin=self._historyPlugin(key))
+		return result.count, result.values
+
+	def rank(self, key: CategoryItem, scope: str, value: Any, when: datetime):
+		result = history.rank(key, scope, value, at=when, plugin=self._historyPlugin(key))
+		return result.count, result.percentile
 
 
 def _describeSeries(key, timeseries, start, end, points, liveCount) -> None:
@@ -321,11 +339,11 @@ class _Entry:
 	@property
 	def delay(self) -> int:
 		expression = self.expression
-		return _SERIES_DELAY_MS if expression.series or expression.points else _CURRENT_DELAY_MS
+		return _SERIES_DELAY_MS if expression.series or expression.points or expression.usesHistory else _CURRENT_DELAY_MS
 
 	@property
 	def usesToday(self) -> bool:
-		return any(i.window.span is None for i in self.expression.series)
+		return self.expression.usesHistory or any(i.window.span is None for i in self.expression.series)
 
 
 class ComputedEngine(QObject):
@@ -445,10 +463,21 @@ class ComputedEngine(QObject):
 			if taken is not None:
 				times[key] = taken
 		series = {key: self._timeseriesFor(key) for key in {i.key for i in expression.series} | {i.key for i in expression.points}}
+		sources = {key: self._sourceName(key) for key in expression.keys} if expression.usesHistory else {}
 		for timeseries in {id(t): t for t in series.values() if t is not None}.values():
 			timeseries.update()
-		resolver = _SnapshotResolver(current, series, members, times)
+		resolver = _SnapshotResolver(current, series, members, times, sources)
 		return expression.evaluateCounted(resolver, now or self.clock())
+
+	def _sourceName(self, key: CategoryItem):
+		"""The source container that publishes `key` through the dispatcher, when it is known."""
+		try:
+			multiSource = self._dispatcher.getContainer(key)
+			if not multiSource:
+				return None
+			return getattr(_container(multiSource, key), 'source', None)
+		except Exception:
+			return None
 
 	def refcount(self, key: CategoryItem) -> int:
 		entry = self._entries.get(key)
@@ -535,16 +564,17 @@ class ComputedEngine(QObject):
 					times[key] = taken
 			windowed = {i.key for i in expression.series} | {i.key for i in expression.points}
 			series = {key: self._timeseriesFor(key) for key in windowed}
-			self._executor.submit(self._compute, entry, current, series, members, times, self.clock())
+			sources = {key: self._sourceName(key) for key in expression.keys} if expression.usesHistory else {}
+			self._executor.submit(self._compute, entry, current, series, members, times, self.clock(), sources)
 		except Exception as e:
 			self._finished.emit((entry, Missing, f'could not read its inputs: {e!r}', None, None))
 
-	def _compute(self, entry: _Entry, current: dict, series: dict, members: dict, times: dict, now: datetime) -> None:
+	def _compute(self, entry: _Entry, current: dict, series: dict, members: dict, times: dict, now: datetime, sources: dict) -> None:
 		"""Worker thread."""
 		try:
 			for timeseries in {id(s): s for s in series.values() if s is not None}.values():
 				timeseries.update()
-			resolver = _SnapshotResolver(current, series, members, times)
+			resolver = _SnapshotResolver(current, series, members, times, sources)
 			result, used = entry.expression.evaluateCounted(resolver, now)
 			error = None
 			expiry = _msUntilExpiry(entry.expression, resolver, now)
@@ -555,7 +585,7 @@ class ComputedEngine(QObject):
 			result, error, expiry, used = Missing, str(e), None, None
 		except Exception as e:
 			result, error, expiry, used = Missing, f'{entry.expression.text!r}: {type(e).__name__}: {e}', None, None
-		self._finished.emit((entry, result, error, expiry, used if entry.expression.places else None))
+		self._finished.emit((entry, result, error, expiry, used if entry.expression.places or entry.expression.usesHistory else None))
 
 	@Slot(object)
 	def _onFinished(self, outcome) -> None:

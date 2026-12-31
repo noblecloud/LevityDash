@@ -1,0 +1,40 @@
+# Made-up data for the "is this normal?" board: four readings on one day, each compared with the same synthetic
+# three-year autumn distribution (31 daily values around the date, repeated in 2023, 2024 and 2025). `normal.cool`
+# sits low, `normal.mild` near the middle, `normal.warm` high, and `normal.learning` has only four samples.
+#   --scenario normal --freeze-time 2026-10-07T15:40:00
+name: normal
+description: Made-up readings for the usual-range badge and distribution strip, with one series still learning.
+keys:
+  normal.cool:
+    value: 52.0
+    unit: f
+    title: Cool
+  normal.mild:
+    value: 61.5
+    unit: f
+    title: Usual
+  normal.warm:
+    value: 78.0
+    unit: f
+    title: Warm
+  normal.learning:
+    value: 61.0
+    unit: f
+    title: Learning
+history:
+  normal.cool:
+    dates: ['2023-09-22T12:00', '2024-09-22T12:00', '2025-09-22T12:00']
+    step: 1d
+    values: [58, 60, 57, 61, 63, 59, 56, 62, 64, 60, 58, 65, 61, 57, 59, 63, 66, 62, 60, 58, 64, 67, 61, 59, 63, 60, 57, 62, 65, 61, 59]
+  normal.mild:
+    dates: ['2023-09-22T12:00', '2024-09-22T12:00', '2025-09-22T12:00']
+    step: 1d
+    values: [58, 60, 57, 61, 63, 59, 56, 62, 64, 60, 58, 65, 61, 57, 59, 63, 66, 62, 60, 58, 64, 67, 61, 59, 63, 60, 57, 62, 65, 61, 59]
+  normal.warm:
+    dates: ['2023-09-22T12:00', '2024-09-22T12:00', '2025-09-22T12:00']
+    step: 1d
+    values: [58, 60, 57, 61, 63, 59, 56, 62, 64, 60, 58, 65, 61, 57, 59, 63, 66, 62, 60, 58, 64, 67, 61, 59, 63, 60, 57, 62, 65, 61, 59]
+  normal.learning:
+    dates: ['2025-10-02T12:00']
+    step: 1d
+    values: [60, 61, 62, 63]

@@ -3,15 +3,16 @@ import json
 import logging
 import math
 from abc import ABC, abstractmethod
+from bisect import bisect_left, bisect_right
 from dataclasses import dataclass, field
 from datetime import datetime, time, timedelta, timezone, tzinfo
 from typing import Any, Iterable, List, Optional, Sequence, Tuple
 from zoneinfo import ZoneInfo
 
 __all__ = [
-	'Sample', 'Extent', 'HistoryBackend', 'Quantiles', 'numberOf', 'toTimestamp', 'fromTimestamp', 'zoneOf',
+	'Sample', 'Extent', 'HistoryBackend', 'Quantiles', 'Rank', 'numberOf', 'toTimestamp', 'fromTimestamp', 'zoneOf',
 	 'BUCKETS', 'FUNCTIONS', 'SCOPES', 'SUM_MAX_STEP', 'bucketStart', 'bucketEnd', 'bucketSamples', 'aggregateRows',
-	 'quantileRows',
+	 'quantileRows', 'rankRows', 'percentile', 'percentileRank',
 ]
 
 log = logging.getLogger('LevityDash.history')
@@ -110,6 +111,17 @@ class Quantiles:
 	"""
 	count: int
 	values: Tuple[float, ...]
+
+
+@dataclass(frozen=True, slots=True)
+class Rank:
+	"""Where one value falls in a scope: its percentile (0 to 100) and how many samples the scope held.
+
+	`percentile` is None when the scope held no samples. A caller decides whether too few samples is a missing
+	answer.
+	"""
+	count: int
+	percentile: Optional[float]
 
 
 def zoneOf(tz: Any) -> tzinfo:
@@ -304,6 +316,50 @@ def percentile(values: Sequence[float], prob: float) -> Optional[float]:
 	return ordered[low] + (ordered[high] - ordered[low]) * fraction
 
 
+def percentileRank(values: Sequence[float], value: float) -> Optional[float]:
+	"""Where `value` falls in `values`, 0 to 100: its interpolated position between the sorted samples.
+
+	The inverse of `percentile`: a value sitting at the 90th percentile of the samples comes back near 90. A value
+	equal to a sample uses the middle of a run of equal samples; a value at or below the smallest is 0, at or above
+	the largest is 100.
+	"""
+	if not values:
+		return None
+	ordered = sorted(float(v) for v in values)
+	value = float(value)
+	if len(ordered) == 1:
+		return 50.0 if value == ordered[0] else (0.0 if value < ordered[0] else 100.0)
+	if value <= ordered[0]:
+		return 0.0
+	if value >= ordered[-1]:
+		return 100.0
+	low = bisect_left(ordered, value)
+	if low < len(ordered) and ordered[low] == value:
+		high = bisect_right(ordered, value) - 1
+		position = (low + high) / 2.0
+	else:
+		below, above = ordered[low - 1], ordered[low]
+		position = (low - 1) + (value - below) / (above - below)
+	return max(0.0, min(100.0, position / (len(ordered) - 1) * 100.0))
+
+
+def _scopeValues(
+	rows: Iterable[Tuple[float, Optional[float]]], scope: str, atTs: float, zone: tzinfo, days: float, weeks: float,
+	seasonDays: float,
+) -> List[float]:
+	"""The numeric samples of `rows` inside `scope` around `atTs` in `zone`."""
+	if scope not in SCOPES:
+		raise ValueError(f'scope must be one of {", ".join(SCOPES)}, not {scope!r}')
+	since, predicate = _scopeFilter(scope, atTs, zone, days, weeks, seasonDays)
+	values = []
+	for ts, number in _numeric(rows):
+		if ts < since or ts > atTs:
+			continue
+		if predicate(datetime.fromtimestamp(ts, zone)):
+			values.append(number)
+	return values
+
+
 def quantileRows(rows: Iterable[Tuple[float, Optional[float]]], scope: str, probs, at: datetime | float | None = None,
 		tz: Any = None, *, days: float = 30, weeks: float = 52, seasonDays: float = 15) -> Quantiles:
 	"""Percentiles of `rows` (`(ts, number)`) in `scope` around `at` (default now), in `tz`."""
@@ -315,16 +371,20 @@ def quantileRows(rows: Iterable[Tuple[float, Optional[float]]], scope: str, prob
 	for prob in probs:
 		if isinstance(prob, bool) or not isinstance(prob, (int, float)) or not 0 <= float(prob) <= 100:
 			raise ValueError(f'a percentile must be between 0 and 100, not {prob!r}')
-	since, predicate = _scopeFilter(scope, atTs, zone, days, weeks, seasonDays)
-	values = []
-	for ts, number in _numeric(rows):
-		if ts < since or ts > atTs:
-			continue
-		if predicate(datetime.fromtimestamp(ts, zone)):
-			values.append(number)
+	values = _scopeValues(rows, scope, atTs, zone, days, weeks, seasonDays)
 	if not values:
 		return Quantiles(0, ())
 	return Quantiles(len(values), tuple(percentile(values, float(prob)) for prob in probs))
+
+
+def rankRows(rows: Iterable[Tuple[float, Optional[float]]], scope: str, value: float,
+		at: datetime | float | None = None, tz: Any = None, *, days: float = 30, weeks: float = 52,
+		seasonDays: float = 15) -> Rank:
+	"""Where `value` falls (0 to 100) among the numeric samples of `rows` in `scope` around `at`, in `tz`."""
+	zone = zoneOf(tz)
+	atTs = datetime.now(timezone.utc).timestamp() if at is None else toTimestamp(at)
+	values = _scopeValues(rows, scope, atTs, zone, days, weeks, seasonDays)
+	return Rank(len(values), percentileRank(values, value))
 
 
 class HistoryBackend(ABC):
@@ -417,6 +477,27 @@ class HistoryBackend(ABC):
 			log.exception(f'{plugin}: the history could not be read for quantiles')
 			return Quantiles(0, ())
 		return quantileRows(rows, scope, probs, atTs, zone, days=days, weeks=weeks, seasonDays=seasonDays)
+
+	def rank(
+		self, plugin: str, stream: str, key: str, scope: str, value: float,
+		at: datetime | float | None = None, tz: Any = None, *, days: float = 30, weeks: float = 52,
+		seasonDays: float = 15,
+	) -> Rank:
+		"""Where `value` falls (0 to 100) among `key`'s numeric samples in a scope around `at` (default now).
+
+		The scopes are those of `quantiles`. `count` says how many samples the scope held; with none, `percentile`
+		is None.
+		"""
+		if scope not in SCOPES:
+			raise ValueError(f'scope must be one of {", ".join(SCOPES)}, not {scope!r}')
+		atTs = datetime.now(timezone.utc).timestamp() if at is None else toTimestamp(at)
+		zone = zoneOf(tz)
+		try:
+			rows = self.values(plugin, stream, key, 0.0, atTs)
+		except Exception:  # noqa: BLE001 - a backend failure is an empty answer
+			log.exception(f'{plugin}: the history could not be read for a percentile')
+			return Rank(0, None)
+		return rankRows(rows, scope, value, atTs, zone, days=days, weeks=weeks, seasonDays=seasonDays)
 
 	def flush(self, timeout: float = 5.0) -> None:
 		"""Wait until everything written so far can be read back. Backends that write at once do nothing."""

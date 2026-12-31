@@ -131,8 +131,46 @@ A value that picks between two keys. This shows the gust when the gust is more t
 | `count(key, where=place)` | How many fresh readings the place has for the key. |
 | `abs(x)` | The size of a number, without its sign. |
 | `to(x, unit)` | `x` in that unit. `to(irradiance * 24m² * 3h, kWh)`. The unit is a word (`kWh`) or a string for a sign a word cannot hold (`to(a * b, 'ft²')`). It must measure what `x` does: a power does not become an energy. |
+| `percentile(key, scope)` | Where the key's current value falls, 0 to 100, among the key's own history in that scope. See [History](#history). |
+| `typical(key, scope)` | The median of that history, in the key's unit. |
+| `p10(key, scope)`, `p90(key, scope)` | The 10th and 90th percentile of that history, in the key's unit. |
+| `spread(key, scope)` | The gap from the 10th to the 90th percentile (`p90` minus `p10`), in the key's unit. |
+| `anomaly(key, scope)` | The current value minus `typical`, in the key's unit (for a temperature, a change). |
+| `basis(key, scope)` | How many samples the scope held, even below `min_samples`; `0` when there are none. |
 
 Two names stand for the display property an expression belongs to rather than a key. `value` is that property's value, and `age` is how long it has been that value, a duration: `value == 1 and age > 10m`. They are used by status-light rules ([status lights](status-lights.md)); a computed key cannot contain them.
+
+### <div class=mono>History</div>
+
+The history functions compare a key with its own past, read from the [saved time-series store](../plugins.md#daily-totals-and-percentiles). They take a key and a scope:
+
+| Scope | What it compares with |
+|---|---|
+| `season` | The same date, 15 days either side, in every stored year |
+| `hour` | The same hour of day, over the last 30 days |
+| `weekday-hour` | The same weekday and hour, over the last 52 weeks |
+
+A scope is a bare word (`percentile(a.b, season)`) or a quoted string (`percentile(a.b, 'weekday-hour')`).
+
+```yaml
+- type: text
+  text: Very warm
+  when: 'percentile(environment.temperature.temperature, season) > 90'
+- type: realtime.text
+  key: anomaly(environment.temperature.temperature, season)
+  title: Warmer than usual by
+- type: realtime.bar
+  key: environment.temperature.temperature
+  display:
+    range: {min: 40, max: 100}
+    fill: {from: p10(environment.temperature.temperature, season), to: p90(environment.temperature.temperature, season), color: $info}
+    pointer: {type: dot, color: $accent}
+```
+
+- Below `min_samples` the comparison functions return no value, never 0. The default is 14 samples; a call can change it, as in `percentile(a.b, season, min_samples=20)`. `basis()` always returns the count the scope held, so a board can show "learning" or "based on 41 days".
+- Every expression that uses a history function also publishes the fewest samples its scopes held as the key of the expression with `.count` added, like a place aggregate.
+- The results are unit-aware: a key stored in Celsius and a board in Fahrenheit agree, and `typical`, `p10`, `p90`, `spread` and `anomaly` come back in the key's unit (a change for a temperature).
+- History reads the stored values of the key: a value missing from the store for the scope makes the result missing.
 
 ### <div class=mono>Places</div>
 

@@ -127,6 +127,30 @@ def _aggregateSuite(backend, plugin='Q'):
 	empty = backend.quantiles(plugin, 'log', 'nothing', 'hour', [50], at, NY)
 	assert (empty.count, empty.values) == (0, ())
 
+	# Where a value falls: the 90th percentile value sits at 90, and the scope's count matches.
+	ranked = backend.rank(plugin, 'log', 'probe', 'season', 322.4, at, NY)
+	assert ranked.count == 8
+	assert ranked.percentile == pytest.approx(90.0, abs=1.0)
+	low = backend.rank(plugin, 'log', 'probe', 'season', 5.0, at, NY)
+	assert low.percentile == pytest.approx(0.0)
+	emptyRank = backend.rank(plugin, 'log', 'nothing', 'hour', 1.0, at, NY)
+	assert (emptyRank.count, emptyRank.percentile) == (0, None)
+
+
+def test_the_season_scope_crosses_a_year_boundary():
+	"""15 days either side of the date in every stored year, including dates from the year before."""
+	at = _at(2026, 1, 10, 12)
+	rows = [
+		(_at(2025, 12, 28, 12).timestamp(), 10.0),   # 13 days before, in the previous year
+		(_at(2026, 1, 5, 12).timestamp(), 90.0),
+		(_at(2026, 4, 3, 12).timestamp(), 500.0),    # outside the season
+	]
+	q = H.quantileRows(rows, 'season', [50], at)
+	assert q.count == 2
+	assert q.values == (pytest.approx(50.0),)
+	r = H.rankRows(rows, 'season', 90.0, at)
+	assert (r.count, r.percentile) == (2, pytest.approx(100.0))
+
 
 def test_sqlite_runs_the_shared_query_suite(sqlite):
 	_aggregateSuite(sqlite)

@@ -66,7 +66,7 @@ mood:
   combine: worst
 ```
 
-This reads `percentile(key, scope)` (0 to 100) and scales it to 0 to 1. `percentile` is the expression function from task 56 and is **not built yet**: until it lands the sources return nothing, the mood stays unknown and the style rests. It never invents a percentile.
+This reads `percentile(key, scope)` (0 to 100) and scales it to 0 to 1. With too little history for the scope (under 14 samples by default) `percentile` has no value: the mood stays unknown and the style rests. It never invents a percentile.
 
 ### `scale`
 

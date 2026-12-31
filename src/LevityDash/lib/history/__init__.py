@@ -21,17 +21,19 @@ from pathlib import Path
 from typing import Callable, Dict, Mapping, Optional
 
 from .base import (
-	BUCKETS, FUNCTIONS, SCOPES, SUM_MAX_STEP, Extent, HistoryBackend, Quantiles, Sample, aggregateRows,
-	bucketEnd, bucketSamples, bucketStart, fromTimestamp, numberOf, quantileRows, toTimestamp, zoneOf,
+	BUCKETS, FUNCTIONS, SCOPES, SUM_MAX_STEP, Extent, HistoryBackend, Quantiles, Rank, Sample, aggregateRows,
+	bucketEnd, bucketSamples, bucketStart, fromTimestamp, numberOf, percentile, percentileRank, quantileRows,
+	rankRows, toTimestamp, zoneOf,
 )
 from .influxdb import InfluxDBBackend
 from .questdb import QuestDBBackend
 from .sqlitestore import SQLiteBackend
 
 __all__ = [
-	'Extent', 'HistoryBackend', 'Sample', 'Settings', 'settings', 'settingsFrom', 'openBackend', 'Quantiles',
+	'Extent', 'HistoryBackend', 'Sample', 'Settings', 'settings', 'settingsFrom', 'openBackend', 'Quantiles', 'Rank',
 	'InfluxDBBackend', 'QuestDBBackend', 'SQLiteBackend', 'numberOf', 'toTimestamp', 'fromTimestamp',
-	'zoneOf', 'bucketStart', 'bucketEnd', 'bucketSamples', 'aggregateRows', 'quantileRows', 'BUCKETS', 'FUNCTIONS', 'SCOPES', 'SUM_MAX_STEP',
+	'zoneOf', 'bucketStart', 'bucketEnd', 'bucketSamples', 'aggregateRows', 'quantileRows', 'rankRows', 'percentile',
+	'percentileRank', 'BUCKETS', 'FUNCTIONS', 'SCOPES', 'SUM_MAX_STEP',
 ]
 
 log = logging.getLogger('LevityDash.history')

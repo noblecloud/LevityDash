@@ -41,6 +41,11 @@ with a base series, ``edit`` changes it without copying it: a list of ``{hours: 
 ``null`` for a gap). ``scale`` and ``offset`` also apply to a ``value``. This is how ``live-heat``, ``live-storm`` and
 ``live-missing`` are made from the real week without a second 200 KB copy of it.
 
+A top-level ``history:`` mapping seeds the saved history of a key, for scenarios that exercise the usual-range
+functions: each entry is ``{dates: [ISO start dates], step: 1d, values: [...]}`` and writes ``values`` on every start
+date at ``step`` apart in the scenario's own unit (``normal.yaml``). It goes into the history store, so the usual-range
+expressions and strips have something to compare with.
+
 ``unit`` is a key from ``schema/units.py`` (``f``, ``c``, ``%%``, ``hPa``).
 A compound unit is a pair, ``[mi, hr]``, and needs ``type: wind`` (or another
 ``unitDict['special']`` name). ``title`` is optional. A key that OpenMeteo also
@@ -265,7 +270,8 @@ class Fixture(LifecyclePlugin, realtime=True, hourly=True, logged=False):
 				series += len(hourly) - 1
 
 		minutes = self._publishMinutely(keys, groups, first)
-		log.info(f"Fixture: published {values} values, {series} series, {minutes} minutely rows")
+		seeded = self._publishHistory(keys)
+		log.info(f"Fixture: published {values} values, {series} series, {minutes} minutely rows, {seeded} history rows")
 
 	def _publishMinutely(self, keys: dict, groups: dict, first: datetime) -> int:
 		"""The `minutely` rows of every key that asks for them, written to the history as realtime snapshots.
@@ -299,6 +305,45 @@ class Fixture(LifecyclePlugin, realtime=True, hourly=True, logged=False):
 			for minute, values in sorted(rows.items()):
 				store.write(self.name, first + timedelta(minutes=minute), values, stream=history.REALTIME)
 				count += 1
+		return count
+
+	def _publishHistory(self, keys: dict) -> int:
+		"""Seed the stored history from the scenario's top-level `history:` mapping, for the usual-range functions.
+
+		Each entry is `{dates: [ISO dates], step: 1d, values: [...]}`: `values` repeated on every date at `step`
+		apart. Dates without an offset are local. The rows go in as realtime snapshots of this plugin, in the
+		scenario's own unit.
+		"""
+		spec = self.scenario.get('history')
+		if not isinstance(spec, dict) or not spec:
+			return 0
+		import re
+		from LevityDash.lib.plugins import history
+		store = history.historyStore()
+		if store is None:
+			return 0
+		steps = {'s': 1, 'm': 60, 'h': 3600, 'd': 86400, 'w': 604800}
+		count = 0
+		for key, blocks in spec.items():
+			if key not in keys:
+				raise ValueError(f'history for unknown scenario key {key!r}')
+			text = key.partition('#')[0]
+			for block in blocks if isinstance(blocks, list) else [blocks]:
+				values = block.get('values') or []
+				stepText = str(block.get('step', '1d')).strip()
+				match = re.fullmatch(r'([\d.]+)\s*([smhdw])', stepText)
+				if not match:
+					raise ValueError(f'{key}: history step {stepText!r} must look like 1d or 6h')
+				step = float(match.group(1)) * steps[match.group(2)]
+				for dateText in block.get('dates') or ():
+					start = datetime.fromisoformat(str(dateText))
+					if start.tzinfo is None:
+						start = start.astimezone()
+					store.put([
+						history.Sample(self.name, history.REALTIME, text, (start + timedelta(seconds=i * step)).timestamp(), value)
+						for i, value in enumerate(values) if value is not None
+					])
+					count += len(values)
 		return count
 
 

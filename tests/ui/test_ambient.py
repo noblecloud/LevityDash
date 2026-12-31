@@ -589,7 +589,7 @@ def test_style_contract_checks_and_bad_styles_are_reported():
 	assert parseStyle({'name': 'glow-orbs', 'count': 7})[1]['count'] == 7
 
 
-def test_percentile_waits_for_task_56_and_stays_at_rest(dashboard):
+def test_percentile_mood_reads_the_percentile_and_stays_at_rest_without_it(dashboard):
 	values = {'percentile(tank.ph, hour)': 50.0}
 	sandbox, item = _ambient(
 		dashboard, 'breath', values,
@@ -597,7 +597,7 @@ def test_percentile_waits_for_task_56_and_stays_at_rest(dashboard):
 	)
 	try:
 		snap = item.snapshot()
-		# the stand-in answers here; with no percentile function the source is None and mood stays unknown
+		# the stand-in answers the percentile expression; with no value the mood stays unknown
 		assert snap.mood == pytest.approx(0.5)
 	finally:
 		_done(dashboard, sandbox)
