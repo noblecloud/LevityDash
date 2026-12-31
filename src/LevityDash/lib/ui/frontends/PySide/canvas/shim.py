@@ -31,6 +31,7 @@ from PySide6.QtWidgets import (
 
 log = logging.getLogger(__name__)
 
+from LevityDash.lib.ui.colors.okgradient import OkGradient, bake_stops
 from .effects import EffectCache, clipsToCurve, isRectPath
 from .emissive import emissive
 
@@ -60,8 +61,6 @@ MAX_STOPS = 16
 
 _UNSET = object()
 
-_reduced = {}
-
 #: `QCanvasPainter.setFillRule` is Qt 6.12; before it the shim's own hole handling is all there is.
 _HAS_FILL_RULE = hasattr(QCanvasPainter, 'setFillRule')
 #: Whether `QCanvasPath.addPath(QPainterPath)` works: it is a 6.12 signature (6.11 takes a QCanvasPath or an int and raised
@@ -84,40 +83,12 @@ def _nativeAddPath(canvasPath, path) -> bool:
 
 
 def reduceStops(stops, limit: int = MAX_STOPS):
-	"""`reduceStops`, kept by the stops' own values: the same gradient comes back every frame, and the choice below
-	is quadratic (it was 45% of a full repaint of `home.levity`)."""
-	stops = list(stops)
-	if len(stops) <= limit:
-		return sorted(stops, key=lambda s: s[0])
-	key = (limit, tuple((p, c.rgba()) for p, c in stops))
-	found = _reduced.get(key)
-	if found is None:
-		if len(_reduced) > 256:
-			_reduced.clear()
-		found = _reduced[key] = _reduceStops(stops, limit)
-	return list(found)
+	"""At most `limit` stops that best keep Qt's own sRGB ramp (the fallback for plain Qt gradients).
 
-
-def _reduceStops(stops, limit: int = MAX_STOPS):
-	"""`limit` of `stops` ((position, QColor) pairs) that best keep the ramp: both ends, then repeatedly the stop the
-	straight-line ramp through the kept ones is furthest from (in RGBA)."""
-	stops = sorted(stops, key=lambda s: s[0])
-	if len(stops) <= limit:
-		return list(stops)
-	colours = [tuple(c.getRgbF()) for _, c in stops]
-	keep = {0, len(stops) - 1}
-
-	def error(i):
-		lo = max(k for k in keep if k <= i)
-		hi = min(k for k in keep if k >= i)
-		if lo == hi:
-			return 0.0
-		t = (stops[i][0] - stops[lo][0]) / ((stops[hi][0] - stops[lo][0]) or 1.0)
-		return max(abs(colours[i][c] - (colours[lo][c] + (colours[hi][c] - colours[lo][c]) * t)) for c in range(4))
-
-	while len(keep) < limit:
-		keep.add(max((i for i in range(len(stops)) if i not in keep), key=error))
-	return [stops[i] for i in sorted(keep)]
+	Baking and its cache live in `okgradient.bake_stops`; for an `OkGradient` the shim asks the gradient itself for
+	`bakedStops(limit)`, which spends the budget on its Oklab curve instead.
+	"""
+	return bake_stops(stops, 'srgb', limit)
 
 
 class Report:
@@ -597,7 +568,12 @@ class CanvasPainterShim:
 				# Qt's runs counter-clockwise from `angle` in degrees; Canvas Painter's runs clockwise from `startAngle` in radians.
 				cg = QCanvasConicalGradient(at(g.center()), -radians(g.angle()))
 			stops = g.stops()
-			if len(stops) > MAX_STOPS:
+			if isinstance(g, OkGradient):
+				authored = g.stopCount
+				if authored > MAX_STOPS:
+					self.report.lossy[f'gradient with {authored} stops cut to {MAX_STOPS}'] += 1
+				stops = g.bakedStops(MAX_STOPS)
+			elif len(stops) > MAX_STOPS:
 				self.report.lossy[f'gradient with {len(stops)} stops cut to {MAX_STOPS}'] += 1
 				stops = reduceStops(stops, MAX_STOPS)
 			reverse = style == Qt.BrushStyle.ConicalGradientPattern

@@ -18,6 +18,7 @@ linear triple and gives an encoded one. ``linear_to_srgb`` encodes a plain colou
 
 from __future__ import annotations
 
+import heapq
 import math
 import re
 
@@ -193,6 +194,7 @@ def oklab_stops(stops: list, steps: int = 16) -> list:
 	"""Add ``steps - 1`` Oklab-mixed stops between each pair of ``(position, (r, g, b, a))`` stops (colours 0..1, encoded).
 
 	Qt mixes gradient stops in sRGB, so the way to get Oklab is more stops. Alpha mixes straight.
+	The dense reference; :func:`adaptive_stops` keeps the same curve with far fewer stops.
 	"""
 	out = []
 	stops = sorted(stops, key=lambda s: s[0])
@@ -204,6 +206,187 @@ def oklab_stops(stops: list, steps: int = 16) -> list:
 			out.append((p0 + (p1 - p0) * t, (*rgb, c0[3] + (c1[3] - c0[3]) * t)))
 	if stops:
 		out.append(stops[-1])
+	return out
+
+
+#: Largest chord error (Oklab distance) adaptive baking aims for. The measured error of the resulting ramp stays under
+#: 0.01, about 1-2 of 255 per channel, in the golden tests.
+ADAPTIVE_TOLERANCE = 0.0075
+#: Deepest bisection per pair of authored stops. A pair of colours never needs more than this even at a tight tolerance.
+ADAPTIVE_MAX_DEPTH = 8
+
+
+def delta_e_ok(a: Triple, b: Triple) -> float:
+	"""Euclidean distance of two encoded sRGB colours in Oklab (L, a, b)."""
+	la, lb = srgb_to_oklab(a), srgb_to_oklab(b)
+	return math.sqrt(sum((x - y) ** 2 for x, y in zip(la, lb)))
+
+
+def interpolate_stops(stops: list, t: float, space: str = 'oklab') -> tuple[float, float, float, float]:
+	"""The colour a gradient made from ``stops`` shows at ``t`` (0..1), as ``(r, g, b, a)``.
+
+	Models what Qt does with the stops: a straight chord in premultiplied sRGB between the two surrounding stops.
+	"""
+	stops = sorted(stops, key=lambda s: s[0])
+	if not stops:
+		return (0.0, 0.0, 0.0, 1.0)
+	if t <= stops[0][0]:
+		return tuple(stops[0][1])
+	last = stops[-1]
+	if t >= last[0]:
+		return tuple(last[1])
+	for (p0, c0), (p1, c1) in zip(stops, stops[1:]):
+		if p0 <= t <= p1:
+			f = (t - p0) / ((p1 - p0) or 1.0)
+			return _qt_mix(c0, c1, f)
+	return tuple(last[1])
+
+
+def _premult(color):
+	r, g, b, a = color
+	return (r * a, g * a, b * a, a)
+
+
+def _unpremult(color):
+	r, g, b, a = color
+	if a <= 1e-9:
+		return (0.0, 0.0, 0.0, 0.0)
+	return (r / a, g / a, b / a, a)
+
+
+def _qt_mix(c0, c1, t: float):
+	"""A stop-to-stop mix as Qt does it: premultiplied sRGB, then divided back out."""
+	p0, p1 = _premult(c0), _premult(c1)
+	return _unpremult(tuple(a + (b - a) * t for a, b in zip(p0, p1)))
+
+
+def _space_mix(c0, c1, t: float, space: str):
+	if space == 'srgb':
+		return _qt_mix(c0, c1, t)
+	rgb = mix_oklab(c0[:3], c1[:3], t)
+	return (*rgb, c0[3] + (c1[3] - c0[3]) * t)
+
+
+def _delta(a, b, space: str) -> float:
+	if space == 'srgb':
+		# What Qt sees: the premultiplied channels, plus alpha.
+		pa, pb = _premult(a), _premult(b)
+		return max(abs(x - y) for x, y in zip(pa, pb))
+	return delta_e_ok(a[:3], b[:3])
+
+
+def _reduce_stops(stops: list, limit: int, space: str) -> list:
+	"""`limit` of `stops` keeping both ends, adding the stop each chord misses most (in `space`)."""
+	stops = sorted(stops, key=lambda s: s[0])
+	if len(stops) <= limit:
+		return stops
+	keep = {0, len(stops) - 1}
+
+	def error(i):
+		lo = max(k for k in keep if k <= i)
+		hi = min(k for k in keep if k >= i)
+		if lo == hi:
+			return 0.0
+		t = (stops[i][0] - stops[lo][0]) / ((stops[hi][0] - stops[lo][0]) or 1.0)
+		# What Qt would paint at the dropped stop: the sRGB chord of its kept neighbours.
+		predicted = _qt_mix(stops[lo][1], stops[hi][1], t)
+		return _delta(stops[i][1], predicted, space)
+
+	while len(keep) < limit:
+		keep.add(max((i for i in range(len(stops)) if i not in keep), key=error))
+	return [stops[i] for i in sorted(keep)]
+
+
+class _Node:
+	__slots__ = ('segment', 't0', 't1', 'c0', 'c1', 'depth', 'left', 'right')
+
+	def __init__(self, segment, t0, t1, c0, c1, depth=0):
+		self.segment = segment
+		self.t0, self.t1 = t0, t1
+		self.c0, self.c1 = c0, c1
+		self.depth = depth
+		self.left = self.right = None
+
+	def truth(self, t):
+		p0, p1, c0, c1 = self.segment
+		return _space_mix(c0, c1, (t - p0) / ((p1 - p0) or 1.0), 'oklab')
+
+	def error(self) -> float:
+		if self.left is not None or self.t1 <= self.t0:
+			return 0.0
+		if self.c0[3] <= 1e-6 and self.c1[3] <= 1e-6:
+			return 0.0
+		worst = 0.0
+		for f in (0.25, 0.5, 0.75):
+			t = self.t0 + (self.t1 - self.t0) * f
+			truth = self.truth(t)
+			chord = _qt_mix(self.c0, self.c1, f)
+			if truth[3] <= 1e-6 and chord[3] <= 1e-6:
+				continue
+			worst = max(worst, delta_e_ok(truth[:3], chord[:3]))
+		return worst
+
+	def leaves(self) -> list:
+		if self.left is None:
+			return [(self.t0, self.c0), (self.t1, self.c1)]
+		return self.left.leaves()[:-1] + self.right.leaves()
+
+
+def adaptive_stops(stops: list, space: str = 'oklab', tolerance: float = ADAPTIVE_TOLERANCE, limit: int | None = None) -> list:
+	"""Stops that make Qt's straight chord interpolation of them match a mix in ``space`` within ``tolerance``.
+
+	``stops`` are ``(position, (r, g, b, a))``, colours encoded sRGB. Authored stops are kept as given, so the ends and
+	every authored stop stay exact; only curved intervals cost extra stops, and near-identical colours cost none.
+	``limit`` hands back at most that many stops (Canvas Painter holds 16): the worst error is split first, so the
+	budget goes where the curve bends. In ``srgb`` no stops are added and the result is Qt's own mix.
+	"""
+	stops = sorted(((float(p), tuple(c)) for p, c in stops), key=lambda s: s[0])
+	if len(stops) < 2:
+		out = stops[:]
+		return [(p, tuple(c)) for p, c in out]
+	if space == 'srgb':
+		return _reduce_stops(stops, limit, 'srgb') if limit is not None else stops
+	if limit is not None and len(stops) > limit:
+		return _reduce_stops(stops, limit, 'oklab')
+
+	# One root interval per authored pair. Splits are chosen greedily by the worst remaining chord error, so a
+	# Canvas budget of 16 stops is spent on the segments that bend, not spread evenly.
+	heap = []
+	serial = 0
+	roots = []
+	count = len(stops)
+	for (p0, c0), (p1, c1) in zip(stops, stops[1:]):
+		if p1 <= p0:
+			roots.append(_Node((p0, p1, c0, c1), p0, p1, c0, c1, ADAPTIVE_MAX_DEPTH))
+			continue
+		node = _Node((p0, p1, c0, c1), p0, p1, c0, c1)
+		roots.append(node)
+		heapq.heappush(heap, (-node.error(), serial, node))
+		serial += 1
+
+	while heap and (limit is None or count < limit):
+		neg, _, node = heapq.heappop(heap)
+		if -neg <= tolerance:
+			break
+		if node.depth >= ADAPTIVE_MAX_DEPTH:
+			continue
+		mid = (node.t0 + node.t1) / 2
+		c_mid = node.truth(mid)
+		node.left = _Node(node.segment, node.t0, mid, node.c0, c_mid, node.depth + 1)
+		node.right = _Node(node.segment, mid, node.t1, c_mid, node.c1, node.depth + 1)
+		count += 1
+		for child in (node.left, node.right):
+			err = child.error()
+			if err > tolerance:
+				heapq.heappush(heap, (-err, serial, child))
+				serial += 1
+
+	out = []
+	for node in roots:
+		leaves = node.leaves()
+		if out and leaves and out[-1][0] == leaves[0][0] and out[-1][1] == leaves[0][1]:
+			leaves = leaves[1:]
+		out.extend(leaves)
 	return out
 
 
@@ -242,5 +425,6 @@ def parse_oklch(text: str) -> tuple[float, float, float, float]:
 __all__ = (
 	'OKLCH_L', 'OKLCH_C', 'EMISSION', 'EMISSION_MATERIAL', 'EXPOSURE', 'GAMMA', 'SCHEMES',
 	'oklch_to_linear', 'oklch_color', 'display_color', 'linear_to_srgb', 'srgb_to_linear',
-	'oklch_srgb', 'srgb_to_oklab', 'oklab_to_srgb', 'mix_oklab', 'oklab_stops', 'scheme_hues', 'palette_linear', 'blend_linear', 'is_oklch', 'parse_oklch',
+	'oklch_srgb', 'srgb_to_oklab', 'oklab_to_srgb', 'mix_oklab', 'oklab_stops', 'adaptive_stops', 'interpolate_stops', 'delta_e_ok',
+	'ADAPTIVE_TOLERANCE', 'ADAPTIVE_MAX_DEPTH', 'scheme_hues', 'palette_linear', 'blend_linear', 'is_oklch', 'parse_oklch',
 )

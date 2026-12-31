@@ -1,6 +1,6 @@
 import numpy as np
 from PySide6.QtCore import QPoint, QPointF
-from PySide6.QtGui import QColor, QLinearGradient, QConicalGradient, QPainter, Qt
+from PySide6.QtGui import QColor, QConicalGradient, QPainter, Qt
 from difflib import get_close_matches
 from functools import cached_property, lru_cache
 from numbers import Number
@@ -12,7 +12,8 @@ from LevityDash.lib.stateful import StatefulLoader
 from LevityDash.lib.ui import UILogger as log
 from LevityDash.lib.ui.colors import comfort as _comfort, theme as _theme
 from LevityDash.lib.ui.colors.color import Color
-from LevityDash.lib.ui.colors.oklch import oklab_stops
+from LevityDash.lib.ui.colors.okgradient import OkConicalGradient, OkGradient, OkLinearGradient
+from LevityDash.lib.ui.colors.oklch import adaptive_stops
 from LevityDash.lib.ui.colors.stopunits import StopUnitError, formatStop, parseStop, toDataUnit
 from LevityDash.lib.utils import getOrSet, classproperty
 from LevityDash.shims.Qt import QImage
@@ -116,14 +117,20 @@ class MappedGradientValue:
 
 
 def setStops(gradient, stops, space: str = 'oklab') -> None:
-	"""Add ``(position, QColor)`` stops to a Qt gradient. ``space='oklab'`` adds stops between them that mix in Oklab."""
-	if space == 'oklab' and len(stops) > 1:
-		pairs = [(p, (c.redF(), c.greenF(), c.blueF(), c.alphaF())) for p, c in stops]
-		for position, (r, g, b, a) in oklab_stops(pairs):
-			gradient.setColorAt(min(1.0, max(0.0, position)), QColor.fromRgbF(r, g, b, a))
+	"""Set ``(position, QColor)`` stops on a Qt gradient, mixing in ``space`` (``oklab`` or ``srgb``).
+
+	An :class:`OkGradient` records the stops as authored and bakes its current space itself. A plain Qt gradient can
+	only be fed baked stops: the same adaptive stops, just not kept as authored.
+	"""
+	if isinstance(gradient, OkGradient):
+		gradient.setInterpolationColorSpace(space)
+		gradient.setStops(stops)
 		return
-	for position, colour in stops:
-		gradient.setColorAt(position, colour)
+	if space == 'srgb':
+		gradient.setStops(list(stops))
+		return
+	pairs = [(float(p), (c.redF(), c.greenF(), c.blueF(), c.alphaF())) for p, c in stops]
+	gradient.setStops([(position, QColor.fromRgbF(r, g, b, a)) for position, (r, g, b, a) in adaptive_stops(pairs, space)])
 
 
 class Gradient(dict[str, MappedGradientValue[GradientValueType]]):
@@ -133,11 +140,11 @@ class Gradient(dict[str, MappedGradientValue[GradientValueType]]):
 	__presets__: ClassVar[Dict[str, 'Gradient']] = {}
 	__item__: ClassVar[Type] = MappedGradientValue[float]
 
-	class QtGradient(QLinearGradient):
+	class QtGradient(OkLinearGradient):
 		def __init__(self, plot: 'Plot', values):
 			self.plot = plot
 			self.values = values
-			super().__init__(0, 0, 0, 1)
+			super().__init__(0, 0, 0, 1, space=getattr(values, 'space', 'oklab'))
 			self.__genGradient()
 
 		def __genGradient(self):
@@ -359,7 +366,7 @@ class Gradient(dict[str, MappedGradientValue[GradientValueType]]):
 		image = QImage(width, height, QImage.Format.Format_ARGB32)
 		image.fill(Qt.transparent)
 		painter = QPainter(image)
-		gradient = QLinearGradient(QPoint(0, 0), QPoint(width, 0))
+		gradient = OkLinearGradient(QPoint(0, 0), QPoint(width, 0), space=self.space)
 		setStops(gradient, [(float(float(p.value) - min_value) / float(value_range), p.color.QColor) for p in self.as_list], self.space)
 		painter.fillRect(image.rect(), gradient)
 		painter.end()
@@ -396,7 +403,7 @@ class Gradient(dict[str, MappedGradientValue[GradientValueType]]):
 		Returns:
 			QConicalGradient: The converted QConicalGradient object.
 		"""
-		gradient = QConicalGradient()
+		gradient = OkConicalGradient(space=self.space)
 
 		if float(self.valueRange) == 0:
 			# One stop, or every stop at one value: a flat colour. The blend below divides by the span.

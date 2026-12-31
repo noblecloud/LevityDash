@@ -40,11 +40,12 @@ import math
 from typing import Any, Optional
 
 from PySide6.QtCore import QPointF, QRectF
-from PySide6.QtGui import QBrush, QColor, QLinearGradient
+from PySide6.QtGui import QBrush, QColor
 
 from LevityDash.lib.ui.colors import theme as _theme
 from LevityDash.lib.ui.colors.color import Color
 from LevityDash.lib.ui.colors.gradient import Gradient, setStops
+from LevityDash.lib.ui.colors.okgradient import OkLinearGradient
 from LevityDash.lib.ui.colors.oklch import mix_oklab, oklab_to_srgb, srgb_to_oklab
 
 #: The scale a theme may define to give every dashboard that does not choose its own a gradient ground.
@@ -98,13 +99,13 @@ class Backdrop:
 		return QBrush(linearGradient(rect, self.angle, self.stops, self.space))
 
 
-def linearGradient(rect: QRectF, angle: float, stops, space: str = 'oklab') -> QLinearGradient:
+def linearGradient(rect: QRectF, angle: float, stops, space: str = 'oklab') -> OkLinearGradient:
 	"""A gradient across ``rect`` in the CSS direction ``angle``, long enough that the corners reach the end stops."""
 	radians = math.radians(angle)
 	dx, dy = math.sin(radians), -math.cos(radians)
 	half = (abs(rect.width() * dx) + abs(rect.height() * dy)) / 2
 	centre = rect.center()
-	gradient = QLinearGradient(QPointF(centre.x() - dx * half, centre.y() - dy * half), QPointF(centre.x() + dx * half, centre.y() + dy * half))
+	gradient = OkLinearGradient(QPointF(centre.x() - dx * half, centre.y() - dy * half), QPointF(centre.x() + dx * half, centre.y() + dy * half), space=space)
 	setStops(gradient, list(stops), space)
 	return gradient
 
