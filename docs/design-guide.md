@@ -109,6 +109,7 @@ Everything on screen is an **item** (`type:`), nested under `items:`. A **contai
 | A radial plot of directions, hours or contacts | `polar` (rose, trail, clock, radar, carousel) | `presets/polar-*` |
 | A table with aligned columns | `preset: table` | [table](config/dashboard/table.md) |
 | A list or feed of things with a time and a mark | `preset: feed` | [feed](config/dashboard/feed.md) |
+| Time until a thing, getting louder as it gets close | `preset: countdown` | [countdown](config/dashboard/countdown.md) |
 | A clock, a moon | `clock`, `liquid-clock`, `moon` | [liquid clock](config/dashboard/liquid-clock.md), [moon](config/dashboard/moon.md) |
 | A map with a radar layer | `map` | [maps](config/dashboard/map.md) |
 | A picture from a URL or file | `image` | [image](config/dashboard/image.md) |

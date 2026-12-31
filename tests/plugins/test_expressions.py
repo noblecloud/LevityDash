@@ -22,11 +22,15 @@ NOW = datetime(2026, 10, 4, 15, 0, tzinfo=timezone(timedelta(hours=-5)))
 
 
 class FakeResolver:
-	def __init__(self, current=None, series=None, members=None):
+	def __init__(self, current=None, series=None, members=None, times=None):
 		self._current = {CategoryItem(k): v for k, v in (current or {}).items()}
 		self._series = {CategoryItem(k): v for k, v in (series or {}).items()}
+		self._times = {CategoryItem(k): v for k, v in (times or {}).items()}
 		self.seriesRequests = []
 		self._members = members or {}
+
+	def readingTime(self, key):
+		return self._times.get(key)
 
 	def current(self, key):
 		return self._current.get(key)
@@ -662,3 +666,156 @@ def test_a_bare_number_compares_with_a_reading_that_has_no_unit():
 	resolver = FakeResolver(current={index: wu.Measurement(39)})
 	assert Expression.parse(f'{index} <= 50').evaluate(resolver, NOW) is True
 	assert Expression.parse(f'{index} > 100').evaluate(resolver, NOW) is False
+
+
+# -- countdown times and clock functions ---------------------------------------------
+
+TARGET = 'parcel.eta'
+
+
+def test_until_and_since_read_a_timestamp_key_as_a_duration():
+	resolver = FakeResolver(current={TARGET: NOW + timedelta(hours=3, minutes=20)})
+	until = Expression.parse(f'until({TARGET})')
+	assert until.usesClock and until.keys == {CategoryItem(TARGET)}
+	assert float(until.evaluate(resolver, NOW)) == pytest.approx(3 * 3600 + 20 * 60)
+	since = Expression.parse(f'since({TARGET})')
+	assert since.usesClock
+	assert float(since.evaluate(resolver, NOW)) == pytest.approx(-(3 * 3600 + 20 * 60))
+	# A time already gone is a negative until and a positive since; the display decides what to show.
+	resolver = FakeResolver(current={TARGET: NOW - timedelta(minutes=5)})
+	assert float(Expression.parse(f'until({TARGET})').evaluate(resolver, NOW)) == pytest.approx(-300)
+	assert float(Expression.parse(f'since({TARGET})').evaluate(resolver, NOW)) == pytest.approx(300)
+
+
+def test_until_accepts_an_iso_time_and_a_recurring_rule():
+	resolver = FakeResolver()
+	literal = Expression.parse("until('2026-10-04T16:00:00')")  # local wall time, one hour after NOW
+	assert literal.usesClock and not literal.keys
+	assert float(literal.evaluate(resolver, NOW)) == pytest.approx(3600)
+	naive = Expression.parse("since('2026-10-04T14:00:00')")
+	assert float(naive.evaluate(resolver, NOW)) == pytest.approx(3600)
+	rule = Expression.parse('until(next(Fri 18:00))')
+	assert rule.usesClock and not rule.keys
+	assert isinstance(rule.evaluate(resolver, NOW), wu.Time)
+	assert float(rule.evaluate(resolver, NOW)) > 0
+
+
+def test_until_is_a_time_measurement_that_compares_with_duration_literals():
+	resolver = FakeResolver(current={TARGET: NOW + timedelta(minutes=42, seconds=10)})
+	assert Expression.parse(f'until({TARGET}) < 1h').evaluate(resolver, NOW) is True
+	assert Expression.parse(f'until({TARGET}) < 10m').evaluate(resolver, NOW) is False
+	assert Expression.parse(f'until({TARGET}) >= 42m').evaluate(resolver, NOW) is True
+	assert Expression.parse(f'until({TARGET}) > 0').evaluate(resolver, NOW) is True
+	assert Expression.parse(f'until({TARGET}) <= 0').evaluate(resolver, NOW) is False
+
+
+def test_until_is_missing_when_the_target_is_missing():
+	assert Expression.parse(f'until({TARGET})').evaluate(FakeResolver(), NOW) is Missing
+	assert Expression.parse(f'since({TARGET})').evaluate(FakeResolver(), NOW) is Missing
+	assert Expression.parse(f'until({TARGET}) < 10m').evaluate(FakeResolver(), NOW) is Missing
+
+
+def test_until_rounds_the_clock_to_the_whole_second_so_it_ticks_once_a_second():
+	resolver = FakeResolver(current={TARGET: NOW + timedelta(seconds=30)})
+	moment = NOW.replace(microsecond=700000)
+	first = float(Expression.parse(f'until({TARGET})').evaluate(resolver, moment))
+	assert first == pytest.approx(30.0)
+	assert first == float(Expression.parse(f'until({TARGET})').evaluate(resolver, moment.replace(microsecond=100000)))
+
+
+def test_next_quoted_and_unquoted_rules_are_the_same_expression():
+	a = Expression.parse('next(Fri 18:00)')
+	b = Expression.parse("next('Fri 18:00')")
+	c = Expression.parse("next('friday 6:30 pm')")
+	assert a.key == b.key
+	assert a.usesClock
+	assert c.usesClock
+	assert float(Expression.parse("until('2026-10-04T18:00:00')").evaluate(FakeResolver(), NOW)) == pytest.approx(3 * 3600)
+
+
+def test_next_takes_the_next_weekday_and_rolls_a_passed_time_to_next_week():
+	resolver = FakeResolver()
+	# NOW is Sunday 2026-10-04 15:00. Friday 18:00 is five days and three hours ahead.
+	friday = Expression.parse('next(Fri 18:00)').evaluate(resolver, NOW)
+	assert friday == datetime(2026, 10, 9, 18, 0, tzinfo=NOW.tzinfo)
+	# A time earlier today rolls a week; exactly now also rolls (the next occurrence is strictly later).
+	assert Expression.parse('next(Sun 14:00)').evaluate(resolver, NOW) == datetime(2026, 10, 11, 14, 0, tzinfo=NOW.tzinfo)
+	assert Expression.parse('next(Sun 15:00)').evaluate(resolver, NOW) == datetime(2026, 10, 11, 15, 0, tzinfo=NOW.tzinfo)
+	assert Expression.parse('next(Sun 15:00)').evaluate(resolver, NOW - timedelta(seconds=1)) == datetime(2026, 10, 4, 15, 0, tzinfo=NOW.tzinfo)
+
+
+def test_next_with_no_weekday_is_daily():
+	resolver = FakeResolver()
+	assert Expression.parse('next(18:00)').evaluate(resolver, NOW) == datetime(2026, 10, 4, 18, 0, tzinfo=NOW.tzinfo)
+	assert Expression.parse('next(14:00)').evaluate(resolver, NOW) == datetime(2026, 10, 5, 14, 0, tzinfo=NOW.tzinfo)
+
+
+def test_next_keeps_wall_time_across_a_spring_forward_day():
+	from zoneinfo import ZoneInfo
+
+	zone = ZoneInfo('America/New_York')
+	saturday = datetime(2026, 3, 7, 12, 0, tzinfo=zone)  # the day before the spring change
+	resolver = FakeResolver()
+	candidate = Expression.parse('next(Sun 18:00)').evaluate(resolver, saturday)
+	# 18:00 is still 18:00 EDT, 29 real hours after Saturday noon (not 30).
+	assert candidate == datetime(2026, 3, 8, 18, 0, tzinfo=zone)
+	assert candidate.isoformat() == '2026-03-08T18:00:00-04:00'
+	assert float(Expression.parse('until(next(Sun 18:00))').evaluate(resolver, saturday)) == pytest.approx(29 * 3600)
+
+
+def test_a_time_skipped_in_spring_moves_forward_by_the_gap():
+	from zoneinfo import ZoneInfo
+
+	zone = ZoneInfo('America/New_York')
+	saturday = datetime(2026, 3, 7, 12, 0, tzinfo=zone)
+	candidate = Expression.parse('next(Sun 02:30)').evaluate(FakeResolver(), saturday)
+	# 02:30 does not exist that night: the next real instant is 03:30 EDT.
+	assert candidate == datetime(2026, 3, 8, 3, 30, tzinfo=zone)
+
+
+def test_a_time_that_happens_twice_in_autumn_is_its_first_occurrence():
+	from zoneinfo import ZoneInfo
+
+	zone = ZoneInfo('America/New_York')
+	saturday = datetime(2026, 10, 31, 12, 0, tzinfo=zone)  # the day before the autumn change
+	candidate = Expression.parse('next(Sun 01:30)').evaluate(FakeResolver(), saturday)
+	assert candidate == datetime(2026, 11, 1, 1, 30, tzinfo=zone, fold=0)
+	assert candidate.utcoffset() == timedelta(hours=-4)
+
+
+def test_reading_age_is_how_long_ago_a_key_was_published():
+	resolver = FakeResolver(current={TARGET: NOW + timedelta(days=5)}, times={TARGET: NOW - timedelta(minutes=20)})
+	expression = Expression.parse(f'reading_age({TARGET})')
+	assert expression.usesClock and expression.keys == {CategoryItem(TARGET)}
+	assert float(expression.evaluate(resolver, NOW)) == pytest.approx(20.0)  # minutes, like event_age
+	assert Expression.parse(f'reading_age({TARGET}) >= 15m').evaluate(resolver, NOW) is True
+	assert Expression.parse(f'reading_age({TARGET}) >= 30m').evaluate(resolver, NOW) is False
+	assert expression.evaluate(FakeResolver(current={TARGET: NOW}), NOW) is Missing
+	# A clock function is not an input of a plain key.
+	assert not Expression.parse(f'{TARGET} == 0').usesClock
+
+
+@pytest.mark.parametrize('text', [
+	'until()',
+	'until(1)',
+	"until('not a time')",
+	'until(today)',
+	'since()',
+	"since('nonsense')",
+	'next()',
+	"next('Fri')",
+	"next('Badday 18:00')",
+	"next('Fri 25:00')",
+	"next('18:60')",
+	'reading_age()',
+	"reading_age('a.b')",
+	'until(parcel.eta, 1)',
+])
+def test_clock_functions_reject_bad_arguments(text):
+	with pytest.raises(ExpressionError):
+		Expression.parse(text)
+
+
+def test_until_rejects_a_value_that_is_not_a_time():
+	with pytest.raises(ExpressionError, match='needs a time'):
+		Expression.parse(f'until({TEMP})').evaluate(FakeResolver(current={TEMP: Fahrenheit(70)}), NOW)

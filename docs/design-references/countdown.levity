@@ -1,0 +1,50 @@
+# Countdown cards for `preset: countdown`: five days, amber under three hours, amber mm:ss under an hour,
+# coral with a beam under ten minutes, the done state, a room-size card, a fixed date and a recurring rule.
+# Data: `--scenario countdown` around 2026-10-07 15:40 local. Made-up examples.
+theme: dusk
+items:
+  - preset: countdown
+    geometry: {x: 3%, y: 4%, width: 29%, height: 27%}
+    border: {enabled: true, color: '$rule', weight: 1, radius: 8%}
+    props: {title: Parcel arrives, target: delivery.eta}
+
+  - preset: countdown
+    geometry: {x: 35%, y: 4%, width: 29%, height: 27%}
+    border: {enabled: true, color: '$rule', weight: 1, radius: 8%}
+    props: {title: Next bus, target: transit.bus.next}
+
+  - preset: countdown
+    geometry: {x: 67%, y: 4%, width: 29%, height: 27%}
+    border: {enabled: true, color: '$rule', weight: 1, radius: 8%}
+    props: {title: Gate closes, target: gate.closing}
+
+  - preset: countdown
+    geometry: {x: 3%, y: 35%, width: 29%, height: 27%}
+    border: {enabled: true, color: '$rule', weight: 1, radius: 8%}
+    beam: {phase: 0.4}
+    props: {title: Doorstep delivery, target: delivery.door}
+
+  - preset: countdown
+    geometry: {x: 35%, y: 35%, width: 29%, height: 27%}
+    border: {enabled: true, color: '$rule', weight: 1, radius: 8%}
+    props: {title: Tea, target: tea.steeped, done: {text: Now, hold: 5m}}
+
+  - preset: countdown
+    geometry: {x: 67%, y: 35%, width: 29%, height: 27%}
+    border: {enabled: true, color: '$rule', weight: 1, radius: 8%}
+    props: {title: Parcel — across the room, target: delivery.eta, size: room}
+
+  - preset: countdown
+    geometry: {x: 3%, y: 66%, width: 29%, height: 27%}
+    border: {enabled: true, color: '$rule', weight: 1, radius: 8%}
+    props: {title: Fixed date, target: '2027-01-09T12:00'}
+
+  - preset: countdown
+    geometry: {x: 35%, y: 66%, width: 29%, height: 27%}
+    border: {enabled: true, color: '$rule', weight: 1, radius: 8%}
+    props: {title: Next Friday, target: 'next(Fri 18:00)'}
+
+  - preset: countdown
+    geometry: {x: 67%, y: 66%, width: 29%, height: 27%}
+    border: {enabled: true, color: '$rule', weight: 1, radius: 8%}
+    props: {title: Deadline, target: deadline.due}

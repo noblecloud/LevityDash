@@ -24,10 +24,13 @@ measurement) raise it at evaluation time.
 import ast
 import hashlib
 import operator
+import os
 import re
 from dataclasses import dataclass
-from datetime import datetime, timedelta
+from datetime import datetime, time, timedelta, timezone
+from pathlib import Path
 from typing import Any, Callable, Dict, FrozenSet, Mapping, Optional, Protocol, Sequence, Tuple
+from zoneinfo import ZoneInfo
 
 import unitcorn as wu
 from unitcorn.temperature import summingReadings
@@ -39,7 +42,7 @@ from LevityDash.lib.stopunits import StopUnitError, family, measure, toDataUnit
 
 __all__ = [
 	'Expression', 'ExpressionError', 'Missing', 'Window', 'SeriesInput', 'PointInput', 'PlacedKey', 'Resolver',
-	'COMPUTED_ROOT', 'DEFAULT_STALE',
+	'RecurringRule', 'localZone', 'COMPUTED_ROOT', 'DEFAULT_STALE',
 ]
 
 #: The first atom of every computed key, e.g. ``computed.x3f9a0c21b7de``.
@@ -154,6 +157,10 @@ class Resolver(Protocol):
 		Needed only by an expression that uses a place."""
 		...
 
+	def readingTime(self, key: CategoryItem) -> Optional[datetime]:
+		"""When ``key`` was last published, for ``reading_age()``. None when it has no reading."""
+		...
+
 
 # -- tokens that are not valid Python -----------------------------------------
 
@@ -184,7 +191,7 @@ _UNIT_PATTERN = re.compile(
 	r'|[A-Za-z](?:[²³]|\^[23])(?:\s?/\s?[A-Za-z]+(?:[²³]|\^[23])?)?'
 	r'|[A-Za-z]\s?/\s?[A-Za-z]+(?:[²³]|\^[23])?)(?![\w.])'
 )
-_NOT_UNITS = frozenset({'ms', 'if', 'else', 'and', 'or', 'not', 'is'})
+_NOT_UNITS = frozenset({'ms', 'if', 'else', 'and', 'or', 'not', 'is', 'am', 'pm'})
 
 _KEY_PREFIX = '__key'
 _UNIT_PREFIX = '__unit'
@@ -206,9 +213,14 @@ _RESERVED_NAMES = frozenset({_TODAY, _YESTERDAY, _SOFAR, _VALUE, _AGE})
 _WINDOW_FUNCTIONS = frozenset({'min', 'max', 'avg', 'sum', 'event', 'event_age', 'event_length'})
 #: Functions that can take keys at a place, and the one that counts them.
 _AGGREGATES = frozenset({'min', 'max', 'avg', 'count'})
-_FUNCTIONS = frozenset({'min', 'max', 'avg', 'count', 'at', 'abs', 'to', 'sum', 'event', 'event_age', 'event_length'})
+_FUNCTIONS = frozenset({'min', 'max', 'avg', 'count', 'at', 'abs', 'to', 'sum', 'event', 'event_age', 'event_length',
+	'until', 'since', 'next', 'reading_age'})
 #: The functions that work on the latest event of a rate: its amount, how long ago it began, how long it lasted.
 _EVENT_FUNCTIONS = frozenset({'event', 'event_age', 'event_length'})
+#: Functions that read the clock, so a computed key of one has to be worked out again as time passes.
+_CLOCK_FUNCTIONS = frozenset({'until', 'since', 'next', 'reading_age'})
+#: The functions whose string argument is a time (an ISO instant or a recurring rule), not a unit.
+_TIME_FUNCTIONS = frozenset({'until', 'since', 'next'})
 #: How far back `event()` looks for the start of the event it totals.
 EVENT_LOOKBACK = timedelta(days=3)
 #: A rate under this (mm/hr) is a dry reading, for `event()`: forecast services publish traces of 0.001.
@@ -262,6 +274,121 @@ def _mean(values: Sequence[Any]) -> Any:
 		return sum(values[1:], values[0]) / len(values)
 
 
+# -- times ----------------------------------------------------------------------
+
+_WEEKDAYS = {
+	'mon': 0, 'tue': 1, 'tues': 1, 'wed': 2, 'thu': 3, 'thur': 3, 'thurs': 3, 'fri': 4, 'sat': 5, 'sun': 6,
+	'monday': 0, 'tuesday': 1, 'wednesday': 2, 'thursday': 3, 'friday': 4, 'saturday': 5, 'sunday': 6,
+}
+_RULE_PATTERN = re.compile(r'^(?:(?P<day>[A-Za-z]+)\s+)?(?P<hour>\d{1,2}):(?P<minute>\d{2})(?:\s*(?P<ampm>am|pm))?$', re.IGNORECASE)
+
+
+@dataclass(frozen=True)
+class RecurringRule:
+	"""A recurring time: a weekday and clock time, or a clock time every day."""
+	weekday: Optional[int]
+	hour: int
+	minute: int
+
+	def __str__(self):
+		day = ('Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun')[self.weekday] + ' ' if self.weekday is not None else ''
+		return f'{day}{self.hour:02d}:{self.minute:02d}'
+
+
+def _parseRule(text: Any, expression: str = '') -> RecurringRule:
+	match = _RULE_PATTERN.match(text.strip()) if isinstance(text, str) else None
+	if match is None:
+		raise ExpressionError(f'{expression!r}: {text!r} is not a recurring time; write a weekday and time such as \'Fri 18:00\'')
+	day = match.group('day')
+	weekday = None
+	if day is not None:
+		if day.lower() not in _WEEKDAYS:
+			raise ExpressionError(f'{expression!r}: {day!r} is not a weekday; use Mon, Tue, Wed, Thu, Fri, Sat or Sun')
+		weekday = _WEEKDAYS[day.lower()]
+	hour, minute = int(match.group('hour')), int(match.group('minute'))
+	ampm = match.group('ampm')
+	if ampm:
+		if not 1 <= hour <= 12:
+			raise ExpressionError(f'{expression!r}: {hour} {ampm} is not a clock time')
+		hour = (hour % 12) + (12 if ampm.lower() == 'pm' else 0)
+	elif not (0 <= hour <= 23 and 0 <= minute <= 59):
+		raise ExpressionError(f'{expression!r}: {match.group("hour")}:{match.group("minute")} is not a clock time')
+	if not 0 <= minute <= 59:
+		raise ExpressionError(f'{expression!r}: {minute} is not a minute of the hour')
+	return RecurringRule(weekday, hour, minute)
+
+
+def localZone() -> Optional[ZoneInfo]:
+	"""The system time zone as a DST-aware ZoneInfo, or None when it cannot be named."""
+	names = []
+	if timezoneName := os.environ.get('TZ'):
+		names.append(timezoneName.lstrip(':'))
+	try:
+		parts = Path('/etc/localtime').resolve().parts
+		if 'zoneinfo' in parts:
+			names.append('/'.join(parts[parts.index('zoneinfo') + 1:]))
+	except OSError:
+		pass
+	for name in names:
+		try:
+			return ZoneInfo(name)
+		except Exception:  # noqa: BLE001 - a TZ value that is not a zone name
+			continue
+	return None
+
+
+def _isNextCall(node: ast.AST) -> bool:
+	return isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id == 'next'
+
+
+def _parseInstant(text: str, expression: str = '') -> datetime:
+	try:
+		return datetime.fromisoformat(text.strip())
+	except ValueError:
+		raise ExpressionError(f"{expression!r}: {text!r} is not an ISO time; write one such as '2027-01-09T12:00'") from None
+
+
+def _aware(value: datetime, now: datetime, zone: Optional[Any] = None) -> datetime:
+	"""``value`` with a zone: a naive wall time is read in ``zone`` (the system zone, else now's)."""
+	if value.tzinfo is not None:
+		return value
+	return value.replace(tzinfo=zone if zone is not None else now.tzinfo)
+
+
+def _nextOccurrence(now: datetime, rule: RecurringRule, zone: Optional[Any] = None) -> datetime:
+	"""The next instant ``rule`` names after ``now`` in its zone.
+
+	Wall-clock time: a weekday with a clock time is that weekday at that time, today if still ahead and next week
+	otherwise; a clock time with no weekday is today or tomorrow. Across a daylight-saving change the clock time
+	stays the same (18:00 is 18:00), a time skipped in spring moves forward by the gap, and a time that happens
+	twice in autumn is its first occurrence.
+	"""
+	zone = zone if zone is not None else now.tzinfo
+	date = now.date()
+	if rule.weekday is not None:
+		date += timedelta(days=(rule.weekday - now.weekday()) % 7)
+
+	def at(day) -> datetime:
+		candidate = datetime.combine(day, time(rule.hour, rule.minute), tzinfo=zone)
+		if candidate.tzinfo is None:
+			return candidate
+		# Through UTC: with one zone object both sides Python subtracts wall clocks, ignoring the offset, and
+		# astimezone(same zone) is a no-op. Going via UTC also moves a time skipped in spring by the gap.
+		return candidate.astimezone(timezone.utc).astimezone(zone)
+
+	candidate = at(date)
+	if candidate <= now:
+		candidate = at(date + timedelta(days=7 if rule.weekday is not None else 1))
+	return candidate
+
+
+def _between(later: datetime, earlier: datetime) -> timedelta:
+	"""``later - earlier`` in real time, across a daylight-saving change: both aware sides go through UTC."""
+	if later.tzinfo is not None and earlier.tzinfo is not None:
+		return later.astimezone(timezone.utc) - earlier.astimezone(timezone.utc)
+	return later - earlier
+
+
 # -- parsing --------------------------------------------------------------------
 
 class Expression:
@@ -275,7 +402,7 @@ class Expression:
 	``plainKey`` is set when the whole expression is one key. Callers should
 	subscribe to that key directly instead of computing anything.
 	"""
-	__slots__ = ('text', 'key', 'plainKey', 'keys', 'series', 'points', 'places', 'stales', 'usesValue', 'usesAge', '_tree', '_placeholders')
+	__slots__ = ('text', 'key', 'plainKey', 'keys', 'series', 'points', 'places', 'stales', 'usesValue', 'usesAge', 'usesClock', '_tree', '_placeholders')
 
 	_interned: Dict[str, 'Expression'] = {}
 
@@ -296,6 +423,9 @@ class Expression:
 	usesValue: bool
 	#: True when the expression refers to ``age``, how long that value has been what it is (a duration).
 	usesAge: bool
+	#: True when the expression reads the clock (``until``, ``since``, ``next``, ``reading_age``), so its
+	#: result changes with time and has to be worked out again as it passes.
+	usesClock: bool
 
 	@classmethod
 	def parse(cls, text: str) -> 'Expression':
@@ -324,6 +454,8 @@ class Expression:
 		_check(tree, placeholders, text)
 
 		self.keys, self.series, self.points, self.places, self.usesValue, self.usesAge = _inputs(tree, placeholders, text)
+		self.usesClock = any(isinstance(n, ast.Call) and isinstance(n.func, ast.Name) and n.func.id in _CLOCK_FUNCTIONS
+		                     for n in ast.walk(tree))
 		self.stales = _stales(tree, placeholders) if self.places else frozenset()
 		body = tree.body
 		if isinstance(body, ast.Name) and isinstance(placeholders.get(body.id), CategoryItem):
@@ -376,6 +508,12 @@ class UnitLiteral:
 
 def _substitute(text: str) -> Tuple[str, Dict[str, Any]]:
 	placeholders: Dict[str, Any] = {}
+
+	def rule(match: re.Match) -> str:
+		# `next(Fri 18:00)` is not Python: quote the rule so `ast` reads it as a string literal.
+		return f'next({match.group("rule").strip()!r})'
+
+	text = re.sub(r'\bnext\s*\(\s*(?P<rule>[A-Za-z0-9:\s]+?)\s*\)', rule, text)
 
 	def key(match: re.Match) -> str:
 		# Nothing would run - a key is only ever looked up - but a dunder
@@ -480,10 +618,14 @@ def _unitText(node: ast.AST) -> Optional[str]:
 def _check(tree: ast.AST, placeholders: Mapping[str, Any], text: str) -> None:
 	unitArgs = {id(call.args[1]) for call in ast.walk(tree)
 	            if isinstance(call, ast.Call) and isinstance(call.func, ast.Name) and call.func.id == 'to' and len(call.args) == 2}
+	# A string in `until('2027-01-09T12:00')`, `since('…')` or `next('Fri 18:00')` is a time, not free text.
+	timeArgs = {id(arg) for call in ast.walk(tree)
+	            if isinstance(call, ast.Call) and isinstance(call.func, ast.Name) and call.func.id in _TIME_FUNCTIONS
+	            for arg in call.args if isinstance(arg, ast.Constant) and isinstance(arg.value, str)}
 	for node in ast.walk(tree):
 		if not isinstance(node, _ALLOWED_NODES):
 			raise ExpressionError(f'{text!r}: {type(node).__name__} is not allowed in an expression')
-		if id(node) in unitArgs:
+		if id(node) in unitArgs or id(node) in timeArgs:
 			continue
 		match node:
 			case ast.Constant(value=value):
@@ -515,8 +657,12 @@ def _check(tree: ast.AST, placeholders: Mapping[str, Any], text: str) -> None:
 			allowed.update(id(n) for n in ast.walk(node.args[1]))
 		elif isinstance(node, ast.BinOp) and isinstance(node.op, (ast.Mult, ast.Div)):
 			allowed.update(id(side) for side in (node.left, node.right) if _isDuration(side, placeholders))
-		elif isinstance(node, ast.Compare) and any(isinstance(n, ast.Name) and n.id == _AGE for n in ast.walk(node)):
-			# `age > 10m`: a duration beside `age`, the only place a span is a value to compare with.
+		elif isinstance(node, ast.Compare) and any(
+			(isinstance(n, ast.Name) and n.id == _AGE)
+			or (isinstance(n, ast.Call) and isinstance(n.func, ast.Name) and n.func.id in _CLOCK_FUNCTIONS)
+			for n in ast.walk(node)
+		):
+			# `age > 10m`, `until(a.b) < 10m`: a duration beside a time, the place a span is a value to compare with.
 			allowed.update(id(n) for n in ast.walk(node) if _isDuration(n, placeholders))
 		if isinstance(node, ast.Call):
 			for keyword in node.keywords:
@@ -654,6 +800,22 @@ def _checkCall(name: str, args: Sequence[ast.AST], placeholders: Mapping[str, An
 				raise ExpressionError(f'{text!r}: count() needs keys, like count(a.b, where=home)')
 			if not all(_isKey(a, placeholders) or _isPlaced(a, placeholders) for a in args):
 				raise ExpressionError(f'{text!r}: count() takes keys, or keys at a place')
+		case 'until' | 'since':
+			if len(args) != 1:
+				raise ExpressionError(f'{text!r}: {name}() takes one argument: a time key, an ISO time in quotes, or next(...)')
+			arg = args[0]
+			isTime = _isKey(arg, placeholders) or (isinstance(arg, ast.Constant) and isinstance(arg.value, str)) or _isNextCall(arg)
+			if not isTime:
+				raise ExpressionError(f'{text!r}: {name}() takes a time key, an ISO time in quotes, or next(...)')
+			if isinstance(arg, ast.Constant) and isinstance(arg.value, str) and name != 'next':
+				_parseInstant(arg.value, text)
+		case 'next':
+			if len(args) != 1 or not (isinstance(args[0], ast.Constant) and isinstance(args[0].value, str)):
+				raise ExpressionError(f'{text!r}: next() takes a recurring time, like next(Fri 18:00) or next(\'18:00\')')
+			_parseRule(args[0].value, text)
+		case 'reading_age':
+			if len(args) != 1 or not _isKey(args[0], placeholders):
+				raise ExpressionError(f'{text!r}: reading_age() takes one key, like reading_age(a.b)')
 
 
 def _inputs(tree: ast.AST, placeholders: Mapping[str, Any], text: str):
@@ -1034,6 +1196,15 @@ class _Evaluator:
 					return _mean(values)
 		if name in _AGGREGATES:
 			return self._aggregate(node)
+		if name in ('until', 'since'):
+			return self._until(name, args[0])
+		if name == 'next':
+			rule = self.eval(args[0])
+			if rule is Missing:
+				return Missing
+			return _nextOccurrence(self.now, _parseRule(rule, self.text))
+		if name == 'reading_age':
+			return self._readingAge(args[0])
 		if name == 'to':
 			return self._convert(self.eval(args[0]), _unitText(args[1]))
 		values = [self.eval(arg) for arg in args]
@@ -1043,3 +1214,39 @@ class _Evaluator:
 			case 'abs':
 				return abs(values[0])
 		raise ExpressionError(f'{self.text!r}: cannot call {name}()')
+
+	def _until(self, name: str, node: ast.AST) -> Any:
+		"""How long until (or since) a time: a key's reading, an ISO instant, or the result of ``next()``."""
+		value = self.eval(node)
+		if value is Missing:
+			return Missing
+		if isinstance(value, str):
+			target = _parseInstant(value, self.text)
+		elif hasattr(value, 'year') and hasattr(value, 'tzinfo'):
+			# A real datetime or LevityDash's shim subclass of it (the two do not isinstance each other).
+			target = value
+		else:
+			raise ExpressionError(f'{self.text!r}: {name}() needs a time, not {value!r}')
+		moment = self.now.replace(microsecond=0)
+		zone = self.now.tzinfo
+		if target.tzinfo is None:
+			target = target.replace(tzinfo=zone or localZone())
+		elif moment.tzinfo is None:
+			target = target.replace(tzinfo=None)
+		span = _between(target, moment) if name == 'until' else _between(moment, target)
+		return wu.Time.Second(span.total_seconds())
+
+	def _readingAge(self, node: ast.AST) -> Any:
+		"""How long ago a key was published, as a duration."""
+		method = getattr(self.resolver, 'readingTime', None)
+		if method is None:
+			raise ExpressionError(f'{self.text!r}: this value source cannot read reading ages')
+		key = self.placeholders[node.id]
+		stamp = method(key)
+		if stamp is None:
+			return Missing
+		if stamp.tzinfo is None:
+			stamp = stamp.replace(tzinfo=self.now.tzinfo or localZone())
+		elif self.now.tzinfo is None:
+			stamp = stamp.replace(tzinfo=None)
+		return _lengthOfTime(max(_between(self.now, stamp), timedelta(0)))

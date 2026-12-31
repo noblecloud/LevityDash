@@ -1,0 +1,14 @@
+# A set of made-up countdowns for `preset: countdown`, around the render clock (2026-10-07 15:40 local):
+# a parcel five days away, a bus in two hours forty-five, a gate in forty-two minutes, a delivery in nine
+# seconds and a cup of tea just passed. Keys are absolute epochs, so a frozen `--freeze-time` moves the
+# remaining times. Made-up data.
+name: countdown
+description: Countdown targets at five days, two hours forty-five, forty-two minutes, nine seconds and just passed.
+keys:
+  delivery.eta: {value: 1791834000, unit: epoch, type: datetime, title: Parcel ETA}
+  transit.bus.next: {value: 1791411900, unit: epoch, type: datetime, title: Next bus}
+  gate.closing: {value: 1791404530, unit: epoch, type: datetime, title: Gate closes}
+  delivery.door: {value: 1791402009, unit: epoch, type: datetime, title: Doorstep delivery}
+  tea.steeped: {value: 1791401880, unit: epoch, type: datetime, title: Tea steeped}
+  deadline.due: {value: 1791414000, unit: epoch, type: datetime, title: Deadline}
+  seedling.expected: {value: 1791582000, unit: epoch, type: datetime, title: Seedling}

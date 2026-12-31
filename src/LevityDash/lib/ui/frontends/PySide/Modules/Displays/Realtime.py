@@ -31,7 +31,7 @@ from LevityDash.lib.ui.frontends.PySide import UILogger as guiLog
 from LevityDash.lib.ui.frontends.PySide.utils import DisplayType, mouseHoldTimer, DebugPaint, addRect
 from LevityDash.lib.ui.frontends.PySide.Modules.Displays.Label import NonInteractiveLabel as Label, TitleLabel
 from LevityDash.lib.ui.frontends.PySide.Modules.Displays.Text import Text
-from LevityDash.lib.ui.frontends.PySide.Modules.Displays.meter.scale import formatDuration
+from LevityDash.lib.ui.frontends.PySide.Modules.Displays.meter.scale import formatDuration, formatEscalate
 from LevityDash.lib.ui.frontends.PySide.Modules.Handles.Resize import ResizeHandle
 from LevityDash.lib.ui.frontends.PySide.Modules.Handles.Splitters import TitleValueSplitter, MeasurementUnitSplitter
 from LevityDash.lib.ui.frontends.PySide.Modules.Menus import RealtimeContextMenu
@@ -1559,7 +1559,7 @@ class MeasurementDisplayProperties(Stateful):
 		digits (a compass point, a time of day); the value is then sized against itself.
 		"""
 		measurement = self.measurement
-		if not isinstance(measurement, Measurement) or isinstance(self.formatString, str) and self.formatString == 'duration':
+		if not isinstance(measurement, Measurement) or isinstance(self.formatString, str) and self.formatString in ('duration', 'escalate', 'escalate-short'):
 			return None
 		try:
 			live = self._textFor(measurement)
@@ -1679,6 +1679,13 @@ class MeasurementDisplayProperties(Stateful):
 			if (formatString := self.formatString) is not None and measurement is not None:
 				if formatString == 'duration':
 					return formatDuration(measurement)
+				if formatString in ('escalate', 'escalate-short'):
+					try:
+						seconds = float(Second(measurement))
+					except Exception as e:  # noqa: BLE001 - not a time measurement: show it plainly
+						log.warning(f'could not write {measurement!r} as a countdown: {e!r}')
+						return str(measurement).strip()
+					return formatEscalate(seconds, short=formatString == 'escalate-short')
 				if isinstance(formatString, dict):
 					formatString = f'{", ".join(f"{k}={value}" for k, value in formatString.items())}'
 				return f'{measurement:{formatString}}'
@@ -1695,6 +1702,12 @@ class MeasurementDisplayProperties(Stateful):
 			if measurement.tzinfo is not None and (zone := userConfig.tz) is not None:
 				measurement = measurement.astimezone(zone)
 			formatString = self.formatString or '%H:%M:%S'
+			if formatString in ('escalate', 'escalate-short'):
+				# Count down to a time key: the same stepped duration as until() gives.
+				current = Now.now()
+				if measurement.tzinfo is None:
+					current = current.replace(tzinfo=None)
+				return formatEscalate((measurement - current).total_seconds(), short=formatString == 'escalate-short')
 			if formatString in ('ago', 'until'):
 				# A relative time, written by the same unit above the clock: "12 mins ago", or
 				# "in 12 mins" for a time still to come. `until` reads the same way today.

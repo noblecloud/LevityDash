@@ -119,6 +119,10 @@ A value that picks between two keys. This shows the gust when the gust is more t
 | `event(key, gap)` | The amount of the latest event of a rate key, such as a rain event: it starts with the first measurable reading (over 0.01 mm/hr) after a dry stretch, and ends once the key has stayed dry for `gap`. It looks back 3 days and is 0 when it did not rain in them. `event(environment.precipitation.precipitation, 6h)` is the rain since the current or most recent storm began; 6 hours is the usual gauge rule. |
 | `event_age(key, gap)` | How long ago that event began, as a time (`9.2 hr`, or minutes under an hour). Missing when it did not rain in the last 3 days. |
 | `event_length(key, gap)` | How long that event lasted, from its first reading to its last wet one (or to now while it is still raining). Missing when it did not rain. |
+| `until(time)` | How long until a timestamp key, an ISO time in quotes, or `next(Fri 18:00)`; negative once passed. Compared with a duration span: `until(parcel.eta) < 10m`. Counts in real seconds across a DST change. |
+| `since(time)` | How long since that time; positive once passed. |
+| `next(Fri 18:00)` | The next occurrence of a weekday and clock time in local wall-clock time; `next(18:00)` is daily. Skipped spring times move forward by the gap, repeated autumn times are their first occurrence. |
+| `reading_age(key)` | How long ago the key was published, as a time (`20min`, or hours from an hour up). Missing before the first reading. |
 | `at(key, offset)` | The value of the key at a time, counted from now. `-3h` is three hours ago. `3h` is three hours ahead. |
 | `at(expression, offset)` | A calculation as it was, or will be, at that time: every key in it is read at the offset. `at(indoor.temperature.temperature - environment.temperature.temperature, -3h)` is the gap between inside and outside three hours ago. |
 | `min(a, b, ...)` | The lowest of two or more values. |
