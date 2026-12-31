@@ -547,6 +547,44 @@ def test_moss_spreads_over_the_dirt_and_never_moves():
 	assert step < 0.25 * np.abs(drawn[1.0] - drawn[0.0])[inside].mean()
 
 
+def _woodInk(shape, draw):
+	mask = np.zeros(shape, np.float32)
+	draw(mask)
+	return mask
+
+
+def test_wood_lays_one_log_per_stroke():
+	"""A 7 is two logs that keep their corner, a ring is one branch, a dot is a slice; each kind and build draws them, also small."""
+	from LevityDash.lib.ui.textlooks import wood
+	yy, xx = np.mgrid[:150, :150]
+
+	def seven(mask):
+		mask[30:50, 30:110] = 1
+		mask[(yy >= 30) & (yy < 125) & (np.abs(xx - (100 - (yy - 30) * 0.45)) < 11)] = 1
+
+	def ring(mask):
+		mask[np.abs(np.hypot(yy - 75, xx - 75) - 32) < 10] = 1
+
+	def dot(mask):
+		mask[np.hypot(yy - 75, xx - 75) < 12] = 1
+
+	for draw, logs, dots in ((seven, 2, 0), (ring, 1, 0), (dot, 0, 1)):
+		canvas = textlooks.Canvas(_woodInk((150, 150), draw), 100.0)
+		strokes, slices = wood._strokes(canvas, (-canvas.distance * 100).astype(np.float32), canvas.stroke * 100, 1)
+		assert (len(strokes), len(slices)) == (logs, dots), draw.__name__
+		for settings in ({}, {'kind': 'birch'}, {'kind': 'bare'}, {'build': 'twigs', 'buds': 1.0}):
+			picture = wood.render(canvas, **settings)
+			assert np.isfinite(picture).all() and (picture[..., :3] <= picture[..., 3:] + 1e-4).all()
+			covered = picture[..., 3] > 0.6
+			assert covered[canvas.mask > 0.5].mean() > 0.8, (draw.__name__, settings)      # it still is the letter
+			assert covered[canvas.distance > 0.16].mean() < 0.01
+		if draw is ring:
+			assert not (wood.render(canvas, twigs=0)[65:85, 65:85, 3] > 0.6).any()
+	oak, birch = (wood.render(canvas, kind=kind)[canvas.mask > 0.5][:, :3].mean() for kind in ('oak', 'birch'))
+	assert birch > oak
+	assert np.isfinite(wood.render(textlooks.Canvas(np.zeros((40, 40), np.float32), 30.0))).all()
+
+
 # -- on the GPU (the worker picks a look's `render_gpu` when there is an adapter) --
 
 def test_a_look_with_a_gpu_renderer_is_drawn_on_the_gpu(looks, monkeypatch):

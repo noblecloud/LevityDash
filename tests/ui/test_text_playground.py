@@ -188,7 +188,7 @@ def test_look_parameters_change_the_picture(window):
 	window.selectEffect('wood')
 	assert window.settle(60.0)
 	before = _pixels(window.previewImage(0.5))
-	assert window._paramControls[0]['build'].value == 'solid'
+	assert window._paramControls[0]['build'].value == 'logs'
 	window.setParam('build', 'twigs')
 	window.setParam('bundle', 5)
 	assert window.settle(60.0)
