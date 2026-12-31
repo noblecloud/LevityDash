@@ -45,6 +45,7 @@
 		- [Timeline](config/dashboard/timeline.md)
 		- [Ambient](config/dashboard/ambient.md)
 		- [Heatmap](config/dashboard/heatmap.md)
+		- [Flow](config/dashboard/flow.md)
 		- [Slab board](config/dashboard/slabs.md)
 		- [Liquid clock](config/dashboard/liquid-clock.md)
 		- [Flex and grid](config/dashboard/layout.md)

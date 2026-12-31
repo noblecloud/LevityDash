@@ -125,6 +125,7 @@ Everything on screen is an **item** (`type:`), nested under `items:`. A **contai
 | Time until a thing, getting louder as it gets close | `preset: countdown` | [countdown](config/dashboard/countdown.md) |
 | Dated events on a strip of time, with lanes, daylight and a now line | `type: timeline` | [timeline](config/dashboard/timeline.md), `design-references/timeline.levity` |
 | A calendar or hour-by-day grid of daily totals, streaks and gaps | `type: heatmap` | [Heatmap](config/dashboard/heatmap.md), `design-references/heatmap.levity` |
+| Flows between nodes (solar, battery, house, grid; water, data, money), with thickness and dots | `type: flow` | [Flow](config/dashboard/flow.md), `design-references/flow.levity` |
 | The biggest few of a set, sorted, with a bar behind each | `preset: ranking`, or `type: sorted-stack` | [ranking](config/dashboard/ranking.md) |
 | A clock, a moon | `clock`, `liquid-clock`, `moon` | [liquid clock](config/dashboard/liquid-clock.md), [moon](config/dashboard/moon.md) |
 | A map with a radar layer | `map` | [maps](config/dashboard/map.md) |

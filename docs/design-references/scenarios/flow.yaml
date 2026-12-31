@@ -1,0 +1,27 @@
+# Made-up home energy flows at three moments (sunny midday, night discharge, solar export) and one
+# doctored set whose hub balance does not add up (flows 2.4 kW into the house, house reads 3.4 kW).
+# Nothing here is real: keys are examples for `type: flow`. Every key is power in kW, except the
+# battery level, which is a percentage. Use with `--scenario flow`.
+name: flow
+description: 'Made-up home energy flows: sunny midday, night discharge, grid export and a doctored unbalanced set.'
+keys:
+  day.solar.power: {value: 4.2, unit: kW, title: Solar}
+  day.battery.power: {value: -1.8, unit: kW, title: Battery}
+  day.load.power: {value: 2.4, unit: kW, title: House}
+  day.grid.power: {value: 0.0, unit: kW, title: Grid}
+  day.battery.level: {value: 78, unit: '%', title: Battery level}
+  night.solar.power: {value: 0.0, unit: kW, title: Solar}
+  night.battery.power: {value: 1.4, unit: kW, title: Battery}
+  night.load.power: {value: 1.4, unit: kW, title: House}
+  night.grid.power: {value: 0.0, unit: kW, title: Grid}
+  night.battery.level: {value: 34, unit: '%', title: Battery level}
+  export.solar.power: {value: 5.0, unit: kW, title: Solar}
+  export.battery.power: {value: -1.2, unit: kW, title: Battery}
+  export.load.power: {value: 1.6, unit: kW, title: House}
+  export.grid.power: {value: -2.2, unit: kW, title: Grid}
+  export.battery.level: {value: 91, unit: '%', title: Battery level}
+  doctored.solar.power: {value: 4.2, unit: kW, title: Solar}
+  doctored.battery.power: {value: -1.8, unit: kW, title: Battery}
+  doctored.load.power: {value: 3.4, unit: kW, title: House}
+  doctored.grid.power: {value: 0.0, unit: kW, title: Grid}
+  doctored.battery.level: {value: 78, unit: '%', title: Battery level}
