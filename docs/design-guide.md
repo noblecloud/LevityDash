@@ -107,6 +107,7 @@ Everything on screen is an **item** (`type:`), nested under `items:`. A **contai
 | Dots, rules, waves, ticks as the drawing itself | `type: marks` (ink tiles) | [Ink tiles](config/dashboard/ink.md) |
 | Whether many things are OK / warn / bad / off / unknown | `marks` with `style: lights`, preset `status-grid` | [Status lights](config/dashboard/status-lights.md) |
 | A radial plot of directions, hours or contacts | `polar` (rose, trail, clock, radar, carousel) | `presets/polar-*` |
+| Two readings against each other, with a target zone and a trend ETA | `zone-plot` | [Target zone](config/dashboard/zone-plot.md) |
 | A table with aligned columns | `preset: table` | [table](config/dashboard/table.md) |
 | A list or feed of things with a time and a mark | `preset: feed` | [feed](config/dashboard/feed.md) |
 | A clock, a moon | `clock`, `liquid-clock`, `moon` | [liquid clock](config/dashboard/liquid-clock.md), [moon](config/dashboard/moon.md) |
