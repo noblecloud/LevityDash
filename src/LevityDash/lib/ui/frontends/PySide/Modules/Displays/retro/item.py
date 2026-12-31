@@ -291,6 +291,8 @@ class Retro(Panel, tag='retro'):
 		kind = registry.getKind(self._kind)
 		self._kindObj = kind
 		layout = getattr(self, '_layout', None)
+		if layout is None:
+			layout = kind.tableLayout(self._look)
 		key = (kind.name, layout)
 		if self._table is None or self._tableKey != key:
 			self._table = kind.table(layout)
@@ -506,7 +508,8 @@ class Retro(Panel, tag='retro'):
 
 	def _styleFor(self, kind, table, upClose: bool) -> dict:
 		look = kind.normalizeLook(self._look, table)
-		key = (kind.name, table.id, canonical(look), self._themeName(), bool(upClose))
+		key = (kind.name, table.id, canonical(look), self._themeName(), bool(upClose),
+		       canonical(kind.styleKey(look, table, upClose)))
 		if self._styleKey != key or self._styleCache is None:
 			self._styleCache = kind.resolveStyle(look, table, upClose)
 			self._styleKey = key

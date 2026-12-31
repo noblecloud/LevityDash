@@ -1,0 +1,8 @@
+# Made-up readings for the nixie gallery (`docs/design-references/nixie.levity`): a comfortable
+# temperature, a four-digit counter and a signed number. Use with `--scenario nixie`.
+name: nixie
+description: 'A made-up temperature, counter and signed value for the nixie tube gallery.'
+keys:
+  nixie.temperature: {value: 72, unit: int, title: Indoor}
+  nixie.counter: {value: 1234, unit: int, title: Counter}
+  nixie.delta: {value: -12, unit: int, title: Delta}
