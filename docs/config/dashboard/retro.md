@@ -107,8 +107,8 @@ A retro display is mostly fixed pictures:
 | `kind` | Task | What it is |
 |---|---|---|
 | `blocks` | 67 (this model) | the reference kind: chunky 3×5 square blocks. It exists to exercise and demonstrate the model (table, atlas, flaws, states, overflow) before the old-school kinds. |
-| `segments` | 68, 69 | 7, 9, 14 and 16 segment layouts, battery and weather shapes; made of the six segment materials below (shared, task 69) |
-| `nixie` | 70 | cold-cathode wire digits and tubes |
+| `segments` | 68, 69 | 7, 9, 14 and 16 segment layouts, battery and weather shapes; led, VFD, LCD, plasma materials |
+| `nixie` | 70 | [cold-cathode wire digits and tubes](nixie.md) |
 | `dekatron`, `magic-eye`, `edge-lit` | 71 | tube gauges and edge-lit acrylic |
 | `dots`, `wordclock` | 72 | dot matrix, flip dots, word clock |
 | `flap`, `drum` | 73 | split-flap board and rolling drums |

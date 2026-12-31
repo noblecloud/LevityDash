@@ -57,6 +57,14 @@ class RetroKind:
 	def defaultLayout(self) -> Optional[str]:
 		return None
 
+	def tableLayout(self, look: Any) -> Optional[str]:
+		"""A layout chosen from `look:` (a kind whose look picks the table, such as nixie's `tube`)."""
+		return None
+
+	def styleKey(self, look: dict, table: Optional[GlyphTable], upClose: bool):
+		"""Extra plain values the baked picture depends on besides look/theme/size (light level, ...)."""
+		return None
+
 	def defaultCells(self, table: GlyphTable) -> int:
 		return table.defaultCells or self.DEFAULT_CELLS
 

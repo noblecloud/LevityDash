@@ -21,6 +21,7 @@
 		- [Status lights](config/dashboard/status-lights.md)
 		- [Retro displays](config/dashboard/retro.md)
 		- [Segment displays](config/dashboard/segments.md)
+		- [Nixie tubes](config/dashboard/nixie.md)
 		- [Text effects](config/dashboard/text-effects.md)
 		- [Glyphs and icon packs](config/dashboard/icons.md)
 		- [Table](config/dashboard/table.md)

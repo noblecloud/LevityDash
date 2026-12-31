@@ -1,0 +1,176 @@
+# Retro · Nixie tubes
+# `kind: nixie` tiles: tall up close with the full ghost stack, round across the room, flat showing
+# all ten wire digits, a sign and decimal point, overflow dashes, and the unknown-glyph box.
+# Made-up data: `--scenario nixie`.
+#
+# Render: render_dashboard.py docs/design-references/nixie.png --levity docs/design-references/nixie.levity
+#         --scenario nixie --size 1440x900
+theme: default
+background: '#0d0c0b'
+items:
+- type: group
+  name: board
+  items:
+  - type: text
+    text: Retro · Nixie tubes
+    geometry: {x: 4%, y: 3%, width: 60%, height: 5%}
+    color: $text
+    font: $display
+    weight: DemiBold
+    alignment: CenterLeft
+  - type: text
+    text: 'type: retro · kind: nixie — cold-cathode wire digits in a glass tube, the lit one hot orange'
+    geometry: {x: 4%, y: 8%, width: 70%, height: 3.5%}
+    color: $muted
+    font: $body
+    alignment: CenterLeft
+
+  # Up close: the full stack of ghost wires behind the lit digit, mesh, base, pins and reflection.
+  - type: group
+    name: tall
+    geometry: {x: 4%, y: 14%, width: 29%, height: 38%}
+    border: {enabled: true, radius: 9%, fill: '#15130f', weight: 0}
+    items:
+    - type: text
+      text: Tall · up close · flaws 0.5
+      geometry: {x: 5%, y: 7%, width: 90%, height: 14%}
+      color: $muted
+      font: $display
+      alignment: CenterLeft
+      tracking: 0.08
+      matchingGroup: {group: global.cap, matchAll: true}
+      format-hint: 'Across the room · flaws 0.5'
+    - type: retro
+      kind: nixie
+      key: nixie.temperature
+      format: '{:.0f}'
+      cells: 4
+      flaws: 0.5
+      detail: close
+      caption: indoor
+      look: {tube: tall, colour: '#ff8a3a', glow: 0.6, mesh: 0.4, base: true, stack: standard}
+      geometry: {x: 6%, y: 27%, width: 88%, height: 58%}
+
+  # Across the room: fewer cells, big bright digits, the ghost stack almost invisible, no reflection.
+  - type: group
+    name: round
+    geometry: {x: 35.5%, y: 14%, width: 29%, height: 38%}
+    border: {enabled: true, radius: 9%, fill: '#15130f', weight: 0}
+    items:
+    - type: text
+      text: Round · across the room
+      geometry: {x: 5%, y: 7%, width: 90%, height: 14%}
+      color: $muted
+      font: $display
+      alignment: CenterLeft
+      tracking: 0.08
+      matchingGroup: {group: global.cap, matchAll: true}
+      format-hint: 'Across the room · flaws 0.5'
+    - type: retro
+      kind: nixie
+      key: nixie.temperature
+      format: '{:.0f}'
+      cells: 3
+      flaws: 0.5
+      detail: room
+      look: {tube: round, colour: '#ff8a3a', glow: 0.6, mesh: 0.4, base: true}
+      geometry: {x: 6%, y: 27%, width: 88%, height: 58%}
+
+  # The flat tube style, showing every wire digit.
+  - type: group
+    name: flat
+    geometry: {x: 67%, y: 14%, width: 29%, height: 38%}
+    border: {enabled: true, radius: 9%, fill: '#15130f', weight: 0}
+    items:
+    - type: text
+      text: Flat · all ten digits
+      geometry: {x: 5%, y: 7%, width: 90%, height: 14%}
+      color: $muted
+      font: $display
+      alignment: CenterLeft
+      tracking: 0.08
+      matchingGroup: {group: global.cap, matchAll: true}
+      format-hint: 'Across the room · flaws 0.5'
+    - type: retro
+      kind: nixie
+      text: '0123456789'
+      cells: 10
+      flaws: 0.25
+      detail: close
+      look: {tube: flat, colour: '#ff8a3a', glow: 0.5, stack: standard}
+      geometry: {x: 4%, y: 27%, width: 92%, height: 58%}
+
+  # A signed decimal: the minus is a wire shape and the point is a little neon dot.
+  - type: group
+    name: signed
+    geometry: {x: 4%, y: 55%, width: 29%, height: 38%}
+    border: {enabled: true, radius: 9%, fill: '#15130f', weight: 0}
+    items:
+    - type: text
+      text: Sign and point · flat
+      geometry: {x: 5%, y: 7%, width: 90%, height: 14%}
+      color: $muted
+      font: $display
+      alignment: CenterLeft
+      tracking: 0.08
+      matchingGroup: {group: global.cap, matchAll: true}
+      format-hint: 'Across the room · flaws 0.5'
+    - type: retro
+      kind: nixie
+      key: nixie.delta
+      format: '{:.1f}'
+      cells: 5
+      flaws: 0.35
+      detail: close
+      look: {tube: flat, colour: '#ff8a3a', neon-dots: true, stack: reverse}
+      geometry: {x: 6%, y: 27%, width: 88%, height: 58%}
+
+  # Overflow: 1234 in three tubes shows the dash wires, never a wrong number.
+  - type: group
+    name: dashes
+    geometry: {x: 35.5%, y: 55%, width: 29%, height: 38%}
+    border: {enabled: true, radius: 9%, fill: '#15130f', weight: 0}
+    items:
+    - type: text
+      text: Overflow · dashes
+      geometry: {x: 5%, y: 7%, width: 90%, height: 14%}
+      color: $muted
+      font: $display
+      alignment: CenterLeft
+      tracking: 0.08
+      matchingGroup: {group: global.cap, matchAll: true}
+      format-hint: 'Across the room · flaws 0.5'
+    - type: retro
+      kind: nixie
+      key: nixie.counter
+      format: '{:.0f}'
+      cells: 3
+      on-overflow: dashes
+      flaws: 0.2
+      detail: close
+      look: {tube: tall, colour: '#ff8a3d'}
+      geometry: {x: 6%, y: 27%, width: 88%, height: 58%}
+
+  # A letter the tubes cannot show: missing: box lights the unknown frame.
+  - type: group
+    name: missing
+    geometry: {x: 67%, y: 55%, width: 29%, height: 38%}
+    border: {enabled: true, radius: 9%, fill: '#15130f', weight: 0}
+    items:
+    - type: text
+      text: Missing glyph · box
+      geometry: {x: 5%, y: 7%, width: 90%, height: 14%}
+      color: $muted
+      font: $display
+      alignment: CenterLeft
+      tracking: 0.08
+      matchingGroup: {group: global.cap, matchAll: true}
+      format-hint: 'Across the room · flaws 0.5'
+    - type: retro
+      kind: nixie
+      text: '1A2'
+      missing: box
+      flaws: 0.35
+      detail: close
+      look: {tube: round, colour: '#ff8a3a', stack: standard}
+      geometry: {x: 6%, y: 27%, width: 88%, height: 58%}
