@@ -1,0 +1,177 @@
+# Retro displays: the shared model, shown with its reference kind (`blocks`).
+# One tile per state of `type: retro`: a value up close (flaws and ghost blocks), the same across
+# the room (flaws off), fixed text, overflow dashes, a character the table cannot show (box), and a
+# key nobody publishes (the loading placeholder in the first cell). Each kind task (68-75) adds its
+# own tiles here. Made-up data: `--scenario retro`.
+#
+# Render: render_dashboard.py docs/design-references/retro.png --levity docs/design-references/retro.levity
+#         --scenario retro --size 1440x900
+theme: default
+background: '#0d0c0b'
+items:
+- type: group
+  name: board
+  items:
+  - type: text
+    text: Retro · the shared model
+    geometry: {x: 4%, y: 3%, width: 60%, height: 5%}
+    color: $text
+    font: $display
+    weight: DemiBold
+    alignment: CenterLeft
+  - type: text
+    text: 'type: retro · kind: blocks — a reference kind for tables, flaws, states and overflow'
+    geometry: {x: 4%, y: 8%, width: 70%, height: 3.5%}
+    color: $muted
+    font: $body
+    alignment: CenterLeft
+
+  # Up close: four cells, flaws 0.5, ghost blocks behind the lit ones and the unused place.
+  - type: group
+    name: close
+    geometry: {x: 4%, y: 14%, width: 29%, height: 38%}
+    border: {enabled: true, radius: 9%, fill: '#15130f', weight: 0}
+    items:
+    - type: text
+      text: Up close · flaws 0.5
+      geometry: {x: 5%, y: 7%, width: 90%, height: 14%}
+      color: $muted
+      font: $display
+      alignment: CenterLeft
+      tracking: 0.08
+      matchingGroup: {group: global.cap, matchAll: true}
+      format-hint: 'Across the room · flaws 0.5'
+    - type: retro
+      kind: blocks
+      key: environment.temperature.temperature
+      format: '{:.0f}'
+      cells: 4
+      flaws: 0.5
+      detail: close
+      caption: outside
+      look: {color: '#ffb000', shape: square, glow: 0.4}
+      geometry: {x: 6%, y: 27%, width: 88%, height: 58%}
+
+  # Across the room: three cells, no ghost (flaws go to 0), no caption.
+  - type: group
+    name: room
+    geometry: {x: 35.5%, y: 14%, width: 29%, height: 38%}
+    border: {enabled: true, radius: 9%, fill: '#15130f', weight: 0}
+    items:
+    - type: text
+      text: Across the room
+      geometry: {x: 5%, y: 7%, width: 90%, height: 14%}
+      color: $muted
+      font: $display
+      alignment: CenterLeft
+      tracking: 0.08
+      matchingGroup: {group: global.cap, matchAll: true}
+      format-hint: 'Across the room · flaws 0.5'
+    - type: retro
+      kind: blocks
+      key: environment.temperature.temperature
+      format: '{:.0f}'
+      cells: 3
+      flaws: 0.5
+      detail: room
+      look: {color: '#ffb000', shape: square, glow: 0.4}
+      geometry: {x: 6%, y: 27%, width: 88%, height: 58%}
+
+  # Fixed text, the whole table (letters, digits, a degree sign).
+  - type: group
+    name: text
+    geometry: {x: 67%, y: 14%, width: 29%, height: 38%}
+    border: {enabled: true, radius: 9%, fill: '#15130f', weight: 0}
+    items:
+    - type: text
+      text: Fixed text
+      geometry: {x: 5%, y: 7%, width: 90%, height: 14%}
+      color: $muted
+      font: $display
+      alignment: CenterLeft
+      tracking: 0.08
+      matchingGroup: {group: global.cap, matchAll: true}
+      format-hint: 'Across the room · flaws 0.5'
+    - type: retro
+      kind: blocks
+      text: RETRO
+      cells: 5
+      align: center
+      flaws: 0.35
+      detail: close
+      look: {color: '#ffb000'}
+      geometry: {x: 6%, y: 27%, width: 88%, height: 58%}
+
+  # Overflow: 1234 in three places shows dashes, never a wrong number.
+  - type: group
+    name: dashes
+    geometry: {x: 4%, y: 55%, width: 29%, height: 38%}
+    border: {enabled: true, radius: 9%, fill: '#15130f', weight: 0}
+    items:
+    - type: text
+      text: Overflow · dashes
+      geometry: {x: 5%, y: 7%, width: 90%, height: 14%}
+      color: $muted
+      font: $display
+      alignment: CenterLeft
+      tracking: 0.08
+      matchingGroup: {group: global.cap, matchAll: true}
+      format-hint: 'Across the room · flaws 0.5'
+    - type: retro
+      kind: blocks
+      key: retro.long
+      format: '{:.0f}'
+      cells: 3
+      on-overflow: dashes
+      flaws: 0.2
+      detail: close
+      look: {color: '#ff8a3d'}
+      geometry: {x: 6%, y: 27%, width: 88%, height: 58%}
+
+  # A character the table cannot show: missing: box lights the kind's unknown block.
+  - type: group
+    name: missing
+    geometry: {x: 35.5%, y: 55%, width: 29%, height: 38%}
+    border: {enabled: true, radius: 9%, fill: '#15130f', weight: 0}
+    items:
+    - type: text
+      text: Missing glyph
+      geometry: {x: 5%, y: 7%, width: 90%, height: 14%}
+      color: $muted
+      font: $display
+      alignment: CenterLeft
+      tracking: 0.08
+      matchingGroup: {group: global.cap, matchAll: true}
+      format-hint: 'Across the room · flaws 0.5'
+    - type: retro
+      kind: blocks
+      text: 'A☃B'
+      missing: box
+      flaws: 0.35
+      detail: close
+      look: {color: '#7fffd4'}
+      geometry: {x: 6%, y: 27%, width: 88%, height: 58%}
+
+  # Never loaded: the loading placeholder in the first cell, the rest dark.
+  - type: group
+    name: loading
+    geometry: {x: 67%, y: 55%, width: 29%, height: 38%}
+    border: {enabled: true, radius: 9%, fill: '#15130f', weight: 0}
+    items:
+    - type: text
+      text: Never loaded
+      geometry: {x: 5%, y: 7%, width: 90%, height: 14%}
+      color: $muted
+      font: $display
+      alignment: CenterLeft
+      tracking: 0.08
+      matchingGroup: {group: global.cap, matchAll: true}
+      format-hint: 'Across the room · flaws 0.5'
+    - type: retro
+      kind: blocks
+      key: retro.waiting
+      cells: 4
+      flaws: 0.35
+      detail: close
+      look: {color: '#ffb000'}
+      geometry: {x: 6%, y: 27%, width: 88%, height: 58%}

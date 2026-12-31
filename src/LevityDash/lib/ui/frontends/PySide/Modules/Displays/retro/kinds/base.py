@@ -1,0 +1,118 @@
+"""What a retro kind is: its table, look defaults, and how one cell is drawn.
+
+A kind owns the shapes, material and motion of one old-school display (`blocks` here, and the
+kinds of tasks 68-75). The shared `Retro` item owns the data, the cells and their layout, the
+glyph fallback chain, the atlas, the flipbook cache, the shared timer, the states and the flaws.
+
+Write a kind:
+
+- add `resources/retro/<kind>.yaml` (or `resources/retro/<kind>/<layout>.yaml`), with `aspect`,
+  `coverage`, `approximations` and its `glyphs`;
+- subclass `RetroKind`, set `name` and `DEFAULT_LOOK`, implement `resolveStyle` (turn the look into
+  plain colours/sizes, spreading `$tokens` from the active theme) and `drawCell`;
+- for motion, set `TRANSITION = True` and implement `drawTransitionFrame(painter, rect, oldGlyph,
+  newGlyph, t, ...)`; the shared item bakes every frame for the pair on a worker and plays it;
+- register the instance in `kinds/__init__.py`.
+
+The item calls `drawCell` with a `state`:
+    lit            a character, lit
+    ghost          an unlit ghost glyph (empty display, or `missing: dim`)
+    blank          a powered-off cell (space without a glyph, unused place)
+    missing-blank  a character with no glyph and `missing: blank`
+    box            the kind's unknown glyph, lit (`missing: box`)
+    placeholder    the loading placeholder (the first cell before any value)
+"""
+from __future__ import annotations
+
+from typing import Any, Optional
+
+from ..glyphs import GlyphTable, RetroError, loadTable
+
+__all__ = ['RetroKind']
+
+
+class RetroKind:
+	"""Base class for a retro display kind."""
+
+	name: str = ''
+	title: str = ''
+	DEFAULT_ASPECT: float = 0.6
+	DEFAULT_GAP: float = 0.06
+	DEFAULT_CELLS: int = 4
+	#: Look defaults; `look:` on the item merges over these. A kind validates its own keys.
+	DEFAULT_LOOK: dict = {}
+	#: Kind-specific flaw defaults merged over the shared ones.
+	DEFAULT_FLAWS: dict = {}
+	#: Whether `on-overflow: shrink` is allowed (false for fixed-hardware looks).
+	shrinkable: bool = True
+	#: True when the kind implements `drawTransitionFrame` (the shared pair flipbook).
+	TRANSITION: bool = False
+
+	# -- table --------------------------------------------------------------------------------
+
+	def table(self, layout: Optional[str] = None) -> GlyphTable:
+		"""This kind's glyph table, or the one for `layout`."""
+		return loadTable(self.name, layout)
+
+	def defaultLayout(self) -> Optional[str]:
+		return None
+
+	def defaultCells(self, table: GlyphTable) -> int:
+		return table.defaultCells or self.DEFAULT_CELLS
+
+	# -- look ---------------------------------------------------------------------------------
+
+	def normalizeLook(self, raw: Any, table: Optional[GlyphTable] = None) -> dict:
+		"""Validate `look:` and merge it over `DEFAULT_LOOK`. Bad keys raise a ValueError."""
+		if raw is None or raw == {}:
+			return dict(self.DEFAULT_LOOK)
+		if not isinstance(raw, dict):
+			raise RetroError(f'{self.name} look is a mapping, not {raw!r}')
+		unknown = set(raw) - set(self.DEFAULT_LOOK)
+		if unknown:
+			raise RetroError(f'{self.name} look has no setting {", ".join(sorted(map(str, unknown)))}; '
+			                 f'it has: {", ".join(sorted(self.DEFAULT_LOOK))}')
+		out = dict(self.DEFAULT_LOOK)
+		out.update(raw)
+		return out
+
+	def resolveStyle(self, look: dict, table: Optional[GlyphTable], upClose: bool) -> dict:
+		"""Turn a normalized look into plain, JSON-safe values (theme tokens resolved to colours).
+
+		Called on the GUI thread before a glyph picture is baked or during a live paint.
+		"""
+		return dict(look)
+
+	# -- drawing ------------------------------------------------------------------------------
+
+	def drawCell(self, painter, rect, glyph: Optional[str], state: str, style: dict, flaws: dict,
+	             table: GlyphTable, upClose: bool) -> None:
+		"""Draw one cell. `rect` is a `QRectF` in the painter's coordinates."""
+		raise NotImplementedError(f'retro kind {self.name!r} does not draw cells')
+
+	# -- motion (optional; see the shared pair flipbook) --------------------------------------
+
+	def transitionFrames(self, look: dict) -> int:
+		return 5
+
+	def transitionDuration(self, look: dict) -> float:
+		"""Seconds one character change takes."""
+		try:
+			return max(0.01, float(look.get('speed', 0.18)))
+		except (TypeError, ValueError):
+			return 0.18
+
+	def drawTransitionFrame(self, painter, rect, oldGlyph: Optional[str], newGlyph: Optional[str], t: float,
+	                        style: dict, flaws: dict, table: GlyphTable, upClose: bool) -> None:
+		"""Draw a frame of a change from `oldGlyph` to `newGlyph` (`t` 0..1). Only with TRANSITION."""
+		raise NotImplementedError(f'retro kind {self.name!r} has no transition frames')
+
+	def wantsTick(self, item) -> bool:
+		"""True when the kind itself needs the shared slow timer (a slow breath, a phosphor glow)."""
+		return False
+
+	# -- helpers ------------------------------------------------------------------------------
+
+	@staticmethod
+	def glyphData(table: GlyphTable, glyph: Optional[str]) -> Any:
+		return table.dataFor(glyph)
