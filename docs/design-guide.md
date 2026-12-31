@@ -109,6 +109,7 @@ Everything on screen is an **item** (`type:`), nested under `items:`. A **contai
 | Whether many things are OK / warn / bad / off / unknown | `marks` with `style: lights`, preset `status-grid` | [Status lights](config/dashboard/status-lights.md) |
 | A radial plot of directions, hours or contacts | `polar` (rose, trail, clock, radar, carousel) | `presets/polar-*` |
 | Two readings against each other, with a target zone and a trend ETA | `zone-plot` | [Target zone](config/dashboard/zone-plot.md) |
+| A mood as a colour field or living thing, felt across the room | `ambient` | [Ambient](config/dashboard/ambient.md) |
 | A table with aligned columns | `preset: table` | [table](config/dashboard/table.md) |
 | A list or feed of things with a time and a mark | `preset: feed` | [feed](config/dashboard/feed.md) |
 | Time until a thing, getting louder as it gets close | `preset: countdown` | [countdown](config/dashboard/countdown.md) |
@@ -161,7 +162,7 @@ A look is made of three things: a **theme** (colours, fonts, scales, card styles
 
 A theme of your own is a YAML file in `<config>/themes/` (or the repo's `resources/themes/`) that `extends:` another and changes a few tokens; a family of colour ways is plain themes that change only the ground and the accent (`variant: {of, title}` groups them in the menu). Make one with `theme: {extends: ink, colors: {accent: '#00c2a8'}}` inline in a board.
 
-Tokens: colours (`$background $surface $sunk $text $muted $faint $rule $accent $good $warn $bad $info $series-1..6`), fonts (`$display $mono $body`), scales (`$temperature $load $humidity $wind $pressure $uv $cloud $precip $aqi`), sizes. **Write tokens, not literals**, and a theme swap recolours the whole board. For a reading that changes colour with its value: `color: {scale: $load, of: farm.worker.cpu#a}`, or hard thresholds with `{scale: {0: $good, 80: $warn, 95: $bad}, of: key, step: true}`.
+Tokens: colours (`$background $surface $sunk $text $muted $faint $rule $accent $good $warn $bad $info $series-1..6`), fonts (`$display $mono $body`), scales (`$temperature $load $humidity $wind $pressure $uv $cloud $precip $aqi $good-to-bad`), sizes. **Write tokens, not literals**, and a theme swap recolours the whole board. For a reading that changes colour with its value: `color: {scale: $load, of: farm.worker.cpu#a}`, or hard thresholds with `{scale: {0: $good, 80: $warn, 95: $bad}, of: key, step: true}`.
 
 Other theme switches: `night:` (dim, or change theme, after dark by the sun or the clock), `density: room | near`, `motion:` (`curve`, `change`, `duration`), `cards:` (a card style the board writes as `border: $card`).
 

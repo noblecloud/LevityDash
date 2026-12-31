@@ -1010,5 +1010,18 @@ Tag: `timeline`  ·  class `Timeline`
 | `minBlock` | `'1.5%'` | Blocks narrower than this share of the strip merge into a `+N` count; a lone sliver stays. |
 | `nowColor` | `'$accent'` | Colour of the now line and its label. |
 
+#### `type: ambient`
+Tag: `ambient`  ·  class `Ambient`
+
+| Key | Default | What it does |
+|---|---|---|
+| `style` | `'breath'` | The look: `breath`, `glow-orbs`, `field`, `mushrooms`, `grass`, or an extension effect; a mapping `{name: ..., ...}` adds its settings. |
+| `mood` | `None` | Where the mood comes from: `{from: zones, keys, zones, combine, scale}`, `{from: percentile, keys, scope}`, or `{from: expression, expression}`; a bare expression works too. Returns 0 (bad) to 1 (good). |
+| `motion` | `'calm'` | How the style moves: `calm` (default, slow), `lively` (a little busier) or `still` (no sway or breath). |
+| `caption` | `False` | Show a tiny caption up close with the strongest cause, such as `humidity low` (`no oxygen`, `stale 20m`); hidden across the room. |
+| `detail` | `'auto'` | `auto` (default) follows the dashboard's `density`; `room` and `close` force a size. |
+| `fps` | `None` | Frames a second, overriding the style's own declared frame rate (default 10, at most 30); `null` uses the style's. |
+| `stale-after` | `'15m'` | How long without a fresh reading before the style starts fading to its resting state, default `15m`; `null` or `0` never stales. |
+
 <!-- /GENERATED:other -->
 

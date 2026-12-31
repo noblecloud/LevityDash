@@ -56,3 +56,4 @@ from .weathermap.item import WeatherMap
 from .image.item import Image
 from .zoneplot.item import ZonePlot
 from .timeline.item import Timeline
+from .ambient.item import Ambient

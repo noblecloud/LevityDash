@@ -98,7 +98,7 @@ Every theme defines these tokens.
 |-------|--------|
 | Colors | `background` `surface` `sunk` `text` `muted` `faint` `rule` `accent` `accent-text` `on-accent` `good` `warn` `bad` `info` `series-1` to `series-6` |
 | Fonts | `display` `mono` `body` |
-| Gradients | `load` `temperature` |
+| Gradients | `load` `temperature` `good-to-bad` |
 | Sizes | `unit` `type_caption` `type_label` `type_value` `type_head` `type_hero` `space_1` to `space_6` |
 
 - `background` is behind the whole dashboard. `surface` is the face of a card.
@@ -110,6 +110,7 @@ Every theme defines these tokens.
 - `series-1` to `series-6` are for graph lines, in the order a dashboard uses them.
 - `display` is for titles and labels. `mono` is for numbers that line up. `body` is for everything else.
 - `load` is for a value from 0 to 100. `temperature` has stops pinned to °F. The stops follow the reading when the data is in °C.
+- `good-to-bad` is the [ambient](ambient.md) mood scale: 0 is `$bad`, 0.5 `$warn`, 1 `$good`.
 - `temperature` is also your [comfort range](#comfort-range): set `[Comfort]` in `config.toml` and its neutral band moves.
 
 - The sizes are a type scale and a spacing scale. See [Sizes](#sizes).
@@ -393,7 +394,7 @@ Glass cards blur the ground behind them, so a wallpaper behind `glass` cards is 
 
 A `color:` may name a scale and a value, and then it follows the value, for any key, not only temperature. See [bindings](/config/dashboard/bindings.md).
 
-Themes have a scale for common quantities, so a dashboard writes the name and a theme recolours it: `$humidity`, `$wind`, `$pressure`, `$uv`, `$cloud`, `$precip`, `$aqi`, as well as `$temperature` and `$load`.
+Themes have a scale for common quantities, so a dashboard writes the name and a theme recolours it: `$humidity`, `$wind`, `$pressure`, `$uv`, `$cloud`, `$precip`, `$aqi`, as well as `$temperature`, `$load` and `$good-to-bad`.
 
 ```yaml
 color: {scale: $humidity, of: environment.humidity.humidity}
