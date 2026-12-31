@@ -44,6 +44,7 @@ Item types, at a glance:
 | Radial wind or time plots, radar of aircraft | `polar` (`plot: rose / trail / clock / radar`) | presets `polar-*` |
 | Clock, moon | `clock`, `moon` | [dashboard.md](../dashboard.md) |
 | A picture from a URL or file | `image` | [image.md](image.md) |
+| Two readings against each other, with a target zone | `zone-plot` | [zone-plot.md](zone-plot.md) |
 | Dividers, gaps | `divider`, `spacer` (inside a stack) | [layout.md](layout.md) |
 | A reusable item | `preset: name` with `props:` | [presets.md](presets.md) |
 
@@ -154,13 +155,14 @@ A figure's items are the data keys written as mapping keys. Worked examples: `do
 - `y-axis`: `side, ticks, format, size, color, grid, inset`. Annotations: day lines, hour labels, day labels, current-time `indicator`. `interpolate`, `smooth`, `smoothingStrength`, `resolution` control the curve.
 - Examples: `graph-styles.levity`, `forecast.levity`, `line-pins.levity`, `line-thickness.levity`, `pins-at-peaks.levity`, `y-axis.levity`; the graph presets `graph-*` in resources.
 
-## 9. Clock, moon, polar, image
+## 9. Clock, moon, polar, image, zone plot
 
 - `clock`: cells (`ClockComponent`) with `format` (strftime, e.g. `%-I:%M`) and `offset` (`3h`, `-90min`). Presets: `clock`, `presets/polar-clock`.
 - `liquid-clock`: the time in ferrofluid digits (`fluid: black | white | orange`, `ground`, `format`, `change`, `duration`, `light`): [liquid-clock.md](liquid-clock.md).
 - `moon`: `glow`, `glowStrength`, `interval`, `rotate` (tilt as seen at your latitude), `alignment`.
 - `polar`: `plot: rose | trail | clock | carousel`, `direction`, `speed`, `key`, `window`, `sectors`, `rings`, `compass`, `span`, `top`, `view`, `gradient`, `accent`, `smooth`, `stamps`, `legend`, `marks`, `style` (`plain` or `vivid`), `facing`. Every label is sized from the plot's radius, so the card reads the same at any size. Examples: `presets/polar-*.levity` (rose, trail, clock, spread, carousel), `polar-dashboard.levity`.
 - `image`: `source` (a key holding a URL or path, or a literal URL/path), `fit` (`cover | contain | fill`), `focus`, `align`, `radius`, `refresh`, `stale-after`, `tint` (`none | mono | duotone`), `credit`, `caption`, `change-animation`: [image.md](image.md). Example `docs/design-references/image-fits.levity` with scenario `image-demo`.
+- `zone-plot`: `x` and `y` (each `key`, `range`, `zone` as `[low, high]`, `comfort` or expressions, `title`, `decimals`), `trail` (`hours`, `fade`), `shape` (`rect | ellipse` or a list of `[x, y]` points), `heading`, `detail` (`auto | room | close`), `stale-after`, `change-animation`: [zone-plot.md](zone-plot.md). Publishes the ETA as `zone-plot.eta` (or `<name>.eta`) in minutes. Example `docs/design-references/zone-plot.levity` with scenario `zone-walk`.
 
 ## 10. Looking at the result
 
@@ -871,7 +873,7 @@ Class `AnnotationLabels`
 
 <!-- /GENERATED:graph -->
 
-### Moon, polar and image
+### Moon, polar, image and zone plot
 
 <!-- GENERATED:other -->
 #### `type: moon`
@@ -950,6 +952,20 @@ Tag: `image`  ·  class `Image`
 | `credit` | `False` | Show the plugin's `<key>.credit` text small in the corner (hidden at the up-close `near` density). |
 | `caption` | `None` | Fixed text over the bottom edge of the picture (hidden at the up-close `near` density). |
 | `change-animation` | `None` | How a new picture arrives: cross-fade by default; `none` swaps at once; a style and time such as `fade 600ms` (other styles cross-fade with their duration). |
+
+#### `type: zone-plot`
+Tag: `zone-plot`  ·  class `ZonePlot`
+
+| Key | Default | What it does |
+|---|---|---|
+| `x` | `None` | The horizontal reading: `{key, range: [low, high], zone: [low, high] \| comfort, title, decimals}`. Its `zone` may be `comfort` to follow `[Comfort]` of the config. |
+| `y` | `None` | The vertical reading, with the same keys as `x`: `{key, range, zone, title, decimals}`. |
+| `trail` | `None` | A fading trail of where the pair has been: `{hours: 12, fade: true}`; `false` turns it off. |
+| `shape` | `'rect'` | The zone's shape: `rect` (default), `ellipse`, or a list of `[x, y]` points for a custom polygon (in axis units). |
+| `heading` | `False` | Show an arrow along the trend and, up close, `about 40 min` when the pair is heading out of the zone. |
+| `detail` | `'auto'` | `auto` (default) follows the dashboard's `density`; `room` draws the square, zone and dot only; `close` draws axes, numbers and the ETA. |
+| `change-animation` | `None` | How the two numbers at the dot arrive when they change: a change-animation style (`fade`, `slide`, `pop`, ...) or `none`; the first value after loading does not animate. |
+| `stale-after` | `'15m'` | How long without a fresh sample before the dot turns hollow and the trail freezes, default `15m`; `null` or `0` never stales. |
 
 <!-- /GENERATED:other -->
 

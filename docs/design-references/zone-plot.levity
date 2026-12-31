@@ -1,0 +1,25 @@
+# Target zone: the same made-up tank at both sizes. Left, across the room: the square, the zone and a big
+# dot only. Right, up close: axis titles and ticks, zone limits, both numbers at the dot and the ETA.
+#   poetry run python src/LevityDash/devtools/render_dashboard.py out.png --levity docs/design-references/zone-plot.levity --scenario zone-walk --freeze-time 2025-06-18T13:00:00
+items:
+- type: group
+  name: board
+  items:
+  - type: zone-plot
+    name: tank-room
+    geometry: {x: 8%, y: 10%, width: 38%, height: 76%}
+    detail: room
+    x: {key: tank.temperature, range: [52, 78], zone: comfort, title: Temp}
+    y: {key: tank.ph, range: [6.6, 7.6], zone: [6.8, 7.4], title: pH}
+    trail: {hours: 12, fade: true}
+    shape: ellipse
+    heading: true
+  - type: zone-plot
+    name: tank-close
+    geometry: {x: 54%, y: 10%, width: 38%, height: 76%}
+    detail: close
+    x: {key: tank.temperature, range: [52, 78], zone: comfort, title: Temp}
+    y: {key: tank.ph, range: [6.6, 7.6], zone: [6.8, 7.4], title: pH}
+    trail: {hours: 12, fade: true}
+    shape: ellipse
+    heading: true

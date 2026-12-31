@@ -1,0 +1,19 @@
+# A made-up fish tank drifting out of its comfortable band and back over a day. The water temperature
+# leaves [Comfort] (12 to 22 C, 53.6 to 71.6 F) after 10:00, peaks near 74 F at 15:00 and is back inside
+# by 18:00; pH stays in its 6.8 to 7.4 zone. Four stills along the walk (freeze-time picks the hour):
+#   --scenario zone-walk --freeze-time 2025-06-18T03:00:00   (inside)
+#   --scenario zone-walk --freeze-time 2025-06-18T06:00:00   (near edge)
+#   --scenario zone-walk --freeze-time 2025-06-18T13:00:00   (out)
+#   --scenario zone-walk --freeze-time 2025-06-18T21:00:00   (back in)
+# Current values are omitted so the Fixture plugin takes each hour's reading from the series.
+name: zone-walk
+description: A made-up tank's temperature and pH over a day; temperature drifts out of [Comfort] and back.
+keys:
+  tank.temperature:
+    unit: f
+    title: Tank temperature
+    series: [54.0, 54.4, 55.0, 55.4, 58.0, 64.0, 69.0, 70.5, 71.0, 70.8, 71.2, 71.9, 72.3, 72.6, 73.4, 74.0, 73.4, 71.6, 66.8, 60.0, 56.8, 56.5, 56.4, 56.3]
+  tank.ph:
+    unit: count
+    title: Tank pH
+    series: [7.1, 7.08, 7.05, 7.03, 7.0, 6.97, 6.94, 6.92, 6.9, 6.88, 6.86, 6.84, 6.82, 6.8, 6.82, 6.86, 6.9, 6.96, 7.02, 7.08, 7.1, 7.1, 7.09, 7.08]

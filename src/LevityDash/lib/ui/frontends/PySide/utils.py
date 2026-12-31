@@ -638,6 +638,8 @@ def _loadItemGroup(parent: 'Panel', _type: str, group: list[dict], existing: lis
 					from LevityDash.lib.ui.frontends.PySide.Modules.Displays.Marks import Marks as Panel
 				case 'image':
 					from LevityDash.lib.ui.frontends.PySide.Modules.Displays.image.item import Image as Panel
+				case 'zone-plot':
+					from LevityDash.lib.ui.frontends.PySide.Modules.Displays.zoneplot.item import ZonePlot as Panel
 				case name if name in _instrumentTypes():
 					from LevityDash.lib.ui.frontends.PySide.Modules.Displays.instruments import itemClass
 					Panel = itemClass(name)
