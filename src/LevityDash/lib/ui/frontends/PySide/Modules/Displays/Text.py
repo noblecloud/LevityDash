@@ -705,6 +705,16 @@ class Text(QGraphicsPathItem):
 		from LevityDash.lib.ui import motion
 		return motion.defaultChange()
 
+	def _lookReplacesLetters(self) -> bool:
+		"""True when a look (`text-effect: cloud`, `neon`...) draws the letters as a picture.
+
+		Such a picture stays up until the new one is made (`lookpicture.py`); a change animation would instead take
+		the picture down and roll plain letters without the look."""
+		effects = self._textEffect or ()
+		if not isinstance(effects, tuple):
+			effects = (effects,)
+		return any(effect.isLook and not effect.isOverlay for effect in effects)
+
 	def _changeBefore(self):
 		"""The look to animate away from, or `None` when a change now should not animate."""
 		from LevityDash.lib.ui.frontends.PySide.valuechange import ChangeAnimator, enabled
@@ -712,6 +722,8 @@ class Text(QGraphicsPathItem):
 			# a rebuild during a change (a new value, a size group refit): end it first, so the outline and
 			# opacity captured are the finished ones
 			animator.stop()
+		if self._lookReplacesLetters():
+			return None
 		old = self._builtText
 		if self._lavaIceUp or old is None or old in self._PLACEHOLDERS or self.path().isEmpty() or self.scene() is None or not self.isVisible():
 			return None

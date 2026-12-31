@@ -109,7 +109,7 @@ A look draws the letters as something else. It is one still picture made from th
 
 `text-effect: cloud` takes every default. Besides `style` and `light` (as for the other styles), a look takes only its own settings, which are listed below (`SETTINGS` in `src/LevityDash/lib/ui/textlooks/<name>.py`); `depth`, `color`, `strength` and the rest of the keys above do not apply unless a look lists one of the same name. A look whose module sets `ORBIT` (`cloud`) also takes the colon's `orbit`, `orbit-top`, `orbit-bottom` and `orbit-radius` keys; one that sets `ICON` (`cloud`) takes `icon` too. Settings are fixed values and cannot be bound to data. A `shadow` stacked with a look (`[shadow, cloud]`) is the shadow of the plain letters.
 
-Pictures are made off the screen's thread: the plain letters show until the first one is ready, and after a value changes the old picture stays up until the new one is. A look does not change the size the text is fitted at, so it may spill a little past its box.
+Pictures are made off the screen's thread: the plain letters show until the first one is ready, and after a value changes the old picture stays up until the new one is. A look that replaces the letters does not play a `change-animation` (it would roll plain letters with the look gone); an overlay look such as `fireflies` still lets the letters animate under it. A look does not change the size the text is fitted at, so it may spill a little past its box.
 
 ### Settings of each look
 
@@ -428,7 +428,7 @@ poetry run python src/LevityDash/devtools/text_playground.py --list       # ever
 
 ## Notes
 
-- A label can have a `text-effect` and a `change-animation` at the same time.
+- A label can have a `text-effect` and a `change-animation` at the same time. A look that replaces the letters keeps its picture up instead of animating the change: the animation would have to hide the look and roll plain letters.
 - `light: sun` effects need a `[Location]` in the config. Without one the light falls back to the top left.
 
 ## Lava and ice
