@@ -381,7 +381,30 @@ class GraphItemData(Stateful, tag=...):
 			backfill = getattr(container, 'backfillInBackground', None)
 			if backfill is not None:
 				backfill()
+			self._ensureRemoteWindow(container)
 		return connected
+
+	def _ensureRemoteWindow(self, container: Container) -> None:
+		"""Ask a remote container once more when the snapshot it handed us is shorter than the graph's window.
+
+		A RemoteContainer starts its fetch window at the generic few hours; a series fetched for some other
+		reader (or before the backend had loaded its forecast) can therefore be a handful of points in the
+		middle of the graph. Connecting alone used that short snapshot indefinitely: a sibling plot a few
+		hours long collapses the figure's shared time range and stretches every other line with it. Ask with
+		this graph's own period; the response replaces the series in place and redraws all its plots.
+		"""
+		if not hasattr(container, '_tsPeriod') or not hasattr(container, 'prepare_for_ts_connection'):
+			return
+		frame = self.graph.timeframe
+		needStart, needEnd = frame.historicalStart, frame.end + timedelta(hours=1)
+		series = container.timeseries
+		if series is not None and len(series):
+			items = series.list
+			slack = timedelta(minutes=5)
+			if items[0].timestamp <= needStart + slack and items[-1].timestamp >= needEnd - slack:
+				return
+		log.info(f'{self.log_repr}: remote series does not cover {needStart:%m-%d %H:%M}..{needEnd:%m-%d %H:%M}; asking for the graph window')
+		container.prepare_for_ts_connection(Request(self, lambda: None))
 
 	def disconnectTimeseries(self) -> bool:
 		if self.__connectedTimeseries is not None:
@@ -926,7 +949,12 @@ class GraphItemData(Stateful, tag=...):
 		if self.hasData:
 			T = (self.data[1] - self.figure.dataValueRange.min) / self.figure.dataValueRange.range
 			t.translate(0, T.min())
-			t.scale((self.timeframe.range.total_seconds() / graphTimeRange), np.ptp(T))
+			# `normalize` puts x over the figure's shared span (`figureTimeRangeMaxMin`), not this plot's own
+			# span. Scaling by the plot's own range here only cancels that denominator when every plot covers
+			# the same times. A shorter sibling (a series that has only a few hours yet) made the long ones
+			# stretch many times too wide, so a temperature line showed a handful of morning hours as a flat
+			# line and ended where its clipped pixmap did - halfway across the graph.
+			t.scale((self.figure.figureTimeRangeMaxMin.total_seconds() / graphTimeRange), np.ptp(T))
 		return t
 
 	def __updateTransform(self, axis: Axis):
