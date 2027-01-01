@@ -167,7 +167,14 @@ app or its config.)
   `Reset` returns to the file's `DEFAULTS`.
 
 `--shot` saves the whole window for a given `--scenario` / `--time` (1500x920 by default, `--size WxH`); `--list` prints the
-scenario table with the model's verdicts; `--selftest` drives every control and checks the QML has no warnings.
+scenario table with the model's verdicts; `--selftest` drives every control and checks the QML has no warnings. `--whole` (or
+the `Whole window` checkbox in the controls) makes the glass pane the whole preview — `cardW = width`, `cardH = height`, square
+corners, no margin — so dew or frost covers the entire image instead of one card:
+
+```sh
+poetry run python src/LevityDash/devtools/dew_playground.py --whole --scenario clear-calm --shot dew-whole.png
+poetry run python src/LevityDash/devtools/dew_playground.py --whole --scenario heavy-hoar --shot frost-whole.png
+```
 `devtools/glass_quick_dew.py` still renders clips and stills of the same shaders and model for a report.
 
 ## Debugging

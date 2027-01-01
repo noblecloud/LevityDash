@@ -19,9 +19,10 @@ Item {
 	property string clock: ""
 	property string note: ""
 	property string title: ""
+	property bool wholeWindow: false       // the glass fills the preview: no card, no margin, square corners
 
-	readonly property real cardW: Math.min(width * 0.60, height * 0.56)
-	readonly property real cardH: Math.min(height * 0.82, cardW * 1.45)
+	readonly property real cardW: wholeWindow ? width : Math.min(width * 0.60, height * 0.56)
+	readonly property real cardH: wholeWindow ? height : Math.min(height * 0.82, cardW * 1.45)
 	readonly property real cardScale: Math.max(0.6, Math.min(2.0, Math.min(cardW, cardH) / 200))
 
 	Item {
@@ -40,11 +41,12 @@ Item {
 
 	GlassEffect {
 		id: card
-		x: Math.round((root.width - width) / 2)
-		y: Math.round((root.height - height) / 2 + 14)
+		objectName: "card"
+		x: root.wholeWindow ? 0 : Math.round((root.width - width) / 2)
+		y: root.wholeWindow ? 0 : Math.round((root.height - height) / 2 + 14)
 		width: root.cardW
 		height: root.cardH
-		radius: Math.min(48, width * 0.11)
+		radius: root.wholeWindow ? 0 : Math.min(48, width * 0.11)
 		backdropItem: sky
 		style: "liquid"
 		blur: 0.012; depth: 0.14; dispersion: 0.3; haze: 0.2

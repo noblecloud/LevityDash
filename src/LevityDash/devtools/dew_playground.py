@@ -5,6 +5,7 @@
 	python src/LevityDash/devtools/dew_playground.py --scenario frost-sunrise --time 32 --shot out.png
 	python src/LevityDash/devtools/dew_playground.py --selftest
 	python src/LevityDash/devtools/dew_playground.py --list
+	python src/LevityDash/devtools/dew_playground.py --scenario clear-calm --whole --shot dew.png
 
 The card is the board's own `devtools/glass_quick/GlassEffect.qml` (`GlassPane.qml`, `frost.qml`'s look, `shaders/dew_beads`,
 `dew_drops` and `ice`), over the app's `lib/ui/dewfrost.py` model (`Weather`, `conditions`, `step`, `mode`) — no port of either.
@@ -37,7 +38,7 @@ from pathlib import Path
 
 sys.dont_write_bytecode = True
 
-from PySide6.QtCore import QPoint, QRect, Qt, QTimer, QUrl, Signal
+from PySide6.QtCore import QObject, QPoint, QRect, Qt, QTimer, QUrl, Signal
 from PySide6.QtGui import QColor, QFontDatabase, QImage, QPainter
 from PySide6.QtQuick import QQuickView
 from PySide6.QtWidgets import (
@@ -503,6 +504,7 @@ class Playground(QWidget):
 		self.folder = folder
 		self.warnings, self.errors = [], []
 		self.playing = False
+		self.whole = False
 		self._syncing = False
 		self._cacheKey = None
 		self._state, self._minute = State(), 0
@@ -552,6 +554,10 @@ class Playground(QWidget):
 		note.setWordWrap(True)
 		note.setStyleSheet('color: #888;')
 		column.addWidget(note)
+
+		self.wholeBox = QCheckBox('Whole window (the glass fills the preview)')
+		self.wholeBox.toggled.connect(self.setWhole)
+		column.addWidget(self.wholeBox)
 
 		def heading(text, parent=column):
 			label = QLabel(f'<b>{text}</b>')
@@ -661,6 +667,14 @@ class Playground(QWidget):
 		layout.addWidget(self.line)
 
 	# -- the controls --
+
+	def setWhole(self, on: bool):
+		"""Whole-window mode: the card is the whole preview (no card size, margin or radius); default off."""
+		self.whole = bool(on)
+		blocked = self.wholeBox.blockSignals(True)
+		self.wholeBox.setChecked(self.whole)
+		self.wholeBox.blockSignals(blocked)
+		self.root.setProperty('wholeWindow', self.whole)
 
 	def loadScenario(self, name: str, hour=None):
 		self.pause()
@@ -933,6 +947,21 @@ def selftest(window: Playground):
 	check(not window.playing, 'Pause did not stop the night')
 	driven += 2
 
+	window.wholeBox.setChecked(True)
+	QApplication.processEvents()
+	card = window.root.findChild(QObject, 'card')
+	check(window.root.property('wholeWindow') is True and card is not None, 'whole window toggle did not reach the card')
+	if card is not None:
+		check(card.property('x') == 0 and card.property('y') == 0, f'whole window card is not at 0,0: {card.property("x")},{card.property("y")}')
+		check(abs(card.property('width') - window.root.property('width')) < 1, 'whole window card does not fill the width')
+		check(abs(card.property('height') - window.root.property('height')) < 1, 'whole window card does not fill the height')
+		check(card.property('radius') == 0, f'whole window card has a radius: {card.property("radius")}')
+	window.wholeBox.setChecked(False)
+	QApplication.processEvents()
+	check(window.root.property('wholeWindow') is False and (card is None or card.property('radius') > 0),
+	      'whole window toggle did not go back to a card')
+	driven += 2
+
 	window.loadScenario('grey-still')
 	window.setHour(31.0)
 	text = window.settingsText()
@@ -972,6 +1001,7 @@ def main() -> int:
 	parser.add_argument('--time', type=float, help='clock hour, 18..36 (e.g. 30 for 06:00)')
 	parser.add_argument('--shot', metavar='OUT.png', help='save the whole window once it is drawn, then quit')
 	parser.add_argument('--size', default='1500x920', help='window size in logical px (with --shot)')
+	parser.add_argument('--whole', action='store_true', help='whole-window glass: the pane fills the preview')
 	parser.add_argument('--api', choices=['metal', 'opengl', 'vulkan', 'd3d11'])
 	parser.add_argument('--selftest', action='store_true', help='drive every control once and quit')
 	parser.add_argument('--list', action='store_true', help='print the scenarios and their verdicts, then quit')
@@ -989,11 +1019,20 @@ def main() -> int:
 		os.dup2(log.fileno(), 2)
 
 	app = QApplication(sys.argv[:1])
+	headless = bool(args.selftest or args.shot)
+	if headless:
+		try:   # never take the Dock/front from whoever is at the machine
+			from _nofront import accessory
+			accessory()
+		except Exception:  # noqa: BLE001 - not macOS or the helper moved
+			pass
 	folder = Path(tempfile.mkdtemp(prefix='dew-playground-'))
 	atexit.register(shutil.rmtree, folder, ignore_errors=True)
 	raised = []
 	sys.excepthook = lambda kind, value, trace: (raised.append(f'{kind.__name__}: {value}'), traceback.print_exception(kind, value, trace))
 	window = Playground(folder)
+	if args.whole:
+		window.setWhole(True)
 	try:
 		if args.shot:
 			w, h = (int(v) for v in args.size.lower().split('x'))
@@ -1004,6 +1043,10 @@ def main() -> int:
 			window.loadScenario(args.scenario)
 		if args.time is not None:
 			window.setHour(args.time)
+		if headless:   # never open a visible window or take the keyboard from whoever is typing
+			window.setAttribute(Qt.WidgetAttribute.WA_ShowWithoutActivating, True)
+			window.setAttribute(Qt.WidgetAttribute.WA_DontShowOnScreen, True)
+			window.setWindowFlags(window.windowFlags() | Qt.WindowType.Tool | Qt.WindowType.WindowDoesNotAcceptFocus)
 		window.show()
 
 		if args.selftest:

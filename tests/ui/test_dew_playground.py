@@ -301,3 +301,37 @@ def test_the_playground_qml_loads_without_warnings():
 		assert root.property(name) is not None, name
 	view.deleteLater()
 	app.processEvents()
+
+
+def test_whole_window_mode_fills_the_preview():
+	from PySide6.QtCore import QObject, QUrl
+	from PySide6.QtQuick import QQuickView
+	from PySide6.QtWidgets import QApplication
+	app = QApplication.instance() or QApplication([])
+	view = QQuickView()
+	view.setResizeMode(QQuickView.ResizeMode.SizeRootObjectToView)
+	view.resize(820, 560)
+	warnings = []
+	view.engine().warnings.connect(lambda found: warnings.extend(w.toString() for w in found))
+	view.setSource(QUrl.fromLocalFile(str(dp.QML_DIR / 'dew_playground.qml')))
+	assert view.status() == QQuickView.Status.Ready, [e.toString() for e in view.errors()]
+	root = view.rootObject()
+	app.processEvents()
+	card = root.findChild(QObject, 'card')
+	assert card is not None
+	try:
+		assert abs(float(root.property('width')) - 820) < 1 and abs(float(root.property('height')) - 560) < 1
+		root.setProperty('wholeWindow', True)
+		app.processEvents()
+		assert card.property('x') == 0 and card.property('y') == 0
+		assert card.property('width') == pytest.approx(root.property('width'))
+		assert card.property('height') == pytest.approx(root.property('height'))
+		assert card.property('radius') == 0
+		root.setProperty('wholeWindow', False)
+		app.processEvents()
+		assert card.property('x') > 0 and card.property('radius') > 0
+		assert card.property('width') < root.property('width')
+		assert not warnings
+	finally:
+		view.deleteLater()
+		app.processEvents()
