@@ -8,7 +8,10 @@ frames; with no `heat` the lit mask is fully hot. `pixels`/`antialias` only matt
 from __future__ import annotations
 
 import numpy as np
-from scipy import ndimage as nd
+
+from LevityDash.lib.ui.textlooks import lazyModule
+
+nd = lazyModule('scipy.ndimage')
 
 from . import common as c
 

@@ -180,14 +180,15 @@ class _KeepRecordQueueHandler(QueueHandler):
 
 
 def drainLog() -> None:
-	"""Writes everything still queued for the log file. Called at exit, and before any `os._exit`, which skips `atexit`."""
-	listener = _LevityLogger.__dict__.get('fileListener')
-	if listener is not None:
-		try:
-			listener.stop()
-		except Exception:  # noqa: BLE001
-			pass
-		_LevityLogger.fileListener = None
+	"""Writes everything still queued for the log file and the console. Called at exit, and before any `os._exit`, which skips `atexit`."""
+	for name in ('fileListener', 'consoleListener'):
+		listener = _LevityLogger.__dict__.get(name)
+		if listener is not None:
+			try:
+				listener.stop()
+			except Exception:  # noqa: BLE001
+				pass
+			setattr(_LevityLogger, name, None)
 
 
 class _LevityLogger(logging.Logger):
@@ -410,9 +411,11 @@ class _LevityLogger(logging.Logger):
 		cls.statusBarHandler.setLevel(status_bar_level)
 
 		# The file is written on a thread of its own: a flush, a rollover or a slow disk used to stop the GUI thread for 50-110 ms inside `emit`.
+		# The console is too: Rich formatting of a burst of warnings (a source re-check at start-up) held the GUI thread for 100-250 ms.
 		# LEVITY_LOG_SYNC=1 writes in the calling thread again (for chasing a crash where the last line must be on disk).
 		if os.environ.get('LEVITY_LOG_SYNC', '').lower() in ('1', 'true', 'yes'):
 			fileSide = richRotatingFileHandler
+			consoleSide = consoleHandler
 		else:
 			import atexit
 			import queue
@@ -420,8 +423,12 @@ class _LevityLogger(logging.Logger):
 			fileSide = _KeepRecordQueueHandler(records)
 			cls.fileListener = QueueListener(records, richRotatingFileHandler, respect_handler_level=True)
 			cls.fileListener.start()
+			consoleRecords = queue.SimpleQueue()
+			consoleSide = _KeepRecordQueueHandler(consoleRecords)
+			cls.consoleListener = QueueListener(consoleRecords, consoleHandler, respect_handler_level=True)
+			cls.consoleListener.start()
 			atexit.register(drainLog)
-		handlers += [consoleHandler, fileSide, cls.statusBarHandler]
+		handlers += [consoleSide, fileSide, cls.statusBarHandler]
 
 		logging.setLoggerClass(_LevityLogger)
 

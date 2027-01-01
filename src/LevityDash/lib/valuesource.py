@@ -58,7 +58,7 @@ class _Feed(QObject):
 				return
 			best = self._multi.getRealtimeContainer(AnySource) or self._multi.getRealtimeContainer(AnySource, False)
 			if reason:
-				log.warning(f'value source {self._owner.key} re-check after {reason}: connected to {self._connected!r}, ranked is {best!r}')
+				log.debug(f'value source {self._owner.key} re-check after {reason}: connected to {self._connected!r}, ranked is {best!r}')
 			if best is None or best is self._connected:
 				return
 			if not best.channel.connectSlot(self.updateSlot):

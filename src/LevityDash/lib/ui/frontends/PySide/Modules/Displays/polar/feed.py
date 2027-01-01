@@ -65,7 +65,7 @@ class SeriesFeed(QObject):
 					container.prepare_for_ts_connection(Request(self, self._fetched))
 				return
 			if reason:
-				log.warning(f'polar: {self.key} re-check after {reason}: ranked is {container!r}{" (same)" if timeseries is self._timeseries else ""}')
+				log.debug(f'polar: {self.key} re-check after {reason}: ranked is {container!r}{" (same)" if timeseries is self._timeseries else ""}')
 			if timeseries is None or timeseries is self._timeseries:
 				return
 			log.warning(f'polar: {self.key} moves to the ranked source {container!r}')

@@ -21,10 +21,11 @@ from dataclasses import dataclass
 from typing import Any, Iterable, Mapping, Optional
 
 import numpy as np
-from scipy import ndimage as nd
 
-from LevityDash.lib.ui.textlooks import over, smoothstep, noise
+from LevityDash.lib.ui.textlooks import lazyModule, over, smoothstep, noise
 from LevityDash.lib.ui.textlooks import neon
+
+nd = lazyModule('scipy.ndimage')
 
 __all__ = [
 	'MaterialError', 'Frame', 'frame', 'place', 'padding', 'rounded_mask', 'parse_colour',

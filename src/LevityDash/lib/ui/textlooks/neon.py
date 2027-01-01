@@ -14,10 +14,15 @@ How the picture is built:
 from __future__ import annotations
 
 import numpy as np
-from scipy import ndimage as nd
-from scipy.signal import fftconvolve
 
-from . import over, smoothstep
+from . import lazyModule, over, smoothstep
+
+nd = lazyModule('scipy.ndimage')
+
+
+def fftconvolve(*args, **kwargs):
+	from scipy.signal import fftconvolve as convolve
+	return convolve(*args, **kwargs)
 
 REACH = (0.45, 0.45, 0.45, 0.45)
 

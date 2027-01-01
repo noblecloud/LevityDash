@@ -7,7 +7,10 @@ flat (no lens), `dot` sizes the little LEDs, `highlight` shows the dome's glint.
 from __future__ import annotations
 
 import numpy as np
-from scipy import ndimage as nd
+
+from LevityDash.lib.ui.textlooks import lazyModule
+
+nd = lazyModule('scipy.ndimage')
 
 from . import common as c
 

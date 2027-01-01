@@ -175,64 +175,6 @@ Item {
 				}
 			}
 		}
-		// Quick board only: live displays that change on their own (the radar loop) as pictures of their own, above the faces.
-		Repeater {
-			model: layerRows
-			Item {
-				x: model.clipx; y: model.clipy; width: model.clipw; height: model.cliph
-				clip: true
-				opacity: model.lopacity
-				visible: width > 0 && height > 0
-				Item {
-					id: layerCutBody
-					anchors.fill: parent
-					layer.enabled: !!model.mq
-					layer.effect: MultiEffect { maskEnabled: true; maskSource: layerCutSrc }
-				Item {
-					// a layer that turns about a point (the radar's sweep) is one still picture that the render thread rotates by itself
-					id: turner
-					property real spin: model.spin
-					property real px: spin > 0 ? model.pivx : 0
-					property real py: spin > 0 ? model.pivy : 0
-					x: model.lx - model.clipx + px; y: model.ly - model.clipy + py; width: 0; height: 0
-					RotationAnimator { id: turnAnim; target: turner; loops: Animation.Infinite; running: false; from: 0; to: 360; duration: 1000 }
-					Timer {
-						running: turner.spin > 0 && root.spinFps > 0; repeat: true; interval: 1000 / Math.max(1, root.spinFps)
-						onTriggered: turner.rotation = ((Date.now() - root.monoOffsetMs) % turner.spin) / turner.spin * 360
-					}
-					function startTurn() {
-						turnAnim.stop()
-						if (spin > 0 && root.spinFps > 0) { turner.rotation = ((Date.now() - root.monoOffsetMs) % spin) / spin * 360 }
-						else if (spin > 0) {
-							var a = ((Date.now() - root.monoOffsetMs) % spin) / spin * 360
-							turnAnim.duration = spin; turnAnim.from = a; turnAnim.to = a + 360
-							turnAnim.start()
-						} else turner.rotation = 0
-					}
-					onSpinChanged: startTurn()
-					Component.onCompleted: startTurn()
-					Image {
-						x: -turner.px; y: -turner.py; width: model.lw; height: model.lh
-						source: model.source
-						cache: false
-						smooth: true
-					}
-				}
-				}
-
-				Rectangle { id: layerCutRect; visible: false; width: parent.width; height: parent.height
-					gradient: Gradient { orientation: model.mv ? Gradient.Vertical : Gradient.Horizontal
-						GradientStop { position: 0.0; color: "#00000000" }
-						GradientStop { position: model.mp0 || 0; color: "#00000000" }
-						GradientStop { position: model.mp1 || 0; color: "#ff000000" }
-						GradientStop { position: model.mp2 || 0; color: "#ff000000" }
-						GradientStop { position: model.mp3 || 0; color: "#00000000" }
-						GradientStop { position: 1.0; color: "#00000000" }
-					}
-				}
-				ShaderEffectSource { id: layerCutSrc; sourceItem: layerCutRect; live: true; visible: false; width: parent.width; height: parent.height }
-			}
-		}
 	}
 	// Quick board only: temperature values as lava or ice (canvas/quickthermal.py). They ride a band step like the faces do.
 	Timer {
@@ -306,6 +248,64 @@ Item {
 			cache: false
 			smooth: false
 			onStatusChanged: root.imageStatus(model.id + " " + model.source, status)
+		}
+	}
+	// Quick board only: live displays that change on their own (the radar loop) as pictures of their own, above the faces.
+	Repeater {
+		model: layerRows
+		Item {
+			x: model.clipx; y: model.clipy; width: model.clipw; height: model.cliph
+			clip: true
+			opacity: model.lopacity
+			visible: width > 0 && height > 0
+			Item {
+				id: layerCutBody
+				anchors.fill: parent
+				layer.enabled: !!model.mq
+				layer.effect: MultiEffect { maskEnabled: true; maskSource: layerCutSrc }
+			Item {
+				// a layer that turns about a point (the radar's sweep) is one still picture that the render thread rotates by itself
+				id: turner
+				property real spin: model.spin
+				property real px: spin > 0 ? model.pivx : 0
+				property real py: spin > 0 ? model.pivy : 0
+				x: model.lx - model.clipx + px; y: model.ly - model.clipy + py; width: 0; height: 0
+				RotationAnimator { id: turnAnim; target: turner; loops: Animation.Infinite; running: false; from: 0; to: 360; duration: 1000 }
+				Timer {
+					running: turner.spin > 0 && root.spinFps > 0; repeat: true; interval: 1000 / Math.max(1, root.spinFps)
+					onTriggered: turner.rotation = ((Date.now() - root.monoOffsetMs) % turner.spin) / turner.spin * 360
+				}
+				function startTurn() {
+					turnAnim.stop()
+					if (spin > 0 && root.spinFps > 0) { turner.rotation = ((Date.now() - root.monoOffsetMs) % spin) / spin * 360 }
+					else if (spin > 0) {
+						var a = ((Date.now() - root.monoOffsetMs) % spin) / spin * 360
+						turnAnim.duration = spin; turnAnim.from = a; turnAnim.to = a + 360
+						turnAnim.start()
+					} else turner.rotation = 0
+				}
+				onSpinChanged: startTurn()
+				Component.onCompleted: startTurn()
+				Image {
+					x: -turner.px; y: -turner.py; width: model.lw; height: model.lh
+					source: model.source
+					cache: false
+					smooth: true
+				}
+			}
+			}
+
+			Rectangle { id: layerCutRect; visible: false; width: parent.width; height: parent.height
+				gradient: Gradient { orientation: model.mv ? Gradient.Vertical : Gradient.Horizontal
+					GradientStop { position: 0.0; color: "#00000000" }
+					GradientStop { position: model.mp0 || 0; color: "#00000000" }
+					GradientStop { position: model.mp1 || 0; color: "#ff000000" }
+					GradientStop { position: model.mp2 || 0; color: "#ff000000" }
+					GradientStop { position: model.mp3 || 0; color: "#00000000" }
+					GradientStop { position: 1.0; color: "#00000000" }
+				}
+			}
+			ShaderEffectSource { id: layerCutSrc; sourceItem: layerCutRect; live: true; visible: false; width: parent.width; height: parent.height }
 		}
 	}
 }

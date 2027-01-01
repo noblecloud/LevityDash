@@ -30,9 +30,6 @@ from functools import cached_property, partial, reduce
 from itertools import zip_longest
 from math import inf, prod, sqrt
 from rich.repr import auto
-from scipy.constants import golden
-from scipy.interpolate import CubicSpline, interp1d, UnivariateSpline
-from scipy.signal import find_peaks, savgol_filter
 from time import perf_counter, time
 from types import SimpleNamespace
 from typing import (
@@ -40,6 +37,8 @@ from typing import (
 	Sequence, Tuple, Type, TYPE_CHECKING, TypeVar, Union
 )
 from uuid import uuid4
+
+_GOLDEN = 1.618033988749895   # scipy.constants.golden, without importing scipy at start-up
 
 from LevityDash import LevityDashboard
 from LevityDash.lib.plugins import Container, Plugin
@@ -779,7 +778,7 @@ class GraphItemData(Stateful, tag=...):
 		try:
 			if self.source is not AnySource or self.container is None or self.__connectedContainer is None:
 				if reason:
-					log.warning(
+					log.debug(
 						f'GraphItem {self.key.name} re-check after {reason}: stays, source={self.source!r} '
 						f'container={self.container is not None} connected={self.__connectedContainer is not None}'
 					)
@@ -793,7 +792,7 @@ class GraphItemData(Stateful, tag=...):
 					ranked.prepare_for_ts_connection(Request(self, self._rankedFetched))
 				return
 			if reason:
-				log.warning(
+				log.debug(
 					f'GraphItem {self.key.name} re-check after {reason}: connected to {self.__connectedContainer!r}, ranked is {ranked!r}'
 					f'{" (same)" if ranked is self.__connectedContainer else ""}'
 				)
@@ -1124,6 +1123,8 @@ class GraphItemData(Stateful, tag=...):
 	def smoothed(self) -> np.array:
 		"""Reduced and smoothed data set of the graph item"""
 
+		from scipy.interpolate import interp1d
+
 		tz = LOCAL_TIMEZONE
 		dataType = self.dataType
 		x, y = self.data
@@ -1260,6 +1261,7 @@ class GraphItemData(Stateful, tag=...):
 			x, y = envelope(x, y, newPeriod)
 
 		if self.interpolate and len(x) > 5 and not raw and not dense:
+			from scipy.interpolate import CubicSpline, interp1d, UnivariateSpline
 
 			# create new period for the given resolution
 
@@ -1285,7 +1287,7 @@ class GraphItemData(Stateful, tag=...):
 			scene = self.graph.scene()    # None for a graph the night theme's rebuild has just taken off
 			dpi = getDPI(scene.view.screen() if scene is not None else None)
 
-			sf = max(int(round(dpi / (resolution * strength * golden))), 1)
+			sf = max(int(round(dpi / (resolution * strength * _GOLDEN))), 1)
 			# savgol_filter requires an odd window_length <= len(y) and >
 			# polyorder (2 here); sf is sized assuming a live-mode-length
 			# series, but a short window (a sparse remote fetch, or any
@@ -1297,6 +1299,7 @@ class GraphItemData(Stateful, tag=...):
 			if sf > 2:
 				match smooth_type:
 					case 'savgol':
+						from scipy.signal import savgol_filter
 						yy = savgol_filter(y, sf, 2)
 					case None | 'gaussian' | 'convolve':
 						padding = int((sf - 1) / 2)
@@ -2609,6 +2612,8 @@ def extremeTimes(times: np.ndarray, ys: np.ndarray, kind: str, prominence: float
 	"""
 	if len(ys) < 3:
 		return []
+	from scipy.signal import find_peaks
+
 	span = float(np.ptp(ys))
 	if span <= 0:
 		return []
@@ -3031,6 +3036,8 @@ class BarPlot(BasedPlot):
 			return ()
 		axis = self.figure.dataValueRange
 		span = bottom - top
+		from scipy.signal import find_peaks
+
 		height = base - np.asarray(ys, dtype=float)
 		found, _ = find_peaks(np.concatenate(([0.0], height, [0.0])), prominence=config['prominence'] * span)
 		marks = []
@@ -4062,7 +4069,7 @@ class TimeMarkers(QGraphicsRectItem, Stateful, tag=...):
 		pen.setDashPattern([3, 3])
 		hour12 = pen
 
-		lineWidth *= golden
+		lineWidth *= _GOLDEN
 		pen = QPen(self.color.QColor, lineWidth)
 		# pen.setDashPattern([2, 2])
 		hour24 = pen
@@ -5551,7 +5558,7 @@ class GraphPanel(Panel, tag='graph'):
 		return min(max(self.rect().height() * 0.1, 30, min(self.rect().width() * 0.06, self.rect().height() * .2)), 100)
 
 	def plotLineWeight(self) -> float:
-		weight = self.rect().height() * golden * 0.005
+		weight = self.rect().height() * _GOLDEN * 0.005
 		weight = weight if weight > 8 else 8.0
 		return weight
 

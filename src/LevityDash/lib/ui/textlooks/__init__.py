@@ -15,14 +15,13 @@ from functools import cached_property
 from importlib import import_module
 
 import numpy as np
-from scipy import ndimage as nd
 
 #: Every look, by the name a dashboard writes in `text-effect`.
 LOOKS = ('cloud', 'water', 'neon', 'moss', 'dirt', 'snow', 'wind', 'wool', 'mercury', 'wood', 'fireflies')
 #: Other names a dashboard may write that are one variant of a look: name -> (look, the settings the name alone sets).
 ALIASES = {'firefly': ('fireflies', {'style': 'firefly'}), 'fairy': ('fireflies', {'style': 'fairy'})}
 
-__all__ = ['ALIASES', 'Canvas', 'LOOKS', 'Lit', 'load', 'noise', 'over', 'smoothstep']
+__all__ = ['ALIASES', 'Canvas', 'LOOKS', 'Lit', 'load', 'lazyModule', 'noise', 'over', 'smoothstep']
 
 
 @dataclass(frozen=True)
@@ -34,6 +33,28 @@ class Lit:
 	ambient: tuple = (0.59, 0.73, 1.0)
 	level: float = 1.0
 	overcast: float = 0.0
+
+
+def lazyModule(name: str):
+	"""A module imported on its first attribute access: keeps a heavy module (scipy) out of start-up until a look is made."""
+	class Lazy:
+		__slots__ = ('_name', '_module')
+
+		def __init__(self, module_name: str):
+			self._name = module_name
+			self._module = None
+
+		def __getattr__(self, attr: str):
+			module = self._module
+			if module is None:
+				module = import_module(self._name)
+				self._module = module
+			return getattr(module, attr)
+
+	return Lazy(name)
+
+
+nd = lazyModule('scipy.ndimage')
 
 
 @dataclass

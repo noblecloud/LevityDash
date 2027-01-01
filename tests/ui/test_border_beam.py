@@ -481,3 +481,40 @@ def test_card_glow_grows_the_behind_layer(sandbox):
 	behind = beam._behind
 	assert behind is not None
 	assert behind.boundingRect().left() < beam.panelRect().left()
+
+
+# section the Quick board's layer pass
+
+def test_the_quick_board_draws_a_beam_as_a_layer_of_its_own(sandbox):
+	"""A beam is a Quick layer: its paint in a tile/card pass is skipped, and only its own layer picture draws it."""
+	beam = make_beam(sandbox, 'md')
+	assert PanelBeam.quickLayer is True
+	image = QImage(W, H, QImage.Format.Format_ARGB32_Premultiplied)
+	image.fill(0)
+	painter = QPainter(image)
+	beam._quickSkip = True
+	beam.paint(painter, None)
+	painter.end()
+	assert not any(bytes(image.constBits())), 'the beam painted into a tile pass'
+	image.fill(0)
+	painter = QPainter(image)
+	beam._quickDrawing = True
+	beam.paint(painter, None)
+	painter.end()
+	assert any(bytes(image.constBits())), 'the beam did not paint into its own layer picture'
+
+
+def test_a_frame_repaints_the_beam_band_not_the_whole_card(sandbox):
+	"""The strips are the edge band (frame fade + halo) and leave the card's centre alone."""
+	from PySide6.QtCore import QRectF
+	beam = make_beam(sandbox, 'md')
+	outer = beam.boundingRect()
+	strips = beam._repaintRects()
+	assert len(strips) == 4
+	for r in strips:
+		assert outer.contains(r)
+		assert r.width() * r.height() < outer.width() * outer.height()
+	centre = QRectF(outer.left() + outer.width() / 2 - 1, outer.top() + outer.height() / 2 - 1, 2, 2)
+	assert not any(r.intersects(centre) for r in strips), 'the centre of the card is still in a repaint strip'
+	line = make_beam(sandbox, 'line')
+	assert line._repaintRects() == (line.boundingRect(),), 'a line paints along its own window: the whole item rect stays'

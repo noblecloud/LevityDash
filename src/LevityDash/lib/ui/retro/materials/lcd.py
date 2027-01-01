@@ -8,7 +8,10 @@ that naturally), and the empty state is just the ghost segments.
 from __future__ import annotations
 
 import numpy as np
-from scipy import ndimage as nd
+
+from LevityDash.lib.ui.textlooks import lazyModule
+
+nd = lazyModule('scipy.ndimage')
 
 from . import common as c
 

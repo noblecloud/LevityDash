@@ -359,6 +359,72 @@ visual or behavioural regressions.
 - **Text shaping/QPainterPath cache internals** — I measured the value-change stall and profiled stacks, but did not
   count glyph-path cache hits or `QFontMetrics` constructions directly; the `Groups.refit` attribution is partial.
 
+## Implemented in `feat/perf-wins-1` (2027-01-01)
+
+Measured on the same Orca bench as above (`--mode quick --seconds 20 --size 907x567`, showcase home, `live-week`), baseline
+`1557519d` vs this branch. Numbers in the table are the idle phase (20.7 s); every run was `env -u PYTHONPATH LEVITY_NO_FRONT=1`.
+
+| run | process CPU | GUI CPU | sync ms/s | scene.render ms/s | blocks/s | uploads/s | tile MB/s | fps |
+|---|---|---|---|---|---|---|---|---|
+| baseline (qb-style) | 39.9 % | 23.8 % | 243.1 | 196.2 | 16.6 | 25.3 | 19.58 | 60.4 |
+| after beams (item 1) | 30.9 % | 15.1 % | 199.6 | 2.9 | 0.3 | 0.6 | 0.64 | 59.5 |
+| final (all four) | **31.3 %** | **14.5 %** | **164.4** | **4.0** | **0.3** | **0.6** | **0.66** | 59.8 |
+
+The remaining beam cost is the beam's own paint and its layer picture (one texture per beam frame at 30 fps, not counted in the
+bench's tile-upload fields); the card's scene render and tile uploads are gone.
+
+1. **PanelBeam (doc #1 — done).**
+   - `Modules/beam/item.py`: `PanelBeam.quickLayer = True`; `paint()` returns early in the tile/card pass (`_quickSkip`) and
+     paints only when `renderLayers` draws its own picture (`_quickDrawing`). `_repaint()` now updates the outline band (four
+     edge strips, `_repaintRects()`; `FRAME_BAND`+10 px or halo+10 px) instead of the whole card on the QPainter tier; `line`,
+     `pulse-outside` and custom paths keep the whole item rect. `boundingRect()` is unchanged.
+   - `canvas/quickboard.py`: `scanLayers()` marks an adopted layer's box dirty once, so the last frame the card painted into a
+     tile is removed.
+   - `devtools/glass_quick/layer.qml`: the `layerRows` repeater moved after `tileRows`. It sat *under* the tiles, so an opaque
+     tile (an ordinary card) hid any layer above it; radar/map/sweep layers were only visible where their card was transparent.
+     A beam layer now paints over its card. `LEVITY_QUICK_BOARD` QML reload confirmed all five sizes/render hints load.
+   - Frame check: `docs/design-references/presets/border-beam.levity` rendered through the Quick board before/after at
+     907x567 dpr 2 (`LEVITY_BENCH_PICTURE`). All five cards match in layout, text, fill and beam colours; per-pixel mean
+     difference is ~1/255 in the soft glow gradients (the layer image is sampled by QML over a fractional box), max at glow
+     edges. The 20 s bench's tile uploads fell 25.3 -> 0.6/s and `scene.render` 196.2 -> 4.0 ms/s.
+2. **Re-check WARNING bursts (doc #2 — done).**
+   - `plugins/dispatcher.py`: one WARNING per key, at its first re-check (still WARNING so warnings-only boards see the ranking),
+     with "(later re-checks and listener detail at DEBUG)". Later delays log the same `describe()` at DEBUG, and `describe()` is
+     not built when DEBUG is off. `Realtime.reconsiderSource`, `GraphItem.reconsiderSource`, `valuesource` and `polar/feed`
+     log their "stayed put" lines at DEBUG; only an actual move stays WARNING. Re-check timing/behaviour unchanged.
+   - `lib/log.py`: the console handler now emits on its own queue listener thread, like the file handler (Rich formatting of a
+     burst was on the GUI thread). `drainLog()` stops both listeners; `LEVITY_LOG_SYNC=1` still writes both synchronously.
+   - Probe wrapping `MultiSourceContainer._timedCheck` (4 s after boot, home board): 3 s delay 284 calls, total 328.9 ms,
+     max 5.4 ms -> total 120.0 ms, max 2.4 ms; 10 s delay total 338.8 ms, max 28.0 ms -> total 54.6 ms, max 2.0 ms; 30 s delay
+     total 305.3 ms, max 112.8 ms -> total 89.6 ms, max 2.2 ms. Log lines in the run: 1002 -> 236 (`re-check after` count).
+3. **`scanLayers()` bare sweep (doc #3 — done).**
+   - `canvas/quickboard.py`: `_scanBare` tests `Panel._canvasPaintEmpty()` first (a blank card's own paint returns before
+     drawing), so no probe image is made for it; results are cached per item keyed by (box, `_bareSignature`) for `_BARE_HEAL`
+     seconds (60), and the type test runs before `getattr` (10k items). `scanLayers` calls `_scanBare` every `_BARE_RESCAN`
+     (60 s, env `LEVITY_QUICK_BARE_RESCAN`) instead of every 3 s; `_isBare` still checks the signature on every changed rect,
+     so a changed card is never skipped and the 60 s heal is unchanged. Found set and `_isBare` answers are the same.
+   - Probe on the home board: each scan made 6 1/8-scale probe QImages before and 0 after the first; median scan time ~13 ms
+     -> ~7 ms, and scans happen once a minute instead of every 3 s. Bench `sync` fell 199.6 -> 189.2 ms/s after this change
+     (run all2 vs beam).
+4. **scipy at start-up (doc #5 — done).**
+   - `lib/utils/data.py` (`savgol_filter`), `Graph.py` (`interp1d`/`CubicSpline`/`UnivariateSpline`/`find_peaks`/`savgol_filter`;
+     `golden` is now the constant `_GOLDEN = 1.618033988749895`). The trace after those two still showed 861 ms of scipy:
+     the actual first importer at start-up was the retro materials chain, `Displays/retro/materials.py` ->
+     `lib/ui/retro/materials/*` (`ndimage`) -> `lib/ui/textlooks/neon.py` (`ndimage`, `scipy.signal.fftconvolve`) and
+     `lib/ui/textlooks/__init__.py` (`ndimage`). Those now use a `lazyModule` proxy (first attribute access imports it) and a
+     small `fftconvolve` wrapper, so nothing at start-up touches scipy.
+   - `-X importtime` of `import LevityDash; from ...PySide import app`: scipy self time **861 ms -> 0 ms** (526 modules -> 0);
+     the PySide frontend subtree cumulative **2.74 s -> 1.89 s** (~0.85 s). Bench `boot_s` 26.5 -> 24.6, `full_board_s`
+     33.7 -> 31.7 (shared box; treat as load-noisy; importtime is the clean comparison).
+   - Regression tests: `tests/test_import_laziness.py` (fresh interpreter, scipy absent after importing the app modules),
+     `tests/test_recheck_logging.py`, `tests/ui/test_quick_bare_cache.py` (no repaint of unchanged cards), and two beam tests
+     in `tests/ui/test_border_beam.py` (layer pass skip and edge-strip rects). Done: 42 beam tests, `test_retro_materials.py`,
+     `test_text_looks.py`, graph render/envelope/label/rank tests, `test_log.py`/`test_log_defaults.py`, dispatcher rank and
+     backfill tests, Quick board/tick/pause tests; the `qapp`-fixture Quick tests (`test_quick_bare.py`,
+     `test_quick_capture_guard.py`, `test_quick_covered.py`) already fail collection on this machine for a missing `qapp`
+     fixture. Not done: doc #4 (value-change refactor), #6 (icons/fonts lazy), #7 (tiles), #9 (bookkeeping), #10 (syncGround),
+     #11 (layer rows early return), #12 (boot settle) and sky work.
+
 ## Artifacts
 
 - This review. Bench JSON/logs and probe wrappers from the runs are in `/tmp/ps2/` on Orca (not committed):

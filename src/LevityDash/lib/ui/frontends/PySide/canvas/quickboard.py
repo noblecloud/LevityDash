@@ -87,6 +87,7 @@ def pathToSvg(path: QPainterPath) -> str:
 
 _SKIP_BARE = os.environ.get('LEVITY_QUICK_SKIP_BARE', '1').lower() not in ('0', 'false', 'no')   #: a repaint of a container that paints nothing itself, with nothing about it changed, is not a change
 _BARE_HEAL = float(os.environ.get('LEVITY_QUICK_BARE_HEAL', '60'))   #: seconds; once in that long such a rect is repainted anyway, so a wrong guess shows for at most this long
+_BARE_RESCAN = float(os.environ.get('LEVITY_QUICK_BARE_RESCAN', '60'))   #: seconds; the scan is a walk of every item, and `_isBare` checks each signature, so it only finds newly added cards
 _SKIP_COVERED = os.environ.get('LEVITY_QUICK_SKIP_COVERED', '1').lower() not in ('0', 'false', 'no')
 #: A Quick window that is not on screen (another Space, covered, minimised) stops working: no sync, no tile or layer pass, and the map's
 #: loop holds its steps. `LEVITY_QUICK_PAUSE_HIDDEN=0` keeps it drawing always. It pauses only after the window has been exposed once and
@@ -1083,6 +1084,10 @@ class QuickBoard(QuickGlassLayer):
 		picture and must come out fully clear. Their repaint rects (Qt raises one about once a second on lev, 52 a minute, 68 of 127 million
 		dirty pixels, and no Python caller asked for it) are skipped while their signature is unchanged (`_isBare`)."""
 		found = []
+		cache = self.__dict__.setdefault('_bareCache', {})
+		now = time.monotonic()
+		keep = max(_BARE_HEAL, 1.0)
+		seen = set()
 		try:
 			if kinds is None:   # only a plain card is drawn alone: other items may paint into devices of their own
 				from LevityDash.lib.ui.frontends.PySide.Modules.Panel import Panel
@@ -1090,31 +1095,56 @@ class QuickBoard(QuickGlassLayer):
 			rect = scene.sceneRect()
 			area = rect.width() * rect.height()
 			for item in scene.items():
-				if getattr(item, 'quickLayer', False) or not isinstance(item, kinds) or not item.isVisible():
+				if not isinstance(item, kinds):   # the type test first: on 10k items a getattr each cost as much as the walk itself
+					continue
+				if getattr(item, 'quickLayer', False) or not item.isVisible():
 					continue
 				box = item.sceneBoundingRect()
 				if not 0.6 * area <= box.width() * box.height() <= 2 * area or not hasattr(item, 'paint'):
 					continue
 				if getattr(item, '_glassed', None) and item._glassed():
 					continue
-				scale = 1 / 8
-				image = QImage(max(int(box.width() * scale), 1) + 2, max(int(box.height() * scale), 1) + 2, QImage.Format.Format_ARGB32_Premultiplied)
-				image.fill(0)
-				painter = QPainter(image)
-				painter.setRenderHint(QPainter.RenderHint.Antialiasing)   # a hair-thin line at 1/8 size must still leave a trace
-				painter.scale(scale, scale)
-				painter.translate(-item.boundingRect().x(), -item.boundingRect().y())
-				option = QStyleOptionGraphicsItem()
-				option.rect = item.boundingRect().toRect()
-				option.exposedRect = item.boundingRect()
+				key = id(item)
+				seen.add(key)
 				try:
-					item.paint(painter, option, None)
-				finally:
-					painter.end()
-				if not any(bytes(image.constBits())):
-					found.append((item, box, self._bareSignature(item)))
+					signature = self._bareSignature(item)
+				except RuntimeError:
+					continue
+				kept = cache.get(key)
+				if kept is not None and kept[0] is item and kept[1] == box and kept[2] == signature and now - kept[4] < keep:
+					if kept[3]:
+						found.append((item, box, signature))
+					continue
+				empty = getattr(item, '_canvasPaintEmpty', None)
+				try:
+					if empty is not None and empty():
+						# A plain card whose own pen and brush paint nothing: `Panel.paint` returns before drawing. No probe image needed.
+						bare = True
+					else:
+						scale = 1 / 8
+						image = QImage(max(int(box.width() * scale), 1) + 2, max(int(box.height() * scale), 1) + 2, QImage.Format.Format_ARGB32_Premultiplied)
+						image.fill(0)
+						painter = QPainter(image)
+						painter.setRenderHint(QPainter.RenderHint.Antialiasing)   # a hair-thin line at 1/8 size must still leave a trace
+						painter.scale(scale, scale)
+						painter.translate(-item.boundingRect().x(), -item.boundingRect().y())
+						option = QStyleOptionGraphicsItem()
+						option.rect = item.boundingRect().toRect()
+						option.exposedRect = item.boundingRect()
+						try:
+							item.paint(painter, option, None)
+						finally:
+							painter.end()
+						bare = not any(bytes(image.constBits()))
+				except Exception:
+					bare = False
+				cache[key] = (item, box, signature, bare, now)
+				if bare:
+					found.append((item, box, signature))
 		except Exception:
 			found = []
+		for key in [k for k in cache if k not in seen]:
+			cache.pop(key, None)
 		self._bare = found
 		if _stats_log.ON:
 			for item, box, _ in found:
@@ -1754,7 +1784,8 @@ class QuickBoard(QuickGlassLayer):
 		live = {}
 		if _stats_log.ON:
 			self._traceBigUpdates(scene)
-		if _SKIP_BARE:
+		if _SKIP_BARE and now - getattr(self, '_bareScanned', 0.0) >= _BARE_RESCAN:
+			self._bareScanned = now
 			self._scanBare(scene)
 		for item in scene.items():
 			if not getattr(item, 'quickLayer', False):
@@ -1775,6 +1806,7 @@ class QuickBoard(QuickGlassLayer):
 					pass
 			item.update = mark
 			item._quickUpdate = original
+			self._markView(self.view.mapFromScene(item.sceneBoundingRect()).boundingRect().adjusted(-2, -2, 2, 2))
 			_Log.write(f'layer adopted: {type(item).__name__} {item.sceneBoundingRect().getRect()}')
 		for key in [k for k in self._layers if k not in live]:
 			entry = self._layers.pop(key)

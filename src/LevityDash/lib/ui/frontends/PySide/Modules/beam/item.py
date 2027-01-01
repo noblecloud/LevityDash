@@ -130,6 +130,8 @@ class _BehindLayer(QGraphicsItem):
 class PanelBeam(GlowMixin, QGraphicsItem, Stateful, tag=...):
 	"""The front layer of a beam, and the owner of its settings and its clock."""
 
+	quickLayer = True   # the Quick board draws a beam as a picture of its own: a frame repaints the beam, not the card's tiles
+
 	_size: Size = Size.MEDIUM
 	_variant: ColorVariant = ColorVariant.COLORFUL
 	_theme: Theme = Theme.AUTO
@@ -195,8 +197,31 @@ class PanelBeam(GlowMixin, QGraphicsItem, Stateful, tag=...):
 			self._behind.prepareGeometryChange()
 		self._repaint()
 
+	def _repaintRects(self) -> tuple:
+		"""The strips a frame can change, in item coordinates: the outline and its frame fade, not the whole card.
+
+		The styles fade inward `FRAME_BAND` px from every edge and blur the ring bloom a few px, so the band is that wide
+		plus the halo. A `line` beam and a custom path paint along their own window and a pulse-outside halo lies outside
+		the card: those keep the whole item rect.
+		"""
+		if self._pathUnits is not None or self._size in (Size.LINE, Size.PULSE_OUTSIDE):
+			return (self.boundingRect(),)
+		panel, outer = self.panelRect(), self.boundingRect()
+		pad = max((outer.width() - panel.width()) / 2, (outer.height() - panel.height()) / 2, 0.0)
+		t = max(styles.FRAME_BAND + 10.0, pad + 10.0)
+		if t * 2 >= min(outer.width(), outer.height()):
+			return (outer,)
+		left, top, w, h = outer.left(), outer.top(), outer.width(), outer.height()
+		return (
+			QRectF(left, top, w, t),
+			QRectF(left, top + h - t, w, t),
+			QRectF(left, top + t, t, h - 2 * t),
+			QRectF(left + w - t, top + t, t, h - 2 * t),
+		)
+
 	def _repaint(self) -> None:
-		self.update()
+		for rect in self._repaintRects():
+			self.update(rect)
 		if self._behind is not None:
 			self._behind.update()
 
@@ -299,6 +324,8 @@ class PanelBeam(GlowMixin, QGraphicsItem, Stateful, tag=...):
 		)
 
 	def paint(self, painter: QPainter, option, widget=None) -> None:
+		if getattr(self, '_quickSkip', False) and not getattr(self, '_quickDrawing', False):
+			return   # the Quick board paints the beam as its own layer picture (renderLayers), not into the card's tiles
 		ctx = self.paintContext()
 		if ctx is None or ctx.fade <= 0.0:
 			return

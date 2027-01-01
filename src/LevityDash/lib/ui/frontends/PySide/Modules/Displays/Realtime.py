@@ -713,7 +713,7 @@ class Realtime(Panel, tag='realtime'):
 				return
 			best = self._container.getDaily(AnySource) if self.forecast else self._container.getRealtimeContainer(AnySource)
 			if reason:
-				log.warning(f'Realtime {self.key.name} re-check after {reason}: connected to {connected!r}, ranked is {best!r}{" (same)" if best is connected else ""}')
+				log.debug(f'Realtime {self.key.name} re-check after {reason}: connected to {connected!r}, ranked is {best!r}{" (same)" if best is connected else ""}')
 			if best is None or best is connected:
 				return
 			if not self.forecast and not (best.isRealtime or best.isRealtimeApproximate):

@@ -12,7 +12,6 @@ from math import ceil, floor, inf, isfinite, isinf
 from numpy import ndarray
 from PySide6.QtCore import QObject, QSize, QSizeF, QTimer, Signal
 from rich.repr import auto as auto_rich_repr
-from scipy.signal import savgol_filter
 
 from LevityDash.lib.utils import (
 	clearCacheAttr, datetimeDiff, Infix, LOCAL_TIMEZONE, makeNumerical, Numeric, plural,
@@ -154,6 +153,7 @@ def smoothData(data: np.ndarray, window: int = 25, order: int = 1) -> np.ndarray
 	if window%2 == 0:
 		window -= 1
 	if not type(data[0]) is datetime:
+		from scipy.signal import savgol_filter
 		data = savgol_filter(data, window, order)
 	return data
 

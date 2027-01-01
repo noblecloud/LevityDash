@@ -468,9 +468,13 @@ class MultiSourceContainer(dict):
 		if (callback := ref()) is None:
 			return
 		logged = self.__dict__.setdefault('_describedAt', set())
-		if seconds not in logged:
+		if not logged:
+			# One WARNING per key (the first re-check), so a board that logs only warnings still shows how each key ranks;
+			# the later checks and each listener's "stayed put" line are DEBUG.
 			logged.add(seconds)
-			log.warning(f'source re-check after {seconds}s: {self.describe()}')
+			log.warning(f'source re-check after {seconds}s: {self.describe()} (later re-checks and listener detail at DEBUG)')
+		elif log.isEnabledFor(20):   # DEBUG: the detail is there when asked for, without paying for `describe()` otherwise
+			log.debug(f'source re-check after {seconds}s: {self.describe()}')
 		self._callListener(ref, f'{seconds}s')
 
 	@staticmethod
