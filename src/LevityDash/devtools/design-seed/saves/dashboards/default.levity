@@ -314,6 +314,7 @@ items:
     display:
       valueLabel:
         text-effect: {style: shadow, depth: 0.05, softness: 0.07, strength: 0.22}
+        lava-ice: {stone: true}
         alignment: Left
         color: {scale: $temperature, of: environment.temperature.temperature}
         fill-gradient: {scale: $temperature, of: environment.temperature.temperature, spread: 5°F, angle: 180}
@@ -520,9 +521,9 @@ items:
   - key: astronomy.sun.remaining
     display:
       valueLabel:
-        text-effect: {style: shadow, depth: 0.05, softness: 0.07, strength: 0.22}
+        text-effect: {style: neon}
         alignment: Left
-        color: $text
+        color: $warn
         font: $mono
         margins: {left: 0%, top: 0%, right: 10%, bottom: 0%}
         matchingGroup: {group: global.room, matchAll: true}
@@ -656,19 +657,12 @@ items:
   - key: indoor.temperature.temperature#bedroom
     display:
       valueLabel:
+        text-effect: {style: wool}
+        font-axes: {wght: 900, ROND: 100}
         alignment: Left
-        color: $text
+        color: {scale: {60°F: '#a9c8f2', 68°F: '#f7ead0', 78°F: '#f6b878'}, of: indoor.temperature.temperature#bedroom}
         decimal-scale: 0.36
         font: Allo Variable
-        font-axes:
-          range: [32°F, 95°F]
-          wght:
-            from: 200
-            to: 900
-            range: [32°F, 120°F]
-          ROND: [0, 100]
-          opsz: 32
-          corner: [0, 0.05]
         margins: {left: 0%, top: 0%, right: 10%, bottom: 0%}
         matchingGroup: {group: global.room, matchAll: true}
         tracking: -0.035
@@ -842,19 +836,12 @@ items:
   - key: indoor.temperature.temperature#terrarium
     display:
       valueLabel:
+        text-effect: [{style: moss, wet: 0.7, glow: 1}, {style: fairy, count: 8}]
+        font-axes: {wght: 900, ROND: 100}
         alignment: Left
-        color: $text
+        color: '#8fbf3a'
         decimal-scale: 0.36
         font: Allo Variable
-        font-axes:
-          range: [32°F, 95°F]
-          wght:
-            from: 200
-            to: 900
-            range: [32°F, 120°F]
-          ROND: [0, 100]
-          opsz: 32
-          corner: [0, 0.05]
         margins: {left: 0%, top: 0%, right: 10%, bottom: 0%}
         matchingGroup: {group: global.room, matchAll: true}
         tracking: -0.035
@@ -1254,7 +1241,7 @@ items:
         radius: 24px
         weight: 0.0
         corners: round
-        glass: {style: liquid, haze: 0.6, tint-amount: 0.9, depth: 0.15, bend: 1, dispersion: 0.7}
+        glass: {style: liquid, rain: auto, dew: auto, ice: auto, haze: 0.6, tint-amount: 0.9, depth: 0.15, bend: 1, dispersion: 0.7}
       resizable: false
       type: group
       beam: null
@@ -1353,12 +1340,14 @@ items:
       - key: environment.wind.speed.speed
         display:
           valueLabel:
+            text-effect: {style: wind}
+            font-axes: {wght: 900, ROND: 100}
             alignment: Left
-            color: $series-6
-            font: $mono
-            margins: {left: 0%, top: 0%, right: 10%, bottom: 0%}
-            matchingGroup: {group: global.room, matchAll: true}
-            tracking: -0.03
+            color: '#dcf0a8'
+            font: Allo Variable
+            margins: {left: 0%, top: 0%, right: 0%, bottom: 0%}
+            matchingGroup: {group: global.hero, matchAll: true}
+            tracking: 0.02
             weight: Bold
             beam: null
           format-hint: '00'
@@ -1367,7 +1356,7 @@ items:
           unitPosition: hidden
           beam: null
         title: false
-        geometry: {width: 42.8%, height: 30.5%, x: 6.6%, y: 13.2%}
+        geometry: {width: 46%, height: 30.5%, x: 6.6%, y: 13.2%}
         movable: false
         resizable: false
         type: realtime.text
@@ -1564,7 +1553,7 @@ items:
           alpha: 0.62
         weight: 0
         corners: round
-        glass: {style: liquid, haze: 0.6, tint-amount: 0.9, depth: 0.15, bend: 1, dispersion: 0.7}
+        glass: {style: liquid, rain: auto, dew: auto, ice: auto, haze: 0.6, tint-amount: 0.9, depth: 0.15, bend: 1, dispersion: 0.7}
       type: group
       beam: null
       when: max(environment.precipitation.precipitation, 24h) > 0 or at(environment.precipitation.precipitation, 6h) > 0
@@ -1588,13 +1577,14 @@ items:
           unitPosition: Hidden
           precision: 2
           valueLabel:
-            color: $info
-            font: $mono
-            weight: Bold
-            matchingGroup: {group: global.room, matchAll: true}
-            tracking: -0.03
+            text-effect: {style: water, droplets: 0, body: 0.7}
+            color: '#ffffff'
+            font: Nunito
+            weight: ExtraBold
+            matchingGroup: {group: global.hero, matchAll: true}
+            tracking: 0.02
             alignment: BottomLeft
-            margins: {left: 0, right: 10%, top: 0, bottom: 0}
+            margins: {left: 0, right: 0, top: 0, bottom: 0}
           format-hint: '0.00'
         geometry: {x: 6.579%, y: 13.22%, width: 52.632%, height: 30.508%}
         margins: {left: 0, right: 0, top: 0, bottom: 0}
@@ -1831,7 +1821,7 @@ items:
           alpha: 0.62
         weight: 0
         corners: round
-        glass: {style: liquid, haze: 0.6, tint-amount: 0.9, depth: 0.15, bend: 1, dispersion: 0.7}
+        glass: {style: liquid, rain: auto, dew: auto, ice: auto, haze: 0.6, tint-amount: 0.9, depth: 0.15, bend: 1, dispersion: 0.7}
     - name: pressureCard
       border:
         color: '#ffffff'
@@ -1840,7 +1830,7 @@ items:
         radius: 24px
         weight: 0.0
         corners: round
-        glass: {style: liquid, haze: 0.6, tint-amount: 0.9, depth: 0.15, bend: 1, dispersion: 0.7}
+        glass: {style: liquid, rain: auto, dew: auto, ice: auto, haze: 0.6, tint-amount: 0.9, depth: 0.15, bend: 1, dispersion: 0.7}
       resizable: false
       type: group
       beam: null
@@ -1962,12 +1952,14 @@ items:
       - key: environment.pressure.pressure
         display:
           valueLabel:
+            text-effect: {style: mercury, beads: 0}
+            font-axes: {wght: 900, ROND: 100}
             alignment: Left
-            color: $text
-            font: $mono
-            margins: {left: 0%, top: 0%, right: 10%, bottom: 0%}
-            matchingGroup: {group: global.room, matchAll: true}
-            tracking: -0.03
+            color: $series-4
+            font: Allo Variable
+            margins: {left: 0%, top: 0%, right: 0%, bottom: 0%}
+            matchingGroup: {group: global.hero, matchAll: true}
+            tracking: 0.02
             weight: Bold
             beam: null
           format-hint: '00.00'
@@ -2123,7 +2115,7 @@ items:
         radius: 24px
         weight: 0.0
         corners: round
-        glass: {style: liquid, haze: 0.6, tint-amount: 0.9, depth: 0.15, bend: 1, dispersion: 0.7}
+        glass: {style: liquid, rain: auto, dew: auto, ice: auto, haze: 0.6, tint-amount: 0.9, depth: 0.15, bend: 1, dispersion: 0.7}
       resizable: false
       type: group
       beam: null
@@ -2145,7 +2137,7 @@ items:
         color: $faint
         font: Barlow Condensed
         format-hint: M
-        geometry: {width: 13.2%, height: 5.1%, x: 56.5%, y: 38.3%}
+        geometry: {width: 13.2%, height: 5.1%, x: 59.2%, y: 38.3%}
         matchingGroup: {group: global.layer, matchAll: true}
         movable: false
         resizable: false
@@ -2156,7 +2148,7 @@ items:
         color: $faint
         font: Barlow Condensed
         format-hint: M
-        geometry: {width: 13.2%, height: 5.1%, x: 69.6%, y: 38.3%}
+        geometry: {width: 13.2%, height: 5.1%, x: 70.9%, y: 38.3%}
         matchingGroup: {group: global.layer, matchAll: true}
         movable: false
         resizable: false
@@ -2167,7 +2159,7 @@ items:
         color: $faint
         font: Barlow Condensed
         format-hint: M
-        geometry: {width: 13.2%, height: 5.1%, x: 82.8%, y: 38.3%}
+        geometry: {width: 13.2%, height: 5.1%, x: 82.5%, y: 38.3%}
         matchingGroup: {group: global.layer, matchAll: true}
         movable: false
         resizable: false
@@ -2255,12 +2247,14 @@ items:
       - key: environment.clouds.cover.cover
         display:
           valueLabel:
+            text-effect: {style: cloud, puff: 1.3}
+            font-axes: {wght: 900, ROND: 100}
             alignment: Left
-            color: $text
-            font: $mono
-            margins: {left: 0%, top: 0%, right: 10%, bottom: 0%}
-            matchingGroup: {group: global.room, matchAll: true}
-            tracking: -0.03
+            color: '#ffffff'
+            font: Allo Variable
+            margins: {left: 0%, top: 0%, right: 0%, bottom: 0%}
+            matchingGroup: {group: global.hero, matchAll: true}
+            tracking: -0.02
             weight: Bold
             beam: null
           format: {unit_symbol: false}
@@ -2270,7 +2264,7 @@ items:
           unitPosition: hidden
           beam: null
         title: false
-        geometry: {width: 46.1%, height: 30.5%, x: 6.6%, y: 13.2%}
+        geometry: {width: 50%, height: 30.5%, x: 6.6%, y: 13.2%}
         movable: false
         resizable: false
         type: realtime.text
@@ -2283,7 +2277,7 @@ items:
           value-label: {visible: false}
           beam: null
         title: false
-        geometry: {width: 9.9%, height: 23.7%, x: 58.1%, y: 13.2%}
+        geometry: {width: 8.6%, height: 23.7%, x: 61.5%, y: 13.2%}
         movable: false
         resizable: false
         type: realtime.bar
@@ -2296,7 +2290,7 @@ items:
           value-label: {visible: false}
           beam: null
         title: false
-        geometry: {width: 9.9%, height: 23.7%, x: 71.3%, y: 13.2%}
+        geometry: {width: 8.6%, height: 23.7%, x: 73.2%, y: 13.2%}
         movable: false
         resizable: false
         type: realtime.bar
@@ -2309,7 +2303,7 @@ items:
           value-label: {visible: false}
           beam: null
         title: false
-        geometry: {width: 9.9%, height: 23.7%, x: 84.4%, y: 13.2%}
+        geometry: {width: 8.6%, height: 23.7%, x: 84.8%, y: 13.2%}
         movable: false
         resizable: false
         type: realtime.bar
@@ -2469,7 +2463,7 @@ items:
         radius: 24px
         weight: 0.0
         corners: round
-        glass: {style: liquid, haze: 0.6, tint-amount: 0.9, depth: 0.15, bend: 1, dispersion: 0.7}
+        glass: {style: liquid, rain: auto, dew: auto, ice: auto, haze: 0.6, tint-amount: 0.9, depth: 0.15, bend: 1, dispersion: 0.7}
       resizable: false
       type: group
       beam: null
@@ -2623,12 +2617,14 @@ items:
       - key: environment.soil.temperature.temperature
         display:
           valueLabel:
+            text-effect: {style: moss, glow: 0}
+            font-axes: {wght: 900, ROND: 100}
             alignment: Left
             color: $good
-            font: $mono
-            margins: {left: 0%, top: 0%, right: 10%, bottom: 0%}
-            matchingGroup: {group: global.room, matchAll: true}
-            tracking: -0.03
+            font: Allo Variable
+            margins: {left: 0%, top: 0%, right: 0%, bottom: 0%}
+            matchingGroup: {group: global.hero, matchAll: true}
+            tracking: 0.02
             weight: Bold
             beam: null
           format-hint: 00°
@@ -2637,7 +2633,7 @@ items:
           unitPosition: inline
           beam: null
         title: false
-        geometry: {width: 41.7%, height: 30.5%, x: 6.6%, y: 13.2%}
+        geometry: {width: 47%, height: 30.5%, x: 6.6%, y: 13.2%}
         movable: false
         resizable: false
         type: realtime.text
@@ -2873,7 +2869,7 @@ items:
         radius: 24px
         weight: 0.0
         corners: round
-        glass: {style: liquid, haze: 0.6, tint-amount: 0.9, depth: 0.15, bend: 1, dispersion: 0.7}
+        glass: {style: liquid, rain: auto, dew: auto, ice: auto, haze: 0.6, tint-amount: 0.9, depth: 0.15, bend: 1, dispersion: 0.7}
       resizable: false
       type: group
       beam: null
@@ -2972,11 +2968,12 @@ items:
       - key: environment.light.irradiance.irradiance
         display:
           valueLabel:
+            text-effect: {style: neon}
             alignment: Left
             color: $warn
             font: $mono
-            margins: {left: 0%, top: 0%, right: 10%, bottom: 0%}
-            matchingGroup: {group: global.room, matchAll: true}
+            margins: {left: 0%, top: 0%, right: 0%, bottom: 0%}
+            matchingGroup: {group: global.hero, matchAll: true}
             tracking: -0.03
             weight: Bold
             beam: null
@@ -2986,7 +2983,7 @@ items:
           unitPosition: hidden
           beam: null
         title: false
-        geometry: {width: 49.3%, height: 30.5%, x: 6.6%, y: 13.2%}
+        geometry: {width: 50%, height: 30.5%, x: 6.6%, y: 13.2%}
         movable: false
         resizable: false
         type: realtime.text
@@ -3184,7 +3181,7 @@ items:
           max: 1000
   - name: todayCard
     border:
-      glass: {style: liquid, haze: 1, tint: '#2f2522', tint-amount: 0.5}
+      glass: {style: liquid, rain: auto, dew: auto, ice: auto, haze: 1, tint: '#2f2522', tint-amount: 0.5}
       color: '#ffffff'
       enabled: true
       radius: 24px
