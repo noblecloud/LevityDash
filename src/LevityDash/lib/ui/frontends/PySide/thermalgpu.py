@@ -30,6 +30,7 @@ PICTURES = {
 	'ice': {'shape': ('shape.png', True), 'light': ('light.png', True), 'strands': ('veins.png', True), 'curve': ('lens.png', True),
 	        'broken': ('breaks.png', True), 'rime': ('frost.png', False), 'lines': ('lines.png', False),
 	        'held': ('frost.png', False), 'grown': ('frost.png', False)},     # stone in the ice, which only the Quick board has: never read here
+	'rock': {'rock': ('rock.png', True), 'seams': ('seams.png', True)},     # warm and plain stone only; stone inside ice is the Quick board's
 }
 
 VERTEX = """#version 450
@@ -74,6 +75,8 @@ def adapt(source: str) -> tuple[str, list]:
 	source = _lookups(source)
 	source = source.replace(' * qt_Opacity * here;', ' * qt_Opacity;')      # `here` is always 1 without stone
 	source = re.sub(r'fragColor = vec4\((.+), 1\.0\) \* qt_Opacity;', r'fragColor = over(\1, textureLod(sampler2D(ground, smooth_), qt_TexCoord0, 0.0).rgb);', source)
+	# The stone block ends in a choice: only itself, or itself over what is behind it.
+	source = re.sub(r'fragColor = \(alone > 0\.5 \? (vec4\(.+?\)) : vec4\((.+), 1\.0\)\) \* qt_Opacity;', r'fragColor = alone > 0.5 ? \1 : over(\2, textureLod(sampler2D(ground, smooth_), qt_TexCoord0, 0.0).rgb);', source)
 	assert 'qt_Opacity' not in source.split('void main()')[1], 'the shader writes its colour in a way `adapt` does not know'
 	head = 'layout(set = 0, binding = 15) uniform sampler smooth_;\n' + OVER
 	at = source.index('const vec2 FIELD')
@@ -162,6 +165,9 @@ def drip(p: float, far: float, big: float) -> dict:
 def uniforms(look: str, settings: dict, clock: float = 0.0, hang=(), props: Optional[dict] = None, inner: float = 0.0) -> dict:
 	"""What the shader wants to know for one picture."""
 	values = {**settings, **(props or {})}
+	if look == 'rock':
+		dark, light = settings['darkColour'], settings['lightColour']
+		return {**values, 'time': clock % PERIOD, 'alone': 0.0, 'darkStone': (*dark, 1.0), 'lightStone': (*light, 1.0)}
 	values['edgeLight'] = (*values['edgeColour'], values['edge'])
 	if look == 'ice':
 		return {**values, 'inner': inner}

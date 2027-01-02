@@ -28,12 +28,13 @@ REACH = (0.45, 0.45, 0.45, 0.45)
 
 SETTINGS = {
 	'colour':  ('', '', '', "the gas, '#rrggbb'; empty takes the ink, or cyan for white ink"),
-	'tube':    (0.042, 0.02, 0.07, 'radius of the tube, a share of the height'),
+	'tube':    (0.042, 0.02, 0.4, 'radius of the tube, a share of the height (a ring or bar: of its weight, where 0.3 is a fat tube)'),
 	'glow':    (0.55, 0.0, 1.0, 'strength of the light on the wall'),
 	'reach':   (0.42, 0.1, 0.45, 'how far that light falls, a share of the height'),
 	'flicker': (0.0, 0.0, 1.0, 'how unevenly the tube burns'),
 	'ends':    (1.0, 0.0, 1.0, 'blacked-out electrode ends'),
 	'outline': (0.0, 0.0, 1.0, 'for a shape that is not a line (a card, an area): 1 runs the tube round its edge, 0 along its middle'),
+	'volume':  (0.0, 0.0, 1.0, 'light scattering in hazy air round the tube; 0 is off'),
 }
 
 #: The height in samples at which the centre line is found, whatever the size asked for, so that every size bends the same way.
@@ -535,7 +536,7 @@ def _nearest(shape, lines, spacing, pad):
 	return best, dy, dx, end
 
 
-def _wall(shape, lines, burn, px, reach):
+def _wall(shape, lines, burn, px, reach, spread=0.055):
 	"""Light on the wall from the whole line: each bit of tube a small source, so one tube falls off as one over the distance."""
 	step = max(px / 80.0, 1.0)
 	small = (int(shape[0] / step) + 2, int(shape[1] / step) + 2)
@@ -553,7 +554,7 @@ def _wall(shape, lines, burn, px, reach):
 				y, x = np.clip(base[:, 0] + oy, 0, small[0] - 1), np.clip(base[:, 1] + ox, 0, small[1] - 1)
 				np.add.at(source, (y, x), weight.astype(np.float32))
 	far = reach * px / step
-	stand = max(0.055 * px / step, 1.0)
+	stand = max(spread * px / step, 1.0)
 	r = np.arange(-int(far) - 1, int(far) + 2, dtype=np.float32)
 	rho = np.hypot(r[:, None], r[None])
 	kernel = stand / (rho**2 + stand**2) / np.pi * np.clip(1 - (rho / far) ** 2, 0, 1) ** 2
@@ -565,7 +566,7 @@ def _wall(shape, lines, burn, px, reach):
 	return nd.map_coordinates(light, np.meshgrid(y, x, indexing='ij'), order=1, mode='nearest')
 
 
-def render(canvas, colour='', tube=0.042, glow=0.55, reach=0.42, flicker=0.0, ends=1.0, outline=0.0):
+def render(canvas, colour='', tube=0.042, glow=0.55, reach=0.42, flicker=0.0, ends=1.0, outline=0.0, volume=0.0):
 	px, shape, light = canvas.px, canvas.shape, canvas.light
 	radius = max(float(tube) * px, min(0.058 * px, 2.3))
 	reach = min(float(reach), 0.45)
@@ -663,6 +664,17 @@ def render(canvas, colour='', tube=0.042, glow=0.55, reach=0.42, flicker=0.0, en
 	glow_layer[..., :3] = tint * alpha[..., None]
 	glow_layer[..., 3] = alpha
 
+	# ── the air: a wide soft body of light, uneven as haze is; the kernel ends it inside the canvas ──
+	if volume > 0:
+		air = _wall(shape, lines, burn, px, 0.45, spread=0.14)
+		haze = np.clip(0.9 + 0.17 * canvas.noise(0.3, salt=9, octaves=3), 0.4, 1.3)
+		thick = np.clip(air / max(float(np.percentile(air, 99)), 1e-6), 0, 1) ** 0.8 * haze * float(volume)
+		density = np.clip(thick * (0.95 - 0.3 * level), 0, 0.8).astype(np.float32)
+		air_layer = np.empty((*shape, 4), np.float32)
+		air_layer[..., :3] = _srgb(gas + (white - gas) * 0.08) * density[..., None]
+		air_layer[..., 3] = density
+		glow_layer = over(glow_layer, air_layer)
+
 	# ── the tube's shadow, thrown down and a little away from the light ──
 	drop = (radius * 1.15, -float(tx) * radius * 0.5)
 	solid = np.clip(radius * 1.05 - d + 0.5, 0, 1)
@@ -674,7 +686,7 @@ def render(canvas, colour='', tube=0.042, glow=0.55, reach=0.42, flicker=0.0, en
 	return np.clip(out, 0, 1).astype(np.float32)
 
 
-def render_gpu(canvas, colour='', tube=0.042, glow=0.55, reach=0.42, flicker=0.0, ends=1.0, outline=0.0) -> np.ndarray:
+def render_gpu(canvas, colour='', tube=0.042, glow=0.55, reach=0.42, flicker=0.0, ends=1.0, outline=0.0, volume=0.0) -> np.ndarray:
 	"""The same picture drawn in WGSL on the GPU (`neongpu.py`, `gpu.py`); `render` above stays the reference."""
 	from . import neongpu
-	return neongpu.render_gpu(canvas, colour=colour, tube=tube, glow=glow, reach=reach, flicker=flicker, ends=ends, outline=outline)
+	return neongpu.render_gpu(canvas, colour=colour, tube=tube, glow=glow, reach=reach, flicker=flicker, ends=ends, outline=outline, volume=volume)

@@ -227,8 +227,10 @@ def _render(engine, canvas, colour, tube, glow, reach, flicker, ends, outline):
 gpu._PROGRAMS['neonshade'] = _SHADE
 
 
-def render_gpu(canvas, colour='', tube=0.042, glow=0.55, reach=0.42, flicker=0.0, ends=1.0, outline=0.0) -> np.ndarray:
+def render_gpu(canvas, colour='', tube=0.042, glow=0.55, reach=0.42, flicker=0.0, ends=1.0, outline=0.0, volume=0.0) -> np.ndarray:
 	"""`neon.render` on the GPU (same result, premultiplied RGBA float H x W x 4); needs an adapter."""
+	if volume > 0:   # the haze is only drawn by the CPU picture
+		return neon.render(canvas, colour=colour, tube=tube, glow=glow, reach=reach, flicker=flicker, ends=ends, outline=outline, volume=volume)
 	engine = gpu.engine()
 	if engine is None:
 		raise RuntimeError('no wgpu adapter')
