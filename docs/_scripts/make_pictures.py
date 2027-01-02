@@ -50,7 +50,6 @@ class Shot:
 	scenario: str = 'live-week'
 	width: int | None = None        # width of the saved picture; default is the render's
 	edits: tuple = ()               # (old, new) text changes made to a copy of the file before the render
-	settle: int | None = None       # seconds to let the board finish drawing before the picture
 	sky: bool = False               # draw the cloud sky too (needs the sky engine and a display, see `skySeed`)
 
 
@@ -118,29 +117,10 @@ for name, time in (('greenhouse', NIGHT), ('neon-night', NIGHT)):
 # The home board: the dashboard LevityDash is developed on, straight from the design seed. In a headless render its moon
 # comes out larger than in a window and touches the am/pm, so the pictures draw it a little smaller.
 HOME = '../src/LevityDash/devtools/design-seed/saves/dashboards/default.levity'
-# 24-hour time, no am/pm, and a bare sky (its colour, sun, moon and stars; no clouds or contrails). A placeholder
-# until a time lapse of the finished live board replaces it.
-AM_PM = """            - format: '%p'
-              font: Allo Variable
-              font-axes: {wght: 700, ROND: 100}
-              tracking: 0.03
-              corner: 0.05
-              color: '#fbf7ec'
-              change-animation: none
-              text-effect: {style: cloud}
-              alignment: BottomLeft
-              filters: [Lower]
-              format-hint: pm
-              size: 42%
-              align-to: {to: time, y: baseline}
-"""
-HOME_EDITS = (
-	(AM_PM, ''),
-	("'%-I:%M'", "'%H:%M'"), ("format-hint: ['0:00', '10:00']", "format-hint: ['00:00']"),
-	("spacingIntervals: '6, 12'}", "spacingIntervals: '6, 12', format: '%H:00'}"),
-)
 for label, time in (('noon', NOON), ('sunset', SUNSET), ('night', NIGHT), ('rain', RAIN)):
-	PICTURES[f'examples/home-{label}'] = Shot(HOME, size='2880x1800', time=time, width=2000, edits=HOME_EDITS, settle=20)
+	PICTURES[f'examples/home-{label}'] = Shot(
+		HOME, size='2880x1800', time=time, width=2000, scenario='live-clouds', sky=True, edits=(('flex: {basis: 58%, grow: 0}', 'flex: {basis: 46%, grow: 0}'),),
+	)
 # pictures that exist already (path relative to docs/), only made smaller
 COPIES = {f'examples/showcase-{name}': f'design-references/showcase/{name}.png' for name in ('grid', 'grow', 'rack', 'tide')}
 
@@ -243,8 +223,6 @@ def render(shot: Shot, out: Path) -> None:
 	]
 	if shot.sky:
 		command += ['--settle', '90']  # the sky's first frame compiles its shaders
-	elif shot.settle:
-		command += ['--settle', str(shot.settle)]
 	if shot.theme:
 		command += ['--theme', shot.theme]
 	env = {**os.environ, 'TZ': 'America/New_York', 'QT_QPA_PLATFORM': 'offscreen'}

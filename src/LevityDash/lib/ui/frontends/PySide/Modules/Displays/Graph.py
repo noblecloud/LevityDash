@@ -4276,9 +4276,7 @@ class TimestampLabel(GraphAnnotationText):
 		if self._value:
 			value = formatTime(self.format or self.formatStrings[self.formatID], self.value)
 			if self.spread < timedelta(days=1):
-				value = value.lower()
-				if value.endswith(('am', 'pm')):
-					value = value[:-1]
+				value = value.lower()[:-1]
 			return value
 		return ''
 
@@ -4324,8 +4322,8 @@ class HourLabels(AnnotationLabels[TimestampLabel]):
 		'position': DisplayPosition.Bottom,
 		'offset':   Size.Height(-5, absolute=True),
 		'height':   Centimeter(0.5),
+		'format':   '%H',
 	}
-	_hourFormat: Optional[str] = None
 
 	def __init__(self, surface: 'HourLabels', graph: 'GraphPanel' = None, source: TimestampGenerator = None, **kwargs):
 		self.graph = graph
@@ -4380,19 +4378,7 @@ class HourLabels(AnnotationLabels[TimestampLabel]):
 	def relativeTimes(self, value: bool):
 		self._use_relative_times = value
 
-	@StateProperty(key='format', default=None)
-	def hourFormat(self) -> Optional[str]:
-		"""A strftime format for the hour labels, e.g. '%H' for a 24-hour clock. Without one they read 6a, 12p."""
-		return self._hourFormat
-
-	@hourFormat.setter
-	def hourFormat(self, value: Optional[str]):
-		self._hourFormat = value
-		for label in self:
-			label.format = value
-
 	def labelFactory(self, **kwargs):
-		kwargs.setdefault('format', self._hourFormat)
 		if 'spread' not in kwargs:
 			kwargs['spread'] = timedelta(hours=6)
 		if 'value' not in kwargs:
