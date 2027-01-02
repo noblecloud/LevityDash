@@ -120,3 +120,7 @@ Adding a source of your own: [Write a plugin](docs/plugins/authoring.md).
 - More plot types
 
 See the full [roadmap](docs/roadmap.md) for what's done, in progress, and planned.
+
+# License
+
+LevityDash is dual-licensed: free under the [GPLv3](LICENSE.txt) for everyone, including companies, or under a [commercial license](COMMERCIAL-LICENSE.md) if you want to ship it inside a closed-source product. See [LICENSING.md](LICENSING.md) for which one fits and for third-party notices.
