@@ -2327,6 +2327,7 @@ class LinePlot(Plot):
 			'rotate':  None if value.get('rotate') in (None, False) else (0.0 if value['rotate'] is True else float(value['rotate'])),
 			**({'at': clamp(float(value['at']), 0.0, 1.0)} if value.get('at') is not None else {}),
 			'only':    _pinsOnly(value.get('only')), 'prominence': clamp(float(value.get('prominence', 0.15)), 0.01, 1.0),
+			**({'every': max(1, int(value['every']))} if value.get('every') else {}),
 		}
 
 	@StateProperty(default=None, allowNone=True, after=Plot.updateAppearance)
@@ -2587,7 +2588,7 @@ class LinePlot(Plot):
 
 
 # What a pins mapping falls back to for a key it leaves out (state may hand it back with defaults dropped).
-PIN_DEFAULTS = {'steps': [], 'map': {}, 'size': 14, 'offset': -1.2, 'spacing': 1.6, 'color': None, 'glyph': None, 'rotate': None, 'only': None, 'prominence': 0.15}
+PIN_DEFAULTS = {'steps': [], 'map': {}, 'size': 14, 'offset': -1.2, 'spacing': 1.6, 'color': None, 'glyph': None, 'rotate': None, 'only': None, 'prominence': 0.15, 'every': None}
 
 
 def _pinsOnly(value) -> Optional[str]:
@@ -2730,6 +2731,10 @@ def pinPath(times: np.ndarray, xs: np.ndarray, ys: np.ndarray, pinTimes: np.ndar
 	for t, value, way in candidates:
 		if not times[0] <= t <= times[-1]:
 			continue
+		if config.get('every'):
+			local = datetime.fromtimestamp(float(t))
+			if local.minute or local.hour % config['every']:   # on the clock's hours, where the time labels are
+				continue
 		x = float(np.interp(t, times, xs))
 		if x - lastX < config['spacing'] * size:
 			continue
@@ -4631,7 +4636,7 @@ class DayLabel(TimestampLabel):
 	def text(self) -> str:
 		if not self._value:
 			return ''
-		fmt = self.format or getattr(self.labelGroup, 'format_spec', None)
+		fmt = getattr(self.labelGroup, 'format_spec', None) or self.format
 		if not isinstance(fmt, str):
 			fmt = '%a %-d'
 		return dayCaption(self.value, now(), fmt, getattr(self.labelGroup, 'today', 'Today'))
