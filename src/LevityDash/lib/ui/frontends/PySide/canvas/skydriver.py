@@ -7,7 +7,9 @@ Here nothing of the sort is in the window, and the GUI thread never waits on the
 
 * a cloud frame every `1 / clouds-fps` seconds: ground (the scene's backdrop at `clouds-scale`) plus clouds from `clouds.frag`,
   blended over the sky the engine keeps (`clouds-accumulate`, the whole frame when `_fresh`: a new size or a big change of light),
-  read back as one finished picture;
+  read back as one finished picture. A tick that would draw the picture already on screen is skipped: when no input changed
+  and the sky clock advanced less than `clouds-step` seconds (the clock already includes `clouds-drift`), the next tick asks
+  again instead of marching the same sky;
 * the contrails at each `contrail-fps` tick, one transparent picture, with only the area the trails cover (before and after)
   invalidated. A trail is a rigid shape that slides with the wind and only widens and fades, so its *body* (every segment but the newest
   one) is drawn once into a picture of its own, kept per aircraft (`_Body`) and moved by whole pixels as the air carries it
@@ -50,6 +52,7 @@ switches to the other backend.
 """
 import getpass
 import itertools
+import math
 import os
 import re
 import pathlib
@@ -92,6 +95,14 @@ PIECE_ADVICE = 40
 
 #: Seconds a cached trail body is kept before it is drawn again (it widens and fades meanwhile: ~0.02 to 0.04 px a second).
 BODY_REFRESH = 25.0
+
+#: Small changes of the sun (degrees) and cloud cover that are not worth a new cloud frame when only the clock moved:
+#: at 0.25 degrees of sun the picture changes by 0.2/255 mean and at 0.005 of cover by 0.3/255 (measured on the Orca bench,
+#: docs/reviews/optimization-survey-2.md). Wind angle/speed, wisp, view, types and flags are compared exactly: a tiny
+#: change there moves the whole cloud field (0.0005 rad of wind is 4.9/255).
+SUN_EPS = math.radians(0.25)
+COVER_EPS = 0.005
+CLEAR_EPS = 0.002
 
 
 #: Bytes of cached trail bodies kept at device resolution (`[Sky] contrail-body-mb`, default 64): a long trail's body is a picture the size of
@@ -176,6 +187,9 @@ class CloudSkyDriver(SkySource):
 		self._gpuThread = None  # the SkyThread, made when the engine is wanted (`_begin`)
 		self._pending = None  # what the cloud frame in flight was made from: (ground, started, pixels)
 		self._pendingTrails = None  # (box, area, segments, started)
+		self._lastFrame = None  # (data, pixels, ground key, sky clock) of the last cloud frame asked for: `_cloudFrameStill`
+		self._everExposed = False  # the window has been on screen once: only then can `isExposed` mean it went away
+		self._wasOff = False  # paused because the window was off screen: the first frame back replaces the old sky whole
 		self.backend = backendChoice(self.o.get('cloud-gpu-backend'))
 		self.host = hostChoice(self.o.get('cloud-gpu-host'))  # `service`: the engine lives in the sky service process (skyservice.py)
 		self._connectedAt = None
@@ -288,6 +302,7 @@ class CloudSkyDriver(SkySource):
 		if self._broken:
 			return
 		self._broken = True
+		self._lastFrame = None
 		log.warning(f'cloud sky on the GPU: {why}; the sky is drawn without clouds (the plain ground)')
 		for timer in (self._timer, self._soon, self._begun, self._trailTimer, self._inputsTimer, self._airTimer):
 			timer.stop()
@@ -351,6 +366,7 @@ class CloudSkyDriver(SkySource):
 		if off:
 			self._pending = None
 			self._pendingTrails = None
+			self._lastFrame = None
 			self._picture, self._pixmap, self._trailPixmap, self._trailFrame, self._grabbed, self._snap, self._deviceSky = None, None, None, None, None, None, None
 			self._trailRect = QRectF()
 			self._trailCells = set()
@@ -379,6 +395,7 @@ class CloudSkyDriver(SkySource):
 		self.openSky = timings.get('openSky')
 		self._pixmap = QPixmap.fromImage(image)
 		self._deviceSky = None
+		self._lastFrame = None
 		self.frameId += 1
 		self._primeDeviceSky()
 		log.warning(f'cloud sky: the service\'s last picture ({image.width()}x{image.height()}) is on the screen '
@@ -389,6 +406,7 @@ class CloudSkyDriver(SkySource):
 		"""The service went away: the last picture stays up, the client reconnects, and the requests in flight are forgotten."""
 		self._pending = None
 		self._pendingTrails = None
+		self._lastFrame = None
 		self._fresh = False
 
 	def _serviceUnreachable(self, reason):
@@ -406,6 +424,7 @@ class CloudSkyDriver(SkySource):
 	def _engineUp(self, info):
 		log.warning(f'cloud sky engine up after {(time.perf_counter() - self._engineStarted) * 1000:.0f} ms: '
 		            + ', '.join(f'{k} {v:.0f}' if isinstance(v, float) else f'{k} {v}' for k, v in info.items()))
+		self._lastFrame = None
 		self._fresh = not info.get('warm', False)  # a warm service has its sky; the next frame blends into it
 		self._soon.start(0)
 
@@ -448,11 +467,70 @@ class CloudSkyDriver(SkySource):
 			w, h = max(1, round(w * k)), max(1, round(h * k))
 		return w, h
 
+	def _offScreen(self) -> bool:
+		"""The window is not on screen (occluded, minimised, on another Space): no cloud or trail frames until it is back.
+
+		`QWindow.isExposed()`: on macOS Qt turns it off when the window is fully occluded or on another Space. Anything unclear
+		(never exposed yet, no window handle, a test window that was never shown) keeps drawing, as in `quickboard._watchExposure`."""
+		try:
+			win = self.view.window()
+			handle = win.windowHandle()
+			if handle is None:
+				return False
+			if handle.isExposed():
+				self._everExposed = True
+				return False
+			if not win.isVisible():
+				return False  # hidden on purpose (the Qt Quick board keeps this window hidden): not off screen
+		except (RuntimeError, AttributeError):
+			return False
+		return bool(self._everExposed)
+
+	def _cloudFrameStill(self, data, pixels, key) -> bool:
+		"""True when a new cloud frame would draw the picture already on screen: no input changed and the sky clock moved
+		less than `clouds-step` seconds since the last frame asked for. The clock is already scaled by `clouds-drift`, so the
+		same step is a fixed, tiny change of the sky whatever the drift: at the default 0.01 it is 20 s of real time, where
+		the clouds move about 2.6 px at the cloud resolution (the picture differs by 1.7/255 mean against 1.3/255 between two
+		frames one tick apart, both mostly the shader's grain; see docs/reviews/optimization-survey-2.md)."""
+		last = self._lastFrame
+		if last is None or self._wasOff:
+			return False
+		step = float(self.o.get('clouds-step', 0.2))
+		if step <= 0.0 or self.o.get('clouds-drift', 0.0) <= 0.0:
+			return False
+		prev, prev_pixels, prev_key, prev_clock = last
+		if prev_pixels != pixels or prev_key != key:
+			return False
+		if abs(data[3][3] - prev_clock) >= step:
+			return False
+		# exact: window, wisp, view+flags, packed types, wind angle and speed, storm, clear window
+		if (data[0] != prev[0] or data[3][0] != prev[3][0] or data[1][2] != prev[1][2] or data[1][3] != prev[1][3]
+				or data[2][3] != prev[2][3]):
+			return False
+		# small tolerances: sun (0.25 deg) and the three covers (0.005); measured differences above
+		if abs(data[1][0] - prev[1][0]) >= SUN_EPS or abs(data[1][1] - prev[1][1]) >= SUN_EPS:
+			return False
+		for i in (0, 1, 2):
+			if abs(data[2][i] - prev[2][i]) >= COVER_EPS:
+				return False
+		for i in (1, 2):
+			if abs(data[3][i] - prev[3][i]) >= CLEAR_EPS:
+				return False
+		return True
+
 	def renderFrame(self):
 		"""Ask the render thread for a cloud frame, now, outside any paint. Returns at once: the picture comes back as `_skyDone`."""
 		scene = self.view.scene()
 		if self._broken or not self._ready or scene is None or self.width() < 2 or self.height() < 2 or self._skyIsOff():
 			return  # (`sky: false` in the dashboard: no frame is asked for, the plain ground shows)
+		if self._offScreen():
+			self._wasOff = True
+			if not self._soon.isActive():
+				self._soon.start(500)  # look again shortly: the window comes back without a signal this object hears
+			return
+		if self._wasOff:
+			self._wasOff = False
+			self._fresh = True  # the kept sky is from before the window went away: replace it whole, do not fade into it
 		engine = self._engine()
 		if engine is None or engine.skyBusy:
 			return  # not up yet (`_engineUp` asks again), or the last frame is still being drawn: dropped, the next tick asks again
@@ -462,10 +540,13 @@ class CloudSkyDriver(SkySource):
 		with _step('ground image'):
 			key, ground = self._groundImage(pixels)
 		data = self._skyData(*pixels, 2)
+		if not self._fresh and self._cloudFrameStill(data, pixels, key):
+			return  # nothing visible changed: the next tick asks again
 		alpha = 1.0 if self._fresh else max(0.05, min(1.0, self.o['clouds-accumulate']))
 		self._fresh = False  # a resize while this frame is drawn sets it again, and `_skyDone` then asks for another
 		self._pending = (ground, started, pixels)
-		engine.requestSky(pixels, data, ground, key, alpha)
+		if engine.requestSky(pixels, data, ground, key, alpha):
+			self._lastFrame = (data, pixels, key, data[3][3])
 
 	def _skyDone(self, image, timings):
 		"""A finished cloud frame from the thread (queued onto the GUI thread)."""
@@ -562,6 +643,11 @@ class CloudSkyDriver(SkySource):
 		skipped, as in `CloudSky._trailTick`."""
 		if not self._ready or self._broken or self._picture is None or self._skyIsOff():
 			return  # no engine yet: nothing to draw trails with, and nothing under them
+		if self._offScreen():
+			self._wasOff = True
+			if not self._soon.isActive():
+				self._soon.start(500)
+			return
 		self._slideBodies()
 		recent = self.frameSeconds[-5:]
 		now = time.monotonic()

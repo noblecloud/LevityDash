@@ -28,7 +28,7 @@ HIGH = ('cirrus', 'cirrostratus', 'cirrocumulus')
 COVER_GAIN = 0.45
 
 DEFAULTS = {
-	'clouds-fps': 0.1, 'clouds-drift': 0.01, 'clouds-clear': 0.15, 'clouds-scale': 0.2, 'clouds-span': 5.0, 'clouds-tilt': 25.0, 'clouds-wisp': 1.3,
+	'clouds-fps': 0.1, 'clouds-step': 0.2, 'clouds-drift': 0.01, 'clouds-clear': 0.15, 'clouds-scale': 0.2, 'clouds-span': 5.0, 'clouds-tilt': 25.0, 'clouds-wisp': 1.3,
 	'clouds-accumulate': 0.3, 'contrail-reach': 40.0, 'contrail-humidity': 0.6, 'contrail-drift': 1.0, 'contrail-fps': 1.5, 'contrail-size': 1.7, 'contrail-variety': 1.0, 'glass-refresh': 300.0,
 	'cloud-side': False,  # wgpu engine only: look at the clouds from the side, upright towards the horizon, with cumulus, storms, stratocumulus and altocumulus built as heaps (dearer)
 	'cloud-side-tilt': 50.0,  # `cloud-side` only: degrees the view leans from straight up towards the horizon it faces (stands in for clouds-tilt)

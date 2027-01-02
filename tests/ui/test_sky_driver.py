@@ -436,3 +436,140 @@ def test_trail_frames_are_paced_by_the_engine_time_they_cost(driver, monkeypatch
 	sky._trailAt = time.monotonic() - (sky.MAX_TRAIL_GAP + 0.1)
 	sky._trailTick()
 	assert len(asked) == 3
+
+
+class _CountingEngine:
+	"""The interface `CloudSkyDriver` asks of the render thread/service, counting requests and never drawing."""
+	ready = True
+	dead = False
+	skyBusy = False
+	trailsBusy = False
+
+	def __init__(self):
+		self.sky = []
+		self.trails = []
+
+	def begin(self):
+		pass
+
+	def stop(self, wait=0):
+		pass
+
+	def setGroundOnCpu(self, on):
+		pass
+
+	def requestSky(self, pixels, data, ground, key, alpha, debug=0, session=None):
+		if self.skyBusy:
+			return False
+		self.skyBusy = True
+		self.sky.append((pixels, data, key, alpha))
+		return True
+
+	def requestTrails(self, window, scale, segments, box, session=None):
+		if self.trailsBusy:
+			return False
+		self.trailsBusy = True
+		self.trails.append((window, scale, segments, box))
+		return True
+
+
+def _frozenClock(monkeypatch, start=1_800_000_000.0):
+	import time as realtime
+	import types
+	from LevityDash.lib.ui.frontends.PySide.canvas import skydriver
+	now = [start]
+	monkeypatch.setattr(skydriver, 'time', types.SimpleNamespace(time=lambda: now[0], perf_counter=realtime.perf_counter, monotonic=realtime.monotonic))
+	return now
+
+
+@pytest.fixture
+def plain_driver(monkeypatch):
+	"""A `CloudSkyDriver` with no engine and no GL: only the host logic (clock step, off-screen pause) is under test."""
+	from PySide6.QtGui import QBrush, QColor
+	from PySide6.QtWidgets import QGraphicsScene, QGraphicsView
+	from LevityDash.lib.ui.frontends.PySide.canvas.skydriver import CloudSkyDriver
+
+	class Scene(QGraphicsScene):
+		skyLayer = None
+		groundVersion = 0
+		_glassBorders = None
+		refreshed = 0
+
+		def backdrop(self):
+			return QBrush(QColor(20, 60, 160))
+
+		def _drawStars(self, painter, rect):
+			pass
+
+		def refreshBackdrop(self):
+			self.refreshed += 1
+
+		def skyChanged(self):
+			pass
+
+	scene = Scene(0, 0, 200, 120)
+	view = QGraphicsView(scene)
+	sky = CloudSkyDriver(view)
+	sky.width, sky.height, sky.devicePixelRatioF = lambda: 200, lambda: 120, lambda: 1.0
+	sky.inputs.update({'low': 0.9, 'sun': 50.0})
+	scene.skyLayer = sky
+	yield sky, scene
+	sky._timer.stop()
+	sky._soon.stop()
+
+
+def test_cloud_frames_are_skipped_until_the_sky_clock_moves_enough(plain_driver, monkeypatch):
+	sky, scene = plain_driver
+	now = _frozenClock(monkeypatch)
+	eng = _CountingEngine()
+	sky._gpuThread, sky._ready, sky._fresh = eng, True, True
+	sky.o['clouds-step'], sky.o['clouds-drift'] = 0.2, 0.01
+	monkeypatch.setattr(sky, '_offScreen', lambda: False)
+	sky.renderFrame()
+	assert len(eng.sky) == 1 and eng.sky[-1][3] == 1.0, 'the first frame is drawn whole'
+	eng.skyBusy = False
+	sky._pending = None
+	now[0] += 10.0
+	sky.renderFrame()
+	assert len(eng.sky) == 1, '0.1 s of sky time is under the step: the same sky is not marched again'
+	now[0] += 10.0
+	sky.renderFrame()
+	assert len(eng.sky) == 2, '0.2 s of sky time: a new frame'
+	eng.skyBusy = False
+	sky._pending = None
+	sky.inputs['low'] = 0.8
+	now[0] += 1.0
+	sky.renderFrame()
+	assert len(eng.sky) == 3, 'a cover change draws at once, however small the clock step'
+	eng.skyBusy = False
+	sky._pending = None
+	sky._fresh = True
+	now[0] += 1.0
+	sky.renderFrame()
+	assert len(eng.sky) == 4, 'a fresh frame (a resize, a big change of light) always draws'
+	eng.skyBusy = False
+	sky._pending = None
+	sky.o['clouds-step'] = 0.0
+	now[0] += 1.0
+	sky.renderFrame()
+	assert len(eng.sky) == 5, 'clouds-step 0 draws every tick'
+
+
+def test_cloud_and_trail_frames_pause_while_the_window_is_off_screen(plain_driver, monkeypatch):
+	sky, scene = plain_driver
+	now = _frozenClock(monkeypatch)
+	eng = _CountingEngine()
+	sky._gpuThread, sky._ready, sky._fresh = eng, True, True
+	sky._picture = _black(8, 8)
+	sky.o['contrails'] = True
+	monkeypatch.setattr(sky, '_offScreen', lambda: True)
+	sky.renderFrame()
+	assert not eng.sky and sky._wasOff and sky._soon.isActive(), 'no cloud frame while the window is away; it looks again shortly'
+	asked = []
+	monkeypatch.setattr(sky, '_makeTrails', lambda: asked.append(1))
+	sky._trailTick()
+	assert not asked, 'no trail frame either'
+	monkeypatch.setattr(sky, '_offScreen', lambda: False)
+	sky._soon.stop()
+	sky.renderFrame()
+	assert len(eng.sky) == 1 and eng.sky[-1][3] == 1.0 and not sky._wasOff, 'the first frame back replaces the old sky whole'
