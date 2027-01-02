@@ -21,7 +21,7 @@ More information can be found [here](/about/plugins.md) or by selecting the sect
 Dashboards are the main configuration file for LevityDash.
 Written in YAML, they are used to define the layout of the dashboard and which items to use and how they are laid out.
 
-More information can be found [here](/about/dashboard.md) or by selecting the section in the sidebar.
+More information can be found [here](/about/dashboards.md) or by selecting the section in the sidebar.
 
 ### Items <!-- {docsify-ignore} -->
 
