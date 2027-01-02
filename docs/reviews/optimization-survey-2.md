@@ -430,3 +430,135 @@ bench's tile-upload fields); the card's scene render and tile uploads are gone.
 - This review. Bench JSON/logs and probe wrappers from the runs are in `/tmp/ps2/` on Orca (not committed):
   `qb17.json` baseline, `qb18.json` beams frozen, `qb23.json` skip-bare off, `qb11.imports`/`qb19.imports`
   importtime traces, `qbv2.log` value-test gaps, `qb1.json.log`/`qb9.json.log` bench logs with GUI stack samples.
+
+## Cloud layer — sky frame / trails / host hand-off (2027-01-02)
+
+Branch `feat/cloud-layer-opt` off `dev` `3563eb80`, worktree `/Users/noblecloud/.worktrees/LevityDash/cloud-layer-opt`.
+Survey 2 could not measure the sky (`skyserve` / cloud accumulate). This section measures it on the Orca bench and
+implements two low-risk host-side wins. No shader, engine output or look was changed.
+
+### How it was measured
+
+- **Orca** (Apple M2 Pro, 10 cores, macOS 27.4, Metal), `env -u PYTHONPATH`, `.venv` (CPython 3.14.3, PySide6 6.11.1).
+  Lev is a 2014 Intel MacBook with an NVIDIA GT 750M; its logged frame (1937 ms, longest GPU piece 341 ms of 9 submits)
+  is quoted below where it matters, not re-measured on lev.
+- **Engine per piece**: `tools/skyrender/target/release/skyjob` (built here, 1 m 52 s) on the repo's `jobs/*.json`
+  scaled to **864 x 540**, which is lev's window (2880 x 1660) x `clouds-scale` 0.3 capped at `cloud-gpu-max` 1280.
+  `--reproject` (lev sets `engine-reproject = 4`), `--bake-slices 12`; GPU timestamp queries plus wall clock.
+  Job files were `/tmp/skybench/*-864.json` (copies of `tools/skyrender/jobs/*.json` with pixels 864x540; not committed).
+- **Service per frame**: `cloud_gpu_probe.py OUT --host service --backends rhi --size 864x540` with
+  `LEVITY_SKY_BACKEND=wgpu` and `LEVITY_SKYRENDER_REPROJECT=4`, `LEVITY_SKYRENDER_LOG=1` (real `skyserve`, real
+  `SkyServiceClient`, Metal; `--host service` starts a private service).
+- **Host hand-off**: `devtools/sky_paint_bench.py --mode driver --size 2880x1660 --clouds-scale 0.3` (real
+  `CloudSkyDriver`, stand-in engine so GL/GPU time does not blur the GUI-thread work), and a copy of it with real
+  aircraft rows for trails. Microbenchmarks of `QPixmap.fromImage`, `QImage.scaled` and `QPainter` scaling at 2880x1590.
+- **Cadence A/B**: a throwaway probe (`/tmp/skybench/cadence_bench.py`) drove the real `CloudSkyDriver` for one simulated
+  hour at `clouds-fps` 0.1 (and 1.0), `clouds-drift` 0.01 (and 0.05), with the real Astronomy cadence (sun elevation
+  +0.125 deg / 30 s, azimuth +0.02 deg / 5 s), counting `requestSky` calls with `clouds-step` 0 (old) and 0.2 (new).
+
+### Where the cloud frame's work goes
+
+`skyserve` runs the same multi-pass protocol as the Qt host: noise tile (once), light bake (only when
+`cloud-light-cache` is on; spread 12 slices/frame, 96 slices per page), frame pass, then per-session GPU composite
+(ground + frame over it, lerp into the accumulated sky) and one full RGBA8 readback. Trails are a separate mode-1
+picture (strokes in their box, no sky); the cloud engine and the trail picture are both served by the one worker thread.
+
+**Engine frame pass at 864 x 540, steady sky (ms, wall; GPU in brackets):**
+
+| job | light cache | full reset frame | reprojected phase (1/4 px) | readback |
+|---|---|---|---|---|
+| cumulus (cover 0.66) | off (default) | 189 (165) | 46-60 (37-49) | 3-10 |
+| cumulus | on | 64 (53) + noise 14 + light 34 + page2 14 | 25-39 (14-24) | 6-9 |
+| storm | on | 88 (82) + light 20 + page2 10 | 28-42 (15-23) | 3-9 |
+| clear (all covers 0) | either | 5-12 (0.6-1.2) | - | 3-10 |
+
+- **The cloud march is ~95% of the frame**; the light bake is a few ms/frame while spread, the readback 3-10 ms, and
+  the service composite is inside the total below (clear steady total 15-32 ms = frame 6-13 ms + composite/readback).
+- **Reprojection is the big lever and is already on for lev** (`engine-reproject = 4`): a phase is ~3.5x cheaper than
+  a full reset without the light cache (189 -> 50 ms) and ~2.5x with it (64 -> 30 ms), at 1.35/255 mean difference from a
+  full render at the same sky time. Reset frames are the expensive ones: first frame, a size/type/structure change, and
+  the weather key changing (sun 2 deg, wind angle 0.5 rad, covers 0.1). A spread-bake swap does *not* bump `atlas_gen`
+  and does not reset the history (`sky.rs` `bake_advance` comment matches the code).
+- **Service totals** (`cloud_gpu_probe`, 864x540, reproject 4, light cache off): first frame 2381 ms (1359 ms pipelines,
+  first-frame compile; not steady state); cumulus first frame 337 ms render + 1.6 ms readback; storm 157 + 9 ms;
+  steady clear 21.2 + 9.0 ms; reprojected clear phases 22-32 ms total. **Trails**: first trail picture 451 ms render
+  (mode-1 pipeline compile), box 86x12; on lev the steady trail log is 5 ms render + 9 ms readback.
+- **A cloud frame at 864x540 is therefore dominated by the reprojected cloud march (~50 ms on Orca's M2 Pro);** on lev
+  the logged 1937 ms frame with 9 submits and a 341 ms longest piece is the same march with `engine-chunks`/pieces on
+  the GT 750M, and the 2.9 s `request to picture` for the first trails is that sky frame holding the single worker
+  thread (trails itself is 5 + 9 ms).
+
+**Host hand-off (GUI thread, 2880x1660 window, cloud picture 864x477, Orca):**
+
+| step | cost |
+|---|---|
+| `_skyDone` total (copy check, pixmap, device scale, glass offer, invalidate) | 38.8 ms mean (p95 50.7, max 140.7) |
+| `sky to device size` (`_scaledSky`: `QImage.scaled` 864x477 -> 2880x1590 + pixmap) | 50 ms logged in the bench; 3.6 ms + 3.6 ms in isolation |
+| `offer to glass` (`_compose` at device size: picture scaled + stars + trails) | 63-65 ms logged; matches lev's 65 ms log |
+| cloud frame repaint (full window, `paintSky` blit + items) | 83 ms mean in the bench (82.9 ms; includes the 10k-item board) |
+| trail head handler `_trailsDone` (557x287) | 0.26 ms mean (0.97 max) on Orca |
+| `QPixmap.fromImage` 612x508 | 0.07-0.5 ms on Orca; the lev 397 ms log is not reproducible here (it is wall time under load/contention, not conversion cost) |
+
+The 397 ms `trails to pixmap` on lev is the one host step that does not reproduce on Orca (same image size converts in
+<0.5 ms); the host work that does show up is the device-size smooth scale (~50 ms logged) and the glass compose
+(~65 ms, every `glass-refresh`), not the trail conversion. Those are once per cloud frame/glass refresh; the frame
+count itself is what multiplies them.
+
+### What was changed (host only, look unchanged)
+
+1. **Cloud frames wait for a visible change (`skydriver.py`, `[Sky] clouds-step`, default 0.2 s of sky time).**
+   `CloudSkyDriver.renderFrame` now compares the new shader data with the data of the last frame asked for
+   (`_cloudFrameStill`). If the window size, ground key, view/flags, types, wisp, wind angle/speed, storm and clear
+   window are unchanged (exact), the sun is within 0.25 deg and the three covers within 0.005, and the sky clock moved
+   less than `clouds-step` seconds, no request is sent; the next tick asks again. The clock already includes
+   `clouds-drift`, so the step is a fixed tiny change of the sky at any drift (0.2 s = 20 s of real time at the default
+   0.01). `clouds-step = 0` restores a frame every tick. Tolerances were chosen from measured frame differences:
+   +0.25 deg sun = 0.22/255 mean, +0.005 cover = 0.33/255, +0.0005 rad wind = 4.9/255 (so wind is compared exactly).
+   At the step itself (0.2 s of sky time) the picture differs from the previous one by **1.70/255 mean** against
+   **1.26/255** between two frames one tick apart (0.1 s) — both dominated by the shader's per-frame grain; the extra
+   drift is ~0.4/255. Frame count for one simulated hour with live sun creep at `clouds-fps` 0.1 / `clouds-drift` 0.01:
+   **360 -> 145 requests (60% fewer; 2.48x)**. At `clouds-fps` 1.0 the same rule gives 3600 -> 178 (20x); at
+   `clouds-drift` 0.05 it gives 360 -> 360 (no change: the clock moves 0.5 s per tick, above the step). On lev, 215 fewer
+   frames an hour at the logged 1937 ms/frame is up to ~416 s/hour less sky-engine time (the duty cycle of the logged
+   frame drops from ~19% to ~8%; steady reprojected frames are cheaper than the logged reset frame, so treat it as the
+   upper bound).
+2. **Pause cloud and trail frames while the window is off screen (`skydriver.py`).**
+   `renderFrame` and `_trailTick` call `_offScreen()`: if the window has been exposed once and is visible but
+   `QWindow.isExposed()` is false (fully occluded, minimised, another Space; the same signal `quickboard._watchExposure`
+   uses), no request is made and a 500 ms `_soon` check looks for it coming back. The first frame after returning is
+   `_fresh` (alpha 1.0), so the old sky is replaced whole instead of fading in over several frames. A window hidden on
+   purpose (the Qt Quick board hides this main window) is *not* treated as off screen; anything unclear keeps drawing.
+   While hidden this removes all cloud/trail work (0 requests against 145/hour at the new cadence); it does not change
+   the visible picture.
+
+### Tests
+
+- `tests/ui/test_sky_driver.py` (headless, no GL): `test_cloud_frames_are_skipped_until_the_sky_clock_moves_enough`
+  (first frame whole; 0.1 s skipped; 0.2 s drawn; a cover change drawn at once; `_fresh` always drawn; `clouds-step` 0
+  draws every tick) and `test_cloud_and_trail_frames_pause_while_the_window_is_off_screen` (no cloud or trail request
+  while off, `_soon` re-checks, first frame back has alpha 1.0). Both pass with `QT_QPA_PLATFORM=offscreen`; the GL
+  `driver` tests skip on the offscreen platform as before.
+- `tests/ui/test_sky_settings.py` 29 passed, `tests/ui/test_sky_service.py` 6 passed / 18 skipped (no GL here),
+  `tests/ui/test_sky_driver.py` 3 passed / 34 skipped (no GL here; the 2 new headless tests pass).
+- Frame comparison: `skyjob --reproject` on 864x540 cumulus-cache (baseline vs `--frames 8 --step 0.1`) and the
+  parameter-difference table above (sun/cover/wind); no shader or engine output changed.
+
+### Left / considered and rejected
+
+- **Enabling reprojection** is not a new win: lev already sets `engine-reproject = 4` (CLAUDE.md). The remaining
+  resets are structural/weather-key changes and the first frame; a spread-bake swap already keeps the history.
+- **Lower cloud resolution / quality presets / no light cache**: change the look (clouds-scale, `cloud-quality`,
+  light cache) and are user settings; not touched.
+- **Trails hand-off off-thread / QImage instead of QPixmap**: measured conversion is <0.5 ms on Orca for a 612x508
+  picture and the trail handler is 0.26 ms; the lev 397 ms line looks like wall-clock contention (the frame lands
+  right after a 1.9 s sky frame on a busy CPU), not the conversion itself. Worth re-checking on lev with the sky
+  engine paused if it recurs.
+- **Prioritising trails ahead of an in-flight sky frame** in `skyserve` (one worker thread): would cut the 2.9 s
+  request-to-picture, but the trail picture hides behind the cloud atlas and needs the session engine; a second engine
+  would duplicate atlas/light state. Not low-risk.
+- **Clear-sky shortcut** (all covers 0 for consecutive frames returning the ground without a march/composite/readback):
+  exact, but needs the accumulation convergence tracked per session; clear frames already cost only 5-12 ms of frame
+  pass and ~15-30 ms total, and the accumulation fade must still run when the sky clears from cloudy. Left for a
+  follow-up if clear-day duty shows up in the lev logs.
+- **The Canvas Painter widget path (`CloudSky`)** still draws every tick; the skip/pause are in the widget-free driver
+  (`cloud-gpu-host = service/thread`) that lev's logs and `skydriver.py` come from.
