@@ -235,4 +235,4 @@ It does not check glyph coverage with `QFontMetrics.inFont`. That call reports f
 - Morphing one glyph into another (the roadmap's Morphicons item) is not implemented; a condition still pops.
 - A two-tone glyph paints its `accent`/`edge`/`shadow` as child items, so an item's hit shape is its body only.
 
-These are what the rest of the glyph brief is for; see [the glyph system brief](../tasks/glyph-system.md).
+These are what the rest of the glyph brief is for; see [the glyph system brief](https://github.com/noblecloud/LevityDash/blob/docs/docs/tasks/glyph-system.md).
